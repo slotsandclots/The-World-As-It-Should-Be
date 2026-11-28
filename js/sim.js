@@ -1210,6 +1210,7 @@ function tickPolitics(game, c) {
     else if (game.month >= c.nextElection) runElection(game, c);
   }
   tickCharacters(game, c);
+  if (typeof tickAgency === 'function') tickAgency(game, c);
   tickCoalition(game, c);
   tickResearch(game, c);
   tickMovements(game, c);

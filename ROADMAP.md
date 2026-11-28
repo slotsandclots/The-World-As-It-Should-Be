@@ -14,6 +14,7 @@ The order at the end of this file follows these priorities, with the economic fo
 Open questions about where the game should go, in plain language, each with the default in place until the owner answers. Code and balance decisions are not asked here.
 
 - **Should the year in review open by itself every January?** On the first of January the newspaper now opens a special edition about the year just ended. *Default:* it opens by itself every January, and the player can turn it off with one click. The alternative is to keep it in the News tab only, so it never interrupts play.
+- **Should the harder difficulty levels keep giving the AI flat bonuses?** Hard and Brutal make AI nations produce more (`aiProd`) and field bigger armies (`aiArmy`) by a fixed percentage (`balance.js`), which breaks design rule 6 (the AI plays the same game). *Default:* keep them for now, as an openly stated difficulty setting. The alternative is to make the AI stronger through things the player also has: better starting institutions and technology, steadier leaders, smarter budgets. That is more work and a truer test of the simulation.
 
 **Decided:**
 - **It is a political simulator** (November 2026). The economy is modelled in depth, but it is the engine underneath: the player feels it through politics. Every economic choice has visible winners and losers, and every economic crisis becomes a political decision. War stays, as the extreme end of politics rather than a game of its own, and moves later in the order. See "Political economy" and design rule 9.
@@ -60,11 +61,12 @@ New features should plug into these quantities rather than add their own meters 
 | **Society and peoples** (`society.js`, `peoples.js`) | Pops, laws (citizenship, immigration), wars and occupation | Housing and slums, births and aging, grievance, migration, nationalist claims |
 | **Ideas and notable people** (`ideas.js`, `figures.js`) | Neighbors, trade and bloc ties, revolutions, the press, literacy and universities | Idea currents → public opinion and movements; research |
 | **Politics** (interest groups, movements, laws, parties, characters) | Pops' living standards and beliefs, demands met or not, leaders | The four meters (legitimacy, support, unrest, stability) → elections, coups, revolutions, reforms |
+| **Characters** (`characters.js`, `agency.js`; monthly, quarterly inside it) | Traits, role and faction; how the leader treats them (appoint, dismiss, honor, arrest, smear); whether their goal is served (the economy, laws, the army, stability, freedom) | Opinion of the leader → loyalty → coups, resignations and sabotage; money skimmed from the treasury; schemers turning generals; successions; the leader's appetite for war. Not yet: opinions of foreign leaders (diplomacy) |
 | **Diplomacy, blocs and subjects** | Ideological distance, claims, kinship, trade, infamy, leaders' skills | Alliances, pacts, markets, tribute, wars of aggression and independence |
 | **War** (`warfare.js`, `revanchism.js`, `worldwar.js`) | Army size (military spending, population), arms, technology, generals, alliances | Occupation, peace terms (land, reparations, regime change), the memory of defeat → movements and AI aims; mobilization and war production; war weariness |
 | **Technology** (`tech.js`) | Education, literacy, universities, inventors | Productivity, army strength, tax collection, corruption |
 
-**Known gaps where systems don't mesh yet:** wars are financed only by printing and borrowing (no war bonds); the war dead are not taken out of the pops; tariffs cut trade both ways; great-power status is a fixed ranking; government types still differ mostly by flat numbers (see "Governments that play differently").
+**Known gaps where systems don't mesh yet:** wars are financed only by printing and borrowing (no war bonds); the war dead are not taken out of the pops, and armies are not drawn from them (see "Armies come from the economy and the pops" in Milestone 5, whose first step is scheduled early); tariffs cut trade both ways; great-power status is a fixed ranking; government types still differ mostly by flat numbers (see "Governments that play differently"); cabinet posts give a flat bonus per skill point (`CABINET_POSTS` in `characters.js`) instead of working through their department; many events apply flat faction, approval or treasury numbers instead of changing pops and goods (see "Events audit"); and history is a text log (`game.log`: 600 lines, 300 kept in saves) that the News tab, the newspaper and the balance report read by matching its wording, so the simulation itself cannot ask "what happened between these two nations" (see "Structured history records").
 
 ## Done
 
@@ -79,6 +81,7 @@ New features should plug into these quantities rather than add their own meters 
 - Checks on runaway conquest (infamy, coalitions, occupation, core land, arms races) and four difficulty levels
 - **Milestone 1:** subjects and empires, releases, blocs (pacts, free-trade zones, customs unions, confederations), province designations, separatism, federations, parliamentary coalitions. Still open from it: joint war goals for ordinary wars (world wars now end at a joint peace conference), and bloc councils voting on shared policy.
 - **History makers (first pass):** notable people (writers, thinkers, inventors, famous generals), the memory of defeat (revanchism, the stab-in-the-back myth, demagogues, disarmament treaties), and world wars that grow out of ordinary wars and end at a peace conference. See the section below.
+- **Characters with goals, memories and opinions (first pass, `js/agency.js`, PR #30):** every member of the court has one goal (the top job, riches, their interest group's cause, glory, reform, order or prosperity), memories of how they were treated that fade at their own pace, an opinion of the leader built from those and from whether their goal is served (it feeds loyalty), and friends and rivals among the people around them. Goals act through real quantities and existing systems, not bonuses: skimming moves treasury money, a cause ignored for two years makes a minister resign (and lead an opposition party or turn dissident), schemers turn generals against a leader they despise, claims decide autocratic successions, and the leader's goal changes their appetite for war. It runs on the monthly politics rhythm (quarterly inside it), like the rest of `characters.js`. Serves rules 1, 2 and 6. Still to do: see Milestone 8 and AI ambitions.
 
 ---
 
@@ -94,6 +97,11 @@ Before the next big milestone:
 - ✅ **Economy baseline and noise fix:** measured, then calmed (see Milestone 4).
 - **Performance (deferred):** a month takes 14–36 ms today, so the UI doesn't stutter yet. Moving the simulation into a Web Worker means the interface can no longer read game state directly, a large refactor that pays off once weekly war turns (Milestone 5) or credit cycles (4b) make months more expensive. Revisit then; the balance report tracks ms/month.
 - ✅ **Campaign:** chapter VIII, "The Constitution", teaches laws, bills and referendums, interest groups and their radical wings, and war on the map.
+- **Events audit (M):** events come in two kinds, and only one belongs in a simulation. *Expressions* fire because the simulation got somewhere (a strike because real wages fell, a scandal because corruption is high); *substitutes* stand in for something the simulation already does (Economic Boom and Inflation Spiral duplicate what `credit.js` and `money.js` produce, and can fire against what they are doing). Serves rules 1 and 2.
+  - **Sort every event** in `events.js` into the two kinds. Keep and extend expressions, give each one a condition read from real quantities, and retire or rebuild substitutes.
+  - **Options change real things.** Today most options apply flat numbers (`fx: { workers: 15, business: -6, money: -0.004 }`), so "Raise wages" raises no wage and "Full relief effort" rebuilds nothing. An option should change a wage, a province's housing or buildings, the infrastructure stock, a law's pressure or a pop's grievance, and the factions and approval should follow through the usual chain. Where a choice needs a quick number (political capital, treasury), keep that, and nothing else flat.
+  - **Chains remember.** A follow-up fires from what the player's earlier choice did to the simulation, not from a dice roll attached to the option.
+  - **Measure:** the share of event options that touch a real quantity (a test can count them), and the balance report before and after, since fewer flat bonuses will move stability and approval. Needed before "Political economy", which puts crises to the player as political dilemmas.
 - **Play-test:** a real play session by a human. This is the one Foundations item only you can do.
 
 ## Milestone 1: Empires, blocs and coalitions (L) ✓
@@ -573,7 +581,11 @@ The asset side of the cycle. Through pops and goods: asset prices change what th
 - **Production methods:** each building chooses how to work (labor-intensive or automated, coal or oil power), changing inputs, jobs and output. Technology unlocks new methods.
 - **Government bonds** with a credit rating.
 - **Foreign investment:** build in other nations' special economic zones, own foreign companies, form multinationals.
-- **Infrastructure per province:** roads, rail and ports limit how much a province can trade and produce, replacing the single infrastructure slider. This also feeds military supply in Milestone 5.
+- **Infrastructure per province:** roads, rail and ports limit how much a province can trade and produce, replacing the single infrastructure slider. This also feeds military supply in Milestone 5. Today the infrastructure stock is one number per nation (`E.infraStock` in `economy.js`), so a remote province is exactly as connected as the capital, and terrain matters only in battle. Serves rules 2 and 3, and the "distance that matters" item under World scale.
+  - **First step (M to L, with 4d):** store the stock per province. The state builds where it is told or where investors push it; roads cost steel, timber, tools and laborers, as construction already does; the stock decays without upkeep.
+  - **Reach of the state:** a province's distance from the capital, along the roads that exist, lowers tax collection and raises the cost and slowness of administering it, so a remote territory is harder to rule and supply because of the map, not because of a special rule. Separatism and the autonomy designations then have a cause that can be seen on the map.
+  - **Terrain and climate start to count in the economy:** mountains raise the cost of roads, a natural harbor lowers the cost of trade.
+  - **Measure:** growth and tax revenue by distance, the balance report's economy metrics unchanged on average, and a map mode (see Seeing it) that shows where the roads are and where the state's reach ends.
 - **Resource depletion and an energy sector:** an electricity good, with power plants that need fuel.
 - **Sanctions, embargoes and trade routes:** shipping between markets, with chokepoints and straits.
 - **Economic statistics:** GDP by sector and the trade balance.
@@ -636,7 +648,7 @@ New: world wars in 12 of 24 worlds (0.67 per world, about 28 months each), and a
 **Later passes:**
 - the player negotiating at the peace conference (today the victors' terms follow the war score)
 - war guilt and reparations paid in goods
-- the war dead taken out of the soldier pops
+- the war dead taken out of the soldier pops (scheduled early, with the first step of "Armies come from the economy and the pops" in Milestone 5)
 - war bonds
 - a League of Nations
 - a revanchism map mode
@@ -753,7 +765,8 @@ A prudent, peaceful nation should be able to stay stable and become powerful thr
 - **Proof, kept true:** a prudent-nation check in the test tools. A scripted player follows prudent policies in many worlds; its stability, crisis share and growth are measured against the world's, and must stay clearly better as features are added.
   - ✅ **The tool** (`tools/prudence.js`, `npm run prudence`): each world is played twice from the same start, once as usual and once with its middle-sized nation held to regulated banks, a central bank and no money printing (everything else left to the AI), and the same nation is compared world by world.
   - **First result (24 worlds × 40 years): prudence does not pay yet.** Stability 47.3 → 46.8 (no difference), months in crisis 5.8% → 8.5% (+1.2 standard errors), growth 1.47 → 1.37%/yr (−0.7), regime changes 0.67 → 1.33 (+1.8; worse in 12 worlds, better in 3), bankruptcy waves 6.0 → 13.2 (+1.8; worse in 11, better in 4), banking, debt and payments crises no different; survived 22 → 23 of 24.
-  - **Next, in this order:** (1) separate the political cost from the economic one: the check imposes the laws on every regime, and monarchies and dictatorships whose interest groups oppose them pay in loyalty and coups; measure democracies (which choose these laws) on their own, and a version that adopts them only where the interest groups accept them. (2) Find why regulated banks and a central bank bring more bankruptcy waves, not fewer, and fix the cause in the economy (credit.js, money.js) rather than tuning the check. (3) Re-measure until a prudent nation is clearly more stable than the same nation run as usual, without making it the best choice in every way (it should still grow a little slower in booms).
+  - ✅ **The political cost, separated** (`--pick democracy`, `--mode accepted`; 12 worlds × 40 years each, monthly game). **In democracies prudence pays:** with the laws held in place (in force 97% of months), regime changes 1.67 → 0.67, banking crises 1.50 → 0.67, bankruptcy waves 17.3 → 9.9, debt crises 3.5 → 2.6, growth 1.41 → 1.81 %/yr; stability (49.9 → 49.7) and months in crisis (6% → 7%) no different; payments crises 0.58 → 0.83. When the democracy adopts the laws only once its decision-makers back them (in force 92% of months) the gains are smaller: regime changes 1.67 → 0.92, bankruptcy waves 17.3 → 12.8, banking crises 1.50 → 1.33, growth 1.41 → 1.60, stability 49.9 → 50.2. Any regime adopting them only when accepted (in force 66% of months; 3 of 12 nations democracies): stability 46.1 → 46.1, growth 1.21 → 1.58, regime changes 1.42 → 1.25, but bankruptcy waves 9.2 → 12.4 and banking crises 0.42 → 0.67. So the first result (prudence does not pay) was mostly political: imposing these laws on monarchies and dictatorships whose interest groups oppose them costs loyalty and coups. Still unexplained: why stability does not rise even where crises fall (the four meters may weigh fewer crises too little), and why non-democracies get more bankruptcy waves under regulated banks (step 2 below).
+  - **Next, in this order:** (1) ✅ separate the political cost from the economic one (above): the check imposes the laws on every regime, and monarchies and dictatorships whose interest groups oppose them pay in loyalty and coups; measure democracies (which choose these laws) on their own, and a version that adopts them only where the interest groups accept them. (2) Find why regulated banks and a central bank bring more bankruptcy waves, not fewer, and fix the cause in the economy (credit.js, money.js) rather than tuning the check. (3) Re-measure until a prudent nation is clearly more stable than the same nation run as usual, without making it the best choice in every way (it should still grow a little slower in booms).
 - **Seeing it:** the interface shows how exposed the nation is to each kind of crisis (bank capital, reserves, debt, import dependence, neighbours in turmoil), from the real numbers rather than a new score. ✅ **First pass** (`js/exposure.js`): an "Exposure to crises" card at the top of the Economy tab rates six risks low, moderate or high (banking crisis, bankruptcy wave, currency crisis or run on a gold parity, state debt crisis, shortages from imports, trouble next door), each with the number behind it and, on hover, what a prudent government does about it. Read-only.
 - **The reward:** spheres of influence and deeper diplomacy let a creditor nation turn surplus reserves and loans into influence, as Britain, the Netherlands and Switzerland did before 1914. Being the world's banker is the tall nation's road to power.
 
@@ -764,7 +777,8 @@ Most AI work happens inside each milestone, because the AI uses every system as 
 Already in place from History makers: revenge as an aim (a grudge against the victors lowers the odds an AI needs before attacking them and makes it rearm), revisionist pacts among the defeated, great powers building alliance systems against their rivals, and war weariness from the war dead.
 
 - **Long-term goals per nation:** expand, industrialize, unify our people, dominate the market, form a bloc, seek revenge. Goals are shaped by the leader's personality, the ruling interest groups and the nation's situation.
-- **Diplomatic memory:** grudges, trust and broken promises.
+- **Diplomatic memory:** grudges, trust and broken promises, read from the structured history records (see Living histories) and from leaders' opinions of each other. The court already remembers how it was treated (`js/agency.js`); the same mechanism, memories that fade at their own pace and add up to an opinion, extends to foreign leaders, so a betrayal is remembered by the person betrayed and by the nation, and fades faster when the leader changes.
+- **The leader's own goal feeds the nation's.** Leaders now have a goal (the top job, riches, glory, order and so on, from `agency.js`). A nation's long-term goal should read it, along with the ruling interest groups and the nation's situation, and the AI should pick laws and budgets by it. A leader seeking glory already makes a nation more war-ready; this is the rest.
 - **Recognizable national personalities,** so each world's history feels different.
 
 ## Time and pacing (M)
@@ -827,6 +841,12 @@ Already in place (first pass): occupation until peace, fighting along the front 
 - **Supply and encirclement:** supply flows from the capital and ports along held provinces and fades with distance and poor infrastructure. Out-of-supply armies lose organization; encircled ones surrender. Overseas fronts depend on controlling the sea route.
 - **Generals lead armies:** the existing general characters command, gain experience and traits ("Defensive Genius", "Blitz Commander"), and win popularity. A victorious, ambitious general is a coup risk. *First pass done in History makers:* renown and experience from battles, the two command traits, ambition from fame, war heroes entering politics. Still to do: one general per army counter.
 - **Armies come from the economy and the pops:** manpower is drawn from soldier and peasant pops (and leaves the workforce); equipment from arms, steel and fuel bought on the market. Shortages at home become shortages at the front; a blockade starves both.
+  - **First step, pulled forward (M, "Manpower from the pops" in the Order):** it does not need the army counters or the weekly war turns, so it comes right after labor and the fiscal policy of 4c. Serves rules 2, 3 and 6.
+    - **Recruits leave the workforce.** Today army size is a formula (population × the military spending slider × a government multiplier, in `armyTarget`, `sim.js`) and nobody leaves a job. Instead, soldiers are drawn from the soldier pops and then from the peasants (laborers and workers only under mobilization), so a build-up shows at once as fewer hands, higher wages for those left and a smaller harvest or output.
+    - **The dead stay dead.** Casualties come out of the soldier pops (the war dead taken out of the pops, listed under "Retune world wars" and in History makers), so a long war leaves a lasting hole in the soldier pops and in the labor market, and the provinces that sent the most men feel it most. War weariness, revanchism and the memory of defeat then read real losses.
+    - **Strength follows the men and the goods.** Army strength reads the men actually serving and the arms they have (the existing `armsRatio`), instead of a size formula multiplied by meters.
+    - **The AI recruits from its pops too,** under the same limits. That makes it possible to replace the flat `aiArmy` and `aiProd` difficulty bonuses (see "Questions for the owner").
+    - **Measure:** unemployment, wages and growth in nations that mobilize; army sizes before and after (the balance report's war and regime-change counts must stay in range); the war dead per world.
 - **War economy:** converting factories to arms, rationing, war bonds and price controls, each with its own interest-group winners and losers.
 - **The home front:** casualty reports, anti-war movements, draft riots, a hostile press. Losing a war can bring down the government.
 - **Casus belli and war goals:** a justification is needed to declare war, which can be fabricated. War goals come from politics (reconquest, nationalism from Milestone 3, interest-group demands) and drive war score.
@@ -838,7 +858,7 @@ Already in place (first pass): occupation until peace, fighting along the front 
 - **Pacing:** their length, the exhaustion limit for seeking peace, and the four-month test before a war counts as a world war, all tuned to monthly fronts.
 - **Total war:** replace the stand-ins with the war economy (rationing, converted factories, war bonds) and naval blockades. Today AI powers simply mobilize, and every nation's trade openness drops.
 - **Peace terms:** decided by war goals, not war score.
-- **War dead:** taken out of the soldier pops, not only counted.
+- **War dead:** taken out of the soldier pops, not only counted (part of the first step above, which comes earlier).
 - **The memory of defeat:** "army intact" should come from the armies on the map, not from a strength ratio.
 - **Measure again:** world wars per world, their length, and war finance side effects (hyperinflation, defaults).
 
@@ -862,8 +882,11 @@ Already in place (first pass): occupation until peace, fighting along the front 
 
 The furthest from the pop-and-goods core, so it comes last, and every item ties into an existing system.
 
-
-- **Relationships between characters:** friends, rivals, lovers, mentors. Opinions between characters affect loyalty and plots.
+- **Relationships between characters:** friends, rivals, lovers, mentors. Opinions between characters affect loyalty and plots. ✅ *First pass, pulled forward (`js/agency.js`, PR #30):* friends and rivals among the court from shared politics, faction, years served together and clashing traits; memories of how the leader treated each person; opinion of the leader feeding loyalty (see Done). *Still to do:*
+  - opinions of foreign leaders (diplomatic memory, see AI ambitions)
+  - goals for interest-group leaders, movement leaders and press barons (the court has them today)
+  - ministers acting through their department, as in "Governments that play differently", instead of a flat bonus per skill point
+  - family bonds and lovers and mentors, which need dynasties below
 - **Secrets and schemes:** blackmail, smear campaigns and assassination plots against you or by you. These build on the existing character actions.
 - **Dynasties and family trees:** marriage alliances between royal houses, contested successions, regencies for child monarchs, and education of heirs.
 - **Espionage:** spy networks, stealing technology (through the research system), sabotage (of real buildings and supply), election interference abroad (through the press and regional elections).
@@ -1001,6 +1024,8 @@ Ideas for after (or alongside) the milestones. They follow the same design philo
   - later, climate change as a slow global crisis that needs international cooperation
 - **Technology as diffusion, not a tree:** inventions spread from where they're made, through trade, students abroad, spies and foreign investment, seeded by the notable inventors (figures.js), whose breakthroughs are where an invention starts. Rich nations pull ahead, and catch-up growth becomes a strategy. Once technology spreads, a "where each technology came from" flow view follows (see Flow views).
 - **Corporations as actors:** large companies with owners and leaders that lobby, bribe, buy newspapers, move factories abroad and get nationalized.
+  - **First pass (M):** group the capitalists' buildings in each nation into a few named firms, each owned by a capitalist pop and led by a character (with a goal, as in `agency.js`). A firm's profit comes from its real buildings; its lobbying is paid out of those profits and works through the business interest group's clout and the press barons, not through a bonus. It is the first step toward the "corporate state" under "Governments that play differently" and toward foreign ownership.
+  - **Measure:** the economy unchanged on average with firms switched on (they only group existing buildings), and the business group's clout tracking the largest firms.
 - **Organized crime and the black economy:** smuggling under tariffs and price controls, black markets in shortages, and corruption as a network rather than a meter.
 
 ### Deeper politics
@@ -1040,6 +1065,12 @@ Ideas for after (or alongside) the milestones. They follow the same design philo
 ### Living histories
 
 - **The newspaper and history book** (priority above).
+- **Structured history records (S, before AI ambitions and the history book):** the world's history becomes data the simulation can ask about, not sentences it can only print. Serves rules 1, 6 and 7.
+  - **The problem today:** `game.log` holds lines of text (600 kept, 300 saved). The News tab, the newspaper and the balance report each work out what happened by matching the wording. Persistent memories (revanchism, the war dead, claims) are each special-cased, and nothing lets the AI look up "this nation betrayed us 20 years ago".
+  - **The record:** `{ type, actors, provinces, month, magnitude }` plus a kind of text for the news, written when the event happens (wars and their ends, treaties and broken treaties, revolutions and coups, defaults, crises, successions, reforms, migrations, disasters). The news line is made from the record, not the other way round.
+  - **Readers:** diplomatic memory (AI ambitions) asks for the records between two nations and weights them by magnitude and age; the newspaper scores headlines from `type` and `magnitude` and stops matching words; the history book (Milestone 6) is a chronicle drawn from the records; the balance report counts records and no longer parses sentences.
+  - **Saves** keep the whole record list (small) while the text log stays capped, and old saves are read by building records from the log where possible.
+  - **Measure:** record counts per world by type match the report's current counts from the log (they should agree before anything starts reading the new data); saves stay small.
 - **The past stays alive:** in the news, in nationalist claims, and in the memory of old wars and revolutions, which feeds diplomacy and movements. *First pass done:* revanchism and the war dead remember wars for a generation; the World tab keeps world wars, the figures of the age and the most renowned of the dead.
 
 ### Community and release
@@ -1054,8 +1085,8 @@ Ideas for after (or alongside) the milestones. They follow the same design philo
 - ✅ **Time constants (first pass, `js/time.js`):** the length of a step (`TIME.STEP_MONTHS`, 1 today) and helpers (`perStep`, `perYear`, `annualize`, `smooth`, `decay`, `perStepChance`, `lagMonths`, `countdown`). Converted: markets and production (`economy.js`), money, credit, the budget and its financing (`fiscal.js`, the budget in `sim.js`), payments, trade flows, war (fronts, exhaustion, mobilization, peace chances, reparations) and the army. On the monthly step each helper returns exactly what the old code computed, so 24 worlds × 40 years give identical reports. New code uses the helpers.
   - **Still monthly, by design:** politics (meters, elections, laws, movements), society and demographics, ideas, figures, research, diplomacy and events. When the step shrinks they run only at the start of each month.
   - **Before weekly ticks can run:** flows (production, consumption, wages, the budget) are computed as a month's amount each step and must be scaled at their sources; per-step histories (`c.hist`) assume months; and the "still monthly" systems need their month-start gate. A test steps the helpers at a quarter-month and checks that a year adds up the same.
-- **The Web Worker:** the simulation runs in a background thread. Needed for world scale and weekly war turns.
-- **Data-driven content:** goods, buildings, laws, events and campaigns defined in JSON.
+- **The Web Worker:** the simulation runs in a background thread. Needed for world scale and weekly war turns. *Keep it possible:* the interface must not change game state directly. A quick search found one direct change today, the monetize toggle (`case 'monetize'` in `ui.js`), which should call a function in the simulation like everything else does; a wider audit, and a test that keeps the interface read-only, come before the move.
+- **Data-driven content:** goods, buildings, laws, events and campaigns defined in JSON. *When:* when modding becomes a goal (see Community and release), not before. Until then, keep definitions as plain data objects with the logic apart from them, so the move is mechanical.
 - **Save compression and versioning,** so saves keep loading across updates.
 - **Balance reports for every change** (exists: `npm run report`), widened as systems are added.
 
@@ -1072,22 +1103,26 @@ Ideas for after (or alongside) the milestones. They follow the same design philo
 7. ✅ **Milestone 3** (first pass), with ideas spreading through the world folded in: 3a peoples, 3b cities and demographics, 3c aging, inequality, minority movements and healthcare, 3d universities, kinship and unification, idea spread, 3e secondary schools, the minorities interest group, unification by force. Also done: **the alert bar** (see Quality of life).
 8. ✅ **History makers (first pass):** notable people, the memory of defeat and its demagogues, world wars and peace conferences. Pulled forward at the player's request; it uses the existing war layer and leaves the operational war layer to Milestone 5.
 9. ✅ **The time-constant refactor** (stage 2, step 1 of Time and pacing): `js/time.js`, measured on 24 worlds × 40 years to change nothing. New code uses the helpers.
-10. **The tick rework** (Time and pacing, stage 2): systems on their own rhythms, weekly markets, money and payments, measured and re-tuned against the monthly game. Steps 1–2 change nothing; step 3 is the switch. New simulation features wait until it lands.
-11. **Political economy:** who wins and who loses shown before every economic choice, crises as political dilemmas, economic pain landing on specific groups, and getting policy through parliament or the power base (each regime's own power base comes with "Governments that play differently"). The owner's priority after the tick rework.
-12. **Milestone 4c–4e,** with step 1 of "Governments that play differently" (mechanisms instead of flat per-type numbers) in 4c: labor relations and fiscal policy (including AI governments responding to the cycle), the world economy (with distance that matters, from World scale), and the stock and land markets, with the **closed-loop economy** running through all three (phase 1, the state's budget and debt, and phase 2's payments layers 1–3 are done). 4d includes substitutes and asymmetric tariffs.
-13. **Spheres of influence,** with loans with conditions, once payments and foreign ownership exist (bilateral trade flows already do).
-14. **Deeper diplomacy and trade:** treaties with terms and embargoes, then trade routes.
-15. **National programmes,** with "Governments that play differently".
-16. **AI ambitions and personalities, with the graphics-card map**, plus the first art commissions: an art direction document, map textures and an icon set. The war layer needs the new map for army counters, fronts, plan arrows and supply routes.
-17. **The world newspaper and history book.** This can move earlier. World wars, treaties and the figures of the age are natural headlines and chapters.
-18. **Milestone 5:** the war layer, an operational layer. Moved later at the owner's decision (a political simulator): war is the extreme end of politics.
-19. **Eras and scenarios (Milestone 6) and the desktop release,** together toward a public release.
+10. ✅ **Characters with goals, memories and opinions (first pass, `js/agency.js`, PR #30).** It landed ahead of the tick rework despite the note below that new simulation features wait for it. It should be safe: it runs on the monthly politics rhythm (quarterly inside it), which the rework leaves monthly by design, and its one money flow (skimming from the treasury) is a per-quarter amount, not a per-step one. Convert its constants to the `time.js` helpers if the step changes, and check it in the rework's before-and-after measurements.
+11. **The tick rework** (Time and pacing, stage 2): systems on their own rhythms, weekly markets, money and payments, measured and re-tuned against the monthly game. Steps 1–2 change nothing; step 3 is the switch. New simulation features wait until it lands.
+12. **Events audit** (Foundations, M): sort events into expressions of the simulation and substitutes for it, retire or rebuild the substitutes, and make event options change real quantities (wages, housing, infrastructure, grievances) instead of flat faction and approval numbers. It comes before "Political economy", whose crises-as-dilemmas need options with real consequences, and after the tick rework, so the new options are tuned for it.
+13. **Political economy:** who wins and who loses shown before every economic choice, crises as political dilemmas, economic pain landing on specific groups, and getting policy through parliament or the power base (each regime's own power base comes with "Governments that play differently"). The owner's priority after the tick rework.
+14. **Milestone 4c–4e,** with step 1 of "Governments that play differently" (mechanisms instead of flat per-type numbers) in 4c: labor relations and fiscal policy (including AI governments responding to the cycle), the world economy (with distance that matters, from World scale), and the stock and land markets, with the **closed-loop economy** running through all three (phase 1, the state's budget and debt, and phase 2's payments layers 1–3 are done). 4d includes substitutes and asymmetric tariffs, and infrastructure per province with the reach of the state falling off with distance from the capital (see "Infrastructure per province" under Milestone 4).
+15. **Manpower from the pops,** the first step of "Armies come from the economy and the pops" (Milestone 5), pulled forward: recruits leave the workforce, the war dead come out of the soldier pops, army strength follows the men and arms really there, and the AI recruits from its pops under the same limits. It needs the labor market of 4c, not the army counters or weekly war turns.
+16. **Spheres of influence,** with loans with conditions, once payments and foreign ownership exist (bilateral trade flows already do).
+17. **Deeper diplomacy and trade:** treaties with terms and embargoes, then trade routes.
+18. **National programmes,** with "Governments that play differently".
+19. **Structured history records** (Living histories, S): the world's history as data (`{ type, actors, provinces, month, magnitude }`) that diplomatic memory, the newspaper and the history book read. Small, and it must come before the three that depend on it.
+20. **AI ambitions and personalities, with the graphics-card map**, plus the first art commissions: an art direction document, map textures and an icon set. The war layer needs the new map for army counters, fronts, plan arrows and supply routes.
+21. **The world newspaper and history book.** This can move earlier. World wars, treaties and the figures of the age are natural headlines and chapters. With the structured history records (item 19) in place, headlines and chapters come from the records, not from matching the log's wording.
+22. **Milestone 5:** the war layer, an operational layer. Moved later at the owner's decision (a political simulator): war is the extreme end of politics. Its first step, manpower from the pops, is item 15.
+23. **Eras and scenarios (Milestone 6) and the desktop release,** together toward a public release.
 
 Later: Milestone 8 (intrigue and dynasties), world scale (as the map and Web Worker allow), and the rest of Beyond the milestones.
 
-Playing tall runs through items 12–15: the prudent-nation check comes first (with 4c–4e), the exposure view with it, and the creditor's road to power with spheres of influence and deeper diplomacy.
+Playing tall runs through items 14 and 16–18: the prudent-nation check comes first (with 4c–4e), the exposure view with it, and the creditor's road to power with spheres of influence and deeper diplomacy.
 
-Time and pacing: the time-constant refactor (item 9) and the daily calendar (stage 1, first pass) are done; the tick rework is item 10. Numbers that slide between updates slot in between features. Staggered nation updates are no longer needed: real weekly steps replace them. Weekly ticks wait for Milestone 5 and the Web Worker.
+Time and pacing: the time-constant refactor (item 9) and the daily calendar (stage 1, first pass) are done; the tick rework is item 11. Numbers that slide between updates slot in between features. Staggered nation updates are no longer needed: real weekly steps replace them. Weekly ticks wait for Milestone 5 and the Web Worker.
 
 Flow views (visuals track) slot in as their data arrives: migration right after the trade view, capital and debt after phase 2 of the closed-loop economy, and ideas after that.
 
