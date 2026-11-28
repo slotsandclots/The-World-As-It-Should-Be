@@ -13,7 +13,7 @@ Object.assign(UI, {
       buttons: list.map(ch => ({
         cls: 'cand',
         label: `<div class="pp">${portraitSVG(ch, { size: 64, gov: c.gov })}</div><div class="pinfo"><div><b>${esc(ch.name)}</b>, ${ch.age} ${this.factionTag(ch)}</div>
-          <div>${this.traitChips(ch)}</div>${this.skillBars(ch, P.skill)}
+          <div>${this.traitChips(ch)}</div>${ch.goal && GOALS[ch.goal] ? `<div class="small" title="${esc(GOALS[ch.goal].desc)}">Wants: <b>${GOALS[ch.goal].icon} ${esc(GOALS[ch.goal].name)}</b></div>` : ''}${this.skillBars(ch, P.skill)}
           <div class="small">Loyalty ${Math.round(ch.loyalty)} · <span class="${ch.skills[P.skill] >= 5 ? 'good' : 'bad'}">${P.text(ch.skills[P.skill] - 5)}</span></div></div>`,
         disabled: c.pc < APPOINT_PC,
         fn: () => { const r = appointMinister(g, post, ch.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); },
