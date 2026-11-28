@@ -175,7 +175,8 @@ function opinionParts(game, c, ch, other) {
   if (tr.includes('militarist') && ot.includes('warHero')) parts.push(['Admires a war hero', 8]);
   if (other === c.leader) {
     // Paranoia, ambition and politics already count in loyalty, so they are not repeated here.
-    if (ch.goal && ch.goalSat != null) parts.push([`Their goal (${GOALS[ch.goal].name.toLowerCase()})`, ch.goalSat * 10]);
+    // Nor is the goal: a goal acts through what they do (skimming, scheming, resigning), not
+    // as a standing grudge, so the court's mood does not quietly calm or inflame the world.
   } else {
     const b = bondBetween(game, ch, other);
     if (Math.abs(b) >= 5) parts.push([b > 0 ? 'Friends' : 'Rivals', b * 0.5]);
@@ -279,16 +280,17 @@ function tickAgency(game, c) {
     const inPower = ch === L || ch.role === 'minister' || ch.role === 'general';
     if (!inPower) continue;
     const rate = (ch === L ? 0.0012 : ch.post === 'finance' ? 0.0008 : 0.0004) * clamp(c.corruption / 40, 0.2, 2);
-    const take = rate * (c.gdpNom || c.gdp) / 4;
+    // gdpNom is a monthly rate (time.js): a quarter is three months of it.
+    const take = rate * (c.gdpNom || c.gdp) * 3;
     c.treasury -= take;
     ch.wealth = (ch.wealth || 0) + take;
   }
 
-  // Schemers: a power-seeker who thinks little of the leader works on the officers,
+  // Schemers: a power-seeker who thinks little of the leader (or is plainly disloyal) works on the officers,
   // turning the general who likes them best against the regime.
   const autocracy = GOVS[c.gov].elections !== 'free';
   for (const ch of court) {
-    if (ch.goal !== 'power' || ch === L || ch.opL > -10) continue;
+    if (ch.goal !== 'power' || ch === L || (ch.opL > -10 && ch.loyalty >= 40)) continue;
     if (ch.role !== 'minister' && ch.role !== 'heir') continue;
     let best = null, bv = 10;
     for (const g of c.generals || []) { const b = bondBetween(game, g, ch); if (b > bv) { bv = b; best = g; } }
@@ -299,11 +301,11 @@ function tickAgency(game, c) {
     ch.scheming = game.month;
   }
 
-  // Ministers who have seen their cause ignored for years, and who don't think much
-  // of the leader, resign. Their faction takes it as a slight.
+  // Ministers who have seen their cause ignored for years, and who are not loyal enough to
+  // stay (or who think little of the leader), resign. Their faction takes it as a slight.
   for (const post of POST_KEYS) {
     const ch = c.cabinet[post];
-    if (!ch || (ch.frust || 0) < 8 || ch.opL > -15) continue;
+    if (!ch || (ch.frust || 0) < 8 || (ch.opL > -15 && ch.loyalty >= 45)) continue;
     if (!game.rng.chance(0.3)) continue;
     resignMinister(game, c, post, ch);
   }
