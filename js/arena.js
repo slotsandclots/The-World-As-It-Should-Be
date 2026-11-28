@@ -6,7 +6,13 @@
 // Crisis events are ordinary events. The player gets them as dialogs; AI
 // nations face the same conditions and choose an option by weighing it.
 
-const CRISIS_EVENTS = ['termLimit', 'impeachment', 'succession', 'exception', 'petition'];
+// AI nations face every event whose options change real things (the events audit,
+// tools/events-audit.js): constitutional crises, strikes, plots and scandals at court,
+// rival politicians, border incidents and summits. Events whose options are still only
+// flat numbers stay the player's until they are rebuilt, so AI nations get no flat bonuses.
+const CRISIS_EVENTS = ['termLimit', 'impeachment', 'succession', 'exception', 'petition',
+  'strike', 'generals', 'opposition', 'border', 'spy', 'plot', 'ministerScandal', 'generalUltimatum',
+  'ministerResigns', 'debate', 'manifesto', 'summit', 'heirTrouble'];
 
 // How attractive an option is to an AI government.
 function aiOptionWeight(game, c, ev, o, i) {
@@ -22,14 +28,21 @@ function resolveEventFor(game, c, ev, optIndex, ctx) {
   const opt = ev.options[optIndex];
   const prev = game._actor;
   game._actor = c.id;
+  ctx = ctx || {};
   adjust(c, opt.fx || {});
-  const extra = opt.run ? opt.run(game, c, ctx || {}) : '';
+  const extra = opt.run ? opt.run(game, c, ctx) : '';
+  if (opt.flag) setFlag(game, opt.flag);
+  // Follow-ups are scheduled for this nation (scheduleEvent reads game._actor).
+  const next = typeof opt.next === 'function' ? opt.next(game, c, ctx) : opt.next;
+  if (next) scheduleEvent(game, next.id, next.delay || 0, Object.assign({}, ctx, next.ctx || {}, { _setup: false }));
   game._actor = prev;
   logNews(game, `${c.name}: ${ev.title.toLowerCase()}. ${opt.label}.${extra && ev.id !== 'petition' ? ' ' + extra : ''}`, 'crisis', [c.id]);
   return extra;
 }
 
 function aiCrisis(game, c, ev, ctx) {
+  // Who the event is about (a minister, a general, a neighbor), as for the player (presentEvent).
+  if (ev.setup && !(ctx && ctx._setup)) ctx = Object.assign({}, ev.setup(game, c, ctx || {}), ctx || {}, { _setup: true });
   const opts = ev.options.map((o, i) => ({ o, i, w: aiOptionWeight(game, c, ev, o, i) })).filter(x => x.w > 0);
   if (!opts.length) return;
   resolveEventFor(game, c, ev, game.rng.weighted(opts, x => x.w).i, ctx);

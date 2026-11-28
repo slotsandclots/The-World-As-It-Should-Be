@@ -688,12 +688,14 @@ test('a lost war leaves a wound: revanchism, the stab-in-the-back myth, a demago
     // Force the conditions for a demagogue and wait for one to rise.
     if (GOVS[L.gov].party !== 'multi') changeGovernment(g, L, 'democracy', 'reform', { keepLeader: true });
     L.revanchism = Math.max(L.revanchism, 0.5); L.movements.nationalist.support = 12;
+    // The story starts with the nationalists in opposition: if they already govern, another party takes over first.
+    if (L.rulingParty === 'nat') { const other = L.parties.find(p => p.id !== 'nat'); if (other) setRulingParty(g, L, other.id); }
     let dem = null; for (let i = 0; i < 400 && !dem; i++) { tickDemagogue(g, L); dem = demagogueOf(L); }
     const nat = L.parties.find(p => p.id === 'nat');
     // The demagogue's party takes power, and asks for rule by decree.
     let fascist = false;
     if (dem && nat) {
-      if (L.rulingParty !== 'nat') setRulingParty(g, L, 'nat'); // it may already have won on its own
+      if (L.rulingParty !== 'nat') setRulingParty(g, L, 'nat'); // it may already have won on its own, under the demagogue
       const isDem = !!L.leader.demagogue;
       tickDemagogue(g, L);
       const ev = eventById('enablingAct');
@@ -1237,9 +1239,9 @@ test('events audit: every event declares its kind, every option plays, and the s
   const kinds = run('Object.keys(EVENT_KINDS)');
   for (const r of rows) assert(kinds.includes(r.kind), `event ${r.id} has no known kind (${r.kind})`);
   for (const r of rows) for (const o of r.opts) assert(!o.error, `${r.id} / ${o.label} threw: ${o.error}`);
-  // The audit's starting point (November 2026) was 53 of 91 options changing something real; the
-  // General Strike's rebuild made it 56. The events audit raises this; a new event should not lower it.
-  assert(S.realShare >= 56 / 91 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 56 of 91)`);
+  // The audit's starting point (November 2026) was 53 of 91 options changing something real in one
+  // world; played in three worlds, with the General Strike rebuilt, it is 57. The events audit raises this; a new event should not lower it.
+  assert(S.realShare >= 57 / 91 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 57 of 91)`);
 });
 
 test('the general strike acts on wages and savings, not on the treasury', () => {
