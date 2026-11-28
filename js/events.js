@@ -41,12 +41,27 @@ function charById(c, id) { return findCharacter(c, id); }
 const EVENTS = [
   {
     id: 'strike', kind: 'expression', title: 'General Strike', weight: 1.2,
-    cond: (game, c) => c.factions.workers < 50,
-    text: (game, c) => `Dockworkers and factory hands in ${capitalName(game, c)} have walked off the job, demanding higher wages. The unions threaten to shut the country down.`,
+    // Pay falling behind prices is what sends workers out; an angry labour movement can strike without it.
+    cond: (game, c) => (c.econ.realWage || 1) < 0.98 || c.factions.workers < 35,
+    text: (game, c) => {
+      const rw = c.econ.realWage || 1;
+      const why = rw < 0.98 ? `Wages have fallen ${Math.round((1 - rw) * 100)}% behind prices, and` : 'Their unions are at war with the government, and';
+      return `Dockworkers and factory hands in ${capitalName(game, c)} have walked off the job. ${why} they demand higher pay. The unions threaten to shut the country down.`;
+    },
     options: [
-      { label: 'Raise wages', fx: { workers: 15, business: -6, money: -0.004 } },
-      { label: 'Break the strike', fx: { workers: -15, unrest: -8, freedom: -3, business: 5 } },
-      { label: 'Wait it out', fx: { workers: -5, approval: -4 }, run: (game, c) => { addMod(c, 'growth', -0.001, 3, 'Strike'); } },
+      // Employers pay: nominal wages rise 4%, which raises wage incomes and cuts profits (until inflation erodes it).
+      { label: 'Press employers to raise wages 4%', fx: { workers: 6, business: -4 },
+        run: (game, c) => { c.econ.wIdx = (c.econ.wIdx || 1) * 1.04; c.econ.realWage = clamp(c.econ.wIdx / (c.econ.pl || 1), 0.5, 1.5); return 'Pay rises 4%. Profits take the cost; prices may follow.'; } },
+      // No raise; the labour movement radicalizes (movements.js), which drags the workers' loyalty down over time.
+      { label: 'Break the strike', fx: { workers: -8, unrest: -6, freedom: -3, business: 3 },
+        run: (game, c) => { const L = c.movements && c.movements.labor; if (L) L.radicalism = clamp(L.radicalism + 10, 0, 100); return 'The strikers go back to work. The labour movement grows more radical.'; } },
+      // The strikers live off their savings for a fortnight, then settle for half the raise.
+      { label: 'Wait it out', fx: { workers: -3 },
+        run: (game, c) => {
+          for (const p of provincesOf(game, c.id)) if (p.wealth && p.inc && p.wealth.workers != null) p.wealth.workers = Math.max(0, p.wealth.workers - 0.5 * (p.inc.workers || 0));
+          c.econ.wIdx = (c.econ.wIdx || 1) * 1.02; c.econ.realWage = clamp(c.econ.wIdx / (c.econ.pl || 1), 0.5, 1.5);
+          return 'After two weeks without pay the strikers settle for a 2% raise.';
+        } },
     ],
   },
   {

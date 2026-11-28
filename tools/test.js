@@ -380,8 +380,10 @@ test('characters have goals, memories and opinions that change what they do', ()
 test('money: central banks hit their target, printing inflates and erodes debt, wages lag', () => {
   const r = run(`(() => { const g = createGame('money1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
-    for (let i = 0; i < 180; i++) { c.laws.monetary = 'centralBank'; tick(g); g.pending.length = 0; }
-    const cb = inflationYoY(c);
+    // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
+    let cbSum = 0, cbN = 0;
+    for (let i = 0; i < 180; i++) { c.laws.monetary = 'centralBank'; tick(g); g.pending.length = 0; if (i >= 119 && (i + 1) % 12 === 0) { cbSum += inflationYoY(c); cbN++; } }
+    const cb = cbSum / cbN;
     // Switch to printing money and run a deficit.
     c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; c.treasury = -c.gdpNom * 0.8;
     const debt0 = -c.treasury / c.gdpNom, pl0 = c.econ.pl;
@@ -389,7 +391,7 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     const debt1 = -c.treasury / c.gdpNom, hot = inflationYoY(c);
     const h = deserializeGame(serializeGame(g));
     return { cb, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
-  assert(r.cb > -0.06 && r.cb < 0.08, 'central bank inflation off target: ' + r.cb);
+  assert(r.cb > -0.02 && r.cb < 0.06, 'central bank inflation off target (average of years 10–15): ' + r.cb);
   assert(r.hot > 0.15 && r.priceRise > 1.5, 'printing did not inflate: ' + r.hot);
   assert(r.debt1 < r.debt0, 'inflation should erode the debt ratio');
   assert(r.minWage < 0.97, 'real wages should lag rising prices');
@@ -1235,9 +1237,28 @@ test('events audit: every event declares its kind, every option plays, and the s
   const kinds = run('Object.keys(EVENT_KINDS)');
   for (const r of rows) assert(kinds.includes(r.kind), `event ${r.id} has no known kind (${r.kind})`);
   for (const r of rows) for (const o of r.opts) assert(!o.error, `${r.id} / ${o.label} threw: ${o.error}`);
-  // The audit's starting point (November 2026): 53 of 91 options change something real. The events
-  // audit raises this; a new event should not lower it.
-  assert(S.realShare >= 0.58, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 58%)`);
+  // The audit's starting point (November 2026) was 53 of 91 options changing something real; the
+  // General Strike's rebuild made it 56. The events audit raises this; a new event should not lower it.
+  assert(S.realShare >= 56 / 91 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 56 of 91)`);
+});
+
+test('the general strike acts on wages and savings, not on the treasury', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const play = i => {
+      const g = createGame('strike-test', { size: 'small', countries: 8 }); setPlayer(g, 0);
+      for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+      const c = g.countries[0], E = c.econ;
+      const savings = () => provincesOf(g, 0).reduce((s, p) => s + ((p.wealth && p.wealth.workers) || 0) * ((p.pops && p.pops.workers) || 0), 0);
+      const b = { w: E.wIdx, t: c.treasury, s: savings(), rad: c.movements.labor.radicalism };
+      resolveEvent(g, { id: 'strike', ctx: {} }, i);
+      return { w: E.wIdx / b.w, t: c.treasury - b.t, s: savings() / b.s, rad: c.movements.labor.radicalism - b.rad };
+    };
+    return [play(0), play(1), play(2)];
+  })()`);
+  assert(Math.abs(r[0].w - 1.04) < 1e-9 && r[0].t === 0, 'raising wages should raise pay 4% and cost the treasury nothing: ' + JSON.stringify(r[0]));
+  assert(r[1].w === 1 && r[1].rad > 0, 'breaking the strike should raise no pay and radicalize the labour movement: ' + JSON.stringify(r[1]));
+  assert(Math.abs(r[2].w - 1.02) < 1e-9 && r[2].s < 1, 'waiting it out should cost the strikers savings and end in a 2% raise: ' + JSON.stringify(r[2]));
 });
 
 test('the campaign can be completed', () => {
