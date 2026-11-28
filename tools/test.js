@@ -4,7 +4,10 @@
 const { loadGame } = require('./load');
 
 const results = [];
+// node tools/test.js [text]: run only the tests whose name contains the text.
+const ONLY = process.argv[2] || '';
 function test(name, fn) {
+  if (ONLY && !name.includes(ONLY)) return;
   const t0 = Date.now();
   try { fn(); results.push({ name, ok: true, ms: Date.now() - t0 }); }
   catch (e) { results.push({ name, ok: false, ms: Date.now() - t0, err: e && e.stack ? e.stack : String(e) }); }
@@ -1255,6 +1258,48 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
   assert(r.worst < 1e-6, `per-good flows must sum to each nation's exports and imports (worst relative error ${r.worst})`);
   assert(r.pairs > 0 && r.avg > 0, 'flows and their 12-month average are recorded');
   assert(r.gpBuy === 0 || Math.abs(r.shares - 1) < 1e-9, 'partner shares for a good sum to 1');
+});
+
+test('a banking crisis is a political choice: bail out, nationalize or let the banks fail, once per crisis', () => {
+  const r = run(`(() => {
+    const g = createGame('rescue', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0]; ensureCredit(c); c.laws.banking = 'regulated'; c.pc = 50;
+    c.econ.bankCap = c.econ.credit * 0.02;
+    bankingCrisis(g, c, 'regulated');
+    const offered = g.pending.some(p => p.type === 'bankRescue');
+    const opts = rescueOptions(g, c).map(o => ({ key: o.key, cost: o.cost, months: o.months }));
+    const saved = serializeGame(g);
+    const play = key => {
+      const h = deserializeGame(saved), d = h.countries[0], E = d.econ;
+      const owners = ownersWealth(h, d), t0 = d.treasury, m0 = E.bankCrisis, pc0 = d.pc;
+      const res = rescueBanks(h, d, key);
+      const again = rescueBanks(h, d, 'bailout');
+      return { ok: res.ok, again: again.ok, owners: ownersWealth(h, d) / owners, spent: t0 - d.treasury, months: E.bankCrisis, m0, pc: pc0 - d.pc, law: d.laws.banking, open: rescueOpen(d) };
+    };
+    const out = { offered, opts, bail: play('bailout'), nat: play('nationalize'), fail: play('fail') };
+    // AI governments of different politics weigh the same options differently.
+    const lean = econ => { const h = deserializeGame(saved), d = h.countries[0];
+      d.gov = 'democracy'; const p = rulingPartyObj(d); if (p) p.econ = econ; d.treasury = 0;
+      const S = rescueScores(h, d); return S.length ? S[0].key : null; };
+    out.left = lean(-0.9); out.right = lean(0.9);
+    // In the world at large, AI nations face the choice and make it.
+    const w = createGame('rescue-world', { size: 'small', countries: 12 });
+    let crises = 0, chosen = {};
+    for (let i = 0; i < 480; i++) { tick(w); w.pending.length = 0;
+      for (const x of w.countries) if (x.alive && x.econ && x.econ.rescue && x.econ.rescue.month === w.month) chosen[x.econ.rescue.choice] = (chosen[x.econ.rescue.choice] || 0) + 1; }
+    out.chosen = chosen; out.bad = __sane(w);
+    return out;
+  })()`);
+  assert(r.offered, 'the player should be asked how to answer the crisis');
+  assert(r.opts.length === 3 && r.opts.find(o => o.key === 'fail').cost === 0, 'three options, letting the banks fail costs nothing: ' + JSON.stringify(r.opts));
+  assert(r.bail.ok && !r.bail.again && !r.bail.open, 'one choice per crisis: ' + JSON.stringify(r.bail));
+  assert(r.bail.spent > 0 && r.bail.months < r.bail.m0 && r.bail.pc === 10 && r.bail.law === 'regulated' && Math.abs(r.bail.owners - 1) < 1e-9, 'a bailout pays, shortens the freeze, keeps the owners whole: ' + JSON.stringify(r.bail));
+  assert(r.nat.ok && r.nat.law === 'state' && r.nat.owners < 0.9 && r.nat.months < r.nat.m0 && r.nat.months > r.bail.months, 'nationalizing switches the law and costs the owners their stake: ' + JSON.stringify(r.nat));
+  assert(r.fail.ok && r.fail.spent === 0 && r.fail.months === r.fail.m0 && r.fail.pc === 0 && r.fail.owners < 0.9, 'letting the banks fail costs nothing and keeps the full freeze: ' + JSON.stringify(r.fail));
+  assert(r.left !== r.right, 'the left and the right should answer the same crisis differently: ' + r.left + ' / ' + r.right);
+  assert(Object.keys(r.chosen).length >= 2, 'AI nations should make more than one kind of choice over 40 years: ' + JSON.stringify(r.chosen));
+  assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
 });
 
 test('the campaign can be completed', () => {

@@ -45,9 +45,9 @@ function rescueCost(c) {
 }
 
 // The owning classes' savings (raw units), which they lose a share of when their banks go.
-function ownersWealth(c) {
+function ownersWealth(game, c) {
   let w = 0;
-  for (const p of c._provs || []) if (p.wealth && p.pops) for (const t of RESCUE.OWNERS) w += (p.wealth[t] || 0) * (p.pops[t] || 0);
+  for (const p of provincesOf(game, c.id)) if (p.wealth && p.pops) for (const t of RESCUE.OWNERS) w += (p.wealth[t] || 0) * (p.pops[t] || 0);
   return w;
 }
 
@@ -73,7 +73,7 @@ function rescueOptions(game, c) {
   // Nationalization moves loyalty as the law change does (enactLaw: 0.6 of each group's preference).
   const natFx = {};
   for (const f of FACTION_KEYS) natFx[f] = lawPreference(c, 'banking', 'state', f) * WINNERS.REACTION;
-  const owners = ownersWealth(c) > 0;
+  const owners = ownersWealth(game, c) > 0;
   return [
     Object.assign({ key: 'bailout', cost, months: Math.ceil(months / RESCUE.BAIL_FASTER), ownersLose: false }, reaction(RESCUE.BAIL_FX)),
     Object.assign({ key: 'nationalize', cost, months: Math.ceil(months / RESCUE.NAT_FASTER), ownersLose: owners }, reaction(natFx)),
@@ -91,7 +91,7 @@ function rescueBanks(game, c, key, free) {
   E.rescue = { at: E.lastCrisis, choice: key, month: game.month };
   let msg;
   if (key === 'fail') {
-    loseOwnersStake(c);
+    loseOwnersStake(game, c);
     msg = `No public money for the banks. Their owners lose their stake, and lending stays frozen for ${Math.ceil(E.bankCrisis)} more months.`;
   } else {
     const need = Math.max(0, E.credit * CREDIT.CAP_TARGET - E.bankCap), cost = need / 1e6 * (E.pl || 1);
@@ -102,9 +102,12 @@ function rescueBanks(game, c, key, free) {
       adjust(c, RESCUE.BAIL_FX);
       msg = `The banks are recapitalized for ${moneyText(cost)}. Lending will resume soon. Workers ask why bankers were rescued and they weren't.`;
     } else {
-      loseOwnersStake(c);
+      loseOwnersStake(game, c);
       E.bankCrisis = Math.ceil(E.bankCrisis / RESCUE.NAT_FASTER);
+      // The takeover is a decree, not a bill: a reform in parliament on another law carries on.
+      const reform = c.reform && c.reform.cat !== 'banking' ? c.reform : null;
       enactLaw(game, c, 'banking', 'state');
+      if (reform) c.reform = reform;
       msg = `The state takes over the banks and recapitalizes them for ${moneyText(cost)}. Their owners lose their stake; from now on the state directs lending.`;
     }
   }
@@ -113,8 +116,8 @@ function rescueBanks(game, c, key, free) {
   return { ok: true, msg };
 }
 
-function loseOwnersStake(c) {
-  for (const p of c._provs || []) if (p.wealth) for (const t of RESCUE.OWNERS) if (p.wealth[t] != null) p.wealth[t] *= 1 - RESCUE.OWNER_LOSS;
+function loseOwnersStake(game, c) {
+  for (const p of provincesOf(game, c.id)) if (p.wealth) for (const t of RESCUE.OWNERS) if (p.wealth[t] != null) p.wealth[t] *= 1 - RESCUE.OWNER_LOSS;
 }
 
 // The AI's choice, by its politics: the change in support each option brings (through
