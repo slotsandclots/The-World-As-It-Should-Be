@@ -881,6 +881,8 @@ Already in place (first pass): occupation until peace, fighting along the front 
 
 The furthest from the pop-and-goods core, so it comes last, and every item ties into an existing system.
 
+**Pulled forward ✅ (first pass): goals, memories and opinions** (`js/agency.js`). Every member of the court has one goal (the top job, riches, their group's cause, glory, reform, order, prosperity), memories of what was done to them that fade over time, an opinion of the leader built from those memories and their goal (it feeds loyalty), and friends and rivals among the people around them. Goals act through real quantities and existing systems: skimming moves treasury money, frustrated ministers resign and join the opposition, schemers turn generals, claims decide autocratic successions, and the leader's goal changes their appetite for war. Still to do: opinions of foreign leaders (diplomatic memory, see AI ambitions), goals for interest-group leaders and press barons, the AI choosing laws by its leader's goal, and ministers acting through their department instead of flat post bonuses.
+
 
 - **Relationships between characters:** friends, rivals, lovers, mentors. Opinions between characters affect loyalty and plots. ✅ *First pass, pulled forward (`js/agency.js`, PR #30):* friends and rivals among the court from shared politics, faction, years served together and clashing traits; memories of how the leader treated each person; opinion of the leader feeding loyalty (see Done). *Still to do:*
   - opinions of foreign leaders (diplomatic memory, see AI ambitions)

@@ -343,6 +343,40 @@ test('movements are radical wings of interest groups; support is a meter', () =>
   assert(r.unique, 'characters listed twice');
 });
 
+test('characters have goals, memories and opinions that change what they do', () => {
+  const r = run(`(() => { const g = createGame('agency1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    const court = courtOf(c);
+    const allGoals = court.every(ch => GOALS[ch.goal]);
+    // Dismissing a minister is remembered, and lowers their opinion of the leader.
+    const post = POST_KEYS[1], m = c.cabinet[post];
+    const op0 = opinionOf(g, c, m, c.leader);
+    c.pc = 100; dismissMinister(g, post);
+    const remembered = m.mem.some(x => x.k === 'dismissed' && x.a === c.leader.id) && opinionOf(g, c, m, c.leader) <= op0 - 30;
+    // Honoring a general is remembered as a kindness.
+    const gen = c.generals[0]; characterAction(g, 'honor', gen.id);
+    const honored = opinionParts(g, c, gen, c.leader).some(p => p[0] === MEMORY_KINDS.honored.text && p[1] > 0);
+    // A minister who wants riches really moves money out of the treasury.
+    const fin = c.cabinet.finance || c.cabinet.chief; fin.goal = 'wealth'; c.corruption = 60;
+    const t0 = c.treasury, w0 = fin.wealth || 0;
+    for (let i = 0; i < 3; i++) { g.month++; tickAgency(g, c); }
+    const skimmed = (fin.wealth || 0) > w0 && c.treasury < t0;
+    // A minister whose cause is ignored for years, and who dislikes the leader, resigns.
+    const d = c.cabinet.interior || c.cabinet.foreign; d.goal = 'faction'; d.faction = d.faction || 'workers'; d.frust = 20; d.goalSat = -1;
+    rememberDeed(g, d, 'arrested', c.leader, -80);
+    let resigned = false;
+    for (let i = 0; i < 60 && !resigned; i++) { g.month++; d.frust = 20; d.goalSat = -1; tickAgency(g, c); resigned = !POST_KEYS.some(p => c.cabinet[p] === d); }
+    // Goals shape war: a leader seeking glory is more aggressive than one seeking order.
+    c.leader.goal = 'glory'; const ag = leaderAggression(c); c.leader.goal = 'order'; const ao = leaderAggression(c);
+    // Memories survive a save.
+    const g2 = deserializeGame(serializeGame(g));
+    const saved = findCharacter(g2.countries[0], gen.id).mem.length === gen.mem.length;
+    // Twenty years of an AI world stay sane.
+    for (let i = 0; i < 240; i++) { tick(g); g.pending.length = 0; }
+    const sane = __sane(g).length === 0 && g.countries.every(x => !x.alive || courtOf(x).every(ch => Number.isFinite(ch.opL) && ch.mem.length <= MEMORY_CAP));
+    return { allGoals, remembered, honored, skimmed, resigned, aggr: ag > ao, saved, sane }; })()`);
+  for (const k in r) assert(r[k], k);
+});
+
 test('money: central banks hit their target, printing inflates and erodes debt, wages lag', () => {
   const r = run(`(() => { const g = createGame('money1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
@@ -657,7 +691,7 @@ test('a lost war leaves a wound: revanchism, the stab-in-the-back myth, a demago
     // The demagogue's party takes power, and asks for rule by decree.
     let fascist = false;
     if (dem && nat) {
-      setRulingParty(g, L, 'nat');
+      if (L.rulingParty !== 'nat') setRulingParty(g, L, 'nat'); // it may already have won on its own
       const isDem = !!L.leader.demagogue;
       tickDemagogue(g, L);
       const ev = eventById('enablingAct');
@@ -1078,7 +1112,7 @@ test('the newspaper leads with the biggest news, puts our own first among equals
 
 test('the year\'s edition covers the twelve months just ended, puts the year\'s biggest stories on it, and changes nothing', () => {
   const r = run(`(() => {
-    const g = createGame('paper-year', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    const g = createGame('paper-year-2', { size: 'small', countries: 10 }); setPlayer(g, 0); // a seed where the player's nation survives the three years
     while (g.month < 36) { tick(g); g.pending.length = 0; }
     const o = g.countries.find(x => x.alive && x.id !== 0).id;
     // A revolution early in the year just ended, and one in the year before (outside the edition).

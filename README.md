@@ -66,6 +66,13 @@ Nations border each other by land or across narrow straits.
 
 Characters are managed from the Leader tab: appoint and dismiss ministers, honor, retire, arrest, smear or co-opt.
 
+**Everyone at court wants something, and remembers.** Each character has a goal (the top job, riches, their interest group's cause, glory, reform, order or prosperity), drawn from their traits, role and faction. They remember what was done to them (appointed, passed over, honored, dismissed, arrested, smeared), and those memories fade at their own pace. Their opinion of the leader comes from those memories and from whether their goal is being served, and it feeds their loyalty. Hover a character's opinion to see why. Goals change what people do, not a number on a sheet:
+- **Riches:** corrupt ministers and leaders take real money out of the treasury, more when corruption is already high.
+- **A cause ignored:** a minister whose goal goes unmet for two years, and who thinks little of you, resigns, slighting their faction. In a democracy they may cross the floor to lead an opposition party; under one party they may turn dissident.
+- **The top job:** ambitious ministers who resent the leader work on the general who likes them best, and their allies at court strengthen their claim when an autocrat dies.
+- **Glory or order:** a leader who wants glory goes to war more readily; one who wants order avoids it.
+- **Friends and rivals:** shared politics, the same faction and years served together make friends; clashing politics, honest-versus-corrupt and rival ambitions make enemies. Dismiss a minister and their friends remember it.
+
 **Politics.**
 - Five factions (military, workers, business, clergy, intelligentsia) react to your policies. Each regime's power base keeps it standing.
 - Public opinion moves on a two-axis political compass. The gap between people and regime breeds unrest.
@@ -193,6 +200,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/arena.js` | Crises for AI nations, regional elections, referendums, press barons |
 | `js/sim.js` | The simulation's schedule (which systems run weekly, monthly, yearly), politics, elections, regime change, war, peace, diplomacy, actions, save/load |
 | `js/characters.js` | Leaders, cabinets, generals, opposition, heirs; loyalty and succession |
+| `js/agency.js` | Characters' goals, memories, opinions, friends and rivals, and what they do about them |
 | `js/portrait.js` | Procedural SVG portraits |
 | `js/art.js` | Icons, generated national flags and illustrated event scenes |
 | `js/tech.js` | Technology tree and research |
