@@ -243,7 +243,7 @@ npm run test:browser
 
 The browser smoke test (`tools/browser-test.js`) plays in headless Chromium and fails on any page error. GitHub Actions runs both suites on every push.
 
-For balancing, `node tools/simtest.js <seed> <years>` reports politics and war, and `node tools/econtest.js <seed> <years>` reports prices, living standards and jobs.
+For balancing, `node tools/simtest.js <seed> <years>` reports politics and war, and `node tools/econtest.js <seed> <years>` reports prices, living standards and jobs. `npm run events-audit` plays every option of every event and reports which change something real in the simulation and which only move flat numbers (the events audit in ROADMAP.md).
 
 ## Roadmap
 

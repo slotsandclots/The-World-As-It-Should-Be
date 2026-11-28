@@ -1228,6 +1228,18 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
   assert(r.gpBuy === 0 || Math.abs(r.shares - 1) < 1e-9, 'partner shares for a good sum to 1');
 });
 
+test('events audit: every event declares its kind, every option plays, and the share of options that change real things does not slip', () => {
+  const { audit, summarize } = require('./events-audit');
+  const rows = audit(), S = summarize(rows);
+  const { run } = loadGame();
+  const kinds = run('Object.keys(EVENT_KINDS)');
+  for (const r of rows) assert(kinds.includes(r.kind), `event ${r.id} has no known kind (${r.kind})`);
+  for (const r of rows) for (const o of r.opts) assert(!o.error, `${r.id} / ${o.label} threw: ${o.error}`);
+  // The audit's starting point (November 2026): 53 of 91 options change something real. The events
+  // audit raises this; a new event should not lower it.
+  assert(S.realShare >= 0.58, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 58%)`);
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
