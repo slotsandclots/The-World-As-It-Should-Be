@@ -32,7 +32,9 @@ function audit() {
         const offered = all.map(x => x.opts[j]).filter(x => !x.na), os = offered.length ? offered : all.map(x => x.opts[j]);
         const real = [...new Set(os.flatMap(x => x.real))], flat = [...new Set(os.flatMap(x => x.flat))];
         const kind = real.length ? 'real' : os.some(x => x.kind === 'chain') ? 'chain' : 'flat';
-        return { label: o.label, kind, real, flat, error: os.map(x => x.error).find(Boolean) || null };
+        // Errors count only where the event could really fire (its condition held there).
+        const live = all.map(x => (x.condHeld ? x.opts[j] : null)).filter(x => x && !x.na);
+        return { label: o.label, kind, real, flat, error: live.map(x => x.error).find(Boolean) || null };
       }),
     });
   });
