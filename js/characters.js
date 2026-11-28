@@ -74,7 +74,7 @@ function makeCharacter(game, c, o) {
   let loyaltyBase = o.loyalty !== undefined ? o.loyalty : rng.range(45, 72);
   let ambition = rng.range(15, 85);
   for (const t of traits) { loyaltyBase += TRAITS[t].loyalty || 0; ambition += TRAITS[t].ambition || 0; }
-  return {
+  const ch = {
     id: game.nextCharId++, first, last,
     name: o.regnal ? `${first} ${romanNumeral(o.regnal)} ${last}` : `${first} ${last}`,
     female, age: rng.int(ageR[0], ageR[1]), traits, trait: traits[0] || 'cautious', skills,
@@ -83,6 +83,9 @@ function makeCharacter(game, c, o) {
     loyalty: clamp(loyaltyBase, 0, 100), ambition: clamp(ambition, 0, 100), health: rng.range(70, 100),
     popularity: o.popularity || 0, favor: 0, look: rng.int(1, 2e9), since: game.month,
   };
+  // Everyone wants something from the day they appear (agency.js).
+  if (typeof ensureAgency === 'function') ensureAgency(game, ch);
+  return ch;
 }
 
 function mainFaction(c) {
@@ -166,6 +169,7 @@ function aiAppoint(game, c, post) {
     const s = ch.skills[sk] + ch.loyalty / 25 + (GOVS[c.gov].base[ch.faction] ? 1.5 : 0);
     if (s > bs) { bs = s; best = ch; }
   }
+  if (typeof onAppointed === 'function') onAppointed(game, c, best, post);
   installMinister(c, post, best);
 }
 
@@ -186,6 +190,7 @@ function appointMinister(game, post, charId) {
   const old = c.cabinet[post];
   if (old && old.faction) c.factions[old.faction] = clamp(c.factions[old.faction] - 4, 0, 100);
   ch.since = game.month;
+  if (typeof onAppointed === 'function') onAppointed(game, c, ch, post);
   installMinister(c, post, ch);
   logNews(game, `${c.name}: ${ch.name} is appointed ${CABINET_POSTS[post].name}.`, 'gov', [c.id]);
   return { ok: true, msg: `${ch.name} is the new ${CABINET_POSTS[post].name}.` };
@@ -197,6 +202,7 @@ function dismissMinister(game, post) {
   if (!old) return { ok: false, msg: 'The post is already vacant.' };
   c.cabinet[post] = null;
   if (old.faction) c.factions[old.faction] = clamp(c.factions[old.faction] - 6, 0, 100);
+  if (typeof onDismissed === 'function') onDismissed(game, c, old);
   logNews(game, `${c.name}: ${CABINET_POSTS[post].name} ${old.name} is dismissed.`, 'gov', [c.id]);
   return { ok: true, msg: `${old.name} has been dismissed. The ${FACTIONS[old.faction] ? FACTIONS[old.faction].name.toLowerCase() : 'public'} take note.` };
 }
@@ -238,6 +244,7 @@ function traitFx(ch) {
 function leaderAggression(c) {
   let a = 1;
   for (const t of c.leader.traits || []) a *= TRAITS[t].aggression || 1;
+  if (typeof goalAggression === 'function') a *= goalAggression(c);
   return a;
 }
 
@@ -276,6 +283,8 @@ function subordinateLoyaltyTarget(c, ch) {
   let t = 50 + (c.leader.skills.cha - 5) * 3 + (c.stability - 50) * 0.3 - (ch.ambition - 50) * 0.25 - ideoDist(ch.ideo, GOVS[c.gov]) * 10;
   for (const tr of ch.traits) t += (TRAITS[tr].loyalty || 0) * 0.5;
   if (ch.faction && c.factions[ch.faction] !== undefined) t += (c.factions[ch.faction] - 50) * 0.4;
+  // What they think of the leader: memories of how they were treated, and whether their goal is served (agency.js).
+  t += (ch.opL || 0) * 0.35;
   // Famous generals feel they are owed more than a salute.
   if (ch.role === 'general') t += (c.policy.military - 3) * 2 + (GOVS[c.gov].base.military ? 8 : 0) - Math.max(0, (ch.renown || 0) - 40) * 0.15;
   return clamp(t + ch.favor, 0, 100);
@@ -329,7 +338,7 @@ function tickCharacters(game, c) {
     if (rng.chance(0.01)) {
       const post = rng.pick(POST_KEYS);
       const ch = c.cabinet[post];
-      if (ch && ch.loyalty < 35) { c.cabinet[post] = null; aiAppoint(game, c, post); }
+      if (ch && ch.loyalty < 35) { c.cabinet[post] = null; if (typeof onDismissed === 'function') onDismissed(game, c, ch); aiAppoint(game, c, post); }
     }
     // Disloyal generals strike.
     const plotter = (c.generals || []).find(g => g.loyalty < 22 && g.ambition > 45);
@@ -377,7 +386,8 @@ function leaderDies(game, c) {
   } else {
     // In autocracies, the strongest subordinate seizes the succession.
     const rivals = POST_KEYS.map(p => c.cabinet && c.cabinet[p]).filter(Boolean).concat(c.generals || []);
-    const heir = rivals.sort((a, b) => (b.ambition + b.skills.cha * 4) - (a.ambition + a.skills.cha * 4))[0];
+    const claim = ch => (typeof successionClaim === 'function' ? successionClaim(c, ch) : ch.ambition + ch.skills.cha * 4);
+    const heir = rivals.sort((a, b) => claim(b) - claim(a))[0];
     if (heir) {
       for (const p of POST_KEYS) if (c.cabinet[p] === heir) c.cabinet[p] = null;
       c.generals = c.generals.filter(g => g !== heir);
@@ -410,6 +420,7 @@ function characterAction(game, action, charId) {
   if (!ch || !A) return { ok: false, msg: 'Nothing to do.' };
   if (c.pc < A.pc) return { ok: false, msg: `Needs ${A.pc} political capital.` };
   c.pc -= A.pc;
+  if (typeof onCharacterAction === 'function') onCharacterAction(game, c, ch, action);
   const free = GOVS[c.gov].elections === 'free';
   switch (action) {
     case 'honor':

@@ -349,6 +349,28 @@ Object.assign(UI, {
     return (ch.traits || []).map(t => `<span class="trait" title="${esc(TRAITS[t].desc)}">${TRAITS[t].name}</span>`).join('');
   },
 
+  // What a character wants, how it's going, what they think of the leader and why, and their friends and rivals (agency.js).
+  agencyHtml(c, g, ch, opts) {
+    if (typeof goalText !== 'function' || !ch || !ch.goal) return '';
+    opts = opts || {};
+    const G = goalText(g, c, ch);
+    let h = `<div class="small" title="${esc(G.desc)}">Wants: <b>${G.icon} ${esc(G.name)}</b> · <span class="${G.cls}">${G.mood}</span> <span class="muted">(${esc(G.why.toLowerCase())})</span></div>`;
+    if (ch !== c.leader && !opts.noOpinion) {
+      const parts = opinionParts(g, c, ch, c.leader).filter(p => Math.abs(p[1]) >= 0.5);
+      const v = Math.round(opinionOf(g, c, ch, c.leader));
+      const tip = parts.length ? parts.map(p => `${p[0]}: ${fmtSigned(p[1], 0)}`).join('\n') : 'No strong feelings either way';
+      h += `<div class="small" title="${esc(tip)}">Opinion of ${esc(c.leader.name)}: <b class="${v > 5 ? 'good' : v < -5 ? 'bad' : ''}">${fmtSigned(v, 0)}</b>${ch.scheming && g.month - ch.scheming < 6 ? ' · <span class="bad">scheming with the officers</span>' : ''}</div>`;
+    }
+    if (!opts.noBonds) {
+      const B = bondsOf(g, c, ch);
+      const bits = [];
+      if (B.friend) bits.push(`friend of ${esc(B.friend.name)}`);
+      if (B.rival) bits.push(`<span class="bad">rival of ${esc(B.rival.name)}</span>`);
+      if (bits.length) h += `<div class="small muted">${bits.join(' · ')}</div>`;
+    }
+    return h;
+  },
+
   skillBars(ch, highlight) {
     return SKILL_KEYS.map(k => `<div class="skill${k === highlight ? ' hl' : ''}"><span>${SKILLS[k]}</span><div class="pips">${'<i class="on"></i>'.repeat(ch.skills[k])}${'<i></i>'.repeat(10 - ch.skills[k])}</div><b>${ch.skills[k]}</b></div>`).join('');
   },
@@ -372,6 +394,7 @@ Object.assign(UI, {
       <div class="formal">${esc(L.name)}</div>
       <div class="small">Age ${L.age} · in office since ${gameDate(g, Math.min(L.since, g.month))} ${this.factionTag(L)}</div>
       <div style="margin:6px 0">${this.traitChips(L)}</div>
+      ${this.agencyHtml(c, g, L, { noBonds: true })}
       ${bar('Health', L.health)}</div></div>
       <div class="card"><h3>Skills</h3>${this.skillBars(L)}
       <p class="small muted" style="margin-top:8px">${fx.join(' · ') || 'An unremarkable administrator.'}</p>
@@ -379,7 +402,7 @@ Object.assign(UI, {
     if (c.heir) h += this.personRow(c, c.heir, `<div class="small muted">Next in line to the throne. If the ${c.leader.female ? 'Queen' : 'King'} dies, ${c.heir.female ? 'she' : 'he'} takes the crown.</div>`);
     if (c.monarch) h += this.personRow(c, c.monarch, `<div class="small muted">The crowned head of state reigns above politics and lends the government legitimacy.</div>`);
 
-    h += `<div class="card"><h3>Cabinet</h3><p class="small muted">Each minister's key skill drives their department. Ministers bring their faction's goodwill (+4 loyalty) while they're loyal; disloyal ones (below 25) work at half effort. Appointing costs ${APPOINT_PC} PC.</p>`;
+    h += `<div class="card"><h3>Cabinet</h3><p class="small muted">Each minister's key skill drives their department. Ministers bring their faction's goodwill (+4 loyalty) while they're loyal; disloyal ones (below 25) work at half effort. Everyone at court wants something, and remembers how you treated them: hover their opinion of you to see why. Appointing costs ${APPOINT_PC} PC.</p>`;
     for (const post of POST_KEYS) {
       const P = CABINET_POSTS[post], ch = c.cabinet[post];
       const eff = P.text(effectiveSkill(ch, post) - 5);
@@ -391,7 +414,7 @@ Object.assign(UI, {
       h += `<div class="person"><div class="pp">${portraitSVG(ch, { size: 54, gov: c.gov })}</div><div class="pinfo">
         <div class="ptitle">${P.name}</div><div><b>${esc(ch.name)}</b>, ${ch.age} ${this.factionTag(ch)}</div>
         <div class="small">${SKILLS[P.skill]} <b>${ch.skills[P.skill]}</b> · <span class="${effectiveSkill(ch, post) >= 5 ? 'good' : 'bad'}">${eff}</span></div>
-        <div>${this.traitChips(ch)}</div>${bar('Loyalty', ch.loyalty, { tip: 'Below 25, ministers sabotage their department and may plot or leak.' })}</div>
+        <div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch)}${bar('Loyalty', ch.loyalty, { tip: 'Below 25, ministers sabotage their department and may plot or leak. A minister whose goal goes unmet for two years, and who thinks little of you, resigns.' })}</div>
         <div class="pact"><button class="small" data-act="appoint" data-post="${post}">Replace…</button><button class="small" data-act="dismiss" data-post="${post}">Dismiss</button>
         <button class="small" data-act="char" data-a="honor" data-id="${ch.id}" title="${esc(CHAR_ACTIONS.honor.desc)}" ${c.pc < CHAR_ACTIONS.honor.pc ? 'disabled' : ''}>Honor</button></div></div>`;
     }
@@ -402,7 +425,7 @@ Object.assign(UI, {
       const danger = ch.loyalty < 25 ? `<div class="small bad">⚠ Disloyal${ch.ambition > 45 ? ' and ambitious: may attempt a coup' : ''}</div>` : '';
       h += `<div class="person"><div class="pp">${portraitSVG(ch, { size: 54, gov: c.gov })}</div><div class="pinfo">
         <div class="ptitle">General</div><div><b>${esc(ch.name)}</b>, ${ch.age}</div><div class="small">Military <b>${ch.skills.mil}</b> · ambition ${Math.round(ch.ambition)}${ch.won || ch.lost ? ` · battles won ${ch.won || 0}, lost ${ch.lost || 0}` : ''}</div>
-        <div>${this.traitChips(ch)}</div>${bar('Loyalty', ch.loyalty)}${(ch.renown || 0) >= 1 ? bar('Renown', ch.renown, { color: 'var(--gold)', tip: 'Won in battle. Famous generals learn to command, but grow ambitious; after a war they may enter politics.' }) : ''}${danger}</div>
+        <div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch)}${bar('Loyalty', ch.loyalty)}${(ch.renown || 0) >= 1 ? bar('Renown', ch.renown, { color: 'var(--gold)', tip: 'Won in battle. Famous generals learn to command, but grow ambitious; after a war they may enter politics.' }) : ''}${danger}</div>
         <div class="pact">${['honor', 'retire', 'arrest'].map(a => `<button class="small" data-act="char" data-a="${a}" data-id="${ch.id}" title="${esc(CHAR_ACTIONS[a].desc)} (${CHAR_ACTIONS[a].pc} PC)" ${c.pc < CHAR_ACTIONS[a].pc ? 'disabled' : ''}>${CHAR_ACTIONS[a].name}</button>`).join('')}</div></div>`;
     }
     h += '</div>';
@@ -417,7 +440,7 @@ Object.assign(UI, {
       const party = c.parties.find(p => p.id === ch.party);
       h += `<div class="person"><div class="pp">${portraitSVG(ch, { size: 54, gov: c.gov })}</div><div class="pinfo">
         <div class="ptitle">${esc(roleTitle(c, ch))}</div><div>${party ? `<span class="swatch" style="background:${party.color};width:10px;height:10px"></span> ` : ''}<b>${esc(ch.name)}</b>, ${ch.age}</div>
-        <div class="small">Charisma <b>${ch.skills.cha}</b> · ${ideologyText(ch.ideo)}</div><div>${this.traitChips(ch)}</div>
+        <div class="small">Charisma <b>${ch.skills.cha}</b> · ${ideologyText(ch.ideo)}</div><div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch, { noBonds: true })}
         ${ch.role === 'dissident' ? bar('Following', ch.popularity, { invert: true, tip: 'A popular dissident fuels unrest and may lead a revolution.' }) : ''}</div>
         <div class="pact">${acts.map(a => `<button class="small" data-act="char" data-a="${a}" data-id="${ch.id}" title="${esc(CHAR_ACTIONS[a].desc)} (${CHAR_ACTIONS[a].pc} PC)" ${c.pc < CHAR_ACTIONS[a].pc ? 'disabled' : ''}>${CHAR_ACTIONS[a].name}</button>`).join('')}</div></div>`;
     }

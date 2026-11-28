@@ -284,13 +284,17 @@ const EVENTS = [
   },
   {
     id: 'ministerResigns', title: 'A Threat to Resign', weight: 0.8,
-    cond: (game, c) => !!minister(c, m => m.loyalty < 25),
-    setup: (game, c) => ({ min: minister(c, m => m.loyalty < 25).id }),
+    cond: (game, c) => !!minister(c, m => m.loyalty < 25 || (m.frust || 0) >= 5),
+    setup: (game, c) => ({ min: minister(c, m => m.loyalty < 25 || (m.frust || 0) >= 5).id }),
     speaker: (game, c, ctx) => charById(c, ctx.min),
-    text: (game, c, ctx) => { const m = charById(c, ctx.min); return `${m.name} has drafted a resignation letter attacking the government's direction. Released to the press, it would be embarrassing.`; },
+    text: (game, c, ctx) => {
+      const m = charById(c, ctx.min);
+      const cause = m.goal && typeof goalSatisfaction === 'function' && (m.frust || 0) >= 5 ? ` The grievance is plain: ${goalSatisfaction(game, c, m)[1].toLowerCase()}.` : '';
+      return `${m.name} has drafted a resignation letter attacking the government's direction.${cause} Released to the press, it would be embarrassing.`;
+    },
     options: [
       { label: 'Accept the resignation', fx: { approval: -3 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); const p = postOf(c, m); if (p) c.cabinet[p] = null; } },
-      { label: 'Win them back with concessions', fx: { pc: -10 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) { m.favor += 25; m.loyalty += 15; if (m.faction) c.factions[m.faction] = clamp(c.factions[m.faction] + 4, 0, 100); } } },
+      { label: 'Win them back with concessions', fx: { pc: -10 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) { m.favor += 25; m.loyalty += 15; m.frust = 0; if (typeof rememberDeed === 'function') rememberDeed(game, m, 'goalMet', c.leader, 12); if (m.faction) c.factions[m.faction] = clamp(c.factions[m.faction] + 4, 0, 100); } } },
     ],
   },
   {
