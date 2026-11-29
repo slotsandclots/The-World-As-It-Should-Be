@@ -32,6 +32,28 @@ const RESCUE_OPTS = {
 };
 const RESCUE_KEYS = Object.keys(RESCUE_OPTS);
 
+// What actually happened after a choice (Political economy, step 1c): the player's choices keep a
+// picture of the nation as it was when they were made, so the Economy tab can show what has
+// changed since: each interest group's loyalty, support, stability, jobs and living standards.
+function choiceSnapshot(game, c) {
+  if (!isPlayer(game, c)) return undefined;
+  const E = c.econ || {};
+  return { factions: Object.assign({}, c.factions), support: c.support, stability: c.stability, unemployment: E.unemployment || 0, sol: E.avgSol || 0 };
+}
+
+// The changes since a snapshot, the biggest by clout first. Read-only.
+function sinceChoice(game, c, then) {
+  if (!then || !then.factions) return null;
+  const E = c.econ || {}, clout = interestClout(c), groups = [];
+  for (const f of FACTION_KEYS) {
+    if (then.factions[f] == null || c.factions[f] == null) continue;
+    const d = c.factions[f] - then.factions[f];
+    if (Math.abs(d) >= 0.5) groups.push({ key: f, name: FACTIONS[f].name, icon: FACTIONS[f].icon, then: then.factions[f], now: c.factions[f], delta: d, clout: clout[f] || 0 });
+  }
+  groups.sort((a, b) => Math.abs(b.delta) * b.clout - Math.abs(a.delta) * a.clout);
+  return { groups, support: [then.support, c.support], stability: [then.stability, c.stability], unemployment: [then.unemployment, E.unemployment || 0], sol: [then.sol, E.avgSol || 0] };
+}
+
 // Is there a choice to make? A banking crisis, private banks, and no choice made yet in this crisis.
 function rescueOpen(c) {
   const E = c && c.econ;
@@ -88,7 +110,7 @@ function rescueBanks(game, c, key, free) {
   const E = c.econ, player = isPlayer(game, c);
   if (key !== 'fail' && !free && c.pc < RESCUE.PC) return { ok: false, msg: `Needs ${RESCUE.PC} political capital.` };
   if (key !== 'fail' && !free) c.pc -= RESCUE.PC;
-  E.rescue = { at: E.lastCrisis, choice: key, month: game.month };
+  E.rescue = { at: E.lastCrisis, choice: key, month: game.month, then: choiceSnapshot(game, c) };
   let msg;
   if (key === 'fail') {
     loseOwnersStake(game, c);
@@ -191,9 +213,153 @@ function currencyOptions(game, c) {
 function answerCurrencyRun(game, c, key) {
   const E = c && c.econ;
   if (!E || !E.attack || !onGold(c)) return { ok: false, msg: 'There is no attack on the currency.' };
+  if (key !== 'defend' && key !== 'leave') return { ok: false, msg: 'No such option.' };
+  E.goldChoice = { key, month: game.month, then: choiceSnapshot(game, c) };
   if (key === 'leave') return leaveGold(game, c);
-  if (key !== 'defend') return { ok: false, msg: 'No such option.' };
   E.attack.defend = game.month;
   logNews(game, `${c.name} vows to defend its gold parity.`, 'econ', [c.id]);
   return { ok: true, msg: `We hold the parity. Interest rates stay ${pct0(PAY.DEFEND_PREMIUM)} higher while the attack lasts; the Economy tab can still take us off gold.` };
+}
+
+// Third dilemma: a sovereign debt crisis (fiscal.js). Lenders will not cover the deficit; the state
+// is falling behind on its bills. The government answers with austerity (spending cut across the
+// budget: each interest group's loyalty target moves as policyWinners computes it), printing (only
+// under government-controlled money: the deficit is paid with new money, and inflation follows), or
+// default (bondholders take the haircut: the owning classes' savings, the banks' capital, which may
+// start a banking crisis, and foreign lenders, who turn hostile). AI governments keep their own rule
+// (aiDebt: populists default sooner, orthodox governments squeeze harder first).
+const DEBT_CUT = 0.15; // austerity: each spending line cut by this share
+
+// The policy after austerity: every spending line cut by DEBT_CUT.
+function austerityPolicy(c) {
+  const p = Object.assign({}, c.policy);
+  for (const k of SPEND_KEYS) if (typeof p[k] === 'number') p[k] = Math.max(POLICY_LIMITS[k] ? POLICY_LIMITS[k].min : 0, p[k] * (1 - DEBT_CUT));
+  return p;
+}
+
+// The three answers as the government sees them. Read-only.
+function debtOptions(game, c) {
+  const D = c && c.debt;
+  if (!D || !(D.crisis > 0)) return [];
+  const E = c.econ, h = FISCAL.HAIRCUT, owed = debtTotal(D) - D.arrears, gdp = Math.max(1e-6, c.gdpNom || c.gdp);
+  const cutTo = austerityPolicy(c);
+  // The cut, as a share of GDP a year (the spending lines are % of GDP).
+  let cutShare = 0;
+  for (const k of SPEND_KEYS) cutShare += ((c.policy[k] || 0) - (cutTo[k] || 0)) / 100;
+  const aust = policyWinners(game, c, c.policy, cutTo);
+  const lossBanks = D.banks * h;
+  const bankRun = E.bankCap != null && E.credit > 0 && !(E.bankCrisis > 0) && E.bankCap - toEcon(c, lossBanks) < E.credit * CREDIT.CAP_MIN;
+  const foreign = Object.keys(D.foreign).filter(id => D.foreign[id] > 1e-9).map(id => ({ id: +id, name: game.countries[id] ? game.countries[id].name : 'Abroad', owed: D.foreign[id], loss: D.foreign[id] * h })).sort((a, b) => b.owed - a.owed);
+  const canPrint = c.laws.monetary === 'state';
+  return [
+    { key: 'austerity', name: `Cut spending by ${Math.round(DEBT_CUT * 100)}%`, cutShare, cut: cutShare * gdp, groups: aust.groups, support: aust.support, unpaid: D.arrears, payFrac: D.payFrac },
+    { key: 'print', name: 'Print money to pay the bills', available: canPrint, shortfall: D.last ? D.last.shortfall || 0 : 0, monetize: !!c.policy.monetize },
+    { key: 'default', name: `Default: holders lose ${Math.round(h * 100)}%`, written: owed * h, savers: D.savers * h, banks: lossBanks, bankRun, foreign, pc: DEFAULT_PC, debtShare: owed / gdp },
+  ];
+}
+
+// The player's answer.
+function answerDebtCrisis(game, c, key) {
+  const D = c && c.debt;
+  if (!D || !(D.crisis > 0)) return { ok: false, msg: 'There is no debt crisis.' };
+  if (key === 'austerity') {
+    D.answer = { key, month: game.month, then: choiceSnapshot(game, c) };
+    Object.assign(c.policy, austerityPolicy(c));
+    logNews(game, `${c.name} announces sweeping spending cuts to win back its lenders.`, 'econ', [c.id]);
+    return { ok: true, msg: `Every spending line is cut by ${Math.round(DEBT_CUT * 100)}%. The interest groups that lose will turn against us over the coming months.` };
+  }
+  if (key === 'print') {
+    if (c.laws.monetary !== 'state') return { ok: false, msg: 'Only government-controlled money can be printed: the monetary law would have to change first.' };
+    D.answer = { key, month: game.month, then: choiceSnapshot(game, c) };
+    c.policy.monetize = true;
+    logNews(game, `${c.name} starts printing money to pay its bills.`, 'econ', [c.id]);
+    return { ok: true, msg: 'The printing presses will cover the deficit. Prices will follow.' };
+  }
+  if (key === 'default') {
+    const then = choiceSnapshot(game, c);
+    const r = playerDefault(game);
+    if (r.ok) D.answer = { key, month: game.month, then };
+    return r;
+  }
+  return { ok: false, msg: 'No such option.' };
+}
+
+// Has this crisis been answered? (D.began: the month the current debt crisis broke.)
+function debtAnswered(D) { return !!(D && D.answer && D.began != null && D.answer.month >= D.began); }
+
+// The AI's answer to a debt crisis, by its politics, from the same numbers as the player's dialog:
+// the support its interest groups would give or withdraw over a spending cut (through its power
+// base), its ideology (the right cuts, the left prints or defaults), a slump that cuts would deepen,
+// inflation that printing would feed, and what a default would cost (a banking crisis at home,
+// hostile foreign lenders). Default is only an answer for a state deep in debt or interest.
+function debtScores(game, c) {
+  const opts = debtOptions(game, c);
+  if (!opts.length) return [];
+  const lean = econLean(c), E = c.econ, D = c.debt;
+  const debt = Math.max(0, -c.treasury) / Math.max(1e-6, c.gdpNom || c.gdp);
+  const burden = c.budget && c.budget.revenue > 0 ? c.budget.interest / c.budget.revenue : 0;
+  const infl = typeof inflationYoY === 'function' ? inflationYoY(c) : 0;
+  const out = [];
+  for (const o of opts) {
+    let s;
+    if (o.key === 'austerity') s = o.support + lean * 3 - (E.unemployment || 0) * 30;
+    else if (o.key === 'print') { if (!o.available) continue; s = 1 - lean * 2 - Math.max(0, infl) * 30; }
+    else { if (!(debt > 0.5 || burden > 0.25)) continue; s = -2 - lean * 3 + burden * 12 - (o.bankRun ? 4 : 0) - o.foreign.length * 0.5; }
+    out.push({ key: o.key, score: s, opt: o });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+// AI governments answer within a few months of the crisis breaking (monthly, from aiDebt).
+function aiDebtAnswer(game, c) {
+  const D = c.debt;
+  if (!D || !(D.crisis > 0) || debtAnswered(D) || D.crisis < 2 || !game.rng.chance(perStepChance(0.35))) return false;
+  // Default stays with the old rule (aiDebt: the deeply indebted, populists sooner, after months of crisis):
+  // scored as an answer, it made defaults six times as common. The politics choose between cutting and printing.
+  const S = debtScores(game, c).filter(x => x.key !== 'default');
+  if (!S.length) return false;
+  const key = S[0].key;
+  if (key === 'print') { c.policy.monetize = true; D.answer = { key, month: game.month }; logNews(game, `${c.name} starts printing money to pay its bills.`, 'econ', [c.id]); }
+  else { Object.assign(c.policy, austerityPolicy(c)); D.answer = { key, month: game.month }; logNews(game, `${c.name} announces sweeping spending cuts to win back its lenders.`, 'econ', [c.id]); }
+  return true;
+}
+
+// Fourth dilemma: a balance-of-payments crisis (payments.js). The nation is out of foreign currency
+// and no one will lend: imports are being cut. The player chooses between rationing (shortages land on
+// whoever buys the imported goods), protection (tariffs up 10 points: dearer imports for consumers,
+// shelter for home producers; each interest group's target moves as policyWinners computes it, and
+// trade partners lose sales), and defaulting on the foreign debts (payments abroad stop; the lenders
+// lose half and turn hostile, and their banks may be hit). AI governments keep their rules (rationing
+// is automatic, and the deepest debtors default, payments.js).
+const PAY_TARIFF_UP = 0.1;
+
+function paymentsOptions(game, c) {
+  const E = c && c.econ;
+  if (!E || !E.payCrisis) return [];
+  const W = game.worldMarket, imports = [];
+  for (const g of GOOD_KEYS) { const v = (E.imports && E.imports[g] || 0) * (W && W.prices ? W.prices[g] : 0); if (v > 0) imports.push({ key: g, name: GOODS[g].name, value: v }); }
+  imports.sort((a, b) => b.value - a.value);
+  const bloc = typeof effectiveTariff === 'function' && effectiveTariff(game, c) !== c.policy.tariff;
+  const to = Object.assign({}, c.policy, { tariff: Math.min(POLICY_LIMITS.tariff.max, (c.policy.tariff || 0) + PAY_TARIFF_UP) });
+  const tw = bloc ? { groups: [], support: 0 } : policyWinners(game, c, c.policy, to);
+  const lenders = Object.keys(c.extDebt || {}).filter(k => c.extDebt[k] > 1e-6).map(k => ({ id: +k, name: game.countries[k] ? game.countries[k].name : 'Abroad', owed: c.extDebt[k], loss: c.extDebt[k] * 0.5 })).sort((a, b) => b.owed - a.owed);
+  const recent = c.extDefaulted != null && game.month - c.extDefaulted < PAY.DEFAULT_MEMORY;
+  return [
+    { key: 'ration', name: 'Ration imports', squeeze: E.importSqueeze || 0, imports: imports.slice(0, 4) },
+    { key: 'tariff', name: `Raise tariffs by ${Math.round(PAY_TARIFF_UP * 100)} points`, available: !bloc, from: c.policy.tariff || 0, to: to.tariff, groups: tw.groups, support: tw.support },
+    { key: 'default', name: 'Stop paying our foreign debts', available: lenders.length > 0 && !recent, debt: extDebtOf(c), lenders, recent },
+  ];
+}
+
+function answerPaymentsCrisis(game, c, key) {
+  const E = c && c.econ;
+  if (!E || !E.payCrisis) return { ok: false, msg: 'There is no balance-of-payments crisis.' };
+  const opt = paymentsOptions(game, c).find(o => o.key === key);
+  if (!opt) return { ok: false, msg: 'No such option.' };
+  if (opt.available === false) return { ok: false, msg: key === 'tariff' ? 'Our bloc sets the tariff.' : 'We have no foreign debts to stop paying, or defaulted too recently.' };
+  E.payChoice = { key, month: game.month, then: choiceSnapshot(game, c) };
+  if (key === 'tariff') { c.policy.tariff = opt.to; logNews(game, `${c.name} raises its tariffs to save foreign currency.`, 'econ', [c.id]); return { ok: true, msg: `Tariffs rise to ${pct0(opt.to)}. Imports grow dearer; home producers gain shelter.` }; }
+  if (key === 'default') { foreignDefault(game, c); return { ok: true, msg: 'We stop paying abroad. Our lenders lose half of what we owed and will remember it.' }; }
+  logNews(game, `${c.name} rations its imports.`, 'econ', [c.id]);
+  return { ok: true, msg: 'Imports are rationed until exports recover or the debts are paid. Expect shortages.' };
 }
