@@ -259,3 +259,43 @@ function answerDebtCrisis(game, c, key) {
   }
   return { ok: false, msg: 'No such option.' };
 }
+
+// Has this crisis been answered? (D.began: the month the current debt crisis broke.)
+function debtAnswered(D) { return !!(D && D.answer && D.began != null && D.answer.month >= D.began); }
+
+// The AI's answer to a debt crisis, by its politics, from the same numbers as the player's dialog:
+// the support its interest groups would give or withdraw over a spending cut (through its power
+// base), its ideology (the right cuts, the left prints or defaults), a slump that cuts would deepen,
+// inflation that printing would feed, and what a default would cost (a banking crisis at home,
+// hostile foreign lenders). Default is only an answer for a state deep in debt or interest.
+function debtScores(game, c) {
+  const opts = debtOptions(game, c);
+  if (!opts.length) return [];
+  const lean = econLean(c), E = c.econ, D = c.debt;
+  const debt = Math.max(0, -c.treasury) / Math.max(1e-6, c.gdpNom || c.gdp);
+  const burden = c.budget && c.budget.revenue > 0 ? c.budget.interest / c.budget.revenue : 0;
+  const infl = typeof inflationYoY === 'function' ? inflationYoY(c) : 0;
+  const out = [];
+  for (const o of opts) {
+    let s;
+    if (o.key === 'austerity') s = o.support + lean * 3 - (E.unemployment || 0) * 30;
+    else if (o.key === 'print') { if (!o.available) continue; s = 1 - lean * 2 - Math.max(0, infl) * 30; }
+    else { if (!(debt > 0.5 || burden > 0.25)) continue; s = -2 - lean * 3 + burden * 12 - (o.bankRun ? 4 : 0) - o.foreign.length * 0.5; }
+    out.push({ key: o.key, score: s, opt: o });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+// AI governments answer within a few months of the crisis breaking (monthly, from aiDebt).
+function aiDebtAnswer(game, c) {
+  const D = c.debt;
+  if (!D || !(D.crisis > 0) || debtAnswered(D) || D.crisis < 2 || !game.rng.chance(perStepChance(0.35))) return false;
+  // Default stays with the old rule (aiDebt: the deeply indebted, populists sooner, after months of crisis):
+  // scored as an answer, it made defaults six times as common. The politics choose between cutting and printing.
+  const S = debtScores(game, c).filter(x => x.key !== 'default');
+  if (!S.length) return false;
+  const key = S[0].key;
+  if (key === 'print') { c.policy.monetize = true; D.answer = { key, month: game.month }; logNews(game, `${c.name} starts printing money to pay its bills.`, 'econ', [c.id]); }
+  else { Object.assign(c.policy, austerityPolicy(c)); D.answer = { key, month: game.month }; logNews(game, `${c.name} announces sweeping spending cuts to win back its lenders.`, 'econ', [c.id]); }
+  return true;
+}

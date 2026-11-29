@@ -366,7 +366,7 @@ Object.assign(UI, {
     this.openModal({
       art: sceneSVG('city', 'debt' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`, title: 'Lenders Refuse Us Credit',
       body: `<p>Lenders will no longer cover our deficit. The state is paying ${pct(D.payFrac)} of planned spending and owes ${fmtMoney(D.arrears)} in unpaid wages and bills. Every answer costs someone.</p>
-        <p class="small muted">Raising taxes (Economy tab) is the fourth way out; the sliders show who gains and who loses. AI governments in the same crisis cut first, and the deeply indebted default, populists sooner.</p>`,
+        <p class="small muted">Raising taxes (Economy tab) is the fourth way out; the sliders show who gains and who loses. AI governments facing the same crisis choose among the same answers by their politics: the right cuts, the left prints, and the deeply indebted may still default, populists sooner.</p>`,
       buttons: [
         { cls: 'opt', label: ausLine, fn: () => { const res = answerDebtCrisis(g, c, 'austerity'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('debt:austerity', res.ok); } },
         { cls: 'opt', label: prnLine, disabled: !prn.available, title: prn.available ? '' : 'Needs government-controlled money.', fn: () => { const res = answerDebtCrisis(g, c, 'print'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('debt:print', res.ok); } },

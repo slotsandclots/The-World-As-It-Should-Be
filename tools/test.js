@@ -1485,6 +1485,23 @@ test('a sovereign debt crisis is a political choice: cut, print or default', () 
   assert(r.prn.ok && r.prn.monetize && r.prn.available, 'under government money, printing turns on the presses: ' + JSON.stringify(r.prn));
 });
 
+test('AI governments answer a debt crisis by their politics: the right cuts, the left prints', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-debt', { size: 'small', countries: 8 });
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive), D = ensureDebt(c);
+    c.gov = 'democracy'; c.laws.monetary = 'state'; D.crisis = 3; D.began = g.month - 3; D.answer = null;
+    c.treasury = -(c.gdpNom || c.gdp) * 0.9; D.savers = (c.gdpNom || c.gdp) * 0.5; D.banks = (c.gdpNom || c.gdp) * 0.4;
+    const saved = serializeGame(g);
+    const lean = econ => { const h = deserializeGame(saved), d = h.countries[c.id]; const p = rulingPartyObj(d); if (p) p.econ = econ; const S = debtScores(h, d).filter(x => x.key !== 'default'); return S.length ? S[0].key : null; };
+    const once = () => { const h = deserializeGame(saved), d = h.countries[c.id]; let n = 0; for (let i = 0; i < 40 && !debtAnswered(d.debt); i++) aiDebtAnswer(h, d); const first = d.debt.answer && d.debt.answer.key; aiDebtAnswer(h, d); return { first, same: d.debt.answer && d.debt.answer.key === first && d.debt.answer.month === h.month }; };
+    return { left: lean(-0.9), right: lean(0.9), once: once() };
+  })()`);
+  assert(r.right === 'austerity', 'a right-wing government should cut: ' + JSON.stringify(r));
+  assert(r.left !== 'austerity', 'a left-wing government should print rather than cut: ' + JSON.stringify(r));
+  assert(r.once.first && r.once.same, 'one answer per crisis: ' + JSON.stringify(r.once));
+});
+
 test('money growth: who gains, who loses from inflation, as the money system really plays it', () => {
   const r = run(`(() => {
     const g = createGame('mw', { size: 'small', countries: 6 }); setPlayer(g, 0);
