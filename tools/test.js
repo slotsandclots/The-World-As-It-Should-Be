@@ -1691,6 +1691,24 @@ test('retiring political capital: characters and the press cost money, consequen
   if (r.arrest != null) assert(r.arrest, 'an arrest needs no political capital');
 });
 
+test('retiring political capital: cabinets, coalition partners and notable people', () => {
+  const r = run(`(() => {
+    const g = createGame('retire3', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    c.pc = 0;
+    const cand = candidatesFor(g, c, 'finance')[0], app = cand ? appointMinister(g, 'finance', cand.id).ok : null;
+    const f = (c.figures || []).find(x => x.exile == null && !(x.patron > g.month));
+    let pat = null; if (f) { const a = figureAction(g, f.id, 'patronize'), b = figureAction(g, f.id, 'patronize'); pat = { a: a.ok, b: b.ok }; }
+    let co = null;
+    if (c.coalition && c.coalition.partners.length) { const pt = c.coalition.partners[0], t0 = c.treasury; const x = coalitionAction(g, pt.id, 'concede'); co = { ok: x.ok, paid: t0 - c.treasury }; }
+    return { app, pat, co, pc: c.pc };
+  })()`);
+  if (r.app != null) assert(r.app, 'appointing a minister needs no political capital');
+  if (r.pat) assert(r.pat.a && !r.pat.b, 'patronage needs no political capital, once at a time: ' + JSON.stringify(r.pat));
+  if (r.co) assert(r.co.ok && r.co.paid > 0, 'concessions to partners cost money, not political capital');
+  assert(r.pc === 0, 'no political capital was spent');
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;

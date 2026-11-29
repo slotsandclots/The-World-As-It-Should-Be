@@ -179,14 +179,13 @@ function installMinister(c, post, ch) {
   if (c.candidates && c.candidates[post]) c.candidates[post].list = c.candidates[post].list.filter(x => x.id !== ch.id);
 }
 
-const APPOINT_PC = 5;
+// Appointing a minister costs no political capital (stage 5): the passed-over and the dismissed
+// remember (agency.js), and the outgoing minister's faction is slighted.
 
 function appointMinister(game, post, charId) {
   const c = game.countries[game.player];
   const ch = candidatesFor(game, c, post).find(x => x.id === charId);
   if (!ch) return { ok: false, msg: 'That candidate is no longer available.' };
-  if (c.pc < APPOINT_PC) return { ok: false, msg: `Needs ${APPOINT_PC} political capital.` };
-  c.pc -= APPOINT_PC;
   const old = c.cabinet[post];
   if (old && old.faction) c.factions[old.faction] = clamp(c.factions[old.faction] - 4, 0, 100);
   ch.since = game.month;

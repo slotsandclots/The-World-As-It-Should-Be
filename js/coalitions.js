@@ -149,9 +149,11 @@ function resolveCoalitionChoice(game, item, choice) {
   return `The coalition takes office with ${opt.seats} seats.`;
 }
 
+// Keeping partners on side costs what it costs (stage 5): meeting a demand costs the policy itself;
+// concessions are money for their regions and their people (pork), not political capital.
 const COALITION_ACTIONS = {
-  meet: { name: 'Meet their demand', pc: 5 },
-  concede: { name: 'Make concessions', pc: 12 },
+  meet: { name: 'Meet their demand' },
+  concede: { name: 'Make concessions', money: 0.001 },
 };
 
 function coalitionAction(game, pid, action) {
@@ -159,8 +161,7 @@ function coalitionAction(game, pid, action) {
   const pt = C && C.partners.find(p => p.id === pid);
   if (!pt) return { ok: false, msg: 'They are not in the coalition.' };
   const A = COALITION_ACTIONS[action];
-  if (c.pc < A.pc) return { ok: false, msg: `Needs ${A.pc} political capital.` };
-  c.pc -= A.pc;
+  if (A.money) c.treasury -= A.money * (c.gdpNom || c.gdp);
   if (action === 'meet') { c.policy[pt.demand.key] = pt.demand.value; clampPolicy(c.policy); pt.satisfaction = clamp(pt.satisfaction + 10, 0, 100); return { ok: true, msg: `${coalitionDemandText(pt.demand)}: done.` }; }
   pt.favor = (pt.favor || 0) + 20;
   return { ok: true, msg: 'Our partners are mollified, for now.' };
