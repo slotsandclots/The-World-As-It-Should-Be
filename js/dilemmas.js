@@ -197,3 +197,65 @@ function answerCurrencyRun(game, c, key) {
   logNews(game, `${c.name} vows to defend its gold parity.`, 'econ', [c.id]);
   return { ok: true, msg: `We hold the parity. Interest rates stay ${pct0(PAY.DEFEND_PREMIUM)} higher while the attack lasts; the Economy tab can still take us off gold.` };
 }
+
+// Third dilemma: a sovereign debt crisis (fiscal.js). Lenders will not cover the deficit; the state
+// is falling behind on its bills. The government answers with austerity (spending cut across the
+// budget: each interest group's loyalty target moves as policyWinners computes it), printing (only
+// under government-controlled money: the deficit is paid with new money, and inflation follows), or
+// default (bondholders take the haircut: the owning classes' savings, the banks' capital, which may
+// start a banking crisis, and foreign lenders, who turn hostile). AI governments keep their own rule
+// (aiDebt: populists default sooner, orthodox governments squeeze harder first).
+const DEBT_CUT = 0.15; // austerity: each spending line cut by this share
+
+// The policy after austerity: every spending line cut by DEBT_CUT.
+function austerityPolicy(c) {
+  const p = Object.assign({}, c.policy);
+  for (const k of SPEND_KEYS) if (typeof p[k] === 'number') p[k] = Math.max(POLICY_LIMITS[k] ? POLICY_LIMITS[k].min : 0, p[k] * (1 - DEBT_CUT));
+  return p;
+}
+
+// The three answers as the government sees them. Read-only.
+function debtOptions(game, c) {
+  const D = c && c.debt;
+  if (!D || !(D.crisis > 0)) return [];
+  const E = c.econ, h = FISCAL.HAIRCUT, owed = debtTotal(D) - D.arrears, gdp = Math.max(1e-6, c.gdpNom || c.gdp);
+  const cutTo = austerityPolicy(c);
+  // The cut, as a share of GDP a year (the spending lines are % of GDP).
+  let cutShare = 0;
+  for (const k of SPEND_KEYS) cutShare += ((c.policy[k] || 0) - (cutTo[k] || 0)) / 100;
+  const aust = policyWinners(game, c, c.policy, cutTo);
+  const lossBanks = D.banks * h;
+  const bankRun = E.bankCap != null && E.credit > 0 && !(E.bankCrisis > 0) && E.bankCap - toEcon(c, lossBanks) < E.credit * CREDIT.CAP_MIN;
+  const foreign = Object.keys(D.foreign).filter(id => D.foreign[id] > 1e-9).map(id => ({ id: +id, name: game.countries[id] ? game.countries[id].name : 'Abroad', owed: D.foreign[id], loss: D.foreign[id] * h })).sort((a, b) => b.owed - a.owed);
+  const canPrint = c.laws.monetary === 'state';
+  return [
+    { key: 'austerity', name: `Cut spending by ${Math.round(DEBT_CUT * 100)}%`, cutShare, cut: cutShare * gdp, groups: aust.groups, support: aust.support, unpaid: D.arrears, payFrac: D.payFrac },
+    { key: 'print', name: 'Print money to pay the bills', available: canPrint, shortfall: D.last ? D.last.shortfall || 0 : 0, monetize: !!c.policy.monetize },
+    { key: 'default', name: `Default: holders lose ${Math.round(h * 100)}%`, written: owed * h, savers: D.savers * h, banks: lossBanks, bankRun, foreign, pc: DEFAULT_PC, debtShare: owed / gdp },
+  ];
+}
+
+// The player's answer.
+function answerDebtCrisis(game, c, key) {
+  const D = c && c.debt;
+  if (!D || !(D.crisis > 0)) return { ok: false, msg: 'There is no debt crisis.' };
+  if (key === 'austerity') {
+    Object.assign(c.policy, austerityPolicy(c));
+    D.answer = { key, month: game.month };
+    logNews(game, `${c.name} announces sweeping spending cuts to win back its lenders.`, 'econ', [c.id]);
+    return { ok: true, msg: `Every spending line is cut by ${Math.round(DEBT_CUT * 100)}%. The interest groups that lose will turn against us over the coming months.` };
+  }
+  if (key === 'print') {
+    if (c.laws.monetary !== 'state') return { ok: false, msg: 'Only government-controlled money can be printed: the monetary law would have to change first.' };
+    c.policy.monetize = true;
+    D.answer = { key, month: game.month };
+    logNews(game, `${c.name} starts printing money to pay its bills.`, 'econ', [c.id]);
+    return { ok: true, msg: 'The printing presses will cover the deficit. Prices will follow.' };
+  }
+  if (key === 'default') {
+    const r = playerDefault(game);
+    if (r.ok) D.answer = { key, month: game.month };
+    return r;
+  }
+  return { ok: false, msg: 'No such option.' };
+}
