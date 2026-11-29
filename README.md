@@ -127,7 +127,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Money and inflation.** Each nation has a currency, a price level and a monetary system: a gold standard, an independent central bank, or money the government controls and can print. Inflation follows money growth with the inertia of expectations; wages lag prices, so inflation squeezes workers and pensioners, erodes savings, and quietly shrinks the national debt. Print too much and you get hyperinflation.
 
-**Booms and busts.** Businesses borrow to build when confidence is high and money is cheap. Debts pile up through a boom; when they outrun profits, firms default, real factories close and workers lose their jobs. Defaults eat into bank capital, and a banking crisis freezes lending (and, without deposit insurance, wipes out savings). Choose free banking, regulated banks or state banks, and decide whether to bail them out.
+**Booms and busts.** Businesses borrow to build when confidence is high and money is cheap. Debts pile up through a boom; when they outrun profits, firms default, real factories close and workers lose their jobs. Defaults eat into bank capital, and a banking crisis freezes lending (and, without deposit insurance, wipes out savings). Choose free banking, regulated banks or state banks. When the banks fail, you face a choice, and the dialog shows what each answer costs, how long lending stays frozen, whose savings go and which interest groups cheer or fume: bail them out (quick recovery, workers ask why bankers were rescued), nationalize them (the left cheers, business and the owners lose their stake, and the state directs lending from then on), or let them fail (it costs the treasury nothing, but the owners lose their stake and the slump runs its full course). AI governments face the same choice and answer by their politics.
 
 **Peoples and faiths.** Every province has its own mix of cultures and faiths. Citizenship laws decide whether minorities may vote and work for the state; exclusion breeds grievance, unrest and separatism, while coercion speeds assimilation at a price. People migrate toward work and away from war, carrying their culture with them, and nationalists claim the provinces abroad where their people live.
 
@@ -139,7 +139,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Every debt is someone's asset.** The state pays from cash. Deficits are lent by savers (crowding out private investment), banks or foreign nations, who earn the interest. When lenders lose trust, yields climb, and if they refuse, bills go unpaid and spending is cut: a sovereign debt crisis. Defaulting hits the bondholders, the banks and your foreign creditors.
 
-**Slumps hurt like real ones.** Wages are slow to fall, so a drop in demand becomes layoffs, and unemployment insurance cushions the jobless. AI governments spend, cut or bail out banks through the cycle, according to their politics.
+**Slumps hurt like real ones.** Wages are slow to fall, so a drop in demand becomes layoffs, and unemployment insurance cushions the jobless. AI governments spend, cut, and rescue, nationalize or abandon their banks through the cycle, according to their politics.
 
 **Notable people.** Every nation produces writers, political thinkers and inventors out of its pops: writers from a literate public (more with secondary schools and a free press), thinkers and inventors from the universities. Each has a talent, a renown that grows with every work and fades slowly, and politics of their own.
 - **Writers'** books move public opinion and the idea currents at home, and famous ones are translated by trade partners and neighbors with a free press. Their themes follow the times: a lost war breeds grievance literature or anti-war novels, a slump breeds social novels, censorship breeds dissidents.
@@ -194,6 +194,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/time.js` | Time constants: the length of a step and the helpers that convert per-month rates, smoothing, chances and durations |
 | `js/payments.js` | Balance of payments: reserves, foreign lending and debt, exchange rates, import rationing |
 | `js/credit.js` | Private credit, confidence, defaults and bankruptcies, banking crises |
+| `js/dilemmas.js` | Crises as political choices: when the banks fail, bail them out, nationalize them or let them fail (the player in a dialog, AI governments by their politics) |
 | `js/peoples.js` | Cultures, faiths, assimilation, grievance, migration, nationalist claims |
 | `js/society.js` | Cities, housing and rents, slums, births and deaths, aging |
 | `js/tradeflows.js` | Bilateral trade flows split from the pooled markets (accounting only), with a 12-month average |
