@@ -1325,8 +1325,34 @@ test('events audit: every event declares its kind, every option plays, and the s
   // The Ministry Scandal, the flood relief and martial law rebuilt (and the audit seeing the provinces) made it 60.
   // Student Protests rebuilt: 63–64.
   // Socialist Agitation and the Nationalist March rebuilt from the movements (now 93 options): 69.
-  // The Inflation Spiral rebuilt from money (94 options): 70.
-  assert(S.realShare >= 68 / 94 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 68 of 94)`);
+  // The Inflation Spiral rebuilt from money (94 options): 70. The Economic Boom from the credit cycle (95): 73.
+  assert(S.realShare >= 71 / 95 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 71 of 95)`);
+});
+
+test('economic boom: it fires in the boom phase of the credit cycle, and its answers act on the banks, the tax and public works', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('boom-ev', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], ev = EVENTS.find(e => e.id === 'boom');
+    const agree = g.countries.filter(x => x.alive).every(x => ev.cond(g, x) === (cyclePhase(x) === 'boom'));
+    c.laws.banking = 'unregulated'; c.reform = null; c.policy.tax = 0.25; c.policy.infrastructure = 3;
+    c.econ.gap = 0.06; const text = ev.text(g, c);
+    const saved = serializeGame(g);
+    const play = label => {
+      const h = deserializeGame(saved); h.pending.length = 0; const d = h.countries[0];
+      const i = ev.options.findIndex(o => o.label.startsWith(label));
+      resolveEvent(h, { id: 'boom', ctx: {} }, i);
+      return { tax: d.policy.tax, inf: d.policy.infrastructure, reform: d.reform && d.reform.cat + ':' + d.reform.opt };
+    };
+    return { agree, text, rein: play('Rein in'), save: play('Save'), build: play('Build'), ride: play('Ride') };
+  })()`);
+  assert(r.agree, 'the boom fires exactly in the boom phase of the cycle');
+  assert(/6% above its trend/.test(r.text) && /free banking/.test(r.text), 'the text says how hot the economy runs and what the banks may do: ' + r.text);
+  assert(r.rein.reform === 'banking:regulated', 'reining in the banks puts a bill forward: ' + JSON.stringify(r.rein));
+  assert(Math.abs(r.save.tax - 0.27) < 1e-9 && r.save.inf === 3, 'saving the windfall raises the tax 2 points: ' + JSON.stringify(r.save));
+  assert(Math.abs(r.build.inf - 4) < 1e-9 && r.build.tax === 0.25, 'building raises infrastructure by 1% of GDP: ' + JSON.stringify(r.build));
+  assert(r.ride.tax === 0.25 && r.ride.inf === 3 && !r.ride.reform, 'riding it changes nothing: ' + JSON.stringify(r.ride));
 });
 
 test('inflation spiral: it fires from real inflation, says what drives it, and its answers act on money and the budget', () => {

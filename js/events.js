@@ -167,13 +167,31 @@ const EVENTS = [
     ],
   },
   {
-    id: 'boom', kind: 'substitute', title: 'Economic Boom', weight: 0.8,
-    cond: (game, c) => c.growthAvg > 0.0018,
-    text: () => 'A surge in exports and a run of good harvests have sent the economy soaring. Advisors debate what to do with the windfall.',
+    // An expression of the credit cycle (credit.js): it fires when the economy runs above its trend
+    // and is still growing (cyclePhase 'boom'), says how far above and how fast lending is piling up,
+    // and every answer acts on what the boom is made of: the banks' law, the tax, or public works.
+    id: 'boom', kind: 'expression', title: 'Economic Boom', weight: 0.8,
+    cond: (game, c) => typeof cyclePhase === 'function' && cyclePhase(c) === 'boom',
+    text: (game, c) => {
+      const E = c.econ, credit = E.creditTrend > 0 ? E.credit / E.creditTrend - 1 : 0;
+      const law = c.laws && c.laws.banking;
+      return `The economy runs ${Math.round(E.gap * 100)}% above its trend. Order books are full, ${credit > 0.02 ? `private debt stands ${Math.round(credit * 100)}% above its long-run level, ` : ''}and advisors debate what to do while it lasts. ${law === 'unregulated' ? 'Under free banking, the bigger the boom, the harder the fall.' : 'Booms built on credit end in busts.'}`;
+    },
     options: [
-      { label: 'Invest in industry', fx: { business: 5 }, run: (game, c) => { c.econ.tech *= 1.02; return 'Productivity +2%.'; } },
-      { label: 'Fill the coffers', fx: { money: 0.015 } },
-      { label: 'Hand out bonuses', fx: { approval: 8, workers: 5 } },
+      // Rein in the banks: a bill for regulated banking goes forward (only under free banking).
+      { label: 'Rein in the banks: a bill to regulate them', fx: { business: -2 },
+        cond: (game, c) => c.laws && c.laws.banking === 'unregulated' && !c.reform,
+        run: (game, c) => { const r = proposeLaw(game, c, 'banking', 'regulated'); return r.ok ? 'A bill to cap leverage and insure deposits goes forward. The banks lobby against it.' : r.msg; } },
+      // Save the windfall: a higher tax while the economy is hot builds a surplus and cools demand.
+      { label: 'Save the windfall: raise the tax 2 points', fx: { business: -2 },
+        cond: (game, c) => c.policy.tax <= POLICY_LIMITS.tax.max - 0.02,
+        run: (game, c) => { c.policy.tax = clamp(c.policy.tax + 0.02, POLICY_LIMITS.tax.min, POLICY_LIMITS.tax.max); return `The tax rises to ${Math.round(c.policy.tax * 100)}%. The treasury fills while times are good.`; } },
+      // Build while it lasts: public works, paid by the budget, that raise every building's output.
+      { label: 'Build while it lasts: infrastructure +1% of GDP', fx: { business: 2 },
+        cond: (game, c) => (c.policy.infrastructure || 0) <= POLICY_LIMITS.infrastructure.max - 1,
+        run: (game, c) => { c.policy.infrastructure = clamp((c.policy.infrastructure || 0) + 1, 0, POLICY_LIMITS.infrastructure.max); return 'Roads, rails and ports are built. They will outlast the boom.'; } },
+      // Ride it: nothing changes; the cycle runs its course.
+      { label: 'Ride it', fx: { approval: 2 }, run: () => 'The good times roll on, for now.' },
     ],
   },
   {
