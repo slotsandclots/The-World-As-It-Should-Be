@@ -99,3 +99,58 @@ function policyWinners(game, c, from, to, clout) {
   groups.sort((a, b) => b.weight - a.weight);
   return { groups, support: winnersMeter(c, B, clout) - winnersMeter(c, A, clout), changed };
 }
+
+// Money growth (a printing government's slider): who gains, who loses from the inflation it brings.
+// No interest group reacts to the slider itself; the money reaches them through prices. This projects
+// the next year of the money system for a money growth, from the nation's money, prices, expectations
+// and wages as they stand, with the same equations as tickMoney (money.js) and its own step (weekly):
+// money grows, prices follow it with the inertia of expectations, wages chase prices at the labour
+// law's speed, savers earn half the interest rate while inflation eats their savings. Credit and real
+// growth are held as they are. A test checks it against the real money system. Read-only.
+function moneyProjection(c, mgPct, months) {
+  const E = c && c.econ;
+  if (!E || E.pl == null || !(E.money > 0)) return null;
+  const step = E.moneyStep || TIME.STEP_MONTHS, n = Math.round((months || 12) / step);
+  const sm = k => 1 - Math.pow(1 - k, step);
+  const lam = c.laws.labor === 'unions' ? 0.12 : c.laws.labor === 'stateUnions' ? 0.07 : 0.05;
+  const off = 0.6 * ((E.credit || 0) - (E.creditTrend == null ? (E.credit || 0) : E.creditTrend));
+  let Y = Math.max(1, E.gdpRealM || E.gdpM || 1), money = E.money, pl = E.pl, piE = E.piE, w = E.wIdx, save = 1, pi = E.pi || 0;
+  const g = mgPct * step / 1200;
+  for (let i = 0; i < n; i++) {
+    Y *= 1 + (E.gY || 0);
+    money *= 1 + g;
+    const plT = Math.max(money * 0.5, money + off) / (Y * MONEY_MONTHS);
+    pi = clamp(piE + sm(0.15) * Math.log(plT / pl), -0.02 * step, 0.5 * step);
+    pl *= 1 + pi;
+    piE += (pi - piE) * sm(0.12);
+    w *= 1 + piE + sm(lam) * Math.log(pl / w);
+    const rate = clamp(0.01 + 0.7 * (Math.pow(1 + piE, 12 / step) - 1), 0, 0.8);
+    save *= (1 + rate * 0.5 * step / 12) / (1 + pi);
+  }
+  return { prices: pl / E.pl - 1, inflEnd: Math.pow(1 + pi, 12 / step) - 1, realWage: (w / pl) / (E.wIdx / E.pl) - 1, savings: save - 1 };
+}
+
+// Each class's savings ($B), the state's debt and the private debt, as inflation would erode them.
+function moneyWinners(game, c, fromPct, toPct) {
+  const A = moneyProjection(c, fromPct), B = moneyProjection(c, toPct);
+  if (!A || !B) return null;
+  const E = c.econ, toB = raw => raw / 1e6 * (E.pl || 1);
+  const classes = [];
+  const held = {};
+  for (const p of provincesOf(game, c.id)) if (p.wealth && p.pops) for (const t of POP_KEYS) held[t] = (held[t] || 0) + (p.wealth[t] || 0) * (p.pops[t] || 0);
+  for (const t of POP_KEYS) {
+    const s = toB(held[t] || 0);
+    if (!(s > 0)) continue;
+    classes.push({ key: t, name: POP_TYPES[t].name, savings: s, change: s * (B.savings - A.savings) });
+  }
+  classes.sort((a, b) => b.savings - a.savings);
+  const debt = Math.max(0, -c.treasury), credit = toB(E.credit || 0);
+  // What a debt is worth in today's money after a year of the price rise.
+  const real = x => 1 / (1 + x) - 1;
+  return {
+    from: A, to: B, classes,
+    debt, debtChange: debt * (real(B.prices) - real(A.prices)),
+    credit, creditChange: credit * (real(B.prices) - real(A.prices)),
+    wages: B.realWage - A.realWage,
+  };
+}
