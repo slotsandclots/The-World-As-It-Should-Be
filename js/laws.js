@@ -265,6 +265,8 @@ function tickLaws(game, c) {
     } else if (R.progress >= 100) {
       enactLaw(game, c, R.cat, R.opt);
       if (isPlayer(game, c)) toastPlayer(game, `A law is passed: "${name}" is now the law of the land.`, 'good');
+    } else if (!isPlayer(game, c) && aiForce(game, c)) {
+      // forced through by an AI government (aiForce)
     } else if (sup < 0.5 && R.months > 3 && game.rng.chance(0.1)) {
       c.reform = null;
       adjust(c, { legitimacy: -3 });
@@ -295,8 +297,77 @@ function aiLaw(game, c) {
 
 const LAW_ACTIONS = {
   abandon: { name: 'Withdraw the bill' },
-  decree: { name: 'Force it through by decree', pc: 20 },
+  decree: { name: 'Force it through' },
 };
+
+// Forcing (governing without political capital, stage 3). A government can always force a bill
+// through: by decree where the regime rules by decree, by forcing the vote (whips, emergency
+// procedure) in a free state. It costs no political capital. What it costs scales with how far
+// support fell short and who opposed it: each opposing group loses loyalty by its stake, its leader
+// remembers being forced (a named rival, in the characters' memories), the state loses legitimacy
+// (much more where parliament is supposed to decide), and if business opposed, owners hold back
+// investment (business confidence). Dictatorships force more cheaply: fewer people decide.
+const FORCE = {
+  LEGIT_FREE: [6, 30],   // legitimacy lost in a free state: base + per unit of support shortfall
+  LEGIT_DECREE: [2, 12], // ... where the regime rules by decree (no free elections, or an emergency)
+  STAB: [1, 8],          // stability lost
+  BACKLASH: [0.6, 2.5],  // each opponent's loyalty loss per point of its stake against the law: base + per shortfall
+  BACKLASH_MAX: 25,
+  CONF: 0.02,            // business confidence lost per point of business's stake against the law
+};
+
+function forceCosts(game, c, cat, opt) {
+  const sup = lawSupport(game, c, cat, opt), short = Math.max(0, 0.5 - sup);
+  const decree = GOVS[c.gov].elections !== 'free' || !!c.emergency;
+  const L = decree ? FORCE.LEGIT_DECREE : FORCE.LEGIT_FREE;
+  const clout = interestClout(c), groups = [];
+  for (const f of FACTION_KEYS) {
+    const pref = lawPreference(c, cat, opt, f);
+    if (pref >= 0) continue;
+    const drop = Math.min(FORCE.BACKLASH_MAX, -pref * (FORCE.BACKLASH[0] + FORCE.BACKLASH[1] * short));
+    if (drop < 0.5) continue;
+    const ld = c.igLeaders && c.igLeaders[f];
+    groups.push({ key: f, name: FACTIONS[f].name, icon: FACTIONS[f].icon, drop, clout: clout[f] || 0, base: !!GOVS[c.gov].base[f], leader: ld ? ld.name : null, pref });
+  }
+  groups.sort((a, b) => b.drop * b.clout - a.drop * a.clout);
+  const biz = groups.find(x => x.key === 'business');
+  return { support: sup, short, decree, legit: L[0] + L[1] * short, stab: FORCE.STAB[0] + FORCE.STAB[1] * short, groups, conf: biz ? Math.min(0.25, -biz.pref * FORCE.CONF * (1 + 2 * short)) : 0 };
+}
+
+function forceLaw(game, c) {
+  const R = c.reform;
+  if (!R) return { ok: false, msg: 'No reform is under way.' };
+  if (R.cat === 'monetary' && R.opt === 'gold' && typeof goldBlocked === 'function') { const why = goldBlocked(game, c); if (why) return { ok: false, msg: why }; }
+  const K = forceCosts(game, c, R.cat, R.opt);
+  adjust(c, { legitimacy: -K.legit, stability: -K.stab });
+  for (const x of K.groups) {
+    c.factions[x.key] = clamp(c.factions[x.key] - x.drop, 0, 100);
+    const ld = c.igLeaders && c.igLeaders[x.key];
+    if (ld && c.leader && typeof rememberDeed === 'function') rememberDeed(game, ld, 'forced', c.leader, -2 * x.drop);
+  }
+  if (K.conf > 0 && c.econ && c.econ.conf != null) c.econ.conf = Math.max(0.3, c.econ.conf - K.conf);
+  const name = LAW_CATS[R.cat].opts[R.opt].name;
+  enactLaw(game, c, R.cat, R.opt);
+  const rivals = K.groups.filter(x => x.leader).slice(0, 3).map(x => `${x.leader} of the ${x.name.toLowerCase()}`);
+  logNews(game, `${c.name} ${K.decree ? 'decrees' : 'forces through'} "${name}" over the objections of ${K.groups.length ? K.groups.slice(0, 3).map(x => 'the ' + x.name.toLowerCase()).join(', ') : 'no one'}.`, 'gov', [c.id]);
+  return { ok: true, msg: `"${name}" is ${K.decree ? 'decreed' : 'forced through'}.${rivals.length ? ` ${rivals.join(', ')} will not forget it.` : ''}` };
+}
+
+// AI governments force a bill their power base wants when it has stalled, if the backlash among
+// their own backers is smaller than what the law gives them. Monthly, from tickLaws.
+function aiForce(game, c) {
+  const R = c.reform, g = GOVS[c.gov];
+  if (!R || R.months < 6 || (R.support != null ? R.support : 1) >= 0.5) return false;
+  if (!game.rng.chance(perStepChance(0.15))) return false;
+  const K = forceCosts(game, c, R.cat, R.opt);
+  let gain = 0, loss = 0;
+  for (const f in g.base) gain += g.base[f] * Math.max(0, lawPreference(c, R.cat, R.opt, f));
+  for (const x of K.groups) if (g.base[x.key]) loss += g.base[x.key] * x.drop;
+  // Legitimacy weighs on a free state's government; decree regimes care less.
+  loss += K.legit * (K.decree ? 0.2 : 0.6);
+  if (gain <= loss) return false;
+  return forceLaw(game, c).ok;
+}
 
 function lawAction(game, action) {
   const c = game.countries[game.player], R = c.reform;
@@ -307,14 +378,8 @@ function lawAction(game, action) {
     if (pr) { breakPromise(game, c, pr); return { ok: true, msg: `The bill is withdrawn, and with it our promise to the ${FACTIONS[pr.f].name}. They will not forget it.` }; }
     return { ok: true, msg: 'The bill is withdrawn.' };
   }
-  if (GOVS[c.gov].elections === 'free') return { ok: false, msg: 'Parliament will not allow it.' };
-  if (R.cat === 'monetary' && R.opt === 'gold' && typeof goldBlocked === 'function') { const why = goldBlocked(game, c); if (why) return { ok: false, msg: why }; }
-  if (c.pc < LAW_ACTIONS.decree.pc) return { ok: false, msg: `Needs ${LAW_ACTIONS.decree.pc} political capital.` };
-  c.pc -= LAW_ACTIONS.decree.pc;
-  adjust(c, { legitimacy: -8, stability: -4 });
-  const name = LAW_CATS[R.cat].opts[R.opt].name;
-  enactLaw(game, c, R.cat, R.opt);
-  return { ok: true, msg: `"${name}" is decreed. The opposition is outraged.` };
+  if (action === 'decree') return forceLaw(game, c);
+  return { ok: false, msg: 'No such action.' };
 }
 
 // What each interest group most wants changed.

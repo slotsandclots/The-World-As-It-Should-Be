@@ -190,7 +190,7 @@ Object.assign(UI, {
       const O = LAW_CATS[R.cat].opts[R.opt], sup = R.support != null ? R.support : lawSupport(g, c, R.cat, R.opt);
       h += `<div class="alert info"><b>Bill under debate:</b> ${esc(LAW_CATS[R.cat].name)}: ${esc(O.name)}${bar('Progress', R.progress)}
         <div class="small">Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b> ${sup >= 0.5 ? '(passing)' : '(stalled: it may be voted down)'} · ${R.months} months</div>
-        <div style="display:flex;gap:6px;margin-top:6px"><button data-act="lawact" data-a="abandon">Withdraw</button>${gv.elections === 'free' ? '' : `<button class="danger" data-act="lawact" data-a="decree" ${c.pc < LAW_ACTIONS.decree.pc ? 'disabled' : ''}>Decree it (${LAW_ACTIONS.decree.pc} PC, −8 legitimacy)</button>`}</div></div>`;
+        <div style="display:flex;gap:6px;margin-top:6px"><button data-act="lawact" data-a="abandon">Withdraw</button><button class="danger" data-act="lawact" data-a="decree">${this.forceLabel(c, g, R)}</button></div>${this.forceHtml(c, g, R)}</div>`;
     }
     const pick = this.lawPick || {}, clout = interestClout(c);
     for (const cat of LAW_KEYS) {
@@ -703,6 +703,17 @@ Object.assign(UI, {
   },
 
   // Who gains, who loses from this month's slider moves (winners.js, policyWinners).
+  // Forcing a bill through (laws.js, forceCosts): what it costs, and the rivals it makes.
+  forceLabel(c, g, R) {
+    const K = forceCosts(g, c, R.cat, R.opt);
+    return `${K.decree ? 'Decree it' : 'Force the vote'} (−${K.legit.toFixed(0)} legitimacy)`;
+  },
+  forceHtml(c, g, R) {
+    const K = forceCosts(g, c, R.cat, R.opt);
+    const who = K.groups.length ? K.groups.map(x => `<span class="bad" title="Clout ${pct(x.clout)}${x.base ? '; part of the power base' : ''}">${x.icon} ${esc(x.name)} −${x.drop.toFixed(0)}${x.leader ? ` (${esc(x.leader)} remembers)` : ''}</span>`).join(' · ') : '<span class="muted">no interest group opposes it</span>';
+    return `<div class="small muted" style="margin-top:4px">Forcing it costs no political capital. ${K.short > 0 ? `Support is ${pct(K.short)} short of a majority, so the backlash is harsher.` : 'It has a majority, so forcing only saves time.'} ${K.decree ? 'We rule by decree, so legitimacy suffers less.' : 'Parliament is supposed to decide: forcing the vote costs legitimacy dearly.'} Stability −${K.stab.toFixed(0)}. Opponents: ${who}${K.conf > 0 ? `; owners hold back investment (business confidence −${K.conf.toFixed(2)})` : ''}.</div>`;
+  },
+
   // The promises the sliders are bound by (laws.js), and any the sliders as they stand would break.
   promisesHtml(c, g) {
     const P = (c.promises || []).filter(x => x.kind === 'policy');

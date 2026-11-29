@@ -1542,6 +1542,41 @@ test('promises: a price paid binds the government; breaking it costs the group a
   console.log('    in the last 600 news items, prices paid:', r.paidNews, '; promises broken (news):', r.brokenNews, '; AI promises open at the end:', r.open2);
 });
 
+test('forcing a bill: no political capital, a backlash scaled by the shortfall, named rivals', () => {
+  const r = run(`(() => {
+    const g = createGame('force1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    // Find a bill with opponents.
+    let pick = null;
+    for (const cat of LAW_KEYS) for (const opt in LAW_CATS[cat].opts) {
+      if (opt === c.laws[cat] || (cat === 'monetary' && opt === 'gold')) continue;
+      const K = forceCosts(g, c, cat, opt);
+      if (K.groups.length && (!pick || K.short > pick.K.short)) pick = { cat, opt, K };
+    }
+    if (!pick) return { none: true };
+    c.reform = null; c.pc = 0;
+    proposeLaw(g, c, pick.cat, pick.opt);
+    const K = forceCosts(g, c, pick.cat, pick.opt), x = K.groups[0], ld = c.igLeaders[x.key];
+    const loy0 = c.factions[x.key], leg0 = c.legitimacy;
+    const res = lawAction(g, 'decree');
+    const passed = c.laws[pick.cat] === pick.opt && !c.reform;
+    const backlash = loy0 - c.factions[x.key] >= Math.min(loy0, x.drop) - 1e-6;
+    const remembers = ld && (ld.mem || []).some(m => m.k === 'forced');
+    const legit = leg0 - c.legitimacy >= K.legit - 1e-6 || c.legitimacy <= 0.01;
+    // AI governments force stalled bills sometimes, and the world stays sane.
+    let forced = 0; const keep = logNews; logNews = (game, text, kind, ids) => { if (/ (decrees|forces through) "/.test(text)) forced++; keep(game, text, kind, ids); };
+    for (let i = 0; i < 360; i++) { tick(g); g.pending.length = 0; }
+    logNews = keep;
+    return { ok: res.ok, passed, backlash, remembers, legit, short: K.short, decree: K.decree, forced, bad: __sane(g) };
+  })()`);
+  if (r.none) { console.log('    no opposed bill in this world'); return; }
+  assert(r.ok && r.passed, 'forcing passes the bill without political capital');
+  assert(r.backlash && r.legit, 'opponents lose loyalty and the state legitimacy: ' + JSON.stringify(r));
+  assert(r.remembers, 'the opposing leader remembers being forced');
+  assert(r.bad.length === 0, r.bad.join('; '));
+  console.log('    shortfall', r.short.toFixed(2), r.decree ? '(decree)' : '(forced vote)', '; AI bills forced in 30 years:', r.forced);
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
