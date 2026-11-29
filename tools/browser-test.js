@@ -169,6 +169,18 @@ const { chromium } = require('playwright');
   if (/Propose \(/.test(await page.$eval('#tab-body', el => el.textContent))) errors.push('Bills should no longer show a political capital cost');
   await page.click('.backdrop:last-child .modal-foot button:has-text("Not now")');
   await drain();
+  // A price paid is a promise, listed under the Economy tab's sliders.
+  const promised = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player];
+    for (const f of FACTION_KEYS) { const P = interestPrices(g, c, f).find(o => o.kind === 'policy'); if (P) { payInterestPrice(g, c, f, 'policy'); return true; } }
+    return false;
+  });
+  if (promised) {
+    await page.click('#tabs [data-tab="economy"]');
+    const econ = await page.$eval('#tab-body', el => el.textContent);
+    if (!/Promises:/.test(econ)) errors.push('A paid price should be listed as a promise under the sliders');
+    await page.click('#tabs [data-tab="politics"]');
+  }
   await page.click('#tabs [data-tab="leader"]');
   const fig = await page.$('[data-act="figure"][data-a="patronize"]:not([disabled])');
   if (fig) { await fig.click(); await drain(); }

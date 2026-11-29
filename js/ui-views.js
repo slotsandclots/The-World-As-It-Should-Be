@@ -731,9 +731,19 @@ Object.assign(UI, {
   },
 
   // Who gains, who loses from this month's slider moves (winners.js, policyWinners).
+  // The promises the sliders are bound by (laws.js), and any the sliders as they stand would break.
+  promisesHtml(c, g) {
+    const P = (c.promises || []).filter(x => x.kind === 'policy');
+    if (!P.length) return '';
+    return '<div class="small" style="margin-top:6px"><b>Promises:</b> ' + P.map(pr => {
+      const broken = promiseBrokenBy(pr, c.policy), F = FACTIONS[pr.f];
+      return `<span class="${broken ? 'bad' : 'muted'}" title="Made in ${gameDate(g, pr.month)}. Moving the slider back breaks it: the ${esc(F.name)} lose ${PROMISE.BROKEN} loyalty at once, their leader remembers it for years, and they ask more next time.">${F.icon} ${esc(POLICY_LIMITS[pr.key].label)} ${pr.dir > 0 ? 'at least' : 'at most'} ${esc(policyLabel(pr.key, pr.to))} for the ${esc(F.name)} until ${gameDate(g, pr.until)}${broken ? ' <b>· the sliders break it this month</b>' : ''}</span>`;
+    }).join(' · ') + '</div>';
+  },
+
   policyWinnersHtml(c, g) {
     const from = this.policyRef(c, g), W = policyWinners(g, c, from, c.policy);
-    const head = '<div class="small" style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--line-soft)"><b>Who gains, who loses</b>';
+    const head = this.promisesHtml(c, g) + '<div class="small" style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--line-soft)"><b>Who gains, who loses</b>';
     if (!W.changed.length) return `${head} <span class="muted">· move a slider to see which interest groups gain and which lose, before the month runs.</span></div>`;
     const r = Math.round, sgn = v => (v >= 0 ? '+' : '') + v.toFixed(1);
     const what = W.changed.map(k => {

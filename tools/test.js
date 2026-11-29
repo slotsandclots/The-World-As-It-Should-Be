@@ -1619,6 +1619,44 @@ test('governing without political capital: bills are free, interest groups name 
   console.log('    prices:', JSON.stringify(r.prices), '; AI nations that paid a price in 40 years:', r.aiPaid);
 });
 
+test('promises: a price paid binds the government; breaking it costs the group and its leader remembers', () => {
+  const r = run(`(() => {
+    const g = createGame('promise1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    let f = null, P = null;
+    for (const k of FACTION_KEYS) { const x = interestPrices(g, c, k).find(o => o.kind === 'policy' && o.to > o.from); if (x) { f = k; P = x; break; } }
+    if (!f) return { none: true };
+    payInterestPrice(g, c, f, 'policy');
+    const made = (c.promises || []).length === 1 && c.promises[0].key === P.key;
+    // Kept for a few months: nothing happens.
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const stillOpen = c.promises.length === 1;
+    const h = deserializeGame(serializeGame(g)), kept = h.countries[0].promises && h.countries[0].promises.length === 1;
+    // Move the slider back: the promise breaks at the next month.
+    const loy0 = c.factions[f], ld = c.igLeaders[f];
+    c.policy[P.key] = P.from;
+    const warned = promisesBrokenBy(c, c.policy).length === 1;
+    tickPromises(g, c);
+    const broken = c.promises.length === 0, fell = c.factions[f] <= loy0 - PROMISE.BROKEN + 1e-9;
+    const remembers = (ld.mem || []).some(x => x.k === 'promiseBroken' && x.a === c.leader.id);
+    const distrust = distrustOf(g, c, f) > 0.9;
+    // AI governments keep their promises unless the budget forces them.
+    for (let i = 0; i < 360; i++) { tick(g); g.pending.length = 0; }
+    let made2 = 0, open2 = 0;
+    for (const x of g.countries) if (x.id !== 0 && x.alive) open2 += (x.promises || []).length;
+    const text = g.log.map(n => n.text).join('\\n');
+    const brokenNews = (text.match(/breaks its promise/g) || []).length, paidNews = (text.match(/meets the price of/g) || []).length;
+    return { made, stillOpen, kept, warned, broken, fell, remembers, distrust, open2, brokenNews, paidNews, bad: __sane(g) };
+  })()`);
+  if (r.none) { console.log('    no group asked for more spending in this world'); return; }
+  assert(r.made && r.stillOpen, 'paying a policy price makes a promise that holds while kept');
+  assert(r.kept, 'promises survive a save');
+  assert(r.warned, 'the sliders card can tell which promise a policy breaks');
+  assert(r.broken && r.fell && r.remembers && r.distrust, 'moving the slider back breaks the promise: loyalty falls, the leader remembers, the group distrusts us: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+  console.log('    in the last 600 news items, prices paid:', r.paidNews, '; promises broken (news):', r.brokenNews, '; AI promises open at the end:', r.open2);
+});
+
 test('who pays a tax: each class\'s take-home income at once, as the economy computes it', () => {
   const r = run(`(() => {
     const g = createGame('tax-classes', { size: 'small', countries: 6 }); setPlayer(g, 0);
