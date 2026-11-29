@@ -633,6 +633,8 @@ const UI = {
       case 'debtcrisis': this.debtCrisisDialog(); return;
       case 'paycrisis': this.payCrisisDialog(); return;
       case 'monetize': { const c = this.player(); c.policy.monetize = !c.policy.monetize; this.renderTab(); return; }
+      case 'pieslice': this.pickPieSlice(ds.chart, ds.k); return;
+      case 'piegood': this.pieGood = this.pieGood === +ds.gi ? null : +ds.gi; this.renderTab(); return;
       case 'lawact': { const r = lawAction(g, ds.a); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'ledger': this.ledger = Object.assign(this.ledger || {}, { [ds.k]: ds.v }); this.renderTab(); return;
       case 'newsmine': this.newsMine = !this.newsMine; this.renderTab(); return;
