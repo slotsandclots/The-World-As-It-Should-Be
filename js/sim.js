@@ -1186,18 +1186,19 @@ function aiPolicy(game, c) {
   }
 }
 
-// Random upheavals for AI nations (the player gets interactive events instead).
+// Random upheavals for AI nations. Scandals, protests and palace intrigues used to be flat shocks
+// here; AI nations now face the real events instead (AI_EVENTS, arena.js: the ministry scandal, student
+// protests, strikes, officers plotting). What remains comes from outside what the simulation models
+// yet: a financial panic, which now goes through business confidence (credit.js), and crop failures.
 const AI_SHOCKS = [
-  { w: 1, text: c => `A financial crash rocks ${c.name}.`, run: c => { addMod(c, 'growth', -0.003, 12, 'Financial crash'); adjust(c, { approval: -10, business: -10 }); } },
-  { w: 1, text: c => `A corruption scandal engulfs the government of ${c.name}.`, run: c => adjust(c, { stability: -12, legitimacy: -12, approval: -6 }) },
-  { w: 1, text: c => `Mass protests erupt across ${c.name}.`, run: c => adjust(c, { unrest: 25, stability: -6 }) },
-  { w: 0.8, auto: true, text: c => `Rumors of a palace intrigue in ${c.name}: rival factions maneuver for power.`, run: c => adjust(c, { stability: -15, military: -10 }) },
+  { w: 1, text: c => `A financial panic rocks ${c.name}.`, run: c => { const E = c.econ; if (E && E.conf != null) E.conf = Math.min(E.conf, 0.5); adjust(c, { business: -6 }); } },
   { w: 0.6, text: c => `Crop failures bring hunger to ${c.name}.`, run: c => adjust(c, { approval: -12, workers: -10, unrest: 10 }) },
 ];
 
 function aiShock(game, c) {
-  if (!game.rng.chance(0.022)) return;
-  const pool = AI_SHOCKS.filter(s => !s.auto || !free(c));
+  // As often per kind as before (the retired kinds weighed 2.8 of 4.4).
+  if (!game.rng.chance(0.022 * 1.6 / 4.4)) return;
+  const pool = AI_SHOCKS;
   const sh = game.rng.weighted(pool, s => s.w);
   sh.run(c);
   logNews(game, sh.text(c), 'crisis', [c.id]);
