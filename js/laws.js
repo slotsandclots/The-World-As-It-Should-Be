@@ -265,8 +265,11 @@ function tickLaws(game, c) {
     } else if (R.progress >= 100) {
       enactLaw(game, c, R.cat, R.opt);
       if (isPlayer(game, c)) toastPlayer(game, `A law is passed: "${name}" is now the law of the land.`, 'good');
+    } else if (!isPlayer(game, c) && aiForce(game, c)) {
+      // forced through by an AI government (aiForce)
     } else if (sup < 0.5 && R.months > 3 && game.rng.chance(0.1)) {
       c.reform = null;
+      c.billFails = (c.billFails || []).filter(m => game.month - m < MANDATE.FAIL_MONTHS).concat([game.month]);
       adjust(c, { legitimacy: -3 });
       if (isPlayer(game, c)) notify(game, 'The Bill Fails', `The reform "${name}" has been voted down. Only ${pct0(sup)} supported it.`);
     }
@@ -295,21 +298,126 @@ function aiLaw(game, c) {
 
 const LAW_ACTIONS = {
   abandon: { name: 'Withdraw the bill' },
-  decree: { name: 'Force it through by decree', pc: 20 },
+  decree: { name: 'Force it through' },
 };
+
+// Forcing (governing without political capital, stage 3). A government can always force a bill
+// through: by decree where the regime rules by decree, by forcing the vote (whips, emergency
+// procedure) in a free state. It costs no political capital. What it costs scales with how far
+// support fell short and who opposed it: each opposing group loses loyalty by its stake, its leader
+// remembers being forced (a named rival, in the characters' memories), the state loses legitimacy
+// (much more where parliament is supposed to decide), and if business opposed, owners hold back
+// investment (business confidence). Dictatorships force more cheaply: fewer people decide.
+const FORCE = {
+  LEGIT_FREE: [6, 30],   // legitimacy lost in a free state: base + per unit of support shortfall
+  LEGIT_DECREE: [2, 12], // ... where the regime rules by decree (no free elections, or an emergency)
+  STAB: [1, 8],          // stability lost
+  BACKLASH: [0.6, 2.5],  // each opponent's loyalty loss per point of its stake against the law: base + per shortfall
+  BACKLASH_MAX: 25,
+  CONF: 0.02,            // business confidence lost per point of business's stake against the law
+};
+
+// The mandate (governing without political capital, stage 4): not a currency but a modifier, from
+// -1 to +1, on what forcing and broken promises cost. It is high after an election won or a new
+// government's arrival (a honeymoon that fades), with growth and a war being won; low after failed
+// bills, a war being lost, low legitimacy and long years in office.
+const MANDATE = {
+  HONEYMOON: 0.5, HONEYMOON_HALF: 12, // months
+  GROWTH: 0.1,        // per point of annual growth per person, at most ±0.3
+  WAR: 0.25,
+  FAIL: 0.15, FAIL_MONTHS: 24,
+  TENURE_FROM: 48, TENURE: 0.06, TENURE_MAX: 0.3, // per year in office beyond four
+  LEGIT_FROM: 45,
+  FORCE: 0.4,         // forcing costs × (1 − FORCE × mandate)
+  PROMISE: 0.3,       // a broken promise costs × (1 − PROMISE × mandate)
+};
+
+function mandateParts(game, c) {
+  const parts = [];
+  const since = Math.max(c.mandateWin != null ? c.mandateWin : -1e9, c.leader && c.leader.since != null ? c.leader.since : -1e9);
+  const age = game.month - since;
+  if (since > -1e8) {
+    const h = MANDATE.HONEYMOON * Math.pow(0.5, age / MANDATE.HONEYMOON_HALF);
+    if (h >= 0.01) parts.push([c.mandateWin === since ? 'Fresh from an election victory' : 'A new government', h]);
+  }
+  const growthA = (c.growthAvg || 0) * 1200;
+  const gr = clamp(growthA * MANDATE.GROWTH, -0.3, 0.3);
+  if (Math.abs(gr) >= 0.01) parts.push([gr > 0 ? 'The economy is growing' : 'The economy is shrinking', gr]);
+  if (typeof isAtWar === 'function' && isAtWar(game, c.id) && c.warMomentum) parts.push([c.warMomentum > 0 ? 'Winning the war' : 'Losing the war', c.warMomentum > 0 ? MANDATE.WAR : -MANDATE.WAR]);
+  const fails = (c.billFails || []).filter(m => game.month - m < MANDATE.FAIL_MONTHS).length;
+  if (fails) parts.push([`${fails} bill${fails > 1 ? 's' : ''} voted down lately`, -MANDATE.FAIL * fails]);
+  if (since > -1e8 && age > MANDATE.TENURE_FROM) parts.push([`${Math.floor(age / 12)} years in office`, -Math.min(MANDATE.TENURE_MAX, (age - MANDATE.TENURE_FROM) / 12 * MANDATE.TENURE)]);
+  if (c.legitimacy < MANDATE.LEGIT_FROM) parts.push(['Low legitimacy', -(MANDATE.LEGIT_FROM - c.legitimacy) / 100]);
+  return parts;
+}
+
+function mandateOf(game, c) { return clamp(mandateParts(game, c).reduce((s, p) => s + p[1], 0), -1, 1); }
+
+function forceCosts(game, c, cat, opt) {
+  const sup = lawSupport(game, c, cat, opt), short = Math.max(0, 0.5 - sup);
+  const decree = GOVS[c.gov].elections !== 'free' || !!c.emergency;
+  const L = decree ? FORCE.LEGIT_DECREE : FORCE.LEGIT_FREE;
+  const mandate = mandateOf(game, c), mf = 1 - MANDATE.FORCE * mandate;
+  const clout = interestClout(c), groups = [];
+  for (const f of FACTION_KEYS) {
+    const pref = lawPreference(c, cat, opt, f);
+    if (pref >= 0) continue;
+    const drop = Math.min(FORCE.BACKLASH_MAX, -pref * (FORCE.BACKLASH[0] + FORCE.BACKLASH[1] * short) * mf);
+    if (drop < 0.5) continue;
+    const ld = c.igLeaders && c.igLeaders[f];
+    groups.push({ key: f, name: FACTIONS[f].name, icon: FACTIONS[f].icon, drop, clout: clout[f] || 0, base: !!GOVS[c.gov].base[f], leader: ld ? ld.name : null, pref });
+  }
+  groups.sort((a, b) => b.drop * b.clout - a.drop * a.clout);
+  const biz = groups.find(x => x.key === 'business');
+  return { support: sup, short, decree, mandate, legit: (L[0] + L[1] * short) * mf, stab: (FORCE.STAB[0] + FORCE.STAB[1] * short) * mf, groups, conf: biz ? Math.min(0.25, -biz.pref * FORCE.CONF * (1 + 2 * short)) : 0 };
+}
+
+function forceLaw(game, c) {
+  const R = c.reform;
+  if (!R) return { ok: false, msg: 'No reform is under way.' };
+  if (R.cat === 'monetary' && R.opt === 'gold' && typeof goldBlocked === 'function') { const why = goldBlocked(game, c); if (why) return { ok: false, msg: why }; }
+  const K = forceCosts(game, c, R.cat, R.opt);
+  adjust(c, { legitimacy: -K.legit, stability: -K.stab });
+  for (const x of K.groups) {
+    c.factions[x.key] = clamp(c.factions[x.key] - x.drop, 0, 100);
+    const ld = c.igLeaders && c.igLeaders[x.key];
+    if (ld && c.leader && typeof rememberDeed === 'function') rememberDeed(game, ld, 'forced', c.leader, -2 * x.drop);
+  }
+  if (K.conf > 0 && c.econ && c.econ.conf != null) c.econ.conf = Math.max(0.3, c.econ.conf - K.conf);
+  const name = LAW_CATS[R.cat].opts[R.opt].name;
+  enactLaw(game, c, R.cat, R.opt);
+  const rivals = K.groups.filter(x => x.leader).slice(0, 3).map(x => `${x.leader} of the ${x.name.toLowerCase()}`);
+  logNews(game, `${c.name} ${K.decree ? 'decrees' : 'forces through'} "${name}" over the objections of ${K.groups.length ? K.groups.slice(0, 3).map(x => 'the ' + x.name.toLowerCase()).join(', ') : 'no one'}.`, 'gov', [c.id]);
+  return { ok: true, msg: `"${name}" is ${K.decree ? 'decreed' : 'forced through'}.${rivals.length ? ` ${rivals.join(', ')} will not forget it.` : ''}` };
+}
+
+// AI governments force a bill their power base wants when it has stalled, if the backlash among
+// their own backers is smaller than what the law gives them. Monthly, from tickLaws.
+function aiForce(game, c) {
+  const R = c.reform, g = GOVS[c.gov];
+  if (!R || R.months < 6 || (R.support != null ? R.support : 1) >= 0.5) return false;
+  if (!game.rng.chance(perStepChance(0.15))) return false;
+  const K = forceCosts(game, c, R.cat, R.opt);
+  let gain = 0, loss = 0;
+  for (const f in g.base) gain += g.base[f] * Math.max(0, lawPreference(c, R.cat, R.opt, f));
+  for (const x of K.groups) if (g.base[x.key]) loss += g.base[x.key] * x.drop;
+  // Legitimacy weighs on a free state's government; decree regimes care less.
+  loss += K.legit * (K.decree ? 0.2 : 0.6);
+  if (gain <= loss) return false;
+  return forceLaw(game, c).ok;
+}
 
 function lawAction(game, action) {
   const c = game.countries[game.player], R = c.reform;
   if (!R) return { ok: false, msg: 'No reform is under way.' };
-  if (action === 'abandon') { c.reform = null; return { ok: true, msg: 'The bill is withdrawn.' }; }
-  if (GOVS[c.gov].elections === 'free') return { ok: false, msg: 'Parliament will not allow it.' };
-  if (R.cat === 'monetary' && R.opt === 'gold' && typeof goldBlocked === 'function') { const why = goldBlocked(game, c); if (why) return { ok: false, msg: why }; }
-  if (c.pc < LAW_ACTIONS.decree.pc) return { ok: false, msg: `Needs ${LAW_ACTIONS.decree.pc} political capital.` };
-  c.pc -= LAW_ACTIONS.decree.pc;
-  adjust(c, { legitimacy: -8, stability: -4 });
-  const name = LAW_CATS[R.cat].opts[R.opt].name;
-  enactLaw(game, c, R.cat, R.opt);
-  return { ok: true, msg: `"${name}" is decreed. The opposition is outraged.` };
+  if (action === 'abandon') {
+    const pr = (c.promises || []).find(x => x.kind === 'law' && x.cat === R.cat && x.opt === R.opt);
+    c.reform = null;
+    if (pr) { breakPromise(game, c, pr); return { ok: true, msg: `The bill is withdrawn, and with it our promise to the ${FACTIONS[pr.f].name}. They will not forget it.` }; }
+    return { ok: true, msg: 'The bill is withdrawn.' };
+  }
+  if (action === 'decree') return forceLaw(game, c);
+  return { ok: false, msg: 'No such action.' };
 }
 
 // What each interest group most wants changed.
@@ -374,23 +482,34 @@ function tickIGLeaders(game, c) {
   }
 }
 
+// Acting on an interest group's leader costs what it really costs (governing without political
+// capital, stage 5): co-opting buys a seat on a government council (a salary from the treasury) and
+// angers the group's radical wing, who see their leader bought; a smear needs no capital but can be
+// exposed where the press is free.
 const IG_ACTIONS = {
-  coopt: { name: 'Co-opt', pc: 15, desc: 'Bring the leader into the fold: they turn moderate. −2 approval.' },
-  discredit: { name: 'Discredit', pc: 12, desc: 'Smear the leader until the group replaces them. −6 loyalty, −2 legitimacy.' },
+  coopt: { name: 'Co-opt', money: 0.001, desc: 'Bring the leader into the fold with a seat on a government council: they turn moderate. It costs a salary (0.1% of GDP), −2 approval, and the group\'s radical wing grows angrier (+10 radicalism).' },
+  discredit: { name: 'Discredit', desc: 'Smear the leader until the group replaces them: −6 loyalty, −2 legitimacy. With a free press, the smear is exposed one time in three: −8 more legitimacy and the group turns further against us.' },
 };
+const SMEAR_EXPOSED = 1 / 3;
 
 function igAction(game, f, action) {
   const c = game.countries[game.player], A = IG_ACTIONS[action];
   const ch = ensureIGLeaders(game, c)[f];
   if (!A || !ch) return { ok: false, msg: 'Unknown action.' };
-  if (c.pc < A.pc) return { ok: false, msg: `Needs ${A.pc} political capital.` };
-  c.pc -= A.pc;
-  if (action === 'coopt') { ch.stance = 'moderate'; adjust(c, { approval: -2 }); c.factions[f] = clamp(c.factions[f] + 3, 0, 100); return { ok: true, msg: `${ch.name} accepts a seat on a government council and tones it down.` }; }
+  if (A.money) c.treasury -= A.money * (c.gdpNom || c.gdp);
+  if (action === 'coopt') {
+    ch.stance = 'moderate'; adjust(c, { approval: -2 }); c.factions[f] = clamp(c.factions[f] + 3, 0, 100);
+    const k = typeof MOVEMENT_KEYS !== 'undefined' ? MOVEMENT_KEYS.find(x => MOVEMENT_IG[x] === f) : null, m = k && c.movements && c.movements[k];
+    if (m) m.radicalism = clamp((m.radicalism || 0) + 10, 0, 100);
+    return { ok: true, msg: `${ch.name} accepts a seat on a government council and tones it down.${m ? ` The ${MOVEMENTS[k].name} call it a betrayal.` : ''}` };
+  }
   for (const k in c.movements || {}) if (c.movements[k].leader === ch) c.movements[k].leader = null;
   c.igLeaders[f] = makeIGLeader(game, c, f);
   adjust(c, { legitimacy: -2 });
   c.factions[f] = clamp(c.factions[f] - 6, 0, 100);
-  return { ok: true, msg: `${ch.name} is disgraced. The ${FACTIONS[f].name.toLowerCase()} choose ${c.igLeaders[f].name} (${c.igLeaders[f].stance}) instead.` };
+  const exposed = c.laws.press === 'free' && game.rng.chance(SMEAR_EXPOSED);
+  if (exposed) { adjust(c, { legitimacy: -8 }); c.factions[f] = clamp(c.factions[f] - 6, 0, 100); logNews(game, `The press exposes a government smear campaign in ${c.name}.`, 'gov', [c.id]); }
+  return { ok: true, msg: `${ch.name} is disgraced. The ${FACTIONS[f].name.toLowerCase()} choose ${c.igLeaders[f].name} (${c.igLeaders[f].stance}) instead.${exposed ? ' But the papers have the story of who was behind it.' : ''}` };
 }
 
 // Paying an interest group's price (winners.js, interestPrices): their bill goes before parliament or
@@ -411,11 +530,87 @@ function payInterestPrice(game, c, f, kind) {
   }
   c.prices = c.prices || {};
   c.prices[f] = { kind, month: game.month };
+  makePromise(game, c, f, P);
   const soft = ch && ch.stance === 'radical' && game.rng.chance(0.3);
   if (soft) ch.stance = 'moderate';
   const what = kind === 'law' ? `a bill for "${P.name}" goes forward` : `${P.label.toLowerCase()} ${P.to > P.from ? 'rises' : 'falls'} to ${policyLabel(P.key, P.to)}`;
   logNews(game, `${c.name} meets the price of the ${F.name.toLowerCase()}: ${what}.`, 'gov', [c.id]);
   return { ok: true, msg: `${what[0].toUpperCase() + what.slice(1)}. ${kind === 'law' ? `The ${F.name} warm to us as it passes.` : `The ${F.name}' loyalty drifts toward its new target over the months.`}${soft ? ` ${ch.name} softens: a moderate now.` : ''}` };
+}
+
+// Promises (governing without political capital, stage 2). A price paid is a promise: to see the
+// group's bill through, or to keep the policy it asked for for two years. Keeping it ties the
+// government's hands; moving the slider back, or withdrawing the bill, breaks it. A broken promise
+// costs the group's loyalty at once, and its leader remembers it for years (agency.js memories):
+// they distrust the government, may turn radical, and the group asks more next time.
+// c.promises = [{ f, kind, key, to, dir, cat, opt, month, until, leader }]
+const PROMISE = {
+  MONTHS: 24,       // how long a policy promise binds
+  BROKEN: 10,       // loyalty the group loses at once when a promise is broken
+  RADICAL: 0.5,     // the chance a moderate leader turns radical over a broken promise
+  TOL: 1e-6,
+  DISTRUST: 1.5,    // a betrayed group asks this much more (its price must lift its target this much further)
+  DISTRUST_MONTHS: 60,
+};
+
+function makePromise(game, c, f, P) {
+  c.promises = (c.promises || []).filter(x => !(x.f === f && x.kind === P.kind && (P.kind === 'law' || x.key === P.key)));
+  const ld = c.igLeaders && c.igLeaders[f];
+  const pr = { f, kind: P.kind, month: game.month, leader: ld ? ld.id : null };
+  if (P.kind === 'law') Object.assign(pr, { cat: P.cat, opt: P.opt });
+  else Object.assign(pr, { key: P.key, to: P.to, dir: P.to >= P.from ? 1 : -1, until: game.month + PROMISE.MONTHS });
+  c.promises.push(pr);
+  return pr;
+}
+
+// Is a policy promise broken by a policy (the sliders as they stand, or a policy being considered)?
+function promiseBrokenBy(pr, policy) {
+  return pr.kind === 'policy' && pr.dir * ((policy[pr.key] || 0) - pr.to) < -PROMISE.TOL - (pr.key === 'tax' || pr.key === 'tariff' ? 0.0049 : 0.049);
+}
+
+// The promises a policy would break (for the sliders' card and the AI).
+function promisesBrokenBy(c, policy) { return (c.promises || []).filter(pr => promiseBrokenBy(pr, policy)); }
+
+function breakPromise(game, c, pr) {
+  c.promises = (c.promises || []).filter(x => x !== pr);
+  const F = FACTIONS[pr.f], ld = c.igLeaders && c.igLeaders[pr.f];
+  const cost = brokenPromiseCost(game, c);
+  c.factions[pr.f] = clamp((c.factions[pr.f] == null ? 50 : c.factions[pr.f]) - cost, 0, 100);
+  if (ld && typeof rememberDeed === 'function' && c.leader) rememberDeed(game, ld, 'promiseBroken', c.leader, -30);
+  if (ld && ld.stance !== 'radical' && game.rng.chance(PROMISE.RADICAL)) ld.stance = 'radical';
+  c.distrust = c.distrust || {};
+  c.distrust[pr.f] = game.month;
+  const what = pr.kind === 'law' ? `to pass "${LAW_CATS[pr.cat].opts[pr.opt].name}"` : `on ${POLICY_LIMITS[pr.key].label.toLowerCase()}`;
+  logNews(game, `${c.name} breaks its promise to the ${F.name.toLowerCase()} ${what}.`, 'gov', [c.id]);
+  if (isPlayer(game, c)) notify(game, 'A Broken Promise', `We have broken our promise to the ${F.name} ${what}. Their loyalty falls by ${Math.round(cost)}${ld ? `, and ${ld.name} will remember it for years` : ''}. They will ask more of us next time.`);
+}
+
+// What a broken promise costs the group's loyalty: less with a strong mandate, more with a weak one.
+function brokenPromiseCost(game, c) { return PROMISE.BROKEN * (1 - MANDATE.PROMISE * mandateOf(game, c)); }
+
+function keepPromise(game, c, pr) {
+  c.promises = (c.promises || []).filter(x => x !== pr);
+  const ld = c.igLeaders && c.igLeaders[pr.f];
+  if (ld && ld.id === pr.leader && typeof rememberDeed === 'function' && c.leader) rememberDeed(game, ld, 'promiseKept', c.leader, 15);
+}
+
+// Does a group distrust the government after a broken promise? (0..1, fading over five years)
+function distrustOf(game, c, f) {
+  const m = c.distrust && c.distrust[f];
+  return m == null ? 0 : Math.max(0, 1 - (game.month - m) / PROMISE.DISTRUST_MONTHS);
+}
+
+// Monthly (politics): bills promised are kept when they pass and resolved when they fail; policy
+// promises are kept when their time runs out and broken when the policy moved back.
+function tickPromises(game, c) {
+  if (!c.promises || !c.promises.length) return;
+  for (const pr of c.promises.slice()) {
+    if (pr.kind === 'law') {
+      if (c.laws[pr.cat] === pr.opt) keepPromise(game, c, pr);
+      else if (!c.reform || c.reform.cat !== pr.cat || c.reform.opt !== pr.opt) c.promises = c.promises.filter(x => x !== pr); // tried and failed: no betrayal
+    } else if (promiseBrokenBy(pr, c.policy)) breakPromise(game, c, pr);
+    else if (game.month >= pr.until) keepPromise(game, c, pr);
+  }
 }
 
 // A policy value as the sliders show it.

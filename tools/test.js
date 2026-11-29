@@ -1651,6 +1651,79 @@ test('governing without political capital: bills are free, interest groups name 
   console.log('    prices:', JSON.stringify(r.prices), '; AI nations that paid a price in 40 years:', r.aiPaid);
 });
 
+test('promises: a price paid binds the government; breaking it costs the group and its leader remembers', () => {
+  const r = run(`(() => {
+    const g = createGame('promise1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    let f = null, P = null;
+    for (const k of FACTION_KEYS) { const x = interestPrices(g, c, k).find(o => o.kind === 'policy' && o.to > o.from); if (x) { f = k; P = x; break; } }
+    if (!f) return { none: true };
+    payInterestPrice(g, c, f, 'policy');
+    const made = (c.promises || []).length === 1 && c.promises[0].key === P.key;
+    // Kept for a few months: nothing happens.
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const stillOpen = c.promises.length === 1;
+    const h = deserializeGame(serializeGame(g)), kept = h.countries[0].promises && h.countries[0].promises.length === 1;
+    // Move the slider back: the promise breaks at the next month.
+    const loy0 = c.factions[f], ld = c.igLeaders[f];
+    c.policy[P.key] = P.from;
+    const warned = promisesBrokenBy(c, c.policy).length === 1;
+    tickPromises(g, c);
+    const cost = brokenPromiseCost(g, c), broken = c.promises.length === 0, fell = c.factions[f] <= Math.max(0, loy0 - cost) + 1e-9;
+    const remembers = (ld.mem || []).some(x => x.k === 'promiseBroken' && x.a === c.leader.id);
+    const distrust = distrustOf(g, c, f) > 0.9;
+    // AI governments keep their promises unless the budget forces them.
+    for (let i = 0; i < 360; i++) { tick(g); g.pending.length = 0; }
+    let made2 = 0, open2 = 0;
+    for (const x of g.countries) if (x.id !== 0 && x.alive) open2 += (x.promises || []).length;
+    const text = g.log.map(n => n.text).join('\\n');
+    const brokenNews = (text.match(/breaks its promise/g) || []).length, paidNews = (text.match(/meets the price of/g) || []).length;
+    return { made, stillOpen, kept, warned, broken, fell, remembers, distrust, open2, brokenNews, paidNews, bad: __sane(g) };
+  })()`);
+  if (r.none) { console.log('    no group asked for more spending in this world'); return; }
+  assert(r.made && r.stillOpen, 'paying a policy price makes a promise that holds while kept');
+  assert(r.kept, 'promises survive a save');
+  assert(r.warned, 'the sliders card can tell which promise a policy breaks');
+  assert(r.broken && r.fell && r.remembers && r.distrust, 'moving the slider back breaks the promise: loyalty falls, the leader remembers, the group distrusts us: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+  console.log('    in the last 600 news items, prices paid:', r.paidNews, '; promises broken (news):', r.brokenNews, '; AI promises open at the end:', r.open2);
+});
+
+test('forcing a bill: no political capital, a backlash scaled by the shortfall, named rivals', () => {
+  const r = run(`(() => {
+    const g = createGame('force1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    // Find a bill with opponents.
+    let pick = null;
+    for (const cat of LAW_KEYS) for (const opt in LAW_CATS[cat].opts) {
+      if (opt === c.laws[cat] || (cat === 'monetary' && opt === 'gold')) continue;
+      const K = forceCosts(g, c, cat, opt);
+      if (K.groups.length && (!pick || K.short > pick.K.short)) pick = { cat, opt, K };
+    }
+    if (!pick) return { none: true };
+    c.reform = null; c.pc = 0;
+    proposeLaw(g, c, pick.cat, pick.opt);
+    const K = forceCosts(g, c, pick.cat, pick.opt), x = K.groups[0], ld = c.igLeaders[x.key];
+    const loy0 = c.factions[x.key], leg0 = c.legitimacy;
+    const res = lawAction(g, 'decree');
+    const passed = c.laws[pick.cat] === pick.opt && !c.reform;
+    const backlash = loy0 - c.factions[x.key] >= Math.min(loy0, x.drop) - 1e-6;
+    const remembers = ld && (ld.mem || []).some(m => m.k === 'forced');
+    const legit = leg0 - c.legitimacy >= K.legit - 1e-6 || c.legitimacy <= 0.01;
+    // AI governments force stalled bills sometimes, and the world stays sane.
+    let forced = 0; const keep = logNews; logNews = (game, text, kind, ids) => { if (/ (decrees|forces through) "/.test(text)) forced++; keep(game, text, kind, ids); };
+    for (let i = 0; i < 360; i++) { tick(g); g.pending.length = 0; }
+    logNews = keep;
+    return { ok: res.ok, passed, backlash, remembers, legit, short: K.short, decree: K.decree, forced, bad: __sane(g) };
+  })()`);
+  if (r.none) { console.log('    no opposed bill in this world'); return; }
+  assert(r.ok && r.passed, 'forcing passes the bill without political capital');
+  assert(r.backlash && r.legit, 'opponents lose loyalty and the state legitimacy: ' + JSON.stringify(r));
+  assert(r.remembers, 'the opposing leader remembers being forced');
+  assert(r.bad.length === 0, r.bad.join('; '));
+  console.log('    shortfall', r.short.toFixed(2), r.decree ? '(decree)' : '(forced vote)', '; AI bills forced in 30 years:', r.forced);
+});
+
 test('who pays a tax: each class\'s take-home income at once, as the economy computes it', () => {
   const r = run(`(() => {
     const g = createGame('tax-classes', { size: 'small', countries: 6 }); setPlayer(g, 0);
@@ -1667,6 +1740,109 @@ test('who pays a tax: each class\'s take-home income at once, as the economy com
   assert(r.none === 0, 'no change, no rows');
   assert(r.rows.length > 2 && r.rows.every(x => x.share < 0), 'a tax rise cuts every taxed class\'s take-home income: ' + JSON.stringify(r.rows));
   for (const x of r.rows) { const p = r.played[x.key]; if (p == null) continue; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
+});
+
+test('the mandate: a honeymoon after a victory, worn down by failed bills and years in office; it sets what forcing costs', () => {
+  const r = run(`(() => {
+    const g = createGame('mandate1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.mandateWin = g.month; c.billFails = []; c.legitimacy = 70;
+    const fresh = mandateOf(g, c);
+    c.mandateWin = g.month - 96; c.leader.since = g.month - 96; c.billFails = [g.month - 1, g.month - 3]; c.legitimacy = 30;
+    const worn = mandateOf(g, c), parts = mandateParts(g, c).map(p => p[0]);
+    let pick = null;
+    for (const cat of LAW_KEYS) for (const opt in LAW_CATS[cat].opts) { if (opt !== c.laws[cat] && !pick && forceCosts(g, c, cat, opt).groups.length) pick = { cat, opt }; }
+    const weak = pick && forceCosts(g, c, pick.cat, pick.opt);
+    c.mandateWin = g.month; c.leader.since = g.month; c.billFails = []; c.legitimacy = 70;
+    const strong = pick && forceCosts(g, c, pick.cat, pick.opt);
+    const h = deserializeGame(serializeGame(g)), kept = h.countries[0].mandateWin === c.mandateWin;
+    return { fresh, worn, parts, weak: weak && weak.legit, strong: strong && strong.legit, wd: weak && weak.groups[0].drop, sd: strong && strong.groups[0].drop, kept, pc: brokenPromiseCost(g, c) };
+  })()`);
+  assert(r.fresh > 0.3, 'a fresh victory gives a strong mandate: ' + r.fresh);
+  assert(r.worn < 0, 'failed bills, low legitimacy and years in office wear it down: ' + r.worn + ' ' + r.parts.join(', '));
+  assert(r.parts.some(p => /voted down/.test(p)) && r.parts.some(p => /years in office/.test(p)), 'the mandate says why');
+  if (r.weak != null) assert(r.strong < r.weak && r.sd < r.wd, 'forcing costs less with a strong mandate');
+  assert(r.pc < 10, 'a broken promise costs less with a strong mandate');
+  assert(r.kept, 'the mandate survives a save');
+});
+
+test('retiring political capital: leaders, concessions and referendums cost what they really cost', () => {
+  const r = run(`(() => {
+    const g = createGame('retire1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.pc = 0;
+    const t0 = c.treasury, coopt = igAction(g, 'workers', 'coopt');
+    const paid = t0 - c.treasury, moderate = c.igLeaders.workers.stance === 'moderate';
+    const disc = igAction(g, 'business', 'discredit');
+    const noAppease = typeof appeaseFaction === 'undefined';
+    // Referendums: free, but once a year.
+    if (GOVS[c.gov].elections !== 'free') changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
+    c.laws.suffrage = 'universal'; c.reform = null;
+    const cat = 'church', opt = Object.keys(LAW_CATS.church.opts).find(o => o !== c.laws.church);
+    const r1 = holdReferendum(g, c, cat, opt), opt2 = Object.keys(LAW_CATS.press.opts).find(o => o !== c.laws.press), r2 = holdReferendum(g, c, 'press', opt2);
+    g.month += 12; const r3 = holdReferendum(g, c, 'press', opt2);
+    // A smear under a free press is sometimes exposed.
+    c.laws.press = 'free'; let exposed = 0;
+    for (let i = 0; i < 30; i++) { const before = c.legitimacy; c.legitimacy = 80; igAction(g, 'clergy', 'discredit'); if (80 - c.legitimacy > 5) exposed++; }
+    return { coopt: coopt.ok, paid, moderate, disc: disc.ok, pc: c.pc, noAppease, r1: r1.ok, r2: r2.ok, r3: r3.ok, exposed };
+  })()`);
+  assert(r.coopt && r.moderate && r.paid > 0, 'co-opting needs no political capital but costs a salary: ' + JSON.stringify(r));
+  assert(r.disc && r.pc === 0, 'discrediting needs no political capital');
+  assert(r.noAppease, 'flat concessions are retired: hear their price instead');
+  assert(r.r1 && !r.r2 && r.r3, 'referendums are free, but no more than one a year: ' + JSON.stringify(r));
+  assert(r.exposed > 0 && r.exposed < 30, 'a smear is sometimes exposed by a free press: ' + r.exposed + ' of 30');
+});
+
+test('retiring political capital: characters and the press cost money, consequences and time', () => {
+  const r = run(`(() => {
+    const g = createGame('retire2', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    c.pc = 0;
+    const gen = c.generals[0], t0 = c.treasury;
+    const h1 = characterAction(g, 'honor', gen.id), cost = t0 - c.treasury, h2 = characterAction(g, 'honor', gen.id);
+    g.month += 12; const h3 = characterAction(g, 'honor', gen.id);
+    let court = null;
+    if (c.barons && c.barons.length) { const a = pressAction(g, 0, 'court'), b = pressAction(g, 0, 'court'); court = { a: a.ok, b: b.ok }; }
+    const dis = (c.dissidents || [])[0], arrest = dis ? characterAction(g, 'arrest', dis.id).ok : null;
+    return { h1: h1.ok, cost, h2: h2.ok, h3: h3.ok, pc: c.pc, court, arrest };
+  })()`);
+  assert(r.h1 && r.cost > 0 && r.pc === 0, 'honoring needs no political capital but costs money: ' + JSON.stringify(r));
+  assert(!r.h2 && r.h3, 'the same person can be honored once a year');
+  if (r.court) assert(r.court.a && !r.court.b, 'a paper can be courted once a year');
+  if (r.arrest != null) assert(r.arrest, 'an arrest needs no political capital');
+});
+
+test('retiring political capital: cabinets, coalition partners and notable people', () => {
+  const r = run(`(() => {
+    const g = createGame('retire3', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    c.pc = 0;
+    const cand = candidatesFor(g, c, 'finance')[0], app = cand ? appointMinister(g, 'finance', cand.id).ok : null;
+    const f = (c.figures || []).find(x => x.exile == null && !(x.patron > g.month));
+    let pat = null; if (f) { const a = figureAction(g, f.id, 'patronize'), b = figureAction(g, f.id, 'patronize'); pat = { a: a.ok, b: b.ok }; }
+    let co = null;
+    if (c.coalition && c.coalition.partners.length) { const pt = c.coalition.partners[0], t0 = c.treasury; const x = coalitionAction(g, pt.id, 'concede'); co = { ok: x.ok, paid: t0 - c.treasury }; }
+    return { app, pat, co, pc: c.pc };
+  })()`);
+  if (r.app != null) assert(r.app, 'appointing a minister needs no political capital');
+  if (r.pat) assert(r.pat.a && !r.pat.b, 'patronage needs no political capital, once at a time: ' + JSON.stringify(r.pat));
+  if (r.co) assert(r.co.ok && r.co.paid > 0, 'concessions to partners cost money, not political capital');
+  assert(r.pc === 0, 'no political capital was spent');
+});
+
+test('retiring political capital: mobilization, default and remaking the state', () => {
+  const r = run(`(() => {
+    const g = createGame('retire4', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.pc = 0; c.stability = 60;
+    const mob = setMobilized(g, c, true).ok; setMobilized(g, c, false);
+    const to = GOV_ORDER.find(k => k !== c.gov), first = attemptRegimeChange(g, to);
+    const next = GOV_ORDER.find(k => k !== c.gov), o = regimeOptions(g, c).find(x => x.gov === next);
+    return { mob, tried: c.lastRegimeTry === g.month, blocked: !!(o && o.reason && /five years/.test(o.reason)), pc: c.pc, defaultPc: DEFAULT_PC };
+  })()`);
+  assert(r.mob, 'mobilizing needs no political capital');
+  assert(r.tried && r.blocked, 'remaking the state needs no political capital, but only once in five years: ' + JSON.stringify(r));
+  assert(r.defaultPc === 0 && r.pc === 0, 'defaulting costs no political capital');
 });
 
 test('pie charts: every chart\'s slices add up to the total it shows', () => {
@@ -1718,7 +1894,7 @@ test('the campaign can be completed', () => {
       if (s === 5) { orderBuilding(g, buildingProspects(g, c).find(o => o.prov && o.va > 0).t); }
       if (s === 6) cs.tabsSeen.push('pops');
       if (s === 7) { c.pc = 100; performDomestic(g, 'campaign'); cs.actions['dom:campaign'] = true; }
-      if (s === 10) { c.pc = 100; appeaseFaction(g, 'military'); cs.actions['appease:military'] = true; }
+      if (s === 10) { const P = interestPrices(g, c, 'military').find(o => !o.blocked) || interestPrices(g, c, 'workers').find(o => !o.blocked); cs.actions['price:' + (P ? P.kind : 'policy')] = true; }
       if (s === 11) { ui.selected = cs.nations.drevany; ui.tab = 'diplomacy'; }
       if (s === 12) { c.pc = 100; performDiplo(g, 'improve', cs.nations.drevany); }
       if (s === 13) setResearch(g, TECH_KEYS.find(id => techAvailable(c, id)));

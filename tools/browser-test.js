@@ -169,6 +169,29 @@ const { chromium } = require('playwright');
   if (/Propose \(/.test(await page.$eval('#tab-body', el => el.textContent))) errors.push('Bills should no longer show a political capital cost');
   await page.click('.backdrop:last-child .modal-foot button:has-text("Not now")');
   await drain();
+  // A bill under debate can be forced: the Politics tab shows its cost and the rivals it makes.
+  const billUp = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player];
+    if (!c.reform) for (const cat of LAW_KEYS) { const o = Object.keys(LAW_CATS[cat].opts).find(x => x !== c.laws[cat] && !(cat === 'monetary' && x === 'gold')); if (o && proposeLaw(g, c, cat, o).ok) break; }
+    UI.renderTab(); return !!c.reform;
+  });
+  if (billUp) {
+    const pol = await page.$eval('#tab-body', el => el.textContent);
+    if (!/(Decree it|Force the vote) \(−\d+ legitimacy\)/.test(pol) || !/Forcing it costs no political capital/.test(pol)) errors.push('The bill under debate should show what forcing it costs');
+    if (!/Mandate: (strong|fair|thin|weak|exhausted)/.test(pol)) errors.push('The Politics tab should show the mandate and its causes');
+  }
+  // A price paid is a promise, listed under the Economy tab's sliders.
+  const promised = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player];
+    for (const f of FACTION_KEYS) { const P = interestPrices(g, c, f).find(o => o.kind === 'policy'); if (P) { payInterestPrice(g, c, f, 'policy'); return true; } }
+    return false;
+  });
+  if (promised) {
+    await page.click('#tabs [data-tab="economy"]');
+    const econ = await page.$eval('#tab-body', el => el.textContent);
+    if (!/Promises:/.test(econ)) errors.push('A paid price should be listed as a promise under the sliders');
+    await page.click('#tabs [data-tab="politics"]');
+  }
   await page.click('#tabs [data-tab="leader"]');
   const fig = await page.$('[data-act="figure"][data-a="patronize"]:not([disabled])');
   if (fig) { await fig.click(); await drain(); }

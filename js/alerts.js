@@ -128,7 +128,7 @@ function alertTipHtml(game, c, key) {
     const m = r.which && c.movements[r.which];
     return title(`Revolution risk ${r.value}`) + `<div class="tt-row"><span>Stability</span><span>${Math.round(c.stability)} (crisis below ${CRISIS_LEVEL})</span></div><div class="tt-row"><span>Unrest</span><span>${Math.round(c.unrest)} (revolt above 55)</span></div>` +
       (m ? `<div class="tt-row"><span>${esc(MOVEMENTS[r.which].name)}</span><span>${Math.round(m.support)}% · radicalism ${Math.round(m.radicalism)}</span></div>` : '') +
-      '<div class="tt-note">Low stability and high unrest can bring down the regime; a large, radical movement can rise on its own. Meet demands, appease the power base, or crack down.</div>';
+      '<div class="tt-note">Low stability and high unrest can bring down the regime; a large, radical movement can rise on its own. Meet demands, pay the power base\'s price, or crack down.</div>';
   }
   const list = gatherAlerts(game, c).filter(a => a.cat === key);
   return title(ALERT_CATS[key] ? ALERT_CATS[key].name : key) + list.map(a => `<div class="tt-row"><span class="${a.level}">● ${esc(a.text)}</span></div>`).join('') + '<div class="tt-note">Click to open the relevant tab.</div>';
