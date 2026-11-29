@@ -42,6 +42,15 @@ const { chromium } = require('playwright');
   for (const t of tabs) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
   await page.click('#tabs [data-tab="economy"]');
+  // Pie charts: revenue and spending at least, with a legend; a click on a slice says what is behind it.
+  const pies = await page.$$eval('#tab-body .pie', els => els.map(e => ({ id: e.dataset.pie, slices: e.querySelectorAll('.pie-slice').length, rows: e.querySelectorAll('.pie-row').length })));
+  if (!pies.some(p => p.id === 'revenue') || !pies.some(p => p.id === 'spending') || pies.some(p => !p.slices || p.slices !== p.rows)) errors.push('The Economy tab should show revenue and spending charts with a legend row per slice: ' + JSON.stringify(pies));
+  else {
+    await page.click('.pie[data-pie="spending"] .pie-slice >> nth=0');
+    const det = await page.$eval('.pie[data-pie="spending"] .pie-detail', el => el.textContent);
+    if (!/\(\d+%\)/.test(det)) errors.push('Clicking a slice should show what is behind it: ' + det);
+  }
+  await page.screenshot({ path: process.env.PIE_SHOT || '/dev/null', fullPage: false }).catch(() => {});
   const pw = await page.evaluate(() => {
     const el = document.querySelector('input[data-policy="tax"]'), c = App.game.countries[App.game.player], tax0 = c.policy.tax;
     if (!el) return { err: 'no tax slider' };
@@ -114,6 +123,7 @@ const { chromium } = require('playwright');
   await drain();
   for (const t of ['leader', 'politics', 'military', 'world', 'research']) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
   await page.click('#tabs [data-tab="politics"]');
+  if (!(await page.$('#tab-body .pie[data-pie="clout"]'))) errors.push('The Politics tab should show interest groups by clout');
   await page.hover('[data-tip="revanchism"]');
   await page.click('#tabs [data-tab="leader"]');
   const fig = await page.$('[data-act="figure"][data-a="patronize"]:not([disabled])');
