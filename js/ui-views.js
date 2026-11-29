@@ -427,7 +427,7 @@ Object.assign(UI, {
     if (c.heir) h += this.personRow(c, c.heir, `<div class="small muted">Next in line to the throne. If the ${c.leader.female ? 'Queen' : 'King'} dies, ${c.heir.female ? 'she' : 'he'} takes the crown.</div>`);
     if (c.monarch) h += this.personRow(c, c.monarch, `<div class="small muted">The crowned head of state reigns above politics and lends the government legitimacy.</div>`);
 
-    h += `<div class="card"><h3>Cabinet</h3><p class="small muted">Each minister's key skill drives their department. Ministers bring their faction's goodwill (+4 loyalty) while they're loyal; disloyal ones (below 25) work at half effort. Everyone at court wants something, and remembers how you treated them: hover their opinion of you to see why. Appointing costs ${APPOINT_PC} PC.</p>`;
+    h += `<div class="card"><h3>Cabinet</h3><p class="small muted">Each minister's key skill drives their department. Ministers bring their faction's goodwill (+4 loyalty) while they're loyal; disloyal ones (below 25) work at half effort. Everyone at court wants something, and remembers how you treated them: hover their opinion of you to see why. Appointing costs no political capital, but the passed-over remember.</p>`;
     for (const post of POST_KEYS) {
       const P = CABINET_POSTS[post], ch = c.cabinet[post];
       const eff = P.text(effectiveSkill(ch, post) - 5);
@@ -1077,7 +1077,7 @@ Object.assign(UI, {
       const met = demandMet(c, pt.demand);
       h += `<div class="person"><div class="pinfo"><div><span class="swatch" style="background:${party.color};width:10px;height:10px"></span> <b>${esc(party.name)}</b> <span class="small muted">· ${CABINET_POSTS[pt.post].name}</span></div>
         <div class="small">Demand: <span class="${met ? 'good' : 'warn'}">${esc(coalitionDemandText(pt.demand))}${met ? ' ✓' : ''}</span></div>${bar('Satisfaction', pt.satisfaction)}</div>
-        <div class="pact"><button class="small" data-act="coalition" data-p="${pt.id}" data-a="meet" ${met || c.pc < 5 ? 'disabled' : ''}>Meet demand (5 PC)</button><button class="small" data-act="coalition" data-p="${pt.id}" data-a="concede" ${c.pc < 12 ? 'disabled' : ''}>Concessions (12 PC)</button></div></div>`;
+        <div class="pact"><button class="small" data-act="coalition" data-p="${pt.id}" data-a="meet" ${met ? 'disabled' : ''} title="Set the policy they ask for: that is the cost.">Meet demand</button><button class="small" data-act="coalition" data-p="${pt.id}" data-a="concede" title="Money for their regions and their people: ${COALITION_ACTIONS.concede.money * 100}% of GDP.">Concessions (${fmtMoney(COALITION_ACTIONS.concede.money * (c.gdpNom || c.gdp))})</button></div></div>`;
     }
     return h + '</div>';
   },
@@ -1192,7 +1192,7 @@ Object.assign(UI, {
     const what = f.kind === 'inventor' ? `${f.field} · ${f.lab > 0 ? '<span class="good">laboratory funded</span> · ' : ''}+${Math.round(((c.research && c.research.current && TECHS[c.research.current].cat === f.field ? 0.3 : 0.06) * f.renown) * (f.lab > 0 ? 1.5 : 1))}% research`
       : f.kind === 'thinker' ? `School: ${CURRENTS[f.field].name}` : last && last.theme ? `${THEMES[last.theme].name} writing` : 'Writer';
     const status = f.exile != null ? `<span class="warn">in exile in ${esc(App.game.countries[f.exile].name)}</span>` : f.banned ? '<span class="bad">banned</span>' : f.patron > App.game.month ? '<span class="good">state patronage</span>' : '';
-    const acts = own && f.exile == null ? Object.entries(FIGURE_ACTIONS).filter(([k]) => !(k === 'ban' && (f.kind === 'inventor' || f.banned))).map(([k, A]) => { const why = costOk(c, A) || (k === 'ban' && pressStrength(c) === 1 ? 'Not possible with a free press.' : ''); return `<button class="small" data-act="figure" data-a="${k}" data-id="${f.id}" title="${esc(A.desc)}${why ? ' — ' + esc(why) : ''}" ${why ? 'disabled' : ''}>${A.name} (${A.pc} PC)</button>`; }).join('') : '';
+    const acts = own && f.exile == null ? Object.entries(FIGURE_ACTIONS).filter(([k]) => !(k === 'ban' && (f.kind === 'inventor' || f.banned))).map(([k, A]) => { const why = costOk(c, A) || (k === 'ban' && pressStrength(c) === 1 ? 'Not possible with a free press.' : '') || (k === 'patronize' && App.game && f.patron > App.game.month ? 'Already under our patronage.' : ''); return `<button class="small" data-act="figure" data-a="${k}" data-id="${f.id}" title="${esc(A.desc)}${why ? ' — ' + esc(why) : ''}" ${why ? 'disabled' : ''}>${A.name}${A.money ? ` (${fmtMoney(A.money * (c.gdpNom || c.gdp))})` : ''}</button>`; }).join('') : '';
     return `<div class="person"><div class="pp">${portraitSVG(f, { size: 48, gov: c.gov })}</div><div class="pinfo">
       <div class="ptitle">${K.icon} ${K.name}${own ? '' : ` · ${esc(c.name)}`}</div><div><b>${esc(f.name)}</b>, ${f.age} ${status}</div>
       <div class="small">${what} · talent ${f.talent} · ${ideologyText(f.ideo)}</div>

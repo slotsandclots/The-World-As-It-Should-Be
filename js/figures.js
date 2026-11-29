@@ -352,8 +352,8 @@ function tickWarHeroes(game, c) {
 // ------------------------------------------------------------------ player actions
 
 const FIGURE_ACTIONS = {
-  patronize: { name: 'Patronize', pc: 12, money: 0.002, desc: 'A state prize and a stipend for three years: their renown grows faster and their politics drift toward the regime. Inventors get a laboratory (+50% to their research).' },
-  ban: { name: 'Ban their works', pc: 10, desc: 'Censor them: their works circulate only underground at home. Freedom −2, intelligentsia −4, and they may flee abroad and write from exile. Not possible with a free press.' },
+  patronize: { name: 'Patronize', money: 0.002, desc: 'A state prize and a stipend for three years: their renown grows faster and their politics drift toward the regime. Inventors get a laboratory (+50% to their research).' },
+  ban: { name: 'Ban their works', desc: 'Censor them: their works circulate only underground at home. Freedom −2, intelligentsia −4, and they may flee abroad and write from exile. Not possible with a free press.' },
 };
 
 function figureAction(game, id, action) {
@@ -371,6 +371,7 @@ function figureAction(game, id, action) {
     payCost(c, A);
     return { ok: true, msg: banFigure(game, c, f) };
   }
+  if (f.patron > game.month) return { ok: false, msg: `${f.name} already enjoys our patronage.` };
   payCost(c, A);
   f.patron = game.month + 36;
   if (f.kind === 'inventor') f.lab = 36;
