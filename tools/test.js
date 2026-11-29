@@ -390,7 +390,8 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     // Switch to printing money and run a deficit.
     c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; c.treasury = -c.gdpNom * 0.8;
     const debt0 = -c.treasury / c.gdpNom, pl0 = c.econ.pl;
-    let minWage = 2; for (let i = 0; i < 48; i++) { tick(g); g.pending.length = 0; minWage = Math.min(minWage, c.econ.realWage); }
+    // Keep the presses running: a revolution can bring a new regime with its own money policy.
+    let minWage = 2; for (let i = 0; i < 48; i++) { c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; tick(g); g.pending.length = 0; minWage = Math.min(minWage, c.econ.realWage); }
     const debt1 = -c.treasury / c.gdpNom, hot = inflationYoY(c);
     const h = deserializeGame(serializeGame(g));
     return { cb, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
