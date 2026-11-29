@@ -195,8 +195,10 @@ function financeBudget(game, c) {
     D.payFrac = clamp(D.payFrac - (spendM > 0 ? short / spendM : 0.1), 0.55, 1);
     D.calm = 0;
     if (!D.crisis) {
+      D.began = game.month;
       logNews(game, `Lenders refuse ${c.name} credit: the state cannot pay its bills.`, 'econ', [c.id]);
-      if (isPlayer(game, c)) notify(game, 'Sovereign Debt Crisis', 'Lenders will no longer cover our deficit. The state is falling behind on wages and suppliers, and spending is being cut to what we can pay. We can raise taxes, cut spending, print money if the law allows it, or default on our debts (Economy tab).');
+      // The player chooses (dilemmas.js): cut, print or default.
+      if (isPlayer(game, c) && !game.pending.some(p => p.type === 'debtCrisis')) game.pending.push({ type: 'debtCrisis' });
     }
     D.crisis = (D.crisis || 0) + TIME.STEP_MONTHS;
   } else {
@@ -272,6 +274,8 @@ function fmtDebt(x) { return typeof fmtMoney === 'function' ? fmtMoney(x) : x.to
 function aiDebt(game, c) {
   const D = ensureDebt(c);
   if (!(D.crisis > 0)) return;
+  // First the government answers the crisis by its politics (dilemmas.js): cut, print or default.
+  if (typeof aiDebtAnswer === 'function' && aiDebtAnswer(game, c)) return;
   const debt = -c.treasury / (c.gdpNom || c.gdp);
   const lean = typeof econLean === 'function' ? econLean(c) : 0;
   // Populists default sooner; orthodox governments squeeze harder first.
