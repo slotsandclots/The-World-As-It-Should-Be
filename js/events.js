@@ -399,15 +399,6 @@ const EVENTS = [
         run: (game, c) => suppressMovement(game, c, 'nationalist') ? 'The ban provokes street battles with the police.' : 'The paramilitary groups are disbanded, and their members nurse a grudge.' },
     ],
   },
-  {
-    id: 'techBreakthrough', kind: 'substitute', title: 'Scientific Breakthrough', weight: 0.6,
-    cond: (game, c) => c.policy.education >= 4,
-    text: () => 'Researchers at our national university have made a discovery with major industrial applications.',
-    options: [
-      { label: 'Fund commercialization', fx: { money: -0.003, business: 6 }, run: (game, c) => { addMod(c, 'growth', 0.0015, 12, 'Innovation'); return 'Growth boosted for a year.'; } },
-      { label: 'Celebrate our scholars', fx: { intelligentsia: 10, approval: 2 } },
-    ],
-  },
   // ---------------------------------------------------- character-driven events
   {
     id: 'ministerScandal', kind: 'expression', title: 'A Minister Caught Out', weight: 1.1,

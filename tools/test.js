@@ -1325,8 +1325,8 @@ test('events audit: every event declares its kind, every option plays, and the s
   // The Ministry Scandal, the flood relief and martial law rebuilt (and the audit seeing the provinces) made it 60.
   // Student Protests rebuilt: 63–64.
   // Socialist Agitation and the Nationalist March rebuilt from the movements (now 93 options): 69.
-  // The Inflation Spiral rebuilt from money (94 options): 70. The Economic Boom from the credit cycle (95): 73. The Religious Revival from the religious movement (96): 76.
-  assert(S.realShare >= 74 / 96 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 74 of 96)`);
+  // The Inflation Spiral rebuilt from money (94 options): 70. The Economic Boom from the credit cycle (95): 73. The Religious Revival from the religious movement (96): 76. Scientific Breakthrough retired (94): 76.
+  assert(S.realShare >= 74 / 94 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 74 of 94)`);
 });
 
 test('religious revival: it fires from a large, radical religious movement, and its answers act on the movement and the law', () => {

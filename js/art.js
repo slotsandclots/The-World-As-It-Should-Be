@@ -119,7 +119,7 @@ const EVENT_SCENES = {
   scandal: 'parliament', ministerScandal: 'parliament', scandalBreaks: 'city', ministerResigns: 'parliament', opposition: 'parliament',
   debate: 'parliament', manifesto: 'city', dialogue: 'parliament',
   generals: 'army', plot: 'army', generalUltimatum: 'army', generalReturns: 'army', border: 'army', assassination: 'city',
-  boom: 'factory', inflation: 'city', techBreakthrough: 'factory', disaster: 'storm', revival: 'temple',
+  boom: 'factory', inflation: 'city', disaster: 'storm', revival: 'temple',
   royalWedding: 'palace', heirTrouble: 'palace', summit: 'harbor', spy: 'city',
 };
 
