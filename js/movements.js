@@ -138,6 +138,14 @@ function tickMovements(game, c) {
   }
 }
 
+// A movement large and radical enough to take to the streets on its own (the events audit: Socialist
+// Agitation and the Nationalist March fire from this, not from public opinion alone).
+const STIRRING = { SUPPORT: 6, RADICALISM: 40 };
+function movementStirring(c, k) {
+  const m = c.movements && c.movements[k];
+  return m && m.support >= STIRRING.SUPPORT && m.radicalism >= STIRRING.RADICALISM ? m : null;
+}
+
 // Unrest and stability pressure from radical movements.
 function movementPressure(c) {
   if (!c.movements) return 0;

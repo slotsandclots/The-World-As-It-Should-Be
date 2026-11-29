@@ -289,21 +289,52 @@ const EVENTS = [
     ],
   },
   {
-    id: 'agitation', kind: 'substitute', title: 'Socialist Agitation', weight: 0.8,
-    cond: (game, c) => c.ideo.econ < -0.25 && c.gov !== 'communist',
-    text: () => 'Radical pamphlets and workers\' councils are spreading through the industrial districts, calling for the means of production to be seized.',
+    // An expression of the labour movement (movements.js): it fires when the movement is large and
+    // growing radical, names its leader and its demand, and every answer acts on the movement itself
+    // or on a real law or policy. AI governments answer by their politics.
+    id: 'agitation', kind: 'expression', title: 'Socialist Agitation', weight: 0.8,
+    cond: (game, c) => c.gov !== 'communist' && !!movementStirring(c, 'labor'),
+    text: (game, c) => {
+      const m = movementStirring(c, 'labor') || { support: 0, radicalism: 0 };
+      return `Radical pamphlets and workers' councils are spreading through the industrial districts${m.leader ? `, organized by ${m.leader.name}` : ''}. The Labor Movement now speaks for ${Math.round(m.support)}% of the people, and it is turning radical (${Math.round(m.radicalism)} of 100). Its demand: "${demandText(c, 'labor')}". Left alone, a radical movement this size can bring the country to a standstill, or try to seize power.`;
+    },
     options: [
-      { label: 'Legalize independent unions', fx: { workers: 12, business: -8, econ: -0.03 } },
-      { label: 'Ban the agitators', fx: { workers: -10, freedom: -4, unrest: -5 } },
+      // A bill for free unions goes forward; the movement sees a lawful road and cools.
+      { label: 'Put forward a bill for free unions', fx: { workers: 3, business: -3 },
+        cond: (game, c) => c.laws && c.laws.labor !== 'unions' && !c.reform,
+        ai: (game, c) => 0.8 - c.ideo.econ * 0.8 + (GOVS[c.gov].elections === 'free' ? 0.3 : 0),
+        run: (game, c) => { const r = proposeLaw(game, c, 'labor', 'unions'); const m = c.movements.labor; m.radicalism = clamp(m.radicalism - 10, 0, 100); return r.ok ? 'A bill for free unions goes before the lawmakers. The movement waits to see it pass.' : r.msg; } },
+      // Their demand is met as policy (enactDemand): welfare rises, the movement shrinks and cools.
+      { label: `Meet their demand`, fx: {},
+        cond: (game, c) => !MOVEMENTS.labor.demand.met(c),
+        ai: (game, c) => 0.6 - c.ideo.econ * 0.6 - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp)) * 0.5,
+        run: (game, c) => { enactDemand(game, c, 'labor'); return `We meet the movement's demand: ${demandText(c, 'labor').toLowerCase()}. Its radicals lose their argument, for now.`; } },
+      // A crackdown (suppressMovement): the movement shrinks but its anger builds, and a radical one riots.
+      { label: 'Ban the agitators', fx: {},
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 1.2 + Math.max(0, c.ideo.econ) * 0.5 + (GOVS[c.gov].repression >= 1 ? 0.3 : 0),
+        run: (game, c) => suppressMovement(game, c, 'labor') ? 'The ban provokes riots in the industrial districts.' : 'The councils are broken up and the movement goes underground, angrier than before.' },
     ],
   },
   {
-    id: 'march', kind: 'substitute', title: 'Nationalist March', weight: 0.8,
-    cond: (game, c) => c.ideo.auth > 0.25 && c.gov !== 'fascist',
-    text: (game, c) => `Columns of uniformed nationalists march through ${capitalName(game, c)}, demanding "strong leadership" and the return of lost glory.`,
+    // An expression of the nationalist movement (movements.js), built the same way.
+    id: 'march', kind: 'expression', title: 'Nationalist March', weight: 0.8,
+    cond: (game, c) => c.gov !== 'fascist' && !!movementStirring(c, 'nationalist'),
+    text: (game, c) => {
+      const m = movementStirring(c, 'nationalist') || { support: 0, radicalism: 0 };
+      return `Columns of uniformed nationalists march through ${capitalName(game, c)}${m.leader ? ` behind ${m.leader.name}` : ''}, demanding "strong leadership" and the return of lost glory. The Nationalist Movement speaks for ${Math.round(m.support)}% of the people (radicalism ${Math.round(m.radicalism)} of 100). Its demand: "${demandText(c, 'nationalist')}".`;
+    },
     options: [
-      { label: 'Tolerate them', fx: { military: 4, intelligentsia: -6, auth: 0.03 } },
-      { label: 'Ban paramilitary groups', fx: { intelligentsia: 5, military: -4, unrest: 4 } },
+      // Tolerated, the marchers feel heard (less radical) but they recruit in the open (more support).
+      { label: 'Tolerate them', fx: { military: 2, intelligentsia: -2 },
+        ai: (game, c) => 0.6 + Math.max(0, c.ideo.auth) * 0.8 + (GOVS[c.gov].base.military ? 0.3 : 0),
+        run: (game, c) => { const m = c.movements.nationalist; m.radicalism = clamp(m.radicalism - 8, 0, 100); m.support = clamp(m.support + 2, 0, 60); return 'The marchers go home feeling heard. Their ranks swell.'; } },
+      { label: 'Meet their demand', fx: {},
+        cond: (game, c) => !MOVEMENTS.nationalist.demand.met(c),
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 0.6 + (c.revanchism || 0) * 0.5 - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp)) * 0.5,
+        run: (game, c) => { enactDemand(game, c, 'nationalist'); return `We meet the movement's demand: ${demandText(c, 'nationalist').toLowerCase()}.`; } },
+      { label: 'Ban paramilitary groups', fx: {},
+        ai: (game, c) => 0.5 - Math.max(0, c.ideo.auth) * 0.6 + (GOVS[c.gov].elections === 'free' ? 0.3 : 0),
+        run: (game, c) => suppressMovement(game, c, 'nationalist') ? 'The ban provokes street battles with the police.' : 'The paramilitary groups are disbanded, and their members nurse a grudge.' },
     ],
   },
   {
