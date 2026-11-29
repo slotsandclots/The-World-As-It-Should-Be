@@ -287,6 +287,14 @@ Object.assign(UI, {
         });
         break;
       }
+      case 'payCrisis':
+        if (!(c.econ && c.econ.payCrisis)) { this.processPending(); return; }
+        this.payCrisisDialog();
+        break;
+      case 'debtCrisis':
+        if (!(c.debt && c.debt.crisis > 0)) { this.processPending(); return; }
+        this.debtCrisisDialog();
+        break;
       case 'currencyRun':
         if (!(c.econ && c.econ.attack && onGold(c))) { this.processPending(); return; }
         this.currencyRunDialog();
@@ -365,6 +373,65 @@ Object.assign(UI, {
       kicker: `${esc(c.name)} · ${gameDate(g)}`, title: `The Price of the ${esc(F.name)}`,
       body: `<p>${ld ? `${esc(ld.name)}, ${ld.stance === 'radical' ? 'their radical leader' : 'their leader'}, names` : 'They name'} what the ${esc(F.name)} want in return for their loyalty (now ${r(c.factions[f])}). Nothing is bought with political capital: they warm only as what they asked for takes effect. What we give is a promise: keeping it ties our hands; breaking it costs ${Math.round(brokenPromiseCost(g, c))} of their loyalty at once (our mandate sets how much), and their leader remembers it for years.${distrustOf(g, c, f) > 0 ? ' <b class="bad">They remember a promise we broke, and ask more this time.</b>' : ''}${ld && ld.stance === 'radical' ? ' A radical leader whose price is paid may soften.' : ''}</p>${P.length ? '' : '<p class="muted">They ask nothing the government could give them now.</p>'}`,
       buttons,
+    });
+  },
+
+  // A balance-of-payments crisis as a political choice (dilemmas.js): ration, protect or stop paying abroad.
+  payCrisisDialog() {
+    const g = App.game, c = this.player();
+    if (!c || !c.econ || !c.econ.payCrisis) return;
+    const [rat, tar, dft] = paymentsOptions(g, c), r = Math.round, E = c.econ;
+    const sgn = v => (v >= 0 ? '+' : '') + v.toFixed(1);
+    const goods = rat.imports.length ? rat.imports.map(x => esc(x.name.toLowerCase())).join(', ') : 'what we buy abroad';
+    const ratLine = `<div class="lbl">${esc(rat.name)}</div><div class="small">Imports are cut${rat.squeeze > 0.01 ? ` (by ${pct(rat.squeeze)} now, up to 60%)` : ''} until exports recover or the debts are paid. <b>Whoever buys ${goods}</b> faces shortages and dearer prices, factories short of inputs produce less, and no one abroad is offended.</div>`;
+    const tarGroups = tar.groups.length
+      ? tar.groups.slice(0, 6).map(x => `<span class="${x.shift > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: clout ${pct(x.clout)}; heading for ${r(x.after)} instead of ${r(x.before)}">${x.icon} ${esc(x.name)} ${x.shift > 0 ? '▲' : '▼'}${Math.abs(x.shift).toFixed(0)}</span>`).join(' · ') + ` <span class="muted">· support in time ${sgn(tar.support)}</span>`
+      : '<span class="muted">No interest group\'s loyalty target moves.</span>';
+    const tarLine = tar.available
+      ? `<div class="lbl">${esc(tar.name)}</div><div class="small">Tariffs rise from ${pct(tar.from)} to ${pct(tar.to)}: imports grow dearer, so we buy less abroad. <b>Home producers</b> gain shelter and the treasury collects more; <b>consumers</b> pay more and our trade partners sell less.</div><div class="small">${tarGroups}</div>`
+      : `<div class="lbl">${esc(tar.name)}</div><div class="small muted">Not possible: our bloc sets the tariff on goods from outside it.</div>`;
+    const lenders = dft.lenders.slice(0, 3).map(x => `${esc(x.name)} (loses ${fmtMoney(x.loss)})`).join(', ');
+    const dftLine = dft.available
+      ? `<div class="lbl">${esc(dft.name)}</div><div class="small">We stop servicing ${fmtMoney(dft.debt)} of foreign debt and write half of it off, which frees our foreign currency for imports. <b>The lenders pay</b>: ${lenders}. They turn hostile, their banks may freeze lending at home, and no one abroad will lend to us for years.</div>`
+      : `<div class="lbl">${esc(dft.name)}</div><div class="small muted">${dft.recent ? 'We defaulted abroad too recently to do it again.' : 'We owe nothing abroad.'}</div>`;
+    this.openModal({
+      art: sceneSVG('city', 'pay' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`, title: 'Out of Foreign Currency',
+      body: `<p>Our reserves of foreign currency are gone (${fmtMoney(E.reserves)}) and no one will lend us more. We cannot pay for all we import. Every answer costs someone.</p>
+        <p class="small muted">AI governments in the same crisis ration their imports, and the deepest debtors stop paying abroad.</p>`,
+      buttons: [
+        { cls: 'opt', label: ratLine, fn: () => { const res = answerPaymentsCrisis(g, c, 'ration'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('pay:ration', res.ok); } },
+        { cls: 'opt', label: tarLine, disabled: !tar.available, fn: () => { const res = answerPaymentsCrisis(g, c, 'tariff'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('pay:tariff', res.ok); } },
+        { cls: 'opt', label: dftLine, disabled: !dft.available, fn: () => { const res = answerPaymentsCrisis(g, c, 'default'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('pay:default', res.ok); } },
+        { label: 'Decide later (Economy tab)' },
+      ],
+    });
+  },
+
+  // A sovereign debt crisis as a political choice (dilemmas.js): cut, print or default.
+  debtCrisisDialog() {
+    const g = App.game, c = this.player();
+    if (!c || !c.debt || !(c.debt.crisis > 0)) return;
+    const [aus, prn, dft] = debtOptions(g, c), r = Math.round, D = c.debt;
+    const sgn = v => (v >= 0 ? '+' : '') + v.toFixed(1);
+    const ausGroups = aus.groups.length
+      ? aus.groups.slice(0, 6).map(x => `<span class="${x.shift > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: clout ${pct(x.clout)}; loyalty ${r(x.now)}, heading for ${r(x.after)} instead of ${r(x.before)}">${x.icon} ${esc(x.name)} ${x.shift > 0 ? '▲' : '▼'}${Math.abs(x.shift).toFixed(0)}</span>`).join(' · ') + ` <span class="muted">· support in time ${sgn(aus.support)}</span>`
+      : '<span class="muted">No interest group\'s loyalty target moves.</span>';
+    const ausLine = `<div class="lbl">${esc(aus.name)}</div><div class="small">Every spending line (army, welfare, health, schools, police, roads, investment) is cut by ${r(DEBT_CUT * 100)}%: about <b>${pct(aus.cutShare, 1)} of GDP</b> a year. The state can pay its bills sooner, but jobs and incomes paid by the state shrink. Loyalty drifts toward the new targets over the months:</div><div class="small">${ausGroups}</div>`;
+    const prnLine = prn.available
+      ? `<div class="lbl">${esc(prn.name)}</div><div class="small">The deficit is paid with new money${prn.shortfall > 0 ? ` (the bills lenders refused came to ${fmtMoney(prn.shortfall)} last month)` : ''}. No one is cut and no one is defaulted on, but prices rise: <b>savers and wage earners</b> pay through inflation, while <b>debtors</b>, the state first, gain. See the money growth card in the Economy tab.</div>`
+      : `<div class="lbl">${esc(prn.name)}</div><div class="small muted">Not possible under our monetary law: only government-controlled money can be printed (change the monetary law in the Politics tab).</div>`;
+    const lenders = dft.foreign.slice(0, 3).map(x => `${esc(x.name)} (loses ${fmtMoney(x.loss)})`).join(', ');
+    const dftLine = `<div class="lbl">${esc(dft.name)}</div><div class="small">${fmtMoney(dft.written)} of debt is written off. <b>Bondholders pay</b>: domestic savers, mostly capitalists and landowners, lose ${fmtMoney(dft.savers)}; the banks lose ${fmtMoney(dft.banks)} of capital${dft.bankRun ? ', <b class="bad">which would start a banking crisis</b>' : ''}${lenders ? `; foreign lenders turn hostile: ${lenders}` : ''}. Business is furious, growth suffers for a year, and lenders will not trust us for years. Costs ${dft.pc} political capital (we have ${r(c.pc)}).</div>`;
+    this.openModal({
+      art: sceneSVG('city', 'debt' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`, title: 'Lenders Refuse Us Credit',
+      body: `<p>Lenders will no longer cover our deficit. The state is paying ${pct(D.payFrac)} of planned spending and owes ${fmtMoney(D.arrears)} in unpaid wages and bills. Every answer costs someone.</p>
+        <p class="small muted">Raising taxes (Economy tab) is the fourth way out; the sliders show who gains and who loses. AI governments facing the same crisis choose among the same answers by their politics: the right cuts, the left prints, and the deeply indebted may still default, populists sooner.</p>`,
+      buttons: [
+        { cls: 'opt', label: ausLine, fn: () => { const res = answerDebtCrisis(g, c, 'austerity'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('debt:austerity', res.ok); } },
+        { cls: 'opt', label: prnLine, disabled: !prn.available, title: prn.available ? '' : 'Needs government-controlled money.', fn: () => { const res = answerDebtCrisis(g, c, 'print'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('debt:print', res.ok); } },
+        { cls: 'opt', label: dftLine, disabled: c.pc < dft.pc, title: c.pc < dft.pc ? `Needs ${dft.pc} political capital.` : '', fn: () => { const res = answerDebtCrisis(g, c, 'default'); this.toast(res.msg, res.ok ? 'good' : 'bad'); this.track('debt:default', res.ok); } },
+        { label: 'Decide later (Economy tab)' },
+      ],
     });
   },
 
