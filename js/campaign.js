@@ -253,13 +253,13 @@ const CAMPAIGN_STEPS = [
   {
     chapter: 'IV. Men With Medals', title: 'Keeping the Factions Sweet',
     brief: [
-      ['mara', 'One more lesson from the generals: when a faction grows restless, you can buy its goodwill. The Politics tab lists all five factions. Those marked ★ are the regime\'s power base.'],
-      ['mara', 'Make concessions to one of them. Choose the one whose loyalty is lowest, or the one you need most.'],
+      ['mara', 'One more lesson from the generals: when a faction grows restless, ask what it wants. The Politics tab lists all the factions. Those marked ★ are the regime\'s power base.'],
+      ['mara', 'Hear one faction\'s price and pay it: their bill, or the policy they ask for. Choose the one whose loyalty is lowest, or the one you need most. Remember it is a promise.'],
     ],
-    objective: 'Appease a faction (Politics tab → Factions → Appease).',
-    hint: 'Politics tab → Factions → "Appease" next to any faction.',
-    highlight: { tab: 'politics', sel: '[data-act="appease"]' },
-    check: (game, c, ui, cs) => Object.keys(cs.actions).some(k => k.startsWith('appease:')),
+    objective: 'Pay a faction\'s price (Politics tab → Interest groups → Hear their price).',
+    hint: 'Politics tab → Interest groups → "Hear their price" next to any group, then pick what they ask.',
+    highlight: { tab: 'politics', sel: '[data-act="price"]' },
+    check: (game, c, ui, cs) => Object.keys(cs.actions).some(k => k.startsWith('price:')),
   },
   // ---------------------------------------------- Chapter V
   {

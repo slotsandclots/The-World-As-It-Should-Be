@@ -205,7 +205,7 @@ Object.assign(UI, {
           h += `<div class="opt" style="margin:6px 0;cursor:default;border:1px solid var(--line);border-radius:5px;${pick.opt === opt ? 'border-color:var(--gold)' : ''}"><div class="lbl">${esc(O.name)}${opt === P[cat] ? ' <span class="ftag">tradition</span>' : ''}</div><div class="small muted">${esc(O.desc)}</div><div>${describeEffects(fx)}</div>${this.winnersHtml(c, g, cat, opt, clout)}
             <div class="small" style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><span>Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b></span>
             <span><button class="primary" data-act="propose" data-cat="${cat}" data-opt="${opt}" ${R ? 'disabled' : ''}>Propose</button>
-            ${canReferendum(c) ? `<button data-act="referendum" data-cat="${cat}" data-opt="${opt}" ${c.pc < REFERENDUM_PC ? 'disabled' : ''} title="Put it to the people: decided at once by the public's views, class by class. Win: +5 legitimacy. Lose: −6 legitimacy, −3 approval.">Referendum (${REFERENDUM_PC} PC) · public ${pct(publicSupport(g, c, cat, opt))}</button>` : ''}</span></div></div>`;
+            ${canReferendum(c) ? `<button data-act="referendum" data-cat="${cat}" data-opt="${opt}" ${referendumWait(g, c) > 0 ? 'disabled' : ''} title="Put it to the people: decided at once by the public's views, class by class. Win: +5 legitimacy. Lose: −6 legitimacy, −3 approval. No more than one a year.${referendumWait(g, c) > 0 ? ` Next possible in ${Math.ceil(referendumWait(g, c))} month(s).` : ''}">Referendum · public ${pct(publicSupport(g, c, cat, opt))}</button>` : ''}</span></div></div>`;
         }
       }
     }
@@ -485,7 +485,7 @@ Object.assign(UI, {
     h += this.lawsHtml(c, g);
     h += this.pressHtml(c, g);
     const clout = interestClout(c);
-    h += `<div class="card"><h3>Interest groups</h3><p class="small muted">★ marks the regime's power base: their loyalty matters most for stability. Clout comes from the classes behind each group. Concessions cost ${APPEASE_COST.pc} PC and ${fmtMoney(APPEASE_COST.money * c.gdp)}.</p>`;
+    h += `<div class="card"><h3>Interest groups</h3><p class="small muted">★ marks the regime's power base: their loyalty matters most for stability. Clout comes from the classes behind each group. To win a group over, hear its price: its bill, or a change of policy.</p>`;
     for (const f of FACTION_KEYS) {
       const F = FACTIONS[f];
       const star = gv.base[f] ? '★ ' : '';
@@ -495,8 +495,8 @@ Object.assign(UI, {
         ${ld ? `<div class="small">${esc(ld.name)}, ${ld.age} · <span class="${ld.stance === 'radical' ? 'bad' : 'good'}">${ld.stance}</span>${ld.traits.map(t => ` <span class="trait" title="${esc(TRAITS[t].desc || '')}">${TRAITS[t].name}</span>`).join('')}</div>` : ''}
         ${(() => { const k = MOVEMENT_KEYS.find(x => MOVEMENT_IG[x] === f); const m = k && c.movements && c.movements[k]; return m && m.support > 2 ? `<div class="small">Radical wing: <b>${MOVEMENTS[k].name}</b>, ${m.support.toFixed(0)}% of the people, radicalism <span class="${m.radicalism > 60 ? 'bad' : m.radicalism > 40 ? 'warn' : 'muted'}">${Math.round(m.radicalism)}</span></div>` : ''; })()}
         ${dem ? `<div class="small muted">Wants: <a href="#" data-act="lawpick" data-cat="${dem.cat}" data-opt="${dem.opt}">${esc(LAW_CATS[dem.cat].opts[dem.opt].name)}</a></div>` : ''}</div>
-        <div class="pact"><button data-act="price" data-f="${f}" title="What the ${F.name} want in return for their loyalty: their bill, or a change of policy">Hear their price</button><button data-act="appease" data-f="${f}" ${costOk(c, APPEASE_COST) ? 'disabled' : ''} title="Make concessions to the ${F.name}">Appease</button>
-        ${ld ? Object.entries(IG_ACTIONS).map(([k, A]) => `<button data-act="ig" data-f="${f}" data-a="${k}" ${c.pc < A.pc ? 'disabled' : ''} title="${esc(A.desc)}">${A.name} (${A.pc})</button>`).join('') : ''}</div></div>`;
+        <div class="pact"><button data-act="price" data-f="${f}" title="What the ${F.name} want in return for their loyalty: their bill, or a change of policy">Hear their price</button>
+        ${ld ? Object.entries(IG_ACTIONS).map(([k, A]) => `<button data-act="ig" data-f="${f}" data-a="${k}" title="${esc(A.desc)}">${A.name}${A.money ? ` (${fmtMoney(A.money * (c.gdpNom || c.gdp))})` : ''}</button>`).join('') : ''}</div></div>`;
     }
     h += '</div>';
 

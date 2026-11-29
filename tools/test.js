@@ -1645,6 +1645,33 @@ test('the mandate: a honeymoon after a victory, worn down by failed bills and ye
   assert(r.kept, 'the mandate survives a save');
 });
 
+test('retiring political capital: leaders, concessions and referendums cost what they really cost', () => {
+  const r = run(`(() => {
+    const g = createGame('retire1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.pc = 0;
+    const t0 = c.treasury, coopt = igAction(g, 'workers', 'coopt');
+    const paid = t0 - c.treasury, moderate = c.igLeaders.workers.stance === 'moderate';
+    const disc = igAction(g, 'business', 'discredit');
+    const noAppease = typeof appeaseFaction === 'undefined';
+    // Referendums: free, but once a year.
+    if (GOVS[c.gov].elections !== 'free') changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
+    c.laws.suffrage = 'universal'; c.reform = null;
+    const cat = 'church', opt = Object.keys(LAW_CATS.church.opts).find(o => o !== c.laws.church);
+    const r1 = holdReferendum(g, c, cat, opt), opt2 = Object.keys(LAW_CATS.press.opts).find(o => o !== c.laws.press), r2 = holdReferendum(g, c, 'press', opt2);
+    g.month += 12; const r3 = holdReferendum(g, c, 'press', opt2);
+    // A smear under a free press is sometimes exposed.
+    c.laws.press = 'free'; let exposed = 0;
+    for (let i = 0; i < 30; i++) { const before = c.legitimacy; c.legitimacy = 80; igAction(g, 'clergy', 'discredit'); if (80 - c.legitimacy > 5) exposed++; }
+    return { coopt: coopt.ok, paid, moderate, disc: disc.ok, pc: c.pc, noAppease, r1: r1.ok, r2: r2.ok, r3: r3.ok, exposed };
+  })()`);
+  assert(r.coopt && r.moderate && r.paid > 0, 'co-opting needs no political capital but costs a salary: ' + JSON.stringify(r));
+  assert(r.disc && r.pc === 0, 'discrediting needs no political capital');
+  assert(r.noAppease, 'flat concessions are retired: hear their price instead');
+  assert(r.r1 && !r.r2 && r.r3, 'referendums are free, but no more than one a year: ' + JSON.stringify(r));
+  assert(r.exposed > 0 && r.exposed < 30, 'a smear is sometimes exposed by a free press: ' + r.exposed + ' of 30');
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
@@ -1660,7 +1687,7 @@ test('the campaign can be completed', () => {
       if (s === 5) { orderBuilding(g, buildingProspects(g, c).find(o => o.prov && o.va > 0).t); }
       if (s === 6) cs.tabsSeen.push('pops');
       if (s === 7) { c.pc = 100; performDomestic(g, 'campaign'); cs.actions['dom:campaign'] = true; }
-      if (s === 10) { c.pc = 100; appeaseFaction(g, 'military'); cs.actions['appease:military'] = true; }
+      if (s === 10) { const P = interestPrices(g, c, 'military').find(o => !o.blocked) || interestPrices(g, c, 'workers').find(o => !o.blocked); cs.actions['price:' + (P ? P.kind : 'policy')] = true; }
       if (s === 11) { ui.selected = cs.nations.drevany; ui.tab = 'diplomacy'; }
       if (s === 12) { c.pc = 100; performDiplo(g, 'improve', cs.nations.drevany); }
       if (s === 13) setResearch(g, TECH_KEYS.find(id => techAvailable(c, id)));

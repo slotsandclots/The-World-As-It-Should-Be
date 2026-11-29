@@ -130,7 +130,7 @@ function electSeats(game, c, shares) {
 
 // ------------------------------------------------------------------ referendums
 
-const REFERENDUM_PC = 25;
+const REFERENDUM_GAP = 12; // months between referendums: a government cannot keep going to the people
 
 // The share of voters, weighted by class, who prefer the new law.
 function publicSupport(game, c, cat, opt) {
@@ -157,10 +157,15 @@ function publicSupport(game, c, cat, opt) {
 }
 
 function canReferendum(c) { ensureLaws(c); return c.laws.suffrage !== 'none' && !c.reform; }
+function referendumWait(game, c) { return c.lastReferendum == null ? 0 : Math.max(0, c.lastReferendum + REFERENDUM_GAP - game.month); }
 
-function holdReferendum(game, c, cat, opt, free) {
+// A referendum costs no political capital (stage 5): it costs the risk of losing (legitimacy and
+// approval), and the people will not be asked again within a year.
+function holdReferendum(game, c, cat, opt) {
   if (!canReferendum(c)) return { ok: false, msg: c.reform ? 'A bill is already under way.' : 'Without elections there can be no referendum.' };
-  if (!free) { if (c.pc < REFERENDUM_PC) return { ok: false, msg: `Needs ${REFERENDUM_PC} political capital.` }; c.pc -= REFERENDUM_PC; }
+  const wait = referendumWait(game, c);
+  if (wait > 0) return { ok: false, msg: `The people were asked less than a year ago: wait ${Math.ceil(wait)} more month(s).` };
+  c.lastReferendum = game.month;
   const s = clamp(publicSupport(game, c, cat, opt) + game.rng.normal() * 0.07, 0, 1);
   const name = LAW_CATS[cat].opts[opt].name;
   if (s >= 0.5) {
@@ -258,7 +263,7 @@ function tickArena(game, c) {
     if (GOVS[c.gov].elections === 'free' && !c.reform && game.rng.chance(0.03)) {
       const cat = game.rng.pick(LAW_KEYS), opts = Object.keys(LAW_CATS[cat].opts).filter(o => o !== c.laws[cat]);
       const opt = game.rng.pick(opts);
-      if (publicSupport(game, c, cat, opt) > 0.55 && lawSupport(game, c, cat, opt) < 0.5) holdReferendum(game, c, cat, opt, true);
+      if (publicSupport(game, c, cat, opt) > 0.55 && lawSupport(game, c, cat, opt) < 0.5) holdReferendum(game, c, cat, opt);
     }
   }
 }
