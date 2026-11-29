@@ -1546,6 +1546,24 @@ test('money growth: who gains, who loses from inflation, as the money system rea
   assert(r.same, 'no change, no winners or losers');
 });
 
+test('who pays a tax: each class\'s take-home income at once, as the economy computes it', () => {
+  const r = run(`(() => {
+    const g = createGame('tax-classes', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], from = Object.assign({}, c.policy), to = Object.assign({}, c.policy, { tax: c.policy.tax + 0.05 });
+    const rows = classIncomeWinners(g, c, from, to), none = classIncomeWinners(g, c, from, from);
+    // Play the tax rise for a step from the same save: incomes fall by about what the view says.
+    const saved = serializeGame(g), inc = h => { const d = h.countries[0], o = {}; for (const p of provincesOf(h, 0)) for (const t of POP_KEYS) o[t] = (o[t] || 0) + Math.max(0, p.inc[t] || 0) * (p.pops[t] || 0); return o; };
+    const a = deserializeGame(saved); tick(a); const A = inc(a);
+    const b = deserializeGame(saved); b.countries[0].policy.tax = to.tax; tick(b); const B = inc(b);
+    const played = {}; for (const t of POP_KEYS) if (A[t] > 0) played[t] = B[t] / A[t] - 1;
+    return { rows, none: none.length, played };
+  })()`);
+  assert(r.none === 0, 'no change, no rows');
+  assert(r.rows.length > 2 && r.rows.every(x => x.share < 0), 'a tax rise cuts every taxed class\'s take-home income: ' + JSON.stringify(r.rows));
+  for (const x of r.rows) { const p = r.played[x.key]; if (p == null) continue; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
