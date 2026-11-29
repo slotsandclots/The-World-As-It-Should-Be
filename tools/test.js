@@ -1290,11 +1290,15 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       const S = rescueScores(h, d); return S.length ? S[0].key : null; };
     out.left = lean(-0.9); out.right = lean(0.9);
     // In the world at large, AI nations face the choice and make it.
-    const w = createGame('rescue-world', { size: 'small', countries: 12 });
-    let crises = 0, chosen = {};
-    for (let i = 0; i < 480; i++) { tick(w); w.pending.length = 0;
-      for (const x of w.countries) if (x.alive && x.econ && x.econ.rescue && x.econ.rescue.month === w.month) chosen[x.econ.rescue.choice] = (chosen[x.econ.rescue.choice] || 0) + 1; }
-    out.chosen = chosen; out.bad = __sane(w);
+    // Two worlds, so that a world whose few crises happen to fall alike does not decide it.
+    let crises = 0, chosen = {}, bad = [];
+    for (const seed of ['rescue-world', 'rescue-world-2']) {
+      const w = createGame(seed, { size: 'small', countries: 12 });
+      for (let i = 0; i < 480; i++) { tick(w); w.pending.length = 0;
+        for (const x of w.countries) if (x.alive && x.econ && x.econ.rescue && x.econ.rescue.month === w.month) chosen[x.econ.rescue.choice] = (chosen[x.econ.rescue.choice] || 0) + 1; }
+      bad = bad.concat(__sane(w));
+    }
+    out.chosen = chosen; out.bad = bad;
     return out;
   })()`);
   assert(r.offered, 'the player should be asked how to answer the crisis');
@@ -1598,8 +1602,8 @@ test('governing without political capital: bills are free, interest groups name 
     let lawPaid = null;
     c.reform = null;
     for (const k of FACTION_KEYS) { const L = interestPrices(g, c, k).find(o => o.kind === 'law' && !o.blocked); if (L) { lawPaid = payInterestPrice(g, c, k, 'law').ok && !!c.reform && c.reform.cat === L.cat; break; } }
-    // AI governments pay prices too, and the world stays sane.
-    for (let i = 0; i < 240; i++) { tick(g); g.pending.length = 0; }
+    // AI governments pay prices too (a shaky government, now and then: 40 years so a few have), and the world stays sane.
+    for (let i = 0; i < 480; i++) { tick(g); g.pending.length = 0; }
     const aiPaid = g.countries.filter(x => x.id !== 0 && x.prices && Object.keys(x.prices).length).length;
     return { freeBill, noMeet, prices, checks, paid: paid.ok, set, sameLoy, pc: samePc, kept, lawPaid, aiPaid, bad: __sane(g) };
   })()`);
@@ -1612,7 +1616,7 @@ test('governing without political capital: bills are free, interest groups name 
   assert(r.lawPaid !== false, 'paying a bill price puts the bill forward');
   assert(r.aiPaid >= 1, 'AI governments should pay prices too');
   assert(r.bad.length === 0, r.bad.join('; '));
-  console.log('    prices:', JSON.stringify(r.prices), '; AI nations that paid a price in 20 years:', r.aiPaid);
+  console.log('    prices:', JSON.stringify(r.prices), '; AI nations that paid a price in 40 years:', r.aiPaid);
 });
 
 test('promises: a price paid binds the government; breaking it costs the group and its leader remembers', () => {
