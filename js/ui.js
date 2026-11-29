@@ -626,7 +626,7 @@ const UI = {
       case 'press': { const r = pressAction(g, +ds.i, ds.a); this.track('press:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'posture': { const r = setPosture(g, +ds.war, ds.p); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'mobilize': { const r = setMobilized(g, this.player(), ds.on === '1'); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
-      case 'default': { const r = playerDefault(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'default': { const pc = this.player(); const r = pc.debt && pc.debt.crisis > 0 ? answerDebtCrisis(g, pc, 'default') : playerDefault(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bankrescue': this.bankRescueDialog(); return;
       case 'currencyrun': this.currencyRunDialog(); return;

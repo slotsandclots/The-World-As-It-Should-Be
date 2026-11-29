@@ -58,6 +58,7 @@ Object.assign(UI, {
     const capR = E.bankCap / Math.max(1, E.credit);
     let h = `<div class="card"><h3>${icon('ledger', 16)} Credit and the business cycle</h3>
       <p class="small muted" style="margin-top:0"><b>${esc(LAW_CATS.banking.opts[law].name)}</b>: ${BANKING_INFO[law]} Businesses borrow to build when confidence is high and money is cheap; new capacity arrives later, often after demand has peaked, and debts that outrun profits end in bankruptcies.</p>`;
+    if (E.rescue && E.rescue.then) h += this.sinceChoiceHtml(c, g, E.rescue, `We chose to ${RESCUE_OPTS[E.rescue.choice].name.toLowerCase()}`);
     if (E.bankCrisis > 0) {
       const R = E.rescue && E.rescue.at === E.lastCrisis ? E.rescue : null;
       h += `<div class="alert bad"><b>Banking crisis:</b> lending is frozen for about ${Math.ceil(E.bankCrisis)} more months. ${rescueOpen(c) ? '<button class="danger" data-act="bankrescue" style="margin-left:6px">Decide: bail out, nationalize or let them fail</button>' : R ? `In ${gameDate(g, R.month)} the government chose to <b>${esc(RESCUE_OPTS[R.choice].name.toLowerCase())}</b>.` : ''}</div>`;
@@ -113,6 +114,7 @@ Object.assign(UI, {
       </div>
       ${P.owe.length ? `<div class="small">We owe: ${list(P.owe)}</div>` : ''}${P.owed.length ? `<div class="small">Owe us: ${list(P.owed)}</div>` : ''}
       ${E.attack ? `<div class="alert bad small"><b>Run on the currency</b> for ${g.month - E.attack.since} month(s): owners are sending ${fmtMoney(E.attack.flight)} a month abroad and interest rates carry a ${pct(PAY.DEFEND_PREMIUM)} premium to defend the parity. The attack ends when reserves are back above ${pct(PAY.ATTACK_OVER)} of GDP, or once they have risen four months running. ${E.attack.defend != null ? ` In ${gameDate(g, E.attack.defend)} we vowed to defend the parity.` : ''} <button data-act="currencyrun" style="margin-left:6px">See who gains, who loses</button> <button class="danger" data-act="leavegold" style="margin-left:6px">Leave the gold standard</button></div>` : onGold(c) && E.reserves / Math.max(0.01, c.gdp) < PAY.ATTACK_AT / 2 ? `<div class="alert warn small">Reserves are running low: speculators will attack the parity if they fall below ${pct(-PAY.ATTACK_AT)} of GDP.</div>` : ''}
+      ${E.goldChoice && E.goldChoice.then ? this.sinceChoiceHtml(c, g, E.goldChoice, E.goldChoice.key === 'leave' ? 'We left the gold standard' : 'We vowed to defend the parity') : ''}
       ${E.fxCrisis > 0 ? `<div class="alert bad small"><b>Currency crisis:</b> foreign lenders have pulled out for ${Math.ceil(E.fxCrisis)} more month(s), and owners are moving capital abroad.</div>` : ''}
       ${E.importSqueeze > 0.02 ? `<div class="alert bad small">Out of foreign currency: imports are cut by ${pct(E.importSqueeze)}.</div>` : ''}</div>`;
   },
@@ -126,6 +128,7 @@ Object.assign(UI, {
     const COL = { 'Domestic savers': '#d9b45a', Banks: '#8fb0dc', 'Unpaid wages and suppliers': '#e2705f' };
     let h = `<div class="card"><h3>${icon('coin', 16)} State debt</h3>
       <p class="small muted" style="margin-top:0">The state pays from cash. A deficit has to be lent by someone: domestic savers (money that would otherwise build factories), banks (which create deposits, so it adds to inflation), or foreign lenders, unless the law lets us print money. Interest goes to whoever holds the debt. If lenders won't cover the deficit, bills go unpaid and spending is cut to what we can fund.</p>`;
+    if (D.answer && D.answer.then) h += this.sinceChoiceHtml(c, g, D.answer, { austerity: 'We cut spending', print: 'We printed money', default: 'We defaulted' }[D.answer.key] || 'We chose');
     if (D.crisis > 0) h += `<div class="alert bad"><b>Sovereign debt crisis:</b> lenders won't cover our deficit. We are paying ${pct(D.payFrac)} of planned spending and owe ${fmtMoney(D.arrears)} in unpaid bills. Cut spending, raise taxes, print money if the law allows it, or default.${D.answer && D.answer.month >= g.month - D.crisis ? ` In ${gameDate(g, D.answer.month)} we chose: <b>${esc({ austerity: 'spending cuts', print: 'printing money', default: 'default' }[D.answer.key])}</b>.` : ''} <button data-act="debtcrisis" style="margin-left:6px">See who gains, who loses</button> <button class="danger" data-act="default" ${c.pc < DEFAULT_PC ? 'disabled' : ''} style="margin-left:6px">Default on the debt (${DEFAULT_PC} PC)</button></div>`;
     h += `<div class="grid2">
         <div class="kv"><span>Debt</span><span class="${owed / gN > 0.9 ? 'bad' : owed / gN > 0.6 ? 'warn' : ''}">${fmtMoney(owed)} (${pct(owed / gN)} of GDP)</span></div>
@@ -141,6 +144,22 @@ Object.assign(UI, {
     const src = [['Savers lent', L.savers], ['Banks lent', L.banks], ['Foreign lenders lent', L.foreign], ['Printed', L.printed], ['Left unpaid', L.shortfall], ['Repaid to lenders', -(L.repaid || 0)]].filter(x => Math.abs(x[1] || 0) > 1e-7);
     if (src.length) h += `<h4 style="margin:10px 0 4px">Last month's funding</h4><div class="grid2">${src.map(x => `<div class="kv"><span>${x[0]}</span><span class="${x[0] === 'Left unpaid' ? 'bad' : ''}">${fmtMoney(Math.abs(x[1]))} (${pct(Math.abs(x[1]) / YN, 1)} of a month's GDP)</span></div>`).join('')}</div>`;
     return h + `</div>`;
+  },
+
+  // What actually happened since a crisis choice (dilemmas.js, sinceChoice), for three years after it.
+  sinceChoiceHtml(c, g, rec, what) {
+    if (!rec || !rec.then || g.month - rec.month > 36) return '';
+    const S = sinceChoice(g, c, rec.then);
+    if (!S) return '';
+    const months = g.month - rec.month, r = Math.round;
+    if (months < 1) return `<div class="small muted" style="margin-top:4px">${esc(what)} this month. Come back next month to see what it did.</div>`;
+    const arrow = (a, b, goodUp, f) => { const d = b - a, cls = Math.abs(d) < 1e-9 ? '' : (d > 0) === goodUp ? 'good' : 'bad'; return `<span class="${cls}">${f(a)} → ${f(b)}</span>`; };
+    const groups = S.groups.length
+      ? S.groups.slice(0, 5).map(x => `<span class="${x.delta > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: clout ${pct(x.clout)}">${x.icon} ${esc(x.name)} ${r(x.then)} → ${r(x.now)}</span>`).join(' · ')
+      : '<span class="muted">no interest group has moved much</span>';
+    return `<div class="small" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><b>What actually happened</b> <span class="muted">since ${esc(what.toLowerCase())} in ${gameDate(g, rec.month)} (${months} month${months === 1 ? '' : 's'})</span>:
+      unemployment ${arrow(S.unemployment[0], S.unemployment[1], false, v => pct(v, 1))}, living standards ${arrow(S.sol[0], S.sol[1], true, v => v.toFixed(0))}, support ${arrow(S.support[0], S.support[1], true, v => v.toFixed(0))}, stability ${arrow(S.stability[0], S.stability[1], true, v => v.toFixed(0))}.
+      <div>${groups}</div><div class="muted">Not all of it is the choice's doing: the rest of the economy and politics moved too.</div></div>`;
   },
 
   moneyHtml(c, g) {

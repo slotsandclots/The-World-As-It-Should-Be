@@ -333,6 +333,8 @@ function goldBlocked(game, c) {
 function playerLeaveGold(game) {
   const c = game.countries[game.player];
   if (!onGold(c)) return { ok: false, msg: 'We are not on the gold standard.' };
+  // Remember the choice, so the Economy tab can show what happened after it (dilemmas.js).
+  if (typeof choiceSnapshot === 'function') c.econ.goldChoice = { key: 'leave', month: game.month, then: choiceSnapshot(game, c) };
   return leaveGold(game, c);
 }
 

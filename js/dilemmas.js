@@ -32,6 +32,28 @@ const RESCUE_OPTS = {
 };
 const RESCUE_KEYS = Object.keys(RESCUE_OPTS);
 
+// What actually happened after a choice (Political economy, step 1c): the player's choices keep a
+// picture of the nation as it was when they were made, so the Economy tab can show what has
+// changed since: each interest group's loyalty, support, stability, jobs and living standards.
+function choiceSnapshot(game, c) {
+  if (!isPlayer(game, c)) return undefined;
+  const E = c.econ || {};
+  return { factions: Object.assign({}, c.factions), support: c.support, stability: c.stability, unemployment: E.unemployment || 0, sol: E.avgSol || 0 };
+}
+
+// The changes since a snapshot, the biggest by clout first. Read-only.
+function sinceChoice(game, c, then) {
+  if (!then || !then.factions) return null;
+  const E = c.econ || {}, clout = interestClout(c), groups = [];
+  for (const f of FACTION_KEYS) {
+    if (then.factions[f] == null || c.factions[f] == null) continue;
+    const d = c.factions[f] - then.factions[f];
+    if (Math.abs(d) >= 0.5) groups.push({ key: f, name: FACTIONS[f].name, icon: FACTIONS[f].icon, then: then.factions[f], now: c.factions[f], delta: d, clout: clout[f] || 0 });
+  }
+  groups.sort((a, b) => Math.abs(b.delta) * b.clout - Math.abs(a.delta) * a.clout);
+  return { groups, support: [then.support, c.support], stability: [then.stability, c.stability], unemployment: [then.unemployment, E.unemployment || 0], sol: [then.sol, E.avgSol || 0] };
+}
+
 // Is there a choice to make? A banking crisis, private banks, and no choice made yet in this crisis.
 function rescueOpen(c) {
   const E = c && c.econ;
@@ -88,7 +110,7 @@ function rescueBanks(game, c, key, free) {
   const E = c.econ, player = isPlayer(game, c);
   if (key !== 'fail' && !free && c.pc < RESCUE.PC) return { ok: false, msg: `Needs ${RESCUE.PC} political capital.` };
   if (key !== 'fail' && !free) c.pc -= RESCUE.PC;
-  E.rescue = { at: E.lastCrisis, choice: key, month: game.month };
+  E.rescue = { at: E.lastCrisis, choice: key, month: game.month, then: choiceSnapshot(game, c) };
   let msg;
   if (key === 'fail') {
     loseOwnersStake(game, c);
@@ -191,8 +213,9 @@ function currencyOptions(game, c) {
 function answerCurrencyRun(game, c, key) {
   const E = c && c.econ;
   if (!E || !E.attack || !onGold(c)) return { ok: false, msg: 'There is no attack on the currency.' };
+  if (key !== 'defend' && key !== 'leave') return { ok: false, msg: 'No such option.' };
+  E.goldChoice = { key, month: game.month, then: choiceSnapshot(game, c) };
   if (key === 'leave') return leaveGold(game, c);
-  if (key !== 'defend') return { ok: false, msg: 'No such option.' };
   E.attack.defend = game.month;
   logNews(game, `${c.name} vows to defend its gold parity.`, 'econ', [c.id]);
   return { ok: true, msg: `We hold the parity. Interest rates stay ${pct0(PAY.DEFEND_PREMIUM)} higher while the attack lasts; the Economy tab can still take us off gold.` };
@@ -240,21 +263,22 @@ function answerDebtCrisis(game, c, key) {
   const D = c && c.debt;
   if (!D || !(D.crisis > 0)) return { ok: false, msg: 'There is no debt crisis.' };
   if (key === 'austerity') {
+    D.answer = { key, month: game.month, then: choiceSnapshot(game, c) };
     Object.assign(c.policy, austerityPolicy(c));
-    D.answer = { key, month: game.month };
     logNews(game, `${c.name} announces sweeping spending cuts to win back its lenders.`, 'econ', [c.id]);
     return { ok: true, msg: `Every spending line is cut by ${Math.round(DEBT_CUT * 100)}%. The interest groups that lose will turn against us over the coming months.` };
   }
   if (key === 'print') {
     if (c.laws.monetary !== 'state') return { ok: false, msg: 'Only government-controlled money can be printed: the monetary law would have to change first.' };
+    D.answer = { key, month: game.month, then: choiceSnapshot(game, c) };
     c.policy.monetize = true;
-    D.answer = { key, month: game.month };
     logNews(game, `${c.name} starts printing money to pay its bills.`, 'econ', [c.id]);
     return { ok: true, msg: 'The printing presses will cover the deficit. Prices will follow.' };
   }
   if (key === 'default') {
+    const then = choiceSnapshot(game, c);
     const r = playerDefault(game);
-    if (r.ok) D.answer = { key, month: game.month };
+    if (r.ok) D.answer = { key, month: game.month, then };
     return r;
   }
   return { ok: false, msg: 'No such option.' };
