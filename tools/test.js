@@ -1587,6 +1587,28 @@ test('who pays a tax: each class\'s take-home income at once, as the economy com
   for (const x of r.rows) { const p = r.played[x.key]; if (p == null) continue; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
 });
 
+test('AI budgets read the same loyalty targets: a cut that angers an uneasy backer is taken halfway', () => {
+  const r = run(`(() => {
+    const g = createGame('heed1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.id !== 0 && x.alive && GOVS[x.gov].base.military);
+    if (!c) return { none: true };
+    const before = Object.assign({}, c.policy, { military: 5 });
+    // An uneasy army: a cut to its budget is taken only halfway.
+    c.factions.military = 30; c.policy.military = 3;
+    const held = aiHeedBackers(g, c, before), mil = c.policy.military;
+    // A loyal army: the cut goes through.
+    c.factions.military = 70; c.policy.military = 3;
+    const held2 = aiHeedBackers(g, c, before), mil2 = c.policy.military;
+    for (let i = 0; i < 120; i++) { tick(g); g.pending.length = 0; }
+    return { held, mil, held2, mil2, bad: __sane(g) };
+  })()`);
+  if (r.none) return;
+  assert(r.held >= 1 && Math.abs(r.mil - 4) < 1e-9, 'a cut that angers an uneasy army is taken halfway: ' + JSON.stringify(r));
+  assert(r.held2 === 0 && r.mil2 === 3, 'a loyal army does not stop it: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;

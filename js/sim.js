@@ -1136,6 +1136,7 @@ function aiPolicy(game, c) {
   const rng = game.rng;
   if (!rng.chance(0.35)) return;
   const p = c.policy, d = defaultPolicy(c.gov), g = GOVS[c.gov];
+  const before = Object.assign({}, p);
   const debt = -c.treasury / (c.gdpNom || c.gdp);
   const stance = fiscalStance(c, debt);
   c.fiscalStance = stance;
@@ -1166,11 +1167,37 @@ function aiPolicy(game, c) {
   if (c.unrest > 45 && g.repression >= 1) p.police += 0.2;
   else p.police += (d.police - p.police) * 0.1;
   clampPolicy(p);
+  // Before it settles the budget, the government reads its backers' loyalty targets, as the
+  // player's sliders card shows them (Political economy, step 1d).
+  if (!(over > 0) && !isAtWar(game, c.id)) aiHeedBackers(game, c, before);
   if (c.unrest > 60 && g.repression >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
   if (c.stability < 35 && rng.chance(0.1)) {
     for (const f in g.base) c.factions[f] = clamp(c.factions[f] + 8, 0, 100);
     c.treasury -= (c.gdpNom || c.gdp) * 0.005;
   }
+}
+
+// An AI government reads the same loyalty targets the player sees (interestTargets, as the sliders'
+// card computes them). A change of policy that would set a discontented backer (a power-base group
+// whose loyalty is under BACKERS.UNEASY) further against it is taken only halfway. Lenders' limits
+// and war come first: aiPolicy skips this when the deficit must be closed or the nation is at war.
+const BACKERS = { UNEASY: 45, MIN_LOSS: 0.3 };
+function aiHeedBackers(game, c, before) {
+  const g = GOVS[c.gov], p = c.policy;
+  const uneasy = Object.keys(g.base).filter(f => c.factions[f] != null && c.factions[f] < BACKERS.UNEASY);
+  if (!uneasy.length) return 0;
+  const keys = Object.keys(POLICY_LIMITS).filter(k => Math.abs((p[k] || 0) - (before[k] || 0)) > 1e-9);
+  if (!keys.length) return 0;
+  const B = interestTargets(game, c, p).target;
+  let held = 0;
+  for (const k of keys) {
+    const T = interestTargets(game, c, Object.assign({}, p, { [k]: before[k] })).target;
+    let loss = 0;
+    for (const f of uneasy) loss += (g.base[f] || 0) * Math.max(0, T[f] - B[f]);
+    if (loss > BACKERS.MIN_LOSS) { p[k] = (p[k] + before[k]) / 2; held++; }
+  }
+  if (held) clampPolicy(p);
+  return held;
 }
 
 // Random upheavals for AI nations (the player gets interactive events instead).
