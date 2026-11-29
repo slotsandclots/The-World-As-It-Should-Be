@@ -40,7 +40,7 @@ Briefings are written as dialogue with portraits. Objectives are checked against
 | Shattered Lands | Continents cracked by long rifts into peninsulas and channels |
 | Earth | Our planet's real coastlines and mountain ranges, carved into fictional nations |
 | Earth: Historical Regions | Earth with nations founded at the heartlands of real regions, so borders loosely echo history |
-| Earth: Real Countries | Earth with nations founded at the centers of real countries and named after them, using Google's canonical countries dataset |
+| Earth: Real Countries | Earth with its real borders (Natural Earth), up to 60 nations. The most important countries keep their names and frontiers; when there are fewer nations than countries, the rest are folded into the neighbor they are most closely tied to, and the nation panel lists who was absorbed |
 
 Nations border each other by land or across narrow straits.
 

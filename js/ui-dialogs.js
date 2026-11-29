@@ -545,6 +545,7 @@ Object.assign(UI, {
           const m = WORLD_MODELS[e.target.value];
           el.querySelector('#setup-model-desc').textContent = m.desc;
           const n = m.countries || 14;
+          el.querySelector('#setup-n').max = m.maxCountries || 40;
           el.querySelector('#setup-n').value = n;
           el.querySelector('#setup-n-v').textContent = n;
           preview();
