@@ -228,3 +228,36 @@ function interestPrices(game, c, f) {
   }
   return out;
 }
+
+// Who pays a tax, who gains from welfare (Political economy, step 1b, first part): each class's
+// take-home income under the policy as the month began and under the sliders, from the economy's
+// own accounts (economy.js: net income = gross pay × (1 − tax) + welfare). Gross pay is held as it
+// is: this is the first, direct effect, before prices, jobs and wages respond. Welfare per person
+// scales with the welfare slider (its pensions and relief do; unemployment benefits do not, so a
+// welfare change in a slump is shown slightly larger than it is). Read-only.
+function classIncomeWinners(game, c, from, to) {
+  const E = c && c.econ;
+  if (!E || !from || !to || !E.welfarePC) return [];
+  const dTax = (to.tax || 0) - (from.tax || 0), wf = (from.welfare || 0) > 0 ? (to.welfare || 0) / from.welfare : 1;
+  if (Math.abs(dTax) < 1e-9 && Math.abs(wf - 1) < 1e-9) return [];
+  const gross = {}, n = {}, inc = {};
+  for (const p of provincesOf(game, c.id)) {
+    if (!p.pops || !p.gross) continue;
+    for (const t of POP_KEYS) {
+      const N = p.pops[t] || 0;
+      if (N < 1) continue;
+      gross[t] = (gross[t] || 0) + (p.gross[t] || 0) + ((E.govWagePC && E.govWagePC[t]) || 0) * N;
+      n[t] = (n[t] || 0) + N;
+      inc[t] = (inc[t] || 0) + Math.max(0, (p.inc && p.inc[t]) || 0) * N;
+    }
+  }
+  const rows = [];
+  for (const t of POP_KEYS) {
+    if (!(n[t] > 0) || !(inc[t] > 0)) continue;
+    const d = -(gross[t] || 0) * dTax + (E.welfarePC[t] || 0) * n[t] * (wf - 1);
+    const share = d / inc[t];
+    if (Math.abs(share) < 0.0005) continue;
+    rows.push({ key: t, name: POP_TYPES[t].name, share, people: n[t] });
+  }
+  return rows.sort((a, b) => a.share - b.share);
+}
