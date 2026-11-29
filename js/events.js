@@ -87,6 +87,12 @@ function rebuildAfterFlood(game, c, ctx) {
   return `The state rebuilds the lost homes for ${moneyText(cost)}.`;
 }
 
+// What meeting a movement's spending demand costs, in points of GDP a year (the rise in that budget
+// line), and how much an AI government minds each point when it weighs the option: a demand that
+// would double the welfare budget is rarely met on the spot.
+function demandCost(c, key, to) { return Math.max(0, to - ((c.policy && c.policy[key]) || 0)); }
+const DEMAND_COST_AI = 0.15;
+
 const EVENTS = [
   {
     id: 'strike', kind: 'expression', title: 'General Strike', weight: 1.2,
@@ -307,7 +313,7 @@ const EVENTS = [
       // Their demand is met as policy (enactDemand): welfare rises, the movement shrinks and cools.
       { label: `Meet their demand`, fx: {},
         cond: (game, c) => !MOVEMENTS.labor.demand.met(c),
-        ai: (game, c) => 0.6 - c.ideo.econ * 0.6 - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp)) * 0.5,
+        ai: (game, c) => 0.6 - c.ideo.econ * 0.6 - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp)) * 0.5 - demandCost(c, 'welfare', 12) * DEMAND_COST_AI,
         run: (game, c) => { enactDemand(game, c, 'labor'); return `We meet the movement's demand: ${demandText(c, 'labor').toLowerCase()}. Its radicals lose their argument, for now.`; } },
       // A crackdown (suppressMovement): the movement shrinks but its anger builds, and a radical one riots.
       { label: 'Ban the agitators', fx: {},
@@ -330,7 +336,7 @@ const EVENTS = [
         run: (game, c) => { const m = c.movements.nationalist; m.radicalism = clamp(m.radicalism - 8, 0, 100); m.support = clamp(m.support + 2, 0, 60); return 'The marchers go home feeling heard. Their ranks swell.'; } },
       { label: 'Meet their demand', fx: {},
         cond: (game, c) => !MOVEMENTS.nationalist.demand.met(c),
-        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 0.6 + (c.revanchism || 0) * 0.5 - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp)) * 0.5,
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 0.6 + (c.revanchism || 0) * 0.5 - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp)) * 0.5 - demandCost(c, 'military', 5) * DEMAND_COST_AI,
         run: (game, c) => { enactDemand(game, c, 'nationalist'); return `We meet the movement's demand: ${demandText(c, 'nationalist').toLowerCase()}.`; } },
       { label: 'Ban paramilitary groups', fx: {},
         ai: (game, c) => 0.5 - Math.max(0, c.ideo.auth) * 0.6 + (GOVS[c.gov].elections === 'free' ? 0.3 : 0),
