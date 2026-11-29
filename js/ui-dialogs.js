@@ -420,7 +420,7 @@ Object.assign(UI, {
       ? `<div class="lbl">${esc(prn.name)}</div><div class="small">The deficit is paid with new money${prn.shortfall > 0 ? ` (the bills lenders refused came to ${fmtMoney(prn.shortfall)} last month)` : ''}. No one is cut and no one is defaulted on, but prices rise: <b>savers and wage earners</b> pay through inflation, while <b>debtors</b>, the state first, gain. See the money growth card in the Economy tab.</div>`
       : `<div class="lbl">${esc(prn.name)}</div><div class="small muted">Not possible under our monetary law: only government-controlled money can be printed (change the monetary law in the Politics tab).</div>`;
     const lenders = dft.foreign.slice(0, 3).map(x => `${esc(x.name)} (loses ${fmtMoney(x.loss)})`).join(', ');
-    const dftLine = `<div class="lbl">${esc(dft.name)}</div><div class="small">${fmtMoney(dft.written)} of debt is written off. <b>Bondholders pay</b>: domestic savers, mostly capitalists and landowners, lose ${fmtMoney(dft.savers)}; the banks lose ${fmtMoney(dft.banks)} of capital${dft.bankRun ? ', <b class="bad">which would start a banking crisis</b>' : ''}${lenders ? `; foreign lenders turn hostile: ${lenders}` : ''}. Business is furious, growth suffers for a year, and lenders will not trust us for years. Costs ${dft.pc} political capital (we have ${r(c.pc)}).</div>`;
+    const dftLine = `<div class="lbl">${esc(dft.name)}</div><div class="small">${fmtMoney(dft.written)} of debt is written off. <b>Bondholders pay</b>: domestic savers, mostly capitalists and landowners, lose ${fmtMoney(dft.savers)}; the banks lose ${fmtMoney(dft.banks)} of capital${dft.bankRun ? ', <b class="bad">which would start a banking crisis</b>' : ''}${lenders ? `; foreign lenders turn hostile: ${lenders}` : ''}. Business is furious, growth suffers for a year, and lenders will not trust us for years.</div>`;
     this.openModal({
       art: sceneSVG('city', 'debt' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`, title: 'Lenders Refuse Us Credit',
       body: `<p>Lenders will no longer cover our deficit. The state is paying ${pct(D.payFrac)} of planned spending and owes ${fmtMoney(D.arrears)} in unpaid wages and bills. Every answer costs someone.</p>
@@ -428,7 +428,7 @@ Object.assign(UI, {
       buttons: [
         { cls: 'opt', label: ausLine, fn: () => { const res = answerDebtCrisis(g, c, 'austerity'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('debt:austerity', res.ok); } },
         { cls: 'opt', label: prnLine, disabled: !prn.available, title: prn.available ? '' : 'Needs government-controlled money.', fn: () => { const res = answerDebtCrisis(g, c, 'print'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('debt:print', res.ok); } },
-        { cls: 'opt', label: dftLine, disabled: c.pc < dft.pc, title: c.pc < dft.pc ? `Needs ${dft.pc} political capital.` : '', fn: () => { const res = answerDebtCrisis(g, c, 'default'); this.toast(res.msg, res.ok ? 'good' : 'bad'); this.track('debt:default', res.ok); } },
+        { cls: 'opt', label: dftLine, fn: () => { const res = answerDebtCrisis(g, c, 'default'); this.toast(res.msg, res.ok ? 'good' : 'bad'); this.track('debt:default', res.ok); } },
         { label: 'Decide later (Economy tab)' },
       ],
     });
@@ -479,7 +479,7 @@ Object.assign(UI, {
   showRegimeModal() {
     const g = App.game, c = this.player();
     const opts = regimeOptions(g, c);
-    const body = `<p class="small">Remaking the state costs <b>${REGIME_PC} political capital</b>. Success depends on the new regime's power base and how well it fits public opinion. <span class="bad">Failure costs 20 stability, and there is a 35% chance the backlash topples you.</span></p>`;
+    const body = `<p class="small">Remaking the state costs no political capital, but it can be tried only once in five years. Success depends on the new regime's power base and how well it fits public opinion. <span class="bad">Failure costs 20 stability, and there is a 35% chance the backlash topples you.</span></p>`;
     this.openModal({
       title: 'Change Form of Government', wide: true, dismiss: true, body,
       buttons: opts.map(o => {

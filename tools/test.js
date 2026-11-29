@@ -1798,6 +1798,21 @@ test('retiring political capital: cabinets, coalition partners and notable peopl
   assert(r.pc === 0, 'no political capital was spent');
 });
 
+test('retiring political capital: mobilization, default and remaking the state', () => {
+  const r = run(`(() => {
+    const g = createGame('retire4', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.pc = 0; c.stability = 60;
+    const mob = setMobilized(g, c, true).ok; setMobilized(g, c, false);
+    const to = GOV_ORDER.find(k => k !== c.gov), first = attemptRegimeChange(g, to);
+    const next = GOV_ORDER.find(k => k !== c.gov), o = regimeOptions(g, c).find(x => x.gov === next);
+    return { mob, tried: c.lastRegimeTry === g.month, blocked: !!(o && o.reason && /five years/.test(o.reason)), pc: c.pc, defaultPc: DEFAULT_PC };
+  })()`);
+  assert(r.mob, 'mobilizing needs no political capital');
+  assert(r.tried && r.blocked, 'remaking the state needs no political capital, but only once in five years: ' + JSON.stringify(r));
+  assert(r.defaultPc === 0 && r.pc === 0, 'defaulting costs no political capital');
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
