@@ -221,7 +221,7 @@ function tickTreaty(game, c) {
 
 EVENTS.push(
   {
-    id: 'stabInBack', title: 'The Stab in the Back', weight: 0, triggered: true, condOnSchedule: true,
+    id: 'stabInBack', kind: 'expression', title: 'The Stab in the Back', weight: 0, triggered: true, condOnSchedule: true,
     cond: (game, c) => !!c.wound,
     speaker: (game, c, ctx) => (ctx.gen && (c.generals || []).find(g => g.id === ctx.gen)) || (c.igLeaders && c.igLeaders.military) || null,
     text: (game, c, ctx) => {
@@ -239,7 +239,7 @@ EVENTS.push(
     ],
   },
   {
-    id: 'enablingAct', title: 'The Enabling Act', weight: 0, triggered: true, condOnSchedule: true,
+    id: 'enablingAct', kind: 'expression', title: 'The Enabling Act', weight: 0, triggered: true, condOnSchedule: true,
     cond: (game, c) => GOVS[c.gov].elections === 'free' && !!c.leader.demagogue,
     speaker: (game, c) => c.leader,
     text: (game, c) => `${c.leader.name} asks parliament for emergency powers to "restore the nation's honor": four years of rule by decree. Nationalist militias march in ${capitalName(game, c)}, and the army waits to see who wins.`,

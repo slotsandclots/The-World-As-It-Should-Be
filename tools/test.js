@@ -490,7 +490,7 @@ test('credit: an over-borrowed economy defaults, closes buildings, and can trigg
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; maxDef = Math.max(maxDef, E.defaults); if (E.bankCrisis > 0) crisis = true; }
     const levels1 = c._provs.reduce((s, p) => s + p.buildings.reduce((t, b) => t + b.level, 0), 0);
     if (!E.bankCrisis) { E.bankCrisis = 5; }
-    c.pc = 100; const bail = bailoutBanks(g).ok;
+    c.pc = 100; const bail = rescueBanks(g, c, 'bailout').ok;
     const h = deserializeGame(serializeGame(g));
     return { maxDef, crisis, closed: levels1 < levels0, bail, conf: E.conf, phase: cyclePhase(c), kept: Math.abs(h.countries[0].econ.credit - E.credit) < 1e-5 * E.credit + 1, bad: __sane(g) }; })()`);
   assert(r.maxDef > 0.001, 'no defaults under a mountain of debt');
@@ -1300,6 +1300,18 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
   assert(r.left !== r.right, 'the left and the right should answer the same crisis differently: ' + r.left + ' / ' + r.right);
   assert(Object.keys(r.chosen).length >= 2, 'AI nations should make more than one kind of choice over 40 years: ' + JSON.stringify(r.chosen));
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
+});
+
+test('events audit: every event declares its kind, every option plays, and the share of options that change real things does not slip', () => {
+  const { audit, summarize } = require('./events-audit');
+  const rows = audit(), S = summarize(rows);
+  const { run } = loadGame();
+  const kinds = run('Object.keys(EVENT_KINDS)');
+  for (const r of rows) assert(kinds.includes(r.kind), `event ${r.id} has no known kind (${r.kind})`);
+  for (const r of rows) for (const o of r.opts) assert(!o.error, `${r.id} / ${o.label} threw: ${o.error}`);
+  // The audit's starting point (November 2026): 53 of 91 options change something real. The events
+  // audit raises this; a new event should not lower it.
+  assert(S.realShare >= 0.58, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 58%)`);
 });
 
 test('the campaign can be completed', () => {

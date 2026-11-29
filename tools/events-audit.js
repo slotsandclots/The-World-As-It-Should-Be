@@ -1,0 +1,100 @@
+// Events audit (ROADMAP, Foundations, "Events audit"): what does each event option really change?
+//
+// Each option of each event is played on a copy of a real game, as the player would choose it
+// (resolveEvent), and the nation is compared before and after. An option is:
+//   real   it changes something in the simulation itself: a policy, a law, a person, a party,
+//          the government, relations, the economy, the pops, a story's state (the memory of defeat)
+//   chain  it changes no real quantity, but schedules a follow-up or sets a story flag
+//   flat   it only moves the flat numbers: interest-group loyalty, approval, legitimacy, unrest,
+//          stability, freedom, corruption, ideology, political capital, the treasury, or a timed
+//          modifier (addMod)
+// The roadmap's rule: an option should change real things, and keep a quick number only where a
+// choice needs one (political capital, the treasury). Every event also declares its kind (see
+// EVENT_KINDS in events.js): an expression of the simulation, a substitute for it, or an outside shock.
+//
+//   node tools/events-audit.js            the table and the share of real options
+//   node tools/events-audit.js --json     the same as JSON (the test reads it)
+const { loadGame } = require('./load');
+
+function audit() {
+  const { run } = loadGame();
+  return run(`(() => {
+    const FLAT = new Set(['factions', 'approval', 'legitimacy', 'unrest', 'stability', 'freedom', 'corruption', 'pc', 'treasury', 'ideo', 'mods', 'relations']);
+    const base = createGame('events-audit', { size: 'small', countries: 12 });
+    setPlayer(base, 0);
+    for (let m = 0; m < 36; m++) { tick(base); base.pending.length = 0; }
+    const saved = serializeGame(base);
+    const fresh = () => { const g = deserializeGame(saved); g.pending.length = 0; return g; };
+    // Plain JSON of a value, skipping caches (keys starting with "_") and functions.
+    const plain = v => JSON.stringify(v, (k, x) => (k && k[0] === '_') || typeof x === 'function' ? undefined : x);
+    const diffKeys = (a, b) => {
+      const out = [];
+      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (k[0] !== '_' && plain(a[k]) !== plain(b[k])) out.push(k);
+      return out;
+    };
+    // A context for events that are only ever triggered by another (they have no setup of their own).
+    const genericCtx = (g, c) => {
+      const ns = getNeighbors(g, c.id), opp = free(c) ? strongestOpposition(c) : null;
+      const other = ns.length ? ns[0] : g.countries.find(o => o.alive && o.id !== c.id).id;
+      const min = POST_KEYS.map(p => c.cabinet[p]).find(Boolean);
+      return { other, min: min && min.id, gen: c.generals && c.generals[0] && c.generals[0].id, dis: c.dissidents && c.dissidents[0] && c.dissidents[0].id, party: opp && opp.id };
+    };
+    // A nation the event could fire for (its condition holds), with its context; otherwise the first nation.
+    const pick = (g, ev) => {
+      const alive = g.countries.filter(c => c.alive);
+      for (const c of alive) {
+        g.player = c.id;
+        let ok = false;
+        try { ok = !ev.cond || !!ev.cond(g, c, genericCtx(g, c)); } catch (e) { ok = false; }
+        if (ok) return { c, cond: true };
+      }
+      g.player = alive[0].id;
+      return { c: alive[0], cond: false };
+    };
+    const rows = [];
+    for (const ev of EVENTS) {
+      const probe = fresh(), P = pick(probe, ev);
+      const opts = [];
+      ev.options.forEach((o, i) => {
+        const g = fresh(); g.player = P.c.id;
+        const c = g.countries[P.c.id];
+        let ctx = genericCtx(g, c);
+        try { if (ev.setup) ctx = Object.assign(ctx, ev.setup(g, c, ctx)); } catch (e) { /* keep the generic context */ }
+        const before = JSON.parse(plain(c)), others = g.countries.map(o => plain(o.relations));
+        const sched = (g.scheduled || []).length, flags = plain(g.flags || {}), gov = c.gov;
+        let error = null;
+        try { resolveEvent(g, { id: ev.id, ctx }, i); } catch (e) { error = String(e.message || e); }
+        const after = JSON.parse(plain(c));
+        const changed = diffKeys(before, after);
+        const real = changed.filter(k => !FLAT.has(k));
+        if (g.countries.some((o, j) => o.id !== c.id && plain(o.relations) !== others[j])) real.push('relations');
+        else if (plain(before.relations) !== plain(after.relations)) real.push('relations');
+        const chain = (g.scheduled || []).length > sched || plain(g.flags || {}) !== flags;
+        opts.push({ label: o.label, kind: real.length ? 'real' : chain ? 'chain' : 'flat', real, flat: changed.filter(k => FLAT.has(k) && k !== 'relations'), error });
+      });
+      rows.push({ id: ev.id, title: ev.title, kind: ev.kind || null, triggered: !!ev.triggered, condHeld: P.cond, opts });
+    }
+    return rows;
+  })()`);
+}
+
+function summarize(rows) {
+  const all = rows.flatMap(r => r.opts);
+  const n = k => all.filter(o => o.kind === k).length;
+  const kinds = {};
+  for (const r of rows) kinds[r.kind || 'unsorted'] = (kinds[r.kind || 'unsorted'] || 0) + 1;
+  return { events: rows.length, options: all.length, real: n('real'), chain: n('chain'), flat: n('flat'), realShare: n('real') / Math.max(1, all.length), kinds, errors: all.filter(o => o.error).length };
+}
+
+if (require.main === module) {
+  const rows = audit(), S = summarize(rows);
+  if (process.argv.includes('--json')) { console.log(JSON.stringify({ summary: S, rows }, null, 1)); process.exit(0); }
+  for (const r of rows) {
+    console.log(`\n${r.title} (${r.id}) · ${r.kind || 'UNSORTED'}${r.triggered ? ' · triggered' : ''}${r.condHeld ? '' : ' · (condition not met in the test world)'}`);
+    for (const o of r.opts) console.log(`  ${o.kind.padEnd(5)} ${o.label}${o.real.length ? '  → ' + o.real.join(', ') : ''}${o.flat.length ? '  [flat: ' + o.flat.join(', ') + ']' : ''}${o.error ? '  ERROR ' + o.error : ''}`);
+  }
+  console.log(`\n${S.events} events, ${S.options} options: ${S.real} change something real (${(S.realShare * 100).toFixed(0)}%), ${S.chain} only start a chain, ${S.flat} are flat numbers only.`);
+  console.log('Events by kind: ' + Object.entries(S.kinds).map(([k, v]) => `${k} ${v}`).join(', ') + (S.errors ? ` · ${S.errors} options threw` : ''));
+}
+
+module.exports = { audit, summarize };

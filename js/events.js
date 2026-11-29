@@ -8,6 +8,14 @@
 // An option: { label, fx (instant changes shown to the player), run(game,c,ctx)
 //   -> extra outcome text, cond(game,c,ctx) (option only shown if true),
 //   flag ('name' sets a story flag), next: { id, delay, ctx } (schedules a follow-up) }
+// Every event declares its kind (the events audit, ROADMAP "Foundations"; tools/events-audit.js
+// plays every option and reports what it really changes).
+
+const EVENT_KINDS = {
+  expression: 'Fires because the simulation got somewhere: a scandal because corruption is high, a coup plot because a general is disloyal.',
+  substitute: 'Stands in for something a system already does (credit.js makes booms, money.js makes inflation), and can fire against what that system is doing. To be retired or rebuilt from the system it duplicates.',
+  shock: 'Comes from outside what the simulation models: a natural disaster, a spy ring, a royal wedding.',
+};
 
 function capitalName(game, c) { return game.world.provinces[c.capital].name; }
 function randomProvince(game, c) { return game.rng.pick(provincesOf(game, c.id)).name; }
@@ -32,7 +40,7 @@ function charById(c, id) { return findCharacter(c, id); }
 
 const EVENTS = [
   {
-    id: 'strike', title: 'General Strike', weight: 1.2,
+    id: 'strike', kind: 'expression', title: 'General Strike', weight: 1.2,
     cond: (game, c) => c.factions.workers < 50,
     text: (game, c) => `Dockworkers and factory hands in ${capitalName(game, c)} have walked off the job, demanding higher wages. The unions threaten to shut the country down.`,
     options: [
@@ -42,7 +50,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'scandal', title: 'Ministry Scandal', weight: 1,
+    id: 'scandal', kind: 'expression', title: 'Ministry Scandal', weight: 1,
     cond: (game, c) => c.corruption > 25,
     text: () => 'Journalists have uncovered a minister siphoning state funds into foreign bank accounts. The story is spreading fast.',
     options: [
@@ -57,7 +65,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'generals', title: 'The Generals Demand More', weight: 1,
+    id: 'generals', kind: 'expression', title: 'The Generals Demand More', weight: 1,
     cond: (game, c) => c.factions.military < 55,
     text: () => 'A delegation of senior officers warns that the armed forces are underfunded and morale is collapsing. They want a bigger budget, and they make clear they are not asking.',
     options: [
@@ -66,7 +74,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'students', title: 'Student Protests', weight: 1,
+    id: 'students', kind: 'expression', title: 'Student Protests', weight: 1,
     cond: (game, c) => c.factions.intelligentsia < 45 || c.freedom < 40,
     text: (game, c) => `Thousands of students have occupied the main square of ${capitalName(game, c)}, demanding free speech and an end to censorship.`,
     options: [
@@ -76,7 +84,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'boom', title: 'Economic Boom', weight: 0.8,
+    id: 'boom', kind: 'substitute', title: 'Economic Boom', weight: 0.8,
     cond: (game, c) => c.growthAvg > 0.0018,
     text: () => 'A surge in exports and a run of good harvests have sent the economy soaring. Advisors debate what to do with the windfall.',
     options: [
@@ -86,7 +94,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'disaster', title: 'Natural Disaster', weight: 0.7,
+    id: 'disaster', kind: 'shock', title: 'Natural Disaster', weight: 0.7,
     cond: () => true,
     text: (game, c) => `Devastating floods have swept through ${randomProvince(game, c)}. Tens of thousands are homeless.`,
     options: [
@@ -105,7 +113,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'revival', title: 'Religious Revival', weight: 0.7,
+    id: 'revival', kind: 'substitute', title: 'Religious Revival', weight: 0.7,
     cond: (game, c) => c.gov !== 'theocracy',
     text: () => 'Charismatic preachers are drawing vast crowds across the countryside, and the faithful want a greater voice in public life.',
     options: [
@@ -114,7 +122,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'opposition', title: 'A Rising Opposition Star', weight: 1,
+    id: 'opposition', kind: 'expression', title: 'A Rising Opposition Star', weight: 1,
     cond: (game, c) => free(c) && !!strongestOpposition(c) && !!strongestOpposition(c).leader,
     speaker: (game, c) => strongestOpposition(c).leader,
     text: (game, c) => `${strongestOpposition(c).leader.name}, leader of the ${strongestOpposition(c).name}, is drawing record crowds and climbing in the polls. Their speeches are the talk of every café.`,
@@ -125,7 +133,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'assassination', title: 'Assassination Attempt', weight: 0.8,
+    id: 'assassination', kind: 'expression', title: 'Assassination Attempt', weight: 0.8,
     cond: (game, c) => c.stability < 45,
     speaker: (game, c) => c.leader,
     text: (game, c) => `Shots ring out at a parade in ${capitalName(game, c)}. ${leaderLine(c)} survives, shaken but unhurt. The nation holds its breath.`,
@@ -135,7 +143,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'border', title: 'Border Incident', weight: 1,
+    id: 'border', kind: 'shock', title: 'Border Incident', weight: 1,
     cond: (game, c) => getNeighbors(game, c.id).some(n => !atWarWith(game, c.id, n)),
     setup: (game, c) => ({ other: game.rng.pick(getNeighbors(game, c.id).filter(n => !atWarWith(game, c.id, n))) }),
     text: (game, c, ctx) => `Soldiers of the ${formalName(game.countries[ctx.other])} and our border guards exchanged fire overnight. Each side blames the other.`,
@@ -146,7 +154,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'spy', title: 'Spy Ring Uncovered', weight: 0.7,
+    id: 'spy', kind: 'shock', title: 'Spy Ring Uncovered', weight: 0.7,
     cond: (game, c) => game.countries.filter(o => o.alive && o.id !== c.id).length > 0,
     setup: (game, c) => ({ other: game.rng.pick(game.countries.filter(o => o.alive && o.id !== c.id)).id }),
     text: (game, c, ctx) => `Counter-intelligence has arrested a ring of agents working for the ${formalName(game.countries[ctx.other])}.`,
@@ -157,7 +165,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'inflation', title: 'Inflation Spiral', weight: 1,
+    id: 'inflation', kind: 'substitute', title: 'Inflation Spiral', weight: 1,
     cond: (game, c) => c.budget && c.budget.net < 0 && c.treasury < 0,
     text: () => 'Years of deficits are catching up with us. Prices are climbing every week and the central bank wants a decision.',
     options: [
@@ -166,7 +174,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'royalWedding', title: 'A Royal Wedding', weight: 0.8,
+    id: 'royalWedding', kind: 'shock', title: 'A Royal Wedding', weight: 0.8,
     cond: (game, c) => c.gov === 'absMonarchy' || c.gov === 'constMonarchy',
     text: () => 'The heir to the throne is to be married. The court is planning the celebrations.',
     options: [
@@ -175,7 +183,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'plot', title: 'Officers Plotting', weight: 1,
+    id: 'plot', kind: 'expression', title: 'Officers Plotting', weight: 1,
     cond: (game, c) => !free(c) && c.generals.some(g => g.loyalty < 30),
     setup: (game, c) => ({ gen: c.generals.slice().sort((a, b) => a.loyalty - b.loyalty)[0].id }),
     speaker: (game, c, ctx) => charById(c, ctx.gen),
@@ -194,7 +202,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'agitation', title: 'Socialist Agitation', weight: 0.8,
+    id: 'agitation', kind: 'substitute', title: 'Socialist Agitation', weight: 0.8,
     cond: (game, c) => c.ideo.econ < -0.25 && c.gov !== 'communist',
     text: () => 'Radical pamphlets and workers\' councils are spreading through the industrial districts, calling for the means of production to be seized.',
     options: [
@@ -203,7 +211,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'march', title: 'Nationalist March', weight: 0.8,
+    id: 'march', kind: 'substitute', title: 'Nationalist March', weight: 0.8,
     cond: (game, c) => c.ideo.auth > 0.25 && c.gov !== 'fascist',
     text: (game, c) => `Columns of uniformed nationalists march through ${capitalName(game, c)}, demanding "strong leadership" and the return of lost glory.`,
     options: [
@@ -212,7 +220,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'techBreakthrough', title: 'Scientific Breakthrough', weight: 0.6,
+    id: 'techBreakthrough', kind: 'substitute', title: 'Scientific Breakthrough', weight: 0.6,
     cond: (game, c) => c.policy.education >= 4,
     text: () => 'Researchers at our national university have made a discovery with major industrial applications.',
     options: [
@@ -222,7 +230,7 @@ const EVENTS = [
   },
   // ---------------------------------------------------- character-driven events
   {
-    id: 'ministerScandal', title: 'A Minister Caught Out', weight: 1.1,
+    id: 'ministerScandal', kind: 'expression', title: 'A Minister Caught Out', weight: 1.1,
     cond: (game, c) => !!minister(c, m => m.traits.includes('corrupt') || m.loyalty < 35),
     setup: (game, c) => ({ min: minister(c, m => m.traits.includes('corrupt') || m.loyalty < 35).id }),
     speaker: (game, c, ctx) => charById(c, ctx.min),
@@ -234,7 +242,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'scandalBreaks', title: 'The Story Breaks', weight: 0, triggered: true,
+    id: 'scandalBreaks', kind: 'expression', title: 'The Story Breaks', weight: 0, triggered: true,
     speaker: (game, c, ctx) => charById(c, ctx.min),
     text: (game, c, ctx) => { const m = charById(c, ctx.min); return `Every newspaper carries the same front page: the contracts scandal${m ? ` around ${m.name}` : ''}, and the government's cover-up. Opposition deputies demand answers.`; },
     options: [
@@ -244,7 +252,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'generalUltimatum', title: 'The General\'s Ultimatum', weight: 1,
+    id: 'generalUltimatum', kind: 'expression', title: 'The General\'s Ultimatum', weight: 1,
     cond: (game, c) => c.generals.some(g => g.loyalty < 32),
     setup: (game, c) => ({ gen: c.generals.slice().sort((a, b) => a.loyalty - b.loyalty)[0].id }),
     speaker: (game, c, ctx) => charById(c, ctx.gen),
@@ -266,7 +274,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'generalReturns', title: 'The General Returns', weight: 0, triggered: true,
+    id: 'generalReturns', kind: 'expression', title: 'The General Returns', weight: 0, triggered: true,
     speaker: (game, c, ctx) => charById(c, ctx.gen),
     text: (game, c, ctx) => { const g = charById(c, ctx.gen); return g ? `General ${g.name} is back. "You asked for time. Time is up."` : 'The general who threatened us has left the army.'; },
     options: [
@@ -283,7 +291,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'ministerResigns', title: 'A Threat to Resign', weight: 0.8,
+    id: 'ministerResigns', kind: 'expression', title: 'A Threat to Resign', weight: 0.8,
     cond: (game, c) => !!minister(c, m => m.loyalty < 25 || (m.frust || 0) >= 5),
     setup: (game, c) => ({ min: minister(c, m => m.loyalty < 25 || (m.frust || 0) >= 5).id }),
     speaker: (game, c, ctx) => charById(c, ctx.min),
@@ -298,7 +306,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'debate', title: 'The Great Debate', weight: 1.2,
+    id: 'debate', kind: 'expression', title: 'The Great Debate', weight: 1.2,
     cond: (game, c) => free(c) && !c.emergency && c.nextElection - game.month <= 8 && c.nextElection - game.month >= 1 && !!strongestOpposition(c) && !!strongestOpposition(c).leader,
     setup: (game, c) => ({ party: strongestOpposition(c).id }),
     speaker: (game, c, ctx) => c.parties.find(p => p.id === ctx.party).leader,
@@ -325,7 +333,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'manifesto', title: 'A Dissident\'s Manifesto', weight: 1,
+    id: 'manifesto', kind: 'expression', title: 'A Dissident\'s Manifesto', weight: 1,
     cond: (game, c) => (c.dissidents || []).some(d => d.popularity > 25),
     setup: (game, c) => ({ dis: c.dissidents.slice().sort((a, b) => b.popularity - a.popularity)[0].id }),
     speaker: (game, c, ctx) => charById(c, ctx.dis),
@@ -337,7 +345,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'dialogue', title: 'The Round Table', weight: 0, triggered: true,
+    id: 'dialogue', kind: 'expression', title: 'The Round Table', weight: 0, triggered: true,
     speaker: (game, c, ctx) => charById(c, ctx.dis),
     text: (game, c, ctx) => { const d = charById(c, ctx.dis); return `${d ? d.name : 'The dissidents'} and the government's delegates have talked for months. They now propose a deal: legal opposition parties and elections within a year, in exchange for an end to the protests.`; },
     options: [
@@ -347,7 +355,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'petition', title: 'A Petition to the Government', weight: 1.1,
+    id: 'petition', kind: 'expression', title: 'A Petition to the Government', weight: 1.1,
     cond: (game, c) => !c.reform && !!petitionTarget(c),
     text: (game, c) => { const t = petitionTarget(c); return `Leaders of the ${FACTIONS[t.f].name.toLowerCase()} have delivered a petition with thousands of signatures. They demand a new law: ${LAW_CATS[t.cat].opts[t.opt].name.toLowerCase()} (${LAW_CATS[t.cat].opts[t.opt].desc.toLowerCase()}) and warn that their patience is wearing thin.`; },
     options: [
@@ -358,7 +366,7 @@ const EVENTS = [
   },
   // ---- Constitutional crises
   {
-    id: 'termLimit', title: 'The Question of a Third Term', weight: 3,
+    id: 'termLimit', kind: 'expression', title: 'The Question of a Third Term', weight: 3,
     cond: (game, c) => GOVS[c.gov].elections === 'free' && c.leader.role === 'leader' && game.month - (c.leader.since || 0) >= 96 && !getFlag(game, 'term:' + c.leader.id),
     speaker: (game, c) => c.cabinet.chief || null,
     text: (game, c) => `${c.leader.name} has led the nation for ${Math.floor((game.month - (c.leader.since || 0)) / 12)} years, and the constitution allows no more. Loyalists are drafting an amendment; the courts and the press are watching.`,
@@ -369,7 +377,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'impeachment', title: 'Impeachment Proceedings', weight: 1.5,
+    id: 'impeachment', kind: 'expression', title: 'Impeachment Proceedings', weight: 1.5,
     cond: (game, c) => GOVS[c.gov].elections === 'free' && c.approval < 30 && c.legitimacy < 55,
     speaker: (game, c) => { const p = c.parties.find(x => x.id !== c.rulingParty && x.leader); return p ? p.leader : null; },
     text: (game, c, ctx) => `${ctx.why === 'term' ? 'Outraged by the term-limit amendment, the' : 'With the government\'s approval collapsing, the'} opposition has moved to impeach ${c.leader.name}. Parliament will vote within weeks.`,
@@ -387,7 +395,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'succession', title: 'A Disputed Succession', weight: 2,
+    id: 'succession', kind: 'expression', title: 'A Disputed Succession', weight: 2,
     cond: (game, c) => c.gov === 'absMonarchy' && c.leader.age >= 66 && c.heir && (c.generals || []).length > 0 && !getFlag(game, 'succ:' + c.leader.id),
     speaker: (game, c) => c.heir,
     text: (game, c) => { const gen = (c.generals || []).slice().sort((a, b) => b.ambition - a.ambition)[0]; return `${c.leader.name} is ${c.leader.age} and failing. The court whispers that ${c.heir.name}, aged ${c.heir.age}, is not ready, and ${gen.name} lets it be known that the army would prefer a firmer hand.`; },
@@ -398,7 +406,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'exception', title: 'The State of Exception', weight: 2,
+    id: 'exception', kind: 'expression', title: 'The State of Exception', weight: 2,
     cond: (game, c) => c.emergency && GOVS[c.gov].elections === 'free',
     speaker: (game, c) => c.cabinet.interior || null,
     text: () => 'The emergency was meant to last weeks. It has lasted months. Judges are refusing to sign decrees, and generals ask whether the constitution still binds them.',
@@ -409,7 +417,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'summit', title: 'An Invitation to a Summit', weight: 0.9,
+    id: 'summit', kind: 'shock', title: 'An Invitation to a Summit', weight: 0.9,
     cond: (game, c) => game.countries.some(o => o.alive && o.id !== c.id && relation(game, c.id, o.id) > 0 && !atWarWith(game, c.id, o.id)),
     setup: (game, c) => ({ other: game.rng.pick(game.countries.filter(o => o.alive && o.id !== c.id && relation(game, c.id, o.id) > 0 && !atWarWith(game, c.id, o.id))).id }),
     speaker: (game, c, ctx) => game.countries[ctx.other].leader,
@@ -431,7 +439,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'heirTrouble', title: 'The Heir Misbehaves', weight: 0.8,
+    id: 'heirTrouble', kind: 'shock', title: 'The Heir Misbehaves', weight: 0.8,
     cond: (game, c) => !!c.heir && c.heir.age >= 16,
     speaker: (game, c) => c.heir,
     text: (game, c) => `${c.heir.name} has been seen in gambling dens and has run up debts across the capital. The court is scandalized.`,
