@@ -343,6 +343,7 @@ Object.assign(UI, {
     h += `<div class="card grid2">
       <div class="kv"><span>Population</span><span>${fmtPop(c.pop)}</span></div>
       <div class="kv"><span>Provinces</span><span>${c.provinceCount}</span></div>
+      ${((g.world.countrySeeds[c.id] || {}).absorbs || []).length ? `<div class="kv" title="Smaller real countries folded into this nation to fit the number of nations"><span>Includes</span><span class="small">${esc(g.world.countrySeeds[c.id].absorbs.join(', '))}</span></div>` : ''}
       <div class="kv"><span>GDP (real)</span><span>${fmtMoney(c.gdp)}</span></div>
       <div class="kv"><span>GDP (in currency)</span><span>${fmtMoney(c.gdpNom || c.gdp)}</span></div>
       <div class="kv"><span>Per capita</span><span>$${(c.gdpPerCap * 1000).toFixed(0)}</span></div>

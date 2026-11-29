@@ -213,21 +213,15 @@ const WORLD_MODELS = {
     ],
   },
   earthCountries: {
-    name: 'Earth: Real Countries', desc: 'Earth, with nations founded at the centers of real countries and named after them (country data from Google).', aspect: 2.65,
-    tileScale: 1.5, minIsland: 8, provinceSize: 60, countries: 30,
+    name: 'Earth: Real Countries', desc: 'Earth with its real borders. The biggest countries keep their names and frontiers; with fewer nations than countries, the smallest are folded into their neighbors.', aspect: 2.65,
+    tileScale: 1.5, minIsland: 4, provinceSize: 60, countries: 40, maxCountries: 60,
     build(ctx) { return buildEarth(ctx); },
     realCountries: true,
   },
 };
 const WORLD_MODEL_ORDER = ['continents', 'pangaea', 'archipelago', 'twin', 'inlandSea', 'shattered', 'earth', 'earthRegions', 'earthCountries'];
 
-// Real countries to found, most prominent first (codes into REAL_COUNTRIES), with demonyms
-// where the generic adjective rule would go wrong. Neighbors too close to share a map get skipped.
-const REAL_COUNTRY_ORDER = [
-  'US', 'CN', 'RU', 'IN', 'BR', 'DE', 'GB', 'FR', 'JP', 'CA', 'AU', 'MX', 'ID', 'TR', 'IR', 'SA', 'EG', 'NG', 'AR', 'ZA',
-  'IT', 'ES', 'PL', 'UA', 'KZ', 'PK', 'TH', 'VN', 'KR', 'ET', 'CD', 'DZ', 'CO', 'PE', 'CL', 'VE', 'MN', 'SE', 'IQ', 'AF',
-  'MA', 'LY', 'SD', 'KE', 'AO', 'TZ', 'MM', 'PH', 'NZ', 'MG', 'BD', 'ML', 'NE', 'TD', 'BO', 'NO', 'FI', 'RO', 'MZ', 'ZM',
-];
+// Demonyms where the generic adjective rule would go wrong (keyed by ISO 3166-1 alpha-2 code).
 const REAL_DEMONYMS = {
   US: 'American', CN: 'Chinese', DE: 'German', GB: 'British', FR: 'French', JP: 'Japanese', MX: 'Mexican', ID: 'Indonesian',
   TR: 'Turkish', IR: 'Iranian', SA: 'Saudi', EG: 'Egyptian', NG: 'Nigerian', AR: 'Argentine', ZA: 'South African', IT: 'Italian',
@@ -236,16 +230,168 @@ const REAL_DEMONYMS = {
   AF: 'Afghan', MA: 'Moroccan', LY: 'Libyan', SD: 'Sudanese', KE: 'Kenyan', AO: 'Angolan', TZ: 'Tanzanian', MM: 'Burmese',
   PH: 'Filipino', NZ: 'New Zealand', MG: 'Malagasy', BD: 'Bangladeshi', ML: 'Malian', NE: 'Nigerien', TD: 'Chadian',
   BO: 'Bolivian', NO: 'Norwegian', FI: 'Finnish', RO: 'Romanian', MZ: 'Mozambican', ZM: 'Zambian', CA: 'Canadian', BR: 'Brazilian',
-  RU: 'Russian', IN: 'Indian', AU: 'Australian', ET: 'Ethiopian', DZ: 'Algerian',
+  RU: 'Russian', IN: 'Indian', AU: 'Australian', ET: 'Ethiopian', DZ: 'Algerian', NL: 'Dutch', BE: 'Belgian', CH: 'Swiss',
+  AT: 'Austrian', GR: 'Greek', PT: 'Portuguese', IE: 'Irish', DK: 'Danish', IS: 'Icelandic', CZ: 'Czech', HU: 'Hungarian',
+  BY: 'Belarusian', RS: 'Serbian', BG: 'Bulgarian', HR: 'Croatian', LT: 'Lithuanian', LV: 'Latvian', EE: 'Estonian',
+  GE: 'Georgian', AM: 'Armenian', AZ: 'Azerbaijani', UZ: 'Uzbek', TM: 'Turkmen', TJ: 'Tajik', KG: 'Kyrgyz', IL: 'Israeli',
+  JO: 'Jordanian', LB: 'Lebanese', SY: 'Syrian', YE: 'Yemeni', OM: 'Omani', AE: 'Emirati', KW: 'Kuwaiti', QA: 'Qatari',
+  NP: 'Nepali', LK: 'Sri Lankan', KH: 'Cambodian', LA: 'Lao', MY: 'Malaysian', SG: 'Singaporean', KP: 'North Korean', TW: 'Taiwanese',
+  CU: 'Cuban', DO: 'Dominican', HT: 'Haitian', JM: 'Jamaican', GT: 'Guatemalan', HN: 'Honduran', NI: 'Nicaraguan', CR: 'Costa Rican',
+  PA: 'Panamanian', EC: 'Ecuadorian', PY: 'Paraguayan', UY: 'Uruguayan', GY: 'Guyanese', SR: 'Surinamese',
+  GH: 'Ghanaian', CI: 'Ivorian', SN: 'Senegalese', CM: 'Cameroonian', UG: 'Ugandan', SS: 'South Sudanese', SO: 'Somali',
+  ER: 'Eritrean', TN: 'Tunisian', MR: 'Mauritanian', ZW: 'Zimbabwean', NA: 'Namibian', BW: 'Botswanan', MW: 'Malawian',
+  CG: 'Congolese', GA: 'Gabonese', BF: 'Burkinabe', GN: 'Guinean', SL: 'Sierra Leonean', LR: 'Liberian', TG: 'Togolese', BJ: 'Beninese',
+  PG: 'Papua New Guinean', BA: 'Bosnian', AL: 'Albanian', MK: 'Macedonian', SK: 'Slovak', SI: 'Slovenian', MD: 'Moldovan', CY: 'Cypriot',
+  LU: 'Luxembourgish', RW: 'Rwandan', BI: 'Burundian', LS: 'Basotho', SZ: 'Swazi', DJ: 'Djiboutian', BT: 'Bhutanese', BN: 'Bruneian',
 };
 // Google's names carry bracketed alternates ("Myanmar [Burma]"); use short in-game names.
 const REAL_SHORT_NAMES = { CD: 'DR Congo', CG: 'Republic of the Congo', MK: 'North Macedonia' };
-function realCountrySeeds() {
-  return REAL_COUNTRY_ORDER.filter(k => REAL_COUNTRIES[k]).map(k => {
-    const lat = REAL_COUNTRIES[k][0], lon = REAL_COUNTRIES[k][1];
-    const name = REAL_SHORT_NAMES[k] || REAL_COUNTRIES[k][2].replace(/ \[.*\]$/, '');
-    return [lon, lat, k, name, REAL_DEMONYMS[k] || adjectiveOf(name)];
+
+// Raster of Earth's real countries (country-mask.js), plus a copy with the sea around the coasts filled in
+// with the nearest country, for tiles whose noisy coastline pushed them just offshore.
+let COUNTRY_RASTER = null;
+function countryRaster() {
+  if (COUNTRY_RASTER) return COUNTRY_RASTER;
+  const MW = 720, MH = 360;
+  const m = new Uint16Array(MW * MH);
+  COUNTRY_MASK_RLE.split(';').forEach((row, y) => {
+    let x = 0;
+    const t = row.split(',');
+    for (let i = 0; i < t.length; i += 2) {
+      const n = parseInt(t[i], 36), v = parseInt(t[i + 1], 36);
+      if (v) m.fill(v, y * MW + x, y * MW + x + n);
+      x += n;
+    }
   });
+  const fill = Uint16Array.from(m);
+  let queue = [];
+  for (let i = 0; i < m.length; i++) if (m[i]) queue.push(i);
+  for (let d = 0; d < 12 && queue.length; d++) {
+    const next = [];
+    for (const i of queue) {
+      const x = i % MW, y = (i / MW) | 0;
+      for (const n of [y * MW + (x + 1) % MW, y * MW + (x + MW - 1) % MW, y > 0 ? i - MW : -1, y < MH - 1 ? i + MW : -1]) {
+        if (n >= 0 && !fill[n]) { fill[n] = fill[i]; next.push(n); }
+      }
+    }
+    queue = next;
+  }
+  COUNTRY_RASTER = { m, fill, MW, MH };
+  return COUNTRY_RASTER;
+}
+
+// Which real country each land tile belongs to: the one covering most of the tile (nine samples).
+function realTileCountries(W, H, land) {
+  const { m, fill, MW, MH } = countryRaster();
+  const V = EARTH_VIEW;
+  const out = new Uint16Array(W * H);
+  const cellAt = (lon, lat) => {
+    const cx = Math.floor((((lon + 180) % 360) + 360) % 360 / 360 * MW) % MW;
+    const cy = clamp(Math.floor((90 - lat) / 180 * MH), 0, MH - 1);
+    return cy * MW + cx;
+  };
+  const votes = [];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const t = y * W + x;
+      if (!land[t]) continue;
+      votes.length = 0;
+      for (let sy = 1; sy < 6; sy += 2) for (let sx = 1; sx < 6; sx += 2) {
+        const v = m[cellAt(V.lon0 + (x + sx / 6) / W * 360, V.latTop - (y + sy / 6) / H * V.latSpan)];
+        if (v) votes.push(v);
+      }
+      if (!votes.length) { out[t] = fill[cellAt(V.lon0 + (x + 0.5) / W * 360, V.latTop - (y + 0.5) / H * V.latSpan)]; continue; }
+      let best = 0, bc = 0;
+      for (const v of votes) {
+        let c = 0;
+        for (const u of votes) if (u === v) c++;
+        if (c > bc || (c === bc && v < best)) { bc = c; best = v; }
+      }
+      out[t] = best;
+    }
+  }
+  return out;
+}
+
+// The nations of a real-countries world. Every real country with land on the map is a candidate; if there
+// are more of them than nations asked for, only the most important keep their own frontiers (importance:
+// population^0.65 x land area^0.35) and the rest are absorbed by the survivors, each joining the survivor it
+// is joined to most strongly, spreading outward from the survivors' borders (land borders count triple, a
+// strait of a few tiles once). Returns groups (most important first, each named for its survivor and
+// listing the countries it absorbed) and, per tile, the group it falls in (-1 at sea).
+function realNations(W, H, land, target) {
+  const info = COUNTRY_MASK_INFO;
+  const tileCountry = realTileCountries(W, H, land);
+  const N = W * H;
+  const tilesOf = new Map();
+  for (let t = 0; t < N; t++) {
+    const c = tileCountry[t];
+    if (!c) continue;
+    if (!tilesOf.has(c)) tilesOf.set(c, []);
+    tilesOf.get(c).push(t);
+  }
+  const weight = c => Math.pow(Math.max(info[c - 1][2], 50), 0.65) * Math.pow(tilesOf.get(c).length, 0.35);
+  const ranked = [...tilesOf.keys()].sort((a, b) => weight(b) - weight(a) || a - b);
+  const groups = ranked.slice(0, target).map(c => ({ lead: c, members: [c] }));
+  const groupOf = new Map(groups.map((g, i) => [g.lead, i]));
+
+  const contact = new Map(); // country -> Map(neighbor country -> contact)
+  for (const c of tilesOf.keys()) contact.set(c, new Map());
+  const link = (a, b, w) => {
+    contact.get(a).set(b, (contact.get(a).get(b) || 0) + w);
+    contact.get(b).set(a, (contact.get(b).get(a) || 0) + w);
+  };
+  const R = 3;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const a = tileCountry[y * W + x];
+    if (!a) continue;
+    for (let dy = 0; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      if (dy === 0 && dx <= 0) continue;
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || xx >= W || yy >= H) continue;
+      const b = tileCountry[yy * W + xx];
+      if (b && b !== a) link(a, b, dx * dx + dy * dy === 1 ? 3 : 1);
+    }
+  }
+  // Spread outward from the survivors, one ring of neighbors at a time.
+  let left = ranked.filter(c => !groupOf.has(c));
+  while (left.length) {
+    const join = [];
+    for (const c of left) {
+      const score = new Map();
+      for (const [n, w] of contact.get(c)) if (groupOf.has(n)) score.set(groupOf.get(n), (score.get(groupOf.get(n)) || 0) + w);
+      let best = -1, bs = 0;
+      for (const [gi, sc] of score) if (sc > bs || (sc === bs && gi < best)) { bs = sc; best = gi; }
+      if (best >= 0) join.push([c, best]);
+    }
+    if (!join.length) {
+      // Cut off from everyone assigned (a far island group): the nearest country by distance.
+      const c = left[0];
+      let bd = Infinity, best = 0;
+      for (const t of tilesOf.get(c)) {
+        const tx = t % W, ty = (t / W) | 0;
+        for (const [o, tiles] of tilesOf) {
+          if (!groupOf.has(o)) continue;
+          for (const u of tiles) {
+            const d = (u % W - tx) ** 2 + (((u / W) | 0) - ty) ** 2;
+            if (d < bd) { bd = d; best = groupOf.get(o); }
+          }
+        }
+      }
+      join.push([c, best]);
+    }
+    for (const [c, gi] of join) { groupOf.set(c, gi); groups[gi].members.push(c); }
+    left = left.filter(c => !groupOf.has(c));
+  }
+  const region = new Int16Array(N).fill(-1);
+  for (let t = 0; t < N; t++) if (tileCountry[t]) region[t] = groupOf.get(tileCountry[t]);
+  return { groups, region };
+}
+
+function realCountryName(c) {
+  const [iso, name] = COUNTRY_MASK_INFO[c - 1];
+  const g = REAL_COUNTRIES[iso];
+  return REAL_SHORT_NAMES[iso] || (g ? g[2].replace(/ \[.*\]$/, '') : name);
 }
 
 // ------------------------------------------------------------------ Earth
@@ -388,6 +534,10 @@ function generateWorld(seed, opts) {
   const landTiles = [];
   for (let i = 0; i < N; i++) if (land[i]) landTiles.push(i);
   const targetProv = opts.provinces || Math.round(clamp(landTiles.length / (model.provinceSize || 72), 30, 500));
+  // Real countries: the nations are decided first, and no province crosses a border between them.
+  const real = model.realCountries ? realNations(W, H, land, clamp(opts.countries || 14, 2, Math.max(2, Math.floor(targetProv / 3)))) : null;
+  const regionOf = real ? real.region : null;
+  const sameRegion = regionOf ? (a, b) => regionOf[a] === regionOf[b] : () => true;
   const minD = Math.sqrt(landTiles.length / targetProv) * 0.85;
   const seeds = [];
   for (let a = 0; a < targetProv * 40 && seeds.length < targetProv; a++) {
@@ -412,10 +562,10 @@ function generateWorld(seed, opts) {
       frontier.pop();
       const x = t % W, y = (t / W) | 0;
       const p = provOf[t];
-      if (x > 0 && land[t - 1] && provOf[t - 1] < 0) { provOf[t - 1] = p; frontier.push(t - 1); }
-      if (x < W - 1 && land[t + 1] && provOf[t + 1] < 0) { provOf[t + 1] = p; frontier.push(t + 1); }
-      if (y > 0 && land[t - W] && provOf[t - W] < 0) { provOf[t - W] = p; frontier.push(t - W); }
-      if (y < H - 1 && land[t + W] && provOf[t + W] < 0) { provOf[t + W] = p; frontier.push(t + W); }
+      if (x > 0 && land[t - 1] && provOf[t - 1] < 0 && sameRegion(t, t - 1)) { provOf[t - 1] = p; frontier.push(t - 1); }
+      if (x < W - 1 && land[t + 1] && provOf[t + 1] < 0 && sameRegion(t, t + 1)) { provOf[t + 1] = p; frontier.push(t + 1); }
+      if (y > 0 && land[t - W] && provOf[t - W] < 0 && sameRegion(t, t - W)) { provOf[t - W] = p; frontier.push(t - W); }
+      if (y < H - 1 && land[t + W] && provOf[t + W] < 0 && sameRegion(t, t + W)) { provOf[t + W] = p; frontier.push(t + W); }
     }
   };
   for (const s of seeds) { provOf[s] = nProv++; frontier.push(s); }
@@ -437,7 +587,7 @@ function generateWorld(seed, opts) {
         if (provOf[t] !== p) continue;
         const x = t % W, y = (t / W) | 0;
         for (const n of [x > 0 ? t - 1 : -1, x < W - 1 ? t + 1 : -1, y > 0 ? t - W : -1, y < H - 1 ? t + W : -1]) {
-          if (n >= 0 && land[n] && provOf[n] !== p) border.set(provOf[n], (border.get(provOf[n]) || 0) + 1);
+          if (n >= 0 && land[n] && provOf[n] !== p && sameRegion(t, n)) border.set(provOf[n], (border.get(provOf[n]) || 0) + 1);
         }
       }
       let best = -1, bc = 0;
@@ -524,84 +674,107 @@ function generateWorld(seed, opts) {
   const provCompSize = provinces.map(P => landComp.sizes[landComp.comp[P.ly * W + P.lx]]);
 
   // ---- 5. Nations: spread-out capitals, then grow outward over province adjacency.
-  const nCountries = clamp(opts.countries || 14, 2, Math.max(2, Math.floor(nProv / 3)));
+  const nCountries = real ? real.groups.length : clamp(opts.countries || 14, 2, Math.max(2, Math.floor(nProv / 3)));
   const caps = [];
-  const realOf = new Map(); // capital province -> real country it was founded for
-  const seedList = model.realCountries ? realCountrySeeds() : model.regionSeeds;
-  if (seedList) {
+  const regionSeeds = model.regionSeeds;
+  if (real) {
+    // Each province belongs to the nation its land falls in; the capital is the province holding the
+    // lead country's real capital city (or, failing that, its nearest province).
+    for (const P of provinces) P.owner = regionOf[P.ly * W + P.lx];
+    const V = EARTH_VIEW;
+    for (let gi = 0; gi < real.groups.length; gi++) {
+      const lead = real.groups[gi].lead;
+      let [, , , lon, lat] = COUNTRY_MASK_INFO[lead - 1];
+      if (lon == null) { const g = REAL_COUNTRIES[COUNTRY_MASK_INFO[lead - 1][0]]; if (g) { lat = g[0]; lon = g[1]; } else { lon = V.lon0; lat = V.latTop; } }
+      const x = ((lon - V.lon0 + 720) % 360) / 360 * W, y = (V.latTop - lat) / V.latSpan * H;
+      const here = provOf[clamp(Math.floor(y), 0, H - 1) * W + clamp(Math.floor(x), 0, W - 1)];
+      if (here >= 0 && provinces[here].owner === gi) { caps.push(here); continue; }
+      let best = -1, bd = Infinity;
+      for (const P of provinces) {
+        if (P.owner !== gi) continue;
+        const d = Math.hypot(P.lx - x, P.ly - y);
+        if (d < bd) { bd = d; best = P.id; }
+      }
+      caps.push(best);
+    }
+  } else if (regionSeeds) {
     // Seed nations at real-world centers, in priority order.
     const V = EARTH_VIEW;
-    for (const [lon, lat, code, name, adj] of seedList) {
+    for (const [lon, lat] of regionSeeds) {
       if (caps.length >= nCountries) break;
       const x = ((lon - V.lon0 + 720) % 360) / 360 * W, y = (V.latTop - lat) / V.latSpan * H;
       let best = -1, bd = Infinity;
       for (const P of provinces) {
-        // Real countries only take their own nearest province: if a bigger neighbor holds it, skip.
-        if (!code && caps.includes(P.id)) continue;
+        if (caps.includes(P.id)) continue;
         const d = Math.hypot(P.lx - x, P.ly - y);
         if (d < bd) { bd = d; best = P.id; }
       }
       if (best < 0 || bd >= 12 || caps.includes(best)) continue;
       caps.push(best);
-      if (code) realOf.set(best, { code, name, adj });
     }
   }
-  if (!caps.length) caps.push(rng.weighted(provinces, P => P.tiles * (provCompSize[P.id] > 300 ? 1 : 0.2)).id);
-  while (caps.length < nCountries) {
-    let best = -1, bs = -1;
-    for (const P of provinces) {
-      if (caps.includes(P.id)) continue;
-      let md = Infinity;
-      for (const c of caps) {
-        const C = provinces[c];
-        const d = Math.hypot(P.lx - C.lx, P.ly - C.ly);
-        if (d < md) md = d;
+  if (!real) {
+    if (!caps.length) caps.push(rng.weighted(provinces, P => P.tiles * (provCompSize[P.id] > 300 ? 1 : 0.2)).id);
+    while (caps.length < nCountries) {
+      let best = -1, bs = -1;
+      for (const P of provinces) {
+        if (caps.includes(P.id)) continue;
+        let md = Infinity;
+        for (const c of caps) {
+          const C = provinces[c];
+          const d = Math.hypot(P.lx - C.lx, P.ly - C.ly);
+          if (d < md) md = d;
+        }
+        const score = md * rng.range(0.55, 1) * (provCompSize[P.id] > 300 ? 1 : 0.4) * (P.tiles > 20 ? 1 : 0.6);
+        if (score > bs) { bs = score; best = P.id; }
       }
-      const score = md * rng.range(0.55, 1) * (provCompSize[P.id] > 300 ? 1 : 0.4) * (P.tiles > 20 ? 1 : 0.6);
-      if (score > bs) { bs = score; best = P.id; }
+      caps.push(best);
     }
-    caps.push(best);
-  }
 
-  const rates = caps.map(() => (seedList ?rng.range(0.85, 1.15) : rng.range(0.5, 1.7)));
-  const fronts = caps.map(c => [c]);
-  caps.forEach((c, i) => { provinces[c].owner = i; });
-  const active = () => fronts.map((f, i) => i).filter(i => fronts[i].length > 0);
-  let act = active();
-  while (act.length) {
-    const ci = rng.weighted(act, i => rates[i]);
-    const f = fronts[ci];
-    const k = rng.int(0, f.length - 1);
-    const p = f[k];
-    f[k] = f[f.length - 1]; f.pop();
-    for (const q of provinces[p].neighbors) {
-      if (provinces[q].owner < 0) { provinces[q].owner = ci; f.push(q); }
+    const rates = caps.map(() => (regionSeeds ? rng.range(0.85, 1.15) : rng.range(0.5, 1.7)));
+    const fronts = caps.map(c => [c]);
+    caps.forEach((c, i) => { provinces[c].owner = i; });
+    const active = () => fronts.map((f, i) => i).filter(i => fronts[i].length > 0);
+    let act = active();
+    while (act.length) {
+      const ci = rng.weighted(act, i => rates[i]);
+      const f = fronts[ci];
+      const k = rng.int(0, f.length - 1);
+      const p = f[k];
+      f[k] = f[f.length - 1]; f.pop();
+      for (const q of provinces[p].neighbors) {
+        if (provinces[q].owner < 0) { provinces[q].owner = ci; f.push(q); }
+      }
+      if (f.length === 0) act = active();
     }
-    if (f.length === 0) act = active();
-  }
-  // Anything unreachable (remote islands) goes to the nearest nation.
-  for (const P of provinces) {
-    if (P.owner >= 0) continue;
-    let best = 0, bd = Infinity;
-    for (const Q of provinces) {
-      if (Q.owner < 0) continue;
-      const d = Math.hypot(P.lx - Q.lx, P.ly - Q.ly);
-      if (d < bd) { bd = d; best = Q.owner; }
+    // Anything unreachable (remote islands) goes to the nearest nation.
+    for (const P of provinces) {
+      if (P.owner >= 0) continue;
+      let best = 0, bd = Infinity;
+      for (const Q of provinces) {
+        if (Q.owner < 0) continue;
+        const d = Math.hypot(P.lx - Q.lx, P.ly - Q.ly);
+        if (d < bd) { bd = d; best = Q.owner; }
+      }
+      P.owner = best;
     }
-    P.owner = best;
   }
 
   const usedCountry = new Set();
   const hueBase = rng.range(0, 360);
   const countrySeeds = caps.map((cap, i) => {
-    const real = realOf.get(cap);
-    let name = real ? real.name : null;
+    const rg = real ? real.groups[i] : null;
+    let name = rg ? realCountryName(rg.lead) : null;
     while (!name || usedCountry.has(name)) name = makeCountryName(rng);
     usedCountry.add(name);
     const hue = (hueBase + i * 137.508 + rng.range(-12, 12)) % 360;
     const rgb = hslToRgb(hue, rng.range(42, 62), rng.range(50, 62));
-    const seed = { name, adj: real ? real.adj : adjectiveOf(name), rgb, color: rgbToHex(rgb), capital: cap };
-    if (real) seed.iso = real.code;
+    const seed = { name, adj: rg ? (REAL_DEMONYMS[COUNTRY_MASK_INFO[rg.lead - 1][0]] || adjectiveOf(name)) : adjectiveOf(name), rgb, color: rgbToHex(rgb), capital: cap };
+    if (rg) {
+      seed.iso = COUNTRY_MASK_INFO[rg.lead - 1][0];
+      // The smaller countries folded into this one to fit the number of nations.
+      seed.absorbs = rg.members.filter(c => c !== rg.lead).map(realCountryName);
+    }
     return seed;
   });
 

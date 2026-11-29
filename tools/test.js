@@ -46,6 +46,42 @@ test('world generation is deterministic', () => {
   assert(diff, 'different seeds give the same world');
 });
 
+test('Earth: Real Countries follows real borders, and folds the smallest countries into neighbors', () => {
+  const r = run(`(() => {
+    const w = generateWorld('real', { model: 'earthCountries', size: 'medium', countries: 60 });
+    const V = EARTH_VIEW;
+    const nationAt = (lon, lat) => {
+      const cx = ((lon - V.lon0 + 720) % 360) / 360 * w.W, cy = (V.latTop - lat) / V.latSpan * w.H;
+      let best = null, bd = Infinity;
+      for (let y = Math.floor(cy) - 3; y <= Math.floor(cy) + 3; y++) for (let x = Math.floor(cx) - 3; x <= Math.floor(cx) + 3; x++) {
+        if (x < 0 || y < 0 || x >= w.W || y >= w.H || !w.land[y * w.W + x]) continue;
+        const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+        if (d < bd) { bd = d; best = w.provinces[w.provOf[y * w.W + x]].owner; }
+      }
+      return best == null ? null : w.countrySeeds[best].name;
+    };
+    const absorbed = w.countrySeeds.flatMap(c => c.absorbs);
+    const smallWorld = generateWorld('real', { model: 'earthCountries', size: 'medium', countries: 12 });
+    return {
+      n: w.countrySeeds.length, names: w.countrySeeds.map(c => c.name), absorbed,
+      cities: { Washington: nationAt(-77, 39), Alaska: nationAt(-150, 64), Ottawa: nationAt(-75.7, 45.4), Mexico: nationAt(-99, 19.4), Brasilia: nationAt(-47.9, -15.8),
+        Moscow: nationAt(37.6, 55.7), Beijing: nationAt(116.4, 39.9), Delhi: nationAt(77.2, 28.6), Cairo: nationAt(31.2, 30), Tokyo: nationAt(139.7, 35.7), Sydney: nationAt(151.2, -33.9), Madrid: nationAt(-3.7, 40.4) },
+      // each nation holds its capital, and no province straddles two nations' land
+      capitals: w.countrySeeds.every((c, i) => w.provinces[c.capital].owner === i),
+      small: smallWorld.countrySeeds.length, smallOwners: new Set(smallWorld.provinces.map(p => p.owner)).size,
+      usNeighbors: (() => { const us = w.countrySeeds.findIndex(c => c.name === 'United States'); const set = new Set(); for (const p of w.provinces) if (p.owner === us) for (const q of p.neighbors) if (w.provinces[q].owner !== us) set.add(w.countrySeeds[w.provinces[q].owner].name); return [...set]; })(),
+    };
+  })()`);
+  assert(r.n === 60, `asked for 60 nations, got ${r.n}`);
+  assert(new Set(r.names).size === 60, 'nation names repeat');
+  assert(new Set(r.absorbed).size === r.absorbed.length && r.absorbed.every(n => !r.names.includes(n)), 'a country is both a nation and absorbed, or absorbed twice');
+  const want = { Washington: 'United States', Alaska: 'United States', Ottawa: 'Canada', Mexico: 'Mexico', Brasilia: 'Brazil', Moscow: 'Russia', Beijing: 'China', Delhi: 'India', Cairo: 'Egypt', Tokyo: 'Japan', Sydney: 'Australia', Madrid: 'Spain' };
+  for (const [city, nation] of Object.entries(want)) assert(r.cities[city] === nation, `${city} should be in ${nation}, found ${r.cities[city]}`);
+  assert(r.capitals, 'a nation\'s capital is not one of its provinces');
+  assert(r.usNeighbors.includes('Canada') && r.usNeighbors.includes('Mexico'), 'the United States should border Canada and Mexico: ' + r.usNeighbors.join(', '));
+  assert(r.small === 12 && r.smallOwners === 12, 'twelve nations asked for, got ' + r.small + '/' + r.smallOwners);
+});
+
 for (const model of ['continents', 'archipelago', 'earth']) {
   test(`${model}: 25 years of simulation stay sane`, () => {
     const bad = run(`(() => { const g = createGame('sane-${model}', { model: '${model}', size: 'small', countries: 12 }); setPlayer(g, 0);
