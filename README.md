@@ -28,7 +28,7 @@ Then visit http://localhost:8000. It can also be hosted as-is on GitHub Pages.
 
 Briefings are written as dialogue with portraits. Objectives are checked against the live simulation and highlight the part of the screen to use. The ending depends on what kind of state you built.
 
-**Eight world models**, each with random nations, leaders and histories (4–40 nations, three map sizes, any seed):
+**Nine world models**, each with random nations, leaders and histories (4–40 nations, three map sizes, any seed):
 
 | Model | What you get |
 |---|---|
@@ -40,6 +40,7 @@ Briefings are written as dialogue with portraits. Objectives are checked against
 | Shattered Lands | Continents cracked by long rifts into peninsulas and channels |
 | Earth | Our planet's real coastlines and mountain ranges, carved into fictional nations |
 | Earth: Historical Regions | Earth with nations founded at the heartlands of real regions, so borders loosely echo history |
+| Earth: Real Countries | Earth with nations founded at the centers of real countries and named after them, using Google's canonical countries dataset |
 
 Nations border each other by land or across narrow straits.
 
