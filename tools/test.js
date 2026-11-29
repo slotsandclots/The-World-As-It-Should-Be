@@ -1798,6 +1798,40 @@ test('retiring political capital: cabinets, coalition partners and notable peopl
   assert(r.pc === 0, 'no political capital was spent');
 });
 
+test('pie charts: every chart\'s slices add up to the total it shows', () => {
+  const r = run(`(() => {
+    const g = createGame('pies1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const out = [], seen = {};
+    for (const c of g.countries) {
+      if (!c.alive) continue;
+      for (const k in PIES) {
+        const d = PIES[k](g, c);
+        if (!d) continue;
+        seen[k] = (seen[k] || 0) + 1;
+        const sum = d.slices.reduce((s, x) => s + x.value, 0);
+        out.push({ k, c: c.id, sum, total: d.total, n: d.slices.length, neg: d.slices.some(x => !(x.value > 0)), named: d.slices.every(x => x.label) });
+      }
+      for (let gi = 0; gi < GOOD_KEYS.length; gi++) for (const side of ['buy', 'sell']) {
+        const d = pieGoodTrade(g, c, gi, side);
+        if (!d) continue;
+        seen.good = (seen.good || 0) + 1;
+        out.push({ k: 'good-' + side, c: c.id, sum: d.slices.reduce((s, x) => s + x.value, 0), total: d.total, n: d.slices.length, neg: d.slices.some(x => !(x.value > 0)), named: d.slices.every(x => x.label) });
+      }
+      // Independent totals: the population and the trade.
+      const pop = provincesOf(g, c.id).reduce((s, p) => s + POP_KEYS.reduce((t, k) => t + ((p.pops && p.pops[k]) || 0), 0), 0);
+      out.push({ k: 'pops-check', c: c.id, sum: PIES.pops(g, c).total, total: pop, n: 1, neg: false, named: true });
+    }
+    return { out, seen };
+  })()`);
+  for (const k of ['clout', 'revenue', 'spending', 'output', 'pops', 'jobs', 'trade', 'good']) assert(r.seen[k] > 0, 'no nation showed the ' + k + ' chart');
+  for (const x of r.out) {
+    assert(Math.abs(x.sum - x.total) <= Math.max(1e-9, 1e-6 * Math.abs(x.total)), `${x.k} (nation ${x.c}): slices add up to ${x.sum}, the chart shows ${x.total}`);
+    assert(!x.neg && x.named, `${x.k} (nation ${x.c}): every slice is positive and named`);
+  }
+  console.log('    charts checked:', JSON.stringify(r.seen));
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
