@@ -204,7 +204,7 @@ function tickPayments(game) {
     const sq = E.reserves < -c.gdp * 0.1 ? clamp((-E.reserves / c.gdp - 0.1) / 0.2, 0, 0.6) : 0;
     E.importSqueeze = (E.importSqueeze || 0) + (sq - (E.importSqueeze || 0)) * smooth(0.3);
     if (E.importSqueeze < 0.005) E.importSqueeze = 0;
-    if (sq > 0.2 && !E.payCrisis) { E.payCrisis = game.month; logNews(game, `${c.name} runs out of foreign currency and must cut its imports.`, 'econ', [c.id]); if (isPlayer(game, c)) notify(game, 'A Balance-of-Payments Crisis', 'Our reserves of foreign currency are gone and no one will lend us more. Imports are being cut: expect shortages and rising prices until exports recover or the debts are paid.'); }
+    if (sq > 0.2 && !E.payCrisis) { E.payCrisis = game.month; logNews(game, `${c.name} runs out of foreign currency and must cut its imports.`, 'econ', [c.id]); if (isPlayer(game, c) && !game.pending.some(p => p.type === 'payCrisis')) game.pending.push({ type: 'payCrisis' }); }
     if (sq === 0 && E.payCrisis && E.reserves > target) E.payCrisis = null;
   }
   // Gold leaves with the deficit (and with fleeing capital) and comes in with the surplus (and with capital
@@ -239,7 +239,8 @@ function tickCurrency(game, c, r, wpl) {
     if (!E.attack && res < PAY.ATTACK_AT && rested) {
       E.attack = { since: game.month, flight: 0, low: E.reserves };
       logNews(game, `Speculators attack the ${c.name} gold parity; capital flees the country.`, 'econ', [c.id]);
-      if (isPlayer(game, c)) notify(game, 'A Run on the Currency', 'Our gold reserves are gone and speculators are betting the parity will break. Owners are sending their capital abroad. Interest rates have been raised to defend the parity, which will deepen the slump. We can ride it out until the reserves recover, or leave the gold standard and let the currency fall (Economy tab).');
+      // The player chooses (dilemmas.js): defend the parity or leave gold.
+      if (isPlayer(game, c) && !game.pending.some(p => p.type === 'currencyRun')) game.pending.push({ type: 'currencyRun' });
     }
     if (E.attack) {
       flee(game, c, smooth(PAY.FLIGHT));
@@ -332,6 +333,8 @@ function goldBlocked(game, c) {
 function playerLeaveGold(game) {
   const c = game.countries[game.player];
   if (!onGold(c)) return { ok: false, msg: 'We are not on the gold standard.' };
+  // Remember the choice, so the Economy tab can show what happened after it (dilemmas.js).
+  if (typeof choiceSnapshot === 'function') c.econ.goldChoice = { key: 'leave', month: game.month, then: choiceSnapshot(game, c) };
   return leaveGold(game, c);
 }
 

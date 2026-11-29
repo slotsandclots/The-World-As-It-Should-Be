@@ -99,3 +99,165 @@ function policyWinners(game, c, from, to, clout) {
   groups.sort((a, b) => b.weight - a.weight);
   return { groups, support: winnersMeter(c, B, clout) - winnersMeter(c, A, clout), changed };
 }
+
+// Money growth (a printing government's slider): who gains, who loses from the inflation it brings.
+// No interest group reacts to the slider itself; the money reaches them through prices. This projects
+// the next year of the money system for a money growth, from the nation's money, prices, expectations
+// and wages as they stand, with the same equations as tickMoney (money.js) and its own step (weekly):
+// money grows, prices follow it with the inertia of expectations, wages chase prices at the labour
+// law's speed, savers earn half the interest rate while inflation eats their savings. Credit and real
+// growth are held as they are. A test checks it against the real money system. Read-only.
+function moneyProjection(c, mgPct, months) {
+  const E = c && c.econ;
+  if (!E || E.pl == null || !(E.money > 0)) return null;
+  const step = E.moneyStep || TIME.STEP_MONTHS, n = Math.round((months || 12) / step);
+  const sm = k => 1 - Math.pow(1 - k, step);
+  const lam = c.laws.labor === 'unions' ? 0.12 : c.laws.labor === 'stateUnions' ? 0.07 : 0.05;
+  const off = 0.6 * ((E.credit || 0) - (E.creditTrend == null ? (E.credit || 0) : E.creditTrend));
+  let Y = Math.max(1, E.gdpRealM || E.gdpM || 1), money = E.money, pl = E.pl, piE = E.piE, w = E.wIdx, save = 1, pi = E.pi || 0;
+  const g = mgPct * step / 1200;
+  for (let i = 0; i < n; i++) {
+    Y *= 1 + (E.gY || 0);
+    money *= 1 + g;
+    const plT = Math.max(money * 0.5, money + off) / (Y * MONEY_MONTHS);
+    pi = clamp(piE + sm(0.15) * Math.log(plT / pl), -0.02 * step, 0.5 * step);
+    pl *= 1 + pi;
+    piE += (pi - piE) * sm(0.12);
+    w *= 1 + piE + sm(lam) * Math.log(pl / w);
+    const rate = clamp(0.01 + 0.7 * (Math.pow(1 + piE, 12 / step) - 1), 0, 0.8);
+    save *= (1 + rate * 0.5 * step / 12) / (1 + pi);
+  }
+  return { prices: pl / E.pl - 1, inflEnd: Math.pow(1 + pi, 12 / step) - 1, realWage: (w / pl) / (E.wIdx / E.pl) - 1, savings: save - 1 };
+}
+
+// Each class's savings ($B), the state's debt and the private debt, as inflation would erode them.
+function moneyWinners(game, c, fromPct, toPct) {
+  const A = moneyProjection(c, fromPct), B = moneyProjection(c, toPct);
+  if (!A || !B) return null;
+  const E = c.econ, toB = raw => raw / 1e6 * (E.pl || 1);
+  const classes = [];
+  const held = {};
+  for (const p of provincesOf(game, c.id)) if (p.wealth && p.pops) for (const t of POP_KEYS) held[t] = (held[t] || 0) + (p.wealth[t] || 0) * (p.pops[t] || 0);
+  for (const t of POP_KEYS) {
+    const s = toB(held[t] || 0);
+    if (!(s > 0)) continue;
+    classes.push({ key: t, name: POP_TYPES[t].name, savings: s, change: s * (B.savings - A.savings) });
+  }
+  classes.sort((a, b) => b.savings - a.savings);
+  const debt = Math.max(0, -c.treasury), credit = toB(E.credit || 0);
+  // What a debt is worth in today's money after a year of the price rise.
+  const real = x => 1 / (1 + x) - 1;
+  return {
+    from: A, to: B, classes,
+    debt, debtChange: debt * (real(B.prices) - real(A.prices)),
+    credit, creditChange: credit * (real(B.prices) - real(A.prices)),
+    wages: B.realWage - A.realWage,
+  };
+}
+
+// Hear their price (governing without political capital, stage 1). An interest group no longer
+// warms to a meeting bought with political capital; it names what it wants in return for its
+// loyalty, from what it really wants: its bill (interestDemand, the law it most wants changed) and
+// the one change of policy that lifts its loyalty target most (interestTargets, as the sliders' card
+// computes it), with what each costs the treasury and the other groups. Read-only.
+const PRICE = {
+  MIN_SHIFT: 0.5,   // a policy change must lift the group's target by at least this to be its price
+  SPEND: 0.15,      // a spending line asked for: this share more (at least SPEND_MIN points of GDP)
+  SPEND_MIN: 0.3,
+  TAX: 0.02,        // a tax cut asked for (points of the rate)
+  TARIFF: 0.04,     // a tariff change asked for
+};
+
+// The policy changes a group could ask for: each spending line up, the tax and the tariff each way.
+function priceCandidates(c, more) {
+  const p = c.policy, out = [], m = more || 1;
+  for (const k of SPEND_KEYS) {
+    const v = p[k] || 0, L = POLICY_LIMITS[k], to = Math.min(L.max, v + m * Math.max(PRICE.SPEND_MIN, v * PRICE.SPEND));
+    if (to > v + 1e-9) out.push({ key: k, from: v, to });
+  }
+  for (const [k, d] of [['tax', PRICE.TAX], ['tariff', PRICE.TARIFF]]) {
+    const v = p[k] || 0, L = POLICY_LIMITS[k];
+    for (const s of [-1, 1]) {
+      const to = clamp(v + s * d * m, L.min, L.max);
+      if (Math.abs(to - v) > 1e-9) out.push({ key: k, from: v, to });
+    }
+  }
+  return out;
+}
+
+// The cost to the treasury of a policy change, as a share of GDP a year: the budget as it stands
+// with and without the change (projectBudget), and for a tariff, its share of the import bill.
+function priceCost(game, c, ch) {
+  const gdp = Math.max(1e-6, c.gdpNom || c.gdp);
+  if (ch.key === 'tariff') { const imports = typeof importBill === 'function' ? yearlyOf(importBill(game, c)) / gdp : 0; return -(ch.to - ch.from) * imports; }
+  const A = projectBudget(c), B = projectBudget(Object.assign({}, c, { policy: Object.assign({}, c.policy, { [ch.key]: ch.to }) }));
+  return annualize(A.net - B.net) / gdp;
+}
+
+function interestPrices(game, c, f) {
+  if (!c || !c.econ || !c.factions || c.factions[f] == null) return [];
+  const clout = interestClout(c), out = [];
+  // Their bill: the law they most want changed, put before parliament or the power base at once.
+  const d = interestDemand(c, f);
+  if (d) {
+    const W = lawWinners(game, c, d.cat, d.opt, clout), mine = W.groups.find(x => x.key === f);
+    const blocked = c.reform ? 'Another bill is already under way.' : d.cat === 'monetary' && d.opt === 'gold' && typeof goldBlocked === 'function' ? goldBlocked(game, c) : null;
+    out.push({ kind: 'law', cat: d.cat, opt: d.opt, name: LAW_CATS[d.cat].opts[d.opt].name, support: lawSupport(game, c, d.cat, d.opt),
+      gain: mine ? mine.later - mine.now : 0, onPass: mine ? mine.delta : 0, others: W.groups.filter(x => x.key !== f), meter: W.support, blocked });
+  }
+  // Their policy: the change that lifts their loyalty target most. A group betrayed by a broken
+  // promise asks for more: a bigger change, and only one that lifts its target further.
+  const A = interestTargets(game, c, c.policy).target, distrust = distrustOf(game, c, f);
+  let best = null;
+  for (const ch of priceCandidates(c, 1 + (PROMISE.DISTRUST - 1) * distrust)) {
+    const to = Object.assign({}, c.policy, { [ch.key]: ch.to });
+    const B = interestTargets(game, c, to).target, shift = B[f] - A[f];
+    if (shift >= PRICE.MIN_SHIFT * (1 + (PROMISE.DISTRUST - 1) * distrust) && (!best || shift > best.shift)) best = Object.assign({}, ch, { shift, B });
+  }
+  if (best) {
+    const now = c.factions[f], others = [];
+    for (const g of FACTION_KEYS) {
+      if (g === f) continue;
+      const s = best.B[g] - A[g];
+      if (Math.abs(s) >= 0.05) others.push({ key: g, name: FACTIONS[g].name, icon: FACTIONS[g].icon, shift: s, clout: clout[g] || 0 });
+    }
+    others.sort((a, b) => Math.abs(b.shift) * b.clout - Math.abs(a.shift) * a.clout);
+    out.push({ kind: 'policy', distrust, key: best.key, from: best.from, to: best.to, label: POLICY_LIMITS[best.key].label, shift: best.shift,
+      in6: (best.B[f] - now) * (1 - Math.pow(1 - WINNERS.DRIFT, 6)) - (A[f] - now) * (1 - Math.pow(1 - WINNERS.DRIFT, 6)),
+      cost: priceCost(game, c, best), others, meter: winnersMeter(c, best.B, clout) - winnersMeter(c, A, clout) });
+  }
+  return out;
+}
+
+// Who pays a tax, who gains from welfare (Political economy, step 1b, first part): each class's
+// take-home income under the policy as the month began and under the sliders, from the economy's
+// own accounts (economy.js: net income = gross pay × (1 − tax) + welfare). Gross pay is held as it
+// is: this is the first, direct effect, before prices, jobs and wages respond. Welfare per person
+// scales with the welfare slider (its pensions and relief do; unemployment benefits do not, so a
+// welfare change in a slump is shown slightly larger than it is). Read-only.
+function classIncomeWinners(game, c, from, to) {
+  const E = c && c.econ;
+  if (!E || !from || !to || !E.welfarePC) return [];
+  const dTax = (to.tax || 0) - (from.tax || 0), wf = (from.welfare || 0) > 0 ? (to.welfare || 0) / from.welfare : 1;
+  if (Math.abs(dTax) < 1e-9 && Math.abs(wf - 1) < 1e-9) return [];
+  const gross = {}, n = {}, inc = {};
+  for (const p of provincesOf(game, c.id)) {
+    if (!p.pops || !p.gross) continue;
+    for (const t of POP_KEYS) {
+      const N = p.pops[t] || 0;
+      if (N < 1) continue;
+      gross[t] = (gross[t] || 0) + (p.gross[t] || 0) + ((E.govWagePC && E.govWagePC[t]) || 0) * N;
+      n[t] = (n[t] || 0) + N;
+      inc[t] = (inc[t] || 0) + Math.max(0, (p.inc && p.inc[t]) || 0) * N;
+    }
+  }
+  const rows = [];
+  for (const t of POP_KEYS) {
+    if (!(n[t] > 0) || !(inc[t] > 0)) continue;
+    const d = -(gross[t] || 0) * dTax + (E.welfarePC[t] || 0) * n[t] * (wf - 1);
+    const share = d / inc[t];
+    if (Math.abs(share) < 0.0005) continue;
+    rows.push({ key: t, name: POP_TYPES[t].name, share, people: n[t] });
+  }
+  return rows.sort((a, b) => a.share - b.share);
+}

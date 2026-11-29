@@ -42,6 +42,15 @@ const { chromium } = require('playwright');
   for (const t of tabs) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
   await page.click('#tabs [data-tab="economy"]');
+  // Pie charts: revenue and spending at least, with a legend; a click on a slice says what is behind it.
+  const pies = await page.$$eval('#tab-body .pie', els => els.map(e => ({ id: e.dataset.pie, slices: e.querySelectorAll('.pie-slice').length, rows: e.querySelectorAll('.pie-row').length })));
+  if (!pies.some(p => p.id === 'revenue') || !pies.some(p => p.id === 'spending') || pies.some(p => !p.slices || p.slices !== p.rows)) errors.push('The Economy tab should show revenue and spending charts with a legend row per slice: ' + JSON.stringify(pies));
+  else {
+    await page.click('.pie[data-pie="spending"] .pie-slice >> nth=0');
+    const det = await page.$eval('.pie[data-pie="spending"] .pie-detail', el => el.textContent);
+    if (!/\(\d+%\)/.test(det)) errors.push('Clicking a slice should show what is behind it: ' + det);
+  }
+  await page.screenshot({ path: process.env.PIE_SHOT || '/dev/null', fullPage: false }).catch(() => {});
   const pw = await page.evaluate(() => {
     const el = document.querySelector('input[data-policy="tax"]'), c = App.game.countries[App.game.player], tax0 = c.policy.tax;
     if (!el) return { err: 'no tax slider' };
@@ -50,8 +59,93 @@ const { chromium } = require('playwright');
     const back = document.querySelector('[data-act="policyreset"]'); if (back) back.click();
     return { text, reset: Math.abs(c.policy.tax - tax0) < 1e-9 };
   });
+  if (!pw.err && !/Take-home income at once/.test(pw.text)) errors.push('Who gains, who loses did not show what each class takes home after the tax rise: ' + pw.text.slice(0, 200));
   if (pw.err || !/Business/.test(pw.text) || !/heading for/.test(pw.text)) errors.push('Who gains, who loses did not show the tax rise\'s stakes: ' + (pw.err || pw.text.slice(0, 160)));
   if (!pw.reset) errors.push('"Put the sliders back" did not restore the tax rate');
+  // Who gains, who loses from money growth: a printing government's slider shows savers, wage earners and debtors.
+  const mwin = await page.evaluate(() => {
+    const c = App.game.countries[App.game.player], law0 = c.laws.monetary, mg0 = c.policy.moneyGrowth;
+    c.laws.monetary = 'state'; UI.renderTab();
+    const el = document.querySelector('input[data-policy="moneyGrowth"]');
+    if (!el) { c.laws.monetary = law0; return { err: 'no money growth slider' }; }
+    const idle = (document.querySelector('#money-winners') || {}).textContent || '';
+    el.value = '25'; el.dispatchEvent(new Event('input', { bubbles: true }));
+    const text = (document.querySelector('#money-winners') || {}).textContent || '';
+    c.laws.monetary = law0; c.policy.moneyGrowth = mg0; UI.renderTab();
+    return { idle, text };
+  });
+  if (!mwin.err) console.log('Money growth card: ' + mwin.text.replace(/\s+/g, ' ').slice(0, 400));
+  if (mwin.err || !/heading for/.test(mwin.idle) || !/Savers/.test(mwin.text) || !/faster/.test(mwin.text)) errors.push('Who gains, who loses from money growth did not show: ' + (mwin.err || (mwin.idle + ' | ' + mwin.text).slice(0, 200)));
+  // A banking crisis asks the player to choose: the dialog lists the three answers with their costs and stakes.
+  const br = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player]; ensureCredit(c); c.laws.banking = 'regulated'; c.pc = 50;
+    UI.closeAllModals(); g.pending.length = 0;
+    c.econ.bankCap = c.econ.credit * 0.02; bankingCrisis(g, c, 'regulated');
+    g.pending = g.pending.filter(p => p.type === 'bankRescue');
+    UI.processPending();
+    const modal = document.querySelector('#modal-root .modal:last-child');
+    const text = modal ? modal.textContent : '', buttons = modal ? modal.querySelectorAll('.modal-foot button').length : 0;
+    const fail = modal && [...modal.querySelectorAll('.modal-foot button')].find(b => /Let them fail/.test(b.textContent));
+    if (fail) fail.click();
+    return { text, buttons, choice: c.econ.rescue && c.econ.rescue.choice };
+  });
+  if (br.buttons !== 4 || !/Nationalize the banks/.test(br.text) || !/support/.test(br.text)) errors.push('The banking crisis dialog did not show its three answers: ' + br.buttons + ' ' + br.text.slice(0, 160));
+  if (br.choice !== 'fail') errors.push('Choosing "Let them fail" in the banking crisis dialog did nothing: ' + br.choice);
+  await drain();
+  // A run on the currency: the dialog shows both answers with their winners and losers, and defending is recorded.
+  const cr = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], law0 = c.laws.monetary;
+    UI.closeAllModals(); g.pending.length = 0;
+    c.laws.monetary = 'gold'; c.econ.attack = { since: g.month, flight: 0, low: c.econ.reserves };
+    g.pending.push({ type: 'currencyRun' }); UI.processPending();
+    const modal = document.querySelector('#modal-root .modal:last-child');
+    const text = modal ? modal.textContent : '', buttons = modal ? modal.querySelectorAll('.modal-foot button').length : 0;
+    const def = modal && [...modal.querySelectorAll('.modal-foot button')].find(b => /Defend the parity/.test(b.textContent));
+    if (def) def.click();
+    const vowed = c.econ.attack && c.econ.attack.defend != null;
+    c.econ.attack = null; c.laws.monetary = law0;
+    return { text, buttons, vowed };
+  });
+  if (cr.buttons !== 3 || !/Leave the gold standard/.test(cr.text) || !/Savers and creditors/.test(cr.text)) errors.push('The currency run dialog did not show its two answers: ' + cr.buttons + ' ' + cr.text.slice(0, 160));
+  if (!cr.vowed) errors.push('Choosing "Defend the parity" did not record the decision');
+  await drain();
+  // A sovereign debt crisis: the dialog shows cut, print and default with who pays, and austerity cuts the budget.
+  const dc = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], D = ensureDebt(c), pol0 = Object.assign({}, c.policy), crisis0 = D.crisis;
+    UI.closeAllModals(); g.pending.length = 0;
+    D.crisis = 1; if (!(D.savers + D.banks > 0)) D.savers = (c.gdpNom || c.gdp) * 0.3;
+    g.pending.push({ type: 'debtCrisis' }); UI.processPending();
+    const modal = document.querySelector('#modal-root .modal:last-child');
+    const text = modal ? modal.textContent : '', buttons = modal ? modal.querySelectorAll('.modal-foot button').length : 0;
+    const cut = modal && [...modal.querySelectorAll('.modal-foot button')].find(b => /Cut spending/.test(b.textContent));
+    const before = c.policy.welfare; if (cut) cut.click();
+    const cutDone = c.policy.welfare < before || before === 0;
+    // Two months on, the Economy tab says what actually happened since the cut.
+    UI.closeAllModals(); const m0 = g.month; g.month += 2; UI.tab = 'economy'; UI.renderTab();
+    const since = /What actually happened/.test(document.body.textContent); g.month = m0;
+    Object.assign(c.policy, pol0); D.crisis = crisis0; D.answer = null;
+    UI.renderTab();
+    return { text, buttons, cutDone, since };
+  });
+  if (!dc.since) errors.push('After a crisis choice the Economy tab should say what actually happened since');
+  // A balance-of-payments crisis: ration, protect or stop paying abroad.
+  const pcr = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], E = c.econ, pc0 = E.payCrisis, t0 = c.policy.tariff;
+    UI.closeAllModals(); g.pending.length = 0;
+    E.payCrisis = g.month; g.pending.push({ type: 'payCrisis' }); UI.processPending();
+    const modal = document.querySelector('#modal-root .modal:last-child');
+    const text = modal ? modal.textContent : '', buttons = modal ? modal.querySelectorAll('.modal-foot button').length : 0;
+    const rat = modal && [...modal.querySelectorAll('.modal-foot button')].find(b => /Ration imports/.test(b.textContent));
+    if (rat) rat.click();
+    const chosen = E.payChoice && E.payChoice.key;
+    E.payCrisis = pc0; E.payChoice = null; c.policy.tariff = t0; UI.closeAllModals();
+    return { text, buttons, chosen };
+  });
+  if (pcr.buttons !== 4 || !/Raise tariffs/.test(pcr.text) || !/Stop paying our foreign debts/.test(pcr.text)) errors.push('The payments crisis dialog did not show its three answers: ' + pcr.buttons + ' ' + pcr.text.slice(0, 160));
+  if (pcr.chosen !== 'ration') errors.push('Choosing to ration imports was not recorded: ' + pcr.chosen);
+  if (dc.buttons !== 4 || !/Bondholders pay/.test(dc.text) || !/Print money/.test(dc.text)) errors.push('The debt crisis dialog did not show its three answers: ' + dc.buttons + ' ' + dc.text.slice(0, 160));
+  if (!dc.cutDone) errors.push('Choosing spending cuts in the debt crisis dialog did not cut spending');
+  await drain();
   // Put the history systems on screen: a lost war's wound, a treaty, notable people and a world war.
   await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player];
@@ -66,7 +160,38 @@ const { chromium } = require('playwright');
   await drain();
   for (const t of ['leader', 'politics', 'military', 'world', 'research']) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
   await page.click('#tabs [data-tab="politics"]');
+  if (!(await page.$('#tab-body .pie[data-pie="clout"]'))) errors.push('The Politics tab should show interest groups by clout');
   await page.hover('[data-tip="revanchism"]');
+  // Hear an interest group's price: the dialog names their bill or policy, with no political capital.
+  await page.click('[data-act="price"] >> nth=0');
+  const priceText = await page.$eval('.backdrop:last-child .modal', el => el.textContent).catch(() => '');
+  if (!/The Price of the/.test(priceText) || !/(Put their bill forward|Their policy|ask nothing)/.test(priceText)) errors.push('The "Hear their price" dialog did not show a price: ' + priceText.slice(0, 200));
+  if (/Propose \(/.test(await page.$eval('#tab-body', el => el.textContent))) errors.push('Bills should no longer show a political capital cost');
+  await page.click('.backdrop:last-child .modal-foot button:has-text("Not now")');
+  await drain();
+  // A bill under debate can be forced: the Politics tab shows its cost and the rivals it makes.
+  const billUp = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player];
+    if (!c.reform) for (const cat of LAW_KEYS) { const o = Object.keys(LAW_CATS[cat].opts).find(x => x !== c.laws[cat] && !(cat === 'monetary' && x === 'gold')); if (o && proposeLaw(g, c, cat, o).ok) break; }
+    UI.renderTab(); return !!c.reform;
+  });
+  if (billUp) {
+    const pol = await page.$eval('#tab-body', el => el.textContent);
+    if (!/(Decree it|Force the vote) \(−\d+ legitimacy\)/.test(pol) || !/Forcing it costs no political capital/.test(pol)) errors.push('The bill under debate should show what forcing it costs');
+    if (!/Mandate: (strong|fair|thin|weak|exhausted)/.test(pol)) errors.push('The Politics tab should show the mandate and its causes');
+  }
+  // A price paid is a promise, listed under the Economy tab's sliders.
+  const promised = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player];
+    for (const f of FACTION_KEYS) { const P = interestPrices(g, c, f).find(o => o.kind === 'policy'); if (P) { payInterestPrice(g, c, f, 'policy'); return true; } }
+    return false;
+  });
+  if (promised) {
+    await page.click('#tabs [data-tab="economy"]');
+    const econ = await page.$eval('#tab-body', el => el.textContent);
+    if (!/Promises:/.test(econ)) errors.push('A paid price should be listed as a promise under the sliders');
+    await page.click('#tabs [data-tab="politics"]');
+  }
   await page.click('#tabs [data-tab="leader"]');
   const fig = await page.$('[data-act="figure"][data-a="patronize"]:not([disabled])');
   if (fig) { await fig.click(); await drain(); }
@@ -117,6 +242,9 @@ const { chromium } = require('playwright');
   await page.evaluate(() => UI.processPending());
   await drain();
   await page.click('#tabs [data-tab="market"]');
+  // A good in the trading partners table opens its buyers and sellers as charts.
+  const goodLink = await page.$('#tab-body [data-act="piegood"]');
+  if (goodLink) { await goodLink.click(); if (!(await page.$('#tab-body .pie[data-pie^="good-"]'))) errors.push('Clicking a good should show who we buy it from and sell it to'); }
   const modes = await page.$$eval('#map-modes [data-mode]', els => els.map(e => e.dataset.mode));
   for (const m of modes) { await page.click(`[data-mode="${m}"]`); }
   // The 3D map (where WebGL works): picking a province, zooming, and the flat map one click away.

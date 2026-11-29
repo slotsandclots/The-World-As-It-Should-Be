@@ -195,8 +195,10 @@ function financeBudget(game, c) {
     D.payFrac = clamp(D.payFrac - (spendM > 0 ? short / spendM : 0.1), 0.55, 1);
     D.calm = 0;
     if (!D.crisis) {
+      D.began = game.month;
       logNews(game, `Lenders refuse ${c.name} credit: the state cannot pay its bills.`, 'econ', [c.id]);
-      if (isPlayer(game, c)) notify(game, 'Sovereign Debt Crisis', 'Lenders will no longer cover our deficit. The state is falling behind on wages and suppliers, and spending is being cut to what we can pay. We can raise taxes, cut spending, print money if the law allows it, or default on our debts (Economy tab).');
+      // The player chooses (dilemmas.js): cut, print or default.
+      if (isPlayer(game, c) && !game.pending.some(p => p.type === 'debtCrisis')) game.pending.push({ type: 'debtCrisis' });
     }
     D.crisis = (D.crisis || 0) + TIME.STEP_MONTHS;
   } else {
@@ -255,13 +257,13 @@ function defaultOnDebt(game, c, haircut) {
 }
 
 // The player's choice in a debt crisis.
-const DEFAULT_PC = 15;
+// Defaulting costs no political capital (stage 5): it costs the bondholders, the banks, foreign
+// lenders' trust and a year of growth (defaultOnDebt). Kept at 0 for the dialogs that read it.
+const DEFAULT_PC = 0;
 function playerDefault(game) {
   const c = game.countries[game.player];
   const D = ensureDebt(c);
   if (debtTotal(D) - D.arrears <= 0) return { ok: false, msg: 'We owe nothing to default on.' };
-  if (c.pc < DEFAULT_PC) return { ok: false, msg: `Needs ${DEFAULT_PC} political capital.` };
-  c.pc -= DEFAULT_PC;
   const w = defaultOnDebt(game, c);
   return { ok: true, msg: `We default. ${fmtDebt(w)} of debt is written off. Bondholders are furious, and lenders will not trust us for years.` };
 }
@@ -272,6 +274,8 @@ function fmtDebt(x) { return typeof fmtMoney === 'function' ? fmtMoney(x) : x.to
 function aiDebt(game, c) {
   const D = ensureDebt(c);
   if (!(D.crisis > 0)) return;
+  // First the government answers the crisis by its politics (dilemmas.js): cut, print or default.
+  if (typeof aiDebtAnswer === 'function' && aiDebtAnswer(game, c)) return;
   const debt = -c.treasury / (c.gdpNom || c.gdp);
   const lean = typeof econLean === 'function' ? econLean(c) : 0;
   // Populists default sooner; orthodox governments squeeze harder first.

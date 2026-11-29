@@ -536,6 +536,7 @@ function runElection(game, c) {
     logNews(game, `Election fraud exposed in ${c.name}! Protesters fill the streets.`, 'election', [c.id]);
   }
   if (won || (winner === c.rulingParty && !isPlayer(game, c))) {
+    c.mandateWin = game.month; // a fresh mandate (laws.js, mandateOf)
     c.legitimacy = Math.max(c.legitimacy, 72);
     c.approval = clamp(c.approval + 2, 0, 100);
   }
@@ -1128,23 +1129,10 @@ function fiscalStance(c, debt) {
   return 'steady';
 }
 
-// AI governments recapitalize their banks in a crisis, if their politics allow it.
-function aiBailout(game, c) {
-  const E = c.econ;
-  if (!E || !(E.bankCrisis > 0) || c.laws.banking === 'state' || E.bankCap == null || E.credit == null) return;
-  const lean = econLean(c), debt = -c.treasury / (c.gdpNom || c.gdp);
-  if (debt > 0.9 || !game.rng.chance(0.06 + Math.max(0, 0.3 - Math.abs(lean)) * 0.2)) return;
-  const need = Math.max(0, E.credit * CREDIT.CAP_TARGET - E.bankCap);
-  c.treasury -= need / 1e6 * (E.pl || 1);
-  E.bankCap += need;
-  E.bankCrisis = Math.ceil(E.bankCrisis / 3);
-  adjust(c, { workers: -6, business: 6 });
-  logNews(game, `${c.name} bails out its banks.`, 'econ', [c.id]);
-}
-
 function aiPolicy(game, c) {
   aiMoney(game, c);
-  aiBailout(game, c);
+  // A banking crisis: bail out, nationalize or let the banks fail, by the government's politics (dilemmas.js).
+  aiBankRescue(game, c);
   aiDebt(game, c);
   const rng = game.rng;
   if (!rng.chance(0.35)) return;
@@ -1179,11 +1167,46 @@ function aiPolicy(game, c) {
   if (c.unrest > 45 && g.repression >= 1) p.police += 0.2;
   else p.police += (d.police - p.police) * 0.1;
   clampPolicy(p);
+  aiHoldPromises(game, c, over);
   if (c.unrest > 60 && g.repression >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
-  if (c.stability < 35 && rng.chance(0.1)) {
-    for (const f in g.base) c.factions[f] = clamp(c.factions[f] + 8, 0, 100);
-    c.treasury -= (c.gdpNom || c.gdp) * 0.005;
+  // A shaky government hears the price of its least loyal backer and pays it, as the player can
+  // (winners.js, interestPrices; laws.js, payInterestPrice): its bill, or the policy it asks for.
+  if (c.stability < 35 && rng.chance(0.1)) aiPayPrice(game, c);
+}
+
+// An AI government keeps the policies it promised, as the player must, unless the budget forces
+// its hand: when lenders will not fund the deficit, it breaks a costly promise to a group outside
+// its power base (and, deep in a debt crisis, to anyone). Breaking is then done by tickPromises.
+function aiHoldPromises(game, c, over) {
+  const g = GOVS[c.gov], crisis = c.debt && c.debt.crisis > 0;
+  for (const pr of c.promises || []) {
+    if (pr.kind !== 'policy' || !promiseBrokenBy(pr, c.policy)) continue;
+    const costly = SPEND_KEYS.includes(pr.key) || (pr.key === 'tax' && pr.dir < 0);
+    if (costly && (crisis || (over > 0 && !g.base[pr.f]))) continue; // let it break
+    c.policy[pr.key] = pr.to;
   }
+}
+
+// The least loyal group of the power base names its price; the government pays the one its other
+// backers mind least (the policy unless it would cost the power base more than it gains, else the bill).
+function aiPayPrice(game, c) {
+  const g = GOVS[c.gov];
+  let f = null;
+  for (const k in g.base) if (c.factions[k] != null && (f == null || c.factions[k] < c.factions[f])) f = k;
+  if (f == null) return false;
+  const P = interestPrices(game, c, f).filter(o => !o.blocked);
+  if (!P.length) return false;
+  // Score each price by how the power base as a whole would move, and by what it costs a treasury in debt.
+  const debt = Math.max(0, -c.treasury) / Math.max(1e-6, c.gdpNom || c.gdp);
+  const score = o => {
+    const mine = o.kind === 'law' ? o.gain * o.support : o.shift;
+    let rest = 0;
+    for (const x of o.others) if (g.base[x.key]) rest += (g.base[x.key] || 0) * (o.kind === 'law' ? (x.later - x.now) * o.support : x.shift);
+    return (g.base[f] || 1) * mine + rest - (o.kind === 'policy' ? Math.max(0, o.cost) * 100 * (0.5 + debt) : 0);
+  };
+  const best = P.map(o => ({ o, s: score(o) })).sort((a, b) => b.s - a.s)[0];
+  if (!(best.s > 0)) return false;
+  return payInterestPrice(game, c, f, best.o.kind).ok;
 }
 
 // Random upheavals for AI nations (the player gets interactive events instead).
@@ -1221,6 +1244,8 @@ function tickPolitics(game, c) {
   if (typeof tickFigures === 'function') { tickFigures(game, c); tickWarHeroes(game, c); }
   if (typeof tickRevanchism === 'function') { tickRevanchism(game, c); tickDemagogue(game, c); }
   if (!isPlayer(game, c)) { aiPolicy(game, c); aiShock(game, c); }
+  // Promises made to interest groups are kept or broken (laws.js).
+  tickPromises(game, c);
   if (typeof tickTreaty === 'function') tickTreaty(game, c);
   checkCrisis(game, c);
 }
@@ -1473,18 +1498,6 @@ function performDomestic(game, id) {
   return { ok: true, msg };
 }
 
-const APPEASE_COST = { pc: 12, money: 0.003 };
-function appeaseFaction(game, f) {
-  const c = game.countries[game.player];
-  const reason = costOk(c, APPEASE_COST);
-  if (reason) return { ok: false, msg: reason };
-  payCost(c, APPEASE_COST);
-  c.factions[f] = clamp(c.factions[f] + 12, 0, 100);
-  addMod(c, f, 6, 12, `Concessions to ${FACTIONS[f].name}`);
-  for (const o of FACTION_KEYS) if (o !== f) c.factions[o] = clamp(c.factions[o] - 2, 0, 100);
-  return { ok: true, msg: `${FACTIONS[f].name} receive concessions. Their loyalty rises; others grumble.` };
-}
-
 const DIPLO_ACTIONS = [
   {
     id: 'improve', name: 'Improve Relations', pc: 10, money: 0.001, desc: 'Embassies, gifts and state visits: +15 relations.',
@@ -1580,7 +1593,9 @@ function performDiplo(game, id, targetId) {
   return { ok: true, msg: a.run(game, c, t) };
 }
 
-const REGIME_PC = 50;
+// Remaking the state costs no political capital (stage 5): a failed attempt costs 20 stability and
+// 15 legitimacy and may topple the government, and the state cannot be remade again within five years.
+const REGIME_GAP = 60; // months
 
 function regimeMethod(from, to) {
   if (GOVS[from].elections === 'free' && GOVS[to].elections !== 'free') return to === 'absMonarchy' ? 'Crown yourself' : 'Self-coup';
@@ -1600,7 +1615,7 @@ function regimeOptions(game, c) {
   return GOV_ORDER.filter(k => k !== c.gov).map(k => {
     let reason = null;
     if (c.stability < 30) reason = 'Stability must be at least 30.';
-    else if (c.pc < REGIME_PC) reason = `Needs ${REGIME_PC} political capital.`;
+    else if (c.lastRegimeTry != null && game.month - c.lastRegimeTry < REGIME_GAP) reason = `The last attempt to remake the state was less than five years ago.`;
     else if (isAtWar(game, c.id)) reason = 'Not while at war.';
     return { gov: k, method: regimeMethod(c.gov, k), chance: regimeChance(c, k), reason };
   });
@@ -1610,7 +1625,7 @@ function attemptRegimeChange(game, to) {
   const c = game.countries[game.player];
   const opt = regimeOptions(game, c).find(o => o.gov === to);
   if (!opt || opt.reason) return { ok: false, msg: opt ? opt.reason : 'Invalid.' };
-  c.pc -= REGIME_PC;
+  c.lastRegimeTry = game.month;
   if (game.rng.chance(opt.chance)) {
     const wasFree = free(c);
     changeGovernment(game, c, to, 'reform', { keepLeader: true });
