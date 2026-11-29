@@ -66,6 +66,7 @@ function gatherAlerts(game, c) {
   if (E.attack && E.attack.defend == null && typeof currencyOptions === 'function') add('decisions', 'warn', 'Speculators attack the parity: defend it or leave gold (Economy tab)');
   if (E.fxCrisis > 0) add('economy', 'bad', `Currency crisis: foreign lenders have pulled out`);
   if (E.importSqueeze > 0.05) add('economy', 'bad', `Out of foreign currency: imports cut by ${Math.round(E.importSqueeze * 100)}%`);
+  if (E.payCrisis && !(E.payChoice && E.payChoice.month >= E.payCrisis) && typeof paymentsOptions === 'function') add('decisions', 'warn', 'Out of foreign currency: ration, raise tariffs or stop paying abroad (Economy tab)');
   else if (E.reserves != null && E.reserves < 0) add('economy', 'warn', `Foreign reserves exhausted (${Math.round(E.reserves / Math.max(0.01, c.gdp) * 100)}% of GDP): the currency is falling`);
   if (E.bankCrisis > 0) add('economy', 'bad', `Banking crisis: lending frozen for ${Math.ceil(E.bankCrisis)} months`);
   if (E.dsr > 0.4) add('economy', 'warn', `Firms' debts outrun profits (${Math.round(E.dsr * 100)}%): bankruptcies ahead`);
@@ -95,7 +96,7 @@ function gatherAlerts(game, c) {
   if (c.research && !c.research.current && typeof TECH_KEYS !== 'undefined' && TECH_KEYS.some(id => techAvailable(c, id))) add('decisions', 'warn', 'No research project chosen');
   if (c.pc >= 99) add('decisions', 'warn', 'Political capital is full: spend it or lose it');
   if (typeof rescueOpen === 'function' && rescueOpen(c)) add('decisions', 'warn', 'The banks are failing: bail them out, nationalize them or let them fail (Economy tab)');
-  if (c.debt && c.debt.crisis > 0) { add('economy', 'bad', `Sovereign debt crisis: paying ${Math.round(c.debt.payFrac * 100)}% of spending`); add('decisions', 'warn', 'Cut, tax, print or default (Economy tab)'); }
+  if (c.debt && c.debt.crisis > 0) { add('economy', 'bad', `Sovereign debt crisis: paying ${Math.round(c.debt.payFrac * 100)}% of spending`); if (!(typeof debtAnswered === 'function' && debtAnswered(c.debt))) add('decisions', 'warn', 'Lenders refuse us credit: cut, print or default (Economy tab)'); }
   else if (c.debt && c.debt.trust < 0.7 && c.treasury < 0) add('economy', 'warn', `Lenders are wary: debt yields ${(c.debt.yield * 100).toFixed(1)}%`);
   return A;
 }
