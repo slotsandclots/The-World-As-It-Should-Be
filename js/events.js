@@ -92,6 +92,9 @@ function rebuildAfterFlood(game, c, ctx) {
 // would double the welfare budget is rarely met on the spot.
 function demandCost(c, key, to) { return Math.max(0, to - ((c.policy && c.policy[key]) || 0)); }
 const DEMAND_COST_AI = 0.15;
+// The Inflation Spiral fires when prices have risen this much in a year; tightening cuts the money
+// supply's growth by this many points a year.
+const INFLATION_SPIRAL = 0.10, INFLATION_TIGHTEN = 4;
 
 const EVENTS = [
   {
@@ -258,12 +261,29 @@ const EVENTS = [
     ],
   },
   {
-    id: 'inflation', kind: 'substitute', title: 'Inflation Spiral', weight: 1,
-    cond: (game, c) => c.budget && c.budget.net < 0 && c.treasury < 0,
-    text: () => 'Years of deficits are catching up with us. Prices are climbing every week and the central bank wants a decision.',
+    // An expression of money (money.js): it fires when prices have risen fast over the past year,
+    // says how fast and what is driving it (inflationParts), and every answer acts on what makes
+    // inflation: the money supply where the state controls it, the deficit it prints for, or nothing.
+    id: 'inflation', kind: 'expression', title: 'Inflation Spiral', weight: 1,
+    cond: (game, c) => inflationYoY(c) >= INFLATION_SPIRAL,
+    text: (game, c) => {
+      const top = inflationParts(c).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1])[0];
+      const law = c.laws && c.laws.monetary;
+      return `Prices have risen ${Math.round(inflationYoY(c) * 100)}% in a year${top ? `, driven most by ${top[0].toLowerCase()} (${top[1].toFixed(0)} points)` : ''}. Wages lag behind prices and savings melt away. ${law === 'state' ? `The treasury controls the money supply, now growing ${Math.round(c.policy.moneyGrowth == null ? 4 : c.policy.moneyGrowth)}% a year${c.policy.monetize ? ', and prints to cover the deficit' : ''}.` : law === 'centralBank' ? 'The central bank is raising rates; the government is asked to close the deficit.' : 'Gold flows decide the money supply; the government can only close the deficit.'}`;
+    },
     options: [
-      { label: 'Austerity: cut welfare by 2%', fx: { workers: -10, business: 5, approval: -4 }, run: (game, c) => { c.policy.welfare = clamp(c.policy.welfare - 2, 0, 25); } },
-      { label: 'Print money', fx: { money: 0.01, approval: -3 }, run: (game, c) => { addMod(c, 'growth', -0.001, 6, 'Inflation'); } },
+      // Slow the money supply: inflation falls over the following months, as do lending and growth for a while.
+      { label: 'Tighten: slow the money supply and stop printing', fx: { business: -2 },
+        cond: (game, c) => c.laws && c.laws.monetary === 'state',
+        run: (game, c) => { const p = c.policy; p.moneyGrowth = Math.max(0, (p.moneyGrowth == null ? 4 : p.moneyGrowth) - INFLATION_TIGHTEN); p.monetize = false;
+          return `Money growth falls to ${Math.round(p.moneyGrowth)}% a year and the presses stop. Prices will cool over the coming months; credit will tighten.`; } },
+      // Austerity: a smaller deficit, less to print or borrow.
+      { label: 'Austerity: cut welfare by 2% of GDP', fx: { workers: -4 },
+        cond: (game, c) => (c.policy.welfare || 0) >= 2,
+        run: (game, c) => { c.policy.welfare = clamp(c.policy.welfare - 2, 0, POLICY_LIMITS.welfare.max); return 'Welfare is cut. The deficit narrows, and the poorest feel it first.'; } },
+      // Let it run: inflation keeps eroding the debt and the savings; nothing changes but the cost of waiting.
+      { label: 'Let it run: inflation erodes the debt', fx: { approval: -2 },
+        run: () => 'Nothing is done. The debt shrinks in real terms; so do wages and savings.' },
     ],
   },
   {
