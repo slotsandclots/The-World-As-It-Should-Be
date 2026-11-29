@@ -136,13 +136,12 @@ function clearOccupation(game, war) {
 
 // ------------------------------------------------------------------ mobilization
 
-const MOBILIZE_PC = 10;
+// Mobilizing costs no political capital (stage 5): it costs the factories their workers, the
+// workers' loyalty, and war weariness every month it lasts.
 
 function setMobilized(game, c, on) {
   if (!!c.mobilized === on) return { ok: false, msg: on ? 'Already mobilized.' : 'Not mobilized.' };
   if (on) {
-    if (c.pc < MOBILIZE_PC) return { ok: false, msg: `Needs ${MOBILIZE_PC} political capital.` };
-    c.pc -= MOBILIZE_PC;
     c.mobilized = game.month + 1;
     adjust(c, { military: 6, workers: -5 });
     logNews(game, `${c.name} orders a general mobilization.`, 'war', [c.id]);

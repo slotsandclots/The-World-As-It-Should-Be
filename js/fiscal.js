@@ -257,13 +257,13 @@ function defaultOnDebt(game, c, haircut) {
 }
 
 // The player's choice in a debt crisis.
-const DEFAULT_PC = 15;
+// Defaulting costs no political capital (stage 5): it costs the bondholders, the banks, foreign
+// lenders' trust and a year of growth (defaultOnDebt). Kept at 0 for the dialogs that read it.
+const DEFAULT_PC = 0;
 function playerDefault(game) {
   const c = game.countries[game.player];
   const D = ensureDebt(c);
   if (debtTotal(D) - D.arrears <= 0) return { ok: false, msg: 'We owe nothing to default on.' };
-  if (c.pc < DEFAULT_PC) return { ok: false, msg: `Needs ${DEFAULT_PC} political capital.` };
-  c.pc -= DEFAULT_PC;
   const w = defaultOnDebt(game, c);
   return { ok: true, msg: `We default. ${fmtDebt(w)} of debt is written off. Bondholders are furious, and lenders will not trust us for years.` };
 }

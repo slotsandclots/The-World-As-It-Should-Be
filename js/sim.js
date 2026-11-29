@@ -1620,7 +1620,9 @@ function performDiplo(game, id, targetId) {
   return { ok: true, msg: a.run(game, c, t) };
 }
 
-const REGIME_PC = 50;
+// Remaking the state costs no political capital (stage 5): a failed attempt costs 20 stability and
+// 15 legitimacy and may topple the government, and the state cannot be remade again within five years.
+const REGIME_GAP = 60; // months
 
 function regimeMethod(from, to) {
   if (GOVS[from].elections === 'free' && GOVS[to].elections !== 'free') return to === 'absMonarchy' ? 'Crown yourself' : 'Self-coup';
@@ -1640,7 +1642,7 @@ function regimeOptions(game, c) {
   return GOV_ORDER.filter(k => k !== c.gov).map(k => {
     let reason = null;
     if (c.stability < 30) reason = 'Stability must be at least 30.';
-    else if (c.pc < REGIME_PC) reason = `Needs ${REGIME_PC} political capital.`;
+    else if (c.lastRegimeTry != null && game.month - c.lastRegimeTry < REGIME_GAP) reason = `The last attempt to remake the state was less than five years ago.`;
     else if (isAtWar(game, c.id)) reason = 'Not while at war.';
     return { gov: k, method: regimeMethod(c.gov, k), chance: regimeChance(c, k), reason };
   });
@@ -1650,7 +1652,7 @@ function attemptRegimeChange(game, to) {
   const c = game.countries[game.player];
   const opt = regimeOptions(game, c).find(o => o.gov === to);
   if (!opt || opt.reason) return { ok: false, msg: opt ? opt.reason : 'Invalid.' };
-  c.pc -= REGIME_PC;
+  c.lastRegimeTry = game.month;
   if (game.rng.chance(opt.chance)) {
     const wasFree = free(c);
     changeGovernment(game, c, to, 'reform', { keepLeader: true });
