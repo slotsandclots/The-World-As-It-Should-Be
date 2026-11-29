@@ -212,8 +212,41 @@ const WORLD_MODELS = {
       [36, -2], [-6, 13], [103, 47], [88, 24], [95, 20], [174, -41], [47, -19], [-66, 8], [17, -12], [-85, 14],
     ],
   },
+  earthCountries: {
+    name: 'Earth: Real Countries', desc: 'Earth, with nations founded at the centers of real countries and named after them (country data from Google).', aspect: 2.65,
+    tileScale: 1.5, minIsland: 8, provinceSize: 60, countries: 30,
+    build(ctx) { return buildEarth(ctx); },
+    realCountries: true,
+  },
 };
-const WORLD_MODEL_ORDER = ['continents', 'pangaea', 'archipelago', 'twin', 'inlandSea', 'shattered', 'earth', 'earthRegions'];
+const WORLD_MODEL_ORDER = ['continents', 'pangaea', 'archipelago', 'twin', 'inlandSea', 'shattered', 'earth', 'earthRegions', 'earthCountries'];
+
+// Real countries to found, most prominent first (codes into REAL_COUNTRIES), with demonyms
+// where the generic adjective rule would go wrong. Neighbors too close to share a map get skipped.
+const REAL_COUNTRY_ORDER = [
+  'US', 'CN', 'RU', 'IN', 'BR', 'DE', 'GB', 'FR', 'JP', 'CA', 'AU', 'MX', 'ID', 'TR', 'IR', 'SA', 'EG', 'NG', 'AR', 'ZA',
+  'IT', 'ES', 'PL', 'UA', 'KZ', 'PK', 'TH', 'VN', 'KR', 'ET', 'CD', 'DZ', 'CO', 'PE', 'CL', 'VE', 'MN', 'SE', 'IQ', 'AF',
+  'MA', 'LY', 'SD', 'KE', 'AO', 'TZ', 'MM', 'PH', 'NZ', 'MG', 'BD', 'ML', 'NE', 'TD', 'BO', 'NO', 'FI', 'RO', 'MZ', 'ZM',
+];
+const REAL_DEMONYMS = {
+  US: 'American', CN: 'Chinese', DE: 'German', GB: 'British', FR: 'French', JP: 'Japanese', MX: 'Mexican', ID: 'Indonesian',
+  TR: 'Turkish', IR: 'Iranian', SA: 'Saudi', EG: 'Egyptian', NG: 'Nigerian', AR: 'Argentine', ZA: 'South African', IT: 'Italian',
+  ES: 'Spanish', PL: 'Polish', UA: 'Ukrainian', KZ: 'Kazakh', PK: 'Pakistani', TH: 'Thai', VN: 'Vietnamese', KR: 'Korean',
+  CD: 'Congolese', CO: 'Colombian', PE: 'Peruvian', CL: 'Chilean', VE: 'Venezuelan', MN: 'Mongolian', SE: 'Swedish', IQ: 'Iraqi',
+  AF: 'Afghan', MA: 'Moroccan', LY: 'Libyan', SD: 'Sudanese', KE: 'Kenyan', AO: 'Angolan', TZ: 'Tanzanian', MM: 'Burmese',
+  PH: 'Filipino', NZ: 'New Zealand', MG: 'Malagasy', BD: 'Bangladeshi', ML: 'Malian', NE: 'Nigerien', TD: 'Chadian',
+  BO: 'Bolivian', NO: 'Norwegian', FI: 'Finnish', RO: 'Romanian', MZ: 'Mozambican', ZM: 'Zambian', CA: 'Canadian', BR: 'Brazilian',
+  RU: 'Russian', IN: 'Indian', AU: 'Australian', ET: 'Ethiopian', DZ: 'Algerian',
+};
+// Google's names carry bracketed alternates ("Myanmar [Burma]"); use short in-game names.
+const REAL_SHORT_NAMES = { CD: 'DR Congo', CG: 'Republic of the Congo', MK: 'North Macedonia' };
+function realCountrySeeds() {
+  return REAL_COUNTRY_ORDER.filter(k => REAL_COUNTRIES[k]).map(k => {
+    const lat = REAL_COUNTRIES[k][0], lon = REAL_COUNTRIES[k][1];
+    const name = REAL_SHORT_NAMES[k] || REAL_COUNTRIES[k][2].replace(/ \[.*\]$/, '');
+    return [lon, lat, k, name, REAL_DEMONYMS[k] || adjectiveOf(name)];
+  });
+}
 
 // ------------------------------------------------------------------ Earth
 
@@ -493,19 +526,24 @@ function generateWorld(seed, opts) {
   // ---- 5. Nations: spread-out capitals, then grow outward over province adjacency.
   const nCountries = clamp(opts.countries || 14, 2, Math.max(2, Math.floor(nProv / 3)));
   const caps = [];
-  if (model.regionSeeds) {
-    // Seed nations at real-world regional centers, in priority order.
+  const realOf = new Map(); // capital province -> real country it was founded for
+  const seedList = model.realCountries ? realCountrySeeds() : model.regionSeeds;
+  if (seedList) {
+    // Seed nations at real-world centers, in priority order.
     const V = EARTH_VIEW;
-    for (const [lon, lat] of model.regionSeeds) {
+    for (const [lon, lat, code, name, adj] of seedList) {
       if (caps.length >= nCountries) break;
       const x = ((lon - V.lon0 + 720) % 360) / 360 * W, y = (V.latTop - lat) / V.latSpan * H;
       let best = -1, bd = Infinity;
       for (const P of provinces) {
-        if (caps.includes(P.id)) continue;
+        // Real countries only take their own nearest province: if a bigger neighbor holds it, skip.
+        if (!code && caps.includes(P.id)) continue;
         const d = Math.hypot(P.lx - x, P.ly - y);
         if (d < bd) { bd = d; best = P.id; }
       }
-      if (best >= 0 && bd < 12) caps.push(best);
+      if (best < 0 || bd >= 12 || caps.includes(best)) continue;
+      caps.push(best);
+      if (code) realOf.set(best, { code, name, adj });
     }
   }
   if (!caps.length) caps.push(rng.weighted(provinces, P => P.tiles * (provCompSize[P.id] > 300 ? 1 : 0.2)).id);
@@ -525,7 +563,7 @@ function generateWorld(seed, opts) {
     caps.push(best);
   }
 
-  const rates = caps.map(() => (model.regionSeeds ? rng.range(0.85, 1.15) : rng.range(0.5, 1.7)));
+  const rates = caps.map(() => (seedList ?rng.range(0.85, 1.15) : rng.range(0.5, 1.7)));
   const fronts = caps.map(c => [c]);
   caps.forEach((c, i) => { provinces[c].owner = i; });
   const active = () => fronts.map((f, i) => i).filter(i => fronts[i].length > 0);
@@ -556,12 +594,15 @@ function generateWorld(seed, opts) {
   const usedCountry = new Set();
   const hueBase = rng.range(0, 360);
   const countrySeeds = caps.map((cap, i) => {
-    let name;
-    do { name = makeCountryName(rng); } while (usedCountry.has(name));
+    const real = realOf.get(cap);
+    let name = real ? real.name : null;
+    while (!name || usedCountry.has(name)) name = makeCountryName(rng);
     usedCountry.add(name);
     const hue = (hueBase + i * 137.508 + rng.range(-12, 12)) % 360;
     const rgb = hslToRgb(hue, rng.range(42, 62), rng.range(50, 62));
-    return { name, adj: adjectiveOf(name), rgb, color: rgbToHex(rgb), capital: cap };
+    const seed = { name, adj: real ? real.adj : adjectiveOf(name), rgb, color: rgbToHex(rgb), capital: cap };
+    if (real) seed.iso = real.code;
+    return seed;
   });
 
   return { seed: String(seed), model: modelId, W, H, height, land, provOf, provinces, seaLinks, countrySeeds };
