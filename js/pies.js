@@ -103,4 +103,15 @@ function pieTrade(game, c) {
   return pieOf('Trade by partner', 'trade', rows, T.out + T.in);
 }
 
+// One good: who we buy it from, or sell it to (tradeflows.js, goodPartners). side: 'buy' or 'sell'.
+function pieGoodTrade(game, c, gi, side) {
+  if (typeof goodPartners !== 'function' || !GOOD_KEYS[gi]) return null;
+  const gp = goodPartners(game, c.id, gi), list = side === 'buy' ? gp.buy : gp.sell;
+  if (!list.length) return null;
+  const name = GOODS[GOOD_KEYS[gi]].name;
+  return pieOf(side === 'buy' ? `We buy ${name.toLowerCase()} from` : `We sell ${name.toLowerCase()} to`, 'trade',
+    list.map(([id, v, s]) => ({ key: 'n' + id, label: game.countries[id] ? game.countries[id].name : 'Abroad', value: v, detail: `${Math.round(s * 100)}% of our ${side === 'buy' ? 'imports' : 'exports'} of ${name.toLowerCase()} (12-month average).` })),
+    side === 'buy' ? gp.buyTotal : gp.sellTotal);
+}
+
 const PIES = { clout: pieClout, seats: pieSeats, revenue: pieRevenue, spending: pieSpending, debt: pieDebt, output: pieOutput, pops: piePops, jobs: pieJobs, trade: pieTrade };
