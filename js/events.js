@@ -38,6 +38,16 @@ function minister(c, pred) { return POST_KEYS.map(p => c.cabinet[p]).filter(Bool
 function postOf(c, ch) { return POST_KEYS.find(p => c.cabinet[p] === ch) || null; }
 function charById(c, id) { return findCharacter(c, id); }
 
+// What protesting students ask for: the next step toward a free press, else the right to protest.
+function studentsDemand(c) {
+  const L = c.laws || {};
+  if (L.press === 'state') return { cat: 'press', opt: 'licensed', what: 'a licensed press instead of state media' };
+  if (L.press === 'licensed') return { cat: 'press', opt: 'free', what: 'a free press' };
+  if (L.assembly === 'banned') return { cat: 'assembly', opt: 'restricted', what: 'the right to meet' };
+  if (L.assembly === 'restricted') return { cat: 'assembly', opt: 'protected', what: 'the right to protest' };
+  return null;
+}
+
 // The minister the press catches: a corrupt one if there is one, else the least loyal.
 function scandalMinister(c) {
   const all = POST_KEYS.map(p => c.cabinet[p]).filter(Boolean);
@@ -132,12 +142,19 @@ const EVENTS = [
   },
   {
     id: 'students', kind: 'expression', title: 'Student Protests', weight: 1,
-    cond: (game, c) => c.factions.intelligentsia < 45 || c.freedom < 40,
-    text: (game, c) => `Thousands of students have occupied the main square of ${capitalName(game, c)}, demanding free speech and an end to censorship.`,
+    // A censored press, an alienated intelligentsia or a growing, angry liberal movement brings the students out.
+    cond: (game, c) => c.factions.intelligentsia < 45 || c.freedom < 40 || (!!c.movements && !!c.movements.liberal && c.movements.liberal.support > 12 && c.movements.liberal.radicalism > 45),
+    text: (game, c) => `Thousands of students have occupied the main square of ${capitalName(game, c)}, demanding ${studentsDemand(c) ? `${studentsDemand(c).what} and an end to censorship` : 'free speech and an end to censorship'}.`,
     options: [
-      { label: 'Allow the protests', fx: { freedom: 4, intelligentsia: 8, approval: -3, unrest: 5 } },
-      { label: 'Disperse them', fx: { intelligentsia: -15, unrest: -8, freedom: -5 } },
-      { label: 'Promise reforms', fx: { pc: -15, intelligentsia: 10, unrest: -5, auth: -0.02 } },
+      // Heard, the liberal movement grows but calms down (movements.js).
+      { label: 'Allow the protests', fx: { intelligentsia: 5, unrest: 3 }, ai: (game, c) => 0.4 + Math.max(0, -c.ideo.auth) * 1.2 + (GOVS[c.gov].elections === 'free' ? 0.4 : 0),
+        run: (game, c) => { const L = c.movements && c.movements.liberal; if (L) { L.support = clamp(L.support + 3, 0, 100); L.radicalism = clamp(L.radicalism - 8, 0, 100); } return 'The liberal movement grows, and its mood cools.'; } },
+      // Clubbed off the square, the movement shrinks a little and radicalizes.
+      { label: 'Disperse them', fx: { intelligentsia: -10, unrest: -6, freedom: -3 }, ai: (game, c) => 0.3 + Math.max(0, c.ideo.auth) * 1.4,
+        run: (game, c) => { const L = c.movements && c.movements.liberal; if (L) { L.support = clamp(L.support - 1, 0, 100); L.radicalism = clamp(L.radicalism + 12, 0, 100); } return 'The square is cleared. The liberal movement grows more radical.'; } },
+      // A bill to loosen the press or assembly law goes to parliament, as any reform does (laws.js).
+      { label: 'Promise reforms', fx: { pc: -15, intelligentsia: 6, unrest: -4 }, cond: (game, c) => !c.reform && !!studentsDemand(c), ai: (game, c) => 0.3 + Math.max(0, -c.ideo.auth) + Math.max(0, -c.ideo.econ) * 0.3,
+        run: (game, c) => { const d = studentsDemand(c); if (!d) return ''; const r = proposeLaw(game, c, d.cat, d.opt, true); return r.ok ? `A bill for "${LAW_CATS[d.cat].opts[d.opt].name}" goes before ${GOVS[c.gov].elections === 'free' ? 'parliament' : 'the government'}.` : ''; } },
     ],
   },
   {
