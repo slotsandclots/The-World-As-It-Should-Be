@@ -1460,7 +1460,7 @@ test('a sovereign debt crisis is a political choice: cut, print or default', () 
     for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
     const c = g.countries[0], D = ensureDebt(c);
     let asked = false;
-    for (let i = 0; i < 24 && !(D.crisis > 0); i++) { c.treasury = -(c.gdpNom || c.gdp) * 1.6; D.trust = 0; c.policy.tax = 0.05; tick(g); asked = asked || g.pending.some(p => p.type === 'debtCrisis'); g.pending.length = 0; }
+    for (let i = 0; i < 24 && !(D.crisis > 0); i++) { c.treasury = -(c.gdpNom || c.gdp) * 1.2; D.trust = 0; c.policy.tax = 0.05; tick(g); asked = asked || g.pending.some(p => p.type === 'debtCrisis'); g.pending.length = 0; }
     if (!(D.crisis > 0)) return { crisis: false };
     if (!(D.savers + D.banks > 0)) { D.savers = (c.gdpNom || c.gdp) * 0.3; D.banks = (c.gdpNom || c.gdp) * 0.2; }
     c.pc = 50;
