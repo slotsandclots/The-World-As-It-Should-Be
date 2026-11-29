@@ -740,7 +740,7 @@ Object.assign(UI, {
     const body = W.groups.length ? W.groups.filter(x => x.shift > 0).map(row).join('') + W.groups.filter(x => x.shift <= 0).map(row).join('')
       : '<div class="small muted">No interest group reacts to this directly. It reaches them later, through prices, jobs and living standards.</div>';
     return `${head} <span class="muted" title="Changes since the 1st of this month: ${esc(what)}. The support meter once loyalties settle on their new targets, through the power base and the interest groups weighted by clout.">· support in time ${sgn(W.support)}</span></div>
-      <div class="small muted">${what}. Loyalty does not jump: it drifts toward its new target over the months. Growth, jobs and living standards then move it further.</div>${body}
+      <div class="small muted">${what}. Loyalty does not jump: it drifts toward its new target over the months. Growth, jobs and living standards then move it further.</div>${body}${this.classIncomeHtml(c, g, from)}
       <div style="margin-top:6px"><button class="small" data-act="policyreset">Put the sliders back</button></div>`;
   },
 
@@ -763,6 +763,14 @@ Object.assign(UI, {
     if (W.credit > 0) rows += row(W.creditChange < 0, 'Borrowers', `firms' and households' bank debts of ${fmtMoney(W.credit)} ${W.creditChange < 0 ? 'shrink' : 'grow'} by ${money(W.creditChange)} in today's money`);
     return `${head} <span class="muted" title="${esc(tip)}">· ${from.toFixed(0)} → ${to.toFixed(0)}%/yr: prices rise about ${Math.abs(d).toFixed(1)} points ${d >= 0 ? 'faster' : 'slower'} over the next year</span></div>
       <div class="small muted">No interest group reacts to the slider itself. ${up ? 'Inflation' : 'Tighter money'} reaches them through prices, savings, pay and debts:</div>${rows}`;
+  },
+
+  // Who pays: each class's take-home income at once, from the tax and welfare sliders (winners.js).
+  classIncomeHtml(c, g, from) {
+    const rows = classIncomeWinners(g, c, from, c.policy);
+    if (!rows.length) return '';
+    const cell = x => `<span class="${x.share > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: ${fmtPop(x.people)} people">${esc(x.name)} ${x.share > 0 ? '+' : '−'}${Math.abs(x.share * 100).toFixed(1)}%</span>`;
+    return `<div class="small" style="margin-top:4px" title="Take-home income at once: gross pay after tax, plus welfare (pensions and relief). Prices, jobs and wages respond later."><b>Take-home income at once:</b> ${rows.map(cell).join(' · ')}</div>`;
   },
 
   updatePolicyLabels() {
