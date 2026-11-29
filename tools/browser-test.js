@@ -52,6 +52,20 @@ const { chromium } = require('playwright');
   });
   if (pw.err || !/Business/.test(pw.text) || !/heading for/.test(pw.text)) errors.push('Who gains, who loses did not show the tax rise\'s stakes: ' + (pw.err || pw.text.slice(0, 160)));
   if (!pw.reset) errors.push('"Put the sliders back" did not restore the tax rate');
+  // Who gains, who loses from money growth: a printing government's slider shows savers, wage earners and debtors.
+  const mwin = await page.evaluate(() => {
+    const c = App.game.countries[App.game.player], law0 = c.laws.monetary, mg0 = c.policy.moneyGrowth;
+    c.laws.monetary = 'state'; UI.renderTab();
+    const el = document.querySelector('input[data-policy="moneyGrowth"]');
+    if (!el) { c.laws.monetary = law0; return { err: 'no money growth slider' }; }
+    const idle = (document.querySelector('#money-winners') || {}).textContent || '';
+    el.value = '25'; el.dispatchEvent(new Event('input', { bubbles: true }));
+    const text = (document.querySelector('#money-winners') || {}).textContent || '';
+    c.laws.monetary = law0; c.policy.moneyGrowth = mg0; UI.renderTab();
+    return { idle, text };
+  });
+  if (!mwin.err) console.log('Money growth card: ' + mwin.text.replace(/\s+/g, ' ').slice(0, 400));
+  if (mwin.err || !/heading for/.test(mwin.idle) || !/Savers/.test(mwin.text) || !/faster/.test(mwin.text)) errors.push('Who gains, who loses from money growth did not show: ' + (mwin.err || (mwin.idle + ' | ' + mwin.text).slice(0, 200)));
   // A banking crisis asks the player to choose: the dialog lists the three answers with their costs and stakes.
   const br = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player]; ensureCredit(c); c.laws.banking = 'regulated'; c.pc = 50;

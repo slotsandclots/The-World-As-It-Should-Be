@@ -1432,6 +1432,32 @@ test('AI nations face the everyday events too, and decide by their politics', ()
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
 });
 
+test('money growth: who gains, who loses from inflation, as the money system really plays it', () => {
+  const r = run(`(() => {
+    const g = createGame('mw', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    g.countries[0].laws.monetary = 'state';
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const saved = serializeGame(g), out = {};
+    for (const mg of [4, 20]) {
+      const h = deserializeGame(saved), c = h.countries[0]; c.policy.moneyGrowth = mg; c.policy.monetize = false;
+      const P = moneyProjection(c, mg), pl0 = c.econ.pl, w0 = c.econ.wIdx / c.econ.pl;
+      for (let i = 0; i < 12; i++) { tick(h); h.pending.length = 0; c.laws.monetary = 'state'; }
+      out[mg] = { P, prices: c.econ.pl / pl0 - 1, rw: (c.econ.wIdx / c.econ.pl) / w0 - 1 };
+    }
+    const c = g.countries[0], W = moneyWinners(g, c, 4, 20), same = moneyWinners(g, c, 4, 4);
+    return { out, W: { lost: W.classes.reduce((s, x) => s + x.change, 0), wages: W.wages, credit: W.credit, creditChange: W.creditChange }, same: same.classes.every(x => x.change === 0) };
+  })()`);
+  const dP = r.out[20].P.prices - r.out[4].P.prices, dR = r.out[20].prices - r.out[4].prices;
+  const wP = r.out[20].P.realWage - r.out[4].P.realWage, wR = r.out[20].rw - r.out[4].rw;
+  // The card shows the difference between two settings: it should match what a year of the game does.
+  assert(dP > 0.05 && Math.abs(dP - dR) < 0.3 * Math.abs(dR), `projected extra price rise ${dP.toFixed(3)} vs played ${dR.toFixed(3)}`);
+  assert(wP < 0 && Math.abs(wP - wR) < 0.4 * Math.abs(wR) + 0.005, `projected real-wage change ${wP.toFixed(3)} vs played ${wR.toFixed(3)}`);
+  assert(r.W.lost < 0 && r.W.wages < 0, 'faster money growth should cost savers and wage earners: ' + JSON.stringify(r.W));
+  assert(r.W.credit <= 0 || r.W.creditChange < 0, 'and lighten borrowers\' debts: ' + JSON.stringify(r.W));
+  assert(r.same, 'no change, no winners or losers');
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
