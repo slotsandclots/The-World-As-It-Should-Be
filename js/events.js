@@ -38,6 +38,45 @@ function minister(c, pred) { return POST_KEYS.map(p => c.cabinet[p]).filter(Bool
 function postOf(c, ch) { return POST_KEYS.find(p => c.cabinet[p] === ch) || null; }
 function charById(c, id) { return findCharacter(c, id); }
 
+// The minister the press catches: a corrupt one if there is one, else the least loyal.
+function scandalMinister(c) {
+  const all = POST_KEYS.map(p => c.cabinet[p]).filter(Boolean);
+  if (!all.length) return null;
+  return all.find(m => m.traits && m.traits.includes('corrupt')) || all.slice().sort((a, b) => (a.loyalty || 50) - (b.loyalty || 50))[0];
+}
+
+// A flood in one of the nation's provinces (the most populous of a few drawn at random): a share of
+// its homes and some of its businesses are destroyed. Returns the event's context.
+const FLOOD = { HOMES: 0.12, CLOSE: 0.15 };
+function floodProvince(game, c) {
+  const ps = provincesOf(game, c.id);
+  if (!ps.length) return {};
+  const picks = [game.rng.pick(ps), game.rng.pick(ps), game.rng.pick(ps)];
+  const p = picks.sort((a, b) => (b.pop || 0) - (a.pop || 0))[0];
+  const lost = Math.max(0, (p.housing || 0) * FLOOD.HOMES);
+  if (p.housing != null) p.housing = Math.max(1, p.housing - lost);
+  let closed = 0;
+  for (const b of p.buildings || []) if (b.level > 0 && game.rng.chance(FLOOD.CLOSE)) { b.level--; closed++; }
+  return { prov: p.id, lost, homeless: lost, closed, cost: floodRebuildCost(c, lost) };
+}
+// What rebuilding the lost homes costs the treasury ($B): society.js's price of a home.
+function floodRebuildCost(c, lost) {
+  const E = c.econ;
+  if (!E || !(lost > 0)) return 0;
+  const unitCost = (E.gdpRealM || E.gdpM || 0) / Math.max(1, c.pop) * 4;
+  return lost * unitCost / 1e6 * (E.pl || 1);
+}
+function rebuildAfterFlood(game, c, ctx) {
+  const p = ctx.prov != null ? game.world.provinces[ctx.prov] : null;
+  if (!p || p.owner !== c.id || !(ctx.lost > 0)) return '';
+  const cost = floodRebuildCost(c, ctx.lost);
+  c.treasury -= cost;
+  p.housing = (p.housing || 1) + ctx.lost;
+  // The money goes to builders, as housing construction does (economy.js reads it).
+  if (c.econ) c.econ.housingSpend = (c.econ.housingSpend || 0) + rateOf(toEcon(c, cost));
+  return `The state rebuilds the lost homes for ${moneyText(cost)}.`;
+}
+
 const EVENTS = [
   {
     id: 'strike', kind: 'expression', title: 'General Strike', weight: 1.2,
@@ -67,17 +106,19 @@ const EVENTS = [
   },
   {
     id: 'scandal', kind: 'expression', title: 'Ministry Scandal', weight: 1,
-    cond: (game, c) => c.corruption > 25,
-    text: () => 'Journalists have uncovered a minister siphoning state funds into foreign bank accounts. The story is spreading fast.',
+    // A corrupt state with a minister to catch: the press goes after the worst of them.
+    cond: (game, c) => c.corruption > 25 && !!scandalMinister(c),
+    setup: (game, c) => ({ min: scandalMinister(c).id }),
+    speaker: (game, c, ctx) => charById(c, ctx.min),
+    text: (game, c, ctx) => { const m = charById(c, ctx.min); const post = m && postOf(c, m); return `Journalists have uncovered ${m ? `${m.name}, our ${post ? CABINET_POSTS[post].name : 'minister'},` : 'a minister'} siphoning state funds into foreign bank accounts. The story is spreading fast.`; },
     options: [
-      { label: 'Fire the minister', fx: { pc: -10, corruption: -6, approval: 2 } },
-      {
-        label: 'Cover it up', fx: { corruption: 4 },
-        run: (game, c) => {
-          if (game.rng.chance(0.4)) { adjust(c, { approval: -10, legitimacy: -10 }); return 'The cover-up unravels! Approval −10, legitimacy −10.'; }
-          return 'The story quietly dies.';
-        },
-      },
+      // The minister goes: the post falls vacant and their faction resents it.
+      { label: 'Fire the minister', fx: { pc: -10, corruption: -6, approval: 2 },
+        run: (game, c, ctx) => { const m = charById(c, ctx.min); const post = m && postOf(c, m); if (post) c.cabinet[post] = null; if (m && m.faction && c.factions[m.faction] != null) c.factions[m.faction] = clamp(c.factions[m.faction] - 5, 0, 100); return post ? 'The post is now vacant.' : ''; } },
+      // The minister stays and owes you; whether the story breaks depends on how free the press is.
+      { label: 'Cover it up', fx: { corruption: 4 },
+        run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) m.favor = (m.favor || 0) + 10; return free(c) ? 'The papers keep digging.' : 'The censors kill the story, for now.'; },
+        next: (game, c) => (game.rng.chance(clamp(c.freedom / 100, 0.1, 0.9)) ? { id: 'scandalBreaks', delay: game.rng.int(2, 6) } : null) },
     ],
   },
   {
@@ -111,19 +152,25 @@ const EVENTS = [
   },
   {
     id: 'disaster', kind: 'shock', title: 'Natural Disaster', weight: 0.7,
-    cond: () => true,
-    text: (game, c) => `Devastating floods have swept through ${randomProvince(game, c)}. Tens of thousands are homeless.`,
+    cond: (game, c) => provincesOf(game, c.id).length > 0,
+    // The flood itself: homes and some businesses in one province are gone before the government answers.
+    setup: (game, c) => floodProvince(game, c),
+    text: (game, c, ctx) => { const p = ctx.prov != null ? game.world.provinces[ctx.prov] : null; return `Devastating floods have swept through ${p ? p.name : randomProvince(game, c)}. ${ctx.homeless ? `${ctx.homeless >= 1e6 ? (ctx.homeless / 1e6).toFixed(1) + ' million' : ctx.homeless >= 1e3 ? Math.round(ctx.homeless / 1e3) + ' thousand' : Math.round(ctx.homeless)} people have lost their homes` : 'Tens of thousands are homeless'}${ctx.closed ? `, and ${ctx.closed} businesses are under water` : ''}. ${ctx.cost ? `Rebuilding the homes would cost ${moneyText(ctx.cost)}.` : ''}`; },
     options: [
-      { label: 'Full relief effort', fx: { money: -0.01, approval: 5, workers: 3 } },
-      { label: 'Minimal relief', fx: { approval: -8, workers: -6 } },
+      // The state rebuilds the lost homes at once: the treasury pays builders, and no one ends up in the slums.
+      { label: 'Full relief effort', fx: { approval: 3, workers: 2 }, ai: (game, c) => 0.6 + Math.max(0, -c.ideo.econ) + (GOVS[c.gov].elections === 'free' ? 0.4 : 0) - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp) - 0.8),
+        run: (game, c, ctx) => rebuildAfterFlood(game, c, ctx) },
+      // Families find shelter where they can: crowding and rents rise until builders catch up.
+      { label: 'Minimal relief', fx: { approval: -4, workers: -3 }, ai: (game, c) => 0.5 + Math.max(0, c.ideo.econ) + Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp) - 0.5),
+        run: () => 'The homeless crowd in with relatives and into the slums. Builders will take years to catch up.' },
       {
-        label: 'Blame foreign saboteurs', fx: { approval: 2, freedom: -2 },
+        label: 'Blame foreign saboteurs', fx: { approval: 2, freedom: -2 }, ai: (game, c) => Math.max(0, c.ideo.auth) * 0.5,
         run: (game, c) => {
           const ns = getNeighbors(game, c.id);
           if (!ns.length) return '';
           const n = game.countries[game.rng.pick(ns)];
           addRel(game, c.id, n.id, -20);
-          return `Relations with ${n.name} −20.`;
+          return `Relations with ${n.name} −20. The homeless are left to find shelter on their own.`;
         },
       },
     ],
@@ -154,7 +201,14 @@ const EVENTS = [
     speaker: (game, c) => c.leader,
     text: (game, c) => `Shots ring out at a parade in ${capitalName(game, c)}. ${leaderLine(c)} survives, shaken but unhurt. The nation holds its breath.`,
     options: [
-      { label: 'Declare martial law', fx: { unrest: -20, freedom: -12, military: 5, intelligentsia: -10 } },
+      // In a free nation, martial law is the state of emergency (freedom and legitimacy fall while it lasts,
+      // elections wait, and in ten months parliament asks whether to lift it). Elsewhere the police grow.
+      { label: 'Declare martial law', fx: { unrest: -12, military: 5, intelligentsia: -6 },
+        run: (game, c) => {
+          if (GOVS[c.gov].elections === 'free' && !c.emergency) { c.emergency = true; scheduleEvent(game, 'exception', 10, {}); return 'A state of emergency is declared. Elections are postponed.'; }
+          c.policy.police = clamp((c.policy.police || 0) + 1, POLICY_LIMITS.police.min, POLICY_LIMITS.police.max);
+          return 'Police and security spending rises by 1% of GDP.';
+        } },
       { label: 'Call for national unity', fx: { approval: 6, stability: 4 } },
     ],
   },
