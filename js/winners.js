@@ -169,16 +169,16 @@ const PRICE = {
 };
 
 // The policy changes a group could ask for: each spending line up, the tax and the tariff each way.
-function priceCandidates(c) {
-  const p = c.policy, out = [];
+function priceCandidates(c, more) {
+  const p = c.policy, out = [], m = more || 1;
   for (const k of SPEND_KEYS) {
-    const v = p[k] || 0, L = POLICY_LIMITS[k], to = Math.min(L.max, v + Math.max(PRICE.SPEND_MIN, v * PRICE.SPEND));
+    const v = p[k] || 0, L = POLICY_LIMITS[k], to = Math.min(L.max, v + m * Math.max(PRICE.SPEND_MIN, v * PRICE.SPEND));
     if (to > v + 1e-9) out.push({ key: k, from: v, to });
   }
   for (const [k, d] of [['tax', PRICE.TAX], ['tariff', PRICE.TARIFF]]) {
     const v = p[k] || 0, L = POLICY_LIMITS[k];
     for (const s of [-1, 1]) {
-      const to = clamp(v + s * d, L.min, L.max);
+      const to = clamp(v + s * d * m, L.min, L.max);
       if (Math.abs(to - v) > 1e-9) out.push({ key: k, from: v, to });
     }
   }
@@ -205,13 +205,14 @@ function interestPrices(game, c, f) {
     out.push({ kind: 'law', cat: d.cat, opt: d.opt, name: LAW_CATS[d.cat].opts[d.opt].name, support: lawSupport(game, c, d.cat, d.opt),
       gain: mine ? mine.later - mine.now : 0, onPass: mine ? mine.delta : 0, others: W.groups.filter(x => x.key !== f), meter: W.support, blocked });
   }
-  // Their policy: the change that lifts their loyalty target most.
-  const A = interestTargets(game, c, c.policy).target;
+  // Their policy: the change that lifts their loyalty target most. A group betrayed by a broken
+  // promise asks for more: a bigger change, and only one that lifts its target further.
+  const A = interestTargets(game, c, c.policy).target, distrust = distrustOf(game, c, f);
   let best = null;
-  for (const ch of priceCandidates(c)) {
+  for (const ch of priceCandidates(c, 1 + (PROMISE.DISTRUST - 1) * distrust)) {
     const to = Object.assign({}, c.policy, { [ch.key]: ch.to });
     const B = interestTargets(game, c, to).target, shift = B[f] - A[f];
-    if (shift >= PRICE.MIN_SHIFT && (!best || shift > best.shift)) best = Object.assign({}, ch, { shift, B });
+    if (shift >= PRICE.MIN_SHIFT * (1 + (PROMISE.DISTRUST - 1) * distrust) && (!best || shift > best.shift)) best = Object.assign({}, ch, { shift, B });
   }
   if (best) {
     const now = c.factions[f], others = [];
@@ -221,7 +222,7 @@ function interestPrices(game, c, f) {
       if (Math.abs(s) >= 0.05) others.push({ key: g, name: FACTIONS[g].name, icon: FACTIONS[g].icon, shift: s, clout: clout[g] || 0 });
     }
     others.sort((a, b) => Math.abs(b.shift) * b.clout - Math.abs(a.shift) * a.clout);
-    out.push({ kind: 'policy', key: best.key, from: best.from, to: best.to, label: POLICY_LIMITS[best.key].label, shift: best.shift,
+    out.push({ kind: 'policy', distrust, key: best.key, from: best.from, to: best.to, label: POLICY_LIMITS[best.key].label, shift: best.shift,
       in6: (best.B[f] - now) * (1 - Math.pow(1 - WINNERS.DRIFT, 6)) - (A[f] - now) * (1 - Math.pow(1 - WINNERS.DRIFT, 6)),
       cost: priceCost(game, c, best), others, meter: winnersMeter(c, best.B, clout) - winnersMeter(c, A, clout) });
   }
