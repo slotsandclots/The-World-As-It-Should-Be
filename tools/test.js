@@ -383,8 +383,10 @@ test('characters have goals, memories and opinions that change what they do', ()
 test('money: central banks hit their target, printing inflates and erodes debt, wages lag', () => {
   const r = run(`(() => { const g = createGame('money1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
-    for (let i = 0; i < 180; i++) { c.laws.monetary = 'centralBank'; tick(g); g.pending.length = 0; }
-    const cb = inflationYoY(c);
+    // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
+    let cbSum = 0, cbN = 0;
+    for (let i = 0; i < 180; i++) { c.laws.monetary = 'centralBank'; tick(g); g.pending.length = 0; if (i >= 119 && (i + 1) % 12 === 0) { cbSum += inflationYoY(c); cbN++; } }
+    const cb = cbSum / cbN;
     // Switch to printing money and run a deficit.
     c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; c.treasury = -c.gdpNom * 0.8;
     const debt0 = -c.treasury / c.gdpNom, pl0 = c.econ.pl;
@@ -392,7 +394,7 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     const debt1 = -c.treasury / c.gdpNom, hot = inflationYoY(c);
     const h = deserializeGame(serializeGame(g));
     return { cb, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
-  assert(r.cb > -0.06 && r.cb < 0.08, 'central bank inflation off target: ' + r.cb);
+  assert(r.cb > -0.02 && r.cb < 0.06, 'central bank inflation off target (average of years 10–15): ' + r.cb);
   assert(r.hot > 0.15 && r.priceRise > 1.5, 'printing did not inflate: ' + r.hot);
   assert(r.debt1 < r.debt0, 'inflation should erode the debt ratio');
   assert(r.minWage < 0.97, 'real wages should lag rising prices');
@@ -689,12 +691,16 @@ test('a lost war leaves a wound: revanchism, the stab-in-the-back myth, a demago
     // Force the conditions for a demagogue and wait for one to rise.
     if (GOVS[L.gov].party !== 'multi') changeGovernment(g, L, 'democracy', 'reform', { keepLeader: true });
     L.revanchism = Math.max(L.revanchism, 0.5); L.movements.nationalist.support = 12;
+    // The story starts with the nationalists in opposition: if they already govern, another party takes over first.
+    if (L.rulingParty === 'nat') { const other = L.parties.find(p => p.id !== 'nat'); if (other) setRulingParty(g, L, other.id); }
     let dem = null; for (let i = 0; i < 400 && !dem; i++) { tickDemagogue(g, L); dem = demagogueOf(L); }
     const nat = L.parties.find(p => p.id === 'nat');
+    // A demagogue who rose while the nationalists governed leads the movement, not the party: put them at its head.
+    if (dem && nat && nat.leader !== dem && L.leader !== dem) { nat.leader = dem; dem.party = 'nat'; }
     // The demagogue's party takes power, and asks for rule by decree.
     let fascist = false;
     if (dem && nat) {
-      if (L.rulingParty !== 'nat') setRulingParty(g, L, 'nat'); // it may already have won on its own
+      if (L.rulingParty !== 'nat') setRulingParty(g, L, 'nat'); // it may already have won on its own, under the demagogue
       const isDem = !!L.leader.demagogue;
       tickDemagogue(g, L);
       const ev = eventById('enablingAct');
@@ -1309,9 +1315,55 @@ test('events audit: every event declares its kind, every option plays, and the s
   const kinds = run('Object.keys(EVENT_KINDS)');
   for (const r of rows) assert(kinds.includes(r.kind), `event ${r.id} has no known kind (${r.kind})`);
   for (const r of rows) for (const o of r.opts) assert(!o.error, `${r.id} / ${o.label} threw: ${o.error}`);
-  // The audit's starting point (November 2026): 53 of 91 options change something real. The events
-  // audit raises this; a new event should not lower it.
-  assert(S.realShare >= 0.58, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 58%)`);
+  // The audit's starting point (November 2026) was 53 of 91 options changing something real in one
+  // world; played in three worlds, with the General Strike rebuilt, it is 56–57 (options with chance
+  // outcomes can go either way as the worlds change), so the floor keeps a margin of one or two. The events audit raises this; a new event should not lower it.
+  assert(S.realShare >= 55 / 91 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 55 of 91)`);
+});
+
+test('the general strike acts on wages and savings, not on the treasury', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const play = i => {
+      const g = createGame('strike-test', { size: 'small', countries: 8 }); setPlayer(g, 0);
+      for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+      const c = g.countries[0], E = c.econ;
+      const savings = () => provincesOf(g, 0).reduce((s, p) => s + ((p.wealth && p.wealth.workers) || 0) * ((p.pops && p.pops.workers) || 0), 0);
+      const b = { w: E.wIdx, t: c.treasury, s: savings(), rad: c.movements.labor.radicalism };
+      resolveEvent(g, { id: 'strike', ctx: {} }, i);
+      return { w: E.wIdx / b.w, t: c.treasury - b.t, s: savings() / b.s, rad: c.movements.labor.radicalism - b.rad };
+    };
+    return [play(0), play(1), play(2)];
+  })()`);
+  assert(Math.abs(r[0].w - 1.04) < 1e-9 && r[0].t === 0, 'raising wages should raise pay 4% and cost the treasury nothing: ' + JSON.stringify(r[0]));
+  assert(r[1].w === 1 && r[1].rad > 0, 'breaking the strike should raise no pay and radicalize the labour movement: ' + JSON.stringify(r[1]));
+  assert(Math.abs(r[2].w - 1.02) < 1e-9 && r[2].s < 1, 'waiting it out should cost the strikers savings and end in a 2% raise: ' + JSON.stringify(r[2]));
+});
+
+test('AI nations face the everyday events too, and decide by their politics', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-events', { size: 'small', countries: 12 });
+    const seen = {}, strike = { left: {}, right: {} }, keep = resolveEventFor;
+    resolveEventFor = (game, c, ev, i, ctx) => {
+      seen[ev.id] = (seen[ev.id] || 0) + 1;
+      if (ev.id === 'strike') { const side = c.ideo.econ < -0.2 ? 'left' : c.ideo.econ > 0.2 ? 'right' : null; if (side) strike[side][i] = (strike[side][i] || 0) + 1; }
+      return keep(game, c, ev, i, ctx);
+    };
+    for (let m = 0; m < 360; m++) { tick(g); g.pending.length = 0; }
+    resolveEventFor = keep;
+    // How strike options weigh for a left-wing union government and a right-wing authoritarian one.
+    const ev = eventById('strike'), c = g.countries.find(x => x.alive);
+    const weigh = (econ, auth, labor) => { const save = [c.ideo.econ, c.ideo.auth, c.laws.labor]; c.ideo.econ = econ; c.ideo.auth = auth; c.laws.labor = labor;
+      const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i)); [c.ideo.econ, c.ideo.auth, c.laws.labor] = save; return w; };
+    return { seen, flatOnly: AI_EVENTS.filter(id => ['scandal', 'students', 'assassination', 'royalWedding', 'boom', 'inflation', 'revival', 'agitation', 'march', 'techBreakthrough', 'disaster'].includes(id)),
+      left: weigh(-0.7, -0.3, 'unions'), right: weigh(0.6, 0.6, 'none'), bad: __sane(g) };
+  })()`);
+  const total = Object.values(r.seen).reduce((a, b) => a + b, 0);
+  assert(r.flatOnly.length === 0, 'AI nations should not get events whose options are only flat numbers: ' + r.flatOnly.join(', '));
+  for (const id of ['strike', 'ministerScandal', 'border', 'summit', 'petition']) assert(r.seen[id] > 0, `no AI nation faced ${id} in 30 years: ` + JSON.stringify(r.seen));
+  assert(total > 150 && total < 900, 'AI events should come about once a year per nation, plus the crises: ' + total);
+  assert(r.left[0] > r.left[1] && r.right[1] > r.right[0], 'the left raises wages, the authoritarian right breaks the strike: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
 });
 
 test('the campaign can be completed', () => {

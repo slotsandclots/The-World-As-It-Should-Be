@@ -16,11 +16,35 @@
 //   node tools/events-audit.js --json     the same as JSON (the test reads it)
 const { loadGame } = require('./load');
 
+// Some options have uncertain outcomes (a cover-up may unravel, a plotter may strike), and
+// which nation can face an event depends on the world, so each option is played in a few
+// worlds and counts as real if it changes something real in any of them.
+const WORLDS = ['events-audit-1', 'events-audit-2', 'events-audit-3'];
+
 function audit() {
+  const per = WORLDS.map(auditWorld);
+  return per[0].map((r, i) => {
+    const all = per.map(p => p[i]);
+    return Object.assign({}, r, {
+      condHeld: all.some(x => x.condHeld),
+      opts: r.opts.map((o, j) => {
+        // Worlds where the option is not on offer (its own condition fails) do not count.
+        const offered = all.map(x => x.opts[j]).filter(x => !x.na), os = offered.length ? offered : all.map(x => x.opts[j]);
+        const real = [...new Set(os.flatMap(x => x.real))], flat = [...new Set(os.flatMap(x => x.flat))];
+        const kind = real.length ? 'real' : os.some(x => x.kind === 'chain') ? 'chain' : 'flat';
+        // Errors count only where the event could really fire (its condition held there).
+        const live = all.map(x => (x.condHeld ? x.opts[j] : null)).filter(x => x && !x.na);
+        return { label: o.label, kind, real, flat, error: live.map(x => x.error).find(Boolean) || null };
+      }),
+    });
+  });
+}
+
+function auditWorld(seed) {
   const { run } = loadGame();
   return run(`(() => {
     const FLAT = new Set(['factions', 'approval', 'legitimacy', 'unrest', 'stability', 'freedom', 'corruption', 'pc', 'treasury', 'ideo', 'mods', 'relations']);
-    const base = createGame('events-audit', { size: 'small', countries: 12 });
+    const base = createGame(${JSON.stringify(seed)}, { size: 'small', countries: 12 });
     setPlayer(base, 0);
     for (let m = 0; m < 36; m++) { tick(base); base.pending.length = 0; }
     const saved = serializeGame(base);
@@ -60,6 +84,8 @@ function audit() {
         const c = g.countries[P.c.id];
         let ctx = genericCtx(g, c);
         try { if (ev.setup) ctx = Object.assign(ctx, ev.setup(g, c, ctx)); } catch (e) { /* keep the generic context */ }
+        let na = false;
+        try { na = !!(o.cond && !o.cond(g, c, ctx)); } catch (e) { na = true; }
         const before = JSON.parse(plain(c)), others = g.countries.map(o => plain(o.relations));
         const sched = (g.scheduled || []).length, flags = plain(g.flags || {}), gov = c.gov;
         let error = null;
@@ -70,7 +96,7 @@ function audit() {
         if (g.countries.some((o, j) => o.id !== c.id && plain(o.relations) !== others[j])) real.push('relations');
         else if (plain(before.relations) !== plain(after.relations)) real.push('relations');
         const chain = (g.scheduled || []).length > sched || plain(g.flags || {}) !== flags;
-        opts.push({ label: o.label, kind: real.length ? 'real' : chain ? 'chain' : 'flat', real, flat: changed.filter(k => FLAT.has(k) && k !== 'relations'), error });
+        opts.push({ label: o.label, kind: real.length ? 'real' : chain ? 'chain' : 'flat', real, flat: changed.filter(k => FLAT.has(k) && k !== 'relations'), error, na });
       });
       rows.push({ id: ev.id, title: ev.title, kind: ev.kind || null, triggered: !!ev.triggered, condHeld: P.cond, opts });
     }
