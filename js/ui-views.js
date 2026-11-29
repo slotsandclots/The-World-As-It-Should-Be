@@ -205,7 +205,7 @@ Object.assign(UI, {
     ensureLaws(c);
     const gv = GOVS[c.gov], P = LAW_PRESETS[c.gov], R = c.reform;
     const label = constitutionLabel(c);
-    let h = `<div class="card"><h3>${icon('politics', 16)} The Constitution</h3><p class="small" style="margin-top:0">${label !== gv.name ? `Our laws make us a <b>${esc(label)}</b>. ` : ''}${gv.elections === 'free' ? 'Bills need a majority in parliament.' : 'Reforms need the backing of the regime\'s power base.'} A bill costs ${LAW_PC} PC and takes months; opponents grow restless while it is debated. Laws that break with the regime's tradition (◇) carry their full effects.</p>`;
+    let h = `<div class="card"><h3>${icon('politics', 16)} The Constitution</h3><p class="small" style="margin-top:0">${label !== gv.name ? `Our laws make us a <b>${esc(label)}</b>. ` : ''}${gv.elections === 'free' ? 'Bills need a majority in parliament.' : 'Reforms need the backing of the regime\'s power base.'} A bill costs no political capital, only support, and takes months; opponents grow restless while it is debated. Laws that break with the regime's tradition (◇) carry their full effects.</p>`;
     if (R) {
       const O = LAW_CATS[R.cat].opts[R.opt], sup = R.support != null ? R.support : lawSupport(g, c, R.cat, R.opt);
       h += `<div class="alert info"><b>Bill under debate:</b> ${esc(LAW_CATS[R.cat].name)}: ${esc(O.name)}${bar('Progress', R.progress)}
@@ -223,7 +223,7 @@ Object.assign(UI, {
           const fx = Object.fromEntries(Object.entries(O.fx).map(([k, v]) => [k, v - (C.opts[cur].fx[k] || 0)]).concat(Object.entries(C.opts[cur].fx).filter(([k]) => !(k in O.fx)).map(([k, v]) => [k, -v])).filter(([k, v]) => v && !['growth', 'pc', 'army'].includes(k) && !FACTION_KEYS.includes(k)));
           h += `<div class="opt" style="margin:6px 0;cursor:default;border:1px solid var(--line);border-radius:5px;${pick.opt === opt ? 'border-color:var(--gold)' : ''}"><div class="lbl">${esc(O.name)}${opt === P[cat] ? ' <span class="ftag">tradition</span>' : ''}</div><div class="small muted">${esc(O.desc)}</div><div>${describeEffects(fx)}</div>${this.winnersHtml(c, g, cat, opt, clout)}
             <div class="small" style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><span>Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b></span>
-            <span><button class="primary" data-act="propose" data-cat="${cat}" data-opt="${opt}" ${R || c.pc < LAW_PC ? 'disabled' : ''}>Propose (${LAW_PC} PC)</button>
+            <span><button class="primary" data-act="propose" data-cat="${cat}" data-opt="${opt}" ${R ? 'disabled' : ''}>Propose</button>
             ${canReferendum(c) ? `<button data-act="referendum" data-cat="${cat}" data-opt="${opt}" ${c.pc < REFERENDUM_PC ? 'disabled' : ''} title="Put it to the people: decided at once by the public's views, class by class. Win: +5 legitimacy. Lose: −6 legitimacy, −3 approval.">Referendum (${REFERENDUM_PC} PC) · public ${pct(publicSupport(g, c, cat, opt))}</button>` : ''}</span></div></div>`;
         }
       }
@@ -514,7 +514,7 @@ Object.assign(UI, {
         ${ld ? `<div class="small">${esc(ld.name)}, ${ld.age} · <span class="${ld.stance === 'radical' ? 'bad' : 'good'}">${ld.stance}</span>${ld.traits.map(t => ` <span class="trait" title="${esc(TRAITS[t].desc || '')}">${TRAITS[t].name}</span>`).join('')}</div>` : ''}
         ${(() => { const k = MOVEMENT_KEYS.find(x => MOVEMENT_IG[x] === f); const m = k && c.movements && c.movements[k]; return m && m.support > 2 ? `<div class="small">Radical wing: <b>${MOVEMENTS[k].name}</b>, ${m.support.toFixed(0)}% of the people, radicalism <span class="${m.radicalism > 60 ? 'bad' : m.radicalism > 40 ? 'warn' : 'muted'}">${Math.round(m.radicalism)}</span></div>` : ''; })()}
         ${dem ? `<div class="small muted">Wants: <a href="#" data-act="lawpick" data-cat="${dem.cat}" data-opt="${dem.opt}">${esc(LAW_CATS[dem.cat].opts[dem.opt].name)}</a></div>` : ''}</div>
-        <div class="pact"><button data-act="appease" data-f="${f}" ${costOk(c, APPEASE_COST) ? 'disabled' : ''} title="Make concessions to the ${F.name}">Appease</button>
+        <div class="pact"><button data-act="price" data-f="${f}" title="What the ${F.name} want in return for their loyalty: their bill, or a change of policy">Hear their price</button><button data-act="appease" data-f="${f}" ${costOk(c, APPEASE_COST) ? 'disabled' : ''} title="Make concessions to the ${F.name}">Appease</button>
         ${ld ? Object.entries(IG_ACTIONS).map(([k, A]) => `<button data-act="ig" data-f="${f}" data-a="${k}" ${c.pc < A.pc ? 'disabled' : ''} title="${esc(A.desc)}">${A.name} (${A.pc})</button>`).join('') : ''}</div></div>`;
     }
     h += '</div>';

@@ -621,6 +621,7 @@ const UI = {
       case 'sort': this.worldSort = ds.k; this.renderTab(); return;
       case 'lawpick': this.lawPick = this.lawPick && this.lawPick.cat === ds.cat && !ds.opt ? null : { cat: ds.cat, opt: ds.opt }; if (this.tab !== 'politics') this.tab = 'politics'; this.renderTab(); return;
       case 'propose': { const r = proposeLaw(g, this.player(), ds.cat, ds.opt); this.track('law:' + ds.cat, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); if (r.ok) this.lawPick = null; App.afterAction(); return; }
+      case 'price': this.priceDialog(ds.f); return;
       case 'ig': { const r = igAction(g, ds.f, ds.a); this.track('ig:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'referendum': { const r = holdReferendum(g, this.player(), ds.cat, ds.opt); this.track('referendum', r.ok); this.toast(r.msg, r.ok && r.passed ? 'good' : 'bad'); if (r.ok) this.lawPick = null; App.afterAction(); return; }
       case 'press': { const r = pressAction(g, +ds.i, ds.a); this.track('press:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }

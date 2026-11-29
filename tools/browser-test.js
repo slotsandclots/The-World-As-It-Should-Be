@@ -162,6 +162,13 @@ const { chromium } = require('playwright');
   await page.click('#tabs [data-tab="politics"]');
   if (!(await page.$('#tab-body .pie[data-pie="clout"]'))) errors.push('The Politics tab should show interest groups by clout');
   await page.hover('[data-tip="revanchism"]');
+  // Hear an interest group's price: the dialog names their bill or policy, with no political capital.
+  await page.click('[data-act="price"] >> nth=0');
+  const priceText = await page.$eval('.backdrop:last-child .modal', el => el.textContent).catch(() => '');
+  if (!/The Price of the/.test(priceText) || !/(Put their bill forward|Their policy|ask nothing)/.test(priceText)) errors.push('The "Hear their price" dialog did not show a price: ' + priceText.slice(0, 200));
+  if (/Propose \(/.test(await page.$eval('#tab-body', el => el.textContent))) errors.push('Bills should no longer show a political capital cost');
+  await page.click('.backdrop:last-child .modal-foot button:has-text("Not now")');
+  await drain();
   await page.click('#tabs [data-tab="leader"]');
   const fig = await page.$('[data-act="figure"][data-a="patronize"]:not([disabled])');
   if (fig) { await fig.click(); await drain(); }
