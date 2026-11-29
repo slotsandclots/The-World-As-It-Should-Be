@@ -1170,10 +1170,23 @@ function aiPolicy(game, c) {
   // Before it settles the budget, the government reads its backers' loyalty targets, as the
   // player's sliders card shows them (Political economy, step 1d).
   if (!(over > 0) && !isAtWar(game, c.id)) aiHeedBackers(game, c, before);
+  aiHoldPromises(game, c, over);
   if (c.unrest > 60 && g.repression >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
-  if (c.stability < 35 && rng.chance(0.1)) {
-    for (const f in g.base) c.factions[f] = clamp(c.factions[f] + 8, 0, 100);
-    c.treasury -= (c.gdpNom || c.gdp) * 0.005;
+  // A shaky government hears the price of its least loyal backer and pays it, as the player can
+  // (winners.js, interestPrices; laws.js, payInterestPrice): its bill, or the policy it asks for.
+  if (c.stability < 35 && rng.chance(0.1)) aiPayPrice(game, c);
+}
+
+// An AI government keeps the policies it promised, as the player must, unless the budget forces
+// its hand: when lenders will not fund the deficit, it breaks a costly promise to a group outside
+// its power base (and, deep in a debt crisis, to anyone). Breaking is then done by tickPromises.
+function aiHoldPromises(game, c, over) {
+  const g = GOVS[c.gov], crisis = c.debt && c.debt.crisis > 0;
+  for (const pr of c.promises || []) {
+    if (pr.kind !== 'policy' || !promiseBrokenBy(pr, c.policy)) continue;
+    const costly = SPEND_KEYS.includes(pr.key) || (pr.key === 'tax' && pr.dir < 0);
+    if (costly && (crisis || (over > 0 && !g.base[pr.f]))) continue; // let it break
+    c.policy[pr.key] = pr.to;
   }
 }
 
@@ -1198,6 +1211,28 @@ function aiHeedBackers(game, c, before) {
   }
   if (held) clampPolicy(p);
   return held;
+}
+
+// The least loyal group of the power base names its price; the government pays the one its other
+// backers mind least (the policy unless it would cost the power base more than it gains, else the bill).
+function aiPayPrice(game, c) {
+  const g = GOVS[c.gov];
+  let f = null;
+  for (const k in g.base) if (c.factions[k] != null && (f == null || c.factions[k] < c.factions[f])) f = k;
+  if (f == null) return false;
+  const P = interestPrices(game, c, f).filter(o => !o.blocked);
+  if (!P.length) return false;
+  // Score each price by how the power base as a whole would move, and by what it costs a treasury in debt.
+  const debt = Math.max(0, -c.treasury) / Math.max(1e-6, c.gdpNom || c.gdp);
+  const score = o => {
+    const mine = o.kind === 'law' ? o.gain * o.support : o.shift;
+    let rest = 0;
+    for (const x of o.others) if (g.base[x.key]) rest += (g.base[x.key] || 0) * (o.kind === 'law' ? (x.later - x.now) * o.support : x.shift);
+    return (g.base[f] || 1) * mine + rest - (o.kind === 'policy' ? Math.max(0, o.cost) * 100 * (0.5 + debt) : 0);
+  };
+  const best = P.map(o => ({ o, s: score(o) })).sort((a, b) => b.s - a.s)[0];
+  if (!(best.s > 0)) return false;
+  return payInterestPrice(game, c, f, best.o.kind).ok;
 }
 
 // Random upheavals for AI nations (the player gets interactive events instead).
@@ -1235,6 +1270,8 @@ function tickPolitics(game, c) {
   if (typeof tickFigures === 'function') { tickFigures(game, c); tickWarHeroes(game, c); }
   if (typeof tickRevanchism === 'function') { tickRevanchism(game, c); tickDemagogue(game, c); }
   if (!isPlayer(game, c)) { aiPolicy(game, c); aiShock(game, c); }
+  // Promises made to interest groups are kept or broken (laws.js).
+  tickPromises(game, c);
   if (typeof tickTreaty === 'function') tickTreaty(game, c);
   checkCrisis(game, c);
 }

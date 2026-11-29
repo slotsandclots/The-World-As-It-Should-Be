@@ -58,6 +58,8 @@ const MEMORY_KINDS = {
   smeared: { text: 'Smeared them in the press', half: 120 },
   goalMet: { text: 'Gave them what they wanted', half: 60 },
   resigned: { text: 'Drove them to resign', half: 120 },
+  promiseBroken: { text: 'Broke a promise to their group', half: 120 },
+  promiseKept: { text: 'Kept a promise to their group', half: 60 },
 };
 const MEMORY_CAP = 8;
 

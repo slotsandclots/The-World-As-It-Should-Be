@@ -269,7 +269,7 @@ test('interest-group leaders act and constitutional crises fire', () => {
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
     const L = c.igLeaders, all = FACTION_KEYS.every(f => L[f] && L[f].role === 'igLeader');
     c.pc = 100; const f = 'workers', before = L[f].id;
-    const m = igAction(g, f, 'meet').ok, d = igAction(g, f, 'discredit').ok, replaced = c.igLeaders[f].id !== before;
+    const m = igAction(g, f, 'coopt').ok, d = igAction(g, f, 'discredit').ok, replaced = c.igLeaders[f].id !== before;
     const s = serializeGame(g), h = deserializeGame(s), kept = h.countries[0].igLeaders.workers.name === c.igLeaders.workers.name;
     // Force a term-limit crisis in a democracy.
     if (GOVS[c.gov].elections !== 'free') changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
@@ -1290,11 +1290,15 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       const S = rescueScores(h, d); return S.length ? S[0].key : null; };
     out.left = lean(-0.9); out.right = lean(0.9);
     // In the world at large, AI nations face the choice and make it.
-    const w = createGame('rescue-world', { size: 'small', countries: 12 });
-    let crises = 0, chosen = {};
-    for (let i = 0; i < 480; i++) { tick(w); w.pending.length = 0;
-      for (const x of w.countries) if (x.alive && x.econ && x.econ.rescue && x.econ.rescue.month === w.month) chosen[x.econ.rescue.choice] = (chosen[x.econ.rescue.choice] || 0) + 1; }
-    out.chosen = chosen; out.bad = __sane(w);
+    // Two worlds, so that a world whose few crises happen to fall alike does not decide it.
+    let crises = 0, chosen = {}, bad = [];
+    for (const seed of ['rescue-world', 'rescue-world-2']) {
+      const w = createGame(seed, { size: 'small', countries: 12 });
+      for (let i = 0; i < 480; i++) { tick(w); w.pending.length = 0;
+        for (const x of w.countries) if (x.alive && x.econ && x.econ.rescue && x.econ.rescue.month === w.month) chosen[x.econ.rescue.choice] = (chosen[x.econ.rescue.choice] || 0) + 1; }
+      bad = bad.concat(__sane(w));
+    }
+    out.chosen = chosen; out.bad = bad;
     return out;
   })()`);
   assert(r.offered, 'the player should be asked how to answer the crisis');
@@ -1567,6 +1571,90 @@ test('money growth: who gains, who loses from inflation, as the money system rea
   assert(r.W.lost < 0 && r.W.wages < 0, 'faster money growth should cost savers and wage earners: ' + JSON.stringify(r.W));
   assert(r.W.credit <= 0 || r.W.creditChange < 0, 'and lighten borrowers\' debts: ' + JSON.stringify(r.W));
   assert(r.same, 'no change, no winners or losers');
+});
+
+test('governing without political capital: bills are free, interest groups name their price', () => {
+  const r = run(`(() => {
+    const g = createGame('price1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.reform = null; c.pc = 0;
+    const opt = Object.keys(LAW_CATS.press.opts).find(o => o !== c.laws.press);
+    const freeBill = proposeLaw(g, c, 'press', opt).ok && c.pc === 0;
+    c.reform = null;
+    const noMeet = !IG_ACTIONS.meet;
+    // Every group's price is real: a bill it wants, or a policy that lifts its loyalty target.
+    const prices = {}, checks = [];
+    for (const f of FACTION_KEYS) {
+      const P = interestPrices(g, c, f); prices[f] = P.map(o => o.kind);
+      const pol = P.find(o => o.kind === 'policy');
+      if (pol) {
+        const A = interestTargets(g, c, c.policy).target[f], B = interestTargets(g, c, Object.assign({}, c.policy, { [pol.key]: pol.to })).target[f];
+        checks.push({ f, shift: pol.shift, real: B - A, cost: pol.cost, key: pol.key });
+      }
+    }
+    // Paying the policy price sets the policy, hands out no loyalty, and the group's target rises.
+    const f = checks.length ? checks[0].f : null, pol = f && interestPrices(g, c, f).find(o => o.kind === 'policy');
+    const loy0 = f && c.factions[f], pc0 = c.pc;
+    const paid = f ? payInterestPrice(g, c, f, 'policy') : { ok: false };
+    const set = f && Math.abs(c.policy[pol.key] - pol.to) < 1e-9, sameLoy = f && c.factions[f] === loy0, samePc = c.pc === pc0;
+    const h = deserializeGame(serializeGame(g)), kept = f && h.countries[0].prices && h.countries[0].prices[f].kind === 'policy';
+    // A bill price puts the bill forward for nothing.
+    let lawPaid = null;
+    c.reform = null;
+    for (const k of FACTION_KEYS) { const L = interestPrices(g, c, k).find(o => o.kind === 'law' && !o.blocked); if (L) { lawPaid = payInterestPrice(g, c, k, 'law').ok && !!c.reform && c.reform.cat === L.cat; break; } }
+    // AI governments pay prices too (a shaky government, now and then: 40 years so a few have), and the world stays sane.
+    for (let i = 0; i < 480; i++) { tick(g); g.pending.length = 0; }
+    const aiPaid = g.countries.filter(x => x.id !== 0 && x.prices && Object.keys(x.prices).length).length;
+    return { freeBill, noMeet, prices, checks, paid: paid.ok, set, sameLoy, pc: samePc, kept, lawPaid, aiPaid, bad: __sane(g) };
+  })()`);
+  assert(r.freeBill, 'a bill should cost no political capital');
+  assert(r.noMeet, 'meetings bought with political capital are gone');
+  assert(r.checks.length >= 2, 'most groups should have a policy price: ' + JSON.stringify(r.prices));
+  for (const x of r.checks) assert(x.shift >= 0.5 && Math.abs(x.shift - x.real) < 1e-6 && isFinite(x.cost), 'a price lifts the target by what it says: ' + JSON.stringify(x));
+  assert(r.paid && r.set && r.sameLoy && r.pc, 'paying a policy price sets the policy and hands out no loyalty or capital: ' + JSON.stringify([r.paid, r.set, r.sameLoy, r.pc, r.checks[0]]));
+  assert(r.kept, 'the paid price survives a save');
+  assert(r.lawPaid !== false, 'paying a bill price puts the bill forward');
+  assert(r.aiPaid >= 1, 'AI governments should pay prices too');
+  assert(r.bad.length === 0, r.bad.join('; '));
+  console.log('    prices:', JSON.stringify(r.prices), '; AI nations that paid a price in 40 years:', r.aiPaid);
+});
+
+test('promises: a price paid binds the government; breaking it costs the group and its leader remembers', () => {
+  const r = run(`(() => {
+    const g = createGame('promise1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    let f = null, P = null;
+    for (const k of FACTION_KEYS) { const x = interestPrices(g, c, k).find(o => o.kind === 'policy' && o.to > o.from); if (x) { f = k; P = x; break; } }
+    if (!f) return { none: true };
+    payInterestPrice(g, c, f, 'policy');
+    const made = (c.promises || []).length === 1 && c.promises[0].key === P.key;
+    // Kept for a few months: nothing happens.
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const stillOpen = c.promises.length === 1;
+    const h = deserializeGame(serializeGame(g)), kept = h.countries[0].promises && h.countries[0].promises.length === 1;
+    // Move the slider back: the promise breaks at the next month.
+    const loy0 = c.factions[f], ld = c.igLeaders[f];
+    c.policy[P.key] = P.from;
+    const warned = promisesBrokenBy(c, c.policy).length === 1;
+    tickPromises(g, c);
+    const broken = c.promises.length === 0, fell = c.factions[f] <= loy0 - PROMISE.BROKEN + 1e-9;
+    const remembers = (ld.mem || []).some(x => x.k === 'promiseBroken' && x.a === c.leader.id);
+    const distrust = distrustOf(g, c, f) > 0.9;
+    // AI governments keep their promises unless the budget forces them.
+    for (let i = 0; i < 360; i++) { tick(g); g.pending.length = 0; }
+    let made2 = 0, open2 = 0;
+    for (const x of g.countries) if (x.id !== 0 && x.alive) open2 += (x.promises || []).length;
+    const text = g.log.map(n => n.text).join('\\n');
+    const brokenNews = (text.match(/breaks its promise/g) || []).length, paidNews = (text.match(/meets the price of/g) || []).length;
+    return { made, stillOpen, kept, warned, broken, fell, remembers, distrust, open2, brokenNews, paidNews, bad: __sane(g) };
+  })()`);
+  if (r.none) { console.log('    no group asked for more spending in this world'); return; }
+  assert(r.made && r.stillOpen, 'paying a policy price makes a promise that holds while kept');
+  assert(r.kept, 'promises survive a save');
+  assert(r.warned, 'the sliders card can tell which promise a policy breaks');
+  assert(r.broken && r.fell && r.remembers && r.distrust, 'moving the slider back breaks the promise: loyalty falls, the leader remembers, the group distrusts us: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+  console.log('    in the last 600 news items, prices paid:', r.paidNews, '; promises broken (news):', r.brokenNews, '; AI promises open at the end:', r.open2);
 });
 
 test('who pays a tax: each class\'s take-home income at once, as the economy computes it', () => {
