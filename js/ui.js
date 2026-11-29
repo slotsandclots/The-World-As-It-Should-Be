@@ -386,10 +386,29 @@ const UI = {
     });
     document.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => {
       const r = wrap.getBoundingClientRect();
+      if (App.map3d && App.map3d.active) { App.map3d.zoomButton(b.dataset.zoom); return; }
       if (b.dataset.zoom === 'reset') { this.view = { z: 1, x: 0, y: 0 }; apply(); }
       else zoomAt(r.width / 2, r.height / 2, b.dataset.zoom === 'in' ? 1.5 : 1 / 1.5);
     }));
     window.addEventListener('resize', () => this.drawLabels());
+    this.initMap3d();
+  },
+
+  // The 3D tabletop map (js/map3d.js), on by default where WebGL works; the flat map stays one click away.
+  initMap3d() {
+    const btn = $('#map-3d');
+    if (!App.map3d) { if (btn) btn.classList.add('hidden'); return; }
+    App.map3d.onView = () => this.drawLabels();
+    let on = true;
+    try { on = localStorage.getItem('map3d') !== 'off'; } catch (e) { /* private window */ }
+    const set = v => {
+      App.map3d.setActive(v);
+      if (btn) { btn.textContent = v ? '2D' : '3D'; btn.title = v ? 'Flat map' : '3D map'; }
+      try { localStorage.setItem('map3d', v ? 'on' : 'off'); } catch (e) { /* private window */ }
+      if (App.game) App.redraw(); else this.drawLabels();
+    };
+    if (btn) btn.addEventListener('click', () => set(!App.map3d.active));
+    set(on);
   },
 
   drawLabels() {
@@ -609,7 +628,7 @@ const UI = {
       case 'mobilize': { const r = setMobilized(g, this.player(), ds.on === '1'); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'default': { const r = playerDefault(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
-      case 'bailout': { const r = bailoutBanks(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'bankrescue': this.bankRescueDialog(); return;
       case 'monetize': { const c = this.player(); c.policy.monetize = !c.policy.monetize; this.renderTab(); return; }
       case 'lawact': { const r = lawAction(g, ds.a); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'ledger': this.ledger = Object.assign(this.ledger || {}, { [ds.k]: ds.v }); this.renderTab(); return;

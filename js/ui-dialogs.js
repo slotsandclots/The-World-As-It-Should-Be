@@ -287,6 +287,10 @@ Object.assign(UI, {
         });
         break;
       }
+      case 'bankRescue':
+        if (!rescueOpen(c)) { this.processPending(); return; }
+        this.bankRescueDialog();
+        break;
       case 'diploOffer': {
         const from = g.countries[it.from];
         if (!from.alive) { this.processPending(); return; }
@@ -305,6 +309,35 @@ Object.assign(UI, {
       default:
         this.processPending();
     }
+  },
+
+  // A banking crisis as a political choice (dilemmas.js): bail out, nationalize or let the banks
+  // fail. Each option shows its cost, how long lending stays frozen, who loses their savings, and
+  // which interest groups gain or lose at once, before the player chooses.
+  bankRescueDialog() {
+    const g = App.game, c = this.player();
+    if (!c || !rescueOpen(c)) return;
+    const opts = rescueOptions(g, c), E = c.econ, r = Math.round;
+    const sgn = v => (v >= 0 ? '+' : '') + v.toFixed(1);
+    const groups = o => o.groups.length
+      ? o.groups.map(x => `<span class="${x.delta > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: clout ${pct(x.clout)}; loyalty ${r(x.now)} → ${r(x.after)}">${x.icon} ${esc(x.name)} ${x.delta > 0 ? '▲' : '▼'}${Math.abs(x.delta).toFixed(0)}</span>`).join(' · ')
+      : '<span class="muted">No interest group reacts at once. The slump reaches them later, through lost jobs and wages.</span>';
+    const line = o => {
+      const cost = o.cost > 0 ? `costs the treasury <b>${moneyText(o.cost)}</b> (${pct(o.costShare)} of GDP)` : 'costs the treasury nothing';
+      const owners = o.ownersLose ? ` Capitalists and landowners lose ${pct(RESCUE.OWNER_LOSS)} of their savings with the banks they own.` : '';
+      const law = o.key === 'nationalize' ? ' The banking law becomes <b>State banks</b>: the state directs lending from now on.' : '';
+      return `<div class="lbl">${esc(o.name)}</div><div class="small">It ${cost}; lending stays frozen for <b>${o.months} month${o.months === 1 ? '' : 's'}</b>.${owners}${law}</div><div class="small">${groups(o)} <span class="muted">· support ${sgn(o.support)}</span></div>`;
+    };
+    const pcShort = c.pc < RESCUE.PC;
+    this.openModal({
+      art: sceneSVG('city', 'banks' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`, title: 'The Banks Are Failing',
+      body: `<p>Bad loans have wiped out the banks' capital and lending has stopped. Without credit, businesses cannot build or pay their debts, and the slump will spread for about <b>${Math.ceil(E.bankCrisis)} months</b>. Every answer costs someone.</p>
+        <p class="small muted">Bailing out or nationalizing takes ${RESCUE.PC} political capital (we have ${r(c.pc)}). The choice is made once in this crisis. The AI governments of the world face the same choice and decide by their politics.</p>`,
+      buttons: opts.map(o => ({ cls: 'opt', label: line(o), disabled: o.key !== 'fail' && pcShort,
+        title: o.key !== 'fail' && pcShort ? `Needs ${RESCUE.PC} political capital.` : '',
+        fn: () => { const res = rescueBanks(g, c, o.key); if (!res.ok) this.toast(res.msg, 'bad'); this.track('rescue:' + o.key, res.ok); } }))
+        .concat([{ label: 'Decide later (Economy tab)' }]),
+    });
   },
 
   confirmWar(targetId) {

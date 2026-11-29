@@ -58,7 +58,10 @@ Object.assign(UI, {
     const capR = E.bankCap / Math.max(1, E.credit);
     let h = `<div class="card"><h3>${icon('ledger', 16)} Credit and the business cycle</h3>
       <p class="small muted" style="margin-top:0"><b>${esc(LAW_CATS.banking.opts[law].name)}</b>: ${BANKING_INFO[law]} Businesses borrow to build when confidence is high and money is cheap; new capacity arrives later, often after demand has peaked, and debts that outrun profits end in bankruptcies.</p>`;
-    if (E.bankCrisis > 0) h += `<div class="alert bad"><b>Banking crisis:</b> lending is frozen for about ${Math.ceil(E.bankCrisis)} more months. <button class="danger" data-act="bailout" ${c.pc < BAILOUT_PC ? 'disabled' : ''} style="margin-left:6px">Bail out the banks (${BAILOUT_PC} PC, ${fmtMoney(Math.max(0, E.credit * CREDIT.CAP_TARGET - E.bankCap) / 1e6 * (E.pl || 1))})</button></div>`;
+    if (E.bankCrisis > 0) {
+      const R = E.rescue && E.rescue.at === E.lastCrisis ? E.rescue : null;
+      h += `<div class="alert bad"><b>Banking crisis:</b> lending is frozen for about ${Math.ceil(E.bankCrisis)} more months. ${rescueOpen(c) ? '<button class="danger" data-act="bankrescue" style="margin-left:6px">Decide: bail out, nationalize or let them fail</button>' : R ? `In ${gameDate(g, R.month)} the government chose to <b>${esc(RESCUE_OPTS[R.choice].name.toLowerCase())}</b>.` : ''}</div>`;
+    }
     h += `<div class="grid2">
         <div class="kv"><span>Cycle</span><span class="${['recession', 'crisis', 'slowdown'].includes(phase) ? 'bad' : ['boom', 'peak'].includes(phase) ? 'warn' : 'good'}">${CYCLE_NAMES[phase]}</span></div>
         <div class="kv"><span>Output vs trend</span><span>${fmtSigned(E.gap * 100)}%</span></div>
