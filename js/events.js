@@ -220,12 +220,30 @@ const EVENTS = [
     ],
   },
   {
-    id: 'revival', kind: 'substitute', title: 'Religious Revival', weight: 0.7,
-    cond: (game, c) => c.gov !== 'theocracy',
-    text: () => 'Charismatic preachers are drawing vast crowds across the countryside, and the faithful want a greater voice in public life.',
+    // An expression of the religious movement (movements.js) and the traditionalist current (ideas.js):
+    // it fires when the movement is large and radical, names its leader and its demand, and every
+    // answer acts on the movement or on the law of church and state.
+    id: 'revival', kind: 'expression', title: 'Religious Revival', weight: 0.7,
+    cond: (game, c) => c.gov !== 'theocracy' && !!movementStirring(c, 'clerical'),
+    text: (game, c) => {
+      const m = movementStirring(c, 'clerical') || { support: 0, radicalism: 0 }, trad = (c.currents && c.currents.traditionalism) || 0;
+      return `Charismatic preachers${m.leader ? ` led by ${m.leader.name}` : ''} are drawing vast crowds across the countryside. The religious movement speaks for ${Math.round(m.support)}% of the people, its radicalism is ${Math.round(m.radicalism)}, and it demands: "${demandText(c, 'clerical')}".${trad >= 0.1 ? ' Traditionalist ideas from abroad feed it.' : ''}`;
+    },
     options: [
-      { label: 'Embrace the movement', fx: { clergy: 12, auth: 0.05, intelligentsia: -6 } },
-      { label: 'Keep church and state apart', fx: { clergy: -10, intelligentsia: 5 } },
+      // Their demand, met: the clergy run the schools (clergy loyalty up, the intelligentsia's down, for good).
+      { label: 'Give the clergy charge of the schools', fx: {},
+        cond: (game, c) => !MOVEMENTS.clerical.demand.met(c),
+        run: (game, c) => { enactDemand(game, c, 'clerical'); return 'The clergy take charge of the schools. The movement has what it wanted; the intelligentsia will not forget it.'; } },
+      // Tolerated, the preachers feel heard (less radical) but recruit in the open (more support).
+      { label: 'Let them preach', fx: {},
+        run: (game, c) => { const m = c.movements.clerical; m.radicalism = clamp(m.radicalism - 8, 0, 100); m.support = clamp(m.support + 2, 0, 60); return 'The revival runs its course in the open. Its anger cools; its congregations grow.'; } },
+      // Church and state kept apart: a bill for a secular state goes forward where there is none, and the movement is rebuffed.
+      { label: 'Keep church and state apart', fx: { intelligentsia: 2 },
+        run: (game, c) => {
+          const m = c.movements.clerical; m.radicalism = clamp(m.radicalism + 8, 0, 100);
+          if (c.laws && c.laws.church !== 'secular' && !c.reform) { const r = proposeLaw(game, c, 'church', 'secular'); if (r.ok) return 'A bill for a secular state goes forward. The preachers denounce it from every pulpit.'; }
+          return 'The government holds the line. The preachers denounce it from every pulpit.';
+        } },
     ],
   },
   {

@@ -1325,8 +1325,35 @@ test('events audit: every event declares its kind, every option plays, and the s
   // The Ministry Scandal, the flood relief and martial law rebuilt (and the audit seeing the provinces) made it 60.
   // Student Protests rebuilt: 63–64.
   // Socialist Agitation and the Nationalist March rebuilt from the movements (now 93 options): 69.
-  // The Inflation Spiral rebuilt from money (94 options): 70. The Economic Boom from the credit cycle (95): 73.
-  assert(S.realShare >= 71 / 95 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 71 of 95)`);
+  // The Inflation Spiral rebuilt from money (94 options): 70. The Economic Boom from the credit cycle (95): 73. The Religious Revival from the religious movement (96): 76.
+  assert(S.realShare >= 74 / 96 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 74 of 96)`);
+});
+
+test('religious revival: it fires from a large, radical religious movement, and its answers act on the movement and the law', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('revival-ev', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], ev = EVENTS.find(e => e.id === 'revival');
+    if (c.gov === 'theocracy') changeGovernment(g, c, 'constMonarchy', 'reform', { keepLeader: true });
+    const M = c.movements.clerical; M.support = 2; M.radicalism = 20;
+    const quiet = ev.cond(g, c);
+    M.support = 15; M.radicalism = 60; c.flags.clericalSchools = false; c.laws.church = 'tolerant'; c.reform = null;
+    const fires = ev.cond(g, c), text = ev.text(g, c);
+    const saved = serializeGame(g);
+    const play = label => {
+      const h = deserializeGame(saved); h.pending.length = 0; const d = h.countries[0], N = d.movements.clerical;
+      const i = ev.options.findIndex(o => o.label.startsWith(label));
+      resolveEvent(h, { id: 'revival', ctx: {} }, i);
+      return { rad: N.radicalism - 60, sup: N.support - 15, schools: !!d.flags.clericalSchools, reform: d.reform && d.reform.cat + ':' + d.reform.opt };
+    };
+    return { quiet, fires, text, schools: play('Give'), preach: play('Let them'), apart: play('Keep') };
+  })()`);
+  assert(!r.quiet && r.fires, 'only a large, radical movement brings the revival');
+  assert(/speaks for 15%/.test(r.text) && /schools/.test(r.text), 'the text names the movement and its demand: ' + r.text);
+  assert(r.schools.schools && r.schools.rad < 0, 'meeting the demand hands the schools to the clergy and calms the movement: ' + JSON.stringify(r.schools));
+  assert(r.preach.rad < 0 && r.preach.sup > 0 && !r.preach.schools, 'letting them preach cools and grows the movement: ' + JSON.stringify(r.preach));
+  assert(r.apart.rad > 0 && r.apart.reform === 'church:secular', 'keeping church and state apart rebuffs the movement and puts a secular bill forward: ' + JSON.stringify(r.apart));
 });
 
 test('economic boom: it fires in the boom phase of the credit cycle, and its answers act on the banks, the tax and public works', () => {
