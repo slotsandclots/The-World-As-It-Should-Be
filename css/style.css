@@ -447,3 +447,20 @@ button.cand .skill { grid-template-columns: 100px 1fr 18px; }
 .paper-numbers { border-top: 1px solid var(--line-soft); padding-top: 8px; font-size: 13px; }
 .paper-numbers h4 { margin: 0 0 6px; font-size: 13px; }
 .paper-tag { display: inline-block; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); margin-bottom: 2px; }
+
+/* Donut charts (ui-charts.js) */
+.pie-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.pie-body { display: flex; gap: 10px; align-items: center; }
+.pie-svg { width: 120px; height: 120px; flex: none; }
+.pie-svg.half { height: 66px; }
+.pie-slice { stroke: var(--panel); stroke-width: 0.8; cursor: pointer; transition: opacity .15s; }
+.pie-svg:hover .pie-slice { opacity: .75; }
+.pie-svg .pie-slice:hover, .pie-slice.on { opacity: 1; }
+.pie-total { fill: var(--text); font-size: 9px; font-weight: 600; }
+.pie-legend { flex: 1; min-width: 0; font-size: 12px; }
+.pie-row { display: grid; grid-template-columns: 10px 1fr auto 36px; gap: 6px; align-items: center; padding: 1px 3px; border-radius: 3px; cursor: pointer; }
+.pie-row:hover, .pie-row.on { background: var(--panel3); }
+.pie-sw { width: 10px; height: 10px; border-radius: 2px; }
+.pie-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pie-val, .pie-pct { text-align: right; white-space: nowrap; }
+.pie-detail { margin-top: 4px; min-height: 1.2em; }
