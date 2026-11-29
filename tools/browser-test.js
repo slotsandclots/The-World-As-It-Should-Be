@@ -85,6 +85,23 @@ const { chromium } = require('playwright');
   if (cr.buttons !== 3 || !/Leave the gold standard/.test(cr.text) || !/Savers and creditors/.test(cr.text)) errors.push('The currency run dialog did not show its two answers: ' + cr.buttons + ' ' + cr.text.slice(0, 160));
   if (!cr.vowed) errors.push('Choosing "Defend the parity" did not record the decision');
   await drain();
+  // A sovereign debt crisis: the dialog shows cut, print and default with who pays, and austerity cuts the budget.
+  const dc = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], D = ensureDebt(c), pol0 = Object.assign({}, c.policy), crisis0 = D.crisis;
+    UI.closeAllModals(); g.pending.length = 0;
+    D.crisis = 1; if (!(D.savers + D.banks > 0)) D.savers = (c.gdpNom || c.gdp) * 0.3;
+    g.pending.push({ type: 'debtCrisis' }); UI.processPending();
+    const modal = document.querySelector('#modal-root .modal:last-child');
+    const text = modal ? modal.textContent : '', buttons = modal ? modal.querySelectorAll('.modal-foot button').length : 0;
+    const cut = modal && [...modal.querySelectorAll('.modal-foot button')].find(b => /Cut spending/.test(b.textContent));
+    const before = c.policy.welfare; if (cut) cut.click();
+    const cutDone = c.policy.welfare < before || before === 0;
+    Object.assign(c.policy, pol0); D.crisis = crisis0; D.answer = null;
+    return { text, buttons, cutDone };
+  });
+  if (dc.buttons !== 4 || !/Bondholders pay/.test(dc.text) || !/Print money/.test(dc.text)) errors.push('The debt crisis dialog did not show its three answers: ' + dc.buttons + ' ' + dc.text.slice(0, 160));
+  if (!dc.cutDone) errors.push('Choosing spending cuts in the debt crisis dialog did not cut spending');
+  await drain();
   // Put the history systems on screen: a lost war's wound, a treaty, notable people and a world war.
   await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player];

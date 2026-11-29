@@ -196,7 +196,8 @@ function financeBudget(game, c) {
     D.calm = 0;
     if (!D.crisis) {
       logNews(game, `Lenders refuse ${c.name} credit: the state cannot pay its bills.`, 'econ', [c.id]);
-      if (isPlayer(game, c)) notify(game, 'Sovereign Debt Crisis', 'Lenders will no longer cover our deficit. The state is falling behind on wages and suppliers, and spending is being cut to what we can pay. We can raise taxes, cut spending, print money if the law allows it, or default on our debts (Economy tab).');
+      // The player chooses (dilemmas.js): cut, print or default.
+      if (isPlayer(game, c) && !game.pending.some(p => p.type === 'debtCrisis')) game.pending.push({ type: 'debtCrisis' });
     }
     D.crisis = (D.crisis || 0) + TIME.STEP_MONTHS;
   } else {

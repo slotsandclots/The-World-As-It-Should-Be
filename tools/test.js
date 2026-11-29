@@ -1388,6 +1388,37 @@ test('a run on the currency is a political choice: defend the parity or leave go
   assert(r.leave.ok && r.leave.law === 'centralBank' && !r.leave.attack, 'leaving ends the attack and changes the law: ' + JSON.stringify(r.leave));
 });
 
+test('a sovereign debt crisis is a political choice: cut, print or default', () => {
+  const r = run(`(() => {
+    const g = createGame('debt-dilemma', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], D = ensureDebt(c);
+    let asked = false;
+    for (let i = 0; i < 24 && !(D.crisis > 0); i++) { c.treasury = -(c.gdpNom || c.gdp) * 1.6; D.trust = 0; c.policy.tax = 0.05; tick(g); asked = asked || g.pending.some(p => p.type === 'debtCrisis'); g.pending.length = 0; }
+    if (!(D.crisis > 0)) return { crisis: false };
+    if (!(D.savers + D.banks > 0)) { D.savers = (c.gdpNom || c.gdp) * 0.3; D.banks = (c.gdpNom || c.gdp) * 0.2; }
+    c.pc = 50;
+    const opts = debtOptions(g, c);
+    const saved = serializeGame(g);
+    const play = key => { const h = deserializeGame(saved), d = h.countries[0]; const spend0 = SPEND_KEYS.reduce((s, k) => s + d.policy[k], 0), owed0 = debtTotal(d.debt) - d.debt.arrears;
+      const res = answerDebtCrisis(h, d, key);
+      const k = deserializeGame(serializeGame(h)).countries[0];
+      return { ok: res.ok, spend: SPEND_KEYS.reduce((s, x) => s + d.policy[x], 0) / spend0, monetize: d.policy.monetize, owed: (debtTotal(d.debt) - d.debt.arrears) / owed0, answer: k.debt.answer && k.debt.answer.key };
+    };
+    const out = { crisis: true, asked, opts: opts.map(o => ({ key: o.key, available: o.available, groups: o.groups ? o.groups.length : null, written: o.written })), aus: play('austerity'), dft: play('default'), prnGold: c.laws.monetary !== 'state' ? play('print') : null };
+    c.laws.monetary = 'state'; const s2 = serializeGame(g);
+    const h = deserializeGame(s2), d = h.countries[0]; const res = answerDebtCrisis(h, d, 'print'); out.prn = { ok: res.ok, monetize: d.policy.monetize, available: debtOptions(h, d)[1].available };
+    return out;
+  })()`);
+  assert(r.crisis, 'the test could not start a debt crisis');
+  assert(r.asked, 'the player should be asked how to answer the debt crisis');
+  assert(r.opts.length === 3 && r.opts[0].groups > 0 && r.opts[2].written > 0, 'three answers; austerity shows the groups that lose, default the debt written off: ' + JSON.stringify(r.opts));
+  assert(r.aus.ok && Math.abs(r.aus.spend - (1 - 0.15)) < 0.02 && r.aus.answer === 'austerity', 'austerity cuts spending and is recorded (also in a save): ' + JSON.stringify(r.aus));
+  assert(r.dft.ok && r.dft.owed < 0.75 && r.dft.answer === 'default', 'default writes off the debt: ' + JSON.stringify(r.dft));
+  if (r.prnGold) assert(!r.prnGold.ok && !r.prnGold.monetize, 'printing needs government-controlled money: ' + JSON.stringify(r.prnGold));
+  assert(r.prn.ok && r.prn.monetize && r.prn.available, 'under government money, printing turns on the presses: ' + JSON.stringify(r.prn));
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
