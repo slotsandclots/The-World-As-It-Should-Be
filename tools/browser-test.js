@@ -42,6 +42,15 @@ const { chromium } = require('playwright');
   for (const t of tabs) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
   await page.click('#tabs [data-tab="economy"]');
+  // Pie charts: revenue and spending at least, with a legend; a click on a slice says what is behind it.
+  const pies = await page.$$eval('#tab-body .pie', els => els.map(e => ({ id: e.dataset.pie, slices: e.querySelectorAll('.pie-slice').length, rows: e.querySelectorAll('.pie-row').length })));
+  if (!pies.some(p => p.id === 'revenue') || !pies.some(p => p.id === 'spending') || pies.some(p => !p.slices || p.slices !== p.rows)) errors.push('The Economy tab should show revenue and spending charts with a legend row per slice: ' + JSON.stringify(pies));
+  else {
+    await page.click('.pie[data-pie="spending"] .pie-slice >> nth=0');
+    const det = await page.$eval('.pie[data-pie="spending"] .pie-detail', el => el.textContent);
+    if (!/\(\d+%\)/.test(det)) errors.push('Clicking a slice should show what is behind it: ' + det);
+  }
+  await page.screenshot({ path: process.env.PIE_SHOT || '/dev/null', fullPage: false }).catch(() => {});
   const pw = await page.evaluate(() => {
     const el = document.querySelector('input[data-policy="tax"]'), c = App.game.countries[App.game.player], tax0 = c.policy.tax;
     if (!el) return { err: 'no tax slider' };
@@ -151,7 +160,15 @@ const { chromium } = require('playwright');
   await drain();
   for (const t of ['leader', 'politics', 'military', 'world', 'research']) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
   await page.click('#tabs [data-tab="politics"]');
+  if (!(await page.$('#tab-body .pie[data-pie="clout"]'))) errors.push('The Politics tab should show interest groups by clout');
   await page.hover('[data-tip="revanchism"]');
+  // Hear an interest group's price: the dialog names their bill or policy, with no political capital.
+  await page.click('[data-act="price"] >> nth=0');
+  const priceText = await page.$eval('.backdrop:last-child .modal', el => el.textContent).catch(() => '');
+  if (!/The Price of the/.test(priceText) || !/(Put their bill forward|Their policy|ask nothing)/.test(priceText)) errors.push('The "Hear their price" dialog did not show a price: ' + priceText.slice(0, 200));
+  if (/Propose \(/.test(await page.$eval('#tab-body', el => el.textContent))) errors.push('Bills should no longer show a political capital cost');
+  await page.click('.backdrop:last-child .modal-foot button:has-text("Not now")');
+  await drain();
   await page.click('#tabs [data-tab="leader"]');
   const fig = await page.$('[data-act="figure"][data-a="patronize"]:not([disabled])');
   if (fig) { await fig.click(); await drain(); }
@@ -202,6 +219,9 @@ const { chromium } = require('playwright');
   await page.evaluate(() => UI.processPending());
   await drain();
   await page.click('#tabs [data-tab="market"]');
+  // A good in the trading partners table opens its buyers and sellers as charts.
+  const goodLink = await page.$('#tab-body [data-act="piegood"]');
+  if (goodLink) { await goodLink.click(); if (!(await page.$('#tab-body .pie[data-pie^="good-"]'))) errors.push('Clicking a good should show who we buy it from and sell it to'); }
   const modes = await page.$$eval('#map-modes [data-mode]', els => els.map(e => e.dataset.mode));
   for (const m of modes) { await page.click(`[data-mode="${m}"]`); }
   // The 3D map (where WebGL works): picking a province, zooming, and the flat map one click away.

@@ -119,7 +119,6 @@ const LAW_PRESETS = {
   theocracy: { head: 'autocrat', suffrage: 'property', press: 'licensed', assembly: 'restricted', church: 'state', labor: 'none', economy: 'interventionist', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'closed' },
 };
 
-const LAW_PC = 15;           // political capital to put a bill forward
 const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'pc', 'army', ...FACTION_KEYS];
 
 function ensureLaws(c) {
@@ -221,15 +220,13 @@ function lawSupport(game, c, cat, opt) {
   return tot ? yes / tot : 0.5;
 }
 
-function proposeLaw(game, c, cat, opt, free) {
+function proposeLaw(game, c, cat, opt) {
   ensureLaws(c);
   if (c.reform) return { ok: false, msg: 'Another reform is already under way.' };
   if (c.laws[cat] === opt) return { ok: false, msg: 'That is already the law.' };
   if (cat === 'monetary' && opt === 'gold' && typeof goldBlocked === 'function') { const why = goldBlocked(game, c); if (why) return { ok: false, msg: why }; }
-  if (!free) {
-    if (c.pc < LAW_PC) return { ok: false, msg: `Needs ${LAW_PC} political capital.` };
-    c.pc -= LAW_PC;
-  }
+  // Putting a bill forward costs no political capital (governing without political capital, stage 1):
+  // support in parliament or the power base decides it, for the player as for AI governments.
   c.reform = { cat, opt, progress: 0, months: 0 };
   const L = LAW_CATS[cat];
   if (isPlayer(game, c)) logNews(game, `${c.name}: a bill to adopt "${L.opts[opt].name}" is put forward.`, 'gov', [c.id]);
@@ -293,7 +290,7 @@ function aiLaw(game, c) {
     if (g.elections === 'free') v += lawSupport(game, c, cat, opt) * 6 - 3;
     if (v > bv) { bv = v; best = opt; }
   }
-  if (best) proposeLaw(game, c, cat, best, true);
+  if (best) proposeLaw(game, c, cat, best);
 }
 
 const LAW_ACTIONS = {
@@ -378,7 +375,6 @@ function tickIGLeaders(game, c) {
 }
 
 const IG_ACTIONS = {
-  meet: { name: 'Meet with them', pc: 8, desc: '+6 loyalty; a radical may soften.' },
   coopt: { name: 'Co-opt', pc: 15, desc: 'Bring the leader into the fold: they turn moderate. −2 approval.' },
   discredit: { name: 'Discredit', pc: 12, desc: 'Smear the leader until the group replaces them. −6 loyalty, −2 legitimacy.' },
 };
@@ -389,11 +385,6 @@ function igAction(game, f, action) {
   if (!A || !ch) return { ok: false, msg: 'Unknown action.' };
   if (c.pc < A.pc) return { ok: false, msg: `Needs ${A.pc} political capital.` };
   c.pc -= A.pc;
-  if (action === 'meet') {
-    c.factions[f] = clamp(c.factions[f] + 6, 0, 100);
-    if (ch.stance === 'radical' && game.rng.chance(0.3)) { ch.stance = 'moderate'; return { ok: true, msg: `${ch.name} leaves the meeting a changed voice: a moderate now.` }; }
-    return { ok: true, msg: `${ch.name} appreciates being heard.` };
-  }
   if (action === 'coopt') { ch.stance = 'moderate'; adjust(c, { approval: -2 }); c.factions[f] = clamp(c.factions[f] + 3, 0, 100); return { ok: true, msg: `${ch.name} accepts a seat on a government council and tones it down.` }; }
   for (const k in c.movements || {}) if (c.movements[k].leader === ch) c.movements[k].leader = null;
   c.igLeaders[f] = makeIGLeader(game, c, f);
@@ -401,6 +392,34 @@ function igAction(game, f, action) {
   c.factions[f] = clamp(c.factions[f] - 6, 0, 100);
   return { ok: true, msg: `${ch.name} is disgraced. The ${FACTIONS[f].name.toLowerCase()} choose ${c.igLeaders[f].name} (${c.igLeaders[f].stance}) instead.` };
 }
+
+// Paying an interest group's price (winners.js, interestPrices): their bill goes before parliament or
+// the power base, or the policy they asked for is set. Nothing is bought with political capital and no
+// loyalty is handed out: the group warms as the bill passes or as its loyalty drifts to its new target.
+// A radical leader whose price is paid may soften. The player and AI governments use the same path.
+function payInterestPrice(game, c, f, kind) {
+  const P = interestPrices(game, c, f).find(x => x.kind === kind);
+  if (!P) return { ok: false, msg: 'They ask nothing of that kind.' };
+  const ch = c.igLeaders && c.igLeaders[f], F = FACTIONS[f];
+  if (kind === 'law') {
+    if (P.blocked) return { ok: false, msg: P.blocked };
+    const r = proposeLaw(game, c, P.cat, P.opt);
+    if (!r.ok) return r;
+  } else {
+    c.policy[P.key] = P.to;
+    clampPolicy(c.policy);
+  }
+  c.prices = c.prices || {};
+  c.prices[f] = { kind, month: game.month };
+  const soft = ch && ch.stance === 'radical' && game.rng.chance(0.3);
+  if (soft) ch.stance = 'moderate';
+  const what = kind === 'law' ? `a bill for "${P.name}" goes forward` : `${P.label.toLowerCase()} ${P.to > P.from ? 'rises' : 'falls'} to ${policyLabel(P.key, P.to)}`;
+  logNews(game, `${c.name} meets the price of the ${F.name.toLowerCase()}: ${what}.`, 'gov', [c.id]);
+  return { ok: true, msg: `${what[0].toUpperCase() + what.slice(1)}. ${kind === 'law' ? `The ${F.name} warm to us as it passes.` : `The ${F.name}' loyalty drifts toward its new target over the months.`}${soft ? ` ${ch.name} softens: a moderate now.` : ''}` };
+}
+
+// A policy value as the sliders show it.
+function policyLabel(k, v) { return k === 'tax' || k === 'tariff' ? Math.round(v * 100) + '%' : v.toFixed(1) + '% of GDP'; }
 
 // Interest-group loyalty weighted by each group's clout.
 function cloutLoyalty(c) {

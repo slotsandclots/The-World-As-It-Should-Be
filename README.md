@@ -121,7 +121,7 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 
 The game saves to your browser's local storage (Menu → Save game).
 
-**Laws and interest groups.** Nine law categories, from press freedom to the economic system. Bills take months, need votes in parliament (or the power base's backing), and stir up the interest groups they hurt. Each group's clout comes from the classes behind it, and each wants something changed. Drift far enough from tradition and your regime gets a new name: a Guided Democracy, a Plebiscitary Junta. Every group has a leader, moderate or radical, whom you can court, co-opt or discredit. Constitutional crises (a third term, impeachment, a disputed succession, an emergency that never ends) can remake the state, and AI nations go through them too. Elections are fought province by province, under proportional or winner-takes-all rules. Put a law to a referendum, and court, buy or censor the press barons who shape opinion.
+**Laws and interest groups.** Nine law categories, from press freedom to the economic system. Bills cost no political capital: they take months, need votes in parliament (or the power base's backing), and stir up the interest groups they hurt. Each group's clout comes from the classes behind it, and each wants something changed. Drift far enough from tradition and your regime gets a new name: a Guided Democracy, a Plebiscitary Junta. Every group has a leader, moderate or radical, whom you can co-opt or discredit. Ask any group to name its price: it wants its bill put forward, or one change of policy (more spending on what it cares about, a lower tax, a tariff), and the dialog shows what that costs the treasury and how every other group takes it. Paying hands out no loyalty: they warm as what they asked for takes effect. AI governments in trouble pay their own backers' prices the same way. Constitutional crises (a third term, impeachment, a disputed succession, an emergency that never ends) can remake the state, and AI nations go through them too. Elections are fought province by province, under proportional or winner-takes-all rules. Put a law to a referendum, and court, buy or censor the press barons who shape opinion.
 
 **War on the map.** Battles are fought province by province along the front. Captured land is occupied, not annexed, until the peace. Hills and mountains favor defenders, encircled provinces fall faster, and overseas landings are hard to supply. Choose an offensive, balanced or defensive posture, and mobilize the reserves at the cost of your factories.
 
@@ -168,6 +168,8 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Seeing why.** Hover approval, stability, unrest, political capital or the treasury for a breakdown of what drives it. The Ledger tab charts your nation over time, compares you with your rivals, and tracks world market prices.
 
+**Shares at a glance.** Donut charts show who holds power (interest groups by clout, seats in parliament), where the money comes from and goes, who holds the debt, what the economy makes, who your people are and who you trade with. Hover a slice for its exact figure, click it for what is behind it.
+
 **Who gains, who loses.** Before you choose, every reform in the Politics tab and every tax, spending and tariff slider in the Economy tab shows which interest groups gain and which lose, weighted by their clout, where their loyalty is heading, and who would turn disloyal. Loyalty doesn't jump when you move a slider: it drifts toward its new target over the months.
 
 **Saves.** As many save slots as you like, plus an autosave every January. The title screen offers to continue your latest game.
@@ -195,6 +197,8 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/payments.js` | Balance of payments: reserves, foreign lending and debt, exchange rates, import rationing |
 | `js/credit.js` | Private credit, confidence, defaults and bankruptcies, banking crises |
 | `js/dilemmas.js` | Crises as political choices: when the banks fail, bail them out, nationalize them or let them fail (the player in a dialog, AI governments by their politics); when speculators attack a gold parity, defend it or leave gold; when lenders refuse credit, cut, print or default; when foreign currency runs out, ration, protect or stop paying abroad; and what actually happened after each choice |
+| `js/pies.js` | The shares behind the donut charts (clout, seats, revenue, spending, debt holders, output by sector, classes, trade partners), read-only and tested to add up |
+| `js/ui-charts.js` | The donut chart: slices, legend, hover figures and click-through |
 | `js/peoples.js` | Cultures, faiths, assimilation, grievance, migration, nationalist claims |
 | `js/society.js` | Cities, housing and rents, slums, births and deaths, aging |
 | `js/tradeflows.js` | Bilateral trade flows split from the pooled markets (accounting only), with a 12-month average |

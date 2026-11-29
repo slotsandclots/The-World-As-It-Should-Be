@@ -352,6 +352,30 @@ Object.assign(UI, {
     });
   },
 
+  // Hear their price (winners.js, interestPrices): what an interest group wants for its loyalty.
+  priceDialog(f) {
+    const g = App.game, c = this.player(), F = FACTIONS[f];
+    if (!c || !F) return;
+    const P = interestPrices(g, c, f), ld = c.igLeaders && c.igLeaders[f], r = Math.round;
+    const sgn = v => (v >= 0 ? '+' : '') + v.toFixed(1);
+    const others = list => list.length
+      ? list.slice(0, 5).map(x => `<span class="${(x.shift != null ? x.shift : x.later - x.now) > 0 ? 'good' : 'bad'}">${x.icon} ${esc(x.name)} ${(x.shift != null ? x.shift : x.later - x.now) > 0 ? '▲' : '▼'}${Math.abs(x.shift != null ? x.shift : x.later - x.now).toFixed(1)}</span>`).join(' · ')
+      : '<span class="muted">No other group cares.</span>';
+    const buttons = [];
+    for (const o of P) {
+      let label;
+      if (o.kind === 'law') label = `<div class="lbl">Put their bill forward: ${esc(o.name)}</div><div class="small">It goes before ${GOVS[c.gov].elections === 'free' ? 'parliament' : 'the power base'} at once, with about <b>${pct(o.support)}</b> backing it now. If it passes, the ${esc(F.name)} warm by ${o.onPass.toFixed(0)} at once and their loyalty target rises by ${o.gain.toFixed(0)}. ${o.blocked ? `<b class="bad">${esc(o.blocked)}</b>` : ''}</div><div class="small">Others when it passes: ${others(o.others)} <span class="muted">· support ${sgn(o.meter)}</span></div>`;
+      else label = `<div class="lbl">Their policy: ${esc(o.label)} ${o.to > o.from ? 'up' : 'down'} to ${esc(policyLabel(o.key, o.to))}</div><div class="small">The ${esc(F.name)}' loyalty target rises by <b>${o.shift.toFixed(1)}</b> (about ${sgn(o.in6)} in six months). It costs the treasury ${o.cost >= 0 ? '' : 'nothing; it raises '}<b>${pct(Math.abs(o.cost), 2)} of GDP</b> a year.</div><div class="small">Other groups' targets: ${others(o.others)} <span class="muted">· support in time ${sgn(o.meter)}</span></div>`;
+      buttons.push({ cls: 'opt', label, disabled: !!o.blocked, fn: () => { const res = payInterestPrice(g, c, f, o.kind); this.toast(res.msg, res.ok ? 'good' : 'bad'); this.track('price:' + o.kind, res.ok); App.afterAction(); } });
+    }
+    buttons.push({ label: 'Not now' });
+    this.openModal({
+      kicker: `${esc(c.name)} · ${gameDate(g)}`, title: `The Price of the ${esc(F.name)}`,
+      body: `<p>${ld ? `${esc(ld.name)}, ${ld.stance === 'radical' ? 'their radical leader' : 'their leader'}, names` : 'They name'} what the ${esc(F.name)} want in return for their loyalty (now ${r(c.factions[f])}). Nothing is bought with political capital: they warm only as what they asked for takes effect.${ld && ld.stance === 'radical' ? ' A radical leader whose price is paid may soften.' : ''}</p>${P.length ? '' : '<p class="muted">They ask nothing the government could give them now.</p>'}`,
+      buttons,
+    });
+  },
+
   // A balance-of-payments crisis as a political choice (dilemmas.js): ration, protect or stop paying abroad.
   payCrisisDialog() {
     const g = App.game, c = this.player();
@@ -626,7 +650,7 @@ Object.assign(UI, {
       <h4>Elections</h4>
       <p class="small">Democracies and constitutional monarchies vote every 4 years. Parties poll according to how close they are to public opinion, and the governing party gains or loses votes with approval. Lose, and you can concede or refuse to leave (if the army backs you). Campaigns, snap elections, ballot rigging and states of emergency are all on the table.</p>
       <h4>Laws and interest groups</h4>
-      <p class="small">Your constitution is nine laws (Politics tab). Each regime has traditional laws; break with them and you feel the full effects. Bills cost ${LAW_PC} PC and take months. In free states they need a majority in parliament; elsewhere the power base must back them, and you can decree them at a cost to legitimacy. Interest groups opposed to a bill grow restless while it is debated.</p>
+      <p class="small">Your constitution is nine laws (Politics tab). Each regime has traditional laws; break with them and you feel the full effects. Bills cost no political capital and take months: support decides them. In free states they need a majority in parliament; elsewhere the power base must back them, and you can decree them at a cost to legitimacy. Interest groups opposed to a bill grow restless while it is debated.</p>
       <h4>Coalitions</h4>
       <p class="small">Parliament has 200 seats; a majority is ${MAJORITY}. If no party wins one, parties negotiate: you can form a coalition with nearby parties, govern alone as a fragile minority, or go into opposition. Partners take a cabinet post and make a policy demand; keep them satisfied (Politics tab), or they walk out and the government may fall.</p>
       <h4>Pops & the economy</h4>
