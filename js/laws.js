@@ -269,6 +269,7 @@ function tickLaws(game, c) {
       // forced through by an AI government (aiForce)
     } else if (sup < 0.5 && R.months > 3 && game.rng.chance(0.1)) {
       c.reform = null;
+      c.billFails = (c.billFails || []).filter(m => game.month - m < MANDATE.FAIL_MONTHS).concat([game.month]);
       adjust(c, { legitimacy: -3 });
       if (isPlayer(game, c)) notify(game, 'The Bill Fails', `The reform "${name}" has been voted down. Only ${pct0(sup)} supported it.`);
     }
@@ -316,22 +317,59 @@ const FORCE = {
   CONF: 0.02,            // business confidence lost per point of business's stake against the law
 };
 
+// The mandate (governing without political capital, stage 4): not a currency but a modifier, from
+// -1 to +1, on what forcing and broken promises cost. It is high after an election won or a new
+// government's arrival (a honeymoon that fades), with growth and a war being won; low after failed
+// bills, a war being lost, low legitimacy and long years in office.
+const MANDATE = {
+  HONEYMOON: 0.5, HONEYMOON_HALF: 12, // months
+  GROWTH: 0.1,        // per point of annual growth per person, at most ±0.3
+  WAR: 0.25,
+  FAIL: 0.15, FAIL_MONTHS: 24,
+  TENURE_FROM: 48, TENURE: 0.06, TENURE_MAX: 0.3, // per year in office beyond four
+  LEGIT_FROM: 45,
+  FORCE: 0.4,         // forcing costs × (1 − FORCE × mandate)
+  PROMISE: 0.3,       // a broken promise costs × (1 − PROMISE × mandate)
+};
+
+function mandateParts(game, c) {
+  const parts = [];
+  const since = Math.max(c.mandateWin != null ? c.mandateWin : -1e9, c.leader && c.leader.since != null ? c.leader.since : -1e9);
+  const age = game.month - since;
+  if (since > -1e8) {
+    const h = MANDATE.HONEYMOON * Math.pow(0.5, age / MANDATE.HONEYMOON_HALF);
+    if (h >= 0.01) parts.push([c.mandateWin === since ? 'Fresh from an election victory' : 'A new government', h]);
+  }
+  const growthA = (c.growthAvg || 0) * 1200;
+  const gr = clamp(growthA * MANDATE.GROWTH, -0.3, 0.3);
+  if (Math.abs(gr) >= 0.01) parts.push([gr > 0 ? 'The economy is growing' : 'The economy is shrinking', gr]);
+  if (typeof isAtWar === 'function' && isAtWar(game, c.id) && c.warMomentum) parts.push([c.warMomentum > 0 ? 'Winning the war' : 'Losing the war', c.warMomentum > 0 ? MANDATE.WAR : -MANDATE.WAR]);
+  const fails = (c.billFails || []).filter(m => game.month - m < MANDATE.FAIL_MONTHS).length;
+  if (fails) parts.push([`${fails} bill${fails > 1 ? 's' : ''} voted down lately`, -MANDATE.FAIL * fails]);
+  if (since > -1e8 && age > MANDATE.TENURE_FROM) parts.push([`${Math.floor(age / 12)} years in office`, -Math.min(MANDATE.TENURE_MAX, (age - MANDATE.TENURE_FROM) / 12 * MANDATE.TENURE)]);
+  if (c.legitimacy < MANDATE.LEGIT_FROM) parts.push(['Low legitimacy', -(MANDATE.LEGIT_FROM - c.legitimacy) / 100]);
+  return parts;
+}
+
+function mandateOf(game, c) { return clamp(mandateParts(game, c).reduce((s, p) => s + p[1], 0), -1, 1); }
+
 function forceCosts(game, c, cat, opt) {
   const sup = lawSupport(game, c, cat, opt), short = Math.max(0, 0.5 - sup);
   const decree = GOVS[c.gov].elections !== 'free' || !!c.emergency;
   const L = decree ? FORCE.LEGIT_DECREE : FORCE.LEGIT_FREE;
+  const mandate = mandateOf(game, c), mf = 1 - MANDATE.FORCE * mandate;
   const clout = interestClout(c), groups = [];
   for (const f of FACTION_KEYS) {
     const pref = lawPreference(c, cat, opt, f);
     if (pref >= 0) continue;
-    const drop = Math.min(FORCE.BACKLASH_MAX, -pref * (FORCE.BACKLASH[0] + FORCE.BACKLASH[1] * short));
+    const drop = Math.min(FORCE.BACKLASH_MAX, -pref * (FORCE.BACKLASH[0] + FORCE.BACKLASH[1] * short) * mf);
     if (drop < 0.5) continue;
     const ld = c.igLeaders && c.igLeaders[f];
     groups.push({ key: f, name: FACTIONS[f].name, icon: FACTIONS[f].icon, drop, clout: clout[f] || 0, base: !!GOVS[c.gov].base[f], leader: ld ? ld.name : null, pref });
   }
   groups.sort((a, b) => b.drop * b.clout - a.drop * a.clout);
   const biz = groups.find(x => x.key === 'business');
-  return { support: sup, short, decree, legit: L[0] + L[1] * short, stab: FORCE.STAB[0] + FORCE.STAB[1] * short, groups, conf: biz ? Math.min(0.25, -biz.pref * FORCE.CONF * (1 + 2 * short)) : 0 };
+  return { support: sup, short, decree, mandate, legit: (L[0] + L[1] * short) * mf, stab: (FORCE.STAB[0] + FORCE.STAB[1] * short) * mf, groups, conf: biz ? Math.min(0.25, -biz.pref * FORCE.CONF * (1 + 2 * short)) : 0 };
 }
 
 function forceLaw(game, c) {
@@ -525,15 +563,19 @@ function promisesBrokenBy(c, policy) { return (c.promises || []).filter(pr => pr
 function breakPromise(game, c, pr) {
   c.promises = (c.promises || []).filter(x => x !== pr);
   const F = FACTIONS[pr.f], ld = c.igLeaders && c.igLeaders[pr.f];
-  c.factions[pr.f] = clamp((c.factions[pr.f] == null ? 50 : c.factions[pr.f]) - PROMISE.BROKEN, 0, 100);
+  const cost = brokenPromiseCost(game, c);
+  c.factions[pr.f] = clamp((c.factions[pr.f] == null ? 50 : c.factions[pr.f]) - cost, 0, 100);
   if (ld && typeof rememberDeed === 'function' && c.leader) rememberDeed(game, ld, 'promiseBroken', c.leader, -30);
   if (ld && ld.stance !== 'radical' && game.rng.chance(PROMISE.RADICAL)) ld.stance = 'radical';
   c.distrust = c.distrust || {};
   c.distrust[pr.f] = game.month;
   const what = pr.kind === 'law' ? `to pass "${LAW_CATS[pr.cat].opts[pr.opt].name}"` : `on ${POLICY_LIMITS[pr.key].label.toLowerCase()}`;
   logNews(game, `${c.name} breaks its promise to the ${F.name.toLowerCase()} ${what}.`, 'gov', [c.id]);
-  if (isPlayer(game, c)) notify(game, 'A Broken Promise', `We have broken our promise to the ${F.name} ${what}. Their loyalty falls by ${PROMISE.BROKEN}${ld ? `, and ${ld.name} will remember it for years` : ''}. They will ask more of us next time.`);
+  if (isPlayer(game, c)) notify(game, 'A Broken Promise', `We have broken our promise to the ${F.name} ${what}. Their loyalty falls by ${Math.round(cost)}${ld ? `, and ${ld.name} will remember it for years` : ''}. They will ask more of us next time.`);
 }
+
+// What a broken promise costs the group's loyalty: less with a strong mandate, more with a weak one.
+function brokenPromiseCost(game, c) { return PROMISE.BROKEN * (1 - MANDATE.PROMISE * mandateOf(game, c)); }
 
 function keepPromise(game, c, pr) {
   c.promises = (c.promises || []).filter(x => x !== pr);

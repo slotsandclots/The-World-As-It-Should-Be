@@ -186,6 +186,7 @@ Object.assign(UI, {
     const gv = GOVS[c.gov], P = LAW_PRESETS[c.gov], R = c.reform;
     const label = constitutionLabel(c);
     let h = `<div class="card"><h3>${icon('politics', 16)} The Constitution</h3><p class="small" style="margin-top:0">${label !== gv.name ? `Our laws make us a <b>${esc(label)}</b>. ` : ''}${gv.elections === 'free' ? 'Bills need a majority in parliament.' : 'Reforms need the backing of the regime\'s power base.'} A bill costs no political capital, only support, and takes months; opponents grow restless while it is debated. Laws that break with the regime's tradition (◇) carry their full effects.</p>`;
+    h += this.mandateHtml(c, g);
     if (R) {
       const O = LAW_CATS[R.cat].opts[R.opt], sup = R.support != null ? R.support : lawSupport(g, c, R.cat, R.opt);
       h += `<div class="alert info"><b>Bill under debate:</b> ${esc(LAW_CATS[R.cat].name)}: ${esc(O.name)}${bar('Progress', R.progress)}
@@ -703,6 +704,14 @@ Object.assign(UI, {
   },
 
   // Who gains, who loses from this month's slider moves (winners.js, policyWinners).
+  // The mandate (laws.js, mandateOf): a modifier on what forcing and broken promises cost, with its causes.
+  mandateHtml(c, g) {
+    const parts = mandateParts(g, c), m = mandateOf(g, c);
+    const word = m >= 0.4 ? 'strong' : m >= 0.1 ? 'fair' : m > -0.1 ? 'thin' : m > -0.4 ? 'weak' : 'exhausted';
+    const why = parts.length ? parts.map(p => `${esc(p[0])} ${p[1] >= 0 ? '+' : '−'}${Math.abs(p[1]).toFixed(2)}`).join(' · ') : 'nothing behind it or against it';
+    return `<div class="small" style="margin:4px 0 6px"><b>Mandate:</b> <span class="${m >= 0.1 ? 'good' : m <= -0.1 ? 'bad' : 'muted'}">${word} (${m >= 0 ? '+' : '−'}${Math.abs(m).toFixed(2)})</span> <span class="muted">· ${why}. A strong mandate makes forcing a bill and breaking a promise cheaper, a weak one dearer.</span></div>`;
+  },
+
   // Forcing a bill through (laws.js, forceCosts): what it costs, and the rivals it makes.
   forceLabel(c, g, R) {
     const K = forceCosts(g, c, R.cat, R.opt);
@@ -711,7 +720,7 @@ Object.assign(UI, {
   forceHtml(c, g, R) {
     const K = forceCosts(g, c, R.cat, R.opt);
     const who = K.groups.length ? K.groups.map(x => `<span class="bad" title="Clout ${pct(x.clout)}${x.base ? '; part of the power base' : ''}">${x.icon} ${esc(x.name)} −${x.drop.toFixed(0)}${x.leader ? ` (${esc(x.leader)} remembers)` : ''}</span>`).join(' · ') : '<span class="muted">no interest group opposes it</span>';
-    return `<div class="small muted" style="margin-top:4px">Forcing it costs no political capital. ${K.short > 0 ? `Support is ${pct(K.short)} short of a majority, so the backlash is harsher.` : 'It has a majority, so forcing only saves time.'} ${K.decree ? 'We rule by decree, so legitimacy suffers less.' : 'Parliament is supposed to decide: forcing the vote costs legitimacy dearly.'} Stability −${K.stab.toFixed(0)}. Opponents: ${who}${K.conf > 0 ? `; owners hold back investment (business confidence −${K.conf.toFixed(2)})` : ''}.</div>`;
+    return `<div class="small muted" style="margin-top:4px">Forcing it costs no political capital. ${Math.abs(K.mandate) >= 0.05 ? `Our ${K.mandate > 0 ? 'strong' : 'weak'} mandate makes it ${K.mandate > 0 ? 'cheaper' : 'dearer'} (×${(1 - MANDATE.FORCE * K.mandate).toFixed(2)}).` : ''} ${K.short > 0 ? `Support is ${pct(K.short)} short of a majority, so the backlash is harsher.` : 'It has a majority, so forcing only saves time.'} ${K.decree ? 'We rule by decree, so legitimacy suffers less.' : 'Parliament is supposed to decide: forcing the vote costs legitimacy dearly.'} Stability −${K.stab.toFixed(0)}. Opponents: ${who}${K.conf > 0 ? `; owners hold back investment (business confidence −${K.conf.toFixed(2)})` : ''}.</div>`;
   },
 
   // The promises the sliders are bound by (laws.js), and any the sliders as they stand would break.
@@ -720,7 +729,7 @@ Object.assign(UI, {
     if (!P.length) return '';
     return '<div class="small" style="margin-top:6px"><b>Promises:</b> ' + P.map(pr => {
       const broken = promiseBrokenBy(pr, c.policy), F = FACTIONS[pr.f];
-      return `<span class="${broken ? 'bad' : 'muted'}" title="Made in ${gameDate(g, pr.month)}. Moving the slider back breaks it: the ${esc(F.name)} lose ${PROMISE.BROKEN} loyalty at once, their leader remembers it for years, and they ask more next time.">${F.icon} ${esc(POLICY_LIMITS[pr.key].label)} ${pr.dir > 0 ? 'at least' : 'at most'} ${esc(policyLabel(pr.key, pr.to))} for the ${esc(F.name)} until ${gameDate(g, pr.until)}${broken ? ' <b>· the sliders break it this month</b>' : ''}</span>`;
+      return `<span class="${broken ? 'bad' : 'muted'}" title="Made in ${gameDate(g, pr.month)}. Moving the slider back breaks it: the ${esc(F.name)} lose ${Math.round(brokenPromiseCost(g, c))} loyalty at once, their leader remembers it for years, and they ask more next time.">${F.icon} ${esc(POLICY_LIMITS[pr.key].label)} ${pr.dir > 0 ? 'at least' : 'at most'} ${esc(policyLabel(pr.key, pr.to))} for the ${esc(F.name)} until ${gameDate(g, pr.until)}${broken ? ' <b>· the sliders break it this month</b>' : ''}</span>`;
     }).join(' · ') + '</div>';
   },
 

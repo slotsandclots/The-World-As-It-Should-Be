@@ -1544,7 +1544,7 @@ test('promises: a price paid binds the government; breaking it costs the group a
     c.policy[P.key] = P.from;
     const warned = promisesBrokenBy(c, c.policy).length === 1;
     tickPromises(g, c);
-    const broken = c.promises.length === 0, fell = c.factions[f] <= loy0 - PROMISE.BROKEN + 1e-9;
+    const cost = brokenPromiseCost(g, c), broken = c.promises.length === 0, fell = c.factions[f] <= Math.max(0, loy0 - cost) + 1e-9;
     const remembers = (ld.mem || []).some(x => x.k === 'promiseBroken' && x.a === c.leader.id);
     const distrust = distrustOf(g, c, f) > 0.9;
     // AI governments keep their promises unless the budget forces them.
@@ -1615,6 +1615,30 @@ test('who pays a tax: each class\'s take-home income at once, as the economy com
   assert(r.none === 0, 'no change, no rows');
   assert(r.rows.length > 2 && r.rows.every(x => x.share < 0), 'a tax rise cuts every taxed class\'s take-home income: ' + JSON.stringify(r.rows));
   for (const x of r.rows) { const p = r.played[x.key]; if (p == null) continue; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
+});
+
+test('the mandate: a honeymoon after a victory, worn down by failed bills and years in office; it sets what forcing costs', () => {
+  const r = run(`(() => {
+    const g = createGame('mandate1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.mandateWin = g.month; c.billFails = []; c.legitimacy = 70;
+    const fresh = mandateOf(g, c);
+    c.mandateWin = g.month - 96; c.leader.since = g.month - 96; c.billFails = [g.month - 1, g.month - 3]; c.legitimacy = 30;
+    const worn = mandateOf(g, c), parts = mandateParts(g, c).map(p => p[0]);
+    let pick = null;
+    for (const cat of LAW_KEYS) for (const opt in LAW_CATS[cat].opts) { if (opt !== c.laws[cat] && !pick && forceCosts(g, c, cat, opt).groups.length) pick = { cat, opt }; }
+    const weak = pick && forceCosts(g, c, pick.cat, pick.opt);
+    c.mandateWin = g.month; c.leader.since = g.month; c.billFails = []; c.legitimacy = 70;
+    const strong = pick && forceCosts(g, c, pick.cat, pick.opt);
+    const h = deserializeGame(serializeGame(g)), kept = h.countries[0].mandateWin === c.mandateWin;
+    return { fresh, worn, parts, weak: weak && weak.legit, strong: strong && strong.legit, wd: weak && weak.groups[0].drop, sd: strong && strong.groups[0].drop, kept, pc: brokenPromiseCost(g, c) };
+  })()`);
+  assert(r.fresh > 0.3, 'a fresh victory gives a strong mandate: ' + r.fresh);
+  assert(r.worn < 0, 'failed bills, low legitimacy and years in office wear it down: ' + r.worn + ' ' + r.parts.join(', '));
+  assert(r.parts.some(p => /voted down/.test(p)) && r.parts.some(p => /years in office/.test(p)), 'the mandate says why');
+  if (r.weak != null) assert(r.strong < r.weak && r.sd < r.wd, 'forcing costs less with a strong mandate');
+  assert(r.pc < 10, 'a broken promise costs less with a strong mandate');
+  assert(r.kept, 'the mandate survives a save');
 });
 
 test('the campaign can be completed', () => {
