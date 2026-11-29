@@ -8,6 +8,15 @@
 
 const CRISIS_EVENTS = ['termLimit', 'impeachment', 'succession', 'exception', 'petition'];
 
+// AI nations also face the everyday events the player gets, as often (about one a year:
+// the player's chance in playerMonthly), but only those whose options change real things
+// (the events audit, tools/events-audit.js): strikes, plots and scandals at court, rival
+// politicians, border incidents, spies and summits. Events whose options are still only flat
+// numbers stay the player's until they are rebuilt, so AI nations get no flat bonuses.
+const AI_EVENTS = ['strike', 'generals', 'opposition', 'border', 'spy', 'plot', 'ministerScandal',
+  'generalUltimatum', 'ministerResigns', 'debate', 'manifesto', 'summit', 'heirTrouble'];
+const AI_EVENT_CHANCE = 0.08; // per month, as for the player
+
 // How attractive an option is to an AI government.
 function aiOptionWeight(game, c, ev, o, i) {
   if (o.cond && !o.cond(game, c, {})) return 0;
@@ -22,14 +31,22 @@ function resolveEventFor(game, c, ev, optIndex, ctx) {
   const opt = ev.options[optIndex];
   const prev = game._actor;
   game._actor = c.id;
+  ctx = ctx || {};
   adjust(c, opt.fx || {});
-  const extra = opt.run ? opt.run(game, c, ctx || {}) : '';
+  const extra = opt.run ? opt.run(game, c, ctx) : '';
+  if (opt.flag) setFlag(game, opt.flag);
+  // Follow-ups are scheduled for this nation (scheduleEvent reads game._actor).
+  const next = typeof opt.next === 'function' ? opt.next(game, c, ctx) : opt.next;
+  if (next) scheduleEvent(game, next.id, next.delay || 0, Object.assign({}, ctx, next.ctx || {}, { _setup: false }));
   game._actor = prev;
-  logNews(game, `${c.name}: ${ev.title.toLowerCase()}. ${opt.label}.${extra && ev.id !== 'petition' ? ' ' + extra : ''}`, 'crisis', [c.id]);
+  // Constitutional crises are crisis news; everyday events are ordinary news, as the player's are.
+  logNews(game, `${c.name}: ${ev.title.toLowerCase()}. ${opt.label}.${extra && ev.id !== 'petition' ? ' ' + extra : ''}`, CRISIS_EVENTS.includes(ev.id) ? 'crisis' : 'event', [c.id]);
   return extra;
 }
 
 function aiCrisis(game, c, ev, ctx) {
+  // Who the event is about (a minister, a general, a neighbor), as for the player (presentEvent).
+  if (ev.setup && !(ctx && ctx._setup)) ctx = Object.assign({}, ev.setup(game, c, ctx || {}), ctx || {}, { _setup: true });
   const opts = ev.options.map((o, i) => ({ o, i, w: aiOptionWeight(game, c, ev, o, i) })).filter(x => x.w > 0);
   if (!opts.length) return;
   resolveEventFor(game, c, ev, game.rng.weighted(opts, x => x.w).i, ctx);
@@ -44,9 +61,14 @@ function tickAICrises(game, c) {
       for (const d of due) { const ev = eventById(d.id); if (ev && (!ev.cond || ev.cond(game, c, d.ctx))) aiCrisis(game, c, ev, d.ctx); }
     }
   }
-  if (!game.rng.chance(0.05)) return;
-  const cands = CRISIS_EVENTS.map(eventById).filter(ev => ev && (ev.id !== 'petition' || game.rng.chance(0.2)) && ev.cond(game, c, {}));
-  if (cands.length) aiCrisis(game, c, game.rng.weighted(cands, ev => ev.id === 'petition' ? 0.25 : 1), {});
+  if (game.rng.chance(0.05)) {
+    const cands = CRISIS_EVENTS.map(eventById).filter(ev => ev && (ev.id !== 'petition' || game.rng.chance(0.2)) && ev.cond(game, c, {}));
+    if (cands.length) aiCrisis(game, c, game.rng.weighted(cands, ev => ev.id === 'petition' ? 0.25 : 1), {});
+  }
+  if (game.rng.chance(perStepChance(AI_EVENT_CHANCE))) {
+    const cands = AI_EVENTS.map(eventById).filter(ev => ev && ev.cond(game, c, {}));
+    if (cands.length) aiCrisis(game, c, game.rng.weighted(cands, ev => ev.weight), {});
+  }
 }
 
 // ------------------------------------------------------------------ regional politics

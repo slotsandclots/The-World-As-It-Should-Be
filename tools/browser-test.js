@@ -113,6 +113,9 @@ const { chromium } = require('playwright');
   if (!clock.last.startsWith(clock.settled + '|')) errors.push('By the end of the month the top bar should show the real values: ' + clock.last + ' vs ' + clock.settled);
   console.log(`Sliding top bar: ${clock.slid} different readings over the month, ending at ${clock.last}.`);
   console.log(`Daily clock: ${clock.lines} news lines in ${clock.text.replace(/^\d+ /, '')}, ${clock.weekly} of them from weeks 2–4; grain price by week ${clock.grain.map(x => x.toFixed(3)).join(' → ')}.`);
+  // The month just walked may have raised dialogs (an event, a peace offer): answer them before moving on.
+  await page.evaluate(() => UI.processPending());
+  await drain();
   await page.click('#tabs [data-tab="market"]');
   const modes = await page.$$eval('#map-modes [data-mode]', els => els.map(e => e.dataset.mode));
   for (const m of modes) { await page.click(`[data-mode="${m}"]`); }
