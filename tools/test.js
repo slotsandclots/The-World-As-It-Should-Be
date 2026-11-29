@@ -1366,6 +1366,28 @@ test('AI nations face the everyday events too, and decide by their politics', ()
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
 });
 
+test('a run on the currency is a political choice: defend the parity or leave gold', () => {
+  const r = run(`(() => {
+    const g = createGame('currency-run', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0]; c.laws.monetary = 'gold'; c.gov = 'democracy';
+    let asked = false;
+    for (let i = 0; i < 6 && !c.econ.attack; i++) { c.econ.reserves = -c.gdp * 0.2; c.econ.defended = null; tick(g); asked = asked || g.pending.some(p => p.type === 'currencyRun'); if (!c.econ.attack) g.pending.length = 0; }
+    if (!c.econ.attack) return { attack: false };
+    const opts = currencyOptions(g, c).map(o => ({ key: o.key, groups: o.groups.map(x => x.key + ':' + x.delta.toFixed(2)), support: o.support, law: o.law }));
+    const saved = serializeGame(g);
+    const play = key => { const h = deserializeGame(saved), d = h.countries[0]; const before = Object.assign({}, d.factions); const res = answerCurrencyRun(h, d, key);
+      return { ok: res.ok, law: d.laws.monetary, attack: !!d.econ.attack, defend: d.econ.attack ? d.econ.attack.defend : null, moved: FACTION_KEYS.filter(f => Math.abs(d.factions[f] - before[f]) > 1e-9), kept: deserializeGame(serializeGame(h)).countries[0].econ.attack ? deserializeGame(serializeGame(h)).countries[0].econ.attack.defend : null }; };
+    return { attack: true, asked, opts, defend: play('defend'), leave: play('leave'), pref: FACTION_KEYS.filter(f => Math.abs(lawPreference(c, 'monetary', 'centralBank', f)) > 1e-9) };
+  })()`);
+  assert(r.attack, 'the test could not start an attack on the currency');
+  assert(r.asked, 'the player should be asked how to answer the attack');
+  assert(r.opts.length === 2 && r.opts[0].key === 'defend' && r.opts[1].law === 'centralBank', 'two answers; a democracy leaves gold for a central bank: ' + JSON.stringify(r.opts));
+  assert(r.opts[0].groups.length === 0 && r.opts[1].groups.length === r.pref.length, 'leaving moves the groups that care about the monetary law, defending moves none at once: ' + JSON.stringify(r));
+  assert(r.defend.ok && r.defend.law === 'gold' && r.defend.attack && r.defend.defend != null && r.defend.kept != null && r.defend.moved.length === 0, 'defending keeps gold and records the vow (also in a save): ' + JSON.stringify(r.defend));
+  assert(r.leave.ok && r.leave.law === 'centralBank' && !r.leave.attack, 'leaving ends the attack and changes the law: ' + JSON.stringify(r.leave));
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
