@@ -14,7 +14,7 @@ const CRISIS_EVENTS = ['termLimit', 'impeachment', 'succession', 'exception', 'p
 // politicians, border incidents, spies and summits. Events whose options are still only flat
 // numbers stay the player's until they are rebuilt, so AI nations get no flat bonuses.
 const AI_EVENTS = ['strike', 'generals', 'opposition', 'border', 'spy', 'plot', 'ministerScandal',
-  'generalUltimatum', 'ministerResigns', 'debate', 'manifesto', 'summit', 'heirTrouble', 'scandal', 'disaster', 'students', 'agitation', 'march'];
+  'generalUltimatum', 'ministerResigns', 'debate', 'manifesto', 'summit', 'heirTrouble', 'scandal', 'disaster', 'students', 'agitation', 'march', 'revival'];
 const AI_EVENT_CHANCE = 0.08; // per month, as for the player
 
 // How attractive an option is to an AI government.

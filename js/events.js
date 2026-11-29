@@ -233,12 +233,15 @@ const EVENTS = [
       // Their demand, met: the clergy run the schools (clergy loyalty up, the intelligentsia's down, for good).
       { label: 'Give the clergy charge of the schools', fx: {},
         cond: (game, c) => !MOVEMENTS.clerical.demand.met(c),
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.auth) * 0.8 + (GOVS[c.gov].base.clergy ? 0.4 : 0) - (c.laws && c.laws.church === 'secular' ? 0.3 : 0),
         run: (game, c) => { enactDemand(game, c, 'clerical'); return 'The clergy take charge of the schools. The movement has what it wanted; the intelligentsia will not forget it.'; } },
       // Tolerated, the preachers feel heard (less radical) but recruit in the open (more support).
       { label: 'Let them preach', fx: {},
+        ai: () => 0.6,
         run: (game, c) => { const m = c.movements.clerical; m.radicalism = clamp(m.radicalism - 8, 0, 100); m.support = clamp(m.support + 2, 0, 60); return 'The revival runs its course in the open. Its anger cools; its congregations grow.'; } },
       // Church and state kept apart: a bill for a secular state goes forward where there is none, and the movement is rebuffed.
       { label: 'Keep church and state apart', fx: { intelligentsia: 2 },
+        ai: (game, c) => 0.4 - Math.max(0, c.ideo.auth) * 0.6 + (GOVS[c.gov].elections === 'free' ? 0.2 : 0) + (GOVS[c.gov].base.intelligentsia ? 0.2 : 0),
         run: (game, c) => {
           const m = c.movements.clerical; m.radicalism = clamp(m.radicalism + 8, 0, 100);
           if (c.laws && c.laws.church !== 'secular' && !c.reform) { const r = proposeLaw(game, c, 'church', 'secular'); if (r.ok) return 'A bill for a secular state goes forward. The preachers denounce it from every pulpit.'; }
