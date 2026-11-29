@@ -103,6 +103,7 @@ const { chromium } = require('playwright');
   if (!/The Price of the/.test(priceText) || !/(Put their bill forward|Their policy|ask nothing)/.test(priceText)) errors.push('The "Hear their price" dialog did not show a price: ' + priceText.slice(0, 200));
   if (/Propose \(/.test(await page.$eval('#tab-body', el => el.textContent))) errors.push('Bills should no longer show a political capital cost');
   await page.click('.backdrop:last-child .modal-foot button:has-text("Not now")');
+  await drain();
   await page.click('#tabs [data-tab="leader"]');
   const fig = await page.$('[data-act="figure"][data-a="patronize"]:not([disabled])');
   if (fig) { await fig.click(); await drain(); }
