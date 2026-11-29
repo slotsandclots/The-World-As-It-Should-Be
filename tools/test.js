@@ -1602,8 +1602,8 @@ test('governing without political capital: bills are free, interest groups name 
     let lawPaid = null;
     c.reform = null;
     for (const k of FACTION_KEYS) { const L = interestPrices(g, c, k).find(o => o.kind === 'law' && !o.blocked); if (L) { lawPaid = payInterestPrice(g, c, k, 'law').ok && !!c.reform && c.reform.cat === L.cat; break; } }
-    // AI governments pay prices too, and the world stays sane.
-    for (let i = 0; i < 240; i++) { tick(g); g.pending.length = 0; }
+    // AI governments pay prices too (a shaky government, now and then: 40 years so a few have), and the world stays sane.
+    for (let i = 0; i < 480; i++) { tick(g); g.pending.length = 0; }
     const aiPaid = g.countries.filter(x => x.id !== 0 && x.prices && Object.keys(x.prices).length).length;
     return { freeBill, noMeet, prices, checks, paid: paid.ok, set, sameLoy, pc: samePc, kept, lawPaid, aiPaid, bad: __sane(g) };
   })()`);
@@ -1616,7 +1616,7 @@ test('governing without political capital: bills are free, interest groups name 
   assert(r.lawPaid !== false, 'paying a bill price puts the bill forward');
   assert(r.aiPaid >= 1, 'AI governments should pay prices too');
   assert(r.bad.length === 0, r.bad.join('; '));
-  console.log('    prices:', JSON.stringify(r.prices), '; AI nations that paid a price in 20 years:', r.aiPaid);
+  console.log('    prices:', JSON.stringify(r.prices), '; AI nations that paid a price in 40 years:', r.aiPaid);
 });
 
 test('who pays a tax: each class\'s take-home income at once, as the economy computes it', () => {
