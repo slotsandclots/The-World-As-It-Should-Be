@@ -83,6 +83,23 @@ const { chromium } = require('playwright');
   if (br.buttons !== 4 || !/Nationalize the banks/.test(br.text) || !/support/.test(br.text)) errors.push('The banking crisis dialog did not show its three answers: ' + br.buttons + ' ' + br.text.slice(0, 160));
   if (br.choice !== 'fail') errors.push('Choosing "Let them fail" in the banking crisis dialog did nothing: ' + br.choice);
   await drain();
+  // A run on the currency: the dialog shows both answers with their winners and losers, and defending is recorded.
+  const cr = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], law0 = c.laws.monetary;
+    UI.closeAllModals(); g.pending.length = 0;
+    c.laws.monetary = 'gold'; c.econ.attack = { since: g.month, flight: 0, low: c.econ.reserves };
+    g.pending.push({ type: 'currencyRun' }); UI.processPending();
+    const modal = document.querySelector('#modal-root .modal:last-child');
+    const text = modal ? modal.textContent : '', buttons = modal ? modal.querySelectorAll('.modal-foot button').length : 0;
+    const def = modal && [...modal.querySelectorAll('.modal-foot button')].find(b => /Defend the parity/.test(b.textContent));
+    if (def) def.click();
+    const vowed = c.econ.attack && c.econ.attack.defend != null;
+    c.econ.attack = null; c.laws.monetary = law0;
+    return { text, buttons, vowed };
+  });
+  if (cr.buttons !== 3 || !/Leave the gold standard/.test(cr.text) || !/Savers and creditors/.test(cr.text)) errors.push('The currency run dialog did not show its two answers: ' + cr.buttons + ' ' + cr.text.slice(0, 160));
+  if (!cr.vowed) errors.push('Choosing "Defend the parity" did not record the decision');
+  await drain();
   // Put the history systems on screen: a lost war's wound, a treaty, notable people and a world war.
   await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player];
