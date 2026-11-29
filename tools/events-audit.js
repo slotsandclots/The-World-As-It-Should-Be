@@ -3,7 +3,8 @@
 // Each option of each event is played on a copy of a real game, as the player would choose it
 // (resolveEvent), and the nation is compared before and after. An option is:
 //   real   it changes something in the simulation itself: a policy, a law, a person, a party,
-//          the government, relations, the economy, the pops, a story's state (the memory of defeat)
+//          the government, relations, the economy, the pops and their provinces (homes, businesses,
+//          savings), a story's state (the memory of defeat)
 //   chain  it changes no real quantity, but schedules a follow-up or sets a story flag
 //   flat   it only moves the flat numbers: interest-group loyalty, approval, legitimacy, unrest,
 //          stability, freedom, corruption, ideology, political capital, the treasury, or a timed
@@ -86,13 +87,16 @@ function auditWorld(seed) {
         try { if (ev.setup) ctx = Object.assign(ctx, ev.setup(g, c, ctx)); } catch (e) { /* keep the generic context */ }
         let na = false;
         try { na = !!(o.cond && !o.cond(g, c, ctx)); } catch (e) { na = true; }
-        const before = JSON.parse(plain(c)), others = g.countries.map(o => plain(o.relations));
+        // The nation's provinces: homes, businesses and the classes' savings are real quantities too.
+        const provs = () => plain(provincesOf(g, c.id).map(p => ({ h: p.housing, b: (p.buildings || []).map(b => b.level), w: p.wealth })));
+        const before = JSON.parse(plain(c)), others = g.countries.map(o => plain(o.relations)), provs0 = provs();
         const sched = (g.scheduled || []).length, flags = plain(g.flags || {}), gov = c.gov;
         let error = null;
         try { resolveEvent(g, { id: ev.id, ctx }, i); } catch (e) { error = String(e.message || e); }
         const after = JSON.parse(plain(c));
         const changed = diffKeys(before, after);
         const real = changed.filter(k => !FLAT.has(k));
+        if (provs() !== provs0) real.push('provinces');
         if (g.countries.some((o, j) => o.id !== c.id && plain(o.relations) !== others[j])) real.push('relations');
         else if (plain(before.relations) !== plain(after.relations)) real.push('relations');
         const chain = (g.scheduled || []).length > sched || plain(g.flags || {}) !== flags;

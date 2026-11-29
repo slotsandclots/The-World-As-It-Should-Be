@@ -1244,7 +1244,53 @@ test('events audit: every event declares its kind, every option plays, and the s
   // The audit's starting point (November 2026) was 53 of 91 options changing something real in one
   // world; played in three worlds, with the General Strike rebuilt, it is 56–57 (options with chance
   // outcomes can go either way as the worlds change), so the floor keeps a margin of one or two. The events audit raises this; a new event should not lower it.
-  assert(S.realShare >= 55 / 91 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 55 of 91)`);
+  // The Ministry Scandal, the flood relief and martial law rebuilt (and the audit seeing the provinces) made it 60.
+  assert(S.realShare >= 59 / 91 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 59 of 91)`);
+});
+
+test('a flood destroys homes and businesses, relief rebuilds them; a scandal goes through the minister; martial law is the emergency', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('flood-test', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const saved = serializeGame(g);
+    const flood = i => {
+      const h = deserializeGame(saved); h.pending.length = 0; const c = h.countries[0];
+      const homes = () => provincesOf(h, 0).reduce((s, p) => s + (p.housing || 0), 0);
+      const levels = () => provincesOf(h, 0).reduce((s, p) => s + p.buildings.reduce((t, b) => t + b.level, 0), 0);
+      const h0 = homes(), l0 = levels();
+      presentEvent(h, c, eventById('disaster'), {});
+      const item = h.pending.find(x => x.type === 'event' && x.id === 'disaster');
+      const h1 = homes(), l1 = levels(), t0 = c.treasury;
+      resolveEvent(h, item, i);
+      return { lost: (h0 - h1) / h0, closed: l0 - l1, back: homes() - h1, want: item.ctx.lost, paid: t0 - c.treasury, cost: item.ctx.cost, text: item.text };
+    };
+    const scandal = i => {
+      const h = deserializeGame(saved); h.pending.length = 0; const c = h.countries[0];
+      c.corruption = 40; const m = scandalMinister(c); if (!m) return null;
+      presentEvent(h, c, eventById('scandal'), {});
+      const item = h.pending.find(x => x.type === 'event' && x.id === 'scandal');
+      const sched = (h.scheduled || []).length;
+      resolveEvent(h, item, i);
+      return { min: item.ctx.min === m.id, inCabinet: !!postOf(c, m), sched: (h.scheduled || []).length - sched };
+    };
+    const martial = gov => {
+      const h = deserializeGame(saved); h.pending.length = 0; const c = h.countries[0];
+      changeGovernment(h, c, gov, 'reform', { keepLeader: true }); h.pending.length = 0; c.emergency = false;
+      const police = c.policy.police;
+      resolveEvent(h, { id: 'assassination', ctx: {} }, 0);
+      return { emergency: c.emergency, police: c.policy.police - police, exception: (h.scheduled || []).some(x => x.id === 'exception') };
+    };
+    return { relief: flood(0), minimal: flood(1), fire: scandal(0), cover: scandal(1), dem: martial('democracy'), aut: martial('junta') };
+  })()`);
+  assert(r.relief.lost > 0.001 && r.relief.lost < 0.2 && r.relief.closed >= 0, 'a flood should destroy some of the nation\'s homes: ' + JSON.stringify(r.relief));
+  assert(Math.abs(r.relief.back - r.relief.want) < 1e-6 && r.relief.paid > 0 && Math.abs(r.relief.paid - r.relief.cost) < 1e-9, 'full relief rebuilds the lost homes and the treasury pays: ' + JSON.stringify(r.relief));
+  assert(r.minimal.back === 0 && r.minimal.paid === 0, 'minimal relief rebuilds nothing and costs nothing: ' + JSON.stringify(r.minimal));
+  assert(/lost their homes/.test(r.relief.text), 'the text says how many lost their homes: ' + r.relief.text);
+  if (r.fire) assert(r.fire.min && !r.fire.inCabinet, 'firing the minister empties their post: ' + JSON.stringify(r.fire));
+  if (r.cover) assert(r.cover.min && r.cover.inCabinet, 'a cover-up keeps the minister: ' + JSON.stringify(r.cover));
+  assert(r.dem.emergency && r.dem.exception && r.dem.police === 0, 'martial law in a democracy is the state of emergency, with parliament asked later: ' + JSON.stringify(r.dem));
+  assert(!r.aut.emergency && r.aut.police > 0, 'martial law in a junta enlarges the police: ' + JSON.stringify(r.aut));
 });
 
 test('the general strike acts on wages and savings, not on the treasury', () => {
@@ -1281,7 +1327,7 @@ test('AI nations face the everyday events too, and decide by their politics', ()
     const ev = eventById('strike'), c = g.countries.find(x => x.alive);
     const weigh = (econ, auth, labor) => { const save = [c.ideo.econ, c.ideo.auth, c.laws.labor]; c.ideo.econ = econ; c.ideo.auth = auth; c.laws.labor = labor;
       const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i)); [c.ideo.econ, c.ideo.auth, c.laws.labor] = save; return w; };
-    return { seen, flatOnly: AI_EVENTS.filter(id => ['scandal', 'students', 'assassination', 'royalWedding', 'boom', 'inflation', 'revival', 'agitation', 'march', 'techBreakthrough', 'disaster'].includes(id)),
+    return { seen, flatOnly: AI_EVENTS.filter(id => ['students', 'assassination', 'royalWedding', 'boom', 'inflation', 'revival', 'agitation', 'march', 'techBreakthrough'].includes(id)),
       left: weigh(-0.7, -0.3, 'unions'), right: weigh(0.6, 0.6, 'none'), bad: __sane(g) };
   })()`);
   const total = Object.values(r.seen).reduce((a, b) => a + b, 0);
