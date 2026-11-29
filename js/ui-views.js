@@ -541,6 +541,7 @@ Object.assign(UI, {
     h += `<div class="card"><h3>Domestic actions</h3><p class="small muted">You have <b>${Math.floor(c.pc)}</b> political capital.</p><div class="actions">`;
     for (const { a, reason } of domesticActionList(g, c)) h += this.actionBtn(c, 'dom', a, reason);
     h += '</div></div>';
+    h += this.piesCard(c, g, 'Who holds power', [['clout', 'clout'], ['seats', 'seats', { half: true }]]);
     return h;
   },
 
@@ -582,6 +583,7 @@ Object.assign(UI, {
     }
     h += `<div id="policy-winners">${this.policyWinnersHtml(c, g)}</div></div>`;
     h += `<div class="card"><h3>History</h3><div class="lbl small muted">GDP over the last 10 years</div>${spark(c.hist.gdp, '#5b8cff')}</div>`;
+    h += this.piesCard(c, g, 'Where the money comes from and goes', [['revenue', 'revenue'], ['spending', 'spending'], ['debt', 'debt'], ['output', 'output']]);
     return h;
   },
 
@@ -664,10 +666,15 @@ Object.assign(UI, {
       GOOD_KEYS.forEach((k, gi) => {
         const gp = goodPartners(g, c.id, gi);
         if (!gp.buy.length && !gp.sell.length) return;
-        rows += `<tr><td>${GOODS[k].name}</td><td class="small">${gp.buy.length ? fmtP(gp.buy) : '<span class="muted">—</span>'}</td><td class="small">${gp.sell.length ? fmtP(gp.sell) : '<span class="muted">—</span>'}</td></tr>`;
+        rows += `<tr><td><a href="#" data-act="piegood" data-gi="${gi}" title="Show who we buy it from and sell it to as charts">${GOODS[k].name}</a></td><td class="small">${gp.buy.length ? fmtP(gp.buy) : '<span class="muted">—</span>'}</td><td class="small">${gp.sell.length ? fmtP(gp.sell) : '<span class="muted">—</span>'}</td></tr>`;
       });
       h += `<div class="card"><h3>Trading partners</h3><p class="small muted">Who we buy each good from and sell it to, as shares of our imports and exports of that good (12-month average). Bloc partners trade first; the rest is shared out on the world market by each exporter's share of world sales. A large share means we depend on that partner, or it on us.</p>
         ${rows ? `<table class="list"><tr><th>Good</th><th>We buy from…</th><th>We sell to…</th></tr>${rows}</table>` : '<p class="small muted">We have not traded with anyone yet.</p>'}</div>`;
+    }
+    h += this.piesCard(c, g, 'Who we trade with', [['trade', 'trade', { title: 'Exports and imports by partner' }]]);
+    if (this.pieGood != null && GOOD_KEYS[this.pieGood]) {
+      const gi = this.pieGood, charts = ['buy', 'sell'].map(s => this.donutHtml('good-' + s, pieGoodTrade(g, c, gi, s))).filter(Boolean).join('');
+      h += `<div class="card"><h3>${esc(GOODS[GOOD_KEYS[gi]].name)}: who we trade it with</h3>${charts ? `<div class="pie-grid">${charts}</div>` : '<p class="small muted">We have not traded it with anyone lately.</p>'}<p class="small muted">Click another good in Trading partners to change it.</p></div>`;
     }
     return h;
   },
@@ -697,6 +704,7 @@ Object.assign(UI, {
     h += `<div class="card"><h3>By stratum</h3>${bar('Lower classes', E.strataSol.lower)}${bar('Middle classes', E.strataSol.middle)}${bar('Upper classes', E.strataSol.upper)}</div>`;
     h += `<div class="card"><h3>Needs</h3><p class="small">Pops spend their income in order: <b>basic needs</b> (grain, fish or meat, clothes, coal or fuel), then <b>everyday goods</b> (more food and clothes, furniture, appliances, fuel), then <b>luxuries</b>. Whatever is left is saved; capitalists and landowners invest their savings. Hunger shrinks the population; comfort grows it.</p></div>`;
     h += `<div class="card"><h3>Class politics</h3><p class="small">Weighted by wealth and influence, the classes pull public opinion toward <b>${ideologyText(E.popIdeo)}</b>. Poverty radicalizes: miserable pops drift left and toward strongmen, while literacy makes people more liberal.</p></div>`;
+    h += this.piesCard(c, g, 'Who our people are', [['pops', 'pops'], ['jobs', 'jobs']]);
     return h;
   },
 
