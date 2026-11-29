@@ -1525,18 +1525,6 @@ function performDomestic(game, id) {
   return { ok: true, msg };
 }
 
-const APPEASE_COST = { pc: 12, money: 0.003 };
-function appeaseFaction(game, f) {
-  const c = game.countries[game.player];
-  const reason = costOk(c, APPEASE_COST);
-  if (reason) return { ok: false, msg: reason };
-  payCost(c, APPEASE_COST);
-  c.factions[f] = clamp(c.factions[f] + 12, 0, 100);
-  addMod(c, f, 6, 12, `Concessions to ${FACTIONS[f].name}`);
-  for (const o of FACTION_KEYS) if (o !== f) c.factions[o] = clamp(c.factions[o] - 2, 0, 100);
-  return { ok: true, msg: `${FACTIONS[f].name} receive concessions. Their loyalty rises; others grumble.` };
-}
-
 const DIPLO_ACTIONS = [
   {
     id: 'improve', name: 'Improve Relations', pc: 10, money: 0.001, desc: 'Embassies, gifts and state visits: +15 relations.',

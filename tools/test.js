@@ -1756,6 +1756,70 @@ test('the mandate: a honeymoon after a victory, worn down by failed bills and ye
   assert(r.kept, 'the mandate survives a save');
 });
 
+test('retiring political capital: leaders, concessions and referendums cost what they really cost', () => {
+  const r = run(`(() => {
+    const g = createGame('retire1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.pc = 0;
+    const t0 = c.treasury, coopt = igAction(g, 'workers', 'coopt');
+    const paid = t0 - c.treasury, moderate = c.igLeaders.workers.stance === 'moderate';
+    const disc = igAction(g, 'business', 'discredit');
+    const noAppease = typeof appeaseFaction === 'undefined';
+    // Referendums: free, but once a year.
+    if (GOVS[c.gov].elections !== 'free') changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
+    c.laws.suffrage = 'universal'; c.reform = null;
+    const cat = 'church', opt = Object.keys(LAW_CATS.church.opts).find(o => o !== c.laws.church);
+    const r1 = holdReferendum(g, c, cat, opt), opt2 = Object.keys(LAW_CATS.press.opts).find(o => o !== c.laws.press), r2 = holdReferendum(g, c, 'press', opt2);
+    g.month += 12; const r3 = holdReferendum(g, c, 'press', opt2);
+    // A smear under a free press is sometimes exposed.
+    c.laws.press = 'free'; let exposed = 0;
+    for (let i = 0; i < 30; i++) { const before = c.legitimacy; c.legitimacy = 80; igAction(g, 'clergy', 'discredit'); if (80 - c.legitimacy > 5) exposed++; }
+    return { coopt: coopt.ok, paid, moderate, disc: disc.ok, pc: c.pc, noAppease, r1: r1.ok, r2: r2.ok, r3: r3.ok, exposed };
+  })()`);
+  assert(r.coopt && r.moderate && r.paid > 0, 'co-opting needs no political capital but costs a salary: ' + JSON.stringify(r));
+  assert(r.disc && r.pc === 0, 'discrediting needs no political capital');
+  assert(r.noAppease, 'flat concessions are retired: hear their price instead');
+  assert(r.r1 && !r.r2 && r.r3, 'referendums are free, but no more than one a year: ' + JSON.stringify(r));
+  assert(r.exposed > 0 && r.exposed < 30, 'a smear is sometimes exposed by a free press: ' + r.exposed + ' of 30');
+});
+
+test('retiring political capital: characters and the press cost money, consequences and time', () => {
+  const r = run(`(() => {
+    const g = createGame('retire2', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    c.pc = 0;
+    const gen = c.generals[0], t0 = c.treasury;
+    const h1 = characterAction(g, 'honor', gen.id), cost = t0 - c.treasury, h2 = characterAction(g, 'honor', gen.id);
+    g.month += 12; const h3 = characterAction(g, 'honor', gen.id);
+    let court = null;
+    if (c.barons && c.barons.length) { const a = pressAction(g, 0, 'court'), b = pressAction(g, 0, 'court'); court = { a: a.ok, b: b.ok }; }
+    const dis = (c.dissidents || [])[0], arrest = dis ? characterAction(g, 'arrest', dis.id).ok : null;
+    return { h1: h1.ok, cost, h2: h2.ok, h3: h3.ok, pc: c.pc, court, arrest };
+  })()`);
+  assert(r.h1 && r.cost > 0 && r.pc === 0, 'honoring needs no political capital but costs money: ' + JSON.stringify(r));
+  assert(!r.h2 && r.h3, 'the same person can be honored once a year');
+  if (r.court) assert(r.court.a && !r.court.b, 'a paper can be courted once a year');
+  if (r.arrest != null) assert(r.arrest, 'an arrest needs no political capital');
+});
+
+test('retiring political capital: cabinets, coalition partners and notable people', () => {
+  const r = run(`(() => {
+    const g = createGame('retire3', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    c.pc = 0;
+    const cand = candidatesFor(g, c, 'finance')[0], app = cand ? appointMinister(g, 'finance', cand.id).ok : null;
+    const f = (c.figures || []).find(x => x.exile == null && !(x.patron > g.month));
+    let pat = null; if (f) { const a = figureAction(g, f.id, 'patronize'), b = figureAction(g, f.id, 'patronize'); pat = { a: a.ok, b: b.ok }; }
+    let co = null;
+    if (c.coalition && c.coalition.partners.length) { const pt = c.coalition.partners[0], t0 = c.treasury; const x = coalitionAction(g, pt.id, 'concede'); co = { ok: x.ok, paid: t0 - c.treasury }; }
+    return { app, pat, co, pc: c.pc };
+  })()`);
+  if (r.app != null) assert(r.app, 'appointing a minister needs no political capital');
+  if (r.pat) assert(r.pat.a && !r.pat.b, 'patronage needs no political capital, once at a time: ' + JSON.stringify(r.pat));
+  if (r.co) assert(r.co.ok && r.co.paid > 0, 'concessions to partners cost money, not political capital');
+  assert(r.pc === 0, 'no political capital was spent');
+});
+
 test('pie charts: every chart\'s slices add up to the total it shows', () => {
   const r = run(`(() => {
     const g = createGame('pies1', { size: 'small', countries: 8 }); setPlayer(g, 0);
@@ -1805,7 +1869,7 @@ test('the campaign can be completed', () => {
       if (s === 5) { orderBuilding(g, buildingProspects(g, c).find(o => o.prov && o.va > 0).t); }
       if (s === 6) cs.tabsSeen.push('pops');
       if (s === 7) { c.pc = 100; performDomestic(g, 'campaign'); cs.actions['dom:campaign'] = true; }
-      if (s === 10) { c.pc = 100; appeaseFaction(g, 'military'); cs.actions['appease:military'] = true; }
+      if (s === 10) { const P = interestPrices(g, c, 'military').find(o => !o.blocked) || interestPrices(g, c, 'workers').find(o => !o.blocked); cs.actions['price:' + (P ? P.kind : 'policy')] = true; }
       if (s === 11) { ui.selected = cs.nations.drevany; ui.tab = 'diplomacy'; }
       if (s === 12) { c.pc = 100; performDiplo(g, 'improve', cs.nations.drevany); }
       if (s === 13) setResearch(g, TECH_KEYS.find(id => techAvailable(c, id)));

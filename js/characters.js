@@ -179,14 +179,13 @@ function installMinister(c, post, ch) {
   if (c.candidates && c.candidates[post]) c.candidates[post].list = c.candidates[post].list.filter(x => x.id !== ch.id);
 }
 
-const APPOINT_PC = 5;
+// Appointing a minister costs no political capital (stage 5): the passed-over and the dismissed
+// remember (agency.js), and the outgoing minister's faction is slighted.
 
 function appointMinister(game, post, charId) {
   const c = game.countries[game.player];
   const ch = candidatesFor(game, c, post).find(x => x.id === charId);
   if (!ch) return { ok: false, msg: 'That candidate is no longer available.' };
-  if (c.pc < APPOINT_PC) return { ok: false, msg: `Needs ${APPOINT_PC} political capital.` };
-  c.pc -= APPOINT_PC;
   const old = c.cabinet[post];
   if (old && old.faction) c.factions[old.faction] = clamp(c.factions[old.faction] - 4, 0, 100);
   ch.since = game.month;
@@ -403,13 +402,22 @@ function leaderDies(game, c) {
 
 // ------------------------------------------------------------------ player actions on characters
 
+// What acting on a character costs (governing without political capital, stage 5): money where money
+// is spent (honors, pensions), the real consequences where they follow (an arrest, a smear traced back
+// to us), and time: the same person cannot be honored or approached again within a year.
 const CHAR_ACTIONS = {
-  honor: { name: 'Honor', pc: 10, desc: 'Medals, titles and a generous budget: +15 loyalty.', roles: ['minister', 'general'] },
-  retire: { name: 'Retire', pc: 5, desc: 'Send them into comfortable retirement. Their faction is slighted.', roles: ['general'] },
-  arrest: { name: 'Arrest', pc: 15, desc: 'Lock them up. Removes the threat, but freedom and intelligentsia loyalty fall, and unrest may spike.', roles: ['dissident', 'general'] },
-  smear: { name: 'Smear', pc: 12, desc: 'Leak damaging stories: their party loses support for a while.', roles: ['opposition'] },
-  coopt: { name: 'Co-opt', pc: 25, desc: 'Offer them a post. If they accept, they join the cabinet as a candidate and their following melts away.', roles: ['dissident', 'opposition'] },
+  honor: { name: 'Honor', money: 0.0005, wait: 12, desc: 'Medals, titles and a generous budget (0.05% of GDP): +15 favor and +10 loyalty. Once a year per person.', roles: ['minister', 'general'] },
+  retire: { name: 'Retire', money: 0.0002, desc: 'Send them into comfortable retirement on a state pension (0.02% of GDP). Their faction is slighted.', roles: ['general'] },
+  arrest: { name: 'Arrest', desc: 'Lock them up. Removes the threat, but freedom and intelligentsia loyalty fall, and unrest may spike.', roles: ['dissident', 'general'] },
+  smear: { name: 'Smear', desc: 'Leak damaging stories: their party loses support for a while. One time in four it is traced back to us.', roles: ['opposition'] },
+  coopt: { name: 'Co-opt', wait: 12, desc: 'Offer them a post. If they accept, they join the cabinet as a candidate and their following melts away. One offer a year: a refusal is remembered.', roles: ['dissident', 'opposition'] },
 };
+
+// Months until this action can be taken on this character again.
+function charActionWait(game, ch, action) {
+  const A = CHAR_ACTIONS[action], last = ch.acted && ch.acted[action];
+  return A && A.wait && last != null ? Math.max(0, last + A.wait - game.month) : 0;
+}
 
 function findCharacter(c, id) { return allCharacters(c).find(ch => ch.id === id) || null; }
 
@@ -418,8 +426,10 @@ function characterAction(game, action, charId) {
   const ch = findCharacter(c, charId);
   const A = CHAR_ACTIONS[action];
   if (!ch || !A) return { ok: false, msg: 'Nothing to do.' };
-  if (c.pc < A.pc) return { ok: false, msg: `Needs ${A.pc} political capital.` };
-  c.pc -= A.pc;
+  const wait = charActionWait(game, ch, action);
+  if (wait > 0) return { ok: false, msg: `Too soon: ${Math.ceil(wait)} more month(s) before we can do that to ${ch.name} again.` };
+  if (A.wait) { ch.acted = ch.acted || {}; ch.acted[action] = game.month; }
+  if (A.money) c.treasury -= A.money * (c.gdpNom || c.gdp);
   if (typeof onCharacterAction === 'function') onCharacterAction(game, c, ch, action);
   const free = GOVS[c.gov].elections === 'free';
   switch (action) {

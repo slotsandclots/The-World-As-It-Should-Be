@@ -130,7 +130,7 @@ function electSeats(game, c, shares) {
 
 // ------------------------------------------------------------------ referendums
 
-const REFERENDUM_PC = 25;
+const REFERENDUM_GAP = 12; // months between referendums: a government cannot keep going to the people
 
 // The share of voters, weighted by class, who prefer the new law.
 function publicSupport(game, c, cat, opt) {
@@ -157,10 +157,15 @@ function publicSupport(game, c, cat, opt) {
 }
 
 function canReferendum(c) { ensureLaws(c); return c.laws.suffrage !== 'none' && !c.reform; }
+function referendumWait(game, c) { return c.lastReferendum == null ? 0 : Math.max(0, c.lastReferendum + REFERENDUM_GAP - game.month); }
 
-function holdReferendum(game, c, cat, opt, free) {
+// A referendum costs no political capital (stage 5): it costs the risk of losing (legitimacy and
+// approval), and the people will not be asked again within a year.
+function holdReferendum(game, c, cat, opt) {
   if (!canReferendum(c)) return { ok: false, msg: c.reform ? 'A bill is already under way.' : 'Without elections there can be no referendum.' };
-  if (!free) { if (c.pc < REFERENDUM_PC) return { ok: false, msg: `Needs ${REFERENDUM_PC} political capital.` }; c.pc -= REFERENDUM_PC; }
+  const wait = referendumWait(game, c);
+  if (wait > 0) return { ok: false, msg: `The people were asked less than a year ago: wait ${Math.ceil(wait)} more month(s).` };
+  c.lastReferendum = game.month;
   const s = clamp(publicSupport(game, c, cat, opt) + game.rng.normal() * 0.07, 0, 1);
   const name = LAW_CATS[cat].opts[opt].name;
   if (s >= 0.5) {
@@ -232,19 +237,23 @@ function pressSwing(c, cur, nxt) {
   return c.barons.reduce((s, b) => s + (Math.hypot(b.slant.econ - cur[0], b.slant.auth - cur[1]) - Math.hypot(b.slant.econ - nxt[0], b.slant.auth - nxt[1])) * b.reach * 0.08 * k, 0);
 }
 
+// Press actions cost what they cost (stage 5): courting a baron takes dinners, access and
+// exclusives (money, and once a year per paper); censoring costs freedom and the intelligentsia.
 const PRESS_ACTIONS = {
-  court: { name: 'Court', pc: 10, desc: 'Dinners, access and exclusives: the paper warms to us.' },
+  court: { name: 'Court', money: 0.0005, wait: 12, desc: 'Dinners, access and exclusives (0.05% of GDP): the paper warms to us. Once a year per paper.' },
   buy: { name: 'Buy out', money: 0.02, desc: 'Friends of the government buy the paper (2% of GDP). Readers notice: reach falls.' },
-  censor: { name: 'Censor', pc: 12, desc: 'Needs a licensed press. Halves the paper\'s reach; freedom −4, intelligentsia −6.' },
+  censor: { name: 'Censor', desc: 'Needs a licensed press. Halves the paper\'s reach; freedom −4, intelligentsia −6.' },
 };
+function pressWait(game, b, action) { const A = PRESS_ACTIONS[action], last = b.acted && b.acted[action]; return A && A.wait && last != null ? Math.max(0, last + A.wait - game.month) : 0; }
 
 function pressAction(game, i, action) {
   const c = game.countries[game.player], b = (c.barons || [])[i], A = PRESS_ACTIONS[action];
   if (!b || !A) return { ok: false, msg: 'No such paper.' };
-  if (A.pc && c.pc < A.pc) return { ok: false, msg: `Needs ${A.pc} political capital.` };
   if (action === 'censor' && c.laws.press !== 'licensed') return { ok: false, msg: 'Censorship needs a licensed press law.' };
-  if (A.pc) c.pc -= A.pc;
-  if (action === 'court') { b.attitude = clamp(b.attitude + 0.3, -1, 1); return { ok: true, msg: `${b.ch.name}'s ${b.paper} softens its tone.` }; }
+  const wait = pressWait(game, b, action);
+  if (wait > 0) return { ok: false, msg: `${b.paper} was courted less than a year ago: ${Math.ceil(wait)} more month(s).` };
+  if (A.wait) { b.acted = b.acted || {}; b.acted[action] = game.month; }
+  if (action === 'court') { c.treasury -= A.money * (c.gdpNom || c.gdp); b.attitude = clamp(b.attitude + 0.3, -1, 1); return { ok: true, msg: `${b.ch.name}'s ${b.paper} softens its tone.` }; }
   if (action === 'buy') { c.treasury -= A.money * (c.gdpNom || c.gdp); b.attitude = 0.8; b.reach *= 0.85; adjust(c, { freedom: -2 }); return { ok: true, msg: `${b.paper} changes hands. Its new editors are very understanding.` }; }
   b.reach *= 0.5; adjust(c, { freedom: -4, intelligentsia: -6 }); b.attitude = clamp(b.attitude - 0.3, -1, 1);
   return { ok: true, msg: `${b.paper} loses its license for three months.` };
@@ -258,7 +267,7 @@ function tickArena(game, c) {
     if (GOVS[c.gov].elections === 'free' && !c.reform && game.rng.chance(0.03)) {
       const cat = game.rng.pick(LAW_KEYS), opts = Object.keys(LAW_CATS[cat].opts).filter(o => o !== c.laws[cat]);
       const opt = game.rng.pick(opts);
-      if (publicSupport(game, c, cat, opt) > 0.55 && lawSupport(game, c, cat, opt) < 0.5) holdReferendum(game, c, cat, opt, true);
+      if (publicSupport(game, c, cat, opt) > 0.55 && lawSupport(game, c, cat, opt) < 0.5) holdReferendum(game, c, cat, opt);
     }
   }
 }
