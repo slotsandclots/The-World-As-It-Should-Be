@@ -1436,6 +1436,24 @@ test('AI governments answer a debt crisis by their politics: the right cuts, the
   assert(r.once.first && r.once.same, 'one answer per crisis: ' + JSON.stringify(r.once));
 });
 
+test('what actually happened after a crisis choice: the snapshot is kept and compared', () => {
+  const r = run(`(() => {
+    const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], D = ensureDebt(c); D.crisis = 2; D.began = g.month - 2;
+    const res = answerDebtCrisis(g, c, 'austerity');
+    const then = D.answer && D.answer.then;
+    for (let i = 0; i < 4; i++) { tick(g); g.pending.length = 0; }
+    const h = deserializeGame(serializeGame(g)), d = h.countries[0];
+    const S = sinceChoice(h, d, d.debt.answer && d.debt.answer.then);
+    const ai = g.countries.find(x => x.alive && x.id !== 0);
+    return { ok: res.ok, then: !!then, factionsKept: !!(then && then.factions && Object.keys(then.factions).length), S, aiSnap: choiceSnapshot(g, ai) };
+  })()`);
+  assert(r.ok && r.then && r.factionsKept, 'the choice keeps a picture of the nation: ' + JSON.stringify(r));
+  assert(r.S && r.S.unemployment.length === 2 && r.S.support.length === 2 && Array.isArray(r.S.groups), 'what happened since is computed after a save: ' + JSON.stringify(r.S));
+  assert(r.aiSnap === undefined, 'AI nations keep no snapshot (only the player sees it)');
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;

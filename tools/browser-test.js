@@ -96,9 +96,14 @@ const { chromium } = require('playwright');
     const cut = modal && [...modal.querySelectorAll('.modal-foot button')].find(b => /Cut spending/.test(b.textContent));
     const before = c.policy.welfare; if (cut) cut.click();
     const cutDone = c.policy.welfare < before || before === 0;
+    // Two months on, the Economy tab says what actually happened since the cut.
+    UI.closeAllModals(); const m0 = g.month; g.month += 2; UI.tab = 'economy'; UI.renderTab();
+    const since = /What actually happened/.test(document.body.textContent); g.month = m0;
     Object.assign(c.policy, pol0); D.crisis = crisis0; D.answer = null;
-    return { text, buttons, cutDone };
+    UI.renderTab();
+    return { text, buttons, cutDone, since };
   });
+  if (!dc.since) errors.push('After a crisis choice the Economy tab should say what actually happened since');
   if (dc.buttons !== 4 || !/Bondholders pay/.test(dc.text) || !/Print money/.test(dc.text)) errors.push('The debt crisis dialog did not show its three answers: ' + dc.buttons + ' ' + dc.text.slice(0, 160));
   if (!dc.cutDone) errors.push('Choosing spending cuts in the debt crisis dialog did not cut spending');
   await drain();
