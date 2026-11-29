@@ -1319,7 +1319,27 @@ test('events audit: every event declares its kind, every option plays, and the s
   // world; played in three worlds, with the General Strike rebuilt, it is 56–57 (options with chance
   // outcomes can go either way as the worlds change), so the floor keeps a margin of one or two. The events audit raises this; a new event should not lower it.
   // The Ministry Scandal, the flood relief and martial law rebuilt (and the audit seeing the provinces) made it 60.
-  assert(S.realShare >= 59 / 91 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 59 of 91)`);
+  // Student Protests rebuilt: 63–64.
+  assert(S.realShare >= 62 / 91 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 62 of 91)`);
+});
+
+test('student protests: heard, the liberal movement cools; dispersed, it radicalizes; promised reforms, a bill goes forward', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('students-test', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const saved = serializeGame(g);
+    const play = i => {
+      const h = deserializeGame(saved); h.pending.length = 0; const c = h.countries[0];
+      c.laws.press = 'licensed'; c.reform = null; const L = c.movements.liberal; const rad = L.radicalism, sup = L.support;
+      resolveEvent(h, { id: 'students', ctx: {} }, i);
+      return { rad: L.radicalism - rad, sup: L.support - sup, reform: c.reform && c.reform.cat + ':' + c.reform.opt };
+    };
+    return [play(0), play(1), play(2)];
+  })()`);
+  assert(r[0].rad < 0 && r[0].sup > 0 && !r[0].reform, 'allowing the protests grows and cools the liberal movement: ' + JSON.stringify(r[0]));
+  assert(r[1].rad > 0 && !r[1].reform, 'dispersing them radicalizes it: ' + JSON.stringify(r[1]));
+  assert(r[2].reform === 'press:free', 'promising reforms puts a free-press bill forward: ' + JSON.stringify(r[2]));
 });
 
 test('a flood destroys homes and businesses, relief rebuilds them; a scandal goes through the minister; martial law is the emergency', () => {
@@ -1401,7 +1421,7 @@ test('AI nations face the everyday events too, and decide by their politics', ()
     const ev = eventById('strike'), c = g.countries.find(x => x.alive);
     const weigh = (econ, auth, labor) => { const save = [c.ideo.econ, c.ideo.auth, c.laws.labor]; c.ideo.econ = econ; c.ideo.auth = auth; c.laws.labor = labor;
       const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i)); [c.ideo.econ, c.ideo.auth, c.laws.labor] = save; return w; };
-    return { seen, flatOnly: AI_EVENTS.filter(id => ['students', 'assassination', 'royalWedding', 'boom', 'inflation', 'revival', 'agitation', 'march', 'techBreakthrough'].includes(id)),
+    return { seen, flatOnly: AI_EVENTS.filter(id => ['assassination', 'royalWedding', 'boom', 'inflation', 'revival', 'agitation', 'march', 'techBreakthrough'].includes(id)),
       left: weigh(-0.7, -0.3, 'unions'), right: weigh(0.6, 0.6, 'none'), bad: __sane(g) };
   })()`);
   const total = Object.values(r.seen).reduce((a, b) => a + b, 0);
