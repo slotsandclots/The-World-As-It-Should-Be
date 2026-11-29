@@ -195,6 +195,7 @@ class MapRenderer {
       if (!land[i]) continue;
       if ((px > 0 && !land[i - 1]) || (px < FW - 1 && !land[i + 1]) || (py > 0 && !land[i - FW]) || (py < FH - 1 && !land[i + FW])) this.coast[i] = 1;
     }
+    if (this.view3d) this.view3d.setWorld(world);
   }
 
   countryColor(game, c, mode, player) {
@@ -229,6 +230,8 @@ class MapRenderer {
     const mode = opts.mode || 'political';
     const selected = opts.selected == null ? -1 : opts.selected;
     const player = opts.player == null ? -1 : opts.player;
+    // In 3D real light shades the hills, so the painted hill-shading is mostly taken out (1 in 2D).
+    const reliefK = this.reliefShade == null ? 1 : this.reliefShade;
     const { provinces } = this.world;
     const { FW, FH, pix, shade, hgt, sea, coast, terr } = this;
     const data = this.img.data;
@@ -276,7 +279,7 @@ class MapRenderer {
           // Let the land show through: highlands tint the political color.
           if (hh > 0.45) { const k = (hh - 0.45) * 0.55; r += (terr[t3] - r) * k; g += (terr[t3 + 1] - g) * k; b += (terr[t3 + 2] - b) * k; }
         }
-        let s = shade[i];
+        let s = 1 + (shade[i] - 1) * reliefK;
         if (o === selected) s *= 1.12;
         r *= s; g *= s; b *= s;
         // Inner glow: darker, richer color near the border.
@@ -306,6 +309,7 @@ class MapRenderer {
       }
     }
     this.ctx.putImageData(this.img, 0, 0);
+    if (this.view3d) this.view3d.textureChanged();
     if (this.onRender) this.onRender();
   }
 
@@ -332,6 +336,7 @@ class MapRenderer {
 
   provinceAt(clientX, clientY) {
     if (!this.world) return -1;
+    if (this.view3d && this.view3d.active) return this.view3d.provinceAt(clientX, clientY);
     const rect = this.canvas.getBoundingClientRect();
     const x = Math.floor((clientX - rect.left) / rect.width * this.FW);
     const y = Math.floor((clientY - rect.top) / rect.height * this.FH);
@@ -379,16 +384,23 @@ class LabelLayer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, wr.width, wr.height);
     if (!game || !this.r.world) return;
+    // Where a map point lands on the overlay, and how many pixels a tile spans there:
+    // flat in 2D; in 3D, on the terrain as the camera sees it (null when off screen).
+    const v3 = this.r.view3d && this.r.view3d.active ? this.r.view3d : null;
     const mr = this.r.canvas.getBoundingClientRect();
-    const sx = mr.width / this.r.world.W, sy = mr.height / this.r.world.H;
-    if (before) before(ctx, (x, y) => [mr.left - wr.left + x * sx, mr.top - wr.top + y * sy]);
+    const fx = mr.width / this.r.world.W, fy = mr.height / this.r.world.H;
+    const P = v3 ? (x, y) => v3.project(x, y) : (x, y) => [mr.left - wr.left + x * fx, mr.top - wr.top + y * fy];
+    const scaleAt = v3 ? (x, y) => v3.scaleAt(x, y) : () => fx;
+    if (before) before(ctx, v3 ? (x, y) => P(x, y) || [-1e4, -1e4] : P);
     const placed = [];
     // Capitals: small crisp dots at any zoom.
     const provs = this.r.world.provinces;
     for (const c of game.countries) {
       if (!c.alive || !provs[c.capital]) continue;
       const p = provs[c.capital];
-      const x = mr.left - wr.left + (p.lx + 0.5) * sx, y = mr.top - wr.top + (p.ly + 0.5) * sy;
+      const q = P(p.lx + 0.5, p.ly + 0.5);
+      if (!q) continue;
+      const [x, y] = q;
       ctx.beginPath(); ctx.arc(x, y, c.id === player ? 4 : 3, 0, Math.PI * 2);
       ctx.fillStyle = c.id === player ? '#ffd24a' : '#fff'; ctx.fill();
       ctx.lineWidth = 1.5; ctx.strokeStyle = '#1a1a22'; ctx.stroke();
@@ -398,7 +410,9 @@ class LabelLayer {
     for (const p of provs) { if (p.owner < 0 || !p.pops) continue; const u = urbanPop(p); if (u > 150000) big.push([p, u]); }
     big.sort((a, b) => b[1] - a[1]);
     for (const [p, u] of big.slice(0, 80)) {
-      const x = mr.left - wr.left + (p.lx + 0.5) * sx, y = mr.top - wr.top + (p.ly + 0.5) * sy;
+      const q = P(p.lx + 0.5, p.ly + 0.5);
+      if (!q) continue;
+      const [x, y] = q, sx = scaleAt(p.lx + 0.5, p.ly + 0.5);
       const r = clamp(Math.sqrt(u / 1e6) * 3.2 * Math.sqrt(sx / 4), 1.6, 9);
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = p.slum > 0.08 ? 'rgba(160,120,90,0.55)' : 'rgba(240,226,190,0.35)'; ctx.fill();
@@ -413,12 +427,15 @@ class LabelLayer {
     }
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const a of this.r.labelAnchors(game)) {
+      const q = P(a.x, a.y);
+      if (!q) continue;
+      const sx = scaleAt(a.x, a.y);
       const size = clamp(Math.sqrt(a.tiles) * 0.16 * sx * Math.min(1, 9 / Math.max(5, a.c.name.length)), 0, 26);
       if (size < 8.5 && a.c.id !== selected && a.c.id !== player) continue;
       const fs = Math.max(size, 9);
       ctx.font = `${a.c.id === selected ? '700 ' : '600 '}${fs.toFixed(1)}px Cinzel, Georgia, 'Times New Roman', serif`;
       if ('letterSpacing' in ctx) ctx.letterSpacing = `${(fs * 0.12).toFixed(1)}px`;
-      const x = mr.left - wr.left + a.x * sx, y = mr.top - wr.top + a.y * sy;
+      const [x, y] = q;
       const name = a.c.name.toUpperCase();
       const w = ctx.measureText(name).width;
       const box = [x - w / 2 - 2, y - fs / 2 - 1, x + w / 2 + 2, y + fs / 2 + 1];

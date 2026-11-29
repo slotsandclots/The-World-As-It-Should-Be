@@ -176,6 +176,7 @@ Object.assign(UI, {
     if (law === 'state') {
       const mg = c.policy.moneyGrowth == null ? 4 : c.policy.moneyGrowth;
       h += `<div class="slider-row"><label><span>Money growth</span><span id="pv-moneyGrowth">${mg.toFixed(0)}%/yr</span></label><input type="range" data-policy="moneyGrowth" min="0" max="40" step="1" value="${mg}"><small>Faster than the economy grows means inflation. Inflation erodes the national debt, savings and wages.</small></div>
+        <div id="money-winners">${this.moneyWinnersHtml(c, g)}</div>
         <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-act="monetize" ${c.policy.monetize ? 'checked' : ''}> Print money to cover the budget deficit${E.printed > 0 ? ` <span class="warn">(printing ${fmtMoney(E.printed)} a month)</span>` : ''}</label>`;
     }
     return h + '</div>';
@@ -742,12 +743,35 @@ Object.assign(UI, {
       <div style="margin-top:6px"><button class="small" data-act="policyreset">Put the sliders back</button></div>`;
   },
 
+  // Who gains, who loses from the money growth slider (winners.js, moneyWinners): through prices, not loyalty.
+  moneyWinnersHtml(c, g) {
+    const ref = this.policyRef(c, g), mg = v => (v == null ? 4 : v);
+    const from = mg(ref.moneyGrowth), to = mg(c.policy.moneyGrowth), W = moneyWinners(g, c, from, to);
+    if (!W) return '';
+    const head = '<div class="small" style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--line-soft)"><b>Who gains, who loses from inflation</b>';
+    const tip = 'Projected from the money, prices, expectations and wages as they stand, with the money system\'s own rules; real growth and bank lending are held as they are, so read the difference between two settings rather than the exact level.';
+    if (Math.abs(to - from) < 1e-9) return `${head} <span class="muted" title="${esc(tip)}">· at ${to.toFixed(0)}%/yr, prices are heading for about ${fmtSigned(W.to.prices * 100)}% over the next year. Move the slider to see who gains and who loses.</span></div>`;
+    const up = to > from, d = (W.to.prices - W.from.prices) * 100;
+    const row = (good, label, text) => `<div class="kv small"><span>${label}</span><span class="${good ? 'good' : 'bad'}">${good ? '▲' : '▼'} ${text}</span></div>`;
+    const money = v => fmtMoney(Math.abs(v));
+    let rows = '';
+    const savers = W.classes.slice(0, 3), lost = W.classes.reduce((s, x) => s + x.change, 0);
+    if (W.classes.length) rows += row(lost > 0, 'Savers', `${lost > 0 ? 'gain' : 'lose'} ${money(lost)} of what their savings buy: most held by ${savers.map(x => `${esc(x.name.toLowerCase())} (${fmtMoney(x.savings)})`).join(', ')}`);
+    if (Math.abs(W.wages) > 0.0005) rows += row(W.wages > 0, 'Wage earners', `pay buys ${Math.abs(W.wages * 100).toFixed(1)}% ${W.wages > 0 ? 'more' : 'less'} in a year, until wages ${W.wages > 0 ? 'settle' : 'catch up'}${c.laws.labor === 'unions' ? ' (free unions make them catch up faster)' : ''}`);
+    if (W.debt > 0) rows += row(W.debtChange < 0, 'The state', `its debt of ${fmtMoney(W.debt)} ${W.debtChange < 0 ? 'shrinks' : 'grows'} by ${money(W.debtChange)} in today's money`);
+    if (W.credit > 0) rows += row(W.creditChange < 0, 'Borrowers', `firms' and households' bank debts of ${fmtMoney(W.credit)} ${W.creditChange < 0 ? 'shrink' : 'grow'} by ${money(W.creditChange)} in today's money`);
+    return `${head} <span class="muted" title="${esc(tip)}">· ${from.toFixed(0)} → ${to.toFixed(0)}%/yr: prices rise about ${Math.abs(d).toFixed(1)} points ${d >= 0 ? 'faster' : 'slower'} over the next year</span></div>
+      <div class="small muted">No interest group reacts to the slider itself. ${up ? 'Inflation' : 'Tighter money'} reaches them through prices, savings, pay and debts:</div>${rows}`;
+  },
+
   updatePolicyLabels() {
     const c = this.player();
     for (const k of Object.keys(POLICY_LIMITS)) { const el = $('#pv-' + k); if (el) el.textContent = this.policyValue(c, k); }
     const mg = $('#pv-moneyGrowth'); if (mg) mg.textContent = (c.policy.moneyGrowth || 0).toFixed(0) + '%/yr';
     const bp = $('#budget-preview');
     if (bp) bp.innerHTML = this.budgetHtml(c);
+    const mw = $('#money-winners');
+    if (mw) mw.innerHTML = this.moneyWinnersHtml(c, App.game);
     const pw = $('#policy-winners');
     if (pw) pw.innerHTML = this.policyWinnersHtml(c, App.game);
   },

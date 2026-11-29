@@ -261,6 +261,11 @@ const App = {
 
 window.addEventListener('DOMContentLoaded', () => {
   App.renderer = new MapRenderer(document.getElementById('map'));
+  // The 3D tabletop map wraps the painter; without WebGL the flat map is all there is.
+  if (typeof Map3D !== 'undefined' && map3dAvailable()) {
+    try { App.map3d = App.renderer.view3d = new Map3D(document.getElementById('map-wrap'), App.renderer); }
+    catch (e) { console.warn('3D map unavailable:', e); App.map3d = App.renderer.view3d = null; }
+  }
   UI.init();
   UI.showSetup(true);
 });
