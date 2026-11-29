@@ -119,6 +119,25 @@ const { chromium } = require('playwright');
   await page.click('#tabs [data-tab="market"]');
   const modes = await page.$$eval('#map-modes [data-mode]', els => els.map(e => e.dataset.mode));
   for (const m of modes) { await page.click(`[data-mode="${m}"]`); }
+  // The 3D map (where WebGL works): picking a province, zooming, and the flat map one click away.
+  const map3d = await page.evaluate(async () => {
+    if (!App.map3d) return 'no WebGL';
+    const m = App.map3d, out = [];
+    if (!m.active) out.push('3D map is not on by default');
+    const r = m.canvas.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const d0 = m.goal.d; m.zoomButton('in');
+    if (!(m.goal.d < d0)) out.push('zooming in did not move the camera closer');
+    m.zoomButton('reset');
+    let hit = -1;
+    for (let k = 0; k < 40 && hit < 0; k++) hit = App.renderer.provinceAt(r.left + r.width * (0.3 + (k % 8) * 0.06), r.top + r.height * (0.3 + Math.floor(k / 8) * 0.1));
+    if (hit < 0) out.push('no province under the 3D map');
+    document.getElementById('map-3d').click();
+    if (m.active || document.getElementById('map-inner').style.visibility === 'hidden') out.push('the 2D button did not bring back the flat map');
+    document.getElementById('map-3d').click();
+    if (!m.active) out.push('the 3D button did not bring back the 3D map');
+    return out.join('; ') || 'ok';
+  });
+  if (map3d !== 'ok' && map3d !== 'no WebGL') errors.push('3D map: ' + map3d);
   await page.mouse.move(500, 400);
   await page.mouse.wheel(0, -500);
   await page.click('#btn-menu'); await page.click('text=Save game');
@@ -136,6 +155,7 @@ const { chromium } = require('playwright');
   await drain();
   const objective = await page.textContent('#campaign-box .cb-obj');
 
+  console.log(`3D map: ${map3d}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
   await browser.close();
   if (errors.length) { console.error('Page errors:\n' + errors.join('\n')); process.exit(1); }
