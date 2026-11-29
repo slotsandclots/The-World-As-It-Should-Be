@@ -138,6 +138,16 @@ function tickMovements(game, c) {
   }
 }
 
+// A movement large and radical enough to take to the streets on its own (the events audit: Socialist
+// Agitation and the Nationalist March fire from this, not from public opinion alone).
+// Thresholds per movement, measured so that each event is possible about as often as before
+// (labour: about a quarter of nation-months; the old opinion-based condition, 22%).
+const STIRRING = { labor: { support: 12, radicalism: 55 }, nationalist: { support: 6, radicalism: 40 }, other: { support: 8, radicalism: 45 } };
+function movementStirring(c, k) {
+  const m = c.movements && c.movements[k], T = STIRRING[k] || STIRRING.other;
+  return m && m.support >= T.support && m.radicalism >= T.radicalism ? m : null;
+}
+
 // Unrest and stability pressure from radical movements.
 function movementPressure(c) {
   if (!c.movements) return 0;
