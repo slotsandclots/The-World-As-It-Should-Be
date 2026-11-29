@@ -52,6 +52,22 @@ const { chromium } = require('playwright');
   });
   if (pw.err || !/Business/.test(pw.text) || !/heading for/.test(pw.text)) errors.push('Who gains, who loses did not show the tax rise\'s stakes: ' + (pw.err || pw.text.slice(0, 160)));
   if (!pw.reset) errors.push('"Put the sliders back" did not restore the tax rate');
+  // A banking crisis asks the player to choose: the dialog lists the three answers with their costs and stakes.
+  const br = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player]; ensureCredit(c); c.laws.banking = 'regulated'; c.pc = 50;
+    UI.closeAllModals(); g.pending.length = 0;
+    c.econ.bankCap = c.econ.credit * 0.02; bankingCrisis(g, c, 'regulated');
+    g.pending = g.pending.filter(p => p.type === 'bankRescue');
+    UI.processPending();
+    const modal = document.querySelector('#modal-root .modal:last-child');
+    const text = modal ? modal.textContent : '', buttons = modal ? modal.querySelectorAll('.modal-foot button').length : 0;
+    const fail = modal && [...modal.querySelectorAll('.modal-foot button')].find(b => /Let them fail/.test(b.textContent));
+    if (fail) fail.click();
+    return { text, buttons, choice: c.econ.rescue && c.econ.rescue.choice };
+  });
+  if (br.buttons !== 4 || !/Nationalize the banks/.test(br.text) || !/support/.test(br.text)) errors.push('The banking crisis dialog did not show its three answers: ' + br.buttons + ' ' + br.text.slice(0, 160));
+  if (br.choice !== 'fail') errors.push('Choosing "Let them fail" in the banking crisis dialog did nothing: ' + br.choice);
+  await drain();
   // Put the history systems on screen: a lost war's wound, a treaty, notable people and a world war.
   await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player];

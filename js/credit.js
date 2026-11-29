@@ -131,30 +131,17 @@ function bankingCrisis(game, c, law) {
     for (const p of c._provs || []) if (p.wealth) for (const t in p.wealth) p.wealth[t] *= 0.8;
     E.bankCap = E.credit * 0.05;
     logNews(game, `Bank run in ${c.name}! Banks close their doors and savers lose a fifth of their money.`, 'crisis', [c.id]);
-    if (isPlayer(game, c)) notify(game, 'A Run on the Banks', 'Panicked savers have emptied the banks. With no deposit insurance, families have lost a fifth of their savings, and lending has frozen. You can bail out the banks (Economy tab) to restart lending sooner.');
+    if (isPlayer(game, c)) notify(game, 'A Run on the Banks', 'Panicked savers have emptied the banks. With no deposit insurance, families have lost a fifth of their savings, and lending has frozen. You must choose: bail out the banks, nationalize them, or let them fail.');
   } else {
     // Insured deposits: the state recapitalizes the banks.
     const cost = need / 1e6 * (E.pl || 1);
     c.treasury -= cost;
     E.bankCap += need;
     logNews(game, `Banking crisis in ${c.name}: the state spends ${moneyText(cost)} rescuing the banks.`, 'crisis', [c.id]);
-    if (isPlayer(game, c)) notify(game, 'Banking Crisis', `Bad loans have wiped out the banks' capital. Deposits are insured, so the treasury has paid to keep them open, but lending will stay frozen for a while.`);
+    if (isPlayer(game, c)) notify(game, 'Banking Crisis', `Bad loans have wiped out the banks' capital. Deposits are insured, so the treasury has paid to keep them open, but lending will stay frozen for a while. You must choose: bail out the banks, nationalize them, or let them fail.`);
   }
-}
-
-// Player: recapitalize the banks so lending resumes sooner.
-const BAILOUT_PC = 10;
-function bailoutBanks(game) {
-  const c = game.countries[game.player], E = ensureCredit(c);
-  if (!E.bankCrisis) return { ok: false, msg: 'The banks are not in crisis.' };
-  if (c.pc < BAILOUT_PC) return { ok: false, msg: `Needs ${BAILOUT_PC} political capital.` };
-  const need = Math.max(0, E.credit * CREDIT.CAP_TARGET - E.bankCap), cost = need / 1e6 * (E.pl || 1);
-  c.pc -= BAILOUT_PC;
-  c.treasury -= cost;
-  E.bankCap += need;
-  E.bankCrisis = Math.ceil(E.bankCrisis / 3);
-  adjust(c, { workers: -6, business: 6 });
-  return { ok: true, msg: `The banks are recapitalized for ${moneyText(cost)}. Lending will resume soon. Workers ask why bankers were rescued and they weren't.` };
+  // The crisis is a political choice (dilemmas.js): the player gets the dialog, AI governments decide by their politics.
+  offerRescue(game, c);
 }
 
 // Where the economy is in the cycle, for the interface.

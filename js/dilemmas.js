@@ -1,0 +1,152 @@
+'use strict';
+// Crises as political dilemmas (ROADMAP, "Political economy", step 2). A crisis is
+// not settled by a fixed rule: the government chooses, and every option costs
+// someone. The player chooses in a dialog that shows who gains and who loses; AI
+// governments choose by their politics, from the same numbers.
+//
+// First dilemma: the banks fail (credit.js, bankingCrisis). Once in each crisis,
+// while lending is frozen, a government with private banks chooses:
+// - bail them out: the treasury recapitalizes the banks and lending resumes in a
+//   third of the time. Bankers and owners are relieved; workers ask why the banks
+//   were rescued and they were not.
+// - nationalize them: the state takes the banks over (the "State banks" law, with
+//   every interest group's reaction to that law), recapitalizes them, and their
+//   owners lose their stake. Lending resumes in half the time, directed by the
+//   state from then on.
+// - let them fail: no public money. The failed banks' owners lose their stake and
+//   lending stays frozen for the whole crisis, so the slump runs its course and
+//   lands on whoever loses their job.
+
+const RESCUE = {
+  PC: 10,            // the player's political capital to bail out or nationalize
+  BAIL_FASTER: 3,    // a bailout cuts the months of frozen lending to a third
+  NAT_FASTER: 2,     // nationalization cuts them to a half
+  OWNER_LOSS: 0.15,  // the share of the owning classes' savings lost with the banks they own
+  BAIL_FX: { workers: -6, business: 6 },
+  OWNERS: ['capitalists', 'landowners'],
+};
+const RESCUE_OPTS = {
+  bailout: { name: 'Bail out the banks', short: 'bails out its banks' },
+  nationalize: { name: 'Nationalize the banks', short: 'nationalizes its banks' },
+  fail: { name: 'Let them fail', short: 'lets its failing banks go under' },
+};
+const RESCUE_KEYS = Object.keys(RESCUE_OPTS);
+
+// Is there a choice to make? A banking crisis, private banks, and no choice made yet in this crisis.
+function rescueOpen(c) {
+  const E = c && c.econ;
+  return !!(E && E.bankCrisis > 0 && c.laws && c.laws.banking !== 'state' && E.credit != null && E.bankCap != null && !(E.rescue && E.rescue.at === E.lastCrisis));
+}
+
+// What recapitalizing the banks costs the treasury (in the national currency, $B).
+function rescueCost(c) {
+  const E = c.econ;
+  return Math.max(0, E.credit * CREDIT.CAP_TARGET - E.bankCap) / 1e6 * (E.pl || 1);
+}
+
+// The owning classes' savings (raw units), which they lose a share of when their banks go.
+function ownersWealth(game, c) {
+  let w = 0;
+  for (const p of provincesOf(game, c.id)) if (p.wealth && p.pops) for (const t of RESCUE.OWNERS) w += (p.wealth[t] || 0) * (p.pops[t] || 0);
+  return w;
+}
+
+// Each option as the government sees it before choosing: what it costs, how soon lending
+// resumes, and how each interest group's loyalty moves at once (the support meter's change
+// included). Read-only.
+function rescueOptions(game, c) {
+  if (!rescueOpen(c)) return [];
+  const E = c.econ, clout = interestClout(c), cost = rescueCost(c), gdp = Math.max(1e-6, c.gdpNom || c.gdp);
+  const months = Math.ceil(E.bankCrisis);
+  const reaction = fx => {
+    const after = Object.assign({}, c.factions), groups = [];
+    for (const f of FACTION_KEYS) {
+      const d = fx[f] || 0;
+      if (!d) continue;
+      const now = c.factions[f] == null ? 50 : c.factions[f];
+      after[f] = clamp(now + d, 0, 100);
+      groups.push({ key: f, name: FACTIONS[f].name, icon: FACTIONS[f].icon, clout: clout[f] || 0, now, after: after[f], delta: after[f] - now });
+    }
+    groups.sort((a, b) => Math.abs(b.delta) * b.clout - Math.abs(a.delta) * a.clout);
+    return { groups, support: winnersMeter(c, after, clout) - winnersMeter(c, c.factions, clout) };
+  };
+  // Nationalization moves loyalty as the law change does (enactLaw: 0.6 of each group's preference).
+  const natFx = {};
+  for (const f of FACTION_KEYS) natFx[f] = lawPreference(c, 'banking', 'state', f) * WINNERS.REACTION;
+  const owners = ownersWealth(game, c) > 0;
+  return [
+    Object.assign({ key: 'bailout', cost, months: Math.ceil(months / RESCUE.BAIL_FASTER), ownersLose: false }, reaction(RESCUE.BAIL_FX)),
+    Object.assign({ key: 'nationalize', cost, months: Math.ceil(months / RESCUE.NAT_FASTER), ownersLose: owners }, reaction(natFx)),
+    Object.assign({ key: 'fail', cost: 0, months, ownersLose: owners }, reaction({})),
+  ].map(o => Object.assign(o, RESCUE_OPTS[o.key], { costShare: o.cost / gdp }));
+}
+
+// Carry out the choice. free: the AI pays no political capital (it has no player's budget of it).
+function rescueBanks(game, c, key, free) {
+  if (!rescueOpen(c)) return { ok: false, msg: c && c.econ && c.econ.bankCrisis > 0 ? 'The choice has been made for this crisis.' : 'The banks are not in crisis.' };
+  if (!RESCUE_OPTS[key]) return { ok: false, msg: 'No such option.' };
+  const E = c.econ, player = isPlayer(game, c);
+  if (key !== 'fail' && !free && c.pc < RESCUE.PC) return { ok: false, msg: `Needs ${RESCUE.PC} political capital.` };
+  if (key !== 'fail' && !free) c.pc -= RESCUE.PC;
+  E.rescue = { at: E.lastCrisis, choice: key, month: game.month };
+  let msg;
+  if (key === 'fail') {
+    loseOwnersStake(game, c);
+    msg = `No public money for the banks. Their owners lose their stake, and lending stays frozen for ${Math.ceil(E.bankCrisis)} more months.`;
+  } else {
+    const need = Math.max(0, E.credit * CREDIT.CAP_TARGET - E.bankCap), cost = need / 1e6 * (E.pl || 1);
+    c.treasury -= cost;
+    E.bankCap += need;
+    if (key === 'bailout') {
+      E.bankCrisis = Math.ceil(E.bankCrisis / RESCUE.BAIL_FASTER);
+      adjust(c, RESCUE.BAIL_FX);
+      msg = `The banks are recapitalized for ${moneyText(cost)}. Lending will resume soon. Workers ask why bankers were rescued and they weren't.`;
+    } else {
+      loseOwnersStake(game, c);
+      E.bankCrisis = Math.ceil(E.bankCrisis / RESCUE.NAT_FASTER);
+      // The takeover is a decree, not a bill: a reform in parliament on another law carries on.
+      const reform = c.reform && c.reform.cat !== 'banking' ? c.reform : null;
+      enactLaw(game, c, 'banking', 'state');
+      if (reform) c.reform = reform;
+      msg = `The state takes over the banks and recapitalizes them for ${moneyText(cost)}. Their owners lose their stake; from now on the state directs lending.`;
+    }
+  }
+  logNews(game, `${c.name} ${RESCUE_OPTS[key].short}.`, 'econ', [c.id]);
+  if (player) toastPlayer(game, msg, key === 'fail' ? 'bad' : 'info');
+  return { ok: true, msg };
+}
+
+function loseOwnersStake(game, c) {
+  for (const p of provincesOf(game, c.id)) if (p.wealth) for (const t of RESCUE.OWNERS) if (p.wealth[t] != null) p.wealth[t] *= 1 - RESCUE.OWNER_LOSS;
+}
+
+// The AI's choice, by its politics: the change in support each option brings (through
+// its power base and the groups by clout), the cost to a treasury that may already be
+// deep in debt, the ruling ideology (the left takes the banks over, market liberals let
+// them fail), and how much a long credit freeze would hurt.
+function rescueScores(game, c) {
+  const opts = rescueOptions(game, c);
+  if (!opts.length) return [];
+  const lean = econLean(c), debt = Math.max(0, -c.treasury) / Math.max(1e-6, c.gdpNom || c.gdp);
+  // Lending frozen for longer: worse the more the economy runs on credit.
+  const E = c.econ, credit = E.credit / Math.max(1, yearlyOf(E.gdpRealM || E.gdpM));
+  return opts.map(o => {
+    let s = o.support - o.costShare * 100 * (0.6 + debt * 1.5) - o.months * credit * 0.6;
+    if (o.key === 'nationalize') s += -lean * 6 - 1.5;
+    if (o.key === 'fail') s += Math.max(0, lean) * 3;
+    if (o.key !== 'fail' && debt > 1.1) s -= 20; // no one lends to rescue the banks of a state this indebted
+    return { key: o.key, score: s, opt: o };
+  }).sort((a, b) => b.score - a.score);
+}
+
+// AI governments decide within a few months of the crash (monthly, from aiPolicy).
+function aiBankRescue(game, c) {
+  if (!rescueOpen(c) || !game.rng.chance(perStepChance(0.35))) return;
+  const S = rescueScores(game, c);
+  if (S.length) rescueBanks(game, c, S[0].key, true);
+}
+
+// The player's alert and dialog: once per crisis, when it breaks.
+function offerRescue(game, c) {
+  if (isPlayer(game, c) && rescueOpen(c) && !game.pending.some(p => p.type === 'bankRescue')) game.pending.push({ type: 'bankRescue' });
+}

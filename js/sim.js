@@ -1128,23 +1128,10 @@ function fiscalStance(c, debt) {
   return 'steady';
 }
 
-// AI governments recapitalize their banks in a crisis, if their politics allow it.
-function aiBailout(game, c) {
-  const E = c.econ;
-  if (!E || !(E.bankCrisis > 0) || c.laws.banking === 'state' || E.bankCap == null || E.credit == null) return;
-  const lean = econLean(c), debt = -c.treasury / (c.gdpNom || c.gdp);
-  if (debt > 0.9 || !game.rng.chance(0.06 + Math.max(0, 0.3 - Math.abs(lean)) * 0.2)) return;
-  const need = Math.max(0, E.credit * CREDIT.CAP_TARGET - E.bankCap);
-  c.treasury -= need / 1e6 * (E.pl || 1);
-  E.bankCap += need;
-  E.bankCrisis = Math.ceil(E.bankCrisis / 3);
-  adjust(c, { workers: -6, business: 6 });
-  logNews(game, `${c.name} bails out its banks.`, 'econ', [c.id]);
-}
-
 function aiPolicy(game, c) {
   aiMoney(game, c);
-  aiBailout(game, c);
+  // A banking crisis: bail out, nationalize or let the banks fail, by the government's politics (dilemmas.js).
+  aiBankRescue(game, c);
   aiDebt(game, c);
   const rng = game.rng;
   if (!rng.chance(0.35)) return;
