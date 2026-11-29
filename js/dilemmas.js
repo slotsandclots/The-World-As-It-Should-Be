@@ -150,3 +150,50 @@ function aiBankRescue(game, c) {
 function offerRescue(game, c) {
   if (isPlayer(game, c) && rescueOpen(c) && !game.pending.some(p => p.type === 'bankRescue')) game.pending.push({ type: 'bankRescue' });
 }
+
+// Second dilemma: a run on the currency (payments.js). Speculators attack a gold parity; the
+// government either defends it (interest rates carry a premium while capital flees, which deepens
+// the slump and lands on borrowers and the jobless) or leaves gold (the monetary law changes, with
+// every group's reaction to that law, and the currency falls: imports dearer for consumers, exports
+// cheaper abroad). AI governments decide when to leave by who they answer to (aiLeavesGold); the
+// player gets the same two answers in a dialog, with the numbers, when the attack begins.
+
+// The law a nation leaves gold for (as leaveGold does).
+function goldExitLaw(c) { return GOVS[c.gov] && GOVS[c.gov].elections === 'free' ? 'centralBank' : 'state'; }
+
+// The two answers as the government sees them. Read-only.
+function currencyOptions(game, c) {
+  const E = c && c.econ;
+  if (!E || !E.attack || !onGold(c)) return [];
+  const clout = interestClout(c), to = goldExitLaw(c), gdp = Math.max(0.01, c.gdp);
+  const reaction = fx => {
+    const after = Object.assign({}, c.factions), groups = [];
+    for (const f of FACTION_KEYS) {
+      const d = fx[f] || 0;
+      if (Math.abs(d) < 0.05) continue;
+      const now = c.factions[f] == null ? 50 : c.factions[f];
+      after[f] = clamp(now + d, 0, 100);
+      groups.push({ key: f, name: FACTIONS[f].name, icon: FACTIONS[f].icon, clout: clout[f] || 0, now, after: after[f], delta: after[f] - now });
+    }
+    groups.sort((a, b) => Math.abs(b.delta) * b.clout - Math.abs(a.delta) * a.clout);
+    return { groups, support: winnersMeter(c, after, clout) - winnersMeter(c, c.factions, clout) };
+  };
+  const leaveFx = {};
+  for (const f of FACTION_KEYS) leaveFx[f] = lawPreference(c, 'monetary', to, f) * WINNERS.REACTION;
+  const imports = typeof importBill === 'function' ? yearlyOf(importBill(game, c)) / gdp : 0;
+  return [
+    Object.assign({ key: 'defend', name: 'Defend the parity', premium: PAY.DEFEND_PREMIUM, flight: E.attack.flight || 0, reserves: E.reserves, reservesShare: E.reserves / gdp, unemployment: E.unemployment || 0, months: game.month - E.attack.since }, reaction({})),
+    Object.assign({ key: 'leave', name: 'Leave the gold standard', law: to, lawName: LAW_CATS.monetary.opts[to].name, imports }, reaction(leaveFx)),
+  ];
+}
+
+// The player's answer. Defending is a decision too: it is recorded, and the attack runs its course.
+function answerCurrencyRun(game, c, key) {
+  const E = c && c.econ;
+  if (!E || !E.attack || !onGold(c)) return { ok: false, msg: 'There is no attack on the currency.' };
+  if (key === 'leave') return leaveGold(game, c);
+  if (key !== 'defend') return { ok: false, msg: 'No such option.' };
+  E.attack.defend = game.month;
+  logNews(game, `${c.name} vows to defend its gold parity.`, 'econ', [c.id]);
+  return { ok: true, msg: `We hold the parity. Interest rates stay ${pct0(PAY.DEFEND_PREMIUM)} higher while the attack lasts; the Economy tab can still take us off gold.` };
+}

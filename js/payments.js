@@ -239,7 +239,8 @@ function tickCurrency(game, c, r, wpl) {
     if (!E.attack && res < PAY.ATTACK_AT && rested) {
       E.attack = { since: game.month, flight: 0, low: E.reserves };
       logNews(game, `Speculators attack the ${c.name} gold parity; capital flees the country.`, 'econ', [c.id]);
-      if (isPlayer(game, c)) notify(game, 'A Run on the Currency', 'Our gold reserves are gone and speculators are betting the parity will break. Owners are sending their capital abroad. Interest rates have been raised to defend the parity, which will deepen the slump. We can ride it out until the reserves recover, or leave the gold standard and let the currency fall (Economy tab).');
+      // The player chooses (dilemmas.js): defend the parity or leave gold.
+      if (isPlayer(game, c) && !game.pending.some(p => p.type === 'currencyRun')) game.pending.push({ type: 'currencyRun' });
     }
     if (E.attack) {
       flee(game, c, smooth(PAY.FLIGHT));

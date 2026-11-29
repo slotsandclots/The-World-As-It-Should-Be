@@ -287,6 +287,10 @@ Object.assign(UI, {
         });
         break;
       }
+      case 'currencyRun':
+        if (!(c.econ && c.econ.attack && onGold(c))) { this.processPending(); return; }
+        this.currencyRunDialog();
+        break;
       case 'bankRescue':
         if (!rescueOpen(c)) { this.processPending(); return; }
         this.bankRescueDialog();
@@ -361,6 +365,29 @@ Object.assign(UI, {
       kicker: `${esc(c.name)} · ${gameDate(g)}`, title: `The Price of the ${esc(F.name)}`,
       body: `<p>${ld ? `${esc(ld.name)}, ${ld.stance === 'radical' ? 'their radical leader' : 'their leader'}, names` : 'They name'} what the ${esc(F.name)} want in return for their loyalty (now ${r(c.factions[f])}). Nothing is bought with political capital: they warm only as what they asked for takes effect.${ld && ld.stance === 'radical' ? ' A radical leader whose price is paid may soften.' : ''}</p>${P.length ? '' : '<p class="muted">They ask nothing the government could give them now.</p>'}`,
       buttons,
+    });
+  },
+
+  // A run on the currency as a political choice (dilemmas.js): defend the gold parity or leave gold.
+  currencyRunDialog() {
+    const g = App.game, c = this.player();
+    if (!c || !c.econ || !c.econ.attack || !onGold(c)) return;
+    const [def, leave] = currencyOptions(g, c), r = Math.round, E = c.econ;
+    const sgn = v => (v >= 0 ? '+' : '') + v.toFixed(1);
+    const groups = o => o.groups.length
+      ? o.groups.map(x => `<span class="${x.delta > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: clout ${pct(x.clout)}; loyalty ${r(x.now)} → ${r(x.after)}">${x.icon} ${esc(x.name)} ${x.delta > 0 ? '▲' : '▼'}${Math.abs(x.delta).toFixed(0)}</span>`).join(' · ') + ` <span class="muted">· support ${sgn(o.support)}</span>`
+      : '<span class="muted">No interest group reacts at once.</span>';
+    const defLine = `<div class="lbl">${esc(def.name)}</div><div class="small">Interest rates carry a <b>${pct(def.premium)}</b> premium while the attack lasts, and owners keep sending capital abroad${def.flight > 0 ? ` (${fmtMoney(def.flight)} a month)` : ''}. Dearer credit deepens the slump: <b>borrowers and the jobless pay</b> (unemployment is ${pct(def.unemployment, 1)}). <b>Savers and creditors</b> keep money worth its weight in gold. The attack ends when reserves recover above ${pct(PAY.ATTACK_OVER)} of GDP, or after four months of rising reserves.</div><div class="small">${groups(def)}</div>`;
+    const leaveLine = `<div class="lbl">${esc(leave.name)}</div><div class="small">The monetary law becomes <b>${esc(leave.lawName)}</b>. The currency falls over the coming months: <b>exporters gain</b>, while imports (${pct(leave.imports)} of GDP a year) grow dearer for <b>consumers</b>, and savers and foreign creditors are paid in cheaper money. Markets will not believe a new parity for ten years.</div><div class="small">${groups(leave)}</div>`;
+    this.openModal({
+      art: sceneSVG('city', 'gold' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`, title: 'Speculators Attack the Parity',
+      body: `<p>Our gold reserves have run down to ${fmtMoney(E.reserves)} (${pct(E.reserves / Math.max(0.01, c.gdp))} of GDP), and speculators are betting the parity will break. Every answer costs someone.</p>
+        <p class="small muted">AI governments facing the same attack decide by who they answer to: the old monarchies hold on to gold longest, democracies with many out of work give up soonest.</p>`,
+      buttons: [
+        { cls: 'opt', label: defLine, fn: () => { const res = answerCurrencyRun(g, c, 'defend'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('currency:defend', res.ok); } },
+        { cls: 'opt', label: leaveLine, fn: () => { const res = answerCurrencyRun(g, c, 'leave'); this.toast(res.msg, res.ok ? 'good' : 'bad'); this.track('currency:leave', res.ok); } },
+        { label: 'Decide later (Economy tab)' },
+      ],
     });
   },
 

@@ -1432,6 +1432,28 @@ test('AI nations face the everyday events too, and decide by their politics', ()
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
 });
 
+test('a run on the currency is a political choice: defend the parity or leave gold', () => {
+  const r = run(`(() => {
+    const g = createGame('currency-run', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0]; c.laws.monetary = 'gold'; c.gov = 'democracy';
+    let asked = false;
+    for (let i = 0; i < 6 && !c.econ.attack; i++) { c.econ.reserves = -c.gdp * 0.2; c.econ.defended = null; tick(g); asked = asked || g.pending.some(p => p.type === 'currencyRun'); if (!c.econ.attack) g.pending.length = 0; }
+    if (!c.econ.attack) return { attack: false };
+    const opts = currencyOptions(g, c).map(o => ({ key: o.key, groups: o.groups.map(x => x.key + ':' + x.delta.toFixed(2)), support: o.support, law: o.law }));
+    const saved = serializeGame(g);
+    const play = key => { const h = deserializeGame(saved), d = h.countries[0]; const before = Object.assign({}, d.factions); const res = answerCurrencyRun(h, d, key);
+      return { ok: res.ok, law: d.laws.monetary, attack: !!d.econ.attack, defend: d.econ.attack ? d.econ.attack.defend : null, moved: FACTION_KEYS.filter(f => Math.abs(d.factions[f] - before[f]) > 1e-9), kept: deserializeGame(serializeGame(h)).countries[0].econ.attack ? deserializeGame(serializeGame(h)).countries[0].econ.attack.defend : null }; };
+    return { attack: true, asked, opts, defend: play('defend'), leave: play('leave'), pref: FACTION_KEYS.filter(f => Math.abs(lawPreference(c, 'monetary', 'centralBank', f)) > 1e-9) };
+  })()`);
+  assert(r.attack, 'the test could not start an attack on the currency');
+  assert(r.asked, 'the player should be asked how to answer the attack');
+  assert(r.opts.length === 2 && r.opts[0].key === 'defend' && r.opts[1].law === 'centralBank', 'two answers; a democracy leaves gold for a central bank: ' + JSON.stringify(r.opts));
+  assert(r.opts[0].groups.length === 0 && r.opts[1].groups.length === r.pref.length, 'leaving moves the groups that care about the monetary law, defending moves none at once: ' + JSON.stringify(r));
+  assert(r.defend.ok && r.defend.law === 'gold' && r.defend.attack && r.defend.defend != null && r.defend.kept != null && r.defend.moved.length === 0, 'defending keeps gold and records the vow (also in a save): ' + JSON.stringify(r.defend));
+  assert(r.leave.ok && r.leave.law === 'centralBank' && !r.leave.attack, 'leaving ends the attack and changes the law: ' + JSON.stringify(r.leave));
+});
+
 test('money growth: who gains, who loses from inflation, as the money system really plays it', () => {
   const r = run(`(() => {
     const g = createGame('mw', { size: 'small', countries: 6 }); setPlayer(g, 0);
@@ -1502,6 +1524,24 @@ test('governing without political capital: bills are free, interest groups name 
   assert(r.aiPaid >= 1, 'AI governments should pay prices too');
   assert(r.bad.length === 0, r.bad.join('; '));
   console.log('    prices:', JSON.stringify(r.prices), '; AI nations that paid a price in 20 years:', r.aiPaid);
+});
+
+test('who pays a tax: each class\'s take-home income at once, as the economy computes it', () => {
+  const r = run(`(() => {
+    const g = createGame('tax-classes', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], from = Object.assign({}, c.policy), to = Object.assign({}, c.policy, { tax: c.policy.tax + 0.05 });
+    const rows = classIncomeWinners(g, c, from, to), none = classIncomeWinners(g, c, from, from);
+    // Play the tax rise for a step from the same save: incomes fall by about what the view says.
+    const saved = serializeGame(g), inc = h => { const d = h.countries[0], o = {}; for (const p of provincesOf(h, 0)) for (const t of POP_KEYS) o[t] = (o[t] || 0) + Math.max(0, p.inc[t] || 0) * (p.pops[t] || 0); return o; };
+    const a = deserializeGame(saved); tick(a); const A = inc(a);
+    const b = deserializeGame(saved); b.countries[0].policy.tax = to.tax; tick(b); const B = inc(b);
+    const played = {}; for (const t of POP_KEYS) if (A[t] > 0) played[t] = B[t] / A[t] - 1;
+    return { rows, none: none.length, played };
+  })()`);
+  assert(r.none === 0, 'no change, no rows');
+  assert(r.rows.length > 2 && r.rows.every(x => x.share < 0), 'a tax rise cuts every taxed class\'s take-home income: ' + JSON.stringify(r.rows));
+  for (const x of r.rows) { const p = r.played[x.key]; if (p == null) continue; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
 });
 
 test('the campaign can be completed', () => {
