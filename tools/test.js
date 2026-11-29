@@ -1325,7 +1325,90 @@ test('events audit: every event declares its kind, every option plays, and the s
   // The Ministry Scandal, the flood relief and martial law rebuilt (and the audit seeing the provinces) made it 60.
   // Student Protests rebuilt: 63–64.
   // Socialist Agitation and the Nationalist March rebuilt from the movements (now 93 options): 69.
-  assert(S.realShare >= 67 / 93 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 67 of 93)`);
+  // The Inflation Spiral rebuilt from money (94 options): 70. The Economic Boom from the credit cycle (95): 73. The Religious Revival from the religious movement (96): 76. Scientific Breakthrough retired (94): 76.
+  assert(S.realShare >= 74 / 94 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 74 of 94)`);
+});
+
+test('religious revival: it fires from a large, radical religious movement, and its answers act on the movement and the law', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('revival-ev', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], ev = EVENTS.find(e => e.id === 'revival');
+    if (c.gov === 'theocracy') changeGovernment(g, c, 'constMonarchy', 'reform', { keepLeader: true });
+    const M = c.movements.clerical; M.support = 2; M.radicalism = 20;
+    const quiet = ev.cond(g, c);
+    M.support = 15; M.radicalism = 60; c.flags.clericalSchools = false; c.laws.church = 'tolerant'; c.reform = null;
+    const fires = ev.cond(g, c), text = ev.text(g, c);
+    const saved = serializeGame(g);
+    const play = label => {
+      const h = deserializeGame(saved); h.pending.length = 0; const d = h.countries[0], N = d.movements.clerical;
+      const i = ev.options.findIndex(o => o.label.startsWith(label));
+      resolveEvent(h, { id: 'revival', ctx: {} }, i);
+      return { rad: N.radicalism - 60, sup: N.support - 15, schools: !!d.flags.clericalSchools, reform: d.reform && d.reform.cat + ':' + d.reform.opt };
+    };
+    return { quiet, fires, text, schools: play('Give'), preach: play('Let them'), apart: play('Keep') };
+  })()`);
+  assert(!r.quiet && r.fires, 'only a large, radical movement brings the revival');
+  assert(/speaks for 15%/.test(r.text) && /schools/.test(r.text), 'the text names the movement and its demand: ' + r.text);
+  assert(r.schools.schools && r.schools.rad < 0, 'meeting the demand hands the schools to the clergy and calms the movement: ' + JSON.stringify(r.schools));
+  assert(r.preach.rad < 0 && r.preach.sup > 0 && !r.preach.schools, 'letting them preach cools and grows the movement: ' + JSON.stringify(r.preach));
+  assert(r.apart.rad > 0 && r.apart.reform === 'church:secular', 'keeping church and state apart rebuffs the movement and puts a secular bill forward: ' + JSON.stringify(r.apart));
+});
+
+test('economic boom: it fires in the boom phase of the credit cycle, and its answers act on the banks, the tax and public works', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('boom-ev', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], ev = EVENTS.find(e => e.id === 'boom');
+    const agree = g.countries.filter(x => x.alive).every(x => ev.cond(g, x) === (cyclePhase(x) === 'boom'));
+    c.laws.banking = 'unregulated'; c.reform = null; c.policy.tax = 0.25; c.policy.infrastructure = 3;
+    c.econ.gap = 0.06; const text = ev.text(g, c);
+    const saved = serializeGame(g);
+    const play = label => {
+      const h = deserializeGame(saved); h.pending.length = 0; const d = h.countries[0];
+      const i = ev.options.findIndex(o => o.label.startsWith(label));
+      resolveEvent(h, { id: 'boom', ctx: {} }, i);
+      return { tax: d.policy.tax, inf: d.policy.infrastructure, reform: d.reform && d.reform.cat + ':' + d.reform.opt };
+    };
+    return { agree, text, rein: play('Rein in'), save: play('Save'), build: play('Build'), ride: play('Ride') };
+  })()`);
+  assert(r.agree, 'the boom fires exactly in the boom phase of the cycle');
+  assert(/6% above its trend/.test(r.text) && /free banking/.test(r.text), 'the text says how hot the economy runs and what the banks may do: ' + r.text);
+  assert(r.rein.reform === 'banking:regulated', 'reining in the banks puts a bill forward: ' + JSON.stringify(r.rein));
+  assert(Math.abs(r.save.tax - 0.27) < 1e-9 && r.save.inf === 3, 'saving the windfall raises the tax 2 points: ' + JSON.stringify(r.save));
+  assert(Math.abs(r.build.inf - 4) < 1e-9 && r.build.tax === 0.25, 'building raises infrastructure by 1% of GDP: ' + JSON.stringify(r.build));
+  assert(r.ride.tax === 0.25 && r.ride.inf === 3 && !r.ride.reform, 'riding it changes nothing: ' + JSON.stringify(r.ride));
+});
+
+test('inflation spiral: it fires from real inflation, says what drives it, and its answers act on money and the budget', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('inflation-ev', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], ev = EVENTS.find(e => e.id === 'inflation');
+    const calm = inflationYoY(c) < INFLATION_SPIRAL ? ev.cond(g, c) : null;
+    // Run the presses: a state money supply growing 40% a year, printing for a deficit.
+    c.laws.monetary = 'state'; c.policy.moneyGrowth = 40; c.policy.monetize = true;
+    for (let m = 0; m < 18 && inflationYoY(c) < INFLATION_SPIRAL; m++) { c.policy.moneyGrowth = 40; tick(g); g.pending.length = 0; }
+    const hot = inflationYoY(c), fires = ev.cond(g, c), text = ev.text(g, c);
+    const saved = serializeGame(g);
+    const play = label => {
+      const h = deserializeGame(saved); h.pending.length = 0; const d = h.countries[0];
+      const i = ev.options.findIndex(o => o.label.startsWith(label));
+      const w0 = d.policy.welfare;
+      resolveEvent(h, { id: 'inflation', ctx: {} }, i);
+      return { mg: d.policy.moneyGrowth, mon: d.policy.monetize, dw: d.policy.welfare - w0 };
+    };
+    return { calm, hot, fires, text, tight: play('Tighten'), aust: play('Austerity'), wait: play('Let it run') };
+  })()`);
+  assert(r.calm === null || r.calm === false, 'no spiral without inflation');
+  assert(r.hot >= 0.10 && r.fires, 'printing money brings the spiral: ' + r.hot);
+  assert(/Prices have risen \d+% in a year/.test(r.text) && /money supply/.test(r.text), 'the text says how fast and what drives it: ' + r.text);
+  assert(r.tight.mg <= 36 && r.tight.mon === false, 'tightening slows the money supply and stops the presses: ' + JSON.stringify(r.tight));
+  assert(Math.abs(r.aust.dw + 2) < 1e-9, 'austerity cuts welfare by 2 points: ' + JSON.stringify(r.aust));
+  assert(r.wait.mg === 40 && r.wait.mon === true && r.wait.dw === 0, 'letting it run changes nothing: ' + JSON.stringify(r.wait));
 });
 
 test('student protests: heard, the liberal movement cools; dispersed, it radicalizes; promised reforms, a bill goes forward', () => {
