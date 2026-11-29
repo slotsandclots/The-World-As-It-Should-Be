@@ -174,7 +174,7 @@ Object.assign(UI, {
     c.barons.forEach((b, i) => {
       const att = b.attitude > 0.25 ? ['friendly', 'good'] : b.attitude < -0.25 ? ['hostile', 'bad'] : ['neutral', 'muted'];
       h += `<div class="person"><div>${portraitSVG(b.ch, { size: 46, gov: c.gov })}</div><div class="pinfo"><div><b>${esc(b.paper)}</b></div><div class="small">${esc(b.ch.name)}, ${b.ch.age} · <span class="${att[1]}">${att[0]}</span> · ${ideologyText(b.slant)}</div>${bar('Readership', b.reach * 100, { color: '#8fb0dc', text: pct(b.reach) })}</div>
-        <div class="pact">${Object.entries(PRESS_ACTIONS).map(([a, A]) => `<button data-act="press" data-i="${i}" data-a="${a}" title="${esc(A.desc)}" ${(A.pc && c.pc < A.pc) || (a === 'censor' && c.laws.press !== 'licensed') ? 'disabled' : ''}>${A.name}${A.pc ? ` (${A.pc})` : ''}</button>`).join('')}</div></div>`;
+        <div class="pact">${Object.entries(PRESS_ACTIONS).map(([a, A]) => `<button data-act="press" data-i="${i}" data-a="${a}" title="${esc(A.desc)}${pressWait(g, b, a) > 0 ? ` Next possible in ${Math.ceil(pressWait(g, b, a))} month(s).` : ''}" ${pressWait(g, b, a) > 0 || (a === 'censor' && c.laws.press !== 'licensed') ? 'disabled' : ''}>${A.name}${A.money ? ` (${fmtMoney(A.money * (c.gdpNom || c.gdp))})` : ''}</button>`).join('')}</div></div>`;
     });
     return h + '</div>';
   },
@@ -431,7 +431,7 @@ Object.assign(UI, {
       h += `<div class="person"><div class="pp">${portraitSVG(ch, { size: 54, gov: c.gov })}</div><div class="pinfo">
         <div class="ptitle">General</div><div><b>${esc(ch.name)}</b>, ${ch.age}</div><div class="small">Military <b>${ch.skills.mil}</b> · ambition ${Math.round(ch.ambition)}${ch.won || ch.lost ? ` · battles won ${ch.won || 0}, lost ${ch.lost || 0}` : ''}</div>
         <div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch)}${bar('Loyalty', ch.loyalty)}${(ch.renown || 0) >= 1 ? bar('Renown', ch.renown, { color: 'var(--gold)', tip: 'Won in battle. Famous generals learn to command, but grow ambitious; after a war they may enter politics.' }) : ''}${danger}</div>
-        <div class="pact">${['honor', 'retire', 'arrest'].map(a => `<button class="small" data-act="char" data-a="${a}" data-id="${ch.id}" title="${esc(CHAR_ACTIONS[a].desc)} (${CHAR_ACTIONS[a].pc} PC)" ${c.pc < CHAR_ACTIONS[a].pc ? 'disabled' : ''}>${CHAR_ACTIONS[a].name}</button>`).join('')}</div></div>`;
+        <div class="pact">${['honor', 'retire', 'arrest'].map(a => `<button class="small" data-act="char" data-a="${a}" data-id="${ch.id}" title="${esc(CHAR_ACTIONS[a].desc)}${charActionWait(g, ch, a) > 0 ? ` Next possible in ${Math.ceil(charActionWait(g, ch, a))} month(s).` : ''}" ${charActionWait(g, ch, a) > 0 ? 'disabled' : ''}>${CHAR_ACTIONS[a].name}${CHAR_ACTIONS[a].money ? ` (${fmtMoney(CHAR_ACTIONS[a].money * (c.gdpNom || c.gdp))})` : ''}</button>`).join('')}</div></div>`;
     }
     h += '</div>';
 
@@ -447,7 +447,7 @@ Object.assign(UI, {
         <div class="ptitle">${esc(roleTitle(c, ch))}</div><div>${party ? `<span class="swatch" style="background:${party.color};width:10px;height:10px"></span> ` : ''}<b>${esc(ch.name)}</b>, ${ch.age}</div>
         <div class="small">Charisma <b>${ch.skills.cha}</b> · ${ideologyText(ch.ideo)}</div><div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch, { noBonds: true })}
         ${ch.role === 'dissident' ? bar('Following', ch.popularity, { invert: true, tip: 'A popular dissident fuels unrest and may lead a revolution.' }) : ''}</div>
-        <div class="pact">${acts.map(a => `<button class="small" data-act="char" data-a="${a}" data-id="${ch.id}" title="${esc(CHAR_ACTIONS[a].desc)} (${CHAR_ACTIONS[a].pc} PC)" ${c.pc < CHAR_ACTIONS[a].pc ? 'disabled' : ''}>${CHAR_ACTIONS[a].name}</button>`).join('')}</div></div>`;
+        <div class="pact">${acts.map(a => `<button class="small" data-act="char" data-a="${a}" data-id="${ch.id}" title="${esc(CHAR_ACTIONS[a].desc)}${charActionWait(g, ch, a) > 0 ? ` Next possible in ${Math.ceil(charActionWait(g, ch, a))} month(s).` : ''}" ${charActionWait(g, ch, a) > 0 ? 'disabled' : ''}>${CHAR_ACTIONS[a].name}${CHAR_ACTIONS[a].money ? ` (${fmtMoney(CHAR_ACTIONS[a].money * (c.gdpNom || c.gdp))})` : ''}</button>`).join('')}</div></div>`;
     }
     return h + '</div>';
   },

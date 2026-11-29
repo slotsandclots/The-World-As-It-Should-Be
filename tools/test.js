@@ -1672,6 +1672,25 @@ test('retiring political capital: leaders, concessions and referendums cost what
   assert(r.exposed > 0 && r.exposed < 30, 'a smear is sometimes exposed by a free press: ' + r.exposed + ' of 30');
 });
 
+test('retiring political capital: characters and the press cost money, consequences and time', () => {
+  const r = run(`(() => {
+    const g = createGame('retire2', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    c.pc = 0;
+    const gen = c.generals[0], t0 = c.treasury;
+    const h1 = characterAction(g, 'honor', gen.id), cost = t0 - c.treasury, h2 = characterAction(g, 'honor', gen.id);
+    g.month += 12; const h3 = characterAction(g, 'honor', gen.id);
+    let court = null;
+    if (c.barons && c.barons.length) { const a = pressAction(g, 0, 'court'), b = pressAction(g, 0, 'court'); court = { a: a.ok, b: b.ok }; }
+    const dis = (c.dissidents || [])[0], arrest = dis ? characterAction(g, 'arrest', dis.id).ok : null;
+    return { h1: h1.ok, cost, h2: h2.ok, h3: h3.ok, pc: c.pc, court, arrest };
+  })()`);
+  assert(r.h1 && r.cost > 0 && r.pc === 0, 'honoring needs no political capital but costs money: ' + JSON.stringify(r));
+  assert(!r.h2 && r.h3, 'the same person can be honored once a year');
+  if (r.court) assert(r.court.a && !r.court.b, 'a paper can be courted once a year');
+  if (r.arrest != null) assert(r.arrest, 'an arrest needs no political capital');
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
