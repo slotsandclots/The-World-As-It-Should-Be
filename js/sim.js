@@ -536,6 +536,7 @@ function runElection(game, c) {
     logNews(game, `Election fraud exposed in ${c.name}! Protesters fill the streets.`, 'election', [c.id]);
   }
   if (won || (winner === c.rulingParty && !isPlayer(game, c))) {
+    c.mandateWin = game.month; // a fresh mandate (laws.js, mandateOf)
     c.legitimacy = Math.max(c.legitimacy, 72);
     c.approval = clamp(c.approval + 2, 0, 100);
   }

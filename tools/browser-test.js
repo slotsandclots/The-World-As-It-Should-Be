@@ -178,6 +178,7 @@ const { chromium } = require('playwright');
   if (billUp) {
     const pol = await page.$eval('#tab-body', el => el.textContent);
     if (!/(Decree it|Force the vote) \(−\d+ legitimacy\)/.test(pol) || !/Forcing it costs no political capital/.test(pol)) errors.push('The bill under debate should show what forcing it costs');
+    if (!/Mandate: (strong|fair|thin|weak|exhausted)/.test(pol)) errors.push('The Politics tab should show the mandate and its causes');
   }
   // A price paid is a promise, listed under the Economy tab's sliders.
   const promised = await page.evaluate(() => {
