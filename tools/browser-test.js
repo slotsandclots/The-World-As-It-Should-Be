@@ -50,6 +50,7 @@ const { chromium } = require('playwright');
     const back = document.querySelector('[data-act="policyreset"]'); if (back) back.click();
     return { text, reset: Math.abs(c.policy.tax - tax0) < 1e-9 };
   });
+  if (!pw.err && !/Take-home income at once/.test(pw.text)) errors.push('Who gains, who loses did not show what each class takes home after the tax rise: ' + pw.text.slice(0, 200));
   if (pw.err || !/Business/.test(pw.text) || !/heading for/.test(pw.text)) errors.push('Who gains, who loses did not show the tax rise\'s stakes: ' + (pw.err || pw.text.slice(0, 160)));
   if (!pw.reset) errors.push('"Put the sliders back" did not restore the tax rate');
   // Who gains, who loses from money growth: a printing government's slider shows savers, wage earners and debtors.
