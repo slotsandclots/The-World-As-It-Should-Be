@@ -323,3 +323,43 @@ function aiDebtAnswer(game, c) {
   else { Object.assign(c.policy, austerityPolicy(c)); D.answer = { key, month: game.month }; logNews(game, `${c.name} announces sweeping spending cuts to win back its lenders.`, 'econ', [c.id]); }
   return true;
 }
+
+// Fourth dilemma: a balance-of-payments crisis (payments.js). The nation is out of foreign currency
+// and no one will lend: imports are being cut. The player chooses between rationing (shortages land on
+// whoever buys the imported goods), protection (tariffs up 10 points: dearer imports for consumers,
+// shelter for home producers; each interest group's target moves as policyWinners computes it, and
+// trade partners lose sales), and defaulting on the foreign debts (payments abroad stop; the lenders
+// lose half and turn hostile, and their banks may be hit). AI governments keep their rules (rationing
+// is automatic, and the deepest debtors default, payments.js).
+const PAY_TARIFF_UP = 0.1;
+
+function paymentsOptions(game, c) {
+  const E = c && c.econ;
+  if (!E || !E.payCrisis) return [];
+  const W = game.worldMarket, imports = [];
+  for (const g of GOOD_KEYS) { const v = (E.imports && E.imports[g] || 0) * (W && W.prices ? W.prices[g] : 0); if (v > 0) imports.push({ key: g, name: GOODS[g].name, value: v }); }
+  imports.sort((a, b) => b.value - a.value);
+  const bloc = typeof effectiveTariff === 'function' && effectiveTariff(game, c) !== c.policy.tariff;
+  const to = Object.assign({}, c.policy, { tariff: Math.min(POLICY_LIMITS.tariff.max, (c.policy.tariff || 0) + PAY_TARIFF_UP) });
+  const tw = bloc ? { groups: [], support: 0 } : policyWinners(game, c, c.policy, to);
+  const lenders = Object.keys(c.extDebt || {}).filter(k => c.extDebt[k] > 1e-6).map(k => ({ id: +k, name: game.countries[k] ? game.countries[k].name : 'Abroad', owed: c.extDebt[k], loss: c.extDebt[k] * 0.5 })).sort((a, b) => b.owed - a.owed);
+  const recent = c.extDefaulted != null && game.month - c.extDefaulted < PAY.DEFAULT_MEMORY;
+  return [
+    { key: 'ration', name: 'Ration imports', squeeze: E.importSqueeze || 0, imports: imports.slice(0, 4) },
+    { key: 'tariff', name: `Raise tariffs by ${Math.round(PAY_TARIFF_UP * 100)} points`, available: !bloc, from: c.policy.tariff || 0, to: to.tariff, groups: tw.groups, support: tw.support },
+    { key: 'default', name: 'Stop paying our foreign debts', available: lenders.length > 0 && !recent, debt: extDebtOf(c), lenders, recent },
+  ];
+}
+
+function answerPaymentsCrisis(game, c, key) {
+  const E = c && c.econ;
+  if (!E || !E.payCrisis) return { ok: false, msg: 'There is no balance-of-payments crisis.' };
+  const opt = paymentsOptions(game, c).find(o => o.key === key);
+  if (!opt) return { ok: false, msg: 'No such option.' };
+  if (opt.available === false) return { ok: false, msg: key === 'tariff' ? 'Our bloc sets the tariff.' : 'We have no foreign debts to stop paying, or defaulted too recently.' };
+  E.payChoice = { key, month: game.month, then: choiceSnapshot(game, c) };
+  if (key === 'tariff') { c.policy.tariff = opt.to; logNews(game, `${c.name} raises its tariffs to save foreign currency.`, 'econ', [c.id]); return { ok: true, msg: `Tariffs rise to ${pct0(opt.to)}. Imports grow dearer; home producers gain shelter.` }; }
+  if (key === 'default') { foreignDefault(game, c); return { ok: true, msg: 'We stop paying abroad. Our lenders lose half of what we owed and will remember it.' }; }
+  logNews(game, `${c.name} rations its imports.`, 'econ', [c.id]);
+  return { ok: true, msg: 'Imports are rationed until exports recover or the debts are paid. Expect shortages.' };
+}

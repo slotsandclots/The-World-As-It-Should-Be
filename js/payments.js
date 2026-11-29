@@ -204,7 +204,7 @@ function tickPayments(game) {
     const sq = E.reserves < -c.gdp * 0.1 ? clamp((-E.reserves / c.gdp - 0.1) / 0.2, 0, 0.6) : 0;
     E.importSqueeze = (E.importSqueeze || 0) + (sq - (E.importSqueeze || 0)) * smooth(0.3);
     if (E.importSqueeze < 0.005) E.importSqueeze = 0;
-    if (sq > 0.2 && !E.payCrisis) { E.payCrisis = game.month; logNews(game, `${c.name} runs out of foreign currency and must cut its imports.`, 'econ', [c.id]); if (isPlayer(game, c)) notify(game, 'A Balance-of-Payments Crisis', 'Our reserves of foreign currency are gone and no one will lend us more. Imports are being cut: expect shortages and rising prices until exports recover or the debts are paid.'); }
+    if (sq > 0.2 && !E.payCrisis) { E.payCrisis = game.month; logNews(game, `${c.name} runs out of foreign currency and must cut its imports.`, 'econ', [c.id]); if (isPlayer(game, c) && !game.pending.some(p => p.type === 'payCrisis')) game.pending.push({ type: 'payCrisis' }); }
     if (sq === 0 && E.payCrisis && E.reserves > target) E.payCrisis = null;
   }
   // Gold leaves with the deficit (and with fleeing capital) and comes in with the surplus (and with capital

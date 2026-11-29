@@ -287,6 +287,10 @@ Object.assign(UI, {
         });
         break;
       }
+      case 'payCrisis':
+        if (!(c.econ && c.econ.payCrisis)) { this.processPending(); return; }
+        this.payCrisisDialog();
+        break;
       case 'debtCrisis':
         if (!(c.debt && c.debt.crisis > 0)) { this.processPending(); return; }
         this.debtCrisisDialog();
@@ -345,6 +349,37 @@ Object.assign(UI, {
         title: o.key !== 'fail' && pcShort ? `Needs ${RESCUE.PC} political capital.` : '',
         fn: () => { const res = rescueBanks(g, c, o.key); if (!res.ok) this.toast(res.msg, 'bad'); this.track('rescue:' + o.key, res.ok); } }))
         .concat([{ label: 'Decide later (Economy tab)' }]),
+    });
+  },
+
+  // A balance-of-payments crisis as a political choice (dilemmas.js): ration, protect or stop paying abroad.
+  payCrisisDialog() {
+    const g = App.game, c = this.player();
+    if (!c || !c.econ || !c.econ.payCrisis) return;
+    const [rat, tar, dft] = paymentsOptions(g, c), r = Math.round, E = c.econ;
+    const sgn = v => (v >= 0 ? '+' : '') + v.toFixed(1);
+    const goods = rat.imports.length ? rat.imports.map(x => esc(x.name.toLowerCase())).join(', ') : 'what we buy abroad';
+    const ratLine = `<div class="lbl">${esc(rat.name)}</div><div class="small">Imports are cut${rat.squeeze > 0.01 ? ` (by ${pct(rat.squeeze)} now, up to 60%)` : ''} until exports recover or the debts are paid. <b>Whoever buys ${goods}</b> faces shortages and dearer prices, factories short of inputs produce less, and no one abroad is offended.</div>`;
+    const tarGroups = tar.groups.length
+      ? tar.groups.slice(0, 6).map(x => `<span class="${x.shift > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: clout ${pct(x.clout)}; heading for ${r(x.after)} instead of ${r(x.before)}">${x.icon} ${esc(x.name)} ${x.shift > 0 ? '▲' : '▼'}${Math.abs(x.shift).toFixed(0)}</span>`).join(' · ') + ` <span class="muted">· support in time ${sgn(tar.support)}</span>`
+      : '<span class="muted">No interest group\'s loyalty target moves.</span>';
+    const tarLine = tar.available
+      ? `<div class="lbl">${esc(tar.name)}</div><div class="small">Tariffs rise from ${pct(tar.from)} to ${pct(tar.to)}: imports grow dearer, so we buy less abroad. <b>Home producers</b> gain shelter and the treasury collects more; <b>consumers</b> pay more and our trade partners sell less.</div><div class="small">${tarGroups}</div>`
+      : `<div class="lbl">${esc(tar.name)}</div><div class="small muted">Not possible: our bloc sets the tariff on goods from outside it.</div>`;
+    const lenders = dft.lenders.slice(0, 3).map(x => `${esc(x.name)} (loses ${fmtMoney(x.loss)})`).join(', ');
+    const dftLine = dft.available
+      ? `<div class="lbl">${esc(dft.name)}</div><div class="small">We stop servicing ${fmtMoney(dft.debt)} of foreign debt and write half of it off, which frees our foreign currency for imports. <b>The lenders pay</b>: ${lenders}. They turn hostile, their banks may freeze lending at home, and no one abroad will lend to us for years.</div>`
+      : `<div class="lbl">${esc(dft.name)}</div><div class="small muted">${dft.recent ? 'We defaulted abroad too recently to do it again.' : 'We owe nothing abroad.'}</div>`;
+    this.openModal({
+      art: sceneSVG('city', 'pay' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`, title: 'Out of Foreign Currency',
+      body: `<p>Our reserves of foreign currency are gone (${fmtMoney(E.reserves)}) and no one will lend us more. We cannot pay for all we import. Every answer costs someone.</p>
+        <p class="small muted">AI governments in the same crisis ration their imports, and the deepest debtors stop paying abroad.</p>`,
+      buttons: [
+        { cls: 'opt', label: ratLine, fn: () => { const res = answerPaymentsCrisis(g, c, 'ration'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('pay:ration', res.ok); } },
+        { cls: 'opt', label: tarLine, disabled: !tar.available, fn: () => { const res = answerPaymentsCrisis(g, c, 'tariff'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('pay:tariff', res.ok); } },
+        { cls: 'opt', label: dftLine, disabled: !dft.available, fn: () => { const res = answerPaymentsCrisis(g, c, 'default'); this.toast(res.msg, res.ok ? 'info' : 'bad'); this.track('pay:default', res.ok); } },
+        { label: 'Decide later (Economy tab)' },
+      ],
     });
   },
 

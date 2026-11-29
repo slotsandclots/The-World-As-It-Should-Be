@@ -119,6 +119,21 @@ const { chromium } = require('playwright');
     return { text, buttons, cutDone, since };
   });
   if (!dc.since) errors.push('After a crisis choice the Economy tab should say what actually happened since');
+  // A balance-of-payments crisis: ration, protect or stop paying abroad.
+  const pcr = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], E = c.econ, pc0 = E.payCrisis, t0 = c.policy.tariff;
+    UI.closeAllModals(); g.pending.length = 0;
+    E.payCrisis = g.month; g.pending.push({ type: 'payCrisis' }); UI.processPending();
+    const modal = document.querySelector('#modal-root .modal:last-child');
+    const text = modal ? modal.textContent : '', buttons = modal ? modal.querySelectorAll('.modal-foot button').length : 0;
+    const rat = modal && [...modal.querySelectorAll('.modal-foot button')].find(b => /Ration imports/.test(b.textContent));
+    if (rat) rat.click();
+    const chosen = E.payChoice && E.payChoice.key;
+    E.payCrisis = pc0; E.payChoice = null; c.policy.tariff = t0; UI.closeAllModals();
+    return { text, buttons, chosen };
+  });
+  if (pcr.buttons !== 4 || !/Raise tariffs/.test(pcr.text) || !/Stop paying our foreign debts/.test(pcr.text)) errors.push('The payments crisis dialog did not show its three answers: ' + pcr.buttons + ' ' + pcr.text.slice(0, 160));
+  if (pcr.chosen !== 'ration') errors.push('Choosing to ration imports was not recorded: ' + pcr.chosen);
   if (dc.buttons !== 4 || !/Bondholders pay/.test(dc.text) || !/Print money/.test(dc.text)) errors.push('The debt crisis dialog did not show its three answers: ' + dc.buttons + ' ' + dc.text.slice(0, 160));
   if (!dc.cutDone) errors.push('Choosing spending cuts in the debt crisis dialog did not cut spending');
   await drain();

@@ -1520,6 +1520,29 @@ test('what actually happened after a crisis choice: the snapshot is kept and com
   assert(r.aiSnap === undefined, 'AI nations keep no snapshot (only the player sees it)');
 });
 
+test('a balance-of-payments crisis is a political choice: ration, protect or stop paying abroad', () => {
+  const r = run(`(() => {
+    const g = createGame('pay-dilemma', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0]; c.laws.monetary = 'centralBank';
+    let asked = false;
+    for (let i = 0; i < 12 && !c.econ.payCrisis; i++) { c.econ.reserves = -c.gdp * 0.5; tick(g); asked = asked || g.pending.some(p => p.type === 'payCrisis'); g.pending.length = 0; }
+    if (!c.econ.payCrisis) return { crisis: false };
+    const other = g.countries.find(x => x.alive && x.id !== 0); c.extDebt = c.extDebt || {}; c.extDebt[other.id] = c.gdp * 0.3; c.extDefaulted = null;
+    const opts = paymentsOptions(g, c).map(o => ({ key: o.key, available: o.available, groups: o.groups ? o.groups.length : null, lenders: o.lenders ? o.lenders.length : null }));
+    const saved = serializeGame(g);
+    const play = key => { const h = deserializeGame(saved), d = h.countries[0], t0 = d.policy.tariff, debt0 = extDebtOf(d); const res = answerPaymentsCrisis(h, d, key);
+      return { ok: res.ok, tariff: d.policy.tariff - t0, debt: extDebtOf(d) / debt0, choice: d.econ.payChoice && d.econ.payChoice.key, snap: !!(d.econ.payChoice && d.econ.payChoice.then) }; };
+    return { crisis: true, asked, opts, ration: play('ration'), tariff: play('tariff'), dft: play('default') };
+  })()`);
+  assert(r.crisis, 'the test could not start a payments crisis');
+  assert(r.asked, 'the player should be asked how to answer the payments crisis');
+  assert(r.opts.length === 3 && r.opts[2].lenders > 0 && r.opts[2].available, 'three answers; default names the lenders: ' + JSON.stringify(r.opts));
+  assert(r.ration.ok && r.ration.tariff === 0 && r.ration.debt === 1 && r.ration.choice === 'ration' && r.ration.snap, 'rationing changes no policy and is recorded: ' + JSON.stringify(r.ration));
+  if (r.opts[1].available) assert(r.tariff.ok && Math.abs(r.tariff.tariff - 0.1) < 1e-9, 'protection raises tariffs 10 points: ' + JSON.stringify(r.tariff));
+  assert(r.dft.ok && r.dft.debt < 0.75, 'stopping payments writes off foreign debt: ' + JSON.stringify(r.dft));
+});
+
 test('money growth: who gains, who loses from inflation, as the money system really plays it', () => {
   const r = run(`(() => {
     const g = createGame('mw', { size: 'small', countries: 6 }); setPlayer(g, 0);
