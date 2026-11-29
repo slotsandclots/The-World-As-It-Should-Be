@@ -17,6 +17,7 @@ Open questions about where the game should go, in plain language, each with the 
 - **Should the harder difficulty levels keep giving the AI flat bonuses?** Hard and Brutal make AI nations produce more (`aiProd`) and field bigger armies (`aiArmy`) by a fixed percentage (`balance.js`), which breaks design rule 6 (the AI plays the same game). *Default:* keep them for now, as an openly stated difficulty setting. The alternative is to make the AI stronger through things the player also has: better starting institutions and technology, steadier leaders, smarter budgets. That is more work and a truer test of the simulation.
 
 **Decided:**
+- **Pie charts, then windows** (November 2026). Pie (donut) charts where shares matter come right after "Political economy" (Order item 13b); movable windows and other customization of the interface stay on the roadmap, unscheduled. See "Visuals and presentation".
 - **Governing without political capital** (November 2026). Political capital as a currency goes: it makes politics a matter of waiting and clicking (measured: AI nations sit at the cap 81% of the time and never fall below 15; the owner sits at 100 too). What a government can do comes from the political systems themselves: forcing a decision makes named enemies, a deal makes promises that bind, and a mandate decides what each costs. The most emergent design was chosen. See "Political economy", step 5.
   - **Dictatorships are easier to govern,** because they hold the power: few people to satisfy (the army, the party, the court), decrees that take effect at once. Their danger comes from the same few, who can remove them, and from governing half-blind when the press is muzzled.
   - **About five big decisions a year,** of varying weight, arriving from crises, demands, partners' asks, opportunities and the government's own reforms; routine matters run without the player.
@@ -982,6 +983,28 @@ Views that show what moves between nations, all built the same way as the trade 
   6. **Later:** spheres of influence (once built), and arms and war supply (with Milestone 5).
 - **Technology:** nothing spreads between nations today, so there is nothing to draw yet. A "where each technology came from" view follows once technology spreads (see "Technology as diffusion" under Deeper simulation).
 
+**Pie charts (Order item 13b, right after "Political economy"; S–M; the owner's request)**
+One reusable donut chart, drawn by hand in SVG (no library), with a legend, the exact numbers on hover, and a click on a slice for what is behind it (rule 7). Colours readable for colour-blind players and in both themes. Where shares answer a real question:
+
+| Question | Chart | Tab |
+|---|---|---|
+| Who holds power? | interest groups by clout | Politics |
+| Who sits in parliament? | seats by party (a half-circle) | Politics |
+| Where does the money come from, and go? | revenue by source; spending by category | Economy |
+| Who holds the state's debt? | savers, banks, foreign lenders | Economy |
+| What does the economy make? | output by sector | Economy |
+| Who are our people? | population by class; jobs by sector | Pops |
+| Who do we trade with? | trade by partner | Market |
+
+Read-only: it shows numbers the simulation already keeps and changes nothing (game-state fingerprints identical). A test checks that each chart's slices add up to the total it shows.
+
+**Windows and customization (on the roadmap, not scheduled; the owner's request)**
+- **Windows:** any tab, or any single card, opens in its own window that can be dragged, resized and closed; several at once (the Economy beside Politics during a crisis); the layout is remembered, with a "reset layout" button; on a phone, windows stack. Best built after "Political economy", which changes several screens.
+- **Choosing what is shown:** the cards in each tab can be hidden and reordered.
+- **A watch list:** pin any number (inflation, a group's loyalty, reserves) to the top bar.
+- **The outliner** (below) as one of the windows.
+- **Interface scale** (with Settings, under Polish).
+
 **Screens (redesigned once their systems settle)**
 - **Politics:** a parliament seating chart (semicircle) with coalition blocs, an interest-group overview, and the constitution as a visual chart.
 - **Economy:** a flow diagram of where goods go and where money comes from, the price level and the business cycle at a glance, and a per-province economy panel.
@@ -1135,6 +1158,7 @@ Ideas for after (or alongside) the milestones. They follow the same design philo
 11. ✅ **The tick rework** (Time and pacing, stage 2, first pass): systems on their own rhythms. Markets, trade, payments, money and credit run weekly; production, pops, the budget and politics monthly; the news carries its week and the daily clock shows it. See "Time and pacing" for what remains.
 12. **Events audit** (Foundations, M): sort events into expressions of the simulation and substitutes for it, retire or rebuild the substitutes, and make event options change real quantities (wages, housing, infrastructure, grievances) instead of flat faction and approval numbers. It comes before "Political economy", whose crises-as-dilemmas need options with real consequences, and after the tick rework, so the new options are tuned for it.
 13. **Political economy:** who wins and who loses shown before every economic choice, crises as political dilemmas, economic pain landing on specific groups, governing without political capital (step 5: deals and promises, forcing, mandate; the owner's decision), and getting policy through parliament or the power base (each regime's own power base comes with "Governments that play differently"). The owner's priority after the tick rework.
+13b. **Pie charts** (Visuals and presentation; S–M; the owner's request): where shares matter (interest groups by clout, parliament seats, revenue and spending, debt holders, output by sector, population by class, trade partners), with hover and click-through. Read-only. Windows and other customization stay on the roadmap, unscheduled.
 14. **Milestone 4c–4e,** with step 1 of "Governments that play differently" (mechanisms instead of flat per-type numbers) in 4c: labor relations and fiscal policy (including AI governments responding to the cycle), the world economy (with distance that matters, from World scale), and the stock and land markets, with the **closed-loop economy** running through all three (phase 1, the state's budget and debt, and phase 2's payments layers 1–3 are done). 4d includes substitutes and asymmetric tariffs, and infrastructure per province with the reach of the state falling off with distance from the capital (see "Infrastructure per province" under Milestone 4).
 15. **Manpower from the pops,** the first step of "Armies come from the economy and the pops" (Milestone 5), pulled forward: recruits leave the workforce, the war dead come out of the soldier pops, army strength follows the men and arms really there, and the AI recruits from its pops under the same limits. It needs the labor market of 4c, not the army counters or weekly war turns.
 16. **Spheres of influence,** with loans with conditions, once payments and foreign ownership exist (bilateral trade flows already do).
