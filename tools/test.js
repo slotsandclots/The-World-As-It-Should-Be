@@ -1458,6 +1458,95 @@ test('a run on the currency is a political choice: defend the parity or leave go
   assert(r.leave.ok && r.leave.law === 'centralBank' && !r.leave.attack, 'leaving ends the attack and changes the law: ' + JSON.stringify(r.leave));
 });
 
+test('a sovereign debt crisis is a political choice: cut, print or default', () => {
+  const r = run(`(() => {
+    const g = createGame('debt-dilemma', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], D = ensureDebt(c);
+    let asked = false;
+    for (let i = 0; i < 24 && !(D.crisis > 0); i++) { c.treasury = -(c.gdpNom || c.gdp) * 1.2; D.trust = 0; c.policy.tax = 0.05; tick(g); asked = asked || g.pending.some(p => p.type === 'debtCrisis'); g.pending.length = 0; }
+    if (!(D.crisis > 0)) return { crisis: false };
+    if (!(D.savers + D.banks > 0)) { D.savers = (c.gdpNom || c.gdp) * 0.3; D.banks = (c.gdpNom || c.gdp) * 0.2; }
+    c.pc = 50;
+    const opts = debtOptions(g, c);
+    const saved = serializeGame(g);
+    const play = key => { const h = deserializeGame(saved), d = h.countries[0]; const spend0 = SPEND_KEYS.reduce((s, k) => s + d.policy[k], 0), owed0 = debtTotal(d.debt) - d.debt.arrears;
+      const res = answerDebtCrisis(h, d, key);
+      const k = deserializeGame(serializeGame(h)).countries[0];
+      return { ok: res.ok, spend: SPEND_KEYS.reduce((s, x) => s + d.policy[x], 0) / spend0, monetize: d.policy.monetize, owed: (debtTotal(d.debt) - d.debt.arrears) / owed0, answer: k.debt.answer && k.debt.answer.key };
+    };
+    const out = { crisis: true, asked, opts: opts.map(o => ({ key: o.key, available: o.available, groups: o.groups ? o.groups.length : null, written: o.written })), aus: play('austerity'), dft: play('default'), prnGold: c.laws.monetary !== 'state' ? play('print') : null };
+    c.laws.monetary = 'state'; const s2 = serializeGame(g);
+    const h = deserializeGame(s2), d = h.countries[0]; const res = answerDebtCrisis(h, d, 'print'); out.prn = { ok: res.ok, monetize: d.policy.monetize, available: debtOptions(h, d)[1].available };
+    return out;
+  })()`);
+  assert(r.crisis, 'the test could not start a debt crisis');
+  assert(r.asked, 'the player should be asked how to answer the debt crisis');
+  assert(r.opts.length === 3 && r.opts[0].groups > 0 && r.opts[2].written > 0, 'three answers; austerity shows the groups that lose, default the debt written off: ' + JSON.stringify(r.opts));
+  assert(r.aus.ok && Math.abs(r.aus.spend - (1 - 0.15)) < 0.02 && r.aus.answer === 'austerity', 'austerity cuts spending and is recorded (also in a save): ' + JSON.stringify(r.aus));
+  assert(r.dft.ok && r.dft.owed < 0.75 && r.dft.answer === 'default', 'default writes off the debt: ' + JSON.stringify(r.dft));
+  if (r.prnGold) assert(!r.prnGold.ok && !r.prnGold.monetize, 'printing needs government-controlled money: ' + JSON.stringify(r.prnGold));
+  assert(r.prn.ok && r.prn.monetize && r.prn.available, 'under government money, printing turns on the presses: ' + JSON.stringify(r.prn));
+});
+
+test('AI governments answer a debt crisis by their politics: the right cuts, the left prints', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-debt', { size: 'small', countries: 8 });
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive), D = ensureDebt(c);
+    c.gov = 'democracy'; c.laws.monetary = 'state'; D.crisis = 3; D.began = g.month - 3; D.answer = null;
+    c.treasury = -(c.gdpNom || c.gdp) * 0.9; D.savers = (c.gdpNom || c.gdp) * 0.5; D.banks = (c.gdpNom || c.gdp) * 0.4;
+    const saved = serializeGame(g);
+    const lean = econ => { const h = deserializeGame(saved), d = h.countries[c.id]; const p = rulingPartyObj(d); if (p) p.econ = econ; const S = debtScores(h, d).filter(x => x.key !== 'default'); return S.length ? S[0].key : null; };
+    const once = () => { const h = deserializeGame(saved), d = h.countries[c.id]; let n = 0; for (let i = 0; i < 40 && !debtAnswered(d.debt); i++) aiDebtAnswer(h, d); const first = d.debt.answer && d.debt.answer.key; aiDebtAnswer(h, d); return { first, same: d.debt.answer && d.debt.answer.key === first && d.debt.answer.month === h.month }; };
+    return { left: lean(-0.9), right: lean(0.9), once: once() };
+  })()`);
+  assert(r.right === 'austerity', 'a right-wing government should cut: ' + JSON.stringify(r));
+  assert(r.left !== 'austerity', 'a left-wing government should print rather than cut: ' + JSON.stringify(r));
+  assert(r.once.first && r.once.same, 'one answer per crisis: ' + JSON.stringify(r.once));
+});
+
+test('what actually happened after a crisis choice: the snapshot is kept and compared', () => {
+  const r = run(`(() => {
+    const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], D = ensureDebt(c); D.crisis = 2; D.began = g.month - 2;
+    const res = answerDebtCrisis(g, c, 'austerity');
+    const then = D.answer && D.answer.then;
+    for (let i = 0; i < 4; i++) { tick(g); g.pending.length = 0; }
+    const h = deserializeGame(serializeGame(g)), d = h.countries[0];
+    const S = sinceChoice(h, d, d.debt.answer && d.debt.answer.then);
+    const ai = g.countries.find(x => x.alive && x.id !== 0);
+    return { ok: res.ok, then: !!then, factionsKept: !!(then && then.factions && Object.keys(then.factions).length), S, aiSnap: choiceSnapshot(g, ai) };
+  })()`);
+  assert(r.ok && r.then && r.factionsKept, 'the choice keeps a picture of the nation: ' + JSON.stringify(r));
+  assert(r.S && r.S.unemployment.length === 2 && r.S.support.length === 2 && Array.isArray(r.S.groups), 'what happened since is computed after a save: ' + JSON.stringify(r.S));
+  assert(r.aiSnap === undefined, 'AI nations keep no snapshot (only the player sees it)');
+});
+
+test('a balance-of-payments crisis is a political choice: ration, protect or stop paying abroad', () => {
+  const r = run(`(() => {
+    const g = createGame('pay-dilemma', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0]; c.laws.monetary = 'centralBank';
+    let asked = false;
+    for (let i = 0; i < 12 && !c.econ.payCrisis; i++) { c.econ.reserves = -c.gdp * 0.5; tick(g); asked = asked || g.pending.some(p => p.type === 'payCrisis'); g.pending.length = 0; }
+    if (!c.econ.payCrisis) return { crisis: false };
+    const other = g.countries.find(x => x.alive && x.id !== 0); c.extDebt = c.extDebt || {}; c.extDebt[other.id] = c.gdp * 0.3; c.extDefaulted = null;
+    const opts = paymentsOptions(g, c).map(o => ({ key: o.key, available: o.available, groups: o.groups ? o.groups.length : null, lenders: o.lenders ? o.lenders.length : null }));
+    const saved = serializeGame(g);
+    const play = key => { const h = deserializeGame(saved), d = h.countries[0], t0 = d.policy.tariff, debt0 = extDebtOf(d); const res = answerPaymentsCrisis(h, d, key);
+      return { ok: res.ok, tariff: d.policy.tariff - t0, debt: extDebtOf(d) / debt0, choice: d.econ.payChoice && d.econ.payChoice.key, snap: !!(d.econ.payChoice && d.econ.payChoice.then) }; };
+    return { crisis: true, asked, opts, ration: play('ration'), tariff: play('tariff'), dft: play('default') };
+  })()`);
+  assert(r.crisis, 'the test could not start a payments crisis');
+  assert(r.asked, 'the player should be asked how to answer the payments crisis');
+  assert(r.opts.length === 3 && r.opts[2].lenders > 0 && r.opts[2].available, 'three answers; default names the lenders: ' + JSON.stringify(r.opts));
+  assert(r.ration.ok && r.ration.tariff === 0 && r.ration.debt === 1 && r.ration.choice === 'ration' && r.ration.snap, 'rationing changes no policy and is recorded: ' + JSON.stringify(r.ration));
+  if (r.opts[1].available) assert(r.tariff.ok && Math.abs(r.tariff.tariff - 0.1) < 1e-9, 'protection raises tariffs 10 points: ' + JSON.stringify(r.tariff));
+  assert(r.dft.ok && r.dft.debt < 0.75, 'stopping payments writes off foreign debt: ' + JSON.stringify(r.dft));
+});
+
 test('money growth: who gains, who loses from inflation, as the money system really plays it', () => {
   const r = run(`(() => {
     const g = createGame('mw', { size: 'small', countries: 6 }); setPlayer(g, 0);

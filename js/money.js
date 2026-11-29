@@ -128,5 +128,7 @@ function aiMoney(game, c) {
   const electionSoon = GOVS[c.gov].elections === 'free' && c.nextElection - game.month < 12;
   if (infl > 0.25 && !electionSoon) target = 2;
   p.moneyGrowth = clamp((p.moneyGrowth == null ? 4 : p.moneyGrowth) + (target - (p.moneyGrowth || 4)) * smooth(0.1), 0, 40);
-  p.monetize = (debt > 0.7 || isAtWar(game, c.id)) && !(infl > 0.4 && !electionSoon);
+  // A government that chose to print its way out of a debt crisis keeps the presses on while it lasts (dilemmas.js).
+  const printing = c.debt && c.debt.crisis > 0 && c.debt.answer && c.debt.answer.key === 'print' && typeof debtAnswered === 'function' && debtAnswered(c.debt);
+  p.monetize = printing || ((debt > 0.7 || isAtWar(game, c.id)) && !(infl > 0.4 && !electionSoon));
 }
