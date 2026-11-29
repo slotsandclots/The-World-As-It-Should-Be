@@ -679,7 +679,7 @@ Object.assign(UI, {
     h += `<div class="card"><h3>By stratum</h3>${bar('Lower classes', E.strataSol.lower)}${bar('Middle classes', E.strataSol.middle)}${bar('Upper classes', E.strataSol.upper)}</div>`;
     h += `<div class="card"><h3>Needs</h3><p class="small">Pops spend their income in order: <b>basic needs</b> (grain, fish or meat, clothes, coal or fuel), then <b>everyday goods</b> (more food and clothes, furniture, appliances, fuel), then <b>luxuries</b>. Whatever is left is saved; capitalists and landowners invest their savings. Hunger shrinks the population; comfort grows it.</p></div>`;
     h += `<div class="card"><h3>Class politics</h3><p class="small">Weighted by wealth and influence, the classes pull public opinion toward <b>${ideologyText(E.popIdeo)}</b>. Poverty radicalizes: miserable pops drift left and toward strongmen, while literacy makes people more liberal.</p></div>`;
-    h += this.piesCard(c, g, 'Who our people are', [['pops', 'pops']]);
+    h += this.piesCard(c, g, 'Who our people are', [['pops', 'pops'], ['jobs', 'jobs']]);
     return h;
   },
 

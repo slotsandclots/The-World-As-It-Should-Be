@@ -1518,7 +1518,7 @@ test('pie charts: every chart\'s slices add up to the total it shows', () => {
     }
     return { out, seen };
   })()`);
-  for (const k of ['clout', 'revenue', 'spending', 'output', 'pops', 'trade']) assert(r.seen[k] > 0, 'no nation showed the ' + k + ' chart');
+  for (const k of ['clout', 'revenue', 'spending', 'output', 'pops', 'jobs', 'trade']) assert(r.seen[k] > 0, 'no nation showed the ' + k + ' chart');
   for (const x of r.out) {
     assert(Math.abs(x.sum - x.total) <= Math.max(1e-9, 1e-6 * Math.abs(x.total)), `${x.k} (nation ${x.c}): slices add up to ${x.sum}, the chart shows ${x.total}`);
     assert(!x.neg && x.named, `${x.k} (nation ${x.c}): every slice is positive and named`);

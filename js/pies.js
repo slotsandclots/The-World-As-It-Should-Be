@@ -70,6 +70,21 @@ function pieOutput(game, c) {
   return pieOf('Output by sector (value added)', 'output', rows);
 }
 
+// Where do they work? Jobs filled in the buildings, by sector (economy.js, nationalIndustry).
+function pieJobs(game, c) {
+  const ind = nationalIndustry(game, c), by = {};
+  for (const t in ind) {
+    const o = ind[t];
+    if (!o.levels || !(o.employed > 0)) continue;
+    const kind = BUILDINGS[t].kind || 'Other';
+    if (!by[kind]) by[kind] = { key: kind, label: kind, value: 0, jobs: 0 };
+    by[kind].value += o.employed; by[kind].jobs += o.jobs;
+  }
+  const rows = Object.values(by).map(x => ({ key: x.key, label: x.label, value: x.value, detail: `${Math.round(x.value / Math.max(1, x.jobs) * 100)}% of its ${Math.round(x.jobs).toLocaleString('en')} jobs filled.` }));
+  if (!rows.length) return null;
+  return pieOf('Jobs by sector', 'people', rows);
+}
+
 // Who are our people? Population by class.
 function piePops(game, c) {
   const n = {};
@@ -88,4 +103,4 @@ function pieTrade(game, c) {
   return pieOf('Trade by partner', 'trade', rows, T.out + T.in);
 }
 
-const PIES = { clout: pieClout, seats: pieSeats, revenue: pieRevenue, spending: pieSpending, debt: pieDebt, output: pieOutput, pops: piePops, trade: pieTrade };
+const PIES = { clout: pieClout, seats: pieSeats, revenue: pieRevenue, spending: pieSpending, debt: pieDebt, output: pieOutput, pops: piePops, jobs: pieJobs, trade: pieTrade };
