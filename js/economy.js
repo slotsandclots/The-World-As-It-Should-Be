@@ -632,6 +632,8 @@ function tickAccounts(game, warmup) {
     if (ownersAllowed(c)) E.investPool += perStep(E.privateSavings * clamp(1 - (realRate - 0.02) * 4, 0.6, 1.3));
     if (!warmup) {
       runConstruction(game, c);
+      // The player's queued orders come before the ministries' own choices.
+      if (E.queue && E.queue.length) runQueue(game, c);
       invest(game, c, 'private');
       if (c.id !== game.player || E.autoInvest) invest(game, c, 'state');
     }
@@ -857,20 +859,102 @@ function runConstruction(game, c) {
   }
 }
 
-// Player-ordered construction, paid from the state investment fund first, then the treasury.
-function orderBuilding(game, t) {
-  const c = game.countries[game.player], E = c.econ;
-  const o = buildingProspects(game, c).find(x => x.t === t);
-  if (!o.prov) return { ok: false, msg: o.reason };
-  if (pendingFor(c, o)) return { ok: false, msg: 'All suitable land is already being developed.' };
-  const costB = o.cost / 1e6;
-  const fromPool = Math.min(E.statePool, o.cost);
-  const fromTreasury = (o.cost - fromPool) / 1e6 * (E.pl || 1);
-  if (c.treasury - fromTreasury < -c.gdpNom) return { ok: false, msg: 'The treasury cannot borrow any more.' };
-  E.statePool -= fromPool;
-  c.treasury -= fromTreasury;
-  startProject(game, c, t, o.prov, o.cost, 'you');
-  return { ok: true, msg: `Construction of a ${BUILDINGS[t].name} begins in ${o.prov.name} (${fmtBillions(costB)}). Ready in ${ECON.BUILD_MONTHS} months.` };
+// Player-ordered construction. An order joins the construction queue (E.queue); each month the
+// queue starts its projects in order, paid from the state investment fund first, then the treasury,
+// as long as the treasury can still borrow (debt no deeper than a year's GDP). A project that cannot
+// be paid for waits at the head of the queue, and the ones behind it wait too, so the order matters.
+// The player can choose the province (any of ours with room for the building), move orders up and
+// down, and cancel them: a queued order costs nothing yet; a project already under way returns half
+// of its cost to the state fund (the rest is already spent on materials and wages).
+function buildSites(game, c, t) {
+  const def = BUILDINGS[t];
+  return provincesOf(game, c.id).filter(p => p.pops && (!def.res || resourceFree(p, def.res) - c.econ.projects.filter(pr => pr.prov === p.id && BUILDINGS[pr.t].res === def.res).length > 0));
+}
+
+function projectCost(game, c, t, prov) {
+  return constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1);
+}
+
+// Where a queued order would be built now: the province the player chose, else the ministries' choice.
+function queueSite(game, c, q) {
+  const sites = buildSites(game, c, q.t);
+  if (q.prov != null) return sites.find(p => p.id === q.prov) || null;
+  const o = buildingProspects(game, c).find(x => x.t === q.t);
+  return o && o.prov && sites.includes(o.prov) ? o.prov : sites[0] || null;
+}
+
+// Can the state pay for this project now? What it would take from the fund and the treasury.
+function queueFunding(game, c, cost) {
+  const E = c.econ;
+  const fromPool = Math.min(E.statePool, cost);
+  const fromTreasury = (cost - fromPool) / 1e6 * (E.pl || 1);
+  const room = c.treasury + c.gdpNom; // borrowing room before the treasury's limit
+  return { fromPool, fromTreasury, ok: c.treasury - fromTreasury >= -c.gdpNom, short: Math.max(0, fromTreasury - room) };
+}
+
+function ensureQueue(c) { if (!c.econ.queue) c.econ.queue = []; if (c.econ.queueSeq == null) c.econ.queueSeq = 1; return c.econ.queue; }
+
+function orderBuilding(game, t, provId) {
+  const c = game.countries[game.player], Q = ensureQueue(c);
+  if (!BUILDINGS[t]) return { ok: false, msg: 'Unknown building.' };
+  const q = { id: c.econ.queueSeq++, t, prov: provId == null ? null : +provId, month: game.month };
+  const site = queueSite(game, c, q);
+  if (!site) return { ok: false, msg: provId != null ? 'That province has no room for it.' : buildingProspects(game, c).find(x => x.t === t).reason || 'No province has room for it.' };
+  Q.push(q);
+  const started = runQueue(game, c);
+  if (started.includes(q.id)) return { ok: true, msg: `Construction of a ${BUILDINGS[t].name} begins in ${site.name} (${fmtBillions(projectCost(game, c, t, site) / 1e6)}). Ready in ${ECON.BUILD_MONTHS} months.` };
+  return { ok: true, msg: `${BUILDINGS[t].name} in ${site.name} joins the construction queue (place ${Q.indexOf(q) + 1}): it starts when the state can pay for it.` };
+}
+
+// Start what can be paid for, in order; stop at the first project that cannot.
+function runQueue(game, c) {
+  const Q = ensureQueue(c), E = c.econ, started = [];
+  while (Q.length) {
+    const q = Q[0], site = queueSite(game, c, q);
+    if (!site) {
+      Q.shift();
+      if (c.id === game.player) toastPlayer(game, `The queued ${BUILDINGS[q.t].name} is dropped: no province has room for it any more.`, 'bad');
+      continue;
+    }
+    const cost = projectCost(game, c, q.t, site), f = queueFunding(game, c, cost);
+    if (!f.ok) { q.waiting = f.short; break; }
+    E.statePool -= f.fromPool;
+    c.treasury -= f.fromTreasury;
+    startProject(game, c, q.t, site, cost, 'you');
+    Q.shift();
+    started.push(q.id);
+  }
+  return started;
+}
+
+function moveQueued(game, id, dir) {
+  const c = game.countries[game.player], Q = ensureQueue(c), i = Q.findIndex(q => q.id === +id), j = i + dir;
+  if (i < 0 || j < 0 || j >= Q.length) return false;
+  [Q[i], Q[j]] = [Q[j], Q[i]];
+  return true;
+}
+
+function setQueuedProvince(game, id, provId) {
+  const c = game.countries[game.player], q = ensureQueue(c).find(x => x.id === +id);
+  if (!q) return false;
+  q.prov = provId === '' || provId == null ? null : +provId;
+  return true;
+}
+
+function cancelQueued(game, id) {
+  const c = game.countries[game.player], Q = ensureQueue(c), i = Q.findIndex(q => q.id === +id);
+  if (i < 0) return { ok: false, msg: 'No such order.' };
+  const q = Q.splice(i, 1)[0];
+  return { ok: true, msg: `The order for a ${BUILDINGS[q.t].name} is cancelled. Nothing had been spent.` };
+}
+
+// Cancel a project of ours already under way: half its cost returns to the state fund.
+function cancelProject(game, index) {
+  const c = game.countries[game.player], E = c.econ, pr = E.projects[+index];
+  if (!pr || pr.funder !== 'you') return { ok: false, msg: 'Only our own projects can be cancelled.' };
+  E.projects.splice(+index, 1);
+  E.statePool += pr.cost * 0.5;
+  return { ok: true, msg: `Work on the ${BUILDINGS[pr.t].name} in ${game.world.provinces[pr.prov].name} stops. Half its cost (${fmtBillions(pr.cost * 0.5 / 1e6)}) returns to the state fund.` };
 }
 
 function fmtBillions(b) {

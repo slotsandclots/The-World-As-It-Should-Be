@@ -613,10 +613,30 @@ Object.assign(UI, {
         <td><button class="small" data-act="build" data-t="${t}" ${p.prov ? '' : 'disabled'} title="${esc(p.prov ? 'Build in ' + p.prov.name : p.reason)}">+ ${fmtMoney(p.cost / 1e6)}</button></td></tr>`;
     }
     h += '</table>';
+    // Build in a province of our choice (economy.js: buildSites, orderBuilding).
+    const bt = BUILDINGS[this.buildT] ? this.buildT : BUILDING_KEYS[0], sites = buildSites(g, c, bt);
+    const bp = sites.some(p => String(p.id) === String(this.buildP)) ? String(this.buildP) : '';
+    h += `<h4>Build in a province of our choice</h4><div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <select id="build-t">${BUILDING_KEYS.map(t => `<option value="${t}" ${t === bt ? 'selected' : ''}>${esc(BUILDINGS[t].name)}</option>`).join('')}</select>
+      <select id="build-p"><option value="">Where the ministries advise</option>${sites.map(p => `<option value="${p.id}" ${String(p.id) === bp ? 'selected' : ''}>${esc(p.name)} · ${fmtPop(p.pops.peasants)} peasants${BUILDINGS[bt].res ? ` · room for ${resourceFree(p, BUILDINGS[bt].res)}` : ''} · ${fmtMoney(projectCost(g, c, bt, p) / 1e6)}</option>`).join('')}</select>
+      <button class="small" data-act="buildat" ${sites.length ? '' : 'disabled'}>Order</button></div>
+      ${sites.length ? '' : `<p class="small muted">No province has room for a ${esc(BUILDINGS[bt].name)}.</p>`}`;
+    const Q = E.queue || [];
+    if (Q.length) {
+      h += `<h4>Construction queue</h4><p class="small muted" style="margin-top:0">Orders start in this order as soon as the state can pay (from the state fund, then the treasury, while it can still borrow). One that cannot be paid for holds up the ones behind it.</p>`;
+      Q.forEach((q, i) => {
+        const site = queueSite(g, c, q), all = buildSites(g, c, q.t);
+        const cost = site ? projectCost(g, c, q.t, site) : 0, f = site ? queueFunding(g, c, cost) : null;
+        h += `<div class="kv small"><span>${i + 1}. ${esc(BUILDINGS[q.t].name)} · <select data-qprov="${q.id}"><option value="">${site && q.prov == null ? esc(site.name) + ' (advised)' : 'Where advised'}</option>${all.map(p => `<option value="${p.id}" ${q.prov === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></span>
+          <span>${site ? fmtMoney(cost / 1e6) : '<span class="bad">no room</span>'}${f && !f.ok ? ` <span class="warn" title="The treasury cannot borrow this much more yet">· short ${fmtMoney(f.short)}</span>` : ''}
+          <a href="#" data-act="qup" data-id="${q.id}" title="Move up">▲</a> <a href="#" data-act="qdown" data-id="${q.id}" title="Move down">▼</a> <a href="#" data-act="qcancel" data-id="${q.id}" title="Cancel: nothing has been spent">✕</a></span></div>`;
+      });
+    }
     if (E.projects.length) {
       h += `<h4>Under construction</h4>`;
-      for (const pr of E.projects.slice().sort((a, b) => a.done - b.done)) {
-        h += `<div class="kv small"><span>${esc(BUILDINGS[pr.t].name)} · ${esc(g.world.provinces[pr.prov].name)} <span class="muted">(${pr.funder})</span></span><span>${Math.max(0, pr.done - g.month)} mo</span></div>`;
+      const order = E.projects.map((pr, i) => ({ pr, i })).sort((a, b) => a.pr.done - b.pr.done);
+      for (const { pr, i } of order) {
+        h += `<div class="kv small"><span>${esc(BUILDINGS[pr.t].name)} · ${esc(g.world.provinces[pr.prov].name)} <span class="muted">(${pr.funder})</span></span><span>${Math.max(0, pr.done - g.month)} mo${pr.funder === 'you' ? ` <a href="#" data-act="pcancel" data-i="${i}" title="Stop work: half the cost returns to the state fund">✕</a>` : ''}</span></div>`;
       }
     }
     return h + '</div>';
