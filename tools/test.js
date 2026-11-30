@@ -2021,6 +2021,35 @@ test('pie charts: every chart\'s slices add up to the total it shows', () => {
   console.log('    charts checked:', JSON.stringify(r.seen));
 });
 
+test('bad harvests: a ruined crop cuts the region\'s farm output and the peasants\' own grain, for a season, for every nation', () => {
+  const r = run(`(() => {
+    const g = createGame('harvest1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const p = g.world.provinces.filter(q => q.owner === 0 && q.pops && q.pops.peasants > 0).sort((a, b) => farmWeight(b) - farmWeight(a))[0];
+    const farmOut = () => p.buildings.filter(b => BUILDINGS[b.t].kind === 'Agriculture').reduce((s, b) => s + Object.values(b.outQ || {}).reduce((x, y) => x + y, 0), 0);
+    tickProduction(g, false);
+    const sub0 = p.subsist, farm0 = farmOut();
+    p.harvest = { loss: 0.4, months: 12, cause: 'drought', since: g.month };
+    tickProduction(g, false);
+    const sub1 = p.subsist, farm1 = farmOut();
+    // A season later the crops come back.
+    p.harvest.months = 1; tickHarvests(g);
+    const gone = p.harvest == null;
+    // Every nation's weather: over 60 years most nations see at least one bad harvest.
+    const hit = new Set();
+    for (let y = 0; y < 60; y++) for (let m = 0; m < 12; m++) { tickHarvests(g); for (const q of g.world.provinces) if (q.harvest && q.harvest.since === g.month) hit.add(q.owner); g.month++; }
+    const news = g.log.some(l => /harvest there is down/.test(l.text));
+    return { sub0, sub1, farm0, farm1, gone, hit: hit.size, alive: g.countries.filter(c => c.alive).length, player: hit.has(0), news,
+      flat: AI_SHOCKS.some(s => /Crop failures/.test(s.text({ name: 'X' }))), bad: __sane(g) };
+  })()`);
+  assert(Math.abs(r.sub1 / r.sub0 - 0.6) < 0.02, 'the peasants grow 40% less: ' + JSON.stringify(r));
+  assert(r.farm0 === 0 || r.farm1 < r.farm0 * 0.7, 'the farms grow less: ' + JSON.stringify(r));
+  assert(r.gone, 'the harvest recovers after a season');
+  assert(r.hit >= r.alive / 2 && r.news, 'bad harvests strike AI nations and the player alike: ' + JSON.stringify(r));
+  assert(!r.flat, 'the AI\'s flat crop-failure shock is retired');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
