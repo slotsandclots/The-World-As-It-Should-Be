@@ -1195,8 +1195,12 @@ function aiHoldPromises(game, c, over) {
 
 // An AI government reads the same loyalty targets the player sees (interestTargets, as the sliders'
 // card computes them). A change of policy that would set a discontented backer (a power-base group
-// whose loyalty is under BACKERS.UNEASY) further against it is taken only halfway. Lenders' limits
-// and war come first: aiPolicy skips this when the deficit must be closed or the nation is at war.
+// whose loyalty is under BACKERS.UNEASY) further against it is taken only halfway, without loosening
+// the budget: a tax cut, a spending rise or a tariff change is simply halved; a spending cut is halved
+// only if the money can be found by cutting another line the uneasy backers mind less (so total
+// spending stays where the budget put it, and the pain shifts to groups outside the power base);
+// a tax rise goes through. Lenders' limits and war come first: aiPolicy skips this when the deficit
+// must be closed or the nation is at war.
 const BACKERS = { UNEASY: 45, MIN_LOSS: 0.3 };
 function aiHeedBackers(game, c, before) {
   const g = GOVS[c.gov], p = c.policy;
@@ -1204,13 +1208,32 @@ function aiHeedBackers(game, c, before) {
   if (!uneasy.length) return 0;
   const keys = Object.keys(POLICY_LIMITS).filter(k => Math.abs((p[k] || 0) - (before[k] || 0)) > 1e-9);
   if (!keys.length) return 0;
-  const B = interestTargets(game, c, p).target;
+  const lossOf = (trial, base) => {
+    const T = interestTargets(game, c, trial).target;
+    let loss = 0;
+    for (const f of uneasy) loss += (g.base[f] || 0) * Math.max(0, base[f] - T[f]);
+    return loss;
+  };
   let held = 0;
   for (const k of keys) {
-    const T = interestTargets(game, c, Object.assign({}, p, { [k]: before[k] })).target;
-    let loss = 0;
-    for (const f of uneasy) loss += (g.base[f] || 0) * Math.max(0, T[f] - B[f]);
-    if (loss > BACKERS.MIN_LOSS) { p[k] = (p[k] + before[k]) / 2; held++; }
+    if (k === 'tax' && p.tax > before.tax) continue; // a tax rise closes the budget: it goes through
+    const half = (p[k] + before[k]) / 2;
+    // What the uneasy backers lose by this change: their targets with it undone, against with it.
+    if (!(lossOf(p, interestTargets(game, c, Object.assign({}, p, { [k]: before[k] })).target) > BACKERS.MIN_LOSS)) continue;
+    const cut = SPEND_KEYS.includes(k) && p[k] < before[k];
+    if (!cut) { p[k] = half; held++; continue; }
+    // Find the money elsewhere: the other spending line whose cut the uneasy backers mind least.
+    const need = half - p[k];
+    let best = null, bestLoss = Infinity;
+    const halfT = interestTargets(game, c, Object.assign({}, p, { [k]: half })).target;
+    for (const j of SPEND_KEYS) {
+      if (j === k || keys.includes(j) && p[j] < before[j] || (p[j] || 0) - need < POLICY_LIMITS[j].min) continue;
+      const trial = Object.assign({}, p, { [k]: half, [j]: p[j] - need });
+      const l = lossOf(trial, halfT);
+      if (l < bestLoss) { bestLoss = l; best = j; }
+    }
+    if (best == null || bestLoss > BACKERS.MIN_LOSS) continue;
+    p[k] = half; p[best] -= need; held++;
   }
   if (held) clampPolicy(p);
   return held;
