@@ -1212,19 +1212,33 @@ function aiPayPrice(game, c) {
 }
 
 // Random upheavals for AI nations (the player gets interactive events instead).
+// The AI's own upheavals. Their effects are still flat (the events audit rebuilds them one by one),
+// but they no longer strike at random: each comes as often as before on average, and more often
+// where its cause is (shockCause: 1 is a typical nation, 0.1 a nation with no such cause, 3 the worst).
 const AI_SHOCKS = [
-  { w: 1, text: c => `A financial crash rocks ${c.name}.`, run: c => { addMod(c, 'growth', -0.003, 12, 'Financial crash'); adjust(c, { approval: -10, business: -10 }); } },
-  { w: 1, text: c => `A corruption scandal engulfs the government of ${c.name}.`, run: c => adjust(c, { stability: -12, legitimacy: -12, approval: -6 }) },
-  { w: 1, text: c => `Mass protests erupt across ${c.name}.`, run: c => adjust(c, { unrest: 25, stability: -6 }) },
-  { w: 0.8, auto: true, text: c => `Rumors of a palace intrigue in ${c.name}: rival factions maneuver for power.`, run: c => adjust(c, { stability: -15, military: -10 }) },
+  { key: 'crash', w: 1, cause: () => 1, text: c => `A financial crash rocks ${c.name}.`, run: c => { addMod(c, 'growth', -0.003, 12, 'Financial crash'); adjust(c, { approval: -10, business: -10 }); } },
+  // Graft that a free press finds: corruption, and how freely it can be reported.
+  { key: 'scandal', w: 1, cause: c => clamp((c.corruption || 0) / 16, 0.1, 3) * (0.6 + 0.8 * clamp((c.freedom || 0) / 100, 0, 1)),
+    text: c => `A corruption scandal engulfs the government of ${c.name} (corruption ${Math.round(c.corruption || 0)}).`, run: c => adjust(c, { stability: -12, legitimacy: -12, approval: -6 }) },
+  // Hardship: the poor's living standard, and the jobless.
+  { key: 'protests', w: 1, cause: c => { const E = c.econ || {}; const low = E.strataSol ? E.strataSol.lower : 35; return clamp((50 - low) / 19, 0.15, 3) + clamp(((E.unemployment || 0) - 0.01) * 23, 0, 1.5); },
+    text: c => `Mass protests erupt across ${c.name}: ${(c.econ && c.econ.unemployment || 0) > 0.03 ? `${Math.round(c.econ.unemployment * 100)}% are out of work` : 'the poor cannot make ends meet'}.`, run: c => adjust(c, { unrest: 25, stability: -6 }) },
+  // A court that thinks little of its ruler (agency.js: each courtier's opinion of the leader).
+  { key: 'intrigue', w: 0.8, auto: true, cause: c => { const ct = courtOf(c).filter(x => x !== c.leader && x.opL != null); const op = ct.length ? ct.reduce((s, x) => s + x.opL, 0) / ct.length : 3; return clamp((8 - op) / 2.7, 0.2, 3); },
+    text: c => `Rumors of a palace intrigue in ${c.name}: rival factions of a disaffected court maneuver for power.`, run: c => adjust(c, { stability: -15, military: -10 }) },
   // Crop failures are no longer a flat shock: bad harvests strike every nation's farmland (tickHarvests, society.js).
 ];
+const AI_SHOCK_RATE = 0.019; // a month, for a typical nation: the old 0.022 less the crop failures' share
+
+function shockCause(c, sh) { return sh.cause(c); }
 
 function aiShock(game, c) {
-  // 0.019 a month: the old 0.022 less the crop failures' share, which bad harvests now carry.
-  if (!game.rng.chance(perStepChance(0.019))) return;
   const pool = AI_SHOCKS.filter(s => !s.auto || !free(c));
-  const sh = game.rng.weighted(pool, s => s.w);
+  const W = pool.reduce((t, s) => t + s.w, 0);
+  const weighted = pool.map(s => ({ s, w: s.w * shockCause(c, s) }));
+  const chance = AI_SHOCK_RATE * weighted.reduce((t, x) => t + x.w, 0) / W;
+  if (!game.rng.chance(perStepChance(chance))) return;
+  const sh = game.rng.weighted(weighted, x => x.w).s;
   sh.run(c);
   logNews(game, sh.text(c), 'crisis', [c.id]);
 }
