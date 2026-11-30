@@ -54,13 +54,15 @@ const { chromium } = require('playwright');
   const pw = await page.evaluate(() => {
     const el = document.querySelector('input[data-policy="tax"]'), c = App.game.countries[App.game.player], tax0 = c.policy.tax;
     if (!el) return { err: 'no tax slider' };
-    el.value = String(Math.min(0.7, tax0 + 0.1)); el.dispatchEvent(new Event('input', { bubbles: true }));
+    // Toward the middle: a 10-point rise from a moderate tax, a 10-point cut from a high one (where business's
+    // loyalty target may already sit at its floor, so a further rise moves nothing).
+    el.value = String(tax0 > 0.4 ? tax0 - 0.1 : tax0 + 0.1); el.dispatchEvent(new Event('input', { bubbles: true }));
     const text = (document.querySelector('#policy-winners') || {}).textContent || '';
     const back = document.querySelector('[data-act="policyreset"]'); if (back) back.click();
     return { text, reset: Math.abs(c.policy.tax - tax0) < 1e-9 };
   });
-  if (!pw.err && !/Take-home income at once/.test(pw.text)) errors.push('Who gains, who loses did not show what each class takes home after the tax rise: ' + pw.text.slice(0, 200));
-  if (pw.err || !/Business/.test(pw.text) || !/heading for/.test(pw.text)) errors.push('Who gains, who loses did not show the tax rise\'s stakes: ' + (pw.err || pw.text.slice(0, 160)));
+  if (!pw.err && !/Take-home income at once/.test(pw.text)) errors.push('Who gains, who loses did not show what each class takes home after the tax change: ' + pw.text.slice(0, 200));
+  if (pw.err || !/Business/.test(pw.text) || !/heading for/.test(pw.text)) errors.push('Who gains, who loses did not show the tax change\'s stakes: ' + (pw.err || pw.text.slice(0, 160)));
   if (!pw.reset) errors.push('"Put the sliders back" did not restore the tax rate');
   // Who gains, who loses from money growth: a printing government's slider shows savers, wage earners and debtors.
   const mwin = await page.evaluate(() => {

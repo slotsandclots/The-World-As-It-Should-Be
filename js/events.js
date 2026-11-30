@@ -87,6 +87,15 @@ function rebuildAfterFlood(game, c, ctx) {
   return `The state rebuilds the lost homes for ${moneyText(cost)}.`;
 }
 
+// What meeting a movement's spending demand costs, in points of GDP a year (the rise in that budget
+// line), and how much an AI government minds each point when it weighs the option: a demand that
+// would double the welfare budget is rarely met on the spot.
+function demandCost(c, key, to) { return Math.max(0, to - ((c.policy && c.policy[key]) || 0)); }
+const DEMAND_COST_AI = 0.15;
+// The Inflation Spiral fires when prices have risen this much in a year; tightening cuts the money
+// supply's growth by this many points a year.
+const INFLATION_SPIRAL = 0.10, INFLATION_TIGHTEN = 4;
+
 const EVENTS = [
   {
     id: 'strike', kind: 'expression', title: 'General Strike', weight: 1.2,
@@ -158,13 +167,31 @@ const EVENTS = [
     ],
   },
   {
-    id: 'boom', kind: 'substitute', title: 'Economic Boom', weight: 0.8,
-    cond: (game, c) => c.growthAvg > 0.0018,
-    text: () => 'A surge in exports and a run of good harvests have sent the economy soaring. Advisors debate what to do with the windfall.',
+    // An expression of the credit cycle (credit.js): it fires when the economy runs above its trend
+    // and is still growing (cyclePhase 'boom'), says how far above and how fast lending is piling up,
+    // and every answer acts on what the boom is made of: the banks' law, the tax, or public works.
+    id: 'boom', kind: 'expression', title: 'Economic Boom', weight: 0.8,
+    cond: (game, c) => typeof cyclePhase === 'function' && cyclePhase(c) === 'boom',
+    text: (game, c) => {
+      const E = c.econ, credit = E.creditTrend > 0 ? E.credit / E.creditTrend - 1 : 0;
+      const law = c.laws && c.laws.banking;
+      return `The economy runs ${Math.round(E.gap * 100)}% above its trend. Order books are full, ${credit > 0.02 ? `private debt stands ${Math.round(credit * 100)}% above its long-run level, ` : ''}and advisors debate what to do while it lasts. ${law === 'unregulated' ? 'Under free banking, the bigger the boom, the harder the fall.' : 'Booms built on credit end in busts.'}`;
+    },
     options: [
-      { label: 'Invest in industry', fx: { business: 5 }, run: (game, c) => { c.econ.tech *= 1.02; return 'Productivity +2%.'; } },
-      { label: 'Fill the coffers', fx: { money: 0.015 } },
-      { label: 'Hand out bonuses', fx: { approval: 8, workers: 5 } },
+      // Rein in the banks: a bill for regulated banking goes forward (only under free banking).
+      { label: 'Rein in the banks: a bill to regulate them', fx: { business: -2 },
+        cond: (game, c) => c.laws && c.laws.banking === 'unregulated' && !c.reform,
+        run: (game, c) => { const r = proposeLaw(game, c, 'banking', 'regulated'); return r.ok ? 'A bill to cap leverage and insure deposits goes forward. The banks lobby against it.' : r.msg; } },
+      // Save the windfall: a higher tax while the economy is hot builds a surplus and cools demand.
+      { label: 'Save the windfall: raise the tax 2 points', fx: { business: -2 },
+        cond: (game, c) => c.policy.tax <= POLICY_LIMITS.tax.max - 0.02,
+        run: (game, c) => { c.policy.tax = clamp(c.policy.tax + 0.02, POLICY_LIMITS.tax.min, POLICY_LIMITS.tax.max); return `The tax rises to ${Math.round(c.policy.tax * 100)}%. The treasury fills while times are good.`; } },
+      // Build while it lasts: public works, paid by the budget, that raise every building's output.
+      { label: 'Build while it lasts: infrastructure +1% of GDP', fx: { business: 2 },
+        cond: (game, c) => (c.policy.infrastructure || 0) <= POLICY_LIMITS.infrastructure.max - 1,
+        run: (game, c) => { c.policy.infrastructure = clamp((c.policy.infrastructure || 0) + 1, 0, POLICY_LIMITS.infrastructure.max); return 'Roads, rails and ports are built. They will outlast the boom.'; } },
+      // Ride it: nothing changes; the cycle runs its course.
+      { label: 'Ride it', fx: { approval: 2 }, run: () => 'The good times roll on, for now.' },
     ],
   },
   {
@@ -193,12 +220,33 @@ const EVENTS = [
     ],
   },
   {
-    id: 'revival', kind: 'substitute', title: 'Religious Revival', weight: 0.7,
-    cond: (game, c) => c.gov !== 'theocracy',
-    text: () => 'Charismatic preachers are drawing vast crowds across the countryside, and the faithful want a greater voice in public life.',
+    // An expression of the religious movement (movements.js) and the traditionalist current (ideas.js):
+    // it fires when the movement is large and radical, names its leader and its demand, and every
+    // answer acts on the movement or on the law of church and state.
+    id: 'revival', kind: 'expression', title: 'Religious Revival', weight: 0.7,
+    cond: (game, c) => c.gov !== 'theocracy' && !!movementStirring(c, 'clerical'),
+    text: (game, c) => {
+      const m = movementStirring(c, 'clerical') || { support: 0, radicalism: 0 }, trad = (c.currents && c.currents.traditionalism) || 0;
+      return `Charismatic preachers${m.leader ? ` led by ${m.leader.name}` : ''} are drawing vast crowds across the countryside. The religious movement speaks for ${Math.round(m.support)}% of the people, its radicalism is ${Math.round(m.radicalism)}, and it demands: "${demandText(c, 'clerical')}".${trad >= 0.1 ? ' Traditionalist ideas from abroad feed it.' : ''}`;
+    },
     options: [
-      { label: 'Embrace the movement', fx: { clergy: 12, auth: 0.05, intelligentsia: -6 } },
-      { label: 'Keep church and state apart', fx: { clergy: -10, intelligentsia: 5 } },
+      // Their demand, met: the clergy run the schools (clergy loyalty up, the intelligentsia's down, for good).
+      { label: 'Give the clergy charge of the schools', fx: {},
+        ai: (game, c) => 0.1 + (c.laws.church === 'state' ? 1.2 : c.laws.church === 'tolerant' ? 0.5 : 0) + Math.max(0, c.ideo.auth) * 0.4 + ((c.currents && c.currents.traditionalism) || 0) * 0.01,
+        cond: (game, c) => !MOVEMENTS.clerical.demand.met(c),
+        run: (game, c) => { enactDemand(game, c, 'clerical'); return 'The clergy take charge of the schools. The movement has what it wanted; the intelligentsia will not forget it.'; } },
+      // Tolerated, the preachers feel heard (less radical) but recruit in the open (more support).
+      { label: 'Let them preach', fx: {},
+        ai: (game, c) => 0.5 + (c.laws.church === 'tolerant' ? 0.6 : 0) + (GOVS[c.gov].elections === 'free' ? 0.4 : 0) + Math.max(0, -c.ideo.auth) * 0.3,
+        run: (game, c) => { const m = c.movements.clerical; m.radicalism = clamp(m.radicalism - 8, 0, 100); m.support = clamp(m.support + 2, 0, 60); return 'The revival runs its course in the open. Its anger cools; its congregations grow.'; } },
+      // Church and state kept apart: a bill for a secular state goes forward where there is none, and the movement is rebuffed.
+      { label: 'Keep church and state apart', fx: { intelligentsia: 2 },
+        ai: (game, c) => 0.2 + (c.laws.church === 'secular' ? 1.5 : 0) + Math.max(0, -c.ideo.auth) * 0.5 - ((c.currents && c.currents.traditionalism) || 0) * 0.005,
+        run: (game, c) => {
+          const m = c.movements.clerical; m.radicalism = clamp(m.radicalism + 8, 0, 100);
+          if (c.laws && c.laws.church !== 'secular' && !c.reform) { const r = proposeLaw(game, c, 'church', 'secular'); if (r.ok) return 'A bill for a secular state goes forward. The preachers denounce it from every pulpit.'; }
+          return 'The government holds the line. The preachers denounce it from every pulpit.';
+        } },
     ],
   },
   {
@@ -252,12 +300,29 @@ const EVENTS = [
     ],
   },
   {
-    id: 'inflation', kind: 'substitute', title: 'Inflation Spiral', weight: 1,
-    cond: (game, c) => c.budget && c.budget.net < 0 && c.treasury < 0,
-    text: () => 'Years of deficits are catching up with us. Prices are climbing every week and the central bank wants a decision.',
+    // An expression of money (money.js): it fires when prices have risen fast over the past year,
+    // says how fast and what is driving it (inflationParts), and every answer acts on what makes
+    // inflation: the money supply where the state controls it, the deficit it prints for, or nothing.
+    id: 'inflation', kind: 'expression', title: 'Inflation Spiral', weight: 1,
+    cond: (game, c) => inflationYoY(c) >= INFLATION_SPIRAL,
+    text: (game, c) => {
+      const top = inflationParts(c).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1])[0];
+      const law = c.laws && c.laws.monetary;
+      return `Prices have risen ${Math.round(inflationYoY(c) * 100)}% in a year${top ? `, driven most by ${top[0].toLowerCase()} (${top[1].toFixed(0)} points)` : ''}. Wages lag behind prices and savings melt away. ${law === 'state' ? `The treasury controls the money supply, now growing ${Math.round(c.policy.moneyGrowth == null ? 4 : c.policy.moneyGrowth)}% a year${c.policy.monetize ? ', and prints to cover the deficit' : ''}.` : law === 'centralBank' ? 'The central bank is raising rates; the government is asked to close the deficit.' : 'Gold flows decide the money supply; the government can only close the deficit.'}`;
+    },
     options: [
-      { label: 'Austerity: cut welfare by 2%', fx: { workers: -10, business: 5, approval: -4 }, run: (game, c) => { c.policy.welfare = clamp(c.policy.welfare - 2, 0, 25); } },
-      { label: 'Print money', fx: { money: 0.01, approval: -3 }, run: (game, c) => { addMod(c, 'growth', -0.001, 6, 'Inflation'); } },
+      // Slow the money supply: inflation falls over the following months, as do lending and growth for a while.
+      { label: 'Tighten: slow the money supply and stop printing', fx: { business: -2 },
+        cond: (game, c) => c.laws && c.laws.monetary === 'state',
+        run: (game, c) => { const p = c.policy; p.moneyGrowth = Math.max(0, (p.moneyGrowth == null ? 4 : p.moneyGrowth) - INFLATION_TIGHTEN); p.monetize = false;
+          return `Money growth falls to ${Math.round(p.moneyGrowth)}% a year and the presses stop. Prices will cool over the coming months; credit will tighten.`; } },
+      // Austerity: a smaller deficit, less to print or borrow.
+      { label: 'Austerity: cut welfare by 2% of GDP', fx: { workers: -4 },
+        cond: (game, c) => (c.policy.welfare || 0) >= 2,
+        run: (game, c) => { c.policy.welfare = clamp(c.policy.welfare - 2, 0, POLICY_LIMITS.welfare.max); return 'Welfare is cut. The deficit narrows, and the poorest feel it first.'; } },
+      // Let it run: inflation keeps eroding the debt and the savings; nothing changes but the cost of waiting.
+      { label: 'Let it run: inflation erodes the debt', fx: { approval: -2 },
+        run: () => 'Nothing is done. The debt shrinks in real terms; so do wages and savings.' },
     ],
   },
   {
@@ -289,30 +354,52 @@ const EVENTS = [
     ],
   },
   {
-    id: 'agitation', kind: 'substitute', title: 'Socialist Agitation', weight: 0.8,
-    cond: (game, c) => c.ideo.econ < -0.25 && c.gov !== 'communist',
-    text: () => 'Radical pamphlets and workers\' councils are spreading through the industrial districts, calling for the means of production to be seized.',
+    // An expression of the labour movement (movements.js): it fires when the movement is large and
+    // growing radical, names its leader and its demand, and every answer acts on the movement itself
+    // or on a real law or policy. AI governments answer by their politics.
+    id: 'agitation', kind: 'expression', title: 'Socialist Agitation', weight: 0.8,
+    cond: (game, c) => c.gov !== 'communist' && !!movementStirring(c, 'labor'),
+    text: (game, c) => {
+      const m = movementStirring(c, 'labor') || { support: 0, radicalism: 0 };
+      return `Radical pamphlets and workers' councils are spreading through the industrial districts${m.leader ? `, organized by ${m.leader.name}` : ''}. The Labor Movement now speaks for ${Math.round(m.support)}% of the people, and it is turning radical (${Math.round(m.radicalism)} of 100). Its demand: "${demandText(c, 'labor')}". Left alone, a radical movement this size can bring the country to a standstill, or try to seize power.`;
+    },
     options: [
-      { label: 'Legalize independent unions', fx: { workers: 12, business: -8, econ: -0.03 } },
-      { label: 'Ban the agitators', fx: { workers: -10, freedom: -4, unrest: -5 } },
+      // A bill for free unions goes forward; the movement sees a lawful road and cools.
+      { label: 'Put forward a bill for free unions', fx: { workers: 3, business: -3 },
+        cond: (game, c) => c.laws && c.laws.labor !== 'unions' && !c.reform,
+        ai: (game, c) => 0.8 - c.ideo.econ * 0.8 + (GOVS[c.gov].elections === 'free' ? 0.3 : 0),
+        run: (game, c) => { const r = proposeLaw(game, c, 'labor', 'unions'); const m = c.movements.labor; m.radicalism = clamp(m.radicalism - 10, 0, 100); return r.ok ? 'A bill for free unions goes before the lawmakers. The movement waits to see it pass.' : r.msg; } },
+      // Their demand is met as policy (enactDemand): welfare rises, the movement shrinks and cools.
+      { label: `Meet their demand`, fx: {},
+        cond: (game, c) => !MOVEMENTS.labor.demand.met(c),
+        ai: (game, c) => 0.6 - c.ideo.econ * 0.6 - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp)) * 0.5 - demandCost(c, 'welfare', 12) * DEMAND_COST_AI,
+        run: (game, c) => { enactDemand(game, c, 'labor'); return `We meet the movement's demand: ${demandText(c, 'labor').toLowerCase()}. Its radicals lose their argument, for now.`; } },
+      // A crackdown (suppressMovement): the movement shrinks but its anger builds, and a radical one riots.
+      { label: 'Ban the agitators', fx: {},
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 1.2 + Math.max(0, c.ideo.econ) * 0.5 + (GOVS[c.gov].repression >= 1 ? 0.3 : 0),
+        run: (game, c) => suppressMovement(game, c, 'labor') ? 'The ban provokes riots in the industrial districts.' : 'The councils are broken up and the movement goes underground, angrier than before.' },
     ],
   },
   {
-    id: 'march', kind: 'substitute', title: 'Nationalist March', weight: 0.8,
-    cond: (game, c) => c.ideo.auth > 0.25 && c.gov !== 'fascist',
-    text: (game, c) => `Columns of uniformed nationalists march through ${capitalName(game, c)}, demanding "strong leadership" and the return of lost glory.`,
+    // An expression of the nationalist movement (movements.js), built the same way.
+    id: 'march', kind: 'expression', title: 'Nationalist March', weight: 0.8,
+    cond: (game, c) => c.gov !== 'fascist' && !!movementStirring(c, 'nationalist'),
+    text: (game, c) => {
+      const m = movementStirring(c, 'nationalist') || { support: 0, radicalism: 0 };
+      return `Columns of uniformed nationalists march through ${capitalName(game, c)}${m.leader ? ` behind ${m.leader.name}` : ''}, demanding "strong leadership" and the return of lost glory. The Nationalist Movement speaks for ${Math.round(m.support)}% of the people (radicalism ${Math.round(m.radicalism)} of 100). Its demand: "${demandText(c, 'nationalist')}".`;
+    },
     options: [
-      { label: 'Tolerate them', fx: { military: 4, intelligentsia: -6, auth: 0.03 } },
-      { label: 'Ban paramilitary groups', fx: { intelligentsia: 5, military: -4, unrest: 4 } },
-    ],
-  },
-  {
-    id: 'techBreakthrough', kind: 'substitute', title: 'Scientific Breakthrough', weight: 0.6,
-    cond: (game, c) => c.policy.education >= 4,
-    text: () => 'Researchers at our national university have made a discovery with major industrial applications.',
-    options: [
-      { label: 'Fund commercialization', fx: { money: -0.003, business: 6 }, run: (game, c) => { addMod(c, 'growth', 0.0015, 12, 'Innovation'); return 'Growth boosted for a year.'; } },
-      { label: 'Celebrate our scholars', fx: { intelligentsia: 10, approval: 2 } },
+      // Tolerated, the marchers feel heard (less radical) but they recruit in the open (more support).
+      { label: 'Tolerate them', fx: { military: 2, intelligentsia: -2 },
+        ai: (game, c) => 0.6 + Math.max(0, c.ideo.auth) * 0.8 + (GOVS[c.gov].base.military ? 0.3 : 0),
+        run: (game, c) => { const m = c.movements.nationalist; m.radicalism = clamp(m.radicalism - 8, 0, 100); m.support = clamp(m.support + 2, 0, 60); return 'The marchers go home feeling heard. Their ranks swell.'; } },
+      { label: 'Meet their demand', fx: {},
+        cond: (game, c) => !MOVEMENTS.nationalist.demand.met(c),
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 0.6 + (c.revanchism || 0) * 0.5 - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp)) * 0.5 - demandCost(c, 'military', 5) * DEMAND_COST_AI,
+        run: (game, c) => { enactDemand(game, c, 'nationalist'); return `We meet the movement's demand: ${demandText(c, 'nationalist').toLowerCase()}.`; } },
+      { label: 'Ban paramilitary groups', fx: {},
+        ai: (game, c) => 0.5 - Math.max(0, c.ideo.auth) * 0.6 + (GOVS[c.gov].elections === 'free' ? 0.3 : 0),
+        run: (game, c) => suppressMovement(game, c, 'nationalist') ? 'The ban provokes street battles with the police.' : 'The paramilitary groups are disbanded, and their members nurse a grudge.' },
     ],
   },
   // ---------------------------------------------------- character-driven events
