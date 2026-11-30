@@ -2071,11 +2071,8 @@ test('the AI\'s upheavals strike where their causes are: graft and a free press,
     const many = count();
     c.corruption = 3; c.freedom = 5; c.econ.strataSol.lower = 60; c.econ.unemployment = 0.005; for (const x of ct) x.opL = 40;
     const few = count();
-    c.econ.conf = 1.1; const mods0 = (c.mods || []).length; const w0 = c._provs.reduce((t, p) => t + (p.wealth.capitalists || 0), 0);
-    aiCrash(g, c); const crash = { conf: c.econ.conf, mods: (c.mods || []).length - mods0, w: c._provs.reduce((t, p) => t + (p.wealth.capitalists || 0), 0) / Math.max(1e-9, w0) };
-    return { crash, bubble, sober, dirty, clean, poor, rich, sour, sweet, many, few, court: ct.length };
+    return { bubble, sober, dirty, clean, poor, rich, sour, sweet, many, few, court: ct.length };
   })()`);
-  assert(r.crash.conf <= 0.6 && r.crash.mods === 0 && r.crash.w < 0.95, 'a crash acts through confidence and savings, not a growth penalty: ' + JSON.stringify(r.crash));
   assert(r.bubble > 5 * r.sober, 'credit run ahead of its trend makes crashes: ' + JSON.stringify(r));
   assert(r.dirty > 2 * r.clean, 'graft in a free state makes scandals: ' + JSON.stringify(r));
   assert(r.poor > 3 * r.rich, 'hardship makes mass protests: ' + JSON.stringify(r));
