@@ -681,22 +681,7 @@ Object.assign(UI, {
         <td>${fmtQ(E.S[gk])}</td><td>${fmtQ(E.D[gk])}</td><td>${tr}</td><td class="${f < 0.95 ? 'bad' : ''}">${pct(f)}</td></tr>`;
     }
     h += '</table><p class="small muted">Price 100% = base price. Shortages ("Met" below 100%) ration goods for everyone: pops go without, factories stall, and the army runs short of arms.</p>';
-    if (typeof goodPartners === 'function') {
-      const fmtP = all => { const list = all.filter(x => x[2] >= 0.01), more = all.length - Math.min(3, list.length); return list.slice(0, 3).map(([id, , s]) => `${swatch(g.countries[id])} ${esc(g.countries[id].name)} ${pct(s)}`).join(', ') + (more > 0 ? ` <span class="muted">+${more} more</span>` : ''); };
-      let rows = '';
-      GOOD_KEYS.forEach((k, gi) => {
-        const gp = goodPartners(g, c.id, gi);
-        if (!gp.buy.length && !gp.sell.length) return;
-        rows += `<tr><td><a href="#" data-act="piegood" data-gi="${gi}" title="Show who we buy it from and sell it to as charts">${GOODS[k].name}</a></td><td class="small">${gp.buy.length ? fmtP(gp.buy) : '<span class="muted">—</span>'}</td><td class="small">${gp.sell.length ? fmtP(gp.sell) : '<span class="muted">—</span>'}</td></tr>`;
-      });
-      h += `<div class="card"><h3>Trading partners</h3><p class="small muted">Who we buy each good from and sell it to, as shares of our imports and exports of that good (12-month average). Bloc partners trade first; the rest is shared out on the world market by each exporter's share of world sales. A large share means we depend on that partner, or it on us.</p>
-        ${rows ? `<table class="list"><tr><th>Good</th><th>We buy from…</th><th>We sell to…</th></tr>${rows}</table>` : '<p class="small muted">We have not traded with anyone yet.</p>'}</div>`;
-    }
-    h += this.piesCard(c, g, 'Who we trade with', [['trade', 'trade', { title: 'Exports and imports by partner' }]]);
-    if (this.pieGood != null && GOOD_KEYS[this.pieGood]) {
-      const gi = this.pieGood, charts = ['buy', 'sell'].map(s => this.donutHtml('good-' + s, pieGoodTrade(g, c, gi, s))).filter(Boolean).join('');
-      h += `<div class="card"><h3>${esc(GOODS[GOOD_KEYS[gi]].name)}: who we trade it with</h3>${charts ? `<div class="pie-grid">${charts}</div>` : '<p class="small muted">We have not traded it with anyone lately.</p>'}<p class="small muted">Click another good in Trading partners to change it.</p></div>`;
-    }
+    h += `<div class="card small"><p>Who we buy from and sell to, which goods are short and why, and the trade balance over time are on the <a href="#" data-act="tab" data-tab="trade"><b>Trade</b></a> screen.</p></div>`;
     return h;
   },
 
