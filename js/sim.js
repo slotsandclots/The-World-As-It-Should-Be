@@ -1217,11 +1217,12 @@ const AI_SHOCKS = [
   { w: 1, text: c => `A corruption scandal engulfs the government of ${c.name}.`, run: c => adjust(c, { stability: -12, legitimacy: -12, approval: -6 }) },
   { w: 1, text: c => `Mass protests erupt across ${c.name}.`, run: c => adjust(c, { unrest: 25, stability: -6 }) },
   { w: 0.8, auto: true, text: c => `Rumors of a palace intrigue in ${c.name}: rival factions maneuver for power.`, run: c => adjust(c, { stability: -15, military: -10 }) },
-  { w: 0.6, text: c => `Crop failures bring hunger to ${c.name}.`, run: c => adjust(c, { approval: -12, workers: -10, unrest: 10 }) },
+  // Crop failures are no longer a flat shock: bad harvests strike every nation's farmland (tickHarvests, society.js).
 ];
 
 function aiShock(game, c) {
-  if (!game.rng.chance(0.022)) return;
+  // 0.019 a month: the old 0.022 less the crop failures' share, which bad harvests now carry.
+  if (!game.rng.chance(perStepChance(0.019))) return;
   const pool = AI_SHOCKS.filter(s => !s.auto || !free(c));
   const sh = game.rng.weighted(pool, s => s.w);
   sh.run(c);
@@ -1267,6 +1268,8 @@ const SYSTEMS = [
     for (const c of game.countries) c.aiArmyBonus = c.id === game.player ? 0 : D.aiArmy;
     refreshCores(game);
   } },
+  // Bad harvests, before the month's production (society.js).
+  { id: 'harvests', every: RHYTHM.MONTH, run(game) { if (typeof tickHarvests === 'function') tickHarvests(game); } },
   { id: 'production', every: RHYTHM.MONTH, run: game => tickProduction(game, false) },
   { id: 'markets', every: RHYTHM.WEEK, run: game => clearMarkets(game, game.countries.filter(c => c.alive)) },
   { id: 'accounts', every: RHYTHM.MONTH, run: game => tickAccounts(game, false) },

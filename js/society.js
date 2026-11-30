@@ -101,3 +101,54 @@ function giniOf(game, c) {
 
 // How well-funded healthcare is: 0 none, ~0.33 at a typical 2% of GDP, 1 at 6% or more.
 function healthCare(c) { return clamp(((c.policy && c.policy.health) || 0) / 6, 0, 1); }
+
+// ------------------------------------------------------------------ harvests
+// Bad harvests: weather the simulation does not model (a drought, a blight, floods) ruins the crops
+// of a farming region for a season. It is a shock from outside, but everything after it is the
+// simulation's own doing: the region's farms and the peasants' own plots grow less grain, meat and
+// fiber (economy.js reads harvestFactor), so food grows dear, the peasants eat less and earn less,
+// and hunger reaches approval and unrest through living standards. Every nation, the player's and
+// the AI's, faces the same weather (this replaces the AI's flat "crop failures" shock in sim.js).
+const HARVEST = {
+  YEARLY: 0.04,     // chance a year that a nation's farmland is struck
+  LOSS: [0.25, 0.5], // share of the crop lost at the heart of the region
+  SPREAD: 0.6,      // the neighbouring provinces lose this share of that
+  MONTHS: 12,       // a season, until the next harvest comes in
+};
+const HARVEST_CAUSES = ['drought', 'blight', 'floods'];
+
+function harvestFactor(p) { return p.harvest && p.harvest.months > 0 ? 1 - p.harvest.loss : 1; }
+
+// How much a province depends on its fields: its peasants and its farm jobs.
+function farmWeight(p) {
+  let w = (p.pops && p.pops.peasants) || 0;
+  for (const b of p.buildings || []) if (BUILDINGS[b.t] && BUILDINGS[b.t].kind === 'Agriculture') w += b.level * 400;
+  return w;
+}
+
+function tickHarvests(game) {
+  const provs = game.world.provinces, rng = game.rng;
+  for (const p of provs) if (p.harvest) { p.harvest.months = countdown(p.harvest.months); if (p.harvest.months <= 0) p.harvest = null; }
+  for (const c of game.countries) {
+    if (!c.alive || !rng.chance(perStepChance(monthlyOf(HARVEST.YEARLY)))) continue;
+    const own = provs.filter(p => p.owner === c.id && p.pops && !p.harvest && farmWeight(p) > 0);
+    if (!own.length) continue;
+    const heart = rng.weighted(own, farmWeight);
+    const loss = rng.range(HARVEST.LOSS[0], HARVEST.LOSS[1]);
+    const cause = rng.pick(HARVEST_CAUSES);
+    const hit = [heart];
+    heart.harvest = { loss, months: HARVEST.MONTHS, cause, since: game.month };
+    for (const id of heart.neighbors || []) {
+      const q = provs[id];
+      if (q && q.owner === c.id && q.pops && !q.harvest && farmWeight(q) > 0) { q.harvest = { loss: loss * HARVEST.SPREAD, months: HARVEST.MONTHS, cause, since: game.month }; hit.push(q); }
+    }
+    const peasants = hit.reduce((s, q) => s + ((q.pops && q.pops.peasants) || 0), 0);
+    const where = hit.length > 1 ? `${heart.name} and ${hit.length - 1} neighbouring province${hit.length > 2 ? 's' : ''}` : heart.name;
+    const what = cause === 'drought' ? 'Drought withers the crops' : cause === 'blight' ? 'A blight rots the crops' : 'Floods drown the fields';
+    const text = `${what} in ${where} (${c.name}): the harvest there is down ${Math.round(loss * 100)}% for a year, and ${fmtPopPlain(peasants)} peasants will go short. Food will grow dear.`;
+    logNews(game, text, isPlayer(game, c) ? 'crisis' : 'info', [c.id]);
+    if (isPlayer(game, c) && typeof notify === 'function') notify(game, 'A Bad Harvest', text + ' Grain can still be bought abroad if the markets are open; the farms recover with next year\'s harvest.');
+  }
+}
+
+function fmtPopPlain(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + ' million' : n >= 1e3 ? Math.round(n / 1e3) + ' thousand' : String(Math.round(n)); }
