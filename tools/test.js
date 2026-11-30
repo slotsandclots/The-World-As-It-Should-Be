@@ -2021,6 +2021,42 @@ test('pie charts: every chart\'s slices add up to the total it shows', () => {
   console.log('    charts checked:', JSON.stringify(r.seen));
 });
 
+test('the construction queue: orders wait for money in order, can be moved, cancelled and built where we choose', () => {
+  const r = run(`(() => {
+    const g = createGame('queue1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], E = c.econ;
+    const t = BUILDING_KEYS.find(k => !BUILDINGS[k].res && buildSites(g, c, k).length > 1);
+    const sites = buildSites(g, c, t), there = sites[sites.length - 1];
+    // Money enough: an order in a chosen province starts at once, there.
+    E.statePool = 1e12; const p0 = E.projects.length;
+    const a = orderBuilding(g, t, there.id);
+    const startedThere = E.projects.length === p0 + 1 && E.projects[E.projects.length - 1].prov === there.id;
+    // No money and no borrowing room: orders wait in the queue instead of being refused.
+    E.statePool = 0; c.treasury = -c.gdpNom * 0.999;
+    const b = orderBuilding(g, t), b2 = orderBuilding(g, t, there.id);
+    const queued = (E.queue || []).length, okWait = b.ok && b2.ok;
+    // Reorder and cancel.
+    const [q1, q2] = E.queue;
+    moveQueued(g, q2.id, -1); const moved = E.queue[0].id === q2.id;
+    const cx = cancelQueued(g, q1.id); const left = E.queue.length;
+    // The money comes: the queue starts what it can at the next month's construction.
+    E.statePool = 1e12; c.treasury = 0; tick(g); g.pending.length = 0;
+    const drained = E.queue.length === 0 && E.projects.some(pr => pr.prov === there.id && pr.funder === 'you');
+    // Cancelling a project under way returns half its cost to the fund.
+    const k = E.projects.findIndex(pr => pr.funder === 'you'), cost = E.projects[k].cost, pool = E.statePool;
+    const pc = cancelProject(g, k);
+    const refund = E.statePool - pool;
+    return { a: a.ok, startedThere, queued, okWait, moved, cancelled: cx.ok, left, drained, refund, half: cost * 0.5, pc: pc.ok, bad: __sane(g) };
+  })()`);
+  assert(r.a && r.startedThere, 'an order in a chosen province starts there: ' + JSON.stringify(r));
+  assert(r.okWait && r.queued === 2, 'without money, orders wait in the queue: ' + JSON.stringify(r));
+  assert(r.moved && r.cancelled && r.left === 1, 'orders can be moved and cancelled: ' + JSON.stringify(r));
+  assert(r.drained, 'when the money comes, the queue starts its projects: ' + JSON.stringify(r));
+  assert(r.pc && Math.abs(r.refund - r.half) < 1e-6 * r.half + 1e-9, 'a cancelled project returns half its cost: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;
