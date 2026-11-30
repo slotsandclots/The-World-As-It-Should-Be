@@ -1218,7 +1218,7 @@ function aiPayPrice(game, c) {
 const AI_SHOCKS = [
   // Credit run ahead of its long-run level, and firms whose debts eat their profits (credit.js).
   { key: 'crash', w: 1, cause: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend : 1; return clamp((over - 0.85) / 0.3, 0.1, 2.5) + clamp(((E.dsr || 0) - 0.2) * 5, 0, 1); },
-    text: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend - 1 : 0; return `A financial crash rocks ${c.name}${over > 0.1 ? `: credit had run ${Math.round(over * 100)}% above its long-run level` : ''}.`; }, run: c => { addMod(c, 'growth', -0.003, 12, 'Financial crash'); adjust(c, { approval: -10, business: -10 }); } },
+    text: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend - 1 : 0; return `A financial crash rocks ${c.name}${over > 0.1 ? `: credit had run ${Math.round(over * 100)}% above its long-run level` : ''}.`; }, run: (c, game) => aiCrash(game, c) },
   // Graft that a free press finds: corruption, and how freely it can be reported.
   { key: 'scandal', w: 1, cause: c => clamp((c.corruption || 0) / 19, 0.1, 3) * (0.6 + 0.8 * clamp((c.freedom || 0) / 100, 0, 1)),
     text: c => `A corruption scandal engulfs the government of ${c.name} (corruption ${Math.round(c.corruption || 0)}).`, run: c => adjust(c, { stability: -12, legitimacy: -12, approval: -6 }) },
@@ -1230,6 +1230,15 @@ const AI_SHOCKS = [
     text: c => `Rumors of a palace intrigue in ${c.name}: rival factions of a disaffected court maneuver for power.`, run: c => adjust(c, { stability: -15, military: -10 }) },
   // Crop failures are no longer a flat shock: bad harvests strike every nation's farmland (tickHarvests, society.js).
 ];
+// A crash acts through the credit cycle, not a growth penalty: confidence falls, so the banks lend
+// less (credit.js lends in proportion to confidence squared), and the owning classes lose a twentieth
+// of their savings with the fall in what they hold. Business is shaken on the day.
+function aiCrash(game, c) {
+  const E = c.econ;
+  if (E) E.conf = Math.min(E.conf == null ? 1 : E.conf, 0.8);
+  for (const p of c._provs || []) if (p.wealth) for (const t of ['capitalists', 'landowners']) if (p.wealth[t]) p.wealth[t] *= 0.95;
+  adjust(c, { business: -10 });
+}
 const AI_SHOCK_RATE = 0.019; // a month, for a typical nation: the old 0.022 less the crop failures' share
 
 function shockCause(c, sh) { return sh.cause(c); }
@@ -1241,7 +1250,7 @@ function aiShock(game, c) {
   const chance = AI_SHOCK_RATE * weighted.reduce((t, x) => t + x.w, 0) / W;
   if (!game.rng.chance(perStepChance(chance))) return;
   const sh = game.rng.weighted(weighted, x => x.w).s;
-  sh.run(c);
+  sh.run(c, game);
   logNews(game, sh.text(c), 'crisis', [c.id]);
 }
 
