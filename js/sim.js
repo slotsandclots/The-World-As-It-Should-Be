@@ -1139,6 +1139,7 @@ function aiPolicy(game, c) {
   const rng = game.rng;
   if (!rng.chance(0.35)) return;
   const p = c.policy, d = defaultPolicy(c.gov), g = GOVS[c.gov];
+  const before = Object.assign({}, p);
   const debt = -c.treasury / (c.gdpNom || c.gdp);
   const stance = fiscalStance(c, debt);
   c.fiscalStance = stance;
@@ -1169,6 +1170,10 @@ function aiPolicy(game, c) {
   if (c.unrest > 45 && g.repression >= 1) p.police += 0.2;
   else p.police += (d.police - p.police) * 0.1;
   clampPolicy(p);
+  // Before it settles the budget, the government reads its backers' loyalty targets, as the
+  // player's sliders card shows them (Political economy, step 1d).
+  // Not while debt is high: past 30% of GDP the budget is being put right (as in the stance above).
+  if (!(over > 0) && debt <= 0.3 && !isAtWar(game, c.id)) aiHeedBackers(game, c, before);
   aiHoldPromises(game, c, over);
   if (c.unrest > 60 && g.repression >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
   // A shaky government hears the price of its least loyal backer and pays it, as the player can
@@ -1187,6 +1192,54 @@ function aiHoldPromises(game, c, over) {
     if (costly && (crisis || (over > 0 && !g.base[pr.f]))) continue; // let it break
     c.policy[pr.key] = pr.to;
   }
+}
+
+// An AI government reads the same loyalty targets the player sees (interestTargets, as the sliders'
+// card computes them). A change of policy that would set a discontented backer (a power-base group
+// whose loyalty is under BACKERS.UNEASY) further against it is taken only halfway, without loosening
+// the budget: a tax cut, a spending rise or a tariff change is simply halved; a spending cut is halved
+// only if the money can be found by cutting another line the uneasy backers mind less (so total
+// spending stays where the budget put it, and the pain shifts to groups outside the power base);
+// a tax rise, and more police for restless streets, go through. Lenders' limits and war come first: aiPolicy skips this when the deficit
+// must be closed or the nation is at war.
+const BACKERS = { UNEASY: 45, MIN_LOSS: 0.1 };
+function aiHeedBackers(game, c, before) {
+  const g = GOVS[c.gov], p = c.policy;
+  const uneasy = Object.keys(g.base).filter(f => c.factions[f] != null && c.factions[f] < BACKERS.UNEASY);
+  if (!uneasy.length) return 0;
+  const keys = Object.keys(POLICY_LIMITS).filter(k => Math.abs((p[k] || 0) - (before[k] || 0)) > 1e-9);
+  if (!keys.length) return 0;
+  const lossOf = (trial, base) => {
+    const T = interestTargets(game, c, trial).target;
+    let loss = 0;
+    for (const f of uneasy) loss += (g.base[f] || 0) * Math.max(0, base[f] - T[f]);
+    return loss;
+  };
+  let held = 0;
+  for (const k of keys) {
+    if (k === 'tax' && p.tax > before.tax) continue; // a tax rise closes the budget: it goes through
+    // More police comes only when the streets are already restless (aiPolicy): order first, it goes through.
+    if (k === 'police' && p.police > before.police) continue;
+    const half = (p[k] + before[k]) / 2;
+    // What the uneasy backers lose by this change: their targets with it undone, against with it.
+    if (!(lossOf(p, interestTargets(game, c, Object.assign({}, p, { [k]: before[k] })).target) > BACKERS.MIN_LOSS)) continue;
+    const cut = SPEND_KEYS.includes(k) && p[k] < before[k];
+    if (!cut) { p[k] = half; held++; continue; }
+    // Find the money elsewhere: the other spending line whose cut the uneasy backers mind least.
+    const need = half - p[k];
+    let best = null, bestLoss = Infinity;
+    const halfT = interestTargets(game, c, Object.assign({}, p, { [k]: half })).target;
+    for (const j of SPEND_KEYS) {
+      if (j === k || (p[j] || 0) - need < POLICY_LIMITS[j].min) continue;
+      const trial = Object.assign({}, p, { [k]: half, [j]: p[j] - need });
+      const l = lossOf(trial, halfT);
+      if (l < bestLoss) { bestLoss = l; best = j; }
+    }
+    if (best == null || bestLoss > BACKERS.MIN_LOSS) continue;
+    p[k] = half; p[best] -= need; held++;
+  }
+  if (held) clampPolicy(p);
+  return held;
 }
 
 // The least loyal group of the power base names its price; the government pays the one its other
@@ -1212,18 +1265,35 @@ function aiPayPrice(game, c) {
 }
 
 // Random upheavals for AI nations (the player gets interactive events instead).
+// The AI's own upheavals. Their effects are still flat (the events audit rebuilds them one by one),
+// but they no longer strike at random: each comes as often as before on average, and more often
+// where its cause is (shockCause: 1 is a typical nation, 0.1 a nation with no such cause, 3 the worst).
 const AI_SHOCKS = [
-  { w: 1, text: c => `A financial crash rocks ${c.name}.`, run: c => { addMod(c, 'growth', -0.003, 12, 'Financial crash'); adjust(c, { approval: -10, business: -10 }); } },
-  { w: 1, text: c => `A corruption scandal engulfs the government of ${c.name}.`, run: c => adjust(c, { stability: -12, legitimacy: -12, approval: -6 }) },
-  { w: 1, text: c => `Mass protests erupt across ${c.name}.`, run: c => adjust(c, { unrest: 25, stability: -6 }) },
-  { w: 0.8, auto: true, text: c => `Rumors of a palace intrigue in ${c.name}: rival factions maneuver for power.`, run: c => adjust(c, { stability: -15, military: -10 }) },
-  { w: 0.6, text: c => `Crop failures bring hunger to ${c.name}.`, run: c => adjust(c, { approval: -12, workers: -10, unrest: 10 }) },
+  // Credit run ahead of its long-run level, and firms whose debts eat their profits (credit.js).
+  { key: 'crash', w: 1, cause: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend : 1; return clamp((over - 0.85) / 0.3, 0.1, 2.5) + clamp(((E.dsr || 0) - 0.2) * 5, 0, 1); },
+    text: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend - 1 : 0; return `A financial crash rocks ${c.name}${over > 0.1 ? `: credit had run ${Math.round(over * 100)}% above its long-run level` : ''}.`; }, run: c => { addMod(c, 'growth', -0.003, 12, 'Financial crash'); adjust(c, { approval: -10, business: -10 }); } },
+  // Graft that a free press finds: corruption, and how freely it can be reported.
+  { key: 'scandal', w: 1, cause: c => clamp((c.corruption || 0) / 19, 0.1, 3) * (0.6 + 0.8 * clamp((c.freedom || 0) / 100, 0, 1)),
+    text: c => `A corruption scandal engulfs the government of ${c.name} (corruption ${Math.round(c.corruption || 0)}).`, run: c => adjust(c, { stability: -12, legitimacy: -12, approval: -6 }) },
+  // Hardship: the poor's living standard, and the jobless.
+  { key: 'protests', w: 1, cause: c => { const E = c.econ || {}; const low = E.strataSol ? E.strataSol.lower : 35; return clamp((50 - low) / 17.5, 0.15, 3) + clamp(((E.unemployment || 0) - 0.01) * 23, 0, 1.5); },
+    text: c => `Mass protests erupt across ${c.name}: ${(c.econ && c.econ.unemployment || 0) > 0.03 ? `${Math.round(c.econ.unemployment * 100)}% are out of work` : 'the poor cannot make ends meet'}.`, run: c => adjust(c, { unrest: 25, stability: -6 }) },
+  // A court that thinks little of its ruler (agency.js: each courtier's opinion of the leader).
+  { key: 'intrigue', w: 0.8, auto: true, cause: c => { const ct = courtOf(c).filter(x => x !== c.leader && x.opL != null); const op = ct.length ? ct.reduce((s, x) => s + x.opL, 0) / ct.length : 3; return clamp((8 - op) / 3.3, 0.2, 3); },
+    text: c => `Rumors of a palace intrigue in ${c.name}: rival factions of a disaffected court maneuver for power.`, run: c => adjust(c, { stability: -15, military: -10 }) },
+  // Crop failures are no longer a flat shock: bad harvests strike every nation's farmland (tickHarvests, society.js).
 ];
+const AI_SHOCK_RATE = 0.019; // a month, for a typical nation: the old 0.022 less the crop failures' share
+
+function shockCause(c, sh) { return sh.cause(c); }
 
 function aiShock(game, c) {
-  if (!game.rng.chance(0.022)) return;
   const pool = AI_SHOCKS.filter(s => !s.auto || !free(c));
-  const sh = game.rng.weighted(pool, s => s.w);
+  const W = pool.reduce((t, s) => t + s.w, 0);
+  const weighted = pool.map(s => ({ s, w: s.w * shockCause(c, s) }));
+  const chance = AI_SHOCK_RATE * weighted.reduce((t, x) => t + x.w, 0) / W;
+  if (!game.rng.chance(perStepChance(chance))) return;
+  const sh = game.rng.weighted(weighted, x => x.w).s;
   sh.run(c);
   logNews(game, sh.text(c), 'crisis', [c.id]);
 }
@@ -1267,6 +1337,8 @@ const SYSTEMS = [
     for (const c of game.countries) c.aiArmyBonus = c.id === game.player ? 0 : D.aiArmy;
     refreshCores(game);
   } },
+  // Bad harvests, before the month's production (society.js).
+  { id: 'harvests', every: RHYTHM.MONTH, run(game) { if (typeof tickHarvests === 'function') tickHarvests(game); } },
   { id: 'production', every: RHYTHM.MONTH, run: game => tickProduction(game, false) },
   { id: 'markets', every: RHYTHM.WEEK, run: game => clearMarkets(game, game.countries.filter(c => c.alive)) },
   { id: 'accounts', every: RHYTHM.MONTH, run: game => tickAccounts(game, false) },

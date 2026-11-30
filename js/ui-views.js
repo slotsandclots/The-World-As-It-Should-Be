@@ -613,10 +613,30 @@ Object.assign(UI, {
         <td><button class="small" data-act="build" data-t="${t}" ${p.prov ? '' : 'disabled'} title="${esc(p.prov ? 'Build in ' + p.prov.name : p.reason)}">+ ${fmtMoney(p.cost / 1e6)}</button></td></tr>`;
     }
     h += '</table>';
+    // Build in a province of our choice (economy.js: buildSites, orderBuilding).
+    const bt = BUILDINGS[this.buildT] ? this.buildT : BUILDING_KEYS[0], sites = buildSites(g, c, bt);
+    const bp = sites.some(p => String(p.id) === String(this.buildP)) ? String(this.buildP) : '';
+    h += `<h4>Build in a province of our choice</h4><div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <select id="build-t">${BUILDING_KEYS.map(t => `<option value="${t}" ${t === bt ? 'selected' : ''}>${esc(BUILDINGS[t].name)}</option>`).join('')}</select>
+      <select id="build-p"><option value="">Where the ministries advise</option>${sites.map(p => `<option value="${p.id}" ${String(p.id) === bp ? 'selected' : ''}>${esc(p.name)} · ${fmtPop(p.pops.peasants)} peasants${BUILDINGS[bt].res ? ` · room for ${resourceFree(p, BUILDINGS[bt].res)}` : ''} · ${fmtMoney(projectCost(g, c, bt, p) / 1e6)}</option>`).join('')}</select>
+      <button class="small" data-act="buildat" ${sites.length ? '' : 'disabled'}>Order</button></div>
+      ${sites.length ? '' : `<p class="small muted">No province has room for a ${esc(BUILDINGS[bt].name)}.</p>`}`;
+    const Q = E.queue || [];
+    if (Q.length) {
+      h += `<h4>Construction queue</h4><p class="small muted" style="margin-top:0">Orders start in this order as soon as the state can pay (from the state fund, then the treasury, while it can still borrow). One that cannot be paid for holds up the ones behind it.</p>`;
+      Q.forEach((q, i) => {
+        const site = queueSite(g, c, q), all = buildSites(g, c, q.t);
+        const cost = site ? projectCost(g, c, q.t, site) : 0, f = site ? queueFunding(g, c, cost) : null;
+        h += `<div class="kv small"><span>${i + 1}. ${esc(BUILDINGS[q.t].name)} · <select data-qprov="${q.id}"><option value="">${site && q.prov == null ? esc(site.name) + ' (advised)' : 'Where advised'}</option>${all.map(p => `<option value="${p.id}" ${q.prov === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></span>
+          <span>${site ? fmtMoney(cost / 1e6) : '<span class="bad">no room</span>'}${f && !f.ok ? ` <span class="warn" title="The treasury cannot borrow this much more yet">· short ${fmtMoney(f.short)}</span>` : ''}
+          <a href="#" data-act="qup" data-id="${q.id}" title="Move up">▲</a> <a href="#" data-act="qdown" data-id="${q.id}" title="Move down">▼</a> <a href="#" data-act="qcancel" data-id="${q.id}" title="Cancel: nothing has been spent">✕</a></span></div>`;
+      });
+    }
     if (E.projects.length) {
       h += `<h4>Under construction</h4>`;
-      for (const pr of E.projects.slice().sort((a, b) => a.done - b.done)) {
-        h += `<div class="kv small"><span>${esc(BUILDINGS[pr.t].name)} · ${esc(g.world.provinces[pr.prov].name)} <span class="muted">(${pr.funder})</span></span><span>${Math.max(0, pr.done - g.month)} mo</span></div>`;
+      const order = E.projects.map((pr, i) => ({ pr, i })).sort((a, b) => a.pr.done - b.pr.done);
+      for (const { pr, i } of order) {
+        h += `<div class="kv small"><span>${esc(BUILDINGS[pr.t].name)} · ${esc(g.world.provinces[pr.prov].name)} <span class="muted">(${pr.funder})</span></span><span>${Math.max(0, pr.done - g.month)} mo${pr.funder === 'you' ? ` <a href="#" data-act="pcancel" data-i="${i}" title="Stop work: half the cost returns to the state fund">✕</a>` : ''}</span></div>`;
       }
     }
     return h + '</div>';
@@ -661,22 +681,7 @@ Object.assign(UI, {
         <td>${fmtQ(E.S[gk])}</td><td>${fmtQ(E.D[gk])}</td><td>${tr}</td><td class="${f < 0.95 ? 'bad' : ''}">${pct(f)}</td></tr>`;
     }
     h += '</table><p class="small muted">Price 100% = base price. Shortages ("Met" below 100%) ration goods for everyone: pops go without, factories stall, and the army runs short of arms.</p>';
-    if (typeof goodPartners === 'function') {
-      const fmtP = all => { const list = all.filter(x => x[2] >= 0.01), more = all.length - Math.min(3, list.length); return list.slice(0, 3).map(([id, , s]) => `${swatch(g.countries[id])} ${esc(g.countries[id].name)} ${pct(s)}`).join(', ') + (more > 0 ? ` <span class="muted">+${more} more</span>` : ''); };
-      let rows = '';
-      GOOD_KEYS.forEach((k, gi) => {
-        const gp = goodPartners(g, c.id, gi);
-        if (!gp.buy.length && !gp.sell.length) return;
-        rows += `<tr><td><a href="#" data-act="piegood" data-gi="${gi}" title="Show who we buy it from and sell it to as charts">${GOODS[k].name}</a></td><td class="small">${gp.buy.length ? fmtP(gp.buy) : '<span class="muted">—</span>'}</td><td class="small">${gp.sell.length ? fmtP(gp.sell) : '<span class="muted">—</span>'}</td></tr>`;
-      });
-      h += `<div class="card"><h3>Trading partners</h3><p class="small muted">Who we buy each good from and sell it to, as shares of our imports and exports of that good (12-month average). Bloc partners trade first; the rest is shared out on the world market by each exporter's share of world sales. A large share means we depend on that partner, or it on us.</p>
-        ${rows ? `<table class="list"><tr><th>Good</th><th>We buy from…</th><th>We sell to…</th></tr>${rows}</table>` : '<p class="small muted">We have not traded with anyone yet.</p>'}</div>`;
-    }
-    h += this.piesCard(c, g, 'Who we trade with', [['trade', 'trade', { title: 'Exports and imports by partner' }]]);
-    if (this.pieGood != null && GOOD_KEYS[this.pieGood]) {
-      const gi = this.pieGood, charts = ['buy', 'sell'].map(s => this.donutHtml('good-' + s, pieGoodTrade(g, c, gi, s))).filter(Boolean).join('');
-      h += `<div class="card"><h3>${esc(GOODS[GOOD_KEYS[gi]].name)}: who we trade it with</h3>${charts ? `<div class="pie-grid">${charts}</div>` : '<p class="small muted">We have not traded it with anyone lately.</p>'}<p class="small muted">Click another good in Trading partners to change it.</p></div>`;
-    }
+    h += `<div class="card small"><p>Who we buy from and sell to, which goods are short and why, and the trade balance over time are on the <a href="#" data-act="tab" data-tab="trade"><b>Trade</b></a> screen.</p></div>`;
     return h;
   },
 
@@ -1026,6 +1031,7 @@ Object.assign(UI, {
         <div class="kv"><span>Factory workforce</span><span>${pct(provinceIndustry(p))}</span></div>
       </div>
       <div class="small" style="margin-top:4px">${classes}</div>
+      ${p.harvest ? `<div class="small bad" style="margin-top:4px">Bad harvest (${esc(p.harvest.cause)}): farms and peasant plots grow ${pct(p.harvest.loss)} less for ${Math.max(1, Math.round(p.harvest.months))} more month${Math.round(p.harvest.months) === 1 ? '' : 's'}, until the next harvest.</div>` : ''}
       ${p.housing ? `<div class="small" style="margin-top:4px"><span class="muted">City:</span> ${fmtPop(urbanPop(p))} · housing ${pct(Math.min(9.99, p.occupancy || 0))} full${(p.rentExcess || 0) > 0.005 ? ` · <span class="warn">rents +${pct(p.rentExcess, 1)}</span>` : ''}${(p.slum || 0) > 0.01 ? ` · <span class="bad">${pct(p.slum)} in slums</span>` : ''}</div>` : ''}
       ${p.cult ? `<div class="small" style="margin-top:4px"><span class="muted">Peoples:</span> ${Object.entries(p.cult).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(cultureName(g, +k))} ${pct(v)}`).join(' · ')}<br><span class="muted">Faiths:</span> ${Object.entries(p.rel || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(faithName(g, +k))} ${pct(v)}`).join(' · ')}${(p.grievance || 0) > 0.05 ? ` · <span class="bad">grievance ${Math.round(p.grievance * 100)}</span>` : ''}</div>` : ''}
       <div class="small muted" style="margin-top:4px">${p.buildings.length ? p.buildings.slice().sort((a, b) => b.level - a.level).map(b => `${esc(BUILDINGS[b.t].name)} ${b.level}`).join(', ') : 'No buildings'}</div>

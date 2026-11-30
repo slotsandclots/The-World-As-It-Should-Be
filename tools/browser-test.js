@@ -244,6 +244,8 @@ const { chromium } = require('playwright');
   await page.evaluate(() => UI.processPending());
   await drain();
   await page.click('#tabs [data-tab="market"]');
+  await page.click('#tabs [data-tab="trade"]');
+  if (!(await page.$('#tab-body table.list'))) errors.push('The Trade screen should list our trade by good');
   // A good in the trading partners table opens its buyers and sellers as charts.
   const goodLink = await page.$('#tab-body [data-act="piegood"]');
   if (goodLink) { await goodLink.click(); if (!(await page.$('#tab-body .pie[data-pie^="good-"]'))) errors.push('Clicking a good should show who we buy it from and sell it to'); }

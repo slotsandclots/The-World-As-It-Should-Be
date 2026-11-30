@@ -241,7 +241,7 @@ function tipHtml(key) {
     default: return '';
   }
 }
-const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['politics', 'Politics'], ['economy', 'Economy'], ['market', 'Market'], ['pops', 'Pops'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
+const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['politics', 'Politics'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
 
 const UI = {
   tab: 'overview', selected: null, mapMode: 'political', choosing: false, dragging: false,
@@ -275,6 +275,12 @@ const UI = {
       if (!c) return;
       c.policy[el.dataset.policy] = parseFloat(el.value);
       this.updatePolicyLabels();
+    });
+    body.addEventListener('change', e => {
+      const el = e.target;
+      if (el.dataset.qprov) { setQueuedProvince(App.game, el.dataset.qprov, el.value); this.renderTab(); return; }
+      if (el.id === 'build-t') { this.buildT = el.value; this.renderTab(); return; }
+      if (el.id === 'build-p') { this.buildP = el.value; return; }
     });
     body.addEventListener('pointerdown', e => { if (e.target.matches('input[type=range]')) this.dragging = true; });
     window.addEventListener('pointerup', () => { if (this.dragging) { this.dragging = false; this.renderTopbar(); } });
@@ -486,6 +492,7 @@ const UI = {
 
   refresh() {
     this.renderTopbar();
+    if (this.sampleTrade) this.sampleTrade(App.game);
     if (this.refreshTip) this.refreshTip();
     if (!this.dragging) this.renderTab();
     this.renderMapModes();
@@ -588,7 +595,7 @@ const UI = {
     else {
       const c = this.player();
       if (!c) { body.innerHTML = '<p class="muted">No nation selected.</p>'; return; }
-      const views = { overview: this.viewOverview, leader: this.viewLeader, politics: this.viewPolitics, economy: this.viewEconomy, market: this.viewMarket, pops: this.viewPops, research: this.viewResearch, military: this.viewMilitary, diplomacy: this.viewDiplomacy, blocs: this.viewBlocs, world: this.viewWorld, ledger: this.viewLedger, news: this.viewNews };
+      const views = { overview: this.viewOverview, leader: this.viewLeader, politics: this.viewPolitics, economy: this.viewEconomy, market: this.viewMarket, trade: this.viewTrade, pops: this.viewPops, research: this.viewResearch, military: this.viewMilitary, diplomacy: this.viewDiplomacy, blocs: this.viewBlocs, world: this.viewWorld, ledger: this.viewLedger, news: this.viewNews };
       body.innerHTML = views[this.tab].call(this, c, g);
     }
     body.scrollTop = st;
@@ -635,6 +642,7 @@ const UI = {
       case 'paycrisis': this.payCrisisDialog(); return;
       case 'monetize': { const c = this.player(); c.policy.monetize = !c.policy.monetize; this.renderTab(); return; }
       case 'pieslice': this.pickPieSlice(ds.chart, ds.k); return;
+      case 'tradegood':
       case 'piegood': this.pieGood = this.pieGood === +ds.gi ? null : +ds.gi; this.renderTab(); return;
       case 'lawact': { const r = lawAction(g, ds.a); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'ledger': this.ledger = Object.assign(this.ledger || {}, { [ds.k]: ds.v }); this.renderTab(); return;
@@ -654,6 +662,10 @@ const UI = {
       case 'dismiss': { const r = dismissMinister(g, ds.post); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'char': { const r = characterAction(g, ds.a, +ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'figure': { const r = figureAction(g, +ds.id, ds.a); this.track('figure:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'buildat': { const t = this.buildT || BUILDING_KEYS[0], pv = $('#build-p') ? $('#build-p').value : ''; const r = orderBuilding(g, t, pv === '' ? null : pv); this.track('build:' + t, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'qup': case 'qdown': moveQueued(g, ds.id, act === 'qup' ? -1 : 1); this.renderTab(); return;
+      case 'qcancel': { const r = cancelQueued(g, ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); this.renderTab(); return; }
+      case 'pcancel': { const r = cancelProject(g, ds.i); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'build': { const r = orderBuilding(g, ds.t); this.track('build:' + ds.t, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'autoinvest': { const c = this.player(); c.econ.autoInvest = !c.econ.autoInvest; this.renderTab(); return; }
       case 'empire': { const r = performEmpire(g, ds.id, +ds.target); this.track('empire:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }

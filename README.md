@@ -132,6 +132,10 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Peoples and faiths.** Every province has its own mix of cultures and faiths. Citizenship laws decide whether minorities may vote and work for the state; exclusion breeds grievance, unrest and separatism, while coercion speeds assimilation at a price. People migrate toward work and away from war, carrying their culture with them, and nationalists claim the provinces abroad where their people live.
 
+**Building.** Order a building from the Industry card, where the ministries advise or in a province you pick. If the state cannot pay yet, the order joins a construction queue and starts when the money is there; you can reorder the queue, cancel orders, and stop a project under way for half its cost back.
+
+**Bad harvests.** Now and then a drought, a blight or floods ruin the crops of a farming region for a year, in your nation or any other: its farms and peasant plots grow a sixth to a third less, food grows dear and the peasants go short. The province panel and the alert bar show where and for how long; grain can still be bought abroad.
+
 **Cities and people.** Cities grow with industry. When they outgrow their housing, rents rise (paid by working people to landlords) and slums spread, breeding unrest; builders and public housing respond. Families have fewer children as living standards and literacy rise, and societies age.
 
 **Ideas and kin.** Liberalism, socialism, fascism and traditionalism spread between nations through borders, trade and alliances; a revolution next door inspires your own radicals. Related peoples can unite peacefully, and universities speed research and staff the state.
@@ -201,7 +205,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/pies.js` | The shares behind the donut charts (clout, seats, revenue, spending, debt holders, output by sector, classes, trade partners), read-only and tested to add up |
 | `js/ui-charts.js` | The donut chart: slices, legend, hover figures and click-through |
 | `js/peoples.js` | Cultures, faiths, assimilation, grievance, migration, nationalist claims |
-| `js/society.js` | Cities, housing and rents, slums, births and deaths, aging |
+| `js/society.js` | Cities, housing and rents, slums, births and deaths, aging; bad harvests |
 | `js/tradeflows.js` | Bilateral trade flows split from the pooled markets (accounting only), with a 12-month average |
 | `js/ideas.js` | Universities, kinship and unification, ideas spreading between nations |
 | `js/alerts.js` | Alert bar: coup and revolution risk, alerts by category |
