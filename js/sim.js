@@ -1199,7 +1199,7 @@ function aiHoldPromises(game, c, over) {
 // the budget: a tax cut, a spending rise or a tariff change is simply halved; a spending cut is halved
 // only if the money can be found by cutting another line the uneasy backers mind less (so total
 // spending stays where the budget put it, and the pain shifts to groups outside the power base);
-// a tax rise goes through. Lenders' limits and war come first: aiPolicy skips this when the deficit
+// a tax rise, and more police for restless streets, go through. Lenders' limits and war come first: aiPolicy skips this when the deficit
 // must be closed or the nation is at war.
 const BACKERS = { UNEASY: 45, MIN_LOSS: 0.1 };
 function aiHeedBackers(game, c, before) {
@@ -1217,6 +1217,8 @@ function aiHeedBackers(game, c, before) {
   let held = 0;
   for (const k of keys) {
     if (k === 'tax' && p.tax > before.tax) continue; // a tax rise closes the budget: it goes through
+    // More police comes only when the streets are already restless (aiPolicy): order first, it goes through.
+    if (k === 'police' && p.police > before.police) continue;
     const half = (p[k] + before[k]) / 2;
     // What the uneasy backers lose by this change: their targets with it undone, against with it.
     if (!(lossOf(p, interestTargets(game, c, Object.assign({}, p, { [k]: before[k] })).target) > BACKERS.MIN_LOSS)) continue;
