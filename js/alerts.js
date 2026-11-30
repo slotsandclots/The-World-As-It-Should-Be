@@ -76,6 +76,7 @@ function gatherAlerts(game, c) {
   if (E.conf != null && E.conf < 0.75) add('economy', 'warn', `Business confidence ${Math.round(E.conf * 100)}`);
   // Society
   if ((c._grievance || 0) > 0.08) add('society', 'warn', `Minority grievance ${Math.round(c._grievance * 100)}`);
+  { const hv = game.world.provinces.filter(p => p.owner === c.id && p.harvest); if (hv.length) { const worst = hv.reduce((a, b) => b.harvest.loss > a.harvest.loss ? b : a); add('society', 'warn', `Bad harvest in ${hv.length} province${hv.length > 1 ? 's' : ''} (worst: ${worst.name}, ${Math.round(worst.harvest.loss * 100)}% lost) for ${Math.max(1, Math.round(worst.harvest.months))} more months`); } }
   if ((c.slumShare || 0) > 0.04) add('society', 'warn', `${Math.round(c.slumShare * 100)}% of people live in slums`);
   for (const k in c.separatists || {}) { const s = c.separatists[k]; if (s.support > 45) add('society', s.radicalism > 60 ? 'bad' : 'warn', `Separatists at ${Math.round(s.support)}% support${s.radicalism > 60 ? ', and radical' : ''}`); }
   if ((E.strataSol && E.strataSol.lower) < 25) add('society', 'warn', `The poor are going hungry (living standard ${Math.round(E.strataSol.lower)})`);

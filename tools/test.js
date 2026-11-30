@@ -2109,6 +2109,65 @@ test('the construction queue: orders wait for money in order, can be moved, canc
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('bad harvests: a ruined crop cuts the region\'s farm output and the peasants\' own grain, for a season, for every nation', () => {
+  const r = run(`(() => {
+    const g = createGame('harvest1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const p = g.world.provinces.filter(q => q.owner === 0 && q.pops && q.pops.peasants > 0).sort((a, b) => farmWeight(b) - farmWeight(a))[0];
+    const farmOut = () => p.buildings.filter(b => BUILDINGS[b.t].kind === 'Agriculture').reduce((s, b) => s + Object.values(b.outQ || {}).reduce((x, y) => x + y, 0), 0);
+    tickProduction(g, false);
+    const sub0 = p.subsist, farm0 = farmOut();
+    p.harvest = { loss: 0.4, months: 12, cause: 'drought', since: g.month };
+    tickProduction(g, false);
+    const sub1 = p.subsist, farm1 = farmOut();
+    // A season later the crops come back.
+    p.harvest.months = 1; tickHarvests(g);
+    const gone = p.harvest == null;
+    // Every nation's weather: over 60 years most nations see at least one bad harvest.
+    const hit = new Set();
+    for (let y = 0; y < 60; y++) for (let m = 0; m < 12; m++) { tickHarvests(g); for (const q of g.world.provinces) if (q.harvest && q.harvest.since === g.month) hit.add(q.owner); g.month++; }
+    const news = g.log.some(l => /harvest there is down/.test(l.text));
+    return { sub0, sub1, farm0, farm1, gone, hit: hit.size, alive: g.countries.filter(c => c.alive).length, player: hit.has(0), news,
+      flat: AI_SHOCKS.some(s => /Crop failures/.test(s.text({ name: 'X' }))), bad: __sane(g) };
+  })()`);
+  assert(Math.abs(r.sub1 / r.sub0 - 0.6) < 0.02, 'the peasants grow 40% less: ' + JSON.stringify(r));
+  assert(r.farm0 === 0 || r.farm1 < r.farm0 * 0.7, 'the farms grow less: ' + JSON.stringify(r));
+  assert(r.gone, 'the harvest recovers after a season');
+  assert(r.hit >= r.alive / 2 && r.news, 'bad harvests strike AI nations and the player alike: ' + JSON.stringify(r));
+  assert(!r.flat, 'the AI\'s flat crop-failure shock is retired');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('the AI\'s upheavals strike where their causes are: graft and a free press, hardship, a disaffected court', () => {
+  const r = run(`(() => {
+    const g = createGame('shock1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.id !== 0 && x.alive);
+    const S = k => AI_SHOCKS.find(s => s.key === k);
+    c.corruption = 50; c.freedom = 80; const dirty = S('scandal').cause(c);
+    c.corruption = 3; c.freedom = 5; const clean = S('scandal').cause(c);
+    c.econ.strataSol.lower = 20; c.econ.unemployment = 0.06; const poor = S('protests').cause(c);
+    c.econ.strataSol.lower = 60; c.econ.unemployment = 0.005; const rich = S('protests').cause(c);
+    c.econ.creditTrend = c.econ.credit / 1.5; c.econ.dsr = 0.35; const bubble = S('crash').cause(c);
+    c.econ.creditTrend = c.econ.credit / 0.85; c.econ.dsr = 0.1; const sober = S('crash').cause(c);
+    const ct = courtOf(c).filter(x => x !== c.leader);
+    for (const x of ct) x.opL = -30; const sour = S('intrigue').cause(c);
+    for (const x of ct) x.opL = 40; const sweet = S('intrigue').cause(c);
+    // Over many months a nation with every cause sees far more upheavals than one with none.
+    const count = () => { let n = 0; for (let i = 0; i < 4000; i++) { const before = g.log.length; aiShock(g, c); if (g.log.length > before) n++; } return n; };
+    c.corruption = 50; c.freedom = 80; c.econ.strataSol.lower = 20; c.econ.unemployment = 0.06; for (const x of ct) x.opL = -30;
+    const many = count();
+    c.corruption = 3; c.freedom = 5; c.econ.strataSol.lower = 60; c.econ.unemployment = 0.005; for (const x of ct) x.opL = 40;
+    const few = count();
+    return { bubble, sober, dirty, clean, poor, rich, sour, sweet, many, few, court: ct.length };
+  })()`);
+  assert(r.bubble > 5 * r.sober, 'credit run ahead of its trend makes crashes: ' + JSON.stringify(r));
+  assert(r.dirty > 2 * r.clean, 'graft in a free state makes scandals: ' + JSON.stringify(r));
+  assert(r.poor > 3 * r.rich, 'hardship makes mass protests: ' + JSON.stringify(r));
+  assert(!r.court || r.sour > 3 * r.sweet, 'a disaffected court makes intrigues: ' + JSON.stringify(r));
+  assert(r.many > 1.5 * r.few, 'a nation with every cause has more upheavals: ' + JSON.stringify(r));
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;

@@ -376,7 +376,7 @@ function tickProduction(game, warmup) {
       let jw = 0, jf = 0;
       for (const t in def.jobs) { const tt = (!ownersAllowed(c) && (t === 'capitalists' || t === 'landowners')) ? 'officials' : t; jw += def.jobs[t]; jf += def.jobs[t] * fill[tt]; }
       b.staff = jw ? jf / jw : 1;
-      const scale = b.level * b.active * b.staff * E.prod * techProd(c, b.t) * (1 - 0.5 * occupationFactor(game, p)) * provProdFactor(p, def);
+      const scale = b.level * b.active * b.staff * E.prod * techProd(c, b.t) * (1 - 0.5 * occupationFactor(game, p)) * provProdFactor(p, def) * (def.kind === 'Agriculture' && typeof harvestFactor === 'function' ? harvestFactor(p) : 1);
       let inF = 1;
       for (const g in def.in) {
         const f = E.fulfillS ? (E.fulfillS[g] ?? E.fulfill[g]) : E.fulfill[g];
@@ -389,7 +389,7 @@ function tickProduction(game, warmup) {
       b.inQ = {};
       for (const g in def.in) { const q = def.in[g] * scale; b.inQ[g] = q; E.D[g] += q; }
     }
-    p.subsist = p.pops.peasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist'));
+    p.subsist = p.pops.peasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * (typeof harvestFactor === 'function' ? harvestFactor(p) : 1);
     E.S.grain += p.subsist;
   }
 
