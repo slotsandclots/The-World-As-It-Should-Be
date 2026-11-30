@@ -111,8 +111,9 @@ function healthCare(c) { return clamp(((c.policy && c.policy.health) || 0) / 6, 
 // the AI's, faces the same weather (this replaces the AI's flat "crop failures" shock in sim.js).
 const HARVEST = {
   YEARLY: 0.04,     // chance a year that a nation's farmland is struck
-  LOSS: [0.25, 0.5], // share of the crop lost at the heart of the region
-  SPREAD: 0.6,      // the neighbouring provinces lose this share of that
+  LOSS: [0.15, 0.35], // share of the crop lost at the heart of the region
+  SPREAD: 0.5,      // the neighbouring provinces lose this share of that
+  NEIGHBOURS: 3,    // at most this many of them, the most rural first
   MONTHS: 12,       // a season, until the next harvest comes in
 };
 const HARVEST_CAUSES = ['drought', 'blight', 'floods'];
@@ -138,10 +139,9 @@ function tickHarvests(game) {
     const cause = rng.pick(HARVEST_CAUSES);
     const hit = [heart];
     heart.harvest = { loss, months: HARVEST.MONTHS, cause, since: game.month };
-    for (const id of heart.neighbors || []) {
-      const q = provs[id];
-      if (q && q.owner === c.id && q.pops && !q.harvest && farmWeight(q) > 0) { q.harvest = { loss: loss * HARVEST.SPREAD, months: HARVEST.MONTHS, cause, since: game.month }; hit.push(q); }
-    }
+    const near = (heart.neighbors || []).map(id => provs[id]).filter(q => q && q.owner === c.id && q.pops && !q.harvest && farmWeight(q) > 0)
+      .sort((a, b) => farmWeight(b) - farmWeight(a)).slice(0, HARVEST.NEIGHBOURS);
+    for (const q of near) { q.harvest = { loss: loss * HARVEST.SPREAD, months: HARVEST.MONTHS, cause, since: game.month }; hit.push(q); }
     const peasants = hit.reduce((s, q) => s + ((q.pops && q.pops.peasants) || 0), 0);
     const where = hit.length > 1 ? `${heart.name} and ${hit.length - 1} neighbouring province${hit.length > 2 ? 's' : ''}` : heart.name;
     const what = cause === 'drought' ? 'Drought withers the crops' : cause === 'blight' ? 'A blight rots the crops' : 'Floods drown the fields';
