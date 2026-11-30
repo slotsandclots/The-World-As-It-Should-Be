@@ -2021,6 +2021,34 @@ test('pie charts: every chart\'s slices add up to the total it shows', () => {
   console.log('    charts checked:', JSON.stringify(r.seen));
 });
 
+test('automatic research: the queue comes first, then the academy chooses; with it off, the scientists sit idle', () => {
+  const r = run(`(() => {
+    const g = createGame('research1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    tick(g); g.pending.length = 0;
+    const c = g.countries[0], R = ensureResearch(c);
+    const avail = TECH_KEYS.filter(id => techAvailable(c, id));
+    // Queue two projects: the second is taken up when the first is done.
+    R.current = null; R.queue = [];
+    const q1 = queueResearch(g, avail[0]), q2 = queueResearch(g, avail[1]);
+    tickResearch(g, c); const first = R.current;
+    R.progress = TECHS[first].cost; tickResearch(g, c); tickResearch(g, c); const second = R.current;
+    // Empty queue: the academy chooses.
+    R.progress = TECHS[second].cost; tickResearch(g, c); tickResearch(g, c); const academy = R.current, picked = R.picked;
+    // Turned off: idle.
+    R.auto = false; R.current = null; tickResearch(g, c); const idle = R.current;
+    // A queued project waits for its prerequisites; the queue is capped.
+    const locked = TECH_KEYS.find(id => !techAvailable(c, id) && !R.done.includes(id));
+    R.queue = []; queueResearch(g, locked); tickResearch(g, c); const waits = R.current == null && R.queue.includes(locked);
+    for (const id of TECH_KEYS) queueResearch(g, id);
+    return { q: q1.ok && q2.ok, first, second, want: avail.slice(0, 2), academy, picked, idle, waits, len: R.queue.length, max: RESEARCH_QUEUE_MAX };
+  })()`);
+  assert(r.q && r.first === r.want[0] && r.second === r.want[1], 'the queue is researched in order: ' + JSON.stringify(r));
+  assert(r.academy && r.picked === 'academy', 'with the queue empty, the academy chooses: ' + JSON.stringify(r));
+  assert(r.idle == null, 'with the academy turned off, research waits for the player');
+  assert(r.waits, 'a queued project waits for its prerequisites: ' + JSON.stringify(r));
+  assert(r.len === r.max, 'the queue is short: ' + JSON.stringify(r));
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;

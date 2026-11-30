@@ -1255,7 +1255,9 @@ Object.assign(UI, {
     const cur = R.current ? TECHS[R.current] : null;
     let h = `<div class="card"><h3>Research</h3>
       ${cur ? `<div class="kv"><span>Researching <b>${cur.name}</b></span><span>${Math.floor(R.progress)} / ${cur.cost}</span></div>${bar('', R.progress / cur.cost * 100, { text: `~${Math.ceil((cur.cost - R.progress) / rate)} months`, color: 'var(--accent2)' })}`
-        : '<div class="alert warn">No research project selected. Pick one below; our scientists are idle.</div>'}
+        : `<div class="alert warn">No research project selected. Pick one below${R.auto ? '' : ', or let the academy choose'}; our scientists are idle.</div>`}
+      <label class="small"><input type="checkbox" data-act="researchauto" ${R.auto ? 'checked' : ''}> Let the academy choose the next project when the queue is empty (by our government's tastes and our inventors' fields)</label>
+      ${(R.queue || []).length ? `<h4>Research queue</h4>${R.queue.map((id, i) => `<div class="kv small"><span>${i + 1}. ${esc(TECHS[id].name)}${techAvailable(c, id) ? '' : ' <span class="muted">(waits for its prerequisites)</span>'}</span><span>${TECHS[id].cost} pts <a href="#" data-act="unqueueresearch" data-id="${id}" title="Remove from the queue">✕</a></span></div>`).join('')}` : ''}
       <p class="small muted">${rate.toFixed(1)} research points per month, from education spending, literacy (${pct(c.econ.literacy)}), the size of the economy${inventorBonus(c) > 0.005 ? ` and our inventors (+${pct(inventorBonus(c))}, see the Leader tab)` : ''}. Switching projects loses half the progress. ${R.done.length} of ${TECH_KEYS.length} technologies discovered.</p></div>`;
     for (const cat of TECH_CATS) {
       h += `<div class="card"><h3>${cat}</h3>`;
@@ -1264,7 +1266,8 @@ Object.assign(UI, {
         const reqs = T.req.filter(r => !R.done.includes(r)).map(r => TECHS[r].name);
         h += `<div class="tech ${done ? 'done' : avail ? 'avail' : 'locked'}${R.current === id ? ' cur' : ''}"><div><b>${done ? '✓ ' : ''}${T.name}</b> <span class="small muted">${T.cost} pts</span><div class="small">${T.desc}</div>
           ${reqs.length ? `<div class="small muted">Requires ${reqs.join(', ')}</div>` : ''}</div>
-          ${avail ? `<button class="small ${R.current === id ? 'active' : ''}" data-act="research" data-id="${id}" ${R.current === id ? 'disabled' : ''}>${R.current === id ? 'In progress' : 'Research'}</button>` : ''}</div>`;
+          <div>${avail ? `<button class="small ${R.current === id ? 'active' : ''}" data-act="research" data-id="${id}" ${R.current === id ? 'disabled' : ''}>${R.current === id ? 'In progress' : 'Research'}</button>` : ''}
+          ${!done && R.current !== id ? `<button class="small" data-act="queueresearch" data-id="${id}" ${(R.queue || []).includes(id) ? 'disabled' : ''} title="Research it after the current project and the ones queued before it">${(R.queue || []).includes(id) ? 'Queued' : 'Queue'}</button>` : ''}</div></div>`;
       }
       h += '</div>';
     }
