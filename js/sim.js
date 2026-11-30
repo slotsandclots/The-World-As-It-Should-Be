@@ -1235,7 +1235,7 @@ const AI_SHOCKS = [
 // tenth of their savings with the fall in what they hold. Business is shaken on the day.
 function aiCrash(game, c) {
   const E = c.econ;
-  if (E) E.conf = Math.min(E.conf == null ? 1 : E.conf, 0.7);
+  if (E) E.conf = Math.min(E.conf == null ? 1 : E.conf, 0.6);
   for (const p of c._provs || []) if (p.wealth) for (const t of ['capitalists', 'landowners']) if (p.wealth[t]) p.wealth[t] *= 0.9;
   adjust(c, { business: -10 });
 }
