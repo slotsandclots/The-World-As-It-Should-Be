@@ -2102,6 +2102,36 @@ test('bad harvests: a ruined crop cuts the region\'s farm output and the peasant
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('the AI\'s upheavals strike where their causes are: graft and a free press, hardship, a disaffected court', () => {
+  const r = run(`(() => {
+    const g = createGame('shock1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.id !== 0 && x.alive);
+    const S = k => AI_SHOCKS.find(s => s.key === k);
+    c.corruption = 50; c.freedom = 80; const dirty = S('scandal').cause(c);
+    c.corruption = 3; c.freedom = 5; const clean = S('scandal').cause(c);
+    c.econ.strataSol.lower = 20; c.econ.unemployment = 0.06; const poor = S('protests').cause(c);
+    c.econ.strataSol.lower = 60; c.econ.unemployment = 0.005; const rich = S('protests').cause(c);
+    c.econ.creditTrend = c.econ.credit / 1.5; c.econ.dsr = 0.35; const bubble = S('crash').cause(c);
+    c.econ.creditTrend = c.econ.credit / 0.85; c.econ.dsr = 0.1; const sober = S('crash').cause(c);
+    const ct = courtOf(c).filter(x => x !== c.leader);
+    for (const x of ct) x.opL = -30; const sour = S('intrigue').cause(c);
+    for (const x of ct) x.opL = 40; const sweet = S('intrigue').cause(c);
+    // Over many months a nation with every cause sees far more upheavals than one with none.
+    const count = () => { let n = 0; for (let i = 0; i < 4000; i++) { const before = g.log.length; aiShock(g, c); if (g.log.length > before) n++; } return n; };
+    c.corruption = 50; c.freedom = 80; c.econ.strataSol.lower = 20; c.econ.unemployment = 0.06; for (const x of ct) x.opL = -30;
+    const many = count();
+    c.corruption = 3; c.freedom = 5; c.econ.strataSol.lower = 60; c.econ.unemployment = 0.005; for (const x of ct) x.opL = 40;
+    const few = count();
+    return { bubble, sober, dirty, clean, poor, rich, sour, sweet, many, few, court: ct.length };
+  })()`);
+  assert(r.bubble > 5 * r.sober, 'credit run ahead of its trend makes crashes: ' + JSON.stringify(r));
+  assert(r.dirty > 2 * r.clean, 'graft in a free state makes scandals: ' + JSON.stringify(r));
+  assert(r.poor > 3 * r.rich, 'hardship makes mass protests: ' + JSON.stringify(r));
+  assert(!r.court || r.sour > 3 * r.sweet, 'a disaffected court makes intrigues: ' + JSON.stringify(r));
+  assert(r.many > 1.5 * r.few, 'a nation with every cause has more upheavals: ' + JSON.stringify(r));
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;

@@ -32,6 +32,8 @@ function storyScore(game, l, readerId, gps, neighbors) {
   const ids = l.ids || [];
   if (ids.includes(readerId)) s += 3;
   else if (ids.some(id => neighbors.has(id))) s += 1.5;
+  // Minor news (a bridge opening) does not become world news because a big nation is involved.
+  if ((PAPER.KIND[l.kind] == null ? 1 : PAPER.KIND[l.kind]) < 1) return s;
   s += Math.min(3, ids.filter(id => gps.has(id)).length * 2);
   // The size of the nations involved: a crisis in a big economy is world news.
   let world = 0, inv = 0;
