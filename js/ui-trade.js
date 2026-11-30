@@ -1,0 +1,65 @@
+'use strict';
+// The Trade screen (ROADMAP: Trade, revamped; Order item 12b): what we buy and sell, from and to
+// whom, which goods are short and why, and how the balance moves. Read-only: it reads the economy,
+// the bilateral flows (tradeflows.js) and the helpers in tradeview.js, and changes nothing.
+
+Object.assign(UI, {
+  // The game keeps no history of the trade balance, so the screen samples it each month while the
+  // game is open (not saved: a loaded game starts a fresh line). See ROADMAP, Known gaps.
+  sampleTrade(g) {
+    const c = g && g.countries[g.player];
+    if (!c || !c.econ) return;
+    const S = this._tradeSeries && this._tradeSeries.game === g ? this._tradeSeries : (this._tradeSeries = { game: g, pts: [] });
+    const last = S.pts[S.pts.length - 1];
+    if (last && last[0] === g.month) { last[1] = c.econ.tradeBalance; return; }
+    S.pts.push([g.month, c.econ.tradeBalance]);
+    if (S.pts.length > 240) S.pts.shift();
+  },
+
+  viewTrade(c, g) {
+    const E = c.econ, T = tradeOf(g, c.id), fmtV = v => fmtMoney(v);
+    let h = `<div class="card small"><p>Everything we buy and sell abroad, in one place. Flows are 12-month averages at world prices; what a nation cannot get from its own bloc comes from the world market, shared out by each exporter's share of world sales.</p>
+      <div class="grid2"><div class="kv"><span>Exports</span><span>${fmtV(T.out)}/mo</span></div><div class="kv"><span>Imports</span><span>${fmtV(T.in)}/mo</span></div>
+      <div class="kv"><span>Trade balance now</span><span class="${E.tradeBalance < 0 ? 'bad' : 'good'}">${fmtMoney(E.tradeBalance)}/mo</span></div>
+      <div class="kv"><span title="Share of a shortfall that can be bought abroad. Raised by trade agreements; lowered by tariffs, war and planned economies.">Trade openness</span><span>${pct(E.tau)}</span></div>
+      <div class="kv"><span>Tariff income</span><span>${fmtMoney(E.tariffRev)}/mo</span></div>
+      <div class="kv"><span>Trade agreements</span><span>${c.trade.length}</span></div></div></div>`;
+
+    // Shortages and their causes.
+    const short = shortGoods(g, c);
+    h += `<div class="card"><h3>Shortages</h3>`;
+    if (!short.length) h += '<p class="small muted">Every good is in supply: pops, factories and the army get what they need.</p>';
+    else {
+      h += '<p class="small muted">Goods where less than 95% of demand is met. Shortages ration goods for everyone: pops go without, factories stall, the army runs short of arms.</p>';
+      for (const s of short) h += `<div class="alert-row" style="margin:6px 0"><b><a href="#" data-act="tradegood" data-gi="${s.gi}" title="Show who we buy it from and who depends on us">${esc(GOODS[GOOD_KEYS[s.gi]].name)}</a></b> <span class="bad">${pct(s.met)} met</span><ul class="small" style="margin:2px 0 0 18px">${s.causes.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul></div>`;
+    }
+    h += '</div>';
+
+    // The trade table by good.
+    let rows = '';
+    GOOD_KEYS.forEach((gk, gi) => {
+      const ex = T.goodsOut[gi] || 0, im = T.goodsIn[gi] || 0;
+      if (!ex && !im) return;
+      const gp = goodPartners(g, c.id, gi), dep = dependentsOn(g, c.id, gi, 0.25);
+      const top = gp.buy[0], dn = dep[0];
+      rows += `<tr><td><a href="#" data-act="tradegood" data-gi="${gi}">${esc(GOODS[gk].name)}</a></td><td class="good">${ex ? fmtV(ex) : ''}</td><td class="warn">${im ? fmtV(im) : ''}</td>
+        <td class="small">${top ? `${swatch(g.countries[top[0]])} ${esc(g.countries[top[0]].name)} ${pct(top[2])}` : '<span class="muted">—</span>'}</td>
+        <td class="small">${dn ? `${swatch(g.countries[dn[0]])} ${esc(g.countries[dn[0]].name)} (${pct(dn[2])} of its imports)${dep.length > 1 ? ` <span class="muted">+${dep.length - 1}</span>` : ''}` : '<span class="muted">—</span>'}</td></tr>`;
+    });
+    h += `<div class="card"><h3>Imports and exports by good</h3>${rows ? `<table class="list"><tr><th>Good</th><th>We sell</th><th>We buy</th><th title="Our biggest supplier and its share of our imports of the good">Main supplier</th><th title="A nation that takes a quarter or more of its imports of the good from us">Leans on us</th></tr>${rows}</table><p class="small muted">Per month. A big supplier share means we depend on that partner; a nation that leans on us may take offence if we cut it off.</p>` : '<p class="small muted">We have not traded with anyone yet.</p>'}</div>`;
+
+    h += this.piesCard(c, g, 'Who we trade with', [['trade', 'trade', { title: 'Exports and imports by partner' }]]);
+    if (this.pieGood != null && GOOD_KEYS[this.pieGood]) {
+      const gi = this.pieGood, gk = GOOD_KEYS[gi], charts = ['buy', 'sell'].map(s => this.donutHtml('good-' + s, pieGoodTrade(g, c, gi, s))).filter(Boolean).join('');
+      const causes = shortageCauses(g, c, gi), dep = dependentsOn(g, c.id, gi, 0.1);
+      h += `<div class="card"><h3>${esc(GOODS[gk].name)}: where it comes from and goes</h3>${charts ? `<div class="pie-grid">${charts}</div>` : '<p class="small muted">We have not traded it with anyone lately.</p>'}
+        ${causes.length ? `<p class="small warn" style="margin:6px 0 0">Short (${pct(E.fulfill[gk])} met): ${causes.map(x => esc(x.text)).join(' ')}</p>` : ''}
+        ${dep.length ? `<p class="small" style="margin:6px 0 0"><b>Who depends on us:</b> ${dep.slice(0, 6).map(([id, , s]) => `${swatch(g.countries[id])} ${esc(g.countries[id].name)} ${pct(s)}`).join(', ')} <span class="muted">(share of their imports of it)</span></p>` : ''}
+        <p class="small muted">Click another good in the table to change it.</p></div>`;
+    }
+
+    const S = this._tradeSeries && this._tradeSeries.game === g ? this._tradeSeries.pts : [];
+    h += `<div class="card"><h3>Trade balance over time</h3>${lineChart([{ pts: S, color: '#5b8cff', label: 'Trade balance (per month)' }], { zero: true, fmt: v => fmtMoney(v) })}<p class="small muted">Exports minus imports at world prices. The game does not keep a history of this, so the line starts when this game was opened.</p></div>`;
+    return h;
+  },
+});

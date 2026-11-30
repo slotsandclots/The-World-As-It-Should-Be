@@ -1325,6 +1325,26 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
   assert(r.gpBuy === 0 || Math.abs(r.shares - 1) < 1e-9, 'partner shares for a good sum to 1');
 });
 
+test('the Trade screen helpers name each shortage’s causes and change nothing', () => {
+  const r = run(`(() => {
+    const g = createGame('tradeview', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const before = JSON.stringify([g.worldMarket, g.countries.map(c => c.econ && [c.econ.fulfill, c.econ.exports, c.econ.imports])]);
+    let shorts = 0, unexplained = 0, deps = 0, bad = 0;
+    for (const c of g.countries) {
+      if (!c.alive || !c.econ) continue;
+      for (const s of shortGoods(g, c)) { shorts++; if (!s.causes.length || s.causes.some(x => !x.text)) unexplained++; }
+      for (let gi = 0; gi < GOOD_KEYS.length; gi++) for (const d of dependentsOn(g, c.id, gi, 0.2)) { deps++; if (!(d[2] >= 0.2 - 1e-9 && d[2] <= 1 + 1e-9)) bad++; }
+    }
+    const fine = shortageCauses(g, g.countries[0], 0);
+    const after = JSON.stringify([g.worldMarket, g.countries.map(c => c.econ && [c.econ.fulfill, c.econ.exports, c.econ.imports])]);
+    return { shorts, unexplained, deps, bad, same: before === after, fineOk: Array.isArray(fine) };
+  })()`);
+  assert(r.unexplained === 0, 'every short good must come with at least one named cause');
+  assert(r.bad === 0, 'dependency shares must lie between the threshold and 100%');
+  assert(r.same && r.fineOk, 'the helpers must not change the game');
+});
+
 test('a banking crisis is a political choice: bail out, nationalize or let the banks fail, once per crisis', () => {
   const r = run(`(() => {
     const g = createGame('rescue', { size: 'small', countries: 8 }); setPlayer(g, 0);
