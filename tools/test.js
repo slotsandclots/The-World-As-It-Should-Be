@@ -2060,6 +2060,8 @@ test('the AI\'s upheavals strike where their causes are: graft and a free press,
     c.corruption = 3; c.freedom = 5; const clean = S('scandal').cause(c);
     c.econ.strataSol.lower = 20; c.econ.unemployment = 0.06; const poor = S('protests').cause(c);
     c.econ.strataSol.lower = 60; c.econ.unemployment = 0.005; const rich = S('protests').cause(c);
+    c.econ.creditTrend = c.econ.credit / 1.5; c.econ.dsr = 0.35; const bubble = S('crash').cause(c);
+    c.econ.creditTrend = c.econ.credit / 0.85; c.econ.dsr = 0.1; const sober = S('crash').cause(c);
     const ct = courtOf(c).filter(x => x !== c.leader);
     for (const x of ct) x.opL = -30; const sour = S('intrigue').cause(c);
     for (const x of ct) x.opL = 40; const sweet = S('intrigue').cause(c);
@@ -2069,8 +2071,9 @@ test('the AI\'s upheavals strike where their causes are: graft and a free press,
     const many = count();
     c.corruption = 3; c.freedom = 5; c.econ.strataSol.lower = 60; c.econ.unemployment = 0.005; for (const x of ct) x.opL = 40;
     const few = count();
-    return { dirty, clean, poor, rich, sour, sweet, many, few, court: ct.length };
+    return { bubble, sober, dirty, clean, poor, rich, sour, sweet, many, few, court: ct.length };
   })()`);
+  assert(r.bubble > 5 * r.sober, 'credit run ahead of its trend makes crashes: ' + JSON.stringify(r));
   assert(r.dirty > 2 * r.clean, 'graft in a free state makes scandals: ' + JSON.stringify(r));
   assert(r.poor > 3 * r.rich, 'hardship makes mass protests: ' + JSON.stringify(r));
   assert(!r.court || r.sour > 3 * r.sweet, 'a disaffected court makes intrigues: ' + JSON.stringify(r));

@@ -1216,15 +1216,17 @@ function aiPayPrice(game, c) {
 // but they no longer strike at random: each comes as often as before on average, and more often
 // where its cause is (shockCause: 1 is a typical nation, 0.1 a nation with no such cause, 3 the worst).
 const AI_SHOCKS = [
-  { key: 'crash', w: 1, cause: () => 1, text: c => `A financial crash rocks ${c.name}.`, run: c => { addMod(c, 'growth', -0.003, 12, 'Financial crash'); adjust(c, { approval: -10, business: -10 }); } },
+  // Credit run ahead of its long-run level, and firms whose debts eat their profits (credit.js).
+  { key: 'crash', w: 1, cause: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend : 1; return clamp((over - 0.85) / 0.3, 0.1, 2.5) + clamp(((E.dsr || 0) - 0.2) * 5, 0, 1); },
+    text: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend - 1 : 0; return `A financial crash rocks ${c.name}${over > 0.1 ? `: credit had run ${Math.round(over * 100)}% above its long-run level` : ''}.`; }, run: c => { addMod(c, 'growth', -0.003, 12, 'Financial crash'); adjust(c, { approval: -10, business: -10 }); } },
   // Graft that a free press finds: corruption, and how freely it can be reported.
-  { key: 'scandal', w: 1, cause: c => clamp((c.corruption || 0) / 16, 0.1, 3) * (0.6 + 0.8 * clamp((c.freedom || 0) / 100, 0, 1)),
+  { key: 'scandal', w: 1, cause: c => clamp((c.corruption || 0) / 19, 0.1, 3) * (0.6 + 0.8 * clamp((c.freedom || 0) / 100, 0, 1)),
     text: c => `A corruption scandal engulfs the government of ${c.name} (corruption ${Math.round(c.corruption || 0)}).`, run: c => adjust(c, { stability: -12, legitimacy: -12, approval: -6 }) },
   // Hardship: the poor's living standard, and the jobless.
-  { key: 'protests', w: 1, cause: c => { const E = c.econ || {}; const low = E.strataSol ? E.strataSol.lower : 35; return clamp((50 - low) / 19, 0.15, 3) + clamp(((E.unemployment || 0) - 0.01) * 23, 0, 1.5); },
+  { key: 'protests', w: 1, cause: c => { const E = c.econ || {}; const low = E.strataSol ? E.strataSol.lower : 35; return clamp((50 - low) / 17.5, 0.15, 3) + clamp(((E.unemployment || 0) - 0.01) * 23, 0, 1.5); },
     text: c => `Mass protests erupt across ${c.name}: ${(c.econ && c.econ.unemployment || 0) > 0.03 ? `${Math.round(c.econ.unemployment * 100)}% are out of work` : 'the poor cannot make ends meet'}.`, run: c => adjust(c, { unrest: 25, stability: -6 }) },
   // A court that thinks little of its ruler (agency.js: each courtier's opinion of the leader).
-  { key: 'intrigue', w: 0.8, auto: true, cause: c => { const ct = courtOf(c).filter(x => x !== c.leader && x.opL != null); const op = ct.length ? ct.reduce((s, x) => s + x.opL, 0) / ct.length : 3; return clamp((8 - op) / 2.7, 0.2, 3); },
+  { key: 'intrigue', w: 0.8, auto: true, cause: c => { const ct = courtOf(c).filter(x => x !== c.leader && x.opL != null); const op = ct.length ? ct.reduce((s, x) => s + x.opL, 0) / ct.length : 3; return clamp((8 - op) / 3.3, 0.2, 3); },
     text: c => `Rumors of a palace intrigue in ${c.name}: rival factions of a disaffected court maneuver for power.`, run: c => adjust(c, { stability: -15, military: -10 }) },
   // Crop failures are no longer a flat shock: bad harvests strike every nation's farmland (tickHarvests, society.js).
 ];
