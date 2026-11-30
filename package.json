@@ -11,7 +11,8 @@
     "econ": "node tools/econtest.js",
     "report": "node tools/balance-report.js --compare tools/baseline.json",
     "prudence": "node tools/prudence.js",
-    "events-audit": "node tools/events-audit.js"
+    "events-audit": "node tools/events-audit.js",
+    "invariants": "node tools/invariants.js"
   },
   "devDependencies": {
     "playwright": "1.49.1"

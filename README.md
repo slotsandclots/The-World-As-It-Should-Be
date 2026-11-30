@@ -246,6 +246,7 @@ npm test
 - save/load round-trips
 - every event option and peace terms
 - notable figures, the memory of defeat (myth, demagogue, enabling act) and a world war through its peace conference
+- invariants: goods conserved in trade, meters on their scales, a consistent map, over several simulated worlds (and that a corrupted world is caught)
 - a full campaign playthrough
 
 ```bash
@@ -262,7 +263,7 @@ npm run test:browser
 
 The browser smoke test (`tools/browser-test.js`) plays in headless Chromium and fails on any page error. GitHub Actions runs both suites on every pull request and every push to main.
 
-For balancing, `node tools/simtest.js <seed> <years>` reports politics and war, and `node tools/econtest.js <seed> <years>` reports prices, living standards and jobs. `npm run events-audit` plays every option of every event and reports which change something real in the simulation and which only move flat numbers (the events audit in ROADMAP.md).
+For balancing, `node tools/simtest.js <seed> <years>` reports politics and war, and `node tools/econtest.js <seed> <years>` reports prices, living standards and jobs. `npm run invariants` plays several worlds for 25 years and checks the rules that must always hold (goods conserved, meters bounded, the map consistent). `npm run events-audit` plays every option of every event and reports which change something real in the simulation and which only move flat numbers (the events audit in ROADMAP.md).
 
 ## Roadmap
 
