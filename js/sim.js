@@ -1231,11 +1231,18 @@ const AI_SHOCKS = [
   // Crop failures are no longer a flat shock: bad harvests strike every nation's farmland (tickHarvests, society.js).
 ];
 // A crash acts through the credit cycle, not a growth penalty: confidence falls, so the banks lend
-// less (credit.js lends in proportion to confidence squared), and the owning classes lose a twentieth
+// less (credit.js lends in proportion to confidence squared), bad loans are written off, and the owning classes lose a twentieth
 // of their savings with the fall in what they hold. Business is shaken on the day.
 function aiCrash(game, c) {
   const E = c.econ;
   if (E) E.conf = Math.min(E.conf == null ? 1 : E.conf, 0.8);
+  // The bubble bursts: loans made in the boom go bad in proportion to how far credit ran ahead,
+  // the banks lose capital with them (tipping an overextended system into a banking crisis through
+  // credit.js), and the firms behind them close at the month's end.
+  if (E && E.creditTrend > 0) {
+    const bad = clamp(E.credit / E.creditTrend - 1, 0, 0.6) * 0.08;
+    if (bad > 0) { const loss = E.credit * bad; E.credit -= loss; E.bankCap -= loss * 0.6; E.bkPending = (E.bkPending || 0) + bad * 0.5; }
+  }
   for (const p of c._provs || []) if (p.wealth) for (const t of ['capitalists', 'landowners']) if (p.wealth[t]) p.wealth[t] *= 0.95;
   adjust(c, { business: -10 });
 }
