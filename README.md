@@ -101,7 +101,7 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 - **Separatism:** unintegrated conquests and federal states grow separatist movements, answered with autonomy, repression or a referendum. Large nations can federalize, and confederations can merge into one federation.
 - **Coalitions:** with no majority (101 of 200 seats), parties form coalitions. Partners hold ministries and make policy demands; ignore them and they walk out, bringing the government down. Minority governments are possible but fragile.
 
-**Technology.** 19 technologies across industry, land, society, military and statecraft. They're researched with points from education, literacy and the economy, and each gives specific bonuses: more productive buildings, a stronger army or defense, less corruption, better tax collection.
+**Technology.** 19 technologies across industry, land, society, military and statecraft. Queue up to five projects, or let the academy choose the next one by your government's tastes and your inventors' fields. They're researched with points from education, literacy and the economy, and each gives specific bonuses: more productive buildings, a stronger army or defense, less corruption, better tax collection.
 
 **War & diplomacy.**
 - Relations follow ideological distance and leaders' diplomatic skill.
