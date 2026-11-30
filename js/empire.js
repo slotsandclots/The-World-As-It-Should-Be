@@ -213,11 +213,6 @@ function finishNation(game, N, patron) {
 
 // ------------------------------------------------------------------ diplomacy
 
-function subjectInfo(game, c) {
-  if (c.overlord == null) return null;
-  return { overlord: game.countries[c.overlord], type: SUBJECT_TYPES[c.subjectType], liberty: c.liberty };
-}
-
 const EMPIRE_ACTIONS = [
   {
     id: 'offerProtection', name: 'Offer Protection', pc: 15,

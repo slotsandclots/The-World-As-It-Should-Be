@@ -84,7 +84,7 @@ function rebuildAfterFlood(game, c, ctx) {
   p.housing = (p.housing || 1) + ctx.lost;
   // The money goes to builders, as housing construction does (economy.js reads it).
   if (c.econ) c.econ.housingSpend = (c.econ.housingSpend || 0) + rateOf(toEcon(c, cost));
-  return `The state rebuilds the lost homes for ${moneyText(cost)}.`;
+  return `The state rebuilds the lost homes for ${fmtMoney(cost)}.`;
 }
 
 // What meeting a movement's spending demand costs, in points of GDP a year (the rise in that budget
@@ -199,7 +199,7 @@ const EVENTS = [
     cond: (game, c) => provincesOf(game, c.id).length > 0,
     // The flood itself: homes and some businesses in one province are gone before the government answers.
     setup: (game, c) => floodProvince(game, c),
-    text: (game, c, ctx) => { const p = ctx.prov != null ? game.world.provinces[ctx.prov] : null; return `Devastating floods have swept through ${p ? p.name : randomProvince(game, c)}. ${ctx.homeless ? `${ctx.homeless >= 1e6 ? (ctx.homeless / 1e6).toFixed(1) + ' million' : ctx.homeless >= 1e3 ? Math.round(ctx.homeless / 1e3) + ' thousand' : Math.round(ctx.homeless)} people have lost their homes` : 'Tens of thousands are homeless'}${ctx.closed ? `, and ${ctx.closed} businesses are under water` : ''}. ${ctx.cost ? `Rebuilding the homes would cost ${moneyText(ctx.cost)}.` : ''}`; },
+    text: (game, c, ctx) => { const p = ctx.prov != null ? game.world.provinces[ctx.prov] : null; return `Devastating floods have swept through ${p ? p.name : randomProvince(game, c)}. ${ctx.homeless ? `${ctx.homeless >= 1e6 ? (ctx.homeless / 1e6).toFixed(1) + ' million' : ctx.homeless >= 1e3 ? Math.round(ctx.homeless / 1e3) + ' thousand' : Math.round(ctx.homeless)} people have lost their homes` : 'Tens of thousands are homeless'}${ctx.closed ? `, and ${ctx.closed} businesses are under water` : ''}. ${ctx.cost ? `Rebuilding the homes would cost ${fmtMoney(ctx.cost)}.` : ''}`; },
     options: [
       // The state rebuilds the lost homes at once: the treasury pays builders, and no one ends up in the slums.
       { label: 'Full relief effort', fx: { approval: 3, workers: 2 }, ai: (game, c) => 0.6 + Math.max(0, -c.ideo.econ) + (GOVS[c.gov].elections === 'free' ? 0.4 : 0) - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp) - 0.8),

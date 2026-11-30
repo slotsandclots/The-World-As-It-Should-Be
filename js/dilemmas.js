@@ -30,7 +30,6 @@ const RESCUE_OPTS = {
   nationalize: { name: 'Nationalize the banks', short: 'nationalizes its banks' },
   fail: { name: 'Let them fail', short: 'lets its failing banks go under' },
 };
-const RESCUE_KEYS = Object.keys(RESCUE_OPTS);
 
 // What actually happened after a choice (Political economy, step 1c): the player's choices keep a
 // picture of the nation as it was when they were made, so the Economy tab can show what has
@@ -122,7 +121,7 @@ function rescueBanks(game, c, key, free) {
     if (key === 'bailout') {
       E.bankCrisis = Math.ceil(E.bankCrisis / RESCUE.BAIL_FASTER);
       adjust(c, RESCUE.BAIL_FX);
-      msg = `The banks are recapitalized for ${moneyText(cost)}. Lending will resume soon. Workers ask why bankers were rescued and they weren't.`;
+      msg = `The banks are recapitalized for ${fmtMoney(cost)}. Lending will resume soon. Workers ask why bankers were rescued and they weren't.`;
     } else {
       loseOwnersStake(game, c);
       E.bankCrisis = Math.ceil(E.bankCrisis / RESCUE.NAT_FASTER);
@@ -130,7 +129,7 @@ function rescueBanks(game, c, key, free) {
       const reform = c.reform && c.reform.cat !== 'banking' ? c.reform : null;
       enactLaw(game, c, 'banking', 'state');
       if (reform) c.reform = reform;
-      msg = `The state takes over the banks and recapitalizes them for ${moneyText(cost)}. Their owners lose their stake; from now on the state directs lending.`;
+      msg = `The state takes over the banks and recapitalizes them for ${fmtMoney(cost)}. Their owners lose their stake; from now on the state directs lending.`;
     }
   }
   logNews(game, `${c.name} ${RESCUE_OPTS[key].short}.`, 'econ', [c.id]);

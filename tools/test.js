@@ -2207,6 +2207,43 @@ test('the campaign can be completed', () => {
   assert(r.ending, 'no ending');
 });
 
+// Code hygiene (QA audit, November 2026): the scripts are classic globals, so a name defined in two
+// files silently replaces the first, and the headless tools must load what the browser loads.
+test('the headless loader loads the simulation files in the browser\'s order', () => {
+  const fs = require('fs'), path = require('path');
+  const { SIM_FILES } = require('./load');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const order = [...html.matchAll(/src="js\/([a-z0-9-]+)\.js"/g)].map(m => m[1]);
+  for (const f of SIM_FILES) assert(order.includes(f), f + '.js is loaded headless but not by index.html');
+  const inBrowser = order.filter(f => SIM_FILES.includes(f));
+  assert(inBrowser.join() === SIM_FILES.join(), 'SIM_FILES differs from the order in index.html: ' + inBrowser.join(', '));
+});
+
+test('no top-level name is defined in two script files', () => {
+  const fs = require('fs'), path = require('path');
+  const dir = path.join(__dirname, '..', 'js'), seen = {}, dupes = [];
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.js'))) {
+    for (const m of fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/^(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm)) {
+      if (seen[m[1]] && seen[m[1]] !== f) dupes.push(`${m[1]} (${seen[m[1]]}, ${f})`);
+      seen[m[1]] = f;
+    }
+  }
+  assert(!dupes.length, 'defined twice: ' + dupes.join('; '));
+});
+
+test('the alert bar works headless, in debt and at war', () => {
+  const r = run(`(() => {
+    const g = createGame('alerts-headless', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 2; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], foe = g.countries.find(x => x.alive && x.id !== c.id);
+    c.treasury = -c.gdp; c.budget = Object.assign({}, c.budget, { net: -0.5 });
+    declareWar(g, c.id, foe.id);
+    return gatherAlerts(g, c).map(a => a.text);
+  })()`);
+  assert(r.some(t => /^Deficit of \$/.test(t)), 'the deficit alert is written with the money formatter: ' + r.join(' | '));
+  assert(r.some(t => /war score/.test(t)), 'the war alert shows the war score: ' + r.join(' | '));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
