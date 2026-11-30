@@ -1884,6 +1884,38 @@ test('who pays a tax: each class\'s take-home income at once, as the economy com
   for (const x of r.rows) { const p = r.played[x.key]; if (p == null) continue; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
 });
 
+test('AI budgets read the same loyalty targets: a cut that angers an uneasy backer is taken halfway, paid for elsewhere', () => {
+  const r = run(`(() => {
+    const g = createGame('heed1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.id !== 0 && x.alive && GOVS[x.gov].base.military);
+    if (!c) return { none: true };
+    const spend = () => SPEND_KEYS.reduce((s, k) => s + (c.policy[k] || 0), 0);
+    c.policy.welfare = Math.max(c.policy.welfare, 4); c.policy.infrastructure = Math.max(c.policy.infrastructure, 3);
+    const before = Object.assign({}, c.policy, { military: 5 });
+    // An uneasy army: a cut to its budget is taken only halfway, and the money is found elsewhere.
+    c.factions.military = 30; c.policy.military = 3;
+    const s0 = spend();
+    const held = aiHeedBackers(g, c, before), mil = c.policy.military, s1 = spend();
+    // A loyal army: the cut goes through.
+    c.factions.military = 70; c.policy.military = 3;
+    Object.assign(c.policy, before, { military: 3 });
+    const held2 = aiHeedBackers(g, c, before), mil2 = c.policy.military;
+    // A tax rise is never held back, however the backers feel about it.
+    for (const f of Object.keys(GOVS[c.gov].base)) c.factions[f] = 20;
+    Object.assign(c.policy, before, { tax: before.tax + 0.05 });
+    aiHeedBackers(g, c, before); const tax = c.policy.tax;
+    for (let i = 0; i < 120; i++) { tick(g); g.pending.length = 0; }
+    return { held, mil, held2, mil2, s0, s1, tax, want: before.tax + 0.05, bad: __sane(g) };
+  })()`);
+  if (r.none) return;
+  assert(r.held >= 1 && Math.abs(r.mil - 4) < 1e-9, 'a cut that angers an uneasy army is taken halfway: ' + JSON.stringify(r));
+  assert(Math.abs(r.s1 - r.s0) < 1e-6, 'the money comes from another line, so total spending is unchanged: ' + JSON.stringify(r));
+  assert(r.held2 === 0 && r.mil2 === 3, 'a loyal army does not stop it: ' + JSON.stringify(r));
+  assert(Math.abs(r.tax - r.want) < 1e-9, 'a tax rise goes through: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('the mandate: a honeymoon after a victory, worn down by failed bills and years in office; it sets what forcing costs', () => {
   const r = run(`(() => {
     const g = createGame('mandate1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];

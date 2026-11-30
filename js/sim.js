@@ -1139,6 +1139,7 @@ function aiPolicy(game, c) {
   const rng = game.rng;
   if (!rng.chance(0.35)) return;
   const p = c.policy, d = defaultPolicy(c.gov), g = GOVS[c.gov];
+  const before = Object.assign({}, p);
   const debt = -c.treasury / (c.gdpNom || c.gdp);
   const stance = fiscalStance(c, debt);
   c.fiscalStance = stance;
@@ -1169,6 +1170,10 @@ function aiPolicy(game, c) {
   if (c.unrest > 45 && g.repression >= 1) p.police += 0.2;
   else p.police += (d.police - p.police) * 0.1;
   clampPolicy(p);
+  // Before it settles the budget, the government reads its backers' loyalty targets, as the
+  // player's sliders card shows them (Political economy, step 1d).
+  // Not while debt is high: past 30% of GDP the budget is being put right (as in the stance above).
+  if (!(over > 0) && debt <= 0.3 && !isAtWar(game, c.id)) aiHeedBackers(game, c, before);
   aiHoldPromises(game, c, over);
   if (c.unrest > 60 && g.repression >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
   // A shaky government hears the price of its least loyal backer and pays it, as the player can
@@ -1187,6 +1192,54 @@ function aiHoldPromises(game, c, over) {
     if (costly && (crisis || (over > 0 && !g.base[pr.f]))) continue; // let it break
     c.policy[pr.key] = pr.to;
   }
+}
+
+// An AI government reads the same loyalty targets the player sees (interestTargets, as the sliders'
+// card computes them). A change of policy that would set a discontented backer (a power-base group
+// whose loyalty is under BACKERS.UNEASY) further against it is taken only halfway, without loosening
+// the budget: a tax cut, a spending rise or a tariff change is simply halved; a spending cut is halved
+// only if the money can be found by cutting another line the uneasy backers mind less (so total
+// spending stays where the budget put it, and the pain shifts to groups outside the power base);
+// a tax rise, and more police for restless streets, go through. Lenders' limits and war come first: aiPolicy skips this when the deficit
+// must be closed or the nation is at war.
+const BACKERS = { UNEASY: 45, MIN_LOSS: 0.1 };
+function aiHeedBackers(game, c, before) {
+  const g = GOVS[c.gov], p = c.policy;
+  const uneasy = Object.keys(g.base).filter(f => c.factions[f] != null && c.factions[f] < BACKERS.UNEASY);
+  if (!uneasy.length) return 0;
+  const keys = Object.keys(POLICY_LIMITS).filter(k => Math.abs((p[k] || 0) - (before[k] || 0)) > 1e-9);
+  if (!keys.length) return 0;
+  const lossOf = (trial, base) => {
+    const T = interestTargets(game, c, trial).target;
+    let loss = 0;
+    for (const f of uneasy) loss += (g.base[f] || 0) * Math.max(0, base[f] - T[f]);
+    return loss;
+  };
+  let held = 0;
+  for (const k of keys) {
+    if (k === 'tax' && p.tax > before.tax) continue; // a tax rise closes the budget: it goes through
+    // More police comes only when the streets are already restless (aiPolicy): order first, it goes through.
+    if (k === 'police' && p.police > before.police) continue;
+    const half = (p[k] + before[k]) / 2;
+    // What the uneasy backers lose by this change: their targets with it undone, against with it.
+    if (!(lossOf(p, interestTargets(game, c, Object.assign({}, p, { [k]: before[k] })).target) > BACKERS.MIN_LOSS)) continue;
+    const cut = SPEND_KEYS.includes(k) && p[k] < before[k];
+    if (!cut) { p[k] = half; held++; continue; }
+    // Find the money elsewhere: the other spending line whose cut the uneasy backers mind least.
+    const need = half - p[k];
+    let best = null, bestLoss = Infinity;
+    const halfT = interestTargets(game, c, Object.assign({}, p, { [k]: half })).target;
+    for (const j of SPEND_KEYS) {
+      if (j === k || (p[j] || 0) - need < POLICY_LIMITS[j].min) continue;
+      const trial = Object.assign({}, p, { [k]: half, [j]: p[j] - need });
+      const l = lossOf(trial, halfT);
+      if (l < bestLoss) { bestLoss = l; best = j; }
+    }
+    if (best == null || bestLoss > BACKERS.MIN_LOSS) continue;
+    p[k] = half; p[best] -= need; held++;
+  }
+  if (held) clampPolicy(p);
+  return held;
 }
 
 // The least loyal group of the power base names its price; the government pays the one its other
