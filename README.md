@@ -132,6 +132,8 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Peoples and faiths.** Every province has its own mix of cultures and faiths. Citizenship laws decide whether minorities may vote and work for the state; exclusion breeds grievance, unrest and separatism, while coercion speeds assimilation at a price. People migrate toward work and away from war, carrying their culture with them, and nationalists claim the provinces abroad where their people live.
 
+**Building.** Order a building from the Industry card, where the ministries advise or in a province you pick. If the state cannot pay yet, the order joins a construction queue and starts when the money is there; you can reorder the queue, cancel orders, and stop a project under way for half its cost back.
+
 **Cities and people.** Cities grow with industry. When they outgrow their housing, rents rise (paid by working people to landlords) and slums spread, breeding unrest; builders and public housing respond. Families have fewer children as living standards and literacy rise, and societies age.
 
 **Ideas and kin.** Liberalism, socialism, fascism and traditionalism spread between nations through borders, trade and alliances; a revolution next door inspires your own radicals. Related peoples can unite peacefully, and universities speed research and staff the state.
