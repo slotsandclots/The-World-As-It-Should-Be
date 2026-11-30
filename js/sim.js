@@ -1201,7 +1201,7 @@ function aiHoldPromises(game, c, over) {
 // spending stays where the budget put it, and the pain shifts to groups outside the power base);
 // a tax rise goes through. Lenders' limits and war come first: aiPolicy skips this when the deficit
 // must be closed or the nation is at war.
-const BACKERS = { UNEASY: 45, MIN_LOSS: 0.3 };
+const BACKERS = { UNEASY: 45, MIN_LOSS: 0.1 };
 function aiHeedBackers(game, c, before) {
   const g = GOVS[c.gov], p = c.policy;
   const uneasy = Object.keys(g.base).filter(f => c.factions[f] != null && c.factions[f] < BACKERS.UNEASY);
@@ -1227,7 +1227,7 @@ function aiHeedBackers(game, c, before) {
     let best = null, bestLoss = Infinity;
     const halfT = interestTargets(game, c, Object.assign({}, p, { [k]: half })).target;
     for (const j of SPEND_KEYS) {
-      if (j === k || keys.includes(j) && p[j] < before[j] || (p[j] || 0) - need < POLICY_LIMITS[j].min) continue;
+      if (j === k || (p[j] || 0) - need < POLICY_LIMITS[j].min) continue;
       const trial = Object.assign({}, p, { [k]: half, [j]: p[j] - need });
       const l = lossOf(trial, halfT);
       if (l < bestLoss) { bestLoss = l; best = j; }
