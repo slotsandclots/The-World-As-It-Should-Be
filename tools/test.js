@@ -2237,6 +2237,67 @@ test('save/load preserves mid-month credit, harvests, sticky wages, clout, trade
   assert(r.dsr < 5 && r.defaults < 0.015, 'mid-month weekly step after load does not trigger fake credit defaults: ' + JSON.stringify(r));
 });
 
+test('visual rework: portraits, coats of arms, event scenes, parliament hemicycle, and constitution matrix stay valid and read-only', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  for (const rel of ['js/portrait.js', 'js/art.js', 'js/screencharts.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+    const hits = [];
+    src.split('\n').forEach((line, idx) => {
+      const clean = line.replace(/\/\/.*$/, '');
+      if (/\b(g|g2|game|App\.game|c|cs|pr|nation)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+        || /\b(g|g2|game|App\.game|c|cs|nation)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+        || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs|nation)\b/.test(clean)) {
+        hits.push(`${rel}:${idx + 1}: ${line.trim()}`);
+      }
+    });
+    assert(!hits.length, `${rel} mutated simulation state:\n` + hits.join('\n'));
+  }
+  const { ctx, run: runLocal } = loadGame();
+  ctx.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  ctx.hexToRgb = hex => { const v = parseInt(hex.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
+  for (const rel of ['js/portrait.js', 'js/art.js', 'js/screencharts.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', rel), 'utf8'), ctx, { filename: rel });
+  }
+  const r = runLocal(`(() => {
+    const g = createGame('vis1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const cn = g.countries[0];
+    const bad = [];
+    const checkSvg = (label, svg) => {
+      if (!svg || !svg.includes('<svg') || /NaN|undefined/.test(svg)) bad.push(label);
+    };
+    for (const gov of GOV_ORDER) {
+      checkSvg('portrait-' + gov, portraitSVG(Object.assign({}, cn.leader, { age: 66, loyalty: 18 }), { size: 64, gov }));
+      checkSvg('flag-' + gov, flagSVG({ name: cn.name, color: cn.color, gov }, 30, 20));
+      checkSvg('coa-' + gov, coatOfArmsSVG({ name: cn.name, color: cn.color, gov }, 38));
+    }
+    const p1 = portraitSVG(cn.leader, { size: 52, gov: cn.gov });
+    const p2 = portraitSVG(cn.leader, { size: 52, gov: cn.gov });
+    const uniqueClip = p1.match(/id="(p\\d+_\\d+c)"/)[1] !== p2.match(/id="(p\\d+_\\d+c)"/)[1];
+    for (const kind of ['bank', 'harvest', 'diplomacy', 'press', 'parliament', 'crowd']) {
+      checkSvg('scene-' + kind, sceneSVG(kind, 'seed1'));
+    }
+    const fakeRes = {
+      winner: cn.parties[0].id,
+      results: cn.parties.map((p, i) => ({
+        id: p.id, name: p.name, color: p.color,
+        seats: i === 0 ? 110 : i === 1 ? 55 : i === 2 ? 35 : 0,
+        vote: i === 0 ? 0.55 : i === 1 ? 0.27 : i === 2 ? 0.18 : 0,
+      })),
+    };
+    const hemi = parliamentHemicycleSVG(cn, fakeRes);
+    checkSvg('hemicycle', hemi);
+    const seatDots = (hemi.match(/<circle /g) || []).length;
+    const mat = constitutionMatrixHtml(cn);
+    const matCells = (mat.match(/class="const-cell/g) || []).length;
+    return { bad, uniqueClip, seatDots, matCells, lawCount: LAW_KEYS.length };
+  })()`);
+  assert(!r.bad.length, 'SVG render issues: ' + r.bad.join(', '));
+  assert(r.uniqueClip, 'portraitSVG should generate unique clipPath IDs per call');
+  assert(r.seatDots === 200, 'parliamentHemicycleSVG should draw 200 seat dots, got ' + r.seatDots);
+  assert(r.matCells === r.lawCount, `constitutionMatrixHtml rendered ${r.matCells} cells, expected ${r.lawCount}`);
+});
+
 test('pieRevenue slices match total even when state enterprises run a loss', () => {
   const r = run(`(() => {
     const g = createGame('pie-loss', { size: 'small', countries: 6 });
