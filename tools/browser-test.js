@@ -266,6 +266,18 @@ const { chromium } = require('playwright');
   if (goodLink) { await goodLink.click(); if (!(await page.$('#tab-body .pie[data-pie^="good-"]'))) errors.push('Clicking a good should show who we buy it from and sell it to'); }
   const modes = await page.$$eval('#map-modes [data-mode]', els => els.map(e => e.dataset.mode));
   for (const m of modes) { await page.click(`[data-mode="${m}"]`); }
+  // Capital & Debt flow view + interactive gradient legends.
+  await page.click('#map-modes [data-mode="capital"]');
+  if (!(await page.$('#capital-kind')) || !(await page.$('#map-legend .lg-grad'))) {
+    errors.push('Capital map mode should show instrument filter and gradient legend');
+  } else {
+    await page.selectOption('#capital-kind', 'loans');
+    await page.selectOption('#capital-kind', 'bonds');
+    await page.selectOption('#capital-kind', 'all');
+  }
+  await page.click('#map-modes [data-mode="stability"]');
+  if (!(await page.$('#map-legend .lg-grad'))) errors.push('Stability map mode should show an interactive gradient legend');
+  await page.click('#map-modes [data-mode="political"]');
   // The WebGL 2 cartographic & 3D relief map (where WebGL 2 works): picking, zooming, style cycling, and the flat map one click away.
   const map3d = await page.evaluate(async () => {
     if (!App.map3d) return 'no WebGL';

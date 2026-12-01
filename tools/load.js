@@ -16,4 +16,6 @@ function loadGame() {
   return { ctx, run: code => vm.runInContext(code, ctx) };
 }
 
+SIM_FILES.push('capitalview');
+
 module.exports = { loadGame, SIM_FILES };
