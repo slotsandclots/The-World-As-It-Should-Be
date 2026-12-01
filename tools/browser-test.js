@@ -51,6 +51,10 @@ const { chromium } = require('playwright');
     if (!/\(\d+%\)/.test(det)) errors.push('Clicking a slice should show what is behind it: ' + det);
   }
   await page.screenshot({ path: process.env.PIE_SHOT || '/dev/null', fullPage: false }).catch(() => {});
+  if (!(await page.$('#tab-body .econ-pulse .mflow-svg'))) errors.push('The Economy tab should render the Business Cycle & Money Flow diagram');
+  await page.click('#tabs [data-tab="pops"]');
+  if (!(await page.$('#tab-body .pops-vis .sol-chart'))) errors.push('The Pops tab should render the Living Standard vs. Expectation chart');
+  await page.click('#tabs [data-tab="economy"]');
   const pw = await page.evaluate(() => {
     const el = document.querySelector('input[data-policy="tax"]'), c = App.game.countries[App.game.player], tax0 = c.policy.tax;
     if (!el) return { err: 'no tax slider' };

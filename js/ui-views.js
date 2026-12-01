@@ -576,6 +576,7 @@ Object.assign(UI, {
       <div class="kv"><span>Treasury</span><span class="${c.treasury < 0 ? 'bad' : ''}">${fmtMoney(c.treasury)}</span></div>
     </div>`;
     h += `<div class="card" id="budget-preview">${this.budgetHtml(c)}</div>`;
+    if (typeof economyPulseHtml === 'function') h += economyPulseHtml(c);
     h += this.industryHtml(c, g);
     h += `<div class="card"><h3>Policy</h3><p class="small muted">Spending is a share of GDP. Government spending flows into the economy: soldiers, officials and teachers are paid wages, and the state buys arms, fuel, steel, timber and tools on the market.</p>`;
     for (const k of Object.keys(POLICY_LIMITS)) {
@@ -711,6 +712,7 @@ Object.assign(UI, {
     h += `<div class="card"><h3>By stratum</h3>${bar('Lower classes', E.strataSol.lower)}${bar('Middle classes', E.strataSol.middle)}${bar('Upper classes', E.strataSol.upper)}</div>`;
     h += `<div class="card"><h3>Needs</h3><p class="small">Pops spend their income in order: <b>basic needs</b> (grain, fish or meat, clothes, coal or fuel), then <b>everyday goods</b> (more food and clothes, furniture, appliances, fuel), then <b>luxuries</b>. Whatever is left is saved; capitalists and landowners invest their savings. Hunger shrinks the population; comfort grows it.</p></div>`;
     h += `<div class="card"><h3>Class politics</h3><p class="small">Weighted by wealth and influence, the classes pull public opinion toward <b>${ideologyText(E.popIdeo)}</b>. Poverty radicalizes: miserable pops drift left and toward strongmen, while literacy makes people more liberal.</p></div>`;
+    if (typeof popsVisualHtml === 'function') h += popsVisualHtml(c, g);
     h += this.piesCard(c, g, 'Who our people are', [['pops', 'pops'], ['jobs', 'jobs']]);
     return h;
   },
@@ -1031,6 +1033,7 @@ Object.assign(UI, {
         <div class="kv"><span>Literacy</span><span>${pct(p.lit)}</span></div>
         <div class="kv"><span>Factory workforce</span><span>${pct(provinceIndustry(p))}</span></div>
       </div>
+      ${typeof provinceEconHtml === 'function' ? provinceEconHtml(p) : ''}
       <div class="small" style="margin-top:4px">${classes}</div>
       ${p.harvest ? `<div class="small bad" style="margin-top:4px">Bad harvest (${esc(p.harvest.cause)}): farms and peasant plots grow ${pct(p.harvest.loss)} less for ${Math.max(1, Math.round(p.harvest.months))} more month${Math.round(p.harvest.months) === 1 ? '' : 's'}, until the next harvest.</div>` : ''}
       ${p.housing ? `<div class="small" style="margin-top:4px"><span class="muted">City:</span> ${fmtPop(urbanPop(p))} · housing ${pct(Math.min(9.99, p.occupancy || 0))} full${(p.rentExcess || 0) > 0.005 ? ` · <span class="warn">rents +${pct(p.rentExcess, 1)}</span>` : ''}${(p.slum || 0) > 0.01 ? ` · <span class="bad">${pct(p.slum)} in slums</span>` : ''}</div>` : ''}

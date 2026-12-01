@@ -2196,6 +2196,55 @@ test('the AI\'s upheavals strike where their causes are: graft and a free press,
   assert(r.many > 1.5 * r.few, 'a nation with every cause has more upheavals: ' + JSON.stringify(r));
 });
 
+test('economy, pops, and province visuals conserve fiscal flow and stay read-only', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js/econvisuals.js'), 'utf8');
+  const hits = [];
+  src.split('\n').forEach((line, idx) => {
+    const clean = line.replace(/\/\/.*$/, '');
+    if (/\b(g|g2|game|App\.game|c|cs|pr|nation|prov)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+      || /\b(g|g2|game|App\.game|c|cs|nation|prov)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+      || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs|nation|prov)\b/.test(clean)) {
+      hits.push(`js/econvisuals.js:${idx + 1}: ${line.trim()}`);
+    }
+  });
+  assert(!hits.length, 'js/econvisuals.js mutated simulation state:\n' + hits.join('\n'));
+  const { ctx, run: runLocal } = loadGame();
+  ctx.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  ctx.fmtMoney = v => '$' + Number(v || 0).toFixed(2) + 'B';
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js/econvisuals.js'), 'utf8'), ctx, { filename: 'js/econvisuals.js' });
+  const r = runLocal(`(() => {
+    const g = createGame('evis1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const before = JSON.stringify(g.countries.map(c => ({ g: c.gdp, t: c.treasury, s: c.stability })));
+    let maxImbal = 0, checked = 0, badSvg = false;
+    for (const cn of g.countries) {
+      if (!cn.alive) continue;
+      const mf = moneyFlowData(cn);
+      const imbal = Math.abs(mf.sumL - mf.sumR);
+      if (imbal > maxImbal) maxImbal = imbal;
+      const svg = moneyFlowSVG(cn);
+      if (!svg.includes('<svg') || /NaN|undefined/.test(svg)) badSvg = true;
+      checked++;
+    }
+    const me = g.countries[0];
+    const ep = economyPulseHtml(me);
+    const pv = popsVisualHtml(me, g);
+    const prHtml = provinceEconHtml(provincesOf(g, me.id)[0]);
+    const after = JSON.stringify(g.countries.map(c => ({ g: c.gdp, t: c.treasury, s: c.stability })));
+    return {
+      maxImbal, checked, badSvg, unchanged: before === after,
+      hasPulse: ep.includes('econ-pulse') && ep.includes('mflow-svg'),
+      hasPops: pv.includes('sol-chart') && pv.includes('demo-pair'),
+      hasProv: prHtml.includes('prov-econ'),
+      nanFree: !/NaN|undefined/.test(ep + pv + prHtml),
+    };
+  })()`);
+  assert(r.unchanged, 'econvisuals helpers mutated game state');
+  assert(r.checked >= 4 && r.maxImbal < 1e-6, 'moneyFlowData failed conservation: ' + r.maxImbal);
+  assert(!r.badSvg && r.hasPulse && r.hasPops && r.hasProv && r.nanFree, 'econvisuals render issue: ' + JSON.stringify(r));
+});
+
 test('save/load preserves mid-month credit, harvests, sticky wages, clout, trade flows, and shared characters', () => {
   const r = run(`(() => {
     const g = createGame('save-midmonth', { size: 'small', countries: 8 });

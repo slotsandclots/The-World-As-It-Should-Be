@@ -1109,7 +1109,7 @@ Read-only: it shows numbers the simulation already keeps and changes nothing (ga
 - **Settings:** colorblind-friendly map palettes, hotkeys, UI scale, and a lighter mobile layout.
 - **Sound and music** (optional, toggleable).
 - ✅ **Map polish:** a painted map with relief, ocean depth, hand-drawn borders and generated national flags. More in the visuals track.
-- ✅ **Visual overhaul:** brass-and-midnight theme, illustrated event scenes, a title screen with a live world preview.
+- ✅ **Visual overhaul:** brass-and-midnight theme, illustrated event scenes, a title screen with a live world preview, plus Business Cycle & Money Flow SVG diagrams on the Economy tab, Class Living Standard vs. Expectation bullet charts and Demographic/Culture/Faith mix bars on the Pops tab, and a compact Economy mini-panel in clicked provinces (`js/econvisuals.js`).
 
 ## Platform (M each)
 
