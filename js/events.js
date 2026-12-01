@@ -408,9 +408,9 @@ const EVENTS = [
     cond: (game, c) => !!minister(c, m => m.traits.includes('corrupt') || m.loyalty < 35),
     setup: (game, c) => ({ min: minister(c, m => m.traits.includes('corrupt') || m.loyalty < 35).id }),
     speaker: (game, c, ctx) => charById(c, ctx.min),
-    text: (game, c, ctx) => { const m = charById(c, ctx.min); return `Investigators have found that ${m.name}, our ${CABINET_POSTS[postOf(c, m)].name}, has been steering state contracts to friends. Only a handful of officials know, so far.`; },
+    text: (game, c, ctx) => { const m = charById(c, ctx.min), p = m && postOf(c, m); return `Investigators have found that ${m ? m.name : 'a minister'}${p ? `, our ${CABINET_POSTS[p].name},` : ''} has been steering state contracts to friends. Only a handful of officials know, so far.`; },
     options: [
-      { label: 'Dismiss them quietly', fx: { corruption: -4 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); const p = postOf(c, m); if (p) c.cabinet[p] = null; if (m.faction) c.factions[m.faction] = clamp(c.factions[m.faction] - 6, 0, 100); return 'The post is now vacant.'; } },
+      { label: 'Dismiss them quietly', fx: { corruption: -4 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); const p = m && postOf(c, m); if (p) c.cabinet[p] = null; if (m && m.faction) c.factions[m.faction] = clamp(c.factions[m.faction] - 6, 0, 100); return 'The post is now vacant.'; } },
       { label: 'Make them pay it back', fx: { pc: -10, money: 0.002 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) m.favor -= 10; } },
       { label: 'Protect them', fx: { corruption: 4 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) m.favor += 15; }, next: (game) => (game.rng.chance(0.45) ? { id: 'scandalBreaks', delay: game.rng.int(2, 6) } : null) },
     ],
@@ -430,9 +430,9 @@ const EVENTS = [
     cond: (game, c) => c.generals.some(g => g.loyalty < 32),
     setup: (game, c) => ({ gen: c.generals.slice().sort((a, b) => a.loyalty - b.loyalty)[0].id }),
     speaker: (game, c, ctx) => charById(c, ctx.gen),
-    text: (game, c, ctx) => { const g = charById(c, ctx.gen); return `General ${g.name} arrives unannounced with a list of demands. "The army has been neglected long enough. Give us what we need, or I cannot answer for my officers."`; },
+    text: (game, c, ctx) => { const g = charById(c, ctx.gen); return `General ${g ? g.name : 'commanding the garrison'} arrives unannounced with a list of demands. "The army has been neglected long enough. Give us what we need, or I cannot answer for my officers."`; },
     options: [
-      { label: 'Make them Minister of Defense', fx: {}, run: (game, c, ctx) => { const g = charById(c, ctx.gen); c.generals = c.generals.filter(x => x !== g); const old = c.cabinet.defense; if (old && old.faction) c.factions[old.faction] = clamp(c.factions[old.faction] - 4, 0, 100); g.loyalty = 70; g.since = game.month; installMinister(c, 'defense', g); c.generals.push(makeGeneral(game, c)); return `${g.name} joins the cabinet.`; } },
+      { label: 'Make them Minister of Defense', fx: {}, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (!g) return ''; c.generals = c.generals.filter(x => x !== g); const old = c.cabinet.defense; if (old && old.faction) c.factions[old.faction] = clamp(c.factions[old.faction] - 4, 0, 100); g.loyalty = 70; g.since = game.month; installMinister(c, 'defense', g); c.generals.push(makeGeneral(game, c)); return `${g.name} joins the cabinet.`; } },
       { label: 'Raise military spending by 1.5% of GDP', fx: { military: 10 }, run: (game, c, ctx) => { c.policy.military = clamp(c.policy.military + 1.5, 0, 12); const g = charById(c, ctx.gen); if (g) g.favor += 25; } },
       { label: 'Promise to consider it', fx: { pc: -5 }, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) g.favor += 10; }, next: { id: 'generalReturns', delay: 4 } },
       {
@@ -471,11 +471,12 @@ const EVENTS = [
     speaker: (game, c, ctx) => charById(c, ctx.min),
     text: (game, c, ctx) => {
       const m = charById(c, ctx.min);
+      if (!m) return 'A disaffected minister has drafted a resignation letter attacking the government\'s direction. Released to the press, it would be embarrassing.';
       const cause = m.goal && typeof goalSatisfaction === 'function' && (m.frust || 0) >= 5 ? ` The grievance is plain: ${goalSatisfaction(game, c, m)[1].toLowerCase()}.` : '';
       return `${m.name} has drafted a resignation letter attacking the government's direction.${cause} Released to the press, it would be embarrassing.`;
     },
     options: [
-      { label: 'Accept the resignation', fx: { approval: -3 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); const p = postOf(c, m); if (p) c.cabinet[p] = null; } },
+      { label: 'Accept the resignation', fx: { approval: -3 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); const p = m && postOf(c, m); if (p) c.cabinet[p] = null; } },
       { label: 'Win them back with concessions', fx: { pc: -10 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) { m.favor += 25; m.loyalty += 15; m.frust = 0; if (typeof rememberDeed === 'function') rememberDeed(game, m, 'goalMet', c.leader, 12); if (m.faction) c.factions[m.faction] = clamp(c.factions[m.faction] + 4, 0, 100); } } },
     ],
   },
@@ -483,13 +484,14 @@ const EVENTS = [
     id: 'debate', kind: 'expression', title: 'The Great Debate', weight: 1.2,
     cond: (game, c) => free(c) && !c.emergency && c.nextElection - game.month <= 8 && c.nextElection - game.month >= 1 && !!strongestOpposition(c) && !!strongestOpposition(c).leader,
     setup: (game, c) => ({ party: strongestOpposition(c).id }),
-    speaker: (game, c, ctx) => c.parties.find(p => p.id === ctx.party).leader,
-    text: (game, c, ctx) => { const p = c.parties.find(x => x.id === ctx.party); return `With the election approaching, ${p.leader.name} of the ${p.name} challenges ${c.leader.name} to a live radio debate. The whole country will be listening.`; },
+    speaker: (game, c, ctx) => { const p = c.parties.find(x => x.id === ctx.party) || strongestOpposition(c); return p ? p.leader : null; },
+    text: (game, c, ctx) => { const p = c.parties.find(x => x.id === ctx.party) || strongestOpposition(c); return `With the election approaching, ${p && p.leader ? p.leader.name : 'the opposition leader'} of the ${p ? p.name : 'opposition'} challenges ${c.leader.name} to a live radio debate. The whole country will be listening.`; },
     options: [
       {
         label: 'Go on the attack', fx: {},
         run: (game, c, ctx) => {
-          const p = c.parties.find(x => x.id === ctx.party), mine = rulingPartyObj(c);
+          const p = c.parties.find(x => x.id === ctx.party) || strongestOpposition(c), mine = rulingPartyObj(c);
+          if (!p) return '';
           const win = game.rng.chance(clamp(0.5 + (c.leader.skills.cha - (p.leader ? p.leader.skills.cha : 5)) * 0.08, 0.1, 0.9));
           if (win) { mine.boost += 0.25; return `${c.leader.name} wins the debate decisively.`; }
           p.boost += 0.25; return `${c.leader.name} is outclassed. The opposition surges.`;
@@ -498,12 +500,13 @@ const EVENTS = [
       {
         label: 'Stick to the economic record', fx: {},
         run: (game, c, ctx) => {
-          const p = c.parties.find(x => x.id === ctx.party), mine = rulingPartyObj(c);
+          const p = c.parties.find(x => x.id === ctx.party) || strongestOpposition(c), mine = rulingPartyObj(c);
           if (c.growthAvg > 0.001 && c.econ.unemployment < 0.06) { mine.boost += 0.2; return 'Voters like what they hear about the economy.'; }
-          p.boost += 0.15; return 'The record is hard to defend.';
+          if (p) p.boost += 0.15;
+          return 'The record is hard to defend.';
         },
       },
-      { label: 'Decline the debate', fx: { approval: -2 }, run: (game, c, ctx) => { c.parties.find(x => x.id === ctx.party).boost += 0.1; } },
+      { label: 'Decline the debate', fx: { approval: -2 }, run: (game, c, ctx) => { const p = c.parties.find(x => x.id === ctx.party) || strongestOpposition(c); if (p) p.boost += 0.1; } },
     ],
   },
   {
@@ -511,9 +514,9 @@ const EVENTS = [
     cond: (game, c) => (c.dissidents || []).some(d => d.popularity > 25),
     setup: (game, c) => ({ dis: c.dissidents.slice().sort((a, b) => b.popularity - a.popularity)[0].id }),
     speaker: (game, c, ctx) => charById(c, ctx.dis),
-    text: (game, c, ctx) => { const d = charById(c, ctx.dis); return `Copies of a manifesto by ${d.name} are passing from hand to hand, demanding ${d.ideo.auth < 0 ? 'free elections and a free press' : 'an end to the regime\'s corruption'}. Students are reading it aloud in the squares.`; },
+    text: (game, c, ctx) => { const d = charById(c, ctx.dis); return `Copies of a manifesto by ${d ? d.name : 'a prominent dissident'} are passing from hand to hand, demanding ${d && d.ideo.auth < 0 ? 'free elections and a free press' : 'an end to the regime\'s corruption'}. Students are reading it aloud in the squares.`; },
     options: [
-      { label: 'Arrest the author', fx: { intelligentsia: -10, freedom: -6 }, run: (game, c, ctx) => { const d = charById(c, ctx.dis); c.dissidents = c.dissidents.filter(x => x !== d); adjust(c, { unrest: d.popularity > 45 ? 10 : -5 }); return d.popularity > 45 ? 'Their followers riot.' : 'The movement loses its voice.'; } },
+      { label: 'Arrest the author', fx: { intelligentsia: -10, freedom: -6 }, run: (game, c, ctx) => { const d = charById(c, ctx.dis); if (!d) return ''; c.dissidents = c.dissidents.filter(x => x !== d); adjust(c, { unrest: d.popularity > 45 ? 10 : -5 }); return d.popularity > 45 ? 'Their followers riot.' : 'The movement loses its voice.'; } },
       { label: 'Open a dialogue', fx: { freedom: 4, intelligentsia: 6, pc: -10 }, run: (game, c, ctx) => { const d = charById(c, ctx.dis); if (d) d.popularity *= 0.6; }, next: { id: 'dialogue', delay: 6 } },
       { label: 'Ignore it', fx: {}, run: (game, c, ctx) => { const d = charById(c, ctx.dis); if (d) d.popularity += 10; } },
     ],
@@ -574,8 +577,8 @@ const EVENTS = [
     speaker: (game, c) => c.heir,
     text: (game, c) => { const gen = (c.generals || []).slice().sort((a, b) => b.ambition - a.ambition)[0]; return `${c.leader.name} is ${c.leader.age} and failing. The court whispers that ${c.heir.name}, aged ${c.heir.age}, is not ready, and ${gen.name} lets it be known that the army would prefer a firmer hand.`; },
     options: [
-      { label: 'Confirm the heir before the court', fx: { legitimacy: 6, military: -6, clergy: 4 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); c.heir.loyalty = clamp(c.heir.loyalty + 15, 0, 100); } },
-      { label: 'Name the general as successor', fx: { military: 12, legitimacy: -10, clergy: -8 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); const gen = c.generals.slice().sort((a, b) => b.ambition - a.ambition)[0]; c.generals = c.generals.filter(x => x !== gen); gen.role = 'heir'; c.heir = gen; return `${gen.name} is proclaimed heir. The old dynasty's partisans seethe.`; } },
+      { label: 'Confirm the heir before the court', fx: { legitimacy: 6, military: -6, clergy: 4 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); if (c.heir) c.heir.loyalty = clamp(c.heir.loyalty + 15, 0, 100); } },
+      { label: 'Name the general as successor', fx: { military: 12, legitimacy: -10, clergy: -8 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); const gen = (c.generals || []).slice().sort((a, b) => b.ambition - a.ambition)[0]; if (!gen) return ''; c.generals = c.generals.filter(x => x !== gen); gen.role = 'heir'; c.heir = gen; return `${gen.name} is proclaimed heir. The old dynasty's partisans seethe.`; } },
       { label: 'Grant a constitution to secure the throne', fx: { intelligentsia: 12, legitimacy: 4, pc: -10 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); changeGovernment(game, c, 'constMonarchy', 'reform', { keepLeader: true }); return `The ${formalName(c)} is proclaimed: the crown is safe, its power shared.`; } },
     ],
   },
@@ -594,13 +597,14 @@ const EVENTS = [
     id: 'summit', kind: 'shock', title: 'An Invitation to a Summit', weight: 0.9,
     cond: (game, c) => game.countries.some(o => o.alive && o.id !== c.id && relation(game, c.id, o.id) > 0 && !atWarWith(game, c.id, o.id)),
     setup: (game, c) => ({ other: game.rng.pick(game.countries.filter(o => o.alive && o.id !== c.id && relation(game, c.id, o.id) > 0 && !atWarWith(game, c.id, o.id))).id }),
-    speaker: (game, c, ctx) => game.countries[ctx.other].leader,
-    text: (game, c, ctx) => { const o = game.countries[ctx.other]; return `${leaderLine(o)} of the ${formalName(o)} invites ${c.leader.name} to a summit at a lakeside villa. "Our nations have more in common than our newspapers admit."`; },
+    speaker: (game, c, ctx) => { const o = game.countries[ctx.other]; return o ? o.leader : null; },
+    text: (game, c, ctx) => { const o = game.countries[ctx.other]; return `${o ? leaderLine(o) : 'A foreign leader'} of the ${o ? formalName(o) : 'neighboring state'} invites ${c.leader.name} to a summit at a lakeside villa. "Our nations have more in common than our newspapers admit."`; },
     options: [
       {
         label: 'Attend and negotiate', fx: { pc: -5 },
         run: (game, c, ctx) => {
           const o = game.countries[ctx.other];
+          if (!o || !o.alive) return 'Their government has since fallen.';
           const good = game.rng.chance(clamp(0.45 + (c.leader.skills.diplo - 5) * 0.07 + (o.leader.skills.diplo - 5) * 0.04, 0.1, 0.9));
           if (!good) { addRel(game, c.id, o.id, 5); return 'Pleasant, but nothing comes of it.'; }
           addRel(game, c.id, o.id, 20);
@@ -608,19 +612,19 @@ const EVENTS = [
           return 'A breakthrough: relations +20.';
         },
       },
-      { label: 'Send the Foreign Minister', fx: {}, cond: (game, c) => !!c.cabinet.foreign, run: (game, c, ctx) => { addRel(game, c.id, ctx.other, 4 + c.cabinet.foreign.skills.diplo); return `Relations +${4 + c.cabinet.foreign.skills.diplo}.`; } },
-      { label: 'Decline', fx: {}, run: (game, c, ctx) => { addRel(game, c.id, ctx.other, -8); return 'Relations −8.'; } },
+      { label: 'Send the Foreign Minister', fx: {}, cond: (game, c) => !!c.cabinet.foreign, run: (game, c, ctx) => { const o = game.countries[ctx.other], fm = c.cabinet.foreign; if (!o || !o.alive || !fm) return ''; addRel(game, c.id, ctx.other, 4 + fm.skills.diplo); return `Relations +${4 + fm.skills.diplo}.`; } },
+      { label: 'Decline', fx: {}, run: (game, c, ctx) => { const o = game.countries[ctx.other]; if (!o || !o.alive) return ''; addRel(game, c.id, ctx.other, -8); return 'Relations −8.'; } },
     ],
   },
   {
     id: 'heirTrouble', kind: 'shock', title: 'The Heir Misbehaves', weight: 0.8,
     cond: (game, c) => !!c.heir && c.heir.age >= 16,
     speaker: (game, c) => c.heir,
-    text: (game, c) => `${c.heir.name} has been seen in gambling dens and has run up debts across the capital. The court is scandalized.`,
+    text: (game, c) => `${c.heir ? c.heir.name : 'The heir'} has been seen in gambling dens and has run up debts across the capital. The court is scandalized.`,
     options: [
       { label: 'Pay the debts and hush it up', fx: { money: -0.002, legitimacy: -2 } },
-      { label: 'Send them to military academy', fx: { legitimacy: 2 }, run: (game, c) => { if (!c.heir.traits.includes('warHero') && c.heir.traits.length < 3) c.heir.traits.push('militarist'); c.heir.skills.mil = clamp(c.heir.skills.mil + 2, 1, 10); return 'The heir returns disciplined and martial.'; } },
-      { label: 'Let them be', fx: { legitimacy: -4 }, run: (game, c) => { if (!c.heir.traits.includes('corrupt') && !c.heir.traits.includes('honest') && c.heir.traits.length < 3) c.heir.traits.push('corrupt'); return 'The heir grows up spoiled.'; } },
+      { label: 'Send them to military academy', fx: { legitimacy: 2 }, run: (game, c) => { if (!c.heir) return ''; if (!c.heir.traits.includes('warHero') && c.heir.traits.length < 3) c.heir.traits.push('militarist'); c.heir.skills.mil = clamp(c.heir.skills.mil + 2, 1, 10); return 'The heir returns disciplined and martial.'; } },
+      { label: 'Let them be', fx: { legitimacy: -4 }, run: (game, c) => { if (!c.heir) return ''; if (!c.heir.traits.includes('corrupt') && !c.heir.traits.includes('honest') && c.heir.traits.length < 3) c.heir.traits.push('corrupt'); return 'The heir grows up spoiled.'; } },
     ],
   },
 ];

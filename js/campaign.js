@@ -369,7 +369,7 @@ const CAMPAIGN_STEPS = [
     brief: [
       ['mara', 'Mr. President, a republic is its laws. Open the Politics tab and look at the Constitution: who may vote, how free the press is, how the church and the economy are run. Each regime has its traditions; break with them and you feel it.'],
       ['ilse', 'Below it are the interest groups: workers, business, clergy, the army, the intelligentsia. Each has a leader, moderate or radical, its clout in the country, and a law it wants. Their movements are their radical wings: an angry group grows a dangerous one.'],
-      ['mara', 'Pick one law and put it before parliament. A bill costs political capital and takes months; it needs a majority, and the groups it hurts grow restless while it is debated. Or take it straight to the people in a referendum.'],
+      ['mara', 'Pick one law and put it before parliament. A bill costs no political capital, only support, and takes months; it needs a majority, and the groups it hurts grow restless while it is debated. Or take it straight to the people in a referendum.'],
     ],
     objective: 'Propose a law to parliament, or put one to a referendum.',
     hint: 'Politics tab → The Constitution → "change" next to a law → Propose or Referendum.',
@@ -427,6 +427,24 @@ function campaignBriefed(game) {
   cs.stepStart = Math.max(cs.stepStart, game.month);
   const st = CAMPAIGN_STEPS[cs.step];
   if (cs.step === 0 && st.start && !cs.started0) { cs.started0 = true; st.start(game, game.countries[game.player], cs); }
+}
+
+function campaignSeeTab(game, tab) {
+  const cs = game && game.campaign;
+  if (cs && !cs.ended && tab && !cs.tabsSeen.includes(tab)) cs.tabsSeen.push(tab);
+}
+
+function campaignTrack(game, key, ok) {
+  const cs = game && game.campaign;
+  if (ok && cs && !cs.ended) cs.actions[key] = true;
+}
+
+function campaignMarkEnding(game) {
+  if (game && game.campaign) game.campaign.endingShown = true;
+}
+
+function campaignMarkDeposed(game) {
+  if (game && game.campaign && !game.campaign.ended) setFlag(game, 'cDeposed');
 }
 
 function campaignObjective(game) {

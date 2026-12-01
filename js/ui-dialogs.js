@@ -93,6 +93,7 @@ Object.assign(UI, {
     const g = App.game, c = this.player();
     const war = g.wars.find(w => w.id === warId);
     if (!war) return;
+    const wait = peaceOfferWait(g, war);
     const enemy = g.countries[(war.a.includes(c.id) ? war.b : war.a)[0]];
     const score = warScore(g, war, c.id);
     const canRegime = enemy.gov !== c.gov;
@@ -101,14 +102,15 @@ Object.assign(UI, {
       <label class="small"><input type="checkbox" id="pt-rep"> Reparations: 3% of their GDP a year for five years</label><br>
       ${canRegime ? `<label class="small"><input type="checkbox" id="pt-reg"> Impose our system: make them a ${GOVS[c.gov].name}</label><br>` : ''}
       ${enemy.overlord == null && c.overlord == null ? `<label class="small"><input type="checkbox" id="pt-sub"> Make them our vassal (our puppet, if we also impose our system)</label>` : ''}
-      <p style="margin-top:12px">Chance they accept: <b id="pt-chance"></b></p><p class="small muted">Sending an offer costs 10 PC. If they refuse, they won't hear new terms for six months. Infamy: +${INFAMY.peaceProvince} per province, +${INFAMY.reparations} for reparations, +${INFAMY.regime} for imposing our system (current: ${Math.round(c.infamy || 0)}).</p>`;
+      <p style="margin-top:12px">Chance they accept: <b id="pt-chance"></b></p><p class="small muted">Sending an offer costs ${PEACE_OFFER_PC} PC. If they refuse, they won't hear new terms for six months. Infamy: +${INFAMY.peaceProvince} per province, +${INFAMY.reparations} for reparations, +${INFAMY.regime} for imposing our system (current: ${Math.round(c.infamy || 0)}).</p>`;
     const terms = () => ({ provinces: +$('#pt-prov').value, reparations: $('#pt-rep').checked, regime: !!($('#pt-reg') && $('#pt-reg').checked), subjugate: !!($('#pt-sub') && $('#pt-sub').checked) });
     this.openModal({
       title: `Negotiate Peace with ${esc(enemy.name)}`, body, dismiss: true, row: true,
       buttons: [{ label: 'Cancel' }, {
-        label: 'Send offer', cls: 'primary', disabled: c.pc < 10, fn: () => {
-          c.pc -= 10;
-          const r = offerPeaceTerms(g, warId, terms());
+        label: 'Send offer', cls: 'primary', disabled: c.pc < PEACE_OFFER_PC || wait > 0,
+        title: wait > 0 ? `They rejected our last offer and won't hear new terms for ${wait} more month${wait > 1 ? 's' : ''}.` : '',
+        fn: () => {
+          const r = negotiatePeace(g, warId, terms());
           this.track('diplo:peace', r.ok);
           this.toast(r.msg, r.ok ? 'good' : 'bad');
         },
@@ -136,8 +138,7 @@ Object.assign(UI, {
   },
 
   track(key, ok) {
-    const g = App.game;
-    if (ok && g && g.campaign && !g.campaign.ended) g.campaign.actions[key] = true;
+    campaignTrack(App.game, key, ok);
   },
 
   showBriefing() {
@@ -160,7 +161,7 @@ Object.assign(UI, {
 
   showEnding() {
     const g = App.game, cs = g.campaign;
-    cs.endingShown = true;
+    campaignMarkEnding(g);
     App.setSpeed(0);
     const e = cs.ending;
     this.openModal({
@@ -256,7 +257,7 @@ Object.assign(UI, {
       }
       case 'movement': this.showMovementCrisis(it); break;
       case 'deposed': {
-        if (g.campaign && !g.campaign.ended) setFlag(g, 'cDeposed');
+        campaignMarkDeposed(g);
         const how = it.how === 'coup' ? 'a military coup' : 'a revolution';
         this.openModal({
           art: sceneSVG('revolution', 'dep' + g.month), kicker: it.how === 'coup' ? 'Coup d\'état' : 'Revolution',
@@ -265,8 +266,8 @@ Object.assign(UI, {
             <p>You lasted ${Math.floor((g.playerMonths || 0) / 12)} years and ${(g.playerMonths || 0) % 12} months.</p>
             <p class="small muted">You can carry on guiding the nation under its new regime, or start over.</p>`,
           buttons: [
-            { label: 'Continue under the new regime', cls: 'primary', fn: () => { g.playerMonths = 0; } },
-            { label: 'Choose another nation', fn: () => { this.choosing = true; g.player = -1; this.selected = null; App.setSpeed(0); } },
+            { label: 'Continue under the new regime', cls: 'primary', fn: () => { continueRegime(g); } },
+            { label: 'Choose another nation', fn: () => { this.choosing = true; leaveNation(g); this.selected = null; App.setSpeed(0); } },
             { label: 'Start a new world', fn: () => { this.showSetup(false); } },
           ],
         });
@@ -277,7 +278,7 @@ Object.assign(UI, {
         this.openModal({
           art: sceneSVG('war', 'over' + g.month), title: 'Your Nation Has Fallen', body: `<p>${esc(it.reason)}</p>`,
           buttons: [
-            { label: 'Choose another nation in this world', cls: 'primary', fn: () => { this.choosing = true; g.player = -1; this.selected = null; } },
+            { label: 'Choose another nation in this world', cls: 'primary', fn: () => { this.choosing = true; leaveNation(g); this.selected = null; } },
             { label: 'Start a new world', fn: () => { this.showSetup(false); } },
           ],
         });
@@ -479,11 +480,12 @@ Object.assign(UI, {
     const g = App.game, c = this.player();
     if (!c || !c.econ || !c.econ.attack || !onGold(c)) return;
     const [def, leave] = currencyOptions(g, c), r = Math.round, E = c.econ;
+    const pStep = (typeof SYSTEMS !== 'undefined' && (SYSTEMS.find(s => s.id === 'payments') || {}).every) || 1;
     const sgn = v => (v >= 0 ? '+' : '') + v.toFixed(1);
     const groups = o => o.groups.length
       ? o.groups.map(x => `<span class="${x.delta > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: clout ${pct(x.clout)}; loyalty ${r(x.now)} → ${r(x.after)}">${x.icon} ${esc(x.name)} ${x.delta > 0 ? '▲' : '▼'}${Math.abs(x.delta).toFixed(0)}</span>`).join(' · ') + ` <span class="muted">· support ${sgn(o.support)}</span>`
       : '<span class="muted">No interest group reacts at once.</span>';
-    const defLine = `<div class="lbl">${esc(def.name)}</div><div class="small">Interest rates carry a <b>${pct(def.premium)}</b> premium while the attack lasts, and owners keep sending capital abroad${def.flight > 0 ? ` (${fmtMoney(def.flight)} a month)` : ''}. Dearer credit deepens the slump: <b>borrowers and the jobless pay</b> (unemployment is ${pct(def.unemployment, 1)}). <b>Savers and creditors</b> keep money worth its weight in gold. The attack ends when reserves recover above ${pct(PAY.ATTACK_OVER)} of GDP, or after four months of rising reserves.</div><div class="small">${groups(def)}</div>`;
+    const defLine = `<div class="lbl">${esc(def.name)}</div><div class="small">Interest rates carry a <b>${pct(def.premium)}</b> premium while the attack lasts, and owners keep sending capital abroad${def.flight > 0 ? ` (${fmtMoney(def.flight / pStep)} a month)` : ''}. Dearer credit deepens the slump: <b>borrowers and the jobless pay</b> (unemployment is ${pct(def.unemployment, 1)}). <b>Savers and creditors</b> keep money worth its weight in gold. The attack ends when reserves recover above ${pct(PAY.ATTACK_OVER)} of GDP, or after four months of rising reserves.</div><div class="small">${groups(def)}</div>`;
     const leaveLine = `<div class="lbl">${esc(leave.name)}</div><div class="small">The monetary law becomes <b>${esc(leave.lawName)}</b>. The currency falls over the coming months: <b>exporters gain</b>, while imports (${pct(leave.imports)} of GDP a year) grow dearer for <b>consumers</b>, and savers and foreign creditors are paid in cheaper money. Markets will not believe a new parity for ten years.</div><div class="small">${groups(leave)}</div>`;
     this.openModal({
       art: sceneSVG('city', 'gold' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`, title: 'Speculators Attack the Parity',

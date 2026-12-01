@@ -64,7 +64,10 @@ class Map3D {
       this.canvas.remove();
       throw new Error('WebGL 2 is required for the shader map');
     }
-    R.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    const glCtx = R.getContext(), dbg = glCtx && glCtx.getExtension('WEBGL_debug_renderer_info');
+    const renStr = dbg ? String(glCtx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
+    this.softwareGL = /SwiftShader|llvmpipe|Software|Basic Render/i.test(renStr);
+    R.setPixelRatio(this.softwareGL ? 0.5 : Math.min(2, window.devicePixelRatio || 1));
 
     this.scene = new THREE.Scene();
     this.bgColor = new THREE.Color(0x6e8187);
@@ -452,24 +455,24 @@ class Map3D {
     if (!this.active || !this.world) { this.last = t; return; }
     const dt = Math.min(0.1, ((t - (this.last || t)) || 16) / 1000);
     this.last = t;
-    const c = this.cam, g = this.goal, k = 1 - Math.exp(-dt * MAP3D.EASE);
+    const c = this.cam, g = this.goal, k = this.softwareGL ? 1 : 1 - Math.exp(-dt * MAP3D.EASE);
     let moving = false;
     for (const key of ['tx', 'tz', 'd', 'tilt']) {
       const diff = g[key] - c[key];
-      if (Math.abs(diff) > 1e-3 * (key === 'd' ? c.d : 1)) { c[key] += diff * k; moving = true; }
+      if (Math.abs(diff) > 1e-3 * (key === 'd' ? c.d : 1)) { c[key] += diff * k; moving = k < 1; }
       else c[key] = g[key];
     }
 
     const paper = this.paperBlend();
     const tradeAnim = typeof UI !== 'undefined' && UI.mapMode === 'trade';
-    const glAnim = paper < 0.96;
-    const needGL = moving || this.dirty || (glAnim && (t - this._lastAnimRender >= 50));
+    const animWait = Math.max(50, (this._renderMs || 0) * 8);
+    const glAnim = !this.softwareGL && paper < 0.96 && (this._renderMs || 0) < 40;
+    const needGL = moving || this.dirty || (glAnim && (t - this._lastAnimRender >= animWait));
     const needLabels = moving || this.labelsDirty || (tradeAnim && (!this._lastTradeDraw || t - this._lastTradeDraw >= 60));
     if (!needGL && !needLabels) return;
 
     if (needGL) {
       this.dirty = false;
-      this._lastAnimRender = t;
       if (this.terrain) this.terrain.scale.y = this.reliefScale();
 
       if (this.sharedUniforms) {
@@ -487,8 +490,12 @@ class Map3D {
         );
       }
 
+      const t0 = performance.now();
       this.placeCamera(c);
       this.gl.render(this.scene, this.camera);
+      const t1 = performance.now();
+      this._renderMs = this._renderMs == null ? t1 - t0 : this._renderMs * 0.7 + (t1 - t0) * 0.3;
+      this._lastAnimRender = t1;
     }
 
     if (needLabels) {

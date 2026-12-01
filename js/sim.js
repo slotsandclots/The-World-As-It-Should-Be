@@ -971,6 +971,11 @@ function settleWar(game, war, side, reason) {
   logNews(game, `${game.countries[pid].name} signs a separate peace in the ${war.name}.`, 'war', [pid]);
 }
 
+const PEACE_OFFER_PC = 10;
+function peaceOfferWait(game, war) {
+  return war ? Math.max(0, (war.lastPlayerOffer === undefined ? -99 : war.lastPlayerOffer) + 6 - game.month) : 0;
+}
+
 function offerPeaceTerms(game, warId, terms) {
   terms = terms || {};
   const war = game.wars.find(w => w.id === warId);
@@ -978,7 +983,7 @@ function offerPeaceTerms(game, warId, terms) {
   const pid = game.player;
   const side = war.a.includes(pid) ? 'a' : 'b';
   const enemy = (side === 'a' ? war.b : war.a)[0];
-  const wait = (war.lastPlayerOffer === undefined ? -99 : war.lastPlayerOffer) + 6 - game.month;
+  const wait = peaceOfferWait(game, war);
   if (wait > 0) return { ok: false, msg: `They rejected our last offer and won't hear new terms for ${wait} more month${wait > 1 ? 's' : ''}.` };
   war.lastPlayerOffer = game.month;
   if (!game.rng.chance(peaceChance(game, war, pid, terms))) return { ok: false, msg: 'The enemy rejects our terms. They will not negotiate again for six months.' };
@@ -992,6 +997,17 @@ function offerPeaceTerms(game, warId, terms) {
 }
 
 function offerPeace(game, warId) { return offerPeaceTerms(game, warId, {}); }
+
+function negotiatePeace(game, warId, terms) {
+  const war = game.wars.find(w => w.id === warId);
+  if (!war) return { ok: false, msg: 'That war is already over.' };
+  const wait = peaceOfferWait(game, war);
+  if (wait > 0) return { ok: false, msg: `They rejected our last offer and won't hear new terms for ${wait} more month${wait > 1 ? 's' : ''}.` };
+  const c = game.countries[game.player];
+  if (!c || c.pc < PEACE_OFFER_PC) return { ok: false, msg: `Needs ${PEACE_OFFER_PC} political capital.` };
+  c.pc -= PEACE_OFFER_PC;
+  return offerPeaceTerms(game, warId, terms);
+}
 
 function tickReparations(game) {
   if (!game.reparations) return;
@@ -1402,7 +1418,7 @@ function recordHistory(game) {
     push(H, 'conf', Math.round((c.econ.conf || 1) * 100));
     if (c.id === game.player) {
       // Keep the player's series aligned with the shared ones.
-      for (const k of ['unrest', 'treasury', 'army', 'unemp', 'pc', 'revenue', 'spend', 'infl', 'rate', 'rwage', 'gini']) if (!H[k]) H[k] = new Array(Math.max(0, H.gdp.length - 1)).fill(null);
+      for (const k of ['unrest', 'treasury', 'army', 'unemp', 'pc', 'revenue', 'spend', 'infl', 'rate', 'rwage', 'gini', 'tradeBalance']) if (!H[k]) H[k] = new Array(Math.max(0, H.gdp.length - 1)).fill(null);
       push(H, 'unrest', Math.round(c.unrest));
       push(H, 'treasury', Math.round(c.treasury * 100) / 100);
       push(H, 'army', Math.round(c.army / 1000));
@@ -1414,6 +1430,7 @@ function recordHistory(game) {
       push(H, 'gini', Math.round((c.gini || 0) * 1000) / 10);
       push(H, 'revenue', c.budget ? Math.round(c.budget.revenue * 1000) / 1000 : 0);
       push(H, 'spend', c.budget ? Math.round((c.budget.spend + c.budget.interest) * 1000) / 1000 : 0);
+      push(H, 'tradeBalance', Math.round((c.econ.tradeBalance || 0) * 1000) / 1000);
     }
     if (game.month % 12 === 0) {
       const Y = c.histY || (c.histY = { month: [], gdp: [], pop: [], sol: [], approval: [], stability: [] });
@@ -1447,6 +1464,38 @@ function setPlayer(game, id) {
   game.playerMonths = 0;
   logNews(game, `A new chapter begins for ${formalName(c)}.`, 'info', [id]);
 }
+
+function setPolicy(game, key, value) {
+  const c = game && game.countries[game.player];
+  if (!c || !isFinite(value)) return false;
+  if (POLICY_LIMITS[key]) c.policy[key] = clamp(value, POLICY_LIMITS[key].min, POLICY_LIMITS[key].max);
+  else if (key === 'moneyGrowth') c.policy[key] = clamp(value, 0, 40);
+  else return false;
+  return true;
+}
+
+function resetPolicy(game, policy) {
+  const c = game && game.countries[game.player];
+  if (c && policy) Object.assign(c.policy, policy);
+}
+
+function setMonetize(game, on) {
+  const c = game && game.countries[game.player];
+  if (!c) return false;
+  c.policy.monetize = on == null ? !c.policy.monetize : !!on;
+  return c.policy.monetize;
+}
+
+function takePending(game) {
+  const toasts = [], rest = [];
+  for (const it of game.pending) { if (it.type === 'toast') toasts.push(it); else rest.push(it); }
+  const next = rest.shift() || null;
+  game.pending = rest;
+  return { toasts, next };
+}
+
+function continueRegime(game) { if (game) game.playerMonths = 0; }
+function leaveNation(game) { if (game) game.player = -1; }
 
 // ------------------------------------------------------------------ player actions
 
@@ -1644,8 +1693,12 @@ const DIPLO_ACTIONS = [
     run(game, c, t) { declareWar(game, c.id, t.id); return `We are at war with ${t.name}!`; },
   },
   {
-    id: 'peace', name: 'Offer Peace', pc: 10, desc: 'Propose a white peace. The more exhausted and beaten they are, the likelier they accept.',
-    check: (game, c, t) => (atWarWith(game, c.id, t.id) ? null : 'hidden'),
+    id: 'peace', name: 'Offer Peace', pc: PEACE_OFFER_PC, desc: 'Propose a white peace. The more exhausted and beaten they are, the likelier they accept.',
+    check: (game, c, t) => {
+      if (!atWarWith(game, c.id, t.id)) return 'hidden';
+      const w = peaceOfferWait(game, warBetween(game, c.id, t.id));
+      return w > 0 ? `They rejected our last offer (${w} month${w > 1 ? 's' : ''} left).` : null;
+    },
     run(game, c, t) { return offerPeace(game, warBetween(game, c.id, t.id).id).msg; },
   },
 ];
@@ -1801,7 +1854,11 @@ function serializeGame(game) {
     owners: game.world.provinces.map(p => p.owner),
     provEcon: game.world.provinces.map(p => ({
       pops: p.pops, inc: p.inc, sol: p.sol, wealth: p.wealth, lit: p.lit, res: p.res,
-      b: p.buildings.map(b => ({ t: b.t, level: b.level, active: b.active, idle: b.idle, va: b.va })), conq: p.conquered || null, occ: p.occ == null ? null : p.occ, cu: p.cult || null, re: p.rel || null, ho: p.housing == null ? null : p.housing, un: p.uni == null ? null : p.uni, se: p.sec == null ? null : p.sec, core: p.core, des: p.designation || null, st: p.state == null ? null : p.state,
+      b: p.buildings.map(b => ({ t: b.t, level: b.level, active: b.active === 1 ? undefined : b.active, idle: b.idle || undefined, va: b.va, wb: b.wb })),
+      conq: p.conquered || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
+      ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
+      core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
+      hv: p.harvest || undefined, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
@@ -1825,7 +1882,12 @@ function deserializeGame(str) {
     const e = d.provEcon[i];
     p.owner = d.owners[i];
     p.pops = e.pops; p.inc = e.inc; p.sol = e.sol; p.wealth = e.wealth; p.lit = e.lit; p.res = e.res;
-    p.buildings = e.b;
+    p.buildings = e.b.map(b => {
+      if (b.active == null) b.active = 1;
+      if (b.idle == null) b.idle = 0;
+      if (b.wb != null && b.va != null) { if (b.vaS == null) b.vaS = b.va; if (b.sq == null) b.sq = b.va > 0 ? b.wb / b.va : 0; }
+      return b;
+    });
     p.conquered = e.conq || null;
     p.occ = e.occ == null ? undefined : e.occ;
     if (e.cu) p.cult = e.cu;
@@ -1836,8 +1898,41 @@ function deserializeGame(str) {
     p.core = e.core === undefined ? p.owner : e.core;
     p.designation = e.des || null;
     p.state = e.st == null ? null : e.st;
+    p.harvest = e.hv || null;
+    if (e.og != null) p.gross = { capitalists: e.og };
+    else if (e.gr) p.gross = e.gr;
+    if (e.ri) p.rentIn = e.ri;
     p.pop = POP_KEYS.reduce((s, t) => s + p.pops[t], 0);
+    if (p.housing != null && typeof urbanPop === 'function') {
+      const o = urbanPop(p) / Math.max(1, p.housing);
+      p.occupancy = o;
+      p.rentExcess = clamp(0.2 * (o - 1) + 0.12 * Math.max(0, o - 1.15), 0, 0.3);
+      p.slum = o > 1 ? 1 - 1 / o : 0;
+    }
   });
+  // Restore shared character references (e.g. an IG leader or demagogue leading a movement or party).
+  for (const c of d.countries) {
+    const byId = new Map();
+    const canon = ch => {
+      if (!ch || ch.id == null) return ch;
+      const ex = byId.get(ch.id);
+      if (ex) return ex;
+      byId.set(ch.id, ch);
+      return ch;
+    };
+    c.leader = canon(c.leader);
+    if (c.cabinet) for (const k of POST_KEYS) if (c.cabinet[k]) c.cabinet[k] = canon(c.cabinet[k]);
+    if (c.generals) c.generals = c.generals.map(canon);
+    if (c.dissidents) c.dissidents = c.dissidents.map(canon);
+    if (c.heir) c.heir = canon(c.heir);
+    if (c.monarch) c.monarch = canon(c.monarch);
+    for (const p of c.parties || []) if (p.leader) p.leader = canon(p.leader);
+    if (c.igLeaders) for (const k in c.igLeaders) if (c.igLeaders[k]) c.igLeaders[k] = canon(c.igLeaders[k]);
+    if (c.movements) for (const k in c.movements) if (c.movements[k] && c.movements[k].leader) c.movements[k].leader = canon(c.movements[k].leader);
+    if (c.barons) for (const b of c.barons) if (b.ch) b.ch = canon(b.ch);
+    if (c.figures) c.figures = c.figures.map(canon);
+    if (c.candidates) for (const k in c.candidates) if (c.candidates[k] && c.candidates[k].list) c.candidates[k].list = c.candidates[k].list.map(canon);
+  }
   const game = {
     seed: d.seed, opts: d.opts, world, rng: makeRng(d.seed + '|sim'), month: d.month, startYear: d.startYear,
     countries: d.countries, wars: d.wars, log: d.log, player: d.player, nextWarId: d.nextWarId, truces: d.truces,
@@ -1850,5 +1945,28 @@ function deserializeGame(str) {
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
   refreshAll(game);
+  for (const c of game.countries) { c._provs = []; c._minority = 0; c._grievance = 0; }
+  for (const p of world.provinces) if (p.owner >= 0 && game.countries[p.owner]) game.countries[p.owner]._provs.push(p);
+  for (const c of game.countries) {
+    const nc = nonCore(c); c.nonCoreCount = nc.n; c.nonCoreShare = nc.share;
+    let auto = 0, sez = 0;
+    for (const p of c._provs) {
+      if (p.designation === 'autonomous') auto += p.pop;
+      if (p.designation === 'sez') sez++;
+      if (p.cult && typeof CITIZENSHIP !== 'undefined') {
+        const laws = c.laws || {};
+        const L = CITIZENSHIP[laws.citizenship] || CITIZENSHIP.equal, R = CHURCH_MINORITY[laws.church] || CHURCH_MINORITY.tolerant;
+        const m = 1 - (p.cult[c.culture] || 0), f = p.rel ? 1 - (p.rel[c.faith] || 0) : 0;
+        const poor = clamp((40 - provinceSol(p)) / 30, 0, 1);
+        p.grievance = (m * L.grievance + f * R.grievance) * (0.6 + poor * 0.8);
+        p.excl = m * L.exclude;
+        p.voteExcl = m * L.voteExclude;
+        c._minority += m * p.pop; c._grievance += p.grievance * p.pop;
+      }
+    }
+    c.autonomousShare = c.pop > 0 ? auto / c.pop : 0; c.sezCount = sez;
+    if (c.pop > 0) { c._minority /= c.pop; c._grievance /= c.pop; }
+  }
+  if (game.month > 0 && typeof tickTradeFlows === 'function') tickTradeFlows(game);
   return game;
 }
