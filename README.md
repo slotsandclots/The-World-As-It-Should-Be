@@ -118,7 +118,7 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 
 **Events.** Strikes, scandals, plotting colonels, student protests, booms, disasters, border incidents, opposition firebrands and more, each with choices.
 
-**Map.** Scroll to zoom and drag to pan; smaller nations' names appear as you zoom in. Modes: political, government, stability, public opinion, terrain, resources, living standard, industry, your relations and trade. Hover a province to see its classes, buildings and resources.
+**Map.** WebGL 2 cartographic and 3D relief map (with a one-click `2D` flat fallback): zoomed out it reads as an antique parchment atlas with hand-tinted inner border washes, crisp ink borders, graticules, engraved ocean names, a compass rose and curved serif country labels; zooming in transitions smoothly into sunlit 3D mountains, biomes, procedural rivers, coastal shallows and zoom-revealed city and province names (use the `Auto` / `Map` / `Hill` button to lock either look). Scroll to zoom, left-drag to pan, and right- or shift-drag to tilt. Modes: political, government, stability, public opinion, terrain, resources, living standard, blocs, administration, industry, elections, culture, religion, relations and trade (animated dashed sea-lanes). Hover a province to see its classes, buildings and resources.
 
 The game saves to your browser's local storage (Menu → Save game).
 
@@ -222,7 +222,8 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/revanchism.js` | The memory of defeat: revanchism, the stab-in-the-back myth, demagogues, disarmament treaties |
 | `js/worldwar.js` | Great powers, nations joining wars in progress, rival and revisionist pacts, world wars, peace conferences |
 | `js/campaign.js` | The First Republic campaign: setup, story steps, endings |
-| `js/render.js` | Painted map renderer (relief, smooth borders, ocean depth) and label overlay |
+| `js/render.js` | Map mode color tables, curved label overlay (nation spines, oceans, compass rose, cities, provinces) and 2D flat fallback renderer |
+| `js/map3d-shaders.js`, `js/map3d.js` | WebGL 2 GLSL3 cartographic paper-atlas and 3D physical-relief map engine (Three.js r158), procedural rivers/biomes, sharp shader borders and picking |
 | `js/ui.js`, `js/ui-views.js`, `js/ui-dialogs.js` | Interface core and map interaction, tab views, dialogs |
 | `js/saves.js` | Save slots in IndexedDB, autosave |
 | `js/main.js` | Game clock, world previews and wiring |
