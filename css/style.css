@@ -152,6 +152,10 @@ h4::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
   background: linear-gradient(#18212fe8, #10161fe8); border: 1px solid var(--line); box-shadow: 0 4px 14px #0008;
 }
 #map-legend .row { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.lg-grad { position: relative; height: 9px; border-radius: 4px; margin: 6px 0 3px; border: 1px solid #ffffff22; box-shadow: inset 0 1px 2px #0007; }
+.lg-marker { display: none; position: absolute; top: -3px; width: 3px; height: 13px; margin-left: -1.5px; background: #fff; border: 1px solid #000; border-radius: 1px; pointer-events: none; }
+.lg-ticks { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lg-hover { margin-top: 3px; font-size: 11px; color: var(--gold-hi); min-height: 14px; font-variant-numeric: tabular-nums; }
 #choose-banner {
   position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 4; white-space: nowrap;
   background: linear-gradient(#5d4720f2, #3f2f14f2); border: 1px solid var(--gold); padding: 8px 20px; border-radius: 4px;

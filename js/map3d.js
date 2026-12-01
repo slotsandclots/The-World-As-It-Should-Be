@@ -830,11 +830,12 @@ class Map3D {
     }
 
     const paper = this.paperBlend();
-    const tradeAnim = typeof UI !== 'undefined' && UI.mapMode === 'trade';
+    const flowAnim = typeof UI !== 'undefined' && (UI.mapMode === 'trade' || UI.mapMode === 'capital');
+    const pulseAnim = typeof UI !== 'undefined' && UI.labels && UI.labels.hasActivePulses && UI.labels.hasActivePulses();
     const animWait = Math.max(100, (this._renderMs || 0) * 6);
     const glAnim = !this.softwareGL && paper < 0.65 && (this._renderMs || 0) < 40;
     const needGL = moving || this.dirty || (glAnim && (t - this._lastAnimRender >= animWait));
-    const needLabels = moving || this.labelsDirty || (tradeAnim && (!this._lastTradeDraw || t - this._lastTradeDraw >= 80));
+    const needLabels = moving || this.labelsDirty || ((flowAnim || pulseAnim) && (!this._lastTradeDraw || t - this._lastTradeDraw >= (pulseAnim ? 40 : 80)));
     if (!needGL && !needLabels) return;
 
     if (needGL) {
@@ -873,7 +874,7 @@ class Map3D {
 
     if (needLabels) {
       this.labelsDirty = false;
-      if (tradeAnim) this._lastTradeDraw = t;
+      if (flowAnim || pulseAnim) this._lastTradeDraw = t;
       if (this.onView) this.onView();
     }
   }

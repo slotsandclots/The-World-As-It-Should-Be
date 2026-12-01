@@ -31,6 +31,7 @@ const MAP_MODES = {
   religion: { name: 'Religion', legend: 'Each province\'s largest faith; paler where it is mixed', province: (p, game) => peopleColor(p, game, 'rel') },
   relations: { name: 'Relations', legend: 'Your relations: red = hostile, green = friendly' },
   trade: { name: 'Trade', legend: '' },
+  capital: { name: 'Capital', legend: '' },
 };
 
 // Smooth value noise in [0,1], used for paper texture and wobbly borders.
@@ -219,6 +220,19 @@ class MapRenderer {
         return rampRgb((relation(game, player, c.id) + 100) / 2);
       }
       case 'trade': return c.id === player ? mixRgb(c.rgb, [235, 200, 90], 0.35) : mixRgb(c.rgb, [62, 66, 78], 0.62);
+      case 'capital': {
+        let lent = 0, owed = 0;
+        for (const o of game.countries) {
+          if (!o.alive) continue;
+          if (o.extDebt && o.extDebt[c.id]) lent += o.extDebt[c.id];
+          if (o.debt && o.debt.foreign && o.debt.foreign[c.id]) lent += o.debt.foreign[c.id];
+        }
+        for (const k in (c.extDebt || {})) owed += c.extDebt[k] || 0;
+        if (c.debt && c.debt.foreign) for (const k in c.debt.foreign) owed += c.debt.foreign[k] || 0;
+        const netRatio = clamp((lent - owed) / Math.max(0.1, c.gdp) / 0.25, -1, 1);
+        const neutral = c.id === player ? [196, 178, 128] : [132, 134, 140];
+        return netRatio >= 0 ? mixRgb(neutral, [58, 172, 126], netRatio) : mixRgb(neutral, [208, 72, 64], -netRatio);
+      }
       case 'blocs': {
         const eb = economicBloc(game, c.id), mb = militaryBloc(game, c.id);
         if (eb) return eb.color;
@@ -982,7 +996,87 @@ class LabelLayer {
         ctx.fillText(p.name, q[0], q[1]);
       }
     }
+    // 7. Lightweight event pulses (coups/revolutions, elections, banking crises, bad harvests).
+    this.drawMapPulses(ctx, game, P);
+
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  }
+
+  // Read-only detector for notable civic/economic/weather events to render subtle 2.2s map rings.
+  syncPulses(game) {
+    if (!game) return;
+    if (this._pulseGame !== game) {
+      this._pulseGame = game;
+      this._pulseMonth = game.month;
+      this._pulses = [];
+      this._snap = {
+        gov: game.countries.map(c => c.gov),
+        elec: game.countries.map(c => c.lastElection ? c.lastElection.month : -1),
+        bank: game.countries.map(c => (c.econ && c.econ.bankCrisis > 0) ? 1 : 0),
+        harv: new Set(game.world.provinces.filter(p => p.harvest).map(p => p.id)),
+      };
+      return;
+    }
+    if (this._pulseMonth === game.month) return;
+    this._pulseMonth = game.month;
+    const now = performance.now(), S = this._snap;
+    const add = (x, y, col, label) => { this._pulses.push({ x, y, col, label, t0: now, dur: 2200 }); };
+    const provs = game.world.provinces;
+    for (const c of game.countries) {
+      if (!c.alive || c.capital < 0) continue;
+      const cap = provs[c.capital];
+      if (!cap) continue;
+      const cx = cap.lx + 0.5, cy = cap.ly + 0.5;
+      if (S.gov[c.id] !== c.gov) {
+        S.gov[c.id] = c.gov;
+        add(cx, cy, [232, 86, 74], 'Regime change');
+      }
+      const em = c.lastElection ? c.lastElection.month : -1;
+      if (S.elec[c.id] !== em && em >= game.month - 1) {
+        S.elec[c.id] = em;
+        add(cx, cy, [238, 198, 92], 'Election');
+      }
+      const bk = (c.econ && c.econ.bankCrisis > 0) ? 1 : 0;
+      if (!S.bank[c.id] && bk) add(cx, cy, [235, 134, 58], 'Banking crisis');
+      S.bank[c.id] = bk;
+    }
+    const nextHarv = new Set();
+    for (const p of provs) {
+      if (!p.harvest) continue;
+      nextHarv.add(p.id);
+      if (!S.harv.has(p.id)) add(p.lx + 0.5, p.ly + 0.5, [120, 198, 150], 'Bad harvest');
+    }
+    S.harv = nextHarv;
+  }
+
+  hasActivePulses() {
+    if (!this._pulses || !this._pulses.length) return false;
+    const now = performance.now();
+    this._pulses = this._pulses.filter(p => now - p.t0 < p.dur);
+    return this._pulses.length > 0;
+  }
+
+  drawMapPulses(ctx, game, P) {
+    this.syncPulses(game);
+    if (!this._pulses || !this._pulses.length) return;
+    const now = performance.now();
+    this._pulses = this._pulses.filter(p => now - p.t0 < p.dur);
+    if (!this._pulses.length) return;
+    ctx.save();
+    for (const p of this._pulses) {
+      const k = clamp((now - p.t0) / p.dur, 0, 1);
+      const q = P(p.x, p.y, true);
+      if (!q) continue;
+      const alpha = (1 - k) * (1 - k);
+      const r1 = 6 + k * 28, r2 = 3 + k * 17;
+      ctx.strokeStyle = `rgba(${p.col[0]},${p.col[1]},${p.col[2]},${(alpha * 0.85).toFixed(2)})`;
+      ctx.lineWidth = 2.0 * (1 - k * 0.5);
+      ctx.beginPath(); ctx.arc(q[0], q[1], r1, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = `rgba(${p.col[0]},${p.col[1]},${p.col[2]},${(alpha * 0.55).toFixed(2)})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(q[0], q[1], r2, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
   }
 }
 

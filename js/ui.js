@@ -306,7 +306,10 @@ const UI = {
     const legend = document.createElement('div');
     legend.id = 'map-legend';
     $('#map-wrap').appendChild(legend);
-    legend.addEventListener('change', e => { if (e.target.id === 'trade-good') { this.tradeGood = +e.target.value; this.drawLabels(); } });
+    legend.addEventListener('change', e => {
+      if (e.target.id === 'trade-good') { this.tradeGood = +e.target.value; this.drawLabels(); }
+      else if (e.target.id === 'capital-kind') { this.capitalKind = e.target.value; this.drawLabels(); }
+    });
 
     window.addEventListener('keydown', e => {
       if (e.target.matches('input, select, textarea') || this.modalOpen()) return;
@@ -442,7 +445,124 @@ const UI = {
   drawLabels() {
     const g = App.game;
     if (!this.labels) return;
-    this.labels.draw(g, this.selected, g && !this.choosing ? g.player : -1, g && this.mapMode === 'trade' ? (ctx, P, paper) => this.drawTradeLines(ctx, P, paper) : null);
+    const before = !g ? null
+      : this.mapMode === 'trade' ? (ctx, P, paper) => this.drawTradeLines(ctx, P, paper)
+      : this.mapMode === 'capital' ? (ctx, P, paper) => this.drawCapitalLines(ctx, P, paper)
+      : null;
+    this.labels.draw(g, this.selected, g && !this.choosing ? g.player : -1, before);
+  },
+
+  // Capital & Debt flow view: shares the same curved dashed arc style as Trade mode,
+  // showing external payment loans + foreign-held state bonds from Lender -> Borrower.
+  capitalPairs(g, kind) {
+    const map = new Map();
+    const add = (a, b, loans, bonds) => {
+      if (a === b || a < 0 || b < 0) return;
+      const A = g.countries[a], B = g.countries[b];
+      if (!A || !B || !A.alive || !B.alive) return;
+      const k = a + ':' + b;
+      let o = map.get(k);
+      if (!o) { o = { a, b, loans: 0, bonds: 0, v: 0 }; map.set(k, o); }
+      o.loans += loans;
+      o.bonds += bonds;
+      o.v = kind === 'loans' ? o.loans : kind === 'bonds' ? o.bonds : (o.loans + o.bonds);
+    };
+    for (const c of g.countries) {
+      if (!c.alive) continue;
+      for (const k in (c.extDebt || {})) {
+        const v = c.extDebt[k] || 0;
+        if (v > 1e-4) add(+k, c.id, v, 0);
+      }
+      if (c.debt && c.debt.foreign) {
+        for (const k in c.debt.foreign) {
+          const v = c.debt.foreign[k] || 0;
+          if (v > 1e-4) add(+k, c.id, 0, v);
+        }
+      }
+    }
+    return [...map.values()].filter(x => x.v >= 0.001).sort((x, y) => y.v - x.v);
+  },
+
+  drawCapitalLines(ctx, P, paper) {
+    const g = App.game, provs = g.world.provinces;
+    const kind = this.capitalKind || 'all';
+    const pairs = this.capitalPairs(g, kind).slice(0, 30);
+    this._capitalSegs = [];
+    if (!pairs.length) return;
+    const vmax = pairs[0].v, me = this.choosing ? -1 : g.player, sel = this.selected;
+    const isPaper = (paper || 0) > 0.5;
+    const dashPhase = (performance.now() * 0.020) % 24;
+    ctx.save();
+    for (const p of pairs.slice().reverse()) {
+      const A = provs[g.countries[p.a].capital], B = provs[g.countries[p.b].capital];
+      if (!A || !B) continue;
+      const [x1, y1] = P(A.lx + 0.5, A.ly + 0.5), [x2, y2] = P(B.lx + 0.5, B.ly + 0.5);
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+      const cx = mx - dy / len * len * 0.14, cy = my + dx / len * len * 0.14;
+      const w = 1.4 + 5.4 * Math.sqrt(p.v / vmax);
+      const mine = p.a === me || p.b === me, focus = sel != null ? p.a === sel || p.b === sel : true;
+      const alpha = (0.40 + 0.54 * Math.sqrt(p.v / vmax)) * (focus ? 1 : 0.3);
+      const mostlyBonds = p.bonds > p.loans;
+
+      ctx.lineCap = 'round';
+      ctx.setLineDash([]);
+      ctx.strokeStyle = isPaper ? `rgba(244,238,224,${(alpha * 0.55).toFixed(2)})` : `rgba(10,18,28,${(alpha * 0.45).toFixed(2)})`;
+      ctx.lineWidth = w + 2.2;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.stroke();
+
+      const dashLen = Math.max(6, w * 2.2), gapLen = Math.max(4.5, w * 1.45);
+      ctx.setLineDash([dashLen, gapLen]);
+      ctx.lineDashOffset = -dashPhase;
+      ctx.strokeStyle = mine
+        ? (isPaper ? `rgba(176,112,24,${Math.min(0.95, alpha + 0.15).toFixed(2)})` : `rgba(255,210,74,${Math.min(0.95, alpha + 0.15).toFixed(2)})`)
+        : mostlyBonds
+          ? (isPaper ? `rgba(116,86,168,${alpha.toFixed(2)})` : `rgba(182,152,248,${alpha.toFixed(2)})`)
+          : (isPaper ? `rgba(42,138,112,${alpha.toFixed(2)})` : `rgba(92,216,178,${alpha.toFixed(2)})`);
+      ctx.lineWidth = w;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.stroke();
+      ctx.setLineDash([]);
+
+      const dotR = clamp(2.2 + w * 0.25, 2.4, 4.5);
+      ctx.fillStyle = ctx.strokeStyle;
+      for (const [px, py] of [[x1, y1], [x2, y2]]) { ctx.beginPath(); ctx.arc(px, py, dotR, 0, Math.PI * 2); ctx.fill(); }
+
+      const t = 0.5;
+      const bx = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2, by = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2;
+      let tx = 2 * (1 - t) * (cx - x1) + 2 * t * (x2 - cx), ty = 2 * (1 - t) * (cy - y1) + 2 * t * (y2 - cy);
+      const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+      const s = 4.2 + w * 0.85;
+      ctx.beginPath(); ctx.moveTo(bx + tx * s, by + ty * s); ctx.lineTo(bx - tx * s - ty * s * 0.7, by - ty * s + tx * s * 0.7); ctx.lineTo(bx - tx * s + ty * s * 0.7, by - ty * s - tx * s * 0.7); ctx.closePath(); ctx.fill();
+      this._capitalSegs.push({ x1, y1, cx, cy, x2, y2, w, p });
+    }
+    ctx.restore();
+  },
+
+  capitalLineAt(x, y) {
+    let best = null, bd = Infinity;
+    for (const s of this._capitalSegs || []) {
+      let px = s.x1, py = s.y1;
+      for (let i = 1; i <= 16; i++) {
+        const t = i / 16, qx = (1 - t) * (1 - t) * s.x1 + 2 * (1 - t) * t * s.cx + t * t * s.x2, qy = (1 - t) * (1 - t) * s.y1 + 2 * (1 - t) * t * s.cy + t * t * s.y2;
+        const vx = qx - px, vy = qy - py, l2 = vx * vx + vy * vy || 1, u = clamp(((x - px) * vx + (y - py) * vy) / l2, 0, 1);
+        const d = Math.hypot(x - (px + u * vx), y - (py + u * vy));
+        if (d < s.w / 2 + 4 && d < bd) { bd = d; best = s; }
+        px = qx; py = qy;
+      }
+    }
+    return best;
+  },
+
+  capitalTipHtml(p) {
+    const g = App.game, A = g.countries[p.a], B = g.countries[p.b];
+    const fmtB = v => v >= 1 ? `$${v.toFixed(1)}B` : v >= 0.01 ? `$${Math.round(v * 1000)}M` : `$${(v * 1000).toFixed(1)}M`;
+    const parts = [];
+    if (p.loans >= 0.0005) parts.push(`External loans ${fmtB(p.loans)}`);
+    if (p.bonds >= 0.0005) parts.push(`State bonds ${fmtB(p.bonds)}`);
+    const gdpShare = p.v / Math.max(0.1, B.gdp);
+    const rate = B.econ && B.econ.rateAbroad != null ? `${(B.econ.rateAbroad * 100).toFixed(1)}%` : null;
+    return `<b>Capital: ${esc(A.name)} → ${esc(B.name)}</b><br>` +
+      `${esc(A.name)} holds <b>${fmtB(p.v)}</b> of ${esc(B.name)}'s debt (${pct(gdpShare)} of ${esc(B.name)}'s GDP)` +
+      `<br><span class="muted">${parts.join(' · ')}${rate ? ` · rate ${rate}` : ''}</span>`;
   },
 
   // The Trade map mode: Victoria-style curved dashed sea-lanes between trading partners,
@@ -610,10 +730,35 @@ const UI = {
     if (ab) { const html = c && typeof alertBarHtml === 'function' ? alertBarHtml(g, c) : ''; ab.innerHTML = html; ab.classList.toggle('hidden', !html); }
   },
 
+  gradientLegendSpec(mode) {
+    switch (mode) {
+      case 'stability': return { grad: 'linear-gradient(90deg, rgb(200,55,50), rgb(225,185,60) 50%, rgb(70,170,90))', min: '0 (crisis)', mid: '50', max: '100', val: (pr, c) => c ? { t: clamp(c.stability / 100, 0, 1), text: `${esc(c.name)}: ${Math.round(c.stability)}` } : null };
+      case 'sol': return { grad: 'linear-gradient(90deg, rgb(200,55,50), rgb(225,185,60) 50%, rgb(70,170,90))', min: '15 (destitute)', mid: '40', max: '65+', val: pr => { const v = provinceSol(pr); return { t: clamp((v - 15) / 50, 0, 1), text: `${esc(pr.name)}: SoL ${v.toFixed(0)}` }; } };
+      case 'industry': return { grad: 'linear-gradient(90deg, rgb(75,78,92), rgb(240,130,40))', min: '0% (rural)', mid: '20%', max: '40%+', val: pr => { const v = provinceIndustry(pr); return { t: clamp(v / 0.4, 0, 1), text: `${esc(pr.name)}: ${pct(v)} industrial` }; } };
+      case 'relations': return { grad: 'linear-gradient(90deg, rgb(200,55,50), rgb(225,185,60) 50%, rgb(70,170,90))', min: '−100', mid: '0', max: '+100', val: (pr, c, g) => { const me = this.player(); if (!me || !c || c.id === me.id) return me && c ? { t: 0.5, text: `${esc(c.name)}: us` } : null; const r = relation(g, me.id, c.id); return { t: clamp((r + 100) / 200, 0, 1), text: `${esc(c.name)}: ${Math.round(r)}` }; } };
+      case 'ideology': return { grad: 'linear-gradient(90deg, rgb(215,60,60), rgb(138,85,140) 50%, rgb(60,110,220))', min: 'Left', mid: 'Center', max: 'Right', val: (pr, c) => c ? { t: clamp((c.ideo.econ + 1) / 2, 0, 1), text: `${esc(c.name)}: ${ideologyText(c.ideo)}` } : null };
+      case 'capital': return { grad: 'linear-gradient(90deg, rgb(208,72,64), rgb(132,134,140) 50%, rgb(58,172,126))', min: 'Net debtor', mid: 'Balanced', max: 'Net creditor', val: (pr, c, g) => { if (!c) return null; let lent = 0, owed = 0; for (const o of g.countries) { if (!o.alive) continue; if (o.extDebt && o.extDebt[c.id]) lent += o.extDebt[c.id]; if (o.debt && o.debt.foreign && o.debt.foreign[c.id]) lent += o.debt.foreign[c.id]; } for (const k in (c.extDebt || {})) owed += c.extDebt[k] || 0; if (c.debt && c.debt.foreign) for (const k in c.debt.foreign) owed += c.debt.foreign[k] || 0; const net = lent - owed; return { t: clamp(0.5 + net / Math.max(0.1, c.gdp) / 0.5, 0, 1), text: `${esc(c.name)}: ${net >= 0 ? '+' : '−'}$${Math.abs(net).toFixed(1)}B net` }; } };
+      default: return null;
+    }
+  },
+
+  updateLegendHover(pr, c, g) {
+    const hv = $('#lg-hover'), mk = $('#lg-marker');
+    if (!hv || !mk) return;
+    const spec = this.gradientLegendSpec(this.mapMode);
+    if (!spec || !pr) { hv.textContent = ''; mk.style.display = 'none'; return; }
+    const res = spec.val(pr, c, g);
+    if (!res) { hv.textContent = ''; mk.style.display = 'none'; return; }
+    mk.style.display = 'block';
+    mk.style.left = `${(res.t * 100).toFixed(1)}%`;
+    hv.innerHTML = res.text;
+  },
+
   renderMapModes() {
     document.querySelectorAll('#map-modes [data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === this.mapMode));
     const lg = $('#map-legend');
     if (!lg) return;
+    const spec = this.gradientLegendSpec(this.mapMode);
     if (this.mapMode === 'religion' && App.game && App.game.faiths) {
       lg.innerHTML = App.game.faiths.map(f => `<div class="row"><span class="swatch" style="background:rgb(${f.color.join(',')})"></span>${esc(f.name)}</div>`).join('') + '<div class="muted small">Paler where faiths are mixed.</div>';
     } else if (this.mapMode === 'government') {
@@ -627,6 +772,18 @@ const UI = {
       const gi = this.tradeGood == null ? -1 : this.tradeGood;
       lg.innerHTML = `<div class="row"><select id="trade-good" aria-label="Good"><option value="-1">All goods</option>${GOOD_KEYS.map((k, i) => `<option value="${i}" ${i === gi ? 'selected' : ''}>${esc(GOODS[k].name)}</option>`).join('')}</select></div>
         <div class="muted small">Lines join trading partners: thicker means more trade (12-month average, at world prices); the arrow points to the nation that buys more than it sells. Gold lines are ours. Hover a line to see what flows each way and who depends on whom.</div>`;
+    } else if (this.mapMode === 'capital') {
+      const ck = this.capitalKind || 'all';
+      lg.innerHTML = `<div class="row"><select id="capital-kind" aria-label="Capital type"><option value="all" ${ck === 'all' ? 'selected' : ''}>All foreign capital</option><option value="loans" ${ck === 'loans' ? 'selected' : ''}>External loans</option><option value="bonds" ${ck === 'bonds' ? 'selected' : ''}>Foreign-held state bonds</option></select></div>
+        <div class="lg-grad" style="background:${spec.grad}"><span id="lg-marker" class="lg-marker"></span></div>
+        <div class="lg-ticks"><span>${spec.min}</span><span>${spec.mid}</span><span>${spec.max}</span></div>
+        <div id="lg-hover" class="lg-hover"></div>
+        <div class="muted small">Arrows point from lender to borrower (green = loans, violet = bonds, gold = ours). Hover a line for exact holdings.</div>`;
+    } else if (spec) {
+      lg.innerHTML = `<div>${esc(MAP_MODES[this.mapMode].legend)}</div>
+        <div class="lg-grad" style="background:${spec.grad}"><span id="lg-marker" class="lg-marker"></span></div>
+        <div class="lg-ticks"><span>${spec.min}</span><span>${spec.mid}</span><span>${spec.max}</span></div>
+        <div id="lg-hover" class="lg-hover"></div>`;
     } else if (this.mapMode === 'political') {
       lg.innerHTML = '<span class="muted">Click a nation for details · ● capital</span>';
     } else lg.innerHTML = MAP_MODES[this.mapMode].legend;
@@ -750,11 +907,13 @@ const UI = {
     const g = App.game;
     const tip = $('#map-tooltip');
     if (!g) return;
-    if (this.mapMode === 'trade') {
+    if (this.mapMode === 'trade' || this.mapMode === 'capital') {
       const wr = $('#map-wrap').getBoundingClientRect();
-      const s = this.tradeLineAt(e.clientX - wr.left, e.clientY - wr.top);
+      const s = this.mapMode === 'trade'
+        ? this.tradeLineAt(e.clientX - wr.left, e.clientY - wr.top)
+        : this.capitalLineAt(e.clientX - wr.left, e.clientY - wr.top);
       if (s) {
-        tip.innerHTML = this.tradeTipHtml(s.p);
+        tip.innerHTML = this.mapMode === 'trade' ? this.tradeTipHtml(s.p) : this.capitalTipHtml(s.p);
         let x = e.clientX - wr.left + 14, y = e.clientY - wr.top + 14;
         tip.classList.remove('hidden');
         if (x + tip.offsetWidth > wr.width - 8) x = e.clientX - wr.left - tip.offsetWidth - 14;
@@ -764,8 +923,9 @@ const UI = {
       }
     }
     const p = App.renderer.provinceAt(e.clientX, e.clientY);
-    if (p < 0) { tip.classList.add('hidden'); return; }
+    if (p < 0) { this.updateLegendHover(null); tip.classList.add('hidden'); return; }
     const pr = g.world.provinces[p], c = g.countries[pr.owner];
+    this.updateLegendHover(pr, c, g);
     const me = this.player();
     let rel = '';
     if (me && c.id !== me.id) {
