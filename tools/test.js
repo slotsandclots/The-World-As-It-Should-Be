@@ -2065,7 +2065,7 @@ test('pie charts: every chart\'s slices add up to the total it shows', () => {
     }
     return { out, seen };
   })()`);
-  for (const k of ['clout', 'revenue', 'spending', 'output', 'pops', 'jobs', 'trade', 'good']) assert(r.seen[k] > 0, 'no nation showed the ' + k + ' chart');
+  for (const k of ['clout', 'revenue', 'spending', 'cause', 'output', 'pops', 'jobs', 'trade', 'good']) assert(r.seen[k] > 0, 'no nation showed the ' + k + ' chart');
   for (const x of r.out) {
     assert(Math.abs(x.sum - x.total) <= Math.max(1e-9, 1e-6 * Math.abs(x.total)), `${x.k} (nation ${x.c}): slices add up to ${x.sum}, the chart shows ${x.total}`);
     assert(!x.neg && x.named, `${x.k} (nation ${x.c}): every slice is positive and named`);
@@ -2316,7 +2316,7 @@ test('events survive missing actors and aiOptionWeight passes event context', ()
 
 test('interface files stay read-only so the simulation can move to a Web Worker', () => {
   const fs = require('fs'), path = require('path');
-  const files = ['js/ui.js', 'js/ui-views.js', 'js/ui-dialogs.js', 'js/ui-trade.js', 'js/ui-charts.js'];
+  const files = ['js/ui.js', 'js/ui-views.js', 'js/ui-dialogs.js', 'js/ui-trade.js', 'js/ui-charts.js', 'js/outliner.js'];
   const hits = [];
   for (const rel of files) {
     const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
@@ -2331,6 +2331,45 @@ test('interface files stay read-only so the simulation can move to a Web Worker'
     });
   }
   assert(!hits.length, 'UI files mutated simulation state directly:\n' + hits.join('\n'));
+});
+
+test('outliner & explain breakdowns: faction targets match interestTargets exactly and stay read-only', () => {
+  const r = run(`(() => {
+    const g = createGame('explain1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const before = JSON.stringify(g.countries.map(c => ({ f: c.factions, g: c.gdp, t: c.treasury })));
+    let maxDiff = 0, checkedFactions = 0, checkedGoods = 0, checkedPops = 0, secTotal = 0;
+    let badGrowth = false, badPrice = false, badPop = false;
+    for (const c of g.countries) {
+      if (!c.alive) continue;
+      const IT = interestTargets(g, c);
+      for (const f of FACTION_KEYS) {
+        const bd = factionLoyaltyParts(g, c, f);
+        const diff = Math.abs(bd.target - IT.target[f]);
+        if (diff > maxDiff) maxDiff = diff;
+        checkedFactions++;
+      }
+      const gp = growthParts(g, c);
+      if (!isFinite(gp.trendAnnual) || !isFinite(gp.avgAnnual) || !gp.parts.length) badGrowth = true;
+      for (const gk of GOOD_KEYS) {
+        const pp = priceParts(g, c, gk);
+        if (!pp || !isFinite(pp.localRatio) || !isFinite(pp.fulfill)) badPrice = true;
+        checkedGoods++;
+      }
+      for (const t of POP_KEYS) {
+        const np = popNeedsParts(g, c, t);
+        if (!np || !isFinite(np.sol) || !isFinite(np.afford.basic)) badPop = true;
+        checkedPops++;
+      }
+      secTotal += outlinerSections(g, c).length;
+    }
+    const after = JSON.stringify(g.countries.map(c => ({ f: c.factions, g: c.gdp, t: c.treasury })));
+    return { maxDiff, checkedFactions, checkedGoods, checkedPops, secTotal, badGrowth, badPrice, badPop, unchanged: before === after };
+  })()`);
+  assert(r.maxDiff < 1e-6, 'factionLoyaltyParts drifted from interestTargets by ' + r.maxDiff);
+  assert(!r.badGrowth && !r.badPrice && !r.badPop, 'breakdown returned NaN/empty: ' + JSON.stringify(r));
+  assert(r.checkedFactions > 0 && r.checkedGoods > 0 && r.checkedPops > 0 && r.secTotal > 0, 'not enough items checked: ' + JSON.stringify(r));
+  assert(r.unchanged, 'outliner/breakdown helpers mutated game state');
 });
 
 test('the campaign can be completed', () => {
