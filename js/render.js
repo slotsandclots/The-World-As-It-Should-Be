@@ -22,6 +22,7 @@ const MAP_MODES = {
   ideology: { name: 'Public Opinion', legend: 'Red = left, blue = right; darker = authoritarian' },
   terrain: { name: 'Terrain', legend: 'Lowlands green, highlands brown, peaks white', tile: true },
   resources: { name: 'Resources', legend: 'Each province\'s richest resource', province: p => resourceColor(p), key: true },
+  unrest: { name: 'Unrest', legend: 'Unrest by province: green = calm, red = restless. Each nation\'s unrest, raised where its causes are (poverty, conquest, slums, minorities, separatists)', province: (p, game) => rampRgb(100 - provinceUnrest(game, p) * 1.4) },
   sol: { name: 'Living Standard', legend: 'Standard of living by province: red = destitute, green = prosperous', province: p => rampRgb((provinceSol(p) - 15) / 50 * 100) },
   blocs: { name: 'Blocs', legend: '', blocMode: true },
   admin: { name: 'Administration', legend: 'Gold = special economic zone · teal = autonomous · brown = colonial · orange = non-core · stripes of color = federal states', province: (p, game) => adminColor(p, game) },

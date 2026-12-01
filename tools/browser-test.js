@@ -161,6 +161,17 @@ const { chromium } = require('playwright');
   });
   await drain();
   for (const t of ['leader', 'politics', 'military', 'world', 'research']) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
+  // The record of a war: the player at war shows its dead, the casualty chart and the latest battles.
+  await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], n = getNeighbors(g, c.id).find(id => !atWarWith(g, c.id, id));
+    if (n == null) return;
+    g.truces = {}; const w = declareWar(g, c.id, n);
+    for (let i = 0; i < 4; i++) fightFronts(g, w), warToll(g, w), g.month++;
+    g.month -= 4;
+  });
+  await page.click('#tabs [data-tab="military"]'); await drain();
+  const warText = await page.$eval('#tab-body', el => el.textContent);
+  if (!/Our dead/.test(warText) || !/Battles\s*\d+ fought/.test(warText)) errors.push('The war card should show the dead and the battles fought: ' + warText.slice(0, 200));
   await page.click('#tabs [data-tab="politics"]');
   if (!(await page.$('#tab-body .pie[data-pie="clout"]'))) errors.push('The Politics tab should show interest groups by clout');
   await page.hover('[data-tip="revanchism"]');

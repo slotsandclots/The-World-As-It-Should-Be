@@ -133,6 +133,46 @@ test('peace terms transfer provinces and set up reparations', () => {
   assert(r.reps === 1, 'no reparations scheduled');
 });
 
+test('every war keeps a record of its battles and its dead, remembered after the peace', () => {
+  const r = run(`(() => { const g = createGame('battles', { size: 'small' }); setPlayer(g, 0); g.truces = {};
+    const n = getNeighbors(g, 0)[0]; const w = declareWar(g, 0, n);
+    for (let i = 0; i < 24 && g.wars.includes(w); i++) { tick(g); g.pending.length = 0; }
+    const B = w.battles || [], L = w.lost || { A: 0, B: 0 }, dead = Object.values(w.dead).reduce((s, x) => s + x, 0);
+    const out = { n: B.length, fought: (w.fought.A + w.fought.B), lost: L.A + L.B, dead, toll: (w.toll || []).length,
+      ok: B.every(b => g.world.provinces[b.p] && g.countries[b.at] && g.countries[b.df] && b.deadA >= 0 && b.deadD >= 0 && typeof b.win === 'boolean'),
+      last: w.toll && w.toll.length ? w.toll[w.toll.length - 1] : null };
+    if (g.wars.includes(w)) endWar(g, w, 'peace');
+    const past = (g.pastWars || []).find(x => x.id === w.id);
+    out.past = !!past && past.lost.A + past.lost.B === Math.round(L.A) + Math.round(L.B);
+    out.news = g.log.slice(-40).some(l => /soldiers fell in [0-9]+ battles/.test(l.text || l.t || l.msg || JSON.stringify(l)));
+    const g2 = deserializeGame(serializeGame(g));
+    out.saved = (g2.pastWars || []).some(x => x.id === w.id);
+    return out; })()`);
+  assert(r.n > 0 && r.fought >= r.n, 'no battles recorded: ' + JSON.stringify(r));
+  assert(r.ok, 'a battle record is malformed');
+  assert(Math.abs(r.lost - r.dead) < 1 + r.dead * 1e-6, 'the toll by side does not add up to the dead: ' + r.lost + ' vs ' + r.dead);
+  assert(r.toll >= 2 && r.last[1] + r.last[2] > 0, 'no monthly toll');
+  assert(r.past, 'the ended war is not remembered');
+  assert(r.news || r.lost < 50, 'the end of the war does not count its dead in the news: ' + r.lost);
+  assert(r.saved, 'the record of past wars is not saved');
+});
+
+test('unrest per province adds up to the nation and lies where its causes are', () => {
+  const r = run(`(() => { const g = createGame('unrest', { size: 'small' }); setPlayer(g, 0);
+    for (let i = 0; i < 60; i++) { tick(g); g.pending.length = 0; }
+    const out = [];
+    for (const c of g.countries.filter(x => x.alive)) {
+      const ps = g.world.provinces.filter(p => p.owner === c.id), tot = ps.reduce((s, p) => s + p.pop, 0);
+      const mean = ps.reduce((s, p) => s + p.pop * (p.unrestRel == null ? 1 : p.unrestRel), 0) / tot;
+      out.push({ mean, ok: ps.every(p => p.unrestRel >= 0 && provinceUnrest(g, p) >= 0 && provinceUnrest(g, p) <= 100) });
+    }
+    const g2 = deserializeGame(serializeGame(g));
+    const same = g.world.provinces.every((p, i) => Math.abs((p.unrestRel || 1) - (g2.world.provinces[i].unrestRel || 1)) < 1e-3);
+    return { out, same }; })()`);
+  assert(r.out.every(x => Math.abs(x.mean - 1) < 1e-6 && x.ok), 'province unrest does not add up: ' + JSON.stringify(r.out.slice(0, 3)));
+  assert(r.same, 'province unrest is not saved');
+});
+
 test('conquest raises infamy, occupies land and integrates it over 20 years', () => {
   const r = run(`(() => { const g = createGame('inf', { size: 'small' }); setPlayer(g, 0); g.truces = {};
     const n = getNeighbors(g, 0)[0]; declareWar(g, 0, n);
