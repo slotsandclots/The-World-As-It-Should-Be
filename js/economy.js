@@ -941,6 +941,13 @@ function setQueuedProvince(game, id, provId) {
   return true;
 }
 
+function setAutoInvest(game, on) {
+  const c = game && game.countries[game.player];
+  if (!c || !c.econ) return false;
+  c.econ.autoInvest = on == null ? !c.econ.autoInvest : !!on;
+  return c.econ.autoInvest;
+}
+
 function cancelQueued(game, id) {
   const c = game.countries[game.player], Q = ensureQueue(c), i = Q.findIndex(q => q.id === +id);
   if (i < 0) return { ok: false, msg: 'No such order.' };

@@ -2196,6 +2196,143 @@ test('the AI\'s upheavals strike where their causes are: graft and a free press,
   assert(r.many > 1.5 * r.few, 'a nation with every cause has more upheavals: ' + JSON.stringify(r));
 });
 
+test('save/load preserves mid-month credit, harvests, sticky wages, clout, trade flows, and shared characters', () => {
+  const r = run(`(() => {
+    const g = createGame('save-midmonth', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    for (let m = 0; m < 18; m++) { tick(g); g.pending.length = 0; }
+    // Advance one weekly step into the next month so g.week === 1.
+    stepGame(g);
+    const c = g.countries[0];
+    ensureMovements(c);
+    // Share an IG leader with a radical movement, as tickMovements does when radicalizing.
+    c.igLeaders.workers.stance = 'radical';
+    c.movements.labor.leader = c.igLeaders.workers;
+    const p0 = c._provs.find(p => p.buildings.length > 0) || c._provs[0];
+    p0.harvest = { loss: 0.25, months: 8, cause: 'drought' };
+    const clout0 = interestClout(c).workers;
+    const wb0 = p0.buildings[0] ? p0.buildings[0].wb : null;
+    const g2 = deserializeGame(serializeGame(g));
+    const c2 = g2.countries[0];
+    const p2 = g2.world.provinces[p0.id];
+    const clout2 = interestClout(c2).workers;
+    const chars = allCharacters(c2);
+    const uniqueIds = new Set(chars.map(x => x.id)).size === chars.length;
+    const sharedLeader = c2.movements.labor.leader === c2.igLeaders.workers;
+    const flowsNow = Object.keys(flowTable(g2)).length;
+    // Step through the remaining weeks of the month: ownerProfit must stay intact (no fake default spike).
+    stepGame(g2);
+    return {
+      week: g2.week, provs: c2._provs.length, cloutDiff: Math.abs(clout2 - clout0),
+      harvest: p2.harvest, wb2: p2.buildings[0] ? p2.buildings[0].wb : null, wb0,
+      uniqueIds, sharedLeader, flowsNow, dsr: c2.econ.dsr, defaults: c2.econ.defaults,
+    };
+  })()`);
+  assert(r.provs > 0, '_provs restored on load');
+  assert(r.cloutDiff < 1e-4, 'interestClout matches pre-save value on load: ' + r.cloutDiff);
+  assert(r.harvest && r.harvest.months === 8 && r.harvest.cause === 'drought', 'active bad harvest preserved across save/load');
+  assert(r.wb0 == null || Math.abs(r.wb2 - r.wb0) < 1e-3, 'sticky-wage building state preserved across save/load');
+  assert(r.uniqueIds && r.sharedLeader, 'shared character references deduplicated after JSON.parse');
+  assert(r.flowsNow > 0, 'bilateral trade flows seeded immediately on load');
+  assert(r.dsr < 5 && r.defaults < 0.015, 'mid-month weekly step after load does not trigger fake credit defaults: ' + JSON.stringify(r));
+});
+
+test('pieRevenue slices match total even when state enterprises run a loss', () => {
+  const r = run(`(() => {
+    const g = createGame('pie-loss', { size: 'small', countries: 6 });
+    tick(g);
+    const c = g.countries[0];
+    c.econ.stateProfit = -5;
+    c.budget = projectBudget(c);
+    const d = pieRevenue(g, c);
+    const sum = d.slices.reduce((a, s) => a + s.value, 0);
+    return { total: d.total, sum, neg: c.budget.stateProfit < 0 };
+  })()`);
+  assert(r.neg, 'stateProfit is negative');
+  assert(Math.abs(r.sum - r.total) < 1e-6, `pieRevenue slices (${r.sum}) must add up to total (${r.total})`);
+});
+
+test('negotiatePeace and performDiplo respect peace refusal cooldown without charging PC', () => {
+  const r = run(`(() => {
+    const g = createGame('peace-cd', { size: 'small', countries: 6 });
+    setPlayer(g, 0);
+    tick(g);
+    const c = g.countries[0], nb = getNeighbors(g, 0)[0] != null ? getNeighbors(g, 0)[0] : 1;
+    const war = declareWar(g, 0, nb);
+    c.pc = 50;
+    war.lastPlayerOffer = g.month - 2;
+    const r1 = negotiatePeace(g, war.id, {});
+    const pcAfterModal = c.pc;
+    const r2 = performDiplo(g, 'peace', nb);
+    const pcAfterDiplo = c.pc;
+    war.lastPlayerOffer = g.month - 7;
+    const r3 = negotiatePeace(g, war.id, { provinces: 3, reparations: true, subjugate: true });
+    return { ok1: r1.ok, pcAfterModal, ok2: r2.ok, pcAfterDiplo, pcAfterValid: c.pc, msg1: r1.msg };
+  })()`);
+  assert(!r.ok1 && r.pcAfterModal === 50, 'negotiatePeace does not charge PC while on cooldown: ' + JSON.stringify(r));
+  assert(!r.ok2 && r.pcAfterDiplo === 50, 'performDiplo peace does not charge PC while on cooldown: ' + JSON.stringify(r));
+  assert(r.pcAfterValid === 40, 'negotiatePeace charges 10 PC once cooldown expires: ' + r.pcAfterValid);
+});
+
+test('setResearch removes queued tech from R.queue and recordHistory keeps monthly tradeBalance', () => {
+  const r = run(`(() => {
+    const g = createGame('res-tb', { size: 'small', countries: 6 });
+    setPlayer(g, 0);
+    const c = g.countries[0], R = ensureResearch(c);
+    R.current = null; R.queue = [];
+    const tid = TECH_KEYS.find(id => techAvailable(c, id));
+    queueResearch(g, tid);
+    const inBefore = R.queue.includes(tid);
+    setResearch(g, tid);
+    const inAfter = R.queue.includes(tid);
+    for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+    return { inBefore, inAfter, current: R.current === tid, tbLen: (c.hist.tradeBalance || []).length };
+  })()`);
+  assert(r.inBefore && !r.inAfter && r.current, 'starting a queued tech removes it from R.queue');
+  assert(r.tbLen === 3, 'recordHistory keeps monthly tradeBalance: ' + r.tbLen);
+});
+
+test('events survive missing actors and aiOptionWeight passes event context', () => {
+  const r = run(`(() => {
+    const g = createGame('ev-safe', { size: 'small', countries: 6 });
+    setPlayer(g, 0);
+    tick(g);
+    const c = g.countries[0];
+    c.heir = null;
+    eventById('ministerScandal').options[0].run(g, c, { min: -999 });
+    eventById('generalUltimatum').options[0].run(g, c, { gen: -999 });
+    eventById('manifesto').options[0].run(g, c, { dis: -999 });
+    eventById('heirTrouble').options[1].run(g, c, {});
+    g.countries[1].alive = false;
+    eventById('summit').options[0].run(g, c, { other: 1 });
+    eventById('summit').options[1].run(g, c, { other: 1 });
+    const dummy = { options: [] };
+    const wOk = aiOptionWeight(g, c, dummy, { cond: (_g, _c, cx) => cx.tag === 'yes' }, 0, { tag: 'yes' });
+    const wNo = aiOptionWeight(g, c, dummy, { cond: (_g, _c, cx) => cx.tag === 'yes' }, 0, { tag: 'no' });
+    return { wOk, wNo };
+  })()`);
+  assert(r.wOk > 0 && r.wNo === 0, 'aiOptionWeight forwards ctx to option cond: ' + JSON.stringify(r));
+});
+
+test('interface files stay read-only so the simulation can move to a Web Worker', () => {
+  const fs = require('fs'), path = require('path');
+  const files = ['js/ui.js', 'js/ui-views.js', 'js/ui-dialogs.js', 'js/ui-trade.js', 'js/ui-charts.js'];
+  const hits = [];
+  for (const rel of files) {
+    const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+    src.split('\n').forEach((line, idx) => {
+      const clean = line.replace(/\/\/.*$/, '');
+      if (/\b(g|g2|game|App\.game|c|cs|pr)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+        || /\b(g|g2|game|App\.game|c|cs)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+        || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs)\b/.test(clean)
+        || /\bsetFlag\s*\(/.test(clean)) {
+        hits.push(`${rel}:${idx + 1}: ${line.trim()}`);
+      }
+    });
+  }
+  assert(!hits.length, 'UI files mutated simulation state directly:\n' + hits.join('\n'));
+});
+
 test('the campaign can be completed', () => {
   const r = run(`(() => {
     const g = startCampaign(); const c = g.countries[g.player]; const cs = g.campaign;

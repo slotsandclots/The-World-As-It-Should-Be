@@ -4,18 +4,6 @@
 // the bilateral flows (tradeflows.js) and the helpers in tradeview.js, and changes nothing.
 
 Object.assign(UI, {
-  // The game keeps no history of the trade balance, so the screen samples it each month while the
-  // game is open (not saved: a loaded game starts a fresh line). See ROADMAP, Known gaps.
-  sampleTrade(g) {
-    const c = g && g.countries[g.player];
-    if (!c || !c.econ) return;
-    const S = this._tradeSeries && this._tradeSeries.game === g ? this._tradeSeries : (this._tradeSeries = { game: g, pts: [] });
-    const last = S.pts[S.pts.length - 1];
-    if (last && last[0] === g.month) { last[1] = c.econ.tradeBalance; return; }
-    S.pts.push([g.month, c.econ.tradeBalance]);
-    if (S.pts.length > 240) S.pts.shift();
-  },
-
   viewTrade(c, g) {
     const E = c.econ, T = tradeOf(g, c.id), fmtV = v => fmtMoney(v);
     let h = `<div class="card small"><p>Everything we buy and sell abroad, in one place. Flows are 12-month averages at world prices; what a nation cannot get from its own bloc comes from the world market, shared out by each exporter's share of world sales.</p>
@@ -58,8 +46,9 @@ Object.assign(UI, {
         <p class="small muted">Click another good in the table to change it.</p></div>`;
     }
 
-    const S = this._tradeSeries && this._tradeSeries.game === g ? this._tradeSeries.pts : [];
-    h += `<div class="card"><h3>Trade balance over time</h3>${lineChart([{ pts: S, color: '#5b8cff', label: 'Trade balance (per month)' }], { zero: true, fmt: v => fmtMoney(v) })}<p class="small muted">Exports minus imports at world prices. The game does not keep a history of this, so the line starts when this game was opened.</p></div>`;
+    const tb = c.hist && c.hist.tradeBalance;
+    const S = tb && tb.length ? tb.map((v, i) => [g.month - (tb.length - 1 - i), v]) : [[g.month, E.tradeBalance || 0]];
+    h += `<div class="card"><h3>Trade balance over time</h3>${lineChart([{ pts: S, color: '#5b8cff', label: 'Trade balance (per month)' }], { zero: true, fmt: v => fmtMoney(v) })}<p class="small muted">Exports minus imports at world prices, over the last twenty years.</p></div>`;
     return h;
   },
 });

@@ -30,7 +30,7 @@ function pieRevenue(game, c) {
   if (!c.budget) return null;
   const B = projectBudget(c);
   const rows = [['taxes', 'Taxes on incomes', B.taxes, 'The tax rate on pop incomes, less corruption and what the regions keep.'], ['tariffs', 'Tariffs', B.tariffs, 'The tariff on imports.'], ['stateProfit', 'State enterprises', B.stateProfit, 'Profits of the buildings the state owns.'], ['uiContrib', 'Unemployment insurance', B.uiContrib || 0, 'Contributions to the unemployment fund.']];
-  return pieOf('Revenue', 'money', rows.map(([key, label, v, detail]) => ({ key, label, value: annualize(v || 0), detail })), annualize((B.revenue || 0) + (B.uiContrib || 0)));
+  return pieOf('Revenue', 'money', rows.map(([key, label, v, detail]) => ({ key, label, value: annualize(v || 0), detail })));
 }
 
 // ... and where does it go? Spending by line, unemployment benefits and interest.

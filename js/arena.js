@@ -18,8 +18,8 @@ const AI_EVENTS = ['strike', 'generals', 'opposition', 'border', 'spy', 'plot', 
 const AI_EVENT_CHANCE = 0.08; // per month, as for the player
 
 // How attractive an option is to an AI government.
-function aiOptionWeight(game, c, ev, o, i) {
-  if (o.cond && !o.cond(game, c, {})) return 0;
+function aiOptionWeight(game, c, ev, o, i, ctx) {
+  if (o.cond && !o.cond(game, c, ctx || {})) return 0;
   if (o.ai) return Math.max(0, o.ai(game, c));
   const fx = o.fx || {}, base = GOVS[c.gov].base;
   let w = 1 + (fx.legitimacy || 0) * 0.04 + (fx.stability || 0) * 0.05 + (fx.approval || 0) * 0.03 - (fx.unrest || 0) * 0.04;
@@ -47,7 +47,7 @@ function resolveEventFor(game, c, ev, optIndex, ctx) {
 function aiCrisis(game, c, ev, ctx) {
   // Who the event is about (a minister, a general, a neighbor), as for the player (presentEvent).
   if (ev.setup && !(ctx && ctx._setup)) ctx = Object.assign({}, ev.setup(game, c, ctx || {}), ctx || {}, { _setup: true });
-  const opts = ev.options.map((o, i) => ({ o, i, w: aiOptionWeight(game, c, ev, o, i) })).filter(x => x.w > 0);
+  const opts = ev.options.map((o, i) => ({ o, i, w: aiOptionWeight(game, c, ev, o, i, ctx) })).filter(x => x.w > 0);
   if (!opts.length) return;
   resolveEventFor(game, c, ev, game.rng.weighted(opts, x => x.w).i, ctx);
 }

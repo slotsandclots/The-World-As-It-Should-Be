@@ -187,7 +187,7 @@ function tipHtml(key) {
     case 'pc': {
       const parts = pcParts(c);
       return title('Political capital', Math.floor(c.pc)) + tipParts(parts) +
-        `<div class="tt-row tt-sum"><span>Per month</span><span class="good">+${pcIncome(c).toFixed(2)}</span></div><div class="tt-note">Spent on actions, appointments and concessions. Capped at 100.</div>`;
+        `<div class="tt-row tt-sum"><span>Per month</span><span class="good">+${pcIncome(c).toFixed(2)}</span></div><div class="tt-note">Spent on domestic, diplomatic and bloc actions. Capped at 100.</div>`;
     }
     case 'treasury': {
       const B = c.budget;
@@ -198,12 +198,12 @@ function tipHtml(key) {
       if (Math.abs(B.tariffs) > 1e-4) h += money('Tariffs', B.tariffs);
       if (Math.abs(B.stateProfit) > 1e-4) h += money('State enterprises', B.stateProfit);
       const gN = c.gdpNom || c.gdp;
-      h += money(`Running the state (${ADMIN_COST}% of GDP)`, -gN * ADMIN_COST / 1200);
+      h += money(`Running the state (${ADMIN_COST}% of GDP)`, -monthlyOf(gN * ADMIN_COST / 100));
       const NAMES = { military: 'Military', welfare: 'Welfare and pensions', health: 'Healthcare', education: 'Education', police: 'Police', infrastructure: 'Infrastructure', investment: 'State investment' };
-      for (const k of SPEND_KEYS) if (c.policy[k] > 0) h += money(`${NAMES[k]} (${c.policy[k]}% of GDP)`, -gN * c.policy[k] / 1200);
+      for (const k of SPEND_KEYS) if (c.policy[k] > 0) h += money(`${NAMES[k]} (${c.policy[k]}% of GDP)`, -monthlyOf(gN * c.policy[k] / 100));
       if (B.interest > 0) h += money(`Interest to bondholders (${((c.debt ? c.debt.yield : c.econ.rate || 0) * 100).toFixed(1)}%)`, -B.interest);
       if (B.payFrac < 0.999) h += `<div class="tt-note bad">Lenders won't fund the deficit: only ${pct(B.payFrac)} of spending is being paid.</div>`;
-      if (c.econ.printed > 0) h += money('Printed money covering the deficit', c.econ.printed);
+      if (c.econ.printed > 0) h += money('Printed money covering the deficit', c.econ.printed / (c.econ.moneyStep || 1));
       h += `<div class="tt-row tt-sum"><span>Balance</span><span class="${B.net >= 0 ? 'good' : 'bad'}">${B.net >= 0 ? '+' : '−'}${fmtMoney(Math.abs(B.net)).replace('−', '')}</span></div>`;
       const debt = Math.max(0, -c.treasury) / Math.max(1e-6, c.gdpNom || c.gdp);
       if (debt > 0) h += `<div class="tt-note">Debt is ${pct(debt)} of GDP, held by ${debtHolders(g, c).slice(0, 3).map(r => r[0].toLowerCase()).join(', ')}. Lenders demand more as it grows; above 150% the state defaults.</div>`;
@@ -271,10 +271,7 @@ const UI = {
       const el = e.target;
       if (el.dataset.bloctariff) { setBlocTariff(App.game, +el.dataset.bloctariff, parseFloat(el.value)); const lb = $('#bt-' + el.dataset.bloctariff); if (lb) lb.textContent = pct(+el.value); return; }
       if (!el.dataset.policy) return;
-      const c = this.player();
-      if (!c) return;
-      c.policy[el.dataset.policy] = parseFloat(el.value);
-      this.updatePolicyLabels();
+      if (setPolicy(App.game, el.dataset.policy, parseFloat(el.value))) this.updatePolicyLabels();
     });
     body.addEventListener('change', e => {
       const el = e.target;
@@ -542,7 +539,6 @@ const UI = {
 
   refresh() {
     this.renderTopbar();
-    if (this.sampleTrade) this.sampleTrade(App.game);
     if (this.refreshTip) this.refreshTip();
     if (!this.dragging) this.renderTab();
     this.renderMapModes();
@@ -651,7 +647,7 @@ const UI = {
     body.scrollTop = st;
     this.renderTopbar();
     const g2 = App.game;
-    if (g2 && g2.campaign && !this.choosing && !g2.campaign.tabsSeen.includes(this.tab)) g2.campaign.tabsSeen.push(this.tab);
+    if (g2 && g2.campaign && !this.choosing) campaignSeeTab(g2, this.tab);
     if (g2 && g2.campaign) setTimeout(() => this.campaignCheck(), 0);
   },
 
@@ -690,21 +686,21 @@ const UI = {
       case 'currencyrun': this.currencyRunDialog(); return;
       case 'debtcrisis': this.debtCrisisDialog(); return;
       case 'paycrisis': this.payCrisisDialog(); return;
-      case 'monetize': { const c = this.player(); c.policy.monetize = !c.policy.monetize; this.renderTab(); return; }
+      case 'monetize': setMonetize(g); this.renderTab(); return;
       case 'pieslice': this.pickPieSlice(ds.chart, ds.k); return;
       case 'tradegood':
       case 'piegood': this.pieGood = this.pieGood === +ds.gi ? null : +ds.gi; this.renderTab(); return;
       case 'lawact': { const r = lawAction(g, ds.a); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'ledger': this.ledger = Object.assign(this.ledger || {}, { [ds.k]: ds.v }); this.renderTab(); return;
       case 'newsmine': this.newsMine = !this.newsMine; this.renderTab(); return;
-      case 'policyreset': { const c = this.player(), R = this._policyRef; if (c && R && R.g === g && R.id === c.id) { Object.assign(c.policy, R.policy); this.renderTab(); } return; }
+      case 'policyreset': { const c = this.player(), R = this._policyRef; if (c && R && R.g === g && R.id === c.id) { resetPolicy(g, R.policy); this.renderTab(); } return; }
       case 'paper': this.paperIdx = Math.max(0, (this.paperIdx || 0) + (+ds.d)); this.renderTab(); return;
       case 'yearpaper': this.openYearPaper(+ds.m, false); return;
       case 'dom': { const r = performDomestic(g, ds.id); this.track('dom:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'regime': this.showRegimeModal(); return;
       case 'appoint': this.showAppointModal(ds.post); return;
       case 'move': { const r = movementAction(g, ds.k, ds.a); this.track('move:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
-      case 'researchauto': { const R = ensureResearch(this.player()); R.auto = !R.auto; this.renderTab(); return; }
+      case 'researchauto': setAutoResearch(g); this.renderTab(); return;
       case 'queueresearch': { const r = queueResearch(g, ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); this.renderTab(); return; }
       case 'unqueueresearch': { const r = unqueueResearch(g, ds.id); this.toast(r.msg, 'info'); this.renderTab(); return; }
       case 'research': { const r = setResearch(g, ds.id); this.track('research:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
@@ -717,7 +713,7 @@ const UI = {
       case 'qcancel': { const r = cancelQueued(g, ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); this.renderTab(); return; }
       case 'pcancel': { const r = cancelProject(g, ds.i); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'build': { const r = orderBuilding(g, ds.t); this.track('build:' + ds.t, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
-      case 'autoinvest': { const c = this.player(); c.econ.autoInvest = !c.econ.autoInvest; this.renderTab(); return; }
+      case 'autoinvest': setAutoInvest(g); this.renderTab(); return;
       case 'empire': { const r = performEmpire(g, ds.id, +ds.target); this.track('empire:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'release': this.showReleaseModal(+ds.core); return;
       case 'coalition': { const r = coalitionAction(g, ds.p, ds.a); this.track('coalition:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
@@ -857,11 +853,10 @@ const UI = {
   processPending() {
     const g = App.game;
     if (!g || this.modalOpen()) return;
-    const rest = [];
-    for (const it of g.pending) { if (it.type === 'toast') this.toast(it.text, it.kind); else rest.push(it); }
-    g.pending = rest;
-    if (!rest.length) { this.yearEdition(); return; }
-    this.showPending(g.pending.shift());
+    const { toasts, next } = takePending(g);
+    for (const t of toasts) this.toast(t.text, t.kind);
+    if (!next) { this.yearEdition(); return; }
+    this.showPending(next);
   },
 
   // On the first of January, once the month's other news is dealt with: the newspaper's

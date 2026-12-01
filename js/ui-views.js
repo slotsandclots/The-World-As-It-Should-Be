@@ -70,8 +70,8 @@ Object.assign(UI, {
         <div class="kv"><span>Private debt</span><span>${pct(lev)} of GDP</span></div>
         <div class="kv" title="Debt service as a share of owners' profits. Above 40%, firms start to default."><span>Debt burden</span><span class="${E.dsr > 0.4 ? 'bad' : E.dsr > 0.3 ? 'warn' : ''}">${pct(E.dsr)} of profits</span></div>
         <div class="kv" title="Bank capital as a share of loans. Below 4%, a banking crisis breaks out."><span>Bank capital</span><span class="${capR < 0.05 ? 'bad' : ''}">${pct(capR, 1)}</span></div>
-        <div class="kv"><span>New lending</span><span>${pct(E.lending / Math.max(1, E.gdpRealM || E.gdpM), 1)} of output</span></div>
-        <div class="kv"><span>Defaults</span><span class="${E.defaults > 0.003 ? 'bad' : ''}">${pct(E.defaults * 12, 1)} a year</span></div>
+        <div class="kv"><span>New lending</span><span>${pct((E.lending / (E.moneyStep || 1)) / Math.max(1, E.gdpRealM || E.gdpM), 1)} of output</span></div>
+        <div class="kv"><span>Defaults</span><span class="${E.defaults > 0.003 ? 'bad' : ''}">${pct(yearlyOf(E.defaults), 1)} a year</span></div>
       </div>`;
     // 4c: sticky wages and unemployment insurance.
     let nb = 0, sq = 0;
@@ -94,6 +94,7 @@ Object.assign(UI, {
   paymentsHtml(c, g) {
     const E = c.econ;
     if (E.reserves == null) return '';
+    const pStep = (typeof SYSTEMS !== 'undefined' && (SYSTEMS.find(s => s.id === 'payments') || {}).every) || 1;
     const months = Math.max(0, E.reserves) / Math.max(1e-6, E.avgBill || 0);
     const P = foreignPositions(g, c);
     const list = arr => arr.slice(0, 3).map(([n, v]) => `${esc(n)} ${fmtMoney(v)}`).join(', ');
@@ -105,15 +106,15 @@ Object.assign(UI, {
         <div class="kv"><span>Owed abroad</span><span>${fmtMoney(extDebtOf(c))} (${pct(extDebtOf(c) / Math.max(0.01, c.gdp))} of GDP)</span></div>
         ${c.debt && c.debt.foreign && Object.keys(c.debt.foreign).length ? `<div class="kv" title="State bonds bought by lenders abroad. They paid for them in foreign currency, and their interest and repayments are paid out of our reserves."><span>State bonds held abroad</span><span>${fmtMoney(Object.values(c.debt.foreign).reduce((a, v) => a + v, 0))}</span></div>` : ''}
         <div class="kv"><span>Lent abroad</span><span>${fmtMoney(extAssetsOf(g, c))}</span></div>
-        <div class="kv" title="${extRateParts(g, c).filter(p => p[1] > 0).map(([n, v]) => `${n}: ${(v * 100).toFixed(1)}%`).join(' · ')}. Borrowing falls as the rate rises."><span>Interest paid abroad</span><span>${fmtMoney(E.interestOut || 0)}/mo at ${(extRate(c, g) * 100).toFixed(1)}%</span></div>
+        <div class="kv" title="${extRateParts(g, c).filter(p => p[1] > 0).map(([n, v]) => `${n}: ${(v * 100).toFixed(1)}%`).join(' · ')}. Borrowing falls as the rate rises."><span>Interest paid abroad</span><span>${fmtMoney((E.interestOut || 0) / pStep)}/mo at ${(extRate(c, g) * 100).toFixed(1)}%</span></div>
         <div class="kv" title="Banks lend part of the reserves we have to spare abroad, as far as their capital allows. If a borrower defaults, our banks lose capital."><span>Our banks' loans abroad</span><span>${fmtMoney(E.bankAbroad || 0)}</span></div>
-        <div class="kv"><span>Borrowed this month</span><span>${fmtMoney(E.borrowed || 0)}</span></div>
-        ${c.extDefaulted != null && g.month - c.extDefaulted < PAY.DEFAULT_MEMORY ? `<div class="kv" title="Lenders abroad remember a default for five years."><span>Credit abroad</span><span class="bad">None for ${Math.ceil((PAY.DEFAULT_MEMORY - (g.month - c.extDefaulted)) / 12)} more year(s): we defaulted</span></div>` : ''}
+        <div class="kv"><span>Borrowed abroad</span><span>${fmtMoney((E.borrowed || 0) / pStep)}/mo</span></div>
+        ${c.extDefaulted != null && g.month - c.extDefaulted < PAY.DEFAULT_MEMORY ? `<div class="kv" title="Lenders abroad remember a default for five years."><span>Credit abroad</span><span class="bad">None for ${Math.ceil(monthlyOf(PAY.DEFAULT_MEMORY - (g.month - c.extDefaulted)))} more year(s): we defaulted</span></div>` : ''}
         <div class="kv" title="${onGold(c) ? 'On the gold standard the currency is held at its parity. Deficits are paid in gold, so the money supply shrinks and prices fall instead of the currency.' : 'A floating currency: it falls as reserves run short: imports cost more at home and exporters earn more at home.'}"><span>Exchange rate</span><span class="${(E.fx || 1) < 0.9 ? 'warn' : ''}">${this.slideSpan('fx', E.fx || 1, v => v.toFixed(2) + '×')} real, ${onGold(c) ? `gold parity ${(E.parity || 1).toFixed(2)}` : 'floating'}</span></div>
-        ${onGold(c) ? `<div class="kv" title="Speculators attack the parity when reserves fall below ${pct(-PAY.ATTACK_AT)} of GDP."><span>Gold flow</span><span class="${(E.goldFlow || 0) < 0 ? 'warn' : ''}">${fmtSigned((E.goldFlow || 0) * 1200)}% of money a year</span></div>` : ''}
+        ${onGold(c) ? `<div class="kv" title="Speculators attack the parity when reserves fall below ${pct(-PAY.ATTACK_AT)} of GDP."><span>Gold flow</span><span class="${(E.goldFlow || 0) < 0 ? 'warn' : ''}">${fmtSigned(yearlyOf((E.goldFlow || 0) / pStep) * 100)}% of money a year</span></div>` : ''}
       </div>
       ${P.owe.length ? `<div class="small">We owe: ${list(P.owe)}</div>` : ''}${P.owed.length ? `<div class="small">Owe us: ${list(P.owed)}</div>` : ''}
-      ${E.attack ? `<div class="alert bad small"><b>Run on the currency</b> for ${g.month - E.attack.since} month(s): owners are sending ${fmtMoney(E.attack.flight)} a month abroad and interest rates carry a ${pct(PAY.DEFEND_PREMIUM)} premium to defend the parity. The attack ends when reserves are back above ${pct(PAY.ATTACK_OVER)} of GDP, or once they have risen four months running. ${E.attack.defend != null ? ` In ${gameDate(g, E.attack.defend)} we vowed to defend the parity.` : ''} <button data-act="currencyrun" style="margin-left:6px">See who gains, who loses</button> <button class="danger" data-act="leavegold" style="margin-left:6px">Leave the gold standard</button></div>` : onGold(c) && E.reserves / Math.max(0.01, c.gdp) < PAY.ATTACK_AT / 2 ? `<div class="alert warn small">Reserves are running low: speculators will attack the parity if they fall below ${pct(-PAY.ATTACK_AT)} of GDP.</div>` : ''}
+      ${E.attack ? `<div class="alert bad small"><b>Run on the currency</b> for ${g.month - E.attack.since} month(s): owners are sending ${fmtMoney(E.attack.flight / pStep)} a month abroad and interest rates carry a ${pct(PAY.DEFEND_PREMIUM)} premium to defend the parity. The attack ends when reserves are back above ${pct(PAY.ATTACK_OVER)} of GDP, or once they have risen four months running. ${E.attack.defend != null ? ` In ${gameDate(g, E.attack.defend)} we vowed to defend the parity.` : ''} <button data-act="currencyrun" style="margin-left:6px">See who gains, who loses</button> <button class="danger" data-act="leavegold" style="margin-left:6px">Leave the gold standard</button></div>` : onGold(c) && E.reserves / Math.max(0.01, c.gdp) < PAY.ATTACK_AT / 2 ? `<div class="alert warn small">Reserves are running low: speculators will attack the parity if they fall below ${pct(-PAY.ATTACK_AT)} of GDP.</div>` : ''}
       ${E.goldChoice && E.goldChoice.then ? this.sinceChoiceHtml(c, g, E.goldChoice, E.goldChoice.key === 'leave' ? 'We left the gold standard' : 'We vowed to defend the parity') : ''}
       ${E.fxCrisis > 0 ? `<div class="alert bad small"><b>Currency crisis:</b> foreign lenders have pulled out for ${Math.ceil(E.fxCrisis)} more month(s), and owners are moving capital abroad.</div>` : ''}
       ${E.importSqueeze > 0.02 ? `<div class="alert bad small">Out of foreign currency: imports are cut by ${pct(E.importSqueeze)}.${E.payCrisis ? ' <button data-act="paycrisis" style="margin-left:6px">Decide: ration, protect or stop paying abroad</button>' : ''}</div>` : ''}
@@ -123,7 +124,7 @@ Object.assign(UI, {
   // Closed-loop economy, phase 1: who funds the state, and who holds its debt (fiscal.js).
   debtHtml(c, g) {
     const D = ensureDebt(c), tr = debtTrust(g, c);
-    const owed = Math.max(0, -c.treasury), gN = c.gdpNom || c.gdp, YN = gN / 12;
+    const owed = Math.max(0, -c.treasury), gN = c.gdpNom || c.gdp, YN = monthlyOf(gN);
     const rows = debtHolders(g, c);
     const L = D.last || {};
     const COL = { 'Domestic savers': '#d9b45a', Banks: '#8fb0dc', 'Unpaid wages and suppliers': '#e2705f' };
@@ -135,14 +136,14 @@ Object.assign(UI, {
         <div class="kv"><span>Debt</span><span class="${owed / gN > 0.9 ? 'bad' : owed / gN > 0.6 ? 'warn' : ''}">${fmtMoney(owed)} (${pct(owed / gN)} of GDP)</span></div>
         <div class="kv"><span>Yield lenders demand</span><span class="${D.yield > 0.1 ? 'bad' : ''}">${(D.yield * 100).toFixed(1)}%</span></div>
         <div class="kv" title="${tr.parts.map(p => `${p[0]}: ${p[1] >= 0 ? '+' : ''}${p[1].toFixed(2)}`).join(' · ')}"><span>Lenders' trust</span><span class="${tr.value < 0.6 ? 'bad' : tr.value < 0.9 ? 'warn' : 'good'}">${Math.round(tr.value * 100)}</span></div>
-        <div class="kv"><span>Interest a year</span><span>${pct(debtInterest(c) * 12 / gN, 1)} of GDP</span></div>
+        <div class="kv"><span>Interest a year</span><span>${pct(yearlyOf(debtInterest(c)) / gN, 1)} of GDP</span></div>
       </div>`;
     if (owed > 0) {
       h += `<h4 style="margin:10px 0 4px">Who holds it</h4><div class="bar-stack" style="display:flex;height:10px;border-radius:3px;overflow:hidden;margin-bottom:4px">`;
       for (const r of rows) h += `<div title="${esc(r[0])}: ${fmtMoney(r[1])}" style="width:${(r[1] / owed * 100).toFixed(2)}%;background:${COL[r[0]] || (r[2] != null && g.countries[r[2]] ? g.countries[r[2]].color : '#9a8f7a')}"></div>`;
       h += `</div><div class="grid2">${rows.slice(0, 6).map(r => `<div class="kv"><span>${esc(r[0])}</span><span>${pct(r[1] / owed)}</span></div>`).join('')}</div>`;
     }
-    const src = [['Savers lent', L.savers], ['Banks lent', L.banks], ['Foreign lenders lent', L.foreign], ['Printed', L.printed], ['Left unpaid', L.shortfall], ['Repaid to lenders', -(L.repaid || 0)]].filter(x => Math.abs(x[1] || 0) > 1e-7);
+    const src = [['Savers lent', L.savers], ['Banks lent', L.banks], ['Foreign lenders lent', L.foreign], ['Printed', (L.printed || 0) / ((c.econ && c.econ.moneyStep) || 1)], ['Left unpaid', L.shortfall], ['Repaid to lenders', -(L.repaid || 0)]].filter(x => Math.abs(x[1] || 0) > 1e-7);
     if (src.length) h += `<h4 style="margin:10px 0 4px">Last month's funding</h4><div class="grid2">${src.map(x => `<div class="kv"><span>${x[0]}</span><span class="${x[0] === 'Left unpaid' ? 'bad' : ''}">${fmtMoney(Math.abs(x[1]))} (${pct(Math.abs(x[1]) / YN, 1)} of a month's GDP)</span></div>`).join('')}</div>`;
     return h + `</div>`;
   },
@@ -178,7 +179,7 @@ Object.assign(UI, {
       const mg = c.policy.moneyGrowth == null ? 4 : c.policy.moneyGrowth;
       h += `<div class="slider-row"><label><span>Money growth</span><span id="pv-moneyGrowth">${mg.toFixed(0)}%/yr</span></label><input type="range" data-policy="moneyGrowth" min="0" max="40" step="1" value="${mg}"><small>Faster than the economy grows means inflation. Inflation erodes the national debt, savings and wages.</small></div>
         <div id="money-winners">${this.moneyWinnersHtml(c, g)}</div>
-        <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-act="monetize" ${c.policy.monetize ? 'checked' : ''}> Print money to cover the budget deficit${E.printed > 0 ? ` <span class="warn">(printing ${fmtMoney(E.printed)} a month)</span>` : ''}</label>`;
+        <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-act="monetize" ${c.policy.monetize ? 'checked' : ''}> Print money to cover the budget deficit${E.printed > 0 ? ` <span class="warn">(printing ${fmtMoney(E.printed / (E.moneyStep || 1))} a month)</span>` : ''}</label>`;
     }
     return h + '</div>';
   },
@@ -442,7 +443,7 @@ Object.assign(UI, {
         <div class="small">${SKILLS[P.skill]} <b>${ch.skills[P.skill]}</b> · <span class="${effectiveSkill(ch, post) >= 5 ? 'good' : 'bad'}">${eff}</span></div>
         <div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch)}${bar('Loyalty', ch.loyalty, { tip: 'Below 25, ministers sabotage their department and may plot or leak. A minister whose goal goes unmet for two years, and who thinks little of you, resigns.' })}</div>
         <div class="pact"><button class="small" data-act="appoint" data-post="${post}">Replace…</button><button class="small" data-act="dismiss" data-post="${post}">Dismiss</button>
-        <button class="small" data-act="char" data-a="honor" data-id="${ch.id}" title="${esc(CHAR_ACTIONS.honor.desc)}" ${c.pc < CHAR_ACTIONS.honor.pc ? 'disabled' : ''}>Honor</button></div></div>`;
+        <button class="small" data-act="char" data-a="honor" data-id="${ch.id}" title="${esc(CHAR_ACTIONS.honor.desc)}${charActionWait(g, ch, 'honor') > 0 ? ` Next possible in ${Math.ceil(charActionWait(g, ch, 'honor'))} month(s).` : ''}" ${charActionWait(g, ch, 'honor') > 0 ? 'disabled' : ''}>${CHAR_ACTIONS.honor.name}${CHAR_ACTIONS.honor.money ? ` (${fmtMoney(CHAR_ACTIONS.honor.money * (c.gdpNom || c.gdp))})` : ''}</button></div></div>`;
     }
     h += '</div>';
 

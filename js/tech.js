@@ -139,8 +139,17 @@ function setResearch(game, id) {
   const c = game.countries[game.player];
   if (!techAvailable(c, id)) return { ok: false, msg: 'Not available yet.' };
   const R = ensureResearch(c);
+  if (R.queue) R.queue = R.queue.filter(x => x !== id);
   if (R.current && R.current !== id) R.progress *= 0.5; // switching projects wastes half the work
   R.current = id;
   R.idle = 0;
   return { ok: true, msg: `Our scientists turn to ${TECHS[id].name}.` };
+}
+
+function setAutoResearch(game, on) {
+  const c = game && game.countries[game.player];
+  if (!c) return false;
+  const R = ensureResearch(c);
+  R.auto = on == null ? !R.auto : !!on;
+  return R.auto;
 }
