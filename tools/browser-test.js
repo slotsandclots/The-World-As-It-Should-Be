@@ -204,7 +204,22 @@ const { chromium } = require('playwright');
   await page.click('[data-mode="trade"]');
   await page.selectOption('#trade-good', '0');
   await page.selectOption('#trade-good', '-1');
-  const seg = await page.evaluate(() => { const s = (UI._tradeSegs || [])[0]; if (!s) return null; const wr = document.querySelector('#map-wrap').getBoundingClientRect(); const t = 0.5; return { x: wr.left + (1 - t) * (1 - t) * s.x1 + 2 * (1 - t) * t * s.cx + t * t * s.x2, y: wr.top + (1 - t) * (1 - t) * s.y1 + 2 * (1 - t) * t * s.cy + t * t * s.y2 }; });
+  const seg = await page.evaluate(() => {
+    const wr = document.querySelector('#map-wrap').getBoundingClientRect();
+    const pick = () => {
+      for (const s of (UI._tradeSegs || [])) {
+        for (const t of [0.5, 0.35, 0.65, 0.25, 0.75]) {
+          const lx = (1 - t) * (1 - t) * s.x1 + 2 * (1 - t) * t * s.cx + t * t * s.x2;
+          const ly = (1 - t) * (1 - t) * s.y1 + 2 * (1 - t) * t * s.cy + t * t * s.y2;
+          if (lx > 20 && lx < wr.width - 20 && ly > 48 && ly < wr.height - 48) return { x: wr.left + lx, y: wr.top + ly };
+        }
+      }
+      return null;
+    };
+    let pt = pick();
+    if (!pt && App.map3d && App.map3d.active) { App.map3d.resetView(true); App.map3d.placeCamera(App.map3d.cam); UI.drawLabels(); pt = pick(); }
+    return pt;
+  });
   if (seg) { await page.mouse.move(seg.x, seg.y); const tipText = await page.textContent('#map-tooltip'); if (!/Trade:/.test(tipText)) errors.push('Hovering a trade line shows no trade tooltip: ' + tipText.slice(0, 80)); }
   else errors.push('The trade map mode drew no trade lines.');
   // The daily clock runs the weekly steps on their days, and each week's news comes in its week.
