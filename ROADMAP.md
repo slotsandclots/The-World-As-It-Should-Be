@@ -1003,11 +1003,11 @@ The map moves to WebGL 2, which works in every current browser, including when t
   - *true 3D close-ups* (city models, forests, trains) would need 3D assets and a 3D scene, decided later
 - **Known limit:** world resolution (about 300×150 cells on a large map) makes close zoom blocky, so the shader adds generated fine detail.
 - **Prototype first:** build it behind a toggle, compare screenshots side by side, then decide on textures.
-- ✅ **Done (November 2026, the owner's request): WebGL 2 cartographic & 3D relief map** (`js/map3d-shaders.js`, `js/map3d.js`, `js/render.js`, `js/ui.js`, Three.js r158 in `js/vendor/`).
-  - **GPU per-province pipeline:** static world tiles (`uTileStatic`), smoothed heights/coasts/rivers/biomes (`uTileFields`) and a seamless procedural noise texture upload once per world; tile-space border distance (`uBorderDist`) updates only when ownership changes; each month, selection or map-mode switch uploads only a 32 KB `2048×4` per-province lookup table (`uProvTable`, all 15 modes switch in ~5 ms total). The 2D canvas painter defers its pixel buffer lazily until needed and remains one click away (`2D`, remembered) and as the automatic fallback without WebGL 2.
-  - **Resolution-independent GLSL3 borders & dual-scale look:** exact two-octave domain-warped 4-tile voting runs per pixel in GLSL3 (`fwidth`-antialiased coastlines, national ink borders, player gold trim, selected highlight, internal province hairlines and crisp diagonal occupation/enemy hatching) and matches CPU picking (`sampleWarpProvince`). Zooming out smoothly transitions to an antique parchment atlas (pastel political interiors, rich watercolor inner border wash, subtle highland hachures, graticules, double-neatline frame, engraved ocean/sea names and a procedural compass rose); zooming in rises into sunlit sculpted 3D terrain (procedural biomes, alpine snowcaps, carved visual rivers, turquoise coastal shallows, animated ocean ripples/surf, translucent political glaze and crisp border ribbons). A compact `Auto` / `Map` / `Hill` toggle lets the player lock either style.
-  - **Cartographic labels & sea-lanes:** curved serif country names along each nation's capital landmass spine (adapting smoothly from dark sepia atlas ink to luminous ivory in 3D relief), capital star medallions, urban city rings, zoom-revealed province names with collision checks, and animated dashed trade sea-lanes. Interface only: no simulation file changes.
-  - **Still to do here:** artist-painted terrain, paper and ocean textures if commissioned; 3D city, forest and infrastructure models (roads, railways and ports for Milestone 4); and war-on-the-map layers (army counters, front lines, plan arrows and battle markers for Milestone 5).
+- ✅ **Done (November 2026, the owner's request): WebGL 2 cartographic & 3D relief map** (`js/map3d-shaders.js`, `js/map3d.js`, `js/render.js`, `js/ui.js`, `js/main.js`, Three.js r158 in `js/vendor/`).
+  - **GPU per-province pipeline:** static world tiles (`uTileStatic`), smoothed heights/coasts/river-valleys/biomes (`uTileFields`) and a seamless procedural noise texture upload once per world; tile-space border distance (`uBorderDist`) updates only when ownership changes; each month, selection or map-mode switch uploads only a 32 KB `2048×4` per-province lookup table (`uProvTable`, all 15 modes switch in ~5–120 ms total). The 2D canvas painter defers its pixel buffer lazily until needed and remains one click away (`2D`, remembered) and as the automatic fallback without WebGL 2.
+  - **Resolution-independent GLSL3 borders & dual-scale look:** exact two-octave domain-warped 4-tile voting runs per pixel in GLSL3 (`fwidth`-antialiased coastlines, national ink borders, player gold trim, selected highlight, internal province hairlines and crisp diagonal occupation/enemy hatching) and matches CPU picking (`sampleWarpProvince`). Zooming out smoothly transitions to an antique parchment atlas (pastel political interiors, rich watercolor inner border wash, graticules, double-neatline frame, engraved ocean/sea names, vintage steamship vignette and procedural compass rose); zooming in rises into sunlit sculpted 3D terrain (2-pass smoothed slopes and beveled coasts, procedural biomes with close-zoom micro-grain, alpine snowcaps, turquoise coastal shallows, animated ocean ripples/surf, translucent political glaze and crisp border ribbons). A compact `Auto` / `Map` / `Hill` toggle lets the player lock either style.
+  - **Close-zoom 3D world density & smooth camera feel:** crisp tapered vector river ribbons (`riversMesh`) with downstream shimmer, zoom-revealed land road & railway networks (`roadsMesh`, upgrading to iron ties along industrial/capital corridors), single-draw-call instanced 3D woodland groves (`forestsMesh`) and miniature 3D city/capital clusters (`citiesMesh`) that rise smoothly as you zoom in; horizon-filling camera framing that opens centered on the player's homeland (`focusNation`), stable drag panning with zero terrain-height bobbing, smooth `WASD`/Arrow panning, and continuous opacity-faded serif typography across every zoom level (oceans, nations, mountain ranges, rivers, capitals, cities, provinces) plus animated dashed trade sea-lanes. Interface only: no simulation file changes.
+  - **Still to do here:** artist-painted terrain, paper and ocean textures if commissioned; tying roads, railways and ports to Milestone 4 per-province infrastructure; and war-on-the-map layers (army counters, front lines, plan arrows and battle markers for Milestone 5).
 
 **Engines:** no engine change is needed for a stylized 2D map plus ornate panels. If we ever want true 3D close-ups, Godot (or three.js in the browser) is the option. The simulation is already separate from rendering (it runs headless), so a later move would mean a port, not a rewrite. A desktop release can wrap the web game with Tauri or Electron.
 
@@ -1015,11 +1015,11 @@ The map moves to WebGL 2, which works in every current browser, including when t
 
 **The map**
 - **Natural features:**
-  - ✅ *(visual pass)* procedural rivers derived from the heightmap in the WebGL 2 shader (*still to do:* river defensive lines in combat for Milestone 5)
-  - ✅ *(procedural pass)* forests, arid drylands, alpine rock and latitude-aware snow biomes in the WebGL 2 shader (*still to do:* artist-painted texture overlays / 3D tree stands)
-  - ✅ nicer coastlines, coastal surf and turquoise shallow seas
-- **Cities on the map:** ✅ *(2D markers)* capital star medallions and urban rings scaled by population (*still to do:* visible growth tied to Milestone 3 urbanization and richer city icons/models).
-- **Infrastructure drawn on the map:** roads, railways and ports, appearing as provinces build them (Milestone 4). This also shows supply routes for Milestone 5.
+  - ✅ *(visual pass)* crisp tapered vector river ribbons and named major rivers traced from the heightmap (`riversMesh`), plus lush green valley shading (*still to do:* river defensive lines in combat for Milestone 5)
+  - ✅ *(visual pass)* instanced 3D woodland groves (`forestsMesh`) over procedural forest, farmland, arid dryland, alpine rock and snow biomes in the WebGL 2 shader (*still to do:* artist-painted texture overlays if commissioned)
+  - ✅ nicer beveled coastlines, coastal surf and turquoise shallow seas
+- **Cities on the map:** ✅ *(first pass)* instanced 3D miniature settlement and capital clusters scaled by urban population plus capital medallions and urban rings (*still to do:* richer architectural styles by culture/era and port docks).
+- **Infrastructure drawn on the map:** ✅ *(visual pass)* zoom-revealed land road networks that upgrade to railways along industrial and capital corridors (*still to do:* tie roads, railways and ports to Milestone 4 per-province infrastructure and Milestone 5 supply routes).
 - **Trade made visible:** ✅ *(first pass)* animated dashed trade sea-lanes between partners in Trade mode (*still to do:* physical routes, blockaded routes and chokepoints with 4d / Milestone 5).
 - **War on the map** (with Milestone 5):
   - army counters
@@ -1029,7 +1029,7 @@ The map moves to WebGL 2, which works in every current browser, including when t
   - encircled pockets highlighted
 - **Detail that follows the zoom:**
   - ✅ nation names that curve along the shape of the country
-  - ✅ province names and city labels when zoomed in
+  - ✅ zoom-layered geography: named oceans, seas, mountain ranges, rivers, capitals, cities and province names with smooth opacity fades
   - ✅ smoother, sharp-border rendering when zoomed far in (WebGL 2 GLSL3 shader)
 - **Map modes:** gradient legends with values on hover, and new modes as systems arrive (culture, religion, inflation, unemployment, supply). Migration is a flow view (see Flow views).
 - **Optional:** fog of war, plus lighting and seasons for atmosphere.
@@ -1173,12 +1173,12 @@ Ideas for after (or alongside) the milestones. They follow the same design philo
 
 **What would make it feel bigger:**
 1. **More nations and provinces:** a larger default world, with hundreds of nations and thousands of provinces on large maps. *Depends on the graphics-card map and the Web Worker.*
-2. **A hierarchy of geography:** named states, regions and subcontinents; named seas, straits, mountain ranges and rivers on the map; labels that change with zoom level. *Independent; could come any time.*
+2. ✅ *(first pass, visual)* **A hierarchy of geography:** named oceans, seas, mountain ranges and major rivers on the map (real Earth names on Earth models, deterministic names on generated worlds), with labels that smoothly crossfade by zoom level (oceans → nations → mountain ranges & rivers → capitals & cities → provinces), and horizon-filling framing that opens on the player's homeland so distant continents sit beyond the horizon. *Still to do:* named subcontinents, straits and political states/regions in the simulation.
 3. **A hierarchy of powers:** great power, major and minor ranks with different diplomatic weight; spheres of influence; microstates and unclaimed land at the edges. *Independent.*
 4. **Distance that matters:** trade costs and routes, slower migration and influence across oceans, supply and power projection that weaken with distance, regional markets before a single world market. *Fits Milestone 4d.*
 5. **Far-off places worth noticing:** distant continents you rarely deal with until you do, and regional crises and wars that ripple to you through trade and ideas. *Fits idea spread.*
 6. **A living world feed:** the world newspaper above. *Fits the newspaper.*
-7. **Density at close zoom:** cities, roads, railways, rivers and province names appearing as you zoom in. *Depends on the graphics-card map.*
+7. ✅ *(first pass, visual)* **Density at close zoom:** instanced 3D miniature city and capital skylines, 3D woodland groves, land road and railway networks, crisp vector river ribbons, and zoom-revealed province names emerging smoothly as you zoom in. *Still to do:* tie roads, railways and ports to Milestone 4 per-province infrastructure.
 
 ### Ways to play
 

@@ -1,30 +1,30 @@
 'use strict';
-// The WebGL 2 cartographic & 3D relief map (ROADMAP, "The graphics-card map").
+// The WebGL 2 cartographic & 3D relief map (ROADMAP, "The graphics-card map" & "World scale").
 //
-// Province geometry, heights, rivers and biomes upload to the GPU once per world;
-// each month, map-mode switch or selection only updates a tiny 32 KB per-province
-// lookup table (<0.05 ms). GLSL3 shaders evaluate exact sub-pixel domain-warped
-// coastlines, razor-sharp borders, biomes, relief lighting, living sunlit ocean
-// and an antique parchment atlas that smoothly crossfade with zoom (Victoria-style
-// paper atlas zoomed out <-> Imperator-style sculpted physical relief zoomed in).
+// Province geometry, heights, vector rivers, mountain ranges, road/rail networks,
+// instanced 3D forests and city skylines upload to the GPU once per world; each
+// month, map-mode switch or selection updates only a 32 KB per-province lookup
+// table (<0.05 ms). GLSL3 shaders evaluate resolution-independent coastlines,
+// borders, biomes, living ocean and an antique parchment atlas that crossfade
+// smoothly with zoom.
 //
 // Interface only: reads world and game state without altering the simulation.
 // Without WebGL 2 (or via the "2D" button) the flat 2D canvas renderer stays available.
 
 const MAP3D = {
-  RELIEF: 4.5,        // height of the highest smooth summit, in tiles
-  RIDGES: 1.6,        // extra height of alpine ridges and peaks (visual only)
-  RELIEF_POW: 1.45,   // flatter lowlands, natural mountain slopes
-  DEPTH: 2.2,         // depth of the deepest sea floor, in tiles
-  SHORE: 0.06,        // small shoreline lift/drop so painted land stays dry above sea level
+  RELIEF: 4.2,        // height of the highest smooth summit, in tiles
+  RIDGES: 1.45,       // extra height of alpine ridges and peaks (visual only)
+  RELIEF_POW: 1.45,   // flatter lowlands, sculpted mountain ranges
+  DEPTH: 2.0,         // depth of the deepest sea floor, in tiles
+  SHORE: 0.05,        // small shoreline lift so land stays dry above sea level
   MAX_VERTS: 260000,  // terrain mesh vertex budget
   MAX_PROVS: 2048,    // GPU per-province lookup table capacity
   FOV: 38,
-  PITCH_FAR: 66,      // degrees above horizon zoomed out (near-top-down atlas view)
-  PITCH_NEAR: 30,     // degrees above horizon zoomed in (tactical relief tabletop view)
+  PITCH_FAR: 68,      // degrees above horizon zoomed out (near-top-down atlas)
+  PITCH_NEAR: 32,     // degrees above horizon zoomed in (Imperator tabletop angle)
   TILT_RANGE: 24,     // right-/shift-drag tilt offset range
-  MIN_DIST: 20,       // closest zoom, in tiles from ground
-  EASE: 9.5,          // camera smoothing
+  MIN_DIST: 11,       // deep regional close-up for cities, forests, rivers & roads
+  EASE: 11,           // responsive camera smoothing
 };
 
 function map3dAvailable() {
@@ -47,6 +47,10 @@ class Map3D {
     this.lastGame = null;
     this._ownerSig = null;
     this.oceanBasins = null;
+    this.riverLabels = [];
+    this.mountainLabels = [];
+    this._citySig = null;
+    this.keys = new Set();
 
     this.canvas = document.createElement('canvas');
     this.canvas.id = 'map3d';
@@ -70,15 +74,14 @@ class Map3D {
     R.setPixelRatio(this.softwareGL ? 0.5 : Math.min(2, window.devicePixelRatio || 1));
 
     this.scene = new THREE.Scene();
-    this.bgColor = new THREE.Color(0x6e8187);
+    this.bgColor = new THREE.Color(0x9fb0b2);
     this.scene.background = this.bgColor;
-    this.camera = new THREE.PerspectiveCamera(MAP3D.FOV, 1, 0.5, 4500);
+    this.camera = new THREE.PerspectiveCamera(MAP3D.FOV, 1, 0.4, 4500);
     this.ray = new THREE.Raycaster();
     this.cam = { tx: 0, tz: 0, d: 100, tilt: 0 };
     this.goal = { tx: 0, tz: 0, d: 100, tilt: 0 };
     this.dirty = true;
     this.labelsDirty = true;
-    this.hasSelection = false;
 
     // Reusable 32 KB per-province lookup texture (2048 x 4 RGBA8).
     this.provTableData = new Uint8Array(MAP3D.MAX_PROVS * 4 * 4);
@@ -103,7 +106,7 @@ class Map3D {
     this.noiseTex.needsUpdate = true;
 
     this.sunDir = new THREE.Vector3(-0.56, 0.72, -0.42).normalize();
-    this.fogColor = new THREE.Color(0x9fb0b4);
+    this.fogColor = new THREE.Color(0xb8c5c6);
     this.fogRange = new THREE.Vector2(300, 900);
     this.sharedUniforms = null;
     this._lastAnimRender = 0;
@@ -130,36 +133,52 @@ class Map3D {
     if (!this.world) return 1;
     const span = Math.max(1, this.maxDist() - MAP3D.MIN_DIST);
     const z = clamp((this.cam.d - MAP3D.MIN_DIST) / span, 0, 1);
-    const t = clamp((z - 0.24) / 0.34, 0, 1);
+    const t = clamp((z - 0.30) / 0.36, 0, 1);
     return t * t * (3 - 2 * t);
   }
 
-  // Vertical relief gently embosses down as you zoom out into the flat paper chart.
   reliefScale() {
-    return 1 - this.paperBlend() * 0.62;
+    return 1 - this.paperBlend() * 0.66;
   }
 
   // ------------------------------------------------------------------ world upload (once per world)
+  disposeMesh(prop) {
+    if (!this[prop]) return;
+    this.scene.remove(this[prop]);
+    this[prop].geometry.dispose();
+    if (this[prop].material) this[prop].material.dispose();
+    this[prop] = null;
+  }
+
   setWorld(world) {
     this.world = world;
     this._ownerSig = null;
+    this._citySig = null;
     const { W, H, height, provOf } = world;
     const N = W * H;
     this.seed = hashString(String(world.seed)) & 0xffff;
 
-    // Dispose previous world's GPU meshes and textures.
-    if (this.terrain) { this.scene.remove(this.terrain); this.terrain.geometry.dispose(); this.terrain.material.dispose(); }
-    if (this.ocean) { this.scene.remove(this.ocean); this.ocean.geometry.dispose(); this.ocean.material.dispose(); }
+    this.disposeMesh('terrain');
+    this.disposeMesh('ocean');
+    this.disposeMesh('riversMesh');
+    this.disposeMesh('roadsMesh');
+    this.disposeMesh('forestsMesh');
+    this.disposeMesh('citiesMesh');
     if (this.tileStaticTex) this.tileStaticTex.dispose();
     if (this.tileFieldsTex) this.tileFieldsTex.dispose();
     if (this.borderDistTex) this.borderDistTex.dispose();
 
-    // 1. Static tile fields computed once per world: coasts, rivers, biomes, ocean basins.
+    // 1. Static tile & geography hierarchy fields (once per world).
     const { seaD, landD } = buildCoastFields(world);
     this.landD = landD;
+    this.seaD = seaD;
     this.oceanBasins = findOceanBasins(world, seaD);
-    const rivers = buildRiverField(world, landD, this.seed);
+    const riverData = traceVectorRivers(world, landD, this.seed);
+    this.riverLabels = riverData.labels;
+    this.mountainLabels = findMountainRanges(world, this.seed);
+    this.roadEdges = buildRoadNetwork(world);
     const biome = buildBiomeField(world, landD, this.seed);
+    this.biomeArr = biome;
 
     const staticData = new Uint8Array(N * 4);
     const fieldsData = new Uint8Array(N * 4);
@@ -173,7 +192,7 @@ class Map3D {
 
       fieldsData[o4] = Math.round(clamp((height[i] + 1) * 0.5, 0, 1) * 255);
       fieldsData[o4 + 1] = Math.round(clamp(seaD[i] / 36, 0, 1) * 255);
-      fieldsData[o4 + 2] = rivers[i];
+      fieldsData[o4 + 2] = riverData.valley[i];
       fieldsData[o4 + 3] = biome[i];
     }
 
@@ -194,7 +213,7 @@ class Map3D {
     this.borderDistData.fill(255);
     this.borderDistTex = mkTex(this.borderDistData, THREE.LinearFilter);
 
-    // 2. Raised 3D terrain mesh aligned with warped coastlines.
+    // 2. Smooth 3D terrain mesh (two-pass smoothed heights & smooth coastal bevel — zero sawtooth cliffs).
     let per = 3;
     while ((W * per + 1) * (H * per + 1) > MAP3D.MAX_VERTS && per > 1) per -= 0.25;
     const GX = Math.round(W * per), GZ = Math.round(H * per);
@@ -220,7 +239,7 @@ class Map3D {
     geo.computeBoundingSphere();
 
     const maxSpan = Math.max(W, H);
-    this.fogRange.set(maxSpan * 1.15, maxSpan * 2.8);
+    this.fogRange.set(maxSpan * 0.95, maxSpan * 2.4);
 
     const common = {
       uWorldSize: { value: new THREE.Vector2(W, H) },
@@ -228,6 +247,7 @@ class Map3D {
       uSeed: { value: this.seed },
       uTime: { value: 0 },
       uPaperBlend: { value: 1 },
+      uReliefScale: { value: 0.34 },
       uTileStatic: { value: this.tileStaticTex },
       uTileFields: { value: this.tileFieldsTex },
       uNoiseTex: { value: this.noiseTex },
@@ -252,7 +272,7 @@ class Map3D {
     this.terrain = new THREE.Mesh(geo, this.terrainMat);
     this.scene.add(this.terrain);
 
-    // 3. Ocean plane at sea level extending generously beyond the map borders.
+    // 3. Ocean plane at sea level.
     const og = new THREE.PlaneGeometry(W * 2.4, H * 2.4);
     og.rotateX(-Math.PI / 2);
     og.translate(W / 2, 0, H / 2);
@@ -268,26 +288,35 @@ class Map3D {
     this.ocean.renderOrder = 1;
     this.scene.add(this.ocean);
 
+    // 4. Crisp vector river ribbons, road/railway network, and instanced 3D forest groves.
+    this.buildRiversMesh(riverData.paths);
+    this.buildRoadsMesh(this.roadEdges);
+    this.buildForestsMesh(world);
+
     this.resetView(true);
   }
 
-  // Heights per tile, softened once so slopes read as terrain rather than steps.
+  // Two-pass smooth heightfield so mountain slopes look sculpted rather than faceted.
   smoothHeights(world) {
-    const { W, H, height } = world, out = new Float32Array(W * H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      let s = 0, n = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        const xx = x + dx, yy = y + dy;
-        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
-        const w = dx || dy ? 1 : 2;
-        s += height[yy * W + xx] * w; n += w;
+    const { W, H, height } = world, N = W * H;
+    let src = Float32Array.from(height), dst = new Float32Array(N);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        let s = 0, n = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+          const w = (!dx && !dy) ? 4 : (dx && dy ? 1 : 2);
+          s += src[yy * W + xx] * w; n += w;
+        }
+        dst[y * W + x] = s / n;
       }
-      out[y * W + x] = s / n;
+      const tmp = src; src = dst; dst = tmp;
     }
-    return out;
+    return src;
   }
 
-  // Unscaled terrain elevation at tile coordinates (x across, z down).
+  // Unscaled smooth elevation with gentle coastal transition (zero sawtooth cliffs).
   rawElevation(x, z) {
     const { W, H } = this.world, hs = this.hs;
     const fx = clamp(x - 0.5, 0, W - 1), fz = clamp(z - 0.5, 0, H - 1);
@@ -298,21 +327,289 @@ class Map3D {
     let y = h > 0 ? Math.pow(h, MAP3D.RELIEF_POW) * MAP3D.RELIEF : h * MAP3D.DEPTH;
     if (h > 0.25) {
       const ridge = (f, sd) => 1 - Math.abs(vnoise(x * f, z * f, sd) * 2 - 1);
-      const r = ridge(0.28, 71) * 0.65 + ridge(0.7, 72) * 0.35;
+      const r = ridge(0.26, 71) * 0.65 + ridge(0.65, 72) * 0.35;
       const k = clamp((h - 0.25) / 0.52, 0, 1);
       y += r * r * k * k * MAP3D.RIDGES;
     }
     if (y > 0 && this.landD) {
       const ld = this.landD[clamp(Math.floor(z), 0, H - 1) * W + clamp(Math.floor(x), 0, W - 1)];
-      y *= clamp((ld - 0.25) / 2.6, 0.22, 1);
+      y *= clamp((ld - 0.2) / 2.8, 0.16, 1);
     }
+    // Smooth coastal bevel across the warped shoreline instead of a hard step.
     const lw = sampleWarpLandWeight(this.world, this.seed, x, z);
-    y = lw >= 0.5 ? Math.max(y, MAP3D.SHORE) : Math.min(y, -MAP3D.SHORE * 1.6);
-    return y;
+    const ct = clamp((lw - 0.42) / 0.20, 0, 1);
+    const smoothCoast = ct * ct * (3 - 2 * ct);
+    const landY = Math.max(y, MAP3D.SHORE);
+    const seaY = Math.min(y, -MAP3D.SHORE * 1.4);
+    return seaY + (landY - seaY) * smoothCoast;
   }
 
   elevation(x, z) {
     return this.rawElevation(x, z) * this.reliefScale();
+  }
+
+  // ------------------------------------------------------------------ 3D vector rivers, roads, forests & cities
+  buildRiversMesh(paths) {
+    if (!paths || !paths.length) return;
+    const positions = [], sides = [], flows = [], indices = [];
+    let vOff = 0;
+    for (const pts of paths) {
+      if (pts.length < 2) continue;
+      let acc = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i], prev = pts[Math.max(0, i - 1)], next = pts[Math.min(pts.length - 1, i + 1)];
+        if (i > 0) acc += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+        let tx = next[0] - prev[0], ty = next[1] - prev[1];
+        const tl = Math.hypot(tx, ty) || 1;
+        tx /= tl; ty /= tl;
+        const nx = -ty, ny = tx;
+        const halfW = p[2] * 1.25;
+        const rawY = Math.max(0.03, this.rawElevation(p[0], p[1]));
+        positions.push(p[0] - nx * halfW, rawY, p[1] - ny * halfW);
+        positions.push(p[0] + nx * halfW, rawY, p[1] + ny * halfW);
+        sides.push(-1, 1);
+        flows.push(acc, acc);
+        if (i > 0) {
+          const a = vOff + (i - 1) * 2, b = a + 1, c = a + 2, d = a + 3;
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+      vOff += pts.length * 2;
+    }
+    if (!indices.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('aSide', new THREE.Float32BufferAttribute(sides, 1));
+    geo.setAttribute('aFlow', new THREE.Float32BufferAttribute(flows, 1));
+    geo.setIndex(indices);
+    const mat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: MAP3D_RIVER_VERT,
+      fragmentShader: MAP3D_RIVER_FRAG,
+      uniforms: Object.assign({}, this.sharedUniforms),
+      transparent: true,
+      depthWrite: false,
+    });
+    this.riversMesh = new THREE.Mesh(geo, mat);
+    this.riversMesh.renderOrder = 2;
+    this.scene.add(this.riversMesh);
+  }
+
+  buildRoadsMesh(edges) {
+    if (!edges || !edges.length) return;
+    const positions = [], sides = [], dists = [], rails = [], indices = [];
+    this._roadVertRanges = [];
+    let vOff = 0;
+    const halfW = 0.135;
+    for (const e of edges) {
+      const pts = e.pts;
+      if (pts.length < 2) continue;
+      const startV = vOff;
+      let acc = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i], prev = pts[Math.max(0, i - 1)], next = pts[Math.min(pts.length - 1, i + 1)];
+        if (i > 0) acc += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+        let tx = next[0] - prev[0], ty = next[1] - prev[1];
+        const tl = Math.hypot(tx, ty) || 1;
+        tx /= tl; ty /= tl;
+        const nx = -ty, ny = tx;
+        const rawY = Math.max(0.03, this.rawElevation(p[0], p[1]));
+        positions.push(p[0] - nx * halfW, rawY, p[1] - ny * halfW);
+        positions.push(p[0] + nx * halfW, rawY, p[1] + ny * halfW);
+        sides.push(-1, 1);
+        dists.push(acc, acc);
+        rails.push(0, 0);
+        if (i > 0) {
+          const a = vOff + (i - 1) * 2, b = a + 1, c = a + 2, d = a + 3;
+          indices.push(a, c, b, b, c, d);
+        }
+      }
+      vOff += pts.length * 2;
+      this._roadVertRanges.push({ a: e.a, b: e.b, start: startV, end: vOff });
+    }
+    if (!indices.length) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('aSide', new THREE.Float32BufferAttribute(sides, 1));
+    geo.setAttribute('aDist', new THREE.Float32BufferAttribute(dists, 1));
+    this._roadRailAttr = new THREE.Float32BufferAttribute(rails, 1);
+    geo.setAttribute('aRail', this._roadRailAttr);
+    geo.setIndex(indices);
+    const mat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: MAP3D_ROAD_VERT,
+      fragmentShader: MAP3D_ROAD_FRAG,
+      uniforms: Object.assign({}, this.sharedUniforms),
+      transparent: true,
+      depthWrite: false,
+    });
+    this.roadsMesh = new THREE.Mesh(geo, mat);
+    this.roadsMesh.renderOrder = 2;
+    this.scene.add(this.roadsMesh);
+  }
+
+  // Stylized 3-tree woodland copse cluster (single draw call) for lush Imperator-style forests.
+  makeTreeGeometry() {
+    const pos = [], norm = [];
+    const addCone = (ox, oz, y0, y1, r, segs) => {
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+        const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+        const cm = Math.cos((a0 + a1) * 0.5), sm = Math.sin((a0 + a1) * 0.5);
+        const ny = 0.50, nx = cm * 0.866, nz = sm * 0.866;
+        pos.push(ox + c0 * r, y0, oz + s0 * r, ox + c1 * r, y0, oz + s1 * r, ox, y1, oz);
+        norm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
+      }
+    };
+    const trees = [
+      { ox: 0.0, oz: 0.0, h: 0.86, r: 0.30 },
+      { ox: 0.30, oz: 0.16, h: 0.68, r: 0.25 },
+      { ox: -0.26, oz: 0.22, h: 0.60, r: 0.24 },
+    ];
+    for (const tr of trees) {
+      addCone(tr.ox, tr.oz, 0.0, tr.h * 0.62, tr.r, 4);
+      addCone(tr.ox, tr.oz, tr.h * 0.34, tr.h, tr.r * 0.72, 4);
+    }
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    return g;
+  }
+
+  // Stylized gabled classical city block geometry for instanced 3D town/capital skylines.
+  makeBuildingGeometry() {
+    const pos = [], norm = [];
+    const pushQuad = (a, b, c, d, n) => {
+      pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+      for (let k = 0; k < 6; k++) norm.push(...n);
+    };
+    const r = 0.26, h = 0.64, top = 1.0;
+    // 4 walls
+    pushQuad([-r, 0, r], [r, 0, r], [r, h, r], [-r, h, r], [0, 0, 1]);
+    pushQuad([r, 0, -r], [-r, 0, -r], [-r, h, -r], [r, h, -r], [0, 0, -1]);
+    pushQuad([r, 0, r], [r, 0, -r], [r, h, -r], [r, h, r], [1, 0, 0]);
+    pushQuad([-r, 0, -r], [-r, 0, r], [-r, h, r], [-r, h, -r], [-1, 0, 0]);
+    // Pyramid pitched roof
+    const addTri = (a, b, c, n) => { pos.push(...a, ...b, ...c); norm.push(...n, ...n, ...n); };
+    addTri([-r, h, r], [r, h, r], [0, top, 0], [0, 0.7, 0.7]);
+    addTri([r, h, -r], [-r, h, -r], [0, top, 0], [0, 0.7, -0.7]);
+    addTri([r, h, r], [r, h, -r], [0, top, 0], [0.7, 0.7, 0]);
+    addTri([-r, h, -r], [-r, h, r], [0, top, 0], [-0.7, 0.7, 0]);
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    return g;
+  }
+
+  buildForestsMesh(world) {
+    const { W, H, height, provOf, provinces } = world;
+    const offsets = [], scaleRots = [], colors = [];
+    const maxTrees = 2200;
+    // Deterministic jittered grid sampling over moist/forested land tiles.
+    const step = Math.max(1.35, Math.sqrt((W * H) / 11000));
+    for (let y = 1; y < H - 1 && offsets.length / 3 < maxTrees; y += step) {
+      for (let x = 1; x < W - 1 && offsets.length / 3 < maxTrees; x += step) {
+        const ix = Math.floor(x), iy = Math.floor(y);
+        const ti = iy * W + ix, p = provOf[ti];
+        if (p < 0) continue;
+        const h = height[ti];
+        if (h < 0.04 || h > 0.54) continue;
+        const pr = provinces[p];
+        const fRes = pr && pr.res ? clamp((pr.res.forest || 0) / 14, 0, 1) : 0.25;
+        const moist = this.biomeArr ? this.biomeArr[ti] / 255 : 0.5;
+        const prob = clamp(fRes * 0.68 + (moist - 0.36) * 0.85, 0, 0.92);
+        const rnd = hash2(ix, iy, this.seed + 211);
+        if (rnd > prob) continue;
+        // Keep clear of province label/city centers.
+        if (pr && Math.hypot(x - (pr.lx + 0.5), y - (pr.ly + 0.5)) < 1.1) continue;
+        const jx = x + (hash2(ix, iy, this.seed + 223) - 0.5) * step * 0.85;
+        const jz = y + (hash2(ix, iy, this.seed + 227) - 0.5) * step * 0.85;
+        if (sampleWarpLandWeight(world, this.seed, jx, jz) < 0.65) continue;
+        const rawY = Math.max(0.04, this.rawElevation(jx, jz));
+        const sc = 0.28 + hash2(ix, iy, this.seed + 229) * 0.24;
+        const rot = hash2(ix, iy, this.seed + 233) * Math.PI * 2;
+        offsets.push(jx, rawY, jz);
+        scaleRots.push(sc, sc * 0.88, rot);
+        const tint = hash2(ix, iy, this.seed + 239);
+        colors.push(0.15 + tint * 0.11, 0.29 + tint * 0.14, 0.16 + tint * 0.07);
+      }
+    }
+    if (!offsets.length) return;
+    const geo = this.makeTreeGeometry();
+    geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(new Float32Array(offsets), 3));
+    geo.setAttribute('aScaleRot', new THREE.InstancedBufferAttribute(new Float32Array(scaleRots), 3));
+    geo.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(colors), 3));
+    geo.instanceCount = offsets.length / 3;
+    const mat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: MAP3D_PROP_VERT,
+      fragmentShader: MAP3D_PROP_FRAG,
+      uniforms: Object.assign({}, this.sharedUniforms),
+      transparent: true,
+    });
+    this.forestsMesh = new THREE.Mesh(geo, mat);
+    this.forestsMesh.frustumCulled = false;
+    this.forestsMesh.renderOrder = 3;
+    this.scene.add(this.forestsMesh);
+  }
+
+  // Build delicate miniature 3D settlement & capital clusters scaled by urban population.
+  buildCitiesMesh(game) {
+    this.disposeMesh('citiesMesh');
+    if (!this.world || !game) return;
+    const provs = this.world.provinces;
+    const caps = new Set();
+    for (const c of game.countries) if (c.alive && c.capital >= 0) caps.add(c.capital);
+    const offsets = [], scaleRots = [], colors = [];
+    for (const p of provs) {
+      if (p.owner < 0) continue;
+      const isCap = caps.has(p.id);
+      const u = p.pops ? urbanPop(p) : (p.pop || 0) * 0.2;
+      if (!isCap && u < 140000) continue;
+      const count = isCap ? 9 : clamp(Math.floor(3 + Math.sqrt(u / 300000) * 2.8), 3, 7);
+      const cx = p.lx + 0.5, cz = p.ly + 0.5;
+      // Subtle low stone plaza foundation under the city center so clusters feel grounded.
+      if (sampleWarpLandWeight(this.world, this.seed, cx, cz) >= 0.55) {
+        const py = Math.max(0.04, this.rawElevation(cx, cz));
+        offsets.push(cx, py, cz);
+        scaleRots.push(isCap ? 0.72 : 0.48, 0.08, 0.4);
+        colors.push(0.76, 0.71, 0.60);
+      }
+      for (let k = 0; k < count; k++) {
+        const ang = (k / Math.max(1, count - 1)) * Math.PI * 2 + hash2(p.id, k, 307);
+        const rad = k === 0 ? 0 : (0.19 + hash2(p.id, k, 311) * (isCap ? 0.36 : 0.28));
+        const bx = cx + Math.cos(ang) * rad, bz = cz + Math.sin(ang) * rad;
+        if (sampleWarpLandWeight(this.world, this.seed, bx, bz) < 0.55) continue;
+        const rawY = Math.max(0.05, this.rawElevation(bx, bz));
+        const mainTower = k === 0 && isCap;
+        const sx = mainTower ? 0.34 : (0.17 + hash2(p.id, k, 313) * 0.13);
+        const sy = mainTower ? 0.72 : (0.22 + hash2(p.id, k, 317) * 0.24 + clamp(u / 4e6, 0, 0.20));
+        const rot = hash2(p.id, k, 331) * Math.PI * 2;
+        offsets.push(bx, rawY, bz);
+        scaleRots.push(sx, sy, rot);
+        if (mainTower) colors.push(0.93, 0.87, 0.73); // warm ivory limestone citadel
+        else if (k % 3 === 0) colors.push(0.74, 0.44, 0.33); // terracotta roofs
+        else if (k % 3 === 1) colors.push(0.84, 0.78, 0.66); // warm sandstone houses
+        else colors.push(0.68, 0.64, 0.58); // slate-stone townhouses
+      }
+    }
+    if (!offsets.length) return;
+    const geo = this.makeBuildingGeometry();
+    geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(new Float32Array(offsets), 3));
+    geo.setAttribute('aScaleRot', new THREE.InstancedBufferAttribute(new Float32Array(scaleRots), 3));
+    geo.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(colors), 3));
+    geo.instanceCount = offsets.length / 3;
+    const mat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: MAP3D_PROP_VERT,
+      fragmentShader: MAP3D_PROP_FRAG,
+      uniforms: Object.assign({}, this.sharedUniforms),
+      transparent: true,
+    });
+    this.citiesMesh = new THREE.Mesh(geo, mat);
+    this.citiesMesh.frustumCulled = false;
+    this.citiesMesh.renderOrder = 3;
+    this.scene.add(this.citiesMesh);
   }
 
   // ------------------------------------------------------------------ fast per-province state upload (<0.05 ms)
@@ -352,12 +649,30 @@ class Map3D {
     }
     this.provTableTex.needsUpdate = true;
 
-    // Update wide border distance texture ONLY when ownership actually changes.
     if (this._ownerSig !== vis.ownerSig) {
       this._ownerSig = vis.ownerSig;
       const bd = buildBorderDistance(this.world, vis.owner, this.landD);
       this.borderDistData.set(bd);
       this.borderDistTex.needsUpdate = true;
+    }
+
+    // Build/refresh 3D city skylines & road-vs-rail state when game year or capitals change.
+    const citySig = `${Math.floor((game.month || 0) / 12)}|${game.countries.map(c => c.alive ? c.capital : -1).join(',')}`;
+    if (this._citySig !== citySig) {
+      this._citySig = citySig;
+      this.buildCitiesMesh(game);
+      if (this._roadRailAttr && this._roadVertRanges) {
+        const arr = this._roadRailAttr.array;
+        const caps = new Set();
+        for (const c of game.countries) if (c.alive && c.capital >= 0) caps.add(c.capital);
+        for (const rg of this._roadVertRanges) {
+          const pa = provs[rg.a], pb = provs[rg.b];
+          const ind = ((typeof provinceIndustry === 'function' ? provinceIndustry(pa) + provinceIndustry(pb) : 0) > 0.16) || caps.has(rg.a) || caps.has(rg.b);
+          const v = ind ? 1 : 0;
+          for (let k = rg.start; k < rg.end; k++) arr[k] = v;
+        }
+        this._roadRailAttr.needsUpdate = true;
+      }
     }
 
     if (this.terrainMat) {
@@ -366,7 +681,6 @@ class Map3D {
       u.uPlayerOwner.value = vis.player;
       u.uMapModeType.value = vis.modeType;
     }
-    this.hasSelection = vis.selected >= 0;
     this.dirty = true;
     this.labelsDirty = true;
   }
@@ -390,44 +704,78 @@ class Map3D {
     this.canvas.style.height = r.height + 'px';
     this.camera.aspect = r.width / r.height;
     this.camera.updateProjectionMatrix();
+    this.clampGoal();
     this.dirty = true;
     this.labelsDirty = true;
   }
 
-  // ------------------------------------------------------------------ camera
+  // ------------------------------------------------------------------ jank-free camera & horizon framing
+  // Fit map height cleanly so wide worlds like Earth fill the viewport vertically
+  // with a real horizon to pan across instead of giant empty gray margins.
   maxDist() {
     if (!this.world) return 200;
-    const { W, H } = this.world, t = Math.tan(MAP3D.FOV * Math.PI / 360);
-    return Math.max(H / (2 * t), W / (2 * t * Math.max(0.3, this.camera.aspect))) * 1.04;
+    const { W, H } = this.world;
+    const t = Math.tan(MAP3D.FOV * Math.PI / 360);
+    const byH = H / (2 * t) * 0.96;
+    const byW = W / (2 * t * Math.max(0.4, this.camera.aspect)) * 0.96;
+    // Allow full fit on compact maps (1.6:1), cap at height-fit on panoramic maps (2.65:1 Earth).
+    return Math.min(byH * 1.12, Math.max(byH, byW));
   }
 
   pitchFor(d, tilt) {
     const k = clamp((d - MAP3D.MIN_DIST) / Math.max(1, this.maxDist() - MAP3D.MIN_DIST), 0, 1);
     const ease = Math.pow(k, 0.65);
-    return clamp(MAP3D.PITCH_NEAR + (MAP3D.PITCH_FAR - MAP3D.PITCH_NEAR) * ease + tilt, 20, 86) * Math.PI / 180;
+    return clamp(MAP3D.PITCH_NEAR + (MAP3D.PITCH_FAR - MAP3D.PITCH_NEAR) * ease + tilt, 22, 86) * Math.PI / 180;
   }
 
+  // Camera glides smoothly on the sea-level plane (zero vertical bobbing over hills!).
   placeCamera(s) {
     const ph = this.pitchFor(s.d, s.tilt);
-    const ground = this.world ? Math.max(0, this.elevation(s.tx, s.tz)) : 0;
-    this.camera.position.set(s.tx, ground + s.d * Math.sin(ph), s.tz + s.d * Math.cos(ph));
-    this.camera.lookAt(s.tx, ground, s.tz);
+    this.camera.position.set(s.tx, s.d * Math.sin(ph), s.tz + s.d * Math.cos(ph));
+    this.camera.lookAt(s.tx, 0, s.tz);
     this.camera.updateMatrixWorld();
   }
 
   clampGoal() {
     if (!this.world) return;
     const g = this.goal, { W, H } = this.world;
-    g.d = clamp(g.d, MAP3D.MIN_DIST, this.maxDist());
-    g.tx = clamp(g.tx, 0, W);
-    g.tz = clamp(g.tz, 0, H);
+    const maxD = this.maxDist();
+    g.d = clamp(g.d, MAP3D.MIN_DIST, maxD);
     g.tilt = clamp(g.tilt, -MAP3D.TILT_RANGE, MAP3D.TILT_RANGE);
+    // Keep the viewport inside the world neatly so panning never drags into empty void.
+    const t = Math.tan(MAP3D.FOV * Math.PI / 360);
+    const visH = g.d * t * 0.78;
+    const visW = visH * Math.max(0.5, this.camera.aspect);
+    const padX = Math.min(W * 0.44, Math.max(4, visW * 0.72));
+    const padZ = Math.min(H * 0.44, Math.max(4, visH * 0.72));
+    g.tx = clamp(g.tx, padX, W - padX);
+    g.tz = clamp(g.tz, padZ, H - padZ);
   }
 
   resetView(instant) {
     if (!this.world) return;
     const { W, H } = this.world;
-    Object.assign(this.goal, { tx: W / 2, tz: H / 2 + H * 0.04, d: this.maxDist() * 0.90, tilt: 0 });
+    Object.assign(this.goal, { tx: W / 2, tz: H / 2, d: this.maxDist() * 0.94, tilt: 0 });
+    this.clampGoal();
+    if (instant) Object.assign(this.cam, this.goal);
+    this.dirty = true;
+    this.labelsDirty = true;
+  }
+
+  // Frame a nation's homeland at a rich regional zoom so distant continents sit beyond the horizon.
+  focusNation(game, countryId, instant) {
+    if (!this.world || !game) return;
+    const c = game.countries[countryId];
+    if (!c || !c.alive) return;
+    const spines = this.painter.countrySpines(game);
+    const sp = spines.find(a => a.c.id === countryId);
+    const cap = this.world.provinces[c.capital];
+    const tx = sp ? sp.x : (cap ? cap.lx + 0.5 : this.world.W / 2);
+    const tz = sp ? sp.y : (cap ? cap.ly + 0.5 : this.world.H / 2);
+    const span = sp ? Math.max(sp.span, sp.thick * 1.4) : 14;
+    const d = clamp(span * 2.4 + 18, 32, this.maxDist() * 0.64);
+    Object.assign(this.goal, { tx, tz, d, tilt: 0 });
+    this.clampGoal();
     if (instant) Object.assign(this.cam, this.goal);
     this.dirty = true;
     this.labelsDirty = true;
@@ -437,7 +785,7 @@ class Map3D {
     const g = this.goal, old = g.d;
     g.d = clamp(g.d * factor, MAP3D.MIN_DIST, this.maxDist());
     if (clientX != null) {
-      const p = this.groundAt(clientX, clientY);
+      const p = this.groundAt(clientX, clientY, this.cam);
       if (p) { const k = 1 - g.d / old; g.tx += (p.x - g.tx) * k; g.tz += (p.z - g.tz) * k; }
     }
     this.clampGoal();
@@ -453,8 +801,26 @@ class Map3D {
 
   frame(t) {
     if (!this.active || !this.world) { this.last = t; return; }
-    const dt = Math.min(0.1, ((t - (this.last || t)) || 16) / 1000);
+    const dt = Math.min(0.08, ((t - (this.last || t)) || 16) / 1000);
     this.last = t;
+    // Smooth WASD / Arrow-key panning proportional to camera height.
+    if (this.keys.size && !(typeof UI !== 'undefined' && UI.modalOpen())) {
+      const speed = this.cam.d * 0.95 * dt;
+      let dx = 0, dz = 0;
+      if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) dx -= 1;
+      if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) dx += 1;
+      if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) dz -= 1;
+      if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) dz += 1;
+      if (dx || dz) {
+        const len = Math.hypot(dx, dz);
+        this.goal.tx += (dx / len) * speed;
+        this.goal.tz += (dz / len) * speed;
+        this.clampGoal();
+        this.dirty = true;
+        this.labelsDirty = true;
+      }
+    }
+
     const c = this.cam, g = this.goal, k = this.softwareGL ? 1 : 1 - Math.exp(-dt * MAP3D.EASE);
     let moving = false;
     for (const key of ['tx', 'tz', 'd', 'tilt']) {
@@ -465,28 +831,35 @@ class Map3D {
 
     const paper = this.paperBlend();
     const tradeAnim = typeof UI !== 'undefined' && UI.mapMode === 'trade';
-    const animWait = Math.max(50, (this._renderMs || 0) * 8);
-    const glAnim = !this.softwareGL && paper < 0.96 && (this._renderMs || 0) < 40;
+    const animWait = Math.max(100, (this._renderMs || 0) * 6);
+    const glAnim = !this.softwareGL && paper < 0.65 && (this._renderMs || 0) < 40;
     const needGL = moving || this.dirty || (glAnim && (t - this._lastAnimRender >= animWait));
-    const needLabels = moving || this.labelsDirty || (tradeAnim && (!this._lastTradeDraw || t - this._lastTradeDraw >= 60));
+    const needLabels = moving || this.labelsDirty || (tradeAnim && (!this._lastTradeDraw || t - this._lastTradeDraw >= 80));
     if (!needGL && !needLabels) return;
 
     if (needGL) {
       this.dirty = false;
-      if (this.terrain) this.terrain.scale.y = this.reliefScale();
+      const rScale = this.reliefScale();
+      if (this.terrain) this.terrain.scale.y = rScale;
+      // Skip vertex work completely for close-zoom 3D props & roads when zoomed out in paper atlas view.
+      const showProps = paper < 0.64;
+      if (this.forestsMesh) this.forestsMesh.visible = showProps;
+      if (this.citiesMesh) this.citiesMesh.visible = showProps;
+      if (this.roadsMesh) this.roadsMesh.visible = paper < 0.58;
 
       if (this.sharedUniforms) {
         this.sharedUniforms.uTime.value = t * 0.001;
         this.sharedUniforms.uPaperBlend.value = paper;
+        this.sharedUniforms.uReliefScale.value = rScale;
         this.bgColor.setRGB(
-          0.045 + (0.455 - 0.045) * paper,
-          0.105 + (0.515 - 0.105) * paper,
-          0.165 + (0.530 - 0.165) * paper
+          0.045 + (0.60 - 0.045) * paper,
+          0.115 + (0.64 - 0.115) * paper,
+          0.180 + (0.64 - 0.180) * paper
         );
         this.fogColor.setRGB(
-          0.24 + (0.68 - 0.24) * paper,
-          0.37 + (0.74 - 0.37) * paper,
-          0.47 + (0.75 - 0.47) * paper
+          0.26 + (0.76 - 0.26) * paper,
+          0.40 + (0.80 - 0.40) * paper,
+          0.50 + (0.80 - 0.50) * paper
         );
       }
 
@@ -521,7 +894,6 @@ class Map3D {
     return { x: o.x + d.x * t, z: o.z + d.z * t };
   }
 
-  // Pixel-exact picking using the identical domain-warped 4-tile vote as the GLSL3 shader.
   provinceAt(clientX, clientY) {
     if (!this.terrain || !this.world) return -1;
     this.placeCamera(this.cam);
@@ -533,48 +905,64 @@ class Map3D {
     return sampleWarpProvince(this.world, this.seed, hit.point.x, hit.point.z);
   }
 
-  project(x, y) {
-    const v = new THREE.Vector3(x, Math.max(0, this.elevation(x, y)), y).project(this.camera);
+  // Project tile coordinates cleanly onto gently damped terrain height (zero label bounce!).
+  project(x, y, flat) {
+    const elev = flat ? 0 : Math.min(1.4, Math.max(0, this.elevation(x, y) * 0.55));
+    const v = new THREE.Vector3(x, elev, y).project(this.camera);
     if (v.z > 1 || v.z < -1) return null;
     const r = this.wrap.getBoundingClientRect();
     return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height];
   }
 
   scaleAt(x, y) {
-    const a = this.project(x, y), b = this.project(x + 1, y);
+    const a = this.project(x, y, true), b = this.project(x + 1, y, true);
     return a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0;
   }
 
-  // ------------------------------------------------------------------ input
+  // ------------------------------------------------------------------ input (mouse + keyboard)
   bindInput() {
     const cv = this.canvas;
     let drag = null;
     cv.addEventListener('contextmenu', e => e.preventDefault());
     cv.addEventListener('wheel', e => {
       e.preventDefault(); e.stopPropagation();
-      this.zoomBy(Math.exp(e.deltaY * 0.0015), e.clientX, e.clientY);
+      this.zoomBy(Math.exp(e.deltaY * 0.0014), e.clientX, e.clientY);
     }, { passive: false });
     cv.addEventListener('pointerdown', e => {
       if (!this.world) return;
       const tilt = e.button === 2 || e.shiftKey;
-      drag = { x: e.clientX, y: e.clientY, tilt, moved: false, tilt0: this.goal.tilt, ground: tilt ? null : this.groundAt(e.clientX, e.clientY, this.cam) };
+      const startCam = Object.assign({}, this.cam);
+      drag = {
+        x: e.clientX, y: e.clientY, tilt, moved: false,
+        tilt0: this.goal.tilt,
+        startCam,
+        ground: tilt ? null : this.groundAt(e.clientX, e.clientY, startCam),
+      };
       cv.setPointerCapture(e.pointerId);
     });
     cv.addEventListener('pointermove', e => {
       if (typeof UI !== 'undefined' && !drag) UI.onMapMove(e);
       if (!drag) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      if (!drag.moved && Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
       this.wrap.classList.add('panning');
-      if (drag.tilt) { this.goal.tilt = drag.tilt0 - dy * 0.15; this.clampGoal(); this.dirty = true; this.labelsDirty = true; return; }
+      if (drag.tilt) {
+        this.goal.tilt = drag.tilt0 - dy * 0.16;
+        this.clampGoal();
+        this.dirty = true;
+        this.labelsDirty = true;
+        return;
+      }
       if (!drag.ground) return;
-      const now = this.groundAt(e.clientX, e.clientY, this.cam);
+      // Compute offset against the stable drag-start camera so dragging never slips or jitters.
+      const now = this.groundAt(e.clientX, e.clientY, drag.startCam);
       if (!now) return;
-      const sx = drag.ground.x - now.x, sz = drag.ground.z - now.z;
-      this.cam.tx += sx; this.cam.tz += sz; this.goal.tx = this.cam.tx; this.goal.tz = this.cam.tz;
-      this.clampGoal(); this.cam.tx = this.goal.tx; this.cam.tz = this.goal.tz;
-      this.dirty = true; this.labelsDirty = true;
+      this.goal.tx = drag.startCam.tx + (drag.ground.x - now.x);
+      this.goal.tz = drag.startCam.tz + (drag.ground.z - now.z);
+      this.clampGoal();
+      this.dirty = true;
+      this.labelsDirty = true;
     });
     const end = () => {
       if (drag && drag.moved && typeof UI !== 'undefined') { UI.suppressClick = true; setTimeout(() => { UI.suppressClick = false; }, 0); }
@@ -584,5 +972,16 @@ class Map3D {
     cv.addEventListener('pointercancel', end);
     cv.addEventListener('click', e => { if (typeof UI !== 'undefined') UI.onMapClick(e); });
     cv.addEventListener('mouseleave', () => { const t = document.getElementById('map-tooltip'); if (t) t.classList.add('hidden'); });
+
+    // Smooth WASD / Arrow key map panning.
+    const panCodes = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+    window.addEventListener('keydown', e => {
+      if (!this.active || !panCodes.has(e.code)) return;
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      this.keys.add(e.code);
+    });
+    window.addEventListener('keyup', e => { this.keys.delete(e.code); });
+    window.addEventListener('blur', () => { this.keys.clear(); });
   }
 }
