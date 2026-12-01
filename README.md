@@ -196,6 +196,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/coalitions.js` | Hung parliaments, coalition governments, partner demands |
 | `js/laws.js` | Laws, bills, interest groups and their leaders, hybrid regime labels |
 | `js/warfare.js` | Fronts, occupation, terrain and supply, posture, mobilization |
+| `js/workspace.js`, `css/workspace.css` | Floating draggable/resizable tab and card windows, top-bar Watch List pins, and per-tab card hiding/reordering (persisted in `localStorage`) |
 | `js/money.js` | Currency, price level, inflation, wages, interest rates, monetary systems |
 | `js/fiscal.js` | State budget and debt: lenders, holders, debt crises, default |
 | `js/time.js` | Time constants: the length of a step and the helpers that convert per-month rates, smoothing, chances and durations |
