@@ -80,20 +80,31 @@ function chamferDist(FW, FH, seed, cap, within) {
   return d; // units of 1/3 px; BIG = beyond cap
 }
 
-// Draws the world as a painted map: smooth coasts and borders, hill shading,
-// ocean depth, paper grain and soft inner glows along national borders. The
-// world is rendered at S pixels per tile; everything that never changes
-// (province shapes, relief, the sea) is computed once per world.
+// Draws the world as a painted map in 2D fallback mode, and supplies per-province
+// visual tables and curved label geometry to the WebGL 2 Map3D shader engine.
 class MapRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.world = null;
+    this._2dReady = false;
   }
 
   setWorld(world) {
     this.world = world;
     this._sig = null;
+    this._spineSig = null;
+    this._spines = null;
+    this._2dReady = false;
+    if (this.view3d) this.view3d.setWorld(world);
+    // Defer the expensive 2.5M-pixel CPU rasterization until 2D mode is actually shown.
+    if (!(this.view3d && this.view3d.active)) this._ensure2D();
+  }
+
+  _ensure2D() {
+    if (this._2dReady || !this.world) return;
+    this._2dReady = true;
+    const world = this.world;
     const { W, H, height, provOf } = world;
     const N = W * H;
     const S = this.S = clamp(Math.floor(Math.sqrt(2.6e6 / N)), 4, 10);
@@ -131,16 +142,14 @@ class MapRenderer {
     for (let py = 0; py < FH; py++) {
       for (let px = 0; px < FW; px++) {
         const i = py * FW + px;
-        // Domain-warped sample position gives borders and coasts a hand-drawn wobble.
         const nx = px / S, ny = py / S;
         const u = nx - 0.5 + (vnoise(nx * 1.3, ny * 1.3, seed) - 0.5) * 0.55;
         const v = ny - 0.5 + (vnoise(nx * 1.3 + 31.7, ny * 1.3 + 17.3, seed) - 0.5) * 0.55;
-        let x0 = Math.floor(u), y0 = Math.floor(v);
+        const x0 = Math.floor(u), y0 = Math.floor(v);
         const fu = u - x0, fv = v - y0;
         const xa = clamp(x0, 0, W - 1), xb = clamp(x0 + 1, 0, W - 1), ya = clamp(y0, 0, H - 1), yb = clamp(y0 + 1, 0, H - 1);
         const t00 = ya * W + xa, t10 = ya * W + xb, t01 = yb * W + xa, t11 = yb * W + xb;
         const w00 = (1 - fu) * (1 - fv), w10 = fu * (1 - fv), w01 = (1 - fu) * fv, w11 = fu * fv;
-        // Weighted vote between the four surrounding tiles' provinces.
         let n = 0;
         const add = (l, w) => { for (let k = 0; k < n; k++) if (lab[k] === l) { wt[k] += w; return; } lab[n] = l; wt[n] = w; n++; };
         add(provOf[t00], w00); add(provOf[t10], w10); add(provOf[t01], w01); add(provOf[t11], w11);
@@ -156,7 +165,6 @@ class MapRenderer {
           const len = Math.sqrt(ggx * ggx + ggy * ggy + 1);
           const dot = (-ggx * L[0] - ggy * L[1] + L[2]) / len;
           let s = 0.6 + 0.42 * dot / L[2] + h * 0.1;
-          // Mountains get a craggy texture.
           if (h > 0.55) s += (vnoise(px * 0.5, py * 0.5, seed + 3) - 0.5) * (h - 0.55) * 0.9;
           shade[i] = s * (0.86 + grain * 0.12);
           hgt[i] = h;
@@ -167,18 +175,15 @@ class MapRenderer {
           const depth = clamp(d / 9, 0, 1) ** 0.6;
           let r = 52 + (13 - 52) * depth, g = 96 + (31 - 96) * depth, b = 118 + (58 - 118) * depth;
           const wave = 0.9 + grain * 0.18;
-          // Vignette towards the edge of the world.
           const ex = Math.min(px, FW - 1 - px) / FW, ey = Math.min(py, FH - 1 - py) / FH;
           const vig = clamp(Math.min(ex, ey) * 9, 0.55, 1);
           r *= wave * vig; g *= wave * vig; b *= wave * vig;
-          // Faint graticule, like an old chart.
           const gs = S * 24;
           if (px % gs === 0 || py % gs === 0) { r += 14; g += 18; b += 22; }
           sea[i * 3] = r; sea[i * 3 + 1] = g; sea[i * 3 + 2] = b;
         }
       }
     }
-    // Coastlines: a dark edge on land and a pale rim in the shallows.
     const land = new Uint8Array(FW * FH), seaMask = new Uint8Array(FW * FH);
     for (let i = 0; i < pix.length; i++) { land[i] = pix[i] >= 0 ? 1 : 0; seaMask[i] = 1 - land[i]; }
     const cd = chamferDist(FW, FH, land, 10, seaMask);
@@ -195,7 +200,6 @@ class MapRenderer {
       if (!land[i]) continue;
       if ((px > 0 && !land[i - 1]) || (px < FW - 1 && !land[i + 1]) || (py > 0 && !land[i - FW]) || (py < FH - 1 && !land[i + FW])) this.coast[i] = 1;
     }
-    if (this.view3d) this.view3d.setWorld(world);
   }
 
   countryColor(game, c, mode, player) {
@@ -225,12 +229,72 @@ class MapRenderer {
     }
   }
 
-  render(game, opts) {
+  // Per-province color & metadata tables uploaded to the WebGL 2 GPU shader (<0.05 ms).
+  computeProvinceVisuals(game, opts) {
     opts = opts || {};
     const mode = opts.mode || 'political';
     const selected = opts.selected == null ? -1 : opts.selected;
     const player = opts.player == null ? -1 : opts.player;
-    // In 3D real light shades the hills, so the painted hill-shading is mostly taken out (1 in 2D).
+    const { provinces } = this.world;
+    const PAPER = [235, 226, 204];
+    const pmode = MAP_MODES[mode] && MAP_MODES[mode].province;
+    const tileMode = !!(MAP_MODES[mode] && MAP_MODES[mode].tile);
+    const modeType = tileMode ? 2 : (mode === 'political' ? 0 : 1);
+
+    const rawCountry = game.countries.map(c => this.countryColor(game, c, mode, player));
+    const enemies = new Set();
+    if (player >= 0) for (const w of warsOf(game, player)) for (const id of (w.a.includes(player) ? w.b : w.a)) enemies.add(id);
+    const capitals = new Set();
+    for (const c of game.countries) if (c.alive && c.capital >= 0) capitals.add(c.capital);
+
+    // Enrich a color slightly for the Victoria-style inner watercolor border wash.
+    const enrich = rgb => {
+      const avg = (rgb[0] + rgb[1] + rgb[2]) / 3;
+      return [
+        clamp((avg + (rgb[0] - avg) * 1.24) * 0.88, 0, 255),
+        clamp((avg + (rgb[1] - avg) * 1.24) * 0.88, 0, 255),
+        clamp((avg + (rgb[2] - avg) * 1.24) * 0.88, 0, 255),
+      ];
+    };
+
+    const n = provinces.length;
+    const fill = new Array(n), band = new Array(n), occ = new Array(n), owner = new Int32Array(n);
+    const flags = new Uint8Array(n), urban = new Uint8Array(n), forest = new Uint8Array(n), arable = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const pr = provinces[i], o = pr.owner;
+      owner[i] = o;
+      const base = pmode ? pmode(pr, game) : (rawCountry[o] || [140, 140, 140]);
+      fill[i] = mixRgb(base, PAPER, modeType === 0 ? 0.16 : 0.08);
+      band[i] = enrich(base);
+      const oc = pr.occ != null && game.countries[pr.occ] ? game.countries[pr.occ].rgb : null;
+      occ[i] = oc;
+      let fl = 0;
+      if (o === selected) fl |= 1;
+      if (o === player) fl |= 2;
+      if (enemies.has(o)) fl |= 4;
+      if (oc) fl |= 8;
+      if (capitals.has(i)) fl |= 16;
+      flags[i] = fl;
+      const up = pr.pops ? urbanPop(pr) : 0;
+      urban[i] = Math.round(clamp(Math.sqrt(up / 1.5e6), 0, 1) * 255);
+      forest[i] = Math.round(clamp(((pr.res && pr.res.forest) || 0) / 16, 0, 1) * 255);
+      arable[i] = Math.round(clamp(((pr.res && pr.res.arable) || 0) / 26, 0, 1) * 255);
+    }
+    return { fill, band, occ, owner, flags, urban, forest, arable, modeType, selected, player, ownerSig: owner.join(',') };
+  }
+
+  render(game, opts) {
+    opts = opts || {};
+    // Fast WebGL 2 path: upload 32 KB per-province lookup table instead of repainting 2.5M pixels on CPU.
+    if (this.view3d && this.view3d.active) {
+      this.view3d.updateState(game, opts);
+      if (this.onRender) this.onRender();
+      return;
+    }
+    this._ensure2D();
+    const mode = opts.mode || 'political';
+    const selected = opts.selected == null ? -1 : opts.selected;
+    const player = opts.player == null ? -1 : opts.player;
     const reliefK = this.reliefShade == null ? 1 : this.reliefShade;
     const { provinces } = this.world;
     const { FW, FH, pix, shade, hgt, sea, coast, terr } = this;
@@ -245,7 +309,6 @@ class MapRenderer {
     const enemies = new Set();
     if (player >= 0) for (const w of warsOf(game, player)) for (const id of (w.a.includes(player) ? w.b : w.a)) enemies.add(id);
 
-    // National borders and the soft glow inside them depend only on who owns what.
     const sig = owner.join(',');
     if (this._sig !== sig) {
       this._sig = sig;
@@ -276,19 +339,16 @@ class MapRenderer {
         else {
           const col = pcol[p];
           r = col[0]; g = col[1]; b = col[2];
-          // Let the land show through: highlands tint the political color.
           if (hh > 0.45) { const k = (hh - 0.45) * 0.55; r += (terr[t3] - r) * k; g += (terr[t3 + 1] - g) * k; b += (terr[t3 + 2] - b) * k; }
         }
         let s = 1 + (shade[i] - 1) * reliefK;
         if (o === selected) s *= 1.12;
         r *= s; g *= s; b *= s;
-        // Inner glow: darker, richer color near the border.
         const d = gd[i];
         if (d !== 65535 && !tileMode) {
           const k = (1 - d / 3 / glowR) ** 2 * 0.42;
           r *= 1 - k; g *= 1 - k; b *= 1 - k * 0.7;
         }
-        // Province borders: a faint line.
         if ((px < FW - 1 && pix[i + 1] !== p && pix[i + 1] >= 0 && own[i + 1] === o) || (py < FH - 1 && pix[i + FW] !== p && pix[i + FW] >= 0 && own[i + FW] === o)) {
           r *= 0.8; g *= 0.8; b *= 0.8;
         }
@@ -309,34 +369,124 @@ class MapRenderer {
       }
     }
     this.ctx.putImageData(this.img, 0, 0);
-    if (this.view3d) this.view3d.textureChanged();
     if (this.onRender) this.onRender();
   }
 
-  // Where each nation's name goes, in map tile coordinates, and how big its land is.
-  labelAnchors(game) {
-    const provs = this.world.provinces;
+  // Curved quadratic-Bezier label spine along each nation's primary landmass (cached by border signature).
+  countrySpines(game) {
+    const { W, H, provOf, provinces } = this.world;
+    const ownerSig = provinces.map(p => p.owner).join(',');
+    if (this._spineSig === ownerSig && this._spines) return this._spines;
+    this._spineSig = ownerSig;
+    const N = W * H;
+    const ownTile = new Int32Array(N);
+    for (let i = 0; i < N; i++) ownTile[i] = provOf[i] >= 0 ? provinces[provOf[i]].owner : -1;
+
+    // Group tiles into contiguous landmass components per country; prefer the component holding
+    // the nation's capital (when at least 15% as big as its largest component) so overseas territories
+    // like Greenland do not steal the mainland's name.
+    const vis = new Uint8Array(N);
+    const compsByOwner = new Map();
+    const stack = [];
+    for (let i = 0; i < N; i++) {
+      const o = ownTile[i];
+      if (o < 0 || vis[i]) continue;
+      vis[i] = 1;
+      stack.push(i);
+      const comp = [];
+      while (stack.length) {
+        const t = stack.pop();
+        comp.push(t);
+        const x = t % W, y = (t / W) | 0;
+        if (x > 0 && !vis[t - 1] && ownTile[t - 1] === o) { vis[t - 1] = 1; stack.push(t - 1); }
+        if (x < W - 1 && !vis[t + 1] && ownTile[t + 1] === o) { vis[t + 1] = 1; stack.push(t + 1); }
+        if (y > 0 && !vis[t - W] && ownTile[t - W] === o) { vis[t - W] = 1; stack.push(t - W); }
+        if (y < H - 1 && !vis[t + W] && ownTile[t + W] === o) { vis[t + W] = 1; stack.push(t + W); }
+      }
+      let list = compsByOwner.get(o);
+      if (!list) { list = []; compsByOwner.set(o, list); }
+      list.push(comp);
+    }
+
     const out = [];
     for (const c of game.countries) {
       if (!c.alive) continue;
-      let sx = 0, sy = 0, n = 0;
-      for (const p of provs) if (p.owner === c.id) { sx += p.lx * p.tiles; sy += p.ly * p.tiles; n += p.tiles; }
-      if (!n) continue;
-      const cx = sx / n, cy = sy / n;
-      let best = null, bd = Infinity;
-      for (const p of provs) {
-        if (p.owner !== c.id) continue;
-        const d = (p.lx - cx) ** 2 + (p.ly - cy) ** 2 - p.tiles * 0.5;
-        if (d < bd) { bd = d; best = p; }
+      const list = compsByOwner.get(c.id);
+      if (!list || !list.length) continue;
+      list.sort((a, b) => b.length - a.length);
+      let comp = list[0];
+      const capP = provinces[c.capital];
+      if (capP && list.length > 1) {
+        const capTile = capP.ly * W + capP.lx;
+        const capComp = list.find(cm => cm.length >= list[0].length * 0.14 && cm.includes(capTile));
+        if (capComp) comp = capComp;
       }
-      out.push({ c, x: best.lx + 0.5, y: best.ly + 0.5, tiles: n });
+      const n = comp.length;
+      let mx = 0, my = 0;
+      for (let k = 0; k < n; k++) { mx += (comp[k] % W) + 0.5; my += ((comp[k] / W) | 0) + 0.5; }
+      mx /= n; my /= n;
+      let cxx = 0, cxy = 0, cyy = 0;
+      for (let k = 0; k < n; k++) {
+        const dx = (comp[k] % W) + 0.5 - mx, dy = ((comp[k] / W) | 0) + 0.5 - my;
+        cxx += dx * dx; cxy += dx * dy; cyy += dy * dy;
+      }
+      // Principal axis from 2x2 covariance eigenvector.
+      const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
+      let ux = Math.cos(theta), uy = Math.sin(theta);
+      // Keep text reading left-to-right (flip if pointing left; damp extreme tilts on compact shapes).
+      if (ux < 0) { ux = -ux; uy = -uy; }
+      const tr = cxx + cyy, det = Math.sqrt(Math.max(0, (cxx - cyy) ** 2 + 4 * cxy * cxy));
+      const aspect = Math.sqrt(Math.max(1, (tr + det) / Math.max(1e-3, tr - det)));
+      if (aspect < 1.35) { ux = 1; uy = 0; }
+      else if (Math.abs(uy) > 0.72 && aspect < 2.2) {
+        const sgn = uy >= 0 ? 1 : -1;
+        uy = sgn * 0.58; ux = Math.sqrt(1 - uy * uy);
+      }
+      const vx = -uy, vy = ux;
+      const ts = new Float32Array(n), ss = new Float32Array(n);
+      for (let k = 0; k < n; k++) {
+        const dx = (comp[k] % W) + 0.5 - mx, dy = ((comp[k] / W) | 0) + 0.5 - my;
+        ts[k] = dx * ux + dy * uy;
+        ss[k] = dx * vx + dy * vy;
+      }
+      const tSorted = Float32Array.from(ts).sort();
+      const sSorted = Float32Array.from(ss).sort();
+      const t0 = tSorted[Math.floor(n * 0.14)], t2 = tSorted[Math.min(n - 1, Math.floor(n * 0.86))];
+      const span = Math.max(1, t2 - t0);
+      const thick = Math.max(1, sSorted[Math.min(n - 1, Math.floor(n * 0.84))] - sSorted[Math.floor(n * 0.16)]);
+      // Sample mean perpendicular offset in 3 bins along the major axis for a gentle medial curve.
+      const sumS = [0, 0, 0], cntS = [0, 0, 0];
+      const cut1 = t0 + span / 3, cut2 = t0 + span * 2 / 3;
+      for (let k = 0; k < n; k++) {
+        if (ts[k] < t0 || ts[k] > t2) continue;
+        const bin = ts[k] < cut1 ? 0 : (ts[k] < cut2 ? 1 : 2);
+        sumS[bin] += ss[k]; cntS[bin]++;
+      }
+      const s0 = cntS[0] ? sumS[0] / cntS[0] : 0;
+      const s1 = cntS[1] ? sumS[1] / cntS[1] : 0;
+      const s2 = cntS[2] ? sumS[2] / cntS[2] : 0;
+      // Clamp curvature so the arc stays graceful and never kinks.
+      const midAvg = (s0 + s2) * 0.5;
+      const bend = clamp(s1 - midAvg, -span * 0.18, span * 0.18);
+      const s1c = midAvg + bend;
+      const pt = (t, s) => [mx + ux * t + vx * s, my + uy * t + vy * s];
+      const p0 = pt(t0, s0), pMid = pt((t0 + t2) * 0.5, s1c), p2 = pt(t2, s2);
+      // Quadratic Bezier control point so curve passes cleanly through pMid at t = 0.5.
+      const pc = [2 * pMid[0] - 0.5 * (p0[0] + p2[0]), 2 * pMid[1] - 0.5 * (p0[1] + p2[1])];
+      out.push({ c, x: pMid[0], y: pMid[1], p0, pc, p2, span, thick, tiles: n });
     }
-    return out.sort((a, b) => b.tiles - a.tiles);
+    this._spines = out.sort((a, b) => b.tiles - a.tiles);
+    return this._spines;
+  }
+
+  labelAnchors(game) {
+    return this.countrySpines(game);
   }
 
   provinceAt(clientX, clientY) {
     if (!this.world) return -1;
     if (this.view3d && this.view3d.active) return this.view3d.provinceAt(clientX, clientY);
+    this._ensure2D();
     const rect = this.canvas.getBoundingClientRect();
     const x = Math.floor((clientX - rect.left) / rect.width * this.FW);
     const y = Math.floor((clientY - rect.top) / rect.height * this.FH);
@@ -364,16 +514,147 @@ function resourceColor(p) {
   return mixRgb([110, 110, 115], RESOURCE_COLORS[best], clamp(0.45 + bv * 0.4, 0, 1));
 }
 
-// Crisp nation names drawn on an overlay at screen resolution, so they stay
-// sharp at any zoom. Smaller nations' names appear as you zoom in; names that
-// would overlap a bigger nation's are skipped.
+// Cartographic typography & emblem overlay at native screen DPR: curved serif
+// country names, engraved ocean names & compass rose in paper-atlas view,
+// capitals, growing cities, and zoom-revealed province names.
 class LabelLayer {
   constructor(canvas, wrap, renderer) {
     this.canvas = canvas; this.wrap = wrap; this.r = renderer;
     this.ctx = canvas.getContext('2d');
   }
 
-  // `before(ctx, project)` draws under the labels; project(x, y) maps world tiles to the overlay.
+  // Draw a string gracefully along a quadratic Bezier curve (s0 -> sc -> s2) with centered tracking.
+  drawCurvedText(ctx, text, s0, sc, s2, tracking, strokeStyle, strokeW, fillStyle, shadowBlur) {
+    const N = 24;
+    const pts = new Array(N + 1);
+    const lens = new Float32Array(N + 1);
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, mt = 1 - t;
+      const x = mt * mt * s0[0] + 2 * mt * t * sc[0] + t * t * s2[0];
+      const y = mt * mt * s0[1] + 2 * mt * t * sc[1] + t * t * s2[1];
+      pts[i] = [x, y];
+      if (i > 0) lens[i] = lens[i - 1] + Math.hypot(x - pts[i - 1][0], y - pts[i - 1][1]);
+    }
+    const totalLen = lens[N];
+    if (totalLen < 4) return;
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    const widths = [];
+    let textW = 0;
+    for (let i = 0; i < text.length; i++) {
+      const cw = ctx.measureText(text[i]).width;
+      widths.push(cw);
+      textW += cw + (i < text.length - 1 ? tracking : 0);
+    }
+    const sampleAt = dist => {
+      const d = clamp(dist, 0, totalLen);
+      let lo = 0, hi = N;
+      while (lo + 1 < hi) { const m = (lo + hi) >> 1; if (lens[m] <= d) lo = m; else hi = m; }
+      const seg = Math.max(1e-4, lens[hi] - lens[lo]);
+      const t = (lo + (d - lens[lo]) / seg) / N;
+      const mt = 1 - t;
+      const x = mt * mt * s0[0] + 2 * mt * t * sc[0] + t * t * s2[0];
+      const y = mt * mt * s0[1] + 2 * mt * t * sc[1] + t * t * s2[1];
+      const tx = 2 * mt * (sc[0] - s0[0]) + 2 * t * (s2[0] - sc[0]);
+      const ty = 2 * mt * (sc[1] - s0[1]) + 2 * t * (s2[1] - sc[1]);
+      return [x, y, Math.atan2(ty, tx)];
+    };
+    let cursor = (totalLen - textW) * 0.5;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    for (let pass = 0; pass < 2; pass++) {
+      let d = cursor;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i], cw = widths[i];
+        const mid = d + cw * 0.5;
+        d += cw + tracking;
+        if (ch === ' ') continue;
+        const [x, y, ang] = sampleAt(mid);
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(ang);
+        if (pass === 0) {
+          ctx.lineWidth = strokeW;
+          ctx.strokeStyle = strokeStyle;
+          if (shadowBlur > 0) { ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = shadowBlur; }
+          ctx.strokeText(ch, 0, 0);
+          ctx.shadowBlur = 0;
+        } else {
+          ctx.fillStyle = fillStyle;
+          ctx.fillText(ch, 0, 0);
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  // Subtle vintage 16-point cartographic compass rose drawn in vector paths (paper atlas mode).
+  drawCompassRose(ctx, x, y, r, alpha) {
+    if (alpha <= 0.02 || r < 14) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.globalAlpha = alpha;
+    const ink = 'rgba(54, 76, 88, 0.72)';
+    const fillInk = 'rgba(54, 76, 88, 0.36)';
+    // Outer double azimuth ring
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 0.7;
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.54, 0, Math.PI * 2); ctx.stroke();
+    // Faint rhumb rays extending outward
+    ctx.lineWidth = 0.6;
+    ctx.strokeStyle = 'rgba(64, 86, 98, 0.25)';
+    for (let i = 0; i < 16; i++) {
+      const a = i * Math.PI / 8;
+      const len = (i % 4 === 0) ? r * 1.9 : (i % 2 === 0 ? r * 1.35 : r * 0.9);
+      ctx.beginPath(); ctx.moveTo(Math.cos(a) * r * 0.62, Math.sin(a) * r * 0.62); ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len); ctx.stroke();
+    }
+    // 8-point star (cardinals longer than intercardinals)
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4 - Math.PI / 2;
+      const len = i % 2 === 0 ? r : r * 0.66;
+      const w = i % 2 === 0 ? r * 0.14 : r * 0.095;
+      const ca = Math.cos(a), sa = Math.sin(a), px = -sa * w, py = ca * w;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(px, py); ctx.lineTo(ca * len, sa * len); ctx.closePath();
+      ctx.fillStyle = fillInk; ctx.fill();
+      ctx.strokeStyle = ink; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-px, -py); ctx.lineTo(ca * len, sa * len); ctx.closePath();
+      ctx.fillStyle = 'rgba(235, 232, 222, 0.35)'; ctx.fill();
+      ctx.stroke();
+    }
+    // Cardinal N marker
+    ctx.font = `600 ${Math.max(8, r * 0.26).toFixed(1)}px Cinzel, Georgia, serif`;
+    ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.fillText('N', 0, -r * 1.06);
+    ctx.restore();
+  }
+
+  // Draw a crisp 5-point capital star inside a ringed medallion.
+  drawCapitalStar(ctx, x, y, r, isPlayer, paper) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fillStyle = isPlayer ? '#ffd24a' : (paper > 0.5 ? '#f5ecd4' : '#ffffff');
+    ctx.fill();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = isPlayer ? '#3b2406' : '#241c17';
+    ctx.stroke();
+    // Inner 5-point star
+    const sr = r * 0.68, ir = sr * 0.44;
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = i * Math.PI / 5 - Math.PI / 2;
+      const rad = i % 2 === 0 ? sr : ir;
+      const px = x + Math.cos(a) * rad, py = y + Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fillStyle = isPlayer ? '#4a2b04' : '#8a2720';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // `before(ctx, project, paper)` draws under the labels; project(x, y) maps world tiles to the overlay.
   draw(game, selected, player, before) {
     const dpr = window.devicePixelRatio || 1;
     const wr = this.wrap.getBoundingClientRect();
@@ -384,73 +665,206 @@ class LabelLayer {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, wr.width, wr.height);
     if (!game || !this.r.world) return;
-    // Where a map point lands on the overlay, and how many pixels a tile spans there:
-    // flat in 2D; in 3D, on the terrain as the camera sees it (null when off screen).
     const v3 = this.r.view3d && this.r.view3d.active ? this.r.view3d : null;
+    const paper = v3 ? v3.paperBlend() : 0;
     const mr = this.r.canvas.getBoundingClientRect();
     const fx = mr.width / this.r.world.W, fy = mr.height / this.r.world.H;
     const P = v3 ? (x, y) => v3.project(x, y) : (x, y) => [mr.left - wr.left + x * fx, mr.top - wr.top + y * fy];
     const scaleAt = v3 ? (x, y) => v3.scaleAt(x, y) : () => fx;
-    if (before) before(ctx, v3 ? (x, y) => P(x, y) || [-1e4, -1e4] : P);
+
+    // 1. Cartographic ocean embellishments (paper-atlas zoom): compass rose & engraved sea names.
+    if (v3 && v3.oceanBasins && paper > 0.18) {
+      const seaAlpha = clamp((paper - 0.18) / 0.55, 0, 1);
+      const { labels: seaLabels, compass } = v3.oceanBasins;
+      if (compass) {
+        const cq = P(compass.x, compass.y);
+        if (cq && cq[0] > -40 && cq[0] < wr.width + 40 && cq[1] > -40 && cq[1] < wr.height + 40) {
+          const sx = scaleAt(compass.x, compass.y);
+          this.drawCompassRose(ctx, cq[0], cq[1], clamp(compass.r * sx * 0.42, 16, 44), seaAlpha * 0.42);
+        }
+      }
+      ctx.save();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const s of seaLabels) {
+        const sq = P(s.x, s.y);
+        if (!sq || sq[0] < -100 || sq[0] > wr.width + 100 || sq[1] < -40 || sq[1] > wr.height + 40) continue;
+        const sx = scaleAt(s.x, s.y);
+        const fs = s.major ? clamp(sx * 2.5, 11, 22) : clamp(sx * 1.45, 9, 14);
+        if (!s.major && sx < 3.6) continue;
+        ctx.font = s.major
+          ? `600 ${fs.toFixed(1)}px Cinzel, Georgia, serif`
+          : `italic 500 ${fs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = s.major ? `${(fs * 0.24).toFixed(1)}px` : `${(fs * 0.08).toFixed(1)}px`;
+        ctx.fillStyle = `rgba(56, 86, 100, ${(seaAlpha * (s.major ? 0.54 : 0.48)).toFixed(2)})`;
+        ctx.fillText(s.name, sq[0], sq[1]);
+      }
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+      ctx.restore();
+    }
+
+    // Trade sea-lanes or other pre-label overlays.
+    if (before) before(ctx, v3 ? (x, y) => P(x, y) || [-1e4, -1e4] : P, paper);
+
     const placed = [];
-    // Capitals: small crisp dots at any zoom.
+    const overlaps = box => placed.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
     const provs = this.r.world.provinces;
+    const capSet = new Set();
+    const capMarkers = [];
+    const cityMarkers = [];
+
+    // 2. Capital star medallions & city rings (drawn under text labels).
     for (const c of game.countries) {
       if (!c.alive || !provs[c.capital]) continue;
+      capSet.add(c.capital);
       const p = provs[c.capital];
       const q = P(p.lx + 0.5, p.ly + 0.5);
-      if (!q) continue;
-      const [x, y] = q;
-      ctx.beginPath(); ctx.arc(x, y, c.id === player ? 4 : 3, 0, Math.PI * 2);
-      ctx.fillStyle = c.id === player ? '#ffd24a' : '#fff'; ctx.fill();
-      ctx.lineWidth = 1.5; ctx.strokeStyle = '#1a1a22'; ctx.stroke();
+      if (!q || q[0] < -16 || q[0] > wr.width + 16 || q[1] < -16 || q[1] > wr.height + 16) continue;
+      const sx = scaleAt(p.lx + 0.5, p.ly + 0.5);
+      const rad = c.id === player ? clamp(3.8 + sx * 0.14, 4.2, 6.5) : clamp(2.8 + sx * 0.11, 3.0, 5.2);
+      this.drawCapitalStar(ctx, q[0], q[1], rad, c.id === player, paper);
+      if (sx > 8.5) capMarkers.push({ p, x: q[0], y: q[1], r: rad, sx });
     }
-    // Cities: rings sized by urban population; names appear when zoomed in.
+
     const big = [];
     for (const p of provs) { if (p.owner < 0 || !p.pops) continue; const u = urbanPop(p); if (u > 150000) big.push([p, u]); }
     big.sort((a, b) => b[1] - a[1]);
     for (const [p, u] of big.slice(0, 80)) {
+      if (capSet.has(p.id)) continue;
       const q = P(p.lx + 0.5, p.ly + 0.5);
-      if (!q) continue;
+      if (!q || q[0] < -20 || q[0] > wr.width + 20 || q[1] < -20 || q[1] > wr.height + 20) continue;
       const [x, y] = q, sx = scaleAt(p.lx + 0.5, p.ly + 0.5);
-      const r = clamp(Math.sqrt(u / 1e6) * 3.2 * Math.sqrt(sx / 4), 1.6, 9);
+      const r = clamp(Math.sqrt(u / 1e6) * 3.0 * Math.sqrt(sx / 4), 1.6, 8.5);
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = p.slum > 0.08 ? 'rgba(160,120,90,0.55)' : 'rgba(240,226,190,0.35)'; ctx.fill();
-      ctx.lineWidth = 1.2; ctx.strokeStyle = 'rgba(25,20,18,0.85)'; ctx.stroke();
-      if (sx > 9 && u > 400000) {
-        if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-        ctx.font = `600 ${Math.min(13, 8 + sx * 0.25).toFixed(1)}px 'EB Garamond', Georgia, serif`;
-        ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(10,10,16,0.75)'; ctx.strokeText(p.name, x + r + 3, y);
-        ctx.fillStyle = 'rgba(245,238,222,0.95)'; ctx.fillText(p.name, x + r + 3, y);
+      ctx.fillStyle = p.slum > 0.08 ? 'rgba(155,112,82,0.52)' : (paper > 0.5 ? 'rgba(85,68,52,0.22)' : 'rgba(242,226,188,0.36)');
+      ctx.fill();
+      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = paper > 0.5 ? 'rgba(42,32,24,0.72)' : 'rgba(22,18,16,0.85)';
+      ctx.stroke();
+      if (sx > 9 && u > 350000) cityMarkers.push({ p, x, y, r, sx });
+    }
+
+    // 3. Curved nation names (highest text priority; reserve boxes along curve so city/province text never collides).
+    for (const a of this.r.countrySpines(game)) {
+      const qMid = P(a.x, a.y);
+      if (!qMid) continue;
+      const sx = scaleAt(a.x, a.y);
+      const q0 = P(a.p0[0], a.p0[1]), qc = P(a.pc[0], a.pc[1]), q2 = P(a.p2[0], a.p2[1]);
+      const screenSpan = (q0 && q2) ? Math.hypot(q2[0] - q0[0], q2[1] - q0[1]) : Math.sqrt(a.tiles) * sx;
+      const screenThick = a.thick * sx;
+      const nameStr = paper > 0.52 ? a.c.name : a.c.name.toUpperCase();
+      const charCount = Math.max(4, nameStr.length);
+      const fitBySpan = (screenSpan * 0.92) / (charCount * 0.68);
+      const fitByThick = screenThick * 0.52;
+      const rawSize = Math.min(fitBySpan, Math.max(fitByThick, sx * 1.15), 29);
+      const isFocus = a.c.id === selected || a.c.id === player;
+      if (rawSize < 8.0 && !isFocus) continue;
+      const fs = clamp(rawSize, 9.2, 28);
+      const useSerif = paper > 0.52;
+      const weight = a.c.id === selected ? '700' : (useSerif ? '500' : '600');
+      ctx.font = useSerif
+        ? `${weight} ${(fs * 1.08).toFixed(1)}px 'EB Garamond', Georgia, serif`
+        : `${weight} ${fs.toFixed(1)}px Cinzel, Georgia, 'Times New Roman', serif`;
+      const tracking = fs * (useSerif ? 0.08 : 0.13);
+      if ('letterSpacing' in ctx) ctx.letterSpacing = `${tracking.toFixed(1)}px`;
+      const tw = ctx.measureText(nameStr).width;
+      const box = [qMid[0] - tw * 0.42 - 3, qMid[1] - fs * 0.56, qMid[0] + tw * 0.42 + 3, qMid[1] + fs * 0.56];
+      if (box[2] < -40 || box[0] > wr.width + 40 || box[3] < -20 || box[1] > wr.height + 20) continue;
+      if (!isFocus && overlaps(box)) continue;
+      placed.push(box);
+
+      const inkFill = mixRgb(
+        a.c.id === player ? [255, 218, 118] : (a.c.id === selected ? [255, 255, 255] : [248, 242, 226]),
+        a.c.id === player ? [62, 34, 8] : (a.c.id === selected ? [20, 14, 10] : [40, 31, 24]),
+        paper
+      );
+      const haloRgb = mixRgb([12, 10, 16], [244, 236, 218], paper);
+      const haloAlpha = 0.76 - paper * 0.14;
+      const fillStyle = `rgba(${Math.round(inkFill[0])},${Math.round(inkFill[1])},${Math.round(inkFill[2])},0.94)`;
+      const strokeStyle = `rgba(${Math.round(haloRgb[0])},${Math.round(haloRgb[1])},${Math.round(haloRgb[2])},${haloAlpha.toFixed(2)})`;
+      const strokeW = Math.max(2.2, fs * (0.22 - paper * 0.04));
+      const shadowBlur = (1 - paper) * 5.5;
+
+      const canCurve = q0 && qc && q2 && screenSpan > tw * 0.72 && screenSpan > 46;
+      if (canCurve) {
+        const s0 = q0[0] <= q2[0] ? q0 : q2;
+        const s2 = q0[0] <= q2[0] ? q2 : q0;
+        // Reserve 3 collision boxes along the curved path so city/province names never land on top of curved nation lettering.
+        for (const t of [0.22, 0.5, 0.78]) {
+          const mt = 1 - t;
+          const bx = mt * mt * s0[0] + 2 * mt * t * qc[0] + t * t * s2[0];
+          const by = mt * mt * s0[1] + 2 * mt * t * qc[1] + t * t * s2[1];
+          placed.push([bx - fs * 0.9, by - fs * 0.65, bx + fs * 0.9, by + fs * 0.65]);
+        }
+        this.drawCurvedText(ctx, nameStr, s0, qc, s2, tracking, strokeStyle, strokeW, fillStyle, shadowBlur);
+      } else {
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.lineWidth = strokeW; ctx.lineJoin = 'round';
+        ctx.strokeStyle = strokeStyle;
+        if (shadowBlur > 0) { ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = shadowBlur; }
+        ctx.strokeText(nameStr, qMid[0], qMid[1]);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = fillStyle;
+        ctx.fillText(nameStr, qMid[0], qMid[1]);
       }
     }
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (const a of this.r.labelAnchors(game)) {
-      const q = P(a.x, a.y);
-      if (!q) continue;
-      const sx = scaleAt(a.x, a.y);
-      const size = clamp(Math.sqrt(a.tiles) * 0.16 * sx * Math.min(1, 9 / Math.max(5, a.c.name.length)), 0, 26);
-      if (size < 8.5 && a.c.id !== selected && a.c.id !== player) continue;
-      const fs = Math.max(size, 9);
-      ctx.font = `${a.c.id === selected ? '700 ' : '600 '}${fs.toFixed(1)}px Cinzel, Georgia, 'Times New Roman', serif`;
-      if ('letterSpacing' in ctx) ctx.letterSpacing = `${(fs * 0.12).toFixed(1)}px`;
-      const [x, y] = q;
-      const name = a.c.name.toUpperCase();
-      const w = ctx.measureText(name).width;
-      const box = [x - w / 2 - 2, y - fs / 2 - 1, x + w / 2 + 2, y + fs / 2 + 1];
-      if (box[2] < 0 || box[0] > wr.width || box[3] < 0 || box[1] > wr.height) continue;
-      if (placed.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+
+    // 4. Capital & major city names (placed cleanly around nation labels).
+    for (const m of capMarkers) {
+      const cfs = clamp(9.5 + (m.sx - 8.5) * 0.22, 10, 13.5);
+      ctx.font = `600 ${cfs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0.3px';
+      const tw = ctx.measureText(m.p.name).width;
+      const box = [m.x + m.r + 2, m.y - cfs * 0.58, m.x + m.r + 6 + tw, m.y + cfs * 0.58];
+      if (overlaps(box)) continue;
       placed.push(box);
-      ctx.lineWidth = Math.max(2.5, fs * 0.22);
-      ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(12,10,16,0.72)';
-      ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 6;
-      ctx.strokeText(name, x, y);
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = a.c.id === player ? '#ffd877' : a.c.id === selected ? '#ffffff' : 'rgba(246,240,226,0.94)';
-      ctx.fillText(name, x, y);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = paper > 0.5 ? 'rgba(244,236,218,0.82)' : 'rgba(12,10,16,0.8)';
+      ctx.strokeText(m.p.name, m.x + m.r + 4, m.y);
+      ctx.fillStyle = paper > 0.5 ? 'rgba(38,28,20,0.92)' : 'rgba(255,244,218,0.96)';
+      ctx.fillText(m.p.name, m.x + m.r + 4, m.y);
     }
+    for (const m of cityMarkers) {
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+      const cfs = Math.min(13, 8.5 + m.sx * 0.22);
+      ctx.font = `600 ${cfs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
+      const tw = ctx.measureText(m.p.name).width;
+      const box = [m.x + m.r + 2, m.y - cfs * 0.58, m.x + m.r + 6 + tw, m.y + cfs * 0.58];
+      if (overlaps(box)) continue;
+      placed.push(box);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = paper > 0.5 ? 'rgba(244,236,218,0.78)' : 'rgba(10,10,16,0.75)';
+      ctx.strokeText(m.p.name, m.x + m.r + 3, m.y);
+      ctx.fillStyle = paper > 0.5 ? 'rgba(46,36,28,0.88)' : 'rgba(245,238,222,0.95)';
+      ctx.fillText(m.p.name, m.x + m.r + 3, m.y);
+    }
+
+    // 5. Zoom-revealed province names in close regional view (Imperator tactical zoom).
+    if (v3 && paper < 0.45) {
+      const pAlpha = clamp((0.45 - paper) / 0.35, 0, 1);
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0.3px';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      for (const p of provs) {
+        if (p.owner < 0 || capSet.has(p.id)) continue;
+        const q = P(p.lx + 0.5, p.ly + 0.5);
+        if (!q || q[0] < 10 || q[0] > wr.width - 10 || q[1] < 10 || q[1] > wr.height - 10) continue;
+        const sx = scaleAt(p.lx + 0.5, p.ly + 0.5);
+        if (sx < 11.5) continue;
+        const pfs = clamp(8.5 + (sx - 11.5) * 0.25, 9, 12.5);
+        ctx.font = `italic 500 ${pfs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
+        const tw = ctx.measureText(p.name).width;
+        const box = [q[0] - tw / 2 - 4, q[1] - pfs * 0.6, q[0] + tw / 2 + 4, q[1] + pfs * 0.6];
+        if (overlaps(box)) continue;
+        placed.push(box);
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = `rgba(12, 12, 18, ${(pAlpha * 0.65).toFixed(2)})`;
+        ctx.strokeText(p.name, q[0], q[1]);
+        ctx.fillStyle = `rgba(236, 228, 206, ${(pAlpha * 0.82).toFixed(2)})`;
+        ctx.fillText(p.name, q[0], q[1]);
+      }
+    }
+    if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
   }
 }
 

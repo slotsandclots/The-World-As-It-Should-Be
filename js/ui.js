@@ -400,16 +400,41 @@ const UI = {
     this.initMap3d();
   },
 
-  // The 3D tabletop map (js/map3d.js), on by default where WebGL works; the flat map stays one click away.
+  // The WebGL 2 cartographic & 3D relief map (js/map3d.js), on by default where WebGL 2 works; the flat map stays one click away.
   initMap3d() {
-    const btn = $('#map-3d');
-    if (!App.map3d) { if (btn) btn.classList.add('hidden'); return; }
+    const btn = $('#map-3d'), styleBtn = $('#map-style');
+    if (!App.map3d) {
+      if (btn) btn.classList.add('hidden');
+      if (styleBtn) styleBtn.classList.add('hidden');
+      return;
+    }
     App.map3d.onView = () => this.drawLabels();
+    const styles = [
+      { id: 'auto', label: 'Auto', title: 'Map style: Auto (Paper atlas zoomed out, 3D relief zoomed in)' },
+      { id: 'paper', label: 'Map', title: 'Map style: Paper atlas locked (click for 3D relief)' },
+      { id: 'relief', label: 'Hill', title: 'Map style: 3D physical relief locked (click for Auto)' },
+    ];
+    let savedStyle = 'auto';
+    try { savedStyle = localStorage.getItem('mapStyle') || 'auto'; } catch (e) { /* private window */ }
+    const setStyle = id => {
+      const s = styles.find(x => x.id === id) || styles[0];
+      App.map3d.setStyleMode(s.id);
+      if (styleBtn) { styleBtn.textContent = s.label; styleBtn.title = s.title; }
+      try { localStorage.setItem('mapStyle', s.id); } catch (e) { /* private window */ }
+      this.drawLabels();
+    };
+    if (styleBtn) styleBtn.addEventListener('click', () => {
+      const idx = styles.findIndex(x => x.id === App.map3d.styleMode);
+      setStyle(styles[(idx + 1) % styles.length].id);
+    });
+    setStyle(savedStyle);
+
     let on = true;
     try { on = localStorage.getItem('map3d') !== 'off'; } catch (e) { /* private window */ }
     const set = v => {
       App.map3d.setActive(v);
       if (btn) { btn.textContent = v ? '2D' : '3D'; btn.title = v ? 'Flat map' : '3D map'; }
+      if (styleBtn) styleBtn.classList.toggle('hidden', !v);
       try { localStorage.setItem('map3d', v ? 'on' : 'off'); } catch (e) { /* private window */ }
       if (App.game) App.redraw(); else this.drawLabels();
     };
@@ -420,42 +445,67 @@ const UI = {
   drawLabels() {
     const g = App.game;
     if (!this.labels) return;
-    this.labels.draw(g, this.selected, g && !this.choosing ? g.player : -1, g && this.mapMode === 'trade' ? (ctx, P) => this.drawTradeLines(ctx, P) : null);
+    this.labels.draw(g, this.selected, g && !this.choosing ? g.player : -1, g && this.mapMode === 'trade' ? (ctx, P, paper) => this.drawTradeLines(ctx, P, paper) : null);
   },
 
-  // The Trade map mode: a line between each pair of trading partners, thicker for more trade
-  // (12-month average at world prices), with an arrow toward the net importer (tradeflows.js).
-  drawTradeLines(ctx, P) {
+  // The Trade map mode: Victoria-style curved dashed sea-lanes between trading partners,
+  // thicker for larger volume, animated toward the net importer, with port node dots.
+  drawTradeLines(ctx, P, paper) {
     const g = App.game, provs = g.world.provinces;
     const gi = this.tradeGood == null ? -1 : this.tradeGood;
     const pairs = tradePairs(g, gi).filter(p => g.countries[p.a].alive && g.countries[p.b].alive).slice(0, 30);
     this._tradeSegs = [];
     if (!pairs.length) return;
     const vmax = pairs[0].v, me = this.choosing ? -1 : g.player, sel = this.selected;
+    const isPaper = (paper || 0) > 0.5;
+    const dashPhase = (performance.now() * 0.022) % 24;
+    ctx.save();
     for (const p of pairs.slice().reverse()) {
       const A = provs[g.countries[p.a].capital], B = provs[g.countries[p.b].capital];
       if (!A || !B) continue;
       const [x1, y1] = P(A.lx + 0.5, A.ly + 0.5), [x2, y2] = P(B.lx + 0.5, B.ly + 0.5);
       const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
-      const cx = mx - dy / len * len * 0.12, cy = my + dx / len * len * 0.12; // a gentle arc
-      const w = 1 + 7 * Math.sqrt(p.v / vmax);
+      const cx = mx - dy / len * len * 0.14, cy = my + dx / len * len * 0.14;
+      const w = 1.4 + 5.6 * Math.sqrt(p.v / vmax);
       const mine = p.a === me || p.b === me, focus = sel != null ? p.a === sel || p.b === sel : true;
+      const alpha = (0.38 + 0.56 * Math.sqrt(p.v / vmax)) * (focus ? 1 : 0.3);
+      const fwd = p.ab >= p.ba;
+
       ctx.lineCap = 'round';
-      // Minor routes fade, so the big ones stand out.
-      const alpha = (0.3 + 0.6 * Math.sqrt(p.v / vmax)) * (focus ? 1 : 0.3);
-      ctx.strokeStyle = mine ? `rgba(255,210,74,${Math.min(0.95, alpha + 0.15).toFixed(2)})` : `rgba(200,220,255,${alpha.toFixed(2)})`;
+      // Subtle backing halo so dashed routes stay legible over both light parchment and deep ocean.
+      ctx.setLineDash([]);
+      ctx.strokeStyle = isPaper ? `rgba(244,238,224,${(alpha * 0.55).toFixed(2)})` : `rgba(10,18,28,${(alpha * 0.45).toFixed(2)})`;
+      ctx.lineWidth = w + 2.2;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.stroke();
+
+      // Dashed maritime route marching toward the net importer.
+      const dashLen = Math.max(6, w * 2.2), gapLen = Math.max(4.5, w * 1.45);
+      ctx.setLineDash([dashLen, gapLen]);
+      ctx.lineDashOffset = fwd ? -dashPhase : dashPhase;
+      ctx.strokeStyle = mine
+        ? (isPaper ? `rgba(176,112,24,${Math.min(0.95, alpha + 0.15).toFixed(2)})` : `rgba(255,210,74,${Math.min(0.95, alpha + 0.15).toFixed(2)})`)
+        : (isPaper ? `rgba(74,132,184,${alpha.toFixed(2)})` : `rgba(165,212,250,${alpha.toFixed(2)})`);
       ctx.lineWidth = w;
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.stroke();
-      // Arrow at the middle of the arc, pointing to the nation that buys more than it sells.
-      const fwd = p.ab >= p.ba, t = 0.5;
+      ctx.setLineDash([]);
+
+      // Port hub dots at endpoints.
+      const dotR = clamp(2.2 + w * 0.25, 2.4, 4.5);
+      ctx.fillStyle = ctx.strokeStyle;
+      for (const [px, py] of [[x1, y1], [x2, y2]]) {
+        ctx.beginPath(); ctx.arc(px, py, dotR, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Directional chevron at the middle of the arc pointing toward the net importer.
+      const t = 0.5;
       const bx = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2, by = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2;
       let tx = 2 * (1 - t) * (cx - x1) + 2 * t * (x2 - cx), ty = 2 * (1 - t) * (cy - y1) + 2 * t * (y2 - cy);
       const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl; if (!fwd) { tx = -tx; ty = -ty; }
-      const s = 4 + w * 0.8;
-      ctx.fillStyle = ctx.strokeStyle;
+      const s = 4.2 + w * 0.85;
       ctx.beginPath(); ctx.moveTo(bx + tx * s, by + ty * s); ctx.lineTo(bx - tx * s - ty * s * 0.7, by - ty * s + tx * s * 0.7); ctx.lineTo(bx - tx * s + ty * s * 0.7, by - ty * s - tx * s * 0.7); ctx.closePath(); ctx.fill();
       this._tradeSegs.push({ x1, y1, cx, cy, x2, y2, w, p });
     }
+    ctx.restore();
   },
 
   // Which trade line is under the mouse (overlay coordinates), if any.

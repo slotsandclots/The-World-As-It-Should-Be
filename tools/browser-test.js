@@ -251,18 +251,24 @@ const { chromium } = require('playwright');
   if (goodLink) { await goodLink.click(); if (!(await page.$('#tab-body .pie[data-pie^="good-"]'))) errors.push('Clicking a good should show who we buy it from and sell it to'); }
   const modes = await page.$$eval('#map-modes [data-mode]', els => els.map(e => e.dataset.mode));
   for (const m of modes) { await page.click(`[data-mode="${m}"]`); }
-  // The 3D map (where WebGL works): picking a province, zooming, and the flat map one click away.
+  // The WebGL 2 cartographic & 3D relief map (where WebGL 2 works): picking, zooming, style cycling, and the flat map one click away.
   const map3d = await page.evaluate(async () => {
     if (!App.map3d) return 'no WebGL';
     const m = App.map3d, out = [];
     if (!m.active) out.push('3D map is not on by default');
-    const r = m.canvas.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    if (!m.gl.capabilities.isWebGL2) out.push('3D map is not using WebGL 2');
+    const r = m.canvas.getBoundingClientRect();
     const d0 = m.goal.d; m.zoomButton('in');
     if (!(m.goal.d < d0)) out.push('zooming in did not move the camera closer');
     m.zoomButton('reset');
     let hit = -1;
     for (let k = 0; k < 40 && hit < 0; k++) hit = App.renderer.provinceAt(r.left + r.width * (0.3 + (k % 8) * 0.06), r.top + r.height * (0.3 + Math.floor(k / 8) * 0.1));
     if (hit < 0) out.push('no province under the 3D map');
+    const sb = document.getElementById('map-style');
+    if (sb) {
+      const s0 = m.styleMode; sb.click(); const s1 = m.styleMode; sb.click(); const s2 = m.styleMode; sb.click(); const s3 = m.styleMode;
+      if (!(s0 === 'auto' && s1 === 'paper' && s2 === 'relief' && s3 === 'auto')) out.push(`map-style cycle failed: ${s0},${s1},${s2},${s3}`);
+    }
     document.getElementById('map-3d').click();
     if (m.active || document.getElementById('map-inner').style.visibility === 'hidden') out.push('the 2D button did not bring back the flat map');
     document.getElementById('map-3d').click();
