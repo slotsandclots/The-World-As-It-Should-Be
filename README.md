@@ -183,6 +183,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 | File | Purpose |
 |---|---|
+| `css/tabletop.css` | Warm walnut-and-linen tabletop theme harmonizing panels, cards, charts, overlays, modals and accessibility modes with the parchment atlas |
 | `js/rng.js` | Seeded random numbers |
 | `js/names.js` | Procedural names for nations, people and provinces |
 | `js/governments.js` | Government types, factions, parties, traits |

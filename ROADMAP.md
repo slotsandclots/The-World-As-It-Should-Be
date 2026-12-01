@@ -1095,6 +1095,7 @@ Read-only: it shows numbers the simulation already keeps and changes nothing (ga
 - **Settings:** interface scale, colorblind-friendly palettes, reduced motion, a high-contrast mode.
 - **Mobile:** a proper touch layout for phones and tablets.
 - **Title and loading screens:** era-specific backgrounds once Milestone 6 adds start dates.
+- ✅ **Tabletop theme (`css/tabletop.css`):** warm walnut-and-linen aesthetic with hand-rubbed walnut desk rails, oatmeal linen panels, ivory vellum index cards, sepia ink, warm graph-paper charts, broadsheet newspaper styling, and preserved high-contrast/colorblind accessibility modes.
 
 ## Quality of life (S each, can be slotted in anywhere)
 

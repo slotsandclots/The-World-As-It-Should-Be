@@ -111,6 +111,17 @@ const { chromium } = require('playwright');
   if (cr.buttons !== 3 || !/Leave the gold standard/.test(cr.text) || !/Savers and creditors/.test(cr.text)) errors.push('The currency run dialog did not show its two answers: ' + cr.buttons + ' ' + cr.text.slice(0, 160));
   if (!cr.vowed) errors.push('Choosing "Defend the parity" did not record the decision');
   await drain();
+  // Tabletop theme: warm linen panel & ivory cards with light color-scheme and walnut topbar.
+  const tt = await page.evaluate(() => {
+    const cs = getComputedStyle(document.documentElement);
+    return {
+      scheme: cs.colorScheme,
+      panel: cs.getPropertyValue('--panel').trim(),
+      cardBg: getComputedStyle(document.querySelector('.card') || document.body).backgroundImage,
+      topBg: getComputedStyle(document.getElementById('topbar')).backgroundImage
+    };
+  });
+  if (!/light/i.test(tt.scheme) || !tt.panel || !tt.topBg) errors.push('Tabletop theme stylesheet did not apply: ' + JSON.stringify(tt));
   // A sovereign debt crisis: the dialog shows cut, print and default with who pays, and austerity cuts the budget.
   const dc = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player], D = ensureDebt(c), pol0 = Object.assign({}, c.policy), crisis0 = D.crisis;
