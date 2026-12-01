@@ -383,8 +383,8 @@ class MapRenderer {
     for (let i = 0; i < N; i++) ownTile[i] = provOf[i] >= 0 ? provinces[provOf[i]].owner : -1;
 
     // Group tiles into contiguous landmass components per country; prefer the component holding
-    // the nation's capital (when at least 15% as big as its largest component) so overseas territories
-    // like Greenland do not steal the mainland's name.
+    // the nation's capital (whenever it has at least 6 tiles) so polar-stretched overseas territories
+    // like Greenland never steal the mainland's name.
     const vis = new Uint8Array(N);
     const compsByOwner = new Map();
     const stack = [];
@@ -418,7 +418,7 @@ class MapRenderer {
       const capP = provinces[c.capital];
       if (capP && list.length > 1) {
         const capTile = capP.ly * W + capP.lx;
-        const capComp = list.find(cm => cm.length >= list[0].length * 0.14 && cm.includes(capTile));
+        const capComp = list.find(cm => cm.length >= 6 && cm.includes(capTile));
         if (capComp) comp = capComp;
       }
       const n = comp.length;
@@ -630,6 +630,51 @@ class LabelLayer {
     ctx.restore();
   }
 
+  // Subtle copperplate-style 19th-century steamship silhouette drawn in vector paths (paper atlas mode).
+  drawShipVignette(ctx, x, y, sc, alpha) {
+    if (alpha <= 0.02 || sc < 14) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(sc / 36, sc / 36);
+    ctx.globalAlpha = alpha;
+    const ink = 'rgba(58, 84, 96, 0.72)';
+    ctx.strokeStyle = ink;
+    ctx.fillStyle = 'rgba(58, 84, 96, 0.22)';
+    ctx.lineWidth = 1.2;
+    // Water ripples under hull
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-36 + i * 6, 11 + i * 3.5);
+      ctx.quadraticCurveTo(0, 9.5 + i * 3.5, 36 - i * 6, 11 + i * 3.5);
+      ctx.stroke();
+    }
+    // Hull
+    ctx.beginPath();
+    ctx.moveTo(-28, 2); ctx.lineTo(26, 2); ctx.lineTo(21, 9.5); ctx.lineTo(-24, 9.5); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    // Superstructure deck
+    ctx.strokeRect(-15, -4, 28, 6);
+    // Twin steamship funnels
+    for (const fx of [-7, 4]) {
+      ctx.fillRect(fx, -14, 4.5, 10);
+      ctx.strokeRect(fx, -14, 4.5, 10);
+    }
+    // Masts & rigging lines
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(-19, 2); ctx.lineTo(-19, -18);
+    ctx.moveTo(16, 2); ctx.lineTo(16, -15);
+    ctx.moveTo(-28, 2); ctx.lineTo(-19, -17); ctx.lineTo(16, -14); ctx.lineTo(26, 2);
+    ctx.stroke();
+    // Drifting smoke plume
+    ctx.strokeStyle = 'rgba(72, 96, 108, 0.40)';
+    ctx.beginPath();
+    ctx.moveTo(-4.5, -15); ctx.bezierCurveTo(-2, -21, 10, -21, 22, -23);
+    ctx.moveTo(6.5, -15); ctx.bezierCurveTo(10, -19, 18, -19, 27, -20);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Draw a crisp 5-point capital star inside a ringed medallion.
   drawCapitalStar(ctx, x, y, r, isPlayer, paper) {
     ctx.save();
@@ -639,7 +684,6 @@ class LabelLayer {
     ctx.lineWidth = 1.4;
     ctx.strokeStyle = isPlayer ? '#3b2406' : '#241c17';
     ctx.stroke();
-    // Inner 5-point star
     const sr = r * 0.68, ir = sr * 0.44;
     ctx.beginPath();
     for (let i = 0; i < 10; i++) {
@@ -669,33 +713,42 @@ class LabelLayer {
     const paper = v3 ? v3.paperBlend() : 0;
     const mr = this.r.canvas.getBoundingClientRect();
     const fx = mr.width / this.r.world.W, fy = mr.height / this.r.world.H;
-    const P = v3 ? (x, y) => v3.project(x, y) : (x, y) => [mr.left - wr.left + x * fx, mr.top - wr.top + y * fy];
+    const P = v3 ? (x, y, flat) => v3.project(x, y, flat) : (x, y) => [mr.left - wr.left + x * fx, mr.top - wr.top + y * fy];
     const scaleAt = v3 ? (x, y) => v3.scaleAt(x, y) : () => fx;
+    const smoothstep = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
 
-    // 1. Cartographic ocean embellishments (paper-atlas zoom): compass rose & engraved sea names.
-    if (v3 && v3.oceanBasins && paper > 0.18) {
-      const seaAlpha = clamp((paper - 0.18) / 0.55, 0, 1);
-      const { labels: seaLabels, compass } = v3.oceanBasins;
+    // 1. Cartographic ocean embellishments (paper-atlas zoom): compass rose, ship vignette & engraved sea names.
+    if (v3 && v3.oceanBasins && paper > 0.12) {
+      const seaAlpha = smoothstep(0.12, 0.72, paper);
+      const { labels: seaLabels, compass, ship } = v3.oceanBasins;
       if (compass) {
-        const cq = P(compass.x, compass.y);
-        if (cq && cq[0] > -40 && cq[0] < wr.width + 40 && cq[1] > -40 && cq[1] < wr.height + 40) {
+        const cq = P(compass.x, compass.y, true);
+        if (cq && cq[0] > -50 && cq[0] < wr.width + 50 && cq[1] > -50 && cq[1] < wr.height + 50) {
           const sx = scaleAt(compass.x, compass.y);
-          this.drawCompassRose(ctx, cq[0], cq[1], clamp(compass.r * sx * 0.42, 16, 44), seaAlpha * 0.42);
+          this.drawCompassRose(ctx, cq[0], cq[1], clamp(compass.r * sx * 0.42, 16, 44), seaAlpha * 0.38);
+        }
+      }
+      if (ship) {
+        const sq = P(ship.x, ship.y, true);
+        if (sq && sq[0] > -60 && sq[0] < wr.width + 60 && sq[1] > -60 && sq[1] < wr.height + 60) {
+          const sx = scaleAt(ship.x, ship.y);
+          this.drawShipVignette(ctx, sq[0], sq[1], clamp(sx * 4.5, 18, 46), seaAlpha * 0.34);
         }
       }
       ctx.save();
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (const s of seaLabels) {
-        const sq = P(s.x, s.y);
-        if (!sq || sq[0] < -100 || sq[0] > wr.width + 100 || sq[1] < -40 || sq[1] > wr.height + 40) continue;
+        const sq = P(s.x, s.y, true);
+        if (!sq || sq[0] < -110 || sq[0] > wr.width + 110 || sq[1] < -40 || sq[1] > wr.height + 40) continue;
         const sx = scaleAt(s.x, s.y);
-        const fs = s.major ? clamp(sx * 2.5, 11, 22) : clamp(sx * 1.45, 9, 14);
-        if (!s.major && sx < 3.6) continue;
+        const vis = s.major ? 1 : smoothstep(3.2, 5.2, sx);
+        if (vis <= 0.02) continue;
+        const fs = s.major ? clamp(sx * 2.35, 11, 22) : clamp(sx * 1.45, 9, 14.5);
         ctx.font = s.major
           ? `600 ${fs.toFixed(1)}px Cinzel, Georgia, serif`
           : `italic 500 ${fs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
         if ('letterSpacing' in ctx) ctx.letterSpacing = s.major ? `${(fs * 0.24).toFixed(1)}px` : `${(fs * 0.08).toFixed(1)}px`;
-        ctx.fillStyle = `rgba(56, 86, 100, ${(seaAlpha * (s.major ? 0.54 : 0.48)).toFixed(2)})`;
+        ctx.fillStyle = `rgba(54, 84, 98, ${(seaAlpha * vis * (s.major ? 0.52 : 0.48)).toFixed(2)})`;
         ctx.fillText(s.name, sq[0], sq[1]);
       }
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
@@ -703,7 +756,7 @@ class LabelLayer {
     }
 
     // Trade sea-lanes or other pre-label overlays.
-    if (before) before(ctx, v3 ? (x, y) => P(x, y) || [-1e4, -1e4] : P, paper);
+    if (before) before(ctx, v3 ? (x, y) => P(x, y, true) || [-1e4, -1e4] : P, paper);
 
     const placed = [];
     const overlaps = box => placed.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
@@ -720,9 +773,9 @@ class LabelLayer {
       const q = P(p.lx + 0.5, p.ly + 0.5);
       if (!q || q[0] < -16 || q[0] > wr.width + 16 || q[1] < -16 || q[1] > wr.height + 16) continue;
       const sx = scaleAt(p.lx + 0.5, p.ly + 0.5);
-      const rad = c.id === player ? clamp(3.8 + sx * 0.14, 4.2, 6.5) : clamp(2.8 + sx * 0.11, 3.0, 5.2);
+      const rad = c.id === player ? clamp(3.6 + sx * 0.12, 4.0, 6.2) : clamp(2.6 + sx * 0.10, 2.8, 5.0);
       this.drawCapitalStar(ctx, q[0], q[1], rad, c.id === player, paper);
-      if (sx > 8.5) capMarkers.push({ p, x: q[0], y: q[1], r: rad, sx });
+      if (sx > 6.5) capMarkers.push({ p, x: q[0], y: q[1], r: rad, sx });
     }
 
     const big = [];
@@ -733,17 +786,17 @@ class LabelLayer {
       const q = P(p.lx + 0.5, p.ly + 0.5);
       if (!q || q[0] < -20 || q[0] > wr.width + 20 || q[1] < -20 || q[1] > wr.height + 20) continue;
       const [x, y] = q, sx = scaleAt(p.lx + 0.5, p.ly + 0.5);
-      const r = clamp(Math.sqrt(u / 1e6) * 3.0 * Math.sqrt(sx / 4), 1.6, 8.5);
+      const r = clamp(Math.sqrt(u / 1e6) * 2.8 * Math.sqrt(sx / 4), 1.5, 8.0);
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = p.slum > 0.08 ? 'rgba(155,112,82,0.52)' : (paper > 0.5 ? 'rgba(85,68,52,0.22)' : 'rgba(242,226,188,0.36)');
       ctx.fill();
       ctx.lineWidth = 1.1;
       ctx.strokeStyle = paper > 0.5 ? 'rgba(42,32,24,0.72)' : 'rgba(22,18,16,0.85)';
       ctx.stroke();
-      if (sx > 9 && u > 350000) cityMarkers.push({ p, x, y, r, sx });
+      if (sx > 7.5 && u > 300000) cityMarkers.push({ p, x, y, r, sx });
     }
 
-    // 3. Curved nation names (highest text priority; reserve boxes along curve so city/province text never collides).
+    // 3. Curved nation names — one consistent classical serif across all zooms (zero font/case snap!).
     for (const a of this.r.countrySpines(game)) {
       const qMid = P(a.x, a.y);
       if (!qMid) continue;
@@ -751,56 +804,53 @@ class LabelLayer {
       const q0 = P(a.p0[0], a.p0[1]), qc = P(a.pc[0], a.pc[1]), q2 = P(a.p2[0], a.p2[1]);
       const screenSpan = (q0 && q2) ? Math.hypot(q2[0] - q0[0], q2[1] - q0[1]) : Math.sqrt(a.tiles) * sx;
       const screenThick = a.thick * sx;
-      const nameStr = paper > 0.52 ? a.c.name : a.c.name.toUpperCase();
+      const nameStr = a.c.name;
       const charCount = Math.max(4, nameStr.length);
-      const fitBySpan = (screenSpan * 0.92) / (charCount * 0.68);
-      const fitByThick = screenThick * 0.52;
-      const rawSize = Math.min(fitBySpan, Math.max(fitByThick, sx * 1.15), 29);
+      const fitBySpan = (screenSpan * 0.94) / (charCount * 0.60);
+      const fitByThick = screenThick * 0.56;
+      const rawSize = Math.min(fitBySpan, Math.max(fitByThick, sx * 1.15), 32);
       const isFocus = a.c.id === selected || a.c.id === player;
-      if (rawSize < 8.0 && !isFocus) continue;
-      const fs = clamp(rawSize, 9.2, 28);
-      const useSerif = paper > 0.52;
-      const weight = a.c.id === selected ? '700' : (useSerif ? '500' : '600');
-      ctx.font = useSerif
-        ? `${weight} ${(fs * 1.08).toFixed(1)}px 'EB Garamond', Georgia, serif`
-        : `${weight} ${fs.toFixed(1)}px Cinzel, Georgia, 'Times New Roman', serif`;
-      const tracking = fs * (useSerif ? 0.08 : 0.13);
+      const alphaVis = isFocus ? 1 : smoothstep(6.2, 9.6, rawSize);
+      if (alphaVis <= 0.03) continue;
+      const fs = clamp(rawSize, 9.5, 31);
+      const weight = a.c.id === selected ? '700' : '600';
+      ctx.font = `${weight} ${fs.toFixed(1)}px 'EB Garamond', Georgia, 'Times New Roman', serif`;
+      const tracking = fs * (0.06 + (1 - paper) * 0.04);
       if ('letterSpacing' in ctx) ctx.letterSpacing = `${tracking.toFixed(1)}px`;
       const tw = ctx.measureText(nameStr).width;
       const box = [qMid[0] - tw * 0.42 - 3, qMid[1] - fs * 0.56, qMid[0] + tw * 0.42 + 3, qMid[1] + fs * 0.56];
-      if (box[2] < -40 || box[0] > wr.width + 40 || box[3] < -20 || box[1] > wr.height + 20) continue;
+      if (box[2] < -60 || box[0] > wr.width + 60 || box[3] < -30 || box[1] > wr.height + 30) continue;
       if (!isFocus && overlaps(box)) continue;
       placed.push(box);
 
       const inkFill = mixRgb(
-        a.c.id === player ? [255, 218, 118] : (a.c.id === selected ? [255, 255, 255] : [248, 242, 226]),
-        a.c.id === player ? [62, 34, 8] : (a.c.id === selected ? [20, 14, 10] : [40, 31, 24]),
+        a.c.id === player ? [255, 222, 126] : (a.c.id === selected ? [255, 255, 255] : [249, 243, 228]),
+        a.c.id === player ? [66, 36, 8] : (a.c.id === selected ? [20, 14, 10] : [38, 30, 23]),
         paper
       );
-      const haloRgb = mixRgb([12, 10, 16], [244, 236, 218], paper);
-      const haloAlpha = 0.76 - paper * 0.14;
-      const fillStyle = `rgba(${Math.round(inkFill[0])},${Math.round(inkFill[1])},${Math.round(inkFill[2])},0.94)`;
+      const haloRgb = mixRgb([12, 10, 16], [246, 239, 222], paper);
+      const haloAlpha = (0.78 - paper * 0.16) * alphaVis;
+      const fillStyle = `rgba(${Math.round(inkFill[0])},${Math.round(inkFill[1])},${Math.round(inkFill[2])},${(0.95 * alphaVis).toFixed(2)})`;
       const strokeStyle = `rgba(${Math.round(haloRgb[0])},${Math.round(haloRgb[1])},${Math.round(haloRgb[2])},${haloAlpha.toFixed(2)})`;
-      const strokeW = Math.max(2.2, fs * (0.22 - paper * 0.04));
-      const shadowBlur = (1 - paper) * 5.5;
+      const strokeW = Math.max(2.2, fs * (0.20 - paper * 0.03));
+      const shadowBlur = (1 - paper) * 5.0 * alphaVis;
 
-      const canCurve = q0 && qc && q2 && screenSpan > tw * 0.72 && screenSpan > 46;
-      if (canCurve) {
+      // Always follow the country's smooth spline when endpoints project cleanly (zero curved/flat snap!).
+      if (q0 && qc && q2 && screenSpan > 26) {
         const s0 = q0[0] <= q2[0] ? q0 : q2;
         const s2 = q0[0] <= q2[0] ? q2 : q0;
-        // Reserve 3 collision boxes along the curved path so city/province names never land on top of curved nation lettering.
         for (const t of [0.22, 0.5, 0.78]) {
           const mt = 1 - t;
           const bx = mt * mt * s0[0] + 2 * mt * t * qc[0] + t * t * s2[0];
           const by = mt * mt * s0[1] + 2 * mt * t * qc[1] + t * t * s2[1];
-          placed.push([bx - fs * 0.9, by - fs * 0.65, bx + fs * 0.9, by + fs * 0.65]);
+          placed.push([bx - fs * 0.85, by - fs * 0.6, bx + fs * 0.85, by + fs * 0.6]);
         }
         this.drawCurvedText(ctx, nameStr, s0, qc, s2, tracking, strokeStyle, strokeW, fillStyle, shadowBlur);
       } else {
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.lineWidth = strokeW; ctx.lineJoin = 'round';
         ctx.strokeStyle = strokeStyle;
-        if (shadowBlur > 0) { ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = shadowBlur; }
+        if (shadowBlur > 0) { ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = shadowBlur; }
         ctx.strokeText(nameStr, qMid[0], qMid[1]);
         ctx.shadowBlur = 0;
         ctx.fillStyle = fillStyle;
@@ -808,41 +858,108 @@ class LabelLayer {
       }
     }
 
-    // 4. Capital & major city names (placed cleanly around nation labels).
+    // 4. Geographic hierarchy labels (mid-to-close zoom): named mountain ranges & major rivers.
+    if (v3 && v3.mountainLabels && v3.mountainLabels.length) {
+      for (const m of v3.mountainLabels) {
+        const qMid = P(m.x, m.y);
+        if (!qMid || qMid[0] < -80 || qMid[0] > wr.width + 80 || qMid[1] < -30 || qMid[1] > wr.height + 30) continue;
+        const sx = scaleAt(m.x, m.y);
+        const vis = smoothstep(4.2, 7.6, sx) * (1 - smoothstep(26, 40, sx));
+        if (vis <= 0.04) continue;
+        const q0 = P(m.p0[0], m.p0[1]), qc = P(m.pc[0], m.pc[1]), q2 = P(m.p2[0], m.p2[1]);
+        const fs = clamp(9 + sx * 0.28, 9.5, 14);
+        ctx.font = `italic 500 ${fs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
+        const tw = ctx.measureText(m.name).width;
+        const box = [qMid[0] - tw * 0.45, qMid[1] - fs * 0.55, qMid[0] + tw * 0.45, qMid[1] + fs * 0.55];
+        if (overlaps(box)) continue;
+        placed.push(box);
+        const ink = mixRgb([230, 224, 210], [82, 68, 54], paper);
+        const halo = mixRgb([16, 14, 18], [244, 237, 220], paper);
+        const fill = `rgba(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])},${(vis * 0.72).toFixed(2)})`;
+        const stroke = `rgba(${Math.round(halo[0])},${Math.round(halo[1])},${Math.round(halo[2])},${(vis * 0.55).toFixed(2)})`;
+        if (q0 && qc && q2 && Math.hypot(q2[0] - q0[0], q2[1] - q0[1]) > tw * 0.65) {
+          const s0 = q0[0] <= q2[0] ? q0 : q2, s2 = q0[0] <= q2[0] ? q2 : q0;
+          this.drawCurvedText(ctx, m.name, s0, qc, s2, fs * 0.14, stroke, 2.2, fill, 0);
+        } else {
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.lineWidth = 2.2; ctx.strokeStyle = stroke; ctx.strokeText(m.name, qMid[0], qMid[1]);
+          ctx.fillStyle = fill; ctx.fillText(m.name, qMid[0], qMid[1]);
+        }
+      }
+    }
+
+    if (v3 && v3.riverLabels && v3.riverLabels.length) {
+      for (const rv of v3.riverLabels) {
+        const qMid = P(rv.x, rv.y);
+        if (!qMid || qMid[0] < -80 || qMid[0] > wr.width + 80 || qMid[1] < -30 || qMid[1] > wr.height + 30) continue;
+        const sx = scaleAt(rv.x, rv.y);
+        const vis = smoothstep(6.2, 10.5, sx);
+        if (vis <= 0.04) continue;
+        const q0 = P(rv.p0[0], rv.p0[1]), qc = P(rv.pc[0], rv.pc[1]), q2 = P(rv.p2[0], rv.p2[1]);
+        const fs = clamp(8.5 + sx * 0.20, 9.2, 13);
+        ctx.font = `italic 500 ${fs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
+        const tw = ctx.measureText(rv.name).width;
+        const box = [qMid[0] - tw * 0.45, qMid[1] - fs * 0.55, qMid[0] + tw * 0.45, qMid[1] + fs * 0.55];
+        if (overlaps(box)) continue;
+        placed.push(box);
+        const ink = mixRgb([155, 212, 236], [52, 92, 114], paper);
+        const halo = mixRgb([10, 18, 26], [244, 237, 220], paper);
+        const fill = `rgba(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])},${(vis * 0.80).toFixed(2)})`;
+        const stroke = `rgba(${Math.round(halo[0])},${Math.round(halo[1])},${Math.round(halo[2])},${(vis * 0.62).toFixed(2)})`;
+        if (q0 && qc && q2 && Math.hypot(q2[0] - q0[0], q2[1] - q0[1]) > tw * 0.6) {
+          const s0 = q0[0] <= q2[0] ? q0 : q2, s2 = q0[0] <= q2[0] ? q2 : q0;
+          this.drawCurvedText(ctx, rv.name, s0, qc, s2, fs * 0.06, stroke, 2.2, fill, 0);
+        } else {
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.lineWidth = 2.2; ctx.strokeStyle = stroke; ctx.strokeText(rv.name, qMid[0], qMid[1]);
+          ctx.fillStyle = fill; ctx.fillText(rv.name, qMid[0], qMid[1]);
+        }
+      }
+    }
+
+    // 5. Capital & major city names (smooth fade-in, placed cleanly around nation/geo labels).
     for (const m of capMarkers) {
-      const cfs = clamp(9.5 + (m.sx - 8.5) * 0.22, 10, 13.5);
+      const vis = smoothstep(6.5, 10.0, m.sx);
+      if (vis <= 0.04) continue;
+      const cfs = clamp(9.5 + (m.sx - 6.5) * 0.20, 10, 13.8);
       ctx.font = `600 ${cfs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0.3px';
       const tw = ctx.measureText(m.p.name).width;
       const box = [m.x + m.r + 2, m.y - cfs * 0.58, m.x + m.r + 6 + tw, m.y + cfs * 0.58];
       if (overlaps(box)) continue;
       placed.push(box);
+      const ink = mixRgb([255, 245, 222], [38, 28, 20], paper);
+      const halo = mixRgb([12, 10, 16], [244, 236, 218], paper);
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.lineWidth = 3;
-      ctx.strokeStyle = paper > 0.5 ? 'rgba(244,236,218,0.82)' : 'rgba(12,10,16,0.8)';
+      ctx.strokeStyle = `rgba(${Math.round(halo[0])},${Math.round(halo[1])},${Math.round(halo[2])},${(vis * 0.80).toFixed(2)})`;
       ctx.strokeText(m.p.name, m.x + m.r + 4, m.y);
-      ctx.fillStyle = paper > 0.5 ? 'rgba(38,28,20,0.92)' : 'rgba(255,244,218,0.96)';
+      ctx.fillStyle = `rgba(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])},${(vis * 0.94).toFixed(2)})`;
       ctx.fillText(m.p.name, m.x + m.r + 4, m.y);
     }
     for (const m of cityMarkers) {
+      const vis = smoothstep(7.5, 11.5, m.sx);
+      if (vis <= 0.04) continue;
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-      const cfs = Math.min(13, 8.5 + m.sx * 0.22);
+      const cfs = clamp(8.8 + (m.sx - 7.5) * 0.18, 9.2, 13);
       ctx.font = `600 ${cfs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
       const tw = ctx.measureText(m.p.name).width;
       const box = [m.x + m.r + 2, m.y - cfs * 0.58, m.x + m.r + 6 + tw, m.y + cfs * 0.58];
       if (overlaps(box)) continue;
       placed.push(box);
+      const ink = mixRgb([245, 238, 222], [46, 36, 28], paper);
+      const halo = mixRgb([10, 10, 16], [244, 236, 218], paper);
       ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
       ctx.lineWidth = 2.8;
-      ctx.strokeStyle = paper > 0.5 ? 'rgba(244,236,218,0.78)' : 'rgba(10,10,16,0.75)';
+      ctx.strokeStyle = `rgba(${Math.round(halo[0])},${Math.round(halo[1])},${Math.round(halo[2])},${(vis * 0.76).toFixed(2)})`;
       ctx.strokeText(m.p.name, m.x + m.r + 3, m.y);
-      ctx.fillStyle = paper > 0.5 ? 'rgba(46,36,28,0.88)' : 'rgba(245,238,222,0.95)';
+      ctx.fillStyle = `rgba(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])},${(vis * 0.90).toFixed(2)})`;
       ctx.fillText(m.p.name, m.x + m.r + 3, m.y);
     }
 
-    // 5. Zoom-revealed province names in close regional view (Imperator tactical zoom).
-    if (v3 && paper < 0.45) {
-      const pAlpha = clamp((0.45 - paper) / 0.35, 0, 1);
+    // 6. Zoom-revealed province names (smooth fade-in at regional/tactical zoom).
+    if (v3 && paper < 0.55) {
+      const pFade = smoothstep(0.55, 0.15, paper);
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0.3px';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (const p of provs) {
@@ -850,17 +967,18 @@ class LabelLayer {
         const q = P(p.lx + 0.5, p.ly + 0.5);
         if (!q || q[0] < 10 || q[0] > wr.width - 10 || q[1] < 10 || q[1] > wr.height - 10) continue;
         const sx = scaleAt(p.lx + 0.5, p.ly + 0.5);
-        if (sx < 11.5) continue;
-        const pfs = clamp(8.5 + (sx - 11.5) * 0.25, 9, 12.5);
+        const vis = pFade * smoothstep(9.5, 14.0, sx);
+        if (vis <= 0.04) continue;
+        const pfs = clamp(8.8 + (sx - 9.5) * 0.22, 9.2, 12.8);
         ctx.font = `italic 500 ${pfs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
         const tw = ctx.measureText(p.name).width;
         const box = [q[0] - tw / 2 - 4, q[1] - pfs * 0.6, q[0] + tw / 2 + 4, q[1] + pfs * 0.6];
         if (overlaps(box)) continue;
         placed.push(box);
         ctx.lineWidth = 2.4;
-        ctx.strokeStyle = `rgba(12, 12, 18, ${(pAlpha * 0.65).toFixed(2)})`;
+        ctx.strokeStyle = `rgba(12, 12, 18, ${(vis * 0.66).toFixed(2)})`;
         ctx.strokeText(p.name, q[0], q[1]);
-        ctx.fillStyle = `rgba(236, 228, 206, ${(pAlpha * 0.82).toFixed(2)})`;
+        ctx.fillStyle = `rgba(238, 230, 208, ${(vis * 0.84).toFixed(2)})`;
         ctx.fillText(p.name, q[0], q[1]);
       }
     }

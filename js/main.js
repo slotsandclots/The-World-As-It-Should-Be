@@ -95,6 +95,7 @@ const App = {
     UI.selected = null;
     UI.tab = 'overview';
     this.redraw();
+    if (this.map3d && this.map3d.active && this.game.player >= 0) this.map3d.focusNation(this.game, this.game.player, true);
     UI.refresh();
   },
 
@@ -104,6 +105,7 @@ const App = {
     UI.selected = null;
     UI.tab = 'overview';
     this.redraw();
+    if (this.map3d && this.map3d.active) this.map3d.focusNation(this.game, id, false);
     UI.refresh();
     UI.showIntro(this.game.countries[id]);
   },
@@ -250,6 +252,7 @@ const App = {
       UI.selected = null;
       UI.tab = 'overview';
       this.redraw();
+      if (this.map3d && this.map3d.active && this.game.player >= 0 && this.game.countries[this.game.player].alive) this.map3d.focusNation(this.game, this.game.player, true);
       UI.refresh();
       UI.toast(`Loaded game from ${gameDate(this.game)}.`, 'good');
     } catch (e) {
