@@ -1,11 +1,14 @@
 # Working on this repository from a chat
 
-The owner works on the game in chats during the day. Two scheduled runs also work on it
+The owner works on the game in chats during the day. Three scheduled runs also work on it
 every night (Pacific time): a build run at about 9:07 pm (simulation work first, then the
-interface, test and docs work that used to have its own 11:07 pm run, now switched off) and a
-review-and-merge run at about 12:43 am. The nightly runs learn what
-is done and what is left from ROADMAP.md, and from the branches and pull requests the chats
-leave behind. Keep them informed with the housekeeping below.
+interface, test and docs work that used to have its own 11:07 pm run, now switched off), a
+review-and-merge run at about 12:43 am, and a code-and-debug run at 3:00 am (paired with
+`.github/workflows/nightly-debug.yml`, `tools/nightly-debug.js`, and
+`.github/NIGHTLY_DEBUG_PROMPT.md`) that runs the full test, browser, balance, prudence and
+events-audit suite and fixes any failures on a `work/debug-*` branch. The nightly runs learn
+what is done and what is left from ROADMAP.md, and from the branches and pull requests the
+chats leave behind. Keep them informed with the housekeeping below.
 
 ## Housekeeping when something is finished
 
