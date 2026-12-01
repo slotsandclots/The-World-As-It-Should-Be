@@ -260,9 +260,66 @@ const App = {
       UI.toast(e.message && e.message.includes('older version') ? e.message : 'The saved game could not be loaded.', 'bad');
     }
   },
+
+  exportCurrentGame() {
+    const g = this.game;
+    if (!g) return false;
+    const cn = g.countries[g.player];
+    const fn = Saves.exportFilename(cn ? cn.name : 'world', gameDate(g));
+    const ok = Saves.downloadJson(fn, serializeGame(g));
+    if (ok) UI.toast(`Exported save file: ${fn}`, 'good');
+    return ok;
+  },
+
+  async exportSlot(id) {
+    let str = null, list = [];
+    try { str = await Saves.get(id); list = await Saves.list(); } catch (e) { /* ignore */ }
+    if (!str) { UI.toast('That saved game could not be found.', 'bad'); return false; }
+    const m = list.find(x => x.id === id);
+    const fn = Saves.exportFilename(m ? (m.name || m.nation) : id, m ? m.date : '');
+    const ok = Saves.downloadJson(fn, str);
+    if (ok) UI.toast(`Exported save file: ${fn}`, 'good');
+    return ok;
+  },
+
+  async importSaveText(str, fallbackName) {
+    const check = Saves.validateSaveText(str);
+    if (!check.ok) {
+      UI.toast(check.error, 'bad');
+      return { ok: false, error: check.error };
+    }
+    let loadedGame;
+    try {
+      loadedGame = deserializeGame(str);
+    } catch (e) {
+      const msg = (e && e.message) || 'The save file could not be loaded.';
+      UI.toast(msg, 'bad');
+      return { ok: false, error: msg };
+    }
+    const id = 'imp-' + Date.now().toString(36);
+    const label = fallbackName || `${check.meta.nation} (imported)`;
+    try { await Saves.put(Saves.metaFor(loadedGame, id, label), str); } catch (e) { /* still allow direct play */ }
+    this.setSpeed(0);
+    this.game = loadedGame;
+    this.day = calendarDay(this.game);
+    this.preview = null;
+    this.stash = null;
+    UI.closeAllModals();
+    this.renderer.setWorld(this.game.world);
+    UI.resetView();
+    UI.choosing = this.game.player < 0 || !this.game.countries[this.game.player].alive;
+    UI.selected = null;
+    UI.tab = 'overview';
+    this.redraw();
+    if (this.map3d && this.map3d.active && this.game.player >= 0 && this.game.countries[this.game.player].alive) this.map3d.focusNation(this.game, this.game.player, true);
+    UI.refresh();
+    UI.toast(`Imported save from ${gameDate(this.game)}.`, 'good');
+    return { ok: true, id };
+  },
 };
 
 window.addEventListener('DOMContentLoaded', () => {
+  if (typeof Settings !== 'undefined') Settings.init();
   App.renderer = new MapRenderer(document.getElementById('map'));
   // The 3D tabletop map wraps the painter; without WebGL the flat map is all there is.
   if (typeof Map3D !== 'undefined' && map3dAvailable()) {
