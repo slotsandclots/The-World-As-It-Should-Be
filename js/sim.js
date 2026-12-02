@@ -1331,7 +1331,7 @@ function tickPolitics(game, c) {
   // Notable people, the memory of defeat and its demagogues (figures.js, revanchism.js).
   if (typeof tickFigures === 'function') { tickFigures(game, c); tickWarHeroes(game, c); }
   if (typeof tickRevanchism === 'function') { tickRevanchism(game, c); tickDemagogue(game, c); }
-  if (!isPlayer(game, c)) { aiPolicy(game, c); aiShock(game, c); }
+  if (!isPlayer(game, c)) { aiPolicy(game, c); aiShock(game, c); aiDomestic(game, c); }
   // Promises made to interest groups are kept or broken (laws.js).
   tickPromises(game, c);
   if (typeof tickTreaty === 'function') tickTreaty(game, c);
@@ -1570,7 +1570,7 @@ const DOMESTIC_ACTIONS = [
       while ((c.generals || []).length < 3) c.generals.push(makeGeneral(game, c));
       adjust(c, { corruption: -Math.min(16, 3 + 4 * caught.length), business: -3, approval: caught.length ? 3 : 0 });
       if (!caught.length) return 'Investigators descend on the ministries and find little to show for it.';
-      return `Investigators catch ${caught.map(x => x.name).join(', ')}${back > 0 ? `, and ${fmtBillions(back)} goes back to the treasury` : ''}.`;
+      return `Investigators catch ${listNames(caught.map(x => x.name))}${back > 0 ? `, and ${fmtBillions(back)} goes back to the treasury` : ''}.`;
     },
   },
   {
@@ -1596,7 +1596,7 @@ const DOMESTIC_ACTIONS = [
       while (c.generals.length < 3) { const g = makeGeneral(game, c); g.loyalty = Math.max(g.loyalty, 70); g.favor = (g.favor || 0) + 10; c.generals.push(g); }
       c.army *= 1 - Math.min(0.2, 0.06 * out.length);
       adjust(c, { stability: -4, military: -4 });
-      return `General${out.length > 1 ? 's' : ''} ${out.map(g => g.name).join(', ')} ${out.length > 1 ? 'are' : 'is'} dismissed, imprisoned or worse; loyal officers take their place.`;
+      return `General${out.length > 1 ? 's' : ''} ${listNames(out.map(g => g.name))} ${out.length > 1 ? 'are' : 'is'} dismissed, imprisoned or worse; loyal officers take their place.`;
     },
   },
   {
@@ -1631,6 +1631,28 @@ const DOMESTIC_ACTIONS = [
   },
 ];
 
+// AI governments take the rebuilt actions by their situation and their politics (rule 6).
+// A regime without free elections purges its officers when a general's loyalty has sunk toward
+// a coup (under 30), more readily under a paranoid or authoritarian ruler; a government with an
+// honest or reforming leader (not one who skims himself) runs an anti-corruption drive when
+// corruption is high and there are officials to catch. Chances are per year.
+const AI_DOMESTIC = { PURGE: 0.6, DRIVE: 0.25 };
+function aiDomestic(game, c) {
+  const L = c.leader;
+  const lt = (L && L.traits) || [];
+  if (!free(c) && (c.generals || []).some(g => g.loyalty < 30)) {
+    const will = AI_DOMESTIC.PURGE * (lt.includes('paranoid') ? 1.6 : 1) * clamp(0.5 + Math.max(0, c.ideo.auth), 0.5, 1.5);
+    if (game.rng.chance(perYear(will))) { const r = doDomestic(game, c, 'purge'); if (r.ok) return; }
+  }
+  if ((c.corruption || 0) > 40 && !(L && (lt.includes('corrupt') || L.goal === 'wealth')) && anticorruptionTargets(c).length) {
+    const will = AI_DOMESTIC.DRIVE * (lt.includes('honest') || lt.includes('reformer') ? 2 : 1) * clamp((c.corruption - 30) / 30, 0.3, 1.5);
+    if (game.rng.chance(perYear(will))) doDomestic(game, c, 'anticorruption');
+  }
+}
+
+// "A, B and C".
+function listNames(xs) { return xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1]; }
+
 // Who an anti-corruption drive catches: corrupt ministers and generals, and those who have been
 // skimming the treasury (agency.js), the ones who took most first; at most three.
 function anticorruptionTargets(c) {
@@ -1651,8 +1673,10 @@ function domesticActionList(game, c) {
   }).filter(Boolean);
 }
 
-function performDomestic(game, id) {
-  const c = game.countries[game.player];
+function performDomestic(game, id) { return doDomestic(game, game.countries[game.player], id); }
+
+// A domestic action by any government, the player's or an AI's (rule 6: the same costs and waits).
+function doDomestic(game, c, id) {
   const a = DOMESTIC_ACTIONS.find(x => x.id === id);
   const w = domesticWait(game, c, a);
   const reason = a.check(c, game) || (w > 0 ? `Not again so soon: ${Math.ceil(w)} more month(s).` : null) || costOk(c, a);
