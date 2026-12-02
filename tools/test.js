@@ -133,6 +133,46 @@ test('peace terms transfer provinces and set up reparations', () => {
   assert(r.reps === 1, 'no reparations scheduled');
 });
 
+test('every war keeps a record of its battles and its dead, remembered after the peace', () => {
+  const r = run(`(() => { const g = createGame('battles', { size: 'small' }); setPlayer(g, 0); g.truces = {};
+    const n = getNeighbors(g, 0)[0]; const w = declareWar(g, 0, n);
+    for (let i = 0; i < 24 && g.wars.includes(w); i++) { tick(g); g.pending.length = 0; }
+    const B = w.battles || [], L = w.lost || { A: 0, B: 0 }, dead = Object.values(w.dead).reduce((s, x) => s + x, 0);
+    const out = { n: B.length, fought: (w.fought.A + w.fought.B), lost: L.A + L.B, dead, toll: (w.toll || []).length,
+      ok: B.every(b => g.world.provinces[b.p] && g.countries[b.at] && g.countries[b.df] && b.deadA >= 0 && b.deadD >= 0 && typeof b.win === 'boolean'),
+      last: w.toll && w.toll.length ? w.toll[w.toll.length - 1] : null };
+    if (g.wars.includes(w)) endWar(g, w, 'peace');
+    const past = (g.pastWars || []).find(x => x.id === w.id);
+    out.past = !!past && past.lost.A + past.lost.B === Math.round(L.A) + Math.round(L.B);
+    out.news = g.log.slice(-40).some(l => /soldiers fell in [0-9]+ battles/.test(l.text || l.t || l.msg || JSON.stringify(l)));
+    const g2 = deserializeGame(serializeGame(g));
+    out.saved = (g2.pastWars || []).some(x => x.id === w.id);
+    return out; })()`);
+  assert(r.n > 0 && r.fought >= r.n, 'no battles recorded: ' + JSON.stringify(r));
+  assert(r.ok, 'a battle record is malformed');
+  assert(Math.abs(r.lost - r.dead) < 1 + r.dead * 1e-6, 'the toll by side does not add up to the dead: ' + r.lost + ' vs ' + r.dead);
+  assert(r.toll >= 2 && r.last[1] + r.last[2] > 0, 'no monthly toll');
+  assert(r.past, 'the ended war is not remembered');
+  assert(r.news || r.lost < 50, 'the end of the war does not count its dead in the news: ' + r.lost);
+  assert(r.saved, 'the record of past wars is not saved');
+});
+
+test('unrest per province adds up to the nation and lies where its causes are', () => {
+  const r = run(`(() => { const g = createGame('unrest', { size: 'small' }); setPlayer(g, 0);
+    for (let i = 0; i < 60; i++) { tick(g); g.pending.length = 0; }
+    const out = [];
+    for (const c of g.countries.filter(x => x.alive)) {
+      const ps = g.world.provinces.filter(p => p.owner === c.id), tot = ps.reduce((s, p) => s + p.pop, 0);
+      const mean = ps.reduce((s, p) => s + p.pop * (p.unrestRel == null ? 1 : p.unrestRel), 0) / tot;
+      out.push({ mean, ok: ps.every(p => p.unrestRel >= 0 && provinceUnrest(g, p) >= 0 && provinceUnrest(g, p) <= 100) });
+    }
+    const g2 = deserializeGame(serializeGame(g));
+    const same = g.world.provinces.every((p, i) => Math.abs((p.unrestRel || 1) - (g2.world.provinces[i].unrestRel || 1)) < 1e-3);
+    return { out, same }; })()`);
+  assert(r.out.every(x => Math.abs(x.mean - 1) < 1e-6 && x.ok), 'province unrest does not add up: ' + JSON.stringify(r.out.slice(0, 3)));
+  assert(r.same, 'province unrest is not saved');
+});
+
 test('conquest raises infamy, occupies land and integrates it over 20 years', () => {
   const r = run(`(() => { const g = createGame('inf', { size: 'small' }); setPlayer(g, 0); g.truces = {};
     const n = getNeighbors(g, 0)[0]; declareWar(g, 0, n);
@@ -168,6 +208,24 @@ test('subjects pay tribute, can win independence, and fallen nations can be rest
   assert(r.paid, 'vassal paid no tribute');
   assert(r.freed, 'winning independence did not free the subject');
   assert(r.dead && r.restored, 'conquered nation was not restored as a protectorate');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('vassals are held to an arms limit while subjects, and lose it when free', () => {
+  const r = run(`(() => { const g = createGame('subjarms', { size: 'small' }); setPlayer(g, 0); g.truces = {};
+    const n = getNeighbors(g, 0)[0]; const S = g.countries[n];
+    makeSubject(g, 0, n, 'vassal', 'war');
+    S.revanchism = 0; S.policy.military = 9;
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const limited = !!(S.treaty && S.treaty.subject && S.treaty.by[0] === 0);
+    const capped = S.treaty && (S.treaty.broken || S.policy.military <= S.treaty.milCap + 0.05);
+    const odds = independenceOdds(g, S);
+    freeSubject(g, n, 'released');
+    return { limited, capped, odds: odds.need > 0 && odds.mine > 0, cleared: S.treaty == null, bad: __sane(g) }; })()`);
+  assert(r.limited, 'vassal has no arms limit');
+  assert(r.capped, 'vassal military spending above its limit without breaking it');
+  assert(r.odds, 'independence odds not computed');
+  assert(r.cleared, 'freed subject kept its arms limit');
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
@@ -438,9 +496,10 @@ test('a movement takes to the streets before it can seize power; defeat, not war
 
 test('money: central banks hit their target, printing inflates and erodes debt, wages lag', () => {
   // One world, so the seed matters: across six seeds printing gives 9–43% inflation, and any change to the
-  // random sequence reshuffles which of them dips under the bar. 'money3' gives 32% both with and without
-  // the movement warnings (8 seeds: 9–42% vs 9–43%), so it sits mid-range in either case.
-  const r = run(`(() => { const g = createGame('money3', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+  // random sequence reshuffles which of them dips under the bar. 'money6' sits mid-range with and without the
+  // AI's upheavals acting through real things (central bank 2.6% vs 2.5%, printing 48% vs 32%; across 8 seeds
+  // the central bank averages 1.1–4.6% vs 1.6–3.4%, except 'money3', which a crisis took to 8.7%).
+  const r = run(`(() => { const g = createGame('money6', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
     // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
     let cbSum = 0, cbN = 0;
@@ -592,6 +651,50 @@ test('peoples: minorities, laws, assimilation, migration and nationalist claims'
   assert(r.carried, 'migrants should carry their culture');
   assert(r.claims, 'our people abroad should be claimed');
   assert(r.kept, 'peoples lost on save/load');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('migration costs lives: more abroad, fleeing, in winter and among the poor; every missing mover is counted', () => {
+  const r = run(`(() => { const g = createGame('mig1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces, c = g.countries[0];
+    const mine = P.filter(p => p.owner === 0 && p.pops);
+    const from = mine.find(p => p.neighbors.some(q => P[q].owner >= 0 && P[q].owner !== 0)) || mine[0];
+    const home = P[from.neighbors.find(q => P[q].owner === 0)] || mine.find(p => p !== from);
+    const abroad = P[from.neighbors.find(q => P[q].owner >= 0 && P[q].owner !== 0)];
+    const solSave = Object.assign({}, from.sol), occSave = from.occ, m0 = g.month;
+    g.month = 6;
+    const homeL = journeyLoss(g, from, home, 'peasants').loss, abroadL = journeyLoss(g, from, abroad, 'peasants').loss;
+    from.occ = abroad.owner; const fleeL = journeyLoss(g, from, abroad, 'peasants'); from.occ = occSave;
+    g.month = 12; const winterL = journeyLoss(g, from, home, 'peasants').loss; g.month = 6;
+    from.sol = Object.assign({}, from.sol, { peasants: 2 }); const poorL = journeyLoss(g, from, home, 'peasants').loss;
+    from.sol = Object.assign({}, from.sol, { peasants: 80 }); const richL = journeyLoss(g, from, home, 'peasants').loss;
+    from.sol = solSave; g.month = m0;
+    // A forced season of migration: the population lost equals the dead counted, and money lost is only what was spent.
+    const tot = () => { let n = 0, w = 0; for (const p of P) if (p.pops) for (const t of ['peasants', 'laborers', 'workers']) { n += p.pops[t] || 0; w += (p.wealth ? p.wealth[t] || 0 : 0) * (p.pops[t] || 0); } return { n, w }; };
+    for (const p of mine) p.sol = Object.fromEntries(Object.keys(p.sol).map(k => [k, p === from ? 3 : 70]));
+    for (const k of g.countries) { k._migDead = 0; k._migMoved = 0; }
+    const before = tot(), w0 = from.wealth.peasants;
+    const dead0 = g.countries.reduce((s, k) => s + (k._migDead || 0), 0);
+    migrate(g);
+    const after = tot(), dead = g.countries.reduce((s, k) => s + (k._migDead || 0), 0) - dead0;
+    const moved = g.countries.reduce((s, k) => s + (k._migMoved || 0), 0);
+    for (let i = 0; i < 14; i++) { tick(g); g.pending.length = 0; }
+    const h = deserializeGame(serializeGame(g)); const hy = h.countries[0].migYear || {}; const keptY = !!c.migYear && ['in', 'out', 'dead', 'fled', 'moved'].every(k => Math.abs((hy[k] || 0) - (c.migYear[k] || 0)) <= 1);
+    return { homeL, abroadL, flee: fleeL.loss, fleeing: fleeL.fleeing, winterL, poorL, richL,
+      lost: before.n - after.n, dead, moved, wLost: before.w - after.w, kept: keptY,
+      year: g.countries[0].migYear, bad: __sane(g) }; })()`);
+  assert(r.homeL > 0 && r.homeL < 0.01, 'a settled move at home should cost a fraction of a percent: ' + r.homeL);
+  assert(r.abroadL > r.homeL, 'crossing a border should cost more than moving at home');
+  assert(r.fleeing && r.flee > r.abroadL * 3, 'fleeing occupation should cost far more: ' + r.flee);
+  assert(r.winterL > r.homeL, 'winter roads should cost more');
+  assert(r.poorL > r.richL * 1.5, 'the destitute should die more on the road');
+  assert(r.moved > 0 && r.dead > 0, 'a season of migration should move people and lose some');
+  assert(Math.abs(r.lost - r.dead) < 1e-6 * Math.max(1, r.moved), 'population lost should equal the dead counted: ' + r.lost + ' vs ' + r.dead);
+  assert(r.dead / r.moved < 0.05, 'most movers should arrive in peace: ' + (r.dead / r.moved));
+  assert(r.wLost >= -1e-6, 'migration should not create savings');
+  assert(r.kept, 'the year\'s migration record should survive save/load');
+  assert(r.year && r.year.dead >= 0 && r.year.moved >= 0, 'the year should record the dead and the movers');
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
@@ -1632,6 +1735,36 @@ test('AI nations face the everyday events too, and decide by their politics', ()
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
 });
 
+test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
+  const r = run(`(() => {
+    const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], tax0 = c.policy.tax;
+    // Moving a slider and back again is no choice at all.
+    const ref = Object.assign({}, c.policy);
+    setPolicy(g, 'welfare', c.policy.welfare + 2); const noted = !!c.policyChoice; resetPolicy(g, ref);
+    const cleared = !c.policyChoice;
+    // Two moves in one month are one choice, pictured before the first of them.
+    setPolicy(g, 'tax', tax0 + 0.05); const then = c.policyChoice.then; setPolicy(g, 'education', c.policy.education + 1);
+    const sameThen = c.policyChoice.then === then, moves = policyChoiceMoves(c, c.policyChoice).map(m => m.key).sort();
+    tick(g); g.pending.length = 0; tick(g); g.pending.length = 0;
+    const S = sinceChoice(g, c, c.policyChoice.then);
+    // A law the player passes is pictured too; AI nations keep none of this.
+    const cat = 'press', opt = Object.keys(LAW_CATS[cat].opts).find(o => o !== c.laws[cat]);
+    enactLaw(g, c, cat, opt);
+    const ai = g.countries[1]; enactLaw(g, ai, cat, Object.keys(LAW_CATS[cat].opts).find(o => o !== ai.laws[cat]));
+    const saved = deserializeGame(serializeGame(g)).countries[0];
+    return { noted, cleared, sameThen, moves, since: !!S && Array.isArray(S.groups), law: c.lawChoice && c.lawChoice.opt === opt && !!c.lawChoice.then,
+      aiNone: !ai.lawChoice && !ai.policyChoice, kept: !!(saved.policyChoice && saved.policyChoice.then && saved.lawChoice) };
+  })()`);
+  assert(r.noted && r.cleared, 'a slider moved and put back leaves no choice: ' + JSON.stringify(r));
+  assert(r.sameThen && r.moves.join() === 'education,tax', 'a month\'s moves are one choice, pictured before the first: ' + JSON.stringify(r));
+  assert(r.since, 'what has moved since the choice can be read a month later: ' + JSON.stringify(r));
+  assert(r.law, 'a law the player passes is pictured: ' + JSON.stringify(r));
+  assert(r.aiNone, 'AI nations keep no pictures: ' + JSON.stringify(r));
+  assert(r.kept, 'saves keep the pictures: ' + JSON.stringify(r));
+});
+
 test('AI nations face the Economic Boom and answer by their politics and their debts', () => {
   const r = run(`(() => {
     const g = createGame('boom-ai', { size: 'small', countries: 8 });
@@ -1924,6 +2057,25 @@ test('who pays a tax: each class\'s take-home income at once, as the economy com
   for (const x of r.rows) { const p = r.played[x.key]; if (p == null) continue; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
 });
 
+test('whose pay the budget is: cutting the army cuts soldiers\' take-home income, as the economy computes it', () => {
+  const r = run(`(() => {
+    const g = createGame('state-pay', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], from = Object.assign({}, c.policy);
+    const to = Object.assign({}, c.policy, { military: Math.max(0, c.policy.military - 1.5), education: c.policy.education + 1 });
+    const rows = classIncomeWinners(g, c, from, to);
+    const saved = serializeGame(g), inc = h => { const o = {}; for (const p of provincesOf(h, 0)) for (const t of POP_KEYS) o[t] = (o[t] || 0) + Math.max(0, p.inc[t] || 0) * (p.pops[t] || 0); return o; };
+    const a = deserializeGame(saved); tick(a); const A = inc(a);
+    const b = deserializeGame(saved); Object.assign(b.countries[0].policy, { military: to.military, education: to.education }); tick(b); const B = inc(b);
+    const played = {}; for (const t of POP_KEYS) if (A[t] > 0) played[t] = B[t] / A[t] - 1;
+    return { rows, played };
+  })()`);
+  const row = k => r.rows.find(x => x.key === k);
+  assert(row('soldiers') && row('soldiers').share < 0, 'a cut in the army\'s budget cuts soldiers\' pay: ' + JSON.stringify(r.rows));
+  assert(row('clerks') && row('clerks').share > 0, 'more for schools raises the clerks\' pay: ' + JSON.stringify(r.rows));
+  for (const k of ['soldiers', 'clerks']) { const x = row(k), p = r.played[k]; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
+});
+
 test('AI budgets read the same loyalty targets: a cut that angers an uneasy backer is taken halfway, paid for elsewhere', () => {
   const r = run(`(() => {
     const g = createGame('heed1', { size: 'small', countries: 10 }); setPlayer(g, 0);
@@ -2186,6 +2338,52 @@ test('bad harvests: a ruined crop cuts the region\'s farm output and the peasant
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('diplomatic web builds read-only bloc/war/subject graphs and supports future-milestone edge sources', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runDw } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'diploweb.js'), 'utf8'), ctx, { filename: 'diploweb.js' });
+  const r = runDw(`(() => {
+    const g = createGame('dw1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 4; i++) { tick(g); g.pending.length = 0; }
+    const ids = g.countries.filter(c => c.alive).map(c => c.id);
+    const b1 = foundBloc(g, ids[0], 'pact', 'Test Concord');
+    if (b1) joinBloc(g, b1, ids[1]);
+    const b2 = foundBloc(g, ids[2], 'pact', 'Test Axis');
+    if (b2) { b2.revisionist = true; joinBloc(g, b2, ids[3]); }
+    g.countries[ids[4]].overlord = ids[0];
+    g.countries[ids[4]].subjectType = 'protectorate';
+    declareWar(g, ids[0], ids[2]); g.pending.length = 0;
+    const snapBefore = serializeGame(g);
+    const focused = buildDiploGraph(g, { mode: 'focused', focusId: ids[0] });
+    const world = buildDiploGraph(g, { mode: 'world', focusId: ids[0] });
+    const pos = layoutDiploGraph(world, 376, 268);
+    // Extension API check: register & unregister a custom future-milestone edge source
+    DIPLO_EDGE_TYPES.test_sphere = { id: 'test_sphere', group: 'pacts', label: 'Sphere', color: '#7a5896', dash: '5 3', width: 1.8, directed: true, priority: 4 };
+    DiploWeb.registerEdgeSource('test_spheres', () => [{ from: ids[0], to: ids[5], type: 'test_sphere', label: 'Sphere' }]);
+    const withExt = buildDiploGraph(g, { mode: 'focused', focusId: ids[0] });
+    DiploWeb.unregisterEdgeSource('test_spheres');
+    delete DIPLO_EDGE_TYPES.test_sphere;
+    const snapAfter = serializeGame(g);
+    const types = new Set(world.edges.map(e => e.type));
+    const allFinite = [...pos.values()].every(p => Number.isFinite(p.x) && Number.isFinite(p.y) && p.r > 0);
+    return {
+      unchanged: snapBefore === snapAfter,
+      hasWar: types.has('war'),
+      hasPact: types.has('pact'),
+      hasRev: types.has('revisionist'),
+      hasSub: types.has('subject'),
+      extAdded: withExt.edges.some(e => e.type === 'test_sphere'),
+      focusedNodes: focused.nodes.length,
+      worldNodes: world.nodes.length,
+      allFinite
+    };
+  })()`);
+  assert(r.unchanged, 'buildDiploGraph must not mutate game state');
+  assert(r.hasWar && r.hasPact && r.hasRev && r.hasSub, 'diplomatic web detects war, pact, revisionist pact and subject edges: ' + JSON.stringify(r));
+  assert(r.extAdded, 'registerEdgeSource adds custom future-milestone edges: ' + JSON.stringify(r));
+  assert(r.focusedNodes >= 3 && r.worldNodes >= 8 && r.allFinite, 'layout positions are finite for all nodes: ' + JSON.stringify(r));
+});
+
 test('the AI\'s upheavals strike where their causes are: graft and a free press, hardship, a disaffected court', () => {
   const r = run(`(() => {
     const g = createGame('shock1', { size: 'small', countries: 8 }); setPlayer(g, 0);
@@ -2214,6 +2412,114 @@ test('the AI\'s upheavals strike where their causes are: graft and a free press,
   assert(r.poor > 3 * r.rich, 'hardship makes mass protests: ' + JSON.stringify(r));
   assert(!r.court || r.sour > 3 * r.sweet, 'a disaffected court makes intrigues: ' + JSON.stringify(r));
   assert(r.many > 1.5 * r.few, 'a nation with every cause has more upheavals: ' + JSON.stringify(r));
+});
+
+test('economy, pops, and province visuals conserve fiscal flow and stay read-only', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js/econvisuals.js'), 'utf8');
+  const hits = [];
+  src.split('\n').forEach((line, idx) => {
+    const clean = line.replace(/\/\/.*$/, '');
+    if (/\b(g|g2|game|App\.game|c|cs|pr|nation|prov)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+      || /\b(g|g2|game|App\.game|c|cs|nation|prov)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+      || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs|nation|prov)\b/.test(clean)) {
+      hits.push(`js/econvisuals.js:${idx + 1}: ${line.trim()}`);
+    }
+  });
+  assert(!hits.length, 'js/econvisuals.js mutated simulation state:\n' + hits.join('\n'));
+  const { ctx, run: runLocal } = loadGame();
+  ctx.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  ctx.fmtMoney = v => '$' + Number(v || 0).toFixed(2) + 'B';
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js/econvisuals.js'), 'utf8'), ctx, { filename: 'js/econvisuals.js' });
+  const r = runLocal(`(() => {
+    const g = createGame('evis1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const before = JSON.stringify(g.countries.map(c => ({ g: c.gdp, t: c.treasury, s: c.stability })));
+    let maxImbal = 0, checked = 0, badSvg = false;
+    for (const cn of g.countries) {
+      if (!cn.alive) continue;
+      const mf = moneyFlowData(cn);
+      const imbal = Math.abs(mf.sumL - mf.sumR);
+      if (imbal > maxImbal) maxImbal = imbal;
+      const svg = moneyFlowSVG(cn);
+      if (!svg.includes('<svg') || /NaN|undefined/.test(svg)) badSvg = true;
+      checked++;
+    }
+    const me = g.countries[0];
+    const ep = economyPulseHtml(me);
+    const pv = popsVisualHtml(me, g);
+    const prHtml = provinceEconHtml(provincesOf(g, me.id)[0]);
+    const after = JSON.stringify(g.countries.map(c => ({ g: c.gdp, t: c.treasury, s: c.stability })));
+    return {
+      maxImbal, checked, badSvg, unchanged: before === after,
+      hasPulse: ep.includes('econ-pulse') && ep.includes('mflow-svg'),
+      hasPops: pv.includes('sol-chart') && pv.includes('demo-pair'),
+      hasProv: prHtml.includes('prov-econ'),
+      nanFree: !/NaN|undefined/.test(ep + pv + prHtml),
+    };
+  })()`);
+  assert(r.unchanged, 'econvisuals helpers mutated game state');
+  assert(r.checked >= 4 && r.maxImbal < 1e-6, 'moneyFlowData failed conservation: ' + r.maxImbal);
+  assert(!r.badSvg && r.hasPulse && r.hasPops && r.hasProv && r.nanFree, 'econvisuals render issue: ' + JSON.stringify(r));
+});
+
+test('the AI\'s upheavals act through real things: the minister caught, the movement fed, the general turned', () => {
+  const r = run(`(() => {
+    const g = createGame('shock2', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.id !== 0 && x.alive);
+    for (const p of POST_KEYS) if (!c.cabinet[p]) aiAppoint(g, c, p);
+    // A scandal in a free state: the caught minister goes.
+    c.gov = 'democracy'; c.freedom = 80;
+    const m = scandalMinister(c), post = postOf(c, m), legit = c.legitimacy;
+    const said = aiScandal(g, c);
+    const gone = c.cabinet[post] !== m, legitLost = legit - c.legitimacy;
+    // In a closed state the government shields them.
+    for (const p of POST_KEYS) if (!c.cabinet[p]) aiAppoint(g, c, p);
+    c.gov = 'absMonarchy'; c.freedom = 10;
+    const m2 = scandalMinister(c), p2 = postOf(c, m2), corr = c.corruption;
+    aiScandal(g, c);
+    const kept = c.cabinet[p2] === m2 && c.corruption > corr;
+    // Protests in a jobless economy feed the labour movement.
+    c.gov = 'democracy'; c.econ.unemployment = 0.08;
+    const lab = c.movements.labor, s0 = lab.support, r0 = lab.radicalism;
+    aiProtests(g, c);
+    const fed = lab.support > s0 && lab.radicalism > r0;
+    // An intrigue turns a general.
+    for (const x of courtOf(c)) if (x !== c.leader) x.opL = 20;
+    const sch = c.cabinet[POST_KEYS.find(p => c.cabinet[p])]; sch.opL = -60;
+    const favors = c.generals.map(x => x.favor || 0);
+    aiIntrigue(g, c);
+    const turned = c.generals.some((x, i) => (x.favor || 0) < favors[i] - 10);
+    return { said, gone, legitLost, kept, fed, turned, bad: __sane(g) };
+  })()`);
+  assert(r.gone && /dismissed/.test(r.said), 'a free state dismisses the minister the press caught: ' + JSON.stringify(r));
+  assert(r.legitLost > 10, 'with a free press the scandal costs the right to rule: ' + JSON.stringify(r));
+  assert(r.kept, 'a closed state shields its minister and grows more corrupt: ' + JSON.stringify(r));
+  assert(r.fed, 'protests feed the labour movement where people are out of work: ' + JSON.stringify(r));
+  assert(r.turned, 'an intrigue turns a general against the ruler: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('the generals\' demand: refusing turns the generals, paying raises the budget, and AI governments weigh it by their power base', () => {
+  const r = run(`(() => {
+    const g = createGame('generals-demand', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], ev = eventById('generals');
+    const fav = c.generals.map(x => x.favor || 0), mil0 = c.policy.military;
+    const said = resolveEventFor(g, c, ev, 1, {});
+    const turned = c.generals.every((x, i) => (x.favor || 0) < fav[i] - 10);
+    resolveEventFor(g, c, ev, 0, {});
+    const paid = c.policy.military > mil0 + 1.4;
+    const ai = g.countries[1], keep = ai.gov;
+    ai.gov = 'junta'; const junta = ev.options.map((o, i) => aiOptionWeight(g, ai, ev, o, i));
+    ai.gov = 'democracy'; const dem = ev.options.map((o, i) => aiOptionWeight(g, ai, ev, o, i)); ai.gov = keep;
+    return { said, turned, paid, junta, dem, text: ev.text(g, c) };
+  })()`);
+  assert(r.turned && /one to watch/.test(r.said), 'refusing lowers every general\'s favor and names the one to watch: ' + JSON.stringify(r));
+  assert(r.paid, 'paying raises military spending by 1.5% of GDP');
+  assert(r.junta[0] / r.junta[1] > r.dem[0] / r.dem[1], 'a junta pays more readily than a democracy: ' + JSON.stringify(r));
+  assert(/% of GDP/.test(r.text), 'the demand says how much the army gets: ' + r.text);
 });
 
 test('save/load preserves mid-month credit, harvests, sticky wages, clout, trade flows, and shared characters', () => {
@@ -2257,6 +2563,67 @@ test('save/load preserves mid-month credit, harvests, sticky wages, clout, trade
   assert(r.dsr < 5 && r.defaults < 0.015, 'mid-month weekly step after load does not trigger fake credit defaults: ' + JSON.stringify(r));
 });
 
+test('visual rework: portraits, coats of arms, event scenes, parliament hemicycle, and constitution matrix stay valid and read-only', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  for (const rel of ['js/portrait.js', 'js/art.js', 'js/screencharts.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+    const hits = [];
+    src.split('\n').forEach((line, idx) => {
+      const clean = line.replace(/\/\/.*$/, '');
+      if (/\b(g|g2|game|App\.game|c|cs|pr|nation)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+        || /\b(g|g2|game|App\.game|c|cs|nation)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+        || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs|nation)\b/.test(clean)) {
+        hits.push(`${rel}:${idx + 1}: ${line.trim()}`);
+      }
+    });
+    assert(!hits.length, `${rel} mutated simulation state:\n` + hits.join('\n'));
+  }
+  const { ctx, run: runLocal } = loadGame();
+  ctx.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  ctx.hexToRgb = hex => { const v = parseInt(hex.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
+  for (const rel of ['js/portrait.js', 'js/art.js', 'js/screencharts.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', rel), 'utf8'), ctx, { filename: rel });
+  }
+  const r = runLocal(`(() => {
+    const g = createGame('vis1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const cn = g.countries[0];
+    const bad = [];
+    const checkSvg = (label, svg) => {
+      if (!svg || !svg.includes('<svg') || /NaN|undefined/.test(svg)) bad.push(label);
+    };
+    for (const gov of GOV_ORDER) {
+      checkSvg('portrait-' + gov, portraitSVG(Object.assign({}, cn.leader, { age: 66, loyalty: 18 }), { size: 64, gov }));
+      checkSvg('flag-' + gov, flagSVG({ name: cn.name, color: cn.color, gov }, 30, 20));
+      checkSvg('coa-' + gov, coatOfArmsSVG({ name: cn.name, color: cn.color, gov }, 38));
+    }
+    const p1 = portraitSVG(cn.leader, { size: 52, gov: cn.gov });
+    const p2 = portraitSVG(cn.leader, { size: 52, gov: cn.gov });
+    const uniqueClip = p1.match(/id="(p\\d+_\\d+c)"/)[1] !== p2.match(/id="(p\\d+_\\d+c)"/)[1];
+    for (const kind of ['bank', 'harvest', 'diplomacy', 'press', 'parliament', 'crowd']) {
+      checkSvg('scene-' + kind, sceneSVG(kind, 'seed1'));
+    }
+    const fakeRes = {
+      winner: cn.parties[0].id,
+      results: cn.parties.map((p, i) => ({
+        id: p.id, name: p.name, color: p.color,
+        seats: i === 0 ? 110 : i === 1 ? 55 : i === 2 ? 35 : 0,
+        vote: i === 0 ? 0.55 : i === 1 ? 0.27 : i === 2 ? 0.18 : 0,
+      })),
+    };
+    const hemi = parliamentHemicycleSVG(cn, fakeRes);
+    checkSvg('hemicycle', hemi);
+    const seatDots = (hemi.match(/<circle /g) || []).length;
+    const mat = constitutionMatrixHtml(cn);
+    const matCells = (mat.match(/class="const-cell/g) || []).length;
+    return { bad, uniqueClip, seatDots, matCells, lawCount: LAW_KEYS.length };
+  })()`);
+  assert(!r.bad.length, 'SVG render issues: ' + r.bad.join(', '));
+  assert(r.uniqueClip, 'portraitSVG should generate unique clipPath IDs per call');
+  assert(r.seatDots === 200, 'parliamentHemicycleSVG should draw 200 seat dots, got ' + r.seatDots);
+  assert(r.matCells === r.lawCount, `constitutionMatrixHtml rendered ${r.matCells} cells, expected ${r.lawCount}`);
+});
+
 test('pieRevenue slices match total even when state enterprises run a loss', () => {
   const r = run(`(() => {
     const g = createGame('pie-loss', { size: 'small', countries: 6 });
@@ -2270,6 +2637,64 @@ test('pieRevenue slices match total even when state enterprises run a loss', () 
   })()`);
   assert(r.neg, 'stateProfit is negative');
   assert(Math.abs(r.sum - r.total) < 1e-6, `pieRevenue slices (${r.sum}) must add up to total (${r.total})`);
+});
+
+test('history book and save export/import validation stay read-only and handle valid/invalid saves', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  for (const rel of ['js/historybook.js', 'js/settings.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+    const hits = [];
+    src.split('\n').forEach((line, idx) => {
+      const clean = line.replace(/\/\/.*$/, '');
+      if (/\b(g|g2|game|App\.game|c|cs|pr|nation)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+        || /\b(g|g2|game|App\.game|c|cs|nation)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+        || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs|nation)\b/.test(clean)) {
+        hits.push(`${rel}:${idx + 1}: ${line.trim()}`);
+      }
+    });
+    assert(!hits.length, `${rel} mutated simulation state:\n` + hits.join('\n'));
+  }
+  const { ctx, run: runLocal } = loadGame();
+  for (const rel of ['js/historybook.js', 'js/saves.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', rel), 'utf8'), ctx, { filename: rel });
+  }
+  const r = runLocal(`(() => {
+    const g = createGame('hist1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const before = JSON.stringify(g.countries.map(c => ({ g: c.gdp, s: c.stability, p: c.pop })));
+    const bn = buildHistoryBook(g, 0, 'nation');
+    const bw = buildHistoryBook(g, 0, 'world');
+    const after = JSON.stringify(g.countries.map(c => ({ g: c.gdp, s: c.stability, p: c.pop })));
+    const serialized = serializeGame(g);
+    const vOk = Saves.validateSaveText(serialized);
+    const vEmpty = Saves.validateSaveText('');
+    const vBadJson = Saves.validateSaveText('{broken');
+    const vBadVer = Saves.validateSaveText(JSON.stringify({ v: 999, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0], provEcon: [{}] }));
+    const vMismatch = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0, 1], provEcon: [{}] }));
+    const fn = Saves.exportFilename('Republic of Velmora!', 'Jan 1954');
+    return {
+      unchanged: before === after,
+      grade: bn.verdict.grade,
+      title: bn.verdict.title,
+      proseLen: bn.verdict.prose.length,
+      nChapters: bn.chapters.length,
+      wChapters: bw.chapters.length,
+      powersSorted: bw.powers.every((p, i, a) => i === 0 || a[i - 1].gdp >= p.gdp),
+      vOk: vOk.ok,
+      vEmpty: vEmpty.ok,
+      vBadJson: vBadJson.ok,
+      vBadVer: vBadVer.ok,
+      vMismatch: vMismatch.ok,
+      fn,
+    };
+  })()`);
+  assert(r.unchanged, 'buildHistoryBook mutated game state');
+  assert(['S', 'A', 'B', 'C', 'D', 'F'].includes(r.grade), 'unexpected history book grade: ' + r.grade);
+  assert(r.title && r.proseLen > 20, 'history book verdict missing title/prose');
+  assert(r.nChapters > 0 && r.wChapters > 0, 'history book produced no chapters');
+  assert(r.powersSorted, 'history book leading powers not sorted by GDP');
+  assert(r.vOk && !r.vEmpty && !r.vBadJson && !r.vBadVer && !r.vMismatch, 'save validator failed: ' + JSON.stringify(r));
+  assert(r.fn === 'twaisb-republic-of-velmora-jan-1954.json', 'unexpected export filename: ' + r.fn);
 });
 
 test('negotiatePeace and performDiplo respect peace refusal cooldown without charging PC', () => {
@@ -2390,6 +2815,64 @@ test('the campaign can be completed', () => {
     return { ended: cs.ended, step: cs.step, ending: cs.ending && cs.ending.title, months: g.month }; })()`);
   assert(r.ended, 'campaign stuck at step ' + r.step + ' after ' + r.months + ' months');
   assert(r.ending, 'no ending');
+});
+
+test('capital flow view: stays read-only, deflates nominal bonds to real units, and conserves world net capital', () => {
+  const fs = require('fs'), path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js/capitalview.js'), 'utf8');
+  const hits = [];
+  src.split('\n').forEach((line, idx) => {
+    const clean = line.replace(/\/\/.*$/, '');
+    if (/\b(g|g2|game|App\.game|c|cs|pr|borrower|nation|lender)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+      || /\b(g|g2|game|App\.game|c|cs|borrower|nation)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+      || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs|borrower|nation)\b/.test(clean)) {
+      hits.push(`js/capitalview.js:${idx + 1}: ${line.trim()}`);
+    }
+  });
+  assert(!hits.length, 'capitalview.js mutated simulation state:\n' + hits.join('\n'));
+  const r = run(`(() => {
+    const g = createGame('capital1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const before = JSON.stringify(g.countries.map(c => ({ e: c.extDebt, f: c.debt && c.debt.foreign, pl: c.econ && c.econ.pl })));
+    let sumNet = 0, sumLent = 0, sumOwed = 0;
+    for (const c of g.countries) {
+      if (!c.alive) continue;
+      const p = capitalNetPosition(g, c);
+      sumNet += p.net; sumLent += p.lent; sumOwed += p.owed;
+    }
+    const pairsAll = capitalPairs(g, 'all');
+    const pairsLoans = capitalPairs(g, 'loans');
+    const pairsBonds = capitalPairs(g, 'bonds');
+    const after = JSON.stringify(g.countries.map(c => ({ e: c.extDebt, f: c.debt && c.debt.foreign, pl: c.econ && c.econ.pl })));
+
+    // Synthetic unit check for real-currency deflation of nominal foreign state bonds under inflation (pl = 2.5).
+    const synth = {
+      countries: [
+        { id: 0, alive: true, gdp: 100, econ: { pl: 1.0 }, extDebt: {}, debt: { foreign: {} } },
+        { id: 1, alive: true, gdp: 100, econ: { pl: 2.5 }, extDebt: { 0: 3.0 }, debt: { foreign: { 0: 10.0 } } },
+      ],
+    };
+    const pAll = capitalPairs(synth, 'all')[0];
+    const pLoan = capitalPairs(synth, 'loans')[0];
+    const pBond = capitalPairs(synth, 'bonds')[0];
+    const pos0 = capitalNetPosition(synth, synth.countries[0]);
+    const pos1 = capitalNetPosition(synth, synth.countries[1]);
+    return {
+      sumNet, sumLent, sumOwed, unchanged: before === after,
+      minPair: pairsAll.length ? pairsAll[pairsAll.length - 1].v : 1,
+      nAll: pairsAll.length, nLoans: pairsLoans.length, nBonds: pairsBonds.length,
+      synthAll: pAll.v, synthLoan: pLoan.v, synthBond: pBond.v,
+      pos0Net: pos0.net, pos1Net: pos1.net,
+    };
+  })()`);
+  assert(Math.abs(r.sumNet) < 1e-9, 'world net capital did not conserve to 0: ' + r.sumNet);
+  assert(Math.abs(r.sumLent - r.sumOwed) < 1e-9, 'total world lending != total world borrowing');
+  assert(r.unchanged, 'capitalview helpers mutated game state');
+  assert(r.minPair >= 0.001, 'capitalPairs failed to filter < $1M noise: ' + r.minPair);
+  assert(Math.abs(r.synthBond - 4.0) < 1e-9, 'nominal foreign bond was not deflated by pl=2.5: ' + r.synthBond);
+  assert(Math.abs(r.synthLoan - 3.0) < 1e-9, 'external loan value mismatch: ' + r.synthLoan);
+  assert(Math.abs(r.synthAll - 7.0) < 1e-9, 'combined real capital flow mismatch: ' + r.synthAll);
+  assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
 });
 
 let failed = 0;

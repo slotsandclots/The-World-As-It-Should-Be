@@ -229,17 +229,34 @@ function interestPrices(game, c, f) {
   return out;
 }
 
-// Who pays a tax, who gains from welfare (Political economy, step 1b, first part): each class's
-// take-home income under the policy as the month began and under the sliders, from the economy's
-// own accounts (economy.js: net income = gross pay × (1 − tax) + welfare). Gross pay is held as it
+// Who pays a tax, who gains from welfare, whose pay the state's budget is (Political economy, step 1b): each
+// class's take-home income under the policy as the month began and under the sliders, from the economy's
+// own accounts (economy.js: net income = (gross pay + state pay) × (1 − tax) + welfare). Gross pay is held as it
 // is: this is the first, direct effect, before prices, jobs and wages respond. Welfare per person
 // scales with the welfare slider (its pensions and relief do; unemployment benefits do not, so a
 // welfare change in a slump is shown slightly larger than it is). Read-only.
+// Who the state's spending lines pay (economy.js, E.govWagePC): a share of each line goes to wages of a class.
+// Keep in step with economy.js.
+const STATE_PAY = { military: { soldiers: 0.5 }, police: { officials: 0.7 }, education: { clerks: 0.7, clergy: 0.3 }, health: { clerks: 0.7 }, infrastructure: { laborers: 0.4 } };
+
+// State pay per class (monthly, all of the class together) that a change of the spending sliders adds or takes away
+// at once: a cut in the army's budget is a cut in soldiers' pay, in schools and hospitals the clerks', and so on.
+function statePayChange(c, from, to) {
+  const E = c.econ, gm = (E.budgetBase || 0) * (c.debt && c.debt.payFrac != null ? c.debt.payFrac : 1), rw = E.realWage || 1, out = {};
+  for (const line in STATE_PAY) {
+    const d = (to[line] || 0) - (from[line] || 0);
+    if (Math.abs(d) < 1e-9) continue;
+    for (const t in STATE_PAY[line]) out[t] = (out[t] || 0) + gm * d / 100 * STATE_PAY[line][t] * rw;
+  }
+  return out;
+}
+
 function classIncomeWinners(game, c, from, to) {
   const E = c && c.econ;
   if (!E || !from || !to || !E.welfarePC) return [];
   const dTax = (to.tax || 0) - (from.tax || 0), wf = (from.welfare || 0) > 0 ? (to.welfare || 0) / from.welfare : 1;
-  if (Math.abs(dTax) < 1e-9 && Math.abs(wf - 1) < 1e-9) return [];
+  const pay = statePayChange(c, from, to);
+  if (Math.abs(dTax) < 1e-9 && Math.abs(wf - 1) < 1e-9 && !Object.keys(pay).length) return [];
   const gross = {}, n = {}, inc = {};
   for (const p of provincesOf(game, c.id)) {
     if (!p.pops || !p.gross) continue;
@@ -254,7 +271,8 @@ function classIncomeWinners(game, c, from, to) {
   const rows = [];
   for (const t of POP_KEYS) {
     if (!(n[t] > 0) || !(inc[t] > 0)) continue;
-    const d = -(gross[t] || 0) * dTax + (E.welfarePC[t] || 0) * n[t] * (wf - 1);
+    // State pay is taxed like any wage.
+    const d = -(gross[t] || 0) * dTax + (E.welfarePC[t] || 0) * n[t] * (wf - 1) + (pay[t] || 0) * (1 - (to.tax || 0));
     const share = d / inc[t];
     if (Math.abs(share) < 0.0005) continue;
     rows.push({ key: t, name: POP_TYPES[t].name, share, people: n[t] });

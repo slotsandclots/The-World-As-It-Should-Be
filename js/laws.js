@@ -235,6 +235,8 @@ function proposeLaw(game, c, cat, opt) {
 
 function enactLaw(game, c, cat, opt) {
   const old = c.laws[cat];
+  // The player's law, with a picture of the nation before it took effect (dilemmas.js), for "what actually happened".
+  if (isPlayer(game, c) && typeof choiceSnapshot === 'function') c.lawChoice = { cat, opt, old, month: game.month, then: choiceSnapshot(game, c) };
   c.laws[cat] = opt;
   c.reform = null;
   // Interest groups react to the change itself, not just to the new law.

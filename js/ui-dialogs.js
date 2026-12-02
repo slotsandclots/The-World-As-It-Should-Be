@@ -615,21 +615,38 @@ Object.assign(UI, {
     const when = new Date(m.savedAt);
     return `<div class="ss-row"><button class="save-slot" data-slot="${esc(m.id)}" ${old && !opts.overwrite ? 'disabled title="Saved by an older version of the game"' : ''}>${flag}<span><span class="ss-name">${esc(m.name)}${m.auto ? ' <span class="badge" style="background:#4a5a72">Auto</span>' : ''}${m.campaign ? ' <span class="badge" style="background:#7d6331">Campaign</span>' : ''}</span>
       <div class="ss-meta">${esc(m.nation)} · ${esc(m.date)} · saved ${when.toLocaleDateString()} ${when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div></span><span class="muted small">${opts.overwrite ? 'Overwrite' : 'Load'}</span></button>
+      ${opts.exp ? `<button class="ss-exp" data-exp="${esc(m.id)}" title="Export save file (.json)">⬇</button>` : ''}
       ${opts.del ? `<button class="ss-del danger" data-del="${esc(m.id)}" title="Delete this save">✕</button>` : ''}</div>`;
   },
 
   showLoadModal() {
     const render = el => Saves.list().then(list => {
       const box = el.querySelector('#slots');
-      box.innerHTML = list.length ? list.map(m => this.slotHtml(m, { del: true })).join('') : '<p class="muted">No saved games yet.</p>';
+      box.innerHTML = list.length ? list.map(m => this.slotHtml(m, { del: true, exp: true })).join('') : '<p class="muted">No saved games yet.</p>';
     }).catch(() => { el.querySelector('#slots').innerHTML = '<p class="bad">Browser storage is unavailable.</p>'; });
     this.openModal({
       title: 'Load a Saved Game', dismiss: true,
-      body: '<div id="slots"><p class="muted">Opening the archives…</p></div><p class="small muted">The game autosaves every January.</p>',
-      buttons: [{ label: 'Close' }],
+      body: '<div id="slots"><p class="muted">Opening the archives…</p></div><input type="file" id="save-import-input" accept=".json,application/json" style="display:none"><p class="small muted">The game autosaves every January. You can export any slot as JSON or import a save file from disk.</p>',
+      buttons: [
+        { label: 'Import file (.json)…', fn: () => { const inp = document.getElementById('save-import-input'); if (inp) inp.click(); return true; } },
+        { label: 'Close' },
+      ],
+      row: true,
       onOpen: el => {
         render(el);
+        const inp = el.querySelector('#save-import-input');
+        if (inp) {
+          inp.addEventListener('change', () => {
+            const file = inp.files && inp.files[0];
+            inp.value = '';
+            if (!file) return;
+            const label = file.name.replace(/\.json$/i, '');
+            file.text().then(txt => App.importSaveText(txt, label)).catch(() => { this.toast('Could not read the selected file.', 'bad'); });
+          });
+        }
         el.addEventListener('click', e => {
+          const ex = e.target.closest('[data-exp]');
+          if (ex) { App.exportSlot(ex.dataset.exp); return; }
           const d = e.target.closest('[data-del]');
           if (d) { if (confirm('Delete this saved game?')) Saves.remove(d.dataset.del).then(() => render(el)); return; }
           const b = e.target.closest('[data-slot]');
@@ -645,14 +662,20 @@ Object.assign(UI, {
       title: 'Save Game', dismiss: true,
       body: `<div class="form-row"><label>Name</label><input type="text" id="save-name" value="${esc(c.name)} ${esc(gameDate(g))}"></div>
         <h4>Or overwrite</h4><div id="slots"><p class="muted">…</p></div>`,
-      buttons: [{ label: 'Save as new', cls: 'primary', fn: () => { App.save(document.getElementById('save-name').value.trim() || c.name); } }, { label: 'Cancel' }],
+      buttons: [
+        { label: 'Save as new', cls: 'primary', fn: () => { App.save(document.getElementById('save-name').value.trim() || c.name); } },
+        { label: 'Export file (.json)', fn: () => { App.exportCurrentGame(); return true; } },
+        { label: 'Cancel' },
+      ],
       row: true,
       onOpen: el => {
         Saves.list().then(list => {
           const mine = list.filter(m => !m.auto);
-          el.querySelector('#slots').innerHTML = mine.length ? mine.map(m => this.slotHtml(m, { overwrite: true })).join('') : '<p class="muted small">No other saves.</p>';
+          el.querySelector('#slots').innerHTML = mine.length ? mine.map(m => this.slotHtml(m, { overwrite: true, exp: true })).join('') : '<p class="muted small">No other saves.</p>';
         }).catch(() => {});
         el.addEventListener('click', e => {
+          const ex = e.target.closest('[data-exp]');
+          if (ex) { App.exportSlot(ex.dataset.exp); return; }
           const b = e.target.closest('[data-slot]');
           if (!b) return;
           App.save(el.querySelector('#save-name').value.trim() || c.name, b.dataset.slot);
@@ -673,11 +696,148 @@ Object.assign(UI, {
       buttons: [
         { label: 'Save game…', disabled: !playing, fn: () => { this.showSaveModal(); } },
         { label: 'Load game…', fn: () => { this.showLoadModal(); } },
+        { label: 'History book…', disabled: !playing, fn: () => { this.showHistoryBookModal('nation'); } },
+        { label: 'Settings & accessibility…', fn: () => { this.showSettingsModal(); } },
         { label: 'New world…', fn: () => { this.showSetup(false); } },
         { label: 'How to play', fn: () => { this.showHelp(); } },
         { label: 'Play the campaign', fn: () => { App.startCampaign(); } },
         { label: 'Close' },
       ],
+    });
+  },
+
+  showSettingsModal() {
+    const cur = typeof Settings !== 'undefined' ? Settings.get() : { scale: 100, colorblind: false, highContrast: false, reducedMotion: false };
+    const scales = typeof SETTINGS_SCALES !== 'undefined' ? SETTINGS_SCALES : [90, 100, 110, 120];
+    const body = `
+      <div class="set-group">
+        <h4>Interface scale</h4>
+        <div class="set-scale" id="set-scale">${scales.map(s => `<button type="button" data-set-scale="${s}" class="${cur.scale === s ? 'active' : ''}">${s}%</button>`).join('')}</div>
+        <p class="small muted" style="margin:6px 0 0">Scales panels, tooltips, and dialogs while keeping the map canvas pixel-sharp.</p>
+      </div>
+      <div class="set-group">
+        <h4>Accessibility & display</h4>
+        <label class="set-check"><input type="checkbox" id="set-cb" ${cur.colorblind ? 'checked' : ''}><div><b>Colorblind-friendly palette</b><span>Uses Okabe–Ito vermilion, cream, and blue on map ramps (Stability, Living Standard, Relations) and semantic status numbers.</span></div></label>
+        <label class="set-check"><input type="checkbox" id="set-hc" ${cur.highContrast ? 'checked' : ''}><div><b>High-contrast interface</b><span>Brightens text, strengthens panel borders, and adds clear keyboard focus outlines.</span></div></label>
+        <label class="set-check"><input type="checkbox" id="set-rm" ${cur.reducedMotion ? 'checked' : ''}><div><b>Reduced motion</b><span>Disables interface transitions and animations. Also follows your system reduced-motion setting.</span></div></label>
+      </div>
+      <div class="set-group">
+        <h4>Keyboard & map controls</h4>
+        <div class="set-keys">
+          <div><span>Pause / resume</span><span class="set-kbd"><kbd>Space</kbd></span></div>
+          <div><span>Game speed</span><span class="set-kbd"><kbd>1</kbd>–<kbd>5</kbd></span></div>
+          <div><span>Advance one month</span><span class="set-kbd"><kbd>N</kbd></span></div>
+          <div><span>Pan map</span><span class="set-kbd"><kbd>WASD</kbd> / <kbd>Arrows</kbd></span></div>
+          <div><span>Tilt 3D map</span><span class="set-kbd"><kbd>Shift</kbd>+drag / Right-drag</span></div>
+          <div><span>Zoom map</span><span class="set-kbd"><kbd>Scroll</kbd></span></div>
+        </div>
+      </div>`;
+    this.openModal({
+      title: 'Settings & Accessibility', wide: true, dismiss: true, body, row: true,
+      buttons: [
+        {
+          label: 'Reset defaults',
+          fn: () => {
+            if (typeof Settings !== 'undefined') Settings.reset();
+            this.toast('Settings restored to defaults.', 'info');
+            this.showSettingsModal();
+          },
+        },
+        { label: 'Done', cls: 'primary' },
+      ],
+      onOpen: el => {
+        el.addEventListener('click', e => {
+          const btn = e.target.closest('[data-set-scale]');
+          if (!btn || typeof Settings === 'undefined') return;
+          const val = +btn.dataset.setScale;
+          Settings.set('scale', val);
+          el.querySelectorAll('[data-set-scale]').forEach(b => b.classList.toggle('active', +b.dataset.setScale === val));
+        });
+        const bindCheck = (id, key) => {
+          const box = el.querySelector(id);
+          if (box) box.addEventListener('change', () => { if (typeof Settings !== 'undefined') Settings.set(key, box.checked); });
+        };
+        bindCheck('#set-cb', 'colorblind');
+        bindCheck('#set-hc', 'highContrast');
+        bindCheck('#set-rm', 'reducedMotion');
+      },
+    });
+  },
+
+  historyBookBodyHtml(book) {
+    const S = book.summary, V = book.verdict;
+    const gdpDelta = S.gdpPerCapPct != null ? `${S.gdpPerCapPct >= 0 ? '+' : ''}${S.gdpPerCapPct.toFixed(1)}%` : '—';
+    const solDelta = S.solNow - S.solStart;
+    const solSign = Math.abs(solDelta) >= 0.5 ? ` (${solDelta >= 0 ? '+' : ''}${solDelta.toFixed(0)})` : '';
+    let h = `<div class="hb-tabs">
+        <button type="button" data-hb-scope="nation" class="${book.mode === 'nation' ? 'active' : ''}">Chronicle of ${esc(S.name)}</button>
+        <button type="button" data-hb-scope="world" class="${book.mode === 'world' ? 'active' : ''}">World History (${S.startYear}–${S.currentYear})</button>
+      </div>
+      <div class="hb-verdict">
+        <div class="hb-grade" title="Verdict of History">${esc(V.grade)}</div>
+        <div>
+          <h2>${esc(V.title)}</h2>
+          <div class="small muted">${esc(V.subtitle)} · ${esc(S.formalName)}</div>
+          <div class="hb-badges">${V.badges.map(b => `<span class="hb-badge ${b.cls || ''}">${esc(b.label)}</span>`).join('')}</div>
+          <p class="small" style="margin:4px 0 0">${esc(V.prose)}</p>
+        </div>
+      </div>
+      <div class="hb-kpis">
+        <div class="hb-kpi"><small>GDP / Capita</small><b>${gdpDelta}</b></div>
+        <div class="hb-kpi"><small>Living Standard</small><b>${S.solNow.toFixed(0)}${solSign}</b></div>
+        <div class="hb-kpi"><small>World Rank</small><b>#${S.rankGdp} / ${S.totalAlive}</b></div>
+        <div class="hb-kpi"><small>World Wars</small><b>${S.worldWarsCount}</b></div>
+      </div>`;
+    if (!book.chapters.length) {
+      h += '<p class="small muted" style="text-align:center;padding:12px 0">No major historical entries recorded yet. Advance a few months to fill the first chapter.</p>';
+    } else {
+      for (const ch of book.chapters) {
+        const yrs = ch.fromYear === ch.toYear ? String(ch.fromYear) : `${ch.fromYear}–${ch.toYear}`;
+        h += `<div class="hb-chapter">
+          <div class="hb-ch-head"><h4>Chapter ${esc(ch.roman)}: ${esc(ch.title)}</h4><span class="hb-ch-years">${yrs} · ${ch.totalEvents} record${ch.totalEvents === 1 ? '' : 's'}</span></div>
+          <ul class="hb-list">${ch.entries.map(en => `<li><span class="hb-date">${esc(en.date)}</span>${en.home && book.mode === 'world' ? '<span class="hb-home">Home</span>' : ''}<b>${esc(en.head)}</b>${en.deck ? ' — ' + esc(en.deck) : ''}</li>`).join('')}</ul>
+        </div>`;
+      }
+    }
+    h += `<div class="hb-cols">
+      <div class="hb-box">
+        <h4>Leading Powers (${S.currentYear})</h4>
+        <table class="hb-tbl"><tr><th>#</th><th>Nation</th><th>GDP</th><th>Pop</th></tr>
+          ${book.powers.map(p => `<tr class="${p.isPlayer ? 'me' : ''}"><td>${p.rank}</td><td>${swatch(p)} ${esc(p.name)}${p.gp ? ' ★' : ''}</td><td>${fmtMoney(p.gdp)}</td><td>${fmtPop(p.pop)}</td></tr>`).join('')}
+        </table>
+        ${S.totalFallen > 0 ? `<div class="small muted" style="margin-top:6px">${S.totalFallen} fallen nation${S.totalFallen === 1 ? '' : 's'} erased from the map.</div>` : ''}
+      </div>
+      <div class="hb-box">
+        <h4>Notable Figures & Legacy</h4>
+        ${book.figures.length
+          ? `<ul class="hb-list">${book.figures.map(f => `<li><b>${esc(f.name)}</b> <span class="muted">(${esc(f.nation)}${f.living ? '' : ', memorial'})</span><br><span class="muted">${esc(f.note)}</span></li>`).join('')}</ul>`
+          : '<p class="small muted" style="margin:0">No renowned writers, thinkers, or inventors have entered the historical record yet.</p>'}
+      </div>
+    </div>`;
+    return h;
+  },
+
+  showHistoryBookModal(scope) {
+    const g = App.game;
+    if (!g || typeof buildHistoryBook !== 'function') return;
+    let curScope = scope === 'world' ? 'world' : 'nation';
+    const book = buildHistoryBook(g, g.player, curScope);
+    this.openModal({
+      title: `The History Book · ${esc(book.summary.startYear)}–${esc(book.summary.currentYear)}`,
+      cls: 'hbook',
+      dismiss: true,
+      body: `<div id="hb-content">${this.historyBookBodyHtml(book)}</div>`,
+      buttons: [{ label: 'Close', cls: 'primary' }],
+      onOpen: el => {
+        el.addEventListener('click', e => {
+          const tab = e.target.closest('[data-hb-scope]');
+          if (!tab) return;
+          curScope = tab.dataset.hbScope;
+          const next = buildHistoryBook(g, g.player, curScope);
+          const box = el.querySelector('#hb-content');
+          if (box) box.innerHTML = this.historyBookBodyHtml(next);
+        });
+      },
     });
   },
 
@@ -703,7 +863,7 @@ Object.assign(UI, {
       <h4>Conquest and its costs</h4>
       <p class="small">Wars of aggression, conquered provinces, reparations and imposed regimes raise <b>infamy</b>. It fades over time, faster at peace. Infamy sours relations with everyone, drives threatened neighbors into arms races and toward each other, and above ${INFAMY.coalitionAt} can trigger a <b>coalition</b> war against you. Conquered land is <b>occupied</b> for five years (half output, unrest, revolts back to its former owner) and <b>non-core</b> for twenty: it pays less tax, supplies fewer soldiers, lowers legitimacy, and every non-core province weighs on stability. On Hard and Brutal, AI nations are also stronger and warier of you.</p>
       <h4>Empires and subjects</h4>
-      <p class="small">Nations can become subjects of others: <b>protectorates</b> (defended, free foreign policy), <b>vassals</b> (10% tribute, fight their overlord's wars), <b>puppets</b> (15%) and <b>colonies</b> (25%, deep resentment). Make subjects through peace terms, by offering protection to threatened weak nations, or by ultimatum. A subject's desire for independence grows with tribute, ideological distance and its overlord's weakness; above 72 it may fight a war of independence. Overlords can integrate loyal subjects peacefully, annex them outright, or set them free. Conquered land that belongs to others can be returned, and fallen nations restored, from the Diplomacy tab.</p>
+      <p class="small">Nations can become subjects of others: <b>protectorates</b> (defended, free foreign policy), <b>vassals</b> (10% tribute, fight their overlord's wars), <b>puppets</b> (15%) and <b>colonies</b> (25%, deep resentment). Make subjects through peace terms, by offering protection to threatened weak nations, or by ultimatum. A subject's desire for independence grows with tribute, ideological distance and its overlord's weakness; above 72 it may fight a war of independence if it and the nations that hate its overlord are strong enough. Vassals, puppets and colonies may spend no more than 3% of GDP on their armies. Overlords can integrate loyal subjects peacefully, annex them outright, or set them free. Conquered land that belongs to others can be returned, and fallen nations restored, from the Diplomacy tab.</p>
       <h4>Blocs</h4>
       <p class="small">From the Blocs tab, found or join <b>military pacts</b> (collective defense), <b>free-trade zones</b> (tariff-free trade inside a shared market), <b>customs unions</b> (free trade plus a common external tariff) and <b>confederations</b> (all of it, plus a council). Members vote on new applicants; leaders invite, expel and set the common tariff. Abandoning a pact ally in their hour of need gets you expelled.</p>
       <h4>Provinces, separatism and federations</h4>
