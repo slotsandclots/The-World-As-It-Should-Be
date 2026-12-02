@@ -133,6 +133,46 @@ test('peace terms transfer provinces and set up reparations', () => {
   assert(r.reps === 1, 'no reparations scheduled');
 });
 
+test('every war keeps a record of its battles and its dead, remembered after the peace', () => {
+  const r = run(`(() => { const g = createGame('battles', { size: 'small' }); setPlayer(g, 0); g.truces = {};
+    const n = getNeighbors(g, 0)[0]; const w = declareWar(g, 0, n);
+    for (let i = 0; i < 24 && g.wars.includes(w); i++) { tick(g); g.pending.length = 0; }
+    const B = w.battles || [], L = w.lost || { A: 0, B: 0 }, dead = Object.values(w.dead).reduce((s, x) => s + x, 0);
+    const out = { n: B.length, fought: (w.fought.A + w.fought.B), lost: L.A + L.B, dead, toll: (w.toll || []).length,
+      ok: B.every(b => g.world.provinces[b.p] && g.countries[b.at] && g.countries[b.df] && b.deadA >= 0 && b.deadD >= 0 && typeof b.win === 'boolean'),
+      last: w.toll && w.toll.length ? w.toll[w.toll.length - 1] : null };
+    if (g.wars.includes(w)) endWar(g, w, 'peace');
+    const past = (g.pastWars || []).find(x => x.id === w.id);
+    out.past = !!past && past.lost.A + past.lost.B === Math.round(L.A) + Math.round(L.B);
+    out.news = g.log.slice(-40).some(l => /soldiers fell in [0-9]+ battles/.test(l.text || l.t || l.msg || JSON.stringify(l)));
+    const g2 = deserializeGame(serializeGame(g));
+    out.saved = (g2.pastWars || []).some(x => x.id === w.id);
+    return out; })()`);
+  assert(r.n > 0 && r.fought >= r.n, 'no battles recorded: ' + JSON.stringify(r));
+  assert(r.ok, 'a battle record is malformed');
+  assert(Math.abs(r.lost - r.dead) < 1 + r.dead * 1e-6, 'the toll by side does not add up to the dead: ' + r.lost + ' vs ' + r.dead);
+  assert(r.toll >= 2 && r.last[1] + r.last[2] > 0, 'no monthly toll');
+  assert(r.past, 'the ended war is not remembered');
+  assert(r.news || r.lost < 50, 'the end of the war does not count its dead in the news: ' + r.lost);
+  assert(r.saved, 'the record of past wars is not saved');
+});
+
+test('unrest per province adds up to the nation and lies where its causes are', () => {
+  const r = run(`(() => { const g = createGame('unrest', { size: 'small' }); setPlayer(g, 0);
+    for (let i = 0; i < 60; i++) { tick(g); g.pending.length = 0; }
+    const out = [];
+    for (const c of g.countries.filter(x => x.alive)) {
+      const ps = g.world.provinces.filter(p => p.owner === c.id), tot = ps.reduce((s, p) => s + p.pop, 0);
+      const mean = ps.reduce((s, p) => s + p.pop * (p.unrestRel == null ? 1 : p.unrestRel), 0) / tot;
+      out.push({ mean, ok: ps.every(p => p.unrestRel >= 0 && provinceUnrest(g, p) >= 0 && provinceUnrest(g, p) <= 100) });
+    }
+    const g2 = deserializeGame(serializeGame(g));
+    const same = g.world.provinces.every((p, i) => Math.abs((p.unrestRel || 1) - (g2.world.provinces[i].unrestRel || 1)) < 1e-3);
+    return { out, same }; })()`);
+  assert(r.out.every(x => Math.abs(x.mean - 1) < 1e-6 && x.ok), 'province unrest does not add up: ' + JSON.stringify(r.out.slice(0, 3)));
+  assert(r.same, 'province unrest is not saved');
+});
+
 test('conquest raises infamy, occupies land and integrates it over 20 years', () => {
   const r = run(`(() => { const g = createGame('inf', { size: 'small' }); setPlayer(g, 0); g.truces = {};
     const n = getNeighbors(g, 0)[0]; declareWar(g, 0, n);
@@ -168,6 +208,24 @@ test('subjects pay tribute, can win independence, and fallen nations can be rest
   assert(r.paid, 'vassal paid no tribute');
   assert(r.freed, 'winning independence did not free the subject');
   assert(r.dead && r.restored, 'conquered nation was not restored as a protectorate');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('vassals are held to an arms limit while subjects, and lose it when free', () => {
+  const r = run(`(() => { const g = createGame('subjarms', { size: 'small' }); setPlayer(g, 0); g.truces = {};
+    const n = getNeighbors(g, 0)[0]; const S = g.countries[n];
+    makeSubject(g, 0, n, 'vassal', 'war');
+    S.revanchism = 0; S.policy.military = 9;
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const limited = !!(S.treaty && S.treaty.subject && S.treaty.by[0] === 0);
+    const capped = S.treaty && (S.treaty.broken || S.policy.military <= S.treaty.milCap + 0.05);
+    const odds = independenceOdds(g, S);
+    freeSubject(g, n, 'released');
+    return { limited, capped, odds: odds.need > 0 && odds.mine > 0, cleared: S.treaty == null, bad: __sane(g) }; })()`);
+  assert(r.limited, 'vassal has no arms limit');
+  assert(r.capped, 'vassal military spending above its limit without breaking it');
+  assert(r.odds, 'independence odds not computed');
+  assert(r.cleared, 'freed subject kept its arms limit');
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
@@ -2267,6 +2325,67 @@ test('save/load preserves mid-month credit, harvests, sticky wages, clout, trade
   assert(r.dsr < 5 && r.defaults < 0.015, 'mid-month weekly step after load does not trigger fake credit defaults: ' + JSON.stringify(r));
 });
 
+test('visual rework: portraits, coats of arms, event scenes, parliament hemicycle, and constitution matrix stay valid and read-only', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  for (const rel of ['js/portrait.js', 'js/art.js', 'js/screencharts.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+    const hits = [];
+    src.split('\n').forEach((line, idx) => {
+      const clean = line.replace(/\/\/.*$/, '');
+      if (/\b(g|g2|game|App\.game|c|cs|pr|nation)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+        || /\b(g|g2|game|App\.game|c|cs|nation)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+        || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs|nation)\b/.test(clean)) {
+        hits.push(`${rel}:${idx + 1}: ${line.trim()}`);
+      }
+    });
+    assert(!hits.length, `${rel} mutated simulation state:\n` + hits.join('\n'));
+  }
+  const { ctx, run: runLocal } = loadGame();
+  ctx.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  ctx.hexToRgb = hex => { const v = parseInt(hex.slice(1), 16); return [(v >> 16) & 255, (v >> 8) & 255, v & 255]; };
+  for (const rel of ['js/portrait.js', 'js/art.js', 'js/screencharts.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', rel), 'utf8'), ctx, { filename: rel });
+  }
+  const r = runLocal(`(() => {
+    const g = createGame('vis1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const cn = g.countries[0];
+    const bad = [];
+    const checkSvg = (label, svg) => {
+      if (!svg || !svg.includes('<svg') || /NaN|undefined/.test(svg)) bad.push(label);
+    };
+    for (const gov of GOV_ORDER) {
+      checkSvg('portrait-' + gov, portraitSVG(Object.assign({}, cn.leader, { age: 66, loyalty: 18 }), { size: 64, gov }));
+      checkSvg('flag-' + gov, flagSVG({ name: cn.name, color: cn.color, gov }, 30, 20));
+      checkSvg('coa-' + gov, coatOfArmsSVG({ name: cn.name, color: cn.color, gov }, 38));
+    }
+    const p1 = portraitSVG(cn.leader, { size: 52, gov: cn.gov });
+    const p2 = portraitSVG(cn.leader, { size: 52, gov: cn.gov });
+    const uniqueClip = p1.match(/id="(p\\d+_\\d+c)"/)[1] !== p2.match(/id="(p\\d+_\\d+c)"/)[1];
+    for (const kind of ['bank', 'harvest', 'diplomacy', 'press', 'parliament', 'crowd']) {
+      checkSvg('scene-' + kind, sceneSVG(kind, 'seed1'));
+    }
+    const fakeRes = {
+      winner: cn.parties[0].id,
+      results: cn.parties.map((p, i) => ({
+        id: p.id, name: p.name, color: p.color,
+        seats: i === 0 ? 110 : i === 1 ? 55 : i === 2 ? 35 : 0,
+        vote: i === 0 ? 0.55 : i === 1 ? 0.27 : i === 2 ? 0.18 : 0,
+      })),
+    };
+    const hemi = parliamentHemicycleSVG(cn, fakeRes);
+    checkSvg('hemicycle', hemi);
+    const seatDots = (hemi.match(/<circle /g) || []).length;
+    const mat = constitutionMatrixHtml(cn);
+    const matCells = (mat.match(/class="const-cell/g) || []).length;
+    return { bad, uniqueClip, seatDots, matCells, lawCount: LAW_KEYS.length };
+  })()`);
+  assert(!r.bad.length, 'SVG render issues: ' + r.bad.join(', '));
+  assert(r.uniqueClip, 'portraitSVG should generate unique clipPath IDs per call');
+  assert(r.seatDots === 200, 'parliamentHemicycleSVG should draw 200 seat dots, got ' + r.seatDots);
+  assert(r.matCells === r.lawCount, `constitutionMatrixHtml rendered ${r.matCells} cells, expected ${r.lawCount}`);
+});
+
 test('pieRevenue slices match total even when state enterprises run a loss', () => {
   const r = run(`(() => {
     const g = createGame('pie-loss', { size: 'small', countries: 6 });
@@ -2280,6 +2399,64 @@ test('pieRevenue slices match total even when state enterprises run a loss', () 
   })()`);
   assert(r.neg, 'stateProfit is negative');
   assert(Math.abs(r.sum - r.total) < 1e-6, `pieRevenue slices (${r.sum}) must add up to total (${r.total})`);
+});
+
+test('history book and save export/import validation stay read-only and handle valid/invalid saves', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  for (const rel of ['js/historybook.js', 'js/settings.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+    const hits = [];
+    src.split('\n').forEach((line, idx) => {
+      const clean = line.replace(/\/\/.*$/, '');
+      if (/\b(g|g2|game|App\.game|c|cs|pr|nation)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+        || /\b(g|g2|game|App\.game|c|cs|nation)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+        || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs|nation)\b/.test(clean)) {
+        hits.push(`${rel}:${idx + 1}: ${line.trim()}`);
+      }
+    });
+    assert(!hits.length, `${rel} mutated simulation state:\n` + hits.join('\n'));
+  }
+  const { ctx, run: runLocal } = loadGame();
+  for (const rel of ['js/historybook.js', 'js/saves.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', rel), 'utf8'), ctx, { filename: rel });
+  }
+  const r = runLocal(`(() => {
+    const g = createGame('hist1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const before = JSON.stringify(g.countries.map(c => ({ g: c.gdp, s: c.stability, p: c.pop })));
+    const bn = buildHistoryBook(g, 0, 'nation');
+    const bw = buildHistoryBook(g, 0, 'world');
+    const after = JSON.stringify(g.countries.map(c => ({ g: c.gdp, s: c.stability, p: c.pop })));
+    const serialized = serializeGame(g);
+    const vOk = Saves.validateSaveText(serialized);
+    const vEmpty = Saves.validateSaveText('');
+    const vBadJson = Saves.validateSaveText('{broken');
+    const vBadVer = Saves.validateSaveText(JSON.stringify({ v: 999, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0], provEcon: [{}] }));
+    const vMismatch = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0, 1], provEcon: [{}] }));
+    const fn = Saves.exportFilename('Republic of Velmora!', 'Jan 1954');
+    return {
+      unchanged: before === after,
+      grade: bn.verdict.grade,
+      title: bn.verdict.title,
+      proseLen: bn.verdict.prose.length,
+      nChapters: bn.chapters.length,
+      wChapters: bw.chapters.length,
+      powersSorted: bw.powers.every((p, i, a) => i === 0 || a[i - 1].gdp >= p.gdp),
+      vOk: vOk.ok,
+      vEmpty: vEmpty.ok,
+      vBadJson: vBadJson.ok,
+      vBadVer: vBadVer.ok,
+      vMismatch: vMismatch.ok,
+      fn,
+    };
+  })()`);
+  assert(r.unchanged, 'buildHistoryBook mutated game state');
+  assert(['S', 'A', 'B', 'C', 'D', 'F'].includes(r.grade), 'unexpected history book grade: ' + r.grade);
+  assert(r.title && r.proseLen > 20, 'history book verdict missing title/prose');
+  assert(r.nChapters > 0 && r.wChapters > 0, 'history book produced no chapters');
+  assert(r.powersSorted, 'history book leading powers not sorted by GDP');
+  assert(r.vOk && !r.vEmpty && !r.vBadJson && !r.vBadVer && !r.vMismatch, 'save validator failed: ' + JSON.stringify(r));
+  assert(r.fn === 'twaisb-republic-of-velmora-jan-1954.json', 'unexpected export filename: ' + r.fn);
 });
 
 test('negotiatePeace and performDiplo respect peace refusal cooldown without charging PC', () => {
@@ -2400,6 +2577,64 @@ test('the campaign can be completed', () => {
     return { ended: cs.ended, step: cs.step, ending: cs.ending && cs.ending.title, months: g.month }; })()`);
   assert(r.ended, 'campaign stuck at step ' + r.step + ' after ' + r.months + ' months');
   assert(r.ending, 'no ending');
+});
+
+test('capital flow view: stays read-only, deflates nominal bonds to real units, and conserves world net capital', () => {
+  const fs = require('fs'), path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js/capitalview.js'), 'utf8');
+  const hits = [];
+  src.split('\n').forEach((line, idx) => {
+    const clean = line.replace(/\/\/.*$/, '');
+    if (/\b(g|g2|game|App\.game|c|cs|pr|borrower|nation|lender)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+      || /\b(g|g2|game|App\.game|c|cs|borrower|nation)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+      || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs|borrower|nation)\b/.test(clean)) {
+      hits.push(`js/capitalview.js:${idx + 1}: ${line.trim()}`);
+    }
+  });
+  assert(!hits.length, 'capitalview.js mutated simulation state:\n' + hits.join('\n'));
+  const r = run(`(() => {
+    const g = createGame('capital1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const before = JSON.stringify(g.countries.map(c => ({ e: c.extDebt, f: c.debt && c.debt.foreign, pl: c.econ && c.econ.pl })));
+    let sumNet = 0, sumLent = 0, sumOwed = 0;
+    for (const c of g.countries) {
+      if (!c.alive) continue;
+      const p = capitalNetPosition(g, c);
+      sumNet += p.net; sumLent += p.lent; sumOwed += p.owed;
+    }
+    const pairsAll = capitalPairs(g, 'all');
+    const pairsLoans = capitalPairs(g, 'loans');
+    const pairsBonds = capitalPairs(g, 'bonds');
+    const after = JSON.stringify(g.countries.map(c => ({ e: c.extDebt, f: c.debt && c.debt.foreign, pl: c.econ && c.econ.pl })));
+
+    // Synthetic unit check for real-currency deflation of nominal foreign state bonds under inflation (pl = 2.5).
+    const synth = {
+      countries: [
+        { id: 0, alive: true, gdp: 100, econ: { pl: 1.0 }, extDebt: {}, debt: { foreign: {} } },
+        { id: 1, alive: true, gdp: 100, econ: { pl: 2.5 }, extDebt: { 0: 3.0 }, debt: { foreign: { 0: 10.0 } } },
+      ],
+    };
+    const pAll = capitalPairs(synth, 'all')[0];
+    const pLoan = capitalPairs(synth, 'loans')[0];
+    const pBond = capitalPairs(synth, 'bonds')[0];
+    const pos0 = capitalNetPosition(synth, synth.countries[0]);
+    const pos1 = capitalNetPosition(synth, synth.countries[1]);
+    return {
+      sumNet, sumLent, sumOwed, unchanged: before === after,
+      minPair: pairsAll.length ? pairsAll[pairsAll.length - 1].v : 1,
+      nAll: pairsAll.length, nLoans: pairsLoans.length, nBonds: pairsBonds.length,
+      synthAll: pAll.v, synthLoan: pLoan.v, synthBond: pBond.v,
+      pos0Net: pos0.net, pos1Net: pos1.net,
+    };
+  })()`);
+  assert(Math.abs(r.sumNet) < 1e-9, 'world net capital did not conserve to 0: ' + r.sumNet);
+  assert(Math.abs(r.sumLent - r.sumOwed) < 1e-9, 'total world lending != total world borrowing');
+  assert(r.unchanged, 'capitalview helpers mutated game state');
+  assert(r.minPair >= 0.001, 'capitalPairs failed to filter < $1M noise: ' + r.minPair);
+  assert(Math.abs(r.synthBond - 4.0) < 1e-9, 'nominal foreign bond was not deflated by pl=2.5: ' + r.synthBond);
+  assert(Math.abs(r.synthLoan - 3.0) < 1e-9, 'external loan value mismatch: ' + r.synthLoan);
+  assert(Math.abs(r.synthAll - 7.0) < 1e-9, 'combined real capital flow mismatch: ' + r.synthAll);
+  assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
 });
 
 let failed = 0;

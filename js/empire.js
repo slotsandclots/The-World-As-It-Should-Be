@@ -25,6 +25,10 @@ const SUBJECT_TYPES = {
 };
 const SUBJECT_KEYS = Object.keys(SUBJECT_TYPES);
 const INTEGRATION_TIME = 24;
+// Subjects that fight their overlord's wars are held to an army the overlord
+// allows: disarmament clauses (revanchism.js tickTreaty), the % of GDP they may
+// spend on the military. A revanchist subject may tear them up, openly.
+const SUBJECT_MIL_CAP = 3;
 
 function subjectsOf(game, id) { return game.countries.filter(c => c.alive && c.overlord === id); }
 function overlordOf(game, c) { return c.overlord != null ? game.countries[c.overlord] : null; }
@@ -51,6 +55,7 @@ function freeSubject(game, subId, reason) {
   const O = overlordOf(game, S);
   if (!O) return;
   S.overlord = null; S.subjectType = null; S.integration = null; S.liberty = 0;
+  if (S.treaty && S.treaty.subject) S.treaty = null;
   logNews(game, `${S.name} is ${reason === 'war' ? 'independent after a war of liberation' : reason === 'released' ? 'granted independence' : 'independent'} from ${O.name}.`, 'diplo', [S.id, O.id]);
   if (S.id === game.player) notify(game, 'Independence!', `${formalName(S)} is free of the ${formalName(O)}.`);
   else if (O.id === game.player) toastPlayer(game, `${S.name} is no longer our ${(SUBJECT_TYPES[S.subjectType] || {}).name || 'subject'}.`, 'bad');
@@ -91,8 +96,9 @@ function tickSubjects(game) {
   for (const S of game.countries) {
     if (!S.alive || S.overlord == null) continue;
     const O = overlordOf(game, S);
-    if (!O || !O.alive) { S.overlord = null; S.subjectType = null; continue; }
+    if (!O || !O.alive) { S.overlord = null; S.subjectType = null; if (S.treaty && S.treaty.subject) S.treaty = null; continue; }
     const T = SUBJECT_TYPES[S.subjectType];
+    subjectTreaty(game, S, O, T);
     // Tribute.
     const tribute = Math.max(0, (S.budget ? S.budget.taxes : 0) * T.tribute);
     S.treasury -= tribute; O.treasury += tribute;
@@ -112,9 +118,8 @@ function tickSubjects(game) {
     }
     // Independence wars.
     if (S.id !== game.player && S.liberty > 72 && !isAtWar(game, S.id) && !isAtWar(game, O.id) && rng.chance(0.04)) {
-      const supporters = game.countries.filter(x => x.alive && x.id !== S.id && x.id !== O.id && x.overlord == null && relation(game, x.id, O.id) < -40);
-      const mine = strength(S) + supporters.reduce((s, x) => s + strength(x) * 0.6, 0);
-      if (mine > strength(O) * 0.5) declareIndependence(game, S.id, supporters);
+      const odds = independenceOdds(game, S);
+      if (odds.mine > odds.need) declareIndependence(game, S.id, odds.supporters);
     }
     // AI overlords integrate loyal, long-held subjects.
     if (O.id !== game.player && !S.integration && S.liberty < 40 && game.month - S.subjectSince > 120 && rng.chance(0.006)) {
@@ -123,6 +128,25 @@ function tickSubjects(game) {
       if (S.id === game.player) notify(game, 'Our Overlord Moves to Absorb Us', `${formalName(O)} has begun integrating us. In ${INTEGRATION_TIME} months we will cease to exist, unless our desire for independence rises above 75 or we break free first.`);
     }
   }
+}
+
+// The disarmament clauses of subjection: imposed while the subject fights our
+// wars, kept running (and kept on record once broken) until it is free.
+function subjectTreaty(game, S, O, T) {
+  const t = S.treaty;
+  if (!T.joinsWars) { if (t && t.subject) S.treaty = null; return; }
+  if (!t || (t.until <= game.month && !t.subject)) S.treaty = { until: game.month + 12, milCap: SUBJECT_MIL_CAP, by: [O.id], since: game.month, subject: true };
+  else if (t.subject) { t.until = game.month + 12; t.by = [O.id]; }
+}
+
+// Could this subject win a war of independence? Its own strength and that of
+// the overlord's enemies who might join, against half the overlord's.
+function independenceOdds(game, S) {
+  const O = overlordOf(game, S);
+  if (!O) return { mine: 0, need: Infinity, supporters: [] };
+  const supporters = game.countries.filter(x => x.alive && x.id !== S.id && x.id !== O.id && x.overlord == null && relation(game, x.id, O.id) < -40);
+  const mine = strength(S) + supporters.reduce((s, x) => s + strength(x) * 0.6, 0);
+  return { mine, need: strength(O) * 0.5, supporters };
 }
 
 function declareIndependence(game, subId, supporters) {
