@@ -1630,6 +1630,35 @@ test('AI nations face the everyday events too, and decide by their politics', ()
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
 });
 
+test('domestic actions cost no political capital and act through real things: movements broken, officials caught, generals purged', () => {
+  const r = run(`(() => {
+    const g = createGame('domestic', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0]; c.pc = 0;
+    for (const p of POST_KEYS) if (!c.cabinet[p]) aiAppoint(g, c, p);
+    const noPc = DOMESTIC_ACTIONS.every(a => !a.pc);
+    // A crackdown breaks the most radical movement.
+    const M = ensureMovements(c); M.labor.support = 20; M.labor.radicalism = 70;
+    const crack = performDomestic(g, 'crackdown'), shrank = M.labor.support < 20;
+    const again = performDomestic(g, 'crackdown');
+    // An anti-corruption drive catches the minister who skimmed, and the money comes back.
+    const min = c.cabinet[POST_KEYS[0]]; min.wealth = 0.5; const t0 = c.treasury, corr0 = c.corruption;
+    const anti = performDomestic(g, 'anticorruption');
+    const caught = c.cabinet[POST_KEYS[0]] !== min && min.wealth === 0 && c.treasury > t0 - 0.003 * (c.gdpNom || c.gdp) + 0.49 && c.corruption < corr0;
+    // A purge (outside a free state) replaces the disloyal generals with loyal ones.
+    c.gov = 'absMonarchy'; c.generals[0].loyalty = 20; const bad = c.generals[0], army0 = c.army;
+    const purge = performDomestic(g, 'purge');
+    const purged = !c.generals.includes(bad) && c.generals.length >= 3 && c.army < army0 && c.generals.every(x => x.loyalty >= 50);
+    return { noPc, crack: crack.ok, shrank, again: again.ok, anti: anti.ok, caught, purge: purge.ok, purged, msg: anti.msg + ' | ' + purge.msg, bad: __sane(g) };
+  })()`);
+  assert(r.noPc, 'no domestic action costs political capital');
+  assert(r.crack && r.shrank, 'a crackdown breaks the radical movement: ' + JSON.stringify(r));
+  assert(!r.again, 'a crackdown cannot be repeated the same month');
+  assert(r.anti && r.caught, 'the drive catches the skimming minister and recovers the money: ' + JSON.stringify(r));
+  assert(r.purge && r.purged, 'a purge replaces the disloyal generals and breaks up their units: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('a run on the currency is a political choice: defend the parity or leave gold', () => {
   const r = run(`(() => {
     const g = createGame('currency-run', { size: 'small', countries: 8 }); setPlayer(g, 0);
