@@ -1630,6 +1630,36 @@ test('AI nations face the everyday events too, and decide by their politics', ()
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
 });
 
+test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
+  const r = run(`(() => {
+    const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], tax0 = c.policy.tax;
+    // Moving a slider and back again is no choice at all.
+    const ref = Object.assign({}, c.policy);
+    setPolicy(g, 'welfare', c.policy.welfare + 2); const noted = !!c.policyChoice; resetPolicy(g, ref);
+    const cleared = !c.policyChoice;
+    // Two moves in one month are one choice, pictured before the first of them.
+    setPolicy(g, 'tax', tax0 + 0.05); const then = c.policyChoice.then; setPolicy(g, 'education', c.policy.education + 1);
+    const sameThen = c.policyChoice.then === then, moves = policyChoiceMoves(c, c.policyChoice).map(m => m.key).sort();
+    tick(g); g.pending.length = 0; tick(g); g.pending.length = 0;
+    const S = sinceChoice(g, c, c.policyChoice.then);
+    // A law the player passes is pictured too; AI nations keep none of this.
+    const cat = 'press', opt = Object.keys(LAW_CATS[cat].opts).find(o => o !== c.laws[cat]);
+    enactLaw(g, c, cat, opt);
+    const ai = g.countries[1]; enactLaw(g, ai, cat, Object.keys(LAW_CATS[cat].opts).find(o => o !== ai.laws[cat]));
+    const saved = deserializeGame(serializeGame(g)).countries[0];
+    return { noted, cleared, sameThen, moves, since: !!S && Array.isArray(S.groups), law: c.lawChoice && c.lawChoice.opt === opt && !!c.lawChoice.then,
+      aiNone: !ai.lawChoice && !ai.policyChoice, kept: !!(saved.policyChoice && saved.policyChoice.then && saved.lawChoice) };
+  })()`);
+  assert(r.noted && r.cleared, 'a slider moved and put back leaves no choice: ' + JSON.stringify(r));
+  assert(r.sameThen && r.moves.join() === 'education,tax', 'a month\'s moves are one choice, pictured before the first: ' + JSON.stringify(r));
+  assert(r.since, 'what has moved since the choice can be read a month later: ' + JSON.stringify(r));
+  assert(r.law, 'a law the player passes is pictured: ' + JSON.stringify(r));
+  assert(r.aiNone, 'AI nations keep no pictures: ' + JSON.stringify(r));
+  assert(r.kept, 'saves keep the pictures: ' + JSON.stringify(r));
+});
+
 test('a run on the currency is a political choice: defend the parity or leave gold', () => {
   const r = run(`(() => {
     const g = createGame('currency-run', { size: 'small', countries: 8 }); setPlayer(g, 0);
