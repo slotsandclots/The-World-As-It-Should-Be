@@ -866,6 +866,7 @@ Object.assign(UI, {
         <div class="kv"><span>Strength</span><span>${sU.toFixed(0)} vs ${sT.toFixed(0)}</span></div>
         <div class="kv"><span>Exhaustion</span><span>${Math.round(w['ex' + mine.toUpperCase()])} vs ${Math.round(w['ex' + theirs.toUpperCase()])}</span></div>
         <div class="kv"><span>War score</span><span class="${warScore(g, w, c.id) >= 0 ? 'good' : 'bad'}">${fmtSigned(warScore(g, w, c.id), 0)}</span></div>
+        ${this.warRecordHtml(g, w, mine)}
         <button data-act="peace" data-war="${w.id}" ${c.pc < 10 ? 'disabled' : ''}>Negotiate peace…</button></div>`;
     }
     const ns = getNeighbors(g, c.id).map(id => g.countries[id]);
@@ -875,6 +876,33 @@ Object.assign(UI, {
       h += `<tr class="click" data-act="select" data-id="${n.id}"><td>${swatch(n)} ${esc(n.name)}${atWarWith(g, c.id, n.id) ? ' ⚔' : c.allies.includes(n.id) ? ' 🤝' : ''}</td><td>${govBadge(n.gov)}</td><td>${strength(n).toFixed(0)}</td><td class="${rel < 0 ? 'bad' : 'good'}">${Math.round(rel)}</td></tr>`;
     }
     return h + '</table>';
+  },
+
+  // The record of a war (warfare.js): the dead on each side, a casualty chart and the latest battles.
+  warRecordHtml(g, w, mine) {
+    const K = mine.toUpperCase(), O = K === 'A' ? 'B' : 'A', L = w.lost || { A: 0, B: 0 }, F = w.fought || { A: 0, B: 0 }, Wn = w.won || { A: 0, B: 0 };
+    const people = n => fmtPop(Math.round(n));
+    let h = `<div class="kv"><span>Our dead</span><span class="bad">${people(L[K])}</span></div>
+      <div class="kv"><span>Enemy dead</span><span>${people(L[O])}</span></div>
+      <div class="kv"><span>Battles</span><span>${F[K] + F[O]} fought · our attacks won ${Wn[K]} of ${F[K]} · we held ${F[O] - Wn[O]} of ${F[O]}</span></div>`;
+    const T = w.toll || [];
+    if (T.length >= 2) {
+      const i = mine === 'a' ? 1 : 2, j = mine === 'a' ? 2 : 1;
+      h += lineChart([{ pts: T.map(r => [r[0], r[i]]), color: '#e2705f', label: 'Our dead' }, { pts: T.map(r => [r[0], r[j]]), color: '#9aa4b8', label: 'Enemy dead' }], { h: 110, zero: true, fmt: v => fmtPop(v) });
+    }
+    const B = (w.battles || []).slice(-6).reverse();
+    if (B.length) {
+      h += `<h4 style="margin:8px 0 2px">Latest battles</h4><table class="list small"><tr><th>When</th><th>Where</th><th>Attacker</th><th>Losses</th><th>Result</th></tr>`;
+      for (const b of B) {
+        const p = g.world.provinces[b.p], att = g.countries[b.at], weAttacked = b.side === K;
+        const ourLoss = weAttacked ? b.deadA : b.deadD, theirLoss = weAttacked ? b.deadD : b.deadA;
+        const ours = (weAttacked && b.win) || (!weAttacked && !b.win);
+        const gen = b.gA ? ` <span class="muted">(${esc(b.gA)})</span>` : '';
+        h += `<tr><td>${gameDate(g, b.m)}</td><td>${esc(p ? p.name : '?')}</td><td>${att ? swatch(att) + ' ' + esc(att.name) : '?'}${gen}</td><td>${people(ourLoss)} / ${people(theirLoss)}</td><td class="${ours ? 'good' : 'bad'}">${b.win ? 'Taken' : 'Held'}</td></tr>`;
+      }
+      h += `</table><p class="small muted" style="margin:2px 0">Losses: ours / theirs. "Taken" means the attacker won the province; "Held", the defender kept it.</p>`;
+    }
+    return h;
   },
 
   viewDiplomacy(c, g) {
@@ -1030,6 +1058,7 @@ Object.assign(UI, {
       <div class="grid2 small" style="margin-top:6px">
         <div class="kv"><span>Population</span><span>${fmtPop(p.pop)}</span></div>
         <div class="kv"><span>Living standard</span><span>${provinceSol(p).toFixed(0)}</span></div>
+        <div class="kv" title="The nation's unrest, as this province's own causes raise or lower it. Main causes here: ${esc((p._unrestWhy || []).map(x => x[0].toLowerCase()).join(', ') || 'none')}"><span>Unrest</span><span style="color:${statColor(provinceUnrest(g, p), true)}">${Math.round(provinceUnrest(g, p))} <small class="muted">(×${(p.unrestRel == null ? 1 : p.unrestRel).toFixed(2)} the nation)</small></span></div>
         <div class="kv"><span>Literacy</span><span>${pct(p.lit)}</span></div>
         <div class="kv"><span>Factory workforce</span><span>${pct(provinceIndustry(p))}</span></div>
       </div>

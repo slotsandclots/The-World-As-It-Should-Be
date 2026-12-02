@@ -74,6 +74,7 @@ function tickSeparatism(game, c) {
   const keys = new Set(regions.map(r => r.key));
   for (const k in c.separatists) if (!keys.has(k)) delete c.separatists[k];
   let pressure = 0;
+  for (const p of c._provs || []) p._sepPressure = 0;
   for (const r of regions) {
     const s = c.separatists[r.key] = c.separatists[r.key] || { support: 10, radicalism: 20, leaderId: null };
     let pop = 0, sol = 0, occ = 0, mult = 0;
@@ -99,6 +100,7 @@ function tickSeparatism(game, c) {
     s.radicalism += (clamp(s.support * 0.9 + (repressive ? 12 : 0) + (s.angry || 0), 0, 100) - s.radicalism) * 0.04;
     s.angry = (s.angry || 0) * 0.95;
     pressure += s.support * s.radicalism / 100 * (pop / Math.max(1, c.pop)) * 0.5;
+    for (const p of r.provs) p._sepPressure = s.support * s.radicalism / 100; // where it lies (balance.js, unrest per province)
     // Secession.
     if (s.support > 55 && s.radicalism > 65 && game.rng.chance(0.015)) secede(game, c, r);
   }
