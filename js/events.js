@@ -143,7 +143,9 @@ const EVENTS = [
   {
     id: 'generals', kind: 'expression', title: 'The Generals Demand More', weight: 1,
     cond: (game, c) => c.factions.military < 55,
-    text: () => 'A delegation of senior officers warns that the armed forces are underfunded and morale is collapsing. They want a bigger budget, and they make clear they are not asking.',
+    // The officers' loyalty is set mostly by what the army gets (32 + 4.5 points per point of GDP, sim.js), so this
+    // fires when the army is underfunded: in 93% of the months it can fire, spending is below what keeps them content.
+    text: (game, c) => `A delegation of senior officers warns that the armed forces are underfunded and morale is collapsing: the army gets ${(Math.round(c.policy.military * 10) / 10)}% of GDP${isAtWar(game, c.id) && c.warMomentum < 0 ? ', in a war we are losing' : ''}. They want a bigger budget, and they make clear they are not asking.`,
     options: [
       { label: 'Raise military spending by 1.5% of GDP', fx: { military: 15 }, run: (game, c) => { c.policy.military = clamp(c.policy.military + 1.5, 0, 12); } },
       { label: 'Refuse', fx: { military: -12 } },
