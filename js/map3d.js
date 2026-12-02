@@ -110,6 +110,7 @@ class Map3D {
     this.fogRange = new THREE.Vector2(300, 900);
     this.sharedUniforms = null;
     this._lastAnimRender = 0;
+    try { this.seasonsEnabled = localStorage.getItem('twaisb_seasons') !== '0'; } catch (e) { this.seasonsEnabled = true; }
 
     this.bindInput();
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.resize()).observe(wrap);
@@ -124,6 +125,15 @@ class Map3D {
     this.styleMode = mode;
     this.dirty = true;
     this.labelsDirty = true;
+  }
+
+  setSeasonsEnabled(on) {
+    this.seasonsEnabled = !!on;
+    try { localStorage.setItem('twaisb_seasons', this.seasonsEnabled ? '1' : '0'); } catch (e) {}
+    if (this.sharedUniforms && this.sharedUniforms.uSeasonAmp) {
+      this.sharedUniforms.uSeasonAmp.value = this.seasonsEnabled ? 1 : 0;
+    }
+    this.dirty = true;
   }
 
   // 0 = sculpted Imperator physical relief, 1 = antique Victoria parchment atlas.
@@ -164,6 +174,7 @@ class Map3D {
     this.disposeMesh('roadsMesh');
     this.disposeMesh('forestsMesh');
     this.disposeMesh('citiesMesh');
+    this.disposeMesh('portsMesh');
     if (this.tileStaticTex) this.tileStaticTex.dispose();
     if (this.tileFieldsTex) this.tileFieldsTex.dispose();
     if (this.borderDistTex) this.borderDistTex.dispose();
@@ -248,6 +259,8 @@ class Map3D {
       uTime: { value: 0 },
       uPaperBlend: { value: 1 },
       uReliefScale: { value: 0.34 },
+      uSeason: { value: 0 },
+      uSeasonAmp: { value: this.seasonsEnabled ? 1 : 0 },
       uTileStatic: { value: this.tileStaticTex },
       uTileFields: { value: this.tileFieldsTex },
       uNoiseTex: { value: this.noiseTex },
@@ -544,7 +557,7 @@ class Map3D {
       glslVersion: THREE.GLSL3,
       vertexShader: MAP3D_PROP_VERT,
       fragmentShader: MAP3D_PROP_FRAG,
-      uniforms: Object.assign({}, this.sharedUniforms),
+      uniforms: Object.assign({}, this.sharedUniforms, { uIsFoliage: { value: 1.0 } }),
       transparent: true,
     });
     this.forestsMesh = new THREE.Mesh(geo, mat);
@@ -553,11 +566,39 @@ class Map3D {
     this.scene.add(this.forestsMesh);
   }
 
-  // Build delicate miniature 3D settlement & capital clusters scaled by urban population.
+  // Stylized miniature coastal harbor (stone pier, timber wharf, warehouse, and lighthouse).
+  makePortGeometry() {
+    const pos = [], norm = [];
+    const pushBox = (x0, x1, y0, y1, z0, z1) => {
+      const q = (a, b, c, d, n) => { pos.push(...a, ...b, ...c, ...a, ...c, ...d); for (let k = 0; k < 6; k++) norm.push(...n); };
+      q([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1]);
+      q([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1]);
+      q([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0]);
+      q([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0]);
+      q([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0]);
+    };
+    // Main stone breakwater jetty extending along +Z (rotated toward open water)
+    pushBox(-0.18, 0.18, 0.0, 0.14, -0.10, 0.85);
+    // Side dock finger pier
+    pushBox(0.18, 0.56, 0.0, 0.11, 0.15, 0.40);
+    // Harbor customs warehouse at quay base
+    pushBox(-0.34, 0.04, 0.12, 0.42, -0.26, 0.12);
+    // Slender stone lighthouse tower at pier tip
+    pushBox(-0.08, 0.08, 0.14, 0.78, 0.66, 0.82);
+    // Lantern crown
+    pushBox(-0.10, 0.10, 0.78, 0.92, 0.64, 0.84);
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    return g;
+  }
+
+  // Build delicate miniature 3D settlement & capital clusters scaled by urban population,
+  // with climate/cultural roof palettes and industrial chimneys in factory hubs.
   buildCitiesMesh(game) {
     this.disposeMesh('citiesMesh');
     if (!this.world || !game) return;
-    const provs = this.world.provinces;
+    const { W, H, provinces: provs } = this.world;
     const caps = new Set();
     for (const c of game.countries) if (c.alive && c.capital >= 0) caps.add(c.capital);
     const offsets = [], scaleRots = [], colors = [];
@@ -566,31 +607,56 @@ class Map3D {
       const isCap = caps.has(p.id);
       const u = p.pops ? urbanPop(p) : (p.pop || 0) * 0.2;
       if (!isCap && u < 140000) continue;
-      const count = isCap ? 9 : clamp(Math.floor(3 + Math.sqrt(u / 300000) * 2.8), 3, 7);
+      const ind = typeof provinceIndustry === 'function' ? provinceIndustry(p) : 0;
+      const lat = Math.abs((p.ly / Math.max(1, H)) - 0.5) * 2;
+      const ti = clamp(Math.floor(p.ly), 0, H - 1) * W + clamp(Math.floor(p.lx), 0, W - 1);
+      const moist = this.biomeArr ? this.biomeArr[ti] / 255 : 0.5;
+      const isArid = moist < 0.34 && lat < 0.65;
+      const isNorth = lat > 0.56;
+      const count = isCap ? 10 : clamp(Math.floor(3 + Math.sqrt(u / 300000) * 2.8), 3, 7);
       const cx = p.lx + 0.5, cz = p.ly + 0.5;
       // Subtle low stone plaza foundation under the city center so clusters feel grounded.
       if (sampleWarpLandWeight(this.world, this.seed, cx, cz) >= 0.55) {
         const py = Math.max(0.04, this.rawElevation(cx, cz));
         offsets.push(cx, py, cz);
-        scaleRots.push(isCap ? 0.72 : 0.48, 0.08, 0.4);
-        colors.push(0.76, 0.71, 0.60);
+        scaleRots.push(isCap ? 0.74 : 0.50, 0.08, 0.4);
+        colors.push(isArid ? 0.80 : 0.75, isArid ? 0.73 : 0.70, isArid ? 0.58 : 0.60);
       }
       for (let k = 0; k < count; k++) {
         const ang = (k / Math.max(1, count - 1)) * Math.PI * 2 + hash2(p.id, k, 307);
-        const rad = k === 0 ? 0 : (0.19 + hash2(p.id, k, 311) * (isCap ? 0.36 : 0.28));
+        const rad = k === 0 ? 0 : (0.19 + hash2(p.id, k, 311) * (isCap ? 0.38 : 0.29));
         const bx = cx + Math.cos(ang) * rad, bz = cz + Math.sin(ang) * rad;
         if (sampleWarpLandWeight(this.world, this.seed, bx, bz) < 0.55) continue;
         const rawY = Math.max(0.05, this.rawElevation(bx, bz));
         const mainTower = k === 0 && isCap;
-        const sx = mainTower ? 0.34 : (0.17 + hash2(p.id, k, 313) * 0.13);
-        const sy = mainTower ? 0.72 : (0.22 + hash2(p.id, k, 317) * 0.24 + clamp(u / 4e6, 0, 0.20));
+        const isChimney = !mainTower && ind > 0.14 && k >= count - (ind > 0.28 ? 2 : 1);
+        const sx = mainTower ? 0.35 : isChimney ? 0.10 : (0.17 + hash2(p.id, k, 313) * 0.13);
+        const sy = mainTower ? 0.76 : isChimney ? (0.58 + clamp(ind, 0, 0.5) * 0.45) : (0.22 + hash2(p.id, k, 317) * 0.24 + clamp(u / 4e6, 0, 0.20));
         const rot = hash2(p.id, k, 331) * Math.PI * 2;
         offsets.push(bx, rawY, bz);
         scaleRots.push(sx, sy, rot);
-        if (mainTower) colors.push(0.93, 0.87, 0.73); // warm ivory limestone citadel
-        else if (k % 3 === 0) colors.push(0.74, 0.44, 0.33); // terracotta roofs
-        else if (k % 3 === 1) colors.push(0.84, 0.78, 0.66); // warm sandstone houses
-        else colors.push(0.68, 0.64, 0.58); // slate-stone townhouses
+        if (mainTower) {
+          // Gilded ivory/sandstone citadel spire
+          colors.push(0.95, 0.89, 0.72);
+        } else if (isChimney) {
+          // Dark brick industrial smokestack
+          colors.push(0.46, 0.32, 0.28);
+        } else if (isArid) {
+          // Sun-baked ochre, limestone domes, and cream stucco
+          if (k % 3 === 0) colors.push(0.86, 0.75, 0.57);
+          else if (k % 3 === 1) colors.push(0.92, 0.86, 0.73);
+          else colors.push(0.76, 0.62, 0.45);
+        } else if (isNorth) {
+          // Northern slate-blue, granite, and copper-patina gables
+          if (k % 3 === 0) colors.push(0.55, 0.60, 0.66);
+          else if (k % 3 === 1) colors.push(0.78, 0.75, 0.69);
+          else colors.push(0.62, 0.58, 0.54);
+        } else {
+          // Classical terracotta, warm sandstone, and slate townhouses
+          if (k % 3 === 0) colors.push(0.76, 0.43, 0.31);
+          else if (k % 3 === 1) colors.push(0.85, 0.79, 0.67);
+          else colors.push(0.68, 0.64, 0.58);
+        }
       }
     }
     if (!offsets.length) return;
@@ -603,13 +669,75 @@ class Map3D {
       glslVersion: THREE.GLSL3,
       vertexShader: MAP3D_PROP_VERT,
       fragmentShader: MAP3D_PROP_FRAG,
-      uniforms: Object.assign({}, this.sharedUniforms),
+      uniforms: Object.assign({}, this.sharedUniforms, { uIsFoliage: { value: 0.0 } }),
       transparent: true,
     });
     this.citiesMesh = new THREE.Mesh(geo, mat);
     this.citiesMesh.frustumCulled = false;
     this.citiesMesh.renderOrder = 3;
     this.scene.add(this.citiesMesh);
+  }
+
+  // Build instanced miniature coastal ports & lighthouses along maritime capitals and major coastal cities.
+  buildPortsMesh(game) {
+    this.disposeMesh('portsMesh');
+    if (!this.world || !game) return;
+    const { W, H, provOf, provinces: provs } = this.world;
+    const caps = new Set();
+    for (const c of game.countries) if (c.alive && c.capital >= 0) caps.add(c.capital);
+    const offsets = [], scaleRots = [], colors = [];
+    for (const p of provs) {
+      if (p.owner < 0) continue;
+      const isCap = caps.has(p.id);
+      const u = p.pops ? urbanPop(p) : (p.pop || 0) * 0.2;
+      if (!isCap && u < 180000) continue;
+      // Search around the province center for a shoreline tile belonging to this province bordering ocean.
+      const cx = Math.floor(p.lx), cy = Math.floor(p.ly);
+      let best = null, bestD = 999;
+      const rad = 5;
+      for (let dy = -rad; dy <= rad; dy++) {
+        for (let dx = -rad; dx <= rad; dx++) {
+          const x = cx + dx, y = cy + dy;
+          if (x <= 0 || y <= 0 || x >= W - 1 || y >= H - 1) continue;
+          if (provOf[y * W + x] !== p.id) continue;
+          // Check 4-neighbor ocean tiles for pier orientation
+          let sx = 0, sy = 0, seaN = 0;
+          if (provOf[y * W + (x + 1)] < 0) { sx += 1; seaN++; }
+          if (provOf[y * W + (x - 1)] < 0) { sx -= 1; seaN++; }
+          if (provOf[(y + 1) * W + x] < 0) { sy += 1; seaN++; }
+          if (provOf[(y - 1) * W + x] < 0) { sy -= 1; seaN++; }
+          if (!seaN) continue;
+          const d = dx * dx + dy * dy;
+          if (d < bestD) { bestD = d; best = { x: x + 0.5, y: y + 0.5, sx, sy }; }
+        }
+      }
+      if (!best) continue;
+      const dirLen = Math.hypot(best.sx, best.sy) || 1;
+      const nx = best.sx / dirLen, nz = best.sy / dirLen;
+      const px = best.x + nx * 0.34, pz = best.y + nz * 0.34;
+      const rot = Math.atan2(nx, nz);
+      const sc = isCap ? 0.44 : clamp(0.28 + Math.sqrt(u / 1.8e6) * 0.14, 0.28, 0.40);
+      offsets.push(px, 0.02, pz);
+      scaleRots.push(sc, sc * 0.85, rot);
+      colors.push(0.84, 0.78, 0.66); // pale harbor stone & timber
+    }
+    if (!offsets.length) return;
+    const geo = this.makePortGeometry();
+    geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(new Float32Array(offsets), 3));
+    geo.setAttribute('aScaleRot', new THREE.InstancedBufferAttribute(new Float32Array(scaleRots), 3));
+    geo.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(colors), 3));
+    geo.instanceCount = offsets.length / 3;
+    const mat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: MAP3D_PROP_VERT,
+      fragmentShader: MAP3D_PROP_FRAG,
+      uniforms: Object.assign({}, this.sharedUniforms, { uIsFoliage: { value: 0.0 } }),
+      transparent: true,
+    });
+    this.portsMesh = new THREE.Mesh(geo, mat);
+    this.portsMesh.frustumCulled = false;
+    this.portsMesh.renderOrder = 3;
+    this.scene.add(this.portsMesh);
   }
 
   // ------------------------------------------------------------------ fast per-province state upload (<0.05 ms)
@@ -656,11 +784,12 @@ class Map3D {
       this.borderDistTex.needsUpdate = true;
     }
 
-    // Build/refresh 3D city skylines & road-vs-rail state when game year or capitals change.
+    // Build/refresh 3D city skylines, coastal ports & road-vs-rail state when game year or capitals change.
     const citySig = `${Math.floor((game.month || 0) / 12)}|${game.countries.map(c => c.alive ? c.capital : -1).join(',')}`;
     if (this._citySig !== citySig) {
       this._citySig = citySig;
       this.buildCitiesMesh(game);
+      this.buildPortsMesh(game);
       if (this._roadRailAttr && this._roadVertRanges) {
         const arr = this._roadRailAttr.array;
         const caps = new Set();
@@ -673,6 +802,16 @@ class Map3D {
         }
         this._roadRailAttr.needsUpdate = true;
       }
+    }
+
+    // Update seasonal atmosphere phase and subtle annual sun inclination shift.
+    if (this.sharedUniforms) {
+      const season = (((game.month || 0) % 12) + 12) % 12 / 12;
+      this.sharedUniforms.uSeason.value = season;
+      this.sharedUniforms.uSeasonAmp.value = this.seasonsEnabled ? 1 : 0;
+      const sRad = season * Math.PI * 2;
+      const amp = this.seasonsEnabled ? 1 : 0;
+      this.sunDir.set(-0.56 + Math.sin(sRad) * 0.08 * amp, 0.72 - Math.cos(sRad) * 0.11 * amp, -0.42 + Math.cos(sRad) * 0.10 * amp).normalize();
     }
 
     if (this.terrainMat) {
@@ -845,6 +984,7 @@ class Map3D {
       const showProps = paper < 0.64;
       if (this.forestsMesh) this.forestsMesh.visible = showProps;
       if (this.citiesMesh) this.citiesMesh.visible = showProps;
+      if (this.portsMesh) this.portsMesh.visible = showProps;
       if (this.roadsMesh) this.roadsMesh.visible = paper < 0.58;
 
       if (this.sharedUniforms) {

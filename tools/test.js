@@ -2101,6 +2101,58 @@ test('automatic research: the queue comes first, then the academy chooses; with 
   assert(r.len === r.max, 'the queue is short: ' + JSON.stringify(r));
 });
 
+test('war visuals, military summary, and seasons: fronts, arrows, pockets, counters, and read-only safety', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runWv } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'warvisuals.js'), 'utf8'), ctx, { filename: 'warvisuals.js' });
+  const r = runWv(`(() => {
+    const g = createGame('warviz1', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const p0 = g.countries[0];
+    const nbId = getNeighbors(g, 0)[0];
+    const war = declareWar(g, 0, nbId);
+    war.posture = war.posture || {};
+    war.posture[0] = 'offensive';
+    // Create an occupied province along the front.
+    const enemyProvs = g.world.provinces.filter(p => p.owner === nbId && p.id !== g.countries[nbId].capital);
+    if (enemyProvs.length) enemyProvs[0].occ = 0;
+    // Clear _seaSet to verify computeWarMapData never mutates game._seaSet.
+    delete g._seaSet;
+    const before = serializeGame(g);
+    const wdata = WarVisuals.computeWarMapData(g);
+    const ms = WarVisuals.militarySummary(g, p0);
+    const sJan = WarVisuals.warSeasonInfo({ month: 0, world: g.world, countries: g.countries, player: 0 }, 0);
+    const sJul = WarVisuals.warSeasonInfo({ month: 6, world: g.world, countries: g.countries, player: 0 }, 0);
+    const after = serializeGame(g);
+    const finiteFronts = wdata.fronts.every(f => f.points.every(pt => Number.isFinite(pt[0]) && Number.isFinite(pt[1])));
+    const finiteCounters = wdata.counters.every(ct => Number.isFinite(ct.x) && Number.isFinite(ct.y) && ct.army > 0);
+    const finiteArrows = wdata.arrows.every(a => Number.isFinite(a.fromX) && Number.isFinite(a.toX));
+    return {
+      sameState: before === after,
+      noSeaSetMut: g._seaSet === undefined,
+      fronts: wdata.fronts.length,
+      arrows: wdata.arrows.length,
+      clashes: wdata.clashes.length,
+      counters: wdata.counters.length,
+      finiteFronts,
+      finiteCounters,
+      finiteArrows,
+      generals: ms.generals.length,
+      hasCommander: ms.generals.some(x => x.isCommander),
+      supplyValid: ['supplied', 'tight', 'shortage'].includes(ms.supplyStatus),
+      msFronts: ms.fronts.length,
+      seasonsOpposite: sJan.name !== sJul.name,
+    };
+  })()`);
+  assert(r.sameState && r.noSeaSetMut, 'war visuals and military summary must be strictly read-only: ' + JSON.stringify(r));
+  assert(r.fronts > 0 && r.finiteFronts, 'active war should trace finite frontline polylines: ' + JSON.stringify(r));
+  assert(r.arrows > 0 && r.finiteArrows, 'offensive war should produce finite operational advance arrows: ' + JSON.stringify(r));
+  assert(r.clashes > 0 && r.counters >= 2 && r.finiteCounters, 'active war should produce clashes and army counters: ' + JSON.stringify(r));
+  assert(r.generals >= 1 && r.hasCommander && r.supplyValid && r.msFronts >= 1, 'military summary should include commander, supply, and active fronts: ' + JSON.stringify(r));
+  assert(r.seasonsOpposite, 'January and July should produce different seasons: ' + JSON.stringify(r));
+});
+
 test('the construction queue: orders wait for money in order, can be moved, cancelled and built where we choose', () => {
   const r = run(`(() => {
     const g = createGame('queue1', { size: 'small', countries: 8 }); setPlayer(g, 0);

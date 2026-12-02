@@ -1007,7 +1007,7 @@ The map moves to WebGL 2, which works in every current browser, including when t
   - **GPU per-province pipeline:** static world tiles (`uTileStatic`), smoothed heights/coasts/river-valleys/biomes (`uTileFields`) and a seamless procedural noise texture upload once per world; tile-space border distance (`uBorderDist`) updates only when ownership changes; each month, selection or map-mode switch uploads only a 32 KB `2048×4` per-province lookup table (`uProvTable`, all 15 modes switch in ~5–120 ms total). The 2D canvas painter defers its pixel buffer lazily until needed and remains one click away (`2D`, remembered) and as the automatic fallback without WebGL 2.
   - **Resolution-independent GLSL3 borders & dual-scale look:** exact two-octave domain-warped 4-tile voting runs per pixel in GLSL3 (`fwidth`-antialiased coastlines, national ink borders, player gold trim, selected highlight, internal province hairlines and crisp diagonal occupation/enemy hatching) and matches CPU picking (`sampleWarpProvince`). Zooming out smoothly transitions to an antique parchment atlas (pastel political interiors, rich watercolor inner border wash, graticules, double-neatline frame, engraved ocean/sea names, vintage steamship vignette and procedural compass rose); zooming in rises into sunlit sculpted 3D terrain (2-pass smoothed slopes and beveled coasts, procedural biomes with close-zoom micro-grain, alpine snowcaps, turquoise coastal shallows, animated ocean ripples/surf, translucent political glaze and crisp border ribbons). A compact `Auto` / `Map` / `Hill` toggle lets the player lock either style.
   - **Close-zoom 3D world density & smooth camera feel:** crisp tapered vector river ribbons (`riversMesh`) with downstream shimmer, zoom-revealed land road & railway networks (`roadsMesh`, upgrading to iron ties along industrial/capital corridors), single-draw-call instanced 3D woodland groves (`forestsMesh`) and miniature 3D city/capital clusters (`citiesMesh`) that rise smoothly as you zoom in; horizon-filling camera framing that opens centered on the player's homeland (`focusNation`), stable drag panning with zero terrain-height bobbing, smooth `WASD`/Arrow panning, and continuous opacity-faded serif typography across every zoom level (oceans, nations, mountain ranges, rivers, capitals, cities, provinces) plus animated dashed trade sea-lanes. Interface only: no simulation file changes.
-  - **Still to do here:** artist-painted terrain, paper and ocean textures if commissioned; tying roads, railways and ports to Milestone 4 per-province infrastructure; and war-on-the-map layers (army counters, front lines, plan arrows and battle markers for Milestone 5).
+  - **Still to do here:** artist-painted terrain, paper and ocean textures if commissioned; tying roads, railways and ports to Milestone 4 per-province infrastructure; and deep operational armies/supply for Milestone 5.
 
 **Engines:** no engine change is needed for a stylized 2D map plus ornate panels. If we ever want true 3D close-ups, Godot (or three.js in the browser) is the option. The simulation is already separate from rendering (it runs headless), so a later move would mean a port, not a rewrite. A desktop release can wrap the web game with Tauri or Electron.
 
@@ -1016,17 +1016,17 @@ The map moves to WebGL 2, which works in every current browser, including when t
 **The map**
 - **Natural features:**
   - ✅ *(visual pass)* crisp tapered vector river ribbons and named major rivers traced from the heightmap (`riversMesh`), plus lush green valley shading (*still to do:* river defensive lines in combat for Milestone 5)
-  - ✅ *(visual pass)* instanced 3D woodland groves (`forestsMesh`) over procedural forest, farmland, arid dryland, alpine rock and snow biomes in the WebGL 2 shader (*still to do:* artist-painted texture overlays if commissioned)
+  - ✅ *(visual pass)* instanced 3D woodland groves (`forestsMesh`) over procedural forest, farmland, arid dryland, alpine rock and snow biomes in the WebGL 2 shader, now with hemispheric seasonal lighting, winter snowline shifts, autumn foliage blush, and gentle drifting cloud shadows (`uSeason`, `uSeasonAmp`, toggleable) (*still to do:* artist-painted texture overlays if commissioned)
   - ✅ nicer beveled coastlines, coastal surf and turquoise shallow seas
-- **Cities on the map:** ✅ *(first pass)* instanced 3D miniature settlement and capital clusters scaled by urban population plus capital medallions and urban rings (*still to do:* richer architectural styles by culture/era and port docks).
+- **Cities on the map:** ✅ *(upgraded)* instanced 3D miniature settlement and capital clusters scaled by urban population with climate/regional roof palettes, industrial smokestacks in factory hubs, and coastal port piers & lighthouses (`portsMesh`), plus capital medallions and urban rings (*still to do:* era-specific landmarks for Milestone 6).
 - **Infrastructure drawn on the map:** ✅ *(visual pass)* zoom-revealed land road networks that upgrade to railways along industrial and capital corridors (*still to do:* tie roads, railways and ports to Milestone 4 per-province infrastructure and Milestone 5 supply routes).
 - **Trade made visible:** ✅ *(first pass)* animated dashed trade sea-lanes between partners in Trade mode (*still to do:* physical routes, blockaded routes and chokepoints with 4d / Milestone 5).
-- **War on the map** (with Milestone 5):
-  - army counters
-  - front lines drawn between the sides
-  - plan arrows
-  - battle markers
-  - encircled pockets highlighted
+- **War on the map** ✅ *(visual pass, `js/warvisuals.js`, `css/warvisuals.css`, toggleable with `⚔`)* — interface-only, strictly read-only across WebGL 2 3D and 2D maps, paired with an upgraded Military Command Screen (army & arms supply readiness, high-command general roster with portraits, tug-of-war front overviews, and map focus):
+  - ✅ clickable army counters clustered along active fronts with posture and mobilization badges
+  - ✅ front lines traced along exact contested province borders between warring sides
+  - ✅ curved operational plan / advance arrows along offensive fronts
+  - ✅ battle / clash medallions at recently fought and contested front sectors
+  - ✅ encircled / cut-off pockets highlighted with dashed warning rings (*still to do:* full army units and supply lines in Milestone 5)
 - **Detail that follows the zoom:**
   - ✅ nation names that curve along the shape of the country
   - ✅ zoom-layered geography: named oceans, seas, mountain ranges, rivers, capitals, cities and province names with smooth opacity fades
