@@ -230,7 +230,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/campaign.js` | The First Republic campaign: setup, story steps, endings |
 | `js/capitalview.js` | Read-only capital & debt flow view helpers (real-deflated foreign bonds + external loans, net creditor/debtor positions) |
 | `js/render.js` | Map mode color tables, zoom-layered curved label overlay (oceans, nations, mountain ranges, rivers, compass rose, ship vignette, cities, provinces, event pulses) and 2D flat fallback renderer |
-| `js/map3d-shaders.js`, `js/map3d.js` | WebGL 2 GLSL3 cartographic paper-atlas and 3D physical-relief map engine (Three.js r158), vector rivers, roads/railways, instanced 3D forests & cities, sharp shader borders and picking |
+| `js/map3d-shaders.js`, `js/map3d-models.js`, `js/map3d.js` | WebGL 2 GLSL3 physical war-room tabletop, antique paper-atlas and 3D relief map engine (Three.js r158), carved 3D rivers & bridges, raised ballast railways, moving steam trains & ocean steamships, multi-species 3D forests, Victorian cities/harbors, sharp shader borders and picking |
 | `js/ui.js`, `js/ui-views.js`, `js/ui-dialogs.js` | Interface core and map interaction, tab views, dialogs |
 | `js/saves.js` | Save slots in IndexedDB, autosave, JSON save-file export and validated import |
 | `js/settings.js` | Interface scale, colorblind-friendly palette, high-contrast mode and reduced motion preferences |

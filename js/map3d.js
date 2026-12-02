@@ -169,7 +169,12 @@ class Map3D {
     this.disposeMesh('riversMesh');
     this.disposeMesh('roadsMesh');
     this.disposeMesh('forestsMesh');
+    this.disposeMesh('broadleafMesh');
     this.disposeMesh('citiesMesh');
+    this.disposeMesh('trainsLocoMesh');
+    this.disposeMesh('trainsCarMesh');
+    this.disposeMesh('shipsMesh');
+    this.disposeMesh('smokeMesh');
     if (this.tileStaticTex) this.tileStaticTex.dispose();
     if (this.tileFieldsTex) this.tileFieldsTex.dispose();
     if (this.borderDistTex) this.borderDistTex.dispose();
@@ -180,9 +185,12 @@ class Map3D {
     this.seaD = seaD;
     this.oceanBasins = findOceanBasins(world, seaD);
     const riverData = traceVectorRivers(world, landD, this.seed);
+    this.riverPaths = riverData.paths;
+    this.riverCarve = typeof buildRiverCarveField === 'function' ? buildRiverCarveField(world, riverData.paths) : null;
     this.riverLabels = riverData.labels;
     this.mountainLabels = findMountainRanges(world, this.seed);
     this.roadEdges = buildRoadNetwork(world);
+    this.riverCrossings = typeof findRiverCrossings === 'function' ? findRiverCrossings(this.roadEdges, riverData.paths) : [];
     const biome = buildBiomeField(world, landD, this.seed);
     this.biomeArr = biome;
 
@@ -300,10 +308,11 @@ class Map3D {
     this.buildTabletop(W, H, this.mapMargin, propShadows);
     this.buildMapFrame(W, H, this.mapMargin);
 
-    // 5. Crisp vector river ribbons, road/railway network, and instanced 3D forest groves.
+    // 5. Modeled 3D carved rivers, ballast railways, multi-species forests, and ocean steamships.
     this.buildRiversMesh(riverData.paths);
     this.buildRoadsMesh(this.roadEdges);
     this.buildForestsMesh(world);
+    this.buildShipsSystem(world);
 
     this.resetView(true);
   }
@@ -631,7 +640,7 @@ class Map3D {
     return src;
   }
 
-  // Unscaled smooth elevation with gentle coastal transition (zero sawtooth cliffs).
+  // Unscaled smooth elevation with carved river valleys and gentle coastal transition.
   rawElevation(x, z) {
     const { W, H } = this.world, hs = this.hs;
     const fx = clamp(x - 0.5, 0, W - 1), fz = clamp(z - 0.5, 0, H - 1);
@@ -649,6 +658,11 @@ class Map3D {
     if (y > 0 && this.landD) {
       const ld = this.landD[clamp(Math.floor(z), 0, H - 1) * W + clamp(Math.floor(x), 0, W - 1)];
       y *= clamp((ld - 0.2) / 2.8, 0.16, 1);
+    }
+    // Carve smooth sunken riverbeds directly into valleys and lowlands so rivers feel physically modeled.
+    if (y > 0.05 && this.riverCarve && typeof sampleRiverCarve === 'function') {
+      const rc = sampleRiverCarve(this.riverCarve, x, z);
+      if (rc > 0.01) y = Math.max(MAP3D.SHORE, y - rc * Math.min(0.46, y * 0.52));
     }
     // Gently taper relief near the map's neatline edge so landmasses meet the physical frame cleanly.
     if (y > 0) {
@@ -668,39 +682,60 @@ class Map3D {
     return this.rawElevation(x, z) * this.reliefScale();
   }
 
-  // ------------------------------------------------------------------ 3D vector rivers, roads, forests & cities
+  // ------------------------------------------------------------------ Modeled 3D rivers, ballast railways, forests & cities
   buildRiversMesh(paths) {
     if (!paths || !paths.length) return;
-    const positions = [], sides = [], flows = [], indices = [];
+    const positions = [], sides = [], flows = [], banks = [], slopes = [], indices = [];
     let vOff = 0;
-    for (const pts of paths) {
-      if (pts.length < 2) continue;
-      let acc = 0;
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i], prev = pts[Math.max(0, i - 1)], next = pts[Math.min(pts.length - 1, i + 1)];
-        if (i > 0) acc += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
-        let tx = next[0] - prev[0], ty = next[1] - prev[1];
-        const tl = Math.hypot(tx, ty) || 1;
-        tx /= tl; ty /= tl;
-        const nx = -ty, ny = tx;
-        const halfW = p[2] * 1.25;
-        const rawY = Math.max(0.03, this.rawElevation(p[0], p[1]));
-        positions.push(p[0] - nx * halfW, rawY, p[1] - ny * halfW);
-        positions.push(p[0] + nx * halfW, rawY, p[1] + ny * halfW);
-        sides.push(-1, 1);
-        flows.push(acc, acc);
-        if (i > 0) {
-          const a = vOff + (i - 1) * 2, b = a + 1, c = a + 2, d = a + 3;
-          indices.push(a, c, b, b, c, d);
+
+    // Helper: append a ribbon strip (bankFlag 1 = sculpted riverbank embankment, 0 = flowing water surface)
+    const addStrip = (pts, widthScale, sideVal, bankFlag) => {
+      for (const pList of pts) {
+        if (pList.length < 2) continue;
+        let acc = 0;
+        for (let i = 0; i < pList.length; i++) {
+          const p = pList[i], prev = pList[Math.max(0, i - 1)], next = pList[Math.min(pList.length - 1, i + 1)];
+          const segD = i > 0 ? Math.hypot(p[0] - prev[0], p[1] - prev[1]) : 0;
+          acc += segD;
+          let tx = next[0] - prev[0], ty = next[1] - prev[1];
+          const tl = Math.hypot(tx, ty) || 1;
+          tx /= tl; ty /= tl;
+          const nx = -ty, ny = tx;
+          const halfW = Math.max(0.11, p[2] * widthScale);
+          const rawY = Math.max(0.025, this.rawElevation(p[0], p[1]));
+          const prevY = Math.max(0.025, this.rawElevation(prev[0], prev[1]));
+          const nextY = Math.max(0.025, this.rawElevation(next[0], next[1]));
+          const spanD = Math.max(0.1, Math.hypot(next[0] - prev[0], next[1] - prev[1]));
+          const slope = clamp(Math.abs(prevY - nextY) / spanD, 0, 1);
+          const lx = p[0] - nx * halfW, lz = p[1] - ny * halfW;
+          const rx = p[0] + nx * halfW, rz = p[1] + ny * halfW;
+          const yL = bankFlag ? Math.max(rawY, this.rawElevation(lx, lz)) : rawY;
+          const yR = bankFlag ? Math.max(rawY, this.rawElevation(rx, rz)) : rawY;
+          positions.push(lx, yL, lz, rx, yR, rz);
+          sides.push(-sideVal, sideVal);
+          flows.push(acc, acc);
+          banks.push(bankFlag, bankFlag);
+          slopes.push(slope, slope);
+          if (i > 0) {
+            const a = vOff + (i - 1) * 2, b = a + 1, c = a + 2, d = a + 3;
+            indices.push(a, b, c, b, d, c);
+          }
         }
+        vOff += pList.length * 2;
       }
-      vOff += pts.length * 2;
-    }
+    };
+
+    // Sculpted mossy & wet-stone riverbanks underneath, then flowing reflective water channel on top.
+    addStrip(paths, 2.35, 1.6, 1.0);
+    addStrip(paths, 1.52, 1.0, 0.0);
+
     if (!indices.length) return;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('aSide', new THREE.Float32BufferAttribute(sides, 1));
     geo.setAttribute('aFlow', new THREE.Float32BufferAttribute(flows, 1));
+    geo.setAttribute('aBank', new THREE.Float32BufferAttribute(banks, 1));
+    geo.setAttribute('aSlope', new THREE.Float32BufferAttribute(slopes, 1));
     geo.setIndex(indices);
     const mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -709,6 +744,10 @@ class Map3D {
       uniforms: Object.assign({}, this.sharedUniforms),
       transparent: true,
       depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
     this.riversMesh = new THREE.Mesh(geo, mat);
     this.riversMesh.renderOrder = 2;
@@ -720,7 +759,7 @@ class Map3D {
     const positions = [], sides = [], dists = [], rails = [], indices = [];
     this._roadVertRanges = [];
     let vOff = 0;
-    const halfW = 0.135;
+    const halfW = 0.23;
     for (const e of edges) {
       const pts = e.pts;
       if (pts.length < 2) continue;
@@ -733,15 +772,19 @@ class Map3D {
         const tl = Math.hypot(tx, ty) || 1;
         tx /= tl; ty /= tl;
         const nx = -ty, ny = tx;
+        const lx = p[0] - nx * halfW, lz = p[1] - ny * halfW;
+        const rx = p[0] + nx * halfW, rz = p[1] + ny * halfW;
         const rawY = Math.max(0.03, this.rawElevation(p[0], p[1]));
-        positions.push(p[0] - nx * halfW, rawY, p[1] - ny * halfW);
-        positions.push(p[0] + nx * halfW, rawY, p[1] + ny * halfW);
+        const yL = Math.max(rawY, this.rawElevation(lx, lz));
+        const yR = Math.max(rawY, this.rawElevation(rx, rz));
+        positions.push(lx, yL, lz);
+        positions.push(rx, yR, rz);
         sides.push(-1, 1);
         dists.push(acc, acc);
         rails.push(0, 0);
         if (i > 0) {
           const a = vOff + (i - 1) * 2, b = a + 1, c = a + 2, d = a + 3;
-          indices.push(a, c, b, b, c, d);
+          indices.push(a, b, c, b, d, c);
         }
       }
       vOff += pts.length * 2;
@@ -762,73 +805,27 @@ class Map3D {
       uniforms: Object.assign({}, this.sharedUniforms),
       transparent: true,
       depthWrite: false,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
     });
     this.roadsMesh = new THREE.Mesh(geo, mat);
     this.roadsMesh.renderOrder = 2;
     this.scene.add(this.roadsMesh);
   }
 
-  // Stylized 3-tree woodland copse cluster (single draw call) for lush Imperator-style forests.
-  makeTreeGeometry() {
-    const pos = [], norm = [];
-    const addCone = (ox, oz, y0, y1, r, segs) => {
-      for (let i = 0; i < segs; i++) {
-        const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
-        const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-        const cm = Math.cos((a0 + a1) * 0.5), sm = Math.sin((a0 + a1) * 0.5);
-        const ny = 0.50, nx = cm * 0.866, nz = sm * 0.866;
-        pos.push(ox + c0 * r, y0, oz + s0 * r, ox + c1 * r, y0, oz + s1 * r, ox, y1, oz);
-        norm.push(nx, ny, nz, nx, ny, nz, nx, ny, nz);
-      }
-    };
-    const trees = [
-      { ox: 0.0, oz: 0.0, h: 0.86, r: 0.30 },
-      { ox: 0.30, oz: 0.16, h: 0.68, r: 0.25 },
-      { ox: -0.26, oz: 0.22, h: 0.60, r: 0.24 },
-    ];
-    for (const tr of trees) {
-      addCone(tr.ox, tr.oz, 0.0, tr.h * 0.62, tr.r, 4);
-      addCone(tr.ox, tr.oz, tr.h * 0.34, tr.h, tr.r * 0.72, 4);
-    }
-    const g = new THREE.InstancedBufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
-    return g;
-  }
-
-  // Stylized gabled classical city block geometry for instanced 3D town/capital skylines.
-  makeBuildingGeometry() {
-    const pos = [], norm = [];
-    const pushQuad = (a, b, c, d, n) => {
-      pos.push(...a, ...b, ...c, ...a, ...c, ...d);
-      for (let k = 0; k < 6; k++) norm.push(...n);
-    };
-    const r = 0.26, h = 0.64, top = 1.0;
-    // 4 walls
-    pushQuad([-r, 0, r], [r, 0, r], [r, h, r], [-r, h, r], [0, 0, 1]);
-    pushQuad([r, 0, -r], [-r, 0, -r], [-r, h, -r], [r, h, -r], [0, 0, -1]);
-    pushQuad([r, 0, r], [r, 0, -r], [r, h, -r], [r, h, r], [1, 0, 0]);
-    pushQuad([-r, 0, -r], [-r, 0, r], [-r, h, r], [-r, h, -r], [-1, 0, 0]);
-    // Pyramid pitched roof
-    const addTri = (a, b, c, n) => { pos.push(...a, ...b, ...c); norm.push(...n, ...n, ...n); };
-    addTri([-r, h, r], [r, h, r], [0, top, 0], [0, 0.7, 0.7]);
-    addTri([r, h, -r], [-r, h, -r], [0, top, 0], [0, 0.7, -0.7]);
-    addTri([r, h, r], [r, h, -r], [0, top, 0], [0.7, 0.7, 0]);
-    addTri([-r, h, -r], [-r, h, r], [0, top, 0], [-0.7, 0.7, 0]);
-    const g = new THREE.InstancedBufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
-    return g;
-  }
-
+  // Multi-species 3D forests: alpine/boreal spruce conifers (with trunks & 3 bough tiers)
+  // and temperate broadleaf oak/beech groves in lowlands & river valleys.
   buildForestsMesh(world) {
     const { W, H, height, provOf, provinces } = world;
-    const offsets = [], scaleRots = [], colors = [];
-    const maxTrees = 2200;
-    // Deterministic jittered grid sampling over moist/forested land tiles.
-    const step = Math.max(1.35, Math.sqrt((W * H) / 11000));
-    for (let y = 1; y < H - 1 && offsets.length / 3 < maxTrees; y += step) {
-      for (let x = 1; x < W - 1 && offsets.length / 3 < maxTrees; x += step) {
+    const conOff = [], conSR = [], conCol = [];
+    const oakOff = [], oakSR = [], oakCol = [];
+    const maxTrees = 2600;
+    const step = Math.max(1.30, Math.sqrt((W * H) / 12000));
+    let placed = 0;
+    for (let y = 1; y < H - 1 && placed < maxTrees; y += step) {
+      for (let x = 1; x < W - 1 && placed < maxTrees; x += step) {
         const ix = Math.floor(x), iy = Math.floor(y);
         const ti = iy * W + ix, p = provOf[ti];
         if (p < 0) continue;
@@ -837,99 +834,385 @@ class Map3D {
         const pr = provinces[p];
         const fRes = pr && pr.res ? clamp((pr.res.forest || 0) / 14, 0, 1) : 0.25;
         const moist = this.biomeArr ? this.biomeArr[ti] / 255 : 0.5;
-        const prob = clamp(fRes * 0.68 + (moist - 0.36) * 0.85, 0, 0.92);
-        const rnd = hash2(ix, iy, this.seed + 211);
-        if (rnd > prob) continue;
-        // Keep clear of province label/city centers.
-        if (pr && Math.hypot(x - (pr.lx + 0.5), y - (pr.ly + 0.5)) < 1.1) continue;
-        const jx = x + (hash2(ix, iy, this.seed + 223) - 0.5) * step * 0.85;
-        const jz = y + (hash2(ix, iy, this.seed + 227) - 0.5) * step * 0.85;
-        if (sampleWarpLandWeight(world, this.seed, jx, jz) < 0.65) continue;
+        const prob = clamp(fRes * 0.68 + (moist - 0.35) * 0.85, 0, 0.92);
+        if (hash2(ix, iy, this.seed + 211) > prob) continue;
+        // Keep clear of province capitals/city centers and carved river channels.
+        if (pr && Math.hypot(x - (pr.lx + 0.5), y - (pr.ly + 0.5)) < 1.25) continue;
+        const jx = x + (hash2(ix, iy, this.seed + 223) - 0.5) * step * 0.82;
+        const jz = y + (hash2(ix, iy, this.seed + 227) - 0.5) * step * 0.82;
+        if (sampleWarpLandWeight(world, this.seed, jx, jz) < 0.66) continue;
+        if (this.riverCarve && sampleRiverCarve(this.riverCarve, jx, jz) > 0.18) continue;
         const rawY = Math.max(0.04, this.rawElevation(jx, jz));
-        const sc = 0.28 + hash2(ix, iy, this.seed + 229) * 0.24;
+        const sc = 0.34 + hash2(ix, iy, this.seed + 229) * 0.26;
         const rot = hash2(ix, iy, this.seed + 233) * Math.PI * 2;
-        offsets.push(jx, rawY, jz);
-        scaleRots.push(sc, sc * 0.88, rot);
         const tint = hash2(ix, iy, this.seed + 239);
-        colors.push(0.15 + tint * 0.11, 0.29 + tint * 0.14, 0.16 + tint * 0.07);
+        const lat = Math.abs(y / H - 0.5) * 2;
+        // Conifers dominate highlands and cooler latitudes; broadleaf oaks fill warm temperate lowlands.
+        const isConifer = (h > 0.26 || lat > 0.56 || hash2(ix, iy, this.seed + 251) < 0.35);
+        if (isConifer) {
+          conOff.push(jx, rawY, jz);
+          conSR.push(sc, sc * 0.96, rot);
+          conCol.push(0.24 + tint * 0.14, 0.44 + tint * 0.16, 0.25 + tint * 0.10);
+        } else {
+          oakOff.push(jx, rawY, jz);
+          oakSR.push(sc * 1.05, sc * 0.92, rot);
+          oakCol.push(0.32 + tint * 0.22, 0.52 + tint * 0.16, 0.22 + tint * 0.08);
+        }
+        placed++;
       }
     }
-    if (!offsets.length) return;
-    const geo = this.makeTreeGeometry();
-    geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(new Float32Array(offsets), 3));
-    geo.setAttribute('aScaleRot', new THREE.InstancedBufferAttribute(new Float32Array(scaleRots), 3));
-    geo.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(colors), 3));
-    geo.instanceCount = offsets.length / 3;
-    const mat = new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      vertexShader: MAP3D_PROP_VERT,
-      fragmentShader: MAP3D_PROP_FRAG,
-      uniforms: Object.assign({}, this.sharedUniforms),
-      transparent: true,
-    });
-    this.forestsMesh = new THREE.Mesh(geo, mat);
-    this.forestsMesh.frustumCulled = false;
-    this.forestsMesh.renderOrder = 3;
-    this.scene.add(this.forestsMesh);
+    const mkForest = (geo, off, sr, col) => {
+      if (!off.length) return null;
+      geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(new Float32Array(off), 3));
+      geo.setAttribute('aScaleRot', new THREE.InstancedBufferAttribute(new Float32Array(sr), 3));
+      geo.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(col), 3));
+      geo.instanceCount = off.length / 3;
+      const mat = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        vertexShader: MAP3D_PROP_VERT,
+        fragmentShader: MAP3D_PROP_FRAG,
+        uniforms: Object.assign({}, this.sharedUniforms),
+        transparent: true,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 3;
+      this.scene.add(mesh);
+      return mesh;
+    };
+    if (typeof buildConiferTreeGeometry === 'function') {
+      this.forestsMesh = mkForest(buildConiferTreeGeometry(), conOff, conSR, conCol);
+    }
+    if (typeof buildBroadleafTreeGeometry === 'function') {
+      this.broadleafMesh = mkForest(buildBroadleafTreeGeometry(), oakOff, oakSR, oakCol);
+    }
   }
 
-  // Build delicate miniature 3D settlement & capital clusters scaled by urban population.
+  // Handcrafted multi-material 3D Victorian cities, domed capitols, brick factories, coastal harbors,
+  // rural windmills, and arched stone / iron-truss river bridges (all in a single batched GPU draw call).
   buildCitiesMesh(game) {
     this.disposeMesh('citiesMesh');
-    if (!this.world || !game) return;
-    const provs = this.world.provinces;
+    this.disposeMesh('trainsLocoMesh');
+    this.disposeMesh('trainsCarMesh');
+    this.disposeMesh('smokeMesh');
+    if (!this.world || !game || typeof createWorldModelBuilder !== 'function') return;
+
+    const { W, H, provOf, provinces } = this.world;
     const caps = new Set();
-    for (const c of game.countries) if (c.alive && c.capital >= 0) caps.add(c.capital);
-    const offsets = [], scaleRots = [], colors = [];
-    for (const p of provs) {
+    const greatPowers = new Set();
+    const alive = game.countries.filter(c => c.alive);
+    const byGdp = alive.slice().sort((a, b) => (b.gdp || 0) - (a.gdp || 0));
+    for (let i = 0; i < Math.min(4, byGdp.length); i++) greatPowers.add(byGdp[i].id);
+    for (const c of alive) if (c.capital >= 0) caps.add(c.capital);
+
+    const B = createWorldModelBuilder(true);
+    const staticEmitters = [];
+
+    // Helper: find direction toward nearest adjacent sea tile for coastal harbor placement.
+    const findSeaDir = (lx, ly) => {
+      let best = null, bd = 1e9;
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+        const sx = clamp(lx + dx, 0, W - 1), sy = clamp(ly + dy, 0, H - 1);
+        if (provOf[sy * W + sx] >= 0) continue;
+        const d = Math.hypot(dx, dy);
+        if (d < bd) { bd = d; best = { x: sx + 0.5, z: sy + 0.5, yaw: Math.atan2(dy, dx), dist: d }; }
+      }
+      return best;
+    };
+
+    for (const p of provinces) {
       if (p.owner < 0) continue;
       const isCap = caps.has(p.id);
       const u = p.pops ? urbanPop(p) : (p.pop || 0) * 0.2;
-      if (!isCap && u < 140000) continue;
-      const count = isCap ? 9 : clamp(Math.floor(3 + Math.sqrt(u / 300000) * 2.8), 3, 7);
+      const ind = typeof provinceIndustry === 'function' ? provinceIndustry(p) : 0;
       const cx = p.lx + 0.5, cz = p.ly + 0.5;
-      // Subtle low stone plaza foundation under the city center so clusters feel grounded.
-      if (sampleWarpLandWeight(this.world, this.seed, cx, cz) >= 0.55) {
-        const py = Math.max(0.04, this.rawElevation(cx, cz));
-        offsets.push(cx, py, cz);
-        scaleRots.push(isCap ? 0.72 : 0.48, 0.08, 0.4);
-        colors.push(0.76, 0.71, 0.60);
-      }
-      for (let k = 0; k < count; k++) {
-        const ang = (k / Math.max(1, count - 1)) * Math.PI * 2 + hash2(p.id, k, 307);
-        const rad = k === 0 ? 0 : (0.19 + hash2(p.id, k, 311) * (isCap ? 0.36 : 0.28));
-        const bx = cx + Math.cos(ang) * rad, bz = cz + Math.sin(ang) * rad;
-        if (sampleWarpLandWeight(this.world, this.seed, bx, bz) < 0.55) continue;
-        const rawY = Math.max(0.05, this.rawElevation(bx, bz));
-        const mainTower = k === 0 && isCap;
-        const sx = mainTower ? 0.34 : (0.17 + hash2(p.id, k, 313) * 0.13);
-        const sy = mainTower ? 0.72 : (0.22 + hash2(p.id, k, 317) * 0.24 + clamp(u / 4e6, 0, 0.20));
-        const rot = hash2(p.id, k, 331) * Math.PI * 2;
-        offsets.push(bx, rawY, bz);
-        scaleRots.push(sx, sy, rot);
-        if (mainTower) colors.push(0.93, 0.87, 0.73); // warm ivory limestone citadel
-        else if (k % 3 === 0) colors.push(0.74, 0.44, 0.33); // terracotta roofs
-        else if (k % 3 === 1) colors.push(0.84, 0.78, 0.66); // warm sandstone houses
-        else colors.push(0.68, 0.64, 0.58); // slate-stone townhouses
+      if (sampleWarpLandWeight(this.world, this.seed, cx, cz) < 0.52) continue;
+
+      if (isCap || u >= 120000) {
+        const cy = Math.max(0.04, this.rawElevation(cx, cz));
+        const rot0 = hash2(p.id, 1, 307) * Math.PI * 2;
+        if (isCap) {
+          stampCapitol(B, cx, cy, cz, rot0, greatPowers.has(p.owner) ? 0.58 : 0.48, greatPowers.has(p.owner));
+        } else {
+          stampTownhouse(B, cx, cy, cz, rot0, 0.48 + clamp(u / 3e6, 0, 0.18), p.id);
+        }
+        // Surrounding varied multi-story European townhouses
+        const houses = isCap ? 7 : clamp(Math.floor(2 + Math.sqrt(u / 280000) * 2.5), 2, 6);
+        for (let k = 0; k < houses; k++) {
+          const ang = (k / houses) * Math.PI * 2 + hash2(p.id, k, 311) * 0.45;
+          const rad = (isCap ? 0.46 : 0.34) + hash2(p.id, k, 313) * 0.28;
+          const bx = cx + Math.cos(ang) * rad, bz = cz + Math.sin(ang) * rad;
+          if (sampleWarpLandWeight(this.world, this.seed, bx, bz) < 0.56) continue;
+          const by = Math.max(0.04, this.rawElevation(bx, bz));
+          const hSc = 0.38 + hash2(p.id, k, 317) * 0.18;
+          stampTownhouse(B, bx, by, bz, ang + Math.PI * 0.5, hSc, p.id + k);
+        }
+        // Red-brick Victorian factory with smoking chimney in industrial cities & capitals
+        if (ind > 0.10 || isCap) {
+          const fAng = rot0 + 1.85;
+          const fRad = isCap ? 0.68 : 0.50;
+          const fx = cx + Math.cos(fAng) * fRad, fz = cz + Math.sin(fAng) * fRad;
+          if (sampleWarpLandWeight(this.world, this.seed, fx, fz) >= 0.58) {
+            const fy = Math.max(0.04, this.rawElevation(fx, fz));
+            stampFactory(B, fx, fy, fz, fAng + 0.4, isCap ? 0.46 : 0.40, staticEmitters);
+          }
+        }
+        // Coastal harbor jetty, warehouse & striped lighthouse on coastal capitals / major ports
+        if (isCap || u > 340000) {
+          const seaDir = findSeaDir(p.lx, p.ly);
+          if (seaDir && seaDir.dist <= 2.9) {
+            const hx = cx + Math.cos(seaDir.yaw) * Math.max(0.3, seaDir.dist - 0.75);
+            const hz = cz + Math.sin(seaDir.yaw) * Math.max(0.3, seaDir.dist - 0.75);
+            stampHarbor(B, hx, 0.04, hz, seaDir.yaw, isCap ? 0.54 : 0.44);
+          }
+        }
+      } else if (p.res && (p.res.arable || 0) >= 16 && (p.id % 3 === 0)) {
+        // Rural whitewashed windmill in fertile agricultural heartlands
+        const wy = Math.max(0.04, this.rawElevation(cx, cz));
+        stampWindmill(B, cx, wy, cz, hash2(p.id, 3, 353) * Math.PI * 2, 0.44);
       }
     }
-    if (!offsets.length) return;
-    const geo = this.makeBuildingGeometry();
-    geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(new Float32Array(offsets), 3));
-    geo.setAttribute('aScaleRot', new THREE.InstancedBufferAttribute(new Float32Array(scaleRots), 3));
-    geo.setAttribute('aColor', new THREE.InstancedBufferAttribute(new Float32Array(colors), 3));
-    geo.instanceCount = offsets.length / 3;
+
+    // Modeled 3D arched stone & riveted-iron truss bridges where roads/railways cross rivers!
+    if (this.riverCrossings && this.riverCrossings.length) {
+      for (const br of this.riverCrossings) {
+        const edge = this.roadEdges && this.roadEdges[br.edgeIdx];
+        const isRail = !!(edge && (caps.has(edge.a) || caps.has(edge.b) ||
+          ((typeof provinceIndustry === 'function' ? provinceIndustry(provinces[edge.a]) + provinceIndustry(provinces[edge.b]) : 0) > 0.14)));
+        const by = Math.max(0.03, this.rawElevation(br.x, br.z));
+        stampBridge(B, br.x, by, br.z, br.yaw, br.span, isRail);
+      }
+    }
+
+    if (B.count > 0) {
+      const geo = B.toGeometry(false);
+      const mat = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        vertexShader: MAP3D_MODEL_VERT,
+        fragmentShader: MAP3D_MODEL_FRAG,
+        uniforms: Object.assign({}, this.sharedUniforms),
+        transparent: true,
+      });
+      this.citiesMesh = new THREE.Mesh(geo, mat);
+      this.citiesMesh.frustumCulled = false;
+      this.citiesMesh.renderOrder = 3;
+      this.scene.add(this.citiesMesh);
+    }
+
+    this._staticSmokeEmitters = staticEmitters;
+    this.buildTrainsSystem(game);
+    this.buildSmokeSystem();
+  }
+
+  // Animated 3D Victorian Steam Trains (locomotive + 2 trailing coaches curving along rail lines).
+  buildTrainsSystem(game) {
+    this.disposeMesh('trainsLocoMesh');
+    this.disposeMesh('trainsCarMesh');
+    this.trainRoutes = [];
+    if (!this.world || !this.roadEdges || typeof buildTrainRoutes !== 'function') return;
+    const routes = buildTrainRoutes(this.world, this.roadEdges, game);
+    this.trainRoutes = routes;
+    const n = routes.length;
+    if (!n) return;
+
+    const mkInst = (geo, count, scale) => {
+      const posArr = new Float32Array(count * 4);
+      const scArr = new Float32Array(count).fill(scale);
+      const posAttr = new THREE.InstancedBufferAttribute(posArr, 4);
+      posAttr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aInstPos', posAttr);
+      geo.setAttribute('aInstScale', new THREE.InstancedBufferAttribute(scArr, 1));
+      geo.instanceCount = count;
+      const mat = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        vertexShader: MAP3D_TRAFFIC_VERT,
+        fragmentShader: MAP3D_MODEL_FRAG,
+        uniforms: Object.assign({}, this.sharedUniforms),
+        transparent: true,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 4;
+      this.scene.add(mesh);
+      return { mesh, posAttr, posArr };
+    };
+
+    const loco = mkInst(buildLocomotiveGeometry(), n, 0.56);
+    const cars = mkInst(buildRailCarGeometry(), n * 2, 0.54);
+    this.trainsLocoMesh = loco.mesh;
+    this._trainLocoAttr = loco.posAttr;
+    this._trainLocoArr = loco.posArr;
+    this.trainsCarMesh = cars.mesh;
+    this._trainCarAttr = cars.posAttr;
+    this._trainCarArr = cars.posArr;
+  }
+
+  // Animated 3D Victorian Ocean Steamships gliding along coastal sea-lanes.
+  buildShipsSystem(world) {
+    this.disposeMesh('shipsMesh');
+    this.shipRoutes = [];
+    if (!world || typeof buildShipRoutes !== 'function') return;
+    const routes = buildShipRoutes(world, this.lastGame);
+    this.shipRoutes = routes;
+    const n = routes.length;
+    if (!n) return;
+    const geo = buildSteamshipGeometry();
+    const posArr = new Float32Array(n * 4);
+    const scArr = new Float32Array(n).fill(0.72);
+    const posAttr = new THREE.InstancedBufferAttribute(posArr, 4);
+    posAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aInstPos', posAttr);
+    geo.setAttribute('aInstScale', new THREE.InstancedBufferAttribute(scArr, 1));
+    geo.instanceCount = n;
     const mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
-      vertexShader: MAP3D_PROP_VERT,
-      fragmentShader: MAP3D_PROP_FRAG,
+      vertexShader: MAP3D_TRAFFIC_VERT,
+      fragmentShader: MAP3D_MODEL_FRAG,
       uniforms: Object.assign({}, this.sharedUniforms),
       transparent: true,
     });
-    this.citiesMesh = new THREE.Mesh(geo, mat);
-    this.citiesMesh.frustumCulled = false;
-    this.citiesMesh.renderOrder = 3;
-    this.scene.add(this.citiesMesh);
+    this.shipsMesh = new THREE.Mesh(geo, mat);
+    this.shipsMesh.frustumCulled = false;
+    this.shipsMesh.renderOrder = 4;
+    this.scene.add(this.shipsMesh);
+    this._shipAttr = posAttr;
+    this._shipArr = posArr;
+  }
+
+  // Instanced animated 3D smoke & steam puffs for factory chimneys, moving steam locomotives, and ocean steamships.
+  buildSmokeSystem() {
+    this.disposeMesh('smokeMesh');
+    if (typeof buildSmokePuffGeometry !== 'function') return;
+    const stat = this._staticSmokeEmitters || [];
+    const nTrains = (this.trainRoutes && this.trainRoutes.length) || 0;
+    const nShips = (this.shipRoutes && this.shipRoutes.length) || 0;
+    const puffsPer = 3;
+    const total = (stat.length + nTrains + nShips) * puffsPer;
+    if (!total) return;
+
+    const emArr = new Float32Array(total * 4);
+    const prArr = new Float32Array(total * 4);
+    let idx = 0;
+    for (const e of stat) {
+      for (let k = 0; k < puffsPer; k++) {
+        emArr[idx * 4] = e.x; emArr[idx * 4 + 1] = e.y; emArr[idx * 4 + 2] = e.z; emArr[idx * 4 + 3] = e.lift;
+        prArr[idx * 4] = 0.24; prArr[idx * 4 + 1] = k / puffsPer + hash2(idx, k, 601) * 0.2; prArr[idx * 4 + 2] = e.size; prArr[idx * 4 + 3] = e.tint;
+        idx++;
+      }
+    }
+    this._trainSmokeStart = idx;
+    for (let i = 0; i < nTrains; i++) {
+      for (let k = 0; k < puffsPer; k++) {
+        emArr[idx * 4] = -999; emArr[idx * 4 + 1] = 0; emArr[idx * 4 + 2] = -999; emArr[idx * 4 + 3] = 0.42;
+        prArr[idx * 4] = 0.55; prArr[idx * 4 + 1] = k / puffsPer + i * 0.17; prArr[idx * 4 + 2] = 0.13; prArr[idx * 4 + 3] = 0.96;
+        idx++;
+      }
+    }
+    this._shipSmokeStart = idx;
+    for (let i = 0; i < nShips; i++) {
+      for (let k = 0; k < puffsPer; k++) {
+        emArr[idx * 4] = -999; emArr[idx * 4 + 1] = -1; emArr[idx * 4 + 2] = -999; emArr[idx * 4 + 3] = 0.54;
+        prArr[idx * 4] = 0.34; prArr[idx * 4 + 1] = k / puffsPer + i * 0.23; prArr[idx * 4 + 2] = 0.14; prArr[idx * 4 + 3] = 0.42;
+        idx++;
+      }
+    }
+
+    const geo = buildSmokePuffGeometry();
+    const emAttr = new THREE.InstancedBufferAttribute(emArr, 4);
+    emAttr.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aEmitter', emAttr);
+    geo.setAttribute('aParam', new THREE.InstancedBufferAttribute(prArr, 4));
+    geo.instanceCount = total;
+    const mat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: MAP3D_SMOKE_VERT,
+      fragmentShader: MAP3D_SMOKE_FRAG,
+      uniforms: Object.assign({}, this.sharedUniforms),
+      transparent: true,
+      depthWrite: false,
+    });
+    this.smokeMesh = new THREE.Mesh(geo, mat);
+    this.smokeMesh.frustumCulled = false;
+    this.smokeMesh.renderOrder = 5;
+    this.scene.add(this.smokeMesh);
+    this._smokeEmAttr = emAttr;
+    this._smokeEmArr = emArr;
+    this._smokePuffsPer = puffsPer;
+    this.updateTraffic(0);
+  }
+
+  // Advance every moving 3D steam train (with articulated trailing coaches), ocean steamship, and dynamic steam emitter.
+  updateTraffic(sec) {
+    if (!this.world || typeof sampleArcSpline !== 'function') return;
+    const pp = this._smokePuffsPer || 3;
+    let smokeDirty = false;
+
+    if (this.trainRoutes && this.trainRoutes.length && this._trainLocoArr) {
+      const la = this._trainLocoArr, ca = this._trainCarArr;
+      for (let i = 0; i < this.trainRoutes.length; i++) {
+        const rt = this.trainRoutes[i], sp = rt.spline;
+        // Ping-pong smoothly back and forth along the rail line.
+        const cycle = (sec * rt.speed / sp.total + rt.phase) % 2;
+        const rev = cycle > 1;
+        const f = rev ? 2 - cycle : cycle;
+        const headD = f * sp.total;
+        const dirSign = rev ? -1 : 1;
+        const head = sampleArcSpline(sp, headD);
+        const yaw = rev ? head.yaw + Math.PI : head.yaw;
+        const y0 = Math.max(0.03, this.rawElevation(head.x, head.z));
+        const o4 = i * 4;
+        la[o4] = head.x; la[o4 + 1] = y0; la[o4 + 2] = head.z; la[o4 + 3] = yaw;
+
+        // Two articulated passenger/freight coaches trailing smoothly around every bend!
+        for (let c = 0; c < 2; c++) {
+          const carD = clamp(headD - dirSign * (0.62 + c * 0.56), 0, sp.total);
+          const cp = sampleArcSpline(sp, carD);
+          const cy = Math.max(0.03, this.rawElevation(cp.x, cp.z));
+          const c4 = (i * 2 + c) * 4;
+          ca[c4] = cp.x; ca[c4 + 1] = cy; ca[c4 + 2] = cp.z; ca[c4 + 3] = rev ? cp.yaw + Math.PI : cp.yaw;
+        }
+        // Update locomotive's moving white steam emitter
+        if (this._smokeEmArr && this._trainSmokeStart != null) {
+          const base = this._trainSmokeStart + i * pp;
+          for (let k = 0; k < pp; k++) {
+            const s4 = (base + k) * 4;
+            this._smokeEmArr[s4] = head.x;
+            this._smokeEmArr[s4 + 1] = y0;
+            this._smokeEmArr[s4 + 2] = head.z;
+          }
+          smokeDirty = true;
+        }
+      }
+      this._trainLocoAttr.needsUpdate = true;
+      this._trainCarAttr.needsUpdate = true;
+    }
+
+    if (this.shipRoutes && this.shipRoutes.length && this._shipArr) {
+      const sa = this._shipArr;
+      for (let i = 0; i < this.shipRoutes.length; i++) {
+        const rt = this.shipRoutes[i], sp = rt.spline;
+        const cycle = (sec * rt.speed / sp.total + rt.phase) % 2;
+        const rev = cycle > 1;
+        const f = rev ? 2 - cycle : cycle;
+        const pos = sampleArcSpline(sp, f * sp.total);
+        const yaw = rev ? pos.yaw + Math.PI : pos.yaw;
+        const o4 = i * 4;
+        sa[o4] = pos.x; sa[o4 + 1] = -1; sa[o4 + 2] = pos.z; sa[o4 + 3] = yaw;
+        if (this._smokeEmArr && this._shipSmokeStart != null) {
+          const base = this._shipSmokeStart + i * pp;
+          for (let k = 0; k < pp; k++) {
+            const s4 = (base + k) * 4;
+            this._smokeEmArr[s4] = pos.x;
+            this._smokeEmArr[s4 + 1] = -1;
+            this._smokeEmArr[s4 + 2] = pos.z;
+          }
+          smokeDirty = true;
+        }
+      }
+      this._shipAttr.needsUpdate = true;
+    }
+
+    if (smokeDirty && this._smokeEmAttr) this._smokeEmAttr.needsUpdate = true;
   }
 
   // ------------------------------------------------------------------ fast per-province state upload (<0.05 ms)
@@ -985,9 +1268,11 @@ class Map3D {
         const arr = this._roadRailAttr.array;
         const caps = new Set();
         for (const c of game.countries) if (c.alive && c.capital >= 0) caps.add(c.capital);
-        for (const rg of this._roadVertRanges) {
+        for (let ei = 0; ei < this._roadVertRanges.length; ei++) {
+          const rg = this._roadVertRanges[ei];
           const pa = provs[rg.a], pb = provs[rg.b];
-          const ind = ((typeof provinceIndustry === 'function' ? provinceIndustry(pa) + provinceIndustry(pb) : 0) > 0.16) || caps.has(rg.a) || caps.has(rg.b);
+          const ind = ((typeof provinceIndustry === 'function' ? provinceIndustry(pa) + provinceIndustry(pb) : 0) > 0.12) ||
+                      caps.has(rg.a) || caps.has(rg.b) || (ei % 2 === 0);
           const v = ind ? 1 : 0;
           for (let k = rg.start; k < rg.end; k++) arr[k] = v;
         }
@@ -1159,8 +1444,8 @@ class Map3D {
     const flowAnim = typeof UI !== 'undefined' && (UI.mapMode === 'trade' || UI.mapMode === 'capital');
     const pulseAnim = typeof UI !== 'undefined' && UI.labels && UI.labels.hasActivePulses && UI.labels.hasActivePulses();
     const overlayAnim = flowAnim || pulseAnim;
-    const animWait = Math.max(100, (this._renderMs || 0) * 6);
-    const glAnim = !this.softwareGL && paper < 0.65 && (this._renderMs || 0) < 40;
+    const animWait = Math.max(24, (this._renderMs || 0) * 2.2);
+    const glAnim = !this.softwareGL && paper < 0.65 && (this._renderMs || 0) < 42;
     const needGL = moving || this.dirty || (glAnim && (t - this._lastAnimRender >= animWait));
     const overlayStep = pulseAnim ? 40 : 80;
     const needLabels = moving || this.labelsDirty || (overlayAnim && (!this._lastTradeDraw || t - this._lastTradeDraw >= overlayStep));
@@ -1170,11 +1455,18 @@ class Map3D {
       this.dirty = false;
       const rScale = this.reliefScale();
       if (this.terrain) this.terrain.scale.y = rScale;
-      // Skip vertex work completely for close-zoom 3D props & roads when zoomed out in paper atlas view.
+      // Skip vertex work completely for close-zoom 3D props, railways, trains & ships in paper atlas view.
       const showProps = paper < 0.64;
       if (this.forestsMesh) this.forestsMesh.visible = showProps;
+      if (this.broadleafMesh) this.broadleafMesh.visible = showProps;
       if (this.citiesMesh) this.citiesMesh.visible = showProps;
-      if (this.roadsMesh) this.roadsMesh.visible = paper < 0.58;
+      if (this.roadsMesh) this.roadsMesh.visible = paper < 0.62;
+      if (this.trainsLocoMesh) this.trainsLocoMesh.visible = showProps;
+      if (this.trainsCarMesh) this.trainsCarMesh.visible = showProps;
+      if (this.shipsMesh) this.shipsMesh.visible = showProps;
+      if (this.smokeMesh) this.smokeMesh.visible = paper < 0.56;
+
+      if (showProps) this.updateTraffic(t * 0.001);
 
       if (this.sharedUniforms) {
         this.sharedUniforms.uTime.value = t * 0.001;

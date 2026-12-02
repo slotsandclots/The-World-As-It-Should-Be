@@ -1117,20 +1117,29 @@ void main() {
 }
 `;
 
-// ------------------------------------------------------------------ Crisp Vector River Ribbon Shaders
+// ------------------------------------------------------------------ Modeled 3D Carved River & Embankment Shaders
 const MAP3D_RIVER_VERT = /* glsl */ `
 uniform float uReliefScale;
-in float aSide;
-in float aFlow;
+in float aSide;  // -1..1 across water, +-1.6 on outer sculpted bank lip
+in float aFlow;  // cumulative downstream distance
+in float aBank;  // 0 = flowing water channel, 1 = sculpted mossy embankment
+in float aSlope; // local downhill slope for white-water rapids
 out float vSide;
 out float vFlow;
+out float vBank;
+out float vSlope;
 out vec2 vWorldXZ;
 out vec3 vWorldPos;
 
 void main() {
   vSide = aSide;
   vFlow = aFlow;
-  vec3 pos = vec3(position.x, max(0.02, position.y * uReliefScale) + 0.068, position.z);
+  vBank = aBank;
+  vSlope = aSlope;
+  // River water sits cleanly inside the carved valley floor; embankments frame both outer shoulders.
+  float yBase = max(0.015, position.y * uReliefScale);
+  float bankLift = aBank > 0.5 ? (0.036 + 0.018 * uReliefScale) : (0.056 + 0.026 * uReliefScale);
+  vec3 pos = vec3(position.x, yBase + bankLift, position.z);
   vWorldXZ = vec2(pos.x, pos.z);
   vec4 wp = modelMatrix * vec4(pos, 1.0);
   vWorldPos = wp.xyz;
@@ -1141,11 +1150,15 @@ void main() {
 const MAP3D_RIVER_FRAG = /* glsl */ `
 uniform float uPaperBlend;
 uniform float uTime;
+uniform vec3 uSunDir;
+uniform sampler2D uNoiseTex;
 uniform vec3 uFogColor;
 uniform vec2 uFogRange;
 
 in float vSide;
 in float vFlow;
+in float vBank;
+in float vSlope;
 in vec2 vWorldXZ;
 in vec3 vWorldPos;
 
@@ -1153,26 +1166,70 @@ out vec4 fragColor;
 
 void main() {
   float edge = abs(vSide);
-  float fw = max(fwidth(edge), 0.05);
-  float mask = 1.0 - smoothstep(0.75 - fw, 1.0, edge);
+  float paper = smoothstep(0.05, 0.92, uPaperBlend);
+  float camDist = length(cameraPosition - vWorldPos);
+
+  if (vBank > 0.5) {
+    // Sculpted lush & stony riverbanks along the channel (fades out cleanly in paper atlas mode).
+    float bankVis = 1.0 - smoothstep(0.15, 0.70, paper);
+    if (bankVis <= 0.02) discard;
+    float outerFade = 1.0 - smoothstep(1.18, 1.58, edge);
+    float wetBand = 1.0 - smoothstep(0.92, 1.18, edge);
+    float n = texture(uNoiseTex, vWorldXZ * 0.28).r;
+    vec3 grassBank = mix(vec3(0.24, 0.38, 0.20), vec3(0.34, 0.46, 0.25), n);
+    vec3 wetStone  = mix(vec3(0.26, 0.22, 0.17), vec3(0.42, 0.37, 0.29), n);
+    vec3 col = mix(grassBank, wetStone, wetBand * 0.82);
+    float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.32;
+    col = mix(col, uFogColor, clamp(fogF, 0.0, 0.45));
+    fragColor = vec4(col, outerFade * bankVis * 0.92);
+    return;
+  }
+
+  float fw = max(fwidth(edge), 0.04);
+  float mask = 1.0 - smoothstep(0.84 - fw, 1.0, edge);
   if (mask <= 0.01) discard;
 
-  // Center sheen & subtle downstream shimmer in 3D relief; engraved slate-blue ink in paper atlas.
-  float center = 1.0 - edge * edge;
-  float shimmer = 0.5 + 0.5 * sin(vFlow * 26.0 - uTime * 2.2);
-  vec3 physCol = mix(vec3(0.11, 0.34, 0.46), vec3(0.24, 0.56, 0.68), center * 0.72 + shimmer * 0.16);
-  vec3 paperCol = mix(vec3(0.44, 0.59, 0.66), vec3(0.54, 0.68, 0.74), center * 0.5);
-  vec3 col = mix(physCol, paperCol, uPaperBlend);
-  float alpha = mask * mix(0.90, 0.66, uPaperBlend);
+  // Flowing animated 3D water with downstream ripples, sun glints, Fresnel sky reflection & rapids foam.
+  float center = clamp(1.0 - edge * edge, 0.0, 1.0);
+  vec2 flowUv1 = vec2(vSide * 0.55, vFlow * 0.65 - uTime * 0.42);
+  vec2 flowUv2 = vec2(vSide * 1.10 + 0.3, vFlow * 1.35 - uTime * 0.75);
+  float r1 = texture(uNoiseTex, flowUv1).r;
+  float r2 = texture(uNoiseTex, flowUv2).a;
+  float r1x = texture(uNoiseTex, flowUv1 + vec2(0.03, 0.0)).r;
+  float r1z = texture(uNoiseTex, flowUv1 + vec2(0.0, 0.03)).r;
+  vec3 waterN = normalize(vec3((r1 - r1x) * 1.6, 1.0, (r1 - r1z) * 1.6));
+  vec3 V = normalize(cameraPosition - vWorldPos);
+  vec3 L = normalize(uSunDir);
+  vec3 H = normalize(L + V);
+  float fresnel = pow(1.0 - max(0.0, dot(waterN, V)), 3.0);
+  float spec = pow(max(0.0, dot(waterN, H)), 38.0) * 0.58;
 
-  float camDist = length(cameraPosition - vWorldPos);
-  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * mix(0.40, 0.14, uPaperBlend);
-  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.55));
-  fragColor = vec4(col, alpha);
+  vec3 deepWater = vec3(0.07, 0.25, 0.37);
+  vec3 midWater  = vec3(0.16, 0.44, 0.55);
+  vec3 physCol = mix(deepWater, midWater, center * 0.72 + (r1 * 0.5 + r2 * 0.5) * 0.25);
+  // Subtle dark bank contact AO at water's edge
+  physCol *= mix(0.68, 1.05, smoothstep(0.95, 0.45, edge));
+  physCol = mix(physCol, vec3(0.56, 0.74, 0.84), fresnel * 0.38);
+  physCol += vec3(1.0, 0.94, 0.80) * spec;
+
+  // White-water rapids on steep highland streams + fine edge ripple foam.
+  float rapidNoise = smoothstep(0.42, 0.82, r1 * 0.55 + r2 * 0.45);
+  float rapids = smoothstep(0.08, 0.28, vSlope) * rapidNoise * 0.65;
+  float bankFoam = smoothstep(0.70, 0.92, edge) * smoothstep(0.45, 0.85, r2) * 0.34;
+  physCol = mix(physCol, vec3(0.88, 0.94, 0.96), clamp(rapids + bankFoam, 0.0, 0.78));
+
+  // Antique engraved sepia-teal river line in parchment atlas view.
+  vec3 paperCol = mix(vec3(0.40, 0.49, 0.50), vec3(0.52, 0.60, 0.59), center * 0.55);
+  vec3 col = mix(physCol, paperCol, paper);
+  float alpha = mask * mix(0.96, 0.64, paper);
+
+  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * mix(0.32, 0.08, paper);
+  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.42));
+  fragColor = vec4(clamp(col, 0.0, 1.0), alpha);
 }
 `;
 
-// ------------------------------------------------------------------ Zoom-Revealed Road & Railway Shaders
+// ------------------------------------------------------------------ Raised Ballast Railway & Road Embankment Shaders
 const MAP3D_ROAD_VERT = /* glsl */ `
 uniform float uReliefScale;
 in float aSide;
@@ -1187,7 +1244,9 @@ void main() {
   vSide = aSide;
   vDist = aDist;
   vRail = aRail;
-  vec3 pos = vec3(position.x, max(0.02, position.y * uReliefScale) + 0.052, position.z);
+  // Subtle crowned embankment lift so rail beds sit visibly proud above meadow grass.
+  float crown = (1.0 - aSide * aSide) * mix(0.022, 0.052, aRail);
+  vec3 pos = vec3(position.x, max(0.02, position.y * uReliefScale) + 0.042 + crown, position.z);
   vec4 wp = modelMatrix * vec4(pos, 1.0);
   vWorldPos = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
@@ -1196,6 +1255,7 @@ void main() {
 
 const MAP3D_ROAD_FRAG = /* glsl */ `
 uniform float uPaperBlend;
+uniform vec3 uSunDir;
 uniform vec3 uFogColor;
 uniform vec2 uFogRange;
 
@@ -1208,43 +1268,49 @@ out vec4 fragColor;
 
 void main() {
   // Smoothly fade in as you zoom down into the 3D physical landscape.
-  float vis = smoothstep(0.56, 0.12, uPaperBlend);
+  float vis = smoothstep(0.62, 0.14, uPaperBlend);
   if (vis <= 0.01) discard;
   float edge = abs(vSide);
-  float fw = max(fwidth(edge), 0.08);
-  float mask = 1.0 - smoothstep(0.72 - fw, 1.0, edge);
+  float fw = max(fwidth(edge), 0.06);
+  float mask = 1.0 - smoothstep(0.82 - fw, 1.0, edge);
   if (mask <= 0.01) discard;
 
-  // Rural road: warm stone/ochre ribbon with dark verge; Railway: dark iron ties & twin rails.
-  vec3 roadCol = mix(vec3(0.40, 0.34, 0.25), vec3(0.76, 0.68, 0.54), 1.0 - smoothstep(0.2, 0.85, edge));
-  float tie = step(0.45, fract(vDist * 4.5));
-  float track = smoothstep(0.35, 0.55, edge) * (1.0 - smoothstep(0.65, 0.82, edge));
-  vec3 railCol = mix(vec3(0.22, 0.20, 0.19), vec3(0.58, 0.54, 0.48), max(tie * 0.48, track * 0.88));
+  // Rural macadam/cobblestone road: warm ochre crown with dark stone curb verges.
+  vec3 roadCol = mix(vec3(0.36, 0.30, 0.22), vec3(0.78, 0.70, 0.56), 1.0 - smoothstep(0.18, 0.82, edge));
+
+  // Victorian railway: crushed-granite ballast bed, dark timber crossties & gleaming twin steel rails.
+  float tieMask = step(0.44, fract(vDist * 7.2)) * (1.0 - smoothstep(0.54, 0.68, edge));
+  float railMask = (1.0 - smoothstep(0.04, 0.11, abs(edge - 0.36)));
+  vec3 ballast = mix(vec3(0.28, 0.25, 0.22), vec3(0.52, 0.48, 0.43), 1.0 - smoothstep(0.25, 0.90, edge));
+  vec3 railCol = mix(ballast, vec3(0.21, 0.15, 0.10), tieMask * 0.82);
+  railCol = mix(railCol, vec3(0.84, 0.82, 0.78), railMask * 0.94);
+
   vec3 col = mix(roadCol, railCol, vRail);
 
   float camDist = length(cameraPosition - vWorldPos);
-  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.40;
-  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.50));
-  fragColor = vec4(col, mask * vis * mix(0.74, 0.90, vRail));
+  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.32;
+  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.45));
+  fragColor = vec4(col, mask * vis * mix(0.82, 0.96, vRail));
 }
 `;
 
-// ------------------------------------------------------------------ Instanced 3D Forests & Cities Shaders
+// ------------------------------------------------------------------ Multi-Material Instanced 3D Forests Shaders
 const MAP3D_PROP_VERT = /* glsl */ `
 uniform float uReliefScale;
 uniform float uPaperBlend;
-in vec3 aOffset;   // x, rawY, z
-in vec3 aScaleRot; // sx, sy, rotY
-in vec3 aColor;
+in vec3 aPartColor; // per-vertex part color (brown trunk bark vs foliage base)
+in vec2 aPartMat;   // x = instance-tint strength (0 bark, 1 leaves), y = ambient occlusion
+in vec3 aOffset;    // x, rawY, z
+in vec3 aScaleRot;  // sx, sy, rotY
+in vec3 aColor;     // per-instance foliage tint
 out vec3 vNormalW;
 out vec3 vColor;
-out float vHeightF;
+out float vAO;
 out float vVis;
 out vec3 vWorldPos;
 
 void main() {
-  // Rise smoothly out of the map as paper atlas transitions into 3D physical relief.
-  float vis = smoothstep(0.62, 0.12, uPaperBlend);
+  float vis = smoothstep(0.64, 0.14, uPaperBlend);
   vVis = vis;
   float c = cos(aScaleRot.z), s = sin(aScaleRot.z);
   vec3 lp = vec3(position.x * aScaleRot.x, position.y * aScaleRot.y * vis, position.z * aScaleRot.x);
@@ -1254,8 +1320,8 @@ void main() {
   vWorldPos = wp;
   vec3 rn = vec3(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
   vNormalW = normalize(rn);
-  vColor = aColor;
-  vHeightF = clamp(position.y, 0.0, 1.0);
+  vColor = mix(aPartColor, aPartColor * aColor * 2.1, aPartMat.x);
+  vAO = aPartMat.y;
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
 `;
@@ -1267,7 +1333,7 @@ uniform vec2 uFogRange;
 
 in vec3 vNormalW;
 in vec3 vColor;
-in float vHeightF;
+in float vAO;
 in float vVis;
 in vec3 vWorldPos;
 
@@ -1278,15 +1344,161 @@ void main() {
   vec3 N = normalize(vNormalW);
   float ndl = max(0.0, dot(N, normalize(uSunDir)));
   float lit = ndl * 0.72 + 0.28;
-  // Subtle ambient occlusion at tree/building base, warmer sunlit tips/roofs.
-  float ao = 0.72 + 0.34 * vHeightF;
-  vec3 col = vColor * (vec3(1.12, 1.04, 0.92) * lit * 0.82 + vec3(0.40, 0.48, 0.58) * 0.42) * ao;
+  float ao = mix(0.62, 1.08, clamp(vAO, 0.0, 1.0));
+  vec3 col = vColor * (vec3(1.14, 1.05, 0.92) * lit * 0.84 + vec3(0.38, 0.46, 0.54) * 0.40) * ao;
   float camDist = length(cameraPosition - vWorldPos);
-  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.42;
-  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.52));
+  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.34;
+  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.45));
   fragColor = vec4(clamp(col, 0.0, 1.0), vVis);
 }
 `;
+
+// ------------------------------------------------------------------ Batched Multi-Material 3D Architecture & Landmarks
+const MAP3D_MODEL_VERT = /* glsl */ `
+uniform float uReliefScale;
+uniform float uPaperBlend;
+in vec3 aAnchor; // worldBase (x, rawGroundY, z)
+in vec3 aColor;  // per-part RGB (limestone, terracotta, brick, verdigris copper, iron, brass)
+in vec3 aMat;    // x = metalness, y = emissive (lit windows/beacons), z = vertical AO
+out vec3 vNormalW;
+out vec3 vColor;
+out vec3 vMat;
+out float vVis;
+out vec3 vWorldPos;
+
+void main() {
+  float vis = smoothstep(0.64, 0.14, uPaperBlend);
+  vVis = vis;
+  vec3 worldBase = vec3(aAnchor.x, max(0.02, aAnchor.y * uReliefScale), aAnchor.z);
+  vec3 wp = worldBase + vec3(position.x, position.y * vis, position.z);
+  vWorldPos = wp;
+  vNormalW = normalize(normal);
+  vColor = aColor;
+  vMat = aMat;
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}
+`;
+
+// ------------------------------------------------------------------ Dynamic Moving 3D Steam Trains & Ocean Steamships
+const MAP3D_TRAFFIC_VERT = /* glsl */ `
+uniform float uReliefScale;
+uniform float uPaperBlend;
+in vec3 aColor;
+in vec3 aMat;
+in vec4 aInstPos; // x, rawY, z, yaw
+in float aInstScale;
+out vec3 vNormalW;
+out vec3 vColor;
+out vec3 vMat;
+out float vVis;
+out vec3 vWorldPos;
+
+void main() {
+  float vis = smoothstep(0.62, 0.14, uPaperBlend);
+  vVis = vis;
+  float yaw = aInstPos.w;
+  float c = cos(yaw), s = sin(yaw);
+  float sc = aInstScale * vis;
+  vec3 lp = position * sc;
+  vec3 rp = vec3(lp.x * c - lp.z * s, lp.y, lp.x * s + lp.z * c);
+  float baseY = aInstPos.y >= 0.0 ? max(0.02, aInstPos.y * uReliefScale) + 0.065 : 0.015;
+  vec3 wp = vec3(aInstPos.x, baseY, aInstPos.z) + rp;
+  vWorldPos = wp;
+  vec3 rn = vec3(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
+  vNormalW = normalize(rn);
+  vColor = aColor;
+  vMat = aMat;
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}
+`;
+
+const MAP3D_MODEL_FRAG = /* glsl */ `
+uniform vec3 uSunDir;
+uniform vec3 uFogColor;
+uniform vec2 uFogRange;
+
+in vec3 vNormalW;
+in vec3 vColor;
+in vec3 vMat;
+in float vVis;
+in vec3 vWorldPos;
+
+out vec4 fragColor;
+
+void main() {
+  if (vVis <= 0.02) discard;
+  vec3 N = normalize(vNormalW);
+  vec3 L = normalize(uSunDir);
+  vec3 V = normalize(cameraPosition - vWorldPos);
+  vec3 H = normalize(L + V);
+
+  float metal = clamp(vMat.x, 0.0, 1.0);
+  float emis  = clamp(vMat.y, 0.0, 1.0);
+  float ao    = mix(0.58, 1.08, clamp(vMat.z, 0.0, 1.0));
+
+  float ndl = max(0.0, dot(N, L));
+  float wrap = ndl * 0.72 + 0.28;
+  vec3 amb = mix(vec3(0.32, 0.30, 0.26), vec3(0.46, 0.52, 0.58), N.y * 0.5 + 0.5);
+
+  vec3 diff = vColor * (vec3(1.16, 1.06, 0.92) * wrap * 0.86 + amb * 0.44);
+  float specPow = pow(max(0.0, dot(N, H)), mix(22.0, 56.0, metal));
+  vec3 specTint = mix(vec3(1.0, 0.95, 0.85), vColor * 1.25 + vec3(0.20, 0.16, 0.08), metal);
+  vec3 col = (diff + specTint * specPow * mix(0.12, 0.78, metal)) * ao;
+  // Warm glowing architectural windows, firebox glints & lighthouse lanterns.
+  col = mix(col, vColor * 1.35 + vec3(0.28, 0.18, 0.04), emis);
+
+  float camDist = length(cameraPosition - vWorldPos);
+  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.32;
+  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.45));
+  fragColor = vec4(clamp(col, 0.0, 1.0), vVis);
+}
+`;
+
+// ------------------------------------------------------------------ Animated 3D Steam & Chimney Smoke Puffs
+const MAP3D_SMOKE_VERT = /* glsl */ `
+uniform float uReliefScale;
+uniform float uPaperBlend;
+uniform float uTime;
+in vec4 aEmitter; // x, rawY, z, localLiftY
+in vec4 aParam;   // x = speed, y = phase, z = maxSize, w = smokeTint (0 dark factory, 1 white steam)
+out float vAlpha;
+out float vTint;
+out vec3 vNormalW;
+
+void main() {
+  float vis = smoothstep(0.56, 0.14, uPaperBlend);
+  float life = fract(uTime * aParam.x + aParam.y);
+  // Rise gently and drift softly downwind (+X, +Z) as each puff expands and dissipates.
+  float size = mix(aParam.z * 0.32, aParam.z * 1.35, pow(life, 0.65)) * vis;
+  float rise = life * aParam.z * 5.2;
+  vec3 drift = vec3(life * aParam.z * 2.8, rise, life * aParam.z * 1.4);
+  float baseY = aEmitter.y >= 0.0 ? max(0.02, aEmitter.y * uReliefScale) + aEmitter.w * vis : aEmitter.w * vis;
+  vec3 wp = vec3(aEmitter.x, baseY, aEmitter.z) + drift + position * size;
+  vNormalW = normalize(normal);
+  vTint = aParam.w;
+  vAlpha = vis * smoothstep(0.0, 0.14, life) * pow(1.0 - life, 1.55) * 0.62;
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}
+`;
+
+const MAP3D_SMOKE_FRAG = /* glsl */ `
+uniform vec3 uSunDir;
+in float vAlpha;
+in float vTint;
+in vec3 vNormalW;
+
+out vec4 fragColor;
+
+void main() {
+  if (vAlpha <= 0.01) discard;
+  float ndl = max(0.0, dot(normalize(vNormalW), normalize(uSunDir))) * 0.45 + 0.55;
+  vec3 soot = vec3(0.36, 0.35, 0.34);
+  vec3 steam = vec3(0.95, 0.94, 0.91);
+  vec3 col = mix(soot, steam, vTint) * ndl;
+  fragColor = vec4(col, vAlpha);
+}
+`;
+
 
 // ------------------------------------------------------------------ Physical Walnut Plank Tabletop Shaders
 const MAP3D_TABLE_VERT = /* glsl */ `
