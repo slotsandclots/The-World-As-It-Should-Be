@@ -1513,17 +1513,25 @@ const CRISIS_LEVEL = 30;
 // capital: each costs what it really costs (money, freedom, legitimacy, the people it hits), and can
 // be taken again only after a wait (`wait`, months). Some act through real things: a crackdown on the
 // radical movements, an anti-corruption drive on the officials who take, a purge on the disloyal
-// generals, liberalizing reforms through the press and assembly laws. Propaganda and the rally still apply flat numbers.
+// generals, liberalizing reforms through the press and assembly laws, propaganda through the press (state media's
+// reach, or the papers' attitudes). The rally still applies flat numbers.
 const DOMESTIC_ACTIONS = [
   {
     id: 'propaganda', name: 'Propaganda Campaign', money: 0.002, wait: 12,
-    desc: 'Approval +7 for 6 months, and the public drifts toward the regime\'s ideology. Costs 0.2% of GDP; once a year.',
+    desc: 'Where the state runs the press, its message reaches as many as can read it (or own a radio): approval for 6 months. Where papers are licensed or free, the government plants stories and buys advertising: each paper warms to us (less under a free press), and the direct effect is smaller. The public drifts toward the regime\'s ideology. Costs 0.2% of GDP; once a year.',
     check: () => null,
     run(game, c) {
-      addMod(c, 'approval', hasTech(c, 'broadcasting') ? 10 : 7, 6, 'Propaganda');
+      const k = typeof pressStrength === 'function' ? pressStrength(c) : 0;
+      const radio = hasTech(c, 'broadcasting');
+      // Who the message reaches: the literate, or everyone once there is broadcasting.
+      const reach = radio ? 1.2 : clamp(0.4 + (c.econ.literacy || 0.3), 0.5, 1.1);
+      const v = 8 * reach * (1 - 0.7 * k);
+      addMod(c, 'approval', Math.round(v * 10) / 10, 6, 'Propaganda');
       addMod(c, 'propaganda', 1, 6, 'Propaganda');
+      let papers = 0;
+      if (k > 0) for (const b of c.barons || []) { b.attitude = clamp(b.attitude + 0.25 * (1 - 0.5 * k), -1, 1); papers++; }
       if (free(c)) adjust(c, { freedom: -2 });
-      return 'The ministry of information floods the airwaves.';
+      return k === 0 ? `The state's papers${radio ? ' and radio' : ''} carry the government's message to ${radio ? 'every home' : 'every reader'}.` : `The government plants stories and buys advertising${papers ? `: ${papers} paper${papers > 1 ? 's' : ''} soften${papers > 1 ? '' : 's'} their tone` : ''}${k >= 1 ? ', though a free press resents being managed' : ''}.`;
     },
   },
   {
