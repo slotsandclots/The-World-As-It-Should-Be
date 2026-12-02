@@ -1109,16 +1109,16 @@ Read-only: it shows numbers the simulation already keeps and changes nothing (ga
 - **Interface scale** (with Settings, under Polish).
 
 **Screens (redesigned once their systems settle)**
-- **Politics:** a parliament seating chart (semicircle) with coalition blocs, an interest-group overview, and the constitution as a visual chart.
+- **Politics:** ✅ *(first pass, `js/screencharts.js`)* semicircular 200-seat parliament hemicycle ordered left-to-right with governing coalition highlight and majority line, plus a 3×3 visual constitution matrix showing traditional vs. reformed laws.
 - **Economy:** a flow diagram of where goods go and where money comes from, the price level and the business cycle at a glance, and a per-province economy panel.
 - **Pops:** class and culture breakdowns, an age pyramid (Milestone 3), and living standard by class over time.
 - **Military:** an army and general roster, front overviews, and supply status.
 - **An outliner:** a side panel of wars, crises, bills, movements and elections coming up.
 
 **Characters, flags and art**
-- **Portraits:** more variety, aging over a career, clothing by role and era, expressions under stress.
-- **Flags and arms:** coats of arms, and flags that change with revolutions and new regimes.
-- **More event illustrations:** a distinct scene for each major event type and crisis, plus era variants for Milestone 6.
+- **Portraits:** ✅ *(visual overhaul, `js/portrait.js`)* dimensional skin/hair/cloth shading, regime-tinted studio backdrops with brass framing, aging (silvering temples & lines), tailored attire by role and regime, and expressions under stress/traits.
+- **Flags and arms:** ✅ *(visual overhaul, `js/art.js`)* heraldic coats of arms (`coatOfArmsSVG`) in nation headers, silk-fold flag sheen, and distinct regime emblems across all government types (including junta and dictatorship).
+- **More event illustrations:** ✅ *(expanded, `js/art.js`)* added distinct illustrated scenes for banking/financial crises (`bank`), bad harvests (`harvest`), diplomatic summits (`diplomacy`), and press/scandal events (`press`); era variants follow in Milestone 6.
 - **Newspapers and history:** a monthly front-page newspaper, and an illustrated history book of your reign.
 
 **Polish**

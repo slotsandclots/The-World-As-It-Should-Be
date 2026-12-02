@@ -40,6 +40,12 @@ const { chromium } = require('playwright');
   else { await yb.click(); if (!(await page.$('.backdrop .modal.paper'))) errors.push('The year in review did not open from the News tab'); await drain(); }
   const tabs = await page.$$eval('#tabs [data-tab]', els => els.map(e => e.dataset.tab));
   for (const t of tabs) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
+  // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on Politics tab.
+  await page.click('#tabs [data-tab="overview"]');
+  if (!(await page.$('#tab-body .nh-coa .coa'))) errors.push('Nation overview header should render the national coat of arms');
+  await page.click('#tabs [data-tab="politics"]');
+  const constCells = await page.$$eval('#tab-body .const-grid .const-cell', els => els.length);
+  if (constCells < 9) errors.push('Politics tab should render the 9-cell constitution visual matrix: ' + constCells);
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
   await page.click('#tabs [data-tab="economy"]');
   // Pie charts: revenue and spending at least, with a legend; a click on a slice says what is behind it.

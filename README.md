@@ -213,8 +213,9 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/sim.js` | The simulation's schedule (which systems run weekly, monthly, yearly), politics, elections, regime change, war, peace, diplomacy, actions, save/load |
 | `js/characters.js` | Leaders, cabinets, generals, opposition, heirs; loyalty and succession |
 | `js/agency.js` | Characters' goals, memories, opinions, friends and rivals, and what they do about them |
-| `js/portrait.js` | Procedural SVG portraits |
-| `js/art.js` | Icons, generated national flags and illustrated event scenes |
+| `js/portrait.js` | Procedural shaded SVG portraits with role/regime attire, aging, and stress expressions |
+| `js/art.js` | Icons, generated national flags, heraldic coats of arms, and illustrated event scenes |
+| `js/screencharts.js` | Read-only SVG parliament hemicycle and visual constitution matrix (`css/polish.css` for smooth transitions) |
 | `js/tech.js` | Technology tree and research |
 | `js/movements.js` | Political movements, demands and uprisings |
 | `js/figures.js` | Notable people: writers, thinkers and inventors from the pops; generals' renown and command traits |
