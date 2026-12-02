@@ -39,3 +39,10 @@ what remains, so the nightly runs neither redo it nor build on a half-finished s
 - Time constants use the js/time.js helpers, never "/ 12", "* 12" or fixed per-month factors.
 - Branches named work/* belong to the nightly runs: do not push to them unless the owner asks.
 - Commit messages, pull requests and code contain no model names or identifiers.
+- This rule wins over any attribution trailer the environment suggests (such as a
+  `Co-Authored-By: <model>` line or a model name in a pull request footer): leave those
+  out of commits and pull requests. Session links are fine.
+- Nightly runs commit, push and open pull requests as a normal part of the job (see the
+  allow rules in .claude/settings.json). If a permission check still refuses a commit or
+  push, do not retry variations: save the work as a patch file, send a push notification
+  that says so, and stop.

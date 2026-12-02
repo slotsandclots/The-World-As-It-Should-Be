@@ -94,7 +94,7 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 - **Budget:** set taxes, tariffs and spending on the military, welfare, education, police, infrastructure and state investment. Deficits pile up debt, and at 150% of GDP the state defaults.
 
 **Empires, blocs and federations.**
-- **Subjects:** nations can be made protectorates, vassals, puppets or colonies through peace terms, protection offers or ultimatums. Subjects pay tribute and fight their overlord's wars. Their desire for independence grows with tribute, ideological distance and a weak overlord, and can end in a war of independence. Overlords can tighten or loosen control, invest, integrate peacefully, annex outright or set subjects free.
+- **Subjects:** nations can be made protectorates, vassals, puppets or colonies through peace terms, protection offers or ultimatums. Subjects pay tribute and fight their overlord's wars, and vassals, puppets and colonies may spend no more than 3% of GDP on their army (a revanchist subject can tear that limit up, openly). The realm table shows each subject's strength against ours, and an alert warns when one wants out and could win. Their desire for independence grows with tribute, ideological distance and a weak overlord, and can end in a war of independence. Overlords can tighten or loosen control, invest, integrate peacefully, annex outright or set subjects free.
 - **Releases:** conquered land can be returned to its people, or used to restore a fallen nation, independent or as a subject.
 - **Blocs:** military pacts (collective defense), free-trade zones and customs unions (a shared market that trades tariff-free before the world market, with a common external tariff for customs unions) and confederations. Members vote on applicants; leaders invite, expel and set the tariff. A founding partner or invitee decides for itself, by relations, shared politics, threats and what the bloc offers, and the Blocs tab shows the chance it will accept. AI nations found and join blocs the same way, and turn each other down too.
 - **Provinces:** click any province for its details. Your own can become special economic zones, autonomous regions or (if conquered) colonial administrations.
@@ -118,13 +118,13 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 
 **Events.** Strikes, scandals, plotting colonels, student protests, booms, disasters, border incidents, opposition firebrands and more, each with choices.
 
-**Map.** WebGL 2 cartographic and 3D relief map (with a one-click `2D` flat fallback): games open framed on your homeland with distant continents beyond the horizon. Zoomed out it reads as an antique parchment atlas with hand-tinted inner border washes, crisp ink borders, graticules, engraved ocean names, a compass rose, a vintage steamship vignette and curved serif country labels; zooming in transitions smoothly into sunlit 3D mountains, biomes, vector rivers, instanced 3D forests, miniature city skylines, road and railway networks, coastal shallows and zoom-layered mountain range, river, city and province names (use the `Auto` / `Map` / `Hill` button to lock either look). Scroll to zoom, left-drag or use `WASD`/Arrow keys to pan, and right- or shift-drag to tilt. Modes: political, government, stability, public opinion, terrain, resources, living standard, blocs, administration, industry, elections, culture, religion, relations and trade (animated dashed sea-lanes). Hover a province to see its classes, buildings and resources.
+**Map.** WebGL 2 cartographic and 3D relief map (with a one-click `2D` flat fallback): games open framed on your homeland with distant continents beyond the horizon. Zoomed out it reads as an antique parchment atlas with hand-tinted inner border washes, crisp ink borders, graticules, engraved ocean names, a compass rose, a vintage steamship vignette and curved serif country labels; zooming in transitions smoothly into sunlit 3D mountains, biomes, vector rivers, instanced 3D forests, miniature city skylines, road and railway networks, coastal shallows and zoom-layered mountain range, river, city and province names (use the `Auto` / `Map` / `Hill` button to lock either look). Scroll to zoom, left-drag or use `WASD`/Arrow keys to pan, and right- or shift-drag to tilt. Modes: political, government, stability, public opinion, terrain, resources, living standard, blocs, administration, industry, elections, culture, religion, relations, trade (animated dashed sea-lanes) and capital (net creditor/debtor shading and lender-to-borrower real loan/bond flows). Continuous modes show an interactive gradient legend with a live hover marker, and elections, regime changes, banking crises and shocks pulse briefly at their capitals. Hover a province to see its classes, buildings and resources.
 
 The game saves to your browser's local storage (Menu → Save game).
 
 **Laws and interest groups.** Nine law categories, from press freedom to the economic system. Bills cost no political capital: they take months, need votes in parliament (or the power base's backing), and stir up the interest groups they hurt. Each group's clout comes from the classes behind it, and each wants something changed. Drift far enough from tradition and your regime gets a new name: a Guided Democracy, a Plebiscitary Junta. Every group has a leader, moderate or radical, whom you can co-opt (a council seat: a salary, and their radical wing calls it betrayal) or discredit (cheap, unless a free press exposes the smear). A bill short of support can always be forced through, by decree or by forcing the vote: it costs no political capital, but the further support fell short, the more legitimacy it costs, the harder its opponents turn, and each opposing leader becomes a rival who remembers. Your mandate, shown with its causes, sets what forcing and broken promises cost: strong after an election won or a new government's arrival and while the economy grows, worn down by bills voted down, a war being lost and long years in office. Ask any group to name its price: it wants its bill put forward, or one change of policy (more spending on what it cares about, a lower tax, a tariff), and the dialog shows what that costs the treasury and how every other group takes it. Paying hands out no loyalty: they warm as what they asked for takes effect. Every price paid is a promise: their bill must not be withdrawn, and the policy holds for two years. Break it and the group turns on you at once, its leader remembers for years and may turn radical, and next time they ask more. AI governments in trouble pay their own backers' prices the same way. Constitutional crises (a third term, impeachment, a disputed succession, an emergency that never ends) can remake the state, and AI nations go through them too. Elections are fought province by province, under proportional or winner-takes-all rules. Put a law to a referendum (no more than one a year), and court, buy or censor the press barons who shape opinion.
 
-**War on the map.** Battles are fought province by province along the front. Captured land is occupied, not annexed, until the peace. Hills and mountains favor defenders, encircled provinces fall faster, and overseas landings are hard to supply. Choose an offensive, balanced or defensive posture, and mobilize the reserves at the cost of your factories.
+**War on the map.** Battles are fought province by province along the front. Captured land is occupied, not annexed, until the peace. Hills and mountains favor defenders, encircled provinces fall faster, and overseas landings are hard to supply. Choose an offensive, balanced or defensive posture, and mobilize the reserves at the cost of your factories. Every battle is recorded: the war card shows the dead on each side, a casualty chart and the latest battles (where, who attacked, which general, what each side lost, who held the field), and the news counts the fallen when a war ends.
 
 **Money and inflation.** Each nation has a currency, a price level and a monetary system: a gold standard, an independent central bank, or money the government controls and can print. Inflation follows money growth with the inertia of expectations; wages lag prices, so inflation squeezes workers and pensioners, erodes savings, and quietly shrinks the national debt. Print too much and you get hyperinflation. When you control the money, a card under the money growth slider shows who gains and who loses before you commit: how much faster prices would rise, what savers lose and which classes hold the savings, how far pay falls behind, and how much lighter the state's and the borrowers' debts become.
 
@@ -167,7 +167,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Warnings before it's too late.** An alert bar under the top bar shows coup and revolution risk building up, and flags trouble in politics, the economy, society and war, plus decisions waiting for you.
 
-**The newspaper.** The News tab opens with a front page of the month's most important news, at home and abroad. On the first of January a special edition reviews the year just ended: its biggest stories, how your nation fared, and the world's wars, revolutions and crises.
+**The newspaper and history book.** The News tab opens with a front page of the month's most important news, at home and abroad. On the first of January a special edition reviews the year just ended: its biggest stories, how your nation fared, and the world's wars, revolutions and crises. Open the **History Book** from the News tab or Menu for a chapter-by-chapter chronicle of your reign and world history, notable figures, leading powers, and a Verdict of History.
 
 **Time.** The calendar runs day by day at five speeds (Space starts and pauses). Markets, trade, payments, money and the banks move every week, on the 1st, 8th, 15th and 22nd: prices, reserves, exchange rates and interest rates change during the month, and a bank run or an attack on the currency breaks in the week it happens. Production, wages and incomes, the budget and politics move once a month. "Next month" runs a whole month at once.
 
@@ -179,7 +179,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Whose pay the budget is.** The sliders' card also shows each class's take-home income at once: what a tax takes, what welfare gives, and whose pay the state's budget is. A cut to the army is a cut in soldiers' pay; more for schools and hospitals is a raise for teachers, nurses and clerks.
 
-**Saves.** As many save slots as you like, plus an autosave every January. The title screen offers to continue your latest game.
+**Saves and settings.** As many save slots as you like, an autosave every January, and JSON save-file export and import (Menu → Save / Load game). The title screen offers to continue your latest game. Menu → Settings provides interface scaling (90%–120%), a colorblind-friendly Okabe–Ito map and UI palette, a high-contrast theme, reduced motion, and a keyboard/map controls guide.
 
 ## Code layout
 
@@ -215,8 +215,9 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/sim.js` | The simulation's schedule (which systems run weekly, monthly, yearly), politics, elections, regime change, war, peace, diplomacy, actions, save/load |
 | `js/characters.js` | Leaders, cabinets, generals, opposition, heirs; loyalty and succession |
 | `js/agency.js` | Characters' goals, memories, opinions, friends and rivals, and what they do about them |
-| `js/portrait.js` | Procedural SVG portraits |
-| `js/art.js` | Icons, generated national flags and illustrated event scenes |
+| `js/portrait.js` | Procedural shaded SVG portraits with role/regime attire, aging, and stress expressions |
+| `js/art.js` | Icons, generated national flags, heraldic coats of arms, and illustrated event scenes |
+| `js/screencharts.js` | Read-only SVG parliament hemicycle and visual constitution matrix (`css/polish.css` for smooth transitions) |
 | `js/tech.js` | Technology tree and research |
 | `js/movements.js` | Political movements, demands and uprisings |
 | `js/figures.js` | Notable people: writers, thinkers and inventors from the pops; generals' renown and command traits |
@@ -224,10 +225,13 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/revanchism.js` | The memory of defeat: revanchism, the stab-in-the-back myth, demagogues, disarmament treaties |
 | `js/worldwar.js` | Great powers, nations joining wars in progress, rival and revisionist pacts, world wars, peace conferences |
 | `js/campaign.js` | The First Republic campaign: setup, story steps, endings |
-| `js/render.js` | Map mode color tables, zoom-layered curved label overlay (oceans, nations, mountain ranges, rivers, compass rose, ship vignette, cities, provinces) and 2D flat fallback renderer |
+| `js/capitalview.js` | Read-only capital & debt flow view helpers (real-deflated foreign bonds + external loans, net creditor/debtor positions) |
+| `js/render.js` | Map mode color tables, zoom-layered curved label overlay (oceans, nations, mountain ranges, rivers, compass rose, ship vignette, cities, provinces, event pulses) and 2D flat fallback renderer |
 | `js/map3d-shaders.js`, `js/map3d.js` | WebGL 2 GLSL3 cartographic paper-atlas and 3D physical-relief map engine (Three.js r158), vector rivers, roads/railways, instanced 3D forests & cities, sharp shader borders and picking |
 | `js/ui.js`, `js/ui-views.js`, `js/ui-dialogs.js` | Interface core and map interaction, tab views, dialogs |
-| `js/saves.js` | Save slots in IndexedDB, autosave |
+| `js/saves.js` | Save slots in IndexedDB, autosave, JSON save-file export and validated import |
+| `js/settings.js` | Interface scale, colorblind-friendly palette, high-contrast mode and reduced motion preferences |
+| `js/historybook.js` | Read-only generated History Book chronicle, era chapters, notable figures and Verdict of History |
 | `js/main.js` | Game clock, world previews and wiring |
 
 ## Tests and tools

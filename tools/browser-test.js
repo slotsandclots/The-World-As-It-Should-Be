@@ -40,6 +40,12 @@ const { chromium } = require('playwright');
   else { await yb.click(); if (!(await page.$('.backdrop .modal.paper'))) errors.push('The year in review did not open from the News tab'); await drain(); }
   const tabs = await page.$$eval('#tabs [data-tab]', els => els.map(e => e.dataset.tab));
   for (const t of tabs) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
+  // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on Politics tab.
+  await page.click('#tabs [data-tab="overview"]');
+  if (!(await page.$('#tab-body .nh-coa .coa'))) errors.push('Nation overview header should render the national coat of arms');
+  await page.click('#tabs [data-tab="politics"]');
+  const constCells = await page.$$eval('#tab-body .const-grid .const-cell', els => els.length);
+  if (constCells < 9) errors.push('Politics tab should render the 9-cell constitution visual matrix: ' + constCells);
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
   await page.click('#tabs [data-tab="economy"]');
   // Pie charts: revenue and spending at least, with a legend; a click on a slice says what is behind it.
@@ -173,6 +179,17 @@ const { chromium } = require('playwright');
   });
   await drain();
   for (const t of ['leader', 'politics', 'military', 'world', 'research']) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
+  // The record of a war: the player at war shows its dead, the casualty chart and the latest battles.
+  await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], n = getNeighbors(g, c.id).find(id => !atWarWith(g, c.id, id));
+    if (n == null) return;
+    g.truces = {}; const w = declareWar(g, c.id, n);
+    for (let i = 0; i < 4; i++) fightFronts(g, w), warToll(g, w), g.month++;
+    g.month -= 4;
+  });
+  await page.click('#tabs [data-tab="military"]'); await drain();
+  const warText = await page.$eval('#tab-body', el => el.textContent);
+  if (!/Our dead/.test(warText) || !/Battles\s*\d+ fought/.test(warText)) errors.push('The war card should show the dead and the battles fought: ' + warText.slice(0, 200));
   await page.click('#tabs [data-tab="politics"]');
   if (!(await page.$('#tab-body .pie[data-pie="clout"]'))) errors.push('The Politics tab should show interest groups by clout');
   await page.hover('[data-tip="revanchism"]');
@@ -278,6 +295,18 @@ const { chromium } = require('playwright');
   if (goodLink) { await goodLink.click(); if (!(await page.$('#tab-body .pie[data-pie^="good-"]'))) errors.push('Clicking a good should show who we buy it from and sell it to'); }
   const modes = await page.$$eval('#map-modes [data-mode]', els => els.map(e => e.dataset.mode));
   for (const m of modes) { await page.click(`[data-mode="${m}"]`); }
+  // Capital & Debt flow view + interactive gradient legends.
+  await page.click('#map-modes [data-mode="capital"]');
+  if (!(await page.$('#capital-kind')) || !(await page.$('#map-legend .lg-grad'))) {
+    errors.push('Capital map mode should show instrument filter and gradient legend');
+  } else {
+    await page.selectOption('#capital-kind', 'loans');
+    await page.selectOption('#capital-kind', 'bonds');
+    await page.selectOption('#capital-kind', 'all');
+  }
+  await page.click('#map-modes [data-mode="stability"]');
+  if (!(await page.$('#map-legend .lg-grad'))) errors.push('Stability map mode should show an interactive gradient legend');
+  await page.click('#map-modes [data-mode="political"]');
   // The WebGL 2 cartographic & 3D relief map (where WebGL 2 works): picking, zooming, style cycling, and the flat map one click away.
   const map3d = await page.evaluate(async () => {
     if (!App.map3d) return 'no WebGL';
@@ -313,6 +342,28 @@ const { chromium } = require('playwright');
   await page.waitForFunction(() => !document.querySelector('.backdrop'));
   const loaded = await page.textContent('#toast-root');
   if (!/Loaded game/.test(loaded)) errors.push('Loading a save slot failed: ' + loaded);
+  await drain();
+
+  // History Book modal, Settings & accessibility, and save JSON export/import validation.
+  await page.click('#tabs [data-tab="news"]');
+  await page.click('#tab-body [data-act="historybook"]');
+  if (!(await page.$('.modal.hbook .hb-verdict'))) errors.push('History Book modal did not render the Verdict of History');
+  await page.click('.modal.hbook [data-hb-scope="world"]');
+  await drain();
+  await page.click('#btn-menu'); await page.click('.backdrop button:has-text("Settings")');
+  await page.click('[data-set-scale="110"]');
+  await page.check('#set-cb');
+  await page.check('#set-hc');
+  const setOk = await page.evaluate(() => document.body.classList.contains('cb') && document.body.classList.contains('hc') && document.body.classList.contains('ui-scaled'));
+  if (!setOk) errors.push('Settings modal did not apply colorblind, high-contrast, and UI scale classes');
+  await page.click('.backdrop button:has-text("Reset defaults")');
+  await drain();
+  const impOk = await page.evaluate(async () => {
+    const bad = await App.importSaveText('not json');
+    const good = await App.importSaveText(serializeGame(App.game), 'roundtrip');
+    return !bad.ok && good.ok;
+  });
+  if (!impOk) errors.push('Save JSON import validation/round-trip failed');
   await drain();
 
   // Campaign: the first briefing and objective.
