@@ -147,9 +147,9 @@ const EVENTS = [
     // fires when the army is underfunded: in 93% of the months it can fire, spending is below what keeps them content.
     text: (game, c) => `A delegation of senior officers warns that the armed forces are underfunded and morale is collapsing: the army gets ${(Math.round(c.policy.military * 10) / 10)}% of GDP${isAtWar(game, c.id) && c.warMomentum < 0 ? ', in a war we are losing' : ''}. They want a bigger budget, and they make clear they are not asking.`,
     options: [
-      // Paid: the army's loyalty follows its budget over the months (interestTargets), with a small thanks on the day.
+      // Paid: the army's loyalty follows its budget over the months (interestTargets), on top of the thanks on the day.
       // AI governments weigh the two answers as before, by how much the army counts in their power base.
-      { label: 'Raise military spending by 1.5% of GDP', fx: { military: 5 }, ai: (game, c) => 1 + 0.6 * (GOVS[c.gov].base.military || 0),
+      { label: 'Raise military spending by 1.5% of GDP', fx: { military: 15 }, ai: (game, c) => 1 + 0.6 * (GOVS[c.gov].base.military || 0),
         run: (game, c) => { c.policy.military = clamp(c.policy.military + 1.5, 0, 12); return 'The officers will see it in their budgets.'; } },
       // Refused: the generals who came take it personally (their favor falls, so their loyalty sinks over the
       // months toward where disloyal generals strike, characters.js), and the officers' group is slighted.
