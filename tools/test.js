@@ -1652,7 +1652,12 @@ test('domestic actions cost no political capital and act through real things: mo
     // Liberalizing reforms put the next freedom before parliament as a bill.
     c.gov = 'absMonarchy'; c.laws.press = 'state'; c.reform = null;
     const lib = performDomestic(g, 'reforms'), bill = !!c.reform && c.reform.cat === 'press' && c.reform.opt === 'licensed';
-    return { noPc, crack: crack.ok, shrank, again: again.ok, anti: anti.ok, caught, purge: purge.ok, purged, lib: lib.ok, bill, msg: anti.msg + ' | ' + purge.msg + ' | ' + lib.msg, bad: __sane(g) };
+    // Propaganda: under a licensed press, the papers warm to us and the direct effect is smaller than under state media.
+    c.laws.press = 'licensed'; c.barons = [makeBaron(g, c)]; const att0 = c.barons[0].attitude; c.mods = (c.mods || []).filter(x => x.key !== 'approval');
+    performDomestic(g, 'propaganda'); const warmed = c.barons[0].attitude > att0, licensedAp = c.mods.filter(x => x.key === 'approval').reduce((t, x) => t + x.v, 0);
+    c.laws.press = 'state'; c.acted.propaganda = -99; c.mods = c.mods.filter(x => x.key !== 'approval');
+    performDomestic(g, 'propaganda'); const stateAp = c.mods.filter(x => x.key === 'approval').reduce((t, x) => t + x.v, 0);
+    return { warmed, licensedAp, stateAp, noPc, crack: crack.ok, shrank, again: again.ok, anti: anti.ok, caught, purge: purge.ok, purged, lib: lib.ok, bill, msg: anti.msg + ' | ' + purge.msg + ' | ' + lib.msg, bad: __sane(g) };
   })()`);
   assert(r.noPc, 'no domestic action costs political capital');
   assert(r.crack && r.shrank, 'a crackdown breaks the radical movement: ' + JSON.stringify(r));
@@ -1660,6 +1665,7 @@ test('domestic actions cost no political capital and act through real things: mo
   assert(r.anti && r.caught, 'the drive catches the skimming minister and recovers the money: ' + JSON.stringify(r));
   assert(r.purge && r.purged, 'a purge replaces the disloyal generals and breaks up their units: ' + JSON.stringify(r));
   assert(r.lib && r.bill, 'liberalizing reforms put a bill for a licensed press forward: ' + JSON.stringify(r));
+  assert(r.warmed && r.stateAp > r.licensedAp && r.licensedAp > 0, 'propaganda warms the papers, and state media carry it furthest: ' + JSON.stringify(r));
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
