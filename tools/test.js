@@ -2388,6 +2388,27 @@ test('the AI\'s upheavals act through real things: the minister caught, the move
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('the generals\' demand: refusing turns the generals, paying raises the budget, and AI governments weigh it by their power base', () => {
+  const r = run(`(() => {
+    const g = createGame('generals-demand', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], ev = eventById('generals');
+    const fav = c.generals.map(x => x.favor || 0), mil0 = c.policy.military;
+    const said = resolveEventFor(g, c, ev, 1, {});
+    const turned = c.generals.every((x, i) => (x.favor || 0) < fav[i] - 10);
+    resolveEventFor(g, c, ev, 0, {});
+    const paid = c.policy.military > mil0 + 1.4;
+    const ai = g.countries[1], keep = ai.gov;
+    ai.gov = 'junta'; const junta = ev.options.map((o, i) => aiOptionWeight(g, ai, ev, o, i));
+    ai.gov = 'democracy'; const dem = ev.options.map((o, i) => aiOptionWeight(g, ai, ev, o, i)); ai.gov = keep;
+    return { said, turned, paid, junta, dem, text: ev.text(g, c) };
+  })()`);
+  assert(r.turned && /one to watch/.test(r.said), 'refusing lowers every general\'s favor and names the one to watch: ' + JSON.stringify(r));
+  assert(r.paid, 'paying raises military spending by 1.5% of GDP');
+  assert(r.junta[0] / r.junta[1] > r.dem[0] / r.dem[1], 'a junta pays more readily than a democracy: ' + JSON.stringify(r));
+  assert(/% of GDP/.test(r.text), 'the demand says how much the army gets: ' + r.text);
+});
+
 test('save/load preserves mid-month credit, harvests, sticky wages, clout, trade flows, and shared characters', () => {
   const r = run(`(() => {
     const g = createGame('save-midmonth', { size: 'small', countries: 8 });
