@@ -1544,18 +1544,45 @@ function setPlayer(game, id) {
   logNews(game, `A new chapter begins for ${formalName(c)}.`, 'info', [id]);
 }
 
+// The player's slider moves this month, with a picture of the nation before the first of them
+// (choiceSnapshot, dilemmas.js), so the Economy tab can show what actually happened since. Only the
+// player's: AI governments keep none, and nothing in the simulation reads it.
+function notePolicyChoice(game, c) {
+  if (typeof choiceSnapshot !== 'function') return;
+  const P = c.policyChoice;
+  if (P && P.month === game.month) return;
+  c.policyChoice = { month: game.month, from: Object.assign({}, c.policy), then: choiceSnapshot(game, c) };
+}
+
+// Which sliders the player moved in a recorded month, from what to what (read-only).
+function policyChoiceMoves(c, rec) {
+  if (!rec || !rec.from) return [];
+  const to = rec.to || c.policy, out = [];
+  for (const k in rec.from) {
+    if (typeof rec.from[k] !== 'number' || typeof to[k] !== 'number') continue;
+    const step = POLICY_LIMITS[k] ? POLICY_LIMITS[k].step : 0.1;
+    if (Math.abs(to[k] - rec.from[k]) >= step * 0.5) out.push({ key: k, from: rec.from[k], to: to[k] });
+  }
+  return out;
+}
+
 function setPolicy(game, key, value) {
   const c = game && game.countries[game.player];
   if (!c || !isFinite(value)) return false;
+  if (POLICY_LIMITS[key] || key === 'moneyGrowth') notePolicyChoice(game, c);
   if (POLICY_LIMITS[key]) c.policy[key] = clamp(value, POLICY_LIMITS[key].min, POLICY_LIMITS[key].max);
   else if (key === 'moneyGrowth') c.policy[key] = clamp(value, 0, 40);
   else return false;
+  c.policyChoice.to = Object.assign({}, c.policy);
   return true;
 }
 
 function resetPolicy(game, policy) {
   const c = game && game.countries[game.player];
   if (c && policy) Object.assign(c.policy, policy);
+  // Back where the month began: nothing was chosen after all.
+  const P = c && c.policyChoice;
+  if (P && P.month === game.month) { P.to = Object.assign({}, c.policy); if (!policyChoiceMoves(c, P).length) c.policyChoice = null; }
 }
 
 function setMonetize(game, on) {

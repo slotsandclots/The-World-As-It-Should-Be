@@ -148,6 +148,17 @@ Object.assign(UI, {
     return h + `</div>`;
   },
 
+  // What actually happened since the sliders were last moved (sim.js, policyChoice), from the next month on.
+  policyChoiceHtml(c, g) {
+    const P = c.policyChoice;
+    if (!P || P.month >= g.month) return '';
+    const moves = policyChoiceMoves(c, P);
+    if (!moves.length) return '';
+    const fmt = (k, v) => k === 'tariff' || k === 'tax' ? pct(v) : k === 'moneyGrowth' ? v.toFixed(1) + '%/yr' : v.toFixed(1) + '%';
+    const what = moves.slice(0, 4).map(m => `${(POLICY_LIMITS[m.key] ? POLICY_LIMITS[m.key].label : m.key === 'moneyGrowth' ? 'Money growth' : m.key).toLowerCase()} ${fmt(m.key, m.from)} → ${fmt(m.key, m.to)}`).join(', ');
+    return this.sinceChoiceHtml(c, g, P, `We set ${what}${moves.length > 4 ? ` and ${moves.length - 4} more` : ''}`);
+  },
+
   // What actually happened since a crisis choice (dilemmas.js, sinceChoice), for three years after it.
   sinceChoiceHtml(c, g, rec, what) {
     if (!rec || !rec.then || g.month - rec.month > 36) return '';
@@ -214,6 +225,7 @@ Object.assign(UI, {
         <div class="small">Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b> ${sup >= 0.5 ? '(passing)' : '(stalled: it may be voted down)'} · ${R.months} months</div>
         <div style="display:flex;gap:6px;margin-top:6px"><button data-act="lawact" data-a="abandon">Withdraw</button><button class="danger" data-act="lawact" data-a="decree">${this.forceLabel(c, g, R)}</button></div>${this.forceHtml(c, g, R)}</div>`;
     }
+    if (c.lawChoice && LAW_CATS[c.lawChoice.cat]) { const LC = c.lawChoice, C = LAW_CATS[LC.cat]; h += this.sinceChoiceHtml(c, g, LC, `We adopted ${C.opts[LC.opt] ? C.opts[LC.opt].name : LC.opt} (${C.name.toLowerCase()})`); }
     if (typeof constitutionMatrixHtml === 'function') h += constitutionMatrixHtml(c);
     const pick = this.lawPick || {}, clout = interestClout(c);
     for (const cat of LAW_KEYS) {
@@ -587,7 +599,7 @@ Object.assign(UI, {
       h += `<div class="slider-row"><label><span>${L.label}</span><b id="pv-${k}">${this.policyValue(c, k)}</b></label>
         <input type="range" data-policy="${k}" min="${L.min}" max="${L.max}" step="${L.step}" value="${c.policy[k]}" ${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? 'disabled' : ''}><small>${k === 'military' && c.treaty && c.treaty.until > g.month && !c.treaty.broken ? `<b class="warn">${c.treaty.subject ? `Our overlord's limit: ${c.treaty.milCap}% of GDP while we are its subject` : `Treaty limit: ${c.treaty.milCap}% of GDP until ${gameDate(g, c.treaty.until)}`}. Going over it breaks the treaty.</b> ` : ''}${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? `Set by the ${esc(economicBloc(g, c.id).name)}: ${pct(effectiveTariff(g, c))} on imports from outside the bloc.` : L.hint}</small></div>`;
     }
-    h += `<div id="policy-winners">${this.policyWinnersHtml(c, g)}</div></div>`;
+    h += `<div id="policy-winners">${this.policyWinnersHtml(c, g)}</div>${this.policyChoiceHtml(c, g)}</div>`;
     h += `<div class="card"><h3>History</h3><div class="lbl small muted">GDP over the last 10 years</div>${spark(c.hist.gdp, '#5b8cff')}</div>`;
     h += this.piesCard(c, g, 'Where the money comes from and goes', [['revenue', 'revenue'], ['spending', 'spending'], ['debt', 'debt'], ['output', 'output']]);
     return h;
