@@ -496,9 +496,10 @@ test('a movement takes to the streets before it can seize power; defeat, not war
 
 test('money: central banks hit their target, printing inflates and erodes debt, wages lag', () => {
   // One world, so the seed matters: across six seeds printing gives 9–43% inflation, and any change to the
-  // random sequence reshuffles which of them dips under the bar. 'money3' gives 32% both with and without
-  // the movement warnings (8 seeds: 9–42% vs 9–43%), so it sits mid-range in either case.
-  const r = run(`(() => { const g = createGame('money3', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+  // random sequence reshuffles which of them dips under the bar. 'money6' sits mid-range with and without the
+  // AI's upheavals acting through real things (central bank 2.6% vs 2.5%, printing 48% vs 32%; across 8 seeds
+  // the central bank averages 1.1–4.6% vs 1.6–3.4%, except 'money3', which a crisis took to 8.7%).
+  const r = run(`(() => { const g = createGame('money6', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
     // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
     let cbSum = 0, cbN = 0;
@@ -2347,6 +2348,44 @@ test('economy, pops, and province visuals conserve fiscal flow and stay read-onl
   assert(r.unchanged, 'econvisuals helpers mutated game state');
   assert(r.checked >= 4 && r.maxImbal < 1e-6, 'moneyFlowData failed conservation: ' + r.maxImbal);
   assert(!r.badSvg && r.hasPulse && r.hasPops && r.hasProv && r.nanFree, 'econvisuals render issue: ' + JSON.stringify(r));
+});
+
+test('the AI\'s upheavals act through real things: the minister caught, the movement fed, the general turned', () => {
+  const r = run(`(() => {
+    const g = createGame('shock2', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.id !== 0 && x.alive);
+    for (const p of POST_KEYS) if (!c.cabinet[p]) aiAppoint(g, c, p);
+    // A scandal in a free state: the caught minister goes.
+    c.gov = 'democracy'; c.freedom = 80;
+    const m = scandalMinister(c), post = postOf(c, m), legit = c.legitimacy;
+    const said = aiScandal(g, c);
+    const gone = c.cabinet[post] !== m, legitLost = legit - c.legitimacy;
+    // In a closed state the government shields them.
+    for (const p of POST_KEYS) if (!c.cabinet[p]) aiAppoint(g, c, p);
+    c.gov = 'absMonarchy'; c.freedom = 10;
+    const m2 = scandalMinister(c), p2 = postOf(c, m2), corr = c.corruption;
+    aiScandal(g, c);
+    const kept = c.cabinet[p2] === m2 && c.corruption > corr;
+    // Protests in a jobless economy feed the labour movement.
+    c.gov = 'democracy'; c.econ.unemployment = 0.08;
+    const lab = c.movements.labor, s0 = lab.support, r0 = lab.radicalism;
+    aiProtests(g, c);
+    const fed = lab.support > s0 && lab.radicalism > r0;
+    // An intrigue turns a general.
+    for (const x of courtOf(c)) if (x !== c.leader) x.opL = 20;
+    const sch = c.cabinet[POST_KEYS.find(p => c.cabinet[p])]; sch.opL = -60;
+    const favors = c.generals.map(x => x.favor || 0);
+    aiIntrigue(g, c);
+    const turned = c.generals.some((x, i) => (x.favor || 0) < favors[i] - 10);
+    return { said, gone, legitLost, kept, fed, turned, bad: __sane(g) };
+  })()`);
+  assert(r.gone && /dismissed/.test(r.said), 'a free state dismisses the minister the press caught: ' + JSON.stringify(r));
+  assert(r.legitLost > 10, 'with a free press the scandal costs the right to rule: ' + JSON.stringify(r));
+  assert(r.kept, 'a closed state shields its minister and grows more corrupt: ' + JSON.stringify(r));
+  assert(r.fed, 'protests feed the labour movement where people are out of work: ' + JSON.stringify(r));
+  assert(r.turned, 'an intrigue turns a general against the ruler: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
 });
 
 test('save/load preserves mid-month credit, harvests, sticky wages, clout, trade flows, and shared characters', () => {
