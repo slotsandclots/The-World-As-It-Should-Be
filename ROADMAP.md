@@ -1063,7 +1063,7 @@ The map moves to WebGL 2, which works in every current browser, including when t
   - ✅ nation names that curve along the shape of the country
   - ✅ zoom-layered geography: named oceans, seas, mountain ranges, rivers, capitals, cities and province names with smooth opacity fades
   - ✅ smoother, sharp-border rendering when zoomed far in (WebGL 2 GLSL3 shader)
-- **Map modes:** gradient legends with values on hover, and new modes as systems arrive (culture, religion, inflation, unemployment, supply). Migration is a flow view (see Flow views).
+- **Map modes:** ✅ interactive gradient legends with live hover markers and province/nation readouts for continuous modes (`stability`, `sol`, `industry`, `relations`, `ideology`, `capital`), and new modes as systems arrive (inflation, unemployment, supply). Migration is a flow view (see Flow views).
 - **Optional:** fog of war, plus lighting and seasons for atmosphere.
 
 **Flow views**
@@ -1078,7 +1078,7 @@ Views that show what moves between nations, all built the same way as the trade 
 - **The views, in order:**
   1. **Trade.** Step 1 is done (bilateral flows, the Trade map mode, trading partners and dependence); step 2, routes, is under 4d.
   2. **Migration.** People already move every quarter (peoples.js), but only yearly totals per nation are kept today; the view records who moves where. Arrows between nations sized by migrants and colorable by culture, and a card showing who arrives, who leaves, and why (work, war, open borders). This is the migration map mode listed under the map.
-  3. **Capital and debt,** after phase 2 of the closed-loop economy: who lends to whom and who is owed. It shares its data with spheres of influence.
+  3. **Capital and debt:** ✅ *(first pass, `js/capitalview.js`, `capital` map mode)* net creditor/debtor shading and lender-to-borrower flow arcs in real world-money units (combining external loans and price-level-deflated foreign state bonds), with instrument filter and hover breakdown. Spheres of influence will share this data once built.
   4. **Ideas:** a map mode for each current's strength, and a "where this current came from" breakdown. This needs the sources of each current (neighbors, trade, blocs, revolutions, writers and thinkers) to be stored, which they are not today.
   5. **The diplomatic web:** pacts, rivalry pacts, revisionist pacts and world-war sides drawn as a network.
   6. **Later:** spheres of influence (once built), and arms and war supply (with Milestone 5).
@@ -1122,7 +1122,7 @@ Read-only: it shows numbers the simulation already keeps and changes nothing (ga
 - **Newspapers and history:** a monthly front-page newspaper, and an illustrated history book of your reign.
 
 **Polish**
-- **Motion:** smooth panel and modal transitions, animated numbers and bars, map pulses for battles, coups and elections.
+- **Motion:** smooth panel and modal transitions, animated numbers and bars, map pulses for coups, elections, banking crises and shocks (done in 3D and 2D with `prefers-reduced-motion` support; battle pulses wait for Milestone 5).
 - **Sound and music:** optional and toggleable: interface sounds, ambient tracks by era and mood.
 - **Settings:** interface scale, colorblind-friendly palettes, reduced motion, a high-contrast mode.
 - **Mobile:** a proper touch layout for phones and tablets.

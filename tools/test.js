@@ -2430,6 +2430,64 @@ test('the campaign can be completed', () => {
   assert(r.ending, 'no ending');
 });
 
+test('capital flow view: stays read-only, deflates nominal bonds to real units, and conserves world net capital', () => {
+  const fs = require('fs'), path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js/capitalview.js'), 'utf8');
+  const hits = [];
+  src.split('\n').forEach((line, idx) => {
+    const clean = line.replace(/\/\/.*$/, '');
+    if (/\b(g|g2|game|App\.game|c|cs|pr|borrower|nation|lender)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+      || /\b(g|g2|game|App\.game|c|cs|borrower|nation)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+      || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs|borrower|nation)\b/.test(clean)) {
+      hits.push(`js/capitalview.js:${idx + 1}: ${line.trim()}`);
+    }
+  });
+  assert(!hits.length, 'capitalview.js mutated simulation state:\n' + hits.join('\n'));
+  const r = run(`(() => {
+    const g = createGame('capital1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const before = JSON.stringify(g.countries.map(c => ({ e: c.extDebt, f: c.debt && c.debt.foreign, pl: c.econ && c.econ.pl })));
+    let sumNet = 0, sumLent = 0, sumOwed = 0;
+    for (const c of g.countries) {
+      if (!c.alive) continue;
+      const p = capitalNetPosition(g, c);
+      sumNet += p.net; sumLent += p.lent; sumOwed += p.owed;
+    }
+    const pairsAll = capitalPairs(g, 'all');
+    const pairsLoans = capitalPairs(g, 'loans');
+    const pairsBonds = capitalPairs(g, 'bonds');
+    const after = JSON.stringify(g.countries.map(c => ({ e: c.extDebt, f: c.debt && c.debt.foreign, pl: c.econ && c.econ.pl })));
+
+    // Synthetic unit check for real-currency deflation of nominal foreign state bonds under inflation (pl = 2.5).
+    const synth = {
+      countries: [
+        { id: 0, alive: true, gdp: 100, econ: { pl: 1.0 }, extDebt: {}, debt: { foreign: {} } },
+        { id: 1, alive: true, gdp: 100, econ: { pl: 2.5 }, extDebt: { 0: 3.0 }, debt: { foreign: { 0: 10.0 } } },
+      ],
+    };
+    const pAll = capitalPairs(synth, 'all')[0];
+    const pLoan = capitalPairs(synth, 'loans')[0];
+    const pBond = capitalPairs(synth, 'bonds')[0];
+    const pos0 = capitalNetPosition(synth, synth.countries[0]);
+    const pos1 = capitalNetPosition(synth, synth.countries[1]);
+    return {
+      sumNet, sumLent, sumOwed, unchanged: before === after,
+      minPair: pairsAll.length ? pairsAll[pairsAll.length - 1].v : 1,
+      nAll: pairsAll.length, nLoans: pairsLoans.length, nBonds: pairsBonds.length,
+      synthAll: pAll.v, synthLoan: pLoan.v, synthBond: pBond.v,
+      pos0Net: pos0.net, pos1Net: pos1.net,
+    };
+  })()`);
+  assert(Math.abs(r.sumNet) < 1e-9, 'world net capital did not conserve to 0: ' + r.sumNet);
+  assert(Math.abs(r.sumLent - r.sumOwed) < 1e-9, 'total world lending != total world borrowing');
+  assert(r.unchanged, 'capitalview helpers mutated game state');
+  assert(r.minPair >= 0.001, 'capitalPairs failed to filter < $1M noise: ' + r.minPair);
+  assert(Math.abs(r.synthBond - 4.0) < 1e-9, 'nominal foreign bond was not deflated by pl=2.5: ' + r.synthBond);
+  assert(Math.abs(r.synthLoan - 3.0) < 1e-9, 'external loan value mismatch: ' + r.synthLoan);
+  assert(Math.abs(r.synthAll - 7.0) < 1e-9, 'combined real capital flow mismatch: ' + r.synthAll);
+  assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

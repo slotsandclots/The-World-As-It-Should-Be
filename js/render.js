@@ -32,6 +32,7 @@ const MAP_MODES = {
   religion: { name: 'Religion', legend: 'Each province\'s largest faith; paler where it is mixed', province: (p, game) => peopleColor(p, game, 'rel') },
   relations: { name: 'Relations', legend: 'Your relations: red = hostile, green = friendly' },
   trade: { name: 'Trade', legend: '' },
+  capital: { name: 'Capital', legend: '' },
 };
 
 // Smooth value noise in [0,1], used for paper texture and wobbly borders.
@@ -220,6 +221,11 @@ class MapRenderer {
         return rampRgb((relation(game, player, c.id) + 100) / 2);
       }
       case 'trade': return c.id === player ? mixRgb(c.rgb, [235, 200, 90], 0.35) : mixRgb(c.rgb, [62, 66, 78], 0.62);
+      case 'capital': {
+        const pos = typeof capitalNetPosition === 'function' ? capitalNetPosition(game, c) : { netRatio: 0 };
+        const neutral = [92, 96, 108];
+        return pos.netRatio >= 0 ? mixRgb(neutral, [58, 172, 126], pos.netRatio) : mixRgb(neutral, [208, 72, 64], -pos.netRatio);
+      }
       case 'blocs': {
         const eb = economicBloc(game, c.id), mb = militaryBloc(game, c.id);
         if (eb) return eb.color;
@@ -522,6 +528,10 @@ class LabelLayer {
   constructor(canvas, wrap, renderer) {
     this.canvas = canvas; this.wrap = wrap; this.r = renderer;
     this.ctx = canvas.getContext('2d');
+    this._pulses = [];
+    this._pulseSeen = new WeakSet();
+    this._pulseGame = null;
+    this._pulseRaf = 0;
   }
 
   // Draw a string gracefully along a quadratic Bezier curve (s0 -> sc -> s2) with centered tracking.
@@ -984,6 +994,115 @@ class LabelLayer {
       }
     }
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    this.drawMapPulses(ctx, game, P, !!v3, paper);
+  }
+
+  _reducedMotion() {
+    return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  // Classify non-combat game.log entries into subtle map-pulse visuals (combat pulses stay for Milestone 5).
+  _classifyPulse(entry) {
+    if (!entry || !entry.ids || !entry.ids.length) return null;
+    const text = entry.text || '';
+    if (entry.kind === 'election') return { tag: 'election', color: [96, 172, 244] };
+    if (entry.kind === 'gov' && /proclaimed|coup|collapses|breaks away|abdicates|comes to power/i.test(text)) {
+      return { tag: 'regime', color: [204, 102, 222] };
+    }
+    if (entry.kind === 'crisis') {
+      return /bank|harvest|famine|crop|drought|credit/i.test(text)
+        ? { tag: 'shock', color: [242, 162, 62] }
+        : { tag: 'crisis', color: [232, 86, 74] };
+    }
+    if (entry.kind === 'econ' && /defaults|collapses|bankruptcies|cannot pay|gold parity|runs out of foreign/i.test(text)) {
+      return { tag: 'econ', color: [242, 168, 66] };
+    }
+    return null;
+  }
+
+  syncPulses(game) {
+    if (!game || !game.log) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (this._pulseGame !== game) {
+      this._pulseGame = game;
+      this._pulses = [];
+      this._pulseSeen = new WeakSet();
+      for (let i = 0; i < game.log.length; i++) this._pulseSeen.add(game.log[i]);
+      return;
+    }
+    const reduced = this._reducedMotion();
+    const start = Math.max(0, game.log.length - 40);
+    for (let i = start; i < game.log.length; i++) {
+      const entry = game.log[i];
+      if (!entry || this._pulseSeen.has(entry)) continue;
+      this._pulseSeen.add(entry);
+      if (reduced) continue;
+      const spec = this._classifyPulse(entry);
+      if (!spec) continue;
+      const cid = entry.ids[0];
+      const nation = game.countries && game.countries[cid];
+      if (!nation || !nation.alive || nation.capital == null) continue;
+      if (this._pulses.some(q => q.cid === cid && q.tag === spec.tag && now - q.born < 600)) continue;
+      this._pulses.push({ cid, color: spec.color, tag: spec.tag, born: now, dur: 2600 });
+      if (this._pulses.length > 12) this._pulses.shift();
+    }
+    this._pulses = this._pulses.filter(q => now - q.born < q.dur);
+  }
+
+  hasActivePulses() {
+    if (this._reducedMotion() || !this._pulses.length) return false;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    this._pulses = this._pulses.filter(q => now - q.born < q.dur);
+    return this._pulses.length > 0;
+  }
+
+  drawMapPulses(ctx, game, P, is3D, paper) {
+    this.syncPulses(game);
+    if (!this._pulses.length || this._reducedMotion() || !this.r || !this.r.world) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const provs = this.r.world.provinces;
+    const wr = this.wrap.getBoundingClientRect();
+    ctx.save();
+    for (const pulse of this._pulses) {
+      const u = clamp((now - pulse.born) / pulse.dur, 0, 1);
+      if (u >= 1) continue;
+      const nation = game.countries && game.countries[pulse.cid];
+      const prov = nation && nation.alive ? provs[nation.capital] : null;
+      if (!prov) continue;
+      const pt = P(prov.lx + 0.5, prov.ly + 0.5);
+      if (!pt || pt[0] < -40 || pt[0] > wr.width + 40 || pt[1] < -40 || pt[1] > wr.height + 40) continue;
+      const rgb = paper > 0.5 ? mixRgb(pulse.color, [55, 36, 28], 0.25) : pulse.color;
+      const r0 = Math.round(rgb[0]), g0 = Math.round(rgb[1]), b0 = Math.round(rgb[2]);
+      // Primary expanding ring + trailing echo ring.
+      for (let ring = 0; ring < 2; ring++) {
+        const t = ring === 0 ? u : (u - 0.22) / 0.78;
+        if (t <= 0 || t >= 1) continue;
+        const ease = 1 - Math.pow(1 - t, 3);
+        const rad = 5 + ease * (ring === 0 ? 28 : 22);
+        const alpha = Math.sin(Math.min(1, t * 4.5) * Math.PI * 0.5) * Math.pow(1 - t, 1.45) * (ring === 0 ? 0.88 : 0.58);
+        ctx.beginPath();
+        ctx.arc(pt[0], pt[1], rad, 0, Math.PI * 2);
+        ctx.lineWidth = (ring === 0 ? 2.4 : 1.6) * (1 - t * 0.35);
+        ctx.strokeStyle = `rgba(${r0},${g0},${b0},${alpha.toFixed(3)})`;
+        ctx.stroke();
+      }
+      // Brief soft flash at the capital epicenter.
+      if (u < 0.35) {
+        const fa = (1 - u / 0.35) * 0.42;
+        ctx.beginPath();
+        ctx.arc(pt[0], pt[1], 4 + u * 18, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${r0},${g0},${b0},${fa.toFixed(3)})`;
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    // In 2D flat-map mode (no WebGL RAF loop), self-schedule animation frames while pulses are active.
+    if (!is3D && this._pulses.length && !this._pulseRaf && typeof requestAnimationFrame === 'function') {
+      this._pulseRaf = requestAnimationFrame(() => {
+        this._pulseRaf = 0;
+        if (typeof UI !== 'undefined' && UI.drawLabels) UI.drawLabels();
+      });
+    }
   }
 }
 
