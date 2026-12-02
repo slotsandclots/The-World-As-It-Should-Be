@@ -150,6 +150,17 @@ Object.assign(UI, {
     return h + `</div>`;
   },
 
+  // What actually happened since the sliders were last moved (sim.js, policyChoice), from the next month on.
+  policyChoiceHtml(c, g) {
+    const P = c.policyChoice;
+    if (!P || P.month >= g.month) return '';
+    const moves = policyChoiceMoves(c, P);
+    if (!moves.length) return '';
+    const fmt = (k, v) => k === 'tariff' || k === 'tax' ? pct(v) : k === 'moneyGrowth' ? v.toFixed(1) + '%/yr' : v.toFixed(1) + '%';
+    const what = moves.slice(0, 4).map(m => `${(POLICY_LIMITS[m.key] ? POLICY_LIMITS[m.key].label : m.key === 'moneyGrowth' ? 'Money growth' : m.key).toLowerCase()} ${fmt(m.key, m.from)} → ${fmt(m.key, m.to)}`).join(', ');
+    return this.sinceChoiceHtml(c, g, P, `We set ${what}${moves.length > 4 ? ` and ${moves.length - 4} more` : ''}`);
+  },
+
   // What actually happened since a crisis choice (dilemmas.js, sinceChoice), for three years after it.
   sinceChoiceHtml(c, g, rec, what) {
     if (!rec || !rec.then || g.month - rec.month > 36) return '';
@@ -216,6 +227,7 @@ Object.assign(UI, {
         <div class="small">Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b> ${sup >= 0.5 ? '(passing)' : '(stalled: it may be voted down)'} · ${R.months} months</div>
         <div style="display:flex;gap:6px;margin-top:6px"><button data-act="lawact" data-a="abandon">Withdraw</button><button class="danger" data-act="lawact" data-a="decree">${this.forceLabel(c, g, R)}</button></div>${this.forceHtml(c, g, R)}</div>`;
     }
+    if (c.lawChoice && LAW_CATS[c.lawChoice.cat]) { const LC = c.lawChoice, C = LAW_CATS[LC.cat]; h += this.sinceChoiceHtml(c, g, LC, `We adopted ${C.opts[LC.opt] ? C.opts[LC.opt].name : LC.opt} (${C.name.toLowerCase()})`); }
     if (typeof constitutionMatrixHtml === 'function') h += constitutionMatrixHtml(c);
     const pick = this.lawPick || {}, clout = interestClout(c);
     for (const cat of LAW_KEYS) {
@@ -589,7 +601,7 @@ Object.assign(UI, {
       h += `<div class="slider-row"><label><span>${L.label}</span><b id="pv-${k}">${this.policyValue(c, k)}</b></label>
         <input type="range" data-policy="${k}" min="${L.min}" max="${L.max}" step="${L.step}" value="${c.policy[k]}" ${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? 'disabled' : ''}><small>${k === 'military' && c.treaty && c.treaty.until > g.month && !c.treaty.broken ? `<b class="warn">${c.treaty.subject ? `Our overlord's limit: ${c.treaty.milCap}% of GDP while we are its subject` : `Treaty limit: ${c.treaty.milCap}% of GDP until ${gameDate(g, c.treaty.until)}`}. Going over it breaks the treaty.</b> ` : ''}${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? `Set by the ${esc(economicBloc(g, c.id).name)}: ${pct(effectiveTariff(g, c))} on imports from outside the bloc.` : L.hint}</small></div>`;
     }
-    h += `<div id="policy-winners">${this.policyWinnersHtml(c, g)}</div></div>`;
+    h += `<div id="policy-winners">${this.policyWinnersHtml(c, g)}</div>${this.policyChoiceHtml(c, g)}</div>`;
     h += `<div class="card"><h3>History</h3><div class="lbl small muted">GDP over the last 10 years</div>${spark(c.hist.gdp, '#5b8cff')}</div>`;
     h += this.piesCard(c, g, 'Where the money comes from and goes', [['revenue', 'revenue'], ['spending', 'spending'], ['debt', 'debt'], ['output', 'output']]);
     return h;
@@ -822,7 +834,7 @@ Object.assign(UI, {
     const rows = classIncomeWinners(g, c, from, c.policy);
     if (!rows.length) return '';
     const cell = x => `<span class="${x.share > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: ${fmtPop(x.people)} people">${esc(x.name)} ${x.share > 0 ? '+' : '−'}${Math.abs(x.share * 100).toFixed(1)}%</span>`;
-    return `<div class="small" style="margin-top:4px" title="Take-home income at once: gross pay after tax, plus welfare (pensions and relief). Prices, jobs and wages respond later."><b>Take-home income at once:</b> ${rows.map(cell).join(' · ')}</div>`;
+    return `<div class="small" style="margin-top:4px" title="Take-home income at once: gross pay after tax, plus welfare (pensions and relief), plus the state\'s pay: the army pays soldiers, the police officials, schools and hospitals clerks (and schools the clergy), public works laborers. Prices, jobs and wages respond later."><b>Take-home income at once:</b> ${rows.map(cell).join(' · ')}</div>`;
   },
 
   updatePolicyLabels() {
@@ -915,7 +927,7 @@ Object.assign(UI, {
   viewDiplomacy(c, g) {
     const t = this.selected != null ? g.countries[this.selected] : null;
     if (!t || t.id === c.id) {
-      let h = this.realmHtml(c, g) + '<div class="alert info">Click a nation on the map (or below) to open relations with it.</div><table class="list"><tr><th>Nation</th><th>Gov</th><th>Relations</th><th></th></tr>';
+      let h = (typeof diploWebCardHtml === 'function' ? diploWebCardHtml(g, c, { key: 'diplo', mode: 'focused', focusId: c.id }) : '') + this.realmHtml(c, g) + '<div class="alert info">Click a nation on the map (or below) to open relations with it.</div><table class="list"><tr><th>Nation</th><th>Gov</th><th>Relations</th><th></th></tr>';
       const others = g.countries.filter(x => x.alive && x.id !== c.id).sort((a, b) => relation(g, c.id, b.id) - relation(g, c.id, a.id));
       for (const o of others) {
         const rel = relation(g, c.id, o.id);
@@ -955,6 +967,7 @@ Object.assign(UI, {
       <div class="kv"><span>Provinces</span><span>${t.provinceCount}</span></div>
     </div>
     <div class="card small">Their public is ${ideologyText(t.ideo)}.</div>`;
+    if (typeof diploWebCardHtml === 'function') h += diploWebCardHtml(g, c, { key: 'diplo-target', mode: 'focused', focusId: t.id });
     h += this.tradeWithHtml(c, g, t);
     if (t.overlord === c.id) {
       const T = SUBJECT_TYPES[t.subjectType];
@@ -1006,7 +1019,7 @@ Object.assign(UI, {
     const blocs = g.blocs || [];
     const mine = blocs.filter(b => b.members.includes(c.id));
     const others = blocs.filter(b => !b.members.includes(c.id));
-    let h = `<div class="card small"><p>Blocs bind nations together. <b>Military pacts</b> defend every member. <b>Free-trade zones</b> and <b>customs unions</b> form a shared market that trades tariff-free before the world market; customs unions also share one external tariff set by the leader. <b>Confederations</b> do both, with a council. A nation can belong to one military and one economic bloc.</p></div>`;
+    let h = (typeof diploWebCardHtml === 'function' ? diploWebCardHtml(g, c, { key: 'blocs', mode: 'world', focusId: c.id }) : '') + `<div class="card small"><p>Blocs bind nations together. <b>Military pacts</b> defend every member. <b>Free-trade zones</b> and <b>customs unions</b> form a shared market that trades tariff-free before the world market; customs unions also share one external tariff set by the leader. <b>Confederations</b> do both, with a council. A nation can belong to one military and one economic bloc.</p></div>`;
     for (const b of mine) {
       const T = BLOC_TYPES[b.type], lead = b.leader === c.id;
       const candidates = g.countries.filter(o => o.alive && !b.members.includes(o.id) && !canJoin(g, o, b.type)).sort((x, y) => relation(g, c.id, y.id) - relation(g, c.id, x.id));

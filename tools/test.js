@@ -496,9 +496,10 @@ test('a movement takes to the streets before it can seize power; defeat, not war
 
 test('money: central banks hit their target, printing inflates and erodes debt, wages lag', () => {
   // One world, so the seed matters: across six seeds printing gives 9–43% inflation, and any change to the
-  // random sequence reshuffles which of them dips under the bar. 'money3' gives 32% both with and without
-  // the movement warnings (8 seeds: 9–42% vs 9–43%), so it sits mid-range in either case.
-  const r = run(`(() => { const g = createGame('money3', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+  // random sequence reshuffles which of them dips under the bar. 'money6' sits mid-range with and without the
+  // AI's upheavals acting through real things (central bank 2.6% vs 2.5%, printing 48% vs 32%; across 8 seeds
+  // the central bank averages 1.1–4.6% vs 1.6–3.4%, except 'money3', which a crisis took to 8.7%).
+  const r = run(`(() => { const g = createGame('money6', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
     // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
     let cbSum = 0, cbN = 0;
@@ -1311,7 +1312,9 @@ test('the newspaper leads with the biggest news, puts our own first among equals
 
 test('the year\'s edition covers the twelve months just ended, puts the year\'s biggest stories on it, and changes nothing', () => {
   const r = run(`(() => {
-    const g = createGame('paper-year-2', { size: 'small', countries: 10 }); setPlayer(g, 0); // a seed where the player's nation survives the three years
+    // A seed where the player's nation survives the three years, and the year has room on the page for the
+    // revolution with and without AI nations facing the boom ('paper-year-2' filled its page with wars once they did).
+    const g = createGame('paper-year-3', { size: 'small', countries: 10 }); setPlayer(g, 0);
     while (g.month < 36) { tick(g); g.pending.length = 0; }
     const o = g.countries.find(x => x.alive && x.id !== 0).id;
     // A revolution early in the year just ended, and one in the year before (outside the edition).
@@ -1750,7 +1753,7 @@ test('AI nations face the everyday events too, and decide by their politics', ()
     const ev = eventById('strike'), c = g.countries.find(x => x.alive);
     const weigh = (econ, auth, labor) => { const save = [c.ideo.econ, c.ideo.auth, c.laws.labor]; c.ideo.econ = econ; c.ideo.auth = auth; c.laws.labor = labor;
       const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i)); [c.ideo.econ, c.ideo.auth, c.laws.labor] = save; return w; };
-    return { seen, flatOnly: AI_EVENTS.filter(id => ['assassination', 'royalWedding', 'boom', 'inflation', 'techBreakthrough'].includes(id)),
+    return { seen, flatOnly: AI_EVENTS.filter(id => ['assassination', 'royalWedding', 'inflation', 'techBreakthrough'].includes(id)),
       left: weigh(-0.7, -0.3, 'unions'), right: weigh(0.6, 0.6, 'none'), bad: __sane(g) };
   })()`);
   const total = Object.values(r.seen).reduce((a, b) => a + b, 0);
@@ -1759,6 +1762,54 @@ test('AI nations face the everyday events too, and decide by their politics', ()
   assert(total > 150 && total < 900, 'AI events should come about once a year per nation, plus the crises: ' + total);
   assert(r.left[0] > r.left[1] && r.right[1] > r.right[0], 'the left raises wages, the authoritarian right breaks the strike: ' + JSON.stringify(r));
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
+});
+
+test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
+  const r = run(`(() => {
+    const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], tax0 = c.policy.tax;
+    // Moving a slider and back again is no choice at all.
+    const ref = Object.assign({}, c.policy);
+    setPolicy(g, 'welfare', c.policy.welfare + 2); const noted = !!c.policyChoice; resetPolicy(g, ref);
+    const cleared = !c.policyChoice;
+    // Two moves in one month are one choice, pictured before the first of them.
+    setPolicy(g, 'tax', tax0 + 0.05); const then = c.policyChoice.then; setPolicy(g, 'education', c.policy.education + 1);
+    const sameThen = c.policyChoice.then === then, moves = policyChoiceMoves(c, c.policyChoice).map(m => m.key).sort();
+    tick(g); g.pending.length = 0; tick(g); g.pending.length = 0;
+    const S = sinceChoice(g, c, c.policyChoice.then);
+    // A law the player passes is pictured too; AI nations keep none of this.
+    const cat = 'press', opt = Object.keys(LAW_CATS[cat].opts).find(o => o !== c.laws[cat]);
+    enactLaw(g, c, cat, opt);
+    const ai = g.countries[1]; enactLaw(g, ai, cat, Object.keys(LAW_CATS[cat].opts).find(o => o !== ai.laws[cat]));
+    const saved = deserializeGame(serializeGame(g)).countries[0];
+    return { noted, cleared, sameThen, moves, since: !!S && Array.isArray(S.groups), law: c.lawChoice && c.lawChoice.opt === opt && !!c.lawChoice.then,
+      aiNone: !ai.lawChoice && !ai.policyChoice, kept: !!(saved.policyChoice && saved.policyChoice.then && saved.lawChoice) };
+  })()`);
+  assert(r.noted && r.cleared, 'a slider moved and put back leaves no choice: ' + JSON.stringify(r));
+  assert(r.sameThen && r.moves.join() === 'education,tax', 'a month\'s moves are one choice, pictured before the first: ' + JSON.stringify(r));
+  assert(r.since, 'what has moved since the choice can be read a month later: ' + JSON.stringify(r));
+  assert(r.law, 'a law the player passes is pictured: ' + JSON.stringify(r));
+  assert(r.aiNone, 'AI nations keep no pictures: ' + JSON.stringify(r));
+  assert(r.kept, 'saves keep the pictures: ' + JSON.stringify(r));
+});
+
+test('AI nations face the Economic Boom and answer by their politics and their debts', () => {
+  const r = run(`(() => {
+    const g = createGame('boom-ai', { size: 'small', countries: 8 });
+    for (let i = 0; i < 6; i++) tick(g);
+    const c = g.countries.find(x => x.alive), ev = eventById('boom');
+    c.laws.banking = 'unregulated'; c.reform = null; c.policy.tax = 0.2; c.policy.infrastructure = 1;
+    const weigh = (econ, credit, debt) => { const save = [c.ideo.econ, c.econ.credit, c.econ.creditTrend, c.treasury];
+      c.ideo.econ = econ; c.econ.creditTrend = c.econ.credit / (1 + credit); c.treasury = -debt * (c.gdpNom || c.gdp);
+      const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i)); [c.ideo.econ, c.econ.credit, c.econ.creditTrend, c.treasury] = save; return w; };
+    return { inList: AI_EVENTS.includes('boom'), left: weigh(-0.6, 0.3, 0), right: weigh(0.6, 0, 0), indebted: weigh(0, 0, 0.8), solvent: weigh(0, 0, 0),
+      flat: ev.options.some(o => o.fx && Object.keys(o.fx).some(k => k !== 'business')) };
+  })()`);
+  assert(r.inList, 'the boom is one of the AI\'s everyday events');
+  assert(r.left[0] > r.left[3] && r.right[3] > r.right[0], 'the left reins in the banks, the right rides the boom: ' + JSON.stringify(r));
+  assert(r.indebted[1] > r.solvent[1], 'an indebted treasury saves the windfall: ' + JSON.stringify(r));
+  assert(!r.flat, 'no option of the boom hands out flat approval');
 });
 
 test('a run on the currency is a political choice: defend the parity or leave gold', () => {
@@ -2035,6 +2086,25 @@ test('who pays a tax: each class\'s take-home income at once, as the economy com
   for (const x of r.rows) { const p = r.played[x.key]; if (p == null) continue; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
 });
 
+test('whose pay the budget is: cutting the army cuts soldiers\' take-home income, as the economy computes it', () => {
+  const r = run(`(() => {
+    const g = createGame('state-pay', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], from = Object.assign({}, c.policy);
+    const to = Object.assign({}, c.policy, { military: Math.max(0, c.policy.military - 1.5), education: c.policy.education + 1 });
+    const rows = classIncomeWinners(g, c, from, to);
+    const saved = serializeGame(g), inc = h => { const o = {}; for (const p of provincesOf(h, 0)) for (const t of POP_KEYS) o[t] = (o[t] || 0) + Math.max(0, p.inc[t] || 0) * (p.pops[t] || 0); return o; };
+    const a = deserializeGame(saved); tick(a); const A = inc(a);
+    const b = deserializeGame(saved); Object.assign(b.countries[0].policy, { military: to.military, education: to.education }); tick(b); const B = inc(b);
+    const played = {}; for (const t of POP_KEYS) if (A[t] > 0) played[t] = B[t] / A[t] - 1;
+    return { rows, played };
+  })()`);
+  const row = k => r.rows.find(x => x.key === k);
+  assert(row('soldiers') && row('soldiers').share < 0, 'a cut in the army\'s budget cuts soldiers\' pay: ' + JSON.stringify(r.rows));
+  assert(row('clerks') && row('clerks').share > 0, 'more for schools raises the clerks\' pay: ' + JSON.stringify(r.rows));
+  for (const k of ['soldiers', 'clerks']) { const x = row(k), p = r.played[k]; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
+});
+
 test('AI budgets read the same loyalty targets: a cut that angers an uneasy backer is taken halfway, paid for elsewhere', () => {
   const r = run(`(() => {
     const g = createGame('heed1', { size: 'small', countries: 10 }); setPlayer(g, 0);
@@ -2297,6 +2367,52 @@ test('bad harvests: a ruined crop cuts the region\'s farm output and the peasant
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('diplomatic web builds read-only bloc/war/subject graphs and supports future-milestone edge sources', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runDw } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'diploweb.js'), 'utf8'), ctx, { filename: 'diploweb.js' });
+  const r = runDw(`(() => {
+    const g = createGame('dw1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 4; i++) { tick(g); g.pending.length = 0; }
+    const ids = g.countries.filter(c => c.alive).map(c => c.id);
+    const b1 = foundBloc(g, ids[0], 'pact', 'Test Concord');
+    if (b1) joinBloc(g, b1, ids[1]);
+    const b2 = foundBloc(g, ids[2], 'pact', 'Test Axis');
+    if (b2) { b2.revisionist = true; joinBloc(g, b2, ids[3]); }
+    g.countries[ids[4]].overlord = ids[0];
+    g.countries[ids[4]].subjectType = 'protectorate';
+    declareWar(g, ids[0], ids[2]); g.pending.length = 0;
+    const snapBefore = serializeGame(g);
+    const focused = buildDiploGraph(g, { mode: 'focused', focusId: ids[0] });
+    const world = buildDiploGraph(g, { mode: 'world', focusId: ids[0] });
+    const pos = layoutDiploGraph(world, 376, 268);
+    // Extension API check: register & unregister a custom future-milestone edge source
+    DIPLO_EDGE_TYPES.test_sphere = { id: 'test_sphere', group: 'pacts', label: 'Sphere', color: '#7a5896', dash: '5 3', width: 1.8, directed: true, priority: 4 };
+    DiploWeb.registerEdgeSource('test_spheres', () => [{ from: ids[0], to: ids[5], type: 'test_sphere', label: 'Sphere' }]);
+    const withExt = buildDiploGraph(g, { mode: 'focused', focusId: ids[0] });
+    DiploWeb.unregisterEdgeSource('test_spheres');
+    delete DIPLO_EDGE_TYPES.test_sphere;
+    const snapAfter = serializeGame(g);
+    const types = new Set(world.edges.map(e => e.type));
+    const allFinite = [...pos.values()].every(p => Number.isFinite(p.x) && Number.isFinite(p.y) && p.r > 0);
+    return {
+      unchanged: snapBefore === snapAfter,
+      hasWar: types.has('war'),
+      hasPact: types.has('pact'),
+      hasRev: types.has('revisionist'),
+      hasSub: types.has('subject'),
+      extAdded: withExt.edges.some(e => e.type === 'test_sphere'),
+      focusedNodes: focused.nodes.length,
+      worldNodes: world.nodes.length,
+      allFinite
+    };
+  })()`);
+  assert(r.unchanged, 'buildDiploGraph must not mutate game state');
+  assert(r.hasWar && r.hasPact && r.hasRev && r.hasSub, 'diplomatic web detects war, pact, revisionist pact and subject edges: ' + JSON.stringify(r));
+  assert(r.extAdded, 'registerEdgeSource adds custom future-milestone edges: ' + JSON.stringify(r));
+  assert(r.focusedNodes >= 3 && r.worldNodes >= 8 && r.allFinite, 'layout positions are finite for all nodes: ' + JSON.stringify(r));
+});
+
 test('the AI\'s upheavals strike where their causes are: graft and a free press, hardship, a disaffected court', () => {
   const r = run(`(() => {
     const g = createGame('shock1', { size: 'small', countries: 8 }); setPlayer(g, 0);
@@ -2374,6 +2490,65 @@ test('economy, pops, and province visuals conserve fiscal flow and stay read-onl
   assert(r.unchanged, 'econvisuals helpers mutated game state');
   assert(r.checked >= 4 && r.maxImbal < 1e-6, 'moneyFlowData failed conservation: ' + r.maxImbal);
   assert(!r.badSvg && r.hasPulse && r.hasPops && r.hasProv && r.nanFree, 'econvisuals render issue: ' + JSON.stringify(r));
+});
+
+test('the AI\'s upheavals act through real things: the minister caught, the movement fed, the general turned', () => {
+  const r = run(`(() => {
+    const g = createGame('shock2', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.id !== 0 && x.alive);
+    for (const p of POST_KEYS) if (!c.cabinet[p]) aiAppoint(g, c, p);
+    // A scandal in a free state: the caught minister goes.
+    c.gov = 'democracy'; c.freedom = 80;
+    const m = scandalMinister(c), post = postOf(c, m), legit = c.legitimacy;
+    const said = aiScandal(g, c);
+    const gone = c.cabinet[post] !== m, legitLost = legit - c.legitimacy;
+    // In a closed state the government shields them.
+    for (const p of POST_KEYS) if (!c.cabinet[p]) aiAppoint(g, c, p);
+    c.gov = 'absMonarchy'; c.freedom = 10;
+    const m2 = scandalMinister(c), p2 = postOf(c, m2), corr = c.corruption;
+    aiScandal(g, c);
+    const kept = c.cabinet[p2] === m2 && c.corruption > corr;
+    // Protests in a jobless economy feed the labour movement.
+    c.gov = 'democracy'; c.econ.unemployment = 0.08;
+    const lab = c.movements.labor, s0 = lab.support, r0 = lab.radicalism;
+    aiProtests(g, c);
+    const fed = lab.support > s0 && lab.radicalism > r0;
+    // An intrigue turns a general.
+    for (const x of courtOf(c)) if (x !== c.leader) x.opL = 20;
+    const sch = c.cabinet[POST_KEYS.find(p => c.cabinet[p])]; sch.opL = -60;
+    const favors = c.generals.map(x => x.favor || 0);
+    aiIntrigue(g, c);
+    const turned = c.generals.some((x, i) => (x.favor || 0) < favors[i] - 10);
+    return { said, gone, legitLost, kept, fed, turned, bad: __sane(g) };
+  })()`);
+  assert(r.gone && /dismissed/.test(r.said), 'a free state dismisses the minister the press caught: ' + JSON.stringify(r));
+  assert(r.legitLost > 10, 'with a free press the scandal costs the right to rule: ' + JSON.stringify(r));
+  assert(r.kept, 'a closed state shields its minister and grows more corrupt: ' + JSON.stringify(r));
+  assert(r.fed, 'protests feed the labour movement where people are out of work: ' + JSON.stringify(r));
+  assert(r.turned, 'an intrigue turns a general against the ruler: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('the generals\' demand: refusing turns the generals, paying raises the budget, and AI governments weigh it by their power base', () => {
+  const r = run(`(() => {
+    const g = createGame('generals-demand', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], ev = eventById('generals');
+    const fav = c.generals.map(x => x.favor || 0), mil0 = c.policy.military;
+    const said = resolveEventFor(g, c, ev, 1, {});
+    const turned = c.generals.every((x, i) => (x.favor || 0) < fav[i] - 10);
+    resolveEventFor(g, c, ev, 0, {});
+    const paid = c.policy.military > mil0 + 1.4;
+    const ai = g.countries[1], keep = ai.gov;
+    ai.gov = 'junta'; const junta = ev.options.map((o, i) => aiOptionWeight(g, ai, ev, o, i));
+    ai.gov = 'democracy'; const dem = ev.options.map((o, i) => aiOptionWeight(g, ai, ev, o, i)); ai.gov = keep;
+    return { said, turned, paid, junta, dem, text: ev.text(g, c) };
+  })()`);
+  assert(r.turned && /one to watch/.test(r.said), 'refusing lowers every general\'s favor and names the one to watch: ' + JSON.stringify(r));
+  assert(r.paid, 'paying raises military spending by 1.5% of GDP');
+  assert(r.junta[0] / r.junta[1] > r.dem[0] / r.dem[1], 'a junta pays more readily than a democracy: ' + JSON.stringify(r));
+  assert(/% of GDP/.test(r.text), 'the demand says how much the army gets: ' + r.text);
 });
 
 test('save/load preserves mid-month credit, harvests, sticky wages, clout, trade flows, and shared characters', () => {

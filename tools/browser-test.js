@@ -74,6 +74,18 @@ const { chromium } = require('playwright');
   if (!pw.err && !/Take-home income at once/.test(pw.text)) errors.push('Who gains, who loses did not show what each class takes home after the tax change: ' + pw.text.slice(0, 200));
   if (pw.err || !/Business/.test(pw.text) || !/heading for/.test(pw.text)) errors.push('Who gains, who loses did not show the tax change\'s stakes: ' + (pw.err || pw.text.slice(0, 160)));
   if (!pw.reset) errors.push('"Put the sliders back" did not restore the tax rate');
+  // What actually happened: a month after the sliders move, the Policy card says what has changed since.
+  const since = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], tax0 = c.policy.tax;
+    const el = document.querySelector('input[data-policy="tax"]');
+    if (!el) return { err: 'no tax slider' };
+    el.value = String(tax0 > 0.4 ? tax0 - 0.05 : tax0 + 0.05); el.dispatchEvent(new Event('input', { bubbles: true }));
+    tick(g); g.pending.length = 0; UI.tab = 'economy'; UI.renderTab();
+    const text = (document.querySelector('#tab-body') || {}).textContent || '';
+    c.policy.tax = tax0; c.policyChoice = null; UI.renderTab();
+    return { text: (text.match(/What actually happened[^]*?doing/) || [''])[0] };
+  });
+  if (since.err || !/What actually happened/.test(since.text) || !/tax rate/.test(since.text)) errors.push('A month after the tax slider moved, the Policy card did not say what actually happened: ' + (since.err || since.text.slice(0, 200)));
   // Who gains, who loses from money growth: a printing government's slider shows savers, wage earners and debtors.
   const mwin = await page.evaluate(() => {
     const c = App.game.countries[App.game.player], law0 = c.laws.monetary, mg0 = c.policy.moneyGrowth;
@@ -254,6 +266,18 @@ const { chromium } = require('playwright');
   });
   if (seg) { await page.mouse.move(seg.x, seg.y); const tipText = await page.textContent('#map-tooltip'); if (!/Trade:/.test(tipText)) errors.push('Hovering a trade line shows no trade tooltip: ' + tipText.slice(0, 80)); }
   else errors.push('The trade map mode drew no trade lines.');
+  // Diplomatic Web: rendered in Diplomacy & Blocs with interactive filters and expandable modal.
+  await page.click('#tabs [data-tab="diplomacy"]');
+  const dwInfo = await page.evaluate(() => ({
+    svg: !!document.querySelector('#tab-body .dw-svg'),
+    nodes: document.querySelectorAll('#tab-body .dw-node').length
+  }));
+  if (!dwInfo.svg || dwInfo.nodes < 1) errors.push('Diplomatic Web did not render in Diplomacy tab: ' + JSON.stringify(dwInfo));
+  await page.click('#tabs [data-tab="blocs"]');
+  await page.click('#tab-body [data-dw-expand]');
+  const dwModalOk = await page.evaluate(() => !!document.querySelector('.modal.dw-modal .dw-svg'));
+  if (!dwModalOk) errors.push('Diplomatic Web expanded modal did not open from Blocs tab');
+  await page.evaluate(() => UI.closeAllModals());
   // The daily clock runs the weekly steps on their days, and each week's news comes in its week.
   const clock = await page.evaluate(() => {
     const g = App.game, keep = UI.modalOpen;

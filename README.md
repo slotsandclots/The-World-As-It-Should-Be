@@ -175,7 +175,9 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Shares at a glance.** Donut charts show who holds power (interest groups by clout, seats in parliament), where the money comes from and goes, who holds the debt, what the economy makes, who your people are and who you trade with. Hover a slice for its exact figure, click it for what is behind it.
 
-**Who gains, who loses.** Before you choose, every reform in the Politics tab and every tax, spending and tariff slider in the Economy tab shows which interest groups gain and which lose, weighted by their clout, where their loyalty is heading, and who would turn disloyal. Loyalty doesn't jump when you move a slider: it drifts toward its new target over the months.
+**Who gains, who loses.** Before you choose, every reform in the Politics tab and every tax, spending and tariff slider in the Economy tab shows which interest groups gain and which lose, weighted by their clout, where their loyalty is heading, and who would turn disloyal. Loyalty doesn't jump when you move a slider: it drifts toward its new target over the months. Afterwards, for three years, the Policy card and the Constitution card show what actually happened since your last slider moves and your last new law: unemployment, living standards, support, stability and the interest groups that moved most.
+
+**Whose pay the budget is.** The sliders' card also shows each class's take-home income at once: what a tax takes, what welfare gives, and whose pay the state's budget is. A cut to the army is a cut in soldiers' pay; more for schools and hospitals is a raise for teachers, nurses and clerks.
 
 **Saves and settings.** As many save slots as you like, an autosave every January, and JSON save-file export and import (Menu → Save / Load game). The title screen offers to continue your latest game. Menu → Settings provides interface scaling (90%–120%), a colorblind-friendly Okabe–Ito map and UI palette, a high-contrast theme, reduced motion, and a keyboard/map controls guide.
 
@@ -193,6 +195,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/balance.js` | Infamy, coalitions, occupation, core land, arms races, difficulty |
 | `js/empire.js` | Subjects, integration, annexation, releasing and restoring nations |
 | `js/blocs.js` | Military pacts, free-trade zones, customs unions, confederations |
+| `js/diploweb.js`, `css/diploweb.css` | Read-only interactive Diplomatic Web network graph (wars, blocs, revisionist pacts, subjects, rivalries) with extensible `DIPLO_EDGE_TYPES` / `registerEdgeSource` API |
 | `js/federal.js` | Province designations, separatism, federations |
 | `js/coalitions.js` | Hung parliaments, coalition governments, partner demands |
 | `js/laws.js` | Laws, bills, interest groups and their leaders, hybrid regime labels |
