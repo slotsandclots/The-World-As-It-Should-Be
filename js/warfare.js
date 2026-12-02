@@ -45,10 +45,11 @@ function buryTheDead(game, c, n) {
   for (const t of ['soldiers', 'peasants', 'laborers']) {
     const total = provs.reduce((s, p) => s + (p.pops[t] || 0), 0);
     if (total <= 0 || left <= 0) continue;
-    const share = Math.min(1, left / total) * (t === 'soldiers' ? 1 : 0.5);
+    const share = Math.min(t === 'soldiers' ? 1 : 0.5, left / total);
     for (const p of provs) { const d = (p.pops[t] || 0) * share; p.pops[t] -= d; p.pop -= d; left -= d; }
   }
   const taken = n - Math.max(0, left);
+  if (taken > 0) c.pop = Math.max(0, (c.pop || 0) - taken);
   c._warDead = (c._warDead || 0) + taken;
   return taken;
 }
