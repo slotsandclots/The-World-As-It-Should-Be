@@ -1,0 +1,219 @@
+/* Phase 8: Interactive Diplomatic Web & Blocs Constellation.
+ * Uses theme custom properties so it harmonizes seamlessly with both the warm
+ * walnut-and-linen tabletop theme and the default stylesheet.
+ */
+
+.dw-card {
+  position: relative;
+}
+.dw-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 7px;
+  flex-wrap: wrap;
+}
+.dw-head h3 {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dw-ctrls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.dw-ctrls button {
+  padding: 2px 7px;
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+
+.dw-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 7px;
+}
+button.dw-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 1.3;
+  cursor: pointer;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  box-shadow: none;
+  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+}
+button.dw-pill:hover:not(:disabled) {
+  background: var(--panel3);
+  border-color: var(--gold);
+  color: var(--text);
+}
+button.dw-pill.active {
+  background: var(--panel3);
+  border-color: var(--gold);
+  color: var(--gold-hi);
+  font-weight: 650;
+}
+.dw-pill .dw-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+.dw-pill .dw-cnt {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.78;
+}
+
+.dw-stage {
+  position: relative;
+  border-radius: 6px;
+  background: var(--panel2);
+  border: 1px solid var(--line-soft);
+  overflow: hidden;
+}
+.dw-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  user-select: none;
+}
+
+/* Edges */
+.dw-edge {
+  fill: none;
+  stroke-linecap: round;
+  opacity: 0.82;
+  transition: opacity .18s ease, stroke-width .18s ease;
+}
+.dw-edge.dim { opacity: 0.1; }
+.dw-edge.hl { opacity: 1; }
+.dw-edge.hidden-edge { opacity: 0 !important; pointer-events: none; }
+
+/* Nodes */
+.dw-node {
+  cursor: pointer;
+  transition: opacity .18s ease;
+}
+.dw-node.dim { opacity: 0.2; }
+.dw-node .dw-halo {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.6;
+  stroke-dasharray: 3 2;
+  opacity: 0.75;
+}
+.dw-node .dw-ring {
+  fill: var(--panel);
+  stroke: var(--line);
+  stroke-width: 1.6;
+  transition: stroke .15s ease, stroke-width .15s ease;
+}
+.dw-node.focus .dw-ring {
+  stroke: var(--gold);
+  stroke-width: 2.3;
+}
+.dw-node:hover .dw-ring,
+.dw-node.hl .dw-ring {
+  stroke: var(--gold-hi);
+  stroke-width: 2.4;
+}
+.dw-node .dw-lbl {
+  font-family: var(--sans);
+  font-size: 9.5px;
+  font-weight: 600;
+  fill: var(--text);
+  paint-order: stroke;
+  stroke: var(--panel2);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+.dw-node.focus .dw-lbl {
+  font-weight: 700;
+  fill: var(--gold-hi);
+}
+.dw-node .dw-gp {
+  font-size: 9px;
+  fill: var(--gold);
+}
+
+/* World War banner when active */
+.dw-ww {
+  margin-bottom: 7px;
+  padding: 6px 9px;
+  border-radius: 5px;
+  border: 1px solid var(--bad);
+  background: rgba(166, 44, 34, 0.1);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.dw-ww b { color: var(--bad); }
+
+/* Inspector footer & legend */
+.dw-info {
+  margin-top: 7px;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: var(--panel3);
+  border: 1px solid var(--line-soft);
+  font-size: 11.5px;
+  line-height: 1.4;
+  min-height: 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+.dw-info-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.dw-info-top b {
+  color: var(--gold-hi);
+  font-family: var(--display);
+  font-size: 12px;
+  letter-spacing: .03em;
+}
+.dw-info-ties {
+  color: var(--muted);
+  font-size: 11px;
+}
+.dw-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.dw-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.dw-leg-line {
+  width: 18px;
+  height: 8px;
+  flex: none;
+}
+
+/* Expanded modal canvas */
+.modal.dw-modal { width: min(760px, 94vw); }
+.modal.dw-modal .dw-svg { max-height: 60vh; }
+
+@media (prefers-reduced-motion: reduce) {
+  .dw-edge, .dw-node, .dw-pill, .dw-node .dw-ring {
+    transition: none !important;
+  }
+}

@@ -254,6 +254,18 @@ const { chromium } = require('playwright');
   });
   if (seg) { await page.mouse.move(seg.x, seg.y); const tipText = await page.textContent('#map-tooltip'); if (!/Trade:/.test(tipText)) errors.push('Hovering a trade line shows no trade tooltip: ' + tipText.slice(0, 80)); }
   else errors.push('The trade map mode drew no trade lines.');
+  // Diplomatic Web: rendered in Diplomacy & Blocs with interactive filters and expandable modal.
+  await page.click('#tabs [data-tab="diplomacy"]');
+  const dwInfo = await page.evaluate(() => ({
+    svg: !!document.querySelector('#tab-body .dw-svg'),
+    nodes: document.querySelectorAll('#tab-body .dw-node').length
+  }));
+  if (!dwInfo.svg || dwInfo.nodes < 1) errors.push('Diplomatic Web did not render in Diplomacy tab: ' + JSON.stringify(dwInfo));
+  await page.click('#tabs [data-tab="blocs"]');
+  await page.click('#tab-body [data-dw-expand]');
+  const dwModalOk = await page.evaluate(() => !!document.querySelector('.modal.dw-modal .dw-svg'));
+  if (!dwModalOk) errors.push('Diplomatic Web expanded modal did not open from Blocs tab');
+  await page.evaluate(() => UI.closeAllModals());
   // The daily clock runs the weekly steps on their days, and each week's news comes in its week.
   const clock = await page.evaluate(() => {
     const g = App.game, keep = UI.modalOpen;
