@@ -171,6 +171,24 @@ test('subjects pay tribute, can win independence, and fallen nations can be rest
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('vassals are held to an arms limit while subjects, and lose it when free', () => {
+  const r = run(`(() => { const g = createGame('subjarms', { size: 'small' }); setPlayer(g, 0); g.truces = {};
+    const n = getNeighbors(g, 0)[0]; const S = g.countries[n];
+    makeSubject(g, 0, n, 'vassal', 'war');
+    S.revanchism = 0; S.policy.military = 9;
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const limited = !!(S.treaty && S.treaty.subject && S.treaty.by[0] === 0);
+    const capped = S.treaty && (S.treaty.broken || S.policy.military <= S.treaty.milCap + 0.05);
+    const odds = independenceOdds(g, S);
+    freeSubject(g, n, 'released');
+    return { limited, capped, odds: odds.need > 0 && odds.mine > 0, cleared: S.treaty == null, bad: __sane(g) }; })()`);
+  assert(r.limited, 'vassal has no arms limit');
+  assert(r.capped, 'vassal military spending above its limit without breaking it');
+  assert(r.odds, 'independence odds not computed');
+  assert(r.cleared, 'freed subject kept its arms limit');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('blocs trade inside a shared market, defend members and apply a common tariff', () => {
   const r = run(`(() => { const g = createGame('blocs', { size: 'small' }); setPlayer(g, 0); g.truces = {};
     const n = getNeighbors(g, 0)[0];
