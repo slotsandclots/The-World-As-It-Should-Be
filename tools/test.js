@@ -698,6 +698,44 @@ test('migration costs lives: more abroad, fleeing, in winter and among the poor;
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('the war dead leave the people: soldiers first, then the young men of the countryside', () => {
+  const r = run(`(() => { const g = createGame('wardead1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], P = g.world.provinces.filter(p => p.owner === 0 && p.pops);
+    const sum = t => P.reduce((s, p) => s + (t ? (p.pops[t] || 0) : POP_KEYS.reduce((a, k) => a + (p.pops[k] || 0), 0)), 0);
+    const pop0 = sum(), sol0 = sum('soldiers'), peas0 = sum('peasants');
+    const n1 = sol0 * 0.3; const t1 = buryTheDead(g, c, n1);
+    const fewerPop = pop0 - sum(), fewerSol = sol0 - sum('soldiers'), samePeas = Math.abs(sum('peasants') - peas0) < 1e-6;
+    const popPSum = P.every(p => Math.abs(p.pop - POP_KEYS.reduce((a, k) => a + (p.pops[k] || 0), 0)) < 1e-3);
+    // More dead than soldiers: the rest come from the peasants.
+    const pop1 = sum(), sol1 = sum('soldiers'), n2 = sol1 + 5000; const t2 = buryTheDead(g, c, n2);
+    const over = { taken: t2, lost: pop1 - sum(), noSoldiers: sum('soldiers') < 1e-6, peasLost: peas0 - sum('peasants'), cPopSync: Math.abs(c.pop - sum()) < 1e-2 };
+    // A real war: the dead counted in the war match the pops that are gone, and c.pop stays in sync.
+    const n = getNeighbors(g, 0)[0]; c._warDead = 0; g.countries[n]._warDead = 0;
+    declareWar(g, 0, n);
+    let maxPopDrift = 0;
+    for (let i = 0; i < 14; i++) {
+      tick(g); g.pending.length = 0;
+      for (const x of g.countries) if (x.alive) {
+        const ps = g.world.provinces.filter(p => p.owner === x.id).reduce((s, p) => s + p.pop, 0);
+        maxPopDrift = Math.max(maxPopDrift, Math.abs(x.pop - ps));
+      }
+    }
+    const w = g.wars.find(x => (x.a.includes(0) || x.b.includes(0)));
+    return { t1, n1, fewerPop, fewerSol, samePeas, popPSum, over, n2, maxPopDrift, yr: c.warDeadYear, warOn: !!w, bad: __sane(g) }; })()`);
+  assert(Math.abs(r.t1 - r.n1) < 1e-6 * r.n1 + 1e-6, 'all the fallen should be taken out of the pops');
+  assert(Math.abs(r.fewerPop - r.n1) < 1e-3 * r.n1 + 1, 'the people should shrink by the fallen: ' + r.fewerPop + ' vs ' + r.n1);
+  assert(Math.abs(r.fewerSol - r.n1) < 1e-3 * r.n1 + 1, 'the fallen should come out of the soldiers first');
+  assert(r.samePeas, 'peasants should not die while there are soldiers to fall');
+  assert(r.popPSum, 'province totals should match their pops');
+  assert(r.over.noSoldiers && r.over.peasLost > 0, 'when the army outnumbers its soldiers, the countryside should pay');
+  assert(Math.abs(r.over.taken - r.n2) < 1e-3 * r.n2 + 1, 'overflow casualties should be fully taken when countryside pops suffice: ' + r.over.taken + ' vs ' + r.n2);
+  assert(Math.abs(r.over.lost - r.over.taken) < 1e-3 * r.n2 + 1, 'every fallen man taken should be counted');
+  assert(r.over.cPopSync && r.maxPopDrift < 1, 'country pop should stay in sync with province pops after battles: drift=' + r.maxPopDrift);
+  assert(r.yr != null, 'the year should record the war dead');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('cities: housing shortages raise rents and slums; development lowers births', () => {
   const r = run(`(() => { const g = createGame('city1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }

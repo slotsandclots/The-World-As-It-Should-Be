@@ -46,6 +46,7 @@ Object.assign(UI, {
         <div class="kv" title="0 = everyone earns the same, 1 = one person has everything. High inequality strengthens the labor movement."><span>Inequality (Gini)</span><span class="${(c.gini || 0) > 0.5 ? 'bad' : ''}">${(c.gini || 0).toFixed(2)}</span></div>
         <div class="kv"><span>Births</span><span>${yr(births)} per 1,000 a year</span></div>
         <div class="kv"><span>Deaths</span><span>${yr(deaths)} per 1,000 a year</span></div>
+        ${(c.warDeadYear || 0) > 0 ? `<div class="kv" title="Soldiers killed in battle last year. They leave the people for good: the army must recruit their replacements from the peasants."><span>Fallen in war last year</span><span class="bad">${fmtPop(c.warDeadYear)}</span></div>` : ''}
       </div>
       <h4>Largest cities</h4>${cities.map(x => `<div class="kv"><span>${esc(x.name)}${x.id === c.capital ? ' ★' : ''}</span><span>${fmtPop(x.size)}${(() => { const p = g.world.provinces[x.id]; return p && p.occupancy > 1.02 ? ` <span class="bad small">· ${pct(p.slum)} in slums</span>` : ''; })()}</span></div>`).join('')}</div>`;
     return h;

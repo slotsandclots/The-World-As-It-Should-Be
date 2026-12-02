@@ -105,7 +105,8 @@ function tickPeoples(game) {
   if (game.month % 12 === 0) for (const c of game.countries) {
     if (c.alive) c.claims = nationalClaims(game, c);
     c.migYear = { in: c._migIn || 0, out: c._migOut || 0, dead: c._migDead || 0, fled: c._migFledDead || 0, moved: c._migMoved || 0 };
-    c._migIn = 0; c._migOut = 0; c._migDead = 0; c._migFledDead = 0; c._migMoved = 0;
+    c.warDeadYear = c._warDead || 0;
+    c._migIn = 0; c._migOut = 0; c._migDead = 0; c._migFledDead = 0; c._migMoved = 0; c._warDead = 0;
   }
 }
 
