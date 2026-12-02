@@ -1619,7 +1619,7 @@ test('AI nations face the everyday events too, and decide by their politics', ()
     const ev = eventById('strike'), c = g.countries.find(x => x.alive);
     const weigh = (econ, auth, labor) => { const save = [c.ideo.econ, c.ideo.auth, c.laws.labor]; c.ideo.econ = econ; c.ideo.auth = auth; c.laws.labor = labor;
       const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i)); [c.ideo.econ, c.ideo.auth, c.laws.labor] = save; return w; };
-    return { seen, flatOnly: AI_EVENTS.filter(id => ['assassination', 'royalWedding', 'boom', 'inflation', 'techBreakthrough'].includes(id)),
+    return { seen, flatOnly: AI_EVENTS.filter(id => ['assassination', 'royalWedding', 'inflation', 'techBreakthrough'].includes(id)),
       left: weigh(-0.7, -0.3, 'unions'), right: weigh(0.6, 0.6, 'none'), bad: __sane(g) };
   })()`);
   const total = Object.values(r.seen).reduce((a, b) => a + b, 0);
@@ -1628,6 +1628,24 @@ test('AI nations face the everyday events too, and decide by their politics', ()
   assert(total > 150 && total < 900, 'AI events should come about once a year per nation, plus the crises: ' + total);
   assert(r.left[0] > r.left[1] && r.right[1] > r.right[0], 'the left raises wages, the authoritarian right breaks the strike: ' + JSON.stringify(r));
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
+});
+
+test('AI nations face the Economic Boom and answer by their politics and their debts', () => {
+  const r = run(`(() => {
+    const g = createGame('boom-ai', { size: 'small', countries: 8 });
+    for (let i = 0; i < 6; i++) tick(g);
+    const c = g.countries.find(x => x.alive), ev = eventById('boom');
+    c.laws.banking = 'unregulated'; c.reform = null; c.policy.tax = 0.2; c.policy.infrastructure = 1;
+    const weigh = (econ, credit, debt) => { const save = [c.ideo.econ, c.econ.credit, c.econ.creditTrend, c.treasury];
+      c.ideo.econ = econ; c.econ.creditTrend = c.econ.credit / (1 + credit); c.treasury = -debt * (c.gdpNom || c.gdp);
+      const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i)); [c.ideo.econ, c.econ.credit, c.econ.creditTrend, c.treasury] = save; return w; };
+    return { inList: AI_EVENTS.includes('boom'), left: weigh(-0.6, 0.3, 0), right: weigh(0.6, 0, 0), indebted: weigh(0, 0, 0.8), solvent: weigh(0, 0, 0),
+      flat: ev.options.some(o => o.fx && Object.keys(o.fx).some(k => k !== 'business')) };
+  })()`);
+  assert(r.inList, 'the boom is one of the AI\'s everyday events');
+  assert(r.left[0] > r.left[3] && r.right[3] > r.right[0], 'the left reins in the banks, the right rides the boom: ' + JSON.stringify(r));
+  assert(r.indebted[1] > r.solvent[1], 'an indebted treasury saves the windfall: ' + JSON.stringify(r));
+  assert(!r.flat, 'no option of the boom hands out flat approval');
 });
 
 test('a run on the currency is a political choice: defend the parity or leave gold', () => {
