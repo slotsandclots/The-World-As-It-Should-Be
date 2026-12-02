@@ -17,10 +17,11 @@ const MAP3D = {
   RELIEF_POW: 1.45,   // flatter lowlands, sculpted mountain ranges
   DEPTH: 2.0,         // depth of the deepest sea floor, in tiles
   SHORE: 0.05,        // small shoreline lift so land stays dry above sea level
+  TABLE_Y: -0.58,     // height of the physical walnut tabletop below the map sheet
   MAX_VERTS: 260000,  // terrain mesh vertex budget
   MAX_PROVS: 2048,    // GPU per-province lookup table capacity
   FOV: 38,
-  PITCH_FAR: 68,      // degrees above horizon zoomed out (near-top-down atlas)
+  PITCH_FAR: 63,      // degrees above horizon zoomed out (seated Victoria/CK3 tabletop angle)
   PITCH_NEAR: 32,     // degrees above horizon zoomed in (Imperator tabletop angle)
   TILT_RANGE: 24,     // right-/shift-drag tilt offset range
   MIN_DIST: 11,       // deep regional close-up for cities, forests, rivers & roads
@@ -42,6 +43,7 @@ class Map3D {
     this.active = false;
     this.world = null;
     this.seed = 0;
+    this.mapMargin = 5.0;
     this.styleMode = 'auto'; // 'auto' | 'paper' | 'relief'
     this.lastOpts = null;
     this.lastGame = null;
@@ -74,7 +76,7 @@ class Map3D {
     R.setPixelRatio(this.softwareGL ? 0.5 : Math.min(2, window.devicePixelRatio || 1));
 
     this.scene = new THREE.Scene();
-    this.bgColor = new THREE.Color(0x9fb0b2);
+    this.bgColor = new THREE.Color(0x1a0f08);
     this.scene.background = this.bgColor;
     this.camera = new THREE.PerspectiveCamera(MAP3D.FOV, 1, 0.4, 4500);
     this.ray = new THREE.Raycaster();
@@ -106,7 +108,7 @@ class Map3D {
     this.noiseTex.needsUpdate = true;
 
     this.sunDir = new THREE.Vector3(-0.56, 0.72, -0.42).normalize();
-    this.fogColor = new THREE.Color(0xb8c5c6);
+    this.fogColor = new THREE.Color(0xd6c7ae);
     this.fogRange = new THREE.Vector2(300, 900);
     this.sharedUniforms = null;
     this._lastAnimRender = 0;
@@ -138,7 +140,7 @@ class Map3D {
   }
 
   reliefScale() {
-    return 1 - this.paperBlend() * 0.66;
+    return 1 - this.paperBlend() * 0.88;
   }
 
   // ------------------------------------------------------------------ world upload (once per world)
@@ -157,7 +159,11 @@ class Map3D {
     const { W, H, height, provOf } = world;
     const N = W * H;
     this.seed = hashString(String(world.seed)) & 0xffff;
+    this.mapMargin = clamp(Math.min(W, H) * 0.056, 3.4, 6.4);
 
+    this.disposeMesh('tableMesh');
+    this.disposeMesh('mapFrameMesh');
+    this.disposeMesh('deskPropsMesh');
     this.disposeMesh('terrain');
     this.disposeMesh('ocean');
     this.disposeMesh('riversMesh');
@@ -244,10 +250,11 @@ class Map3D {
     const common = {
       uWorldSize: { value: new THREE.Vector2(W, H) },
       uMaxTile: { value: new THREE.Vector2(W - 1, H - 1) },
+      uMapMargin: { value: this.mapMargin },
       uSeed: { value: this.seed },
       uTime: { value: 0 },
       uPaperBlend: { value: 1 },
-      uReliefScale: { value: 0.34 },
+      uReliefScale: { value: 0.12 },
       uTileStatic: { value: this.tileStaticTex },
       uTileFields: { value: this.tileFieldsTex },
       uNoiseTex: { value: this.noiseTex },
@@ -272,8 +279,8 @@ class Map3D {
     this.terrain = new THREE.Mesh(geo, this.terrainMat);
     this.scene.add(this.terrain);
 
-    // 3. Ocean plane at sea level.
-    const og = new THREE.PlaneGeometry(W * 2.4, H * 2.4);
+    // 3. Ocean plane at sea level, strictly bounded inside the cartographic map sheet.
+    const og = new THREE.PlaneGeometry(W, H);
     og.rotateX(-Math.PI / 2);
     og.translate(W / 2, 0, H / 2);
     this.oceanMat = new THREE.ShaderMaterial({
@@ -288,12 +295,320 @@ class Map3D {
     this.ocean.renderOrder = 1;
     this.scene.add(this.ocean);
 
-    // 4. Crisp vector river ribbons, road/railway network, and instanced 3D forest groves.
+    // 4. Physical walnut tabletop, ornate parchment map board frame, and 3D desk instruments.
+    const propShadows = this.buildDeskProps(W, H, this.mapMargin);
+    this.buildTabletop(W, H, this.mapMargin, propShadows);
+    this.buildMapFrame(W, H, this.mapMargin);
+
+    // 5. Crisp vector river ribbons, road/railway network, and instanced 3D forest groves.
     this.buildRiversMesh(riverData.paths);
     this.buildRoadsMesh(this.roadEdges);
     this.buildForestsMesh(world);
 
     this.resetView(true);
+  }
+
+  // Physical hand-planed walnut tabletop surrounding the framed map sheet.
+  buildTabletop(W, H, M, propShadows) {
+    const span = Math.max(W, H);
+    const tg = new THREE.PlaneGeometry(span * 5.2, span * 5.2);
+    tg.rotateX(-Math.PI / 2);
+    tg.translate(W / 2, MAP3D.TABLE_Y, H / 2);
+    const arr = [];
+    for (let i = 0; i < 12; i++) {
+      const s = propShadows && propShadows[i];
+      arr.push(s ? new THREE.Vector4(s[0], s[1], s[2], s[3]) : new THREE.Vector4(-9999, -9999, 1, 1));
+    }
+    this.tableMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: MAP3D_TABLE_VERT,
+      fragmentShader: MAP3D_TABLE_FRAG,
+      uniforms: {
+        uWorldSize: this.sharedUniforms.uWorldSize,
+        uMapMargin: this.sharedUniforms.uMapMargin,
+        uNoiseTex: this.sharedUniforms.uNoiseTex,
+        uSunDir: this.sharedUniforms.uSunDir,
+        uPropShadowCount: { value: Math.min(12, (propShadows && propShadows.length) || 0) },
+        uPropShadows: { value: arr },
+      },
+    });
+    this.tableMesh = new THREE.Mesh(tg, this.tableMat);
+    this.tableMesh.renderOrder = 0;
+    this.scene.add(this.tableMesh);
+  }
+
+  // Hollow cream-parchment cartographic neatline border + beveled walnut/paper slab rim down to the table.
+  buildMapFrame(W, H, M) {
+    const pos = [], norm = [], ftype = [];
+    const yTop = 0.018, yBot = MAP3D.TABLE_Y;
+    const x0 = -M, x1 = W + M, z0 = -M, z1 = H + M;
+    const ix0 = 0.04, ix1 = W - 0.04, iz0 = 0.04, iz1 = H - 0.04;
+    const bev = Math.min(0.45, M * 0.11);
+    const pushQuad = (a, b, c, d, n, ft) => {
+      pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+      for (let k = 0; k < 6; k++) { norm.push(...n); ftype.push(ft); }
+    };
+    // 4 top parchment margin strips around [0..W, 0..H] (CCW from above -> +Y normal).
+    pushQuad([x0, yTop, z0], [x0, yTop, iz0], [x1, yTop, iz0], [x1, yTop, z0], [0, 1, 0], 0); // North
+    pushQuad([x0, yTop, iz1], [x0, yTop, z1], [x1, yTop, z1], [x1, yTop, iz1], [0, 1, 0], 0); // South
+    pushQuad([x0, yTop, iz0], [x0, yTop, iz1], [ix0, yTop, iz1], [ix0, yTop, iz0], [0, 1, 0], 0); // West
+    pushQuad([ix1, yTop, iz0], [ix1, yTop, iz1], [x1, yTop, iz1], [x1, yTop, iz0], [0, 1, 0], 0); // East
+
+    // 4 beveled outer slab sidewalls dropping solidly onto the wooden tabletop.
+    const bx0 = x0 - bev, bx1 = x1 + bev, bz0 = z0 - bev, bz1 = z1 + bev;
+    const nLen = Math.hypot(bev, yTop - yBot) || 1;
+    const ny = bev / nLen, nh = (yTop - yBot) / nLen;
+    pushQuad([x0, yTop, z0], [x1, yTop, z0], [bx1, yBot, bz0], [bx0, yBot, bz0], [0, ny, -nh], 1); // North wall
+    pushQuad([x1, yTop, z1], [x0, yTop, z1], [bx0, yBot, bz1], [bx1, yBot, bz1], [0, ny, nh], 1);  // South wall
+    pushQuad([x0, yTop, z1], [x0, yTop, z0], [bx0, yBot, bz0], [bx0, yBot, bz1], [-nh, ny, 0], 1); // West wall
+    pushQuad([x1, yTop, z0], [x1, yTop, z1], [bx1, yBot, bz1], [bx1, yBot, bz0], [nh, ny, 0], 1);  // East wall
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    geo.setAttribute('aFaceType', new THREE.Float32BufferAttribute(ftype, 1));
+    const mat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: MAP3D_FRAME_VERT,
+      fragmentShader: MAP3D_FRAME_FRAG,
+      uniforms: Object.assign({}, this.sharedUniforms),
+    });
+    this.mapFrameMesh = new THREE.Mesh(geo, mat);
+    this.mapFrameMesh.renderOrder = 2;
+    this.scene.add(this.mapFrameMesh);
+  }
+
+  // Crafted 3D physical tabletop desk props around the map (books, scroll, brass compass, ruler, dividers, inkwell, spyglass, corner weights).
+  buildDeskProps(W, H, M) {
+    const pos = [], norm = [], col = [], mat = [];
+    const shadows = [];
+    const sc = clamp(Math.min(W, H) / 90, 0.72, 1.38);
+    const ty = MAP3D.TABLE_Y;
+
+    const pushTri = (a, b, c, n, rgb, m, aoA, aoB, aoC) => {
+      pos.push(...a, ...b, ...c);
+      norm.push(...n, ...n, ...n);
+      col.push(...rgb, ...rgb, ...rgb);
+      mat.push(m[0], m[1], aoA, m[0], m[1], aoB, m[0], m[1], aoC);
+    };
+    const xform = (v, ox, oy, oz, rotY) => {
+      const c = Math.cos(rotY), s = Math.sin(rotY);
+      return [ox + v[0] * c - v[2] * s, oy + v[1], oz + v[0] * s + v[2] * c];
+    };
+    const rNorm = (n, rotY) => {
+      const c = Math.cos(rotY), s = Math.sin(rotY);
+      return [n[0] * c - n[2] * s, n[1], n[0] * s + n[2] * c];
+    };
+    const addBox = (ox, oy, oz, sx, sy, sz, rotY, rgb, m) => {
+      const hx = sx * 0.5, hz = sz * 0.5;
+      const p = (x, y, z) => xform([x, y, z], ox, oy, oz, rotY);
+      const v = [
+        p(-hx, 0, hz), p(hx, 0, hz), p(hx, sy, hz), p(-hx, sy, hz),
+        p(-hx, 0, -hz), p(hx, 0, -hz), p(hx, sy, -hz), p(-hx, sy, -hz),
+      ];
+      const quad = (i0, i1, i2, i3, n, a0, a1, a2, a3) => {
+        const rn = rNorm(n, rotY);
+        pushTri(v[i0], v[i1], v[i2], rn, rgb, m, a0, a1, a2);
+        pushTri(v[i0], v[i2], v[i3], rn, rgb, m, a0, a2, a3);
+      };
+      quad(3, 2, 6, 7, [0, 1, 0], 1, 1, 1, 1);       // Top
+      quad(0, 1, 2, 3, [0, 0, 1], 0.2, 0.2, 1, 1);   // Front
+      quad(5, 4, 7, 6, [0, 0, -1], 0.2, 0.2, 1, 1);  // Back
+      quad(1, 5, 6, 2, [1, 0, 0], 0.2, 0.2, 1, 1);   // Right
+      quad(4, 0, 3, 7, [-1, 0, 0], 0.2, 0.2, 1, 1);  // Left
+    };
+    // Vertical cylinder (axis = Y)
+    const addCylY = (ox, oy, oz, rBot, rTop, h, segs, rgb, m) => {
+      const topC = [ox, oy + h, oz];
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+        const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+        const cm = Math.cos((a0 + a1) * 0.5), sm = Math.sin((a0 + a1) * 0.5);
+        const b0 = [ox + c0 * rBot, oy, oz + s0 * rBot];
+        const b1 = [ox + c1 * rBot, oy, oz + s1 * rBot];
+        const t0 = [ox + c0 * rTop, oy + h, oz + s0 * rTop];
+        const t1 = [ox + c1 * rTop, oy + h, oz + s1 * rTop];
+        const sl = Math.hypot(h, rBot - rTop) || 1;
+        const sn = [cm * (h / sl), (rBot - rTop) / sl, sm * (h / sl)];
+        pushTri(b0, b1, t1, sn, rgb, m, 0.15, 0.15, 1);
+        pushTri(b0, t1, t0, sn, rgb, m, 0.15, 1, 1);
+        if (rTop > 0.001) pushTri(topC, t1, t0, [0, 1, 0], rgb, m, 1, 1, 1);
+      }
+    };
+    // Horizontal cylinder lying on the desk (local axis = X, rotated by rotY around Y)
+    const addCylX = (ox, oy, oz, len, rL, rR, segs, rotY, rgb, m, capRgb) => {
+      const hl = len * 0.5;
+      const pL = (y, z) => xform([-hl, y, z], ox, oy, oz, rotY);
+      const pR = (y, z) => xform([hl, y, z], ox, oy, oz, rotY);
+      const cL = pL(0, 0), cR = pR(0, 0);
+      const capC = capRgb || rgb;
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+        const y0 = Math.sin(a0), z0 = Math.cos(a0), y1 = Math.sin(a1), z1 = Math.cos(a1);
+        const ym = Math.sin((a0 + a1) * 0.5), zm = Math.cos((a0 + a1) * 0.5);
+        const vL0 = pL(y0 * rL, z0 * rL), vL1 = pL(y1 * rL, z1 * rL);
+        const vR0 = pR(y0 * rR, z0 * rR), vR1 = pR(y1 * rR, z1 * rR);
+        const ao0 = clamp(0.45 + y0 * 0.55, 0.15, 1), ao1 = clamp(0.45 + y1 * 0.55, 0.15, 1);
+        const n = rNorm([0, ym, zm], rotY);
+        pushTri(vL0, vR0, vR1, n, rgb, m, ao0, ao0, ao1);
+        pushTri(vL0, vR1, vL1, n, rgb, m, ao0, ao1, ao1);
+        pushTri(cL, vL1, vL0, rNorm([-1, 0, 0], rotY), capC, m, 0.55, ao1, ao0);
+        pushTri(cR, vR0, vR1, rNorm([1, 0, 0], rotY), capC, m, 0.55, ao0, ao1);
+      }
+    };
+
+    const BRASS = [0.76, 0.59, 0.27], BRASS_M = [0.92, 0.26];
+    const BRASS_DARK = [0.54, 0.40, 0.18], BRASS_DM = [0.85, 0.36];
+    const LEATHER = [0.36, 0.11, 0.10], LEATHER_M = [0.06, 0.68];
+    const WALNUT = [0.22, 0.12, 0.06], WALNUT_M = [0.08, 0.42];
+    const VELLUM = [0.89, 0.84, 0.72], VELLUM_M = [0.02, 0.85];
+    const WAX = [0.64, 0.12, 0.11], WAX_M = [0.12, 0.24];
+    const INK = [0.09, 0.10, 0.13], INK_M = [0.25, 0.18];
+    const GLASS = [0.68, 0.78, 0.80], GLASS_M = [0.55, 0.10];
+
+    // 1. Four turned antique brass corner map weights holding down the corners of the parchment map!
+    const cwOff = M * 0.66;
+    const corners = [
+      [-cwOff, -cwOff], [W + cwOff, -cwOff],
+      [-cwOff, H + cwOff], [W + cwOff, H + cwOff],
+    ];
+    for (const [cx, cz] of corners) {
+      addCylY(cx, 0.018, cz, 1.35 * sc, 1.22 * sc, 0.24 * sc, 16, BRASS_DARK, BRASS_DM);
+      addCylY(cx, 0.018 + 0.24 * sc, cz, 1.02 * sc, 0.72 * sc, 0.36 * sc, 16, BRASS, BRASS_M);
+      addCylY(cx, 0.018 + 0.60 * sc, cz, 0.32 * sc, 0.44 * sc, 0.34 * sc, 12, BRASS, BRASS_M);
+      addCylY(cx, 0.018 + 0.94 * sc, cz, 0.44 * sc, 0.08 * sc, 0.18 * sc, 12, BRASS, BRASS_M);
+    }
+
+    // 2. Top-Left: Leather-bound Statesman's Atlas Book with gold spine bands & silk ribbon.
+    const bx = -M - 8.6 * sc, bz = H * 0.21, bRot = -0.22;
+    addBox(bx, ty, bz, 12.6 * sc, 0.30 * sc, 16.8 * sc, bRot, LEATHER, LEATHER_M);
+    addBox(bx + Math.cos(bRot) * 0.3 * sc, ty + 0.30 * sc, bz + Math.sin(bRot) * 0.3 * sc, 11.8 * sc, 1.75 * sc, 15.8 * sc, bRot, VELLUM, VELLUM_M);
+    addBox(bx, ty + 2.05 * sc, bz, 12.6 * sc, 0.32 * sc, 16.8 * sc, bRot, LEATHER, LEATHER_M);
+    // Spine & gold-embossed ribs
+    const spX = bx - Math.cos(bRot) * 6.0 * sc, spZ = bz - Math.sin(bRot) * 6.0 * sc;
+    addBox(spX, ty, spZ, 1.05 * sc, 2.38 * sc, 16.8 * sc, bRot, [0.28, 0.08, 0.08], LEATHER_M);
+    for (const rz of [-5.6, -1.9, 1.9, 5.6]) {
+      const gx = bx - Math.cos(bRot) * 6.1 * sc - Math.sin(bRot) * rz * sc;
+      const gz = bz - Math.sin(bRot) * 6.1 * sc + Math.cos(bRot) * rz * sc;
+      addBox(gx, ty + 0.1 * sc, gz, 1.20 * sc, 2.36 * sc, 0.40 * sc, bRot, BRASS, BRASS_M);
+    }
+    // Gold-framed cover centerpiece & silk ribbon bookmark
+    addBox(bx + Math.cos(bRot) * 0.55 * sc, ty + 2.36 * sc, bz + Math.sin(bRot) * 0.55 * sc, 7.2 * sc, 0.08 * sc, 10.6 * sc, bRot, BRASS_DARK, BRASS_DM);
+    addBox(bx + Math.cos(bRot) * 0.55 * sc, ty + 2.40 * sc, bz + Math.sin(bRot) * 0.55 * sc, 6.4 * sc, 0.08 * sc, 9.8 * sc, bRot, LEATHER, LEATHER_M);
+    addBox(bx + Math.sin(bRot) * 9.5 * sc, ty + 0.05 * sc, bz + Math.cos(bRot) * 9.5 * sc, 1.0 * sc, 0.12 * sc, 4.1 * sc, bRot + 0.14, WAX, WAX_M);
+    shadows.push([bx, bz, 8.2 * sc, 9.8 * sc]);
+
+    // 3. Mid-Left: Turned Brass Inkwell & Sculpted Cream Feather Quill.
+    const ix = -M - 6.2 * sc, iz = H * 0.51;
+    addCylY(ix, ty, iz, 2.8 * sc, 2.6 * sc, 0.24 * sc, 8, WALNUT, WALNUT_M);
+    addCylY(ix, ty + 0.24 * sc, iz, 1.95 * sc, 1.60 * sc, 1.45 * sc, 8, BRASS_DARK, BRASS_DM);
+    addCylY(ix, ty + 1.69 * sc, iz, 1.08 * sc, 0.98 * sc, 0.50 * sc, 12, BRASS, BRASS_M);
+    addCylY(ix, ty + 2.19 * sc, iz, 0.66 * sc, 0.66 * sc, 0.08 * sc, 10, INK, INK_M);
+    // Smooth tapered quill shaft & double-sided cream feather vane rising smoothly from the inkwell
+    const qBase = [ix, ty + 2.15 * sc, iz];
+    const qDir = [-0.66, 0.62, -0.42];
+    const qSide = [0.48, 0.18, -0.86];
+    const qNorm = [0.50, 0.80, 0.32];
+    const qPts = [];
+    for (let k = 0; k <= 8; k++) {
+      const f = k / 8;
+      const len = f * 7.2 * sc;
+      const arch = Math.sin(f * Math.PI) * 0.42 * sc;
+      const p = [qBase[0] + qDir[0] * len, qBase[1] + qDir[1] * len + arch, qBase[2] + qDir[2] * len];
+      const w = f < 0.25 ? 0.12 * sc : Math.sin(((f - 0.22) / 0.78) * Math.PI) * 1.15 * sc + 0.10 * sc;
+      qPts.push({ p, w });
+    }
+    for (let k = 0; k < qPts.length - 1; k++) {
+      const a = qPts[k], b = qPts[k + 1];
+      const aL = [a.p[0] - qSide[0] * a.w, a.p[1] - qSide[1] * a.w, a.p[2] - qSide[2] * a.w];
+      const aR = [a.p[0] + qSide[0] * a.w, a.p[1] + qSide[1] * a.w, a.p[2] + qSide[2] * a.w];
+      const bL = [b.p[0] - qSide[0] * b.w, b.p[1] - qSide[1] * b.w, b.p[2] - qSide[2] * b.w];
+      const bR = [b.p[0] + qSide[0] * b.w, b.p[1] + qSide[1] * b.w, b.p[2] + qSide[2] * b.w];
+      const plumeCol = k < 2 ? [0.85, 0.80, 0.68] : [0.96, 0.93, 0.86];
+      pushTri(aL, bL, bR, qNorm, plumeCol, VELLUM_M, 0.85, 0.95, 0.95);
+      pushTri(aL, bR, aR, qNorm, plumeCol, VELLUM_M, 0.85, 0.95, 0.85);
+    }
+    shadows.push([ix, iz, 3.6 * sc, 3.4 * sc]);
+
+    // 4. Bottom-Left: Brass Cartographer's Dividers (Calipers) & Walnut-Handled Magnifying Glass.
+    const dx = -M - 7.4 * sc, dz = H * 0.77;
+    addCylY(dx, ty, dz, 0.92 * sc, 0.92 * sc, 0.52 * sc, 14, BRASS, BRASS_M);
+    addCylX(dx + 3.2 * sc, ty + 0.26 * sc, dz + 2.3 * sc, 7.8 * sc, 0.32 * sc, 0.07 * sc, 8, 0.58, BRASS, BRASS_M);
+    addCylX(dx + 1.1 * sc, ty + 0.26 * sc, dz + 3.8 * sc, 7.8 * sc, 0.32 * sc, 0.07 * sc, 8, 1.26, BRASS, BRASS_M);
+    shadows.push([dx + 1.8 * sc, dz + 2.2 * sc, 4.6 * sc, 4.6 * sc]);
+
+    const gx = -M - 11.4 * sc, gz = H * 0.66;
+    addCylY(gx, ty, gz, 2.8 * sc, 2.8 * sc, 0.40 * sc, 20, BRASS, BRASS_M);
+    addCylY(gx, ty + 0.14 * sc, gz, 2.38 * sc, 2.38 * sc, 0.18 * sc, 20, GLASS, GLASS_M);
+    addCylX(gx - 3.3 * sc, ty + 0.36 * sc, gz + 3.2 * sc, 5.4 * sc, 0.45 * sc, 0.30 * sc, 10, -0.78, WALNUT, WALNUT_M);
+    shadows.push([gx - 1.1 * sc, gz + 1.0 * sc, 4.3 * sc, 4.3 * sc]);
+
+    // 5. Top-Right: Rolled Antique Parchment Scroll tied with crimson ribbon & wax seal.
+    const rx = W + M + 7.2 * sc, rz = H * 0.22, rRot = 1.40;
+    addCylX(rx, ty + 1.48 * sc, rz, 17.5 * sc, 1.48 * sc, 1.48 * sc, 18, rRot, VELLUM, VELLUM_M, [0.68, 0.61, 0.49]);
+    addCylX(rx, ty + 1.48 * sc, rz, 1.40 * sc, 1.59 * sc, 1.59 * sc, 18, rRot, WAX, WAX_M);
+    addCylY(rx - 0.85 * sc, ty + 2.82 * sc, rz + 0.18 * sc, 0.90 * sc, 0.84 * sc, 0.30 * sc, 14, WAX, WAX_M);
+    shadows.push([rx, rz, 4.4 * sc, 9.4 * sc]);
+
+    // 6. Mid-Right: Antique Brass Pocket Compass / Astrolabe.
+    const cx = W + M + 6.8 * sc, cz = H * 0.54;
+    addCylY(cx, ty, cz, 3.4 * sc, 3.25 * sc, 0.70 * sc, 24, BRASS, BRASS_M);
+    addCylY(cx, ty + 0.54 * sc, cz, 2.78 * sc, 2.78 * sc, 0.20 * sc, 24, [0.93, 0.89, 0.78], VELLUM_M);
+    // Compass needle (red north half + blued steel south half)
+    addBox(cx + 0.70 * sc, ty + 0.76 * sc, cz - 0.62 * sc, 2.1 * sc, 0.14 * sc, 0.40 * sc, -0.72, WAX, WAX_M);
+    addBox(cx - 0.70 * sc, ty + 0.76 * sc, cz + 0.62 * sc, 2.1 * sc, 0.14 * sc, 0.40 * sc, -0.72, [0.22, 0.26, 0.32], BRASS_DM);
+    addCylY(cx, ty + 0.76 * sc, cz, 0.38 * sc, 0.28 * sc, 0.30 * sc, 12, BRASS, BRASS_M);
+    // Hanging brass bail at top
+    addBox(cx, ty + 0.24 * sc, cz - 3.8 * sc, 1.25 * sc, 0.32 * sc, 1.05 * sc, 0, BRASS_DARK, BRASS_DM);
+    shadows.push([cx, cz, 4.0 * sc, 4.2 * sc]);
+
+    // 7. Bottom-Right: Folded Diplomatic Dispatches & Standing Walnut/Brass Wax Seal Stamp.
+    const fx = W + M + 7.6 * sc, fz = H * 0.78;
+    addBox(fx, ty, fz, 9.6 * sc, 0.36 * sc, 6.8 * sc, 0.22, VELLUM, VELLUM_M);
+    addBox(fx - 0.5 * sc, ty + 0.36 * sc, fz - 0.4 * sc, 9.2 * sc, 0.34 * sc, 6.4 * sc, -0.09, [0.93, 0.89, 0.79], VELLUM_M);
+    addCylY(fx - 0.4 * sc, ty + 0.70 * sc, fz - 0.3 * sc, 0.90 * sc, 0.84 * sc, 0.22 * sc, 14, WAX, WAX_M);
+    // Wax seal stamp beside the dispatches
+    const sx = W + M + 5.2 * sc, sz = H * 0.90;
+    addCylY(sx, ty, sz, 1.38 * sc, 1.18 * sc, 0.58 * sc, 14, BRASS, BRASS_M);
+    addCylY(sx, ty + 0.58 * sc, sz, 0.72 * sc, 0.90 * sc, 1.68 * sc, 14, WALNUT, WALNUT_M);
+    addCylY(sx, ty + 2.26 * sc, sz, 0.90 * sc, 0.42 * sc, 0.72 * sc, 14, WALNUT, WALNUT_M);
+    shadows.push([fx, fz, 6.0 * sc, 4.8 * sc]);
+    shadows.push([sx, sz, 2.0 * sc, 2.0 * sc]);
+
+    // 8. Top Margin: Mahogany & Inlaid Brass Drafting Ruler resting above the northern neatline.
+    const rlx = W * 0.28, rlz = -M - 4.8 * sc, rlRot = -0.04;
+    addBox(rlx, ty, rlz, 27.0 * sc, 0.40 * sc, 2.9 * sc, rlRot, WALNUT, WALNUT_M);
+    addBox(rlx, ty + 0.40 * sc, rlz + 0.70 * sc, 26.6 * sc, 0.08 * sc, 0.72 * sc, rlRot, BRASS, BRASS_M);
+    addCylY(rlx - 8.2 * sc, ty + 0.40 * sc, rlz - 0.2 * sc, 0.52 * sc, 0.40 * sc, 0.65 * sc, 12, BRASS, BRASS_M);
+    addCylY(rlx + 8.2 * sc, ty + 0.40 * sc, rlz - 0.2 * sc, 0.52 * sc, 0.40 * sc, 0.65 * sc, 12, BRASS, BRASS_M);
+    shadows.push([rlx, rlz, 14.6 * sc, 2.5 * sc]);
+
+    // 9. Bottom Margin: Telescoping Antique Brass Spyglass resting neatly below the southern neatline.
+    const tpx = W * 0.72, tpz = H + M + 4.8 * sc, tpRot = 0.07;
+    addCylX(tpx, ty + 1.20 * sc, tpz, 10.6 * sc, 1.24 * sc, 1.08 * sc, 16, tpRot, [0.30, 0.14, 0.09], LEATHER_M);
+    addCylX(tpx - 5.5 * sc, ty + 1.20 * sc, tpz - 0.40 * sc, 1.35 * sc, 1.36 * sc, 1.28 * sc, 16, tpRot, BRASS, BRASS_M, GLASS);
+    addCylX(tpx + 6.9 * sc, ty + 1.20 * sc, tpz + 0.48 * sc, 5.4 * sc, 0.98 * sc, 0.85 * sc, 14, tpRot, BRASS, BRASS_M);
+    addCylX(tpx + 10.9 * sc, ty + 1.20 * sc, tpz + 0.78 * sc, 3.6 * sc, 0.78 * sc, 0.65 * sc, 14, tpRot, BRASS_DARK, BRASS_DM);
+    shadows.push([tpx + 2.4 * sc, tpz + 0.18 * sc, 11.4 * sc, 2.3 * sc]);
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+    geo.setAttribute('aColor', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('aMat', new THREE.Float32BufferAttribute(mat, 3));
+    const shaderMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      vertexShader: MAP3D_DESK_PROP_VERT,
+      fragmentShader: MAP3D_DESK_PROP_FRAG,
+      uniforms: {
+        uWorldSize: this.sharedUniforms.uWorldSize,
+        uSunDir: this.sharedUniforms.uSunDir,
+      },
+    });
+    this.deskPropsMesh = new THREE.Mesh(geo, shaderMat);
+    this.deskPropsMesh.renderOrder = 3;
+    this.scene.add(this.deskPropsMesh);
+    return shadows;
   }
 
   // Two-pass smooth heightfield so mountain slopes look sculpted rather than faceted.
@@ -334,6 +649,11 @@ class Map3D {
     if (y > 0 && this.landD) {
       const ld = this.landD[clamp(Math.floor(z), 0, H - 1) * W + clamp(Math.floor(x), 0, W - 1)];
       y *= clamp((ld - 0.2) / 2.8, 0.16, 1);
+    }
+    // Gently taper relief near the map's neatline edge so landmasses meet the physical frame cleanly.
+    if (y > 0) {
+      const edgeD = Math.min(x, W - x, z, H - z);
+      y *= clamp(edgeD / 1.4, 0.08, 1);
     }
     // Smooth coastal bevel across the warped shoreline instead of a hard step.
     const lw = sampleWarpLandWeight(this.world, this.seed, x, z);
@@ -709,17 +1029,22 @@ class Map3D {
     this.labelsDirty = true;
   }
 
-  // ------------------------------------------------------------------ jank-free camera & horizon framing
-  // Fit map height cleanly so wide worlds like Earth fill the viewport vertically
-  // with a real horizon to pan across instead of giant empty gray margins.
+  // ------------------------------------------------------------------ jank-free camera & tabletop framing
+  // Frame the full physical parchment map plus surrounding walnut tabletop and desk instruments.
   maxDist() {
-    if (!this.world) return 200;
+    if (!this.world) return 220;
     const { W, H } = this.world;
+    const M = this.mapMargin || 5;
+    const padX = Math.min(W, H) * 0.21;
+    const padZ = Math.min(W, H) * 0.17;
+    const fullW = W + 2 * M + 2 * padX;
+    const fullH = H + 2 * M + 2 * padZ;
     const t = Math.tan(MAP3D.FOV * Math.PI / 360);
-    const byH = H / (2 * t) * 0.96;
-    const byW = W / (2 * t * Math.max(0.4, this.camera.aspect)) * 0.96;
-    // Allow full fit on compact maps (1.6:1), cap at height-fit on panoramic maps (2.65:1 Earth).
-    return Math.min(byH * 1.12, Math.max(byH, byW));
+    const sinFar = Math.sin(MAP3D.PITCH_FAR * Math.PI / 180);
+    const byH = (fullH * sinFar * 1.10) / (2 * t);
+    const byW = fullW / (2 * t * Math.max(0.45, this.camera.aspect));
+    // Fit full framed map + desk margins on compact maps; cap cleanly on panoramic Earth maps.
+    return Math.min(byH * 1.45, Math.max(byH, byW));
   }
 
   pitchFor(d, tilt) {
@@ -739,23 +1064,24 @@ class Map3D {
   clampGoal() {
     if (!this.world) return;
     const g = this.goal, { W, H } = this.world;
+    const M = this.mapMargin || 5;
     const maxD = this.maxDist();
     g.d = clamp(g.d, MAP3D.MIN_DIST, maxD);
     g.tilt = clamp(g.tilt, -MAP3D.TILT_RANGE, MAP3D.TILT_RANGE);
-    // Keep the viewport inside the world neatly so panning never drags into empty void.
+    // Keep the map sheet cleanly anchored on the walnut table while allowing full inspection of borders & edges.
     const t = Math.tan(MAP3D.FOV * Math.PI / 360);
-    const visH = g.d * t * 0.78;
+    const visH = g.d * t * 0.68;
     const visW = visH * Math.max(0.5, this.camera.aspect);
-    const padX = Math.min(W * 0.44, Math.max(4, visW * 0.72));
-    const padZ = Math.min(H * 0.44, Math.max(4, visH * 0.72));
-    g.tx = clamp(g.tx, padX, W - padX);
-    g.tz = clamp(g.tz, padZ, H - padZ);
+    const limX = Math.max(0, W * 0.5 + M - visW * 0.45);
+    const limZ = Math.max(0, H * 0.5 + M - visH * 0.45);
+    g.tx = clamp(g.tx, W * 0.5 - limX, W * 0.5 + limX);
+    g.tz = clamp(g.tz, H * 0.5 - limZ, H * 0.5 + limZ);
   }
 
   resetView(instant) {
     if (!this.world) return;
     const { W, H } = this.world;
-    Object.assign(this.goal, { tx: W / 2, tz: H / 2, d: this.maxDist() * 0.94, tilt: 0 });
+    Object.assign(this.goal, { tx: W / 2, tz: H / 2, d: this.maxDist() * 0.95, tilt: 0 });
     this.clampGoal();
     if (instant) Object.assign(this.cam, this.goal);
     this.dirty = true;
@@ -854,15 +1180,13 @@ class Map3D {
         this.sharedUniforms.uTime.value = t * 0.001;
         this.sharedUniforms.uPaperBlend.value = paper;
         this.sharedUniforms.uReliefScale.value = rScale;
-        this.bgColor.setRGB(
-          0.045 + (0.60 - 0.045) * paper,
-          0.115 + (0.64 - 0.115) * paper,
-          0.180 + (0.64 - 0.180) * paper
-        );
+        // Deep hand-rubbed walnut background (never a cold blue void).
+        this.bgColor.setRGB(0.095, 0.056, 0.030);
+        // Warm sunlit atmospheric mist in relief mode, warm parchment haze in atlas mode.
         this.fogColor.setRGB(
-          0.26 + (0.76 - 0.26) * paper,
-          0.40 + (0.80 - 0.40) * paper,
-          0.50 + (0.80 - 0.50) * paper
+          0.56 + (0.85 - 0.56) * paper,
+          0.54 + (0.79 - 0.54) * paper,
+          0.47 + (0.68 - 0.47) * paper
         );
       }
 
