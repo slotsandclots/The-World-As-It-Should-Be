@@ -207,6 +207,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/peoples.js` | Cultures, faiths, assimilation, grievance, migration, nationalist claims |
 | `js/society.js` | Cities, housing and rents, slums, births and deaths, aging; bad harvests |
 | `js/tradeflows.js` | Bilateral trade flows split from the pooled markets (accounting only), with a 12-month average |
+| `js/econvisuals.js` | Read-only Business Cycle & Money Flow SVG diagram, Class Living Standard bullet chart, demographic/culture/faith bars, and Province Economy mini-panel |
 | `js/ideas.js` | Universities, kinship and unification, ideas spreading between nations |
 | `js/alerts.js` | Alert bar: coup and revolution risk, alerts by category |
 | `js/arena.js` | Crises for AI nations, regional elections, referendums, press barons |
