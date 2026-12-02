@@ -1513,7 +1513,7 @@ const CRISIS_LEVEL = 30;
 // capital: each costs what it really costs (money, freedom, legitimacy, the people it hits), and can
 // be taken again only after a wait (`wait`, months). Some act through real things: a crackdown on the
 // radical movements, an anti-corruption drive on the officials who take, a purge on the disloyal
-// generals. Propaganda, liberalizing reforms and the rally still apply flat numbers.
+// generals, liberalizing reforms through the press and assembly laws. Propaganda and the rally still apply flat numbers.
 const DOMESTIC_ACTIONS = [
   {
     id: 'propaganda', name: 'Propaganda Campaign', money: 0.002, wait: 12,
@@ -1541,14 +1541,16 @@ const DOMESTIC_ACTIONS = [
     },
   },
   {
-    id: 'reforms', name: 'Liberalizing Reforms', wait: 24,
-    desc: 'Freedom +10, intelligentsia +12, the public grows more liberal. In autocracies people may demand more (unrest +6, military −4). Once in two years.',
-    check: () => null,
+    id: 'reforms', name: 'Liberalizing Reforms', wait: 12,
+    desc: 'Put the next freedom before parliament (or the power base): a licensed press instead of state media, then a free press, the right to meet, the right to protest. It passes or fails like any bill, and each interest group reacts to the law itself. Political prisoners are released: the liberal movement cools.',
+    check: c => (c.reform ? 'Another reform is already under way.' : !studentsDemand(c) ? 'Our laws already guarantee a free press and the right to protest.' : null),
     run(game, c) {
-      const d = free(c);
-      adjust(c, { freedom: 10, intelligentsia: 12, auth: -0.04, unrest: d ? 0 : 6, approval: d ? 3 : 1, military: d ? 0 : -4 });
-      addMod(c, 'freedom', 5, 12, 'Reforms');
-      return 'Censorship is eased and political prisoners are released.';
+      const d = studentsDemand(c);
+      const r = proposeLaw(game, c, d.cat, d.opt);
+      const L = c.movements && c.movements.liberal;
+      if (L) L.radicalism = clamp(L.radicalism - 8, 0, 100);
+      adjust(c, { intelligentsia: 4 });
+      return r.ok ? `A bill for ${d.what} goes forward, and political prisoners are released.` : r.msg;
     },
   },
   {
