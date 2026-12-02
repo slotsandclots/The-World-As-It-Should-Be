@@ -2166,6 +2166,52 @@ test('bad harvests: a ruined crop cuts the region\'s farm output and the peasant
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('diplomatic web builds read-only bloc/war/subject graphs and supports future-milestone edge sources', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runDw } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'diploweb.js'), 'utf8'), ctx, { filename: 'diploweb.js' });
+  const r = runDw(`(() => {
+    const g = createGame('dw1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 4; i++) { tick(g); g.pending.length = 0; }
+    const ids = g.countries.filter(c => c.alive).map(c => c.id);
+    const b1 = foundBloc(g, ids[0], 'pact', 'Test Concord');
+    if (b1) joinBloc(g, b1, ids[1]);
+    const b2 = foundBloc(g, ids[2], 'pact', 'Test Axis');
+    if (b2) { b2.revisionist = true; joinBloc(g, b2, ids[3]); }
+    g.countries[ids[4]].overlord = ids[0];
+    g.countries[ids[4]].subjectType = 'protectorate';
+    declareWar(g, ids[0], ids[2]); g.pending.length = 0;
+    const snapBefore = serializeGame(g);
+    const focused = buildDiploGraph(g, { mode: 'focused', focusId: ids[0] });
+    const world = buildDiploGraph(g, { mode: 'world', focusId: ids[0] });
+    const pos = layoutDiploGraph(world, 376, 268);
+    // Extension API check: register & unregister a custom future-milestone edge source
+    DIPLO_EDGE_TYPES.test_sphere = { id: 'test_sphere', group: 'pacts', label: 'Sphere', color: '#7a5896', dash: '5 3', width: 1.8, directed: true, priority: 4 };
+    DiploWeb.registerEdgeSource('test_spheres', () => [{ from: ids[0], to: ids[5], type: 'test_sphere', label: 'Sphere' }]);
+    const withExt = buildDiploGraph(g, { mode: 'focused', focusId: ids[0] });
+    DiploWeb.unregisterEdgeSource('test_spheres');
+    delete DIPLO_EDGE_TYPES.test_sphere;
+    const snapAfter = serializeGame(g);
+    const types = new Set(world.edges.map(e => e.type));
+    const allFinite = [...pos.values()].every(p => Number.isFinite(p.x) && Number.isFinite(p.y) && p.r > 0);
+    return {
+      unchanged: snapBefore === snapAfter,
+      hasWar: types.has('war'),
+      hasPact: types.has('pact'),
+      hasRev: types.has('revisionist'),
+      hasSub: types.has('subject'),
+      extAdded: withExt.edges.some(e => e.type === 'test_sphere'),
+      focusedNodes: focused.nodes.length,
+      worldNodes: world.nodes.length,
+      allFinite
+    };
+  })()`);
+  assert(r.unchanged, 'buildDiploGraph must not mutate game state');
+  assert(r.hasWar && r.hasPact && r.hasRev && r.hasSub, 'diplomatic web detects war, pact, revisionist pact and subject edges: ' + JSON.stringify(r));
+  assert(r.extAdded, 'registerEdgeSource adds custom future-milestone edges: ' + JSON.stringify(r));
+  assert(r.focusedNodes >= 3 && r.worldNodes >= 8 && r.allFinite, 'layout positions are finite for all nodes: ' + JSON.stringify(r));
+});
+
 test('the AI\'s upheavals strike where their causes are: graft and a free press, hardship, a disaffected court', () => {
   const r = run(`(() => {
     const g = createGame('shock1', { size: 'small', countries: 8 }); setPlayer(g, 0);

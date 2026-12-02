@@ -192,6 +192,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/balance.js` | Infamy, coalitions, occupation, core land, arms races, difficulty |
 | `js/empire.js` | Subjects, integration, annexation, releasing and restoring nations |
 | `js/blocs.js` | Military pacts, free-trade zones, customs unions, confederations |
+| `js/diploweb.js`, `css/diploweb.css` | Read-only interactive Diplomatic Web network graph (wars, blocs, revisionist pacts, subjects, rivalries) with extensible `DIPLO_EDGE_TYPES` / `registerEdgeSource` API |
 | `js/federal.js` | Province designations, separatism, federations |
 | `js/coalitions.js` | Hung parliaments, coalition governments, partner demands |
 | `js/laws.js` | Laws, bills, interest groups and their leaders, hybrid regime labels |
