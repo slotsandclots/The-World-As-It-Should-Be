@@ -1126,6 +1126,31 @@ test('a banking crisis counts down by the week, and the player sees whole months
   assert(r.texts.length && r.texts.every(t => !/\d\.\d/.test(t)), 'the alert shows whole months: ' + r.texts.join(' | '));
 });
 
+test('shortage alerts name the staple, how short it is and why, worst first, and change nothing', () => {
+  const r = run(`(() => {
+    const g = createGame('short-alerts', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], E = c.econ;
+    const before = serializeGame(g);
+    // Both staples badly short (the economy's own fulfillment); steel too, which is short much of the time and is no alert.
+    const ks = ['grain', 'clothes', 'steel'], keep = ks.map(k => E.fulfill[k]);
+    E.fulfill.grain = 0.4; E.fulfill.clothes = 0.7; E.fulfill.steel = 0.3;
+    const A = gatherAlerts(g, c).filter(a => a.cat === 'trade');
+    // The bar's icons come from art.js, which the headless tests do not load.
+    const hadIcon = typeof icon === 'function'; if (!hadIcon) globalThis.icon = () => '';
+    const bar = alertBarHtml(g, c);
+    if (!hadIcon) delete globalThis.icon;
+    ks.forEach((k, i) => { E.fulfill[k] = keep[i]; });
+    return { texts: A.map(a => a.text), levels: A.map(a => a.level), gi: A.map(a => a.gi), want: ks.map(k => GOOD_KEYS.indexOf(k)), names: ks.map(k => GOODS[k].name),
+      chip: /data-alert-tab="trade" data-alert-good="\\d+"/.test(bar), untouched: serializeGame(g) === before };
+  })()`);
+  assert(r.texts.length === 2, 'only the staples under 85% met make the bar: ' + JSON.stringify(r.texts));
+  assert(r.gi[0] === r.want[0] && r.levels[0] === 'bad' && r.levels[1] === 'warn', 'the worst first, the badly short marked bad: ' + JSON.stringify(r));
+  assert(r.texts[0].startsWith(r.names[0] + ': only 40% of demand met. '), 'the alert names the good, how short it is and a cause: ' + r.texts[0]);
+  assert(r.chip, 'the shortages chip opens the Trade tab on the worst good');
+  assert(r.untouched, 'alerts change nothing');
+});
+
 test('the scheduler: systems run on their own rhythms, each with its own step', () => {
   const r = run(`(() => {
     const seen = { w: 0, m: 0, y: [], steps: [] };

@@ -285,7 +285,7 @@ const UI = {
     document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => App.setSpeed(+b.dataset.speed)));
     $('#btn-next').addEventListener('click', () => App.step(true));
     $('#btn-menu').addEventListener('click', () => this.showMenu());
-    $('#alertbar').addEventListener('click', e => { const b = e.target.closest('[data-alert-tab]'); if (!b || this.choosing) return; this.tab = b.dataset.alertTab; $('#tab-body').scrollTop = 0; this.renderTab(); });
+    $('#alertbar').addEventListener('click', e => { const b = e.target.closest('[data-alert-tab]'); if (!b || this.choosing) return; this.tab = b.dataset.alertTab; if (b.dataset.alertGood != null) this.pieGood = +b.dataset.alertGood; $('#tab-body').scrollTop = 0; this.renderTab(); });
 
     const canvas = $('#map');
     canvas.addEventListener('mousemove', e => this.onMapMove(e));
