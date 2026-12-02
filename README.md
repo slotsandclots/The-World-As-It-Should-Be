@@ -175,7 +175,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Shares at a glance.** Donut charts show who holds power (interest groups by clout, seats in parliament), where the money comes from and goes, who holds the debt, what the economy makes, who your people are and who you trade with. Hover a slice for its exact figure, click it for what is behind it.
 
-**Who gains, who loses.** Before you choose, every reform in the Politics tab and every tax, spending and tariff slider in the Economy tab shows which interest groups gain and which lose, weighted by their clout, where their loyalty is heading, and who would turn disloyal. Loyalty doesn't jump when you move a slider: it drifts toward its new target over the months.
+**Who gains, who loses.** Before you choose, every reform in the Politics tab and every tax, spending and tariff slider in the Economy tab shows which interest groups gain and which lose, weighted by their clout, where their loyalty is heading, and who would turn disloyal. Loyalty doesn't jump when you move a slider: it drifts toward its new target over the months. Afterwards, for three years, the Policy card and the Constitution card show what actually happened since your last slider moves and your last new law: unemployment, living standards, support, stability and the interest groups that moved most.
 
 **Saves.** As many save slots as you like, plus an autosave every January. The title screen offers to continue your latest game.
 
