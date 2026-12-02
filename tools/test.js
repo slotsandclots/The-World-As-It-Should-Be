@@ -653,6 +653,50 @@ test('peoples: minorities, laws, assimilation, migration and nationalist claims'
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('migration costs lives: more abroad, fleeing, in winter and among the poor; every missing mover is counted', () => {
+  const r = run(`(() => { const g = createGame('mig1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces, c = g.countries[0];
+    const mine = P.filter(p => p.owner === 0 && p.pops);
+    const from = mine.find(p => p.neighbors.some(q => P[q].owner >= 0 && P[q].owner !== 0)) || mine[0];
+    const home = P[from.neighbors.find(q => P[q].owner === 0)] || mine.find(p => p !== from);
+    const abroad = P[from.neighbors.find(q => P[q].owner >= 0 && P[q].owner !== 0)];
+    const solSave = Object.assign({}, from.sol), occSave = from.occ, m0 = g.month;
+    g.month = 6;
+    const homeL = journeyLoss(g, from, home, 'peasants').loss, abroadL = journeyLoss(g, from, abroad, 'peasants').loss;
+    from.occ = abroad.owner; const fleeL = journeyLoss(g, from, abroad, 'peasants'); from.occ = occSave;
+    g.month = 12; const winterL = journeyLoss(g, from, home, 'peasants').loss; g.month = 6;
+    from.sol = Object.assign({}, from.sol, { peasants: 2 }); const poorL = journeyLoss(g, from, home, 'peasants').loss;
+    from.sol = Object.assign({}, from.sol, { peasants: 80 }); const richL = journeyLoss(g, from, home, 'peasants').loss;
+    from.sol = solSave; g.month = m0;
+    // A forced season of migration: the population lost equals the dead counted, and money lost is only what was spent.
+    const tot = () => { let n = 0, w = 0; for (const p of P) if (p.pops) for (const t of ['peasants', 'laborers', 'workers']) { n += p.pops[t] || 0; w += (p.wealth ? p.wealth[t] || 0 : 0) * (p.pops[t] || 0); } return { n, w }; };
+    for (const p of mine) p.sol = Object.fromEntries(Object.keys(p.sol).map(k => [k, p === from ? 3 : 70]));
+    for (const k of g.countries) { k._migDead = 0; k._migMoved = 0; }
+    const before = tot(), w0 = from.wealth.peasants;
+    const dead0 = g.countries.reduce((s, k) => s + (k._migDead || 0), 0);
+    migrate(g);
+    const after = tot(), dead = g.countries.reduce((s, k) => s + (k._migDead || 0), 0) - dead0;
+    const moved = g.countries.reduce((s, k) => s + (k._migMoved || 0), 0);
+    for (let i = 0; i < 14; i++) { tick(g); g.pending.length = 0; }
+    const h = deserializeGame(serializeGame(g)); const hy = h.countries[0].migYear || {}; const keptY = !!c.migYear && ['in', 'out', 'dead', 'fled', 'moved'].every(k => Math.abs((hy[k] || 0) - (c.migYear[k] || 0)) <= 1);
+    return { homeL, abroadL, flee: fleeL.loss, fleeing: fleeL.fleeing, winterL, poorL, richL,
+      lost: before.n - after.n, dead, moved, wLost: before.w - after.w, kept: keptY,
+      year: g.countries[0].migYear, bad: __sane(g) }; })()`);
+  assert(r.homeL > 0 && r.homeL < 0.01, 'a settled move at home should cost a fraction of a percent: ' + r.homeL);
+  assert(r.abroadL > r.homeL, 'crossing a border should cost more than moving at home');
+  assert(r.fleeing && r.flee > r.abroadL * 3, 'fleeing occupation should cost far more: ' + r.flee);
+  assert(r.winterL > r.homeL, 'winter roads should cost more');
+  assert(r.poorL > r.richL * 1.5, 'the destitute should die more on the road');
+  assert(r.moved > 0 && r.dead > 0, 'a season of migration should move people and lose some');
+  assert(Math.abs(r.lost - r.dead) < 1e-6 * Math.max(1, r.moved), 'population lost should equal the dead counted: ' + r.lost + ' vs ' + r.dead);
+  assert(r.dead / r.moved < 0.05, 'most movers should arrive in peace: ' + (r.dead / r.moved));
+  assert(r.wLost >= -1e-6, 'migration should not create savings');
+  assert(r.kept, 'the year\'s migration record should survive save/load');
+  assert(r.year && r.year.dead >= 0 && r.year.moved >= 0, 'the year should record the dead and the movers');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('cities: housing shortages raise rents and slums; development lowers births', () => {
   const r = run(`(() => { const g = createGame('city1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
