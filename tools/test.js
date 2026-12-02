@@ -1649,13 +1649,17 @@ test('domestic actions cost no political capital and act through real things: mo
     c.gov = 'absMonarchy'; c.generals[0].loyalty = 20; const bad = c.generals[0], army0 = c.army;
     const purge = performDomestic(g, 'purge');
     const purged = !c.generals.includes(bad) && c.generals.length >= 3 && c.army < army0 && c.generals.every(x => x.loyalty >= 50);
-    return { noPc, crack: crack.ok, shrank, again: again.ok, anti: anti.ok, caught, purge: purge.ok, purged, msg: anti.msg + ' | ' + purge.msg, bad: __sane(g) };
+    // Liberalizing reforms put the next freedom before parliament as a bill.
+    c.gov = 'absMonarchy'; c.laws.press = 'state'; c.reform = null;
+    const lib = performDomestic(g, 'reforms'), bill = !!c.reform && c.reform.cat === 'press' && c.reform.opt === 'licensed';
+    return { noPc, crack: crack.ok, shrank, again: again.ok, anti: anti.ok, caught, purge: purge.ok, purged, lib: lib.ok, bill, msg: anti.msg + ' | ' + purge.msg + ' | ' + lib.msg, bad: __sane(g) };
   })()`);
   assert(r.noPc, 'no domestic action costs political capital');
   assert(r.crack && r.shrank, 'a crackdown breaks the radical movement: ' + JSON.stringify(r));
   assert(!r.again, 'a crackdown cannot be repeated the same month');
   assert(r.anti && r.caught, 'the drive catches the skimming minister and recovers the money: ' + JSON.stringify(r));
   assert(r.purge && r.purged, 'a purge replaces the disloyal generals and breaks up their units: ' + JSON.stringify(r));
+  assert(r.lib && r.bill, 'liberalizing reforms put a bill for a licensed press forward: ' + JSON.stringify(r));
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
