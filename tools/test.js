@@ -2196,6 +2196,44 @@ test('the AI\'s upheavals strike where their causes are: graft and a free press,
   assert(r.many > 1.5 * r.few, 'a nation with every cause has more upheavals: ' + JSON.stringify(r));
 });
 
+test('the AI\'s upheavals act through real things: the minister caught, the movement fed, the general turned', () => {
+  const r = run(`(() => {
+    const g = createGame('shock2', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.id !== 0 && x.alive);
+    for (const p of POST_KEYS) if (!c.cabinet[p]) aiAppoint(g, c, p);
+    // A scandal in a free state: the caught minister goes.
+    c.gov = 'democracy'; c.freedom = 80;
+    const m = scandalMinister(c), post = postOf(c, m), legit = c.legitimacy;
+    const said = aiScandal(g, c);
+    const gone = c.cabinet[post] !== m, legitLost = legit - c.legitimacy;
+    // In a closed state the government shields them.
+    for (const p of POST_KEYS) if (!c.cabinet[p]) aiAppoint(g, c, p);
+    c.gov = 'absMonarchy'; c.freedom = 10;
+    const m2 = scandalMinister(c), p2 = postOf(c, m2), corr = c.corruption;
+    aiScandal(g, c);
+    const kept = c.cabinet[p2] === m2 && c.corruption > corr;
+    // Protests in a jobless economy feed the labour movement.
+    c.gov = 'democracy'; c.econ.unemployment = 0.08;
+    const lab = c.movements.labor, s0 = lab.support, r0 = lab.radicalism;
+    aiProtests(g, c);
+    const fed = lab.support > s0 && lab.radicalism > r0;
+    // An intrigue turns a general.
+    for (const x of courtOf(c)) if (x !== c.leader) x.opL = 20;
+    const sch = c.cabinet[POST_KEYS.find(p => c.cabinet[p])]; sch.opL = -60;
+    const favors = c.generals.map(x => x.favor || 0);
+    aiIntrigue(g, c);
+    const turned = c.generals.some((x, i) => (x.favor || 0) < favors[i] - 10);
+    return { said, gone, legitLost, kept, fed, turned, bad: __sane(g) };
+  })()`);
+  assert(r.gone && /dismissed/.test(r.said), 'a free state dismisses the minister the press caught: ' + JSON.stringify(r));
+  assert(r.legitLost > 10, 'with a free press the scandal costs the right to rule: ' + JSON.stringify(r));
+  assert(r.kept, 'a closed state shields its minister and grows more corrupt: ' + JSON.stringify(r));
+  assert(r.fed, 'protests feed the labour movement where people are out of work: ' + JSON.stringify(r));
+  assert(r.turned, 'an intrigue turns a general against the ruler: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('save/load preserves mid-month credit, harvests, sticky wages, clout, trade flows, and shared characters', () => {
   const r = run(`(() => {
     const g = createGame('save-midmonth', { size: 'small', countries: 8 });

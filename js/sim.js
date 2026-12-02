@@ -1281,8 +1281,8 @@ function aiPayPrice(game, c) {
 }
 
 // Random upheavals for AI nations (the player gets interactive events instead).
-// The AI's own upheavals. Their effects are still flat (the events audit rebuilds them one by one),
-// but they no longer strike at random: each comes as often as before on average, and more often
+// The AI's own upheavals. The scandal, the protests and the intrigue act through real things (a
+// minister, a movement, a general); the crash's effect is still flat. They no longer strike at random: each comes as often as before on average, and more often
 // where its cause is (shockCause: 1 is a typical nation, 0.1 a nation with no such cause, 3 the worst).
 const AI_SHOCKS = [
   // Credit run ahead of its long-run level, and firms whose debts eat their profits (credit.js).
@@ -1290,15 +1290,84 @@ const AI_SHOCKS = [
     text: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend - 1 : 0; return `A financial crash rocks ${c.name}${over > 0.1 ? `: credit had run ${Math.round(over * 100)}% above its long-run level` : ''}.`; }, run: c => { addMod(c, 'growth', -0.003, 12, 'Financial crash'); adjust(c, { approval: -10, business: -10 }); } },
   // Graft that a free press finds: corruption, and how freely it can be reported.
   { key: 'scandal', w: 1, cause: c => clamp((c.corruption || 0) / 19, 0.1, 3) * (0.6 + 0.8 * clamp((c.freedom || 0) / 100, 0, 1)),
-    text: c => `A corruption scandal engulfs the government of ${c.name} (corruption ${Math.round(c.corruption || 0)}).`, run: c => adjust(c, { stability: -12, legitimacy: -12, approval: -6 }) },
+    text: (c, r) => `A corruption scandal engulfs the government of ${c.name} (corruption ${Math.round(c.corruption || 0)})${r || ''}.`, run: (c, game) => aiScandal(game, c) },
   // Hardship: the poor's living standard, and the jobless.
   { key: 'protests', w: 1, cause: c => { const E = c.econ || {}; const low = E.strataSol ? E.strataSol.lower : 35; return clamp((50 - low) / 17.5, 0.15, 3) + clamp(((E.unemployment || 0) - 0.01) * 23, 0, 1.5); },
-    text: c => `Mass protests erupt across ${c.name}: ${(c.econ && c.econ.unemployment || 0) > 0.03 ? `${Math.round(c.econ.unemployment * 100)}% are out of work` : 'the poor cannot make ends meet'}.`, run: c => adjust(c, { unrest: 25, stability: -6 }) },
+    text: (c, r) => `Mass protests erupt across ${c.name}: ${(c.econ && c.econ.unemployment || 0) > 0.03 ? `${Math.round(c.econ.unemployment * 100)}% are out of work` : 'the poor cannot make ends meet'}${r || ''}.`, run: (c, game) => aiProtests(game, c) },
   // A court that thinks little of its ruler (agency.js: each courtier's opinion of the leader).
   { key: 'intrigue', w: 0.8, auto: true, cause: c => { const ct = courtOf(c).filter(x => x !== c.leader && x.opL != null); const op = ct.length ? ct.reduce((s, x) => s + x.opL, 0) / ct.length : 3; return clamp((8 - op) / 3.3, 0.2, 3); },
-    text: c => `Rumors of a palace intrigue in ${c.name}: rival factions of a disaffected court maneuver for power.`, run: c => adjust(c, { stability: -15, military: -10 }) },
+    text: (c, r) => `Rumors of a palace intrigue in ${c.name}: ${r || 'rival factions of a disaffected court maneuver for power'}.`, run: (c, game) => aiIntrigue(game, c) },
   // Crop failures are no longer a flat shock: bad harvests strike every nation's farmland (tickHarvests, society.js).
 ];
+// The upheavals act through real things (the events audit). Each returns the clause the news adds.
+// A scandal goes through the minister the press catches (scandalMinister, events.js): a government
+// that answers to voters or a free press lets them go, and the post falls vacant and their faction
+// resents it; one that does not shields them, and grows more corrupt. How far it costs the right to
+// rule depends on how much the public learns: the press's freedom.
+function aiScandal(game, c) {
+  const m = typeof scandalMinister === 'function' ? scandalMinister(c) : null;
+  const press = clamp((c.freedom || 0) / 100, 0, 1);
+  adjust(c, { legitimacy: -(4 + 12 * press) });
+  if (!m) return '';
+  const post = postOf(c, m);
+  const accountable = GOVS[c.gov].elections === 'free' || press > 0.55;
+  if (accountable && post) {
+    c.cabinet[post] = null;
+    if (typeof onDismissed === 'function') onDismissed(game, c, m);
+    if (m.faction && c.factions[m.faction] != null) c.factions[m.faction] = clamp(c.factions[m.faction] - 5, 0, 100);
+    c.corruption = Math.max(0, (c.corruption || 0) - 3);
+    return `: ${CABINET_POSTS[post].name} ${m.name} is dismissed`;
+  }
+  m.favor = (m.favor || 0) + 10;
+  c.corruption = (c.corruption || 0) + 2;
+  return `: the government shields ${m.name}${post ? `, its ${CABINET_POSTS[post].name}` : ''}`;
+}
+
+// Protests go through the movement the hardship feeds: the labour movement where wage earners and
+// the jobless suffer, the agrarian league where the peasants do. It grows and radicalizes, and its
+// anger lingers; unrest follows through the movement's pressure (movementPressure), on top of the
+// day's disorder. A repressive government breaks them up (suppressMovement), which shrinks the
+// movement but angers it more.
+function aiProtests(game, c) {
+  const E = c.econ || {};
+  const ST = E.solType || {};
+  const rural = (ST.peasants != null ? ST.peasants : 99) < Math.min(ST.workers != null ? ST.workers : 99, ST.laborers != null ? ST.laborers : 99) && (E.unemployment || 0) <= 0.03;
+  const k = rural ? 'agrarian' : 'labor';
+  const M = ensureMovements(c), m = M[k];
+  m.support = Math.min(60, m.support + 4);
+  m.radicalism = clamp(m.radicalism + 15, 0, 100);
+  m.angry = (m.angry || 0) + 8;
+  adjust(c, { unrest: 12 });
+  if (GOVS[c.gov].repression >= 1.2 && m.radicalism > 50) { suppressMovement(game, c, k); return `, and the police break up the ${MOVEMENTS[k].name}'s marches`; }
+  return `, swelling the ${MOVEMENTS[k].name}`;
+}
+
+// An intrigue goes through the court (agency.js): the courtier who thinks least of the ruler works on
+// the general who likes them best, whose loyalty sinks (coups come from disloyal generals,
+// characters.js). An authoritarian ruler purges the schemer, who leaves enemies behind.
+function aiIntrigue(game, c) {
+  const L = c.leader;
+  const court = courtOf(c).filter(x => x !== L && x.opL != null && (x.role === 'minister' || x.role === 'heir' || x.role === 'general'));
+  adjust(c, { stability: -4 });
+  if (!court.length) return '';
+  const sch = court.sort((a, b) => a.opL - b.opL)[0];
+  let gen = sch.role === 'general' ? sch : null, bv = -Infinity;
+  if (!gen) for (const g of c.generals || []) { const b = bondBetween(game, g, sch); if (b > bv) { bv = b; gen = g; } }
+  if (gen) gen.favor = (gen.favor || 0) - 20;
+  sch.scheming = game.month;
+  const who = sch.role === 'heir' ? `the heir, ${sch.name},` : sch.role === 'general' ? `General ${sch.name}` : `${CABINET_POSTS[postOf(c, sch)] ? CABINET_POSTS[postOf(c, sch)].name + ' ' : ''}${sch.name}`;
+  const won = gen && gen !== sch ? ` wins over General ${gen.name}` : ' turns the officers against the ruler';
+  if (sch.role === 'minister' && (c.ideo.auth || 0) > 0.3) {
+    const post = postOf(c, sch);
+    if (post) {
+      c.cabinet[post] = null;
+      if (typeof onDismissed === 'function') onDismissed(game, c, sch);
+      if (sch.faction && c.factions[sch.faction] != null) c.factions[sch.faction] = clamp(c.factions[sch.faction] - 5, 0, 100);
+      return `${who}${won}, and is purged`;
+    }
+  }
+  return `${who}${won}`;
+}
 const AI_SHOCK_RATE = 0.019; // a month, for a typical nation: the old 0.022 less the crop failures' share
 
 function shockCause(c, sh) { return sh.cause(c); }
@@ -1310,8 +1379,8 @@ function aiShock(game, c) {
   const chance = AI_SHOCK_RATE * weighted.reduce((t, x) => t + x.w, 0) / W;
   if (!game.rng.chance(perStepChance(chance))) return;
   const sh = game.rng.weighted(weighted, x => x.w).s;
-  sh.run(c);
-  logNews(game, sh.text(c), 'crisis', [c.id]);
+  const r = sh.run(c, game);
+  logNews(game, sh.text(c, typeof r === 'string' ? r : ''), 'crisis', [c.id]);
 }
 
 function tickPolitics(game, c) {
