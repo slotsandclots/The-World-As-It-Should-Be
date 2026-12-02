@@ -48,6 +48,11 @@ function studentsDemand(c) {
   return null;
 }
 
+// What an AI government reads in a boom: how far private debt runs above its long-run level, and the state's debt
+// as a share of output.
+function boomCreditOver(c) { const E = c.econ || {}; return E.creditTrend > 0 ? Math.max(0, E.credit / E.creditTrend - 1) : 0; }
+function boomDebt(c) { return Math.max(0, -c.treasury) / Math.max(1e-6, c.gdpNom || c.gdp || 1); }
+
 // The minister the press catches: a corrupt one if there is one, else the least loyal.
 function scandalMinister(c) {
   const all = POST_KEYS.map(p => c.cabinet[p]).filter(Boolean);
@@ -189,17 +194,23 @@ const EVENTS = [
       // Rein in the banks: a bill for regulated banking goes forward (only under free banking).
       { label: 'Rein in the banks: a bill to regulate them', fx: { business: -2 },
         cond: (game, c) => c.laws && c.laws.banking === 'unregulated' && !c.reform,
+        // AI: the left, and any government watching private debt run far ahead of its long-run level.
+        ai: (game, c) => Math.max(0, 0.6 - c.ideo.econ * 0.8 + boomCreditOver(c) * 3),
         run: (game, c) => { const r = proposeLaw(game, c, 'banking', 'regulated'); return r.ok ? 'A bill to cap leverage and insure deposits goes forward. The banks lobby against it.' : r.msg; } },
       // Save the windfall: a higher tax while the economy is hot builds a surplus and cools demand.
       { label: 'Save the windfall: raise the tax 2 points', fx: { business: -2 },
         cond: (game, c) => c.policy.tax <= POLICY_LIMITS.tax.max - 0.02,
+        // AI: a treasury in debt saves the windfall; one in surplus has less reason to.
+        ai: (game, c) => 0.4 + Math.min(1.5, boomDebt(c) * 1.5),
         run: (game, c) => { c.policy.tax = clamp(c.policy.tax + 0.02, POLICY_LIMITS.tax.min, POLICY_LIMITS.tax.max); return `The tax rises to ${Math.round(c.policy.tax * 100)}%. The treasury fills while times are good.`; } },
       // Build while it lasts: public works, paid by the budget, that raise every building's output.
       { label: 'Build while it lasts: infrastructure +1% of GDP', fx: { business: 2 },
         cond: (game, c) => (c.policy.infrastructure || 0) <= POLICY_LIMITS.infrastructure.max - 1,
+        // AI: a government that spends (the left) and can afford it, more so where little is being built.
+        ai: (game, c) => Math.max(0, 0.6 - c.ideo.econ * 0.3 - boomDebt(c) * 0.8 + Math.max(0, 2 - (c.policy.infrastructure || 0)) * 0.15),
         run: (game, c) => { c.policy.infrastructure = clamp((c.policy.infrastructure || 0) + 1, 0, POLICY_LIMITS.infrastructure.max); return 'Roads, rails and ports are built. They will outlast the boom.'; } },
       // Ride it: nothing changes; the cycle runs its course.
-      { label: 'Ride it', fx: { approval: 2 }, run: () => 'The good times roll on, for now.' },
+      { label: 'Ride it', fx: {}, ai: (game, c) => 0.5 + Math.max(0, c.ideo.econ) * 0.8, run: () => 'The good times roll on, for now.' },
     ],
   },
   {
