@@ -167,7 +167,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Warnings before it's too late.** An alert bar under the top bar shows coup and revolution risk building up, and flags trouble in politics, the economy, society and war, plus decisions waiting for you.
 
-**The newspaper.** The News tab opens with a front page of the month's most important news, at home and abroad. On the first of January a special edition reviews the year just ended: its biggest stories, how your nation fared, and the world's wars, revolutions and crises.
+**The newspaper and history book.** The News tab opens with a front page of the month's most important news, at home and abroad. On the first of January a special edition reviews the year just ended: its biggest stories, how your nation fared, and the world's wars, revolutions and crises. Open the **History Book** from the News tab or Menu for a chapter-by-chapter chronicle of your reign and world history, notable figures, leading powers, and a Verdict of History.
 
 **Time.** The calendar runs day by day at five speeds (Space starts and pauses). Markets, trade, payments, money and the banks move every week, on the 1st, 8th, 15th and 22nd: prices, reserves, exchange rates and interest rates change during the month, and a bank run or an attack on the currency breaks in the week it happens. Production, wages and incomes, the budget and politics move once a month. "Next month" runs a whole month at once.
 
@@ -177,7 +177,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Who gains, who loses.** Before you choose, every reform in the Politics tab and every tax, spending and tariff slider in the Economy tab shows which interest groups gain and which lose, weighted by their clout, where their loyalty is heading, and who would turn disloyal. Loyalty doesn't jump when you move a slider: it drifts toward its new target over the months.
 
-**Saves.** As many save slots as you like, plus an autosave every January. The title screen offers to continue your latest game.
+**Saves and settings.** As many save slots as you like, an autosave every January, and JSON save-file export and import (Menu → Save / Load game). The title screen offers to continue your latest game. Menu → Settings provides interface scaling (90%–120%), a colorblind-friendly Okabe–Ito map and UI palette, a high-contrast theme, reduced motion, and a keyboard/map controls guide.
 
 ## Code layout
 
@@ -226,7 +226,9 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/render.js` | Map mode color tables, zoom-layered curved label overlay (oceans, nations, mountain ranges, rivers, compass rose, ship vignette, cities, provinces, event pulses) and 2D flat fallback renderer |
 | `js/map3d-shaders.js`, `js/map3d.js` | WebGL 2 GLSL3 cartographic paper-atlas and 3D physical-relief map engine (Three.js r158), vector rivers, roads/railways, instanced 3D forests & cities, sharp shader borders and picking |
 | `js/ui.js`, `js/ui-views.js`, `js/ui-dialogs.js` | Interface core and map interaction, tab views, dialogs |
-| `js/saves.js` | Save slots in IndexedDB, autosave |
+| `js/saves.js` | Save slots in IndexedDB, autosave, JSON save-file export and validated import |
+| `js/settings.js` | Interface scale, colorblind-friendly palette, high-contrast mode and reduced motion preferences |
+| `js/historybook.js` | Read-only generated History Book chronicle, era chapters, notable figures and Verdict of History |
 | `js/main.js` | Game clock, world previews and wiring |
 
 ## Tests and tools

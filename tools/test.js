@@ -2310,6 +2310,64 @@ test('pieRevenue slices match total even when state enterprises run a loss', () 
   assert(Math.abs(r.sum - r.total) < 1e-6, `pieRevenue slices (${r.sum}) must add up to total (${r.total})`);
 });
 
+test('history book and save export/import validation stay read-only and handle valid/invalid saves', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  for (const rel of ['js/historybook.js', 'js/settings.js']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+    const hits = [];
+    src.split('\n').forEach((line, idx) => {
+      const clean = line.replace(/\/\/.*$/, '');
+      if (/\b(g|g2|game|App\.game|c|cs|pr|nation)\s*(\.[a-zA-Z0-9_$]+|\[[^\]]+\])+\s*(=[^=]|(\+|-|\*|\/)=)/.test(clean)
+        || /\b(g|g2|game|App\.game|c|cs|nation)\.[a-zA-Z0-9_$.]+\.(push|pop|shift|unshift|splice|sort)\s*\(/.test(clean)
+        || /\bObject\.assign\s*\(\s*(g|g2|game|App\.game|c|cs|nation)\b/.test(clean)) {
+        hits.push(`${rel}:${idx + 1}: ${line.trim()}`);
+      }
+    });
+    assert(!hits.length, `${rel} mutated simulation state:\n` + hits.join('\n'));
+  }
+  const { ctx, run: runLocal } = loadGame();
+  for (const rel of ['js/historybook.js', 'js/saves.js']) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', rel), 'utf8'), ctx, { filename: rel });
+  }
+  const r = runLocal(`(() => {
+    const g = createGame('hist1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const before = JSON.stringify(g.countries.map(c => ({ g: c.gdp, s: c.stability, p: c.pop })));
+    const bn = buildHistoryBook(g, 0, 'nation');
+    const bw = buildHistoryBook(g, 0, 'world');
+    const after = JSON.stringify(g.countries.map(c => ({ g: c.gdp, s: c.stability, p: c.pop })));
+    const serialized = serializeGame(g);
+    const vOk = Saves.validateSaveText(serialized);
+    const vEmpty = Saves.validateSaveText('');
+    const vBadJson = Saves.validateSaveText('{broken');
+    const vBadVer = Saves.validateSaveText(JSON.stringify({ v: 999, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0], provEcon: [{}] }));
+    const vMismatch = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0, 1], provEcon: [{}] }));
+    const fn = Saves.exportFilename('Republic of Velmora!', 'Jan 1954');
+    return {
+      unchanged: before === after,
+      grade: bn.verdict.grade,
+      title: bn.verdict.title,
+      proseLen: bn.verdict.prose.length,
+      nChapters: bn.chapters.length,
+      wChapters: bw.chapters.length,
+      powersSorted: bw.powers.every((p, i, a) => i === 0 || a[i - 1].gdp >= p.gdp),
+      vOk: vOk.ok,
+      vEmpty: vEmpty.ok,
+      vBadJson: vBadJson.ok,
+      vBadVer: vBadVer.ok,
+      vMismatch: vMismatch.ok,
+      fn,
+    };
+  })()`);
+  assert(r.unchanged, 'buildHistoryBook mutated game state');
+  assert(['S', 'A', 'B', 'C', 'D', 'F'].includes(r.grade), 'unexpected history book grade: ' + r.grade);
+  assert(r.title && r.proseLen > 20, 'history book verdict missing title/prose');
+  assert(r.nChapters > 0 && r.wChapters > 0, 'history book produced no chapters');
+  assert(r.powersSorted, 'history book leading powers not sorted by GDP');
+  assert(r.vOk && !r.vEmpty && !r.vBadJson && !r.vBadVer && !r.vMismatch, 'save validator failed: ' + JSON.stringify(r));
+  assert(r.fn === 'twaisb-republic-of-velmora-jan-1954.json', 'unexpected export filename: ' + r.fn);
+});
+
 test('negotiatePeace and performDiplo respect peace refusal cooldown without charging PC', () => {
   const r = run(`(() => {
     const g = createGame('peace-cd', { size: 'small', countries: 6 });

@@ -9,9 +9,12 @@ function hexToRgb(hex) {
 
 function mixRgb(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
 
-// Red → amber → green ramp for 0..100.
+// Red → amber → green ramp for 0..100 (or Okabe-Ito vermilion → cream → cerulean when colorblind palette is active).
 function rampRgb(v) {
   v = clamp(v, 0, 100) / 100;
+  if (typeof Settings !== 'undefined' && Settings.isColorblind && Settings.isColorblind()) {
+    return v < 0.5 ? mixRgb([213, 94, 0], [240, 224, 170], v * 2) : mixRgb([240, 224, 170], [0, 114, 178], (v - 0.5) * 2);
+  }
   return v < 0.5 ? mixRgb([200, 55, 50], [225, 185, 60], v * 2) : mixRgb([225, 185, 60], [70, 170, 90], (v - 0.5) * 2);
 }
 

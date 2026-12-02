@@ -326,6 +326,28 @@ const { chromium } = require('playwright');
   if (!/Loaded game/.test(loaded)) errors.push('Loading a save slot failed: ' + loaded);
   await drain();
 
+  // History Book modal, Settings & accessibility, and save JSON export/import validation.
+  await page.click('#tabs [data-tab="news"]');
+  await page.click('#tab-body [data-act="historybook"]');
+  if (!(await page.$('.modal.hbook .hb-verdict'))) errors.push('History Book modal did not render the Verdict of History');
+  await page.click('.modal.hbook [data-hb-scope="world"]');
+  await drain();
+  await page.click('#btn-menu'); await page.click('.backdrop button:has-text("Settings")');
+  await page.click('[data-set-scale="110"]');
+  await page.check('#set-cb');
+  await page.check('#set-hc');
+  const setOk = await page.evaluate(() => document.body.classList.contains('cb') && document.body.classList.contains('hc') && document.body.classList.contains('ui-scaled'));
+  if (!setOk) errors.push('Settings modal did not apply colorblind, high-contrast, and UI scale classes');
+  await page.click('.backdrop button:has-text("Reset defaults")');
+  await drain();
+  const impOk = await page.evaluate(async () => {
+    const bad = await App.importSaveText('not json');
+    const good = await App.importSaveText(serializeGame(App.game), 'roundtrip');
+    return !bad.ok && good.ok;
+  });
+  if (!impOk) errors.push('Save JSON import validation/round-trip failed');
+  await drain();
+
   // Campaign: the first briefing and objective.
   await page.click('#btn-menu'); await page.click('.backdrop button:has-text("Play the campaign")');
   await drain();
