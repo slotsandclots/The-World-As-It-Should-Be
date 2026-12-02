@@ -1904,6 +1904,25 @@ test('who pays a tax: each class\'s take-home income at once, as the economy com
   for (const x of r.rows) { const p = r.played[x.key]; if (p == null) continue; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
 });
 
+test('whose pay the budget is: cutting the army cuts soldiers\' take-home income, as the economy computes it', () => {
+  const r = run(`(() => {
+    const g = createGame('state-pay', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], from = Object.assign({}, c.policy);
+    const to = Object.assign({}, c.policy, { military: Math.max(0, c.policy.military - 1.5), education: c.policy.education + 1 });
+    const rows = classIncomeWinners(g, c, from, to);
+    const saved = serializeGame(g), inc = h => { const o = {}; for (const p of provincesOf(h, 0)) for (const t of POP_KEYS) o[t] = (o[t] || 0) + Math.max(0, p.inc[t] || 0) * (p.pops[t] || 0); return o; };
+    const a = deserializeGame(saved); tick(a); const A = inc(a);
+    const b = deserializeGame(saved); Object.assign(b.countries[0].policy, { military: to.military, education: to.education }); tick(b); const B = inc(b);
+    const played = {}; for (const t of POP_KEYS) if (A[t] > 0) played[t] = B[t] / A[t] - 1;
+    return { rows, played };
+  })()`);
+  const row = k => r.rows.find(x => x.key === k);
+  assert(row('soldiers') && row('soldiers').share < 0, 'a cut in the army\'s budget cuts soldiers\' pay: ' + JSON.stringify(r.rows));
+  assert(row('clerks') && row('clerks').share > 0, 'more for schools raises the clerks\' pay: ' + JSON.stringify(r.rows));
+  for (const k of ['soldiers', 'clerks']) { const x = row(k), p = r.played[k]; assert(Math.abs(p - x.share) < Math.abs(x.share) * 0.6 + 0.004, `${x.name}: shown ${x.share.toFixed(4)}, played ${p.toFixed(4)}`); }
+});
+
 test('AI budgets read the same loyalty targets: a cut that angers an uneasy backer is taken halfway, paid for elsewhere', () => {
   const r = run(`(() => {
     const g = createGame('heed1', { size: 'small', countries: 10 }); setPlayer(g, 0);
