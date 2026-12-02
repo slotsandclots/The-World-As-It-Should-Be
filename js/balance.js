@@ -136,3 +136,87 @@ function tickBalance(game) {
     }
   }
 }
+
+// ------------------------------------------------------------------ unrest per province
+// Unrest is one national meter (rule 4), but it comes from somewhere: the poor of one region,
+// a conquered province, the slums of the capital, a restless minority. Each part of the
+// national unrest target (sim.js) is spread over the provinces by where its cause is, so the
+// provinces' unrest, weighted by their people, adds up to the nation's. Parts with no local
+// cause (approval, the regime's ideology, war weariness, the cabinet, laws) fall evenly.
+// It reads the simulation and changes nothing in it: the uprisings and civil wars of
+// "Revolutions you can fight" read it next. p.unrestRel (mean 1 over the people) follows where
+// the causes lie at the national pace; provinceUnrest = the nation's unrest × p.unrestRel (0–100);
+// p._unrestWhy holds the province's three largest parts for the province panel and the map.
+const LOWER_KEYS = POP_KEYS.filter(t => POP_TYPES[t].strata === 'lower');
+
+function provinceLowerSol(p) {
+  let s = 0, n = 0;
+  for (const t of LOWER_KEYS) { s += (p.sol ? p.sol[t] : 0) * p.pops[t]; n += p.pops[t]; }
+  return n > 0 ? s / n : 30;
+}
+
+// Where each cause of unrest lies: a weight per province (any scale: it is normalized by the people).
+const UNREST_WHERE = {
+  'Poverty of the lower classes': (game, c, p) => Math.max(0, 30 - provinceLowerSol(p)),
+  // The jobless are where the wage earners are, until labor is regional (4c).
+  'Unemployment': (game, c, p) => p.pop > 0 ? ((p.pops.workers || 0) + (p.pops.laborers || 0)) / p.pop : 0,
+  'Occupied land': (game, c, p) => occupationFactor(game, p),
+  'Unintegrated conquests': (game, c, p) => (p.core !== c.id ? 1 : 0),
+  'Separatism': (game, c, p) => p._sepPressure || 0,
+  'Special economic zones': (game, c, p) => (p.designation === 'sez' ? 1 : 0),
+  'Minority grievances': (game, c, p) => p.grievance || 0,
+  'Slums': (game, c, p) => (p.slum || 0) * (p.pop > 0 && typeof urbanPop === 'function' ? urbanPop(p) / p.pop : 0),
+  // Movements and dissidents organize in the towns.
+  'Political movements': (game, c, p) => 0.5 + (p.pop > 0 && typeof urbanPop === 'function' ? urbanPop(p) / p.pop : 0),
+  'Dissidents': (game, c, p) => 0.5 + (p.pop > 0 && typeof urbanPop === 'function' ? urbanPop(p) / p.pop : 0),
+};
+
+function tickProvinceUnrest(game, c, parts, keep, rate) {
+  const provs = c._provs && c._provs.length ? c._provs : game.world.provinces.filter(p => p.owner === c.id);
+  if (!provs.length) return;
+  let tot = 0;
+  for (const p of provs) { tot += p.pop; p._unrestT = 0; p._unrestWhy = []; }
+  if (tot <= 0) return;
+  for (const [label, v] of parts) {
+    if (!v || /^Repression/.test(label)) continue; // repression comes in through keep
+    const where = UNREST_WHERE[label];
+    let w = null, mean = 0;
+    if (where) {
+      w = provs.map(p => Math.max(0, where(game, c, p) || 0));
+      for (let i = 0; i < provs.length; i++) mean += w[i] * provs[i].pop;
+      mean /= tot;
+      if (!(mean > 1e-9)) w = null; // no province carries it: spread it evenly
+    }
+    for (let i = 0; i < provs.length; i++) {
+      const p = provs[i], x = v * keep * (w ? w[i] / mean : 1);
+      p._unrestT += x;
+      if (x > 0.5) p._unrestWhy.push([label, x]);
+    }
+  }
+  // The nation's unrest also carries the shocks of the day (a riot, a scandal), so each province
+  // holds its share of it: p.unrestRel is how far above or below the national level its causes put it.
+  let meanT = 0;
+  for (const p of provs) meanT += p._unrestT * p.pop;
+  meanT /= tot;
+  for (const p of provs) {
+    const rel = meanT > 0.5 ? Math.max(0, p._unrestT) / meanT : 1;
+    p.unrestRel = p.unrestRel == null ? rel : p.unrestRel + (rel - p.unrestRel) * rate;
+    p._unrestWhy = p._unrestWhy.sort((a, b) => b[1] - a[1]).slice(0, 3);
+  }
+  // Renormalize so the provinces add up to the nation exactly, weighted by their people.
+  let m = 0;
+  for (const p of provs) m += p.unrestRel * p.pop;
+  m /= tot;
+  if (m > 0) for (const p of provs) p.unrestRel /= m;
+}
+
+// A province's unrest (0–100): the nation's, as its own causes raise or lower it.
+function provinceUnrest(game, p) {
+  const c = game.countries[p.owner];
+  return c ? clamp(c.unrest * (p.unrestRel == null ? 1 : p.unrestRel), 0, 100) : 0;
+}
+
+// The provinces where unrest runs highest, for the interface and the uprisings to come.
+function restlessProvinces(game, c, n) {
+  return game.world.provinces.filter(p => p.owner === c.id).sort((a, b) => (b.unrestRel || 1) - (a.unrestRel || 1)).slice(0, n || 3);
+}

@@ -212,8 +212,9 @@ function tickTreaty(game, c) {
   T.broken = game.month;
   addInfamy(game, c.id, 5);
   for (const id of T.by) if (game.countries[id] && game.countries[id].alive) addRel(game, c.id, id, -25);
-  logNews(game, `${c.name} repudiates the disarmament clauses of the peace and rearms.`, 'war', [c.id, ...T.by]);
-  if (isPlayer(game, c)) notify(game, 'We Have Broken the Treaty', 'Our military spending exceeds the limit the victors imposed. The treaty is void in all but name: they are alarmed, and our infamy grows.');
+  logNews(game, T.subject ? `${c.name} defies ${game.countries[T.by[0]].name} and rearms beyond the limit set on its army.` : `${c.name} repudiates the disarmament clauses of the peace and rearms.`, 'war', [c.id, ...T.by]);
+  if (isPlayer(game, c)) notify(game, 'We Have Broken the Treaty', T.subject ? `Our military spending exceeds the limit our overlord allows. ${formalName(game.countries[T.by[0]])} is alarmed, and our infamy grows.` : 'Our military spending exceeds the limit the victors imposed. The treaty is void in all but name: they are alarmed, and our infamy grows.');
+  else if (T.subject && T.by.includes(game.player)) notify(game, `${c.name} Rearms`, `Our ${(SUBJECT_TYPES[c.subjectType] || {}).name ? SUBJECT_TYPES[c.subjectType].name.toLowerCase() : 'subject'} ${formalName(c)} has torn up the limit on its army and is arming. A stronger subject wants its independence more, and may fight for it.`, { charId: c.leader.id });
   else if (T.by.includes(game.player)) toastPlayer(game, `${c.name} tears up the disarmament clauses and rearms.`, 'bad');
 }
 

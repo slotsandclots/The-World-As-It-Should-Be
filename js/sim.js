@@ -381,6 +381,8 @@ function tickCountry(game, c) {
   if (repress > 0) unParts.push([`Repression (−${Math.round(repress * 100)}%)`, -unrestT * repress]);
   unrestT *= 1 - repress;
   c.unrest += (clamp(unrestT, 0, 100) - c.unrest) * 0.12;
+  // Where it comes from: the same parts spread over the provinces by where their causes lie (balance.js).
+  if (typeof tickProvinceUnrest === 'function') tickProvinceUnrest(game, c, unParts, 1 - repress, 0.12);
 
   // --- Approval
   const apParts = [
@@ -857,7 +859,14 @@ function endWar(game, war, reason) {
     }
   }
   const verdict = war.gainsA > war.gainsB ? `${game.countries[war.a[0] ?? 0].name}'s side came out ahead` : war.gainsB > war.gainsA ? 'the defenders came out ahead' : 'neither side gained much';
-  logNews(game, `The ${war.name} has ended (${reason === 'peace' ? 'negotiated peace' : reason}); ${verdict}.`, 'war', war.a.concat(war.b));
+  const L = war.lost || { A: 0, B: 0 }, fallen = L.A + L.B;
+  const toll = fallen >= 50 ? ` ${fmtSoldiers(fallen)} soldiers fell in ${(war.fought ? war.fought.A + war.fought.B : 0)} battles.` : '';
+  logNews(game, `The ${war.name} has ended (${reason === 'peace' ? 'negotiated peace' : reason}); ${verdict}.${toll}`, 'war', war.a.concat(war.b));
+  // Remembered after the peace: the record of the war (warfare.js), for the war screen and the year in review.
+  (game.pastWars = game.pastWars || []).push({ id: war.id, name: war.name, start: war.start, end: game.month, reason, world: war.world || undefined,
+    a: war.a.slice(), b: war.b.slice(), lost: { A: Math.round(L.A), B: Math.round(L.B) }, fought: war.fought || { A: 0, B: 0 }, won: war.won || { A: 0, B: 0 },
+    battles: (war.battles || []).slice(-10), toll: war.toll || [] });
+  if (game.pastWars.length > 30) game.pastWars.splice(0, game.pastWars.length - 30);
   if (war.a.concat(war.b).includes(game.player) && reason !== 'victory') toastPlayer(game, `The ${war.name} is over.`, 'info');
 }
 
@@ -870,6 +879,7 @@ function tickWars(game) {
     if (!war.a.length || !war.b.length) { endWar(game, war, 'collapse'); continue; }
     fightFronts(game, war);
     if (!game.wars.includes(war)) continue;
+    warToll(game, war);
     for (const id of war.a.concat(war.b)) {
       const c = game.countries[id];
       c.army *= decay(0.995);
@@ -1927,13 +1937,13 @@ function serializeGame(game) {
       conq: p.conquered || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
-      hv: p.harvest || undefined, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
+      hv: p.harvest || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
-    hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0,
+    hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
   }, saveReplacer);
 }
 
@@ -1968,6 +1978,7 @@ function deserializeGame(str) {
     p.designation = e.des || null;
     p.state = e.st == null ? null : e.st;
     p.harvest = e.hv || null;
+    if (e.ur != null) p.unrestRel = e.ur;
     if (e.og != null) p.gross = { capitalists: e.og };
     else if (e.gr) p.gross = e.gr;
     if (e.ri) p.rentIn = e.ri;
@@ -2009,7 +2020,7 @@ function deserializeGame(str) {
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
-    hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0,
+    hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
   };
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;

@@ -92,6 +92,13 @@ function gatherAlerts(game, c) {
   const dem = typeof demagogueOf === 'function' ? demagogueOf(c) : null;
   if (dem && dem !== c.leader) add('politics', 'bad', `Demagogue ${dem.name} leads the nationalists (${Math.round(c.movements.nationalist.support)}% support)`);
   if (c.treaty && c.treaty.until > game.month && !c.treaty.broken && c.policy.military > c.treaty.milCap) add('war', 'bad', `Military spending breaks the treaty limit (${c.treaty.milCap}% of GDP)`);
+  // Subjects that want out, and whether they could win (empire.js).
+  if (typeof subjectsOf === 'function') for (const s of subjectsOf(game, c.id)) {
+    if (s.liberty <= 60) continue;
+    const odds = independenceOdds(game, s), x = odds.mine / Math.max(1e-6, strength(c));
+    const could = odds.mine > odds.need;
+    add('war', s.liberty > 72 && could ? 'bad' : 'warn', `${s.name} wants independence (${Math.round(s.liberty)})${could ? `: with its friends it has ${x >= 1 ? x.toFixed(1) + '×' : Math.round(x * 100) + '% of'} our strength, enough to fight for it` : ''}`);
+  }
   if ((c.infamy || 0) > INFAMY.coalitionAt * 0.8) add('war', 'warn', `Infamy ${Math.round(c.infamy)}: neighbors may unite against us`);
   // Decisions waiting
   const vacant = POST_KEYS.filter(p => !c.cabinet[p]);

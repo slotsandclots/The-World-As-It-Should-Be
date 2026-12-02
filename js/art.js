@@ -55,7 +55,7 @@ function flagEmblem(gov, cx, cy, r, fill) {
     case 'communist': {
       let pts = '';
       for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.42 : r; pts += `${(cx + Math.cos(a) * rr).toFixed(2)},${(cy + Math.sin(a) * rr).toFixed(2)} `; }
-      return `<polygon points="${pts}" fill="#e8c34a"/>`;
+      return `<polygon points="${pts}" fill="#e8c34a" stroke="#6b1a14" stroke-width="0.25"/>`;
     }
     case 'absMonarchy': case 'constMonarchy':
       return `<path d="M${cx - r} ${cy + r * 0.6}h${r * 2}l${r * 0.15} -${r * 1.4}l-${r * 0.6} ${r * 0.6}l-${r * 0.55} -${r * 0.9}l-${r * 0.55} ${r * 0.9}l-${r * 0.6} -${r * 0.6}z" fill="#e8c34a" stroke="#00000055" stroke-width="0.3"/>`;
@@ -65,9 +65,16 @@ function flagEmblem(gov, cx, cy, r, fill) {
       return `<circle cx="${cx}" cy="${cy}" r="${r * 0.45}" fill="#f0d27a"/><path d="${rays}" stroke="#f0d27a" stroke-width="${r * 0.14}"/>`;
     }
     case 'fascist':
-      return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="#111" stroke-width="${r * 0.25}"/><path d="M${cx - r * 0.5} ${cy}h${r}M${cx} ${cy - r * 0.5}v${r}" stroke="#111" stroke-width="${r * 0.3}"/>`;
-    case 'democracy':
-      return `<circle cx="${cx}" cy="${cy}" r="${r * 0.5}" fill="none" stroke="${fill}" stroke-width="${r * 0.22}"/>`;
+      return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="#111" stroke-width="${r * 0.24}"/><path d="M${cx - r * 0.52} ${cy}h${r * 1.04}M${cx} ${cy - r * 0.52}v${r * 1.04}" stroke="#111" stroke-width="${r * 0.28}"/>`;
+    case 'junta':
+      return `<path d="M${cx - r * 0.72} ${cy + r * 0.62}L${cx + r * 0.72} ${cy - r * 0.62}M${cx + r * 0.72} ${cy + r * 0.62}L${cx - r * 0.72} ${cy - r * 0.62}" stroke="#e8c34a" stroke-width="${r * 0.24}" stroke-linecap="round"/><circle cx="${cx}" cy="${cy - r * 0.68}" r="${r * 0.24}" fill="#e8c34a"/>`;
+    case 'dictatorship':
+      return `<path d="M${cx} ${cy - r * 0.85}L${cx + r * 0.72} ${cy}L${cx} ${cy + r * 0.85}L${cx - r * 0.72} ${cy}Z" fill="#e8c34a" stroke="#0006" stroke-width="0.28"/><circle cx="${cx}" cy="${cy}" r="${r * 0.28}" fill="${fill}"/>`;
+    case 'democracy': {
+      const a0 = `M${cx - r * 0.68} ${cy + r * 0.45}Q${cx - r * 0.92} ${cy - r * 0.15} ${cx - r * 0.36} ${cy - r * 0.68}`;
+      const a1 = `M${cx + r * 0.68} ${cy + r * 0.45}Q${cx + r * 0.92} ${cy - r * 0.15} ${cx + r * 0.36} ${cy - r * 0.68}`;
+      return `<path d="${a0}${a1}" fill="none" stroke="${fill}" stroke-width="${r * 0.22}" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="${r * 0.24}" fill="${fill}"/>`;
+    }
     default: return '';
   }
 }
@@ -95,14 +102,37 @@ function flagSVG(c, w, h) {
     `<rect width="30" height="20" fill="url(#flag-sheen)"/><rect x=".25" y=".25" width="29.5" height="19.5" fill="none" stroke="#0008" stroke-width=".5"/></svg>`;
 }
 
-// Shared SVG defs (the cloth sheen on flags), injected once into the page.
+// Heraldic coat of arms (shield + regime crest + golden laurels), derived from nation & regime.
+function coatOfArmsSVG(c, size) {
+  size = size || 38;
+  const { h: hs, primary: P, second: S2, third: T } = flagColors(c);
+  const uid = 'coa' + (hs >>> 0) + '_' + size;
+  const div = hs % 4;
+  let field = '';
+  if (div === 0) field = `<rect width="32" height="36" fill="${P}"/><rect x="16" width="16" height="18" fill="${S2}"/><rect y="18" width="16" height="18" fill="${S2}"/>`;
+  else if (div === 1) field = `<rect width="32" height="36" fill="${P}"/><path d="M0 0L32 36L32 27L9 0Z" fill="${S2}"/><path d="M0 36L32 0L32 6L6 36Z" fill="${T}" opacity=".75"/>`;
+  else if (div === 2) field = `<rect width="32" height="36" fill="${P}"/><rect y="14" width="32" height="8" fill="${S2}"/><rect x="13" width="6" height="36" fill="${S2}"/>`;
+  else field = `<rect width="32" height="18" fill="${P}"/><rect y="18" width="32" height="18" fill="${S2}"/><path d="M0 16L16 26L32 16L32 20L16 30L0 20Z" fill="${T}"/>`;
+  const shieldPath = 'M5 10 H27 V23 C27 31 16 36 16 36 C16 36 5 31 5 23 Z';
+  const crest = flagEmblem(c.gov, 16, 6.2, 4.2, '#e8c34a');
+  const charge = flagEmblem(c.gov, 16, 22, 4.4, '#f3ebd8');
+  return `<svg class="coa" width="${size}" height="${Math.round(size * 1.15)}" viewBox="0 0 32 38" role="img" aria-label="${esc(c.name || '')} coat of arms">` +
+    `<defs><clipPath id="${uid}"><path d="${shieldPath}"/></clipPath></defs>` +
+    `<path d="M4 28 Q1 19 6 12 M28 28 Q31 19 26 12" fill="none" stroke="#c9a45a" stroke-width="1.3" stroke-linecap="round" opacity=".8"/>` +
+    `${crest}<g clip-path="url(#${uid})">${field}${charge}<rect width="32" height="38" fill="url(#flag-sheen)"/></g>` +
+    `<path d="${shieldPath}" fill="none" stroke="#d8b66a" stroke-width="1.3"/></svg>`;
+}
+
+// Shared SVG defs (the silk cloth fold & sheen on flags), injected once into the page.
 function injectArtDefs() {
   if (typeof document === 'undefined' || document.getElementById('art-defs')) return;
   const d = document.createElement('div');
   d.id = 'art-defs';
   d.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
   d.innerHTML = '<svg width="0" height="0"><defs><linearGradient id="flag-sheen" x1="0" y1="0" x2="1" y2="1">' +
-    '<stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset=".7" stop-color="#000" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity=".08"/></linearGradient></defs></svg>';
+    '<stop offset="0" stop-color="#fff" stop-opacity=".22"/><stop offset=".32" stop-color="#fff" stop-opacity=".02"/>' +
+    '<stop offset=".52" stop-color="#000" stop-opacity=".14"/><stop offset=".74" stop-color="#fff" stop-opacity=".10"/>' +
+    '<stop offset="1" stop-color="#000" stop-opacity=".12"/></linearGradient></defs></svg>';
   document.body.appendChild(d);
 }
 
@@ -116,18 +146,19 @@ const SCENE_SKIES = {
 
 const EVENT_SCENES = {
   strike: 'crowd', students: 'crowd', agitation: 'crowd', march: 'crowd',
-  scandal: 'parliament', ministerScandal: 'parliament', scandalBreaks: 'city', ministerResigns: 'parliament', opposition: 'parliament',
-  debate: 'parliament', manifesto: 'city', dialogue: 'parliament',
+  scandal: 'press', ministerScandal: 'press', scandalBreaks: 'press', ministerResigns: 'parliament', opposition: 'parliament',
+  debate: 'parliament', manifesto: 'press', dialogue: 'parliament', press: 'press',
   generals: 'army', plot: 'army', generalUltimatum: 'army', generalReturns: 'army', border: 'army', assassination: 'city',
-  boom: 'factory', inflation: 'city', disaster: 'storm', revival: 'temple',
-  royalWedding: 'palace', heirTrouble: 'palace', summit: 'harbor', spy: 'city',
+  boom: 'factory', inflation: 'bank', crash: 'bank', bankCrisis: 'bank', debtCrisis: 'bank', payCrisis: 'bank', currencyRun: 'bank',
+  harvest: 'harvest', famine: 'harvest', drought: 'harvest', disaster: 'storm', revival: 'temple',
+  royalWedding: 'palace', heirTrouble: 'palace', summit: 'diplomacy', treaty: 'diplomacy', alliance: 'diplomacy', spy: 'city',
 };
 
 // An illustrated banner: a sky, distant hills and a silhouetted scene.
 function sceneSVG(kind, seed) {
   const rng = makeRng(String(seed || kind));
   const W = 720, H = 200;
-  const skyKey = { crowd: 'dusk', parliament: 'dawn', army: 'fire', factory: 'gold', city: 'night', storm: 'storm', temple: 'gold', palace: 'dusk', harbor: 'dawn', war: 'fire', election: 'dawn', peace: 'day', revolution: 'fire' }[kind] || 'dusk';
+  const skyKey = { crowd: 'dusk', parliament: 'dawn', army: 'fire', factory: 'gold', city: 'night', storm: 'storm', temple: 'gold', palace: 'dusk', harbor: 'dawn', war: 'fire', election: 'dawn', peace: 'day', revolution: 'fire', bank: 'storm', harvest: 'gold', diplomacy: 'dawn', press: 'night' }[kind] || 'dusk';
   const [s0, s1, s2] = SCENE_SKIES[skyKey];
   const id = 'sc' + Math.floor(rng() * 1e9);
   const ink = '#0d0f17';
@@ -261,6 +292,62 @@ function sceneSVG(kind, seed) {
       let waves = '';
       for (let k = 0; k < 3; k++) { let d = `M0 ${186 + k * 6}`; for (let x = 0; x <= W; x += 24) d += `q12 -4 24 0`; waves += `<path d="${d}" stroke="${s2}" stroke-width="1.2" fill="none" opacity="${0.5 - k * 0.12}"/>`; }
       fg += waves;
+      break;
+    }
+    case 'bank': {
+      fg += skyline(0, 210, 25, 70, 0.14) + skyline(510, W, 25, 70, 0.14);
+      fg += `<g fill="${ink}">${columns(250, 96, 220, 74, 8)}${rect(224, 114, 26, 64)}${rect(470, 114, 26, 64)}</g>`;
+      fg += windows(260, 108, 200, 56, 0.25);
+      // Anxious depositors gathered on the steps below.
+      let crowd = '';
+      for (let x = 215; x < 505; x += 12 + rng() * 6) {
+        const r = 4.5 + rng() * 1.4;
+        crowd += `<circle cx="${x.toFixed(1)}" cy="${(174 - r * 2.2).toFixed(1)}" r="${r.toFixed(1)}"/><path d="M${(x - r * 1.3).toFixed(1)} 188 q0 -${(r * 2.4).toFixed(1)} ${(r * 1.3).toFixed(1)} -${(r * 2.4).toFixed(1)} t${(r * 1.3).toFixed(1)} ${(r * 2.4).toFixed(1)} z"/>`;
+      }
+      fg += `<g fill="${ink}">${crowd}</g>`;
+      break;
+    }
+    case 'harvest': {
+      // Rolling fields, weathered windmill, farmhouse, and swaying grain stalks.
+      fg += hills(158, 12, '#3a2b1c', 0.45) + hills(170, 7, ink, 0.72);
+      const wx = 210, wy = 166;
+      fg += `<g fill="${ink}"><path d="M${wx - 16} ${wy} L${wx - 9} ${wy - 56} H${wx + 9} L${wx + 16} ${wy} Z"/>` +
+        `<path d="M${wx} ${wy - 52} l-34 -24 l5 -5 l29 24 l29 -24 l5 5 l-34 24 l34 24 l-5 5 l-29 -24 l-29 24 l-5 -5 Z"/>` +
+        `${rect(460, 146, 72, 32)}<path d="M452 146 L496 122 L540 146 Z"/>${rect(518, 126, 8, 22)}</g>`;
+      fg += `<rect x="478" y="156" width="8" height="10" fill="#f3c66a" opacity=".75"/><rect x="504" y="156" width="8" height="10" fill="#f3c66a" opacity=".75"/>`;
+      let stalks = '';
+      for (let x = 8; x < W; x += 11 + rng() * 6) {
+        const h = 14 + rng() * 14, bend = 3 + rng() * 4;
+        stalks += `M${x.toFixed(1)} ${H} Q${(x + bend).toFixed(1)} ${(H - h * 0.6).toFixed(1)} ${(x + bend * 1.4).toFixed(1)} ${(H - h).toFixed(1)}`;
+      }
+      fg += `<path d="${stalks}" stroke="${ink}" stroke-width="1.5" fill="none" opacity=".85"/>`;
+      break;
+    }
+    case 'diplomacy': {
+      // Grand hall arches, hanging chandelier glow, twin standards, and treaty table.
+      let arches = '';
+      for (let x = 70; x <= 650; x += 145) {
+        arches += `<path d="M${x - 34} 178 V74 A34 34 0 0 1 ${x + 34} 74 V178 Z" fill="#f6dca0" opacity=".16"/>`;
+      }
+      fg += arches;
+      fg += `<g fill="${ink}">${rect(0, 0, W, 24)}${rect(0, 152, W, 26)}`;
+      for (let x = 0; x <= W; x += 145) fg += rect(x - 16, 20, 32, 140);
+      // Chandelier + treaty table silhouette.
+      fg += `<path d="M360 22 V52 M324 52 H396 M334 52 L360 66 L386 52" stroke="${ink}" stroke-width="2.5" fill="none"/>` +
+        `${rect(235, 138, 250, 14)}${rect(252, 152, 10, 26)}${rect(458, 152, 10, 26)}</g>`;
+      for (const cx of [332, 346, 360, 374, 388]) fg += `<circle cx="${cx}" cy="49" r="3" fill="#ffe194" opacity=".9"/>`;
+      fg += flag(150, 136, banner) + flag(520, 136, '#c9a03c');
+      break;
+    }
+    case 'press': {
+      // Night city street with printing house tower, glowing telegraph lines, and gas lamps.
+      fg += skyline(0, W, 38, 112, 0.28);
+      fg += `<g fill="${ink}">${rect(290, 56, 140, 122)}<path d="M284 56 L360 32 L436 56 Z"/>${rect(356, 12, 8, 24)}</g>`;
+      fg += windows(302, 66, 116, 98, 0.52);
+      fg += `<path d="M0 78 Q180 96 360 72 T720 84 M0 86 Q180 104 360 80 T720 92" stroke="#8fa6c2" stroke-width="0.9" fill="none" opacity=".45"/>`;
+      for (const lx of [120, 255, 465, 600]) {
+        fg += `<rect x="${lx - 1.5}" y="132" width="3" height="48" fill="${ink}"/><circle cx="${lx}" cy="130" r="14" fill="#f3c66a" opacity=".24"/><circle cx="${lx}" cy="130" r="3.5" fill="#ffe49e"/>`;
+      }
       break;
     }
     default: fg += skyline(0, W, 30, 90, 0.1);

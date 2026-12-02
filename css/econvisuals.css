@@ -1,0 +1,125 @@
+/* Phase 5: Economy, Pops, and Province Visual Dashboards */
+
+.ep-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+.ep-head h3 { margin: 0; }
+.ep-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  background: var(--panel2, #1a2232);
+  border: 1px solid var(--border, #324058);
+  color: var(--text, #e8edf5);
+}
+.ep-badge.good { background: #1c3527; border-color: #3f8a5e; color: #7fe0a2; }
+.ep-badge.warn { background: #382c16; border-color: #a87e2e; color: #f2cf78; }
+.ep-badge.bad { background: #3b1c1c; border-color: #a44141; color: #f08a84; }
+.ep-badge.info { background: #1a283d; border-color: #466ea4; color: #9bc4f5; }
+
+.ep-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.ep-kpi {
+  background: var(--panel2, #161e2c);
+  border: 1px solid var(--border, #2c374c);
+  border-radius: 5px;
+  padding: 5px 6px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ep-kpi small { display: block; font-size: 9.5px; color: var(--muted, #9aa6ba); text-transform: uppercase; letter-spacing: .04em; }
+.ep-kpi b { display: block; font-size: 13px; margin-top: 1px; }
+
+.ep-sparks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.ep-sparks .lbl { font-size: 10px; color: var(--muted, #9aa6ba); margin-bottom: 2px; }
+
+.ep-flow { border-top: 1px solid var(--line, #2a3446); padding-top: 8px; }
+.mflow-svg { width: 100%; height: auto; display: block; }
+.mf-lbl { fill: var(--text, #dce3ef); font-size: 8.5px; }
+.mf-head { fill: var(--gold-hi, #f2d488); font-size: 7.5px; letter-spacing: .09em; font-weight: 700; }
+
+/* Class Living Standard vs. Expectation bullet chart */
+.sol-chart { display: flex; flex-direction: column; gap: 5px; }
+.sol-row { display: grid; grid-template-columns: 82px 1fr 28px; gap: 7px; align-items: center; font-size: 11.5px; }
+.sol-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text, #e0e6f0); }
+.sol-track {
+  position: relative;
+  height: 9px;
+  background: #0d131d;
+  border: 1px solid #ffffff16;
+  border-radius: 4px;
+  overflow: visible;
+}
+.sol-fill { height: 100%; border-radius: 3px; transition: width .35s cubic-bezier(.22, 1, .36, 1); }
+.sol-exp {
+  position: absolute;
+  top: -2px;
+  width: 2px;
+  height: 11px;
+  margin-left: -1px;
+  background: #f6e7c1;
+  box-shadow: 0 0 3px #000;
+  pointer-events: none;
+}
+.sol-val { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* Stacked Demographic / Culture / Faith bars */
+.demo-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; }
+.mix-block { margin-bottom: 6px; }
+.mix-bar {
+  display: flex;
+  height: 9px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid #ffffff1a;
+  background: #0d131d;
+  margin: 3px 0;
+}
+.mix-bar > div { height: 100%; }
+.mix-leg {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 10.5px;
+  color: var(--muted, #9aa6ba);
+  font-variant-numeric: tabular-nums;
+}
+.sw-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+
+/* Province Economy Mini-Panel */
+.pe-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+  margin-top: 6px;
+}
+.pe-bldg {
+  background: var(--panel2, #161e2c);
+  border: 1px solid var(--border, #2a3448);
+  border-radius: 4px;
+  padding: 4px 6px;
+  font-size: 10.5px;
+}
+.pe-b-top { display: flex; justify-content: space-between; gap: 4px; margin-bottom: 3px; }
+.pe-b-top span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pe-b-top b { color: var(--gold-hi, #f2d488); font-variant-numeric: tabular-nums; }
+.pe-b-bar { height: 4px; border-radius: 2px; background: #0c121b; overflow: hidden; }
+.pe-b-bar i { display: block; height: 100%; border-radius: 2px; }
