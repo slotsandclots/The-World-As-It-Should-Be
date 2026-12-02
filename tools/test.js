@@ -1180,7 +1180,9 @@ test('the newspaper leads with the biggest news, puts our own first among equals
 
 test('the year\'s edition covers the twelve months just ended, puts the year\'s biggest stories on it, and changes nothing', () => {
   const r = run(`(() => {
-    const g = createGame('paper-year-2', { size: 'small', countries: 10 }); setPlayer(g, 0); // a seed where the player's nation survives the three years
+    // A seed where the player's nation survives the three years, and the year has room on the page for the
+    // revolution with and without AI nations facing the boom ('paper-year-2' filled its page with wars once they did).
+    const g = createGame('paper-year-3', { size: 'small', countries: 10 }); setPlayer(g, 0);
     while (g.month < 36) { tick(g); g.pending.length = 0; }
     const o = g.countries.find(x => x.alive && x.id !== 0).id;
     // A revolution early in the year just ended, and one in the year before (outside the edition).
