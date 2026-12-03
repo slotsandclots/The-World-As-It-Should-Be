@@ -496,10 +496,11 @@ test('a movement takes to the streets before it can seize power; defeat, not war
 
 test('money: central banks hit their target, printing inflates and erodes debt, wages lag', () => {
   // One world, so the seed matters: across six seeds printing gives 9–43% inflation, and any change to the
-  // random sequence reshuffles which of them dips under the bar. 'money6' sits mid-range with and without the
-  // AI's upheavals acting through real things (central bank 2.6% vs 2.5%, printing 48% vs 32%; across 8 seeds
-  // the central bank averages 1.1–4.6% vs 1.6–3.4%, except 'money3', which a crisis took to 8.7%).
-  const r = run(`(() => { const g = createGame('money6', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+  // random sequence reshuffles which of them dips under the bar. 'money7' sits mid-range with and without the
+  // cabinet working through its departments and the economic pain of pain.js (central bank 1.9–2.1%, printing
+  // 33–34%). Across 8 seeds the central bank averages 1.5–4.0%, except one seed that a crisis takes to about
+  // 6% (once 'money3', with the foreign minister working through the embassies 'money6', which this test used).
+  const r = run(`(() => { const g = createGame('money7', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
     // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
     let cbSum = 0, cbN = 0;
