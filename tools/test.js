@@ -2997,6 +2997,94 @@ test('the campaign can be completed', () => {
   assert(r.ending, 'no ending');
 });
 
+// Code hygiene (QA audit, November 2026): the scripts are classic globals, so a name defined in two
+// files silently replaces the first, and the headless tools must load what the browser loads.
+test('the headless loader loads the simulation files in the browser\'s order', () => {
+  const fs = require('fs'), path = require('path');
+  const { SIM_FILES } = require('./load');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const order = [...html.matchAll(/src="js\/([a-z0-9-]+)\.js"/g)].map(m => m[1]);
+  for (const f of SIM_FILES) assert(order.includes(f), f + '.js is loaded headless but not by index.html');
+  const inBrowser = order.filter(f => SIM_FILES.includes(f));
+  assert(inBrowser.join() === SIM_FILES.join(), 'SIM_FILES differs from the order in index.html: ' + inBrowser.join(', '));
+});
+
+test('no top-level name is defined in two script files', () => {
+  const fs = require('fs'), path = require('path');
+  const dir = path.join(__dirname, '..', 'js'), seen = {}, dupes = [];
+  for (const f of fs.readdirSync(dir).filter(f => f.endsWith('.js'))) {
+    for (const m of fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/^(?:async\s+)?(?:function\*?|const|let|var|class)\s+([A-Za-z_$][\w$]*)/gm)) {
+      if (seen[m[1]] && seen[m[1]] !== f) dupes.push(`${m[1]} (${seen[m[1]]}, ${f})`);
+      seen[m[1]] = f;
+    }
+  }
+  assert(!dupes.length, 'defined twice: ' + dupes.join('; '));
+});
+
+test('the alert bar works headless, in debt and at war', () => {
+  const r = run(`(() => {
+    const g = createGame('alerts-headless', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 2; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], foe = g.countries.find(x => x.alive && x.id !== c.id);
+    c.treasury = -c.gdp; c.budget = Object.assign({}, c.budget, { net: -0.5 });
+    declareWar(g, c.id, foe.id);
+    return gatherAlerts(g, c).map(a => a.text);
+  })()`);
+  assert(r.some(t => /^Deficit of \$/.test(t)), 'the deficit alert is written with the money formatter: ' + r.join(' | '));
+  assert(r.some(t => /war score/.test(t)), 'the war alert shows the war score: ' + r.join(' | '));
+});
+
+// Invariants (tools/invariants-checks.js): rules that must hold in every world at every moment.
+test('invariants: goods are conserved, meters stay on their scales, the map is consistent (3 worlds x 12 years)', () => {
+  const { installInvariants, playAndCheck } = require('./invariants');
+  installInvariants(run);
+  const broken = [];
+  for (const seed of ['t1', 't2', 't3']) {
+    const seen = playAndCheck(run, seed, 12, 6);
+    for (const k in seen) broken.push(`${seed}: ${seen[k].first} (${seen[k].n}x)`);
+  }
+  assert(!broken.length, 'broken rules:\n   ' + broken.join('\n   '));
+});
+
+test('invariants: every kind of rule can fail (a corrupted world is caught)', () => {
+  const { installInvariants } = require('./invariants');
+  installInvariants(run);
+  const r = run(`(() => {
+    const g = createGame('inv-mutate', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 18; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive), c = alive[0], o = alive[1], p = provincesOf(g, c.id)[0];
+    const fish = GOOD_KEYS[0];
+    const rules = checkInvariants(g);
+    // Each case corrupts one thing and returns the function that puts it back exactly as it was.
+    const set = (obj, key, value) => { const old = obj[key]; obj[key] = value; return () => { obj[key] = old; }; };
+    const cases = {
+      'trade conserved': () => set(c.econ.exports, fish, c.econ.exports[fish] + 5),
+      'trade balances sum to zero': () => set(c.econ, 'tradeBalance', c.econ.tradeBalance + 7),
+      'meters are within 0..100': () => set(c, 'stability', 140),
+      'unemployment is a share': () => set(c.econ, 'unemployment', 1.5),
+      'fulfillment is within 0..1': () => set(c.econ.fulfill, fish, 2),
+      'supply and demand are non-negative': () => set(c.econ.S, fish, -1),
+      'the price level is positive': () => set(c.econ, 'pl', -1),
+      'money and credit are finite': () => set(c.econ, 'money', NaN),
+      'population adds up': () => set(c, 'pop', c.pop * 3),
+      'pops are non-negative': () => set(p.pops, 'peasants', -5),
+      'provinces have living owners': () => set(p, 'owner', 999),
+      'the capital belongs to its nation': () => set(g.world.provinces[o.capital], 'owner', c.id),
+      'world prices stay in their band': () => set(g.worldMarket.prices, fish, 1e9),
+    };
+    const missed = [];
+    for (const rule in cases) {
+      const undo = cases[rule]();
+      if (!checkInvariants(g).some(b => b.split(':')[0] === rule)) missed.push(rule);
+      undo();
+    }
+    return { missed, cleanAtStart: rules, cleanAtEnd: checkInvariants(g) };
+  })()`);
+  assert(!r.cleanAtStart.length, 'the uncorrupted world already breaks rules: ' + r.cleanAtStart.join(', '));
+  assert(!r.missed.length, 'corruption that no rule noticed: ' + r.missed.join(', '));
+  assert(!r.cleanAtEnd.length, 'undoing the corruption did not restore a clean world: ' + r.cleanAtEnd.join('; '));
+});
+
 test('capital flow view: stays read-only, deflates nominal bonds to real units, and conserves world net capital', () => {
   const fs = require('fs'), path = require('path');
   const src = fs.readFileSync(path.join(__dirname, '..', 'js/capitalview.js'), 'utf8');

@@ -902,7 +902,7 @@ function orderBuilding(game, t, provId) {
   if (!site) return { ok: false, msg: provId != null ? 'That province has no room for it.' : buildingProspects(game, c).find(x => x.t === t).reason || 'No province has room for it.' };
   Q.push(q);
   const started = runQueue(game, c);
-  if (started.includes(q.id)) return { ok: true, msg: `Construction of a ${BUILDINGS[t].name} begins in ${site.name} (${fmtBillions(projectCost(game, c, t, site) / 1e6)}). Ready in ${ECON.BUILD_MONTHS} months.` };
+  if (started.includes(q.id)) return { ok: true, msg: `Construction of a ${BUILDINGS[t].name} begins in ${site.name} (${fmtMoney(projectCost(game, c, t, site) / 1e6)}). Ready in ${ECON.BUILD_MONTHS} months.` };
   return { ok: true, msg: `${BUILDINGS[t].name} in ${site.name} joins the construction queue (place ${Q.indexOf(q) + 1}): it starts when the state can pay for it.` };
 }
 
@@ -961,12 +961,7 @@ function cancelProject(game, index) {
   if (!pr || pr.funder !== 'you') return { ok: false, msg: 'Only our own projects can be cancelled.' };
   E.projects.splice(+index, 1);
   E.statePool += pr.cost * 0.5;
-  return { ok: true, msg: `Work on the ${BUILDINGS[pr.t].name} in ${game.world.provinces[pr.prov].name} stops. Half its cost (${fmtBillions(pr.cost * 0.5 / 1e6)}) returns to the state fund.` };
-}
-
-function fmtBillions(b) {
-  if (b >= 1) return '$' + b.toFixed(1) + 'B';
-  return '$' + (b * 1000).toFixed(0) + 'M';
+  return { ok: true, msg: `Work on the ${BUILDINGS[pr.t].name} in ${game.world.provinces[pr.prov].name} stops. Half its cost (${fmtMoney(pr.cost * 0.5 / 1e6)}) returns to the state fund.` };
 }
 
 // Aggregate buildings across a nation for display.

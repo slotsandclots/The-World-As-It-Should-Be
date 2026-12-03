@@ -1695,7 +1695,7 @@ const DOMESTIC_ACTIONS = [
       while ((c.generals || []).length < 3) c.generals.push(makeGeneral(game, c));
       adjust(c, { corruption: -Math.min(16, 3 + 4 * caught.length), business: -3, approval: caught.length ? 3 : 0 });
       if (!caught.length) return 'Investigators descend on the ministries and find little to show for it.';
-      return `Investigators catch ${caught.map(x => x.name).join(', ')}${back > 0 ? `, and ${fmtBillions(back)} goes back to the treasury` : ''}.`;
+      return `Investigators catch ${caught.map(x => x.name).join(', ')}${back > 0 ? `, and ${fmtMoney(back)} goes back to the treasury` : ''}.`;
     },
   },
   {
