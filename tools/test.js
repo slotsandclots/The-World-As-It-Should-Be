@@ -1540,6 +1540,30 @@ test('the Trade tab says what the player can do about trade today, and changes n
   assert(r.same, 'reading the levers must not change the game');
 });
 
+test('the Trade tab breaks trade openness into its causes and names a world war\'s shipping disruption', () => {
+  const r = run(`(() => {
+    const g = createGame('openness', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    let worst = 0;
+    for (const c of g.countries) if (c.alive && c.econ) { const O = opennessParts(g, c); worst = Math.max(worst, Math.abs(O.tau - c.econ.tau)); }
+    // A world war between two others: every nation's shipping suffers, and the Trade tab says so.
+    const c = g.countries[0], [x, y] = g.countries.filter(o => o.alive && o.id !== c.id);
+    const before = serializeGame(g);
+    g.wars.push({ id: 999, a: [x.id], b: [y.id], world: true, name: 'Great War', front: [] });
+    const O = opennessParts(g, c);
+    const gi = GOOD_KEYS.findIndex(k => c.econ.D[k] > 0);
+    const keep = c.econ.fulfill[GOOD_KEYS[gi]]; c.econ.fulfill[GOOD_KEYS[gi]] = 0.5;
+    const S0 = c.econ.S[GOOD_KEYS[gi]]; c.econ.S[GOOD_KEYS[gi]] = c.econ.D[GOOD_KEYS[gi]] * 0.5;
+    const causes = shortageCauses(g, c, gi).map(k => k.text).join(' ');
+    c.econ.fulfill[GOOD_KEYS[gi]] = keep; c.econ.S[GOOD_KEYS[gi]] = S0; g.wars.pop();
+    return { worst, ww: O.worldWar, part: O.parts.some(([l, v]) => /Great War/.test(l) && v < 0), named: /Great War/.test(causes), same: serializeGame(g) === before };
+  })()`);
+  assert(r.worst < 1e-9, 'the parts must add up to the trade openness the economy uses: ' + r.worst);
+  assert(r.ww && r.ww.drag > 0 && r.part, 'a raging world war is a named part of the openness');
+  assert(r.named, 'a short good names the world war among its causes');
+  assert(r.same, 'reading the parts must not change the game');
+});
+
 test('a banking crisis is a political choice: bail out, nationalize or let the banks fail, once per crisis', () => {
   const r = run(`(() => {
     const g = createGame('rescue', { size: 'small', countries: 8 }); setPlayer(g, 0);

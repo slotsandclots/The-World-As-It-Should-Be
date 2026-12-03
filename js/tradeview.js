@@ -5,6 +5,23 @@
 const SHORT_BELOW = 0.95; // a good is "short" when less than this share of demand is met
 const pctText = v => Math.round(v * 100) + '%';
 
+// What sets our trade openness (E.tau, economy.js): the share of a shortfall that can be bought abroad,
+// as labelled parts that add up to it (before the floor of 3% and the ceiling of 75%). Read-only.
+function opennessParts(game, c) {
+  const ww = typeof worldWarTradeDrag === 'function' ? worldWarTradeDrag(game, c) : 0;
+  const wwar = ww && game.wars ? game.wars.find(w => w.world) : null;
+  const parts = [
+    ['Base', 0.2],
+    [`Trade agreements (${c.trade.length})`, 0.07 * c.trade.length],
+    [`Tariffs (${pctText(effectiveTariff(game, c))})`, -effectiveTariff(game, c) * 0.6],
+    ['At war', isAtWar(game, c.id) ? -0.1 : 0],
+    ['Communist state', c.gov === 'communist' ? -0.08 : 0],
+    [wwar ? `Shipping disrupted by the ${wwar.name}` : 'World war shipping', -ww],
+  ].filter(([, v]) => v !== 0);
+  const sum = parts.reduce((s, [, v]) => s + v, 0);
+  return { parts, sum, tau: clamp(sum, 0.03, 0.75), worldWar: wwar ? { name: wwar.name, drag: ww } : null };
+}
+
 // Why one good is short for nation c, as a list of causes, biggest first: [{ key, text }].
 function shortageCauses(game, c, gi) {
   const gk = GOOD_KEYS[gi], E = c.econ, W = game.worldMarket, out = [];
@@ -21,9 +38,15 @@ function shortageCauses(game, c, gi) {
   if (E.tau < 0.3 && S < D) {
     const why = [];
     if (isAtWar(game, c.id)) why.push('war');
+    const O = opennessParts(game, c);
+    if (O.worldWar) why.push(`shipping disrupted by the ${O.worldWar.name}, −${Math.round(O.worldWar.drag * 100)} points`);
     if (effectiveTariff(game, c) > 0.1) why.push('our tariffs');
     if (!c.trade.length) why.push('no trade agreements');
     out.push({ key: 'closed', text: `Our trade is not open: only ${pctText(E.tau)} of a gap can be bought abroad${why.length ? ' (' + why.join(', ') + ')' : ''}.` });
+  }
+  if (E.tau >= 0.3 && S < D) {
+    const O = opennessParts(game, c);
+    if (O.worldWar) out.push({ key: 'worldwar', text: `Shipping is disrupted by the ${O.worldWar.name}: our trade openness is ${Math.round(O.worldWar.drag * 100)} points lower while it rages.` });
   }
   const top = gp.buy[0];
   if (top && top[2] > 0.5 && S < D) out.push({ key: 'dependent', text: `We lean on ${game.countries[top[0]].name} for ${pctText(top[2])} of our imports of it.` });
