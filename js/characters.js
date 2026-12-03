@@ -42,10 +42,13 @@ const CABINET_POSTS = {
   },
   defense: {
     name: 'Minister of Defense', skill: 'mil', desc: 'Runs the armed forces and keeps the officers in line.',
-    fx: d => ({ strength: d * 0.025, military: d * 1.2 }), text: d => `${sgn(d * 2.5)}% army strength, ${sgn(d * 1.2)} military loyalty`,
+    // Works through the army's budget: a capable minister runs the forces better (strength) and makes the
+    // officers feel the money spent on them (sim.js, interestTargets: the military budget's pull on their loyalty).
+    fx: d => ({ strength: d * 0.025, officers: d * CABINET_OFFICERS }), text: d => `${sgn(d * 2.5)}% army strength, officers feel ${sgn(d * CABINET_OFFICERS * 100)}% of the military budget`,
   },
 };
 const POST_KEYS = Object.keys(CABINET_POSTS);
+const CABINET_OFFICERS = 0.06; // the defense minister: share added to the military budget's pull on the officers per skill point above 5
 const CABINET_AUDIT = 0.1; // the finance minister: share of the court's skimming stopped per skill point above 5
 const CABINET_PRESS = 0.05; // the chief of staff: added to every newspaper's attitude target per skill point above 5
 const CABINET_ORDER = 0.1; // the interior minister: share added to repression's effect per skill point above 5
@@ -223,7 +226,7 @@ function effectiveSkill(ch, post) {
 
 // Combined effect of the leader's cabinet on the nation.
 function cabinetFx(c) {
-  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, order: 0, press: 0, audit: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
+  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, order: 0, press: 0, audit: 0, officers: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
   if (!c.cabinet) return out;
   for (const post of POST_KEYS) {
     const ch = c.cabinet[post];
