@@ -1306,7 +1306,7 @@ function aiPayPrice(game, c) {
 const AI_SHOCKS = [
   // Credit run ahead of its long-run level, and firms whose debts eat their profits (credit.js).
   { key: 'crash', w: 1, cause: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend : 1; return clamp((over - 0.85) / 0.3, 0.1, 2.5) + clamp(((E.dsr || 0) - 0.2) * 5, 0, 1); },
-    text: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend - 1 : 0; return `A financial crash rocks ${c.name}${over > 0.1 ? `: credit had run ${Math.round(over * 100)}% above its long-run level` : ''}.`; }, run: c => { addMod(c, 'growth', -0.003, 12, 'Financial crash'); adjust(c, { approval: -10, business: -10 }); } },
+    text: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend - 1 : 0; return `A financial crash rocks ${c.name}${over > 0.1 ? `: credit had run ${Math.round(over * 100)}% above its long-run level` : ''}.`; }, run: (c, game) => aiCrash(game, c) },
   // Graft that a free press finds: corruption, and how freely it can be reported.
   { key: 'scandal', w: 1, cause: c => clamp((c.corruption || 0) / 19, 0.1, 3) * (0.6 + 0.8 * clamp((c.freedom || 0) / 100, 0, 1)),
     text: (c, r) => `A corruption scandal engulfs the government of ${c.name} (corruption ${Math.round(c.corruption || 0)})${r || ''}.`, run: (c, game) => aiScandal(game, c) },
@@ -1318,6 +1318,23 @@ const AI_SHOCKS = [
     text: (c, r) => `Rumors of a palace intrigue in ${c.name}: ${r || 'rival factions of a disaffected court maneuver for power'}.`, run: (c, game) => aiIntrigue(game, c) },
   // Crop failures are no longer a flat shock: bad harvests strike every nation's farmland (tickHarvests, society.js).
 ];
+// A crash acts through the credit cycle, not a growth penalty: confidence falls, so the banks lend
+// less (credit.js lends in proportion to confidence squared), bad loans are written off, and the owning classes lose a twentieth
+// of their savings with the fall in what they hold. Business is shaken on the day.
+function aiCrash(game, c) {
+  const E = c.econ;
+  if (E) E.conf = Math.min(E.conf == null ? 1 : E.conf, 0.8);
+  // The bubble bursts: loans made in the boom go bad in proportion to how far credit ran ahead,
+  // the banks lose capital with them (tipping an overextended system into a banking crisis through
+  // credit.js), and the firms behind them close at the month's end.
+  if (E && E.creditTrend > 0 && E.credit > 0 && E.bankCap != null) {
+    const bad = clamp(E.credit / E.creditTrend - 1, 0, 0.6) * 0.08;
+    if (bad > 0) { const loss = E.credit * bad; E.credit -= loss; E.bankCap -= loss * 0.6; E.bkPending = (E.bkPending || 0) + bad * 0.5; }
+  }
+  for (const p of c._provs || []) if (p.wealth) for (const t of ['capitalists', 'landowners']) if (p.wealth[t]) p.wealth[t] *= 0.95;
+  adjust(c, { business: -10 });
+}
+
 // The upheavals act through real things (the events audit). Each returns the clause the news adds.
 // A scandal goes through the minister the press catches (scandalMinister, events.js): a government
 // that answers to voters or a free press lets them go, and the post falls vacant and their faction
