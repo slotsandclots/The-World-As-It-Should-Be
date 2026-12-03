@@ -1267,6 +1267,31 @@ test('a banking crisis counts down by the week, and the player sees whole months
   assert(r.texts.length && r.texts.every(t => !/\d\.\d/.test(t)), 'the alert shows whole months: ' + r.texts.join(' | '));
 });
 
+test('shortage alerts name the staple, how short it is and why, worst first, and change nothing', () => {
+  const r = run(`(() => {
+    const g = createGame('short-alerts', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], E = c.econ;
+    const before = serializeGame(g);
+    // Both staples badly short (the economy's own fulfillment); steel too, which is short much of the time and is no alert.
+    const ks = ['grain', 'clothes', 'steel'], keep = ks.map(k => E.fulfill[k]);
+    E.fulfill.grain = 0.4; E.fulfill.clothes = 0.7; E.fulfill.steel = 0.3;
+    const A = gatherAlerts(g, c).filter(a => a.cat === 'trade');
+    // The bar's icons come from art.js, which the headless tests do not load.
+    const hadIcon = typeof icon === 'function'; if (!hadIcon) globalThis.icon = () => '';
+    const bar = alertBarHtml(g, c);
+    if (!hadIcon) delete globalThis.icon;
+    ks.forEach((k, i) => { E.fulfill[k] = keep[i]; });
+    return { texts: A.map(a => a.text), levels: A.map(a => a.level), gi: A.map(a => a.gi), want: ks.map(k => GOOD_KEYS.indexOf(k)), names: ks.map(k => GOODS[k].name),
+      chip: /data-alert-tab="trade" data-alert-good="\\d+"/.test(bar), untouched: serializeGame(g) === before };
+  })()`);
+  assert(r.texts.length === 2, 'only the staples under 85% met make the bar: ' + JSON.stringify(r.texts));
+  assert(r.gi[0] === r.want[0] && r.levels[0] === 'bad' && r.levels[1] === 'warn', 'the worst first, the badly short marked bad: ' + JSON.stringify(r));
+  assert(r.texts[0].startsWith(r.names[0] + ': only 40% of demand met. '), 'the alert names the good, how short it is and a cause: ' + r.texts[0]);
+  assert(r.chip, 'the shortages chip opens the Trade tab on the worst good');
+  assert(r.untouched, 'alerts change nothing');
+});
+
 test('the scheduler: systems run on their own rhythms, each with its own step', () => {
   const r = run(`(() => {
     const seen = { w: 0, m: 0, y: [], steps: [] };
@@ -1821,6 +1846,45 @@ test('AI nations face the Economic Boom and answer by their politics and their d
   assert(!r.flat, 'no option of the boom hands out flat approval');
 });
 
+test('domestic actions cost no political capital and act through real things: movements broken, officials caught, generals purged', () => {
+  const r = run(`(() => {
+    const g = createGame('domestic', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0]; c.pc = 0;
+    for (const p of POST_KEYS) if (!c.cabinet[p]) aiAppoint(g, c, p);
+    const noPc = DOMESTIC_ACTIONS.every(a => !a.pc);
+    // A crackdown breaks the most radical movement.
+    const M = ensureMovements(c); M.labor.support = 20; M.labor.radicalism = 70;
+    const crack = performDomestic(g, 'crackdown'), shrank = M.labor.support < 20;
+    const again = performDomestic(g, 'crackdown');
+    // An anti-corruption drive catches the minister who skimmed, and the money comes back.
+    const min = c.cabinet[POST_KEYS[0]]; min.wealth = 0.5; const t0 = c.treasury, corr0 = c.corruption;
+    const anti = performDomestic(g, 'anticorruption');
+    const caught = c.cabinet[POST_KEYS[0]] !== min && min.wealth === 0 && c.treasury > t0 - 0.003 * (c.gdpNom || c.gdp) + 0.49 && c.corruption < corr0;
+    // A purge (outside a free state) replaces the disloyal generals with loyal ones.
+    c.gov = 'absMonarchy'; c.generals[0].loyalty = 20; const bad = c.generals[0], army0 = c.army;
+    const purge = performDomestic(g, 'purge');
+    const purged = !c.generals.includes(bad) && c.generals.length >= 3 && c.army < army0 && c.generals.every(x => x.loyalty >= 50);
+    // Liberalizing reforms put the next freedom before parliament as a bill.
+    c.gov = 'absMonarchy'; c.laws.press = 'state'; c.reform = null;
+    const lib = performDomestic(g, 'reforms'), bill = !!c.reform && c.reform.cat === 'press' && c.reform.opt === 'licensed';
+    // Propaganda: under a licensed press, the papers warm to us and the direct effect is smaller than under state media.
+    c.laws.press = 'licensed'; c.barons = [makeBaron(g, c)]; const att0 = c.barons[0].attitude; c.mods = (c.mods || []).filter(x => x.key !== 'approval');
+    performDomestic(g, 'propaganda'); const warmed = c.barons[0].attitude > att0, licensedAp = c.mods.filter(x => x.key === 'approval').reduce((t, x) => t + x.v, 0);
+    c.laws.press = 'state'; c.acted.propaganda = -99; c.mods = c.mods.filter(x => x.key !== 'approval');
+    performDomestic(g, 'propaganda'); const stateAp = c.mods.filter(x => x.key === 'approval').reduce((t, x) => t + x.v, 0);
+    return { warmed, licensedAp, stateAp, noPc, crack: crack.ok, shrank, again: again.ok, anti: anti.ok, caught, purge: purge.ok, purged, lib: lib.ok, bill, msg: anti.msg + ' | ' + purge.msg + ' | ' + lib.msg, bad: __sane(g) };
+  })()`);
+  assert(r.noPc, 'no domestic action costs political capital');
+  assert(r.crack && r.shrank, 'a crackdown breaks the radical movement: ' + JSON.stringify(r));
+  assert(!r.again, 'a crackdown cannot be repeated the same month');
+  assert(r.anti && r.caught, 'the drive catches the skimming minister and recovers the money: ' + JSON.stringify(r));
+  assert(r.purge && r.purged, 'a purge replaces the disloyal generals and breaks up their units: ' + JSON.stringify(r));
+  assert(r.lib && r.bill, 'liberalizing reforms put a bill for a licensed press forward: ' + JSON.stringify(r));
+  assert(r.warmed && r.stateAp > r.licensedAp && r.licensedAp > 0, 'propaganda warms the papers, and state media carry it furthest: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('a run on the currency is a political choice: defend the parity or leave gold', () => {
   const r = run(`(() => {
     const g = createGame('currency-run', { size: 'small', countries: 8 }); setPlayer(g, 0);
@@ -2345,6 +2409,33 @@ test('the construction queue: orders wait for money in order, can be moved, canc
   assert(r.drained, 'when the money comes, the queue starts its projects: ' + JSON.stringify(r));
   assert(r.pc && Math.abs(r.refund - r.half) < 1e-6 * r.half + 1e-9, 'a cancelled project returns half its cost: ' + JSON.stringify(r));
   assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('workspace watch list and card order helpers are read-only and produce finite metrics', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runWs } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'workspace.js'), 'utf8'), ctx, { filename: 'workspace.js' });
+  const r = runWs(`(() => {
+    const g = createGame('ws1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    const snapBefore = serializeGame(g);
+    const items = wsWatchCatalog(g, c);
+    const snapAfter = serializeGame(g);
+    const hasNan = items.some(it => /NaN|undefined|Infinity/.test(it.text));
+    const hasIg = items.some(it => it.id.startsWith('ig:'));
+    const debt = items.find(it => it.id === 'debt_gdp');
+    const army = items.find(it => it.id === 'army');
+    const ordered = wsApplyOrderKeys(['a', 'b', 'c'], ['c', 'missing', 'a']);
+    const slug = wsSlug('Exposure to Crises!', 'card-1');
+    return { count: items.length, hasNan, hasIg, debt: debt && debt.text, army: army && army.text, ordered, slug, unchanged: snapBefore === snapAfter };
+  })()`);
+  assert(r.unchanged, 'wsWatchCatalog must not mutate game state');
+  assert(r.count >= 14 && r.hasIg, 'watch catalog includes economy, society and interest groups: ' + JSON.stringify(r));
+  assert(!r.hasNan, 'watch catalog must never produce NaN or undefined values: ' + JSON.stringify(r));
+  assert(/^\d+%$/.test(r.debt), 'debt/GDP formatted as clean percentage: ' + r.debt);
+  assert(r.ordered.join(',') === 'c,a,b', 'card order preserves known keys and appends new ones: ' + r.ordered);
+  assert(r.slug === 'exposure-to-crises', 'card slug normalizes headings: ' + r.slug);
 });
 
 test('bad harvests: a ruined crop cuts the region\'s farm output and the peasants\' own grain, for a season, for every nation', () => {
@@ -2936,6 +3027,41 @@ test('who gains, who loses from a tariff: dearer imports for each class against 
   assert(r.seen > 0, 'some nation should show the cost by class');
   assert(r.sym === 0, 'a cut mirrors a rise');
   assert(r.none === null && r.same, 'no change shows nothing, and reading changes nothing');
+});
+
+test('economic pain lands on specific groups, by cause', () => {
+  const r = run(`(() => {
+    const g = createGame('pain1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && ownersAllowed(x)), E = c.econ;
+    const base = interestTargets(g, c, c.policy);
+    // inflationYoY reads the price level now against a year ago (c.hist.pl, monthly).
+    const setInfl = k => { const H = c.hist.pl; H[H.length - 13] = H[H.length - 1] / (1 + k); };
+    // High inflation, low rates: savers (owners, middle classes) lose; wages lag.
+    setInfl(0.3); E.rate = 0.04; E.realWage = 0.92; E.defaults = 0;
+    const hot = economicPain(c), hotT = interestTargets(g, c, c.policy);
+    // Deflation with indebted firms: owners lose; savers do not.
+    setInfl(-0.1); E.realWage = 1.02; E.credit = yearlyOf(E.gdpRealM || E.gdpM) * 0.3;
+    const cold = economicPain(c);
+    // A falling currency: consumers lose, exporters gain.
+    E.fxHist = Array(13).fill(1); E.fx = 0.75; setInfl(0.02);
+    const fall = economicPain(c);
+    const pure = JSON.stringify(economicPain(c)) === JSON.stringify(economicPain(c));
+    return {
+      hotBiz: hot.total.business, hotInt: hot.total.intelligentsia, hotWrk: hot.total.workers,
+      causes: hot.parts.business.map(x => x.cause).concat(hot.parts.workers.map(x => x.cause)),
+      inTarget: Math.abs((hotT.ft.workers - base.ft.workers) - (hot.total.workers - (base.pain ? base.pain.total.workers : 0))) < 1e-9,
+      coldBiz: cold.total.business, coldInt: cold.total.intelligentsia, coldCause: cold.parts.business.map(x => x.cause),
+      fallWrk: fall.total.workers, fallBiz: fall.parts.business.filter(x => x.cause === 'currency').reduce((s, x) => s + x.v, 0),
+      capped: Object.values(hot.parts).every(P => P.every(x => Math.abs(x.v) <= PAIN.CAP)), pure,
+    };
+  })()`);
+  assert(r.hotBiz < -2 && r.hotInt < -2, 'high inflation should hurt savers: ' + r.hotBiz + ' ' + r.hotInt);
+  assert(r.hotWrk < -2 && r.causes.includes('wages') && r.causes.includes('savings') && r.causes.includes('debtRelief'), 'causes named: ' + r.causes + ' ' + r.hotWrk);
+  assert(r.inTarget, 'interestTargets should carry the pain into the loyalty target');
+  assert(r.coldBiz < -2 && r.coldInt === 0 && r.coldCause.includes('deflation'), 'deflation should hurt indebted owners only: ' + r.coldBiz + ' ' + r.coldInt);
+  assert(r.fallWrk < -1 && r.fallBiz > 0, 'a falling currency splits consumers from exporters: ' + r.fallWrk + ' ' + r.fallBiz);
+  assert(r.capped && r.pure, 'each cause is capped, and the reading changes nothing');
 });
 
 let failed = 0;
