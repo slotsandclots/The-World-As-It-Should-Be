@@ -168,7 +168,10 @@ function constitutionLabel(c) {
 // How much each faction likes moving a category to an option (>0 likes).
 function lawPreference(c, cat, opt, f) {
   ensureLaws(c);
-  return (lawOpt(cat, opt).fx[f] || 0) - (lawOpt(cat, c.laws[cat]).fx[f] || 0);
+  let v = (lawOpt(cat, opt).fx[f] || 0) - (lawOpt(cat, c.laws[cat]).fx[f] || 0);
+  // Economic pain moves what a group wants from the money (pain.js): savers hurt by inflation want sound money.
+  if (cat === 'monetary' && typeof painPull === 'function' && opt !== c.laws[cat]) v += painPull(c, opt, f) - painPull(c, c.laws[cat], f);
+  return v;
 }
 
 // Interest-group clout, from the classes that make them up.
