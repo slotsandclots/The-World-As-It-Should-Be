@@ -284,7 +284,7 @@ function interestTargets(game, c, policy, fx) {
   const atWar = fx ? fx.atWar : isAtWar(game, c.id);
   const growthA = c.growthAvg * 1200; // annualized %
   const ft = {
-    military: 32 + p.military * 4.5 + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
+    military: 32 + p.military * 4.5 * Math.max(0, 1 + (CF.officers || 0)) + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
     workers: 48 + techSum(c, 'workers') - (c.sezCount || 0) * 3 + (p.welfare + (p.health || 0) - 8) * 1.5 - (p.tax - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
     business: 46 + g.econ * 12 - (p.tax - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
     clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + (c.flags.clericalSchools ? 10 : 0),
