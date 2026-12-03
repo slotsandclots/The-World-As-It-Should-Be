@@ -1515,6 +1515,30 @@ test('the Trade screen helpers name each shortage’s causes and change nothing'
   assert(r.same && r.fineOk, 'the helpers must not change the game');
 });
 
+test('the Trade tab says what the player can do about trade today, and changes nothing', () => {
+  const r = run(`(() => {
+    const g = createGame('tradelevers', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const before = serializeGame(g);
+    let n = 0, badBuild = 0, badPartner = 0, withPartners = 0, withBuilds = 0, tariffOk = 0;
+    for (const c of g.countries) {
+      if (!c.alive || !c.econ) continue;
+      const L = tradeLevers(g, c); n++;
+      if (Number.isFinite(L.tariff.now) && Number.isFinite(L.tariff.effective)) tariffOk++;
+      for (const b of L.builds) if (!BUILDINGS[b.t] || !BUILDINGS[b.t].out[GOOD_KEYS[b.gi]] || c.econ.fulfill[GOOD_KEYS[b.gi]] >= 0.95) badBuild++;
+      for (const p of L.partners) if (c.trade.includes(p.id) || p.id === c.id) badPartner++;
+      if (L.partners.length) withPartners++;
+      if (L.builds.length) withBuilds++;
+    }
+    return { n, badBuild, badPartner, withPartners, withBuilds, tariffOk, same: serializeGame(g) === before };
+  })()`);
+  assert(r.tariffOk === r.n, 'every nation sees its tariff');
+  assert(r.badBuild === 0, 'a building offered for a short good must make that good');
+  assert(r.badPartner === 0, 'a trade agreement is offered only to partners without one');
+  assert(r.withPartners > 0, 'some nation should have a partner to propose an agreement to');
+  assert(r.same, 'reading the levers must not change the game');
+});
+
 test('a banking crisis is a political choice: bail out, nationalize or let the banks fail, once per crisis', () => {
   const r = run(`(() => {
     const g = createGame('rescue', { size: 'small', countries: 8 }); setPlayer(g, 0);
@@ -3027,6 +3051,31 @@ test('the interior minister works through the police, the chief of staff through
   })()`);
   assert(r.hi > 0 && r.lo < 0 && r.none < 0, 'a capable minister adds to repression, a poor one or an empty post takes from it: ' + [r.hi, r.lo, r.none]);
   assert(r.flat && r.sane, 'the post no longer hands out a flat cut in unrest, and the world stays sane');
+});
+
+test('who gains, who loses from a tariff: dearer imports for each class against shelter for home producers', () => {
+  const r = run(`(() => {
+    const g = createGame('tw', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const before = serializeGame(g);
+    let n = 0, bad = 0, sym = 0, seen = 0;
+    for (const c of g.countries) {
+      if (!c.alive || effectiveTariff(g, c) !== c.policy.tariff) continue;
+      const from = Object.assign({}, c.policy), up = Object.assign({}, from, { tariff: from.tariff + 0.1 }), down = Object.assign({}, from, { tariff: Math.max(0, from.tariff - 0.1) });
+      const U = tariffWinners(g, c, from, up), D = tariffWinners(g, c, from, down);
+      n++;
+      if (!U) { bad++; continue; }
+      if (U.consumers.some(x => !(x.share < 0)) || U.shelter < 0) bad++;
+      if (U.consumers.length) seen++;
+      if (D && from.tariff >= 0.1 && Math.abs(D.shelter + U.shelter) > 1e-9 * Math.max(1, Math.abs(U.shelter))) sym++;
+    }
+    const none = tariffWinners(g, g.countries[0], g.countries[0].policy, g.countries[0].policy);
+    return { n, bad, sym, seen, none, same: serializeGame(g) === before };
+  })()`);
+  assert(r.n > 0 && r.bad === 0, 'a higher tariff costs every class and shelters home producers: ' + r.bad + ' of ' + r.n);
+  assert(r.seen > 0, 'some nation should show the cost by class');
+  assert(r.sym === 0, 'a cut mirrors a rise');
+  assert(r.none === null && r.same, 'no change shows nothing, and reading changes nothing');
 });
 
 test('economic pain lands on specific groups, by cause', () => {
