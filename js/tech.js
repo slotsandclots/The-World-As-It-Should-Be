@@ -35,7 +35,8 @@ const TECH_KEYS = Object.keys(TECHS);
 const TECH_CATS = ['Industry', 'Land', 'Society', 'Military', 'Statecraft'];
 
 function ensureResearch(c) {
-  if (!c.research) c.research = { current: null, progress: 0, done: [] };
+  // auto: when nothing is queued, the academy chooses the next project (the player can turn it off).
+  if (!c.research) c.research = { current: null, progress: 0, done: [], queue: [], auto: true };
   return c.research;
 }
 
@@ -83,11 +84,20 @@ function tickResearch(game, c) {
   const R = ensureResearch(c);
   if (!R.current || !techAvailable(c, R.current)) {
     R.current = null;
-    if (isPlayer(game, c)) { R.idle = (R.idle || 0) + 1; return; }
-    const opts = TECH_KEYS.filter(id => techAvailable(c, id));
-    if (!opts.length) return;
-    const taste = TECH_TASTE[c.gov] || {};
-    R.current = game.rng.weighted(opts, id => (taste[TECHS[id].cat] || 1) * (typeof inventorPull === 'function' ? inventorPull(c, TECHS[id].cat) : 1) / TECHS[id].cost);
+    if (isPlayer(game, c)) {
+      // The player's research queue first (the first project whose prerequisites are in), then,
+      // if the player lets it, the academy chooses as an AI government would.
+      R.queue = (R.queue || []).filter(id => TECHS[id] && !R.done.includes(id));
+      const next = R.queue.find(id => techAvailable(c, id));
+      if (next) { R.queue.splice(R.queue.indexOf(next), 1); R.current = next; R.picked = 'queue'; }
+      else if (R.auto) { R.current = academyChoice(game, c); R.picked = 'academy'; }
+      if (!R.current) { R.idle = (R.idle || 0) + 1; return; }
+      R.idle = 0;
+      toastPlayer(game, `Our scientists turn to ${TECHS[R.current].name} (${R.picked === 'queue' ? 'next in the queue' : 'the academy\'s choice'}).`, 'info');
+    } else {
+      R.current = academyChoice(game, c);
+      if (!R.current) return;
+    }
   }
   R.progress += researchRate(c);
   const T = TECHS[R.current];
@@ -100,12 +110,46 @@ function tickResearch(game, c) {
   }
 }
 
+// What an academy left to itself researches: the government's tastes and its inventors' fields,
+// cheaper projects first (the AI's choice, and the player's with "let the academy choose").
+function academyChoice(game, c) {
+  const opts = TECH_KEYS.filter(id => techAvailable(c, id));
+  if (!opts.length) return null;
+  const taste = TECH_TASTE[c.gov] || {};
+  return game.rng.weighted(opts, id => (taste[TECHS[id].cat] || 1) * (typeof inventorPull === 'function' ? inventorPull(c, TECHS[id].cat) : 1) / TECHS[id].cost);
+}
+
+const RESEARCH_QUEUE_MAX = 5;
+function queueResearch(game, id) {
+  const c = game.countries[game.player], R = ensureResearch(c);
+  R.queue = R.queue || [];
+  if (!TECHS[id] || R.done.includes(id)) return { ok: false, msg: 'Already discovered.' };
+  if (R.current === id || R.queue.includes(id)) return { ok: false, msg: 'Already planned.' };
+  if (R.queue.length >= RESEARCH_QUEUE_MAX) return { ok: false, msg: `The research queue holds at most ${RESEARCH_QUEUE_MAX} projects.` };
+  R.queue.push(id);
+  return { ok: true, msg: `${TECHS[id].name} is queued (place ${R.queue.length}).` };
+}
+function unqueueResearch(game, id) {
+  const R = ensureResearch(game.countries[game.player]);
+  R.queue = (R.queue || []).filter(x => x !== id);
+  return { ok: true, msg: `${TECHS[id] ? TECHS[id].name : id} leaves the queue.` };
+}
+
 function setResearch(game, id) {
   const c = game.countries[game.player];
   if (!techAvailable(c, id)) return { ok: false, msg: 'Not available yet.' };
   const R = ensureResearch(c);
+  if (R.queue) R.queue = R.queue.filter(x => x !== id);
   if (R.current && R.current !== id) R.progress *= 0.5; // switching projects wastes half the work
   R.current = id;
   R.idle = 0;
   return { ok: true, msg: `Our scientists turn to ${TECHS[id].name}.` };
+}
+
+function setAutoResearch(game, on) {
+  const c = game && game.countries[game.player];
+  if (!c) return false;
+  const R = ensureResearch(c);
+  R.auto = on == null ? !R.auto : !!on;
+  return R.auto;
 }

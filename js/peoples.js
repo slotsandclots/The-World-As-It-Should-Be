@@ -102,23 +102,92 @@ function tickPeoples(game) {
   }
   for (const c of game.countries) if (c.pop > 0) { c._minority /= c.pop; c._grievance /= c.pop; }
   if (game.month % 3 === 0) migrate(game);
-  if (game.month % 12 === 0) for (const c of game.countries) { if (c.alive) c.claims = nationalClaims(game, c); c.migYear = { in: c._migIn || 0, out: c._migOut || 0 }; c._migIn = 0; c._migOut = 0; }
+  if (game.month % 12 === 0) for (const c of game.countries) {
+    if (c.alive) c.claims = nationalClaims(game, c);
+    c.migYear = { in: c._migIn || 0, out: c._migOut || 0, dead: c._migDead || 0, fled: c._migFledDead || 0, moved: c._migMoved || 0 };
+    c.warDeadYear = c._warDead || 0;
+    c._migIn = 0; c._migOut = 0; c._migDead = 0; c._migFledDead = 0; c._migMoved = 0; c._warDead = 0;
+  }
+}
+
+// ------------------------------------------------------------------ the cost of a journey
+// Moving is not free (Populations in motion, step 1). Some of the movers die on the way: a few in a
+// thousand on a settled move at home, more over a long road, across a border or a sea, in winter, and
+// among the poorest; many more when they are fleeing occupation or war. The dead are counted for the
+// nation they left. The survivors carry their savings and spend part of them on the road, and a
+// skilled worker arrives as a laborer for a while (he climbs back as the province's factories hire,
+// economy.js). The loss is per journey, not per month, so it needs no time helper.
+const MIGRATION = {
+  HOME: 0.001,      // share who die on a settled move inside the country, at peace
+  ABROAD: 0.003,    // ... crossing a border
+  SEA: 0.008,       // added when the way is by sea
+  DIST: 0.35,       // each extra province-spacing of road adds 35% to the loss
+  FLIGHT: 7,        // fleeing occupation or war multiplies it
+  WAR: 1.5,         // the home country at war, even far from the front
+  WINTER: 1.6,      // a journey in the winter months (December to February)
+  POOR: 1.5,        // the destitute (living standards near 0) die at up to two and a half times the rate
+  MAX: 0.12,        // never more than this share of one journey
+  SPEND: 0.25,      // share of their savings the survivors spend on the road
+  DESKILL: 0.5,     // share of arriving workers who must start again as laborers
+};
+
+// The typical distance between neighboring provinces, so road length is measured in provinces.
+function provinceSpacing(game) {
+  if (game._provSpacing) return game._provSpacing;
+  let s = 0, n = 0;
+  for (const p of game.world.provinces) for (const q of p.neighbors) { const d = game.world.provinces[q]; s += Math.hypot(p.lx - d.lx, p.ly - d.ly); n++; }
+  return (game._provSpacing = n ? Math.max(1, s / n) : 1);
+}
+
+// Share of one journey's movers who die on the way, and whether they are fleeing.
+function journeyLoss(game, from, to, t) {
+  const M = MIGRATION;
+  const abroad = from.owner !== to.owner;
+  let loss = abroad ? M.ABROAD : M.HOME;
+  const neighbor = from.neighbors.includes(to.id);
+  if (neighbor && typeof isSeaLink === 'function' && isSeaLink(game, from.id, to.id)) loss += M.SEA;
+  const d = Math.hypot(from.lx - to.lx, from.ly - to.ly) / provinceSpacing(game);
+  loss *= 1 + M.DIST * Math.max(0, d - 1);
+  const fleeing = from.occ != null;
+  if (fleeing) loss *= M.FLIGHT;
+  else if (from.owner >= 0 && typeof isAtWar === 'function' && isAtWar(game, from.owner)) loss *= M.WAR;
+  if ([11, 0, 1].includes(game.month % 12)) loss *= M.WINTER;
+  const sol = from.sol && from.sol[t] != null ? from.sol[t] : 40;
+  loss *= 1 + M.POOR * clamp((40 - sol) / 40, 0, 1);
+  return { loss: Math.min(M.MAX, loss), fleeing };
 }
 
 // People move toward work and safety every quarter, taking their culture with them.
 function migrate(game) {
   const provs = game.world.provinces, MOVERS = ['peasants', 'laborers', 'workers'];
+  const add = (p, t, n, w) => {
+    // Arrivals bring savings w each; the class's savings per head become the average.
+    const old = p.pops[t] || 0;
+    if (p.wealth) p.wealth[t] = (old + n) > 0 ? ((p.wealth[t] || 0) * old + w * n) / (old + n) : 0;
+    p.pops[t] = old + n;
+  };
   const move = (from, to, t, n) => {
     if (n <= 1 || !from.pops[t]) return;
     n = Math.min(n, from.pops[t] * 0.05);
-    from.pops[t] -= n; to.pops[t] = (to.pops[t] || 0) + n;
-    from.pop -= n; to.pop += n;
+    const { loss, fleeing } = journeyLoss(game, from, to, t);
+    const dead = n * loss, arrive = n - dead;
+    const w = from.wealth ? from.wealth[t] || 0 : 0;
+    from.pops[t] -= n; from.pop -= n; to.pop += arrive;
+    // The dead's savings stay behind with their families.
+    if (from.wealth && from.pops[t] > 1) from.wealth[t] += w * dead / from.pops[t];
+    const carry = w * (1 - MIGRATION.SPEND);
+    if (t === 'workers') { const ds = arrive * MIGRATION.DESKILL; add(to, 'workers', arrive - ds, carry); add(to, 'laborers', ds, carry); }
+    else add(to, t, arrive, carry);
     // Their culture and faith come with them.
-    const w = n / Math.max(1, to.pop);
-    for (const k in from.cult) to.cult[k] = (to.cult[k] || 0) + from.cult[k] * w;
-    for (const k in from.rel) to.rel[k] = (to.rel[k] || 0) + from.rel[k] * w;
+    const cw = arrive / Math.max(1, to.pop);
+    for (const k in from.cult) to.cult[k] = (to.cult[k] || 0) + from.cult[k] * cw;
+    for (const k in from.rel) to.rel[k] = (to.rel[k] || 0) + from.rel[k] * cw;
     to.cult = normShares(to.cult); to.rel = normShares(to.rel);
-    if (from.owner !== to.owner) { game.countries[from.owner]._migOut += n; game.countries[to.owner]._migIn += n; }
+    const home = game.countries[from.owner];
+    home._migDead = (home._migDead || 0) + dead; home._migMoved = (home._migMoved || 0) + n;
+    if (fleeing) home._migFledDead = (home._migFledDead || 0) + dead;
+    home._qDead = (home._qDead || 0) + dead; if (fleeing) home._qFled = (home._qFled || 0) + dead;
+    if (from.owner !== to.owner) { home._migOut += n; game.countries[to.owner]._migIn += arrive; }
   };
   const byOwner = {};
   for (const p of provs) if (p.owner >= 0 && p.pops) (byOwner[p.owner] = byOwner[p.owner] || []).push(p);
@@ -155,6 +224,16 @@ function migrate(game) {
       if (v > bv) { bv = v; best = d; }
     }
     if (best && bv > 6) for (const t of MOVERS) move(p, best, t, (p.pops[t] || 0) * 0.006 * Math.min(1.5, bv / 25));
+  }
+  // A season with many dead on the roads makes the news.
+  for (const c of game.countries) {
+    const d = c._qDead || 0, fled = c._qFled || 0;
+    c._qDead = 0; c._qFled = 0;
+    // The player hears of smaller tolls at home; abroad, only the large ones reach the papers.
+    const mine = c.id === game.player;
+    if (!c.alive || d < (mine ? 2000 : 10000) || d < c.pop * (mine ? 0.0002 : 0.001)) continue;
+    const why = fled > d / 2 ? 'fleeing occupied land' : [11, 0, 1].includes(game.month % 12) ? 'on winter roads' : 'on the road in search of work';
+    logNews(game, `${fmtPopPlain(d)} people from ${c.name} died ${why} this season.`, 'bad', [c.id]);
   }
 }
 

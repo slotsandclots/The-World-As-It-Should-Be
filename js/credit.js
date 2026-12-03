@@ -137,7 +137,7 @@ function bankingCrisis(game, c, law) {
     const cost = need / 1e6 * (E.pl || 1);
     c.treasury -= cost;
     E.bankCap += need;
-    logNews(game, `Banking crisis in ${c.name}: the state spends ${moneyText(cost)} rescuing the banks.`, 'crisis', [c.id]);
+    logNews(game, `Banking crisis in ${c.name}: the state spends ${fmtMoney(cost)} rescuing the banks.`, 'crisis', [c.id]);
     if (isPlayer(game, c)) notify(game, 'Banking Crisis', `Bad loans have wiped out the banks' capital. Deposits are insured, so the treasury has paid to keep them open, but lending will stay frozen for a while. You must choose: bail out the banks, nationalize them, or let them fail.`);
   }
   // The crisis is a political choice (dilemmas.js): the player gets the dialog, AI governments decide by their politics.
@@ -164,4 +164,3 @@ function confidenceParts(c) {
   ].map(([l, v]) => [l, v * 100]);
 }
 
-function moneyText(b) { return b >= 1 ? "$" + b.toFixed(1) + "B" : "$" + Math.round(b * 1000) + "M"; }
