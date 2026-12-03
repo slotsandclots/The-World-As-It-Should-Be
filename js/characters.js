@@ -33,7 +33,8 @@ const CABINET_POSTS = {
   },
   finance: {
     name: 'Minister of Finance', skill: 'admin', desc: 'Tax collection, the budget and the central bank.',
-    fx: d => ({ taxEff: d * 0.012, corruption: -d * 0.8 }), text: d => `${sgn(d * 1.2)}% tax revenue, ${sgn(-d * 0.8)} corruption`,
+    // Works through the treasury: better tax collection, and audits that stop the court skimming (agency.js).
+    fx: d => ({ taxEff: d * 0.012, audit: d * CABINET_AUDIT }), text: d => `${sgn(d * 1.2)}% tax revenue, ${d >= 0 ? 'audits stop' : 'lax books let through'} ${Math.round(Math.abs(d * CABINET_AUDIT) * 100)}% ${d >= 0 ? 'of' : 'more'} skimming by the court`,
   },
   foreign: {
     name: 'Foreign Minister', skill: 'diplo', desc: 'Embassies, treaties and the nation\'s image abroad.',
@@ -45,6 +46,7 @@ const CABINET_POSTS = {
   },
 };
 const POST_KEYS = Object.keys(CABINET_POSTS);
+const CABINET_AUDIT = 0.1; // the finance minister: share of the court's skimming stopped per skill point above 5
 const CABINET_PRESS = 0.05; // the chief of staff: added to every newspaper's attitude target per skill point above 5
 const CABINET_ORDER = 0.1; // the interior minister: share added to repression's effect per skill point above 5
 const VACANT_SKILL = 2;
@@ -221,7 +223,7 @@ function effectiveSkill(ch, post) {
 
 // Combined effect of the leader's cabinet on the nation.
 function cabinetFx(c) {
-  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, order: 0, press: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
+  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, order: 0, press: 0, audit: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
   if (!c.cabinet) return out;
   for (const post of POST_KEYS) {
     const ch = c.cabinet[post];

@@ -2913,7 +2913,7 @@ test('capital flow view: stays read-only, deflates nominal bonds to real units, 
   assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
 });
 
-test('the interior minister works through the police, the chief of staff through the press', () => {
+test('the interior minister works through the police, the chief of staff through the press, the finance minister through audits', () => {
   const r = run(`(() => {
     const g = createGame('interior', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
@@ -2923,7 +2923,8 @@ test('the interior minister works through the police, the chief of staff through
     const hi = order(9), lo = order(2), none = order(null);
     tick(g); g.pending.length = 0;
     // The chief of staff works through the press: no flat approval, the papers' attitude instead.
-    const chiefFx = CABINET_POSTS.chief.fx(3);
+    const chiefFx = CABINET_POSTS.chief.fx(3), finFx = CABINET_POSTS.finance.fx(3);
+    if (finFx.corruption !== undefined || !(finFx.audit > 0)) return { hi: 0 };
     return { hi, lo, none, flat: CABINET_POSTS.interior.fx(3).unrest === undefined && chiefFx.approval === undefined && chiefFx.press > 0, sane: __sane(g).length === 0 };
   })()`);
   assert(r.hi > 0 && r.lo < 0 && r.none < 0, 'a capable minister adds to repression, a poor one or an empty post takes from it: ' + [r.hi, r.lo, r.none]);
