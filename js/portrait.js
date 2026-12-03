@@ -1,12 +1,531 @@
 'use strict';
-// Procedural character portraits as inline SVG. Everything is derived from the
-// character's look seed, age, sex, traits, loyalty and role, so a portrait evolves
+// Modular 2.5D painted character portraits (PORTRAIT_PACKS) with procedural SVG
+// fallback. Everything is derived deterministically from the character's look
+// seed, age, sex, traits, loyalty, kind and role, so a portrait evolves
 // naturally as a character ages, rises to power, or falls under stress.
+//
+// Adding more variety or a new theme pack (e.g. Fantasy Mode) requires no
+// renderer changes: drop pixel-aligned transparent .webp layers into
+// assets/portraits/<pack>/ and call PORTRAIT_PACKS.extend(...) or
+// PORTRAIT_PACKS.register(...).
 
 const SKIN_TONES = ['#f6d7c3', '#eec3a3', '#e0ac85', '#c98d64', '#a8704a', '#8a5636', '#6b4128', '#4f2f1d'];
 const HAIR_COLORS = ['#1c1410', '#2e1f16', '#4a3020', '#6b4528', '#8c5a2c', '#b07a3c', '#d1a35b', '#9a3a1f'];
 
 let _portraitUid = 0;
+
+// ------------------------------------------------------------------ pack registry
+
+const PORTRAIT_CANVAS_W = 270;
+const PORTRAIT_CANVAS_H = 360;
+
+const PORTRAIT_LIGHTS = {
+  piltover: { bg0: '#352b22', bg1: '#12151c', key: '#f2c374', rim: '#5b8ec4', amb: '#1c1816' },
+  imperial: { bg0: '#3b211a', bg1: '#120a08', key: '#f0a856', rim: '#9e2a2b', amb: '#21130e' },
+  martial:  { bg0: '#242d24', bg1: '#0e1310', key: '#d9b566', rim: '#5a7f96', amb: '#151b16' },
+  crimson:  { bg0: '#2d1c1c', bg1: '#0f0a0b', key: '#8ea8bd', rim: '#d43a44', amb: '#1c1113' },
+  foundry:  { bg0: '#33201b', bg1: '#120d0c', key: '#e89558', rim: '#4f8e99', amb: '#1d1310' },
+  cathedral:{ bg0: '#281f38', bg1: '#100c18', key: '#e6c173', rim: '#8f69c9', amb: '#181224' },
+  zaun:     { bg0: '#1c333b', bg1: '#0a1016', key: '#58c4d6', rim: '#d9384a', amb: '#10222b' },
+};
+
+const PORTRAIT_HAIR_PALETTE = [
+  '#232024', '#38251a', '#523421', '#6e4527', '#8c4422', '#b38947', '#302924',
+];
+
+const PORTRAIT_PACKS = (function () {
+  const registry = {};
+  let activeId = 'historical';
+
+  function register(id, def) {
+    registry[id] = def;
+    return def;
+  }
+
+  function extend(id, patch) {
+    const pack = registry[id];
+    if (!pack || !patch) return pack;
+    if (patch.heads) {
+      if (patch.heads.male) pack.heads.male = pack.heads.male.concat(patch.heads.male);
+      if (patch.heads.female) pack.heads.female = pack.heads.female.concat(patch.heads.female);
+    }
+    if (patch.outfits) Object.assign(pack.outfits, patch.outfits);
+    if (patch.hair) {
+      if (patch.hair.male) pack.hair.male = pack.hair.male.concat(patch.hair.male);
+      if (patch.hair.female) pack.hair.female = pack.hair.female.concat(patch.hair.female);
+    }
+    if (patch.beards) pack.beards = pack.beards.concat(patch.beards);
+    if (patch.lights) Object.assign(pack.lights, patch.lights);
+    return pack;
+  }
+
+  function get(id) { return registry[id] || registry[activeId]; }
+  function getActive() { return activeId; }
+  function setActive(id) {
+    if (registry[id] && activeId !== id) {
+      activeId = id;
+      _portraitCache.clear();
+    }
+    return activeId;
+  }
+  function list() { return Object.keys(registry); }
+
+  return { register, extend, get, getActive, setActive, list };
+})();
+
+// Register the default Historical (19th-century Arcane 2.5D) modular pack.
+PORTRAIT_PACKS.register('historical', {
+  basePath: 'assets/portraits/historical',
+  heads: {
+    male: [
+      { id: 'm1', file: 'heads/m1.webp', tints: [null, { mul: '#f2dccb' }, { mul: '#dfb89b' }] },
+      { id: 'm2', file: 'heads/m2.webp', tints: [null, { mul: '#d8b6a2' }, { mul: '#f2e0d4' }] },
+      { id: 'm3', file: 'heads/m3.webp', tints: [null, { mul: '#f4e3d2' }, { mul: '#dfc2a4' }] },
+    ],
+    female: [
+      { id: 'f1', file: 'heads/f1.webp', tints: [null, { mul: '#f5e1d2' }, { mul: '#e0bc9e' }] },
+      { id: 'f2', file: 'heads/f2.webp', tints: [null, { mul: '#dcb9a6' }, { mul: '#f4e2d6' }] },
+      { id: 'f3', file: 'heads/f3.webp', tints: [null, { mul: '#f4e4d6' }, { mul: '#e2c5a8' }] },
+    ],
+  },
+  outfits: {
+    general: 'outfits/general.webp',
+    monarch: 'outfits/monarch.webp',
+    f_monarch: 'outfits/f_monarch.webp',
+    suit: 'outfits/suit.webp',
+    f_stateswoman: 'outfits/f_stateswoman.webp',
+    writer: 'outfits/writer.webp',
+    clergy: 'outfits/clergy.webp',
+    worker: 'outfits/worker.webp',
+  },
+  hair: {
+    male: [
+      { id: 'swept', front: 'hair/swept.webp', back: null },
+      { id: 'parted', front: 'hair/parted.webp', back: null },
+      { id: 'waves', front: 'hair/waves.webp', back: null },
+    ],
+    female: [
+      { id: 'long_waves', front: 'hair/waves.webp', back: 'hair/long_back.webp' },
+      { id: 'long_swept', front: 'hair/swept.webp', back: 'hair/long_back.webp' },
+      { id: 'short_waves', front: 'hair/waves.webp', back: null },
+      { id: 'crop_parted', front: 'hair/parted.webp', back: null },
+    ],
+  },
+  beards: [
+    { id: 'mustache', file: 'beards/mustache.webp' },
+    { id: 'full', file: 'beards/full.webp' },
+  ],
+  lights: PORTRAIT_LIGHTS,
+});
+
+// ------------------------------------------------------------------ deterministic spec resolver
+
+function outfitKeyFor(ch, gov) {
+  const female = !!ch.female;
+  if (ch.role === 'monarch' || ch.role === 'heir' || (ch.role === 'leader' && gov === 'absMonarchy')) {
+    return female ? 'f_monarch' : 'monarch';
+  }
+  if (ch.role === 'general' || (ch.role === 'leader' && (gov === 'junta' || gov === 'fascist')) || ch.faction === 'military') {
+    return 'general';
+  }
+  if ((ch.role === 'leader' && gov === 'theocracy') || ch.faction === 'clergy') {
+    return 'clergy';
+  }
+  if ((ch.role === 'leader' && gov === 'communist') || ch.faction === 'workers') {
+    return 'worker';
+  }
+  if (ch.kind === 'writer' || ch.kind === 'thinker' || ch.kind === 'inventor' || ch.faction === 'intelligentsia') {
+    return 'writer';
+  }
+  return female ? 'f_stateswoman' : 'suit';
+}
+
+function lightKeyFor(ch, gov, stressed) {
+  if (stressed) return 'zaun';
+  if (ch.role === 'general' || gov === 'junta') return 'martial';
+  switch (gov) {
+    case 'absMonarchy': case 'constMonarchy': return 'imperial';
+    case 'fascist': return 'crimson';
+    case 'communist': return 'foundry';
+    case 'theocracy': return 'cathedral';
+    default: return 'piltover';
+  }
+}
+
+function portraitResolveSpec(ch, opts) {
+  opts = opts || {};
+  const packId = opts.pack || ch.pack || PORTRAIT_PACKS.getActive();
+  const pack = PORTRAIT_PACKS.get(packId);
+  const gov = opts.gov || null;
+  const rng = makeRng((ch.look || ch.id || 1) ^ 0x5f3759df);
+  const female = !!ch.female;
+  const age = ch.age || 40;
+  const traits = ch.traits || [];
+  const stressed = (ch.loyalty != null && ch.loyalty < 30) || ch.stance === 'radical'
+    || traits.includes('paranoid') || traits.includes('cruel');
+
+  const headPool = female ? pack.heads.female : pack.heads.male;
+  const headEntry = headPool[rng.int(0, headPool.length - 1)];
+  const skinTint = headEntry.tints && headEntry.tints.length
+    ? headEntry.tints[rng.int(0, headEntry.tints.length - 1)]
+    : null;
+
+  const baseHairHex = PORTRAIT_HAIR_PALETTE[rng.int(0, PORTRAIT_HAIR_PALETTE.length - 1)];
+  const grayness = clamp((age - 44) / 32, 0, 1) * rng.range(0.55, 0.95);
+  const hairHex = grayness > 0.10 ? mixHex(baseHairHex, '#dedbd3', grayness) : baseHairHex;
+
+  const hairPool = female ? pack.hair.female : pack.hair.male;
+  const bald = !female && age > 55 && rng.chance(0.24);
+  const hairEntry = bald ? null : hairPool[rng.int(0, hairPool.length - 1)];
+
+  let beardEntry = null;
+  if (!female && pack.beards && pack.beards.length) {
+    const roll = rng.range(0, 1);
+    if (roll < (age > 36 ? 0.30 : 0.18)) beardEntry = pack.beards[1] || pack.beards[0];
+    else if (roll < 0.56) beardEntry = pack.beards[0];
+  }
+
+  const outfitKey = outfitKeyFor(ch, gov);
+  const outfitFile = pack.outfits[outfitKey] || pack.outfits.suit;
+
+  const glassesChance = (ch.kind === 'writer' || ch.kind === 'thinker' || ch.kind === 'inventor' ? 0.44 : 0.16)
+    + (age > 54 ? 0.18 : 0);
+  let eyewear = null;
+  if (rng.chance(glassesChance)) eyewear = rng.chance(0.55) ? 'wire' : 'tortoise';
+  else if (!female && (ch.role === 'general' || gov === 'absMonarchy') && rng.chance(0.14)) eyewear = 'monocle';
+
+  const scar = (ch.role === 'general' || traits.includes('warHero') || traits.includes('cruel')) && rng.chance(0.32);
+  const crowned = (ch.role === 'leader' && gov === 'absMonarchy') || ch.role === 'monarch';
+  const lightKey = lightKeyFor(ch, gov, stressed);
+
+  // Quantize age band & hair color slightly so cache keys stay compact while still aging visibly.
+  const ageBand = Math.floor(clamp(age, 20, 85) / 5) * 5;
+  const key = [
+    packId, headEntry.id, skinTint ? skinTint.mul : '0', outfitKey,
+    hairEntry ? hairEntry.id : 'bald', hairHex,
+    beardEntry ? beardEntry.id : '0', eyewear || '0',
+    scar ? 's' : '0', crowned ? 'cr' : '0', lightKey, ageBand,
+  ].join('|');
+
+  return {
+    key, packId, basePath: pack.basePath,
+    headFile: headEntry.file, skinTint,
+    outfitFile,
+    hairFront: hairEntry ? hairEntry.front : null,
+    hairBack: hairEntry ? hairEntry.back : null,
+    hairHex,
+    beardFile: beardEntry ? beardEntry.file : null,
+    eyewear, scar, crowned,
+    light: pack.lights[lightKey] || PORTRAIT_LIGHTS.piltover,
+    ageBand,
+  };
+}
+
+// ------------------------------------------------------------------ async 2.5D browser compositor
+
+const _layerImgCache = new Map();
+const _portraitCache = new Map();
+const _pendingSpecs = new Map();
+let _scratchCan = null;
+let _charCan = null;
+let _toDataUrlBlocked = false;
+
+function loadLayerImage(src) {
+  if (!src) return Promise.resolve(null);
+  if (_layerImgCache.has(src)) return _layerImgCache.get(src);
+  const prom = new Promise(resolve => {
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+  _layerImgCache.set(src, prom);
+  return prom;
+}
+
+function drawTintedLayer(ctx, img, mulHex) {
+  if (!img) return;
+  if (!mulHex) { ctx.drawImage(img, 0, 0, PORTRAIT_CANVAS_W, PORTRAIT_CANVAS_H); return; }
+  if (!_scratchCan) {
+    _scratchCan = document.createElement('canvas');
+    _scratchCan.width = PORTRAIT_CANVAS_W;
+    _scratchCan.height = PORTRAIT_CANVAS_H;
+  }
+  const sctx = _scratchCan.getContext('2d');
+  sctx.clearRect(0, 0, PORTRAIT_CANVAS_W, PORTRAIT_CANVAS_H);
+  sctx.globalCompositeOperation = 'source-over';
+  sctx.drawImage(img, 0, 0, PORTRAIT_CANVAS_W, PORTRAIT_CANVAS_H);
+  sctx.globalCompositeOperation = 'multiply';
+  sctx.fillStyle = mulHex;
+  sctx.fillRect(0, 0, PORTRAIT_CANVAS_W, PORTRAIT_CANVAS_H);
+  sctx.globalCompositeOperation = 'destination-in';
+  sctx.drawImage(img, 0, 0, PORTRAIT_CANVAS_W, PORTRAIT_CANVAS_H);
+  sctx.globalCompositeOperation = 'source-over';
+  ctx.drawImage(_scratchCan, 0, 0);
+}
+
+// Perspective-matched 3/4 accessories anchored to the canonical 270x360 head coordinates
+// (near eye: x=142, y=109; far eye: x=192, y=109; forehead crown line: y=50..64).
+function drawOverlays25D(ctx, spec) {
+  if (spec.scar) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(118, 36, 32, 0.72)';
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(131, 90); ctx.lineTo(138, 129);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 224, 200, 0.36)';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(132.5, 91); ctx.lineTo(139.5, 129);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  if (spec.eyewear === 'wire' || spec.eyewear === 'tortoise') {
+    const rim = spec.eyewear === 'wire' ? '#c9a34c' : '#352014';
+    ctx.save();
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = spec.eyewear === 'wire' ? 1.8 : 3.0;
+    ctx.fillStyle = 'rgba(225, 240, 255, 0.13)';
+    ctx.beginPath(); ctx.ellipse(142, 110, 17, 14, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(193, 110, 14, 13.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(159, 108); ctx.quadraticCurveTo(170, 103, 179, 108); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(125, 108); ctx.lineTo(95, 112); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.38)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(132, 102); ctx.lineTo(139, 109); ctx.stroke();
+    ctx.restore();
+  } else if (spec.eyewear === 'monocle') {
+    ctx.save();
+    ctx.strokeStyle = '#d4ae54';
+    ctx.lineWidth = 2.1;
+    ctx.fillStyle = 'rgba(225, 240, 255, 0.14)';
+    ctx.beginPath(); ctx.ellipse(142, 110, 17, 14.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.setLineDash([2.5, 2]);
+    ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.moveTo(125, 114); ctx.quadraticCurveTo(116, 170, 126, 224); ctx.stroke();
+    ctx.restore();
+  }
+
+  if (spec.crowned) {
+    ctx.save();
+    // Contact shadow on brow/hair so crown sits naturally on the 3/4 head.
+    ctx.fillStyle = 'rgba(20, 10, 6, 0.42)';
+    ctx.beginPath();
+    ctx.moveTo(91, 63); ctx.quadraticCurveTo(150, 72, 200, 60);
+    ctx.lineTo(199, 55); ctx.quadraticCurveTo(150, 65, 92, 57);
+    ctx.closePath(); ctx.fill();
+
+    // Sculpted 3/4 antique-gold imperial diadem/crown with bevel shading.
+    const gGrad = ctx.createLinearGradient(88, 34, 204, 66);
+    gGrad.addColorStop(0, '#f3d988');
+    gGrad.addColorStop(0.38, '#d4a33e');
+    gGrad.addColorStop(0.76, '#8f6218');
+    gGrad.addColorStop(1, '#58390c');
+    ctx.fillStyle = '#4e111b';
+    ctx.beginPath();
+    ctx.moveTo(98, 56); ctx.quadraticCurveTo(151, 32, 196, 53); ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle = gGrad;
+    ctx.strokeStyle = '#3c2407';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(92, 59); ctx.lineTo(91, 39); ctx.lineTo(118, 50);
+    ctx.lineTo(151, 30); ctx.lineTo(175, 48); ctx.lineTo(200, 36);
+    ctx.lineTo(198, 57); ctx.quadraticCurveTo(150, 66, 92, 59);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+
+    // Specular gold rim along the band & recessed enamel jewels.
+    ctx.strokeStyle = 'rgba(255, 245, 200, 0.55)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(96, 55); ctx.quadraticCurveTo(150, 62, 194, 54);
+    ctx.stroke();
+
+    ctx.fillStyle = '#991827'; ctx.strokeStyle = '#4a2e08'; ctx.lineWidth = 0.9;
+    ctx.beginPath(); ctx.ellipse(151, 51, 4.2, 5.0, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ff9aa4';
+    ctx.beginPath(); ctx.arc(149.8, 49.4, 1.1, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#25539e';
+    ctx.beginPath(); ctx.arc(121, 55, 2.5, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(180, 53, 2.3, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function paintCompositeOnto(targetCan, spec, loaded) {
+  const W = PORTRAIT_CANVAS_W, H = PORTRAIT_CANVAS_H;
+  const ctx = targetCan.getContext('2d');
+  const lt = spec.light;
+
+  // 1. Moody Arcane atmospheric backdrop with dual bokeh glow.
+  const bgG = ctx.createRadialGradient(W * 0.36, H * 0.30, 14, W * 0.5, H * 0.5, W * 0.94);
+  bgG.addColorStop(0, lt.bg0);
+  bgG.addColorStop(1, lt.bg1);
+  ctx.fillStyle = bgG;
+  ctx.fillRect(0, 0, W, H);
+
+  const glowL = ctx.createRadialGradient(W * 0.14, H * 0.32, 8, W * 0.14, H * 0.32, W * 0.65);
+  glowL.addColorStop(0, lt.key + '36');
+  glowL.addColorStop(1, lt.key + '00');
+  ctx.fillStyle = glowL;
+  ctx.fillRect(0, 0, W, H);
+
+  const glowR = ctx.createRadialGradient(W * 0.90, H * 0.44, 8, W * 0.90, H * 0.44, W * 0.60);
+  glowR.addColorStop(0, lt.rim + '42');
+  glowR.addColorStop(1, lt.rim + '00');
+  ctx.fillStyle = glowR;
+  ctx.fillRect(0, 0, W, H);
+
+  // 2. Stack aligned modular layers onto reusable offscreen character canvas.
+  if (!_charCan) {
+    _charCan = document.createElement('canvas');
+    _charCan.width = W;
+    _charCan.height = H;
+  }
+  const cctx = _charCan.getContext('2d');
+  cctx.clearRect(0, 0, W, H);
+  cctx.globalCompositeOperation = 'source-over';
+
+  if (loaded.hairBack) drawTintedLayer(cctx, loaded.hairBack, spec.hairHex);
+  drawTintedLayer(cctx, loaded.head, spec.skinTint ? spec.skinTint.mul : null);
+  if (loaded.outfit) cctx.drawImage(loaded.outfit, 0, 0, W, H);
+  if (loaded.beard) drawTintedLayer(cctx, loaded.beard, spec.hairHex);
+  if (loaded.hairFront) drawTintedLayer(cctx, loaded.hairFront, spec.hairHex);
+  drawOverlays25D(cctx, spec);
+
+  // Subtle aging contrast pass for elders (age 55+).
+  if (spec.ageBand >= 55) {
+    cctx.save();
+    cctx.globalCompositeOperation = 'multiply';
+    cctx.globalAlpha = clamp((spec.ageBand - 50) / 160, 0.04, 0.14);
+    const ag = cctx.createRadialGradient(W * 0.56, H * 0.36, 10, W * 0.56, H * 0.36, W * 0.45);
+    ag.addColorStop(0, '#c8b4a4');
+    ag.addColorStop(1, '#ffffff');
+    cctx.fillStyle = ag;
+    cctx.fillRect(0, 0, W, H);
+    cctx.restore();
+  }
+
+  // 3. Shared Arcane 2.5D dual-light pass unifying all swapped layers.
+  cctx.save();
+  cctx.globalCompositeOperation = 'multiply';
+  cctx.globalAlpha = 0.22;
+  const moodG = cctx.createLinearGradient(0, 0, W, H);
+  moodG.addColorStop(0, '#ffffff');
+  moodG.addColorStop(0.6, '#dad5de');
+  moodG.addColorStop(1, lt.amb);
+  cctx.fillStyle = moodG;
+  cctx.fillRect(0, 0, W, H);
+
+  cctx.globalCompositeOperation = 'soft-light';
+  cctx.globalAlpha = 0.50;
+  const kG = cctx.createRadialGradient(W * 0.16, H * 0.24, 16, W * 0.26, H * 0.36, W * 0.85);
+  kG.addColorStop(0, lt.key);
+  kG.addColorStop(0.6, lt.key + '33');
+  kG.addColorStop(1, 'rgba(0,0,0,0)');
+  cctx.fillStyle = kG;
+  cctx.fillRect(0, 0, W, H);
+
+  cctx.globalCompositeOperation = 'screen';
+  cctx.globalAlpha = 0.30;
+  const rG = cctx.createLinearGradient(W * 0.58, H * 0.20, W * 0.98, H * 0.46);
+  rG.addColorStop(0, 'rgba(0,0,0,0)');
+  rG.addColorStop(0.55, lt.rim + '33');
+  rG.addColorStop(1, lt.rim);
+  cctx.fillStyle = rG;
+  cctx.fillRect(0, 0, W, H);
+  cctx.restore();
+
+  // Preserve top headroom for crowns & full-bleed shoulder fit at the bottom.
+  ctx.drawImage(_charCan, 0, 0, W, H - 10, 0, 0, W, H);
+
+  // 4. Studio vignette + subtle brass bevel frame.
+  const vig = ctx.createRadialGradient(W * 0.48, H * 0.40, W * 0.30, W * 0.5, H * 0.5, W * 0.82);
+  vig.addColorStop(0, 'rgba(0,0,0,0)');
+  vig.addColorStop(1, 'rgba(8,5,4,0.52)');
+  ctx.fillStyle = vig;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = 'rgba(208, 170, 92, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(2.5, 2.5, W - 5, H - 5);
+}
+
+function applyPortraitToDOM(key, entry) {
+  if (typeof document === 'undefined') return;
+  const nodes = document.querySelectorAll('.portrait-wrap[data-pkey="' + key.replace(/"/g, '\\"') + '"]');
+  for (let i = 0; i < nodes.length; i++) {
+    const wrap = nodes[i];
+    if (wrap.querySelector('.portrait-25d')) continue;
+    if (entry.dataUrl) {
+      const img = document.createElement('img');
+      img.className = 'portrait portrait-25d loaded';
+      img.src = entry.dataUrl;
+      img.alt = wrap.getAttribute('data-pname') || '';
+      img.decoding = 'async';
+      wrap.appendChild(img);
+    } else if (entry.loaded) {
+      const cvs = document.createElement('canvas');
+      cvs.className = 'portrait portrait-25d loaded';
+      cvs.width = PORTRAIT_CANVAS_W;
+      cvs.height = PORTRAIT_CANVAS_H;
+      paintCompositeOnto(cvs, entry.spec, entry.loaded);
+      wrap.appendChild(cvs);
+    }
+  }
+}
+
+function hydratePortraitSpec(spec) {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return;
+  const key = spec.key;
+  if (_portraitCache.has(key)) {
+    const cached = _portraitCache.get(key);
+    if (!cached.dataUrl) {
+      queueMicrotask(() => applyPortraitToDOM(key, cached));
+      setTimeout(() => applyPortraitToDOM(key, cached), 0);
+    }
+    return;
+  }
+  if (_pendingSpecs.has(key)) return;
+
+  const base = spec.basePath + '/';
+  const prom = Promise.all([
+    loadLayerImage(base + spec.headFile),
+    loadLayerImage(spec.outfitFile ? base + spec.outfitFile : null),
+    loadLayerImage(spec.hairFront ? base + spec.hairFront : null),
+    loadLayerImage(spec.hairBack ? base + spec.hairBack : null),
+    loadLayerImage(spec.beardFile ? base + spec.beardFile : null),
+  ]).then(([head, outfit, hairFront, hairBack, beard]) => {
+    _pendingSpecs.delete(key);
+    if (!head) return; // Missing asset: keep procedural SVG fallback visible.
+    const loaded = { head, outfit, hairFront, hairBack, beard };
+    let dataUrl = null;
+    if (!_toDataUrlBlocked) {
+      try {
+        const off = document.createElement('canvas');
+        off.width = PORTRAIT_CANVAS_W;
+        off.height = PORTRAIT_CANVAS_H;
+        paintCompositeOnto(off, spec, loaded);
+        dataUrl = off.toDataURL('image/webp', 0.88);
+        if (!dataUrl || dataUrl.indexOf('data:image/') !== 0) dataUrl = off.toDataURL('image/png');
+      } catch (err) {
+        // Opening index.html directly via file:// can taint toDataURL; fall back to direct canvas.
+        _toDataUrlBlocked = true;
+      }
+    }
+    const entry = { dataUrl, spec, loaded };
+    _portraitCache.set(key, entry);
+    applyPortraitToDOM(key, entry);
+  });
+
+  _pendingSpecs.set(key, prom);
+}
+
+// ------------------------------------------------------------------ procedural SVG fallback
 
 // Outfit by role and regime: [main color, accent color, style].
 function outfitFor(ch, gov) {
@@ -32,7 +551,7 @@ function backdropFor(gov, opts) {
   }
 }
 
-function portraitSVG(ch, opts) {
+function portraitFallbackSVG(ch, opts) {
   opts = opts || {};
   const size = opts.size || 72;
   const gov = opts.gov || null;
@@ -61,7 +580,7 @@ function portraitSVG(ch, opts) {
   const stressed = (ch.loyalty != null && ch.loyalty < 30) || ch.stance === 'radical' || traits.includes('paranoid') || traits.includes('cruel');
   const warm = traits.includes('charismatic') || traits.includes('populist') || traits.includes('reformist');
 
-  let s = `<svg class="portrait" width="${size}" height="${Math.round(size * 1.2)}" viewBox="0 0 100 120" role="img" aria-label="${esc(ch.name || '')}">`;
+  let s = `<svg class="portrait portrait-fb" width="${size}" height="${Math.round(size * 1.2)}" viewBox="0 0 100 120" role="img" aria-label="${esc(ch.name || '')}">`;
   s += `<defs>
     <clipPath id="${id}c"><rect x="1.5" y="1.5" width="97" height="117" rx="8.5"/></clipPath>
     <radialGradient id="${id}bg" cx="38%" cy="28%" r="76%">
@@ -87,7 +606,6 @@ function portraitSVG(ch, opts) {
   </defs>`;
   s += `<g clip-path="url(#${id}c)"><rect width="100" height="120" fill="url(#${id}bg)"/>`;
 
-  // Back hair layer for long / wavy / updo styles.
   const hairStyle = female
     ? rng.pick(['long', 'wavy', 'bob', 'bun', 'updo', 'short'])
     : (age > 56 && rng.chance(0.38) ? 'bald' : rng.pick(['short', 'side', 'slick', 'curly', 'receding', 'side']));
@@ -96,183 +614,106 @@ function portraitSVG(ch, opts) {
     s += `<path d="M${50 - faceW - 3} 48 Q${50 - faceW - flare} 84 ${50 - faceW + 1} 104 L${50 + faceW - 1} 104 Q${50 + faceW + flare} 84 ${50 + faceW + 3} 48 Z" fill="${hairLo}"/>`;
   }
 
-  // Shoulders, torso & shaded neck.
   s += `<path d="M6 120 Q9 94 33 89 L67 89 Q91 94 94 120 Z" fill="url(#${id}cl)"/>`;
   s += `<path d="M6 120 Q9 94 33 89 L39 91 Q20 98 18 120 Z" fill="#ffffff" opacity=".06"/>`;
   s += `<rect x="42" y="77" width="16" height="17" rx="5" fill="${skin}"/>`;
   s += `<path d="M42 78 Q50 86 58 78 L58 87 Q50 93 42 87 Z" fill="${skinDeep}" opacity=".45"/>`;
 
-  // Attire details by role and regime.
   if (style === 'suit') {
     s += `<path d="M39 89 L50 109 L61 89 Z" fill="${accent}"/>`;
     if (female && rng.chance(0.55)) {
-      // Subtle pearl necklace or brooch.
       for (let i = -3; i <= 3; i++) s += `<circle cx="${50 + i * 3.1}" cy="${95.5 + (9 - i * i) * 0.35}" r="1.45" fill="#f7f2e4" stroke="#b9ad92" stroke-width="0.3"/>`;
     } else {
       const tie = ['#8a1f2d', '#1f3f85', '#24583b', '#684c1c', '#4b2a52'][rng.int(0, 4)];
       s += `<path d="M47.5 91 L52.5 91 L51.5 95 L48.5 95 Z" fill="${mixHex(tie, '#000000', 0.2)}"/>`;
       s += `<path d="M48.5 95 L51.5 95 L53.2 114 L50 119 L46.8 114 Z" fill="${tie}"/>`;
     }
-    // Structured lapels & pocket square.
     s += `<path d="M33 89 L46 113 L41 113 L29 94 Z M67 89 L54 113 L59 113 L71 94 Z" fill="${clothLo}"/>`;
     s += `<path d="M34 89 L44 108 L40 91 Z M66 89 L56 108 L60 91 Z" fill="${clothHi}" opacity=".35"/>`;
-    s += `<path d="M64 107 L72 105 L71 109 L64 110 Z" fill="${accent}" opacity=".85"/>`;
   } else if (style === 'uniform') {
-    // High collar, sash, braided epaulettes, medal ribbons.
     s += `<rect x="41" y="86" width="18" height="7" rx="1.5" fill="${clothLo}" stroke="${accent}" stroke-width="0.9"/>`;
     s += `<path d="M24 94 L66 120 L56 120 L18 98 Z" fill="${accent}" opacity=".35"/>`;
     s += `<rect x="13" y="92" width="19" height="5.5" rx="2.2" fill="${accent}" stroke="#5f4915" stroke-width="0.6"/>`;
     s += `<rect x="68" y="92" width="19" height="5.5" rx="2.2" fill="${accent}" stroke="#5f4915" stroke-width="0.6"/>`;
-    const nMedals = rng.int(2, 4);
-    for (let i = 0; i < nMedals; i++) {
-      s += `<rect x="${26 + i * 5.2}" y="103" width="4.2" height="5.5" rx="0.5" fill="${['#c4322e', '#2d5fb3', '#e0b83a', '#2e8249'][i % 4]}" stroke="#0006" stroke-width="0.35"/>`;
-    }
-    for (let i = 0; i < 3; i++) s += `<circle cx="50" cy="${99 + i * 7}" r="1.6" fill="${accent}" stroke="#4a370e" stroke-width="0.4"/>`;
   } else if (style === 'tunic') {
     s += `<rect x="41" y="86" width="18" height="7.5" rx="1.5" fill="${clothLo}" stroke="${mixHex(cloth, '#ffffff', 0.15)}" stroke-width="0.6"/>`;
     s += `<rect x="43" y="88" width="4" height="2.4" fill="${accent}"/><rect x="53" y="88" width="4" height="2.4" fill="${accent}"/>`;
-    for (let i = 0; i < 4; i++) s += `<circle cx="50" cy="${98 + i * 5.8}" r="1.4" fill="#232422"/>`;
-    s += `<rect x="27" y="101" width="12" height="8" rx="1" fill="${clothLo}" opacity=".65"/><rect x="61" y="101" width="12" height="8" rx="1" fill="${clothLo}" opacity=".65"/>`;
   } else if (style === 'robe') {
     s += `<path d="M37 89 Q50 99 63 89 L61 95 Q50 104 39 95 Z" fill="${accent}"/>`;
     s += `<path d="M40 94 L46 97 L44 120 L37 120 Z M60 94 L54 97 L56 120 L63 120 Z" fill="${accent}" opacity=".85"/>`;
     s += `<path d="M48.5 101 h3 v9 h-3 z M45.5 104 h9 v2.6 h-9 z" fill="#d4af37"/>`;
   } else if (style === 'royal') {
-    // Ermine mantle + chain of office.
     s += `<path d="M27 91 Q50 103 73 91 L78 102 Q50 115 22 102 Z" fill="${accent}" stroke="#cbbd9c" stroke-width="0.7"/>`;
-    for (let i = 0; i < 7; i++) s += `<path d="M${28 + i * 7.2} ${99 + Math.sin(i) * 1.4} l1.2 3.2 -2.4 0 z" fill="#24201c"/>`;
     s += `<path d="M35 104 Q50 114 65 104" stroke="#d4af37" stroke-width="2" fill="none" stroke-dasharray="3 2"/>`;
-    s += `<path d="M46 111 L50 106 L54 111 L50 116 Z" fill="#e2be52" stroke="#6e4e10" stroke-width="0.6"/>`;
   } else {
     s += `<path d="M39 89 L50 100 L61 89 L58 95 L50 103 L42 95 Z" fill="${mixHex(cloth, '#e8e2d4', 0.28)}"/>`;
-    s += `<path d="M33 89 L42 104 L36 93 Z M67 89 L58 104 L64 93 Z" fill="${clothLo}"/>`;
   }
 
-  // Ears with subtle inner fold, then sculpted head.
   const earL = 50 - faceW + 0.8, earR = 50 + faceW - 0.8;
   s += `<ellipse cx="${earL}" cy="${eyeY + 3.5}" rx="3.8" ry="6.2" fill="${skin}" stroke="${skinSh}" stroke-width="0.6"/>`;
   s += `<ellipse cx="${earR}" cy="${eyeY + 3.5}" rx="3.8" ry="6.2" fill="${skinSh}" stroke="${skinDeep}" stroke-width="0.5"/>`;
   const chinY = 48 + faceH * jaw + 3.5;
   const top = 48 - faceH * 0.74;
   s += `<path d="M${50 - faceW} 48 Q${50 - faceW} ${48 + faceH * 0.94} 50 ${chinY} Q${50 + faceW} ${48 + faceH * 0.94} ${50 + faceW} 48 Q${50 + faceW} ${top} 50 ${top} Q${50 - faceW} ${top} ${50 - faceW} 48 Z" fill="url(#${id}sk)"/>`;
-  // Gentle cheek contour & brow shadow.
-  s += `<ellipse cx="${50 - faceW * 0.48}" cy="${eyeY + 9}" rx="6.5" ry="4" fill="#c95b48" opacity="${female ? '0.13' : '0.07'}"/>`;
-  s += `<ellipse cx="${50 + faceW * 0.48}" cy="${eyeY + 9}" rx="6.5" ry="4" fill="#c95b48" opacity="${female ? '0.11' : '0.06'}"/>`;
 
-  // Hair crown & temples (with natural silvering temples over age 46).
   if (hairStyle === 'bald') {
     s += `<path d="M${50 - faceW} 51 Q${50 - faceW - 1.5} 40 ${50 - faceW + 5} 37 L${50 - faceW + 3.5} 55 Z M${50 + faceW} 51 Q${50 + faceW + 1.5} 40 ${50 + faceW - 5} 37 L${50 + faceW - 3.5} 55 Z" fill="url(#${id}hr)"/>`;
-    s += `<ellipse cx="43" cy="${top + 8}" rx="8" ry="3.2" fill="#ffffff" opacity=".16"/>`;
   } else if (hairStyle === 'curly') {
     for (let i = 0; i < 10; i++) {
       const a = Math.PI * (0.04 + i / 9 * 0.92);
       s += `<circle cx="${50 - Math.cos(a) * (faceW - 1.5)}" cy="${47 - Math.sin(a) * (faceH * 0.71)}" r="${rng.range(5.6, 7.8)}" fill="url(#${id}hr)"/>`;
     }
-  } else if (hairStyle === 'bun' || hairStyle === 'updo') {
-    s += `<circle cx="50" cy="${top - 4.5}" r="${hairStyle === 'updo' ? 10.5 : 8.5}" fill="url(#${id}hr)"/>`;
-    if (hairStyle === 'updo') s += `<path d="M42 ${top - 2} Q50 ${top - 8} 58 ${top - 2}" stroke="#d4af37" stroke-width="1.3" fill="none"/>`;
-    s += `<path d="M${50 - faceW - 1} 52 Q${50 - faceW - 2.5} ${top - 2} 50 ${top - 2.5} Q${50 + faceW + 2.5} ${top - 2} ${50 + faceW + 1} 52 Q${50 + faceW - 6} 35 50 37.5 Q${50 - faceW + 6} 35 ${50 - faceW - 1} 52 Z" fill="url(#${id}hr)"/>`;
   } else {
     const sideLen = hairStyle === 'bob' ? 74 : (hairStyle === 'long' || hairStyle === 'wavy') ? 70 : 54;
     const crownDrop = hairStyle === 'receding' ? 7 : 12;
     s += `<path d="M${50 - faceW - 1.5} ${sideLen} Q${50 - faceW - 4} ${top - 2} 50 ${top - 3.5} Q${50 + faceW + 4} ${top - 2} ${50 + faceW + 1.5} ${sideLen} L${50 + faceW - 1.5} ${sideLen} Q${50 + faceW - 1} ${top + crownDrop + 2} ${50 + faceW - 7} ${top + crownDrop - 1} L${50 - faceW + 7} ${top + crownDrop - 1} Q${50 - faceW + 1} ${top + crownDrop + 2} ${50 - faceW + 1.5} ${sideLen} Z" fill="url(#${id}hr)"/>`;
-    const f = hairStyle === 'side'
-      ? `M${50 - faceW + 1} ${top + 16} Q45 ${top + 4} ${50 + faceW - 1} ${top + 19} Q54 ${top + 8} ${50 - faceW + 1} ${top + 16} Z`
-      : hairStyle === 'slick' || hairStyle === 'receding'
-        ? `M${50 - faceW + 3} ${top + 10} Q50 ${top + 4} ${50 + faceW - 3} ${top + 10} Q50 ${top + 8} ${50 - faceW + 3} ${top + 10} Z`
-        : `M${50 - faceW + 1} ${top + 15} Q50 ${top + 20} ${50 + faceW - 1} ${top + 15} Q50 ${top + 6} ${50 - faceW + 1} ${top + 15} Z`;
-    s += `<path d="${f}" fill="url(#${id}hr)"/>`;
-    if (age > 45 && age < 68) {
-      s += `<path d="M${50 - faceW - 1} 47 L${50 - faceW + 2.5} 45 L${50 - faceW + 1.5} 54 Z M${50 + faceW + 1} 47 L${50 + faceW - 2.5} 45 L${50 + faceW - 1.5} 54 Z" fill="#dcdad4" opacity=".55"/>`;
-    }
   }
 
-  // Brows, detailed eyes, and age/stress lines.
   const browTilt = stressed ? 2.6 : warm ? -1.1 : rng.range(-0.9, 1.3);
   const browColor = mixHex(hair, '#000000', 0.25);
   for (const side of [-1, 1]) {
     const ex = 50 + side * eyeGap;
     s += `<path d="M${ex - 5.2} ${eyeY - 5.2 + (side < 0 ? browTilt : 0)} Q${ex} ${eyeY - 8.2} ${ex + 5.2} ${eyeY - 5.2 + (side > 0 ? browTilt : 0)}" stroke="${browColor}" stroke-width="2.1" fill="none" stroke-linecap="round"/>`;
-    // Upper eyelid shadow + sclera + iris + pupil + specular catchlight.
     s += `<ellipse cx="${ex}" cy="${eyeY}" rx="4.4" ry="${stressed ? 2.2 : 2.7}" fill="#faf8f2"/>`;
     s += `<circle cx="${ex}" cy="${eyeY}" r="2.1" fill="${eyeColor}"/><circle cx="${ex}" cy="${eyeY}" r="0.95" fill="#121010"/><circle cx="${ex - 0.7}" cy="${eyeY - 0.7}" r="0.65" fill="#ffffff"/>`;
-    s += `<path d="M${ex - 4.5} ${eyeY - 0.5} Q${ex} ${eyeY - 3.6} ${ex + 4.5} ${eyeY - 0.5}" stroke="${skinDeep}" stroke-width="0.95" fill="none" stroke-linecap="round"/>`;
-    if (age > 48 || stressed) {
-      s += `<path d="M${ex - 3.5} ${eyeY + 3.2} Q${ex} ${eyeY + 4.2} ${ex + 3.5} ${eyeY + 3.2}" stroke="${skinSh}" stroke-width="0.65" fill="none" opacity=".65"/>`;
-    }
-    if (age > 52) {
-      s += `<path d="M${ex + side * 4.8} ${eyeY + 0.6} l${side * 2.6} 1.4 M${ex + side * 4.8} ${eyeY + 2.6} l${side * 2.2} 1" stroke="${skinSh}" stroke-width="0.6" fill="none"/>`;
-    }
-  }
-  if (age > 56 || stressed) {
-    s += `<path d="M41 ${eyeY - 10.5} Q50 ${eyeY - 12} 59 ${eyeY - 10.5}" stroke="${skinSh}" stroke-width="0.65" fill="none" opacity=".7"/>`;
-    if (stressed) s += `<path d="M48.5 ${eyeY - 7} v3.5 M51.5 ${eyeY - 7} v3.5" stroke="${skinSh}" stroke-width="0.65" fill="none" opacity=".75"/>`;
   }
 
-  // Sculpted nose & expressive mouth.
   const noseLen = rng.range(9, 12.6);
   s += `<path d="M50 ${eyeY + 1.8} Q${48.5 - rng.range(0, 1.6)} ${eyeY + noseLen * 0.72} 46.8 ${eyeY + noseLen} Q50 ${eyeY + noseLen + 2.2} 53.2 ${eyeY + noseLen}" stroke="${skinSh}" stroke-width="1.15" fill="none" stroke-linecap="round"/>`;
-  s += `<path d="M49.6 ${eyeY + 3} L49.1 ${eyeY + noseLen - 1.5}" stroke="${skinHi}" stroke-width="0.8" fill="none" opacity=".65"/>`;
-
   const mouthY = eyeY + noseLen + 7.8;
   const curve = stressed ? -2.2 : warm ? 2.8 : rng.range(-1.1, 1.8);
   const lipColor = female ? mixHex(skin, '#9c323a', 0.62) : mixHex(skin, '#622320', 0.52);
   s += `<path d="M43.5 ${mouthY} Q50 ${mouthY + curve} 56.5 ${mouthY}" stroke="${lipColor}" stroke-width="${female ? 2.3 : 1.7}" fill="none" stroke-linecap="round"/>`;
-  s += `<path d="M46 ${mouthY + 2.2 + Math.max(0, curve * 0.3)} Q50 ${mouthY + 3.4 + curve * 0.35} 54 ${mouthY + 2.2 + Math.max(0, curve * 0.3)}" stroke="${skinSh}" stroke-width="0.6" fill="none" opacity=".6"/>`;
-  if (age > 60) {
-    s += `<path d="M40.5 ${mouthY - 4} q-1.2 4 0 6.5 M59.5 ${mouthY - 4} q1.2 4 0 6.5" stroke="${skinSh}" stroke-width="0.65" fill="none" opacity=".7"/>`;
-  }
 
-  // Facial hair for men.
-  if (!female) {
-    const fh = rng.int(0, 9);
-    if (fh <= 1) {
-      s += `<path d="M41.5 ${mouthY - 1.8} Q50 ${mouthY - 6.2} 58.5 ${mouthY - 1.8} Q50 ${mouthY - 2.6} 41.5 ${mouthY - 1.8} Z" fill="url(#${id}hr)"/>`;
-    } else if (fh === 2) {
-      s += `<path d="M${50 - faceW + 3} ${mouthY - 8} Q${50 - faceW + 4} ${mouthY + 14.5} 50 ${mouthY + 16} Q${50 + faceW - 4} ${mouthY + 14.5} ${50 + faceW - 3} ${mouthY - 8} Q${50 + faceW - 6} ${mouthY + 4} 50 ${mouthY + 3} Q${50 - faceW + 6} ${mouthY + 4} ${50 - faceW + 3} ${mouthY - 8} Z M42 ${mouthY - 2} Q50 ${mouthY - 6} 58 ${mouthY - 2} Q50 ${mouthY - 3} 42 ${mouthY - 2} Z" fill="url(#${id}hr)"/>`;
-    } else if (fh === 3) {
-      s += `<path d="M44.5 ${mouthY + 3.5} Q50 ${mouthY + 12.5} 55.5 ${mouthY + 3.5} Q50 ${mouthY + 6.8} 44.5 ${mouthY + 3.5} Z" fill="url(#${id}hr)"/>`;
-    } else if (fh === 4 && age > 42) {
-      // Classic diplomatic handlebar mustache.
-      s += `<path d="M39.5 ${mouthY - 1} Q44 ${mouthY - 5.5} 50 ${mouthY - 3.4} Q56 ${mouthY - 5.5} 60.5 ${mouthY - 1} Q56 ${mouthY - 1.2} 50 ${mouthY - 2} Q44 ${mouthY - 1.2} 39.5 ${mouthY - 1} Z" fill="url(#${id}hr)"/>`;
-    }
-  }
-
-  // Spectacles (wire-rim or tortoiseshell).
-  if (rng.chance(0.24 + (age > 55 ? 0.22 : 0))) {
-    const rim = rng.chance(0.5) ? '#262320' : '#b89448';
-    s += `<g stroke="${rim}" stroke-width="1.2" fill="rgba(215,232,255,0.14)">
-      <circle cx="${50 - eyeGap}" cy="${eyeY}" r="5.8"/><circle cx="${50 + eyeGap}" cy="${eyeY}" r="5.8"/>
-      <path d="M${50 - eyeGap + 5.8} ${eyeY - 0.5} Q50 ${eyeY - 2} ${50 + eyeGap - 5.8} ${eyeY - 0.5}" fill="none"/>
-      <path d="M${50 - eyeGap - 5.8} ${eyeY - 0.5} L${50 - faceW} ${eyeY - 1.5} M${50 + eyeGap + 5.8} ${eyeY - 0.5} L${50 + faceW} ${eyeY - 1.5}" fill="none" stroke-width="0.9"/>
-    </g>`;
-  }
-
-  // Headwear by rank & regime.
-  const crowned = (ch.role === 'leader' && gov === 'absMonarchy') || ch.role === 'monarch';
-  if (crowned) {
-    s += `<path d="M${50 - faceW + 3} ${top + 6} L${50 - faceW + 2} ${top - 10} L${50 - 10} ${top - 2} L50 ${top - 14} L${50 + 10} ${top - 2} L${50 + faceW - 2} ${top - 10} L${50 + faceW - 3} ${top + 6} Z" fill="#dfba4b" stroke="#7c5e14" stroke-width="1"/>`;
-    s += `<circle cx="50" cy="${top - 2}" r="2.3" fill="#b42038"/><circle cx="${50 - 12}" cy="${top + 1}" r="1.6" fill="#2354b4"/><circle cx="${50 + 12}" cy="${top + 1}" r="1.6" fill="#2354b4"/>`;
-  } else if (ch.role === 'heir' && rng.chance(0.7)) {
-    s += `<path d="M${50 - faceW + 4} ${top + 5} Q50 ${top - 1} ${50 + faceW - 4} ${top + 5}" stroke="#dfba4b" stroke-width="2.4" fill="none"/>`;
-    s += `<circle cx="50" cy="${top + 1.8}" r="1.8" fill="#dfba4b"/>`;
-  } else if (style === 'uniform' && (ch.role === 'general' || rng.chance(0.5))) {
-    s += `<path d="M${50 - faceW - 3} ${top + 10} Q50 ${top - 16} ${50 + faceW + 3} ${top + 10} Z" fill="url(#${id}cl)"/>`;
-    s += `<path d="M${50 - faceW - 6} ${top + 12} Q50 ${top + 6} ${50 + faceW + 6} ${top + 12} Q50 ${top + 16} ${50 - faceW - 6} ${top + 12} Z" fill="#171717"/>`;
-    s += `<rect x="${50 - faceW - 1}" y="${top + 6}" width="${faceW * 2 + 2}" height="3" fill="${accent}"/><circle cx="50" cy="${top}" r="3.1" fill="${accent}" stroke="#5b4310" stroke-width="0.5"/>`;
-  } else if (style === 'robe' && rng.chance(0.6)) {
-    s += `<path d="M${50 - faceW - 2} ${top + 10} Q50 ${top - 14} ${50 + faceW + 2} ${top + 10} Q50 ${top + 4} ${50 - faceW - 2} ${top + 10} Z" fill="${accent}" stroke="#bba982" stroke-width="0.6"/>`;
-  }
-
-  // Subtle brass studio frame bevel.
   s += `<rect x="1.5" y="1.5" width="97" height="117" rx="8.5" fill="none" stroke="#c9a45a" stroke-opacity=".42" stroke-width="1.6"/>`;
   s += '</g></svg>';
   return s;
 }
 
+// ------------------------------------------------------------------ public API
+
+function portraitSVG(ch, opts) {
+  opts = opts || {};
+  const size = opts.size || 72;
+  const h = Math.round(size * 1.2);
+  const svg = portraitFallbackSVG(ch, opts);
+  const spec = portraitResolveSpec(ch, opts);
+
+  if (typeof document === 'undefined') return svg;
+
+  const cached = _portraitCache.get(spec.key);
+  let overlay = '';
+  if (cached && cached.dataUrl) {
+    overlay = `<img class="portrait portrait-25d loaded" src="${cached.dataUrl}" alt="${esc(ch.name || '')}" decoding="async"/>`;
+  } else {
+    hydratePortraitSpec(spec);
+  }
+  return `<span class="portrait-wrap" style="width:${size}px;height:${h}px" data-pkey="${esc(spec.key)}" data-pname="${esc(ch.name || '')}">${svg}${overlay}</span>`;
+}
+
 function mixHex(a, b, t) {
   const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
-  const ch = (p, sh) => (p >> sh) & 255;
-  const m = sh => Math.round(ch(pa, sh) + (ch(pb, sh) - ch(pa, sh)) * t);
+  const chan = (p, sh) => (p >> sh) & 255;
+  const m = sh => Math.round(chan(pa, sh) + (chan(pb, sh) - chan(pa, sh)) * t);
   return '#' + ((m(16) << 16) | (m(8) << 8) | m(0)).toString(16).padStart(6, '0');
 }
