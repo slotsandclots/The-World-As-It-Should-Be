@@ -353,7 +353,32 @@ const { chromium } = require('playwright');
   // The month just walked may have raised dialogs (an event, a peace offer): answer them before moving on.
   await page.evaluate(() => UI.processPending());
   await drain();
+  // Outliner HUD: visible, lists sections, and collapses/expands cleanly.
+  const ol = await page.evaluate(() => {
+    const el = document.getElementById('outliner');
+    if (!el || el.classList.contains('hidden')) return 'hidden';
+    const items0 = el.querySelectorAll('.ol-item').length;
+    el.querySelector('.ol-head').click();
+    const col = el.classList.contains('collapsed');
+    el.querySelector('.ol-head').click();
+    const exp = !el.classList.contains('collapsed');
+    return col && exp && items0 > 0 ? 'ok' : `items=${items0},col=${col},exp=${exp}`;
+  });
+  if (ol !== 'ok') errors.push('Outliner HUD check failed: ' + ol);
+  // New hover breakdowns: growth, faction loyalty, market price, pop needs, and spending-by-cause pie chart.
+  await page.click('#tabs [data-tab="economy"]');
+  if (!(await page.$('#tab-body .pie[data-pie="cause"]'))) errors.push('The Economy tab should show the Spending by cause pie chart');
+  await page.hover('#tab-body [data-tip="growth"]');
+  if (!/Trend growth/.test((await page.textContent('#tip')) || '')) errors.push('Growth hover breakdown did not show trend growth');
+  await page.click('#tabs [data-tab="politics"]');
+  await page.hover('#tab-body [data-tip^="faction:"] >> nth=0');
+  if (!/Heading toward/.test((await page.textContent('#tip')) || '')) errors.push('Faction loyalty hover breakdown did not show target');
   await page.click('#tabs [data-tab="market"]');
+  await page.hover('#tab-body [data-tip^="price:"] >> nth=0');
+  if (!/Domestic supply/.test((await page.textContent('#tip')) || '')) errors.push('Market price hover breakdown did not show supply/demand');
+  await page.click('#tabs [data-tab="pops"]');
+  await page.hover('#tab-body [data-tip^="pop:"] >> nth=0');
+  if (!/Basic needs/.test((await page.textContent('#tip')) || '')) errors.push('Pop needs hover breakdown did not show basic needs');
   await page.click('#tabs [data-tab="trade"]');
   if (!(await page.$('#tab-body table.list'))) errors.push('The Trade screen should list our trade by good');
   { const tt = await page.$eval('#tab-body', el => el.textContent);

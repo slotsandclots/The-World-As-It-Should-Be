@@ -171,9 +171,9 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Time.** The calendar runs day by day at five speeds (Space starts and pauses). Markets, trade, payments, money and the banks move every week, on the 1st, 8th, 15th and 22nd: prices, reserves, exchange rates and interest rates change during the month, and a bank run or an attack on the currency breaks in the week it happens. Production, wages and incomes, the budget and politics move once a month. "Next month" runs a whole month at once.
 
-**Seeing why.** Hover approval, stability, unrest, political capital or the treasury for a breakdown of what drives it. The Ledger tab charts your nation over time, compares you with your rivals, and tracks world market prices.
+**Seeing why & the outliner.** Hover approval, stability, unrest, support, political capital, the treasury, faction loyalty, real GDP growth, any market good's price, or any social class's living standard for a live breakdown of what drives it. A collapsible **Outliner** panel on the map keeps active wars, bills and promises, upcoming elections, stirring movements, plotting generals, construction projects and research one click away. The Ledger tab charts your nation over time, compares you with your rivals, and tracks world market prices.
 
-**Shares at a glance.** Donut charts show who holds power (interest groups by clout, seats in parliament), where the money comes from and goes, who holds the debt, what the economy makes, who your people are and who you trade with. Hover a slice for its exact figure, click it for what is behind it.
+**Shares at a glance.** Donut charts show who holds power (interest groups by clout, seats in parliament), where the money comes from and goes (including spending grouped by interest group's cause), who holds the debt, what the economy makes, who your people are and who you trade with. Hover a slice for its exact figure, click it for what is behind it.
 
 **Economic pain lands on someone.** Inflation that outruns the interest on savings turns the owners and the middle classes against you, while firms in debt quietly gain; wages that lag behind prices anger the workers; falling prices make firms' debts weigh more; a falling currency makes imports dearer for workers and helps exporters (a rising one undercuts them); a wave of defaults ruins owners. Each interest group in the Politics tab lists what the economy is doing to it and by how much, the news says when a group turns against the government over it, and AI nations' groups feel the same. The pain shapes what they ask for: savers watching inflation eat their savings come to demand sound money (an independent central bank or gold), and owners whose debts grow heavier as prices fall under gold come to demand leaving it.
 
@@ -211,7 +211,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/payments.js` | Balance of payments: reserves, foreign lending and debt, exchange rates, import rationing |
 | `js/credit.js` | Private credit, confidence, defaults and bankruptcies, banking crises |
 | `js/dilemmas.js` | Crises as political choices: when the banks fail, bail them out, nationalize them or let them fail (the player in a dialog, AI governments by their politics); when speculators attack a gold parity, defend it or leave gold; when lenders refuse credit, cut, print or default; when foreign currency runs out, ration, protect or stop paying abroad; and what actually happened after each choice |
-| `js/pies.js` | The shares behind the donut charts (clout, seats, revenue, spending, debt holders, output by sector, classes, trade partners), read-only and tested to add up |
+| `js/pies.js` | The shares behind the donut charts (clout, seats, revenue, spending, spending by cause, debt holders, output by sector, classes, trade partners), read-only and tested to add up |
 | `js/pain.js` | Economic pain by cause (inflation and savings, wages behind prices, deflation and debts, the currency, a credit bust), laid on the interest groups whose people carry it |
 | `js/ui-charts.js` | The donut chart: slices, legend, hover figures and click-through |
 | `js/peoples.js` | Cultures, faiths, assimilation, grievance, migration, nationalist claims |
@@ -224,6 +224,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/econvisuals.js` | Read-only Business Cycle & Money Flow SVG diagram, Class Living Standard bullet chart, demographic/culture/faith bars, and Province Economy mini-panel |
 | `js/ideas.js` | Universities, kinship and unification, ideas spreading between nations |
 | `js/alerts.js` | Alert bar: coup and revolution risk, alerts by category |
+| `js/outliner.js` | Read-only Outliner HUD sections and hover breakdown calculators (faction loyalty, growth, prices, pop needs) |
 | `js/arena.js` | Crises for AI nations, regional elections, referendums, press barons |
 | `js/sim.js` | The simulation's schedule (which systems run weekly, monthly, yearly), politics, elections, regime change, war, peace, diplomacy, actions, save/load |
 | `js/characters.js` | Leaders, cabinets, generals, opposition, heirs; loyalty and succession |

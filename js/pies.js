@@ -114,4 +114,21 @@ function pieGoodTrade(game, c, gi, side) {
     side === 'buy' ? gp.buyTotal : gp.sellTotal);
 }
 
-const PIES = { clout: pieClout, seats: pieSeats, revenue: pieRevenue, spending: pieSpending, debt: pieDebt, output: pieOutput, pops: piePops, jobs: pieJobs, trade: pieTrade };
+// Spending grouped by which interest group's cause each line serves (same budget basis as pieSpending).
+function pieSpendingByCause(game, c) {
+  if (!c.budget) return null;
+  const B = projectBudget(c);
+  const gN = c.gdpNom || c.gdp, p = c.policy, pay = B.payFrac != null ? B.payFrac : 1;
+  const line = pctGdp => annualize(perYear(gN * pctGdp / 100) * pay);
+  const rows = [
+    { key: 'military', label: 'Military', value: line(p.military || 0), detail: `Military spending (${(p.military || 0).toFixed(1)}% of GDP). Directly lifts the military's loyalty.` },
+    { key: 'workers', label: 'Workers & poor', value: line((p.welfare || 0) + (p.health || 0)) + annualize(B.ui || 0), detail: `Welfare (${(p.welfare || 0).toFixed(1)}%), healthcare (${(p.health || 0).toFixed(1)}%) and unemployment benefits. Supports workers and lower-class living standards.` },
+    { key: 'business', label: 'Business & industry', value: line((p.infrastructure || 0) + (p.investment || 0)), detail: `Infrastructure (${(p.infrastructure || 0).toFixed(1)}%) and state investment (${(p.investment || 0).toFixed(1)}%). Boosts productivity and construction.` },
+    { key: 'intelligentsia', label: 'Intelligentsia', value: line(p.education || 0), detail: `Education (${(p.education || 0).toFixed(1)}% of GDP). Lifts literacy, research and the intelligentsia.` },
+    { key: 'state', label: 'State & policing', value: line((p.police || 0) + ADMIN_COST), detail: `Administration (${ADMIN_COST}%) and police (${(p.police || 0).toFixed(1)}%). Keeps order; heavy policing alienates workers and intellectuals.` },
+    { key: 'bondholders', label: 'Bondholders', value: annualize(B.interest || 0), detail: 'Interest paid to domestic savers, banks and foreign lenders holding state debt.' },
+  ];
+  return pieOf('Spending by cause', 'money', rows, annualize((B.spend || 0) + (B.interest || 0)));
+}
+
+const PIES = { clout: pieClout, seats: pieSeats, revenue: pieRevenue, spending: pieSpending, cause: pieSpendingByCause, debt: pieDebt, output: pieOutput, pops: piePops, jobs: pieJobs, trade: pieTrade };
