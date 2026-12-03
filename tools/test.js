@@ -1936,6 +1936,32 @@ test('domestic actions cost no political capital and act through real things: mo
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('AI governments purge disloyal officers and run anti-corruption drives, by their situation and politics', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-domestic', { size: 'small', countries: 8 });
+    for (let i = 0; i < 6; i++) tick(g);
+    const c = g.countries.find(x => x.alive);
+    for (const p of POST_KEYS) if (!c.cabinet[p]) aiAppoint(g, c, p);
+    // An autocrat with a general sinking toward a coup purges him within a few years.
+    c.gov = 'absMonarchy'; c.ideo.auth = 0.6; c.leader.traits = ['paranoid']; c.leader.goal = 'order';
+    let purged = false;
+    for (let i = 0; i < 60 && !purged; i++) { const bad = c.generals[0]; bad.loyalty = 15; aiDomestic(g, c); purged = !c.generals.includes(bad); }
+    // A democracy never purges; a clean state runs no drive.
+    const d = g.countries.find(x => x.alive && x !== c); d.gov = 'democracy'; d.corruption = 10;
+    let none = true;
+    for (let i = 0; i < 60; i++) { d.generals[0].loyalty = 15; d.acted = {}; const before = g.log.length; aiDomestic(g, d); if (g.log.length > before) none = false; }
+    // A corrupt state with an honest leader and a skimming minister runs a drive.
+    c.corruption = 60; c.leader.traits = ['honest']; c.acted = {}; for (const x of c.generals) x.loyalty = 80;
+    const m = c.cabinet[POST_KEYS[0]]; m.wealth = 0.2; let drive = false;
+    for (let i = 0; i < 120 && !drive; i++) { m.wealth = 0.2; aiDomestic(g, c); drive = c.cabinet[POST_KEYS[0]] !== m; }
+    return { purged, none, drive, bad: __sane(g) };
+  })()`);
+  assert(r.purged, 'an autocrat purges a general sinking toward a coup');
+  assert(r.none, 'a clean democracy neither purges nor runs a drive');
+  assert(r.drive, 'an honest leader of a corrupt state runs a drive and catches the skimming minister');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('a run on the currency is a political choice: defend the parity or leave gold', () => {
   const r = run(`(() => {
     const g = createGame('currency-run', { size: 'small', countries: 8 }); setPlayer(g, 0);
