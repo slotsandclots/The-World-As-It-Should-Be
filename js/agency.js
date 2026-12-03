@@ -277,11 +277,13 @@ function tickAgency(game, c) {
 
   // Riches: money really leaves the treasury, in proportion to the post and to how
   // corrupt the state already is. It ends up in the character's pocket.
+  // The finance minister's audits stop part of it, except their own (cabinetFx, characters.js).
+  const fin = c.cabinet ? c.cabinet.finance : null, audit = c.cabinet && typeof cabinetFx === 'function' ? cabinetFx(c).audit : 0;
   for (const ch of court) {
     if (ch.goal !== 'wealth') continue;
     const inPower = ch === L || ch.role === 'minister' || ch.role === 'general';
     if (!inPower) continue;
-    const rate = (ch === L ? 0.0012 : ch.post === 'finance' ? 0.0008 : 0.0004) * clamp(c.corruption / 40, 0.2, 2);
+    const rate = (ch === L ? 0.0012 : ch.post === 'finance' ? 0.0008 : 0.0004) * clamp(c.corruption / 40, 0.2, 2) * (ch === fin ? 1 : clamp(1 - audit, 0.3, 1.7));
     const take = rate * (c.gdpNom || c.gdp) / 4;
     c.treasury -= take;
     ch.wealth = (ch.wealth || 0) + take;

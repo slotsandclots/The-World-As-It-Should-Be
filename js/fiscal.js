@@ -265,10 +265,9 @@ function playerDefault(game) {
   const D = ensureDebt(c);
   if (debtTotal(D) - D.arrears <= 0) return { ok: false, msg: 'We owe nothing to default on.' };
   const w = defaultOnDebt(game, c);
-  return { ok: true, msg: `We default. ${fmtDebt(w)} of debt is written off. Bondholders are furious, and lenders will not trust us for years.` };
+  return { ok: true, msg: `We default. ${fmtMoney(w)} of debt is written off. Bondholders are furious, and lenders will not trust us for years.` };
 }
 
-function fmtDebt(x) { return typeof fmtMoney === 'function' ? fmtMoney(x) : x.toFixed(2) + 'B'; }
 
 // AI: in a debt crisis, governments cut, and the deeply indebted may default.
 function aiDebt(game, c) {

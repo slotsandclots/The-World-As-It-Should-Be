@@ -6,6 +6,7 @@
 const ALERT_CATS = {
   politics: { name: 'Politics', icon: 'politics', tab: 'politics' },
   economy: { name: 'Economy', icon: 'coin', tab: 'economy' },
+  trade: { name: 'Shortages', icon: 'market', tab: 'trade' },
   society: { name: 'Society', icon: 'pops', tab: 'pops' },
   war: { name: 'War', icon: 'military', tab: 'military' },
   decisions: { name: 'Decisions', icon: 'star', tab: 'politics' },
@@ -42,7 +43,7 @@ function revolutionRisk(game, c) {
 
 function gatherAlerts(game, c) {
   const A = [];
-  const add = (cat, level, text) => A.push({ cat, level, text });
+  const add = (cat, level, text, extra) => A.push(Object.assign({ cat, level, text }, extra || {}));
   const E = c.econ || {};
   // Politics
   if (c.stability < 40) add('politics', c.stability < CRISIS_LEVEL ? 'bad' : 'warn', `Stability ${Math.round(c.stability)}${c.stability < CRISIS_LEVEL ? ': the regime can fall at any moment' : ''}`);
@@ -74,6 +75,12 @@ function gatherAlerts(game, c) {
   if (E.dsr > 0.4) add('economy', 'warn', `Firms' debts outrun profits (${Math.round(E.dsr * 100)}%): bankruptcies ahead`);
   if ((E.unemployment || 0) > 0.06) add('economy', 'warn', `Unemployment ${Math.round(E.unemployment * 100)}%`);
   if (E.conf != null && E.conf < 0.75) add('economy', 'warn', `Business confidence ${Math.round(E.conf * 100)}`);
+  // Shortages of the staples, each with its main cause (tradeview.js), worst first. Most other goods run short
+  // much of the time (the Trade tab lists them all); bread and clothing short means the poor go without.
+  if (typeof shortGoods === 'function' && E.D) for (const s of shortGoods(game, c).filter(x => x.met < ALERT_SHORT && ALERT_STAPLES.includes(GOOD_KEYS[x.gi]))) {
+    const cause = s.causes[0] ? s.causes[0].text.replace(/\.$/, '') : '';
+    add('trade', s.met < 0.6 ? 'bad' : 'warn', `${GOODS[GOOD_KEYS[s.gi]].name}: only ${Math.round(s.met * 100)}% of demand met${cause ? `. ${cause}` : ''}`, { gi: s.gi });
+  }
   // Society
   if ((c._grievance || 0) > 0.08) add('society', 'warn', `Minority grievance ${Math.round(c._grievance * 100)}`);
   { const hv = game.world.provinces.filter(p => p.owner === c.id && p.harvest); if (hv.length) { const worst = hv.reduce((a, b) => b.harvest.loss > a.harvest.loss ? b : a); add('society', 'warn', `Bad harvest in ${hv.length} province${hv.length > 1 ? 's' : ''} (worst: ${worst.name}, ${Math.round(worst.harvest.loss * 100)}% lost) for ${Math.max(1, Math.round(worst.harvest.months))} more months`); } }
@@ -92,6 +99,13 @@ function gatherAlerts(game, c) {
   const dem = typeof demagogueOf === 'function' ? demagogueOf(c) : null;
   if (dem && dem !== c.leader) add('politics', 'bad', `Demagogue ${dem.name} leads the nationalists (${Math.round(c.movements.nationalist.support)}% support)`);
   if (c.treaty && c.treaty.until > game.month && !c.treaty.broken && c.policy.military > c.treaty.milCap) add('war', 'bad', `Military spending breaks the treaty limit (${c.treaty.milCap}% of GDP)`);
+  // Subjects that want out, and whether they could win (empire.js).
+  if (typeof subjectsOf === 'function') for (const s of subjectsOf(game, c.id)) {
+    if (s.liberty <= 60) continue;
+    const odds = independenceOdds(game, s), x = odds.mine / Math.max(1e-6, strength(c));
+    const could = odds.mine > odds.need;
+    add('war', s.liberty > 72 && could ? 'bad' : 'warn', `${s.name} wants independence (${Math.round(s.liberty)})${could ? `: with its friends it has ${x >= 1 ? x.toFixed(1) + '×' : Math.round(x * 100) + '% of'} our strength, enough to fight for it` : ''}`);
+  }
   if ((c.infamy || 0) > INFAMY.coalitionAt * 0.8) add('war', 'warn', `Infamy ${Math.round(c.infamy)}: neighbors may unite against us`);
   // Decisions waiting
   const vacant = POST_KEYS.filter(p => !c.cabinet[p]);
@@ -104,6 +118,11 @@ function gatherAlerts(game, c) {
   return A;
 }
 
+// A staple's shortage makes the alert bar when less than this share of demand is met (the Trade tab lists every
+// good under 95%). Measured on 3 worlds × 20 years: grain was never under 85% and clothes 15% of the time, while
+// most other goods were under it half the time or more (arms 80%, steel 82%), so only the staples are alerts.
+const ALERT_SHORT = 0.85, ALERT_STAPLES = ['grain', 'clothes'];
+
 function alertBarHtml(game, c) {
   const coup = coupRisk(game, c), rev = revolutionRisk(game, c);
   const A = gatherAlerts(game, c);
@@ -113,7 +132,9 @@ function alertBarHtml(game, c) {
     const list = A.filter(a => a.cat === k);
     if (!list.length) continue;
     const bad = list.some(a => a.level === 'bad');
-    h += `<button class="alert-chip ${bad ? 'bad' : 'warn'}" data-tip="alert:${k}" data-alert-tab="${ALERT_CATS[k].tab}">${icon(ALERT_CATS[k].icon, 13)}<span>${ALERT_CATS[k].name}</span><b>${list.length}</b></button>`;
+    // The shortages chip opens the Trade tab on the worst good: who sells it to us and who leans on us for it.
+    const good = k === 'trade' && list[0].gi != null ? ` data-alert-good="${list[0].gi}"` : '';
+    h += `<button class="alert-chip ${bad ? 'bad' : 'warn'}" data-tip="alert:${k}" data-alert-tab="${ALERT_CATS[k].tab}"${good}>${icon(ALERT_CATS[k].icon, 13)}<span>${ALERT_CATS[k].name}</span><b>${list.length}</b></button>`;
   }
   return h;
 }
@@ -135,5 +156,5 @@ function alertTipHtml(game, c, key) {
       `<div class="tt-note">Below stability ${CRISIS_LEVEL}, or with unrest above 55, the regime can fall at any time. A movement with ${UPRISING.support}% support and radicalism above ${UPRISING.radicalism} first takes to the streets; after that, for two years, it can seize power while stability is below ${UPRISING.stability}. Meet demands, pay the power base\'s price, or crack down.</div>`;
   }
   const list = gatherAlerts(game, c).filter(a => a.cat === key);
-  return title(ALERT_CATS[key] ? ALERT_CATS[key].name : key) + list.map(a => `<div class="tt-row"><span class="${a.level}">● ${esc(a.text)}</span></div>`).join('') + '<div class="tt-note">Click to open the relevant tab.</div>';
+  return title(ALERT_CATS[key] ? ALERT_CATS[key].name : key) + list.map(a => `<div class="tt-row"><span class="${a.level}">● ${esc(a.text)}</span></div>`).join('') + `<div class="tt-note">${key === 'trade' ? 'Click to open the Trade tab on the worst of them: every cause, who sells it to us, and who depends on us.' : 'Click to open the relevant tab.'}</div>`;
 }

@@ -12,6 +12,7 @@
     "report": "node tools/balance-report.js --compare tools/baseline.json",
     "prudence": "node tools/prudence.js",
     "events-audit": "node tools/events-audit.js",
+    "invariants": "node tools/invariants.js",
     "debug:nightly": "node tools/nightly-debug.js"
   },
   "devDependencies": {
