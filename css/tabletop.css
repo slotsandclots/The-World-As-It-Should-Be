@@ -1,0 +1,732 @@
+/* The World As It Should Be — Warm Walnut & Linen Tabletop Theme.
+ * A homely, cozy tabletop aesthetic: hand-rubbed walnut desk rails, woven oatmeal linen
+ * panels, ivory vellum index cards, sepia ink, and tactile warm brass/wood accents.
+ * Designed to harmonize cleanly with the parchment atlas and 3D relief map.
+ */
+
+:root {
+  --bg: #d8cbb3;
+  --panel: #ece2cd;
+  --panel2: #f8f2e4;
+  --panel3: #e3d6bc;
+  --wood: #3e2d1f;
+  --wood-hi: #533d2a;
+  --wood-lo: #2a1d13;
+  --line: #c7b493;
+  --line-soft: #dcd0b7;
+  --border: #c7b493;
+  --border-hi: #a38a62;
+  --text: #2a2016;
+  --muted: #665643;
+  --gold: #8c5e17;
+  --gold-hi: #59380a;
+  --gold-lo: #b89a67;
+  --accent: var(--gold);
+  --accent2: #2b5b84;
+  --good: #25683d;
+  --bad: #a62c22;
+  --warn: #9a5a0c;
+  --radius: 7px;
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .24 0 0 0 0 .12 0 0 0 .045 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+  color-scheme: light;
+}
+
+html, body {
+  background: var(--bg);
+  color: var(--text);
+}
+
+::selection { background: rgba(168, 122, 48, 0.28); }
+
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-track { background: #e3d7be; }
+::-webkit-scrollbar-thumb { background: #bfa984; border: 2px solid #e3d7be; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: #9c8259; }
+#tab-body::-webkit-scrollbar,
+.modal::-webkit-scrollbar { width: 8px; height: 8px; }
+#tab-body::-webkit-scrollbar-track,
+.modal::-webkit-scrollbar-track { background: #e4d8bf; }
+#tab-body::-webkit-scrollbar-thumb,
+.modal::-webkit-scrollbar-thumb { background: #bfa882; border-radius: 5px; border: 1px solid #e4d8bf; }
+#tab-body::-webkit-scrollbar-thumb:hover,
+.modal::-webkit-scrollbar-thumb:hover { background: #9b8056; }
+
+/* ---------- Tactile cardstock buttons & writing-paper inputs */
+button {
+  color: var(--text);
+  background: linear-gradient(#fbf6e9, #ece0c8);
+  border: 1px solid #bda884;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 1px 2px rgba(48, 32, 16, 0.14);
+}
+button:hover:not(:disabled) {
+  border-color: #8c5e17;
+  background: linear-gradient(#fffaf0, #f3e7ce);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 5px rgba(56, 36, 16, 0.16);
+}
+button:disabled { opacity: 0.46; }
+
+button.primary {
+  background: linear-gradient(#c78d34, #9c6619);
+  border-color: #7d5010;
+  color: #fffbf2;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 200, 0.45), 0 2px 5px rgba(52, 32, 10, 0.28);
+  text-shadow: 0 1px 1px rgba(48, 28, 6, 0.45);
+}
+button.primary:hover:not(:disabled) {
+  background: linear-gradient(#d49a3f, #ab7220);
+  border-color: #6b430b;
+  color: #ffffff;
+}
+
+button.danger {
+  background: linear-gradient(#b84235, #912c22);
+  border-color: #732018;
+  color: #fff7f5;
+  text-shadow: 0 1px 1px rgba(56, 12, 8, 0.45);
+}
+button.danger:hover:not(:disabled) {
+  border-color: #5e1710;
+  background: linear-gradient(#c94d3f, #a13429);
+}
+
+button.gold {
+  background: linear-gradient(#f1e1ba, #dec792);
+  border-color: #a8843f;
+  color: #422b09;
+  font-weight: 600;
+}
+button.gold:hover:not(:disabled) {
+  background: linear-gradient(#f7ead0, #e6d19f);
+  border-color: #876524;
+}
+
+button.active {
+  background: linear-gradient(#5a4027, #422d1a);
+  border-color: #2e1f11;
+  color: #fdf4e0;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+input, select {
+  color: var(--text);
+  background: #fdfaf3;
+  border: 1px solid #bda884;
+  box-shadow: inset 0 1px 2px rgba(64, 44, 20, 0.08);
+}
+input:focus, select:focus {
+  border-color: #8c5e17;
+  box-shadow: 0 0 0 2px rgba(140, 94, 23, 0.18);
+}
+input[type=range] { accent-color: #8c5e17; box-shadow: none; }
+
+h3 { color: #54360d; }
+h4 { color: #7a5216; }
+h4::after { background: linear-gradient(90deg, rgba(140, 94, 23, 0.4), transparent); }
+
+/* ---------- Warm hand-rubbed walnut desk rail (top bar) */
+#topbar {
+  background: var(--grain), linear-gradient(180deg, #4b3625, #342418);
+  border-bottom: 1px solid #22160d;
+  box-shadow: inset 0 1px 0 rgba(255, 224, 178, 0.14), inset 0 -1px 0 rgba(206, 168, 102, 0.35), 0 3px 12px rgba(30, 18, 8, 0.34);
+  color: #f7eedb;
+}
+#topbar::after {
+  background: linear-gradient(90deg, transparent, rgba(214, 174, 104, 0.42) 20%, rgba(214, 174, 104, 0.42) 80%, transparent);
+}
+#topbar .brand { color: #e6c278; }
+#topbar .brand span { color: #fbf2dd; }
+#topbar .brand span i { color: #dfbc72; }
+#topbar .brand-mark { filter: drop-shadow(0 1px 2px rgba(18, 10, 4, 0.55)); }
+
+#topbar .tb-nation { border-left-color: rgba(214, 176, 118, 0.28); }
+#topbar .tb-name b { color: #fcf4e3; text-shadow: 0 1px 2px rgba(18, 10, 4, 0.45); }
+#topbar .tb-choose { color: #f6ead2; }
+#topbar .muted { color: #d7c5a6; }
+
+#topbar .medal:hover { background: rgba(255, 235, 198, 0.1); }
+#topbar .medal-ico {
+  color: #f2d38a;
+  background: radial-gradient(circle at 35% 30%, #6f5238, #3b2a1c 72%);
+  border-color: #b48f50;
+  box-shadow: inset 0 0 0 2px #261a10, 0 1px 3px rgba(14, 8, 2, 0.55);
+}
+#topbar .medal-txt b { color: #fcf4e3; }
+#topbar .medal-txt small { color: #d5c2a2; }
+#topbar .medal.neg b { color: #ffaaa0; }
+#topbar .medal .good { color: #9de0a8; }
+#topbar .medal .bad { color: #ffaaa0; }
+#topbar .medal .warn { color: #f7ca72; }
+#topbar .medal.war .medal-ico {
+  color: #ffc2b6;
+  border-color: #b65346;
+  background: radial-gradient(circle at 35% 30%, #7d322a, #3b1713 70%);
+}
+#topbar .medal.war b { color: #ffc2b6; }
+
+#topbar .tb-date {
+  color: #fae8be;
+  border-color: #9e7e46;
+  background: linear-gradient(#271b11, #342518);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 226, 176, 0.12);
+}
+
+#topbar button:not(.primary):not(.danger) {
+  color: #f6ecd7;
+  background: linear-gradient(#5c432e, #443120);
+  border-color: #7c5e3f;
+  box-shadow: inset 0 1px 0 rgba(255, 232, 192, 0.16), 0 1px 2px rgba(16, 10, 4, 0.4);
+}
+#topbar button:not(.primary):not(.danger):hover:not(:disabled) {
+  background: linear-gradient(#6c5038, #503a27);
+  border-color: #cfa962;
+  color: #fffaf0;
+}
+#topbar .speed button.active {
+  color: #261808;
+  background: linear-gradient(#ecd08e, #c69a47);
+  border-color: #f5dfaa;
+  font-weight: 700;
+}
+#topbar .chip {
+  background: #332418;
+  border-color: #7b5d3e;
+  color: #f6ecd7;
+}
+
+/* ---------- Warm parchment alert ribbon */
+#alertbar {
+  background: linear-gradient(#f3e7ce, #e7d8b9);
+  border-bottom: 1px solid #bba681;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 244, 0.7), 0 2px 6px rgba(42, 28, 12, 0.12);
+}
+.alert-chip {
+  background: linear-gradient(#fbf2db, #efe0bd);
+  border: 1px solid #bc9248;
+  color: #543709;
+  box-shadow: 0 1px 2px rgba(48, 32, 12, 0.08);
+}
+.alert-chip.bad {
+  background: linear-gradient(#fae2dc, #f1cfc7);
+  border-color: #be6056;
+  color: #691b14;
+}
+.alert-meter {
+  background: #d7c7a7;
+  box-shadow: inset 0 1px 2px rgba(44, 28, 12, 0.25);
+}
+
+/* ---------- Hand-rubbed walnut plank war table & physical parchment map frame */
+#map-wrap {
+  background-color: #24150b;
+  background-image:
+    radial-gradient(ellipse 72% 68% at 34% 28%, rgba(255, 208, 134, 0.16), rgba(14, 7, 3, 0.56) 86%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='120'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.014 0.22' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.24 0 0 0 0 0.13 0 0 0 0 0.06 0 0 0 0.32 0'/%3E%3C/filter%3E%3Crect width='320' height='120' filter='url(%23w)'/%3E%3C/svg%3E"),
+    repeating-linear-gradient(
+      180deg,
+      rgba(16, 8, 3, 0.72) 0px,
+      rgba(16, 8, 3, 0.72) 2px,
+      rgba(255, 212, 152, 0.07) 2px,
+      rgba(255, 212, 152, 0.07) 4px,
+      transparent 4px,
+      transparent 94px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      #3b2415 0px,
+      #341f12 94px,
+      #2e1b10 94px,
+      #392214 188px,
+      #422918 188px,
+      #331e11 282px
+    );
+}
+#map-wrap::after {
+  box-shadow: inset 0 0 54px rgba(14, 7, 2, 0.52), inset 0 0 0 2px rgba(42, 26, 13, 0.88);
+}
+
+#map-inner {
+  padding: 28px 36px;
+}
+
+/* 2D flat map styled as a physical parchment map sheet resting on the walnut tabletop
+ * (uses box-shadow rather than borders/padding so canvas bounding-box picking stays exact). */
+#map {
+  border-radius: 1px;
+  box-shadow:
+    0 0 0 1.5px #3d2a18,
+    0 0 0 5px #ede3ca,
+    0 0 0 7px #422d19,
+    0 0 0 10px #dfd0b0,
+    0 0 0 11.5px #5e4427,
+    0 0 0 14px #c7b48e,
+    0 0 0 15.5px #2e1e10,
+    0 18px 46px rgba(10, 5, 2, 0.72),
+    0 5px 14px rgba(10, 5, 2, 0.52);
+}
+
+#map-zoom button {
+  background: linear-gradient(#fbf5e6f5, #eadcc0f5);
+  border-color: #8c6f47;
+  color: #3d2812;
+  box-shadow: 0 3px 10px rgba(18, 10, 4, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+#map-zoom button:hover:not(:disabled) {
+  background: linear-gradient(#fffbf2, #f5ead2);
+  border-color: #b4822e;
+  color: #241608;
+}
+
+#map-modes {
+  gap: 2px;
+}
+#map-modes button {
+  background: linear-gradient(#f9f1dff2, #e7d8b9f2);
+  border: 1px solid #8f724a;
+  border-radius: 3px !important;
+  color: #422e18;
+  font-weight: 600;
+  padding: 4px 6px;
+  box-shadow: 0 2px 7px rgba(18, 10, 4, 0.38), inset 0 1px 0 rgba(255, 252, 244, 0.75);
+}
+#map-modes button:hover:not(:disabled) {
+  background: linear-gradient(#fffbf0, #f4e8ce);
+  color: #241608;
+  border-color: #b4822e;
+}
+#map-modes button.active {
+  background: linear-gradient(#5c3e1e, #3d2712);
+  color: #fdf4df;
+  border-color: #c29950;
+  box-shadow: inset 0 1px 0 rgba(255, 226, 174, 0.3), 0 2px 8px rgba(18, 10, 4, 0.48);
+}
+
+#map-legend,
+#map-tooltip,
+#campaign-box,
+#tip,
+#outliner {
+  background: var(--grain), linear-gradient(#fcf7ecfa, #efe4ccfa);
+  border: 1px solid #967b54;
+  color: var(--text);
+  box-shadow: 0 8px 26px rgba(18, 10, 4, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+#map-tooltip b:first-child,
+#tip .tt-title,
+#campaign-box .cb-title {
+  color: #54360d;
+}
+#campaign-box {
+  box-shadow: 0 0 0 3px rgba(58, 40, 22, 0.32), 0 10px 28px rgba(18, 10, 4, 0.45);
+}
+#campaign-box .cb-head { color: #865917; }
+#tip .tt-sum { border-top-color: #c7b493; }
+
+#choose-banner {
+  background: linear-gradient(#fcf1d5fa, #ecd7a4fa);
+  border: 1px solid #966f30;
+  color: #36230d;
+  box-shadow: 0 6px 22px rgba(18, 10, 4, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+/* Outliner (PR #86 harmonization) */
+#outliner .ol-head {
+  background: linear-gradient(#4c3725, #38271a);
+  border-bottom: 1px solid #2b1d12;
+}
+#outliner .ol-title { color: #f8ebd0; }
+#outliner .ol-badge {
+  background: rgba(232, 198, 128, 0.22);
+  border-color: #c29d58;
+  color: #fae8be;
+}
+#outliner .ol-toggle { color: #dcc9a8; }
+#outliner .ol-sec { border-bottom-color: #dacdb4; }
+#outliner .ol-sec-head { color: #7a5216; }
+#outliner .ol-sec-head:hover { background: rgba(140, 94, 23, 0.08); }
+#outliner .ol-item { color: var(--text); }
+#outliner .ol-item:hover { background: rgba(140, 94, 23, 0.12); color: #4c3009; }
+
+/* Interactive gradient legends (PR #88 harmonization) */
+.lg-grad {
+  border-color: rgba(74, 52, 26, 0.35);
+  box-shadow: inset 0 1px 2px rgba(40, 26, 10, 0.22);
+}
+.lg-marker {
+  background: #2a1d10;
+  border-color: #fffaf0;
+}
+.lg-hover { color: #54360d; font-weight: 600; }
+
+/* ---------- Side folio panel: warm linen binder resting on the walnut desk */
+#panel {
+  background: var(--grain), linear-gradient(90deg, #dfd2b8, #ece2cd 14px);
+  border-left: 3px solid #3f2b1a;
+  box-shadow: inset 1px 0 0 rgba(255, 250, 240, 0.55), -10px 0 26px rgba(14, 7, 2, 0.42);
+}
+
+#tabs {
+  background: linear-gradient(180deg, #473423, #352518);
+  border-bottom: 2px solid #7d6242;
+  box-shadow: inset 0 1px 0 rgba(255, 224, 178, 0.12);
+  padding: 5px 6px;
+  gap: 3px;
+}
+#tabs button {
+  color: #dccaa9;
+  border-radius: 5px;
+  padding: 5px 2px;
+  font-weight: 500;
+}
+#tabs button:hover:not(:disabled) {
+  background: rgba(255, 239, 208, 0.14);
+  color: #fff7e6;
+}
+#tabs button.active {
+  color: #3a240d;
+  font-weight: 700;
+  background: linear-gradient(#fcf6e9, #eee3cb);
+  box-shadow: 0 1px 4px rgba(20, 12, 4, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+#tabs button.active::after {
+  left: 24%;
+  right: 24%;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: #a46f1f;
+  box-shadow: none;
+}
+#tabs button.active .ico { filter: none; }
+
+/* ---------- Ivory vellum index cards */
+.card,
+#tab-body .card {
+  background: linear-gradient(180deg, #fbf7ee, #f3ead7);
+  border: 1px solid #cbb998;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), 0 2px 7px rgba(56, 38, 16, 0.09);
+}
+.card::before {
+  background: linear-gradient(90deg, transparent, rgba(168, 126, 56, 0.42), transparent);
+}
+.nation-head .formal,
+.leader-card .formal {
+  color: #4d300b;
+}
+
+.kv { border-bottom-color: rgba(124, 98, 62, 0.22); }
+.bar {
+  background: #ddd1b8;
+  border: 1px solid #c5b493;
+  box-shadow: inset 0 1px 2px rgba(48, 32, 14, 0.16);
+}
+.bar i {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 2px rgba(32, 18, 6, 0.16);
+}
+
+.alert { box-shadow: 0 2px 5px rgba(48, 32, 14, 0.08); }
+.alert.bad {
+  background: linear-gradient(#fae5df, #f3d5ce);
+  border-color: #c9756a;
+  color: #621b14;
+}
+.alert.warn {
+  background: linear-gradient(#fbf0d6, #f2e2bc);
+  border-color: #c49746;
+  color: #573707;
+}
+.alert.info {
+  background: linear-gradient(#e7f0f7, #d8e5f1);
+  border-color: #779bc0;
+  color: #1c3d5e;
+}
+
+.action .cost { color: #845712; font-weight: 600; }
+.action .why { color: var(--bad); }
+
+.seatbar { box-shadow: 0 1px 3px rgba(44, 28, 12, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.35); }
+.party-row .dot { box-shadow: 0 0 0 1px rgba(44, 28, 12, 0.38); }
+
+table.list th {
+  color: #6d4a14;
+  border-bottom-color: #bda47a;
+  font-weight: 600;
+}
+table.list td { border-bottom-color: #e0d4bc; }
+table.list tr.click:hover td,
+tr[data-tip]:hover { background: rgba(164, 120, 48, 0.11); }
+table.list tr.me td { background: rgba(164, 120, 48, 0.18); font-weight: 600; }
+
+.news li { border-bottom-color: #dfd3bb; }
+.news li.mine { background: linear-gradient(90deg, rgba(168, 122, 48, 0.14), transparent); }
+.news li.culture { border-left-color: #6b4fa8; }
+
+.fx {
+  background: #efe5cf;
+  border-color: #cbb896;
+  color: var(--text);
+}
+
+/* ---------- Readable inline statColor() & charts on cream paper */
+#tab-body span[style*="color:hsl("],
+#tab-body td[style*="color:hsl("],
+#tab-body b[style*="color:hsl("],
+#map-tooltip span[style*="color:hsl("],
+#map-tooltip b[style*="color:hsl("],
+.modal span[style*="color:hsl("],
+.modal td[style*="color:hsl("],
+.modal b[style*="color:hsl("] {
+  filter: brightness(0.72) saturate(1.22);
+  font-weight: 650;
+}
+
+.chart {
+  background: #f5edd9;
+  border: 1px solid #ded1b6;
+  border-radius: 5px;
+}
+.chart line { stroke: rgba(96, 72, 40, 0.18) !important; }
+.chart text { fill: #5e4d38; }
+.chart path[fill="none"],
+.spark polyline {
+  filter: brightness(0.78) saturate(1.25);
+}
+
+.compass {
+  background: #f5edd9;
+  border: 1px solid #d7c7a7;
+  border-radius: 6px;
+  padding: 4px;
+}
+.compass rect { opacity: 0.88; }
+.compass text { fill: #54412c !important; font-weight: 600; }
+
+/* Donut charts (ui-charts.js) */
+.pie-slice { stroke: #f7f1e3; }
+.pie-total { fill: #3c2912; }
+.pie-row:hover, .pie-row.on { background: #e8dcc4; }
+
+/* ---------- Characters, portraits, skills & tech */
+.portrait,
+.portrait-wrap {
+  box-shadow: 0 0 0 1px #9c7e4e, 0 0 0 3px #f6efe0, 0 3px 9px rgba(42, 26, 10, 0.25);
+}
+.portrait-wrap .portrait {
+  box-shadow: none;
+}
+.coa { filter: drop-shadow(0 2px 4px rgba(44, 28, 10, 0.32)); }
+.trait {
+  background: linear-gradient(#f2e7cf, #e6d7b8);
+  border-color: #bfa982;
+  color: #3d2c19;
+}
+.pips i {
+  background: #ddd0b6;
+  box-shadow: inset 0 1px 1px rgba(48, 32, 14, 0.22);
+}
+.pips i.on { background: linear-gradient(#4d79a8, #335c88); }
+.skill.hl span { color: #5c3a0b; }
+.skill.hl .pips i.on { background: linear-gradient(#c69138, #966519); }
+.pp.empty {
+  background: #efe5cf;
+  border-color: #bfa984;
+  color: #7d6a51;
+}
+.tech.cur {
+  background: linear-gradient(90deg, rgba(168, 122, 48, 0.16), transparent);
+  box-shadow: inset 3px 0 0 #9b6a1e;
+}
+
+#tab-body a, .modal a {
+  color: #7c4f0f;
+  border-bottom-color: rgba(124, 79, 15, 0.45);
+}
+#tab-body a:hover, .modal a:hover { color: #472a04; }
+
+/* ---------- Bound-folio modals & warm title screen */
+#modal-root .backdrop {
+  background: radial-gradient(ellipse at center, rgba(36, 24, 12, 0.42), rgba(22, 14, 6, 0.72));
+}
+.modal {
+  background: var(--grain), linear-gradient(180deg, #fcf7ec, #f0e4cb);
+  border: 1px solid #9e8155;
+  color: var(--text);
+  box-shadow: 0 0 0 4px #453120, 0 0 0 5px #b99962, 0 22px 60px rgba(24, 14, 6, 0.52);
+}
+.modal-head .kicker { color: #855814; text-shadow: none; }
+.modal-head h2 { color: #4c2f0a; text-shadow: none; }
+.modal-head h2:not(:empty)::after {
+  color: #9b6f26;
+  background: linear-gradient(90deg, transparent, rgba(155, 111, 38, 0.48) 30%, transparent 46%, transparent 54%, rgba(155, 111, 38, 0.48) 70%, transparent) center / 100% 1px no-repeat;
+}
+
+/* When an illustration banner sits behind the modal header, add a gentle warm-ink scrim for crisp contrast */
+.modal-art { border-bottom-color: #a98e62; }
+.modal-art + .modal-head {
+  margin-top: -50px;
+  padding-top: 12px;
+  background: linear-gradient(180deg, rgba(38, 25, 12, 0.08), rgba(251, 245, 232, 0.94) 55%, #f9f2e3);
+}
+.modal-art + .modal-head .kicker {
+  color: #5d3b0b;
+  text-shadow: 0 1px 2px rgba(255, 250, 240, 0.9);
+}
+.modal-art + .modal-head h2 {
+  color: #3a2308;
+  text-shadow: 0 1px 3px rgba(255, 250, 240, 0.95);
+}
+
+.opt::before { color: #9c6a1c; }
+.opt:hover:not(:disabled) {
+  background: linear-gradient(90deg, rgba(186, 138, 56, 0.2), #f8f1e0 65%);
+}
+.objective {
+  background: linear-gradient(#f8ebd0, #eedab2);
+  border-color: #b78d44;
+  color: #38240c;
+}
+
+/* Title screen */
+.backdrop.title-screen {
+  background: linear-gradient(90deg, rgba(34, 22, 10, 0) 28%, rgba(34, 22, 10, 0.32) 68%, rgba(34, 22, 10, 0.56)) !important;
+}
+.modal.title-card {
+  background: var(--grain), linear-gradient(180deg, #faf3e4, #ece0c6);
+  border-left: 3px solid #6b4e30;
+  box-shadow: -16px 0 48px rgba(28, 18, 8, 0.42), inset 1px 0 0 rgba(255, 252, 244, 0.75);
+}
+.setup-emblem {
+  color: #7c5115;
+  filter: drop-shadow(0 2px 5px rgba(92, 60, 18, 0.22));
+}
+.modal-body > p.setup-title {
+  color: #462b0b;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+.setup-title i { color: #8c5e17; }
+.modal-body > p.setup-tag { color: #5c4b37; }
+.setup-rule { background: linear-gradient(90deg, transparent, rgba(140, 94, 23, 0.55), transparent); }
+
+/* Toasts */
+.toast {
+  background: var(--grain), linear-gradient(#fcf7ecfa, #efe4ccfa);
+  border-color: #b69f78;
+  color: var(--text);
+  box-shadow: 0 8px 20px rgba(34, 22, 10, 0.24);
+}
+
+/* Broadsheet newspaper (newspaper.js) */
+.paper { color: #261c12; }
+.paper-mast { border-bottom-color: #8f7752; }
+.paper-title { color: #472b09; }
+.paper-story { border-left-color: #cab795; }
+
+/* ---------- Harmonization for PR #89 (Settings), PR #90 (Parliament), PR #92 (Econ Visuals) */
+.set-group {
+  background: #f6efe0;
+  border-color: #cbb896;
+}
+.set-group h4 { color: #5c3a0b; }
+.set-check + .set-check { border-top-color: #e0d3ba; }
+.set-scale button.active {
+  background: linear-gradient(#5a4027, #422d1a);
+  color: #fdf4e0;
+  border-color: #2e1f11;
+}
+.set-keys kbd {
+  background: #efe5cf;
+  border-color: #b59e78;
+  color: #4b300c;
+}
+.ss-exp {
+  background: #f5ecd9;
+  border-color: #bfa984;
+  color: #5c3a0b;
+}
+.ss-exp:hover { background: #fff9ec; border-color: #8c5e17; }
+
+.const-cell {
+  background: #f6efe0;
+  border-color: #ccb997;
+}
+.const-cell:hover { background: #fffaf0; border-color: #8c5e17; }
+.const-cell.drift {
+  border-color: #b88939;
+  background: linear-gradient(180deg, #faf0d7, #efe1be);
+}
+.const-cell.drift .cc-val { color: #5c3a0b; }
+
+.ep-badge { background: #efe4cc; border-color: #bfa984; color: #362514; }
+.ep-badge.good { background: #d8ecd9; border-color: #5b9968; color: #1b5029; }
+.ep-badge.warn { background: #f8e8c6; border-color: #c2923c; color: #613c08; }
+.ep-badge.bad { background: #f6d8d3; border-color: #c46b62; color: #6e1c15; }
+.ep-badge.info { background: #dce9f5; border-color: #6b93bc; color: #1a3e61; }
+
+.ep-kpi, .pe-bldg {
+  background: #f5edd9;
+  border-color: #d2c1a0;
+}
+.pe-b-bar, .sol-track, .mix-bar {
+  background: #dfd2b8;
+  border-color: #c4b291;
+}
+.sol-exp {
+  background: #3b2610;
+  box-shadow: 0 0 0 1px #fffaf0;
+}
+.mf-lbl { fill: #2f2316; }
+.mf-head { fill: #6b4610; }
+.hemi-num { fill: #4f310b; }
+.hemi-lbl { fill: #695742; }
+
+/* ---------- Accessibility overrides preserved cleanly on top of tabletop theme */
+body.cb {
+  --good: #006da8;
+  --warn: #9b6200;
+  --bad: #b83b00;
+}
+body.cb #topbar .medal .good { color: #7cd0ff; }
+body.cb #topbar .medal .warn { color: #ffcf66; }
+body.cb #topbar .medal .bad { color: #ff9c66; }
+
+body.hc {
+  --bg: #efeae0;
+  --panel: #f7f4ec;
+  --panel2: #ffffff;
+  --panel3: #e9e2d2;
+  --line: #5b4832;
+  --line-soft: #8d7960;
+  --border: #5b4832;
+  --border-hi: #2b1e10;
+  --text: #120d08;
+  --muted: #3c2f21;
+  --gold: #6e4500;
+  --gold-hi: #3b2200;
+  --good: #11572a;
+  --warn: #7d4700;
+  --bad: #8f160d;
+}
+body.hc .card,
+body.hc #tab-body .card,
+body.hc .modal {
+  background: #ffffff;
+  border: 2px solid #4a3723;
+}
+body.hc button {
+  border-width: 1.5px;
+  border-color: #4a3723;
+}
+body.hc button:focus-visible,
+body.hc select:focus-visible,
+body.hc input:focus-visible {
+  outline: 2.5px solid #2b1a07;
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  #panel {
+    border-left: none;
+    border-top: 2px solid #7d6242;
+  }
+}

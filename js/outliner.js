@@ -184,7 +184,9 @@ function factionLoyaltyParts(game, c, f) {
 
   if (f === 'military') {
     add('Base', 32);
-    add(`Military spending (${p.military.toFixed(1)}% GDP)`, p.military * 4.5);
+    const milBase = p.military * 4.5;
+    add(`Military spending (${p.military.toFixed(1)}% GDP)`, milBase);
+    add('Defense minister (army budget)', milBase * (Math.max(0, 1 + (CF.officers || 0)) - 1));
     if (g.base.military) add('Power base privilege', 10);
     if (atWar && c.warMomentum > 0) add('Winning the war', 8);
     if (atWar && c.warMomentum < 0) add('Losing the war', -10);
@@ -232,6 +234,10 @@ function factionLoyaltyParts(game, c, f) {
     add('Poverty of lower classes', -Math.max(0, 40 - (E.strataSol.lower || 40)) * 0.3);
   }
 
+  if (typeof economicPain === 'function') {
+    const pain = economicPain(c);
+    for (const xp of (pain.parts[f] || [])) add(xp.label, xp.v);
+  }
   const dem = interestDemand(c, f);
   const unmet = dem ? -Math.min(6, lawPreference(c, dem.cat, dem.opt, f) * 0.35) : 0;
   if (Math.abs(unmet) >= 0.0001) add(`Unmet demand (${LAW_CATS[dem.cat].opts[dem.opt].name})`, unmet);

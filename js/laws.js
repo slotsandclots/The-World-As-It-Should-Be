@@ -168,7 +168,10 @@ function constitutionLabel(c) {
 // How much each faction likes moving a category to an option (>0 likes).
 function lawPreference(c, cat, opt, f) {
   ensureLaws(c);
-  return (lawOpt(cat, opt).fx[f] || 0) - (lawOpt(cat, c.laws[cat]).fx[f] || 0);
+  let v = (lawOpt(cat, opt).fx[f] || 0) - (lawOpt(cat, c.laws[cat]).fx[f] || 0);
+  // Economic pain moves what a group wants from the money (pain.js): savers hurt by inflation want sound money.
+  if (cat === 'monetary' && typeof painPull === 'function' && opt !== c.laws[cat]) v += painPull(c, opt, f) - painPull(c, c.laws[cat], f);
+  return v;
 }
 
 // Interest-group clout, from the classes that make them up.
@@ -235,6 +238,8 @@ function proposeLaw(game, c, cat, opt) {
 
 function enactLaw(game, c, cat, opt) {
   const old = c.laws[cat];
+  // The player's law, with a picture of the nation before it took effect (dilemmas.js), for "what actually happened".
+  if (isPlayer(game, c) && typeof choiceSnapshot === 'function') c.lawChoice = { cat, opt, old, month: game.month, then: choiceSnapshot(game, c) };
   c.laws[cat] = opt;
   c.reform = null;
   // Interest groups react to the change itself, not just to the new law.
@@ -278,8 +283,6 @@ function tickLaws(game, c) {
   if (!isPlayer(game, c) && game.rng.chance(0.025)) aiLaw(game, c);
 }
 
-function pct0(v) { return Math.round(v * 100) + '%'; }
-
 // AI governments reform toward what their power base, or their public, wants.
 function aiLaw(game, c) {
   const g = GOVS[c.gov];
@@ -295,11 +298,6 @@ function aiLaw(game, c) {
   }
   if (best) proposeLaw(game, c, cat, best);
 }
-
-const LAW_ACTIONS = {
-  abandon: { name: 'Withdraw the bill' },
-  decree: { name: 'Force it through' },
-};
 
 // Forcing (governing without political capital, stage 3). A government can always force a bill
 // through: by decree where the regime rules by decree, by forcing the vote (whips, emergency
