@@ -1968,6 +1968,18 @@ test('AI governments purge disloyal officers and run anti-corruption drives, by 
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('a repressive AI government cracks down with the player\'s action: at its cost, once a year', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-crackdown', { size: 'small', countries: 8 });
+    for (let i = 0; i < 6; i++) tick(g);
+    const c = g.countries.find(x => x.alive); c.gov = 'junta'; c.monthsInRegime = 0;
+    const M = ensureMovements(c), keep = g.rng.chance; let n = 0;
+    for (let i = 0; i < 24; i++) { M.labor.support = 30; M.labor.radicalism = 80; g.rng.chance = () => true; const before = (c.acted && c.acted.crackdown); tickMovements(g, c); g.rng.chance = keep; if (c.acted && c.acted.crackdown !== before) n++; g.month++; }
+    return { n, acted: !!(c.acted && c.acted.crackdown != null) };
+  })()`);
+  assert(r.acted && r.n >= 1 && r.n <= 3, 'a junta facing a radical movement cracks down, but no more than once a year: ' + JSON.stringify(r));
+});
+
 test('a run on the currency is a political choice: defend the parity or leave gold', () => {
   const r = run(`(() => {
     const g = createGame('currency-run', { size: 'small', countries: 8 }); setPlayer(g, 0);
