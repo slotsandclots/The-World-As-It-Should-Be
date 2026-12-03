@@ -74,6 +74,16 @@ const { chromium } = require('playwright');
   if (!pw.err && !/Take-home income at once/.test(pw.text)) errors.push('Who gains, who loses did not show what each class takes home after the tax change: ' + pw.text.slice(0, 200));
   if (pw.err || !/Business/.test(pw.text) || !/heading for/.test(pw.text)) errors.push('Who gains, who loses did not show the tax change\'s stakes: ' + (pw.err || pw.text.slice(0, 160)));
   if (!pw.reset) errors.push('"Put the sliders back" did not restore the tax rate');
+  // A tariff change: dearer imports for each class against shelter for home producers.
+  const tw = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], el = document.querySelector('input[data-policy="tariff"]'), t0 = c.policy.tariff;
+    if (!el || el.disabled) return { skip: true };
+    el.value = String(Math.min(0.5, t0 + 0.1)); el.dispatchEvent(new Event('input', { bubbles: true }));
+    const text = (document.querySelector('#policy-winners') || {}).textContent || '';
+    const back = document.querySelector('[data-act="policyreset"]'); if (back) back.click();
+    return { text, expected: !!tariffWinners(g, c, Object.assign({}, c.policy), Object.assign({}, c.policy, { tariff: Math.min(0.5, t0 + 0.1) })) };
+  });
+  if (!tw.skip && tw.expected && !/The tariff up:/.test(tw.text)) errors.push('Who gains, who loses did not show what a tariff rise does to buyers and home producers: ' + tw.text.slice(0, 200));
   // What actually happened: a month after the sliders move, the Policy card says what has changed since.
   const since = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player], tax0 = c.policy.tax;
@@ -343,6 +353,8 @@ const { chromium } = require('playwright');
   await page.click('#tabs [data-tab="market"]');
   await page.click('#tabs [data-tab="trade"]');
   if (!(await page.$('#tab-body table.list'))) errors.push('The Trade screen should list our trade by good');
+  { const tt = await page.$eval('#tab-body', el => el.textContent);
+    if (!/What we can do about trade today/.test(tt) || !/Set tariffs \(Economy\)/.test(tt) || !/Coming:/.test(tt)) errors.push('The Trade tab should say what the player can do about trade today'); }
   // A good in the trading partners table opens its buyers and sellers as charts.
   const goodLink = await page.$('#tab-body [data-act="piegood"]');
   if (goodLink) { await goodLink.click(); if (!(await page.$('#tab-body .pie[data-pie^="good-"]'))) errors.push('Clicking a good should show who we buy it from and sell it to'); }
