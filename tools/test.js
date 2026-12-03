@@ -3140,6 +3140,26 @@ test('economic pain lands on specific groups, by cause', () => {
   assert(r.capped && r.pure, 'each cause is capped, and the reading changes nothing');
 });
 
+test('a currency swing hurts in proportion to how much the nation trades', () => {
+  const r = run(`(() => {
+    const g = createGame('pain3', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && ownersAllowed(x)), E = c.econ;
+    const H = c.hist.pl; H[H.length - 13] = H[H.length - 1] / 1.02;
+    E.realWage = 1; E.defaults = 0; E.fxHist = Array(13).fill(1); E.fx = 0.7;
+    const cur = P => P.parts.workers.concat(P.parts.business).filter(x => x.cause === 'currency').reduce((s, x) => s + Math.abs(x.v), 0);
+    const keepI = Object.assign({}, E.imports), keepE = Object.assign({}, E.exports);
+    for (const k of GOOD_KEYS) { E.imports[k] = 0; E.exports[k] = 0; }
+    const closed = cur(economicPain(c));
+    for (const k of GOOD_KEYS) { E.imports[k] = (E.D[k] || 0) * 0.5; E.exports[k] = (E.S[k] || 0) * 0.3; }
+    const open = economicPain(c), openV = cur(open);
+    Object.assign(E.imports, keepI); Object.assign(E.exports, keepE);
+    return { closed, openV, label: open.parts.workers.map(x => x.label).join(' ') };
+  })()`);
+  assert(r.closed === 0, 'a nation that trades nothing should not feel its currency: ' + r.closed);
+  assert(r.openV > 2 && /we trade a lot/.test(r.label), 'a nation that lives by trade should feel it, and be told why: ' + r.openV + ' ' + r.label);
+});
+
 test('economic pain carries into what the interest groups demand of the money', () => {
   const r = run(`(() => {
     const g = createGame('pain2', { size: 'small', countries: 8 }); setPlayer(g, 0);

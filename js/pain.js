@@ -27,6 +27,9 @@ const PAIN = {
   FX_FREE: 0.05,       // currency moves within 5% a year go unnoticed
   FX_CONSUMER_K: 25,
   FX_EXPORT_K: 10,
+  FX_TYPICAL_IM: 0.012,   // a typical (median) nation's imports as a share of its output: the scale for consumers
+  FX_TYPICAL_EX: 0.004,   // and its exports: the scale for exporters
+  FX_SHARE_MAX: 3,        // a nation that lives by trade feels a swing at most three times as much
   BUST_K: 400,         // per unit of the monthly default rate on loans
   CAP: 8,              // no single cause moves a group's target more than this
   NEWS_AT: 5,          // the news reports a group's pain past this many points
@@ -68,10 +71,14 @@ function economicPain(c) {
   const H = E.fxHist;
   if (H && H.length > 12 && H[0] > 0 && E.fx > 0) {
     const ch = E.fx / H[0] - 1, move = Math.abs(ch) - PAIN.FX_FREE;
+    // Who feels it depends on how much the nation buys and sells abroad (against its output).
+    const sh = tradeShares(E.prices, E);
+    const imW = clamp(sh.im / PAIN.FX_TYPICAL_IM, 0, PAIN.FX_SHARE_MAX), exW = clamp(sh.ex / PAIN.FX_TYPICAL_EX, 0, PAIN.FX_SHARE_MAX);
+    const tail = (w, s) => ` (${s}; ${w >= 1.5 ? 'we trade a lot' : w < 0.5 ? 'we trade little' : 'we trade a fair amount'})`;
     if (move > 0 && ch < 0) {
-      add('workers', 'currency', `A falling currency makes imports dearer (down ${Math.round(-ch * 100)}% in a year)`, -move * PAIN.FX_CONSUMER_K);
-      if (owners) add('business', 'currency', `A falling currency helps exporters (down ${Math.round(-ch * 100)}% in a year)`, move * PAIN.FX_EXPORT_K);
-    } else if (move > 0 && owners) add('business', 'currency', `A rising currency undercuts exporters (up ${Math.round(ch * 100)}% in a year)`, -move * PAIN.FX_EXPORT_K);
+      add('workers', 'currency', `A falling currency makes imports dearer${tail(imW, `down ${Math.round(-ch * 100)}% in a year`)}`, -move * PAIN.FX_CONSUMER_K * imW);
+      if (owners) add('business', 'currency', `A falling currency helps exporters${tail(exW, `down ${Math.round(-ch * 100)}% in a year`)}`, move * PAIN.FX_EXPORT_K * exW);
+    } else if (move > 0 && owners) add('business', 'currency', `A rising currency undercuts exporters${tail(exW, `up ${Math.round(ch * 100)}% in a year`)}`, -move * PAIN.FX_EXPORT_K * exW);
   }
   // A credit bust: firms defaulting on their loans (credit.js).
   if (owners && (E.defaults || 0) > 0.001) add('business', 'bust', `Firms default on their loans (${(E.defaults * 1200).toFixed(1)}% of loans a year)`, -E.defaults * PAIN.BUST_K);
@@ -92,6 +99,15 @@ function painPull(c, opt, f) {
 }
 
 const PAIN_WHO = { military: 'officers', workers: 'workers', business: 'owners', clergy: 'clergy', intelligentsia: 'middle classes', minorities: 'minorities' };
+
+// Imports and exports as shares of output, at home prices (economy.js keeps both per good).
+function tradeShares(W, E) {
+  let im = 0, ex = 0;
+  if (!W || !E.imports || !E.exports) return { im: PAIN.FX_TYPICAL_IM, ex: PAIN.FX_TYPICAL_EX };
+  for (const g of GOOD_KEYS) { im += (E.imports[g] || 0) * W[g]; ex += (E.exports[g] || 0) * W[g]; }
+  const Y = Math.max(1e-9, E.gdpM || 1);
+  return { im: im / Y, ex: ex / Y };
+}
 
 // The news, when a group's pain passes the mark (sim.js, tickCountry, monthly).
 function painNews(game, c, P) {
