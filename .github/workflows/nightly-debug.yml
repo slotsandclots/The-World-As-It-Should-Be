@@ -1,0 +1,188 @@
+name: Nightly Debug
+
+on:
+  schedule:
+    # Weekly, Friday 03:00 PST (UTC-8) / 04:00 PDT (UTC-7), after the 12:43 am PT review-and-merge run
+    # and just before the weekly code-audit run (see .github/NIGHTLY_DEBUG_PROMPT.md).
+    - cron: '0 11 * * 5'
+  workflow_dispatch:
+    inputs:
+      balance_seeds:
+        description: 'Number of worlds for balance-report.js'
+        required: false
+        default: '6'
+        type: string
+      prudence_seeds:
+        description: 'Number of worlds for prudence.js'
+        required: false
+        default: '6'
+        type: string
+      years:
+        description: 'Simulated years per world for balance and prudence checks'
+        required: false
+        default: '40'
+        type: string
+      skip_browser:
+        description: 'Skip Playwright browser smoke test'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: nightly-debug
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Playwright and Chromium
+        if: ${{ inputs.skip_browser != true }}
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Run nightly diagnostic suite
+        id: debug
+        continue-on-error: true
+        env:
+          BALANCE_SEEDS: ${{ inputs.balance_seeds || '6' }}
+          PRUDENCE_SEEDS: ${{ inputs.prudence_seeds || '6' }}
+          YEARS: ${{ inputs.years || '40' }}
+          SKIP_BROWSER: ${{ inputs.skip_browser || false }}
+        run: |
+          EXTRA_FLAGS=""
+          if [ "$SKIP_BROWSER" = "true" ]; then
+            EXTRA_FLAGS="--skip-browser"
+          fi
+          node tools/nightly-debug.js \
+            --out nightly-debug-report \
+            --balance-seeds "$BALANCE_SEEDS" \
+            --prudence-seeds "$PRUDENCE_SEEDS" \
+            --years "$YEARS" \
+            $EXTRA_FLAGS
+
+      - name: Publish job summary
+        if: always()
+        run: |
+          if [ -f nightly-debug-report/summary.md ]; then
+            cat nightly-debug-report/summary.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Nightly debug runner did not produce nightly-debug-report/summary.md." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload diagnostic logs and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-debug-report-${{ github.run_id }}
+          path: nightly-debug-report/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Open, update, or close nightly-debug tracking issue
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          DEBUG_OUTCOME: ${{ steps.debug.outcome }}
+        with:
+          script: |
+            const fs = require('fs');
+            const label = 'nightly-debug';
+            const { owner, repo } = context.repo;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const sha = context.sha.slice(0, 7);
+            const today = new Date().toISOString().slice(0, 10);
+            const passed = process.env.DEBUG_OUTCOME === 'success';
+
+            const summaryPath = 'nightly-debug-report/summary.md';
+            const rawSummary = fs.existsSync(summaryPath)
+              ? fs.readFileSync(summaryPath, 'utf8')
+              : '_No summary.md was generated; inspect the workflow logs._';
+            const summary = rawSummary.length > 55000
+              ? rawSummary.slice(0, 55000) + '\n\n_(truncated; see workflow artifacts for full logs)_'
+              : rawSummary;
+
+            try {
+              await github.rest.issues.getLabel({ owner, repo, name: label });
+            } catch (err) {
+              if (err.status === 404) {
+                await github.rest.issues.createLabel({
+                  owner,
+                  repo,
+                  name: label,
+                  color: 'd93f0b',
+                  description: 'Automated 3:00 AM nightly debug failures',
+                });
+              } else {
+                throw err;
+              }
+            }
+
+            const { data: openIssues } = await github.rest.issues.listForRepo({
+              owner,
+              repo,
+              state: 'open',
+              labels: label,
+              per_page: 10,
+            });
+            const tracking = openIssues.filter(i => !i.pull_request);
+
+            if (!passed) {
+              const body = [
+                `Automated nightly debug detected failures on \`main\` (\`${sha}\`).`,
+                '',
+                `- **Workflow run:** ${runUrl}`,
+                `- **Event:** \`${context.eventName}\``,
+                '',
+                summary,
+              ].join('\n');
+
+              if (tracking.length > 0) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: tracking[0].number,
+                  body,
+                });
+              } else {
+                await github.rest.issues.create({
+                  owner,
+                  repo,
+                  title: `[Nightly Debug] Failures detected on main (${today})`,
+                  body,
+                  labels: [label],
+                });
+              }
+            } else if (tracking.length > 0) {
+              for (const issue of tracking) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  body: `Nightly debug passed on \`main\` (\`${sha}\`). Closing tracking issue.\n\n- **Workflow run:** ${runUrl}`,
+                });
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: issue.number,
+                  state: 'closed',
+                  state_reason: 'completed',
+                });
+              }
+            }
+
+      - name: Fail job if diagnostics failed
+        if: steps.debug.outcome != 'success'
+        run: exit 1

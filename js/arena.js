@@ -14,12 +14,12 @@ const CRISIS_EVENTS = ['termLimit', 'impeachment', 'succession', 'exception', 'p
 // politicians, border incidents, spies and summits. Events whose options are still only flat
 // numbers stay the player's until they are rebuilt, so AI nations get no flat bonuses.
 const AI_EVENTS = ['strike', 'generals', 'opposition', 'border', 'spy', 'plot', 'ministerScandal',
-  'generalUltimatum', 'ministerResigns', 'debate', 'manifesto', 'summit', 'heirTrouble', 'scandal', 'disaster', 'students', 'agitation', 'march', 'revival'];
+  'generalUltimatum', 'ministerResigns', 'debate', 'manifesto', 'summit', 'heirTrouble', 'scandal', 'disaster', 'students', 'agitation', 'march', 'revival', 'boom'];
 const AI_EVENT_CHANCE = 0.08; // per month, as for the player
 
 // How attractive an option is to an AI government.
-function aiOptionWeight(game, c, ev, o, i) {
-  if (o.cond && !o.cond(game, c, {})) return 0;
+function aiOptionWeight(game, c, ev, o, i, ctx) {
+  if (o.cond && !o.cond(game, c, ctx || {})) return 0;
   if (o.ai) return Math.max(0, o.ai(game, c));
   const fx = o.fx || {}, base = GOVS[c.gov].base;
   let w = 1 + (fx.legitimacy || 0) * 0.04 + (fx.stability || 0) * 0.05 + (fx.approval || 0) * 0.03 - (fx.unrest || 0) * 0.04;
@@ -47,7 +47,7 @@ function resolveEventFor(game, c, ev, optIndex, ctx) {
 function aiCrisis(game, c, ev, ctx) {
   // Who the event is about (a minister, a general, a neighbor), as for the player (presentEvent).
   if (ev.setup && !(ctx && ctx._setup)) ctx = Object.assign({}, ev.setup(game, c, ctx || {}), ctx || {}, { _setup: true });
-  const opts = ev.options.map((o, i) => ({ o, i, w: aiOptionWeight(game, c, ev, o, i) })).filter(x => x.w > 0);
+  const opts = ev.options.map((o, i) => ({ o, i, w: aiOptionWeight(game, c, ev, o, i, ctx) })).filter(x => x.w > 0);
   if (!opts.length) return;
   resolveEventFor(game, c, ev, game.rng.weighted(opts, x => x.w).i, ctx);
 }
@@ -207,10 +207,12 @@ function tickPress(game, c) {
   const lit = c.econ.literacy || 0.3;
   if (c.barons.length < 3 && rng.chance(0.01 + lit * 0.02)) c.barons.push(makeBaron(game, c));
   const gov = rulingPartyObj(c) || GOVS[c.gov];
+  const chief = c.cabinet && typeof cabinetFx === 'function' ? cabinetFx(c).press : 0;
   for (const b of c.barons) {
     b.reach = clamp(b.reach + (lit * 0.45 - b.reach) * 0.01, 0.05, 0.6);
     // Papers warm to governments that share their views.
-    const target = clamp(0.6 - Math.hypot(b.slant.econ - gov.econ, b.slant.auth - gov.auth) * 0.8 + (c.approval - 50) / 200, -1, 1);
+    // The chief of staff courts the papers (cabinetFx, characters.js).
+    const target = clamp(0.6 - Math.hypot(b.slant.econ - gov.econ, b.slant.auth - gov.auth) * 0.8 + (c.approval - 50) / 200 + chief, -1, 1);
     b.attitude += (target - b.attitude) * 0.03;
     c.ideo.econ = clamp(c.ideo.econ + (b.slant.econ - c.ideo.econ) * 0.0015 * b.reach * k, -1, 1);
     c.ideo.auth = clamp(c.ideo.auth + (b.slant.auth - c.ideo.auth) * 0.0015 * b.reach * k, -1, 1);
