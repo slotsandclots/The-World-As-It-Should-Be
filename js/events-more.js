@@ -125,7 +125,7 @@ EVENTS.push(
           const p = (ctx.prov != null && game.world.provinces[ctx.prov]) || evRichProvince(game, c);
           const homes = Math.max(ctx.lost || 0, (p && p.housing ? p.housing * 0.05 : 100));
           const cost = evSpendHousing(c, p, homes);
-          return p ? `New brick housing rises in ${p.name} for ${moneyText(cost)}.` : '';
+          return p ? `New brick housing rises in ${p.name} for ${fmtMoney(cost)}.` : '';
         } },
       { label: 'Compensate displaced tenants directly', fx: { money: -0.002, approval: 3 },
         run: (game, c) => { evShiftWealth(game, c, ['workers', 'laborers'], 0.35); return 'Emergency grants tide families over while builders catch up.'; } },
@@ -167,7 +167,7 @@ EVENTS.push(
         run: (game, c) => {
           const p = evRichProvince(game, c);
           const cost = evSpendHousing(c, p, (p && p.housing ? p.housing * 0.05 : 100));
-          return p ? `Public tenements open in ${p.name} (${moneyText(cost)}).` : '';
+          return p ? `Public tenements open in ${p.name} (${fmtMoney(cost)}).` : '';
         } },
       { label: 'Raise farmhands\' pay through rural relief (+0.8% welfare)', fx: { approval: 2, business: -2 },
         cond: (game, c) => (c.policy.welfare || 0) <= POLICY_LIMITS.welfare.max - 0.8,
@@ -183,7 +183,7 @@ EVENTS.push(
         run: (game, c) => {
           const p = game.world.provinces[c.capital] || evRichProvince(game, c);
           const cost = evSpendHousing(c, p, (p && p.housing ? p.housing * 0.06 : 120));
-          return `City-owned apartments break the landlords' squeeze (${moneyText(cost)}).`;
+          return `City-owned apartments break the landlords' squeeze (${fmtMoney(cost)}).`;
         } },
       { label: 'Tax speculative windfalls (+1% tax rate)', fx: { workers: 3, business: -5 },
         cond: (game, c) => c.policy.tax <= POLICY_LIMITS.tax.max - 0.01,
@@ -510,7 +510,7 @@ EVENTS.push(
           const p = game.world.provinces[c.capital] || evRichProvince(game, c);
           const cost = evSpendHousing(c, p, (p && p.housing ? p.housing * 0.04 : 80));
           evShiftGrievance(game, c, -8, p && p.id);
-          return `New housing eases crowding in the harbor ward (${moneyText(cost)}).`;
+          return `New housing eases crowding in the harbor ward (${fmtMoney(cost)}).`;
         } },
       { label: 'Propose closing the borders to new arrivals', fx: { workers: 3, business: -4 },
         cond: (game, c) => !c.reform,
@@ -946,7 +946,7 @@ EVENTS.push(
         run: (game, c) => {
           const p = game.world.provinces[c.capital] || evRichProvince(game, c);
           const cost = evSpendHousing(c, p, (p && p.housing ? p.housing * 0.04 : 80));
-          return `New apartments replace plans for marble (${moneyText(cost)}).`;
+          return `New apartments replace plans for marble (${fmtMoney(cost)}).`;
         } },
       { label: 'Shelve the plans and keep spending lean', fx: { business: 2 },
         run: (game, c) => { evShiftWealth(game, c, ['capitalists'], 0.1); return 'The architects roll up their blueprints.'; } },

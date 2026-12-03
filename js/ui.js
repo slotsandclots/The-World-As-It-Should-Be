@@ -2,29 +2,12 @@
 // DOM user interface: top bar, side panel tabs, modals, toasts, map tooltip.
 
 const $ = (s, r) => (r || document).querySelector(s);
-function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
-
-function fmtMoney(b) {
-  const a = Math.abs(b), s = b < 0 ? '−' : '';
-  if (a >= 1000) return `${s}$${(a / 1000).toFixed(2)}T`;
-  if (a >= 1) return `${s}$${a.toFixed(1)}B`;
-  return `${s}$${(a * 1000).toFixed(0)}M`;
-}
-// Trade flows are often small: keep a decimal below $10M.
-function fmtFlow(b) { const a = Math.abs(b); return a > 0 && a < 0.01 ? `$${(a * 1000).toFixed(1)}M` : fmtMoney(b); }
+// esc, fmtMoney, fmtFlow, fmtPop, fmtSigned and pct are in format.js (shared with the simulation).
 // Goods in a flow as shares of it, largest first, leaving out the slivers.
 function goodsShares(goods, n) {
   const tot = Object.values(goods).reduce((s, v) => s + v, 0) || 1;
   return Object.entries(goods).map(([k, v]) => [k, v / tot]).filter(x => x[1] >= 0.03).sort((a, b) => b[1] - a[1]).slice(0, n || 4).map(([k, s]) => `${esc(GOODS[GOOD_KEYS[k]].name)} ${pct(s)}`).join(', ');
 }
-function fmtPop(n) {
-  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-  if (n >= 1e3) return (n / 1e3).toFixed(0) + 'k';
-  return String(Math.round(n));
-}
-function fmtSigned(v, d) { const s = v.toFixed(d === undefined ? 1 : d); return v > 0 ? '+' + s : s.replace('-', '−'); }
-function pct(v, d) { return (v * 100).toFixed(d === undefined ? 0 : d) + '%'; }
 function statColor(v, invert) { const x = invert ? 100 - v : v; return `hsl(${clamp(x, 0, 100) * 1.2}, 62%, 50%)`; }
 
 function bar(label, v, opts) {
@@ -238,7 +221,78 @@ function tipHtml(key) {
       if (gv.elections === 'free') h += `<div class="tt-row"><span>Next election</span><span>${Math.max(0, c.nextElection - g.month)} months</span></div>`;
       return h + '<div class="tt-note">Space pauses · 1–3 set the speed · N advances a month. The game autosaves every January.</div>';
     }
-    default: return '';
+    case 'growth': {
+      if (typeof growthParts !== 'function') return '';
+      const bd = growthParts(g, c);
+      let h = title('Real GDP growth', fmtSigned(bd.avgAnnual) + '%/yr');
+      h += `<div class="tt-row"><span>Last month (annualized)</span><span class="${bd.lastAnnual < 0 ? 'bad' : 'good'}">${fmtSigned(bd.lastAnnual)}%/yr</span></div>`;
+      h += `<div class="tt-row"><span>Productivity level</span><span>${bd.tech.toFixed(2)}× (effective ${bd.prod.toFixed(2)}×)</span></div>`;
+      h += `<div class="tt-row"><span>Active construction</span><span>${bd.projects} project${bd.projects === 1 ? '' : 's'}</span></div>`;
+      h += '<div class="small muted" style="margin-top:4px">Underlying productivity trend (%/yr)</div>';
+      h += bd.parts.filter(x => Math.abs(x[1]) >= 0.02).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+        .map(([l, v]) => tipRow(l, v, 2, '%')).join('');
+      h += `<div class="tt-row tt-sum"><span>Trend growth</span><span class="${bd.trendAnnual < 0 ? 'bad' : 'good'}">${fmtSigned(bd.trendAnnual, 2)}%/yr</span></div>`;
+      return h + '<div class="tt-note">Measured on real output at base prices so inflation does not look like growth. Construction, hiring, credit cycles and harvests drive short-run swings around the trend.</div>';
+    }
+    case 'needs': {
+      const E = c.econ;
+      if (!E || !E.cost) return '';
+      let h = title('Living standard & needs', E.avgSol.toFixed(0));
+      h += `<div class="tt-row"><span>Lower classes (expect ${SOL_EXPECT.lower})</span><span class="${E.strataSol.lower >= SOL_EXPECT.lower ? 'good' : 'bad'}">${E.strataSol.lower.toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Middle classes (expect ${SOL_EXPECT.middle})</span><span class="${E.strataSol.middle >= SOL_EXPECT.middle ? 'good' : 'bad'}">${E.strataSol.middle.toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Upper classes (expect ${SOL_EXPECT.upper})</span><span class="${E.strataSol.upper >= SOL_EXPECT.upper ? 'good' : 'bad'}">${E.strataSol.upper.toFixed(0)}</span></div>`;
+      h += '<div class="small muted" style="margin-top:4px">Monthly basket cost per person</div>';
+      h += `<div class="tt-row"><span>Basic needs</span><span>$${(E.cost.basic * 1000).toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Everyday goods</span><span>$${(E.cost.everyday * 1000).toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Luxury tier</span><span>$${(E.cost.luxury * 1000).toFixed(0)}</span></div>`;
+      if (typeof healthCare === 'function') h += `<div class="tt-row"><span>Healthcare bonus</span><span class="good">+${(healthCare(c) * 6).toFixed(1)} SoL</span></div>`;
+      return h + '<div class="tt-note">Pops buy basic needs first, then everyday goods, then luxuries. Hover any social class in the Pops tab to see its exact affordability and price squeezes.</div>';
+    }
+    default: {
+      if (key && key.startsWith('faction:') && typeof factionLoyaltyParts === 'function') {
+        const f = key.slice(8), F = FACTIONS[f];
+        if (!F) return '';
+        const bd = factionLoyaltyParts(g, c, f);
+        let h = title(`${F.icon} ${F.name} loyalty`, Math.round(bd.current));
+        h += tipParts(bd.parts);
+        h += `<div class="tt-row tt-sum"><span>Heading toward</span><span>${Math.round(bd.target)} ${bd.target > bd.current + 0.5 ? '▲' : bd.target < bd.current - 0.5 ? '▼' : '●'}</span></div>`;
+        return h + `<div class="tt-note">${esc(F.desc)} Moves 7% of the way to its target each month. Below 25 the group counts as disloyal.</div>`;
+      }
+      if (key && key.startsWith('price:') && typeof priceParts === 'function') {
+        const gk = key.slice(6), bd = priceParts(g, c, gk);
+        if (!bd) return '';
+        const fmtQ = q => q >= 10000 ? (q / 1000).toFixed(0) + 'k' : q >= 1000 ? (q / 1000).toFixed(1) + 'k' : q.toFixed(0);
+        let h = title(`${bd.name} price`, pct(bd.localRatio));
+        h += `<div class="tt-row"><span>Status</span><span class="${bd.fulfill < 0.95 || bd.localRatio > 1.35 ? 'bad' : bd.localRatio < 0.78 ? 'good' : ''}">${esc(bd.pressure)}</span></div>`;
+        h += `<div class="tt-row"><span>Domestic supply / demand</span><span>${fmtQ(bd.supply)} / ${fmtQ(bd.demand)} (${pct(bd.domBalance)})</span></div>`;
+        if (bd.exports > 0.5) h += `<div class="tt-row"><span>Exports</span><span class="good">+${fmtQ(bd.exports)}</span></div>`;
+        if (bd.imports > 0.5) h += `<div class="tt-row"><span>Imports</span><span class="warn">−${fmtQ(bd.imports)}</span></div>`;
+        if (bd.govQ > 0.5) h += `<div class="tt-row"><span>State purchases</span><span>${fmtQ(bd.govQ)}</span></div>`;
+        h += `<div class="tt-row"><span>World price</span><span>${pct(bd.worldRatio)}</span></div>`;
+        h += `<div class="tt-row"><span>Demand met</span><span class="${bd.fulfill < 0.95 ? 'bad' : 'good'}">${pct(bd.fulfill)}</span></div>`;
+        h += `<div class="tt-row"><span>Trade openness / tariff</span><span>${pct(bd.tau)} / ${pct(bd.tariff)}</span></div>`;
+        return h + `<div class="tt-note">${bd.producer ? `Produced by ${esc(bd.producer)}. ` : ''}Prices rise weekly when demand exceeds supply and converge toward the world price according to trade openness.</div>`;
+      }
+      if (key && key.startsWith('pop:') && typeof popNeedsParts === 'function') {
+        const t = key.slice(4), bd = popNeedsParts(g, c, t);
+        if (!bd) return '';
+        let h = title(`${bd.name} · SoL ${bd.sol.toFixed(0)}`, `expects ${bd.expected}`);
+        h += `<div class="tt-row"><span>Net income / person</span><span>$${(bd.inc * 1000).toFixed(0)}/mo</span></div>`;
+        h += `<div class="tt-row"><span>Basic needs ($${(bd.costs.basic * 1000).toFixed(0)})</span><span class="${bd.afford.basic >= 0.99 ? 'good' : 'bad'}">${pct(bd.afford.basic)}</span></div>`;
+        h += `<div class="tt-row"><span>Everyday goods ($${(bd.costs.everyday * 1000).toFixed(0)})</span><span class="${bd.afford.everyday >= 0.95 ? 'good' : bd.afford.everyday < 0.5 ? 'warn' : ''}">${pct(bd.afford.everyday)}</span></div>`;
+        h += `<div class="tt-row"><span>Luxury tier ($${(bd.costs.luxury * 1000).toFixed(0)})</span><span class="${bd.afford.luxury > 0.2 ? 'good' : 'muted'}">${pct(bd.afford.luxury)}</span></div>`;
+        if (bd.healthBonus > 0.05) h += `<div class="tt-row"><span>Healthcare</span><span class="good">+${bd.healthBonus.toFixed(1)} SoL</span></div>`;
+        if (t !== 'peasants' && bd.unempRate > 0.005) h += `<div class="tt-row"><span>Unemployed</span><span class="${bd.unempRate > 0.08 ? 'bad' : 'warn'}">${pct(bd.unempRate, 1)}</span></div>`;
+        if (bd.squeeze.length) {
+          h += '<div class="small muted" style="margin-top:4px">Price & shortage squeezes</div>';
+          for (const sq of bd.squeeze) {
+            h += `<div class="tt-row"><span>${esc(sq.name)}</span><span class="bad">${pct(sq.ratio)}${sq.fulfill < 0.95 ? ` · ${pct(sq.fulfill)} met` : ''}</span></div>`;
+          }
+        }
+        return h + `<div class="tt-note">${esc(bd.desc)} Gap to expected living standard (${fmtSigned(bd.gap, 0)}) feeds contentment and approval.</div>`;
+      }
+      return '';
+    }
   }
 }
 const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['politics', 'Politics'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
@@ -285,7 +339,7 @@ const UI = {
     document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => App.setSpeed(+b.dataset.speed)));
     $('#btn-next').addEventListener('click', () => App.step(true));
     $('#btn-menu').addEventListener('click', () => this.showMenu());
-    $('#alertbar').addEventListener('click', e => { const b = e.target.closest('[data-alert-tab]'); if (!b || this.choosing) return; this.tab = b.dataset.alertTab; $('#tab-body').scrollTop = 0; this.renderTab(); });
+    $('#alertbar').addEventListener('click', e => { const b = e.target.closest('[data-alert-tab]'); if (!b || this.choosing) return; this.tab = b.dataset.alertTab; if (b.dataset.alertGood != null) this.pieGood = +b.dataset.alertGood; $('#tab-body').scrollTop = 0; this.renderTab(); });
 
     const canvas = $('#map');
     canvas.addEventListener('mousemove', e => this.onMapMove(e));
@@ -303,6 +357,7 @@ const UI = {
     });
     this.initZoom();
     this.initTips();
+    this.initOutliner();
     const legend = document.createElement('div');
     legend.id = 'map-legend';
     $('#map-wrap').appendChild(legend);
@@ -711,6 +766,73 @@ const UI = {
     $('#choose-banner').classList.toggle('hidden', !this.choosing);
     const ab = $('#alertbar');
     if (ab) { const html = c && typeof alertBarHtml === 'function' ? alertBarHtml(g, c) : ''; ab.innerHTML = html; ab.classList.toggle('hidden', !html); }
+    this.renderOutliner();
+  },
+
+  initOutliner() {
+    const el = $('#outliner');
+    if (!el) return;
+    try { this._olCollapsed = localStorage.getItem('outlinerCollapsed') === '1'; } catch (_) { this._olCollapsed = false; }
+    try { this._olClosed = new Set(JSON.parse(localStorage.getItem('outlinerClosed') || '[]')); } catch (_) { this._olClosed = new Set(); }
+    el.addEventListener('click', e => {
+      const head = e.target.closest('.ol-head');
+      if (head) {
+        this._olCollapsed = !this._olCollapsed;
+        try { localStorage.setItem('outlinerCollapsed', this._olCollapsed ? '1' : '0'); } catch (_) {}
+        this.renderOutliner();
+        return;
+      }
+      const secHead = e.target.closest('[data-ol-sec]');
+      if (secHead) {
+        const id = secHead.dataset.olSec;
+        if (this._olClosed.has(id)) this._olClosed.delete(id); else this._olClosed.add(id);
+        try { localStorage.setItem('outlinerClosed', JSON.stringify([...this._olClosed])); } catch (_) {}
+        this.renderOutliner();
+        return;
+      }
+      const btn = e.target.closest('[data-ol-tab]');
+      if (!btn || this.choosing) return;
+      const tab = btn.dataset.olTab;
+      if (btn.dataset.olProv !== '') this.selProv = +btn.dataset.olProv;
+      this.tab = tab;
+      $('#tab-body').scrollTop = 0;
+      this.renderTab();
+    });
+  },
+
+  renderOutliner() {
+    const el = $('#outliner');
+    if (!el) return;
+    const pl = this.player();
+    if (!pl || this.choosing || typeof outlinerSections !== 'function') {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    const secs = outlinerSections(App.game, pl);
+    const total = secs.reduce((s, sec) => s + sec.count, 0);
+    el.classList.remove('hidden');
+    el.classList.toggle('collapsed', !!this._olCollapsed);
+    let h = `<div class="ol-head" title="${this._olCollapsed ? 'Expand outliner' : 'Collapse outliner'}"><span class="ol-title">Outliner <span class="ol-badge">${total}</span></span><span class="ol-toggle">${this._olCollapsed ? '+' : '−'}</span></div>`;
+    if (!this._olCollapsed) {
+      h += '<div class="ol-body">';
+      if (!secs.length) {
+        h += '<div class="ol-empty">All quiet at home.</div>';
+      } else {
+        for (const sec of secs) {
+          const closed = this._olClosed && this._olClosed.has(sec.id);
+          h += `<div class="ol-sec"><div class="ol-sec-head" data-ol-sec="${sec.id}"><span class="ol-sec-l">${icon(sec.icon, 12)}<span>${esc(sec.title)}</span></span><span>${sec.count} ${closed ? '▸' : '▾'}</span></div>`;
+          if (!closed) {
+            for (const it of sec.items) {
+              h += `<button class="ol-item" data-ol-tab="${it.tab}" data-ol-prov="${it.prov != null ? it.prov : ''}" ${it.tip ? `data-tip="${it.tip}"` : ''}><span class="ol-lbl">${esc(it.label)}</span><span class="ol-val ${it.cls || ''}">${esc(it.detail)}</span></button>`;
+            }
+          }
+          h += '</div>';
+        }
+      }
+      h += '</div>';
+    }
+    el.innerHTML = h;
   },
 
   renderMapModes() {

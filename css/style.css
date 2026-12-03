@@ -152,6 +152,44 @@ h4::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg
   background: linear-gradient(#18212fe8, #10161fe8); border: 1px solid var(--line); box-shadow: 0 4px 14px #0008;
 }
 #map-legend .row { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+#outliner {
+  position: absolute; right: 14px; top: 14px; width: 226px; max-height: calc(100% - 210px); z-index: 4;
+  display: flex; flex-direction: column; border-radius: 5px; overflow: hidden;
+  background: var(--grain), linear-gradient(#18212ff0, #10161ff0);
+  border: 1px solid var(--gold-lo); box-shadow: 0 6px 20px #000a, inset 0 1px 0 #ffffff10;
+  font-size: 12px;
+}
+#outliner.collapsed { width: auto; }
+#outliner .ol-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 9px; background: linear-gradient(#212c3e, #161f2d); border-bottom: 1px solid #ffffff12;
+  cursor: pointer; user-select: none;
+}
+#outliner.collapsed .ol-head { border-bottom: none; }
+#outliner .ol-title { font-family: var(--display); font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--gold-hi); display: flex; align-items: center; gap: 6px; }
+#outliner .ol-badge { background: #c9a45a28; border: 1px solid var(--gold-lo); color: var(--gold-hi); border-radius: 999px; padding: 0 6px; font-size: 10px; font-family: var(--sans, system-ui); font-variant-numeric: tabular-nums; }
+#outliner .ol-toggle { color: var(--muted); font-size: 12px; line-height: 1; }
+#outliner .ol-body { overflow-y: auto; padding: 4px 0; }
+#outliner .ol-sec { border-bottom: 1px solid #ffffff0a; }
+#outliner .ol-sec:last-child { border-bottom: none; }
+#outliner .ol-sec-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 4px 9px; color: var(--gold); font-size: 10px; font-family: var(--display);
+  letter-spacing: .07em; text-transform: uppercase; cursor: pointer; user-select: none;
+}
+#outliner .ol-sec-head:hover { background: #ffffff08; }
+#outliner .ol-sec-head .ol-sec-l { display: flex; align-items: center; gap: 5px; }
+#outliner .ol-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%;
+  padding: 3px 9px 3px 13px; border: none; border-radius: 0; background: transparent; box-shadow: none;
+  color: var(--text); font-size: 11.5px; text-align: left; cursor: pointer;
+}
+#outliner .ol-item:hover { background: #ffffff10; color: var(--gold-hi); }
+#outliner .ol-item .ol-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#outliner .ol-item .ol-val { flex: none; font-variant-numeric: tabular-nums; font-size: 11px; }
+#outliner .ol-empty { padding: 7px 10px; color: var(--muted); font-size: 11.5px; }
+[data-tip] { cursor: help; }
+tr[data-tip]:hover { background: #ffffff0a; }
 #choose-banner {
   position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 4; white-space: nowrap;
   background: linear-gradient(#5d4720f2, #3f2f14f2); border: 1px solid var(--gold); padding: 8px 20px; border-radius: 4px;

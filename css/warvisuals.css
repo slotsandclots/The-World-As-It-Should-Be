@@ -1,0 +1,318 @@
+/* War on the map controls, Military Command Screen visuals, and seasonal atmosphere badge.
+ * Harmonized with both the midnight-and-brass default theme and the walnut-and-linen tabletop theme.
+ */
+
+/* --- Military Command Screen --- */
+.mil-dash {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mil-readiness-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mil-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border, var(--line));
+  background: var(--panel2);
+  color: var(--text);
+}
+.mil-rank-pill.gp {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.mil-gauge-wrap {
+  margin: 6px 0 4px;
+}
+.mil-gauge-label {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.mil-gauge-track {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(128, 128, 128, 0.22);
+  border: 1px solid var(--border, var(--line));
+  overflow: hidden;
+}
+.mil-gauge-fill {
+  height: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--accent2, #4a7ba7), var(--gold));
+  transition: width 0.25s ease;
+}
+.mil-gauge-fill.mob {
+  background: linear-gradient(90deg, var(--warn), var(--bad));
+}
+
+.mil-supply-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 8px;
+}
+.mil-kpi {
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border, var(--line));
+  background: var(--panel2);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.mil-kpi-label {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.mil-kpi-val {
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.mil-kpi-sub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mil-status-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.mil-status-dot.good { background: var(--good); }
+.mil-status-dot.warn { background: var(--warn); }
+.mil-status-dot.bad { background: var(--bad); }
+
+/* --- General Roster --- */
+.mil-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+.mil-gen-card {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 10px;
+  padding: 8px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border, var(--line));
+  background: var(--panel2);
+  align-items: center;
+}
+.mil-gen-card.commander {
+  border-color: var(--gold);
+  box-shadow: inset 3px 0 0 var(--gold);
+}
+.mil-gen-card.risk {
+  border-color: var(--bad);
+}
+.mil-gen-portrait {
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border, var(--line));
+  background: var(--panel);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mil-gen-portrait svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.mil-gen-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mil-gen-name {
+  font-weight: 600;
+  font-size: 13px;
+}
+.mil-gen-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-weight: 600;
+  border: 1px solid var(--gold);
+  color: var(--gold);
+  background: rgba(180, 134, 42, 0.12);
+}
+.mil-gen-tag.risk {
+  border-color: var(--bad);
+  color: var(--bad);
+  background: rgba(180, 50, 42, 0.12);
+}
+.mil-gen-bars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 5px;
+}
+.mil-mini-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 10.5px;
+}
+.mil-mini-stat-top {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.mil-mini-stat-top b {
+  color: var(--text);
+}
+.mil-mini-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(128, 128, 128, 0.24);
+  overflow: hidden;
+}
+.mil-mini-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+}
+.mil-gen-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.mil-trait-chip {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border, var(--line));
+  background: var(--panel);
+  color: var(--text);
+}
+
+/* --- Front Overview inside War Cards --- */
+.mil-front-viz {
+  margin: 8px 0;
+  padding: 8px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border, var(--line));
+  background: var(--panel2);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.mil-tug-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.mil-tug-svg {
+  width: 100%;
+  height: 14px;
+  display: block;
+}
+.mil-score-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+.mil-score-bar {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.22);
+  overflow: hidden;
+}
+.mil-score-mid {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--text);
+  opacity: 0.45;
+}
+.mil-score-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.mil-front-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.mil-fpill {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid var(--border, var(--line));
+  background: var(--panel);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.mil-fpill.good { border-color: var(--good); color: var(--good); }
+.mil-fpill.warn { border-color: var(--warn); color: var(--warn); }
+.mil-fpill.bad  { border-color: var(--bad);  color: var(--bad); }
+
+.mil-war-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* --- Map Overlay Toggle Buttons (in #map-zoom) --- */
+#map-zoom button.wv-btn {
+  min-width: 28px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+#map-zoom button.wv-btn.active {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+#map-zoom button.wv-btn.war-live {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mil-gauge-fill { transition: none; }
+}

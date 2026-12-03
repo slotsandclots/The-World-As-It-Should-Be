@@ -40,6 +40,7 @@
       </div>
       <canvas id="labels"></canvas>
       <div id="map-zoom"><button data-zoom="in" title="Zoom in (or scroll)">+</button><button data-zoom="out" title="Zoom out">−</button><button data-zoom="reset" title="Reset view">⤢</button><button id="map-style" class="hidden" title="Map style: Auto (Paper atlas zoomed out, 3D relief zoomed in)">Auto</button><button id="map-3d" title="Flat map">2D</button></div>
+      <div id="outliner" class="hidden" aria-label="Outliner"></div>
       <div id="map-tooltip" class="hidden"></div>
       <div id="map-modes"></div>
       <div id="campaign-box" class="hidden"></div>
@@ -57,9 +58,12 @@
 
   <script src="js/time.js"></script>
   <script src="js/rng.js"></script>
+  <script src="js/format.js"></script>
   <script src="js/names.js"></script>
   <script src="js/governments.js"></script>
   <script src="js/earth-data.js"></script>
+  <link rel="stylesheet" href="css/warvisuals.css">
+  <script src="js/warvisuals.js"></script>
   <script src="js/countries-data.js"></script>
   <script src="js/country-mask.js"></script>
   <script src="js/mapgen.js"></script>
@@ -75,6 +79,8 @@
   <script src="js/laws.js"></script>
   <script src="js/arena.js"></script>
   <script src="js/warfare.js"></script>
+  <link rel="stylesheet" href="css/workspace.css">
+  <script src="js/workspace.js"></script>
   <script src="js/money.js"></script>
   <script src="js/credit.js"></script>
   <script src="js/fiscal.js"></script>
@@ -102,16 +108,19 @@
   <script src="js/vendor/three.min.js"></script>
   <script src="js/render.js"></script>
   <script src="js/map3d-shaders.js"></script>
+  <script src="js/map3d-models.js"></script>
   <script src="js/map3d.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/ui-views.js"></script>
   <script src="js/ui-dialogs.js"></script>
   <script src="js/alerts.js"></script>
+  <script src="js/outliner.js"></script>
   <script src="js/newspaper.js"></script>
   <script src="js/exposure.js"></script>
   <script src="js/winners.js"></script>
   <script src="js/dilemmas.js"></script>
   <script src="js/pies.js"></script>
+  <script src="js/pain.js"></script>
   <script src="js/ui-charts.js"></script>
   <script src="js/tradeview.js"></script>
   <script src="js/capitalview.js"></script>

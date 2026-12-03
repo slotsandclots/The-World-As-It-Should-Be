@@ -100,6 +100,7 @@ class MapRenderer {
     this._sig = null;
     this._spineSig = null;
     this._spines = null;
+    this.oceanBasins = null;
     this._2dReady = false;
     if (this.view3d) this.view3d.setWorld(world);
     // Defer the expensive 2.5M-pixel CPU rasterization until 2D mode is actually shown.
@@ -169,35 +170,57 @@ class MapRenderer {
           const ggy = (gy[t00] * w00 + gy[t10] * w10 + gy[t01] * w01 + gy[t11] * w11) * 9;
           const len = Math.sqrt(ggx * ggx + ggy * ggy + 1);
           const dot = (-ggx * L[0] - ggy * L[1] + L[2]) / len;
-          let s = 0.6 + 0.42 * dot / L[2] + h * 0.1;
-          if (h > 0.55) s += (vnoise(px * 0.5, py * 0.5, seed + 3) - 0.5) * (h - 0.55) * 0.9;
-          shade[i] = s * (0.86 + grain * 0.12);
+          let s = 0.72 + 0.30 * dot / L[2] + h * 0.06;
+          if (h > 0.50) s += (vnoise(px * 0.5, py * 0.5, seed + 3) - 0.5) * (h - 0.50) * 0.65;
+          shade[i] = s * (0.91 + grain * 0.10);
           hgt[i] = h;
           const tc = terrainRgb(h);
           terr[i * 3] = tc[0]; terr[i * 3 + 1] = tc[1]; terr[i * 3 + 2] = tc[2];
         } else {
+          // Warm antique cotton-rag parchment sea (harmonized with the 3D paper atlas and walnut tabletop).
           const d = seaD[t00] * w00 + seaD[t10] * w10 + seaD[t01] * w01 + seaD[t11] * w11;
-          const depth = clamp(d / 9, 0, 1) ** 0.6;
-          let r = 52 + (13 - 52) * depth, g = 96 + (31 - 96) * depth, b = 118 + (58 - 118) * depth;
-          const wave = 0.9 + grain * 0.18;
+          const coastWash = Math.exp(-d * 0.28);
+          let r = 225 + (182 - 225) * coastWash * 0.58;
+          let g = 213 + (190 - 213) * coastWash * 0.58;
+          let b = 188 + (179 - 188) * coastWash * 0.58;
+          const paperTex = 0.93 + grain * 0.11;
           const ex = Math.min(px, FW - 1 - px) / FW, ey = Math.min(py, FH - 1 - py) / FH;
-          const vig = clamp(Math.min(ex, ey) * 9, 0.55, 1);
-          r *= wave * vig; g *= wave * vig; b *= wave * vig;
-          const gs = S * 24;
-          if (px % gs === 0 || py % gs === 0) { r += 14; g += 18; b += 22; }
+          const vig = clamp(0.89 + Math.min(ex, ey) * 2.2, 0.89, 1.0);
+          // Warm upper-left study lamp falloff
+          const ldx = (px / FW - 0.34), ldy = (py / FH - 0.26);
+          const lamp = clamp(1.04 - (ldx * ldx + ldy * ldy) * 0.24, 0.88, 1.05);
+          r *= paperTex * vig * lamp; g *= paperTex * vig * lamp; b *= paperTex * vig * lamp;
+          // Warm sepia latitude/longitude graticules & Equator
+          const gs = S * 18;
+          if (px % gs === 0 || py % gs === 0) { r = r * 0.82 + 115 * 0.18; g = g * 0.82 + 95 * 0.18; b = b * 0.82 + 72 * 0.18; }
+          else if (py === (FH >> 1)) { r = r * 0.78 + 98 * 0.22; g = g * 0.78 + 78 * 0.22; b = b * 0.78 + 56 * 0.22; }
+          // Subtle 4x3 antique chart fold creases
+          const ux = px / FW, uy = py / FH;
+          const fxDist = Math.min(Math.abs(ux - 0.25), Math.abs(ux - 0.5), Math.abs(ux - 0.75));
+          const fyDist = Math.min(Math.abs(uy - 0.3333), Math.abs(uy - 0.6667));
+          if (fxDist < 0.005 || fyDist < 0.007) { r *= 0.975; g *= 0.975; b *= 0.975; }
           sea[i * 3] = r; sea[i * 3 + 1] = g; sea[i * 3 + 2] = b;
         }
       }
     }
     const land = new Uint8Array(FW * FH), seaMask = new Uint8Array(FW * FH);
     for (let i = 0; i < pix.length; i++) { land[i] = pix[i] >= 0 ? 1 : 0; seaMask[i] = 1 - land[i]; }
-    const cd = chamferDist(FW, FH, land, 10, seaMask);
+    const cd = chamferDist(FW, FH, land, Math.max(12, S * 3), seaMask);
     for (let i = 0; i < pix.length; i++) {
       if (land[i]) continue;
       const d = cd[i] / 3;
-      if (d > 10) continue;
-      const k = d < 1.6 ? 0.38 : (1 - d / 10) * 0.16;
-      sea[i * 3] += (150 - sea[i * 3]) * k; sea[i * 3 + 1] += (178 - sea[i * 3 + 1]) * k; sea[i * 3 + 2] += (176 - sea[i * 3 + 2]) * k;
+      if (d > S * 2.8) continue;
+      const ring = Math.abs((d / Math.max(2.5, S * 0.75)) % 1 - 0.5);
+      const fade = clamp(1 - d / (S * 2.8), 0, 1);
+      if (ring < 0.09 && d > 1.5) {
+        const k = fade * 0.28;
+        sea[i * 3] = sea[i * 3] * (1 - k) + 112 * k;
+        sea[i * 3 + 1] = sea[i * 3 + 1] * (1 - k) + 96 * k;
+        sea[i * 3 + 2] = sea[i * 3 + 2] * (1 - k) + 74 * k;
+      }
+    }
+    if (!this.oceanBasins && typeof findOceanBasins === 'function') {
+      this.oceanBasins = findOceanBasins(world, seaD);
     }
     this.coast = new Uint8Array(FW * FH);
     for (let py = 0; py < FH; py++) for (let px = 0; px < FW; px++) {
@@ -310,10 +333,10 @@ class MapRenderer {
     const { FW, FH, pix, shade, hgt, sea, coast, terr } = this;
     const data = this.img.data;
     const owner = provinces.map(p => p.owner);
-    const PAPER = [232, 222, 196];
-    const ccol = game.countries.map(c => mixRgb(this.countryColor(game, c, mode, player), PAPER, 0.24));
+    const PAPER = [238, 226, 200];
+    const ccol = game.countries.map(c => mixRgb(this.countryColor(game, c, mode, player), PAPER, 0.36));
     const pmode = MAP_MODES[mode] && MAP_MODES[mode].province;
-    const pcol = provinces.map(pr => (pmode ? mixRgb(pmode(pr, game), PAPER, 0.1) : ccol[pr.owner]));
+    const pcol = provinces.map(pr => (pmode ? mixRgb(pmode(pr, game), PAPER, 0.22) : ccol[pr.owner]));
     const tileMode = !!(MAP_MODES[mode] && MAP_MODES[mode].tile);
     const occCol = provinces.map(pr => (pr.occ != null && game.countries[pr.occ] ? game.countries[pr.occ].rgb : null));
     const enemies = new Set();
@@ -332,12 +355,12 @@ class MapRenderer {
         if (px < FW - 1 && own[i + 1] >= 0 && own[i + 1] !== o) { nb[i] = 1; nb[i + 1] = 1; }
         if (py < FH - 1 && own[i + FW] >= 0 && own[i + FW] !== o) { nb[i] = 1; nb[i + FW] = 1; }
       }
-      this._glowR = Math.max(6, this.S * 1.6);
+      this._glowR = Math.max(8, this.S * 2.2);
       this._gd = chamferDist(FW, FH, nb, this._glowR, landM);
     }
     const own = this._own, nb = this._nb, gd = this._gd, glowR = this._glowR;
 
-    const SEL = [255, 250, 235], PLY = [255, 206, 84], BORDER = [34, 26, 30];
+    const SEL = [255, 250, 232], PLY = [242, 188, 60], BORDER = [56, 40, 26];
     for (let py = 0; py < FH; py++) {
       for (let px = 0; px < FW; px++) {
         const i = py * FW + px, o4 = i * 4, p = pix[i];
@@ -349,18 +372,18 @@ class MapRenderer {
         else {
           const col = pcol[p];
           r = col[0]; g = col[1]; b = col[2];
-          if (hh > 0.45) { const k = (hh - 0.45) * 0.55; r += (terr[t3] - r) * k; g += (terr[t3 + 1] - g) * k; b += (terr[t3 + 2] - b) * k; }
+          if (hh > 0.48) { const k = (hh - 0.48) * 0.42; r += (terr[t3] - r) * k; g += (terr[t3 + 1] - g) * k; b += (terr[t3 + 2] - b) * k; }
         }
-        let s = 1 + (shade[i] - 1) * reliefK;
-        if (o === selected) s *= 1.12;
+        let s = 1 + (shade[i] - 1) * reliefK * 0.85;
+        if (o === selected) s *= 1.09;
         r *= s; g *= s; b *= s;
         const d = gd[i];
         if (d !== 65535 && !tileMode) {
-          const k = (1 - d / 3 / glowR) ** 2 * 0.42;
-          r *= 1 - k; g *= 1 - k; b *= 1 - k * 0.7;
+          const k = (1 - d / 3 / glowR) ** 1.7 * 0.34;
+          r *= 1 - k * 0.72; g *= 1 - k * 0.82; b *= 1 - k * 0.90;
         }
         if ((px < FW - 1 && pix[i + 1] !== p && pix[i + 1] >= 0 && own[i + 1] === o) || (py < FH - 1 && pix[i + FW] !== p && pix[i + FW] >= 0 && own[i + FW] === o)) {
-          r *= 0.8; g *= 0.8; b *= 0.8;
+          r *= 0.86; g *= 0.84; b *= 0.81;
         }
         const oc = occCol[p];
         if (oc && (px - py + 4096) % 10 < 4) { r = r * 0.25 + oc[0] * 0.75; g = g * 0.25 + oc[1] * 0.75; b = b * 0.25 + oc[2] * 0.75; }
@@ -372,9 +395,9 @@ class MapRenderer {
           else if (py > 0 && own[i - FW] >= 0 && own[i - FW] !== o) o2 = own[i - FW];
           else if (py < FH - 1 && own[i + FW] >= 0 && own[i + FW] !== o) o2 = own[i + FW];
           const bc = (o === selected || o2 === selected) ? SEL : (o === player || o2 === player) ? PLY : BORDER;
-          const a = bc === BORDER ? 0.78 : 0.95;
+          const a = bc === BORDER ? 0.82 : 0.95;
           r = r * (1 - a) + bc[0] * a; g = g * (1 - a) + bc[1] * a; b = b * (1 - a) + bc[2] * a;
-        } else if (coast[i]) { r *= 0.42; g *= 0.4; b *= 0.4; }
+        } else if (coast[i]) { r = r * 0.34 + 58 * 0.66; g = g * 0.34 + 42 * 0.66; b = b * 0.34 + 28 * 0.66; }
         data[o4] = r; data[o4 + 1] = g; data[o4 + 2] = b; data[o4 + 3] = 255;
       }
     }
@@ -608,8 +631,8 @@ class LabelLayer {
     ctx.save();
     ctx.translate(x, y);
     ctx.globalAlpha = alpha;
-    const ink = 'rgba(54, 76, 88, 0.72)';
-    const fillInk = 'rgba(54, 76, 88, 0.36)';
+    const ink = 'rgba(72, 52, 34, 0.78)';
+    const fillInk = 'rgba(76, 54, 34, 0.40)';
     // Outer double azimuth ring
     ctx.strokeStyle = ink;
     ctx.lineWidth = 1.1;
@@ -618,7 +641,7 @@ class LabelLayer {
     ctx.beginPath(); ctx.arc(0, 0, r * 0.54, 0, Math.PI * 2); ctx.stroke();
     // Faint rhumb rays extending outward
     ctx.lineWidth = 0.6;
-    ctx.strokeStyle = 'rgba(64, 86, 98, 0.25)';
+    ctx.strokeStyle = 'rgba(84, 62, 42, 0.28)';
     for (let i = 0; i < 16; i++) {
       const a = i * Math.PI / 8;
       const len = (i % 4 === 0) ? r * 1.9 : (i % 2 === 0 ? r * 1.35 : r * 0.9);
@@ -634,7 +657,7 @@ class LabelLayer {
       ctx.fillStyle = fillInk; ctx.fill();
       ctx.strokeStyle = ink; ctx.lineWidth = 0.8; ctx.stroke();
       ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-px, -py); ctx.lineTo(ca * len, sa * len); ctx.closePath();
-      ctx.fillStyle = 'rgba(235, 232, 222, 0.35)'; ctx.fill();
+      ctx.fillStyle = 'rgba(244, 234, 212, 0.42)'; ctx.fill();
       ctx.stroke();
     }
     // Cardinal N marker
@@ -651,9 +674,9 @@ class LabelLayer {
     ctx.translate(x, y);
     ctx.scale(sc / 36, sc / 36);
     ctx.globalAlpha = alpha;
-    const ink = 'rgba(58, 84, 96, 0.72)';
+    const ink = 'rgba(74, 54, 36, 0.76)';
     ctx.strokeStyle = ink;
-    ctx.fillStyle = 'rgba(58, 84, 96, 0.22)';
+    ctx.fillStyle = 'rgba(74, 54, 36, 0.24)';
     ctx.lineWidth = 1.2;
     // Water ripples under hull
     for (let i = 0; i < 3; i++) {
@@ -681,7 +704,7 @@ class LabelLayer {
     ctx.moveTo(-28, 2); ctx.lineTo(-19, -17); ctx.lineTo(16, -14); ctx.lineTo(26, 2);
     ctx.stroke();
     // Drifting smoke plume
-    ctx.strokeStyle = 'rgba(72, 96, 108, 0.40)';
+    ctx.strokeStyle = 'rgba(88, 66, 46, 0.44)';
     ctx.beginPath();
     ctx.moveTo(-4.5, -15); ctx.bezierCurveTo(-2, -21, 10, -21, 22, -23);
     ctx.moveTo(6.5, -15); ctx.bezierCurveTo(10, -19, 18, -19, 27, -20);
@@ -724,33 +747,35 @@ class LabelLayer {
     ctx.clearRect(0, 0, wr.width, wr.height);
     if (!game || !this.r.world) return;
     const v3 = this.r.view3d && this.r.view3d.active ? this.r.view3d : null;
-    const paper = v3 ? v3.paperBlend() : 0;
+    const paper = v3 ? v3.paperBlend() : 1;
     const mr = this.r.canvas.getBoundingClientRect();
     const fx = mr.width / this.r.world.W, fy = mr.height / this.r.world.H;
     const P = v3 ? (x, y, flat) => v3.project(x, y, flat) : (x, y) => [mr.left - wr.left + x * fx, mr.top - wr.top + y * fy];
     const scaleAt = v3 ? (x, y) => v3.scaleAt(x, y) : () => fx;
     const smoothstep = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
 
-    // 1. Cartographic ocean embellishments (paper-atlas zoom): compass rose, ship vignette & engraved sea names.
-    if (v3 && v3.oceanBasins && paper > 0.12) {
+    // 1. Cartographic ocean embellishments (paper-atlas zoom & 2D parchment map): compass rose, ship vignette & engraved sea names.
+    const basins = v3 ? v3.oceanBasins : this.r.oceanBasins;
+    if (basins && paper > 0.12) {
       const seaAlpha = smoothstep(0.12, 0.72, paper);
-      const { labels: seaLabels, compass, ship } = v3.oceanBasins;
+      const { labels: seaLabels, compass, ship } = basins;
       if (compass) {
         const cq = P(compass.x, compass.y, true);
         if (cq && cq[0] > -50 && cq[0] < wr.width + 50 && cq[1] > -50 && cq[1] < wr.height + 50) {
           const sx = scaleAt(compass.x, compass.y);
-          this.drawCompassRose(ctx, cq[0], cq[1], clamp(compass.r * sx * 0.42, 16, 44), seaAlpha * 0.38);
+          this.drawCompassRose(ctx, cq[0], cq[1], clamp(compass.r * sx * 0.42, 16, 44), seaAlpha * 0.44);
         }
       }
       if (ship) {
         const sq = P(ship.x, ship.y, true);
         if (sq && sq[0] > -60 && sq[0] < wr.width + 60 && sq[1] > -60 && sq[1] < wr.height + 60) {
           const sx = scaleAt(ship.x, ship.y);
-          this.drawShipVignette(ctx, sq[0], sq[1], clamp(sx * 4.5, 18, 46), seaAlpha * 0.34);
+          this.drawShipVignette(ctx, sq[0], sq[1], clamp(sx * 4.5, 18, 46), seaAlpha * 0.38);
         }
       }
       ctx.save();
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const seaPlaced = [];
       for (const s of seaLabels) {
         const sq = P(s.x, s.y, true);
         if (!sq || sq[0] < -110 || sq[0] > wr.width + 110 || sq[1] < -40 || sq[1] > wr.height + 40) continue;
@@ -762,7 +787,11 @@ class LabelLayer {
           ? `600 ${fs.toFixed(1)}px Cinzel, Georgia, serif`
           : `italic 500 ${fs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
         if ('letterSpacing' in ctx) ctx.letterSpacing = s.major ? `${(fs * 0.24).toFixed(1)}px` : `${(fs * 0.08).toFixed(1)}px`;
-        ctx.fillStyle = `rgba(54, 84, 98, ${(seaAlpha * vis * (s.major ? 0.52 : 0.48)).toFixed(2)})`;
+        const tw = ctx.measureText(s.name).width;
+        const sb = [sq[0] - tw * 0.55 - 8, sq[1] - fs * 0.7, sq[0] + tw * 0.55 + 8, sq[1] + fs * 0.7];
+        if (seaPlaced.some(b => sb[0] < b[2] && sb[2] > b[0] && sb[1] < b[3] && sb[3] > b[1])) continue;
+        seaPlaced.push(sb);
+        ctx.fillStyle = `rgba(76, 56, 38, ${(seaAlpha * vis * (s.major ? 0.56 : 0.50)).toFixed(2)})`;
         ctx.fillText(s.name, sq[0], sq[1]);
       }
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
