@@ -508,8 +508,12 @@ table.list tr.me td { background: rgba(164, 120, 48, 0.18); font-weight: 600; }
 .pie-row:hover, .pie-row.on { background: #e8dcc4; }
 
 /* ---------- Characters, portraits, skills & tech */
-.portrait {
+.portrait,
+.portrait-wrap {
   box-shadow: 0 0 0 1px #9c7e4e, 0 0 0 3px #f6efe0, 0 3px 9px rgba(42, 26, 10, 0.25);
+}
+.portrait-wrap .portrait {
+  box-shadow: none;
 }
 .coa { filter: drop-shadow(0 2px 4px rgba(44, 28, 10, 0.32)); }
 .trait {

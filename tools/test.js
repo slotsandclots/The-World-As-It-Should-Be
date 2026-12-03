@@ -3187,6 +3187,66 @@ test('capital flow view: stays read-only, deflates nominal bonds to real units, 
   assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
 });
 
+test('modular 2.5D portrait packs: registry, assets on disk, aging, roles, and extensibility', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runLocal } = loadGame();
+  ctx.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'portrait.js'), 'utf8'), ctx, { filename: 'js/portrait.js' });
+
+  const info = runLocal(`(() => {
+    const pack = PORTRAIT_PACKS.get('historical');
+    const files = [];
+    for (const h of pack.heads.male.concat(pack.heads.female)) files.push(pack.basePath + '/' + h.file);
+    for (const k of Object.keys(pack.outfits)) files.push(pack.basePath + '/' + pack.outfits[k]);
+    for (const hr of pack.hair.male.concat(pack.hair.female)) {
+      if (hr.front) files.push(pack.basePath + '/' + hr.front);
+      if (hr.back) files.push(pack.basePath + '/' + hr.back);
+    }
+    for (const bd of pack.beards) files.push(pack.basePath + '/' + bd.file);
+
+    const young = portraitResolveSpec({ id: 1, look: 104729, age: 30, female: false, role: 'leader' }, { gov: 'democracy' });
+    const elder = portraitResolveSpec({ id: 1, look: 104729, age: 72, female: false, role: 'leader' }, { gov: 'democracy' });
+    const monarch = portraitResolveSpec({ id: 1, look: 104729, age: 62, female: false, role: 'leader' }, { gov: 'absMonarchy' });
+    const queen = portraitResolveSpec({ id: 2, look: 2048, age: 48, female: true, role: 'monarch' }, { gov: 'constMonarchy' });
+    const writer = portraitResolveSpec({ id: 3, look: 777, age: 39, female: false, role: 'figure', kind: 'writer' }, { gov: 'democracy' });
+    const general = portraitResolveSpec({ id: 4, look: 888, age: 54, female: false, role: 'general' }, { gov: 'democracy' });
+    const stressed = portraitResolveSpec({ id: 4, look: 888, age: 54, female: false, role: 'general', loyalty: 15 }, { gov: 'democracy' });
+
+    // Verify zero-code extensibility via PORTRAIT_PACKS.extend and .register
+    const beforeHeads = pack.heads.male.length;
+    PORTRAIT_PACKS.extend('historical', { heads: { male: [{ id: 'm_extra', file: 'heads/m1.webp', tints: [null] }] } });
+    const afterHeads = pack.heads.male.length;
+    PORTRAIT_PACKS.register('fantasy_test', Object.assign({}, pack, { basePath: 'assets/portraits/fantasy' }));
+    const fantSpec = portraitResolveSpec({ id: 5, look: 42, age: 40, female: false, role: 'leader' }, { pack: 'fantasy_test' });
+
+    return {
+      files,
+      sameHeadOnAge: young.headFile === elder.headFile,
+      hairGraysWithAge: young.hairHex !== elder.hairHex,
+      monarchOutfit: monarch.outfitFile,
+      monarchCrowned: monarch.crowned,
+      queenOutfit: queen.outfitFile,
+      writerOutfit: writer.outfitFile,
+      generalOutfit: general.outfitFile,
+      stressedUsesZaun: stressed.light.key === PORTRAIT_LIGHTS.zaun.key,
+      extended: afterHeads === beforeHeads + 1,
+      fantBase: fantSpec.basePath,
+    };
+  })()`);
+
+  const missing = info.files.filter(rel => !fs.existsSync(path.join(__dirname, '..', rel)));
+  assert(!missing.length, 'Missing portrait layer assets: ' + missing.join(', '));
+  assert(info.sameHeadOnAge, 'Character should keep the same base head while aging');
+  assert(info.hairGraysWithAge, 'Hair tint should silver as character ages from 30 to 72');
+  assert(info.monarchOutfit.includes('monarch.webp') && info.monarchCrowned, 'Absolute monarch should wear royal regalia and crown');
+  assert(info.queenOutfit.includes('f_monarch.webp'), 'Female monarch should wear tailored f_monarch regalia');
+  assert(info.writerOutfit.includes('writer.webp'), 'Notable writer should wear writer attire');
+  assert(info.generalOutfit.includes('general.webp'), 'General should wear military uniform');
+  assert(info.stressedUsesZaun, 'Disloyal/stressed character should shift to high-contrast dramatic lighting');
+  assert(info.extended, 'PORTRAIT_PACKS.extend should append new heads cleanly');
+  assert(info.fantBase === 'assets/portraits/fantasy', 'PORTRAIT_PACKS.register should resolve custom theme pack paths');
+});
+
 test('the interior minister works through the police, the chief of staff through the press, the finance minister through audits, the defense minister through the army budget, the foreign minister through the embassies', () => {
   const r = run(`(() => {
     const g = createGame('interior', { size: 'small', countries: 8 }); setPlayer(g, 0);

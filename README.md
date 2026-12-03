@@ -56,7 +56,7 @@ Nations border each other by land or across narrow straits.
 | Fascist State | None | Military, business | Maximum mobilization and aggression |
 | Theocracy | None | Clergy | Rule by sacred law |
 
-**Characters.** Every nation has a cast with skills (administration, diplomacy, military, charisma), traits, loyalty, ambition and procedurally drawn portraits:
+**Characters.** Every nation has a cast with skills (administration, diplomacy, military, charisma), traits, loyalty, ambition and modular 2.5D painted portraits:
 - **Leader:** their skills and traits shape approval, corruption, relations and the army.
 - **Cabinet:** a chief of staff plus ministers of the interior, finance, foreign affairs and defense, each running a department and bringing their faction's goodwill. A capable interior minister makes the police budget go further against unrest (a poor one wastes it), a capable chief of staff wins the newspapers over, a capable finance minister's audits stop courtiers skimming the treasury, a capable defense minister makes the officers feel the money spent on the army, and a capable foreign minister gets treaties signed and makes goodwill missions go further.
 - **Generals:** they lead the army, and disloyal, ambitious ones stage coups.
@@ -228,7 +228,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/sim.js` | The simulation's schedule (which systems run weekly, monthly, yearly), politics, elections, regime change, war, peace, diplomacy, actions, save/load |
 | `js/characters.js` | Leaders, cabinets, generals, opposition, heirs; loyalty and succession |
 | `js/agency.js` | Characters' goals, memories, opinions, friends and rivals, and what they do about them |
-| `js/portrait.js` | Procedural shaded SVG portraits with role/regime attire, aging, and stress expressions |
+| `js/portrait.js` | Modular 2.5D painted layer portrait compositor (`PORTRAIT_PACKS`, `assets/portraits/historical/*.webp`) with live skin/hair/age tinting, regime dual-rim lighting, and SVG fallback |
 | `js/art.js` | Icons, generated national flags, heraldic coats of arms, and illustrated event scenes |
 | `js/screencharts.js` | Read-only SVG parliament hemicycle and visual constitution matrix (`css/polish.css` for smooth transitions) |
 | `js/tech.js` | Technology tree and research |
