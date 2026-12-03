@@ -122,6 +122,9 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
       payCrises: count(/runs out of foreign currency/), goldAttacks: count(/Speculators attack the /), parityHeld: count(/defends its gold parity/), leftGold: count(/leaves the gold standard/), fxCrises: count(/currency collapses/), foreignDefaults: count(/defaults on its foreign debts/), squeezedShare: +(squeezed / Math.max(1, squeezeOf)).toFixed(3),
       extDebt: +(mean(alive.map(c => typeof extDebtOf === 'function' ? extDebtOf(c) / Math.max(0.01, c.gdp) : 0)) * 100).toFixed(1),
       figures: +mean(figCount).toFixed(2), famous: +mean(famousCount).toFixed(2), worksPublished: count(/ publishes "| unveils /),
+      uprisingsCrushed: count(/ crushes the .* uprising/), uprisingsNegotiated: count(/ negotiates with the /),
+      civilWars: count(/^CIVIL WAR in /), civilReunifications: count(/ wins the .* Civil War and reunites /),
+      civilSplits: count(/ ends in a lasting split:/), secessionWars: count(/^WAR OF SECESSION!/),
     };
   })()`);
   worlds.push(w);
@@ -129,9 +132,11 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
 }
 
 const NUM = ['regimeChanges', 'wars', 'warMonthsMean', 'capitulations', 'negotiatedPeace', 'elections', 'hung', 'lawsAdopted', 'referendums', 'survivors',
+  'uprisingsCrushed', 'uprisingsNegotiated', 'civilWars', 'civilReunifications', 'civilSplits', 'secessionWars',
   'growthMean', 'growthSd', 'growthTotalSd', 'calmFalling', 'recessionShare', 'depressions', 'priceCV', 'priceRange', 'sol', 'inequality', 'unemployment', 'unemploymentMax', 'inflation', 'inflationSd', 'deflationShare', 'hyperinflation', 'rate', 'creditGdp', 'confidence', 'bankingCrises', 'bankBailouts', 'bankNationalized', 'bankLetFail', 'pricesPaid', 'promisesBroken', 'billsForced', 'bankruptcyWaves', 'sovDefaults', 'debtCuts', 'debtPrinting', 'debtCrises', 'stateDebt', 'unifications', 'uni', 'currentMax', 'gini', 'pensionShare', 'minorityLeague', 'urbanShare', 'slumShare', 'rentBurden', 'elderly', 'popGrowth', 'minorityStart', 'minorityEnd', 'grievance', 'immigration', 'claimWars', 'claimsHeld', 'stability', 'crisisShare', 'worldWars', 'worldWarMonths', 'joinedLate', 'separatePeace', 'revengeWars', 'demagogues', 'stabInBack', 'mythSeeded', 'demagoguesInPower', 'enablingActs', 'treatiesBroken', 'axisPacts', 'revanchismMean', 'revanchismHigh', 'payCrises', 'goldAttacks', 'parityHeld', 'leftGold', 'fxCrises', 'foreignDefaults', 'squeezedShare', 'extDebt', 'figures', 'famous', 'worksPublished', 'msPerMonth'];
 const LABEL = {
   regimeChanges: 'Regime changes / world', wars: 'Wars / world', warMonthsMean: 'War length (months)', capitulations: 'Capitulations', negotiatedPeace: 'Negotiated peaces',
+  uprisingsCrushed: 'Uprisings crushed / world', uprisingsNegotiated: 'Uprisings negotiated / world', civilWars: 'Civil wars / world', civilReunifications: 'Civil war reunifications / world', civilSplits: 'Civil war lasting splits / world', secessionWars: 'Wars of secession / world',
   elections: 'Free elections', hung: 'Hung parliaments', lawsAdopted: 'Laws adopted', referendums: 'Referendum news', survivors: 'Nations surviving (of 14)',
   growthMean: 'GDP per person growth, mean %/yr', growthSd: 'GDP per person growth, std dev (pp)', growthTotalSd: 'Total GDP growth std dev, incl. borders', calmFalling: 'Calm years with falling GDP/person (target <0.2)', recessionShare: 'Share of nation-years with falling GDP/person', depressions: 'Depressions (GDP/person >10% below peak)',
   priceCV: 'World price volatility (CV)', priceRange: 'World price max/min ratio', sol: 'Living standard (end)', inequality: 'Upper/lower living standard',

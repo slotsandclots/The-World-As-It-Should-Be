@@ -184,6 +184,7 @@ function interestClout(c) {
     if (p.cult && game_cultureOf(c) != null) t.minorities += (p.pop || 0) * (1 - (p.cult[game_cultureOf(c)] || 0)) * 0.25;
   }
   if (c.igLeaders) for (const k in t) if (c.igLeaders[k]) t[k] *= 0.8 + c.igLeaders[k].skills.cha / 25;
+  if (typeof suppressedCloutFactor === 'function') for (const k in t) t[k] *= suppressedCloutFactor(c, k);
   const s = Object.values(t).reduce((a, b) => a + b, 0) || 1;
   for (const k in t) t[k] /= s;
   return t;

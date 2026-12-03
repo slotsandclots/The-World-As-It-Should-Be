@@ -127,7 +127,7 @@ function tickEscalation(game) {
   const rng = game.rng;
   const alive = game.countries.filter(c => c.alive);
   for (const war of game.wars.slice()) {
-    if (war.independence || game.month - war.start < 2 || !war.a.length || !war.b.length) continue;
+    if (war.independence || war.civil || war.secession || game.month - war.start < 2 || !war.a.length || !war.b.length) continue;
     // The player is asked when an ally is losing.
     const P = game.player >= 0 ? game.countries[game.player] : null;
     if (P && P.alive && !sideOf(war, P.id) && !isAtWar(game, P.id) && rng.chance(0.04)) {

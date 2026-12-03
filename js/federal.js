@@ -101,8 +101,11 @@ function tickSeparatism(game, c) {
     s.angry = (s.angry || 0) * 0.95;
     pressure += s.support * s.radicalism / 100 * (pop / Math.max(1, c.pop)) * 0.5;
     for (const p of r.provs) p._sepPressure = s.support * s.radicalism / 100; // where it lies (balance.js, unrest per province)
-    // Secession.
-    if (s.support > 55 && s.radicalism > 65 && game.rng.chance(0.015)) secede(game, c, r);
+    // Secession: the government can concede autonomy, let them go, or fight a war of secession.
+    if (s.support > 55 && s.radicalism > 65 && game.rng.chance(0.015)) {
+      if (typeof triggerSecession === 'function') triggerSecession(game, c, r);
+      else secede(game, c, r);
+    }
   }
   c.separatistPressure = pressure;
 }

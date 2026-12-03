@@ -83,7 +83,11 @@ function gatherAlerts(game, c) {
   // War
   for (const w of warsOf(game, c.id)) {
     const sc = warScore(game, w, c.id);
-    add('war', sc < -30 ? 'bad' : 'warn', `${w.name}: war score ${fmtSigned(sc, 0)}`);
+    add('war', sc < -30 || w.civil || w.secession ? 'bad' : 'warn', `${w.name}: war score ${fmtSigned(sc, 0)}`);
+  }
+  if (typeof activeRebelPatron === 'function') {
+    const pat = activeRebelPatron(game, c);
+    if (pat) add('politics', 'bad', `${game.countries[pat.by].name} is arming rebels inside our borders`);
   }
   if (c.warExhaustion > 50) add('war', 'bad', `War exhaustion ${Math.round(c.warExhaustion)}`);
   // World wars, the memory of defeat and treaty limits (worldwar.js, revanchism.js).

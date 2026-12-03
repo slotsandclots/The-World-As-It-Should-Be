@@ -59,6 +59,93 @@ Object.assign(UI, {
     });
   },
 
+  // An uprising breaks out: the player chooses to crush it (risking civil war), negotiate, or step down.
+  showUprisingDialog(it) {
+    const g = App.game, c = this.player(), u = it.uprising;
+    if (!c || !c.alive || !u) { this.processPending(); return; }
+    const f = crushForces(g, c, u), sp = planCivilSplit(g, c, u);
+    const patron = u.patronId != null ? g.countries[u.patronId] : null;
+    const provNames = sp.provIds.slice(0, 5).map(id => esc(g.world.provinces[id].name)).join(', ');
+    const row = (l, v) => `<div class="kv"><span>${l}</span><span>${v}</span></div>`;
+    let body = `<p><b>${esc(u.leader ? u.leader.name : 'Rebel leaders')}</b> calls the <b>${esc(u.name)}</b> to arms across ${esc(c.name)}, demanding a <b>${esc(GOVS[u.gov].name)}</b>.</p>` +
+      row('State forces (army, officers, police)', `<b>${f.stateForce}</b> <span class="muted">(military loyalty ${f.militaryLoyalty}, officers ${f.officerLoyalty})</span>`) +
+      row('Rebel strength', `<b class="bad">${f.rebelForce}</b>${patron ? ` <span class="bad">(armed by ${esc(patron.name)})</span>` : ''}`) +
+      row('Chance a crackdown succeeds', `<b class="${f.chance >= 0.55 ? 'good' : f.chance >= 0.35 ? 'warn' : 'bad'}">${pct(f.chance)}</b>`) +
+      (sp.provIds.length ? row('Provinces ready to revolt', `${sp.provIds.length} of ${c.provinceCount} (${provNames}${sp.provIds.length > 5 ? ', …' : ''})`) : '');
+    const buttons = [
+      {
+        cls: 'opt',
+        label: `<div class="lbl">Crush the uprising (${pct(f.chance)} chance)</div><div class="small muted">Send the army and police in. If it holds, ${esc(u.leader ? u.leader.name : 'their leaders')} are arrested and the ${esc(FACTIONS[u.ig].name.toLowerCase())} lose clout for years — but martyrs store up bitterness. If it fails, <b>civil war erupts</b> (${sp.provIds.length} province${sp.provIds.length === 1 ? '' : 's'} and ~${pct(sp.armyShare)} of the army break away).</div>`,
+        fn: () => { const r = resolveUprising(g, c, u, 'crush'); this.toast(r.msg, r.outcome === 'crushed' ? 'good' : 'bad'); },
+      },
+      {
+        cls: 'opt',
+        label: `<div class="lbl">Negotiate and concede</div><div class="small muted">${u.demand ? esc(u.demand.text) : 'Make broad concessions'} and bring ${esc(u.leader ? u.leader.name : 'their leader')} into the cabinet. Legitimacy −5, but civil war is averted.</div>`,
+        fn: () => { const r = resolveUprising(g, c, u, 'negotiate'); this.toast(r.msg, 'info'); },
+      },
+      {
+        cls: 'opt',
+        label: `<div class="lbl">Step down</div><div class="small muted">Hand power over peacefully to the ${esc(GOVS[u.gov].name)} and avoid bloodshed.</div>`,
+        fn: () => { const r = resolveUprising(g, c, u, 'stepdown'); this.toast(r.msg, 'info'); },
+      },
+    ];
+    this.openModal({
+      art: sceneSVG('revolution', 'upr' + g.month), kicker: `Uprising · ${esc(c.name)} · ${gameDate(g)}`,
+      title: `The ${esc(u.name)} Rises Up`, body: this.withPortrait(it.charId, body), buttons,
+    });
+  },
+
+  // Civil war outbreak: choose which side to lead. Losing the civil war ends the game.
+  showCivilWarChoiceDialog(it) {
+    const g = App.game, gov = g.countries[it.govId], reb = g.countries[it.rebelId];
+    if (!gov || !reb || !gov.alive || !reb.alive) { this.processPending(); return; }
+    const row = (l, v) => `<div class="kv"><span>${l}</span><span>${v}</span></div>`;
+    const body = `<p>The crackdown has failed and the nation has torn in two. ${it.defectedCount ? `<b>${it.defectedCount}</b> general${it.defectedCount > 1 ? 's have' : ' has'} defected to the rebels.` : 'Armies are forming on both sides.'}</p>` +
+      row(esc(formalName(gov)), `${gov.provinceCount} provinces · ${fmtPop(gov.pop)} · strength ${strength(gov).toFixed(0)}`) +
+      row(esc(formalName(reb)), `${reb.provinceCount} provinces · ${fmtPop(reb.pop)} · strength ${strength(reb).toFixed(0)}`) +
+      `<div class="alert bad" style="margin-top:10px">Choose your side. Victory reunites the nation under your rule; <b>if your side loses the civil war, your game is over.</b></div>`;
+    this.openModal({
+      art: sceneSVG('war', 'cw' + it.warId), kicker: `Civil War · ${gameDate(g)}`,
+      title: `Choose Your Side`, body: this.withPortrait(it.charId, body),
+      buttons: [
+        { cls: 'opt', label: `<div class="lbl">Fight for the ${esc(formalName(gov))}</div><div class="small muted">Stand with the existing government and crush the rebellion on the battlefield.</div>`, fn: () => { const r = resolveCivilWarChoice(g, it.warId, 'gov'); this.toast(r.msg, 'info'); } },
+        { cls: 'opt', label: `<div class="lbl">Lead the ${esc(formalName(reb))}</div><div class="small muted">Take command of the revolution under ${esc(reb.leader ? reb.leader.name : 'the rebels')} and fight to remake the state.</div>`, fn: () => { const r = resolveCivilWarChoice(g, it.warId, 'rebel'); this.toast(r.msg, 'info'); } },
+      ],
+    });
+  },
+
+  // Separatist crisis: concede autonomy, let the region leave peacefully, or fight a war of secession.
+  showSecessionDialog(it) {
+    const g = App.game, c = this.player(), info = it.info;
+    if (!c || !c.alive || !info) { this.processPending(); return; }
+    const row = (l, v) => `<div class="kv"><span>${l}</span><span>${v}</span></div>`;
+    const body = `<p>Separatists in <b>${esc(info.name)}</b> have declared the authority of ${esc(c.name)} at an end across ${info.provCount} province${info.provCount > 1 ? 's' : ''}.</p>` +
+      row('Region population', `${fmtPop(info.pop)} (${pct(info.pop / Math.max(1, c.pop))} of the nation)`) +
+      row('Status', info.alreadyAuto ? 'Already autonomous' : 'Under direct administration');
+    const buttons = [];
+    if (!info.alreadyAuto) {
+      buttons.push({
+        cls: 'opt',
+        label: `<div class="lbl">Concede autonomy</div><div class="small muted">Make ${esc(info.name)} an autonomous region (less tax and fewer soldiers, but the union holds and separatism falls).</div>`,
+        fn: () => { const r = resolveSecession(g, c, info, 'autonomy'); this.toast(r.msg, 'info'); },
+      });
+    }
+    buttons.push({
+      cls: 'opt',
+      label: `<div class="lbl">Fight a war of secession</div><div class="small muted">Refuse to let ${esc(info.name)} go. They take up arms and we march to restore the union.</div>`,
+      fn: () => { const r = resolveSecession(g, c, info, 'fight'); this.toast(r.msg, 'bad'); },
+    });
+    buttons.push({
+      cls: 'opt',
+      label: `<div class="lbl">Let them go peacefully</div><div class="small muted">Recognize ${esc(info.name)}'s independence (legitimacy −4, warm relations, no war).</div>`,
+      fn: () => { const r = resolveSecession(g, c, info, 'release'); this.toast(r.msg, 'info'); },
+    });
+    this.openModal({
+      art: sceneSVG('crowd', 'sec' + g.month), kicker: `Secession Crisis · ${esc(c.name)} · ${gameDate(g)}`,
+      title: `${esc(info.name)} Rises for Independence`, body, buttons,
+    });
+  },
+
   withPortrait(charId, html) {
     const g = App.game;
     if (!charId || !g) return html;
@@ -256,6 +343,9 @@ Object.assign(UI, {
         break;
       }
       case 'movement': this.showMovementCrisis(it); break;
+      case 'uprising': this.showUprisingDialog(it); break;
+      case 'civilWarChoice': this.showCivilWarChoiceDialog(it); break;
+      case 'secession': this.showSecessionDialog(it); break;
       case 'deposed': {
         campaignMarkDeposed(g);
         const how = it.how === 'coup' ? 'a military coup' : 'a revolution';

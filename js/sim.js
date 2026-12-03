@@ -672,6 +672,10 @@ function checkCrisis(game, c) {
     return;
   }
   const r = pickRevolution(game, c);
+  if (r.how === 'revolution' && typeof triggerUprising === 'function') {
+    triggerUprising(game, c, { gov: r.gov, source: 'crisis' });
+    return;
+  }
   changeGovernment(game, c, r.gov, r.how);
 }
 
@@ -808,6 +812,15 @@ function transferProvince(game, pid, to) {
 
 function eliminateCountry(game, id, by) {
   const c = game.countries[id];
+  if (!c || !c.alive) return;
+  if (typeof reuniteCivilWar === 'function') {
+    const cw = game.wars.find(w => w.civil && !w.civilSettled && (w.civil.parent === id || w.civil.rebel === id) && (w.a.includes(by) || w.b.includes(by)));
+    if (cw) { reuniteCivilWar(game, cw, id); return; }
+  }
+  if (typeof reuniteSecession === 'function') {
+    const sw = game.wars.find(w => w.secession && !w.secessionSettled && w.secession.rebels === id && w.secession.parent === by);
+    if (sw) { reuniteSecession(game, sw); return; }
+  }
   c.alive = false;
   c.overlord = null; c.subjectType = null; c.integration = null;
   for (const s of game.countries) if (s.overlord === id) { s.overlord = null; s.subjectType = null; s.integration = null; }
@@ -818,6 +831,14 @@ function eliminateCountry(game, id, by) {
 }
 
 function capitulate(game, war, loserId, takerId) {
+  if (war.civil && !war.civilSettled && (loserId === war.civil.parent || loserId === war.civil.rebel) && typeof reuniteCivilWar === 'function') {
+    reuniteCivilWar(game, war, loserId);
+    return;
+  }
+  if (war.secession && !war.secessionSettled && loserId === war.secession.rebels && typeof reuniteSecession === 'function') {
+    reuniteSecession(game, war);
+    return;
+  }
   const loser = game.countries[loserId];
   const side = war.a.includes(loserId) ? 'a' : 'b';
   const enemies = side === 'a' ? war.b : war.a;
@@ -852,6 +873,7 @@ function endWar(game, war, reason) {
   game.wars.splice(idx, 1);
   clearOccupation(game, war);
   if (war.independence) settleIndependence(game, war);
+  if (war.civil && reason === 'peace' && typeof settleCivilWarPeace === 'function') settleCivilWarPeace(game, war);
   for (const x of war.a) {
     for (const y of war.b) {
       game.truces[truceKey(x, y)] = game.month + 60;
@@ -892,10 +914,12 @@ function tickWars(game) {
     // In a world war the great powers decide the peace, even if we fight in it.
     const aiPeace = !involvesPlayer || (war.world && war.a[0] !== game.player && war.b[0] !== game.player);
     if (aiPeace) {
-      // Total war: belligerents in a world war hold on longer before they seek peace.
-      const ex = Math.max(war.exA, war.exB), exLimit = war.world ? 60 : 45;
-      if ((ex > exLimit && rng.chance(perStepChance(0.06 + (ex - exLimit) * 0.004))) || months > 120) {
+      // Total war and civil wars hold on longer before accepting a stalemate peace.
+      const ex = Math.max(war.exA, war.exB), exLimit = war.world ? 60 : war.civil ? CIVIL.SPLIT_EX_LIMIT : 45;
+      const civilStalemate = !war.civil || (months >= CIVIL.SPLIT_MIN_MONTHS && war.exA > 45 && war.exB > 45 && Math.abs(warScore(game, war, war.a[0])) < 35);
+      if ((ex > exLimit && civilStalemate && rng.chance(perStepChance(0.06 + (ex - exLimit) * 0.004))) || months > (war.civil ? 84 : 120)) {
         if (war.world) { endWar(game, war, 'peace'); continue; }
+        if (war.civil || war.secession) { endWar(game, war, 'peace'); continue; }
         const sa = warScore(game, war, war.a[0]);
         const W = sa > 0 ? war.a[0] : war.b[0], Lo = sa > 0 ? war.b[0] : war.a[0];
         const weak = strength(game.countries[Lo]) < strength(game.countries[W]) * 0.4;
@@ -1456,6 +1480,7 @@ const SYSTEMS = [
   { id: 'empire', every: RHYTHM.MONTH, run: game => aiEmpire(game) },
   { id: 'blocs', every: RHYTHM.MONTH, run: game => tickBlocs(game) },
   { id: 'federal', every: RHYTHM.MONTH, run: game => tickFederal(game) },
+  { id: 'civilwars', every: RHYTHM.MONTH, run(game) { if (typeof tickCivilWars === 'function') tickCivilWars(game); } },
   { id: 'reparations', every: RHYTHM.MONTH, run: game => tickReparations(game) },
   { id: 'diplomacy', every: RHYTHM.MONTH, run: game => tickDiplomacy(game) },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
@@ -1772,19 +1797,33 @@ const DIPLO_ACTIONS = [
   },
   {
     id: 'rebels', name: 'Fund Rebels', pc: 35, money: 0.004,
-    desc: 'Stability −12, unrest +15 for the target. 35% chance we are caught (−40 relations). If their regime collapses, it may adopt our system.',
+    desc: 'Arm insurgents in the target (stability −12, unrest +15, and our arms strengthen any uprising for three years). 35% chance we are caught (−40 relations).',
     check: () => null,
     run(game, c, t) {
       adjust(t, { stability: -12, unrest: 15 });
+      if (typeof noteRebelPatron === 'function') noteRebelPatron(game, t, c);
       let msg = `Arms and money flow to dissidents in ${t.name}.`;
       if (game.rng.chance(0.35)) { addRel(game, c.id, t.id, -40); msg += ' Our involvement has been discovered!'; logNews(game, `${t.name} accuses ${c.name} of funding insurgents.`, 'diplo', [c.id, t.id]); }
       if (t.stability < CRISIS_LEVEL && game.rng.chance(0.45) && t.gov !== c.gov) {
-        changeGovernment(game, t, c.gov, 'revolution');
-        addRel(game, c.id, t.id, 40);
-        msg += ` The regime collapses! The ${formalName(t)} rises in its place.`;
+        if (typeof triggerUprising === 'function') {
+          const res = triggerUprising(game, t, { gov: c.gov, source: 'patron' });
+          if (res && res.outcome === 'civilwar') msg += ` An uprising erupts into the ${res.war.name}!`;
+          else if (res && res.outcome === 'stepdown') { addRel(game, c.id, t.id, 40); msg += ` The regime steps down! The ${formalName(t)} rises in its place.`; }
+          else if (res && res.outcome === 'crushed') msg += ` An uprising breaks out, but the government crushes it.`;
+        } else {
+          changeGovernment(game, t, c.gov, 'revolution');
+          addRel(game, c.id, t.id, 40);
+          msg += ` The regime collapses! The ${formalName(t)} rises in its place.`;
+        }
       }
       return msg;
     },
+  },
+  {
+    id: 'backCivilWar', name: 'Send Arms & Funds', pc: 0,
+    desc: 'Back this side in its civil war or war of secession (0.6% of GDP sent as funds and arms; +25 relations with them, −35 with their rival; once a year).',
+    check: (game, c, t) => (typeof canBackCivilWar === 'function' ? canBackCivilWar(game, c, t) : 'hidden'),
+    run(game, c, t) { return backCivilWar(game, c, t, false).msg; },
   },
   {
     id: 'war', name: 'Declare War', pc: 20, desc: 'Invade a neighbor. Democracies dislike wars of aggression.',

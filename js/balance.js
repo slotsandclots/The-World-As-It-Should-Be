@@ -132,6 +132,7 @@ function tickBalance(game) {
       const t = rng.pick(enemies);
       c.pc -= 35;
       adjust(t, { stability: -8, unrest: 12 });
+      if (typeof noteRebelPatron === 'function') noteRebelPatron(game, t, c);
       if (t.id === game.player) toastPlayer(game, `Insurgents armed by ${c.name} are stirring up trouble in our provinces.`, 'bad');
     }
   }

@@ -82,7 +82,8 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 - Lose an election and you can concede, or refuse and gamble on the army.
 - **Political movements** (labor, agrarian, liberal, nationalist, religious, monarchist) grow out of aggrieved pops. They make demands, radicalize when ignored, and can rise up behind their own leaders. Meet their demands, suppress them, or co-opt their leaders.
 - **Events** come in chains: scandals that break months later, ultimatums with follow-ups, election debates decided by charisma, dissident manifestos leading to round-table talks, and summits with foreign leaders.
-- Below 30 stability (or above 55 unrest), coups and revolutions can topple any regime. A starving workforce turns communist and a humiliated nationalist one turns fascist. You can also attempt your own regime change.
+- Below 30 stability (or above 55 unrest), coups can topple a regime and revolutions break out as **uprisings** led by an aggrieved interest group, movement or dissident. Choose whether to **crush it** (decided by real army, officer and police loyalty against rebel pops, radicalism and foreign arms: if crushed, its leaders are arrested and its clout drops for years while martyrs store up bitterness; if it fails, **civil war** erupts), **negotiate** (concede its demanded law and bring its leader into the cabinet), or **step down**.
+- **Civil wars:** the country splits by where the rebels' classes and local unrest are strongest, and disloyal generals defect with part of the army. Choose whether to fight for the government or lead the revolution (losing the civil war ends your game). Victory reunites the nation; an exhausted stalemate can leave a lasting split. Foreign powers can back either side with arms and funds, and AI nations face the same uprisings and civil wars.
 
 **Pops and economy.**
 - **Pops:** every province holds nine social classes: peasants, laborers, workers, soldiers, clerks, officials, clergy, capitalists and landowners. Each has a size, income, savings, standard of living and political lean. New jobs recruit from the peasantry; clerks and capitalists also need literacy.
@@ -98,14 +99,14 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 - **Releases:** conquered land can be returned to its people, or used to restore a fallen nation, independent or as a subject.
 - **Blocs:** military pacts (collective defense), free-trade zones and customs unions (a shared market that trades tariff-free before the world market, with a common external tariff for customs unions) and confederations. Members vote on applicants; leaders invite, expel and set the tariff. A founding partner or invitee decides for itself, by relations, shared politics, threats and what the bloc offers, and the Blocs tab shows the chance it will accept. AI nations found and join blocs the same way, and turn each other down too.
 - **Provinces:** click any province for its details. Your own can become special economic zones, autonomous regions or (if conquered) colonial administrations.
-- **Separatism:** unintegrated conquests and federal states grow separatist movements, answered with autonomy, repression or a referendum. Large nations can federalize, and confederations can merge into one federation.
+- **Separatism:** unintegrated conquests and federal states grow separatist movements, answered with autonomy, repression or a referendum. When a separatist region rises up, you can concede autonomy, let it depart peacefully, or fight a **war of secession** to keep the union. Large nations can federalize, and confederations can merge into one federation.
 - **Coalitions:** with no majority (101 of 200 seats), parties form coalitions. Partners hold ministries and make policy demands; ignore them and they walk out, bringing the government down. Minority governments are possible but fragile.
 
 **Technology.** 19 technologies across industry, land, society, military and statecraft. Queue up to five projects, or let the academy choose the next one by your government's tastes and your inventors' fields. They're researched with points from education, literacy and the economy, and each gives specific bonuses: more productive buildings, a stronger army or defense, less corruption, better tax collection.
 
 **War & diplomacy.**
 - Relations follow ideological distance and leaders' diplomatic skill.
-- Diplomatic actions: trade deals, defensive alliances (allies get called in), funding rebels to topple rival regimes, wars of conquest.
+- Diplomatic actions: trade deals, defensive alliances (allies get called in), funding rebels (whose arms strengthen uprisings for three years), sending arms and funds to a side in a foreign civil war or war of secession, wars of conquest.
 - Provinces change hands at the front. Take an enemy's capital (or most of its land) and it capitulates.
 - **Conquest has costs:**
   - **Infamy:** wars of aggression and taking land raise infamy, which sours relations with everyone.
@@ -227,6 +228,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/events.js` | Event engine (chains, flags, scheduled follow-ups) and the events themselves |
 | `js/revanchism.js` | The memory of defeat: revanchism, the stab-in-the-back myth, demagogues, disarmament treaties |
 | `js/worldwar.js` | Great powers, nations joining wars in progress, rival and revisionist pacts, world wars, peace conferences |
+| `js/civilwar.js` | Fightable uprisings, civil wars (province and army splits, side choice, foreign backing, reunification or lasting split), and separatist wars of secession |
 | `js/campaign.js` | The First Republic campaign: setup, story steps, endings |
 | `js/capitalview.js` | Read-only capital & debt flow view helpers (real-deflated foreign bonds + external loans, net creditor/debtor positions) |
 | `js/render.js` | Map mode color tables, zoom-layered curved label overlay (oceans, nations, mountain ranges, rivers, compass rose, ship vignette, cities, provinces, event pulses) and 2D flat fallback renderer |
