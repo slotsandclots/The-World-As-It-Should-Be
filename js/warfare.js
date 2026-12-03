@@ -33,6 +33,27 @@ function frontSectors(game, war, side) {
   return out;
 }
 
+// The war dead leave the people. Soldiers who fall come out of the soldier pops, spread over the
+// provinces by where the soldiers live; if the army is larger than its soldier pops (it was raised
+// faster than the barracks filled), the rest fall from the young men of the countryside: peasants,
+// then laborers. Before this, a fallen soldier came home as a peasant when his post was cut.
+// Returns the dead actually taken out of the pops; c.warDeadYear counts them for the Society card.
+function buryTheDead(game, c, n) {
+  if (!(n > 0)) return 0;
+  const provs = game.world.provinces.filter(p => p.owner === c.id && p.pops);
+  let left = n;
+  for (const t of ['soldiers', 'peasants', 'laborers']) {
+    const total = provs.reduce((s, p) => s + (p.pops[t] || 0), 0);
+    if (total <= 0 || left <= 0) continue;
+    const share = Math.min(t === 'soldiers' ? 1 : 0.5, left / total);
+    for (const p of provs) { const d = (p.pops[t] || 0) * share; p.pops[t] -= d; p.pop -= d; left -= d; }
+  }
+  const taken = n - Math.max(0, left);
+  if (taken > 0) c.pop = Math.max(0, (c.pop || 0) - taken);
+  c._warDead = (c._warDead || 0) + taken;
+  return taken;
+}
+
 function isSeaLink(game, a, b) {
   const L = game.world.seaLinks;
   if (!L) return false;
@@ -75,8 +96,10 @@ function fightFronts(game, war) {
       const lossA = 0.006 * P.losses * (win ? 0.8 : 1.3), lossD = 0.006 * dP.losses * (win ? 1.3 : 0.8);
       // The dead are counted: they are mourned, and remembered (revanchism.js).
       war.dead = war.dead || {};
-      for (const id of side) { const x = game.countries[id]; war.dead[id] = (war.dead[id] || 0) + x.army * lossA; x.army *= 1 - lossA; }
-      for (const id of other) { const x = game.countries[id]; war.dead[id] = (war.dead[id] || 0) + x.army * lossD; x.army *= 1 - lossD; }
+      let deadA = 0, deadD = 0;
+      for (const id of side) { const x = game.countries[id], d = x.army * lossA; deadA += d; war.dead[id] = (war.dead[id] || 0) + d; x.army *= 1 - lossA; buryTheDead(game, x, d); }
+      for (const id of other) { const x = game.countries[id], d = x.army * lossD; deadD += d; war.dead[id] = (war.dead[id] || 0) + d; x.army *= 1 - lossD; buryTheDead(game, x, d); }
+      recordBattle(game, war, { p: p.id, at: s.from, df: defId, side: key, win, deadA, deadD });
       if (typeof battleFought === 'function') battleFought(game, win ? s.from : defId, win ? defId : s.from, win);
       if (!win) continue;
       const taker = s.from;
@@ -107,6 +130,41 @@ function fightFronts(game, war) {
       capitulate(game, war, id, taker);
     }
   }
+}
+
+// ------------------------------------------------------------------ the record of a war
+// Every battle is written down, so the war screen and the news can say where the war was
+// fought, who commanded, and what it cost. Recording reads the simulation and changes nothing.
+// war.battles = [{ m, w, p, at, df, gA, gD, side, win, deadA, deadD }] (the latest BATTLE_LOG kept)
+// war.fought = { A, B } battles fought by each side's attacks · war.won = { A, B } battles won
+// war.lost = { A, B } the dead on each side · war.toll = [[month, dead on side a, dead on side b]], one row a month (warToll)
+const BATTLE_LOG = 40;
+
+function recordBattle(game, war, b) {
+  const genName = id => { const c = game.countries[id], g = c && c.generals && typeof bestGeneral === 'function' ? bestGeneral(c) : null; return g ? g.name : null; };
+  const rec = { m: game.month, p: b.p, at: b.at, df: b.df, gA: genName(b.at), gD: genName(b.df), side: b.side, win: b.win, deadA: Math.round(b.deadA), deadD: Math.round(b.deadD) };
+  if (game.week != null) rec.w = game.week;
+  (war.battles = war.battles || []).push(rec);
+  if (war.battles.length > BATTLE_LOG) war.battles.splice(0, war.battles.length - BATTLE_LOG);
+  war.fought = war.fought || { A: 0, B: 0 }; war.won = war.won || { A: 0, B: 0 };
+  war.fought[b.side]++; if (b.win) war.won[b.side]++;
+  // The toll by side, kept apart from war.dead so nations that capitulate or die still count.
+  const T = war.lost = war.lost || { A: 0, B: 0 }, other = b.side === 'A' ? 'B' : 'A';
+  T[b.side] += b.deadA; T[other] += b.deadD;
+}
+
+// A round number of soldiers to open a sentence in the news: 1,240 → "About 1,200", 48,700 → "About 49,000".
+function fmtSoldiers(n) {
+  const r = n >= 1e6 ? Math.round(n / 1e5) * 1e5 : n >= 1e4 ? Math.round(n / 1e3) * 1e3 : Math.round(n / 100) * 100;
+  return 'About ' + r.toLocaleString('en-US');
+}
+
+// Once a month: the running toll on each side, for the casualty chart.
+function warToll(game, war) {
+  const L = war.lost || { A: 0, B: 0 }, row = [game.month, Math.round(L.A), Math.round(L.B)];
+  const T = war.toll = war.toll || [];
+  if (T.length && T[T.length - 1][0] === game.month) T[T.length - 1] = row; else T.push(row);
+  if (T.length > 600) T.splice(0, T.length - 600);
 }
 
 // Share of a nation's population under enemy occupation.

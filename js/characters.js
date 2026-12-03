@@ -21,26 +21,41 @@ const sgn = (v, d) => { const s = v.toFixed(d === undefined ? 1 : d); return v >
 const CABINET_POSTS = {
   chief: {
     name: 'Chief of Staff', skill: 'cha', desc: 'Runs the leader\'s office and manages the press.',
-    fx: d => ({ pc: d * 0.06, approval: d * 0.3 }), text: d => `${sgn(d * 0.06, 2)} PC/month, ${sgn(d * 0.3)} approval`,
+    // Works through the press: a capable chief of staff wins the newspapers over (arena.js, tickPress), so the
+    // approval comes from the papers' attitude and only where a free press has papers to win.
+    fx: d => ({ pc: d * 0.06, press: d * CABINET_PRESS }), text: d => `${sgn(d * 0.06, 2)} PC/month, newspapers ${d >= 0 ? 'warm' : 'cool'} to us (${sgn(d * CABINET_PRESS * 100)} points of attitude)`,
   },
   interior: {
     name: 'Minister of the Interior', skill: 'admin', desc: 'Police, provinces and internal order.',
-    fx: d => ({ unrest: -d * 1.6, stability: d * 0.4 }), text: d => `${sgn(-d * 1.6)} unrest, ${sgn(d * 0.4)} stability`,
+    // Works through the police: a capable minister makes each point of the police budget go further against
+    // unrest (sim.js, repression), a poor one wastes it. With no police budget, the post does little.
+    fx: d => ({ order: d * CABINET_ORDER }), text: d => `${sgn(d * CABINET_ORDER * 100)}% to what the police budget does against unrest`,
   },
   finance: {
     name: 'Minister of Finance', skill: 'admin', desc: 'Tax collection, the budget and the central bank.',
-    fx: d => ({ taxEff: d * 0.012, corruption: -d * 0.8 }), text: d => `${sgn(d * 1.2)}% tax revenue, ${sgn(-d * 0.8)} corruption`,
+    // Works through the treasury: better tax collection, and audits that stop the court skimming (agency.js).
+    fx: d => ({ taxEff: d * 0.012, audit: d * CABINET_AUDIT }), text: d => `${sgn(d * 1.2)}% tax revenue, ${d >= 0 ? 'audits stop' : 'lax books let through'} ${Math.round(Math.abs(d * CABINET_AUDIT) * 100)}% ${d >= 0 ? 'of' : 'more'} skimming by the court`,
   },
   foreign: {
     name: 'Foreign Minister', skill: 'diplo', desc: 'Embassies, treaties and the nation\'s image abroad.',
-    fx: d => ({ relations: d * 1.5 }), text: d => `${sgn(d * 1.5)} relations with every nation`,
+    // Works through the embassies: a capable minister gets treaties signed and makes each goodwill mission go
+    // further (sim.js: the odds of trade agreements and alliances, the Improve Relations action), rather than
+    // warming every nation at once.
+    fx: d => ({ embassy: d * CABINET_EMBASSY }), text: d => `${sgn(d * CABINET_EMBASSY * 100)}% to the odds of treaties and to what a goodwill mission does`,
   },
   defense: {
     name: 'Minister of Defense', skill: 'mil', desc: 'Runs the armed forces and keeps the officers in line.',
-    fx: d => ({ strength: d * 0.025, military: d * 1.2 }), text: d => `${sgn(d * 2.5)}% army strength, ${sgn(d * 1.2)} military loyalty`,
+    // Works through the army's budget: a capable minister runs the forces better (strength) and makes the
+    // officers feel the money spent on them (sim.js, interestTargets: the military budget's pull on their loyalty).
+    fx: d => ({ strength: d * 0.025, officers: d * CABINET_OFFICERS }), text: d => `${sgn(d * 2.5)}% army strength, officers feel ${sgn(d * CABINET_OFFICERS * 100)}% of the military budget`,
   },
 };
 const POST_KEYS = Object.keys(CABINET_POSTS);
+const CABINET_EMBASSY = 0.1; // the foreign minister: share added to treaty odds and goodwill missions per skill point above 5
+const CABINET_OFFICERS = 0.06; // the defense minister: share added to the military budget's pull on the officers per skill point above 5
+const CABINET_AUDIT = 0.1; // the finance minister: share of the court's skimming stopped per skill point above 5
+const CABINET_PRESS = 0.05; // the chief of staff: added to every newspaper's attitude target per skill point above 5
+const CABINET_ORDER = 0.1; // the interior minister: share added to repression's effect per skill point above 5
 const VACANT_SKILL = 2;
 
 // ------------------------------------------------------------------ creation
@@ -215,7 +230,7 @@ function effectiveSkill(ch, post) {
 
 // Combined effect of the leader's cabinet on the nation.
 function cabinetFx(c) {
-  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
+  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, order: 0, press: 0, audit: 0, officers: 0, embassy: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
   if (!c.cabinet) return out;
   for (const post of POST_KEYS) {
     const ch = c.cabinet[post];

@@ -284,7 +284,7 @@ function interestTargets(game, c, policy, fx) {
   const atWar = fx ? fx.atWar : isAtWar(game, c.id);
   const growthA = c.growthAvg * 1200; // annualized %
   const ft = {
-    military: 32 + p.military * 4.5 + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
+    military: 32 + p.military * 4.5 * Math.max(0, 1 + (CF.officers || 0)) + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
     workers: 48 + techSum(c, 'workers') - (c.sezCount || 0) * 3 + (p.welfare + (p.health || 0) - 8) * 1.5 - (p.tax - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
     business: 46 + g.econ * 12 - (p.tax - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
     clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + (c.flags.clericalSchools ? 10 : 0),
@@ -297,11 +297,15 @@ function interestTargets(game, c, policy, fx) {
   // The myth of the stab in the back turns the officers against the civilians who signed the peace (revanchism.js).
   if (typeof mythOnArmy === 'function') ft.military += mythOnArmy(c);
   ft.clergy += ((E.solType && E.solType.clergy) || 50) * 0.12 - 6;
+  // Economic pain the living standards do not show: savings eaten by inflation, wages behind prices,
+  // debts weighing more as prices fall, the currency's swings, a credit bust (pain.js).
+  const pain = typeof economicPain === 'function' ? economicPain(c) : null;
+  if (pain) for (const f of FACTION_KEYS) ft[f] += pain.total[f];
   const unmet = {};
   for (const f of FACTION_KEYS) { const d = interestDemand(c, f); unmet[f] = d ? -Math.min(6, lawPreference(c, d.cat, d.opt, f) * 0.35) : 0; ft[f] += unmet[f] - radicalWingPressure(c, f); }
   const target = {};
   for (const f of FACTION_KEYS) target[f] = clamp(ft[f] + (T[f] || 0) + (M[f] || 0) + (CF.factions[f] || 0) + (f === 'military' ? CF.military : 0) + LF[f], 0, 100);
-  return { ft, unmet, target };
+  return { ft, unmet, target, pain };
 }
 
 function tickCountry(game, c) {
@@ -365,6 +369,8 @@ function tickCountry(game, c) {
   if (c.factions.minorities == null) c.factions.minorities = 50;
   const IT = interestTargets(game, c, p, { T, M, CF, LF, atWar });
   c._unmet = IT.unmet;
+  c._pain = IT.pain;
+  if (IT.pain && typeof painNews === 'function') painNews(game, c, IT.pain);
   for (const f of FACTION_KEYS) c.factions[f] += (IT.target[f] - c.factions[f]) * 0.07;
 
   // --- Unrest. Each target is a sum of labelled parts, kept in c._why so the
@@ -377,10 +383,13 @@ function tickCountry(game, c) {
     ['Unintegrated conquests', (c.nonCoreShare || 0) * 18], ['Separatism', c.separatistPressure || 0], ['Special economic zones', (c.sezCount || 0) * 1.5], ['Minority grievances', (c._grievance || 0) * 30], ['Slums', (c.slumShare || 0) * 40], ['Laws', LF.unrest], ['Temporary effects', M.unrest || 0],
   ];
   let unrestT = sumParts(unParts);
-  const repress = clamp(p.police / 5 * g.repression * 0.5, 0, 0.75);
-  if (repress > 0) unParts.push([`Repression (−${Math.round(repress * 100)}%)`, -unrestT * repress]);
+  // The interior minister decides how far the police budget goes (cabinetFx, characters.js).
+  const repress = clamp(p.police / 5 * g.repression * 0.5 * Math.max(0, 1 + CF.order), 0, 0.75);
+  if (repress > 0) unParts.push([`Repression (−${Math.round(repress * 100)}%${CF.order ? `, interior minister ${CF.order > 0 ? '+' : '−'}${Math.round(Math.abs(CF.order) * 100)}%` : ''})`, -unrestT * repress]);
   unrestT *= 1 - repress;
   c.unrest += (clamp(unrestT, 0, 100) - c.unrest) * 0.12;
+  // Where it comes from: the same parts spread over the provinces by where their causes lie (balance.js).
+  if (typeof tickProvinceUnrest === 'function') tickProvinceUnrest(game, c, unParts, 1 - repress, 0.12);
 
   // --- Approval
   const apParts = [
@@ -857,7 +866,14 @@ function endWar(game, war, reason) {
     }
   }
   const verdict = war.gainsA > war.gainsB ? `${game.countries[war.a[0] ?? 0].name}'s side came out ahead` : war.gainsB > war.gainsA ? 'the defenders came out ahead' : 'neither side gained much';
-  logNews(game, `The ${war.name} has ended (${reason === 'peace' ? 'negotiated peace' : reason}); ${verdict}.`, 'war', war.a.concat(war.b));
+  const L = war.lost || { A: 0, B: 0 }, fallen = L.A + L.B;
+  const toll = fallen >= 50 ? ` ${fmtSoldiers(fallen)} soldiers fell in ${(war.fought ? war.fought.A + war.fought.B : 0)} battles.` : '';
+  logNews(game, `The ${war.name} has ended (${reason === 'peace' ? 'negotiated peace' : reason}); ${verdict}.${toll}`, 'war', war.a.concat(war.b));
+  // Remembered after the peace: the record of the war (warfare.js), for the war screen and the year in review.
+  (game.pastWars = game.pastWars || []).push({ id: war.id, name: war.name, start: war.start, end: game.month, reason, world: war.world || undefined,
+    a: war.a.slice(), b: war.b.slice(), lost: { A: Math.round(L.A), B: Math.round(L.B) }, fought: war.fought || { A: 0, B: 0 }, won: war.won || { A: 0, B: 0 },
+    battles: (war.battles || []).slice(-10), toll: war.toll || [] });
+  if (game.pastWars.length > 30) game.pastWars.splice(0, game.pastWars.length - 30);
   if (war.a.concat(war.b).includes(game.player) && reason !== 'victory') toastPlayer(game, `The ${war.name} is over.`, 'info');
 }
 
@@ -870,6 +886,7 @@ function tickWars(game) {
     if (!war.a.length || !war.b.length) { endWar(game, war, 'collapse'); continue; }
     fightFronts(game, war);
     if (!game.wars.includes(war)) continue;
+    warToll(game, war);
     for (const id of war.a.concat(war.b)) {
       const c = game.countries[id];
       c.army *= decay(0.995);
@@ -1034,7 +1051,7 @@ function relationTarget(game, a, b) {
   for (const x of [a, b]) {
     if (!x.leader || !x.leader.skills) continue;
     t += (x.leader.skills.diplo - 5) * 1.2 + (traitFx(x.leader).relations || 0) * 0.5;
-    if (x.cabinet) t += cabinetFx(x).relations * 0.5;
+    // The foreign minister works through the embassies instead (treaty odds, goodwill missions).
   }
   if (getNeighbors(game, a.id).includes(b.id)) t -= 10;
   if (a.allies.includes(b.id)) t += 25;
@@ -1086,10 +1103,12 @@ function tickDiplomacy(game) {
       else if (!c.trade.includes(o.id) && rel > 30 && rng.chance(0.03)) game.pending.push({ type: 'diploOffer', kind: 'trade', from: c.id });
       continue;
     }
-    if (!c.trade.includes(o.id) && rel > 30 && rng.chance(0.05)) {
+    // The foreign minister's embassies get treaties signed (cabinetFx, characters.js).
+    const emb = c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1;
+    if (!c.trade.includes(o.id) && rel > 30 && rng.chance(0.05 * emb)) {
       c.trade.push(o.id); o.trade.push(c.id);
     }
-    if (!c.allies.includes(o.id) && rel > 65 && rng.chance(0.03)) {
+    if (!c.allies.includes(o.id) && rel > 65 && rng.chance(0.03 * emb)) {
       c.allies.push(o.id); o.allies.push(c.id);
       logNews(game, `${c.name} and ${o.name} sign a defensive alliance.`, 'diplo', [c.id, o.id]);
     }
@@ -1281,8 +1300,8 @@ function aiPayPrice(game, c) {
 }
 
 // Random upheavals for AI nations (the player gets interactive events instead).
-// The AI's own upheavals. Their effects are still flat (the events audit rebuilds them one by one),
-// but they no longer strike at random: each comes as often as before on average, and more often
+// The AI's own upheavals. The scandal, the protests and the intrigue act through real things (a
+// minister, a movement, a general); the crash's effect is still flat. They no longer strike at random: each comes as often as before on average, and more often
 // where its cause is (shockCause: 1 is a typical nation, 0.1 a nation with no such cause, 3 the worst).
 const AI_SHOCKS = [
   // Credit run ahead of its long-run level, and firms whose debts eat their profits (credit.js).
@@ -1290,15 +1309,84 @@ const AI_SHOCKS = [
     text: c => { const E = c.econ || {}; const over = E.creditTrend > 0 ? E.credit / E.creditTrend - 1 : 0; return `A financial crash rocks ${c.name}${over > 0.1 ? `: credit had run ${Math.round(over * 100)}% above its long-run level` : ''}.`; }, run: c => { addMod(c, 'growth', -0.003, 12, 'Financial crash'); adjust(c, { approval: -10, business: -10 }); } },
   // Graft that a free press finds: corruption, and how freely it can be reported.
   { key: 'scandal', w: 1, cause: c => clamp((c.corruption || 0) / 19, 0.1, 3) * (0.6 + 0.8 * clamp((c.freedom || 0) / 100, 0, 1)),
-    text: c => `A corruption scandal engulfs the government of ${c.name} (corruption ${Math.round(c.corruption || 0)}).`, run: c => adjust(c, { stability: -12, legitimacy: -12, approval: -6 }) },
+    text: (c, r) => `A corruption scandal engulfs the government of ${c.name} (corruption ${Math.round(c.corruption || 0)})${r || ''}.`, run: (c, game) => aiScandal(game, c) },
   // Hardship: the poor's living standard, and the jobless.
   { key: 'protests', w: 1, cause: c => { const E = c.econ || {}; const low = E.strataSol ? E.strataSol.lower : 35; return clamp((50 - low) / 17.5, 0.15, 3) + clamp(((E.unemployment || 0) - 0.01) * 23, 0, 1.5); },
-    text: c => `Mass protests erupt across ${c.name}: ${(c.econ && c.econ.unemployment || 0) > 0.03 ? `${Math.round(c.econ.unemployment * 100)}% are out of work` : 'the poor cannot make ends meet'}.`, run: c => adjust(c, { unrest: 25, stability: -6 }) },
+    text: (c, r) => `Mass protests erupt across ${c.name}: ${(c.econ && c.econ.unemployment || 0) > 0.03 ? `${Math.round(c.econ.unemployment * 100)}% are out of work` : 'the poor cannot make ends meet'}${r || ''}.`, run: (c, game) => aiProtests(game, c) },
   // A court that thinks little of its ruler (agency.js: each courtier's opinion of the leader).
   { key: 'intrigue', w: 0.8, auto: true, cause: c => { const ct = courtOf(c).filter(x => x !== c.leader && x.opL != null); const op = ct.length ? ct.reduce((s, x) => s + x.opL, 0) / ct.length : 3; return clamp((8 - op) / 3.3, 0.2, 3); },
-    text: c => `Rumors of a palace intrigue in ${c.name}: rival factions of a disaffected court maneuver for power.`, run: c => adjust(c, { stability: -15, military: -10 }) },
+    text: (c, r) => `Rumors of a palace intrigue in ${c.name}: ${r || 'rival factions of a disaffected court maneuver for power'}.`, run: (c, game) => aiIntrigue(game, c) },
   // Crop failures are no longer a flat shock: bad harvests strike every nation's farmland (tickHarvests, society.js).
 ];
+// The upheavals act through real things (the events audit). Each returns the clause the news adds.
+// A scandal goes through the minister the press catches (scandalMinister, events.js): a government
+// that answers to voters or a free press lets them go, and the post falls vacant and their faction
+// resents it; one that does not shields them, and grows more corrupt. How far it costs the right to
+// rule depends on how much the public learns: the press's freedom.
+function aiScandal(game, c) {
+  const m = typeof scandalMinister === 'function' ? scandalMinister(c) : null;
+  const press = clamp((c.freedom || 0) / 100, 0, 1);
+  adjust(c, { legitimacy: -(4 + 12 * press) });
+  if (!m) return '';
+  const post = postOf(c, m);
+  const accountable = GOVS[c.gov].elections === 'free' || press > 0.55;
+  if (accountable && post) {
+    c.cabinet[post] = null;
+    if (typeof onDismissed === 'function') onDismissed(game, c, m);
+    if (m.faction && c.factions[m.faction] != null) c.factions[m.faction] = clamp(c.factions[m.faction] - 5, 0, 100);
+    c.corruption = Math.max(0, (c.corruption || 0) - 3);
+    return `: ${CABINET_POSTS[post].name} ${m.name} is dismissed`;
+  }
+  m.favor = (m.favor || 0) + 10;
+  c.corruption = (c.corruption || 0) + 2;
+  return `: the government shields ${m.name}${post ? `, its ${CABINET_POSTS[post].name}` : ''}`;
+}
+
+// Protests go through the movement the hardship feeds: the labour movement where wage earners and
+// the jobless suffer, the agrarian league where the peasants do. It grows and radicalizes, and its
+// anger lingers; unrest follows through the movement's pressure (movementPressure), on top of the
+// day's disorder. A repressive government breaks them up (suppressMovement), which shrinks the
+// movement but angers it more.
+function aiProtests(game, c) {
+  const E = c.econ || {};
+  const ST = E.solType || {};
+  const rural = (ST.peasants != null ? ST.peasants : 99) < Math.min(ST.workers != null ? ST.workers : 99, ST.laborers != null ? ST.laborers : 99) && (E.unemployment || 0) <= 0.03;
+  const k = rural ? 'agrarian' : 'labor';
+  const M = ensureMovements(c), m = M[k];
+  m.support = Math.min(60, m.support + 4);
+  m.radicalism = clamp(m.radicalism + 15, 0, 100);
+  m.angry = (m.angry || 0) + 8;
+  adjust(c, { unrest: 12 });
+  if (GOVS[c.gov].repression >= 1.2 && m.radicalism > 50) { suppressMovement(game, c, k); return `, and the police break up the ${MOVEMENTS[k].name}'s marches`; }
+  return `, swelling the ${MOVEMENTS[k].name}`;
+}
+
+// An intrigue goes through the court (agency.js): the courtier who thinks least of the ruler works on
+// the general who likes them best, whose loyalty sinks (coups come from disloyal generals,
+// characters.js). An authoritarian ruler purges the schemer, who leaves enemies behind.
+function aiIntrigue(game, c) {
+  const L = c.leader;
+  const court = courtOf(c).filter(x => x !== L && x.opL != null && (x.role === 'minister' || x.role === 'heir' || x.role === 'general'));
+  adjust(c, { stability: -4 });
+  if (!court.length) return '';
+  const sch = court.sort((a, b) => a.opL - b.opL)[0];
+  let gen = sch.role === 'general' ? sch : null, bv = -Infinity;
+  if (!gen) for (const g of c.generals || []) { const b = bondBetween(game, g, sch); if (b > bv) { bv = b; gen = g; } }
+  if (gen) gen.favor = (gen.favor || 0) - 20;
+  sch.scheming = game.month;
+  const who = sch.role === 'heir' ? `the heir, ${sch.name},` : sch.role === 'general' ? `General ${sch.name}` : `${CABINET_POSTS[postOf(c, sch)] ? CABINET_POSTS[postOf(c, sch)].name + ' ' : ''}${sch.name}`;
+  const won = gen && gen !== sch ? ` wins over General ${gen.name}` : ' turns the officers against the ruler';
+  if (sch.role === 'minister' && (c.ideo.auth || 0) > 0.3) {
+    const post = postOf(c, sch);
+    if (post) {
+      c.cabinet[post] = null;
+      if (typeof onDismissed === 'function') onDismissed(game, c, sch);
+      if (sch.faction && c.factions[sch.faction] != null) c.factions[sch.faction] = clamp(c.factions[sch.faction] - 5, 0, 100);
+      return `${who}${won}, and is purged`;
+    }
+  }
+  return `${who}${won}`;
+}
 const AI_SHOCK_RATE = 0.019; // a month, for a typical nation: the old 0.022 less the crop failures' share
 
 function shockCause(c, sh) { return sh.cause(c); }
@@ -1310,8 +1398,8 @@ function aiShock(game, c) {
   const chance = AI_SHOCK_RATE * weighted.reduce((t, x) => t + x.w, 0) / W;
   if (!game.rng.chance(perStepChance(chance))) return;
   const sh = game.rng.weighted(weighted, x => x.w).s;
-  sh.run(c);
-  logNews(game, sh.text(c), 'crisis', [c.id]);
+  const r = sh.run(c, game);
+  logNews(game, sh.text(c, typeof r === 'string' ? r : ''), 'crisis', [c.id]);
 }
 
 function tickPolitics(game, c) {
@@ -1465,18 +1553,45 @@ function setPlayer(game, id) {
   logNews(game, `A new chapter begins for ${formalName(c)}.`, 'info', [id]);
 }
 
+// The player's slider moves this month, with a picture of the nation before the first of them
+// (choiceSnapshot, dilemmas.js), so the Economy tab can show what actually happened since. Only the
+// player's: AI governments keep none, and nothing in the simulation reads it.
+function notePolicyChoice(game, c) {
+  if (typeof choiceSnapshot !== 'function') return;
+  const P = c.policyChoice;
+  if (P && P.month === game.month) return;
+  c.policyChoice = { month: game.month, from: Object.assign({}, c.policy), then: choiceSnapshot(game, c) };
+}
+
+// Which sliders the player moved in a recorded month, from what to what (read-only).
+function policyChoiceMoves(c, rec) {
+  if (!rec || !rec.from) return [];
+  const to = rec.to || c.policy, out = [];
+  for (const k in rec.from) {
+    if (typeof rec.from[k] !== 'number' || typeof to[k] !== 'number') continue;
+    const step = POLICY_LIMITS[k] ? POLICY_LIMITS[k].step : 0.1;
+    if (Math.abs(to[k] - rec.from[k]) >= step * 0.5) out.push({ key: k, from: rec.from[k], to: to[k] });
+  }
+  return out;
+}
+
 function setPolicy(game, key, value) {
   const c = game && game.countries[game.player];
   if (!c || !isFinite(value)) return false;
+  if (POLICY_LIMITS[key] || key === 'moneyGrowth') notePolicyChoice(game, c);
   if (POLICY_LIMITS[key]) c.policy[key] = clamp(value, POLICY_LIMITS[key].min, POLICY_LIMITS[key].max);
   else if (key === 'moneyGrowth') c.policy[key] = clamp(value, 0, 40);
   else return false;
+  c.policyChoice.to = Object.assign({}, c.policy);
   return true;
 }
 
 function resetPolicy(game, policy) {
   const c = game && game.countries[game.player];
   if (c && policy) Object.assign(c.policy, policy);
+  // Back where the month began: nothing was chosen after all.
+  const P = c && c.policyChoice;
+  if (P && P.month === game.month) { P.to = Object.assign({}, c.policy); if (!policyChoiceMoves(c, P).length) c.policyChoice = null; }
 }
 
 function setMonetize(game, on) {
@@ -1580,7 +1695,7 @@ const DOMESTIC_ACTIONS = [
       while ((c.generals || []).length < 3) c.generals.push(makeGeneral(game, c));
       adjust(c, { corruption: -Math.min(16, 3 + 4 * caught.length), business: -3, approval: caught.length ? 3 : 0 });
       if (!caught.length) return 'Investigators descend on the ministries and find little to show for it.';
-      return `Investigators catch ${listNames(caught.map(x => x.name))}${back > 0 ? `, and ${fmtBillions(back)} goes back to the treasury` : ''}.`;
+      return `Investigators catch ${listNames(caught.map(x => x.name))}${back > 0 ? `, and ${fmtMoney(back)} goes back to the treasury` : ''}.`;
     },
   },
   {
@@ -1707,7 +1822,7 @@ const DIPLO_ACTIONS = [
   {
     id: 'improve', name: 'Improve Relations', pc: 10, money: 0.001, desc: 'Embassies, gifts and state visits: +15 relations.',
     check: (game, c, t) => (atWarWith(game, c.id, t.id) ? 'hidden' : null),
-    run(game, c, t) { addRel(game, c.id, t.id, 15); return `Relations with ${t.name} improve.`; },
+    run(game, c, t) { const v = Math.round(15 * (c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1)); addRel(game, c.id, t.id, v); return `Relations with ${t.name} improve (+${v}).`; },
   },
   {
     id: 'denounce', name: 'Denounce', pc: 5, desc: '−25 relations; +2 approval at home.',
@@ -1718,7 +1833,7 @@ const DIPLO_ACTIONS = [
     id: 'trade', name: 'Propose Trade Agreement', pc: 10, desc: 'Boosts growth for both nations. Needs relations of 20 or more.',
     check: (game, c, t) => (c.trade.includes(t.id) || atWarWith(game, c.id, t.id) ? 'hidden' : relation(game, c.id, t.id) < 20 ? 'Relations too low (need 20).' : null),
     run(game, c, t) {
-      const p = clamp((relation(game, c.id, t.id) - 10) / 40, 0.1, 0.95);
+      const p = clamp((relation(game, c.id, t.id) - 10) / 40 * (c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1), 0.1, 0.95);
       if (!game.rng.chance(p)) { addRel(game, c.id, t.id, -3); return `${t.name} declines our trade proposal.`; }
       c.trade.push(t.id); t.trade.push(c.id); addRel(game, c.id, t.id, 8);
       logNews(game, `${c.name} and ${t.name} sign a trade agreement.`, 'diplo', [c.id, t.id]);
@@ -1940,13 +2055,13 @@ function serializeGame(game) {
       conq: p.conquered || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
-      hv: p.harvest || undefined, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
+      hv: p.harvest || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
-    hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0,
+    hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
   }, saveReplacer);
 }
 
@@ -1981,6 +2096,7 @@ function deserializeGame(str) {
     p.designation = e.des || null;
     p.state = e.st == null ? null : e.st;
     p.harvest = e.hv || null;
+    if (e.ur != null) p.unrestRel = e.ur;
     if (e.og != null) p.gross = { capitalists: e.og };
     else if (e.gr) p.gross = e.gr;
     if (e.ri) p.rentIn = e.ri;
@@ -2022,7 +2138,7 @@ function deserializeGame(str) {
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
-    hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0,
+    hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
   };
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
