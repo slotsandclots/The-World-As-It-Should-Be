@@ -3278,6 +3278,51 @@ test('capital flow view: stays read-only, deflates nominal bonds to real units, 
   assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
 });
 
+test('expanded events and painted illustrations: every event maps to an existing plate, chains fire, and variety avoids early repeats', () => {
+  const fs = require('fs'), path = require('path');
+  const { run } = loadGame();
+  run(fs.readFileSync(path.join(__dirname, '..', 'js', 'art.js'), 'utf8'));
+  const r = run(`(() => {
+    const ids = EVENTS.map(e => e.id);
+    const dupes = ids.filter((x, i) => ids.indexOf(x) !== i);
+    const unmapped = ids.filter(id => !EVENT_SCENES[id]);
+    const badScenes = ids.filter(id => !SCENE_PLATES[EVENT_SCENES[id]]);
+    const plates = [...new Set(Object.values(SCENE_PLATES))];
+    const banner = sceneSVG(sceneForEvent('mineDisaster'), 't');
+    // Check repeat memory exceeds 12 when firing many events
+    const g = createGame('ev-variety', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    g.lastEvents = [];
+    for (let k = 0; k < 20; k++) { g.pending.length = 0; maybeEvent(g, c); }
+    const memLen = g.lastEvents.length;
+    const uniqueSeen = new Set(g.lastEvents).size;
+    // Check regime-specific event condition gating & real changes
+    const govChecks = {};
+    for (const [gov, evId] of [['communist', 'quotaFalsified'], ['fascist', 'paramilitaryClash'], ['theocracy', 'hereticalSect'], ['absMonarchy', 'nobleTaxPrivilege'], ['democracy', 'courtBlocksDecree']]) {
+      const h = deserializeGame(serializeGame(g)); h.pending.length = 0;
+      const d = h.countries[0];
+      if (d.gov !== gov) changeGovernment(h, d, gov, 'reform', { keepLeader: true });
+      const ev = eventById(evId);
+      const ok = !!(ev && ev.cond(h, d));
+      const before = JSON.stringify({ pol: d.policy, w: d.econ.wIdx, cab: d.cabinet, gen: d.generals, mov: d.movements, par: d.parties });
+      resolveEvent(h, { id: evId, ctx: ev.setup ? ev.setup(h, d) : {} }, 0);
+      const after = JSON.stringify({ pol: d.policy, w: d.econ.wIdx, cab: d.cabinet, gen: d.generals, mov: d.movements, par: d.parties });
+      govChecks[evId] = { ok, changed: before !== after };
+    }
+    return { count: ids.length, dupes, unmapped, badScenes, plates, hasImg: banner.includes('assets/events/') && banner.includes('scene-wrap'), memLen, uniqueSeen, govChecks };
+  })()`);
+  const missingFiles = r.plates.filter(p => !fs.existsSync(path.join(__dirname, '..', 'assets', 'events', p + '.webp')));
+  assert(r.count >= 75, 'expected >= 75 events, got ' + r.count);
+  assert(r.dupes.length === 0, 'duplicate event ids: ' + r.dupes.join(', '));
+  assert(r.unmapped.length === 0, 'events missing EVENT_SCENES mapping: ' + r.unmapped.join(', '));
+  assert(r.badScenes.length === 0, 'events missing SCENE_PLATES target: ' + r.badScenes.join(', '));
+  assert(missingFiles.length === 0, 'missing WebP plate files: ' + missingFiles.join(', '));
+  assert(r.hasImg, 'sceneSVG should emit a .scene-wrap painted plate overlay');
+  assert(r.memLen > 12 && r.uniqueSeen === r.memLen, `expected >12 unique events remembered without repeat, got ${r.uniqueSeen}/${r.memLen}`);
+  for (const [id, v] of Object.entries(r.govChecks)) assert(v.ok && v.changed, `regime event ${id} failed: ` + JSON.stringify(v));
+});
+
 test('modular 2.5D portrait packs: registry, assets on disk, aging, roles, and extensibility', () => {
   const fs = require('fs'), path = require('path'), vm = require('vm');
   const { ctx, run: runLocal } = loadGame();
