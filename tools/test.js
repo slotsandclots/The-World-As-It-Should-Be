@@ -3116,6 +3116,32 @@ test('economic pain lands on specific groups, by cause', () => {
   assert(r.capped && r.pure, 'each cause is capped, and the reading changes nothing');
 });
 
+test('economic pain carries into what the interest groups demand of the money', () => {
+  const r = run(`(() => {
+    const g = createGame('pain2', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && ownersAllowed(x)), E = c.econ;
+    const setInfl = k => { const H = c.hist.pl; H[H.length - 13] = H[H.length - 1] / (1 + k); };
+    E.fxHist = Array(13).fill(E.fx || 1); E.defaults = 0; E.realWage = 1;
+    // Printing money while inflation eats savings: the middle classes come to want sound money.
+    c.laws.monetary = 'state'; setInfl(0.02); E.rate = 0.03;
+    const calmPref = lawPreference(c, 'monetary', 'centralBank', 'intelligentsia');
+    setInfl(0.4);
+    const hotPref = lawPreference(c, 'monetary', 'centralBank', 'intelligentsia'), hotDem = interestDemand(c, 'intelligentsia');
+    // Gold while prices fall and firms are in debt: owners come to want out.
+    c.laws.monetary = 'gold'; E.credit = yearlyOf(E.gdpRealM || E.gdpM) * 0.3; setInfl(0.0);
+    const goldCalm = lawPreference(c, 'monetary', 'centralBank', 'business');
+    setInfl(-0.12);
+    const goldCold = lawPreference(c, 'monetary', 'centralBank', 'business');
+    const same = lawPreference(c, 'monetary', 'gold', 'business');
+    return { calmPref, hotPref, hotDem, goldCalm, goldCold, same };
+  })()`);
+  assert(r.hotPref > r.calmPref + 3 && r.hotPref > 3, 'inflation should make savers want sound money: ' + r.calmPref + ' -> ' + r.hotPref);
+  assert(r.hotDem && r.hotDem.cat === 'monetary', 'the middle classes should demand a monetary reform: ' + JSON.stringify(r.hotDem));
+  assert(r.goldCold > r.goldCalm + 3, 'deflation under gold should turn indebted owners against it: ' + r.goldCalm + ' -> ' + r.goldCold);
+  assert(r.same === 0, 'no preference for the law already in force');
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

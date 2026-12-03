@@ -78,6 +78,19 @@ function economicPain(c) {
   return { parts, total };
 }
 
+// What pain makes a group want from the monetary law: savers whose savings inflation eats want sound
+// money (a central bank or gold, in preference points per point of pain); owners whose debts weigh more as
+// prices fall under gold want to leave it. lawPreference (laws.js) reads it, so the group's demand, its
+// reaction to a monetary reform and its backing of the bill all follow its pain.
+const PAIN_PULL = { savings: { gold: 1, centralBank: 1 }, deflation: { gold: -1 } };
+function painPull(c, opt, f) {
+  if (f !== 'business' && f !== 'intelligentsia') return 0;
+  const P = economicPain(c).parts[f];
+  let v = 0;
+  for (const x of P) { const w = PAIN_PULL[x.cause]; if (w && w[opt]) v += -x.v * w[opt]; }
+  return v;
+}
+
 const PAIN_WHO = { military: 'officers', workers: 'workers', business: 'owners', clergy: 'clergy', intelligentsia: 'middle classes', minorities: 'minorities' };
 
 // The news, when a group's pain passes the mark (sim.js, tickCountry, monthly).
