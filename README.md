@@ -219,12 +219,14 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/characters.js` | Leaders, cabinets, generals, opposition, heirs; loyalty and succession |
 | `js/agency.js` | Characters' goals, memories, opinions, friends and rivals, and what they do about them |
 | `js/portrait.js` | Procedural shaded SVG portraits with role/regime attire, aging, and stress expressions |
-| `js/art.js` | Icons, generated national flags, heraldic coats of arms, and illustrated event scenes |
+| `js/art.js` | Icons, generated national flags, heraldic coats of arms, and event scene banners (painted WebP plates in `assets/events/` with procedural SVG fallbacks) |
 | `js/screencharts.js` | Read-only SVG parliament hemicycle and visual constitution matrix (`css/polish.css` for smooth transitions) |
 | `js/tech.js` | Technology tree and research |
 | `js/movements.js` | Political movements, demands and uprisings |
 | `js/figures.js` | Notable people: writers, thinkers and inventors from the pops; generals' renown and command traits |
-| `js/events.js` | Event engine (chains, flags, scheduled follow-ups) and the events themselves |
+| `js/events.js` | Event engine (chains, flags, scheduled follow-ups, repeat-avoidance history) and core events |
+| `js/events-more.js` | Expanded simulation-grounded events and multi-step chains (urban society, industry/resources, finance/trade, culture/minorities, science/press, wartime/diplomacy, and regime-specific events) |
+| `assets/events/` | Painted historical oil-painting WebP illustration plates displayed in event and crisis modals |
 | `js/revanchism.js` | The memory of defeat: revanchism, the stab-in-the-back myth, demagogues, disarmament treaties |
 | `js/worldwar.js` | Great powers, nations joining wars in progress, rival and revisionist pacts, world wars, peace conferences |
 | `js/campaign.js` | The First Republic campaign: setup, story steps, endings |
