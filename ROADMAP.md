@@ -1089,7 +1089,7 @@ The map moves to WebGL 2, which works in every current browser, including when t
     - **Raised ballast railways & moving Victorian steam trains:** industrial and capital corridors render crushed-granite ballast embankments with timber crossties and gleaming twin steel rails, traveled by animated 3D steam locomotives pulling two articulated lit Pullman coaches (`buildTrainRoutes`, `updateTraffic`) with rising white steam puffs.
     - **Moving ocean steamships:** animated Victorian twin-funnel ocean steamships glide along open-water coastal shipping lanes (`buildShipRoutes`) trailing twin seafoam wakes and drifting funnel smoke.
     - **Handcrafted multi-material cities, harbors & multi-species forests:** capitals feature patinated verdigris-copper or gilded brass domed Capitols, varied European townhouses with glowing windows and terracotta/slate pitched roofs, smoking red-brick Victorian factories, coastal harbor piers/warehouses/striped lighthouses, and rural windmills; forests split into lush 5-tree spruce conifer groves (`forestsMesh`) and 5-tree rounded broadleaf oak/beech groves (`broadleafMesh`) with distinct bark trunks and foliage shading.
-  - **Still to do here:** artist-painted terrain, paper and ocean textures if commissioned; tying roads, railways and ports to Milestone 4 per-province infrastructure; and war-on-the-map layers (army counters, front lines, plan arrows and battle markers for Milestone 5).
+  - **Still to do here:** artist-painted terrain, paper and ocean textures if commissioned; tying roads, railways and ports to Milestone 4 per-province infrastructure; and deep operational armies/supply for Milestone 5.
 
 **Engines:** no engine change is needed for a stylized 2D map plus ornate panels. If we ever want true 3D close-ups, Godot (or three.js in the browser) is the option. The simulation is already separate from rendering (it runs headless), so a later move would mean a port, not a rewrite. A desktop release can wrap the web game with Tauri or Electron.
 
@@ -1098,17 +1098,17 @@ The map moves to WebGL 2, which works in every current browser, including when t
 **The map**
 - **Natural features:**
   - ✅ *(visual pass)* carved 3D river valleys, wet-stone/mossy banks, animated flowing water with rapids, arched stone & iron-truss bridges (`riversMesh`, `js/map3d-models.js`), and named major rivers (*still to do:* river defensive lines in combat for Milestone 5)
-  - ✅ *(visual pass)* multi-species instanced 3D spruce conifer (`forestsMesh`) and broadleaf oak/beech (`broadleafMesh`) groves over procedural biomes in the WebGL 2 shader (*still to do:* artist-painted texture overlays if commissioned)
+  - ✅ *(visual pass)* multi-species instanced 3D spruce conifer (`forestsMesh`) and broadleaf oak/beech (`broadleafMesh`) groves over procedural biomes in the WebGL 2 shader, now with hemispheric seasonal lighting, winter snowline shifts, autumn foliage blush, and gentle drifting cloud shadows (`uSeason`, `uSeasonAmp`, toggleable) (*still to do:* artist-painted texture overlays if commissioned)
   - ✅ nicer beveled coastlines, coastal surf and turquoise shallow seas
 - **Cities on the map:** ✅ *(visual pass)* multi-material 3D Capitols (copper/gilded domes), European townhouses with glowing windows, smoking brick factories, coastal harbor piers & lighthouses, and rural windmills scaled by urban population plus capital medallions (*still to do:* culture/era architectural variants).
 - **Infrastructure drawn on the map:** ✅ *(visual pass)* zoom-revealed cobblestone roads and raised gravel-ballast railways with crossties, twin steel rails, river bridges, and animated moving Victorian steam trains (*still to do:* tie roads, railways and ports to Milestone 4 per-province infrastructure and Milestone 5 supply routes).
 - **Trade made visible:** ✅ *(visual pass)* animated dashed trade sea-lanes in Trade mode plus moving 3D Victorian ocean steamships gliding across coastal sea routes (*still to do:* physical routes, blockaded routes and chokepoints with 4d / Milestone 5).
-- **War on the map** (with Milestone 5):
-  - army counters
-  - front lines drawn between the sides
-  - plan arrows
-  - battle markers
-  - encircled pockets highlighted
+- **War on the map** ✅ *(visual pass, `js/warvisuals.js`, `css/warvisuals.css`, toggleable with `⚔`)* — interface-only, strictly read-only across WebGL 2 3D and 2D maps, paired with an upgraded Military Command Screen (army & arms supply readiness, high-command general roster with portraits, tug-of-war front overviews, and map focus):
+  - ✅ clickable army counters clustered along active fronts with posture and mobilization badges
+  - ✅ front lines traced along exact contested province borders between warring sides
+  - ✅ curved operational plan / advance arrows along offensive fronts
+  - ✅ battle / clash medallions at recently fought and contested front sectors
+  - ✅ encircled / cut-off pockets highlighted with dashed warning rings (*still to do:* full army units and supply lines in Milestone 5)
 - **Detail that follows the zoom:**
   - ✅ nation names that curve along the shape of the country
   - ✅ zoom-layered geography: named oceans, seas, mountain ranges, rivers, capitals, cities and province names with smooth opacity fades

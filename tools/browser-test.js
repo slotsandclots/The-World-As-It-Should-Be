@@ -215,6 +215,33 @@ const { chromium } = require('playwright');
   await page.click('#tabs [data-tab="military"]'); await drain();
   const warText = await page.$eval('#tab-body', el => el.textContent);
   if (!/Our dead/.test(warText) || !/Battles\s*\d+ fought/.test(warText)) errors.push('The war card should show the dead and the battles fought: ' + warText.slice(0, 200));
+  // War on the Map overlay, Military Command Screen, and Seasonal atmosphere controls.
+  const wvCheck = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player];
+    const nb = getNeighbors(g, c.id).find(id => g.countries[id] && g.countries[id].alive);
+    if (nb != null && !atWarWith(g, c.id, nb)) declareWar(g, c.id, nb);
+    UI.tab = 'military';
+    UI.refresh();
+    UI.drawLabels();
+    const body = document.getElementById('tab-body');
+    const warBtn = document.getElementById('wv-war-btn');
+    const seaBtn = document.getElementById('wv-season-btn');
+    const focusBtn = body && body.querySelector('.wv-focus-front');
+    if (focusBtn) focusBtn.click();
+    if (warBtn) { warBtn.click(); warBtn.click(); }
+    if (seaBtn) { seaBtn.click(); seaBtn.click(); }
+    return {
+      hasWarBtn: !!warBtn,
+      hasSeaBtn: !!seaBtn,
+      hasGauge: !!(body && body.querySelector('.mil-gauge-track')),
+      hasSupply: !!(body && body.querySelector('.mil-supply-grid')),
+      hasCommander: !!(body && body.querySelector('.mil-gen-card.commander')),
+      hasFrontViz: !!(body && body.querySelector('.mil-front-viz .mil-tug-svg')),
+      hasFocusBtn: !!focusBtn,
+    };
+  });
+  if (!wvCheck.hasWarBtn || !wvCheck.hasSeaBtn) errors.push('War overlay / Season buttons missing from #map-zoom: ' + JSON.stringify(wvCheck));
+  if (!wvCheck.hasGauge || !wvCheck.hasSupply || !wvCheck.hasCommander || !wvCheck.hasFrontViz) errors.push('Military Command Screen visuals incomplete: ' + JSON.stringify(wvCheck));
   await page.click('#tabs [data-tab="politics"]');
   if (!(await page.$('#tab-body .pie[data-pie="clout"]'))) errors.push('The Politics tab should show interest groups by clout');
   await page.hover('[data-tip="revanchism"]');

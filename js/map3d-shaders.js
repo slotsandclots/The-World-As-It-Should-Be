@@ -575,6 +575,8 @@ uniform ivec2 uMaxTile;
 uniform uint uSeed;
 uniform float uTime;
 uniform float uPaperBlend;
+uniform float uSeason;
+uniform float uSeasonAmp;
 uniform sampler2D uTileStatic;
 uniform sampler2D uTileFields;
 uniform sampler2D uNoiseTex;
@@ -681,15 +683,19 @@ int fetchOwner(int prov) {
   return (lo + hi * 256) - 1;
 }
 
-vec3 biomeColor(float h, float slope, float moisture, float forest, float arable, float valley, float lat, vec4 nLo, vec4 nHi, vec4 nMicro) {
+vec3 biomeColor(float h, float slope, float moisture, float forest, float arable, float valley, float lat, float winterW, float springW, float summerW, float autumnW, vec4 nLo, vec4 nHi, vec4 nMicro) {
   float micro = nLo.r;
   float canopy = nHi.a * 0.65 + nMicro.a * 0.35;
   // Lush Mediterranean & temperate lowlands with fine micro-grain so close zooms stay crisp.
   vec3 meadow = mix(vec3(0.41, 0.54, 0.30), vec3(0.54, 0.62, 0.37), smoothstep(0.03, 0.25, h));
   meadow *= 0.92 + 0.16 * nMicro.r;
+  // Spring freshens meadows; summer deepens lushness; autumn warms pastures slightly.
+  meadow = mix(meadow, meadow * vec3(0.95, 1.09, 0.91), springW * 0.45);
+  meadow = mix(meadow, meadow * vec3(1.07, 0.97, 0.84), autumnW * 0.35);
   // Subtle cultivated farmland patchwork where arable is high
   float farmPat = smoothstep(0.32, 0.72, nHi.r * 0.6 + nMicro.b * 0.4);
   vec3 farmland = mix(vec3(0.61, 0.63, 0.37), vec3(0.70, 0.64, 0.40), farmPat);
+  farmland = mix(farmland, vec3(0.77, 0.63, 0.32), autumnW * 0.42);
   vec3 lowland = mix(meadow, farmland, arable * smoothstep(0.36, 0.05, h) * 0.48);
   // River-valley fertile greenness
   lowland = mix(lowland, vec3(0.34, 0.52, 0.28), valley * smoothstep(0.45, 0.0, h) * 0.34);
@@ -699,6 +705,9 @@ vec3 biomeColor(float h, float slope, float moisture, float forest, float arable
   vec3 ground = mix(lowland, arid, aridMix * 0.85);
   // Deep dappled woodland floor where forest & moisture are strong (underneath 3D instanced trees)
   vec3 woods = mix(vec3(0.20, 0.34, 0.20), vec3(0.30, 0.44, 0.26), canopy);
+  // Autumn deciduous woodland blush (amber, russet, and copper) in temperate latitudes.
+  vec3 autumnWoods = mix(vec3(0.56, 0.33, 0.15), vec3(0.74, 0.50, 0.20), canopy);
+  woods = mix(woods, autumnWoods, autumnW * 0.58 * (1.0 - aridMix * 0.8) * smoothstep(0.20, 0.55, lat));
   float woodMask = smoothstep(0.22, 0.65, forest * 0.72 + moisture * 0.38) * smoothstep(0.60, 0.22, h) * (1.0 - aridMix * 0.75);
   ground = mix(ground, woods, woodMask * (0.45 + 0.38 * canopy));
   // Sandy coastal beaches on gentle low shores
@@ -709,10 +718,16 @@ vec3 biomeColor(float h, float slope, float moisture, float forest, float arable
   ground = mix(ground, highland, smoothstep(0.32, 0.62, h));
   vec3 rock = mix(vec3(0.42, 0.39, 0.36), vec3(0.59, 0.55, 0.50), nHi.g * 0.65 + nMicro.g * 0.35);
   ground = mix(ground, rock, smoothstep(0.22, 0.52, slope + max(0.0, h - 0.50) * 0.55));
-  // Latitude-aware alpine snow line
-  float snowLine = mix(0.65, 0.39, smoothstep(0.50, 0.92, lat)) - (micro - 0.5) * 0.07;
+  // Subtle winter chill desaturation before snow settles
+  ground = mix(ground, ground * vec3(0.87, 0.90, 0.96), winterW * 0.34 * (1.0 - aridMix * 0.7));
+  // Latitude- and season-aware snow line: descends into northern/southern highlands & plains in winter, retreats in summer.
+  float seasonSnowShift = -0.34 * winterW * smoothstep(0.26, 0.80, lat) + 0.07 * summerW + 0.02 * springW;
+  float snowLine = mix(0.65, 0.39, smoothstep(0.50, 0.92, lat)) + seasonSnowShift - (micro - 0.5) * 0.07;
   float snow = smoothstep(snowLine, snowLine + 0.13, h) * smoothstep(0.84, 0.22, slope * 0.65);
-  return mix(ground, vec3(0.93, 0.95, 0.97), snow * 0.90);
+  // High-latitude winter lowland frost & snow blanket
+  float plainSnow = winterW * smoothstep(0.56, 0.88, lat) * (1.0 - aridMix * 0.85) * smoothstep(0.28, 0.72, micro + 0.22) * smoothstep(0.78, 0.20, slope);
+  snow = max(snow, plainSnow * 0.78);
+  return mix(ground, vec3(0.93, 0.95, 0.98), clamp(snow, 0.0, 1.0) * 0.90);
 }
 
 void main() {
@@ -855,14 +870,29 @@ void main() {
 
   vec3 physFinal = vec3(0.0);
   if (paper < 0.995) {
-    vec3 physBiome = biomeColor(hLand, slope, moisture, forest, arable, valleyVal, lat, nLo, nHi, nMicro);
+    float latSigned = (0.5 - uvNorm.y) * 2.0;
+    float seasonLat = smoothstep(0.14, 0.50, abs(latSigned)) * uSeasonAmp;
+    float phi = uSeason * 6.2831853 + (latSigned < 0.0 ? 3.14159265 : 0.0);
+    float winterW = max(0.0, cos(phi)) * seasonLat;
+    float springW = max(0.0, sin(phi)) * seasonLat;
+    float summerW = max(0.0, -cos(phi)) * seasonLat;
+    float autumnW = max(0.0, -sin(phi)) * seasonLat;
+
+    vec3 physBiome = biomeColor(hLand, slope, moisture, forest, arable, valleyVal, lat, winterW, springW, summerW, autumnW, nLo, nHi, nMicro);
     if (urban > 0.15) {
       float uPat = smoothstep(0.45, 0.8, nMicro.a);
       physBiome = mix(physBiome, vec3(0.72, 0.65, 0.54), urban * uPat * 0.22);
     }
     float halfLit = ndl * 0.70 + 0.30;
     float valleyAO = clamp(0.88 + hLand * 0.20 - slope * 0.12, 0.74, 1.08);
-    vec3 litTerrain = physBiome * (vec3(1.14, 1.05, 0.92) * halfLit * 0.80 + vec3(0.42, 0.50, 0.60) * (0.48 + 0.52 * N.y) * 0.46) * valleyAO;
+    vec3 sunCol = vec3(1.14, 1.05, 0.92) + vec3(0.08, 0.03, -0.06) * autumnW + vec3(-0.09, -0.02, 0.11) * winterW + vec3(0.04, 0.03, -0.02) * summerW;
+    vec3 skyCol = vec3(0.42, 0.50, 0.60) + vec3(0.02, 0.04, 0.08) * winterW + vec3(0.04, 0.02, -0.02) * autumnW;
+    vec3 litTerrain = physBiome * (sunCol * halfLit * 0.80 + skyCol * (0.48 + 0.52 * N.y) * 0.46) * valleyAO;
+    // Gentle drifting high-altitude cloud shadows in 3D relief zoom.
+    float cloudA = texture(uNoiseTex, wp * 0.0082 + vec2(uTime * 0.0032, uTime * 0.0014)).r;
+    float cloudB = texture(uNoiseTex, wp * 0.0175 + vec2(-uTime * 0.0020, uTime * 0.0018)).a;
+    float cloudShadow = smoothstep(0.55, 0.80, cloudA * 0.65 + cloudB * 0.35) * (1.0 - paper) * 0.13 * uSeasonAmp;
+    litTerrain *= (1.0 - cloudShadow);
     physFinal = litTerrain;
     if (uMapModeType == 0) {
       float glaze = mix(0.28, 0.44, smoothstep(0.75, 0.0, hLand));
@@ -1330,6 +1360,10 @@ const MAP3D_PROP_FRAG = /* glsl */ `
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
 uniform vec2 uFogRange;
+uniform vec2 uWorldSize;
+uniform float uSeason;
+uniform float uSeasonAmp;
+uniform float uIsFoliage;
 
 in vec3 vNormalW;
 in vec3 vColor;
@@ -1344,8 +1378,30 @@ void main() {
   vec3 N = normalize(vNormalW);
   float ndl = max(0.0, dot(N, normalize(uSunDir)));
   float lit = ndl * 0.72 + 0.28;
+  // Hemispheric seasonal tinting for 3D forests (autumn amber, winter frost) & winter snow on tops.
+  float latSigned = (0.5 - clamp(vWorldPos.z / max(1.0, uWorldSize.y), 0.0, 1.0)) * 2.0;
+  float lat = abs(latSigned);
+  float seasonLat = smoothstep(0.16, 0.50, lat) * uSeasonAmp;
+  float phi = uSeason * 6.2831853 + (latSigned < 0.0 ? 3.14159265 : 0.0);
+  float winterW = max(0.0, cos(phi)) * seasonLat;
+  float springW = max(0.0, sin(phi)) * seasonLat;
+  float autumnW = max(0.0, -sin(phi)) * seasonLat;
+
+  vec3 baseCol = vColor;
+  if (uIsFoliage > 0.5) {
+    float vari = fract(sin(dot(floor(vWorldPos.xz * 2.5), vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 autumnLeaf = mix(vec3(0.62, 0.34, 0.14), vec3(0.80, 0.56, 0.19), vari);
+    baseCol = mix(baseCol, baseCol * vec3(0.96, 1.12, 0.90), springW * 0.40);
+    baseCol = mix(baseCol, autumnLeaf, autumnW * (0.42 + 0.34 * vari) * smoothstep(0.22, 0.55, lat));
+    float frost = winterW * smoothstep(0.42, 0.80, lat) * smoothstep(0.35, 0.90, vAO);
+    baseCol = mix(baseCol, vec3(0.88, 0.92, 0.96), frost * 0.68);
+  } else {
+    float roofSnow = winterW * smoothstep(0.52, 0.86, lat) * smoothstep(0.62, 0.96, vAO);
+    baseCol = mix(baseCol, vec3(0.92, 0.94, 0.97), roofSnow * 0.62);
+  }
   float ao = mix(0.62, 1.08, clamp(vAO, 0.0, 1.0));
-  vec3 col = vColor * (vec3(1.14, 1.05, 0.92) * lit * 0.84 + vec3(0.38, 0.46, 0.54) * 0.40) * ao;
+  vec3 sunCol = vec3(1.14, 1.05, 0.92) + vec3(0.07, 0.02, -0.05) * autumnW + vec3(-0.08, -0.02, 0.10) * winterW;
+  vec3 col = baseCol * (sunCol * lit * 0.84 + vec3(0.38, 0.46, 0.54) * 0.40) * ao;
   float camDist = length(cameraPosition - vWorldPos);
   float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.34;
   col = mix(col, uFogColor, clamp(fogF, 0.0, 0.45));

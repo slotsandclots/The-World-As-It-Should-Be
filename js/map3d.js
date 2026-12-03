@@ -112,6 +112,7 @@ class Map3D {
     this.fogRange = new THREE.Vector2(300, 900);
     this.sharedUniforms = null;
     this._lastAnimRender = 0;
+    try { this.seasonsEnabled = localStorage.getItem('twaisb_seasons') !== '0'; } catch (e) { this.seasonsEnabled = true; }
 
     this.bindInput();
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.resize()).observe(wrap);
@@ -126,6 +127,15 @@ class Map3D {
     this.styleMode = mode;
     this.dirty = true;
     this.labelsDirty = true;
+  }
+
+  setSeasonsEnabled(on) {
+    this.seasonsEnabled = !!on;
+    try { localStorage.setItem('twaisb_seasons', this.seasonsEnabled ? '1' : '0'); } catch (e) {}
+    if (this.sharedUniforms && this.sharedUniforms.uSeasonAmp) {
+      this.sharedUniforms.uSeasonAmp.value = this.seasonsEnabled ? 1 : 0;
+    }
+    this.dirty = true;
   }
 
   // 0 = sculpted Imperator physical relief, 1 = antique Victoria parchment atlas.
@@ -263,6 +273,8 @@ class Map3D {
       uTime: { value: 0 },
       uPaperBlend: { value: 1 },
       uReliefScale: { value: 0.12 },
+      uSeason: { value: 0 },
+      uSeasonAmp: { value: this.seasonsEnabled ? 1 : 0 },
       uTileStatic: { value: this.tileStaticTex },
       uTileFields: { value: this.tileFieldsTex },
       uNoiseTex: { value: this.noiseTex },
@@ -871,7 +883,7 @@ class Map3D {
         glslVersion: THREE.GLSL3,
         vertexShader: MAP3D_PROP_VERT,
         fragmentShader: MAP3D_PROP_FRAG,
-        uniforms: Object.assign({}, this.sharedUniforms),
+        uniforms: Object.assign({}, this.sharedUniforms, { uIsFoliage: { value: 1.0 } }),
         transparent: true,
       });
       const mesh = new THREE.Mesh(geo, mat);
@@ -1278,6 +1290,16 @@ class Map3D {
         }
         this._roadRailAttr.needsUpdate = true;
       }
+    }
+
+    // Update seasonal atmosphere phase and subtle annual sun inclination shift.
+    if (this.sharedUniforms) {
+      const season = (((game.month || 0) % 12) + 12) % 12 / 12;
+      this.sharedUniforms.uSeason.value = season;
+      this.sharedUniforms.uSeasonAmp.value = this.seasonsEnabled ? 1 : 0;
+      const sRad = season * Math.PI * 2;
+      const amp = this.seasonsEnabled ? 1 : 0;
+      this.sunDir.set(-0.56 + Math.sin(sRad) * 0.08 * amp, 0.72 - Math.cos(sRad) * 0.11 * amp, -0.42 + Math.cos(sRad) * 0.10 * amp).normalize();
     }
 
     if (this.terrainMat) {
