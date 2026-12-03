@@ -291,7 +291,10 @@ const { chromium } = require('playwright');
         for (const t of [0.5, 0.35, 0.65, 0.25, 0.75]) {
           const lx = (1 - t) * (1 - t) * s.x1 + 2 * (1 - t) * t * s.cx + t * t * s.x2;
           const ly = (1 - t) * (1 - t) * s.y1 + 2 * (1 - t) * t * s.cy + t * t * s.y2;
-          if (lx > 20 && lx < wr.width - 20 && ly > 48 && ly < wr.height - 48) return { x: wr.left + lx, y: wr.top + ly };
+          if (lx > 20 && lx < wr.width - 20 && ly > 48 && ly < wr.height - 48) {
+            const el = document.elementFromPoint(wr.left + lx, wr.top + ly);
+            if (el && (el.id === 'map3d' || el.id === 'map')) return { x: wr.left + lx, y: wr.top + ly };
+          }
         }
       }
       return null;
