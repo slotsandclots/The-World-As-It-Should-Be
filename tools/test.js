@@ -2913,6 +2913,31 @@ test('capital flow view: stays read-only, deflates nominal bonds to real units, 
   assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
 });
 
+test('who gains, who loses from a tariff: dearer imports for each class against shelter for home producers', () => {
+  const r = run(`(() => {
+    const g = createGame('tw', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const before = serializeGame(g);
+    let n = 0, bad = 0, sym = 0, seen = 0;
+    for (const c of g.countries) {
+      if (!c.alive || effectiveTariff(g, c) !== c.policy.tariff) continue;
+      const from = Object.assign({}, c.policy), up = Object.assign({}, from, { tariff: from.tariff + 0.1 }), down = Object.assign({}, from, { tariff: Math.max(0, from.tariff - 0.1) });
+      const U = tariffWinners(g, c, from, up), D = tariffWinners(g, c, from, down);
+      n++;
+      if (!U) { bad++; continue; }
+      if (U.consumers.some(x => !(x.share < 0)) || U.shelter < 0) bad++;
+      if (U.consumers.length) seen++;
+      if (D && from.tariff >= 0.1 && Math.abs(D.shelter + U.shelter) > 1e-9 * Math.max(1, Math.abs(U.shelter))) sym++;
+    }
+    const none = tariffWinners(g, g.countries[0], g.countries[0].policy, g.countries[0].policy);
+    return { n, bad, sym, seen, none, same: serializeGame(g) === before };
+  })()`);
+  assert(r.n > 0 && r.bad === 0, 'a higher tariff costs every class and shelters home producers: ' + r.bad + ' of ' + r.n);
+  assert(r.seen > 0, 'some nation should show the cost by class');
+  assert(r.sym === 0, 'a cut mirrors a rise');
+  assert(r.none === null && r.same, 'no change shows nothing, and reading changes nothing');
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
