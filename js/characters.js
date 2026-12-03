@@ -38,7 +38,10 @@ const CABINET_POSTS = {
   },
   foreign: {
     name: 'Foreign Minister', skill: 'diplo', desc: 'Embassies, treaties and the nation\'s image abroad.',
-    fx: d => ({ relations: d * 1.5 }), text: d => `${sgn(d * 1.5)} relations with every nation`,
+    // Works through the embassies: a capable minister gets treaties signed and makes each goodwill mission go
+    // further (sim.js: the odds of trade agreements and alliances, the Improve Relations action), rather than
+    // warming every nation at once.
+    fx: d => ({ embassy: d * CABINET_EMBASSY }), text: d => `${sgn(d * CABINET_EMBASSY * 100)}% to the odds of treaties and to what a goodwill mission does`,
   },
   defense: {
     name: 'Minister of Defense', skill: 'mil', desc: 'Runs the armed forces and keeps the officers in line.',
@@ -48,6 +51,7 @@ const CABINET_POSTS = {
   },
 };
 const POST_KEYS = Object.keys(CABINET_POSTS);
+const CABINET_EMBASSY = 0.1; // the foreign minister: share added to treaty odds and goodwill missions per skill point above 5
 const CABINET_OFFICERS = 0.06; // the defense minister: share added to the military budget's pull on the officers per skill point above 5
 const CABINET_AUDIT = 0.1; // the finance minister: share of the court's skimming stopped per skill point above 5
 const CABINET_PRESS = 0.05; // the chief of staff: added to every newspaper's attitude target per skill point above 5
@@ -226,7 +230,7 @@ function effectiveSkill(ch, post) {
 
 // Combined effect of the leader's cabinet on the nation.
 function cabinetFx(c) {
-  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, order: 0, press: 0, audit: 0, officers: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
+  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, order: 0, press: 0, audit: 0, officers: 0, embassy: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
   if (!c.cabinet) return out;
   for (const post of POST_KEYS) {
     const ch = c.cabinet[post];

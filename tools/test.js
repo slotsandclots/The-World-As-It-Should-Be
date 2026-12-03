@@ -2913,7 +2913,7 @@ test('capital flow view: stays read-only, deflates nominal bonds to real units, 
   assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
 });
 
-test('the interior minister works through the police, the chief of staff through the press, the finance minister through audits, the defense minister through the army budget', () => {
+test('the interior minister works through the police, the chief of staff through the press, the finance minister through audits, the defense minister through the army budget, the foreign minister through the embassies', () => {
   const r = run(`(() => {
     const g = createGame('interior', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
@@ -2929,6 +2929,8 @@ test('the interior minister works through the police, the chief of staff through
     c.cabinet.defense = Object.assign({}, keepD || {}, { skills: Object.assign({}, (keepD || {}).skills || {}, { mil: 9 }), loyalty: 60, traits: [] });
     const tHi = interestTargets(g, c, c.policy).target.military; c.cabinet.defense = keepD;
     if (!(tHi > tNo)) return { hi: 0 };
+    const forFx = CABINET_POSTS.foreign.fx(3);
+    if (forFx.relations !== undefined || !(forFx.embassy > 0)) return { hi: 0 };
     if (finFx.corruption !== undefined || !(finFx.audit > 0)) return { hi: 0 };
     return { hi, lo, none, flat: CABINET_POSTS.interior.fx(3).unrest === undefined && chiefFx.approval === undefined && chiefFx.press > 0, sane: __sane(g).length === 0 };
   })()`);
