@@ -1629,7 +1629,7 @@ const CRISIS_LEVEL = 30;
 // be taken again only after a wait (`wait`, months). Some act through real things: a crackdown on the
 // radical movements, an anti-corruption drive on the officials who take, a purge on the disloyal
 // generals, liberalizing reforms through the press and assembly laws, propaganda through the press (state media's
-// reach, or the papers' attitudes). The rally still applies flat numbers.
+// reach, or the papers' attitudes), the rally through the nationalist movement.
 const DOMESTIC_ACTIONS = [
   {
     id: 'propaganda', name: 'Propaganda Campaign', money: 0.002, wait: 12,
@@ -1700,13 +1700,18 @@ const DOMESTIC_ACTIONS = [
   },
   {
     id: 'rally', name: 'Nationalist Rally', wait: 12,
-    desc: 'Approval +8 for 4 months, military +5. Relations with every neighbor −10; the public grows more authoritarian. Once a year.',
+    desc: 'The government calls the nation into the streets behind it: the nationalist movement grows but follows the government\'s lead for a while (radicalism falls), and the fervor lifts approval for 4 months, the more the larger the movement. The officers approve; every neighbor takes offence (relations −10), and the public grows more authoritarian. Once a year.',
     check: () => null,
     run(game, c) {
-      addMod(c, 'approval', 8, 4, 'Nationalist fervor');
+      const N = ensureMovements(c).nationalist;
+      N.support = Math.min(60, N.support + 3);
+      N.radicalism = clamp(N.radicalism - 8, 0, 100);
+      // The crowd's fervor is as large as the nationalist camp the rally draws on.
+      const fervor = Math.round(clamp(3 + N.support / 3, 3, 10));
+      addMod(c, 'approval', fervor, 4, 'Nationalist fervor');
       adjust(c, { military: 5, auth: 0.03, econ: 0.01 });
       for (const n of getNeighbors(game, c.id)) addRel(game, c.id, n, -10);
-      return 'Crowds wave flags and chant for national greatness.';
+      return `Crowds wave flags and chant for national greatness: the ${MOVEMENTS.nationalist.name} swells to ${Math.round(N.support)}% and marches behind the government, for now.`;
     },
   },
   {

@@ -1924,7 +1924,12 @@ test('domestic actions cost no political capital and act through real things: mo
     performDomestic(g, 'propaganda'); const warmed = c.barons[0].attitude > att0, licensedAp = c.mods.filter(x => x.key === 'approval').reduce((t, x) => t + x.v, 0);
     c.laws.press = 'state'; c.acted.propaganda = -99; c.mods = c.mods.filter(x => x.key !== 'approval');
     performDomestic(g, 'propaganda'); const stateAp = c.mods.filter(x => x.key === 'approval').reduce((t, x) => t + x.v, 0);
-    return { warmed, licensedAp, stateAp, noPc, crack: crack.ok, shrank, again: again.ok, anti: anti.ok, caught, purge: purge.ok, purged, lib: lib.ok, bill, msg: anti.msg + ' | ' + purge.msg + ' | ' + lib.msg, bad: __sane(g) };
+    // A rally: the nationalist movement grows and follows the government; the fervor scales with it.
+    const Nm = c.movements.nationalist; Nm.support = 4; Nm.radicalism = 50; c.mods = c.mods.filter(x => x.key !== 'approval');
+    const rally = performDomestic(g, 'rally').ok, natUp = Nm.support > 4, natCool = Nm.radicalism < 50, small = c.mods.filter(x => x.key === 'approval').reduce((t, x) => t + x.v, 0);
+    Nm.support = 24; c.acted.rally = -99; c.mods = c.mods.filter(x => x.key !== 'approval'); performDomestic(g, 'rally');
+    const bigger = c.mods.filter(x => x.key === 'approval').reduce((t, x) => t + x.v, 0) > small;
+    return { rally, natUp, natCool, bigger, warmed, licensedAp, stateAp, noPc, crack: crack.ok, shrank, again: again.ok, anti: anti.ok, caught, purge: purge.ok, purged, lib: lib.ok, bill, msg: anti.msg + ' | ' + purge.msg + ' | ' + lib.msg, bad: __sane(g) };
   })()`);
   assert(r.noPc, 'no domestic action costs political capital');
   assert(r.crack && r.shrank, 'a crackdown breaks the radical movement: ' + JSON.stringify(r));
@@ -1933,6 +1938,7 @@ test('domestic actions cost no political capital and act through real things: mo
   assert(r.purge && r.purged, 'a purge replaces the disloyal generals and breaks up their units: ' + JSON.stringify(r));
   assert(r.lib && r.bill, 'liberalizing reforms put a bill for a licensed press forward: ' + JSON.stringify(r));
   assert(r.warmed && r.stateAp > r.licensedAp && r.licensedAp > 0, 'propaganda warms the papers, and state media carry it furthest: ' + JSON.stringify(r));
+  assert(r.rally && r.natUp && r.natCool && r.bigger, 'a rally grows and cools the nationalist movement, its fervor as large as the movement: ' + JSON.stringify(r));
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
