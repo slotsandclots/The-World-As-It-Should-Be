@@ -3004,6 +3004,41 @@ test('capital flow view: stays read-only, deflates nominal bonds to real units, 
   assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
 });
 
+test('economic pain lands on specific groups, by cause', () => {
+  const r = run(`(() => {
+    const g = createGame('pain1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && ownersAllowed(x)), E = c.econ;
+    const base = interestTargets(g, c, c.policy);
+    // inflationYoY reads the price level now against a year ago (c.hist.pl, monthly).
+    const setInfl = k => { const H = c.hist.pl; H[H.length - 13] = H[H.length - 1] / (1 + k); };
+    // High inflation, low rates: savers (owners, middle classes) lose; wages lag.
+    setInfl(0.3); E.rate = 0.04; E.realWage = 0.92; E.defaults = 0;
+    const hot = economicPain(c), hotT = interestTargets(g, c, c.policy);
+    // Deflation with indebted firms: owners lose; savers do not.
+    setInfl(-0.1); E.realWage = 1.02; E.credit = yearlyOf(E.gdpRealM || E.gdpM) * 0.3;
+    const cold = economicPain(c);
+    // A falling currency: consumers lose, exporters gain.
+    E.fxHist = Array(13).fill(1); E.fx = 0.75; setInfl(0.02);
+    const fall = economicPain(c);
+    const pure = JSON.stringify(economicPain(c)) === JSON.stringify(economicPain(c));
+    return {
+      hotBiz: hot.total.business, hotInt: hot.total.intelligentsia, hotWrk: hot.total.workers,
+      causes: hot.parts.business.map(x => x.cause).concat(hot.parts.workers.map(x => x.cause)),
+      inTarget: Math.abs((hotT.ft.workers - base.ft.workers) - (hot.total.workers - (base.pain ? base.pain.total.workers : 0))) < 1e-9,
+      coldBiz: cold.total.business, coldInt: cold.total.intelligentsia, coldCause: cold.parts.business.map(x => x.cause),
+      fallWrk: fall.total.workers, fallBiz: fall.parts.business.filter(x => x.cause === 'currency').reduce((s, x) => s + x.v, 0),
+      capped: Object.values(hot.parts).every(P => P.every(x => Math.abs(x.v) <= PAIN.CAP)), pure,
+    };
+  })()`);
+  assert(r.hotBiz < -2 && r.hotInt < -2, 'high inflation should hurt savers: ' + r.hotBiz + ' ' + r.hotInt);
+  assert(r.hotWrk < -2 && r.causes.includes('wages') && r.causes.includes('savings') && r.causes.includes('debtRelief'), 'causes named: ' + r.causes + ' ' + r.hotWrk);
+  assert(r.inTarget, 'interestTargets should carry the pain into the loyalty target');
+  assert(r.coldBiz < -2 && r.coldInt === 0 && r.coldCause.includes('deflation'), 'deflation should hurt indebted owners only: ' + r.coldBiz + ' ' + r.coldInt);
+  assert(r.fallWrk < -1 && r.fallBiz > 0, 'a falling currency splits consumers from exporters: ' + r.fallWrk + ' ' + r.fallBiz);
+  assert(r.capped && r.pure, 'each cause is capped, and the reading changes nothing');
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

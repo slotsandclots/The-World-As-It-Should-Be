@@ -215,6 +215,14 @@ const { chromium } = require('playwright');
   if (/Propose \(/.test(await page.$eval('#tab-body', el => el.textContent))) errors.push('Bills should no longer show a political capital cost');
   await page.click('.backdrop:last-child .modal-foot button:has-text("Not now")');
   await drain();
+  // Economic pain: each interest group lists what the economy is doing to it, by cause.
+  const painShown = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], H = c.hist.pl;
+    const keep = H[H.length - 13]; H[H.length - 13] = H[H.length - 1] / 1.4;
+    c._pain = economicPain(c); H[H.length - 13] = keep;
+    UI.renderTab(); return document.getElementById('tab-body').textContent;
+  });
+  if (!/Economy: Inflation eats savings \(\d+% a year\) −?-?\d/.test(painShown)) errors.push('The Politics tab should list the economic pain each interest group carries');
   // A bill under debate can be forced: the Politics tab shows its cost and the rivals it makes.
   const billUp = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player];

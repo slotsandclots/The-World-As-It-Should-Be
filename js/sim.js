@@ -297,11 +297,15 @@ function interestTargets(game, c, policy, fx) {
   // The myth of the stab in the back turns the officers against the civilians who signed the peace (revanchism.js).
   if (typeof mythOnArmy === 'function') ft.military += mythOnArmy(c);
   ft.clergy += ((E.solType && E.solType.clergy) || 50) * 0.12 - 6;
+  // Economic pain the living standards do not show: savings eaten by inflation, wages behind prices,
+  // debts weighing more as prices fall, the currency's swings, a credit bust (pain.js).
+  const pain = typeof economicPain === 'function' ? economicPain(c) : null;
+  if (pain) for (const f of FACTION_KEYS) ft[f] += pain.total[f];
   const unmet = {};
   for (const f of FACTION_KEYS) { const d = interestDemand(c, f); unmet[f] = d ? -Math.min(6, lawPreference(c, d.cat, d.opt, f) * 0.35) : 0; ft[f] += unmet[f] - radicalWingPressure(c, f); }
   const target = {};
   for (const f of FACTION_KEYS) target[f] = clamp(ft[f] + (T[f] || 0) + (M[f] || 0) + (CF.factions[f] || 0) + (f === 'military' ? CF.military : 0) + LF[f], 0, 100);
-  return { ft, unmet, target };
+  return { ft, unmet, target, pain };
 }
 
 function tickCountry(game, c) {
@@ -365,6 +369,8 @@ function tickCountry(game, c) {
   if (c.factions.minorities == null) c.factions.minorities = 50;
   const IT = interestTargets(game, c, p, { T, M, CF, LF, atWar });
   c._unmet = IT.unmet;
+  c._pain = IT.pain;
+  if (IT.pain && typeof painNews === 'function') painNews(game, c, IT.pain);
   for (const f of FACTION_KEYS) c.factions[f] += (IT.target[f] - c.factions[f]) * 0.07;
 
   // --- Unrest. Each target is a sum of labelled parts, kept in c._why so the
