@@ -44,3 +44,52 @@ function dependentsOn(game, id, gi, min) {
   for (const f of tradeFlowList(game, gi)) { into[f.to] = (into[f.to] || 0) + f.v; if (f.from === id) fromUs[f.to] = (fromUs[f.to] || 0) + f.v; }
   return Object.keys(fromUs).map(k => [+k, fromUs[k], fromUs[k] / Math.max(1e-12, into[k])]).filter(x => x[2] >= (min || 0.2)).sort((a, b) => b[2] - a[2]);
 }
+
+// What the player can do about trade today, with the tools the game has (ROADMAP: "From the second
+// play-test", the Trade tab's quick fix until the trade tools exist). Read-only: it lists each lever and
+// whether it is open now; the Trade tab's buttons call the existing actions.
+// { tariff: { now, effective, setBy }, bloc, agreements, partners: [{ id, v, why }], suppliers: [{ id, gi, share, why }],
+//   builds: [{ gi, t, cost, prov, why }] }
+function tradeLevers(game, c) {
+  const T = tradeOf(game, c.id), bloc = typeof economicBloc === 'function' ? economicBloc(game, c.id) : null;
+  const eff = effectiveTariff(game, c);
+  const out = {
+    tariff: { now: c.policy.tariff, effective: eff, setBy: bloc && eff !== c.policy.tariff ? bloc.name : null },
+    bloc: bloc ? bloc.name : null, agreements: c.trade.length, partners: [], suppliers: [], builds: [],
+  };
+  const act = id => DIPLO_ACTIONS.find(a => a.id === id);
+  const why = (a, t) => { const r = a.check(game, c, t); return r === 'hidden' ? 'hidden' : r || costOk(c, a); };
+  // A trade agreement: our biggest partners without one.
+  const vol = {};
+  for (const k in T.to) vol[k] = (vol[k] || 0) + T.to[k].v;
+  for (const k in T.from) vol[k] = (vol[k] || 0) + T.from[k].v;
+  const tradeA = act('trade');
+  for (const k of Object.keys(vol).sort((a, b) => vol[b] - vol[a])) {
+    const t = game.countries[+k];
+    if (!t || !t.alive || +k === c.id || c.trade.includes(+k)) continue;
+    const w = why(tradeA, t);
+    if (w === 'hidden') continue;
+    out.partners.push({ id: +k, v: vol[k], why: w });
+    if (out.partners.length >= 3) break;
+  }
+  // Better relations with the suppliers we lean on most (half or more of a good's imports).
+  const impr = act('improve'), seen = {};
+  const leans = [];
+  for (const gi in T.goodsIn) { const top = goodPartners(game, c.id, +gi).buy[0]; if (top && top[2] >= 0.5) leans.push({ id: top[0], gi: +gi, share: top[2], v: T.goodsIn[gi] }); }
+  for (const s of leans.sort((a, b) => b.v - a.v)) {
+    if (seen[s.id]) continue; seen[s.id] = 1;
+    const t = game.countries[s.id], w = t && t.alive ? why(impr, t) : 'hidden';
+    if (w === 'hidden') continue;
+    out.suppliers.push({ id: s.id, gi: s.gi, share: s.share, why: w });
+    if (out.suppliers.length >= 2) break;
+  }
+  // Build at home what is short: the building that makes the good, where one could go.
+  const pros = buildingProspects(game, c);
+  for (const s of shortGoods(game, c).slice(0, 3)) {
+    const gk = GOOD_KEYS[s.gi], t = BUILDING_KEYS.find(k => BUILDINGS[k].out[gk]);
+    if (!t) continue;
+    const p = pros.find(x => x.t === t);
+    out.builds.push({ gi: s.gi, t, cost: p ? p.cost : 0, prov: p && p.prov ? p.prov.name : null, why: p && p.prov ? null : (p && p.reason) || 'Nowhere to build it.' });
+  }
+  return out;
+}
