@@ -78,7 +78,7 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 - Five factions (military, workers, business, clergy, intelligentsia) react to your policies. Each regime's power base keeps it standing.
 - Public opinion moves on a two-axis political compass. The gap between people and regime breeds unrest.
 - Multi-party elections use proportional seats, polling and incumbency effects.
-- Actions: campaigns, snap elections, ballot rigging, states of emergency, crackdowns, propaganda, purges and reforms.
+- Actions: campaigns, snap elections, ballot rigging, states of emergency, crackdowns, propaganda, purges and reforms. None costs political capital: each costs money, freedom or legitimacy and can be repeated only after a wait. A crackdown breaks the most radical movements, an anti-corruption drive catches named ministers and generals and recovers what they took, a purge replaces the generals you cannot trust, liberalizing reforms put the next freedom (of the press, of assembly) before parliament as a bill, and propaganda works through the press: state media reach as far as people can read, while licensed or free papers have to be won over.
 - Lose an election and you can concede, or refuse and gamble on the army.
 - **Political movements** (labor, agrarian, liberal, nationalist, religious, monarchist) grow out of aggrieved pops. They make demands, radicalize when ignored, and can rise up behind their own leaders. Meet their demands, suppress them, or co-opt their leaders.
 - **Events** come in chains: scandals that break months later, ultimatums with follow-ups, election debates decided by charisma, dissident manifestos leading to round-table talks, and summits with foreign leaders.
@@ -165,7 +165,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Who trades with whom.** Trade clears through each bloc's shared market and then the world market. The game splits it into flows between nations each month. The Trade map mode draws a line between trading partners, thicker for more trade, with a filter by good; hover a line to see what each side sells the other and what share of its imports it gets from the other. The Market tab lists who we buy each good from and sell it to, and the Diplomacy tab shows our trade with the selected nation and where either side depends on the other.
 
-**Warnings before it's too late.** An alert bar under the top bar shows coup and revolution risk building up, and flags trouble in politics, the economy, society and war, plus decisions waiting for you.
+**Warnings before it's too late.** An alert bar under the top bar shows coup and revolution risk building up, and flags trouble in politics, the economy, society and war, plus decisions waiting for you. When bread or clothing runs short, a Shortages alert says how short and why, and a click opens the Trade tab on that good.
 
 **The newspaper and history book.** The News tab opens with a front page of the month's most important news, at home and abroad. On the first of January a special edition reviews the year just ended: its biggest stories, how your nation fared, and the world's wars, revolutions and crises. Open the **History Book** from the News tab or Menu for a chapter-by-chapter chronicle of your reign and world history, notable figures, leading powers, and a Verdict of History.
 
@@ -174,6 +174,8 @@ The game saves to your browser's local storage (Menu → Save game).
 **Seeing why.** Hover approval, stability, unrest, political capital or the treasury for a breakdown of what drives it. The Ledger tab charts your nation over time, compares you with your rivals, and tracks world market prices.
 
 **Shares at a glance.** Donut charts show who holds power (interest groups by clout, seats in parliament), where the money comes from and goes, who holds the debt, what the economy makes, who your people are and who you trade with. Hover a slice for its exact figure, click it for what is behind it.
+
+**Economic pain lands on someone.** Inflation that outruns the interest on savings turns the owners and the middle classes against you, while firms in debt quietly gain; wages that lag behind prices anger the workers; falling prices make firms' debts weigh more; a falling currency makes imports dearer for workers and helps exporters (a rising one undercuts them); a wave of defaults ruins owners. Each interest group in the Politics tab lists what the economy is doing to it and by how much, the news says when a group turns against the government over it, and AI nations' groups feel the same.
 
 **Who gains, who loses.** Before you choose, every reform in the Politics tab and every tax, spending and tariff slider in the Economy tab shows which interest groups gain and which lose, weighted by their clout, where their loyalty is heading, and who would turn disloyal. Loyalty doesn't jump when you move a slider: it drifts toward its new target over the months. Afterwards, for three years, the Policy card and the Constitution card show what actually happened since your last slider moves and your last new law: unemployment, living standards, support, stability and the interest groups that moved most.
 
@@ -200,6 +202,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/coalitions.js` | Hung parliaments, coalition governments, partner demands |
 | `js/laws.js` | Laws, bills, interest groups and their leaders, hybrid regime labels |
 | `js/warfare.js` | Fronts, occupation, terrain and supply, posture, mobilization |
+| `js/workspace.js`, `css/workspace.css` | Floating draggable/resizable tab and card windows, top-bar Watch List pins, and per-tab card hiding/reordering (persisted in `localStorage`) |
 | `js/money.js` | Currency, price level, inflation, wages, interest rates, monetary systems |
 | `js/fiscal.js` | State budget and debt: lenders, holders, debt crises, default |
 | `js/time.js` | Time constants: the length of a step and the helpers that convert per-month rates, smoothing, chances and durations |
@@ -207,6 +210,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/credit.js` | Private credit, confidence, defaults and bankruptcies, banking crises |
 | `js/dilemmas.js` | Crises as political choices: when the banks fail, bail them out, nationalize them or let them fail (the player in a dialog, AI governments by their politics); when speculators attack a gold parity, defend it or leave gold; when lenders refuse credit, cut, print or default; when foreign currency runs out, ration, protect or stop paying abroad; and what actually happened after each choice |
 | `js/pies.js` | The shares behind the donut charts (clout, seats, revenue, spending, debt holders, output by sector, classes, trade partners), read-only and tested to add up |
+| `js/pain.js` | Economic pain by cause (inflation and savings, wages behind prices, deflation and debts, the currency, a credit bust), laid on the interest groups whose people carry it |
 | `js/ui-charts.js` | The donut chart: slices, legend, hover figures and click-through |
 | `js/peoples.js` | Cultures, faiths, assimilation, grievance, migration, nationalist claims |
 | `js/society.js` | Cities, housing and rents, slums, births and deaths, aging; bad harvests |
