@@ -175,6 +175,8 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Shares at a glance.** Donut charts show who holds power (interest groups by clout, seats in parliament), where the money comes from and goes, who holds the debt, what the economy makes, who your people are and who you trade with. Hover a slice for its exact figure, click it for what is behind it.
 
+**Economic pain lands on someone.** Inflation that outruns the interest on savings turns the owners and the middle classes against you, while firms in debt quietly gain; wages that lag behind prices anger the workers; falling prices make firms' debts weigh more; a falling currency makes imports dearer for workers and helps exporters (a rising one undercuts them); a wave of defaults ruins owners. Each interest group in the Politics tab lists what the economy is doing to it and by how much, the news says when a group turns against the government over it, and AI nations' groups feel the same.
+
 **Who gains, who loses.** Before you choose, every reform in the Politics tab and every tax, spending and tariff slider in the Economy tab shows which interest groups gain and which lose, weighted by their clout, where their loyalty is heading, and who would turn disloyal. Loyalty doesn't jump when you move a slider: it drifts toward its new target over the months. Afterwards, for three years, the Policy card and the Constitution card show what actually happened since your last slider moves and your last new law: unemployment, living standards, support, stability and the interest groups that moved most.
 
 **Whose pay the budget is.** The sliders' card also shows each class's take-home income at once: what a tax takes, what welfare gives, and whose pay the state's budget is. A cut to the army is a cut in soldiers' pay; more for schools and hospitals is a raise for teachers, nurses and clerks.
@@ -207,6 +209,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/credit.js` | Private credit, confidence, defaults and bankruptcies, banking crises |
 | `js/dilemmas.js` | Crises as political choices: when the banks fail, bail them out, nationalize them or let them fail (the player in a dialog, AI governments by their politics); when speculators attack a gold parity, defend it or leave gold; when lenders refuse credit, cut, print or default; when foreign currency runs out, ration, protect or stop paying abroad; and what actually happened after each choice |
 | `js/pies.js` | The shares behind the donut charts (clout, seats, revenue, spending, debt holders, output by sector, classes, trade partners), read-only and tested to add up |
+| `js/pain.js` | Economic pain by cause (inflation and savings, wages behind prices, deflation and debts, the currency, a credit bust), laid on the interest groups whose people carry it |
 | `js/ui-charts.js` | The donut chart: slices, legend, hover figures and click-through |
 | `js/peoples.js` | Cultures, faiths, assimilation, grievance, migration, nationalist claims |
 | `js/society.js` | Cities, housing and rents, slums, births and deaths, aging; bad harvests |

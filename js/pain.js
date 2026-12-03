@@ -18,19 +18,19 @@
 
 const PAIN = {
   SAVE_FREE: 0.03,     // savers shrug off a real loss on savings up to 3% a year
-  SAVE_K: { business: 30, intelligentsia: 20 },
+  SAVE_K: { business: 25, intelligentsia: 15 },
   DEBT_RELIEF_K: 40,   // owners' gain from inflation, per unit of (inflation x firms' debt / output)
   WAGE_FREE: 0.01,     // real wages 1% behind prices go unnoticed
-  WAGE_K: 60,
+  WAGE_K: 50,
   DEFL_FREE: 0.02,     // prices falling up to 2% a year hurt no one much
-  DEFL_K: 300,         // per unit of (deflation x firms' debt / output)
+  DEFL_K: 200,         // per unit of (deflation x firms' debt / output)
   FX_FREE: 0.05,       // currency moves within 5% a year go unnoticed
   FX_CONSUMER_K: 25,
   FX_EXPORT_K: 10,
-  BUST_K: 600,         // per unit of the monthly default rate on loans
+  BUST_K: 400,         // per unit of the monthly default rate on loans
   CAP: 8,              // no single cause moves a group's target more than this
-  NEWS_AT: 4,          // the news reports a group's pain past this many points
-  NEWS_GAP_MONTHS: 24,
+  NEWS_AT: 5,          // the news reports a group's pain past this many points
+  NEWS_GAP_MONTHS: 36,
 };
 
 // The pain each interest group feels from the economy, by cause:
@@ -53,7 +53,7 @@ function economicPain(c) {
   const realSave = (E.rate == null ? 0.04 : E.rate) * 0.5 - pi;
   const saveLoss = Math.max(0, -realSave - PAIN.SAVE_FREE);
   if (saveLoss > 0) {
-    const txt = `Inflation eats their savings (${Math.round(-realSave * 100)}% a year)`;
+    const txt = `Inflation eats savings (${Math.round(-realSave * 100)}% a year)`;
     if (owners) add('business', 'savings', txt, -saveLoss * PAIN.SAVE_K.business);
     add('intelligentsia', 'savings', txt, -saveLoss * PAIN.SAVE_K.intelligentsia);
   }
