@@ -508,7 +508,9 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     // Switch to printing money and run a deficit.
     c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; c.treasury = -c.gdpNom * 0.8;
     const debt0 = -c.treasury / c.gdpNom, pl0 = c.econ.pl;
-    let minWage = 2; for (let i = 0; i < 48; i++) { tick(g); g.pending.length = 0; minWage = Math.min(minWage, c.econ.realWage); }
+    // Keep printing for the same reason: a regime that falls during the inflation brings its own monetary law
+    // and policy, and then this would not test printing.
+    let minWage = 2; for (let i = 0; i < 48; i++) { c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; tick(g); g.pending.length = 0; minWage = Math.min(minWage, c.econ.realWage); }
     const debt1 = -c.treasury / c.gdpNom, hot = inflationYoY(c);
     const h = deserializeGame(serializeGame(g));
     return { cb, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
@@ -3028,7 +3030,7 @@ test('capital flow view: stays read-only, deflates nominal bonds to real units, 
   assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
 });
 
-test('the interior minister works through the police, the chief of staff through the press', () => {
+test('the interior minister works through the police, the chief of staff through the press, the finance minister through audits', () => {
   const r = run(`(() => {
     const g = createGame('interior', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
@@ -3038,7 +3040,8 @@ test('the interior minister works through the police, the chief of staff through
     const hi = order(9), lo = order(2), none = order(null);
     tick(g); g.pending.length = 0;
     // The chief of staff works through the press: no flat approval, the papers' attitude instead.
-    const chiefFx = CABINET_POSTS.chief.fx(3);
+    const chiefFx = CABINET_POSTS.chief.fx(3), finFx = CABINET_POSTS.finance.fx(3);
+    if (finFx.corruption !== undefined || !(finFx.audit > 0)) return { hi: 0 };
     return { hi, lo, none, flat: CABINET_POSTS.interior.fx(3).unrest === undefined && chiefFx.approval === undefined && chiefFx.press > 0, sane: __sane(g).length === 0 };
   })()`);
   assert(r.hi > 0 && r.lo < 0 && r.none < 0, 'a capable minister adds to repression, a poor one or an empty post takes from it: ' + [r.hi, r.lo, r.none]);
