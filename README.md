@@ -58,7 +58,7 @@ Nations border each other by land or across narrow straits.
 
 **Characters.** Every nation has a cast with skills (administration, diplomacy, military, charisma), traits, loyalty, ambition and procedurally drawn portraits:
 - **Leader:** their skills and traits shape approval, corruption, relations and the army.
-- **Cabinet:** a chief of staff plus ministers of the interior, finance, foreign affairs and defense, each running a department and bringing their faction's goodwill.
+- **Cabinet:** a chief of staff plus ministers of the interior, finance, foreign affairs and defense, each running a department and bringing their faction's goodwill. A capable interior minister makes the police budget go further against unrest (a poor one wastes it), and a capable chief of staff wins the newspapers over.
 - **Generals:** they lead the army, and disloyal, ambitious ones stage coups.
 - **Opposition:** party leaders and dissidents campaign against you; election winners and coup leaders come from this cast.
 - **Royals:** monarchies have heirs and successions.
