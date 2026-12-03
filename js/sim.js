@@ -1621,48 +1621,83 @@ function payCost(c, a) { c.pc -= a.pc || 0; if (a.money) c.treasury -= a.money *
 const free = c => GOVS[c.gov].elections === 'free';
 const CRISIS_LEVEL = 30;
 
+// The government's own actions at home (retiring political capital, part 5). None costs political
+// capital: each costs what it really costs (money, freedom, legitimacy, the people it hits), and can
+// be taken again only after a wait (`wait`, months). Some act through real things: a crackdown on the
+// radical movements, an anti-corruption drive on the officials who take, a purge on the disloyal
+// generals, liberalizing reforms through the press and assembly laws, propaganda through the press (state media's
+// reach, or the papers' attitudes). The rally still applies flat numbers.
 const DOMESTIC_ACTIONS = [
   {
-    id: 'propaganda', name: 'Propaganda Campaign', pc: 15, money: 0.002,
-    desc: 'Approval +7 for 6 months, and the public drifts toward the regime\'s ideology.',
+    id: 'propaganda', name: 'Propaganda Campaign', money: 0.002, wait: 12,
+    desc: 'Where the state runs the press, its message reaches as many as can read it (or own a radio): approval for 6 months. Where papers are licensed or free, the government plants stories and buys advertising: each paper warms to us (less under a free press), and the direct effect is smaller. The public drifts toward the regime\'s ideology. Costs 0.2% of GDP; once a year.',
     check: () => null,
     run(game, c) {
-      addMod(c, 'approval', hasTech(c, 'broadcasting') ? 10 : 7, 6, 'Propaganda');
+      const k = typeof pressStrength === 'function' ? pressStrength(c) : 0;
+      const radio = hasTech(c, 'broadcasting');
+      // Who the message reaches: the literate, or everyone once there is broadcasting.
+      const reach = radio ? 1.2 : clamp(0.4 + (c.econ.literacy || 0.3), 0.5, 1.1);
+      const v = 8 * reach * (1 - 0.7 * k);
+      addMod(c, 'approval', Math.round(v * 10) / 10, 6, 'Propaganda');
       addMod(c, 'propaganda', 1, 6, 'Propaganda');
+      let papers = 0;
+      if (k > 0) for (const b of c.barons || []) { b.attitude = clamp(b.attitude + 0.25 * (1 - 0.5 * k), -1, 1); papers++; }
       if (free(c)) adjust(c, { freedom: -2 });
-      return 'The ministry of information floods the airwaves.';
+      return k === 0 ? `The state's papers${radio ? ' and radio' : ''} carry the government's message to ${radio ? 'every home' : 'every reader'}.` : `The government plants stories and buys advertising${papers ? `: ${papers} paper${papers > 1 ? 's' : ''} soften${papers > 1 ? '' : 's'} their tone` : ''}${k >= 1 ? ', though a free press resents being managed' : ''}.`;
     },
   },
   {
-    id: 'crackdown', name: 'Crack Down on Dissent', pc: 20, money: 0.001,
-    desc: 'Unrest −25. Freedom −8, intelligentsia −12, workers −4. Far costlier in a free society.',
+    id: 'crackdown', name: 'Crack Down on Dissent', money: 0.001, wait: 12,
+    desc: 'The police break up the most radical movements (up to two): they shrink, lose their leaders and nurse a grudge, and a very radical one riots. Freedom and the intelligentsia suffer; far costlier in a free society. Once a year.',
     check: () => null,
     run(game, c) {
       const d = free(c);
-      adjust(c, { unrest: -25, freedom: -8, intelligentsia: -12, workers: -4, approval: d ? -8 : -3, legitimacy: d ? -10 : 0 });
-      return 'Security forces round up agitators and break up demonstrations.';
+      const M = ensureMovements(c);
+      const targets = MOVEMENT_KEYS.filter(k => M[k].support >= 3 && M[k].radicalism >= 40).sort((x, y) => M[y].support * M[y].radicalism - M[x].support * M[x].radicalism).slice(0, 2);
+      const riots = targets.filter(k => suppressMovement(game, c, k));
+      adjust(c, { unrest: -8, workers: -4, approval: d ? -8 : -3, legitimacy: d ? -10 : 0 });
+      if (!targets.length) { adjust(c, { freedom: -4, intelligentsia: -6 }); return 'Security forces round up agitators, but there is no organized movement to break.'; }
+      return `Security forces break up the ${targets.map(k => MOVEMENTS[k].name).join(' and the ')}${riots.length ? `; the ${MOVEMENTS[riots[0]].name} answers with riots` : ''}.`;
     },
   },
   {
-    id: 'reforms', name: 'Liberalizing Reforms', pc: 20,
-    desc: 'Freedom +10, intelligentsia +12, the public grows more liberal. In autocracies people may demand more (unrest +6, military −4).',
+    id: 'reforms', name: 'Liberalizing Reforms', wait: 12,
+    desc: 'Put the next freedom before parliament (or the power base): a licensed press instead of state media, then a free press, the right to meet, the right to protest. It passes or fails like any bill, and each interest group reacts to the law itself. Political prisoners are released: the liberal movement cools.',
+    check: c => (c.reform ? 'Another reform is already under way.' : !studentsDemand(c) ? 'Our laws already guarantee a free press and the right to protest.' : null),
+    run(game, c) {
+      const d = studentsDemand(c);
+      const r = proposeLaw(game, c, d.cat, d.opt);
+      const L = c.movements && c.movements.liberal;
+      if (L) L.radicalism = clamp(L.radicalism - 8, 0, 100);
+      adjust(c, { intelligentsia: 4 });
+      return r.ok ? `A bill for ${d.what} goes forward, and political prisoners are released.` : r.msg;
+    },
+  },
+  {
+    id: 'anticorruption', name: 'Anti-Corruption Drive', money: 0.003, wait: 24,
+    desc: 'Investigators go after the corrupt ministers and generals: those caught lose their posts, what they took goes back to the treasury, and corruption falls with each. Their friends at court remember; business is wary. Costs 0.3% of GDP; once in two years.',
     check: () => null,
     run(game, c) {
-      const d = free(c);
-      adjust(c, { freedom: 10, intelligentsia: 12, auth: -0.04, unrest: d ? 0 : 6, approval: d ? 3 : 1, military: d ? 0 : -4 });
-      addMod(c, 'freedom', 5, 12, 'Reforms');
-      return 'Censorship is eased and political prisoners are released.';
+      const caught = anticorruptionTargets(c);
+      let back = 0;
+      for (const ch of caught) {
+        back += ch.wealth || 0; ch.wealth = 0;
+        const post = POST_KEYS.find(p => c.cabinet[p] === ch);
+        if (post) c.cabinet[post] = null;
+        else c.generals = (c.generals || []).filter(g => g !== ch);
+        if (typeof onDismissed === 'function') onDismissed(game, c, ch);
+        if (ch.faction && c.factions[ch.faction] != null) c.factions[ch.faction] = clamp(c.factions[ch.faction] - 4, 0, 100);
+      }
+      c.treasury += back;
+      while ((c.generals || []).length < 3) c.generals.push(makeGeneral(game, c));
+      adjust(c, { corruption: -Math.min(16, 3 + 4 * caught.length), business: -3, approval: caught.length ? 3 : 0 });
+      if (!caught.length) return 'Investigators descend on the ministries and find little to show for it.';
+      return `Investigators catch ${caught.map(x => x.name).join(', ')}${back > 0 ? `, and ${fmtBillions(back)} goes back to the treasury` : ''}.`;
     },
   },
   {
-    id: 'anticorruption', name: 'Anti-Corruption Drive', pc: 25, money: 0.003,
-    desc: 'Corruption −12, approval +2, business −5.',
-    check: () => null,
-    run(game, c) { adjust(c, { corruption: -12, business: -5, approval: 2 }); return 'Investigators descend on the ministries.'; },
-  },
-  {
-    id: 'rally', name: 'Nationalist Rally', pc: 15,
-    desc: 'Approval +8 for 4 months, military +5. Relations with every neighbor −10; the public grows more authoritarian.',
+    id: 'rally', name: 'Nationalist Rally', wait: 12,
+    desc: 'Approval +8 for 4 months, military +5. Relations with every neighbor −10; the public grows more authoritarian. Once a year.',
     check: () => null,
     run(game, c) {
       addMod(c, 'approval', 8, 4, 'Nationalist fervor');
@@ -1672,62 +1707,80 @@ const DOMESTIC_ACTIONS = [
     },
   },
   {
-    id: 'purge', name: 'Purge the Officer Corps', pc: 30,
-    desc: 'Military loyalty rises to at least 65, but the army shrinks by 20% and stability −4.',
+    id: 'purge', name: 'Purge the Officer Corps', wait: 24,
+    desc: 'The generals whose loyalty is doubtful (under 50) are dismissed and replaced by handpicked men; their units are broken up (the army shrinks 6% for each, at most 20%), the officer corps is shaken and their friends at court remember. Once in two years.',
     check: c => (free(c) ? 'Not possible in a free society.' : null),
     run(game, c) {
-      c.factions.military = Math.max(65, c.factions.military + 10);
-      c.army *= 0.8;
-      adjust(c, { stability: -4 });
-      return 'Disloyal officers are dismissed, imprisoned or worse.';
+      const out = (c.generals || []).filter(g => g.loyalty < 50);
+      if (!out.length) { adjust(c, { military: -3 }); return 'The officers are vetted; none is found wanting, and the corps resents the suspicion.'; }
+      c.generals = c.generals.filter(g => !out.includes(g));
+      for (const g of out) if (typeof onDismissed === 'function') onDismissed(game, c, g);
+      while (c.generals.length < 3) { const g = makeGeneral(game, c); g.loyalty = Math.max(g.loyalty, 70); g.favor = (g.favor || 0) + 10; c.generals.push(g); }
+      c.army *= 1 - Math.min(0.2, 0.06 * out.length);
+      adjust(c, { stability: -4, military: -4 });
+      return `General${out.length > 1 ? 's' : ''} ${out.map(g => g.name).join(', ')} ${out.length > 1 ? 'are' : 'is'} dismissed, imprisoned or worse; loyal officers take their place.`;
     },
   },
   {
-    id: 'campaign', name: 'Election Campaign', pc: 10, money: 0.003,
-    desc: 'Boost your party in the polls. The effect fades over the following months.',
+    id: 'campaign', name: 'Election Campaign', money: 0.003, wait: 6,
+    desc: 'Boost your party in the polls. The effect fades over the following months. Costs 0.3% of GDP.',
     check: c => (free(c) ? null : 'hidden'),
     run(game, c) { const p = rulingPartyObj(c); p.boost += 0.25; return `${p.name} launches a nationwide campaign.`; },
   },
   {
-    id: 'snap', name: 'Call Snap Election', pc: 20,
-    desc: 'Hold an election in two months. Win it to renew your mandate and legitimacy.',
+    id: 'snap', name: 'Call Snap Election', wait: 12,
+    desc: 'Hold an election in two months. Win it to renew your mandate and legitimacy; lose it and you are out.',
     check: (c, game) => (!free(c) ? 'hidden' : c.emergency ? 'Elections are suspended.' : c.nextElection - game.month <= 4 ? 'An election is already imminent.' : null),
     run(game, c) { c.nextElection = game.month + 2; return 'Parliament is dissolved. The country goes to the polls in two months.'; },
   },
   {
-    id: 'fraud', name: 'Rig the Next Election', pc: 30,
+    id: 'fraud', name: 'Rig the Next Election', wait: 0,
     desc: 'Stuff the ballot boxes: about +18% for your party. 35% chance of exposure (stability −15, legitimacy −25, intelligentsia −20).',
     check: c => (!free(c) ? 'hidden' : c.flags.fraud ? 'Already arranged.' : null),
     run(game, c) { c.flags.fraud = true; return 'Trusted officials are placed in the electoral commission.'; },
   },
   {
-    id: 'emergency', name: 'Declare State of Emergency', pc: 25,
+    id: 'emergency', name: 'Declare State of Emergency', wait: 0,
     desc: 'Suspend elections indefinitely. Unrest −15 now, but freedom, legitimacy and intelligentsia loyalty fall while it lasts.',
     check: c => (!free(c) || c.emergency ? 'hidden' : null),
     run(game, c) { c.emergency = true; adjust(c, { unrest: -15, intelligentsia: -15, legitimacy: -10 }); return 'Emergency powers are invoked. Elections are suspended.'; },
   },
   {
-    id: 'endEmergency', name: 'End State of Emergency', pc: 0,
+    id: 'endEmergency', name: 'End State of Emergency', wait: 0,
     desc: 'Restore normal constitutional rule. Elections will be held within three months.',
     check: c => (c.emergency ? null : 'hidden'),
     run(game, c) { c.emergency = false; c.nextElection = game.month + 3; adjust(c, { legitimacy: 5 }); return 'Emergency powers are lifted. Elections are scheduled.'; },
   },
 ];
 
+// Who an anti-corruption drive catches: corrupt ministers and generals, and those who have been
+// skimming the treasury (agency.js), the ones who took most first; at most three.
+function anticorruptionTargets(c) {
+  const pool = POST_KEYS.map(p => c.cabinet[p]).filter(Boolean).concat(c.generals || []);
+  return pool.filter(ch => (ch.traits && ch.traits.includes('corrupt')) || (ch.wealth || 0) > 0)
+    .sort((a, b) => (b.wealth || 0) - (a.wealth || 0)).slice(0, 3);
+}
+
+// Months until a domestic action can be taken again.
+function domesticWait(game, c, a) { const last = c.acted && c.acted[a.id]; return a.wait && last != null ? Math.max(0, last + a.wait - game.month) : 0; }
+
 function domesticActionList(game, c) {
   return DOMESTIC_ACTIONS.map(a => {
     const reason = a.check(c, game);
     if (reason === 'hidden') return null;
-    return { a, reason: reason || costOk(c, a) };
+    const w = domesticWait(game, c, a);
+    return { a, reason: reason || (w > 0 ? `Again in ${Math.ceil(w)} month${Math.ceil(w) === 1 ? '' : 's'}.` : null) || costOk(c, a) };
   }).filter(Boolean);
 }
 
 function performDomestic(game, id) {
   const c = game.countries[game.player];
   const a = DOMESTIC_ACTIONS.find(x => x.id === id);
-  const reason = a.check(c, game) || costOk(c, a);
+  const w = domesticWait(game, c, a);
+  const reason = a.check(c, game) || (w > 0 ? `Not again so soon: ${Math.ceil(w)} more month(s).` : null) || costOk(c, a);
   if (reason) return { ok: false, msg: reason };
   payCost(c, a);
+  if (a.wait) { c.acted = c.acted || {}; c.acted[a.id] = game.month; }
   const msg = a.run(game, c);
   logNews(game, `${c.name}: ${a.name}. ${msg}`, 'action', [c.id]);
   return { ok: true, msg };

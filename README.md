@@ -78,7 +78,7 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 - Five factions (military, workers, business, clergy, intelligentsia) react to your policies. Each regime's power base keeps it standing.
 - Public opinion moves on a two-axis political compass. The gap between people and regime breeds unrest.
 - Multi-party elections use proportional seats, polling and incumbency effects.
-- Actions: campaigns, snap elections, ballot rigging, states of emergency, crackdowns, propaganda, purges and reforms.
+- Actions: campaigns, snap elections, ballot rigging, states of emergency, crackdowns, propaganda, purges and reforms. None costs political capital: each costs money, freedom or legitimacy and can be repeated only after a wait. A crackdown breaks the most radical movements, an anti-corruption drive catches named ministers and generals and recovers what they took, a purge replaces the generals you cannot trust, liberalizing reforms put the next freedom (of the press, of assembly) before parliament as a bill, and propaganda works through the press: state media reach as far as people can read, while licensed or free papers have to be won over.
 - Lose an election and you can concede, or refuse and gamble on the army.
 - **Political movements** (labor, agrarian, liberal, nationalist, religious, monarchist) grow out of aggrieved pops. They make demands, radicalize when ignored, and can rise up behind their own leaders. Meet their demands, suppress them, or co-opt their leaders.
 - **Events** come in chains: scandals that break months later, ultimatums with follow-ups, election debates decided by charisma, dissident manifestos leading to round-table talks, and summits with foreign leaders.
@@ -165,7 +165,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Who trades with whom.** Trade clears through each bloc's shared market and then the world market. The game splits it into flows between nations each month. The Trade map mode draws a line between trading partners, thicker for more trade, with a filter by good; hover a line to see what each side sells the other and what share of its imports it gets from the other. The Market tab lists who we buy each good from and sell it to, and the Diplomacy tab shows our trade with the selected nation and where either side depends on the other.
 
-**Warnings before it's too late.** An alert bar under the top bar shows coup and revolution risk building up, and flags trouble in politics, the economy, society and war, plus decisions waiting for you.
+**Warnings before it's too late.** An alert bar under the top bar shows coup and revolution risk building up, and flags trouble in politics, the economy, society and war, plus decisions waiting for you. When bread or clothing runs short, a Shortages alert says how short and why, and a click opens the Trade tab on that good.
 
 **The newspaper and history book.** The News tab opens with a front page of the month's most important news, at home and abroad. On the first of January a special edition reviews the year just ended: its biggest stories, how your nation fared, and the world's wars, revolutions and crises. Open the **History Book** from the News tab or Menu for a chapter-by-chapter chronicle of your reign and world history, notable figures, leading powers, and a Verdict of History.
 
@@ -202,6 +202,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/coalitions.js` | Hung parliaments, coalition governments, partner demands |
 | `js/laws.js` | Laws, bills, interest groups and their leaders, hybrid regime labels |
 | `js/warfare.js` | Fronts, occupation, terrain and supply, posture, mobilization |
+| `js/workspace.js`, `css/workspace.css` | Floating draggable/resizable tab and card windows, top-bar Watch List pins, and per-tab card hiding/reordering (persisted in `localStorage`) |
 | `js/money.js` | Currency, price level, inflation, wages, interest rates, monetary systems |
 | `js/fiscal.js` | State budget and debt: lenders, holders, debt crises, default |
 | `js/time.js` | Time constants: the length of a step and the helpers that convert per-month rates, smoothing, chances and durations |

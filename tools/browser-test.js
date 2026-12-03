@@ -246,6 +246,24 @@ const { chromium } = require('playwright');
     if (!/Promises:/.test(econ)) errors.push('A paid price should be listed as a promise under the sliders');
     await page.click('#tabs [data-tab="politics"]');
   }
+  // Workspace: Watch List pin/unpin, floating window pop-out, and per-tab card customization.
+  await page.click('[data-ws-watch-toggle]');
+  await page.click('input[data-ws-watch-id="inflation"]');
+  await page.click('[data-ws-watch-close]');
+  const wsCheck = await page.evaluate(() => ({
+    pins: document.querySelectorAll('#ws-watch .ws-pin').length,
+    nanPin: [...document.querySelectorAll('#ws-watch .ws-pin')].some(el => /NaN|undefined/.test(el.textContent))
+  }));
+  if (wsCheck.pins !== 1 || wsCheck.nanPin) errors.push('Workspace Watch List failed: ' + JSON.stringify(wsCheck));
+  await page.click('[data-ws-act="popout"]');
+  await page.click('[data-ws-act="customize"]');
+  const wsWinOk = await page.evaluate(() => {
+    const wins = document.querySelectorAll('.ws-win').length;
+    const ctrls = document.querySelectorAll('#tab-body .ws-card-ctrl').length;
+    return { wins, ctrls };
+  });
+  if (wsWinOk.wins !== 1 || wsWinOk.ctrls < 1) errors.push('Workspace floating window / card customization failed: ' + JSON.stringify(wsWinOk));
+  await page.click('[data-ws-act="reset-all"]');
   await page.click('#tabs [data-tab="leader"]');
   const fig = await page.$('[data-act="figure"][data-a="patronize"]:not([disabled])');
   if (fig) { await fig.click(); await drain(); }
