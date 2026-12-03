@@ -1051,7 +1051,7 @@ function relationTarget(game, a, b) {
   for (const x of [a, b]) {
     if (!x.leader || !x.leader.skills) continue;
     t += (x.leader.skills.diplo - 5) * 1.2 + (traitFx(x.leader).relations || 0) * 0.5;
-    if (x.cabinet) t += cabinetFx(x).relations * 0.5;
+    // The foreign minister works through the embassies instead (treaty odds, goodwill missions).
   }
   if (getNeighbors(game, a.id).includes(b.id)) t -= 10;
   if (a.allies.includes(b.id)) t += 25;
@@ -1103,10 +1103,12 @@ function tickDiplomacy(game) {
       else if (!c.trade.includes(o.id) && rel > 30 && rng.chance(0.03)) game.pending.push({ type: 'diploOffer', kind: 'trade', from: c.id });
       continue;
     }
-    if (!c.trade.includes(o.id) && rel > 30 && rng.chance(0.05)) {
+    // The foreign minister's embassies get treaties signed (cabinetFx, characters.js).
+    const emb = c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1;
+    if (!c.trade.includes(o.id) && rel > 30 && rng.chance(0.05 * emb)) {
       c.trade.push(o.id); o.trade.push(c.id);
     }
-    if (!c.allies.includes(o.id) && rel > 65 && rng.chance(0.03)) {
+    if (!c.allies.includes(o.id) && rel > 65 && rng.chance(0.03 * emb)) {
       c.allies.push(o.id); o.allies.push(c.id);
       logNews(game, `${c.name} and ${o.name} sign a defensive alliance.`, 'diplo', [c.id, o.id]);
     }
@@ -1791,7 +1793,7 @@ const DIPLO_ACTIONS = [
   {
     id: 'improve', name: 'Improve Relations', pc: 10, money: 0.001, desc: 'Embassies, gifts and state visits: +15 relations.',
     check: (game, c, t) => (atWarWith(game, c.id, t.id) ? 'hidden' : null),
-    run(game, c, t) { addRel(game, c.id, t.id, 15); return `Relations with ${t.name} improve.`; },
+    run(game, c, t) { const v = Math.round(15 * (c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1)); addRel(game, c.id, t.id, v); return `Relations with ${t.name} improve (+${v}).`; },
   },
   {
     id: 'denounce', name: 'Denounce', pc: 5, desc: '−25 relations; +2 approval at home.',
@@ -1802,7 +1804,7 @@ const DIPLO_ACTIONS = [
     id: 'trade', name: 'Propose Trade Agreement', pc: 10, desc: 'Boosts growth for both nations. Needs relations of 20 or more.',
     check: (game, c, t) => (c.trade.includes(t.id) || atWarWith(game, c.id, t.id) ? 'hidden' : relation(game, c.id, t.id) < 20 ? 'Relations too low (need 20).' : null),
     run(game, c, t) {
-      const p = clamp((relation(game, c.id, t.id) - 10) / 40, 0.1, 0.95);
+      const p = clamp((relation(game, c.id, t.id) - 10) / 40 * (c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1), 0.1, 0.95);
       if (!game.rng.chance(p)) { addRel(game, c.id, t.id, -3); return `${t.name} declines our trade proposal.`; }
       c.trade.push(t.id); t.trade.push(c.id); addRel(game, c.id, t.id, 8);
       logNews(game, `${c.name} and ${t.name} sign a trade agreement.`, 'diplo', [c.id, t.id]);
