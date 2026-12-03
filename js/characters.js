@@ -21,7 +21,9 @@ const sgn = (v, d) => { const s = v.toFixed(d === undefined ? 1 : d); return v >
 const CABINET_POSTS = {
   chief: {
     name: 'Chief of Staff', skill: 'cha', desc: 'Runs the leader\'s office and manages the press.',
-    fx: d => ({ pc: d * 0.06, approval: d * 0.3 }), text: d => `${sgn(d * 0.06, 2)} PC/month, ${sgn(d * 0.3)} approval`,
+    // Works through the press: a capable chief of staff wins the newspapers over (arena.js, tickPress), so the
+    // approval comes from the papers' attitude and only where a free press has papers to win.
+    fx: d => ({ pc: d * 0.06, press: d * CABINET_PRESS }), text: d => `${sgn(d * 0.06, 2)} PC/month, newspapers ${d >= 0 ? 'warm' : 'cool'} to us (${sgn(d * CABINET_PRESS * 100)} points of attitude)`,
   },
   interior: {
     name: 'Minister of the Interior', skill: 'admin', desc: 'Police, provinces and internal order.',
@@ -43,6 +45,7 @@ const CABINET_POSTS = {
   },
 };
 const POST_KEYS = Object.keys(CABINET_POSTS);
+const CABINET_PRESS = 0.05; // the chief of staff: added to every newspaper's attitude target per skill point above 5
 const CABINET_ORDER = 0.1; // the interior minister: share added to repression's effect per skill point above 5
 const VACANT_SKILL = 2;
 
@@ -218,7 +221,7 @@ function effectiveSkill(ch, post) {
 
 // Combined effect of the leader's cabinet on the nation.
 function cabinetFx(c) {
-  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, order: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
+  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, order: 0, press: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
   if (!c.cabinet) return out;
   for (const post of POST_KEYS) {
     const ch = c.cabinet[post];

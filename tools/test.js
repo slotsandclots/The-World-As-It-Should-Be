@@ -2913,7 +2913,7 @@ test('capital flow view: stays read-only, deflates nominal bonds to real units, 
   assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
 });
 
-test('the interior minister works through the police: skill sets how far the police budget goes', () => {
+test('the interior minister works through the police, the chief of staff through the press', () => {
   const r = run(`(() => {
     const g = createGame('interior', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
@@ -2922,7 +2922,9 @@ test('the interior minister works through the police: skill sets how far the pol
     const order = sk => { const keep = c.cabinet.interior; c.cabinet.interior = sk == null ? null : Object.assign({}, keep || {}, { skills: Object.assign({}, (keep || {}).skills || {}, { admin: sk }) }); const o = cabinetFx(c).order; c.cabinet.interior = keep; return o; };
     const hi = order(9), lo = order(2), none = order(null);
     tick(g); g.pending.length = 0;
-    return { hi, lo, none, flat: CABINET_POSTS.interior.fx(3).unrest === undefined, sane: __sane(g).length === 0 };
+    // The chief of staff works through the press: no flat approval, the papers' attitude instead.
+    const chiefFx = CABINET_POSTS.chief.fx(3);
+    return { hi, lo, none, flat: CABINET_POSTS.interior.fx(3).unrest === undefined && chiefFx.approval === undefined && chiefFx.press > 0, sane: __sane(g).length === 0 };
   })()`);
   assert(r.hi > 0 && r.lo < 0 && r.none < 0, 'a capable minister adds to repression, a poor one or an empty post takes from it: ' + [r.hi, r.lo, r.none]);
   assert(r.flat && r.sane, 'the post no longer hands out a flat cut in unrest, and the world stays sane');
