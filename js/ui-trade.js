@@ -19,13 +19,15 @@ Object.assign(UI, {
   },
 
   viewTrade(c, g) {
-    const E = c.econ, T = tradeOf(g, c.id), fmtV = v => fmtMoney(v);
+    const E = c.econ, T = tradeOf(g, c.id), fmtV = v => fmtMoney(v), O = opennessParts(g, c);
     let h = `<div class="card small"><p>Everything we buy and sell abroad, in one place. Flows are 12-month averages at world prices; what a nation cannot get from its own bloc comes from the world market, shared out by each exporter's share of world sales.</p>
       <div class="grid2"><div class="kv"><span>Exports</span><span>${fmtV(T.out)}/mo</span></div><div class="kv"><span>Imports</span><span>${fmtV(T.in)}/mo</span></div>
       <div class="kv"><span>Trade balance now</span><span class="${E.tradeBalance < 0 ? 'bad' : 'good'}">${fmtMoney(E.tradeBalance)}/mo</span></div>
-      <div class="kv"><span title="Share of a shortfall that can be bought abroad. Raised by trade agreements; lowered by tariffs, war and planned economies.">Trade openness</span><span>${pct(E.tau)}</span></div>
+      <div class="kv"><span title="${esc('Share of a shortfall that can be bought abroad. ' + O.parts.map(([l, v]) => `${l}: ${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}`).join(', ') + (O.sum !== O.tau ? ` (held at ${pct(O.tau)})` : ''))}">Trade openness</span><span>${pct(E.tau)}</span></div>
       <div class="kv"><span>Tariff income</span><span>${fmtMoney(E.tariffRev)}/mo</span></div>
-      <div class="kv"><span>Trade agreements</span><span>${c.trade.length}</span></div></div></div>`;
+      <div class="kv"><span>Trade agreements</span><span>${c.trade.length}</span></div></div>
+      <p class="small muted" style="margin:6px 0 0">Openness: ${O.parts.map(([l, v]) => `${esc(l)} <span class="${v < 0 ? 'bad' : 'good'}">${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}</span>`).join(' · ')}</p>
+      ${O.worldWar ? `<p class="small warn" style="margin:4px 0 0"><b>Shipping is disrupted by the ${esc(O.worldWar.name)}:</b> our trade openness is ${Math.round(O.worldWar.drag * 100)} points lower while it rages${worldWarOf(g, c.id) ? ' (more for nations fighting in it)' : ''}, so less of any shortage can be bought abroad.</p>` : ''}</div>`;
 
     h += this.tradeTodayHtml(c, g);
 
