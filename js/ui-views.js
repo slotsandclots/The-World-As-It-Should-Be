@@ -523,13 +523,17 @@ Object.assign(UI, {
     h += this.lawsHtml(c, g);
     h += this.pressHtml(c, g);
     const clout = interestClout(c);
+    const pat = typeof activeRebelPatron === 'function' ? activeRebelPatron(g, c) : null;
     h += `<div class="card"><h3>Interest groups</h3><p class="small muted">★ marks the regime's power base: their loyalty matters most for stability. Clout comes from the classes behind each group. To win a group over, hear its price: its bill, or a change of policy.</p>`;
+    if (pat && g.countries[pat.by]) h += `<div class="alert bad small"><b>Foreign arms inside our borders:</b> ${esc(g.countries[pat.by].name)} is funding insurgents here, strengthening any uprising for the next ${Math.max(1, CIVIL.PATRON_MONTHS - (g.month - pat.month))} months.</div>`;
     for (const f of FACTION_KEYS) {
       const F = FACTIONS[f];
       const star = gv.base[f] ? '★ ' : '';
       const dem = interestDemand(c, f);
       const ld = c.igLeaders && c.igLeaders[f];
-      h += `<div class="person"><div title="${ld ? esc(ld.name) : ''}">${ld ? portraitSVG(ld, { size: 46, gov: c.gov }) : `<span class="icon">${F.icon}</span>`}</div><div class="pinfo" title="${esc(F.desc)}">${bar(`${F.icon} ${star}${F.name} <span class="ftag">clout ${pct(clout[f])}</span>`, c.factions[f])}
+      const supM = c.igSuppressed && c.igSuppressed[f] > 0 ? Math.ceil(c.igSuppressed[f]) : 0;
+      const supBadge = supM ? ` <span class="badge" style="background:#7a332b" title="Crushed uprising: clout is reduced while organization recovers">suppressed · ${supM} mo</span>` : '';
+      h += `<div class="person"><div title="${ld ? esc(ld.name) : ''}">${ld ? portraitSVG(ld, { size: 46, gov: c.gov }) : `<span class="icon">${F.icon}</span>`}</div><div class="pinfo" title="${esc(F.desc)}">${bar(`${F.icon} ${star}${F.name} <span class="ftag">clout ${pct(clout[f])}</span>${supBadge}`, c.factions[f])}
         ${ld ? `<div class="small">${esc(ld.name)}, ${ld.age} · <span class="${ld.stance === 'radical' ? 'bad' : 'good'}">${ld.stance}</span>${ld.traits.map(t => ` <span class="trait" title="${esc(TRAITS[t].desc || '')}">${TRAITS[t].name}</span>`).join('')}</div>` : ''}
         ${(() => { const k = MOVEMENT_KEYS.find(x => MOVEMENT_IG[x] === f); const m = k && c.movements && c.movements[k]; return m && m.support > 2 ? `<div class="small">Radical wing: <b>${MOVEMENTS[k].name}</b>, ${m.support.toFixed(0)}% of the people, radicalism <span class="${m.radicalism > 60 ? 'bad' : m.radicalism > 40 ? 'warn' : 'muted'}">${Math.round(m.radicalism)}</span></div>` : ''; })()}
         ${dem ? `<div class="small muted">Wants: <a href="#" data-act="lawpick" data-cat="${dem.cat}" data-opt="${dem.opt}">${esc(LAW_CATS[dem.cat].opts[dem.opt].name)}</a></div>` : ''}</div>
@@ -874,10 +878,29 @@ Object.assign(UI, {
       const mine = w.a.includes(c.id) ? 'a' : 'b', theirs = mine === 'a' ? 'b' : 'a';
       const us = w[mine].map(id => g.countries[id]), them = w[theirs].map(id => g.countries[id]);
       const sU = sideStrength(g, w[mine]) * (mine === 'b' ? 1.3 : 1), sT = sideStrength(g, w[theirs]) * (theirs === 'b' ? 1.3 : 1);
-      h += `<div class="card war-card${w.world ? ' world-war' : ''}"><h3>⚔ ${esc(w.name)}${w.world ? ' <span class="badge" style="background:#8a2b2b">World war</span>' : ''}</h3>
+      const badge = w.world ? ' <span class="badge" style="background:#8a2b2b">World war</span>'
+        : w.civil ? ' <span class="badge" style="background:#a63d2d">Civil war</span>'
+        : w.secession ? ' <span class="badge" style="background:#9a6b24">War of secession</span>' : '';
+      let civilBanner = '';
+      if (w.civil || w.secession) {
+        const u0 = us[0], t0 = them[0];
+        const ourPct = clamp(Math.round(sU / Math.max(1e-6, sU + sT) * 100), 8, 92);
+        const meta = w.civil || w.secession;
+        const backed = Object.entries(meta.backed || {}).filter(([id]) => g.countries[+id] && g.countries[+id].alive);
+        const ourBack = backed.filter(([, b]) => b.side === mine).map(([id]) => esc(g.countries[+id].name));
+        const theirBack = backed.filter(([, b]) => b.side === theirs).map(([id]) => esc(g.countries[+id].name));
+        const stakes = w.civil
+          ? `Decisive victory reunites ${esc(w.civil.origName)}; defeat ends your game. An exhausted stalemate peace divides the country in two.`
+          : `Victory restores ${esc(w.secession.name)} to the union; negotiated peace leaves it independent.`;
+        civilBanner = `<div class="cw-bar" title="Our strength ${sU.toFixed(0)} vs. Enemy ${sT.toFixed(0)}"><i style="width:${ourPct}%;background:${u0 ? u0.color : '#68a'}"></i><i style="width:${100 - ourPct}%;background:${t0 ? t0.color : '#a54'}"></i></div>
+          <p class="small" style="margin:3px 0 6px">${stakes}</p>` +
+          (backed.length ? `<div class="kv small"><span>Foreign backers</span><span>${ourBack.length ? `<span class="good">Us: ${ourBack.join(', ')}</span>` : ''}${ourBack.length && theirBack.length ? ' · ' : ''}${theirBack.length ? `<span class="bad">Enemy: ${theirBack.join(', ')}</span>` : ''}</span></div>` : '');
+      }
+      h += `<div class="card war-card${w.world ? ' world-war' : w.civil || w.secession ? ' civil-war' : ''}"><h3>⚔ ${esc(w.name)}${badge}</h3>
         <div class="small muted">Since ${gameDate(g, w.start)} · ${g.month - w.start} months${w.world ? ` · began as the ${esc(w.oldName)}. The great powers will settle it at a peace conference.` : ''}</div>
-        <div class="kv"><span>Our side</span><span>${us.map(x => swatch(x) + ' ' + esc(x.name)).join(', ')}</span></div>
-        <div class="kv"><span>Enemy</span><span>${them.map(x => swatch(x) + ' ' + esc(x.name)).join(', ')}</span></div>
+        ${civilBanner}
+        <div class="kv"><span>Our side</span><span>${us.map(x => flagSVG(x, 18, 12) + ' ' + esc(x.name)).join(', ')}</span></div>
+        <div class="kv"><span>Enemy</span><span>${them.map(x => flagSVG(x, 18, 12) + ' ' + esc(x.name)).join(', ')}</span></div>
         <div class="kv"><span>Occupied</span><span><span class="good">${g.world.provinces.filter(p => them.some(x => x.id === p.owner) && p.occ != null && us.some(x => x.id === p.occ)).length} enemy provinces</span> · <span class="bad">${g.world.provinces.filter(p => us.some(x => x.id === p.owner) && p.occ != null).length} of ours</span></span></div>
         <div class="kv"><span>Front</span><span>${frontSectors(g, w, w[mine]).length} sectors we can attack · ${frontSectors(g, w, w[theirs]).length} exposed</span></div>
         <div class="small" style="margin:6px 0 2px">Posture: ${Object.entries(POSTURES).map(([k, P]) => `<button class="${((w.posture && w.posture[c.id]) || 'balanced') === k ? 'active' : ''}" data-act="posture" data-war="${w.id}" data-p="${k}" title="${esc(P.desc)}">${P.name}</button>`).join(' ')}</div>
@@ -931,7 +954,8 @@ Object.assign(UI, {
       const others = g.countries.filter(x => x.alive && x.id !== c.id).sort((a, b) => relation(g, c.id, b.id) - relation(g, c.id, a.id));
       for (const o of others) {
         const rel = relation(g, c.id, o.id);
-        const tag = atWarWith(g, c.id, o.id) ? '⚔ war' : o.overlord === c.id ? '♜ our ' + SUBJECT_TYPES[o.subjectType].name.toLowerCase() : c.overlord === o.id ? '♜ our overlord' : c.allies.includes(o.id) ? '🤝 ally' : c.trade.includes(o.id) ? '⇄ trade' : o.overlord != null ? `<span class="muted">${SUBJECT_TYPES[o.subjectType].name.toLowerCase()} of ${esc(g.countries[o.overlord].name)}</span>` : '';
+        const cw = (g.wars || []).find(w => (w.civil || w.secession) && (w.a.includes(o.id) || w.b.includes(o.id)));
+        const tag = atWarWith(g, c.id, o.id) ? '⚔ war' : cw ? `<span class="bad">⚔ ${cw.civil ? 'civil war' : 'secession'}</span>` : o.overlord === c.id ? '♜ our ' + SUBJECT_TYPES[o.subjectType].name.toLowerCase() : c.overlord === o.id ? '♜ our overlord' : c.allies.includes(o.id) ? '🤝 ally' : c.trade.includes(o.id) ? '⇄ trade' : o.overlord != null ? `<span class="muted">${SUBJECT_TYPES[o.subjectType].name.toLowerCase()} of ${esc(g.countries[o.overlord].name)}</span>` : '';
         h += `<tr class="click" data-act="select" data-id="${o.id}"><td>${swatch(o)} ${esc(o.name)}</td><td>${govBadge(o.gov)}</td><td class="${rel < 0 ? 'bad' : 'good'}">${Math.round(rel)}</td><td class="small">${tag}</td></tr>`;
       }
       return h + '</table>';
@@ -940,6 +964,8 @@ Object.assign(UI, {
     const rel = relation(g, c.id, t.id);
     const status = [];
     if (atWarWith(g, c.id, t.id)) status.push('<span class="bad">⚔ At war</span>');
+    const tCw = (g.wars || []).find(w => (w.civil || w.secession) && (w.a.includes(t.id) || w.b.includes(t.id)));
+    if (tCw) status.push(`<span class="bad">⚔ Fighting the ${esc(tCw.name)}</span>`);
     if (c.allies.includes(t.id)) status.push('<span class="good">🤝 Allied</span>');
     if (c.trade.includes(t.id)) status.push('<span class="good">⇄ Trade agreement</span>');
     if (hasTruce(g, c.id, t.id)) status.push(`<span class="muted">Truce until ${gameDate(g, truceUntil(g, c.id, t.id))}</span>`);
@@ -951,7 +977,7 @@ Object.assign(UI, {
     if (tSubs.length) status.push(`<span class="muted">Overlord of ${tSubs.map(x => esc(x.name)).join(', ')}</span>`);
     let h = `<button data-act="select" data-id="-1" class="small" style="margin-bottom:8px">← All nations</button>`;
     if (this.selProv != null && g.world.provinces[this.selProv] && g.world.provinces[this.selProv].owner === t.id) h += this.provinceCard(g.world.provinces[this.selProv], false);
-    h += `<div class="card">${this.nationHeader(t)}${typeof kinNations === 'function' && g.families && kinNations(g, c, t) ? `<div class="small good" style="margin-top:4px">Kin: our peoples are both of the ${esc(g.families[g.cultures[c.culture].family].name)}.</div>` : ''}${(() => { const a = claimsOn(g, c, t.id), b = claimsOn(g, t, c.id); return a || b ? `<div class="alert warn small" style="margin-top:6px">${a ? `${a} province${a > 1 ? 's' : ''} of theirs are home to our people. ` : ''}${b ? `${b} of ours are home to theirs. ` : ''}Nationalists on both sides want borders redrawn.</div>` : ''; })()}</div>`;
+    h += `<div class="card">${this.nationHeader(t)}${tCw ? (() => { const oppId = (tCw.a.includes(t.id) ? tCw.b : tCw.a)[0]; const opp = oppId != null ? g.countries[oppId] : null; const canSend = !tCw.a.includes(c.id) && !tCw.b.includes(c.id); return `<div class="alert warn small" style="margin-top:6px"><b>${esc(tCw.name)}:</b> fighting ${opp ? `<a href="#" data-act="select" data-id="${opp.id}">${esc(opp.name)}</a>` : 'rivals'} (war score ${fmtSigned(warScore(g, tCw, t.id), 0)}).${canSend ? ' You can send arms and funds below.' : ''}</div>`; })() : ''}${typeof kinNations === 'function' && g.families && kinNations(g, c, t) ? `<div class="small good" style="margin-top:4px">Kin: our peoples are both of the ${esc(g.families[g.cultures[c.culture].family].name)}.</div>` : ''}${(() => { const a = claimsOn(g, c, t.id), b = claimsOn(g, t, c.id); return a || b ? `<div class="alert warn small" style="margin-top:6px">${a ? `${a} province${a > 1 ? 's' : ''} of theirs are home to our people. ` : ''}${b ? `${b} of ours are home to theirs. ` : ''}Nationalists on both sides want borders redrawn.</div>` : ''; })()}</div>`;
     h += `<div class="card">${bar('Relations with us', (rel + 100) / 2, { text: Math.round(rel), color: rel < -30 ? 'var(--bad)' : rel > 30 ? 'var(--good)' : 'var(--warn)' })}
       <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div></div>`;
     const ratio = strength(c) / Math.max(0.01, strength(t));
@@ -1148,8 +1174,21 @@ Object.assign(UI, {
     };
     const k = keys[this.worldSort];
     const rows = g.countries.filter(x => x.alive).sort((a, b) => { const va = k(a), vb = k(b); return va < vb ? -1 : va > vb ? 1 : 0; });
-    let h = `<p class="small muted">${rows.length} nations remain · ${g.wars.length} wars raging · ${g.stats.regimeChanges} regime changes so far.</p>
-      <table class="list"><tr><th data-act="sort" data-k="name">Nation</th><th data-act="sort" data-k="gov">Gov</th><th data-act="sort" data-k="pop">Pop</th><th data-act="sort" data-k="gdp">GDP</th><th data-act="sort" data-k="str">Mil.</th><th data-act="sort" data-k="stab">Stab.</th></tr>`;
+    let h = `<p class="small muted">${rows.length} nations remain · ${g.wars.length} wars raging · ${g.stats.regimeChanges} regime changes so far.</p>`;
+    const cws = (g.wars || []).filter(w => (w.civil || w.secession) && w.a.length && w.b.length);
+    if (cws.length) {
+      h += `<div class="card war-card civil-war"><h3>⚔ Civil wars &amp; secessions raging</h3>`;
+      for (const w of cws) {
+        const A = g.countries[w.a[0]], B = g.countries[w.b[0]];
+        if (!A || !B || !A.alive || !B.alive) continue;
+        const sA = strength(A), sB = strength(B), pctA = clamp(Math.round(sA / Math.max(1e-6, sA + sB) * 100), 10, 90);
+        h += `<div style="margin:6px 0"><div><b>${esc(w.name)}</b> <span class="badge" style="background:${w.civil ? '#a63d2d' : '#9a6b24'}">${w.civil ? 'Civil war' : 'Secession'}</span> <span class="small muted">${g.month - w.start} mo</span></div>
+          <div class="cw-bar"><i style="width:${pctA}%;background:${A.color}"></i><i style="width:${100 - pctA}%;background:${B.color}"></i></div>
+          <div class="kv small"><span><a href="#" data-act="select" data-id="${A.id}">${flagSVG(A, 16, 11)} ${esc(A.name)}</a> (${A.provinceCount} prov)</span><span><a href="#" data-act="select" data-id="${B.id}">${flagSVG(B, 16, 11)} ${esc(B.name)}</a> (${B.provinceCount} prov)</span></div></div>`;
+      }
+      h += `<p class="small muted" style="margin:4px 0 0">Click either side to inspect it and send arms and funds.</p></div>`;
+    }
+    h += `<table class="list"><tr><th data-act="sort" data-k="name">Nation</th><th data-act="sort" data-k="gov">Gov</th><th data-act="sort" data-k="pop">Pop</th><th data-act="sort" data-k="gdp">GDP</th><th data-act="sort" data-k="str">Mil.</th><th data-act="sort" data-k="stab">Stab.</th></tr>`;
     for (const x of rows) {
       h += `<tr class="click${x.id === c.id ? ' me' : ''}" data-act="select" data-id="${x.id}"><td>${swatch(x)} ${esc(x.name)}${isAtWar(g, x.id) ? ' ⚔' : ''}</td><td>${govBadge(x.gov)}</td><td>${fmtPop(x.pop)}</td><td>${fmtMoney(x.gdp)}</td><td>${strength(x).toFixed(0)}</td><td style="color:${statColor(x.stability)}">${Math.round(x.stability)}</td></tr>`;
     }

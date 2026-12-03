@@ -66,8 +66,12 @@ Object.assign(UI, {
     const f = crushForces(g, c, u), sp = planCivilSplit(g, c, u);
     const patron = u.patronId != null ? g.countries[u.patronId] : null;
     const provNames = sp.provIds.slice(0, 5).map(id => esc(g.world.provinces[id].name)).join(', ');
+    const totF = Math.max(1, f.stateForce + f.rebelForce);
+    const statePct = clamp(Math.round(f.stateForce / totF * 100), 8, 92);
+    const rebCol = GOVS[u.gov] ? GOVS[u.gov].color : '#c44';
     const row = (l, v) => `<div class="kv"><span>${l}</span><span>${v}</span></div>`;
     let body = `<p><b>${esc(u.leader ? u.leader.name : 'Rebel leaders')}</b> calls the <b>${esc(u.name)}</b> to arms across ${esc(c.name)}, demanding a <b>${esc(GOVS[u.gov].name)}</b>.</p>` +
+      `<div class="cw-bar" title="State forces ${f.stateForce} vs. Rebel strength ${f.rebelForce}"><i style="width:${statePct}%;background:${c.color}"></i><i style="width:${100 - statePct}%;background:${rebCol}"></i></div>` +
       row('State forces (army, officers, police)', `<b>${f.stateForce}</b> <span class="muted">(military loyalty ${f.militaryLoyalty}, officers ${f.officerLoyalty})</span>`) +
       row('Rebel strength', `<b class="bad">${f.rebelForce}</b>${patron ? ` <span class="bad">(armed by ${esc(patron.name)})</span>` : ''}`) +
       row('Chance a crackdown succeeds', `<b class="${f.chance >= 0.55 ? 'good' : f.chance >= 0.35 ? 'warn' : 'bad'}">${pct(f.chance)}</b>`) +
@@ -99,14 +103,15 @@ Object.assign(UI, {
   showCivilWarChoiceDialog(it) {
     const g = App.game, gov = g.countries[it.govId], reb = g.countries[it.rebelId];
     if (!gov || !reb || !gov.alive || !reb.alive) { this.processPending(); return; }
-    const row = (l, v) => `<div class="kv"><span>${l}</span><span>${v}</span></div>`;
+    const sG = strength(gov), sR = strength(reb), govPct = clamp(Math.round(sG / Math.max(1e-6, sG + sR) * 100), 10, 90);
+    const sideCard = (x, label) => `<div class="cw-side" style="border-top:3px solid ${x.color}"><div class="cw-side-head">${flagSVG(x, 26, 17)} <span>${esc(formalName(x))}</span></div><div class="small muted">${label} · ${govBadge(x.gov)}</div><div class="small" style="margin-top:4px"><b>${x.provinceCount}</b> provinces · ${fmtPop(x.pop)}<br>Strength <b>${strength(x).toFixed(0)}</b></div></div>`;
     const body = `<p>The crackdown has failed and the nation has torn in two. ${it.defectedCount ? `<b>${it.defectedCount}</b> general${it.defectedCount > 1 ? 's have' : ' has'} defected to the rebels.` : 'Armies are forming on both sides.'}</p>` +
-      row(esc(formalName(gov)), `${gov.provinceCount} provinces · ${fmtPop(gov.pop)} · strength ${strength(gov).toFixed(0)}`) +
-      row(esc(formalName(reb)), `${reb.provinceCount} provinces · ${fmtPop(reb.pop)} · strength ${strength(reb).toFixed(0)}`) +
+      `<div class="cw-versus">${sideCard(gov, 'Government')}${sideCard(reb, 'Revolution')}</div>` +
+      `<div class="cw-bar" title="Strength balance: ${sG.toFixed(0)} vs ${sR.toFixed(0)}"><i style="width:${govPct}%;background:${gov.color}"></i><i style="width:${100 - govPct}%;background:${reb.color}"></i></div>` +
       `<div class="alert bad" style="margin-top:10px">Choose your side. Victory reunites the nation under your rule; <b>if your side loses the civil war, your game is over.</b></div>`;
     this.openModal({
       art: sceneSVG('war', 'cw' + it.warId), kicker: `Civil War · ${gameDate(g)}`,
-      title: `Choose Your Side`, body: this.withPortrait(it.charId, body),
+      title: `Choose Your Side`, wide: true, body: this.withPortrait(it.charId, body),
       buttons: [
         { cls: 'opt', label: `<div class="lbl">Fight for the ${esc(formalName(gov))}</div><div class="small muted">Stand with the existing government and crush the rebellion on the battlefield.</div>`, fn: () => { const r = resolveCivilWarChoice(g, it.warId, 'gov'); this.toast(r.msg, 'info'); } },
         { cls: 'opt', label: `<div class="lbl">Lead the ${esc(formalName(reb))}</div><div class="small muted">Take command of the revolution under ${esc(reb.leader ? reb.leader.name : 'the rebels')} and fight to remake the state.</div>`, fn: () => { const r = resolveCivilWarChoice(g, it.warId, 'rebel'); this.toast(r.msg, 'info'); } },
