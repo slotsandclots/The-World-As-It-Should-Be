@@ -532,6 +532,7 @@ Object.assign(UI, {
       h += `<div class="person"><div title="${ld ? esc(ld.name) : ''}">${ld ? portraitSVG(ld, { size: 46, gov: c.gov }) : `<span class="icon">${F.icon}</span>`}</div><div class="pinfo" title="${esc(F.desc)}">${bar(`${F.icon} ${star}${F.name} <span class="ftag">clout ${pct(clout[f])}</span>`, c.factions[f])}
         ${ld ? `<div class="small">${esc(ld.name)}, ${ld.age} · <span class="${ld.stance === 'radical' ? 'bad' : 'good'}">${ld.stance}</span>${ld.traits.map(t => ` <span class="trait" title="${esc(TRAITS[t].desc || '')}">${TRAITS[t].name}</span>`).join('')}</div>` : ''}
         ${(() => { const k = MOVEMENT_KEYS.find(x => MOVEMENT_IG[x] === f); const m = k && c.movements && c.movements[k]; return m && m.support > 2 ? `<div class="small">Radical wing: <b>${MOVEMENTS[k].name}</b>, ${m.support.toFixed(0)}% of the people, radicalism <span class="${m.radicalism > 60 ? 'bad' : m.radicalism > 40 ? 'warn' : 'muted'}">${Math.round(m.radicalism)}</span></div>` : ''; })()}
+        ${(() => { const P = c._pain && c._pain.parts[f]; return P && P.some(x => Math.abs(x.v) >= 0.5) ? `<div class="small" title="How the economy moves this group's loyalty target, beyond its people's living standards">Economy: ${P.filter(x => Math.abs(x.v) >= 0.5).map(x => `<span class="${x.v < 0 ? 'bad' : 'good'}">${esc(x.label)} ${x.v > 0 ? '+' : ''}${x.v.toFixed(1)}</span>`).join(' · ')}</div>` : ''; })()}
         ${dem ? `<div class="small muted">Wants: <a href="#" data-act="lawpick" data-cat="${dem.cat}" data-opt="${dem.opt}">${esc(LAW_CATS[dem.cat].opts[dem.opt].name)}</a></div>` : ''}</div>
         <div class="pact"><button data-act="price" data-f="${f}" title="What the ${F.name} want in return for their loyalty: their bill, or a change of policy">Hear their price</button>
         ${ld ? Object.entries(IG_ACTIONS).map(([k, A]) => `<button data-act="ig" data-f="${f}" data-a="${k}" title="${esc(A.desc)}">${A.name}${A.money ? ` (${fmtMoney(A.money * (c.gdpNom || c.gdp))})` : ''}</button>`).join('') : ''}</div></div>`;
@@ -804,7 +805,7 @@ Object.assign(UI, {
     const body = W.groups.length ? W.groups.filter(x => x.shift > 0).map(row).join('') + W.groups.filter(x => x.shift <= 0).map(row).join('')
       : '<div class="small muted">No interest group reacts to this directly. It reaches them later, through prices, jobs and living standards.</div>';
     return `${head} <span class="muted" title="Changes since the 1st of this month: ${esc(what)}. The support meter once loyalties settle on their new targets, through the power base and the interest groups weighted by clout.">· support in time ${sgn(W.support)}</span></div>
-      <div class="small muted">${what}. Loyalty does not jump: it drifts toward its new target over the months. Growth, jobs and living standards then move it further.</div>${body}${this.classIncomeHtml(c, g, from)}
+      <div class="small muted">${what}. Loyalty does not jump: it drifts toward its new target over the months. Growth, jobs and living standards then move it further.</div>${body}${this.classIncomeHtml(c, g, from)}${this.tariffWinnersHtml(c, g, from)}
       <div style="margin-top:6px"><button class="small" data-act="policyreset">Put the sliders back</button></div>`;
   },
 
@@ -835,6 +836,15 @@ Object.assign(UI, {
     if (!rows.length) return '';
     const cell = x => `<span class="${x.share > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: ${fmtPop(x.people)} people">${esc(x.name)} ${x.share > 0 ? '+' : '−'}${Math.abs(x.share * 100).toFixed(1)}%</span>`;
     return `<div class="small" style="margin-top:4px" title="Take-home income at once: gross pay after tax, plus welfare (pensions and relief), plus the state\'s pay: the army pays soldiers, the police officials, schools and hospitals clerks (and schools the clergy), public works laborers. Prices, jobs and wages respond later."><b>Take-home income at once:</b> ${rows.map(cell).join(' · ')}</div>`;
+  },
+
+  // A tariff's second half: dearer imports for each class against shelter for home producers (winners.js).
+  tariffWinnersHtml(c, g, from) {
+    const W = tariffWinners(g, c, from, c.policy);
+    if (!W || (!W.consumers.length && !W.goods.length)) return '';
+    const up = W.dT > 0, cell = x => `<span class="${x.share > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: ${fmtPop(x.people)} people">${esc(x.name)} ${x.share > 0 ? '+' : '−'}${Math.abs(x.share * 100).toFixed(2)}%</span>`;
+    const goods = W.goods.map(x => esc(GOODS[GOOD_KEYS[x.gi]].name.toLowerCase())).join(', ');
+    return `<div class="small" style="margin-top:4px" title="A first-round estimate: the whole tariff reaches the price of the imported part of each good; trade inside a bloc and what buyers then do are left out."><b>The tariff ${up ? 'up' : 'down'}:</b> imports ${up ? 'dearer' : 'cheaper'} for buyers, ${W.consumers.slice(0, 4).map(cell).join(' · ')} of take-home income${W.goods.length ? `; home producers ${up ? 'sheltered' : 'exposed'} by about ${fmtMoney(Math.abs(W.shelter) / 1e6)} a month, most in ${goods}` : ''}.</div>`;
   },
 
   updatePolicyLabels() {

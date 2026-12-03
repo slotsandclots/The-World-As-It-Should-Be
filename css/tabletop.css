@@ -216,43 +216,89 @@ h4::after { background: linear-gradient(90deg, rgba(140, 94, 23, 0.4), transpare
   box-shadow: inset 0 1px 2px rgba(44, 28, 12, 0.25);
 }
 
-/* ---------- Wooden-framed map table & ivory vellum map overlays */
+/* ---------- Hand-rubbed walnut plank war table & physical parchment map frame */
 #map-wrap {
-  background: radial-gradient(ellipse at center, #2d4c5d 0%, #1d3342 82%);
+  background-color: #24150b;
+  background-image:
+    radial-gradient(ellipse 72% 68% at 34% 28%, rgba(255, 208, 134, 0.16), rgba(14, 7, 3, 0.56) 86%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='120'%3E%3Cfilter id='w'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.014 0.22' numOctaves='3' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.24 0 0 0 0 0.13 0 0 0 0 0.06 0 0 0 0.32 0'/%3E%3C/filter%3E%3Crect width='320' height='120' filter='url(%23w)'/%3E%3C/svg%3E"),
+    repeating-linear-gradient(
+      180deg,
+      rgba(16, 8, 3, 0.72) 0px,
+      rgba(16, 8, 3, 0.72) 2px,
+      rgba(255, 212, 152, 0.07) 2px,
+      rgba(255, 212, 152, 0.07) 4px,
+      transparent 4px,
+      transparent 94px
+    ),
+    repeating-linear-gradient(
+      180deg,
+      #3b2415 0px,
+      #341f12 94px,
+      #2e1b10 94px,
+      #392214 188px,
+      #422918 188px,
+      #331e11 282px
+    );
 }
 #map-wrap::after {
-  box-shadow: inset 0 0 38px rgba(34, 22, 10, 0.42), inset 0 0 0 2px rgba(84, 58, 34, 0.75);
+  box-shadow: inset 0 0 54px rgba(14, 7, 2, 0.52), inset 0 0 0 2px rgba(42, 26, 13, 0.88);
+}
+
+#map-inner {
+  padding: 28px 36px;
+}
+
+/* 2D flat map styled as a physical parchment map sheet resting on the walnut tabletop
+ * (uses box-shadow rather than borders/padding so canvas bounding-box picking stays exact). */
+#map {
+  border-radius: 1px;
+  box-shadow:
+    0 0 0 1.5px #3d2a18,
+    0 0 0 5px #ede3ca,
+    0 0 0 7px #422d19,
+    0 0 0 10px #dfd0b0,
+    0 0 0 11.5px #5e4427,
+    0 0 0 14px #c7b48e,
+    0 0 0 15.5px #2e1e10,
+    0 18px 46px rgba(10, 5, 2, 0.72),
+    0 5px 14px rgba(10, 5, 2, 0.52);
 }
 
 #map-zoom button {
-  background: linear-gradient(#fbf6e9f2, #ede1c8f2);
-  border-color: #9e845d;
-  color: #473119;
-  box-shadow: 0 2px 8px rgba(34, 22, 10, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  background: linear-gradient(#fbf5e6f5, #eadcc0f5);
+  border-color: #8c6f47;
+  color: #3d2812;
+  box-shadow: 0 3px 10px rgba(18, 10, 4, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.82);
 }
 #map-zoom button:hover:not(:disabled) {
   background: linear-gradient(#fffbf2, #f5ead2);
-  border-color: #7c5215;
-  color: #2c1d0c;
+  border-color: #b4822e;
+  color: #241608;
 }
 
+#map-modes {
+  gap: 2px;
+}
 #map-modes button {
-  background: linear-gradient(#fbf5e7f2, #ece0c7f2);
-  border-color: #a9906a;
-  color: #4d3924;
+  background: linear-gradient(#f9f1dff2, #e7d8b9f2);
+  border: 1px solid #8f724a;
+  border-radius: 3px !important;
+  color: #422e18;
   font-weight: 600;
-  box-shadow: 0 2px 6px rgba(34, 22, 10, 0.2);
+  padding: 4px 6px;
+  box-shadow: 0 2px 7px rgba(18, 10, 4, 0.38), inset 0 1px 0 rgba(255, 252, 244, 0.75);
 }
 #map-modes button:hover:not(:disabled) {
   background: linear-gradient(#fffbf0, #f4e8ce);
-  color: #2c1c0b;
-  border-color: #865b17;
+  color: #241608;
+  border-color: #b4822e;
 }
 #map-modes button.active {
-  background: linear-gradient(#6c4a26, #4d3318);
-  color: #fdf5e4;
-  border-color: #36220e;
-  box-shadow: inset 0 1px 0 rgba(255, 226, 174, 0.28), 0 2px 6px rgba(34, 22, 10, 0.28);
+  background: linear-gradient(#5c3e1e, #3d2712);
+  color: #fdf4df;
+  border-color: #c29950;
+  box-shadow: inset 0 1px 0 rgba(255, 226, 174, 0.3), 0 2px 8px rgba(18, 10, 4, 0.48);
 }
 
 #map-legend,
@@ -261,9 +307,9 @@ h4::after { background: linear-gradient(90deg, rgba(140, 94, 23, 0.4), transpare
 #tip,
 #outliner {
   background: var(--grain), linear-gradient(#fcf7ecfa, #efe4ccfa);
-  border: 1px solid #a88f68;
+  border: 1px solid #967b54;
   color: var(--text);
-  box-shadow: 0 8px 24px rgba(32, 20, 8, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  box-shadow: 0 8px 26px rgba(18, 10, 4, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.82);
 }
 
 #map-tooltip b:first-child,
@@ -272,16 +318,16 @@ h4::after { background: linear-gradient(90deg, rgba(140, 94, 23, 0.4), transpare
   color: #54360d;
 }
 #campaign-box {
-  box-shadow: 0 0 0 3px rgba(68, 48, 28, 0.24), 0 10px 26px rgba(32, 20, 8, 0.28);
+  box-shadow: 0 0 0 3px rgba(58, 40, 22, 0.32), 0 10px 28px rgba(18, 10, 4, 0.45);
 }
 #campaign-box .cb-head { color: #865917; }
 #tip .tt-sum { border-top-color: #c7b493; }
 
 #choose-banner {
-  background: linear-gradient(#fcf1d5f7, #eedaaaf7);
-  border: 1px solid #9d7738;
+  background: linear-gradient(#fcf1d5fa, #ecd7a4fa);
+  border: 1px solid #966f30;
   color: #36230d;
-  box-shadow: 0 6px 20px rgba(34, 22, 10, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  box-shadow: 0 6px 22px rgba(18, 10, 4, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
 /* Outliner (PR #86 harmonization) */
@@ -313,11 +359,11 @@ h4::after { background: linear-gradient(90deg, rgba(140, 94, 23, 0.4), transpare
 }
 .lg-hover { color: #54360d; font-weight: 600; }
 
-/* ---------- Side folio panel: warm linen binder + physical folder tabs */
+/* ---------- Side folio panel: warm linen binder resting on the walnut desk */
 #panel {
   background: var(--grain), linear-gradient(90deg, #dfd2b8, #ece2cd 14px);
-  border-left: 2px solid #7d6242;
-  box-shadow: inset 1px 0 0 rgba(255, 250, 240, 0.55), -5px 0 16px rgba(34, 22, 10, 0.18);
+  border-left: 3px solid #3f2b1a;
+  box-shadow: inset 1px 0 0 rgba(255, 250, 240, 0.55), -10px 0 26px rgba(14, 7, 2, 0.42);
 }
 
 #tabs {
