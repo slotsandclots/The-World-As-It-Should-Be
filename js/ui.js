@@ -2,29 +2,12 @@
 // DOM user interface: top bar, side panel tabs, modals, toasts, map tooltip.
 
 const $ = (s, r) => (r || document).querySelector(s);
-function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
-
-function fmtMoney(b) {
-  const a = Math.abs(b), s = b < 0 ? '−' : '';
-  if (a >= 1000) return `${s}$${(a / 1000).toFixed(2)}T`;
-  if (a >= 1) return `${s}$${a.toFixed(1)}B`;
-  return `${s}$${(a * 1000).toFixed(0)}M`;
-}
-// Trade flows are often small: keep a decimal below $10M.
-function fmtFlow(b) { const a = Math.abs(b); return a > 0 && a < 0.01 ? `$${(a * 1000).toFixed(1)}M` : fmtMoney(b); }
+// esc, fmtMoney, fmtFlow, fmtPop, fmtSigned and pct are in format.js (shared with the simulation).
 // Goods in a flow as shares of it, largest first, leaving out the slivers.
 function goodsShares(goods, n) {
   const tot = Object.values(goods).reduce((s, v) => s + v, 0) || 1;
   return Object.entries(goods).map(([k, v]) => [k, v / tot]).filter(x => x[1] >= 0.03).sort((a, b) => b[1] - a[1]).slice(0, n || 4).map(([k, s]) => `${esc(GOODS[GOOD_KEYS[k]].name)} ${pct(s)}`).join(', ');
 }
-function fmtPop(n) {
-  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-  if (n >= 1e3) return (n / 1e3).toFixed(0) + 'k';
-  return String(Math.round(n));
-}
-function fmtSigned(v, d) { const s = v.toFixed(d === undefined ? 1 : d); return v > 0 ? '+' + s : s.replace('-', '−'); }
-function pct(v, d) { return (v * 100).toFixed(d === undefined ? 0 : d) + '%'; }
 function statColor(v, invert) { const x = invert ? 100 - v : v; return `hsl(${clamp(x, 0, 100) * 1.2}, 62%, 50%)`; }
 
 function bar(label, v, opts) {
@@ -285,7 +268,7 @@ const UI = {
     document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => App.setSpeed(+b.dataset.speed)));
     $('#btn-next').addEventListener('click', () => App.step(true));
     $('#btn-menu').addEventListener('click', () => this.showMenu());
-    $('#alertbar').addEventListener('click', e => { const b = e.target.closest('[data-alert-tab]'); if (!b || this.choosing) return; this.tab = b.dataset.alertTab; $('#tab-body').scrollTop = 0; this.renderTab(); });
+    $('#alertbar').addEventListener('click', e => { const b = e.target.closest('[data-alert-tab]'); if (!b || this.choosing) return; this.tab = b.dataset.alertTab; if (b.dataset.alertGood != null) this.pieGood = +b.dataset.alertGood; $('#tab-body').scrollTop = 0; this.renderTab(); });
 
     const canvas = $('#map');
     canvas.addEventListener('mousemove', e => this.onMapMove(e));

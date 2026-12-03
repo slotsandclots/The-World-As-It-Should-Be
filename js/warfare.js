@@ -33,6 +33,27 @@ function frontSectors(game, war, side) {
   return out;
 }
 
+// The war dead leave the people. Soldiers who fall come out of the soldier pops, spread over the
+// provinces by where the soldiers live; if the army is larger than its soldier pops (it was raised
+// faster than the barracks filled), the rest fall from the young men of the countryside: peasants,
+// then laborers. Before this, a fallen soldier came home as a peasant when his post was cut.
+// Returns the dead actually taken out of the pops; c.warDeadYear counts them for the Society card.
+function buryTheDead(game, c, n) {
+  if (!(n > 0)) return 0;
+  const provs = game.world.provinces.filter(p => p.owner === c.id && p.pops);
+  let left = n;
+  for (const t of ['soldiers', 'peasants', 'laborers']) {
+    const total = provs.reduce((s, p) => s + (p.pops[t] || 0), 0);
+    if (total <= 0 || left <= 0) continue;
+    const share = Math.min(t === 'soldiers' ? 1 : 0.5, left / total);
+    for (const p of provs) { const d = (p.pops[t] || 0) * share; p.pops[t] -= d; p.pop -= d; left -= d; }
+  }
+  const taken = n - Math.max(0, left);
+  if (taken > 0) c.pop = Math.max(0, (c.pop || 0) - taken);
+  c._warDead = (c._warDead || 0) + taken;
+  return taken;
+}
+
 function isSeaLink(game, a, b) {
   const L = game.world.seaLinks;
   if (!L) return false;
@@ -76,8 +97,8 @@ function fightFronts(game, war) {
       // The dead are counted: they are mourned, and remembered (revanchism.js).
       war.dead = war.dead || {};
       let deadA = 0, deadD = 0;
-      for (const id of side) { const x = game.countries[id], d = x.army * lossA; deadA += d; war.dead[id] = (war.dead[id] || 0) + d; x.army *= 1 - lossA; }
-      for (const id of other) { const x = game.countries[id], d = x.army * lossD; deadD += d; war.dead[id] = (war.dead[id] || 0) + d; x.army *= 1 - lossD; }
+      for (const id of side) { const x = game.countries[id], d = x.army * lossA; deadA += d; war.dead[id] = (war.dead[id] || 0) + d; x.army *= 1 - lossA; buryTheDead(game, x, d); }
+      for (const id of other) { const x = game.countries[id], d = x.army * lossD; deadD += d; war.dead[id] = (war.dead[id] || 0) + d; x.army *= 1 - lossD; buryTheDead(game, x, d); }
       recordBattle(game, war, { p: p.id, at: s.from, df: defId, side: key, win, deadA, deadD });
       if (typeof battleFought === 'function') battleFought(game, win ? s.from : defId, win ? defId : s.from, win);
       if (!win) continue;
