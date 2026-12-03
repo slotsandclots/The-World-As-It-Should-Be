@@ -25,7 +25,9 @@ const CABINET_POSTS = {
   },
   interior: {
     name: 'Minister of the Interior', skill: 'admin', desc: 'Police, provinces and internal order.',
-    fx: d => ({ unrest: -d * 1.6, stability: d * 0.4 }), text: d => `${sgn(-d * 1.6)} unrest, ${sgn(d * 0.4)} stability`,
+    // Works through the police: a capable minister makes each point of the police budget go further against
+    // unrest (sim.js, repression), a poor one wastes it. With no police budget, the post does little.
+    fx: d => ({ order: d * CABINET_ORDER }), text: d => `${sgn(d * CABINET_ORDER * 100)}% to what the police budget does against unrest`,
   },
   finance: {
     name: 'Minister of Finance', skill: 'admin', desc: 'Tax collection, the budget and the central bank.',
@@ -41,6 +43,7 @@ const CABINET_POSTS = {
   },
 };
 const POST_KEYS = Object.keys(CABINET_POSTS);
+const CABINET_ORDER = 0.1; // the interior minister: share added to repression's effect per skill point above 5
 const VACANT_SKILL = 2;
 
 // ------------------------------------------------------------------ creation
@@ -215,7 +218,7 @@ function effectiveSkill(ch, post) {
 
 // Combined effect of the leader's cabinet on the nation.
 function cabinetFx(c) {
-  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
+  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, order: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
   if (!c.cabinet) return out;
   for (const post of POST_KEYS) {
     const ch = c.cabinet[post];
