@@ -2,8 +2,9 @@ name: Nightly Debug
 
 on:
   schedule:
-    # 03:00 PST (UTC-8) / 04:00 PDT (UTC-7), after the 12:43 am PT review-and-merge run.
-    - cron: '0 11 * * *'
+    # Weekly, Friday 03:00 PST (UTC-8) / 04:00 PDT (UTC-7), after the 12:43 am PT review-and-merge run
+    # and just before the weekly code-audit run (see .github/NIGHTLY_DEBUG_PROMPT.md).
+    - cron: '0 11 * * 5'
   workflow_dispatch:
     inputs:
       balance_seeds:

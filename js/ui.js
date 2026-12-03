@@ -2,29 +2,12 @@
 // DOM user interface: top bar, side panel tabs, modals, toasts, map tooltip.
 
 const $ = (s, r) => (r || document).querySelector(s);
-function esc(s) { return String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch])); }
-
-function fmtMoney(b) {
-  const a = Math.abs(b), s = b < 0 ? '−' : '';
-  if (a >= 1000) return `${s}$${(a / 1000).toFixed(2)}T`;
-  if (a >= 1) return `${s}$${a.toFixed(1)}B`;
-  return `${s}$${(a * 1000).toFixed(0)}M`;
-}
-// Trade flows are often small: keep a decimal below $10M.
-function fmtFlow(b) { const a = Math.abs(b); return a > 0 && a < 0.01 ? `$${(a * 1000).toFixed(1)}M` : fmtMoney(b); }
+// esc, fmtMoney, fmtFlow, fmtPop, fmtSigned and pct are in format.js (shared with the simulation).
 // Goods in a flow as shares of it, largest first, leaving out the slivers.
 function goodsShares(goods, n) {
   const tot = Object.values(goods).reduce((s, v) => s + v, 0) || 1;
   return Object.entries(goods).map(([k, v]) => [k, v / tot]).filter(x => x[1] >= 0.03).sort((a, b) => b[1] - a[1]).slice(0, n || 4).map(([k, s]) => `${esc(GOODS[GOOD_KEYS[k]].name)} ${pct(s)}`).join(', ');
 }
-function fmtPop(n) {
-  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
-  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-  if (n >= 1e3) return (n / 1e3).toFixed(0) + 'k';
-  return String(Math.round(n));
-}
-function fmtSigned(v, d) { const s = v.toFixed(d === undefined ? 1 : d); return v > 0 ? '+' + s : s.replace('-', '−'); }
-function pct(v, d) { return (v * 100).toFixed(d === undefined ? 0 : d) + '%'; }
 function statColor(v, invert) { const x = invert ? 100 - v : v; return `hsl(${clamp(x, 0, 100) * 1.2}, 62%, 50%)`; }
 
 function bar(label, v, opts) {
@@ -238,7 +221,78 @@ function tipHtml(key) {
       if (gv.elections === 'free') h += `<div class="tt-row"><span>Next election</span><span>${Math.max(0, c.nextElection - g.month)} months</span></div>`;
       return h + '<div class="tt-note">Space pauses · 1–3 set the speed · N advances a month. The game autosaves every January.</div>';
     }
-    default: return '';
+    case 'growth': {
+      if (typeof growthParts !== 'function') return '';
+      const bd = growthParts(g, c);
+      let h = title('Real GDP growth', fmtSigned(bd.avgAnnual) + '%/yr');
+      h += `<div class="tt-row"><span>Last month (annualized)</span><span class="${bd.lastAnnual < 0 ? 'bad' : 'good'}">${fmtSigned(bd.lastAnnual)}%/yr</span></div>`;
+      h += `<div class="tt-row"><span>Productivity level</span><span>${bd.tech.toFixed(2)}× (effective ${bd.prod.toFixed(2)}×)</span></div>`;
+      h += `<div class="tt-row"><span>Active construction</span><span>${bd.projects} project${bd.projects === 1 ? '' : 's'}</span></div>`;
+      h += '<div class="small muted" style="margin-top:4px">Underlying productivity trend (%/yr)</div>';
+      h += bd.parts.filter(x => Math.abs(x[1]) >= 0.02).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+        .map(([l, v]) => tipRow(l, v, 2, '%')).join('');
+      h += `<div class="tt-row tt-sum"><span>Trend growth</span><span class="${bd.trendAnnual < 0 ? 'bad' : 'good'}">${fmtSigned(bd.trendAnnual, 2)}%/yr</span></div>`;
+      return h + '<div class="tt-note">Measured on real output at base prices so inflation does not look like growth. Construction, hiring, credit cycles and harvests drive short-run swings around the trend.</div>';
+    }
+    case 'needs': {
+      const E = c.econ;
+      if (!E || !E.cost) return '';
+      let h = title('Living standard & needs', E.avgSol.toFixed(0));
+      h += `<div class="tt-row"><span>Lower classes (expect ${SOL_EXPECT.lower})</span><span class="${E.strataSol.lower >= SOL_EXPECT.lower ? 'good' : 'bad'}">${E.strataSol.lower.toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Middle classes (expect ${SOL_EXPECT.middle})</span><span class="${E.strataSol.middle >= SOL_EXPECT.middle ? 'good' : 'bad'}">${E.strataSol.middle.toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Upper classes (expect ${SOL_EXPECT.upper})</span><span class="${E.strataSol.upper >= SOL_EXPECT.upper ? 'good' : 'bad'}">${E.strataSol.upper.toFixed(0)}</span></div>`;
+      h += '<div class="small muted" style="margin-top:4px">Monthly basket cost per person</div>';
+      h += `<div class="tt-row"><span>Basic needs</span><span>$${(E.cost.basic * 1000).toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Everyday goods</span><span>$${(E.cost.everyday * 1000).toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Luxury tier</span><span>$${(E.cost.luxury * 1000).toFixed(0)}</span></div>`;
+      if (typeof healthCare === 'function') h += `<div class="tt-row"><span>Healthcare bonus</span><span class="good">+${(healthCare(c) * 6).toFixed(1)} SoL</span></div>`;
+      return h + '<div class="tt-note">Pops buy basic needs first, then everyday goods, then luxuries. Hover any social class in the Pops tab to see its exact affordability and price squeezes.</div>';
+    }
+    default: {
+      if (key && key.startsWith('faction:') && typeof factionLoyaltyParts === 'function') {
+        const f = key.slice(8), F = FACTIONS[f];
+        if (!F) return '';
+        const bd = factionLoyaltyParts(g, c, f);
+        let h = title(`${F.icon} ${F.name} loyalty`, Math.round(bd.current));
+        h += tipParts(bd.parts);
+        h += `<div class="tt-row tt-sum"><span>Heading toward</span><span>${Math.round(bd.target)} ${bd.target > bd.current + 0.5 ? '▲' : bd.target < bd.current - 0.5 ? '▼' : '●'}</span></div>`;
+        return h + `<div class="tt-note">${esc(F.desc)} Moves 7% of the way to its target each month. Below 25 the group counts as disloyal.</div>`;
+      }
+      if (key && key.startsWith('price:') && typeof priceParts === 'function') {
+        const gk = key.slice(6), bd = priceParts(g, c, gk);
+        if (!bd) return '';
+        const fmtQ = q => q >= 10000 ? (q / 1000).toFixed(0) + 'k' : q >= 1000 ? (q / 1000).toFixed(1) + 'k' : q.toFixed(0);
+        let h = title(`${bd.name} price`, pct(bd.localRatio));
+        h += `<div class="tt-row"><span>Status</span><span class="${bd.fulfill < 0.95 || bd.localRatio > 1.35 ? 'bad' : bd.localRatio < 0.78 ? 'good' : ''}">${esc(bd.pressure)}</span></div>`;
+        h += `<div class="tt-row"><span>Domestic supply / demand</span><span>${fmtQ(bd.supply)} / ${fmtQ(bd.demand)} (${pct(bd.domBalance)})</span></div>`;
+        if (bd.exports > 0.5) h += `<div class="tt-row"><span>Exports</span><span class="good">+${fmtQ(bd.exports)}</span></div>`;
+        if (bd.imports > 0.5) h += `<div class="tt-row"><span>Imports</span><span class="warn">−${fmtQ(bd.imports)}</span></div>`;
+        if (bd.govQ > 0.5) h += `<div class="tt-row"><span>State purchases</span><span>${fmtQ(bd.govQ)}</span></div>`;
+        h += `<div class="tt-row"><span>World price</span><span>${pct(bd.worldRatio)}</span></div>`;
+        h += `<div class="tt-row"><span>Demand met</span><span class="${bd.fulfill < 0.95 ? 'bad' : 'good'}">${pct(bd.fulfill)}</span></div>`;
+        h += `<div class="tt-row"><span>Trade openness / tariff</span><span>${pct(bd.tau)} / ${pct(bd.tariff)}</span></div>`;
+        return h + `<div class="tt-note">${bd.producer ? `Produced by ${esc(bd.producer)}. ` : ''}Prices rise weekly when demand exceeds supply and converge toward the world price according to trade openness.</div>`;
+      }
+      if (key && key.startsWith('pop:') && typeof popNeedsParts === 'function') {
+        const t = key.slice(4), bd = popNeedsParts(g, c, t);
+        if (!bd) return '';
+        let h = title(`${bd.name} · SoL ${bd.sol.toFixed(0)}`, `expects ${bd.expected}`);
+        h += `<div class="tt-row"><span>Net income / person</span><span>$${(bd.inc * 1000).toFixed(0)}/mo</span></div>`;
+        h += `<div class="tt-row"><span>Basic needs ($${(bd.costs.basic * 1000).toFixed(0)})</span><span class="${bd.afford.basic >= 0.99 ? 'good' : 'bad'}">${pct(bd.afford.basic)}</span></div>`;
+        h += `<div class="tt-row"><span>Everyday goods ($${(bd.costs.everyday * 1000).toFixed(0)})</span><span class="${bd.afford.everyday >= 0.95 ? 'good' : bd.afford.everyday < 0.5 ? 'warn' : ''}">${pct(bd.afford.everyday)}</span></div>`;
+        h += `<div class="tt-row"><span>Luxury tier ($${(bd.costs.luxury * 1000).toFixed(0)})</span><span class="${bd.afford.luxury > 0.2 ? 'good' : 'muted'}">${pct(bd.afford.luxury)}</span></div>`;
+        if (bd.healthBonus > 0.05) h += `<div class="tt-row"><span>Healthcare</span><span class="good">+${bd.healthBonus.toFixed(1)} SoL</span></div>`;
+        if (t !== 'peasants' && bd.unempRate > 0.005) h += `<div class="tt-row"><span>Unemployed</span><span class="${bd.unempRate > 0.08 ? 'bad' : 'warn'}">${pct(bd.unempRate, 1)}</span></div>`;
+        if (bd.squeeze.length) {
+          h += '<div class="small muted" style="margin-top:4px">Price & shortage squeezes</div>';
+          for (const sq of bd.squeeze) {
+            h += `<div class="tt-row"><span>${esc(sq.name)}</span><span class="bad">${pct(sq.ratio)}${sq.fulfill < 0.95 ? ` · ${pct(sq.fulfill)} met` : ''}</span></div>`;
+          }
+        }
+        return h + `<div class="tt-note">${esc(bd.desc)} Gap to expected living standard (${fmtSigned(bd.gap, 0)}) feeds contentment and approval.</div>`;
+      }
+      return '';
+    }
   }
 }
 const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['politics', 'Politics'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
@@ -285,11 +339,11 @@ const UI = {
     document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => App.setSpeed(+b.dataset.speed)));
     $('#btn-next').addEventListener('click', () => App.step(true));
     $('#btn-menu').addEventListener('click', () => this.showMenu());
-    $('#alertbar').addEventListener('click', e => { const b = e.target.closest('[data-alert-tab]'); if (!b || this.choosing) return; this.tab = b.dataset.alertTab; $('#tab-body').scrollTop = 0; this.renderTab(); });
+    $('#alertbar').addEventListener('click', e => { const b = e.target.closest('[data-alert-tab]'); if (!b || this.choosing) return; this.tab = b.dataset.alertTab; if (b.dataset.alertGood != null) this.pieGood = +b.dataset.alertGood; $('#tab-body').scrollTop = 0; this.renderTab(); });
 
     const canvas = $('#map');
     canvas.addEventListener('mousemove', e => this.onMapMove(e));
-    canvas.addEventListener('mouseleave', () => $('#map-tooltip').classList.add('hidden'));
+    canvas.addEventListener('mouseleave', () => { $('#map-tooltip').classList.add('hidden'); this.updateLegendHover(null); });
     canvas.addEventListener('click', e => this.onMapClick(e));
 
     const modes = $('#map-modes');
@@ -303,10 +357,14 @@ const UI = {
     });
     this.initZoom();
     this.initTips();
+    this.initOutliner();
     const legend = document.createElement('div');
     legend.id = 'map-legend';
     $('#map-wrap').appendChild(legend);
-    legend.addEventListener('change', e => { if (e.target.id === 'trade-good') { this.tradeGood = +e.target.value; this.drawLabels(); } });
+    legend.addEventListener('change', e => {
+      if (e.target.id === 'trade-good') { this.tradeGood = +e.target.value; this.drawLabels(); }
+      else if (e.target.id === 'capital-kind') { this.capitalKind = e.target.value; this.drawLabels(); }
+    });
 
     window.addEventListener('keydown', e => {
       if (e.target.matches('input, select, textarea') || this.modalOpen()) return;
@@ -442,7 +500,12 @@ const UI = {
   drawLabels() {
     const g = App.game;
     if (!this.labels) return;
-    this.labels.draw(g, this.selected, g && !this.choosing ? g.player : -1, g && this.mapMode === 'trade' ? (ctx, P, paper) => this.drawTradeLines(ctx, P, paper) : null);
+    const overlay = g && this.mapMode === 'trade'
+      ? (ctx, P, paper) => this.drawTradeLines(ctx, P, paper)
+      : g && this.mapMode === 'capital'
+        ? (ctx, P, paper) => this.drawCapitalLines(ctx, P, paper)
+        : null;
+    this.labels.draw(g, this.selected, g && !this.choosing ? g.player : -1, overlay);
   },
 
   // The Trade map mode: Victoria-style curved dashed sea-lanes between trading partners,
@@ -534,6 +597,101 @@ const UI = {
       <div class="muted small">12-month average, at world prices.</div>`;
   },
 
+  fmtCapitalVal(v) {
+    const a = Math.abs(v || 0);
+    if (a >= 1) return '$' + a.toFixed(1) + 'B';
+    const m = a * 1000;
+    return m >= 10 ? '$' + m.toFixed(0) + 'M' : '$' + m.toFixed(1) + 'M';
+  },
+
+  // Capital & Debt map mode: curved dashed capital lines from lender -> borrower,
+  // using real world-money values (external loans + price-level-deflated foreign state bonds).
+  drawCapitalLines(ctx, P, paper) {
+    const g = App.game, provs = g.world.provinces;
+    const kind = this.capitalKind || 'all';
+    const pairs = typeof capitalPairs === 'function' ? capitalPairs(g, kind).slice(0, 32) : [];
+    this._capSegs = [];
+    if (!pairs.length) return;
+    const vmax = pairs[0].v, me = this.choosing ? -1 : g.player, sel = this.selected;
+    const isPaper = (paper || 0) > 0.5;
+    const dashPhase = (performance.now() * 0.018) % 24;
+    ctx.save();
+    for (const pair of pairs.slice().reverse()) {
+      const A = provs[g.countries[pair.a].capital], B = provs[g.countries[pair.b].capital];
+      if (!A || !B) continue;
+      const q1 = P(A.lx + 0.5, A.ly + 0.5), q2 = P(B.lx + 0.5, B.ly + 0.5);
+      if (!q1 || !q2 || q1[0] < -5000 || q2[0] < -5000) continue;
+      const [x1, y1] = q1, [x2, y2] = q2;
+      const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+      const cx = mx - dy / len * len * 0.16, cy = my + dx / len * len * 0.16;
+      const w = 1.4 + 5.2 * Math.sqrt(pair.v / vmax);
+      const mine = pair.a === me || pair.b === me, focus = sel != null ? pair.a === sel || pair.b === sel : true;
+      const alpha = (0.40 + 0.55 * Math.sqrt(pair.v / vmax)) * (focus ? 1 : 0.28);
+      const bondHeavy = kind === 'bonds' || (kind === 'all' && pair.bonds > pair.loans);
+
+      ctx.lineCap = 'round';
+      ctx.setLineDash([]);
+      ctx.strokeStyle = isPaper ? `rgba(244,238,224,${(alpha * 0.55).toFixed(2)})` : `rgba(10,16,24,${(alpha * 0.48).toFixed(2)})`;
+      ctx.lineWidth = w + 2.2;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.stroke();
+
+      const dashLen = Math.max(6, w * 2.1), gapLen = Math.max(4.5, w * 1.45);
+      ctx.setLineDash([dashLen, gapLen]);
+      ctx.lineDashOffset = -dashPhase;
+      ctx.strokeStyle = mine
+        ? (isPaper ? `rgba(176,112,24,${Math.min(0.95, alpha + 0.15).toFixed(2)})` : `rgba(255,210,74,${Math.min(0.95, alpha + 0.15).toFixed(2)})`)
+        : bondHeavy
+          ? (isPaper ? `rgba(116,78,176,${alpha.toFixed(2)})` : `rgba(196,158,255,${alpha.toFixed(2)})`)
+          : (isPaper ? `rgba(34,132,102,${alpha.toFixed(2)})` : `rgba(92,222,174,${alpha.toFixed(2)})`);
+      ctx.lineWidth = w;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.stroke();
+      ctx.setLineDash([]);
+
+      const dotR = clamp(2.2 + w * 0.24, 2.4, 4.4);
+      ctx.fillStyle = ctx.strokeStyle;
+      for (const [px, py] of [[x1, y1], [x2, y2]]) {
+        ctx.beginPath(); ctx.arc(px, py, dotR, 0, Math.PI * 2); ctx.fill();
+      }
+
+      const t = 0.5;
+      const bx = (1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2, by = (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2;
+      let tx = 2 * (1 - t) * (cx - x1) + 2 * t * (x2 - cx), ty = 2 * (1 - t) * (cy - y1) + 2 * t * (y2 - cy);
+      const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+      const s = 4.0 + w * 0.82;
+      ctx.beginPath(); ctx.moveTo(bx + tx * s, by + ty * s); ctx.lineTo(bx - tx * s - ty * s * 0.7, by - ty * s + tx * s * 0.7); ctx.lineTo(bx - tx * s + ty * s * 0.7, by - ty * s - tx * s * 0.7); ctx.closePath(); ctx.fill();
+      this._capSegs.push({ x1, y1, cx, cy, x2, y2, w, p: pair });
+    }
+    ctx.restore();
+  },
+
+  capitalLineAt(x, y) {
+    let best = null, bd = Infinity;
+    for (const s of this._capSegs || []) {
+      let px = s.x1, py = s.y1;
+      for (let i = 1; i <= 16; i++) {
+        const t = i / 16, qx = (1 - t) * (1 - t) * s.x1 + 2 * (1 - t) * t * s.cx + t * t * s.x2, qy = (1 - t) * (1 - t) * s.y1 + 2 * (1 - t) * t * s.cy + t * t * s.y2;
+        const vx = qx - px, vy = qy - py, l2 = vx * vx + vy * vy || 1, u = clamp(((x - px) * vx + (y - py) * vy) / l2, 0, 1);
+        const d = Math.hypot(x - (px + u * vx), y - (py + u * vy));
+        if (d < s.w / 2 + 4 && d < bd) { bd = d; best = s; }
+        px = qx; py = qy;
+      }
+    }
+    return best;
+  },
+
+  capitalTipHtml(pair) {
+    const g = App.game, lender = g.countries[pair.a], borrower = g.countries[pair.b];
+    const parts = [];
+    if (pair.loans >= 0.001) parts.push(`External loans ${this.fmtCapitalVal(pair.loans)}`);
+    if (pair.bonds >= 0.001) parts.push(`State bonds ${this.fmtCapitalVal(pair.bonds)}`);
+    const gdpShare = borrower.gdp > 0.01 ? pct(pair.v / borrower.gdp, 1) + ' of borrower GDP' : '';
+    return `<b>Capital: ${esc(lender.name)} → ${esc(borrower.name)}</b>
+      <div>${swatch(lender)} <b>${esc(lender.name)}</b> holds <b>${this.fmtCapitalVal(pair.v)}</b> in ${swatch(borrower)} ${esc(borrower.name)}</div>
+      ${parts.length ? `<div class="muted small">${parts.join(' · ')}</div>` : ''}
+      ${gdpShare ? `<div class="muted small">${gdpShare}</div>` : ''}
+      <div class="muted small">Real world-money values (bonds adjusted for borrower price level).</div>`;
+  },
+
   resetView() { this.view = { z: 1, x: 0, y: 0 }; if (this.applyView) this.applyView(); },
 
 
@@ -608,6 +766,73 @@ const UI = {
     $('#choose-banner').classList.toggle('hidden', !this.choosing);
     const ab = $('#alertbar');
     if (ab) { const html = c && typeof alertBarHtml === 'function' ? alertBarHtml(g, c) : ''; ab.innerHTML = html; ab.classList.toggle('hidden', !html); }
+    this.renderOutliner();
+  },
+
+  initOutliner() {
+    const el = $('#outliner');
+    if (!el) return;
+    try { this._olCollapsed = localStorage.getItem('outlinerCollapsed') === '1'; } catch (_) { this._olCollapsed = false; }
+    try { this._olClosed = new Set(JSON.parse(localStorage.getItem('outlinerClosed') || '[]')); } catch (_) { this._olClosed = new Set(); }
+    el.addEventListener('click', e => {
+      const head = e.target.closest('.ol-head');
+      if (head) {
+        this._olCollapsed = !this._olCollapsed;
+        try { localStorage.setItem('outlinerCollapsed', this._olCollapsed ? '1' : '0'); } catch (_) {}
+        this.renderOutliner();
+        return;
+      }
+      const secHead = e.target.closest('[data-ol-sec]');
+      if (secHead) {
+        const id = secHead.dataset.olSec;
+        if (this._olClosed.has(id)) this._olClosed.delete(id); else this._olClosed.add(id);
+        try { localStorage.setItem('outlinerClosed', JSON.stringify([...this._olClosed])); } catch (_) {}
+        this.renderOutliner();
+        return;
+      }
+      const btn = e.target.closest('[data-ol-tab]');
+      if (!btn || this.choosing) return;
+      const tab = btn.dataset.olTab;
+      if (btn.dataset.olProv !== '') this.selProv = +btn.dataset.olProv;
+      this.tab = tab;
+      $('#tab-body').scrollTop = 0;
+      this.renderTab();
+    });
+  },
+
+  renderOutliner() {
+    const el = $('#outliner');
+    if (!el) return;
+    const pl = this.player();
+    if (!pl || this.choosing || typeof outlinerSections !== 'function') {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    const secs = outlinerSections(App.game, pl);
+    const total = secs.reduce((s, sec) => s + sec.count, 0);
+    el.classList.remove('hidden');
+    el.classList.toggle('collapsed', !!this._olCollapsed);
+    let h = `<div class="ol-head" title="${this._olCollapsed ? 'Expand outliner' : 'Collapse outliner'}"><span class="ol-title">Outliner <span class="ol-badge">${total}</span></span><span class="ol-toggle">${this._olCollapsed ? '+' : '−'}</span></div>`;
+    if (!this._olCollapsed) {
+      h += '<div class="ol-body">';
+      if (!secs.length) {
+        h += '<div class="ol-empty">All quiet at home.</div>';
+      } else {
+        for (const sec of secs) {
+          const closed = this._olClosed && this._olClosed.has(sec.id);
+          h += `<div class="ol-sec"><div class="ol-sec-head" data-ol-sec="${sec.id}"><span class="ol-sec-l">${icon(sec.icon, 12)}<span>${esc(sec.title)}</span></span><span>${sec.count} ${closed ? '▸' : '▾'}</span></div>`;
+          if (!closed) {
+            for (const it of sec.items) {
+              h += `<button class="ol-item" data-ol-tab="${it.tab}" data-ol-prov="${it.prov != null ? it.prov : ''}" ${it.tip ? `data-tip="${it.tip}"` : ''}><span class="ol-lbl">${esc(it.label)}</span><span class="ol-val ${it.cls || ''}">${esc(it.detail)}</span></button>`;
+            }
+          }
+          h += '</div>';
+        }
+      }
+      h += '</div>';
+    }
+    el.innerHTML = h;
   },
 
   renderMapModes() {
@@ -627,9 +852,121 @@ const UI = {
       const gi = this.tradeGood == null ? -1 : this.tradeGood;
       lg.innerHTML = `<div class="row"><select id="trade-good" aria-label="Good"><option value="-1">All goods</option>${GOOD_KEYS.map((k, i) => `<option value="${i}" ${i === gi ? 'selected' : ''}>${esc(GOODS[k].name)}</option>`).join('')}</select></div>
         <div class="muted small">Lines join trading partners: thicker means more trade (12-month average, at world prices); the arrow points to the nation that buys more than it sells. Gold lines are ours. Hover a line to see what flows each way and who depends on whom.</div>`;
+    } else if (this.mapMode === 'capital') {
+      const kind = this.capitalKind || 'all';
+      const spec = this.gradientLegendSpec('capital');
+      lg.innerHTML = `<div class="row"><select id="capital-kind" aria-label="Capital instrument">
+          <option value="all" ${kind === 'all' ? 'selected' : ''}>All external capital</option>
+          <option value="loans" ${kind === 'loans' ? 'selected' : ''}>External loans</option>
+          <option value="bonds" ${kind === 'bonds' ? 'selected' : ''}>Foreign state bonds</option>
+        </select></div>
+        <div class="lg-grad" style="background:${spec.grad}"><span class="lg-marker" id="lg-marker"></span></div>
+        <div class="lg-ticks"><span>${spec.ticks[0]}</span><span>${spec.ticks[1]}</span><span>${spec.ticks[2]}</span></div>
+        <div class="lg-hover" id="lg-hover"></div>
+        <div class="muted small">${spec.note}</div>`;
     } else if (this.mapMode === 'political') {
       lg.innerHTML = '<span class="muted">Click a nation for details · ● capital</span>';
-    } else lg.innerHTML = MAP_MODES[this.mapMode].legend;
+    } else {
+      const spec = this.gradientLegendSpec(this.mapMode);
+      if (spec) {
+        lg.innerHTML = `<div class="lg-grad" style="background:${spec.grad}"><span class="lg-marker" id="lg-marker"></span></div>
+          <div class="lg-ticks"><span>${spec.ticks[0]}</span><span>${spec.ticks[1]}</span><span>${spec.ticks[2]}</span></div>
+          <div class="lg-hover" id="lg-hover"></div>
+          <div class="muted small">${spec.note}</div>`;
+      } else {
+        lg.innerHTML = MAP_MODES[this.mapMode].legend;
+      }
+    }
+  },
+
+  gradientLegendSpec(mode) {
+    const ramp = 'linear-gradient(90deg, rgb(200,55,50), rgb(225,185,60) 50%, rgb(70,170,90))';
+    switch (mode) {
+      case 'stability':
+        return {
+          grad: ramp,
+          ticks: ['0 Collapsing', '50 Fragile', '100 Stable'],
+          note: 'National stability. Hover a nation to read its value.',
+          sample: (pr, nation) => ({ t: clamp(nation.stability / 100, 0, 1), label: `${nation.name}: ${Math.round(nation.stability)}/100` }),
+        };
+      case 'sol':
+        return {
+          grad: ramp,
+          ticks: ['15 Destitute', '40 Modest', '65+ Prosperous'],
+          note: 'Province standard of living. Hover a province to read its value.',
+          sample: pr => {
+            const v = provinceSol(pr);
+            return { t: clamp((v - 15) / 50, 0, 1), label: `${pr.name}: SoL ${v.toFixed(1)}` };
+          },
+        };
+      case 'industry':
+        return {
+          grad: 'linear-gradient(90deg, rgb(75,78,92), rgb(240,130,40))',
+          ticks: ['0% Rural', '20% Mixed', '40%+ Industrial'],
+          note: 'Factory workforce share by province.',
+          sample: pr => {
+            const v = provinceIndustry(pr);
+            return { t: clamp(v / 0.4, 0, 1), label: `${pr.name}: ${pct(v, 1)} factory` };
+          },
+        };
+      case 'relations':
+        return {
+          grad: ramp,
+          ticks: ['−100 Hostile', '0 Neutral', '+100 Friendly'],
+          note: 'Relations with your nation (gold = you, blue = ally, red = at war).',
+          sample: (pr, nation, g) => {
+            const me = this.player();
+            if (!me) return null;
+            if (nation.id === me.id) return { t: 0.5, label: `${nation.name}: Your nation` };
+            if (atWarWith(g, me.id, nation.id)) return { t: 0, label: `${nation.name}: At war` };
+            const r = relation(g, me.id, nation.id);
+            const tag = me.allies.includes(nation.id) ? ' (Ally)' : '';
+            return { t: clamp((r + 100) / 200, 0, 1), label: `${nation.name}: ${r >= 0 ? '+' : ''}${Math.round(r)}${tag}` };
+          },
+        };
+      case 'ideology':
+        return {
+          grad: 'linear-gradient(90deg, rgb(215,60,60), rgb(138,85,140) 50%, rgb(60,110,220))',
+          ticks: ['Left', 'Center', 'Right'],
+          note: 'Economic axis (left to right); darker shading = more authoritarian.',
+          sample: (pr, nation) => {
+            const econ = nation.ideo.econ, auth = nation.ideo.auth;
+            const lean = econ < -0.25 ? 'Left' : econ > 0.25 ? 'Right' : 'Center';
+            const aLbl = auth > 0.35 ? 'Authoritarian' : auth < -0.35 ? 'Liberal' : 'Moderate';
+            return { t: clamp((econ + 1) / 2, 0, 1), label: `${nation.name}: ${lean} · ${aLbl}` };
+          },
+        };
+      case 'capital':
+        return {
+          grad: 'linear-gradient(90deg, rgb(208,72,64), rgb(92,96,108) 50%, rgb(58,172,126))',
+          ticks: ['Net debtor', 'Balanced', 'Net creditor'],
+          note: 'Lines flow Lender → Borrower (real $B): teal = loans, violet = state bonds, gold = ours.',
+          sample: (pr, nation, g) => {
+            const pos = typeof capitalNetPosition === 'function' ? capitalNetPosition(g, nation) : { net: 0, netRatio: 0 };
+            const sign = pos.net > 0.0005 ? '+' : pos.net < -0.0005 ? '−' : '';
+            const val = Math.abs(pos.net) >= 0.001 ? sign + this.fmtCapitalVal(pos.net) : '$0';
+            const share = nation.gdp > 0.01 && Math.abs(pos.net) >= 0.001 ? ` (${pct(Math.abs(pos.net) / nation.gdp, 1)} GDP)` : '';
+            return { t: clamp((pos.netRatio + 1) / 2, 0, 1), label: `${nation.name}: ${val}${share}` };
+          },
+        };
+      default:
+        return null;
+    }
+  },
+
+  updateLegendHover(pr, nation, g) {
+    const mk = $('#lg-marker'), hv = $('#lg-hover');
+    if (!mk || !hv) return;
+    const spec = pr && nation ? this.gradientLegendSpec(this.mapMode) : null;
+    const res = spec ? spec.sample(pr, nation, g) : null;
+    if (!res) {
+      mk.style.display = 'none';
+      hv.textContent = '';
+      return;
+    }
+    mk.style.display = 'block';
+    mk.style.left = (clamp(res.t, 0, 1) * 100).toFixed(1) + '%';
+    hv.textContent = res.label;
   },
 
   renderTab() {
@@ -696,6 +1033,7 @@ const UI = {
       case 'policyreset': { const c = this.player(), R = this._policyRef; if (c && R && R.g === g && R.id === c.id) { resetPolicy(g, R.policy); this.renderTab(); } return; }
       case 'paper': this.paperIdx = Math.max(0, (this.paperIdx || 0) + (+ds.d)); this.renderTab(); return;
       case 'yearpaper': this.openYearPaper(+ds.m, false); return;
+      case 'historybook': this.showHistoryBookModal(ds.scope || 'nation'); return;
       case 'dom': { const r = performDomestic(g, ds.id); this.track('dom:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'regime': this.showRegimeModal(); return;
       case 'appoint': this.showAppointModal(ds.post); return;
@@ -750,11 +1088,14 @@ const UI = {
     const g = App.game;
     const tip = $('#map-tooltip');
     if (!g) return;
-    if (this.mapMode === 'trade') {
+    if (this.mapMode === 'trade' || this.mapMode === 'capital') {
       const wr = $('#map-wrap').getBoundingClientRect();
-      const s = this.tradeLineAt(e.clientX - wr.left, e.clientY - wr.top);
+      const s = this.mapMode === 'trade'
+        ? this.tradeLineAt(e.clientX - wr.left, e.clientY - wr.top)
+        : this.capitalLineAt(e.clientX - wr.left, e.clientY - wr.top);
       if (s) {
-        tip.innerHTML = this.tradeTipHtml(s.p);
+        tip.innerHTML = this.mapMode === 'trade' ? this.tradeTipHtml(s.p) : this.capitalTipHtml(s.p);
+        this.updateLegendHover(null);
         let x = e.clientX - wr.left + 14, y = e.clientY - wr.top + 14;
         tip.classList.remove('hidden');
         if (x + tip.offsetWidth > wr.width - 8) x = e.clientX - wr.left - tip.offsetWidth - 14;
@@ -764,8 +1105,9 @@ const UI = {
       }
     }
     const p = App.renderer.provinceAt(e.clientX, e.clientY);
-    if (p < 0) { tip.classList.add('hidden'); return; }
+    if (p < 0) { tip.classList.add('hidden'); this.updateLegendHover(null); return; }
     const pr = g.world.provinces[p], c = g.countries[pr.owner];
+    this.updateLegendHover(pr, c, g);
     const me = this.player();
     let rel = '';
     if (me && c.id !== me.id) {
@@ -780,7 +1122,7 @@ const UI = {
     tip.innerHTML = `<b>${esc(pr.name)}</b>${pr.id === c.capital ? ' <span class="warn">★ capital</span>' : ''} <span class="muted">· ${fmtPop(pr.pop)}</span>${coreNote}<br>
       ${swatch(c)} ${esc(formalName(c))}${subjNote}<br><span class="muted">${GOVS[c.gov].name} · ${esc(leaderLine(c))}</span><br>
       Stability <b style="color:${statColor(c.stability)}">${Math.round(c.stability)}</b> · Approval ${Math.round(c.approval)}${rel}
-      <br><span class="muted">Living standard ${provinceSol(pr).toFixed(0)} · literacy ${pct(pr.lit)} · peasants ${pct(pr.pops.peasants / Math.max(1, pr.pop))}</span>
+      <br><span class="muted">Living standard ${provinceSol(pr).toFixed(0)} · unrest ${Math.round(provinceUnrest(g, pr))} · literacy ${pct(pr.lit)} · peasants ${pct(pr.pops.peasants / Math.max(1, pr.pop))}</span>
       ${pr.buildings.length ? '<br><span class="muted">' + pr.buildings.slice().sort((a, b) => b.level - a.level).slice(0, 3).map(b => esc(BUILDINGS[b.t].name) + ' ' + b.level).join(', ') + '</span>' : ''}
       ${Object.entries(pr.res).filter(([, v]) => v > 0 && v !== undefined).length ? '<br><span class="muted small">Resources: ' + Object.entries(pr.res).filter(([, v]) => v > 0).map(([k, v]) => RES_INFO[k] + ' ' + v).join(', ') + '</span>' : ''}`;
     const wrap = $('#map-wrap').getBoundingClientRect();

@@ -1,0 +1,179 @@
+/* Phase 4: Visual Rework — clarity, visual consistency, and smooth transitions. */
+
+/* Tabular numerals everywhere numbers tick or line up in columns so figures never jitter. */
+.kv span:last-child,
+.list td,
+.tb-stats,
+.party-row span:last-child,
+.bar .bval,
+.bar-val {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth bar fills & hover feedback. */
+.bar i,
+.bar-fill,
+.bar > div > div,
+.meter i {
+  transition: width .35s cubic-bezier(.22, 1, .36, 1), background-color .25s ease;
+}
+
+button,
+.list tr.click,
+#tabs button,
+#map-modes button {
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease, transform .12s ease, box-shadow .16s ease;
+}
+button:not(:disabled):active { transform: translateY(0.5px); }
+
+/* Consistent brass-hairline card hierarchy & subtle polish. */
+#tab-body .card {
+  box-shadow: inset 0 1px 0 #ffffff0a, 0 2px 10px #0004;
+}
+.portrait {
+  display: block;
+  border-radius: 9px;
+  box-shadow: 0 3px 10px #0007, 0 0 0 1px #c9a45a33;
+}
+.portrait-wrap {
+  position: relative;
+  display: block;
+  flex: none;
+  border-radius: 7px;
+  overflow: hidden;
+  box-shadow: 0 3px 10px #0007, 0 0 0 1px #c9a45a55;
+  background: #141920;
+}
+.portrait-wrap .portrait {
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+.portrait-wrap .portrait-25d {
+  position: absolute;
+  inset: 0;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity .16s ease-out;
+}
+.portrait-wrap .portrait-25d.loaded {
+  opacity: 1;
+}
+.flag {
+  border-radius: 2px;
+  box-shadow: 0 1px 4px #0007;
+}
+.coa {
+  display: block;
+  flex: none;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55));
+}
+
+/* Nation header with portrait + flag + heraldic coat of arms. */
+.nation-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.nh-body { flex: 1; min-width: 0; }
+.nh-coa {
+  flex: none;
+  margin-left: auto;
+  opacity: .95;
+}
+
+/* Refined dark scrollbars for side panel and modals. */
+#tab-body::-webkit-scrollbar,
+.modal::-webkit-scrollbar { width: 7px; height: 7px; }
+#tab-body::-webkit-scrollbar-track,
+.modal::-webkit-scrollbar-track { background: #0c111a; }
+#tab-body::-webkit-scrollbar-thumb,
+.modal::-webkit-scrollbar-thumb { background: #2c384e; border-radius: 4px; border: 1px solid #0c111a; }
+#tab-body::-webkit-scrollbar-thumb:hover,
+.modal::-webkit-scrollbar-thumb:hover { background: #465878; }
+
+/* Semicircular Parliament Hemicycle (Politics tab). */
+.hemicycle-wrap {
+  margin: 6px 0 8px;
+  text-align: center;
+}
+.hemicycle {
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+  display: block;
+  margin: 0 auto;
+}
+.hemi-num {
+  fill: var(--gold-hi, #f2d488);
+  font-family: var(--display, Georgia, serif);
+  font-size: 20px;
+  font-weight: 700;
+}
+.hemi-lbl {
+  fill: var(--muted, #9aa6ba);
+  font-size: 7.5px;
+  letter-spacing: .12em;
+  font-weight: 600;
+}
+.hemi-note {
+  margin-top: 2px;
+  font-size: 10.5px;
+}
+
+/* Compact 3x3 Constitution Visual Matrix (Politics tab). */
+.const-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin: 8px 0 10px;
+}
+.const-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  padding: 5px 7px;
+  border-radius: 5px;
+  background: var(--panel2, #171f2e);
+  border: 1px solid var(--border, #2c374c);
+  cursor: pointer;
+  min-width: 0;
+}
+.const-cell:hover {
+  border-color: var(--gold, #c9a45a);
+  background: var(--panel3, #202a3d);
+}
+.const-cell.drift {
+  border-color: #c9a45a88;
+  background: linear-gradient(180deg, #25221a, #191d28);
+}
+.cc-cat {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--muted, #9aa6ba);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+.cc-val {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text, #e8edf5);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+.const-cell.drift .cc-val { color: var(--gold-hi, #f2d488); }
+
+@media (prefers-reduced-motion: reduce) {
+  .bar i, .bar-fill, .bar > div > div, .meter i,
+  button, .list tr.click, #tabs button, #map-modes button {
+    transition: none !important;
+  }
+}

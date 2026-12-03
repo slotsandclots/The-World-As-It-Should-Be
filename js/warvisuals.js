@@ -925,12 +925,16 @@ function renderMilitaryOverhaul(ui, c, g) {
         <span class="mil-kpi-sub">${s.infamy >= INFAMY.coalitionAt ? 'Coalition danger!' : 'Coalition threshold'}</span>
       </div>
     </div>
-    <div style="margin-top:8px">${bar('Officer corps loyalty', s.milLoyalty)}</div>
+    <div style="margin-top:8px">${bar('Officer corps loyalty', s.milLoyalty, { why: 'faction:military' })}</div>
     <div style="margin-top:6px"><button data-act="tab" data-tab="economy">Adjust military spending →</button></div>
   </div>`;
 
-  // Disarmament treaty warning (preserved)
-  if (c.treaty && c.treaty.until > g.month) {
+  // Subject arms limit and disarmament treaty warnings (preserved)
+  if (c.treaty && c.treaty.subject) {
+    h += `<div class="alert ${c.treaty.broken ? 'bad' : 'warn'} small">${c.treaty.broken
+      ? `We broke the limit our overlord set on our army in ${gameDate(g, c.treaty.broken)}.`
+      : `As a subject of the ${esc(formalName(g.countries[c.treaty.by[0]]))}, our military spending may not exceed ${c.treaty.milCap}% of GDP. Going over it breaks the treaty (infamy, and our overlord's anger).`}</div>`;
+  } else if (c.treaty && c.treaty.until > g.month) {
     h += `<div class="alert ${c.treaty.broken ? 'bad' : 'warn'} small">${c.treaty.broken
       ? `We repudiated the disarmament clauses in ${gameDate(g, c.treaty.broken)}. The victors (${c.treaty.by.map(id => esc(g.countries[id].name)).join(', ')}) watch us closely.`
       : `Disarmed by treaty until ${gameDate(g, c.treaty.until)}: military spending may not exceed ${c.treaty.milCap}% of GDP. Going over it breaks the treaty (infamy, and the victors' anger).`}</div>`;
@@ -1037,6 +1041,7 @@ function renderMilitaryOverhaul(ui, c, g) {
         </div>
         <div class="kv small"><span>Exhaustion</span><span>${Math.round(f.exU)} vs ${Math.round(f.exT)}</span></div>
       </div>
+      ${typeof UI !== 'undefined' && typeof UI.warRecordHtml === 'function' ? UI.warRecordHtml(g, w, w.a.includes(c.id) ? 'a' : 'b') : ''}
 
       <div class="small" style="margin:6px 0 2px">Posture: ${Object.entries(POSTURES).map(([k, P]) => `<button class="${curPosture === k ? 'active' : ''}" data-act="posture" data-war="${w.id}" data-p="${k}" title="${esc(P.desc)}">${P.name}</button>`).join(' ')}</div>
       <div class="mil-war-actions">

@@ -96,4 +96,62 @@ const Saves = {
       localStorage.removeItem('twaisb-save-v1');
     } catch (e) { /* leave the old save alone */ }
   },
+
+  // Validate an imported save JSON string before deserializing or touching the active game.
+  validateSaveText(str) {
+    if (typeof str !== 'string' || !str.trim()) return { ok: false, error: 'The selected file is empty.' };
+    let d;
+    try { d = JSON.parse(str); } catch (e) { return { ok: false, error: 'That file is not valid JSON.' }; }
+    if (!d || typeof d !== 'object') return { ok: false, error: 'The save file format is invalid.' };
+    if (typeof SAVE_VERSION !== 'undefined' && d.v !== SAVE_VERSION) {
+      return { ok: false, error: `Save version mismatch (file is v${d.v != null ? d.v : '?'}, game expects v${SAVE_VERSION}).` };
+    }
+    if (typeof d.seed !== 'string' || !d.opts || typeof d.month !== 'number' || !isFinite(d.month)) {
+      return { ok: false, error: 'Save file is missing world seed, options, or date.' };
+    }
+    if (!Array.isArray(d.countries) || !d.countries.length || !Array.isArray(d.owners) || !Array.isArray(d.provEcon) || d.owners.length !== d.provEcon.length) {
+      return { ok: false, error: 'Save file is missing nation or province data.' };
+    }
+    const cn = d.countries[d.player];
+    const startYear = d.startYear || 1950;
+    const date = `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][((d.month % 12) + 12) % 12]} ${startYear + Math.floor(d.month / 12)}`;
+    return {
+      ok: true,
+      data: d,
+      meta: {
+        nation: cn ? cn.name : 'Saved game',
+        date,
+        month: d.month,
+        color: cn ? cn.color : '#777',
+        gov: cn ? cn.gov : 'democracy',
+        seed: d.seed,
+        model: d.opts && d.opts.model,
+        campaign: !!d.campaign,
+        v: d.v,
+      },
+    };
+  },
+
+  exportFilename(name, date) {
+    const slug = String((name || 'save') + '-' + (date || ''))
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 64) || 'save';
+    return `twaisb-${slug}.json`;
+  },
+
+  downloadJson(filename, text) {
+    if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof document === 'undefined') return false;
+    const blob = new Blob([text], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  },
 };

@@ -4,14 +4,32 @@
 // the bilateral flows (tradeflows.js) and the helpers in tradeview.js, and changes nothing.
 
 Object.assign(UI, {
+  // What we can do about trade today (tradeLevers, tradeview.js), each with its button; then what is coming.
+  tradeTodayHtml(c, g) {
+    const L = tradeLevers(g, c), btn = (attrs, label, why) => `<button class="small" ${attrs} ${why ? `disabled title="${esc(why)}"` : ''}>${label}</button>`;
+    const nm = id => `${swatch(g.countries[id])} ${esc(g.countries[id].name)}`;
+    const rows = [];
+    rows.push(`<li><b>Tariffs:</b> ${L.tariff.setBy ? `set by the ${esc(L.tariff.setBy)} at ${pct(L.tariff.effective)} on imports from outside the bloc.` : `${pct(L.tariff.now)} on every import. Higher tariffs earn revenue and shelter our producers, but make goods dearer and cut trade.`} ${btn('data-act="tab" data-tab="economy"', 'Set tariffs (Economy)')}</li>`);
+    rows.push(`<li><b>Trade agreements:</b> ${L.agreements ? `we have ${L.agreements}.` : 'we have none.'} Each one opens our market wider (trade openness). ${L.partners.length ? L.partners.map(p => `${nm(p.id)} ${btn(`data-act="diplo" data-id="trade" data-target="${p.id}"`, 'Propose', p.why)}`).join(' ') : '<span class="muted">Every partner we trade with already has one, or none would sign.</span>'}</li>`);
+    if (L.suppliers.length) rows.push(`<li><b>Keep our suppliers friendly:</b> ${L.suppliers.map(s => `${nm(s.id)} sells us ${pct(s.share)} of our ${esc(GOODS[GOOD_KEYS[s.gi]].name.toLowerCase())} ${btn(`data-act="diplo" data-id="improve" data-target="${s.id}"`, 'Improve relations', s.why)}`).join(' ')}</li>`);
+    rows.push(`<li><b>Trade blocs:</b> ${L.bloc ? `we belong to the ${esc(L.bloc)}, which trades freely inside.` : 'we belong to no trade bloc; members trade freely with each other.'} ${btn('data-act="tab" data-tab="blocs"', L.bloc ? 'Our bloc' : 'Join or found one')}</li>`);
+    if (L.builds.length) rows.push(`<li><b>Make it at home:</b> ${L.builds.map(b => `${esc(GOODS[GOOD_KEYS[b.gi]].name)} ${btn(`data-act="build" data-t="${b.t}"`, `Build a ${esc(BUILDINGS[b.t].name)} (${fmtMoney(b.cost / 1e6)})`, b.why)}`).join(' ')}</li>`);
+    return `<div class="card"><h3>What we can do about trade today</h3><ul class="small" style="margin:4px 0 0 18px">${rows.join('')}</ul>
+      <p class="small muted" style="margin-top:6px">Coming: tariffs and export bans on single goods, agreements on named goods with named partners, stockpiles, export subsidies and embargoes.</p></div>`;
+  },
+
   viewTrade(c, g) {
-    const E = c.econ, T = tradeOf(g, c.id), fmtV = v => fmtMoney(v);
+    const E = c.econ, T = tradeOf(g, c.id), fmtV = v => fmtMoney(v), O = opennessParts(g, c);
     let h = `<div class="card small"><p>Everything we buy and sell abroad, in one place. Flows are 12-month averages at world prices; what a nation cannot get from its own bloc comes from the world market, shared out by each exporter's share of world sales.</p>
       <div class="grid2"><div class="kv"><span>Exports</span><span>${fmtV(T.out)}/mo</span></div><div class="kv"><span>Imports</span><span>${fmtV(T.in)}/mo</span></div>
       <div class="kv"><span>Trade balance now</span><span class="${E.tradeBalance < 0 ? 'bad' : 'good'}">${fmtMoney(E.tradeBalance)}/mo</span></div>
-      <div class="kv"><span title="Share of a shortfall that can be bought abroad. Raised by trade agreements; lowered by tariffs, war and planned economies.">Trade openness</span><span>${pct(E.tau)}</span></div>
+      <div class="kv"><span title="${esc('Share of a shortfall that can be bought abroad. ' + O.parts.map(([l, v]) => `${l}: ${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}`).join(', ') + (O.sum !== O.tau ? ` (held at ${pct(O.tau)})` : ''))}">Trade openness</span><span>${pct(E.tau)}</span></div>
       <div class="kv"><span>Tariff income</span><span>${fmtMoney(E.tariffRev)}/mo</span></div>
-      <div class="kv"><span>Trade agreements</span><span>${c.trade.length}</span></div></div></div>`;
+      <div class="kv"><span>Trade agreements</span><span>${c.trade.length}</span></div></div>
+      <p class="small muted" style="margin:6px 0 0">Openness: ${O.parts.map(([l, v]) => `${esc(l)} <span class="${v < 0 ? 'bad' : 'good'}">${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}</span>`).join(' · ')}</p>
+      ${O.worldWar ? `<p class="small warn" style="margin:4px 0 0"><b>Shipping is disrupted by the ${esc(O.worldWar.name)}:</b> our trade openness is ${Math.round(O.worldWar.drag * 100)} points lower while it rages${worldWarOf(g, c.id) ? ' (more for nations fighting in it)' : ''}, so less of any shortage can be bought abroad.</p>` : ''}</div>`;
+
+    h += this.tradeTodayHtml(c, g);
 
     // Shortages and their causes.
     const short = shortGoods(g, c);
