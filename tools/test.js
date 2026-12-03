@@ -2347,6 +2347,33 @@ test('the construction queue: orders wait for money in order, can be moved, canc
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('workspace watch list and card order helpers are read-only and produce finite metrics', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runWs } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'workspace.js'), 'utf8'), ctx, { filename: 'workspace.js' });
+  const r = runWs(`(() => {
+    const g = createGame('ws1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    const snapBefore = serializeGame(g);
+    const items = wsWatchCatalog(g, c);
+    const snapAfter = serializeGame(g);
+    const hasNan = items.some(it => /NaN|undefined|Infinity/.test(it.text));
+    const hasIg = items.some(it => it.id.startsWith('ig:'));
+    const debt = items.find(it => it.id === 'debt_gdp');
+    const army = items.find(it => it.id === 'army');
+    const ordered = wsApplyOrderKeys(['a', 'b', 'c'], ['c', 'missing', 'a']);
+    const slug = wsSlug('Exposure to Crises!', 'card-1');
+    return { count: items.length, hasNan, hasIg, debt: debt && debt.text, army: army && army.text, ordered, slug, unchanged: snapBefore === snapAfter };
+  })()`);
+  assert(r.unchanged, 'wsWatchCatalog must not mutate game state');
+  assert(r.count >= 14 && r.hasIg, 'watch catalog includes economy, society and interest groups: ' + JSON.stringify(r));
+  assert(!r.hasNan, 'watch catalog must never produce NaN or undefined values: ' + JSON.stringify(r));
+  assert(/^\d+%$/.test(r.debt), 'debt/GDP formatted as clean percentage: ' + r.debt);
+  assert(r.ordered.join(',') === 'c,a,b', 'card order preserves known keys and appends new ones: ' + r.ordered);
+  assert(r.slug === 'exposure-to-crises', 'card slug normalizes headings: ' + r.slug);
+});
+
 test('bad harvests: a ruined crop cuts the region\'s farm output and the peasants\' own grain, for a season, for every nation', () => {
   const r = run(`(() => {
     const g = createGame('harvest1', { size: 'small', countries: 8 }); setPlayer(g, 0);
