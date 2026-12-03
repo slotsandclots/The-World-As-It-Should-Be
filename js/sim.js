@@ -383,8 +383,9 @@ function tickCountry(game, c) {
     ['Unintegrated conquests', (c.nonCoreShare || 0) * 18], ['Separatism', c.separatistPressure || 0], ['Special economic zones', (c.sezCount || 0) * 1.5], ['Minority grievances', (c._grievance || 0) * 30], ['Slums', (c.slumShare || 0) * 40], ['Laws', LF.unrest], ['Temporary effects', M.unrest || 0],
   ];
   let unrestT = sumParts(unParts);
-  const repress = clamp(p.police / 5 * g.repression * 0.5, 0, 0.75);
-  if (repress > 0) unParts.push([`Repression (−${Math.round(repress * 100)}%)`, -unrestT * repress]);
+  // The interior minister decides how far the police budget goes (cabinetFx, characters.js).
+  const repress = clamp(p.police / 5 * g.repression * 0.5 * Math.max(0, 1 + CF.order), 0, 0.75);
+  if (repress > 0) unParts.push([`Repression (−${Math.round(repress * 100)}%${CF.order ? `, interior minister ${CF.order > 0 ? '+' : '−'}${Math.round(Math.abs(CF.order) * 100)}%` : ''})`, -unrestT * repress]);
   unrestT *= 1 - repress;
   c.unrest += (clamp(unrestT, 0, 100) - c.unrest) * 0.12;
   // Where it comes from: the same parts spread over the provinces by where their causes lie (balance.js).
