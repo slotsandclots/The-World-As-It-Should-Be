@@ -151,18 +151,30 @@ function resolveCoalitionChoice(game, item, choice) {
 
 // Keeping partners on side costs what it costs (stage 5): meeting a demand costs the policy itself;
 // concessions are money for their regions and their people (pork), not political capital.
-const COALITION_ACTIONS = {
-  meet: { name: 'Meet their demand' },
-  concede: { name: 'Make concessions', money: 0.001 },
-};
+const COALITION_ACTIONS = registerActionTable('coalition', {
+  meet: {
+    name: 'Meet demand',
+    desc: 'Set the policy they ask for: that is the cost.',
+    targetKey: pt => pt && pt.id,
+    check: (game, c, pt) => (!pt ? 'They are not in the coalition.' : demandMet(c, pt.demand) ? 'Their demand is already met.' : null),
+    run(game, c, pt) { c.policy[pt.demand.key] = pt.demand.value; clampPolicy(c.policy); pt.satisfaction = clamp(pt.satisfaction + 10, 0, 100); return `${coalitionDemandText(pt.demand)}: done.`; },
+  },
+  concede: {
+    name: 'Concessions', money: 0.001,
+    desc: 'Money for their regions and their people: 0.1% of GDP.',
+    targetKey: pt => pt && pt.id,
+    check: (game, c, pt) => (!pt ? 'They are not in the coalition.' : null),
+    run(game, c, pt) { pt.favor = (pt.favor || 0) + 20; return 'Our partners are mollified, for now.'; },
+  },
+});
+
+function coalitionActionList(game, c, pt) {
+  return listActions(game, c, COALITION_ACTIONS, pt, { scope: 'coalition' });
+}
 
 function coalitionAction(game, pid, action) {
   const c = game.countries[game.player], C = c.coalition;
   const pt = C && C.partners.find(p => p.id === pid);
   if (!pt) return { ok: false, msg: 'They are not in the coalition.' };
-  const A = COALITION_ACTIONS[action];
-  if (A.money) c.treasury -= A.money * (c.gdpNom || c.gdp);
-  if (action === 'meet') { c.policy[pt.demand.key] = pt.demand.value; clampPolicy(c.policy); pt.satisfaction = clamp(pt.satisfaction + 10, 0, 100); return { ok: true, msg: `${coalitionDemandText(pt.demand)}: done.` }; }
-  pt.favor = (pt.favor || 0) + 20;
-  return { ok: true, msg: 'Our partners are mollified, for now.' };
+  return performAction(game, c, COALITION_ACTIONS, action, pt, { scope: 'coalition' });
 }

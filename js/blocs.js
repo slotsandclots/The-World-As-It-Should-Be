@@ -204,60 +204,103 @@ function tickBlocs(game) {
 
 // ------------------------------------------------------------------ player actions
 
+const BLOC_ACTIONS = registerActionTable('bloc', {
+  found: {
+    name: 'Found',
+    pc: (c, t) => (t && BLOC_TYPES[t.type] ? BLOC_TYPES[t.type].foundPc : 0),
+    desc: 'Found a new bloc with a willing partner.',
+    targetKey: t => t && t.type,
+    check: (game, c, t) => {
+      if (!t || !BLOC_TYPES[t.type]) return 'Unknown bloc type.';
+      const r = canJoin(game, c, t.type);
+      if (r) return r;
+      if (t.invitee != null) {
+        const o = game.countries[t.invitee];
+        if (!o || !o.alive) return 'Choose a founding partner.';
+        const rt = canJoin(game, o, t.type);
+        if (rt) return `${o.name}: ${rt.toLowerCase()}`;
+      }
+      return null;
+    },
+    run(game, c, t) {
+      const T = BLOC_TYPES[t.type], o = game.countries[t.invitee];
+      const b = proposeBloc(game, c.id, o.id, t.type);
+      if (!b) return { ok: false, msg: `${o.name} declines to found a ${T.name.toLowerCase()} with us.` };
+      return `The ${b.name} is founded with ${o.name}.`;
+    },
+  },
+  invite: {
+    name: 'Invite', pc: 10,
+    desc: 'Members vote; then they decide.',
+    targetKey: t => t && (t.bloc ? t.bloc.id : t.blocId),
+    check: (game, c, t) => {
+      const b = t && t.bloc;
+      if (!b || b.leader !== c.id) return 'Only the leader can invite.';
+      if (t.target) {
+        const r = canJoin(game, t.target, b.type);
+        if (r) return `${t.target.name}: ${r.toLowerCase()}`;
+      }
+      return null;
+    },
+    run(game, c, t) {
+      const b = t.bloc, o = t.target;
+      if (!memberVote(game, b, o.id).passed) return { ok: false, msg: `The other members vote against admitting ${o.name}.` };
+      if (!game.rng.chance(inviteChance(game, b, o.id))) return { ok: false, msg: `${o.name} declines our invitation.` };
+      joinBloc(game, b, o.id);
+      return `${o.name} joins the ${b.name}.`;
+    },
+  },
+  apply: {
+    name: 'Apply', pc: 15,
+    desc: 'Members vote on our application.',
+    targetKey: b => b && b.id,
+    check: (game, c, b) => (!b ? 'No such bloc.' : canJoin(game, c, b.type)),
+    run(game, c, b) {
+      const v = memberVote(game, b, c.id);
+      if (!v.passed) return { ok: false, msg: `Our application is rejected: ${v.yes} of ${v.total} members in favor.` };
+      joinBloc(game, b, c.id);
+      return `We join the ${b.name} (${v.yes} of ${v.total} members in favor).`;
+    },
+  },
+  leave: {
+    name: 'Leave',
+    desc: 'Withdraw from the bloc.',
+    targetKey: b => b && b.id,
+    check: (game, c, b) => (!b || !b.members.includes(c.id) ? 'Not a member.' : null),
+    run(game, c, b) { leaveBloc(game, b, c.id); return `We leave the ${b.name}.`; },
+  },
+  expel: {
+    name: 'Expel', pc: 10,
+    desc: 'Expel a member from the bloc.',
+    targetKey: t => t && (t.bloc ? `${t.bloc.id}:${t.targetId}` : t.targetId),
+    check: (game, c, t) => (!t || !t.bloc || t.bloc.leader !== c.id ? 'Only the leader can expel members.' : null),
+    run(game, c, t) { leaveBloc(game, t.bloc, t.targetId, 'expelled'); return `${game.countries[t.targetId].name} is expelled.`; },
+  },
+});
+
+function blocActionCheck(game, c, id, target) {
+  return checkAction(game, c, BLOC_ACTIONS[id], target, { scope: 'bloc' });
+}
+
 function playerFoundBloc(game, type, invitee) {
-  const c = game.countries[game.player], T = BLOC_TYPES[type];
-  const r = canJoin(game, c, type);
-  if (r) return { ok: false, msg: r };
-  const t = game.countries[invitee];
-  if (!t || !t.alive) return { ok: false, msg: 'Choose a founding partner.' };
-  const rt = canJoin(game, t, type);
-  if (rt) return { ok: false, msg: `${t.name}: ${rt.toLowerCase()}` };
-  if (c.pc < T.foundPc) return { ok: false, msg: `Needs ${T.foundPc} political capital.` };
-  c.pc -= T.foundPc;
-  const b = proposeBloc(game, c.id, t.id, type);
-  if (!b) return { ok: false, msg: `${t.name} declines to found a ${T.name.toLowerCase()} with us.` };
-  return { ok: true, msg: `The ${b.name} is founded with ${t.name}.` };
+  return performAction(game, game.countries[game.player], BLOC_ACTIONS, 'found', { type, invitee }, { scope: 'bloc' });
 }
 
 function playerInvite(game, blocId, targetId) {
-  const c = game.countries[game.player], b = blocById(game, blocId), t = game.countries[targetId];
-  if (!b || b.leader !== c.id) return { ok: false, msg: 'Only the leader can invite.' };
-  const r = canJoin(game, t, b.type);
-  if (r) return { ok: false, msg: `${t.name}: ${r.toLowerCase()}` };
-  if (c.pc < 10) return { ok: false, msg: 'Needs 10 political capital.' };
-  c.pc -= 10;
-  if (!memberVote(game, b, t.id).passed) return { ok: false, msg: `The other members vote against admitting ${t.name}.` };
-  if (!game.rng.chance(inviteChance(game, b, t.id))) return { ok: false, msg: `${t.name} declines our invitation.` };
-  joinBloc(game, b, t.id);
-  return { ok: true, msg: `${t.name} joins the ${b.name}.` };
+  const b = blocById(game, blocId), target = game.countries[targetId];
+  return performAction(game, game.countries[game.player], BLOC_ACTIONS, 'invite', { bloc: b, blocId, target }, { scope: 'bloc' });
 }
 
 function playerApply(game, blocId) {
-  const c = game.countries[game.player], b = blocById(game, blocId);
-  const r = canJoin(game, c, b.type);
-  if (r) return { ok: false, msg: r };
-  if (c.pc < 15) return { ok: false, msg: 'Needs 15 political capital.' };
-  c.pc -= 15;
-  const v = memberVote(game, b, c.id);
-  if (!v.passed) return { ok: false, msg: `Our application is rejected: ${v.yes} of ${v.total} members in favor.` };
-  joinBloc(game, b, c.id);
-  return { ok: true, msg: `We join the ${b.name} (${v.yes} of ${v.total} members in favor).` };
+  return performAction(game, game.countries[game.player], BLOC_ACTIONS, 'apply', blocById(game, blocId), { scope: 'bloc' });
 }
 
 function playerLeave(game, blocId) {
-  const b = blocById(game, blocId);
-  if (!b || !b.members.includes(game.player)) return { ok: false, msg: 'Not a member.' };
-  leaveBloc(game, b, game.player);
-  return { ok: true, msg: `We leave the ${b.name}.` };
+  return performAction(game, game.countries[game.player], BLOC_ACTIONS, 'leave', blocById(game, blocId), { scope: 'bloc' });
 }
 
 function playerExpel(game, blocId, targetId) {
-  const c = game.countries[game.player], b = blocById(game, blocId);
-  if (!b || b.leader !== c.id) return { ok: false, msg: 'Only the leader can expel members.' };
-  if (c.pc < 10) return { ok: false, msg: 'Needs 10 political capital.' };
-  c.pc -= 10;
-  leaveBloc(game, b, targetId, 'expelled');
-  return { ok: true, msg: `${game.countries[targetId].name} is expelled.` };
+  return performAction(game, game.countries[game.player], BLOC_ACTIONS, 'expel', { bloc: blocById(game, blocId), targetId }, { scope: 'bloc' });
 }
 
 function setBlocTariff(game, blocId, value) {

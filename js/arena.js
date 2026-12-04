@@ -241,24 +241,42 @@ function pressSwing(c, cur, nxt) {
 
 // Press actions cost what they cost (stage 5): courting a baron takes dinners, access and
 // exclusives (money, and once a year per paper); censoring costs freedom and the intelligentsia.
-const PRESS_ACTIONS = {
-  court: { name: 'Court', money: 0.0005, wait: 12, desc: 'Dinners, access and exclusives (0.05% of GDP): the paper warms to us. Once a year per paper.' },
-  buy: { name: 'Buy out', money: 0.02, desc: 'Friends of the government buy the paper (2% of GDP). Readers notice: reach falls.' },
-  censor: { name: 'Censor', desc: 'Needs a licensed press. Halves the paper\'s reach; freedom −4, intelligentsia −6.' },
-};
-function pressWait(game, b, action) { const A = PRESS_ACTIONS[action], last = b.acted && b.acted[action]; return A && A.wait && last != null ? Math.max(0, last + A.wait - game.month) : 0; }
+const PRESS_ACTIONS = registerActionTable('press', {
+  court: {
+    name: 'Court', money: 0.0005, wait: 12,
+    desc: 'Dinners, access and exclusives (0.05% of GDP): the paper warms to us. Once a year per paper.',
+    targetKey: b => b && (b.ch ? b.ch.id : b.paper),
+    legacyLast: (b, id) => b && b.acted && b.acted[id],
+    check: () => null,
+    run(game, c, b) { b.attitude = clamp(b.attitude + 0.3, -1, 1); return `${b.ch.name}'s ${b.paper} softens its tone.`; },
+  },
+  buy: {
+    name: 'Buy out', money: 0.02,
+    desc: 'Friends of the government buy the paper (2% of GDP). Readers notice: reach falls.',
+    targetKey: b => b && (b.ch ? b.ch.id : b.paper),
+    check: () => null,
+    run(game, c, b) { b.attitude = 0.8; b.reach *= 0.85; adjust(c, { freedom: -2 }); return `${b.paper} changes hands. Its new editors are very understanding.`; },
+  },
+  censor: {
+    name: 'Censor',
+    desc: 'Needs a licensed press. Halves the paper\'s reach; freedom −4, intelligentsia −6.',
+    targetKey: b => b && (b.ch ? b.ch.id : b.paper),
+    check: (game, c) => (c.laws.press !== 'licensed' ? 'Censorship needs a licensed press law.' : null),
+    run(game, c, b) { b.reach *= 0.5; adjust(c, { freedom: -4, intelligentsia: -6 }); b.attitude = clamp(b.attitude - 0.3, -1, 1); return `${b.paper} loses its license for three months.`; },
+  },
+});
+function pressWait(game, b, action, c) {
+  return actionWait(game, c || (game && game.countries[game.player]), PRESS_ACTIONS[action], b, { scope: 'press' });
+}
+
+function pressActionList(game, c, b) {
+  return listActions(game, c, PRESS_ACTIONS, b, { scope: 'press' });
+}
 
 function pressAction(game, i, action) {
-  const c = game.countries[game.player], b = (c.barons || [])[i], A = PRESS_ACTIONS[action];
-  if (!b || !A) return { ok: false, msg: 'No such paper.' };
-  if (action === 'censor' && c.laws.press !== 'licensed') return { ok: false, msg: 'Censorship needs a licensed press law.' };
-  const wait = pressWait(game, b, action);
-  if (wait > 0) return { ok: false, msg: `${b.paper} was courted less than a year ago: ${Math.ceil(wait)} more month(s).` };
-  if (A.wait) { b.acted = b.acted || {}; b.acted[action] = game.month; }
-  if (action === 'court') { c.treasury -= A.money * (c.gdpNom || c.gdp); b.attitude = clamp(b.attitude + 0.3, -1, 1); return { ok: true, msg: `${b.ch.name}'s ${b.paper} softens its tone.` }; }
-  if (action === 'buy') { c.treasury -= A.money * (c.gdpNom || c.gdp); b.attitude = 0.8; b.reach *= 0.85; adjust(c, { freedom: -2 }); return { ok: true, msg: `${b.paper} changes hands. Its new editors are very understanding.` }; }
-  b.reach *= 0.5; adjust(c, { freedom: -4, intelligentsia: -6 }); b.attitude = clamp(b.attitude - 0.3, -1, 1);
-  return { ok: true, msg: `${b.paper} loses its license for three months.` };
+  const c = game.countries[game.player], b = (c.barons || [])[i];
+  if (!b || !PRESS_ACTIONS[action]) return { ok: false, msg: 'No such paper.' };
+  return performAction(game, c, PRESS_ACTIONS, action, b, { scope: 'press' });
 }
 
 function tickArena(game, c) {

@@ -237,9 +237,9 @@ function finishNation(game, N, patron) {
 
 // ------------------------------------------------------------------ diplomacy
 
-const EMPIRE_ACTIONS = [
+const EMPIRE_ACTIONS = registerActionTable('empire', [
   {
-    id: 'offerProtection', name: 'Offer Protection', pc: 15,
+    id: 'offerProtection', name: 'Offer Protection', pc: 15, targetKey: t => t && t.id,
     desc: 'Make them our protectorate: we defend them, they look to us. Needs to be much weaker than us, and on decent terms.',
     check: (game, c, t) => {
       if (t.overlord != null || c.overlord != null || subjectsOf(game, t.id).length || atWarWith(game, c.id, t.id)) return 'hidden';
@@ -255,7 +255,7 @@ const EMPIRE_ACTIONS = [
     },
   },
   {
-    id: 'demandVassalage', name: 'Demand Vassalage', pc: 30,
+    id: 'demandVassalage', name: 'Demand Vassalage', pc: 30, targetKey: t => t && t.id,
     desc: 'An ultimatum: submit or face us. Only works on far weaker nations; refusal costs relations and some infamy.',
     check: (game, c, t) => {
       if (t.overlord != null || c.overlord != null || subjectsOf(game, t.id).length || atWarWith(game, c.id, t.id)) return 'hidden';
@@ -272,22 +272,22 @@ const EMPIRE_ACTIONS = [
     },
   },
   {
-    id: 'tighten', name: 'Tighten Control', pc: 15, desc: 'Move them one step down: protectorate → vassal → puppet → colony. More tribute, more resentment.',
+    id: 'tighten', name: 'Tighten Control', pc: 15, targetKey: t => t && t.id, desc: 'Move them one step down: protectorate → vassal → puppet → colony. More tribute, more resentment.',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : t.subjectType === 'colony' ? 'Already a colony.' : null),
     run(game, c, t) { t.subjectType = SUBJECT_KEYS[SUBJECT_TYPES[t.subjectType].order + 1]; t.liberty = clamp(t.liberty + 15, 0, 100); return `${t.name} is now our ${SUBJECT_TYPES[t.subjectType].name.toLowerCase()}.`; },
   },
   {
-    id: 'loosen', name: 'Grant Autonomy', pc: 5, desc: 'Move them one step up: colony → puppet → vassal → protectorate. Less tribute, less resentment.',
+    id: 'loosen', name: 'Grant Autonomy', pc: 5, targetKey: t => t && t.id, desc: 'Move them one step up: colony → puppet → vassal → protectorate. Less tribute, less resentment.',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : t.subjectType === 'protectorate' ? 'Already a protectorate.' : null),
     run(game, c, t) { t.subjectType = SUBJECT_KEYS[SUBJECT_TYPES[t.subjectType].order - 1]; t.liberty = clamp(t.liberty - 15, 0, 100); return `${t.name} is now our ${SUBJECT_TYPES[t.subjectType].name.toLowerCase()}.`; },
   },
   {
-    id: 'investSubject', name: 'Invest in Them', pc: 5, money: 0.004, desc: 'Development aid: their treasury grows, their desire for independence falls.',
+    id: 'investSubject', name: 'Invest in Them', pc: 5, money: 0.004, targetKey: t => t && t.id, desc: 'Development aid: their treasury grows, their desire for independence falls.',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : null),
     run(game, c, t) { t.treasury += (c.gdpNom || c.gdp) * 0.004; t.libertyMod = (t.libertyMod || 0) - 15; addRel(game, c.id, t.id, 8); return `Roads, schools and favors flow to ${t.name}.`; },
   },
   {
-    id: 'integrate', name: 'Integrate', pc: 40, desc: `Peacefully absorb them over ${INTEGRATION_TIME} months. Needs five years as our subject and liberty desire below 50; fails if it rises above 75.`,
+    id: 'integrate', name: 'Integrate', pc: 40, targetKey: t => t && t.id, desc: `Peacefully absorb them over ${INTEGRATION_TIME} months. Needs five years as our subject and liberty desire below 50; fails if it rises above 75.`,
     check: (game, c, t) => {
       if (t.overlord !== c.id) return 'hidden';
       if (t.integration) return `Integration in progress: ${INTEGRATION_TIME - (game.month - t.integration.start)} months left.`;
@@ -298,17 +298,17 @@ const EMPIRE_ACTIONS = [
     run(game, c, t) { t.integration = { start: game.month }; return `Integration of ${t.name} begins. It will take ${INTEGRATION_TIME} months.`; },
   },
   {
-    id: 'annexSubject', name: 'Annex Outright', pc: 60, desc: 'Absorb them now, by force of decree. Their land is occupied and restless, and the world takes note (+15 infamy).',
+    id: 'annexSubject', name: 'Annex Outright', pc: 60, targetKey: t => t && t.id, desc: 'Absorb them now, by force of decree. Their land is occupied and restless, and the world takes note (+15 infamy).',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : null),
     run(game, c, t) { absorbSubject(game, t.id, false); return `${t.name} is annexed.`; },
   },
   {
-    id: 'releaseSubject', name: 'Grant Independence', pc: 0, desc: 'Set them free. They will remember it kindly.',
+    id: 'releaseSubject', name: 'Grant Independence', pc: 0, targetKey: t => t && t.id, desc: 'Set them free. They will remember it kindly.',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : null),
     run(game, c, t) { freeSubject(game, t.id, 'released'); addRel(game, c.id, t.id, 30); return `${t.name} is free.`; },
   },
   {
-    id: 'declareIndependence', name: 'Declare Independence', pc: 20, desc: 'Break free of our overlord by force. Nations that hate them may come to our aid.',
+    id: 'declareIndependence', name: 'Declare Independence', pc: 20, targetKey: t => t && t.id, desc: 'Break free of our overlord by force. Nations that hate them may come to our aid.',
     check: (game, c, t) => (c.overlord !== t.id ? 'hidden' : isAtWar(game, c.id) ? 'Not while we are already at war.' : null),
     run(game, c, t) {
       const supporters = game.countries.filter(x => x.alive && x.id !== c.id && x.id !== t.id && x.overlord == null && relation(game, x.id, t.id) < -40);
@@ -316,7 +316,7 @@ const EMPIRE_ACTIONS = [
       return `We declare our independence from the ${formalName(t)}!`;
     },
   },
-];
+]);
 
 // AI: strong nations take threatened weak neighbors under their wing.
 function aiEmpire(game) {
@@ -333,14 +333,9 @@ function aiEmpire(game) {
 }
 
 function empireActionList(game, c, t) {
-  return EMPIRE_ACTIONS.map(a => { const r = a.check(game, c, t); return r === 'hidden' ? null : { a, reason: r || costOk(c, a) }; }).filter(Boolean);
+  return listActions(game, c, EMPIRE_ACTIONS, t, { scope: 'empire', targetKey: t && t.id });
 }
 
 function performEmpire(game, id, targetId) {
-  const c = game.countries[game.player], t = game.countries[targetId];
-  const a = EMPIRE_ACTIONS.find(x => x.id === id);
-  const reason = a.check(game, c, t) || costOk(c, a);
-  if (reason) return { ok: false, msg: reason };
-  payCost(c, a);
-  return { ok: true, msg: a.run(game, c, t) };
+  return performAction(game, game.countries[game.player], EMPIRE_ACTIONS, id, game.countries[targetId], { scope: 'empire', targetKey: targetId });
 }
