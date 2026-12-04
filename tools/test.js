@@ -2982,19 +2982,20 @@ test('negotiatePeace and performDiplo respect peace refusal cooldown without cha
     tick(g);
     const c = g.countries[0], nb = getNeighbors(g, 0)[0] != null ? getNeighbors(g, 0)[0] : 1;
     const war = declareWar(g, 0, nb);
-    c.pc = 50;
+    c.pc = 50; c.legitimacy = 60; c.warExhaustion = 10;
     war.lastPlayerOffer = g.month - 2;
     const r1 = negotiatePeace(g, war.id, {});
     const pcAfterModal = c.pc;
     const r2 = performDiplo(g, 'peace', nb);
     const pcAfterDiplo = c.pc;
     war.lastPlayerOffer = g.month - 7;
+    g.rng.chance = () => false;
     const r3 = negotiatePeace(g, war.id, { provinces: 3, reparations: true, subjugate: true });
-    return { ok1: r1.ok, pcAfterModal, ok2: r2.ok, pcAfterDiplo, pcAfterValid: c.pc, msg1: r1.msg };
+    return { ok1: r1.ok, pcAfterModal, ok2: r2.ok, pcAfterDiplo, pcAfterValid: c.pc, ok3: r3.ok, leg: c.legitimacy, ex: c.warExhaustion, waitAfter: peaceOfferWait(g, war) };
   })()`);
   assert(!r.ok1 && r.pcAfterModal === 50, 'negotiatePeace does not charge PC while on cooldown: ' + JSON.stringify(r));
   assert(!r.ok2 && r.pcAfterDiplo === 50, 'performDiplo peace does not charge PC while on cooldown: ' + JSON.stringify(r));
-  assert(r.pcAfterValid === 40, 'negotiatePeace charges 10 PC once cooldown expires: ' + r.pcAfterValid);
+  assert(!r.ok3 && r.pcAfterValid === 50 && r.leg === 58 && r.ex === 12 && r.waitAfter > 0, 'refused peace offer costs no PC, lowers standing, adds war exhaustion and sets cooldown: ' + JSON.stringify(r));
 });
 
 test('setResearch removes queued tech from R.queue and recordHistory keeps monthly tradeBalance', () => {
@@ -3732,6 +3733,44 @@ test('one action system: all tables share definition, checks, country-stored coo
   assert(r.savedWait === 12, 'country-stored cooldown survives save/load: ' + r.savedWait);
   assert(r.legacyWait === 12, 'legacy ch.acted cooldown fallback works: ' + r.legacyWait);
   assert(r.wBefore === 2.5 && r.p1 && r.wAfter === 0 && r.storedUntil, 'dynamic wait and aiActionWeight work: ' + JSON.stringify(r));
+});
+
+test('retiring political capital (step 1): diplomacy and war cost real resources and mandate-scaled cooldowns', () => {
+  const r = run(`(() => {
+    const g = createGame('retire-s1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    c.pc = 0; c.treasury = (c.gdpNom || c.gdp) * 0.5;
+    const diploNoPc = DIPLO_ACTIONS.filter(a => a.id !== 'unify').every(a => !a.pc);
+    const others = g.countries.filter(x => x.alive && x.id !== c.id && !atWarWith(g, c.id, x.id));
+    const a = others[0], b = others[1];
+    // Improve relations: works at 0 PC, costs money, per-partner cooldown isolates targets.
+    const t0 = c.treasury;
+    const imp1 = performDiplo(g, 'improve', a.id);
+    const impCost = t0 - c.treasury;
+    const impAgain = performDiplo(g, 'improve', a.id);
+    const impOther = performDiplo(g, 'improve', b.id);
+    // Denounce: works at 0 PC, burns relations, per-partner cooldown.
+    const den1 = performDiplo(g, 'denounce', a.id);
+    const denAgain = performDiplo(g, 'denounce', a.id);
+    // Mandate scales cooldown length: strong mandate < weak mandate.
+    c.mandateWin = g.month; c.legitimacy = 90; c.monthsInRegime = 6;
+    const strongW = mandateWait(g, c, 12);
+    c.mandateWin = -999; c.legitimacy = 20; c.monthsInRegime = 120;
+    const weakW = mandateWait(g, c, 12);
+    // Post-war cooldown blocks immediate new war of aggression after a war ends.
+    const nbs = getNeighbors(g, c.id).filter(id => g.countries[id].alive && !c.allies.includes(id));
+    const w = declareWar(g, c.id, nbs[0]);
+    endWar(g, w, 'peace');
+    const warCooldown = actionWait(g, c, actionEntry(DIPLO_ACTIONS, 'war'), null, { scope: 'diplo' });
+    const blockedWar = nbs[1] != null ? performDiplo(g, 'war', nbs[1]).ok : null;
+    return { diploNoPc, pc: c.pc, imp1: imp1.ok, impCost, impAgain: impAgain.ok, impOther: impOther.ok, den1: den1.ok, denAgain: denAgain.ok, strongW, weakW, warCooldown, blockedWar };
+  })()`);
+  assert(r.diploNoPc && r.pc === 0, 'all diplomacy and war actions in sim.js cost 0 PC: ' + JSON.stringify(r));
+  assert(r.imp1 && r.impCost > 0 && !r.impAgain && r.impOther, 'improve relations costs money and enforces per-partner cooldown: ' + JSON.stringify(r));
+  assert(r.den1 && !r.denAgain, 'denounce works at 0 PC and enforces per-partner cooldown: ' + JSON.stringify(r));
+  assert(r.strongW < r.weakW, 'mandate scales action cooldowns: strong=' + r.strongW + ' weak=' + r.weakW);
+  assert(r.warCooldown > 0 && (r.blockedWar === null || !r.blockedWar), 'ending a war applies a post-war cooldown: ' + JSON.stringify(r));
 });
 
 let failed = 0;

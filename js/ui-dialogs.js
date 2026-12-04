@@ -194,12 +194,12 @@ Object.assign(UI, {
       <label class="small"><input type="checkbox" id="pt-rep"> Reparations: 3% of their GDP a year for five years</label><br>
       ${canRegime ? `<label class="small"><input type="checkbox" id="pt-reg"> Impose our system: make them a ${GOVS[c.gov].name}</label><br>` : ''}
       ${enemy.overlord == null && c.overlord == null ? `<label class="small"><input type="checkbox" id="pt-sub"> Make them our vassal (our puppet, if we also impose our system)</label>` : ''}
-      <p style="margin-top:12px">Chance they accept: <b id="pt-chance"></b></p><p class="small muted">Sending an offer costs ${PEACE_OFFER_PC} PC. If they refuse, they won't hear new terms for six months. Infamy: +${INFAMY.peaceProvince} per province, +${INFAMY.reparations} for reparations, +${INFAMY.regime} for imposing our system (current: ${Math.round(c.infamy || 0)}).</p>`;
+      <p style="margin-top:12px">Chance they accept: <b id="pt-chance"></b></p><p class="small muted">Costs no political capital. If they refuse, we lose standing (legitimacy −2, war exhaustion +2) and they won't hear new terms for ${mandateWait(g, c, 6)} months. Infamy: +${INFAMY.peaceProvince} per province, +${INFAMY.reparations} for reparations, +${INFAMY.regime} for imposing our system (current: ${Math.round(c.infamy || 0)}).</p>`;
     const terms = () => ({ provinces: +$('#pt-prov').value, reparations: $('#pt-rep').checked, regime: !!($('#pt-reg') && $('#pt-reg').checked), subjugate: !!($('#pt-sub') && $('#pt-sub').checked) });
     this.openModal({
       title: `Negotiate Peace with ${esc(enemy.name)}`, body, dismiss: true, row: true,
       buttons: [{ label: 'Cancel' }, {
-        label: 'Send offer', cls: 'primary', disabled: c.pc < PEACE_OFFER_PC || wait > 0,
+        label: 'Send offer', cls: 'primary', disabled: wait > 0,
         title: wait > 0 ? `They rejected our last offer and won't hear new terms for ${wait} more month${wait > 1 ? 's' : ''}.` : '',
         fn: () => {
           const r = negotiatePeace(g, warId, terms());
@@ -608,7 +608,7 @@ Object.assign(UI, {
       row: true,
       buttons: [
         { label: 'Cancel' },
-        { label: 'Declare war (20 PC)', cls: 'danger', fn: () => { const r = performDiplo(g, 'war', targetId); this.toast(r.msg, r.ok ? 'bad' : 'bad'); } },
+        { label: 'Declare war', cls: 'danger', fn: () => { const r = performDiplo(g, 'war', targetId); this.toast(r.msg, r.ok ? 'bad' : 'bad'); } },
       ],
     });
   },
