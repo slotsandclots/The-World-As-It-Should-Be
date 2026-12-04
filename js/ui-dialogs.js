@@ -470,7 +470,7 @@ Object.assign(UI, {
       ? o.groups.map(x => `<span class="${x.delta > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: clout ${pct(x.clout)}; loyalty ${r(x.now)} → ${r(x.after)}">${x.icon} ${esc(x.name)} ${x.delta > 0 ? '▲' : '▼'}${Math.abs(x.delta).toFixed(0)}</span>`).join(' · ')
       : '<span class="muted">No interest group reacts at once. The slump reaches them later, through lost jobs and wages.</span>';
     const line = o => {
-      const cost = o.cost > 0 ? `costs the treasury <b>${moneyText(o.cost)}</b> (${pct(o.costShare)} of GDP)` : 'costs the treasury nothing';
+      const cost = o.cost > 0 ? `costs the treasury <b>${fmtMoney(o.cost)}</b> (${pct(o.costShare)} of GDP)` : 'costs the treasury nothing';
       const owners = o.ownersLose ? ` Capitalists and landowners lose ${pct(RESCUE.OWNER_LOSS)} of their savings with the banks they own.` : '';
       const law = o.key === 'nationalize' ? ' The banking law becomes <b>State banks</b>: the state directs lending from now on.' : '';
       return `<div class="lbl">${esc(o.name)}</div><div class="small">It ${cost}; lending stays frozen for <b>${o.months} month${o.months === 1 ? '' : 's'}</b>.${owners}${law}</div><div class="small">${groups(o)} <span class="muted">· support ${sgn(o.support)}</span></div>`;

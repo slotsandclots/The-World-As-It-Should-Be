@@ -828,7 +828,7 @@ function backCivilWar(game, backer, target, silent) {
     if (target.id === game.player) toastPlayer(game, `${backer.name} sends us arms and funds for the ${war.name}!`, 'good');
     else if (other && other.id === game.player) toastPlayer(game, `${backer.name} is arming ${target.name} against us!`, 'bad');
   }
-  const amt = typeof moneyText === 'function' ? moneyText(money) : '$' + money.toFixed(2) + 'B';
+  const amt = typeof fmtMoney === 'function' ? fmtMoney(money) : '$' + money.toFixed(2) + 'B';
   return { ok: true, msg: `We send arms and funds (${amt}) to the ${formalName(target)}.` };
 }
 

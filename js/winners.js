@@ -279,3 +279,53 @@ function classIncomeWinners(game, c, from, to) {
   }
   return rows.sort((a, b) => a.share - b.share);
 }
+
+// Who gains, who loses from a change of tariff, at once (ROADMAP: Political economy, step 1 (b)): the
+// second half of the slider's effect, from the economy's own numbers. Read-only.
+// - Consumers: each class pays the tariff change on the imported part of what it buys (its consumption of
+//   each good, economy.js, times the share of the good that comes from abroad), as a share of its take-home
+//   income.
+// - Home producers: on the part of the market that imports set, home sellers can charge the tariff too;
+//   their shelter is the home production of each good times its import share times the change.
+// It assumes the whole tariff reaches the price and ignores tariff-free trade inside a bloc and what
+// buyers then do (buy less, switch): a first-round estimate, as the card says.
+function tariffWinners(game, c, from, to) {
+  const E = c && c.econ;
+  if (!E || !E.vec || !E.imports || !from || !to) return null;
+  const dT = (to.tariff || 0) - (from.tariff || 0);
+  if (Math.abs(dT) < 1e-9 || effectiveTariff(game, c) !== c.policy.tariff) return null;
+  const PC = E.prices, F = E.fulfill, m = {};
+  for (const g of GOOD_KEYS) m[g] = E.D[g] > 0 ? clamp((E.imports[g] || 0) / E.D[g], 0, 1) : 0;
+  const cost = {}, inc = {}, n = {};
+  const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury;
+  for (const p of provincesOf(game, c.id)) {
+    if (!p.pops || !p.plan) continue;
+    for (const t of POP_KEYS) {
+      const N = p.pops[t] || 0, plan = p.plan[t];
+      if (N < 1 || !plan) continue;
+      let v = 0;
+      for (const g of GOOD_KEYS) if (m[g] > 0) v += (plan.fb * vb[g] + plan.fe * ve[g] + plan.luxM * vl[g]) * (F[g] == null ? 1 : F[g]) * PC[g] * m[g];
+      cost[t] = (cost[t] || 0) + v * dT * N;
+      inc[t] = (inc[t] || 0) + Math.max(0, (p.inc && p.inc[t]) || 0) * N;
+      n[t] = (n[t] || 0) + N;
+    }
+  }
+  const consumers = [];
+  for (const t of POP_KEYS) {
+    if (!(inc[t] > 0)) continue;
+    const share = -cost[t] / inc[t];
+    if (Math.abs(share) < 0.00005) continue;
+    consumers.push({ key: t, name: POP_TYPES[t].name, share, people: n[t] });
+  }
+  consumers.sort((a, b) => a.share - b.share);
+  const goods = [];
+  let shelter = 0;
+  GOOD_KEYS.forEach((g, gi) => {
+    const v = (E.S[g] || 0) * PC[g] * m[g] * dT;
+    if (Math.abs(v) <= 0) return;
+    shelter += v; goods.push({ gi, v });
+  });
+  goods.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+  const paid = consumers.reduce((s, x) => s + cost[x.key], 0);
+  return { dT, consumers, goods: goods.slice(0, 3), shelter, paid };
+}

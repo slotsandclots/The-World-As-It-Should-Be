@@ -207,10 +207,12 @@ function tickPress(game, c) {
   const lit = c.econ.literacy || 0.3;
   if (c.barons.length < 3 && rng.chance(0.01 + lit * 0.02)) c.barons.push(makeBaron(game, c));
   const gov = rulingPartyObj(c) || GOVS[c.gov];
+  const chief = c.cabinet && typeof cabinetFx === 'function' ? cabinetFx(c).press : 0;
   for (const b of c.barons) {
     b.reach = clamp(b.reach + (lit * 0.45 - b.reach) * 0.01, 0.05, 0.6);
     // Papers warm to governments that share their views.
-    const target = clamp(0.6 - Math.hypot(b.slant.econ - gov.econ, b.slant.auth - gov.auth) * 0.8 + (c.approval - 50) / 200, -1, 1);
+    // The chief of staff courts the papers (cabinetFx, characters.js).
+    const target = clamp(0.6 - Math.hypot(b.slant.econ - gov.econ, b.slant.auth - gov.auth) * 0.8 + (c.approval - 50) / 200 + chief, -1, 1);
     b.attitude += (target - b.attitude) * 0.03;
     c.ideo.econ = clamp(c.ideo.econ + (b.slant.econ - c.ideo.econ) * 0.0015 * b.reach * k, -1, 1);
     c.ideo.auth = clamp(c.ideo.auth + (b.slant.auth - c.ideo.auth) * 0.0015 * b.reach * k, -1, 1);

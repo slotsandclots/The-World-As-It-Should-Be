@@ -145,20 +145,52 @@ const SCENE_SKIES = {
 };
 
 const EVENT_SCENES = {
+  // Core & character events
   strike: 'crowd', students: 'crowd', agitation: 'crowd', march: 'crowd',
-  scandal: 'press', ministerScandal: 'press', scandalBreaks: 'press', ministerResigns: 'parliament', opposition: 'parliament',
-  debate: 'parliament', manifesto: 'press', dialogue: 'parliament', press: 'press',
-  generals: 'army', plot: 'army', generalUltimatum: 'army', generalReturns: 'army', border: 'army', assassination: 'city',
+  scandal: 'press', ministerScandal: 'press', scandalBreaks: 'press', manifesto: 'press', press: 'press',
+  ministerResigns: 'parliament', opposition: 'parliament', debate: 'parliament', dialogue: 'parliament',
+  petition: 'parliament', termLimit: 'parliament', impeachment: 'parliament', exception: 'courtroom', enablingAct: 'parliament',
+  generals: 'army', plot: 'army', generalUltimatum: 'army', generalReturns: 'army', border: 'army', stabInBack: 'army',
+  assassination: 'city', spy: 'spy',
   boom: 'factory', inflation: 'bank', crash: 'bank', bankCrisis: 'bank', debtCrisis: 'bank', payCrisis: 'bank', currencyRun: 'bank',
   harvest: 'harvest', famine: 'harvest', drought: 'harvest', disaster: 'storm', revival: 'temple',
-  royalWedding: 'palace', heirTrouble: 'palace', summit: 'diplomacy', treaty: 'diplomacy', alliance: 'diplomacy', spy: 'city',
+  royalWedding: 'palace', heirTrouble: 'palace', succession: 'palace',
+  summit: 'diplomacy', treaty: 'diplomacy', alliance: 'diplomacy',
+  // Expanded events (events-more.js)
+  tenementFire: 'slums', choleraOutbreak: 'slums', ruralExodus: 'harvest', housingSpeculation: 'city', publicHospital: 'university',
+  mineDisaster: 'mine', wildcatStrike: 'crowd', resourceDiscovery: 'mine', concessionDispute: 'harbor',
+  breadShortage: 'crowd', steelTrust: 'factory', railwayMania: 'rail', viaductCollapse: 'rail',
+  bondRevolt: 'bank', goldDrain: 'bank', smugglingRing: 'harbor', dockCongestion: 'harbor', armsProfiteers: 'factory',
+  languageSchools: 'university', provocativeBook: 'press', immigrantQuarter: 'slums', worldFair: 'palace', brainDrain: 'university',
+  breakthrough: 'university', pressWar: 'press', radioBroadcast: 'press',
+  antiWarRally: 'crowd', warHero: 'war', veteransMarch: 'army', contrabandShip: 'harbor', diplomaticAsylum: 'spy',
+  courtBlocksDecree: 'courtroom', backbencherRevolt: 'parliament', quotaFalsified: 'factory', partyCongressSplit: 'parliament',
+  paramilitaryClash: 'army', hereticalSect: 'temple', nobleTaxPrivilege: 'palace',
+  whistleblower: 'press', droughtHarvest: 'harvest', borderSmugglersKin: 'diplomacy', factoryFireSafety: 'factory',
+  merchantFleetBoom: 'harbor', regionalFair: 'harvest', monumentProject: 'city', armsRaceProposal: 'army',
 };
 
-// An illustrated banner: a sky, distant hills and a silhouetted scene.
+// Painted oil-plate files under assets/events/<plate>.webp (with SVG fallback beneath).
+// Every key maps to an existing plate on disk so zero 404 errors can occur.
+const SCENE_PLATES = {
+  crowd: 'crowd', revolution: 'crowd', city: 'crowd',
+  parliament: 'parliament', election: 'parliament', courtroom: 'parliament', university: 'parliament',
+  army: 'army', war: 'army',
+  factory: 'factory', mine: 'factory', rail: 'factory',
+  bank: 'bank',
+  harvest: 'harvest',
+  storm: 'storm', slums: 'storm',
+  temple: 'temple',
+  palace: 'palace', diplomacy: 'palace', peace: 'palace',
+  harbor: 'harbor',
+  press: 'press', spy: 'press',
+};
+
+// An illustrated banner: painted plate (assets/events/*.webp) with procedural SVG underneath as instant fallback.
 function sceneSVG(kind, seed) {
   const rng = makeRng(String(seed || kind));
   const W = 720, H = 200;
-  const skyKey = { crowd: 'dusk', parliament: 'dawn', army: 'fire', factory: 'gold', city: 'night', storm: 'storm', temple: 'gold', palace: 'dusk', harbor: 'dawn', war: 'fire', election: 'dawn', peace: 'day', revolution: 'fire', bank: 'storm', harvest: 'gold', diplomacy: 'dawn', press: 'night' }[kind] || 'dusk';
+  const skyKey = { crowd: 'dusk', parliament: 'dawn', army: 'fire', factory: 'gold', city: 'night', storm: 'storm', temple: 'gold', palace: 'dusk', harbor: 'dawn', war: 'fire', election: 'dawn', peace: 'day', revolution: 'fire', bank: 'storm', harvest: 'gold', diplomacy: 'dawn', press: 'night', university: 'dawn', slums: 'storm', rail: 'gold', mine: 'dusk', courtroom: 'dawn', spy: 'night' }[kind] || 'dusk';
   const [s0, s1, s2] = SCENE_SKIES[skyKey];
   const id = 'sc' + Math.floor(rng() * 1e9);
   const ink = '#0d0f17';
@@ -350,13 +382,52 @@ function sceneSVG(kind, seed) {
       }
       break;
     }
+    case 'university': {
+      fg += skyline(0, 210, 20, 60, 0.08) + skyline(510, W, 20, 60, 0.08);
+      fg += `<g fill="${ink}">${dome(360, 108, 96, 48)}${rect(255, 108, 210, 70)}${rect(235, 86, 28, 92)}${rect(457, 86, 28, 92)}<path d="M235 86l14 -24 14 24zM457 86l14 -24 14 24z"/></g>`;
+      fg += windows(265, 118, 190, 52, 0.42);
+      break;
+    }
+    case 'slums': {
+      fg += skyline(0, W, 55, 130, 0.16, 0.92);
+      for (let k = 0; k < 4; k++) fg += `<path d="M${80 + k * 170} 88 Q${165 + k * 170} 102 ${250 + k * 170} 88" stroke="${ink}" stroke-width="1" fill="none" opacity=".6"/>`;
+      for (const lx of [160, 360, 560]) fg += `<circle cx="${lx}" cy="152" r="14" fill="#f3c66a" opacity=".2"/><circle cx="${lx}" cy="152" r="3" fill="#ffe49e"/>`;
+      break;
+    }
+    case 'rail': {
+      let arches = '';
+      for (let x = 20; x < W; x += 90) arches += `<path d="M${x} 185 V124 A34 34 0 0 1 ${x + 68} 124 V185 H${x + 90} V110 H${x - 10} V185 Z"/>`;
+      fg += `<g fill="${ink}">${arches}${rect(0, 104, W, 12)}${rect(280, 88, 130, 16)}${rect(392, 76, 10, 14)}</g>`;
+      for (let k = 0; k < 7; k++) fg += `<circle cx="${388 - k * 18}" cy="${70 - k * 5}" r="${6 + k * 2.5}" fill="#d8cfc0" opacity="${0.45 - k * 0.05}"/>`;
+      break;
+    }
+    case 'mine': {
+      fg += hills(152, 22, ink, 0.72);
+      fg += `<g fill="${ink}"><path d="M290 178 L320 68 L350 178 M302 126 H338 M320 68 L378 178" stroke="${ink}" stroke-width="4" fill="none"/><circle cx="320" cy="74" r="12" fill="none" stroke="${ink}" stroke-width="3"/>${rect(385, 140, 120, 38)}${rect(520, 118, 16, 60)}</g>`;
+      fg += windows(395, 148, 100, 24, 0.45);
+      break;
+    }
+    case 'courtroom': {
+      fg += skyline(0, 220, 25, 65, 0.08) + skyline(500, W, 25, 65, 0.08);
+      fg += `<g fill="${ink}">${columns(250, 96, 220, 76, 7)}${rect(236, 172, 248, 8)}</g>`;
+      break;
+    }
+    case 'spy': {
+      fg += skyline(0, W, 45, 120, 0.14);
+      for (const lx of [180, 540]) fg += `<rect x="${lx - 1.5}" y="128" width="3" height="52" fill="${ink}"/><circle cx="${lx}" cy="126" r="18" fill="#f3c66a" opacity=".22"/><circle cx="${lx}" cy="126" r="3.5" fill="#ffe49e"/>`;
+      fg += `<g fill="${ink}"><circle cx="342" cy="148" r="6"/><path d="M332 182 L336 156 H348 L352 182 Z"/><circle cx="378" cy="150" r="6"/><path d="M368 182 L372 158 H384 L388 182 Z"/></g>`;
+      break;
+    }
     default: fg += skyline(0, W, 30, 90, 0.1);
   }
   // Ground strip behind the figures, then a vignette that fades into the dialog.
   if (!['crowd', 'revolution'].includes(kind)) g += `<rect y="${ground}" width="${W}" height="${H - ground}" fill="${ink}" opacity=".6"/>`;
   g += fg;
   g += `<linearGradient id="${id}v" x1="0" y1="0" x2="0" y2="1"><stop offset=".8" stop-color="#121a26" stop-opacity="0"/><stop offset="1" stop-color="#121a26" stop-opacity=".9"/></linearGradient><rect width="${W}" height="${H}" fill="url(#${id}v)"/>`;
-  return `<svg class="scene" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${g}</svg>`;
+  const svg = `<svg class="scene scene-fb" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${g}</svg>`;
+  const plate = SCENE_PLATES[kind];
+  if (!plate) return svg;
+  return `<div class="scene-wrap">${svg}<img class="scene scene-img" src="assets/events/${plate}.webp" alt="" decoding="async" onload="this.classList.add('loaded')" onerror="this.remove()"></div>`;
 }
 
 function sceneForEvent(id) { return EVENT_SCENES[id] || 'city'; }
