@@ -105,6 +105,14 @@ function actionCooldownKey(a, scope, tkey) {
   return tkey != null ? `${prefix}:${tkey}` : prefix;
 }
 
+// Mandate scales cooldown length (governing without political capital):
+// a strong mandate (+1) cuts waits by 25%, a weak one (-1) stretches them by 25%.
+function mandateWait(game, c, base) {
+  if (!base) return 0;
+  const m = typeof mandateOf === 'function' ? mandateOf(game, c) : 0;
+  return Math.max(1, Math.round(base * (1 - 0.25 * m)));
+}
+
 function actionWaitMonths(game, c, a, target) {
   if (!a || !a.wait) return 0;
   return typeof a.wait === 'function' ? (a.wait(game, c, target) || 0) : a.wait;
