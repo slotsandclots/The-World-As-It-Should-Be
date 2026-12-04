@@ -204,38 +204,52 @@ function suppressMovement(game, c, k) {
   return backlash;
 }
 
-const MOVEMENT_ACTIONS = {
-  enact: { name: 'Meet the demand', pc: 10 },
-  suppress: { name: 'Suppress', pc: 15 },
-  coopt: { name: 'Co-opt the leader', pc: 20 },
-};
+const MOVEMENT_ACTIONS = registerActionTable('move', {
+  enact: {
+    name: 'Meet the demand', pc: 10, desc: 'Grant what the movement demands. Radicalism falls sharply.',
+    targetKey: k => k,
+    check: (game, c, k) => (MOVEMENTS[k].demand.met(c) ? 'Their demand is already met.' : null),
+    run(game, c, k) { enactDemand(game, c, k); return `We meet the ${MOVEMENTS[k].name}'s demand. Radicalism falls.`; },
+  },
+  suppress: {
+    name: 'Suppress', pc: 15, desc: 'Send police against the movement: support falls, but anger grows and a radical one may riot.',
+    targetKey: k => k,
+    check: () => null,
+    run(game, c, k) { const b = suppressMovement(game, c, k); return b ? 'The crackdown provokes riots.' : 'The movement is driven underground.'; },
+  },
+  coopt: {
+    name: 'Co-opt the leader', pc: 20, desc: 'Offer the movement\'s leader a seat at the table. If they accept, the movement loses its fire.',
+    targetKey: k => k,
+    check: (game, c, k) => {
+      const m = c.movements && c.movements[k];
+      return !(m && m.leader) ? 'The movement has no leader to win over.' : null;
+    },
+    run(game, c, k) {
+      const m = ensureMovements(c)[k], ch = m.leader;
+      if (!game.rng.chance(cooptChance(c, m))) return { ok: false, msg: `${ch.name} rejects our overtures.` };
+      m.leader = null; m.radicalism *= 0.6; m.support *= 0.85;
+      for (const p of c.parties) if (p.leader === ch) p.leader = null;
+      ch.role = 'minister'; ch.loyalty = 50; ch.demagogue = false;
+      const post = POST_KEYS.find(p => !c.cabinet[p]) || 'chief';
+      candidatesFor(game, c, post).push(ch);
+      return `${ch.name} accepts a seat at the table and is now a candidate for ${CABINET_POSTS[post].name}. The movement loses its fire.`;
+    },
+  },
+});
 
 function cooptChance(c, m) { return clamp(0.45 - m.radicalism / 200 + (c.leader.skills.cha - 5) * 0.05, 0.1, 0.8); }
 
 // Why an action can't be taken now, or null.
-function movementActionBlock(c, k, action) {
-  const m = c.movements[k], A = MOVEMENT_ACTIONS[action];
-  if (action === 'enact' && MOVEMENTS[k].demand.met(c)) return 'Their demand is already met.';
-  if (action === 'coopt' && !m.leader) return 'The movement has no leader to win over.';
-  if (c.pc < A.pc) return `Needs ${A.pc} political capital.`;
-  return null;
+function movementActionBlock(c, k, action, game) {
+  return checkAction(game || { month: 0 }, c, MOVEMENT_ACTIONS[action], k, { scope: 'move' });
+}
+
+function movementActionList(game, c, k) {
+  return listActions(game, c, MOVEMENT_ACTIONS, k, { scope: 'move' });
 }
 
 function movementAction(game, k, action) {
   const c = game.countries[game.player];
-  const m = ensureMovements(c)[k];
-  const A = MOVEMENT_ACTIONS[action];
-  const block = movementActionBlock(c, k, action);
-  if (block) return { ok: false, msg: block };
-  c.pc -= A.pc;
-  if (action === 'enact') { enactDemand(game, c, k); return { ok: true, msg: `We meet the ${MOVEMENTS[k].name}'s demand. Radicalism falls.` }; }
-  if (action === 'suppress') { const b = suppressMovement(game, c, k); return { ok: true, msg: b ? 'The crackdown provokes riots.' : 'The movement is driven underground.' }; }
-  const ch = m.leader;
-  if (!game.rng.chance(cooptChance(c, m))) return { ok: false, msg: `${ch.name} rejects our overtures.` };
-  m.leader = null; m.radicalism *= 0.6; m.support *= 0.85;
-  for (const p of c.parties) if (p.leader === ch) p.leader = null;
-  ch.role = 'minister'; ch.loyalty = 50; ch.demagogue = false;
-  const post = POST_KEYS.find(p => !c.cabinet[p]) || 'chief';
-  candidatesFor(game, c, post).push(ch);
-  return { ok: true, msg: `${ch.name} accepts a seat at the table and is now a candidate for ${CABINET_POSTS[post].name}. The movement loses its fire.` };
+  ensureMovements(c);
+  return performAction(game, c, MOVEMENT_ACTIONS, action, k, { scope: 'move' });
 }

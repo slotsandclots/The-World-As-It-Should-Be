@@ -45,10 +45,10 @@ Object.assign(UI, {
       coopt: m.leader ? `${pct(cooptChance(c, m))} chance ${esc(m.leader.name)} joins the government: radicalism −40%, support −15%. If they refuse, the political capital is spent.` : 'The movement has no leader to win over.',
     };
     const buttons = Object.entries(MOVEMENT_ACTIONS).map(([a, A]) => {
-      const why = movementActionBlock(c, k, a);
+      const why = movementActionBlock(c, k, a, g);
       return {
         cls: 'opt', disabled: !!why,
-        label: `<div class="lbl">${a === 'coopt' && m.leader ? `Co-opt ${esc(m.leader.name)}` : A.name} (${A.pc} PC)</div><div class="small muted">${why ? `<span class="bad">${esc(why)}</span>` : effects[a]}</div>`,
+        label: `<div class="lbl">${a === 'coopt' && m.leader ? `Co-opt ${esc(m.leader.name)}` : A.name}${A.pc ? ` (${A.pc} PC)` : ''}</div><div class="small muted">${why ? `<span class="bad">${esc(why)}</span>` : effects[a]}</div>`,
         fn: () => { const r = movementAction(g, k, a); this.track('move:' + a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); },
       };
     });
