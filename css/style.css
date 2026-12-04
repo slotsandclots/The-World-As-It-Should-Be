@@ -277,6 +277,12 @@ table.list tr.me td { background: #c9a45a1c; }
 .compass { width: 100%; max-width: 260px; display: block; margin: 0 auto; }
 .mods { font-size: 12px; color: var(--muted); }
 .war-card { border-left: 3px solid var(--bad); }
+.war-card.civil-war { border-color: #a63d2d; box-shadow: inset 0 0 0 1px #a63d2d44; }
+.cw-bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: #0b101966; border: 1px solid var(--line-soft); margin: 6px 0; }
+.cw-bar > i { display: block; height: 100%; transition: width .25s ease; }
+.cw-versus { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+.cw-side { padding: 7px 9px; border-radius: 4px; border: 1px solid var(--line-soft); background: #00000018; }
+.cw-side-head { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; margin-bottom: 3px; }
 .fx { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 3px; background: #0b1019; border: 1px solid #ffffff0d; margin: 2px 3px 0 0; font-family: var(--sans); }
 .fx.good { color: var(--good); }
 .fx.bad { color: var(--bad); }

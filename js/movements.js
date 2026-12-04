@@ -130,9 +130,13 @@ function tickMovements(game, c) {
     if (c.monthsInRegime < 6 || !game.rng.chance(uprisingChance(m))) continue;
     if (movementCanSeize(game, c, k)) {
       logNews(game, `The ${def.name} rises up in ${c.name}!`, 'gov', [c.id]);
-      const leader = m.leader;
-      m.radicalism = 30; m.support *= 0.6; m.leader = null; m.streets = null;
-      changeGovernment(game, c, def.gov, 'revolution', leader ? { leader } : {});
+      if (typeof triggerUprising === 'function') {
+        triggerUprising(game, c, { gov: def.gov, movement: k, ig: MOVEMENT_IG[k] || undefined, leader: m.leader, source: 'movement' });
+      } else {
+        const leader = m.leader;
+        m.radicalism = 30; m.support *= 0.6; m.leader = null; m.streets = null;
+        changeGovernment(game, c, def.gov, 'revolution', leader ? { leader } : {});
+      }
     } else {
       adjust(c, { unrest: 20, stability: -6 });
       m.radicalism -= 15;

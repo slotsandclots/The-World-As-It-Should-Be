@@ -483,14 +483,16 @@ test('a movement takes to the streets before it can seize power; defeat, not war
     push(30);
     const first = { gov: c.gov, screen: g.pending.some(p => p.type === 'movement' && p.key === 'clerical'), streets: m.streets === g.month };
     g.pending.length = 0; g.month += 3; push(50);
-    const strong = c.gov; g.month += 3; push(30);
+    const strong = c.gov; g.pending.length = 0; g.month += 3; push(30);
+    const upr = g.pending.find(p => p.type === 'uprising' && p.uprising && p.uprising.gov === 'theocracy');
+    if (upr) resolveUprising(g, c, upr.uprising, 'stepdown');
     const N = MOVEMENTS.nationalist.support, auth = c.ideo.auth; c.ideo.auth = 0;
     c.warExhaustion = 50; c.revanchism = 0; const winner = N(c); c.revanchism = 0.5; const loser = N(c); c.ideo.auth = auth;
-    return { gov0, first, strong, after: c.gov, winner, loser }; })()`);
+    return { gov0, first, strong, uprising: !!upr, after: c.gov, winner, loser }; })()`);
   assert(r.first.gov === r.gov0, 'the first uprising should only be strikes');
   assert(r.first.screen && r.first.streets, 'the player should get the movement screen');
   assert(r.strong === r.gov0, 'a movement should not seize power while stability is 45 or more');
-  assert(r.after === 'theocracy', `a warned movement should seize power when the regime is weak (got ${r.after})`);
+  assert(r.uprising && r.after === 'theocracy', `a warned movement should trigger a fightable uprising when the regime is weak (got ${r.after})`);
   assert(r.loser > r.winner * 1.8, `defeat should feed nationalists far more than war alone (${r.winner.toFixed(1)} vs ${r.loser.toFixed(1)})`);
 });
 
@@ -3124,6 +3126,9 @@ test('the campaign can be completed', () => {
         else if (p.type === 'election' && !p.won) resolveElectionLoss(g, 'concede');
         if (p.type === 'peaceOffer') resolvePeaceOffer(g, p, true);
         if (p.type === 'allyCall') resolveAllyCall(g, p, false);
+        if (p.type === 'uprising') resolveUprising(g, c, p.uprising, 'negotiate');
+        if (p.type === 'civilWarChoice') resolveCivilWarChoice(g, p.warId, 'gov');
+        if (p.type === 'secession') resolveSecession(g, c, p.info, 'autonomy');
       }
       if (!cs.ended) tick(g);
     }
@@ -3276,6 +3281,174 @@ test('capital flow view: stays read-only, deflates nominal bonds to real units, 
   assert(Math.abs(r.synthLoan - 3.0) < 1e-9, 'external loan value mismatch: ' + r.synthLoan);
   assert(Math.abs(r.synthAll - 7.0) < 1e-9, 'combined real capital flow mismatch: ' + r.synthAll);
   assert(Math.abs(r.pos0Net - 7.0) < 1e-9 && Math.abs(r.pos1Net + 7.0) < 1e-9, 'capitalNetPosition mismatch');
+});
+
+test('uprisings: crackdown odds read real forces and foreign arms; crushing suppresses clout but stores up martyrs; negotiation concedes and installs leader', () => {
+  const r = run(`(() => {
+    const g = createGame('upr1', { model: 'continents', countries: 10 });
+    const c = g.countries[0], pat = g.countries[1];
+    setPlayer(g, 0);
+    c.gov = 'absMonarchy'; c.laws = presetLaws('absMonarchy');
+    c.factions.military = 80; c.policy.police = 5;
+    for (const gen of c.generals) gen.loyalty = 80;
+    const u1 = buildUprising(g, c, { gov: 'communist' });
+    const strongChance = u1.forces.chance;
+
+    // Lower military/officer loyalty and add a foreign patron arming the rebels.
+    c.factions.military = 20; for (const gen of c.generals) gen.loyalty = 20;
+    noteRebelPatron(g, c, pat);
+    const u2 = buildUprising(g, c, { gov: 'communist' });
+    const weakChance = u2.forces.chance;
+
+    // Negotiate path on a fresh copy: concedes law/demand and brings leader into cabinet.
+    const gNeg = deserializeGame(serializeGame(g));
+    const cn = gNeg.countries[0];
+    const uNeg = buildUprising(gNeg, cn, { gov: 'communist' });
+    const leaderId = uNeg.leader.id;
+    const negRes = resolveUprising(gNeg, cn, uNeg, 'negotiate');
+    const inCabinet = POST_KEYS.some(p => cn.cabinet[p] && cn.cabinet[p].id === leaderId);
+
+    // Crushed path: force success by high military loyalty and deterministic rng.
+    const gCr = deserializeGame(serializeGame(g));
+    const cc = gCr.countries[0];
+    cc.rebelPatron = null; cc.factions.military = 95; for (const gen of cc.generals) gen.loyalty = 95;
+    const cloutBefore = interestClout(cc).workers;
+    const uCr = buildUprising(gCr, cc, { gov: 'communist' });
+    gCr.rng.chance = () => true;
+    const crRes = resolveUprising(gCr, cc, uCr, 'crush');
+    const cloutAfter = interestClout(cc).workers;
+    const angryAfter = cc.movements.labor.angry || 0;
+
+    return {
+      strongChance, weakChance, patronSeen: u2.patronId === pat.id,
+      negOk: negRes.outcome === 'negotiated', inCabinet,
+      crOk: crRes.outcome === 'crushed', suppressed: cc.igSuppressed && cc.igSuppressed.workers > 0,
+      cloutBefore, cloutAfter, angryAfter,
+    };
+  })()`);
+  assert(r.strongChance > r.weakChance + 0.2, 'crush odds should drop sharply with disloyal army and foreign arms: ' + JSON.stringify(r));
+  assert(r.patronSeen, 'foreign patron should be attached to uprising');
+  assert(r.negOk && r.inCabinet, 'negotiating an uprising should bring its leader into the cabinet');
+  assert(r.crOk && r.suppressed && r.cloutAfter < r.cloutBefore, 'crushing an uprising should suppress the interest group clout: ' + JSON.stringify(r));
+  assert(r.angryAfter >= 20, 'crushing should leave lasting radicalism/anger behind');
+});
+
+test('civil war: splits provinces by unrest and classes, defects generals, lets player choose side, reunites or splits, triggers game over on player loss, and survives save/load', () => {
+  const r = run(`(() => {
+    const g = createGame('cwtest1', { model: 'continents', countries: 10 });
+    const c = g.countries[0], backer = g.countries[1];
+    setPlayer(g, 0);
+    // Pick a target gov different from c.gov and mark one non-capital province super restless.
+    const targetGov = c.gov === 'communist' ? 'democracy' : 'communist';
+    const provs = provincesOf(g, c.id).filter(p => p.id !== c.capital);
+    const hotProv = provs[0];
+    hotProv.unrestRel = 2.8;
+    // Make one general disloyal so they defect.
+    c.generals[0].loyalty = 15;
+    const defId = c.generals[0].id;
+    const origName = c.name, origCount = c.provinceCount;
+
+    const u = buildUprising(g, c, { gov: targetGov });
+    g.rng.chance = () => false; // force crackdown failure -> civil war
+    const res = resolveUprising(g, c, u, 'crush');
+    const war = res.war;
+    const rebel = g.countries[war.civil.rebel];
+    const choiceQueued = g.pending.some(p => p.type === 'civilWarChoice' && p.warId === war.id);
+    const hotInRebels = hotProv.owner === rebel.id;
+    const genDefected = rebel.generals.some(x => x.id === defId) && !c.generals.some(x => x.id === defId);
+
+    // Foreign backing transfers real treasury money and respects cooldown.
+    const bPre = backer.treasury, rPre = rebel.treasury;
+    const bRes = backCivilWar(g, backer, rebel, false);
+    const bBlocked = canBackCivilWar(g, backer, rebel);
+
+    // Save/load round-trip mid-civil-war, then tick 3 months cleanly.
+    const gLoaded = deserializeGame(serializeGame(g));
+    for (let i = 0; i < 3; i++) { tick(gLoaded); gLoaded.pending.length = 0; }
+    const loadedSane = gLoaded.countries.filter(x => x.alive).every(x => [x.stability, x.gdp, x.treasury, x.pop].every(isFinite));
+
+    // Branch A: player chooses rebel side, then rebels lose -> game over!
+    const gLose = deserializeGame(serializeGame(g));
+    resolveCivilWarChoice(gLose, war.id, 'rebel');
+    const switchedToRebel = gLose.player === rebel.id;
+    const wLose = gLose.wars.find(w => w.id === war.id);
+    gLose.pending.length = 0;
+    reuniteCivilWar(gLose, wLose, rebel.id);
+    const lossGameOver = gLose.pending.some(p => p.type === 'gameover');
+    const govReunitedAll = gLose.countries[c.id].provinceCount === origCount && !gLose.countries[rebel.id].alive;
+
+    // Branch B: player chooses rebel side, rebels WIN -> country reunited under rebel regime with original name!
+    const gWin = deserializeGame(serializeGame(g));
+    resolveCivilWarChoice(gWin, war.id, 'rebel');
+    const wWin = gWin.wars.find(w => w.id === war.id);
+    const rcBefore = gWin.stats.regimeChanges;
+    gWin.pending.length = 0;
+    reuniteCivilWar(gWin, wWin, c.id);
+    const winNoGameOver = !gWin.pending.some(p => p.type === 'gameover');
+    const winReunited = gWin.countries[rebel.id].alive && gWin.countries[rebel.id].name === origName && gWin.countries[rebel.id].provinceCount === origCount && !gWin.countries[c.id].alive;
+    const rcAfter = gWin.stats.regimeChanges;
+
+    // Branch C: negotiated peace -> lasting split!
+    const gSplit = deserializeGame(serializeGame(g));
+    const wSplit = gSplit.wars.find(w => w.id === war.id);
+    endWar(gSplit, wSplit, 'peace');
+    const bothAlive = gSplit.countries[c.id].alive && gSplit.countries[rebel.id].alive;
+    const bitterRel = relation(gSplit, c.id, rebel.id) <= -50;
+
+    return {
+      outcome: res.outcome, choiceQueued, hotInRebels, genDefected,
+      backedOk: bRes.ok && backer.treasury < bPre && rebel.treasury > rPre,
+      bBlocked: !!bBlocked, loadedSane, switchedToRebel, lossGameOver, govReunitedAll,
+      winNoGameOver, winReunited, rcInc: rcAfter === rcBefore + 1, bothAlive, bitterRel,
+    };
+  })()`);
+  assert(r.outcome === 'civilwar' && r.choiceQueued, 'failed crackdown should start civil war and queue side choice: ' + JSON.stringify(r));
+  assert(r.hotInRebels, 'restless province should join the rebel side');
+  assert(r.genDefected, 'disloyal general should defect to the rebels');
+  assert(r.backedOk && r.bBlocked, 'foreign backing should transfer real money and set cooldown');
+  assert(r.loadedSane, 'civil war should survive save/load and tick cleanly');
+  assert(r.switchedToRebel && r.lossGameOver && r.govReunitedAll, 'losing civil war after choosing side must be game over and reunite country');
+  assert(r.winNoGameOver && r.winReunited && r.rcInc, 'winning civil war as rebels should reunite country under original name');
+  assert(r.bothAlive && r.bitterRel, 'stalemate peace should end in a lasting split with hostile relations');
+});
+
+test('separatist wars of secession: player can concede autonomy, let go, or fight and reclaim the region', () => {
+  const r = run(`(() => {
+    const g = createGame('sec1', { model: 'continents', countries: 10 });
+    const c = g.countries[0];
+    setPlayer(g, 0);
+    // Give country 0 two non-core provinces belonging to a fallen nation (country 1).
+    const fallen = g.countries[1];
+    const fProvs = provincesOf(g, fallen.id);
+    for (const p of fProvs) transferProvince(g, p.id, c.id);
+    refreshCores(g);
+    const regs = separatistRegions(g, c);
+    const reg = regs.find(x => x.core === fallen.id);
+    if (!reg) return { noReg: true };
+
+    // Triggering secession queues a player modal.
+    const trig = triggerSecession(g, c, reg);
+    const queued = g.pending.some(p => p.type === 'secession' && p.key === reg.key);
+
+    // Choice 1: concede autonomy.
+    const gAuto = deserializeGame(serializeGame(g));
+    const resAuto = resolveSecession(gAuto, gAuto.countries[0], trig.info, 'autonomy');
+    const allAuto = trig.info.provIds.every(id => gAuto.world.provinces[id].designation === 'autonomous');
+
+    // Choice 2: fight a war of secession, then breakaway capitulates -> reclaimed by parent.
+    const gFight = deserializeGame(serializeGame(g));
+    const provsBefore = gFight.countries[0].provinceCount;
+    const resFight = resolveSecession(gFight, gFight.countries[0], trig.info, 'fight');
+    const sw = resFight.war;
+    const atWar = !!(sw && sw.secession && gFight.countries[fallen.id].alive);
+    capitulate(gFight, sw, fallen.id, c.id);
+    const reclaimed = !gFight.countries[fallen.id].alive && gFight.countries[0].provinceCount === provsBefore;
+
+    return { queued, autoOk: resAuto.outcome === 'autonomy' && allAuto, atWar, reclaimed };
+  })()`);
+  assert(!r.noReg && r.queued, 'secession should queue player decision');
+  assert(r.autoOk, 'conceding autonomy should make region provinces autonomous');
+  assert(r.atWar && r.reclaimed, 'fighting secession should start war of secession and reclaim provinces on victory');
 });
 
 test('expanded events and painted illustrations: every event maps to an existing plate, chains fire, and variety avoids early repeats', () => {

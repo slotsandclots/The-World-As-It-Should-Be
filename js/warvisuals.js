@@ -1007,9 +1007,27 @@ function renderMilitaryOverhaul(ui, c, g) {
     const wsCol = ws >= 0 ? 'var(--good)' : 'var(--bad)';
     const curPosture = (w.posture && w.posture[c.id]) || 'balanced';
 
-    h += `<div class="card war-card${w.world ? ' world-war' : ''}">
-      <h3>⚔ ${esc(w.name)}${w.world ? ' <span class="badge" style="background:#8a2b2b">World war</span>' : ''}</h3>
+    const badge = w.world ? ' <span class="badge" style="background:#8a2b2b">World war</span>'
+      : w.civil ? ' <span class="badge" style="background:#a63d2d">Civil war</span>'
+      : w.secession ? ' <span class="badge" style="background:#9a6b24">War of secession</span>' : '';
+    let civilBanner = '';
+    if (w.civil || w.secession) {
+      const mine = w.a.includes(c.id) ? 'a' : 'b', theirs = mine === 'a' ? 'b' : 'a';
+      const meta = w.civil || w.secession;
+      const backed = Object.entries(meta.backed || {}).filter(([id]) => g.countries[+id] && g.countries[+id].alive);
+      const ourBack = backed.filter(([, b]) => b.side === mine).map(([id]) => esc(g.countries[+id].name));
+      const theirBack = backed.filter(([, b]) => b.side === theirs).map(([id]) => esc(g.countries[+id].name));
+      const stakes = w.civil
+        ? `Decisive victory reunites ${esc(w.civil.origName)}; defeat ends your game. An exhausted stalemate peace divides the country in two.`
+        : `Victory restores ${esc(w.secession.name)} to the union; negotiated peace leaves it independent.`;
+      civilBanner = `<p class="small" style="margin:3px 0 6px">${stakes}</p>` +
+        (backed.length ? `<div class="kv small"><span>Foreign backers</span><span>${ourBack.length ? `<span class="good">Us: ${ourBack.join(', ')}</span>` : ''}${ourBack.length && theirBack.length ? ' · ' : ''}${theirBack.length ? `<span class="bad">Enemy: ${theirBack.join(', ')}</span>` : ''}</span></div>` : '');
+    }
+
+    h += `<div class="card war-card${w.world ? ' world-war' : w.civil || w.secession ? ' civil-war' : ''}">
+      <h3>⚔ ${esc(w.name)}${badge}</h3>
       <div class="small muted">Since ${gameDate(g, w.start)} · ${g.month - w.start} months${w.world ? ` · began as the ${esc(w.oldName)}. The great powers will settle it at a peace conference.` : ''}</div>
+      ${civilBanner}
       <div class="kv"><span>Our side</span><span>${f.us.map(x => swatch(x) + ' ' + esc(x.name)).join(', ')}</span></div>
       <div class="kv"><span>Enemy</span><span>${f.them.map(x => swatch(x) + ' ' + esc(x.name)).join(', ')}</span></div>
 

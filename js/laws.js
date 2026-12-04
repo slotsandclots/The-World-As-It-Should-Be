@@ -187,6 +187,7 @@ function interestClout(c) {
     if (p.cult && game_cultureOf(c) != null) t.minorities += (p.pop || 0) * (1 - (p.cult[game_cultureOf(c)] || 0)) * 0.25;
   }
   if (c.igLeaders) for (const k in t) if (c.igLeaders[k]) t[k] *= 0.8 + c.igLeaders[k].skills.cha / 25;
+  if (typeof suppressedCloutFactor === 'function') for (const k in t) t[k] *= suppressedCloutFactor(c, k);
   const s = Object.values(t).reduce((a, b) => a + b, 0) || 1;
   for (const k in t) t[k] /= s;
   return t;
@@ -238,14 +239,16 @@ function proposeLaw(game, c, cat, opt) {
 
 function enactLaw(game, c, cat, opt) {
   const old = c.laws[cat];
+  // Compute preferences before switching c.laws[cat] so economic pain (painPull) is included and matches lawWinners.
+  const prefs = {};
+  for (const f of FACTION_KEYS) prefs[f] = lawPreference(c, cat, opt, f);
   // The player's law, with a picture of the nation before it took effect (dilemmas.js), for "what actually happened".
   if (isPlayer(game, c) && typeof choiceSnapshot === 'function') c.lawChoice = { cat, opt, old, month: game.month, then: choiceSnapshot(game, c) };
   c.laws[cat] = opt;
   c.reform = null;
   // Interest groups react to the change itself, not just to the new law.
   for (const f of FACTION_KEYS) {
-    const pref = (lawOpt(cat, opt).fx[f] || 0) - (lawOpt(cat, old).fx[f] || 0);
-    c.factions[f] = clamp(c.factions[f] + pref * 0.6, 0, 100);
+    c.factions[f] = clamp(c.factions[f] + prefs[f] * 0.6, 0, 100);
   }
   logNews(game, `${c.name} adopts a new law: ${LAW_CATS[cat].opts[opt].name}.`, 'gov', [c.id]);
 }
