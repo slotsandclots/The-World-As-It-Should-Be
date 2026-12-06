@@ -105,6 +105,14 @@ function actionCooldownKey(a, scope, tkey) {
   return tkey != null ? `${prefix}:${tkey}` : prefix;
 }
 
+// Mandate scales cooldown length (governing without political capital):
+// a strong mandate (+1) cuts waits by 25%, a weak one (-1) stretches them by 25%.
+function mandateWait(game, c, base) {
+  if (!base) return 0;
+  const m = typeof mandateOf === 'function' ? mandateOf(game, c) : 0;
+  return Math.max(1, Math.round(base * (1 - 0.25 * m)));
+}
+
 function actionWaitMonths(game, c, a, target) {
   if (!a || !a.wait) return 0;
   return typeof a.wait === 'function' ? (a.wait(game, c, target) || 0) : a.wait;
@@ -171,6 +179,10 @@ function performAction(game, c, table, id, target, opts) {
   payCost(c, a, target);
   recordActionWait(game, c, a, target, opts);
   const res = a.run(game, c, target);
+  if (typeof reconcileDebtHolders === 'function') {
+    reconcileDebtHolders(game, c);
+    if (target && target.alive && target.debt) reconcileDebtHolders(game, target);
+  }
   const ok = typeof res === 'object' && res !== null && 'ok' in res ? !!res.ok : true;
   const msg = typeof res === 'object' && res !== null && 'msg' in res ? res.msg : String(res || '');
   if (a.log && ok && typeof logNews === 'function') logNews(game, `${c.name}: ${actionText(a.name, game, c, target)}. ${msg}`, 'action', [c.id]);
