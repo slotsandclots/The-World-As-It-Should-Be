@@ -478,6 +478,14 @@ function seedSplitEcon(game, N, parent, popShare) {
       if (isFinite(PE.conf)) E.conf = PE.conf;
     }
   }
+  if (E.money == null) {
+    const Y = Math.max(1, E.gdpRealM || E.gdpM || 1);
+    E.money = Y * (E.pl || 1) * (typeof MONEY_MONTHS !== 'undefined' ? MONEY_MONTHS : 6);
+  }
+  if (E.reserves == null) E.reserves = Math.max(0.001, (N.gdp || 0.01) * 0.03);
+  if (E.fx == null) E.fx = PE && isFinite(PE.fx) && PE.fx > 0 ? PE.fx : 1;
+  if (E.fxNom == null) E.fxNom = PE && isFinite(PE.fxNom) && PE.fxNom > 0 ? PE.fxNom : 1;
+  if (E.importSqueeze == null) E.importSqueeze = 0;
 }
 
 // Create a brand-new country entry from a subset of parent's provinces (civil war rebel or federal breakaway).
@@ -692,6 +700,7 @@ function mergeSplitEcon(W, L) {
   const addPos = k => { if (isFinite(LE[k]) && LE[k] > 0) { WE[k] = (WE[k] || 0) + LE[k]; LE[k] = 0; } };
   for (const k of ['investPool', 'statePool', 'credit', 'bankCap', 'money', 'trendY', 'creditTrend']) addPos(k);
   if (isFinite(L.treasury) && L.treasury > 0) { W.treasury += L.treasury; L.treasury = 0; }
+  if (typeof absorbTradeAccounts === 'function') absorbTradeAccounts(W, L);
 }
 
 // Decisive victory in a civil war: the winner reunites the whole country, and if the player lost it is game over.

@@ -110,7 +110,7 @@ function recomputeCountry(game, c) {
   c.pop = pop; c.tiles = tiles; c.provinceCount = n;
   c.gdp = Math.max(0.01, c.econ ? c.econ.gdpAnnual : yearlyOf(pop * 0.33 * c.tech) / 1e6); // real, billions per year
   c.gdpNom = c.gdp * ((c.econ && c.econ.pl) || 1); // in the national currency
-  c.gdpPerCap = pop > 0 ? c.gdp * 1e6 / pop : 0; // thousands of $
+  c.gdpPerCap = !Number.isFinite(pop) ? NaN : (pop > 0 ? c.gdp * 1e6 / pop : 0); // thousands of $
 }
 
 function refreshAll(game) {
@@ -829,6 +829,7 @@ function eliminateCountry(game, id, by) {
     if (sw) { reuniteSecession(game, sw); return; }
   }
   c.alive = false;
+  if (typeof absorbTradeAccounts === 'function') absorbTradeAccounts(by != null ? game.countries[by] : null, c);
   c.overlord = null; c.subjectType = null; c.integration = null;
   for (const s of game.countries) if (s.overlord === id) { s.overlord = null; s.subjectType = null; s.integration = null; }
   for (const w of game.wars) { w.a = w.a.filter(x => x !== id); w.b = w.b.filter(x => x !== id); }
