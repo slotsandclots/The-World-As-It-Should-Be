@@ -1604,7 +1604,7 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
   assert(r.offered, 'the player should be asked how to answer the crisis');
   assert(r.opts.length === 3 && r.opts.find(o => o.key === 'fail').cost === 0, 'three options, letting the banks fail costs nothing: ' + JSON.stringify(r.opts));
   assert(r.bail.ok && !r.bail.again && !r.bail.open, 'one choice per crisis: ' + JSON.stringify(r.bail));
-  assert(r.bail.spent > 0 && r.bail.months < r.bail.m0 && r.bail.pc === 10 && r.bail.law === 'regulated' && Math.abs(r.bail.owners - 1) < 1e-9, 'a bailout pays, shortens the freeze, keeps the owners whole: ' + JSON.stringify(r.bail));
+  assert(r.bail.spent > 0 && r.bail.months < r.bail.m0 && r.bail.pc === 0 && r.bail.law === 'regulated' && Math.abs(r.bail.owners - 1) < 1e-9, 'a bailout pays, shortens the freeze, keeps the owners whole: ' + JSON.stringify(r.bail));
   assert(r.nat.ok && r.nat.law === 'state' && r.nat.owners < 0.9 && r.nat.months < r.nat.m0 && r.nat.months > r.bail.months, 'nationalizing switches the law and costs the owners their stake: ' + JSON.stringify(r.nat));
   assert(r.fail.ok && r.fail.spent === 0 && r.fail.months === r.fail.m0 && r.fail.pc === 0 && r.fail.owners < 0.9, 'letting the banks fail costs nothing and keeps the full freeze: ' + JSON.stringify(r.fail));
   assert(r.left !== r.right, 'the left and the right should answer the same crisis differently: ' + r.left + ' / ' + r.right);
@@ -3821,6 +3821,35 @@ test('movement responses cost no political capital: the demand, the police, a sa
     assert(!r.coopt.again, 'co-opting waits: ' + JSON.stringify(r.coopt));
   }
   assert(r.pc === 0, 'no political capital was spent');
+});
+
+test('no action costs political capital: unification, the bank rescue, the constitution and AI insurgency pay real costs', () => {
+  const r = run(`(() => {
+    const anyPc = [];
+    for (const s in ACTION_REGISTRY) for (const a of actionEntries(ACTION_REGISTRY[s])) if (a.pc) anyPc.push(s + ':' + a.id);
+    const unify = actionEntry(DIPLO_ACTIONS, 'unify');
+    const amend = (EVENTS.find(e => e.options && e.options.some(o => o.label === 'Amend the constitution')) || { options: [] }).options.find(o => o.label === 'Amend the constitution');
+    // An AI nation funding insurgents pays for the arms and waits 18 months before arming the same enemy again.
+    const g = createGame('insurgency-nopc', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const ai = g.countries[1], foe = g.countries[2];
+    ai.pc = 0; ai.stability = 80; ai.treasury = ai.gdp;
+    for (const o of g.countries) if (o.alive && o.id !== ai.id) setRel(g, ai.id, o.id, o.id === foe.id ? -90 : 50);
+    for (const w of g.wars.slice()) w.over = true;
+    let paid = 0, funded = 0, guard = 0;
+    while (!funded && guard++ < 4000) {
+      const t0 = ai.treasury, s0 = foe.stability;
+      tickBalance(g);
+      if (ai.treasury < t0) { paid = t0 - ai.treasury; funded++; }
+    }
+    const waits = actionWait(g, ai, actionEntry(DIPLO_ACTIONS, 'rebels'), foe, { scope: 'diplo' });
+    return { anyPc, unifyPc: unify && unify.pc, unifyWait: !!(unify && unify.wait), amendCond: amend && !!amend.cond, amendPc: amend && amend.fx && amend.fx.pc, funded, paid, waits, aiPc: ai.pc };
+  })()`);
+  assert(r.anyPc.length === 0, 'no action in any table costs political capital: ' + r.anyPc.join(', '));
+  assert(!r.unifyPc && r.unifyWait, 'proposing unification waits instead of costing capital');
+  assert(r.amendCond === false && !r.amendPc, 'amending the constitution needs and costs no political capital: ' + JSON.stringify(r));
+  assert(r.funded, 'an AI nation that hates a neighbour funds insurgents within a few hundred months: ' + JSON.stringify(r));
+  assert(r.paid > 0 && r.waits > 0 && r.aiPc === 0, 'AI insurgency pays for the arms and waits per target: ' + JSON.stringify(r));
 });
 
 test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {

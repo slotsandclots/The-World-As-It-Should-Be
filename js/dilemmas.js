@@ -18,7 +18,6 @@
 //   lands on whoever loses their job.
 
 const RESCUE = {
-  PC: 10,            // the player's political capital to bail out or nationalize
   BAIL_FASTER: 3,    // a bailout cuts the months of frozen lending to a third
   NAT_FASTER: 2,     // nationalization cuts them to a half
   OWNER_LOSS: 0.15,  // the share of the owning classes' savings lost with the banks they own
@@ -102,13 +101,12 @@ function rescueOptions(game, c) {
   ].map(o => Object.assign(o, RESCUE_OPTS[o.key], { costShare: o.cost / gdp }));
 }
 
-// Carry out the choice. free: the AI pays no political capital (it has no player's budget of it).
+// Carry out the choice. Its cost is the money and the losses themselves, for the player and the AI alike
+// (free is kept for callers' compatibility and changes nothing).
 function rescueBanks(game, c, key, free) {
   if (!rescueOpen(c)) return { ok: false, msg: c && c.econ && c.econ.bankCrisis > 0 ? 'The choice has been made for this crisis.' : 'The banks are not in crisis.' };
   if (!RESCUE_OPTS[key]) return { ok: false, msg: 'No such option.' };
   const E = c.econ, player = isPlayer(game, c);
-  if (key !== 'fail' && !free && c.pc < RESCUE.PC) return { ok: false, msg: `Needs ${RESCUE.PC} political capital.` };
-  if (key !== 'fail' && !free) c.pc -= RESCUE.PC;
   E.rescue = { at: E.lastCrisis, choice: key, month: game.month, then: choiceSnapshot(game, c) };
   let msg;
   if (key === 'fail') {

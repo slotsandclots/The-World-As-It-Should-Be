@@ -125,12 +125,15 @@ function tickBalance(game) {
   }
   // Hostile AIs fund insurgents in nations they hate.
   if (D.insurgency > 0) {
+    const REBELS_ACTION = actionEntry(DIPLO_ACTIONS, 'rebels');
     for (const c of alive) {
-      if (c.id === game.player || c.stability < 45 || c.pc < 35) continue;
-      const enemies = alive.filter(o => o.id !== c.id && relation(game, c.id, o.id) < -55 && !atWarWith(game, c.id, o.id));
+      // The same price as the player's "Fund Rebels": the arms cost money, and each target waits its turn.
+      if (c.id === game.player || c.stability < 45 || costOk(c, REBELS_ACTION)) continue;
+      const enemies = alive.filter(o => o.id !== c.id && relation(game, c.id, o.id) < -55 && !atWarWith(game, c.id, o.id) && !actionWait(game, c, REBELS_ACTION, o, { scope: 'diplo' }));
       if (!enemies.length || !rng.chance(0.004 * D.insurgency)) continue;
       const t = rng.pick(enemies);
-      c.pc -= 35;
+      payCost(c, REBELS_ACTION, t);
+      recordActionWait(game, c, REBELS_ACTION, t, { scope: 'diplo' });
       adjust(t, { stability: -8, unrest: 12 });
       if (typeof noteRebelPatron === 'function') noteRebelPatron(game, t, c);
       if (t.id === game.player) toastPlayer(game, `Insurgents armed by ${c.name} are stirring up trouble in our provinces.`, 'bad');
