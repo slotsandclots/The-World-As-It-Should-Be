@@ -327,7 +327,8 @@ test('hung parliaments form coalitions that can collapse', () => {
 });
 
 test('number breakdowns add up and history is recorded', () => {
-  const r = run(`(() => { const g = createGame('why1', { size: 'small' }); setPlayer(g, 0); for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+  // A truce with everyone, so the nation whose history is checked lives through the 30 months.
+  const r = run(`(() => { const g = createGame('why1', { size: 'small' }); setPlayer(g, 0); for (const o of g.countries) if (o.id !== 0) g.truces[truceKey(0, o.id)] = 40; for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
     const c = g.countries[0], W = c._why;
     const pcOk = Math.abs(sumParts(pcParts(c)) - pcIncome(c)) < 1e-9;
     const parts = ['approval', 'stability', 'unrest'].map(k => W && W[k] && W[k].parts.length > 3 && isFinite(W[k].target));
