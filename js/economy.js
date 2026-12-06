@@ -132,6 +132,84 @@ function initProvinceResources(game) {
   }
 }
 
+const STOCKPILE_GOODS = ['grain', 'coal', 'iron', 'oil', 'steel', 'fuel', 'arms'];
+const MAX_SUBSIDIES = 3;
+const MAX_EXPORT_BANS = 3;
+
+// Seven economic & ownership models tied to LAW_CATS.economy.
+// Every field acts directly on real jobs, wages, profits, investment, hiring or trade openness.
+const ECON_MODELS = {
+  agrarian: {
+    id: 'agrarian', name: 'Agrarian Estates', privateOwners: true,
+    agriLaborShare: 0.50, indHireMult: 0.50, indBuildMult: 1.18, stateBuildMult: 1.0,
+    reinvShare: 0.55, stateStake: 0, workerProfitShare: 0, layoffSq: 1.0, wageFallMult: 1.0,
+    openness: -0.04, canNationalize: false, canPrivatize: true, canSubsidize: false,
+    summary: 'Landowners take a larger farm share (50% labor share); peasant factory hiring is halved and industrial construction costs +18%.',
+  },
+  laissezFaire: {
+    id: 'laissezFaire', name: 'Laissez-Faire', privateOwners: true,
+    agriLaborShare: 0.65, indHireMult: 1.0, indBuildMult: 1.0, stateBuildMult: 1.0,
+    reinvShare: 0.68, stateStake: 0, workerProfitShare: 0, layoffSq: 1.0, wageFallMult: 1.1,
+    openness: 0.04, canNationalize: false, canPrivatize: true, canSubsidize: false,
+    summary: 'Private capital reinvests 68% of owner savings and trade is more open (+4%), with no state nationalization or industrial subsidies.',
+  },
+  interventionist: {
+    id: 'interventionist', name: 'Interventionist', privateOwners: true,
+    agriLaborShare: 0.65, indHireMult: 1.0, indBuildMult: 1.0, stateBuildMult: 1.0,
+    reinvShare: 0.60, stateStake: 0, workerProfitShare: 0, layoffSq: 1.0, wageFallMult: 1.0,
+    openness: 0, canNationalize: true, canPrivatize: true, canSubsidize: true,
+    summary: 'Mixed market economy: state-built and nationalized plants remit profits to the treasury, and the state can subsidize, nationalize or privatize sectors.',
+  },
+  corporatist: {
+    id: 'corporatist', name: 'Corporatism', privateOwners: true,
+    agriLaborShare: 0.65, indHireMult: 1.0, indBuildMult: 1.0, stateBuildMult: 0.96,
+    reinvShare: 0.62, stateStake: 0.15, workerProfitShare: 0.15, layoffSq: 1.08, wageFallMult: 0.75,
+    openness: 0, canNationalize: true, canPrivatize: true, canSubsidize: true,
+    summary: 'Tripartite profit sharing (70% owners, 15% labor, 15% state) with stickier wages and moderated slump layoffs.',
+  },
+  stateCapitalism: {
+    id: 'stateCapitalism', name: 'State Capitalism', privateOwners: true,
+    agriLaborShare: 0.65, indHireMult: 1.0, indBuildMult: 1.0, stateBuildMult: 0.88,
+    reinvShare: 0.56, stateStake: 0.40, workerProfitShare: 0, layoffSq: 1.05, wageFallMult: 0.9,
+    openness: 0, canNationalize: true, canPrivatize: true, canSubsidize: true,
+    summary: 'Private firms invest alongside a 40% state stake in industry and extraction profits, with 12% cheaper state construction.',
+  },
+  cooperative: {
+    id: 'cooperative', name: 'Worker Cooperatives', privateOwners: false,
+    agriLaborShare: 0.65, indHireMult: 1.0, indBuildMult: 1.0, stateBuildMult: 1.0,
+    reinvShare: 0.60, stateStake: 0, workerProfitShare: 0.70, layoffSq: 1.15, wageFallMult: 0.8,
+    openness: 0, canNationalize: false, canPrivatize: false, canSubsidize: true,
+    summary: 'Workforces own enterprises collectively: 70% of surplus is paid as worker/clerk dividends and 30% reinvests into cooperative capital.',
+  },
+  planned: {
+    id: 'planned', name: 'Planned Economy', privateOwners: false,
+    agriLaborShare: 0.65, indHireMult: 1.0, indBuildMult: 1.0, stateBuildMult: 0.95,
+    reinvShare: 0, stateStake: 1.0, workerProfitShare: 0, layoffSq: 99, wageFallMult: 0.7,
+    openness: -0.08, canNationalize: false, canPrivatize: false, canSubsidize: true,
+    summary: '100% state enterprise ownership: all profits and losses go to the treasury, officials manage plants, and plants avoid wage-squeeze layoffs.',
+  },
+};
+
+function econModelOf(c) {
+  const law = c && c.laws && c.laws.economy
+    ? c.laws.economy
+    : (c && typeof LAW_PRESETS !== 'undefined' && LAW_PRESETS[c.gov] ? LAW_PRESETS[c.gov].economy : (c && c.gov === 'communist' ? 'planned' : 'interventionist'));
+  return ECON_MODELS[law] || ECON_MODELS.interventionist;
+}
+
+function econOpennessParts(c) {
+  const m = econModelOf(c);
+  if (!m || !m.openness) return [];
+  return [[m.name, m.openness]];
+}
+
+function computeTradeOpenness(game, c) {
+  const regOpen = typeof regimeTradeOpenness === 'function' ? regimeTradeOpenness(game, c).reduce((s, [, v]) => s + v, 0) : 0;
+  const econOpen = econOpennessParts(c).reduce((s, [, v]) => s + v, 0);
+  const ww = typeof worldWarTradeDrag === 'function' ? worldWarTradeDrag(game, c) : 0;
+  return clamp(0.2 + 0.07 * c.trade.length - effectiveTariff(game, c) * 0.6 - (isAtWar(game, c.id) ? 0.1 : 0) + regOpen + econOpen - ww, 0.03, 0.75);
+}
+
 function newCountryEcon(c) {
   const prices = {};
   for (const g of GOOD_KEYS) prices[g] = GOODS[g].base;
@@ -139,7 +217,8 @@ function newCountryEcon(c) {
     tech: c.tech, prices, pprod: Object.assign({}, prices), fulfill: Object.fromEntries(GOOD_KEYS.map(g => [g, 1])),
     S: zeroGoods(), D: zeroGoods(), imports: zeroGoods(), exports: zeroGoods(),
     investPool: 0, statePool: 0, projects: [], autoInvest: true,
-    gdpM: 0, prevGdpM: 0, gdpAnnual: 0, taxBase: 0, tariffRev: 0, stateProfit: 0, tau: 0.25,
+    gdpM: 0, prevGdpM: 0, gdpAnnual: 0, taxBase: 0, tariffRev: 0, stateProfit: 0, subsidyCost: 0, tau: 0.25,
+    stockpile: {}, stockBuy: {}, stockRelease: {}, stockPending: {}, exportBans: {}, subsidies: {},
     popType: zeroPops(), solType: zeroPops(), incType: zeroPops(), unempType: zeroPops(),
     avgSol: 50, strataSol: { lower: 50, middle: 50, upper: 50 }, unemployment: 0, literacy: 0.3,
     popIdeo: { econ: 0, auth: 0 }, contentment: 0, armsRatio: 1, tradeBalance: 0, built: 0,
@@ -162,17 +241,24 @@ function productivity(game, c) {
   return Math.max(0.05, prod);
 }
 
-function constructionCost(c, t) {
-  const P = c.econ.prices;
-  return BUILDINGS[t].cost * (0.4 * P.steel / GOODS.steel.base + 0.4 * P.timber / GOODS.timber.base + 0.2 * P.tools / GOODS.tools.base);
+function constructionCost(c, t, isState) {
+  const P = c.econ.prices, def = BUILDINGS[t], m = econModelOf(c);
+  const base = def.cost * (0.4 * P.steel / GOODS.steel.base + 0.4 * P.timber / GOODS.timber.base + 0.2 * P.tools / GOODS.tools.base);
+  const indM = def.kind === 'Industry' ? m.indBuildMult : 1;
+  const stM = isState ? m.stateBuildMult : 1;
+  return base * indM * stM;
 }
 
-function ownersAllowed(c) { return c.gov !== 'communist'; }
+// Whether non-state capital (private owners or worker cooperatives) invests via investPool.
+function ownersAllowed(c) { return econModelOf(c).id !== 'planned'; }
+// Whether private capitalists and landowners hold ownership positions.
+function privateOwnersAllowed(c) { return econModelOf(c).privateOwners; }
 
-// How fast wages can fall each month (4c). Free unions defend pay hardest.
+// How fast wages can fall each month (4c). Free unions and corporatism defend pay hardest.
 function wageFall(c) {
   const l = c.laws && c.laws.labor;
-  return l === 'unions' ? 0.03 : l === 'stateUnions' ? 0.045 : 0.09;
+  const base = l === 'unions' ? 0.03 : l === 'stateUnions' ? 0.045 : 0.09;
+  return base * econModelOf(c).wageFallMult;
 }
 
 // Unemployment insurance (4c): the replacement rate of lost income. Set by the
@@ -185,14 +271,21 @@ function uiRate(c) {
   return clamp(base * (c.policy.welfare || 0) / 8, 0, 0.7);
 }
 
+function mapOwnerJob(c, t) {
+  if (t !== 'capitalists' && t !== 'landowners') return t;
+  const m = econModelOf(c);
+  if (m.id === 'planned') return 'officials';
+  if (m.id === 'cooperative') return t === 'capitalists' ? 'clerks' : 'laborers';
+  return t;
+}
+
 function provinceJobs(c, p) {
   const J = zeroPops();
-  const owners = ownersAllowed(c);
   for (const b of p.buildings) {
     const def = BUILDINGS[b.t];
     for (const t in def.jobs) {
-      if (!owners && (t === 'capitalists' || t === 'landowners')) { J.officials += def.jobs[t] * b.level * b.active; continue; }
-      J[t] += def.jobs[t] * b.level * b.active;
+      const tt = mapOwnerJob(c, t);
+      J[tt] += def.jobs[t] * b.level * b.active;
     }
   }
   const pop = p.pop;
@@ -305,10 +398,14 @@ function resourceFree(p, r) {
   return p.res[r] - used;
 }
 
-function addBuilding(p, t, n) {
+function addBuilding(p, t, n, isState) {
   const b = p.buildings.find(x => x.t === t);
-  if (b) b.level += n;
-  else p.buildings.push({ t, level: n, active: 1, idle: 0, va: 0 });
+  if (b) {
+    b.level += n;
+    if (isState) b.stateLvl = Math.min(b.level, (b.stateLvl || 0) + n);
+  } else {
+    p.buildings.push({ t, level: n, stateLvl: isState ? n : 0, active: 1, idle: 0, va: 0 });
+  }
 }
 
 // ------------------------------------------------------------------ monthly tick
@@ -337,8 +434,7 @@ function tickProduction(game, warmup) {
     for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi]; effF[g] = fSrc ? (fSrc[g] ?? E.fulfill[g]) : E.fulfill[g]; }
     E.prod = productivity(game, c);
     E.N = zeroPops();
-    const regOpen = typeof regimeTradeOpenness === 'function' ? regimeTradeOpenness(game, c).reduce((s, [, v]) => s + v, 0) : (c.gov === 'communist' ? -0.08 : 0);
-    E.tau = clamp(0.2 + 0.07 * c.trade.length - effectiveTariff(game, c) * 0.6 - (isAtWar(game, c.id) ? 0.1 : 0) + regOpen - (typeof worldWarTradeDrag === 'function' ? worldWarTradeDrag(game, c) : 0), 0.03, 0.75);
+    E.tau = computeTradeOpenness(game, c);
     E.vec = {}; E.cost = {};
     for (const tier in NEEDS) {
       const v = zeroGoods();
@@ -363,6 +459,13 @@ function tickProduction(game, warmup) {
     // Housing construction (society.js) is real construction too: a monthly rate, set
     // by society each time it runs.
     E.construction += E.housingSpend || 0;
+    // Inject any released strategic stockpile directly into domestic supply.
+    if (E.stockRelease) {
+      for (let si = 0; si < STOCKPILE_GOODS.length; si++) {
+        const gk = STOCKPILE_GOODS[si];
+        if (E.stockRelease[gk] > 0) { E.S[gk] += E.stockRelease[gk]; E.stockRelease[gk] = 0; }
+      }
+    }
   }
   for (const p of provs) { const E = game.countries[p.owner].econ; for (const t of POP_KEYS) E.N[t] += p.pops[t]; }
 
@@ -377,13 +480,12 @@ function tickProduction(game, warmup) {
     const working = 1 - Math.max(0, (c.elderly || 0.06) - 0.06);
     for (const t of POP_KEYS) fill[t] = J[t] > 0 ? Math.min(1, p.pops[t] * working * ((t === 'clerks' || t === 'officials') && p.excl ? 1 - p.excl : 1) / J[t]) : 1;
     p.fill = fill;
-    const ownersOk = ownersAllowed(c);
     const occFac = 1 - 0.5 * occupationFactor(game, p);
     const harvFac = typeof harvestFactor === 'function' ? harvestFactor(p) : 1;
     for (const b of p.buildings) {
       const def = BUILDINGS[b.t];
       let jw = 0, jf = 0;
-      for (const t in def.jobs) { const tt = (!ownersOk && (t === 'capitalists' || t === 'landowners')) ? 'officials' : t; jw += def.jobs[t]; jf += def.jobs[t] * fill[tt]; }
+      for (const t in def.jobs) { const tt = mapOwnerJob(c, t); jw += def.jobs[t]; jf += def.jobs[t] * fill[tt]; }
       b.staff = jw ? jf / jw : 1;
       const scale = b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (def.kind === 'Agriculture' ? harvFac : 1);
       let inF = 1;
@@ -423,7 +525,7 @@ function tickProduction(game, warmup) {
     }
   }
 
-  // 3. Government purchases
+  // 3. Government purchases & strategic stockpile accumulation
   for (const c of alive) {
     const E = c.econ, P = E.prices, G = E.gov;
     const buy = (g, k) => { const q = k / P[g]; E.govQ[g] += q; E.D[g] += q; };
@@ -432,6 +534,32 @@ function tickProduction(game, warmup) {
     buy('steel', G.infrastructure * 0.3 + E.construction * 0.25);
     buy('timber', G.infrastructure * 0.2 + E.construction * 0.15);
     buy('tools', G.infrastructure * 0.1 + E.construction * 0.1);
+    if (!warmup && E.stockBuy && E.statePool > 1000) {
+      E.stockPending = E.stockPending || {};
+      E.stockpile = E.stockpile || {};
+      const want = [];
+      for (let si = 0; si < STOCKPILE_GOODS.length; si++) {
+        const gk = STOCKPILE_GOODS[si];
+        E.stockPending[gk] = 0;
+        if (!E.stockBuy[gk]) continue;
+        const held = E.stockpile[gk] || 0;
+        const cap = Math.max(20, (E.D[gk] || 20) * 6);
+        if (held >= cap) continue;
+        const maxBuy = Math.min(cap - held, Math.max(2, (E.D[gk] || 10) * 0.2));
+        want.push({ gk, maxBuy, price: Math.max(1, P[gk]) });
+      }
+      let poolLeft = E.statePool * 0.18;
+      for (let i = 0; i < want.length && poolLeft > 0; i++) {
+        const share = poolLeft / (want.length - i);
+        const w = want[i];
+        const q = Math.min(w.maxBuy, share / w.price);
+        if (q > 0.01) {
+          E.D[w.gk] += q;
+          E.stockPending[w.gk] = q;
+          poolLeft -= q * w.price;
+        }
+      }
+    }
   }
 
 }
@@ -449,7 +577,7 @@ function tickAccounts(game, warmup) {
   for (const c of alive) {
     const E = c.econ, P = E.pprod, PC = E.prices, vb = E.vec.basic, ve = E.vec.everyday;
     E.prevGdpM = E.gdpM || 1;
-    E.gdpNew = 0; E.gdpRealNew = 0; E.taxGross = 0; E.stateProfitK = 0;
+    E.gdpNew = 0; E.gdpRealNew = 0; E.taxGross = 0; E.stateProfitK = 0; E.subsidyK = 0; E.coopSavings = 0;
     E.gross = {};
     const fSrc = E.fulfillS;
     const effF = effFs[c.id] = {};
@@ -468,11 +596,13 @@ function tickAccounts(game, warmup) {
       for (const g in def.in) pva -= def.in[g] * PC[g];
       pvaMap[bt] = pva;
     }
-    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), sFall: smooth(wageFall(c)) };
+    const model = econModelOf(c);
+    if (!model.canSubsidize && E.subsidies && Object.keys(E.subsidies).length) E.subsidies = {};
+    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)) };
   }
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ, P = E.pprod, PC = E.prices, effF = effFs[p.owner];
-    const cv = cVals[p.owner], pvaMap = cv.pva, ownersOk = cv.ownersOk, sFall = cv.sFall;
+    const cv = cVals[p.owner], pvaMap = cv.pva, ownersOk = cv.ownersOk, M = cv.model, sFall = cv.sFall;
     const gross = p.gross || (p.gross = zeroPops());
     for (let i = 0; i < POP_KEYS.length; i++) gross[POP_KEYS[i]] = 0;
     for (const b of p.buildings) {
@@ -496,24 +626,50 @@ function tickAccounts(game, warmup) {
       E.gdpRealNew += rva;
       // Nominal wages lag prices (money.js): the real wage factor moves value between wages and profits.
       // Sticky wages (4c): each building's wage bill per working level rises quickly
-      // with value added (over months) but falls more slowly still, more slowly where unions bargain. When
-      // demand drops, wages eat the margin and owners lay workers off instead.
+      // with value added (over months) but falls more slowly still, more slowly where unions bargain.
       const act = b.level * b.active * (b.staff == null ? 1 : b.staff);
       const vaA = act > 0.01 ? va / act : 0;
-      // Pay follows a smoothed value added, so only lasting declines (not monthly noise) meet sticky wages.
       if (act > 0.01) b.vaS = b.vaS == null ? vaA : b.vaS + (vaA - b.vaS) * s01;
-      const wT = Math.max(0, b.vaS || 0) * ECON.LABOR_SHARE * (E.realWage || 1);
+      const labShare = def.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE;
+      const wT = Math.max(0, b.vaS || 0) * labShare * (E.realWage || 1);
       if (!(b.wb >= 0)) b.wb = wT;
       b.wb += (wT - b.wb) * (wT > b.wb ? s015 : sFall);
       b.sq = vaA > 0 ? b.wb / vaA : (b.wb > 0 ? 2 : 0);
-      const wages = Math.min(Math.max(0, va), b.wb * act);
-      const profit = va - wages;
+      const subOn = !!(E.subsidies && E.subsidies[b.t] && M.canSubsidize && c.treasury > -(c.gdpNom || c.gdp) * 1.2);
+      const targetWages = b.wb * act;
+      let wages = Math.min(Math.max(0, va), targetWages);
+      let profit = va - wages;
+      if (subOn && targetWages > wages) {
+        const shortfall = targetWages - wages;
+        wages = targetWages;
+        E.subsidyK += shortfall;
+        profit = Math.min(0, va);
+      }
       let w = 0;
       for (const t in def.jobs) if (WAGE_WEIGHT[t]) w += def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t];
       if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += wages * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
       const owner = def.jobs.capitalists ? 'capitalists' : 'landowners';
-      if (!ownersOk) E.stateProfitK += profit;
-      else gross[owner] += profit;
+      const stateFrac = !ownersOk ? 1 : clamp((b.stateLvl || 0) / Math.max(1, b.level), 0, 1);
+      const nonStateFrac = 1 - stateFrac;
+      if (stateFrac > 0) E.stateProfitK += profit * stateFrac;
+      if (nonStateFrac > 0) {
+        const remP = profit * nonStateFrac;
+        if (M.id === 'cooperative') {
+          if (remP > 0) {
+            const divShare = M.workerProfitShare;
+            if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += remP * divShare * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
+            E.coopSavings += remP * (1 - divShare);
+          } else {
+            E.stateProfitK += remP * 0.25;
+          }
+        } else {
+          const stStake = remP > 0 && (def.kind === 'Industry' || def.kind === 'Extraction' || M.id === 'corporatist') ? M.stateStake : 0;
+          const wkStake = remP > 0 ? M.workerProfitShare : 0;
+          if (stStake > 0) E.stateProfitK += remP * stStake;
+          if (wkStake > 0 && w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += remP * wkStake * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
+          gross[owner] += remP * (1 - stStake - wkStake);
+        }
+      }
     }
     gross.peasants += p.subsist * P.grain;
     E.gdpNew += p.subsist * P.grain;
@@ -562,6 +718,22 @@ function tickAccounts(game, warmup) {
     E.uiAvg = E.uiAvg == null ? E.uiShare : E.uiAvg + (E.uiShare - E.uiAvg) / lagMonths(60);
     // The state's investment fund grows by this step's share of the monthly allocation.
     E.statePool += perStep(G.investment);
+    // Settle strategic stockpile purchases from the state fund after market clearing.
+    if (!warmup && E.stockPending) {
+      E.stockpile = E.stockpile || {};
+      for (let si = 0; si < STOCKPILE_GOODS.length; si++) {
+        const gk = STOCKPILE_GOODS[si], pend = E.stockPending[gk] || 0;
+        if (pend > 0) {
+          const got = pend * (E.fulfill[gk] != null ? E.fulfill[gk] : 1);
+          const cost = got * (E.prices[gk] || GOODS[gk].base);
+          const pay = Math.min(Math.max(0, E.statePool), cost);
+          const actual = cost > 0 ? got * (pay / cost) : 0;
+          E.statePool -= pay;
+          E.stockpile[gk] = (E.stockpile[gk] || 0) + actual;
+          E.stockPending[gk] = 0;
+        }
+      }
+    }
   }
   // Pops: taxes, spending, savings, standard of living.
   for (const c of alive) {
@@ -575,7 +747,7 @@ function tickAccounts(game, warmup) {
     // Rents (society.js): tenants pay, owners receive last month's rents.
     let rentNew = 0;
     const ownersN = (p.pops.capitalists || 0) + (p.pops.landowners || 0);
-    const ownersOk = ownersAllowed(c), cv = cVals[p.owner], taxFac = provTaxFactor(p);
+    const ownersOk = privateOwnersAllowed(c), cv = cVals[p.owner], taxFac = provTaxFactor(p);
     if (p.rentIn && (!ownersOk || ownersN < 1)) E.stateProfitK += p.rentIn;
     for (let ti = 0; ti < POP_KEYS.length; ti++) {
       const t = POP_KEYS[ti];
@@ -605,7 +777,8 @@ function tickAccounts(game, warmup) {
       p.inc[t] = incPC;
       let saved = incPC - spend;
       if (saved > 0 && (t === 'capitalists' || t === 'landowners')) {
-        const reinv = c.gov === 'corporateState' ? 0.7 : 0.6;
+        const baseReinv = cv.model.reinvShare || 0.6;
+        const reinv = c.gov === 'corporateState' ? Math.max(baseReinv, 0.7) : baseReinv;
         E.privateSavings += saved * reinv * N;
         saved *= 1 - reinv;
       }
@@ -621,29 +794,32 @@ function tickAccounts(game, warmup) {
 
   // 6. Labor market, building activity, pop growth, literacy
   for (const p of provs) {
-    const c = game.countries[p.owner];
+    const c = game.countries[p.owner], E = c.econ, cv = cVals[p.owner], M = cv.model;
     const J = p.jobs;
     for (const b of p.buildings) {
-      // Private owners lay off when wages eat the margin; a planned economy keeps them running.
-      const squeezed = ownersAllowed(c) && c.laws.economy !== 'planned' && (b.sq || 0) > 1;
-      if (b.pva <= 0) b.active = Math.max(0, b.active - perStep(0.1));
+      // Private owners lay off when wages eat the margin; planned, state-owned and subsidized plants stay running.
+      const subOn = !!(E.subsidies && E.subsidies[b.t] && M.canSubsidize);
+      const allState = !cv.ownersOk || (b.stateLvl || 0) >= b.level;
+      const squeezed = !allState && !subOn && M.layoffSq < 90 && (b.sq || 0) > M.layoffSq;
+      if (b.pva <= 0 && !subOn) b.active = Math.max(0, b.active - perStep(0.1));
       else if (squeezed) b.active = Math.max(0.3, b.active - perStep(0.02));
-      else if (b.staff > 0.85 && (b.sq || 0) < 0.96) b.active = Math.min(1, b.active + perStep(0.05));
+      else if (b.staff > 0.85 && (subOn || (b.sq || 0) < 0.96)) b.active = Math.min(1, b.active + perStep(0.05));
       // Months spent idle; a building idle for two years is closed.
       b.idle = b.active < 0.15 ? b.idle + TIME.STEP_MONTHS : 0;
     }
     if (!warmup) {
       p.buildings = p.buildings.filter(b => {
-        if (b.idle >= 24) { b.level--; b.idle = 0; b.active = 0.3; }
+        if (b.idle >= 24) { b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); b.idle = 0; b.active = 0.3; }
         return b.level > 0;
       });
     }
     for (const t of JOB_KEYS) {
       const N = p.pops[t], want = J[t];
       if (N < want) {
-        // Officials need higher education; clerks need literacy.
+        // Officials need higher education; clerks need literacy; agrarian estates throttle factory hiring.
         const lit = (POP_TYPES[t].literate ? 0.15 + 0.85 * p.lit : 1) * (t === 'officials' ? clamp(0.4 + (p.uni || 0) * 4, 0.4, 1.2) : t === 'clerks' ? clamp(0.6 + (p.sec == null ? 0.22 : p.sec) * 2, 0.6, 1.25) : 1);
-        const hire = Math.min(p.pops.peasants * 0.05, (want - N) * (t === 'soldiers' ? 0.5 : 0.25)) * lit;
+        const hireMult = t === 'workers' ? M.indHireMult : 1;
+        const hire = Math.min(p.pops.peasants * 0.05, (want - N) * (t === 'soldiers' ? 0.5 : 0.25)) * lit * hireMult;
         p.pops.peasants -= hire; p.pops[t] += hire;
       } else if (N > want) {
         const fire = (N - want) * (t === 'soldiers' ? 0.3 : 0.06);
@@ -668,13 +844,14 @@ function tickAccounts(game, warmup) {
     const E = c.econ;
     // High real interest rates make owners hold back; cheap money draws investment out.
     const realRate = (E.rate == null ? 0.04 : E.rate) - (E.piE ? moneyAnnual(E, E.piE) : 0);
-    if (ownersAllowed(c)) E.investPool += perStep(E.privateSavings * clamp(1 - (realRate - 0.02) * 4, 0.6, 1.3));
+    if (ownersAllowed(c)) E.investPool += perStep((E.privateSavings + (E.coopSavings || 0)) * clamp(1 - (realRate - 0.02) * 4, 0.6, 1.3));
     if (!warmup) {
       runConstruction(game, c);
       // The player's queued orders come before the ministries' own choices.
       if (E.queue && E.queue.length) runQueue(game, c);
       invest(game, c, 'private');
       if (c.id !== game.player || E.autoInvest) invest(game, c, 'state');
+      if (c.id !== game.player) aiEconLevers(game, c);
     }
     // Capital that finds no use at home looks abroad; what is lent leaves (payments.js).
     E.capitalOffer = Math.max(0, E.investPool) * smooth(0.005);
@@ -729,6 +906,7 @@ function tickAccounts(game, warmup) {
     E.gdpAnnual = yearlyOf(E.gdpM) / 1e6;
     E.taxBase = E.taxGross / 1e6;
     E.stateProfit = E.stateProfitK / 1e6;
+    E.subsidyCost = (E.subsidyK || 0) / 1e6;
     const desiredArms = (E.gov.military * 0.35 + E.gov.police * 0.3) / GOODS.arms.base;
     E.armsRatio = desiredArms > 0 ? clamp(E.govQ.arms * E.fulfill.arms / desiredArms, 0, 1.5) : 1;
   }
@@ -749,29 +927,34 @@ function clearMarkets(game, alive) {
       const ms = b.members.map(id => game.countries[id]).filter(c => c.alive);
       const tb = BLOC_TYPES[b.type].openness;
       let ex = 0, need = 0, SS = 0, DD = 0;
-      // The exchange rate shifts trade inside a bloc too (payments.js).
+      // The exchange rate shifts trade inside a bloc too (payments.js). Export bans keep supply home.
       const fw = c => (typeof fxWeights === 'function' ? fxWeights(c) : [1, 1]);
-      for (const c of ms) { const r = res[c.id], [wE, wI] = fw(c); SS += r.S; DD += r.D; if (r.S > r.D) ex += (r.S - r.D) * tb * wE; else need += (r.D - r.S) * Math.min(1, tb * wI) * (1 - (c.econ.importSqueeze || 0)); }
+      for (const c of ms) {
+        const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
+        SS += r.S; DD += r.D;
+        if (r.S > r.D) { if (!banned) ex += (r.S - r.D) * tb * wE; }
+        else need += (r.D - r.S) * Math.min(1, tb * wI) * (1 - (c.econ.importSqueeze || 0));
+      }
       const traded = Math.min(ex, need);
       const rE = ex > 0 ? traded / ex : 0, rI = need > 0 ? traded / need : 0;
       const bpT = base * clamp(Math.pow((DD + 1e-6) / (SS + 1e-6), ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
       b.prices[g] = (b.prices[g] || base) * (1 - smooth(ECON.PRICE_SPEED)) + bpT * smooth(ECON.PRICE_SPEED);
       for (const c of ms) {
-        const r = res[c.id];
-        const [wE, wI] = fw(c);
-        r.exB = r.S > r.D ? (r.S - r.D) * tb * wE * rE : 0;
+        const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
+        r.exB = !banned && r.S > r.D ? (r.S - r.D) * tb * wE * rE : 0;
         r.imB = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * (1 - (c.econ.importSqueeze || 0)) : 0;
       }
     }
     let exportable = 0, need = 0, SS = 0, DD = 0;
     for (const c of alive) {
-      const E = c.econ, r = res[c.id];
+      const E = c.econ, r = res[c.id], banned = !!(E.exportBans && E.exportBans[g]);
       const S = r.S - r.exB, D = r.D - r.imB;
       SS += E.S[g]; DD += E.D[g];
       // A nation out of foreign currency can only buy what it can pay for (payments.js).
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
       // A strong currency buys more abroad, but never more than the nation lacks.
-      if (S > D) exportable += (S - D) * E.tau * wE; else need += (D - S) * Math.min(1, E.tau * wI) * (1 - (E.importSqueeze || 0));
+      if (S > D) { if (!banned) exportable += (S - D) * E.tau * wE; }
+      else need += (D - S) * Math.min(1, E.tau * wI) * (1 - (E.importSqueeze || 0));
     }
     const traded = Math.min(exportable, need);
     const rE = exportable > 0 ? traded / exportable : 0, rI = need > 0 ? traded / need : 0;
@@ -779,10 +962,10 @@ function clearMarkets(game, alive) {
     const wp = W.prices[g] = (W.prices[g] || base) * (1 - smooth(ECON.PRICE_SPEED)) + wpT * smooth(ECON.PRICE_SPEED);
     W.S[g] = SS; W.D[g] = DD; W.traded[g] = traded;
     for (const c of alive) {
-      const E = c.econ, r = res[c.id], S = E.S[g], D = E.D[g];
+      const E = c.econ, r = res[c.id], S = E.S[g], D = E.D[g], banned = !!(E.exportBans && E.exportBans[g]);
       const S2 = r.S - r.exB, D2 = r.D - r.imB;
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
-      const ex = S2 > D2 ? (S2 - D2) * E.tau * wE * rE : 0;
+      const ex = !banned && S2 > D2 ? (S2 - D2) * E.tau * wE * rE : 0;
       const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * (1 - (E.importSqueeze || 0)) : 0;
       const avail = S - r.exB - ex + r.imB + im;
       E.exports[g] = ex + r.exB; E.imports[g] = im + r.imB;
@@ -931,7 +1114,7 @@ function runConstruction(game, c) {
     if (p.owner !== c.id) return false; // lost the province
     const def = BUILDINGS[pr.t];
     if (def.res && resourceFree(p, def.res) <= 0) return false;
-    addBuilding(p, pr.t, 1);
+    addBuilding(p, pr.t, 1, pr.funder === 'state' || pr.funder === 'you');
     E.built++;
     if (pr.funder === 'you') done.push(def.name);
     return false;
@@ -956,7 +1139,7 @@ function buildSites(game, c, t) {
 }
 
 function projectCost(game, c, t, prov) {
-  return constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1);
+  return constructionCost(c, t, true) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1);
 }
 
 // Where a queued order would be built now: the province the player chose, else the ministries' choice.
@@ -1051,12 +1234,14 @@ function cancelProject(game, index) {
 // Aggregate buildings across a nation for display.
 function nationalIndustry(game, c) {
   const out = {};
-  for (const t of BUILDING_KEYS) out[t] = { t, levels: 0, employed: 0, jobs: 0, va: 0, output: 0, active: 0 };
+  const planned = !ownersAllowed(c);
+  for (const t of BUILDING_KEYS) out[t] = { t, levels: 0, stateLevels: 0, employed: 0, jobs: 0, va: 0, output: 0, active: 0 };
   for (const p of game.world.provinces) {
     if (p.owner !== c.id) continue;
     for (const b of p.buildings) {
       const o = out[b.t], def = BUILDINGS[b.t];
       o.levels += b.level;
+      o.stateLevels += planned ? b.level : Math.min(b.level, b.stateLvl || 0);
       const jobs = Object.values(def.jobs).reduce((a, x) => a + x, 0) * b.level;
       o.jobs += jobs;
       o.employed += jobs * b.active * (b.staff === undefined ? 1 : b.staff);
@@ -1067,6 +1252,158 @@ function nationalIndustry(game, c) {
   }
   for (const t in out) { const o = out[t]; if (o.levels) { o.va /= o.levels; o.active /= o.levels; } }
   return out;
+}
+
+// Read-only ownership summary for the Economy tab.
+function ownershipSummary(game, c) {
+  const m = econModelOf(c), ind = nationalIndustry(game, c);
+  let total = 0, state = 0;
+  for (const t of BUILDING_KEYS) { total += ind[t].levels; state += ind[t].stateLevels; }
+  const nonState = Math.max(0, total - state);
+  const coop = m.id === 'cooperative' ? nonState : 0;
+  const priv = m.id === 'cooperative' ? 0 : nonState;
+  const activeSubs = m.canSubsidize ? Object.keys((c.econ && c.econ.subsidies) || {}).filter(k => c.econ.subsidies[k]) : [];
+  const activeBans = Object.keys((c.econ && c.econ.exportBans) || {}).filter(k => c.econ.exportBans[k]);
+  return {
+    model: m, total, state, priv, coop,
+    stateShare: total > 0 ? state / total : (m.id === 'planned' ? 1 : 0),
+    privShare: total > 0 ? priv / total : 0,
+    coopShare: total > 0 ? coop / total : 0,
+    activeSubs, activeBans,
+  };
+}
+
+// Nationalize one private level of buildingType (closed-loop buyout into investPool, or autocratic seizure).
+function nationalizeSector(game, c, buildingType, seize) {
+  if (!BUILDINGS[buildingType]) return { ok: false, msg: 'Unknown building.' };
+  const m = econModelOf(c);
+  if (!m.canNationalize) return { ok: false, msg: `${m.name} does not permit nationalizing private enterprises.` };
+  if (seize && GOVS[c.gov].elections === 'free') return { ok: false, msg: 'Uncompensated seizure requires an authoritarian regime.' };
+  const provs = provincesOf(game, c.id);
+  let targetB = null, targetP = null;
+  for (const p of provs) {
+    const b = p.buildings.find(x => x.t === buildingType && x.level > (x.stateLvl || 0));
+    if (b) { targetB = b; targetP = p; break; }
+  }
+  if (!targetB) return { ok: false, msg: `All ${BUILDINGS[buildingType].name} levels are already state-owned (or none exist).` };
+  const E = c.econ, rawCost = constructionCost(c, buildingType, false) * 0.75;
+  const costNom = seize ? 0 : rawCost / 1e6 * (E.pl || 1);
+  if (!seize && c.treasury - costNom < -(c.gdpNom || c.gdp)) return { ok: false, msg: 'The treasury cannot borrow enough for the buyout.' };
+  if (!seize) {
+    c.treasury -= costNom;
+    E.investPool = (E.investPool || 0) + rawCost;
+    if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
+    adjust(c, { business: -3, workers: 2 });
+  } else {
+    if (E.conf != null) E.conf = Math.max(0.3, E.conf - 0.08);
+    adjust(c, { business: -10, workers: 4, legitimacy: -3 });
+  }
+  targetB.stateLvl = Math.min(targetB.level, (targetB.stateLvl || 0) + 1);
+  logNews(game, `${c.name} ${seize ? 'seizes' : 'nationalizes'} a ${BUILDINGS[buildingType].name} in ${targetP.name}.`, 'econ', [c.id]);
+  return { ok: true, msg: `${seize ? 'Seized' : 'Nationalized'} 1 level of ${BUILDINGS[buildingType].name} in ${targetP.name}${seize ? ' (business confidence −8%).' : ` for ${fmtMoney(costNom)}.`}` };
+}
+
+// Privatize one state-owned level of buildingType (closed-loop sale from investPool to treasury).
+function privatizeSector(game, c, buildingType) {
+  if (!BUILDINGS[buildingType]) return { ok: false, msg: 'Unknown building.' };
+  const m = econModelOf(c);
+  if (!m.canPrivatize) return { ok: false, msg: `${m.name} does not permit privatizing state enterprises.` };
+  const provs = provincesOf(game, c.id);
+  let targetB = null, targetP = null;
+  for (const p of provs) {
+    const b = p.buildings.find(x => x.t === buildingType && (x.stateLvl || 0) > 0);
+    if (b) { targetB = b; targetP = p; break; }
+  }
+  if (!targetB) return { ok: false, msg: `No state-owned ${BUILDINGS[buildingType].name} levels to privatize.` };
+  const E = c.econ, rawVal = constructionCost(c, buildingType, false) * 0.65;
+  const avail = Math.max(0, E.investPool || 0);
+  if (avail < rawVal * 0.25) return { ok: false, msg: 'Private capital lacks the funds to buy this enterprise.' };
+  const paidRaw = Math.min(avail, rawVal);
+  const revNom = paidRaw / 1e6 * (E.pl || 1);
+  E.investPool = Math.max(0, avail - paidRaw);
+  c.treasury += revNom;
+  if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
+  targetB.stateLvl = Math.max(0, (targetB.stateLvl || 0) - 1);
+  if (E.conf != null) E.conf = Math.min(1.8, E.conf + 0.03);
+  adjust(c, { business: 4, workers: -3 });
+  logNews(game, `${c.name} privatizes a ${BUILDINGS[buildingType].name} in ${targetP.name} for ${fmtMoney(revNom)}.`, 'econ', [c.id]);
+  return { ok: true, msg: `Privatized 1 level of ${BUILDINGS[buildingType].name} in ${targetP.name}, raising ${fmtMoney(revNom)}.` };
+}
+
+// Toggle operating wage-shortfall subsidy for a building type.
+function toggleSectorSubsidy(game, c, buildingType) {
+  if (!BUILDINGS[buildingType]) return { ok: false, msg: 'Unknown building.' };
+  const m = econModelOf(c);
+  if (!m.canSubsidize) return { ok: false, msg: `${m.name} forbids industrial subsidies.` };
+  const E = c.econ;
+  E.subsidies = E.subsidies || {};
+  if (E.subsidies[buildingType]) {
+    delete E.subsidies[buildingType];
+    return { ok: true, msg: `Ended subsidies for ${BUILDINGS[buildingType].name}.` };
+  }
+  const active = Object.keys(E.subsidies).filter(k => E.subsidies[k]);
+  if (active.length >= MAX_SUBSIDIES) return { ok: false, msg: `At most ${MAX_SUBSIDIES} sectors may be subsidized at once.` };
+  E.subsidies[buildingType] = true;
+  return { ok: true, msg: `Subsidizing ${BUILDINGS[buildingType].name}: the state covers wage shortfalls so plants stay open.` };
+}
+
+// Toggle strategic stockpile accumulation for a strategic good.
+function toggleStockpile(game, c, goodKey) {
+  if (!STOCKPILE_GOODS.includes(goodKey)) return { ok: false, msg: 'That good cannot be stockpiled.' };
+  const E = c.econ;
+  E.stockBuy = E.stockBuy || {};
+  E.stockBuy[goodKey] = !E.stockBuy[goodKey];
+  return { ok: true, msg: E.stockBuy[goodKey] ? `Stockpiling ${GOODS[goodKey].name} from the state fund (up to 6 months of demand).` : `Stopped stockpiling ${GOODS[goodKey].name}.` };
+}
+
+// Release 50% (or all if small) of a strategic stockpile directly into domestic supply.
+function releaseStockpile(game, c, goodKey) {
+  if (!STOCKPILE_GOODS.includes(goodKey)) return { ok: false, msg: 'Unknown strategic good.' };
+  const E = c.econ;
+  E.stockpile = E.stockpile || {};
+  E.stockRelease = E.stockRelease || {};
+  const held = E.stockpile[goodKey] || 0;
+  if (held < 0.5) return { ok: false, msg: `No ${GOODS[goodKey].name.toLowerCase()} held in strategic reserve.` };
+  const amt = held < 20 ? held : held * 0.5;
+  E.stockpile[goodKey] = Math.max(0, held - amt);
+  E.stockRelease[goodKey] = (E.stockRelease[goodKey] || 0) + amt;
+  return { ok: true, msg: `Releasing ${amt.toFixed(0)} units of ${GOODS[goodKey].name.toLowerCase()} onto the domestic market next month.` };
+}
+
+// Toggle export ban on a good (keeps supply home at the cost of exporters' goodwill).
+function toggleExportBan(game, c, goodKey) {
+  if (!GOODS[goodKey]) return { ok: false, msg: 'Unknown good.' };
+  const E = c.econ;
+  E.exportBans = E.exportBans || {};
+  if (E.exportBans[goodKey]) {
+    delete E.exportBans[goodKey];
+    return { ok: true, msg: `Lifted export ban on ${GOODS[goodKey].name}.` };
+  }
+  const active = Object.keys(E.exportBans).filter(k => E.exportBans[k]);
+  if (active.length >= MAX_EXPORT_BANS) return { ok: false, msg: `At most ${MAX_EXPORT_BANS} export bans may be active at once.` };
+  E.exportBans[goodKey] = true;
+  return { ok: true, msg: `Export ban placed on ${GOODS[goodKey].name}: domestic supply stays home, while exporters lose foreign sales.` };
+}
+
+// AI nations use stockpiles, export bans, and subsidies by the same rules.
+function aiEconLevers(game, c) {
+  const E = c.econ, m = econModelOf(c);
+  E.stockBuy = E.stockBuy || {};
+  E.stockpile = E.stockpile || {};
+  E.exportBans = E.exportBans || {};
+  E.subsidies = E.subsidies || {};
+  // Grain export ban in severe food shortages; lift once food is plentiful.
+  if (E.fulfill.grain < 0.78 && !E.exportBans.grain && Object.keys(E.exportBans).length < MAX_EXPORT_BANS) E.exportBans.grain = true;
+  else if (E.exportBans.grain && E.fulfill.grain > 0.94) delete E.exportBans.grain;
+  // Release grain or arms stockpiles in a crisis/war; accumulate when flush.
+  if ((E.stockpile.grain || 0) > 10 && E.fulfill.grain < 0.85) releaseStockpile(game, c, 'grain');
+  if ((E.stockpile.arms || 0) > 10 && isAtWar(game, c.id) && E.fulfill.arms < 0.85) releaseStockpile(game, c, 'arms');
+  E.stockBuy.grain = E.statePool > 25000 && E.fulfill.grain > 0.95 && (E.stockpile.grain || 0) < (E.D.grain || 20) * 3;
+  E.stockBuy.arms = E.statePool > 25000 && (c.policy.military >= 3.5 || (c.revanchism || 0) > 0.2) && (E.stockpile.arms || 0) < (E.D.arms || 15) * 3;
+  // Wartime arms factory subsidy if economic model allows it.
+  if (m.canSubsidize && isAtWar(game, c.id) && !E.subsidies.armsFactory && Object.keys(E.subsidies).length < MAX_SUBSIDIES) E.subsidies.armsFactory = true;
+  else if (E.subsidies.armsFactory && !isAtWar(game, c.id)) delete E.subsidies.armsFactory;
+  if (!m.canSubsidize) E.subsidies = {};
 }
 
 function provinceSol(p) {

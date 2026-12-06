@@ -4414,6 +4414,138 @@ test('new government types and regime mechanics: presets, legitimacy, franchise,
   assert(r.plannedSumBar && r.plannedFypLeg, 'non-communist planned economies must show FYP progress and receive FYP legitimacy: ' + JSON.stringify(r));
 });
 
+test('economic models, ownership transfers, subsidies, stockpiles, and export bans conserve accounts and trade', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runLocal } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'econvisuals.js'), 'utf8'), ctx, { filename: 'js/econvisuals.js' });
+  const r = runLocal(`(() => {
+    const g = createGame('econ-models-1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], E = c.econ;
+    const econKeys = Object.keys(LAW_CATS.economy.opts);
+
+    // 1. All 7 economic models match ECON_MODELS, opennessParts === E.tau, pies & Sankey conserve, faction breakdown matches
+    let maxTauDiff = 0, maxPieDiff = 0, maxCauseDiff = 0, maxMfDiff = 0, maxFacDiff = 0;
+    const missingModels = [];
+    for (const k of econKeys) {
+      if (!ECON_MODELS[k]) missingModels.push(k);
+      c.laws.economy = k;
+      tick(g); g.pending.length = 0;
+      const op = opennessParts(g, c);
+      maxTauDiff = Math.max(maxTauDiff, Math.abs(op.tau - E.tau));
+      const B = projectBudget(c);
+      const expSpend = annualize((B.spend || 0) + (B.interest || 0));
+      const p1 = pieSpending(g, c).slices.reduce((a, s) => a + s.value, 0);
+      const p2 = pieSpendingByCause(g, c).slices.reduce((a, s) => a + s.value, 0);
+      maxPieDiff = Math.max(maxPieDiff, Math.abs(p1 - expSpend));
+      maxCauseDiff = Math.max(maxCauseDiff, Math.abs(p2 - expSpend));
+      const mf = moneyFlowData(c);
+      maxMfDiff = Math.max(maxMfDiff, Math.abs(mf.left.reduce((a, n) => a + n.v, 0) - mf.right.reduce((a, n) => a + n.v, 0)));
+      const tgs = interestTargets(g, c).target;
+      for (const fk of Object.keys(tgs)) {
+        maxFacDiff = Math.max(maxFacDiff, Math.abs(factionLoyaltyParts(g, c, fk).target - tgs[fk]));
+      }
+    }
+
+    // 2. Ownership semantics across planned, cooperative, and laissez-faire
+    c.laws.economy = 'planned';
+    const plannedOwners = ownersAllowed(c);
+    c.laws.economy = 'cooperative';
+    const coopOwners = ownersAllowed(c);
+    const coopPrivOwners = privateOwnersAllowed(c);
+    for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+    const coopSavings = E.coopSavings || 0;
+
+    // 3. Nationalize & privatize round-trip (closed-loop money + stateLvl + serialization)
+    c.laws.economy = 'interventionist';
+    tick(g); g.pending.length = 0;
+    const ind0 = nationalIndustry(g, c);
+    const targetType = Object.keys(ind0).find(t => ind0[t].levels > ind0[t].stateLevels);
+    const st0 = ind0[targetType].stateLevels;
+    const tr0 = c.treasury, inv0 = E.investPool;
+    const natRes = nationalizeSector(g, c, targetType, false);
+    const st1 = nationalIndustry(g, c)[targetType].stateLevels;
+    const trAfterNat = c.treasury, invAfterNat = E.investPool;
+    // Verify stateLvl survives save/load
+    const saved = serializeGame(g);
+    const loaded = deserializeGame(saved);
+    const stLoaded = nationalIndustry(loaded, loaded.countries[0])[targetType].stateLevels;
+    const privRes = privatizeSector(g, c, targetType);
+    const st2 = nationalIndustry(g, c)[targetType].stateLevels;
+    const trAfterPriv = c.treasury;
+
+    // 4. Sector subsidies + export bans + stockpiles
+    const subRes = toggleSectorSubsidy(g, c, 'armsFactory');
+    const banRes = toggleExportBan(g, c, 'grain');
+    E.statePool = Math.max(E.statePool, 120000);
+    toggleStockpile(g, c, 'grain');
+    toggleStockpile(g, c, 'arms');
+    for (let m = 0; m < 4; m++) { tick(g); g.pending.length = 0; }
+    const grainExpUnderBan = E.exports ? (E.exports.grain || 0) : 0;
+    const stockG = E.stockpile.grain || 0, stockA = E.stockpile.arms || 0;
+    // Check world trade conservation under active export ban
+    let worldExp = 0, worldImp = 0;
+    for (const n of g.countries) if (n.alive) {
+      worldExp += n.econ.exports ? (n.econ.exports.grain || 0) : 0;
+      worldImp += n.econ.imports ? (n.econ.imports.grain || 0) : 0;
+    }
+    // Check faction parity and budget pie conservation with active subsidy + ban
+    const tgs2 = interestTargets(g, c).target;
+    for (const fk of Object.keys(tgs2)) {
+      maxFacDiff = Math.max(maxFacDiff, Math.abs(factionLoyaltyParts(g, c, fk).target - tgs2[fk]));
+    }
+    const B2 = projectBudget(c);
+    const expSpend2 = annualize((B2.spend || 0) + (B2.interest || 0));
+    maxPieDiff = Math.max(maxPieDiff, Math.abs(pieSpending(g, c).slices.reduce((a, s) => a + s.value, 0) - expSpend2));
+    maxCauseDiff = Math.max(maxCauseDiff, Math.abs(pieSpendingByCause(g, c).slices.reduce((a, s) => a + s.value, 0) - expSpend2));
+    const mf2 = moneyFlowData(c);
+    maxMfDiff = Math.max(maxMfDiff, Math.abs(mf2.left.reduce((a, n) => a + n.v, 0) - mf2.right.reduce((a, n) => a + n.v, 0)));
+
+    // Release stockpile injects into domestic supply on next tickProduction
+    const relRes = releaseStockpile(g, c, 'grain');
+    const queuedRelease = E.stockRelease.grain || 0;
+    tickProduction(g, false);
+    const releaseConsumed = (E.stockRelease.grain || 0) === 0;
+
+    // 5. No law option defines retired pc; switching to laissezFaire clears player subsidies; privatize refuses when investPool is empty
+    const lawPc = [];
+    for (const lk of LAW_KEYS) for (const ok in LAW_CATS[lk].opts) if (LAW_CATS[lk].opts[ok].fx && LAW_CATS[lk].opts[ok].fx.pc) lawPc.push(lk + ':' + ok);
+    c.laws.economy = 'laissezFaire';
+    const subClearedImmediate = ownershipSummary(g, c).activeSubs.length === 0;
+    tick(g); g.pending.length = 0;
+    const subClearedAfterTick = Object.keys(E.subsidies || {}).length === 0;
+    c.laws.economy = 'interventionist';
+    nationalizeSector(g, c, targetType, false);
+    E.investPool = 0;
+    const privBroke = privatizeSector(g, c, targetType);
+
+    return {
+      econCount: econKeys.length, missingModels,
+      maxTauDiff, maxPieDiff, maxCauseDiff, maxMfDiff, maxFacDiff,
+      plannedOwners, coopOwners, coopPrivOwners, coopSavings,
+      natOk: natRes.ok, privOk: privRes.ok, st0, st1, stLoaded, st2,
+      natMovedMoney: trAfterNat < tr0 && invAfterNat > inv0,
+      privRaisedMoney: trAfterPriv > trAfterNat,
+      subOk: subRes.ok, banOk: banRes.ok,
+      grainExpUnderBan, tradeDiff: Math.abs(worldExp - worldImp),
+      stockG, stockA, relOk: relRes.ok, queuedRelease, releaseConsumed,
+      lawPc, subClearedImmediate, subClearedAfterTick, privBrokeOk: privBroke.ok,
+    };
+  })()`);
+  assert(r.econCount === 7 && r.missingModels.length === 0, 'all 7 economic models must exist in ECON_MODELS: ' + JSON.stringify(r));
+  assert(r.maxTauDiff < 1e-9, 'opennessParts must match E.tau across all 7 economic models: ' + r.maxTauDiff);
+  assert(r.maxPieDiff < 1e-3 && r.maxCauseDiff < 1e-3, 'pieSpending and pieSpendingByCause must conserve spending with subsidies: ' + JSON.stringify(r));
+  assert(r.maxMfDiff < 1e-5, 'moneyFlowData must conserve flow across all economic models and subsidies: ' + r.maxMfDiff);
+  assert(r.maxFacDiff < 1e-6, 'factionLoyaltyParts must match interestTargets with subsidies and export bans: ' + r.maxFacDiff);
+  assert(!r.plannedOwners && r.coopOwners && !r.coopPrivOwners && r.coopSavings > 0, 'ownership semantics must distinguish planned vs cooperative: ' + JSON.stringify(r));
+  assert(r.natOk && r.privOk && r.st1 === r.st0 + 1 && r.stLoaded === r.st1 && r.st2 === r.st0 && r.natMovedMoney && r.privRaisedMoney, 'nationalize/privatize must update stateLvl, preserve across save/load, and transfer treasury/investPool: ' + JSON.stringify(r));
+  assert(r.subOk && r.banOk && r.grainExpUnderBan === 0 && r.tradeDiff < 1e-3, 'export ban must zero exports while preserving world trade conservation: ' + JSON.stringify(r));
+  assert(r.stockG > 10 && r.stockA > 1 && r.relOk && r.queuedRelease > 0 && r.releaseConsumed, 'stockpiles must accumulate across multiple goods and release into supply: ' + JSON.stringify(r));
+  assert(r.lawPc.length === 0, 'no law option should define retired pc: ' + r.lawPc.join(', '));
+  assert(r.subClearedImmediate && r.subClearedAfterTick, 'switching to laissez-faire must clear forbidden player subsidies');
+  assert(!r.privBrokeOk, 'privatizeSector must refuse when private capital lacks funds (closed-loop)');
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
