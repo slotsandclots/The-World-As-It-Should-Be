@@ -475,13 +475,11 @@ Object.assign(UI, {
       const law = o.key === 'nationalize' ? ' The banking law becomes <b>State banks</b>: the state directs lending from now on.' : '';
       return `<div class="lbl">${esc(o.name)}</div><div class="small">It ${cost}; lending stays frozen for <b>${o.months} month${o.months === 1 ? '' : 's'}</b>.${owners}${law}</div><div class="small">${groups(o)} <span class="muted">· support ${sgn(o.support)}</span></div>`;
     };
-    const pcShort = c.pc < RESCUE.PC;
     this.openModal({
       art: sceneSVG('city', 'banks' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`, title: 'The Banks Are Failing',
       body: `<p>Bad loans have wiped out the banks' capital and lending has stopped. Without credit, businesses cannot build or pay their debts, and the slump will spread for about <b>${Math.ceil(E.bankCrisis)} months</b>. Every answer costs someone.</p>
-        <p class="small muted">Bailing out or nationalizing takes ${RESCUE.PC} political capital (we have ${r(c.pc)}). The choice is made once in this crisis. The AI governments of the world face the same choice and decide by their politics.</p>`,
-      buttons: opts.map(o => ({ cls: 'opt', label: line(o), disabled: o.key !== 'fail' && pcShort,
-        title: o.key !== 'fail' && pcShort ? `Needs ${RESCUE.PC} political capital.` : '',
+        <p class="small muted">The cost of each answer is the money and the losses themselves: no political capital. The choice is made once in this crisis. The AI governments of the world face the same choice and decide by their politics.</p>`,
+      buttons: opts.map(o => ({ cls: 'opt', label: line(o),
         fn: () => { const res = rescueBanks(g, c, o.key); if (!res.ok) this.toast(res.msg, 'bad'); this.track('rescue:' + o.key, res.ok); } }))
         .concat([{ label: 'Decide later (Economy tab)' }]),
     });
