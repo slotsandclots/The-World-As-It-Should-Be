@@ -3745,6 +3745,101 @@ test('mid-tick country elimination and split/reborn nation creation preserve tra
   assert(r.revOk, 'released/reborn nation initializes finite reserves, fx, money, and bankCap immediately');
 });
 
+test('events: termLimit flags outgoing leader and ruralExodus/merchantFleetBoom guard resource slots', () => {
+  const r = run(`(() => {
+    const g = createGame('ev-guards-1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    if (GOVS[c.gov].elections !== 'free') changeGovernment(g, c, 'democracy', 'reform', { keepLeader: false });
+    c.leader.role = 'leader';
+    c.leader.since = g.month - 100;
+    const oldId = c.leader.id;
+    const tl = eventById('termLimit');
+    const tlCond = tl.cond(g, c);
+    resolveEvent(g, { id: 'termLimit', ctx: {} }, 0);
+    const newId = c.leader.id;
+    const oldFlag = !!getFlag(g, 'term:' + oldId);
+    const newFlag = !!getFlag(g, 'term:' + newId);
+
+    // Exhaust arable and fish slots on all provinces of c
+    const provs = provincesOf(g, c.id);
+    for (const p of provs) {
+      if (p.res) {
+        if (p.res.arable) {
+          const curF = p.buildings.filter(b => BUILDINGS[b.t].res === 'arable').reduce((s, b) => s + b.level, 0);
+          if (p.res.arable > curF) addBuilding(p, 'farm', p.res.arable - curF);
+        }
+        if (p.res.fish) {
+          const curFi = p.buildings.filter(b => BUILDINGS[b.t].res === 'fish').reduce((s, b) => s + b.level, 0);
+          if (p.res.fish > curFi) addBuilding(p, 'fishery', p.res.fish - curFi);
+        }
+      }
+    }
+    const re = eventById('ruralExodus');
+    const mf = eventById('merchantFleetBoom');
+    const farmCondNoArable = re.options[0].cond(g, c);
+    const fishCondNoFish = mf.options[0].cond(g, c);
+
+    // Give one province free arable and one coastal province free fish, then verify placement
+    const pArable = provs[0];
+    pArable.res = Object.assign({}, pArable.res || {}, { arable: (pArable.res && pArable.res.arable || 0) + 2 });
+    const farmsBefore = provs.reduce((s, p) => s + p.buildings.filter(b => b.t === 'farm').reduce((a, b) => a + b.level, 0), 0);
+    const farmCondWithArable = re.options[0].cond(g, c);
+    resolveEvent(g, { id: 'ruralExodus', ctx: {} }, 0);
+    const farmsAfter = provs.reduce((s, p) => s + p.buildings.filter(b => b.t === 'farm').reduce((a, b) => a + b.level, 0), 0);
+    const farmPlacedOnArable = pArable.buildings.filter(b => b.t === 'farm').reduce((a, b) => a + b.level, 0);
+
+    let fishOk = true;
+    const pCoast = provs.find(p => p.coastal) || provs[0];
+    pCoast.coastal = true;
+    pCoast.res = Object.assign({}, pCoast.res || {}, { fish: (pCoast.res && pCoast.res.fish || 0) + 2 });
+    const fishCondWithFish = mf.options[0].cond(g, c);
+    const fishBefore = provs.reduce((s, p) => s + p.buildings.filter(b => b.t === 'fishery').reduce((a, b) => a + b.level, 0), 0);
+    resolveEvent(g, { id: 'merchantFleetBoom', ctx: {} }, 0);
+    const fishAfter = provs.reduce((s, p) => s + p.buildings.filter(b => b.t === 'fishery').reduce((a, b) => a + b.level, 0), 0);
+    fishOk = fishCondWithFish && fishAfter === fishBefore + 1;
+
+    return { tlCond, newIdDiff: newId !== oldId, oldFlag, newFlag, farmCondNoArable, fishCondNoFish, farmCondWithArable, farmsAdded: farmsAfter - farmsBefore, farmPlacedOnArable, fishOk };
+  })()`);
+  assert(r.tlCond && r.newIdDiff && r.oldFlag && !r.newFlag, 'termLimit must flag outgoing leader only: ' + JSON.stringify(r));
+  assert(!r.farmCondNoArable && !r.fishCondNoFish, 'farm/fishery event options must be gated when no resource slots remain: ' + JSON.stringify(r));
+  assert(r.farmCondWithArable && r.farmsAdded === 1 && r.fishOk, 'farm/fishery event options build when slots are available: ' + JSON.stringify(r));
+});
+
+test('save/load preserves RNG stream and drops no non-transient simulation keys across countries or provinces', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runLocal } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'saves.js'), 'utf8'), ctx, { filename: 'js/saves.js' });
+  const r = runLocal(`(() => {
+    const g = createGame('saveload-full-1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let m = 0; m < 48; m++) { tick(g); g.pending.length = 0; }
+    stepGame(g);
+    setFlag(g, 'term:test99');
+    const serialized = serializeGame(g);
+    const vOk = Saves.validateSaveText(serialized);
+    const vCorrupt = Saves.validateSaveText(serialized.slice(0, 80));
+    const vBadVer = Saves.validateSaveText(serialized.replace('"v":' + SAVE_VERSION, '"v":999'));
+    const h = deserializeGame(serialized);
+    const dropped = [];
+    for (const k of Object.keys(g)) if (!k.startsWith('_') && g[k] !== undefined && h[k] === undefined) dropped.push('g.' + k);
+    for (let i = 0; i < g.countries.length; i++) {
+      const a = g.countries[i], b = h.countries[i];
+      if (!a.alive) continue;
+      for (const k of Object.keys(a)) if (!k.startsWith('_') && k !== 'history' && a[k] !== undefined && b[k] === undefined) dropped.push('c.' + k);
+      for (const k of Object.keys(a.econ || {})) if (!k.startsWith('_') && a.econ[k] !== undefined && b.econ[k] === undefined) dropped.push('c.econ.' + k);
+    }
+    for (let i = 0; i < g.world.provinces.length; i++) {
+      const a = g.world.provinces[i], b = h.world.provinces[i];
+      for (const k of Object.keys(a)) if (!k.startsWith('_') && !['jobs','fill','subsist','plan','gross','fb','rentIn'].includes(k) && a[k] !== undefined && b[k] === undefined) dropped.push('p.' + k);
+    }
+    const rngSame = g.rng.getState() === h.rng.getState() && g.rng() === h.rng();
+    return { vOk: vOk.ok, vCorrupt: vCorrupt.ok, vBadVer: vBadVer.ok, uniqDropped: [...new Set(dropped)], rngSame, flagOk: !!getFlag(h, 'term:test99'), weekSame: g.week === h.week };
+  })()`);
+  assert(r.vOk && !r.vCorrupt && !r.vBadVer, 'save validator must accept valid save and reject corrupt/bad-version saves: ' + JSON.stringify(r));
+  assert(r.uniqDropped.length === 0, 'save/load dropped non-transient keys: ' + r.uniqDropped.join(', '));
+  assert(r.rngSame && r.flagOk && r.weekSame, 'save/load must preserve RNG stream, flags, and mid-month week: ' + JSON.stringify(r));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
