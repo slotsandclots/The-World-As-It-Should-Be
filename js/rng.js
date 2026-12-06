@@ -51,5 +51,5 @@ function makeRng(seed) {
   return rng;
 }
 
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const clamp = (v, a, b) => (v < a ? a : v > b ? (b < a ? a : b) : v);
 const lerp = (a, b, t) => a + (b - a) * t;
