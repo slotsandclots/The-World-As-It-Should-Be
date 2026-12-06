@@ -3781,6 +3781,34 @@ test('federal, separatist and bloc actions cost no political capital: real costs
   assert(r.pc === 0, 'no political capital was spent');
 });
 
+test('AI governments answer their separatists by the player\'s rules: autonomy from free governments, arrests from closed ones', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-separatists', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[1];
+    const p = provincesOf(g, 1).find(x => x.id !== c.capital);
+    p.core = 7; p.designation = null;
+    const r0 = separatistRegions(g, c).find(x => x.provs.includes(p));
+    c.separatists = { [r0.key]: { support: 50, radicalism: 70 } };
+    const s = c.separatists[r0.key];
+    c.gov = 'democracy'; c.ideo.auth = -0.3;
+    const free = aiSeparatistChoice(g, c, r0, s);
+    c.gov = 'junta';
+    const closed = aiSeparatistChoice(g, c, r0, s);
+    const calm = aiSeparatistChoice(g, c, r0, { support: 10, radicalism: 20 });
+    // Acting pays the player's price and waits as the player waits.
+    c.treasury = c.gdp; const t0 = c.treasury;
+    const a1 = performAction(g, c, SEPARATISM_ACTIONS, closed, r0, { scope: 'separatism' });
+    const paid = t0 - c.treasury;
+    const again = aiSeparatistChoice(g, c, r0, s);
+    return { free, closed, calm, ok: a1.ok, paid, again };
+  })()`);
+  assert(r.free === 'autonomy', 'a free, liberal government grants autonomy: ' + r.free);
+  assert(r.closed === 'suppress', 'a closed government arrests the leaders: ' + r.closed);
+  assert(r.calm === null, 'a calm movement is left alone');
+  assert(r.ok && r.paid > 0 && r.again === null, 'the AI pays the police and then waits: ' + JSON.stringify(r));
+});
+
 test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {
   const r = run(`(() => {
     const g = createGame('act-sys-1', { size: 'small', countries: 8 }); setPlayer(g, 0);
