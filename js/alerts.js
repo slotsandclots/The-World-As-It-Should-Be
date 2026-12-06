@@ -115,7 +115,6 @@ function gatherAlerts(game, c) {
   const vacant = POST_KEYS.filter(p => !c.cabinet[p]);
   if (vacant.length) add('decisions', 'warn', `Cabinet posts empty: ${vacant.map(p => CABINET_POSTS[p].name).join(', ')}`);
   if (c.research && !c.research.current && typeof TECH_KEYS !== 'undefined' && TECH_KEYS.some(id => techAvailable(c, id))) add('decisions', 'warn', 'No research project chosen');
-  if (c.pc >= 99) add('decisions', 'warn', 'Political capital is full: spend it or lose it');
   if (typeof rescueOpen === 'function' && rescueOpen(c)) add('decisions', 'warn', 'The banks are failing: bail them out, nationalize them or let them fail (Economy tab)');
   if (c.debt && c.debt.crisis > 0) { add('economy', 'bad', `Sovereign debt crisis: paying ${Math.round(c.debt.payFrac * 100)}% of spending`); if (!(typeof debtAnswered === 'function' && debtAnswered(c.debt))) add('decisions', 'warn', 'Lenders refuse us credit: cut, print or default (Economy tab)'); }
   else if (c.debt && c.debt.trust < 0.7 && c.treasury < 0) add('economy', 'warn', `Lenders are wary: debt yields ${(c.debt.yield * 100).toFixed(1)}%`);

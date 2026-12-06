@@ -27,9 +27,9 @@ const TECHS = {
   airPower: { name: 'Air Power', cat: 'Military', cost: 260, req: ['mechInfantry'], desc: '+15% army strength.', strength: 0.15 },
   missiles: { name: 'Guided Missiles', cat: 'Military', cost: 380, req: ['airPower', 'electronics'], desc: '+18% army strength.', strength: 0.18 },
   // Statecraft
-  civilService: { name: 'Civil Service Reform', cat: 'Statecraft', cost: 140, req: [], desc: '−6 corruption, +0.2 political capital per month.', corruption: -6, pc: 0.2 },
+  civilService: { name: 'Civil Service Reform', cat: 'Statecraft', cost: 140, req: [], desc: '−6 corruption.', corruption: -6 },
   statistics: { name: 'National Statistics', cat: 'Statecraft', cost: 200, req: ['civilService'], desc: '+5% tax revenue.', taxEff: 0.05 },
-  publicRelations: { name: 'Public Relations', cat: 'Statecraft', cost: 240, req: ['broadcasting'], desc: '+0.3 political capital per month and +1 approval.', pc: 0.3, approval: 1 },
+  publicRelations: { name: 'Public Relations', cat: 'Statecraft', cost: 240, req: ['broadcasting'], desc: '+1 approval.', approval: 1 },
 };
 const TECH_KEYS = Object.keys(TECHS);
 const TECH_CATS = ['Industry', 'Land', 'Society', 'Military', 'Statecraft'];

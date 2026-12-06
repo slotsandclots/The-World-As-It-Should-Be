@@ -212,7 +212,6 @@ function resetNation(game, N, gov, patron) {
   N.policy = defaultPolicy(gov);
   N.stability = 50; N.approval = 55; N.unrest = 15; N.legitimacy = 45;
   N.freedom = GOVS[gov].freedom; N.corruption = GOVS[gov].corruption;
-  N.pc = 30;
   N.parties = makeParties(game, N);
   N.rulingParty = topPollParty(N);
   N.leader = makeLeader(game, N);

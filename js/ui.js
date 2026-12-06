@@ -107,7 +107,7 @@ function compassSVG(c, size) {
 
 const FX_LABELS = {
   approval: 'Approval', stability: 'Stability', unrest: 'Unrest', freedom: 'Freedom', corruption: 'Corruption',
-  legitimacy: 'Legitimacy', pc: 'Political capital', military: 'Military', workers: 'Workers', business: 'Business',
+  legitimacy: 'Legitimacy', military: 'Military', workers: 'Workers', business: 'Business',
   clergy: 'Clergy', intelligentsia: 'Intelligentsia',
 };
 function describeEffects(fx) {
@@ -167,10 +167,10 @@ function tipHtml(key) {
       h += `<div class="tt-row tt-sum"><span>Heading toward</span><span>${Math.round(t)} ${t > cur + 0.5 ? '▲' : t < cur - 0.5 ? '▼' : '●'}</span></div>`;
       return h + `<div class="tt-note">${TIP_INFO.revanchism} It rises quickly after a defeat and fades slowly, over a generation.</div>`;
     }
-    case 'pc': {
-      const parts = pcParts(c);
-      return title('Political capital', Math.floor(c.pc)) + tipParts(parts) +
-        `<div class="tt-row tt-sum"><span>Per month</span><span class="good">+${pcIncome(c).toFixed(2)}</span></div><div class="tt-note">Spent on domestic, diplomatic and bloc actions. Capped at 100.</div>`;
+    case 'mandate': {
+      const m = mandateOf(g, c);
+      return title('Mandate', mandateWord(m)) + tipParts(mandateParts(g, c)) +
+        `<div class="tt-row tt-sum"><span>Mandate</span><span class="${m >= 0.1 ? 'good' : m <= -0.1 ? 'bad' : ''}">${m >= 0 ? '+' : '−'}${Math.abs(m).toFixed(2)}</span></div><div class="tt-note">From −1 to +1. A strong mandate makes forcing a bill and breaking a promise cheaper, and shortens the wait before an action can be taken again; a weak one does the opposite.</div>`;
     }
     case 'treasury': {
       const B = c.budget;
@@ -744,7 +744,7 @@ const UI = {
       const med = (key, ic, val, label, cls, style) => `<div class="medal ${cls || ''}" data-tip="${key}"><span class="medal-ico">${icon(ic, 16)}</span><span class="medal-txt"><b ${style ? `style="${style}"` : ''}>${val}</b><small>${label}</small></span></div>`;
       $('#tb-stats').innerHTML =
         med('treasury', 'coin', `${fmtMoney(sv('treasury', c.treasury))} <span class="${net < 0 ? 'bad' : 'good'} tb-delta">${net >= 0 ? '▲' : '▼'}${fmtMoney(Math.abs(net))}</span>`, 'Treasury', c.treasury < 0 ? 'neg' : '') +
-        med('pc', 'star', Math.floor(c.pc), 'Political capital') +
+        med('mandate', 'star', mandateWord(mandateOf(g, c)), 'Mandate') +
         med('approval', 'approval', Math.round(sv('approval', c.approval)), 'Approval', '', `color:${statColor(sv('approval', c.approval))}`) +
         med('stability', 'stability', Math.round(sv('stability', c.stability)), 'Stability', '', `color:${statColor(sv('stability', c.stability))}`) +
         ((c.infamy || 0) >= 1 ? med('infamy', 'infamy', Math.round(c.infamy), 'Infamy', '', `color:${statColor(100 - (c.infamy || 0) * 2)}`) : '') +
