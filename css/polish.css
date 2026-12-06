@@ -122,19 +122,19 @@ button:not(:disabled):active { transform: translateY(0.5px); }
   font-size: 10.5px;
 }
 
-/* Compact 3x3 Constitution Visual Matrix (Politics tab). */
+/* Balanced 2-column Constitution Visual Matrix (14 laws = 7 clean rows, zero orphans). */
 .const-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 5px;
-  margin: 8px 0 10px;
+  margin: 8px 0 6px;
 }
 .const-cell {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   text-align: left;
-  padding: 5px 7px;
+  padding: 6px 8px;
   border-radius: 5px;
   background: var(--panel2, #171f2e);
   border: 1px solid var(--border, #2c374c);
@@ -149,6 +149,10 @@ button:not(:disabled):active { transform: translateY(0.5px); }
   border-color: #c9a45a88;
   background: linear-gradient(180deg, #25221a, #191d28);
 }
+.const-cell.selected {
+  border-color: var(--gold, #c9a45a);
+  box-shadow: 0 0 0 1px var(--gold, #c9a45a);
+}
 .cc-cat {
   font-size: 9.5px;
   text-transform: uppercase;
@@ -160,15 +164,279 @@ button:not(:disabled):active { transform: translateY(0.5px); }
   width: 100%;
 }
 .cc-val {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
   color: var(--text, #e8edf5);
   margin-top: 2px;
   width: 100%;
   word-break: break-word;
 }
 .const-cell.drift .cc-val { color: var(--gold-hi, #f2d488); }
+
+.law-drawer {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--gold-lo, #7d6331);
+  background: rgba(0, 0, 0, 0.14);
+}
+.law-drawer-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding-bottom: 5px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line-soft, #222d3d);
+}
+
+/* Prevent minus signs & right-column figures in .kv rows from splitting across lines, while keeping .grid2 columns strictly bounded. */
+.grid2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.kv { align-items: baseline; min-width: 0; }
+.kv > span:first-child { min-width: 0; }
+.kv > span:last-child,
+.kv > b:last-child {
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-align: right;
+}
+.grid2 .kv > span:last-child { max-width: 65%; white-space: normal; }
+.stat-top { gap: 8px; align-items: baseline; }
+.stat-top > span:first-child { min-width: 0; }
+.stat-top > span:last-child { flex-shrink: 0; }
+
+/* Title screen: keep both Generate & Load buttons above the fold at 1280x712 and let the map fill top-to-bottom. */
+body:has(.title-screen) #topbar,
+body:has(.title-screen) #alertbar {
+  display: none !important;
+}
+body:has(.title-screen) #map-modes {
+  visibility: hidden;
+  pointer-events: none;
+}
+.backdrop.title-screen { z-index: 55 !important; }
+.modal.title-card .modal-body { padding: 18px 26px 6px; }
+.modal.title-card .modal-foot { padding: 8px 26px 18px; gap: 6px; }
+.modal.title-card .setup-emblem { margin: 0 auto 6px; }
+.modal.title-card .modal-body > p.setup-title { font-size: 26px; }
+.modal.title-card .setup-title i { font-size: 12px; margin-top: 4px; }
+.modal.title-card .modal-body > p.setup-tag { font-size: 14.5px; margin: 8px 0 8px; line-height: 1.35; }
+.modal.title-card .setup-rule { margin: 11px 0; }
+.modal.title-card .form-row { margin: 6px 0; }
+.modal.title-card .modal-body > p.setup-preview-note { margin: 8px 0 2px; }
+.modal.title-card .modal-foot button { padding: 8px 14px; font-size: 13.5px; }
+.setup-desc { margin: -2px 0 6px 102px; line-height: 1.3; font-size: 11.5px; }
+#setup-dice { padding: 5px 8px; display: inline-flex; align-items: center; justify-content: center; }
+
+/* Prevent nation-selection banner from colliding with top-left map legend. */
+body:has(#choose-banner:not(.hidden)) #map-legend { top: 58px; }
+
+/* Card heading icon alignment. */
+.card h3 { display: flex; align-items: center; gap: 6px; }
+.card h3 .badge { margin-right: 2px; }
+
+/* Action grids: balanced heights and full-width single actions. */
+.actions { align-items: stretch; }
+.actions.actions-single { grid-template-columns: 1fr; }
+.action { height: 100%; line-height: 1.35; }
+.action .why { margin-top: auto; padding-top: 3px; }
+
+/* Two-tier person cards (Cabinet, High Command, Opposition, Interest Groups): zero cramped middle column. */
+.person.rich {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.person-top {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.person-top .phead {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.person-top .phead .stat { margin: 0; }
+.person.rich .pbody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+}
+.person.rich .pbody .stat { margin: 2px 0 0; }
+.pact-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+.pact-row button { font-size: 11.5px; padding: 3px 9px; }
+
+/* Interest group emblem (when no portrait yet) and header layout. */
+.ig-emblem {
+  width: 44px;
+  height: 44px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  background: var(--panel2, #18212f);
+  border: 1px solid var(--gold-lo, #7d6331);
+  color: var(--gold-hi, #ecd08e);
+  flex: none;
+}
+.ig-lbl { font-weight: 600; }
+
+/* Compact micro buttons & non-overflowing Industry / Trade / Stockpile tables. */
+button.micro {
+  font-size: 11px;
+  padding: 2px 6px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+table.list th.num,
+table.list td.num { text-align: right; white-space: nowrap; }
+table.list th.trade-act,
+table.list td.trade-act { text-align: right; white-space: nowrap; }
+
+table.ind-tbl,
+table.trade-tbl,
+table.stock-tbl {
+  width: 100%;
+  table-layout: auto;
+  font-size: 12px;
+}
+table.ind-tbl td:first-child {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+table.ind-tbl tr.ind-cat td {
+  padding-top: 8px;
+  padding-bottom: 3px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  font-size: 10px;
+}
+table.ind-tbl tr.ind-has-acts td { border-bottom: none; padding-bottom: 2px; }
+table.ind-tbl tr.ind-acts-row td { padding: 0 3px 5px; }
+.ind-acts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.ind-act-btns { display: inline-flex; gap: 4px; flex-wrap: nowrap; }
+.st-pill {
+  display: inline-block;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(168, 122, 48, 0.22);
+  color: var(--gold-hi, #ecd08e);
+  vertical-align: 1px;
+}
+
+/* Build in a province of our choice: never drop Order onto a stray line. */
+.build-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.build-choice select { width: 100%; max-width: 100%; }
+.build-choice-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.build-choice-row select { flex: 1; min-width: 0; }
+.build-choice-row button { flex: none; }
+
+/* Ownership proportion bar. */
+.own-bar {
+  display: flex;
+  height: 9px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--panel3, #1f2a3b);
+  border: 1px solid var(--line, #2b384b);
+}
+.own-bar i { display: block; height: 100%; transition: width .3s ease; }
+.own-bar .own-st { background: linear-gradient(90deg, #b8842e, #d4a348); }
+.own-bar .own-priv { background: linear-gradient(90deg, #4b78a8, #6b97c7); }
+.own-bar .own-coop { background: linear-gradient(90deg, #3c8a57, #59ab74); }
+
+/* Trade goods table & collapsible shortages. */
+table.trade-tbl td.trade-partner {
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.3;
+}
+.trade-more { margin-top: 6px; }
+.trade-more summary {
+  cursor: pointer;
+  color: var(--gold, #c9a45a);
+  font-weight: 600;
+  padding: 3px 0;
+  user-select: none;
+}
+
+/* Sparkline month-1 empty placeholder. */
+.spark-empty {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--muted, #a39d8d);
+  border: 1px dashed var(--line-soft, #222d3d);
+  border-radius: 4px;
+  margin-top: 2px;
+}
+
+/* Compass legend & high-contrast inner labels. */
+.compass-leg {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 5px 0 0;
+}
+.compass-leg span { display: inline-flex; align-items: center; gap: 4px; }
+.compass-leg i { display: inline-block; flex: none; }
+.compass-leg .leg-pub { width: 9px; height: 9px; border-radius: 50%; background: #fff; border: 1.5px solid #000; }
+.compass-leg .leg-reg { width: 9px; height: 9px; border: 1px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+.compass-leg .leg-pty { width: 7px; height: 7px; border-radius: 50%; background: var(--gold, #c9a45a); border: 1px solid #000; }
+.compass text.compass-in {
+  fill: #fffaf0 !important;
+  font-weight: 700;
+  paint-order: stroke;
+  stroke: rgba(20, 14, 8, 0.72);
+  stroke-width: 2.6px;
+  stroke-linejoin: round;
+}
+
+/* Subtle destructive button (Dismiss, Arrest, Smear, Retire) distinct from neutral/positive actions. */
+button.btn-danger-subtle {
+  color: #f3aba0;
+  border-color: #7c3832;
+  background: linear-gradient(#3b1f1e, #2b1615);
+}
+button.btn-danger-subtle:hover:not(:disabled) {
+  color: #ffd7d0;
+  border-color: #c9584d;
+  background: linear-gradient(#4d2523, #3a1a19);
+}
+
+/* Governing party badge. */
+.badge.badge-gov { background: #5a4628; color: #fdf4df; }
 
 body.rm .bar i, body.rm .bar-fill, body.rm .bar > div > div, body.rm .meter i,
 body.rm button, body.rm .list tr.click, body.rm #tabs button, body.rm #map-modes button {

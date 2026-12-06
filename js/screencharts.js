@@ -86,17 +86,25 @@ function parliamentHemicycleSVG(nation, res) {
   </div>`;
 }
 
-function constitutionMatrixHtml(nation) {
+function constitutionMatrixHtml(nation, activeCat) {
   if (!nation || !nation.laws || typeof LAW_KEYS === 'undefined' || typeof LAW_CATS === 'undefined') return '';
   const preset = typeof LAW_PRESETS !== 'undefined' && LAW_PRESETS[nation.gov] ? LAW_PRESETS[nation.gov] : {};
+  const SHORT_CAT = {
+    head: 'Head of state', suffrage: 'Voting rights', press: 'Press freedom',
+    assembly: 'Assembly', church: 'Church & state', labor: 'Labor rights',
+    economy: 'Economy', policing: 'Policing', conscription: 'Conscription',
+    electoral: 'Electoral rules', monetary: 'Monetary system', banking: 'Banking',
+    citizenship: 'Citizenship', migration: 'Migration',
+  };
   const cells = LAW_KEYS.map(cat => {
     const def = LAW_CATS[cat];
     const cur = nation.laws[cat];
     const opt = def && def.opts ? def.opts[cur] : null;
     if (!def || !opt) return '';
     const drifted = preset[cat] != null && cur !== preset[cat];
-    return `<button type="button" class="const-cell${drifted ? ' drift' : ''}" data-act="lawpick" data-cat="${cat}" data-opt="" title="${esc(def.name)}: ${esc(opt.name)} — ${esc(opt.desc || '')}${drifted ? ' (breaks with regime tradition)' : ' (regime tradition)'}">
-      <span class="cc-cat">${esc(def.name)}</span>
+    const active = activeCat === cat;
+    return `<button type="button" class="const-cell${drifted ? ' drift' : ''}${active ? ' selected' : ''}" data-act="lawpick" data-cat="${cat}" data-opt="" title="${esc(def.name)}: ${esc(opt.name)} — ${esc(opt.desc || '')}${drifted ? ' (breaks with regime tradition)' : ' (regime tradition)'}">
+      <span class="cc-cat">${esc(SHORT_CAT[cat] || def.name)}</span>
       <span class="cc-val">${esc(opt.name)}${drifted ? ' ◇' : ''}</span>
     </button>`;
   }).join('');

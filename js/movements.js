@@ -50,7 +50,7 @@ const MOVEMENTS = {
     demand: { text: 'Give the clergy charge of the schools', met: c => !!c.flags.clericalSchools, enact: c => { c.flags.clericalSchools = true; } },
   },
   minority: {
-    name: 'Minority Rights League', icon: '✊', gov: null,
+    name: 'Minority Rights League', icon: '⚑', gov: null,
     desc: 'Minorities organizing against exclusion and a state faith not their own.',
     support: c => (c._minority || 0) * 100 * clamp((c._grievance || 0) * 8, 0, 1.6),
     demand: { text: 'Grant equal citizenship', met: c => !c.laws || c.laws.citizenship === 'equal', enact: c => { c.laws.citizenship = 'equal'; } },

@@ -17,7 +17,7 @@ function bar(label, v, opts) {
 }
 
 function spark(values, color) {
-  if (!values || values.length < 2) return '<svg class="spark"></svg>';
+  if (!values || values.length < 2) return '<div class="spark-empty">Month 1</div>';
   const vs = values.slice(-120);
   const min = Math.min(...vs), max = Math.max(...vs);
   const span = max - min || 1;
@@ -82,20 +82,21 @@ function ideologyText(ideo) {
 
 function compassSVG(c, size) {
   size = size || 220;
-  const m = 12, s = size - m * 2;
+  const m = 15, s = size - m * 2;
   const X = e => m + (e + 1) / 2 * s, Y = a => m + (1 - (a + 1) / 2) * s;
   const g = GOVS[c.gov];
   let out = `<svg class="compass" viewBox="0 0 ${size} ${size}">` +
-    `<rect x="${m}" y="${m}" width="${s / 2}" height="${s / 2}" fill="#5a2a2a"/>` +
-    `<rect x="${m + s / 2}" y="${m}" width="${s / 2}" height="${s / 2}" fill="#2a3a5a"/>` +
-    `<rect x="${m}" y="${m + s / 2}" width="${s / 2}" height="${s / 2}" fill="#2a4a32"/>` +
-    `<rect x="${m + s / 2}" y="${m + s / 2}" width="${s / 2}" height="${s / 2}" fill="#4a4426"/>` +
-    `<line x1="${m}" y1="${m + s / 2}" x2="${m + s}" y2="${m + s / 2}" stroke="#ffffff40"/>` +
-    `<line x1="${m + s / 2}" y1="${m}" x2="${m + s / 2}" y2="${m + s}" stroke="#ffffff40"/>` +
-    `<text x="${size / 2}" y="9" fill="#aab" font-size="9" text-anchor="middle">Authoritarian</text>` +
-    `<text x="${size / 2}" y="${size - 2}" fill="#aab" font-size="9" text-anchor="middle">Libertarian</text>` +
-    `<text x="3" y="${size / 2 - 4}" fill="#aab" font-size="9">Left</text>` +
-    `<text x="${size - 3}" y="${size / 2 - 4}" fill="#aab" font-size="9" text-anchor="end">Right</text>`;
+    `<rect x="${m}" y="${m}" width="${s / 2}" height="${s / 2}" fill="#743a3a"/>` +
+    `<rect x="${m + s / 2}" y="${m}" width="${s / 2}" height="${s / 2}" fill="#354e73"/>` +
+    `<rect x="${m}" y="${m + s / 2}" width="${s / 2}" height="${s / 2}" fill="#366242"/>` +
+    `<rect x="${m + s / 2}" y="${m + s / 2}" width="${s / 2}" height="${s / 2}" fill="#6e6334"/>` +
+    `<rect x="${m}" y="${m}" width="${s}" height="${s}" fill="none" stroke="rgba(42,32,22,0.35)" stroke-width="1"/>` +
+    `<line x1="${m}" y1="${m + s / 2}" x2="${m + s}" y2="${m + s / 2}" stroke="rgba(255,250,240,0.45)"/>` +
+    `<line x1="${m + s / 2}" y1="${m}" x2="${m + s / 2}" y2="${m + s}" stroke="rgba(255,250,240,0.45)"/>` +
+    `<text class="compass-axis" x="${size / 2}" y="11" font-size="9" text-anchor="middle">Authoritarian</text>` +
+    `<text class="compass-axis" x="${size / 2}" y="${size - 3}" font-size="9" text-anchor="middle">Libertarian</text>` +
+    `<text class="compass-in" x="${m + 5}" y="${size / 2 - 4}" font-size="8.5" text-anchor="start">Left</text>` +
+    `<text class="compass-in" x="${m + s - 5}" y="${size / 2 - 4}" font-size="8.5" text-anchor="end">Right</text>`;
   if (g.party === 'multi') {
     for (const p of c.parties) out += `<circle cx="${X(p.econ)}" cy="${Y(p.auth)}" r="4.5" fill="${p.color}" stroke="#000" stroke-width="0.8"><title>${esc(p.name)}</title></circle>`;
   }

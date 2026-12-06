@@ -656,6 +656,74 @@ table.list tr.me td { background: rgba(164, 120, 48, 0.18); font-weight: 600; }
   background: linear-gradient(180deg, #faf0d7, #efe1be);
 }
 .const-cell.drift .cc-val { color: #5c3a0b; }
+.const-cell.selected {
+  border-color: #8c5e17;
+  background: #fff9ec;
+  box-shadow: 0 0 0 1.5px rgba(140, 94, 23, 0.45);
+}
+.law-drawer {
+  background: #f4ebd8;
+  border-color: #b89860;
+}
+.law-drawer-head { border-bottom-color: #d6c6a6; }
+
+/* Higher contrast tabs & tighter workspace toolbar on walnut/linen panel */
+#tabs { padding: 4px 5px; gap: 3px; }
+#tabs button {
+  color: #f0e4cd;
+  padding: 4px 2px;
+  font-size: 10px;
+}
+#tabs button .ico { opacity: 0.92; }
+#ws-bar { padding: 3px 10px; }
+
+/* Map modes bar: clean vertical breathing room between wrapped rows */
+#map-modes { gap: 4px 3px; }
+
+/* Outliner actionable cues */
+#outliner .ol-item .ol-val.warn {
+  background: rgba(154, 90, 12, 0.12);
+  border: 1px solid rgba(154, 90, 12, 0.35);
+  border-radius: 3px;
+  padding: 0 5px;
+  font-weight: 600;
+}
+
+/* Tabletop theme harmony for subtle danger actions, IG emblems, state pills, and spark placeholders */
+button.btn-danger-subtle {
+  color: #7c1f16;
+  border-color: #c9867e;
+  background: linear-gradient(#fcf0ec, #f3dcd6);
+}
+button.btn-danger-subtle:hover:not(:disabled) {
+  color: #5c120b;
+  border-color: #a62c22;
+  background: linear-gradient(#fde7e1, #eccac2);
+}
+.ig-emblem {
+  background: linear-gradient(#f8f1e1, #eae0c8);
+  border-color: #b89b6b;
+  color: #5c3a0b;
+}
+.st-pill {
+  background: rgba(140, 94, 23, 0.16);
+  color: #5c3a0b;
+  border: 1px solid rgba(140, 94, 23, 0.32);
+}
+.spark-empty {
+  background: rgba(235, 224, 200, 0.55);
+  border-color: #cbb998;
+  color: #7a6850;
+}
+.badge.badge-gov {
+  background: linear-gradient(#5a4027, #3f2b19);
+  color: #fdf4df;
+}
+.compass text.compass-axis { fill: #4d3924 !important; font-weight: 600; }
+.compass text.compass-in {
+  fill: #fffbf2 !important;
+  stroke: rgba(34, 22, 10, 0.78);
+}
 
 .ep-badge { background: #efe4cc; border-color: #bfa984; color: #362514; }
 .ep-badge.good { background: #d8ecd9; border-color: #5b9968; color: #1b5029; }
