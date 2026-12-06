@@ -1,22 +1,15 @@
 # Next Development Steps
 
-1. **Resolve Issue `#127` (`fix/prudence-nan-and-stability`):**
-   - Fix negative upper-bound clamping in [js/economy.js](file:///home/antigravity/slotsandclots/The-World-As-It-Should-Be/js/economy.js#L573), guard non-negative wealth draw in demand planning, and harden `clamp(v, a, b)` + `clearMarkets` demand/price bounds.
-   - Add deterministic regression test in `tools/test.js` and finiteness/wealth/demand invariants in `tools/invariants-checks.js`.
-   - Investigate elevated prudent-nation bankruptcy waves (`29.50` vs `9.00` in `#127`) across `prudence-0..5` once `NaN` cascade is removed.
-2. **Audit, Fix & Merge PR `#125` and PR `#126`:**
-   - Re-verify PR `#125` (`feat/one-action-system`) and merge cleanly into `main`.
-   - Fix PR `#126` (`feat/retire-pc-step1-diplo`) treasury/debt synchronization for post-`nations` spending (`payCost` / `tickDiplomacy`), verify full suite (`tools/test.js`, `test:browser`), and merge cleanly.
-3. **Simulation, Event, Save/Load & AI Fixes:**
-   - Fix `termLimit` flag ordering in `js/events.js:570` and province resource checks in `js/events-more.js`.
-   - Audit AI fiscal/economic stability, debt management, war selection, and save/load round-trip edge cases.
-4. **UI & Visual Polish PR (`ui/...`):**
-   - Fix `js/ui.js` colorblind legend gradient (`Settings.isColorblind()`).
-   - Fix `js/screencharts.js:26` coalition partner ID extraction in Parliament hemicycle.
-   - Fix `js/workspace.js:92` `unemployment` watch metric.
-   - Add missing `'trade'` SVG icon in `js/art.js`, wire `Settings.isReducedMotion()` in `js/render.js` & `js/warvisuals.js`, guard `UI.closeModal`, fix `1280px` topbar wrapping, Trade "Make it at home" row formatting, World table wrapping, and setup drawer layout.
-   - Re-capture after-screenshots in Chromium and inspect every updated screen.
-5. **Extended Stress-Testing & Performance Harness (`testing/stress-harness`):**
-   - Build headless `tools/stress-test.js` running `1y`, `10y`, `50y`, `100y`, `250y`, `500y`, and `1,000y` multi-seed simulations tracking population, GDP, prices, survival, wars, regimes, ms/month, RSS/heap, and invariants.
-6. **Final Verification & Docs Refresh (`docs/...`):**
-   - Update all audit docs, `ROADMAP.md`, and `README.md` with verified post-fix metrics and PR links.
+## Completed in `7b4aec7` → `28fface`
+1. **Resolve Issue `#127` & `invariants.js` Failures** — **DONE (PR `#129`):** Fixed negative wealth clamp/demand `NaN` cascade, split/reborn reserves/fx/money initialization, and `absorbTradeAccounts`; `Issue #127` closed.
+2. **Unblock & Merge PR `#125` and PR `#126`** — **DONE (PRs `#125`, `#126`):** Unified shared action system (`Step 0`), added monthly `debtSync` + `reconcileDebtHolders` retiring diplomacy political capital (`Step 1`), verified CI, and merged cleanly.
+3. **Simulation, Event & Save/Load Fixes** — **DONE (PR `#130`):** Fixed `termLimit` outgoing-leader flag (`js/events.js#L570`), `ruralExodus`/`merchantFleetBoom` resource guards (`js/events-more.js`), audited save/load round-trips, and documented empirical `expInF` rejection.
+4. **UI/UX & Accessibility Polish** — **DONE (PR `#131`):** Fixed colorblind legend ramp, reduced-motion canvas renderers, `Trade` tab icon, hemicycle partner IDs, `unemployment` Watch List readout, Trade row alignment, `1280px` topbar spacing, and setup overlay overlap.
+5. **Performance & Multi-Century Stress Testing** — **DONE (PR `#132`):** Cut `balance-report.js` `ms/mo` by `-28%` and CI `simulation` job to `4m 31s`, added `tools/stress-test.js`, fixed 3 long-horizon bugs (`D < 0` ULP underflow, negative `taxGross`, `arrears` default loop), and verified zero broken invariants across `3×250y` and `1,000y`.
+
+## Recommended Next Priorities
+1. **Political Capital Retirement Steps 2–5 (`ROADMAP.md` Order 13):** Continue moving remaining domestic/party/constitutional actions onto cooldown + legitimacy/promised-cost mechanisms and retire the `c.pc` meter once Step 5 is ready.
+2. **Unified `spendTreasury` Helper (`js/fiscal.js`, `js/sim.js`):** Route all post-`nations` treasury deductions (`civilwars`, events, bank rescues) through a shared helper that reconciles sovereign debt holders immediately rather than relying on end-of-month `debtSync`.
+3. **Tight-Credit Bankruptcy & Multi-Century Ceilings:** Investigate why `prudence.js` sees elevated `bankruptcyWaves` (`18.17` vs `13.17` as usual) and `calmFalling = 0.237` (target `< 0.20`), and consider optional multi-century carrying-capacity/nominal-scale guardrails for `>250y` sandboxes.
+4. **Milestone 4c–4e & Play-Test Roadmap Items:** Regional labor markets, Wars map mode, battle-log screen, and Worker offload when weekly military turns are introduced.
+5. **Minor UI Refinements:** Shorten closed Difficulty option text on the Setup drawer (`VIS-09` minor trim) and incrementally extract inline HTML string builders in `js/ui-views.js` / `js/ui-dialogs.js`.
