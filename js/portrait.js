@@ -131,10 +131,10 @@ function outfitKeyFor(ch, gov) {
   if ((ch.role === 'leader' && gov === 'theocracy') || ch.faction === 'clergy') {
     return 'clergy';
   }
-  if ((ch.role === 'leader' && gov === 'communist') || ch.faction === 'workers') {
+  if ((ch.role === 'leader' && (gov === 'communist' || gov === 'councilRepublic')) || ch.faction === 'workers') {
     return 'worker';
   }
-  if (ch.kind === 'writer' || ch.kind === 'thinker' || ch.kind === 'inventor' || ch.faction === 'intelligentsia') {
+  if ((ch.role === 'leader' && gov === 'technocracy') || ch.kind === 'writer' || ch.kind === 'thinker' || ch.kind === 'inventor' || ch.faction === 'intelligentsia') {
     return 'writer';
   }
   return female ? 'f_stateswoman' : 'suit';
@@ -145,9 +145,11 @@ function lightKeyFor(ch, gov, stressed) {
   if (ch.role === 'general' || gov === 'junta') return 'martial';
   switch (gov) {
     case 'absMonarchy': case 'constMonarchy': return 'imperial';
-    case 'fascist': return 'crimson';
-    case 'communist': return 'foundry';
+    case 'fascist': case 'corporateState': return 'crimson';
+    case 'communist': case 'councilRepublic': return 'foundry';
     case 'theocracy': return 'cathedral';
+    case 'technocracy': return 'zaun';
+    case 'oligarchy': return 'imperial';
     default: return 'piltover';
   }
 }
@@ -188,11 +190,11 @@ function portraitResolveSpec(ch, opts) {
   const outfitKey = outfitKeyFor(ch, gov);
   const outfitFile = pack.outfits[outfitKey] || pack.outfits.suit;
 
-  const glassesChance = (ch.kind === 'writer' || ch.kind === 'thinker' || ch.kind === 'inventor' ? 0.44 : 0.16)
+  const glassesChance = (ch.kind === 'writer' || ch.kind === 'thinker' || ch.kind === 'inventor' || gov === 'technocracy' ? 0.44 : 0.16)
     + (age > 54 ? 0.18 : 0);
   let eyewear = null;
   if (rng.chance(glassesChance)) eyewear = rng.chance(0.55) ? 'wire' : 'tortoise';
-  else if (!female && (ch.role === 'general' || gov === 'absMonarchy') && rng.chance(0.14)) eyewear = 'monocle';
+  else if (!female && (ch.role === 'general' || gov === 'absMonarchy' || gov === 'oligarchy' || gov === 'corporateState') && rng.chance(0.16)) eyewear = 'monocle';
 
   const scar = (ch.role === 'general' || traits.includes('warHero') || traits.includes('cruel')) && rng.chance(0.32);
   const crowned = (ch.role === 'leader' && gov === 'absMonarchy') || ch.role === 'monarch';
@@ -531,7 +533,7 @@ function hydratePortraitSpec(spec) {
 function outfitFor(ch, gov) {
   if (ch.role === 'general' || (ch.role === 'leader' && gov === 'junta')) return ['#3f4c2c', '#d2af4e', 'uniform'];
   if (ch.role === 'leader' && gov === 'fascist') return ['#342f2c', '#b42b2b', 'uniform'];
-  if (ch.role === 'leader' && gov === 'communist') return ['#585c54', '#c53830', 'tunic'];
+  if (ch.role === 'leader' && (gov === 'communist' || gov === 'councilRepublic')) return ['#585c54', '#c53830', 'tunic'];
   if ((ch.role === 'leader' && gov === 'theocracy') || ch.faction === 'clergy') return ['#292136', '#e9dfc6', 'robe'];
   if (ch.role === 'monarch' || ch.role === 'heir' || (ch.role === 'leader' && gov === 'absMonarchy')) return ['#5c1c36', '#f3ecd9', 'royal'];
   if (ch.faction === 'military') return ['#344254', '#d2af4e', 'uniform'];
@@ -542,11 +544,12 @@ function outfitFor(ch, gov) {
 function backdropFor(gov, opts) {
   if (opts && opts.bg) return opts.bg;
   switch (gov) {
-    case 'absMonarchy': case 'constMonarchy': return '#2a1a28';
+    case 'absMonarchy': case 'constMonarchy': case 'oligarchy': return '#2a1a28';
     case 'junta': return '#1e2824';
-    case 'communist': return '#2a1b1c';
-    case 'fascist': return '#251e1b';
+    case 'communist': case 'councilRepublic': return '#2a1b1c';
+    case 'fascist': case 'corporateState': return '#251e1b';
     case 'theocracy': return '#221c30';
+    case 'technocracy': return '#162930';
     default: return '#192336';
   }
 }

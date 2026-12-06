@@ -115,9 +115,9 @@ DIPLO_ACTIONS.push({
 // ------------------------------------------------------------------ ideas
 
 const CURRENTS = {
-  liberalism: { name: 'Liberalism', pos: [0.2, -0.6], govs: ['democracy', 'constMonarchy'], movement: 'liberal' },
-  socialism: { name: 'Socialism', pos: [-0.8, 0.3], govs: ['communist'], movement: 'labor' },
-  fascism: { name: 'Fascism', pos: [0.5, 0.9], govs: ['fascist'], movement: 'nationalist' },
+  liberalism: { name: 'Liberalism', pos: [0.2, -0.6], govs: ['democracy', 'constMonarchy', 'oligarchy', 'technocracy'], movement: 'liberal' },
+  socialism: { name: 'Socialism', pos: [-0.8, 0.3], govs: ['communist', 'councilRepublic'], movement: 'labor' },
+  fascism: { name: 'Fascism', pos: [0.5, 0.9], govs: ['fascist', 'corporateState'], movement: 'nationalist' },
   traditionalism: { name: 'Traditionalism', pos: [0.4, 0.6], govs: ['absMonarchy', 'theocracy'], movement: 'clerical' },
 };
 const CURRENT_KEYS = Object.keys(CURRENTS);

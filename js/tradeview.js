@@ -9,12 +9,13 @@ const SHORT_BELOW = 0.95; // a good is "short" when less than this share of dema
 function opennessParts(game, c) {
   const ww = typeof worldWarTradeDrag === 'function' ? worldWarTradeDrag(game, c) : 0;
   const wwar = ww && game.wars ? game.wars.find(w => w.world) : null;
+  const regParts = typeof regimeTradeOpenness === 'function' ? regimeTradeOpenness(game, c) : [['Communist state', c.gov === 'communist' ? -0.08 : 0]];
   const parts = [
     ['Base', 0.2],
     [`Trade agreements (${c.trade.length})`, 0.07 * c.trade.length],
     [`Tariffs (${pct0(effectiveTariff(game, c))})`, -effectiveTariff(game, c) * 0.6],
     ['At war', isAtWar(game, c.id) ? -0.1 : 0],
-    ['Communist state', c.gov === 'communist' ? -0.08 : 0],
+    ...regParts,
     [wwar ? `Shipping disrupted by the ${wwar.name}` : 'World war shipping', -ww],
   ].filter(([, v]) => v !== 0);
   const sum = parts.reduce((s, [, v]) => s + v, 0);

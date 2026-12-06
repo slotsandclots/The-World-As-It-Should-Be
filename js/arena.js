@@ -73,13 +73,14 @@ function tickAICrises(game, c) {
 
 // ------------------------------------------------------------------ regional politics
 
-// A province's political leanings, from the classes living there.
-function provinceIdeo(game, p) {
+// A province's political leanings, weighted by who holds the franchise.
+function provinceIdeo(game, p, c) {
+  const fw = typeof franchiseWeights === 'function' ? franchiseWeights(c) : STRATA_WEIGHT;
   let e = 0, a = 0, w = 0;
   for (const t in p.pops || {}) {
     const N = p.pops[t]; if (!N) continue;
     const T = POP_TYPES[t], sol = p.sol ? p.sol[t] || 40 : 40;
-    const misery = Math.max(0, 45 - sol) / 45, ww = N * STRATA_WEIGHT[T.strata];
+    const misery = Math.max(0, 45 - sol) / 45, ww = N * fw[T.strata];
     e += ww * (T.econ - misery * 0.4); a += ww * (T.auth + misery * 0.3); w += ww;
   }
   return w ? { econ: clamp(e / w, -1, 1), auth: clamp(a / w, -1, 1) } : { econ: 0, auth: 0 };
@@ -91,12 +92,13 @@ function partyAppeal(p, ideo) { return Math.exp(-((p.econ - ideo.econ) ** 2 + (p
 // fraud) are tilted by how each province leans compared with the nation.
 function regionalResults(game, c, nationalShares) {
   const provs = game.world.provinces.filter(p => p.owner === c.id && p.pop > 0);
-  const natApp = c.parties.map(p => partyAppeal(p, c.ideo));
+  const vIdeo = typeof voterIdeo === 'function' ? voterIdeo(game, c) : c.ideo;
+  const natApp = c.parties.map(p => partyAppeal(p, vIdeo));
   const out = [];
   for (const p of provs) {
-    const li = provinceIdeo(game, p);
+    const li = provinceIdeo(game, p, c);
     const old = (c.elderly || 0.06) - 0.08;
-    const loc = { econ: c.ideo.econ * 0.45 + li.econ * 0.55 - old * 0.6, auth: c.ideo.auth * 0.45 + li.auth * 0.55 + old * 0.8 };
+    const loc = { econ: vIdeo.econ * 0.45 + li.econ * 0.55 - old * 0.6, auth: vIdeo.auth * 0.45 + li.auth * 0.55 + old * 0.8 };
     const raw = c.parties.map((pt, i) => nationalShares[i] * partyAppeal(pt, loc) / natApp[i] * (1 + game.rng.normal() * 0.08));
     const tot = raw.reduce((s, v) => s + Math.max(0, v), 0) || 1;
     out.push({ prov: p, shares: raw.map(v => Math.max(0, v) / tot) });
@@ -132,20 +134,23 @@ function electSeats(game, c, shares) {
 
 const REFERENDUM_GAP = 12; // months between referendums: a government cannot keep going to the people
 
-// The share of voters, weighted by class, who prefer the new law.
+// The share of voters, weighted by class and franchise, who prefer the new law.
 function publicSupport(game, c, cat, opt) {
   ensureLaws(c);
   const cur = lawOpt(cat, c.laws[cat]).pos, nxt = lawOpt(cat, opt).pos;
+  const fw = typeof franchiseWeights === 'function' ? franchiseWeights(c) : { lower: 1, middle: 1, upper: 1 };
+  const useFw = c.gov === 'oligarchy' || c.gov === 'councilRepublic' || c.laws.suffrage === 'property';
   let yes = 0, tot = 0;
   for (const p of game.world.provinces) {
     if (p.owner !== c.id) continue;
     for (const t in p.pops || {}) {
       const N = p.pops[t]; if (!N) continue;
       const T = POP_TYPES[t], lit = c.econ.literacy || 0.3;
+      const w = useFw ? N * fw[T.strata] : N;
       // Each class's view, as the rest of the game sees it: shaped by literacy and by national opinion.
       const e = (T.econ - lit * 0.1) * 0.5 + c.ideo.econ * 0.5, au = (T.auth - lit * 0.35) * 0.5 + c.ideo.auth * 0.5;
       const gain = Math.hypot(e - cur[0], au - cur[1]) - Math.hypot(e - nxt[0], au - nxt[1]);
-      yes += N * clamp(0.5 + gain * 0.6, 0, 1); tot += N;
+      yes += w * clamp(0.5 + gain * 0.6, 0, 1); tot += w;
     }
   }
   let s = tot ? yes / tot : 0.5;

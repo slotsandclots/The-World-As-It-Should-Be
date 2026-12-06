@@ -102,10 +102,65 @@ const GOVS = {
     pros: ['Devoted clergy', 'Solid legitimacy', 'Religious publics are content'],
     cons: ['Intelligentsia oppressed', 'Slow growth', 'Secular publics resent it'],
   },
+  technocracy: {
+    id: 'technocracy', name: 'Technocratic Republic', short: 'Technocracy', color: '#2aa8b8',
+    econ: 0.1, auth: 0.35, elections: null, party: 'single', partyName: 'the Directorate of Planning',
+    freedom: 48, growth: 0.0005, milMult: 0.95, repression: 0.85, corruption: 16, legitimacy: 54,
+    approvalWeight: 0.45, aggression: 0.08, clergyBonus: -10,
+    base: { intelligentsia: 1, business: 0.7 },
+    title: 'Director',
+    formal: n => `Directorate of ${n}`,
+    policy: { tax: 0.28, education: 6, infrastructure: 4.5, investment: 3, welfare: 8, police: 1.5, tariff: 0.08 },
+    desc: 'A meritocratic civil service governs by technical expertise rather than party contests. Legitimacy rises and falls directly with real growth, low inflation and living standards.',
+    pros: ['Performance legitimacy rewards strong growth', 'Meritocratic cabinet and orderly succession', 'Strong research and education focus'],
+    cons: ['Slumps and inflation shatter legitimacy', 'Clergy and populists resent rule by experts', 'No electoral mandate'],
+  },
+  oligarchy: {
+    id: 'oligarchy', name: 'Merchant Oligarchy', short: 'Oligarchy', color: '#d48c3b',
+    econ: 0.65, auth: 0.25, elections: 'free', term: 48, party: 'multi',
+    freedom: 60, growth: 0.0003, milMult: 0.95, repression: 0.75, corruption: 30, legitimacy: 55,
+    approvalWeight: 0.45, aggression: 0.12, clergyBonus: 0,
+    base: { business: 1, military: 0.4, intelligentsia: 0.4 },
+    title: 'First Consul',
+    formal: n => `Merchant Republic of ${n}`,
+    policy: { tax: 0.18, welfare: 4, infrastructure: 4, police: 2, military: 2.5, tariff: 0.03 },
+    desc: 'A commercial republic where property and wealth weigh heavily at the ballot box. Open ports and low taxes enrich merchants and financiers, while the poor carry little voice.',
+    pros: ['Wealth-weighted elections favor pro-business parties', 'Open trade and high investor confidence', 'Competitive politics without populist swings'],
+    cons: ['Disenfranchised workers fuel unrest', 'High inequality and corruption', 'Vulnerable to labor and liberal uprisings'],
+  },
+  councilRepublic: {
+    id: 'councilRepublic', name: "Workers' Council Republic", short: 'Council Rep.', color: '#c94c6d',
+    econ: -0.8, auth: -0.25, elections: 'free', term: 36, party: 'multi',
+    freedom: 72, growth: 0.0001, milMult: 0.95, repression: 0.6, corruption: 20, legitimacy: 58,
+    approvalWeight: 0.75, aggression: 0.08, clergyBonus: -12,
+    base: { workers: 1, intelligentsia: 0.6 },
+    title: 'Chair',
+    formal: n => `Federated Councils of ${n}`,
+    policy: { tax: 0.38, welfare: 13, education: 5, police: 1, military: 2.5, investment: 4, tariff: 0.12 },
+    desc: 'Federated workplace and municipal councils elect delegates every three years. Workers and laborers vote with full weight alongside clerks, without a single-party dictatorship.',
+    pros: ['Workplace franchise empowers workers and laborers', 'High freedom and broad welfare', 'Frequent elections keep legitimacy fresh'],
+    cons: ['Business and clergy strongly hostile', 'Three-year electoral cycles', 'Slower private capital accumulation'],
+  },
+  corporateState: {
+    id: 'corporateState', name: 'Corporate State', short: 'Corporate', color: '#586d8a',
+    econ: 0.75, auth: 0.6, elections: 'sham', term: 60, party: 'single', partyName: 'the Syndicate Board',
+    freedom: 28, growth: 0.0003, milMult: 1.1, repression: 1.15, corruption: 38, legitimacy: 46,
+    approvalWeight: 0.3, aggression: 0.22, clergyBonus: 0,
+    base: { business: 1, military: 0.6 },
+    title: 'Director-General',
+    formal: n => `Corporate Directorate of ${n}`,
+    policy: { tax: 0.2, welfare: 4, police: 3, military: 4, infrastructure: 4.5, investment: 2, tariff: 0.12 },
+    desc: 'Major industrial syndicates and financiers fuse with the state. Capitalists reinvest aggressively and the boardroom governs without independent unions or opposition.',
+    pros: ['High private capital reinvestment', 'Boardroom succession avoids palace coups', 'Strong business and military backing'],
+    cons: ['Workers and intelligentsia alienated', 'Low freedom and high inequality', 'Business downturns directly erode legitimacy'],
+  },
 };
 
-const GOV_ORDER = ['democracy', 'constMonarchy', 'absMonarchy', 'junta', 'communist', 'fascist', 'theocracy'];
-const GOV_START_WEIGHTS = { democracy: 3, constMonarchy: 2, absMonarchy: 2, junta: 1.5, communist: 1.5, fascist: 1, theocracy: 1 };
+const GOV_ORDER = ['democracy', 'constMonarchy', 'oligarchy', 'councilRepublic', 'technocracy', 'absMonarchy', 'junta', 'communist', 'corporateState', 'fascist', 'theocracy'];
+const GOV_START_WEIGHTS = {
+  democracy: 2.8, constMonarchy: 1.8, oligarchy: 1.1, councilRepublic: 1.0, technocracy: 1.0,
+  absMonarchy: 1.7, junta: 1.3, communist: 1.3, corporateState: 0.9, fascist: 0.9, theocracy: 0.9,
+};
 
 const FACTIONS = {
   military: { name: 'Military', icon: '⚔', desc: 'Generals and officers. Want a large budget, discipline and victories.' },

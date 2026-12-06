@@ -211,6 +211,8 @@ function singlePartyName(c) {
   const g = GOVS[c.gov];
   if (c.gov === 'communist') return `Communist Party of ${c.name}`;
   if (c.gov === 'fascist') return `${c.adj} National Unity Movement`;
+  if (c.gov === 'technocracy') return `${c.adj} Directorate of Planning`;
+  if (c.gov === 'corporateState') return `${c.adj} Syndicate Board`;
   return g.partyName.replace(/^the /, '').replace(/^./, s => s.toUpperCase());
 }
 
@@ -243,7 +245,7 @@ function strength(c) {
   const arms = c.econ ? c.econ.armsRatio : 1;
   const tech = c.econ ? c.econ.tech : c.tech;
   const gen = c.generals ? bestGeneral(c) : null;
-  const command = (1 + (gen ? (gen.skills.mil - 5) * 0.03 : 0)) * (1 + (c.leader && c.leader.skills ? (c.leader.skills.mil - 5) * 0.01 : 0)) * (1 + (c.cabinet ? cabinetFx(c).strength : 0)) * (1 + techSum(c, 'strength'));
+  const command = (1 + (gen ? (gen.skills.mil - 5) * 0.03 : 0)) * (1 + (c.leader && c.leader.skills ? (c.leader.skills.mil - 5) * 0.01 : 0)) * (1 + (c.cabinet ? cabinetFx(c).strength : 0)) * (1 + techSum(c, 'strength')) * (c.coupProofMonths > 0 ? 0.92 : 1);
   return (1 + (c.aiArmyBonus || 0)) * command * c.army / 1000 * (0.6 + 0.4 * Math.sqrt(tech)) * (0.55 + 0.45 * Math.min(1.2, arms)) * (0.7 + 0.3 * c.stability / 100) * (0.75 + 0.5 * c.factions.military / 100);
 }
 
@@ -411,8 +413,10 @@ function tickCountry(game, c) {
 
   // --- Legitimacy
   // Autocracies grow stale: legitimacy erodes the longer a regime rules without renewal.
-  const fatigue = g.elections === 'free' ? 0 : Math.min(18, Math.max(0, c.monthsInRegime - 96) / 20);
-  const legT = g.legitimacy + LF.legitimacy + (c.emergency ? -20 : 0) + (M.legitimacy || 0) - fatigue - (c.nonCoreShare || 0) * 15 + (typeof mythOnLegitimacy === 'function' ? mythOnLegitimacy(c) : 0);
+  // Technocracies are judged by performance instead of tenure fatigue.
+  const fatigue = g.elections === 'free' || c.gov === 'technocracy' ? 0 : Math.min(18, Math.max(0, c.monthsInRegime - 96) / 20);
+  const regLeg = typeof regimeLegitimacyParts === 'function' ? regimeLegitimacyParts(game, c) : { total: 0, parts: [] };
+  const legT = g.legitimacy + LF.legitimacy + (c.emergency ? -20 : 0) + (M.legitimacy || 0) - fatigue - (c.nonCoreShare || 0) * 15 + (typeof mythOnLegitimacy === 'function' ? mythOnLegitimacy(c) : 0) + regLeg.total;
   c.legitimacy += (clamp(legT, 0, 100) - c.legitimacy) * 0.02;
 
   // --- Stability
@@ -456,8 +460,9 @@ function sovereignDefault(game, c) {
 // ------------------------------------------------------------------ elections
 
 function computePolls(c) {
+  const vIdeo = typeof voterIdeo === 'function' ? voterIdeo(null, c) : c.ideo;
   const raw = c.parties.map(p => {
-    const d2 = (p.econ - c.ideo.econ) ** 2 + (p.auth - c.ideo.auth) ** 2;
+    const d2 = (p.econ - vIdeo.econ) ** 2 + (p.auth - vIdeo.auth) ** 2;
     let s = Math.exp(-d2 / 0.3) + 0.04;
     if (p.id === c.rulingParty) s *= clamp(0.4 + c.approval / 60, 0.5, 1.8);
     const face = p.id === c.rulingParty ? c.leader : p.leader;
@@ -608,7 +613,12 @@ function changeGovernment(game, c, newGov, how, opts) {
   if (!opts.keepLeader) c.cabinet = {};
   for (const gen of c.generals || []) gen.loyalty = clamp(gen.loyalty + (g.base.military ? 15 : -5), 0, 100);
   if (newGov !== 'absMonarchy') c.heir = null;
-  if (newGov !== 'constMonarchy') c.monarch = null;
+  if (newGov !== 'constMonarchy') { c.monarch = null; c.crownPop = null; } else if (c.crownPop == null) c.crownPop = 60;
+  c.fyp = null;
+  c.fypResult = null;
+  c.juntaPromise = newGov === 'junta' ? 72 : null;
+  c.coupProofMonths = 0;
+  if (c.flags) { c.flags.autarkyUntil = 0; c.flags.charterUntil = 0; }
   initCharacters(game, c, { cabinet: !!opts.keepLeader, generals: true, dissidents: g.party === 'single' && GOVS[old].party === 'single' });
   if (typeof ideaShock === 'function') ideaShock(game, c, newGov);
   c.emergency = false;
@@ -644,13 +654,17 @@ function crisisRisk(c) {
 }
 
 function pickRevolution(game, c) {
-  const F = c.factions, I = c.ideo;
+  const F = c.factions, I = c.ideo, lit = (c.econ && c.econ.literacy) || 0.3;
   const wasMon = c.prevGov === 'absMonarchy' || c.prevGov === 'constMonarchy';
   const opts = [
     { gov: 'junta', how: 'coup', w: Math.max(0, 55 - F.military) * 1.2 + 8 },
-    { gov: 'communist', how: 'revolution', w: Math.max(0, -I.econ) * 45 + Math.max(0, 50 - F.workers) * 0.8 + c.warExhaustion * 0.12 * clamp((40 - ((c.econ && c.econ.strataSol && c.econ.strataSol.lower) || 40)) / 20 + 0.5, 0.3, 1.5) },
-    { gov: 'fascist', how: 'revolution', w: Math.max(0, I.econ) * 20 + Math.max(0, I.auth) * 30 + c.warExhaustion * 0.05 + (c.revanchism || 0) * 30 },
-    { gov: 'democracy', how: 'revolution', w: Math.max(0, -I.auth) * 45 + Math.max(0, 50 - F.intelligentsia) * 0.6 },
+    { gov: 'communist', how: 'revolution', w: Math.max(0, -I.econ) * 40 + Math.max(0, 50 - F.workers) * 0.7 + c.warExhaustion * 0.12 * clamp((40 - ((c.econ && c.econ.strataSol && c.econ.strataSol.lower) || 40)) / 20 + 0.5, 0.3, 1.5) },
+    { gov: 'councilRepublic', how: 'revolution', w: Math.max(0, -I.econ) * 28 + Math.max(0, -I.auth) * 18 + Math.max(0, 50 - F.workers) * 0.4 },
+    { gov: 'fascist', how: 'revolution', w: Math.max(0, I.econ) * 18 + Math.max(0, I.auth) * 28 + c.warExhaustion * 0.05 + (c.revanchism || 0) * 30 },
+    { gov: 'corporateState', how: 'coup', w: Math.max(0, I.econ) * 22 + Math.max(0, I.auth) * 16 + Math.max(0, 50 - F.business) * 0.5 },
+    { gov: 'democracy', how: 'revolution', w: Math.max(0, -I.auth) * 42 + Math.max(0, 50 - F.intelligentsia) * 0.6 },
+    { gov: 'oligarchy', how: 'coup', w: Math.max(0, I.econ) * 24 + Math.max(0, 50 - F.business) * 0.45 + 2 },
+    { gov: 'technocracy', how: 'coup', w: lit * 16 + Math.max(0, 50 - F.intelligentsia) * 0.35 + (c.growthAvg < 0 ? 8 : 1) },
     { gov: 'theocracy', how: 'revolution', w: Math.max(0, 50 - F.clergy) * 0.3 + Math.max(0, I.auth) * 8 + 2 },
     { gov: 'absMonarchy', how: 'coup', w: wasMon ? 12 : 2 },
     { gov: 'constMonarchy', how: 'revolution', w: wasMon ? 8 : 2 },
@@ -1487,6 +1501,7 @@ function tickPolitics(game, c) {
   tickResearch(game, c);
   tickMovements(game, c);
   tickLaws(game, c);
+  if (typeof tickRegimes === 'function') tickRegimes(game, c);
   tickArena(game, c);
   tickMobilization(game, c);
   // Notable people, the memory of defeat and its demagogues (figures.js, revanchism.js).
@@ -1993,6 +2008,10 @@ function performDiplo(game, id, targetId) {
 const REGIME_GAP = 60; // months
 
 function regimeMethod(from, to) {
+  if (to === 'technocracy') return 'Install Directorate';
+  if (to === 'corporateState') return 'Corporate takeover';
+  if (to === 'councilRepublic') return 'Proclaim workers\' councils';
+  if (to === 'oligarchy') return 'Commercial charter';
   if (GOVS[from].elections === 'free' && GOVS[to].elections !== 'free') return to === 'absMonarchy' ? 'Crown yourself' : 'Self-coup';
   if (GOVS[from].elections !== 'free' && GOVS[to].elections === 'free') return from === 'absMonarchy' && to === 'constMonarchy' ? 'Grant a constitution' : 'Democratic transition';
   if (to === 'absMonarchy') return 'Restore the crown';

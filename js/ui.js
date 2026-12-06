@@ -1066,6 +1066,7 @@ const UI = {
       case 'historybook': this.showHistoryBookModal(ds.scope || 'nation'); return;
       case 'dom': { const r = performDomestic(g, ds.id); this.track('dom:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'regime': this.showRegimeModal(); return;
+      case 'regimeact': { const r = performRegimeAction(g, ds.id); this.track('regime:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'appoint': this.showAppointModal(ds.post); return;
       case 'move': { const r = movementAction(g, ds.k, ds.a); this.track('move:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'researchauto': setAutoResearch(g); this.renderTab(); return;
