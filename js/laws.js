@@ -261,7 +261,8 @@ function tickLaws(game, c) {
     R.months++;
     const sup = lawSupport(game, c, R.cat, R.opt);
     R.support = sup;
-    R.progress += sup >= 0.5 ? 10 + (sup - 0.5) * 50 : 2;
+    // A reformed civil service drafts and carries bills faster (Civil Service Reform, tech.js).
+    R.progress += (sup >= 0.5 ? 10 + (sup - 0.5) * 50 : 2) * (1 + techSum(c, 'ministries'));
     // Opponents grow restless while the bill is debated.
     for (const f of FACTION_KEYS) if (lawPreference(c, R.cat, R.opt, f) < 0) c.factions[f] = clamp(c.factions[f] - 0.3, 0, 100);
     const name = LAW_CATS[R.cat].opts[R.opt].name;

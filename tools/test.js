@@ -3980,6 +3980,27 @@ test('no event option gives or takes political capital', () => {
   assert(r.length === 0, 'event options still using political capital: ' + r.join('; '));
 });
 
+test('the statecraft technologies act through bills and the press, not political capital', () => {
+  const r = run(`(() => {
+    const g = createGame('statecraft', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const pcLeft = TECH_KEYS.filter(k => TECHS[k].pc).length;
+    const step = done => {
+      const h = deserializeGame(serializeGame(g)), c = h.countries[0];
+      c.research.done = c.research.done.filter(k => k !== 'civilService').concat(done ? ['civilService'] : []);
+      const L = LAW_KEYS.map(k => [k, Object.keys(LAW_CATS[k].opts).find(o => o !== c.laws[k])]).find(x => x[1]);
+      c.reform = { cat: L[0], opt: L[1], progress: 0, months: 0 };
+      tickPolitics(h, c);
+      return c.reform ? c.reform.progress : 100;
+    };
+    const slow = step(false), fast = step(true);
+    return { pcLeft, slow, fast, press: TECHS.publicRelations.press };
+  })()`);
+  assert(r.pcLeft === 0, 'no technology gives political capital');
+  assert(r.fast > r.slow * 1.15 || r.fast >= 100, 'a reformed civil service moves bills faster: ' + JSON.stringify(r));
+  assert(r.press > 0, 'public relations warms the papers');
+});
+
 test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {
   const r = run(`(() => {
     const g = createGame('act-sys-1', { size: 'small', countries: 8 }); setPlayer(g, 0);
