@@ -1426,10 +1426,15 @@ class Map3D {
     const g = this.goal, old = g.d;
     // Anchor on where the camera is heading, not where it is mid-glide: with several wheel steps in a row the
     // point under the cursor then stays put instead of sliding (the camera is put back for this frame after).
-    let p = null;
-    if (clientX != null) { p = this.groundAt(clientX, clientY, Object.assign({}, g)) || this.groundAt(clientX, clientY, this.cam); this.placeCamera(this.cam); }
+    // The camera's pitch changes with distance, so instead of scaling toward the point, shift the target until the
+    // ray under the cursor meets the same ground again (a shift moves the hit point by the same amount).
+    const p = clientX != null ? this.groundAt(clientX, clientY, Object.assign({}, g)) : null;
     g.d = clamp(g.d * factor, MAP3D.MIN_DIST, this.maxDist());
-    if (p) { const k = 1 - g.d / old; g.tx += (p.x - g.tx) * k; g.tz += (p.z - g.tz) * k; }
+    if (p) {
+      const q = this.groundAt(clientX, clientY, Object.assign({}, g));
+      if (q) { g.tx += p.x - q.x; g.tz += p.z - q.z; } else { const k = 1 - g.d / old; g.tx += (p.x - g.tx) * k; g.tz += (p.z - g.tz) * k; }
+    }
+    if (clientX != null) this.placeCamera(this.cam);
     this.clampGoal();
     this.dirty = true;
     this.labelsDirty = true;
