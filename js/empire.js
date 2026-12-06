@@ -229,6 +229,17 @@ function finishNation(game, N, patron) {
   recomputeCountry(game, N);
   N.army = armyTarget(N) * 0.5;
   N.treasury = N.gdp * 0.05;
+  if (N.econ) {
+    if (typeof ensureMoney === 'function') {
+      ensureMoney(N);
+      if (N.econ.money == null) N.econ.money = Math.max(1, N.econ.gdpRealM || N.econ.gdpM || 1) * (N.econ.pl || 1) * (typeof MONEY_MONTHS !== 'undefined' ? MONEY_MONTHS : 6);
+    }
+    if (typeof ensureCredit === 'function') ensureCredit(N);
+    if (N.econ.reserves == null) N.econ.reserves = Math.max(0.001, (N.gdp || 0.01) * 0.03);
+    if (N.econ.fx == null) N.econ.fx = 1;
+    if (N.econ.fxNom == null) N.econ.fxNom = 1;
+    if (N.econ.importSqueeze == null) N.econ.importSqueeze = 0;
+  }
   initCharacters(game, N);
   ensureMovements(N);
   for (const o of game.countries) if (o.alive && o.id !== N.id) setRel(game, N.id, o.id, relationTarget(game, N, o));

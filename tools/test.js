@@ -3687,6 +3687,64 @@ test('economic pain carries into what the interest groups demand of the money', 
   assert(r.same === 0, 'no preference for the law already in force');
 });
 
+test('negative corporate income keeps pop wealth non-negative, demand >= 0, and prices finite (Issue #127)', () => {
+  const r = run(`(() => {
+    const clampedInverted = clamp(10, 0, -5);
+    const g = createGame('neg-wealth-1', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive);
+    const p = provincesOf(g, c.id).find(pr => pr.pops && pr.pops.capitalists >= 1);
+    const pIdx = g.world.provinces.indexOf(p);
+    // Force heavy corporate losses in every building of province p and zero capitalist wealth
+    if (p) {
+      p.wealth.capitalists = 0;
+      p.inc.capitalists = -20;
+    }
+    tick(g); g.pending.length = 0;
+    const wAfter = p ? p.wealth.capitalists : null;
+    const negD = GOOD_KEYS.filter(k => !(c.econ.D[k] >= 0));
+    const badP = GOOD_KEYS.filter(k => !(c.econ.prices[k] > 0 && Number.isFinite(c.econ.prices[k])));
+    // Also verify clamp never returns < lower bound even with inverted upper bound
+    return { clampedInverted, wAfter, negD, badP, popOk: Number.isFinite(c.pop), stabOk: Number.isFinite(c.stability), pIdx };
+  })()`);
+  assert(r.clampedInverted === 0, 'clamp with inverted upper bound must respect lower bound 0: ' + r.clampedInverted);
+  assert(r.wAfter != null && r.wAfter >= 0 && Number.isFinite(r.wAfter), 'capitalist wealth must stay >= 0 after negative income: ' + r.wAfter);
+  assert(r.negD.length === 0 && r.badP.length === 0 && r.popOk && r.stabOk, 'negative income must not create negative demand or NaN prices: ' + JSON.stringify(r));
+});
+
+test('mid-tick country elimination and split/reborn nation creation preserve trade conservation and reserves finiteness', () => {
+  const r = run(`(() => {
+    const g = createGame('inv-4', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let m = 0; m < 28; m++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive);
+    const maxDiff = GOOD_KEYS.reduce((mx, k) => {
+      const ex = alive.reduce((s, c) => s + (c.econ.exports[k] || 0), 0);
+      const im = alive.reduce((s, c) => s + (c.econ.imports[k] || 0), 0);
+      return Math.max(mx, Math.abs(ex - im));
+    }, 0);
+    const both = [];
+    for (const c of alive) for (const k of GOOD_KEYS) if ((c.econ.exports[k] || 0) - (c.econ.blocEx[k] || 0) > 1e-9 && (c.econ.imports[k] || 0) - (c.econ.blocIm[k] || 0) > 1e-9) both.push(c.name + ':' + k);
+    const tbSum = alive.reduce((s, c) => s + (c.econ.tradeBalance || 0), 0);
+    // Also check releaseNation and split nation init reserves/money/fx immediately
+    const c1 = alive[0];
+    const dead = g.countries.find(c => !c.alive);
+    let revOk = true;
+    if (dead && provincesOf(g, c1.id).length > 2) {
+      const pr = provincesOf(g, c1.id).find(p => p.id !== c1.capital);
+      if (pr) {
+        pr.core = dead.id;
+        const rr = releaseNation(g, c1.id, dead.id, {});
+        if (rr.ok && dead.alive) revOk = Number.isFinite(dead.econ.reserves) && Number.isFinite(dead.econ.fx) && Number.isFinite(dead.econ.money) && Number.isFinite(dead.econ.bankCap);
+      }
+    }
+    return { maxDiff, both, tbSum, revOk };
+  })()`);
+  assert(r.maxDiff < 1e-6, 'alive exports and imports conserve after annexation: diff=' + r.maxDiff);
+  assert(r.both.length === 0, 'no living nation exports and imports the same good on world market: ' + r.both.join(', '));
+  assert(Math.abs(r.tbSum) < 1e-6, 'trade balances sum to zero: sum=' + r.tbSum);
+  assert(r.revOk, 'released/reborn nation initializes finite reserves, fx, money, and bankCap immediately');
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

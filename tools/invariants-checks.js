@@ -43,6 +43,7 @@ function checkInvariants(game) {
     // --- Markets: supply and demand are never negative; a good is at most fully supplied.
     for (const g of GOOD_KEYS) {
       if (!(E.S[g] >= 0) || !(E.D[g] >= 0)) fail('supply and demand are non-negative', `${who} ${g} S=${E.S[g]} D=${E.D[g]}`);
+      if (!(E.prices[g] > 0 && Number.isFinite(E.prices[g]))) fail('the price level is positive', `${who} prices.${g}=${E.prices[g]}`);
       if (!(E.fulfill[g] >= 0 && E.fulfill[g] <= 1 + 1e-9)) fail('fulfillment is within 0..1', `${who} ${g} ${E.fulfill[g]}`);
       if (!(E.exports[g] >= 0) || !(E.imports[g] >= 0)) fail('trade flows are non-negative', `${who} ${g}`);
       if (E.exports[g] > 1e-9 && E.imports[g] > 1e-9 && !(E.S[g] === 0 && E.D[g] === 0)) {
@@ -60,7 +61,7 @@ function checkInvariants(game) {
     for (const k of ['money', 'pl', 'rate', 'conf', 'bankCap', 'reserves', 'fx']) if (!num(E[k])) fail('money and credit are finite', `${who} econ.${k}=${E[k]}`);
     if (!(E.pl > 0)) fail('the price level is positive', `${who} ${E.pl}`);
     if (!(E.conf >= 0 && E.conf <= 2)) fail('business confidence is bounded', `${who} ${E.conf}`);
-    for (const k of ['treasury', 'gdp', 'gdpNom', 'army']) if (!num(c[k])) fail('national accounts are finite', `${who} ${k}=${c[k]}`);
+    for (const k of ['treasury', 'gdp', 'gdpNom', 'gdpPerCap', 'army']) if (!num(c[k])) fail('national accounts are finite', `${who} ${k}=${c[k]}`);
     if (!(c.gdp >= 0) || !(c.army >= 0)) fail('output and armies are not negative', `${who} gdp=${c.gdp} army=${c.army}`);
     // --- The budget books what it spends: no line is negative or not a number.
     if (c.policy) for (const k of Object.keys(c.policy)) if (typeof c.policy[k] === 'number' && !(c.policy[k] >= -1e-9)) fail('policy sliders are not negative', `${who} ${k}=${c.policy[k]}`);
@@ -76,7 +77,10 @@ function checkInvariants(game) {
   // --- Land: every province has a living owner; pops are non-negative.
   for (const p of game.world.provinces) {
     if (p.owner == null || !game.countries[p.owner] || !game.countries[p.owner].alive) fail('provinces have living owners', `${p.name} owner=${p.owner}`);
-    for (const t of POP_KEYS) if (!(p.pops[t] >= 0)) fail('pops are non-negative', `${p.name} ${t}=${p.pops[t]}`);
+    for (const t of POP_KEYS) {
+      if (!(p.pops[t] >= 0)) fail('pops are non-negative', `${p.name} ${t}=${p.pops[t]}`);
+      if (p.wealth && !(p.wealth[t] >= 0)) fail('pops are non-negative', `${p.name} wealth.${t}=${p.wealth[t]}`);
+    }
     if (!(p.housing >= 0)) fail('housing is non-negative', `${p.name} ${p.housing}`);
   }
 

@@ -402,7 +402,7 @@ function tickProduction(game, warmup) {
       if (N < 1) { p.plan[t] = null; continue; }
       const I = Math.max(0, p.inc[t]);
       const Cb = E.cost.basic, Ce = E.cost.everyday, Cl = E.cost.luxury;
-      const B = I + Math.min(p.wealth[t] * 0.3, Math.max(0, Cb + Ce - I));
+      const B = I + Math.min(Math.max(0, p.wealth[t] || 0) * 0.3, Math.max(0, Cb + Ce - I));
       const fb = Math.min(1, B / Cb);
       let rem = B - fb * Cb;
       const fe = Math.min(1, rem / Ce);
@@ -570,7 +570,7 @@ function tickAccounts(game, warmup) {
         E.privateSavings += saved * 0.6 * N;
         saved *= 0.4;
       }
-      p.wealth[t] = clamp(p.wealth[t] + perStep(saved), 0, yearlyOf(incPC) * 2 + 5);
+      p.wealth[t] = clamp(p.wealth[t] + perStep(saved), 0, Math.max(0, yearlyOf(incPC)) * 2 + 5);
       const fbA = bVal > 0 ? bGot / bVal : 1, feA = eVal > 0 ? eGot / eVal : 1;
       const lux = Math.min(1, lGot / (E.cost.luxury * 3));
       p.fb = p.fb || {};
@@ -778,6 +778,32 @@ function clearMarkets(game, alive) {
     let tb = 0;
     for (const g of GOOD_KEYS) tb += (E.exports[g] - E.imports[g]) * W.prices[g];
     E.tradeBalance = tb / 1e6;
+  }
+}
+
+function absorbTradeAccounts(to, from) {
+  if (!from || !from.econ) return;
+  const FE = from.econ, TE = to && to.alive && to.econ ? to.econ : null;
+  for (const k of ['exports', 'imports', 'blocEx', 'blocIm']) {
+    if (!FE[k]) continue;
+    if (TE && !TE[k]) TE[k] = zeroGoods();
+    for (const g of GOOD_KEYS) {
+      const v = FE[k][g] || 0;
+      if (v) { if (TE) TE[k][g] = (TE[k][g] || 0) + v; FE[k][g] = 0; }
+    }
+  }
+  if (TE) {
+    for (const [ek, ik] of [['exports', 'imports'], ['blocEx', 'blocIm']]) {
+      if (!TE[ek] || !TE[ik]) continue;
+      for (const g of GOOD_KEYS) {
+        const d = Math.min(TE[ek][g] || 0, TE[ik][g] || 0);
+        if (d > 0) { TE[ek][g] -= d; TE[ik][g] -= d; }
+      }
+    }
+  }
+  if (isFinite(FE.tradeBalance) && FE.tradeBalance) {
+    if (TE) TE.tradeBalance = (TE.tradeBalance || 0) + FE.tradeBalance;
+    FE.tradeBalance = 0;
   }
 }
 
