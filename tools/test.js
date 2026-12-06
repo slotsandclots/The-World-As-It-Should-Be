@@ -3781,6 +3781,48 @@ test('federal, separatist and bloc actions cost no political capital: real costs
   assert(r.pc === 0, 'no political capital was spent');
 });
 
+test('movement responses cost no political capital: the demand, the police, a salary, and a wait', () => {
+  const r = run(`(() => {
+    const g = createGame('move-nopc', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    ensureMovements(c);
+    const anyPc = actionEntries(MOVEMENT_ACTIONS).filter(a => a.pc).map(a => a.id);
+    c.pc = 0; c.treasury = c.gdp;
+    const keys = Object.keys(c.movements);
+    const k = keys[0], k2 = keys[1];
+    c.movements[k].support = 20; c.movements[k].radicalism = 40;
+    c.movements[k2].support = 20; c.movements[k2].radicalism = 40;
+    const tr0 = c.treasury;
+    const s1 = movementAction(g, k, 'suppress');
+    const police = tr0 - c.treasury;
+    const s2 = movementAction(g, k, 'suppress');
+    const s3 = movementAction(g, k2, 'suppress');
+    const blockUi = movementActionBlock(c, k, 'suppress', g);
+    // A co-opted leader draws a council salary; a refusal costs nothing but the wait.
+    let coopt = null;
+    for (const kk of keys) {
+      const m = c.movements[kk];
+      if (!m.leader) continue;
+      const t0 = c.treasury;
+      const res = movementAction(g, kk, 'coopt');
+      const again = movementAction(g, kk, 'coopt');
+      coopt = { ok: res.ok, paid: t0 - c.treasury, again: again.ok };
+      break;
+    }
+    return { anyPc, pc: c.pc, s1: s1.ok, police, s2: s2.ok, s2msg: s2.msg, s3: s3.ok, blockUi, coopt };
+  })()`);
+  assert(r.anyPc.length === 0, 'no movement response costs political capital: ' + r.anyPc.join(', '));
+  assert(r.s1 && r.police > 0, 'suppressing pays the police: ' + JSON.stringify(r));
+  assert(!r.s2 && /Available in/.test(r.s2msg) && r.s3, 'the wait is per movement: ' + JSON.stringify(r));
+  assert(/Available in/.test(r.blockUi || ''), 'the dialog shows the wait: ' + r.blockUi);
+  if (r.coopt) {
+    assert(r.coopt.ok ? r.coopt.paid > 0 : r.coopt.paid === 0, 'a council salary is paid only when the leader accepts: ' + JSON.stringify(r.coopt));
+    assert(!r.coopt.again, 'co-opting waits: ' + JSON.stringify(r.coopt));
+  }
+  assert(r.pc === 0, 'no political capital was spent');
+});
+
 test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {
   const r = run(`(() => {
     const g = createGame('act-sys-1', { size: 'small', countries: 8 }); setPlayer(g, 0);
