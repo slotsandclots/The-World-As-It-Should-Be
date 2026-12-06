@@ -285,7 +285,7 @@ function interestTargets(game, c, policy, fx) {
   const T = fx ? fx.T : traitFx(c.leader), M = fx ? fx.M : sumMods(c);
   const CF = fx ? fx.CF : cabinetFx(c), LF = fx ? fx.LF : lawFx(c);
   const atWar = fx ? fx.atWar : isAtWar(game, c.id);
-  const growthA = c.growthAvg * 1200; // annualized %
+  const growthA = yearlyOf(c.growthAvg) * 100; // annualized %
   const workersTech = fx && fx.workersTech != null ? fx.workersTech : techSum(c, 'workers');
   const banCount = E && E.exportBans ? Object.keys(E.exportBans).filter(k => E.exportBans[k]).length : 0;
   const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
@@ -378,7 +378,7 @@ function tickCountry(game, c) {
   c.corruption += (corrT - c.corruption) * 0.02;
 
   // --- Factions: each interest group's loyalty drifts toward its target (interestTargets).
-  const growthA = c.growthAvg * 1200; // annualized %
+  const growthA = yearlyOf(c.growthAvg) * 100; // annualized %
   if (c.factions.minorities == null) c.factions.minorities = 50;
   const IT = interestTargets(game, c, p, { T, M, CF, LF, atWar });
   c._unmet = IT.unmet;
@@ -419,7 +419,14 @@ function tickCountry(game, c) {
   // Technocracies are judged by performance instead of tenure fatigue.
   const fatigue = g.elections === 'free' || c.gov === 'technocracy' ? 0 : Math.min(18, Math.max(0, c.monthsInRegime - 96) / 20);
   const regLeg = typeof regimeLegitimacyParts === 'function' ? regimeLegitimacyParts(game, c) : { total: 0, parts: [] };
-  const legT = g.legitimacy + LF.legitimacy + (c.emergency ? -20 : 0) + (M.legitimacy || 0) - fatigue - (c.nonCoreShare || 0) * 15 + (typeof mythOnLegitimacy === 'function' ? mythOnLegitimacy(c) : 0) + regLeg.total;
+  const legParts = [
+    ['Regime baseline', g.legitimacy], ['Laws', LF.legitimacy || 0],
+    ['State of emergency', c.emergency ? -20 : 0], ['Temporary effects', M.legitimacy || 0],
+    ['Regime fatigue', -fatigue], ['Unintegrated conquests', -(c.nonCoreShare || 0) * 15],
+    ['Stab-in-the-back myth', typeof mythOnLegitimacy === 'function' ? mythOnLegitimacy(c) : 0],
+    ...regLeg.parts,
+  ];
+  const legT = sumParts(legParts);
   c.legitimacy += (clamp(legT, 0, 100) - c.legitimacy) * 0.02;
 
   // --- Stability
@@ -435,7 +442,7 @@ function tickCountry(game, c) {
   ];
   const stT = sumParts(stParts);
   c.stability = clamp(c.stability + (clamp(stT, 0, 100) - c.stability) * 0.08 + rng.normal() * 1.1, 0, 100);
-  c._why = { support: { target: c.support, parts: [[`Public approval (×${(0.38 * aw / 0.58).toFixed(2)})`, 0.38 * aw * c.approval / 0.58], [`Power base loyalty (×${(0.38 * (1 - aw) / 0.58).toFixed(2)})`, 0.38 * (1 - aw) * baseLoy / 0.58], ['Interest groups by clout (×0.34)', 0.2 * clout / 0.58]], rate: 1 }, approval: { target: apT, parts: apParts, rate: 0.1 }, stability: { target: stT, parts: stParts, rate: 0.08 }, unrest: { target: unrestT, parts: unParts, rate: 0.12 } };
+  c._why = { support: { target: c.support, parts: [[`Public approval (×${(0.38 * aw / 0.58).toFixed(2)})`, 0.38 * aw * c.approval / 0.58], [`Power base loyalty (×${(0.38 * (1 - aw) / 0.58).toFixed(2)})`, 0.38 * (1 - aw) * baseLoy / 0.58], ['Interest groups by clout (×0.34)', 0.2 * clout / 0.58]], rate: 1 }, approval: { target: apT, parts: apParts, rate: 0.1 }, legitimacy: { target: legT, parts: legParts, rate: 0.02 }, stability: { target: stT, parts: stParts, rate: 0.08 }, unrest: { target: unrestT, parts: unParts, rate: 0.12 } };
 
   // --- Military
   c.army += (armyTarget(c) - c.army) * smooth(0.06);
@@ -1003,7 +1010,7 @@ function applyPeaceTerms(game, winnerId, loserId, terms) {
   if (taken) out.push(`${taken} province${taken > 1 ? 's' : ''} ceded`);
   if (terms.reparations && L.alive) {
     game.reparations = game.reparations || [];
-    game.reparations.push({ from: loserId, to: winnerId, months: 60, amount: L.gdp * 0.03 / 12 });
+    game.reparations.push({ from: loserId, to: winnerId, months: 60, amount: monthlyOf(L.gdp * 0.03) });
     out.push('reparations for five years');
     addInfamy(game, winnerId, INFAMY.reparations);
   }

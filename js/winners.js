@@ -347,7 +347,21 @@ function tariffWinners(game, c, from, to) {
     const owner = def.kind === 'Agriculture' ? 'landowners' : 'capitalists';
     const tot = Object.keys(jobs).filter(t => t !== owner).reduce((s, t) => s + jobs[t], 0);
     for (const t in jobs) if (t !== owner && tot > 0) gain[t] = (gain[t] || 0) + v * w * jobs[t] / tot;
-    if (ownersAllowed(c)) gain[owner] = (gain[owner] || 0) + v * (1 - w); else toState += v * (1 - w);
+    const rem = v * (1 - w);
+    const stateFrac = !ownersAllowed(c) ? 1 : clamp((b.stateLvl || 0) / Math.max(1, b.level || 1), 0, 1);
+    toState += rem * stateFrac;
+    const nonState = rem * (1 - stateFrac);
+    if (nonState) {
+      if (typeof privateOwnersAllowed === 'function' && !privateOwnersAllowed(c)) {
+        if (tot > 0) {
+          for (const t in jobs) if (t !== owner) gain[t] = (gain[t] || 0) + nonState * jobs[t] / tot;
+        } else {
+          toState += nonState;
+        }
+      } else {
+        gain[owner] = (gain[owner] || 0) + nonState;
+      }
+    }
   }
   const producers = [], net = [];
   for (const t of POP_KEYS) {

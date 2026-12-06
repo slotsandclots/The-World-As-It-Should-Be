@@ -40,13 +40,17 @@ const CIVIL = {
 
 // Which interest group, movement and pop classes stand behind each revolutionary regime.
 const REBEL_MAP = {
-  communist:     { ig: 'workers',        movement: 'labor',       prefix: 'Revolutionary', classes: { workers: 2.2, laborers: 1.6, peasants: 0.35 } },
-  democracy:     { ig: 'intelligentsia', movement: 'liberal',     prefix: 'Free',          classes: { clerks: 2.2, capitalists: 1.4, workers: 0.7, officials: 0.5 } },
-  fascist:       { ig: 'military',       movement: 'nationalist', prefix: 'New',           classes: { soldiers: 2.4, officials: 1.2, landowners: 0.9, workers: 0.4, peasants: 0.3 } },
-  theocracy:     { ig: 'clergy',         movement: 'clerical',    prefix: 'Sacred',        classes: { clergy: 3.5, peasants: 0.9, landowners: 0.5 } },
-  constMonarchy: { ig: 'business',       movement: 'monarchist',  prefix: 'Royalist',      classes: { landowners: 2.5, capitalists: 1.8, clergy: 1.0, peasants: 0.3 } },
-  absMonarchy:   { ig: 'business',       movement: 'monarchist',  prefix: 'Royalist',      classes: { landowners: 3.0, clergy: 1.5, soldiers: 0.8 } },
-  junta:         { ig: 'military',       movement: 'nationalist', prefix: 'Provisional',   classes: { soldiers: 3.0, officials: 1.2, landowners: 0.6 } },
+  communist:       { ig: 'workers',        movement: 'labor',       prefix: 'Revolutionary', classes: { workers: 2.2, laborers: 1.6, peasants: 0.35 } },
+  councilRepublic: { ig: 'workers',        movement: 'labor',       prefix: 'Council',       classes: { workers: 2.4, laborers: 1.8, clerks: 0.8 } },
+  democracy:       { ig: 'intelligentsia', movement: 'liberal',     prefix: 'Free',          classes: { clerks: 2.2, capitalists: 1.4, workers: 0.7, officials: 0.5 } },
+  technocracy:     { ig: 'intelligentsia', movement: 'liberal',     prefix: 'Directorate',   classes: { officials: 2.2, clerks: 2.0, capitalists: 1.0 } },
+  oligarchy:       { ig: 'business',       movement: 'liberal',     prefix: 'Merchant',      classes: { capitalists: 2.8, landowners: 1.8, clerks: 0.9 } },
+  corporateState:  { ig: 'business',       movement: 'nationalist', prefix: 'Syndicate',     classes: { capitalists: 2.4, soldiers: 1.6, officials: 1.2 } },
+  fascist:         { ig: 'military',       movement: 'nationalist', prefix: 'New',           classes: { soldiers: 2.4, officials: 1.2, landowners: 0.9, workers: 0.4, peasants: 0.3 } },
+  theocracy:       { ig: 'clergy',         movement: 'clerical',    prefix: 'Sacred',        classes: { clergy: 3.5, peasants: 0.9, landowners: 0.5 } },
+  constMonarchy:   { ig: 'business',       movement: 'monarchist',  prefix: 'Royalist',      classes: { landowners: 2.5, capitalists: 1.8, clergy: 1.0, peasants: 0.3 } },
+  absMonarchy:     { ig: 'business',       movement: 'monarchist',  prefix: 'Royalist',      classes: { landowners: 3.0, clergy: 1.5, soldiers: 0.8 } },
+  junta:           { ig: 'military',       movement: 'nationalist', prefix: 'Provisional',   classes: { soldiers: 3.0, officials: 1.2, landowners: 0.6 } },
 };
 
 // ------------------------------------------------------------------ helpers
@@ -86,15 +90,17 @@ function rebelRgb(baseRgb, govColor) {
   return [0, 1, 2].map(i => clamp(Math.round(b[i] * 0.45 + g[i] * 0.55), 24, 238));
 }
 
+const REBEL_PREFIX_RE = /^(Revolutionary|Council|Free|Directorate|Merchant|Syndicate|New|Sacred|Royalist|Provisional)\s+/i;
+
 function rebelSideName(c, gov) {
   const info = REBEL_MAP[gov] || REBEL_MAP.democracy;
-  const base = c.name.replace(/^(Revolutionary|Free|New|Sacred|Royalist|Provisional)\s+/i, '');
+  const base = c.name.replace(REBEL_PREFIX_RE, '');
   return `${info.prefix} ${base}`;
 }
 
 function rebelSideAdj(c, gov) {
   const info = REBEL_MAP[gov] || REBEL_MAP.democracy;
-  const base = (c.adj || adjectiveOf(c.name)).replace(/^(Revolutionary|Free|New|Sacred|Royalist|Provisional)\s+/i, '');
+  const base = (c.adj || adjectiveOf(c.name)).replace(REBEL_PREFIX_RE, '');
   return `${info.prefix} ${base}`;
 }
 

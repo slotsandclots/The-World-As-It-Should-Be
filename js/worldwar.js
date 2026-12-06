@@ -267,12 +267,12 @@ function peaceConference(game, war) {
     const terms = { provinces: taken, reparations: big && score > 25, disarm: big && score > 25, regime: false };
     if (terms.reparations) {
       game.reparations = game.reparations || [];
-      game.reparations.push({ from: id, to: lead, months: 120, amount: L.gdp * 0.035 / 12 });
+      game.reparations.push({ from: id, to: lead, months: 120, amount: monthlyOf(L.gdp * 0.035) });
     }
     if (terms.disarm) L.treaty = { until: game.month + 180, milCap: 1.5, by: winners.slice(0, 5), since: game.month };
     // A beaten aggressor regime is replaced by the victors' system, and always after a second world war lost.
     const repeat = (L.wound && L.wound.worldDefeats) || 0;
-    if (big && aggressorLost && (score > 60 || repeat >= 1) && ['fascist', 'junta', 'communist', 'absMonarchy'].includes(L.gov) && L0.gov !== L.gov) { changeGovernment(game, L, GOVS[L0.gov].elections === 'free' ? L0.gov : 'democracy', 'conquest'); terms.regime = true; }
+    if (big && aggressorLost && (score > 60 || repeat >= 1) && ['fascist', 'junta', 'communist', 'absMonarchy', 'corporateState'].includes(L.gov) && L0.gov !== L.gov) { changeGovernment(game, L, GOVS[L0.gov].elections === 'free' ? L0.gov : 'democracy', 'conquest'); terms.regime = true; }
     recordDefeat(game, id, winners, 'conference', terms, war);
     woundOf(L).worldDefeats = repeat + 1;
     const bits = [], we = [];

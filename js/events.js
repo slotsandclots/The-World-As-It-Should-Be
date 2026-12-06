@@ -71,7 +71,7 @@ function floodProvince(game, c) {
   const lost = Math.max(0, (p.housing || 0) * FLOOD.HOMES);
   if (p.housing != null) p.housing = Math.max(1, p.housing - lost);
   let closed = 0;
-  for (const b of p.buildings || []) if (b.level > 0 && game.rng.chance(FLOOD.CLOSE)) { b.level--; closed++; }
+  for (const b of p.buildings || []) if (b.level > 0 && game.rng.chance(FLOOD.CLOSE)) { b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); closed++; }
   return { prov: p.id, lost, homeless: lost, closed, cost: floodRebuildCost(c, lost) };
 }
 // What rebuilding the lost homes costs the treasury ($B): society.js's price of a home.
@@ -379,7 +379,7 @@ const EVENTS = [
     // growing radical, names its leader and its demand, and every answer acts on the movement itself
     // or on a real law or policy. AI governments answer by their politics.
     id: 'agitation', kind: 'expression', title: 'Socialist Agitation', weight: 0.8,
-    cond: (game, c) => c.gov !== 'communist' && !!movementStirring(c, 'labor'),
+    cond: (game, c) => c.gov !== 'communist' && c.gov !== 'councilRepublic' && !!movementStirring(c, 'labor'),
     text: (game, c) => {
       const m = movementStirring(c, 'labor') || { support: 0, radicalism: 0 };
       return `Radical pamphlets and workers' councils are spreading through the industrial districts${m.leader ? `, organized by ${m.leader.name}` : ''}. The Labor Movement now speaks for ${Math.round(m.support)}% of the people, and it is turning radical (${Math.round(m.radicalism)} of 100). Its demand: "${demandText(c, 'labor')}". Left alone, a radical movement this size can bring the country to a standstill, or try to seize power.`;

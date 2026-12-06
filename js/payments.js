@@ -303,8 +303,9 @@ function aiLeavesGold(game, c, res) {
   if (res < PAY.ATTACK_AT * 4) return true; // nothing left to defend with
   let patience = 9;
   if (c.gov === 'absMonarchy' || c.gov === 'theocracy' || c.gov === 'constMonarchy') patience += 6; // gold is the old order's money
+  if (c.gov === 'oligarchy') patience += 4; // commercial republics prize hard currency
   if (GOVS[c.gov] && GOVS[c.gov].elections === 'free' && (E.unemployment || 0) > 0.06) patience -= 5; // voters out of work
-  if (c.gov === 'fascist' || c.gov === 'communist' || c.gov === 'junta') patience -= 4;
+  if (c.gov === 'fascist' || c.gov === 'communist' || c.gov === 'junta' || c.gov === 'corporateState') patience -= 4;
   return months >= Math.max(2, patience);
 }
 

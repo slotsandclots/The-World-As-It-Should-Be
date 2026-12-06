@@ -128,6 +128,7 @@ const TAB_ICONS = { overview: 'nation' };
 
 const TIP_INFO = {
   approval: 'How the public feels about the government. In democracies it decides elections and most of stability.',
+  legitimacy: 'The accepted right to rule — shaped by your form of government, laws, regime performance, and whether conquered land has been integrated.',
   stability: `Below ${typeof CRISIS_LEVEL !== 'undefined' ? CRISIS_LEVEL : 30}, coups and revolutions become possible.`,
   unrest: 'Protests and agitation. Above 55, it can spark revolution on its own.',
   revanchism: 'The grievance of defeat. It strengthens the nationalist movement and fascist ideas at home, and makes AI governments rearm, seek revisionist allies and plan a war of revenge.',
@@ -148,7 +149,7 @@ function tipHtml(key) {
   if (!g || !c) return '';
   const title = (t, v) => `<div class="tt-title"><span>${t}</span><span>${v}</span></div>`;
   switch (key) {
-    case 'approval': case 'stability': case 'unrest': case 'support': {
+    case 'approval': case 'legitimacy': case 'stability': case 'unrest': case 'support': {
       const name = key[0].toUpperCase() + key.slice(1);
       const W = c._why && c._why[key];
       let h = title(name, Math.round(c[key]));
@@ -1041,7 +1042,13 @@ const UI = {
       case 'random': { const alive = g.countries.filter(x => x.alive); this.select(alive[Math.floor(Math.random() * alive.length)].id); return; }
       case 'regen': this.showSetup(false); return;
       case 'sort': this.worldSort = ds.k; this.renderTab(); return;
-      case 'lawpick': this.lawPick = this.lawPick && this.lawPick.cat === ds.cat && !ds.opt ? null : { cat: ds.cat, opt: ds.opt }; if (this.tab !== 'politics') this.tab = 'politics'; this.renderTab(); return;
+      case 'lawpick': {
+        const fromOther = this.tab !== 'politics';
+        this.lawPick = !fromOther && this.lawPick && this.lawPick.cat === ds.cat && !ds.opt ? null : { cat: ds.cat, opt: ds.opt };
+        if (fromOther) { this.tab = 'politics'; $('#tab-body').scrollTop = 0; }
+        this.renderTab();
+        return;
+      }
       case 'propose': { const r = proposeLaw(g, this.player(), ds.cat, ds.opt); this.track('law:' + ds.cat, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); if (r.ok) this.lawPick = null; App.afterAction(); return; }
       case 'price': this.priceDialog(ds.f); return;
       case 'ig': { const r = igAction(g, ds.f, ds.a); this.track('ig:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }

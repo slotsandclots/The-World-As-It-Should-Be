@@ -116,6 +116,7 @@ function rescueBanks(game, c, key, free) {
     const need = Math.max(0, E.credit * CREDIT.CAP_TARGET - E.bankCap), cost = need / 1e6 * (E.pl || 1);
     c.treasury -= cost;
     E.bankCap += need;
+    if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
     if (key === 'bailout') {
       E.bankCrisis = Math.ceil(E.bankCrisis / RESCUE.BAIL_FASTER);
       adjust(c, RESCUE.BAIL_FX);
