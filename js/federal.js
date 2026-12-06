@@ -179,6 +179,32 @@ const SEPARATISM_ACTIONS = registerActionTable('separatism', {
   },
 });
 
+// AI governments answer a stirring, radical separatist movement by the player's rules (SEPARATISM_ACTIONS:
+// the same costs and waits). Free, liberal governments grant the region autonomy; closed or authoritarian ones
+// arrest the leaders. A referendum, which can lose the region, is left to the player.
+const AI_SEPARATISM = { CONSIDER: 0.05, SUPPORT: 35, RADICAL: 50, AUTH: 0.3 };
+
+function aiSeparatistChoice(game, c, r, s) {
+  if (!s || s.support < AI_SEPARATISM.SUPPORT || s.radicalism < AI_SEPARATISM.RADICAL) return null;
+  const can = id => !checkAction(game, c, SEPARATISM_ACTIONS[id], r, { scope: 'separatism' });
+  const hard = GOVS[c.gov].elections !== 'free' || ((c.ideo && c.ideo.auth) || 0) > AI_SEPARATISM.AUTH;
+  if (hard) return can('suppress') ? 'suppress' : null;
+  if (!r.provs.every(p => p.designation === 'autonomous') && can('autonomy')) return 'autonomy';
+  return null;
+}
+
+function aiSeparatists(game, c) {
+  if (!c.separatists) return;
+  for (const r of separatistRegions(game, c)) {
+    const s = c.separatists[r.key];
+    if (!s || !game.rng.chance(AI_SEPARATISM.CONSIDER)) continue;
+    const id = aiSeparatistChoice(game, c, r, s);
+    if (!id) continue;
+    const res = performAction(game, c, SEPARATISM_ACTIONS, id, r, { scope: 'separatism' });
+    if (res.ok) logNews(game, `${c.name}: ${res.msg}`, 'gov', [c.id]);
+  }
+}
+
 function separatismActionList(game, c, r) {
   return listActions(game, c, SEPARATISM_ACTIONS, r, { scope: 'separatism' });
 }
@@ -305,6 +331,7 @@ function tickFederal(game) {
   for (const c of game.countries) {
     if (!c.alive) continue;
     tickSeparatism(game, c);
+    if (c.id !== game.player) aiSeparatists(game, c);
   }
   // AI confederations occasionally federate.
   for (const b of (game.blocs || []).slice()) {
