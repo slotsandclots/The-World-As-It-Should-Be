@@ -3607,7 +3607,7 @@ test('who gains, who loses from a tariff: dearer imports for each class against 
     const g = createGame('tw', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
     const before = serializeGame(g);
-    let n = 0, bad = 0, sym = 0, seen = 0;
+    let n = 0, bad = 0, sym = 0, seen = 0, splitBad = 0, wagesSeen = 0, netSeen = 0;
     for (const c of g.countries) {
       if (!c.alive || effectiveTariff(g, c) !== c.policy.tariff) continue;
       const from = Object.assign({}, c.policy), up = Object.assign({}, from, { tariff: from.tariff + 0.1 }), down = Object.assign({}, from, { tariff: Math.max(0, from.tariff - 0.1) });
@@ -3617,13 +3617,18 @@ test('who gains, who loses from a tariff: dearer imports for each class against 
       if (U.consumers.some(x => !(x.share < 0)) || U.shelter < 0) bad++;
       if (U.consumers.length) seen++;
       if (D && from.tariff >= 0.1 && Math.abs(D.shelter + U.shelter) > 1e-9 * Math.max(1, Math.abs(U.shelter))) sym++;
+      // The shelter reaches wages and owners: never more than the shelter itself, and wage earners get a part.
+      if (U.split > U.shelter * (1 + 1e-9) + 1e-12 || U.split < 0) splitBad++;
+      if (U.producers.some(x => (x.key === 'workers' || x.key === 'laborers') && x.share > 0)) wagesSeen++;
+      if (U.net.length) netSeen++;
     }
     const none = tariffWinners(g, g.countries[0], g.countries[0].policy, g.countries[0].policy);
-    return { n, bad, sym, seen, none, same: serializeGame(g) === before };
+    return { n, bad, sym, seen, none, splitBad, wagesSeen, netSeen, same: serializeGame(g) === before };
   })()`);
   assert(r.n > 0 && r.bad === 0, 'a higher tariff costs every class and shelters home producers: ' + r.bad + ' of ' + r.n);
   assert(r.seen > 0, 'some nation should show the cost by class');
   assert(r.sym === 0, 'a cut mirrors a rise');
+  assert(r.splitBad === 0 && r.wagesSeen > 0 && r.netSeen > 0, 'the shelter is split between wages and owners, no more than it is, with a net by class: ' + JSON.stringify([r.splitBad, r.wagesSeen, r.netSeen, r.n]));
   assert(r.none === null && r.same, 'no change shows nothing, and reading changes nothing');
 });
 
