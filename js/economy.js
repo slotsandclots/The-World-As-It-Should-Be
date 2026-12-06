@@ -328,9 +328,13 @@ function tickProduction(game, warmup) {
   const alive = game.countries.filter(c => c.alive);
 
   // Per-country setup: weights for substitutable needs, tier costs, government spending.
+  const effFs = new Array(game.countries.length);
   for (const c of alive) {
     const E = c.econ;
     E.S = zeroGoods(); E.D = zeroGoods(); E.govQ = zeroGoods();
+    const fSrc = E.fulfillS;
+    const effF = effFs[c.id] = {};
+    for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi]; effF[g] = fSrc ? (fSrc[g] ?? E.fulfill[g]) : E.fulfill[g]; }
     E.prod = productivity(game, c);
     E.N = zeroPops();
     E.tau = clamp(0.2 + 0.07 * c.trade.length - effectiveTariff(game, c) * 0.6 - (isAtWar(game, c.id) ? 0.1 : 0) - (c.gov === 'communist' ? 0.08 : 0) - (typeof worldWarTradeDrag === 'function' ? worldWarTradeDrag(game, c) : 0), 0.03, 0.75);
@@ -364,6 +368,7 @@ function tickProduction(game, warmup) {
   // 1. Production
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ;
+    const effF = effFs[p.owner];
     const J = provinceJobs(c, p);
     p.jobs = J;
     const fill = {};
@@ -371,15 +376,18 @@ function tickProduction(game, warmup) {
     const working = 1 - Math.max(0, (c.elderly || 0.06) - 0.06);
     for (const t of POP_KEYS) fill[t] = J[t] > 0 ? Math.min(1, p.pops[t] * working * ((t === 'clerks' || t === 'officials') && p.excl ? 1 - p.excl : 1) / J[t]) : 1;
     p.fill = fill;
+    const ownersOk = ownersAllowed(c);
+    const occFac = 1 - 0.5 * occupationFactor(game, p);
+    const harvFac = typeof harvestFactor === 'function' ? harvestFactor(p) : 1;
     for (const b of p.buildings) {
       const def = BUILDINGS[b.t];
       let jw = 0, jf = 0;
-      for (const t in def.jobs) { const tt = (!ownersAllowed(c) && (t === 'capitalists' || t === 'landowners')) ? 'officials' : t; jw += def.jobs[t]; jf += def.jobs[t] * fill[tt]; }
+      for (const t in def.jobs) { const tt = (!ownersOk && (t === 'capitalists' || t === 'landowners')) ? 'officials' : t; jw += def.jobs[t]; jf += def.jobs[t] * fill[tt]; }
       b.staff = jw ? jf / jw : 1;
-      const scale = b.level * b.active * b.staff * E.prod * techProd(c, b.t) * (1 - 0.5 * occupationFactor(game, p)) * provProdFactor(p, def) * (def.kind === 'Agriculture' && typeof harvestFactor === 'function' ? harvestFactor(p) : 1);
+      const scale = b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (def.kind === 'Agriculture' ? harvFac : 1);
       let inF = 1;
       for (const g in def.in) {
-        const f = E.fulfillS ? (E.fulfillS[g] ?? E.fulfill[g]) : E.fulfill[g];
+        const f = effF[g];
         if (SUPPORT_GOODS[g] && def.kind !== 'Industry') inF *= 0.6 + 0.4 * f;
         else inF = Math.min(inF, f);
       }
@@ -389,7 +397,7 @@ function tickProduction(game, warmup) {
       b.inQ = {};
       for (const g in def.in) { const q = def.in[g] * scale; b.inQ[g] = q; E.D[g] += q; }
     }
-    p.subsist = p.pops.peasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * (typeof harvestFactor === 'function' ? harvestFactor(p) : 1);
+    p.subsist = p.pops.peasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac;
     E.S.grain += p.subsist;
   }
 
@@ -403,10 +411,10 @@ function tickProduction(game, warmup) {
       const I = Math.max(0, p.inc[t]);
       const Cb = E.cost.basic, Ce = E.cost.everyday, Cl = E.cost.luxury;
       const B = I + Math.min(Math.max(0, p.wealth[t] || 0) * 0.3, Math.max(0, Cb + Ce - I));
-      const fb = Math.min(1, B / Cb);
-      let rem = B - fb * Cb;
-      const fe = Math.min(1, rem / Ce);
-      rem -= fe * Ce;
+      const fb = clamp(B / Cb, 0, 1);
+      let rem = Math.max(0, B - fb * Cb);
+      const fe = clamp(rem / Ce, 0, 1);
+      rem = Math.max(0, rem - fe * Ce);
       const luxM = Math.max(0, rem * 0.65 / Cl);
       p.plan[t] = { fb, fe, luxM };
       const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury;
@@ -434,32 +442,56 @@ function tickAccounts(game, warmup) {
   // 4. Markets clear every week (clearMarkets, its own system).
 
   // 5. Accounting
+  const effFs = new Array(game.countries.length);
+  const cVals = new Array(game.countries.length);
+  const s03 = smooth(0.3), oneM03 = 1 - s03, s01 = smooth(0.1), s015 = smooth(0.15);
   for (const c of alive) {
-    const E = c.econ;
+    const E = c.econ, P = E.pprod, PC = E.prices, vb = E.vec.basic, ve = E.vec.everyday;
     E.prevGdpM = E.gdpM || 1;
     E.gdpNew = 0; E.gdpRealNew = 0; E.taxGross = 0; E.stateProfitK = 0;
     E.gross = {};
-  }
-  for (const p of provs) {
-    const c = game.countries[p.owner], E = c.econ, P = E.pprod, PC = E.prices;
-    const gross = zeroPops();
-    for (const b of p.buildings) {
-      const def = BUILDINGS[b.t];
-      let rev = 0, inCost = 0;
-      for (const g in b.outQ) rev += b.outQ[g] * P[g];
-      for (const g in b.inQ) inCost += b.inQ[g] * Math.min(E.fulfillS ? (E.fulfillS[g] ?? E.fulfill[g]) : E.fulfill[g], SUPPORT_GOODS[g] ? 1 : b.inF) * PC[g];
-      const va = rev - inCost;
-      b.va = b.va * (1 - smooth(0.3)) + (b.level > 0 ? va / b.level : 0) * smooth(0.3);
-      // Potential value added at full staffing and inputs decides whether the owners keep it running.
+    const fSrc = E.fulfillS;
+    const effF = effFs[c.id] = {};
+    let bValC = 0, eValC = 0;
+    for (let gi = 0; gi < GOOD_KEYS.length; gi++) {
+      const g = GOOD_KEYS[gi];
+      effF[g] = fSrc ? (fSrc[g] ?? E.fulfill[g]) : E.fulfill[g];
+      bValC += vb[g] * PC[g];
+      eValC += ve[g] * PC[g];
+    }
+    const pvaMap = {};
+    for (let bi = 0; bi < BUILDING_KEYS.length; bi++) {
+      const bt = BUILDING_KEYS[bi], def = BUILDINGS[bt];
       let pva = 0;
       for (const g in def.out) pva += def.out[g] * P[g];
       for (const g in def.in) pva -= def.in[g] * PC[g];
+      pvaMap[bt] = pva;
+    }
+    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), sFall: smooth(wageFall(c)) };
+  }
+  for (const p of provs) {
+    const c = game.countries[p.owner], E = c.econ, P = E.pprod, PC = E.prices, effF = effFs[p.owner];
+    const cv = cVals[p.owner], pvaMap = cv.pva, ownersOk = cv.ownersOk, sFall = cv.sFall;
+    const gross = p.gross || (p.gross = zeroPops());
+    for (let i = 0; i < POP_KEYS.length; i++) gross[POP_KEYS[i]] = 0;
+    for (const b of p.buildings) {
+      const def = BUILDINGS[b.t];
+      let rev = 0, inCost = 0, rva = 0;
+      const outQ = b.outQ, inQ = b.inQ, inF = b.inF;
+      for (const g in outQ) { const q = outQ[g]; rev += q * P[g]; rva += q * GOODS[g].base; }
+      for (const g in inQ) {
+        const eff = Math.min(effF[g], SUPPORT_GOODS[g] ? 1 : inF);
+        const q = inQ[g];
+        inCost += q * eff * PC[g];
+        rva -= q * eff * GOODS[g].base;
+      }
+      const va = rev - inCost;
+      b.va = b.va * oneM03 + (b.level > 0 ? va / b.level : 0) * s03;
+      // Potential value added at full staffing and inputs decides whether the owners keep it running.
+      const pva = pvaMap[b.t];
       b.pva = (b.pva === undefined ? pva : b.pva * 0.7 + pva * 0.3);
       E.gdpNew += va;
       // Real output at base prices, so growth isn't confused with price swings.
-      let rva = 0;
-      for (const g in b.outQ) rva += b.outQ[g] * GOODS[g].base;
-      for (const g in b.inQ) rva -= b.inQ[g] * Math.min(E.fulfillS ? (E.fulfillS[g] ?? E.fulfill[g]) : E.fulfill[g], SUPPORT_GOODS[g] ? 1 : b.inF) * GOODS[g].base;
       E.gdpRealNew += rva;
       // Nominal wages lag prices (money.js): the real wage factor moves value between wages and profits.
       // Sticky wages (4c): each building's wage bill per working level rises quickly
@@ -468,10 +500,10 @@ function tickAccounts(game, warmup) {
       const act = b.level * b.active * (b.staff == null ? 1 : b.staff);
       const vaA = act > 0.01 ? va / act : 0;
       // Pay follows a smoothed value added, so only lasting declines (not monthly noise) meet sticky wages.
-      if (act > 0.01) b.vaS = b.vaS == null ? vaA : b.vaS + (vaA - b.vaS) * smooth(0.1);
+      if (act > 0.01) b.vaS = b.vaS == null ? vaA : b.vaS + (vaA - b.vaS) * s01;
       const wT = Math.max(0, b.vaS || 0) * ECON.LABOR_SHARE * (E.realWage || 1);
       if (!(b.wb >= 0)) b.wb = wT;
-      b.wb += (wT - b.wb) * smooth(wT > b.wb ? 0.15 : wageFall(c));
+      b.wb += (wT - b.wb) * (wT > b.wb ? s015 : sFall);
       b.sq = vaA > 0 ? b.wb / vaA : (b.wb > 0 ? 2 : 0);
       const wages = Math.min(Math.max(0, va), b.wb * act);
       const profit = va - wages;
@@ -479,7 +511,7 @@ function tickAccounts(game, warmup) {
       for (const t in def.jobs) if (WAGE_WEIGHT[t]) w += def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t];
       if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += wages * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
       const owner = def.jobs.capitalists ? 'capitalists' : 'landowners';
-      if (!ownersAllowed(c)) E.stateProfitK += profit;
+      if (!ownersOk) E.stateProfitK += profit;
       else gross[owner] += profit;
     }
     gross.peasants += p.subsist * P.grain;
@@ -542,25 +574,30 @@ function tickAccounts(game, warmup) {
     // Rents (society.js): tenants pay, owners receive last month's rents.
     let rentNew = 0;
     const ownersN = (p.pops.capitalists || 0) + (p.pops.landowners || 0);
-    if (p.rentIn && (!ownersAllowed(c) || ownersN < 1)) E.stateProfitK += p.rentIn;
-    for (const t of POP_KEYS) {
+    const ownersOk = ownersAllowed(c), cv = cVals[p.owner], taxFac = provTaxFactor(p);
+    if (p.rentIn && (!ownersOk || ownersN < 1)) E.stateProfitK += p.rentIn;
+    for (let ti = 0; ti < POP_KEYS.length; ti++) {
+      const t = POP_KEYS[ti];
       const N = p.pops[t];
       const plan = p.plan[t];
       const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N;
-      E.taxGross += grossT * provTaxFactor(p);
-      let net = grossT * (1 - tax) + (E.welfarePC[t] || 0) * N;
+      if (grossT > 0) E.taxGross += grossT * taxFac;
+      let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;
       const rp = rentPaid(p, t, net); net -= rp; rentNew += rp;
-      if ((t === 'capitalists' || t === 'landowners') && p.rentIn && ownersN >= 1 && ownersAllowed(c)) net += p.rentIn * N / ownersN;
+      if ((t === 'capitalists' || t === 'landowners') && p.rentIn && ownersN >= 1 && ownersOk) net += p.rentIn * N / ownersN;
       if ((t === 'capitalists' || t === 'landowners') && E.bondPC) net += E.bondPC * N;
       if (N < 1 || !plan) { p.inc[t] = 0; p.sol[t] = 0; continue; }
       const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury;
-      let spend = 0, bVal = 0, bGot = 0, eVal = 0, eGot = 0, lGot = 0;
-      for (const g of GOOD_KEYS) {
-        const q = plan.fb * vb[g] + plan.fe * ve[g] + plan.luxM * vl[g];
-        spend += q * F[g] * PC[g];
-        bVal += vb[g] * PC[g]; bGot += plan.fb * vb[g] * F[g] * PC[g];
-        eVal += ve[g] * PC[g]; eGot += plan.fe * ve[g] * F[g] * PC[g];
-        lGot += plan.luxM * vl[g] * F[g] * PC[g];
+      const fb = plan.fb, fe = plan.fe, luxM = plan.luxM;
+      const bVal = cv.bVal, eVal = cv.eVal;
+      let spend = 0, bGot = 0, eGot = 0, lGot = 0;
+      for (let gi = 0; gi < GOOD_KEYS.length; gi++) {
+        const g = GOOD_KEYS[gi], fg = F[g], pg = PC[g];
+        const q = fb * vb[g] + fe * ve[g] + (luxM ? luxM * vl[g] : 0);
+        spend += q * fg * pg;
+        bGot += fb * vb[g] * fg * pg;
+        eGot += fe * ve[g] * fg * pg;
+        if (luxM) lGot += luxM * vl[g] * fg * pg;
       }
       // Incomes and spending are monthly rates; what is saved over this step is an amount.
       const incPC = net / N;
@@ -810,27 +847,35 @@ function absorbTradeAccounts(to, from) {
 // ------------------------------------------------------------------ investment
 
 function buildingProspects(game, c) {
-  const E = c.econ, P = E.prices;
-  const provs = provincesOf(game, c.id);
-  return BUILDING_KEYS.map(t => {
-    const def = BUILDINGS[t];
-    let prov = null;
-    if (def.res) {
-      let best = -1;
-      // Capital flows to special economic zones first.
-      for (const p of provs) { const free = resourceFree(p, def.res); const w = p.pops.peasants * (p.designation === 'sez' ? 3 : 1); if (free > 0 && w > best) { best = w; prov = p; } }
-    } else {
-      let best = -1;
-      for (const p of provs) { const w = p.pops.peasants * (p.designation === 'sez' ? 3 : 1); if (w > best) { best = w; prov = p; } }
+  const E = c.econ, P = E.prices, PP = E.pprod, prod = E.prod;
+  const provs = c._provs || provincesOf(game, c.id);
+  let bestAny = null, bestAnyW = -1;
+  const resBest = {}, resBestW = {};
+  for (let i = 0; i < provs.length; i++) {
+    const p = provs[i];
+    const w = p.pops.peasants * (p.designation === 'sez' ? 3 : 1);
+    if (w > bestAnyW) { bestAnyW = w; bestAny = p; }
+    if (p.res) {
+      for (const r in p.res) {
+        if ((resBestW[r] == null || w > resBestW[r]) && resourceFree(p, r) > 0) {
+          resBestW[r] = w; resBest[r] = p;
+        }
+      }
     }
+  }
+  const out = new Array(BUILDING_KEYS.length);
+  for (let i = 0; i < BUILDING_KEYS.length; i++) {
+    const t = BUILDING_KEYS[i], def = BUILDINGS[t];
+    const prov = def.res ? (resBest[def.res] || null) : bestAny;
     let rev = 0, cost = 0;
-    for (const g in def.out) rev += def.out[g] * E.pprod[g];
+    for (const g in def.out) rev += def.out[g] * PP[g];
     for (const g in def.in) cost += def.in[g] * P[g];
-    const va = (rev - cost) * E.prod;
+    const va = (rev - cost) * prod;
     const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1);
     const g0 = Object.keys(def.out)[0];
-    return { t, prov, va, cost: price, roi: yearlyOf(va) / price, scarcity: P[g0] / GOODS[g0].base, reason: prov ? null : def.res ? `No free ${RES_INFO[def.res].toLowerCase()}` : 'No province' };
-  });
+    out[i] = { t, prov, va, cost: price, roi: yearlyOf(va) / price, scarcity: P[g0] / GOODS[g0].base, reason: prov ? null : def.res ? `No free ${RES_INFO[def.res].toLowerCase()}` : 'No province' };
+  }
+  return out;
 }
 
 function startProject(game, c, t, prov, cost, funder) {
@@ -840,19 +885,24 @@ function startProject(game, c, t, prov, cost, funder) {
 function invest(game, c, kind) {
   const E = c.econ;
   const pool = kind === 'private' ? 'investPool' : 'statePool';
+  if (!(E[pool] > 0)) return;
+  const isPriv = kind === 'private';
+  let opts = null;
   for (let tries = 0; tries < 12; tries++) {
-    const opts = buildingProspects(game, c).filter(o => o.prov && o.prov.pops.peasants > 1500 && o.va > 0 && !pendingFor(c, o));
-    if (!opts.length) return;
+    if (!opts) opts = buildingProspects(game, c);
     let best = null, bs = 0;
-    for (const o of opts) {
+    for (let i = 0; i < opts.length; i++) {
+      const o = opts[i];
+      if (!o.prov || o.prov.pops.peasants <= 1500 || o.va <= 0 || pendingFor(c, o)) continue;
       // Private capital chases owner returns; the state builds what is scarce.
-      const score = kind === 'private' ? o.roi * 0.35 : o.roi * Math.pow(o.scarcity, 1.5);
+      const score = isPriv ? o.roi * 0.35 : o.roi * Math.pow(o.scarcity, 1.5);
       if (score > bs) { bs = score; best = o; }
     }
-    if (!best || (kind === 'private' ? best.roi * 0.35 < 0.08 : best.roi < 0.06)) return;
+    if (!best || (isPriv ? best.roi * 0.35 < 0.08 : best.roi < 0.06)) return;
     if (E[pool] < best.cost) return;
     E[pool] -= best.cost;
     startProject(game, c, best.t, best.prov, best.cost, kind);
+    if (BUILDINGS[best.t].res && pendingFor(c, best)) opts = null;
   }
 }
 
@@ -860,8 +910,13 @@ function pendingFor(c, o) {
   // Avoid queueing several identical resource buildings on the last free slot.
   const def = BUILDINGS[o.t];
   if (!def.res) return false;
-  const pending = c.econ.projects.filter(p => p.prov === o.prov.id && BUILDINGS[p.t].res === def.res).length;
-  return pending >= resourceFree(o.prov, def.res);
+  const projects = c.econ.projects, pid = o.prov.id, res = def.res;
+  let pending = 0;
+  for (let i = 0; i < projects.length; i++) {
+    const p = projects[i];
+    if (p.prov === pid && BUILDINGS[p.t].res === res) pending++;
+  }
+  return pending >= resourceFree(o.prov, res);
 }
 
 function runConstruction(game, c) {
