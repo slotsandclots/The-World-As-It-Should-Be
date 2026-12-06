@@ -909,7 +909,7 @@ function endWar(game, war, reason) {
   logNews(game, `The ${war.name} has ended (${reason === 'peace' ? 'negotiated peace' : reason}); ${verdict}.${toll}`, 'war', war.a.concat(war.b));
   // Remembered after the peace: the record of the war (warfare.js), for the war screen and the year in review.
   (game.pastWars = game.pastWars || []).push({ id: war.id, name: war.name, start: war.start, end: game.month, reason, world: war.world || undefined,
-    a: war.a.slice(), b: war.b.slice(), lost: { A: Math.round(L.A), B: Math.round(L.B) }, fought: war.fought || { A: 0, B: 0 }, won: war.won || { A: 0, B: 0 },
+    a: war.a.slice(), b: war.b.slice(), lost: { A: Math.round(L.A), B: Math.round(L.B) }, dead: Object.fromEntries(Object.entries(war.dead || {}).map(([id, d]) => [id, Math.round(d)])), fought: war.fought || { A: 0, B: 0 }, won: war.won || { A: 0, B: 0 },
     battles: (war.battles || []).slice(-10), toll: war.toll || [] });
   if (game.pastWars.length > 30) game.pastWars.splice(0, game.pastWars.length - 30);
   if (war.a.concat(war.b).includes(game.player) && reason !== 'victory') toastPlayer(game, `The ${war.name} is over.`, 'info');

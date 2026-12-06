@@ -953,14 +953,13 @@ Object.assign(UI, {
     const end = past ? w.end : g.month;
     let h = `<p class="small muted" style="margin-top:0">${gameDate(g, w.start)} to ${past ? gameDate(g, w.end) : 'today'} · ${end - w.start} months${w.world ? ' · a world war' : ''}${past ? ` · ended: ${esc(w.reason)}` : ''}</p>`;
     const side = (ids, K, label) => {
-      const rows = ids.map(id => g.countries[id]).filter(Boolean).map(x => `<tr><td>${swatch(x)} ${esc(x.name)}${x.alive ? '' : ' <span class="muted">(gone)</span>'}</td><td>${!past && w.dead ? people(w.dead[x.id]) : '—'}</td><td>${!past && x.alive ? fmtPop(x.army) : '—'}</td></tr>`).join('');
+      const rows = ids.map(id => g.countries[id]).filter(Boolean).map(x => `<tr><td>${swatch(x)} ${esc(x.name)}${x.alive ? '' : ' <span class="muted">(gone)</span>'}</td><td>${w.dead && w.dead[x.id] != null ? people(w.dead[x.id]) : '—'}</td><td>${!past && x.alive ? fmtPop(x.army) : '—'}</td></tr>`).join('');
       return `<div><h4 style="margin:4px 0">${label}</h4><table class="list small"><tr><th>Nation</th><th>Dead</th><th>Army now</th></tr>${rows}</table>
         <div class="kv small"><span>Their dead</span><span class="bad">${people(L[K])}</span></div>
         <div class="kv small"><span>Their attacks</span><span>${Wn[K]} won of ${F[K]}</span></div></div>`;
     };
     h += `<div class="grid2">${side(w.a, 'A', 'The attackers')}${side(w.b, 'B', 'The defenders')}</div>`;
     h += `<div class="kv"><span>All the dead</span><span class="bad">${people(L.A + L.B)} in ${F.A + F.B} battles</span></div>`;
-    if (past) h += '<p class="small muted" style="margin:2px 0">After the peace only each side\'s dead are kept, not each nation\'s.</p>';
     const T = w.toll || [];
     if (T.length >= 2) h += lineChart([{ pts: T.map(r => [r[0], r[1]]), color: '#e2705f', label: 'The attackers\' dead' }, { pts: T.map(r => [r[0], r[2]]), color: '#9aa4b8', label: 'The defenders\' dead' }], { h: 130, zero: true, fmt: v => fmtPop(v) });
     const B = (w.battles || []).slice().reverse();

@@ -153,6 +153,7 @@ test('every war keeps a record of its battles and its dead, remembered after the
     if (g.wars.includes(w)) endWar(g, w, 'peace');
     const past = (g.pastWars || []).find(x => x.id === w.id);
     out.past = !!past && past.lost.A + past.lost.B === Math.round(L.A) + Math.round(L.B);
+    out.perNation = !!past && past.dead && Object.keys(w.dead).every(id => past.dead[id] === Math.round(w.dead[id]));
     out.news = g.log.slice(-40).some(l => /soldiers fell in [0-9]+ battles/.test(l.text || l.t || l.msg || JSON.stringify(l)));
     const g2 = deserializeGame(serializeGame(g));
     out.saved = (g2.pastWars || []).some(x => x.id === w.id);
@@ -164,6 +165,7 @@ test('every war keeps a record of its battles and its dead, remembered after the
   assert(r.past, 'the ended war is not remembered');
   assert(r.news || r.lost < 50, 'the end of the war does not count its dead in the news: ' + r.lost);
   assert(r.saved, 'the record of past wars is not saved');
+  assert(r.perNation, 'each nation\'s dead are remembered after the peace');
 });
 
 test('unrest per province adds up to the nation and lies where its causes are', () => {
