@@ -122,8 +122,9 @@ function tickSubjects(game) {
       if (odds.mine > odds.need) declareIndependence(game, S.id, odds.supporters);
     }
     // AI overlords integrate loyal, long-held subjects.
-    if (O.id !== game.player && !S.integration && S.liberty < 40 && game.month - S.subjectSince > 120 && rng.chance(0.006)) {
-      S.integration = { start: game.month };
+    // They pay as the player does (the Integrate action: governors, courts and schools, and its wait after a failure).
+    if (O.id !== game.player && !S.integration && S.liberty < 40 && game.month - S.subjectSince > 120 && rng.chance(0.006)
+      && performAction(game, O, EMPIRE_ACTIONS, 'integrate', S, { scope: 'empire' }).ok) {
       logNews(game, `${O.name} begins integrating ${S.name}.`, 'diplo', [O.id, S.id]);
       if (S.id === game.player) notify(game, 'Our Overlord Moves to Absorb Us', `${formalName(O)} has begun integrating us. In ${INTEGRATION_TIME} months we will cease to exist, unless our desire for independence rises above 75 or we break free first.`);
     }
@@ -351,6 +352,44 @@ function aiEmpire(game) {
       if (strength(c) < strength(t) * 2.5 || relation(game, c.id, t.id) < 15 || threatLevel(game, t) < 1.4) continue;
       if (rng.chance(0.08)) { makeSubject(game, c.id, t.id, 'protectorate', 'diplomacy'); break; }
     }
+  }
+  aiRunSubjects(game);
+}
+
+// AI overlords run their subjects by the player's rules: the same actions, costs and waits (EMPIRE_ACTIONS).
+// A restless subject gets aid, or a looser leash when aid is not enough; a docile, much weaker one under an
+// aggressive or authoritarian overlord is squeezed harder. Integration is in tickSubjects; outright annexation
+// stays with peace terms.
+const AI_SUBJECT = { CONSIDER: 0.05, RESTLESS: 60, LOOSEN: 70, DOCILE: 25, TIGHTEN: 0.3 };
+
+function aiSubjectChoice(game, O, S) {
+  const can = id => !checkAction(game, O, actionEntry(EMPIRE_ACTIONS, id), S, { scope: 'empire' });
+  const odds = independenceOdds(game, S);
+  const danger = odds.mine > odds.need * 0.8;
+  if (S.liberty > AI_SUBJECT.RESTLESS || danger) {
+    if (can('investSubject') && O.treasury > 0) return 'investSubject';
+    if (S.liberty > AI_SUBJECT.LOOSEN && can('loosen')) return 'loosen';
+    return null;
+  }
+  const hard = GOVS[O.gov].aggression >= 0.18 || (O.ideo && O.ideo.auth > 0.3);
+  if (hard && S.liberty < AI_SUBJECT.DOCILE && strength(S) < strength(O) * 0.3 && can('tighten') && game.rng.chance(AI_SUBJECT.TIGHTEN)) return 'tighten';
+  return null;
+}
+
+function aiRunSubjects(game) {
+  for (const S of game.countries) {
+    if (!S.alive || S.overlord == null || S.overlord === game.player || S.integration) continue;
+    const O = game.countries[S.overlord];
+    if (!O || !O.alive || !game.rng.chance(AI_SUBJECT.CONSIDER)) continue;
+    const id = aiSubjectChoice(game, O, S);
+    if (!id) continue;
+    const r = performAction(game, O, EMPIRE_ACTIONS, id, S, { scope: 'empire' });
+    if (!r.ok) continue;
+    const what = id === 'investSubject' ? `pours aid into ${S.name} to calm its wish for independence`
+      : id === 'loosen' ? `loosens its grip on ${S.name}, now its ${SUBJECT_TYPES[S.subjectType].name.toLowerCase()}`
+        : `tightens its grip on ${S.name}, now its ${SUBJECT_TYPES[S.subjectType].name.toLowerCase()}`;
+    logNews(game, `${O.name} ${what}.`, 'diplo', [O.id, S.id]);
+    if (S.id === game.player) toastPlayer(game, `${O.name} ${what}.`, id === 'tighten' ? 'bad' : 'info');
   }
 }
 
