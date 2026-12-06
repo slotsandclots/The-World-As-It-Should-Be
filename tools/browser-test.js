@@ -437,6 +437,16 @@ const { chromium } = require('playwright');
     const d0 = m.goal.d; m.zoomButton('in');
     if (!(m.goal.d < d0)) out.push('zooming in did not move the camera closer');
     m.zoomButton('reset');
+    // Smooth zoom: a line-scrolling mouse's notch is a real step, a flick is capped, and several wheel steps in a
+    // row (before the camera catches up) keep the point under the cursor where it was.
+    if (!(wheelPixels({ deltaY: 3, deltaMode: 1 }) === 48 && wheelPixels({ deltaY: 5000, deltaMode: 0 }) === 300)) out.push('wheel steps are not scaled by deltaMode or capped');
+    Object.assign(m.cam, m.goal);
+    const cx = r.left + r.width * 0.62, cy = r.top + r.height * 0.45;
+    const p0 = m.groundAt(cx, cy, Object.assign({}, m.goal));
+    m.zoomBy(0.8, cx, cy); m.zoomBy(0.8, cx, cy); m.zoomBy(0.8, cx, cy);
+    const p1 = m.groundAt(cx, cy, Object.assign({}, m.goal)); m.placeCamera(m.cam);
+    if (p0 && p1 && Math.hypot(p1.x - p0.x, p1.z - p0.z) > 0.05 * Math.max(1, m.goal.d / 10)) out.push(`zooming slid the map under the cursor by ${Math.hypot(p1.x - p0.x, p1.z - p0.z).toFixed(2)}`);
+    m.zoomButton('reset');
     let hit = -1;
     for (let k = 0; k < 40 && hit < 0; k++) hit = App.renderer.provinceAt(r.left + r.width * (0.3 + (k % 8) * 0.06), r.top + r.height * (0.3 + Math.floor(k / 8) * 0.1));
     if (hit < 0) out.push('no province under the 3D map');
