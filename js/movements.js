@@ -206,19 +206,22 @@ function suppressMovement(game, c, k) {
 
 const MOVEMENT_ACTIONS = registerActionTable('move', {
   enact: {
-    name: 'Meet the demand', pc: 10, desc: 'Grant what the movement demands. Radicalism falls sharply.',
+    name: 'Meet the demand', wait: (game, c) => mandateWait(game, c, 12),
+    desc: 'Grant what the movement demands: the demand itself is the price (a law, a policy, money). Radicalism falls sharply. Every 12 months per movement.',
     targetKey: k => k,
     check: (game, c, k) => (MOVEMENTS[k].demand.met(c) ? 'Their demand is already met.' : null),
     run(game, c, k) { enactDemand(game, c, k); return `We meet the ${MOVEMENTS[k].name}'s demand. Radicalism falls.`; },
   },
   suppress: {
-    name: 'Suppress', pc: 15, desc: 'Send police against the movement: support falls, but anger grows and a radical one may riot.',
+    name: 'Suppress', money: 0.001, wait: (game, c) => mandateWait(game, c, 12),
+    desc: 'Send police against the movement (0.1% of GDP): support falls, but anger grows, freedom and the intelligentsia suffer, and a radical one may riot. Every 12 months per movement.',
     targetKey: k => k,
     check: () => null,
     run(game, c, k) { const b = suppressMovement(game, c, k); return b ? 'The crackdown provokes riots.' : 'The movement is driven underground.'; },
   },
   coopt: {
-    name: 'Co-opt the leader', pc: 20, desc: 'Offer the movement\'s leader a seat at the table. If they accept, the movement loses its fire.',
+    name: 'Co-opt the leader', wait: (game, c) => mandateWait(game, c, 12),
+    desc: 'Offer the movement\'s leader a seat at the table. If they accept, the movement loses its fire and the state pays their council salary (0.1% of GDP). Every 12 months per movement.',
     targetKey: k => k,
     check: (game, c, k) => {
       const m = c.movements && c.movements[k];
@@ -228,6 +231,7 @@ const MOVEMENT_ACTIONS = registerActionTable('move', {
       const m = ensureMovements(c)[k], ch = m.leader;
       if (!game.rng.chance(cooptChance(c, m))) return { ok: false, msg: `${ch.name} rejects our overtures.` };
       m.leader = null; m.radicalism *= 0.6; m.support *= 0.85;
+      c.treasury -= COOPT_SALARY * (c.gdpNom || c.gdp);
       for (const p of c.parties) if (p.leader === ch) p.leader = null;
       ch.role = 'minister'; ch.loyalty = 50; ch.demagogue = false;
       const post = POST_KEYS.find(p => !c.cabinet[p]) || 'chief';
@@ -236,6 +240,8 @@ const MOVEMENT_ACTIONS = registerActionTable('move', {
     },
   },
 });
+
+const COOPT_SALARY = 0.001; // a council seat's salary, a share of GDP (as for an interest group's leader)
 
 function cooptChance(c, m) { return clamp(0.45 - m.radicalism / 200 + (c.leader.skills.cha - 5) * 0.05, 0.1, 0.8); }
 
