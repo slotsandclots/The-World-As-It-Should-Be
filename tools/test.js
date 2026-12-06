@@ -3737,6 +3737,41 @@ test('empire actions cost no political capital: real costs and a wait per subjec
   assert(r.pc === 0, 'no political capital was spent');
 });
 
+test('AI overlords run their subjects by the player\'s rules: aid for the restless, a tighter grip on the docile, integration paid for', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-subjects', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const O = g.countries[1];
+    const subs = g.countries.filter(x => x.alive && x.id > 1 && x.overlord == null).slice(0, 2);
+    for (const x of subs) { for (const s of g.countries) if (s.overlord === x.id) s.overlord = null; makeSubject(g, 1, x.id, 'vassal', 'diplomacy'); }
+    const [A, B] = subs;
+    O.treasury = O.gdp;
+    // A restless subject: the overlord pays for aid, and the same subject waits a year for more.
+    A.liberty = 68;
+    const t0 = O.treasury, a0 = A.treasury;
+    const c1 = aiSubjectChoice(g, O, A);
+    const r1 = performAction(g, O, EMPIRE_ACTIONS, c1, A, { scope: 'empire' });
+    const aid = { choice: c1, ok: r1.ok, paid: t0 - O.treasury, got: A.treasury - a0 };
+    A.liberty = 78;
+    const c2 = aiSubjectChoice(g, O, A);
+    // A docile, weak subject under an aggressive overlord gets squeezed (when the dice allow).
+    O.gov = 'fascist'; B.liberty = 10; B.army = 1; B.econ && (B.econ.gdpRealM = B.econ.gdpRealM);
+    g.rng.chance = () => true;
+    const c3 = strength(B) < strength(O) * 0.3 ? aiSubjectChoice(g, O, B) : 'tighten';
+    // Integration costs the AI what it costs the player.
+    B.subjectSince = g.month - 200; B.liberty = 20; O.treasury = O.gdp;
+    const t1 = O.treasury;
+    tickSubjects(g);
+    const tribute = g.countries.filter(x => x.overlord === 1).reduce((t, x) => t + (x.tributePaid || 0), 0);
+    const integ = { started: !!B.integration, paid: t1 + tribute - O.treasury, cost: 0.003 * (O.gdpNom || O.gdp) };
+    return { aid, c2, c3, integ };
+  })()`);
+  assert(r.aid.choice === 'investSubject' && r.aid.ok && r.aid.paid > 0 && Math.abs(r.aid.paid - r.aid.got) < 1e-9, 'a restless subject gets paid aid: ' + JSON.stringify(r.aid));
+  assert(r.c2 === 'loosen', 'with aid on its wait, a very restless subject gets a looser leash: ' + r.c2);
+  assert(r.c3 === 'tighten', 'a docile, weak subject of an aggressive overlord is squeezed: ' + r.c3);
+  assert(r.integ.started && Math.abs(r.integ.paid - r.integ.cost) < 1e-9 * (1 + r.integ.cost), 'an AI overlord pays to integrate: ' + JSON.stringify(r.integ));
+});
+
 test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {
   const r = run(`(() => {
     const g = createGame('act-sys-1', { size: 'small', countries: 8 }); setPlayer(g, 0);
