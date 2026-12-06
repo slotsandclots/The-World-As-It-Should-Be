@@ -450,7 +450,7 @@ const { chromium } = require('playwright');
       await drain();
     }
     const colors = await page.evaluate(ids => ids.map(id => App.renderer.countryColor(App.game, App.game.countries[id], 'wars', App.game.player).join(',')), warIds);
-    if (colors[0] === colors[1] || colors[0] === WAR_NEUTRAL.join(',')) errors.push('The two sides of a war should have their own colours: ' + colors.join(' | '));
+    if (colors[0] === colors[1] || colors[0] === '95,98,110') errors.push('The two sides of a war should have their own colours: ' + colors.join(' | '));
   }
   await page.click('#map-modes [data-mode="stability"]');
   if (!(await page.$('#map-legend .lg-grad'))) errors.push('Stability map mode should show an interactive gradient legend');
