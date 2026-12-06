@@ -3620,7 +3620,7 @@ test('who gains, who loses from a tariff: dearer imports for each class against 
     const g = createGame('tw', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
     const before = serializeGame(g);
-    let n = 0, bad = 0, sym = 0, seen = 0;
+    let n = 0, bad = 0, sym = 0, seen = 0, splitBad = 0, wagesSeen = 0, netSeen = 0;
     for (const c of g.countries) {
       if (!c.alive || effectiveTariff(g, c) !== c.policy.tariff) continue;
       const from = Object.assign({}, c.policy), up = Object.assign({}, from, { tariff: from.tariff + 0.1 }), down = Object.assign({}, from, { tariff: Math.max(0, from.tariff - 0.1) });
@@ -3630,13 +3630,18 @@ test('who gains, who loses from a tariff: dearer imports for each class against 
       if (U.consumers.some(x => !(x.share < 0)) || U.shelter < 0) bad++;
       if (U.consumers.length) seen++;
       if (D && from.tariff >= 0.1 && Math.abs(D.shelter + U.shelter) > 1e-9 * Math.max(1, Math.abs(U.shelter))) sym++;
+      // The shelter reaches wages and owners: never more than the shelter itself, and wage earners get a part.
+      if (U.split > U.shelter * (1 + 1e-9) + 1e-12 || U.split < 0) splitBad++;
+      if (U.producers.some(x => (x.key === 'workers' || x.key === 'laborers') && x.share > 0)) wagesSeen++;
+      if (U.net.length) netSeen++;
     }
     const none = tariffWinners(g, g.countries[0], g.countries[0].policy, g.countries[0].policy);
-    return { n, bad, sym, seen, none, same: serializeGame(g) === before };
+    return { n, bad, sym, seen, none, splitBad, wagesSeen, netSeen, same: serializeGame(g) === before };
   })()`);
   assert(r.n > 0 && r.bad === 0, 'a higher tariff costs every class and shelters home producers: ' + r.bad + ' of ' + r.n);
   assert(r.seen > 0, 'some nation should show the cost by class');
   assert(r.sym === 0, 'a cut mirrors a rise');
+  assert(r.splitBad === 0 && r.wagesSeen > 0 && r.netSeen > 0, 'the shelter is split between wages and owners, no more than it is, with a net by class: ' + JSON.stringify([r.splitBad, r.wagesSeen, r.netSeen, r.n]));
   assert(r.none === null && r.same, 'no change shows nothing, and reading changes nothing');
 });
 
@@ -3719,6 +3724,88 @@ test('economic pain carries into what the interest groups demand of the money', 
   assert(r.hotDem && r.hotDem.cat === 'monetary', 'the middle classes should demand a monetary reform: ' + JSON.stringify(r.hotDem));
   assert(r.goldCold > r.goldCalm + 3, 'deflation under gold should turn indebted owners against it: ' + r.goldCalm + ' -> ' + r.goldCold);
   assert(r.same === 0, 'no preference for the law already in force');
+});
+
+test('empire actions cost no political capital: real costs and a wait per subject', () => {
+  const r = run(`(() => {
+    const g = createGame('empire-nopc', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    const others = g.countries.filter(x => x.alive && x.id !== 0 && x.overlord == null).slice(0, 3);
+    for (const x of others) { for (const s of g.countries) if (s.overlord === x.id) s.overlord = null; makeSubject(g, 0, x.id, 'vassal', 'diplomacy'); x.liberty = 30; }
+    const [t, u, v] = others;
+    const anyPc = EMPIRE_ACTIONS.filter(a => a.pc).map(a => a.id);
+    c.pc = 0; c.treasury = c.gdp;
+    const rel0 = relation(g, 0, t.id), lib0 = t.liberty;
+    const t1 = performEmpire(g, 'tighten', t.id);
+    const tightened = t.subjectType === 'puppet' && t.liberty === lib0 + 15 && relation(g, 0, t.id) < rel0;
+    const t2 = performEmpire(g, 'tighten', t.id);
+    const t3 = performEmpire(g, 'tighten', u.id);
+    const tr0 = c.treasury, ttr0 = t.treasury;
+    const i1 = performEmpire(g, 'investSubject', t.id);
+    const paid = tr0 - c.treasury, got = t.treasury - ttr0;
+    const i2 = performEmpire(g, 'investSubject', t.id);
+    const vLib = v.liberty;
+    const a1 = performEmpire(g, 'annexSubject', u.id);
+    const fear = v.liberty === Math.min(100, vLib + 10);
+    const a2 = performEmpire(g, 'annexSubject', v.id);
+    const saved = deserializeGame(serializeGame(g));
+    const savedWait = (empireActionList(saved, saved.countries[0], saved.countries[t.id]).find(x => x.id === 'tighten') || {}).wait;
+    return { anyPc, pc: c.pc, t1: t1.ok, tightened, t2: t2.ok, t2msg: t2.msg, t3: t3.ok, i1: i1.ok, paid, got, i2: i2.ok, a1: a1.ok, uGone: u.alive === false || u.overlord == null, fear, a2: a2.ok, a2msg: a2.msg, savedWait };
+  })()`);
+  assert(r.anyPc.length === 0, 'no empire action costs political capital: ' + r.anyPc.join(', '));
+  assert(r.t1 && r.tightened, 'tightening works with no capital, raises independence desire and sours relations: ' + JSON.stringify(r));
+  assert(!r.t2 && /Available in/.test(r.t2msg), 'tightening the same subject again must wait: ' + r.t2msg);
+  assert(r.t3, 'the wait is per subject: another subject can be tightened');
+  assert(r.i1 && r.paid > 0 && Math.abs(r.paid - r.got) < 1e-9 && !r.i2, 'investing costs real money, reaches the subject, and waits: ' + JSON.stringify(r));
+  assert(r.a1 && r.uGone && r.fear, 'annexing a subject makes the others fear they are next: ' + JSON.stringify(r));
+  assert(!r.a2 && /Available in/.test(r.a2msg), 'annexing outright waits for every subject, not per subject: ' + r.a2msg);
+  assert(r.savedWait > 0, 'empire cooldowns survive save and load');
+  assert(r.pc === 0, 'no political capital was spent');
+});
+
+test('federal, separatist and bloc actions cost no political capital: real costs and waits', () => {
+  const r = run(`(() => {
+    const g = createGame('fed-nopc', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    const tables = { designation: DESIGNATIONS, separatism: SEPARATISM_ACTIONS, federal: FEDERAL_ACTIONS, bloc: BLOC_ACTIONS };
+    const anyPc = [];
+    for (const k in tables) for (const a of actionEntries(tables[k])) if (a.pc) anyPc.push(k + ':' + a.id);
+    c.pc = 0; c.treasury = c.gdp;
+    const provs = provincesOf(g, 0);
+    const p0 = provs[0], p1 = provs[1];
+    const tr0 = c.treasury;
+    const s1 = setDesignation(g, p0.id, 'sez');
+    const sezPaid = tr0 - c.treasury;
+    setDesignation(g, p0.id, null);
+    const s2 = setDesignation(g, p0.id, 'sez');
+    const s3 = setDesignation(g, p1.id, 'sez');
+    // A separatist movement in one of our provinces.
+    const key = 'test';
+    c.separatists = c.separatists || {};
+    c.separatists[key] = { support: 40, radicalism: 50 };
+    const region = { key, provs: [p1], core: null };
+    const sup1 = performAction(g, c, SEPARATISM_ACTIONS, 'suppress', region, { scope: 'separatism' });
+    const sup2 = performAction(g, c, SEPARATISM_ACTIONS, 'suppress', region, { scope: 'separatism' });
+    // Federalizing and centralizing share one wait.
+    c.provinceCount = Math.max(c.provinceCount, 6);
+    const f1 = federalAction(g, 'federalize');
+    const f2 = federalAction(g, 'centralize');
+    // Blocs: expelling waits per bloc.
+    const b = { id: 9001, type: 'freeTrade', name: 'Test Zone', leader: 0, members: [0, 1, 2, 3], founded: g.month };
+    g.blocs = g.blocs || []; g.blocs.push(b);
+    const e1 = playerExpel(g, b.id, 1);
+    const e2 = playerExpel(g, b.id, 2);
+    return { anyPc, pc: c.pc, s1: s1.ok, sezPaid, s2: s2.ok, s2msg: s2.msg, s3: s3.ok, sup1: sup1.ok, sup2: sup2.ok, f1: f1.ok, f2: f2.ok, f2msg: f2.msg, e1: e1.ok, e2: e2.ok, e2msg: e2.msg };
+  })()`);
+  assert(r.anyPc.length === 0, 'no federal, separatist or bloc action costs political capital: ' + r.anyPc.join(', '));
+  assert(r.s1 && r.sezPaid > 0, 'a special economic zone costs real money: ' + JSON.stringify(r));
+  assert(!r.s2 && /Available in/.test(r.s2msg) && r.s3, 'the same province waits before it is made a zone again, another province does not: ' + JSON.stringify(r));
+  assert(r.sup1 && !r.sup2, 'suppressing a region waits: ' + JSON.stringify(r));
+  assert(r.f1 && !r.f2 && /Available in/.test(r.f2msg), 'centralizing right after federalizing must wait: ' + JSON.stringify(r));
+  assert(r.e1 && !r.e2 && /Available in/.test(r.e2msg), 'expelling waits per bloc: ' + JSON.stringify(r));
+  assert(r.pc === 0, 'no political capital was spent');
 });
 
 test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {
