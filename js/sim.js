@@ -1538,6 +1538,8 @@ const SYSTEMS = [
   { id: 'diplomacy', every: RHYTHM.MONTH, run: game => tickDiplomacy(game) },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
+  // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders.
+  { id: 'debtSync', every: RHYTHM.MONTH, run(game) { if (typeof reconcileDebtHolders === 'function') for (const c of game.countries) if (c.alive) reconcileDebtHolders(game, c); } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
 ];

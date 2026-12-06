@@ -3773,6 +3773,25 @@ test('retiring political capital (step 1): diplomacy and war cost real resources
   assert(r.warCooldown > 0 && (r.blockedWar === null || !r.blockedWar), 'ending a war applies a post-war cooldown: ' + JSON.stringify(r));
 });
 
+test('post-budget diplomacy actions and monthly debtSync keep state debt synchronized with holders', () => {
+  const r = run(`(() => {
+    const g = createGame('debt1', { size: 'small', countries: 6 });
+    for (let i = 0; i < 120; i++) { tick(g); g.pending.length = 0; }
+    const mismAfterRun = g.countries.filter(x => x.alive && x.debt && Math.abs(debtTotal(x.debt) - Math.max(0, -x.treasury)) > 1e-6 * (1 + Math.abs(x.treasury))).length;
+    const c = g.countries.find(x => x.alive && ownersAllowed(x));
+    setPlayer(g, c.id);
+    c.treasury = -(c.gdpNom || c.gdp) * 0.05;
+    reconcileDebtHolders(g, c);
+    const t = g.countries.find(x => x.alive && x.id !== c.id && !atWarWith(g, c.id, x.id));
+    c.acted = {};
+    const imp = performDiplo(g, 'improve', t.id);
+    const diffAfterAction = Math.abs(debtTotal(c.debt) - Math.max(0, -c.treasury));
+    return { mismAfterRun, impOk: imp.ok, diffAfterAction };
+  })()`);
+  assert(r.mismAfterRun === 0, 'monthly debtSync keeps all nations debt synchronized: ' + r.mismAfterRun);
+  assert(r.impOk && r.diffAfterAction < 1e-6, 'mid-month performDiplo keeps debt holders synchronized: ' + JSON.stringify(r));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

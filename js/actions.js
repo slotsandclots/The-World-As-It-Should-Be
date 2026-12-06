@@ -179,6 +179,10 @@ function performAction(game, c, table, id, target, opts) {
   payCost(c, a, target);
   recordActionWait(game, c, a, target, opts);
   const res = a.run(game, c, target);
+  if (typeof reconcileDebtHolders === 'function') {
+    reconcileDebtHolders(game, c);
+    if (target && target.alive && target.debt) reconcileDebtHolders(game, target);
+  }
   const ok = typeof res === 'object' && res !== null && 'ok' in res ? !!res.ok : true;
   const msg = typeof res === 'object' && res !== null && 'msg' in res ? res.msg : String(res || '');
   if (a.log && ok && typeof logNews === 'function') logNews(game, `${c.name}: ${actionText(a.name, game, c, target)}. ${msg}`, 'action', [c.id]);
