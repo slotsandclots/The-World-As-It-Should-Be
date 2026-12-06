@@ -1147,22 +1147,33 @@ function wvInstallHooks() {
   }
 
   // 3. Inject War Overlay (⚔) & Seasonal Atmosphere (❄/✿/☀/🍂) buttons into #map-zoom.
+  const WV_SWORDS_SVG = '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16l3.2-3.2M16 4l-7.8 7.8M13.5 4H16v2.5M6.2 11.4l2.4 2.4"/><path d="M16 16l-3.2-3.2M4 4l7.8 7.8M6.5 4H4v2.5M13.8 11.4l-2.4 2.4"/></svg>';
+  const wvSeasonSvg = name => {
+    if (name === 'Winter') return '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M10 2.5v15M2.5 10h15M4.7 4.7l10.6 10.6M15.3 4.7L4.7 15.3M8.2 4.3L10 6.1l1.8-1.8M8.2 15.7L10 13.9l1.8 1.8M4.3 8.2L6.1 10l-1.8 1.8M15.7 8.2L13.9 10l1.8 1.8"/></svg>';
+    if (name === 'Spring') return '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10" cy="10" r="2.1"/><path d="M10 3.2c1.8 0 2.4 2.6 0 4.5-2.4-1.9-1.8-4.5 0-4.5zM10 16.8c1.8 0 2.4-2.6 0-4.5-2.4 1.9-1.8 4.5 0 4.5zM3.2 10c0-1.8 2.6-2.4 4.5 0-1.9 2.4-4.5 1.8-4.5 0zM16.8 10c0-1.8-2.6-2.4-4.5 0 1.9 2.4 4.5 1.8 4.5 0z"/></svg>';
+    if (name === 'Autumn') return '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 4.5C9.5 4.8 5.2 8.2 4.8 14.5c6.2-.4 9.9-4.2 10.7-10zM4.5 15.5L12 8M8.5 11.5h3.2M10.5 9.5V6.6"/></svg>';
+    return '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.4"/><path d="M10 2.6v2M10 15.4v2M2.6 10h2M15.4 10h2M4.8 4.8l1.4 1.4M13.8 13.8l1.4 1.4M15.2 4.8l-1.4 1.4M6.2 13.8l-1.4 1.4"/></svg>';
+  };
+
   const zoomBar = document.getElementById('map-zoom');
   if (zoomBar && !document.getElementById('wv-war-btn')) {
     const warBtn = document.createElement('button');
     warBtn.id = 'wv-war-btn';
     warBtn.className = 'wv-btn';
-    warBtn.textContent = '⚔';
+    warBtn.innerHTML = WV_SWORDS_SVG;
+    warBtn.setAttribute('aria-label', 'Toggle war overlay');
     warBtn.title = 'Toggle war overlay on the map (front lines, advance arrows, pockets, army counters)';
     zoomBar.appendChild(warBtn);
 
     const seaBtn = document.createElement('button');
     seaBtn.id = 'wv-season-btn';
     seaBtn.className = 'wv-btn';
-    seaBtn.textContent = '☀';
+    seaBtn.innerHTML = wvSeasonSvg('Summer');
+    seaBtn.setAttribute('aria-label', 'Toggle seasonal atmosphere');
     seaBtn.title = 'Toggle seasonal atmosphere & dynamic lighting on the 3D map';
     zoomBar.appendChild(seaBtn);
 
+    let lastSeasonName = '';
     const syncButtons = () => {
       const g = typeof App !== 'undefined' ? App.game : null;
       const on = wvEnabled();
@@ -1176,7 +1187,10 @@ function wvInstallHooks() {
       const v3 = typeof App !== 'undefined' && (App.map3d || (App.renderer && App.renderer.view3d));
       const sOn = !v3 || v3.seasonsEnabled !== false;
       const si = warSeasonInfo(g);
-      seaBtn.textContent = si.icon;
+      if (si.name !== lastSeasonName) {
+        lastSeasonName = si.name;
+        seaBtn.innerHTML = wvSeasonSvg(si.name);
+      }
       seaBtn.classList.toggle('active', sOn);
       seaBtn.title = `${si.name} (${si.hemisphere} Hemisphere) · Seasonal lighting ${sOn ? 'ON' : 'OFF'} — click to toggle`;
     };

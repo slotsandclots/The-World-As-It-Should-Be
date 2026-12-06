@@ -12,17 +12,17 @@
 // Without WebGL 2 (or via the "2D" button) the flat 2D canvas renderer stays available.
 
 const MAP3D = {
-  RELIEF: 4.2,        // height of the highest smooth summit, in tiles
-  RIDGES: 1.45,       // extra height of alpine ridges and peaks (visual only)
-  RELIEF_POW: 1.45,   // flatter lowlands, sculpted mountain ranges
-  DEPTH: 2.0,         // depth of the deepest sea floor, in tiles
-  SHORE: 0.05,        // small shoreline lift so land stays dry above sea level
+  RELIEF: 2.30,       // sculpted miniature alpine height (never sheer vertical cliff walls)
+  RIDGES: 0.88,       // crisp alpine ridge peaks (visual only)
+  RELIEF_POW: 1.72,   // gentle rolling lowlands rising naturally into dramatic mountain ranges
+  DEPTH: 1.85,        // depth of the deepest sea floor, in tiles
+  SHORE: 0.04,        // gentle shoreline lift so land stays dry above sea level
   TABLE_Y: -0.58,     // height of the physical walnut tabletop below the map sheet
   MAX_VERTS: 260000,  // terrain mesh vertex budget
   MAX_PROVS: 2048,    // GPU per-province lookup table capacity
   FOV: 38,
-  PITCH_FAR: 63,      // degrees above horizon zoomed out (seated Victoria/CK3 tabletop angle)
-  PITCH_NEAR: 32,     // degrees above horizon zoomed in (Imperator tabletop angle)
+  PITCH_FAR: 64,      // degrees above horizon zoomed out (seated Victoria 3 tabletop angle)
+  PITCH_NEAR: 32,     // degrees above horizon zoomed in (Imperator / Victoria 3 diorama angle)
   TILT_RANGE: 24,     // right-/shift-drag tilt offset range
   MIN_DIST: 11,       // deep regional close-up for cities, forests, rivers & roads
   EASE: 11,           // responsive camera smoothing
@@ -207,7 +207,7 @@ class Map3D {
     this.riverCarve = typeof buildRiverCarveField === 'function' ? buildRiverCarveField(world, riverData.paths) : null;
     this.riverLabels = riverData.labels;
     this.mountainLabels = findMountainRanges(world, this.seed);
-    this.roadEdges = buildRoadNetwork(world);
+    this.roadEdges = buildRoadNetwork(world, this.seed);
     this.riverCrossings = typeof findRiverCrossings === 'function' ? findRiverCrossings(this.roadEdges, riverData.paths) : [];
     const biome = buildBiomeField(world, landD, this.seed);
     this.biomeArr = biome;
@@ -640,11 +640,11 @@ class Map3D {
     return shadows;
   }
 
-  // Two-pass smooth heightfield so mountain slopes look sculpted rather than faceted.
+  // Three-pass smooth heightfield so mountain chains look sculpted and organic rather than sheer walls.
   smoothHeights(world) {
     const { W, H, height } = world, N = W * H;
     let src = Float32Array.from(height), dst = new Float32Array(N);
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         let s = 0, n = 0;
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -669,25 +669,25 @@ class Map3D {
     const h = (hs[z0 * W + x0] * (1 - ax) + hs[z0 * W + x1] * ax) * (1 - az) +
               (hs[z1 * W + x0] * (1 - ax) + hs[z1 * W + x1] * ax) * az;
     let y = h > 0 ? Math.pow(h, MAP3D.RELIEF_POW) * MAP3D.RELIEF : h * MAP3D.DEPTH;
-    if (h > 0.25) {
+    if (h > 0.24) {
       const ridge = (f, sd) => 1 - Math.abs(vnoise(x * f, z * f, sd) * 2 - 1);
-      const r = ridge(0.26, 71) * 0.65 + ridge(0.65, 72) * 0.35;
-      const k = clamp((h - 0.25) / 0.52, 0, 1);
+      const r = ridge(0.28, 71) * 0.62 + ridge(0.68, 72) * 0.38;
+      const k = clamp((h - 0.24) / 0.52, 0, 1);
       y += r * r * k * k * MAP3D.RIDGES;
     }
     if (y > 0 && this.landD) {
       const ld = this.landD[clamp(Math.floor(z), 0, H - 1) * W + clamp(Math.floor(x), 0, W - 1)];
-      y *= clamp((ld - 0.2) / 2.8, 0.16, 1);
+      y *= clamp((ld - 0.2) / 3.4, 0.14, 1);
     }
     // Carve smooth sunken riverbeds directly into valleys and lowlands so rivers feel physically modeled.
     if (y > 0.05 && this.riverCarve && typeof sampleRiverCarve === 'function') {
       const rc = sampleRiverCarve(this.riverCarve, x, z);
-      if (rc > 0.01) y = Math.max(MAP3D.SHORE, y - rc * Math.min(0.46, y * 0.52));
+      if (rc > 0.01) y = Math.max(MAP3D.SHORE, y - rc * Math.min(0.32, y * 0.45));
     }
     // Gently taper relief near the map's neatline edge so landmasses meet the physical frame cleanly.
     if (y > 0) {
       const edgeD = Math.min(x, W - x, z, H - z);
-      y *= clamp(edgeD / 1.4, 0.08, 1);
+      y *= clamp(edgeD / 1.6, 0.08, 1);
     }
     // Smooth coastal bevel across the warped shoreline instead of a hard step.
     const lw = sampleWarpLandWeight(this.world, this.seed, x, z);
@@ -721,10 +721,10 @@ class Map3D {
           const tl = Math.hypot(tx, ty) || 1;
           tx /= tl; ty /= tl;
           const nx = -ty, ny = tx;
-          const halfW = Math.max(0.11, p[2] * widthScale);
-          const rawY = Math.max(0.025, this.rawElevation(p[0], p[1]));
-          const prevY = Math.max(0.025, this.rawElevation(prev[0], prev[1]));
-          const nextY = Math.max(0.025, this.rawElevation(next[0], next[1]));
+          const halfW = Math.max(0.065, p[2] * widthScale);
+          const rawY = Math.max(0.02, this.rawElevation(p[0], p[1]));
+          const prevY = Math.max(0.02, this.rawElevation(prev[0], prev[1]));
+          const nextY = Math.max(0.02, this.rawElevation(next[0], next[1]));
           const spanD = Math.max(0.1, Math.hypot(next[0] - prev[0], next[1] - prev[1]));
           const slope = clamp(Math.abs(prevY - nextY) / spanD, 0, 1);
           const lx = p[0] - nx * halfW, lz = p[1] - ny * halfW;
@@ -745,9 +745,9 @@ class Map3D {
       }
     };
 
-    // Sculpted mossy & wet-stone riverbanks underneath, then flowing reflective water channel on top.
-    addStrip(paths, 2.35, 1.6, 1.0);
-    addStrip(paths, 1.52, 1.0, 0.0);
+    // Sculpted mossy & wet-soil riverbanks underneath, then sleek flowing reflective water channel on top.
+    addStrip(paths, 1.55, 1.6, 1.0);
+    addStrip(paths, 0.94, 1.0, 0.0);
 
     if (!indices.length) return;
     const geo = new THREE.BufferGeometry();
@@ -779,7 +779,7 @@ class Map3D {
     const positions = [], sides = [], dists = [], rails = [], indices = [];
     this._roadVertRanges = [];
     let vOff = 0;
-    const halfW = 0.23;
+    const halfW = 0.135;
     for (const e of edges) {
       const pts = e.pts;
       if (pts.length < 2) continue;
@@ -835,14 +835,14 @@ class Map3D {
     this.scene.add(this.roadsMesh);
   }
 
-  // Multi-species 3D forests: alpine/boreal spruce conifers (with trunks & 3 bough tiers)
-  // and temperate broadleaf oak/beech groves in lowlands & river valleys.
+  // Lush, organically clustered multi-species 3D forests: alpine/boreal spruce conifers
+  // and rich temperate European broadleaf oak/beech woodlands with grounded forest-floor shadows.
   buildForestsMesh(world) {
     const { W, H, height, provOf, provinces } = world;
     const conOff = [], conSR = [], conCol = [];
     const oakOff = [], oakSR = [], oakCol = [];
-    const maxTrees = 2600;
-    const step = Math.max(1.30, Math.sqrt((W * H) / 12000));
+    const maxTrees = 4200;
+    const step = Math.max(0.92, Math.sqrt((W * H) / 22000));
     let placed = 0;
     for (let y = 1; y < H - 1 && placed < maxTrees; y += step) {
       for (let x = 1; x < W - 1 && placed < maxTrees; x += step) {
@@ -850,33 +850,37 @@ class Map3D {
         const ti = iy * W + ix, p = provOf[ti];
         if (p < 0) continue;
         const h = height[ti];
-        if (h < 0.04 || h > 0.54) continue;
+        if (h < 0.04 || h > 0.50) continue;
         const pr = provinces[p];
         const fRes = pr && pr.res ? clamp((pr.res.forest || 0) / 14, 0, 1) : 0.25;
         const moist = this.biomeArr ? this.biomeArr[ti] / 255 : 0.5;
-        const prob = clamp(fRes * 0.68 + (moist - 0.35) * 0.85, 0, 0.92);
+        // Organic noise-driven woodland patches so trees form natural deep groves with clear farmland meadows between!
+        const groveN = vnoise(x * 0.20, y * 0.20, this.seed + 197) * 0.65 + vnoise(x * 0.45, y * 0.45, this.seed + 199) * 0.35;
+        if (groveN < 0.36) continue;
+        const prob = clamp(fRes * 0.68 + (moist - 0.32) * 0.78 + (groveN - 0.48) * 0.90, 0, 0.94);
         if (hash2(ix, iy, this.seed + 211) > prob) continue;
-        // Keep clear of province capitals/city centers and carved river channels.
-        if (pr && Math.hypot(x - (pr.lx + 0.5), y - (pr.ly + 0.5)) < 1.25) continue;
-        const jx = x + (hash2(ix, iy, this.seed + 223) - 0.5) * step * 0.82;
-        const jz = y + (hash2(ix, iy, this.seed + 227) - 0.5) * step * 0.82;
-        if (sampleWarpLandWeight(world, this.seed, jx, jz) < 0.66) continue;
-        if (this.riverCarve && sampleRiverCarve(this.riverCarve, jx, jz) > 0.18) continue;
+        // Keep clear of city plazas and carved river channels.
+        if (pr && Math.hypot(x - (pr.lx + 0.5), y - (pr.ly + 0.5)) < 1.35) continue;
+        const jx = x + (hash2(ix, iy, this.seed + 223) - 0.5) * step * 0.88;
+        const jz = y + (hash2(ix, iy, this.seed + 227) - 0.5) * step * 0.88;
+        if (sampleWarpLandWeight(world, this.seed, jx, jz) < 0.68) continue;
+        if (this.riverCarve && sampleRiverCarve(this.riverCarve, jx, jz) > 0.16) continue;
         const rawY = Math.max(0.04, this.rawElevation(jx, jz));
-        const sc = 0.34 + hash2(ix, iy, this.seed + 229) * 0.26;
+        const sc = 0.30 + hash2(ix, iy, this.seed + 229) * 0.24;
         const rot = hash2(ix, iy, this.seed + 233) * Math.PI * 2;
         const tint = hash2(ix, iy, this.seed + 239);
         const lat = Math.abs(y / H - 0.5) * 2;
-        // Conifers dominate highlands and cooler latitudes; broadleaf oaks fill warm temperate lowlands.
-        const isConifer = (h > 0.26 || lat > 0.56 || hash2(ix, iy, this.seed + 251) < 0.35);
+        const isConifer = (h > 0.24 || lat > 0.54 || hash2(ix, iy, this.seed + 251) < 0.38);
         if (isConifer) {
           conOff.push(jx, rawY, jz);
           conSR.push(sc, sc * 0.96, rot);
-          conCol.push(0.24 + tint * 0.14, 0.44 + tint * 0.16, 0.25 + tint * 0.10);
+          // Rich deep pine & blue-spruce tones (never pale washed-out green)
+          conCol.push(0.20 + tint * 0.10, 0.36 + tint * 0.12, 0.23 + tint * 0.09);
         } else {
           oakOff.push(jx, rawY, jz);
-          oakSR.push(sc * 1.05, sc * 0.92, rot);
-          oakCol.push(0.32 + tint * 0.22, 0.52 + tint * 0.16, 0.22 + tint * 0.08);
+          oakSR.push(sc * 1.06, sc * 0.90, rot);
+          // Natural European oak/beech emerald & olive canopy tones (no neon lime)
+          oakCol.push(0.26 + tint * 0.15, 0.42 + tint * 0.13, 0.20 + tint * 0.07);
         }
         placed++;
       }
@@ -908,8 +912,9 @@ class Map3D {
     }
   }
 
-  // Handcrafted multi-material 3D Victorian cities, domed capitols, brick factories, coastal harbors,
-  // rural windmills, and arched stone / iron-truss river bridges (all in a single batched GPU draw call).
+  // Handcrafted multi-material 3D Victorian cities with urban plazas, domed capitols, Gothic cathedrals,
+  // non-overlapping radial townhouse districts, smoking brick factories, coastal harbors, rural farmsteads/windmills,
+  // and arched stone / iron-truss river bridges (all in a single batched GPU draw call).
   buildCitiesMesh(game) {
     this.disposeMesh('citiesMesh');
     this.disposeMesh('trainsLocoMesh');
@@ -928,7 +933,6 @@ class Map3D {
     const B = createWorldModelBuilder(true);
     const staticEmitters = [];
 
-    // Helper: find direction toward nearest adjacent sea tile for coastal harbor placement.
     const findSeaDir = (lx, ly) => {
       let best = null, bd = 1e9;
       for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
@@ -946,50 +950,104 @@ class Map3D {
       const u = p.pops ? urbanPop(p) : (p.pop || 0) * 0.2;
       const ind = typeof provinceIndustry === 'function' ? provinceIndustry(p) : 0;
       const cx = p.lx + 0.5, cz = p.ly + 0.5;
-      if (sampleWarpLandWeight(this.world, this.seed, cx, cz) < 0.52) continue;
+      if (sampleWarpLandWeight(this.world, this.seed, cx, cz) < 0.54) continue;
+      const cy = Math.max(0.04, this.rawElevation(cx, cz));
 
       if (isCap || u >= 120000) {
-        const cy = Math.max(0.04, this.rawElevation(cx, cz));
         const rot0 = hash2(p.id, 1, 307) * Math.PI * 2;
+        const placed = []; // [x, z, r] to guarantee zero building overlap!
+        const canPlace = (px, pz, r) => {
+          if (sampleWarpLandWeight(this.world, this.seed, px, pz) < 0.58) return false;
+          const py = this.rawElevation(px, pz);
+          if (Math.abs(py - cy) > 0.36) return false; // stay off steep cliff drops
+          for (const o of placed) if (Math.hypot(px - o[0], pz - o[1]) < r + o[2]) return false;
+          return true;
+        };
+
+        // Grounded urban cobblestone square — clamped strictly to dry, level ground (never overhangs narrow peninsulas)
+        if (typeof stampUrbanPlaza === 'function') {
+          let pRad = isCap ? 0.78 : clamp(0.46 + Math.sqrt(u / 1.5e6) * 0.24, 0.46, 0.68);
+          for (let shrink = 0; shrink < 4; shrink++) {
+            let ok = true;
+            for (let ai = 0; ai < 8; ai++) {
+              const a = ai * Math.PI * 0.25;
+              const rx = cx + Math.cos(a) * pRad * 1.08, rz = cz + Math.sin(a) * pRad * 1.08;
+              if (sampleWarpLandWeight(this.world, this.seed, rx, rz) < 0.62 || Math.abs(this.rawElevation(rx, rz) - cy) > 0.24) {
+                ok = false; break;
+              }
+            }
+            if (ok) break;
+            pRad *= 0.72;
+          }
+          if (pRad >= 0.26) stampUrbanPlaza(B, cx, cy, cz, pRad, isCap);
+        }
+
         if (isCap) {
-          stampCapitol(B, cx, cy, cz, rot0, greatPowers.has(p.owner) ? 0.58 : 0.48, greatPowers.has(p.owner));
+          const capSc = greatPowers.has(p.owner) ? 0.50 : 0.44;
+          stampCapitol(B, cx, cy, cz, rot0, capSc, greatPowers.has(p.owner));
+          placed.push([cx, cz, capSc * 0.82]);
         } else {
-          stampTownhouse(B, cx, cy, cz, rot0, 0.48 + clamp(u / 3e6, 0, 0.18), p.id);
+          const cSc = 0.44 + clamp(u / 3e6, 0, 0.14);
+          stampTownhouse(B, cx, cy, cz, rot0, cSc, p.id);
+          placed.push([cx, cz, cSc * 0.52]);
         }
-        // Surrounding varied multi-story European townhouses
-        const houses = isCap ? 7 : clamp(Math.floor(2 + Math.sqrt(u / 280000) * 2.5), 2, 6);
+
+        // Grand Cathedral / Civic Belltower offset cleanly beside capitals & metropolises
+        if ((isCap || u > 450000) && typeof stampCathedral === 'function') {
+          const catAng = rot0 + 0.95;
+          const catRad = isCap ? 0.66 : 0.48;
+          const kx = cx + Math.cos(catAng) * catRad, kz = cz + Math.sin(catAng) * catRad;
+          if (canPlace(kx, kz, 0.24)) {
+            const ky = Math.max(0.04, this.rawElevation(kx, kz));
+            stampCathedral(B, kx, ky, kz, catAng + Math.PI * 0.5, isCap ? 0.42 : 0.36);
+            placed.push([kx, kz, 0.24]);
+          }
+        }
+
+        // Structured radial Victorian townhouse ring with guaranteed non-overlapping spacing
+        const houses = isCap ? 8 : clamp(Math.floor(3 + Math.sqrt(u / 260000) * 2.5), 3, 7);
         for (let k = 0; k < houses; k++) {
-          const ang = (k / houses) * Math.PI * 2 + hash2(p.id, k, 311) * 0.45;
-          const rad = (isCap ? 0.46 : 0.34) + hash2(p.id, k, 313) * 0.28;
+          const ang = rot0 + (k / houses) * Math.PI * 2 + hash2(p.id, k, 311) * 0.25;
+          const rad = (isCap ? 0.62 : 0.42) + (k % 2) * 0.16 + hash2(p.id, k, 313) * 0.14;
           const bx = cx + Math.cos(ang) * rad, bz = cz + Math.sin(ang) * rad;
-          if (sampleWarpLandWeight(this.world, this.seed, bx, bz) < 0.56) continue;
+          const hSc = 0.34 + hash2(p.id, k, 317) * 0.14;
+          if (!canPlace(bx, bz, hSc * 0.48)) continue;
           const by = Math.max(0.04, this.rawElevation(bx, bz));
-          const hSc = 0.38 + hash2(p.id, k, 317) * 0.18;
           stampTownhouse(B, bx, by, bz, ang + Math.PI * 0.5, hSc, p.id + k);
+          placed.push([bx, bz, hSc * 0.48]);
         }
-        // Red-brick Victorian factory with smoking chimney in industrial cities & capitals
-        if (ind > 0.10 || isCap) {
-          const fAng = rot0 + 1.85;
-          const fRad = isCap ? 0.68 : 0.50;
+
+        // Red-brick Victorian industrial factory on outer district ring
+        if (ind > 0.09 || isCap) {
+          const fAng = rot0 + 2.35;
+          const fRad = isCap ? 0.88 : 0.64;
           const fx = cx + Math.cos(fAng) * fRad, fz = cz + Math.sin(fAng) * fRad;
-          if (sampleWarpLandWeight(this.world, this.seed, fx, fz) >= 0.58) {
+          if (canPlace(fx, fz, 0.26)) {
             const fy = Math.max(0.04, this.rawElevation(fx, fz));
-            stampFactory(B, fx, fy, fz, fAng + 0.4, isCap ? 0.46 : 0.40, staticEmitters);
+            stampFactory(B, fx, fy, fz, fAng + 0.4, isCap ? 0.42 : 0.36, staticEmitters);
+            placed.push([fx, fz, 0.26]);
           }
         }
-        // Coastal harbor jetty, warehouse & striped lighthouse on coastal capitals / major ports
-        if (isCap || u > 340000) {
+
+        // Coastal harbor seawall, pier, warehouse & striped lighthouse on gentle coastal tiles
+        if ((isCap || u > 300000) && cy < 0.45) {
           const seaDir = findSeaDir(p.lx, p.ly);
-          if (seaDir && seaDir.dist <= 2.9) {
-            const hx = cx + Math.cos(seaDir.yaw) * Math.max(0.3, seaDir.dist - 0.75);
-            const hz = cz + Math.sin(seaDir.yaw) * Math.max(0.3, seaDir.dist - 0.75);
-            stampHarbor(B, hx, 0.04, hz, seaDir.yaw, isCap ? 0.54 : 0.44);
+          if (seaDir && seaDir.dist <= 2.8) {
+            const hx = cx + Math.cos(seaDir.yaw) * Math.max(0.35, seaDir.dist - 0.72);
+            const hz = cz + Math.sin(seaDir.yaw) * Math.max(0.35, seaDir.dist - 0.72);
+            if (this.rawElevation(hx, hz) < 0.28) {
+              stampHarbor(B, hx, 0.03, hz, seaDir.yaw, isCap ? 0.46 : 0.38);
+            }
           }
         }
-      } else if (p.res && (p.res.arable || 0) >= 16 && (p.id % 3 === 0)) {
-        // Rural whitewashed windmill in fertile agricultural heartlands
-        const wy = Math.max(0.04, this.rawElevation(cx, cz));
-        stampWindmill(B, cx, wy, cz, hash2(p.id, 3, 353) * Math.PI * 2, 0.44);
+      } else if (p.res && (p.res.arable || 0) >= 12 && cy < 0.45) {
+        // Living European countryside: rural farmsteads & whitewashed windmills across fertile agricultural lands
+        const rotR = hash2(p.id, 3, 353) * Math.PI * 2;
+        if (p.id % 3 === 0) {
+          stampWindmill(B, cx, cy, cz, rotR, 0.40);
+        } else if (typeof stampFarmstead === 'function') {
+          stampFarmstead(B, cx, cy, cz, rotR, 0.42, p.id);
+        }
       }
     }
 
@@ -1057,8 +1115,8 @@ class Map3D {
       return { mesh, posAttr, posArr };
     };
 
-    const loco = mkInst(buildLocomotiveGeometry(), n, 0.56);
-    const cars = mkInst(buildRailCarGeometry(), n * 2, 0.54);
+    const loco = mkInst(buildLocomotiveGeometry(), n, 0.42);
+    const cars = mkInst(buildRailCarGeometry(), n * 2, 0.40);
     this.trainsLocoMesh = loco.mesh;
     this._trainLocoAttr = loco.posAttr;
     this._trainLocoArr = loco.posArr;
@@ -1078,7 +1136,7 @@ class Map3D {
     if (!n) return;
     const geo = buildSteamshipGeometry();
     const posArr = new Float32Array(n * 4);
-    const scArr = new Float32Array(n).fill(0.72);
+    const scArr = new Float32Array(n).fill(0.46);
     const posAttr = new THREE.InstancedBufferAttribute(posArr, 4);
     posAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aInstPos', posAttr);
@@ -1123,16 +1181,16 @@ class Map3D {
     this._trainSmokeStart = idx;
     for (let i = 0; i < nTrains; i++) {
       for (let k = 0; k < puffsPer; k++) {
-        emArr[idx * 4] = -999; emArr[idx * 4 + 1] = 0; emArr[idx * 4 + 2] = -999; emArr[idx * 4 + 3] = 0.42;
-        prArr[idx * 4] = 0.55; prArr[idx * 4 + 1] = k / puffsPer + i * 0.17; prArr[idx * 4 + 2] = 0.13; prArr[idx * 4 + 3] = 0.96;
+        emArr[idx * 4] = -999; emArr[idx * 4 + 1] = 0; emArr[idx * 4 + 2] = -999; emArr[idx * 4 + 3] = 0.30;
+        prArr[idx * 4] = 0.55; prArr[idx * 4 + 1] = k / puffsPer + i * 0.17; prArr[idx * 4 + 2] = 0.10; prArr[idx * 4 + 3] = 0.96;
         idx++;
       }
     }
     this._shipSmokeStart = idx;
     for (let i = 0; i < nShips; i++) {
       for (let k = 0; k < puffsPer; k++) {
-        emArr[idx * 4] = -999; emArr[idx * 4 + 1] = -1; emArr[idx * 4 + 2] = -999; emArr[idx * 4 + 3] = 0.54;
-        prArr[idx * 4] = 0.34; prArr[idx * 4 + 1] = k / puffsPer + i * 0.23; prArr[idx * 4 + 2] = 0.14; prArr[idx * 4 + 3] = 0.42;
+        emArr[idx * 4] = -999; emArr[idx * 4 + 1] = -1; emArr[idx * 4 + 2] = -999; emArr[idx * 4 + 3] = 0.35;
+        prArr[idx * 4] = 0.34; prArr[idx * 4 + 1] = k / puffsPer + i * 0.23; prArr[idx * 4 + 2] = 0.10; prArr[idx * 4 + 3] = 0.44;
         idx++;
       }
     }
@@ -1171,7 +1229,6 @@ class Map3D {
       const la = this._trainLocoArr, ca = this._trainCarArr;
       for (let i = 0; i < this.trainRoutes.length; i++) {
         const rt = this.trainRoutes[i], sp = rt.spline;
-        // Ping-pong smoothly back and forth along the rail line.
         const cycle = (sec * rt.speed / sp.total + rt.phase) % 2;
         const rev = cycle > 1;
         const f = rev ? 2 - cycle : cycle;
@@ -1185,7 +1242,7 @@ class Map3D {
 
         // Two articulated passenger/freight coaches trailing smoothly around every bend!
         for (let c = 0; c < 2; c++) {
-          const carD = clamp(headD - dirSign * (0.62 + c * 0.56), 0, sp.total);
+          const carD = clamp(headD - dirSign * (0.44 + c * 0.40), 0, sp.total);
           const cp = sampleArcSpline(sp, carD);
           const cy = Math.max(0.03, this.rawElevation(cp.x, cp.z));
           const c4 = (i * 2 + c) * 4;
@@ -1358,8 +1415,8 @@ class Map3D {
     const sinFar = Math.sin(MAP3D.PITCH_FAR * Math.PI / 180);
     const byH = (fullH * sinFar * 1.10) / (2 * t);
     const byW = fullW / (2 * t * Math.max(0.45, this.camera.aspect));
-    // Fit full framed map + desk margins on compact maps; cap cleanly on panoramic Earth maps.
-    return Math.min(byH * 1.45, Math.max(byH, byW));
+    // Fit full framed map + desk margins on compact maps and panoramic Earth maps alike.
+    return Math.min(byH * 1.92, Math.max(byH, byW));
   }
 
   pitchFor(d, tilt) {

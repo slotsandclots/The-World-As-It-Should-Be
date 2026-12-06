@@ -172,7 +172,7 @@ function traceVectorRivers(world, landD, seed) {
     while (cur >= 0 && !used[cur] && chain.length < 90) {
       used[cur] = 1;
       const x = cur % W, y = (cur / W) | 0;
-      const w = clamp(Math.log(Math.max(1, flow[cur]) / 12) * 0.085 + 0.06, 0.055, 0.28);
+      const w = clamp(Math.log(Math.max(1, flow[cur]) / 12) * 0.055 + 0.042, 0.04, 0.18);
       chain.push([x + 0.5, y + 0.5, w]);
       // Mark valley greenness around river cells.
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -187,14 +187,16 @@ function traceVectorRivers(world, landD, seed) {
     }
     if (chain.length < 5) continue;
     chain.reverse(); // source -> mouth
-    // Extend mouth half a tile into sea so river meets coastline cleanly.
+    // Extend river estuary cleanly across the warped shoreline into open water so rivers never stop short.
     const d = down[m];
     if (d >= 0) {
       const mx = (d % W) + 0.5, my = ((d / W) | 0) + 0.5;
       const last = chain[chain.length - 1];
-      chain.push([last[0] * 0.4 + mx * 0.6, last[1] * 0.4 + my * 0.6, last[2] * 1.15]);
+      const dxm = mx - last[0], dym = my - last[1];
+      chain.push([last[0] + dxm * 0.55, last[1] + dym * 0.55, last[2] * 1.18]);
+      chain.push([last[0] + dxm * 1.18, last[1] + dym * 1.18, last[2] * 1.32]);
     }
-    const smoothed = smoothPolyline(chain, 2);
+    const smoothed = smoothPolyline(chain, 3);
     paths.push(smoothed);
     if (chain.length >= 8) {
       const i0 = Math.floor(smoothed.length * 0.28);
@@ -336,22 +338,54 @@ function findMountainRanges(world, seed) {
 }
 
 // Land road/railway topology connecting neighboring provinces via clean minimum spanning forest + urban links.
-function buildRoadNetwork(world) {
-  const { W, H, provOf, provinces, seaLinks } = world;
+// Validates every intermediate spline point against the warped shoreline so railways never cut across bays or straits.
+function buildRoadNetwork(world, seed) {
+  const { W, H, provOf, height, provinces, seaLinks } = world;
+  const warpSeed = seed != null ? seed : (typeof hashString === 'function' ? (hashString(String(world.seed || '')) & 0xffff) : 0);
   const seaSet = new Set();
   for (const [a, b] of (seaLinks || [])) { seaSet.add(a + ',' + b); seaSet.add(b + ',' + a); }
+
+  // Attempt to construct a strictly dry-land curved spline between provinces A and B.
+  const makeDrySpline = (aId, bId) => {
+    const A = provinces[aId], B = provinces[bId];
+    const x1 = A.lx + 0.5, y1 = A.ly + 0.5, x2 = B.lx + 0.5, y2 = B.ly + 0.5;
+    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+    const wob0 = ((hash2(aId, bId, 91) - 0.5) * 0.22) * len;
+    const steps = Math.max(6, Math.min(14, Math.round(len * 1.15)));
+    for (const wob of [wob0, 0, -wob0]) {
+      const cx = (x1 + x2) * 0.5 - (dy / len) * wob, cy = (y1 + y2) * 0.5 + (dx / len) * wob;
+      const pts = [];
+      let ok = true;
+      let maxH = 0;
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps, mt = 1 - t;
+        const px = mt * mt * x1 + 2 * mt * t * cx + t * t * x2;
+        const py = mt * mt * y1 + 2 * mt * t * cy + t * t * y2;
+        const ix = clamp(Math.floor(px), 0, W - 1), iy = clamp(Math.floor(py), 0, H - 1);
+        if (s > 0 && s < steps) {
+          if (provOf[iy * W + ix] < 0) { ok = false; break; }
+          if (sampleWarpLandWeight(world, warpSeed, px, py) < 0.56) { ok = false; break; }
+        }
+        const h = height ? Math.max(0, height[iy * W + ix]) : 0;
+        if (h > maxH) maxH = h;
+        pts.push([px, py]);
+      }
+      // Avoid routing railways straight up sheer glacial mountain peaks
+      if (ok && maxH < 0.72) return pts;
+    }
+    return null;
+  };
+
   const edges = [];
   for (const p of provinces) {
     for (const qid of p.neighbors) {
       if (qid <= p.id || seaSet.has(p.id + ',' + qid)) continue;
       const q = provinces[qid];
       const d = Math.hypot(p.lx - q.lx, p.ly - q.ly);
-      if (d > 22) continue;
-      // Verify midpoint is mostly on land so roads never cut across wide bays.
-      const mx = clamp(Math.floor((p.lx + q.lx) * 0.5), 0, W - 1);
-      const my = clamp(Math.floor((p.ly + q.ly) * 0.5), 0, H - 1);
-      if (provOf[my * W + mx] < 0) continue;
-      edges.push({ a: p.id, b: qid, d });
+      if (d > 20) continue;
+      const pts = makeDrySpline(p.id, qid);
+      if (!pts) continue;
+      edges.push({ a: p.id, b: qid, d, pts });
     }
   }
   edges.sort((x, y) => x.d - y.d);
@@ -361,24 +395,10 @@ function buildRoadNetwork(world) {
   const kept = [];
   for (const e of edges) {
     const ra = find(e.a), rb = find(e.b);
-    if (ra !== rb) { par[ra] = rb; kept.push(e); }
-    else if (e.d < 6.5 && ((e.a * 17 + e.b * 31) % 5 === 0)) kept.push(e);
+    if (ra !== rb) { par[ra] = rb; kept.push({ a: e.a, b: e.b, pts: e.pts }); }
+    else if (e.d < 6.5 && ((e.a * 17 + e.b * 31) % 5 === 0)) kept.push({ a: e.a, b: e.b, pts: e.pts });
   }
-  // Curve each road link slightly for organic cartographic feel.
-  return kept.map(e => {
-    const A = provinces[e.a], B = provinces[e.b];
-    const x1 = A.lx + 0.5, y1 = A.ly + 0.5, x2 = B.lx + 0.5, y2 = B.ly + 0.5;
-    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
-    const wob = ((hash2(e.a, e.b, 91) - 0.5) * 0.24) * len;
-    const cx = (x1 + x2) * 0.5 - (dy / len) * wob, cy = (y1 + y2) * 0.5 + (dx / len) * wob;
-    const pts = [];
-    const steps = Math.max(4, Math.min(10, Math.round(len * 0.9)));
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps, mt = 1 - t;
-      pts.push([mt * mt * x1 + 2 * mt * t * cx + t * t * x2, mt * mt * y1 + 2 * mt * t * cy + t * t * y2]);
-    }
-    return { a: e.a, b: e.b, pts };
-  });
+  return kept;
 }
 
 // Smoothed moisture / vegetation richness field for natural biome transitions across provinces.
@@ -683,51 +703,79 @@ int fetchOwner(int prov) {
   return (lo + hi * 256) - 1;
 }
 
-vec3 biomeColor(float h, float slope, float moisture, float forest, float arable, float valley, float lat, float winterW, float springW, float summerW, float autumnW, vec4 nLo, vec4 nHi, vec4 nMicro) {
+// Procedural Victoria 3 European patchwork farmland (rotated field parcels, plowed furrows, hedgerows).
+vec3 patchworkFarmland(vec2 wp, float autumnW, float springW, vec4 nHi, vec4 nMicro) {
+  // Gently rotated coordinate frame so fields don't align rigidly with tile axes
+  vec2 rp = vec2(wp.x * 0.88 - wp.y * 0.47, wp.x * 0.47 + wp.y * 0.88);
+  vec2 cell = floor(rp * 0.85);
+  vec2 cf = fract(rp * 0.85);
+  float id = hash2u(ivec2(cell), uSeed + 97u);
+  float id2 = hash2u(ivec2(cell) + ivec2(13, 29), uSeed + 101u);
+  // Subtle plowed furrow lines oriented per parcel
+  float furAxis = id > 0.5 ? cf.x : cf.y;
+  float furrows = 0.94 + 0.08 * sin(furAxis * 37.7 + id2 * 6.28);
+  // Parcel palette: golden wheat, lush clover pasture, warm barley, tilled loam
+  vec3 wheat   = mix(vec3(0.66, 0.59, 0.34), vec3(0.76, 0.62, 0.30), autumnW * 0.65);
+  vec3 pasture = mix(vec3(0.39, 0.50, 0.27), vec3(0.45, 0.56, 0.30), springW * 0.5);
+  vec3 barley  = vec3(0.55, 0.57, 0.32);
+  vec3 loam    = vec3(0.48, 0.41, 0.29);
+  vec3 col = id < 0.30 ? wheat : (id < 0.62 ? pasture : (id < 0.85 ? barley : loam));
+  col *= furrows * (0.92 + 0.14 * nMicro.r);
+  // Fine dark hedgerow / stone-wall borders framing each field parcel
+  float edge = min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y));
+  float hedge = 1.0 - smoothstep(0.025, 0.085, edge);
+  col = mix(col, vec3(0.20, 0.29, 0.16) * (0.85 + 0.3 * nHi.a), hedge * 0.68);
+  return col;
+}
+
+vec3 biomeColor(vec2 wp, float h, float slope, float moisture, float forest, float arable, float valley, float lat, float winterW, float springW, float summerW, float autumnW, vec4 nLo, vec4 nHi, vec4 nMicro) {
   float micro = nLo.r;
-  float canopy = nHi.a * 0.65 + nMicro.a * 0.35;
-  // Lush Mediterranean & temperate lowlands with fine micro-grain so close zooms stay crisp.
-  vec3 meadow = mix(vec3(0.41, 0.54, 0.30), vec3(0.54, 0.62, 0.37), smoothstep(0.03, 0.25, h));
-  meadow *= 0.92 + 0.16 * nMicro.r;
-  // Spring freshens meadows; summer deepens lushness; autumn warms pastures slightly.
-  meadow = mix(meadow, meadow * vec3(0.95, 1.09, 0.91), springW * 0.45);
-  meadow = mix(meadow, meadow * vec3(1.07, 0.97, 0.84), autumnW * 0.35);
-  // Subtle cultivated farmland patchwork where arable is high
-  float farmPat = smoothstep(0.32, 0.72, nHi.r * 0.6 + nMicro.b * 0.4);
-  vec3 farmland = mix(vec3(0.61, 0.63, 0.37), vec3(0.70, 0.64, 0.40), farmPat);
-  farmland = mix(farmland, vec3(0.77, 0.63, 0.32), autumnW * 0.42);
-  vec3 lowland = mix(meadow, farmland, arable * smoothstep(0.36, 0.05, h) * 0.48);
-  // River-valley fertile greenness
-  lowland = mix(lowland, vec3(0.34, 0.52, 0.28), valley * smoothstep(0.45, 0.0, h) * 0.34);
-  // Warm arid / sandstone drylands (Imperator Mediterranean / North Africa feel)
-  vec3 arid = mix(vec3(0.75, 0.65, 0.48), vec3(0.65, 0.54, 0.39), micro * 0.65 + nMicro.a * 0.35);
-  float aridMix = smoothstep(0.42, 0.16, moisture) * smoothstep(0.78, 0.32, lat);
-  vec3 ground = mix(lowland, arid, aridMix * 0.85);
-  // Deep dappled woodland floor where forest & moisture are strong (underneath 3D instanced trees)
-  vec3 woods = mix(vec3(0.20, 0.34, 0.20), vec3(0.30, 0.44, 0.26), canopy);
-  // Autumn deciduous woodland blush (amber, russet, and copper) in temperate latitudes.
-  vec3 autumnWoods = mix(vec3(0.56, 0.33, 0.15), vec3(0.74, 0.50, 0.20), canopy);
-  woods = mix(woods, autumnWoods, autumnW * 0.58 * (1.0 - aridMix * 0.8) * smoothstep(0.20, 0.55, lat));
-  float woodMask = smoothstep(0.22, 0.65, forest * 0.72 + moisture * 0.38) * smoothstep(0.60, 0.22, h) * (1.0 - aridMix * 0.75);
-  ground = mix(ground, woods, woodMask * (0.45 + 0.38 * canopy));
-  // Sandy coastal beaches on gentle low shores
-  float beach = smoothstep(0.065, 0.008, h) * smoothstep(0.35, 0.08, slope);
-  ground = mix(ground, vec3(0.78, 0.72, 0.57), beach * 0.46);
-  // Uplands & rugged limestone/granite rock strata on steep slopes and highlands
-  vec3 highland = mix(vec3(0.55, 0.49, 0.38), vec3(0.46, 0.42, 0.37), micro);
-  ground = mix(ground, highland, smoothstep(0.32, 0.62, h));
-  vec3 rock = mix(vec3(0.42, 0.39, 0.36), vec3(0.59, 0.55, 0.50), nHi.g * 0.65 + nMicro.g * 0.35);
-  ground = mix(ground, rock, smoothstep(0.22, 0.52, slope + max(0.0, h - 0.50) * 0.55));
-  // Subtle winter chill desaturation before snow settles
-  ground = mix(ground, ground * vec3(0.87, 0.90, 0.96), winterW * 0.34 * (1.0 - aridMix * 0.7));
-  // Latitude- and season-aware snow line: descends into northern/southern highlands & plains in winter, retreats in summer.
-  float seasonSnowShift = -0.34 * winterW * smoothstep(0.26, 0.80, lat) + 0.07 * summerW + 0.02 * springW;
-  float snowLine = mix(0.65, 0.39, smoothstep(0.50, 0.92, lat)) + seasonSnowShift - (micro - 0.5) * 0.07;
-  float snow = smoothstep(snowLine, snowLine + 0.13, h) * smoothstep(0.84, 0.22, slope * 0.65);
-  // High-latitude winter lowland frost & snow blanket
-  float plainSnow = winterW * smoothstep(0.56, 0.88, lat) * (1.0 - aridMix * 0.85) * smoothstep(0.28, 0.72, micro + 0.22) * smoothstep(0.78, 0.20, slope);
-  snow = max(snow, plainSnow * 0.78);
-  return mix(ground, vec3(0.93, 0.95, 0.98), clamp(snow, 0.0, 1.0) * 0.90);
+  float canopy = nHi.a * 0.60 + nMicro.a * 0.40;
+  // Rich, painterly temperate meadow & rolling pasture with multi-scale organic variation.
+  vec3 meadow = mix(vec3(0.35, 0.46, 0.26), vec3(0.47, 0.54, 0.32), smoothstep(0.03, 0.26, h));
+  meadow *= 0.89 + 0.16 * nHi.r + 0.08 * nMicro.r;
+  meadow = mix(meadow, meadow * vec3(0.95, 1.08, 0.92), springW * 0.42);
+  meadow = mix(meadow, meadow * vec3(1.07, 0.96, 0.83), autumnW * 0.38);
+
+  // Patchwork cultivated European farmland on fertile gentle lowlands & valleys.
+  vec3 farmCol = patchworkFarmland(wp, autumnW, springW, nHi, nMicro);
+  float farmMask = clamp(arable * 0.82 + 0.24, 0.0, 1.0) * smoothstep(0.28, 0.04, h) * smoothstep(0.28, 0.06, slope) * smoothstep(0.18, 0.48, nLo.b * 0.55 + nHi.r * 0.45);
+  vec3 lowland = mix(meadow, farmCol, farmMask * 0.68);
+
+  // Lush fertile river-valley greens
+  lowland = mix(lowland, vec3(0.29, 0.44, 0.23), valley * smoothstep(0.42, 0.0, h) * 0.38);
+
+  // Warm Mediterranean & sandstone drylands
+  vec3 arid = mix(vec3(0.73, 0.63, 0.46), vec3(0.61, 0.50, 0.36), micro * 0.60 + nMicro.a * 0.40);
+  float aridMix = smoothstep(0.40, 0.15, moisture) * smoothstep(0.78, 0.30, lat);
+  vec3 ground = mix(lowland, arid, aridMix * 0.86);
+
+  // Deep velvety woodland floor moss underneath 3D forest canopies
+  vec3 woods = mix(vec3(0.16, 0.28, 0.16), vec3(0.25, 0.38, 0.21), canopy);
+  vec3 autumnWoods = mix(vec3(0.52, 0.30, 0.14), vec3(0.70, 0.46, 0.18), canopy);
+  woods = mix(woods, autumnWoods, autumnW * 0.55 * (1.0 - aridMix * 0.8) * smoothstep(0.20, 0.55, lat));
+  float woodMask = smoothstep(0.20, 0.62, forest * 0.72 + moisture * 0.38) * smoothstep(0.56, 0.18, h) * (1.0 - aridMix * 0.75);
+  ground = mix(ground, woods, woodMask * (0.48 + 0.36 * canopy));
+
+  // Warm golden coastal beaches & shingle shores on gentle low coasts
+  float beach = smoothstep(0.058, 0.006, h) * smoothstep(0.32, 0.06, slope);
+  ground = mix(ground, vec3(0.79, 0.72, 0.56) * (0.94 + 0.12 * nMicro.a), beach * 0.62);
+
+  // Uplands & rugged layered granite/limestone alpine rock strata
+  vec3 highland = mix(vec3(0.49, 0.44, 0.34), vec3(0.41, 0.37, 0.32), micro);
+  ground = mix(ground, highland, smoothstep(0.28, 0.56, h));
+  float strata = 0.5 + 0.5 * sin(h * 44.0 + nHi.g * 5.0);
+  vec3 rock = mix(vec3(0.34, 0.32, 0.30), vec3(0.54, 0.50, 0.45), nHi.g * 0.55 + nMicro.g * 0.25 + strata * 0.20);
+  ground = mix(ground, rock, smoothstep(0.16, 0.44, slope * 1.15 + max(0.0, h - 0.44) * 0.58));
+
+  // Subtle winter chill & latitude/season-aware alpine snowdrifts
+  ground = mix(ground, ground * vec3(0.88, 0.91, 0.96), winterW * 0.30 * (1.0 - aridMix * 0.7));
+  float seasonSnowShift = -0.32 * winterW * smoothstep(0.28, 0.80, lat) + 0.07 * summerW + 0.02 * springW;
+  float snowLine = mix(0.64, 0.40, smoothstep(0.50, 0.92, lat)) + seasonSnowShift - (micro - 0.5) * 0.08;
+  float snow = smoothstep(snowLine, snowLine + 0.13, h) * smoothstep(0.80, 0.18, slope * 0.80);
+  float plainSnow = winterW * smoothstep(0.58, 0.88, lat) * (1.0 - aridMix * 0.85) * smoothstep(0.30, 0.74, micro + 0.18) * smoothstep(0.74, 0.18, slope);
+  snow = max(snow, plainSnow * 0.74);
+  return mix(ground, vec3(0.92, 0.94, 0.97), clamp(snow, 0.0, 1.0) * 0.88);
 }
 
 void main() {
@@ -739,7 +787,7 @@ void main() {
   float hRaw = fields.r * 2.0 - 1.0;
   float seaDepth = clamp(-hRaw, 0.0, 1.0);
   float shelf = smoothstep(0.0, 0.35, seaDepth);
-  vec3 bed = mix(vec3(0.50, 0.58, 0.52), vec3(0.05, 0.14, 0.24), pow(shelf, 0.65)) * (0.88 + 0.22 * nLo.r);
+  vec3 bed = mix(vec3(0.46, 0.56, 0.52), vec3(0.04, 0.13, 0.23), pow(shelf, 0.65)) * (0.88 + 0.22 * nLo.r);
 
   // Fast skip for deep seabed pixels far from land (>2.9 tiles).
   if (fields.g > 0.08) {
@@ -772,7 +820,7 @@ void main() {
   }
 
   vec4 nHi = sampleNoise(wp, 0.115);
-  vec4 nMicro = sampleNoise(wp, 0.36);
+  vec4 nMicro = sampleNoise(wp, 0.38);
   float hLand = max(0.0, hRaw);
   float valleyVal = fields.b;
   float moisture = fields.a;
@@ -846,24 +894,24 @@ void main() {
   vec2 bdist = texture(uBorderDist, uvNorm).rg;
   float natDistTiles = bdist.r * 10.0;
   float coastDistTiles = bdist.g * 10.0;
-  float paperRaw = (uMapModeType == 2) ? uPaperBlend * 0.18 : uPaperBlend;
+  float paperRaw = (uMapModeType == 2) ? uPaperBlend * 0.16 : uPaperBlend;
   float paper = smoothstep(0.03, 0.94, paperRaw);
 
-  // 4. Sculpted Imperator-style physical terrain: velvety lowlands, crisp alpine crags.
+  // 4. Sculpted Victoria 3 / Imperator physical terrain: painterly lowlands, crisp alpine crags.
   vec3 sunDir = normalize(uSunDir);
-  float mountainMask = smoothstep(0.18, 0.56, hLand);
+  float mountainMask = smoothstep(0.16, 0.52, hLand);
   vec3 N = vNormalW;
   if (paper < 0.98) {
-    float eps = 0.014;
-    vec4 nC = texture(uNoiseTex, wp * 0.062);
-    vec4 nX = texture(uNoiseTex, wp * 0.062 + vec2(eps, 0.0));
-    vec4 nZ = texture(uNoiseTex, wp * 0.062 + vec2(0.0, eps));
-    float dC = nC.r * 0.10 + nC.g * mountainMask * 0.95 + nMicro.g * mountainMask * 0.25;
-    float dX = nX.r * 0.10 + nX.g * mountainMask * 0.95 + texture(uNoiseTex, wp * 0.36 + vec2(0.02, 0.0)).g * mountainMask * 0.25;
-    float dZ = nZ.r * 0.10 + nZ.g * mountainMask * 0.95 + texture(uNoiseTex, wp * 0.36 + vec2(0.0, 0.02)).g * mountainMask * 0.25;
-    float bumpAmp = mix(3.4, 0.7, paper) * (0.18 + 0.82 * mountainMask);
+    float eps = 0.013;
+    vec4 nC = texture(uNoiseTex, wp * 0.068);
+    vec4 nX = texture(uNoiseTex, wp * 0.068 + vec2(eps, 0.0));
+    vec4 nZ = texture(uNoiseTex, wp * 0.068 + vec2(0.0, eps));
+    float dC = nC.r * 0.14 + nC.g * mountainMask * 1.05 + nMicro.g * (0.14 + mountainMask * 0.30);
+    float dX = nX.r * 0.14 + nX.g * mountainMask * 1.05 + texture(uNoiseTex, wp * 0.38 + vec2(0.02, 0.0)).g * (0.14 + mountainMask * 0.30);
+    float dZ = nZ.r * 0.14 + nZ.g * mountainMask * 1.05 + texture(uNoiseTex, wp * 0.38 + vec2(0.0, 0.02)).g * (0.14 + mountainMask * 0.30);
+    float bumpAmp = mix(3.6, 0.7, paper) * (0.24 + 0.76 * mountainMask);
     vec3 dN = normalize(vec3((dC - dX) * bumpAmp, 1.0, (dC - dZ) * bumpAmp));
-    N = normalize(vec3(vNormalW.x + dN.x * 0.48, max(0.38, vNormalW.y), vNormalW.z + dN.z * 0.48));
+    N = normalize(vec3(vNormalW.x + dN.x * 0.50, max(0.36, vNormalW.y), vNormalW.z + dN.z * 0.50));
   }
   float slope = 1.0 - clamp(N.y, 0.0, 1.0);
   float ndl = max(0.0, dot(N, sunDir));
@@ -878,58 +926,60 @@ void main() {
     float summerW = max(0.0, -cos(phi)) * seasonLat;
     float autumnW = max(0.0, -sin(phi)) * seasonLat;
 
-    vec3 physBiome = biomeColor(hLand, slope, moisture, forest, arable, valleyVal, lat, winterW, springW, summerW, autumnW, nLo, nHi, nMicro);
-    if (urban > 0.15) {
-      float uPat = smoothstep(0.45, 0.8, nMicro.a);
-      physBiome = mix(physBiome, vec3(0.72, 0.65, 0.54), urban * uPat * 0.22);
+    vec3 physBiome = biomeColor(wp, hLand, slope, moisture, forest, arable, valleyVal, lat, winterW, springW, summerW, autumnW, nLo, nHi, nMicro);
+    if (urban > 0.14) {
+      float uPat = smoothstep(0.42, 0.80, nMicro.a);
+      physBiome = mix(physBiome, vec3(0.68, 0.61, 0.50), urban * uPat * 0.24);
     }
-    float halfLit = ndl * 0.70 + 0.30;
-    float valleyAO = clamp(0.88 + hLand * 0.20 - slope * 0.12, 0.74, 1.08);
-    vec3 sunCol = vec3(1.14, 1.05, 0.92) + vec3(0.08, 0.03, -0.06) * autumnW + vec3(-0.09, -0.02, 0.11) * winterW + vec3(0.04, 0.03, -0.02) * summerW;
-    vec3 skyCol = vec3(0.42, 0.50, 0.60) + vec3(0.02, 0.04, 0.08) * winterW + vec3(0.04, 0.02, -0.02) * autumnW;
-    vec3 litTerrain = physBiome * (sunCol * halfLit * 0.80 + skyCol * (0.48 + 0.52 * N.y) * 0.46) * valleyAO;
+    float halfLit = ndl * 0.72 + 0.28;
+    float valleyAO = clamp(0.86 + hLand * 0.22 - slope * 0.14, 0.72, 1.08);
+    // Warm golden-hour sunlit key + cool azure atmospheric sky fill
+    vec3 sunCol = vec3(1.18, 1.06, 0.90) + vec3(0.08, 0.03, -0.06) * autumnW + vec3(-0.08, -0.02, 0.10) * winterW + vec3(0.04, 0.03, -0.02) * summerW;
+    vec3 skyCol = vec3(0.40, 0.50, 0.62) + vec3(0.02, 0.04, 0.08) * winterW + vec3(0.04, 0.02, -0.02) * autumnW;
+    vec3 litTerrain = physBiome * (sunCol * halfLit * 0.82 + skyCol * (0.46 + 0.54 * N.y) * 0.44) * valleyAO;
     // Gentle drifting high-altitude cloud shadows in 3D relief zoom.
-    float cloudA = texture(uNoiseTex, wp * 0.0082 + vec2(uTime * 0.0032, uTime * 0.0014)).r;
-    float cloudB = texture(uNoiseTex, wp * 0.0175 + vec2(-uTime * 0.0020, uTime * 0.0018)).a;
-    float cloudShadow = smoothstep(0.55, 0.80, cloudA * 0.65 + cloudB * 0.35) * (1.0 - paper) * 0.13 * uSeasonAmp;
+    float cloudA = texture(uNoiseTex, wp * 0.0082 + vec2(uTime * 0.0030, uTime * 0.0014)).r;
+    float cloudB = texture(uNoiseTex, wp * 0.0175 + vec2(-uTime * 0.0018, uTime * 0.0016)).a;
+    float cloudShadow = smoothstep(0.56, 0.82, cloudA * 0.65 + cloudB * 0.35) * (1.0 - paper) * 0.12 * uSeasonAmp;
     litTerrain *= (1.0 - cloudShadow);
     physFinal = litTerrain;
     if (uMapModeType == 0) {
-      float glaze = mix(0.28, 0.44, smoothstep(0.75, 0.0, hLand));
-      float edgeRibbon = smoothstep(0.62, 0.0, natMargin) * (secondOW > 0.0 ? 1.0 : 0.0);
-      float innerWashPhys = pow(1.0 - clamp(min(natDistTiles, coastDistTiles * 1.35) / 2.2, 0.0, 1.0), 1.8);
-      vec3 glazeCol = mix(fillCol, borderBandCol, clamp(innerWashPhys * 0.65 + edgeRibbon * 0.5, 0.0, 1.0));
-      vec3 tinted = mix(litTerrain, litTerrain * (0.48 + 0.86 * glazeCol), glaze);
-      physFinal = mix(tinted, glazeCol * (0.74 + 0.36 * halfLit), innerWashPhys * 0.32 + edgeRibbon * 0.36);
+      // Victoria 3 zoomed-in political style: clean natural interior terrain framed by a rich translucent border ribbon!
+      float innerGlaze = mix(0.14, 0.24, smoothstep(0.70, 0.0, hLand));
+      float edgeRibbon = smoothstep(0.68, 0.0, natMargin) * (secondOW > 0.0 ? 1.0 : 0.0);
+      float innerWashPhys = pow(1.0 - clamp(min(natDistTiles, coastDistTiles * 1.45) / 2.6, 0.0, 1.0), 1.65);
+      vec3 ribbonCol = mix(fillCol, borderBandCol, clamp(innerWashPhys * 0.72 + edgeRibbon * 0.55, 0.0, 1.0));
+      vec3 tinted = mix(litTerrain, litTerrain * (0.60 + 0.76 * fillCol), innerGlaze);
+      physFinal = mix(tinted, ribbonCol * (0.72 + 0.40 * halfLit), clamp(innerWashPhys * 0.46 + edgeRibbon * 0.42, 0.0, 0.76));
     } else if (uMapModeType == 1) {
       physFinal = mix(litTerrain, fillCol * (0.64 + 0.44 * halfLit * valleyAO), 0.76);
     }
   }
 
-  // 5. Victoria/CK3-inspired physical antique cotton-rag Parchment Paper Atlas (zoomed out).
-  float effBorderDist = min(natDistTiles, coastDistTiles * 1.15);
-  float wideWash = pow(1.0 - clamp(effBorderDist / 4.2, 0.0, 1.0), 1.45);
-  float tightRim = (secondOW > 0.0 ? smoothstep(0.45, 0.0, natMargin) : 0.0) * 0.62;
-  float coastRim = smoothstep(0.62, 0.50, landW) * 0.48;
-  float washAmt = clamp(wideWash * 0.88 + max(tightRim, coastRim) * 0.56, 0.0, 1.0);
+  // 5. Victoria 3 museum-grade cotton-rag Parchment Paper Atlas (zoomed out).
+  float effBorderDist = min(natDistTiles, coastDistTiles * 1.12);
+  float wideWash = pow(1.0 - clamp(effBorderDist / 4.4, 0.0, 1.0), 1.40);
+  float tightRim = (secondOW > 0.0 ? smoothstep(0.46, 0.0, natMargin) : 0.0) * 0.68;
+  float coastRim = smoothstep(0.62, 0.50, landW) * 0.52;
+  float washAmt = clamp(wideWash * 0.90 + max(tightRim, coastRim) * 0.58, 0.0, 1.0);
 
   vec3 paperCol = vec3(0.0);
   if (paper > 0.01) {
-    float pGrain = nLo.b * 0.48 + nHi.b * 0.34 + nMicro.b * 0.18;
-    float pMottle = nLo.r * 0.65 + nHi.r * 0.35;
-    vec3 vellum = vec3(0.935, 0.892, 0.798) * (0.92 + 0.11 * pGrain) * (0.96 + 0.07 * pMottle);
-    // Warm vintage lithograph ink absorption into heavy cotton paper (harmonizes bright colors into tactile watercolor).
-    vec3 warmFill = mix(fillCol, fillCol * vec3(1.02, 0.96, 0.85), 0.42);
-    vec3 warmEdge = mix(borderBandCol, borderBandCol * vec3(1.00, 0.92, 0.80), 0.38) * 0.90;
-    vec3 paperInterior = mix(vellum, warmFill * (0.94 + 0.10 * pGrain), uMapModeType == 1 ? 0.64 : 0.38);
-    vec3 paperEdge = mix(vellum * 0.88, warmEdge * (0.94 + 0.10 * pGrain), 0.92);
-    paperCol = mix(paperInterior, paperEdge, washAmt * (uMapModeType == 1 ? 0.52 : 0.82));
-    // Engraved copperplate mountain hachures & sepia relief shading on highlands.
-    float mtnH = smoothstep(0.22, 0.74, hLand);
-    float hachure = smoothstep(0.32, 0.78, nHi.g * 0.68 + nMicro.g * 0.32);
-    paperCol = mix(paperCol, paperCol * vec3(0.76, 0.69, 0.59), mtnH * hachure * 0.42);
-    paperCol *= (1.0 + (ndl - 0.55) * mtnH * 0.18);
-    // Subtle physical chart fold creases and warm overhead desk-lamp light.
+    float pGrain = nLo.b * 0.46 + nHi.b * 0.34 + nMicro.b * 0.20;
+    float pMottle = nLo.r * 0.62 + nHi.r * 0.38;
+    vec3 vellum = vec3(0.942, 0.902, 0.812) * (0.93 + 0.10 * pGrain) * (0.96 + 0.06 * pMottle);
+    // Authentic hand-tinted lithograph pigment absorption into warm rag paper
+    vec3 warmFill = mix(fillCol, fillCol * vec3(1.02, 0.96, 0.86), 0.38);
+    vec3 warmEdge = mix(borderBandCol, borderBandCol * vec3(1.00, 0.92, 0.80), 0.34) * 0.88;
+    vec3 paperInterior = mix(vellum, warmFill * (0.94 + 0.09 * pGrain), uMapModeType == 1 ? 0.66 : 0.34);
+    vec3 paperEdge = mix(vellum * 0.86, warmEdge * (0.94 + 0.09 * pGrain), 0.94);
+    paperCol = mix(paperInterior, paperEdge, washAmt * (uMapModeType == 1 ? 0.54 : 0.86));
+    // Engraved copperplate mountain hachures & sepia relief shading on highlands
+    float mtnH = smoothstep(0.20, 0.70, hLand);
+    float hachure = smoothstep(0.30, 0.76, nHi.g * 0.65 + nMicro.g * 0.35);
+    paperCol = mix(paperCol, paperCol * vec3(0.73, 0.66, 0.56), mtnH * hachure * 0.46);
+    paperCol *= (1.0 + (ndl - 0.55) * mtnH * 0.22);
+    // Subtle physical chart fold creases and warm overhead study-lamp light
     paperCol *= (1.0 + mapFoldShade(uvNorm));
     paperCol *= studyLampLight(wp, uWorldSize);
   }
@@ -948,11 +998,11 @@ void main() {
     col = mix(col, vec3(0.78, 0.16, 0.16), estripe * 0.42);
   }
 
-  // 7. Razor-sharp anti-aliased province hairlines, national frontiers, and sepia ink coastlines.
+  // 7. Anti-aliased province hairlines, national frontiers, and paper-mode sepia ink coastlines.
   if (secondPW > 0.0 && secondOW == 0.0) {
     float pDist = provMargin / provFW;
     float pLine = 1.0 - smoothstep(0.35, 1.15, pDist);
-    float pVis = mix(0.28, 0.16, paper);
+    float pVis = mix(0.22, 0.15, paper);
     vec3 pInk = mix(vec3(0.14, 0.11, 0.09), vec3(0.34, 0.25, 0.18), paper);
     col = mix(col, pInk, pLine * pVis);
   }
@@ -961,29 +1011,33 @@ void main() {
     float nDist = natMargin / natFW;
     bool touchesSel = (bestOwn == uSelectedOwner || secondOwn == uSelectedOwner) && uSelectedOwner >= 0;
     bool touchesPly = (bestOwn == uPlayerOwner || secondOwn == uPlayerOwner) && uPlayerOwner >= 0;
-    float bw = touchesSel ? 2.15 : (touchesPly ? 1.9 : mix(1.65, 1.42, paper));
-    float nLine = 1.0 - smoothstep(bw * 0.55, bw * 1.15, nDist);
-    vec3 bInk = mix(vec3(0.12, 0.09, 0.07), vec3(0.22, 0.15, 0.10), paper);
-    if (touchesPly) bInk = vec3(0.95, 0.74, 0.24);
+    float bw = touchesSel ? 2.15 : (touchesPly ? 1.95 : mix(1.55, 1.40, paper));
+    float nLine = 1.0 - smoothstep(bw * 0.50, bw * 1.18, nDist);
+    // Subtle dark backing under bright player/selected border so gold trim reads razor-sharp on snow & bright biomes
+    float nHalo = (touchesPly || touchesSel) ? (1.0 - smoothstep(bw * 1.1, bw * 2.1, nDist)) : 0.0;
+    col = mix(col, vec3(0.12, 0.08, 0.05), nHalo * 0.55);
+    vec3 bInk = mix(vec3(0.14, 0.10, 0.08), vec3(0.22, 0.15, 0.10), paper);
+    if (touchesPly) bInk = vec3(0.96, 0.76, 0.26);
     if (touchesSel) bInk = vec3(1.0, 0.96, 0.84);
-    float bAlpha = (touchesSel || touchesPly) ? 0.96 : mix(0.88, 0.86, paper);
+    float bAlpha = (touchesSel || touchesPly) ? 0.96 : mix(0.84, 0.86, paper);
     col = mix(col, bInk, nLine * bAlpha);
   }
 
+  // Crisp engraved sepia coastline in Paper Atlas mode; smoothly dissolves into sandy shores & surf in 3D relief!
   float coastPx = abs(landW - 0.5) / coastFW;
-  float coastStroke = 1.0 - smoothstep(0.55, 1.55, coastPx);
-  vec3 coastInk = mix(vec3(0.14, 0.12, 0.10), vec3(0.24, 0.17, 0.11), paper);
-  col = mix(col, coastInk, coastStroke * mix(0.48, 0.82, paper));
+  float coastStroke = 1.0 - smoothstep(0.50, 1.45, coastPx);
+  vec3 coastInk = mix(vec3(0.20, 0.17, 0.13), vec3(0.24, 0.17, 0.11), paper);
+  col = mix(col, coastInk, coastStroke * mix(0.10, 0.84, paper));
 
   vec2 edge = min(uvNorm, 1.0 - uvNorm);
   float vig = smoothstep(0.0, 0.045, min(edge.x, edge.y));
-  col *= mix(0.90, 1.0, vig);
+  col *= mix(0.91, 1.0, vig);
 
   float camDist = length(cameraPosition - vWorldPos);
-  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * mix(0.30, 0.06, paper);
-  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.36));
+  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * mix(0.26, 0.05, paper);
+  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.34));
 
-  col = col / (1.0 + max(vec3(0.0), col - 0.90) * 0.40);
+  col = col / (1.0 + max(vec3(0.0), col - 0.90) * 0.38);
   float landMask = smoothstep(0.492, 0.505, landW);
   col = mix(bed, col, landMask);
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -1053,72 +1107,84 @@ void main() {
   vec4 nMicro = sampleNoise(wp, 0.34);
   float camDist = length(cameraPosition - vWorldPos);
 
-  // 1. Zoomed-in Imperator-inspired living sunlit Mediterranean sea.
+  // 1. Zoomed-in Victoria 3 / Imperator sunlit living ocean with turquoise shelves, swells & gentle surf.
   vec3 seaPhys = vec3(0.0);
-  float alphaPhys = 0.85;
+  float alphaPhys = 0.88;
   if (paper < 0.995) {
-    float shallowK = exp(-seaDist * 0.34);
-    vec3 seaBase = mix(vec3(0.055, 0.175, 0.295), vec3(0.105, 0.315, 0.435), smoothstep(0.85, 0.15, depth));
-    seaPhys = mix(seaBase, vec3(0.22, 0.56, 0.60), shallowK * 0.80);
+    float shallowK = exp(-seaDist * 0.36);
+    vec3 deepSea = vec3(0.045, 0.145, 0.255);
+    vec3 midSea  = vec3(0.095, 0.285, 0.405);
+    vec3 shelfSea = vec3(0.185, 0.505, 0.565);
+    vec3 seaBase = mix(deepSea, midSea, smoothstep(0.85, 0.12, depth));
+    seaPhys = mix(seaBase, shelfSea, shallowK * 0.78);
 
-    float t = uTime * 0.022;
-    vec2 wuv1 = wp * 0.048 + vec2(t * 0.65, t * 0.38);
-    vec2 wuv2 = wp * 0.110 + vec2(-t * 0.48, t * 0.72);
+    float t = uTime * 0.020;
+    vec2 wuv1 = wp * 0.052 + vec2(t * 0.65, t * 0.38);
+    vec2 wuv2 = wp * 0.125 + vec2(-t * 0.48, t * 0.72);
     float w1 = texture(uNoiseTex, wuv1).r;
     float w2 = texture(uNoiseTex, wuv2).a;
-    float w1x = texture(uNoiseTex, wuv1 + vec2(0.018, 0.0)).r;
-    float w1z = texture(uNoiseTex, wuv1 + vec2(0.0, 0.018)).r;
-    float waveAmp = mix(1.7, 0.40, smoothstep(20.0, 120.0, camDist));
-    vec3 waveN = normalize(vec3((w1 - w1x) * waveAmp, 1.0, (w1 - w1z) * waveAmp));
+    float w1x = texture(uNoiseTex, wuv1 + vec2(0.016, 0.0)).r;
+    float w1z = texture(uNoiseTex, wuv1 + vec2(0.0, 0.016)).r;
+    float w2x = texture(uNoiseTex, wuv2 + vec2(0.020, 0.0)).a;
+    float w2z = texture(uNoiseTex, wuv2 + vec2(0.0, 0.020)).a;
+    float waveAmp = mix(2.2, 0.48, smoothstep(18.0, 110.0, camDist));
+    vec3 waveN = normalize(vec3(((w1 - w1x) * 0.68 + (w2 - w2x) * 0.32) * waveAmp, 1.0, ((w1 - w1z) * 0.68 + (w2 - w2z) * 0.32) * waveAmp));
 
     vec3 V = normalize(cameraPosition - vWorldPos);
     vec3 L = normalize(uSunDir);
     vec3 H = normalize(L + V);
     float fresnel = pow(1.0 - max(0.0, dot(waveN, V)), 3.2);
-    float spec = pow(max(0.0, dot(waveN, H)), 42.0) * mix(0.36, 0.12, smoothstep(20.0, 120.0, camDist));
-    seaPhys = mix(seaPhys, vec3(0.48, 0.68, 0.80), fresnel * 0.32);
-    seaPhys += vec3(1.0, 0.92, 0.76) * spec;
-    seaPhys *= 0.95 + 0.08 * (w1 * 0.6 + w2 * 0.4);
+    float spec = pow(max(0.0, dot(waveN, H)), 56.0) * mix(0.55, 0.16, smoothstep(18.0, 115.0, camDist));
+    float broadGlint = pow(max(0.0, dot(waveN, H)), 14.0) * 0.08;
+    // Subtle sunlit underwater caustics on shallow coastal shelves
+    float caustic = smoothstep(0.58, 0.88, w1 * 0.55 + w2 * 0.45) * shallowK * 0.14;
+    seaPhys = mix(seaPhys, vec3(0.46, 0.67, 0.80), fresnel * 0.36);
+    seaPhys += vec3(1.0, 0.92, 0.76) * (spec + broadGlint) + vec3(0.32, 0.66, 0.68) * caustic;
+    seaPhys *= 0.94 + 0.11 * (w1 * 0.58 + w2 * 0.42);
 
-    float surfWave = 0.5 + 0.5 * sin(seaDist * 4.5 - uTime * 2.0 + w1 * 3.5);
-    float surfBand = smoothstep(0.35, 0.50, landW) * (0.42 + 0.58 * surfWave);
-    seaPhys = mix(seaPhys, vec3(0.86, 0.94, 0.96), surfBand * 0.46);
-    alphaPhys = mix(0.88, 0.56, shallowK) + surfBand * 0.20;
+    // Delicate multi-crest animated shoreline surf hugging the warped coast
+    float surfPhase = seaDist * 5.2 - uTime * 1.85 + w1 * 3.8;
+    float surfCrest = pow(0.5 + 0.5 * sin(surfPhase), 2.4);
+    float surfEdge = smoothstep(0.38, 0.50, landW) * (0.50 + 0.50 * surfCrest);
+    float surfRipple = smoothstep(1.35, 0.18, seaDist) * smoothstep(0.62, 0.92, surfCrest) * 0.24;
+    float surfTotal = clamp(surfEdge * 0.62 + surfRipple, 0.0, 0.78);
+    seaPhys = mix(seaPhys, vec3(0.90, 0.95, 0.96), surfTotal);
+    alphaPhys = mix(0.91, 0.60, shallowK) + surfTotal * 0.22;
   }
 
-  // 2. Zoomed-out Victoria/CK3-inspired warm antique cotton-rag parchment chart ocean.
+  // 2. Zoomed-out Victoria 3 warm antique cotton-rag parchment chart ocean.
   vec3 seaPaper = vec3(0.0);
   if (paper > 0.01) {
     float pGrain = nLo.b * 0.46 + nHi.b * 0.34 + nMicro.b * 0.20;
     float pMottle = nLo.r * 0.62 + nHi.r * 0.38;
-    // Warm aged ivory-parchment sea with subtle organic tea-stain mottling (no cold blue void!).
-    vec3 paperSeaBase = vec3(0.882, 0.838, 0.742) * (0.92 + 0.10 * pGrain) * (0.95 + 0.08 * pMottle);
-    // Warm antique sea-slate coastal wash hugging every shore.
-    float coastHalo = exp(-seaDist * 0.26);
-    seaPaper = mix(paperSeaBase, vec3(0.718, 0.752, 0.712), coastHalo * 0.58);
+    // Warm tea-aged parchment sea (clearly darker/warmer than the bright cream map margin for crisp contrast)
+    vec3 paperSeaBase = vec3(0.842, 0.802, 0.712) * (0.93 + 0.10 * pGrain) * (0.95 + 0.08 * pMottle);
+    // Antique celadon-slate coastal bathymetry wash hugging every shore
+    float coastHalo = exp(-seaDist * 0.27);
+    seaPaper = mix(paperSeaBase, vec3(0.658, 0.722, 0.698), coastHalo * 0.64);
 
-    // Copperplate engraved coastal bathymetry ripple lines (classic 19th-century sea chart).
-    if (seaDist < 4.8) {
+    // Crisp copperplate engraved coastal bathymetry contour ripples
+    if (seaDist < 5.0) {
       float ringWave = abs(fract(seaDist * 1.15) - 0.5);
-      float ringLine = (1.0 - smoothstep(0.0, ringFW * 1.45, ringWave)) * smoothstep(4.2, 0.35, seaDist) * smoothstep(0.05, 0.32, seaDist);
-      seaPaper = mix(seaPaper, vec3(0.45, 0.39, 0.31), ringLine * 0.34);
+      float ringLine = (1.0 - smoothstep(0.0, ringFW * 1.4, ringWave)) * smoothstep(4.4, 0.32, seaDist) * smoothstep(0.05, 0.28, seaDist);
+      seaPaper = mix(seaPaper, vec3(0.42, 0.37, 0.30), ringLine * 0.38);
     }
 
-    // Crisp warm-sepia latitude/longitude graticule lines.
+    // Fine warm-sepia latitude/longitude graticule lines
     vec2 gDist = abs(fract(gCoord - 0.5) - 0.5) / gFW;
     float gLine = 1.0 - min(smoothstep(0.4, 1.3, gDist.x), smoothstep(0.4, 1.3, gDist.y));
-    seaPaper = mix(seaPaper, vec3(0.46, 0.38, 0.29), gLine * 0.22);
+    seaPaper = mix(seaPaper, vec3(0.44, 0.36, 0.27), gLine * 0.20);
 
-    // Equator and Tropics subtle engraved reference parallels.
+    // Equator and Tropics subtle engraved reference parallels
     float eqDist = abs(wp.y - uWorldSize.y * 0.5) / eqFW;
     float eqLine = 1.0 - smoothstep(0.4, 1.4, eqDist);
-    seaPaper = mix(seaPaper, vec3(0.38, 0.30, 0.22), eqLine * 0.24);
+    seaPaper = mix(seaPaper, vec3(0.36, 0.28, 0.20), eqLine * 0.24);
     float tropDist = min(abs(wp.y - uWorldSize.y * 0.28), abs(wp.y - uWorldSize.y * 0.72)) / eqFW;
     float tropDash = step(0.45, fract(wp.x * 0.38));
     float tropLine = (1.0 - smoothstep(0.35, 1.2, tropDist)) * tropDash;
-    seaPaper = mix(seaPaper, vec3(0.46, 0.38, 0.29), tropLine * 0.16);
+    seaPaper = mix(seaPaper, vec3(0.44, 0.36, 0.27), tropLine * 0.16);
 
-    // Subtle portolan rhumb lines radiating across open ocean basins.
+    // Subtle portolan rhumb lines radiating across open ocean basins
     vec2 rhC = wp - uWorldSize * vec2(0.24, 0.68);
     float rhR = length(rhC);
     if (rhR > 4.0) {
@@ -1126,10 +1192,10 @@ void main() {
       float spoke = abs(fract(ang / 0.39269908 + 0.5) - 0.5) * rhR * 0.39269908;
       float spokeFW = max(fwidth(spoke), 0.04);
       float rhLine = (1.0 - smoothstep(0.35, 1.2, spoke / spokeFW)) * smoothstep(4.0, 9.0, rhR);
-      seaPaper = mix(seaPaper, vec3(0.50, 0.42, 0.32), rhLine * 0.09);
+      seaPaper = mix(seaPaper, vec3(0.48, 0.40, 0.30), rhLine * 0.09);
     }
 
-    // Antique sheet edge patina, 4x3 chart fold creases, and warm study-lamp lighting.
+    // Antique sheet edge patina, 4x3 chart fold creases, and warm study-lamp lighting
     seaPaper *= mix(0.89, 1.0, edgeFade);
     seaPaper *= (1.0 + mapFoldShade(uvNorm));
     seaPaper *= studyLampLight(wp, uWorldSize);
@@ -1140,8 +1206,8 @@ void main() {
   float shoreFeather = 1.0 - smoothstep(0.485, 0.512, landW);
   alpha *= shoreFeather;
 
-  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * mix(0.30, 0.06, paper);
-  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.36));
+  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * mix(0.26, 0.05, paper);
+  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.34));
 
   fragColor = vec4(clamp(col, 0.0, 1.0), clamp(alpha, 0.0, 1.0));
 }
@@ -1166,9 +1232,8 @@ void main() {
   vFlow = aFlow;
   vBank = aBank;
   vSlope = aSlope;
-  // River water sits cleanly inside the carved valley floor; embankments frame both outer shoulders.
-  float yBase = max(0.015, position.y * uReliefScale);
-  float bankLift = aBank > 0.5 ? (0.036 + 0.018 * uReliefScale) : (0.056 + 0.026 * uReliefScale);
+  float yBase = max(0.012, position.y * uReliefScale);
+  float bankLift = aBank > 0.5 ? (0.024 + 0.012 * uReliefScale) : (0.040 + 0.018 * uReliefScale);
   vec3 pos = vec3(position.x, yBase + bankLift, position.z);
   vWorldXZ = vec2(pos.x, pos.z);
   vec4 wp = modelMatrix * vec4(pos, 1.0);
@@ -1178,9 +1243,11 @@ void main() {
 `;
 
 const MAP3D_RIVER_FRAG = /* glsl */ `
+uniform vec2 uWorldSize;
 uniform float uPaperBlend;
 uniform float uTime;
 uniform vec3 uSunDir;
+uniform sampler2D uTileFields;
 uniform sampler2D uNoiseTex;
 uniform vec3 uFogColor;
 uniform vec2 uFogRange;
@@ -1199,62 +1266,66 @@ void main() {
   float paper = smoothstep(0.05, 0.92, uPaperBlend);
   float camDist = length(cameraPosition - vWorldPos);
 
+  // Feather rivers smoothly into coastal estuaries so they never stick out abruptly over open ocean!
+  vec2 uvNorm = clamp(vWorldXZ / uWorldSize, 0.0, 1.0);
+  vec4 fields = texture(uTileFields, uvNorm);
+  float seaDist = fields.g * 36.0;
+  float estuaryFade = 1.0 - smoothstep(0.15, 0.95, seaDist);
+  if (estuaryFade <= 0.01) discard;
+
   if (vBank > 0.5) {
-    // Sculpted lush & stony riverbanks along the channel (fades out cleanly in paper atlas mode).
-    float bankVis = 1.0 - smoothstep(0.15, 0.70, paper);
+    float bankVis = (1.0 - smoothstep(0.14, 0.68, paper)) * estuaryFade;
     if (bankVis <= 0.02) discard;
-    float outerFade = 1.0 - smoothstep(1.18, 1.58, edge);
-    float wetBand = 1.0 - smoothstep(0.92, 1.18, edge);
-    float n = texture(uNoiseTex, vWorldXZ * 0.28).r;
-    vec3 grassBank = mix(vec3(0.24, 0.38, 0.20), vec3(0.34, 0.46, 0.25), n);
-    vec3 wetStone  = mix(vec3(0.26, 0.22, 0.17), vec3(0.42, 0.37, 0.29), n);
-    vec3 col = mix(grassBank, wetStone, wetBand * 0.82);
-    float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.32;
-    col = mix(col, uFogColor, clamp(fogF, 0.0, 0.45));
-    fragColor = vec4(col, outerFade * bankVis * 0.92);
+    float outerFade = 1.0 - smoothstep(1.12, 1.56, edge);
+    float wetBand = 1.0 - smoothstep(0.88, 1.15, edge);
+    float n = texture(uNoiseTex, vWorldXZ * 0.34).r;
+    vec3 grassBank = mix(vec3(0.22, 0.35, 0.19), vec3(0.31, 0.42, 0.23), n);
+    vec3 wetSoil   = mix(vec3(0.25, 0.21, 0.16), vec3(0.38, 0.33, 0.25), n);
+    vec3 col = mix(grassBank, wetSoil, wetBand * 0.78);
+    float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.28;
+    col = mix(col, uFogColor, clamp(fogF, 0.0, 0.40));
+    fragColor = vec4(col, outerFade * bankVis * 0.85);
     return;
   }
 
   float fw = max(fwidth(edge), 0.04);
-  float mask = 1.0 - smoothstep(0.84 - fw, 1.0, edge);
+  float mask = 1.0 - smoothstep(0.78 - fw, 1.0, edge);
   if (mask <= 0.01) discard;
 
-  // Flowing animated 3D water with downstream ripples, sun glints, Fresnel sky reflection & rapids foam.
+  // Natural reflective river-teal water (harmonized with coastal ocean; isotropic ripples prevent blocky stripes).
   float center = clamp(1.0 - edge * edge, 0.0, 1.0);
-  vec2 flowUv1 = vec2(vSide * 0.55, vFlow * 0.65 - uTime * 0.42);
-  vec2 flowUv2 = vec2(vSide * 1.10 + 0.3, vFlow * 1.35 - uTime * 0.75);
-  float r1 = texture(uNoiseTex, flowUv1).r;
-  float r2 = texture(uNoiseTex, flowUv2).a;
-  float r1x = texture(uNoiseTex, flowUv1 + vec2(0.03, 0.0)).r;
-  float r1z = texture(uNoiseTex, flowUv1 + vec2(0.0, 0.03)).r;
-  vec3 waterN = normalize(vec3((r1 - r1x) * 1.6, 1.0, (r1 - r1z) * 1.6));
+  vec2 wUv1 = vWorldXZ * 0.24 + vec2(0.0, -uTime * 0.14);
+  vec2 wUv2 = vWorldXZ * 0.52 + vec2(uTime * 0.07, -uTime * 0.22);
+  float r1 = texture(uNoiseTex, wUv1).r;
+  float r2 = texture(uNoiseTex, wUv2).a;
+  float r1x = texture(uNoiseTex, wUv1 + vec2(0.025, 0.0)).r;
+  float r1z = texture(uNoiseTex, wUv1 + vec2(0.0, 0.025)).r;
+  vec3 waterN = normalize(vec3((r1 - r1x) * 1.4, 1.0, (r1 - r1z) * 1.4));
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 L = normalize(uSunDir);
   vec3 H = normalize(L + V);
-  float fresnel = pow(1.0 - max(0.0, dot(waterN, V)), 3.0);
-  float spec = pow(max(0.0, dot(waterN, H)), 38.0) * 0.58;
+  float fresnel = pow(1.0 - max(0.0, dot(waterN, V)), 3.2);
+  float spec = pow(max(0.0, dot(waterN, H)), 46.0) * 0.45;
 
-  vec3 deepWater = vec3(0.07, 0.25, 0.37);
-  vec3 midWater  = vec3(0.16, 0.44, 0.55);
-  vec3 physCol = mix(deepWater, midWater, center * 0.72 + (r1 * 0.5 + r2 * 0.5) * 0.25);
-  // Subtle dark bank contact AO at water's edge
-  physCol *= mix(0.68, 1.05, smoothstep(0.95, 0.45, edge));
-  physCol = mix(physCol, vec3(0.56, 0.74, 0.84), fresnel * 0.38);
-  physCol += vec3(1.0, 0.94, 0.80) * spec;
+  vec3 deepWater = vec3(0.075, 0.215, 0.305);
+  vec3 midWater  = vec3(0.145, 0.355, 0.445);
+  vec3 physCol = mix(deepWater, midWater, center * 0.68 + (r1 * 0.5 + r2 * 0.5) * 0.20);
+  physCol *= mix(0.70, 1.04, smoothstep(0.95, 0.42, edge));
+  physCol = mix(physCol, vec3(0.48, 0.66, 0.78), fresnel * 0.34);
+  physCol += vec3(1.0, 0.93, 0.78) * spec;
 
-  // White-water rapids on steep highland streams + fine edge ripple foam.
-  float rapidNoise = smoothstep(0.42, 0.82, r1 * 0.55 + r2 * 0.45);
-  float rapids = smoothstep(0.08, 0.28, vSlope) * rapidNoise * 0.65;
-  float bankFoam = smoothstep(0.70, 0.92, edge) * smoothstep(0.45, 0.85, r2) * 0.34;
-  physCol = mix(physCol, vec3(0.88, 0.94, 0.96), clamp(rapids + bankFoam, 0.0, 0.78));
+  // Subtle white-water sheen only on genuine steep highland streams
+  float rapidNoise = smoothstep(0.55, 0.88, r1 * 0.5 + r2 * 0.5);
+  float rapids = smoothstep(0.16, 0.36, vSlope) * rapidNoise * 0.42;
+  physCol = mix(physCol, vec3(0.84, 0.91, 0.94), rapids);
 
-  // Antique engraved sepia-teal river line in parchment atlas view.
-  vec3 paperCol = mix(vec3(0.40, 0.49, 0.50), vec3(0.52, 0.60, 0.59), center * 0.55);
+  // Delicate engraved steel-blue river tracery in Paper Atlas mode
+  vec3 paperCol = mix(vec3(0.36, 0.46, 0.48), vec3(0.48, 0.57, 0.57), center * 0.50);
   vec3 col = mix(physCol, paperCol, paper);
-  float alpha = mask * mix(0.96, 0.64, paper);
+  float alpha = mask * estuaryFade * mix(0.94, 0.60, paper);
 
-  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * mix(0.32, 0.08, paper);
-  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.42));
+  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * mix(0.28, 0.06, paper);
+  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.38));
   fragColor = vec4(clamp(col, 0.0, 1.0), alpha);
 }
 `;
@@ -1274,9 +1345,8 @@ void main() {
   vSide = aSide;
   vDist = aDist;
   vRail = aRail;
-  // Subtle crowned embankment lift so rail beds sit visibly proud above meadow grass.
-  float crown = (1.0 - aSide * aSide) * mix(0.022, 0.052, aRail);
-  vec3 pos = vec3(position.x, max(0.02, position.y * uReliefScale) + 0.042 + crown, position.z);
+  float crown = (1.0 - aSide * aSide) * mix(0.014, 0.032, aRail);
+  vec3 pos = vec3(position.x, max(0.02, position.y * uReliefScale) + 0.030 + crown, position.z);
   vec4 wp = modelMatrix * vec4(pos, 1.0);
   vWorldPos = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
@@ -1297,30 +1367,30 @@ in vec3 vWorldPos;
 out vec4 fragColor;
 
 void main() {
-  // Smoothly fade in as you zoom down into the 3D physical landscape.
-  float vis = smoothstep(0.62, 0.14, uPaperBlend);
+  // Smoothly reveal roads & railways only at close regional zoom so mid-zoom stays uncluttered.
+  float vis = smoothstep(0.46, 0.08, uPaperBlend);
   if (vis <= 0.01) discard;
   float edge = abs(vSide);
   float fw = max(fwidth(edge), 0.06);
-  float mask = 1.0 - smoothstep(0.82 - fw, 1.0, edge);
+  float mask = 1.0 - smoothstep(0.74 - fw, 1.0, edge);
   if (mask <= 0.01) discard;
 
-  // Rural macadam/cobblestone road: warm ochre crown with dark stone curb verges.
-  vec3 roadCol = mix(vec3(0.36, 0.30, 0.22), vec3(0.78, 0.70, 0.56), 1.0 - smoothstep(0.18, 0.82, edge));
+  // Country macadam/dirt lane: warm sandstone gravel blending softly into grass verges
+  vec3 roadCol = mix(vec3(0.32, 0.28, 0.21), vec3(0.68, 0.61, 0.49), 1.0 - smoothstep(0.15, 0.85, edge));
 
-  // Victorian railway: crushed-granite ballast bed, dark timber crossties & gleaming twin steel rails.
-  float tieMask = step(0.44, fract(vDist * 7.2)) * (1.0 - smoothstep(0.54, 0.68, edge));
-  float railMask = (1.0 - smoothstep(0.04, 0.11, abs(edge - 0.36)));
-  vec3 ballast = mix(vec3(0.28, 0.25, 0.22), vec3(0.52, 0.48, 0.43), 1.0 - smoothstep(0.25, 0.90, edge));
-  vec3 railCol = mix(ballast, vec3(0.21, 0.15, 0.10), tieMask * 0.82);
-  railCol = mix(railCol, vec3(0.84, 0.82, 0.78), railMask * 0.94);
+  // Sleek Victorian railway: warm granite ballast bed, fine oak crossties & burnished steel rails
+  float tieMask = step(0.48, fract(vDist * 10.5)) * (1.0 - smoothstep(0.44, 0.58, edge));
+  float railMask = 1.0 - smoothstep(0.035, 0.095, abs(edge - 0.30));
+  vec3 ballast = mix(vec3(0.28, 0.25, 0.21), vec3(0.44, 0.40, 0.35), 1.0 - smoothstep(0.20, 0.90, edge));
+  vec3 railCol = mix(ballast, vec3(0.20, 0.15, 0.11), tieMask * 0.72);
+  railCol = mix(railCol, vec3(0.66, 0.65, 0.62), railMask * 0.85);
 
   vec3 col = mix(roadCol, railCol, vRail);
 
   float camDist = length(cameraPosition - vWorldPos);
-  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.32;
-  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.45));
-  fragColor = vec4(col, mask * vis * mix(0.82, 0.96, vRail));
+  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.28;
+  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.42));
+  fragColor = vec4(col, mask * vis * mix(0.76, 0.92, vRail));
 }
 `;
 
@@ -1399,12 +1469,13 @@ void main() {
     float roofSnow = winterW * smoothstep(0.52, 0.86, lat) * smoothstep(0.62, 0.96, vAO);
     baseCol = mix(baseCol, vec3(0.92, 0.94, 0.97), roofSnow * 0.62);
   }
-  float ao = mix(0.62, 1.08, clamp(vAO, 0.0, 1.0));
-  vec3 sunCol = vec3(1.14, 1.05, 0.92) + vec3(0.07, 0.02, -0.05) * autumnW + vec3(-0.08, -0.02, 0.10) * winterW;
-  vec3 col = baseCol * (sunCol * lit * 0.84 + vec3(0.38, 0.46, 0.54) * 0.40) * ao;
+  float ao = mix(0.56, 1.08, clamp(vAO, 0.0, 1.0));
+  vec3 sunCol = vec3(1.18, 1.06, 0.90) + vec3(0.07, 0.02, -0.05) * autumnW + vec3(-0.08, -0.02, 0.10) * winterW;
+  vec3 skyAmb = mix(vec3(0.24, 0.28, 0.22), vec3(0.38, 0.48, 0.58), N.y * 0.5 + 0.5);
+  vec3 col = baseCol * (sunCol * lit * 0.84 + skyAmb * 0.44) * ao;
   float camDist = length(cameraPosition - vWorldPos);
-  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.34;
-  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.45));
+  float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.30;
+  col = mix(col, uFogColor, clamp(fogF, 0.0, 0.42));
   fragColor = vec4(clamp(col, 0.0, 1.0), vVis);
 }
 `;
@@ -1423,7 +1494,7 @@ out float vVis;
 out vec3 vWorldPos;
 
 void main() {
-  float vis = smoothstep(0.64, 0.14, uPaperBlend);
+  float vis = smoothstep(0.60, 0.12, uPaperBlend);
   vVis = vis;
   vec3 worldBase = vec3(aAnchor.x, max(0.02, aAnchor.y * uReliefScale), aAnchor.z);
   vec3 wp = worldBase + vec3(position.x, position.y * vis, position.z);
@@ -1450,14 +1521,14 @@ out float vVis;
 out vec3 vWorldPos;
 
 void main() {
-  float vis = smoothstep(0.62, 0.14, uPaperBlend);
+  float vis = smoothstep(0.56, 0.12, uPaperBlend);
   vVis = vis;
   float yaw = aInstPos.w;
   float c = cos(yaw), s = sin(yaw);
   float sc = aInstScale * vis;
   vec3 lp = position * sc;
   vec3 rp = vec3(lp.x * c - lp.z * s, lp.y, lp.x * s + lp.z * c);
-  float baseY = aInstPos.y >= 0.0 ? max(0.02, aInstPos.y * uReliefScale) + 0.065 : 0.015;
+  float baseY = aInstPos.y >= 0.0 ? max(0.02, aInstPos.y * uReliefScale) + 0.048 : 0.012;
   vec3 wp = vec3(aInstPos.x, baseY, aInstPos.z) + rp;
   vWorldPos = wp;
   vec3 rn = vec3(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
@@ -1490,18 +1561,20 @@ void main() {
 
   float metal = clamp(vMat.x, 0.0, 1.0);
   float emis  = clamp(vMat.y, 0.0, 1.0);
-  float ao    = mix(0.58, 1.08, clamp(vMat.z, 0.0, 1.0));
+  float ao    = mix(0.54, 1.08, clamp(vMat.z, 0.0, 1.0));
 
   float ndl = max(0.0, dot(N, L));
-  float wrap = ndl * 0.72 + 0.28;
-  vec3 amb = mix(vec3(0.32, 0.30, 0.26), vec3(0.46, 0.52, 0.58), N.y * 0.5 + 0.5);
+  float wrap = ndl * 0.74 + 0.26;
+  // Warm ground bounce from below + cool azure daylight skylight from above
+  vec3 amb = mix(vec3(0.32, 0.28, 0.22), vec3(0.46, 0.54, 0.62), N.y * 0.5 + 0.5);
 
-  vec3 diff = vColor * (vec3(1.16, 1.06, 0.92) * wrap * 0.86 + amb * 0.44);
-  float specPow = pow(max(0.0, dot(N, H)), mix(22.0, 56.0, metal));
-  vec3 specTint = mix(vec3(1.0, 0.95, 0.85), vColor * 1.25 + vec3(0.20, 0.16, 0.08), metal);
-  vec3 col = (diff + specTint * specPow * mix(0.12, 0.78, metal)) * ao;
-  // Warm glowing architectural windows, firebox glints & lighthouse lanterns.
-  col = mix(col, vColor * 1.35 + vec3(0.28, 0.18, 0.04), emis);
+  vec3 diff = vColor * (vec3(1.20, 1.07, 0.90) * wrap * 0.86 + amb * 0.46);
+  float specPow = pow(max(0.0, dot(N, H)), mix(24.0, 64.0, metal));
+  float fresnel = pow(1.0 - max(0.0, dot(N, V)), 3.2) * (0.08 + 0.34 * metal);
+  vec3 specTint = mix(vec3(1.0, 0.95, 0.85), vColor * 1.28 + vec3(0.22, 0.17, 0.08), metal);
+  vec3 col = (diff + specTint * (specPow * mix(0.14, 0.88, metal) + fresnel * 0.42)) * ao;
+  // Warm candle/gaslamp glow in Victorian architectural windows & lighthouse beacons
+  col = mix(col, vColor * 1.32 + vec3(0.28, 0.17, 0.04), emis);
 
   float camDist = length(cameraPosition - vWorldPos);
   float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * 0.32;
@@ -1623,46 +1696,46 @@ void main() {
   float rings = 0.5 + 0.5 * sin(ringField * 3.14159);
   float grain = clamp(rings * 0.58 + nLo.b * 0.24 + nHi.a * 0.18, 0.0, 1.0);
 
-  // Hand-rubbed dark walnut & warm mahogany palette with subtle board-to-board variation.
-  vec3 woodDark = vec3(0.112, 0.062, 0.032);
-  vec3 woodMid  = vec3(0.228, 0.135, 0.074);
-  vec3 woodWarm = vec3(0.312, 0.190, 0.106);
+  // Hand-rubbed rich walnut & warm mahogany palette with subtle board-to-board variation.
+  vec3 woodDark = vec3(0.138, 0.078, 0.042);
+  vec3 woodMid  = vec3(0.268, 0.160, 0.088);
+  vec3 woodWarm = vec3(0.358, 0.222, 0.124);
   vec3 col = mix(woodDark, woodMid, smoothstep(0.12, 0.78, grain));
   col = mix(col, woodWarm, smoothstep(0.68, 0.98, grain) * 0.58);
-  col *= mix(0.86, 1.13, boardWarm);
+  col *= mix(0.88, 1.12, boardWarm);
   col *= (0.93 + 0.11 * pores);
 
   // Beveled plank seams (horizontal board joints + staggered butt joints).
   float hEdge = min(pV, 1.0 - pV) * plankW;
   float hFW = max(fwidth(hEdge), 0.04);
-  float hGroove = 1.0 - smoothstep(0.05, 0.24 + hFW * 0.8, hEdge);
+  float hGroove = 1.0 - smoothstep(0.05, 0.22 + hFW * 0.7, hEdge);
   float hBevelHi = smoothstep(0.16, 0.34, pV * plankW) * (1.0 - smoothstep(0.34, 0.72, pV * plankW));
 
   float vEdge = min(segU, 1.0 - segU) * plankL;
   float vFW = max(fwidth(vEdge), 0.04);
-  float vGroove = 1.0 - smoothstep(0.04, 0.20 + vFW * 0.8, vEdge);
+  float vGroove = 1.0 - smoothstep(0.04, 0.18 + vFW * 0.7, vEdge);
 
-  float seam = max(hGroove, vGroove * 0.88);
-  col = mix(col, vec3(0.042, 0.022, 0.011), seam * 0.86);
-  col += vec3(0.042, 0.026, 0.014) * hBevelHi * (1.0 - seam);
+  float seam = max(hGroove, vGroove * 0.85);
+  col = mix(col, vec3(0.052, 0.028, 0.015), seam * 0.82);
+  col += vec3(0.048, 0.030, 0.016) * hBevelHi * (1.0 - seam);
 
-  // Warm overhead study-lamp illumination & subtle satin-varnish wood sheen.
+  // Warm overhead brass study-lamp illumination & subtle satin-varnish wood sheen.
   vec2 cMap = uWorldSize * 0.5;
-  vec2 lampXZ = uWorldSize * vec2(0.34, 0.26);
+  vec2 lampXZ = uWorldSize * vec2(0.36, 0.28);
   float span = max(uWorldSize.x, uWorldSize.y);
   vec2 ld = (wp - lampXZ) / span;
-  float lampFalloff = mix(1.18, 0.42, clamp(dot(ld, ld) * 0.92, 0.0, 1.0));
+  float lampFalloff = mix(1.22, 0.56, clamp(dot(ld, ld) * 0.78, 0.0, 1.0));
 
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 L = normalize(vec3(lampXZ.x - wp.x, span * 0.78, lampXZ.y - wp.y));
   vec3 H = normalize(L + V);
   vec3 woodN = normalize(vec3((nHi.r - 0.5) * 0.06, 1.0, (nHi.a - 0.5) * 0.10 + hBevelHi * 0.08));
-  float spec = pow(max(0.0, dot(woodN, H)), 22.0) * (1.0 - seam) * (0.55 + 0.45 * grain);
+  float spec = pow(max(0.0, dot(woodN, H)), 24.0) * (1.0 - seam) * (0.55 + 0.45 * grain);
   float fresnel = pow(1.0 - max(0.0, dot(woodN, V)), 3.0);
 
-  col *= vec3(1.06, 0.98, 0.88) * lampFalloff;
-  col += vec3(0.42, 0.30, 0.18) * spec * 0.26 * lampFalloff;
-  col += vec3(0.18, 0.12, 0.07) * fresnel * 0.10 * lampFalloff;
+  col *= vec3(1.08, 0.99, 0.88) * lampFalloff;
+  col += vec3(0.46, 0.33, 0.19) * spec * 0.28 * lampFalloff;
+  col += vec3(0.20, 0.13, 0.08) * fresnel * 0.11 * lampFalloff;
 
   // Soft directional drop shadow + tight contact occlusion cast by the raised physical map board.
   vec2 halfBoard = uWorldSize * 0.5 + vec2(uMapMargin);
@@ -1687,9 +1760,9 @@ void main() {
   }
   col *= propSh;
 
-  // Cozy far-desk dark walnut vignette so outer edges blend smoothly into the table background.
-  vec2 dv = (wp - cMap) / (span * 1.15);
-  float edgeVig = mix(1.0, 0.32, smoothstep(0.45, 1.45, length(dv)));
+  // Gentle far-desk walnut vignette so outer edges stay warmly visible around desk instruments.
+  vec2 dv = (wp - cMap) / (span * 1.18);
+  float edgeVig = mix(1.0, 0.48, smoothstep(0.48, 1.48, length(dv)));
   col *= edgeVig;
 
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -1735,76 +1808,71 @@ void main() {
   float paper = smoothstep(0.03, 0.94, uPaperBlend);
   float lamp = studyLampLight(wp, uWorldSize);
 
-  // Beveled outer slab sidewall (layered cotton-paper stack over dark carved walnut board rim).
+  // Beveled outer slab sidewall (layered cotton-paper stack over carved walnut & brass board rim).
   if (vFaceType > 0.5) {
     vec3 N = normalize(vNormalW);
     float ndl = max(0.0, dot(N, normalize(uSunDir))) * 0.65 + 0.35;
     float yNorm = clamp((vWorldPos.y + 0.58) / 0.60, 0.0, 1.0);
-    // Top ~30% is the thick parchment paper sheet stack; bottom ~70% is carved walnut/brass backing board.
     float stackLines = 0.92 + 0.08 * sin(vWorldPos.y * 120.0);
-    vec3 paperEdge = vec3(0.84, 0.78, 0.66) * stackLines;
-    vec3 woodLip = mix(vec3(0.14, 0.082, 0.044), vec3(0.26, 0.16, 0.09), nHi.r);
-    float brassTrim = smoothstep(0.64, 0.70, yNorm) * (1.0 - smoothstep(0.73, 0.78, yNorm));
+    vec3 paperEdge = vec3(0.86, 0.80, 0.68) * stackLines;
+    vec3 woodLip = mix(vec3(0.16, 0.095, 0.052), vec3(0.28, 0.17, 0.095), nHi.r);
+    float brassTrim = smoothstep(0.62, 0.69, yNorm) * (1.0 - smoothstep(0.73, 0.79, yNorm));
     vec3 baseCol = mix(woodLip, paperEdge, smoothstep(0.68, 0.76, yNorm));
-    baseCol = mix(baseCol, vec3(0.68, 0.52, 0.24), brassTrim * 0.85);
-    vec3 col = baseCol * ndl * lamp * mix(0.62, 1.0, yNorm);
+    baseCol = mix(baseCol, vec3(0.74, 0.57, 0.26), brassTrim * 0.90);
+    vec3 col = baseCol * ndl * lamp * mix(0.66, 1.0, yNorm);
     fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     return;
   }
 
-  // Top physical parchment margin with classic 19th-century cartographic degree-bar neatline.
+  // Top physical parchment margin with refined 19th-century sepia-and-brass cartographic neatline.
   vec2 outXY = max(vec2(0.0) - wp, wp - uWorldSize);
   float d = max(outXY.x, outXY.y);
   float fw = max(fwidth(d), 0.015);
   float pGrain = nLo.b * 0.46 + nHi.b * 0.34 + nMicro.b * 0.20;
   float pMottle = nLo.r * 0.60 + nHi.r * 0.40;
 
-  // Heavy cream cotton-rag parchment border, gently darkening toward the outer deckle edge.
-  vec3 parchment = vec3(0.908, 0.862, 0.762) * (0.92 + 0.10 * pGrain) * (0.95 + 0.07 * pMottle);
-  float outerAge = smoothstep(uMapMargin * 0.55, uMapMargin, d);
-  parchment = mix(parchment, vec3(0.755, 0.685, 0.562) * (0.94 + 0.08 * pGrain), outerAge * 0.55);
+  // Heavy antique vellum border, gently aged toward the outer deckle edge.
+  vec3 parchment = vec3(0.916, 0.870, 0.768) * (0.93 + 0.09 * pGrain) * (0.95 + 0.06 * pMottle);
+  float outerAge = smoothstep(uMapMargin * 0.52, uMapMargin, d);
+  parchment = mix(parchment, vec3(0.745, 0.672, 0.548) * (0.94 + 0.08 * pGrain), outerAge * 0.58);
 
-  // Subtle walnut-and-brass inlay warmth when zoomed into 3D relief diorama mode.
-  vec3 dioramaFrame = mix(vec3(0.28, 0.18, 0.10) * (0.90 + 0.14 * nHi.r), parchment * 0.86, 0.52);
-  vec3 col = mix(dioramaFrame, parchment, mix(0.45, 1.0, paper));
+  // Carved walnut-and-brass diorama border when zoomed into 3D relief mode (no jarring bright bar!)
+  vec3 dioramaFrame = mix(vec3(0.24, 0.15, 0.085) * (0.88 + 0.18 * nHi.r), vec3(0.36, 0.24, 0.14), 0.35);
+  vec3 col = mix(dioramaFrame, parchment, mix(0.18, 1.0, paper));
 
-  vec3 ink = vec3(0.21, 0.15, 0.10);
-  vec3 creamBar = vec3(0.945, 0.905, 0.812) * (0.95 + 0.07 * pGrain);
-  vec3 brassInk = vec3(0.64, 0.48, 0.22);
+  vec3 ink = mix(vec3(0.62, 0.48, 0.24), vec3(0.30, 0.22, 0.14), paper);
+  vec3 sepiaBar = mix(vec3(0.32, 0.21, 0.12), vec3(0.42, 0.32, 0.22), paper);
+  vec3 creamBar = mix(vec3(0.46, 0.34, 0.20), vec3(0.928, 0.884, 0.788) * (0.95 + 0.07 * pGrain), paper);
+  vec3 brassInk = vec3(0.70, 0.53, 0.24);
 
-  float barIn = uMapMargin * 0.10;
-  float barOut = uMapMargin * 0.40;
-  float outerHair = uMapMargin * 0.54;
+  float barIn = uMapMargin * 0.11;
+  float barOut = uMapMargin * 0.36;
+  float outerHair = uMapMargin * 0.52;
 
-  // Alternating degree-bar blocks along all four sides, and ornate rosette squares in the 4 corners.
   bool inCorner = (outXY.x > 0.001 && outXY.y > 0.001);
   if (d >= barIn && d <= barOut) {
     if (inCorner) {
-      // Corner medallion square with engraved diamond rosette.
       vec2 cLoc = (outXY - vec2((barIn + barOut) * 0.5)) / max(0.01, (barOut - barIn) * 0.5);
       float diam = abs(cLoc.x) + abs(cLoc.y);
-      col = mix(creamBar, ink, smoothstep(0.62, 0.54, diam) * 0.85);
-      col = mix(col, brassInk, smoothstep(0.32, 0.24, diam) * 0.9);
+      col = mix(creamBar, sepiaBar, smoothstep(0.66, 0.56, diam) * 0.85);
+      col = mix(col, brassInk, smoothstep(0.36, 0.26, diam) * 0.92);
     } else {
       float degStep = max(6.0, uWorldSize.x / 18.0);
       float coord = (outXY.y > outXY.x) ? wp.x : wp.y;
       float seg = floor(coord / degStep);
       float odd = mod(seg, 2.0);
-      vec3 barCol = mix(creamBar, ink, odd * 0.86);
-      // Fine degree tick subdivision halfway through cream blocks.
+      vec3 barCol = mix(creamBar, sepiaBar, odd * 0.84);
       float subTick = abs(fract(coord / degStep) - 0.5);
       float tickLine = 1.0 - smoothstep(0.015, 0.04, subTick);
-      barCol = mix(barCol, ink, tickLine * (1.0 - odd) * 0.35);
+      barCol = mix(barCol, ink, tickLine * (1.0 - odd) * 0.38);
       col = barCol;
     }
   }
 
-  // Crisp neatline rules (map boundary, degree bar inner/outer, outer ornamental hairline).
   float r0 = 1.0 - smoothstep(0.35, 1.35, abs(d) / fw);
   float r1 = 1.0 - smoothstep(0.35, 1.35, abs(d - barIn) / fw);
   float r2 = 1.0 - smoothstep(0.45, 1.55, abs(d - barOut) / fw);
   float r3 = 1.0 - smoothstep(0.35, 1.30, abs(d - outerHair) / fw);
-  // Corner square divider lines cleanly framing each corner box.
   float cLine = 0.0;
   if (d <= barOut && d >= 0.0) {
     float cxD = abs(outXY.x) / fw;
@@ -1813,11 +1881,10 @@ void main() {
     if (outXY.x >= barIn) cLine = max(cLine, 1.0 - smoothstep(0.35, 1.3, cyD));
   }
   col = mix(col, ink, clamp(max(max(r0 * 0.88, r1 * 0.78), max(r2 * 0.88, cLine * 0.78)), 0.0, 1.0));
-  col = mix(col, mix(brassInk, ink, 0.55), r3 * 0.62);
+  col = mix(col, brassInk, r3 * 0.72);
 
-  // Outer parchment sheet edge bevel & deckle shadow.
   float deckle = smoothstep(uMapMargin - 0.55, uMapMargin, d);
-  col = mix(col, vec3(0.42, 0.33, 0.22), deckle * 0.46);
+  col = mix(col, vec3(0.36, 0.27, 0.17), deckle * 0.50);
 
   // Continue subtle chart fold creases across the paper margin & apply study-lamp lighting.
   vec2 uvNorm = clamp(wp / uWorldSize, 0.0, 1.0);
