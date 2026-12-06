@@ -424,6 +424,24 @@ const { chromium } = require('playwright');
     await page.selectOption('#capital-kind', 'bonds');
     await page.selectOption('#capital-kind', 'all');
   }
+  // The Wars map mode: a war between two AI nations shows in the legend with both sides, and a side's name opens that nation.
+  const warIds = await page.evaluate(() => {
+    const g = App.game, alive = g.countries.filter(c => c.alive && c.id !== g.player);
+    for (const x of alive) for (const n of getNeighbors(g, x.id)) { const y = g.countries[n]; if (y && y.alive && y.id !== g.player && !atWarWith(g, x.id, y.id)) { declareWar(g, x.id, y.id); return [x.id, y.id]; } }
+    return null;
+  });
+  await page.click('#map-modes [data-mode="wars"]');
+  if (warIds) {
+    const lgText = await page.$eval('#map-legend', el => el.textContent);
+    if (!/since/.test(lgText) || !(await page.$(`#map-legend [data-act="select"][data-id="${warIds[0]}"]`))) errors.push('Wars map mode should list the war and its sides: ' + lgText.slice(0, 200));
+    else {
+      await page.click(`#map-legend [data-act="select"][data-id="${warIds[0]}"]`);
+      const sel = await page.evaluate(() => UI.selected);
+      if (sel !== warIds[0]) errors.push('Clicking a side in the Wars legend should open that nation, got ' + sel);
+    }
+    const colors = await page.evaluate(ids => ids.map(id => App.renderer.countryColor(App.game, App.game.countries[id], 'wars', App.game.player).join(',')), warIds);
+    if (colors[0] === colors[1] || colors[0] === WAR_NEUTRAL.join(',')) errors.push('The two sides of a war should have their own colours: ' + colors.join(' | '));
+  }
   await page.click('#map-modes [data-mode="stability"]');
   if (!(await page.$('#map-legend .lg-grad'))) errors.push('Stability map mode should show an interactive gradient legend');
   await page.click('#map-modes [data-mode="political"]');
