@@ -3746,6 +3746,50 @@ test('empire actions cost no political capital: real costs and a wait per subjec
   assert(r.pc === 0, 'no political capital was spent');
 });
 
+test('federal, separatist and bloc actions cost no political capital: real costs and waits', () => {
+  const r = run(`(() => {
+    const g = createGame('fed-nopc', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    const tables = { designation: DESIGNATIONS, separatism: SEPARATISM_ACTIONS, federal: FEDERAL_ACTIONS, bloc: BLOC_ACTIONS };
+    const anyPc = [];
+    for (const k in tables) for (const a of actionEntries(tables[k])) if (a.pc) anyPc.push(k + ':' + a.id);
+    c.pc = 0; c.treasury = c.gdp;
+    const provs = provincesOf(g, 0);
+    const p0 = provs[0], p1 = provs[1];
+    const tr0 = c.treasury;
+    const s1 = setDesignation(g, p0.id, 'sez');
+    const sezPaid = tr0 - c.treasury;
+    setDesignation(g, p0.id, null);
+    const s2 = setDesignation(g, p0.id, 'sez');
+    const s3 = setDesignation(g, p1.id, 'sez');
+    // A separatist movement in one of our provinces.
+    const key = 'test';
+    c.separatists = c.separatists || {};
+    c.separatists[key] = { support: 40, radicalism: 50 };
+    const region = { key, provs: [p1], core: null };
+    const sup1 = performAction(g, c, SEPARATISM_ACTIONS, 'suppress', region, { scope: 'separatism' });
+    const sup2 = performAction(g, c, SEPARATISM_ACTIONS, 'suppress', region, { scope: 'separatism' });
+    // Federalizing and centralizing share one wait.
+    c.provinceCount = Math.max(c.provinceCount, 6);
+    const f1 = federalAction(g, 'federalize');
+    const f2 = federalAction(g, 'centralize');
+    // Blocs: expelling waits per bloc.
+    const b = { id: 9001, type: 'freeTrade', name: 'Test Zone', leader: 0, members: [0, 1, 2, 3], founded: g.month };
+    g.blocs = g.blocs || []; g.blocs.push(b);
+    const e1 = playerExpel(g, b.id, 1);
+    const e2 = playerExpel(g, b.id, 2);
+    return { anyPc, pc: c.pc, s1: s1.ok, sezPaid, s2: s2.ok, s2msg: s2.msg, s3: s3.ok, sup1: sup1.ok, sup2: sup2.ok, f1: f1.ok, f2: f2.ok, f2msg: f2.msg, e1: e1.ok, e2: e2.ok, e2msg: e2.msg };
+  })()`);
+  assert(r.anyPc.length === 0, 'no federal, separatist or bloc action costs political capital: ' + r.anyPc.join(', '));
+  assert(r.s1 && r.sezPaid > 0, 'a special economic zone costs real money: ' + JSON.stringify(r));
+  assert(!r.s2 && /Available in/.test(r.s2msg) && r.s3, 'the same province waits before it is made a zone again, another province does not: ' + JSON.stringify(r));
+  assert(r.sup1 && !r.sup2, 'suppressing a region waits: ' + JSON.stringify(r));
+  assert(r.f1 && !r.f2 && /Available in/.test(r.f2msg), 'centralizing right after federalizing must wait: ' + JSON.stringify(r));
+  assert(r.e1 && !r.e2 && /Available in/.test(r.e2msg), 'expelling waits per bloc: ' + JSON.stringify(r));
+  assert(r.pc === 0, 'no political capital was spent');
+});
+
 test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {
   const r = run(`(() => {
     const g = createGame('act-sys-1', { size: 'small', countries: 8 }); setPlayer(g, 0);
