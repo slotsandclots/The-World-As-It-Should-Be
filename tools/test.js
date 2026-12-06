@@ -4381,12 +4381,26 @@ test('new government types and regime mechanics: presets, legitimacy, franchise,
     const cpRes = performRegimeAction(g, 'coupProof');
     const strAfter = strength(c);
 
-    // 6. Save/load preserves new regime fields cleanly
+    // 6. Save/load preserves new regime fields cleanly; changing regime clears timed regime flags
     const saved = serializeGame(g);
     const loaded = deserializeGame(saved);
     const savedCoupProof = loaded.countries[0].coupProofMonths;
 
-    return { missingPresets, maxTauDiff, techGood, techBad, techHeirOk, oligEcon, councilEcon, fypOk: fypRes.ok, heavyWeight, farmWeight, fypMet, cpOk: cpRes.ok, strBefore, strAfter, savedCoupProof };
+    // 7. No government retains retired pcGain; non-communist planned economy gets FYP summary & legitimacy; regime change clears autarky/charter flags
+    const pcGains = GOV_ORDER.filter(k => GOVS[k].pcGain != null);
+    changeGovernment(g, c, 'fascist', 'reform', { keepLeader: true });
+    c.flags.autarkyUntil = g.month + 36;
+    changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
+    const flagsCleared = !(c.flags.autarkyUntil > g.month) && c.coupProofMonths === 0;
+    c.laws.economy = 'planned';
+    startFiveYearPlan(g, c, 'heavy');
+    const plannedSumBar = !!(regimeStatusSummary(g, c).bar);
+    c.fyp.target = 1;
+    g.month = c.fyp.end;
+    tickRegimes(g, c);
+    const plannedFypLeg = regimeLegitimacyParts(g, c).parts.some(([lbl]) => /Five-Year Plan/.test(lbl));
+
+    return { missingPresets, maxTauDiff, techGood, techBad, techHeirOk, oligEcon, councilEcon, fypOk: fypRes.ok, heavyWeight, farmWeight, fypMet, cpOk: cpRes.ok, strBefore, strAfter, savedCoupProof, pcGains, flagsCleared, plannedSumBar, plannedFypLeg };
   })()`);
   assert(r.missingPresets.length === 0, 'every government must have LAW_PRESETS and regimeStatusSummary: ' + r.missingPresets.join(', '));
   assert(r.maxTauDiff < 1e-9, 'opennessParts must match E.tau across all 11 governments: diff=' + r.maxTauDiff);
@@ -4395,6 +4409,9 @@ test('new government types and regime mechanics: presets, legitimacy, franchise,
   assert(r.oligEcon > r.councilEcon + 0.15, 'oligarchy wealth franchise must tilt electorate right vs councilRepublic workplace franchise: ' + JSON.stringify(r));
   assert(r.fypOk && r.heavyWeight > r.farmWeight && r.fypMet, 'Five-Year Plan must steer state investment and award fulfillment: ' + JSON.stringify(r));
   assert(r.cpOk && r.strAfter < r.strBefore && r.savedCoupProof === 24, 'junta coup-proofing must trade strength for officer loyalty and serialize cleanly: ' + JSON.stringify(r));
+  assert(r.pcGains.length === 0, 'no government should define retired pcGain: ' + r.pcGains.join(', '));
+  assert(r.flagsCleared, 'changeGovernment must clear autarkyUntil and coupProofMonths');
+  assert(r.plannedSumBar && r.plannedFypLeg, 'non-communist planned economies must show FYP progress and receive FYP legitimacy: ' + JSON.stringify(r));
 });
 
 let failed = 0;

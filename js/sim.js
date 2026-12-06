@@ -618,6 +618,7 @@ function changeGovernment(game, c, newGov, how, opts) {
   c.fypResult = null;
   c.juntaPromise = newGov === 'junta' ? 72 : null;
   c.coupProofMonths = 0;
+  if (c.flags) { c.flags.autarkyUntil = 0; c.flags.charterUntil = 0; }
   initCharacters(game, c, { cabinet: !!opts.keepLeader, generals: true, dissidents: g.party === 'single' && GOVS[old].party === 'single' });
   if (typeof ideaShock === 'function') ideaShock(game, c, newGov);
   c.emergency = false;

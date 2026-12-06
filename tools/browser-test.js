@@ -11,8 +11,14 @@ const { chromium } = require('playwright');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message + '\n' + e.stack));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  let yearPaper = null;
+  const checkYearPaper = async () => {
+    if (yearPaper) return;
+    yearPaper = await page.evaluate(() => { const m = document.querySelector('.backdrop .modal.paper'); return m ? m.textContent.slice(0, 200) : null; });
+  };
   const drain = async () => {
     for (let k = 0; k < 10; k++) {
+      await checkYearPaper();
       const b = await page.$('.backdrop:last-child .modal-foot button:not([disabled])');
       if (!b) return;
       await b.click();
@@ -25,11 +31,10 @@ const { chromium } = require('playwright');
   await page.click('text=Generate world');
   await page.click('#tab-body tr.click >> nth=0');
   await page.click('[data-act=lead]');
-  let yearPaper = null;
   for (let i = 0; i < 24; i++) {
     await drain(); await page.click('#btn-next');
     // The newspaper's year in review opens on the first of January.
-    if (!yearPaper) yearPaper = await page.evaluate(() => { const m = document.querySelector('.backdrop .modal.paper'); return m ? m.textContent.slice(0, 200) : null; });
+    await checkYearPaper();
   }
   await drain();
   if (!yearPaper || !/The year in review/.test(yearPaper)) errors.push('The year in review did not open in January: ' + yearPaper);

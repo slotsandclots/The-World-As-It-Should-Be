@@ -360,10 +360,11 @@ function tickCharacters(game, c) {
       const ch = c.cabinet[post];
       if (ch && ch.loyalty < 35) { c.cabinet[post] = null; if (typeof onDismissed === 'function') onDismissed(game, c, ch); aiAppoint(game, c, post); }
     }
-    // Disloyal generals strike.
+    // Disloyal generals strike; coup-proofing internal checks cut both plot chance and odds of success.
     const plotter = (c.generals || []).find(g => g.loyalty < 22 && g.ambition > 45);
-    if (plotter && c.monthsInRegime > 6 && rng.chance(0.012 + Math.max(0, 40 - c.stability) * 0.001)) {
-      const odds = clamp(0.25 + (plotter.skills.mil - 5) * 0.05 + (50 - c.factions.military) / 100, 0.1, 0.85);
+    const cpMul = c.coupProofMonths > 0 ? 0.45 : 1;
+    if (plotter && c.monthsInRegime > 6 && rng.chance((0.012 + Math.max(0, 40 - c.stability) * 0.001) * cpMul)) {
+      const odds = clamp((0.25 + (plotter.skills.mil - 5) * 0.05 + (50 - c.factions.military) / 100) * (c.coupProofMonths > 0 ? 0.7 : 1), 0.1, 0.85);
       if (rng.chance(odds)) generalCoup(game, c, plotter);
       else { c.generals = c.generals.filter(g => g !== plotter); logNews(game, `A coup attempt by General ${plotter.name} in ${c.name} is crushed.`, 'gov', [c.id]); }
     }
