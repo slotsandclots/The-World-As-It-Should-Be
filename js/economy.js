@@ -596,7 +596,9 @@ function tickAccounts(game, warmup) {
       for (const g in def.in) pva -= def.in[g] * PC[g];
       pvaMap[bt] = pva;
     }
-    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model: econModelOf(c), sFall: smooth(wageFall(c)) };
+    const model = econModelOf(c);
+    if (!model.canSubsidize && E.subsidies && Object.keys(E.subsidies).length) E.subsidies = {};
+    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)) };
   }
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ, P = E.pprod, PC = E.prices, effF = effFs[p.owner];
@@ -1260,7 +1262,7 @@ function ownershipSummary(game, c) {
   const nonState = Math.max(0, total - state);
   const coop = m.id === 'cooperative' ? nonState : 0;
   const priv = m.id === 'cooperative' ? 0 : nonState;
-  const activeSubs = Object.keys((c.econ && c.econ.subsidies) || {}).filter(k => c.econ.subsidies[k]);
+  const activeSubs = m.canSubsidize ? Object.keys((c.econ && c.econ.subsidies) || {}).filter(k => c.econ.subsidies[k]) : [];
   const activeBans = Object.keys((c.econ && c.econ.exportBans) || {}).filter(k => c.econ.exportBans[k]);
   return {
     model: m, total, state, priv, coop,
@@ -1314,9 +1316,11 @@ function privatizeSector(game, c, buildingType) {
   }
   if (!targetB) return { ok: false, msg: `No state-owned ${BUILDINGS[buildingType].name} levels to privatize.` };
   const E = c.econ, rawVal = constructionCost(c, buildingType, false) * 0.65;
-  const paidRaw = Math.min(Math.max(0, E.investPool || 0), rawVal);
-  const revNom = Math.max(rawVal * 0.4, paidRaw) / 1e6 * (E.pl || 1);
-  E.investPool = Math.max(0, (E.investPool || 0) - paidRaw);
+  const avail = Math.max(0, E.investPool || 0);
+  if (avail < rawVal * 0.25) return { ok: false, msg: 'Private capital lacks the funds to buy this enterprise.' };
+  const paidRaw = Math.min(avail, rawVal);
+  const revNom = paidRaw / 1e6 * (E.pl || 1);
+  E.investPool = Math.max(0, avail - paidRaw);
   c.treasury += revNom;
   if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
   targetB.stateLvl = Math.max(0, (targetB.stateLvl || 0) - 1);

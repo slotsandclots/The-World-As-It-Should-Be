@@ -9,7 +9,6 @@
 //   scope:      namespace for cooldown keys and ACTION_REGISTRY (e.g. 'dom', 'diplo', 'empire')
 //   name:       label string (or (game, c, target) => string)
 //   desc:       description / tooltip (or (game, c, target) => string)
-//   pc:         optional political capital cost (number or (c, target) => number; retired step by step)
 //   money:      optional treasury cost as a share of nominal GDP (number or (c, target) => number)
 //   wait:       optional cooldown in months (number or (game, c, target) => number)
 //   targetKey:  optional (target, game, c) => string|number for per-target cooldowns
@@ -60,11 +59,6 @@ function actionText(v, game, c, target) {
   return typeof v === 'function' ? v(game, c, target) : (v || '');
 }
 
-function actionPcCost(c, a, target) {
-  if (!a || !a.pc) return 0;
-  return typeof a.pc === 'function' ? (a.pc(c, target) || 0) : a.pc;
-}
-
 function actionMoneyShare(c, a, target) {
   if (!a || !a.money) return 0;
   return typeof a.money === 'function' ? (a.money(c, target) || 0) : a.money;
@@ -76,16 +70,12 @@ function actionMoneyCost(c, a, target) {
 }
 
 function costOk(c, a, target) {
-  const pc = actionPcCost(c, a, target);
-  if (pc && c.pc < pc) return `Needs ${pc} political capital.`;
   const money = actionMoneyCost(c, a, target);
   if (money && c.treasury - money < -(c.gdpNom || c.gdp)) return 'The treasury cannot borrow any more.';
   return null;
 }
 
 function payCost(c, a, target) {
-  const pc = actionPcCost(c, a, target);
-  if (pc) c.pc -= pc;
   const money = actionMoneyCost(c, a, target);
   if (money) c.treasury -= money;
 }

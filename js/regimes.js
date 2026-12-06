@@ -172,10 +172,6 @@ function regimeLegitimacyParts(game, c) {
     parts.push(['Officer corps cohesion', clamp((avgOff - 55) * 0.22, -12, 10)]);
     const due = c.juntaPromise == null ? 72 : c.juntaPromise;
     if (c.monthsInRegime > due) parts.push(['Overdue return to civilian rule', -Math.min(14, (c.monthsInRegime - due) * 0.15)]);
-  } else if (c.gov === 'communist') {
-    if (c.fypResult && game.month < c.fypResult.until) {
-      parts.push([c.fypResult.met ? 'Five-Year Plan fulfilled' : 'Five-Year Plan missed', c.fypResult.met ? 8 : -8]);
-    }
   } else if (c.gov === 'oligarchy') {
     const comm = clamp(((E.conf || 1) - 1) * 14 + Math.min(8, (c.trade ? c.trade.length : 0) * 1.5), -10, 10);
     parts.push(['Commercial confidence & trade', comm]);
@@ -185,6 +181,9 @@ function regimeLegitimacyParts(game, c) {
   } else if (c.gov === 'councilRepublic') {
     const lowSol = (E.strataSol && E.strataSol.lower) || 40;
     parts.push(['Workers\' living standards', clamp((lowSol - 38) * 0.35, -10, 10)]);
+  }
+  if (c.fypResult && game.month < c.fypResult.until) {
+    parts.push([c.fypResult.met ? 'Five-Year Plan fulfilled' : 'Five-Year Plan missed', c.fypResult.met ? 8 : -8]);
   }
 
   let total = 0;
@@ -197,9 +196,22 @@ function regimeStatusSummary(game, c) {
   const E = c.econ || {};
   const leg = regimeLegitimacyParts(game, c);
   const fw = franchiseWeights(c);
+  const attachPlan = res => {
+    const fyp = c.fyp && game.month < c.fyp.end ? c.fyp : null;
+    if (fyp && c.gov !== 'communist') {
+      const def = FIVE_YEAR_PLANS[fyp.key];
+      const now = planOutputNow(game, c, fyp.key);
+      const ratio = clamp(now / Math.max(1, fyp.target), 0, 1.25);
+      res.metrics = (res.metrics || []).concat([
+        { label: `Active plan (${def.name})`, val: `${Math.round(ratio * 100)}% · ${Math.max(0, fyp.end - game.month)} mo`, cls: ratio >= 1 ? 'good' : ratio >= 0.85 ? 'warn' : 'bad' },
+      ]);
+      if (!res.bar) res.bar = { label: `${def.name} vs. target`, pct: Math.min(100, ratio * 100), color: ratio >= 1 ? 'var(--good)' : 'var(--gold)' };
+    }
+    return res;
+  };
   if (c.gov === 'technocracy') {
     const inf = typeof inflationYoY === 'function' ? inflationYoY(c) : 0;
-    return {
+    return attachPlan({
       title: 'Performance Mandate & Meritocracy',
       desc: 'Legitimacy comes from measurable results — growth, price stability and living standards — rather than ballots. Cabinet succession elevates the highest-skill specialist.',
       metrics: [
@@ -207,10 +219,10 @@ function regimeStatusSummary(game, c) {
         { label: 'Annual real growth', val: `${(yearlyOf(c.growthAvg || 0) * 100).toFixed(1)}%`, cls: yearlyOf(c.growthAvg || 0) * 100 >= 1 ? 'good' : 'bad' },
         { label: 'Annual inflation', val: `${(inf * 100).toFixed(1)}%`, cls: Math.abs(inf) < 0.05 ? 'good' : 'warn' },
       ],
-    };
+    });
   }
   if (c.gov === 'oligarchy') {
-    return {
+    return attachPlan({
       title: 'Commercial Franchise',
       desc: 'Property requirements give capitalists and landowners decisive weight in elections while keeping trade ports open (+5% trade openness).',
       metrics: [
@@ -218,10 +230,10 @@ function regimeStatusSummary(game, c) {
         { label: 'Commercial legitimacy', val: `${leg.total >= 0 ? '+' : ''}${leg.total.toFixed(1)}`, cls: leg.total >= 0 ? 'good' : 'bad' },
         { label: 'Trade agreements', val: String((c.trade || []).length), cls: '' },
       ],
-    };
+    });
   }
   if (c.gov === 'councilRepublic') {
-    return {
+    return attachPlan({
       title: 'Federated Workplace Councils',
       desc: 'Delegates are elected every three years under workplace suffrage where workers and laborers vote with full weight alongside clerks.',
       metrics: [
@@ -229,10 +241,10 @@ function regimeStatusSummary(game, c) {
         { label: 'Lower-strata SOL', val: ((E.strataSol && E.strataSol.lower) || 0).toFixed(0), cls: ((E.strataSol && E.strataSol.lower) || 0) >= 38 ? 'good' : 'bad' },
         { label: 'Council legitimacy', val: `${leg.total >= 0 ? '+' : ''}${leg.total.toFixed(1)}`, cls: leg.total >= 0 ? 'good' : 'bad' },
       ],
-    };
+    });
   }
   if (c.gov === 'corporateState') {
-    return {
+    return attachPlan({
       title: 'Syndicate Directorate',
       desc: 'Industrial cartels reinvest 70% of capitalist savings into private capital formation and settle leadership in the boardroom without palace coups.',
       metrics: [
@@ -240,7 +252,7 @@ function regimeStatusSummary(game, c) {
         { label: 'Business confidence', val: `${Math.round((E.conf || 1) * 100)}%`, cls: (E.conf || 1) >= 0.9 ? 'good' : 'bad' },
         { label: 'Syndicate legitimacy', val: `${leg.total >= 0 ? '+' : ''}${leg.total.toFixed(1)}`, cls: leg.total >= 0 ? 'good' : 'bad' },
       ],
-    };
+    });
   }
   if (c.gov === 'communist') {
     const fyp = c.fyp && game.month < c.fyp.end ? c.fyp : null;
@@ -271,65 +283,65 @@ function regimeStatusSummary(game, c) {
     const avgOff = gens.length ? gens.reduce((s, g) => s + (g.loyalty || 50), 0) / gens.length : 50;
     const due = c.juntaPromise == null ? 72 : c.juntaPromise;
     const left = due - c.monthsInRegime;
-    return {
+    return attachPlan({
       title: 'Supreme Officer Council',
       desc: 'The junta relies on officer cohesion. Rotate the presidency to keep generals loyal, or coup-proof command at the cost of battlefield skill.',
       metrics: [
         { label: 'Avg. officer loyalty', val: `${Math.round(avgOff)}`, cls: avgOff >= 55 ? 'good' : 'bad' },
         { label: 'Civilian rule promise', val: left > 0 ? `${left} mo remaining` : `Overdue (${-left} mo)`, cls: left > 0 ? '' : 'bad' },
-        ...(c.flags && c.flags.coupProofUntil > game.month ? [{ label: 'Coup-proofing active', val: `${c.flags.coupProofUntil - game.month} mo (−8% army)`, cls: 'warn' }] : []),
+        ...(c.coupProofMonths > 0 ? [{ label: 'Coup-proofing active', val: `${Math.ceil(c.coupProofMonths)} mo (−8% army)`, cls: 'warn' }] : []),
       ],
-    };
+    });
   }
   if (c.gov === 'constMonarchy') {
     const pop = c.crownPop == null ? 60 : c.crownPop;
-    return {
+    return attachPlan({
       title: 'Crown Reserve Powers',
       desc: 'The monarch\'s standing lends constitutional legitimacy and allows the Crown to dissolve a deadlocked parliament.',
       metrics: [
         { label: 'Crown popularity', val: `${Math.round(pop)}`, cls: pop >= 55 ? 'good' : 'warn' },
         { label: 'Legitimacy contribution', val: `${leg.total >= 0 ? '+' : ''}${leg.total.toFixed(1)}`, cls: leg.total >= 0 ? 'good' : 'bad' },
       ],
-    };
+    });
   }
   if (c.gov === 'theocracy') {
-    return {
+    return attachPlan({
       title: 'Clerical Council & Sacred Law',
       desc: 'Sacred legitimacy is sustained by a devoted clergy and eroded as literacy spreads secular ideas. The Council of the Faithful chooses each successor.',
       metrics: [
         { label: 'National literacy', val: `${Math.round((E.literacy || 0) * 100)}%`, cls: (E.literacy || 0) > 0.55 ? 'warn' : '' },
         { label: 'Faith legitimacy net', val: `${leg.total >= 0 ? '+' : ''}${leg.total.toFixed(1)}`, cls: leg.total >= 0 ? 'good' : 'bad' },
       ],
-    };
+    });
   }
   if (c.gov === 'fascist') {
-    return {
+    return attachPlan({
       title: 'Leader Cult & Autarky',
       desc: 'The regime draws legitimacy from charisma, military renown and victories; defeat shatters the myth. Autarky drives redirect state construction into raw materials.',
       metrics: [
         { label: 'Leader cult effect', val: `${leg.total >= 0 ? '+' : ''}${leg.total.toFixed(1)}`, cls: leg.total >= 0 ? 'good' : 'bad' },
         ...(c.flags && c.flags.autarkyUntil > game.month ? [{ label: 'Autarky drive', val: `${c.flags.autarkyUntil - game.month} mo left`, cls: 'warn' }] : []),
       ],
-    };
+    });
   }
   if (c.gov === 'absMonarchy') {
-    return {
+    return attachPlan({
       title: 'The Royal Court & Succession',
       desc: 'Hereditary rule rests on the loyalty of clergy, officers and landowners. Summoning the Noble Diet shores up traditional fealty.',
       metrics: [
         { label: 'Dynasty', val: c.dynasty || (c.leader && c.leader.last) || 'Royal House', cls: '' },
         { label: 'Heir', val: c.heir ? `${c.heir.name} (${c.heir.age})` : 'None', cls: c.heir ? 'good' : 'bad' },
       ],
-    };
+    });
   }
-  return {
+  return attachPlan({
     title: 'Parliamentary Institutions',
     desc: 'Free elections renew the government\'s mandate. Bipartisan commissions can break legislative deadlock on contentious reforms.',
     metrics: [
       { label: 'Electorate rule', val: fw.label, cls: '' },
       { label: 'Mandate', val: typeof mandateOf === 'function' ? `${Math.round(mandateOf(game, c) * 100)}%` : '0%', cls: '' },
     ],
-  };
+  });
 }
 
 // ------------------------------------------------------------------ regime actions
@@ -378,7 +390,7 @@ const REGIME_ACTIONS = registerActionTable('regime', {
       const pick = c.generals.slice().sort((a, b) => (b.loyalty + b.skills.mil * 3) - (a.loyalty + a.skills.mil * 3))[0];
       const old = c.leader;
       c.generals = c.generals.filter(g => g !== pick);
-      old.role = 'general'; old.loyalty = clamp(old.loyalty + 5, 45, 95);
+      old.role = 'general'; old.loyalty = clamp((old.loyalty == null ? 65 : old.loyalty) + 5, 45, 95);
       c.generals.push(old);
       pick.role = 'leader'; pick.since = game.month;
       c.leader = pick;
@@ -401,7 +413,6 @@ const REGIME_ACTIONS = registerActionTable('regime', {
       loyalist.loyalty = clamp(loyalist.loyalty + 25, 65, 98);
       loyalist.skills.mil = clamp(loyalist.skills.mil - 2, 1, 10);
       c.generals.push(loyalist);
-      c.flags.coupProofUntil = game.month + 24;
       c.coupProofMonths = 24;
       adjust(c, { stability: 4, military: -3 });
       return `General ${worst.name} is sidelined; loyalist General ${loyalist.name} takes command. Army effectiveness −8% for two years.`;
@@ -475,6 +486,7 @@ const REGIME_ACTIONS = registerActionTable('regime', {
       return null;
     },
     run(game, c) {
+      c.flags = c.flags || {};
       c.flags.autarkyUntil = game.month + 36;
       adjust(c, { military: 5, legitimacy: 4, business: -3 });
       return 'The state launches an autarky drive to secure domestic ore, fuel and grain.';
@@ -487,6 +499,7 @@ const REGIME_ACTIONS = registerActionTable('regime', {
     desc: 'Sponsor port bourses and merchant clearing houses (0.1% of GDP). Raises business confidence (+12%), trade openness (+4% for 3 years) and business loyalty (+6); workers −4.',
     check: (game, c) => (c.gov !== 'oligarchy' ? 'hidden' : null),
     run(game, c) {
+      c.flags = c.flags || {};
       c.flags.charterUntil = game.month + 36;
       if (c.econ && c.econ.conf != null) c.econ.conf = clamp(c.econ.conf + 0.12, 0.3, 1.8);
       adjust(c, { business: 6, workers: -4 });

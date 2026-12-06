@@ -411,7 +411,7 @@ EVENTS.push(
       { label: 'Propose leaving gold for a central bank', fx: { business: -3, workers: 3 },
         cond: (game, c) => !c.reform,
         run: (game, c) => { const r = proposeLaw(game, c, 'monetary', 'centralBank'); return r.ok ? 'A bill to establish a managed central bank goes before lawmakers.' : r.msg; } },
-      { label: 'Arrange an emergency bullion swap with a trading partner', fx: { pc: -5 },
+      { label: 'Arrange an emergency bullion swap with a trading partner', fx: { money: -0.001 },
         cond: (game, c) => (c.trade || []).length > 0 || getNeighbors(game, c.id).length > 0,
         run: (game, c) => {
           const pid = (c.trade && c.trade[0]) != null ? c.trade[0] : getNeighbors(game, c.id)[0];
@@ -723,7 +723,7 @@ EVENTS.push(
           evMoveShift(c, 'liberal', 1, 8);
           return 'The ambassador sends warm thanks; our own newspapers hang their heads.';
         } },
-      { label: 'Quietly arrange passage for them to a distant port', fx: { pc: -5 },
+      { label: 'Quietly arrange passage for them to a distant port', fx: {},
         run: (game, c, ctx) => {
           if (ctx.other != null && game.countries[ctx.other]) addRel(game, c.id, ctx.other, -4);
           return 'The crisis passes with only muted grumbling from either side.';
@@ -755,7 +755,7 @@ EVENTS.push(
         run: (game, c) => { evBumpPolicy(c, 'infrastructure', 0.6); const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.08; return 'Bridges and branch lines win the backbenchers back.'; } },
       { label: 'Whip them into line and threaten deselection', fx: { legitimacy: -3 },
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) - 0.1; return 'The rebellion collapses, leaving sore feelings in the parliamentary party.'; } },
-      { label: 'Promise their spokesmen greater sway in the cabinet', fx: { pc: -8 },
+      { label: 'Promise their spokesmen greater sway in the cabinet', fx: {},
         run: (game, c) => { for (const k of POST_KEYS) if (c.cabinet[k]) c.cabinet[k].favor = (c.cabinet[k].favor || 0) + 8; return 'Cabinet cohesion rises after a late-night caucus compromise.'; } },
     ],
   },
@@ -781,7 +781,7 @@ EVENTS.push(
         run: (game, c) => { evBumpPolicy(c, 'education', 0.5); evMoveShift(c, 'liberal', 0, -8); return 'A thaw opens in the universities; the Old Guard fumes.'; } },
       { label: 'Back the hardliners: tighten security and heavy quotas', fx: { military: 6, intelligentsia: -8, freedom: -4 },
         run: (game, c) => { evBumpPolicy(c, 'police', 0.6); evMoveShift(c, 'liberal', 1, 10); return 'Ideological orthodoxy holds, backed by expanded state security.'; } },
-      { label: 'Broker a unity platform inside the Politburo', fx: { pc: -8, legitimacy: 3 },
+      { label: 'Broker a unity platform inside the Politburo', fx: { legitimacy: 3 },
         run: (game, c) => { for (const k of POST_KEYS) if (c.cabinet[k]) c.cabinet[k].favor = (c.cabinet[k].favor || 0) + 10; return 'Both factions sign the compromise communique.'; } },
     ],
   },

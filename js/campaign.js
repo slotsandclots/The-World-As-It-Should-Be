@@ -77,7 +77,6 @@ function startCampaign() {
   v.treasury = v.gdp * 0.03;
   v.stability = 52; v.approval = 54; v.legitimacy = 58;
   v.nextElection = 40;
-  v.pc = 40;
   cs.nations.velmora = v.id;
 
   // Drevany: a junta next door with designs on Velmoran land.
@@ -120,7 +119,7 @@ const CAMPAIGN_STEPS = [
     chapter: 'I. A Republic Without Republicans', title: 'The Morning After',
     brief: [
       ['mara', 'Good morning, Mr. President. Three weeks ago Velmora had a king. Today it has a constitution, a parliament nobody trusts yet, and you.'],
-      ['mara', 'Up top you can see what matters: the date, the treasury, your political capital (★ PC) for getting things done, the public\'s approval, and stability. If stability falls below 30, people start looking for someone else to run the country.'],
+      ['mara', 'Up top you can see what matters: the date, the treasury, your mandate (★) to govern, the public\'s approval, and stability. If stability falls below 30, people start looking for someone else to run the country.'],
       ['mara', 'First, let\'s see who our neighbors are. Click any nation bordering ours on the map.'],
     ],
     objective: 'Click a nation that borders Velmora on the map.',
@@ -206,7 +205,7 @@ const CAMPAIGN_STEPS = [
       ['mara', 'Open the Politics tab. You\'ll see the parties and their polling. Parties closest to public opinion poll best, and approval helps the governing party. Launch an Election Campaign from the domestic actions.'],
     ],
     objective: 'Launch an Election Campaign (Politics tab → Domestic actions).',
-    hint: 'Politics tab → scroll to Domestic actions → "Election Campaign". It costs political capital and money.',
+    hint: 'Politics tab → scroll to Domestic actions → "Election Campaign". It costs money, and can be run again after six months.',
     highlight: { tab: 'politics', sel: '[data-act="dom"][data-id="campaign"]' },
     check: (game, c, ui, cs) => !!cs.actions['dom:campaign'],
   },

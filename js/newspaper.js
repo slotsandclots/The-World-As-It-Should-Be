@@ -101,6 +101,22 @@ function frontPage(game, readerId, month, visible) {
   };
 }
 
+// The soldiers who fell in the months from..to, in running and past wars (read-only; the monthly tolls of
+// warfare.js are running totals by side). With a nation, the dead of its side in the wars it fought.
+function warDeadBetween(game, from, to, id) {
+  let dead = 0;
+  for (const w of (game.wars || []).concat(game.pastWars || [])) {
+    const mine = id == null ? null : w.a.includes(id) ? 1 : w.b.includes(id) ? 2 : 0;
+    if (mine === 0) continue;
+    let end = null, start = null;
+    for (const r of (w.toll || [])) { if (r[0] <= to) end = r; if (r[0] < from) start = r; }
+    if (!end) continue;
+    const at = (r, k) => (r ? r[k] : 0);
+    dead += mine ? at(end, mine) - at(start, mine) : at(end, 1) - at(start, 1) + at(end, 2) - at(start, 2);
+  }
+  return Math.max(0, dead);
+}
+
 // The year's edition, on the first of January: the year just ended (its twelve
 // months, ending with the month before `month`), its biggest stories at home and
 // abroad, and how the reader's nation fared over it. Read-only, like the monthly page.
@@ -130,7 +146,11 @@ function yearEdition(game, readerId, month) {
     ['Governments overthrown', count(/revolution|coup|overthrown|seize[sd]? power/i)],
     ['Banking and debt crises', count(/banking crisis|bank run|defaults/i)],
     ['Wars still going', (game.wars || []).length],
+    ['Soldiers killed in war', fmtPop(warDeadBetween(game, from, to))],
   ];
+  // Our own war dead, when we fought (the side's dead: after the peace each nation's share is not kept).
+  const ourDead = reader ? warDeadBetween(game, from, to, readerId) : 0;
+  if (ourDead >= 1) world.push([`${reader.adj || reader.name} side's war dead`, fmtPop(ourDead)]);
   return {
     month, from, to,
     title: reader && typeof capitalName === 'function' ? `The ${capitalName(game, reader)} Herald` : 'The World Herald',

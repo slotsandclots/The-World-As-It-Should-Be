@@ -11,23 +11,23 @@
 const LAW_CATS = {
   head: {
     name: 'Head of state', opts: {
-      elected: { name: 'Elected president', desc: 'The head of state answers to voters.', fx: { legitimacy: 6, intelligentsia: 6, military: -4, pc: -0.15 }, pos: [0, -0.5] },
+      elected: { name: 'Elected president', desc: 'The head of state answers to voters.', fx: { legitimacy: 6, intelligentsia: 6, military: -4 }, pos: [0, -0.5] },
       monarch: { name: 'Constitutional crown', desc: 'A monarch reigns; ministers govern.', fx: { legitimacy: 8, clergy: 5, stability: 2 }, pos: [0.2, 0] },
-      autocrat: { name: 'Sole ruler', desc: 'All power rests with one person or one council.', fx: { pc: 0.3, legitimacy: -6, intelligentsia: -6 }, pos: [0, 0.8] },
+      autocrat: { name: 'Sole ruler', desc: 'All power rests with one person or one council.', fx: { legitimacy: -6, intelligentsia: -6 }, pos: [0, 0.8] },
     },
   },
   suffrage: {
     name: 'Suffrage', opts: {
       universal: { name: 'Universal suffrage', desc: 'Every adult votes.', fx: { legitimacy: 6, workers: 6, approval: 2, business: -2 }, pos: [-0.2, -0.5] },
       property: { name: 'Property franchise', desc: 'Only those with property vote.', fx: { business: 6, workers: -8, unrest: 3 }, pos: [0.5, 0.2] },
-      none: { name: 'No elections', desc: 'The people have no vote.', fx: { legitimacy: -6, unrest: 2, pc: 0.15 }, pos: [0, 0.8] },
+      none: { name: 'No elections', desc: 'The people have no vote.', fx: { legitimacy: -6, unrest: 2 }, pos: [0, 0.8] },
     },
   },
   press: {
     name: 'Press', opts: {
-      free: { name: 'Free press', desc: 'Newspapers print what they like.', fx: { freedom: 12, intelligentsia: 10, corruption: -6, unrest: 2, pc: -0.1 }, pos: [0, -0.6] },
+      free: { name: 'Free press', desc: 'Newspapers print what they like.', fx: { freedom: 12, intelligentsia: 10, corruption: -6, unrest: 2 }, pos: [0, -0.6] },
       licensed: { name: 'Licensed press', desc: 'Papers need a license that can be revoked.', fx: { freedom: -4, intelligentsia: -3 }, pos: [0, 0.2] },
-      state: { name: 'State media', desc: 'The state owns the news.', fx: { freedom: -18, intelligentsia: -12, unrest: -3, corruption: 5, pc: 0.2 }, pos: [0, 0.9] },
+      state: { name: 'State media', desc: 'The state owns the news.', fx: { freedom: -18, intelligentsia: -12, unrest: -3, corruption: 5 }, pos: [0, 0.9] },
     },
   },
   assembly: {
@@ -48,7 +48,7 @@ const LAW_CATS = {
     name: 'Labor', opts: {
       unions: { name: 'Free unions', desc: 'Workers organize and bargain.', fx: { workers: 10, business: -8, approval: 1, growth: -0.0001 }, pos: [-0.6, -0.3] },
       none: { name: 'No protections', desc: 'Employers set the terms.', fx: { workers: -9, business: 9, unrest: 3, growth: 0.0002 }, pos: [0.7, 0.2] },
-      stateUnions: { name: 'State unions', desc: 'One official union, run by the state.', fx: { workers: 3, business: -3, freedom: -4, pc: 0.1 }, pos: [-0.2, 0.8] },
+      stateUnions: { name: 'State unions', desc: 'One official union, run by the state.', fx: { workers: 3, business: -3, freedom: -4 }, pos: [-0.2, 0.8] },
     },
   },
   economy: {
@@ -57,9 +57,9 @@ const LAW_CATS = {
       laissezFaire: { name: 'Laissez-faire', desc: 'Private capital rules unhindered: highest reinvestment and open trade, no state subsidies or nationalization.', fx: { business: 12, workers: -6, growth: 0.0003, unrest: 2 }, pos: [0.9, 0] },
       interventionist: { name: 'Interventionist', desc: 'A mixed market economy where the state may regulate, subsidize, nationalize or privatize industries.', fx: {}, pos: [0, 0] },
       corporatist: { name: 'Corporatism', desc: 'State, syndicates and unions share profits (70/15/15) and dampen wage cuts and layoffs.', fx: { business: 6, military: 3, workers: -2, freedom: -4 }, pos: [0.45, 0.65] },
-      stateCapitalism: { name: 'State capitalism', desc: 'Private firms coexist with a 40% state stake in industry and extraction, funding cheaper state projects.', fx: { intelligentsia: 3, business: -4, workers: 2, pc: 0.1 }, pos: [-0.25, 0.35] },
+      stateCapitalism: { name: 'State capitalism', desc: 'Private firms coexist with a 40% state stake in industry and extraction, funding cheaper state projects.', fx: { intelligentsia: 3, business: -4, workers: 2 }, pos: [-0.25, 0.35] },
       cooperative: { name: 'Worker cooperatives', desc: 'Workers and clerks own enterprises collectively: 70% of profits go to labor and 30% reinvest into cooperative capital.', fx: { workers: 14, intelligentsia: 4, business: -18, unrest: -2 }, pos: [-0.75, -0.35] },
-      planned: { name: 'Planned economy', desc: 'All enterprises belong to the state: ministries direct output, no private owners or wage-squeeze layoffs.', fx: { business: -20, workers: 8, growth: -0.0003, corruption: 6, pc: 0.15 }, pos: [-1, 0.6] },
+      planned: { name: 'Planned economy', desc: 'All enterprises belong to the state: ministries direct output, no private owners or wage-squeeze layoffs.', fx: { business: -20, workers: 8, growth: -0.0003, corruption: 6 }, pos: [-1, 0.6] },
     },
   },
   policing: {
@@ -77,16 +77,16 @@ const LAW_CATS = {
   },
   monetary: {
     name: 'Monetary system', opts: {
-      gold: { name: 'Gold standard', desc: 'Money is backed by gold: stable prices, but deflation in booms and no way to ease a slump.', fx: { business: 3, clergy: 2, pc: -0.05 }, pos: [0.5, 0.2] },
-      centralBank: { name: 'Independent central bank', desc: 'A central bank keeps inflation near 2% and sets interest rates by a rule.', fx: { business: 4, intelligentsia: 2, pc: -0.1 }, pos: [0.2, -0.2] },
-      state: { name: 'Government-controlled money', desc: 'The government sets money growth and can print to cover deficits.', fx: { pc: 0.2, workers: 2, business: -4 }, pos: [-0.4, 0.5] },
+      gold: { name: 'Gold standard', desc: 'Money is backed by gold: stable prices, but deflation in booms and no way to ease a slump.', fx: { business: 3, clergy: 2 }, pos: [0.5, 0.2] },
+      centralBank: { name: 'Independent central bank', desc: 'A central bank keeps inflation near 2% and sets interest rates by a rule.', fx: { business: 4, intelligentsia: 2 }, pos: [0.2, -0.2] },
+      state: { name: 'Government-controlled money', desc: 'The government sets money growth and can print to cover deficits.', fx: { workers: 2, business: -4 }, pos: [-0.4, 0.5] },
     },
   },
   banking: {
     name: 'Banking', opts: {
       unregulated: { name: 'Free banking', desc: 'Banks lend as they please: bigger booms, and depositors lose their savings when banks fail.', fx: { business: 5, workers: -2 }, pos: [0.8, -0.1] },
       regulated: { name: 'Regulated banks, insured deposits', desc: 'Leverage is capped and deposits insured: smaller booms; the state pays when banks fail.', fx: { intelligentsia: 2, business: -2 }, pos: [0, 0] },
-      state: { name: 'State banks', desc: 'Lending is directed by the state: steadier, but less efficient.', fx: { business: -8, workers: 3, pc: 0.1 }, pos: [-0.8, 0.5] },
+      state: { name: 'State banks', desc: 'Lending is directed by the state: steadier, but less efficient.', fx: { business: -8, workers: 3 }, pos: [-0.8, 0.5] },
     },
   },
   citizenship: {
@@ -127,7 +127,7 @@ const LAW_PRESETS = {
   corporateState: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'banned', church: 'tolerant', labor: 'none', economy: 'corporatist', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'centralBank', banking: 'unregulated', citizenship: 'restricted', migration: 'open' },
 };
 
-const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'pc', 'army', ...FACTION_KEYS];
+const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'army', ...FACTION_KEYS];
 
 function ensureLaws(c) {
   if (!c.laws) c.laws = Object.assign({}, LAW_PRESETS[c.gov]);
@@ -276,7 +276,8 @@ function tickLaws(game, c) {
     R.months++;
     const sup = lawSupport(game, c, R.cat, R.opt);
     R.support = sup;
-    R.progress += sup >= 0.5 ? 10 + (sup - 0.5) * 50 : 2;
+    // A reformed civil service drafts and carries bills faster (Civil Service Reform, tech.js).
+    R.progress += (sup >= 0.5 ? 10 + (sup - 0.5) * 50 : 2) * (1 + techSum(c, 'ministries'));
     // Opponents grow restless while the bill is debated.
     for (const f of FACTION_KEYS) if (lawPreference(c, R.cat, R.opt, f) < 0) c.factions[f] = clamp(c.factions[f] - 0.3, 0, 100);
     const name = LAW_CATS[R.cat].opts[R.opt].name;
@@ -347,6 +348,9 @@ const MANDATE = {
   FORCE: 0.4,         // forcing costs × (1 − FORCE × mandate)
   PROMISE: 0.3,       // a broken promise costs × (1 − PROMISE × mandate)
 };
+
+// The mandate in one word, for the top bar and the Politics tab.
+function mandateWord(m) { return m >= 0.4 ? 'strong' : m >= 0.1 ? 'fair' : m > -0.1 ? 'thin' : m > -0.4 ? 'weak' : 'exhausted'; }
 
 function mandateParts(game, c) {
   const parts = [];

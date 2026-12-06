@@ -428,6 +428,13 @@ function seedSplitEcon(game, N, parent, popShare) {
     const ip = (PE.investPool || 0) * popShare, sp = (PE.statePool || 0) * popShare;
     E.investPool = ip; PE.investPool = Math.max(0, (PE.investPool || 0) - ip);
     E.statePool = sp; PE.statePool = Math.max(0, (PE.statePool || 0) - sp);
+    if (PE.stockpile) {
+      E.stockpile = E.stockpile || {};
+      for (const gk in PE.stockpile) {
+        const amt = (PE.stockpile[gk] || 0) * popShare;
+        if (amt > 0) { E.stockpile[gk] = amt; PE.stockpile[gk] = Math.max(0, PE.stockpile[gk] - amt); }
+      }
+    }
     E.gdpM = Math.max(1, (PE.gdpM || 1) * popShare);
     E.prevGdpM = E.gdpM;
     E.gdpRealM = Math.max(1, (PE.gdpRealM || PE.gdpM || 1) * popShare);
@@ -512,7 +519,7 @@ function spawnSplitNation(game, parent, provIds, opts) {
     factions: {}, parties: [], rulingParty: null, leader: null, dynasty: null,
     nextElection: g.elections ? game.month + 18 : null,
     emergency: false, flags: {}, mods: [],
-    relations: {}, allies: [], trade: [], warExhaustion: 0, warMomentum: 0, pc: 30,
+    relations: {}, allies: [], trade: [], warExhaustion: 0, warMomentum: 0,
     hist: { approval: [], stability: [], gdp: [] }, lastElection: null, termsWon: 0,
     overlord: null, subjectType: null, integration: null, liberty: 0,
     infamy: 0, revanchism: 0, wound: null, treaty: null, bled: 0,
@@ -699,6 +706,12 @@ function mergeSplitEcon(W, L) {
   const WE = W.econ, LE = L.econ;
   const addPos = k => { if (isFinite(LE[k]) && LE[k] > 0) { WE[k] = (WE[k] || 0) + LE[k]; LE[k] = 0; } };
   for (const k of ['investPool', 'statePool', 'credit', 'bankCap', 'money', 'trendY', 'creditTrend']) addPos(k);
+  if (LE.stockpile) {
+    WE.stockpile = WE.stockpile || {};
+    for (const gk in LE.stockpile) {
+      if (isFinite(LE.stockpile[gk]) && LE.stockpile[gk] > 0) { WE.stockpile[gk] = (WE.stockpile[gk] || 0) + LE.stockpile[gk]; LE.stockpile[gk] = 0; }
+    }
+  }
   if (isFinite(L.treasury) && L.treasury > 0) { W.treasury += L.treasury; L.treasury = 0; }
   if (typeof absorbTradeAccounts === 'function') absorbTradeAccounts(W, L);
 }

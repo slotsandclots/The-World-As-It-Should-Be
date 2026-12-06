@@ -7,19 +7,19 @@
 
 const BLOC_TYPES = {
   pact: {
-    name: 'Military Pact', military: true, economic: false, rel: 15, foundPc: 25, icon: '⚔',
+    name: 'Military Pact', military: true, economic: false, rel: 15, icon: '⚔',
     desc: 'Collective defense: an attack on one member is an attack on all.',
   },
   freeTrade: {
-    name: 'Free-Trade Zone', military: false, economic: true, rel: 8, foundPc: 20, icon: '⇄', openness: 0.55,
+    name: 'Free-Trade Zone', military: false, economic: true, rel: 8, icon: '⇄', openness: 0.55,
     desc: 'Members trade with each other first and without tariffs. Each keeps its own tariff toward the rest of the world.',
   },
   customs: {
-    name: 'Customs Union', military: false, economic: true, rel: 12, foundPc: 25, icon: '⛁', openness: 0.65,
+    name: 'Customs Union', military: false, economic: true, rel: 12, icon: '⛁', openness: 0.65,
     desc: 'Free trade inside, and one common tariff toward the world, set by the leader. Members give up their own tariff policy.',
   },
   confederation: {
-    name: 'Confederation', military: true, economic: true, rel: 20, foundPc: 40, icon: '✦', openness: 0.7,
+    name: 'Confederation', military: true, economic: true, rel: 20, icon: '✦', openness: 0.7,
     desc: 'A league of sovereign states: collective defense, a customs union and a council. Can one day become a federation.',
   },
 };
@@ -206,9 +206,8 @@ function tickBlocs(game) {
 
 const BLOC_ACTIONS = registerActionTable('bloc', {
   found: {
-    name: 'Found',
-    pc: (c, t) => (t && BLOC_TYPES[t.type] ? BLOC_TYPES[t.type].foundPc : 0),
-    desc: 'Found a new bloc with a willing partner.',
+    name: 'Found', money: 0.001, wait: (game, c) => mandateWait(game, c, 24),
+    desc: 'Found a new bloc with a willing partner (0.1% of GDP for the founding summit). Every 24 months per kind of bloc.',
     targetKey: t => t && t.type,
     check: (game, c, t) => {
       if (!t || !BLOC_TYPES[t.type]) return 'Unknown bloc type.';
@@ -230,8 +229,8 @@ const BLOC_ACTIONS = registerActionTable('bloc', {
     },
   },
   invite: {
-    name: 'Invite', pc: 10,
-    desc: 'Members vote; then they decide.',
+    name: 'Invite', wait: (game, c) => mandateWait(game, c, 6),
+    desc: 'Members vote; then they decide. Every 6 months per bloc.',
     targetKey: t => t && (t.bloc ? t.bloc.id : t.blocId),
     check: (game, c, t) => {
       const b = t && t.bloc;
@@ -251,8 +250,8 @@ const BLOC_ACTIONS = registerActionTable('bloc', {
     },
   },
   apply: {
-    name: 'Apply', pc: 15,
-    desc: 'Members vote on our application.',
+    name: 'Apply', wait: (game, c) => mandateWait(game, c, 12),
+    desc: 'Members vote on our application. Every 12 months per bloc.',
     targetKey: b => b && b.id,
     check: (game, c, b) => (!b ? 'No such bloc.' : canJoin(game, c, b.type)),
     run(game, c, b) {
@@ -270,9 +269,9 @@ const BLOC_ACTIONS = registerActionTable('bloc', {
     run(game, c, b) { leaveBloc(game, b, c.id); return `We leave the ${b.name}.`; },
   },
   expel: {
-    name: 'Expel', pc: 10,
-    desc: 'Expel a member from the bloc.',
-    targetKey: t => t && (t.bloc ? `${t.bloc.id}:${t.targetId}` : t.targetId),
+    name: 'Expel', wait: (game, c) => mandateWait(game, c, 12),
+    desc: 'Expel a member from the bloc: they resent it (−25 relations with every member). Once in 12 months per bloc.',
+    targetKey: t => t && (t.bloc ? t.bloc.id : t.blocId),
     check: (game, c, t) => (!t || !t.bloc || t.bloc.leader !== c.id ? 'Only the leader can expel members.' : null),
     run(game, c, t) { leaveBloc(game, t.bloc, t.targetId, 'expelled'); return `${game.countries[t.targetId].name} is expelled.`; },
   },

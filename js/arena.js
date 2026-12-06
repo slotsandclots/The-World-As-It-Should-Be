@@ -212,7 +212,8 @@ function tickPress(game, c) {
   const lit = c.econ.literacy || 0.3;
   if (c.barons.length < 3 && rng.chance(0.01 + lit * 0.02)) c.barons.push(makeBaron(game, c));
   const gov = rulingPartyObj(c) || GOVS[c.gov];
-  const chief = c.cabinet && typeof cabinetFx === 'function' ? cabinetFx(c).press : 0;
+  // The chief of staff courts the papers (cabinetFx, characters.js), and so does a public relations office (tech.js).
+  const chief = (c.cabinet && typeof cabinetFx === 'function' ? cabinetFx(c).press : 0) + techSum(c, 'press');
   for (const b of c.barons) {
     b.reach = clamp(b.reach + (lit * 0.45 - b.reach) * 0.01, 0.05, 0.6);
     // Papers warm to governments that share their views.
