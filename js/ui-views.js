@@ -936,6 +936,7 @@ Object.assign(UI, {
         ${this.warRecordHtml(g, w, mine)}
         <button data-act="peace" data-war="${w.id}">Negotiate peace…</button></div>`;
     }
+    h += this.pastWarsHtml(g, c);
     const ns = getNeighbors(g, c.id).map(id => g.countries[id]);
     h += `<h4>Neighbors</h4><table class="list"><tr><th>Nation</th><th>Gov</th><th>Strength</th><th>Rel.</th></tr>`;
     for (const n of ns.sort((a, b) => strength(b) - strength(a))) {
@@ -943,6 +944,44 @@ Object.assign(UI, {
       h += `<tr class="click" data-act="select" data-id="${n.id}"><td>${swatch(n)} ${esc(n.name)}${atWarWith(g, c.id, n.id) ? ' ⚔' : c.allies.includes(n.id) ? ' 🤝' : ''}</td><td>${govBadge(n.gov)}</td><td>${strength(n).toFixed(0)}</td><td class="${rel < 0 ? 'bad' : 'good'}">${Math.round(rel)}</td></tr>`;
     }
     return h + '</table>';
+  },
+
+  // The war screen (read-only): any war, ours or not, running or past (warfare.js records; game.pastWars).
+  warScreenHtml(g, w, past) {
+    const L = w.lost || { A: 0, B: 0 }, F = w.fought || { A: 0, B: 0 }, Wn = w.won || { A: 0, B: 0 };
+    const people = n => fmtPop(Math.round(n || 0));
+    const end = past ? w.end : g.month;
+    let h = `<p class="small muted" style="margin-top:0">${gameDate(g, w.start)} to ${past ? gameDate(g, w.end) : 'today'} · ${end - w.start} months${w.world ? ' · a world war' : ''}${past ? ` · ended: ${esc(w.reason)}` : ''}</p>`;
+    const side = (ids, K, label) => {
+      const rows = ids.map(id => g.countries[id]).filter(Boolean).map(x => `<tr><td>${swatch(x)} ${esc(x.name)}${x.alive ? '' : ' <span class="muted">(gone)</span>'}</td><td>${!past && w.dead ? people(w.dead[x.id]) : '—'}</td><td>${!past && x.alive ? fmtPop(x.army) : '—'}</td></tr>`).join('');
+      return `<div><h4 style="margin:4px 0">${label}</h4><table class="list small"><tr><th>Nation</th><th>Dead</th><th>Army now</th></tr>${rows}</table>
+        <div class="kv small"><span>Their dead</span><span class="bad">${people(L[K])}</span></div>
+        <div class="kv small"><span>Their attacks</span><span>${Wn[K]} won of ${F[K]}</span></div></div>`;
+    };
+    h += `<div class="grid2">${side(w.a, 'A', 'The attackers')}${side(w.b, 'B', 'The defenders')}</div>`;
+    h += `<div class="kv"><span>All the dead</span><span class="bad">${people(L.A + L.B)} in ${F.A + F.B} battles</span></div>`;
+    if (past) h += '<p class="small muted" style="margin:2px 0">After the peace only each side\'s dead are kept, not each nation\'s.</p>';
+    const T = w.toll || [];
+    if (T.length >= 2) h += lineChart([{ pts: T.map(r => [r[0], r[1]]), color: '#e2705f', label: 'The attackers\' dead' }, { pts: T.map(r => [r[0], r[2]]), color: '#9aa4b8', label: 'The defenders\' dead' }], { h: 130, zero: true, fmt: v => fmtPop(v) });
+    const B = (w.battles || []).slice().reverse();
+    if (!B.length) return h + '<p class="muted small">No battles yet.</p>';
+    h += `<h4 style="margin:8px 0 2px">Battles${past ? ' (the last ten)' : ` (the last ${B.length})`}</h4><table class="list small"><tr><th>When</th><th>Where</th><th>Attacker</th><th>Defender</th><th>Losses</th><th>Result</th></tr>`;
+    for (const b of B) {
+      const p = g.world.provinces[b.p], at = g.countries[b.at], df = g.countries[b.df];
+      const who = (x, gen) => `${x ? swatch(x) + ' ' + esc(x.name) : '?'}${gen ? ` <span class="muted">(${esc(gen)})</span>` : ''}`;
+      h += `<tr><td>${gameDate(g, b.m)}</td><td>${esc(p ? p.name : '?')}</td><td>${who(at, b.gA)}</td><td>${who(df, b.gD)}</td><td>${people(b.deadA)} / ${people(b.deadD)}</td><td>${b.win ? 'Taken' : 'Held'}</td></tr>`;
+    }
+    return h + '</table><p class="small muted" style="margin:2px 0">Losses: attacker / defender. "Taken": the attacker won the province; "Held": the defender kept it.</p>';
+  },
+
+  // Past wars (game.pastWars): the last wars of the world, each opening its war screen.
+  pastWarsHtml(g, c) {
+    const PW = (g.pastWars || []).slice().reverse().slice(0, 12);
+    if (!PW.length) return '';
+    return `<div class="card"><h3>Past wars</h3><table class="list small"><tr><th>War</th><th>Years</th><th>Dead</th><th>Ended</th></tr>${PW.map(w => {
+      const ours = w.a.includes(c.id) || w.b.includes(c.id);
+      return `<tr class="click" data-act="warscreen" data-war="${w.id}" data-past="1"><td>${ours ? '★ ' : ''}${esc(w.name)}</td><td>${gameDate(g, w.start)} – ${gameDate(g, w.end)}</td><td>${fmtPop(Math.round(((w.lost && w.lost.A) || 0) + ((w.lost && w.lost.B) || 0)))}</td><td>${esc(w.reason)}</td></tr>`;
+    }).join('')}</table><p class="small muted">★ wars we fought. Click a war for its record.</p></div>`;
   },
 
   // The record of a war (warfare.js): the dead on each side, a casualty chart and the latest battles.
@@ -969,7 +1008,7 @@ Object.assign(UI, {
       }
       h += `</table><p class="small muted" style="margin:2px 0">Losses: ours / theirs. "Taken" means the attacker won the province; "Held", the defender kept it.</p>`;
     }
-    return h;
+    return h + `<div style="margin:4px 0"><button data-act="warscreen" data-war="${w.id}">War screen: every nation's dead and the whole battle log…</button></div>`;
   },
 
   viewDiplomacy(c, g) {

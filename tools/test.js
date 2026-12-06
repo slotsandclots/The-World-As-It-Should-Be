@@ -1381,16 +1381,29 @@ test('the year\'s edition covers the twelve months just ended, puts the year\'s 
     const past = { from: E.from, to: E.to, stab: (E.numbers.find(n => n[0] === 'Stability') || [])[1], want: H.stability[L - 1 - 12] - H.stability[L - 1 - 24] };
     const all = [Y.lead].concat(Y.stories);
     return { from: Y.from, to: Y.to, lead: Y.lead && Y.lead.head, has: all.some(s => /^Revolution in/.test(s.head)), leads: all.every(s => s.score <= Y.lead.score), inRange: all.every(s => s.m >= 24 && s.m <= 35), n: all.length,
-      older: all.some(s => /older revolution/.test(s.head)), numbers: Y.numbers.map(x => x[0]), world: Y.world.length, max: PAPER.YEAR_STORIES,
+      older: all.some(s => /older revolution/.test(s.head)), numbers: Y.numbers.map(x => x[0]), world: Y.world.map(x => x[0]), max: PAPER.YEAR_STORIES,
       same: JSON.stringify(Y) === JSON.stringify(Z), untouched: serializeGame(g) === before, past };
   })()`);
   assert(r.from === 24 && r.to === 35, 'the edition of January covers the twelve months before it: ' + r.from + '..' + r.to);
   assert(r.has && r.leads, 'the year\'s revolution makes the page, and the biggest story leads: ' + r.lead);
   assert(r.inRange && !r.older, 'only the year just ended is in the edition');
   assert(r.n > 1 && r.n <= r.max, 'a full page of stories: ' + r.n);
-  assert(r.numbers.includes('Output per person') && r.numbers.includes('Stability') && r.world === 4, 'our year and the world\'s year in numbers: ' + r.numbers);
+  assert(r.numbers.includes('Output per person') && r.numbers.includes('Stability') && r.world.length >= 5 && r.world.includes('Soldiers killed in war'), 'our year and the world\'s year in numbers: ' + r.numbers + ' / ' + r.world);
   assert(r.same && r.untouched, 'the same edition every time, and the game unchanged');
   assert(r.past.from === 12 && r.past.to === 23 && r.past.stab === r.past.want, 'an earlier year\'s edition uses that year\'s numbers: ' + JSON.stringify(r.past));
+});
+
+test('the year in review counts the war dead from the wars\' monthly tolls', () => {
+  const r = run(`(() => {
+    const g = createGame('paper-dead', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    // A past war fought by us (side a) and a running war elsewhere; the tolls are running totals by side.
+    g.pastWars = [{ id: 901, name: 'Test War', start: 0, end: 20, reason: 'peace', a: [0], b: [1], lost: { A: 300, B: 500 }, toll: [[5, 100, 100], [11, 150, 200], [15, 300, 500]] }];
+    g.wars = [{ id: 902, name: 'Other War', a: [2], b: [3], start: 10, toll: [[10, 0, 0], [13, 40, 60]] }];
+    const all = warDeadBetween(g, 12, 23), ours = warDeadBetween(g, 12, 23, 0), theirs = warDeadBetween(g, 12, 23, 1), none = warDeadBetween(g, 12, 23, 5);
+    return { all, ours, theirs, none };
+  })()`);
+  // In months 12..23: Test War side a 300-150, side b 500-200; Other War 40 + 60.
+  assert(r.all === 150 + 300 + 100 && r.ours === 150 && r.theirs === 300 && r.none === 0, 'war dead in the year: ' + JSON.stringify(r));
 });
 
 test('exposure to crises reads the real numbers, rises with them, and changes nothing', () => {

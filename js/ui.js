@@ -362,10 +362,10 @@ const UI = {
     legend.id = 'map-legend';
     $('#map-wrap').appendChild(legend);
     legend.addEventListener('click', e => {
-      const el = e.target.closest('[data-act="select"]');
+      const el = e.target.closest('[data-act="select"], [data-act="warscreen"]');
       if (!el) return;
       e.preventDefault();
-      this.handleAct('select', el.dataset);
+      this.handleAct(el.dataset.act, el.dataset);
       App.redraw();
       this.renderMapModes();
     });
@@ -901,9 +901,9 @@ const UI = {
     };
     return W.wars.slice(0, 6).map((w, i) => {
       const pal = WAR_SIDE_COLORS[i % WAR_SIDE_COLORS.length];
-      return `<div style="margin-bottom:4px"><div class="row"><b>${w.world ? '🌐' : '⚔'} ${esc(w.name)}</b> <span class="muted small">since ${gameDate(g, w.start)}</span></div>${side(w.a, pal[0])}${side(w.b, pal[1])}</div>`;
+      return `<div style="margin-bottom:4px"><div class="row"><b>${w.world ? '🌐' : '⚔'} <a href="#" data-act="warscreen" data-war="${w.id}">${esc(w.name)}</a></b> <span class="muted small">since ${gameDate(g, w.start)}</span></div>${side(w.a, pal[0])}${side(w.b, pal[1])}</div>`;
     }).join('') + (W.wars.length > 6 ? `<div class="muted small">…and ${W.wars.length - 6} more.</div>` : '')
-      + '<div class="muted small">Each war has its own pair of colours; a nation in several wars shows the biggest. Grey nations are at peace; hatched provinces are occupied. Click a name to open that nation.</div>';
+      + '<div class="muted small">Each war has its own pair of colours; a nation in several wars shows the biggest. Grey nations are at peace; hatched provinces are occupied. Click a war for its record, a name to open that nation.</div>';
   },
 
   gradientLegendSpec(mode) {
@@ -1073,6 +1073,7 @@ const UI = {
       case 'unqueueresearch': { const r = unqueueResearch(g, ds.id); this.toast(r.msg, 'info'); this.renderTab(); return; }
       case 'research': { const r = setResearch(g, ds.id); this.track('research:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'peace': this.showPeaceModal(+ds.war); return;
+      case 'warscreen': this.showWarScreen(+ds.war, ds.past === '1'); return;
       case 'dismiss': { const r = dismissMinister(g, ds.post); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'char': { const r = characterAction(g, ds.a, +ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'figure': { const r = figureAction(g, +ds.id, ds.a); this.track('figure:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
