@@ -258,13 +258,13 @@ The game saves to your browser's local storage (Menu → Save game).
 npm test
 ```
 
-`npm test` runs the headless test suite (`tools/test.js`) with no dependencies. It checks:
+`npm test` runs the headless test suite (`tools/test.js`, 142 tests) with no dependencies. It checks:
 - every world model, and that generation is deterministic
 - 25-year simulations for NaNs, bounded prices and non-negative populations
 - save/load round-trips
 - every event option and peace terms
 - notable figures, the memory of defeat (myth, demagogue, enabling act) and a world war through its peace conference
-- invariants: goods conserved in trade, meters on their scales, a consistent map, over several simulated worlds (and that a corrupted world is caught)
+- invariants: goods conserved in trade, meters on their scales, finite accounts and consistent maps over simulated worlds (and that corrupted worlds are caught)
 - a full campaign playthrough
 
 ```bash
@@ -281,7 +281,7 @@ npm run test:browser
 
 The browser smoke test (`tools/browser-test.js`) plays in headless Chromium and fails on any page error. GitHub Actions runs both suites on every pull request and every push to main.
 
-For balancing, `node tools/simtest.js <seed> <years>` reports politics and war, and `node tools/econtest.js <seed> <years>` reports prices, living standards and jobs. `npm run invariants` plays several worlds for 25 years and checks the rules that must always hold (goods conserved, meters bounded, the map consistent). `npm run events-audit` plays every option of every event and reports which change something real in the simulation and which only move flat numbers (the events audit in ROADMAP.md).
+For balancing and long-run verification, `node tools/simtest.js <seed> <years>` reports politics and war, `node tools/econtest.js <seed> <years>` reports prices, living standards and jobs, and `node tools/prudence.js --seeds 6 --years 40` tests prudent peaceful play against baseline AI. `npm run invariants` plays 8 worlds for 25 years and checks the rules that must always hold (goods conserved, meters bounded, the map consistent). `npm run events-audit` plays every option of every event and reports which change something real in the simulation and which only move flat numbers (the events audit in ROADMAP.md). For multi-century stress runs (`1y`–`1,000y` with periodic invariant and memory checks), run `node tools/stress-test.js --seed stress-0 --years 250`.
 
 ## Roadmap
 
