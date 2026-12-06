@@ -18,6 +18,24 @@ function rampRgb(v) {
   return v < 0.5 ? mixRgb([200, 55, 50], [225, 185, 60], v * 2) : mixRgb([225, 185, 60], [70, 170, 90], (v - 0.5) * 2);
 }
 
+// The Wars map mode (read-only): every war gets its own pair of colours, a world war first, then the
+// wars with the most nations in them. A nation fighting several wars shows the first of them in that order.
+const WAR_SIDE_COLORS = [
+  [[205, 60, 50], [55, 105, 200]], [[225, 140, 35], [45, 160, 125]],
+  [[165, 70, 170], [95, 175, 210]], [[190, 160, 40], [125, 95, 70]],
+];
+const WAR_NEUTRAL = [95, 98, 110];
+function warMapSides(game) {
+  const wars = (game.wars || []).slice().sort((x, y) => (y.world ? 1 : 0) - (x.world ? 1 : 0) || (y.a.length + y.b.length) - (x.a.length + x.b.length) || x.start - y.start);
+  const side = new Map();
+  wars.forEach((w, i) => {
+    const pal = WAR_SIDE_COLORS[i % WAR_SIDE_COLORS.length];
+    for (const id of w.a) if (!side.has(id)) side.set(id, { war: w, side: 'a', rgb: pal[0] });
+    for (const id of w.b) if (!side.has(id)) side.set(id, { war: w, side: 'b', rgb: pal[1] });
+  });
+  return { wars, side };
+}
+
 const MAP_MODES = {
   political: { name: 'Political', legend: 'Nations' },
   government: { name: 'Government', legend: 'Form of government' },
@@ -35,6 +53,7 @@ const MAP_MODES = {
   religion: { name: 'Religion', legend: 'Each province\'s largest faith; paler where it is mixed', province: (p, game) => peopleColor(p, game, 'rel') },
   relations: { name: 'Relations', legend: 'Your relations: red = hostile, green = friendly' },
   trade: { name: 'Trade', legend: '' },
+  wars: { name: 'Wars', legend: '' },
   capital: { name: 'Capital', legend: '' },
 };
 
@@ -252,6 +271,7 @@ class MapRenderer {
         const neutral = [92, 96, 108];
         return pos.netRatio >= 0 ? mixRgb(neutral, [58, 172, 126], pos.netRatio) : mixRgb(neutral, [208, 72, 64], -pos.netRatio);
       }
+      case 'wars': { const s = warMapSides(game).side.get(c.id); return s ? s.rgb : WAR_NEUTRAL; }
       case 'blocs': {
         const eb = economicBloc(game, c.id), mb = militaryBloc(game, c.id);
         if (eb) return eb.color;
