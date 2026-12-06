@@ -443,7 +443,9 @@ const EVENTS = [
     options: [
       { label: 'Throw them to the wolves', fx: { approval: -4, corruption: -3 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); const p = m && postOf(c, m); if (p) c.cabinet[p] = null; } },
       { label: 'Deny everything', fx: { approval: -9, legitimacy: -8 } },
-      { label: 'Shut down the papers', fx: { freedom: -10, intelligentsia: -15, approval: -3 }, cond: (game, c) => !free(c) || c.emergency },
+      // The papers that ran the story lose half their readers and turn hostile, as censoring one does (arena.js).
+      { label: 'Shut down the papers', fx: { freedom: -10, intelligentsia: -15, approval: -3 }, cond: (game, c) => !free(c) || c.emergency,
+        run: (game, c) => { const B = (c.barons || []).filter(b => b.attitude < 0.3); for (const b of B) { b.reach *= 0.5; b.attitude = clamp(b.attitude - 0.3, -1, 1); } return B.length ? `${B.map(b => b.paper).join(', ')} ${B.length > 1 ? 'are' : 'is'} shut down; ${B.length > 1 ? 'they' : 'it'} will be back, angrier.` : 'There is no independent paper left to shut down.'; } },
     ],
   },
   {
@@ -548,8 +550,10 @@ const EVENTS = [
     text: (game, c, ctx) => { const d = charById(c, ctx.dis); return `${d ? d.name : 'The dissidents'} and the government's delegates have talked for months. They now propose a deal: legal opposition parties and elections within a year, in exchange for an end to the protests.`; },
     options: [
       { label: 'Accept: begin a democratic transition', fx: { approval: 8, intelligentsia: 15 }, run: (game, c) => { changeGovernment(game, c, c.gov === 'absMonarchy' ? 'constMonarchy' : 'democracy', 'reform', { keepLeader: true }); return `The ${formalName(c)} is proclaimed.`; } },
-      { label: 'Offer token reforms', fx: { freedom: 5 } },
-      { label: 'Break off the talks', fx: { unrest: 15, intelligentsia: -15 } },
+      // A gesture: the liberal movement cools a little, and the dissident keeps the stage.
+      { label: 'Offer token reforms', fx: { freedom: 5 }, run: (game, c) => { evMoveShift(c, 'liberal', 0, -6); return 'The liberal movement waits to see whether the reforms are real.'; } },
+      // The opposition learns that talking gets nowhere: the liberal movement grows angrier and the dissident more popular.
+      { label: 'Break off the talks', fx: { unrest: 8, intelligentsia: -15 }, run: (game, c, ctx) => { evMoveShift(c, 'liberal', 2, 12); const d = charById(c, ctx.dis); if (d) d.popularity = clamp((d.popularity || 0) + 10, 0, 100); return 'The liberal movement concludes that talking gets nowhere.'; } },
     ],
   },
   {
@@ -559,7 +563,8 @@ const EVENTS = [
     options: [
       { label: 'Put their bill before the government', fx: {}, run: (game, c) => { const t = petitionTarget(c); if (!t) return ''; proposeLaw(game, c, t.cat, t.opt, true); c.factions[t.f] = clamp(c.factions[t.f] + 8, 0, 100); return 'The bill is introduced at no cost in political capital. Follow it in the Politics tab.'; } },
       { label: 'Promise to consider it', fx: {}, run: (game, c) => { const t = petitionTarget(c); if (t) c.factions[t.f] = clamp(c.factions[t.f] + 3, 0, 100); } },
-      { label: 'Refuse', fx: {}, run: (game, c) => { const t = petitionTarget(c); if (t) { c.factions[t.f] = clamp(c.factions[t.f] - 10, 0, 100); c.unrest = clamp(c.unrest + 4, 0, 100); } } },
+      // The group's own movement (labour for the workers, the liberals for the intelligentsia, ...) takes the refusal to heart.
+      { label: 'Refuse', fx: {}, run: (game, c) => { const t = petitionTarget(c); if (!t) return ''; c.factions[t.f] = clamp(c.factions[t.f] - 10, 0, 100); c.unrest = clamp(c.unrest + 4, 0, 100); const k = Object.keys(MOVEMENT_IG).find(m => MOVEMENT_IG[m] === t.f); if (k) { evMoveShift(c, k, 1, 8); return `The ${MOVEMENTS[k].name} takes the refusal to heart.`; } return ''; } },
     ],
   },
   // ---- Constitutional crises
