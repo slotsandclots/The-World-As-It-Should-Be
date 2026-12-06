@@ -424,10 +424,18 @@ function lawAction(game, action) {
 // What each interest group most wants changed.
 function interestDemand(c, f) {
   ensureLaws(c);
+  const laws = c.laws, hasPain = typeof painPull === 'function';
   let best = null, bv = 3;
-  for (const cat of LAW_KEYS) for (const opt in LAW_CATS[cat].opts) {
-    const v = lawPreference(c, cat, opt, f);
-    if (v > bv) { bv = v; best = { cat, opt }; }
+  for (let ci = 0; ci < LAW_KEYS.length; ci++) {
+    const cat = LAW_KEYS[ci], opts = LAW_CATS[cat].opts, curKey = laws[cat];
+    const curBase = opts[curKey].fx[f] || 0;
+    const isMon = cat === 'monetary' && hasPain;
+    const curPain = isMon ? painPull(c, curKey, f) : 0;
+    for (const opt in opts) {
+      let v = (opts[opt].fx[f] || 0) - curBase;
+      if (isMon && opt !== curKey) v += painPull(c, opt, f) - curPain;
+      if (v > bv) { bv = v; best = { cat, opt }; }
+    }
   }
   return best;
 }

@@ -283,9 +283,10 @@ function interestTargets(game, c, policy, fx) {
   const CF = fx ? fx.CF : cabinetFx(c), LF = fx ? fx.LF : lawFx(c);
   const atWar = fx ? fx.atWar : isAtWar(game, c.id);
   const growthA = c.growthAvg * 1200; // annualized %
+  const workersTech = fx && fx.workersTech != null ? fx.workersTech : techSum(c, 'workers');
   const ft = {
     military: 32 + p.military * 4.5 * Math.max(0, 1 + (CF.officers || 0)) + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
-    workers: 48 + techSum(c, 'workers') - (c.sezCount || 0) * 3 + (p.welfare + (p.health || 0) - 8) * 1.5 - (p.tax - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
+    workers: 48 + workersTech - (c.sezCount || 0) * 3 + (p.welfare + (p.health || 0) - 8) * 1.5 - (p.tax - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
     business: 46 + g.econ * 12 - (p.tax - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
     clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + (c.flags.clericalSchools ? 10 : 0),
     intelligentsia: 28 - (c.flags.clericalSchools ? 6 : 0) + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2,
@@ -295,14 +296,21 @@ function interestTargets(game, c, policy, fx) {
   // Interest groups also judge the state by how their own people live, and by whether their demands are met.
   ft.military += ((E.solType && E.solType.soldiers) || 40) * 0.15 - 6;
   // The myth of the stab in the back turns the officers against the civilians who signed the peace (revanchism.js).
-  if (typeof mythOnArmy === 'function') ft.military += mythOnArmy(c);
+  const myth = fx && fx.myth != null ? fx.myth : (typeof mythOnArmy === 'function' ? mythOnArmy(c) : 0);
+  ft.military += myth;
   ft.clergy += ((E.solType && E.solType.clergy) || 50) * 0.12 - 6;
   // Economic pain the living standards do not show: savings eaten by inflation, wages behind prices,
   // debts weighing more as prices fall, the currency's swings, a credit bust (pain.js).
-  const pain = typeof economicPain === 'function' ? economicPain(c) : null;
+  const pain = fx && 'pain' in fx ? fx.pain : (typeof economicPain === 'function' ? economicPain(c) : null);
   if (pain) for (const f of FACTION_KEYS) ft[f] += pain.total[f];
-  const unmet = {};
-  for (const f of FACTION_KEYS) { const d = interestDemand(c, f); unmet[f] = d ? -Math.min(6, lawPreference(c, d.cat, d.opt, f) * 0.35) : 0; ft[f] += unmet[f] - radicalWingPressure(c, f); }
+  let unmet;
+  if (fx && fx.unmet && fx.rad) {
+    unmet = fx.unmet;
+    for (const f of FACTION_KEYS) ft[f] += unmet[f] - fx.rad[f];
+  } else {
+    unmet = {};
+    for (const f of FACTION_KEYS) { const d = interestDemand(c, f); unmet[f] = d ? -Math.min(6, lawPreference(c, d.cat, d.opt, f) * 0.35) : 0; ft[f] += unmet[f] - radicalWingPressure(c, f); }
+  }
   const target = {};
   for (const f of FACTION_KEYS) target[f] = clamp(ft[f] + (T[f] || 0) + (M[f] || 0) + (CF.factions[f] || 0) + (f === 'military' ? CF.military : 0) + LF[f], 0, 100);
   return { ft, unmet, target, pain };
@@ -342,7 +350,7 @@ function tickCountry(game, c) {
   // What the state paid abroad last month for the nation's foreign debts (payments.js).
   if (typeof chargeTreasuryAbroad === 'function') chargeTreasuryAbroad(c);
   financeBudget(game, c);
-  if (-c.treasury / c.gdpNom > 1.5) sovereignDefault(game, c);
+  if ((debtTotal(c.debt) - (c.debt.arrears || 0)) / Math.max(1e-6, c.gdpNom || c.gdp) > 1.5) sovereignDefault(game, c);
 
   // --- Public opinion drifts
   let de = rng.normal() * 0.004, da = rng.normal() * 0.004;
@@ -1296,8 +1304,20 @@ function aiHeedBackers(game, c, before) {
   if (!uneasy.length) return 0;
   const keys = Object.keys(POLICY_LIMITS).filter(k => Math.abs((p[k] || 0) - (before[k] || 0)) > 1e-9);
   if (!keys.length) return 0;
+  const fx = {
+    T: traitFx(c.leader), M: sumMods(c), CF: cabinetFx(c), LF: lawFx(c),
+    atWar: isAtWar(game, c.id), workersTech: techSum(c, 'workers'),
+    myth: typeof mythOnArmy === 'function' ? mythOnArmy(c) : 0,
+    pain: typeof economicPain === 'function' ? economicPain(c) : null,
+    unmet: {}, rad: {},
+  };
+  for (const f of FACTION_KEYS) {
+    const d = interestDemand(c, f);
+    fx.unmet[f] = d ? -Math.min(6, lawPreference(c, d.cat, d.opt, f) * 0.35) : 0;
+    fx.rad[f] = radicalWingPressure(c, f);
+  }
   const lossOf = (trial, base) => {
-    const T = interestTargets(game, c, trial).target;
+    const T = interestTargets(game, c, trial, fx).target;
     let loss = 0;
     for (const f of uneasy) loss += (g.base[f] || 0) * Math.max(0, base[f] - T[f]);
     return loss;
@@ -1309,13 +1329,13 @@ function aiHeedBackers(game, c, before) {
     if (k === 'police' && p.police > before.police) continue;
     const half = (p[k] + before[k]) / 2;
     // What the uneasy backers lose by this change: their targets with it undone, against with it.
-    if (!(lossOf(p, interestTargets(game, c, Object.assign({}, p, { [k]: before[k] })).target) > BACKERS.MIN_LOSS)) continue;
+    if (!(lossOf(p, interestTargets(game, c, Object.assign({}, p, { [k]: before[k] }), fx).target) > BACKERS.MIN_LOSS)) continue;
     const cut = SPEND_KEYS.includes(k) && p[k] < before[k];
     if (!cut) { p[k] = half; held++; continue; }
     // Find the money elsewhere: the other spending line whose cut the uneasy backers mind least.
     const need = half - p[k];
     let best = null, bestLoss = Infinity;
-    const halfT = interestTargets(game, c, Object.assign({}, p, { [k]: half })).target;
+    const halfT = interestTargets(game, c, Object.assign({}, p, { [k]: half }), fx).target;
     for (const j of SPEND_KEYS) {
       if (j === k || (p[j] || 0) - need < POLICY_LIMITS[j].min) continue;
       const trial = Object.assign({}, p, { [k]: half, [j]: p[j] - need });

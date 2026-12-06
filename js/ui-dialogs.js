@@ -41,18 +41,18 @@ Object.assign(UI, {
       : k === 'monarchist' ? ' The crown returns.' : k === 'clerical' ? ' Clergy +15, intelligentsia −10.' : '';
     const effects = {
       enact: `${esc(demand)}.${enactNote} Radicalism −40, support −30%.`,
-      suppress: `Support −40%, but they grow angrier. Freedom −6, intelligentsia −5. ${m.radicalism > 60 ? '<span class="bad">Radicalism is high: expect riots (unrest +10).</span>' : 'Unrest −5.'}`,
-      coopt: m.leader ? `${pct(cooptChance(c, m))} chance ${esc(m.leader.name)} joins the government: radicalism −40%, support −15%. If they refuse, the political capital is spent.` : 'The movement has no leader to win over.',
+      suppress: `Police: ${fmtMoney(actionMoneyCost(c, MOVEMENT_ACTIONS.suppress, k))}. Support −40%, but they grow angrier. Freedom −6, intelligentsia −5. ${m.radicalism > 60 ? '<span class="bad">Radicalism is high: expect riots (unrest +10).</span>' : 'Unrest −5.'}`,
+      coopt: m.leader ? `${pct(cooptChance(c, m))} chance ${esc(m.leader.name)} joins the government: radicalism −40%, support −15%, and a council salary of ${fmtMoney(COOPT_SALARY * (c.gdpNom || c.gdp))}. If they refuse, we can try again in a year.` : 'The movement has no leader to win over.',
     };
     const buttons = Object.entries(MOVEMENT_ACTIONS).map(([a, A]) => {
       const why = movementActionBlock(c, k, a, g);
       return {
         cls: 'opt', disabled: !!why,
-        label: `<div class="lbl">${a === 'coopt' && m.leader ? `Co-opt ${esc(m.leader.name)}` : A.name}${A.pc ? ` (${A.pc} PC)` : ''}</div><div class="small muted">${why ? `<span class="bad">${esc(why)}</span>` : effects[a]}</div>`,
+        label: `<div class="lbl">${a === 'coopt' && m.leader ? `Co-opt ${esc(m.leader.name)}` : A.name}</div><div class="small muted">${why ? `<span class="bad">${esc(why)}</span>` : effects[a]}</div>`,
         fn: () => { const r = movementAction(g, k, a); this.track('move:' + a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); },
       };
     });
-    buttons.push({ cls: 'opt', label: `<div class="lbl">Wait and watch</div><div class="small muted">Do nothing for now. You have ${Math.round(c.pc)} political capital; you can still act from the Politics tab.</div>` });
+    buttons.push({ cls: 'opt', label: `<div class="lbl">Wait and watch</div><div class="small muted">Do nothing for now. You can still act from the Politics tab.</div>` });
     this.openModal({
       art: sceneSVG('crowd', 'mov' + k + g.month), kicker: `${def.icon} ${esc(def.name)} · ${gameDate(g)}`,
       title: `The ${esc(def.name)} Takes to the Streets`, body: this.withPortrait(it.charId, body), buttons,

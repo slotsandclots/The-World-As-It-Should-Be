@@ -47,25 +47,41 @@ function techAvailable(c, id) {
   return !R.done.includes(id) && TECHS[id].req.every(r => R.done.includes(r));
 }
 
+const _TECH_CACHE = new WeakMap();
+function _ensureTechCache(c) {
+  const done = c.research.done;
+  let tc = _TECH_CACHE.get(c);
+  if (tc && tc.n === done.length && tc.ref === done) return tc;
+  tc = { n: done.length, ref: done, sum: {}, prod: {} };
+  _TECH_CACHE.set(c, tc);
+  return tc;
+}
+
 // Sum a numeric field across every researched technology.
 function techSum(c, field) {
-  let s = 0;
   if (!c.research) return 0;
-  for (const id of c.research.done) s += TECHS[id][field] || 0;
-  return s;
+  const tc = _ensureTechCache(c);
+  if (field in tc.sum) return tc.sum[field];
+  let s = 0;
+  const done = c.research.done;
+  for (let i = 0; i < done.length; i++) s += TECHS[done[i]][field] || 0;
+  return (tc.sum[field] = s);
 }
 
 // Output multiplier for a building type.
 function techProd(c, buildingType) {
   if (!c.research) return 1;
+  const tc = _ensureTechCache(c);
+  if (buildingType in tc.prod) return tc.prod[buildingType];
   const kind = BUILDINGS[buildingType].kind;
   let m = 1;
-  for (const id of c.research.done) {
-    const T = TECHS[id];
+  const done = c.research.done;
+  for (let i = 0; i < done.length; i++) {
+    const T = TECHS[done[i]];
     if (T.prod && T.prod[kind]) m += T.prod[kind];
     if (T.prodB && T.prodB[buildingType]) m += T.prodB[buildingType];
   }
-  return m;
+  return (tc.prod[buildingType] = m);
 }
 
 function researchRate(c) {

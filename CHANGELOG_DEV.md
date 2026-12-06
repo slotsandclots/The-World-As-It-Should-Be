@@ -1,15 +1,21 @@
 # Development Changelog
 
-## 2026-12-05 — Baseline Audit & Root-Cause Discovery (`main` @ `7b4aec7`)
-- **Environment Verified:** Installed Node dependencies (`playwright@1.49.1`), configured `/usr/bin/google-chrome` headless Chromium.
-- **Verified Baseline Diagnostics (`main` @ `7b4aec7`):**
-  - `npm run test:browser`: PASS (14 tabs, 17 map modes, WebGL 3D map, campaign objective).
-  - `node tools/simtest.js`: PASS (48.1s, 50y to month 601, save 914KB reload ok, 11/14 alive).
-  - `node tools/econtest.js`: PASS (79.2 ms/mo avg, 20y, save 844KB reload ok, 13/14 alive).
-  - `node tools/events-audit.js`: PASS (79 events, 231 options: 213 real / 92%, 2 chain, 16 flat, 0 errors).
-  - `node tools/balance-report.js`: PASS (229s, 76.683 ms/mo, Stability 45.733, Growth 1.27%/yr, Bankruptcy waves 201.167/world).
-  - `node tools/invariants.js`: FAIL (3 of 8 worlds broke `trade conserved`, `trade balances sum to zero`, `money and credit are finite` with `econ.reserves = null`).
-  - `node tools/test.js`: Timed out locally at 590s (CI reference in #127: 132/132 in 456s).
-- **Captured & Visually Audited UI Screenshots (`1440x900` + `1280x720`):** Identified colorblind legend mismatch (`VIS-01`), missing `Trade` tab icon (`VIS-04`), `1280px` topbar wrapping (`VIS-06`), Trade "Make it at home" inline layout (`VIS-07`), and World table/Constitution/setup clipping (`VIS-08`, `VIS-09`).
-- **Root-Caused Issue `#127` (`Stability = NaN` in `prudence.js`):** Replayed `prudence-3` (Thalica / Free Rhauria, month 378) and traced `NaN` from `clamp(..., 0, yearlyOf(incPC) * 2 + 5)` returning `-113.24` negative pop wealth -> `fb = -240.18` -> `E.D.grain = -1439.47` -> `Math.pow(neg, 0.7) = NaN` in `clearMarkets`.
-- **Root-Caused PR `#126` CI Failure:** `payCost()` inside `tickDiplomacy` runs after `nations` (`financeBudget`), breaking `closed loop: state debt has real holders`.
+## 2026-12-05 / 2026-12-06 — Full Autonomous Audit, Stabilization & Stress Testing (`7b4aec7` → `28fface`)
+
+### Phase 1 — Baseline Audit & Root-Cause Analysis
+- **PR `#128` ([`docs/audit-baseline`](https://github.com/slotsandclots/The-World-As-It-Should-Be/pull/128), `f76a72e`):** Established baseline 8-document audit, Playwright Chromium capture workflow (`1440×900` + `1280×720`), root-caused Nightly Debug `#127` (`clamp(..., 0, neg)` -> `NaN` in `prudence-3` month 378), and diagnosed PR `#126` `closed loop: state debt has real holders` failure (`browser` 1m2s PASS, `simulation` 12m7s PASS).
+
+### Phase 2 — Critical Simulation & PR Pipeline Recovery
+- **PR `#129` ([`fix/prudence-nan-and-stability`](https://github.com/slotsandclots/The-World-As-It-Should-Be/pull/129), `a0c09b5`):** Closed Issue `#127`. Fixed inverted `clamp` bounds (`js/rng.js`) and negative wealth/grain demand cascades (`js/economy.js`), initialized split/reborn `reserves`/`money`/`fx` (`js/civilwar.js`, `js/empire.js`), added `absorbTradeAccounts` (`js/economy.js`, `js/sim.js`), and hardened `invariants-checks.js`. Verified `invariants.js` `8/8` clean and `prudence.js` passing `6/6`.
+- **PR `#125` ([`feat/one-action-system`](https://github.com/slotsandclots/The-World-As-It-Should-Be/pull/125), `af2e067`):** Synced onto `main`, resolved `tools/test.js` merge conflict preserving full test coverage, verified `fingerprint.js` & `test:browser`, merged cleanly (`browser` 1m44s PASS, `simulation` 12m36s PASS).
+- **PR `#126` ([`feat/retire-pc-step1-diplo`](https://github.com/slotsandclots/The-World-As-It-Should-Be/pull/126), `4e89414`):** Added monthly `debtSync` + `reconcileDebtHolders`, retargeted base to `main` after PR `#125`, verified `5/5 retiring political capital`, `debtSync`, `8/8 closed loop`, and merged cleanly (`browser` 1m35s PASS, `simulation` 7m6s PASS).
+
+### Phase 3 — Events, Save/Load & Visual Polish
+- **PR `#130` ([`fix/events-ai-saveload`](https://github.com/slotsandclots/The-World-As-It-Should-Be/pull/130), `929d0e3`):** Fixed `termLimit` outgoing-leader flagging (`js/events.js#L570`), added free-resource `cond` guards to `ruralExodus`/`merchantFleetBoom` (`js/events-more.js`), audited `serializeGame`/`deserializeGame` (`rng.getState()` bit-exact), empircally tested & rejected `expInF` investment scaling (`archipelago` `bal-2` regression), and added 2 regression tests (`browser` 2m7s PASS, `simulation` 9m46s PASS).
+- **PR `#131` ([`ui/visual-and-accessibility-fixes`](https://github.com/slotsandclots/The-World-As-It-Should-Be/pull/131), `2af13b5`):** Resolved `VIS-01`..`VIS-10`: colorblind Okabe-Ito legend ramp + `closeModal` `!el` guard (`js/ui.js`), hemicycle partner IDs (`js/screencharts.js`), `econ.unemployment` (`js/workspace.js`), `'trade'` SVG icon (`js/art.js`), `Settings.isReducedMotion()` (`js/render.js`, `js/warvisuals.js`, `css/polish.css`), Constitution wrapping (`css/polish.css`), Trade "Make it at home" rows (`js/ui-trade.js`, `css/style.css`), `1280px` topbar / World table / setup layout (`css/style.css`), re-verified across 26 Chromium screenshots (`browser` 1m35s PASS, `simulation` 7m0s PASS).
+
+### Phase 4 — Performance Optimization & Multi-Century Stress Harness
+- **PR `#132` ([`testing/stress-harness`](https://github.com/slotsandclots/The-World-As-It-Should-Be/pull/132), `28fface` / `714e9f3`):**
+  - Applied bit-exact hot-path optimizations across `js/tech.js` (`WeakMap` `_TECH_CACHE`), `js/sim.js`, `js/laws.js`, `js/economy.js`, and `js/tradeflows.js`, cutting `balance-report.js` runtime `-28%` (`75.47 -> 54.32 ms/mo`).
+  - Converted `tools/test.js` and `tools/events-audit.js` from repeated cold regeneration to `structuredClone` base-world cloning (`events-audit.js` `162.2s -> 23.0s`; `test.js` unpartitioned `142/142` in `8m 29s` locally and CI `simulation` `12m 36s -> 4m 31s`).
+  - Created `tools/stress-test.js` (`1y–1,000y` multi-seed benchmark) and fixed 3 multi-century bugs uncovered in `250y–1,000y` runs: IEEE-754 negative `fe` ULP underflow (`js/economy.js#L414-L417`), negative corporate loss `taxGross` drain (`js/economy.js#L584-L585`), and perpetual non-interest `D.arrears` default loops (`js/sim.js#L353`), verified with 3 new regression tests and zero broken invariants through year `1,000` (`stress-500`, `332.3s`, `rss=414.5MB`, `heap=179.8MB`).

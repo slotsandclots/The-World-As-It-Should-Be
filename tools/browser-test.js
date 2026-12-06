@@ -424,6 +424,24 @@ const { chromium } = require('playwright');
     await page.selectOption('#capital-kind', 'bonds');
     await page.selectOption('#capital-kind', 'all');
   }
+  // The Wars map mode: a war between two AI nations shows in the legend with both sides, and a side's name opens that nation.
+  const warIds = await page.evaluate(() => {
+    const g = App.game, alive = g.countries.filter(c => c.alive && c.id !== g.player);
+    for (const x of alive) for (const n of getNeighbors(g, x.id)) { const y = g.countries[n]; if (y && y.alive && y.id !== g.player && !atWarWith(g, x.id, y.id)) { declareWar(g, x.id, y.id); return [x.id, y.id]; } }
+    return null;
+  });
+  await page.click('#map-modes [data-mode="wars"]');
+  if (warIds) {
+    const lgText = await page.$eval('#map-legend', el => el.textContent);
+    if (!/since/.test(lgText) || !(await page.$(`#map-legend [data-act="select"][data-id="${warIds[0]}"]`))) errors.push('Wars map mode should list the war and its sides: ' + lgText.slice(0, 200));
+    else {
+      await page.click(`#map-legend [data-act="select"][data-id="${warIds[0]}"]`);
+      const sel = await page.evaluate(() => UI.selected);
+      if (sel !== warIds[0]) errors.push('Clicking a side in the Wars legend should open that nation, got ' + sel);
+    }
+    const colors = await page.evaluate(ids => ids.map(id => App.renderer.countryColor(App.game, App.game.countries[id], 'wars', App.game.player).join(',')), warIds);
+    if (colors[0] === colors[1] || colors[0] === '95,98,110') errors.push('The two sides of a war should have their own colours: ' + colors.join(' | '));
+  }
   await page.click('#map-modes [data-mode="stability"]');
   if (!(await page.$('#map-legend .lg-grad'))) errors.push('Stability map mode should show an interactive gradient legend');
   await page.click('#map-modes [data-mode="political"]');
@@ -436,6 +454,17 @@ const { chromium } = require('playwright');
     const r = m.canvas.getBoundingClientRect();
     const d0 = m.goal.d; m.zoomButton('in');
     if (!(m.goal.d < d0)) out.push('zooming in did not move the camera closer');
+    m.zoomButton('reset');
+    // Smooth zoom: a line-scrolling mouse's notch is a real step, a flick is capped, and several wheel steps in a
+    // row (before the camera catches up) keep the point under the cursor where it was.
+    if (!(wheelPixels({ deltaY: 3, deltaMode: 1 }) === 48 && wheelPixels({ deltaY: 5000, deltaMode: 0 }) === 300)) out.push('wheel steps are not scaled by deltaMode or capped');
+    // From a middle zoom, away from the map's edges where the view is held in place.
+    m.goal.d = m.goal.d * 0.4; m.clampGoal(); Object.assign(m.cam, m.goal);
+    const cx = r.left + r.width * 0.58, cy = r.top + r.height * 0.5;
+    const p0 = m.groundAt(cx, cy, Object.assign({}, m.goal));
+    m.zoomBy(0.8, cx, cy); m.zoomBy(0.8, cx, cy); m.zoomBy(0.8, cx, cy);
+    const p1 = m.groundAt(cx, cy, Object.assign({}, m.goal)); m.placeCamera(m.cam);
+    if (p0 && p1 && Math.hypot(p1.x - p0.x, p1.z - p0.z) > 0.05) out.push(`zooming slid the map under the cursor by ${Math.hypot(p1.x - p0.x, p1.z - p0.z).toFixed(2)}`);
     m.zoomButton('reset');
     let hit = -1;
     for (let k = 0; k < 40 && hit < 0; k++) hit = App.renderer.provinceAt(r.left + r.width * (0.3 + (k % 8) * 0.06), r.top + r.height * (0.3 + Math.floor(k / 8) * 0.1));
