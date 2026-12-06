@@ -638,20 +638,22 @@ Object.assign(UI, {
   showSetup(first) {
     App.setSpeed(0);
     const seed = Math.random().toString(36).slice(2, 8);
-    const emblem = `<svg class="setup-emblem" viewBox="0 0 32 32" width="64" height="64" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.1"/><circle cx="16" cy="16" r="15.5" fill="none" stroke="currentColor" stroke-width=".4"/><path d="M2 16h28M16 2c5 4 6.5 9 6.5 14S21 26 16 30M16 2c-5 4-6.5 9-6.5 14S11 26 16 30" fill="none" stroke="currentColor" stroke-width=".8"/><path d="M16 7l2 4.2 4.6.6-3.3 3.2.8 4.6L16 17.4l-4.1 2.2.8-4.6-3.3-3.2 4.6-.6z" fill="currentColor"/></svg>`;
+    const emblem = `<svg class="setup-emblem" viewBox="0 0 32 32" width="46" height="46" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.1"/><circle cx="16" cy="16" r="15.5" fill="none" stroke="currentColor" stroke-width=".4"/><path d="M2 16h28M16 2c5 4 6.5 9 6.5 14S21 26 16 30M16 2c-5 4-6.5 9-6.5 14S11 26 16 30" fill="none" stroke="currentColor" stroke-width=".8"/><path d="M16 7l2 4.2 4.6.6-3.3 3.2.8 4.6L16 17.4l-4.1 2.2.8-4.6-3.3-3.2 4.6-.6z" fill="currentColor"/></svg>`;
+    const dieSvg = `<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" style="display:block"><rect x="2.5" y="2.5" width="15" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="6.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="13.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="10" cy="10" r="1.2" fill="currentColor"/><circle cx="6.5" cy="13.5" r="1.2" fill="currentColor"/><circle cx="13.5" cy="13.5" r="1.2" fill="currentColor"/></svg>`;
     const body = `${emblem}<p class="setup-title">The World<i>As It Should Be</i></p>
       <p class="setup-tag">Take the helm of any nation. Win elections or rig them, build an empire or a union, and steer your people through coups, crashes and wars.</p>
       <div id="setup-continue"></div>
-      <button class="gold" id="setup-campaign" style="width:100%;padding:10px;font-family:var(--display);letter-spacing:.06em" title="A story campaign that teaches you the game">▶ Campaign: The First Republic</button>
-      <p class="small muted" style="text-align:center;margin:6px 0 0">New here? The campaign is a short story that teaches you the game.</p>
+      <button class="gold" id="setup-campaign" style="width:100%;padding:8px 10px;font-family:var(--display);letter-spacing:.06em" title="A story campaign that teaches you the game">▶ Campaign: The First Republic</button>
+      <p class="small muted" style="text-align:center;margin:4px 0 0">New here? Start the guided story campaign.</p>
       <hr class="setup-rule">
       <h4 style="margin-top:0">A new world</h4>
-      <div class="form-row"><label>Seed</label><input type="text" id="setup-seed" value="${seed}"><button id="setup-dice" title="Random seed">🎲</button></div>
+      <div class="form-row"><label>Seed</label><input type="text" id="setup-seed" value="${seed}"><button id="setup-dice" title="Random seed" aria-label="Random seed">${dieSvg}</button></div>
       <div class="form-row"><label>World</label><select id="setup-model">${WORLD_MODEL_ORDER.map(k => `<option value="${k}">${WORLD_MODELS[k].name}</option>`).join('')}</select></div>
-      <p class="small muted" id="setup-model-desc" style="margin:-4px 0 6px 122px">${WORLD_MODELS.continents.desc}</p>
-      <div class="form-row"><label>Nations</label><input type="range" id="setup-n" min="4" max="40" value="14" style="flex:1"><b id="setup-n-v" style="width:24px">14</b></div>
+      <p class="small muted setup-desc" id="setup-model-desc">${WORLD_MODELS.continents.desc}</p>
+      <div class="form-row"><label>Nations</label><input type="range" id="setup-n" min="4" max="40" value="14" style="flex:1"><b id="setup-n-v" style="width:24px;text-align:right">14</b></div>
       <div class="form-row"><label>Map size</label><select id="setup-size"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option></select></div>
-      <div class="form-row"><label>Difficulty</label><select id="setup-diff">${DIFFICULTY_ORDER.map(k => `<option value="${k}" ${k === 'normal' ? 'selected' : ''} title="${esc(DIFFICULTY[k].desc)}">${DIFFICULTY[k].name}: ${esc(DIFFICULTY[k].desc)}</option>`).join('')}</select></div>
+      <div class="form-row"><label>Difficulty</label><select id="setup-diff">${DIFFICULTY_ORDER.map(k => `<option value="${k}" ${k === 'normal' ? 'selected' : ''}>${DIFFICULTY[k].name}</option>`).join('')}</select></div>
+      <p class="small muted setup-desc" id="setup-diff-desc">${esc(DIFFICULTY.normal.desc)}</p>
       <p class="setup-preview-note" id="setup-note">Charting the world…</p>`;
     const opts = el => ({ model: el.querySelector('#setup-model').value, size: el.querySelector('#setup-size').value, countries: +el.querySelector('#setup-n').value, difficulty: el.querySelector('#setup-diff').value });
     let el = null;
@@ -671,7 +673,7 @@ Object.assign(UI, {
         const seedV = el.querySelector('#setup-seed').value || 'world';
         App.showPreview(seedV, opts(el));
         const n = App.game.countries.length;
-        note.textContent = `Seed “${seedV}” · ${n} nations · you pick yours after generating`;
+        note.textContent = `Seed “${seedV}” · ${n} nations · pick yours next`;
       }, 380);
     };
     el = this.openModal({
@@ -688,7 +690,11 @@ Object.assign(UI, {
           preview();
         });
         el.querySelector('#setup-size').addEventListener('change', preview);
-        el.querySelector('#setup-diff').addEventListener('change', preview);
+        el.querySelector('#setup-diff').addEventListener('change', e => {
+          const d = DIFFICULTY[e.target.value];
+          if (d) el.querySelector('#setup-diff-desc').textContent = d.desc;
+          preview();
+        });
         el.querySelector('#setup-seed').addEventListener('input', preview);
         el.querySelector('#setup-dice').addEventListener('click', () => { el.querySelector('#setup-seed').value = Math.random().toString(36).slice(2, 8); preview(); });
         el.querySelector('#setup-campaign').addEventListener('click', () => { clearTimeout(timer); this.closeModal(el); App.startCampaign(); });

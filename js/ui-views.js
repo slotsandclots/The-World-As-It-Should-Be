@@ -103,17 +103,17 @@ Object.assign(UI, {
     return `<div class="card"><h3>Balance of payments</h3>
       <p class="small muted">Every import is paid for in foreign currency, earned by exports or borrowed from abroad. Owners' capital that finds no use at home is lent to nations short of reserves, and earns interest. A nation that can neither pay nor borrow must cut its imports. ${onGold(c) ? 'On the gold standard the currency is held at its parity: deficits are paid in gold, so money shrinks and prices fall, and if the reserves run out speculators attack the parity.' : 'The currency floats: it falls as reserves drain.'}</p>
       <div class="grid2 small">
-        <div class="kv"><span>Foreign reserves</span><span class="${E.reserves < 0 ? 'bad' : E.reserves < reserveTarget(c) ? 'warn' : ''}">${this.slideSpan('reserves', E.reserves, fmtMoney)} (${pct(E.reserves / Math.max(0.01, c.gdp))} of GDP, ${months.toFixed(0)} months of imports)</span></div>
+        <div class="kv" title="${pct(E.reserves / Math.max(0.01, c.gdp))} of GDP · ${months.toFixed(0)} months of imports"><span>Reserves</span><span class="${E.reserves < 0 ? 'bad' : E.reserves < reserveTarget(c) ? 'warn' : ''}">${this.slideSpan('reserves', E.reserves, fmtMoney)} (${months.toFixed(0)}m)</span></div>
         <div class="kv"><span>Trade balance</span><span class="${E.tradeBalance < 0 ? 'bad' : 'good'}">${fmtMoney(E.tradeBalance)}/mo</span></div>
-        <div class="kv"><span>Owed abroad</span><span>${fmtMoney(extDebtOf(c))} (${pct(extDebtOf(c) / Math.max(0.01, c.gdp))} of GDP)</span></div>
-        ${c.debt && c.debt.foreign && Object.keys(c.debt.foreign).length ? `<div class="kv" title="State bonds bought by lenders abroad. They paid for them in foreign currency, and their interest and repayments are paid out of our reserves."><span>State bonds held abroad</span><span>${fmtMoney(Object.values(c.debt.foreign).reduce((a, v) => a + v, 0))}</span></div>` : ''}
+        <div class="kv" title="${pct(extDebtOf(c) / Math.max(0.01, c.gdp))} of GDP"><span>Owed abroad</span><span>${fmtMoney(extDebtOf(c))} (${pct(extDebtOf(c) / Math.max(0.01, c.gdp))})</span></div>
+        ${c.debt && c.debt.foreign && Object.keys(c.debt.foreign).length ? `<div class="kv" title="State bonds bought by lenders abroad. They paid for them in foreign currency, and their interest and repayments are paid out of our reserves."><span>Foreign bonds</span><span>${fmtMoney(Object.values(c.debt.foreign).reduce((a, v) => a + v, 0))}</span></div>` : ''}
         <div class="kv"><span>Lent abroad</span><span>${fmtMoney(extAssetsOf(g, c))}</span></div>
-        <div class="kv" title="${extRateParts(g, c).filter(p => p[1] > 0).map(([n, v]) => `${n}: ${(v * 100).toFixed(1)}%`).join(' · ')}. Borrowing falls as the rate rises."><span>Interest paid abroad</span><span>${fmtMoney((E.interestOut || 0) / pStep)}/mo at ${(extRate(c, g) * 100).toFixed(1)}%</span></div>
-        <div class="kv" title="Banks lend part of the reserves we have to spare abroad, as far as their capital allows. If a borrower defaults, our banks lose capital."><span>Our banks' loans abroad</span><span>${fmtMoney(E.bankAbroad || 0)}</span></div>
-        <div class="kv"><span>Borrowed abroad</span><span>${fmtMoney((E.borrowed || 0) / pStep)}/mo</span></div>
-        ${c.extDefaulted != null && g.month - c.extDefaulted < PAY.DEFAULT_MEMORY ? `<div class="kv" title="Lenders abroad remember a default for five years."><span>Credit abroad</span><span class="bad">None for ${Math.ceil(monthlyOf(PAY.DEFAULT_MEMORY - (g.month - c.extDefaulted)))} more year(s): we defaulted</span></div>` : ''}
-        <div class="kv" title="${onGold(c) ? 'On the gold standard the currency is held at its parity. Deficits are paid in gold, so the money supply shrinks and prices fall instead of the currency.' : 'A floating currency: it falls as reserves run short: imports cost more at home and exporters earn more at home.'}"><span>Exchange rate</span><span class="${(E.fx || 1) < 0.9 ? 'warn' : ''}">${this.slideSpan('fx', E.fx || 1, v => v.toFixed(2) + '×')} real, ${onGold(c) ? `gold parity ${(E.parity || 1).toFixed(2)}` : 'floating'}</span></div>
-        ${onGold(c) ? `<div class="kv" title="Speculators attack the parity when reserves fall below ${pct(-PAY.ATTACK_AT)} of GDP."><span>Gold flow</span><span class="${(E.goldFlow || 0) < 0 ? 'warn' : ''}">${fmtSigned(yearlyOf((E.goldFlow || 0) / pStep) * 100)}% of money a year</span></div>` : ''}
+        <div class="kv" title="${extRateParts(g, c).filter(p => p[1] > 0).map(([n, v]) => `${n}: ${(v * 100).toFixed(1)}%`).join(' · ')}. Borrowing falls as the rate rises."><span>Foreign interest</span><span>${fmtMoney((E.interestOut || 0) / pStep)}/mo (${(extRate(c, g) * 100).toFixed(1)}%)</span></div>
+        <div class="kv" title="Banks lend part of the reserves we have to spare abroad, as far as their capital allows. If a borrower defaults, our banks lose capital."><span>Bank loans out</span><span>${fmtMoney(E.bankAbroad || 0)}</span></div>
+        <div class="kv"><span>Borrowed</span><span>${fmtMoney((E.borrowed || 0) / pStep)}/mo</span></div>
+        ${c.extDefaulted != null && g.month - c.extDefaulted < PAY.DEFAULT_MEMORY ? `<div class="kv" title="Lenders abroad remember a default for five years."><span>Foreign credit</span><span class="bad">Cut (${Math.ceil(monthlyOf(PAY.DEFAULT_MEMORY - (g.month - c.extDefaulted)))}y)</span></div>` : ''}
+        <div class="kv" title="${onGold(c) ? 'On the gold standard the currency is held at its parity. Deficits are paid in gold, so the money supply shrinks and prices fall instead of the currency.' : 'A floating currency: it falls as reserves run short: imports cost more at home and exporters earn more at home.'}"><span>Exchange rate</span><span class="${(E.fx || 1) < 0.9 ? 'warn' : ''}">${this.slideSpan('fx', E.fx || 1, v => v.toFixed(2) + '×')} ${onGold(c) ? `gold` : 'float'}</span></div>
+        ${onGold(c) ? `<div class="kv" title="Speculators attack the parity when reserves fall below ${pct(-PAY.ATTACK_AT)} of GDP."><span>Gold flow</span><span class="${(E.goldFlow || 0) < 0 ? 'warn' : ''}">${fmtSigned(yearlyOf((E.goldFlow || 0) / pStep) * 100)}%/yr</span></div>` : ''}
       </div>
       ${P.owe.length ? `<div class="small">We owe: ${list(P.owe)}</div>` : ''}${P.owed.length ? `<div class="small">Owe us: ${list(P.owed)}</div>` : ''}
       ${E.attack ? `<div class="alert bad small"><b>Run on the currency</b> for ${g.month - E.attack.since} month(s): owners are sending ${fmtMoney(E.attack.flight / pStep)} a month abroad and interest rates carry a ${pct(PAY.DEFEND_PREMIUM)} premium to defend the parity. The attack ends when reserves are back above ${pct(PAY.ATTACK_OVER)} of GDP, or once they have risen four months running. ${E.attack.defend != null ? ` In ${gameDate(g, E.attack.defend)} we vowed to defend the parity.` : ''} <button data-act="currencyrun" style="margin-left:6px">See who gains, who loses</button> <button class="danger" data-act="leavegold" style="margin-left:6px">Leave the gold standard</button></div>` : onGold(c) && E.reserves / Math.max(0.01, c.gdp) < PAY.ATTACK_AT / 2 ? `<div class="alert warn small">Reserves are running low: speculators will attack the parity if they fall below ${pct(-PAY.ATTACK_AT)} of GDP.</div>` : ''}
@@ -228,22 +228,23 @@ Object.assign(UI, {
         <div style="display:flex;gap:6px;margin-top:6px"><button data-act="lawact" data-a="abandon">Withdraw</button><button class="danger" data-act="lawact" data-a="decree">${this.forceLabel(c, g, R)}</button></div>${this.forceHtml(c, g, R)}</div>`;
     }
     if (c.lawChoice && LAW_CATS[c.lawChoice.cat]) { const LC = c.lawChoice, C = LAW_CATS[LC.cat]; h += this.sinceChoiceHtml(c, g, LC, `We adopted ${C.opts[LC.opt] ? C.opts[LC.opt].name : LC.opt} (${C.name.toLowerCase()})`); }
-    if (typeof constitutionMatrixHtml === 'function') h += constitutionMatrixHtml(c);
     const pick = this.lawPick || {}, clout = interestClout(c);
-    for (const cat of LAW_KEYS) {
-      const C = LAW_CATS[cat], cur = c.laws[cat];
-      h += `<div class="kv"><span>${C.name}</span><span><b title="${esc(C.opts[cur].desc)}">${esc(C.opts[cur].name)}</b>${cur !== P[cat] ? ' ◇' : ''} <a href="#" data-act="lawpick" data-cat="${cat}" data-opt="">${pick.cat === cat ? '▴' : 'change'}</a></span></div>`;
-      if (pick.cat === cat) {
-        for (const opt in C.opts) {
-          if (opt === cur) continue;
-          const O = C.opts[opt], sup = lawSupport(g, c, cat, opt);
-          const fx = Object.fromEntries(Object.entries(O.fx).map(([k, v]) => [k, v - (C.opts[cur].fx[k] || 0)]).concat(Object.entries(C.opts[cur].fx).filter(([k]) => !(k in O.fx)).map(([k, v]) => [k, -v])).filter(([k, v]) => v && !['growth', 'pc', 'army'].includes(k) && !FACTION_KEYS.includes(k)));
-          h += `<div class="opt" style="margin:6px 0;cursor:default;border:1px solid var(--line);border-radius:5px;${pick.opt === opt ? 'border-color:var(--gold)' : ''}"><div class="lbl">${esc(O.name)}${opt === P[cat] ? ' <span class="ftag">tradition</span>' : ''}</div><div class="small muted">${esc(O.desc)}</div><div>${describeEffects(fx)}</div>${this.winnersHtml(c, g, cat, opt, clout)}
-            <div class="small" style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><span>Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b></span>
-            <span><button class="primary" data-act="propose" data-cat="${cat}" data-opt="${opt}" ${R ? 'disabled' : ''}>Propose</button>
-            ${canReferendum(c) ? `<button data-act="referendum" data-cat="${cat}" data-opt="${opt}" ${referendumWait(g, c) > 0 ? 'disabled' : ''} title="Put it to the people: decided at once by the public's views, class by class. Win: +5 legitimacy. Lose: −6 legitimacy, −3 approval. No more than one a year.${referendumWait(g, c) > 0 ? ` Next possible in ${Math.ceil(referendumWait(g, c))} month(s).` : ''}">Referendum · public ${pct(publicSupport(g, c, cat, opt))}</button>` : ''}</span></div></div>`;
-        }
+    if (typeof constitutionMatrixHtml === 'function') h += constitutionMatrixHtml(c, pick.cat);
+    if (pick.cat && LAW_CATS[pick.cat]) {
+      const cat = pick.cat, C = LAW_CATS[cat], cur = c.laws[cat];
+      h += `<div class="law-drawer"><div class="law-drawer-head"><span><b>${esc(C.name)}</b> · current: ${esc(C.opts[cur].name)}${cur !== P[cat] ? ' ◇' : ''}</span><a href="#" data-act="lawpick" data-cat="${cat}" data-opt="">Close ✕</a></div>`;
+      for (const opt in C.opts) {
+        if (opt === cur) continue;
+        const O = C.opts[opt], sup = lawSupport(g, c, cat, opt);
+        const fx = Object.fromEntries(Object.entries(O.fx).map(([k, v]) => [k, v - (C.opts[cur].fx[k] || 0)]).concat(Object.entries(C.opts[cur].fx).filter(([k]) => !(k in O.fx)).map(([k, v]) => [k, -v])).filter(([k, v]) => v && !['growth', 'pc', 'army'].includes(k) && !FACTION_KEYS.includes(k)));
+        h += `<div class="opt" style="margin:6px 0;cursor:default;border:1px solid var(--line);border-radius:5px;${pick.opt === opt ? 'border-color:var(--gold)' : ''}"><div class="lbl">${esc(O.name)}${opt === P[cat] ? ' <span class="ftag">tradition</span>' : ''}</div><div class="small muted">${esc(O.desc)}</div><div>${describeEffects(fx)}</div>${this.winnersHtml(c, g, cat, opt, clout)}
+          <div class="small" style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><span>Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b></span>
+          <span><button class="primary" data-act="propose" data-cat="${cat}" data-opt="${opt}" ${R ? 'disabled' : ''}>Propose</button>
+          ${canReferendum(c) ? `<button data-act="referendum" data-cat="${cat}" data-opt="${opt}" ${referendumWait(g, c) > 0 ? 'disabled' : ''} title="Put it to the people: decided at once by the public's views, class by class. Win: +5 legitimacy. Lose: −6 legitimacy, −3 approval. No more than one a year.${referendumWait(g, c) > 0 ? ` Next possible in ${Math.ceil(referendumWait(g, c))} month(s).` : ''}">Referendum · public ${pct(publicSupport(g, c, cat, opt))}</button>` : ''}</span></div></div>`;
       }
+      h += '</div>';
+    } else {
+      h += '<p class="small muted" style="margin:4px 0 0;text-align:center">Click any law tile above to review alternatives or propose a reform.</p>';
     }
     return h + '</div>';
   },
@@ -371,7 +372,7 @@ Object.assign(UI, {
       <div class="kv" data-tip="pc"><span>Political capital</span><span>${Math.floor(c.pc)} (+${pcIncome(c).toFixed(1)}/mo)</span></div>
       ${c.overlord != null ? `<div class="kv"><span>Overlord</span><span class="warn">${esc(g.countries[c.overlord].name)} (${SUBJECT_TYPES[c.subjectType].name})</span></div>` : subjectsOf(g, c.id).length ? `<div class="kv"><span>Subjects</span><span>${subjectsOf(g, c.id).length}</span></div>` : ''}
       <div class="kv" data-tip="infamy"><span>Infamy</span><span class="${(c.infamy || 0) >= INFAMY.coalitionAt ? 'bad' : (c.infamy || 0) > 15 ? 'warn' : ''}">${Math.round(c.infamy || 0)}</span></div>
-      <div class="kv" title="Conquered land that has not yet been integrated (20 years): pays less tax, supplies fewer soldiers, and breeds unrest."><span>Non-core land</span><span class="${(c.nonCoreShare || 0) > 0.2 ? 'warn' : ''}">${c.nonCoreCount || 0} prov · ${pct(c.nonCoreShare || 0)} of pop</span></div>
+      <div class="kv" title="Conquered land that has not yet been integrated (20 years): pays less tax, supplies fewer soldiers, and breeds unrest."><span>Non-core</span><span class="${(c.nonCoreShare || 0) > 0.2 ? 'warn' : ''}">${c.nonCoreCount || 0} (${pct(c.nonCoreShare || 0)})</span></div>
       <div class="kv" data-tip="needs"><span>Living standard</span><span style="color:${statColor(c.econ.avgSol * 1.4)}">${c.econ.avgSol.toFixed(0)}</span></div>
       <div class="kv"><span>Unemployment</span><span class="${c.econ.unemployment > 0.08 ? 'bad' : ''}">${pct(c.econ.unemployment, 1)}</span></div>
       <div class="kv"><span>In power</span><span>${Math.floor((g.playerMonths || 0) / 12)}y ${(g.playerMonths || 0) % 12}m</span></div>
@@ -381,7 +382,7 @@ Object.assign(UI, {
       <div><div class="lbl">Stability</div>${spark(c.hist.stability, '#e8b84a')}</div>
       <div><div class="lbl">GDP</div>${spark(c.hist.gdp, '#5b8cff')}</div>
     </div>`;
-    h += `<div class="card"><h3>Public opinion</h3><p class="small">The public is <b>${ideologyText(c.ideo)}</b>. The further it sits from the regime (■), the more unrest builds.</p>${compassSVG(c)}</div>`;
+    h += `<div class="card"><h3>Public opinion</h3><p class="small">The public is <b>${ideologyText(c.ideo)}</b>. Distance from the regime feeds unrest.</p>${compassSVG(c)}<p class="small muted compass-leg"><span><i class="leg-pub"></i> public</span><span><i class="leg-reg" style="background:${gv.color}"></i> regime</span>${gv.party === 'multi' ? '<span><i class="leg-pty"></i> parties</span>' : ''}</p></div>`;
     if (c.mods.length) {
       h += `<div class="card"><h3>Active effects</h3><div class="mods">${c.mods.filter(m => FX_LABELS[m.key] || m.key === 'growth').map(m => `${esc(m.label)}: ${m.key === 'growth' ? fmtSigned(m.v * 1200) + '% growth' : fmtSigned(m.v, 0) + ' ' + FX_LABELS[m.key]} (${m.months} mo)`).join('<br>') || 'Propaganda campaign running'}</div></div>`;
     }
@@ -427,11 +428,13 @@ Object.assign(UI, {
     const T = traitFx(L);
     const fx = [];
     const d = k => L.skills[k] - 5;
-    if (d('cha')) fx.push(`${fmtSigned(d('cha') * 0.8)} approval (charisma)`);
-    if (d('admin')) fx.push(`${fmtSigned(-d('admin') * 1.5)} corruption (administration)`);
-    if (d('diplo')) fx.push(`${fmtSigned(d('diplo') * 1.2)} relations (diplomacy)`);
-    if (d('mil')) fx.push(`${fmtSigned(d('mil'))}% army strength (military)`);
-    for (const k of ['approval', 'stability', 'corruption', 'pc']) if (T[k]) fx.push(`${fmtSigned(T[k])} ${k === 'pc' ? 'PC/month' : k} (traits)`);
+    const fxSpan = (txt, good) => `<span class="${good ? 'good' : 'bad'}">${txt}</span>`;
+    if (d('cha')) fx.push(fxSpan(`${fmtSigned(d('cha') * 0.8)} approval`, d('cha') > 0) + ' <span class="muted">(charisma)</span>');
+    if (d('admin')) fx.push(fxSpan(`${fmtSigned(-d('admin') * 1.5)} corruption`, d('admin') > 0) + ' <span class="muted">(administration)</span>');
+    if (d('diplo')) fx.push(fxSpan(`${fmtSigned(d('diplo') * 1.2)} relations`, d('diplo') > 0) + ' <span class="muted">(diplomacy)</span>');
+    if (d('mil')) fx.push(fxSpan(`${fmtSigned(d('mil'))}% army strength`, d('mil') > 0) + ' <span class="muted">(military)</span>');
+    for (const k of ['approval', 'stability', 'corruption', 'pc']) if (T[k]) fx.push(fxSpan(`${fmtSigned(T[k])} ${k === 'pc' ? 'PC/mo' : k}`, k === 'corruption' ? T[k] < 0 : T[k] > 0) + ' <span class="muted">(traits)</span>');
+    const charBtnCls = id => (['arrest', 'smear', 'retire'].includes(id) ? 'small btn-danger-subtle' : 'small');
     let h = `<div class="card leader-card"><div class="lc-portrait">${portraitSVG(L, { size: 108, gov: c.gov })}</div><div>
       <div class="small muted">${esc(leaderTitle(c))} of the ${esc(formalName(c))}</div>
       <div class="formal">${esc(L.name)}</div>
@@ -440,12 +443,12 @@ Object.assign(UI, {
       ${this.agencyHtml(c, g, L, { noBonds: true })}
       ${bar('Health', L.health)}</div></div>
       <div class="card"><h3>Skills</h3>${this.skillBars(L)}
-      <p class="small muted" style="margin-top:8px">${fx.join(' · ') || 'An unremarkable administrator.'}</p>
+      <p class="small" style="margin-top:8px">${fx.join(' · ') || '<span class="muted">An unremarkable administrator.</span>'}</p>
       <p class="small">Personal politics: <b>${ideologyText(L.ideo)}</b>.</p></div>`;
     if (c.heir) h += this.personRow(c, c.heir, `<div class="small muted">Next in line to the throne. If the ${c.leader.female ? 'Queen' : 'King'} dies, ${c.heir.female ? 'she' : 'he'} takes the crown.</div>`);
     if (c.monarch) h += this.personRow(c, c.monarch, `<div class="small muted">The crowned head of state reigns above politics and lends the government legitimacy.</div>`);
 
-    h += `<div class="card"><h3>Cabinet</h3><p class="small muted">Each minister's key skill drives their department. Ministers bring their faction's goodwill (+4 loyalty) while they're loyal; disloyal ones (below 25) work at half effort. Everyone at court wants something, and remembers how you treated them: hover their opinion of you to see why. Appointing costs no political capital, but the passed-over remember.</p>`;
+    h += `<div class="card"><h3>Cabinet</h3><p class="small muted">Each minister's key skill drives their department. Loyal ministers bring their faction's goodwill (+4); disloyal ones (below 25) work at half effort. Hover their opinion to see why.</p>`;
     for (const post of POST_KEYS) {
       const P = CABINET_POSTS[post], ch = c.cabinet[post];
       const eff = P.text(effectiveSkill(ch, post) - 5);
@@ -454,22 +457,24 @@ Object.assign(UI, {
           <div class="pact"><button class="primary small" data-act="appoint" data-post="${post}">Appoint…</button></div></div>`;
         continue;
       }
-      h += `<div class="person"><div class="pp">${portraitSVG(ch, { size: 54, gov: c.gov })}</div><div class="pinfo">
+      h += `<div class="person rich"><div class="person-top"><div class="pp">${portraitSVG(ch, { size: 50, gov: c.gov })}</div><div class="phead">
         <div class="ptitle">${P.name}</div><div><b>${esc(ch.name)}</b>, ${ch.age} ${this.factionTag(ch)}</div>
-        <div class="small">${SKILLS[P.skill]} <b>${ch.skills[P.skill]}</b> · <span class="${effectiveSkill(ch, post) >= 5 ? 'good' : 'bad'}">${eff}</span></div>
-        <div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch)}${bar('Loyalty', ch.loyalty, { tip: 'Below 25, ministers sabotage their department and may plot or leak. A minister whose goal goes unmet for two years, and who thinks little of you, resigns.' })}</div>
-        <div class="pact"><button class="small" data-act="appoint" data-post="${post}">Replace…</button><button class="small" data-act="dismiss" data-post="${post}">Dismiss</button>
-        ${charActionList(g, c, ch, ['honor']).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: 'small' })).join('')}</div></div>`;
+        <div class="small">${SKILLS[P.skill]} <b>${ch.skills[P.skill]}</b> · <span class="${effectiveSkill(ch, post) >= 5 ? 'good' : 'bad'}">${eff}</span></div></div></div>
+        <div class="pbody"><div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch)}${bar('Loyalty', ch.loyalty, { tip: 'Below 25, ministers sabotage their department and may plot or leak. A minister whose goal goes unmet for two years, and who thinks little of you, resigns.' })}
+        <div class="pact-row"><button class="small" data-act="appoint" data-post="${post}">Replace…</button>
+        ${charActionList(g, c, ch, ['honor']).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: charBtnCls(a.id) })).join('')}
+        <button class="small btn-danger-subtle" data-act="dismiss" data-post="${post}">Dismiss</button></div></div></div>`;
     }
     h += '</div>';
 
     h += `<div class="card"><h3>High command</h3><p class="small muted">The best general's skill sets the army's leadership. A disloyal, ambitious general is a coup waiting to happen.</p>`;
     for (const ch of c.generals) {
       const danger = ch.loyalty < 25 ? `<div class="small bad">⚠ Disloyal${ch.ambition > 45 ? ' and ambitious: may attempt a coup' : ''}</div>` : '';
-      h += `<div class="person"><div class="pp">${portraitSVG(ch, { size: 54, gov: c.gov })}</div><div class="pinfo">
-        <div class="ptitle">General</div><div><b>${esc(ch.name)}</b>, ${ch.age}</div><div class="small">Military <b>${ch.skills.mil}</b> · ambition ${Math.round(ch.ambition)}${ch.won || ch.lost ? ` · battles won ${ch.won || 0}, lost ${ch.lost || 0}` : ''}</div>
-        <div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch)}${bar('Loyalty', ch.loyalty)}${(ch.renown || 0) >= 1 ? bar('Renown', ch.renown, { color: 'var(--gold)', tip: 'Won in battle. Famous generals learn to command, but grow ambitious; after a war they may enter politics.' }) : ''}${danger}</div>
-        <div class="pact">${charActionList(g, c, ch, ['honor', 'retire', 'arrest']).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: 'small' })).join('')}</div></div>`;
+      h += `<div class="person rich"><div class="person-top"><div class="pp">${portraitSVG(ch, { size: 50, gov: c.gov })}</div><div class="phead">
+        <div class="ptitle">General</div><div><b>${esc(ch.name)}</b>, ${ch.age}</div>
+        <div class="small">Military <b>${ch.skills.mil}</b> · ambition ${Math.round(ch.ambition)}${ch.won || ch.lost ? ` · won ${ch.won || 0}, lost ${ch.lost || 0}` : ''}</div></div></div>
+        <div class="pbody"><div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch)}${bar('Loyalty', ch.loyalty)}${(ch.renown || 0) >= 1 ? bar('Renown', ch.renown, { color: 'var(--gold)', tip: 'Won in battle. Famous generals learn to command, but grow ambitious; after a war they may enter politics.' }) : ''}${danger}
+        <div class="pact-row">${charActionList(g, c, ch, ['honor', 'retire', 'arrest']).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: charBtnCls(a.id) })).join('')}</div></div></div>`;
     }
     h += '</div>';
 
@@ -479,13 +484,14 @@ Object.assign(UI, {
     h += `<div class="card"><h3>${GOVS[c.gov].party === 'multi' ? 'Opposition' : 'Dissidents'}</h3>`;
     if (!opp.length) h += '<p class="small muted">No organized opposition.</p>';
     for (const ch of opp) {
-      const acts = ch.role === 'dissident' ? ['arrest', 'coopt'] : ['smear', 'coopt'];
+      const acts = ch.role === 'dissident' ? ['coopt', 'arrest'] : ['coopt', 'smear'];
       const party = c.parties.find(p => p.id === ch.party);
-      h += `<div class="person"><div class="pp">${portraitSVG(ch, { size: 54, gov: c.gov })}</div><div class="pinfo">
+      h += `<div class="person rich"><div class="person-top"><div class="pp">${portraitSVG(ch, { size: 50, gov: c.gov })}</div><div class="phead">
         <div class="ptitle">${esc(roleTitle(c, ch))}</div><div>${party ? `<span class="swatch" style="background:${party.color};width:10px;height:10px"></span> ` : ''}<b>${esc(ch.name)}</b>, ${ch.age}</div>
-        <div class="small">Charisma <b>${ch.skills.cha}</b> · ${ideologyText(ch.ideo)}</div><div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch, { noBonds: true })}
-        ${ch.role === 'dissident' ? bar('Following', ch.popularity, { invert: true, tip: 'A popular dissident fuels unrest and may lead a revolution.' }) : ''}</div>
-        <div class="pact">${charActionList(g, c, ch, acts).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: 'small' })).join('')}</div></div>`;
+        <div class="small">Charisma <b>${ch.skills.cha}</b> · ${ideologyText(ch.ideo)}</div></div></div>
+        <div class="pbody"><div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch, { noBonds: true })}
+        ${ch.role === 'dissident' ? bar('Following', ch.popularity, { invert: true, tip: 'A popular dissident fuels unrest and may lead a revolution.' }) : ''}
+        <div class="pact-row">${charActionList(g, c, ch, acts).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: charBtnCls(a.id) })).join('')}</div></div></div>`;
     }
     return h + '</div>';
   },
@@ -549,13 +555,16 @@ Object.assign(UI, {
       const ld = c.igLeaders && c.igLeaders[f];
       const supM = c.igSuppressed && c.igSuppressed[f] > 0 ? Math.ceil(c.igSuppressed[f]) : 0;
       const supBadge = supM ? ` <span class="badge" style="background:#7a332b" title="Crushed uprising: clout is reduced while organization recovers">suppressed · ${supM} mo</span>` : '';
-      h += `<div class="person"><div title="${ld ? esc(ld.name) : ''}">${ld ? portraitSVG(ld, { size: 46, gov: c.gov }) : `<span class="icon">${F.icon}</span>`}</div><div class="pinfo">${bar(`${F.icon} ${star}${F.name} <span class="ftag">clout ${pct(clout[f])}</span>${supBadge}`, c.factions[f], { why: 'faction:' + f })}
-        ${ld ? `<div class="small">${esc(ld.name)}, ${ld.age} · <span class="${ld.stance === 'radical' ? 'bad' : 'good'}">${ld.stance}</span>${ld.traits.map(t => ` <span class="trait" title="${esc(TRAITS[t].desc || '')}">${TRAITS[t].name}</span>`).join('')}</div>` : ''}
-        ${(() => { const k = MOVEMENT_KEYS.find(x => MOVEMENT_IG[x] === f); const m = k && c.movements && c.movements[k]; return m && m.support > 2 ? `<div class="small">Radical wing: <b>${MOVEMENTS[k].name}</b>, ${m.support.toFixed(0)}% of the people, radicalism <span class="${m.radicalism > 60 ? 'bad' : m.radicalism > 40 ? 'warn' : 'muted'}">${Math.round(m.radicalism)}</span></div>` : ''; })()}
+      const igTitle = `${ld ? `${F.icon} ` : ''}${star}${F.name}`;
+      const igActs = `<button class="small" data-act="price" data-f="${f}" title="What the ${F.name} want in return for their loyalty: their bill, or a change of policy">Hear their price</button>` +
+        (ld ? igActionList(g, c, f).map(({ a, reason }) => this.compactActionBtn(c, 'ig', a, reason, `data-f="${f}"`, { cls: a.id === 'discredit' ? 'small btn-danger-subtle' : 'small' })).join('') : '');
+      h += `<div class="person rich"><div class="person-top"><div title="${ld ? esc(ld.name) : esc(F.name)}">${ld ? portraitSVG(ld, { size: 46, gov: c.gov }) : `<span class="ig-emblem">${F.icon}</span>`}</div>
+        <div class="phead">${bar(`<span class="ig-lbl">${igTitle}</span> <span class="ftag">clout ${pct(clout[f])}</span>${supBadge}`, c.factions[f], { why: 'faction:' + f })}
+        ${ld ? `<div class="small">${esc(ld.name)}, ${ld.age} · <span class="${ld.stance === 'radical' ? 'bad' : 'good'}">${ld.stance}</span>${ld.traits.map(t => ` <span class="trait" title="${esc(TRAITS[t].desc || '')}">${TRAITS[t].name}</span>`).join('')}</div>` : ''}</div></div>
+        <div class="pbody">${(() => { const k = MOVEMENT_KEYS.find(x => MOVEMENT_IG[x] === f); const m = k && c.movements && c.movements[k]; return m && m.support > 2 ? `<div class="small">Radical wing: <b>${MOVEMENTS[k].name}</b>, ${m.support.toFixed(0)}% of the people, radicalism <span class="${m.radicalism > 60 ? 'bad' : m.radicalism > 40 ? 'warn' : 'muted'}">${Math.round(m.radicalism)}</span></div>` : ''; })()}
         ${(() => { const P = c._pain && c._pain.parts[f]; return P && P.some(x => Math.abs(x.v) >= 0.5) ? `<div class="small" title="How the economy moves this group's loyalty target, beyond its people's living standards">Economy: ${P.filter(x => Math.abs(x.v) >= 0.5).map(x => `<span class="${x.v < 0 ? 'bad' : 'good'}">${esc(x.label)} ${x.v > 0 ? '+' : ''}${x.v.toFixed(1)}</span>`).join(' · ')}</div>` : ''; })()}
-        ${dem ? `<div class="small muted">Wants: <a href="#" data-act="lawpick" data-cat="${dem.cat}" data-opt="${dem.opt}">${esc(LAW_CATS[dem.cat].opts[dem.opt].name)}</a></div>` : ''}</div>
-        <div class="pact"><button data-act="price" data-f="${f}" title="What the ${F.name} want in return for their loyalty: their bill, or a change of policy">Hear their price</button>
-        ${ld ? igActionList(g, c, f).map(({ a, reason }) => this.compactActionBtn(c, 'ig', a, reason, `data-f="${f}"`)).join('') : ''}</div></div>`;
+        ${dem ? `<div class="small muted">Wants: <a href="#" data-act="lawpick" data-cat="${dem.cat}" data-opt="${dem.opt}">${esc(LAW_CATS[dem.cat].opts[dem.opt].name)}</a></div>` : ''}
+        <div class="pact-row">${igActs}</div></div></div>`;
     }
     h += '</div>';
 
@@ -563,7 +572,7 @@ Object.assign(UI, {
       const polls = computePolls(c);
       h += `<div class="card"><h3>Parties & polls</h3>`;
       c.parties.forEach((p, i) => {
-        h += `<div class="party-row"><span class="dot" style="background:${p.color}"></span><span>${esc(p.name)}${p.id === c.rulingParty ? ' <span class="badge" style="background:#444">governing</span>' : ''}</span><span style="text-align:right">${pct(polls[i], 1)}</span></div>`;
+        h += `<div class="party-row"><span class="dot" style="background:${p.color}"></span><span>${esc(p.name)}${p.id === c.rulingParty ? ' <span class="badge badge-gov">governing</span>' : ''}</span><span style="text-align:right">${pct(polls[i], 1)}</span></div>`;
       });
       if (c.lastElection && !c.lastElection.sham) {
         h += `<h4>Last election · ${gameDate(g, c.lastElection.month)}</h4>${this.seatBar(c.lastElection, c)}`;
@@ -572,7 +581,7 @@ Object.assign(UI, {
     } else {
       h += `<div class="card"><h3>Ruling body</h3><p class="small">${esc(c.parties[0].name)} holds all power. No opposition is permitted.</p></div>`;
     }
-    h += `<div class="card"><h3>Political compass</h3>${compassSVG(c)}<p class="small muted" style="text-align:center">● public · ■ regime${gv.party === 'multi' ? ' · small dots: parties' : ''}</p></div>`;
+    h += `<div class="card"><h3>Political compass</h3>${compassSVG(c)}<p class="small muted compass-leg"><span><i class="leg-pub"></i> public</span><span><i class="leg-reg" style="background:${gv.color}"></i> regime</span>${gv.party === 'multi' ? '<span><i class="leg-pty"></i> parties</span>' : ''}</p></div>`;
     h += this.coalitionHtml(c, g);
     h += this.woundHtml(c, g);
     h += this.movementsHtml(c);
@@ -588,13 +597,13 @@ Object.assign(UI, {
     if (typeof regimeStatusSummary !== 'function') return '';
     const S = regimeStatusSummary(g, c);
     const acts = typeof regimeActionList === 'function' ? regimeActionList(g, c) : [];
-    let h = `<div class="card"><h3>${esc(S.title)}</h3><p class="small muted" style="margin-top:0">${esc(S.desc)}</p>`;
+    let h = `<div class="card"><h3>${icon('politics', 16)} ${esc(S.title)}</h3><p class="small muted" style="margin-top:0">${esc(S.desc)}</p>`;
     if (S.metrics && S.metrics.length) {
       h += `<div class="grid2 small">${S.metrics.map(m => `<div class="kv"><span>${esc(m.label)}</span><span class="${m.cls || ''}"><b>${esc(m.val)}</b></span></div>`).join('')}</div>`;
     }
     if (S.bar) h += bar(S.bar.label, S.bar.pct, { color: S.bar.color });
     if (acts.length) {
-      h += `<div class="actions" style="margin-top:8px">${acts.map(({ a, reason }) => this.actionBtn(c, 'regimeact', a, reason)).join('')}</div>`;
+      h += `<div class="actions${acts.length === 1 ? ' actions-single' : ''}" style="margin-top:8px">${acts.map(({ a, reason }) => this.actionBtn(c, 'regimeact', a, reason)).join('')}</div>`;
     }
     return h + '</div>';
   },
@@ -613,7 +622,7 @@ Object.assign(UI, {
     if (!X.length) return '';
     const word = ['Low', 'Moderate', 'High'], cls = ['good', 'warn', 'bad'];
     const high = X.filter(x => x.level === 2).length, mid = X.filter(x => x.level === 1).length;
-    return `<div class="card"><h3>Exposure to crises</h3>
+    return `<div class="card"><h3>${icon('alert', 16)} Exposure to crises</h3>
       <p class="small muted">${high ? `${high} high risk${high > 1 ? 's' : ''}` : mid ? 'No high risks' : 'Well protected'}${mid ? `, ${mid} moderate` : ''}. Hover a line for what a prudent government does about it. Prudence costs something: smaller booms, less to invest, less to spend in a slump.</p>
       ${X.map(x => `<div class="kv" title="${esc(x.fix)}"><span>${esc(x.name)}</span><span class="${cls[x.level]}">${word[x.level]}</span></div><div class="small muted" style="margin:-2px 0 6px">${esc(x.why)}</div>`).join('')}</div>`;
   },
@@ -648,14 +657,25 @@ Object.assign(UI, {
   ownershipHtml(c, g) {
     if (typeof ownershipSummary !== 'function') return '';
     const O = ownershipSummary(g, c), M = O.model;
-    return `<div class="card"><h3>Economic system & ownership · ${esc(M.name)}</h3>
+    const isCoop = M.id === 'cooperative';
+    const stPct = Math.round(O.stateShare * 100);
+    const otherPct = Math.max(0, 100 - stPct);
+    const otherLbl = isCoop ? 'Cooperatives' : 'Private';
+    const otherCount = isCoop ? O.coop : O.priv;
+    return `<div class="card"><h3>${icon('economy', 16)} Ownership · ${esc(M.name)}</h3>
       <p class="small muted" style="margin-top:0">${esc(M.summary)} <a href="#" data-act="lawpick" data-cat="economy" data-opt="">Change in Constitution</a></p>
-      <div class="grid2 small">
-        <div class="kv"><span>State-owned plants</span><span><b>${O.state}</b> (${pct(O.stateShare)})</span></div>
-        <div class="kv"><span>${M.id === 'cooperative' ? 'Worker cooperatives' : 'Private enterprises'}</span><span><b>${M.id === 'cooperative' ? O.coop : O.priv}</b> (${pct(M.id === 'cooperative' ? O.coopShare : O.privShare)})</span></div>
-        <div class="kv"><span>Subsidized sectors</span><span>${O.activeSubs.length}/${MAX_SUBSIDIES}${O.activeSubs.length ? ' · ' + O.activeSubs.map(k => esc(BUILDINGS[k].name)).join(', ') : ''}</span></div>
-        <div class="kv"><span>Export bans</span><span>${O.activeBans.length}/${MAX_EXPORT_BANS}${O.activeBans.length ? ' · ' + O.activeBans.map(k => esc(GOODS[k].name)).join(', ') : ''}</span></div>
-      </div></div>`;
+      <div class="own-bar" title="State-owned ${stPct}% · ${otherLbl} ${otherPct}%">
+        ${stPct > 0 ? `<i class="own-st" style="width:${stPct}%"></i>` : ''}
+        ${otherPct > 0 ? `<i class="${isCoop ? 'own-coop' : 'own-priv'}" style="width:${otherPct}%"></i>` : ''}
+      </div>
+      <div class="grid2 small" style="margin-top:6px">
+        <div class="kv"><span>State-owned</span><span><b>${O.state}</b> (${stPct}%)</span></div>
+        <div class="kv"><span>${otherLbl}</span><span><b>${otherCount}</b> (${otherPct}%)</span></div>
+        <div class="kv"><span>Subsidies</span><span>${O.activeSubs.length}/${MAX_SUBSIDIES}</span></div>
+        <div class="kv"><span>Export bans</span><span>${O.activeBans.length}/${MAX_EXPORT_BANS}</span></div>
+      </div>
+      ${O.activeSubs.length ? `<div class="small muted" style="margin-top:4px">Subsidized: ${O.activeSubs.map(k => esc(BUILDINGS[k].name)).join(', ')}</div>` : ''}
+      ${O.activeBans.length ? `<div class="small muted" style="margin-top:2px">Export bans: ${O.activeBans.map(k => esc(GOODS[k].name)).join(', ')}</div>` : ''}</div>`;
   },
 
   stockpileHtml(c, g) {
@@ -665,14 +685,14 @@ Object.assign(UI, {
     for (const gk of STOCKPILE_GOODS) {
       const held = stock[gk] || 0, dem = Math.max(1, E.D[gk] || 1), mos = held / dem;
       const buying = !!buy[gk];
-      rows += `<tr><td>${esc(GOODS[gk].name)}</td><td>${held >= 1 ? `${held.toFixed(0)} <span class="muted">(${mos.toFixed(1)} mo)</span>` : '<span class="muted">0</span>'}</td>
-        <td class="${E.fulfill[gk] < 0.85 ? 'bad' : ''}">${pct(E.fulfill[gk])}</td>
-        <td><button class="small ${buying ? 'active' : ''}" data-act="stockbuy" data-g="${gk}" title="Buy from the state investment fund up to 6 months of demand">${buying ? 'Buying ✓' : 'Stockpile'}</button>
-        <button class="small" data-act="stockrel" data-g="${gk}" ${held < 0.5 ? 'disabled' : ''} title="Release half of the reserve directly into domestic supply next month">Release</button></td></tr>`;
+      rows += `<tr><td>${esc(GOODS[gk].name)}</td><td class="num">${held >= 1 ? `${held.toFixed(0)} <span class="muted">(${mos.toFixed(1)}m)</span>` : '<span class="muted">0</span>'}</td>
+        <td class="num ${E.fulfill[gk] < 0.85 ? 'bad' : ''}">${pct(E.fulfill[gk])}</td>
+        <td class="trade-act"><button class="micro ${buying ? 'active' : ''}" data-act="stockbuy" data-g="${gk}" title="Buy from the state investment fund up to 6 months of demand">${buying ? 'Buying ✓' : 'Stockpile'}</button>
+        <button class="micro" data-act="stockrel" data-g="${gk}" ${held < 0.5 ? 'disabled' : ''} title="Release half of the reserve directly into domestic supply next month">Release</button></td></tr>`;
     }
-    return `<div class="card"><h3>Strategic stockpiles</h3>
-      <p class="small muted" style="margin-top:0">Accumulate strategic reserves using the state fund when goods are plentiful, and release them onto the home market during wars, blockades or bad harvests.</p>
-      <table class="list small"><tr><th>Good</th><th>Reserve</th><th>Met</th><th></th></tr>${rows}</table></div>`;
+    return `<div class="card"><h3>${icon('market', 16)} Strategic stockpiles</h3>
+      <p class="small muted" style="margin-top:0">Accumulate strategic reserves from the state fund when goods are plentiful, and release them onto the home market during wars, blockades or bad harvests.</p>
+      <table class="list small stock-tbl"><tr><th>Good</th><th class="num">Reserve</th><th class="num">Met</th><th class="trade-act"></th></tr>${rows}</table></div>`;
   },
 
   industryHtml(c, g) {
@@ -682,42 +702,45 @@ Object.assign(UI, {
     const M = econModelOf(c);
     const planned = !ownersAllowed(c);
     const subs = E.subsidies || {};
-    let h = `<div class="card"><h3>Industry & construction</h3>
-      <p class="small muted">${planned ? 'All enterprises belong to the state: their profits go straight to the treasury, and only the state builds.' : M.id === 'cooperative' ? 'Worker cooperatives reinvest 30% of surplus into the cooperative capital pool and pay 70% as labor dividends. The state can build too.' : 'Capitalists and landowners reinvest their savings in whatever pays best. The state can build too, from the state investment fund (or the treasury once the fund is empty).'}</p>
+    let h = `<div class="card"><h3>${icon('economy', 16)} Industry & construction</h3>
+      <p class="small muted" style="margin-top:0">${planned ? 'All enterprises belong to the state: their profits go straight to the treasury, and only the state builds.' : M.id === 'cooperative' ? 'Worker cooperatives reinvest 30% of surplus into the cooperative capital pool and pay 70% as labor dividends. The state can build too.' : 'Capitalists and landowners reinvest their savings in whatever pays best. The state can build too, from the state investment fund (or the treasury once the fund is empty).'}</p>
       <div class="grid2 small">
         <div class="kv"><span>State fund</span><span>${fmtMoney(E.statePool / 1e6)}</span></div>
-        <div class="kv"><span>${M.id === 'cooperative' ? 'Cooperative capital' : 'Private capital'}</span><span>${planned ? '—' : fmtMoney(E.investPool / 1e6)}</span></div>
+        <div class="kv"><span>${M.id === 'cooperative' ? 'Co-op capital' : 'Private capital'}</span><span>${planned ? '—' : fmtMoney(E.investPool / 1e6)}</span></div>
       </div>
-      <label class="small"><input type="checkbox" data-act="autoinvest" ${E.autoInvest ? 'checked' : ''}> Let ministries spend the state fund automatically on whatever is scarcest</label>
-      <table class="list" style="margin-top:8px"><tr><th>Building</th><th>Lvl</th><th title="State-owned levels">St</th><th>Run</th><th title="Value added per level per month">VA/lvl</th><th title="Expected annual return on a new level">ROI</th><th></th></tr>`;
+      <label class="small" style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" data-act="autoinvest" ${E.autoInvest ? 'checked' : ''}> Let ministries spend the state fund automatically on whatever is scarcest</label>
+      <table class="list ind-tbl" style="margin-top:8px"><tr><th>Building</th><th class="num" title="Total levels (st = state-owned)">Lvl</th><th class="num">Run</th><th class="num" title="Value added per level per month">VA</th><th class="num" title="Expected annual return on a new level">ROI</th><th class="trade-act">Build</th></tr>`;
     let kind = '';
     for (const t of BUILDING_KEYS) {
       const def = BUILDINGS[t], o = ind[t], p = pros.find(x => x.t === t);
-      if (def.kind !== kind) { kind = def.kind; h += `<tr><td colspan="7" class="small muted" style="padding-top:8px">${kind}</td></tr>`; }
+      if (def.kind !== kind) { kind = def.kind; h += `<tr class="ind-cat"><td colspan="6" class="small muted">${kind}</td></tr>`; }
       const ins = Object.keys(def.in).map(x => GOODS[x].name).join(', ');
-      const tip = `${def.name}: makes ${GOODS[Object.keys(def.out)[0]].name} from ${ins}${def.res ? ' · needs ' + RES_INFO[def.res].toLowerCase() : ''}`;
+      const tip = `${def.name}: makes ${GOODS[Object.keys(def.out)[0]].name} from ${ins}${def.res ? ' · needs ' + RES_INFO[def.res].toLowerCase() : ''}${o.levels ? ` · ${o.stateLevels}/${o.levels} state-owned` : ''}`;
       const canNat = M.canNationalize && o.levels > o.stateLevels;
       const canPriv = M.canPrivatize && o.stateLevels > 0;
       const subOn = !!subs[t];
       const ownBtns = [
-        canNat ? `<button class="small" data-act="nat" data-t="${t}" title="Nationalize 1 private level (buyout into private capital)">Nat</button>` : '',
-        canPriv ? `<button class="small" data-act="priv" data-t="${t}" title="Privatize 1 state-owned level (raises treasury cash)">Priv</button>` : '',
-        M.canSubsidize && o.levels > 0 ? `<button class="small ${subOn ? 'active' : ''}" data-act="sub" data-t="${t}" title="${subOn ? 'End sector subsidy' : 'Subsidize wage shortfalls to prevent layoffs'}">${subOn ? 'Sub ✓' : 'Sub'}</button>` : '',
-      ].filter(Boolean).join(' ');
-      h += `<tr title="${esc(tip)}"><td>${esc(def.name)}</td><td>${o.levels || '<span class="muted">0</span>'}</td>
-        <td class="small muted">${o.levels ? o.stateLevels : ''}</td>
-        <td>${o.levels ? pct(o.active) : ''}</td><td class="${o.va < 0 ? 'bad' : ''}">${o.levels ? fmtMoney(o.va / 1e6) : ''}</td>
-        <td class="${p.roi < 0.1 ? 'bad' : p.roi > 0.3 ? 'good' : ''}">${p.prov ? pct(p.roi) : ''}</td>
-        <td style="white-space:nowrap"><button class="small" data-act="build" data-t="${t}" ${p.prov ? '' : 'disabled'} title="${esc(p.prov ? 'Build in ' + p.prov.name : p.reason)}">+ ${fmtMoney(p.cost / 1e6)}</button>${ownBtns ? ' ' + ownBtns : ''}</td></tr>`;
+        canNat ? `<button class="micro" data-act="nat" data-t="${t}" title="Nationalize 1 private level (buyout into private capital)">Nat</button>` : '',
+        canPriv ? `<button class="micro" data-act="priv" data-t="${t}" title="Privatize 1 state-owned level (raises treasury cash)">Priv</button>` : '',
+        M.canSubsidize && o.levels > 0 ? `<button class="micro ${subOn ? 'active' : ''}" data-act="sub" data-t="${t}" title="${subOn ? 'End sector subsidy' : 'Subsidize wage shortfalls to prevent layoffs'}">${subOn ? 'Sub ✓' : 'Sub'}</button>` : '',
+      ].filter(Boolean).join('');
+      const stTag = o.stateLevels > 0 ? ` <span class="st-pill" title="${o.stateLevels} of ${o.levels} levels state-owned">${o.stateLevels}st</span>` : '';
+      h += `<tr class="${ownBtns ? 'ind-has-acts' : ''}" title="${esc(tip)}"><td>${esc(def.name)}</td><td class="num">${o.levels ? `${o.levels}${stTag}` : '<span class="muted">0</span>'}</td>
+        <td class="num">${o.levels ? pct(o.active) : '<span class="muted">—</span>'}</td><td class="num ${o.va < 0 ? 'bad' : ''}">${o.levels ? fmtMoney(o.va / 1e6) : '<span class="muted">—</span>'}</td>
+        <td class="num ${p.roi < 0.1 ? 'bad' : p.roi > 0.3 ? 'good' : ''}">${p.prov ? pct(p.roi) : '<span class="muted">—</span>'}</td>
+        <td class="trade-act"><button class="micro" data-act="build" data-t="${t}" ${p.prov ? '' : 'disabled'} title="${esc(p.prov ? 'Build in ' + p.prov.name : p.reason)}">+${fmtMoney(p.cost / 1e6)}</button></td></tr>`;
+      if (ownBtns) {
+        h += `<tr class="ind-acts-row"><td colspan="6"><div class="ind-acts"><span class="small muted">${o.stateLevels}/${o.levels} state</span><span class="ind-act-btns">${ownBtns}</span></div></td></tr>`;
+      }
     }
     h += '</table>';
     // Build in a province of our choice (economy.js: buildSites, orderBuilding).
     const bt = BUILDINGS[this.buildT] ? this.buildT : BUILDING_KEYS[0], sites = buildSites(g, c, bt);
     const bp = sites.some(p => String(p.id) === String(this.buildP)) ? String(this.buildP) : '';
-    h += `<h4>Build in a province of our choice</h4><div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+    h += `<h4>Build in a province of our choice</h4><div class="build-choice small">
       <select id="build-t">${BUILDING_KEYS.map(t => `<option value="${t}" ${t === bt ? 'selected' : ''}>${esc(BUILDINGS[t].name)}</option>`).join('')}</select>
-      <select id="build-p"><option value="">Where the ministries advise</option>${sites.map(p => `<option value="${p.id}" ${String(p.id) === bp ? 'selected' : ''}>${esc(p.name)} · ${fmtPop(p.pops.peasants)} peasants${BUILDINGS[bt].res ? ` · room for ${resourceFree(p, BUILDINGS[bt].res)}` : ''} · ${fmtMoney(projectCost(g, c, bt, p) / 1e6)}</option>`).join('')}</select>
-      <button class="small" data-act="buildat" ${sites.length ? '' : 'disabled'}>Order</button></div>
+      <div class="build-choice-row"><select id="build-p"><option value="">Where the ministries advise</option>${sites.map(p => `<option value="${p.id}" ${String(p.id) === bp ? 'selected' : ''}>${esc(p.name)} · ${fmtPop(p.pops.peasants)} peasants${BUILDINGS[bt].res ? ` · room for ${resourceFree(p, BUILDINGS[bt].res)}` : ''} · ${fmtMoney(projectCost(g, c, bt, p) / 1e6)}</option>`).join('')}</select>
+      <button class="small primary" data-act="buildat" ${sites.length ? '' : 'disabled'}>Order</button></div></div>
       ${sites.length ? '' : `<p class="small muted">No province has room for a ${esc(BUILDINGS[bt].name)}.</p>`}`;
     const Q = E.queue || [];
     if (Q.length) {
