@@ -14,7 +14,8 @@ function test(name, fn) {
 }
 function assert(cond, msg) { if (!cond) throw new Error('Assertion failed: ' + msg); }
 
-const { run } = loadGame();
+const { ctx, run } = loadGame();
+ctx.structuredClone = structuredClone;
 run(`
   globalThis.__worldHash = w => { let x = 0; for (let i = 0; i < w.provOf.length; i++) x = (x * 31 + w.provOf[i] + 1) | 0; return x; };
   globalThis.__sane = g => {
@@ -103,20 +104,28 @@ test('save and load round-trip', () => {
 
 test('every event option resolves without errors', () => {
   const r = run(`(() => { let ran = 0; const errs = [];
-    for (const gov of ['democracy', 'communist']) for (const ev of EVENTS) for (let oi = 0; oi < ev.options.length; oi++) {
-      const g = createGame('ev-' + gov, { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
-      if (c.gov !== gov) changeGovernment(g, c, gov, 'reform', { keepLeader: true });
-      for (const x of c.generals) x.loyalty = 20; for (const p of POST_KEYS) if (c.cabinet[p]) c.cabinet[p].loyalty = 20;
-      for (const d of c.dissidents || []) d.popularity = 50; c.stability = 40; if (GOVS[c.gov].elections === 'free') c.nextElection = g.month + 4;
-      try {
-        if (!ev.triggered && !ev.cond(g, c)) continue;
-        const ctx = ev.triggered ? { min: (POST_KEYS.map(p => c.cabinet[p]).find(Boolean) || {}).id, gen: c.generals[0].id, dis: (c.dissidents[0] || {}).id } : {};
-        presentEvent(g, c, ev, ctx);
-        const item = g.pending.filter(p => p.type === 'event').pop();
-        if (!eventOptions(g, c, item).some(x => x.i === oi)) continue;
-        resolveEvent(g, item, oi); ran++;
-        for (let k = 0; k < 4; k++) { tick(g); g.pending.length = 0; }
-      } catch (e) { errs.push(gov + ' ' + ev.id + '#' + oi + ': ' + e.message); }
+    for (const gov of ['democracy', 'communist']) {
+      const base = createGame('ev-' + gov, { size: 'small', countries: 6 }); setPlayer(base, 0); const bc = base.countries[0];
+      if (bc.gov !== gov) changeGovernment(base, bc, gov, 'reform', { keepLeader: true });
+      for (const x of bc.generals) x.loyalty = 20; for (const p of POST_KEYS) if (bc.cabinet[p]) bc.cabinet[p].loyalty = 20;
+      for (const d of bc.dissidents || []) d.popularity = 50; bc.stability = 40; if (GOVS[bc.gov].elections === 'free') bc.nextElection = base.month + 4;
+      const baseRng = base.rng, baseRngState = baseRng.getState();
+      for (const ev of EVENTS) for (let oi = 0; oi < ev.options.length; oi++) {
+        base.rng = null;
+        const g = structuredClone(base);
+        base.rng = baseRng;
+        g.rng = makeRng(0); g.rng.setState(baseRngState);
+        const c = g.countries[0];
+        try {
+          if (!ev.triggered && !ev.cond(g, c)) continue;
+          const ctx = ev.triggered ? { min: (POST_KEYS.map(p => c.cabinet[p]).find(Boolean) || {}).id, gen: c.generals[0].id, dis: (c.dissidents[0] || {}).id } : {};
+          presentEvent(g, c, ev, ctx);
+          const item = g.pending.filter(p => p.type === 'event').pop();
+          if (!eventOptions(g, c, item).some(x => x.i === oi)) continue;
+          resolveEvent(g, item, oi); ran++;
+          for (let k = 0; k < 4; k++) { tick(g); g.pending.length = 0; }
+        } catch (e) { errs.push(gov + ' ' + ev.id + '#' + oi + ': ' + e.message); }
+      }
     } return { ran, errs }; })()`);
   assert(r.errs.length === 0, r.errs.slice(0, 5).join('; '));
   assert(r.ran > 60, 'only ' + r.ran + ' options exercised');
@@ -3954,6 +3963,77 @@ test('save/load preserves RNG stream and drops no non-transient simulation keys 
   assert(r.vOk && !r.vCorrupt && !r.vBadVer, 'save validator must accept valid save and reject corrupt/bad-version saves: ' + JSON.stringify(r));
   assert(r.uniqDropped.length === 0, 'save/load dropped non-transient keys: ' + r.uniqDropped.join(', '));
   assert(r.rngSame && r.flagOk && r.weekSame, 'save/load must preserve RNG stream, flags, and mid-month week: ' + JSON.stringify(r));
+});
+
+test('demand planning clamps IEEE-754 subtraction underflow so fe >= 0 and econ.D >= 0', () => {
+  const r = run(`(() => {
+    const g = createGame('demand-underflow', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    tickProduction(g, false);
+    const c = g.countries[0], E = c.econ, p = provincesOf(g, c.id)[0];
+    const Cb = E.cost.basic;
+    // Scan slight sub-Cb incomes to exercise IEEE-754 rounding where (B / Cb) * Cb > B
+    let minFe = Infinity;
+    for (let k = 1; k <= 50; k++) {
+      p.pops.laborers = 10000;
+      p.inc.laborers = Cb - k * 1e-14;
+      p.wealth.laborers = 0;
+      tickProduction(g, false);
+      if (p.plan.laborers && p.plan.laborers.fe < minFe) minFe = p.plan.laborers.fe;
+    }
+    const minD = Math.min(...GOOD_KEYS.map(k => c.econ.D[k]));
+    return { minFe, minD };
+  })()`);
+  assert(r.minFe >= 0, 'fe must stay >= 0 under float underflow: ' + r.minFe);
+  assert(r.minD >= 0, 'demand D must stay >= 0 under float underflow: ' + r.minD);
+});
+
+test('corporate operating losses produce zero taxBase rather than negative government tax revenue', () => {
+  const r = run(`(() => {
+    const g = createGame('neg-tax-1', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], E = c.econ;
+    // Force heavy corporate losses across every capitalist/landowner building in c
+    for (const p of provincesOf(g, c.id)) {
+      for (const b of p.buildings) {
+        const def = BUILDINGS[b.t];
+        b.outQ = {};
+        for (const k in def.out) b.outQ[k] = 0;
+        b.wb = 5000;
+        b.level = 10; b.active = 1; b.staff = 1;
+        b.inQ = {};
+        for (const k in def.in) b.inQ[k] = 100;
+        b.inF = 1;
+      }
+    }
+    tickAccounts(g, false);
+    c.budget = projectBudget(c);
+    return { taxBase: E.taxBase, taxes: c.budget.taxes };
+  })()`);
+  assert(r.taxBase >= 0, 'taxBase must stay >= 0 under corporate losses: ' + r.taxBase);
+  assert(r.taxes >= 0, 'government income tax revenue must stay >= 0 under corporate losses: ' + r.taxes);
+});
+
+test('forced sovereignDefault triggers on bonded debt above 1.5x GDP without looping on arrears', () => {
+  const r = run(`(() => {
+    const g = createGame('def-arr-1', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    // High arrears (3x GDP) with small bonded debt (0.2x GDP) should not force default.
+    const G = c.gdpNom || c.gdp;
+    c.debt.savers = G * 0.2; c.debt.banks = 0; c.debt.foreign = {}; c.debt.arrears = G * 3.0;
+    c.treasury = -(G * 3.2);
+    c.debt.defaulted = 0;
+    tick(g); g.pending.length = 0;
+    const defaultedOnArrears = c.debt.defaulted;
+    // Huge bonded debt (3x GDP) MUST force sovereign default.
+    c.debt.savers = G * 3.0; c.debt.banks = 0; c.debt.foreign = {}; c.debt.arrears = 0;
+    c.treasury = -(G * 3.0);
+    c.debt.defaulted = 0;
+    tick(g); g.pending.length = 0;
+    return { defaultedOnArrears, defaultedOnBonds: c.debt.defaulted };
+  })()`);
+  assert(!r.defaultedOnArrears, 'unpaid arrears alone must not trigger repeated sovereignDefault: ' + JSON.stringify(r));
+  assert(r.defaultedOnBonds === 1, 'excessive bonded debt must trigger sovereignDefault: ' + JSON.stringify(r));
 });
 
 let failed = 0;
