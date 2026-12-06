@@ -3687,6 +3687,53 @@ test('economic pain carries into what the interest groups demand of the money', 
   assert(r.same === 0, 'no preference for the law already in force');
 });
 
+test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {
+  const r = run(`(() => {
+    const g = createGame('act-sys-1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    const scopes = ['dom', 'diplo', 'empire', 'figure', 'move', 'separatism', 'federal', 'designation', 'char', 'press', 'ig', 'coalition', 'bloc'];
+    const missingScopes = scopes.filter(s => !ACTION_REGISTRY[s]);
+    const badEntries = [];
+    for (const s of scopes) {
+      for (const a of actionEntries(ACTION_REGISTRY[s])) {
+        if (!a.id || !a.scope || !a.name || typeof a.run !== 'function') badEntries.push(s + ':' + a.id);
+      }
+    }
+    // Domestic cooldown uses bare key on c.acted; character cooldown is per-target on c.acted and survives save/load.
+    c.pc = 100;
+    const dom1 = performDomestic(g, 'propaganda');
+    const domBareKey = c.acted && c.acted.propaganda === g.month;
+    const dom2 = performDomestic(g, 'propaganda');
+    const g0 = c.generals[0], g1 = c.generals[1];
+    const h0 = characterAction(g, 'honor', g0.id);
+    const h0Again = characterAction(g, 'honor', g0.id);
+    const h1 = characterAction(g, 'honor', g1.id);
+    const charKey = 'char:honor:' + g0.id;
+    const onCountry = c.acted && c.acted[charKey] === g.month;
+    const saved = deserializeGame(serializeGame(g));
+    const savedWait = charActionWait(saved, saved.countries[0].generals.find(x => x.id === g0.id), 'honor');
+    // Legacy save fallback (ch.acted) still works when c.acted has no entry.
+    delete c.acted[charKey];
+    g0.acted = { honor: g.month };
+    const legacyWait = charActionWait(g, g0, 'honor');
+    // Dynamic wait stores fixed until month and aiActionWeight respects availability.
+    const dynTable = { ping: { id: 'ping', scope: 'test', name: 'Ping', wait: () => 5, ai: () => 2.5, run: () => 'ok' } };
+    const wBefore = aiActionWeight(g, c, dynTable.ping);
+    const p1 = performAction(g, c, dynTable, 'ping');
+    const wAfter = aiActionWeight(g, c, dynTable.ping);
+    const storedUntil = c.acted['test:ping'] && c.acted['test:ping'].until === g.month + 5;
+    return { missingScopes, badEntries, dom1: dom1.ok, dom2: dom2.ok, domBareKey, h0: h0.ok, h0Again: h0Again.ok, h1: h1.ok, onCountry, savedWait, legacyWait, wBefore, p1: p1.ok, wAfter, storedUntil };
+  })()`);
+  assert(r.missingScopes.length === 0, 'all action scopes registered: missing ' + r.missingScopes.join(', '));
+  assert(r.badEntries.length === 0, 'every action has id, scope, name and run: ' + r.badEntries.join(', '));
+  assert(r.dom1 && !r.dom2 && r.domBareKey, 'domestic cooldown enforces wait via c.acted bare key: ' + JSON.stringify(r));
+  assert(r.h0 && !r.h0Again && r.h1 && r.onCountry, 'per-target cooldown stored on country isolates targets: ' + JSON.stringify(r));
+  assert(r.savedWait === 12, 'country-stored cooldown survives save/load: ' + r.savedWait);
+  assert(r.legacyWait === 12, 'legacy ch.acted cooldown fallback works: ' + r.legacyWait);
+  assert(r.wBefore === 2.5 && r.p1 && r.wAfter === 0 && r.storedUntil, 'dynamic wait and aiActionWeight work: ' + JSON.stringify(r));
+});
+
 test('negative corporate income keeps pop wealth non-negative, demand >= 0, and prices finite (Issue #127)', () => {
   const r = run(`(() => {
     const clampedInverted = clamp(10, 0, -5);

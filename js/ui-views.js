@@ -208,7 +208,7 @@ Object.assign(UI, {
     c.barons.forEach((b, i) => {
       const att = b.attitude > 0.25 ? ['friendly', 'good'] : b.attitude < -0.25 ? ['hostile', 'bad'] : ['neutral', 'muted'];
       h += `<div class="person"><div>${portraitSVG(b.ch, { size: 46, gov: c.gov })}</div><div class="pinfo"><div><b>${esc(b.paper)}</b></div><div class="small">${esc(b.ch.name)}, ${b.ch.age} · <span class="${att[1]}">${att[0]}</span> · ${ideologyText(b.slant)}</div>${bar('Readership', b.reach * 100, { color: '#8fb0dc', text: pct(b.reach) })}</div>
-        <div class="pact">${Object.entries(PRESS_ACTIONS).map(([a, A]) => `<button data-act="press" data-i="${i}" data-a="${a}" title="${esc(A.desc)}${pressWait(g, b, a) > 0 ? ` Next possible in ${Math.ceil(pressWait(g, b, a))} month(s).` : ''}" ${pressWait(g, b, a) > 0 || (a === 'censor' && c.laws.press !== 'licensed') ? 'disabled' : ''}>${A.name}${A.money ? ` (${fmtMoney(A.money * (c.gdpNom || c.gdp))})` : ''}</button>`).join('')}</div></div>`;
+        <div class="pact">${pressActionList(g, c, b).map(({ a, reason }) => this.compactActionBtn(c, 'press', a, reason, `data-i="${i}"`)).join('')}</div></div>`;
     });
     return h + '</div>';
   },
@@ -459,7 +459,7 @@ Object.assign(UI, {
         <div class="small">${SKILLS[P.skill]} <b>${ch.skills[P.skill]}</b> · <span class="${effectiveSkill(ch, post) >= 5 ? 'good' : 'bad'}">${eff}</span></div>
         <div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch)}${bar('Loyalty', ch.loyalty, { tip: 'Below 25, ministers sabotage their department and may plot or leak. A minister whose goal goes unmet for two years, and who thinks little of you, resigns.' })}</div>
         <div class="pact"><button class="small" data-act="appoint" data-post="${post}">Replace…</button><button class="small" data-act="dismiss" data-post="${post}">Dismiss</button>
-        <button class="small" data-act="char" data-a="honor" data-id="${ch.id}" title="${esc(CHAR_ACTIONS.honor.desc)}${charActionWait(g, ch, 'honor') > 0 ? ` Next possible in ${Math.ceil(charActionWait(g, ch, 'honor'))} month(s).` : ''}" ${charActionWait(g, ch, 'honor') > 0 ? 'disabled' : ''}>${CHAR_ACTIONS.honor.name}${CHAR_ACTIONS.honor.money ? ` (${fmtMoney(CHAR_ACTIONS.honor.money * (c.gdpNom || c.gdp))})` : ''}</button></div></div>`;
+        ${charActionList(g, c, ch, ['honor']).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: 'small' })).join('')}</div></div>`;
     }
     h += '</div>';
 
@@ -469,7 +469,7 @@ Object.assign(UI, {
       h += `<div class="person"><div class="pp">${portraitSVG(ch, { size: 54, gov: c.gov })}</div><div class="pinfo">
         <div class="ptitle">General</div><div><b>${esc(ch.name)}</b>, ${ch.age}</div><div class="small">Military <b>${ch.skills.mil}</b> · ambition ${Math.round(ch.ambition)}${ch.won || ch.lost ? ` · battles won ${ch.won || 0}, lost ${ch.lost || 0}` : ''}</div>
         <div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch)}${bar('Loyalty', ch.loyalty)}${(ch.renown || 0) >= 1 ? bar('Renown', ch.renown, { color: 'var(--gold)', tip: 'Won in battle. Famous generals learn to command, but grow ambitious; after a war they may enter politics.' }) : ''}${danger}</div>
-        <div class="pact">${['honor', 'retire', 'arrest'].map(a => `<button class="small" data-act="char" data-a="${a}" data-id="${ch.id}" title="${esc(CHAR_ACTIONS[a].desc)}${charActionWait(g, ch, a) > 0 ? ` Next possible in ${Math.ceil(charActionWait(g, ch, a))} month(s).` : ''}" ${charActionWait(g, ch, a) > 0 ? 'disabled' : ''}>${CHAR_ACTIONS[a].name}${CHAR_ACTIONS[a].money ? ` (${fmtMoney(CHAR_ACTIONS[a].money * (c.gdpNom || c.gdp))})` : ''}</button>`).join('')}</div></div>`;
+        <div class="pact">${charActionList(g, c, ch, ['honor', 'retire', 'arrest']).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: 'small' })).join('')}</div></div>`;
     }
     h += '</div>';
 
@@ -485,7 +485,7 @@ Object.assign(UI, {
         <div class="ptitle">${esc(roleTitle(c, ch))}</div><div>${party ? `<span class="swatch" style="background:${party.color};width:10px;height:10px"></span> ` : ''}<b>${esc(ch.name)}</b>, ${ch.age}</div>
         <div class="small">Charisma <b>${ch.skills.cha}</b> · ${ideologyText(ch.ideo)}</div><div>${this.traitChips(ch)}</div>${this.agencyHtml(c, g, ch, { noBonds: true })}
         ${ch.role === 'dissident' ? bar('Following', ch.popularity, { invert: true, tip: 'A popular dissident fuels unrest and may lead a revolution.' }) : ''}</div>
-        <div class="pact">${acts.map(a => `<button class="small" data-act="char" data-a="${a}" data-id="${ch.id}" title="${esc(CHAR_ACTIONS[a].desc)}${charActionWait(g, ch, a) > 0 ? ` Next possible in ${Math.ceil(charActionWait(g, ch, a))} month(s).` : ''}" ${charActionWait(g, ch, a) > 0 ? 'disabled' : ''}>${CHAR_ACTIONS[a].name}${CHAR_ACTIONS[a].money ? ` (${fmtMoney(CHAR_ACTIONS[a].money * (c.gdpNom || c.gdp))})` : ''}</button>`).join('')}</div></div>`;
+        <div class="pact">${charActionList(g, c, ch, acts).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: 'small' })).join('')}</div></div>`;
     }
     return h + '</div>';
   },
@@ -495,17 +495,32 @@ Object.assign(UI, {
       <div class="ptitle">${esc(roleTitle(c, ch))}</div><div><b>${esc(ch.name)}</b>, ${ch.age}</div><div>${this.traitChips(ch)}</div>${extra || ''}</div></div>`;
   },
 
-  costText(c, a) {
+  costText(c, a, target) {
     const parts = [];
-    if (a.pc) parts.push(`${a.pc} PC`);
-    if (a.money) parts.push(fmtMoney(a.money * c.gdp));
+    const pc = typeof actionPcCost === 'function' ? actionPcCost(c, a, target) : (a.pc || 0);
+    const money = typeof actionMoneyCost === 'function' ? actionMoneyCost(c, a, target) : (a.money ? a.money * (c.gdpNom || c.gdp) : 0);
+    if (pc) parts.push(`${pc} PC`);
+    if (money) parts.push(fmtMoney(money));
     return parts.join(' · ') || 'Free';
   },
 
-  actionBtn(c, act, a, reason, extra) {
-    return `<button class="action" data-act="${act}" data-id="${a.id}" ${extra || ''} ${reason ? 'disabled' : ''} title="${esc(a.desc)}">
-      <span class="name">${esc(a.name)}</span><span class="cost">${this.costText(c, a)}</span>
-      <span class="small muted">${esc(a.desc)}</span>${reason ? `<span class="why">${esc(reason)}</span>` : ''}</button>`;
+  actionBtn(c, act, a, reason, extra, opts) {
+    const idAttr = (opts && opts.idAttr) || `data-id="${a.id}"`;
+    const cost = this.costText(c, a, opts && opts.target);
+    const hideWhy = opts && opts.hideWhy;
+    return `<button class="action" data-act="${act}" ${idAttr} ${extra || ''} ${reason ? 'disabled' : ''} title="${esc(a.desc || '')}">
+      <span class="name">${esc(a.name)}</span><span class="cost">${cost}</span>
+      <span class="small muted">${esc(a.desc || '')}</span>${reason && !hideWhy ? `<span class="why">${esc(reason)}</span>` : ''}</button>`;
+  },
+
+  compactActionBtn(c, act, a, reason, extra, opts) {
+    const o = opts || {};
+    const cost = this.costText(c, a, o.target);
+    const idAttr = o.idAttr || `data-a="${a.id}"`;
+    const desc = a.desc || '';
+    const tip = [desc, cost !== 'Free' && !o.showCost ? cost : '', reason].filter(Boolean).join(' — ');
+    const label = `${a.name}${cost !== 'Free' && o.showCost !== false ? ` (${cost})` : ''}`;
+    return `<button${o.cls ? ` class="${o.cls}"` : ''} data-act="${act}" ${idAttr} ${extra || ''} ${reason ? 'disabled' : ''} title="${esc(tip)}">${esc(label)}</button>`;
   },
 
   viewPolitics(c, g) {
@@ -539,7 +554,7 @@ Object.assign(UI, {
         ${(() => { const P = c._pain && c._pain.parts[f]; return P && P.some(x => Math.abs(x.v) >= 0.5) ? `<div class="small" title="How the economy moves this group's loyalty target, beyond its people's living standards">Economy: ${P.filter(x => Math.abs(x.v) >= 0.5).map(x => `<span class="${x.v < 0 ? 'bad' : 'good'}">${esc(x.label)} ${x.v > 0 ? '+' : ''}${x.v.toFixed(1)}</span>`).join(' · ')}</div>` : ''; })()}
         ${dem ? `<div class="small muted">Wants: <a href="#" data-act="lawpick" data-cat="${dem.cat}" data-opt="${dem.opt}">${esc(LAW_CATS[dem.cat].opts[dem.opt].name)}</a></div>` : ''}</div>
         <div class="pact"><button data-act="price" data-f="${f}" title="What the ${F.name} want in return for their loyalty: their bill, or a change of policy">Hear their price</button>
-        ${ld ? Object.entries(IG_ACTIONS).map(([k, A]) => `<button data-act="ig" data-f="${f}" data-a="${k}" title="${esc(A.desc)}">${A.name}${A.money ? ` (${fmtMoney(A.money * (c.gdpNom || c.gdp))})` : ''}</button>`).join('') : ''}</div></div>`;
+        ${ld ? igActionList(g, c, f).map(({ a, reason }) => this.compactActionBtn(c, 'ig', a, reason, `data-f="${f}"`)).join('') : ''}</div></div>`;
     }
     h += '</div>';
 
@@ -1062,7 +1077,7 @@ Object.assign(UI, {
       h += `<div class="card bloc" style="border-left:4px solid rgb(${b.color.join(',')})"><h3>${T.icon} ${esc(b.name)}</h3>
         <div class="small muted">${T.name} · founded ${gameDate(g, b.founded)} · led by ${esc(g.countries[b.leader].name)}${lead ? ' (us)' : ''}</div>
         <p class="small">${T.desc}</p>
-        <table class="list"><tr><th>Member</th><th>Gov</th><th>Strength</th><th>Rel.</th><th></th></tr>${b.members.map(m => { const o = g.countries[m]; return `<tr><td>${swatch(o)} ${esc(o.name)}${m === b.leader ? ' ★' : ''}</td><td>${govBadge(o.gov)}</td><td>${strength(o).toFixed(0)}</td><td>${m === c.id ? '' : Math.round(relation(g, c.id, m))}</td><td>${lead && m !== c.id ? `<button class="small" data-act="bloc" data-a="expel" data-bloc="${b.id}" data-target="${m}" title="10 PC">Expel</button>` : ''}</td></tr>`; }).join('')}</table>`;
+        <table class="list"><tr><th>Member</th><th>Gov</th><th>Strength</th><th>Rel.</th><th></th></tr>${b.members.map(m => { const o = g.countries[m]; return `<tr><td>${swatch(o)} ${esc(o.name)}${m === b.leader ? ' ★' : ''}</td><td>${govBadge(o.gov)}</td><td>${strength(o).toFixed(0)}</td><td>${m === c.id ? '' : Math.round(relation(g, c.id, m))}</td><td>${lead && m !== c.id ? this.compactActionBtn(c, 'bloc', BLOC_ACTIONS.expel, blocActionCheck(g, c, 'expel', { bloc: b, targetId: m }), `data-bloc="${b.id}" data-target="${m}"`, { cls: 'small', showCost: false }) : ''}</td></tr>`; }).join('')}</table>`;
       if (T.economic) {
         let ex = 0, im = 0;
         for (const k of GOOD_KEYS) { ex += (c.econ.blocEx ? c.econ.blocEx[k] : 0) * c.econ.prices[k]; im += (c.econ.blocIm ? c.econ.blocIm[k] : 0) * c.econ.prices[k]; }
@@ -1073,26 +1088,25 @@ Object.assign(UI, {
           : `<div class="kv small"><span>Common external tariff</span><span>${pct(b.tariff)} (set by ${esc(g.countries[b.leader].name)})</span></div>`;
       }
       h += `<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;align-items:center">`;
-      if (lead && candidates.length) h += `<select id="invite-${b.id}">${candidates.map(o => { const v = memberVote(g, b, o.id); return `<option value="${o.id}">${esc(o.name)} (rel ${Math.round(relation(g, c.id, o.id))}, ${v.passed ? `${pct(inviteChance(g, b, o.id))} to join` : `members vote no, ${v.yes} of ${v.total}`})</option>`; }).join('')}</select><button class="small" data-act="bloc" data-a="invite" data-bloc="${b.id}" ${c.pc < 10 ? 'disabled' : ''} title="Members vote; then they decide. 10 PC">Invite</button>`;
-      if (b.type === 'confederation' && lead) { const why = federateCheck(g, b); h += `<button class="small gold" data-act="federal" data-a="federate" data-bloc="${b.id}" ${why || c.pc < 50 ? 'disabled' : ''} title="${esc(why || 'Merge every member into one federal state led by us. 50 PC')}">Propose federation</button>`; }
-      h += `<button class="small" data-act="bloc" data-a="leave" data-bloc="${b.id}">Leave</button></div></div>`;
+      if (lead && candidates.length) h += `<select id="invite-${b.id}">${candidates.map(o => { const v = memberVote(g, b, o.id); return `<option value="${o.id}">${esc(o.name)} (rel ${Math.round(relation(g, c.id, o.id))}, ${v.passed ? `${pct(inviteChance(g, b, o.id))} to join` : `members vote no, ${v.yes} of ${v.total}`})</option>`; }).join('')}</select>${this.compactActionBtn(c, 'bloc', BLOC_ACTIONS.invite, blocActionCheck(g, c, 'invite', { bloc: b }), `data-bloc="${b.id}"`, { cls: 'small', showCost: false })}`;
+      if (b.type === 'confederation' && lead) h += this.compactActionBtn(c, 'federal', FEDERAL_ACTIONS.federate, federalActionCheck(g, c, 'federate', b), `data-bloc="${b.id}"`, { cls: 'small gold', showCost: false });
+      h += `${this.compactActionBtn(c, 'bloc', BLOC_ACTIONS.leave, blocActionCheck(g, c, 'leave', b), `data-bloc="${b.id}"`, { cls: 'small', showCost: false })}</div></div>`;
     }
     if (others.length) {
       h += `<div class="card"><h3>Other blocs</h3><table class="list"><tr><th>Bloc</th><th>Members</th><th></th></tr>`;
       for (const b of others) {
-        const why = canJoin(g, c, b.type);
         h += `<tr><td><span class="swatch" style="background:rgb(${b.color.join(',')})"></span> ${BLOC_TYPES[b.type].icon} ${esc(b.name)}<div class="small muted">${BLOC_TYPES[b.type].name}, led by ${esc(g.countries[b.leader].name)}</div></td><td class="small">${b.members.map(m => esc(g.countries[m].name)).join(', ')}</td>
-          <td><button class="small" data-act="bloc" data-a="apply" data-bloc="${b.id}" ${why || c.pc < 15 ? 'disabled' : ''} title="${esc(why || 'Members vote on our application. 15 PC')}">Apply</button></td></tr>`;
+          <td>${this.compactActionBtn(c, 'bloc', BLOC_ACTIONS.apply, blocActionCheck(g, c, 'apply', b), `data-bloc="${b.id}"`, { cls: 'small', showCost: false })}</td></tr>`;
       }
       h += '</table></div>';
     }
     h += `<div class="card"><h3>Found a bloc</h3><p class="small muted">Choose a founding partner; they decide based on relations, shared politics, the threats they face and what the bloc offers them. Every nation founds blocs this way, so AI partners turn each other down too. The chance each would accept is shown beside its name.</p>`;
     const partners = g.countries.filter(o => o.alive && o.id !== c.id && o.overlord == null).sort((x, y) => relation(g, c.id, y.id) - relation(g, c.id, x.id));
     for (const k of BLOC_KEYS) {
-      const T = BLOC_TYPES[k], why = canJoin(g, c, k);
+      const T = BLOC_TYPES[k], why = canJoin(g, c, k), t = { type: k };
       h += `<div class="person" style="align-items:center"><div class="pinfo"><b>${T.icon} ${T.name}</b><div class="small muted">${T.desc}</div>${why ? `<div class="small bad">${why}</div>` : ''}</div>
         <div class="pact">${why ? '' : `<select id="found-partner-${k}">${partners.filter(o => !canJoin(g, o, k)).map(o => `<option value="${o.id}">${esc(o.name)} (rel ${Math.round(relation(g, c.id, o.id))}, ${pct(foundingChance(g, o, c.id, k))} to accept)</option>`).join('')}</select>`}
-        <button class="small" data-act="bloc" data-a="found" data-type="${k}" ${why || c.pc < T.foundPc ? 'disabled' : ''}>Found (${T.foundPc} PC)</button></div></div>`;
+        ${this.compactActionBtn(c, 'bloc', BLOC_ACTIONS.found, blocActionCheck(g, c, 'found', t), `data-type="${k}"`, { cls: 'small', target: t })}</div></div>`;
     }
     return h + '</div>';
   },
@@ -1127,14 +1141,8 @@ Object.assign(UI, {
       <div class="small muted">Resources: ${Object.entries(p.res || {}).filter(([, v]) => v > 0).map(([k, v]) => `${RES_INFO[k]} ${v}`).join(', ') || 'none'}</div>`;
     if (own) {
       h += `<h4>Administration</h4><div class="actions">`;
-      for (const k of DESIGNATION_KEYS) {
-        const A = DESIGNATIONS[k];
-        let why = null;
-        if (p.designation === k) why = 'Current designation.';
-        else if (A.onlyNonCore && p.core === p.owner) why = 'Only for conquered land.';
-        else if (k === 'sez' && sezCount(g, c) >= A.max) why = `At most ${A.max} SEZs.`;
-        else if (c.pc < A.pc) why = `Needs ${A.pc} PC.`;
-        h += `<button class="action" data-act="designate" data-prov="${p.id}" data-key="${k}" ${why ? 'disabled' : ''} title="${esc(A.desc)}"><span class="name">${A.name}</span><span class="cost">${A.pc} PC</span><span class="small muted">${esc(A.desc)}</span>${why && p.designation !== k ? `<span class="why">${why}</span>` : ''}</button>`;
+      for (const { a, reason } of designationActionList(g, c, p)) {
+        h += this.actionBtn(c, 'designate', a, reason, `data-prov="${p.id}"`, { idAttr: `data-key="${a.id}"`, hideWhy: p.designation === a.id });
       }
       h += '</div>';
       if (p.designation) h += `<button class="small" data-act="designate" data-prov="${p.id}" style="margin-top:6px">Return to ordinary administration</button>`;
@@ -1153,12 +1161,12 @@ Object.assign(UI, {
       const pop = r.provs.reduce((a, p) => a + p.pop, 0);
       h += `<div class="person"><div class="pinfo"><b>${esc(regionName(g, c, r))}</b> <span class="small muted">${r.provs.length} province${r.provs.length > 1 ? 's' : ''} · ${fmtPop(pop)}${r.provs.every(p => p.designation === 'autonomous') ? ' · autonomous' : ''}</span>
         ${bar('Support for independence', s.support, { invert: true })}${bar('Radicalism', s.radicalism, { invert: true })}</div>
-        <div class="pact">${Object.entries(SEPARATISM_ACTIONS).map(([a, A]) => `<button class="small" data-act="separatism" data-key="${r.key}" data-a="${a}" ${c.pc < A.pc || (a === 'referendum' && r.core == null) ? 'disabled' : ''} title="${esc(A.desc)} (${A.pc} PC)">${A.name}</button>`).join('')}</div></div>`;
+        <div class="pact">${separatismActionList(g, c, r).map(({ a, reason }) => this.compactActionBtn(c, 'separatism', a, reason, `data-key="${r.key}"`, { cls: 'small', showCost: false })).join('')}</div></div>`;
     }
     const fa = c.federal ? 'centralize' : 'federalize';
     const FA = FEDERAL_ACTIONS[fa];
     h += `<h4>${c.federal ? 'Federation' : 'Unitary state'}</h4><p class="small muted">${FA.desc}</p>
-      <button class="small" data-act="federal" data-a="${fa}" ${c.pc < FA.pc || (fa === 'federalize' && c.provinceCount < 6) ? 'disabled' : ''}>${FA.name} (${FA.pc} PC)</button>`;
+      ${this.compactActionBtn(c, 'federal', FA, federalActionCheck(g, c, fa), '', { cls: 'small' })}`;
     return h + '</div>';
   },
 
@@ -1173,7 +1181,7 @@ Object.assign(UI, {
       const met = demandMet(c, pt.demand);
       h += `<div class="person"><div class="pinfo"><div><span class="swatch" style="background:${party.color};width:10px;height:10px"></span> <b>${esc(party.name)}</b> <span class="small muted">· ${CABINET_POSTS[pt.post].name}</span></div>
         <div class="small">Demand: <span class="${met ? 'good' : 'warn'}">${esc(coalitionDemandText(pt.demand))}${met ? ' ✓' : ''}</span></div>${bar('Satisfaction', pt.satisfaction)}</div>
-        <div class="pact"><button class="small" data-act="coalition" data-p="${pt.id}" data-a="meet" ${met ? 'disabled' : ''} title="Set the policy they ask for: that is the cost.">Meet demand</button><button class="small" data-act="coalition" data-p="${pt.id}" data-a="concede" title="Money for their regions and their people: ${COALITION_ACTIONS.concede.money * 100}% of GDP.">Concessions (${fmtMoney(COALITION_ACTIONS.concede.money * (c.gdpNom || c.gdp))})</button></div></div>`;
+        <div class="pact">${coalitionActionList(g, c, pt).map(({ a, reason }) => this.compactActionBtn(c, 'coalition', a, reason, `data-p="${pt.id}"`, { cls: 'small' })).join('')}</div></div>`;
     }
     return h + '</div>';
   },
@@ -1293,7 +1301,7 @@ Object.assign(UI, {
         <div class="small">${m.leader ? 'Led by ' + esc(m.leader.name) + ' · ' : ''}Demand: <span class="${met ? 'good' : 'warn'}">${esc(demandText(c, k))}${met ? ' ✓' : ''}</span></div>
         ${m.streets != null && App.game.month - m.streets <= UPRISING.warn ? `<div class="small bad">On the streets ${App.game.month - m.streets} months ago${def.gov && def.gov !== c.gov ? `: can seize power while stability is below ${UPRISING.stability}` : ''}</div>` : ''}
         ${bar('Radicalism', m.radicalism, { invert: true, tip: `Above ${UPRISING.radicalism}, a movement with ${UPRISING.support}% support takes to the streets. For two years after that it can seize power while stability is below ${UPRISING.stability}.` })}</div>
-        <div class="pact">${Object.entries(MOVEMENT_ACTIONS).map(([a, A]) => `<button class="small" data-act="move" data-k="${k}" data-a="${a}" ${c.pc < A.pc || (a === 'enact' && met) || (a === 'coopt' && !m.leader) ? 'disabled' : ''} title="${A.pc} PC">${A.name}</button>`).join('')}</div></div>`;
+        <div class="pact">${movementActionList(App.game, c, k).map(({ a, reason }) => this.compactActionBtn(c, 'move', a, reason, `data-k="${k}"`, { cls: 'small', showCost: false })).join('')}</div></div>`;
     }
     return h + '</div>';
   },
@@ -1303,7 +1311,7 @@ Object.assign(UI, {
     const what = f.kind === 'inventor' ? `${f.field} · ${f.lab > 0 ? '<span class="good">laboratory funded</span> · ' : ''}+${Math.round(((c.research && c.research.current && TECHS[c.research.current].cat === f.field ? 0.3 : 0.06) * f.renown) * (f.lab > 0 ? 1.5 : 1))}% research`
       : f.kind === 'thinker' ? `School: ${CURRENTS[f.field].name}` : last && last.theme ? `${THEMES[last.theme].name} writing` : 'Writer';
     const status = f.exile != null ? `<span class="warn">in exile in ${esc(App.game.countries[f.exile].name)}</span>` : f.banned ? '<span class="bad">banned</span>' : f.patron > App.game.month ? '<span class="good">state patronage</span>' : '';
-    const acts = own && f.exile == null ? Object.entries(FIGURE_ACTIONS).filter(([k]) => !(k === 'ban' && (f.kind === 'inventor' || f.banned))).map(([k, A]) => { const why = costOk(c, A) || (k === 'ban' && pressStrength(c) === 1 ? 'Not possible with a free press.' : '') || (k === 'patronize' && App.game && f.patron > App.game.month ? 'Already under our patronage.' : ''); return `<button class="small" data-act="figure" data-a="${k}" data-id="${f.id}" title="${esc(A.desc)}${why ? ' — ' + esc(why) : ''}" ${why ? 'disabled' : ''}>${A.name}${A.money ? ` (${fmtMoney(A.money * (c.gdpNom || c.gdp))})` : ''}</button>`; }).join('') : '';
+    const acts = own && f.exile == null ? figureActionList(App.game, c, f).map(({ a, reason }) => this.compactActionBtn(c, 'figure', a, reason, `data-id="${f.id}"`, { cls: 'small' })).join('') : '';
     return `<div class="person"><div class="pp">${portraitSVG(f, { size: 48, gov: c.gov })}</div><div class="pinfo">
       <div class="ptitle">${K.icon} ${K.name}${own ? '' : ` · ${esc(c.name)}`}</div><div><b>${esc(f.name)}</b>, ${f.age} ${status}</div>
       <div class="small">${what} · talent ${f.talent} · ${ideologyText(f.ideo)}</div>
