@@ -863,7 +863,9 @@ Object.assign(UI, {
     if (!W || (!W.consumers.length && !W.goods.length)) return '';
     const up = W.dT > 0, cell = x => `<span class="${x.share > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: ${fmtPop(x.people)} people">${esc(x.name)} ${x.share > 0 ? '+' : '−'}${Math.abs(x.share * 100).toFixed(2)}%</span>`;
     const goods = W.goods.map(x => esc(GOODS[GOOD_KEYS[x.gi]].name.toLowerCase())).join(', ');
-    return `<div class="small" style="margin-top:4px" title="A first-round estimate: the whole tariff reaches the price of the imported part of each good; trade inside a bloc and what buyers then do are left out."><b>The tariff ${up ? 'up' : 'down'}:</b> imports ${up ? 'dearer' : 'cheaper'} for buyers, ${W.consumers.slice(0, 4).map(cell).join(' · ')} of take-home income${W.goods.length ? `; home producers ${up ? 'sheltered' : 'exposed'} by about ${fmtMoney(Math.abs(W.shelter) / 1e6)} a month, most in ${goods}` : ''}.</div>`;
+    return `<div class="small" style="margin-top:4px" title="A first-round estimate: the whole tariff reaches the price of the imported part of each good; trade inside a bloc and what buyers then do are left out."><b>The tariff ${up ? 'up' : 'down'}:</b> imports ${up ? 'dearer' : 'cheaper'} for buyers, ${W.consumers.slice(0, 4).map(cell).join(' · ')} of take-home income${W.goods.length ? `; home producers ${up ? 'sheltered' : 'exposed'} by about ${fmtMoney(Math.abs(W.shelter) / 1e6)} a month, most in ${goods}` : ''}.</div>`
+      + (W.producers && W.producers.length ? `<div class="small" title="Each producing building passes its share of the shelter to wages (its wage bill over its value added) split over its jobs, and the rest to its owners: landowners for farms, capitalists otherwise${ownersAllowed(c) ? '' : '; here the state owns them'}."><b>Who the shelter reaches:</b> ${W.producers.slice(0, 4).map(cell).join(' · ')}${W.toState > 0 ? ' · the state takes the owners\' share' : ''}</div>` : '')
+      + (W.net && W.net.length ? `<div class="small"><b>Net, at once:</b> ${W.net.slice(0, 5).map(cell).join(' · ')} of take-home income</div>` : '');
   },
 
   updatePolicyLabels() {

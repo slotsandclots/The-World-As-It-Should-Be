@@ -361,6 +361,14 @@ const UI = {
     const legend = document.createElement('div');
     legend.id = 'map-legend';
     $('#map-wrap').appendChild(legend);
+    legend.addEventListener('click', e => {
+      const el = e.target.closest('[data-act="select"]');
+      if (!el) return;
+      e.preventDefault();
+      this.handleAct('select', el.dataset);
+      App.redraw();
+      this.renderMapModes();
+    });
     legend.addEventListener('change', e => {
       if (e.target.id === 'trade-good') { this.tradeGood = +e.target.value; this.drawLabels(); }
       else if (e.target.id === 'capital-kind') { this.capitalKind = e.target.value; this.drawLabels(); }
@@ -864,6 +872,8 @@ const UI = {
         <div class="lg-ticks"><span>${spec.ticks[0]}</span><span>${spec.ticks[1]}</span><span>${spec.ticks[2]}</span></div>
         <div class="lg-hover" id="lg-hover"></div>
         <div class="muted small">${spec.note}</div>`;
+    } else if (this.mapMode === 'wars') {
+      lg.innerHTML = this.warsLegendHtml(App.game);
     } else if (this.mapMode === 'political') {
       lg.innerHTML = '<span class="muted">Click a nation for details · ● capital</span>';
     } else {
@@ -877,6 +887,23 @@ const UI = {
         lg.innerHTML = MAP_MODES[this.mapMode].legend;
       }
     }
+  },
+
+  // The Wars map mode's legend: each war with its two sides in their colours; a side's name opens its leader.
+  warsLegendHtml(g) {
+    if (!g) return '';
+    const W = warMapSides(g);
+    if (!W.wars.length) return '<span class="muted">The world is at peace.</span>';
+    const side = (ids, rgb) => {
+      const alive = ids.filter(id => g.countries[id] && g.countries[id].alive);
+      const occ = g.world.provinces.filter(p => p.occ != null && alive.includes(p.occ)).length;
+      return `<div class="row small"><span class="swatch" style="background:rgb(${rgb.map(Math.round).join(',')})"></span><span>${alive.map(id => `<a href="#" data-act="select" data-id="${id}">${esc(g.countries[id].name)}</a>`).join(', ')}${occ ? ` <span class="muted">· holds ${occ} enemy province${occ > 1 ? 's' : ''}</span>` : ''}</span></div>`;
+    };
+    return W.wars.slice(0, 6).map((w, i) => {
+      const pal = WAR_SIDE_COLORS[i % WAR_SIDE_COLORS.length];
+      return `<div style="margin-bottom:4px"><div class="row"><b>${w.world ? '🌐' : '⚔'} ${esc(w.name)}</b> <span class="muted small">since ${gameDate(g, w.start)}</span></div>${side(w.a, pal[0])}${side(w.b, pal[1])}</div>`;
+    }).join('') + (W.wars.length > 6 ? `<div class="muted small">…and ${W.wars.length - 6} more.</div>` : '')
+      + '<div class="muted small">Each war has its own pair of colours; a nation in several wars shows the biggest. Grey nations are at peace; hatched provinces are occupied. Click a name to open that nation.</div>';
   },
 
   gradientLegendSpec(mode) {
@@ -1118,6 +1145,10 @@ const UI = {
       rel = `<br>Relations: <span class="${r < 0 ? 'bad' : 'good'}">${Math.round(r)}</span>${atWarWith(g, me.id, c.id) ? ' <span class="bad">· AT WAR</span>' : ''}`;
     }
     if (pr.occ != null && g.countries[pr.occ]) rel += `<br><span class="bad">Occupied by ${esc(g.countries[pr.occ].name)}</span>`;
+    if (this.mapMode === 'wars') {
+      const ws = warsOf(g, c.id);
+      rel += ws.length ? ws.map(w => `<br><span class="bad">⚔ ${esc(w.name)}:</span> against ${(w.a.includes(c.id) ? w.b : w.a).filter(id => g.countries[id] && g.countries[id].alive).map(id => esc(g.countries[id].name)).join(', ')}`).join('') : '<br><span class="muted">At peace</span>';
+    }
     rel += `<br><span class="muted">Terrain: ${(pr.rough || 0) > 0.55 ? 'mountains' : (pr.rough || 0) > 0.3 ? 'hills' : 'lowlands'} (defense +${Math.round((pr.rough || 0.3) * 90)}%)</span>`;
     const occ = occupationFactor(g, pr);
     const coreNote = occ > 0 ? ` <span class="bad">· occupied (${Math.round(occ * 60)} mo left)</span>` : pr.core !== undefined && pr.core !== pr.owner ? ' <span class="warn">· non-core</span>' : '';

@@ -327,5 +327,38 @@ function tariffWinners(game, c, from, to) {
   });
   goods.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
   const paid = consumers.reduce((s, x) => s + cost[x.key], 0);
-  return { dT, consumers, goods: goods.slice(0, 3), shelter, paid };
+  // Who the shelter reaches: each producing building passes its share to wages (its wage bill over its value
+  // added, b.sq) split over its jobs, and the rest to its owners (landowners for farms, capitalists otherwise;
+  // the state where owners are not allowed). A first-round estimate, like the cost to buyers.
+  const gain = {}, out = {};
+  let toState = 0;
+  for (const p of provincesOf(game, c.id)) for (const b of (p.buildings || [])) {
+    const def = BUILDINGS[b.t];
+    if (!def || !def.out) continue;
+    for (const g in def.out) out[g] = (out[g] || 0) + def.out[g] * (b.level || 1) * (b.active == null ? 1 : b.active);
+  }
+  for (const p of provincesOf(game, c.id)) for (const b of (p.buildings || [])) {
+    const def = BUILDINGS[b.t];
+    if (!def || !def.out) continue;
+    let v = 0;
+    for (const g in def.out) if (out[g] > 0) v += (E.S[g] || 0) * PC[g] * m[g] * dT * def.out[g] * (b.level || 1) * (b.active == null ? 1 : b.active) / out[g];
+    if (!v) continue;
+    const w = clamp(b.sq == null ? 0.6 : b.sq, 0, 1), jobs = def.jobs || {};
+    const owner = def.kind === 'Agriculture' ? 'landowners' : 'capitalists';
+    const tot = Object.keys(jobs).filter(t => t !== owner).reduce((s, t) => s + jobs[t], 0);
+    for (const t in jobs) if (t !== owner && tot > 0) gain[t] = (gain[t] || 0) + v * w * jobs[t] / tot;
+    if (ownersAllowed(c)) gain[owner] = (gain[owner] || 0) + v * (1 - w); else toState += v * (1 - w);
+  }
+  const producers = [], net = [];
+  for (const t of POP_KEYS) {
+    if (!(inc[t] > 0)) continue;
+    const g = gain[t] || 0;
+    if (Math.abs(g / inc[t]) >= 0.00005) producers.push({ key: t, name: POP_TYPES[t].name, share: g / inc[t], people: n[t] });
+    const s = (g - (cost[t] || 0)) / inc[t];
+    if (Math.abs(s) >= 0.00005) net.push({ key: t, name: POP_TYPES[t].name, share: s, people: n[t] });
+  }
+  producers.sort((a, b) => b.share - a.share);
+  net.sort((a, b) => b.share - a.share);
+  const split = Object.values(gain).reduce((t, x) => t + x, 0) + toState;
+  return { dT, consumers, goods: goods.slice(0, 3), shelter, paid, producers, net, toState, split };
 }
