@@ -44,17 +44,21 @@ Briefings are written as dialogue with portraits. Objectives are checked against
 
 Nations border each other by land or across narrow straits.
 
-**Seven forms of government**, each with its own rules:
+**Eleven forms of government**, each with its own rules and regime mechanics:
 
-| Government | Elections | Power base | Flavor |
+| Government | Elections | Power base | Flavor & Mechanics |
 |---|---|---|---|
-| Liberal Democracy | Free, every 4 years | Intelligentsia, business, workers | High freedom and growth; you must win votes |
-| Constitutional Monarchy | Free, every 4 years | Business, clergy, intelligentsia | The crown lends legitimacy; the PM faces voters |
-| Absolute Monarchy | None | Clergy, military, business | Hereditary rule; successions are a gamble |
-| Military Junta | None | Military | Strong army; disloyal officers mean another coup |
-| Communist State | Single-list | Workers, military | Planned economy, high welfare, one party |
-| Fascist State | None | Military, business | Maximum mobilization and aggression |
-| Theocracy | None | Clergy | Rule by sacred law |
+| Liberal Democracy | Free, every 4 years | Intelligentsia, business, workers | High freedom and growth; bipartisan commissions break legislative deadlock |
+| Constitutional Monarchy | Free, every 4 years | Business, clergy, intelligentsia | Crown popularity lends legitimacy; royal reserve powers can dissolve parliament |
+| Merchant Oligarchy | Wealth-weighted, every 4 years | Business, military, intelligentsia | Property franchise tilts elections to owners; open ports and commercial exchanges |
+| Workers' Council Republic | Workplace-weighted, every 3 years | Workers, intelligentsia | Federated workplace councils give workers and laborers full voting weight |
+| Technocratic Republic | None (meritocracy) | Intelligentsia, business | Performance legitimacy from real growth, low inflation & SOL; meritocratic succession |
+| Absolute Monarchy | None | Clergy, military, business | Hereditary rule, royal court & noble diets; successions are a gamble |
+| Military Junta | None | Military | Officer cohesion & return-to-barracks clock; rotating presidency & coup-proofing |
+| Communist State | Single-list | Workers, military | Planned economy, party plenum succession & Five-Year Plans steering state construction |
+| Corporate State | Single-list | Business, military | Syndicate boardroom succession & 70% capitalist reinvestment |
+| Fascist State | None | Military, business | Leader cult fed by renown & victories; autarky campaigns targeting raw materials |
+| Theocracy | None | Clergy | Faith-based legitimacy eroded by literacy; clerical council succession & convocations |
 
 **Characters.** Every nation has a cast with skills (administration, diplomacy, military, charisma), traits, loyalty, ambition and modular 2.5D painted portraits:
 - **Leader:** their skills and traits shape approval, corruption, relations and the army.

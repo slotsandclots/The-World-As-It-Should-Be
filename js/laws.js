@@ -117,6 +117,10 @@ const LAW_PRESETS = {
   communist: { head: 'autocrat', suffrage: 'none', press: 'state', assembly: 'banned', church: 'secular', labor: 'stateUnions', economy: 'planned', policing: 'secret', conscription: 'universal', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'equal', migration: 'closed' },
   fascist: { head: 'autocrat', suffrage: 'none', press: 'state', assembly: 'banned', church: 'tolerant', labor: 'stateUnions', economy: 'interventionist', policing: 'secret', conscription: 'universal', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'persecution', migration: 'closed' },
   theocracy: { head: 'autocrat', suffrage: 'property', press: 'licensed', assembly: 'restricted', church: 'state', labor: 'none', economy: 'interventionist', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'closed' },
+  technocracy: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'restricted', church: 'secular', labor: 'stateUnions', economy: 'interventionist', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'centralBank', banking: 'regulated', citizenship: 'equal', migration: 'open' },
+  oligarchy: { head: 'elected', suffrage: 'property', press: 'free', assembly: 'restricted', church: 'tolerant', labor: 'none', economy: 'laissezFaire', policing: 'civilian', conscription: 'volunteer', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'open' },
+  councilRepublic: { head: 'elected', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'secular', labor: 'unions', economy: 'interventionist', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'equal', migration: 'limited' },
+  corporateState: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'banned', church: 'tolerant', labor: 'none', economy: 'laissezFaire', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'centralBank', banking: 'unregulated', citizenship: 'restricted', migration: 'open' },
 };
 
 const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'pc', 'army', ...FACTION_KEYS];
@@ -151,7 +155,8 @@ function constitutionLabel(c) {
   const g = GOVS[c.gov], L = c.laws, P = LAW_PRESETS[c.gov];
   const pre = [];
   const free = g.elections === 'free';
-  if (free && (L.press === 'state' || L.policing === 'secret' || L.assembly === 'banned')) pre.push('Guided');
+  if (free && (L.press === 'state' || L.policing === 'secret' || L.assembly === 'banned')) pre.push('Competitive Authoritarian');
+  if (free && L.suffrage === 'property' && c.gov !== 'oligarchy') pre.push('Plutocratic');
   if (!free && L.suffrage === 'universal') pre.push('Plebiscitary');
   if (L.economy === 'planned' && P.economy !== 'planned') pre.push('Socialist');
   if (L.economy === 'laissezFaire' && P.economy === 'planned') pre.push('Market');
@@ -161,6 +166,8 @@ function constitutionLabel(c) {
   if (c.gov === 'absMonarchy' && L.head === 'monarch') return [...pre, 'Limited Monarchy'].join(' ');
   if (c.gov === 'constMonarchy' && L.head === 'elected') return [...pre, 'Crowned Republic'].join(' ');
   if (c.gov === 'democracy' && L.head === 'autocrat') return [...pre, 'Presidential Autocracy'].join(' ');
+  if (c.gov === 'oligarchy' && L.suffrage === 'universal') return [...pre, 'Commercial Democracy'].join(' ');
+  if (c.gov === 'councilRepublic' && L.head === 'autocrat') return [...pre, 'Vanguard Council State'].join(' ');
   if (!pre.length) return g.name;
   return pre.join(' ') + ' ' + g.name;
 }

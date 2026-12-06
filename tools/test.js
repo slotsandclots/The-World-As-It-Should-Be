@@ -4036,6 +4036,74 @@ test('forced sovereignDefault triggers on bonded debt above 1.5x GDP without loo
   assert(r.defaultedOnBonds === 1, 'excessive bonded debt must trigger sovereignDefault: ' + JSON.stringify(r));
 });
 
+test('new government types and regime mechanics: presets, legitimacy, franchise, Five-Year Plans, and openness parity', () => {
+  const r = run(`(() => {
+    const g = createGame('gov-types-1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    // 1. Every government has a preset, status summary, and matching opennessParts/E.tau
+    let maxTauDiff = 0;
+    const missingPresets = [];
+    for (const gov of GOV_ORDER) {
+      if (!LAW_PRESETS[gov]) missingPresets.push(gov);
+      changeGovernment(g, c, gov, 'reform', { keepLeader: true });
+      tickProduction(g, false);
+      const op = opennessParts(g, c);
+      maxTauDiff = Math.max(maxTauDiff, Math.abs(op.tau - c.econ.tau));
+      const sum = regimeStatusSummary(g, c);
+      if (!sum || !sum.title) missingPresets.push('summary:' + gov);
+    }
+    // 2. Technocracy performance legitimacy responds to real growth & inflation, and succession picks top skill minister
+    changeGovernment(g, c, 'technocracy', 'reform', { keepLeader: true });
+    c.growthAvg = 0.004; c.econ.avgSol = 60; c.econ.pi = 0.001;
+    const techGood = regimeLegitimacyParts(g, c).total;
+    c.growthAvg = -0.004; c.econ.avgSol = 30; c.econ.pi = 0.03;
+    const techBad = regimeLegitimacyParts(g, c).total;
+    c.cabinet.finance.skills.admin = 10; c.cabinet.finance.skills.diplo = 10;
+    const expectedHeirId = c.cabinet.finance.id;
+    leaderDies(g, c);
+    const techHeirOk = c.leader.id === expectedHeirId;
+
+    // 3. Franchise weighting: oligarchy tilts voterIdeo right vs councilRepublic left
+    changeGovernment(g, c, 'oligarchy', 'reform', { keepLeader: true });
+    const oligEcon = voterIdeo(g, c).econ;
+    changeGovernment(g, c, 'councilRepublic', 'reform', { keepLeader: true });
+    const councilEcon = voterIdeo(g, c).econ;
+
+    // 4. Communist Five-Year Plan sets investment priority and evaluates at deadline
+    changeGovernment(g, c, 'communist', 'reform', { keepLeader: true });
+    const fypRes = performRegimeAction(g, 'fypHeavy');
+    const heavyWeight = regimeInvestWeight(g, c, 'steelMill');
+    const farmWeight = regimeInvestWeight(g, c, 'farm');
+    c.fyp.target = 1; // guaranteed fulfillment
+    g.month = c.fyp.end;
+    const legBeforeFyp = c.legitimacy;
+    tickRegimes(g, c);
+    const fypMet = !!(c.fypResult && c.fypResult.met && c.legitimacy > legBeforeFyp);
+
+    // 5. Junta coup-proofing trades 8% army strength for higher loyalist officer loyalty
+    changeGovernment(g, c, 'junta', 'reform', { keepLeader: true });
+    c.generals[0].loyalty = 15;
+    const strBefore = strength(c);
+    const cpRes = performRegimeAction(g, 'coupProof');
+    const strAfter = strength(c);
+
+    // 6. Save/load preserves new regime fields cleanly
+    const saved = serializeGame(g);
+    const loaded = deserializeGame(saved);
+    const savedCoupProof = loaded.countries[0].coupProofMonths;
+
+    return { missingPresets, maxTauDiff, techGood, techBad, techHeirOk, oligEcon, councilEcon, fypOk: fypRes.ok, heavyWeight, farmWeight, fypMet, cpOk: cpRes.ok, strBefore, strAfter, savedCoupProof };
+  })()`);
+  assert(r.missingPresets.length === 0, 'every government must have LAW_PRESETS and regimeStatusSummary: ' + r.missingPresets.join(', '));
+  assert(r.maxTauDiff < 1e-9, 'opennessParts must match E.tau across all 11 governments: diff=' + r.maxTauDiff);
+  assert(r.techGood > r.techBad + 10, 'technocracy legitimacy must rise on growth/low inflation and fall in slumps: ' + JSON.stringify(r));
+  assert(r.techHeirOk, 'technocracy succession must elevate the highest-skill cabinet minister');
+  assert(r.oligEcon > r.councilEcon + 0.15, 'oligarchy wealth franchise must tilt electorate right vs councilRepublic workplace franchise: ' + JSON.stringify(r));
+  assert(r.fypOk && r.heavyWeight > r.farmWeight && r.fypMet, 'Five-Year Plan must steer state investment and award fulfillment: ' + JSON.stringify(r));
+  assert(r.cpOk && r.strAfter < r.strBefore && r.savedCoupProof === 24, 'junta coup-proofing must trade strength for officer loyalty and serialize cleanly: ' + JSON.stringify(r));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

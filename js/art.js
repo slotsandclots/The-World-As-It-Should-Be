@@ -76,6 +76,23 @@ function flagEmblem(gov, cx, cy, r, fill) {
       const a1 = `M${cx + r * 0.68} ${cy + r * 0.45}Q${cx + r * 0.92} ${cy - r * 0.15} ${cx + r * 0.36} ${cy - r * 0.68}`;
       return `<path d="${a0}${a1}" fill="none" stroke="${fill}" stroke-width="${r * 0.22}" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="${r * 0.24}" fill="${fill}"/>`;
     }
+    case 'technocracy': {
+      let teeth = '';
+      for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; teeth += `M${(cx + Math.cos(a) * r * 0.56).toFixed(2)} ${(cy + Math.sin(a) * r * 0.56).toFixed(2)}L${(cx + Math.cos(a) * r * 0.94).toFixed(2)} ${(cy + Math.sin(a) * r * 0.94).toFixed(2)}`; }
+      return `<circle cx="${cx}" cy="${cy}" r="${r * 0.58}" fill="none" stroke="#e8c34a" stroke-width="${r * 0.2}"/><path d="${teeth}" stroke="#e8c34a" stroke-width="${r * 0.22}"/><circle cx="${cx}" cy="${cy}" r="${r * 0.2}" fill="${fill}"/>`;
+    }
+    case 'oligarchy':
+      return `<path d="M${cx} ${cy - r * 0.78}v${r * 1.56}M${cx - r * 0.72} ${cy - r * 0.32}h${r * 1.44}M${cx - r * 0.5} ${cy + r * 0.78}h${r}" stroke="#e8c34a" stroke-width="${r * 0.18}" stroke-linecap="round"/><circle cx="${cx - r * 0.68}" cy="${cy + r * 0.12}" r="${r * 0.26}" fill="#e8c34a"/><circle cx="${cx + r * 0.68}" cy="${cy + r * 0.12}" r="${r * 0.26}" fill="#e8c34a"/>`;
+    case 'councilRepublic': {
+      let cog = '';
+      for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; cog += `M${(cx + Math.cos(a) * r * 0.48).toFixed(2)} ${(cy + Math.sin(a) * r * 0.48).toFixed(2)}L${(cx + Math.cos(a) * r * 0.92).toFixed(2)} ${(cy + Math.sin(a) * r * 0.92).toFixed(2)}`; }
+      return `<circle cx="${cx}" cy="${cy}" r="${r * 0.54}" fill="none" stroke="#e8c34a" stroke-width="${r * 0.22}"/><path d="${cog}" stroke="#e8c34a" stroke-width="${r * 0.22}"/><polygon points="${cx},${cy - r * 0.36} ${cx + r * 0.3},${cy + r * 0.24} ${cx - r * 0.3},${cy + r * 0.24}" fill="#e8c34a"/>`;
+    }
+    case 'corporateState': {
+      let hex = '';
+      for (let k = 0; k < 6; k++) { const a = -Math.PI / 2 + k * Math.PI / 3; hex += `${(cx + Math.cos(a) * r * 0.85).toFixed(2)},${(cy + Math.sin(a) * r * 0.85).toFixed(2)} `; }
+      return `<polygon points="${hex}" fill="none" stroke="#e8c34a" stroke-width="${r * 0.22}"/><rect x="${(cx - r * 0.3).toFixed(2)}" y="${(cy - r * 0.3).toFixed(2)}" width="${(r * 0.6).toFixed(2)}" height="${(r * 0.6).toFixed(2)}" fill="#e8c34a"/>`;
+    }
     default: return '';
   }
 }

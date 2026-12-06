@@ -534,6 +534,7 @@ Object.assign(UI, {
       h += `<p class="small">Single-list "elections" every ${gv.term / 12} years. Next: ${gameDate(g, c.nextElection)}</p>`;
     } else h += '<p class="small muted">No elections. Power rests on the loyalty of the regime\'s backers.</p>';
     h += `<button class="gold" data-act="regime" style="width:100%;margin-top:6px">Change form of government…</button></div>`;
+    h += this.regimeMechanicsHtml(c, g);
 
     h += this.lawsHtml(c, g);
     h += this.pressHtml(c, g);
@@ -581,6 +582,21 @@ Object.assign(UI, {
     h += '</div></div>';
     h += this.piesCard(c, g, 'Who holds power', [['clout', 'clout'], ['seats', 'seats', { half: true }]]);
     return h;
+  },
+
+  regimeMechanicsHtml(c, g) {
+    if (typeof regimeStatusSummary !== 'function') return '';
+    const S = regimeStatusSummary(g, c);
+    const acts = typeof regimeActionList === 'function' ? regimeActionList(g, c) : [];
+    let h = `<div class="card"><h3>${esc(S.title)}</h3><p class="small muted" style="margin-top:0">${esc(S.desc)}</p>`;
+    if (S.metrics && S.metrics.length) {
+      h += `<div class="grid2 small">${S.metrics.map(m => `<div class="kv"><span>${esc(m.label)}</span><span class="${m.cls || ''}"><b>${esc(m.val)}</b></span></div>`).join('')}</div>`;
+    }
+    if (S.bar) h += bar(S.bar.label, S.bar.pct, { color: S.bar.color });
+    if (acts.length) {
+      h += `<div class="actions" style="margin-top:8px">${acts.map(({ a, reason }) => this.actionBtn(c, 'regimeact', a, reason)).join('')}</div>`;
+    }
+    return h + '</div>';
   },
 
   seatBar(res, nation) {

@@ -166,11 +166,14 @@ function candidatesFor(game, c, post) {
   const rng = game.rng;
   const base = Object.keys(GOVS[c.gov].base);
   const multi = GOVS[c.gov].party === 'multi';
-  const facs = [rng.pick(base), rng.pick(FACTION_KEYS), post === 'defense' ? 'military' : rng.pick(FACTION_KEYS)];
+  const tech = c.gov === 'technocracy';
+  const facs = tech
+    ? ['intelligentsia', 'business', post === 'defense' ? 'military' : 'intelligentsia']
+    : [rng.pick(base), rng.pick(FACTION_KEYS), post === 'defense' ? 'military' : rng.pick(FACTION_KEYS)];
   const list = facs.map(f => makeCharacter(game, c, {
     role: 'minister', post, faction: f, party: multi ? (rng.chance(0.75) ? c.rulingParty : rng.pick(c.parties).id) : null,
     ideo: { econ: (FACTION_IDEO[f].econ + GOVS[c.gov].econ) / 2, auth: (FACTION_IDEO[f].auth + GOVS[c.gov].auth) / 2 },
-    skillBias: { [CABINET_POSTS[post].skill]: 1.5 },
+    skillBias: { [CABINET_POSTS[post].skill]: tech ? 2.8 : 1.5 },
   }));
   c.candidates[post] = { m: game.month, list };
   return list;
@@ -179,9 +182,12 @@ function candidatesFor(game, c, post) {
 function aiAppoint(game, c, post) {
   const list = candidatesFor(game, c, post);
   const sk = CABINET_POSTS[post].skill;
+  const tech = c.gov === 'technocracy';
   let best = list[0], bs = -Infinity;
   for (const ch of list) {
-    const s = ch.skills[sk] + ch.loyalty / 25 + (GOVS[c.gov].base[ch.faction] ? 1.5 : 0);
+    const s = tech
+      ? ch.skills[sk] * 2 + ch.skills.admin * 0.5 + ch.loyalty / 40
+      : ch.skills[sk] + ch.loyalty / 25 + (GOVS[c.gov].base[ch.faction] ? 1.5 : 0);
     if (s > bs) { bs = s; best = ch; }
   }
   if (typeof onAppointed === 'function') onAppointed(game, c, best, post);
@@ -397,6 +403,37 @@ function leaderDies(game, c) {
     else c.leader = makeLeader(game, c);
     adjust(c, { stability: -3 });
     note = `${c.leader.name} takes over as ${leaderTitle(c)}.`;
+  } else if (c.gov === 'technocracy') {
+    const mins = POST_KEYS.map(p => c.cabinet && c.cabinet[p]).filter(Boolean);
+    const heir = mins.sort((a, b) => (b.skills.admin + b.skills.diplo) - (a.skills.admin + a.skills.diplo))[0];
+    if (heir) {
+      for (const p of POST_KEYS) if (c.cabinet[p] === heir) c.cabinet[p] = null;
+      heir.role = 'leader'; c.leader = heir;
+    } else c.leader = makeLeader(game, c, { skillBias: { admin: 2.5, diplo: 1.5 } });
+    adjust(c, { stability: -5 });
+    note = `The Directorate elevates ${c.leader.name} on merit to serve as Director.`;
+  } else if (c.gov === 'theocracy') {
+    c.leader = makeLeader(game, c, { faction: 'clergy', traitPool: ['pious', 'charismatic', 'honest', 'cautious', 'cunning', 'cruel'] });
+    adjust(c, { stability: -6 });
+    note = `The Council of the Faithful elects ${c.leader.name} as the new Grand Cleric.`;
+  } else if (c.gov === 'corporateState') {
+    const mins = POST_KEYS.map(p => c.cabinet && c.cabinet[p]).filter(Boolean);
+    const heir = mins.sort((a, b) => (b.skills.admin * 2 + (b.faction === 'business' ? 6 : 0)) - (a.skills.admin * 2 + (a.faction === 'business' ? 6 : 0)))[0];
+    if (heir) {
+      for (const p of POST_KEYS) if (c.cabinet[p] === heir) c.cabinet[p] = null;
+      heir.role = 'leader'; c.leader = heir;
+    } else c.leader = makeLeader(game, c, { faction: 'business', skillBias: { admin: 2 } });
+    adjust(c, { stability: -7 });
+    note = `The Syndicate Board appoints ${c.leader.name} as Director-General.`;
+  } else if (c.gov === 'communist') {
+    const mins = POST_KEYS.map(p => c.cabinet && c.cabinet[p]).filter(Boolean);
+    const heir = mins.sort((a, b) => (b.skills.admin + b.skills.cha + (b.faction === 'workers' ? 4 : 0)) - (a.skills.admin + a.skills.cha + (a.faction === 'workers' ? 4 : 0)))[0];
+    if (heir) {
+      for (const p of POST_KEYS) if (c.cabinet[p] === heir) c.cabinet[p] = null;
+      heir.role = 'leader'; c.leader = heir;
+    } else c.leader = makeLeader(game, c);
+    adjust(c, { stability: -8 });
+    note = `The Party Plenum elects ${c.leader.name} as Chairman.`;
   } else {
     // In autocracies, the strongest subordinate seizes the succession.
     const rivals = POST_KEYS.map(p => c.cabinet && c.cabinet[p]).filter(Boolean).concat(c.generals || []);

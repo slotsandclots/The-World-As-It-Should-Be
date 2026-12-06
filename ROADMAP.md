@@ -852,18 +852,19 @@ Today the seven government types differ mostly in numbers: freedom, repression, 
 | Absolute monarchy | Heirs and disputed successions | The court: nobles and landowners as power holders, royal marriages that make alliances and claims to thrones, regencies, the crown's own income (with Milestone 8). |
 | Liberal democracy | Elections, coalitions, polls, press, referendums | The parliament screen, bargaining over bills party by party, courts that can strike down laws, lobbying with money. This is where lawmaker play would live. |
 
-**New types, emerging from combinations of laws** (as the hybrid names already do) rather than new presets:
-- **Technocracy:** a merit-based civil service with parties sidelined. Ministers chosen by skill; legitimacy from performance (growth, prices, living standards) rather than votes.
-- **Corporate state:** the largest companies govern, with influence weighted by ownership. Needs corporations as actors, after phase 3 of the closed-loop economy.
-- **Competitive authoritarian:** real but tilted elections, through media control, electoral rules and a captured election commission. Partly possible already through the laws.
-- **Also possible:** worker-council republics, and merchant oligarchies where the vote depends on wealth.
+**New types, emerging from combinations of laws** (as the hybrid names already do) and as distinct regimes:
+- ✅ **Technocratic Republic (`technocracy`):** first pass (`js/governments.js`, `js/regimes.js`, `js/characters.js`). Meritocratic cabinet hiring and specialist succession; legitimacy driven by real growth, price stability and living standards rather than votes or tenure fatigue.
+- ✅ **Merchant Oligarchy (`oligarchy`) & Property Franchise:** first pass (`js/regimes.js`, `js/arena.js`, `js/sim.js`). Wealth-weighted electorate gives capitalists and landowners decisive weight in elections and referendums; open trade (+5% openness) and Commercial Exchange charters.
+- ✅ **Workers' Council Republic (`councilRepublic`):** first pass (`js/regimes.js`, `js/arena.js`). Three-year free elections under workplace suffrage where workers and laborers vote with full weight alongside clerks, without single-party dictatorship.
+- ✅ **Corporate State (`corporateState`):** first pass (`js/governments.js`, `js/economy.js`, `js/regimes.js`). Syndicate boardroom succession, 70% private capitalist reinvestment rate, and syndicate industrial pacts. *Next:* tie directly into named corporations once Phase 3 adds corporations as actors.
+- ✅ **Competitive authoritarian:** emergent hybrid constitution label (`constitutionLabel` in `js/laws.js`) when a free-election state combines state press, secret police or banned assembly.
+- ✅ **Regime-specific governing mechanics (first pass, `js/regimes.js`, Politics tab):** Communist Five-Year Plans steering real state investment (`regimeInvestWeight`) and evaluating output targets; Junta officer cohesion, overdue civilian-rule clock, rotating presidency and coup-proofing (−8% army effectiveness trade-off); Constitutional Monarchy Crown popularity and royal dissolution reserve power; Theocracy literacy-vs-faith legitimacy and clerical council succession; Fascist leader cult and autarky drives; Noble Diets and Bipartisan Commissions — all shared by player and AI via `REGIME_ACTIONS`. *Still to do:* fixed-price black markets under communism, named corporations, royal marriages/regencies in Milestone 8, and courts striking down laws.
 
 **Order:**
-1. Replace the flat per-type numbers with mechanisms (with 4c).
-2. Communist planning (ties into the economy milestone), junta officer politics, and the crown's reserve powers.
-3. Technocracy as a law-based hybrid.
-4. The corporate state, after corporations exist.
-5. The monarchies' court and dynasties, with Milestone 8.
+1. ✅ First pass of new government types (`technocracy`, `oligarchy`, `councilRepublic`, `corporateState`) and regime-specific governing mechanics (`js/regimes.js`).
+2. Deeper economic mechanisms (communist quotas/black markets, ownership models, nationalization/privatization).
+3. The corporate state tied to named corporations, after corporations exist.
+4. The monarchies' court and dynasties, with Milestone 8.
 
 ### National programmes (M; the owner's decision)
 

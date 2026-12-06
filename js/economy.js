@@ -337,7 +337,8 @@ function tickProduction(game, warmup) {
     for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi]; effF[g] = fSrc ? (fSrc[g] ?? E.fulfill[g]) : E.fulfill[g]; }
     E.prod = productivity(game, c);
     E.N = zeroPops();
-    E.tau = clamp(0.2 + 0.07 * c.trade.length - effectiveTariff(game, c) * 0.6 - (isAtWar(game, c.id) ? 0.1 : 0) - (c.gov === 'communist' ? 0.08 : 0) - (typeof worldWarTradeDrag === 'function' ? worldWarTradeDrag(game, c) : 0), 0.03, 0.75);
+    const regOpen = typeof regimeTradeOpenness === 'function' ? regimeTradeOpenness(game, c).reduce((s, [, v]) => s + v, 0) : (c.gov === 'communist' ? -0.08 : 0);
+    E.tau = clamp(0.2 + 0.07 * c.trade.length - effectiveTariff(game, c) * 0.6 - (isAtWar(game, c.id) ? 0.1 : 0) + regOpen - (typeof worldWarTradeDrag === 'function' ? worldWarTradeDrag(game, c) : 0), 0.03, 0.75);
     E.vec = {}; E.cost = {};
     for (const tier in NEEDS) {
       const v = zeroGoods();
@@ -604,8 +605,9 @@ function tickAccounts(game, warmup) {
       p.inc[t] = incPC;
       let saved = incPC - spend;
       if (saved > 0 && (t === 'capitalists' || t === 'landowners')) {
-        E.privateSavings += saved * 0.6 * N;
-        saved *= 0.4;
+        const reinv = c.gov === 'corporateState' ? 0.7 : 0.6;
+        E.privateSavings += saved * reinv * N;
+        saved *= 1 - reinv;
       }
       p.wealth[t] = clamp(p.wealth[t] + perStep(saved), 0, Math.max(0, yearlyOf(incPC)) * 2 + 5);
       const fbA = bVal > 0 ? bGot / bVal : 1, feA = eVal > 0 ? eGot / eVal : 1;
@@ -894,8 +896,9 @@ function invest(game, c, kind) {
     for (let i = 0; i < opts.length; i++) {
       const o = opts[i];
       if (!o.prov || o.prov.pops.peasants <= 1500 || o.va <= 0 || pendingFor(c, o)) continue;
-      // Private capital chases owner returns; the state builds what is scarce.
-      const score = isPriv ? o.roi * 0.35 : o.roi * Math.pow(o.scarcity, 1.5);
+      // Private capital chases owner returns; the state builds what is scarce (and follows active plans).
+      const rw = !isPriv && typeof regimeInvestWeight === 'function' ? regimeInvestWeight(game, c, o.t) : 1;
+      const score = isPriv ? o.roi * 0.35 : o.roi * Math.pow(o.scarcity, 1.5) * rw;
       if (score > bs) { bs = score; best = o; }
     }
     if (!best || (isPriv ? best.roi * 0.35 < 0.08 : best.roi < 0.06)) return;
