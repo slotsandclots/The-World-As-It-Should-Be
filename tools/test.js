@@ -2993,19 +2993,20 @@ test('negotiatePeace and performDiplo respect peace refusal cooldown without cha
     tick(g);
     const c = g.countries[0], nb = getNeighbors(g, 0)[0] != null ? getNeighbors(g, 0)[0] : 1;
     const war = declareWar(g, 0, nb);
-    c.pc = 50;
+    c.pc = 50; c.legitimacy = 60; c.warExhaustion = 10;
     war.lastPlayerOffer = g.month - 2;
     const r1 = negotiatePeace(g, war.id, {});
     const pcAfterModal = c.pc;
     const r2 = performDiplo(g, 'peace', nb);
     const pcAfterDiplo = c.pc;
     war.lastPlayerOffer = g.month - 7;
+    g.rng.chance = () => false;
     const r3 = negotiatePeace(g, war.id, { provinces: 3, reparations: true, subjugate: true });
-    return { ok1: r1.ok, pcAfterModal, ok2: r2.ok, pcAfterDiplo, pcAfterValid: c.pc, msg1: r1.msg };
+    return { ok1: r1.ok, pcAfterModal, ok2: r2.ok, pcAfterDiplo, pcAfterValid: c.pc, ok3: r3.ok, leg: c.legitimacy, ex: c.warExhaustion, waitAfter: peaceOfferWait(g, war) };
   })()`);
   assert(!r.ok1 && r.pcAfterModal === 50, 'negotiatePeace does not charge PC while on cooldown: ' + JSON.stringify(r));
   assert(!r.ok2 && r.pcAfterDiplo === 50, 'performDiplo peace does not charge PC while on cooldown: ' + JSON.stringify(r));
-  assert(r.pcAfterValid === 40, 'negotiatePeace charges 10 PC once cooldown expires: ' + r.pcAfterValid);
+  assert(!r.ok3 && r.pcAfterValid === 50 && r.leg === 58 && r.ex === 12 && r.waitAfter > 0, 'refused peace offer costs no PC, lowers standing, adds war exhaustion and sets cooldown: ' + JSON.stringify(r));
 });
 
 test('setResearch removes queued tech from R.queue and recordHistory keeps monthly tradeBalance', () => {
@@ -3696,6 +3697,168 @@ test('economic pain carries into what the interest groups demand of the money', 
   assert(r.hotDem && r.hotDem.cat === 'monetary', 'the middle classes should demand a monetary reform: ' + JSON.stringify(r.hotDem));
   assert(r.goldCold > r.goldCalm + 3, 'deflation under gold should turn indebted owners against it: ' + r.goldCalm + ' -> ' + r.goldCold);
   assert(r.same === 0, 'no preference for the law already in force');
+});
+
+test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {
+  const r = run(`(() => {
+    const g = createGame('act-sys-1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    const scopes = ['dom', 'diplo', 'empire', 'figure', 'move', 'separatism', 'federal', 'designation', 'char', 'press', 'ig', 'coalition', 'bloc'];
+    const missingScopes = scopes.filter(s => !ACTION_REGISTRY[s]);
+    const badEntries = [];
+    for (const s of scopes) {
+      for (const a of actionEntries(ACTION_REGISTRY[s])) {
+        if (!a.id || !a.scope || !a.name || typeof a.run !== 'function') badEntries.push(s + ':' + a.id);
+      }
+    }
+    // Domestic cooldown uses bare key on c.acted; character cooldown is per-target on c.acted and survives save/load.
+    c.pc = 100;
+    const dom1 = performDomestic(g, 'propaganda');
+    const domBareKey = c.acted && c.acted.propaganda === g.month;
+    const dom2 = performDomestic(g, 'propaganda');
+    const g0 = c.generals[0], g1 = c.generals[1];
+    const h0 = characterAction(g, 'honor', g0.id);
+    const h0Again = characterAction(g, 'honor', g0.id);
+    const h1 = characterAction(g, 'honor', g1.id);
+    const charKey = 'char:honor:' + g0.id;
+    const onCountry = c.acted && c.acted[charKey] === g.month;
+    const saved = deserializeGame(serializeGame(g));
+    const savedWait = charActionWait(saved, saved.countries[0].generals.find(x => x.id === g0.id), 'honor');
+    // Legacy save fallback (ch.acted) still works when c.acted has no entry.
+    delete c.acted[charKey];
+    g0.acted = { honor: g.month };
+    const legacyWait = charActionWait(g, g0, 'honor');
+    // Dynamic wait stores fixed until month and aiActionWeight respects availability.
+    const dynTable = { ping: { id: 'ping', scope: 'test', name: 'Ping', wait: () => 5, ai: () => 2.5, run: () => 'ok' } };
+    const wBefore = aiActionWeight(g, c, dynTable.ping);
+    const p1 = performAction(g, c, dynTable, 'ping');
+    const wAfter = aiActionWeight(g, c, dynTable.ping);
+    const storedUntil = c.acted['test:ping'] && c.acted['test:ping'].until === g.month + 5;
+    return { missingScopes, badEntries, dom1: dom1.ok, dom2: dom2.ok, domBareKey, h0: h0.ok, h0Again: h0Again.ok, h1: h1.ok, onCountry, savedWait, legacyWait, wBefore, p1: p1.ok, wAfter, storedUntil };
+  })()`);
+  assert(r.missingScopes.length === 0, 'all action scopes registered: missing ' + r.missingScopes.join(', '));
+  assert(r.badEntries.length === 0, 'every action has id, scope, name and run: ' + r.badEntries.join(', '));
+  assert(r.dom1 && !r.dom2 && r.domBareKey, 'domestic cooldown enforces wait via c.acted bare key: ' + JSON.stringify(r));
+  assert(r.h0 && !r.h0Again && r.h1 && r.onCountry, 'per-target cooldown stored on country isolates targets: ' + JSON.stringify(r));
+  assert(r.savedWait === 12, 'country-stored cooldown survives save/load: ' + r.savedWait);
+  assert(r.legacyWait === 12, 'legacy ch.acted cooldown fallback works: ' + r.legacyWait);
+  assert(r.wBefore === 2.5 && r.p1 && r.wAfter === 0 && r.storedUntil, 'dynamic wait and aiActionWeight work: ' + JSON.stringify(r));
+});
+
+test('retiring political capital (step 1): diplomacy and war cost real resources and mandate-scaled cooldowns', () => {
+  const r = run(`(() => {
+    const g = createGame('retire-s1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    c.pc = 0; c.treasury = (c.gdpNom || c.gdp) * 0.5;
+    const diploNoPc = DIPLO_ACTIONS.filter(a => a.id !== 'unify').every(a => !a.pc);
+    const others = g.countries.filter(x => x.alive && x.id !== c.id && !atWarWith(g, c.id, x.id));
+    const a = others[0], b = others[1];
+    // Improve relations: works at 0 PC, costs money, per-partner cooldown isolates targets.
+    const t0 = c.treasury;
+    const imp1 = performDiplo(g, 'improve', a.id);
+    const impCost = t0 - c.treasury;
+    const impAgain = performDiplo(g, 'improve', a.id);
+    const impOther = performDiplo(g, 'improve', b.id);
+    // Denounce: works at 0 PC, burns relations, per-partner cooldown.
+    const den1 = performDiplo(g, 'denounce', a.id);
+    const denAgain = performDiplo(g, 'denounce', a.id);
+    // Mandate scales cooldown length: strong mandate < weak mandate.
+    c.mandateWin = g.month; c.legitimacy = 90; c.monthsInRegime = 6;
+    const strongW = mandateWait(g, c, 12);
+    c.mandateWin = -999; c.legitimacy = 20; c.monthsInRegime = 120;
+    const weakW = mandateWait(g, c, 12);
+    // Post-war cooldown blocks immediate new war of aggression after a war ends.
+    const nbs = getNeighbors(g, c.id).filter(id => g.countries[id].alive && !c.allies.includes(id));
+    const w = declareWar(g, c.id, nbs[0]);
+    endWar(g, w, 'peace');
+    const warCooldown = actionWait(g, c, actionEntry(DIPLO_ACTIONS, 'war'), null, { scope: 'diplo' });
+    const blockedWar = nbs[1] != null ? performDiplo(g, 'war', nbs[1]).ok : null;
+    return { diploNoPc, pc: c.pc, imp1: imp1.ok, impCost, impAgain: impAgain.ok, impOther: impOther.ok, den1: den1.ok, denAgain: denAgain.ok, strongW, weakW, warCooldown, blockedWar };
+  })()`);
+  assert(r.diploNoPc && r.pc === 0, 'all diplomacy and war actions in sim.js cost 0 PC: ' + JSON.stringify(r));
+  assert(r.imp1 && r.impCost > 0 && !r.impAgain && r.impOther, 'improve relations costs money and enforces per-partner cooldown: ' + JSON.stringify(r));
+  assert(r.den1 && !r.denAgain, 'denounce works at 0 PC and enforces per-partner cooldown: ' + JSON.stringify(r));
+  assert(r.strongW < r.weakW, 'mandate scales action cooldowns: strong=' + r.strongW + ' weak=' + r.weakW);
+  assert(r.warCooldown > 0 && (r.blockedWar === null || !r.blockedWar), 'ending a war applies a post-war cooldown: ' + JSON.stringify(r));
+});
+
+test('post-budget diplomacy actions and monthly debtSync keep state debt synchronized with holders', () => {
+  const r = run(`(() => {
+    const g = createGame('debt1', { size: 'small', countries: 6 });
+    for (let i = 0; i < 120; i++) { tick(g); g.pending.length = 0; }
+    const mismAfterRun = g.countries.filter(x => x.alive && x.debt && Math.abs(debtTotal(x.debt) - Math.max(0, -x.treasury)) > 1e-6 * (1 + Math.abs(x.treasury))).length;
+    const c = g.countries.find(x => x.alive && ownersAllowed(x));
+    setPlayer(g, c.id);
+    c.treasury = -(c.gdpNom || c.gdp) * 0.05;
+    reconcileDebtHolders(g, c);
+    const t = g.countries.find(x => x.alive && x.id !== c.id && !atWarWith(g, c.id, x.id));
+    c.acted = {};
+    const imp = performDiplo(g, 'improve', t.id);
+    const diffAfterAction = Math.abs(debtTotal(c.debt) - Math.max(0, -c.treasury));
+    return { mismAfterRun, impOk: imp.ok, diffAfterAction };
+  })()`);
+  assert(r.mismAfterRun === 0, 'monthly debtSync keeps all nations debt synchronized: ' + r.mismAfterRun);
+  assert(r.impOk && r.diffAfterAction < 1e-6, 'mid-month performDiplo keeps debt holders synchronized: ' + JSON.stringify(r));
+});
+
+test('negative corporate income keeps pop wealth non-negative, demand >= 0, and prices finite (Issue #127)', () => {
+  const r = run(`(() => {
+    const clampedInverted = clamp(10, 0, -5);
+    const g = createGame('neg-wealth-1', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive);
+    const p = provincesOf(g, c.id).find(pr => pr.pops && pr.pops.capitalists >= 1);
+    const pIdx = g.world.provinces.indexOf(p);
+    // Force heavy corporate losses in every building of province p and zero capitalist wealth
+    if (p) {
+      p.wealth.capitalists = 0;
+      p.inc.capitalists = -20;
+    }
+    tick(g); g.pending.length = 0;
+    const wAfter = p ? p.wealth.capitalists : null;
+    const negD = GOOD_KEYS.filter(k => !(c.econ.D[k] >= 0));
+    const badP = GOOD_KEYS.filter(k => !(c.econ.prices[k] > 0 && Number.isFinite(c.econ.prices[k])));
+    // Also verify clamp never returns < lower bound even with inverted upper bound
+    return { clampedInverted, wAfter, negD, badP, popOk: Number.isFinite(c.pop), stabOk: Number.isFinite(c.stability), pIdx };
+  })()`);
+  assert(r.clampedInverted === 0, 'clamp with inverted upper bound must respect lower bound 0: ' + r.clampedInverted);
+  assert(r.wAfter != null && r.wAfter >= 0 && Number.isFinite(r.wAfter), 'capitalist wealth must stay >= 0 after negative income: ' + r.wAfter);
+  assert(r.negD.length === 0 && r.badP.length === 0 && r.popOk && r.stabOk, 'negative income must not create negative demand or NaN prices: ' + JSON.stringify(r));
+});
+
+test('mid-tick country elimination and split/reborn nation creation preserve trade conservation and reserves finiteness', () => {
+  const r = run(`(() => {
+    const g = createGame('inv-4', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let m = 0; m < 28; m++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive);
+    const maxDiff = GOOD_KEYS.reduce((mx, k) => {
+      const ex = alive.reduce((s, c) => s + (c.econ.exports[k] || 0), 0);
+      const im = alive.reduce((s, c) => s + (c.econ.imports[k] || 0), 0);
+      return Math.max(mx, Math.abs(ex - im));
+    }, 0);
+    const both = [];
+    for (const c of alive) for (const k of GOOD_KEYS) if ((c.econ.exports[k] || 0) - (c.econ.blocEx[k] || 0) > 1e-9 && (c.econ.imports[k] || 0) - (c.econ.blocIm[k] || 0) > 1e-9) both.push(c.name + ':' + k);
+    const tbSum = alive.reduce((s, c) => s + (c.econ.tradeBalance || 0), 0);
+    // Also check releaseNation and split nation init reserves/money/fx immediately
+    const c1 = alive[0];
+    const dead = g.countries.find(c => !c.alive);
+    let revOk = true;
+    if (dead && provincesOf(g, c1.id).length > 2) {
+      const pr = provincesOf(g, c1.id).find(p => p.id !== c1.capital);
+      if (pr) {
+        pr.core = dead.id;
+        const rr = releaseNation(g, c1.id, dead.id, {});
+        if (rr.ok && dead.alive) revOk = Number.isFinite(dead.econ.reserves) && Number.isFinite(dead.econ.fx) && Number.isFinite(dead.econ.money) && Number.isFinite(dead.econ.bankCap);
+      }
+    }
+    return { maxDiff, both, tbSum, revOk };
+  })()`);
+  assert(r.maxDiff < 1e-6, 'alive exports and imports conserve after annexation: diff=' + r.maxDiff);
+  assert(r.both.length === 0, 'no living nation exports and imports the same good on world market: ' + r.both.join(', '));
+  assert(Math.abs(r.tbSum) < 1e-6, 'trade balances sum to zero: sum=' + r.tbSum);
+  assert(r.revOk, 'released/reborn nation initializes finite reserves, fx, money, and bankCap immediately');
 });
 
 let failed = 0;

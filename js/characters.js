@@ -420,57 +420,75 @@ function leaderDies(game, c) {
 // What acting on a character costs (governing without political capital, stage 5): money where money
 // is spent (honors, pensions), the real consequences where they follow (an arrest, a smear traced back
 // to us), and time: the same person cannot be honored or approached again within a year.
-const CHAR_ACTIONS = {
-  honor: { name: 'Honor', money: 0.0005, wait: 12, desc: 'Medals, titles and a generous budget (0.05% of GDP): +15 favor and +10 loyalty. Once a year per person.', roles: ['minister', 'general'] },
-  retire: { name: 'Retire', money: 0.0002, desc: 'Send them into comfortable retirement on a state pension (0.02% of GDP). Their faction is slighted.', roles: ['general'] },
-  arrest: { name: 'Arrest', desc: 'Lock them up. Removes the threat, but freedom and intelligentsia loyalty fall, and unrest may spike.', roles: ['dissident', 'general'] },
-  smear: { name: 'Smear', desc: 'Leak damaging stories: their party loses support for a while. One time in four it is traced back to us.', roles: ['opposition'] },
-  coopt: { name: 'Co-opt', wait: 12, desc: 'Offer them a post. If they accept, they join the cabinet as a candidate and their following melts away. One offer a year: a refusal is remembered.', roles: ['dissident', 'opposition'] },
-};
-
-// Months until this action can be taken on this character again.
-function charActionWait(game, ch, action) {
-  const A = CHAR_ACTIONS[action], last = ch.acted && ch.acted[action];
-  return A && A.wait && last != null ? Math.max(0, last + A.wait - game.month) : 0;
-}
-
-function findCharacter(c, id) { return allCharacters(c).find(ch => ch.id === id) || null; }
-
-function characterAction(game, action, charId) {
-  const c = game.countries[game.player];
-  const ch = findCharacter(c, charId);
-  const A = CHAR_ACTIONS[action];
-  if (!ch || !A) return { ok: false, msg: 'Nothing to do.' };
-  const wait = charActionWait(game, ch, action);
-  if (wait > 0) return { ok: false, msg: `Too soon: ${Math.ceil(wait)} more month(s) before we can do that to ${ch.name} again.` };
-  if (A.wait) { ch.acted = ch.acted || {}; ch.acted[action] = game.month; }
-  if (A.money) c.treasury -= A.money * (c.gdpNom || c.gdp);
-  if (typeof onCharacterAction === 'function') onCharacterAction(game, c, ch, action);
-  const free = GOVS[c.gov].elections === 'free';
-  switch (action) {
-    case 'honor':
+const CHAR_ACTIONS = registerActionTable('char', {
+  honor: {
+    name: 'Honor', money: 0.0005, wait: 12,
+    desc: 'Medals, titles and a generous budget (0.05% of GDP): +15 favor and +10 loyalty. Once a year per person.',
+    roles: ['minister', 'general'],
+    targetKey: ch => ch && ch.id,
+    legacyLast: (ch, id) => ch && ch.acted && ch.acted[id],
+    check: () => null,
+    run(game, c, ch) {
+      if (typeof onCharacterAction === 'function') onCharacterAction(game, c, ch, 'honor');
       ch.favor += 15; ch.loyalty = clamp(ch.loyalty + 10, 0, 100);
-      return { ok: true, msg: `${ch.name} is showered with honors.` };
-    case 'retire':
+      return `${ch.name} is showered with honors.`;
+    },
+  },
+  retire: {
+    name: 'Retire', money: 0.0002,
+    desc: 'Send them into comfortable retirement on a state pension (0.02% of GDP). Their faction is slighted.',
+    roles: ['general'],
+    targetKey: ch => ch && ch.id,
+    check: () => null,
+    run(game, c, ch) {
+      if (typeof onCharacterAction === 'function') onCharacterAction(game, c, ch, 'retire');
       c.generals = c.generals.filter(g => g !== ch);
       c.factions.military = clamp(c.factions.military - 3, 0, 100);
       c.generals.push(makeGeneral(game, c));
-      return { ok: true, msg: `General ${ch.name} retires. A new general joins the high command.` };
-    case 'arrest': {
+      return `General ${ch.name} retires. A new general joins the high command.`;
+    },
+  },
+  arrest: {
+    name: 'Arrest',
+    desc: 'Lock them up. Removes the threat, but freedom and intelligentsia loyalty fall, and unrest may spike.',
+    roles: ['dissident', 'general'],
+    targetKey: ch => ch && ch.id,
+    check: () => null,
+    run(game, c, ch) {
+      if (typeof onCharacterAction === 'function') onCharacterAction(game, c, ch, 'arrest');
+      const isFree = GOVS[c.gov].elections === 'free';
       if (ch.role === 'general') { c.generals = c.generals.filter(g => g !== ch); c.generals.push(makeGeneral(game, c)); adjust(c, { military: -8 }); }
       else c.dissidents = c.dissidents.filter(d => d !== ch);
-      adjust(c, { freedom: free ? -12 : -5, intelligentsia: -10, legitimacy: free ? -12 : -3, unrest: ch.popularity > 30 ? 8 : -4 });
+      adjust(c, { freedom: isFree ? -12 : -5, intelligentsia: -10, legitimacy: isFree ? -12 : -3, unrest: ch.popularity > 30 ? 8 : -4 });
       logNews(game, `${c.name}: ${ch.name} is arrested.`, 'gov', [c.id]);
-      return { ok: true, msg: `${ch.name} is arrested.${ch.popularity > 30 ? ' Their followers take to the streets.' : ''}` };
-    }
-    case 'smear': {
+      return `${ch.name} is arrested.${ch.popularity > 30 ? ' Their followers take to the streets.' : ''}`;
+    },
+  },
+  smear: {
+    name: 'Smear',
+    desc: 'Leak damaging stories: their party loses support for a while. One time in four it is traced back to us.',
+    roles: ['opposition'],
+    targetKey: ch => ch && ch.id,
+    check: () => null,
+    run(game, c, ch) {
+      if (typeof onCharacterAction === 'function') onCharacterAction(game, c, ch, 'smear');
+      const isFree = GOVS[c.gov].elections === 'free';
       const p = c.parties.find(x => x.id === ch.party);
       if (p) p.boost -= 0.25;
-      if (free) adjust(c, { freedom: -2 });
-      if (game.rng.chance(0.25)) { adjust(c, { approval: -6 }); return { ok: true, msg: 'The smear campaign is traced back to us! Approval −6.' }; }
-      return { ok: true, msg: `Scandal engulfs ${ch.name}. ${p ? p.name : 'Their movement'} slips in the polls.` };
-    }
-    case 'coopt': {
+      if (isFree) adjust(c, { freedom: -2 });
+      if (game.rng.chance(0.25)) { adjust(c, { approval: -6 }); return 'The smear campaign is traced back to us! Approval −6.'; }
+      return `Scandal engulfs ${ch.name}. ${p ? p.name : 'Their movement'} slips in the polls.`;
+    },
+  },
+  coopt: {
+    name: 'Co-opt', wait: 12,
+    desc: 'Offer them a post. If they accept, they join the cabinet as a candidate and their following melts away. One offer a year: a refusal is remembered.',
+    roles: ['dissident', 'opposition'],
+    targetKey: ch => ch && ch.id,
+    legacyLast: (ch, id) => ch && ch.acted && ch.acted[id],
+    check: () => null,
+    run(game, c, ch) {
+      if (typeof onCharacterAction === 'function') onCharacterAction(game, c, ch, 'coopt');
       const accept = game.rng.chance(clamp(0.35 + (c.stability - 50) / 150 - ideoDist(ch.ideo, GOVS[c.gov]) * 0.2, 0.1, 0.8));
       if (!accept) return { ok: false, msg: `${ch.name} refuses to be bought.` };
       if (ch.role === 'dissident') c.dissidents = c.dissidents.filter(d => d !== ch);
@@ -481,11 +499,27 @@ function characterAction(game, action, charId) {
       const post = POST_KEYS.find(k => !c.cabinet[k]) || rng0(game, POST_KEYS);
       ch.role = 'minister'; ch.loyalty = 55; ch.popularity = 0;
       candidatesFor(game, c, post).push(ch);
-      return { ok: true, msg: `${ch.name} accepts. They are now a candidate for ${CABINET_POSTS[post].name}.` };
-    }
-    default:
-      return { ok: false, msg: '' };
-  }
+      return `${ch.name} accepts. They are now a candidate for ${CABINET_POSTS[post].name}.`;
+    },
+  },
+});
+
+// Months until this action can be taken on this character again.
+function charActionWait(game, ch, action, c) {
+  return actionWait(game, c || (game && game.countries[game.player]), CHAR_ACTIONS[action], ch, { scope: 'char' });
+}
+
+function charActionList(game, c, ch, ids) {
+  return listActions(game, c, CHAR_ACTIONS, ch, { scope: 'char', filter: ids ? a => ids.includes(a.id) : null });
+}
+
+function findCharacter(c, id) { return allCharacters(c).find(ch => ch.id === id) || null; }
+
+function characterAction(game, action, charId) {
+  const c = game.countries[game.player];
+  const ch = findCharacter(c, charId);
+  if (!ch || !CHAR_ACTIONS[action]) return { ok: false, msg: 'Nothing to do.' };
+  return performAction(game, c, CHAR_ACTIONS, action, ch, { scope: 'char' });
 }
 
 function rng0(game, arr) { return game.rng.pick(arr); }

@@ -1064,7 +1064,7 @@ function renderMilitaryOverhaul(ui, c, g) {
       <div class="small" style="margin:6px 0 2px">Posture: ${Object.entries(POSTURES).map(([k, P]) => `<button class="${curPosture === k ? 'active' : ''}" data-act="posture" data-war="${w.id}" data-p="${k}" title="${esc(P.desc)}">${P.name}</button>`).join(' ')}</div>
       <div class="mil-war-actions">
         ${f.center ? `<button class="wv-focus-front" data-fx="${f.center[0].toFixed(2)}" data-fy="${f.center[1].toFixed(2)}">◎ Focus front on map</button>` : ''}
-        <button data-act="peace" data-war="${w.id}" ${c.pc < 10 ? 'disabled' : ''}>Negotiate peace…</button>
+        <button data-act="peace" data-war="${w.id}" ${peaceOfferWait(g, w) > 0 ? 'disabled' : ''}>Negotiate peace…</button>
       </div>
     </div>`;
   }

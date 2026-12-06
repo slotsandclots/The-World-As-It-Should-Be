@@ -5,20 +5,29 @@
 // p.state: id of the former nation a federal state came from (or a region index for a federalized nation)
 // c.federal: true for federations; c.separatists = { key: { support, radicalism, leaderId } }
 
-const DESIGNATIONS = {
+const DESIGNATIONS = registerActionTable('designation', {
   sez: {
     name: 'Special Economic Zone', short: 'SEZ', pc: 20, max: 3, tax: 0.4, prod: 1.12, buildCost: 0.7,
     desc: 'Low taxes and light rules draw investment: buildings here are 12% more productive and 30% cheaper to build, and capital flows here first. Income taxes are only 40% of normal. Workers elsewhere resent it.',
+    targetKey: p => p && p.id,
+    check: (game, c, p) => (!p || p.owner !== c.id ? 'Not our province.' : p.designation === 'sez' ? 'Current designation.' : sezCount(game, c) >= 3 ? 'We can run at most 3 special economic zones.' : null),
+    run(game, c, p) { p.designation = 'sez'; return `${p.name} becomes a special economic zone.`; },
   },
   autonomous: {
     name: 'Autonomous Region', short: 'Autonomy', pc: 15, tax: 0.7, separatism: 0.3, soldiers: 0.5,
     desc: 'Local self-rule: separatism falls by 70%, but the region pays 30% less tax and sends half the soldiers.',
+    targetKey: p => p && p.id,
+    check: (game, c, p) => (!p || p.owner !== c.id ? 'Not our province.' : p.designation === 'autonomous' ? 'Current designation.' : null),
+    run(game, c, p) { p.designation = 'autonomous'; return `${p.name} becomes an autonomous region.`; },
   },
   colonial: {
     name: 'Colonial Administration', short: 'Colony', pc: 10, tax: 1.25, rawProd: 1.25, separatism: 1.8, onlyNonCore: true,
     desc: 'Extraction above all: farms, mines and wells produce 25% more and taxes are 25% higher, but separatism nearly doubles.',
+    targetKey: p => p && p.id,
+    check: (game, c, p) => (!p || p.owner !== c.id ? 'Not our province.' : p.designation === 'colonial' ? 'Current designation.' : p.core === c.id ? 'Only conquered land can be run as a colony.' : null),
+    run(game, c, p) { p.designation = 'colonial'; return `${p.name} becomes a colonial administration.`; },
   },
-};
+});
 const DESIGNATION_KEYS = Object.keys(DESIGNATIONS);
 
 function designationOf(p) { return p.designation ? DESIGNATIONS[p.designation] : null; }
@@ -32,17 +41,15 @@ function provProdFactor(p, def) {
 }
 function sezCount(game, c) { return game.world.provinces.filter(p => p.owner === c.id && p.designation === 'sez').length; }
 
+function designationActionList(game, c, p) {
+  return listActions(game, c, DESIGNATIONS, p, { scope: 'designation' });
+}
+
 function setDesignation(game, pid, key) {
   const c = game.countries[game.player], p = game.world.provinces[pid];
   if (!p || p.owner !== c.id) return { ok: false, msg: 'Not our province.' };
   if (!key) { p.designation = null; return { ok: true, msg: `${p.name} returns to ordinary administration.` }; }
-  const D = DESIGNATIONS[key];
-  if (D.onlyNonCore && p.core === c.id) return { ok: false, msg: 'Only conquered land can be run as a colony.' };
-  if (key === 'sez' && p.designation !== 'sez' && sezCount(game, c) >= D.max) return { ok: false, msg: `We can run at most ${D.max} special economic zones.` };
-  if (c.pc < D.pc) return { ok: false, msg: `Needs ${D.pc} political capital.` };
-  c.pc -= D.pc;
-  p.designation = key;
-  return { ok: true, msg: `${p.name} becomes a ${D.name.toLowerCase()}.` };
+  return performAction(game, c, DESIGNATIONS, key, p, { scope: 'designation' });
 }
 
 // ------------------------------------------------------------------ separatism
@@ -125,34 +132,60 @@ function secede(game, c, r) {
 
 function rngGov(game) { return game.rng.weighted(GOV_ORDER, k => GOV_START_WEIGHTS[k]); }
 
-const SEPARATISM_ACTIONS = {
-  autonomy: { name: 'Grant autonomy', pc: 20, desc: 'Make every province of the region autonomous.' },
-  suppress: { name: 'Suppress', pc: 15, desc: 'Arrest the leaders: support falls, but radicalism rises and freedom suffers.' },
-  referendum: { name: 'Hold a referendum', pc: 10, desc: 'Let them vote. If more than half support independence, the region leaves peacefully; if not, the movement loses its fire.' },
-};
+const SEPARATISM_ACTIONS = registerActionTable('separatism', {
+  autonomy: {
+    name: 'Grant autonomy', pc: 20, desc: 'Make every province of the region autonomous.',
+    targetKey: r => r && r.key,
+    check: (game, c, r) => (!r || !(c.separatists && c.separatists[r.key]) ? 'The movement is gone.' : null),
+    run(game, c, r) {
+      const s = c.separatists[r.key], name = regionName(game, c, r);
+      for (const p of r.provs) p.designation = 'autonomous';
+      s.radicalism *= 0.6;
+      return `${name} becomes an autonomous region.`;
+    },
+  },
+  suppress: {
+    name: 'Suppress', pc: 15, desc: 'Arrest the leaders: support falls, but radicalism rises and freedom suffers.',
+    targetKey: r => r && r.key,
+    check: (game, c, r) => (!r || !(c.separatists && c.separatists[r.key]) ? 'The movement is gone.' : null),
+    run(game, c, r) {
+      const s = c.separatists[r.key], name = regionName(game, c, r);
+      s.support *= 0.75; s.angry = (s.angry || 0) + 15;
+      adjust(c, { freedom: -5, intelligentsia: -4 });
+      return `Separatist leaders in ${name} are arrested.`;
+    },
+  },
+  referendum: {
+    name: 'Hold a referendum', pc: 10, desc: 'Let them vote. If more than half support independence, the region leaves peacefully; if not, the movement loses its fire.',
+    targetKey: r => r && r.key,
+    check: (game, c, r) => (!r || !(c.separatists && c.separatists[r.key]) ? 'The movement is gone.' : r.core == null ? 'Only regions with a homeland can vote on independence.' : null),
+    run(game, c, r) {
+      const s = c.separatists[r.key], name = regionName(game, c, r);
+      const yes = clamp(s.support / 100 + game.rng.normal() * 0.06, 0, 1);
+      if (yes > 0.5 && r.core != null) {
+        const N = game.countries[r.core];
+        releaseNation(game, c.id, r.core, { gov: N.alive ? N.gov : c.gov });
+        adjust(c, { legitimacy: 5 });
+        addRel(game, c.id, r.core, 30);
+        return `${name} votes ${(yes * 100).toFixed(0)}% for independence and leaves peacefully.`;
+      }
+      s.support *= 0.5; s.radicalism *= 0.4;
+      adjust(c, { legitimacy: 4 });
+      return `${name} votes ${(yes * 100).toFixed(0)}% for independence: the union holds.`;
+    },
+  },
+});
+
+function separatismActionList(game, c, r) {
+  return listActions(game, c, SEPARATISM_ACTIONS, r, { scope: 'separatism' });
+}
 
 function separatismAction(game, key, action) {
   const c = game.countries[game.player];
   const r = separatistRegions(game, c).find(x => x.key === key);
   const s = c.separatists && c.separatists[key];
-  const A = SEPARATISM_ACTIONS[action];
   if (!r || !s) return { ok: false, msg: 'The movement is gone.' };
-  if (c.pc < A.pc) return { ok: false, msg: `Needs ${A.pc} political capital.` };
-  c.pc -= A.pc;
-  const name = regionName(game, c, r);
-  if (action === 'autonomy') { for (const p of r.provs) p.designation = 'autonomous'; s.radicalism *= 0.6; return { ok: true, msg: `${name} becomes an autonomous region.` }; }
-  if (action === 'suppress') { s.support *= 0.75; s.angry = (s.angry || 0) + 15; adjust(c, { freedom: -5, intelligentsia: -4 }); return { ok: true, msg: `Separatist leaders in ${name} are arrested.` }; }
-  const yes = clamp(s.support / 100 + game.rng.normal() * 0.06, 0, 1);
-  if (yes > 0.5 && r.core != null) {
-    const N = game.countries[r.core];
-    releaseNation(game, c.id, r.core, { gov: N.alive ? N.gov : c.gov });
-    adjust(c, { legitimacy: 5 });
-    addRel(game, c.id, r.core, 30);
-    return { ok: true, msg: `${name} votes ${(yes * 100).toFixed(0)}% for independence and leaves peacefully.` };
-  }
-  s.support *= 0.5; s.radicalism *= 0.4;
-  adjust(c, { legitimacy: 4 });
-  return { ok: true, msg: `${name} votes ${(yes * 100).toFixed(0)}% for independence: the union holds.` };
+  return performAction(game, c, SEPARATISM_ACTIONS, action, r, { scope: 'separatism' });
 }
 
 // ------------------------------------------------------------------ federations
@@ -200,13 +233,7 @@ function federate(game, b) {
 
 function playerFederate(game, blocId) {
   const c = game.countries[game.player], b = blocById(game, blocId);
-  if (!b || b.leader !== c.id) return { ok: false, msg: 'Only the leader can propose federation.' };
-  const why = federateCheck(game, b);
-  if (why) return { ok: false, msg: why };
-  if (c.pc < 50) return { ok: false, msg: 'Needs 50 political capital.' };
-  c.pc -= 50;
-  federate(game, b);
-  return { ok: true, msg: `The ${formalName(c)} is born.` };
+  return performAction(game, c, FEDERAL_ACTIONS, 'federate', b, { scope: 'federal' });
 }
 
 // Split a large unitary nation into federal regions.
@@ -231,24 +258,38 @@ function federalize(game, c) {
   c.federal = true;
 }
 
-const FEDERAL_ACTIONS = {
-  federalize: { name: 'Federalize the nation', pc: 30, desc: 'Divide the nation into self-governing states: separatism halves, stability +4 and legitimacy +5, but tax collection falls 5% and political capital comes 10% slower.' },
-  centralize: { name: 'Centralize the state', pc: 30, desc: 'Abolish the federal states. Taxes and political capital recover, but stability −8 and the old states remember.' },
-};
+const FEDERAL_ACTIONS = registerActionTable('federal', {
+  federalize: {
+    name: 'Federalize the nation', pc: 30,
+    desc: 'Divide the nation into self-governing states: separatism halves, stability +4 and legitimacy +5, but tax collection falls 5% and political capital comes 10% slower.',
+    check: (game, c) => (c.federal ? 'Already a federation.' : c.provinceCount < 6 ? 'Too small to federalize (needs 6 provinces).' : null),
+    run(game, c) { federalize(game, c); adjust(c, { stability: 4, legitimacy: 5 }); return `The ${formalName(c)} is proclaimed.`; },
+  },
+  centralize: {
+    name: 'Centralize the state', pc: 30,
+    desc: 'Abolish the federal states. Taxes and political capital recover, but stability −8 and the old states remember.',
+    check: (game, c) => (!c.federal ? 'Not a federation.' : null),
+    run(game, c) {
+      c.federal = false; adjust(c, { stability: -8 });
+      for (const p of provincesOf(game, c.id)) if (p.state != null && p.state >= 1000) p.state = null;
+      return `The federation is abolished. ${c.name} is a unitary state again.`;
+    },
+  },
+  federate: {
+    name: 'Propose federation', pc: 50,
+    desc: 'Merge every member into one federal state led by us.',
+    targetKey: b => b && b.id,
+    check: (game, c, b) => (!b || b.leader !== c.id ? 'Only the leader can propose federation.' : federateCheck(game, b)),
+    run(game, c, b) { federate(game, b); return `The ${formalName(c)} is born.`; },
+  },
+});
+
+function federalActionCheck(game, c, id, target) {
+  return checkAction(game, c, FEDERAL_ACTIONS[id], target, { scope: 'federal' });
+}
 
 function federalAction(game, action) {
-  const c = game.countries[game.player], A = FEDERAL_ACTIONS[action];
-  if (c.pc < A.pc) return { ok: false, msg: `Needs ${A.pc} political capital.` };
-  if (action === 'federalize') {
-    if (c.federal) return { ok: false, msg: 'Already a federation.' };
-    if (c.provinceCount < 6) return { ok: false, msg: 'Too small to federalize (needs 6 provinces).' };
-    c.pc -= A.pc; federalize(game, c); adjust(c, { stability: 4, legitimacy: 5 });
-    return { ok: true, msg: `The ${formalName(c)} is proclaimed.` };
-  }
-  if (!c.federal) return { ok: false, msg: 'Not a federation.' };
-  c.pc -= A.pc; c.federal = false; adjust(c, { stability: -8 });
-  for (const p of provincesOf(game, c.id)) if (p.state != null && p.state >= 1000) p.state = null;
-  return { ok: true, msg: `The federation is abolished. ${c.name} is a unitary state again.` };
+  return performAction(game, game.countries[game.player], FEDERAL_ACTIONS, action, null, { scope: 'federal' });
 }
 
 function tickFederal(game) {

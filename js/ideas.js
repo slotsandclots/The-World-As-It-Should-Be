@@ -93,7 +93,7 @@ function unite(game, big, small) {
 
 // The player can propose unification to a smaller kin nation.
 DIPLO_ACTIONS.push({
-  id: 'unify', name: 'Propose Unification', pc: 40, desc: 'Unite with a smaller nation of our kin. They accept if relations are warm (60+), our regimes are alike, and nationalism runs high there.',
+  id: 'unify', scope: 'diplo', targetKey: t => t && t.id, name: 'Propose Unification', pc: 40, desc: 'Unite with a smaller nation of our kin. They accept if relations are warm (60+), our regimes are alike, and nationalism runs high there.',
   check: (game, c, t) => {
     ensureFamilies(game);
     if (!kinNations(game, c, t) || t.overlord != null) return 'hidden';
