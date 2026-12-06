@@ -3852,6 +3852,15 @@ test('no action costs political capital: unification, the bank rescue, the const
   assert(r.paid > 0 && r.waits > 0 && r.aiPc === 0, 'AI insurgency pays for the arms and waits per target: ' + JSON.stringify(r));
 });
 
+test('no event option gives or takes political capital', () => {
+  const r = run(`(() => {
+    const out = [];
+    for (const e of EVENTS) for (const o of (e.options || [])) if (o.fx && o.fx.pc) out.push(e.id + ': ' + o.label);
+    return out;
+  })()`);
+  assert(r.length === 0, 'event options still using political capital: ' + r.join('; '));
+});
+
 test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {
   const r = run(`(() => {
     const g = createGame('act-sys-1', { size: 'small', countries: 8 }); setPlayer(g, 0);

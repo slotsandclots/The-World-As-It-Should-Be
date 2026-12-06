@@ -235,7 +235,7 @@ EVENTS.push(
         run: (game, c) => { woundOf(c).myth *= 0.4; return 'The archives are opened. Few want to read them, but the myth loses its edge.'; } },
       { label: 'Honor the army and blame the traitors at home', ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) + (c.factions.military < 45 ? 0.5 : 0) + (GOVS[c.gov].elections === 'free' ? 0 : 0.6), fx: { military: 10, approval: 3, intelligentsia: -8 },
         run: (game, c) => { const W = woundOf(c); W.myth = clamp(W.myth + 0.3, 0, 1); if (c.movements) c.movements.nationalist.radicalism = clamp(c.movements.nationalist.radicalism + 10, 0, 100); return 'The officers are cheered in the streets. The search for the guilty begins.'; } },
-      { label: 'Seek reconciliation with the victors', cond: (game, c) => woundOf(c).by.some(id => game.countries[id] && game.countries[id].alive), ai: (game, c) => 0.3 + (c.leader.skills.diplo - 5) * 0.08 + (GOVS[c.gov].elections === 'free' ? 0.3 : 0), fx: { military: -5, pc: -10 },
+      { label: 'Seek reconciliation with the victors', cond: (game, c) => woundOf(c).by.some(id => game.countries[id] && game.countries[id].alive), ai: (game, c) => 0.3 + (c.leader.skills.diplo - 5) * 0.08 + (GOVS[c.gov].elections === 'free' ? 0.3 : 0), fx: { military: -5 },
         run: (game, c) => { const W = woundOf(c); for (const id of W.by) if (game.countries[id] && game.countries[id].alive) addRel(game, c.id, id, 15); W.humiliation *= 0.75; W.myth *= 0.7; if (c.movements) c.movements.nationalist.radicalism = clamp(c.movements.nationalist.radicalism + 8, 0, 100); return 'Our envoys are received with courtesy abroad, and with jeers at home.'; } },
     ],
   },
