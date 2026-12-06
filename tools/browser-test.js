@@ -439,6 +439,16 @@ const { chromium } = require('playwright');
       const sel = await page.evaluate(() => UI.selected);
       if (sel !== warIds[0]) errors.push('Clicking a side in the Wars legend should open that nation, got ' + sel);
     }
+    // The war screen opens from the legend's war name, with both sides and the battle log (or "No battles yet").
+    await page.click('#map-modes [data-mode="wars"]');
+    const wl = await page.$('#map-legend [data-act="warscreen"]');
+    if (!wl) errors.push('The Wars legend should link each war to its war screen');
+    else {
+      await wl.click();
+      const ws = await page.evaluate(() => { const m = document.querySelector('#modal-root .modal:last-child'); return m ? m.textContent : ''; });
+      if (!/The attackers/.test(ws) || !/The defenders/.test(ws) || !/(Battles|No battles yet)/.test(ws)) errors.push('The war screen should show both sides and the battles: ' + ws.slice(0, 200));
+      await drain();
+    }
     const colors = await page.evaluate(ids => ids.map(id => App.renderer.countryColor(App.game, App.game.countries[id], 'wars', App.game.player).join(',')), warIds);
     if (colors[0] === colors[1] || colors[0] === WAR_NEUTRAL.join(',')) errors.push('The two sides of a war should have their own colours: ' + colors.join(' | '));
   }

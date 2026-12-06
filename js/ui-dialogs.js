@@ -20,6 +20,16 @@ Object.assign(UI, {
     });
   },
 
+  // The war screen: any war, ours or not, running or past (read-only; ui-views.js warScreenHtml).
+  showWarScreen(id, past) {
+    const g = App.game;
+    if (!g) return;
+    const w = past ? (g.pastWars || []).find(x => x.id === id) : (g.wars.find(x => x.id === id) || (g.pastWars || []).find(x => x.id === id));
+    if (!w) { this.toast('No record of that war.', 'info'); return; }
+    const over = past || !g.wars.includes(w);
+    this.openModal({ title: `⚔ ${esc(w.name)}`, wide: true, dismiss: true, body: this.warScreenHtml(g, w, over), buttons: [{ label: 'Close' }] });
+  },
+
   // A movement has taken to the streets: where it stands, what happens next,
   // and what each response would cost and do.
   showMovementCrisis(it) {
