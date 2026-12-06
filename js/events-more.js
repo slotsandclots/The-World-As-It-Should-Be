@@ -157,8 +157,9 @@ EVENTS.push(
     text: (game, c) => `Young villagers are leaving the fields in droves for factory wages in ${capitalName(game, c)}. Country mayors warn that harvests are short of hands while city tenements overflow.`,
     options: [
       { label: 'Modernize agriculture with a new grain farm', fx: { money: -0.004, approval: 2 },
+        cond: (game, c) => provincesOf(game, c.id).some(x => x.res && resourceFree(x, 'arable') >= 1),
         run: (game, c) => {
-          const p = provincesOf(game, c.id).find(x => x.res && resourceFree(x, 'arable') >= 1) || evRichProvince(game, c);
+          const p = provincesOf(game, c.id).find(x => x.res && resourceFree(x, 'arable') >= 1);
           if (p) addBuilding(p, 'farm', 1);
           evShiftWealth(game, c, ['peasants'], 0.4);
           return p ? `Mechanized farming expands in ${p.name}.` : 'Farm credit eases rural hardship.';
@@ -909,10 +910,11 @@ EVENTS.push(
     text: () => `Our coastal shipyards are overflowing with orders for steel-hulled freighters and trawlers. Shipwrights ask whether the state wants merchant capacity, fishing fleets, or naval gunboats on the slipways.`,
     options: [
       { label: 'Expand the coastal fishing fleet', fx: { money: -0.003, workers: 3 },
+        cond: (game, c) => provincesOf(game, c.id).some(x => x.coastal && x.res && resourceFree(x, 'fish') >= 1),
         run: (game, c) => {
-          const p = provincesOf(game, c.id).find(x => x.coastal && x.res && resourceFree(x, 'fish') >= 1) || provincesOf(game, c.id).find(x => x.coastal) || evRichProvince(game, c);
+          const p = provincesOf(game, c.id).find(x => x.coastal && x.res && resourceFree(x, 'fish') >= 1);
           if (p) addBuilding(p, 'fishery', 1);
-          return p ? `A modern fishing fleet launches from ${p.name}.` : '';
+          return p ? `A modern fishing fleet launches from ${p.name}.` : 'Coastal fishing cooperatives modernize their gear.';
         } },
       { label: 'Commission ironclad gunboats and naval auxiliaries', fx: { money: -0.004, military: 5 },
         run: (game, c) => { c.army *= 1.03; for (const g of c.generals || []) g.favor = (g.favor || 0) + 5; return 'New warships slide down the ways to cheering crowds.'; } },
