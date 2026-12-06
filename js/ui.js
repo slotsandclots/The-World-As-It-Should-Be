@@ -107,7 +107,7 @@ function compassSVG(c, size) {
 
 const FX_LABELS = {
   approval: 'Approval', stability: 'Stability', unrest: 'Unrest', freedom: 'Freedom', corruption: 'Corruption',
-  legitimacy: 'Legitimacy', pc: 'Political capital', military: 'Military', workers: 'Workers', business: 'Business',
+  legitimacy: 'Legitimacy', military: 'Military', workers: 'Workers', business: 'Business',
   clergy: 'Clergy', intelligentsia: 'Intelligentsia',
 };
 function describeEffects(fx) {
@@ -167,10 +167,10 @@ function tipHtml(key) {
       h += `<div class="tt-row tt-sum"><span>Heading toward</span><span>${Math.round(t)} ${t > cur + 0.5 ? '▲' : t < cur - 0.5 ? '▼' : '●'}</span></div>`;
       return h + `<div class="tt-note">${TIP_INFO.revanchism} It rises quickly after a defeat and fades slowly, over a generation.</div>`;
     }
-    case 'pc': {
-      const parts = pcParts(c);
-      return title('Political capital', Math.floor(c.pc)) + tipParts(parts) +
-        `<div class="tt-row tt-sum"><span>Per month</span><span class="good">+${pcIncome(c).toFixed(2)}</span></div><div class="tt-note">Spent on domestic, diplomatic and bloc actions. Capped at 100.</div>`;
+    case 'mandate': {
+      const m = mandateOf(g, c);
+      return title('Mandate', mandateWord(m)) + tipParts(mandateParts(g, c)) +
+        `<div class="tt-row tt-sum"><span>Mandate</span><span class="${m >= 0.1 ? 'good' : m <= -0.1 ? 'bad' : ''}">${m >= 0 ? '+' : '−'}${Math.abs(m).toFixed(2)}</span></div><div class="tt-note">From −1 to +1. A strong mandate makes forcing a bill and breaking a promise cheaper, and shortens the wait before an action can be taken again; a weak one does the opposite.</div>`;
     }
     case 'treasury': {
       const B = c.budget;
@@ -184,6 +184,7 @@ function tipHtml(key) {
       h += money(`Running the state (${ADMIN_COST}% of GDP)`, -monthlyOf(gN * ADMIN_COST / 100));
       const NAMES = { military: 'Military', welfare: 'Welfare and pensions', health: 'Healthcare', education: 'Education', police: 'Police', infrastructure: 'Infrastructure', investment: 'State investment' };
       for (const k of SPEND_KEYS) if (c.policy[k] > 0) h += money(`${NAMES[k]} (${c.policy[k]}% of GDP)`, -monthlyOf(gN * c.policy[k] / 100));
+      if (B.subsidies > 1e-4) h += money('Industrial subsidies', -B.subsidies);
       if (B.interest > 0) h += money(`Interest to bondholders (${((c.debt ? c.debt.yield : c.econ.rate || 0) * 100).toFixed(1)}%)`, -B.interest);
       if (B.payFrac < 0.999) h += `<div class="tt-note bad">Lenders won't fund the deficit: only ${pct(B.payFrac)} of spending is being paid.</div>`;
       if (c.econ.printed > 0) h += money('Printed money covering the deficit', c.econ.printed / (c.econ.moneyStep || 1));
@@ -361,6 +362,14 @@ const UI = {
     const legend = document.createElement('div');
     legend.id = 'map-legend';
     $('#map-wrap').appendChild(legend);
+    legend.addEventListener('click', e => {
+      const el = e.target.closest('[data-act="select"], [data-act="warscreen"]');
+      if (!el) return;
+      e.preventDefault();
+      this.handleAct(el.dataset.act, el.dataset);
+      App.redraw();
+      this.renderMapModes();
+    });
     legend.addEventListener('change', e => {
       if (e.target.id === 'trade-good') { this.tradeGood = +e.target.value; this.drawLabels(); }
       else if (e.target.id === 'capital-kind') { this.capitalKind = e.target.value; this.drawLabels(); }
@@ -424,7 +433,7 @@ const UI = {
       if (!App.game) return;
       e.preventDefault();
       const r = wrap.getBoundingClientRect();
-      zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
+      zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-(typeof wheelPixels === 'function' ? wheelPixels(e) : e.deltaY) * 0.0015));
     }, { passive: false });
     let drag = null;
     wrap.addEventListener('pointerdown', e => {
@@ -744,7 +753,7 @@ const UI = {
       const med = (key, ic, val, label, cls, style) => `<div class="medal ${cls || ''}" data-tip="${key}"><span class="medal-ico">${icon(ic, 16)}</span><span class="medal-txt"><b ${style ? `style="${style}"` : ''}>${val}</b><small>${label}</small></span></div>`;
       $('#tb-stats').innerHTML =
         med('treasury', 'coin', `${fmtMoney(sv('treasury', c.treasury))} <span class="${net < 0 ? 'bad' : 'good'} tb-delta">${net >= 0 ? '▲' : '▼'}${fmtMoney(Math.abs(net))}</span>`, 'Treasury', c.treasury < 0 ? 'neg' : '') +
-        med('pc', 'star', Math.floor(c.pc), 'Political capital') +
+        med('mandate', 'star', mandateWord(mandateOf(g, c)), 'Mandate') +
         med('approval', 'approval', Math.round(sv('approval', c.approval)), 'Approval', '', `color:${statColor(sv('approval', c.approval))}`) +
         med('stability', 'stability', Math.round(sv('stability', c.stability)), 'Stability', '', `color:${statColor(sv('stability', c.stability))}`) +
         ((c.infamy || 0) >= 1 ? med('infamy', 'infamy', Math.round(c.infamy), 'Infamy', '', `color:${statColor(100 - (c.infamy || 0) * 2)}`) : '') +
@@ -864,6 +873,8 @@ const UI = {
         <div class="lg-ticks"><span>${spec.ticks[0]}</span><span>${spec.ticks[1]}</span><span>${spec.ticks[2]}</span></div>
         <div class="lg-hover" id="lg-hover"></div>
         <div class="muted small">${spec.note}</div>`;
+    } else if (this.mapMode === 'wars') {
+      lg.innerHTML = this.warsLegendHtml(App.game);
     } else if (this.mapMode === 'political') {
       lg.innerHTML = '<span class="muted">Click a nation for details · ● capital</span>';
     } else {
@@ -877,6 +888,23 @@ const UI = {
         lg.innerHTML = MAP_MODES[this.mapMode].legend;
       }
     }
+  },
+
+  // The Wars map mode's legend: each war with its two sides in their colours; a side's name opens its leader.
+  warsLegendHtml(g) {
+    if (!g) return '';
+    const W = warMapSides(g);
+    if (!W.wars.length) return '<span class="muted">The world is at peace.</span>';
+    const side = (ids, rgb) => {
+      const alive = ids.filter(id => g.countries[id] && g.countries[id].alive);
+      const occ = g.world.provinces.filter(p => p.occ != null && alive.includes(p.occ)).length;
+      return `<div class="row small"><span class="swatch" style="background:rgb(${rgb.map(Math.round).join(',')})"></span><span>${alive.map(id => `<a href="#" data-act="select" data-id="${id}">${esc(g.countries[id].name)}</a>`).join(', ')}${occ ? ` <span class="muted">· holds ${occ} enemy province${occ > 1 ? 's' : ''}</span>` : ''}</span></div>`;
+    };
+    return W.wars.slice(0, 6).map((w, i) => {
+      const pal = WAR_SIDE_COLORS[i % WAR_SIDE_COLORS.length];
+      return `<div style="margin-bottom:4px"><div class="row"><b>${w.world ? '🌐' : '⚔'} <a href="#" data-act="warscreen" data-war="${w.id}">${esc(w.name)}</a></b> <span class="muted small">since ${gameDate(g, w.start)}</span></div>${side(w.a, pal[0])}${side(w.b, pal[1])}</div>`;
+    }).join('') + (W.wars.length > 6 ? `<div class="muted small">…and ${W.wars.length - 6} more.</div>` : '')
+      + '<div class="muted small">Each war has its own pair of colours; a nation in several wars shows the biggest. Grey nations are at peace; hatched provinces are occupied. Click a war for its record, a name to open that nation.</div>';
   },
 
   gradientLegendSpec(mode) {
@@ -1047,6 +1075,7 @@ const UI = {
       case 'unqueueresearch': { const r = unqueueResearch(g, ds.id); this.toast(r.msg, 'info'); this.renderTab(); return; }
       case 'research': { const r = setResearch(g, ds.id); this.track('research:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'peace': this.showPeaceModal(+ds.war); return;
+      case 'warscreen': this.showWarScreen(+ds.war, ds.past === '1'); return;
       case 'dismiss': { const r = dismissMinister(g, ds.post); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'char': { const r = characterAction(g, ds.a, +ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'figure': { const r = figureAction(g, +ds.id, ds.a); this.track('figure:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
@@ -1125,6 +1154,10 @@ const UI = {
       rel = `<br>Relations: <span class="${r < 0 ? 'bad' : 'good'}">${Math.round(r)}</span>${atWarWith(g, me.id, c.id) ? ' <span class="bad">· AT WAR</span>' : ''}`;
     }
     if (pr.occ != null && g.countries[pr.occ]) rel += `<br><span class="bad">Occupied by ${esc(g.countries[pr.occ].name)}</span>`;
+    if (this.mapMode === 'wars') {
+      const ws = warsOf(g, c.id);
+      rel += ws.length ? ws.map(w => `<br><span class="bad">⚔ ${esc(w.name)}:</span> against ${(w.a.includes(c.id) ? w.b : w.a).filter(id => g.countries[id] && g.countries[id].alive).map(id => esc(g.countries[id].name)).join(', ')}`).join('') : '<br><span class="muted">At peace</span>';
+    }
     rel += `<br><span class="muted">Terrain: ${(pr.rough || 0) > 0.55 ? 'mountains' : (pr.rough || 0) > 0.3 ? 'hills' : 'lowlands'} (defense +${Math.round((pr.rough || 0.3) * 90)}%)</span>`;
     const occ = occupationFactor(g, pr);
     const coreNote = occ > 0 ? ` <span class="bad">· occupied (${Math.round(occ * 60)} mo left)</span>` : pr.core !== undefined && pr.core !== pr.owner ? ' <span class="warn">· non-core</span>' : '';

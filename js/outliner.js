@@ -197,7 +197,7 @@ function factionLoyaltyParts(game, c, f) {
     add('Base', 48);
     add('Technology', techSum(c, 'workers'));
     if (c.sezCount) add('Special economic zones', -(c.sezCount || 0) * 3);
-    const subCount = E && E.subsidies ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
+    const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
     if (subCount) add(`Industrial subsidies (${subCount})`, subCount * 2);
     add(`Welfare & health (${(p.welfare + (p.health || 0)).toFixed(1)}% GDP)`, (p.welfare + (p.health || 0) - 8) * 1.5);
     add(`Income tax (${Math.round(p.tax * 100)}%)`, -(p.tax - 0.25) * 40);
