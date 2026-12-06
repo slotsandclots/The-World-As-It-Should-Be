@@ -94,6 +94,8 @@ function researchRate(c) {
 const TECH_TASTE = {
   democracy: { Society: 1.5, Statecraft: 1.2 }, constMonarchy: { Society: 1.2, Industry: 1.2 }, absMonarchy: { Land: 1.4, Military: 1.2 },
   junta: { Military: 2 }, communist: { Industry: 1.8, Society: 1.2 }, fascist: { Military: 2.2, Industry: 1.3 }, theocracy: { Land: 1.5, Statecraft: 1.2 },
+  technocracy: { Industry: 1.8, Society: 1.6, Statecraft: 1.5 }, oligarchy: { Industry: 1.6, Statecraft: 1.3, Land: 1.2 },
+  councilRepublic: { Industry: 1.5, Society: 1.8 }, corporateState: { Industry: 2.0, Military: 1.4 },
 };
 
 function tickResearch(game, c) {

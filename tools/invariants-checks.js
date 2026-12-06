@@ -51,7 +51,10 @@ function checkInvariants(game) {
         const bothWorld = (E.exports[g] - (E.blocEx[g] || 0)) > 1e-9 && (E.imports[g] - (E.blocIm[g] || 0)) > 1e-9;
         if (bothWorld) fail('no good is exported and imported at once', `${who} ${g}`);
       }
+      if (E.exportBans && E.exportBans[g] && E.exports[g] > 1e-9) fail('export bans stop exports', `${who} ${g} exports=${E.exports[g]}`);
     }
+    if (E.stockpile) for (const gk in E.stockpile) if (!(E.stockpile[gk] >= 0 && isFinite(E.stockpile[gk]))) fail('stockpiles are finite and non-negative', `${who} ${gk}=${E.stockpile[gk]}`);
+    if (E.subsidyCost != null && !(E.subsidyCost >= 0 && isFinite(E.subsidyCost))) fail('subsidy costs are finite and non-negative', `${who} subsidyCost=${E.subsidyCost}`);
     // --- Meters stay on their scales.
     for (const k of ['stability', 'approval', 'unrest', 'freedom', 'corruption', 'legitimacy'])
       if (!(c[k] >= -1e-9 && c[k] <= 100 + 1e-9)) fail('meters are within 0..100', `${who} ${k}=${c[k]}`);
@@ -80,6 +83,10 @@ function checkInvariants(game) {
     for (const t of POP_KEYS) {
       if (!(p.pops[t] >= 0)) fail('pops are non-negative', `${p.name} ${t}=${p.pops[t]}`);
       if (p.wealth && !(p.wealth[t] >= 0)) fail('pops are non-negative', `${p.name} wealth.${t}=${p.wealth[t]}`);
+    }
+    for (const b of p.buildings || []) {
+      const sl = b.stateLvl || 0;
+      if (!(b.level >= 0 && sl >= 0 && sl <= b.level)) fail('building ownership stays within levels', `${p.name} ${b.t} stateLvl=${sl} level=${b.level}`);
     }
     if (!(p.housing >= 0)) fail('housing is non-negative', `${p.name} ${p.housing}`);
   }

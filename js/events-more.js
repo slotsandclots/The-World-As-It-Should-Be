@@ -761,7 +761,7 @@ EVENTS.push(
   },
   {
     id: 'quotaFalsified', kind: 'expression', title: 'Falsified Plan Quotas', weight: 1.2,
-    cond: (game, c) => c.gov === 'communist',
+    cond: (game, c) => c.gov === 'communist' || (c.laws && c.laws.economy === 'planned'),
     text: () => `State auditors touring the industrial provinces have discovered that factory commissars are double-counting scrap metal and rotting grain to report "110% of the Five-Year Plan" on paper.`,
     options: [
       { label: 'Purge the dishonest commissars and audit the books', fx: { corruption: -7, workers: 3 },

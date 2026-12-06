@@ -4546,6 +4546,94 @@ test('economic models, ownership transfers, subsidies, stockpiles, and export ba
   assert(!r.privBrokeOk, 'privatizeSector must refuse when private capital lacks funds (closed-loop)');
 });
 
+test('audit fixes: cooperative credit DSR & bond interest, default+bankingCrisis debt sync, bankruptcy stateLvl clamp, REBEL_MAP/TECH_TASTE coverage, stockpile release pause, tariffWinners ownership, and legitimacy _why', () => {
+  const r = run(`(() => {
+    // 1. Cooperative economy includes coopProfitK in ownerProfit so DSR stays sane (no perpetual false defaults/banking crises)
+    const g = createGame('audit-coop-1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    const c = g.countries[0];
+    changeGovernment(g, c, 'councilRepublic', 'reform', { keepLeader: true });
+    c.laws.economy = 'cooperative';
+    let maxDsr = 0, bkMonths = 0;
+    for (let m = 0; m < 18; m++) {
+      tick(g); g.pending.length = 0;
+      if (c.econ.dsr > maxDsr) maxDsr = c.econ.dsr;
+      if (c.econ.bankCrisis > 0) bkMonths++;
+    }
+    const coopProf = ownerProfit(c);
+    // Cooperative bond interest returns to coopSavings when private owners are absent
+    c.econ.bondIncome = 12345;
+    tickAccounts(g, false);
+    const coopBondConserved = c.econ.coopSavings >= 12345;
+
+    // 2. defaultOnDebt triggering insured bankingCrisis keeps debtTotal === -treasury immediately
+    const g2 = createGame('audit-def-1', { size: 'small', countries: 6 }); setPlayer(g2, 0);
+    for (let m = 0; m < 6; m++) { tick(g2); g2.pending.length = 0; }
+    const c2 = g2.countries[0], D2 = ensureDebt(c2);
+    c2.laws.banking = 'regulated';
+    c2.econ.bankCap = c2.econ.credit * 0.045;
+    c2.econ.bankCrisis = 0;
+    const addDebt = c2.gdpNom * 0.4;
+    D2.banks += addDebt; c2.treasury -= addDebt;
+    defaultOnDebt(g2, c2);
+    const postDefDiff = Math.abs(debtTotal(D2) - Math.max(0, -c2.treasury));
+    const postDefCrisis = c2.econ.bankCrisis > 0;
+
+    // 3. bankruptcies clamps b.stateLvl <= b.level
+    const p0 = provincesOf(g2, c2.id).find(p => p.buildings.length > 0);
+    const b0 = p0.buildings[0];
+    b0.level = 1; b0.stateLvl = 1;
+    bankruptcies(g2, c2, 1.0);
+    let badStateLvl = 0;
+    for (const p of provincesOf(g2, c2.id)) for (const b of p.buildings) if ((b.stateLvl || 0) > b.level || b.level < 0) badStateLvl++;
+
+    // 4. REBEL_MAP and TECH_TASTE cover all 11 GOV_ORDER governments
+    const missingRebel = GOV_ORDER.filter(k => !REBEL_MAP[k]);
+    const missingTaste = GOV_ORDER.filter(k => !TECH_TASTE[k]);
+
+    // 5. releaseStockpile pauses stockBuy so ministries do not immediately re-buy
+    c.econ.stockBuy.grain = true;
+    c.econ.stockpile.grain = 50;
+    releaseStockpile(g, c, 'grain');
+    const pausedBuy = c.econ.stockBuy.grain === false;
+
+    // 6. tariffWinners routes cooperative surplus to workforce, partial stateLvl to state, and stays symmetric on cuts
+    c.laws.trade = 'tariffs';
+    c.policy.tariff = 0.10;
+    const twUp = tariffWinners(g, c, { tariff: 0.10 }, { tariff: 0.25 });
+    const twDn = tariffWinners(g, c, { tariff: 0.10 }, { tariff: 0.02 });
+    const twBoundsOk = !!(twUp && twDn
+      && twUp.split > 0 && twUp.split <= twUp.shelter * (1 + 1e-9)
+      && twDn.split < 0 && twDn.split >= twDn.shelter * (1 + 1e-9)
+      && Math.abs(twUp.split / twUp.dT - twDn.split / twDn.dT) < 1e-4);
+    const twHasCoopProd = !!(twUp && twUp.producers.length > 0 && !twUp.producers.some(p => p.key === 'capitalists' || p.key === 'landowners'));
+    // Partial stateLvl on a mixed economy shifts that building's non-wage shelter to toState
+    const cMix = g.countries.find(x => x.id !== 0 && x.alive && ownersAllowed(x));
+    let twStateOk = true;
+    if (cMix) {
+      cMix.laws.trade = 'tariffs'; cMix.policy.tariff = 0.10;
+      const beforeMix = tariffWinners(g, cMix, { tariff: 0.10 }, { tariff: 0.25 });
+      for (const p of provincesOf(g, cMix.id)) for (const b of p.buildings) b.stateLvl = b.level;
+      const afterMix = tariffWinners(g, cMix, { tariff: 0.10 }, { tariff: 0.25 });
+      if (beforeMix && afterMix && beforeMix.shelter > 0) twStateOk = afterMix.toState > beforeMix.toState;
+    }
+
+    // 7. Legitimacy _why breakdown is populated and matches target
+    const legWhy = c._why && c._why.legitimacy;
+    const legWhySum = legWhy ? legWhy.parts.reduce((s, x) => s + x[1], 0) : NaN;
+    const legWhyOk = !!(legWhy && Math.abs(legWhySum - legWhy.target) < 1e-6);
+
+    return { maxDsr, bkMonths, coopProf, coopBondConserved, postDefDiff, postDefCrisis, badStateLvl, missingRebel, missingTaste, pausedBuy, twBoundsOk, twHasCoopProd, twStateOk, legWhyOk };
+  })()`);
+  assert(r.coopProf > 1000 && r.maxDsr < 2 && r.bkMonths === 0, 'cooperative economy must include coopProfitK in ownerProfit with sane DSR: ' + JSON.stringify(r));
+  assert(r.coopBondConserved, 'cooperative bond interest must return to coopSavings instead of vanishing');
+  assert(r.postDefCrisis && r.postDefDiff < 1e-5, 'defaultOnDebt triggering insured bankingCrisis must keep debt holders synchronized: ' + JSON.stringify(r));
+  assert(r.badStateLvl === 0, 'bankruptcies must keep b.stateLvl <= b.level');
+  assert(r.missingRebel.length === 0 && r.missingTaste.length === 0, 'all 11 governments must exist in REBEL_MAP and TECH_TASTE: ' + JSON.stringify(r));
+  assert(r.pausedBuy, 'releaseStockpile must pause stockBuy for that good');
+  assert(r.twBoundsOk && r.twHasCoopProd && r.twStateOk, 'tariffWinners must conserve shelter symmetrically, route stateLvl to state, and route cooperative surplus to workforce: ' + JSON.stringify(r));
+  assert(r.legWhyOk, 'tickCountry must populate c._why.legitimacy matching target');
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

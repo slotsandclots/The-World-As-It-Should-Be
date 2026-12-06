@@ -74,6 +74,8 @@ const toMoney = (c, x) => x * ((c.econ && c.econ.pl) || 1) / 1e6;
 // Who is willing to lend this month, in $B.
 function lendingOffers(game, c) {
   const D = ensureDebt(c), E = econOf(c), T = D.trust;
+  // On the day of a default no lender buys fresh bonds; immediate emergency costs (e.g. bank recapitalization) go to arrears.
+  if (D.defaulted > 0 && D.defaulted <= 1) return { savers: 0, banks: 0, foreign: [], total: 0 };
   const own = ownersAllowed(c);
   const law = c.laws && c.laws.banking;
   // Savers: in a slump the idle pool flees to safe bonds; in a boom firms bid for it.
@@ -252,10 +254,6 @@ function defaultOnDebt(game, c, haircut) {
     const cut = Math.min(p.wealth[t], left / ownersN * 0.5);
     p.wealth[t] -= cut;
   }
-  if (E.bankCap != null) {
-    E.bankCap -= toEcon(c, lossBanks);
-    if (E.credit > 0 && E.bankCap < E.credit * CREDIT.CAP_MIN && !(E.bankCrisis > 0)) bankingCrisis(game, c, c.laws.banking || 'regulated');
-  }
   let lossF = 0;
   for (const id of Object.keys(D.foreign)) {
     const l = D.foreign[id] * h; lossF += l; D.foreign[id] -= l;
@@ -264,6 +262,10 @@ function defaultOnDebt(game, c, haircut) {
   const written = lossSavers + lossBanks + lossF;
   c.treasury += written;
   D.defaulted = 1; D.crisis = 0; D.payFrac = Math.max(D.payFrac, 0.85);
+  if (E.bankCap != null) {
+    E.bankCap -= toEcon(c, lossBanks);
+    if (E.credit > 0 && E.bankCap < E.credit * CREDIT.CAP_MIN && !(E.bankCrisis > 0)) bankingCrisis(game, c, c.laws.banking || 'regulated');
+  }
   adjust(c, { stability: -12, approval: -6, business: -10 - 30 * (lossSavers / before) });
   addMod(c, 'growth', -0.0015, 12, 'Debt default');
   logNews(game, `${c.name} defaults on its debt: holders lose ${Math.round(h * 100)}%.`, 'econ', [c.id, ...Object.keys(D.foreign).map(Number)]);

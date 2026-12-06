@@ -33,7 +33,7 @@ function ensureCredit(c) {
 function ownerProfit(c) {
   let p = 0;
   for (const pr of c._provs || []) if (pr.gross) p += (pr.gross.capitalists || 0) + (pr.gross.landowners || 0);
-  return p + Math.max(0, c.econ.stateProfitK || 0);
+  return p + Math.max(0, c.econ.stateProfitK || 0) + Math.max(0, c.econ.coopProfitK || 0);
 }
 
 function tickCredit(game, c) {
@@ -113,7 +113,7 @@ function bankruptcies(game, c, share) {
   let levels = all.reduce((s, b) => s + b.level, 0) * share, closed = 0;
   for (const b of all) {
     if (levels < 0.5) break;
-    if (game.rng.chance(Math.min(1, levels))) { b.level--; levels--; closed++; }
+    if (game.rng.chance(Math.min(1, levels))) { b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); levels--; closed++; }
   }
   const wave = closed >= Math.max(4, all.length * 0.03);
   if (wave && isPlayer(game, c)) toastPlayer(game, `A wave of bankruptcies: ${closed} businesses close their doors.`, 'bad');
@@ -137,6 +137,7 @@ function bankingCrisis(game, c, law) {
     const cost = need / 1e6 * (E.pl || 1);
     c.treasury -= cost;
     E.bankCap += need;
+    if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
     logNews(game, `Banking crisis in ${c.name}: the state spends ${fmtMoney(cost)} rescuing the banks.`, 'crisis', [c.id]);
     if (isPlayer(game, c)) notify(game, 'Banking Crisis', `Bad loans have wiped out the banks' capital. Deposits are insured, so the treasury has paid to keep them open, but lending will stay frozen for a while. You must choose: bail out the banks, nationalize them, or let them fail.`);
   }

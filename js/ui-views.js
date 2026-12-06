@@ -355,7 +355,7 @@ Object.assign(UI, {
       ${bar('Unrest', c.unrest, { invert: true, why: 'unrest' })}
       ${bar('Freedom', c.freedom, { color: '#5b8cff', tip: 'Civil liberties. Intelligentsia value it highly.' })}
       ${bar('Corruption', c.corruption, { invert: true, tip: 'Drains revenue and growth.' })}
-      ${bar('Legitimacy', c.legitimacy, { tip: 'The accepted right to rule. Won through elections, tradition or faith.' })}
+      ${bar('Legitimacy', c.legitimacy, { why: 'legitimacy' })}
     </div>`;
     const debt = -c.treasury / (c.gdpNom || c.gdp);
     h += `<div class="card grid2">

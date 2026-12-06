@@ -577,7 +577,7 @@ function tickAccounts(game, warmup) {
   for (const c of alive) {
     const E = c.econ, P = E.pprod, PC = E.prices, vb = E.vec.basic, ve = E.vec.everyday;
     E.prevGdpM = E.gdpM || 1;
-    E.gdpNew = 0; E.gdpRealNew = 0; E.taxGross = 0; E.stateProfitK = 0; E.subsidyK = 0; E.coopSavings = 0;
+    E.gdpNew = 0; E.gdpRealNew = 0; E.taxGross = 0; E.stateProfitK = 0; E.subsidyK = 0; E.coopSavings = 0; E.coopProfitK = 0;
     E.gross = {};
     const fSrc = E.fulfillS;
     const effF = effFs[c.id] = {};
@@ -659,6 +659,7 @@ function tickAccounts(game, warmup) {
             const divShare = M.workerProfitShare;
             if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += remP * divShare * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
             E.coopSavings += remP * (1 - divShare);
+            E.coopProfitK += remP;
           } else {
             E.stateProfitK += remP * 0.25;
           }
@@ -709,9 +710,14 @@ function tickAccounts(game, warmup) {
       const b = U * rr * Math.max(0, (E.incType && E.incType[t]) || 0);
       E.welfarePC[t] += b / N[t]; ui += b;
     }
-    // Interest on state bonds held by savers goes to the owning classes (fiscal.js).
+    // Interest on state bonds held by savers goes to the owning classes (or cooperative capital pool when cooperatives hold bonds).
     const ownN = N.capitalists + N.landowners;
-    E.bondPC = ownN > 0 && ownersAllowed(c) ? (E.bondIncome || 0) / ownN : 0;
+    if (ownN > 0 && privateOwnersAllowed(c)) {
+      E.bondPC = (E.bondIncome || 0) / ownN;
+    } else {
+      E.bondPC = 0;
+      if (ownersAllowed(c) && E.bondIncome > 0) E.coopSavings += E.bondIncome;
+    }
     E.uiShare = E.budgetBase > 0 ? Math.min(0.05, ui / E.budgetBase) : 0;
     E.uiRate = rr;
     // Contributions match the long-run cost: a deficit in slumps, a surplus in booms.
@@ -1367,6 +1373,7 @@ function releaseStockpile(game, c, goodKey) {
   const amt = held < 20 ? held : held * 0.5;
   E.stockpile[goodKey] = Math.max(0, held - amt);
   E.stockRelease[goodKey] = (E.stockRelease[goodKey] || 0) + amt;
+  if (E.stockBuy && E.stockBuy[goodKey]) E.stockBuy[goodKey] = false;
   return { ok: true, msg: `Releasing ${amt.toFixed(0)} units of ${GOODS[goodKey].name.toLowerCase()} onto the domestic market next month.` };
 }
 
