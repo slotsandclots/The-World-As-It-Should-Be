@@ -91,7 +91,6 @@ function regimeInvestWeight(game, c, buildingType) {
 function regimeTradeOpenness(game, c) {
   const out = [];
   if (!c) return out;
-  if (c.gov === 'communist') out.push(['Communist state', -0.08]);
   if (c.gov === 'oligarchy') out.push(['Merchant oligarchy', 0.05]);
   if (c.flags && c.flags.charterUntil > game.month) out.push(['Commercial exchange charter', 0.04]);
   if (c.flags && c.flags.autarkyUntil > game.month) out.push(['Autarky campaign', -0.06]);

@@ -14,8 +14,10 @@ Object.assign(UI, {
     if (L.suppliers.length) rows.push(`<li><b>Keep our suppliers friendly:</b> ${L.suppliers.map(s => `${nm(s.id)} sells us ${pct(s.share)} of our ${esc(GOODS[GOOD_KEYS[s.gi]].name.toLowerCase())} ${btn(`data-act="diplo" data-id="improve" data-target="${s.id}"`, 'Improve relations', s.why)}`).join(' ')}</li>`);
     rows.push(`<li><b>Trade blocs:</b> ${L.bloc ? `we belong to the ${esc(L.bloc)}, which trades freely inside.` : 'we belong to no trade bloc; members trade freely with each other.'} ${btn('data-act="tab" data-tab="blocs"', L.bloc ? 'Our bloc' : 'Join or found one')}</li>`);
     if (L.builds.length) rows.push(`<li><b>Make it at home:</b><div class="trade-home-list">${L.builds.map(b => `<div class="trade-home-item"><span>${esc(GOODS[GOOD_KEYS[b.gi]].name)}</span> ${btn(`data-act="build" data-t="${b.t}"`, `Build a ${esc(BUILDINGS[b.t].name)} (${fmtMoney(b.cost / 1e6)})`, b.why)}</div>`).join('')}</div></li>`);
+    const bans = Object.keys((c.econ && c.econ.exportBans) || {}).filter(k => c.econ.exportBans[k]);
+    rows.push(`<li><b>Export bans & stockpiles:</b> ${bans.length ? `blocking exports of ${bans.map(k => esc(GOODS[k].name.toLowerCase())).join(', ')} (business −${bans.length * 2}).` : 'none active — use the table below to keep scarce goods at home, or build strategic reserves on the Economy tab.'} ${btn('data-act="tab" data-tab="economy"', 'Stockpiles (Economy)')}</li>`);
     return `<div class="card"><h3>What we can do about trade today</h3><ul class="small" style="margin:4px 0 0 18px">${rows.join('')}</ul>
-      <p class="small muted" style="margin-top:6px">Coming: tariffs and export bans on single goods, agreements on named goods with named partners, stockpiles, export subsidies and embargoes.</p></div>`;
+      <p class="small muted" style="margin-top:6px">Coming: per-good tariffs, bilateral good-by-good agreements, export subsidies and bloc embargoes.</p></div>`;
   },
 
   viewTrade(c, g) {
@@ -42,17 +44,19 @@ Object.assign(UI, {
     h += '</div>';
 
     // The trade table by good.
+    const banMap = E.exportBans || {};
     let rows = '';
     GOOD_KEYS.forEach((gk, gi) => {
-      const ex = T.goodsOut[gi] || 0, im = T.goodsIn[gi] || 0;
-      if (!ex && !im) return;
+      const ex = T.goodsOut[gi] || 0, im = T.goodsIn[gi] || 0, banned = !!banMap[gk];
+      if (!ex && !im && !banned) return;
       const gp = goodPartners(g, c.id, gi), dep = dependentsOn(g, c.id, gi, 0.25);
       const top = gp.buy[0], dn = dep[0];
       rows += `<tr><td><a href="#" data-act="tradegood" data-gi="${gi}">${esc(GOODS[gk].name)}</a></td><td class="good">${ex ? fmtV(ex) : ''}</td><td class="warn">${im ? fmtV(im) : ''}</td>
         <td class="small">${top ? `${swatch(g.countries[top[0]])} ${esc(g.countries[top[0]].name)} ${pct(top[2])}` : '<span class="muted">—</span>'}</td>
-        <td class="small">${dn ? `${swatch(g.countries[dn[0]])} ${esc(g.countries[dn[0]].name)} (${pct(dn[2])} of its imports)${dep.length > 1 ? ` <span class="muted">+${dep.length - 1}</span>` : ''}` : '<span class="muted">—</span>'}</td></tr>`;
+        <td class="small">${dn ? `${swatch(g.countries[dn[0]])} ${esc(g.countries[dn[0]].name)} (${pct(dn[2])} of its imports)${dep.length > 1 ? ` <span class="muted">+${dep.length - 1}</span>` : ''}` : '<span class="muted">—</span>'}</td>
+        <td><button class="small ${banned ? 'danger' : ''}" data-act="exban" data-g="${gk}" title="${banned ? 'Lift export ban' : 'Ban exports of this good to keep domestic supply home (business −2)'}">${banned ? 'Banned' : 'Ban'}</button></td></tr>`;
     });
-    h += `<div class="card"><h3>Imports and exports by good</h3>${rows ? `<table class="list"><tr><th>Good</th><th>We sell</th><th>We buy</th><th title="Our biggest supplier and its share of our imports of the good">Main supplier</th><th title="A nation that takes a quarter or more of its imports of the good from us">Leans on us</th></tr>${rows}</table><p class="small muted">Per month. A big supplier share means we depend on that partner; a nation that leans on us may take offence if we cut it off.</p>` : '<p class="small muted">We have not traded with anyone yet.</p>'}</div>`;
+    h += `<div class="card"><h3>Imports and exports by good</h3>${rows ? `<table class="list"><tr><th>Good</th><th>We sell</th><th>We buy</th><th title="Our biggest supplier and its share of our imports of the good">Main supplier</th><th title="A nation that takes a quarter or more of its imports of the good from us">Leans on us</th><th></th></tr>${rows}</table><p class="small muted">Per month. A big supplier share means we depend on that partner; a nation that leans on us may take offence if we cut it off.</p>` : '<p class="small muted">We have not traded with anyone yet.</p>'}</div>`;
 
     h += this.piesCard(c, g, 'Who we trade with', [['trade', 'trade', { title: 'Exports and imports by partner' }]]);
     if (this.pieGood != null && GOOD_KEYS[this.pieGood]) {

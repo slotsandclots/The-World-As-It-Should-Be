@@ -630,7 +630,9 @@ Object.assign(UI, {
     </div>`;
     h += `<div class="card" id="budget-preview">${this.budgetHtml(c)}</div>`;
     if (typeof economyPulseHtml === 'function') h += economyPulseHtml(c);
+    h += this.ownershipHtml(c, g);
     h += this.industryHtml(c, g);
+    h += this.stockpileHtml(c, g);
     h += `<div class="card"><h3>Policy</h3><p class="small muted">Spending is a share of GDP. Government spending flows into the economy: soldiers, officials and teachers are paid wages, and the state buys arms, fuel, steel, timber and tools on the market.</p>`;
     for (const k of Object.keys(POLICY_LIMITS)) {
       const L = POLICY_LIMITS[k];
@@ -643,29 +645,70 @@ Object.assign(UI, {
     return h;
   },
 
+  ownershipHtml(c, g) {
+    if (typeof ownershipSummary !== 'function') return '';
+    const O = ownershipSummary(g, c), M = O.model;
+    return `<div class="card"><h3>Economic system & ownership · ${esc(M.name)}</h3>
+      <p class="small muted" style="margin-top:0">${esc(M.summary)} <a href="#" data-act="lawpick" data-cat="economy" data-opt="">Change in Constitution</a></p>
+      <div class="grid2 small">
+        <div class="kv"><span>State-owned plants</span><span><b>${O.state}</b> (${pct(O.stateShare)})</span></div>
+        <div class="kv"><span>${M.id === 'cooperative' ? 'Worker cooperatives' : 'Private enterprises'}</span><span><b>${M.id === 'cooperative' ? O.coop : O.priv}</b> (${pct(M.id === 'cooperative' ? O.coopShare : O.privShare)})</span></div>
+        <div class="kv"><span>Subsidized sectors</span><span>${O.activeSubs.length}/${MAX_SUBSIDIES}${O.activeSubs.length ? ' · ' + O.activeSubs.map(k => esc(BUILDINGS[k].name)).join(', ') : ''}</span></div>
+        <div class="kv"><span>Export bans</span><span>${O.activeBans.length}/${MAX_EXPORT_BANS}${O.activeBans.length ? ' · ' + O.activeBans.map(k => esc(GOODS[k].name)).join(', ') : ''}</span></div>
+      </div></div>`;
+  },
+
+  stockpileHtml(c, g) {
+    if (typeof STOCKPILE_GOODS === 'undefined') return '';
+    const E = c.econ, stock = E.stockpile || {}, buy = E.stockBuy || {};
+    let rows = '';
+    for (const gk of STOCKPILE_GOODS) {
+      const held = stock[gk] || 0, dem = Math.max(1, E.D[gk] || 1), mos = held / dem;
+      const buying = !!buy[gk];
+      rows += `<tr><td>${esc(GOODS[gk].name)}</td><td>${held >= 1 ? `${held.toFixed(0)} <span class="muted">(${mos.toFixed(1)} mo)</span>` : '<span class="muted">0</span>'}</td>
+        <td class="${E.fulfill[gk] < 0.85 ? 'bad' : ''}">${pct(E.fulfill[gk])}</td>
+        <td><button class="small ${buying ? 'active' : ''}" data-act="stockbuy" data-g="${gk}" title="Buy from the state investment fund up to 6 months of demand">${buying ? 'Buying ✓' : 'Stockpile'}</button>
+        <button class="small" data-act="stockrel" data-g="${gk}" ${held < 0.5 ? 'disabled' : ''} title="Release half of the reserve directly into domestic supply next month">Release</button></td></tr>`;
+    }
+    return `<div class="card"><h3>Strategic stockpiles</h3>
+      <p class="small muted" style="margin-top:0">Accumulate strategic reserves using the state fund when goods are plentiful, and release them onto the home market during wars, blockades or bad harvests.</p>
+      <table class="list small"><tr><th>Good</th><th>Reserve</th><th>Met</th><th></th></tr>${rows}</table></div>`;
+  },
+
   industryHtml(c, g) {
     const E = c.econ;
     const ind = nationalIndustry(g, c);
     const pros = buildingProspects(g, c);
-    const communist = !ownersAllowed(c);
+    const M = econModelOf(c);
+    const planned = !ownersAllowed(c);
+    const subs = E.subsidies || {};
     let h = `<div class="card"><h3>Industry & construction</h3>
-      <p class="small muted">${communist ? 'All enterprises belong to the state: their profits go straight to the treasury, and only the state builds.' : 'Capitalists and landowners reinvest their savings in whatever pays best. The state can build too, from the state investment fund (or the treasury once the fund is empty).'}</p>
+      <p class="small muted">${planned ? 'All enterprises belong to the state: their profits go straight to the treasury, and only the state builds.' : M.id === 'cooperative' ? 'Worker cooperatives reinvest 30% of surplus into the cooperative capital pool and pay 70% as labor dividends. The state can build too.' : 'Capitalists and landowners reinvest their savings in whatever pays best. The state can build too, from the state investment fund (or the treasury once the fund is empty).'}</p>
       <div class="grid2 small">
         <div class="kv"><span>State fund</span><span>${fmtMoney(E.statePool / 1e6)}</span></div>
-        <div class="kv"><span>Private capital</span><span>${communist ? '—' : fmtMoney(E.investPool / 1e6)}</span></div>
+        <div class="kv"><span>${M.id === 'cooperative' ? 'Cooperative capital' : 'Private capital'}</span><span>${planned ? '—' : fmtMoney(E.investPool / 1e6)}</span></div>
       </div>
       <label class="small"><input type="checkbox" data-act="autoinvest" ${E.autoInvest ? 'checked' : ''}> Let ministries spend the state fund automatically on whatever is scarcest</label>
-      <table class="list" style="margin-top:8px"><tr><th>Building</th><th>Lvl</th><th>Run</th><th title="Value added per level per month">VA/lvl</th><th title="Expected annual return on a new level">ROI</th><th></th></tr>`;
+      <table class="list" style="margin-top:8px"><tr><th>Building</th><th>Lvl</th><th title="State-owned levels">St</th><th>Run</th><th title="Value added per level per month">VA/lvl</th><th title="Expected annual return on a new level">ROI</th><th></th></tr>`;
     let kind = '';
     for (const t of BUILDING_KEYS) {
       const def = BUILDINGS[t], o = ind[t], p = pros.find(x => x.t === t);
-      if (def.kind !== kind) { kind = def.kind; h += `<tr><td colspan="6" class="small muted" style="padding-top:8px">${kind}</td></tr>`; }
+      if (def.kind !== kind) { kind = def.kind; h += `<tr><td colspan="7" class="small muted" style="padding-top:8px">${kind}</td></tr>`; }
       const ins = Object.keys(def.in).map(x => GOODS[x].name).join(', ');
       const tip = `${def.name}: makes ${GOODS[Object.keys(def.out)[0]].name} from ${ins}${def.res ? ' · needs ' + RES_INFO[def.res].toLowerCase() : ''}`;
+      const canNat = M.canNationalize && o.levels > o.stateLevels;
+      const canPriv = M.canPrivatize && o.stateLevels > 0;
+      const subOn = !!subs[t];
+      const ownBtns = [
+        canNat ? `<button class="small" data-act="nat" data-t="${t}" title="Nationalize 1 private level (buyout into private capital)">Nat</button>` : '',
+        canPriv ? `<button class="small" data-act="priv" data-t="${t}" title="Privatize 1 state-owned level (raises treasury cash)">Priv</button>` : '',
+        M.canSubsidize && o.levels > 0 ? `<button class="small ${subOn ? 'active' : ''}" data-act="sub" data-t="${t}" title="${subOn ? 'End sector subsidy' : 'Subsidize wage shortfalls to prevent layoffs'}">${subOn ? 'Sub ✓' : 'Sub'}</button>` : '',
+      ].filter(Boolean).join(' ');
       h += `<tr title="${esc(tip)}"><td>${esc(def.name)}</td><td>${o.levels || '<span class="muted">0</span>'}</td>
+        <td class="small muted">${o.levels ? o.stateLevels : ''}</td>
         <td>${o.levels ? pct(o.active) : ''}</td><td class="${o.va < 0 ? 'bad' : ''}">${o.levels ? fmtMoney(o.va / 1e6) : ''}</td>
         <td class="${p.roi < 0.1 ? 'bad' : p.roi > 0.3 ? 'good' : ''}">${p.prov ? pct(p.roi) : ''}</td>
-        <td><button class="small" data-act="build" data-t="${t}" ${p.prov ? '' : 'disabled'} title="${esc(p.prov ? 'Build in ' + p.prov.name : p.reason)}">+ ${fmtMoney(p.cost / 1e6)}</button></td></tr>`;
+        <td style="white-space:nowrap"><button class="small" data-act="build" data-t="${t}" ${p.prov ? '' : 'disabled'} title="${esc(p.prov ? 'Build in ' + p.prov.name : p.reason)}">+ ${fmtMoney(p.cost / 1e6)}</button>${ownBtns ? ' ' + ownBtns : ''}</td></tr>`;
     }
     h += '</table>';
     // Build in a province of our choice (economy.js: buildSites, orderBuilding).
@@ -780,6 +823,7 @@ Object.assign(UI, {
       ${b.tariffs > 0.0001 ? `<div class="kv"><span>Tariffs</span><span class="good">${fmtMoney(b.tariffs)}</span></div>` : ''}
       ${Math.abs(b.stateProfit) > 0.0001 ? `<div class="kv"><span>State enterprises</span><span class="${b.stateProfit < 0 ? 'bad' : 'good'}">${fmtMoney(b.stateProfit)}</span></div>` : ''}
       <div class="kv"><span>Spending (${b.spendPct.toFixed(1)}% of GDP incl. ${ADMIN_COST}% administration)</span><span class="bad">−${fmtMoney(b.spend)}</span></div>
+      ${b.subsidies > 0.0001 ? `<div class="kv small muted"><span>↳ incl. industrial subsidies</span><span>${fmtMoney(b.subsidies)}</span></div>` : ''}
       ${b.interest ? `<div class="kv"><span>Debt interest (${((c.debt ? c.debt.yield : 0) * 100).toFixed(1)}%, paid to the holders)</span><span class="bad">−${fmtMoney(b.interest)}</span></div>` : ''}
       ${b.payFrac < 0.999 ? `<p class="small bad">Lenders won't cover the deficit: only ${pct(b.payFrac)} of planned spending can be paid.</p>` : ''}
       <div class="kv" style="border-top:1px solid var(--line);margin-top:4px;padding-top:4px"><span><b>Balance</b></span><span class="${b.net < 0 ? 'bad' : 'good'}"><b>${b.net >= 0 ? '+' : ''}${fmtMoney(b.net)}</b></span></div>

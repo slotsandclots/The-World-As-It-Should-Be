@@ -197,6 +197,8 @@ function factionLoyaltyParts(game, c, f) {
     add('Base', 48);
     add('Technology', techSum(c, 'workers'));
     if (c.sezCount) add('Special economic zones', -(c.sezCount || 0) * 3);
+    const subCount = E && E.subsidies ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
+    if (subCount) add(`Industrial subsidies (${subCount})`, subCount * 2);
     add(`Welfare & health (${(p.welfare + (p.health || 0)).toFixed(1)}% GDP)`, (p.welfare + (p.health || 0) - 8) * 1.5);
     add(`Income tax (${Math.round(p.tax * 100)}%)`, -(p.tax - 0.25) * 40);
     add('Economic system of regime', -g.econ * 12);
@@ -207,6 +209,8 @@ function factionLoyaltyParts(game, c, f) {
   } else if (f === 'business') {
     add('Base', 46);
     add('Economic system of regime', g.econ * 12);
+    const banCount = E && E.exportBans ? Object.keys(E.exportBans).filter(k => E.exportBans[k]).length : 0;
+    if (banCount) add(`Export bans (${banCount})`, -banCount * 2);
     add(`Income tax (${Math.round(p.tax * 100)}%)`, -(p.tax - 0.25) * 80);
     add(`Infrastructure (${p.infrastructure.toFixed(1)}% GDP)`, (p.infrastructure - 3) * 2);
     add('Corruption', -c.corruption * 0.1);

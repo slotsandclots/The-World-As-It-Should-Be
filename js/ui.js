@@ -1055,6 +1055,12 @@ const UI = {
       case 'qcancel': { const r = cancelQueued(g, ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); this.renderTab(); return; }
       case 'pcancel': { const r = cancelProject(g, ds.i); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'build': { const r = orderBuilding(g, ds.t); this.track('build:' + ds.t, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'nat': { const r = nationalizeSector(g, this.player(), ds.t, false); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'priv': { const r = privatizeSector(g, this.player(), ds.t); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'sub': { const r = toggleSectorSubsidy(g, this.player(), ds.t); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'stockbuy': { const r = toggleStockpile(g, this.player(), ds.g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'stockrel': { const r = releaseStockpile(g, this.player(), ds.g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'exban': { const r = toggleExportBan(g, this.player(), ds.g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'autoinvest': setAutoInvest(g); this.renderTab(); return;
       case 'empire': { const r = performEmpire(g, ds.id, +ds.target); this.track('empire:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'release': this.showReleaseModal(+ds.core); return;

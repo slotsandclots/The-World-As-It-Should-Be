@@ -36,7 +36,8 @@ function moneyFlowData(nation) {
   const wSum = Math.max(0.01, wAdmin + wSocial + wMil + wInvest);
   const spend = Math.max(0, b.spend || 0);
   const ui = Math.max(0, b.ui || 0);
-  const baseSpend = Math.max(0, spend - ui);
+  const sub = Math.max(0, b.subsidies || 0);
+  const baseSpend = Math.max(0, spend - ui - sub);
   const uiContrib = Math.max(0, b.uiContrib || 0);
   const spPos = Math.max(0, b.stateProfit || 0);
   const spNeg = Math.max(0, -(b.stateProfit || 0));
@@ -55,6 +56,7 @@ function moneyFlowData(nation) {
     { label: 'Edu / infra / inv', v: baseSpend * (wInvest / wSum), color: '#5f94dc' },
     { label: 'Military & police', v: baseSpend * (wMil / wSum), color: '#c97856' },
     { label: 'Administration', v: baseSpend * (wAdmin / wSum), color: '#8f96a8' },
+    { label: 'Subsidies', v: sub, color: '#d49a5a' },
     { label: 'State loss', v: spNeg, color: '#c45b68' },
     { label: 'Debt interest', v: Math.max(0, b.interest || 0), color: '#d9534f' },
     { label: 'Surplus', v: Math.max(0, net), color: '#78c96b' },

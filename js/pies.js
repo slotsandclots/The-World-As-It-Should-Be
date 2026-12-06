@@ -42,6 +42,7 @@ function pieSpending(game, c) {
   const rows = SPEND_KEYS.map(k => ({ key: k, label: POLICY_LIMITS[k].label, value: annualize(line(p[k] || 0)), detail: `${(p[k] || 0).toFixed(1)}% of GDP${pay < 1 ? `, of which ${Math.round(pay * 100)}% is paid` : ''}.` }));
   rows.push({ key: 'admin', label: 'Running the state', value: annualize(line(ADMIN_COST)), detail: `${ADMIN_COST}% of GDP, whatever the policy.` });
   rows.push({ key: 'ui', label: 'Unemployment benefits', value: annualize(B.ui || 0), detail: 'Paid to the jobless on top of the budget.' });
+  rows.push({ key: 'subsidies', label: 'Industrial subsidies', value: annualize(B.subsidies || 0), detail: 'Wage shortfalls covered for subsidized sectors.' });
   rows.push({ key: 'interest', label: 'Interest on the debt', value: annualize(B.interest || 0), detail: 'Paid to whoever holds the state\'s debt.' });
   return pieOf('Spending', 'money', rows, annualize((B.spend || 0) + (B.interest || 0)));
 }
@@ -123,7 +124,7 @@ function pieSpendingByCause(game, c) {
   const rows = [
     { key: 'military', label: 'Military', value: line(p.military || 0), detail: `Military spending (${(p.military || 0).toFixed(1)}% of GDP). Directly lifts the military's loyalty.` },
     { key: 'workers', label: 'Workers & poor', value: line((p.welfare || 0) + (p.health || 0)) + annualize(B.ui || 0), detail: `Welfare (${(p.welfare || 0).toFixed(1)}%), healthcare (${(p.health || 0).toFixed(1)}%) and unemployment benefits. Supports workers and lower-class living standards.` },
-    { key: 'business', label: 'Business & industry', value: line((p.infrastructure || 0) + (p.investment || 0)), detail: `Infrastructure (${(p.infrastructure || 0).toFixed(1)}%) and state investment (${(p.investment || 0).toFixed(1)}%). Boosts productivity and construction.` },
+    { key: 'business', label: 'Business & industry', value: line((p.infrastructure || 0) + (p.investment || 0)) + annualize(B.subsidies || 0), detail: `Infrastructure (${(p.infrastructure || 0).toFixed(1)}%), state investment (${(p.investment || 0).toFixed(1)}%), and industrial subsidies. Boosts productivity, construction, and protected sectors.` },
     { key: 'intelligentsia', label: 'Intelligentsia', value: line(p.education || 0), detail: `Education (${(p.education || 0).toFixed(1)}% of GDP). Lifts literacy, research and the intelligentsia.` },
     { key: 'state', label: 'State & policing', value: line((p.police || 0) + ADMIN_COST), detail: `Administration (${ADMIN_COST}%) and police (${(p.police || 0).toFixed(1)}%). Keeps order; heavy policing alienates workers and intellectuals.` },
     { key: 'bondholders', label: 'Bondholders', value: annualize(B.interest || 0), detail: 'Interest paid to domestic savers, banks and foreign lenders holding state debt.' },

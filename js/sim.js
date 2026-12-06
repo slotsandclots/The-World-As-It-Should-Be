@@ -264,12 +264,13 @@ function projectBudget(c) {
   // Unemployment benefits are paid on top of the budget, as a share of output (economy.js).
   const ui = E && E.uiShare ? perYear(gN * E.uiShare) : 0;
   const uiContrib = E && E.uiAvg ? perYear(gN * E.uiAvg) : 0;
+  const subsidies = E && E.subsidyCost ? perStep(E.subsidyCost) * pl : 0;
   // The state can only spend what it can fund (fiscal.js): in a debt crisis, payFrac < 1.
   const payFrac = c.debt && c.debt.payFrac != null ? c.debt.payFrac : 1;
-  const spend = perYear(gN * spendPct / 100) * payFrac + ui;
+  const spend = perYear(gN * spendPct / 100) * payFrac + ui + subsidies;
   // Interest is paid to whoever holds the debt, at the yield lenders demand.
   const interest = c.treasury < 0 ? debtInterest(c) : 0;
-  return { revenue, taxes, tariffs, stateProfit, spend, ui, interest, uiContrib, payFrac, net: revenue + uiContrib - spend - interest, spendPct };
+  return { revenue, taxes, tariffs, stateProfit, spend, ui, subsidies, interest, uiContrib, payFrac, net: revenue + uiContrib - spend - interest, spendPct };
 }
 
 // The interest groups' loyalty targets (each group's loyalty drifts toward its target
@@ -286,10 +287,12 @@ function interestTargets(game, c, policy, fx) {
   const atWar = fx ? fx.atWar : isAtWar(game, c.id);
   const growthA = c.growthAvg * 1200; // annualized %
   const workersTech = fx && fx.workersTech != null ? fx.workersTech : techSum(c, 'workers');
+  const banCount = E && E.exportBans ? Object.keys(E.exportBans).filter(k => E.exportBans[k]).length : 0;
+  const subCount = E && E.subsidies ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
   const ft = {
     military: 32 + p.military * 4.5 * Math.max(0, 1 + (CF.officers || 0)) + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
-    workers: 48 + workersTech - (c.sezCount || 0) * 3 + (p.welfare + (p.health || 0) - 8) * 1.5 - (p.tax - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
-    business: 46 + g.econ * 12 - (p.tax - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
+    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) - 8) * 1.5 - (p.tax - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
+    business: 46 + g.econ * 12 - banCount * 2 - (p.tax - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
     clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + (c.flags.clericalSchools ? 10 : 0),
     intelligentsia: 28 - (c.flags.clericalSchools ? 6 : 0) + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2,
   };
@@ -1573,8 +1576,9 @@ const SYSTEMS = [
   { id: 'diplomacy', every: RHYTHM.MONTH, run: game => tickDiplomacy(game) },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
-  // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders.
-  { id: 'debtSync', every: RHYTHM.MONTH, run(game) { if (typeof reconcileDebtHolders === 'function') for (const c of game.countries) if (c.alive) reconcileDebtHolders(game, c); } },
+  // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders,
+  // and refresh trade openness after diplomacy/wars/laws so weekly markets and the Trade tab stay in sync.
+  { id: 'debtSync', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) { if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c); if (c.econ && typeof computeTradeOpenness === 'function') c.econ.tau = computeTradeOpenness(game, c); } } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
 ];
@@ -2158,7 +2162,7 @@ function serializeGame(game) {
     owners: game.world.provinces.map(p => p.owner),
     provEcon: game.world.provinces.map(p => ({
       pops: p.pops, inc: p.inc, sol: p.sol, wealth: p.wealth, lit: p.lit, res: p.res,
-      b: p.buildings.map(b => ({ t: b.t, level: b.level, active: b.active === 1 ? undefined : b.active, idle: b.idle || undefined, va: b.va, wb: b.wb })),
+      b: p.buildings.map(b => ({ t: b.t, level: b.level, sl: b.stateLvl || undefined, active: b.active === 1 ? undefined : b.active, idle: b.idle || undefined, va: b.va, wb: b.wb })),
       conq: p.conquered || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
@@ -2189,6 +2193,8 @@ function deserializeGame(str) {
     p.buildings = e.b.map(b => {
       if (b.active == null) b.active = 1;
       if (b.idle == null) b.idle = 0;
+      b.stateLvl = b.sl || 0;
+      delete b.sl;
       if (b.wb != null && b.va != null) { if (b.vaS == null) b.vaS = b.va; if (b.sq == null) b.sq = b.va > 0 ? b.wb / b.va : 0; }
       return b;
     });
