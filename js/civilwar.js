@@ -512,7 +512,7 @@ function spawnSplitNation(game, parent, provIds, opts) {
     factions: {}, parties: [], rulingParty: null, leader: null, dynasty: null,
     nextElection: g.elections ? game.month + 18 : null,
     emergency: false, flags: {}, mods: [],
-    relations: {}, allies: [], trade: [], warExhaustion: 0, warMomentum: 0, pc: 30,
+    relations: {}, allies: [], trade: [], warExhaustion: 0, warMomentum: 0,
     hist: { approval: [], stability: [], gdp: [] }, lastElection: null, termsWon: 0,
     overlord: null, subjectType: null, integration: null, liberty: 0,
     infamy: 0, revanchism: 0, wound: null, treaty: null, bled: 0,

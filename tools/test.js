@@ -22,7 +22,7 @@ run(`
     const bad = [];
     for (const c of g.countries) {
       if (!c.alive) continue;
-      for (const k of ['stability', 'approval', 'unrest', 'freedom', 'corruption', 'legitimacy', 'gdp', 'treasury', 'army', 'pc'])
+      for (const k of ['stability', 'approval', 'unrest', 'freedom', 'corruption', 'legitimacy', 'gdp', 'treasury', 'army'])
         if (!Number.isFinite(c[k])) bad.push(c.name + '.' + k + '=' + c[k]);
       for (const g2 of GOOD_KEYS) if (!Number.isFinite(c.econ.prices[g2]) || c.econ.prices[g2] <= 0) bad.push(c.name + ' price ' + g2);
     }
@@ -339,7 +339,7 @@ test('hung parliaments form coalitions that can collapse', () => {
 test('number breakdowns add up and history is recorded', () => {
   const r = run(`(() => { const g = createGame('why1', { size: 'small' }); setPlayer(g, 0); for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
     const c = g.countries[0], W = c._why;
-    const pcOk = Math.abs(sumParts(pcParts(c)) - pcIncome(c)) < 1e-9;
+    const pcOk = c.pc === undefined && typeof pcIncome === 'undefined'; // political capital is retired
     const parts = ['approval', 'stability', 'unrest'].map(k => W && W[k] && W[k].parts.length > 3 && isFinite(W[k].target));
     const H = c.hist, other = g.countries[1].hist;
     const s = serializeGame(g);
@@ -1596,7 +1596,7 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       const owners = ownersWealth(h, d), t0 = d.treasury, m0 = E.bankCrisis, pc0 = d.pc;
       const res = rescueBanks(h, d, key);
       const again = rescueBanks(h, d, 'bailout');
-      return { ok: res.ok, again: again.ok, owners: ownersWealth(h, d) / owners, spent: t0 - d.treasury, months: E.bankCrisis, m0, pc: pc0 - d.pc, law: d.laws.banking, open: rescueOpen(d) };
+      return { ok: res.ok, again: again.ok, owners: ownersWealth(h, d) / owners, spent: t0 - d.treasury, months: E.bankCrisis, m0, pc: (pc0 || 0) - (d.pc || 0), law: d.laws.banking, open: rescueOpen(d) };
     };
     const out = { offered, opts, bail: play('bailout'), nat: play('nationalize'), fail: play('fail') };
     // AI governments of different politics weigh the same options differently.

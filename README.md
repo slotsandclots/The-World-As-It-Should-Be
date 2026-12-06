@@ -75,6 +75,7 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 - **Friends and rivals:** shared politics, the same faction and years served together make friends; clashing politics, honest-versus-corrupt and rival ambitions make enemies. Dismiss a minister and their friends remember it.
 
 **Politics.**
+- **No political capital.** There is no points meter to spend: every action costs what it really costs (money, relations, legitimacy, freedom, the loyalty of whoever loses out) and can be repeated only after a wait shown on its button. The top bar shows your **mandate** instead, with its causes on hover: an election won, a new government and a growing economy strengthen it; bills voted down, a war being lost and long years in office wear it down. A strong mandate makes forcing a bill and breaking a promise cheaper and the waits shorter.
 - Five factions (military, workers, business, clergy, intelligentsia) react to your policies. Each regime's power base keeps it standing.
 - Public opinion moves on a two-axis political compass. The gap between people and regime breeds unrest.
 - Multi-party elections use proportional seats, polling and incumbency effects.
@@ -172,7 +173,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Time.** The calendar runs day by day at five speeds (Space starts and pauses). Markets, trade, payments, money and the banks move every week, on the 1st, 8th, 15th and 22nd: prices, reserves, exchange rates and interest rates change during the month, and a bank run or an attack on the currency breaks in the week it happens. Production, wages and incomes, the budget and politics move once a month. "Next month" runs a whole month at once.
 
-**Seeing why & the outliner.** Hover approval, stability, unrest, support, political capital, the treasury, faction loyalty, real GDP growth, any market good's price, or any social class's living standard for a live breakdown of what drives it. A collapsible **Outliner** panel on the map keeps active wars, bills and promises, upcoming elections, stirring movements, plotting generals, construction projects and research one click away. The Ledger tab charts your nation over time, compares you with your rivals, and tracks world market prices.
+**Seeing why & the outliner.** Hover approval, stability, unrest, support, the mandate, the treasury, faction loyalty, real GDP growth, any market good's price, or any social class's living standard for a live breakdown of what drives it. A collapsible **Outliner** panel on the map keeps active wars, bills and promises, upcoming elections, stirring movements, plotting generals, construction projects and research one click away. The Ledger tab charts your nation over time, compares you with your rivals, and tracks world market prices.
 
 **Shares at a glance.** Donut charts show who holds power (interest groups by clout, seats in parliament), where the money comes from and goes (including spending grouped by interest group's cause), who holds the debt, what the economy makes, who your people are and who you trade with. Hover a slice for its exact figure, click it for what is behind it.
 

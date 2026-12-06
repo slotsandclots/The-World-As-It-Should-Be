@@ -23,7 +23,7 @@ const CABINET_POSTS = {
     name: 'Chief of Staff', skill: 'cha', desc: 'Runs the leader\'s office and manages the press.',
     // Works through the press: a capable chief of staff wins the newspapers over (arena.js, tickPress), so the
     // approval comes from the papers' attitude and only where a free press has papers to win.
-    fx: d => ({ pc: d * 0.06, press: d * CABINET_PRESS }), text: d => `${sgn(d * 0.06, 2)} PC/month, newspapers ${d >= 0 ? 'warm' : 'cool'} to us (${sgn(d * CABINET_PRESS * 100)} points of attitude)`,
+    fx: d => ({ press: d * CABINET_PRESS }), text: d => `Newspapers ${d >= 0 ? 'warm' : 'cool'} to us (${sgn(d * CABINET_PRESS * 100)} points of attitude)`,
   },
   interior: {
     name: 'Minister of the Interior', skill: 'admin', desc: 'Police, provinces and internal order.',
@@ -230,7 +230,7 @@ function effectiveSkill(ch, post) {
 
 // Combined effect of the leader's cabinet on the nation.
 function cabinetFx(c) {
-  const out = { pc: 0, approval: 0, unrest: 0, stability: 0, order: 0, press: 0, audit: 0, officers: 0, embassy: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
+  const out = { approval: 0, unrest: 0, stability: 0, order: 0, press: 0, audit: 0, officers: 0, embassy: 0, taxEff: 0, corruption: 0, relations: 0, strength: 0, military: 0, factions: {} };
   if (!c.cabinet) return out;
   for (const post of POST_KEYS) {
     const ch = c.cabinet[post];
@@ -408,7 +408,7 @@ function leaderDies(game, c) {
       heir.role = 'leader';
       c.leader = heir;
     } else c.leader = makeLeader(game, c);
-    adjust(c, { stability: -15, pc: -20 });
+    adjust(c, { stability: -15 });
     note = `A succession struggle ends with ${c.leader.name} in charge.`;
   }
   logNews(game, `${title} ${old.name} of ${c.name} has died at age ${old.age}. ${note}`, 'gov', [c.id]);

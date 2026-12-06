@@ -237,7 +237,7 @@ Object.assign(UI, {
         for (const opt in C.opts) {
           if (opt === cur) continue;
           const O = C.opts[opt], sup = lawSupport(g, c, cat, opt);
-          const fx = Object.fromEntries(Object.entries(O.fx).map(([k, v]) => [k, v - (C.opts[cur].fx[k] || 0)]).concat(Object.entries(C.opts[cur].fx).filter(([k]) => !(k in O.fx)).map(([k, v]) => [k, -v])).filter(([k, v]) => v && !['growth', 'pc', 'army'].includes(k) && !FACTION_KEYS.includes(k)));
+          const fx = Object.fromEntries(Object.entries(O.fx).map(([k, v]) => [k, v - (C.opts[cur].fx[k] || 0)]).concat(Object.entries(C.opts[cur].fx).filter(([k]) => !(k in O.fx)).map(([k, v]) => [k, -v])).filter(([k, v]) => v && !['growth', 'army'].includes(k) && !FACTION_KEYS.includes(k)));
           h += `<div class="opt" style="margin:6px 0;cursor:default;border:1px solid var(--line);border-radius:5px;${pick.opt === opt ? 'border-color:var(--gold)' : ''}"><div class="lbl">${esc(O.name)}${opt === P[cat] ? ' <span class="ftag">tradition</span>' : ''}</div><div class="small muted">${esc(O.desc)}</div><div>${describeEffects(fx)}</div>${this.winnersHtml(c, g, cat, opt, clout)}
             <div class="small" style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><span>Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b></span>
             <span><button class="primary" data-act="propose" data-cat="${cat}" data-opt="${opt}" ${R ? 'disabled' : ''}>Propose</button>
@@ -368,7 +368,7 @@ Object.assign(UI, {
       <div class="kv" data-tip="treasury"><span>Treasury</span><span class="${c.treasury < 0 ? 'bad' : ''}">${fmtMoney(c.treasury)}${debt > 0 ? ` (${pct(debt)} debt)` : ''}</span></div>
       <div class="kv"><span>Army</span><span>${this.slideSpan('army', c.army, fmtPop, false)}</span></div>
       <div class="kv"><span>Strength</span><span>${this.slideSpan('strength', strength(c), v => v.toFixed(0), false)}</span></div>
-      <div class="kv" data-tip="pc"><span>Political capital</span><span>${Math.floor(c.pc)} (+${pcIncome(c).toFixed(1)}/mo)</span></div>
+      <div class="kv" data-tip="mandate"><span>Mandate</span><span>${mandateWord(mandateOf(g, c))}</span></div>
       ${c.overlord != null ? `<div class="kv"><span>Overlord</span><span class="warn">${esc(g.countries[c.overlord].name)} (${SUBJECT_TYPES[c.subjectType].name})</span></div>` : subjectsOf(g, c.id).length ? `<div class="kv"><span>Subjects</span><span>${subjectsOf(g, c.id).length}</span></div>` : ''}
       <div class="kv" data-tip="infamy"><span>Infamy</span><span class="${(c.infamy || 0) >= INFAMY.coalitionAt ? 'bad' : (c.infamy || 0) > 15 ? 'warn' : ''}">${Math.round(c.infamy || 0)}</span></div>
       <div class="kv" title="Conquered land that has not yet been integrated (20 years): pays less tax, supplies fewer soldiers, and breeds unrest."><span>Non-core land</span><span class="${(c.nonCoreShare || 0) > 0.2 ? 'warn' : ''}">${c.nonCoreCount || 0} prov · ${pct(c.nonCoreShare || 0)} of pop</span></div>
@@ -431,7 +431,7 @@ Object.assign(UI, {
     if (d('admin')) fx.push(`${fmtSigned(-d('admin') * 1.5)} corruption (administration)`);
     if (d('diplo')) fx.push(`${fmtSigned(d('diplo') * 1.2)} relations (diplomacy)`);
     if (d('mil')) fx.push(`${fmtSigned(d('mil'))}% army strength (military)`);
-    for (const k of ['approval', 'stability', 'corruption', 'pc']) if (T[k]) fx.push(`${fmtSigned(T[k])} ${k === 'pc' ? 'PC/month' : k} (traits)`);
+    for (const k of ['approval', 'stability', 'corruption']) if (T[k]) fx.push(`${fmtSigned(T[k])} ${k} (traits)`);
     let h = `<div class="card leader-card"><div class="lc-portrait">${portraitSVG(L, { size: 108, gov: c.gov })}</div><div>
       <div class="small muted">${esc(leaderTitle(c))} of the ${esc(formalName(c))}</div>
       <div class="formal">${esc(L.name)}</div>
@@ -497,9 +497,7 @@ Object.assign(UI, {
 
   costText(c, a, target) {
     const parts = [];
-    const pc = typeof actionPcCost === 'function' ? actionPcCost(c, a, target) : (a.pc || 0);
     const money = typeof actionMoneyCost === 'function' ? actionMoneyCost(c, a, target) : (a.money ? a.money * (c.gdpNom || c.gdp) : 0);
-    if (pc) parts.push(`${pc} PC`);
     if (money) parts.push(fmtMoney(money));
     return parts.join(' · ') || 'Free';
   },
@@ -576,7 +574,7 @@ Object.assign(UI, {
     h += this.woundHtml(c, g);
     h += this.movementsHtml(c);
     h += this.regionsHtml(c, g);
-    h += `<div class="card"><h3>Domestic actions</h3><p class="small muted">You have <b>${Math.floor(c.pc)}</b> political capital.</p><div class="actions">`;
+    h += `<div class="card"><h3>Domestic actions</h3><p class="small muted">Each action costs what it costs and can be repeated only after a wait, shown on its button; our mandate shortens or stretches the waits.</p><div class="actions">`;
     for (const { a, reason } of domesticActionList(g, c)) h += this.actionBtn(c, 'dom', a, reason);
     h += '</div></div>';
     h += this.piesCard(c, g, 'Who holds power', [['clout', 'clout'], ['seats', 'seats', { half: true }]]);
@@ -781,7 +779,7 @@ Object.assign(UI, {
   // The mandate (laws.js, mandateOf): a modifier on what forcing and broken promises cost, with its causes.
   mandateHtml(c, g) {
     const parts = mandateParts(g, c), m = mandateOf(g, c);
-    const word = m >= 0.4 ? 'strong' : m >= 0.1 ? 'fair' : m > -0.1 ? 'thin' : m > -0.4 ? 'weak' : 'exhausted';
+    const word = mandateWord(m);
     const why = parts.length ? parts.map(p => `${esc(p[0])} ${p[1] >= 0 ? '+' : '−'}${Math.abs(p[1]).toFixed(2)}`).join(' · ') : 'nothing behind it or against it';
     return `<div class="small" style="margin:4px 0 6px"><b>Mandate:</b> <span class="${m >= 0.1 ? 'good' : m <= -0.1 ? 'bad' : 'muted'}">${word} (${m >= 0 ? '+' : '−'}${Math.abs(m).toFixed(2)})</span> <span class="muted">· ${why}. A strong mandate makes forcing a bill and breaking a promise cheaper, a weak one dearer.</span></div>`;
   },
@@ -936,7 +934,7 @@ Object.assign(UI, {
         <div class="kv"><span>Exhaustion</span><span>${Math.round(w['ex' + mine.toUpperCase()])} vs ${Math.round(w['ex' + theirs.toUpperCase()])}</span></div>
         <div class="kv"><span>War score</span><span class="${warScore(g, w, c.id) >= 0 ? 'good' : 'bad'}">${fmtSigned(warScore(g, w, c.id), 0)}</span></div>
         ${this.warRecordHtml(g, w, mine)}
-        <button data-act="peace" data-war="${w.id}" ${c.pc < 10 ? 'disabled' : ''}>Negotiate peace…</button></div>`;
+        <button data-act="peace" data-war="${w.id}">Negotiate peace…</button></div>`;
     }
     const ns = getNeighbors(g, c.id).map(id => g.countries[id]);
     h += `<h4>Neighbors</h4><table class="list"><tr><th>Nation</th><th>Gov</th><th>Strength</th><th>Rel.</th></tr>`;
@@ -1175,7 +1173,7 @@ Object.assign(UI, {
   coalitionHtml(c, g) {
     const C = c.coalition;
     if (!C || GOVS[c.gov].elections !== 'free') return '';
-    if (C.minority) return `<div class="card"><h3>Minority government</h3><p class="small">${esc(rulingPartyObj(c).name)} governs without a majority. Political capital comes 25% slower, and the government can lose a confidence vote at any time.</p></div>`;
+    if (C.minority) return `<div class="card"><h3>Minority government</h3><p class="small">${esc(rulingPartyObj(c).name)} governs without a majority. Every bill needs votes from outside it, and the government can lose a confidence vote at any time.</p></div>`;
     let h = `<div class="card"><h3>Coalition government</h3><p class="small muted">Partners hold cabinet posts and expect their demands met. Below 20 satisfaction they may walk out; if we lose our majority, the government falls and snap elections follow.</p>`;
     for (const pt of C.partners) {
       const party = c.parties.find(p => p.id === pt.id);

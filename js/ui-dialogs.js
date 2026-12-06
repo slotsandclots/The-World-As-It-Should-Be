@@ -302,7 +302,6 @@ Object.assign(UI, {
           title: esc(ev.title), body: this.withPortrait(it.charId, `<p>${esc(it.text)}</p>`),
           buttons: eventOptions(g, c, it).map(({ o, i }) => ({
             label: `<div class="lbl">${esc(o.label)}</div><div>${describeEffects(o.fx)}</div>`, cls: 'opt',
-            disabled: !!(o.fx && o.fx.pc && c.pc < -o.fx.pc),
             fn: () => { const extra = resolveEvent(g, it, i); if (extra) this.toast(`${ev.title}: ${extra}`, 'info'); },
           })),
         });
@@ -328,7 +327,7 @@ Object.assign(UI, {
             label: `<div class="lbl">Coalition with ${o.partners.map(id => esc(pname(id))).join(' and ')}: ${o.seats} seats</div><div class="small muted">They want: ${o.partners.map(id => esc(coalitionDemandText(makeDemand(c, c.parties.find(p => p.id === id))))).join('; ')}, and a cabinet post each.</div>`,
             fn: () => { this.toast(resolveCoalitionChoice(g, it, i), 'good'); },
           }));
-          if (it.canMinority) buttons.push({ cls: 'opt', label: '<div class="lbl">Govern alone as a minority</div><div class="small muted">No demands, but less political capital and the government can fall at any time.</div>', fn: () => { this.toast(resolveCoalitionChoice(g, it, 'minority'), 'info'); } });
+          if (it.canMinority) buttons.push({ cls: 'opt', label: '<div class="lbl">Govern alone as a minority</div><div class="small muted">No demands, but every bill needs votes from outside the government, and it can fall at any time.</div>', fn: () => { this.toast(resolveCoalitionChoice(g, it, 'minority'), 'info'); } });
           buttons.push({ cls: 'opt', label: '<div class="lbl">Go into opposition</div><div class="small muted">Let the other parties form a government.</div>', fn: () => { this.toast(resolveCoalitionChoice(g, it, 'concede'), 'info'); } });
           this.openModal({ art: sceneSVG('election', 'hung' + g.month), kicker: 'The people have spoken', title: 'A Hung Parliament', body, buttons });
         } else if (it.won) {
@@ -963,8 +962,8 @@ Object.assign(UI, {
       <p class="small">Click any province for its details. Your own provinces can become <b>special economic zones</b> (low taxes, cheaper construction, investment and higher productivity, resented by workers), <b>autonomous regions</b> (much less separatism, less tax and fewer soldiers) or, if conquered, run under <b>colonial administration</b> (more extraction, more separatism). Unintegrated conquests and federal states grow separatist movements; answer with autonomy, repression or a referendum, or watch them break away. Large nations can federalize, and a confederation's leader can propose turning it into a single federation.</p>
       <h4>War & diplomacy</h4>
       <p class="small">Click any nation to improve relations, trade, ally, fund rebels or declare war. You can only invade nations that share a border or a narrow strait. Battles capture provinces; take the enemy capital after a third of their land is gone, or take 60%, and they capitulate. Lose all your provinces and the game is over.</p>
-      <h4>Political capital (★ PC)</h4>
-      <p class="small">Earned every month, faster in autocracies and when stable. Spend it on actions, concessions to factions, diplomacy and regime change.</p>`,
+      <h4>Mandate (★) and waits</h4>
+      <p class="small">There is no political capital. Every action costs what it really costs (money, relations, legitimacy, the loyalty of whoever loses out) and can be repeated only after a wait, shown on its button. Your mandate, from an election won, a new government and a growing economy, worn down by bills voted down, a war being lost and long years in office, makes forcing a bill and breaking a promise cheaper and the waits shorter; hover it in the top bar to see why it stands where it does.</p>`,
       buttons: [{ label: 'Got it', cls: 'primary' }],
     });
   },

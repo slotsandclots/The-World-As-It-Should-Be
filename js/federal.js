@@ -264,13 +264,13 @@ function federalize(game, c) {
 const FEDERAL_ACTIONS = registerActionTable('federal', {
   federalize: {
     name: 'Federalize the nation', wait: (game, c) => mandateWait(game, c, 60),
-    desc: 'Divide the nation into self-governing states: separatism halves, stability +4 and legitimacy +5, but tax collection falls 5% and political capital comes 10% slower. The constitution can be changed again only after five years.',
+    desc: 'Divide the nation into self-governing states: separatism halves, stability +4 and legitimacy +5, but tax collection falls 5%. The constitution can be changed again only after five years.',
     check: (game, c) => (c.federal ? 'Already a federation.' : c.provinceCount < 6 ? 'Too small to federalize (needs 6 provinces).' : constitutionWait(game, c)),
     run(game, c) { federalize(game, c); adjust(c, { stability: 4, legitimacy: 5 }); return `The ${formalName(c)} is proclaimed.`; },
   },
   centralize: {
     name: 'Centralize the state', wait: (game, c) => mandateWait(game, c, 60),
-    desc: 'Abolish the federal states. Taxes and political capital recover, but stability −8 and the old states remember. The constitution can be changed again only after five years.',
+    desc: 'Abolish the federal states. Taxes recover, but stability −8 and the old states remember. The constitution can be changed again only after five years.',
     check: (game, c) => (!c.federal ? 'Not a federation.' : constitutionWait(game, c)),
     run(game, c) {
       c.federal = false; adjust(c, { stability: -8 });

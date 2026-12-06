@@ -56,7 +56,7 @@ function adjust(c, fx) {
     if (FACTIONS[k]) c.factions[k] = clamp(c.factions[k] + v, 0, 100);
     else if (k === 'money') c.treasury += v * (c.gdpNom || c.gdp);
     else if (k === 'econ' || k === 'auth') c.ideo[k] = clamp(c.ideo[k] + v, -1, 1);
-    else if (k === 'pc') c.pc = clamp(c.pc + v, 0, 100);
+    else if (k === 'pc') continue; // retired: political capital no longer exists
     else if (k in c) c[k] = clamp(c[k] + v, 0, 100);
   }
 }
@@ -186,7 +186,7 @@ function initCountry(game, cs, id) {
     legitimacy: g.legitimacy,
     factions: {}, parties: [], rulingParty: null, leader: null, dynasty: null,
     nextElection: null, emergency: false, flags: {}, mods: [],
-    relations: {}, allies: [], trade: [], warExhaustion: 0, warMomentum: 0, pc: 30,
+    relations: {}, allies: [], trade: [], warExhaustion: 0, warMomentum: 0,
     hist: { approval: [], stability: [], gdp: [] }, lastElection: null, termsWon: 0,
   };
   for (const f of FACTION_KEYS) c.factions[f] = clamp(rng.range(40, 62) + (g.base[f] ? 8 : 0), 0, 100);
@@ -438,8 +438,7 @@ function tickCountry(game, c) {
   if (!atWar) c.warExhaustion = Math.max(0, c.warExhaustion - perStep(c.wound && c.wound.since >= 0 && game.month - c.wound.since < 60 ? 2 : 4));
   if (c.bled) c.bled = c.bled > 1e-5 ? c.bled * decay(0.996) : 0; // the generation that fought passes on
 
-  // --- Political capital & bookkeeping
-  c.pc = clamp(c.pc + pcIncome(c), 0, 100);
+  // --- Bookkeeping
   for (const m of c.mods) m.months = countdown(m.months);
   c.mods = c.mods.filter(m => m.months > 0);
   for (const pt of c.parties) pt.boost *= 0.93;
@@ -447,21 +446,6 @@ function tickCountry(game, c) {
 }
 
 function sumParts(parts) { let t = 0; for (const x of parts) t += x[1]; return t; }
-
-// Monthly political capital, broken into its parts for the interface.
-function pcParts(c) {
-  const g = GOVS[c.gov];
-  const base = g.pcGain * (0.6 + c.stability / 120);
-  const parts = [[`${g.name} (scaled by stability)`, base]];
-  if (c.federal) parts.push(['Federal system (−10%)', -base * 0.1]);
-  if (c.coalition && c.coalition.minority) parts.push(['Minority government (−25%)', -base * (c.federal ? 0.9 : 1) * 0.25]);
-  parts.push(['Laws', lawFx(c).pc], ['Technology', techSum(c, 'pc')], ['Leader\'s traits', traitFx(c.leader).pc || 0], ['Cabinet', c.cabinet ? cabinetFx(c).pc : 0]);
-  return parts;
-}
-
-function pcIncome(c) {
-  return GOVS[c.gov].pcGain * (c.federal ? 0.9 : 1) * (c.coalition && c.coalition.minority ? 0.75 : 1) * (0.6 + c.stability / 120) + lawFx(c).pc + techSum(c, 'pc') + (traitFx(c.leader).pc || 0) + (c.cabinet ? cabinetFx(c).pc : 0);
-}
 
 function sovereignDefault(game, c) {
   // Debts past any hope of repayment: the holders take the loss (fiscal.js).
@@ -1598,12 +1582,11 @@ function recordHistory(game) {
     push(H, 'conf', Math.round((c.econ.conf || 1) * 100));
     if (c.id === game.player) {
       // Keep the player's series aligned with the shared ones.
-      for (const k of ['unrest', 'treasury', 'army', 'unemp', 'pc', 'revenue', 'spend', 'infl', 'rate', 'rwage', 'gini', 'tradeBalance']) if (!H[k]) H[k] = new Array(Math.max(0, H.gdp.length - 1)).fill(null);
+      for (const k of ['unrest', 'treasury', 'army', 'unemp', 'revenue', 'spend', 'infl', 'rate', 'rwage', 'gini', 'tradeBalance']) if (!H[k]) H[k] = new Array(Math.max(0, H.gdp.length - 1)).fill(null);
       push(H, 'unrest', Math.round(c.unrest));
       push(H, 'treasury', Math.round(c.treasury * 100) / 100);
       push(H, 'army', Math.round(c.army / 1000));
       push(H, 'unemp', Math.round(c.econ.unemployment * 1000) / 10);
-      push(H, 'pc', Math.floor(c.pc));
       push(H, 'infl', Math.round(inflationYoY(c) * 1000) / 10);
       push(H, 'rate', Math.round((c.econ.rate || 0) * 1000) / 10);
       push(H, 'rwage', Math.round((c.econ.realWage || 1) * 1000) / 10);
@@ -1640,7 +1623,6 @@ function playerMonthly(game) {
 function setPlayer(game, id) {
   game.player = id;
   const c = game.countries[id];
-  c.pc = Math.max(c.pc, 40);
   game.playerMonths = 0;
   logNews(game, `A new chapter begins for ${formalName(c)}.`, 'info', [id]);
 }
@@ -2199,6 +2181,7 @@ function deserializeGame(str) {
   });
   // Restore shared character references (e.g. an IG leader or demagogue leading a movement or party).
   for (const c of d.countries) {
+    delete c.pc; if (c.hist) delete c.hist.pc; // political capital is retired: older saves simply drop it
     const byId = new Map();
     const canon = ch => {
       if (!ch || ch.id == null) return ch;
