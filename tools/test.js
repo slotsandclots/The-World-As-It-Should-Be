@@ -3880,6 +3880,26 @@ test('AI governments answer their separatists by the player\'s rules: autonomy f
   assert(r.ok && r.paid > 0 && r.again === null, 'the AI pays the police and then waits: ' + JSON.stringify(r));
 });
 
+test('AI governments put quiet conquered land under colonial rule by the player\'s rules', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-colonial', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[1], p = provincesOf(g, 1).find(x => x.id !== c.capital);
+    p.core = 7; p.designation = null; p.occ = null; c.separatists = {};
+    g.rng.chance = () => true;
+    c.gov = 'democracy'; c.ideo.auth = -0.3; aiDesignations(g, c);
+    const free = p.designation;
+    c.gov = 'junta'; aiDesignations(g, c);
+    const closed = p.designation;
+    p.designation = null; aiDesignations(g, c);
+    const waited = p.designation;
+    return { free, closed, waited };
+  })()`);
+  assert(r.free == null, 'a free, liberal government leaves conquered land alone: ' + r.free);
+  assert(r.closed === 'colonial', 'a closed government runs quiet conquered land as a colony: ' + r.closed);
+  assert(r.waited == null, 'the same province waits before it is designated again');
+});
+
 test('movement responses cost no political capital: the demand, the police, a salary, and a wait', () => {
   const r = run(`(() => {
     const g = createGame('move-nopc', { size: 'small', countries: 8 }); setPlayer(g, 0);

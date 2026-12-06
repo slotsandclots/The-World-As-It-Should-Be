@@ -205,6 +205,23 @@ function aiSeparatists(game, c) {
   }
 }
 
+// AI governments designate provinces by the player's rules (DESIGNATIONS: the same costs and waits). A closed or
+// authoritarian government puts quiet conquered land (its separatists under 30% support) under colonial
+// administration: more extraction and taxes, at the price of separatism that nearly doubles.
+const AI_DESIGNATE = { CONSIDER: 0.02, QUIET: 30, AUTH: 0.3 };
+
+function aiDesignations(game, c) {
+  if (!game.rng.chance(AI_DESIGNATE.CONSIDER)) return;
+  const hard = GOVS[c.gov].elections !== 'free' || ((c.ideo && c.ideo.auth) || 0) > AI_DESIGNATE.AUTH;
+  if (!hard) return;
+  const regions = separatistRegions(game, c);
+  const quiet = p => { const r = regions.find(x => x.provs.includes(p)); const s = r && c.separatists && c.separatists[r.key]; return !s || s.support < AI_DESIGNATE.QUIET; };
+  const p = (c._provs || provincesOf(game, c.id)).filter(x => x.core !== c.id && !x.designation && x.occ == null && quiet(x)).sort((a, b) => b.pop - a.pop)[0];
+  if (!p) return;
+  const res = performAction(game, c, DESIGNATIONS, 'colonial', p, { scope: 'designation' });
+  if (res.ok) logNews(game, `${c.name}: ${res.msg}`, 'gov', [c.id]);
+}
+
 function separatismActionList(game, c, r) {
   return listActions(game, c, SEPARATISM_ACTIONS, r, { scope: 'separatism' });
 }
@@ -331,7 +348,7 @@ function tickFederal(game) {
   for (const c of game.countries) {
     if (!c.alive) continue;
     tickSeparatism(game, c);
-    if (c.id !== game.player) aiSeparatists(game, c);
+    if (c.id !== game.player) { aiSeparatists(game, c); aiDesignations(game, c); }
   }
   // AI confederations occasionally federate.
   for (const b of (game.blocs || []).slice()) {
