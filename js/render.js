@@ -104,6 +104,103 @@ function chamferDist(FW, FH, seed, cap, within) {
   return d; // units of 1/3 px; BIG = beyond cap
 }
 
+// Museum-grade 19th-century chromolithograph cartographic pigments (Victoria 3 / Victorian atlas aesthetic).
+// Purely visual presentation layer — never mutates simulation state or touches RNG.
+const VICTORIA_PALETTE = [
+  [184, 72, 74],   // British Imperial Crimson
+  [78, 114, 168],  // French Royal Ultramarine
+  [84, 108, 128],  // Prussian Slate-Blue
+  [104, 146, 104], // Russian Imperial Forest
+  [212, 184, 108], // Habsburg Cream-Gold
+  [208, 152, 82],  // Spanish Ochre-Saffron
+  [136, 158, 102], // Italian Tuscan Olive
+  [114, 154, 134], // Ottoman Sage-Jade
+  [162, 92, 112],  // Venetian Rose-Claret
+  [196, 120, 74],  // Dutch Burnished Terracotta
+  [132, 114, 158], // Byzantine Wisteria-Plum
+  [184, 162, 126], // Antique Sand-Vellum
+  [92, 142, 152],  // Baltic Teal-Slate
+  [198, 136, 118], // Salmon-Rose Lithograph
+  [148, 132, 86],  // Brass-Khaki Umber
+  [112, 128, 168], // Nordic Cornflower
+  [166, 110, 88],  // Anatolian Sienna
+  [124, 158, 118], // Emerald Meadow Wash
+  [182, 124, 142], // Antique Mauve-Rose
+  [142, 148, 132], // Alpine Lichen Grey-Green
+];
+
+// Iconic historical Victoria 3 cartographic pigments for real-world Earth nations (keyed by ISO alpha-2).
+const EARTH_ISO_COLORS = {
+  GB: [188, 74, 78],   // British Crimson
+  FR: [76, 112, 172],  // French Royal Blue
+  DE: [92, 104, 116],  // Prussian Iron-Slate
+  RU: [96, 142, 98],   // Russian Imperial Green
+  AT: [216, 198, 138], // Austrian Habsburg Cream-Gold
+  ES: [212, 162, 78],  // Spanish Ochre
+  IT: [122, 156, 98],  // Italian Olive
+  PT: [84, 136, 108],  // Portuguese Sea-Green
+  NL: [204, 126, 66],  // Dutch Orange-Ochre
+  BE: [198, 172, 98],  // Belgian Brass
+  SE: [86, 126, 174],  // Swedish Azure
+  NO: [164, 92, 104],  // Norwegian Claret
+  DK: [176, 98, 92],   // Danish Brick-Rose
+  FI: [172, 186, 198], // Finnish Frost-Blue
+  PL: [196, 124, 134], // Polish Rose
+  TR: [122, 158, 136], // Ottoman Jade-Sage
+  GR: [112, 150, 184], // Greek Aegean Blue
+  CH: [186, 86, 82],   // Swiss Vermilion
+  UA: [196, 174, 96],  // Ukrainian Wheat-Gold
+  RO: [186, 154, 92],  // Wallachian Amber
+  HU: [168, 114, 92],  // Hungarian Paprika-Sienna
+  CZ: [152, 116, 142], // Bohemian Plum
+  IE: [96, 152, 104],  // Irish Emerald
+  US: [96, 132, 178],  // American Federal Blue
+  CA: [194, 108, 104], // Canadian Maple-Rose
+  MX: [108, 152, 116], // Mexican Agave Green
+  BR: [118, 162, 102], // Brazilian Imperial Green
+  AR: [124, 162, 192], // Argentine Celeste
+  CL: [174, 104, 94],  // Chilean Copper-Rose
+  CO: [204, 174, 94],  // Gran Colombian Gold
+  PE: [184, 118, 104], // Peruvian Terracotta
+  VE: [166, 122, 146], // Venezuelan Orchid-Plum
+  CN: [208, 168, 76],  // Qing Imperial Saffron
+  JP: [194, 94, 96],   // Japanese Carmine
+  IN: [198, 134, 88],  // Indian Marigold-Ochre
+  KR: [118, 144, 174], // Joseon Slate-Blue
+  VN: [168, 136, 94],  // Dai Nam Bronze
+  TH: [148, 112, 152], // Siamese Royal Plum
+  ID: [162, 118, 86],  // Archipelago Clove-Brown
+  AU: [198, 154, 104], // Australian Ochre-Sand
+  NZ: [108, 146, 148], // Tasman Teal
+  EG: [204, 174, 112], // Egyptian Nile-Gold
+  IR: [118, 152, 128], // Persian Turquoise-Sage
+  SA: [162, 154, 108], // Arabian Desert-Olive
+  ET: [142, 116, 156], // Ethiopian Highland Plum
+  ZA: [186, 144, 96],  // Cape Amber-Ochre
+  MA: [178, 96, 86],   // Moroccan Red-Clay
+  DZ: [132, 158, 122], // Maghreb Olive
+  NG: [104, 146, 114], // Niger Forest
+  CD: [168, 142, 92],  // Congo Ochre
+  PK: [102, 146, 116], // Indus Emerald
+  AF: [158, 132, 102], // Afghan Sandstone
+  IQ: [152, 136, 108], // Mesopotamian Clay
+  SY: [168, 118, 108], // Levantine Rose
+  SD: [188, 158, 114], // Nubian Sand
+  KE: [164, 112, 92],  // Rift Sienna
+  TZ: [116, 154, 138], // Tanganyika Jade
+  AO: [162, 104, 112], // Benguela Rose
+  MZ: [134, 152, 112], // Zambezi Olive
+  MG: [178, 128, 106], // Madagascar Coral
+  PH: [122, 148, 178], // Philippine Azure
+  MY: [186, 146, 88],  // Malayan Gold
+  MM: [176, 124, 98],  // Burmese Amber
+};
+
+function colorDistSq(a, b) {
+  const dr = a[0] - b[0], dg = a[1] - b[1], db = a[2] - b[2];
+  return dr * dr * 2.2 + dg * dg * 4.0 + db * db * 2.5;
+}
+
 // Draws the world as a painted map in 2D fallback mode, and supplies per-province
 // visual tables and curved label geometry to the WebGL 2 Map3D shader engine.
 class MapRenderer {
@@ -119,6 +216,8 @@ class MapRenderer {
     this._sig = null;
     this._spineSig = null;
     this._spines = null;
+    this._palSig = null;
+    this._palColors = null;
     this.oceanBasins = null;
     this._2dReady = false;
     if (this.view3d) this.view3d.setWorld(world);
@@ -249,6 +348,71 @@ class MapRenderer {
     }
   }
 
+  // Deterministic neighbor-aware Victorian cartographic pigment table (pure presentation, zero RNG).
+  harmonizedPoliticalColors(game) {
+    const nC = game && game.countries ? game.countries.length : 0;
+    const sig = `${this.world ? this.world.seed : ''}|${nC}`;
+    if (this._palSig === sig && this._palColors) return this._palColors;
+    this._palSig = sig;
+    const out = new Array(nC);
+    const seeds = (this.world && this.world.countrySeeds) || [];
+    const provs = (this.world && this.world.provinces) || [];
+    const adj = Array.from({ length: nC }, () => new Set());
+    for (let i = 0; i < provs.length; i++) {
+      const p = provs[i], o = p.owner;
+      if (o < 0 || o >= nC) continue;
+      for (let j = 0; j < p.neighbors.length; j++) {
+        const q = provs[p.neighbors[j]];
+        if (q && q.owner >= 0 && q.owner < nC && q.owner !== o) {
+          adj[o].add(q.owner);
+          adj[q.owner].add(o);
+        }
+      }
+    }
+    // 1. Assign curated iconic historical pigments on Earth maps first.
+    for (let i = 0; i < nC; i++) {
+      const iso = seeds[i] && seeds[i].iso;
+      if (iso && EARTH_ISO_COLORS[iso]) out[i] = EARTH_ISO_COLORS[iso];
+    }
+    // 2. Greedily assign remaining countries (largest degree first) to maximize perceptual contrast vs neighbors.
+    const order = [];
+    for (let i = 0; i < nC; i++) if (!out[i]) order.push(i);
+    order.sort((a, b) => adj[b].size - adj[a].size || a - b);
+    const seedSalt = hashString(String((this.world && this.world.seed) || 'atlas')) & 0xffff;
+    const usedCount = new Int32Array(VICTORIA_PALETTE.length);
+    for (let k = 0; k < order.length; k++) {
+      const i = order[k];
+      const orig = (game.countries[i] && game.countries[i].rgb) || [140, 140, 140];
+      const nbs = [];
+      for (const nb of adj[i]) if (out[nb]) nbs.push(out[nb]);
+      let bestIdx = 0, bestScore = -1e12;
+      for (let pi = 0; pi < VICTORIA_PALETTE.length; pi++) {
+        const cand = VICTORIA_PALETTE[pi];
+        let minNb = 1e9;
+        for (let m = 0; m < nbs.length; m++) {
+          const d2 = colorDistSq(cand, nbs[m]);
+          if (d2 < minNb) minNb = d2;
+        }
+        // Favor high minimum contrast against all neighbors, even global usage, and mild affinity to original hue.
+        const origAff = -Math.sqrt(colorDistSq(cand, orig)) * 0.14;
+        const reusePen = -usedCount[pi] * 2400;
+        const tieBreak = hash2(i + 13, pi + 7, seedSalt) * 180;
+        const score = Math.min(minNb, 65000) + reusePen + origAff + tieBreak;
+        if (score > bestScore) { bestScore = score; bestIdx = pi; }
+      }
+      usedCount[bestIdx]++;
+      out[i] = VICTORIA_PALETTE[bestIdx];
+    }
+    this._palColors = out;
+    return out;
+  }
+
+  politicalColor(game, c) {
+    if (!c) return [140, 140, 140];
+    const pal = this.harmonizedPoliticalColors(game);
+    return (pal && pal[c.id]) || c.rgb;
+  }
+
   countryColor(game, c, mode, player) {
     switch (mode) {
       case 'government': return hexToRgb(GOVS[c.gov].color);
@@ -265,7 +429,10 @@ class MapRenderer {
         if (me.allies.includes(c.id)) return [60, 150, 230];
         return rampRgb((relation(game, player, c.id) + 100) / 2);
       }
-      case 'trade': return c.id === player ? mixRgb(c.rgb, [235, 200, 90], 0.35) : mixRgb(c.rgb, [62, 66, 78], 0.62);
+      case 'trade': {
+        const pc = this.politicalColor(game, c);
+        return c.id === player ? mixRgb(pc, [235, 200, 90], 0.35) : mixRgb(pc, [62, 66, 78], 0.62);
+      }
       case 'capital': {
         const pos = typeof capitalNetPosition === 'function' ? capitalNetPosition(game, c) : { netRatio: 0 };
         const neutral = [92, 96, 108];
@@ -278,7 +445,12 @@ class MapRenderer {
         if (mb) return mixRgb([95, 98, 110], mb.color, 0.45);
         return [95, 98, 110];
       }
-      default: return c.overlord != null && game.countries[c.overlord] ? mixRgb(c.rgb, game.countries[c.overlord].rgb, 0.45) : c.rgb;
+      default: {
+        const pc = this.politicalColor(game, c);
+        return c.overlord != null && game.countries[c.overlord]
+          ? mixRgb(pc, this.politicalColor(game, game.countries[c.overlord]), 0.44)
+          : pc;
+      }
     }
   }
 
@@ -289,7 +461,7 @@ class MapRenderer {
     const selected = opts.selected == null ? -1 : opts.selected;
     const player = opts.player == null ? -1 : opts.player;
     const { provinces } = this.world;
-    const PAPER = [235, 226, 204];
+    const PAPER = [237, 228, 205];
     const pmode = MAP_MODES[mode] && MAP_MODES[mode].province;
     const tileMode = !!(MAP_MODES[mode] && MAP_MODES[mode].tile);
     const modeType = tileMode ? 2 : (mode === 'political' ? 0 : 1);
@@ -304,9 +476,9 @@ class MapRenderer {
     const enrich = rgb => {
       const avg = (rgb[0] + rgb[1] + rgb[2]) / 3;
       return [
-        clamp((avg + (rgb[0] - avg) * 1.24) * 0.88, 0, 255),
-        clamp((avg + (rgb[1] - avg) * 1.24) * 0.88, 0, 255),
-        clamp((avg + (rgb[2] - avg) * 1.24) * 0.88, 0, 255),
+        clamp((avg + (rgb[0] - avg) * 1.28) * 0.86, 0, 255),
+        clamp((avg + (rgb[1] - avg) * 1.28) * 0.86, 0, 255),
+        clamp((avg + (rgb[2] - avg) * 1.28) * 0.86, 0, 255),
       ];
     };
 
@@ -317,9 +489,9 @@ class MapRenderer {
       const pr = provinces[i], o = pr.owner;
       owner[i] = o;
       const base = pmode ? pmode(pr, game) : (rawCountry[o] || [140, 140, 140]);
-      fill[i] = mixRgb(base, PAPER, modeType === 0 ? 0.16 : 0.08);
+      fill[i] = mixRgb(base, PAPER, modeType === 0 ? 0.14 : 0.08);
       band[i] = enrich(base);
-      const oc = pr.occ != null && game.countries[pr.occ] ? game.countries[pr.occ].rgb : null;
+      const oc = pr.occ != null && game.countries[pr.occ] ? this.politicalColor(game, game.countries[pr.occ]) : null;
       occ[i] = oc;
       let fl = 0;
       if (o === selected) fl |= 1;
@@ -354,11 +526,11 @@ class MapRenderer {
     const data = this.img.data;
     const owner = provinces.map(p => p.owner);
     const PAPER = [238, 226, 200];
-    const ccol = game.countries.map(c => mixRgb(this.countryColor(game, c, mode, player), PAPER, 0.36));
+    const ccol = game.countries.map(c => mixRgb(this.countryColor(game, c, mode, player), PAPER, 0.30));
     const pmode = MAP_MODES[mode] && MAP_MODES[mode].province;
     const pcol = provinces.map(pr => (pmode ? mixRgb(pmode(pr, game), PAPER, 0.22) : ccol[pr.owner]));
     const tileMode = !!(MAP_MODES[mode] && MAP_MODES[mode].tile);
-    const occCol = provinces.map(pr => (pr.occ != null && game.countries[pr.occ] ? game.countries[pr.occ].rgb : null));
+    const occCol = provinces.map(pr => (pr.occ != null && game.countries[pr.occ] ? this.politicalColor(game, game.countries[pr.occ]) : null));
     const enemies = new Set();
     if (player >= 0) for (const w of warsOf(game, player)) for (const id of (w.a.includes(player) ? w.b : w.a)) enemies.add(id);
 
@@ -486,14 +658,16 @@ class MapRenderer {
       // Principal axis from 2x2 covariance eigenvector.
       const theta = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
       let ux = Math.cos(theta), uy = Math.sin(theta);
-      // Keep text reading left-to-right (flip if pointing left; damp extreme tilts on compact shapes).
+      // Keep text reading comfortably left-to-right; clamp steep vertical tilts for Victoria-style readability.
       if (ux < 0) { ux = -ux; uy = -uy; }
       const tr = cxx + cyy, det = Math.sqrt(Math.max(0, (cxx - cyy) ** 2 + 4 * cxy * cxy));
       const aspect = Math.sqrt(Math.max(1, (tr + det) / Math.max(1e-3, tr - det)));
-      if (aspect < 1.35) { ux = 1; uy = 0; }
-      else if (Math.abs(uy) > 0.72 && aspect < 2.2) {
+      const maxSin = aspect < 1.45 ? 0.18 : (aspect < 2.2 ? 0.46 : 0.58);
+      if (aspect < 1.38) { ux = 1; uy = 0; }
+      else if (Math.abs(uy) > maxSin) {
         const sgn = uy >= 0 ? 1 : -1;
-        uy = sgn * 0.58; ux = Math.sqrt(1 - uy * uy);
+        uy = sgn * maxSin;
+        ux = Math.sqrt(Math.max(0.01, 1 - uy * uy));
       }
       const vx = -uy, vy = ux;
       const ts = new Float32Array(n), ss = new Float32Array(n);
@@ -520,7 +694,7 @@ class MapRenderer {
       const s2 = cntS[2] ? sumS[2] / cntS[2] : 0;
       // Clamp curvature so the arc stays graceful and never kinks.
       const midAvg = (s0 + s2) * 0.5;
-      const bend = clamp(s1 - midAvg, -span * 0.18, span * 0.18);
+      const bend = clamp(s1 - midAvg, -span * 0.14, span * 0.14);
       const s1c = midAvg + bend;
       const pt = (t, s) => [mx + ux * t + vx * s, my + uy * t + vy * s];
       const p0 = pt(t0, s0), pMid = pt((t0 + t2) * 0.5, s1c), p2 = pt(t2, s2);
@@ -755,6 +929,56 @@ class LabelLayer {
     ctx.restore();
   }
 
+  // Victoria 3-style translucent smoked-walnut & antique-brass city/capital plaque for close 3D relief zoom.
+  drawCityPlaque(ctx, x, y, text, fs, isCapital, isPlayer, vis, paper) {
+    const plaqueAmt = clamp((0.68 - paper) / 0.36, 0, 1);
+    const padX = isCapital ? 6.5 : 5;
+    const padY = isCapital ? 2.6 : 2.0;
+    const tw = ctx.measureText(text).width;
+    const bx = x, by = y - fs * 0.5 - padY;
+    const bw = tw + padX * 2, bh = fs + padY * 2;
+    const rad = Math.min(4.5, bh * 0.42);
+    if (plaqueAmt > 0.04) {
+      ctx.save();
+      ctx.globalAlpha = vis * plaqueAmt;
+      ctx.beginPath();
+      ctx.moveTo(bx + rad, by);
+      ctx.lineTo(bx + bw - rad, by);
+      ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + rad);
+      ctx.lineTo(bx + bw, by + bh - rad);
+      ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - rad, by + bh);
+      ctx.lineTo(bx + rad, by + bh);
+      ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - rad);
+      ctx.lineTo(bx, by + rad);
+      ctx.quadraticCurveTo(bx, by, bx + rad, by);
+      ctx.closePath();
+      ctx.fillStyle = isCapital ? 'rgba(32, 22, 13, 0.86)' : 'rgba(36, 26, 17, 0.74)';
+      ctx.fill();
+      ctx.lineWidth = isCapital ? 1.1 : 0.85;
+      ctx.strokeStyle = isPlayer ? 'rgba(238, 198, 110, 0.92)' : (isCapital ? 'rgba(202, 166, 98, 0.72)' : 'rgba(182, 152, 102, 0.46)');
+      ctx.stroke();
+      ctx.restore();
+    }
+    const tx = bx + padX * plaqueAmt;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    if (plaqueAmt < 0.92) {
+      const inkT = clamp((paper - 0.34) / 0.36, 0, 1);
+      const halo = mixRgb([14, 10, 8], [245, 237, 218], inkT);
+      ctx.lineWidth = isCapital ? 2.8 : 2.4;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = `rgba(${Math.round(halo[0])},${Math.round(halo[1])},${Math.round(halo[2])},${(vis * (1 - plaqueAmt * 0.78) * 0.80).toFixed(2)})`;
+      ctx.strokeText(text, tx, y);
+    }
+    const inkT = clamp((paper - 0.34) / 0.36, 0, 1);
+    const ink = mixRgb(
+      isPlayer ? [252, 226, 148] : (isCapital ? [248, 239, 218] : [236, 228, 208]),
+      isCapital ? [36, 25, 16] : [48, 36, 26],
+      inkT
+    );
+    ctx.fillStyle = `rgba(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])},${(vis * 0.95).toFixed(2)})`;
+    ctx.fillText(text, tx, y);
+  }
+
   // `before(ctx, project, paper)` draws under the labels; project(x, y) maps world tiles to the overlay.
   draw(game, selected, player, before) {
     const dpr = window.devicePixelRatio || 1;
@@ -783,14 +1007,14 @@ class LabelLayer {
         const cq = P(compass.x, compass.y, true);
         if (cq && cq[0] > -50 && cq[0] < wr.width + 50 && cq[1] > -50 && cq[1] < wr.height + 50) {
           const sx = scaleAt(compass.x, compass.y);
-          this.drawCompassRose(ctx, cq[0], cq[1], clamp(compass.r * sx * 0.42, 16, 44), seaAlpha * 0.44);
+          this.drawCompassRose(ctx, cq[0], cq[1], clamp(compass.r * sx * 0.42, 16, 46), seaAlpha * 0.58);
         }
       }
       if (ship) {
         const sq = P(ship.x, ship.y, true);
         if (sq && sq[0] > -60 && sq[0] < wr.width + 60 && sq[1] > -60 && sq[1] < wr.height + 60) {
           const sx = scaleAt(ship.x, ship.y);
-          this.drawShipVignette(ctx, sq[0], sq[1], clamp(sx * 4.5, 18, 46), seaAlpha * 0.38);
+          this.drawShipVignette(ctx, sq[0], sq[1], clamp(sx * 4.6, 18, 48), seaAlpha * 0.50);
         }
       }
       ctx.save();
@@ -806,12 +1030,12 @@ class LabelLayer {
         ctx.font = s.major
           ? `600 ${fs.toFixed(1)}px Cinzel, Georgia, serif`
           : `italic 500 ${fs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
-        if ('letterSpacing' in ctx) ctx.letterSpacing = s.major ? `${(fs * 0.24).toFixed(1)}px` : `${(fs * 0.08).toFixed(1)}px`;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = s.major ? `${(fs * 0.26).toFixed(1)}px` : `${(fs * 0.08).toFixed(1)}px`;
         const tw = ctx.measureText(s.name).width;
         const sb = [sq[0] - tw * 0.55 - 8, sq[1] - fs * 0.7, sq[0] + tw * 0.55 + 8, sq[1] + fs * 0.7];
         if (seaPlaced.some(b => sb[0] < b[2] && sb[2] > b[0] && sb[1] < b[3] && sb[3] > b[1])) continue;
         seaPlaced.push(sb);
-        ctx.fillStyle = `rgba(76, 56, 38, ${(seaAlpha * vis * (s.major ? 0.56 : 0.50)).toFixed(2)})`;
+        ctx.fillStyle = `rgba(74, 54, 36, ${(seaAlpha * vis * (s.major ? 0.62 : 0.54)).toFixed(2)})`;
         ctx.fillText(s.name, sq[0], sq[1]);
       }
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
@@ -836,9 +1060,9 @@ class LabelLayer {
       const q = P(p.lx + 0.5, p.ly + 0.5);
       if (!q || q[0] < -16 || q[0] > wr.width + 16 || q[1] < -16 || q[1] > wr.height + 16) continue;
       const sx = scaleAt(p.lx + 0.5, p.ly + 0.5);
-      const rad = c.id === player ? clamp(3.6 + sx * 0.12, 4.0, 6.2) : clamp(2.6 + sx * 0.10, 2.8, 5.0);
+      const rad = c.id === player ? clamp(3.6 + sx * 0.12, 4.0, 6.4) : clamp(2.6 + sx * 0.10, 2.8, 5.2);
       this.drawCapitalStar(ctx, q[0], q[1], rad, c.id === player, paper);
-      if (sx > 6.5) capMarkers.push({ p, x: q[0], y: q[1], r: rad, sx });
+      if (sx > 6.2) capMarkers.push({ p, x: q[0], y: q[1], r: rad, sx, isPlayer: c.id === player });
     }
 
     const big = [];
@@ -849,17 +1073,18 @@ class LabelLayer {
       const q = P(p.lx + 0.5, p.ly + 0.5);
       if (!q || q[0] < -20 || q[0] > wr.width + 20 || q[1] < -20 || q[1] > wr.height + 20) continue;
       const [x, y] = q, sx = scaleAt(p.lx + 0.5, p.ly + 0.5);
-      const r = clamp(Math.sqrt(u / 1e6) * 2.8 * Math.sqrt(sx / 4), 1.5, 8.0);
+      const r = clamp(Math.sqrt(u / 1e6) * 2.6 * Math.sqrt(sx / 4), 1.5, 7.2);
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = p.slum > 0.08 ? 'rgba(155,112,82,0.52)' : (paper > 0.5 ? 'rgba(85,68,52,0.22)' : 'rgba(242,226,188,0.36)');
+      ctx.fillStyle = p.slum > 0.08 ? 'rgba(155,112,82,0.52)' : (paper > 0.5 ? 'rgba(85,68,52,0.22)' : 'rgba(242,226,188,0.40)');
       ctx.fill();
       ctx.lineWidth = 1.1;
       ctx.strokeStyle = paper > 0.5 ? 'rgba(42,32,24,0.72)' : 'rgba(22,18,16,0.85)';
       ctx.stroke();
-      if (sx > 7.5 && u > 300000) cityMarkers.push({ p, x, y, r, sx });
+      if (sx > 7.4 && u > 300000) cityMarkers.push({ p, x, y, r, sx });
     }
 
-    // 3. Curved nation names — one consistent classical serif across all zooms (zero font/case snap!).
+    // 3. Curved nation names — stately uppercase Cinzel serif with crisp contrast across all zooms.
+    const inkT = smoothstep(0.32, 0.72, paper);
     for (const a of this.r.countrySpines(game)) {
       const qMid = P(a.x, a.y);
       if (!qMid) continue;
@@ -867,18 +1092,18 @@ class LabelLayer {
       const q0 = P(a.p0[0], a.p0[1]), qc = P(a.pc[0], a.pc[1]), q2 = P(a.p2[0], a.p2[1]);
       const screenSpan = (q0 && q2) ? Math.hypot(q2[0] - q0[0], q2[1] - q0[1]) : Math.sqrt(a.tiles) * sx;
       const screenThick = a.thick * sx;
-      const nameStr = a.c.name;
+      const nameStr = a.c.name.toUpperCase();
       const charCount = Math.max(4, nameStr.length);
-      const fitBySpan = (screenSpan * 0.94) / (charCount * 0.60);
-      const fitByThick = screenThick * 0.56;
-      const rawSize = Math.min(fitBySpan, Math.max(fitByThick, sx * 1.15), 32);
+      const fitBySpan = (screenSpan * 0.90) / (charCount * 0.76);
+      const fitByThick = screenThick * 0.52;
+      const rawSize = Math.min(fitBySpan, Math.max(fitByThick, sx * 1.04), 28);
       const isFocus = a.c.id === selected || a.c.id === player;
-      const alphaVis = isFocus ? 1 : smoothstep(6.2, 9.6, rawSize);
+      const alphaVis = isFocus ? 1 : smoothstep(5.6, 8.8, rawSize);
       if (alphaVis <= 0.03) continue;
-      const fs = clamp(rawSize, 9.5, 31);
+      const fs = clamp(rawSize, 8.8, 27);
       const weight = a.c.id === selected ? '700' : '600';
-      ctx.font = `${weight} ${fs.toFixed(1)}px 'EB Garamond', Georgia, 'Times New Roman', serif`;
-      const tracking = fs * (0.06 + (1 - paper) * 0.04);
+      ctx.font = `${weight} ${fs.toFixed(1)}px Cinzel, 'EB Garamond', Georgia, serif`;
+      const tracking = fs * (0.10 + (1 - paper) * 0.05);
       if ('letterSpacing' in ctx) ctx.letterSpacing = `${tracking.toFixed(1)}px`;
       const tw = ctx.measureText(nameStr).width;
       const box = [qMid[0] - tw * 0.42 - 3, qMid[1] - fs * 0.56, qMid[0] + tw * 0.42 + 3, qMid[1] + fs * 0.56];
@@ -887,16 +1112,16 @@ class LabelLayer {
       placed.push(box);
 
       const inkFill = mixRgb(
-        a.c.id === player ? [255, 222, 126] : (a.c.id === selected ? [255, 255, 255] : [249, 243, 228]),
-        a.c.id === player ? [66, 36, 8] : (a.c.id === selected ? [20, 14, 10] : [38, 30, 23]),
-        paper
+        a.c.id === player ? [255, 224, 130] : (a.c.id === selected ? [255, 253, 245] : [250, 244, 228]),
+        a.c.id === player ? [54, 28, 4] : (a.c.id === selected ? [14, 9, 6] : [24, 17, 11]),
+        inkT
       );
-      const haloRgb = mixRgb([12, 10, 16], [246, 239, 222], paper);
-      const haloAlpha = (0.78 - paper * 0.16) * alphaVis;
-      const fillStyle = `rgba(${Math.round(inkFill[0])},${Math.round(inkFill[1])},${Math.round(inkFill[2])},${(0.95 * alphaVis).toFixed(2)})`;
+      const haloRgb = mixRgb([14, 10, 8], [249, 242, 224], inkT);
+      const haloAlpha = (0.88 - inkT * 0.06) * alphaVis;
+      const fillStyle = `rgba(${Math.round(inkFill[0])},${Math.round(inkFill[1])},${Math.round(inkFill[2])},${(0.97 * alphaVis).toFixed(2)})`;
       const strokeStyle = `rgba(${Math.round(haloRgb[0])},${Math.round(haloRgb[1])},${Math.round(haloRgb[2])},${haloAlpha.toFixed(2)})`;
-      const strokeW = Math.max(2.2, fs * (0.20 - paper * 0.03));
-      const shadowBlur = (1 - paper) * 5.0 * alphaVis;
+      const strokeW = Math.max(2.4, fs * (0.23 - inkT * 0.03));
+      const shadowBlur = (1 - inkT) * 5.2 * alphaVis;
 
       // Always follow the country's smooth spline when endpoints project cleanly (zero curved/flat snap!).
       if (q0 && qc && q2 && screenSpan > 26) {
@@ -913,7 +1138,7 @@ class LabelLayer {
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         ctx.lineWidth = strokeW; ctx.lineJoin = 'round';
         ctx.strokeStyle = strokeStyle;
-        if (shadowBlur > 0) { ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = shadowBlur; }
+        if (shadowBlur > 0) { ctx.shadowColor = 'rgba(0,0,0,0.48)'; ctx.shadowBlur = shadowBlur; }
         ctx.strokeText(nameStr, qMid[0], qMid[1]);
         ctx.shadowBlur = 0;
         ctx.fillStyle = fillStyle;
@@ -936,8 +1161,8 @@ class LabelLayer {
         const box = [qMid[0] - tw * 0.45, qMid[1] - fs * 0.55, qMid[0] + tw * 0.45, qMid[1] + fs * 0.55];
         if (overlaps(box)) continue;
         placed.push(box);
-        const ink = mixRgb([230, 224, 210], [82, 68, 54], paper);
-        const halo = mixRgb([16, 14, 18], [244, 237, 220], paper);
+        const ink = mixRgb([230, 224, 210], [82, 68, 54], inkT);
+        const halo = mixRgb([16, 14, 18], [244, 237, 220], inkT);
         const fill = `rgba(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])},${(vis * 0.72).toFixed(2)})`;
         const stroke = `rgba(${Math.round(halo[0])},${Math.round(halo[1])},${Math.round(halo[2])},${(vis * 0.55).toFixed(2)})`;
         if (q0 && qc && q2 && Math.hypot(q2[0] - q0[0], q2[1] - q0[1]) > tw * 0.65) {
@@ -965,8 +1190,8 @@ class LabelLayer {
         const box = [qMid[0] - tw * 0.45, qMid[1] - fs * 0.55, qMid[0] + tw * 0.45, qMid[1] + fs * 0.55];
         if (overlaps(box)) continue;
         placed.push(box);
-        const ink = mixRgb([155, 212, 236], [52, 92, 114], paper);
-        const halo = mixRgb([10, 18, 26], [244, 237, 220], paper);
+        const ink = mixRgb([155, 212, 236], [52, 92, 114], inkT);
+        const halo = mixRgb([10, 18, 26], [244, 237, 220], inkT);
         const fill = `rgba(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])},${(vis * 0.80).toFixed(2)})`;
         const stroke = `rgba(${Math.round(halo[0])},${Math.round(halo[1])},${Math.round(halo[2])},${(vis * 0.62).toFixed(2)})`;
         if (q0 && qc && q2 && Math.hypot(q2[0] - q0[0], q2[1] - q0[1]) > tw * 0.6) {
@@ -980,44 +1205,30 @@ class LabelLayer {
       }
     }
 
-    // 5. Capital & major city names (smooth fade-in, placed cleanly around nation/geo labels).
+    // 5. Capital & major city names (Victoria 3 walnut-and-brass plaques in 3D relief, crisp ink in Paper Atlas).
     for (const m of capMarkers) {
-      const vis = smoothstep(6.5, 10.0, m.sx);
+      const vis = smoothstep(6.2, 9.6, m.sx);
       if (vis <= 0.04) continue;
-      const cfs = clamp(9.5 + (m.sx - 6.5) * 0.20, 10, 13.8);
-      ctx.font = `600 ${cfs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
-      if ('letterSpacing' in ctx) ctx.letterSpacing = '0.3px';
+      const cfs = clamp(9.4 + (m.sx - 6.2) * 0.18, 9.8, 13.4);
+      ctx.font = `600 ${cfs.toFixed(1)}px Cinzel, 'EB Garamond', Georgia, serif`;
+      if ('letterSpacing' in ctx) ctx.letterSpacing = '0.4px';
       const tw = ctx.measureText(m.p.name).width;
-      const box = [m.x + m.r + 2, m.y - cfs * 0.58, m.x + m.r + 6 + tw, m.y + cfs * 0.58];
+      const box = [m.x + m.r + 3, m.y - cfs * 0.68 - 2, m.x + m.r + 18 + tw, m.y + cfs * 0.68 + 2];
       if (overlaps(box)) continue;
       placed.push(box);
-      const ink = mixRgb([255, 245, 222], [38, 28, 20], paper);
-      const halo = mixRgb([12, 10, 16], [244, 236, 218], paper);
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = `rgba(${Math.round(halo[0])},${Math.round(halo[1])},${Math.round(halo[2])},${(vis * 0.80).toFixed(2)})`;
-      ctx.strokeText(m.p.name, m.x + m.r + 4, m.y);
-      ctx.fillStyle = `rgba(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])},${(vis * 0.94).toFixed(2)})`;
-      ctx.fillText(m.p.name, m.x + m.r + 4, m.y);
+      this.drawCityPlaque(ctx, m.x + m.r + 5, m.y, m.p.name, cfs, true, m.isPlayer, vis, paper);
     }
     for (const m of cityMarkers) {
-      const vis = smoothstep(7.5, 11.5, m.sx);
+      const vis = smoothstep(7.4, 11.2, m.sx);
       if (vis <= 0.04) continue;
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
-      const cfs = clamp(8.8 + (m.sx - 7.5) * 0.18, 9.2, 13);
+      const cfs = clamp(8.8 + (m.sx - 7.4) * 0.16, 9.2, 12.6);
       ctx.font = `600 ${cfs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
       const tw = ctx.measureText(m.p.name).width;
-      const box = [m.x + m.r + 2, m.y - cfs * 0.58, m.x + m.r + 6 + tw, m.y + cfs * 0.58];
+      const box = [m.x + m.r + 2, m.y - cfs * 0.65 - 2, m.x + m.r + 14 + tw, m.y + cfs * 0.65 + 2];
       if (overlaps(box)) continue;
       placed.push(box);
-      const ink = mixRgb([245, 238, 222], [46, 36, 28], paper);
-      const halo = mixRgb([10, 10, 16], [244, 236, 218], paper);
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 2.8;
-      ctx.strokeStyle = `rgba(${Math.round(halo[0])},${Math.round(halo[1])},${Math.round(halo[2])},${(vis * 0.76).toFixed(2)})`;
-      ctx.strokeText(m.p.name, m.x + m.r + 3, m.y);
-      ctx.fillStyle = `rgba(${Math.round(ink[0])},${Math.round(ink[1])},${Math.round(ink[2])},${(vis * 0.90).toFixed(2)})`;
-      ctx.fillText(m.p.name, m.x + m.r + 3, m.y);
+      this.drawCityPlaque(ctx, m.x + m.r + 4, m.y, m.p.name, cfs, false, false, vis, paper);
     }
 
     // 6. Zoom-revealed province names (smooth fade-in at regional/tactical zoom).
