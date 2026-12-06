@@ -137,7 +137,7 @@ const EVENTS = [
     text: (game, c, ctx) => { const m = charById(c, ctx.min); const post = m && postOf(c, m); return `Journalists have uncovered ${m ? `${m.name}, our ${post ? CABINET_POSTS[post].name : 'minister'},` : 'a minister'} siphoning state funds into foreign bank accounts. The story is spreading fast.`; },
     options: [
       // The minister goes: the post falls vacant and their faction resents it.
-      { label: 'Fire the minister', fx: { pc: -10, corruption: -6, approval: 2 },
+      { label: 'Fire the minister', fx: { corruption: -6, approval: 2 },
         run: (game, c, ctx) => { const m = charById(c, ctx.min); const post = m && postOf(c, m); if (post) c.cabinet[post] = null; if (m && m.faction && c.factions[m.faction] != null) c.factions[m.faction] = clamp(c.factions[m.faction] - 5, 0, 100); return post ? 'The post is now vacant.' : ''; } },
       // The minister stays and owes you; whether the story breaks depends on how free the press is.
       { label: 'Cover it up', fx: { corruption: 4 },
@@ -175,7 +175,7 @@ const EVENTS = [
       { label: 'Disperse them', fx: { intelligentsia: -10, unrest: -6, freedom: -3 }, ai: (game, c) => 0.3 + Math.max(0, c.ideo.auth) * 1.4,
         run: (game, c) => { const L = c.movements && c.movements.liberal; if (L) { L.support = clamp(L.support - 1, 0, 100); L.radicalism = clamp(L.radicalism + 12, 0, 100); } return 'The square is cleared. The liberal movement grows more radical.'; } },
       // A bill to loosen the press or assembly law goes to parliament, as any reform does (laws.js).
-      { label: 'Promise reforms', fx: { pc: -15, intelligentsia: 6, unrest: -4 }, cond: (game, c) => !c.reform && !!studentsDemand(c), ai: (game, c) => 0.3 + Math.max(0, -c.ideo.auth) + Math.max(0, -c.ideo.econ) * 0.3,
+      { label: 'Promise reforms', fx: { intelligentsia: 6, unrest: -4 }, cond: (game, c) => !c.reform && !!studentsDemand(c), ai: (game, c) => 0.3 + Math.max(0, -c.ideo.auth) + Math.max(0, -c.ideo.econ) * 0.3,
         run: (game, c) => { const d = studentsDemand(c); if (!d) return ''; const r = proposeLaw(game, c, d.cat, d.opt, true); return r.ok ? `A bill for "${LAW_CATS[d.cat].opts[d.opt].name}" goes before ${GOVS[c.gov].elections === 'free' ? 'parliament' : 'the government'}.` : ''; } },
     ],
   },
@@ -275,7 +275,8 @@ const EVENTS = [
     text: (game, c) => `${strongestOpposition(c).leader.name}, leader of the ${strongestOpposition(c).name}, is drawing record crowds and climbing in the polls. Their speeches are the talk of every café.`,
     options: [
       { label: 'Let democracy run its course', fx: { legitimacy: 3 }, run: (game, c) => { strongestOpposition(c).boost += 0.3; } },
-      { label: 'Run a smear campaign', fx: { pc: -15, freedom: -3 }, run: (game, c) => { strongestOpposition(c).boost += 0.08; } },
+      // Paid writers and planted stories cost money, and a free press may trace them back to us (as discrediting a leader can).
+      { label: 'Run a smear campaign', fx: { freedom: -3, money: -0.001 }, run: (game, c) => { strongestOpposition(c).boost += 0.08; if (game.rng.chance(clamp(c.freedom / 100, 0, 1) / 3)) { adjust(c, { legitimacy: -8 }); return 'The press traces the smear back to the government: legitimacy −8.'; } return 'The stories stick, for now.'; } },
       { label: 'Have them arrested', fx: { freedom: -12, intelligentsia: -20, legitimacy: -15, approval: -8 }, run: (game, c) => { const p = strongestOpposition(c); p.leader = makeOpposition(game, c, p); return 'A new leader takes over the party.'; } },
     ],
   },
@@ -314,7 +315,8 @@ const EVENTS = [
     text: (game, c, ctx) => `Counter-intelligence has arrested a ring of agents working for the ${formalName(game.countries[ctx.other])}.`,
     options: [
       { label: 'Expel their diplomats', fx: { approval: 2 }, run: (game, c, ctx) => { addRel(game, c.id, ctx.other, -25); return 'Relations −25.'; } },
-      { label: 'Turn them into double agents', fx: { pc: 10 } },
+      // No flat reward: their government never learns why its plans keep failing, unless it finds out.
+      { label: 'Turn them into double agents', fx: {}, run: (game, c, ctx) => { if (game.rng.chance(0.25)) { addRel(game, c.id, ctx.other, -15); return 'They discover the trick: relations −15.'; } return 'Their reports now say what we want them to say.'; } },
       { label: 'Quietly trade them back', fx: {}, run: (game, c, ctx) => { addRel(game, c.id, ctx.other, 10); return 'Relations +10.'; } },
     ],
   },
@@ -430,7 +432,7 @@ const EVENTS = [
     text: (game, c, ctx) => { const m = charById(c, ctx.min), p = m && postOf(c, m); return `Investigators have found that ${m ? m.name : 'a minister'}${p ? `, our ${CABINET_POSTS[p].name},` : ''} has been steering state contracts to friends. Only a handful of officials know, so far.`; },
     options: [
       { label: 'Dismiss them quietly', fx: { corruption: -4 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); const p = m && postOf(c, m); if (p) c.cabinet[p] = null; if (m && m.faction) c.factions[m.faction] = clamp(c.factions[m.faction] - 6, 0, 100); return 'The post is now vacant.'; } },
-      { label: 'Make them pay it back', fx: { pc: -10, money: 0.002 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) m.favor -= 10; } },
+      { label: 'Make them pay it back', fx: { money: 0.002 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) m.favor -= 10; } },
       { label: 'Protect them', fx: { corruption: 4 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) m.favor += 15; }, next: (game) => (game.rng.chance(0.45) ? { id: 'scandalBreaks', delay: game.rng.int(2, 6) } : null) },
     ],
   },
@@ -453,7 +455,7 @@ const EVENTS = [
     options: [
       { label: 'Make them Minister of Defense', fx: {}, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (!g) return ''; c.generals = c.generals.filter(x => x !== g); const old = c.cabinet.defense; if (old && old.faction) c.factions[old.faction] = clamp(c.factions[old.faction] - 4, 0, 100); g.loyalty = 70; g.since = game.month; installMinister(c, 'defense', g); c.generals.push(makeGeneral(game, c)); return `${g.name} joins the cabinet.`; } },
       { label: 'Raise military spending by 1.5% of GDP', fx: { military: 10 }, run: (game, c, ctx) => { c.policy.military = clamp(c.policy.military + 1.5, 0, 12); const g = charById(c, ctx.gen); if (g) g.favor += 25; } },
-      { label: 'Promise to consider it', fx: { pc: -5 }, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) g.favor += 10; }, next: { id: 'generalReturns', delay: 4 } },
+      { label: 'Promise to consider it', fx: {}, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) g.favor += 10; }, next: { id: 'generalReturns', delay: 4 } },
       {
         label: 'Retire them on the spot', fx: { military: -8 },
         run: (game, c, ctx) => {
@@ -496,7 +498,7 @@ const EVENTS = [
     },
     options: [
       { label: 'Accept the resignation', fx: { approval: -3 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); const p = m && postOf(c, m); if (p) c.cabinet[p] = null; } },
-      { label: 'Win them back with concessions', fx: { pc: -10 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) { m.favor += 25; m.loyalty += 15; m.frust = 0; if (typeof rememberDeed === 'function') rememberDeed(game, m, 'goalMet', c.leader, 12); if (m.faction) c.factions[m.faction] = clamp(c.factions[m.faction] + 4, 0, 100); } } },
+      { label: 'Win them back with concessions', fx: { money: -0.001 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) { m.favor += 25; m.loyalty += 15; m.frust = 0; if (typeof rememberDeed === 'function') rememberDeed(game, m, 'goalMet', c.leader, 12); if (m.faction) c.factions[m.faction] = clamp(c.factions[m.faction] + 4, 0, 100); } } },
     ],
   },
   {
@@ -536,7 +538,7 @@ const EVENTS = [
     text: (game, c, ctx) => { const d = charById(c, ctx.dis); return `Copies of a manifesto by ${d ? d.name : 'a prominent dissident'} are passing from hand to hand, demanding ${d && d.ideo.auth < 0 ? 'free elections and a free press' : 'an end to the regime\'s corruption'}. Students are reading it aloud in the squares.`; },
     options: [
       { label: 'Arrest the author', fx: { intelligentsia: -10, freedom: -6 }, run: (game, c, ctx) => { const d = charById(c, ctx.dis); if (!d) return ''; c.dissidents = c.dissidents.filter(x => x !== d); adjust(c, { unrest: d.popularity > 45 ? 10 : -5 }); return d.popularity > 45 ? 'Their followers riot.' : 'The movement loses its voice.'; } },
-      { label: 'Open a dialogue', fx: { freedom: 4, intelligentsia: 6, pc: -10 }, run: (game, c, ctx) => { const d = charById(c, ctx.dis); if (d) d.popularity *= 0.6; }, next: { id: 'dialogue', delay: 6 } },
+      { label: 'Open a dialogue', fx: { freedom: 4, intelligentsia: 6 }, run: (game, c, ctx) => { const d = charById(c, ctx.dis); if (d) d.popularity *= 0.6; }, next: { id: 'dialogue', delay: 6 } },
       { label: 'Ignore it', fx: {}, run: (game, c, ctx) => { const d = charById(c, ctx.dis); if (d) d.popularity += 10; } },
     ],
   },
@@ -546,7 +548,7 @@ const EVENTS = [
     text: (game, c, ctx) => { const d = charById(c, ctx.dis); return `${d ? d.name : 'The dissidents'} and the government's delegates have talked for months. They now propose a deal: legal opposition parties and elections within a year, in exchange for an end to the protests.`; },
     options: [
       { label: 'Accept: begin a democratic transition', fx: { approval: 8, intelligentsia: 15 }, run: (game, c) => { changeGovernment(game, c, c.gov === 'absMonarchy' ? 'constMonarchy' : 'democracy', 'reform', { keepLeader: true }); return `The ${formalName(c)} is proclaimed.`; } },
-      { label: 'Offer token reforms', fx: { freedom: 5, pc: -10 } },
+      { label: 'Offer token reforms', fx: { freedom: 5 } },
       { label: 'Break off the talks', fx: { unrest: 15, intelligentsia: -15 } },
     ],
   },
@@ -556,7 +558,7 @@ const EVENTS = [
     text: (game, c) => { const t = petitionTarget(c); return `Leaders of the ${FACTIONS[t.f].name.toLowerCase()} have delivered a petition with thousands of signatures. They demand a new law: ${LAW_CATS[t.cat].opts[t.opt].name.toLowerCase()} (${LAW_CATS[t.cat].opts[t.opt].desc.toLowerCase()}) and warn that their patience is wearing thin.`; },
     options: [
       { label: 'Put their bill before the government', fx: {}, run: (game, c) => { const t = petitionTarget(c); if (!t) return ''; proposeLaw(game, c, t.cat, t.opt, true); c.factions[t.f] = clamp(c.factions[t.f] + 8, 0, 100); return 'The bill is introduced at no cost in political capital. Follow it in the Politics tab.'; } },
-      { label: 'Promise to consider it', fx: { pc: -5 }, run: (game, c) => { const t = petitionTarget(c); if (t) c.factions[t.f] = clamp(c.factions[t.f] + 3, 0, 100); } },
+      { label: 'Promise to consider it', fx: {}, run: (game, c) => { const t = petitionTarget(c); if (t) c.factions[t.f] = clamp(c.factions[t.f] + 3, 0, 100); } },
       { label: 'Refuse', fx: {}, run: (game, c) => { const t = petitionTarget(c); if (t) { c.factions[t.f] = clamp(c.factions[t.f] - 10, 0, 100); c.unrest = clamp(c.unrest + 4, 0, 100); } } },
     ],
   },
@@ -598,7 +600,7 @@ const EVENTS = [
     options: [
       { label: 'Confirm the heir before the court', fx: { legitimacy: 6, military: -6, clergy: 4 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); if (c.heir) c.heir.loyalty = clamp(c.heir.loyalty + 15, 0, 100); } },
       { label: 'Name the general as successor', fx: { military: 12, legitimacy: -10, clergy: -8 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); const gen = (c.generals || []).slice().sort((a, b) => b.ambition - a.ambition)[0]; if (!gen) return ''; c.generals = c.generals.filter(x => x !== gen); gen.role = 'heir'; c.heir = gen; return `${gen.name} is proclaimed heir. The old dynasty's partisans seethe.`; } },
-      { label: 'Grant a constitution to secure the throne', fx: { intelligentsia: 12, legitimacy: 4, pc: -10 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); changeGovernment(game, c, 'constMonarchy', 'reform', { keepLeader: true }); return `The ${formalName(c)} is proclaimed: the crown is safe, its power shared.`; } },
+      { label: 'Grant a constitution to secure the throne', fx: { intelligentsia: 12, legitimacy: 4 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); changeGovernment(game, c, 'constMonarchy', 'reform', { keepLeader: true }); return `The ${formalName(c)} is proclaimed: the crown is safe, its power shared.`; } },
     ],
   },
   {
@@ -620,7 +622,7 @@ const EVENTS = [
     text: (game, c, ctx) => { const o = game.countries[ctx.other]; return `${o ? leaderLine(o) : 'A foreign leader'} of the ${o ? formalName(o) : 'neighboring state'} invites ${c.leader.name} to a summit at a lakeside villa. "Our nations have more in common than our newspapers admit."`; },
     options: [
       {
-        label: 'Attend and negotiate', fx: { pc: -5 },
+        label: 'Attend and negotiate', fx: { money: -0.0005 },
         run: (game, c, ctx) => {
           const o = game.countries[ctx.other];
           if (!o || !o.alive) return 'Their government has since fallen.';

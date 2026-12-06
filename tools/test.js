@@ -168,11 +168,17 @@ test('every war keeps a record of its battles and its dead, remembered after the
 
 test('unrest per province adds up to the nation and lies where its causes are', () => {
   const r = run(`(() => { const g = createGame('unrest', { size: 'small' }); setPlayer(g, 0);
+    // The provinces add up to the nation when they are computed (monthly, in tickCountry); wars and migration
+    // later in the month move people between them, so weigh each province by its people at that moment.
+    const tpu = tickProvinceUnrest;
+    tickProvinceUnrest = function (game, c, ...rest) { tpu(game, c, ...rest); c.__m = game.month; for (const p of game.world.provinces) if (p.owner === c.id) { p.__w = p.pop; p.__o = c.id; p.__m = game.month; } };
     for (let i = 0; i < 60; i++) { tick(g); g.pending.length = 0; }
+    tickProvinceUnrest = tpu;
     const out = [];
     for (const c of g.countries.filter(x => x.alive)) {
-      const ps = g.world.provinces.filter(p => p.owner === c.id), tot = ps.reduce((s, p) => s + p.pop, 0);
-      const mean = ps.reduce((s, p) => s + p.pop * (p.unrestRel == null ? 1 : p.unrestRel), 0) / tot;
+      // A peace can move provinces after the computation, so take the provinces the nation held at that moment.
+      const ps = g.world.provinces.filter(p => p.__o === c.id && p.__m === c.__m), tot = ps.reduce((s, p) => s + p.__w, 0);
+      const mean = ps.reduce((s, p) => s + p.__w * (p.unrestRel == null ? 1 : p.unrestRel), 0) / tot;
       out.push({ mean, ok: ps.every(p => p.unrestRel >= 0 && provinceUnrest(g, p) >= 0 && provinceUnrest(g, p) <= 100) });
     }
     const g2 = deserializeGame(serializeGame(g));
@@ -3864,6 +3870,15 @@ test('no action costs political capital: unification, the bank rescue, the const
   assert(r.amendCond === false && !r.amendPc, 'amending the constitution needs and costs no political capital: ' + JSON.stringify(r));
   assert(r.funded, 'an AI nation that hates a neighbour funds insurgents within a few hundred months: ' + JSON.stringify(r));
   assert(r.paid > 0 && r.waits > 0 && r.aiPc === 0, 'AI insurgency pays for the arms and waits per target: ' + JSON.stringify(r));
+});
+
+test('no event option gives or takes political capital', () => {
+  const r = run(`(() => {
+    const out = [];
+    for (const e of EVENTS) for (const o of (e.options || [])) if (o.fx && o.fx.pc) out.push(e.id + ': ' + o.label);
+    return out;
+  })()`);
+  assert(r.length === 0, 'event options still using political capital: ' + r.join('; '));
 });
 
 test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {
