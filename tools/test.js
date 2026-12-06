@@ -159,11 +159,17 @@ test('every war keeps a record of its battles and its dead, remembered after the
 
 test('unrest per province adds up to the nation and lies where its causes are', () => {
   const r = run(`(() => { const g = createGame('unrest', { size: 'small' }); setPlayer(g, 0);
+    // The provinces add up to the nation when they are computed (monthly, in tickCountry); wars and migration
+    // later in the month move people between them, so weigh each province by its people at that moment.
+    const tpu = tickProvinceUnrest;
+    tickProvinceUnrest = function (game, c, ...rest) { tpu(game, c, ...rest); c.__m = game.month; for (const p of game.world.provinces) if (p.owner === c.id) { p.__w = p.pop; p.__o = c.id; p.__m = game.month; } };
     for (let i = 0; i < 60; i++) { tick(g); g.pending.length = 0; }
+    tickProvinceUnrest = tpu;
     const out = [];
     for (const c of g.countries.filter(x => x.alive)) {
-      const ps = g.world.provinces.filter(p => p.owner === c.id), tot = ps.reduce((s, p) => s + p.pop, 0);
-      const mean = ps.reduce((s, p) => s + p.pop * (p.unrestRel == null ? 1 : p.unrestRel), 0) / tot;
+      // A peace can move provinces after the computation, so take the provinces the nation held at that moment.
+      const ps = g.world.provinces.filter(p => p.__o === c.id && p.__m === c.__m), tot = ps.reduce((s, p) => s + p.__w, 0);
+      const mean = ps.reduce((s, p) => s + p.__w * (p.unrestRel == null ? 1 : p.unrestRel), 0) / tot;
       out.push({ mean, ok: ps.every(p => p.unrestRel >= 0 && provinceUnrest(g, p) >= 0 && provinceUnrest(g, p) <= 100) });
     }
     const g2 = deserializeGame(serializeGame(g));
@@ -322,7 +328,8 @@ test('hung parliaments form coalitions that can collapse', () => {
 });
 
 test('number breakdowns add up and history is recorded', () => {
-  const r = run(`(() => { const g = createGame('why1', { size: 'small' }); setPlayer(g, 0); for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+  // A truce with everyone, so the nation whose history is checked lives through the 30 months.
+  const r = run(`(() => { const g = createGame('why1', { size: 'small' }); setPlayer(g, 0); for (const o of g.countries) if (o.id !== 0) g.truces[truceKey(0, o.id)] = 40; for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
     const c = g.countries[0], W = c._why;
     const pcOk = Math.abs(sumParts(pcParts(c)) - pcIncome(c)) < 1e-9;
     const parts = ['approval', 'stability', 'unrest'].map(k => W && W[k] && W[k].parts.length > 3 && isFinite(W[k].target));
