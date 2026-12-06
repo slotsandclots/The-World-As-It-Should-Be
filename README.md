@@ -98,7 +98,7 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 - **Subjects:** nations can be made protectorates, vassals, puppets or colonies through peace terms, protection offers or ultimatums. Subjects pay tribute and fight their overlord's wars, and vassals, puppets and colonies may spend no more than 3% of GDP on their army (a revanchist subject can tear that limit up, openly). The realm table shows each subject's strength against ours, and an alert warns when one wants out and could win. Their desire for independence grows with tribute, ideological distance and a weak overlord, and can end in a war of independence. Overlords can tighten or loosen control, invest, integrate peacefully, annex outright or set subjects free. AI overlords do the same by the same rules: aid for a restless subject, a looser leash when aid is not enough, a tighter grip on a docile one. None of this costs political capital: each act costs what it really costs (money for envoys, aid or administrators, infamy, a subject's resentment; annexing one makes the others fear they are next) and can be repeated on the same subject only after a wait, shown on the button.
 - **Releases:** conquered land can be returned to its people, or used to restore a fallen nation, independent or as a subject.
 - **Blocs:** military pacts (collective defense), free-trade zones and customs unions (a shared market that trades tariff-free before the world market, with a common external tariff for customs unions) and confederations. Members vote on applicants; leaders invite, expel and set the tariff. A founding partner or invitee decides for itself, by relations, shared politics, threats and what the bloc offers, and the Blocs tab shows the chance it will accept. AI nations found and join blocs the same way, and turn each other down too.
-- **Provinces:** click any province for its details. Your own can become special economic zones, autonomous regions or (if conquered) colonial administrations.
+- **Provinces:** click any province for its details. Your own can become special economic zones, autonomous regions or (if conquered) colonial administrations. None of these, the answers to separatists (autonomy, arrests, a referendum), federalizing, or founding and running a bloc costs political capital: each costs what it really costs (money, taxes and soldiers given up, the risk of losing a vote, a member's resentment) and waits before it can be repeated, as its button says.
 - **Separatism:** unintegrated conquests and federal states grow separatist movements, answered with autonomy, repression or a referendum. When a separatist region rises up, you can concede autonomy, let it depart peacefully, or fight a **war of secession** to keep the union. Large nations can federalize, and confederations can merge into one federation.
 - **Coalitions:** with no majority (101 of 200 seats), parties form coalitions. Partners hold ministries and make policy demands; ignore them and they walk out, bringing the government down. Minority governments are possible but fragile.
 
@@ -258,13 +258,13 @@ The game saves to your browser's local storage (Menu → Save game).
 npm test
 ```
 
-`npm test` runs the headless test suite (`tools/test.js`) with no dependencies. It checks:
+`npm test` runs the headless test suite (`tools/test.js`, 142 tests) with no dependencies. It checks:
 - every world model, and that generation is deterministic
 - 25-year simulations for NaNs, bounded prices and non-negative populations
 - save/load round-trips
 - every event option and peace terms
 - notable figures, the memory of defeat (myth, demagogue, enabling act) and a world war through its peace conference
-- invariants: goods conserved in trade, meters on their scales, a consistent map, over several simulated worlds (and that a corrupted world is caught)
+- invariants: goods conserved in trade, meters on their scales, finite accounts and consistent maps over simulated worlds (and that corrupted worlds are caught)
 - a full campaign playthrough
 
 ```bash
@@ -281,7 +281,7 @@ npm run test:browser
 
 The browser smoke test (`tools/browser-test.js`) plays in headless Chromium and fails on any page error. GitHub Actions runs both suites on every pull request and every push to main.
 
-For balancing, `node tools/simtest.js <seed> <years>` reports politics and war, and `node tools/econtest.js <seed> <years>` reports prices, living standards and jobs. `npm run invariants` plays several worlds for 25 years and checks the rules that must always hold (goods conserved, meters bounded, the map consistent). `npm run events-audit` plays every option of every event and reports which change something real in the simulation and which only move flat numbers (the events audit in ROADMAP.md).
+For balancing and long-run verification, `node tools/simtest.js <seed> <years>` reports politics and war, `node tools/econtest.js <seed> <years>` reports prices, living standards and jobs, and `node tools/prudence.js --seeds 6 --years 40` tests prudent peaceful play against baseline AI. `npm run invariants` plays 8 worlds for 25 years and checks the rules that must always hold (goods conserved, meters bounded, the map consistent). `npm run events-audit` plays every option of every event and reports which change something real in the simulation and which only move flat numbers (the events audit in ROADMAP.md). For multi-century stress runs (`1y`–`1,000y` with periodic invariant and memory checks), run `node tools/stress-test.js --seed stress-0 --years 250`.
 
 ## Roadmap
 

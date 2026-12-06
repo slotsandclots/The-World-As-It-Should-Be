@@ -42,14 +42,23 @@ function audit() {
 }
 
 function auditWorld(seed) {
-  const { run } = loadGame();
+  const { ctx, run } = loadGame();
+  ctx.structuredClone = structuredClone;
   return run(`(() => {
     const FLAT = new Set(['factions', 'approval', 'legitimacy', 'unrest', 'stability', 'freedom', 'corruption', 'pc', 'treasury', 'ideo', 'mods', 'relations']);
     const base = createGame(${JSON.stringify(seed)}, { size: 'small', countries: 12 });
     setPlayer(base, 0);
     for (let m = 0; m < 36; m++) { tick(base); base.pending.length = 0; }
     const saved = serializeGame(base);
-    const fresh = () => { const g = deserializeGame(saved); g.pending.length = 0; return g; };
+    const snap = deserializeGame(saved); snap.pending.length = 0;
+    const snapRng = snap.rng, snapRngState = snapRng.getState();
+    const fresh = () => {
+      snap.rng = null;
+      const g = structuredClone(snap);
+      snap.rng = snapRng;
+      g.rng = makeRng(0); g.rng.setState(snapRngState);
+      return g;
+    };
     // Plain JSON of a value, skipping caches (keys starting with "_") and functions.
     const plain = v => JSON.stringify(v, (k, x) => (k && k[0] === '_') || typeof x === 'function' ? undefined : x);
     const diffKeys = (a, b) => {

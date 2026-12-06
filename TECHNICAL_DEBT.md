@@ -1,20 +1,23 @@
 # Technical Debt Inventory
 
-## 1. Architectural & Ordering Debt
-- **Post-`nations` Treasury Mutation Desync:** `SYSTEMS` runs `nations` (`financeBudget`, which matches `debtTotal(c.debt)` to `Math.max(0, -c.treasury)`) before `subjects`, `civilwars`, `diplomacy`, and player/event handlers. Every caller that modifies `c.treasury` outside `tickCountry` (e.g., `backCivilWar`, PR #126 `payCost` in `tickDiplomacy`, event `fx.money`, bank bailouts) risks transient or test-visible divergence between `-c.treasury` and `debtTotal(c.debt)` unless routed through a single treasury/borrowing reconciliation helper (`syncDebt` / `spendTreasury`).
-- **Missing Type Checking / JSDoc Contracts:** Zero-build JS without TypeScript or JSDoc type checks allows property typos (`econ.unemp` vs `econ.unemployment` in `js/workspace.js`) and object-vs-ID mismatches (`coalition.partners` objects treated as strings in `js/screencharts.js`) to ship silently.
+> Updated for `main` @ `28fface` after merging PRs `#125`, `#126`, `#128`, `#129`, `#130`, `#131`, and `#132`.
 
-## 2. Numerical Stability & Defensive Guards
-- **Unbounded `clamp(v, a, b)` and Negative Wealth/Demand:** `clamp(v, a, b)` in [js/rng.js](file:///home/antigravity/slotsandclots/The-World-As-It-Should-Be/js/rng.js#L54) has no guard for `NaN` or `a > b`, allowing negative income caps in [js/economy.js](file:///home/antigravity/slotsandclots/The-World-As-It-Should-Be/js/economy.js#L573) to create negative pop wealth -> negative demand -> fractional `Math.pow(neg, 0.7)` -> `NaN`.
-- **Silent `NaN` Masking in Derived Aggregates:** `c.gdpPerCap` returns `0` when `pop` is `NaN`, delaying detection until `stability` or `average` aggregates become `NaN`.
-- **No End-of-Tick Finiteness Sentinel in `invariants-checks.js`:** Current invariant checks validate conservation and bounded meters after multi-year runs, but need explicit checks on `pop.wealth[*] >= 0`, `E.D[*] >= 0`, `Number.isFinite(E.prices[*])`, and `Number.isFinite(c.stability)` every month so `NaN` is caught at its exact origin tick.
+## 1. Closed Debt Since Baseline (`7b4aec7`)
+- **Negative Wealth Clamping & Demand `NaN` Cascade (`BUG-001`, `BUG-003`):** Resolved in PR `#129` (`a0c09b5`); `invariants-checks.js` enforces finite/non-negative pop wealth and demand bounds.
+- **Invariants Trade/Reserve Leaks (`BUG-016`):** Resolved in PR `#129` (`absorbTradeAccounts`, split/reborn initialization); `invariants.js` now passes `8 of 8` worlds × 25y cleanly.
+- **PR `#125` / `#126` Merge & Debt-Holder Desync (`BUG-002`):** Resolved via `reconcileDebtHolders` + monthly `debtSync` after `diplomacy` in `SYSTEMS`.
+- **Event Guard & Leader Flag Defects (`BUG-007`, `BUG-008`):** Fixed in PR `#130` (`929d0e3`) with deterministic regression tests.
+- **UI/Accessibility Propagation (`VIS-01`..`VIS-10`):** Colorblind legend, reduced-motion renderers, `Trade` SVG icon, hemicycle IDs, `unemployment` watch field, and responsive layouts fixed in PR `#131` (`2af13b5`).
+- **Single-Core Feedback Loop & Multi-Century Numerics (`BUG-017`..`BUG-019`):** Optimized `SIM_FILES` hot paths (`-28%` `balance-report.js` runtime), converted `test.js` & `events-audit.js` fixtures to `structuredClone` (`test.js` down from `590s+` timeout to `8m 29s` locally / `4m 31s` in CI), added `tools/stress-test.js`, and fixed IEEE-754 negative `fe`, negative corporate `taxGross`, and perpetual non-interest `arrears` defaults in PR `#132` (`28fface`).
 
-## 3. UI & Action Table Fragmentation
-- **Two Open Overlapping PRs (`#125`, `#126`):** `main` (`7b4aec7`) still uses 13 separate ad-hoc action tables before `#125` (`feat/one-action-system`) and `#126` (`feat/retire-pc-step1-diplo`, stacked on `#125`) land. Stale `c.pc` references remain in event/UI help copy until Steps 1–5 complete.
-- **Settings Propagation Gaps:** `Settings.isColorblind()` does not update CSS legend ramps in `js/ui.js`; `Settings.isReducedMotion()` is ignored by 2D canvas and war-overlay renderers (`js/render.js`, `js/warvisuals.js`).
-- **Inline Style & Tooltip Coupling:** Large template-literal strings inside `js/ui-views.js` and `js/ui-dialogs.js` mix layout markup with business-derived numbers; Constitution matrix cards truncate multi-word law labels without clean compact formatting.
+## 2. Remaining Architectural & Structural Debt
+- **Direct `c.treasury` Writes Outside `financeBudget`:** While `debtSync` cleanly reconciles post-`nations` spending at month end, callers outside `tickCountry` (e.g., `backCivilWar`, event effects, emergency bailouts) still mutate `c.treasury` directly instead of routing through a single mandatory `spendTreasury(c, amt)` wrapper.
+- **Absence of Static Type Checking:** Vanilla browser globals without TypeScript or checked JSDoc interfaces mean property renames or shape drift (`econ.unemployment`, `coalition.partners` `{ id }`) are caught only by runtime coverage in `tools/test.js` and Playwright smoke checks.
+- **Political Capital Retirement Scope:** PR `#125` (`Step 0` shared action system) and PR `#126` (`Step 1` diplomacy/war actions) are merged, leaving Steps 2–5 of `ROADMAP.md` (domestic politics, parties, and removal of the `c.pc` meter) still ahead.
+- **Enumerate-Safe Caching Convention:** Because `tools/fingerprint.js` hashes all enumerable keys (including `_`-prefixed fields), future performance caches on world/country objects must continue using module `WeakMap`s or non-enumerable symbols rather than plain `_cache` properties.
 
-## 4. Test Suite & Stress-Test Gaps
-- **Simulation Test Runtime:** `tools/test.js` runs 132 tests sequentially in ~7.5+ minutes in a single VM context, creating feedback latency.
-- **Long-Horizon Stability Unverified:** Existing automated checks run at most 12–50 years (`tools/invariants.js`: 12y, `tools/prudence.js`: 40y, `tools/simtest.js`: 50y). No 100y / 250y / 500y / 1,000y stability, memory, or tick-latency stress benchmark currently exists.
-- **Prudent-Nation Bankruptcy Spike:** Even setting aside the `NaN` in `prudence-3`, Issue `#127` reports prudent nations averaging `29.50` bankruptcy waves vs `9.00` as usual — requiring investigation into why `banking: 'regulated'` + `monetary: 'centralBank'` + `monetize: false` triggers excessive corporate insolvencies under stress.
+## 3. Multi-Century Balance & Long-Horizon Research Items
+- **Unbounded Compound Growth Over 500y–1,000y:** Under fixed 1950 demographic/industrial assumptions, year-`1,000` runs in `stress-500` reach `89.95B` total population (`+132,923%`) and `7.22e25B` nominal GDP (`alive=2` survivors). Adding long-horizon ecological/arable ceilings and dynamic currency redenomination would make >250-year runs physically grounded.
+- **Pure-Arrears Sovereign Ratios:** Excluding `D.arrears` from bonded forced-default (`>150%` of GDP) eliminated perpetual monthly default cascades (`BUG-019`), though a distressed nation running unfinanced `arrears` can temporarily spike above `1,000%` of GDP (observed at `y=250` in `stress-500`, clearing by `y=500`) without triggering forced resolution.
+- **Tight-Credit Bankruptcy Waves & `calmFalling`:** On current `main` (`28fface`), `balance-report.js` measures `calmFalling = 0.237` (target `< 0.20`), and `prudence.js` measures `18.17` bankruptcy waves for prudent nations (`vs 13.17` as usual, improved from `29.50` pre-`#129`).
+- **Minor UI Polish:** Native closed `<select>` width for `DIFFICULTY` on the title setup panel trims `"Normal: The world pushes back against c..."` near the right edge (`01_setup_modal.png`); `js/ui-views.js` and `js/ui-dialogs.js` retain large HTML template strings.

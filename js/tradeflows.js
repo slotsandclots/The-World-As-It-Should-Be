@@ -22,45 +22,76 @@ const FLOW_SMOOTH = 1 / 12;
 function tickTradeFlows(game) {
   const W = game.worldMarket;
   if (!W || !W.prices) return;
-  const alive = game.countries.filter(c => c.alive && c.econ && c.econ.exports);
-  const blocs = (game.blocs || []).filter(b => BLOC_TYPES[b.type].economic);
+  const alive = [];
+  for (let i = 0; i < game.countries.length; i++) {
+    const c = game.countries[i];
+    if (c.alive && c.econ && c.econ.exports) alive.push(c);
+  }
+  const blocs = [];
+  const allBlocs = game.blocs || [];
+  for (let i = 0; i < allBlocs.length; i++) {
+    const b = allBlocs[i];
+    if (BLOC_TYPES[b.type].economic) blocs.push(b);
+  }
   const cur = {};
   const add = (a, b, gi, q, v) => {
     if (a === b || !(q > 0)) return;
     const k = a + ':' + b + ':' + gi;
-    const e = cur[k] || (cur[k] = [0, 0]);
-    e[0] += q; e[1] += v;
+    const e = cur[k];
+    if (e) { e[0] += q; e[1] += v; } else cur[k] = [q, v];
   };
-  GOOD_KEYS.forEach((g, gi) => {
+  const na = alive.length;
+  const wex = new Array(na), expIdx = new Array(na);
+  for (let gi = 0; gi < GOOD_KEYS.length; gi++) {
+    const g = GOOD_KEYS[gi];
     const wp = W.prices[g] || GOODS[g].base;
+    const wpScale = wp / 1e6;
     // Bloc partners first: blocs trade internally before the world market.
-    for (const b of blocs) {
-      const ms = b.members.map(id => game.countries[id]).filter(c => c.alive && c.econ && c.econ.blocEx);
+    for (let bi = 0; bi < blocs.length; bi++) {
+      const members = blocs[bi].members;
+      const ms = [];
       let X = 0;
-      for (const c of ms) X += c.econ.blocEx[g] || 0;
+      for (let mi = 0; mi < members.length; mi++) {
+        const c = game.countries[members[mi]];
+        if (c && c.alive && c.econ && c.econ.blocEx) { ms.push(c); X += c.econ.blocEx[g] || 0; }
+      }
       if (X <= 0) continue;
-      for (const cj of ms) {
-        const im = cj.econ.blocIm[g] || 0;
+      for (let j = 0; j < ms.length; j++) {
+        const cj = ms[j], im = cj.econ.blocIm[g] || 0;
         if (im <= 0) continue;
-        for (const ci of ms) { const ex = ci.econ.blocEx[g] || 0; if (ex > 0) { const q = im * ex / X; add(ci.id, cj.id, gi, q, q * wp / 1e6); } }
+        const imScale = im / X;
+        for (let i = 0; i < ms.length; i++) {
+          const ci = ms[i], ex = ci.econ.blocEx[g] || 0;
+          if (ex > 0) { const q = imScale * ex; add(ci.id, cj.id, gi, q, q * wpScale); }
+        }
       }
     }
     // The world market: what is left of each nation's trade.
-    let X = 0;
-    const wex = alive.map(c => { const x = Math.max(0, (c.econ.exports[g] || 0) - ((c.econ.blocEx && c.econ.blocEx[g]) || 0)); X += x; return x; });
-    if (X <= 0) return;
-    alive.forEach((cj, j) => {
-      const im = (cj.econ.imports[g] || 0) - ((cj.econ.blocIm && cj.econ.blocIm[g]) || 0);
-      if (im <= 0) return;
-      alive.forEach((ci, i) => { if (wex[i] > 0) { const q = im * wex[i] / X; add(ci.id, cj.id, gi, q, q * wp / 1e6); } });
-    });
-  });
+    let X = 0, expLen = 0;
+    for (let i = 0; i < na; i++) {
+      const E = alive[i].econ;
+      const x = Math.max(0, (E.exports[g] || 0) - ((E.blocEx && E.blocEx[g]) || 0));
+      wex[i] = x;
+      if (x > 0) { X += x; expIdx[expLen++] = i; }
+    }
+    if (X <= 0) continue;
+    for (let j = 0; j < na; j++) {
+      const cj = alive[j], E = cj.econ;
+      const im = (E.imports[g] || 0) - ((E.blocIm && E.blocIm[g]) || 0);
+      if (im <= 0) continue;
+      const imOverX = im / X;
+      for (let ei = 0; ei < expLen; ei++) {
+        const i = expIdx[ei], q = imOverX * wex[i];
+        add(alive[i].id, cj.id, gi, q, q * wpScale);
+      }
+    }
+  }
   game._flows = { m: game.month, map: cur };
   // A smoothed 12-month view, so the interface shows trade patterns rather than monthly noise.
   const avg = game._flowAvg;
   if (!avg) { const a = {}; for (const k in cur) a[k] = cur[k].slice(); game._flowAvg = a; return; }
-  const fs = smooth(FLOW_SMOOTH);
-  for (const k in avg) { avg[k][0] *= 1 - fs; avg[k][1] *= 1 - fs; }
+  const fs = smooth(FLOW_SMOOTH), keep = 1 - fs;
+  for (const k in avg) { avg[k][0] *= keep; avg[k][1] *= keep; }
   for (const k in cur) { const e = avg[k] || (avg[k] = [0, 0]); e[0] += cur[k][0] * fs; e[1] += cur[k][1] * fs; }
   for (const k in avg) if (avg[k][1] < 1e-7 && avg[k][0] < 1e-3) delete avg[k];
 }
