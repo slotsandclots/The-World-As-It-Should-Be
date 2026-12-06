@@ -22,7 +22,7 @@ run(`
     const bad = [];
     for (const c of g.countries) {
       if (!c.alive) continue;
-      for (const k of ['stability', 'approval', 'unrest', 'freedom', 'corruption', 'legitimacy', 'gdp', 'treasury', 'army', 'pc'])
+      for (const k of ['stability', 'approval', 'unrest', 'freedom', 'corruption', 'legitimacy', 'gdp', 'treasury', 'army'])
         if (!Number.isFinite(c[k])) bad.push(c.name + '.' + k + '=' + c[k]);
       for (const g2 of GOOD_KEYS) if (!Number.isFinite(c.econ.prices[g2]) || c.econ.prices[g2] <= 0) bad.push(c.name + ' price ' + g2);
     }
@@ -153,6 +153,7 @@ test('every war keeps a record of its battles and its dead, remembered after the
     if (g.wars.includes(w)) endWar(g, w, 'peace');
     const past = (g.pastWars || []).find(x => x.id === w.id);
     out.past = !!past && past.lost.A + past.lost.B === Math.round(L.A) + Math.round(L.B);
+    out.perNation = !!past && past.dead && Object.keys(w.dead).every(id => past.dead[id] === Math.round(w.dead[id]));
     out.news = g.log.slice(-40).some(l => /soldiers fell in [0-9]+ battles/.test(l.text || l.t || l.msg || JSON.stringify(l)));
     const g2 = deserializeGame(serializeGame(g));
     out.saved = (g2.pastWars || []).some(x => x.id === w.id);
@@ -164,15 +165,22 @@ test('every war keeps a record of its battles and its dead, remembered after the
   assert(r.past, 'the ended war is not remembered');
   assert(r.news || r.lost < 50, 'the end of the war does not count its dead in the news: ' + r.lost);
   assert(r.saved, 'the record of past wars is not saved');
+  assert(r.perNation, 'each nation\'s dead are remembered after the peace');
 });
 
 test('unrest per province adds up to the nation and lies where its causes are', () => {
   const r = run(`(() => { const g = createGame('unrest', { size: 'small' }); setPlayer(g, 0);
+    // The provinces add up to the nation when they are computed (monthly, in tickCountry); wars and migration
+    // later in the month move people between them, so weigh each province by its people at that moment.
+    const tpu = tickProvinceUnrest;
+    tickProvinceUnrest = function (game, c, ...rest) { tpu(game, c, ...rest); c.__m = game.month; for (const p of game.world.provinces) if (p.owner === c.id) { p.__w = p.pop; p.__o = c.id; p.__m = game.month; } };
     for (let i = 0; i < 60; i++) { tick(g); g.pending.length = 0; }
+    tickProvinceUnrest = tpu;
     const out = [];
     for (const c of g.countries.filter(x => x.alive)) {
-      const ps = g.world.provinces.filter(p => p.owner === c.id), tot = ps.reduce((s, p) => s + p.pop, 0);
-      const mean = ps.reduce((s, p) => s + p.pop * (p.unrestRel == null ? 1 : p.unrestRel), 0) / tot;
+      // A peace can move provinces after the computation, so take the provinces the nation held at that moment.
+      const ps = g.world.provinces.filter(p => p.__o === c.id && p.__m === c.__m), tot = ps.reduce((s, p) => s + p.__w, 0);
+      const mean = ps.reduce((s, p) => s + p.__w * (p.unrestRel == null ? 1 : p.unrestRel), 0) / tot;
       out.push({ mean, ok: ps.every(p => p.unrestRel >= 0 && provinceUnrest(g, p) >= 0 && provinceUnrest(g, p) <= 100) });
     }
     const g2 = deserializeGame(serializeGame(g));
@@ -331,9 +339,10 @@ test('hung parliaments form coalitions that can collapse', () => {
 });
 
 test('number breakdowns add up and history is recorded', () => {
-  const r = run(`(() => { const g = createGame('why1', { size: 'small' }); setPlayer(g, 0); for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+  // A truce with everyone, so the nation whose history is checked lives through the 30 months.
+  const r = run(`(() => { const g = createGame('why1', { size: 'small' }); setPlayer(g, 0); for (const o of g.countries) if (o.id !== 0) g.truces[truceKey(0, o.id)] = 40; for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
     const c = g.countries[0], W = c._why;
-    const pcOk = Math.abs(sumParts(pcParts(c)) - pcIncome(c)) < 1e-9;
+    const pcOk = c.pc === undefined && typeof pcIncome === 'undefined'; // political capital is retired
     const parts = ['approval', 'stability', 'unrest'].map(k => W && W[k] && W[k].parts.length > 3 && isFinite(W[k].target));
     const H = c.hist, other = g.countries[1].hist;
     const s = serializeGame(g);
@@ -1375,16 +1384,29 @@ test('the year\'s edition covers the twelve months just ended, puts the year\'s 
     const past = { from: E.from, to: E.to, stab: (E.numbers.find(n => n[0] === 'Stability') || [])[1], want: H.stability[L - 1 - 12] - H.stability[L - 1 - 24] };
     const all = [Y.lead].concat(Y.stories);
     return { from: Y.from, to: Y.to, lead: Y.lead && Y.lead.head, has: all.some(s => /^Revolution in/.test(s.head)), leads: all.every(s => s.score <= Y.lead.score), inRange: all.every(s => s.m >= 24 && s.m <= 35), n: all.length,
-      older: all.some(s => /older revolution/.test(s.head)), numbers: Y.numbers.map(x => x[0]), world: Y.world.length, max: PAPER.YEAR_STORIES,
+      older: all.some(s => /older revolution/.test(s.head)), numbers: Y.numbers.map(x => x[0]), world: Y.world.map(x => x[0]), max: PAPER.YEAR_STORIES,
       same: JSON.stringify(Y) === JSON.stringify(Z), untouched: serializeGame(g) === before, past };
   })()`);
   assert(r.from === 24 && r.to === 35, 'the edition of January covers the twelve months before it: ' + r.from + '..' + r.to);
   assert(r.has && r.leads, 'the year\'s revolution makes the page, and the biggest story leads: ' + r.lead);
   assert(r.inRange && !r.older, 'only the year just ended is in the edition');
   assert(r.n > 1 && r.n <= r.max, 'a full page of stories: ' + r.n);
-  assert(r.numbers.includes('Output per person') && r.numbers.includes('Stability') && r.world === 4, 'our year and the world\'s year in numbers: ' + r.numbers);
+  assert(r.numbers.includes('Output per person') && r.numbers.includes('Stability') && r.world.length >= 5 && r.world.includes('Soldiers killed in war'), 'our year and the world\'s year in numbers: ' + r.numbers + ' / ' + r.world);
   assert(r.same && r.untouched, 'the same edition every time, and the game unchanged');
   assert(r.past.from === 12 && r.past.to === 23 && r.past.stab === r.past.want, 'an earlier year\'s edition uses that year\'s numbers: ' + JSON.stringify(r.past));
+});
+
+test('the year in review counts the war dead from the wars\' monthly tolls', () => {
+  const r = run(`(() => {
+    const g = createGame('paper-dead', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    // A past war fought by us (side a) and a running war elsewhere; the tolls are running totals by side.
+    g.pastWars = [{ id: 901, name: 'Test War', start: 0, end: 20, reason: 'peace', a: [0], b: [1], lost: { A: 300, B: 500 }, toll: [[5, 100, 100], [11, 150, 200], [15, 300, 500]] }];
+    g.wars = [{ id: 902, name: 'Other War', a: [2], b: [3], start: 10, toll: [[10, 0, 0], [13, 40, 60]] }];
+    const all = warDeadBetween(g, 12, 23), ours = warDeadBetween(g, 12, 23, 0), theirs = warDeadBetween(g, 12, 23, 1), none = warDeadBetween(g, 12, 23, 5);
+    return { all, ours, theirs, none };
+  })()`);
+  // In months 12..23: Test War side a 300-150, side b 500-200; Other War 40 + 60.
+  assert(r.all === 150 + 300 + 100 && r.ours === 150 && r.theirs === 300 && r.none === 0, 'war dead in the year: ' + JSON.stringify(r));
 });
 
 test('exposure to crises reads the real numbers, rises with them, and changes nothing', () => {
@@ -1590,7 +1612,7 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       const owners = ownersWealth(h, d), t0 = d.treasury, m0 = E.bankCrisis, pc0 = d.pc;
       const res = rescueBanks(h, d, key);
       const again = rescueBanks(h, d, 'bailout');
-      return { ok: res.ok, again: again.ok, owners: ownersWealth(h, d) / owners, spent: t0 - d.treasury, months: E.bankCrisis, m0, pc: pc0 - d.pc, law: d.laws.banking, open: rescueOpen(d) };
+      return { ok: res.ok, again: again.ok, owners: ownersWealth(h, d) / owners, spent: t0 - d.treasury, months: E.bankCrisis, m0, pc: (pc0 || 0) - (d.pc || 0), law: d.laws.banking, open: rescueOpen(d) };
     };
     const out = { offered, opts, bail: play('bailout'), nat: play('nationalize'), fail: play('fail') };
     // AI governments of different politics weigh the same options differently.
@@ -1613,7 +1635,7 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
   assert(r.offered, 'the player should be asked how to answer the crisis');
   assert(r.opts.length === 3 && r.opts.find(o => o.key === 'fail').cost === 0, 'three options, letting the banks fail costs nothing: ' + JSON.stringify(r.opts));
   assert(r.bail.ok && !r.bail.again && !r.bail.open, 'one choice per crisis: ' + JSON.stringify(r.bail));
-  assert(r.bail.spent > 0 && r.bail.months < r.bail.m0 && r.bail.pc === 10 && r.bail.law === 'regulated' && Math.abs(r.bail.owners - 1) < 1e-9, 'a bailout pays, shortens the freeze, keeps the owners whole: ' + JSON.stringify(r.bail));
+  assert(r.bail.spent > 0 && r.bail.months < r.bail.m0 && r.bail.pc === 0 && r.bail.law === 'regulated' && Math.abs(r.bail.owners - 1) < 1e-9, 'a bailout pays, shortens the freeze, keeps the owners whole: ' + JSON.stringify(r.bail));
   assert(r.nat.ok && r.nat.law === 'state' && r.nat.owners < 0.9 && r.nat.months < r.nat.m0 && r.nat.months > r.bail.months, 'nationalizing switches the law and costs the owners their stake: ' + JSON.stringify(r.nat));
   assert(r.fail.ok && r.fail.spent === 0 && r.fail.months === r.fail.m0 && r.fail.pc === 0 && r.fail.owners < 0.9, 'letting the banks fail costs nothing and keeps the full freeze: ' + JSON.stringify(r.fail));
   assert(r.left !== r.right, 'the left and the right should answer the same crisis differently: ' + r.left + ' / ' + r.right);
@@ -3607,7 +3629,7 @@ test('who gains, who loses from a tariff: dearer imports for each class against 
     const g = createGame('tw', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
     const before = serializeGame(g);
-    let n = 0, bad = 0, sym = 0, seen = 0;
+    let n = 0, bad = 0, sym = 0, seen = 0, splitBad = 0, wagesSeen = 0, netSeen = 0;
     for (const c of g.countries) {
       if (!c.alive || effectiveTariff(g, c) !== c.policy.tariff) continue;
       const from = Object.assign({}, c.policy), up = Object.assign({}, from, { tariff: from.tariff + 0.1 }), down = Object.assign({}, from, { tariff: Math.max(0, from.tariff - 0.1) });
@@ -3617,13 +3639,18 @@ test('who gains, who loses from a tariff: dearer imports for each class against 
       if (U.consumers.some(x => !(x.share < 0)) || U.shelter < 0) bad++;
       if (U.consumers.length) seen++;
       if (D && from.tariff >= 0.1 && Math.abs(D.shelter + U.shelter) > 1e-9 * Math.max(1, Math.abs(U.shelter))) sym++;
+      // The shelter reaches wages and owners: never more than the shelter itself, and wage earners get a part.
+      if (U.split > U.shelter * (1 + 1e-9) + 1e-12 || U.split < 0) splitBad++;
+      if (U.producers.some(x => (x.key === 'workers' || x.key === 'laborers') && x.share > 0)) wagesSeen++;
+      if (U.net.length) netSeen++;
     }
     const none = tariffWinners(g, g.countries[0], g.countries[0].policy, g.countries[0].policy);
-    return { n, bad, sym, seen, none, same: serializeGame(g) === before };
+    return { n, bad, sym, seen, none, splitBad, wagesSeen, netSeen, same: serializeGame(g) === before };
   })()`);
   assert(r.n > 0 && r.bad === 0, 'a higher tariff costs every class and shelters home producers: ' + r.bad + ' of ' + r.n);
   assert(r.seen > 0, 'some nation should show the cost by class');
   assert(r.sym === 0, 'a cut mirrors a rise');
+  assert(r.splitBad === 0 && r.wagesSeen > 0 && r.netSeen > 0, 'the shelter is split between wages and owners, no more than it is, with a net by class: ' + JSON.stringify([r.splitBad, r.wagesSeen, r.netSeen, r.n]));
   assert(r.none === null && r.same, 'no change shows nothing, and reading changes nothing');
 });
 
@@ -3706,6 +3733,272 @@ test('economic pain carries into what the interest groups demand of the money', 
   assert(r.hotDem && r.hotDem.cat === 'monetary', 'the middle classes should demand a monetary reform: ' + JSON.stringify(r.hotDem));
   assert(r.goldCold > r.goldCalm + 3, 'deflation under gold should turn indebted owners against it: ' + r.goldCalm + ' -> ' + r.goldCold);
   assert(r.same === 0, 'no preference for the law already in force');
+});
+
+test('empire actions cost no political capital: real costs and a wait per subject', () => {
+  const r = run(`(() => {
+    const g = createGame('empire-nopc', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    const others = g.countries.filter(x => x.alive && x.id !== 0 && x.overlord == null).slice(0, 3);
+    for (const x of others) { for (const s of g.countries) if (s.overlord === x.id) s.overlord = null; makeSubject(g, 0, x.id, 'vassal', 'diplomacy'); x.liberty = 30; }
+    const [t, u, v] = others;
+    const anyPc = EMPIRE_ACTIONS.filter(a => a.pc).map(a => a.id);
+    c.pc = 0; c.treasury = c.gdp;
+    const rel0 = relation(g, 0, t.id), lib0 = t.liberty;
+    const t1 = performEmpire(g, 'tighten', t.id);
+    const tightened = t.subjectType === 'puppet' && t.liberty === lib0 + 15 && relation(g, 0, t.id) < rel0;
+    const t2 = performEmpire(g, 'tighten', t.id);
+    const t3 = performEmpire(g, 'tighten', u.id);
+    const tr0 = c.treasury, ttr0 = t.treasury;
+    const i1 = performEmpire(g, 'investSubject', t.id);
+    const paid = tr0 - c.treasury, got = t.treasury - ttr0;
+    const i2 = performEmpire(g, 'investSubject', t.id);
+    const vLib = v.liberty;
+    const a1 = performEmpire(g, 'annexSubject', u.id);
+    const fear = v.liberty === Math.min(100, vLib + 10);
+    const a2 = performEmpire(g, 'annexSubject', v.id);
+    const saved = deserializeGame(serializeGame(g));
+    const savedWait = (empireActionList(saved, saved.countries[0], saved.countries[t.id]).find(x => x.id === 'tighten') || {}).wait;
+    return { anyPc, pc: c.pc, t1: t1.ok, tightened, t2: t2.ok, t2msg: t2.msg, t3: t3.ok, i1: i1.ok, paid, got, i2: i2.ok, a1: a1.ok, uGone: u.alive === false || u.overlord == null, fear, a2: a2.ok, a2msg: a2.msg, savedWait };
+  })()`);
+  assert(r.anyPc.length === 0, 'no empire action costs political capital: ' + r.anyPc.join(', '));
+  assert(r.t1 && r.tightened, 'tightening works with no capital, raises independence desire and sours relations: ' + JSON.stringify(r));
+  assert(!r.t2 && /Available in/.test(r.t2msg), 'tightening the same subject again must wait: ' + r.t2msg);
+  assert(r.t3, 'the wait is per subject: another subject can be tightened');
+  assert(r.i1 && r.paid > 0 && Math.abs(r.paid - r.got) < 1e-9 && !r.i2, 'investing costs real money, reaches the subject, and waits: ' + JSON.stringify(r));
+  assert(r.a1 && r.uGone && r.fear, 'annexing a subject makes the others fear they are next: ' + JSON.stringify(r));
+  assert(!r.a2 && /Available in/.test(r.a2msg), 'annexing outright waits for every subject, not per subject: ' + r.a2msg);
+  assert(r.savedWait > 0, 'empire cooldowns survive save and load');
+  assert(r.pc === 0, 'no political capital was spent');
+});
+
+test('AI overlords run their subjects by the player\'s rules: aid for the restless, a tighter grip on the docile, integration paid for', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-subjects', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const O = g.countries[1];
+    const subs = g.countries.filter(x => x.alive && x.id > 1 && x.overlord == null).slice(0, 2);
+    for (const x of subs) { for (const s of g.countries) if (s.overlord === x.id) s.overlord = null; makeSubject(g, 1, x.id, 'vassal', 'diplomacy'); }
+    const [A, B] = subs;
+    O.treasury = O.gdp;
+    // A restless subject: the overlord pays for aid, and the same subject waits a year for more.
+    A.liberty = 68;
+    const t0 = O.treasury, a0 = A.treasury;
+    const c1 = aiSubjectChoice(g, O, A);
+    const r1 = performAction(g, O, EMPIRE_ACTIONS, c1, A, { scope: 'empire' });
+    const aid = { choice: c1, ok: r1.ok, paid: t0 - O.treasury, got: A.treasury - a0 };
+    A.liberty = 78;
+    const c2 = aiSubjectChoice(g, O, A);
+    // A docile, weak subject under an aggressive overlord gets squeezed (when the dice allow).
+    O.gov = 'fascist'; B.liberty = 10; B.army = 1; B.econ && (B.econ.gdpRealM = B.econ.gdpRealM);
+    g.rng.chance = () => true;
+    const c3 = strength(B) < strength(O) * 0.3 ? aiSubjectChoice(g, O, B) : 'tighten';
+    // Integration costs the AI what it costs the player.
+    B.subjectSince = g.month - 200; B.liberty = 20; O.treasury = O.gdp;
+    const t1 = O.treasury;
+    tickSubjects(g);
+    const tribute = g.countries.filter(x => x.overlord === 1).reduce((t, x) => t + (x.tributePaid || 0), 0);
+    const integ = { started: !!B.integration, paid: t1 + tribute - O.treasury, cost: 0.003 * (O.gdpNom || O.gdp) };
+    return { aid, c2, c3, integ };
+  })()`);
+  assert(r.aid.choice === 'investSubject' && r.aid.ok && r.aid.paid > 0 && Math.abs(r.aid.paid - r.aid.got) < 1e-9, 'a restless subject gets paid aid: ' + JSON.stringify(r.aid));
+  assert(r.c2 === 'loosen', 'with aid on its wait, a very restless subject gets a looser leash: ' + r.c2);
+  assert(r.c3 === 'tighten', 'a docile, weak subject of an aggressive overlord is squeezed: ' + r.c3);
+  assert(r.integ.started && Math.abs(r.integ.paid - r.integ.cost) < 1e-9 * (1 + r.integ.cost), 'an AI overlord pays to integrate: ' + JSON.stringify(r.integ));
+});
+
+test('federal, separatist and bloc actions cost no political capital: real costs and waits', () => {
+  const r = run(`(() => {
+    const g = createGame('fed-nopc', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    const tables = { designation: DESIGNATIONS, separatism: SEPARATISM_ACTIONS, federal: FEDERAL_ACTIONS, bloc: BLOC_ACTIONS };
+    const anyPc = [];
+    for (const k in tables) for (const a of actionEntries(tables[k])) if (a.pc) anyPc.push(k + ':' + a.id);
+    c.pc = 0; c.treasury = c.gdp;
+    const provs = provincesOf(g, 0);
+    const p0 = provs[0], p1 = provs[1];
+    const tr0 = c.treasury;
+    const s1 = setDesignation(g, p0.id, 'sez');
+    const sezPaid = tr0 - c.treasury;
+    setDesignation(g, p0.id, null);
+    const s2 = setDesignation(g, p0.id, 'sez');
+    const s3 = setDesignation(g, p1.id, 'sez');
+    // A separatist movement in one of our provinces.
+    const key = 'test';
+    c.separatists = c.separatists || {};
+    c.separatists[key] = { support: 40, radicalism: 50 };
+    const region = { key, provs: [p1], core: null };
+    const sup1 = performAction(g, c, SEPARATISM_ACTIONS, 'suppress', region, { scope: 'separatism' });
+    const sup2 = performAction(g, c, SEPARATISM_ACTIONS, 'suppress', region, { scope: 'separatism' });
+    // Federalizing and centralizing share one wait.
+    c.provinceCount = Math.max(c.provinceCount, 6);
+    const f1 = federalAction(g, 'federalize');
+    const f2 = federalAction(g, 'centralize');
+    // Blocs: expelling waits per bloc.
+    const b = { id: 9001, type: 'freeTrade', name: 'Test Zone', leader: 0, members: [0, 1, 2, 3], founded: g.month };
+    g.blocs = g.blocs || []; g.blocs.push(b);
+    const e1 = playerExpel(g, b.id, 1);
+    const e2 = playerExpel(g, b.id, 2);
+    return { anyPc, pc: c.pc, s1: s1.ok, sezPaid, s2: s2.ok, s2msg: s2.msg, s3: s3.ok, sup1: sup1.ok, sup2: sup2.ok, f1: f1.ok, f2: f2.ok, f2msg: f2.msg, e1: e1.ok, e2: e2.ok, e2msg: e2.msg };
+  })()`);
+  assert(r.anyPc.length === 0, 'no federal, separatist or bloc action costs political capital: ' + r.anyPc.join(', '));
+  assert(r.s1 && r.sezPaid > 0, 'a special economic zone costs real money: ' + JSON.stringify(r));
+  assert(!r.s2 && /Available in/.test(r.s2msg) && r.s3, 'the same province waits before it is made a zone again, another province does not: ' + JSON.stringify(r));
+  assert(r.sup1 && !r.sup2, 'suppressing a region waits: ' + JSON.stringify(r));
+  assert(r.f1 && !r.f2 && /Available in/.test(r.f2msg), 'centralizing right after federalizing must wait: ' + JSON.stringify(r));
+  assert(r.e1 && !r.e2 && /Available in/.test(r.e2msg), 'expelling waits per bloc: ' + JSON.stringify(r));
+  assert(r.pc === 0, 'no political capital was spent');
+});
+
+test('AI governments answer their separatists by the player\'s rules: autonomy from free governments, arrests from closed ones', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-separatists', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[1];
+    const p = provincesOf(g, 1).find(x => x.id !== c.capital);
+    p.core = 7; p.designation = null;
+    const r0 = separatistRegions(g, c).find(x => x.provs.includes(p));
+    c.separatists = { [r0.key]: { support: 50, radicalism: 70 } };
+    const s = c.separatists[r0.key];
+    c.gov = 'democracy'; c.ideo.auth = -0.3;
+    const free = aiSeparatistChoice(g, c, r0, s);
+    c.gov = 'junta';
+    const closed = aiSeparatistChoice(g, c, r0, s);
+    const calm = aiSeparatistChoice(g, c, r0, { support: 10, radicalism: 20 });
+    // Acting pays the player's price and waits as the player waits.
+    c.treasury = c.gdp; const t0 = c.treasury;
+    const a1 = performAction(g, c, SEPARATISM_ACTIONS, closed, r0, { scope: 'separatism' });
+    const paid = t0 - c.treasury;
+    const again = aiSeparatistChoice(g, c, r0, s);
+    return { free, closed, calm, ok: a1.ok, paid, again };
+  })()`);
+  assert(r.free === 'autonomy', 'a free, liberal government grants autonomy: ' + r.free);
+  assert(r.closed === 'suppress', 'a closed government arrests the leaders: ' + r.closed);
+  assert(r.calm === null, 'a calm movement is left alone');
+  assert(r.ok && r.paid > 0 && r.again === null, 'the AI pays the police and then waits: ' + JSON.stringify(r));
+});
+
+test('AI governments put quiet conquered land under colonial rule by the player\'s rules', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-colonial', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[1], p = provincesOf(g, 1).find(x => x.id !== c.capital);
+    p.core = 7; p.designation = null; p.occ = null; c.separatists = {};
+    g.rng.chance = () => true;
+    c.gov = 'democracy'; c.ideo.auth = -0.3; aiDesignations(g, c);
+    const free = p.designation;
+    c.gov = 'junta'; aiDesignations(g, c);
+    const closed = p.designation;
+    p.designation = null; aiDesignations(g, c);
+    const waited = p.designation;
+    return { free, closed, waited };
+  })()`);
+  assert(r.free == null, 'a free, liberal government leaves conquered land alone: ' + r.free);
+  assert(r.closed === 'colonial', 'a closed government runs quiet conquered land as a colony: ' + r.closed);
+  assert(r.waited == null, 'the same province waits before it is designated again');
+});
+
+test('movement responses cost no political capital: the demand, the police, a salary, and a wait', () => {
+  const r = run(`(() => {
+    const g = createGame('move-nopc', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    ensureMovements(c);
+    const anyPc = actionEntries(MOVEMENT_ACTIONS).filter(a => a.pc).map(a => a.id);
+    c.pc = 0; c.treasury = c.gdp;
+    const keys = Object.keys(c.movements);
+    const k = keys[0], k2 = keys[1];
+    c.movements[k].support = 20; c.movements[k].radicalism = 40;
+    c.movements[k2].support = 20; c.movements[k2].radicalism = 40;
+    const tr0 = c.treasury;
+    const s1 = movementAction(g, k, 'suppress');
+    const police = tr0 - c.treasury;
+    const s2 = movementAction(g, k, 'suppress');
+    const s3 = movementAction(g, k2, 'suppress');
+    const blockUi = movementActionBlock(c, k, 'suppress', g);
+    // A co-opted leader draws a council salary; a refusal costs nothing but the wait.
+    let coopt = null;
+    for (const kk of keys) {
+      const m = c.movements[kk];
+      if (!m.leader) continue;
+      const t0 = c.treasury;
+      const res = movementAction(g, kk, 'coopt');
+      const again = movementAction(g, kk, 'coopt');
+      coopt = { ok: res.ok, paid: t0 - c.treasury, again: again.ok };
+      break;
+    }
+    return { anyPc, pc: c.pc, s1: s1.ok, police, s2: s2.ok, s2msg: s2.msg, s3: s3.ok, blockUi, coopt };
+  })()`);
+  assert(r.anyPc.length === 0, 'no movement response costs political capital: ' + r.anyPc.join(', '));
+  assert(r.s1 && r.police > 0, 'suppressing pays the police: ' + JSON.stringify(r));
+  assert(!r.s2 && /Available in/.test(r.s2msg) && r.s3, 'the wait is per movement: ' + JSON.stringify(r));
+  assert(/Available in/.test(r.blockUi || ''), 'the dialog shows the wait: ' + r.blockUi);
+  if (r.coopt) {
+    assert(r.coopt.ok ? r.coopt.paid > 0 : r.coopt.paid === 0, 'a council salary is paid only when the leader accepts: ' + JSON.stringify(r.coopt));
+    assert(!r.coopt.again, 'co-opting waits: ' + JSON.stringify(r.coopt));
+  }
+  assert(r.pc === 0, 'no political capital was spent');
+});
+
+test('no action costs political capital: unification, the bank rescue, the constitution and AI insurgency pay real costs', () => {
+  const r = run(`(() => {
+    const anyPc = [];
+    for (const s in ACTION_REGISTRY) for (const a of actionEntries(ACTION_REGISTRY[s])) if (a.pc) anyPc.push(s + ':' + a.id);
+    const unify = actionEntry(DIPLO_ACTIONS, 'unify');
+    const amend = (EVENTS.find(e => e.options && e.options.some(o => o.label === 'Amend the constitution')) || { options: [] }).options.find(o => o.label === 'Amend the constitution');
+    // An AI nation funding insurgents pays for the arms and waits 18 months before arming the same enemy again.
+    const g = createGame('insurgency-nopc', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const ai = g.countries[1], foe = g.countries[2];
+    ai.pc = 0; ai.stability = 80; ai.treasury = ai.gdp;
+    for (const o of g.countries) if (o.alive && o.id !== ai.id) setRel(g, ai.id, o.id, o.id === foe.id ? -90 : 50);
+    for (const w of g.wars.slice()) w.over = true;
+    let paid = 0, funded = 0, guard = 0;
+    while (!funded && guard++ < 4000) {
+      const t0 = ai.treasury, s0 = foe.stability;
+      tickBalance(g);
+      if (ai.treasury < t0) { paid = t0 - ai.treasury; funded++; }
+    }
+    const waits = actionWait(g, ai, actionEntry(DIPLO_ACTIONS, 'rebels'), foe, { scope: 'diplo' });
+    return { anyPc, unifyPc: unify && unify.pc, unifyWait: !!(unify && unify.wait), amendCond: amend && !!amend.cond, amendPc: amend && amend.fx && amend.fx.pc, funded, paid, waits, aiPc: ai.pc };
+  })()`);
+  assert(r.anyPc.length === 0, 'no action in any table costs political capital: ' + r.anyPc.join(', '));
+  assert(!r.unifyPc && r.unifyWait, 'proposing unification waits instead of costing capital');
+  assert(r.amendCond === false && !r.amendPc, 'amending the constitution needs and costs no political capital: ' + JSON.stringify(r));
+  assert(r.funded, 'an AI nation that hates a neighbour funds insurgents within a few hundred months: ' + JSON.stringify(r));
+  assert(r.paid > 0 && r.waits > 0 && r.aiPc === 0, 'AI insurgency pays for the arms and waits per target: ' + JSON.stringify(r));
+});
+
+test('no event option gives or takes political capital', () => {
+  const r = run(`(() => {
+    const out = [];
+    for (const e of EVENTS) for (const o of (e.options || [])) if (o.fx && o.fx.pc) out.push(e.id + ': ' + o.label);
+    return out;
+  })()`);
+  assert(r.length === 0, 'event options still using political capital: ' + r.join('; '));
+});
+
+test('the statecraft technologies act through bills and the press, not political capital', () => {
+  const r = run(`(() => {
+    const g = createGame('statecraft', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const pcLeft = TECH_KEYS.filter(k => TECHS[k].pc).length;
+    const step = done => {
+      const h = deserializeGame(serializeGame(g)), c = h.countries[0];
+      c.research.done = c.research.done.filter(k => k !== 'civilService').concat(done ? ['civilService'] : []);
+      const L = LAW_KEYS.map(k => [k, Object.keys(LAW_CATS[k].opts).find(o => o !== c.laws[k])]).find(x => x[1]);
+      c.reform = { cat: L[0], opt: L[1], progress: 0, months: 0 };
+      tickPolitics(h, c);
+      return c.reform ? c.reform.progress : 100;
+    };
+    const slow = step(false), fast = step(true);
+    return { pcLeft, slow, fast, press: TECHS.publicRelations.press };
+  })()`);
+  assert(r.pcLeft === 0, 'no technology gives political capital');
+  assert(r.fast > r.slow * 1.15 || r.fast >= 100, 'a reformed civil service moves bills faster: ' + JSON.stringify(r));
+  assert(r.press > 0, 'public relations warms the papers');
 });
 
 test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {

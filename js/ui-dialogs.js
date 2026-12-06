@@ -20,6 +20,16 @@ Object.assign(UI, {
     });
   },
 
+  // The war screen: any war, ours or not, running or past (read-only; ui-views.js warScreenHtml).
+  showWarScreen(id, past) {
+    const g = App.game;
+    if (!g) return;
+    const w = past ? (g.pastWars || []).find(x => x.id === id) : (g.wars.find(x => x.id === id) || (g.pastWars || []).find(x => x.id === id));
+    if (!w) { this.toast('No record of that war.', 'info'); return; }
+    const over = past || !g.wars.includes(w);
+    this.openModal({ title: `⚔ ${esc(w.name)}`, wide: true, dismiss: true, body: this.warScreenHtml(g, w, over), buttons: [{ label: 'Close' }] });
+  },
+
   // A movement has taken to the streets: where it stands, what happens next,
   // and what each response would cost and do.
   showMovementCrisis(it) {
@@ -41,18 +51,18 @@ Object.assign(UI, {
       : k === 'monarchist' ? ' The crown returns.' : k === 'clerical' ? ' Clergy +15, intelligentsia −10.' : '';
     const effects = {
       enact: `${esc(demand)}.${enactNote} Radicalism −40, support −30%.`,
-      suppress: `Support −40%, but they grow angrier. Freedom −6, intelligentsia −5. ${m.radicalism > 60 ? '<span class="bad">Radicalism is high: expect riots (unrest +10).</span>' : 'Unrest −5.'}`,
-      coopt: m.leader ? `${pct(cooptChance(c, m))} chance ${esc(m.leader.name)} joins the government: radicalism −40%, support −15%. If they refuse, the political capital is spent.` : 'The movement has no leader to win over.',
+      suppress: `Police: ${fmtMoney(actionMoneyCost(c, MOVEMENT_ACTIONS.suppress, k))}. Support −40%, but they grow angrier. Freedom −6, intelligentsia −5. ${m.radicalism > 60 ? '<span class="bad">Radicalism is high: expect riots (unrest +10).</span>' : 'Unrest −5.'}`,
+      coopt: m.leader ? `${pct(cooptChance(c, m))} chance ${esc(m.leader.name)} joins the government: radicalism −40%, support −15%, and a council salary of ${fmtMoney(COOPT_SALARY * (c.gdpNom || c.gdp))}. If they refuse, we can try again in a year.` : 'The movement has no leader to win over.',
     };
     const buttons = Object.entries(MOVEMENT_ACTIONS).map(([a, A]) => {
       const why = movementActionBlock(c, k, a, g);
       return {
         cls: 'opt', disabled: !!why,
-        label: `<div class="lbl">${a === 'coopt' && m.leader ? `Co-opt ${esc(m.leader.name)}` : A.name}${A.pc ? ` (${A.pc} PC)` : ''}</div><div class="small muted">${why ? `<span class="bad">${esc(why)}</span>` : effects[a]}</div>`,
+        label: `<div class="lbl">${a === 'coopt' && m.leader ? `Co-opt ${esc(m.leader.name)}` : A.name}</div><div class="small muted">${why ? `<span class="bad">${esc(why)}</span>` : effects[a]}</div>`,
         fn: () => { const r = movementAction(g, k, a); this.track('move:' + a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); },
       };
     });
-    buttons.push({ cls: 'opt', label: `<div class="lbl">Wait and watch</div><div class="small muted">Do nothing for now. You have ${Math.round(c.pc)} political capital; you can still act from the Politics tab.</div>` });
+    buttons.push({ cls: 'opt', label: `<div class="lbl">Wait and watch</div><div class="small muted">Do nothing for now. You can still act from the Politics tab.</div>` });
     this.openModal({
       art: sceneSVG('crowd', 'mov' + k + g.month), kicker: `${def.icon} ${esc(def.name)} · ${gameDate(g)}`,
       title: `The ${esc(def.name)} Takes to the Streets`, body: this.withPortrait(it.charId, body), buttons,
@@ -302,7 +312,6 @@ Object.assign(UI, {
           title: esc(ev.title), body: this.withPortrait(it.charId, `<p>${esc(it.text)}</p>`),
           buttons: eventOptions(g, c, it).map(({ o, i }) => ({
             label: `<div class="lbl">${esc(o.label)}</div><div>${describeEffects(o.fx)}</div>`, cls: 'opt',
-            disabled: !!(o.fx && o.fx.pc && c.pc < -o.fx.pc),
             fn: () => { const extra = resolveEvent(g, it, i); if (extra) this.toast(`${ev.title}: ${extra}`, 'info'); },
           })),
         });
@@ -328,7 +337,7 @@ Object.assign(UI, {
             label: `<div class="lbl">Coalition with ${o.partners.map(id => esc(pname(id))).join(' and ')}: ${o.seats} seats</div><div class="small muted">They want: ${o.partners.map(id => esc(coalitionDemandText(makeDemand(c, c.parties.find(p => p.id === id))))).join('; ')}, and a cabinet post each.</div>`,
             fn: () => { this.toast(resolveCoalitionChoice(g, it, i), 'good'); },
           }));
-          if (it.canMinority) buttons.push({ cls: 'opt', label: '<div class="lbl">Govern alone as a minority</div><div class="small muted">No demands, but less political capital and the government can fall at any time.</div>', fn: () => { this.toast(resolveCoalitionChoice(g, it, 'minority'), 'info'); } });
+          if (it.canMinority) buttons.push({ cls: 'opt', label: '<div class="lbl">Govern alone as a minority</div><div class="small muted">No demands, but every bill needs votes from outside the government, and it can fall at any time.</div>', fn: () => { this.toast(resolveCoalitionChoice(g, it, 'minority'), 'info'); } });
           buttons.push({ cls: 'opt', label: '<div class="lbl">Go into opposition</div><div class="small muted">Let the other parties form a government.</div>', fn: () => { this.toast(resolveCoalitionChoice(g, it, 'concede'), 'info'); } });
           this.openModal({ art: sceneSVG('election', 'hung' + g.month), kicker: 'The people have spoken', title: 'A Hung Parliament', body, buttons });
         } else if (it.won) {
@@ -475,13 +484,11 @@ Object.assign(UI, {
       const law = o.key === 'nationalize' ? ' The banking law becomes <b>State banks</b>: the state directs lending from now on.' : '';
       return `<div class="lbl">${esc(o.name)}</div><div class="small">It ${cost}; lending stays frozen for <b>${o.months} month${o.months === 1 ? '' : 's'}</b>.${owners}${law}</div><div class="small">${groups(o)} <span class="muted">· support ${sgn(o.support)}</span></div>`;
     };
-    const pcShort = c.pc < RESCUE.PC;
     this.openModal({
       art: sceneSVG('city', 'banks' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`, title: 'The Banks Are Failing',
       body: `<p>Bad loans have wiped out the banks' capital and lending has stopped. Without credit, businesses cannot build or pay their debts, and the slump will spread for about <b>${Math.ceil(E.bankCrisis)} months</b>. Every answer costs someone.</p>
-        <p class="small muted">Bailing out or nationalizing takes ${RESCUE.PC} political capital (we have ${r(c.pc)}). The choice is made once in this crisis. The AI governments of the world face the same choice and decide by their politics.</p>`,
-      buttons: opts.map(o => ({ cls: 'opt', label: line(o), disabled: o.key !== 'fail' && pcShort,
-        title: o.key !== 'fail' && pcShort ? `Needs ${RESCUE.PC} political capital.` : '',
+        <p class="small muted">The cost of each answer is the money and the losses themselves: no political capital. The choice is made once in this crisis. The AI governments of the world face the same choice and decide by their politics.</p>`,
+      buttons: opts.map(o => ({ cls: 'opt', label: line(o),
         fn: () => { const res = rescueBanks(g, c, o.key); if (!res.ok) this.toast(res.msg, 'bad'); this.track('rescue:' + o.key, res.ok); } }))
         .concat([{ label: 'Decide later (Economy tab)' }]),
     });
@@ -965,8 +972,8 @@ Object.assign(UI, {
       <p class="small">Click any province for its details. Your own provinces can become <b>special economic zones</b> (low taxes, cheaper construction, investment and higher productivity, resented by workers), <b>autonomous regions</b> (much less separatism, less tax and fewer soldiers) or, if conquered, run under <b>colonial administration</b> (more extraction, more separatism). Unintegrated conquests and federal states grow separatist movements; answer with autonomy, repression or a referendum, or watch them break away. Large nations can federalize, and a confederation's leader can propose turning it into a single federation.</p>
       <h4>War & diplomacy</h4>
       <p class="small">Click any nation to improve relations, trade, ally, fund rebels or declare war. You can only invade nations that share a border or a narrow strait. Battles capture provinces; take the enemy capital after a third of their land is gone, or take 60%, and they capitulate. Lose all your provinces and the game is over.</p>
-      <h4>Political capital (★ PC)</h4>
-      <p class="small">Earned every month, faster in autocracies and when stable. Spend it on actions, concessions to factions, diplomacy and regime change.</p>`,
+      <h4>Mandate (★) and waits</h4>
+      <p class="small">There is no political capital. Every action costs what it really costs (money, relations, legitimacy, the loyalty of whoever loses out) and can be repeated only after a wait, shown on its button. Your mandate, from an election won, a new government and a growing economy, worn down by bills voted down, a war being lost and long years in office, makes forcing a bill and breaking a promise cheaper and the waits shorter; hover it in the top bar to see why it stands where it does.</p>`,
       buttons: [{ label: 'Got it', cls: 'primary' }],
     });
   },

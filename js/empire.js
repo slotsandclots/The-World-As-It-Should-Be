@@ -122,8 +122,9 @@ function tickSubjects(game) {
       if (odds.mine > odds.need) declareIndependence(game, S.id, odds.supporters);
     }
     // AI overlords integrate loyal, long-held subjects.
-    if (O.id !== game.player && !S.integration && S.liberty < 40 && game.month - S.subjectSince > 120 && rng.chance(0.006)) {
-      S.integration = { start: game.month };
+    // They pay as the player does (the Integrate action: governors, courts and schools, and its wait after a failure).
+    if (O.id !== game.player && !S.integration && S.liberty < 40 && game.month - S.subjectSince > 120 && rng.chance(0.006)
+      && performAction(game, O, EMPIRE_ACTIONS, 'integrate', S, { scope: 'empire' }).ok) {
       logNews(game, `${O.name} begins integrating ${S.name}.`, 'diplo', [O.id, S.id]);
       if (S.id === game.player) notify(game, 'Our Overlord Moves to Absorb Us', `${formalName(O)} has begun integrating us. In ${INTEGRATION_TIME} months we will cease to exist, unless our desire for independence rises above 75 or we break free first.`);
     }
@@ -212,7 +213,6 @@ function resetNation(game, N, gov, patron) {
   N.policy = defaultPolicy(gov);
   N.stability = 50; N.approval = 55; N.unrest = 15; N.legitimacy = 45;
   N.freedom = GOVS[gov].freedom; N.corruption = GOVS[gov].corruption;
-  N.pc = 30;
   N.parties = makeParties(game, N);
   N.rulingParty = topPollParty(N);
   N.leader = makeLeader(game, N);
@@ -250,8 +250,8 @@ function finishNation(game, N, patron) {
 
 const EMPIRE_ACTIONS = registerActionTable('empire', [
   {
-    id: 'offerProtection', name: 'Offer Protection', pc: 15, targetKey: t => t && t.id,
-    desc: 'Make them our protectorate: we defend them, they look to us. Needs to be much weaker than us, and on decent terms.',
+    id: 'offerProtection', name: 'Offer Protection', money: 0.001, wait: (game, c) => mandateWait(game, c, 12), targetKey: t => t && t.id,
+    desc: 'Make them our protectorate: we defend them, they look to us (0.1% of GDP for envoys and a guarantee). Needs to be much weaker than us, and on decent terms. A refusal sours relations; every 12 months per nation.',
     check: (game, c, t) => {
       if (t.overlord != null || c.overlord != null || subjectsOf(game, t.id).length || atWarWith(game, c.id, t.id)) return 'hidden';
       if (strength(c) < strength(t) * 2) return 'They must be less than half our strength.';
@@ -266,8 +266,8 @@ const EMPIRE_ACTIONS = registerActionTable('empire', [
     },
   },
   {
-    id: 'demandVassalage', name: 'Demand Vassalage', pc: 30, targetKey: t => t && t.id,
-    desc: 'An ultimatum: submit or face us. Only works on far weaker nations; refusal costs relations and some infamy.',
+    id: 'demandVassalage', name: 'Demand Vassalage', wait: (game, c) => mandateWait(game, c, 24), targetKey: t => t && t.id,
+    desc: 'An ultimatum: submit or face us. Only works on far weaker nations. Submission costs infamy (+5); refusal costs relations (−30) and infamy (+3). Every 24 months per nation.',
     check: (game, c, t) => {
       if (t.overlord != null || c.overlord != null || subjectsOf(game, t.id).length || atWarWith(game, c.id, t.id)) return 'hidden';
       if (strength(c) < strength(t) * 4) return 'They must be less than a quarter of our strength.';
@@ -283,22 +283,26 @@ const EMPIRE_ACTIONS = registerActionTable('empire', [
     },
   },
   {
-    id: 'tighten', name: 'Tighten Control', pc: 15, targetKey: t => t && t.id, desc: 'Move them one step down: protectorate → vassal → puppet → colony. More tribute, more resentment.',
+    id: 'tighten', name: 'Tighten Control', wait: (game, c) => mandateWait(game, c, 12), targetKey: t => t && t.id,
+    desc: 'Move them one step down: protectorate → vassal → puppet → colony. More tribute, but their desire for independence rises (+15) and they resent it (−10 relations). Every 12 months per subject.',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : t.subjectType === 'colony' ? 'Already a colony.' : null),
-    run(game, c, t) { t.subjectType = SUBJECT_KEYS[SUBJECT_TYPES[t.subjectType].order + 1]; t.liberty = clamp(t.liberty + 15, 0, 100); return `${t.name} is now our ${SUBJECT_TYPES[t.subjectType].name.toLowerCase()}.`; },
+    run(game, c, t) { t.subjectType = SUBJECT_KEYS[SUBJECT_TYPES[t.subjectType].order + 1]; t.liberty = clamp(t.liberty + 15, 0, 100); addRel(game, c.id, t.id, -10); return `${t.name} is now our ${SUBJECT_TYPES[t.subjectType].name.toLowerCase()}.`; },
   },
   {
-    id: 'loosen', name: 'Grant Autonomy', pc: 5, targetKey: t => t && t.id, desc: 'Move them one step up: colony → puppet → vassal → protectorate. Less tribute, less resentment.',
+    id: 'loosen', name: 'Grant Autonomy', wait: (game, c) => mandateWait(game, c, 12), targetKey: t => t && t.id,
+    desc: 'Move them one step up: colony → puppet → vassal → protectorate. Less tribute (and fewer of their soldiers in our wars), less resentment. Every 12 months per subject.',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : t.subjectType === 'protectorate' ? 'Already a protectorate.' : null),
     run(game, c, t) { t.subjectType = SUBJECT_KEYS[SUBJECT_TYPES[t.subjectType].order - 1]; t.liberty = clamp(t.liberty - 15, 0, 100); return `${t.name} is now our ${SUBJECT_TYPES[t.subjectType].name.toLowerCase()}.`; },
   },
   {
-    id: 'investSubject', name: 'Invest in Them', pc: 5, money: 0.004, targetKey: t => t && t.id, desc: 'Development aid: their treasury grows, their desire for independence falls.',
+    id: 'investSubject', name: 'Invest in Them', money: 0.004, wait: (game, c) => mandateWait(game, c, 12), targetKey: t => t && t.id,
+    desc: 'Development aid (0.4% of our GDP goes to their treasury): their desire for independence falls and relations improve. Every 12 months per subject.',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : null),
     run(game, c, t) { t.treasury += (c.gdpNom || c.gdp) * 0.004; t.libertyMod = (t.libertyMod || 0) - 15; addRel(game, c.id, t.id, 8); return `Roads, schools and favors flow to ${t.name}.`; },
   },
   {
-    id: 'integrate', name: 'Integrate', pc: 40, targetKey: t => t && t.id, desc: `Peacefully absorb them over ${INTEGRATION_TIME} months. Needs five years as our subject and liberty desire below 50; fails if it rises above 75.`,
+    id: 'integrate', name: 'Integrate', money: 0.003, wait: (game, c) => mandateWait(game, c, 24), targetKey: t => t && t.id,
+    desc: `Peacefully absorb them over ${INTEGRATION_TIME} months (0.3% of GDP for governors, courts and schools). Needs five years as our subject and liberty desire below 50; fails if it rises above 75. After a failure, 24 months before trying again.`,
     check: (game, c, t) => {
       if (t.overlord !== c.id) return 'hidden';
       if (t.integration) return `Integration in progress: ${INTEGRATION_TIME - (game.month - t.integration.start)} months left.`;
@@ -309,17 +313,24 @@ const EMPIRE_ACTIONS = registerActionTable('empire', [
     run(game, c, t) { t.integration = { start: game.month }; return `Integration of ${t.name} begins. It will take ${INTEGRATION_TIME} months.`; },
   },
   {
-    id: 'annexSubject', name: 'Annex Outright', pc: 60, targetKey: t => t && t.id, desc: 'Absorb them now, by force of decree. Their land is occupied and restless, and the world takes note (+15 infamy).',
+    id: 'annexSubject', name: 'Annex Outright', wait: (game, c) => mandateWait(game, c, 36), targetKey: () => null,
+    desc: 'Absorb them now, by force of decree. Their land is occupied and restless, the world takes note (+15 infamy), and our other subjects fear they are next (independence desire +10, relations −10). Once in 36 months.',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : null),
-    run(game, c, t) { absorbSubject(game, t.id, false); return `${t.name} is annexed.`; },
+    run(game, c, t) {
+      absorbSubject(game, t.id, false);
+      const others = subjectsOf(game, c.id);
+      for (const s of others) { s.liberty = clamp(s.liberty + 10, 0, 100); addRel(game, c.id, s.id, -10); }
+      return `${t.name} is annexed.${others.length ? ` Our other subjects (${others.map(s => s.name).join(', ')}) wonder whether they are next.` : ''}`;
+    },
   },
   {
-    id: 'releaseSubject', name: 'Grant Independence', pc: 0, targetKey: t => t && t.id, desc: 'Set them free. They will remember it kindly.',
+    id: 'releaseSubject', name: 'Grant Independence', targetKey: t => t && t.id, desc: 'Set them free. They will remember it kindly.',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : null),
     run(game, c, t) { freeSubject(game, t.id, 'released'); addRel(game, c.id, t.id, 30); return `${t.name} is free.`; },
   },
   {
-    id: 'declareIndependence', name: 'Declare Independence', pc: 20, targetKey: t => t && t.id, desc: 'Break free of our overlord by force. Nations that hate them may come to our aid.',
+    id: 'declareIndependence', name: 'Declare Independence', wait: (game, c) => mandateWait(game, c, 24), targetKey: t => t && t.id,
+    desc: 'Break free of our overlord by force: a war of independence. Nations that hate them may come to our aid. Every 24 months.',
     check: (game, c, t) => (c.overlord !== t.id ? 'hidden' : isAtWar(game, c.id) ? 'Not while we are already at war.' : null),
     run(game, c, t) {
       const supporters = game.countries.filter(x => x.alive && x.id !== c.id && x.id !== t.id && x.overlord == null && relation(game, x.id, t.id) < -40);
@@ -341,12 +352,50 @@ function aiEmpire(game) {
       if (rng.chance(0.08)) { makeSubject(game, c.id, t.id, 'protectorate', 'diplomacy'); break; }
     }
   }
+  aiRunSubjects(game);
+}
+
+// AI overlords run their subjects by the player's rules: the same actions, costs and waits (EMPIRE_ACTIONS).
+// A restless subject gets aid, or a looser leash when aid is not enough; a docile, much weaker one under an
+// aggressive or authoritarian overlord is squeezed harder. Integration is in tickSubjects; outright annexation
+// stays with peace terms.
+const AI_SUBJECT = { CONSIDER: 0.05, RESTLESS: 60, LOOSEN: 70, DOCILE: 25, TIGHTEN: 0.3 };
+
+function aiSubjectChoice(game, O, S) {
+  const can = id => !checkAction(game, O, actionEntry(EMPIRE_ACTIONS, id), S, { scope: 'empire' });
+  const odds = independenceOdds(game, S);
+  const danger = odds.mine > odds.need * 0.8;
+  if (S.liberty > AI_SUBJECT.RESTLESS || danger) {
+    if (can('investSubject') && O.treasury > 0) return 'investSubject';
+    if (S.liberty > AI_SUBJECT.LOOSEN && can('loosen')) return 'loosen';
+    return null;
+  }
+  const hard = GOVS[O.gov].aggression >= 0.18 || (O.ideo && O.ideo.auth > 0.3);
+  if (hard && S.liberty < AI_SUBJECT.DOCILE && strength(S) < strength(O) * 0.3 && can('tighten') && game.rng.chance(AI_SUBJECT.TIGHTEN)) return 'tighten';
+  return null;
+}
+
+function aiRunSubjects(game) {
+  for (const S of game.countries) {
+    if (!S.alive || S.overlord == null || S.overlord === game.player || S.integration) continue;
+    const O = game.countries[S.overlord];
+    if (!O || !O.alive || !game.rng.chance(AI_SUBJECT.CONSIDER)) continue;
+    const id = aiSubjectChoice(game, O, S);
+    if (!id) continue;
+    const r = performAction(game, O, EMPIRE_ACTIONS, id, S, { scope: 'empire' });
+    if (!r.ok) continue;
+    const what = id === 'investSubject' ? `pours aid into ${S.name} to calm its wish for independence`
+      : id === 'loosen' ? `loosens its grip on ${S.name}, now its ${SUBJECT_TYPES[S.subjectType].name.toLowerCase()}`
+        : `tightens its grip on ${S.name}, now its ${SUBJECT_TYPES[S.subjectType].name.toLowerCase()}`;
+    logNews(game, `${O.name} ${what}.`, 'diplo', [O.id, S.id]);
+    if (S.id === game.player) toastPlayer(game, `${O.name} ${what}.`, id === 'tighten' ? 'bad' : 'info');
+  }
 }
 
 function empireActionList(game, c, t) {
-  return listActions(game, c, EMPIRE_ACTIONS, t, { scope: 'empire', targetKey: t && t.id });
+  return listActions(game, c, EMPIRE_ACTIONS, t, { scope: 'empire' });
 }
 
 function performEmpire(game, id, targetId) {
-  return performAction(game, game.countries[game.player], EMPIRE_ACTIONS, id, game.countries[targetId], { scope: 'empire', targetKey: targetId });
+  return performAction(game, game.countries[game.player], EMPIRE_ACTIONS, id, game.countries[targetId], { scope: 'empire' });
 }
