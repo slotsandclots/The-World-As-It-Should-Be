@@ -666,7 +666,7 @@ function wvDrawUnder(ctx, P, paper, game, scaleAt) {
   if (!wvEnabled() || !game || !game.wars || !game.wars.length) return;
   const data = computeWarMapData(game);
   const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
-  const reduced = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = (typeof Settings !== 'undefined' && Settings.isReducedMotion && Settings.isReducedMotion()) || (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const dashOff = reduced ? 0 : -(now * 16) % 24;
 
   // 1. Front lines along exact contested province borders.
@@ -791,7 +791,7 @@ function wvDrawOver(ctx, P, paper, game, wr) {
   if (!wvEnabled() || !game || !game.wars || !game.wars.length) return;
   const data = computeWarMapData(game);
   const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
-  const reduced = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduced = (typeof Settings !== 'undefined' && Settings.isReducedMotion && Settings.isReducedMotion()) || (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
   // 1. Battle / clash medallions along contested sectors.
   ctx.save();

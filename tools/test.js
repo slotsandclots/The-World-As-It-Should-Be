@@ -2575,14 +2575,17 @@ test('workspace watch list and card order helpers are read-only and produce fini
     const hasIg = items.some(it => it.id.startsWith('ig:'));
     const debt = items.find(it => it.id === 'debt_gdp');
     const army = items.find(it => it.id === 'army');
+    c.econ.unemployment = 0.075;
+    const unempItem = wsWatchCatalog(g, c).find(it => it.id === 'unemployment');
     const ordered = wsApplyOrderKeys(['a', 'b', 'c'], ['c', 'missing', 'a']);
     const slug = wsSlug('Exposure to Crises!', 'card-1');
-    return { count: items.length, hasNan, hasIg, debt: debt && debt.text, army: army && army.text, ordered, slug, unchanged: snapBefore === snapAfter };
+    return { count: items.length, hasNan, hasIg, debt: debt && debt.text, army: army && army.text, unempText: unempItem && unempItem.text, ordered, slug, unchanged: snapBefore === snapAfter };
   })()`);
   assert(r.unchanged, 'wsWatchCatalog must not mutate game state');
   assert(r.count >= 14 && r.hasIg, 'watch catalog includes economy, society and interest groups: ' + JSON.stringify(r));
   assert(!r.hasNan, 'watch catalog must never produce NaN or undefined values: ' + JSON.stringify(r));
   assert(/^\d+%$/.test(r.debt), 'debt/GDP formatted as clean percentage: ' + r.debt);
+  assert(r.unempText === '7.5%', 'unemployment watch item reflects econ.unemployment: ' + r.unempText);
   assert(r.ordered.join(',') === 'c,a,b', 'card order preserves known keys and appends new ones: ' + r.ordered);
   assert(r.slug === 'exposure-to-crises', 'card slug normalizes headings: ' + r.slug);
 });
@@ -2885,20 +2888,28 @@ test('visual rework: portraits, coats of arms, event scenes, parliament hemicycl
       winner: cn.parties[0].id,
       results: cn.parties.map((p, i) => ({
         id: p.id, name: p.name, color: p.color,
-        seats: i === 0 ? 110 : i === 1 ? 55 : i === 2 ? 35 : 0,
-        vote: i === 0 ? 0.55 : i === 1 ? 0.27 : i === 2 ? 0.18 : 0,
+        seats: i === 0 ? 80 : i === 1 ? 55 : i === 2 ? 65 : 0,
+        vote: i === 0 ? 0.40 : i === 1 ? 0.275 : i === 2 ? 0.325 : 0,
       })),
     };
+    const origRuling = cn.rulingParty, origCoal = cn.coalition;
+    cn.rulingParty = cn.parties[0].id;
+    cn.coalition = cn.parties[1] ? { partners: [{ id: cn.parties[1].id, satisfaction: 70 }] } : null;
     const hemi = parliamentHemicycleSVG(cn, fakeRes);
+    cn.rulingParty = origRuling; cn.coalition = origCoal;
     checkSvg('hemicycle', hemi);
     const seatDots = (hemi.match(/<circle /g) || []).length;
+    const govSeatsExpected = cn.parties[1] ? '135/200 majority' : '80/200 minority';
+    const hemiHasPartner = hemi.includes(govSeatsExpected);
+    const tradeIco = icon('trade', 17);
     const mat = constitutionMatrixHtml(cn);
     const matCells = (mat.match(/class="const-cell/g) || []).length;
-    return { bad, uniqueClip, seatDots, matCells, lawCount: LAW_KEYS.length };
+    return { bad, uniqueClip, seatDots, hemiHasPartner, hasTradeIco: tradeIco.includes('<svg'), matCells, lawCount: LAW_KEYS.length };
   })()`);
   assert(!r.bad.length, 'SVG render issues: ' + r.bad.join(', '));
   assert(r.uniqueClip, 'portraitSVG should generate unique clipPath IDs per call');
-  assert(r.seatDots === 200, 'parliamentHemicycleSVG should draw 200 seat dots, got ' + r.seatDots);
+  assert(r.seatDots === 200 && r.hemiHasPartner, 'parliamentHemicycleSVG should draw 200 seat dots and count coalition partner objects: ' + JSON.stringify(r));
+  assert(r.hasTradeIco, 'Trade tab icon must be registered in ICON_PATHS');
   assert(r.matCells === r.lawCount, `constitutionMatrixHtml rendered ${r.matCells} cells, expected ${r.lawCount}`);
 });
 

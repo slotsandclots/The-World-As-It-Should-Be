@@ -162,15 +162,18 @@ button:not(:disabled):active { transform: translateY(0.5px); }
 .cc-val {
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.2;
   color: var(--text, #e8edf5);
-  margin-top: 1px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  margin-top: 2px;
   width: 100%;
+  word-break: break-word;
 }
 .const-cell.drift .cc-val { color: var(--gold-hi, #f2d488); }
 
+body.rm .bar i, body.rm .bar-fill, body.rm .bar > div > div, body.rm .meter i,
+body.rm button, body.rm .list tr.click, body.rm #tabs button, body.rm #map-modes button {
+  transition: none !important;
+}
 @media (prefers-reduced-motion: reduce) {
   .bar i, .bar-fill, .bar > div > div, .meter i,
   button, .list tr.click, #tabs button, #map-modes button {

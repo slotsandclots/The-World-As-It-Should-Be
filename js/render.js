@@ -1030,6 +1030,7 @@ class LabelLayer {
   }
 
   _reducedMotion() {
+    if (typeof Settings !== 'undefined' && Settings.isReducedMotion && Settings.isReducedMotion()) return true;
     return typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
