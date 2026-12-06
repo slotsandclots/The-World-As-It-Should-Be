@@ -188,7 +188,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Whose pay the budget is.** The sliders' card also shows each class's take-home income at once: what a tax takes, what welfare gives, and whose pay the state's budget is. A cut to the army is a cut in soldiers' pay; more for schools and hospitals is a raise for teachers, nurses and clerks.
 
-**Saves and settings.** As many save slots as you like, an autosave every January, and JSON save-file export and import (Menu → Save / Load game). The title screen offers to continue your latest game. Menu → Settings provides interface scaling (90%–120%), a colorblind-friendly Okabe–Ito map and UI palette, a high-contrast theme, reduced motion, and a keyboard/map controls guide.
+**Saves and settings.** As many save slots as you like, an autosave every January, one-click **Save & export (.json)** (Menu → Save game / export… or `Ctrl+S`), per-slot `.json` export, and drag-and-drop or file-picker save import (Menu → Load game / import…, or from the title screen). The title screen also offers to continue your latest game. Menu → Settings provides interface scaling (90%–120%), a colorblind-friendly Okabe–Ito map and UI palette, a high-contrast theme, reduced motion, and a keyboard/map controls guide.
 
 ## Code layout
 

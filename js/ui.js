@@ -378,6 +378,13 @@ const UI = {
     });
 
     window.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+        if (!this.choosing && this.player()) {
+          e.preventDefault();
+          if (!this.modalOpen()) this.showSaveModal();
+        }
+        return;
+      }
       if (e.target.matches('input, select, textarea') || this.modalOpen()) return;
       if (e.code === 'Space') { e.preventDefault(); App.setSpeed(App.speed ? 0 : 2); }
       else if (e.key >= '1' && e.key <= '5') App.setSpeed(+e.key);

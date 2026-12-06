@@ -668,7 +668,7 @@ Object.assign(UI, {
       label: 'Generate world', cls: 'primary', fn: () => {
         App.newWorld(el.querySelector('#setup-seed').value || 'world', opts(el));
       },
-    }, { label: 'Load a saved game…', fn: () => { this.showLoadModal(); return true; } }];
+    }, { label: 'Load / import save…', fn: () => { this.showLoadModal(); return true; } }];
     if (!first) buttons.push({ label: 'Back to my game', fn: () => { App.cancelPreview(); } });
     let timer = null;
     const preview = () => {
@@ -723,8 +723,8 @@ Object.assign(UI, {
     const when = new Date(m.savedAt);
     return `<div class="ss-row"><button class="save-slot" data-slot="${esc(m.id)}" ${old && !opts.overwrite ? 'disabled title="Saved by an older version of the game"' : ''}>${flag}<span><span class="ss-name">${esc(m.name)}${m.auto ? ' <span class="badge" style="background:#4a5a72">Auto</span>' : ''}${m.campaign ? ' <span class="badge" style="background:#7d6331">Campaign</span>' : ''}</span>
       <div class="ss-meta">${esc(m.nation)} · ${esc(m.date)} · saved ${when.toLocaleDateString()} ${when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</div></span><span class="muted small">${opts.overwrite ? 'Overwrite' : 'Load'}</span></button>
-      ${opts.exp ? `<button class="ss-exp" data-exp="${esc(m.id)}" title="Export save file (.json)">⬇</button>` : ''}
-      ${opts.del ? `<button class="ss-del danger" data-del="${esc(m.id)}" title="Delete this save">✕</button>` : ''}</div>`;
+      ${opts.exp ? `<button class="ss-exp" data-exp="${esc(m.id)}" title="Export save file (.json)" aria-label="Export save file (.json)">⬇ Export</button>` : ''}
+      ${opts.del ? `<button class="ss-del danger" data-del="${esc(m.id)}" title="Delete this save" aria-label="Delete this save">✕</button>` : ''}</div>`;
   },
 
   showLoadModal() {
@@ -732,24 +732,43 @@ Object.assign(UI, {
       const box = el.querySelector('#slots');
       box.innerHTML = list.length ? list.map(m => this.slotHtml(m, { del: true, exp: true })).join('') : '<p class="muted">No saved games yet.</p>';
     }).catch(() => { el.querySelector('#slots').innerHTML = '<p class="bad">Browser storage is unavailable.</p>'; });
-    this.openModal({
-      title: 'Load a Saved Game', dismiss: true,
-      body: '<div id="slots"><p class="muted">Opening the archives…</p></div><input type="file" id="save-import-input" accept=".json,application/json" style="display:none"><p class="small muted">The game autosaves every January. You can export any slot as JSON or import a save file from disk.</p>',
+    const importFile = file => {
+      if (!file) return;
+      file.text().then(txt => App.importSaveText(txt, file.name)).catch(() => { this.toast('Could not read the selected file.', 'bad'); });
+    };
+    let modalEl = null;
+    modalEl = this.openModal({
+      title: 'Load or Import a Saved Game', dismiss: true,
+      body: `<div id="slots"><p class="muted">Opening the archives…</p></div>
+        <div id="save-dropzone" class="save-drop" role="button" tabindex="0">Drop a <b>.json</b> save file here, or click to choose a file from disk.</div>
+        <input type="file" id="save-import-input" accept=".json,application/json" style="display:none">
+        <p class="small muted">The game autosaves every January. Export any slot as a portable <code>.json</code> file, or import one to resume on another browser or device.</p>`,
       buttons: [
-        { label: 'Import file (.json)…', fn: () => { const inp = document.getElementById('save-import-input'); if (inp) inp.click(); return true; } },
+        { label: 'Import file (.json)…', cls: 'primary', fn: () => { const inp = modalEl && modalEl.querySelector('#save-import-input'); if (inp) inp.click(); return true; } },
         { label: 'Close' },
       ],
       row: true,
       onOpen: el => {
         render(el);
         const inp = el.querySelector('#save-import-input');
+        const drop = el.querySelector('#save-dropzone');
         if (inp) {
           inp.addEventListener('change', () => {
             const file = inp.files && inp.files[0];
             inp.value = '';
-            if (!file) return;
-            const label = file.name.replace(/\.json$/i, '');
-            file.text().then(txt => App.importSaveText(txt, label)).catch(() => { this.toast('Could not read the selected file.', 'bad'); });
+            importFile(file);
+          });
+        }
+        if (drop) {
+          drop.addEventListener('click', () => { if (inp) inp.click(); });
+          drop.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (inp) inp.click(); } });
+          el.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('dragover'); });
+          el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) drop.classList.remove('dragover'); });
+          el.addEventListener('drop', e => {
+            e.preventDefault();
+            drop.classList.remove('dragover');
+            const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+            importFile(file);
           });
         }
         el.addEventListener('click', e => {
@@ -766,30 +785,43 @@ Object.assign(UI, {
 
   showSaveModal() {
     const g = App.game, c = this.player();
-    this.openModal({
-      title: 'Save Game', dismiss: true,
+    if (!g || !c) return;
+    let modalEl = null;
+    const readName = () => ((modalEl && modalEl.querySelector('#save-name').value) || '').trim() || c.name;
+    modalEl = this.openModal({
+      title: 'Save & Export Game', dismiss: true,
       body: `<div class="form-row"><label>Name</label><input type="text" id="save-name" value="${esc(c.name)} ${esc(gameDate(g))}"></div>
-        <h4>Or overwrite</h4><div id="slots"><p class="muted">…</p></div>`,
+        <p class="small muted" style="margin:6px 0 10px">Save to your browser, download a portable <code>.json</code> save file, or do both at once.</p>
+        <h4>Or overwrite / export an existing slot</h4><div id="slots"><p class="muted">…</p></div>`,
       buttons: [
-        { label: 'Save as new', cls: 'primary', fn: () => { App.save(document.getElementById('save-name').value.trim() || c.name); } },
-        { label: 'Export file (.json)', fn: () => { App.exportCurrentGame(); return true; } },
+        { label: 'Save & export (.json)', cls: 'primary', fn: () => { App.saveAndExport(readName()); } },
+        { label: 'Save as new', fn: () => { App.save(readName()); } },
+        { label: 'Export file (.json)', fn: () => { App.exportCurrentGame(readName()); return true; } },
         { label: 'Cancel' },
       ],
       row: true,
       onOpen: el => {
         Saves.list().then(list => {
           const mine = list.filter(m => !m.auto);
-          el.querySelector('#slots').innerHTML = mine.length ? mine.map(m => this.slotHtml(m, { overwrite: true, exp: true })).join('') : '<p class="muted small">No other saves.</p>';
+          el.querySelector('#slots').innerHTML = mine.length ? mine.map(m => this.slotHtml(m, { overwrite: true, exp: true })).join('') : '<p class="muted small">No other saves yet.</p>';
         }).catch(() => {});
         el.addEventListener('click', e => {
           const ex = e.target.closest('[data-exp]');
           if (ex) { App.exportSlot(ex.dataset.exp); return; }
           const b = e.target.closest('[data-slot]');
           if (!b) return;
-          App.save(el.querySelector('#save-name').value.trim() || c.name, b.dataset.slot);
+          App.save(readName(), b.dataset.slot);
           this.closeModal(el);
         });
-        const inp = el.querySelector('#save-name'); inp.focus(); inp.select();
+        const inp = el.querySelector('#save-name');
+        inp.addEventListener('keydown', e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            App.save(readName());
+            this.closeModal(el);
+          }
+        });
+        inp.focus(); inp.select();
       },
     });
   },
@@ -802,8 +834,8 @@ Object.assign(UI, {
       title: 'Menu', dismiss: true,
       body: g ? `<p class="small muted" style="text-align:center">World: <b>${esc(WORLD_MODELS[g.world.model].name)}</b> · ${difficulty(g).name} · seed <b>${esc(g.seed)}</b> · ${gameDate(g)}</p>` : '',
       buttons: [
-        { label: 'Save game…', disabled: !playing, fn: () => { this.showSaveModal(); } },
-        { label: 'Load game…', fn: () => { this.showLoadModal(); } },
+        { label: 'Save game / export…', disabled: !playing, fn: () => { this.showSaveModal(); } },
+        { label: 'Load game / import…', fn: () => { this.showLoadModal(); } },
         { label: 'History book…', disabled: !playing, fn: () => { this.showHistoryBookModal('nation'); } },
         { label: 'Settings & accessibility…', fn: () => { this.showSettingsModal(); } },
         { label: 'New world…', fn: () => { this.showSetup(false); } },
@@ -835,6 +867,7 @@ Object.assign(UI, {
           <div><span>Pause / resume</span><span class="set-kbd"><kbd>Space</kbd></span></div>
           <div><span>Game speed</span><span class="set-kbd"><kbd>1</kbd>–<kbd>5</kbd></span></div>
           <div><span>Advance one month</span><span class="set-kbd"><kbd>N</kbd></span></div>
+          <div><span>Save / export game</span><span class="set-kbd"><kbd>Ctrl</kbd>+<kbd>S</kbd></span></div>
           <div><span>Pan map</span><span class="set-kbd"><kbd>WASD</kbd> / <kbd>Arrows</kbd></span></div>
           <div><span>Tilt 3D map</span><span class="set-kbd"><kbd>Shift</kbd>+drag / Right-drag</span></div>
           <div><span>Zoom map</span><span class="set-kbd"><kbd>Scroll</kbd></span></div>

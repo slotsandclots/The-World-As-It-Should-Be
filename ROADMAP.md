@@ -1192,7 +1192,7 @@ Read-only: it shows numbers the simulation already keeps and changes nothing (ga
 - ✅ **Outliner (first pass, `js/outliner.js`):** a collapsible side HUD on the map listing active wars, bills & binding promises, upcoming elections, stirring movements & plotting generals, and construction/queue & research, with click-through to the relevant tab or province.
 - **Construction queue, province choice and automatic research** (from the first play-test): see "From the first play-test".
 - ✅ **Province panel:** click a province for its pops, buildings and resources.
-- ✅ **Saves:** multiple save slots, yearly autosave, and JSON save-file export/import with strict validation (`js/saves.js`, `js/ui-dialogs.js`).
+- ✅ **Saves:** multiple save slots, yearly autosave, one-click **Save & export (.json)** (`Ctrl+S`), per-slot `.json` export, and drag-and-drop or file-picker import with strict validation (`js/saves.js`, `js/main.js`, `js/ui-dialogs.js`).
 - **Monthly newspaper:** a front page summing up the month in your nation and the world.
 - ✅ **Settings (first pass, `js/settings.js`):** interface scale (`90%–120%`), colorblind-friendly Okabe–Ito map & UI palette, high-contrast theme, reduced motion toggle, and a keyboard/map controls guide in Menu → Settings. (Still to do: a lighter mobile layout.)
 - **Sound and music** (optional, toggleable).
