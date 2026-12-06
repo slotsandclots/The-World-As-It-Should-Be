@@ -23,7 +23,7 @@ function parliamentHemicycleSVG(nation, res) {
   const govIds = new Set();
   if (nation && nation.rulingParty) govIds.add(nation.rulingParty);
   if (nation && nation.coalition && Array.isArray(nation.coalition.partners)) {
-    for (const pid of nation.coalition.partners) govIds.add(pid);
+    for (const pid of nation.coalition.partners) govIds.add(typeof pid === 'object' && pid ? pid.id : pid);
   }
   if (!govIds.size && res.winner) govIds.add(res.winner);
 

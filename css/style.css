@@ -224,7 +224,7 @@ tr[data-tip]:hover { background: #ffffff0a; }
 .nation-head { display: flex; gap: 12px; align-items: flex-start; }
 .nation-head .swatch { width: 36px; height: 24px; margin-top: 2px; }
 .nation-head .formal, .leader-card .formal { font-family: var(--display); font-size: 17px; line-height: 1.2; letter-spacing: .04em; color: var(--gold-hi); font-weight: 600; }
-.badge { display: inline-block; border-radius: 3px; padding: 1px 7px; font-size: 10.5px; font-weight: 700; color: #fff; text-shadow: 0 1px 1px rgba(0,0,0,.5); letter-spacing: .04em; text-transform: uppercase; box-shadow: inset 0 1px 0 #ffffff40, 0 1px 2px #0008; }
+.badge { display: inline-block; white-space: nowrap; border-radius: 3px; padding: 1px 7px; font-size: 10.5px; font-weight: 700; color: #fff; text-shadow: 0 1px 1px rgba(0,0,0,.5); letter-spacing: .04em; text-transform: uppercase; box-shadow: inset 0 1px 0 #ffffff40, 0 1px 2px #0008; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
 .kv { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 3px 0; border-bottom: 1px dotted #ffffff10; }
 .kv span:first-child { color: var(--muted); }
@@ -344,9 +344,11 @@ table.list tr.me td { background: #c9a45a1c; }
 .gov-option .chance { font-weight: 700; align-self: center; font-size: 15px; }
 
 /* ---------- title screen */
-body:has(.title-screen) #choose-banner, body:has(.title-screen) #map-legend { display: none; }
+body:has(.title-screen) #choose-banner, body:has(.title-screen) #map-legend, body:has(.title-screen) #map-zoom { display: none; }
 .backdrop.title-screen { background: linear-gradient(90deg, rgba(3,5,9,0) 30%, rgba(3,5,9,.6) 70%, rgba(3,5,9,.85)) !important; justify-content: flex-end !important; padding: 0 !important; align-items: stretch !important; }
 .modal.title-card { width: 460px; max-height: 100vh; height: 100vh; border-radius: 0; border-width: 0 0 0 1px; box-shadow: -20px 0 60px #000c, inset 1px 0 0 #c9a45a55; display: flex; flex-direction: column; animation: slidein .45s cubic-bezier(.2,.8,.3,1); }
+.modal.title-card .form-row label { width: 92px; }
+.modal.title-card .form-row select { font-size: 12.5px; }
 @keyframes slidein { from { transform: translateX(40px); opacity: 0; } }
 .modal.title-card .modal-head { display: none; }
 .modal.title-card .modal-body { flex: 1; padding: 30px 30px 4px; }
@@ -459,6 +461,19 @@ button.cand .skill { grid-template-columns: 100px 1fr 18px; }
 #tab-body a:hover { color: #fff; }
 
 @media (max-width: 1600px) { .brand span { display: none; } .medal { padding-right: 6px; } .medal-txt small { letter-spacing: .04em; } }
+@media (max-width: 1380px) {
+  #topbar { gap: 8px; padding: 6px 10px; }
+  .tb-nation { padding-left: 8px; gap: 7px; }
+  .tb-stats { gap: 2px; flex-wrap: nowrap; min-width: 0; }
+  .medal { padding: 3px 6px 3px 3px; gap: 5px; }
+  .medal-ico { width: 24px; height: 24px; }
+  .tb-date { padding: 4px 8px; font-size: 13px; }
+}
+.trade-home-list { display: flex; flex-direction: column; gap: 4px; margin-top: 5px; }
+.trade-home-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+table.list td:first-child { white-space: nowrap; }
+table.list th, table.list td { padding: 4px 3px; }
+table.list .badge { font-size: 9.5px; padding: 1px 5px; letter-spacing: .02em; }
 
 /* ---------- alert bar */
 #alertbar {

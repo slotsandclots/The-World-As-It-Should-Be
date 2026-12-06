@@ -880,7 +880,10 @@ const UI = {
   },
 
   gradientLegendSpec(mode) {
-    const ramp = 'linear-gradient(90deg, rgb(200,55,50), rgb(225,185,60) 50%, rgb(70,170,90))';
+    const cb = typeof Settings !== 'undefined' && Settings.isColorblind && Settings.isColorblind();
+    const ramp = cb
+      ? 'linear-gradient(90deg, rgb(213,94,0), rgb(240,224,170) 50%, rgb(0,114,178))'
+      : 'linear-gradient(90deg, rgb(200,55,50), rgb(225,185,60) 50%, rgb(70,170,90))';
     switch (mode) {
       case 'stability':
         return {
@@ -1176,6 +1179,7 @@ const UI = {
   closeAllModals() { for (const m of this.modals.slice()) m.remove(); this.modals = []; },
 
   closeModal(el) {
+    if (!el) return;
     el.remove();
     this.modals = this.modals.filter(m => m !== el);
     if (!this.modals.length && App.game) App.afterAction();
