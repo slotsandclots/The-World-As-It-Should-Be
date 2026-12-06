@@ -3699,6 +3699,44 @@ test('economic pain carries into what the interest groups demand of the money', 
   assert(r.same === 0, 'no preference for the law already in force');
 });
 
+test('empire actions cost no political capital: real costs and a wait per subject', () => {
+  const r = run(`(() => {
+    const g = createGame('empire-nopc', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    const others = g.countries.filter(x => x.alive && x.id !== 0 && x.overlord == null).slice(0, 3);
+    for (const x of others) { for (const s of g.countries) if (s.overlord === x.id) s.overlord = null; makeSubject(g, 0, x.id, 'vassal', 'diplomacy'); x.liberty = 30; }
+    const [t, u, v] = others;
+    const anyPc = EMPIRE_ACTIONS.filter(a => a.pc).map(a => a.id);
+    c.pc = 0; c.treasury = c.gdp;
+    const rel0 = relation(g, 0, t.id), lib0 = t.liberty;
+    const t1 = performEmpire(g, 'tighten', t.id);
+    const tightened = t.subjectType === 'puppet' && t.liberty === lib0 + 15 && relation(g, 0, t.id) < rel0;
+    const t2 = performEmpire(g, 'tighten', t.id);
+    const t3 = performEmpire(g, 'tighten', u.id);
+    const tr0 = c.treasury, ttr0 = t.treasury;
+    const i1 = performEmpire(g, 'investSubject', t.id);
+    const paid = tr0 - c.treasury, got = t.treasury - ttr0;
+    const i2 = performEmpire(g, 'investSubject', t.id);
+    const vLib = v.liberty;
+    const a1 = performEmpire(g, 'annexSubject', u.id);
+    const fear = v.liberty === Math.min(100, vLib + 10);
+    const a2 = performEmpire(g, 'annexSubject', v.id);
+    const saved = deserializeGame(serializeGame(g));
+    const savedWait = (empireActionList(saved, saved.countries[0], saved.countries[t.id]).find(x => x.id === 'tighten') || {}).wait;
+    return { anyPc, pc: c.pc, t1: t1.ok, tightened, t2: t2.ok, t2msg: t2.msg, t3: t3.ok, i1: i1.ok, paid, got, i2: i2.ok, a1: a1.ok, uGone: u.alive === false || u.overlord == null, fear, a2: a2.ok, a2msg: a2.msg, savedWait };
+  })()`);
+  assert(r.anyPc.length === 0, 'no empire action costs political capital: ' + r.anyPc.join(', '));
+  assert(r.t1 && r.tightened, 'tightening works with no capital, raises independence desire and sours relations: ' + JSON.stringify(r));
+  assert(!r.t2 && /Available in/.test(r.t2msg), 'tightening the same subject again must wait: ' + r.t2msg);
+  assert(r.t3, 'the wait is per subject: another subject can be tightened');
+  assert(r.i1 && r.paid > 0 && Math.abs(r.paid - r.got) < 1e-9 && !r.i2, 'investing costs real money, reaches the subject, and waits: ' + JSON.stringify(r));
+  assert(r.a1 && r.uGone && r.fear, 'annexing a subject makes the others fear they are next: ' + JSON.stringify(r));
+  assert(!r.a2 && /Available in/.test(r.a2msg), 'annexing outright waits for every subject, not per subject: ' + r.a2msg);
+  assert(r.savedWait > 0, 'empire cooldowns survive save and load');
+  assert(r.pc === 0, 'no political capital was spent');
+});
+
 test('one action system: all tables share definition, checks, country-stored cooldowns and AI weights', () => {
   const r = run(`(() => {
     const g = createGame('act-sys-1', { size: 'small', countries: 8 }); setPlayer(g, 0);
