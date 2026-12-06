@@ -1586,7 +1586,7 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       const owners = ownersWealth(h, d), t0 = d.treasury, m0 = E.bankCrisis, pc0 = d.pc;
       const res = rescueBanks(h, d, key);
       const again = rescueBanks(h, d, 'bailout');
-      return { ok: res.ok, again: again.ok, owners: ownersWealth(h, d) / owners, spent: t0 - d.treasury, months: E.bankCrisis, m0, pc: pc0 - d.pc, law: d.laws.banking, open: rescueOpen(d) };
+      return { ok: res.ok, again: again.ok, owners: ownersWealth(h, d) / owners, spent: t0 - d.treasury, months: E.bankCrisis, m0, pc: (pc0 || 0) - (d.pc || 0), law: d.laws.banking, open: rescueOpen(d) };
     };
     const out = { offered, opts, bail: play('bailout'), nat: play('nationalize'), fail: play('fail') };
     // AI governments of different politics weigh the same options differently.
