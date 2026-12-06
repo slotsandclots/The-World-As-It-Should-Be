@@ -424,7 +424,7 @@ const UI = {
       if (!App.game) return;
       e.preventDefault();
       const r = wrap.getBoundingClientRect();
-      zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * 0.0015));
+      zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-(typeof wheelPixels === 'function' ? wheelPixels(e) : e.deltaY) * 0.0015));
     }, { passive: false });
     let drag = null;
     wrap.addEventListener('pointerdown', e => {

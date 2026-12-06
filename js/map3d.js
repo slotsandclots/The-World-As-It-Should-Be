@@ -36,6 +36,14 @@ function map3dAvailable() {
   } catch (e) { return false; }
 }
 
+// A wheel event's scroll in pixels. Mice that scroll by lines (and Firefox) report deltaMode 1, a few units per notch,
+// and some devices whole pages (deltaMode 2); without scaling, zooming takes many turns of the wheel. One event's
+// step is capped so a fast flick or a page scroll does not leap across the world.
+function wheelPixels(e) {
+  const px = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+  return Math.max(-300, Math.min(300, px));
+}
+
 class Map3D {
   constructor(wrap, painter) {
     this.wrap = wrap;
@@ -1416,11 +1424,17 @@ class Map3D {
 
   zoomBy(factor, clientX, clientY) {
     const g = this.goal, old = g.d;
+    // Anchor on where the camera is heading, not where it is mid-glide: with several wheel steps in a row the
+    // point under the cursor then stays put instead of sliding (the camera is put back for this frame after).
+    // The camera's pitch changes with distance, so instead of scaling toward the point, shift the target until the
+    // ray under the cursor meets the same ground again (a shift moves the hit point by the same amount).
+    const p = clientX != null ? this.groundAt(clientX, clientY, Object.assign({}, g)) : null;
     g.d = clamp(g.d * factor, MAP3D.MIN_DIST, this.maxDist());
-    if (clientX != null) {
-      const p = this.groundAt(clientX, clientY, this.cam);
-      if (p) { const k = 1 - g.d / old; g.tx += (p.x - g.tx) * k; g.tz += (p.z - g.tz) * k; }
+    if (p) {
+      const q = this.groundAt(clientX, clientY, Object.assign({}, g));
+      if (q) { g.tx += p.x - q.x; g.tz += p.z - q.z; } else { const k = 1 - g.d / old; g.tx += (p.x - g.tx) * k; g.tz += (p.z - g.tz) * k; }
     }
+    if (clientX != null) this.placeCamera(this.cam);
     this.clampGoal();
     this.dirty = true;
     this.labelsDirty = true;
@@ -1567,7 +1581,7 @@ class Map3D {
     cv.addEventListener('contextmenu', e => e.preventDefault());
     cv.addEventListener('wheel', e => {
       e.preventDefault(); e.stopPropagation();
-      this.zoomBy(Math.exp(e.deltaY * 0.0014), e.clientX, e.clientY);
+      this.zoomBy(Math.exp(wheelPixels(e) * 0.0014), e.clientX, e.clientY);
     }, { passive: false });
     cv.addEventListener('pointerdown', e => {
       if (!this.world) return;
