@@ -487,30 +487,49 @@ function tickIGLeaders(game, c) {
 // capital, stage 5): co-opting buys a seat on a government council (a salary from the treasury) and
 // angers the group's radical wing, who see their leader bought; a smear needs no capital but can be
 // exposed where the press is free.
-const IG_ACTIONS = {
-  coopt: { name: 'Co-opt', money: 0.001, desc: 'Bring the leader into the fold with a seat on a government council: they turn moderate. It costs a salary (0.1% of GDP), −2 approval, and the group\'s radical wing grows angrier (+10 radicalism).' },
-  discredit: { name: 'Discredit', desc: 'Smear the leader until the group replaces them: −6 loyalty, −2 legitimacy. With a free press, the smear is exposed one time in three: −8 more legitimacy and the group turns further against us.' },
-};
+const IG_ACTIONS = registerActionTable('ig', {
+  coopt: {
+    name: 'Co-opt', money: 0.001,
+    desc: 'Bring the leader into the fold with a seat on a government council: they turn moderate. It costs a salary (0.1% of GDP), −2 approval, and the group\'s radical wing grows angrier (+10 radicalism).',
+    targetKey: f => f,
+    check: (game, c, f) => (!(c.igLeaders && c.igLeaders[f]) ? 'Unknown leader.' : null),
+    run(game, c, f) {
+      const ch = ensureIGLeaders(game, c)[f];
+      ch.stance = 'moderate'; adjust(c, { approval: -2 }); c.factions[f] = clamp(c.factions[f] + 3, 0, 100);
+      const k = typeof MOVEMENT_KEYS !== 'undefined' ? MOVEMENT_KEYS.find(x => MOVEMENT_IG[x] === f) : null, m = k && c.movements && c.movements[k];
+      if (m) m.radicalism = clamp((m.radicalism || 0) + 10, 0, 100);
+      return `${ch.name} accepts a seat on a government council and tones it down.${m ? ` The ${MOVEMENTS[k].name} call it a betrayal.` : ''}`;
+    },
+  },
+  discredit: {
+    name: 'Discredit',
+    desc: 'Smear the leader until the group replaces them: −6 loyalty, −2 legitimacy. With a free press, the smear is exposed one time in three: −8 more legitimacy and the group turns further against us.',
+    targetKey: f => f,
+    check: (game, c, f) => (!(c.igLeaders && c.igLeaders[f]) ? 'Unknown leader.' : null),
+    run(game, c, f) {
+      const ch = ensureIGLeaders(game, c)[f];
+      for (const k in c.movements || {}) if (c.movements[k].leader === ch) c.movements[k].leader = null;
+      c.igLeaders[f] = makeIGLeader(game, c, f);
+      adjust(c, { legitimacy: -2 });
+      c.factions[f] = clamp(c.factions[f] - 6, 0, 100);
+      const exposed = c.laws.press === 'free' && game.rng.chance(SMEAR_EXPOSED);
+      if (exposed) { adjust(c, { legitimacy: -8 }); c.factions[f] = clamp(c.factions[f] - 6, 0, 100); logNews(game, `The press exposes a government smear campaign in ${c.name}.`, 'gov', [c.id]); }
+      return `${ch.name} is disgraced. The ${FACTIONS[f].name.toLowerCase()} choose ${c.igLeaders[f].name} (${c.igLeaders[f].stance}) instead.${exposed ? ' But the papers have the story of who was behind it.' : ''}`;
+    },
+  },
+});
 const SMEAR_EXPOSED = 1 / 3;
 
+function igActionList(game, c, f) {
+  if (!(c.igLeaders && c.igLeaders[f])) return [];
+  return listActions(game, c, IG_ACTIONS, f, { scope: 'ig' });
+}
+
 function igAction(game, f, action) {
-  const c = game.countries[game.player], A = IG_ACTIONS[action];
+  const c = game.countries[game.player];
   const ch = ensureIGLeaders(game, c)[f];
-  if (!A || !ch) return { ok: false, msg: 'Unknown action.' };
-  if (A.money) c.treasury -= A.money * (c.gdpNom || c.gdp);
-  if (action === 'coopt') {
-    ch.stance = 'moderate'; adjust(c, { approval: -2 }); c.factions[f] = clamp(c.factions[f] + 3, 0, 100);
-    const k = typeof MOVEMENT_KEYS !== 'undefined' ? MOVEMENT_KEYS.find(x => MOVEMENT_IG[x] === f) : null, m = k && c.movements && c.movements[k];
-    if (m) m.radicalism = clamp((m.radicalism || 0) + 10, 0, 100);
-    return { ok: true, msg: `${ch.name} accepts a seat on a government council and tones it down.${m ? ` The ${MOVEMENTS[k].name} call it a betrayal.` : ''}` };
-  }
-  for (const k in c.movements || {}) if (c.movements[k].leader === ch) c.movements[k].leader = null;
-  c.igLeaders[f] = makeIGLeader(game, c, f);
-  adjust(c, { legitimacy: -2 });
-  c.factions[f] = clamp(c.factions[f] - 6, 0, 100);
-  const exposed = c.laws.press === 'free' && game.rng.chance(SMEAR_EXPOSED);
-  if (exposed) { adjust(c, { legitimacy: -8 }); c.factions[f] = clamp(c.factions[f] - 6, 0, 100); logNews(game, `The press exposes a government smear campaign in ${c.name}.`, 'gov', [c.id]); }
-  return { ok: true, msg: `${ch.name} is disgraced. The ${FACTIONS[f].name.toLowerCase()} choose ${c.igLeaders[f].name} (${c.igLeaders[f].stance}) instead.${exposed ? ' But the papers have the story of who was behind it.' : ''}` };
+  if (!ch || !IG_ACTIONS[action]) return { ok: false, msg: 'Unknown action.' };
+  return performAction(game, c, IG_ACTIONS, action, f, { scope: 'ig' });
 }
 
 // Paying an interest group's price (winners.js, interestPrices): their bill goes before parliament or

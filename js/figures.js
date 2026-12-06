@@ -351,36 +351,42 @@ function tickWarHeroes(game, c) {
 
 // ------------------------------------------------------------------ player actions
 
-const FIGURE_ACTIONS = {
-  patronize: { name: 'Patronize', money: 0.002, desc: 'A state prize and a stipend for three years: their renown grows faster and their politics drift toward the regime. Inventors get a laboratory (+50% to their research).' },
-  ban: { name: 'Ban their works', desc: 'Censor them: their works circulate only underground at home. Freedom −2, intelligentsia −4, and they may flee abroad and write from exile. Not possible with a free press.' },
-};
+const FIGURE_ACTIONS = registerActionTable('figure', {
+  patronize: {
+    name: 'Patronize', money: 0.002,
+    desc: 'A state prize and a stipend for three years: their renown grows faster and their politics drift toward the regime. Inventors get a laboratory (+50% to their research).',
+    targetKey: f => f && f.id,
+    check: (game, c, f) => (!f ? 'Nothing to do.' : f.exile != null ? `${f.name} lives in exile, beyond our reach.` : f.patron > game.month ? `${f.name} already enjoys our patronage.` : null),
+    run(game, c, f) {
+      f.patron = game.month + 36;
+      if (f.kind === 'inventor') f.lab = 36;
+      f.renown = clamp(f.renown + 6, 0, 100);
+      f.nextWork = Math.min(f.nextWork, game.month + 12);
+      f.ideo.econ += (GOVS[c.gov].econ - f.ideo.econ) * 0.3;
+      f.ideo.auth += (GOVS[c.gov].auth - f.ideo.auth) * 0.3;
+      if (f.kind !== 'inventor') adjust(c, { intelligentsia: 2 });
+      return `${f.name} accepts the state's patronage.`;
+    },
+  },
+  ban: {
+    name: 'Ban their works',
+    desc: 'Censor them: their works circulate only underground at home. Freedom −2, intelligentsia −4, and they may flee abroad and write from exile. Not possible with a free press.',
+    targetKey: f => f && f.id,
+    check: (game, c, f) => (!f ? 'Nothing to do.' : f.exile != null ? `${f.name} lives in exile, beyond our reach.` : f.kind === 'inventor' || f.banned ? 'hidden' : pressStrength(c) === 1 ? 'Not possible with a free press.' : null),
+    run(game, c, f) { return banFigure(game, c, f); },
+  },
+});
+
+function figureActionList(game, c, f) {
+  if (!f || f.exile != null) return [];
+  return listActions(game, c, FIGURE_ACTIONS, f, { scope: 'figure' });
+}
 
 function figureAction(game, id, action) {
   const c = game.countries[game.player];
   const f = (c.figures || []).find(x => x.id === id);
-  const A = FIGURE_ACTIONS[action];
-  if (!f || !A) return { ok: false, msg: 'Nothing to do.' };
-  if (f.exile != null) return { ok: false, msg: `${f.name} lives in exile, beyond our reach.` };
-  const why = costOk(c, A);
-  if (why) return { ok: false, msg: why };
-  if (action === 'ban') {
-    if (f.kind === 'inventor') return { ok: false, msg: 'There is nothing to ban.' };
-    if (f.banned) return { ok: false, msg: 'Already banned.' };
-    if (pressStrength(c) === 1) return { ok: false, msg: 'Not possible with a free press.' };
-    payCost(c, A);
-    return { ok: true, msg: banFigure(game, c, f) };
-  }
-  if (f.patron > game.month) return { ok: false, msg: `${f.name} already enjoys our patronage.` };
-  payCost(c, A);
-  f.patron = game.month + 36;
-  if (f.kind === 'inventor') f.lab = 36;
-  f.renown = clamp(f.renown + 6, 0, 100);
-  f.nextWork = Math.min(f.nextWork, game.month + 12);
-  f.ideo.econ += (GOVS[c.gov].econ - f.ideo.econ) * 0.3;
-  f.ideo.auth += (GOVS[c.gov].auth - f.ideo.auth) * 0.3;
-  if (f.kind !== 'inventor') adjust(c, { intelligentsia: 2 });
-  return { ok: true, msg: `${f.name} accepts the state's patronage.` };
+  if (!f) return { ok: false, msg: 'Nothing to do.' };
+  return performAction(game, c, FIGURE_ACTIONS, action, f, { scope: 'figure' });
 }
 
 // The most renowned people alive in the world, for the World tab.

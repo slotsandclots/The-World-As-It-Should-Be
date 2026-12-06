@@ -147,6 +147,43 @@ function payInterest(game, c, interest) {
 }
 
 // Each month, after the budget: fund the change in debt from real lenders.
+function reconcileDebtHolders(game, c) {
+  if (!c || !c.alive) return { kind: 'unchanged', short: 0 };
+  const D = ensureDebt(c);
+  if (!D.last) D.last = { savers: 0, banks: 0, foreign: 0, printed: 0, shortfall: 0, repaid: 0 };
+  const owed = Math.max(0, -c.treasury), held = debtTotal(D);
+  const change = owed - held;
+  if (change < -1e-9) {
+    // A surplus repays lenders: unpaid bills first, then everyone pro rata.
+    let rep = -change;
+    D.last.repaid = (D.last.repaid || 0) + rep;
+    const a = Math.min(D.arrears, rep); D.arrears -= a; rep -= a;
+    const tot = debtTotal(D);
+    if (tot > 0 && rep > 0) {
+      const f = Math.min(1, rep / tot);
+      borrowFrom(game, c, 'savers', -D.savers * f);
+      D.banks -= D.banks * f;
+      for (const id of Object.keys(D.foreign)) borrowFrom(game, c, 'foreign', -D.foreign[id] * f, +id);
+    }
+    return { kind: 'repaid', short: 0 };
+  }
+  if (change <= 1e-9) return { kind: 'unchanged', short: 0 };
+  // New borrowing.
+  const off = lendingOffers(game, c);
+  const take = Math.min(1, change / Math.max(1e-12, off.total));
+  if (off.savers > 0) { borrowFrom(game, c, 'savers', off.savers * take); D.last.savers = (D.last.savers || 0) + off.savers * take; }
+  if (off.banks > 0) { borrowFrom(game, c, 'banks', off.banks * take); D.last.banks = (D.last.banks || 0) + off.banks * take; }
+  for (const [id, amt] of off.foreign) { borrowFrom(game, c, 'foreign', amt * take, id); D.last.foreign = (D.last.foreign || 0) + amt * take; }
+  const short = change - off.total * take;
+  if (short > 1e-9) {
+    // Nobody will lend the rest: the state owes its workers and suppliers.
+    borrowFrom(game, c, 'arrears', short);
+    D.last.shortfall = (D.last.shortfall || 0) + short;
+    return { kind: 'short', short };
+  }
+  return { kind: 'borrowed', short: 0 };
+}
+
 function financeBudget(game, c) {
   const D = ensureDebt(c);
   const E = econOf(c);
@@ -161,38 +198,15 @@ function financeBudget(game, c) {
   D.trust = tr.value;
   D.yield = debtYield(c, D.trust);
 
-  const owed = Math.max(0, -c.treasury), held = debtTotal(D);
-  let change = owed - held;
-  if (change < -1e-9) {
-    // A surplus repays lenders: unpaid bills first, then everyone pro rata.
-    let rep = -change;
-    D.last.repaid = rep;
-    const a = Math.min(D.arrears, rep); D.arrears -= a; rep -= a;
-    const tot = debtTotal(D);
-    if (tot > 0 && rep > 0) {
-      const f = Math.min(1, rep / tot);
-      borrowFrom(game, c, 'savers', -D.savers * f);
-      D.banks -= D.banks * f;
-      for (const id of Object.keys(D.foreign)) borrowFrom(game, c, 'foreign', -D.foreign[id] * f, +id);
-    }
+  const res = reconcileDebtHolders(game, c);
+  if (res.kind === 'repaid' || res.kind === 'unchanged') {
     D.payFrac += (1 - D.payFrac) * smooth(0.3);
     calmMonth(D);
     return;
   }
-  if (change <= 1e-9) { D.payFrac += (1 - D.payFrac) * smooth(0.3); calmMonth(D); return; }
-  // New borrowing.
-  const off = lendingOffers(game, c);
-  const take = Math.min(1, change / Math.max(1e-12, off.total));
-  if (off.savers > 0) { borrowFrom(game, c, 'savers', off.savers * take); D.last.savers = off.savers * take; }
-  if (off.banks > 0) { borrowFrom(game, c, 'banks', off.banks * take); D.last.banks = off.banks * take; }
-  for (const [id, amt] of off.foreign) { borrowFrom(game, c, 'foreign', amt * take, id); D.last.foreign += amt * take; }
-  const short = change - off.total * take;
-  if (short > 1e-9) {
-    // Nobody will lend the rest: the state owes its workers and suppliers.
-    borrowFrom(game, c, 'arrears', short);
-    D.last.shortfall = short;
+  if (res.kind === 'short') {
     const spendM = c.budget ? c.budget.spend : 0;
-    D.payFrac = clamp(D.payFrac - (spendM > 0 ? short / spendM : 0.1), 0.55, 1);
+    D.payFrac = clamp(D.payFrac - (spendM > 0 ? res.short / spendM : 0.1), 0.55, 1);
     D.calm = 0;
     if (!D.crisis) {
       D.began = game.month;

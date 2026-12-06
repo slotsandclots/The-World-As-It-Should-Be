@@ -80,7 +80,7 @@ function tradeLevers(game, c) {
     bloc: bloc ? bloc.name : null, agreements: c.trade.length, partners: [], suppliers: [], builds: [],
   };
   const act = id => DIPLO_ACTIONS.find(a => a.id === id);
-  const why = (a, t) => { const r = a.check(game, c, t); return r === 'hidden' ? 'hidden' : r || costOk(c, a); };
+  const why = (a, t) => checkAction(game, c, a, t, { scope: 'diplo' });
   // A trade agreement: our biggest partners without one.
   const vol = {};
   for (const k in T.to) vol[k] = (vol[k] || 0) + T.to[k].v;

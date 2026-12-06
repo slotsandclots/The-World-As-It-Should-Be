@@ -888,6 +888,13 @@ function endWar(game, war, reason) {
       if (game.countries[x].alive && game.countries[y].alive) setRel(game, x, y, -50);
     }
   }
+  const warAct = actionEntry(DIPLO_ACTIONS, 'war');
+  if (warAct) {
+    for (const id of war.a.concat(war.b)) {
+      const m = game.countries[id];
+      if (m && m.alive) recordActionWait(game, m, warAct, null, { scope: 'diplo' });
+    }
+  }
   const verdict = war.gainsA > war.gainsB ? `${game.countries[war.a[0] ?? 0].name}'s side came out ahead` : war.gainsB > war.gainsA ? 'the defenders came out ahead' : 'neither side gained much';
   const L = war.lost || { A: 0, B: 0 }, fallen = L.A + L.B;
   const toll = fallen >= 50 ? ` ${fmtSoldiers(fallen)} soldiers fell in ${(war.fought ? war.fought.A + war.fought.B : 0)} battles.` : '';
@@ -1013,22 +1020,32 @@ function settleWar(game, war, side, reason) {
   logNews(game, `${game.countries[pid].name} signs a separate peace in the ${war.name}.`, 'war', [pid]);
 }
 
-const PEACE_OFFER_PC = 10;
+const PEACE_OFFER_PC = 0;
 function peaceOfferWait(game, war) {
-  return war ? Math.max(0, (war.lastPlayerOffer === undefined ? -99 : war.lastPlayerOffer) + 6 - game.month) : 0;
+  return war ? Math.max(0, (war.lastPlayerOffer === undefined ? -99 : war.lastPlayerOffer) + (war.offerWait || 6) - game.month) : 0;
 }
 
 function offerPeaceTerms(game, warId, terms) {
   terms = terms || {};
   const war = game.wars.find(w => w.id === warId);
   if (!war) return { ok: false, msg: 'That war is already over.' };
-  const pid = game.player;
+  const pid = game.player, c = game.countries[pid];
   const side = war.a.includes(pid) ? 'a' : 'b';
   const enemy = (side === 'a' ? war.b : war.a)[0];
   const wait = peaceOfferWait(game, war);
   if (wait > 0) return { ok: false, msg: `They rejected our last offer and won't hear new terms for ${wait} more month${wait > 1 ? 's' : ''}.` };
+  const waitM = mandateWait(game, c, 6);
   war.lastPlayerOffer = game.month;
-  if (!game.rng.chance(peaceChance(game, war, pid, terms))) return { ok: false, msg: 'The enemy rejects our terms. They will not negotiate again for six months.' };
+  war.offerWait = waitM;
+  if (!game.rng.chance(peaceChance(game, war, pid, terms))) {
+    // A rebuffed peace offer costs standing and adds war weariness, instead of political capital.
+    if (c) {
+      c.legitimacy = clamp(c.legitimacy - 2, 0, 100);
+      c.warExhaustion = clamp((c.warExhaustion || 0) + 2, 0, 100);
+    }
+    war[side === 'a' ? 'exA' : 'exB'] = clamp(war[side === 'a' ? 'exA' : 'exB'] + 2, 0, 100);
+    return { ok: false, msg: `The enemy rejects our terms (legitimacy −2, war exhaustion +2). They will not negotiate again for ${waitM} months.` };
+  }
   const result = applyPeaceTerms(game, pid, enemy, terms);
   (war.settledWith = war.settledWith || []).push(enemy);
   // If we lead our side, the peace we sign is the peace of the whole war (worldwar.js).
@@ -1045,9 +1062,6 @@ function negotiatePeace(game, warId, terms) {
   if (!war) return { ok: false, msg: 'That war is already over.' };
   const wait = peaceOfferWait(game, war);
   if (wait > 0) return { ok: false, msg: `They rejected our last offer and won't hear new terms for ${wait} more month${wait > 1 ? 's' : ''}.` };
-  const c = game.countries[game.player];
-  if (!c || c.pc < PEACE_OFFER_PC) return { ok: false, msg: `Needs ${PEACE_OFFER_PC} political capital.` };
-  c.pc -= PEACE_OFFER_PC;
   return offerPeaceTerms(game, warId, terms);
 }
 
@@ -1099,6 +1113,9 @@ function relationTarget(game, a, b) {
 function tickDiplomacy(game) {
   const rng = game.rng;
   const alive = game.countries.filter(c => c.alive);
+  const tradeAct = actionEntry(DIPLO_ACTIONS, 'trade');
+  const allyAct = actionEntry(DIPLO_ACTIONS, 'alliance');
+  const warAct = actionEntry(DIPLO_ACTIONS, 'war');
   for (let i = 0; i < alive.length; i++) {
     for (let j = i + 1; j < alive.length; j++) {
       const a = alive[i], b = alive[j];
@@ -1124,16 +1141,24 @@ function tickDiplomacy(game) {
     }
     if (war) continue;
     if (o.id === game.player) {
-      if (!c.allies.includes(o.id) && rel > 60 && rng.chance(0.03)) game.pending.push({ type: 'diploOffer', kind: 'alliance', from: c.id });
-      else if (!c.trade.includes(o.id) && rel > 30 && rng.chance(0.03)) game.pending.push({ type: 'diploOffer', kind: 'trade', from: c.id });
+      if (!c.allies.includes(o.id) && rel > 60 && !checkAction(game, c, allyAct, o, { scope: 'diplo' }) && rng.chance(0.03)) {
+        payCost(c, allyAct, o); recordActionWait(game, c, allyAct, o, { scope: 'diplo' });
+        game.pending.push({ type: 'diploOffer', kind: 'alliance', from: c.id });
+      } else if (!c.trade.includes(o.id) && rel > 30 && !checkAction(game, c, tradeAct, o, { scope: 'diplo' }) && rng.chance(0.03)) {
+        payCost(c, tradeAct, o); recordActionWait(game, c, tradeAct, o, { scope: 'diplo' });
+        game.pending.push({ type: 'diploOffer', kind: 'trade', from: c.id });
+      }
       continue;
     }
-    // The foreign minister's embassies get treaties signed (cabinetFx, characters.js).
+    // The foreign minister's embassies get treaties signed (cabinetFx, characters.js);
+    // AI nations pay the same diplomatic costs and obey the same cooldowns (rule 6).
     const emb = c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1;
-    if (!c.trade.includes(o.id) && rel > 30 && rng.chance(0.05 * emb)) {
+    if (!c.trade.includes(o.id) && rel > 30 && !checkAction(game, c, tradeAct, o, { scope: 'diplo' }) && rng.chance(0.05 * emb)) {
+      payCost(c, tradeAct, o); recordActionWait(game, c, tradeAct, o, { scope: 'diplo' });
       c.trade.push(o.id); o.trade.push(c.id);
     }
-    if (!c.allies.includes(o.id) && rel > 65 && rng.chance(0.03 * emb)) {
+    if (!c.allies.includes(o.id) && rel > 65 && !checkAction(game, c, allyAct, o, { scope: 'diplo' }) && rng.chance(0.03 * emb)) {
+      payCost(c, allyAct, o); recordActionWait(game, c, allyAct, o, { scope: 'diplo' });
       c.allies.push(o.id); o.allies.push(c.id);
       logNews(game, `${c.name} and ${o.name} sign a defensive alliance.`, 'diplo', [c.id, o.id]);
     }
@@ -1141,6 +1166,7 @@ function tickDiplomacy(game) {
   // AI wars of aggression
   for (const c of alive) {
     if (c.id === game.player || !c.alive || c.overlord != null || isAtWar(game, c.id) || c.stability < 35 || c.monthsInRegime < 6) continue;
+    if (warAct && actionWait(game, c, warAct, null, { scope: 'diplo' }) > 0) continue;
     const g = GOVS[c.gov];
     for (const n of getNeighbors(game, c.id)) {
       const rel = relation(game, c.id, n);
@@ -1155,6 +1181,7 @@ function tickDiplomacy(game) {
       // Nationalists want their people home: claims make war far more likely.
       const p = g.aggression * leaderAggression(c) * 0.012 * Math.min(2, Math.max(0.15, ratio - 1)) * Math.max(0.3, -rel / 50) * (1 + Math.min(3, claims) * 0.8) * (claims && c.laws && c.laws.citizenship === 'persecution' ? 1.5 : 1) * ap.mult;
       if (rng.chance(p)) {
+        if (warAct) recordActionWait(game, c, warAct, null, { scope: 'diplo' });
         declareWar(game, c.id, n);
         if (ap.revenge > 0.1) logNews(game, `${c.name} goes to war to avenge its defeat by ${game.countries[n].name}.`, 'war', [c.id, n]);
         else if (claims) logNews(game, `${c.name} vows to bring its people in ${game.countries[n].name} home.`, 'war', [c.id, n]);
@@ -1512,6 +1539,8 @@ const SYSTEMS = [
   { id: 'diplomacy', every: RHYTHM.MONTH, run: game => tickDiplomacy(game) },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
+  // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders.
+  { id: 'debtSync', every: RHYTHM.MONTH, run(game) { if (typeof reconcileDebtHolders === 'function') for (const c of game.countries) if (c.alive) reconcileDebtHolders(game, c); } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
 ];
@@ -1656,13 +1685,7 @@ function continueRegime(game) { if (game) game.playerMonths = 0; }
 function leaveNation(game) { if (game) game.player = -1; }
 
 // ------------------------------------------------------------------ player actions
-
-function costOk(c, a) {
-  if (c.pc < (a.pc || 0)) return `Needs ${a.pc} political capital.`;
-  if (a.money && c.treasury - a.money * (c.gdpNom || c.gdp) < -(c.gdpNom || c.gdp)) return 'The treasury cannot borrow any more.';
-  return null;
-}
-function payCost(c, a) { c.pc -= a.pc || 0; if (a.money) c.treasury -= a.money * (c.gdpNom || c.gdp); }
+// costOk, payCost, checkAction, listActions and performAction live in actions.js.
 
 const free = c => GOVS[c.gov].elections === 'free';
 const CRISIS_LEVEL = 30;
@@ -1673,9 +1696,9 @@ const CRISIS_LEVEL = 30;
 // radical movements, an anti-corruption drive on the officials who take, a purge on the disloyal
 // generals, liberalizing reforms through the press and assembly laws, propaganda through the press (state media's
 // reach, or the papers' attitudes), the rally through the nationalist movement.
-const DOMESTIC_ACTIONS = [
+const DOMESTIC_ACTIONS = registerActionTable('dom', [
   {
-    id: 'propaganda', name: 'Propaganda Campaign', money: 0.002, wait: 12,
+    id: 'propaganda', name: 'Propaganda Campaign', money: 0.002, wait: 12, log: true,
     desc: 'Where the state runs the press, its message reaches as many as can read it (or own a radio): approval for 6 months. Where papers are licensed or free, the government plants stories and buys advertising: each paper warms to us (less under a free press), and the direct effect is smaller. The public drifts toward the regime\'s ideology. Costs 0.2% of GDP; once a year.',
     check: () => null,
     run(game, c) {
@@ -1693,7 +1716,7 @@ const DOMESTIC_ACTIONS = [
     },
   },
   {
-    id: 'crackdown', name: 'Crack Down on Dissent', money: 0.001, wait: 12,
+    id: 'crackdown', name: 'Crack Down on Dissent', money: 0.001, wait: 12, log: true,
     desc: 'The police break up the most radical movements (up to two): they shrink, lose their leaders and nurse a grudge, and a very radical one riots. Freedom and the intelligentsia suffer; far costlier in a free society. Once a year.',
     check: () => null,
     run(game, c) {
@@ -1707,9 +1730,9 @@ const DOMESTIC_ACTIONS = [
     },
   },
   {
-    id: 'reforms', name: 'Liberalizing Reforms', wait: 12,
+    id: 'reforms', name: 'Liberalizing Reforms', wait: 12, log: true,
     desc: 'Put the next freedom before parliament (or the power base): a licensed press instead of state media, then a free press, the right to meet, the right to protest. It passes or fails like any bill, and each interest group reacts to the law itself. Political prisoners are released: the liberal movement cools.',
-    check: c => (c.reform ? 'Another reform is already under way.' : !studentsDemand(c) ? 'Our laws already guarantee a free press and the right to protest.' : null),
+    check: (game, c) => (c.reform ? 'Another reform is already under way.' : !studentsDemand(c) ? 'Our laws already guarantee a free press and the right to protest.' : null),
     run(game, c) {
       const d = studentsDemand(c);
       const r = proposeLaw(game, c, d.cat, d.opt);
@@ -1720,7 +1743,7 @@ const DOMESTIC_ACTIONS = [
     },
   },
   {
-    id: 'anticorruption', name: 'Anti-Corruption Drive', money: 0.003, wait: 24,
+    id: 'anticorruption', name: 'Anti-Corruption Drive', money: 0.003, wait: 24, log: true,
     desc: 'Investigators go after the corrupt ministers and generals: those caught lose their posts, what they took goes back to the treasury, and corruption falls with each. Their friends at court remember; business is wary. Costs 0.3% of GDP; once in two years.',
     check: () => null,
     run(game, c) {
@@ -1742,7 +1765,7 @@ const DOMESTIC_ACTIONS = [
     },
   },
   {
-    id: 'rally', name: 'Nationalist Rally', wait: 12,
+    id: 'rally', name: 'Nationalist Rally', wait: 12, log: true,
     desc: 'The government calls the nation into the streets behind it: the nationalist movement grows but follows the government\'s lead for a while (radicalism falls), and the fervor lifts approval for 4 months, the more the larger the movement. The officers approve; every neighbor takes offence (relations −10), and the public grows more authoritarian. Once a year.',
     check: () => null,
     run(game, c) {
@@ -1758,9 +1781,9 @@ const DOMESTIC_ACTIONS = [
     },
   },
   {
-    id: 'purge', name: 'Purge the Officer Corps', wait: 24,
+    id: 'purge', name: 'Purge the Officer Corps', wait: 24, log: true,
     desc: 'The generals whose loyalty is doubtful (under 50) are dismissed and replaced by handpicked men; their units are broken up (the army shrinks 6% for each, at most 20%), the officer corps is shaken and their friends at court remember. Once in two years.',
-    check: c => (free(c) ? 'Not possible in a free society.' : null),
+    check: (game, c) => (free(c) ? 'Not possible in a free society.' : null),
     run(game, c) {
       const out = (c.generals || []).filter(g => g.loyalty < 50);
       if (!out.length) { adjust(c, { military: -3 }); return 'The officers are vetted; none is found wanting, and the corps resents the suspicion.'; }
@@ -1773,36 +1796,36 @@ const DOMESTIC_ACTIONS = [
     },
   },
   {
-    id: 'campaign', name: 'Election Campaign', money: 0.003, wait: 6,
+    id: 'campaign', name: 'Election Campaign', money: 0.003, wait: 6, log: true,
     desc: 'Boost your party in the polls. The effect fades over the following months. Costs 0.3% of GDP.',
-    check: c => (free(c) ? null : 'hidden'),
+    check: (game, c) => (free(c) ? null : 'hidden'),
     run(game, c) { const p = rulingPartyObj(c); p.boost += 0.25; return `${p.name} launches a nationwide campaign.`; },
   },
   {
-    id: 'snap', name: 'Call Snap Election', wait: 12,
+    id: 'snap', name: 'Call Snap Election', wait: 12, log: true,
     desc: 'Hold an election in two months. Win it to renew your mandate and legitimacy; lose it and you are out.',
-    check: (c, game) => (!free(c) ? 'hidden' : c.emergency ? 'Elections are suspended.' : c.nextElection - game.month <= 4 ? 'An election is already imminent.' : null),
+    check: (game, c) => (!free(c) ? 'hidden' : c.emergency ? 'Elections are suspended.' : c.nextElection - game.month <= 4 ? 'An election is already imminent.' : null),
     run(game, c) { c.nextElection = game.month + 2; return 'Parliament is dissolved. The country goes to the polls in two months.'; },
   },
   {
-    id: 'fraud', name: 'Rig the Next Election', wait: 0,
+    id: 'fraud', name: 'Rig the Next Election', wait: 0, log: true,
     desc: 'Stuff the ballot boxes: about +18% for your party. 35% chance of exposure (stability −15, legitimacy −25, intelligentsia −20).',
-    check: c => (!free(c) ? 'hidden' : c.flags.fraud ? 'Already arranged.' : null),
+    check: (game, c) => (!free(c) ? 'hidden' : c.flags.fraud ? 'Already arranged.' : null),
     run(game, c) { c.flags.fraud = true; return 'Trusted officials are placed in the electoral commission.'; },
   },
   {
-    id: 'emergency', name: 'Declare State of Emergency', wait: 0,
+    id: 'emergency', name: 'Declare State of Emergency', wait: 0, log: true,
     desc: 'Suspend elections indefinitely. Unrest −15 now, but freedom, legitimacy and intelligentsia loyalty fall while it lasts.',
-    check: c => (!free(c) || c.emergency ? 'hidden' : null),
+    check: (game, c) => (!free(c) || c.emergency ? 'hidden' : null),
     run(game, c) { c.emergency = true; adjust(c, { unrest: -15, intelligentsia: -15, legitimacy: -10 }); return 'Emergency powers are invoked. Elections are suspended.'; },
   },
   {
-    id: 'endEmergency', name: 'End State of Emergency', wait: 0,
+    id: 'endEmergency', name: 'End State of Emergency', wait: 0, log: true,
     desc: 'Restore normal constitutional rule. Elections will be held within three months.',
-    check: c => (c.emergency ? null : 'hidden'),
+    check: (game, c) => (c.emergency ? null : 'hidden'),
     run(game, c) { c.emergency = false; c.nextElection = game.month + 3; adjust(c, { legitimacy: 5 }); return 'Emergency powers are lifted. Elections are scheduled.'; },
   },
-];
+]);
 
 // AI governments take the rebuilt actions by their situation and their politics (rule 6).
 // A regime without free elections purges its officers when a general's loyalty has sunk toward
@@ -1835,45 +1858,34 @@ function anticorruptionTargets(c) {
 }
 
 // Months until a domestic action can be taken again.
-function domesticWait(game, c, a) { const last = c.acted && c.acted[a.id]; return a.wait && last != null ? Math.max(0, last + a.wait - game.month) : 0; }
+function domesticWait(game, c, a) { return actionWait(game, c, a, null, { scope: 'dom' }); }
 
-function domesticActionList(game, c) {
-  return DOMESTIC_ACTIONS.map(a => {
-    const reason = a.check(c, game);
-    if (reason === 'hidden') return null;
-    const w = domesticWait(game, c, a);
-    return { a, reason: reason || (w > 0 ? `Again in ${Math.ceil(w)} month${Math.ceil(w) === 1 ? '' : 's'}.` : null) || costOk(c, a) };
-  }).filter(Boolean);
-}
+function domesticActionList(game, c) { return listActions(game, c, DOMESTIC_ACTIONS, null, { scope: 'dom' }); }
 
 function performDomestic(game, id) { return doDomestic(game, game.countries[game.player], id); }
 
 // A domestic action by any government, the player's or an AI's (rule 6: the same costs and waits).
-function doDomestic(game, c, id) {
-  const a = DOMESTIC_ACTIONS.find(x => x.id === id);
-  const w = domesticWait(game, c, a);
-  const reason = a.check(c, game) || (w > 0 ? `Not again so soon: ${Math.ceil(w)} more month(s).` : null) || costOk(c, a);
-  if (reason) return { ok: false, msg: reason };
-  payCost(c, a);
-  if (a.wait) { c.acted = c.acted || {}; c.acted[a.id] = game.month; }
-  const msg = a.run(game, c);
-  logNews(game, `${c.name}: ${a.name}. ${msg}`, 'action', [c.id]);
-  return { ok: true, msg };
-}
+function doDomestic(game, c, id) { return performAction(game, c, DOMESTIC_ACTIONS, id, null, { scope: 'dom' }); }
 
-const DIPLO_ACTIONS = [
+const DIPLO_ACTIONS = registerActionTable('diplo', [
   {
-    id: 'improve', name: 'Improve Relations', pc: 10, money: 0.001, desc: 'Embassies, gifts and state visits: +15 relations.',
+    id: 'improve', name: 'Improve Relations', money: 0.001, wait: (game, c) => mandateWait(game, c, 6),
+    desc: 'Embassies, gifts and state visits: +15 relations. Costs 0.1% of GDP; about every 6 months per nation (scaled by mandate).',
+    targetKey: t => t && t.id,
     check: (game, c, t) => (atWarWith(game, c.id, t.id) ? 'hidden' : null),
     run(game, c, t) { const v = Math.round(15 * (c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1)); addRel(game, c.id, t.id, v); return `Relations with ${t.name} improve (+${v}).`; },
   },
   {
-    id: 'denounce', name: 'Denounce', pc: 5, desc: '−25 relations; +2 approval at home.',
+    id: 'denounce', name: 'Denounce', wait: (game, c) => mandateWait(game, c, 12),
+    desc: 'Burn relations (−25) for +2 approval at home. Once a year per nation (scaled by mandate).',
+    targetKey: t => t && t.id,
     check: (game, c, t) => (atWarWith(game, c.id, t.id) ? 'hidden' : null),
     run(game, c, t) { addRel(game, c.id, t.id, -25); adjust(c, { approval: 2 }); return `We publicly denounce the ${formalName(t)}.`; },
   },
   {
-    id: 'trade', name: 'Propose Trade Agreement', pc: 10, desc: 'Boosts growth for both nations. Needs relations of 20 or more.',
+    id: 'trade', name: 'Propose Trade Agreement', money: 0.0005, wait: (game, c) => mandateWait(game, c, 12),
+    desc: 'Send a trade delegation (0.05% of GDP): boosts growth for both nations. Needs relations of 20 or more; once a year per partner.',
+    targetKey: t => t && t.id,
     check: (game, c, t) => (c.trade.includes(t.id) || atWarWith(game, c.id, t.id) ? 'hidden' : relation(game, c.id, t.id) < 20 ? 'Relations too low (need 20).' : null),
     run(game, c, t) {
       const p = clamp((relation(game, c.id, t.id) - 10) / 40 * (c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1), 0.1, 0.95);
@@ -1884,12 +1896,15 @@ const DIPLO_ACTIONS = [
     },
   },
   {
-    id: 'cancelTrade', name: 'Cancel Trade Agreement', pc: 0, desc: 'End the trade agreement (−15 relations).',
+    id: 'cancelTrade', name: 'Cancel Trade Agreement', desc: 'End the trade agreement (−15 relations).',
+    targetKey: t => t && t.id,
     check: (game, c, t) => (c.trade.includes(t.id) ? null : 'hidden'),
     run(game, c, t) { removeTrade(game, c.id, t.id); addRel(game, c.id, t.id, -15); return 'Trade agreement cancelled.'; },
   },
   {
-    id: 'alliance', name: 'Propose Alliance', pc: 25, desc: 'A defensive pact: allies are called in when either is attacked. Needs relations of 50 or more.',
+    id: 'alliance', name: 'Propose Alliance', money: 0.001, wait: (game, c) => mandateWait(game, c, 18),
+    desc: 'A defensive pact (0.1% of GDP for summit and liaison): obliges us to answer when they are attacked. Needs relations of 50 or more; every 18 months per partner.',
+    targetKey: t => t && t.id,
     check: (game, c, t) => (c.allies.includes(t.id) || atWarWith(game, c.id, t.id) ? 'hidden' : relation(game, c.id, t.id) < 50 ? 'Relations too low (need 50).' : null),
     run(game, c, t) {
       const p = clamp((relation(game, c.id, t.id) - 40) / 45 - ideoDist(GOVS[c.gov], GOVS[t.gov]) * 0.2, 0.05, 0.95);
@@ -1900,13 +1915,15 @@ const DIPLO_ACTIONS = [
     },
   },
   {
-    id: 'breakAlliance', name: 'Break Alliance', pc: 0, desc: 'Leave the alliance (−30 relations).',
+    id: 'breakAlliance', name: 'Break Alliance', desc: 'Leave the alliance (−30 relations).',
+    targetKey: t => t && t.id,
     check: (game, c, t) => (c.allies.includes(t.id) ? null : 'hidden'),
     run(game, c, t) { removeAlly(game, c.id, t.id); addRel(game, c.id, t.id, -30); return `We break our alliance with ${t.name}.`; },
   },
   {
-    id: 'rebels', name: 'Fund Rebels', pc: 35, money: 0.004,
-    desc: 'Arm insurgents in the target (stability −12, unrest +15, and our arms strengthen any uprising for three years). 35% chance we are caught (−40 relations).',
+    id: 'rebels', name: 'Fund Rebels', money: 0.004, wait: (game, c) => mandateWait(game, c, 18),
+    desc: 'Arm insurgents in the target (0.4% of GDP; stability −12, unrest +15, and our arms strengthen any uprising for three years). 35% chance we are caught (−40 relations). Every 18 months per target.',
+    targetKey: t => t && t.id,
     check: () => null,
     run(game, c, t) {
       adjust(t, { stability: -12, unrest: 15 });
@@ -1929,13 +1946,15 @@ const DIPLO_ACTIONS = [
     },
   },
   {
-    id: 'backCivilWar', name: 'Send Arms & Funds', pc: 0,
+    id: 'backCivilWar', name: 'Send Arms & Funds',
     desc: 'Back this side in its civil war or war of secession (0.6% of GDP sent as funds and arms; +25 relations with them, −35 with their rival; once a year).',
+    targetKey: t => t && t.id,
     check: (game, c, t) => (typeof canBackCivilWar === 'function' ? canBackCivilWar(game, c, t) : 'hidden'),
     run(game, c, t) { return backCivilWar(game, c, t, false).msg; },
   },
   {
-    id: 'war', name: 'Declare War', pc: 20, desc: 'Invade a neighbor. Democracies dislike wars of aggression.',
+    id: 'war', name: 'Declare War', wait: (game, c) => mandateWait(game, c, 6),
+    desc: 'Invade a neighbor. Costs infamy, allies\' reaction and weariness; democracies dislike wars of aggression. A short cooldown follows each war.',
     check: (game, c, t) => {
       if (atWarWith(game, c.id, t.id) || t.overlord === c.id || c.overlord === t.id) return 'hidden';
       if (c.overlord != null) return 'Our overlord forbids us to start wars.';
@@ -1947,7 +1966,9 @@ const DIPLO_ACTIONS = [
     run(game, c, t) { declareWar(game, c.id, t.id); return `We are at war with ${t.name}!`; },
   },
   {
-    id: 'peace', name: 'Offer Peace', pc: PEACE_OFFER_PC, desc: 'Propose a white peace. The more exhausted and beaten they are, the likelier they accept.',
+    id: 'peace', name: 'Offer Peace',
+    desc: 'Propose a white peace. Refusal costs standing (legitimacy −2, war exhaustion +2) and triggers a wait before new terms are heard.',
+    targetKey: t => t && t.id,
     check: (game, c, t) => {
       if (!atWarWith(game, c.id, t.id)) return 'hidden';
       const w = peaceOfferWait(game, warBetween(game, c.id, t.id));
@@ -1955,23 +1976,14 @@ const DIPLO_ACTIONS = [
     },
     run(game, c, t) { return offerPeace(game, warBetween(game, c.id, t.id).id).msg; },
   },
-];
+]);
 
 function diploActionList(game, c, t) {
-  return DIPLO_ACTIONS.map(a => {
-    const reason = a.check(game, c, t);
-    if (reason === 'hidden') return null;
-    return { a, reason: reason || costOk(c, a) };
-  }).filter(Boolean);
+  return listActions(game, c, DIPLO_ACTIONS, t, { scope: 'diplo' });
 }
 
 function performDiplo(game, id, targetId) {
-  const c = game.countries[game.player], t = game.countries[targetId];
-  const a = DIPLO_ACTIONS.find(x => x.id === id);
-  const reason = a.check(game, c, t) || costOk(c, a);
-  if (reason) return { ok: false, msg: reason };
-  payCost(c, a);
-  return { ok: true, msg: a.run(game, c, t) };
+  return performAction(game, game.countries[game.player], DIPLO_ACTIONS, id, game.countries[targetId], { scope: 'diplo' });
 }
 
 // Remaking the state costs no political capital (stage 5): a failed attempt costs 20 stability and
