@@ -4708,6 +4708,26 @@ test('economic models, ownership transfers, subsidies, stockpiles, and export ba
   assert(!r.privBrokeOk, 'privatizeSector must refuse when private capital lacks funds (closed-loop)');
 });
 
+test('AI governments heed their lenders before their backers: no budget favours while interest eats a tenth of revenue', () => {
+  const r = run(`(() => {
+    const g = createGame('heed', { size: 'small', countries: 8 });
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.id !== g.player && !isAtWar(g, x.id));
+    let called = 0; const keep = aiHeedBackers; aiHeedBackers = () => { called++; };
+    const chance = g.rng.chance; g.rng.chance = () => true;
+    const N = c.gdpNom || c.gdp, try_ = interest => {
+      c.treasury = -0.1 * N; if (c.debt) c.debt.crisis = 0;
+      c.budget = Object.assign({}, c.budget, { revenue: 100, interest, net: 0 });
+      called = 0; aiPolicy(g, c); return called;
+    };
+    const low = try_(2), high = try_(20);
+    aiHeedBackers = keep; g.rng.chance = chance;
+    return { low, high, limit: AI_HEED_BURDEN };
+  })()`);
+  assert(r.low === 1, 'with interest at 2% of revenue the government still heeds its backers: ' + r.low);
+  assert(r.high === 0, 'with interest at 20% of revenue it does not: ' + r.high);
+});
+
 test('audit fixes: cooperative credit DSR & bond interest, default+bankingCrisis debt sync, bankruptcy stateLvl clamp, REBEL_MAP/TECH_TASTE coverage, stockpile release pause, tariffWinners ownership, and legitimacy _why', () => {
   const r = run(`(() => {
     // 1. Cooperative economy includes coopProfitK in ownerProfit so DSR stays sane (no perpetual false defaults/banking crises)
