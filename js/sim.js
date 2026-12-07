@@ -650,6 +650,7 @@ function changeGovernment(game, c, newGov, how, opts) {
   game.stats.regimeChanges++;
 
   const verb = how === 'coup' ? 'Military coup in' : how === 'revolution' ? 'Revolution in' : how === 'conquest' ? 'Regime imposed on' : 'Reform in';
+  chronicle(game, 'regime', [c.id], how === 'reform' ? 0.3 : 0.6, { how, from: old, to: newGov });
   logNews(game, `${verb} ${c.name}! The ${oldFormal} is no more: the ${formalName(c)} is proclaimed under ${leaderLine(c)}.`, 'gov', [c.id]);
   if (isPlayer(game, c) && (how === 'coup' || how === 'revolution')) {
     game.pending.push({ type: 'deposed', how, gov: newGov, oldGov: old, oldFormal });
@@ -737,6 +738,7 @@ function declareWar(game, aId, bId, opts) {
   game.wars.push(war);
   game.mapDirty = true;
   game.stats.wars++;
+  chronicle(game, 'war', [aId, bId], clamp((A.army + B.army) / Math.max(1, A.pop + B.pop) * 20, 0.1, 1), { war: war.id, coalition: !!opts.coalition });
   // Wars of aggression make a nation infamous, unless the target was itself a menace.
   if (!opts.coalition && (B.infamy || 0) < INFAMY.coalitionAt) addInfamy(game, aId, INFAMY.war);
   setRel(game, aId, bId, -100);
@@ -912,6 +914,7 @@ function capitulate(game, war, loserId, takerId) {
   loser.bled = (loser.bled || 0) + ((war.dead && war.dead[loserId]) || 0) / Math.max(1, loser.pop);
   for (const e of enemies) { game.truces[truceKey(loserId, e)] = game.month + 60; setRel(game, loserId, e, -60); }
   adjust(loser, { stability: -10, approval: -10 });
+  chronicle(game, 'capitulation', [loserId, takerId], 0.7, { war: war.id });
   logNews(game, `${loser.name} capitulates in the ${war.name} and cedes territory to ${game.countries[takerId].name}.`, 'war', [loserId, takerId]);
   if (loserId === game.player && loser.alive) notify(game, 'We Have Capitulated', `With our capital in enemy hands, we were forced to sign a humiliating peace in the ${war.name}, ceding more territory.`);
   if (enemies.includes(game.player)) toastPlayer(game, `${loser.name} capitulates! We gain territory.`, 'good');
@@ -944,6 +947,7 @@ function endWar(game, war, reason) {
   const verdict = war.gainsA > war.gainsB ? `${game.countries[war.a[0] ?? 0].name}'s side came out ahead` : war.gainsB > war.gainsA ? 'the defenders came out ahead' : 'neither side gained much';
   const L = war.lost || { A: 0, B: 0 }, fallen = L.A + L.B;
   const toll = fallen >= 50 ? ` ${fmtSoldiers(fallen)} soldiers fell in ${(war.fought ? war.fought.A + war.fought.B : 0)} battles.` : '';
+  chronicle(game, 'warEnd', war.a.concat(war.b), clamp(fallen / Math.max(1, war.a.concat(war.b).reduce((s, id) => s + (game.countries[id].pop || 0), 0)) * 200, 0.05, 1), { war: war.id, reason, months: game.month - war.start, fallen: Math.round(fallen) });
   logNews(game, `The ${war.name} has ended (${reason === 'peace' ? 'negotiated peace' : reason}); ${verdict}.${toll}`, 'war', war.a.concat(war.b));
   // Remembered after the peace: the record of the war (warfare.js), for the war screen and the year in review.
   (game.pastWars = game.pastWars || []).push({ id: war.id, name: war.name, start: war.start, end: game.month, reason, world: war.world || undefined,
@@ -2237,7 +2241,7 @@ function serializeGame(game) {
     lastEvents: game.lastEvents, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
-    hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
+    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
   }, saveReplacer);
 }
 
@@ -2317,7 +2321,7 @@ function deserializeGame(str) {
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
-    hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
+    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
   };
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;

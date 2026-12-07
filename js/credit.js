@@ -135,6 +135,7 @@ function bankingCrisis(game, c, law) {
     // A run on the banks: depositors lose part of their savings.
     for (const p of c._provs || []) if (p.wealth) for (const t in p.wealth) p.wealth[t] *= 0.8;
     E.bankCap = E.credit * 0.05;
+    chronicle(game, 'bankCrisis', [c.id], 0.7, { rescued: false });
     logNews(game, `Bank run in ${c.name}! Banks close their doors and savers lose a fifth of their money.`, 'crisis', [c.id]);
     if (isPlayer(game, c)) notify(game, 'A Run on the Banks', 'Panicked savers have emptied the banks. With no deposit insurance, families have lost a fifth of their savings, and lending has frozen. You must choose: bail out the banks, nationalize them, or let them fail.');
   } else {
@@ -146,6 +147,7 @@ function bankingCrisis(game, c, law) {
       c.treasury -= cost;
       if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
     }
+    chronicle(game, 'bankCrisis', [c.id], 0.5, { rescued: true });
     logNews(game, `Banking crisis in ${c.name}: the state spends ${fmtMoney(cost)} rescuing the banks.`, 'crisis', [c.id]);
     if (isPlayer(game, c)) notify(game, 'Banking Crisis', `Bad loans have wiped out the banks' capital. Deposits are insured, so the treasury has paid to keep them open, but lending will stay frozen for a while. You must choose: bail out the banks, nationalize them, or let them fail.`);
   }

@@ -91,6 +91,27 @@ for (const model of ['continents', 'archipelago', 'earth']) {
   });
 }
 
+test('structured history: records written beside the news agree with it, survive saves, and weigh what lies between two nations', () => {
+  const r = run(`(() => { const g = createGame('chron1', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    const keep = logNews, lines = []; logNews = function (game, text, kind, ids) { lines.push(text); return keep.apply(this, arguments); };
+    let wars0 = g.stats.wars, reg0 = g.stats.regimeChanges;
+    for (let i = 0; i < 25 * 12; i++) { tick(g); g.pending.length = 0; }
+    logNews = keep;
+    const n = t => chronicleOf(g, { t }).length, cnt = re => lines.filter(x => re.test(x)).length;
+    const pairs = { war: [n('war') + n('civilWar') + n('secession'), g.stats.wars - wars0], regime: [n('regime'), g.stats.regimeChanges - reg0], capitulation: [n('capitulation'), cnt(/ capitulates in the /)],
+      warEnd: [n('warEnd'), cnt(/^The .* has ended [(]/)], default: [n('default'), cnt(/ defaults on its debt: /)], leftGold: [n('leftGold'), cnt(/ leaves the gold standard; /)],
+      bankCrisis: [n('bankCrisis'), cnt(/^Bank run in |^Banking crisis in .*: the state spends/)] };
+    const w = chronicleOf(g, { t: 'war' })[0];
+    const mem = w ? memoryBetween(g, w.a[0], w.a[1]) : null;
+    const sv = deserializeGame(serializeGame(g));
+    return { pairs, total: (g.chronicle || []).length, kept: (sv.chronicle || []).length === (g.chronicle || []).length, mem: mem && mem.weight > 0 && mem.records.length > 0, shape: !w || (Array.isArray(w.a) && typeof w.m === 'number' && w.x >= 0 && w.x <= 1) }; })()`);
+  for (const k in r.pairs) assert(r.pairs[k][0] === r.pairs[k][1], k + ': records ' + r.pairs[k][0] + ' vs news ' + r.pairs[k][1]);
+  assert(r.total > 0 && r.pairs.war[0] > 0, 'a 25-year world should have a history: ' + JSON.stringify(r.pairs));
+  assert(r.kept, 'saves should keep every record');
+  assert(r.mem, 'two nations that fought should remember it');
+  assert(r.shape, 'records should carry type, actors, month and a magnitude in 0..1');
+});
+
 test('save and load round-trip', () => {
   const r = run(`(() => { const g = createGame('save1', { size: 'small' }); setPlayer(g, 0); for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
     const s = serializeGame(g); const h = deserializeGame(s);
