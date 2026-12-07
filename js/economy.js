@@ -273,9 +273,10 @@ const BARGAIN = { U_NORMAL: 0.015, RANGE: [0.85, 1.15],
   unions: { base: 0.03, org: 0.0015, orgMax: 0.03, tight: 0.03, slack: 0.012 },
   none: { base: -0.03, org: 0, orgMax: 0, tight: 0.015, slack: 0.03 },
   stateUnions: { base: 0, org: 0, orgMax: 0, tight: 0.008, slack: 0.008 } };
-// The target and its named parts (read-only; the Economy tab shows them).
-function bargainParts(c) {
-  const E = c.econ, law = (c.laws && c.laws.labor) || 'none', B = BARGAIN[law] || BARGAIN.none;
+// The target and its named parts (read-only; the Economy tab shows them). lawOpt: a labor
+// law to judge instead of the nation's own (the reform card's preview).
+function bargainParts(c, lawOpt) {
+  const E = c.econ, law = lawOpt || (c.laws && c.laws.labor) || 'none', B = BARGAIN[law] || BARGAIN.none;
   const u = E.unemployment || 0, x = clamp((u - BARGAIN.U_NORMAL) / BARGAIN.U_NORMAL, -1, 2);
   const lm = c.movements && c.movements.labor ? c.movements.labor.support || 0 : 0;
   const parts = [];
