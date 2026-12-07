@@ -461,8 +461,8 @@ button.cand .skill { grid-template-columns: 100px 1fr 18px; }
 .tech.cur { background: linear-gradient(90deg, #c9a45a1e, transparent); margin: 0 -13px; padding: 8px 13px; box-shadow: inset 2px 0 0 var(--gold); }
 .card.bloc table.list { margin-top: 6px; }
 
-#tab-body a, .modal a { color: var(--gold-hi); text-decoration: none; border-bottom: 1px dotted var(--gold-lo); }
-#tab-body a:hover { color: #fff; }
+#tab-body a, .modal a, #map-legend a, .ws-win a { color: var(--gold-hi); text-decoration: none; border-bottom: 1px dotted var(--gold-lo); }
+#tab-body a:hover, .modal a:hover, #map-legend a:hover, .ws-win a:hover { color: #fff; }
 
 @media (max-width: 1600px) { .brand span { display: none; } .medal { padding-right: 6px; } .medal-txt small { letter-spacing: .04em; } }
 @media (max-width: 1380px) {

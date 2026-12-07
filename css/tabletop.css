@@ -617,11 +617,11 @@ table.list tr.me td { background: rgba(164, 120, 48, 0.18); font-weight: 600; }
   box-shadow: inset 3px 0 0 #9b6a1e;
 }
 
-#tab-body a, .modal a {
+#tab-body a, .modal a, #map-legend a, .ws-win a {
   color: #7c4f0f;
   border-bottom-color: rgba(124, 79, 15, 0.45);
 }
-#tab-body a:hover, .modal a:hover { color: #472a04; }
+#tab-body a:hover, .modal a:hover, #map-legend a:hover, .ws-win a:hover { color: #472a04; }
 
 /* ---------- Bound-folio modals & warm title screen */
 #modal-root .backdrop {
@@ -901,17 +901,29 @@ body.hc .alert-chip { background: #ffffff; border: 1.5px solid #2b1d10; color: #
 body.hc #panel { background: #ece4d2; border-left: 3px solid #120d08; }
 body.hc #tabs { border-bottom: 2px solid #ffd573; }
 body.hc #tabs button { color: #f8eed9; }
-body.hc #tabs button.active { background: #ffffff; color: #000000; border: 1.5px solid #ffd573; }
+body.hc #tabs button:hover:not(:disabled):not(.active) { background: rgba(255, 255, 255, 0.2); color: #ffffff; }
+body.hc #tabs button.active,
+body.hc #tabs button.active:hover { background: #ffffff; color: #000000; border: 1.5px solid #ffd573; }
 body.hc .card,
 body.hc #tab-body .card,
 body.hc .modal,
+body.hc .ws-win,
 body.hc #outliner,
+body.hc #map-legend,
+body.hc #map-tooltip,
 body.hc #tip,
 body.hc #campaign-box {
   background: #ffffff;
   border: 2px solid #24180c;
   color: #000000;
   box-shadow: none;
+}
+body.hc #map-legend a,
+body.hc #tab-body a,
+body.hc .modal a,
+body.hc .ws-win a {
+  color: #0b3d7a;
+  border-bottom-color: #0b3d7a;
 }
 body.hc .kv { border-bottom-color: rgba(36, 24, 12, 0.4); }
 body.hc table.list th { color: #000000; border-bottom: 2px solid #24180c; }

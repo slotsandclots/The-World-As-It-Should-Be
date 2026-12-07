@@ -951,14 +951,12 @@ Object.assign(UI, {
 
   updatePolicyLabels() {
     const c = this.player();
-    for (const k of Object.keys(POLICY_LIMITS)) { const el = $('#pv-' + k); if (el) el.textContent = this.policyValue(c, k); }
-    const mg = $('#pv-moneyGrowth'); if (mg) mg.textContent = (c.policy.moneyGrowth || 0).toFixed(0) + '%/yr';
-    const bp = $('#budget-preview');
-    if (bp) bp.innerHTML = this.budgetHtml(c);
-    const mw = $('#money-winners');
-    if (mw) mw.innerHTML = this.moneyWinnersHtml(c, App.game);
-    const pw = $('#policy-winners');
-    if (pw) pw.innerHTML = this.policyWinnersHtml(c, App.game);
+    const setAll = (id, fn) => document.querySelectorAll('#' + id + ', [data-ws-id="' + id + '"]').forEach(fn);
+    for (const k of Object.keys(POLICY_LIMITS)) setAll('pv-' + k, el => { el.textContent = this.policyValue(c, k); });
+    setAll('pv-moneyGrowth', el => { el.textContent = (c.policy.moneyGrowth || 0).toFixed(0) + '%/yr'; });
+    setAll('budget-preview', el => { el.innerHTML = this.budgetHtml(c); });
+    setAll('money-winners', el => { el.innerHTML = this.moneyWinnersHtml(c, App.game); });
+    setAll('policy-winners', el => { el.innerHTML = this.policyWinnersHtml(c, App.game); });
   },
 
   viewMilitary(c, g) {
