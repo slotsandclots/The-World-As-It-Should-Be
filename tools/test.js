@@ -543,6 +543,41 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('4c: wage bargaining follows the labor law, the labor market and the labor movement', () => {
+  const r = run(`(() => { const g = createGame('barg1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const E = c.econ, lm = c.movements.labor, u0 = E.unemployment, s0 = lm.support;
+    const at = (law, u, sup) => { c.laws.labor = law; E.unemployment = u; lm.support = sup; return bargainParts(c); };
+    const uTight = at('unions', 0.003, 5).target, uSlack = at('unions', 0.04, 5).target, uOrg = at('unions', 0.003, 20).target;
+    const nTight = at('none', 0.003, 5).target, nSlack = at('none', 0.04, 5), sU = at('stateUnions', 0.04, 5).target;
+    // The bargained share moves toward its target over about a year, not at once.
+    c.laws.labor = 'none'; E.unemployment = 0.04; E.bargain = 1;
+    const b1 = updateBargain(c);
+    for (let i = 0; i < 24; i++) updateBargain(c);
+    const b24 = E.bargain;
+    c.laws.labor = 'unions'; E.unemployment = u0; lm.support = s0; E.bargain = 1;
+    // A world of free unions pays its workers a bigger share of value added than one without protections.
+    const share = (law) => { const g2 = createGame('barg2', { size: 'small', countries: 6 }); setPlayer(g2, 0);
+      for (const k of g2.countries) k.laws.labor = law;
+      for (let i = 0; i < 18; i++) { tick(g2); g2.pending.length = 0; }
+      const k = g2.countries[0]; let w = 0, va = 0;
+      for (const p of k._provs) for (const b of p.buildings) if (BUILDINGS[b.t].kind !== 'Agriculture' && b.vaS > 0) { const a = b.level * b.active * (b.staff == null ? 1 : b.staff); w += b.wb * a; va += b.vaS * a; }
+      return { s: va > 0 ? w / va : 0, barg: k.econ.bargain, bad: __sane(g2) }; };
+    const U = share('unions'), N = share('none');
+    return { uTight, uSlack, uOrg, nTight, nSlack: nSlack.target, nParts: nSlack.parts.map(q => q.key), sU, b1, b24, U, N, bad: __sane(g) }; })()`);
+  assert(r.uTight > r.uSlack, 'unions should win more when workers are scarce');
+  assert(r.uOrg > r.uTight, 'a large labor movement should strengthen the unions');
+  assert(r.uTight > 1 && r.nSlack < 1, 'free unions above the standard share, no protections below it in a slump');
+  assert(r.nTight > r.nSlack, 'employers should cut pay more when workers are plentiful');
+  assert(r.uSlack > r.nSlack, 'unions should defend pay in a slump better than no protections');
+  assert(Math.abs(r.sU - 1) < 0.02, 'state unions should hold the share near the standard');
+  assert(r.nParts.includes('law') && r.nParts.includes('slack'), 'the parts should name the law and the slack labor market');
+  assert(r.b1 > r.nSlack && r.b1 < 1 && r.b24 - r.nSlack < (1 - r.nSlack) * 0.2, 'the share should move to its target over about a year: ' + [r.b1, r.b24, r.nSlack]);
+  assert(r.U.barg > 1 && r.N.barg < 1, 'bargained shares by law: ' + [r.U.barg, r.N.barg]);
+  assert(r.U.s > r.N.s, 'free unions should pay a bigger share of value added: ' + [r.U.s, r.N.s]);
+  assert(r.bad.length === 0 && r.U.bad.length === 0 && r.N.bad.length === 0, r.bad.concat(r.U.bad, r.N.bad).join('; '));
+});
+
 test('4c: sticky wages, unemployment insurance and the AI fiscal stance', () => {
   const r = run(`(() => { const g = createGame('wages1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
