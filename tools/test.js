@@ -1573,6 +1573,26 @@ test('the Trade tab says what the player can do about trade today, and changes n
   assert(r.same, 'reading the levers must not change the game');
 });
 
+test('asymmetric tariffs: our tariff keeps imports out but not our exports, which face the world\'s tariffs', () => {
+  const r = run(`(() => {
+    const g = createGame('asym', { size: 'small', countries: 10 });
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && !economicBloc(g, x.id)), others = g.countries.filter(x => x.alive && x !== c);
+    const t0 = c.policy.tariff;
+    c.policy.tariff = 0.05; g._worldTariff = null; const lowI = computeTradeOpenness(g, c), lowX = computeTradeOpenness(g, c, true);
+    c.policy.tariff = 0.4; g._worldTariff = null; const highI = computeTradeOpenness(g, c), highX = computeTradeOpenness(g, c, true);
+    // When the world raises its tariffs, our exporters lose reach.
+    const keep = others.map(o => o.policy.tariff); for (const o of others) o.policy.tariff = 0.5; g._worldTariff = null;
+    const worldHighX = computeTradeOpenness(g, c, true), faced = worldTariffFaced(g, c);
+    others.forEach((o, i) => { o.policy.tariff = keep[i]; }); c.policy.tariff = t0; g._worldTariff = null;
+    return { lowI, highI, lowX, highX, worldHighX, faced, bloc: others.some(o => economicBloc(g, o.id)) };
+  })()`);
+  assert(r.highI < r.lowI, 'a higher tariff keeps imports out: ' + [r.lowI, r.highI]);
+  assert(Math.abs(r.highX - r.lowX) < 1e-12, 'our own tariff does not shut out our exports: ' + [r.lowX, r.highX]);
+  assert(r.worldHighX < r.lowX, 'the world\'s tariffs do: ' + [r.lowX, r.worldHighX]);
+  assert(r.bloc || Math.abs(r.faced - 0.5) < 1e-9, 'the tariff faced is the others\' tariff, weighted by output: ' + r.faced);
+});
+
 test('the Trade tab breaks trade openness into its causes and names a world war\'s shipping disruption', () => {
   const r = run(`(() => {
     const g = createGame('openness', { size: 'small', countries: 12 }); setPlayer(g, 0);

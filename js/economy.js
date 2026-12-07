@@ -203,11 +203,30 @@ function econOpennessParts(c) {
   return [[m.name, m.openness]];
 }
 
-function computeTradeOpenness(game, c) {
+function computeTradeOpenness(game, c, exports) {
   const regOpen = typeof regimeTradeOpenness === 'function' ? regimeTradeOpenness(game, c).reduce((s, [, v]) => s + v, 0) : 0;
   const econOpen = econOpennessParts(c).reduce((s, [, v]) => s + v, 0);
   const ww = typeof worldWarTradeDrag === 'function' ? worldWarTradeDrag(game, c) : 0;
-  return clamp(0.2 + 0.07 * c.trade.length - effectiveTariff(game, c) * 0.6 - (isAtWar(game, c.id) ? 0.1 : 0) + regOpen + econOpen - ww, 0.03, 0.75);
+  // Asymmetric tariffs (4d): our own tariff keeps imports out; our exporters face the world's tariffs instead.
+  const tariff = exports ? worldTariffFaced(game, c) : effectiveTariff(game, c);
+  return clamp(0.2 + 0.07 * c.trade.length - tariff * 0.6 - (isAtWar(game, c.id) ? 0.1 : 0) + regOpen + econOpen - ww, 0.03, 0.75);
+}
+
+// The tariffs our exporters face abroad: every other nation's effective tariff, weighted by its output
+// (the markets that matter most). Totals are kept once per step and our own share taken out.
+function worldTariffFaced(game, c) {
+  const key = game.month * 10 + (game.week || 0);
+  let T = game._worldTariff;
+  if (!T || T.key !== key) {
+    T = game._worldTariff = { key, sum: 0, w: 0, own: {} };
+    for (const o of game.countries) {
+      if (!o.alive || !(o.gdp > 0)) continue;
+      const t = effectiveTariff(game, o);
+      T.sum += o.gdp * t; T.w += o.gdp; T.own[o.id] = o.gdp * t;
+    }
+  }
+  const own = T.own[c.id] || 0, w = T.w - (T.own[c.id] != null && c.gdp > 0 ? c.gdp : 0);
+  return w > 0 ? (T.sum - own) / w : effectiveTariff(game, c);
 }
 
 function newCountryEcon(c) {
@@ -435,6 +454,7 @@ function tickProduction(game, warmup) {
     E.prod = productivity(game, c);
     E.N = zeroPops();
     E.tau = computeTradeOpenness(game, c);
+    E.tauX = computeTradeOpenness(game, c, true);
     E.vec = {}; E.cost = {};
     for (const tier in NEEDS) {
       const v = zeroGoods();
@@ -959,7 +979,7 @@ function clearMarkets(game, alive) {
       // A nation out of foreign currency can only buy what it can pay for (payments.js).
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
       // A strong currency buys more abroad, but never more than the nation lacks.
-      if (S > D) { if (!banned) exportable += (S - D) * E.tau * wE; }
+      if (S > D) { if (!banned) exportable += (S - D) * (E.tauX ?? E.tau) * wE; }
       else need += (D - S) * Math.min(1, E.tau * wI) * (1 - (E.importSqueeze || 0));
     }
     const traded = Math.min(exportable, need);
@@ -971,7 +991,7 @@ function clearMarkets(game, alive) {
       const E = c.econ, r = res[c.id], S = E.S[g], D = E.D[g], banned = !!(E.exportBans && E.exportBans[g]);
       const S2 = r.S - r.exB, D2 = r.D - r.imB;
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
-      const ex = !banned && S2 > D2 ? (S2 - D2) * E.tau * wE * rE : 0;
+      const ex = !banned && S2 > D2 ? (S2 - D2) * (E.tauX ?? E.tau) * wE * rE : 0;
       const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * (1 - (E.importSqueeze || 0)) : 0;
       const avail = S - r.exB - ex + r.imB + im;
       E.exports[g] = ex + r.exB; E.imports[g] = im + r.imB;
