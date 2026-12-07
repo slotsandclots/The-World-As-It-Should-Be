@@ -265,6 +265,7 @@ function enactLaw(game, c, cat, opt) {
   for (const f of FACTION_KEYS) {
     c.factions[f] = clamp(c.factions[f] + prefs[f] * 0.6, 0, 100);
   }
+  chronicle(game, 'law', [c.id], 0.3, { cat, opt, from: old });
   logNews(game, `${c.name} adopts a new law: ${LAW_CATS[cat].opts[opt].name}.`, 'gov', [c.id]);
 }
 

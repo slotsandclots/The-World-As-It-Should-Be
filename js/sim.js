@@ -559,6 +559,7 @@ function runElection(game, c) {
     c.approval = clamp(c.approval + 2, 0, 100);
   }
   const wp = c.parties[wi];
+  chronicle(game, 'election', [c.id], shares[wi], { party: wp.name, seats: seats[wi], majority: seats[wi] >= MAJORITY });
   logNews(game, `${c.name} election: ${wp.name} wins ${seats[wi]}/200 seats (${(shares[wi] * 100).toFixed(1)}%)${seats[wi] >= MAJORITY ? ', an outright majority' : ', short of a majority'}.`, 'election', [c.id]);
   if (isPlayer(game, c)) {
     if (won) { c.termsWon++; c.coalition = null; }
@@ -882,6 +883,7 @@ function eliminateCountry(game, id, by) {
   for (const s of game.countries) if (s.overlord === id) { s.overlord = null; s.subjectType = null; s.integration = null; }
   for (const w of game.wars) { w.a = w.a.filter(x => x !== id); w.b = w.b.filter(x => x !== id); }
   for (const o of game.countries) { o.allies = o.allies.filter(x => x !== id); o.trade = o.trade.filter(x => x !== id); }
+  chronicle(game, 'annexation', [by, id], 1);
   logNews(game, `${formalName(c)} has ceased to exist, annexed by ${game.countries[by].name}.`, 'war', [id, by]);
   if (id === game.player) game.pending.push({ type: 'gameover', reason: `${formalName(c)} has been conquered by ${formalName(game.countries[by])}. Your nation is no more.` });
 }
@@ -1183,6 +1185,7 @@ function tickDiplomacy(game) {
     const war = atWarWith(game, c.id, o.id);
     if (c.allies.includes(o.id) && rel < 15) {
       removeAlly(game, c.id, o.id);
+      chronicle(game, 'allianceBroken', [c.id, o.id], 0.4);
       logNews(game, `${c.name} breaks off its alliance with ${o.name}.`, 'diplo', [c.id, o.id]);
       if (o.id === game.player) notify(game, 'Alliance Broken', `${formalName(c)} has broken off its alliance with us.`);
     }
@@ -1211,6 +1214,7 @@ function tickDiplomacy(game) {
     if (!c.allies.includes(o.id) && rel > 65 && !checkAction(game, c, allyAct, o, { scope: 'diplo' }) && rng.chance(0.03 * emb)) {
       payCost(c, allyAct, o); recordActionWait(game, c, allyAct, o, { scope: 'diplo' });
       c.allies.push(o.id); o.allies.push(c.id);
+      chronicle(game, 'alliance', [c.id, o.id], 0.4);
       logNews(game, `${c.name} and ${o.name} sign a defensive alliance.`, 'diplo', [c.id, o.id]);
     }
   }
@@ -2017,6 +2021,7 @@ const DIPLO_ACTIONS = registerActionTable('diplo', [
       const p = clamp((relation(game, c.id, t.id) - 40) / 45 - ideoDist(GOVS[c.gov], GOVS[t.gov]) * 0.2, 0.05, 0.95);
       if (!game.rng.chance(p)) return `${t.name} politely declines an alliance.`;
       c.allies.push(t.id); t.allies.push(c.id); addRel(game, c.id, t.id, 10);
+      chronicle(game, 'alliance', [c.id, t.id], 0.4);
       logNews(game, `${c.name} and ${t.name} sign a defensive alliance.`, 'diplo', [c.id, t.id]);
       return `${t.name} accepts! We are now allies.`;
     },

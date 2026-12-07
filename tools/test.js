@@ -100,7 +100,9 @@ test('structured history: records written beside the news agree with it, survive
     const n = t => chronicleOf(g, { t }).length, cnt = re => lines.filter(x => re.test(x)).length;
     const pairs = { war: [n('war') + n('civilWar') + n('secession'), g.stats.wars - wars0], regime: [n('regime'), g.stats.regimeChanges - reg0], capitulation: [n('capitulation'), cnt(/ capitulates in the /)],
       warEnd: [n('warEnd'), cnt(/^The .* has ended [(]/)], default: [n('default'), cnt(/ defaults on its debt: /)], leftGold: [n('leftGold'), cnt(/ leaves the gold standard; /)],
-      bankCrisis: [n('bankCrisis'), cnt(/^Bank run in |^Banking crisis in .*: the state spends/)] };
+      bankCrisis: [n('bankCrisis'), cnt(/^Bank run in |^Banking crisis in .*: the state spends/)],
+      law: [n('law'), cnt(/ adopts a new law: /)], election: [n('election'), cnt(/ election: .* wins /)], alliance: [n('alliance'), cnt(/ sign a defensive alliance[.]/)],
+      allianceBroken: [n('allianceBroken'), cnt(/ breaks off its alliance with /)], annexation: [n('annexation'), cnt(/ has ceased to exist, annexed by | is (integrated into|annexed by) /)] };
     const w = chronicleOf(g, { t: 'war' })[0];
     const mem = w ? memoryBetween(g, w.a[0], w.a[1]) : null;
     const sv = deserializeGame(serializeGame(g));

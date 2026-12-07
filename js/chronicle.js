@@ -4,7 +4,8 @@
 // The world's history as data the simulation can ask about, not only sentences it can print. Each record
 // is written where the thing happens, next to its news line:
 //   { t: type, a: [actor nation ids], p: [province ids], m: month, x: magnitude (0–1, how big), d: { details } }
-// Types so far: war, warEnd, capitulation, regime, civilWar, secession, bankCrisis, default, leftGold.
+// Types so far: war, warEnd, capitulation, regime, civilWar, secession, bankCrisis, default, leftGold, law,
+// election, alliance, allianceBroken, annexation.
 // Readers: `chronicleOf` filters the records; `memoryBetween` weighs what two nations did to each other by
 // size and age (for the diplomatic memory of AI ambitions, item 20); the balance report counts them. The
 // newspaper and the history book will read them next (item 21). Saves keep every record (they are small);
