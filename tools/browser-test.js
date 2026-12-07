@@ -501,7 +501,18 @@ const { chromium } = require('playwright');
   await page.click('#btn-menu'); await page.click('text=Save game');
   await page.click('.backdrop button:has-text("Save as new")');
   await page.waitForTimeout(300);
+  await page.keyboard.press('Control+s');
+  await page.waitForSelector('.backdrop #save-name');
+  await page.fill('.backdrop #save-name', 'My Exported Empire');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.click('.backdrop button:has-text("Save & export")'),
+  ]);
+  const dlName = download.suggestedFilename();
+  if (!/^twaisb-my-exported-empire-.*\.json$/.test(dlName)) errors.push('Save & export download filename mismatch: ' + dlName);
+  await page.waitForTimeout(250);
   await page.click('#btn-menu'); await page.click('.backdrop button:has-text("Load game")');
+  if (!(await page.$('.backdrop #save-dropzone')) || !(await page.$('.backdrop .ss-exp'))) errors.push('Load modal missing dropzone or Export slot button');
   await page.click('.backdrop [data-slot]');
   await page.waitForFunction(() => !document.querySelector('.backdrop'));
   const loaded = await page.textContent('#toast-root');

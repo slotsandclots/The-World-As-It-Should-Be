@@ -112,6 +112,12 @@ const Saves = {
     if (!Array.isArray(d.countries) || !d.countries.length || !Array.isArray(d.owners) || !Array.isArray(d.provEcon) || d.owners.length !== d.provEcon.length) {
       return { ok: false, error: 'Save file is missing nation or province data.' };
     }
+    if (!Number.isInteger(d.player) || d.player < -1 || d.player >= d.countries.length) {
+      return { ok: false, error: 'Save file has an invalid player reference.' };
+    }
+    if (typeof d.rng !== 'number' || !isFinite(d.rng) || !Array.isArray(d.wars) || !Array.isArray(d.log) || !d.worldMarket || typeof d.worldMarket !== 'object') {
+      return { ok: false, error: 'Save file is missing core simulation data.' };
+    }
     const cn = d.countries[d.player];
     const startYear = d.startYear || 1950;
     const date = `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][((d.month % 12) + 12) % 12]} ${startYear + Math.floor(d.month / 12)}`;
@@ -133,7 +139,11 @@ const Saves = {
   },
 
   exportFilename(name, date) {
-    const slug = String((name || 'save') + '-' + (date || ''))
+    const base = String(name || 'save').trim();
+    const dt = String(date || '').trim();
+    const hasDate = dt && base.toLowerCase().includes(dt.toLowerCase());
+    const raw = hasDate || !dt ? base : `${base}-${dt}`;
+    const slug = raw
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
@@ -141,17 +151,30 @@ const Saves = {
     return `twaisb-${slug}.json`;
   },
 
+  importLabel(filename, meta) {
+    const clean = String(filename || '').replace(/\.json$/i, '').trim();
+    if (!clean || /^twaisb-/i.test(clean)) {
+      return `${meta && meta.nation ? meta.nation : 'Saved game'}${meta && meta.date ? ' ' + meta.date : ''} (imported)`;
+    }
+    return clean;
+  },
+
   downloadJson(filename, text) {
-    if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof document === 'undefined') return false;
-    const blob = new Blob([text], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return true;
+    if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || typeof document === 'undefined') return false;
+    try {
+      const blob = new Blob([text], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      return true;
+    } catch (e) {
+      console.error(e);
+      return false;
+    }
   },
 };

@@ -2991,7 +2991,12 @@ test('history book and save export/import validation stay read-only and handle v
     const vBadJson = Saves.validateSaveText('{broken');
     const vBadVer = Saves.validateSaveText(JSON.stringify({ v: 999, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0], provEcon: [{}] }));
     const vMismatch = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0, 1], provEcon: [{}] }));
+    const vBadPlayer = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, player: 99, rng: 1, wars: [], log: [], worldMarket: {}, countries: [{}], owners: [0], provEcon: [{}] }));
+    const vNoSim = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, player: 0, countries: [{}], owners: [0], provEcon: [{}] }));
     const fn = Saves.exportFilename('Republic of Velmora!', 'Jan 1954');
+    const fnDedup = Saves.exportFilename('Velmora Jan 1954', 'Jan 1954');
+    const lblAuto = Saves.importLabel('twaisb-velmora-jan-1954.json', { nation: 'Velmora', date: 'Jan 1954' });
+    const lblCustom = Saves.importLabel('before-war.json', { nation: 'Velmora', date: 'Jan 1954' });
     return {
       unchanged: before === after,
       grade: bn.verdict.grade,
@@ -3005,7 +3010,12 @@ test('history book and save export/import validation stay read-only and handle v
       vBadJson: vBadJson.ok,
       vBadVer: vBadVer.ok,
       vMismatch: vMismatch.ok,
+      vBadPlayer: vBadPlayer.ok,
+      vNoSim: vNoSim.ok,
       fn,
+      fnDedup,
+      lblAuto,
+      lblCustom,
     };
   })()`);
   assert(r.unchanged, 'buildHistoryBook mutated game state');
@@ -3013,8 +3023,10 @@ test('history book and save export/import validation stay read-only and handle v
   assert(r.title && r.proseLen > 20, 'history book verdict missing title/prose');
   assert(r.nChapters > 0 && r.wChapters > 0, 'history book produced no chapters');
   assert(r.powersSorted, 'history book leading powers not sorted by GDP');
-  assert(r.vOk && !r.vEmpty && !r.vBadJson && !r.vBadVer && !r.vMismatch, 'save validator failed: ' + JSON.stringify(r));
+  assert(r.vOk && !r.vEmpty && !r.vBadJson && !r.vBadVer && !r.vMismatch && !r.vBadPlayer && !r.vNoSim, 'save validator failed: ' + JSON.stringify(r));
   assert(r.fn === 'twaisb-republic-of-velmora-jan-1954.json', 'unexpected export filename: ' + r.fn);
+  assert(r.fnDedup === 'twaisb-velmora-jan-1954.json', 'exportFilename duplicated date: ' + r.fnDedup);
+  assert(r.lblAuto === 'Velmora Jan 1954 (imported)' && r.lblCustom === 'before-war', 'unexpected importLabel: ' + JSON.stringify({ auto: r.lblAuto, custom: r.lblCustom }));
 });
 
 test('negotiatePeace and performDiplo respect peace refusal cooldown without charging PC', () => {

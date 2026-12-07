@@ -220,14 +220,42 @@ const App = {
 
   async save(name, id) {
     const g = this.game;
+    if (!g) return { ok: false };
+    const cn = g.countries[g.player];
+    const label = (name && name.trim()) || (cn ? cn.name : 'Saved game');
     id = id || 'slot-' + Date.now().toString(36);
     try {
-      await Saves.put(Saves.metaFor(g, id, name), serializeGame(g));
-      UI.toast(`Game saved: ${name || g.countries[g.player].name}, ${gameDate(g)}.`, 'good');
+      await Saves.put(Saves.metaFor(g, id, label), serializeGame(g));
+      UI.toast(`Game saved: ${label}, ${gameDate(g)}.`, 'good');
+      return { ok: true, id };
     } catch (e) {
       console.error(e);
       UI.toast('Could not save: browser storage is unavailable or full.', 'bad');
+      return { ok: false };
     }
+  },
+
+  async saveAndExport(name, id) {
+    const g = this.game;
+    if (!g) return { ok: false, saved: false, exported: false };
+    const cn = g.countries[g.player];
+    const label = (name && name.trim()) || (cn ? cn.name : 'Saved game');
+    id = id || 'slot-' + Date.now().toString(36);
+    const data = serializeGame(g);
+    let saved = false;
+    try {
+      await Saves.put(Saves.metaFor(g, id, label), data);
+      saved = true;
+    } catch (e) {
+      console.error(e);
+    }
+    const fn = Saves.exportFilename(label, gameDate(g));
+    const exported = Saves.downloadJson(fn, data);
+    if (saved && exported) UI.toast(`Saved & exported: ${fn}`, 'good');
+    else if (exported) UI.toast(`Exported ${fn} (browser storage unavailable).`, 'good');
+    else if (saved) UI.toast('Saved to browser, but file download failed.', 'bad');
+    else UI.toast('Could not save or export the game.', 'bad');
+    return { ok: saved || exported, saved, exported, id, filename: fn };
   },
 
   async autosave() {
@@ -261,13 +289,15 @@ const App = {
     }
   },
 
-  exportCurrentGame() {
+  exportCurrentGame(name) {
     const g = this.game;
     if (!g) return false;
     const cn = g.countries[g.player];
-    const fn = Saves.exportFilename(cn ? cn.name : 'world', gameDate(g));
+    const label = (name && name.trim()) || (cn ? cn.name : 'world');
+    const fn = Saves.exportFilename(label, gameDate(g));
     const ok = Saves.downloadJson(fn, serializeGame(g));
     if (ok) UI.toast(`Exported save file: ${fn}`, 'good');
+    else UI.toast('Could not export save file in this browser.', 'bad');
     return ok;
   },
 
@@ -279,6 +309,7 @@ const App = {
     const fn = Saves.exportFilename(m ? (m.name || m.nation) : id, m ? m.date : '');
     const ok = Saves.downloadJson(fn, str);
     if (ok) UI.toast(`Exported save file: ${fn}`, 'good');
+    else UI.toast('Could not export save file in this browser.', 'bad');
     return ok;
   },
 
@@ -297,7 +328,7 @@ const App = {
       return { ok: false, error: msg };
     }
     const id = 'imp-' + Date.now().toString(36);
-    const label = fallbackName || `${check.meta.nation} (imported)`;
+    const label = Saves.importLabel(fallbackName, check.meta);
     try { await Saves.put(Saves.metaFor(loadedGame, id, label), str); } catch (e) { /* still allow direct play */ }
     this.setSpeed(0);
     this.game = loadedGame;
