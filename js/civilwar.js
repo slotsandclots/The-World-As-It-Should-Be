@@ -739,6 +739,7 @@ function reuniteCivilWar(game, war, loserId) {
     p.conquered = null;
   }
   mergeSplitEcon(W, L);
+  if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, W);
   // Restore national cores for the original homeland; preserve any foreign cores.
   for (const p of game.world.provinces) {
     if (p.owner !== winnerId) continue;
@@ -838,8 +839,13 @@ function backCivilWar(game, backer, target, silent) {
   const other = otherId != null ? game.countries[otherId] : null;
 
   const money = Math.max(0.01, (backer.gdpNom || backer.gdp) * CIVIL.BACK_MONEY);
-  backer.treasury -= money;
-  target.treasury += money;
+  if (typeof adjustTreasury === 'function') {
+    adjustTreasury(game, backer, -money);
+    adjustTreasury(game, target, money);
+  } else {
+    backer.treasury -= money;
+    target.treasury += money;
+  }
   const armsBoost = Math.min(armyTarget(target) * 0.22, Math.max(2000, backer.army * 0.08));
   target.army += armsBoost;
   if (target.econ) target.econ.armsRatio = Math.min(1.2, (target.econ.armsRatio || 1) + 0.15);
@@ -1001,6 +1007,7 @@ function reuniteSecession(game, war) {
     p.conquered = { from: S.rebels, month: game.month };
   }
   mergeSplitEcon(P, R);
+  if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, P);
   R.alive = false;
   R.overlord = null; R.subjectType = null; R.integration = null;
   for (const w of game.wars) { w.a = w.a.filter(x => x !== S.rebels); w.b = w.b.filter(x => x !== S.rebels); }

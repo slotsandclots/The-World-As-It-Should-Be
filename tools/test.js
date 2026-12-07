@@ -4943,6 +4943,94 @@ test('events, history book, empire, campaign: Hall of Memory country attribution
     && r.endings.theocracy === 'A Holy Republic', 'campaignEnding must provide distinct titles for newer govs: ' + JSON.stringify(r.endings));
 });
 
+test('treasury sync across out-of-budget outlays, non-negative bankCap on foreign default, and cooperative pain attribution', () => {
+  const r = run(`(() => {
+    const g = createGame('pr3-sync', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const debtErr = c => Math.abs(debtTotal(c.debt) - Math.max(0, -c.treasury));
+
+    // 1. runQueue spending from treasury immediately reconciles debt holders
+    const c = g.countries[0];
+    c.treasury = 0.001;
+    reconcileDebtHolders(g, c);
+    c.econ.statePool = 0;
+    const pros = buildingProspects(g, c).find(x => x.prov && !x.reason) || buildingProspects(g, c).find(x => x.prov);
+    ensureQueue(c).push({ id: c.econ.queueSeq++, t: pros.t, prov: pros.prov.id, month: g.month });
+    const startedQ = runQueue(g, c);
+    const errQueue = debtErr(c);
+
+    // 2. backCivilWar syncs both backer deficit and recipient repayment immediately
+    const c1 = g.countries[1], c2 = g.countries[2];
+    c1.treasury = 0; reconcileDebtHolders(g, c1);
+    c2.treasury = -c2.gdpNom * 0.1; reconcileDebtHolders(g, c2);
+    g.wars.push({ id: 999, name: 'Test Civil War', kind: 'civil', a: [c2.id], b: [g.countries[3].id], start: g.month, startProvs: { [c2.id]: 2, [g.countries[3].id]: 2 }, battles: 0 });
+    backCivilWar(g, c1, c2);
+    const errBacker = debtErr(c1), errTarget = debtErr(c2);
+
+    // 3. investSubject syncs both overlord and indebted subject immediately
+    const sub = g.countries[4];
+    sub.overlord = c.id; sub.subjectType = 'vassal'; sub.liberty = 20;
+    sub.treasury = -sub.gdpNom * 0.08; reconcileDebtHolders(g, sub);
+    performAction(g, c, 'empire', 'investSubject', sub);
+    const errOverlord = debtErr(c), errSub = debtErr(sub);
+
+    // 4. tickAgency skimming syncs treasury & debt holders immediately
+    const corrupt = g.countries[5];
+    corrupt.corruption = 80;
+    corrupt.treasury = 0; reconcileDebtHolders(g, corrupt);
+    const kMonth = g.month;
+    g.month = 120 + ((3 - (corrupt.id % 3)) % 3);
+    tickAgency(g, corrupt);
+    g.month = kMonth;
+    const errSkim = debtErr(corrupt);
+
+    // 5. coopt movement salary syncs debt holders immediately
+    const cm = g.countries[6];
+    cm.treasury = 0; reconcileDebtHolders(g, cm);
+    ensureMovements(cm);
+    cm.movements.liberal.leader = { id: 'mv-ldr', name: 'Test Trib', role: 'movement', loyalty: 50, faction: 'intelligentsia', skills: { admin: 5, mil: 3, econ: 5, diplo: 5, cha: 10 }, traits: [] };
+    cm.movements.liberal.radicalism = 0;
+    const prevChance = g.rng.chance;
+    g.rng.chance = () => true;
+    const cooptRes = performAction(g, cm, 'move', 'coopt', 'liberal');
+    g.rng.chance = prevChance;
+    const errCoopt = debtErr(cm);
+
+    // 6. foreignDefault clamps creditor bankCap >= 0
+    const debtor = g.countries[7], lender = c;
+    lender.econ.bankCap = 500;
+    lender.econ.bankAbroad = 50;
+    debtor.extDebt = { [lender.id]: 10 };
+    foreignDefault(g, debtor);
+    const bankCapAfter = lender.econ.bankCap;
+
+    // 7. pain.js under cooperative (no private owners) attributes zero enterprise pain to business, and yearlyOf(defaults) works
+    c.gov = 'councilRepublic';
+    c.laws.economy = 'cooperative';
+    c.laws.monetary = 'state';
+    const E = c.econ;
+    const H = c.hist.pl; H[H.length - 13] = H[H.length - 1] / 1.3;
+    E.rate = 0.04; E.defaults = 0.01; E.fxHist = Array(13).fill(1); E.fx = 0.7;
+    const coopPain = economicPain(c);
+    const coopBizLen = coopPain.parts.business.length;
+    c.laws.economy = 'market';
+    const mktPain = economicPain(c);
+    const bustEntry = mktPain.parts.business.find(x => x.cause === 'bust');
+
+    return {
+      startedQ: startedQ.length, cooptOk: cooptRes.ok,
+      maxDebtErr: Math.max(errQueue, errBacker, errTarget, errOverlord, errSub, errSkim, errCoopt),
+      bankCapAfter, coopBizLen,
+      bustHasYearRate: !!(bustEntry && bustEntry.label.includes('12.0%')),
+    };
+  })()`);
+  assert(r.startedQ === 1 && r.cooptOk, 'setup outlays must actually execute: ' + JSON.stringify(r));
+  assert(r.maxDebtErr < 1e-6, 'debtTotal(c.debt) must match Math.max(0, -c.treasury) after all out-of-budget outlays: ' + r.maxDebtErr);
+  assert(r.bankCapAfter === 0, 'foreignDefault must floor creditor bankCap at 0: ' + r.bankCapAfter);
+  assert(r.coopBizLen === 0, 'cooperative economy without private owners must not blame business owners in pain.js: ' + r.coopBizLen);
+  assert(r.bustHasYearRate, 'credit bust pain label must annualize defaults via yearlyOf');
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

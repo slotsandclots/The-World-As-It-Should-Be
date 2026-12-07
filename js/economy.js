@@ -1192,7 +1192,8 @@ function runQueue(game, c) {
     const cost = projectCost(game, c, q.t, site), f = queueFunding(game, c, cost);
     if (!f.ok) { q.waiting = f.short; break; }
     E.statePool -= f.fromPool;
-    c.treasury -= f.fromTreasury;
+    if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -f.fromTreasury);
+    else c.treasury -= f.fromTreasury;
     startProject(game, c, q.t, site, cost, 'you');
     Q.shift();
     started.push(q.id);

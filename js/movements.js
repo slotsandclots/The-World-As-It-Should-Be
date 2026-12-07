@@ -231,7 +231,9 @@ const MOVEMENT_ACTIONS = registerActionTable('move', {
       const m = ensureMovements(c)[k], ch = m.leader;
       if (!game.rng.chance(cooptChance(c, m))) return { ok: false, msg: `${ch.name} rejects our overtures.` };
       m.leader = null; m.radicalism *= 0.6; m.support *= 0.85;
-      c.treasury -= COOPT_SALARY * (c.gdpNom || c.gdp);
+      const sal = COOPT_SALARY * (c.gdpNom || c.gdp);
+      if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -sal);
+      else c.treasury -= sal;
       for (const p of c.parties) if (p.leader === ch) p.leader = null;
       ch.role = 'minister'; ch.loyalty = 50; ch.demagogue = false;
       const post = POST_KEYS.find(p => !c.cabinet[p]) || 'chief';

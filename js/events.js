@@ -85,7 +85,8 @@ function rebuildAfterFlood(game, c, ctx) {
   const p = ctx.prov != null ? game.world.provinces[ctx.prov] : null;
   if (!p || p.owner !== c.id || !(ctx.lost > 0)) return '';
   const cost = floodRebuildCost(c, ctx.lost);
-  c.treasury -= cost;
+  if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -cost);
+  else c.treasury -= cost;
   p.housing = (p.housing || 1) + ctx.lost;
   // The money goes to builders, as housing construction does (economy.js reads it).
   if (c.econ) c.econ.housingSpend = (c.econ.housingSpend || 0) + rateOf(toEcon(c, cost));
@@ -697,6 +698,7 @@ function resolveEvent(game, item, optIndex) {
   const opt = ev.options[optIndex];
   adjust(c, opt.fx || {});
   const extra = opt.run ? opt.run(game, c, item.ctx) : '';
+  if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
   if (opt.flag) setFlag(game, opt.flag);
   const next = typeof opt.next === 'function' ? opt.next(game, c, item.ctx) : opt.next;
   if (next) scheduleEvent(game, next.id, next.delay || 0, Object.assign({}, item.ctx, next.ctx || {}, { _setup: false }));

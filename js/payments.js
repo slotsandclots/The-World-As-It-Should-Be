@@ -367,7 +367,7 @@ function foreignDefault(game, c) {
       const bs = bankShareOf(game, L), bankLoss = loss * bs;
       L.econ.bankAbroad = Math.max(0, (L.econ.bankAbroad || 0) - bankLoss);
       if (bankLoss > 0 && L.econ.bankCap != null) {
-        L.econ.bankCap -= bankLoss * 1e6;
+        L.econ.bankCap = Math.max(0, L.econ.bankCap - bankLoss * 1e6);
         if (bankLoss > L.gdp * 0.002) logNews(game, `${c.name}'s default costs the banks of ${L.name} $${bankLoss.toFixed(1)}B.`, 'econ', [c.id, L.id]);
         if (isPlayer(game, L)) notify(game, 'Our Banks Lose Abroad', `${c.name} has defaulted on its foreign debts. Our banks lose $${bankLoss.toFixed(1)}B of what they lent; if their capital runs thin, lending at home will freeze.`);
       }
