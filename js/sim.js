@@ -816,6 +816,9 @@ function transferProvince(game, pid, to) {
   if (fromId === to) return;
   pr.occ = undefined;
   const from = game.countries[fromId], T = game.countries[to];
+  const prevPop = Math.max(1, (from && from.pop) || pr.pop || 1);
+  const prevTPop = Math.max(1, (T && T.pop) || pr.pop || 1);
+  const FE = from && from.econ, TE = T && T.econ;
   pr.owner = to;
   from.flags.lostLand = game.month;
   // Track occupation: liberated land is freed, newly taken land is restless for years.
@@ -825,6 +828,31 @@ function transferProvince(game, pid, to) {
   game.mapDirty = true;
   recomputeCountry(game, T);
   recomputeCountry(game, from);
+  if (FE && from.alive) {
+    const share = from.provinceCount === 0 ? 1 : clamp((pr.pop || 0) / prevPop, 0, 0.99);
+    if (share > 0) {
+      for (const k of ['investPool', 'statePool']) {
+        if (isFinite(FE[k]) && FE[k] > 0) {
+          const mv = FE[k] * share;
+          FE[k] -= mv;
+          if (TE && T.alive && isFinite(TE[k])) TE[k] += mv;
+        }
+      }
+      for (const k of ['credit', 'bankCap', 'money', 'trendY', 'creditTrend']) {
+        if (isFinite(FE[k]) && FE[k] > 0) FE[k] *= 1 - share;
+      }
+      FE.prevRealForMoney = null;
+    }
+  }
+  if (TE && T.alive && prevTPop > 0) {
+    const gain = clamp(1 + (pr.pop || 0) / prevTPop, 1, 2.5);
+    if (gain > 1) {
+      for (const k of ['credit', 'bankCap', 'trendY', 'creditTrend']) {
+        if (isFinite(TE[k]) && TE[k] > 0) TE[k] *= gain;
+      }
+      TE.prevRealForMoney = null;
+    }
+  }
   if (from.provinceCount === 0) { eliminateCountry(game, fromId, to); return; }
   if (from.capital === pid) {
     let best = null;
