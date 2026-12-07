@@ -29,7 +29,7 @@ Object.assign(UI, {
       <div class="kv"><span>Tariff income</span><span>${fmtMoney(E.tariffRev)}/mo</span></div>
       <div class="kv"><span>Agreements</span><span>${c.trade.length}</span></div></div>
       <p class="small muted" style="margin:6px 0 0">Openness: ${O.parts.map(([l, v]) => `${esc(l)} <span class="${v < 0 ? 'bad' : 'good'}">${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}</span>`).join(' · ')}</p>
-      ${O.worldWar ? `<p class="small warn" style="margin:4px 0 0"><b>Shipping is disrupted by the ${esc(O.worldWar.name)}:</b> our trade openness is ${Math.round(O.worldWar.drag * 100)} points lower while it rages${worldWarOf(g, c.id) ? ' (more for nations fighting in it)' : ''}, so less of any shortage can be bought abroad.</p>` : ''}</div>`;
+      ${O.worldWar ? `<p class="small warn" style="margin:4px 0 0"><b>Shipping is disrupted by the ${esc(O.worldWar.name)}:</b> our trade openness is ${Math.round(O.worldWar.drag * 100)} points lower while it rages${worldWarOf(g, c.id) ? ' (more for nations fighting in it)' : ''}, so less of any shortage can be bought abroad. The toll grows with the share of the world's output at war and with every year the war lasts.</p>` : ''}</div>`;
 
     h += this.tradeTodayHtml(c, g);
 
