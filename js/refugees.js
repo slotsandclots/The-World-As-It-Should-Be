@@ -158,9 +158,10 @@ function persecutionFlight(game, flows) {
     if (!c.alive || !c.laws || c.laws.citizenship !== 'persecution') continue;
     for (const p of provs) {
       if (p.owner !== c.id || !p.pops || !p.cult || p.occ != null) continue;
-      for (const k in p.cult) {
+      // A snapshot of the peoples: the mix is renormalized as each one leaves, and a small one can drop out of it.
+      for (const k of Object.keys(p.cult)) {
         const cu = +k, share = p.cult[k];
-        if (cu === c.culture || share < 0.02) continue;
+        if (cu === c.culture || !(share >= 0.02)) continue;
         const kin = typeof kinState === 'function' ? kinState(game, cu) : null;
         const to = typeof expelDestination === 'function' ? expelDestination(game, c, p, kin && kin.id !== c.id ? kin : null) : null;
         if (!to || atWarWith(game, c.id, to.owner)) continue;

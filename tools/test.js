@@ -921,12 +921,16 @@ test('persecution drives minorities abroad to their kin, and they come back once
     const hostedKin = P.some(q => q.owner === other.id && q.refugees && q.refugees[p.id]);
     const back0 = (c._ref || {}).back || 0; for (let i = 0; i < 3; i++) tickRefugees(g); const stayed = ((c._ref || {}).back || 0) === back0;
     c.laws.citizenship = 'equal'; for (let i = 0; i < 3; i++) tickRefugees(g); const back = ((c._ref || {}).back || 0) > back0;
-    return { none, fled, fell, hostedKin, stayed, back, bad: __sane(g) }; })()`);
+    // A people too small to keep its place in the mix once another leaves must not break the province.
+    c.laws.citizenship = 'persecution'; for (const k of g.countries) k.refugeeStance = 'close'; p.cult = { [c.culture]: 0.3, [other.culture]: 0.697, 999: 0.003 }; tickRefugees(g);
+    const finite = isFinite(p.pop) && Object.values(p.pops).every(isFinite) && Object.keys(p.cult).length > 0;
+    return { none, fled, fell, hostedKin, stayed, back, finite, bad: __sane(g) }; })()`);
   assert(r.none, 'no one should flee persecution under equal citizenship');
   assert(r.fled > 0 && r.fell, 'persecution should drive the minority out: ' + JSON.stringify(r));
   assert(r.hostedKin, 'they should find refuge with their kin state next door');
   assert(r.stayed, 'they should not go home while the persecution lasts');
   assert(r.back, 'they should start home once the law is gone');
+  assert(r.finite, 'a tiny people dropping out of the mix should not break the province');
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
