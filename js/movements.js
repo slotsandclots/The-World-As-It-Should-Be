@@ -21,7 +21,8 @@ const MOVEMENTS = {
   agrarian: {
     name: 'Agrarian League', icon: '🌾', gov: null,
     desc: 'Peasants demanding relief from taxes and landlords.',
-    support: c => share(c, 'peasants') * 100 * clamp((32 - c.econ.solType.peasants) / 25, 0, 1.2) * 0.6,
+    // A famine is remembered in the countryside (famine.js): the league grows on it for a decade.
+    support: c => share(c, 'peasants') * 100 * clamp((32 - c.econ.solType.peasants) / 25, 0, 1.2) * 0.6 + Math.min(10, (c.famineMemory || 0) * 15),
     demand: { text: 'Cut taxes to 20% or less', met: c => c.policy.tax <= 0.2, enact: c => { c.policy.tax = Math.min(c.policy.tax, 0.2); } },
   },
   liberal: {

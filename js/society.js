@@ -72,7 +72,8 @@ function developmentOf(p) { return clamp((provinceSol(p) - 30) / 45 + (p.lit || 
 // Monthly natural growth for a class in a province: births minus deaths.
 function naturalGrowth(p, fb, c) {
   const dev = developmentOf(p);
-  const birth = 0.00235 * (1 - 0.5 * dev);
+  // Few children are born in a famine (famine.js).
+  const birth = 0.00235 * (1 - 0.5 * dev) * (p.famine && typeof FAMINE !== 'undefined' ? FAMINE.BIRTHS : 1);
   // Healthcare saves lives (healthCare: 0 = none, ~0.33 = typical, 1 = lavish).
   const death = 0.0017 - 0.0006 * fb - 0.0002 * dev - (c ? (healthCare(c) - 0.33) * 0.0004 : 0);
   return { birth, death, net: birth - death };
