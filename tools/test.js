@@ -838,6 +838,8 @@ test('famine: hunger builds into mass death and flight; relief costs the treasur
     starve(); tickFamine(g);
     const died = poor0 - (p.pops.peasants + p.pops.laborers), popSync = Math.abs((pop0 - p.pop) - died) < 1e-6 * pop0, legFell = c.legitimacy < leg0;
     const remembered0 = (c.famineMemory || 0) > 0 && (c.movements.agrarian.angry || 0) > 0;
+    const wP0 = p.wealth.peasants; starve(); tickFamine(g); const spent = p.wealth.peasants < wP0;
+    const scarred = (p.famScar || 0) > 0 && famineFactor(p, true) < famineFactor(p, false) && famineFactor(p, false) < 1;
     const bFam = naturalGrowth(p, 1, c).birth, fSave = p.famine; p.famine = undefined; const bNorm = naturalGrowth(p, 1, c).birth; p.famine = fSave;
     // Buying grain costs the treasury.
     setFamineRelief(g, c, 'buy'); const t1 = c.treasury; starve(); tickFamine(g); const paid = t1 - c.treasury;
@@ -852,13 +854,18 @@ test('famine: hunger builds into mass death and flight; relief costs the treasur
     p.harvest = null;
     let k = 0; while (p.famine && k < 24) { p.fb = Object.assign({}, p.fb, { peasants: 1, laborers: 1 }); tickFamine(g); k++; }
     setFamineRelief(g, c, 'auto');
-    return { noDisaster, h1, early, started, died, popSync, legFell, remembered0, fewerBirths: bFam < bNorm, paid, owners: w0 - w1, con, kept, ended: !p.famine, remembered: (c.famines || []).length > 0, auto: c.famineRelief == null, bad: __sane(g) }; })()`);
+    const scarKept = (deserializeGame(serializeGame(g)).world.provinces[p.id].famScar || 0) > 0;
+    const sc0 = p.famScar || 0; for (let i = 0; i < 60; i++) tickFamine(g); const faded = (p.famScar || 0) < sc0 * 0.4;
+    return { spent, scarred, scarKept, faded, noDisaster, h1, early, started, died, popSync, legFell, remembered0, fewerBirths: bFam < bNorm, paid, owners: w0 - w1, con, kept, ended: !p.famine, remembered: (c.famines || []).length > 0, auto: c.famineRelief == null, bad: __sane(g) }; })()`);
   assert(r.noDisaster, 'poverty alone, without a disaster, should not build hunger');
   assert(r.h1 > 0 && r.early, 'hunger should build before a famine begins');
   assert(r.started, 'months of starvation should start a famine');
   assert(r.died > 0 && r.popSync, 'a famine should kill the poor, and the province population should follow');
   assert(r.legFell, 'famine deaths should cost the right to rule');
   assert(r.remembered0, 'a famine should be remembered in the countryside');
+  assert(r.spent, 'the starving poor should spend their savings on food');
+  assert(r.scarred, 'a famine should scar the province: all work less, the farms most');
+  assert(r.scarKept && r.faded, 'the scar should survive a save and fade over the years');
   assert(r.fewerBirths, 'fewer children should be born in a famine');
   assert(r.paid > 0, 'buying grain should cost the treasury');
   assert(r.owners > 0, 'requisition should take from the owners');

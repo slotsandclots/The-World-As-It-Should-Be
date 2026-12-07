@@ -31,6 +31,13 @@ const FAMINE = {
   AFTER: 24,        // months relief runs on after a famine ends, while the poor still go hungry
   MEMORY: 0.994,    // monthly fading of a famine's memory (half gone in about ten years)
   BIRTHS: 0.6,      // births in a famine province, as a share of normal
+  SCAR_DEAD: 3,     // each share of the province dead in a month adds three times that to its scar ...
+  SCAR_MONTH: 0.01, // ... plus this much for every month of famine
+  SCAR_MAX: 0.4,    // the deepest scar a famine leaves
+  SCAR_FADE: 0.977, // monthly fading of the scar (half gone in about two and a half years)
+  SCAR_WORK: 0.5,   // malnourished survivors: every point of scar takes half a point off the province's work
+  SCAR_FARM: 0.6,   // fields gone fallow, seed eaten, oxen sold: farms lose this much more per point of scar
+  SAVINGS: 0.15,    // share of their savings the starving poor spend on food each famine month
   POOR: ['peasants', 'laborers'],
 };
 
@@ -78,6 +85,13 @@ function famineCause(game, p) {
   if (p.occ != null || (typeof isAtWar === 'function' && isAtWar(game, p.owner))) return 'war';
   if (c && c.econ && (c.econ.importSqueeze || 0) > FAMINE.SQUEEZE) return 'no money for imports';
   return 'war';
+}
+
+// What a famine's scar leaves of a province's output (economy.js): all work, and the farms more.
+function famineFactor(p, farm) {
+  const s = p.famScar || 0;
+  if (!s) return 1;
+  return (1 - FAMINE.SCAR_WORK * s) * (farm ? 1 - FAMINE.SCAR_FARM * s : 1);
 }
 
 function famineYear(c) { return (c._fam = c._fam || { dead: 0, fled: 0, relief: 0, req: 0, months: 0 }); }
@@ -131,9 +145,14 @@ function tickFamine(game) {
     let dead = 0;
     for (const t of F.POOR) { const d = (p.pops[t] || 0) * share; p.pops[t] -= d; dead += d; }
     p.pop -= dead; p.famine.dead += dead;
+    // The famine scars the province: survivors weakened, fields fallow, savings spent on bread.
+    p.famScar = Math.min(F.SCAR_MAX, (p.famScar || 0) + F.SCAR_DEAD * dead / Math.max(1, p.pop + dead) + perStep(F.SCAR_MONTH));
+    if (p.wealth) for (const t of F.POOR) p.wealth[t] = (p.wealth[t] || 0) * (1 - perStep(F.SAVINGS));
     const Y = famineYear(c); Y.dead += dead;
     const N = c._famNow || (c._famNow = { dead: 0, provs: 0 }); N.dead += dead; N.provs++;
   }
+  // The scar fades as the survivors recover and the fields are worked again.
+  for (const p of provs) if (p.famScar && !p.famine) { p.famScar *= decay(F.SCAR_FADE); if (p.famScar < 0.005) p.famScar = undefined; }
   // Every death costs the government its right to rule, the more so if it did nothing.
   for (const c of game.countries) {
     const N = c._famNow;
