@@ -598,7 +598,7 @@ The rule: no goods or money created from nothing. Every unit of money has a sour
   New: about 5 balance-of-payments crises per world; imports rationed (by more than 10%) in 18% of nation-months, mostly resource-poor nations that now pay for their imports; foreign debt about 0.5% of GDP.
 - **Review fixes** (re-measured on 24 worlds × 40 years; every measure within the noise of the first pass): a strong currency could import up to twice a nation's shortfall in open economies; a foreign default's mark on credit was erased the next month; debts of annexed nations stayed on their lenders' books forever.
 - **Side effects to watch:** frequent rationing in import-dependent nations; no foreign default happened in the layer-1 worlds (new borrowing then stopped at 60% of GDP; 25% since layer 3); foreign lending is small because only 0.5% of private capital looks abroad each month.
-- **Still to do in phase 2:** recycling surpluses without the debt pile-up (lending at market rates by banks), tariffs that cut imports without cutting exports (with 4d), currency crises and pegs, foreign ownership (with phase 3).
+- **Still to do in phase 2:** recycling surpluses without the debt pile-up (lending at market rates by banks), ✅ tariffs that cut imports without cutting exports (4d, asymmetric tariffs, with partners answering ours), currency crises and pegs, foreign ownership (with phase 3).
 
 **Phase 2, layer 2 ✅ (first pass): pegs and currency crises** (`js/payments.js`, `js/money.js`).
 - **The real exchange rate:** trade now responds to the currency's value times prices at home over prices abroad. A floating rate behaves as in layer 1; on a peg, only prices can move it.
