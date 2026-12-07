@@ -1621,9 +1621,10 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       const S = rescueScores(h, d); return S.length ? S[0].key : null; };
     out.left = lean(-0.9); out.right = lean(0.9);
     // In the world at large, AI nations face the choice and make it.
-    // Two worlds, so that a world whose few crises happen to fall alike does not decide it.
+    // Three worlds, so that a world whose few crises happen to fall alike (or that has none) does not decide it:
+    // banking crises in one small world over 40 years range from none to a dozen.
     let crises = 0, chosen = {}, bad = [];
-    for (const seed of ['rescue-world', 'rescue-world-2']) {
+    for (const seed of ['rescue-world', 'rescue-world-2', 'rescue-world-3']) {
       const w = createGame(seed, { size: 'small', countries: 12 });
       for (let i = 0; i < 480; i++) { tick(w); w.pending.length = 0;
         for (const x of w.countries) if (x.alive && x.econ && x.econ.rescue && x.econ.rescue.month === w.month) chosen[x.econ.rescue.choice] = (chosen[x.econ.rescue.choice] || 0) + 1; }

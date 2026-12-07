@@ -61,9 +61,13 @@ function formGovernment(game, c, seats, exclude) {
 
 // Put a formed government in office: lead party, partner ministers, demands.
 function applyGovernment(game, c, opt) {
+  // A choice made after the election may come too late: the regime fell, or the leading party left the scene.
+  if (GOVS[c.gov].elections !== 'free' || !c.parties.some(p => p.id === opt.lead)) return;
   if (opt.lead !== c.rulingParty) setRulingParty(game, c, opt.lead);
   const posts = ['foreign', 'interior', 'finance'];
   c.coalition = { partners: [], minority: !!opt.minority, formed: game.month };
+  // A partner offered earlier may have left the scene since (its party dissolved or banned): skip it.
+  opt = Object.assign({}, opt, { partners: opt.partners.filter(pid => c.parties.some(p => p.id === pid)) });
   opt.partners.forEach((pid, i) => {
     const party = c.parties.find(p => p.id === pid);
     const post = posts[i];
