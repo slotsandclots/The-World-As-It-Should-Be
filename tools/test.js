@@ -1621,9 +1621,10 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       const S = rescueScores(h, d); return S.length ? S[0].key : null; };
     out.left = lean(-0.9); out.right = lean(0.9);
     // In the world at large, AI nations face the choice and make it.
-    // Two worlds, so that a world whose few crises happen to fall alike does not decide it.
+    // Three worlds, so that a world whose few crises happen to fall alike (or that has none) does not decide it:
+    // banking crises in one small world over 40 years range from none to a dozen.
     let crises = 0, chosen = {}, bad = [];
-    for (const seed of ['rescue-world', 'rescue-world-2']) {
+    for (const seed of ['rescue-world', 'rescue-world-2', 'rescue-world-3']) {
       const w = createGame(seed, { size: 'small', countries: 12 });
       for (let i = 0; i < 480; i++) { tick(w); w.pending.length = 0;
         for (const x of w.countries) if (x.alive && x.econ && x.econ.rescue && x.econ.rescue.month === w.month) chosen[x.econ.rescue.choice] = (chosen[x.econ.rescue.choice] || 0) + 1; }
@@ -1987,6 +1988,8 @@ test('AI governments purge disloyal officers and run anti-corruption drives, by 
     for (let i = 0; i < 60 && !purged; i++) { const bad = c.generals[0]; bad.loyalty = 15; aiDomestic(g, c); purged = !c.generals.includes(bad); }
     // A democracy never purges; a clean state runs no drive.
     const d = g.countries.find(x => x.alive && x !== c); d.gov = 'democracy'; d.corruption = 10;
+    // (A popular one, with a calm liberal movement: no propaganda, rally or reform either.)
+    d.approval = 80; ensureMovements(d).liberal.support = 0;
     let none = true;
     for (let i = 0; i < 60; i++) { d.generals[0].loyalty = 15; d.acted = {}; const before = g.log.length; aiDomestic(g, d); if (g.log.length > before) none = false; }
     // A corrupt state with an honest leader and a skimming minister runs a drive.
@@ -1998,6 +2001,59 @@ test('AI governments purge disloyal officers and run anti-corruption drives, by 
   assert(r.purged, 'an autocrat purges a general sinking toward a coup');
   assert(r.none, 'a clean democracy neither purges nor runs a drive');
   assert(r.drive, 'an honest leader of a corrupt state runs a drive and catches the skimming minister');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('a coalition chosen after the election is not applied once the regime has fallen or its party is gone', () => {
+  const r = run(`(() => {
+    const g = createGame('stale-coalition', { size: 'small', countries: 8 });
+    for (let i = 0; i < 3; i++) tick(g);
+    const c = g.countries.find(x => x.alive && GOVS[x.gov].elections === 'free' && x.parties && x.parties.length >= 2);
+    if (!c) return { skip: true };
+    const lead = c.parties[0].id, partner = c.parties[1].id;
+    // The regime falls before the choice is made: nothing is applied, nothing throws.
+    const gov0 = c.gov, ruling0 = c.rulingParty; c.gov = 'junta';
+    let threw = false; try { applyGovernment(g, c, { lead, partners: [partner], seats: 120 }); } catch (e) { threw = true; }
+    const untouched = c.rulingParty === ruling0;
+    c.gov = gov0;
+    // A partner whose party is gone is skipped; the rest of the coalition takes office.
+    let threw2 = false; try { applyGovernment(g, c, { lead, partners: ['no-such-party'], seats: 120 }); } catch (e) { threw2 = true; }
+    return { threw, untouched, threw2, lead: c.rulingParty === lead, bad: __sane(g) };
+  })()`);
+  if (r.skip) return;
+  assert(!r.threw && r.untouched, 'a fallen regime gets no coalition');
+  assert(!r.threw2 && r.lead, 'a vanished partner is skipped and the lead party takes office');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('AI governments answer public anger with reforms, propaganda or a rally, by their politics', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-public', { size: 'small', countries: 8 });
+    for (let i = 0; i < 6; i++) tick(g);
+    const alive = g.countries.filter(x => x.alive);
+    // A liberal-leaning democracy facing a large, angry liberal movement puts the next freedom to a vote.
+    const a = alive[0]; a.gov = 'democracy'; a.ideo.auth = -0.5; a.reform = null; ensureLaws(a); a.laws.press = 'licensed';
+    a.leader.traits = ['reformer'];
+    let reformed = false;
+    for (let i = 0; i < 120 && !reformed; i++) { const L = ensureMovements(a).liberal; L.support = 20; L.radicalism = 60; a.approval = 80; a.acted = {}; aiDomestic(g, a); reformed = !!a.reform; }
+    // An unpopular autocracy with state media runs propaganda; a militarist one also calls rallies.
+    const b = alive[1]; b.gov = 'absMonarchy'; b.ideo.auth = 0.7; ensureLaws(b); b.laws.press = 'state'; b.leader.traits = ['militarist'];
+    b.treasury = Math.abs(b.treasury); ensureMovements(b).nationalist.support = 10;
+    const seen = {};
+    const before = g.log.length;
+    for (let i = 0; i < 240; i++) { b.approval = 20; for (const k in b.acted || {}) delete b.acted[k]; for (const x of b.generals) x.loyalty = 80; b.corruption = 0; aiDomestic(g, b); }
+    for (const l of g.log.slice(before)) { const t = l.text || l; if (/Propaganda/.test(t)) seen.propaganda = true; if (/Nationalist Rally/.test(t)) seen.rally = true; }
+    // A popular government does none of it.
+    const d = alive[2]; d.approval = 85; ensureMovements(d).liberal.support = 0; d.corruption = 0;
+    let quiet = true; const b2 = g.log.length;
+    for (let i = 0; i < 120; i++) { d.acted = {}; for (const x of d.generals) x.loyalty = 80; aiDomestic(g, d); }
+    if (g.log.slice(b2).some(l => (l.ids || []).includes(d.id))) quiet = false;
+    return { reformed, seen, quiet, bad: __sane(g) };
+  })()`);
+  assert(r.reformed, 'a liberal democracy facing an angry liberal movement proposes the next freedom');
+  assert(r.seen.propaganda, 'an unpopular autocracy runs propaganda');
+  assert(r.seen.rally, 'an unpopular militarist autocracy calls a rally');
+  assert(r.quiet, 'a popular government takes none of these actions');
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 

@@ -1862,7 +1862,49 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
 // a coup (under 30), more readily under a paranoid or authoritarian ruler; a government with an
 // honest or reforming leader (not one who skims himself) runs an anti-corruption drive when
 // corruption is high and there are officials to catch. Chances are per year.
-const AI_DOMESTIC = { PURGE: 0.6, DRIVE: 0.25 };
+// The three that answer public anger (aiDomesticPublic):
+// Each reads the regime's own politics (its type's lean), not the public's mood.
+// - Liberalizing reforms, when the liberal movement is as large and angry as the students who march
+//   for it (support 12%, radicalism 45): a government that leans liberal, answers to voters or has a
+//   reforming leader puts the next freedom to a vote; a repressive one mostly cracks down instead
+//   (movements.js), so the same pressure ends in a bill in one country and in arrests in another.
+// - Propaganda, when approval sinks under 45 and the treasury can pay for it: most readily where the
+//   state runs the press (its message reaches every reader) and under authoritarian rulers.
+// - A nationalist rally, when approval is low and the government leans authoritarian or its leader
+//   is a militarist, populist or charismatic: the nationalist camp (3% at least) is its crowd, and it offends
+//   every neighbor, so a diplomat or cautious leader rarely calls one.
+const AI_DOMESTIC = { PURGE: 0.6, DRIVE: 0.25, REFORM: 0.5, PROPAGANDA: 0.5, RALLY: 0.25 };
+
+function aiReformWill(c) {
+  if (c.reform || !studentsDemand(c)) return 0;
+  const Lm = ensureMovements(c).liberal;
+  if (Lm.support < 12 || Lm.radicalism < 45) return 0;
+  const lt = (c.leader && c.leader.traits) || [];
+  const lean = clamp(0.6 - GOVS[c.gov].auth, 0.1, 1.6);
+  return AI_DOMESTIC.REFORM * lean * (lt.includes('reformer') ? 2 : 1) * (lt.includes('paranoid') || lt.includes('cruel') ? 0.4 : 1)
+    * (free(c) ? 1.5 : 1) * (GOVS[c.gov].repression >= 1.2 ? 0.3 : 1) * clamp(Lm.support / 15, 0.8, 2);
+}
+function aiPropagandaWill(c) {
+  const low = clamp((45 - c.approval) / 20, 0, 1.5);
+  if (!low || boomDebt(c) > 1) return 0;
+  const k = typeof pressStrength === 'function' ? pressStrength(c) : 0;
+  return AI_DOMESTIC.PROPAGANDA * low * (1.5 - k) * clamp(0.8 + GOVS[c.gov].auth * 0.5, 0.4, 1.3);
+}
+function aiRallyWill(c) {
+  const low = clamp((45 - c.approval) / 20, 0, 1.5);
+  if (!low) return 0;
+  const lt = (c.leader && c.leader.traits) || [];
+  const taste = clamp(GOVS[c.gov].auth + 0.2, 0, 1.2) + (lt.includes('militarist') || lt.includes('populist') || lt.includes('charismatic') ? 0.5 : 0);
+  const shy = lt.includes('diplomat') || lt.includes('cautious') ? 0.3 : 1;
+  const N = ensureMovements(c).nationalist;
+  if (N.support < 3) return 0; // no nationalist camp to fill the streets
+  const camp = clamp(N.support / 8, 0.3, 1.5);
+  return AI_DOMESTIC.RALLY * low * taste * shy * camp;
+}
+function aiDomesticPublic(game, c) {
+  const opts = [['reforms', aiReformWill(c)], ['propaganda', aiPropagandaWill(c)], ['rally', aiRallyWill(c)]];
+  for (const [id, will] of opts) if (will > 0 && game.rng.chance(perYear(will))) doDomestic(game, c, id);
+}
 function aiDomestic(game, c) {
   const L = c.leader;
   const lt = (L && L.traits) || [];
@@ -1874,6 +1916,7 @@ function aiDomestic(game, c) {
     const will = AI_DOMESTIC.DRIVE * (lt.includes('honest') || lt.includes('reformer') ? 2 : 1) * clamp((c.corruption - 30) / 30, 0.3, 1.5);
     if (game.rng.chance(perYear(will))) doDomestic(game, c, 'anticorruption');
   }
+  aiDomesticPublic(game, c);
 }
 
 // "A, B and C".
