@@ -19,8 +19,8 @@
 // and the famine is remembered (c.famines).
 
 const FAMINE = {
-  FB: 0.45,         // in a province struck by disaster, below this share of their basic food the poor go hungry
-  SQUEEZE: 0.1,     // imports cut by more than this share (no foreign currency, a blockade) count as a disaster
+  FB: 0.35,         // in a province struck by disaster, below this share of their basic food the poor go hungry
+  SQUEEZE: 0.3,     // imports cut by more than this share (no foreign currency, a blockade) count as a disaster
   BUILD: 1,         // hunger added in a month with no food at all (in proportion to the shortfall)
   EASE: 0.3,        // share of hunger that eases each month once they eat
   AT: 1,            // hunger at which a famine begins
@@ -63,17 +63,13 @@ function poorFood(p) {
 }
 
 // Why the poor of this province go hungry, in words.
-// What can starve a province: a failed harvest, the war on its land, or no way to buy food abroad. Chronic
+// What can starve a province: a failed harvest, enemy occupation, or imports all but cut off. Chronic
 // poverty alone does not (the owner's decision: famines are extreme cases, born of disasters).
 function famineStricken(game, p) {
   if (p.harvest) return true;
   if (p.occ != null) return true;
   const c = game.countries[p.owner];
-  if (c && c.econ && (c.econ.importSqueeze || 0) > FAMINE.SQUEEZE) return true;
-  if (c && typeof isAtWar === 'function' && isAtWar(game, c.id)) {
-    for (const q of p.neighbors) { const d = game.world.provinces[q], ctl = d.occ != null ? d.occ : d.owner; if (ctl >= 0 && ctl !== p.owner && atWarWith(game, p.owner, ctl)) return true; }
-  }
-  return false;
+  return !!(c && c.econ && (c.econ.importSqueeze || 0) > FAMINE.SQUEEZE);
 }
 
 function famineCause(game, p) {
