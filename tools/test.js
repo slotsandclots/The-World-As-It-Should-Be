@@ -2140,7 +2140,7 @@ test('a repressive AI government cracks down with the player\'s action: at its c
   const r = run(`(() => {
     const g = createGame('ai-crackdown', { size: 'small', countries: 8 });
     for (let i = 0; i < 6; i++) tick(g);
-    const c = g.countries.find(x => x.alive); c.gov = 'junta'; c.monthsInRegime = 0;
+    const c = g.countries.find(x => x.alive); c.gov = 'junta'; c.laws = presetLaws('junta'); c.monthsInRegime = 0;
     const M = ensureMovements(c), keep = g.rng.chance; let n = 0;
     for (let i = 0; i < 24; i++) { M.labor.support = 30; M.labor.radicalism = 80; g.rng.chance = () => true; const before = (c.acted && c.acted.crackdown); tickMovements(g, c); g.rng.chance = keep; if (c.acted && c.acted.crackdown !== before) n++; g.month++; }
     return { n, acted: !!(c.acted && c.acted.crackdown != null) };
