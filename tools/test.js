@@ -4877,6 +4877,72 @@ test('prudence & macro: regulated/unregulated parity, real credit rate, bounded 
   assert(r.kavisHealthy, 'prudent Kavis 15y simulation must stay alive with non-negative bankCap and sustainable debt');
 });
 
+test('events, history book, empire, campaign: Hall of Memory country attribution, event conditions, freeSubject toast, and all gov endings', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runLocal } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js/historybook.js'), 'utf8'), ctx, { filename: 'js/historybook.js' });
+  const r = runLocal(`(() => {
+    const g = createGame('pr2-fixes', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+
+    // 1. Hall of Memory stores country id and buildHistoryBook finds deceased figures in nation + world modes without 'Unknown'
+    const fig = { id: 'fig-test', name: 'Clara Test', kind: 'writer', age: 72, renown: 65, works: [{ title: 'Treatise' }] };
+    c.figures.push(fig);
+    figureDies(g, c, fig);
+    const hallEntry = g.hall.find(h => h.name === 'Clara Test');
+    const hbNation = buildHistoryBook(g, 0, 'nation');
+    const hbWorld = buildHistoryBook(g, 0, 'world');
+    const inNation = hbNation.figures.some(f => f.name === 'Clara Test' && !f.living && f.nation === c.name);
+    const inWorld = hbWorld.figures.some(f => f.name === 'Clara Test' && !f.living && f.nation === c.name);
+
+    // 2. events-more.js conditions read live econ.literacy, econ.tech, and 0-1 revanchism
+    const byId = id => EVENTS.find(e => e.id === id);
+    c.econ.literacy = 0.45; c.freedom = 30;
+    const litOk = byId('provocativeBook').cond(g, c) && byId('brainDrain').cond(g, c);
+    c.econ.literacy = 0.2;
+    const litOff = !byId('provocativeBook').cond(g, c) && !byId('brainDrain').cond(g, c);
+    c.econ.tech = 0.5; c.tech = 1.2;
+    const radioOff = !byId('radioBroadcast').cond(g, c);
+    c.econ.tech = 1.0;
+    const radioOn = byId('radioBroadcast').cond(g, c);
+    c.warExhaustion = 0; c.factions.military = 80; c.revanchism = 0.25;
+    for (const w of (g.wars || []).slice()) {
+      w.a = w.a.filter(id => id !== c.id);
+      w.b = w.b.filter(id => id !== c.id);
+    }
+    const vetOn = byId('veteransMarch').cond(g, c);
+    c.revanchism = 0;
+    const vetOff = !byId('veteransMarch').cond(g, c);
+
+    // 3. freeSubject preserves actual subjectType name in player toast
+    const sub = g.countries[1];
+    sub.overlord = c.id; sub.subjectType = 'vassal';
+    g.pending.length = 0;
+    freeSubject(g, sub.id, 'released');
+    const toastObj = g.pending.find(p => p.type === 'toast');
+    const newToast = toastObj ? toastObj.text : '';
+    const subToastOk = /no longer our vassal\./i.test(newToast);
+
+    // 4. campaignEnding distinguishes non-theocracy regimes instead of calling them 'A Holy Republic'
+    const gc = startCampaign();
+    const gcPlayer = gc.countries[gc.player];
+    const endings = {};
+    for (const gv of ['technocracy', 'oligarchy', 'councilRepublic', 'corporateState', 'theocracy']) {
+      gcPlayer.gov = gv;
+      endings[gv] = campaignEnding(gc, 'finished').title;
+    }
+
+    return { hallCountry: hallEntry && hallEntry.country, inNation, inWorld, litOk, litOff, radioOff, radioOn, vetOn, vetOff, subToastOk, endings };
+  })()`);
+  assert(r.hallCountry === 0 && r.inNation && r.inWorld, 'figureDies and buildHistoryBook must attribute Hall of Memory figures to their country: ' + JSON.stringify(r));
+  assert(r.litOk && r.litOff && r.radioOff && r.radioOn && r.vetOn && r.vetOff, 'events-more conditions must read live literacy, tech, and 0-1 revanchism: ' + JSON.stringify(r));
+  assert(r.subToastOk, 'freeSubject toast must include specific subject type instead of generic subject');
+  assert(r.endings.technocracy !== 'A Holy Republic' && r.endings.oligarchy !== 'A Holy Republic'
+    && r.endings.councilRepublic !== 'A Holy Republic' && r.endings.corporateState !== 'A Holy Republic'
+    && r.endings.theocracy === 'A Holy Republic', 'campaignEnding must provide distinct titles for newer govs: ' + JSON.stringify(r.endings));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
