@@ -414,7 +414,9 @@ const { chromium } = require('playwright');
   await page.click('#tabs [data-tab="trade"]');
   if (!(await page.$('#tab-body table.list'))) errors.push('The Trade screen should list our trade by good');
   { const tt = await page.$eval('#tab-body', el => el.textContent);
-    if (!/Trade actions/.test(tt) || !/Set tariffs \(Economy\)/.test(tt) || !/Export bans & stockpiles/.test(tt)) errors.push('The Trade tab should show Trade actions with tariffs, bans, and stockpiles'); }
+    if (!/Trade actions/.test(tt) || !/Set tariffs \(Economy\)/.test(tt) || !/Export bans & stockpiles/.test(tt)) errors.push('The Trade tab should show Trade actions with tariffs, bans, and stockpiles');
+    // Each shortage carries what the player can do about it, beside the trouble itself.
+    if (/met/.test(tt) && (await page.$('#tab-body .alert-row')) && !(await page.$('#tab-body .alert-row .trade-fix button'))) errors.push('Each shortage should offer what we can do about it (build, an agreement, tariffs)'); }
   // A good in the trading partners table opens its buyers and sellers as charts.
   const goodLink = await page.$('#tab-body [data-act="piegood"]');
   if (goodLink) { await goodLink.click(); if (!(await page.$('#tab-body .pie[data-pie^="good-"]'))) errors.push('Clicking a good should show who we buy it from and sell it to'); }
