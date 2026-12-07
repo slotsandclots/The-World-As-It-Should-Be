@@ -335,7 +335,7 @@ function tickCountry(game, c) {
   // here technology advances and growth is measured.
   const E = c.econ;
   let techG = 0.0013 + (L.admin - 5) * 0.00004 + (p.education - 4) * 0.00012 + c.trade.length * 0.00005 + Math.max(0, 1.5 - E.tech) * 0.0002
-    - c.corruption * 0.000006 + g.growth * 0.6 + (T.growth || 0) + (M.growth || 0) + LF.growth + rng.normal() * 0.0004;
+    - c.corruption * 0.000006 + (T.growth || 0) + (M.growth || 0) + LF.growth + rng.normal() * 0.0004;
   if (debtRatio > 0.8) techG -= (debtRatio - 0.8) * 0.002;
   E.tech = Math.max(0.1, E.tech * (1 + techG));
   // Money and credit run every week, on their own (the 'money' system below).
