@@ -746,6 +746,17 @@ table.list tr.me td { background: rgba(164, 120, 48, 0.18); font-weight: 600; }
   color: #5c3a0b;
 }
 .ss-exp:hover { background: #fff9ec; border-color: #8c5e17; }
+.save-drop {
+  background: #f6efe0;
+  border-color: #b59e78;
+  color: #5c4b37;
+}
+.save-drop:hover,
+.save-drop.dragover {
+  background: #fff9ec;
+  border-color: #8c5e17;
+  color: #2f200e;
+}
 
 .const-cell {
   background: #f6efe0;

@@ -197,7 +197,14 @@ function computeWarMapData(game) {
   for (let i = 0; i < game.wars.length; i++) {
     const w = game.wars[i];
     const pStr = w.posture ? Object.entries(w.posture).map(([k, v]) => k + ':' + v).join(',') : '';
-    sig += `${w.id}:${w.a.join('.')}/${w.b.join('.')}/${w.gainsA || 0}-${w.gainsB || 0}/${pStr};`;
+    const fStr = w.fought ? `${w.fought.A || 0}-${w.fought.B || 0}` : '0-0';
+    let aStr = '';
+    const allIds = w.a.concat(w.b);
+    for (let j = 0; j < allIds.length; j++) {
+      const c = game.countries[allIds[j]];
+      if (c) aStr += `${c.id}:${Math.round((c.army || 0) / 500)}${c.mobilized ? 'm' : ''},`;
+    }
+    sig += `${w.id}:${w.a.join('.')}/${w.b.join('.')}/${w.gainsA || 0}-${w.gainsB || 0}/${fStr}/${pStr}/${aStr};`;
   }
   for (let i = 0; i < provs.length; i++) {
     if (provs[i].occ != null) sig += provs[i].id + '=' + provs[i].occ + ',';
@@ -388,19 +395,23 @@ function computeWarMapData(game) {
       // Operational advance arrows along offensive / pressing front sectors.
       const sectors = wvFrontSectors(game, w, side.ids, seaSet);
       const leadId = side.ids[0];
-      const leadPosture = (w.posture && w.posture[leadId]) || 'balanced';
+      const hasPlayer = mineSet.has(game.player);
+      const sidePosture = (w.posture && (hasPlayer ? w.posture[game.player] : w.posture[leadId])) || 'balanced';
       const myMight = si === 0 ? mightA : mightB;
       const theirMight = si === 0 ? mightB : mightA;
-      const shouldPush = leadPosture === 'offensive' || (leadPosture === 'balanced' && myMight >= theirMight * 0.92);
+      const shouldPush = sidePosture === 'offensive'
+        || (sidePosture === 'balanced' && (myMight >= theirMight * 0.65 || hasPlayer));
       if (shouldPush && sectors.length) {
         const scored = sectors
-          .filter(s => s.fromProv && Math.hypot(s.p.lx - s.fromProv.lx, s.p.ly - s.fromProv.ly) <= 18)
+          .filter(s => s.fromProv && Math.hypot(s.p.lx - s.fromProv.lx, s.p.ly - s.fromProv.ly) <= 36)
           .map(s => ({
             s,
             score: (s.adj / s.n + 0.25) * (1.4 - (s.p.rough || 0.3)) * (s.land ? 1 : 0.35),
           }))
           .sort((a, b) => b.score - a.score);
-        const maxArrows = isPlayerWar ? (leadPosture === 'offensive' ? 3 : 2) : 1;
+        const maxArrows = isPlayerWar
+          ? (sidePosture === 'offensive' ? 3 : (myMight >= theirMight * 0.65 ? 2 : 1))
+          : 1;
         const chosen = [];
         for (let i = 0; i < scored.length && chosen.length < maxArrows; i++) {
           const cand = scored[i].s;
@@ -417,17 +428,26 @@ function computeWarMapData(game) {
             toY: cand.p.ly + 0.5,
             color: (attackerC && attackerC.color) || '#d4483b',
             isPlayerWar,
-            isPlayerAttack: mineSet.has(game.player),
-            posture: leadPosture,
+            isPlayerAttack: hasPlayer,
+            isSea: cand.land === 0,
+            posture: sidePosture,
             targetName: cand.p.name,
           });
         }
       }
 
-      // Battle / clash markers: recent flips + hottest frontline sector.
+      // Battle / clash markers: recent flips, recent recorded battles (even if defender held), + hottest frontline sector.
+      const recentBattleProvs = new Set();
+      if (w.battles && w.battles.length) {
+        for (let i = w.battles.length - 1; i >= 0; i--) {
+          const b = w.battles[i];
+          if (game.month - b.m > 1) break;
+          recentBattleProvs.add(b.p);
+        }
+      }
       for (let i = 0; i < sectors.length; i++) {
         const s = sectors[i];
-        if (_wvOccTrack.recent.has(s.p.id) && !clashSeen.has(s.p.id)) {
+        if ((_wvOccTrack.recent.has(s.p.id) || recentBattleProvs.has(s.p.id)) && !clashSeen.has(s.p.id)) {
           clashSeen.add(s.p.id);
           clashes.push({
             pid: s.p.id,
@@ -656,6 +676,15 @@ function wvSetEnabled(on) {
   try { localStorage.setItem(WAR_VISUALS_PREF_KEY, on ? '1' : '0'); } catch (e) {}
 }
 
+function wvReducedMotion() {
+  return !!((typeof Settings !== 'undefined' && Settings.isReducedMotion && Settings.isReducedMotion())
+    || (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches));
+}
+
+function wvHasActiveAnim(game) {
+  return !!(wvEnabled() && !wvReducedMotion() && game && game.wars && game.wars.length);
+}
+
 function wvFmtArmy(n) {
   if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
   if (n >= 1e3) return Math.round(n / 1e3) + 'K';
@@ -666,8 +695,9 @@ function wvDrawUnder(ctx, P, paper, game, scaleAt) {
   if (!wvEnabled() || !game || !game.wars || !game.wars.length) return;
   const data = computeWarMapData(game);
   const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
-  const reduced = (typeof Settings !== 'undefined' && Settings.isReducedMotion && Settings.isReducedMotion()) || (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const reduced = wvReducedMotion();
   const dashOff = reduced ? 0 : -(now * 16) % 24;
+  const arrowDashOff = reduced ? 0 : -(now * 22) % 18;
 
   // 1. Front lines along exact contested province borders.
   ctx.save();
@@ -676,16 +706,23 @@ function wvDrawUnder(ctx, P, paper, game, scaleAt) {
   for (let i = 0; i < data.fronts.length; i++) {
     const f = data.fronts[i];
     if (f.points.length < 2) continue;
-    const pts = [];
+    // Split on null projections (points behind camera in close 3D zoom) so lines never stretch across the screen.
+    const runs = [];
+    let cur = [];
     for (let j = 0; j < f.points.length; j++) {
       const q = P(f.points[j][0], f.points[j][1]);
-      if (q) pts.push(q);
+      if (q) { cur.push(q); }
+      else if (cur.length) { if (cur.length >= 2) runs.push(cur); cur = []; }
     }
-    if (pts.length < 2) continue;
+    if (cur.length >= 2) runs.push(cur);
+    if (!runs.length) continue;
     const drawPath = () => {
       ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j][0], pts[j][1]);
+      for (let r = 0; r < runs.length; r++) {
+        const pts = runs[r];
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j][0], pts[j][1]);
+      }
       ctx.stroke();
     };
     // Dark cartographic backing halo so fronts read clearly over any terrain/fill.
@@ -755,6 +792,8 @@ function wvDrawUnder(ctx, P, paper, game, scaleAt) {
 
       const strokeCol = a.isPlayerAttack ? '#f3b73f' : (a.isPlayerWar ? '#e34c40' : 'rgba(204, 96, 84, 0.68)');
       // Subtle dark outline
+      ctx.setLineDash(a.isSea ? [6, 5] : []);
+      ctx.lineDashOffset = 0;
       ctx.beginPath();
       ctx.moveTo(sx, sy);
       ctx.quadraticCurveTo(cx, cy, ex, ey);
@@ -768,6 +807,18 @@ function wvDrawUnder(ctx, P, paper, game, scaleAt) {
       ctx.lineWidth = a.isPlayerWar ? 2.6 : 1.7;
       ctx.strokeStyle = strokeCol;
       ctx.stroke();
+      // Animated marching flow dashes moving from staging province toward target
+      if (!reduced) {
+        ctx.setLineDash([5, 13]);
+        ctx.lineDashOffset = arrowDashOff;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.quadraticCurveTo(cx, cy, ex, ey);
+        ctx.lineWidth = a.isPlayerWar ? 1.8 : 1.1;
+        ctx.strokeStyle = a.isPlayerAttack ? '#fff5cc' : 'rgba(255, 224, 210, 0.85)';
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
       // Arrowhead along end tangent (ex - cx, ey - cy)
       const ang = Math.atan2(ey - cy, ex - cx);
       const head = a.isPlayerWar ? 9.5 : 6.8;
@@ -791,7 +842,7 @@ function wvDrawOver(ctx, P, paper, game, wr) {
   if (!wvEnabled() || !game || !game.wars || !game.wars.length) return;
   const data = computeWarMapData(game);
   const now = (typeof performance !== 'undefined' ? performance.now() : Date.now()) * 0.001;
-  const reduced = (typeof Settings !== 'undefined' && Settings.isReducedMotion && Settings.isReducedMotion()) || (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const reduced = wvReducedMotion();
 
   // 1. Battle / clash medallions along contested sectors.
   ctx.save();
@@ -1122,10 +1173,13 @@ function wvInstallHooks() {
       const fx = (mr && this.r && this.r.world) ? mr.width / this.r.world.W : 1;
       const fy = (mr && this.r && this.r.world) ? mr.height / this.r.world.H : 1;
       const scaleAt = v3 ? (x, y) => v3.scaleAt(x, y) : () => fx;
+      const flatP = v3
+        ? (x, y) => v3.project(x, y, true)
+        : (x, y) => (mr && wr ? [mr.left - wr.left + x * fx, mr.top - wr.top + y * fy] : null);
 
       const wrappedBefore = (ctx, P, paper) => {
         if (typeof before === 'function') before(ctx, P, paper);
-        wvDrawUnder(ctx, P, paper, game, scaleAt);
+        wvDrawUnder(ctx, flatP, paper, game, scaleAt);
       };
       origDraw.call(this, game, selected, player, wrappedBefore);
       if (game && this.r && this.r.world && wr) {
@@ -1134,6 +1188,15 @@ function wvInstallHooks() {
           ? (x, y, flat) => v3.project(x, y, flat)
           : (x, y) => [mr.left - wr.left + x * fx, mr.top - wr.top + y * fy];
         wvDrawOver(this.ctx, P, paper, game, wr);
+        // In 2D flat-map mode (no WebGL RAF loop), self-schedule throttled war overlay frames.
+        if (!v3 && wvHasActiveAnim(game) && !this._wvAnimTimer && typeof requestAnimationFrame === 'function') {
+          this._wvAnimTimer = setTimeout(() => {
+            this._wvAnimTimer = 0;
+            requestAnimationFrame(() => {
+              if (typeof UI !== 'undefined' && UI.drawLabels) UI.drawLabels();
+            });
+          }, 65);
+        }
       }
     };
   }
@@ -1274,5 +1337,6 @@ const WarVisuals = {
   renderMilitaryOverhaul,
   wvEnabled,
   wvSetEnabled,
+  wvHasActiveAnim,
   wvFocusPoint,
 };

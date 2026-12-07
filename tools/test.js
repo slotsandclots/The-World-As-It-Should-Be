@@ -2578,6 +2578,36 @@ test('war visuals, military summary, and seasons: fronts, arrows, pockets, count
   assert(r.clashes > 0 && r.counters >= 2 && r.finiteCounters, 'active war should produce clashes and army counters: ' + JSON.stringify(r));
   assert(r.generals >= 1 && r.hasCommander && r.supplyValid && r.msFronts >= 1, 'military summary should include commander, supply, and active fronts: ' + JSON.stringify(r));
   assert(r.seasonsOpposite, 'January and July should produce different seasons: ' + JSON.stringify(r));
+
+  // Regression: war declarations/joins/stalemated battles dirty the map, balanced/weaker players & junior allies still get arrows, recent battles pulse, and wvHasActiveAnim tracks active wars.
+  const reg = runWv(`(() => {
+    const g = createGame('warviz2', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    const animPeace = WarVisuals.wvHasActiveAnim(g);
+    const nbId = getNeighbors(g, 0)[0];
+    g.mapDirty = false;
+    const war = declareWar(g, nbId, 0); // AI declares on player
+    const dirtyDeclare = g.mapDirty;
+    const third = g.countries.find(c => c.alive && c.id !== 0 && c.id !== nbId);
+    g.mapDirty = false;
+    if (third) joinWar(g, war, third.id, 'b');
+    const dirtyJoin = g.mapDirty;
+    // Weaker player on balanced posture (as a junior ally if third joined ahead, or lead) still gets an advance arrow.
+    g.countries[0].army = Math.max(1000, g.countries[nbId].army * 0.25);
+    war.posture = { [nbId]: 'offensive', [0]: 'balanced' };
+    // Simulate a stalemated battle record (defender held) and check clash marker + mapDirty.
+    const enemySector = g.world.provinces.find(p => p.owner === nbId && p.neighbors.some(q => g.world.provinces[q].owner === 0));
+    if (enemySector) recordBattle(g, war, { p: enemySector.id, at: 0, df: nbId, side: 'B', win: false, deadA: 50, deadD: 40 });
+    const d = WarVisuals.computeWarMapData(g);
+    const playerArrows = d.arrows.filter(a => a.isPlayerAttack);
+    const recentBattleClash = enemySector ? d.clashes.some(cl => cl.pid === enemySector.id && cl.recent) : true;
+    const animWar = WarVisuals.wvHasActiveAnim(g);
+    return { animPeace, animWar, dirtyDeclare, dirtyJoin, playerArrows: playerArrows.length, recentBattleClash };
+  })()`);
+  assert(!reg.animPeace && reg.animWar, 'wvHasActiveAnim should be false at peace and true during war: ' + JSON.stringify(reg));
+  assert(reg.dirtyDeclare && reg.dirtyJoin, 'declareWar and joinWar should set game.mapDirty = true: ' + JSON.stringify(reg));
+  assert(reg.playerArrows >= 1, 'weaker player on balanced posture should still see an advance arrow: ' + JSON.stringify(reg));
+  assert(reg.recentBattleClash, 'recent battles in war.battles should appear as pulsing clashes even without province flip: ' + JSON.stringify(reg));
 });
 
 test('the construction queue: orders wait for money in order, can be moved, cancelled and built where we choose', () => {
@@ -3016,7 +3046,12 @@ test('history book and save export/import validation stay read-only and handle v
     const vBadJson = Saves.validateSaveText('{broken');
     const vBadVer = Saves.validateSaveText(JSON.stringify({ v: 999, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0], provEcon: [{}] }));
     const vMismatch = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0, 1], provEcon: [{}] }));
+    const vBadPlayer = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, player: 99, rng: 1, wars: [], log: [], worldMarket: {}, countries: [{}], owners: [0], provEcon: [{}] }));
+    const vNoSim = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, player: 0, countries: [{}], owners: [0], provEcon: [{}] }));
     const fn = Saves.exportFilename('Republic of Velmora!', 'Jan 1954');
+    const fnDedup = Saves.exportFilename('Velmora Jan 1954', 'Jan 1954');
+    const lblAuto = Saves.importLabel('twaisb-velmora-jan-1954.json', { nation: 'Velmora', date: 'Jan 1954' });
+    const lblCustom = Saves.importLabel('before-war.json', { nation: 'Velmora', date: 'Jan 1954' });
     return {
       unchanged: before === after,
       grade: bn.verdict.grade,
@@ -3030,7 +3065,12 @@ test('history book and save export/import validation stay read-only and handle v
       vBadJson: vBadJson.ok,
       vBadVer: vBadVer.ok,
       vMismatch: vMismatch.ok,
+      vBadPlayer: vBadPlayer.ok,
+      vNoSim: vNoSim.ok,
       fn,
+      fnDedup,
+      lblAuto,
+      lblCustom,
     };
   })()`);
   assert(r.unchanged, 'buildHistoryBook mutated game state');
@@ -3038,8 +3078,10 @@ test('history book and save export/import validation stay read-only and handle v
   assert(r.title && r.proseLen > 20, 'history book verdict missing title/prose');
   assert(r.nChapters > 0 && r.wChapters > 0, 'history book produced no chapters');
   assert(r.powersSorted, 'history book leading powers not sorted by GDP');
-  assert(r.vOk && !r.vEmpty && !r.vBadJson && !r.vBadVer && !r.vMismatch, 'save validator failed: ' + JSON.stringify(r));
+  assert(r.vOk && !r.vEmpty && !r.vBadJson && !r.vBadVer && !r.vMismatch && !r.vBadPlayer && !r.vNoSim, 'save validator failed: ' + JSON.stringify(r));
   assert(r.fn === 'twaisb-republic-of-velmora-jan-1954.json', 'unexpected export filename: ' + r.fn);
+  assert(r.fnDedup === 'twaisb-velmora-jan-1954.json', 'exportFilename duplicated date: ' + r.fnDedup);
+  assert(r.lblAuto === 'Velmora Jan 1954 (imported)' && r.lblCustom === 'before-war', 'unexpected importLabel: ' + JSON.stringify({ auto: r.lblAuto, custom: r.lblCustom }));
 });
 
 test('negotiatePeace and performDiplo respect peace refusal cooldown without charging PC', () => {
