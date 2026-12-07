@@ -397,8 +397,8 @@ function tickCountry(game, c) {
   ];
   let unrestT = sumParts(unParts);
   // The interior minister decides how far the police budget goes (cabinetFx, characters.js).
-  const repress = clamp(p.police / 5 * g.repression * 0.5 * Math.max(0, 1 + CF.order), 0, 0.75);
-  if (repress > 0) unParts.push([`Repression (−${Math.round(repress * 100)}%${CF.order ? `, interior minister ${CF.order > 0 ? '+' : '−'}${Math.round(Math.abs(CF.order) * 100)}%` : ''})`, -unrestT * repress]);
+  const repress = clamp(p.police / 5 * repressionOf(c) * 0.5 * Math.max(0, 1 + CF.order), 0, 0.75);
+  if (repress > 0) unParts.push([`Repression (−${Math.round(repress * 100)}%: ${repressionParts(c).filter(x => x[1] > 0).map(x => x[0].toLowerCase()).join(', ')}${CF.order ? `, interior minister ${CF.order > 0 ? '+' : '−'}${Math.round(Math.abs(CF.order) * 100)}%` : ''})`, -unrestT * repress]);
   unrestT *= 1 - repress;
   c.unrest += (clamp(unrestT, 0, 100) - c.unrest) * 0.12;
   // Where it comes from: the same parts spread over the provinces by where their causes lie (balance.js).
@@ -437,7 +437,7 @@ function tickCountry(game, c) {
   c.support = clamp((0.38 * (aw * c.approval + (1 - aw) * baseLoy) + 0.2 * clout) / 0.58, 0, 100);
   const stParts = [
     ['Baseline', 8], [`Support: public approval (weight ${Math.round(aw * 100)}%)`, 0.38 * aw * c.approval], [`Support: the power base (weight ${Math.round((1 - aw) * 100)}%)`, 0.38 * (1 - aw) * baseLoy],
-    ['Support: interest groups, by clout', 0.2 * clout], ['Legitimacy', 0.25 * c.legitimacy], ['Unrest', -0.4 * c.unrest], ['Police', p.police * 1.2 * g.repression],
+    ['Support: interest groups, by clout', 0.2 * clout], ['Legitimacy', 0.25 * c.legitimacy], ['Unrest', -0.4 * c.unrest], ['Police', p.police * 1.2 * repressionOf(c)],
     ['War exhaustion', -c.warExhaustion * 0.1], ['Leader\'s traits', T.stability || 0], ['Cabinet', CF.stability], ['Laws', LF.stability], ['Temporary effects', M.stability || 0], ['Unintegrated conquests', -Math.min(25, (c.nonCoreCount || 0) * 0.6)],
   ];
   const stT = sumParts(stParts);
@@ -1272,7 +1272,7 @@ function aiPolicy(game, c) {
   let milT = isAtWar(game, c.id) ? Math.max(d.military * 1.8, 5) : d.military * clamp(1 + (threat - 1) * 0.6, 1, 2.4) * rearm;
   if (typeof worldWarOf === 'function' && worldWarOf(game, c.id)) milT = Math.max(milT, d.military * 2.4, 7);
   p.military += (milT - p.military) * 0.2;
-  if (c.unrest > 45 && g.repression >= 1) p.police += 0.2;
+  if (c.unrest > 45 && repressionOf(c) >= 1) p.police += 0.2;
   else p.police += (d.police - p.police) * 0.1;
   clampPolicy(p);
   // Before it settles the budget, the government reads its backers' loyalty targets, as the
@@ -1280,7 +1280,7 @@ function aiPolicy(game, c) {
   // Not while debt is high: past 30% of GDP the budget is being put right (as in the stance above).
   if (!(over > 0) && debt <= 0.3 && !isAtWar(game, c.id)) aiHeedBackers(game, c, before);
   aiHoldPromises(game, c, over);
-  if (c.unrest > 60 && g.repression >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
+  if (c.unrest > 60 && repressionOf(c) >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
   // A shaky government hears the price of its least loyal backer and pays it, as the player can
   // (winners.js, interestPrices; laws.js, payInterestPrice): its bill, or the policy it asks for.
   if (c.stability < 35 && rng.chance(0.1)) aiPayPrice(game, c);
@@ -1456,7 +1456,7 @@ function aiProtests(game, c) {
   m.radicalism = clamp(m.radicalism + 15, 0, 100);
   m.angry = (m.angry || 0) + 8;
   adjust(c, { unrest: 12 });
-  if (GOVS[c.gov].repression >= 1.2 && m.radicalism > 50) { suppressMovement(game, c, k); return `, and the police break up the ${MOVEMENTS[k].name}'s marches`; }
+  if (repressionOf(c) >= 1.2 && m.radicalism > 50) { suppressMovement(game, c, k); return `, and the police break up the ${MOVEMENTS[k].name}'s marches`; }
   return `, swelling the ${MOVEMENTS[k].name}`;
 }
 
@@ -1882,7 +1882,7 @@ function aiReformWill(c) {
   const lt = (c.leader && c.leader.traits) || [];
   const lean = clamp(0.6 - GOVS[c.gov].auth, 0.1, 1.6);
   return AI_DOMESTIC.REFORM * lean * (lt.includes('reformer') ? 2 : 1) * (lt.includes('paranoid') || lt.includes('cruel') ? 0.4 : 1)
-    * (free(c) ? 1.5 : 1) * (GOVS[c.gov].repression >= 1.2 ? 0.3 : 1) * clamp(Lm.support / 15, 0.8, 2);
+    * (free(c) ? 1.5 : 1) * (repressionOf(c) >= 1.2 ? 0.3 : 1) * clamp(Lm.support / 15, 0.8, 2);
 }
 function aiPropagandaWill(c) {
   const low = clamp((45 - c.approval) / 20, 0, 1.5);

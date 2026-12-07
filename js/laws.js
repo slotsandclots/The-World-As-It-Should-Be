@@ -151,6 +151,21 @@ function lawFx(c) {
   return out;
 }
 
+// How hard the state can repress (Governments that play differently, step 1): it comes from
+// the policing law (who the police answer to) and the right to meet, not from the
+// government type. It scales how far the police budget goes against unrest (sim.js) and
+// decides whether a government reaches for crackdowns, bans and arrests.
+const REPRESSION = { policing: { civilian: 0.55, gendarmerie: 0.95, secret: 1.3 }, assembly: { protected: 0, restricted: 0.1, banned: 0.25 } };
+function repressionOf(c) {
+  const L = c.laws || {};
+  return (REPRESSION.policing[L.policing] ?? 0.95) + (REPRESSION.assembly[L.assembly] ?? 0.1);
+}
+// Its parts, for the unrest breakdown.
+function repressionParts(c) {
+  const L = c.laws || {};
+  return [[lawOpt('policing', L.policing).name, REPRESSION.policing[L.policing] ?? 0.95], [lawOpt('assembly', L.assembly).name, REPRESSION.assembly[L.assembly] ?? 0.1]];
+}
+
 function presetLaws(gov) { return Object.assign({}, LAW_PRESETS[gov]); }
 
 // Hybrid regimes get a descriptive label.

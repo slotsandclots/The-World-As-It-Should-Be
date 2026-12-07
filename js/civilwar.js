@@ -299,7 +299,7 @@ function triggerUprising(game, c, opts) {
 function aiChooseUprising(game, c, uprising) {
   const g = GOVS[c.gov], f = uprising.forces;
   const isFree = g.elections === 'free';
-  const auth = g.repression >= 1.1 || c.ideo.auth > 0.25;
+  const auth = repressionOf(c) >= 1.1 || c.ideo.auth > 0.25;
 
   // When crackdown odds are poor, most regimes step down rather than tear the country apart;
   // diehard authoritarians are more likely to gamble on force and ignite a civil war.
@@ -889,7 +889,7 @@ function triggerSecession(game, c, r) {
 function aiChooseSecession(game, c, info) {
   const g = GOVS[c.gov];
   const isFree = g.elections === 'free';
-  const auth = g.repression >= 1.1 || c.ideo.auth > 0.25;
+  const auth = repressionOf(c) >= 1.1 || c.ideo.auth > 0.25;
   const tired = (c.warExhaustion || 0) > 45 || isAtWar(game, c.id);
 
   if (!info.alreadyAuto && (isFree || tired) && game.rng.chance(isFree ? 0.5 : 0.35)) return 'autonomy';

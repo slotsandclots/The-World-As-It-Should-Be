@@ -543,6 +543,21 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('repression comes from the policing and assembly laws, not the government type', () => {
+  const r = run(`(() => { const g = createGame('rep1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+    const was = Object.assign({}, c.laws), gov = c.gov;
+    const at = (gv, laws) => { c.gov = gv; c.laws = Object.assign(presetLaws(gv), laws || {}); return repressionOf(c); };
+    const dem = at('democracy'), demSecret = at('democracy', { policing: 'secret', assembly: 'banned' }), fas = at('fascist'), fasCivil = at('fascist', { policing: 'civilian', assembly: 'protected' });
+    const presets = GOV_ORDER.map(k => [k, at(k)]);
+    c.gov = gov; c.laws = was;
+    return { dem, demSecret, fas, fasCivil, presets, flat: GOV_ORDER.filter(k => GOVS[k].repression != null || GOVS[k].growth != null) }; })()`);
+  assert(r.demSecret > 1.2 && r.dem < 0.7, 'a democracy with secret police represses like a police state: ' + [r.dem, r.demSecret]);
+  assert(Math.abs(r.fasCivil - r.dem) < 1e-9, 'a fascist state with civilian police and free assembly represses no more than a democracy');
+  assert(r.fas > 1.4, 'fascist presets are the most repressive: ' + r.fas);
+  for (const [k, v] of r.presets) assert(v >= 0.5 && v <= 1.6, k + ' repression out of range: ' + v);
+  assert(r.flat.length === 0, 'no government type keeps a flat repression or growth number: ' + r.flat.join(', '));
+});
+
 test('4c: sticky wages, unemployment insurance and the AI fiscal stance', () => {
   const r = run(`(() => { const g = createGame('wages1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
