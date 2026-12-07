@@ -337,6 +337,27 @@ const { chromium } = require('playwright');
   });
   if (seg) { await page.mouse.move(seg.x, seg.y); const tipText = await page.textContent('#map-tooltip'); if (!/Trade:/.test(tipText)) errors.push('Hovering a trade line shows no trade tooltip: ' + tipText.slice(0, 80)); }
   else errors.push('The trade map mode drew no trade lines.');
+  // A world war thins the sea lanes and the legend says why: drawn with the world's wars as they
+  // are (with a stand-in world war if none rages), then with none raging, and put back.
+  {
+    const r = await page.evaluate(() => {
+      const g = App.game, ids = g.countries.filter(c => c.alive).map(c => c.id);
+      const width = () => { UI.drawLabels(); return (UI._tradeSegs || []).reduce((s, x) => s + x.w, 0); };
+      const stand = worldWarRaging(g) ? null : { id: 99999, a: [ids[0]], b: [ids[1]], world: 1, name: 'Test World War', front: [], start: g.month, dead: {} };
+      if (stand) g.wars.push(stand);
+      UI.renderMapModes();
+      const legend = document.querySelector('#map-legend').textContent, during = width();
+      const ww = g.wars.filter(w => w.world), keep = ww.map(w => w.world);
+      ww.forEach(w => { w.world = 0; });
+      const calm = width();
+      ww.forEach((w, i) => { w.world = keep[i]; });
+      if (stand) g.wars.splice(g.wars.indexOf(stand), 1);
+      UI.renderMapModes(); UI.drawLabels();
+      return { calm, during, legend };
+    });
+    if (!/Shipping is disrupted by the /.test(r.legend)) errors.push('The trade legend should say a world war disrupts shipping');
+    if (r.calm > 0 && !(r.during < r.calm)) errors.push(`A world war should thin the trade lanes (${r.calm.toFixed(1)} → ${r.during.toFixed(1)})`);
+  }
   // Diplomatic Web: rendered in Diplomacy & Blocs with interactive filters and expandable modal.
   await page.click('#tabs [data-tab="diplomacy"]');
   const dwInfo = await page.evaluate(() => ({
