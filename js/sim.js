@@ -1577,6 +1577,7 @@ const SYSTEMS = [
   { id: 'accounts', every: RHYTHM.MONTH, run: game => tickAccounts(game, false) },
   { id: 'payments', every: RHYTHM.WEEK, run(game) { if (typeof tickPayments === 'function') tickPayments(game); } },
   { id: 'peoples', every: RHYTHM.MONTH, run: game => tickPeoples(game) },
+  { id: 'famine', every: RHYTHM.MONTH, run(game) { if (typeof tickFamine === 'function') tickFamine(game); } },
   { id: 'refugees', every: RHYTHM.MONTH, run(game) { if (typeof tickRefugees === 'function') tickRefugees(game); } },
   { id: 'society', every: RHYTHM.MONTH, run: game => tickSociety(game) },
   // Who trades with whom: accounting on this month's trade, read before any bloc membership changes (tradeflows.js).
@@ -2232,7 +2233,7 @@ function serializeGame(game) {
       conq: p.conquered || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
-      hv: p.harvest || undefined, rf: p.refugees || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
+      hv: p.harvest || undefined, rf: p.refugees || undefined, hu: p.hunger || undefined, fa: p.famine || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
@@ -2276,6 +2277,8 @@ function deserializeGame(str) {
     p.state = e.st == null ? null : e.st;
     p.harvest = e.hv || null;
     if (e.rf) p.refugees = e.rf;
+    if (e.hu) p.hunger = e.hu;
+    if (e.fa) p.famine = e.fa;
     if (e.ur != null) p.unrestRel = e.ur;
     if (e.og != null) p.gross = { capitalists: e.og };
     else if (e.gr) p.gross = e.gr;
