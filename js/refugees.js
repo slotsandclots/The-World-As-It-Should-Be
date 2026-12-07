@@ -30,6 +30,7 @@ const REFUGEES = {
   CARRY: 0.25,      // share of their savings that reaches the border with them
   BURDEN: 0.04,
   KIN_FAITH: 0.3,
+  CLOSED_INFAMY: 0.25, // infamy a month for a country turning many refugees away at its border
   PERSECUTED: 0.03, // share of a persecuted minority's people who flee abroad in a year (a law of persecution)   // under 'only our kin', the share of refugees of our faith (but not our culture) let in     // an AI country hosting refugees above this share of its people tightens its stance
   CLASSES: ['peasants', 'laborers', 'workers', 'clerks'],
 };
@@ -276,7 +277,11 @@ function tickRefugees(game) {
   // A closed door is remembered by the country whose people were turned away.
   for (const k in flows) {
     const f = flows[k];
-    if (f.h && f.turned > Math.max(500, f.c.pop * 0.0002)) addRel(game, f.c.id, f.h.id, -perStep(1.5));
+    if (f.h && f.turned > Math.max(500, f.c.pop * 0.0002)) {
+      addRel(game, f.c.id, f.h.id, -perStep(1.5));
+      // The world notices a closed door too, a little (the owner's decision).
+      if (typeof addInfamy === 'function') addInfamy(game, f.h.id, perStep(REFUGEES.CLOSED_INFAMY), 'refugees');
+    }
   }
   refugeesReturn(game, contested);
   // How many refugees each country shelters, and what share of its people they are.

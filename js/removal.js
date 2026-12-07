@@ -19,7 +19,9 @@
 const REMOVAL = {
   MIN_SHARE: 0.05,      // a people must be at least this share of the province ...
   MIN_PEOPLE: 3000,     // ... and this many people to be a target
-  COOLDOWN: 24,         // months between two such acts by one government
+  COOLDOWN: 24,
+  FREE_NAT: 8,          // a free state needs a nationalist movement this large (% support) ...
+  FREE_APPROVAL: 55,    // ... and this much approval to deport or expel         // months between two such acts by one government
   deport: { share: 0.6, roadMult: 4, cost: 3, infamy: 6, legit: 6, kinRel: 25, grievance: 15, rad: 20 },
   expel: { share: 0.6, wall: 0.06, infamy: 12, legit: 8, kinRel: 40, grievance: 20, rad: 30 },
   massacre: { share: 0.25, infamy: 30, legit: 25, scar: 20, kinRel: 70, grievance: 40, rad: 60 },
@@ -36,12 +38,24 @@ const REMOVAL_KINDS = {
 function removalAllowed(c, kind) {
   ensureLaws(c);
   const L = c.laws;
+  if ((kind === 'deport' || kind === 'expel') && !removalSupported(c)) return false;
   if (kind === 'deport') return (L.citizenship === 'restricted' || L.citizenship === 'persecution') && L.policing !== 'civilian';
   if (kind === 'expel') return L.citizenship === 'persecution';
   if (kind === 'massacre') return L.citizenship === 'persecution' && L.policing === 'secret' && L.suffrage === 'none';
   return false;
 }
+// A government that answers to free elections needs the public behind it (the owner's decision): a nationalist
+// movement of some size and an approving public. Others need only the means.
+function freeState(c) { return !!(GOVS[c.gov] && GOVS[c.gov].elections === 'free'); }
+function removalSupported(c) {
+  if (!freeState(c)) return true;
+  const nat = c.movements && c.movements.nationalist ? c.movements.nationalist.support : 0;
+  return nat >= REMOVAL.FREE_NAT && c.approval >= REMOVAL.FREE_APPROVAL;
+}
 function removalWhyNot(c, kind) {
+  const L = c.laws || {};
+  const lawsOk = kind === 'deport' ? (L.citizenship === 'restricted' || L.citizenship === 'persecution') && L.policing !== 'civilian' : kind === 'expel' ? L.citizenship === 'persecution' : false;
+  if (lawsOk && !removalSupported(c)) return `a government that answers to the voters also needs the public behind it: nationalists at ${REMOVAL.FREE_NAT}% or more and approval of ${REMOVAL.FREE_APPROVAL} or more`;
   if (kind === 'deport') return 'needs restricted or persecuting citizenship and a police that does not answer to the courts';
   if (kind === 'expel') return 'needs a law of persecution';
   return 'needs a law of persecution, a secret police and no elections';

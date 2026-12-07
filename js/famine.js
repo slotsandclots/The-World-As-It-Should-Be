@@ -19,7 +19,8 @@
 // and the famine is remembered (c.famines).
 
 const FAMINE = {
-  FB: 0.3,          // below this share of their basic food, the poor go hungry
+  FB: 0.45,         // in a province struck by disaster, below this share of their basic food the poor go hungry
+  SQUEEZE: 0.1,     // imports cut by more than this share (no foreign currency, a blockade) count as a disaster
   BUILD: 1,         // hunger added in a month with no food at all (in proportion to the shortfall)
   EASE: 0.3,        // share of hunger that eases each month once they eat
   AT: 1,            // hunger at which a famine begins
@@ -62,12 +63,25 @@ function poorFood(p) {
 }
 
 // Why the poor of this province go hungry, in words.
+// What can starve a province: a failed harvest, the war on its land, or no way to buy food abroad. Chronic
+// poverty alone does not (the owner's decision: famines are extreme cases, born of disasters).
+function famineStricken(game, p) {
+  if (p.harvest) return true;
+  if (p.occ != null) return true;
+  const c = game.countries[p.owner];
+  if (c && c.econ && (c.econ.importSqueeze || 0) > FAMINE.SQUEEZE) return true;
+  if (c && typeof isAtWar === 'function' && isAtWar(game, c.id)) {
+    for (const q of p.neighbors) { const d = game.world.provinces[q], ctl = d.occ != null ? d.occ : d.owner; if (ctl >= 0 && ctl !== p.owner && atWarWith(game, p.owner, ctl)) return true; }
+  }
+  return false;
+}
+
 function famineCause(game, p) {
   const c = game.countries[p.owner];
   if (p.harvest) return p.harvest.cause === 'drought' ? 'drought' : p.harvest.cause === 'blight' ? 'blight' : 'floods';
   if (p.occ != null || (typeof isAtWar === 'function' && isAtWar(game, p.owner))) return 'war';
-  if (c && c.econ && (c.econ.importSqueeze || 0) > 0.02) return 'no money for imports';
-  return 'prices beyond the poor';
+  if (c && c.econ && (c.econ.importSqueeze || 0) > FAMINE.SQUEEZE) return 'no money for imports';
+  return 'war';
 }
 
 function famineYear(c) { return (c._fam = c._fam || { dead: 0, fled: 0, relief: 0, req: 0, months: 0 }); }
@@ -102,7 +116,10 @@ function tickFamine(game) {
     }
     // Hunger builds below the line and eases above it.
     const h0 = p.hunger || 0;
-    let h = f < F.FB ? h0 + perStep(F.BUILD * (F.FB - f) / F.FB) : h0 * decay(1 - F.EASE);
+    // Hunger builds only where a disaster strikes (famineStricken); there the line is higher, since the poor's usual
+    // food is gone. Elsewhere it eases, however poor the province.
+    const line = famineStricken(game, p) ? F.FB : 0;
+    let h = f < line ? h0 + perStep(F.BUILD * (line - f) / line) : h0 * decay(1 - F.EASE);
     if (h < 0.01) h = 0;
     p.hunger = h || undefined;
     if (!p.famine && h >= F.AT) {
