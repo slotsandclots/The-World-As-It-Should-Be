@@ -150,8 +150,8 @@ function refugeeMove(game, from, to, t, n) {
 }
 
 // Persecution drives minorities out (a law of persecution, peoples.js): each month a share of every people not
-// of the nation's culture flees abroad, to its kin state if one is within reach, else to the nearest country
-// at peace; the host's stance decides who crosses. They go home once the law of persecution is gone.
+// of the nation's culture whose kin state's border is within reach flees there (others have nowhere to go and
+// stay); the kin state's stance decides who crosses. They go home once the law of persecution is gone.
 function persecutionFlight(game, flows) {
   const provs = game.world.provinces, R = REFUGEES;
   for (const c of game.countries) {
@@ -163,8 +163,10 @@ function persecutionFlight(game, flows) {
         const cu = +k, share = p.cult[k];
         if (cu === c.culture || !(share >= 0.02)) continue;
         const kin = typeof kinState === 'function' ? kinState(game, cu) : null;
-        const to = typeof expelDestination === 'function' ? expelDestination(game, c, p, kin && kin.id !== c.id ? kin : null) : null;
-        if (!to || atWarWith(game, c.id, to.owner)) continue;
+        if (!kin || kin.id === c.id) continue;
+        // They flee to their own people: only to their kin state, if its border is within reach.
+        const to = typeof expelDestination === 'function' ? expelDestination(game, c, p, kin) : null;
+        if (!to || to.owner !== kin.id || atWarWith(game, c.id, to.owner)) continue;
         const h = game.countries[to.owner], stance = refugeeStance(game, h);
         const admit = stance === 'admit' || (stance === 'kin' && h.culture === cu) ? 1 : 0;
         const n = p.pop * share * perYear(R.PERSECUTED);
