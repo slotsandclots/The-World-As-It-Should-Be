@@ -23,10 +23,11 @@ const FISCAL = {
   FOREIGN_TAKE: 0.03, // share of a foreign nation's investment pool on offer each month
   BANK_MONEY: 1, // bank-bought debt becomes new deposits one for one (money)
   HAIRCUT: 0.5,
+  WAR_BONDS: 0.03, // share of the people's savings a war-bond drive raises each month, at full patriotism
 };
 
 function debtTotal(D) {
-  let s = D.savers + D.banks + D.arrears;
+  let s = D.savers + D.banks + D.arrears + (D.people || 0);
   for (const k in D.foreign) s += D.foreign[k];
   return s;
 }
@@ -97,7 +98,22 @@ function lendingOffers(game, c) {
     const offer = Math.max(0, pool || 0) * smooth(FISCAL.FOREIGN_TAKE) * (T - 0.3) * clamp(0.6 + rel / 100, 0.2, 1.3) * ((c.econ && c.econ.pl) || 1) / 1e6;
     if (offer > 1e-7) foreign.push([l.id, offer]);
   }
-  return { savers, banks, foreign, total: savers + banks + foreign.reduce((s, f) => s + f[1], 0) };
+  // War bonds: at war, the state appeals to every class to lend it their savings, and they answer
+  // as far as they trust the government and the cause (its legitimacy; more in a world war).
+  const people = warBondOffer(game, c, T);
+  return { savers, banks, foreign, people, total: savers + banks + people + foreign.reduce((s, f) => s + f[1], 0) };
+}
+
+// The people's savings (every class's, per head in each province: economy.js), in output units.
+function peopleSavings(c) {
+  let w = 0;
+  for (const p of c._provs || []) if (p.wealth) for (const t of POP_KEYS) w += Math.max(0, p.wealth[t] || 0) * (p.pops[t] || 0);
+  return w;
+}
+function warBondOffer(game, c, trust) {
+  if (!isAtWar(game, c.id)) return 0;
+  const patriotism = clamp((c.legitimacy == null ? 50 : c.legitimacy) / 60, 0.3, 1.3) * (typeof worldWarOf === 'function' && worldWarOf(game, c.id) ? 1.5 : 1);
+  return toMoney(c, peopleSavings(c)) * smooth(FISCAL.WAR_BONDS) * patriotism * Math.min(1, trust);
 }
 
 // State debt held abroad is paid for in foreign currency: $B of the borrower's money moves reserves
@@ -114,6 +130,7 @@ function borrowFrom(game, c, kind, amt, lenderId) {
   const D = c.debt, E = econOf(c);
   if (kind === 'savers') { D.savers += amt; E.investPool = Math.max(0, (E.investPool || 0) - toEcon(c, amt)); }
   else if (kind === 'banks') { D.banks += amt; if (amt > 0 && E.money != null) E.money += amt * 1e6 * FISCAL.BANK_MONEY; }
+  else if (kind === 'people') peopleLend(c, amt);
   else if (kind === 'foreign') {
     const l = game.countries[lenderId];
     D.foreign[lenderId] = (D.foreign[lenderId] || 0) + amt;
@@ -128,6 +145,40 @@ function borrowFrom(game, c, kind, amt, lenderId) {
   } else if (kind === 'arrears') D.arrears += amt;
 }
 
+// War bonds bought (amt > 0, $B) come out of each class's savings in proportion to what it holds,
+// and are recorded by class (D.peopleBy); repaid (amt < 0) or paid interest on, they go back to the
+// classes that hold them, shared per head across the provinces.
+function peopleLend(c, amt) {
+  const D = c.debt;
+  D.people = D.people || 0; D.peopleBy = D.peopleBy || {};
+  if (amt > 0) {
+    const total = peopleSavings(c), units = Math.min(total, toEcon(c, amt));
+    if (!(total > 0) || !(units > 0)) return;
+    const f = units / total, by = {};
+    for (const p of c._provs || []) if (p.wealth) for (const t of POP_KEYS) {
+      const w = Math.max(0, p.wealth[t] || 0), n = p.pops[t] || 0;
+      if (!(w > 0) || !(n > 0)) continue;
+      by[t] = (by[t] || 0) + w * n * f;
+      p.wealth[t] = w * (1 - f);
+    }
+    for (const t in by) D.peopleBy[t] = (D.peopleBy[t] || 0) + toMoney(c, by[t]);
+    D.people += toMoney(c, units);
+  } else if (amt < 0 && D.people > 0) {
+    const f = Math.min(1, -amt / D.people);
+    for (const t in D.peopleBy) { const back = D.peopleBy[t] * f; D.peopleBy[t] -= back; toPeople(c, t, back); }
+    D.people *= 1 - f;
+  }
+}
+// $B paid to a class's bondholders: shared per head across the nation's provinces.
+function toPeople(c, t, amt) {
+  if (!(amt > 0)) return;
+  let n = 0;
+  for (const p of c._provs || []) n += p.pops[t] || 0;
+  if (!(n > 0)) return;
+  const per = toEcon(c, amt) / n;
+  for (const p of c._provs) if (p.wealth && (p.pops[t] || 0) > 0) p.wealth[t] = (p.wealth[t] || 0) + per;
+}
+
 // Pay interest to whoever holds the debt. Called before the treasury moves.
 function payInterest(game, c, interest) {
   const D = c.debt, E = econOf(c);
@@ -136,6 +187,8 @@ function payInterest(game, c, interest) {
   const f = interest / held;
   // Savers' interest is income for the owning classes, paid next month (economy.js): a monthly rate.
   E.bondIncome = rateOf(toEcon(c, D.savers * f));
+  // War bonds pay their coupons into the savings of the classes that bought them.
+  if (D.people > 0 && D.peopleBy) for (const t in D.peopleBy) toPeople(c, t, D.peopleBy[t] * f);
   if (E.bankCap != null) E.bankCap += toEcon(c, D.banks * f);
   for (const id in D.foreign) {
     const l = game.countries[id];
@@ -164,6 +217,7 @@ function reconcileDebtHolders(game, c) {
     if (tot > 0 && rep > 0) {
       const f = Math.min(1, rep / tot);
       borrowFrom(game, c, 'savers', -D.savers * f);
+      if (D.people > 0) borrowFrom(game, c, 'people', -D.people * f);
       D.banks -= D.banks * f;
       for (const id of Object.keys(D.foreign)) borrowFrom(game, c, 'foreign', -D.foreign[id] * f, +id);
     }
@@ -175,6 +229,7 @@ function reconcileDebtHolders(game, c) {
   const take = Math.min(1, change / Math.max(1e-12, off.total));
   if (off.savers > 0) { borrowFrom(game, c, 'savers', off.savers * take); D.last.savers = (D.last.savers || 0) + off.savers * take; }
   if (off.banks > 0) { borrowFrom(game, c, 'banks', off.banks * take); D.last.banks = (D.last.banks || 0) + off.banks * take; }
+  if (off.people > 0) { borrowFrom(game, c, 'people', off.people * take); D.last.people = (D.last.people || 0) + off.people * take; warBondNews(game, c); }
   for (const [id, amt] of off.foreign) { borrowFrom(game, c, 'foreign', amt * take, id); D.last.foreign = (D.last.foreign || 0) + amt * take; }
   const short = change - off.total * take;
   if (short > 1e-9) {
@@ -244,8 +299,10 @@ function defaultOnDebt(game, c, haircut) {
   const h = haircut == null ? FISCAL.HAIRCUT : haircut;
   const before = debtTotal(D) - D.arrears;
   if (!(before > 0)) return 0;
-  const lossSavers = D.savers * h, lossBanks = D.banks * h;
+  const lossSavers = D.savers * h, lossBanks = D.banks * h, lossPeople = (D.people || 0) * h;
   D.savers -= lossSavers; D.banks -= lossBanks;
+  // War bonds are written down with the rest: the classes that bought them lose that share of their claim.
+  if (lossPeople > 0) { D.people -= lossPeople; for (const t in D.peopleBy || {}) D.peopleBy[t] *= 1 - h; }
   // Bondholders are the owning classes: their wealth falls with the write-down.
   let left = toEcon(c, lossSavers), ownersN = 0;
   for (const p of c._provs || []) ownersN += (p.pops.capitalists || 0) + (p.pops.landowners || 0);
@@ -259,7 +316,7 @@ function defaultOnDebt(game, c, haircut) {
     const l = D.foreign[id] * h; lossF += l; D.foreign[id] -= l;
     addRel(game, c.id, +id, -25);
   }
-  const written = lossSavers + lossBanks + lossF;
+  const written = lossSavers + lossBanks + lossPeople + lossF;
   c.treasury += written;
   D.defaulted = 1; D.crisis = 0; D.payFrac = Math.max(D.payFrac, 0.85);
   if (E.bankCap != null) {
@@ -301,8 +358,16 @@ function aiDebt(game, c) {
 // For the interface: who holds the debt.
 function debtHolders(game, c) {
   const D = ensureDebt(c);
-  const rows = [['Domestic savers', D.savers], ['Banks', D.banks]];
+  const rows = [['Domestic savers', D.savers], ['Banks', D.banks], ['War bonds (the people)', D.people || 0]];
   for (const id in D.foreign) rows.push([game.countries[id] ? game.countries[id].name : 'Abroad', D.foreign[id], +id]);
   if (D.arrears > 0) rows.push(['Unpaid wages and suppliers', D.arrears]);
   return rows.filter(r => r[1] > 1e-9).sort((a, b) => b[1] - a[1]);
+}
+
+// The first month of a war in which the people lend, the news says so (once per war).
+function warBondNews(game, c) {
+  const D = c.debt, w = game.wars.find(x => x.a.includes(c.id) || x.b.includes(c.id));
+  if (!w || D.bondWar === w.id) return;
+  D.bondWar = w.id;
+  logNews(game, `${c.name} sells war bonds: its people lend their savings to pay for the ${w.name}.`, 'econ', [c.id]);
 }

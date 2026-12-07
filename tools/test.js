@@ -577,6 +577,39 @@ test('4c: sticky wages, unemployment insurance and the AI fiscal stance', () => 
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('war bonds: at war the people lend their savings, by class, and get coupons, repayment and losses back', () => {
+  const r = run(`(() => { const g = createGame('warbonds', { size: 'small', countries: 6 });
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(x => x.alive), c = alive[0], e = alive[1];
+    c.treasury = Math.min(c.treasury, 0); financeBudget(g, c);
+    const D = ensureDebt(c), off0 = lendingOffers(g, c).people;
+    // At war, the state appeals to its people: an offer out of every class's savings.
+    g.wars.push({ id: 997, a: [c.id], b: [e.id], name: 'Test War', start: g.month, front: [], dead: {} });
+    c.legitimacy = 60;
+    const off1 = lendingOffers(g, c).people, sav0 = peopleSavings(c);
+    const owed0 = Math.max(0, -c.treasury);
+    c.treasury -= Math.max(c.gdpNom * 0.02, off1 * 0.5); financeBudget(g, c);
+    const lent = D.people || 0, sav1 = peopleSavings(c), classes = Object.keys(D.peopleBy || {}).length;
+    const byOk = Math.abs(Object.values(D.peopleBy || {}).reduce((s, v) => s + v, 0) - lent) < 1e-9 * (1 + lent);
+    const matched = Math.abs(debtTotal(D) - Math.max(0, -c.treasury)) < 1e-6 * (1 + Math.abs(c.treasury));
+    const news = g.log.some(l => /sells war bonds/.test(l.text));
+    // Coupons go back into the savings of the classes that hold the bonds.
+    const s2 = peopleSavings(c); payInterest(g, c, debtInterest(c)); const coupon = peopleSavings(c) > s2;
+    // A surplus repays them; a default writes their claim down.
+    const s3 = peopleSavings(c), p3 = D.people; c.treasury += (debtTotal(D)) * 0.2; reconcileDebtHolders(g, c);
+    const repaid = D.people < p3 && peopleSavings(c) > s3;
+    const p4 = D.people; defaultOnDebt(g, c, 0.5); const cut = Math.abs(D.people - p4 * 0.5) < 1e-9 * (1 + p4);
+    g.wars = g.wars.filter(w => w.id !== 997);
+    return { off0, off1, lent, fromSavings: sav1 < sav0, classes, byOk, matched, news, coupon, repaid, cut, bad: __sane(g) };
+  })()`);
+  assert(r.off0 === 0 && r.off1 > 0, 'only a nation at war sells war bonds: ' + [r.off0, r.off1]);
+  assert(r.lent > 0 && r.fromSavings && r.classes >= 3, 'the people lend out of their savings, across the classes: ' + JSON.stringify(r));
+  assert(r.byOk && r.matched, 'holdings by class add up, and every unit of debt is someone\'s asset');
+  assert(r.news, 'the news reports the bond drive');
+  assert(r.coupon && r.repaid && r.cut, 'coupons and repayment reach the holders, and a default writes their claim down: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('closed loop: state debt has real holders, lenders can refuse, default hits them', () => {
   const r = run(`(() => { const g = createGame('debt1', { size: 'small', countries: 6 });
     for (let i = 0; i < 120; i++) { tick(g); g.pending.length = 0; }

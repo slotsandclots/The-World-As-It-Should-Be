@@ -52,7 +52,7 @@ function pieDebt(game, c) {
   if (!(c.treasury < 0) || typeof debtHolders !== 'function') return null;
   const rows = debtHolders(game, c);
   if (!rows.length) return null;
-  return pieOf('Who holds our debt', 'debt', rows.map(([label, v, id]) => ({ key: id != null ? 'n' + id : label, label, value: v, detail: id != null ? 'A foreign lender: it earns our interest, and a default makes it hostile.' : label === 'Banks' ? 'Our banks: a default eats their capital and may start a banking crisis.' : label === 'Domestic savers' ? 'Mostly the owning classes\' savings.' : 'Bills the state has not paid.' })));
+  return pieOf('Who holds our debt', 'debt', rows.map(([label, v, id]) => ({ key: id != null ? 'n' + id : label, label, value: v, detail: id != null ? 'A foreign lender: it earns our interest, and a default makes it hostile.' : label === 'Banks' ? 'Our banks: a default eats their capital and may start a banking crisis.' : label === 'Domestic savers' ? 'Mostly the owning classes\' savings.' : label === 'War bonds (the people)' ? 'Bought out of every class\'s savings in wartime: the coupons go back to them, and a default costs them.' : 'Bills the state has not paid.' })));
 }
 
 // What does the economy make? Value added by sector (economy.js, nationalIndustry).
