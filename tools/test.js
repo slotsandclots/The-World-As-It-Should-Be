@@ -2339,7 +2339,11 @@ test('governing without political capital: bills are free, interest groups name 
     for (const k of FACTION_KEYS) { const L = interestPrices(g, c, k).find(o => o.kind === 'law' && !o.blocked); if (L) { lawPaid = payInterestPrice(g, c, k, 'law').ok && !!c.reform && c.reform.cat === L.cat; break; } }
     // AI governments pay prices too (a shaky government, now and then: 40 years so a few have), and the world stays sane.
     for (let i = 0; i < 480; i++) { tick(g); g.pending.length = 0; }
-    const aiPaid = g.countries.filter(x => x.id !== 0 && x.prices && Object.keys(x.prices).length).length;
+    // Paying a price is rare (about one world in three has none in 40 years), so a second world is played too.
+    const g2 = createGame('price2b', { size: 'small', countries: 8 }); setPlayer(g2, 0);
+    for (let i = 0; i < 480; i++) { tick(g2); g2.pending.length = 0; }
+    const paidIn = w => w.countries.filter(x => x.id !== 0 && x.prices && Object.keys(x.prices).length).length;
+    const aiPaid = paidIn(g) + paidIn(g2);
     return { freeBill, noMeet, prices, checks, paid: paid.ok, set, sameLoy, pc: samePc, kept, lawPaid, aiPaid, bad: __sane(g) };
   })()`);
   assert(r.freeBill, 'a bill should cost no political capital');
