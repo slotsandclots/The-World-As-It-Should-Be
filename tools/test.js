@@ -577,6 +577,39 @@ test('4c: sticky wages, unemployment insurance and the AI fiscal stance', () => 
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('war bonds: at war the people lend their savings, by class, and get coupons, repayment and losses back', () => {
+  const r = run(`(() => { const g = createGame('warbonds', { size: 'small', countries: 6 });
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(x => x.alive), c = alive[0], e = alive[1];
+    c.treasury = Math.min(c.treasury, 0); financeBudget(g, c);
+    const D = ensureDebt(c), off0 = lendingOffers(g, c).people;
+    // At war, the state appeals to its people: an offer out of every class's savings.
+    g.wars.push({ id: 997, a: [c.id], b: [e.id], name: 'Test War', start: g.month, front: [], dead: {} });
+    c.legitimacy = 60;
+    const off1 = lendingOffers(g, c).people, sav0 = peopleSavings(c);
+    const owed0 = Math.max(0, -c.treasury);
+    c.treasury -= Math.max(c.gdpNom * 0.02, off1 * 0.5); financeBudget(g, c);
+    const lent = D.people || 0, sav1 = peopleSavings(c), classes = Object.keys(D.peopleBy || {}).length;
+    const byOk = Math.abs(Object.values(D.peopleBy || {}).reduce((s, v) => s + v, 0) - lent) < 1e-9 * (1 + lent);
+    const matched = Math.abs(debtTotal(D) - Math.max(0, -c.treasury)) < 1e-6 * (1 + Math.abs(c.treasury));
+    const news = g.log.some(l => /sells war bonds/.test(l.text));
+    // Coupons go back into the savings of the classes that hold the bonds.
+    const s2 = peopleSavings(c); payInterest(g, c, debtInterest(c)); const coupon = peopleSavings(c) > s2;
+    // A surplus repays them; a default writes their claim down.
+    const s3 = peopleSavings(c), p3 = D.people; c.treasury += (debtTotal(D)) * 0.2; reconcileDebtHolders(g, c);
+    const repaid = D.people < p3 && peopleSavings(c) > s3;
+    const p4 = D.people; defaultOnDebt(g, c, 0.5); const cut = Math.abs(D.people - p4 * 0.5) < 1e-9 * (1 + p4);
+    g.wars = g.wars.filter(w => w.id !== 997);
+    return { off0, off1, lent, fromSavings: sav1 < sav0, classes, byOk, matched, news, coupon, repaid, cut, bad: __sane(g) };
+  })()`);
+  assert(r.off0 === 0 && r.off1 > 0, 'only a nation at war sells war bonds: ' + [r.off0, r.off1]);
+  assert(r.lent > 0 && r.fromSavings && r.classes >= 3, 'the people lend out of their savings, across the classes: ' + JSON.stringify(r));
+  assert(r.byOk && r.matched, 'holdings by class add up, and every unit of debt is someone\'s asset');
+  assert(r.news, 'the news reports the bond drive');
+  assert(r.coupon && r.repaid && r.cut, 'coupons and repayment reach the holders, and a default writes their claim down: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('closed loop: state debt has real holders, lenders can refuse, default hits them', () => {
   const r = run(`(() => { const g = createGame('debt1', { size: 'small', countries: 6 });
     for (let i = 0; i < 120; i++) { tick(g); g.pending.length = 0; }
@@ -1617,6 +1650,31 @@ test('the Trade tab breaks trade openness into its causes and names a world war\
   assert(r.same, 'reading the parts must not change the game');
 });
 
+test('a world war\'s toll on shipping grows with the share of the world at war and with its length, and the player hears it deepen', () => {
+  const r = run(`(() => {
+    // The toll itself: more of the world at war, and more years, hit shipping harder.
+    const young = shippingToll(0.5, 0), old = shippingToll(0.5, 48), small = shippingToll(0.25, 18), big = shippingToll(0.8, 18), typical = shippingToll(0.5, 18);
+    const g = createGame('ww-ship', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], others = g.countries.filter(o => o.alive && o.id !== c.id);
+    const war = { id: 998, a: others.slice(0, 3).map(o => o.id), b: others.slice(3, 6).map(o => o.id), world: 1, name: 'Great War', front: [], start: g.month, dead: {} };
+    g.wars.push(war); g.worldWars = g.worldWars || []; g.worldWars.push({ n: 1, name: 'Great War', start: g.month, became: g.month, a: war.a.slice(), b: war.b.slice() });
+    tickWorldWars(g);
+    const d0 = worldWarTradeDrag(g, c), noted0 = g.log.filter(l => /Losses at sea mount/.test(l.text)).length;
+    // Three years on, the losses at sea have mounted, and the player has been told.
+    g.worldWars[g.worldWars.length - 1].became -= 36;
+    tickWorldWars(g);
+    const d1 = worldWarTradeDrag(g, c), news = g.log.filter(l => /Losses at sea mount/.test(l.text));
+    g.wars = g.wars.filter(w => w !== war);
+    return { young, old, small, big, typical, d0, d1, noted0, news: news.length, text: news.length ? news[news.length - 1].text : '', ids: news.length ? news[news.length - 1].ids : [] , bad: __sane(g) };
+  })()`);
+  assert(r.old > r.young && r.big > r.small, 'the toll grows with time and with the share of the world at war: ' + [r.young, r.old, r.small, r.big]);
+  assert(Math.abs(r.typical - 1) < 0.05, 'a war of half the world in its second year is the old fixed drag: ' + r.typical);
+  assert(r.d1 > r.d0 && r.d0 > 0, 'a neutral nation\'s trade openness falls further as the war drags on: ' + [r.d0, r.d1]);
+  assert(r.noted0 === 0 && r.news === 1 && /points lower/.test(r.text) && r.ids.length === 1, 'the player hears once when the losses deepen: ' + r.text);
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('a banking crisis is a political choice: bail out, nationalize or let the banks fail, once per crisis', () => {
   const r = run(`(() => {
     const g = createGame('rescue', { size: 'small', countries: 8 }); setPlayer(g, 0);
@@ -1641,9 +1699,10 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       const S = rescueScores(h, d); return S.length ? S[0].key : null; };
     out.left = lean(-0.9); out.right = lean(0.9);
     // In the world at large, AI nations face the choice and make it.
-    // Two worlds, so that a world whose few crises happen to fall alike does not decide it.
+    // Three worlds, so that a world whose few crises happen to fall alike (or that has none) does not decide it:
+    // banking crises in one small world over 40 years range from none to a dozen.
     let crises = 0, chosen = {}, bad = [];
-    for (const seed of ['rescue-world', 'rescue-world-2']) {
+    for (const seed of ['rescue-world', 'rescue-world-2', 'rescue-world-3']) {
       const w = createGame(seed, { size: 'small', countries: 12 });
       for (let i = 0; i < 480; i++) { tick(w); w.pending.length = 0;
         for (const x of w.countries) if (x.alive && x.econ && x.econ.rescue && x.econ.rescue.month === w.month) chosen[x.econ.rescue.choice] = (chosen[x.econ.rescue.choice] || 0) + 1; }
@@ -2007,6 +2066,8 @@ test('AI governments purge disloyal officers and run anti-corruption drives, by 
     for (let i = 0; i < 60 && !purged; i++) { const bad = c.generals[0]; bad.loyalty = 15; aiDomestic(g, c); purged = !c.generals.includes(bad); }
     // A democracy never purges; a clean state runs no drive.
     const d = g.countries.find(x => x.alive && x !== c); d.gov = 'democracy'; d.corruption = 10;
+    // (A popular one, with a calm liberal movement: no propaganda, rally or reform either.)
+    d.approval = 80; ensureMovements(d).liberal.support = 0;
     let none = true;
     for (let i = 0; i < 60; i++) { d.generals[0].loyalty = 15; d.acted = {}; const before = g.log.length; aiDomestic(g, d); if (g.log.length > before) none = false; }
     // A corrupt state with an honest leader and a skimming minister runs a drive.
@@ -2018,6 +2079,59 @@ test('AI governments purge disloyal officers and run anti-corruption drives, by 
   assert(r.purged, 'an autocrat purges a general sinking toward a coup');
   assert(r.none, 'a clean democracy neither purges nor runs a drive');
   assert(r.drive, 'an honest leader of a corrupt state runs a drive and catches the skimming minister');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('a coalition chosen after the election is not applied once the regime has fallen or its party is gone', () => {
+  const r = run(`(() => {
+    const g = createGame('stale-coalition', { size: 'small', countries: 8 });
+    for (let i = 0; i < 3; i++) tick(g);
+    const c = g.countries.find(x => x.alive && GOVS[x.gov].elections === 'free' && x.parties && x.parties.length >= 2);
+    if (!c) return { skip: true };
+    const lead = c.parties[0].id, partner = c.parties[1].id;
+    // The regime falls before the choice is made: nothing is applied, nothing throws.
+    const gov0 = c.gov, ruling0 = c.rulingParty; c.gov = 'junta';
+    let threw = false; try { applyGovernment(g, c, { lead, partners: [partner], seats: 120 }); } catch (e) { threw = true; }
+    const untouched = c.rulingParty === ruling0;
+    c.gov = gov0;
+    // A partner whose party is gone is skipped; the rest of the coalition takes office.
+    let threw2 = false; try { applyGovernment(g, c, { lead, partners: ['no-such-party'], seats: 120 }); } catch (e) { threw2 = true; }
+    return { threw, untouched, threw2, lead: c.rulingParty === lead, bad: __sane(g) };
+  })()`);
+  if (r.skip) return;
+  assert(!r.threw && r.untouched, 'a fallen regime gets no coalition');
+  assert(!r.threw2 && r.lead, 'a vanished partner is skipped and the lead party takes office');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('AI governments answer public anger with reforms, propaganda or a rally, by their politics', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-public', { size: 'small', countries: 8 });
+    for (let i = 0; i < 6; i++) tick(g);
+    const alive = g.countries.filter(x => x.alive);
+    // A liberal-leaning democracy facing a large, angry liberal movement puts the next freedom to a vote.
+    const a = alive[0]; a.gov = 'democracy'; a.ideo.auth = -0.5; a.reform = null; ensureLaws(a); a.laws.press = 'licensed';
+    a.leader.traits = ['reformer'];
+    let reformed = false;
+    for (let i = 0; i < 120 && !reformed; i++) { const L = ensureMovements(a).liberal; L.support = 20; L.radicalism = 60; a.approval = 80; a.acted = {}; aiDomestic(g, a); reformed = !!a.reform; }
+    // An unpopular autocracy with state media runs propaganda; a militarist one also calls rallies.
+    const b = alive[1]; b.gov = 'absMonarchy'; b.ideo.auth = 0.7; ensureLaws(b); b.laws.press = 'state'; b.leader.traits = ['militarist'];
+    b.treasury = Math.abs(b.treasury); ensureMovements(b).nationalist.support = 10;
+    const seen = {};
+    const before = g.log.length;
+    for (let i = 0; i < 240; i++) { b.approval = 20; for (const k in b.acted || {}) delete b.acted[k]; for (const x of b.generals) x.loyalty = 80; b.corruption = 0; aiDomestic(g, b); }
+    for (const l of g.log.slice(before)) { const t = l.text || l; if (/Propaganda/.test(t)) seen.propaganda = true; if (/Nationalist Rally/.test(t)) seen.rally = true; }
+    // A popular government does none of it.
+    const d = alive[2]; d.approval = 85; ensureMovements(d).liberal.support = 0; d.corruption = 0;
+    let quiet = true; const b2 = g.log.length;
+    for (let i = 0; i < 120; i++) { d.acted = {}; for (const x of d.generals) x.loyalty = 80; aiDomestic(g, d); }
+    if (g.log.slice(b2).some(l => (l.ids || []).includes(d.id))) quiet = false;
+    return { reformed, seen, quiet, bad: __sane(g) };
+  })()`);
+  assert(r.reformed, 'a liberal democracy facing an angry liberal movement proposes the next freedom');
+  assert(r.seen.propaganda, 'an unpopular autocracy runs propaganda');
+  assert(r.seen.rally, 'an unpopular militarist autocracy calls a rally');
+  assert(r.quiet, 'a popular government takes none of these actions');
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
@@ -2573,6 +2687,36 @@ test('war visuals, military summary, and seasons: fronts, arrows, pockets, count
   assert(r.clashes > 0 && r.counters >= 2 && r.finiteCounters, 'active war should produce clashes and army counters: ' + JSON.stringify(r));
   assert(r.generals >= 1 && r.hasCommander && r.supplyValid && r.msFronts >= 1, 'military summary should include commander, supply, and active fronts: ' + JSON.stringify(r));
   assert(r.seasonsOpposite, 'January and July should produce different seasons: ' + JSON.stringify(r));
+
+  // Regression: war declarations/joins/stalemated battles dirty the map, balanced/weaker players & junior allies still get arrows, recent battles pulse, and wvHasActiveAnim tracks active wars.
+  const reg = runWv(`(() => {
+    const g = createGame('warviz2', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    const animPeace = WarVisuals.wvHasActiveAnim(g);
+    const nbId = getNeighbors(g, 0)[0];
+    g.mapDirty = false;
+    const war = declareWar(g, nbId, 0); // AI declares on player
+    const dirtyDeclare = g.mapDirty;
+    const third = g.countries.find(c => c.alive && c.id !== 0 && c.id !== nbId);
+    g.mapDirty = false;
+    if (third) joinWar(g, war, third.id, 'b');
+    const dirtyJoin = g.mapDirty;
+    // Weaker player on balanced posture (as a junior ally if third joined ahead, or lead) still gets an advance arrow.
+    g.countries[0].army = Math.max(1000, g.countries[nbId].army * 0.25);
+    war.posture = { [nbId]: 'offensive', [0]: 'balanced' };
+    // Simulate a stalemated battle record (defender held) and check clash marker + mapDirty.
+    const enemySector = g.world.provinces.find(p => p.owner === nbId && p.neighbors.some(q => g.world.provinces[q].owner === 0));
+    if (enemySector) recordBattle(g, war, { p: enemySector.id, at: 0, df: nbId, side: 'B', win: false, deadA: 50, deadD: 40 });
+    const d = WarVisuals.computeWarMapData(g);
+    const playerArrows = d.arrows.filter(a => a.isPlayerAttack);
+    const recentBattleClash = enemySector ? d.clashes.some(cl => cl.pid === enemySector.id && cl.recent) : true;
+    const animWar = WarVisuals.wvHasActiveAnim(g);
+    return { animPeace, animWar, dirtyDeclare, dirtyJoin, playerArrows: playerArrows.length, recentBattleClash };
+  })()`);
+  assert(!reg.animPeace && reg.animWar, 'wvHasActiveAnim should be false at peace and true during war: ' + JSON.stringify(reg));
+  assert(reg.dirtyDeclare && reg.dirtyJoin, 'declareWar and joinWar should set game.mapDirty = true: ' + JSON.stringify(reg));
+  assert(reg.playerArrows >= 1, 'weaker player on balanced posture should still see an advance arrow: ' + JSON.stringify(reg));
+  assert(reg.recentBattleClash, 'recent battles in war.battles should appear as pulsing clashes even without province flip: ' + JSON.stringify(reg));
 });
 
 test('the construction queue: orders wait for money in order, can be moved, cancelled and built where we choose', () => {
@@ -3011,7 +3155,12 @@ test('history book and save export/import validation stay read-only and handle v
     const vBadJson = Saves.validateSaveText('{broken');
     const vBadVer = Saves.validateSaveText(JSON.stringify({ v: 999, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0], provEcon: [{}] }));
     const vMismatch = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, countries: [{}], owners: [0, 1], provEcon: [{}] }));
+    const vBadPlayer = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, player: 99, rng: 1, wars: [], log: [], worldMarket: {}, countries: [{}], owners: [0], provEcon: [{}] }));
+    const vNoSim = Saves.validateSaveText(JSON.stringify({ v: SAVE_VERSION, seed: 'x', opts: {}, month: 1, player: 0, countries: [{}], owners: [0], provEcon: [{}] }));
     const fn = Saves.exportFilename('Republic of Velmora!', 'Jan 1954');
+    const fnDedup = Saves.exportFilename('Velmora Jan 1954', 'Jan 1954');
+    const lblAuto = Saves.importLabel('twaisb-velmora-jan-1954.json', { nation: 'Velmora', date: 'Jan 1954' });
+    const lblCustom = Saves.importLabel('before-war.json', { nation: 'Velmora', date: 'Jan 1954' });
     return {
       unchanged: before === after,
       grade: bn.verdict.grade,
@@ -3025,7 +3174,12 @@ test('history book and save export/import validation stay read-only and handle v
       vBadJson: vBadJson.ok,
       vBadVer: vBadVer.ok,
       vMismatch: vMismatch.ok,
+      vBadPlayer: vBadPlayer.ok,
+      vNoSim: vNoSim.ok,
       fn,
+      fnDedup,
+      lblAuto,
+      lblCustom,
     };
   })()`);
   assert(r.unchanged, 'buildHistoryBook mutated game state');
@@ -3033,8 +3187,10 @@ test('history book and save export/import validation stay read-only and handle v
   assert(r.title && r.proseLen > 20, 'history book verdict missing title/prose');
   assert(r.nChapters > 0 && r.wChapters > 0, 'history book produced no chapters');
   assert(r.powersSorted, 'history book leading powers not sorted by GDP');
-  assert(r.vOk && !r.vEmpty && !r.vBadJson && !r.vBadVer && !r.vMismatch, 'save validator failed: ' + JSON.stringify(r));
+  assert(r.vOk && !r.vEmpty && !r.vBadJson && !r.vBadVer && !r.vMismatch && !r.vBadPlayer && !r.vNoSim, 'save validator failed: ' + JSON.stringify(r));
   assert(r.fn === 'twaisb-republic-of-velmora-jan-1954.json', 'unexpected export filename: ' + r.fn);
+  assert(r.fnDedup === 'twaisb-velmora-jan-1954.json', 'exportFilename duplicated date: ' + r.fnDedup);
+  assert(r.lblAuto === 'Velmora Jan 1954 (imported)' && r.lblCustom === 'before-war', 'unexpected importLabel: ' + JSON.stringify({ auto: r.lblAuto, custom: r.lblCustom }));
 });
 
 test('negotiatePeace and performDiplo respect peace refusal cooldown without charging PC', () => {
