@@ -2004,6 +2004,28 @@ test('AI governments purge disloyal officers and run anti-corruption drives, by 
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('a coalition chosen after the election is not applied once the regime has fallen or its party is gone', () => {
+  const r = run(`(() => {
+    const g = createGame('stale-coalition', { size: 'small', countries: 8 });
+    for (let i = 0; i < 3; i++) tick(g);
+    const c = g.countries.find(x => x.alive && GOVS[x.gov].elections === 'free' && x.parties && x.parties.length >= 2);
+    if (!c) return { skip: true };
+    const lead = c.parties[0].id, partner = c.parties[1].id;
+    // The regime falls before the choice is made: nothing is applied, nothing throws.
+    const gov0 = c.gov, ruling0 = c.rulingParty; c.gov = 'junta';
+    let threw = false; try { applyGovernment(g, c, { lead, partners: [partner], seats: 120 }); } catch (e) { threw = true; }
+    const untouched = c.rulingParty === ruling0;
+    c.gov = gov0;
+    // A partner whose party is gone is skipped; the rest of the coalition takes office.
+    let threw2 = false; try { applyGovernment(g, c, { lead, partners: ['no-such-party'], seats: 120 }); } catch (e) { threw2 = true; }
+    return { threw, untouched, threw2, lead: c.rulingParty === lead, bad: __sane(g) };
+  })()`);
+  if (r.skip) return;
+  assert(!r.threw && r.untouched, 'a fallen regime gets no coalition');
+  assert(!r.threw2 && r.lead, 'a vanished partner is skipped and the lead party takes office');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('AI governments answer public anger with reforms, propaganda or a rally, by their politics', () => {
   const r = run(`(() => {
     const g = createGame('ai-public', { size: 'small', countries: 8 });
