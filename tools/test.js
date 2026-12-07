@@ -1987,6 +1987,8 @@ test('AI governments purge disloyal officers and run anti-corruption drives, by 
     for (let i = 0; i < 60 && !purged; i++) { const bad = c.generals[0]; bad.loyalty = 15; aiDomestic(g, c); purged = !c.generals.includes(bad); }
     // A democracy never purges; a clean state runs no drive.
     const d = g.countries.find(x => x.alive && x !== c); d.gov = 'democracy'; d.corruption = 10;
+    // (A popular one, with a calm liberal movement: no propaganda, rally or reform either.)
+    d.approval = 80; ensureMovements(d).liberal.support = 0;
     let none = true;
     for (let i = 0; i < 60; i++) { d.generals[0].loyalty = 15; d.acted = {}; const before = g.log.length; aiDomestic(g, d); if (g.log.length > before) none = false; }
     // A corrupt state with an honest leader and a skimming minister runs a drive.
@@ -1998,6 +2000,37 @@ test('AI governments purge disloyal officers and run anti-corruption drives, by 
   assert(r.purged, 'an autocrat purges a general sinking toward a coup');
   assert(r.none, 'a clean democracy neither purges nor runs a drive');
   assert(r.drive, 'an honest leader of a corrupt state runs a drive and catches the skimming minister');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('AI governments answer public anger with reforms, propaganda or a rally, by their politics', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-public', { size: 'small', countries: 8 });
+    for (let i = 0; i < 6; i++) tick(g);
+    const alive = g.countries.filter(x => x.alive);
+    // A liberal-leaning democracy facing a large, angry liberal movement puts the next freedom to a vote.
+    const a = alive[0]; a.gov = 'democracy'; a.ideo.auth = -0.5; a.reform = null; ensureLaws(a); a.laws.press = 'licensed';
+    a.leader.traits = ['reformer'];
+    let reformed = false;
+    for (let i = 0; i < 120 && !reformed; i++) { const L = ensureMovements(a).liberal; L.support = 20; L.radicalism = 60; a.approval = 80; a.acted = {}; aiDomestic(g, a); reformed = !!a.reform; }
+    // An unpopular autocracy with state media runs propaganda; a militarist one also calls rallies.
+    const b = alive[1]; b.gov = 'absMonarchy'; b.ideo.auth = 0.7; ensureLaws(b); b.laws.press = 'state'; b.leader.traits = ['militarist'];
+    b.treasury = Math.abs(b.treasury); ensureMovements(b).nationalist.support = 10;
+    const seen = {};
+    const before = g.log.length;
+    for (let i = 0; i < 240; i++) { b.approval = 20; for (const k in b.acted || {}) delete b.acted[k]; for (const x of b.generals) x.loyalty = 80; b.corruption = 0; aiDomestic(g, b); }
+    for (const l of g.log.slice(before)) { const t = l.text || l; if (/Propaganda/.test(t)) seen.propaganda = true; if (/Nationalist Rally/.test(t)) seen.rally = true; }
+    // A popular government does none of it.
+    const d = alive[2]; d.approval = 85; ensureMovements(d).liberal.support = 0; d.corruption = 0;
+    let quiet = true; const b2 = g.log.length;
+    for (let i = 0; i < 120; i++) { d.acted = {}; for (const x of d.generals) x.loyalty = 80; aiDomestic(g, d); }
+    if (g.log.slice(b2).some(l => (l.ids || []).includes(d.id))) quiet = false;
+    return { reformed, seen, quiet, bad: __sane(g) };
+  })()`);
+  assert(r.reformed, 'a liberal democracy facing an angry liberal movement proposes the next freedom');
+  assert(r.seen.propaganda, 'an unpopular autocracy runs propaganda');
+  assert(r.seen.rally, 'an unpopular militarist autocracy calls a rally');
+  assert(r.quiet, 'a popular government takes none of these actions');
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
