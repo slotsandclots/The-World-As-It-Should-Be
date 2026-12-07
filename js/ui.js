@@ -544,7 +544,10 @@ const UI = {
       const [x1, y1] = P(A.lx + 0.5, A.ly + 0.5), [x2, y2] = P(B.lx + 0.5, B.ly + 0.5);
       const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
       const cx = mx - dy / len * len * 0.14, cy = my + dx / len * len * 0.14;
-      const w = 1.4 + 5.6 * Math.sqrt(p.v / vmax);
+      // A world war disrupts shipping (worldwar.js): a lane is thinner and more broken by as much as
+      // the harder hit of its two ends has lost of its trade openness.
+      const hit = typeof worldWarTradeDrag === 'function' ? Math.max(worldWarTradeDrag(g, g.countries[p.a]), worldWarTradeDrag(g, g.countries[p.b])) : 0;
+      const w = (1.4 + 5.6 * Math.sqrt(p.v / vmax)) * (1 - clamp(hit * 4, 0, 0.6));
       const mine = p.a === me || p.b === me, focus = sel != null ? p.a === sel || p.b === sel : true;
       const alpha = (0.38 + 0.56 * Math.sqrt(p.v / vmax)) * (focus ? 1 : 0.3);
       const fwd = p.ab >= p.ba;
@@ -557,7 +560,7 @@ const UI = {
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.stroke();
 
       // Dashed maritime route marching toward the net importer.
-      const dashLen = Math.max(6, w * 2.2), gapLen = Math.max(4.5, w * 1.45);
+      const dashLen = Math.max(6, w * 2.2), gapLen = Math.max(4.5, w * 1.45) * (1 + hit * 12);
       ctx.setLineDash([dashLen, gapLen]);
       ctx.lineDashOffset = fwd ? -dashPhase : dashPhase;
       ctx.strokeStyle = mine
@@ -869,7 +872,7 @@ const UI = {
     } else if (this.mapMode === 'trade') {
       const gi = this.tradeGood == null ? -1 : this.tradeGood;
       lg.innerHTML = `<div class="row"><select id="trade-good" aria-label="Good"><option value="-1">All goods</option>${GOOD_KEYS.map((k, i) => `<option value="${i}" ${i === gi ? 'selected' : ''}>${esc(GOODS[k].name)}</option>`).join('')}</select></div>
-        <div class="muted small">Lines join trading partners: thicker means more trade (12-month average, at world prices); the arrow points to the nation that buys more than it sells. Gold lines are ours. Hover a line to see what flows each way and who depends on whom.</div>`;
+        <div class="muted small">Lines join trading partners: thicker means more trade (12-month average, at world prices); the arrow points to the nation that buys more than it sells. Gold lines are ours. Hover a line to see what flows each way and who depends on whom.</div>${App.game && typeof worldWarRaging === 'function' && worldWarRaging(App.game) ? `<div class="small warn" style="margin-top:4px">Shipping is disrupted by the ${esc((App.game.wars.find(w => w.world) || {}).name || 'world war')}: lanes are thinner and broken, most where the warring nations trade.</div>` : ''}`;
     } else if (this.mapMode === 'capital') {
       const kind = this.capitalKind || 'all';
       const spec = this.gradientLegendSpec('capital');

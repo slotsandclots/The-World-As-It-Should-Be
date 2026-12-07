@@ -599,14 +599,20 @@ test('war bonds: at war the people lend their savings, by class, and get coupons
     const s3 = peopleSavings(c), p3 = D.people; c.treasury += (debtTotal(D)) * 0.2; reconcileDebtHolders(g, c);
     const repaid = D.people < p3 && peopleSavings(c) > s3;
     const p4 = D.people; defaultOnDebt(g, c, 0.5); const cut = Math.abs(D.people - p4 * 0.5) < 1e-9 * (1 + p4);
+    // The classes that lost their bonds hold it against the government (pain.js), and it fades.
+    const pain = economicPain(c).parts, felt = Object.keys(pain).filter(f => pain[f].some(x => x.cause === 'warBonds' && x.v < 0));
+    const share0 = D.bondLoss ? D.bondLoss.share : 0; for (let i = 0; i < 24; i++) financeBudget(g, c);
+    const faded = D.bondLoss ? D.bondLoss.share / share0 : 0;
     g.wars = g.wars.filter(w => w.id !== 997);
-    return { off0, off1, lent, fromSavings: sav1 < sav0, classes, byOk, matched, news, coupon, repaid, cut, bad: __sane(g) };
+    return { off0, off1, lent, fromSavings: sav1 < sav0, classes, byOk, matched, news, coupon, repaid, cut, felt, faded, bad: __sane(g) };
   })()`);
   assert(r.off0 === 0 && r.off1 > 0, 'only a nation at war sells war bonds: ' + [r.off0, r.off1]);
   assert(r.lent > 0 && r.fromSavings && r.classes >= 3, 'the people lend out of their savings, across the classes: ' + JSON.stringify(r));
   assert(r.byOk && r.matched, 'holdings by class add up, and every unit of debt is someone\'s asset');
   assert(r.news, 'the news reports the bond drive');
   assert(r.coupon && r.repaid && r.cut, 'coupons and repayment reach the holders, and a default writes their claim down: ' + JSON.stringify(r));
+  assert(r.felt.includes('workers') && r.felt.length >= 2, 'the groups whose classes bought the bonds resent the default: ' + r.felt);
+  assert(r.faded > 0.35 && r.faded < 0.65, 'the grievance halves in about two years: ' + r.faded);
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
