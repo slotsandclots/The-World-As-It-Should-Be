@@ -111,6 +111,8 @@ function rescueBanks(game, c, key, free) {
   let msg;
   if (key === 'fail') {
     loseOwnersStake(game, c);
+    if (E.credit > 0) E.credit *= 0.9;
+    if (E.bankCap != null && E.credit > 0) E.bankCap = Math.max(E.bankCap, E.credit * 0.045);
     msg = `No public money for the banks. Their owners lose their stake, and lending stays frozen for ${Math.ceil(E.bankCrisis)} more months.`;
   } else {
     const need = Math.max(0, E.credit * CREDIT.CAP_TARGET - E.bankCap), cost = need / 1e6 * (E.pl || 1);
