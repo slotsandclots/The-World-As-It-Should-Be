@@ -1536,11 +1536,12 @@ class Map3D {
     const paper = this.paperBlend();
     const flowAnim = typeof UI !== 'undefined' && (UI.mapMode === 'trade' || UI.mapMode === 'capital');
     const pulseAnim = typeof UI !== 'undefined' && UI.labels && UI.labels.hasActivePulses && UI.labels.hasActivePulses();
-    const overlayAnim = flowAnim || pulseAnim;
+    const warAnim = typeof wvHasActiveAnim === 'function' && typeof App !== 'undefined' && wvHasActiveAnim(App.game);
+    const overlayAnim = flowAnim || pulseAnim || warAnim;
     const animWait = Math.max(24, (this._renderMs || 0) * 2.2);
     const glAnim = !this.softwareGL && paper < 0.65 && (this._renderMs || 0) < 42;
     const needGL = moving || this.dirty || (glAnim && (t - this._lastAnimRender >= animWait));
-    const overlayStep = pulseAnim ? 40 : 80;
+    const overlayStep = pulseAnim ? 40 : (warAnim ? 65 : 80);
     const needLabels = moving || this.labelsDirty || (overlayAnim && (!this._lastTradeDraw || t - this._lastTradeDraw >= overlayStep));
     if (!needGL && !needLabels) return;
 

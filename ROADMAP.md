@@ -1130,11 +1130,11 @@ The map moves to WebGL 2, which works in every current browser, including when t
 - **Infrastructure drawn on the map:** ✅ *(visual pass)* zoom-revealed cobblestone roads and raised gravel-ballast railways with crossties, twin steel rails, river bridges, and animated moving Victorian steam trains (*still to do:* tie roads, railways and ports to Milestone 4 per-province infrastructure and Milestone 5 supply routes).
 - **Trade made visible:** ✅ *(visual pass)* animated dashed trade sea-lanes in Trade mode plus moving 3D Victorian ocean steamships gliding across coastal sea routes (*still to do:* physical routes, blockaded routes and chokepoints with 4d / Milestone 5).
 - **War on the map** ✅ *(visual pass, `js/warvisuals.js`, `css/warvisuals.css`, toggleable with `⚔`)* — interface-only, strictly read-only across WebGL 2 3D and 2D maps, paired with an upgraded Military Command Screen (army & arms supply readiness, high-command general roster with portraits, tug-of-war front overviews, and map focus):
-  - ✅ clickable army counters clustered along active fronts with posture and mobilization badges
-  - ✅ front lines traced along exact contested province borders between warring sides
-  - ✅ curved operational plan / advance arrows along offensive fronts
-  - ✅ battle / clash medallions at recently fought and contested front sectors
-  - ✅ encircled / cut-off pockets highlighted with dashed warning rings (*still to do:* full army units and supply lines in Milestone 5)
+  - ✅ clickable army counters clustered along active fronts with posture and mobilization badges (auto-refreshed on war start/join, battles, and AI posture/mobilization changes)
+  - ✅ animated front lines traced along exact contested province borders between warring sides (live 3D & 2D animation loop with reduced-motion support and behind-camera clipping)
+  - ✅ animated curved operational plan / advance arrows along active land and naval fronts (covering balanced fronts, junior allies, and wide/sea-link crossings)
+  - ✅ pulsing battle / clash medallions at recent battles (including stalemated fights), recent occupations, and contested front sectors
+  - ✅ encircled / cut-off pockets highlighted with dashed warning rings (*still to do:* full army units, marching movement, gradual occupation, and supply lines in Milestone 5)
 - **Detail that follows the zoom:**
   - ✅ nation names that curve along the shape of the country
   - ✅ zoom-layered geography: named oceans, seas, mountain ranges, rivers, capitals, cities and province names with smooth opacity fades
