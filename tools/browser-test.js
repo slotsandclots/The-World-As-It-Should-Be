@@ -535,6 +535,9 @@ const { chromium } = require('playwright');
   if (!/^twaisb-my-exported-empire-.*\.json$/.test(dlName)) errors.push('Save & export download filename mismatch: ' + dlName);
   await page.waitForTimeout(250);
   await page.click('#btn-menu'); await page.click('.backdrop button:has-text("Load game")');
+  // Wait for the dialog to render before checking it (on a busy machine it can take longer than the click).
+  await page.waitForSelector('.backdrop #save-dropzone', { timeout: 5000 }).catch(() => {});
+  await page.waitForSelector('.backdrop .ss-exp', { timeout: 5000 }).catch(() => {});
   if (!(await page.$('.backdrop #save-dropzone')) || !(await page.$('.backdrop .ss-exp'))) errors.push('Load modal missing dropzone or Export slot button');
   await page.click('.backdrop [data-slot]');
   await page.waitForFunction(() => !document.querySelector('.backdrop'));
