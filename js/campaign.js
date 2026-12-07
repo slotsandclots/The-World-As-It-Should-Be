@@ -383,7 +383,7 @@ const CAMPAIGN_STEPS = [
     ],
     objective: 'Open the Military tab.',
     hint: 'Click the Military tab. During a war, each war card has posture buttons and the Mobilization card appears.',
-    highlight: { tab: 'military', sel: '#tabs [data-tab="military"]' },
+    highlight: { tab: 'military', sel: '#tabs [data-cat="military"]' },
     check: (game, c, ui, cs) => (cs.tabsSeen || []).includes('military') && game.month > cs.stepStart,
   },
   // ---------------------------------------------- Epilogue

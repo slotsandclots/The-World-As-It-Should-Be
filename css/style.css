@@ -210,6 +210,11 @@ tr[data-tip]:hover { background: #ffffff0a; }
 #tabs button.active { color: var(--gold-hi); background: radial-gradient(ellipse at 50% 100%, #c9a45a2a, transparent 70%); }
 #tabs button.active::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: 0; height: 2px; background: var(--gold); box-shadow: 0 0 8px var(--gold); }
 #tabs button.active .ico { opacity: 1; filter: drop-shadow(0 0 4px #c9a45a88); }
+/* The launcher's second row: the pages of the open category (Economy: Economy, Market, Trade, Pops, Ledger). */
+#subtabs { display: flex; gap: 2px; padding: 3px 6px; background: #0f151f; border-bottom: 1px solid var(--line); overflow-x: auto; }
+#subtabs button { border: none; border-radius: 4px; background: transparent; box-shadow: none; padding: 4px 9px; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+#subtabs button.active { color: var(--gold-hi); background: #c9a45a1f; }
+#subtabs button .ico { opacity: .75; }
 #tabs button:hover:not(:disabled) { background: #ffffff08; color: var(--text); border: none; }
 #tabs button:hover:not(:disabled) .ico { transform: translateY(-1px); opacity: 1; }
 #tab-body { flex: 1; overflow-y: auto; padding: 14px; }

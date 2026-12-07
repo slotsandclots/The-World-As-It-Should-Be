@@ -298,6 +298,18 @@ function tipHtml(key) {
     }
   }
 }
+// The launcher (ROADMAP: Windows instead of tabs, step 2): seven categories instead of fourteen tabs.
+// A category with several pages shows them in a short row beneath (#subtabs); every page keeps its id.
+const TAB_GROUPS = [
+  ['nation', 'Nation', 'overview', ['overview', 'leader']],
+  ['politics', 'Politics', 'politics', ['politics']],
+  ['economy', 'Economy', 'economy', ['economy', 'market', 'trade', 'pops', 'ledger']],
+  ['research', 'Research', 'research', ['research']],
+  ['military', 'Military', 'military', ['military']],
+  ['diplomacy', 'Diplomacy', 'diplomacy', ['diplomacy', 'blocs']],
+  ['world', 'World', 'world', ['world', 'news']],
+];
+function tabGroupOf(tab) { return TAB_GROUPS.find(gr => gr[3].includes(tab)) || TAB_GROUPS[0]; }
 const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['politics', 'Politics'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
 
 const UI = {
@@ -309,8 +321,19 @@ const UI = {
 
   init() {
     injectArtDefs();
-    $('#tabs').innerHTML = TABS.map(([id, label]) => `<button data-tab="${id}" title="${label}">${icon(TAB_ICONS[id] || id, 17)}<span>${label}</span></button>`).join('');
+    // Each category button opens the page last seen in it (the first one at the start).
+    this.lastInGroup = {};
+    const label = id => (TABS.find(t => t[0] === id) || [id, id])[1];
+    $('#tabs').innerHTML = TAB_GROUPS.map(([gid, name, ico, tabs]) => `<button data-cat="${gid}" title="${esc(name + (tabs.length > 1 ? ': ' + tabs.map(label).join(', ') : ''))}">${icon(TAB_ICONS[ico] || ico, 17)}<span>${name}</span></button>`).join('');
     $('#tabs').addEventListener('click', e => {
+      const b = e.target.closest('[data-cat]');
+      if (!b || this.choosing) return;
+      const gr = TAB_GROUPS.find(x => x[0] === b.dataset.cat);
+      this.tab = this.lastInGroup[gr[0]] || gr[3][0];
+      $('#tab-body').scrollTop = 0;
+      this.renderTab();
+    });
+    $('#subtabs').addEventListener('click', e => {
       const b = e.target.closest('[data-tab]');
       if (!b || this.choosing) return;
       this.tab = b.dataset.tab;
@@ -780,10 +803,23 @@ const UI = {
       b.disabled = !c;
     });
     $('#btn-next').disabled = !c;
+    // The launcher: the category holding this page is lit, and its pages are listed beneath when it has several.
+    const grp = tabGroupOf(this.tab);
+    if (this.lastInGroup) this.lastInGroup[grp[0]] = this.tab;
     document.querySelectorAll('#tabs button').forEach(b => {
-      b.classList.toggle('active', b.dataset.tab === this.tab && !this.choosing);
+      b.classList.toggle('active', b.dataset.cat === grp[0] && !this.choosing);
       b.disabled = this.choosing;
     });
+    const sub = $('#subtabs');
+    if (sub) {
+      const want = grp[3].length > 1 ? grp[3].join(',') : '';
+      if (sub.dataset.pages !== want) {
+        sub.dataset.pages = want;
+        sub.innerHTML = grp[3].length > 1 ? grp[3].map(id => `<button data-tab="${id}">${icon(TAB_ICONS[id] || id, 14)}<span>${esc((TABS.find(t => t[0] === id) || [id, id])[1])}</span></button>`).join('') : '';
+      }
+      sub.classList.toggle('hidden', !want);
+      sub.querySelectorAll('button').forEach(b => { b.classList.toggle('active', b.dataset.tab === this.tab && !this.choosing); b.disabled = this.choosing; });
+    }
     $('#choose-banner').classList.toggle('hidden', !this.choosing);
     const ab = $('#alertbar');
     if (ab) { const html = c && typeof alertBarHtml === 'function' ? alertBarHtml(g, c) : ''; ab.innerHTML = html; ab.classList.toggle('hidden', !html); }
