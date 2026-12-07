@@ -117,8 +117,11 @@ const EVENTS = [
     options: [
       // Employers pay: nominal wages rise 4%, which raises wage incomes and cuts profits (until inflation erodes it).
       // AI governments choose by their politics: the left and union laws give the raise, the authoritarian right breaks the strike.
-      { label: 'Press employers to raise wages 4%', fx: { workers: 6, business: -4 }, ai: (game, c) => 1 - c.ideo.econ * 0.8 + (c.laws.labor === 'unions' ? 0.5 : 0) + (GOVS[c.gov].elections === 'free' ? 0.2 : 0),
-        run: (game, c) => { c.econ.wIdx = (c.econ.wIdx || 1) * 1.04; c.econ.realWage = clamp(c.econ.wIdx / (c.econ.pl || 1), 0.5, 1.5); const won = settleUnionClaim(c, 1); return `Pay rises 4%${won > 0.002 ? `, and the new contracts give wages ${(won * 100).toFixed(1)}% more of what businesses make` : ''}. Profits take the cost; prices may follow.`; } },
+      { label: 'Press employers to meet the pay demand', fx: { workers: 6, business: -4 }, ai: (game, c) => 1 - c.ideo.econ * 0.8 + (c.laws.labor === 'unions' ? 0.5 : 0) + (GOVS[c.gov].elections === 'free' ? 0.2 : 0),
+        // Pay behind prices: a 4% raise. Unions claiming a bigger share while workers are scarce: the new contracts meet the claim instead.
+        run: (game, c) => {
+          if ((c.econ.realWage || 1) >= 0.98 && unionClaim(c) > 0.008) { const won = settleUnionClaim(c, 1); return `The new contracts give wages ${(won * 100).toFixed(1)}% more of what businesses make. Profits take the cost.`; }
+          c.econ.wIdx = (c.econ.wIdx || 1) * 1.04; c.econ.realWage = clamp(c.econ.wIdx / (c.econ.pl || 1), 0.5, 1.5); return 'Pay rises 4%. Profits take the cost; prices may follow.'; } },
       // No raise; the labour movement radicalizes (movements.js), which drags the workers' loyalty down over time.
       { label: 'Break the strike', fx: { workers: -8, unrest: -6, freedom: -3, business: 3 }, ai: (game, c) => 0.5 + Math.max(0, c.ideo.auth) * 1.2 + Math.max(0, c.ideo.econ) * 0.6 + (c.laws.labor === 'none' ? 0.6 : 0),
         run: (game, c) => { const L = c.movements && c.movements.labor; if (L) L.radicalism = clamp(L.radicalism + 10, 0, 100); return 'The strikers go back to work. The labour movement grows more radical.'; } },
@@ -126,9 +129,9 @@ const EVENTS = [
       { label: 'Wait it out', fx: { workers: -3 }, ai: () => 0.7,
         run: (game, c) => {
           for (const p of provincesOf(game, c.id)) if (p.wealth && p.inc && p.wealth.workers != null) p.wealth.workers = Math.max(0, p.wealth.workers - 0.5 * (p.inc.workers || 0));
+          if ((c.econ.realWage || 1) >= 0.98 && unionClaim(c) > 0.008) { settleUnionClaim(c, 0.5); return 'After two weeks without pay the strikers settle for half their claim on the contracts.'; }
           c.econ.wIdx = (c.econ.wIdx || 1) * 1.02; c.econ.realWage = clamp(c.econ.wIdx / (c.econ.pl || 1), 0.5, 1.5);
-          const won = settleUnionClaim(c, 0.5);
-          return `After two weeks without pay the strikers settle for a 2% raise${won > 0.002 ? ` and half their claim on the contracts` : ''}.`;
+          return 'After two weeks without pay the strikers settle for a 2% raise.';
         } },
     ],
   },
