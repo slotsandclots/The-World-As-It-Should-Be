@@ -857,6 +857,51 @@ test('famine: hunger builds into mass death and flight; relief costs the treasur
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('forced removal: only with the means in law; deportation, expulsion and massacre each move or kill a people and carry their bill', () => {
+  const r = run(`(() => { const g = createGame('rem1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces, c = g.countries[0];
+    const mine = P.filter(p => p.owner === 0 && p.pops);
+    const other = g.countries.find(k => k.alive && k.id !== 0 && getNeighbors(g, 0).includes(k.id));
+    const p = mine.find(q => q.neighbors.some(x => P[x].owner === other.id)) || mine[0];
+    p.cult = { [c.culture]: 0.6, [other.culture]: 0.4 };
+    const total = () => P.reduce((s, q) => s + (q.pops ? POP_KEYS.reduce((a, k) => a + (q.pops[k] || 0), 0) : 0), 0);
+    c.laws.citizenship = 'equal'; c.laws.policing = 'civilian'; c.laws.suffrage = 'universal';
+    const refusedFree = !forcedRemoval(g, c, 'deport', p.id, other.culture).ok;
+    // Deportation: restricted citizenship and a gendarmerie.
+    c.laws.citizenship = 'restricted'; c.laws.policing = 'gendarmerie';
+    const canDeport = removalAllowed(c, 'deport') && !removalAllowed(c, 'expel') && !removalAllowed(c, 'massacre');
+    const pre = removalPreview(g, c, 'deport', p, other.culture);
+    const sh0 = p.cult[other.culture], pop0 = total(), t0 = c.treasury, inf0 = c.infamy || 0, rel0 = relation(g, 0, other.id), leg0 = c.legitimacy;
+    const d = forcedRemoval(g, c, 'deport', p.id, other.culture);
+    const deport = { ok: d.ok, fell: p.cult[other.culture] < sh0, popLost: Math.abs(pop0 - total() - d.dead) < 1e-6 * pop0, paid: c.treasury < t0, infamy: (c.infamy || 0) > inf0, rel: relation(g, 0, other.id) < rel0, leg: c.legitimacy < leg0, previewN: Math.abs(pre.n - d.moved) / pre.n < 0.05 };
+    const cooled = !forcedRemoval(g, c, 'deport', p.id, other.culture).ok;
+    // Expulsion: they become refugees abroad.
+    c.laws.citizenship = 'persecution'; c.removalAt = -999;
+    const pop1 = total(), e = forcedRemoval(g, c, 'expel', p.id, other.culture);
+    const abroad = P.some(q => q.owner !== 0 && q.refugees && q.refugees[p.id]);
+    const expel = { ok: e.ok, abroad, conserved: Math.abs(pop1 - total() - e.dead) < 1e-6 * pop1 };
+    // Massacre: only with a secret police and no elections; it kills and scars legitimacy.
+    p.cult = { [c.culture]: 0.6, [other.culture]: 0.4 }; c.removalAt = -999;
+    const noMassacre = !removalAllowed(c, 'massacre');
+    c.laws.policing = 'secret'; c.laws.suffrage = 'none';
+    const pop2 = total(), m = forcedRemoval(g, c, 'massacre', p.id, other.culture);
+    const massacre = { ok: m.ok, killed: m.dead > 0 && Math.abs(pop2 - total() - m.dead) < 1e-6 * pop2, scar: (c.legitScar || 0) > 0, rec: (c.atrocities || []).length === 3 };
+    c.legitimacy = 100; tickRemoval(g); const capped = c.legitimacy < 100;
+    const sv = deserializeGame(serializeGame(g)); const kept = (sv.countries[0].atrocities || []).length === 3;
+    return { refusedFree, canDeport, deport, cooled, expel, noMassacre, massacre, capped, kept, bad: __sane(g) }; })()`);
+  assert(r.refusedFree, 'a free state with equal citizenship should have no means to deport');
+  assert(r.canDeport, 'restricted citizenship and a gendarmerie should allow deportation only');
+  for (const k in r.deport) assert(r.deport[k], 'deportation: ' + k + ' ' + JSON.stringify(r.deport));
+  assert(r.cooled, 'a second act right after should wait');
+  for (const k in r.expel) assert(r.expel[k], 'expulsion: ' + k + ' ' + JSON.stringify(r.expel));
+  assert(r.noMassacre, 'a massacre should need a secret police and no elections');
+  for (const k in r.massacre) assert(r.massacre[k], 'massacre: ' + k + ' ' + JSON.stringify(r.massacre));
+  assert(r.capped, 'the scar should cap legitimacy');
+  assert(r.kept, 'the record should survive save/load');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('the war dead leave the people: soldiers first, then the young men of the countryside', () => {
   const r = run(`(() => { const g = createGame('wardead1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }

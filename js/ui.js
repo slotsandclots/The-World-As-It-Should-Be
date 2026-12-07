@@ -1068,6 +1068,11 @@ const UI = {
       case 'mobilize': { const r = setMobilized(g, this.player(), ds.on === '1'); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'default': { const pc = this.player(); const r = pc.debt && pc.debt.crisis > 0 ? answerDebtCrisis(g, pc, 'default') : playerDefault(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'refstance': { const r = setRefugeeStance(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
+      case 'removal': {
+        const pc = this.player(), pv = removalPreview(g, pc, ds.k, g.world.provinces[+ds.p], +ds.cu);
+        if (typeof confirm === 'function' && !confirm(`${REMOVAL_KINDS[ds.k].name} ${fmtPopPlain(pv.n)} ${cultureName(g, +ds.cu)} people from ${g.world.provinces[+ds.p].name}? About ${fmtPopPlain(pv.dead)} would die. This cannot be undone.`)) return;
+        const r = forcedRemoval(g, pc, ds.k, +ds.p, +ds.cu); this.toast(r.msg, 'bad'); App.afterAction(); return;
+      }
       case 'famrelief': { const r = setFamineRelief(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bankrescue': this.bankRescueDialog(); return;

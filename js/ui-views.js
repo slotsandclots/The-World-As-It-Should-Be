@@ -20,7 +20,7 @@ Object.assign(UI, {
         <div class="kv"><span>Emigrants last year</span><span>${fmtPop((c.migYear && c.migYear.out) || 0)}</span></div>
         <div class="kv" title="Our people who set out last year, at home or abroad, and did not arrive: more over long roads, borders and seas, in winter, among the poorest, and many more when fleeing occupation.${(c.migYear && c.migYear.fled) ? ' Of them, ' + fmtPop(c.migYear.fled) + ' were fleeing occupied land.' : ''}"><span>Died on the move last year</span><span class="${(c.migYear && c.migYear.dead) > 0.0005 * (c.pop || 1) ? 'bad' : ''}">${fmtPop((c.migYear && c.migYear.dead) || 0)}${(c.migYear && c.migYear.moved) ? ` <span class="muted small">(${pct(c.migYear.dead / c.migYear.moved, 1)} of ${fmtPop(c.migYear.moved)} who moved)</span>` : ''}</span></div>
       </div>`;
-    h += this.refugeesHtml(c, g) + this.famineHtml(c, g);
+    h += this.refugeesHtml(c, g) + this.famineHtml(c, g) + this.removalHtml(c, g);
     const claims = (c.claims || []).map(pid => g.world.provinces[pid]).filter(p => p.owner !== c.id);
     if (claims.length) h += `<p class="small" style="margin-bottom:0"><b>Our people abroad:</b> ${claims.slice(0, 6).map(p => `${esc(p.name)} (${esc(g.countries[p.owner].name)})`).join(', ')}${claims.length > 6 ? '…' : ''}. Nationalists want them brought home.</p>`;
     return h + '</div>';
@@ -68,6 +68,31 @@ Object.assign(UI, {
     const btn = (k, label) => `<button class="${(auto ? k === 'auto' : cur === k) ? 'primary' : ''}" data-act="famrelief" data-s="${k}" title="${esc(k === 'auto' ? 'Choose by our politics and purse, as other countries do: today that means ' + FAMINE_RELIEF[defaultFamineRelief(g, c)].name.toLowerCase() + '.' : FAMINE_RELIEF[k].desc)}">${label}</button>`;
     h += `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>Famine relief:</b> ${btn('buy', 'Buy grain')} ${btn('requisition', 'Requisition')} ${btn('none', 'Do nothing')} ${btn('auto', 'By our politics')}</div>
       <p class="small muted" style="margin:4px 0 0">Now: <b>${esc(FAMINE_RELIEF[cur].name.toLowerCase())}</b>. ${esc(FAMINE_RELIEF[cur].desc)} Relief puts ${pct(FAMINE.RELIEF)} of a basic food basket on every poor table in a famine province.</p>`;
+    return h;
+  },
+
+  // Deportation, expulsion and massacre (removal.js): the record, and for the player the options the laws allow, with their bill.
+  removalHtml(c, g) {
+    const past = (c.atrocities || []).slice(-3).reverse();
+    const rec = past.length ? `<p class="small bad" style="margin:4px 0">On the record: ${past.map(a => `${gameDate(g, a.month)}, ${esc(a.name)}: ${fmtPop(a.n)} ${esc(a.people)} people ${esc(REMOVAL_KINDS[a.kind].verb)}${a.dead ? ` (${fmtPop(a.dead)} dead)` : ''}${a.leader ? ` under ${esc(a.leader)}` : ''}`).join(' · ')}${c.legitScar ? `. The scar on our right to rule: legitimacy cannot rise above ${Math.round(100 - c.legitScar)}.` : ''}</p>` : '';
+    if (c.id !== g.player) return past.length ? `<h4>Forced removal</h4>${rec}` : '';
+    const kinds = ['deport', 'expel', 'massacre'], any = kinds.some(k => removalAllowed(c, k));
+    let h = `<h4>Forced removal</h4>`;
+    if (!any) return h + rec + `<p class="small muted" style="margin:4px 0">Our laws give the state no means to move, drive out or kill a people. Deportation ${esc(removalWhyNot(c, 'deport'))}; expulsion ${esc(removalWhyNot(c, 'expel'))}; massacre ${esc(removalWhyNot(c, 'massacre'))}.</p>`;
+    const wait = c.removalAt != null && g.month - c.removalAt < REMOVAL.COOLDOWN ? REMOVAL.COOLDOWN - (g.month - c.removalAt) : 0;
+    h += `<p class="small muted" style="margin-top:0">The heaviest tools a state has. Each acts on one people in one province, costs legitimacy and infamy, turns the minorities and their kin state against us for a generation, and is written into the record with the leader's name.${wait ? ` The state cannot carry out another for ${wait} months.` : ''}</p>` + rec;
+    const T = removalTargets(g, c).slice(0, 4);
+    if (!T.length) return h + `<p class="small muted">No other people lives in numbers in any of our provinces.</p>`;
+    for (const t of T) {
+      const btns = kinds.map(k => {
+        if (!removalAllowed(c, k)) return `<button disabled title="${esc(REMOVAL_KINDS[k].name + ': ' + removalWhyNot(c, k))}">${REMOVAL_KINDS[k].name}</button>`;
+        const pv = removalPreview(g, c, k, t.p, t.cu);
+        const tip = `${REMOVAL_KINDS[k].desc} ${fmtPop(pv.n)} people; about ${fmtPop(pv.dead)} would die.${pv.cost ? ' Cost ' + fmtMoney(pv.cost) + '.' : ''} Legitimacy −${pv.legit}, infamy +${pv.infamy}${pv.kin && pv.kin.id !== c.id ? `, relations with ${pv.kin.name} −${pv.kinRel}` : ''}; the minorities' loyalty falls and their movement radicalizes.`;
+        return `<button class="danger" data-act="removal" data-k="${k}" data-p="${t.p.id}" data-cu="${t.cu}" ${wait ? 'disabled' : ''} title="${esc(tip)}">${REMOVAL_KINDS[k].name}</button>`;
+      }).join(' ');
+      const kin = kinState(g, t.cu);
+      h += `<div class="kv small"><span>${fmtPop(t.n)} ${esc(cultureName(g, t.cu))} people in ${esc(t.p.name)}${kin && kin.id !== c.id ? ` <span class="muted">(kin of ${esc(kin.name)})</span>` : ''}</span><span style="display:flex;gap:4px">${btns}</span></div>`;
+    }
     return h;
   },
 
