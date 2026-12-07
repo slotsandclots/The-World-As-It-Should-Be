@@ -45,6 +45,7 @@ function makeSubject(game, overlordId, subId, type, how) {
   S.integration = null;
   S.allies = S.allies.filter(a => a === overlordId);
   for (const o of game.countries) if (o.id !== overlordId) o.allies = o.allies.filter(a => a !== subId);
+  if (typeof pruneBlocMembers === 'function') pruneBlocMembers(game);
   setRel(game, overlordId, subId, Math.max(relation(game, overlordId, subId), how === 'war' ? 10 : 40));
   logNews(game, `${S.name} becomes a ${SUBJECT_TYPES[type].name.toLowerCase()} of ${O.name}.`, 'diplo', [overlordId, subId]);
   if (subId === game.player) notify(game, `We Are Now a ${SUBJECT_TYPES[type].name}`, `${formalName(S)} is now a ${SUBJECT_TYPES[type].name.toLowerCase()} of the ${formalName(O)}. ${SUBJECT_TYPES[type].desc} Our desire for independence will grow; when the moment is right, we can declare it.`, { charId: O.leader.id });

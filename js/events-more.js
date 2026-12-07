@@ -73,7 +73,12 @@ function evShiftWealth(game, c, classes, factor) {
 function evShiftGrievance(game, c, delta, provId) {
   const ps = provId != null && game.world.provinces[provId] && game.world.provinces[provId].owner === c.id
     ? [game.world.provinces[provId]] : provincesOf(game, c.id);
-  for (const p of ps) if (p.grievance != null) p.grievance = clamp(p.grievance + delta, 0, 100);
+  for (const p of ps) if (p.grievance != null) p.grievance = clamp(p.grievance + delta / 100, 0, 1);
+  if (c._grievance != null) {
+    let g = 0, pop = 0;
+    for (const p of provincesOf(game, c.id)) { g += (p.grievance || 0) * (p.pop || 0); pop += p.pop || 0; }
+    c._grievance = pop > 0 ? g / pop : 0;
+  }
 }
 
 function evMoveShift(c, key, dSup, dRad) {
@@ -160,7 +165,7 @@ EVENTS.push(
         cond: (game, c) => provincesOf(game, c.id).some(x => x.res && resourceFree(x, 'arable') >= 1),
         run: (game, c) => {
           const p = provincesOf(game, c.id).find(x => x.res && resourceFree(x, 'arable') >= 1);
-          if (p) addBuilding(p, 'farm', 1);
+          if (p) addBuilding(p, 'farm', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
           evShiftWealth(game, c, ['peasants'], 0.4);
           return p ? `Mechanized farming expands in ${p.name}.` : 'Farm credit eases rural hardship.';
         } },
@@ -263,13 +268,13 @@ EVENTS.push(
       { label: 'Develop it as a state enterprise', fx: { money: -0.005, workers: 3, business: -2 },
         run: (game, c, ctx) => {
           const p = (ctx.prov != null && game.world.provinces[ctx.prov]) || evRichProvince(game, c);
-          if (p) addBuilding(p, ctx.bType || 'coalMine', 1);
+          if (p) addBuilding(p, ctx.bType || 'coalMine', 1, true);
           return p ? `State crews open a new ${BUILDINGS[ctx.bType || 'coalMine'].name.toLowerCase()} in ${p.name}.` : '';
         } },
       { label: 'Award a domestic private charter', fx: { business: 5 },
         run: (game, c, ctx) => {
           const p = (ctx.prov != null && game.world.provinces[ctx.prov]) || evRichProvince(game, c);
-          if (p) addBuilding(p, ctx.bType || 'coalMine', 1);
+          if (p) addBuilding(p, ctx.bType || 'coalMine', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
           evShiftWealth(game, c, ['capitalists'], 0.3);
           return p ? `Domestic financiers bring the new works online in ${p.name}.` : '';
         } },
@@ -277,7 +282,7 @@ EVENTS.push(
         cond: (game, c, ctx) => ctx.other != null && !!game.countries[ctx.other] && game.countries[ctx.other].alive,
         run: (game, c, ctx) => {
           const p = (ctx.prov != null && game.world.provinces[ctx.prov]) || evRichProvince(game, c);
-          if (p) addBuilding(p, ctx.bType || 'coalMine', 1);
+          if (p) addBuilding(p, ctx.bType || 'coalMine', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
           addRel(game, c.id, ctx.other, 14);
           evMoveShift(c, 'nationalist', 1.5, 5);
           return `Foreign capital builds the extraction works at no cost to the treasury. Relations +14.`;
@@ -341,7 +346,7 @@ EVENTS.push(
       { label: 'Charter them as a national industrial champion', fx: { money: -0.004, business: 6, workers: -3 },
         run: (game, c) => {
           const p = provincesOf(game, c.id).find(x => (x.buildings || []).some(b => b.t === 'steelMill')) || evRichProvince(game, c);
-          if (p) addBuilding(p, 'steelMill', 1);
+          if (p) addBuilding(p, 'steelMill', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
           return p ? `The syndicate expands steel capacity in ${p.name}.` : '';
         } },
       { label: 'Tax excess syndicate profits (+1% tax rate)', fx: { business: -3, approval: 2 },
@@ -570,7 +575,7 @@ EVENTS.push(
       { label: 'Turn the prototypes straight over to industry', fx: { business: 4 },
         run: (game, c) => {
           const p = evRichProvince(game, c);
-          if (p) addBuilding(p, 'toolWorks', 1);
+          if (p) addBuilding(p, 'toolWorks', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
           if (c.research && c.research.current) c.research.progress += 10;
           return p ? `A new tool works opens in ${p.name} using the prototype.` : '';
         } },
@@ -913,7 +918,7 @@ EVENTS.push(
         cond: (game, c) => provincesOf(game, c.id).some(x => x.coastal && x.res && resourceFree(x, 'fish') >= 1),
         run: (game, c) => {
           const p = provincesOf(game, c.id).find(x => x.coastal && x.res && resourceFree(x, 'fish') >= 1);
-          if (p) addBuilding(p, 'fishery', 1);
+          if (p) addBuilding(p, 'fishery', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
           return p ? `A modern fishing fleet launches from ${p.name}.` : 'Coastal fishing cooperatives modernize their gear.';
         } },
       { label: 'Commission ironclad gunboats and naval auxiliaries', fx: { money: -0.004, military: 5 },
@@ -969,7 +974,7 @@ EVENTS.push(
       { label: 'Build a modern arms factory in the heartland', fx: { money: -0.005, military: 6 },
         run: (game, c) => {
           const p = game.world.provinces[c.capital] || evRichProvince(game, c);
-          if (p) addBuilding(p, 'armsFactory', 1);
+          if (p) addBuilding(p, 'armsFactory', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
           for (const g of c.generals || []) g.favor = (g.favor || 0) + 8;
           return p ? `A new arms factory opens in ${p.name}.` : '';
         } },

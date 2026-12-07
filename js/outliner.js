@@ -91,12 +91,17 @@ function outlinerSections(game, c) {
       tip: 'alert:revolution',
     });
   }
+  const regByKey = typeof separatistRegions === 'function'
+    ? Object.fromEntries(separatistRegions(game, c).map(r => [r.key, r])) : {};
   for (const k in c.separatists || {}) {
     const s = c.separatists[k];
     if (!s || s.support < 30) continue;
-    const origin = game.countries[+k];
+    const reg = regByKey[k];
+    let rName = reg && typeof regionName === 'function' ? regionName(game, c, reg) : null;
+    if (!rName && /^c\d+$/.test(k)) { const oc = game.countries[+k.slice(1)]; if (oc) rName = oc.name; }
+    if (!rName && game.countries[+k]) rName = game.countries[+k].name;
     unrestItems.push({
-      label: `${origin ? origin.name : 'Regional'} separatists`,
+      label: `${rName || 'Regional'} separatists`,
       detail: `${Math.round(s.support)}%`,
       cls: s.radicalism >= 60 ? 'bad' : 'warn',
       tab: 'politics',

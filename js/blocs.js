@@ -88,6 +88,16 @@ function dissolveBloc(game, b) {
   logNews(game, `The ${b.name} is dissolved.`, 'diplo', b.members);
 }
 
+function pruneBlocMembers(game) {
+  for (const b of (game.blocs || []).slice()) {
+    const before = b.members.length;
+    b.members = b.members.filter(m => game.countries[m] && game.countries[m].alive && game.countries[m].overlord == null);
+    if (b.members.length === before) continue;
+    if (b.members.length < 2) { dissolveBloc(game, b); continue; }
+    if (!b.members.includes(b.leader)) b.leader = b.members.slice().sort((x, y) => strength(game.countries[y]) - strength(game.countries[x]))[0];
+  }
+}
+
 // How keen nation c is to join bloc b (0..1).
 function joinAppeal(game, c, b) {
   const T = BLOC_TYPES[b.type];
