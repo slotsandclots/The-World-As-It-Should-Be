@@ -1236,7 +1236,8 @@ function fiscalStance(c, debt) {
   return 'steady';
 }
 
-// The interest bill, as a share of revenue, past which an AI government stops pleasing its backers with its budget.
+// The interest bill, as a share of revenue, past which an AI government puts its budget right (as past 30% of
+// GDP in debt) and stops pleasing its backers with it.
 const AI_HEED_BURDEN = 0.1;
 
 function aiPolicy(game, c) {
@@ -1254,6 +1255,7 @@ function aiPolicy(game, c) {
   // The bond market's limit: a deficit beyond what lenders will fund gets closed with taxes and cuts.
   const deficit = c.budget ? annualize(-c.budget.net) / Math.max(1e-6, c.gdpNom || c.gdp) : 0;
   const over = deficit - deficitRoom(c, stance);
+  const burden = c.budget && c.budget.revenue > 0 ? c.budget.interest / c.budget.revenue : 0;
   if (over > 0) {
     p.tax += Math.min(0.01, over * 0.3);
     const cut = 1 - Math.min(0.05, over * 0.8);
@@ -1266,7 +1268,9 @@ function aiPolicy(game, c) {
   if (stance === 'stimulus') { toward('infrastructure', d.infrastructure * 1.15 + 0.2, 0.25); toward('welfare', d.welfare + 0.4, 0.25); }
   else if (stance === 'austerity') { toward('welfare', d.welfare * 0.9, 0.25); toward('infrastructure', d.infrastructure * 0.85, 0.25); }
   else if (stance === 'cooling') toward('infrastructure', d.infrastructure * 0.9, 0.2);
-  else if (debt > 0.3) { p.tax += 0.01; p.welfare -= 0.3; p.infrastructure -= 0.1; }
+  // The budget is put right past 30% of GDP in debt, or sooner when the interest bill already eats a tenth of
+  // revenue (high rates, low revenue): lenders charging that much are close to refusing credit.
+  else if (debt > 0.3 || burden >= AI_HEED_BURDEN) { p.tax += 0.01; p.welfare -= 0.3; p.infrastructure -= 0.1; }
   else if (c.treasury > (c.gdpNom || c.gdp) * 0.15) { p.tax -= 0.01; p.welfare += 0.2; p.education += 0.1; p.infrastructure += 0.1; }
   // Arms races: threatened nations arm up.
   const threat = threatLevel(game, c);
@@ -1283,7 +1287,6 @@ function aiPolicy(game, c) {
   // Not while debt is high: past 30% of GDP the budget is being put right (as in the stance above).
   // Nor while the interest bill eats a tenth of revenue (AI_HEED_BURDEN): lenders charging that much are
   // close to refusing credit, which a government that cannot print feels first (Playing tall, prudent-nation check).
-  const burden = c.budget && c.budget.revenue > 0 ? c.budget.interest / c.budget.revenue : 0;
   if (!(over > 0) && debt <= 0.3 && burden < AI_HEED_BURDEN && !isAtWar(game, c.id)) aiHeedBackers(game, c, before);
   aiHoldPromises(game, c, over);
   if (c.unrest > 60 && g.repression >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
