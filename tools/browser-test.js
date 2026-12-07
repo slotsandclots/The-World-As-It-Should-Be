@@ -51,6 +51,15 @@ const { chromium } = require('playwright');
   await page.click('#tabs [data-tab="politics"]');
   const constCells = await page.$$eval('#tab-body .const-grid .const-cell', els => els.length);
   if (constCells < 9) errors.push('Politics tab should render the 9-cell constitution visual matrix: ' + constCells);
+  // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
+  await page.click('#tabs [data-tab="pops"]');
+  if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');
+  else {
+    await page.click('#tab-body [data-act="refstance"][data-s="close"]'); await drain();
+    const st = await page.evaluate(() => App.game.countries[App.game.player].refugeeStance);
+    if (st !== 'close') errors.push('Choosing to close the border should set the stance: ' + st);
+    await page.click('#tab-body [data-act="refstance"][data-s="auto"]'); await drain();
+  }
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
   await page.click('#tabs [data-tab="economy"]');
   // Pie charts: revenue and spending at least, with a legend; a click on a slice says what is behind it.
