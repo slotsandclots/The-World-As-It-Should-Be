@@ -946,7 +946,19 @@ Object.assign(UI, {
     const goods = W.goods.map(x => esc(GOODS[GOOD_KEYS[x.gi]].name.toLowerCase())).join(', ');
     return `<div class="small" style="margin-top:4px" title="A first-round estimate: the whole tariff reaches the price of the imported part of each good; trade inside a bloc and what buyers then do are left out."><b>The tariff ${up ? 'up' : 'down'}:</b> imports ${up ? 'dearer' : 'cheaper'} for buyers, ${W.consumers.slice(0, 4).map(cell).join(' · ')} of take-home income${W.goods.length ? `; home producers ${up ? 'sheltered' : 'exposed'} by about ${fmtMoney(Math.abs(W.shelter) / 1e6)} a month, most in ${goods}` : ''}.</div>`
       + (W.producers && W.producers.length ? `<div class="small" title="Each producing building passes its share of the shelter to wages (its wage bill over its value added) split over its jobs, and the rest to its owners: landowners for farms, capitalists otherwise${ownersAllowed(c) ? '' : '; here the state owns them'}."><b>Who the shelter reaches:</b> ${W.producers.slice(0, 4).map(cell).join(' · ')}${W.toState > 0 ? ' · the state takes the owners\' share' : ''}</div>` : '')
-      + (W.net && W.net.length ? `<div class="small"><b>Net, at once:</b> ${W.net.slice(0, 5).map(cell).join(' · ')} of take-home income</div>` : '');
+      + (W.net && W.net.length ? `<div class="small"><b>Net, at once:</b> ${W.net.slice(0, 5).map(cell).join(' · ')} of take-home income</div>` : '')
+      + this.tariffAnswerHtml(c, g, from);
+  },
+
+  // Partners answer our tariff over about a year (economy.js, updateTariffAnswer): where their answer heads
+  // for the slider as it stands, against where it was heading, and which of our exports feel it.
+  tariffAnswerHtml(c, g, from) {
+    if (typeof tariffAnswerTarget !== 'function' || !c.econ) return '';
+    const a0 = tariffAnswerTarget(g, c, from.tariff), a1 = tariffAnswerTarget(g, c, c.policy.tariff), d = Math.round((a1 - a0) * 100);
+    if (!d) return '';
+    const E = c.econ, W = g.worldMarket, val = k => (E.exports[k] || 0) * (W && W.prices ? W.prices[k] || 0 : 0);
+    const top = GOOD_KEYS.filter(k => val(k) > 0).sort((x, y) => val(y) - val(x)).slice(0, 3).map(k => esc(GOODS[k].name.toLowerCase()));
+    return `<div class="small" title="Partners lean the tariffs they charge on our goods toward ours, by half the gap between our tariff and the world's, over about a year."><b>Our partners' answer, over about a year:</b> they would charge about ${Math.abs(d)} points ${d > 0 ? 'more' : 'less'} on our goods than they are heading to now, so our exporters ${d > 0 ? 'lose' : 'gain'} reach abroad${top.length ? `, most in ${top.join(', ')}` : ''}.</div>`;
   },
 
   updatePolicyLabels() {

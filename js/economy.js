@@ -234,8 +234,8 @@ function worldTariffFaced(game, c) {
 // on theirs, over about a year, so protection costs exports again and an open market is met halfway.
 // The answer is the gap between our tariff and the world's, times TARIFF_ANSWER.SHARE; it builds and fades slowly.
 const TARIFF_ANSWER = { SHARE: 0.5, LAG_MONTHS: 12, NEWS_AT: 0.05 };
-function tariffAnswerTarget(game, c) {
-  return TARIFF_ANSWER.SHARE * (effectiveTariff(game, c) - worldTariffFaced(game, c));
+function tariffAnswerTarget(game, c, tariff) {
+  return TARIFF_ANSWER.SHARE * ((tariff == null ? effectiveTariff(game, c) : tariff) - worldTariffFaced(game, c));
 }
 function updateTariffAnswer(game, c) {
   const E = c.econ, before = E.tariffAnswer || 0;
