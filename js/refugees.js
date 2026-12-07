@@ -291,6 +291,12 @@ function tickRefugees(game) {
 function refugeeNews(game, flows) {
   for (const k in flows) {
     const f = flows[k], c = f.c, h = f.h;
+    // The first wave at our border in a year: the player is told, with the border's stance and where to change it.
+    if (h && h.id === game.player && f.n + f.turned > 500 && typeof notify === 'function') {
+      const seen = (h._refFirst = h._refFirst || {})[c.id];
+      if (seen == null || game.month - seen > 12) notify(game, 'Refugees at Our Border', `${fmtPopPlain(f.n + f.turned)} people ${f.persecuted ? 'fleeing persecution' : 'fleeing the fighting'} in ${c.name} have reached our border this month. Our border is ${REFUGEE_STANCES[f.stance].name.toLowerCase()}: ${REFUGEE_STANCES[f.stance].desc} The choice is on the Peoples tab.`);
+      h._refFirst[c.id] = game.month;
+    }
     const mine = c.id === game.player || (h && h.id === game.player);
     const seen = (c._refNews && c._refNews[k]) || -99;
     if (game.month - seen < 6) continue;
