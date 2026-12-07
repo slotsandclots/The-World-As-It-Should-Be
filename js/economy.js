@@ -261,6 +261,41 @@ function wageFall(c) {
   return base * econModelOf(c).wageFallMult;
 }
 
+// Wage bargaining (4c, labor relations): the labor law changes how buildings outside
+// farming split value added between wages and profits, through bargaining that reads
+// the labor market and the labor movement, not a flat bonus. E.bargain multiplies the
+// standard labor share; it moves toward its target over about a year (contract rounds).
+// Free unions win a bigger share, more when workers are scarce and the labor movement
+// is large, and give little back in a slump; with no protections employers set the
+// terms and cut the share when workers are plentiful; state unions hold pay where
+// the state sets it. Unemployment is read against its usual level in this world (1.5%).
+const BARGAIN = { U_NORMAL: 0.015, RANGE: [0.85, 1.15],
+  unions: { base: 0.03, org: 0.0015, orgMax: 0.03, tight: 0.03, slack: 0.012 },
+  none: { base: -0.03, org: 0, orgMax: 0, tight: 0.015, slack: 0.03 },
+  stateUnions: { base: 0, org: 0, orgMax: 0, tight: 0.008, slack: 0.008 } };
+// The target and its named parts (read-only; the Economy tab shows them).
+function bargainParts(c) {
+  const E = c.econ, law = (c.laws && c.laws.labor) || 'none', B = BARGAIN[law] || BARGAIN.none;
+  const u = E.unemployment || 0, x = clamp((u - BARGAIN.U_NORMAL) / BARGAIN.U_NORMAL, -1, 2);
+  const lm = c.movements && c.movements.labor ? c.movements.labor.support || 0 : 0;
+  const parts = [];
+  if (B.base) parts.push({ key: 'law', label: law === 'unions' ? 'Free unions bargain' : 'Employers set the terms', v: B.base });
+  const org = Math.min(B.orgMax, lm * B.org);
+  if (org > 0.0005) parts.push({ key: 'movement', label: `The labor movement (${Math.round(lm)}% support) backs the unions`, v: org });
+  if (x < 0 && B.tight) parts.push({ key: 'tight', label: `Workers are scarce (${(u * 100).toFixed(1)}% out of work)`, v: -x * B.tight });
+  if (x > 0 && B.slack) parts.push({ key: 'slack', label: `Workers are plentiful (${(u * 100).toFixed(1)}% out of work)`, v: -x * B.slack });
+  let t = 1;
+  for (const q of parts) t += q.v;
+  return { target: clamp(t, BARGAIN.RANGE[0], BARGAIN.RANGE[1]), parts, law };
+}
+// Monthly, with production: the bargained share moves toward its target over about a year.
+function updateBargain(c) {
+  const E = c.econ, t = bargainParts(c).target;
+  if (!(E.bargain > 0)) E.bargain = t;
+  E.bargain += (t - E.bargain) * smooth(1 / 12);
+  return E.bargain;
+}
+
 // Unemployment insurance (4c): the replacement rate of lost income. Set by the
 // labor law and the welfare budget; paid on top of the welfare budget, so it
 // rises in a slump on its own (an automatic stabilizer).
@@ -598,7 +633,7 @@ function tickAccounts(game, warmup) {
     }
     const model = econModelOf(c);
     if (!model.canSubsidize && E.subsidies && Object.keys(E.subsidies).length) E.subsidies = {};
-    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)) };
+    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)), barg: updateBargain(c) };
   }
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ, P = E.pprod, PC = E.prices, effF = effFs[p.owner];
@@ -630,7 +665,7 @@ function tickAccounts(game, warmup) {
       const act = b.level * b.active * (b.staff == null ? 1 : b.staff);
       const vaA = act > 0.01 ? va / act : 0;
       if (act > 0.01) b.vaS = b.vaS == null ? vaA : b.vaS + (vaA - b.vaS) * s01;
-      const labShare = def.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE;
+      const labShare = def.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg;
       const wT = Math.max(0, b.vaS || 0) * labShare * (E.realWage || 1);
       if (!(b.wb >= 0)) b.wb = wT;
       b.wb += (wT - b.wb) * (wT > b.wb ? s015 : sFall);

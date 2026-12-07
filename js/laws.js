@@ -46,8 +46,8 @@ const LAW_CATS = {
   },
   labor: {
     name: 'Labor', opts: {
-      unions: { name: 'Free unions', desc: 'Workers organize and bargain.', fx: { workers: 10, business: -8, approval: 1, growth: -0.0001 }, pos: [-0.6, -0.3] },
-      none: { name: 'No protections', desc: 'Employers set the terms.', fx: { workers: -9, business: 9, unrest: 3, growth: 0.0002 }, pos: [0.7, 0.2] },
+      unions: { name: 'Free unions', desc: 'Workers organize and bargain for a bigger share of what they make, most when workers are scarce.', fx: { workers: 10, business: -8, approval: 1 }, pos: [-0.6, -0.3] },
+      none: { name: 'No protections', desc: 'Employers set the terms, and cut pay when workers are plentiful.', fx: { workers: -9, business: 9, unrest: 3 }, pos: [0.7, 0.2] },
       stateUnions: { name: 'State unions', desc: 'One official union, run by the state.', fx: { workers: 3, business: -3, freedom: -4 }, pos: [-0.2, 0.8] },
     },
   },
