@@ -39,10 +39,24 @@ function isGreatPower(game, id) { return greatPowers(game).includes(id); }
 function worldWarOf(game, id) { return game.wars.find(w => w.world && (w.a.includes(id) || w.b.includes(id))) || null; }
 function worldWarRaging(game) { return game.wars.some(w => w.world); }
 
-// Shipping in a world war: every nation trades less, belligerents most (economy.js).
+// Shipping in a world war: every nation trades less, belligerents most (economy.js). How hard it is
+// hit (war.shipping, set monthly in tickWorldWars) grows with how much of the world's output is at war
+// and how long the war has raged: losses at sea mount, so a war starts at three quarters of its
+// toll and reaches one and a quarter after three years. A war of half the world's output in its
+// second year is the old fixed drag (8 points of trade openness for belligerents, 4 for the rest).
+const WW_SHIP = { FIGHTING: 0.08, NEUTRAL: 0.04, SHARE: 0.5, START: 0.75, FULL: 1.25, RAMP_MONTHS: 36 };
+function worldWarShipping(game) {
+  let k = 0;
+  for (const w of game.wars || []) if (w.world) k = Math.max(k, w.shipping == null ? 1 : w.shipping);
+  return k;
+}
+function shippingToll(share, months) {
+  const ramp = WW_SHIP.START + (WW_SHIP.FULL - WW_SHIP.START) * clamp(months / WW_SHIP.RAMP_MONTHS, 0, 1);
+  return clamp(share / WW_SHIP.SHARE, 0.6, 1.4) * ramp;
+}
 function worldWarTradeDrag(game, c) {
   if (!game.wars || !worldWarRaging(game)) return 0;
-  return worldWarOf(game, c.id) ? 0.08 : 0.04;
+  return (worldWarOf(game, c.id) ? WW_SHIP.FIGHTING : WW_SHIP.NEUTRAL) * worldWarShipping(game);
 }
 
 // ------------------------------------------------------------------ war appetite (sim.js AI wars)
@@ -179,6 +193,11 @@ function tickWorldWars(game) {
     }
     const rec = game.worldWars.find(r => r.n === war.world);
     if (rec) { rec.a = [...new Set(rec.a.concat(war.a))]; rec.b = [...new Set(rec.b.concat(war.b))]; }
+    // The toll on shipping, by the share of the world's output at war and how long it has raged.
+    const share = ids.reduce((s, id) => s + (game.countries[id].alive ? game.countries[id].gdp : 0), 0) / gdpAll;
+    war.shipShare = share;
+    war.shipping = shippingToll(share, game.month - (rec ? rec.became : game.month));
+    noteShipping(game, war);
   }
   // Separate peace: a war-weary minor belligerent, or a new revolutionary government, quits.
   for (const war of game.wars.slice()) {
@@ -206,6 +225,19 @@ function becomeWorldWar(game, war, gp) {
     const inIt = sideOf(war, game.player);
     notify(game, `The ${war.name}`, `The ${war.oldName} has engulfed the world. ${count} nations, among them ${gp} great powers, are now at war: ${war.a.map(id => game.countries[id].name).join(', ')} against ${war.b.map(id => game.countries[id].name).join(', ')}. ${inIt ? 'Every factory and every family will feel it. Our rivals are mobilizing; so should we.' : 'We are not in it yet, but shipping is disrupted everywhere, and our allies may call on us.'}`);
   }
+}
+
+// The player hears when the losses at sea deepen: each time our trade openness falls another point
+// below what it was when we last heard (the first reading, when the war broke out, is the
+// world war's own announcement).
+function noteShipping(game, war) {
+  if (game.player < 0 || !game.countries[game.player] || !game.countries[game.player].alive) return;
+  const c = game.countries[game.player], pts = Math.round(worldWarTradeDrag(game, c) * 100);
+  if (war.shipNoted == null) { war.shipNoted = pts; return; }
+  if (pts >= war.shipNoted + 1) {
+    war.shipNoted = pts;
+    logNews(game, `Losses at sea mount in the ${war.name}: ${Math.round((war.shipShare || 0) * 100)}% of the world's output is at war, and our trade openness is now ${pts} points lower, so less of any shortage can be bought abroad.`, 'war', [c.id]);
+  } else if (pts < war.shipNoted) war.shipNoted = pts;
 }
 
 function separatePeace(game, war, id, revolutionary) {

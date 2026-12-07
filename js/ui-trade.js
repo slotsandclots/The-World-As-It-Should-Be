@@ -29,13 +29,28 @@ Object.assign(UI, {
       <div class="kv"><span>Tariff income</span><span>${fmtMoney(E.tariffRev)}/mo</span></div>
       <div class="kv"><span>Agreements</span><span>${c.trade.length}</span></div></div>
       <p class="small muted" style="margin:6px 0 0">Openness: ${O.parts.map(([l, v]) => `${esc(l)} <span class="${v < 0 ? 'bad' : 'good'}">${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}</span>`).join(' · ')}</p>
-      ${O.worldWar ? `<p class="small warn" style="margin:4px 0 0"><b>Shipping is disrupted by the ${esc(O.worldWar.name)}:</b> our trade openness is ${Math.round(O.worldWar.drag * 100)} points lower while it rages${worldWarOf(g, c.id) ? ' (more for nations fighting in it)' : ''}, so less of any shortage can be bought abroad.</p>` : ''}</div>`;
+      ${O.worldWar ? `<p class="small warn" style="margin:4px 0 0"><b>Shipping is disrupted by the ${esc(O.worldWar.name)}:</b> our trade openness is ${Math.round(O.worldWar.drag * 100)} points lower while it rages${worldWarOf(g, c.id) ? ' (more for nations fighting in it)' : ''}, so less of any shortage can be bought abroad. The toll grows with the share of the world's output at war and with every year the war lasts.</p>` : ''}</div>`;
 
     h += this.tradeTodayHtml(c, g);
 
     // Shortages and their causes (top 4 immediately visible; remainder cleanly collapsible).
     const short = shortGoods(g, c);
-    const shortItem = s => `<div class="alert-row" style="margin:6px 0"><b><a href="#" data-act="tradegood" data-gi="${s.gi}" title="Show who we buy it from and who depends on us">${esc(GOODS[GOOD_KEYS[s.gi]].name)}</a></b> <span class="bad">${pct(s.met)} met</span><ul class="small" style="margin:2px 0 0 18px">${s.causes.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul></div>`;
+    // Beside each shortage, what we can do about it today: build what makes it at home, sign a trade
+    // agreement with the nation that sells us most of it, or look at our tariffs (which make imports dearer).
+    const L = tradeLevers(g, c), tradeA = DIPLO_ACTIONS.find(a => a.id === 'trade');
+    const fixBtn = (attrs, label, why) => `<button class="micro" ${attrs} ${why ? `disabled title="${esc(why)}"` : ''}>${label}</button>`;
+    const shortFix = s => {
+      const out = [], b = L.builds.find(x => x.gi === s.gi), top = goodPartners(g, c.id, s.gi).buy[0];
+      if (b) out.push(fixBtn(`data-act="build" data-t="${b.t}"`, `Build ${esc(BUILDINGS[b.t].name)}`, b.why));
+      const sup = top && g.countries[top[0]];
+      if (sup && sup.alive && !c.trade.includes(top[0])) {
+        const why = tradeA ? checkAction(g, c, tradeA, sup, { scope: 'diplo' }) : 'hidden';
+        if (why !== 'hidden') out.push(fixBtn(`data-act="diplo" data-id="trade" data-target="${top[0]}"`, `Trade agreement with ${esc(sup.name)}`, why));
+      }
+      out.push(fixBtn('data-act="tab" data-tab="economy"', 'Tariffs (Economy)'));
+      return `<div class="trade-fix small"><span class="muted">Act:</span> ${out.join(' ')}</div>`;
+    };
+    const shortItem = s => `<div class="alert-row" style="margin:6px 0"><b><a href="#" data-act="tradegood" data-gi="${s.gi}" title="Show who we buy it from and who depends on us">${esc(GOODS[GOOD_KEYS[s.gi]].name)}</a></b> <span class="bad">${pct(s.met)} met</span><ul class="small" style="margin:2px 0 0 18px">${s.causes.map(x => `<li>${esc(x.text)}</li>`).join('')}</ul>${shortFix(s)}</div>`;
     h += `<div class="card"><h3>Shortages${short.length ? ` <span class="ftag">${short.length}</span>` : ''}</h3>`;
     if (!short.length) h += '<p class="small muted">Every good is in supply: pops, factories and the army get what they need.</p>';
     else {

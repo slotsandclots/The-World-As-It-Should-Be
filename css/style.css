@@ -470,6 +470,7 @@ button.cand .skill { grid-template-columns: 100px 1fr 18px; }
   .tb-date { padding: 4px 8px; font-size: 13px; }
 }
 .trade-home-list { display: flex; flex-direction: column; gap: 4px; margin-top: 5px; }
+.trade-fix { margin: 3px 0 0 18px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .trade-home-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 table.list td:first-child { white-space: nowrap; }
 table.list th, table.list td { padding: 4px 3px; }
