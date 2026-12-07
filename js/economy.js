@@ -278,11 +278,12 @@ const BARGAIN = { U_NORMAL: 0.015, RANGE: [0.85, 1.15],
 function bargainParts(c, lawOpt) {
   const E = c.econ, law = lawOpt || (c.laws && c.laws.labor) || 'none', B = BARGAIN[law] || BARGAIN.none;
   const u = E.unemployment || 0, x = clamp((u - BARGAIN.U_NORMAL) / BARGAIN.U_NORMAL, -1, 2);
-  const lm = c.movements && c.movements.labor ? c.movements.labor.support || 0 : 0;
+  const mem = unionMembers(c);
   const parts = [];
   if (B.base) parts.push({ key: 'law', label: law === 'unions' ? 'Free unions bargain' : 'Employers set the terms', v: B.base });
-  const org = Math.min(B.orgMax, lm * B.org);
-  if (org > 0.0005) parts.push({ key: 'movement', label: `The labor movement (${Math.round(lm)}% support) backs the unions`, v: org });
+  // Members beyond the core that free unions always have give the unions their strength.
+  const org = Math.min(B.orgMax, Math.max(0, mem - UNION_MEMBERS.unions[0]) / UNION_MEMBERS.unions[1] * B.org);
+  if (org > 0.0005) parts.push({ key: 'movement', label: `${Math.round(mem * 100)}% of wage earners belong to a union`, v: org });
   if (x < 0 && B.tight) parts.push({ key: 'tight', label: `Workers are scarce (${(u * 100).toFixed(1)}% out of work)`, v: -x * B.tight });
   if (x > 0 && B.slack) parts.push({ key: 'slack', label: `Workers are plentiful (${(u * 100).toFixed(1)}% out of work)`, v: -x * B.slack });
   let t = 1;
@@ -301,9 +302,28 @@ function settleUnionClaim(c, frac) {
   if (d > 0) c.econ.bargain = (c.econ.bargain || 1) + d;
   return d;
 }
+// Union membership (share of wage earners): built up over years where unions are free and
+// the labor movement is large, kept by compulsory membership under state unions (which
+// does not bargain), and driven underground where unions are not protected. It follows
+// its target over about three years, so a union movement outlasts a quiet spell and a ban
+// takes years to break it.
+const UNION_MEMBERS = { unions: [0.08, 0.016, 0.6], stateUnions: [0.5, 0, 0.5], none: [0, 0.004, 0.12] };
+function unionMembersTarget(c) {
+  const law = (c.laws && c.laws.labor) || 'none', U = UNION_MEMBERS[law] || UNION_MEMBERS.none;
+  const lm = c.movements && c.movements.labor ? c.movements.labor.support || 0 : 0;
+  return clamp(U[0] + lm * U[1], 0, U[2]);
+}
+function unionMembers(c) {
+  const E = c.econ;
+  return E && E.unionMembers != null ? E.unionMembers : unionMembersTarget(c);
+}
 // Monthly, with production: the bargained share moves toward its target over about a year.
 function updateBargain(c) {
-  const E = c.econ, t = bargainParts(c).target;
+  const E = c.econ;
+  const mt = unionMembersTarget(c);
+  if (E.unionMembers == null) E.unionMembers = mt;
+  E.unionMembers += (mt - E.unionMembers) * smooth(1 / 36);
+  const t = bargainParts(c).target;
   if (!(E.bargain > 0)) E.bargain = t;
   E.bargain += (t - E.bargain) * smooth(1 / 12);
   return E.bargain;
