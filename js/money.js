@@ -54,7 +54,7 @@ function tickMoney(game, c) {
   let g;
   // On gold, money also follows the gold flowing in and out with the balance of payments (payments.js).
   if (law === 'gold') g = perStep(0.0012) + (E.goldFlow || 0);
-  else if (law === 'centralBank') g = Math.max(-perStep(0.003), E.gY + perYear(INFLATION_TARGET) + 0.6 * (perYear(INFLATION_TARGET) - E.piE));
+  else if (law === 'centralBank') g = Math.max(-perStep(0.015), E.gY + perYear(INFLATION_TARGET) + 0.8 * (perYear(INFLATION_TARGET) - E.piE));
   else g = (p.moneyGrowth == null ? 4 : p.moneyGrowth) * TIME.STEP_MONTHS / 1200;
   E.moneyGrowth = g;
   E.money *= 1 + g;
@@ -68,7 +68,7 @@ function tickMoney(game, c) {
   }
 
   // The price level: money chasing real output, with inertia from expectations.
-  const broad = E.money + 0.6 * ((E.credit || 0) - (E.creditTrend == null ? (E.credit || 0) : E.creditTrend));
+  const broad = E.money + 0.6 * (E.pl || 1) * ((E.credit || 0) - (E.creditTrend == null ? (E.credit || 0) : E.creditTrend));
   const plT = Math.max(E.money * 0.5, broad) / (Y * MONEY_MONTHS);
   const pi = clamp(E.piE + smooth(0.15) * Math.log(plT / E.pl), -perStep(0.02), perStep(0.5));
   E.pi = pi;
@@ -126,9 +126,10 @@ function aiMoney(game, c) {
   let target = 4 + (isAtWar(game, c.id) ? 8 : 0) + (debt > 0.6 ? 6 : 0) + ((c.leader.traits || []).includes('populist') ? 4 : 0);
   const infl = inflationYoY(c);
   const electionSoon = GOVS[c.gov].elections === 'free' && c.nextElection - game.month < 12;
-  if (infl > 0.25 && !electionSoon) target = 2;
+  if (infl > 1.5) target = 0;
+  else if (infl > 0.25 && !electionSoon) target = 2;
   p.moneyGrowth = clamp((p.moneyGrowth == null ? 4 : p.moneyGrowth) + (target - (p.moneyGrowth || 4)) * smooth(0.1), 0, 40);
   // A government that chose to print its way out of a debt crisis keeps the presses on while it lasts (dilemmas.js).
   const printing = c.debt && c.debt.crisis > 0 && c.debt.answer && c.debt.answer.key === 'print' && typeof debtAnswered === 'function' && debtAnswered(c.debt);
-  p.monetize = printing || ((debt > 0.7 || isAtWar(game, c.id)) && !(infl > 0.4 && !electionSoon));
+  p.monetize = (printing && infl <= 1.5) || ((debt > 0.7 || isAtWar(game, c.id)) && !(infl > 0.4 && !electionSoon) && infl <= 1.5);
 }

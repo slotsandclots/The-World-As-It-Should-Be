@@ -50,12 +50,14 @@ function tickCredit(game, c) {
   const lev = E.credit / annualY;
 
   // 1. New lending: confidence, the real interest rate, and how indebted firms already are.
-  const capLev = law === 'regulated' ? 0.7 : law === 'state' ? 0.6 : 1.0;
-  const levF = clamp(1 - (lev - capLev * 0.6) / (capLev * 0.6), 0, 1.3);
+  const capLev = law === 'regulated' ? 0.55 : law === 'state' ? 0.50 : 1.0;
+  const levF = clamp(1 - (lev - capLev * 0.5) / (capLev * 0.5), 0, 1.3);
   const rateF = clamp(1 - (realRate - 0.02) * 6, 0.2, 2);
   const crisisF = E.bankCrisis > 0 ? 0.1 : 1;
-  const capF = clamp((E.bankCap / Math.max(1, E.credit) - CREDIT.CAP_MIN) / (CREDIT.CAP_TARGET - CREDIT.CAP_MIN), 0.1, 1.2);
-  const stateF = law === 'state' ? 0.7 : 1;
+  // Compare each bank system's capital against its own healthy buffer so regulated banks do not out-lend unregulated ones.
+  const capRef = law === 'unregulated' ? 0.06 : CREDIT.CAP_TARGET;
+  const capF = clamp((E.bankCap / Math.max(1, E.credit) - CREDIT.CAP_MIN) / (capRef - CREDIT.CAP_MIN), 0.1, 1.15);
+  const stateF = law === 'state' ? 0.75 : law === 'unregulated' ? 1.15 : 1.0;
   E.lending = perStep(Y * CREDIT.LEND * Math.pow(E.conf, 2) * rateF * levF * crisisF * capF * stateF);
   // State banks lend steadily, whatever the mood.
   if (law === 'state') E.lending = E.lending * 0.5 + perStep(Y * CREDIT.LEND * 0.35 * crisisF);
@@ -63,12 +65,13 @@ function tickCredit(game, c) {
   E.creditTrend = E.creditTrend == null ? E.credit : E.creditTrend + (E.credit - E.creditTrend) / lagMonths(120);
 
   // 2. Debt service out of owners' profits; interest goes to the savers who lent it.
-  const rateL = Math.max(0.01, (E.rate == null ? 0.04 : E.rate) + CREDIT.SPREAD);
+  // Credit and profits are in real output units, so firms face the real interest rate rather than nominal inflation compensation.
+  const rateL = clamp(realRate + CREDIT.SPREAD, 0.01, 0.22);
   const interest = perYear(E.credit * rateL), principal = perStep(E.credit * CREDIT.REPAY);
   E.credit -= principal;
   // Owners' profits are a monthly rate; debt service is paid over this step.
-  const profit = Math.max(1e-6, perStep(ownerProfit(c)));
-  E.dsr = (interest + principal) / profit;
+  const profit = perStep(ownerProfit(c));
+  E.dsr = profit > 1e-6 ? clamp((interest + principal) / profit, 0, 5) : 5;
   // Borrowed money is spent building; repayments come out of what owners could invest.
   if (ownersAllowed(c)) E.investPool = Math.max(0, E.investPool + E.lending - principal - interest * 0.4);
   else E.statePool = Math.max(0, (E.statePool || 0) + E.lending - principal - interest * 0.4);
@@ -80,7 +83,7 @@ function tickCredit(game, c) {
   if (E.defaults > 0.001) {
     const loss = E.credit * perStep(E.defaults);
     E.credit -= loss;
-    E.bankCap -= loss * (law === "unregulated" ? 0.8 : 0.55);
+    E.bankCap = Math.max(0, E.bankCap - loss * (law === 'unregulated' ? 0.8 : 0.55));
     // The firms behind the bad loans close at the end of the month (sim.js, tickCountry), all at once:
     // closing buildings belongs to production, which is monthly.
     E.bkPending = (E.bkPending || 0) + perStep(E.defaults);
@@ -90,11 +93,13 @@ function tickCredit(game, c) {
   // Free banks run thin buffers; regulated ones must hold more.
   E.bankCap = Math.min(E.bankCap, E.credit * (law === "unregulated" ? 0.065 : 0.12));
 
-  // 4. Banking crises.
+  // 4. Banking crises (with a 12-month recovery window after a freeze ends).
   if (E.bankCrisis > 0) {
     E.bankCrisis = countdown(E.bankCrisis);
     if (!(E.bankCrisis > 0)) logNews(game, `${c.name}'s banks are lending again.`, 'econ', [c.id]);
-  } else if (E.bankCap < E.credit * CREDIT.CAP_MIN && lev > 0.15) bankingCrisis(game, c, law);
+  } else if (E.bankCap < E.credit * CREDIT.CAP_MIN && lev > 0.15 && (E.lastCrisis == null || game.month - E.lastCrisis >= CREDIT.CRISIS_MONTHS + 12)) {
+    bankingCrisis(game, c, law);
+  }
 
   // 5. Confidence: growth breeds optimism, defaults and crises breed fear.
   const pg = E.profitPrev ? profit / E.profitPrev - 1 : 0;
