@@ -1632,6 +1632,24 @@ test('asymmetric tariffs: our tariff keeps imports out but not our exports, whic
   assert(r.bloc || Math.abs(r.faced - 0.5) < 1e-9, 'the tariff faced is the others\' tariff, weighted by output: ' + r.faced);
 });
 
+test('partners answer our tariff: protection costs exports over about a year, an open market is met halfway', () => {
+  const r = run(`(() => {
+    const g = createGame('answer', { size: 'small', countries: 10 });
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && !economicBloc(g, x.id) && x.id !== g.player) || g.countries.find(x => x.alive && !economicBloc(g, x.id));
+    const lock = t => { c.policy.tariff = t; };
+    lock(0.6); const x0 = computeTradeOpenness(g, c, true), a0 = c.econ.tariffAnswer || 0;
+    for (let i = 0; i < 24; i++) { lock(0.6); tick(g); g.pending.length = 0; }
+    lock(0.6); const aHigh = c.econ.tariffAnswer, target = tariffAnswerTarget(g, c);
+    for (let i = 0; i < 48; i++) { lock(0); tick(g); g.pending.length = 0; }
+    const aLow = c.econ.tariffAnswer;
+    return { a0, aHigh, target, aLow, world: worldTariffFaced(g, c) };
+  })()`);
+  assert(r.aHigh > r.a0 && r.aHigh > 0.05, 'a protector is answered with higher tariffs on its goods: ' + [r.a0, r.aHigh]);
+  assert(r.aHigh <= r.target + 1e-9, 'the answer builds toward half the gap, not past it: ' + [r.aHigh, r.target]);
+  assert(r.world <= 0 || r.aLow < 0, 'a market more open than the world\'s is met halfway: ' + [r.aLow, r.world]);
+});
+
 test('the Trade tab breaks trade openness into its causes and names a world war\'s shipping disruption', () => {
   const r = run(`(() => {
     const g = createGame('openness', { size: 'small', countries: 12 }); setPlayer(g, 0);

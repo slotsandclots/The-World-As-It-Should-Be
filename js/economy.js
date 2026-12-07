@@ -207,8 +207,9 @@ function computeTradeOpenness(game, c, exports) {
   const regOpen = typeof regimeTradeOpenness === 'function' ? regimeTradeOpenness(game, c).reduce((s, [, v]) => s + v, 0) : 0;
   const econOpen = econOpennessParts(c).reduce((s, [, v]) => s + v, 0);
   const ww = typeof worldWarTradeDrag === 'function' ? worldWarTradeDrag(game, c) : 0;
-  // Asymmetric tariffs (4d): our own tariff keeps imports out; our exporters face the world's tariffs instead.
-  const tariff = exports ? worldTariffFaced(game, c) : effectiveTariff(game, c);
+  // Asymmetric tariffs (4d): our own tariff keeps imports out; our exporters face the world's tariffs instead,
+  // as our partners have answered ours (tariffAnswer: up against a protector, down for an open market).
+  const tariff = exports ? clamp(worldTariffFaced(game, c) + ((c.econ && c.econ.tariffAnswer) || 0), 0, 1) : effectiveTariff(game, c);
   return clamp(0.2 + 0.07 * c.trade.length - tariff * 0.6 - (isAtWar(game, c.id) ? 0.1 : 0) + regOpen + econOpen - ww, 0.03, 0.75);
 }
 
@@ -227,6 +228,23 @@ function worldTariffFaced(game, c) {
   }
   const own = T.own[c.id] || 0, w = T.w - (T.own[c.id] != null && c.gdp > 0 ? c.gdp : 0);
   return w > 0 ? (T.sum - own) / w : effectiveTariff(game, c);
+}
+
+// Partners answer our tariff (4d): they lean the tariffs they charge on our goods toward the one we charge
+// on theirs, over about a year, so protection costs exports again and an open market is met halfway.
+// The answer is the gap between our tariff and the world's, times TARIFF_ANSWER.SHARE; it builds and fades slowly.
+const TARIFF_ANSWER = { SHARE: 0.5, LAG_MONTHS: 12, NEWS_AT: 0.05 };
+function tariffAnswerTarget(game, c) {
+  return TARIFF_ANSWER.SHARE * (effectiveTariff(game, c) - worldTariffFaced(game, c));
+}
+function updateTariffAnswer(game, c) {
+  const E = c.econ, before = E.tariffAnswer || 0;
+  E.tariffAnswer = before + (tariffAnswerTarget(game, c) - before) * smooth(1 / TARIFF_ANSWER.LAG_MONTHS);
+  // The player's news says so when the answer first passes a threshold (either way), and again only after it fell back.
+  if (!isPlayer(game, c)) return;
+  const now = E.tariffAnswer, at = TARIFF_ANSWER.NEWS_AT;
+  if (now > at && !(before > at)) logNews(game, `Trading partners raise their tariffs on ${c.adj} goods in answer to ${c.name}'s protection.`, 'econ', [c.id]);
+  else if (now < -at && !(before < -at)) logNews(game, `Trading partners lower their tariffs on ${c.adj} goods, answering ${c.name}'s open market.`, 'econ', [c.id]);
 }
 
 function newCountryEcon(c) {
@@ -454,6 +472,7 @@ function tickProduction(game, warmup) {
     E.prod = productivity(game, c);
     E.N = zeroPops();
     E.tau = computeTradeOpenness(game, c);
+    if (!warmup) updateTariffAnswer(game, c);
     E.tauX = computeTradeOpenness(game, c, true);
     E.vec = {}; E.cost = {};
     for (const tier in NEEDS) {
