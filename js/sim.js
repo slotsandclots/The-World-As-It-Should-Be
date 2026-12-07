@@ -1236,6 +1236,9 @@ function fiscalStance(c, debt) {
   return 'steady';
 }
 
+// The interest bill, as a share of revenue, past which an AI government stops pleasing its backers with its budget.
+const AI_HEED_BURDEN = 0.1;
+
 function aiPolicy(game, c) {
   aiMoney(game, c);
   // A banking crisis: bail out, nationalize or let the banks fail, by the government's politics (dilemmas.js).
@@ -1278,7 +1281,10 @@ function aiPolicy(game, c) {
   // Before it settles the budget, the government reads its backers' loyalty targets, as the
   // player's sliders card shows them (Political economy, step 1d).
   // Not while debt is high: past 30% of GDP the budget is being put right (as in the stance above).
-  if (!(over > 0) && debt <= 0.3 && !isAtWar(game, c.id)) aiHeedBackers(game, c, before);
+  // Nor while the interest bill eats a tenth of revenue (AI_HEED_BURDEN): lenders charging that much are
+  // close to refusing credit, which a government that cannot print feels first (Playing tall, prudent-nation check).
+  const burden = c.budget && c.budget.revenue > 0 ? c.budget.interest / c.budget.revenue : 0;
+  if (!(over > 0) && debt <= 0.3 && burden < AI_HEED_BURDEN && !isAtWar(game, c.id)) aiHeedBackers(game, c, before);
   aiHoldPromises(game, c, over);
   if (c.unrest > 60 && g.repression >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
   // A shaky government hears the price of its least loyal backer and pays it, as the player can
