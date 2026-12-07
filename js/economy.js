@@ -270,8 +270,8 @@ function wageFall(c) {
 // terms and cut the share when workers are plentiful; state unions hold pay where
 // the state sets it. Unemployment is read against its usual level in this world (1.5%).
 const BARGAIN = { U_NORMAL: 0.015, RANGE: [0.85, 1.15],
-  unions: { base: 0.03, org: 0.0015, orgMax: 0.03, tight: 0.03, slack: 0.012 },
-  none: { base: -0.03, org: 0, orgMax: 0, tight: 0.015, slack: 0.03 },
+  unions: { base: 0.01, org: 0.0005, orgMax: 0.01, tight: 0.02, slack: 0.01 },
+  none: { base: -0.01, org: 0, orgMax: 0, tight: 0.01, slack: 0.015 },
   stateUnions: { base: 0, org: 0, orgMax: 0, tight: 0.008, slack: 0.008 } };
 // The target and its named parts (read-only; the Economy tab shows them). lawOpt: a labor
 // law to judge instead of the nation's own (the reform card's preview).
