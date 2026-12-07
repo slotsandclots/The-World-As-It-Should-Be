@@ -100,12 +100,12 @@ function fightFronts(game, war) {
       for (const id of side) { const x = game.countries[id], d = x.army * lossA; deadA += d; war.dead[id] = (war.dead[id] || 0) + d; x.army *= 1 - lossA; buryTheDead(game, x, d); }
       for (const id of other) { const x = game.countries[id], d = x.army * lossD; deadD += d; war.dead[id] = (war.dead[id] || 0) + d; x.army *= 1 - lossD; buryTheDead(game, x, d); }
       recordBattle(game, war, { p: p.id, at: s.from, df: defId, side: key, win, deadA, deadD });
+      game.mapDirty = true;
       if (typeof battleFought === 'function') battleFought(game, win ? s.from : defId, win ? defId : s.from, win);
       if (!win) continue;
       const taker = s.from;
       const liberated = side.includes(p.owner);
       if (liberated) p.occ = undefined; else p.occ = taker;
-      game.mapDirty = true;
       sectors.splice(sectors.indexOf(s), 1);
       war['gains' + key]++;
       war['ex' + (key === 'A' ? 'B' : 'A')] += 2;
@@ -219,8 +219,9 @@ function tickMobilization(game, c) {
       const mine = w.a.includes(c.id) ? w.a : w.b, theirs = mine === w.a ? w.b : w.a;
       const r = sideStrength(game, mine) / sideStrength(game, theirs);
       w.posture = w.posture || {};
-      w.posture[c.id] = r > 1.25 ? 'offensive' : r < 0.8 ? 'defensive' : 'balanced';
-      if (!c.mobilized && (r < 1 || warScore(game, w, c.id) < -15) && game.rng.chance(perStepChance(0.15))) { c.mobilized = game.month + 1; adjust(c, { military: 4, workers: -4 }); }
+      const nextP = r > 1.25 ? 'offensive' : r < 0.8 ? 'defensive' : 'balanced';
+      if (w.posture[c.id] !== nextP) { w.posture[c.id] = nextP; game.mapDirty = true; }
+      if (!c.mobilized && (r < 1 || warScore(game, w, c.id) < -15) && game.rng.chance(perStepChance(0.15))) { c.mobilized = game.month + 1; adjust(c, { military: 4, workers: -4 }); game.mapDirty = true; }
     }
   }
 }

@@ -735,6 +735,7 @@ function declareWar(game, aId, bId, opts) {
   war.armyStart = { [aId]: A.army, [bId]: B.army }; war.dead = {};
   if (opts.coalition) war.coalition = true;
   game.wars.push(war);
+  game.mapDirty = true;
   game.stats.wars++;
   // Wars of aggression make a nation infamous, unless the target was itself a menace.
   if (!opts.coalition && (B.infamy || 0) < INFAMY.coalitionAt) addInfamy(game, aId, INFAMY.war);
@@ -776,6 +777,7 @@ function declareWar(game, aId, bId, opts) {
 function joinWar(game, war, id, side) {
   if (war.a.includes(id) || war.b.includes(id)) return;
   war[side].push(id);
+  game.mapDirty = true;
   war.startProv[id] = game.countries[id].provinceCount;
   (war.armyStart = war.armyStart || {})[id] = game.countries[id].army;
   const enemies = side === 'a' ? war.b : war.a;
