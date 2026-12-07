@@ -54,11 +54,12 @@ function freeSubject(game, subId, reason) {
   const S = game.countries[subId];
   const O = overlordOf(game, S);
   if (!O) return;
+  const typeName = SUBJECT_TYPES[S.subjectType] ? SUBJECT_TYPES[S.subjectType].name.toLowerCase() : 'subject';
   S.overlord = null; S.subjectType = null; S.integration = null; S.liberty = 0;
   if (S.treaty && S.treaty.subject) S.treaty = null;
   logNews(game, `${S.name} is ${reason === 'war' ? 'independent after a war of liberation' : reason === 'released' ? 'granted independence' : 'independent'} from ${O.name}.`, 'diplo', [S.id, O.id]);
   if (S.id === game.player) notify(game, 'Independence!', `${formalName(S)} is free of the ${formalName(O)}.`);
-  else if (O.id === game.player) toastPlayer(game, `${S.name} is no longer our ${(SUBJECT_TYPES[S.subjectType] || {}).name || 'subject'}.`, 'bad');
+  else if (O.id === game.player) toastPlayer(game, `${S.name} is no longer our ${typeName}.`, 'bad');
 }
 
 // Absorb a subject entirely. Peaceful integration avoids occupation and infamy.

@@ -485,9 +485,24 @@ function campaignEnding(game, reason) {
   } else if (c.gov === 'absMonarchy' || c.gov === 'constMonarchy') {
     title = 'The Crown Returns';
     parts.push('Velmora tried a republic and decided it preferred a crown. Somewhere, King Aurel III is smiling.');
-  } else {
+  } else if (c.gov === 'technocracy') {
+    title = 'The Rule of the Ministries';
+    parts.push('Ballots gave way to technical boards and metrics. Velmora runs by plans, ledgers, and committees of experts.');
+  } else if (c.gov === 'oligarchy') {
+    title = 'The Syndicate Republic';
+    parts.push('Power settled in the grand counting-houses and estates. Law follows trade, property, and the great proprietors.');
+  } else if (c.gov === 'councilRepublic') {
+    title = 'All Power to the Councils';
+    parts.push('Workplace councils and cooperative workshops remade the state from the factory floor upward.');
+  } else if (c.gov === 'corporateState') {
+    title = 'The Corporate Charter';
+    parts.push('Industries and ministries fused into permanent national syndicates under state direction.');
+  } else if (c.gov === 'theocracy') {
     title = 'A Holy Republic';
     parts.push('Velmora found its answers in faith. The clergy now guide the state.');
+  } else {
+    title = 'A New Regime';
+    parts.push(`Velmora charted an unexpected path under its ${formalName(c)}.`);
   }
   const E = c.econ;
   parts.push(`Stability stands at ${Math.round(c.stability)} and approval at ${Math.round(c.approval)}. The average Velmoran's standard of living is ${Math.round(E.avgSol)}, with ${(E.unemployment * 100).toFixed(1)}% unemployment and an economy of ${c.gdp >= 1 ? '$' + c.gdp.toFixed(1) + 'B' : '$' + (c.gdp * 1000).toFixed(0) + 'M'} a year.`);

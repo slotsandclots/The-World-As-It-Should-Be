@@ -490,7 +490,7 @@ EVENTS.push(
   },
   {
     id: 'provocativeBook', kind: 'expression', title: 'A Scandalous Novel', weight: 0.85,
-    cond: (game, c) => (c.literacy || 0) > 0.35,
+    cond: (game, c) => ((c.econ && c.econ.literacy) || 0) > 0.35,
     text: (game, c) => `A biting satirical novel mocking ministers, bishops and generals is selling out every bookshop in ${capitalName(game, c)}. Café tables roar with laughter while traditionalists demand it be pulled from the shelves.`,
     options: [
       { label: 'Defend free expression and let it sell', fx: { intelligentsia: 6, clergy: -4, freedom: 2 },
@@ -543,7 +543,7 @@ EVENTS.push(
   },
   {
     id: 'brainDrain', kind: 'expression', title: 'Scholars Leaving Abroad', weight: 0.85,
-    cond: (game, c) => (c.literacy || 0) > 0.3 && (c.freedom < 45 || (c.econ && (c.econ.realWage || 1) < 0.95)),
+    cond: (game, c) => ((c.econ && c.econ.literacy) || 0) > 0.3 && (c.freedom < 45 || (c.econ && (c.econ.realWage || 1) < 0.95)),
     text: () => `Young doctors, engineers and university lecturers are taking posts abroad, citing cramped salaries and heavy-handed censors. Our academies warn that a generation of talent is slipping away.`,
     options: [
       { label: 'Raise university and research stipends (+0.8% education)', fx: { intelligentsia: 6 },
@@ -598,7 +598,7 @@ EVENTS.push(
   },
   {
     id: 'radioBroadcast', kind: 'shock', title: 'The Wireless Charter', weight: 0.75, once: true,
-    cond: (game, c) => (c.tech || 1) >= 0.9,
+    cond: (game, c) => (c.econ ? c.econ.tech : (c.tech || 1)) >= 0.9,
     text: (game, c) => `Engineers have erected tall copper radio masts outside ${capitalName(game, c)}. Overnight, voices and music can reach every parlor in the country—and parliament must decide who holds the license.`,
     options: [
       { label: 'Establish an independent public broadcaster (+0.4% education)', fx: { approval: 4, intelligentsia: 4 },
@@ -655,7 +655,7 @@ EVENTS.push(
   },
   {
     id: 'veteransMarch', kind: 'expression', title: 'The Veterans\' Bonus March', weight: 0.95,
-    cond: (game, c) => !isAtWar(game, c.id) && ((c.revanchism || 0) > 10 || (c.warExhaustion || 0) > 8 || c.factions.military < 55),
+    cond: (game, c) => !isAtWar(game, c.id) && ((c.revanchism || 0) > 0.1 || (c.warExhaustion || 0) > 8 || c.factions.military < 55),
     text: (game, c) => `Thousands of demobilized soldiers in faded greatcoats have pitched a tent city outside parliament in ${capitalName(game, c)}, demanding the pensions and jobs promised when they marched away.`,
     options: [
       { label: 'Pass a veterans\' pension expansion (+1% welfare)', fx: { military: 7, approval: 4 },

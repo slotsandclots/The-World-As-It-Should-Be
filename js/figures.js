@@ -265,7 +265,7 @@ function figureDies(game, c, ch) {
   if (ch.renown < 20) return;
   const best = ch.works[ch.works.length - 1];
   logNews(game, `${c.adj} ${FIGURE_KINDS[ch.kind].name.toLowerCase()} ${ch.name} has died at ${ch.age}${best ? `, remembered for ${ch.kind === 'inventor' ? best.title : '"' + best.title + '"'}` : ''}.`, 'culture', [c.id]);
-  remember(game, { name: ch.name, kind: ch.kind, nation: c.name, born: game.startYear + Math.floor(game.month / 12) - ch.age, died: game.startYear + Math.floor(game.month / 12), renown: Math.round(ch.renown), work: best ? best.title : '' });
+  remember(game, { country: c.id, name: ch.name, kind: ch.kind, nation: c.name, born: game.startYear + Math.floor(game.month / 12) - ch.age, died: game.startYear + Math.floor(game.month / 12), renown: Math.round(ch.renown), work: best ? best.title : '' });
 }
 
 // The hall of history: the most renowned people of every kind who have died.
