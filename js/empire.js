@@ -102,7 +102,13 @@ function tickSubjects(game) {
     subjectTreaty(game, S, O, T);
     // Tribute.
     const tribute = Math.max(0, (S.budget ? S.budget.taxes : 0) * T.tribute);
-    S.treasury -= tribute; O.treasury += tribute;
+    if (typeof adjustTreasury === 'function') {
+      adjustTreasury(game, S, -tribute);
+      adjustTreasury(game, O, tribute);
+    } else {
+      S.treasury -= tribute;
+      O.treasury += tribute;
+    }
     S.tributePaid = tribute;
     S.liberty += (libertyTarget(game, S) - S.liberty) * 0.04;
     S.libertyMod = (S.libertyMod || 0) * 0.97;
@@ -299,7 +305,12 @@ const EMPIRE_ACTIONS = registerActionTable('empire', [
     id: 'investSubject', name: 'Invest in Them', money: 0.004, wait: (game, c) => mandateWait(game, c, 12), targetKey: t => t && t.id,
     desc: 'Development aid (0.4% of our GDP goes to their treasury): their desire for independence falls and relations improve. Every 12 months per subject.',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : null),
-    run(game, c, t) { t.treasury += (c.gdpNom || c.gdp) * 0.004; t.libertyMod = (t.libertyMod || 0) - 15; addRel(game, c.id, t.id, 8); return `Roads, schools and favors flow to ${t.name}.`; },
+    run(game, c, t) {
+      const aid = (c.gdpNom || c.gdp) * 0.004;
+      if (typeof adjustTreasury === 'function') adjustTreasury(game, t, aid);
+      else t.treasury += aid;
+      t.libertyMod = (t.libertyMod || 0) - 15; addRel(game, c.id, t.id, 8); return `Roads, schools and favors flow to ${t.name}.`;
+    },
   },
   {
     id: 'integrate', name: 'Integrate', money: 0.003, wait: (game, c) => mandateWait(game, c, 24), targetKey: t => t && t.id,

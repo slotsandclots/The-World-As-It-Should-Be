@@ -128,14 +128,14 @@ function themeWeights(game, c, ch) {
     social: ((E.unemployment || 0) * 8 + Math.max(0, (c.gini || 0.45) - 0.45) * 5 + Math.max(0, 35 - ((E.strataSol && E.strataSol.lower) || 35)) / 15) * left,
     freedom: Math.max(0, 55 - c.freedom) / 35 * liberal,
     faith: Math.max(0, c.ideo.auth) * 0.6 * (ch.ideo.auth > 0.2 ? 1.3 : 0.4) + (c.flags.clericalSchools ? 0.3 : 0),
-    modern: 0.35 + Math.max(0, c.growthAvg * 1200) * 0.08 + (c.urbanShare || 0) * 0.8,
+    modern: 0.35 + Math.max(0, typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg || 0) * 100 : (c.growthAvg || 0) * 1200) * 0.08 + (c.urbanShare || 0) * 0.8,
   };
 }
 
 // The school a thinker belongs to: the current closest to their politics, pulled by the times.
 function schoolOf(game, c, ch) {
   const E = c.econ || {};
-  const crisis = Math.max(0, -c.growthAvg * 1200) / 3 + (E.unemployment || 0) * 4 + (c.revanchism || 0);
+  const crisis = Math.max(0, -(typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg || 0) * 100 : (c.growthAvg || 0) * 1200)) / 3 + (E.unemployment || 0) * 4 + (c.revanchism || 0);
   return game.rng.weighted(CURRENT_KEYS, k => {
     const P = CURRENTS[k].pos;
     let w = Math.exp(-((P[0] - ch.ideo.econ) ** 2 + (P[1] - ch.ideo.auth) ** 2) / 0.35) + 0.03;

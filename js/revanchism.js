@@ -61,7 +61,7 @@ function lostShare(game, c) {
 
 function reparationsBurden(game, c) {
   let r = 0;
-  for (const x of game.reparations || []) if (x.from === c.id) r += x.amount * 12;
+  for (const x of game.reparations || []) if (x.from === c.id) r += typeof yearlyOf === 'function' ? yearlyOf(x.amount) : x.amount * 12;
   return r / Math.max(1e-6, c.gdp);
 }
 
@@ -75,6 +75,7 @@ function tickRevanchism(game, c) {
   const E = c.econ || {};
   const victors = w.by.map(id => game.countries[id]).filter(o => o && o.alive);
   const dem = demagogueOf(c);
+  const growthA = typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg || 0) * 100 : (c.growthAvg || 0) * 1200;
   const base = [
     ['Our lost provinces', Math.min(0.3, lost)],
     ['Humiliating peace terms', w.humiliation * 0.3],
@@ -85,9 +86,9 @@ function tickRevanchism(game, c) {
   const core = sumParts(base);
   const parts = base.concat([
     ['Writers and agitators', Math.min(core, w.voices * 0.15 + (dem ? (dem.renown || 0) / 100 * 0.08 : 0))],
-    ['Hard times feed the grievance', core * clamp(Math.max(0, -c.growthAvg * 1200) * 0.05 + (E.unemployment || 0) * 2, 0, 0.4)],
+    ['Hard times feed the grievance', core * clamp(Math.max(0, -growthA) * 0.05 + (E.unemployment || 0) * 2, 0, 0.4)],
     ['The myth of the stab in the back', core * w.myth * 0.4],
-    ['Prosperity', -clamp(c.growthAvg * 1200 - 1.5, 0, 3) * 0.02 * Math.min(1, core * 3)],
+    ['Prosperity', -clamp(growthA - 1.5, 0, 3) * 0.02 * Math.min(1, core * 3)],
     ['Reconciliation with the victors', -Math.min(0.12, victors.reduce((s, o) => s + Math.max(0, relation(game, c.id, o.id) - 20) / 600, 0)) * Math.min(1, core * 3)],
   ]);
   const target = clamp(sumParts(parts), 0, 1);

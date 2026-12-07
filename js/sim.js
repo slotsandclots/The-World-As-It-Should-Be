@@ -1120,6 +1120,7 @@ function tickReparations(game) {
     const due = perStep(r.amount);
     // Paid with next month's budget, so each side's lenders see it (fiscal.js, payments.js).
     if (typeof chargeTreasuryAbroad === 'function' && A.econ && B.econ) { A.econ.treasuryAbroad = (A.econ.treasuryAbroad || 0) + due; B.econ.treasuryAbroad = (B.econ.treasuryAbroad || 0) - due; }
+    else if (typeof adjustTreasury === 'function') { adjustTreasury(game, A, -due); adjustTreasury(game, B, due); }
     else { A.treasury -= due; B.treasury += due; }
     // Reparations are paid abroad, in foreign currency the loser has to earn (payments.js).
     if (A.econ && B.econ && A.econ.reserves != null && B.econ.reserves != null) { A.econ.reserves -= due / (A.econ.pl || 1); B.econ.reserves += due / (A.econ.pl || 1); }
@@ -1815,7 +1816,8 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
         if (typeof onDismissed === 'function') onDismissed(game, c, ch);
         if (ch.faction && c.factions[ch.faction] != null) c.factions[ch.faction] = clamp(c.factions[ch.faction] - 4, 0, 100);
       }
-      c.treasury += back;
+      if (typeof adjustTreasury === 'function') adjustTreasury(game, c, back);
+      else c.treasury += back;
       while ((c.generals || []).length < 3) c.generals.push(makeGeneral(game, c));
       adjust(c, { corruption: -Math.min(16, 3 + 4 * caught.length), business: -3, approval: caught.length ? 3 : 0 });
       if (!caught.length) return 'Investigators descend on the ministries and find little to show for it.';

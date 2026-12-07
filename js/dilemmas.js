@@ -116,9 +116,12 @@ function rescueBanks(game, c, key, free) {
     msg = `No public money for the banks. Their owners lose their stake, and lending stays frozen for ${Math.ceil(E.bankCrisis)} more months.`;
   } else {
     const need = Math.max(0, E.credit * CREDIT.CAP_TARGET - E.bankCap), cost = need / 1e6 * (E.pl || 1);
-    c.treasury -= cost;
     E.bankCap += need;
-    if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
+    if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -cost);
+    else {
+      c.treasury -= cost;
+      if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
+    }
     if (key === 'bailout') {
       E.bankCrisis = Math.ceil(E.bankCrisis / RESCUE.BAIL_FASTER);
       adjust(c, RESCUE.BAIL_FX);

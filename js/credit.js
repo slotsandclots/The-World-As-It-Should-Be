@@ -140,9 +140,12 @@ function bankingCrisis(game, c, law) {
   } else {
     // Insured deposits: the state recapitalizes the banks.
     const cost = need / 1e6 * (E.pl || 1);
-    c.treasury -= cost;
     E.bankCap += need;
-    if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
+    if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -cost);
+    else {
+      c.treasury -= cost;
+      if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
+    }
     logNews(game, `Banking crisis in ${c.name}: the state spends ${fmtMoney(cost)} rescuing the banks.`, 'crisis', [c.id]);
     if (isPlayer(game, c)) notify(game, 'Banking Crisis', `Bad loans have wiped out the banks' capital. Deposits are insured, so the treasury has paid to keep them open, but lending will stay frozen for a while. You must choose: bail out the banks, nationalize them, or let them fail.`);
   }

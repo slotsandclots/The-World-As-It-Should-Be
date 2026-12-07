@@ -241,6 +241,15 @@ function reconcileDebtHolders(game, c) {
   return { kind: 'borrowed', short: 0 };
 }
 
+// Mutate a nation's treasury outside the budget step and sync debt holders immediately
+// so debtTotal(c.debt) stays equal to Math.max(0, -c.treasury).
+function adjustTreasury(game, c, delta, opts) {
+  if (!c || !Number.isFinite(delta) || !delta) return 0;
+  c.treasury = (c.treasury || 0) + delta;
+  if (game && c.alive && !(opts && opts.skipDebtSync)) reconcileDebtHolders(game, c);
+  return delta;
+}
+
 function financeBudget(game, c) {
   const D = ensureDebt(c);
   const E = econOf(c);
