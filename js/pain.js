@@ -31,6 +31,7 @@ const PAIN = {
   FX_TYPICAL_EX: 0.004,   // and its exports: the scale for exporters
   FX_SHARE_MAX: 3,        // a nation that lives by trade feels a swing at most three times as much
   BUST_K: 400,         // per unit of the monthly default rate on loans
+  BOND_K: 160,         // a default on war bonds: per unit of the people's loss as a share of output (fading, fiscal.js)
   CAP: 8,              // no single cause moves a group's target more than this
   NEWS_AT: 5,          // the news reports a group's pain past this many points
   NEWS_GAP_MONTHS: 36,
@@ -82,6 +83,9 @@ function economicPain(c) {
   }
   // A credit bust: firms defaulting on their loans (credit.js).
   if (owners && (E.defaults || 0) > 0.001) add('business', 'bust', `Firms default on their loans (${(E.defaults * 1200).toFixed(1)}% of loans a year)`, -E.defaults * PAIN.BUST_K);
+  // A default on the people's war bonds (fiscal.js): each group whose classes bought them, by its share of the loss.
+  const BL = c.debt && c.debt.bondLoss;
+  if (BL && BL.share > 0) for (const f in BL.by) add(f, 'warBonds', `The state defaulted on the war bonds our people bought (${(BL.share * 100).toFixed(1)}% of output, fading)`, -BL.share * BL.by[f] * PAIN.BOND_K);
   return { parts, total };
 }
 

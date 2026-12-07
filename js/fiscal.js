@@ -250,6 +250,7 @@ function financeBudget(game, c) {
   // No private owners left: their bonds were nationalized with the banks.
   if (!ownersAllowed(c) && D.savers > 0) { D.banks += D.savers; D.savers = 0; }
   if (D.defaulted > 0) D.defaulted += TIME.STEP_MONTHS;
+  if (D.bondLoss) { D.bondLoss.share *= decay(BOND_LOSS_FADE); if (D.bondLoss.share < 1e-4) D.bondLoss = null; }
   if (D.defaulted > 240) D.defaulted = 0;
   const tr = debtTrust(game, c);
   D.trust = tr.value;
@@ -302,7 +303,14 @@ function defaultOnDebt(game, c, haircut) {
   const lossSavers = D.savers * h, lossBanks = D.banks * h, lossPeople = (D.people || 0) * h;
   D.savers -= lossSavers; D.banks -= lossBanks;
   // War bonds are written down with the rest: the classes that bought them lose that share of their claim.
-  if (lossPeople > 0) { D.people -= lossPeople; for (const t in D.peopleBy || {}) D.peopleBy[t] *= 1 - h; }
+  if (lossPeople > 0) {
+    // Who lost it, as shares of the loss by interest group (BOND_LOSS_IG); the grievance (pain.js) fades over the years.
+    const by = {}, tot = Object.values(D.peopleBy || {}).reduce((s, v) => s + v, 0) || 1;
+    for (const t in D.peopleBy || {}) { const f = BOND_LOSS_IG[t]; if (f) by[f] = (by[f] || 0) + D.peopleBy[t] / tot; }
+    const prev = D.bondLoss && D.bondLoss.share > 0 ? D.bondLoss.share : 0;
+    D.bondLoss = { share: prev + lossPeople / Math.max(1e-6, c.gdpNom || c.gdp), by };
+    D.people -= lossPeople; for (const t in D.peopleBy || {}) D.peopleBy[t] *= 1 - h;
+  }
   // Bondholders are the owning classes: their wealth falls with the write-down.
   let left = toEcon(c, lossSavers), ownersN = 0;
   for (const p of c._provs || []) ownersN += (p.pops.capitalists || 0) + (p.pops.landowners || 0);
@@ -352,7 +360,9 @@ function aiDebt(game, c) {
   const lean = typeof econLean === 'function' ? econLean(c) : 0;
   // Populists default sooner; orthodox governments squeeze harder first.
   const burden = c.budget && c.budget.revenue > 0 ? c.budget.interest / c.budget.revenue : 0;
-  if (D.crisis > 3 && (debt > 0.5 || burden > 0.25) && game.rng.chance(perStepChance(0.08 + Math.max(0, -lean) * 0.08 + Math.max(0, burden - 0.25) * 0.5))) defaultOnDebt(game, c);
+  // A government is slower to default on its own people: the more of the debt they hold in war bonds.
+  const people = (D.people || 0) / Math.max(1e-9, debtTotal(D) - D.arrears);
+  if (D.crisis > 3 && (debt > 0.5 || burden > 0.25) && game.rng.chance(perStepChance((0.08 + Math.max(0, -lean) * 0.08 + Math.max(0, burden - 0.25) * 0.5) * (1 - 0.6 * clamp(people, 0, 1))))) defaultOnDebt(game, c);
 }
 
 // For the interface: who holds the debt.
@@ -363,6 +373,11 @@ function debtHolders(game, c) {
   if (D.arrears > 0) rows.push(['Unpaid wages and suppliers', D.arrears]);
   return rows.filter(r => r[1] > 1e-9).sort((a, b) => b[1] - a[1]);
 }
+
+// Which interest group speaks for each class that bought war bonds.
+const BOND_LOSS_IG = { workers: 'workers', laborers: 'workers', peasants: 'workers', clerks: 'intelligentsia', officials: 'intelligentsia', soldiers: 'military', clergy: 'clergy', capitalists: 'business', landowners: 'business' };
+// A default on war bonds is remembered: the grievance halves about every two years.
+const BOND_LOSS_FADE = 0.972;
 
 // The first month of a war in which the people lend, the news says so (once per war).
 function warBondNews(game, c) {
