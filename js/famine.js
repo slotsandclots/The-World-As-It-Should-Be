@@ -9,6 +9,8 @@
 // being fought over, and they go home once the famine ends).
 //
 // Relief is a real choice, made by the player and by AI governments by their politics:
+// It begins with the famine and runs on for two years after it while the poor still go hungry, so the famine does
+// not return the month relief stops:
 //  - buy grain: the treasury pays for part of the poor's basic food;
 //  - requisition: the owners of the province (landowners and capitalists) are made to feed them, out of
 //    their savings, and business remembers it;
@@ -25,6 +27,7 @@ const FAMINE = {
   DEATH: 0.05,      // yearly share of the starving poor who die at the start of a famine (up to twice as many as it deepens)
   FLEE: 0.12,       // yearly share of a famine province's people who flee
   RELIEF: 0.3,      // share of a basic food basket that relief puts on the poor's table
+  AFTER: 24,        // months relief runs on after a famine ends, while the poor still go hungry
   POOR: ['peasants', 'laborers'],
 };
 
@@ -74,9 +77,11 @@ function tickFamine(game) {
     if (p.owner < 0 || !p.pops) { p.hunger = undefined; p.famine = undefined; continue; }
     const c = game.countries[p.owner];
     let f = poorFood(p);
-    const relief = p.famine ? famineRelief(game, c) : null;
+    // Relief runs through a famine and on for two years after it while the poor still go hungry, so it does not end only to return.
+    const after = p.famineEnd != null && game.month - p.famineEnd < F.AFTER && (p.hunger || 0) > 0.05;
+    const relief = p.famine || after ? famineRelief(game, c) : null;
     const poorN = F.POOR.reduce((s, t) => s + (p.pops[t] || 0), 0);
-    if (p.famine && relief !== 'none' && poorN > 0) {
+    if (relief && relief !== 'none' && poorN > 0) {
       // Relief: a share of a basic basket for every poor mouth, paid by the treasury or by the owners.
       const bill = poorN * ((c.econ && c.econ.cost && c.econ.cost.basic) || 0.12) * F.RELIEF;
       if (relief === 'buy') { const amt = perStep(bill) / 1e6; c.treasury -= amt; famineYear(c).relief += amt; f += F.RELIEF; }
@@ -103,7 +108,7 @@ function tickFamine(game) {
       famineNews(game, c, p, true);
     } else if (p.famine && h < F.END) {
       famineEnded(game, c, p);
-      p.famine = undefined;
+      p.famine = undefined; p.famineEnd = game.month;
     }
     if (!p.famine) continue;
     // The starving die: the poorest classes first, more as hunger deepens.
