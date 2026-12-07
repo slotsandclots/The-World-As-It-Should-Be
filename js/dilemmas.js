@@ -252,7 +252,7 @@ function debtOptions(game, c) {
   return [
     { key: 'austerity', name: `Cut spending by ${Math.round(DEBT_CUT * 100)}%`, cutShare, cut: cutShare * gdp, groups: aust.groups, support: aust.support, unpaid: D.arrears, payFrac: D.payFrac },
     { key: 'print', name: 'Print money to pay the bills', available: canPrint, shortfall: D.last ? D.last.shortfall || 0 : 0, monetize: !!c.policy.monetize },
-    { key: 'default', name: `Default: holders lose ${Math.round(h * 100)}%`, written: owed * h, savers: D.savers * h, banks: lossBanks, bankRun, foreign, pc: DEFAULT_PC, debtShare: owed / gdp },
+    { key: 'default', name: `Default: holders lose ${Math.round(h * 100)}%`, written: owed * h, savers: D.savers * h, people: (D.people || 0) * h, banks: lossBanks, bankRun, foreign, pc: DEFAULT_PC, debtShare: owed / gdp },
   ];
 }
 

@@ -129,9 +129,9 @@ Object.assign(UI, {
     const owed = Math.max(0, -c.treasury), gN = c.gdpNom || c.gdp, YN = monthlyOf(gN);
     const rows = debtHolders(g, c);
     const L = D.last || {};
-    const COL = { 'Domestic savers': '#d9b45a', Banks: '#8fb0dc', 'Unpaid wages and suppliers': '#e2705f' };
+    const COL = { 'Domestic savers': '#d9b45a', Banks: '#8fb0dc', 'War bonds (the people)': '#9fc27a', 'Unpaid wages and suppliers': '#e2705f' };
     let h = `<div class="card"><h3>${icon('coin', 16)} State debt</h3>
-      <p class="small muted" style="margin-top:0">The state pays from cash. A deficit has to be lent by someone: domestic savers (money that would otherwise build factories), banks (which create deposits, so it adds to inflation), or foreign lenders, unless the law lets us print money. Interest goes to whoever holds the debt. If lenders won't cover the deficit, bills go unpaid and spending is cut to what we can fund.</p>`;
+      <p class="small muted" style="margin-top:0">The state pays from cash. A deficit has to be lent by someone: domestic savers (money that would otherwise build factories), banks (which create deposits, so it adds to inflation), or foreign lenders (and, at war, the people themselves, through war bonds out of their savings), unless the law lets us print money. Interest goes to whoever holds the debt. If lenders won't cover the deficit, bills go unpaid and spending is cut to what we can fund.</p>`;
     if (D.answer && D.answer.then) h += this.sinceChoiceHtml(c, g, D.answer, { austerity: 'We cut spending', print: 'We printed money', default: 'We defaulted' }[D.answer.key] || 'We chose');
     if (D.crisis > 0) h += `<div class="alert bad"><b>Sovereign debt crisis:</b> lenders won't cover our deficit. We are paying ${pct(D.payFrac)} of planned spending and owe ${fmtMoney(D.arrears)} in unpaid bills. Cut spending, raise taxes, print money if the law allows it, or default.${D.answer && D.answer.month >= g.month - D.crisis ? ` In ${gameDate(g, D.answer.month)} we chose: <b>${esc({ austerity: 'spending cuts', print: 'printing money', default: 'default' }[D.answer.key])}</b>.` : ''} <button data-act="debtcrisis" style="margin-left:6px">See who gains, who loses</button> <button class="danger" data-act="default" style="margin-left:6px">Default on the debt</button></div>`;
     h += `<div class="grid2">
@@ -145,7 +145,7 @@ Object.assign(UI, {
       for (const r of rows) h += `<div title="${esc(r[0])}: ${fmtMoney(r[1])}" style="width:${(r[1] / owed * 100).toFixed(2)}%;background:${COL[r[0]] || (r[2] != null && g.countries[r[2]] ? g.countries[r[2]].color : '#9a8f7a')}"></div>`;
       h += `</div><div class="grid2">${rows.slice(0, 6).map(r => `<div class="kv"><span>${esc(r[0])}</span><span>${pct(r[1] / owed)}</span></div>`).join('')}</div>`;
     }
-    const src = [['Savers lent', L.savers], ['Banks lent', L.banks], ['Foreign lenders lent', L.foreign], ['Printed', (L.printed || 0) / ((c.econ && c.econ.moneyStep) || 1)], ['Left unpaid', L.shortfall], ['Repaid to lenders', -(L.repaid || 0)]].filter(x => Math.abs(x[1] || 0) > 1e-7);
+    const src = [['Savers lent', L.savers], ['Banks lent', L.banks], ['The people lent (war bonds)', L.people], ['Foreign lenders lent', L.foreign], ['Printed', (L.printed || 0) / ((c.econ && c.econ.moneyStep) || 1)], ['Left unpaid', L.shortfall], ['Repaid to lenders', -(L.repaid || 0)]].filter(x => Math.abs(x[1] || 0) > 1e-7);
     if (src.length) h += `<h4 style="margin:10px 0 4px">Last month's funding</h4><div class="grid2">${src.map(x => `<div class="kv"><span>${x[0]}</span><span class="${x[0] === 'Left unpaid' ? 'bad' : ''}">${fmtMoney(Math.abs(x[1]))} (${pct(Math.abs(x[1]) / YN, 1)} of a month's GDP)</span></div>`).join('')}</div>`;
     return h + `</div>`;
   },
