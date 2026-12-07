@@ -22,11 +22,11 @@ const FAMINE = {
   FB: 0.35,         // in a province struck by disaster, below this share of their basic food the poor go hungry
   SQUEEZE: 0.3,     // imports cut by more than this share (no foreign currency, a blockade) count as a disaster
   BUILD: 1,         // hunger added in a month with no food at all (in proportion to the shortfall)
-  EASE: 0.3,        // share of hunger that eases each month once they eat
+  EASE: 0.15,       // share of hunger that eases each month once they eat (a famine outlasts its cause)
   AT: 1,            // hunger at which a famine begins
   END: 0.5,         // ... and below which it ends
-  DEATH: 0.05,      // yearly share of the starving poor who die at the start of a famine (up to twice as many as it deepens)
-  FLEE: 0.12,       // yearly share of a famine province's people who flee
+  DEATH: 0.08,      // yearly share of the starving poor who die at the start of a famine (up to twice as many as it deepens)
+  FLEE: 0.25,       // yearly share of a famine province's people who flee
   RELIEF: 0.3,      // share of a basic food basket that relief puts on the poor's table
   AFTER: 24,        // months relief runs on after a famine ends, while the poor still go hungry
   MEMORY: 0.994,    // monthly fading of a famine's memory (half gone in about ten years)
