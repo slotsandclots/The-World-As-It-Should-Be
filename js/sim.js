@@ -1269,8 +1269,9 @@ function aiPolicy(game, c) {
   else if (stance === 'austerity') { toward('welfare', d.welfare * 0.9, 0.25); toward('infrastructure', d.infrastructure * 0.85, 0.25); }
   else if (stance === 'cooling') toward('infrastructure', d.infrastructure * 0.9, 0.2);
   // The budget is put right past 30% of GDP in debt, or sooner when the interest bill already eats a tenth of
-  // revenue (high rates, low revenue): lenders charging that much are close to refusing credit.
-  else if (debt > 0.3 || burden >= AI_HEED_BURDEN) { p.tax += 0.01; p.welfare -= 0.3; p.infrastructure -= 0.1; }
+  // revenue (high rates, low revenue) and the budget is still in deficit: lenders charging that much are close
+  // to refusing credit. A balanced budget is left alone: more taxes would not lower the rate.
+  else if (debt > 0.3 || (burden >= AI_HEED_BURDEN && deficit > 0)) { p.tax += 0.01; p.welfare -= 0.3; p.infrastructure -= 0.1; }
   else if (c.treasury > (c.gdpNom || c.gdp) * 0.15) { p.tax -= 0.01; p.welfare += 0.2; p.education += 0.1; p.infrastructure += 0.1; }
   // Arms races: threatened nations arm up.
   const threat = threatLevel(game, c);
