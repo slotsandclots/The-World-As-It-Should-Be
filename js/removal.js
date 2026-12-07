@@ -131,6 +131,8 @@ function forcedRemoval(game, c, kind, pid, cu) {
   if (c.removalAt != null && game.month - c.removalAt < REMOVAL.COOLDOWN) return { ok: false, msg: `The last such act was only ${game.month - c.removalAt} months ago; the state cannot carry out another before ${REMOVAL.COOLDOWN} months have passed.` };
   if (cu === c.culture || !((p.cult && p.cult[cu]) >= REMOVAL.MIN_SHARE)) return { ok: false, msg: 'No such people there.' };
   const R = REMOVAL[kind], pre = removalPreview(game, c, kind, p, cu), kin = pre.kin, people = cultureName(game, cu);
+  if (kind === 'deport' && !deportDestination(game, c, p, cu)) return { ok: false, msg: 'We have no other province to send them to.' };
+  if (kind === 'expel' && !expelDestination(game, c, p, kin)) return { ok: false, msg: 'There is no border within reach to drive them across.' };
   const n = pre.n;
   const taken = takePeople(p, cu, n);
   const moved = Object.values(taken).reduce((s, x) => s + x, 0);
@@ -205,6 +207,7 @@ function tickRemoval(game) {
     const t = targets[0], kin = kinState(game, t.cu), war = kin && atWarWith(game, c.id, kin.id);
     // The harshest step only in a war against the kin state under a ruler at the authoritarian extreme.
     const kind = kinds.includes('massacre') && war && c.ideo.auth > 0.7 ? 'massacre' : kinds.includes('expel') && (war || c.ideo.auth > 0.5) ? 'expel' : kinds.includes('deport') ? 'deport' : kinds[kinds.length - 1];
-    forcedRemoval(game, c, kind, t.p.id, t.cu);
+    const r = forcedRemoval(game, c, kind, t.p.id, t.cu);
+    if (!r.ok && kind !== 'deport' && kinds.includes('deport')) forcedRemoval(game, c, 'deport', t.p.id, t.cu);
   }
 }
