@@ -1597,6 +1597,31 @@ test('the Trade tab breaks trade openness into its causes and names a world war\
   assert(r.same, 'reading the parts must not change the game');
 });
 
+test('a world war\'s toll on shipping grows with the share of the world at war and with its length, and the player hears it deepen', () => {
+  const r = run(`(() => {
+    // The toll itself: more of the world at war, and more years, hit shipping harder.
+    const young = shippingToll(0.5, 0), old = shippingToll(0.5, 48), small = shippingToll(0.25, 18), big = shippingToll(0.8, 18), typical = shippingToll(0.5, 18);
+    const g = createGame('ww-ship', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], others = g.countries.filter(o => o.alive && o.id !== c.id);
+    const war = { id: 998, a: others.slice(0, 3).map(o => o.id), b: others.slice(3, 6).map(o => o.id), world: 1, name: 'Great War', front: [], start: g.month, dead: {} };
+    g.wars.push(war); g.worldWars = g.worldWars || []; g.worldWars.push({ n: 1, name: 'Great War', start: g.month, became: g.month, a: war.a.slice(), b: war.b.slice() });
+    tickWorldWars(g);
+    const d0 = worldWarTradeDrag(g, c), noted0 = g.log.filter(l => /Losses at sea mount/.test(l.text)).length;
+    // Three years on, the losses at sea have mounted, and the player has been told.
+    g.worldWars[g.worldWars.length - 1].became -= 36;
+    tickWorldWars(g);
+    const d1 = worldWarTradeDrag(g, c), news = g.log.filter(l => /Losses at sea mount/.test(l.text));
+    g.wars = g.wars.filter(w => w !== war);
+    return { young, old, small, big, typical, d0, d1, noted0, news: news.length, text: news.length ? news[news.length - 1].text : '', ids: news.length ? news[news.length - 1].ids : [] , bad: __sane(g) };
+  })()`);
+  assert(r.old > r.young && r.big > r.small, 'the toll grows with time and with the share of the world at war: ' + [r.young, r.old, r.small, r.big]);
+  assert(Math.abs(r.typical - 1) < 0.05, 'a war of half the world in its second year is the old fixed drag: ' + r.typical);
+  assert(r.d1 > r.d0 && r.d0 > 0, 'a neutral nation\'s trade openness falls further as the war drags on: ' + [r.d0, r.d1]);
+  assert(r.noted0 === 0 && r.news === 1 && /points lower/.test(r.text) && r.ids.length === 1, 'the player hears once when the losses deepen: ' + r.text);
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('a banking crisis is a political choice: bail out, nationalize or let the banks fail, once per crisis', () => {
   const r = run(`(() => {
     const g = createGame('rescue', { size: 'small', countries: 8 }); setPlayer(g, 0);

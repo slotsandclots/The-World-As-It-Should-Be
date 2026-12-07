@@ -98,7 +98,7 @@ function gatherAlerts(game, c) {
   }
   if (c.warExhaustion > 50) add('war', 'bad', `War exhaustion ${Math.round(c.warExhaustion)}`);
   // World wars, the memory of defeat and treaty limits (worldwar.js, revanchism.js).
-  if (typeof worldWarRaging === 'function' && worldWarRaging(game) && !worldWarOf(game, c.id)) for (const w of game.wars.filter(x => x.world)) add('war', 'warn', `The ${w.name} rages: ${w.a.length + w.b.length} nations at war, and shipping is disrupted`);
+  if (typeof worldWarRaging === 'function' && worldWarRaging(game) && !worldWarOf(game, c.id)) for (const w of game.wars.filter(x => x.world)) add('war', 'warn', `The ${w.name} rages: ${w.a.length + w.b.length} nations at war, and shipping is disrupted (our trade openness −${Math.round(worldWarTradeDrag(game, c) * 100)} points)`);
   if ((c.revanchism || 0) > 0.35) add('politics', c.revanchism > 0.55 ? 'bad' : 'warn', `Revanchism ${Math.round(c.revanchism * 100)}: nationalists feed on the defeat`);
   const dem = typeof demagogueOf === 'function' ? demagogueOf(c) : null;
   if (dem && dem !== c.leader) add('politics', 'bad', `Demagogue ${dem.name} leads the nationalists (${Math.round(c.movements.nationalist.support)}% support)`);
