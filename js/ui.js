@@ -861,7 +861,7 @@ const UI = {
     const lg = $('#map-legend');
     if (!lg) return;
     if (this.mapMode === 'religion' && App.game && App.game.faiths) {
-      lg.innerHTML = App.game.faiths.map(f => `<div class="row"><span class="swatch" style="background:rgb(${f.color.join(',')})"></span>${esc(f.name)}</div>`).join('') + '<div class="muted small">Paler where faiths are mixed.</div>';
+      lg.innerHTML = App.game.faiths.map(f => `<div class="row"><span class="swatch" style="background:rgb(${f.color.join(',')})"></span>${esc(f.name.replace(/^the /, 'The '))}</div>`).join('') + '<div class="muted small">Paler where faiths are mixed.</div>';
     } else if (this.mapMode === 'government') {
       lg.innerHTML = GOV_ORDER.map(k => `<div class="row"><span class="swatch" style="background:${GOVS[k].color}"></span>${GOVS[k].name}</div>`).join('');
     } else if (this.mapMode === 'blocs') {

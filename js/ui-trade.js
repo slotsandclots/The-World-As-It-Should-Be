@@ -21,10 +21,10 @@ Object.assign(UI, {
   },
 
   viewTrade(c, g) {
-    const E = c.econ, T = tradeOf(g, c.id), fmtV = v => fmtMoney(v), O = opennessParts(g, c);
-    let h = `<div class="card small"><h3>${icon('trade', 16)} Trade overview</h3><p style="margin-top:0">Everything we buy and sell abroad, in one place. Flows are 12-month averages at world prices; bloc trade clears first, then the world market.</p>
-      <div class="grid2"><div class="kv"><span>Exports</span><span>${fmtV(T.out)}/mo</span></div><div class="kv"><span>Imports</span><span>${fmtV(T.in)}/mo</span></div>
-      <div class="kv"><span>Trade balance</span><span class="${E.tradeBalance < 0 ? 'bad' : 'good'}">${fmtMoney(E.tradeBalance)}/mo</span></div>
+    const E = c.econ, T = tradeOf(g, c.id), fmtV = v => fmtMoney(v), O = opennessParts(g, c), avgBal = T.out - T.in;
+    let h = `<div class="card small"><h3>${icon('trade', 16)} Trade overview</h3><p style="margin-top:0">Everything we buy and sell abroad, in one place. Partner flows are 12-month averages at world prices; bloc trade clears first, then the world market.</p>
+      <div class="grid2"><div class="kv" title="12-month average bilateral exports"><span>Exports (12m)</span><span>${fmtV(T.out)}/mo</span></div><div class="kv" title="12-month average bilateral imports"><span>Imports (12m)</span><span>${fmtV(T.in)}/mo</span></div>
+      <div class="kv" title="Latest month's net trade balance (12m avg net: ${fmtMoney(avgBal)}/mo)"><span>Latest balance</span><span class="${E.tradeBalance < 0 ? 'bad' : 'good'}">${fmtMoney(E.tradeBalance)}/mo</span></div>
       <div class="kv"><span title="${esc('Share of a shortfall that can be bought abroad. ' + O.parts.map(([l, v]) => `${l}: ${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}`).join(', ') + (O.sum !== O.tau ? ` (held at ${pct(O.tau)})` : ''))}">Openness</span><span>${pct(E.tau)}</span></div>
       <div class="kv"><span>Tariff income</span><span>${fmtMoney(E.tariffRev)}/mo</span></div>
       <div class="kv"><span>Agreements</span><span>${c.trade.length}</span></div></div>

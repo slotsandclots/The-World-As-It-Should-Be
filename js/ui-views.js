@@ -12,7 +12,7 @@ Object.assign(UI, {
     let h = `<div class="card"><h3>${icon('pops', 16)} Peoples and faiths</h3>
       <p class="small muted" style="margin-top:0">${esc(LAW_CATS.citizenship.opts[L.citizenship].name)} · ${esc(LAW_CATS.church.opts[L.church].name)} · ${esc(LAW_CATS.migration.opts[L.migration].name)}. Minorities assimilate slowly; exclusion keeps them out of state jobs and the vote, and breeds grievance that feeds unrest and separatism.</p>
       <div class="grid2"><div><h4 style="margin-top:0">Cultures</h4>${cu.slice(0, 5).map(([k, v]) => row(cultureName(g, k), v, k === c.culture)).join('')}</div>
-      <div><h4 style="margin-top:0">Faiths</h4>${fa.slice(0, 5).map(([k, v]) => row(faithName(g, k), v, k === c.faith)).join('')}</div></div>
+      <div><h4 style="margin-top:0">Faiths</h4>${fa.slice(0, 5).map(([k, v]) => row(faithName(g, k).replace(/^the /, 'The '), v, k === c.faith)).join('')}</div></div>
       <div class="grid2" style="margin-top:6px">
         <div class="kv"><span>Minorities</span><span>${pct(c._minority || 0)}</span></div>
         <div class="kv"><span>Grievance</span><span class="${(c._grievance || 0) > 0.08 ? 'bad' : ''}">${Math.round((c._grievance || 0) * 100)}</span></div>
@@ -44,8 +44,8 @@ Object.assign(UI, {
         <div class="kv" title="Pensions are paid first from the welfare budget; the rest is relief for the poor. As the society ages, the same welfare spending buys less relief."><span>Pensions</span><span>${pct((c.econ.pensionShare || 0.18))} of welfare</span></div>
         <div class="kv" title="Education spending above the basics builds universities. Graduates speed research, staff the state and give the intelligentsia clout."><span>University-educated</span><span>${pct(c.uni || 0, 1)}</span></div>
         <div class="kv" title="0 = everyone earns the same, 1 = one person has everything. High inequality strengthens the labor movement."><span>Inequality (Gini)</span><span class="${(c.gini || 0) > 0.5 ? 'bad' : ''}">${(c.gini || 0).toFixed(2)}</span></div>
-        <div class="kv"><span>Births</span><span>${yr(births)} per 1,000 a year</span></div>
-        <div class="kv"><span>Deaths</span><span>${yr(deaths)} per 1,000 a year</span></div>
+        <div class="kv" title="Births per 1,000 people a year"><span>Births</span><span>${yr(births)} / 1k/yr</span></div>
+        <div class="kv" title="Deaths per 1,000 people a year"><span>Deaths</span><span>${yr(deaths)} / 1k/yr</span></div>
         ${(c.warDeadYear || 0) > 0 ? `<div class="kv" title="Soldiers killed in battle last year. They leave the people for good: the army must recruit their replacements from the peasants."><span>Fallen in war last year</span><span class="bad">${fmtPop(c.warDeadYear)}</span></div>` : ''}
       </div>
       <h4>Largest cities</h4>${cities.map(x => `<div class="kv"><span>${esc(x.name)}${x.id === c.capital ? ' ★' : ''}</span><span>${fmtPop(x.size)}${(() => { const p = g.world.provinces[x.id]; return p && p.occupancy > 1.02 ? ` <span class="bad small">· ${pct(p.slum)} in slums</span>` : ''; })()}</span></div>`).join('')}</div>`;
@@ -1257,7 +1257,7 @@ Object.assign(UI, {
       <div class="small" style="margin-top:4px">${classes}</div>
       ${p.harvest ? `<div class="small bad" style="margin-top:4px">Bad harvest (${esc(p.harvest.cause)}): farms and peasant plots grow ${pct(p.harvest.loss)} less for ${Math.max(1, Math.round(p.harvest.months))} more month${Math.round(p.harvest.months) === 1 ? '' : 's'}, until the next harvest.</div>` : ''}
       ${p.housing ? `<div class="small" style="margin-top:4px"><span class="muted">City:</span> ${fmtPop(urbanPop(p))} · housing ${pct(Math.min(9.99, p.occupancy || 0))} full${(p.rentExcess || 0) > 0.005 ? ` · <span class="warn">rents +${pct(p.rentExcess, 1)}</span>` : ''}${(p.slum || 0) > 0.01 ? ` · <span class="bad">${pct(p.slum)} in slums</span>` : ''}</div>` : ''}
-      ${p.cult ? `<div class="small" style="margin-top:4px"><span class="muted">Peoples:</span> ${Object.entries(p.cult).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(cultureName(g, +k))} ${pct(v)}`).join(' · ')}<br><span class="muted">Faiths:</span> ${Object.entries(p.rel || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(faithName(g, +k))} ${pct(v)}`).join(' · ')}${(p.grievance || 0) > 0.05 ? ` · <span class="bad">grievance ${Math.round(p.grievance * 100)}</span>` : ''}</div>` : ''}
+      ${p.cult ? `<div class="small" style="margin-top:4px"><span class="muted">Peoples:</span> ${Object.entries(p.cult).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(cultureName(g, +k))} ${pct(v)}`).join(' · ')}<br><span class="muted">Faiths:</span> ${Object.entries(p.rel || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(faithName(g, +k).replace(/^the /, 'The '))} ${pct(v)}`).join(' · ')}${(p.grievance || 0) > 0.05 ? ` · <span class="bad">grievance ${Math.round(p.grievance * 100)}</span>` : ''}</div>` : ''}
       <div class="small muted" style="margin-top:4px">${p.buildings.length ? p.buildings.slice().sort((a, b) => b.level - a.level).map(b => `${esc(BUILDINGS[b.t].name)} ${b.level}`).join(', ') : 'No buildings'}</div>
       <div class="small muted">Resources: ${Object.entries(p.res || {}).filter(([, v]) => v > 0).map(([k, v]) => `${RES_INFO[k]} ${v}`).join(', ') || 'none'}</div>`;
     if (own) {
