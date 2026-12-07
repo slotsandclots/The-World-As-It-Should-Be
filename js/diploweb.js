@@ -330,7 +330,7 @@ function layoutDiploGraph(graph, width, height) {
       placeRing(inner.length ? inner : outer, rxBase * 0.94, maxR * 0.94, 0);
     }
   } else {
-    // World Web: sort nations by bloc cluster so members of the same bloc sit together cleanly
+    // World Web: sort nations by bloc cluster on an ellipse sized to leave outer margins for radial labels
     const sorted = graph.nodes.slice().sort((a, b) => {
       const ba = a.blocId == null ? 99999 : a.blocId;
       const bb = b.blocId == null ? 99999 : b.blocId;
@@ -338,12 +338,13 @@ function layoutDiploGraph(graph, width, height) {
       return b.strength - a.strength;
     });
     const count = sorted.length;
+    const rx = Math.min(width * 0.30, height * 0.45);
+    const ry = Math.min(height * 0.35, width * 0.25);
     sorted.forEach((node, idx) => {
       const ang = (idx / Math.max(1, count)) * Math.PI * 2 - Math.PI / 2;
-      const rad = count > 14 && idx % 2 === 1 ? maxR * 0.86 : maxR * 1.04;
       positions.set(node.id, {
-        x: Math.round((cx + Math.cos(ang) * rad) * 10) / 10,
-        y: Math.round((cy + Math.sin(ang) * rad) * 10) / 10,
+        x: Math.round((cx + Math.cos(ang) * rx) * 10) / 10,
+        y: Math.round((cy + Math.sin(ang) * ry) * 10) / 10,
         r: nodeRadius(node),
       });
     });
@@ -389,8 +390,14 @@ const DiploWeb = {
     let out = `<svg class="dw-svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="Diplomatic web">`;
     out += `<defs><marker id="${arrowId}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M1 1.5L7 4L1 6.5z" fill="#6e448a"/></marker></defs>`;
 
-    // Subtle cartographic reference circle
-    out += `<circle cx="${cx}" cy="${cy}" r="${(Math.min(width, height) * 0.37).toFixed(1)}" fill="none" stroke="var(--line-soft)" stroke-dasharray="2 4" opacity="0.55"/>`;
+    // Subtle cartographic reference guide
+    if (graph.mode === 'world') {
+      const refRx = Math.min(width * 0.30, height * 0.45);
+      const refRy = Math.min(height * 0.35, width * 0.25);
+      out += `<ellipse cx="${cx}" cy="${cy}" rx="${refRx.toFixed(1)}" ry="${refRy.toFixed(1)}" fill="none" stroke="var(--line-soft)" stroke-dasharray="2 4" opacity="0.55"/>`;
+    } else {
+      out += `<circle cx="${cx}" cy="${cy}" r="${(Math.min(width, height) * 0.37).toFixed(1)}" fill="none" stroke="var(--line-soft)" stroke-dasharray="2 4" opacity="0.55"/>`;
+    }
 
     // Render edges first
     graph.edges.forEach((edge, idx) => {
@@ -437,14 +444,33 @@ const DiploWeb = {
         .slice(0, 4)
         .map(e => e.label);
       const govName = typeof GOVS !== 'undefined' && GOVS[node.gov] ? GOVS[node.gov].name : node.gov;
-      const lblY = pos.y >= cy ? pos.y + pos.r + 11 : pos.y - pos.r - 5;
+      const dxC = pos.x - cx;
+      const dyC = pos.y - cy;
+      const distC = Math.hypot(dxC, dyC);
+      let lblX = pos.x;
+      let lblY = pos.y + pos.r + 11;
+      let anchor = 'middle';
+      if (distC > 8) {
+        const ux = dxC / distC;
+        const uy = dyC / distC;
+        if (Math.abs(ux) > 0.22) {
+          anchor = ux > 0 ? 'start' : 'end';
+          lblX = pos.x + ux * (pos.r + 4) + (ux > 0 ? 2 : -2);
+          lblY = pos.y + uy * (pos.r + 4) + 3;
+        } else {
+          lblX = pos.x + ux * 4;
+          lblY = uy >= 0 ? pos.y + pos.r + 11 : pos.y - pos.r - 5;
+        }
+        lblX = Math.max(4, Math.min(width - 4, lblX));
+        lblY = Math.max(10, Math.min(height - 4, lblY));
+      }
 
       out += `<g class="dw-node${node.isFocus ? ' focus' : ''}" data-act="select" data-id="${node.id}" data-dw-node="${node.id}" data-dw-name="${escFn(node.name)}" data-dw-gov="${escFn(govName)}" data-dw-str="${Math.round(node.strength)}" data-dw-rel="${node.rel == null ? '' : node.rel}" data-dw-ties="${escFn(ties.join(' · ') || 'No active treaties')}">`;
       if (node.isFocus) out += `<circle class="dw-halo" cx="${pos.x}" cy="${pos.y}" r="${(pos.r + 4).toFixed(1)}"/>`;
       out += `<circle class="dw-ring" cx="${pos.x}" cy="${pos.y}" r="${pos.r}"/>`;
       out += `<circle cx="${pos.x}" cy="${pos.y}" r="${Math.max(4, pos.r - 2.6).toFixed(1)}" fill="${node.color}"/>`;
       if (node.gp) out += `<text class="dw-gp" x="${pos.x}" y="${(pos.y + 3).toFixed(1)}" text-anchor="middle">★</text>`;
-      out += `<text class="dw-lbl" x="${pos.x}" y="${lblY.toFixed(1)}" text-anchor="middle">${escFn(shortName)}</text>`;
+      out += `<text class="dw-lbl" x="${lblX.toFixed(1)}" y="${lblY.toFixed(1)}" text-anchor="${anchor}">${escFn(shortName)}</text>`;
       out += `<title>${escFn(node.name)} (${escFn(govName)})</title></g>`;
     }
 
