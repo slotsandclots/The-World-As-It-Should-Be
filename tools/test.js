@@ -760,6 +760,62 @@ test('migration costs lives: more abroad, fleeing, in winter and among the poor;
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('refugees flee the fighting: home first, then abroad by the host\'s stance; the closed border kills, and they come home after the war', () => {
+  const r = run(`(() => { const g = createGame('ref1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces, c = g.countries[0];
+    const mine = P.filter(p => p.owner === 0 && p.pops);
+    const n = getNeighbors(g, 0)[0];
+    const total = () => P.reduce((s, p) => s + (p.pops ? POP_KEYS.reduce((a, k) => a + (p.pops[k] || 0), 0) : 0), 0);
+    const deadNow = () => { const Y = c._ref || {}; return (Y.road || 0) + (Y.wall || 0); };
+    declareWar(g, 0, n);
+    // One province occupied: its people flee to safety at home.
+    const occ = mine.find(p => p.neighbors.some(q => P[q].owner === n)) || mine[0];
+    occ.occ = n;
+    const con = contestedProvinces(g);
+    const pop0 = total(), d0 = deadNow();
+    tickRefugees(g);
+    const Y1 = Object.assign({}, c._ref), conserved1 = Math.abs(pop0 - total() - (deadNow() - d0)) < 1e-6 * pop0;
+    const displaced = c.refDisplaced;
+    // Every province of ours fought over: no safety at home, so they go abroad. A closed border turns them back.
+    for (const p of mine) p.occ = n;
+    const others = g.countries.filter(k => k.alive && k.id !== 0 && k.id !== n);
+    for (const k of others) k.refugeeStance = 'close';
+    c._ref = null;
+    const pop1 = total(); tickRefugees(g);
+    const Yc = Object.assign({}, c._ref), conservedC = Math.abs(pop1 - total() - (Yc.road || 0) - (Yc.wall || 0)) < 1e-6 * pop1;
+    for (const k of others) k.refugeeStance = 'admit';
+    c._ref = null; const relBefore = {}; for (const k of others) relBefore[k.id] = relation(g, 0, k.id);
+    tickRefugees(g);
+    const Ya = Object.assign({}, c._ref);
+    const hosted = others.reduce((s, k) => s + (k.refHosted || 0), 0);
+    // The kin stance lets in our culture, and only some of the rest.
+    const h = others[0], src = mine[0];
+    const kinAll = refugeeAdmitShare(g, Object.assign({}, src, { cult: { [h.culture]: 1 }, rel: {} }), h, 'kin');
+    const kinNone = refugeeAdmitShare(g, Object.assign({}, src, { cult: { [c.culture]: 1 }, rel: { [h.faith === c.faith ? -1 : c.faith]: 1 } }), h, 'kin');
+    // The refugees and the player's stance survive a save.
+    const sv = deserializeGame(serializeGame(g)); const recs = sv.world.provinces.filter(p => p.refugees).length;
+    setRefugeeStance(g, c, 'kin'); const playerSet = refugeeStance(g, c) === 'kin'; setRefugeeStance(g, c, 'auto'); const autoBack = c.refugeeStance == null;
+    // Peace: the occupation ends and the refugees start home.
+    for (const p of mine) p.occ = undefined;
+    g.wars = []; c._ref = null;
+    for (let i = 0; i < 6; i++) tickRefugees(g);
+    const back = (c._ref || {}).back || 0;
+    return { con: !!con[occ.id], fled1: Y1.fled, home1: Y1.home, abroad1: Y1.abroad, displaced, conserved1, turned: Yc.turned, wall: Yc.wall, abroadC: Yc.abroad, conservedC,
+      abroadA: Ya.abroad, hosted, kinAll, kinNone, recs, playerSet, autoBack, back, bad: __sane(g) }; })()`);
+  assert(r.con, 'an occupied province should be fought over');
+  assert(r.fled1 > 0 && r.home1 > 0 && !r.abroad1, 'with safe land at home, refugees should stay in the country: ' + JSON.stringify([r.fled1, r.home1, r.abroad1]));
+  assert(r.displaced > 0, 'the displaced at home should be counted');
+  assert(r.conserved1 && r.conservedC, 'people lost should equal the dead counted');
+  assert(r.turned > 0 && r.wall > 0 && !r.abroadC, 'a closed border should turn refugees back, with deaths: ' + JSON.stringify([r.turned, r.wall, r.abroadC]));
+  assert(r.abroadA > 0 && r.hosted > 0, 'an open border should shelter refugees abroad');
+  assert(r.kinAll === 1 && r.kinNone === 0, 'kin only should admit our culture and turn away others: ' + r.kinAll + ' ' + r.kinNone);
+  assert(r.recs > 0, 'refugees should survive save/load');
+  assert(r.playerSet && r.autoBack, 'the player should be able to set and clear the stance');
+  assert(r.back > 0, 'refugees should start home after the war');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('the war dead leave the people: soldiers first, then the young men of the countryside', () => {
   const r = run(`(() => { const g = createGame('wardead1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }

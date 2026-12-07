@@ -40,7 +40,7 @@ const MOVEMENTS = {
   nationalist: {
     name: 'Nationalist Movement', icon: '⚑', gov: 'fascist',
     desc: 'Veterans and patriots demanding a strong army and national revenge.',
-    support: c => (share(c, 'soldiers') * 3 + share(c, 'officials') * 1.5 + share(c, 'peasants') * 0.25 + share(c, 'workers') * 0.3) * 100 * clamp(c.warExhaustion / 100 + Math.max(0, c.ideo.auth) + (c.revanchism || 0) * 1.2, 0, 1.6),
+    support: c => (share(c, 'soldiers') * 3 + share(c, 'officials') * 1.5 + share(c, 'peasants') * 0.25 + share(c, 'workers') * 0.3) * 100 * clamp(c.warExhaustion / 100 + Math.max(0, c.ideo.auth) + (c.revanchism || 0) * 1.2, 0, 1.6) + Math.min(8, (c.refShare || 0) * 150), // a large refugee share stirs the native-born (refugees.js)
     demand: { text: 'Raise military spending to 5% of GDP', met: c => c.policy.military >= 5, enact: c => { c.policy.military = Math.max(c.policy.military, 5); } },
   },
   clerical: {
