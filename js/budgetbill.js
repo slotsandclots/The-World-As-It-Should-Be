@@ -128,10 +128,12 @@ function proposeBudget(game, c) {
 function enactBudget(game, c) {
   const B = c.budgetBill;
   if (!B) return;
-  if (typeof notePolicyChoice === 'function') notePolicyChoice(game, c);
+  // The player's budget is pictured for "what actually happened" (sim.js); AI governments keep no pictures.
+  const mine = isPlayer(game, c);
+  if (mine && typeof notePolicyChoice === 'function') notePolicyChoice(game, c);
   for (const k in B.to) c.policy[k] = B.to[k];
   clampPolicy(c.policy);
-  if (c.policyChoice) c.policyChoice.to = Object.assign({}, c.policy);
+  if (mine && c.policyChoice) c.policyChoice.to = Object.assign({}, c.policy);
   c.budgetBill = null;
   c.budgetDraft = null;
   c.budgetLaw = { p: Object.assign({}, budgetLawOf(game, c).p, B.to), month: game.month };
