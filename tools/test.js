@@ -601,6 +601,21 @@ test('free unions strike when workers are scarce and the contracts lag their cla
   assert(r.noUnion === 0 && !r.firesNone, 'without free unions there is no claim');
 });
 
+test('repression comes from the policing and assembly laws, not the government type', () => {
+  const r = run(`(() => { const g = createGame('rep1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+    const was = Object.assign({}, c.laws), gov = c.gov;
+    const at = (gv, laws) => { c.gov = gv; c.laws = Object.assign(presetLaws(gv), laws || {}); return repressionOf(c); };
+    const dem = at('democracy'), demSecret = at('democracy', { policing: 'secret', assembly: 'banned' }), fas = at('fascist'), fasCivil = at('fascist', { policing: 'civilian', assembly: 'protected' });
+    const presets = GOV_ORDER.map(k => [k, at(k)]);
+    c.gov = gov; c.laws = was;
+    return { dem, demSecret, fas, fasCivil, presets, flat: GOV_ORDER.filter(k => GOVS[k].repression != null || GOVS[k].growth != null) }; })()`);
+  assert(r.demSecret > 1.2 && r.dem < 0.7, 'a democracy with secret police represses like a police state: ' + [r.dem, r.demSecret]);
+  assert(Math.abs(r.fasCivil - r.dem) < 1e-9, 'a fascist state with civilian police and free assembly represses no more than a democracy');
+  assert(r.fas > 1.4, 'fascist presets are the most repressive: ' + r.fas);
+  for (const [k, v] of r.presets) assert(v >= 0.5 && v <= 1.6, k + ' repression out of range: ' + v);
+  assert(r.flat.length === 0, 'no government type keeps a flat repression or growth number: ' + r.flat.join(', '));
+});
+
 test('4c: sticky wages, unemployment insurance and the AI fiscal stance', () => {
   const r = run(`(() => { const g = createGame('wages1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
@@ -2183,7 +2198,7 @@ test('a repressive AI government cracks down with the player\'s action: at its c
   const r = run(`(() => {
     const g = createGame('ai-crackdown', { size: 'small', countries: 8 });
     for (let i = 0; i < 6; i++) tick(g);
-    const c = g.countries.find(x => x.alive); c.gov = 'junta'; c.monthsInRegime = 0;
+    const c = g.countries.find(x => x.alive); c.gov = 'junta'; c.laws = presetLaws('junta'); c.monthsInRegime = 0;
     const M = ensureMovements(c), keep = g.rng.chance; let n = 0;
     for (let i = 0; i < 24; i++) { M.labor.support = 30; M.labor.radicalism = 80; g.rng.chance = () => true; const before = (c.acted && c.acted.crackdown); tickMovements(g, c); g.rng.chance = keep; if (c.acted && c.acted.crackdown !== before) n++; g.month++; }
     return { n, acted: !!(c.acted && c.acted.crackdown != null) };

@@ -14,7 +14,7 @@ const GOVS = {
   democracy: {
     id: 'democracy', name: 'Liberal Democracy', short: 'Democracy', color: '#4c8dff',
     econ: 0, auth: -0.6, elections: 'free', term: 48, party: 'multi',
-    freedom: 85, milMult: 0.9, repression: 0.5, corruption: 15, legitimacy: 62,
+    freedom: 85, milMult: 0.9, corruption: 15, legitimacy: 62,
     approvalWeight: 0.8, aggression: 0.03, clergyBonus: 0,
     base: { intelligentsia: 1, business: 0.8, workers: 0.8 },
     title: 'President',
@@ -27,7 +27,7 @@ const GOVS = {
   constMonarchy: {
     id: 'constMonarchy', name: 'Constitutional Monarchy', short: 'Const. Monarchy', color: '#9b7bff',
     econ: 0.1, auth: -0.3, elections: 'free', term: 48, party: 'multi',
-    freedom: 75, milMult: 1.0, repression: 0.6, corruption: 20, legitimacy: 68,
+    freedom: 75, milMult: 1.0, corruption: 20, legitimacy: 68,
     approvalWeight: 0.7, aggression: 0.05, clergyBonus: 8,
     base: { business: 1, clergy: 0.7, intelligentsia: 0.7 },
     title: 'Prime Minister',
@@ -40,7 +40,7 @@ const GOVS = {
   absMonarchy: {
     id: 'absMonarchy', name: 'Absolute Monarchy', short: 'Abs. Monarchy', color: '#e0a526',
     econ: 0.4, auth: 0.7, elections: null, party: 'single', partyName: 'the Royal Court',
-    freedom: 30, milMult: 1.05, repression: 1.0, corruption: 40, legitimacy: 62,
+    freedom: 30, milMult: 1.05, corruption: 40, legitimacy: 62,
     approvalWeight: 0.3, aggression: 0.18, clergyBonus: 15,
     base: { clergy: 1, military: 0.9, business: 0.6 },
     title: 'King',
@@ -53,7 +53,7 @@ const GOVS = {
   junta: {
     id: 'junta', name: 'Military Junta', short: 'Junta', color: '#8a9a4a',
     econ: 0.3, auth: 0.85, elections: null, party: 'single', partyName: 'the Supreme Military Council',
-    freedom: 18, milMult: 1.3, repression: 1.3, corruption: 50, legitimacy: 35,
+    freedom: 18, milMult: 1.3, corruption: 50, legitimacy: 35,
     approvalWeight: 0.2, aggression: 0.3, clergyBonus: 0,
     base: { military: 1 },
     title: 'General',
@@ -66,7 +66,7 @@ const GOVS = {
   communist: {
     id: 'communist', name: 'Communist State', short: 'Communist', color: '#d64040',
     econ: -0.9, auth: 0.7, elections: 'sham', term: 60, party: 'single', partyName: 'the Communist Party',
-    freedom: 18, milMult: 1.15, repression: 1.3, corruption: 35, legitimacy: 48,
+    freedom: 18, milMult: 1.15, corruption: 35, legitimacy: 48,
     approvalWeight: 0.35, aggression: 0.2, clergyBonus: -25,
     base: { workers: 1, military: 0.6 },
     title: 'Chairman',
@@ -79,7 +79,7 @@ const GOVS = {
   fascist: {
     id: 'fascist', name: 'Fascist State', short: 'Fascist', color: '#7a5a42',
     econ: 0.5, auth: 0.95, elections: null, party: 'single', partyName: 'the National Unity Movement',
-    freedom: 8, milMult: 1.4, repression: 1.5, corruption: 45, legitimacy: 45,
+    freedom: 8, milMult: 1.4, corruption: 45, legitimacy: 45,
     approvalWeight: 0.4, aggression: 0.5, clergyBonus: 5,
     base: { military: 1, business: 0.7 },
     title: 'Supreme Leader',
@@ -92,7 +92,7 @@ const GOVS = {
   theocracy: {
     id: 'theocracy', name: 'Theocracy', short: 'Theocracy', color: '#2fb39a',
     econ: 0.2, auth: 0.75, elections: null, party: 'single', partyName: 'the Council of the Faithful',
-    freedom: 22, milMult: 1.0, repression: 1.2, corruption: 35, legitimacy: 58,
+    freedom: 22, milMult: 1.0, corruption: 35, legitimacy: 58,
     approvalWeight: 0.35, aggression: 0.2, clergyBonus: 35,
     base: { clergy: 1, workers: 0.3 },
     title: 'Grand Cleric',
@@ -105,7 +105,7 @@ const GOVS = {
   technocracy: {
     id: 'technocracy', name: 'Technocratic Republic', short: 'Technocracy', color: '#2aa8b8',
     econ: 0.1, auth: 0.35, elections: null, party: 'single', partyName: 'the Directorate of Planning',
-    freedom: 48, milMult: 0.95, repression: 0.85, corruption: 16, legitimacy: 54,
+    freedom: 48, milMult: 0.95, corruption: 16, legitimacy: 54,
     approvalWeight: 0.45, aggression: 0.08, clergyBonus: -10,
     base: { intelligentsia: 1, business: 0.7 },
     title: 'Director',
@@ -118,7 +118,7 @@ const GOVS = {
   oligarchy: {
     id: 'oligarchy', name: 'Merchant Oligarchy', short: 'Oligarchy', color: '#d48c3b',
     econ: 0.65, auth: 0.25, elections: 'free', term: 48, party: 'multi',
-    freedom: 60, milMult: 0.95, repression: 0.75, corruption: 30, legitimacy: 55,
+    freedom: 60, milMult: 0.95, corruption: 30, legitimacy: 55,
     approvalWeight: 0.45, aggression: 0.12, clergyBonus: 0,
     base: { business: 1, military: 0.4, intelligentsia: 0.4 },
     title: 'First Consul',
@@ -131,7 +131,7 @@ const GOVS = {
   councilRepublic: {
     id: 'councilRepublic', name: "Workers' Council Republic", short: 'Council Rep.', color: '#c94c6d',
     econ: -0.8, auth: -0.25, elections: 'free', term: 36, party: 'multi',
-    freedom: 72, milMult: 0.95, repression: 0.6, corruption: 20, legitimacy: 58,
+    freedom: 72, milMult: 0.95, corruption: 20, legitimacy: 58,
     approvalWeight: 0.75, aggression: 0.08, clergyBonus: -12,
     base: { workers: 1, intelligentsia: 0.6 },
     title: 'Chair',
@@ -144,7 +144,7 @@ const GOVS = {
   corporateState: {
     id: 'corporateState', name: 'Corporate State', short: 'Corporate', color: '#586d8a',
     econ: 0.75, auth: 0.6, elections: 'sham', term: 60, party: 'single', partyName: 'the Syndicate Board',
-    freedom: 28, milMult: 1.1, repression: 1.15, corruption: 38, legitimacy: 46,
+    freedom: 28, milMult: 1.1, corruption: 38, legitimacy: 46,
     approvalWeight: 0.3, aggression: 0.22, clergyBonus: 0,
     base: { business: 1, military: 0.6 },
     title: 'Director-General',

@@ -405,7 +405,7 @@ const EVENTS = [
         run: (game, c) => { enactDemand(game, c, 'labor'); return `We meet the movement's demand: ${demandText(c, 'labor').toLowerCase()}. Its radicals lose their argument, for now.`; } },
       // A crackdown (suppressMovement): the movement shrinks but its anger builds, and a radical one riots.
       { label: 'Ban the agitators', fx: {},
-        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 1.2 + Math.max(0, c.ideo.econ) * 0.5 + (GOVS[c.gov].repression >= 1 ? 0.3 : 0),
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 1.2 + Math.max(0, c.ideo.econ) * 0.5 + (repressionOf(c) >= 1 ? 0.3 : 0),
         run: (game, c) => suppressMovement(game, c, 'labor') ? 'The ban provokes riots in the industrial districts.' : 'The councils are broken up and the movement goes underground, angrier than before.' },
     ],
   },
