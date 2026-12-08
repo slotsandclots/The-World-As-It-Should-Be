@@ -299,7 +299,21 @@ function tickLaws(game, c) {
     }
     return;
   }
+  if (!isPlayer(game, c) && aiKeepPledge(game, c)) return;
   if (!isPlayer(game, c) && game.rng.chance(0.025)) aiLaw(game, c);
+}
+
+// An AI government that promised a petitioning group to consider its bill (laws.js, PROMISE.CONSIDER)
+// brings it forward once nothing else is before parliament, unless its power base is against it on
+// balance: then it lets the promise lapse, and pays for it when the deadline passes, as the player would.
+function aiKeepPledge(game, c) {
+  const pr = (c.promises || []).find(x => x.kind === 'law' && x.until != null);
+  if (!pr || c.laws[pr.cat] === pr.opt) return false;
+  const base = GOVS[c.gov].base;
+  let v = 0;
+  for (const f in base) v += base[f] * lawPreference(c, pr.cat, pr.opt, f);
+  if (v < 0) return false;
+  return proposeLaw(game, c, pr.cat, pr.opt).ok;
 }
 
 // AI governments reform toward what their power base, or their public, wants.

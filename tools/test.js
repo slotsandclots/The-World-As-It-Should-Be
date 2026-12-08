@@ -2396,13 +2396,31 @@ test('events audit: a petition considered is a real promise, a plotter left alon
     const calm = pc.gov === gov0 && pc.generals.includes(gen) && Math.abs(gen.loyalty - (40 - PLOT_IGNORED)) < 1e-9;
     gen.loyalty = 25; const out = pev.options[ig].run(pg, pc, { gen: gen.id });
     const struck = pc.gov !== gov0 || !pc.generals.includes(gen);
-    return { made, open, saved, debated, noBetrayal, broken, calm, struck, out, bad: __sane(g) };
+    // An AI government brings a pledged bill forward when its backers do not oppose it, and lets it lapse when they do.
+    let aiKept = null, aiLapsed = null;
+    for (const a of g.countries) {
+      if (a.id === 0 || !a.alive) continue;
+      const base = GOVS[a.gov].base;
+      for (const cat of LAW_KEYS) for (const opt in LAW_CATS[cat].opts) {
+        if (opt === a.laws[cat] || (cat === 'monetary' && opt === 'gold')) continue;
+        let v = 0; for (const f in base) v += base[f] * lawPreference(a, cat, opt, f);
+        const f0 = Object.keys(base)[0], saveReform = a.reform, saveP = a.promises;
+        a.reform = null; a.promises = [];
+        makePromise(g, a, f0, { kind: 'law', cat, opt, until: g.month + PROMISE.CONSIDER });
+        const did = aiKeepPledge(g, a);
+        if (v >= 0 && aiKept == null) aiKept = did && a.reform && a.reform.cat === cat && a.reform.opt === opt;
+        if (v < 0 && aiLapsed == null) aiLapsed = !did && !a.reform;
+        a.reform = saveReform; a.promises = saveP;
+      }
+    }
+    return { made, open, saved, debated, noBetrayal, broken, calm, struck, out, aiKept, aiLapsed, bad: __sane(g) };
   })()`);
   if (r.none) { console.log('    no group petitions in this world'); return; }
   assert(r.made && r.open, 'promising to consider a petition makes a pledge with a deadline: ' + JSON.stringify(r));
   assert(r.saved, 'the pledge survives a save');
   assert(r.debated && r.noBetrayal, 'bringing the bill forward turns the pledge into a bill promise, and a failed vote is no betrayal: ' + JSON.stringify(r));
   assert(r.broken, 'no bill by the deadline breaks the promise: ' + JSON.stringify(r));
+  assert(r.aiKept !== false && r.aiLapsed !== false, 'AI governments bring a pledged bill forward unless their backers oppose it: ' + JSON.stringify([r.aiKept, r.aiLapsed]));
   assert(r.calm, 'a plotter left alone grows bolder without striking while still fairly loyal: ' + JSON.stringify(r));
   assert(r.struck, 'a disloyal, ambitious plotter left alone strikes (and wins or is removed): ' + JSON.stringify(r));
   assert(r.bad.length === 0, r.bad.join('; '));
