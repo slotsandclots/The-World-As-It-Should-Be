@@ -46,9 +46,29 @@ Object.assign(UI, {
     if (at && (Y.fled || now.fled)) h += `<p class="small" style="margin:4px 0">Our people flee land the enemy holds (${pct(REFUGEES.OCCUPIED)} a year) and the provinces beside it (${pct(REFUGEES.FRONT, 1)} a year).</p>`;
     // The border: our choice, with who gains and who loses.
     const btn = (k, label) => `<button class="${(auto ? k === 'auto' : cur === k) ? 'primary' : ''}" data-act="refstance" data-s="${k}" title="${esc(k === 'auto' ? 'Follow our migration law and politics, as other countries do: today that means ' + REFUGEE_STANCES[lawStance].short + '. A heavy refugee burden or strong nationalists close the door a step further.' : REFUGEE_STANCES[k].desc)}">${label}</button>`;
+    h += this.refugeeAidHtml(c, g);
     if (c.id !== g.player) return h + `<p class="small muted" style="margin:4px 0 0">Their border to refugees: <b>${esc(REFUGEE_STANCES[cur].name.toLowerCase())}</b>.</p>`;
     h += `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>Our border to refugees:</b> ${btn('admit', 'Admit')} ${btn('kin', 'Only our kin')} ${btn('close', 'Close')} ${btn('auto', 'By our laws')}</div>
       <p class="small muted" style="margin:4px 0 0">Now: <b>${esc(REFUGEE_STANCES[cur].name.toLowerCase())}</b>${auto ? ' (by our migration law and politics)' : ''}. ${esc(REFUGEE_STANCES[cur].desc)}</p>`;
+    return h;
+  },
+
+  // Aid for refugees (refugees.js, tickRefugeeAid): the last appeal, what came and from whom, what we gave,
+  // and for the player the two choices (appeal, give). Reads the game; the buttons call setRefugeeAid.
+  refugeeAidHtml(c, g) {
+    const A = c.refAid, G = c.refAidGiven, R = REFUGEE_AID, mine = c.id === g.player;
+    const name = id => g.countries[id] ? esc(g.countries[id].name) : 'a lost nation';
+    let h = '';
+    if (A && g.month - A.month < 24) {
+      const who = (A.donors || []).map(([id, a]) => `${name(id)} ${fmtMoney(a)}`).join(', ');
+      h += `<p class="small" style="margin:4px 0">${A.got > 0 ? `<b>Aid from abroad</b> (${gameDate(g, A.month)}): ${fmtMoney(A.got)} of the ${fmtMoney(A.need)} a year the refugees' keep costs${who ? `, from ${who}` : ''}. It went to the refugees themselves, and while others pay ${pct(c.refAidCover || 0)} of their keep the native-born resent them ${pct(R.RESENT * (c.refAidCover || 0))} less.` : `<b>Our appeal for aid</b> (${gameDate(g, A.month)}) went unanswered.`}</p>`;
+    }
+    if (G && g.month - G.month < 24) h += `<p class="small" style="margin:4px 0">${mine ? 'We' : 'They'} sent ${fmtMoney(G.amt)} to ${name(G.to)} for its refugees (${gameDate(g, G.month)}).</p>`;
+    if (!mine) return h;
+    const appeals = refugeeAppeals(g, c), gives = refugeeGives(g, c);
+    const b = (key, v, label, tip) => `<button class="${c[key] === v || (v === null && c[key] == null) ? 'primary' : ''}" data-act="refaid" data-k="${key}" data-v="${v === null ? 'auto' : v ? 1 : 0}" title="${esc(tip)}">${label}</button>`;
+    h += `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>Appeal for aid:</b> ${b('refAppeal', true, 'Appeal', `Once a year, when refugees are over ${pct(R.AT, 1)} of our people, ask the world for ${pct(R.KEEP)} of a basic food basket a year for each of them. Countries at peace with us and on fair terms answer by their means, their politics and their quarrel with the country the refugees fled.`)} ${b('refAppeal', false, 'Never', 'Never ask: we carry the refugees alone.')} ${b('refAppeal', null, 'By our politics', 'As other countries do: appeal, unless a strongman government with strong nationalists is too proud to.')} <span class="muted">now: ${appeals ? 'we appeal' : 'we do not'}</span></div>`;
+    h += `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>Answer others' appeals:</b> ${b('refGive', true, 'Give', `Give our share when a friendly country appeals for help with its refugees: at most ${pct(R.CAP, 1)} of our output a year, from the treasury and our foreign reserves. The host remembers it.`)} ${b('refGive', false, 'Refuse', 'Give nothing.')} ${b('refGive', null, 'By our purse', 'As other countries do: give unless in a debt crisis or short of foreign currency.')} <span class="muted">now: ${gives ? 'we give' : 'we refuse'}</span></div>`;
     return h;
   },
 

@@ -76,6 +76,14 @@ const { chromium } = require('playwright');
     if (st !== 'close') errors.push('Choosing to close the border should set the stance: ' + st);
     await page.click('#tab-body [data-act="refstance"][data-s="auto"]'); await drain();
   }
+  // Refugee aid: appeal and give, each with three choices; choosing one sets it, and it can be put back.
+  if ((await page.$$('#tab-body [data-act="refaid"]')).length !== 6) errors.push('The Peoples card should offer the refugee aid choices (appeal, give)');
+  else {
+    await page.click('#tab-body [data-act="refaid"][data-k="refAppeal"][data-v="0"]'); await drain();
+    const ap = await page.evaluate(() => App.game.countries[App.game.player].refAppeal);
+    if (ap !== false) errors.push('Choosing never to appeal for refugee aid should set it: ' + ap);
+    await page.click('#tab-body [data-act="refaid"][data-k="refAppeal"][data-v="auto"]'); await drain();
+  }
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
   await openTab('economy');
   // Pie charts: revenue and spending at least, with a legend; a click on a slice says what is behind it.
