@@ -7,8 +7,9 @@
 function tariffAnswerText(c) {
   const a = (c.econ && c.econ.tariffAnswer) || 0, pts = Math.round(Math.abs(a) * 100);
   if (pts < 1) return 'our tariff is close to the world\'s, so they leave theirs as it is.';
-  return a > 0 ? `they charge ${pts} points more on our goods because our tariff is above the world's (protection costs us exports).`
-    : `they charge ${pts} points less on our goods because our market is more open than the world's.`;
+  const u = pts === 1 ? 'point' : 'points';
+  return a > 0 ? `they charge ${pts} ${u} more on our goods because our tariff is above the world's (protection costs us exports).`
+    : `they charge ${pts} ${u} less on our goods because our market is more open than the world's.`;
 }
 
 Object.assign(UI, {

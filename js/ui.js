@@ -222,7 +222,7 @@ function tipHtml(key) {
       let h = title(gameDate(g), '');
       h += `<div class="tt-row"><span>In power for</span><span>${Math.floor((g.playerMonths || 0) / 12)}y ${(g.playerMonths || 0) % 12}m</span></div>`;
       if (gv.elections === 'free') h += `<div class="tt-row"><span>Next election</span><span>${Math.max(0, c.nextElection - g.month)} months</span></div>`;
-      return h + '<div class="tt-note">Space pauses · 1–3 set the speed · N advances a month. The game autosaves every January.</div>';
+      return h + '<div class="tt-note">Space pauses · 1–5 set the speed · N advances a month. The game autosaves every January.</div>';
     }
     case 'growth': {
       if (typeof growthParts !== 'function') return '';

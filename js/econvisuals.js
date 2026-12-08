@@ -4,7 +4,8 @@
 
 function businessCycleState(nation) {
   const econ = (nation && nation.econ) || {};
-  const growth = ((nation && nation.growthAvg) || 0) * 1200;
+  const rawGrowth = (nation && nation.growthAvg) || 0;
+  const growth = typeof yearlyOf === 'function' ? yearlyOf(rawGrowth * 100) : rawGrowth * 1200;
   const infl = typeof inflationYoY === 'function' ? inflationYoY(nation) * 100 : 0;
   const conf = econ.conf != null ? econ.conf * 100 : 100;
   const unemp = (econ.unemployment || 0) * 100;

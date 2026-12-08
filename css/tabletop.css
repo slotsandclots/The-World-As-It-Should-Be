@@ -130,6 +130,9 @@ h4::after { background: linear-gradient(90deg, rgba(140, 94, 23, 0.4), transpare
   border-bottom: 1px solid #1f140b;
   box-shadow: inset 0 1px 0 rgba(255, 224, 178, 0.14), inset 0 -1px 0 rgba(206, 168, 102, 0.42), 0 3px 14px rgba(24, 14, 6, 0.42);
   color: #f7eedb;
+  --good: #9de0a8;
+  --warn: #f7ca72;
+  --bad: #ffaaa0;
   gap: 10px;
   padding: 5px 12px;
   min-height: 52px;
@@ -864,6 +867,11 @@ body.cb {
   --warn: #9b6200;
   --bad: #b83b00;
 }
+body.cb #topbar {
+  --good: #7cd0ff;
+  --warn: #ffcf66;
+  --bad: #ff9c66;
+}
 body.cb #topbar .medal .good { color: #7cd0ff; }
 body.cb #topbar .medal .warn { color: #ffcf66; }
 body.cb #topbar .medal .bad { color: #ff9c66; }
@@ -892,7 +900,16 @@ body.hc #map-zoom {
   background: #120c07;
   border-color: #ffd573;
 }
-body.hc #topbar { border-bottom: 2px solid #ffd573; }
+body.hc #topbar {
+  border-bottom: 2px solid #ffd573;
+  --good: #a8f5b8;
+  --warn: #ffe085;
+  --bad: #ffbfb5;
+}
+body.hc #topbar .medal.neg b,
+body.hc #topbar .medal .bad { color: #ffbfb5; }
+body.hc #topbar .medal .good { color: #a8f5b8; }
+body.hc #topbar .medal .warn { color: #ffe085; }
 body.hc #topbar .muted,
 body.hc #topbar .medal-txt small { color: #f6ecd7; }
 body.hc #topbar .chip { background: #1e150e; border-color: #ffd573; color: #ffffff; }

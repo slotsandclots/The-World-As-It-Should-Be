@@ -709,7 +709,7 @@ Object.assign(UI, {
           const last = list.find(m => m.v === SAVE_VERSION);
           const box = el.querySelector('#setup-continue');
           if (!last || !box) return;
-          box.innerHTML = `<button class="primary save-slot" id="setup-cont" style="margin-bottom:8px">${swatch({ name: last.nation, color: last.color, gov: last.gov })}<span><span class="ss-name">Continue: ${esc(last.nation)}</span><div class="ss-meta" style="color:#3b2c10">${esc(last.date)} · ${last.auto ? 'autosave' : esc(last.name)}</div></span><span>▶</span></button>`;
+          box.innerHTML = `<button class="primary save-slot" id="setup-cont" style="margin-bottom:8px">${swatch({ name: last.nation, color: last.color, gov: last.gov })}<span><span class="ss-name">Continue: ${esc(last.nation)}</span><div class="ss-meta" style="color:inherit;opacity:0.9">${esc(last.date)} · ${last.auto ? 'autosave' : esc(last.name)}</div></span><span>▶</span></button>`;
           box.querySelector('#setup-cont').addEventListener('click', () => { clearTimeout(timer); App.load(last.id); });
         }).catch(() => {});
       },

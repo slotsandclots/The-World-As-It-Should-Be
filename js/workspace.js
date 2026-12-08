@@ -88,7 +88,7 @@ function wsWatchCatalog(worldState, nation) {
   if (!worldState || !nation) return [];
   const econ = nation.econ || {};
   const infl = typeof inflationYoY === 'function' ? inflationYoY(nation) : 0;
-  const grow = Number(nation.growthAvg || 0) * 12;
+  const grow = typeof yearlyOf === 'function' ? yearlyOf(Number(nation.growthAvg || 0)) : Number(nation.growthAvg || 0) * 12;
   const unemp = Number(econ.unemployment != null ? econ.unemployment : (econ.unemp || 0));
   let totalDebt = Math.max(0, -Number(nation.treasury || 0));
   if (nation.debt) {
