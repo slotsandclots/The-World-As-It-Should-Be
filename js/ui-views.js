@@ -31,21 +31,29 @@ Object.assign(UI, {
     const cities = c.cities || topCities(g, c);
     const any = g.world.provinces.find(p => p.owner === c.id && p.pops);
     const ng = any ? naturalGrowth(any, 1) : null;
-    let births = 0, deaths = 0, pop = 0;
-    for (const p of g.world.provinces) if (p.owner === c.id && p.pops) { const n = naturalGrowth(p, (p.fb && p.fb.peasants) || 1, c); births += n.birth * p.pop; deaths += n.death * p.pop; pop += p.pop; }
+    let births = 0, deaths = 0, pop = 0, capTotal = 0;
+    for (const p of g.world.provinces) if (p.owner === c.id && p.pops) {
+      const cap = typeof carryingCapacityOf === 'function' ? carryingCapacityOf(p, c) : 0;
+      if (Number.isFinite(cap)) capTotal += cap;
+      const load = Number.isFinite(cap) && cap > 0 ? p.pop / cap : 0;
+      const n = naturalGrowth(p, (p.fb && p.fb.peasants) || 1, c, load);
+      births += n.birth * p.pop; deaths += n.death * p.pop; pop += p.pop;
+    }
+    const landLoad = capTotal > 0 ? pop / capTotal : 0;
     const yr = v => ((Math.pow(1 + v / Math.max(1, pop), 12) - 1) * 1000).toFixed(1);
     let h = `<div class="card"><h3>${icon('world', 16)} Cities and people</h3>
-      <p class="small muted" style="margin-top:0">When cities outgrow their housing, rents rise (paid by laborers, workers, clerks and officials to landlords and owners) and people crowd into slums, which breed unrest. Builders add housing when rents pay; generous welfare (above 11% of GDP) adds public housing. As living standards and literacy rise, families have fewer children and the society ages.</p>
+      <p class="small muted" style="margin-top:0">When cities outgrow their housing, rents rise (paid by laborers, workers, clerks and officials to landlords and owners) and people crowd into slums, which breed unrest. Builders add housing when rents pay; generous welfare (above 11% of GDP) adds public housing. As living standards, literacy, and land crowding rise, families have fewer children and societies age toward a natural carrying capacity.</p>
       <div class="grid2">
         <div class="kv"><span>City dwellers</span><span>${pct(c.urbanShare || 0)}</span></div>
         <div class="kv"><span>In slums</span><span class="${(c.slumShare || 0) > 0.03 ? 'bad' : ''}">${pct(c.slumShare || 0, 1)}</span></div>
-        <div class="kv" title="Extra share of urban incomes paid as rent because of housing shortages"><span>Rent burden</span><span class="${(c.rentBurden || 0) > 0.05 ? 'bad' : ''}">${pct(c.rentBurden || 0, 1)}</span></div>
+        <div class="kv"><span>Rent burden</span><span class="${(c.rentBurden || 0) > 0.05 ? 'bad' : ''}">${pct(c.rentBurden || 0, 1)}</span></div>
+        <div class="kv" title="Sustainable population supported by your arable land, pasture, fisheries, territory, industry, and farming technology. As population nears carrying capacity, peasant harvests hit diminishing returns, birth rates fall, and crowding raises mortality."><span>Carrying capacity</span><span class="${landLoad > 0.9 ? 'bad' : landLoad > 0.75 ? 'warn' : ''}">${fmtPop(capTotal)} <span class="muted small">(${pct(landLoad)} used)</span></span></div>
         <div class="kv" title="Retirees leave the workforce; an aging society has fewer hands"><span>Elderly</span><span>${pct(c.elderly || 0.06)}</span></div>
         <div class="kv" title="Pensions are paid first from the welfare budget; the rest is relief for the poor. As the society ages, the same welfare spending buys less relief."><span>Pensions</span><span>${pct((c.econ.pensionShare || 0.18))} of welfare</span></div>
         <div class="kv" title="Education spending above the basics builds universities. Graduates speed research, staff the state and give the intelligentsia clout."><span>University-educated</span><span>${pct(c.uni || 0, 1)}</span></div>
         <div class="kv" title="0 = everyone earns the same, 1 = one person has everything. High inequality strengthens the labor movement."><span>Inequality (Gini)</span><span class="${(c.gini || 0) > 0.5 ? 'bad' : ''}">${(c.gini || 0).toFixed(2)}</span></div>
-        <div class="kv" title="Births per 1,000 people a year"><span>Births</span><span>${yr(births)} / 1k/yr</span></div>
-        <div class="kv" title="Deaths per 1,000 people a year"><span>Deaths</span><span>${yr(deaths)} / 1k/yr</span></div>
+        <div class="kv" title="Births per 1,000 people a year; falls with living standards, literacy, and land scarcity"><span>Births</span><span>${yr(births)} / 1k/yr</span></div>
+        <div class="kv" title="Deaths per 1,000 people a year; rises with hunger, crowding near carrying capacity, and aging, and falls with healthcare"><span>Deaths</span><span>${yr(deaths)} / 1k/yr</span></div>
         ${(c.warDeadYear || 0) > 0 ? `<div class="kv" title="Soldiers killed in battle last year. They leave the people for good: the army must recruit their replacements from the peasants."><span>Fallen in war last year</span><span class="bad">${fmtPop(c.warDeadYear)}</span></div>` : ''}
       </div>
       <h4>Largest cities</h4>${cities.map(x => `<div class="kv"><span>${esc(x.name)}${x.id === c.capital ? ' ★' : ''}</span><span>${fmtPop(x.size)}${(() => { const p = g.world.provinces[x.id]; return p && p.occupancy > 1.02 ? ` <span class="bad small">· ${pct(p.slum)} in slums</span>` : ''; })()}</span></div>`).join('')}</div>`;
@@ -1246,6 +1254,7 @@ Object.assign(UI, {
       <div class="small">${status.join(' · ') || '<span class="muted">Core province</span>'}</div>
       <div class="grid2 small" style="margin-top:6px">
         <div class="kv"><span>Population</span><span>${fmtPop(p.pop)}</span></div>
+        ${typeof carryingCapacityOf === 'function' ? (() => { const cap = carryingCapacityOf(p, c), l = cap > 0 && Number.isFinite(cap) ? p.pop / cap : 0; return `<div class="kv" title="Sustainable province capacity from arable land, pasture, fisheries, territory, industry, and farm tech"><span>Carrying capacity</span><span class="${l > 0.9 ? 'bad' : l > 0.75 ? 'warn' : ''}">${fmtPop(cap)} <small class="muted">(${pct(l)})</small></span></div>`; })() : ''}
         <div class="kv"><span>Living standard</span><span>${provinceSol(p).toFixed(0)}</span></div>
         <div class="kv" title="The nation's unrest, as this province's own causes raise or lower it. Main causes here: ${esc((p._unrestWhy || []).map(x => x[0].toLowerCase()).join(', ') || 'none')}"><span>Unrest</span><span style="color:${statColor(provinceUnrest(g, p), true)}">${Math.round(provinceUnrest(g, p))} <small class="muted">(×${(p.unrestRel == null ? 1 : p.unrestRel).toFixed(2)} the nation)</small></span></div>
         <div class="kv"><span>Literacy</span><span>${pct(p.lit)}</span></div>
