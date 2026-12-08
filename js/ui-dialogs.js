@@ -293,7 +293,7 @@ Object.assign(UI, {
   applyHighlight(hl) {
     document.querySelectorAll('.pulse').forEach(el => el.classList.remove('pulse'));
     if (!hl) return;
-    if (hl.tab && this.tab !== hl.tab) { const t = document.querySelector(`#tabs [data-tab="${hl.tab}"]`); if (t) t.classList.add('pulse'); return; }
+    if (hl.tab && this.tab !== hl.tab) { const t = document.querySelector(`#subtabs [data-tab="${hl.tab}"]`) || document.querySelector(`#tabs [data-cat="${tabGroupOf(hl.tab)[0]}"]`); if (t) t.classList.add('pulse'); return; }
     if (hl.sel) document.querySelectorAll(hl.sel).forEach((el, i) => { if (i < 6) el.classList.add('pulse'); });
   },
 
