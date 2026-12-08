@@ -547,7 +547,7 @@ test('4c: wage bargaining follows the labor law, the labor market and the labor 
   const r = run(`(() => { const g = createGame('barg1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
     const E = c.econ, lm = c.movements.labor, u0 = E.unemployment, s0 = lm.support;
-    const at = (law, u, sup) => { c.laws.labor = law; E.unemployment = u; lm.support = sup; return bargainParts(c); };
+    const at = (law, u, sup) => { c.laws.labor = law; E.unemployment = u; lm.support = sup; E.unionMembers = unionMembersTarget(c); return bargainParts(c); };
     const uTight = at('unions', 0.003, 5).target, uSlack = at('unions', 0.04, 5).target, uOrg = at('unions', 0.003, 20).target;
     const nTight = at('none', 0.003, 5).target, nSlack = at('none', 0.04, 5), sU = at('stateUnions', 0.04, 5).target;
     // The bargained share moves toward its target over about a year, not at once.
@@ -556,6 +556,10 @@ test('4c: wage bargaining follows the labor law, the labor market and the labor 
     for (let i = 0; i < 24; i++) updateBargain(c);
     const b24 = E.bargain;
     c.laws.labor = 'unions'; E.unemployment = u0; lm.support = s0; E.bargain = 1;
+    // Membership builds over years: a ban leaves most members for a while, and they drift away.
+    c.laws.labor = 'unions'; lm.support = 25; E.unionMembers = unionMembersTarget(c); const memFree = E.unionMembers;
+    c.laws.labor = 'none'; const memBan = unionMembersTarget(c); updateBargain(c); const mem1 = E.unionMembers; for (let i = 0; i < 72; i++) updateBargain(c); const mem72 = E.unionMembers;
+    c.laws.labor = 'unions'; lm.support = s0; E.unionMembers = unionMembersTarget(c); E.bargain = 1;
     // A world of free unions pays its workers a bigger share of value added than one without protections.
     const share = (law) => { const g2 = createGame('barg2', { size: 'small', countries: 6 }); setPlayer(g2, 0);
       for (const k of g2.countries) k.laws.labor = law;
@@ -564,7 +568,7 @@ test('4c: wage bargaining follows the labor law, the labor market and the labor 
       for (const p of k._provs) for (const b of p.buildings) if (BUILDINGS[b.t].kind !== 'Agriculture' && b.vaS > 0) { const a = b.level * b.active * (b.staff == null ? 1 : b.staff); w += b.wb * a; va += b.vaS * a; }
       return { s: va > 0 ? w / va : 0, barg: k.econ.bargain, bad: __sane(g2) }; };
     const U = share('unions'), N = share('none');
-    return { uTight, uSlack, uOrg, nTight, nSlack: nSlack.target, nParts: nSlack.parts.map(q => q.key), sU, b1, b24, U, N, bad: __sane(g) }; })()`);
+    return { uTight, uSlack, uOrg, nTight, nSlack: nSlack.target, nParts: nSlack.parts.map(q => q.key), sU, b1, b24, U, N, memFree, memBan, mem1, mem72, bad: __sane(g) }; })()`);
   assert(r.uTight > r.uSlack, 'unions should win more when workers are scarce');
   assert(r.uOrg > r.uTight, 'a large labor movement should strengthen the unions');
   assert(r.uTight > 1 && r.nSlack < 1, 'free unions above the standard share, no protections below it in a slump');
@@ -575,6 +579,8 @@ test('4c: wage bargaining follows the labor law, the labor market and the labor 
   assert(r.b1 > r.nSlack && r.b1 < 1 && r.b24 - r.nSlack < (1 - r.nSlack) * 0.2, 'the share should move to its target over about a year: ' + [r.b1, r.b24, r.nSlack]);
   assert(r.U.barg > 1 && r.N.barg < 1, 'bargained shares by law: ' + [r.U.barg, r.N.barg]);
   assert(r.U.s > r.N.s, 'free unions should pay a bigger share of value added: ' + [r.U.s, r.N.s]);
+  assert(r.memFree > 0.3 && r.memBan < 0.15, 'membership: large under free unions with a big movement, small when banned: ' + [r.memFree, r.memBan]);
+  assert(r.mem1 > r.memFree * 0.95 && r.mem72 < r.memBan + (r.memFree - r.memBan) * 0.25, 'a ban should take years to break the unions: ' + [r.mem1, r.mem72]);
   assert(r.bad.length === 0 && r.U.bad.length === 0 && r.N.bad.length === 0, r.bad.concat(r.U.bad, r.N.bad).join('; '));
 });
 
