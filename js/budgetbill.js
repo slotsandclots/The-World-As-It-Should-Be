@@ -23,6 +23,7 @@ const BUDGET_BILL = {
   FAIL_AFTER: 2,        // months before a stalled bill can be voted down
   FAIL_CHANCE: 0.25,    // per month, once stalled
   LEGIT_FAIL: 2,        // legitimacy lost when the budget is voted down
+  CONFIDENCE: 24,       // months: a second budget voted down in parliament within this brings the government down
   GOV_LOYALTY: 0.3,     // a governing party backs its government's budget unless it goes this far against its views
   DEMAND: 0.6,          // a coalition partner's view of a budget that meets (or undoes) the demand it joined on
   DEAL: 0.005,          // a deal for a party's votes: money for its regions, as a share of GDP per unit share of the seats
@@ -153,9 +154,25 @@ function enactBudget(game, c) {
   if (game.stats) game.stats.budgetsPassed = (game.stats.budgetsPassed || 0) + 1;
 }
 
-function budgetFails(game, c, why) {
+// Has a budget been voted down in parliament lately (so that another would bring the government down)?
+function budgetOnNotice(game, c) {
+  return GOVS[c.gov].elections === 'free' && c.budgetLostVote != null && game.month - c.budgetLostVote < BUDGET_BILL.CONFIDENCE;
+}
+
+function budgetFails(game, c, why, free) {
   const B = c.budgetBill;
   c.budgetBill = null;
+  // In parliament a budget is a matter of confidence: a second defeat within two years brings the government down.
+  if (free) {
+    const second = budgetOnNotice(game, c);
+    c.budgetLostVote = game.month;
+    if (second && typeof governmentFalls === 'function') {
+      if (game.stats) game.stats.budgetFalls = (game.stats.budgetFalls || 0) + 1;
+      logNews(game, `${c.name}'s government falls after losing a second budget vote. Early elections are called.`, 'election', [c.id]);
+      c.budgetLostVote = null;
+      governmentFalls(game, c, 'loses a second budget vote, and with it the confidence of parliament');
+    }
+  }
   c.budgetFailed = game.month;
   if (game.stats) game.stats.budgetsFailed = (game.stats.budgetsFailed || 0) + 1;
   if (!isPlayer(game, c)) logNews(game, `${c.name}: ${why.charAt(0).toLowerCase() + why.slice(1)}`, 'gov', [c.id]);
@@ -181,7 +198,7 @@ function tickBudgetBill(game, c) {
   } else if (!isPlayer(game, c) && S.support < 0.5 && B.months >= BUDGET_BILL.FAIL_AFTER && aiForceBudget(game, c)) {
     // forced through by an AI government (aiForceBudget)
   } else if (S.support < 0.5 && B.months > BUDGET_BILL.FAIL_AFTER && game.rng.chance(perStepChance(BUDGET_BILL.FAIL_CHANCE))) {
-    budgetFails(game, c, S.free ? 'Parliament has voted the budget down.' : 'The regime\'s backers refuse the budget.');
+    budgetFails(game, c, S.free ? 'Parliament has voted the budget down.' : 'The regime\'s backers refuse the budget.', S.free);
   }
 }
 
