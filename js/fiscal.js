@@ -346,6 +346,7 @@ function defaultOnDebt(game, c, haircut) {
   }
   adjust(c, { stability: -12, approval: -6, business: -10 - 30 * (lossSavers / before) });
   addMod(c, 'growth', -0.0015, 12, 'Debt default');
+  chronicle(game, 'default', [c.id, ...Object.keys(D.foreign).map(Number)], h, { haircut: h });
   logNews(game, `${c.name} defaults on its debt: holders lose ${Math.round(h * 100)}%.`, 'econ', [c.id, ...Object.keys(D.foreign).map(Number)]);
   return written;
 }

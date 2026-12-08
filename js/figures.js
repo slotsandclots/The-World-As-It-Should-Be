@@ -283,7 +283,7 @@ function aiFigures(game, c) {
   for (const f of c.figures) {
     if (f.kind === 'inventor' || f.exile != null) continue;
     const far = ideoDist(f.ideo, GOVS[c.gov]);
-    if (press < 1 && far > 0.9 && f.renown > 25 && !f.banned && GOVS[c.gov].repression >= 1) { banFigure(game, c, f); break; }
+    if (press < 1 && far > 0.9 && f.renown > 25 && !f.banned && repressionOf(c) >= 1) { banFigure(game, c, f); break; }
     if (far < 0.5 && f.renown > 20 && !(f.patron > game.month) && c.treasury > -(c.gdpNom || c.gdp) * 0.5) { f.patron = game.month + 36; f.renown = clamp(f.renown + 5, 0, 100); break; }
   }
 }
