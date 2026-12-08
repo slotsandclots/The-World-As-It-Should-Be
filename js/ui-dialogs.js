@@ -985,7 +985,7 @@ Object.assign(UI, {
   showHelp() {
     this.openModal({
       title: 'How to Play', wide: true, dismiss: true,
-      body: `<p>Each turn is one month. Press <b>Next month</b> or use the speed controls (Space to pause, 1–3 for speed). Your goal is to stay in power and shape the world as you think it should be.</p>
+      body: `<p>Each turn is one month. Press <b>Next month</b> or use the speed controls (Space to pause, 1–5 for speed). Your goal is to stay in power and shape the world as you think it should be.</p>
       <h4>Stability is everything</h4>
       <p class="small">Stability comes from <b>approval</b> (most important in democracies), the loyalty of the regime's <b>power base</b> (★ factions, most important in autocracies), <b>legitimacy</b>, and low <b>unrest</b>. Below ${CRISIS_LEVEL} stability, or above 55 unrest, the regime can fall to a coup or revolution.</p>
       <h4>Governments</h4>

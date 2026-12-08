@@ -5211,6 +5211,146 @@ test('treasury sync across out-of-budget outlays, non-negative bankCap on foreig
   assert(r.bustHasYearRate, 'credit bust pain label must annualize defaults via yearlyOf');
 });
 
+test('regression fixes: separatist labels, evShiftGrievance scale, federalFormal names, state-enterprise ownership, event guards, and bloc pruning', () => {
+  const r = run(`(() => {
+    const g = createGame('reg-sep-griev-1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], foe = g.countries.find(x => x.alive && x.id !== 0);
+    const p = provincesOf(g, 0).find(pr => pr.id !== c.capital);
+    p.core = foe.id;
+    p.state = 2;
+    c.separatists = { ['c' + foe.id]: { support: 48, radicalism: 68 } };
+    const olCoreLabels = outlinerSections(g, c).flatMap(s => s.items).map(it => it.label);
+    const p2 = provincesOf(g, 0).find(pr => pr.id !== c.capital && pr.id !== p.id) || p;
+    c.federal = true;
+    p2.core = 0; p2.state = 3;
+    const expectedStateName = regionName(g, c, separatistRegions(g, c).find(rg => rg.key === 's3'));
+    c.separatists = { s3: { support: 44, radicalism: 40 } };
+    const olStateLabels = outlinerSections(g, c).flatMap(s => s.items).map(it => it.label);
+    c.federal = false;
+
+    // 2. evShiftGrievance operates on 0..1 scale and updates c._grievance
+    p.grievance = 0.20;
+    evShiftGrievance(g, c, 14, p.id);
+    const gUp = p.grievance;
+    evShiftGrievance(g, c, -8, p.id);
+    const gDown = p.grievance;
+    const cGrievOk = c._grievance >= 0 && c._grievance <= 1;
+
+    // 3. federalFormal handles all 11 regime types cleanly
+    const fedNames = {};
+    for (const k of GOV_ORDER) fedNames[k] = federalFormal({ federal: true }, GOVS[k].formal('Aurea', 10));
+
+    // 4. resourceDiscovery state enterprise sets stateLvl; planned economy sets stateLvl for building events
+    const resEv = eventById('resourceDiscovery');
+    const cmBefore = (p.buildings.find(b => b.t === 'coalMine') || {}).stateLvl || 0;
+    resEv.options[0].run(g, c, { prov: p.id, bType: 'coalMine' });
+    const cmAfter = (p.buildings.find(b => b.t === 'coalMine') || {}).stateLvl || 0;
+    c.laws.economy = 'planned';
+    const steelEv = eventById('steelTrust');
+    const stBefore = provincesOf(g, 0).reduce((s, pr) => s + ((pr.buildings.find(b => b.t === 'steelMill') || {}).stateLvl || 0), 0);
+    steelEv.options[1].run(g, c, {});
+    const stAfter = provincesOf(g, 0).reduce((s, pr) => s + ((pr.buildings.find(b => b.t === 'steelMill') || {}).stateLvl || 0), 0);
+
+    // 5. plot null-gen guard & heirTrouble trait guards
+    const plotEv = eventById('plot');
+    const plotText = plotEv.text(g, c, { gen: 999999 });
+    const plotRes = plotEv.options[0].run(g, c, { gen: 999999 });
+    const htEv = eventById('heirTrouble');
+    c.heir = makeCharacter(g, c, { role: 'heir', traits: ['cautious'] });
+    htEv.options[1].run(g, c);
+    const noCautiousConflict = !c.heir.traits.includes('militarist');
+    c.heir.traits = ['militarist'];
+    htEv.options[1].run(g, c);
+    const noDupMilitarist = c.heir.traits.filter(t => t === 'militarist').length === 1;
+
+    // 6. makeSubject & eliminateCountry prune game.blocs immediately
+    const b = { id: 888, type: 'pact', name: 'Test Bloc', leader: 1, members: [0, 1, 2], founded: g.month };
+    g.blocs = g.blocs || [];
+    g.blocs.push(b);
+    makeSubject(g, 3, 1, 'puppet', 'war');
+    const afterSubjMembers = b.members.slice();
+    const newLeader = b.leader;
+    eliminateCountry(g, 2, 3);
+    const blocStillExists = g.blocs.includes(b);
+
+    return {
+      olCoreOk: olCoreLabels.some(l => l === foe.name + ' separatists'),
+      olStateOk: olStateLabels.some(l => l === expectedStateName + ' separatists'),
+      gUp, gDown, cGrievOk,
+      fedNames,
+      stateEnterpriseDelta: cmAfter - cmBefore,
+      plannedSteelDelta: stAfter - stBefore,
+      plotSafe: typeof plotText === 'string' && typeof plotRes === 'string',
+      noCautiousConflict, noDupMilitarist,
+      afterSubjMembers, newLeader, blocStillExists,
+    };
+  })()`);
+  assert(r.olCoreOk && r.olStateOk, 'outliner must display homeland and state region names for separatists: ' + JSON.stringify([r.olCoreOk, r.olStateOk]));
+  assert(Math.abs(r.gUp - 0.34) < 1e-9 && Math.abs(r.gDown - 0.26) < 1e-9 && r.cGrievOk, 'evShiftGrievance must scale 0..1 properly: ' + JSON.stringify([r.gUp, r.gDown, r.cGrievOk]));
+  assert(r.fedNames.technocracy === 'Federal Directorate of Aurea' && r.fedNames.oligarchy === 'Federal Merchant Republic of Aurea' && r.fedNames.councilRepublic === 'Federal Councils of Aurea' && r.fedNames.corporateState === 'Federal Corporate Directorate of Aurea', 'federalFormal must format all regimes: ' + JSON.stringify(r.fedNames));
+  assert(r.stateEnterpriseDelta === 1 && r.plannedSteelDelta >= 1, 'state enterprise and planned economy events must set stateLvl: ' + JSON.stringify([r.stateEnterpriseDelta, r.plannedSteelDelta]));
+  assert(r.plotSafe && r.noCautiousConflict && r.noDupMilitarist, 'event character and trait guards must hold: ' + JSON.stringify(r));
+  assert(r.afterSubjMembers.length === 2 && !r.afterSubjMembers.includes(1) && r.newLeader !== 1 && !r.blocStillExists, 'makeSubject and eliminateCountry must prune blocs immediately: ' + JSON.stringify([r.afterSubjMembers, r.newLeader, r.blocStillExists]));
+});
+
+test('population carrying capacity: land scarcity damps growth, caps peasant subsistence, and absorbTradeAccounts preserves export bans', () => {
+  const r = run(`(() => {
+    const g = createGame('carry-cap', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    const c = g.countries[0];
+    const p = g.world.provinces.find(q => q.owner === 0 && q.res && q.res.arable > 0);
+    const baseCap = carryingCapacityOf(p, c);
+    // Tech & industry raise sustainable carrying capacity boundedly.
+    addBuilding(p, 'steelMill', 6);
+    c.research.done.push('mechFarming', 'fertilizers');
+    c.econ.tech = 2.0;
+    const richCap = carryingCapacityOf(p, c);
+
+    // Peasant subsistence has finite-land diminishing returns so 50x peasants cannot create 50x grain out of nowhere.
+    const pLandCap = peasantLandCap(p, c);
+    p.pops.peasants = pLandCap * 0.1; p.pop = p.pops.peasants;
+    tickProduction(g, false);
+    const subLow = p.subsist;
+    p.pops.peasants = pLandCap * 10; p.pop = p.pops.peasants;
+    tickProduction(g, false);
+    const subHigh = p.subsist;
+
+    // Natural growth slows and turns negative above carrying capacity, while healthcare still lowers death rate.
+    const lowLoad = carryingLoadOf(Object.assign({}, p, { pop: richCap * 0.2 }), c);
+    const highLoad = carryingLoadOf(Object.assign({}, p, { pop: richCap * 1.15 }), c);
+    const ngLow = naturalGrowth(p, 1, c, lowLoad);
+    const ngHigh = naturalGrowth(p, 1, c, highLoad);
+    c.policy.health = 0; const dNoHealth = naturalGrowth(p, 1, c, highLoad).death;
+    c.policy.health = 6; const dWithHealth = naturalGrowth(p, 1, c, highLoad).death;
+
+    // Minimal test fixtures without tiles/res stay uncrowded (Infinity cap).
+    const mockCap = carryingCapacityOf({ sol: { peasants: 50 }, lit: 0.5, pop: 1 }, c);
+
+    // absorbTradeAccounts skips annexed exports on goods banned by the victor.
+    const foe = g.countries[1];
+    c.econ.exportBans = { grain: true };
+    c.econ.exports.grain = 0; c.econ.blocEx.grain = 0;
+    foe.econ.exports.grain = 500; foe.econ.exports.steel = 120;
+    foe.econ.imports.coal = 80;
+    const prevSteelEx = c.econ.exports.steel || 0;
+    absorbTradeAccounts(c, foe);
+
+    return {
+      baseCap, richCap, subLow, subHigh,
+      ngLowNet: ngLow.net, ngHighNet: ngHigh.net,
+      bDrop: ngHigh.birth < ngLow.birth, dRise: ngHigh.death > ngLow.death,
+      healthHelps: dWithHealth < dNoHealth, mockCapInf: mockCap === Infinity,
+      victorGrainEx: c.econ.exports.grain, victorSteelEx: c.econ.exports.steel - prevSteelEx,
+      foeGrainLeft: foe.econ.exports.grain,
+    };
+  })()`);
+  assert(r.baseCap > 0 && r.richCap > r.baseCap, 'carrying capacity rises with industry and agricultural tech: ' + JSON.stringify(r));
+  assert(r.subHigh > r.subLow && r.subHigh < r.subLow * 15, 'peasant subsistence must hit finite-land diminishing returns instead of scaling 100x linearly: ' + JSON.stringify(r));
+  assert(r.ngLowNet > 0 && r.ngHighNet < 0 && r.bDrop && r.dRise, 'land scarcity must turn net growth negative above capacity: ' + JSON.stringify(r));
+  assert(r.healthHelps && r.mockCapInf, 'healthcare lowers mortality even under crowding, and minimal mocks stay uncrowded: ' + JSON.stringify(r));
+  assert(r.victorGrainEx === 0 && r.victorSteelEx === 120 && r.foeGrainLeft === 500, 'absorbTradeAccounts must respect recipient export bans: ' + JSON.stringify(r));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
