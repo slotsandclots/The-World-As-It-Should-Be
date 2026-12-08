@@ -58,6 +58,9 @@ Object.assign(UI, {
       h += short.slice(0, 4).map(shortItem).join('');
       if (short.length > 4) h += `<details class="trade-more"><summary class="small">Show ${short.length - 4} more shortage${short.length - 4 === 1 ? '' : 's'}…</summary>${short.slice(4).map(shortItem).join('')}</details>`;
     }
+    // Substitutes (economy.js, FUEL_SUB): how our fuel-burning industry splits its energy between fuel and coal, and why.
+    const FM = fuelMixOf(c);
+    if (FM) h += `<p class="small muted" style="margin:6px 0 0" title="Fishing fleets and appliance factories burn fuel or coal (${FUEL_SUB.RATIO} tonnes of coal for a unit of fuel), shifting toward the cheaper and the more available one over the months. Households heat with either.">${icon('trade', 12)} <b>Fuel or coal:</b> our industry runs ${pct(FM.fuel)} on fuel and ${pct(FM.coal)} on coal, because ${esc(FM.why)}.</p>`;
     h += '</div>';
 
     // The trade table by good — compact, zero horizontal overflow inside 363px panel.

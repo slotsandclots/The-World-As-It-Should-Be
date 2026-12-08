@@ -1257,6 +1257,30 @@ test('time constants: on the monthly step every helper is exact; on a weekly ste
   assert(r.ok, 'on a shorter step a year of steps must add up to a year of months');
 });
 
+test('substitutes: fuel-burning industry turns to coal when fuel is short or dear, and pays for what it burns', () => {
+  const r = run(`(() => {
+    const P = { fuel: 40, coal: 30 };
+    const short = fuelMixTarget(P, { fuel: 0.3, coal: 1 }), plenty = fuelMixTarget(P, { fuel: 1, coal: 1 });
+    const dearFuel = fuelMixTarget({ fuel: 80, coal: 30 }, { fuel: 1, coal: 1 });
+    const g = createGame('subst1', { size: 'small', countries: 10 });
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive), E = c.econ;
+    const ins = inputsOf(E, 'applianceFactory'), base = BUILDINGS.applianceFactory.in;
+    const energy = ins.fuel + ins.coal / FUEL_SUB.RATIO;
+    // Every fuel burner's demand shows in the market: fuel and coal bought by the buildings that burn them.
+    let fuelQ = 0, coalQ = 0;
+    for (const p of g.world.provinces) if (p.owner === c.id) for (const b of p.buildings) if (b.t === 'applianceFactory' || b.t === 'fishery') { fuelQ += b.inQ.fuel || 0; coalQ += b.inQ.coal || 0; }
+    const mixes = g.countries.filter(x => x.alive).map(x => x.econ.fuelMix);
+    return { short, plenty, dearFuel, energy, steel: ins.steel === base.steel, fuelQ, coalQ, mix: E.fuelMix, line: fuelMixOf(c), ok: mixes.every(m => m >= 0 && m <= 1), users: FUEL_USERS.slice() };
+  })()`);
+  assert(r.short < r.plenty && r.dearFuel < r.plenty, 'a shortage of fuel, or dear fuel, moves the mix toward coal: ' + JSON.stringify(r));
+  assert(Math.abs(r.energy - 6) < 1e-9 && r.steel, 'the same energy, the other inputs untouched: ' + JSON.stringify(r));
+  assert(r.ok && r.users.includes('fishery') && r.users.includes('applianceFactory') && !r.users.includes('steelMill'), 'mixes stay shares; steel mills keep their coking coal: ' + JSON.stringify(r.users));
+  assert(r.mix == null || r.mix >= 1 - 1e-9 || r.coalQ > 0, 'coal burned in place of fuel is bought on the market: ' + JSON.stringify(r));
+  assert(r.line && /fuel|coal/.test(r.line.why), 'the Trade tab can say why');
+  console.log('    a nation\'s mix:', r.mix.toFixed(2), r.line.why);
+});
+
 test('weekly markets: prices and reserves move every week, the month\'s work runs once, and a save keeps the week', () => {
   const r = run(`(() => {
     const g = createGame('weekly', { size: 'small', countries: 8 }); setPlayer(g, 0);
