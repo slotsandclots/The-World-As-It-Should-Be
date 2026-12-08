@@ -1302,7 +1302,7 @@ function wvInstallHooks() {
     wrap._wvCounterBound = true;
     wrap.addEventListener('click', e => {
       if (!_wvCounterHits.length || typeof UI === 'undefined' || UI.suppressClick) return;
-      if (e.target && e.target.closest && e.target.closest('#map-zoom, #map-modes, #outliner, #campaign-box')) return;
+      if (e.target && e.target.closest && e.target.closest('#map-zoom, #map-modes, #map-legend, #outliner, #campaign-box, #choose-banner')) return;
       const wr = wrap.getBoundingClientRect();
       const mx = e.clientX - wr.left, my = e.clientY - wr.top;
       for (let i = 0; i < _wvCounterHits.length; i++) {

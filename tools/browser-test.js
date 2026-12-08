@@ -563,7 +563,54 @@ const { chromium } = require('playwright');
   await page.check('#set-hc');
   const setOk = await page.evaluate(() => document.body.classList.contains('cb') && document.body.classList.contains('hc') && document.body.classList.contains('ui-scaled'));
   if (!setOk) errors.push('Settings modal did not apply colorblind, high-contrast, and UI scale classes');
+  await page.click('[data-set-scale="90"]');
+  await page.check('#set-hc');
+  const hcScaledCheck = await page.evaluate(() => {
+    const mb = document.querySelector('#map-modes button');
+    const lg = document.getElementById('map-legend');
+    const tip = document.getElementById('map-tooltip');
+    return {
+      modeFont90: mb ? parseFloat(getComputedStyle(mb).fontSize) : 0,
+      lgBg: lg ? getComputedStyle(lg).backgroundColor : '',
+      lgBorder: lg ? getComputedStyle(lg).borderColor : '',
+      tipBg: tip ? getComputedStyle(tip).backgroundColor : '',
+      tipBorder: tip ? getComputedStyle(tip).borderColor : '',
+    };
+  });
+  if (!(hcScaledCheck.modeFont90 > 0 && hcScaledCheck.modeFont90 < 8.4)) errors.push('90% scale did not shrink #map-modes button font: ' + JSON.stringify(hcScaledCheck));
+  if (hcScaledCheck.lgBg !== 'rgb(255, 255, 255)' || hcScaledCheck.tipBg !== 'rgb(255, 255, 255)' || hcScaledCheck.lgBorder !== 'rgb(36, 24, 12)') {
+    errors.push('High contrast failed to style #map-legend / #map-tooltip: ' + JSON.stringify(hcScaledCheck));
+  }
   await page.click('.backdrop button:has-text("Reset defaults")');
+  await page.click('.backdrop button:has-text("Done")');
+  await drain();
+
+  // Help modal speed string & Escape dismissal + Workspace floating window ID uniqueness & sync.
+  await page.click('#btn-menu'); await page.click('.backdrop button:has-text("How to play")');
+  const helpBody = await page.textContent('.modal .modal-body');
+  if (!/1.?5 for speed/.test(helpBody || '')) errors.push('Help modal missing "1–5 for speed" text');
+  await page.keyboard.press('Escape');
+  if (await page.$('#modal-root .backdrop')) errors.push('Escape did not close dismissible Help modal');
+  await page.click('#tabs [data-tab="economy"]');
+  const wsSyncCheck = await page.evaluate(() => {
+    if (typeof Workspace === 'undefined' || !Workspace.openWindow) return { skip: true };
+    Workspace.openWindow('economy', 'monthly-budget', 'Monthly budget');
+    Workspace.openWindow('economy', 'policy', 'Policy');
+    const counts = {};
+    for (const el of document.querySelectorAll('[id]')) counts[el.id] = (counts[el.id] || 0) + 1;
+    const dups = Object.entries(counts).filter(([, n]) => n > 1);
+    const floatTax = document.querySelector('.ws-win [data-policy="tax"]');
+    let synced = false;
+    if (floatTax) {
+      floatTax.value = String(Math.min(parseFloat(floatTax.max), parseFloat(floatTax.value) + 0.01));
+      floatTax.dispatchEvent(new Event('input', { bubbles: true }));
+      const a = document.querySelector('#pv-tax'), b = document.querySelector('[data-ws-id="pv-tax"]');
+      synced = !!(a && b && a.textContent === b.textContent);
+    }
+    document.querySelectorAll('.ws-win [data-ws-win-close]').forEach(btn => btn.click());
+    return { dups, synced };
+  });
+  if (!wsSyncCheck.skip && (wsSyncCheck.dups.length || !wsSyncCheck.synced)) errors.push('Workspace floating window ID uniqueness/sync failed: ' + JSON.stringify(wsSyncCheck));
   await drain();
   const impOk = await page.evaluate(async () => {
     const bad = await App.importSaveText('not json');

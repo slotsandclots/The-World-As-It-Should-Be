@@ -89,6 +89,13 @@ function checkInvariants(game) {
       if (!(b.level >= 0 && sl >= 0 && sl <= b.level)) fail('building ownership stays within levels', `${p.name} ${b.t} stateLvl=${sl} level=${b.level}`);
     }
     if (!(p.housing >= 0)) fail('housing is non-negative', `${p.name} ${p.housing}`);
+    if (typeof carryingCapacityOf === 'function') {
+      const ownerC = game.countries[p.owner];
+      const cap = carryingCapacityOf(p, ownerC);
+      if (!(cap > 0 && Number.isFinite(cap))) fail('carrying capacity is positive and finite', `${p.name} cap=${cap}`);
+      const ng = naturalGrowth(p, (p.fb && p.fb.peasants) || 1, ownerC);
+      if (!(ng.birth >= 0 && ng.death >= 0 && Number.isFinite(ng.net))) fail('natural growth rates are finite and non-negative', `${p.name} birth=${ng.birth} death=${ng.death}`);
+    }
   }
 
   // --- Alliances, wars and blocs refer to living nations, and a nation is not its own enemy or ally.
