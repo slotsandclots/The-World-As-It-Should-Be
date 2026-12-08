@@ -921,6 +921,51 @@ test('refugees flee the fighting: home first, then abroad by the host\'s stance;
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('a state church hounds other faiths: believers leave for a country of their faith, and come home when it stops', () => {
+  const r = run(`(() => {
+    const g = createGame('faith', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 2; i++) { tick(g); g.pending.length = 0; }
+    g.wars.length = 0;
+    const provs = g.world.provinces;
+    // A province of ours beside a neighbour of another faith.
+    let p = null, q = null;
+    for (const a of provs) { if (a.owner < 0 || !a.pops) continue; const b = a.neighbors.map(i => provs[i]).find(x => x.owner >= 0 && x.owner !== a.owner && x.pops); if (b) { p = a; q = b; break; } }
+    const c = g.countries[p.owner], h = g.countries[q.owner];
+    ensureLaws(c);
+    const fa = (c.faith + 1) % 3 === c.faith ? c.faith + 1 : (c.faith + 1) % 3;
+    h.faith = fa; h.refugeeStance = 'admit';
+    p.occ = null; p.rel = { [c.faith]: 0.7, [fa]: 0.3 };
+    const share0 = p.rel[fa], pop0 = p.pop, cash0 = Object.keys(p.wealth || {}).reduce((s, t) => s + (p.wealth[t] || 0) * (p.pops[t] || 0), 0);
+    // Tolerance: no one leaves.
+    c.laws.church = 'tolerant'; c.laws.citizenship = 'restricted';
+    for (let i = 0; i < 4; i++) faithFlight(g, {});
+    const tolerantLeft = p.rel[fa] < share0 - 1e-9;
+    // A state church with restricted citizenship: they leave, more under persecution.
+    c.laws.church = 'state';
+    for (let i = 0; i < 24; i++) faithFlight(g, {});
+    const recs = Object.entries(q.refugees || {}).concat(...provs.filter(x => x.owner === h.id && x.refugees).map(x => Object.entries(x.refugees)));
+    const rec = recs.find(([k, v]) => v[2] === 3 && v[3] === fa && v[1] === c.id);
+    const left = share0 - p.rel[fa], n = rec ? rec[1][0] : 0;
+    const Y = c._ref || {};
+    // They stay away while the church hounds them, and go home once it stops.
+    const host = provs.find(x => x.refugees && Object.values(x.refugees).some(v => v[2] === 3 && v[1] === c.id));
+    const n1 = n;
+    refugeesReturn(g, {});
+    const stayed = rec ? rec[1][0] : 0;
+    c.laws.church = 'tolerant';
+    const relHome0 = p.rel[fa];
+    for (let i = 0; i < 12; i++) refugeesReturn(g, {});
+    const after = host && host.refugees ? Object.values(host.refugees).filter(v => v[2] === 3 && v[1] === c.id).reduce((s, v) => s + v[0], 0) : 0;
+    return { tolerantLeft, left, n: n1, faithYear: Y.faith || 0, stayedShare: n1 > 0 ? stayed / n1 : 0, cameHome: after < n1 * 0.9, relBack: p.rel[fa] > relHome0, popFell: p.pop < pop0, sane: __sane(g) };
+  })()`);
+  assert(!r.tolerantLeft, 'freedom of worship should drive no one out');
+  assert(r.left > 0 && r.n > 0 && r.faithYear > 0, `a state church with restricted citizenship should drive believers of other faiths to a country of their faith (${r.left}, ${r.n})`);
+  assert(r.popFell, 'those who leave should leave the province');
+  assert(r.stayedShare > 0.95, `they should stay away while the church hounds them (${r.stayedShare})`);
+  assert(r.cameHome && r.relBack, 'they should come home, with their faith, once the state church stops hounding them');
+  assert(r.sane.length === 0, r.sane.join(', '));
+});
+
 test('famine: hunger builds into mass death and flight; relief costs the treasury or the owners; it ends and is remembered', () => {
   const r = run(`(() => { const g = createGame('fam1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }

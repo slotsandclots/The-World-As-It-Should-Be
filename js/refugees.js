@@ -218,6 +218,89 @@ function persecutionFlight(game, flows) {
   }
 }
 
+// Persecution by a state church: where one faith is the state's (the church law) and citizenship is restricted
+// or persecuting, believers of other faiths are hounded (barred from office, their schools and temples closed)
+// and some leave for a country of their own faith within reach (FAITH_FLIGHT a year, more under persecution).
+// They are refugees like the others: the host's border stance decides (its own believers count as kin), they
+// arrive as laborers with what they could carry, bring their faith, and go home only when the state church
+// stops hounding them (the church law or citizenship changes). Kept apart from war refugees (flag 3, key 'f').
+const FAITH_FLIGHT = { restricted: 0.005, persecution: 0.015, MIN: 0.02 };
+function faithHounds(c) {
+  return !!(c && c.alive && c.laws && c.laws.church === 'state' && FAITH_FLIGHT[c.laws.citizenship]);
+}
+// The nearest foreign province (within six provinces) of a country whose faith is fa, at peace with us.
+function faithDestination(game, c, from, fa) {
+  const provs = game.world.provinces, seen = new Set([from.id]);
+  let frontier = [from.id];
+  for (let depth = 1; depth <= 6 && frontier.length; depth++) {
+    const next = [];
+    for (const id of frontier) for (const q of provs[id].neighbors) {
+      if (seen.has(q)) continue;
+      seen.add(q); next.push(q);
+      const d = provs[q], o = d.owner >= 0 ? game.countries[d.owner] : null;
+      if (o && o !== c && o.alive && o.faith === fa && d.pops && !warBetween(game, c.id, o.id)) return d;
+    }
+    frontier = next;
+  }
+  return null;
+}
+// Take n believers of faith fa out of province p, across all classes (as takePeople does for a culture).
+function takeBelievers(p, fa, n, carry) {
+  const share = (p.rel && p.rel[fa]) || 0;
+  if (share <= 0 || n <= 0) return {};
+  n = Math.min(n, p.pop * share * 0.95);
+  const f = n / Math.max(1, p.pop), taken = {};
+  let savings = 0;
+  for (const t of POP_KEYS) {
+    const had = p.pops[t] || 0, x = had * f, w = p.wealth ? p.wealth[t] || 0 : 0;
+    p.pops[t] -= x; taken[t] = x;
+    savings += x * w * carry;
+    // What they leave behind passes to those who stay.
+    if (p.wealth && p.pops[t] > 1) p.wealth[t] = w * (had - x * carry) / p.pops[t];
+  }
+  const before = p.pop;
+  p.pop -= n;
+  p.rel[fa] = Math.max(0, (share * before - n) / Math.max(1, p.pop));
+  p.rel = normShares(p.rel);
+  return { n, savings };
+}
+function faithFlight(game, flows) {
+  const provs = game.world.provinces, R = REFUGEES;
+  for (const c of game.countries) {
+    if (!faithHounds(c)) continue;
+    const rate = perYear(FAITH_FLIGHT[c.laws.citizenship]);
+    for (const p of provs) {
+      if (p.owner !== c.id || !p.pops || !p.rel || p.occ != null) continue;
+      for (const k of Object.keys(p.rel)) {
+        const fa = +k, share = p.rel[k];
+        if (fa === c.faith || !(share >= FAITH_FLIGHT.MIN)) continue;
+        const to = faithDestination(game, c, p, fa);
+        if (!to) continue;
+        const h = game.countries[to.owner], stance = refugeeStance(game, h);
+        // The host's own believers are its kin here: 'only our kin' lets them in.
+        if (stance === 'close') continue;
+        const n = p.pop * share * rate;
+        if (n < 20) continue;
+        const t = takeBelievers(p, fa, n, R.CARRY);
+        if (!t.n) continue;
+        const dead = t.n * Math.min(0.1, journeyLoss(game, p, to, 'laborers').loss), arrive = t.n - dead;
+        arriveWith(to, 'laborers', arrive, arrive > 0 ? t.savings / arrive : 0); to.pop += arrive;
+        to.rel[fa] = (to.rel[fa] || 0) + arrive / Math.max(1, to.pop); to.rel = normShares(to.rel);
+        to.refugees = to.refugees || {};
+        const rec = to.refugees[p.id + 'f'] || (to.refugees[p.id + 'f'] = [0, c.id, 3, fa]);
+        rec[0] += arrive;
+        const Y = refugeeYear(c);
+        Y.fled += t.n; Y.abroad += arrive; Y.road += dead; Y.faith = (Y.faith || 0) + t.n;
+        c._migDead = (c._migDead || 0) + dead;
+        const HY = refugeeYear(h); HY.hostedIn += arrive; HY.from[c.id] = (HY.from[c.id] || 0) + arrive;
+        const key = c.id + ':' + h.id + ':p';
+        const fl = flows[key] || (flows[key] = { c, h, n: 0, turned: 0, stance, persecuted: true });
+        fl.n += arrive;
+      }
+    }
+  }
+}
+
 // Refugees go home once the fighting around their home is over, or settle where they are.
 function refugeesReturn(game, contested) {
   const provs = game.world.provinces, R = REFUGEES;
@@ -229,7 +312,8 @@ function refugeesReturn(game, contested) {
       // The persecuted (flag 1) stay away while the persecution lasts; the expelled (flag 2) go home only if
       // their province has passed to their kin state.
       const hounded = rec[2] === 1 ? home.owner >= 0 && game.countries[home.owner].laws && game.countries[home.owner].laws.citizenship === 'persecution'
-        : rec[2] === 2 ? home.owner !== nat : false;
+        : rec[2] === 2 ? home.owner !== nat
+        : rec[2] === 3 ? home.owner >= 0 && faithHounds(game.countries[home.owner]) && game.countries[home.owner].faith !== rec[3] : false;
       if (!hounded && !contested[home.id] && home.occ == null && home.owner >= 0 && home.pops && p.owner >= 0) {
         const n = rec[0] * perYear(home.owner === nat ? R.HOME : R.LOST);
         // They come out of the shelter's ordinary classes, in proportion, and go home to their trades.
@@ -237,7 +321,14 @@ function refugeesReturn(game, contested) {
         if (n > 1 && tot > n * 4) {
           // Their culture and faith go home with them: the people persecuted for theirs, or their home's mix.
           const P = p.pop, H = home.pop, mix = rec[3] != null ? { [rec[3]]: 1 } : Object.assign({}, home.cult);
-          if (p.cult && home.cult) {
+          // Believers driven out by a state church (flag 3) take their faith home; the rest their culture.
+          if (rec[2] === 3) {
+            if (p.rel && home.rel) {
+              p.rel[rec[3]] = Math.max(0, ((p.rel[rec[3]] || 0) * P - n) / Math.max(1, P - n));
+              home.rel[rec[3]] = ((home.rel[rec[3]] || 0) * H + n) / Math.max(1, H + n);
+              p.rel = normShares(p.rel); home.rel = normShares(home.rel);
+            }
+          } else if (p.cult && home.cult) {
             for (const c2 in mix) {
               p.cult[c2] = Math.max(0, ((p.cult[c2] || 0) * P - mix[c2] * n) / Math.max(1, P - n));
               home.cult[c2] = ((home.cult[c2] || 0) * H + mix[c2] * n) / Math.max(1, H + n);
@@ -296,6 +387,7 @@ function tickRefugees(game) {
     }
   }
   if (typeof takePeople === 'function') persecutionFlight(game, flows);
+  faithFlight(game, flows);
   // A closed door is remembered by the country whose people were turned away.
   for (const k in flows) {
     const f = flows[k];
@@ -317,7 +409,7 @@ function tickRefugees(game) {
   refugeeNews(game, flows);
   if (game.month % 12 === 0) for (const c of game.countries) {
     const Y = c._ref;
-    c.refYear = Y ? { persecuted: Y.persecuted || 0, fled: Y.fled, abroad: Y.abroad, home: Y.home, turned: Y.turned, wall: Y.wall, road: Y.road, back: Y.back, hostedIn: Y.hostedIn, refused: Y.refused || 0, from: Y.from } : null;
+    c.refYear = Y ? { persecuted: Y.persecuted || 0, faith: Y.faith || 0, fled: Y.fled, abroad: Y.abroad, home: Y.home, turned: Y.turned, wall: Y.wall, road: Y.road, back: Y.back, hostedIn: Y.hostedIn, refused: Y.refused || 0, from: Y.from } : null;
     if (Y) {
       const S = game.stats.refugees = game.stats.refugees || { fled: 0, abroad: 0, turned: 0, wall: 0, road: 0, back: 0 };
       for (const k in S) S[k] += Y[k] || 0;
