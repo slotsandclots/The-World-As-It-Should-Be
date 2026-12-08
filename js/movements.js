@@ -21,7 +21,8 @@ const MOVEMENTS = {
   agrarian: {
     name: 'Agrarian League', icon: '🌾', gov: null,
     desc: 'Peasants demanding relief from taxes and landlords.',
-    support: c => share(c, 'peasants') * 100 * clamp((32 - c.econ.solType.peasants) / 25, 0, 1.2) * 0.6,
+    // A famine is remembered in the countryside (famine.js): the league grows on it for a decade.
+    support: c => share(c, 'peasants') * 100 * clamp((32 - c.econ.solType.peasants) / 25, 0, 1.2) * 0.6 + Math.min(10, (c.famineMemory || 0) * 15),
     demand: { text: 'Cut taxes to 20% or less', met: c => c.policy.tax <= 0.2, enact: c => { c.policy.tax = Math.min(c.policy.tax, 0.2); } },
   },
   liberal: {
@@ -40,7 +41,7 @@ const MOVEMENTS = {
   nationalist: {
     name: 'Nationalist Movement', icon: '⚑', gov: 'fascist',
     desc: 'Veterans and patriots demanding a strong army and national revenge.',
-    support: c => (share(c, 'soldiers') * 3 + share(c, 'officials') * 1.5 + share(c, 'peasants') * 0.25 + share(c, 'workers') * 0.3) * 100 * clamp(c.warExhaustion / 100 + Math.max(0, c.ideo.auth) + (c.revanchism || 0) * 1.2, 0, 1.6),
+    support: c => (share(c, 'soldiers') * 3 + share(c, 'officials') * 1.5 + share(c, 'peasants') * 0.25 + share(c, 'workers') * 0.3) * 100 * clamp(c.warExhaustion / 100 + Math.max(0, c.ideo.auth) + (c.revanchism || 0) * 1.2, 0, 1.6) + Math.min(8, (c.refShare || 0) * 150), // a large refugee share stirs the native-born (refugees.js)
     demand: { text: 'Raise military spending to 5% of GDP', met: c => c.policy.military >= 5, enact: c => { c.policy.military = Math.max(c.policy.military, 5); } },
   },
   clerical: {
@@ -151,7 +152,7 @@ function tickMovements(game, c) {
       if (m.support > 15 && m.radicalism > 60 && game.rng.chance(0.05)) {
         // A repressive government cracks down with the same action the player has (sim.js, DOMESTIC_ACTIONS): the most
         // radical movements are broken, at its cost and no more than once a year.
-        if (GOVS[c.gov].repression >= 1.2 && game.rng.chance(0.6)) { if (typeof doDomestic === 'function') doDomestic(game, c, 'crackdown'); else suppressMovement(game, c, k); }
+        if (repressionOf(c) >= 1.2 && game.rng.chance(0.6)) { if (typeof doDomestic === 'function') doDomestic(game, c, 'crackdown'); else suppressMovement(game, c, k); }
         else if (!MOVEMENTS[k].demand.met(c) && k !== 'liberal' && k !== 'monarchist') enactDemand(game, c, k);
       }
     }

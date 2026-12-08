@@ -114,7 +114,8 @@ function naturalGrowth(p, fb, c, knownLoad) {
   const dev = developmentOf(p);
   const load = knownLoad != null ? knownLoad : carryingLoadOf(p, c);
   const crowd = Math.max(0, load - 0.3) / 0.7;
-  const birth = 0.00235 * (1 - 0.48 * dev) / (1 + 0.65 * crowd * crowd);
+  // Few children are born in a famine (famine.js).
+  const birth = 0.00235 * (1 - 0.48 * dev) / (1 + 0.65 * crowd * crowd) * (p.famine && typeof FAMINE !== 'undefined' ? FAMINE.BIRTHS : 1);
   // Healthcare saves lives (healthCare: 0 = none, ~0.33 = typical, 1 = lavish).
   // Aging populations and land/resource scarcity increase mortality as provinces fill.
   const elderly = c && c.elderly != null ? c.elderly : 0.06;

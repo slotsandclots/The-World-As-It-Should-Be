@@ -76,6 +76,12 @@ function absorbSubject(game, subId, peaceful) {
     if (peaceful && p.conquered) p.conquered.month = game.month - 60;
   }
   if (!peaceful) addInfamy(game, O.id, 15);
+  // The last province's transfer already ended the subject (eliminateCountry writes an annexation record):
+  // one event, one record, weighed as the absorption it was rather than a conquest.
+  const last = game.chronicle && game.chronicle[game.chronicle.length - 1];
+  if (last && last.t === 'annexation' && last.m === game.month && last.a[0] === O.id && last.a[1] === subId) {
+    last.x = peaceful ? 0.5 : 0.8; last.d = { subject: true, peaceful: !!peaceful };
+  } else chronicle(game, 'annexation', [O.id, subId], peaceful ? 0.5 : 0.8, { subject: true, peaceful: !!peaceful });
   logNews(game, `${S.name} is ${peaceful ? 'integrated into' : 'annexed by'} ${O.name}.`, 'diplo', [O.id, subId]);
 }
 

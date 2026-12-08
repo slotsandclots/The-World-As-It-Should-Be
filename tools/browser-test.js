@@ -16,6 +16,12 @@ const { chromium } = require('playwright');
     if (yearPaper) return;
     yearPaper = await page.evaluate(() => { const m = document.querySelector('.backdrop .modal.paper'); return m ? m.textContent.slice(0, 200) : null; });
   };
+  // The launcher (Windows instead of tabs): a page opens through its category, then its row beneath when the category has several.
+  const openTab = async t => {
+    const cat = await page.evaluate(t => tabGroupOf(t)[0], t);
+    await page.click(`#tabs [data-cat="${cat}"]`);
+    if (await page.evaluate(() => UI.tab) !== t) await page.click(`#subtabs [data-tab="${t}"]`);
+  };
   const drain = async () => {
     for (let k = 0; k < 10; k++) {
       await checkYearPaper();
@@ -39,20 +45,39 @@ const { chromium } = require('playwright');
   await drain();
   if (!yearPaper || !/The year in review/.test(yearPaper)) errors.push('The year in review did not open in January: ' + yearPaper);
   // ... and it can be opened again from the News tab.
-  await page.click('#tabs [data-tab="news"]');
+  await openTab('news');
   const yb = await page.$('[data-act="yearpaper"]');
   if (!yb) errors.push('The News tab has no button for the year in review');
   else { await yb.click(); if (!(await page.$('.backdrop .modal.paper'))) errors.push('The year in review did not open from the News tab'); await drain(); }
-  const tabs = await page.$$eval('#tabs [data-tab]', els => els.map(e => e.dataset.tab));
-  for (const t of tabs) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
+  const tabs = await page.evaluate(() => TABS.map(t => t[0]));
+  for (const t of tabs) { await openTab(t); await drain(); }
+  // The launcher: seven categories, Economy's five pages beneath it, and a category reopens the page last seen in it.
+  const cats = await page.$$eval('#tabs [data-cat]', els => els.length);
+  if (cats !== 7) errors.push('The launcher should show 7 categories: ' + cats);
+  await openTab('market');
+  const econPages = await page.$$eval('#subtabs [data-tab]', els => els.map(e => e.dataset.tab).join(','));
+  if (econPages !== 'economy,market,trade,pops,ledger') errors.push('The Economy category should list its pages beneath: ' + econPages);
+  await openTab('news'); await page.click('#tabs [data-cat="economy"]');
+  if (await page.evaluate(() => UI.tab) !== 'market') errors.push('A category should reopen the page last seen in it');
+  await openTab('military');
+  if (!(await page.$eval('#subtabs', el => el.classList.contains('hidden')))) errors.push('A category with one page should hide the row beneath');
   // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on Politics tab.
-  await page.click('#tabs [data-tab="overview"]');
+  await openTab('overview');
   if (!(await page.$('#tab-body .nh-coa .coa'))) errors.push('Nation overview header should render the national coat of arms');
-  await page.click('#tabs [data-tab="politics"]');
+  await openTab('politics');
   const constCells = await page.$$eval('#tab-body .const-grid .const-cell', els => els.length);
   if (constCells < 9) errors.push('Politics tab should render the 9-cell constitution visual matrix: ' + constCells);
+  // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
+  await openTab('pops');
+  if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');
+  else {
+    await page.click('#tab-body [data-act="refstance"][data-s="close"]'); await drain();
+    const st = await page.evaluate(() => App.game.countries[App.game.player].refugeeStance);
+    if (st !== 'close') errors.push('Choosing to close the border should set the stance: ' + st);
+    await page.click('#tab-body [data-act="refstance"][data-s="auto"]'); await drain();
+  }
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
-  await page.click('#tabs [data-tab="economy"]');
+  await openTab('economy');
   // Pie charts: revenue and spending at least, with a legend; a click on a slice says what is behind it.
   const pies = await page.$$eval('#tab-body .pie', els => els.map(e => ({ id: e.dataset.pie, slices: e.querySelectorAll('.pie-slice').length, rows: e.querySelectorAll('.pie-row').length })));
   if (!pies.some(p => p.id === 'revenue') || !pies.some(p => p.id === 'spending') || pies.some(p => !p.slices || p.slices !== p.rows)) errors.push('The Economy tab should show revenue and spending charts with a legend row per slice: ' + JSON.stringify(pies));
@@ -63,9 +88,12 @@ const { chromium } = require('playwright');
   }
   await page.screenshot({ path: process.env.PIE_SHOT || '/dev/null', fullPage: false }).catch(() => {});
   if (!(await page.$('#tab-body .econ-pulse .mflow-svg'))) errors.push('The Economy tab should render the Business Cycle & Money Flow diagram');
-  await page.click('#tabs [data-tab="pops"]');
+  await openTab('pops');
   if (!(await page.$('#tab-body .pops-vis .sol-chart'))) errors.push('The Pops tab should render the Living Standard vs. Expectation chart');
-  await page.click('#tabs [data-tab="economy"]');
+  await openTab('economy');
+  // Wage bargaining (economy.js): the bargained share of value added and its causes are shown.
+  const barg = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /Wages' share of value added/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
+  if (!barg || !/bargained/.test(barg.text) || !/labor law/.test(barg.tip)) errors.push('The Economy tab should show wages\' bargained share of value added and its causes: ' + JSON.stringify(barg));
   const pw = await page.evaluate(() => {
     const el = document.querySelector('input[data-policy="tax"]'), c = App.game.countries[App.game.player], tax0 = c.policy.tax;
     if (!el) return { err: 'no tax slider' };
@@ -208,7 +236,7 @@ const { chromium } = require('playwright');
     becomeWorldWar(g, war, 3);
   });
   await drain();
-  for (const t of ['leader', 'politics', 'military', 'world', 'research']) { await page.click(`#tabs [data-tab="${t}"]`); await drain(); }
+  for (const t of ['leader', 'politics', 'military', 'world', 'research']) { await openTab(t); await drain(); }
   // The record of a war: the player at war shows its dead, the casualty chart and the latest battles.
   await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player], n = getNeighbors(g, c.id).find(id => !atWarWith(g, c.id, id));
@@ -217,7 +245,7 @@ const { chromium } = require('playwright');
     for (let i = 0; i < 4; i++) fightFronts(g, w), warToll(g, w), g.month++;
     g.month -= 4;
   });
-  await page.click('#tabs [data-tab="military"]'); await drain();
+  await openTab('military'); await drain();
   const warText = await page.$eval('#tab-body', el => el.textContent);
   if (!/Our dead/.test(warText) || !/Battles\s*\d+ fought/.test(warText)) errors.push('The war card should show the dead and the battles fought: ' + warText.slice(0, 200));
   // War on the Map overlay, Military Command Screen, and Seasonal atmosphere controls.
@@ -247,7 +275,7 @@ const { chromium } = require('playwright');
   });
   if (!wvCheck.hasWarBtn || !wvCheck.hasSeaBtn) errors.push('War overlay / Season buttons missing from #map-zoom: ' + JSON.stringify(wvCheck));
   if (!wvCheck.hasGauge || !wvCheck.hasSupply || !wvCheck.hasCommander || !wvCheck.hasFrontViz) errors.push('Military Command Screen visuals incomplete: ' + JSON.stringify(wvCheck));
-  await page.click('#tabs [data-tab="politics"]');
+  await openTab('politics');
   if (!(await page.$('#tab-body .pie[data-pie="clout"]'))) errors.push('The Politics tab should show interest groups by clout');
   await page.hover('[data-tip="revanchism"]');
   // Hear an interest group's price: the dialog names their bill or policy, with no political capital.
@@ -283,10 +311,10 @@ const { chromium } = require('playwright');
     return false;
   });
   if (promised) {
-    await page.click('#tabs [data-tab="economy"]');
+    await openTab('economy');
     const econ = await page.$eval('#tab-body', el => el.textContent);
     if (!/Promises:/.test(econ)) errors.push('A paid price should be listed as a promise under the sliders');
-    await page.click('#tabs [data-tab="politics"]');
+    await openTab('politics');
   }
   // Workspace: Watch List pin/unpin, floating window pop-out, and per-tab card customization.
   await page.click('[data-ws-watch-toggle]');
@@ -306,12 +334,12 @@ const { chromium } = require('playwright');
   });
   if (wsWinOk.wins !== 1 || wsWinOk.ctrls < 1) errors.push('Workspace floating window / card customization failed: ' + JSON.stringify(wsWinOk));
   await page.click('[data-ws-act="reset-all"]');
-  await page.click('#tabs [data-tab="leader"]');
+  await openTab('leader');
   const fig = await page.$('[data-act="figure"][data-a="patronize"]:not([disabled])');
   if (fig) { await fig.click(); await drain(); }
   for (let i = 0; i < 3; i++) { await drain(); await page.click('#btn-next'); }
   await drain();
-  await page.click('#tabs [data-tab="world"]');
+  await openTab('world');
   // The trade map mode: filter by a good, then hover a trade line.
   await page.click('[data-mode="trade"]');
   await page.selectOption('#trade-good', '0');
@@ -359,13 +387,13 @@ const { chromium } = require('playwright');
     if (r.calm > 0 && !(r.during < r.calm)) errors.push(`A world war should thin the trade lanes (${r.calm.toFixed(1)} → ${r.during.toFixed(1)})`);
   }
   // Diplomatic Web: rendered in Diplomacy & Blocs with interactive filters and expandable modal.
-  await page.click('#tabs [data-tab="diplomacy"]');
+  await openTab('diplomacy');
   const dwInfo = await page.evaluate(() => ({
     svg: !!document.querySelector('#tab-body .dw-svg'),
     nodes: document.querySelectorAll('#tab-body .dw-node').length
   }));
   if (!dwInfo.svg || dwInfo.nodes < 1) errors.push('Diplomatic Web did not render in Diplomacy tab: ' + JSON.stringify(dwInfo));
-  await page.click('#tabs [data-tab="blocs"]');
+  await openTab('blocs');
   await page.click('#tab-body [data-dw-expand]');
   const dwModalOk = await page.evaluate(() => !!document.querySelector('.modal.dw-modal .dw-svg'));
   if (!dwModalOk) errors.push('Diplomatic Web expanded modal did not open from Blocs tab');
@@ -419,20 +447,20 @@ const { chromium } = require('playwright');
   });
   if (ol !== 'ok') errors.push('Outliner HUD check failed: ' + ol);
   // New hover breakdowns: growth, faction loyalty, market price, pop needs, and spending-by-cause pie chart.
-  await page.click('#tabs [data-tab="economy"]');
+  await openTab('economy');
   if (!(await page.$('#tab-body .pie[data-pie="cause"]'))) errors.push('The Economy tab should show the Spending by cause pie chart');
   await page.hover('#tab-body [data-tip="growth"]');
   if (!/Trend growth/.test((await page.textContent('#tip')) || '')) errors.push('Growth hover breakdown did not show trend growth');
-  await page.click('#tabs [data-tab="politics"]');
+  await openTab('politics');
   await page.hover('#tab-body [data-tip^="faction:"] >> nth=0');
   if (!/Heading toward/.test((await page.textContent('#tip')) || '')) errors.push('Faction loyalty hover breakdown did not show target');
-  await page.click('#tabs [data-tab="market"]');
+  await openTab('market');
   await page.hover('#tab-body [data-tip^="price:"] >> nth=0');
   if (!/Domestic supply/.test((await page.textContent('#tip')) || '')) errors.push('Market price hover breakdown did not show supply/demand');
-  await page.click('#tabs [data-tab="pops"]');
+  await openTab('pops');
   await page.hover('#tab-body [data-tip^="pop:"] >> nth=0');
   if (!/Basic needs/.test((await page.textContent('#tip')) || '')) errors.push('Pop needs hover breakdown did not show basic needs');
-  await page.click('#tabs [data-tab="trade"]');
+  await openTab('trade');
   if (!(await page.$('#tab-body table.list'))) errors.push('The Trade screen should list our trade by good');
   { const tt = await page.$eval('#tab-body', el => el.textContent);
     if (!/Trade actions/.test(tt) || !/Set tariffs \(Economy\)/.test(tt) || !/Export bans & stockpiles/.test(tt)) errors.push('The Trade tab should show Trade actions with tariffs, bans, and stockpiles');
@@ -535,6 +563,9 @@ const { chromium } = require('playwright');
   if (!/^twaisb-my-exported-empire-.*\.json$/.test(dlName)) errors.push('Save & export download filename mismatch: ' + dlName);
   await page.waitForTimeout(250);
   await page.click('#btn-menu'); await page.click('.backdrop button:has-text("Load game")');
+  // Wait for the dialog to render before checking it (on a busy machine it can take longer than the click).
+  await page.waitForSelector('.backdrop #save-dropzone', { timeout: 5000 }).catch(() => {});
+  await page.waitForSelector('.backdrop .ss-exp', { timeout: 5000 }).catch(() => {});
   if (!(await page.$('.backdrop #save-dropzone')) || !(await page.$('.backdrop .ss-exp'))) errors.push('Load modal missing dropzone or Export slot button');
   await page.click('.backdrop [data-slot]');
   await page.waitForFunction(() => !document.querySelector('.backdrop'));
@@ -543,7 +574,7 @@ const { chromium } = require('playwright');
   await drain();
 
   // History Book modal, Settings & accessibility, and save JSON export/import validation.
-  await page.click('#tabs [data-tab="news"]');
+  await openTab('news');
   await page.click('#tab-body [data-act="historybook"]');
   if (!(await page.$('.modal.hbook .hb-verdict'))) errors.push('History Book modal did not render the Verdict of History');
   await page.click('.modal.hbook [data-hb-scope="world"]');
@@ -582,7 +613,7 @@ const { chromium } = require('playwright');
   if (!/1.?5 for speed/.test(helpBody || '')) errors.push('Help modal missing "1–5 for speed" text');
   await page.keyboard.press('Escape');
   if (await page.$('#modal-root .backdrop')) errors.push('Escape did not close dismissible Help modal');
-  await page.click('#tabs [data-tab="economy"]');
+  await openTab('economy');
   const wsSyncCheck = await page.evaluate(() => {
     if (typeof Workspace === 'undefined' || !Workspace.openWindow) return { skip: true };
     Workspace.openWindow('economy', 'monthly-budget', 'Monthly budget');

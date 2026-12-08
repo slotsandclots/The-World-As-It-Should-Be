@@ -20,9 +20,84 @@ Object.assign(UI, {
         <div class="kv"><span>Emigrants last year</span><span>${fmtPop((c.migYear && c.migYear.out) || 0)}</span></div>
         <div class="kv" title="Our people who set out last year, at home or abroad, and did not arrive: more over long roads, borders and seas, in winter, among the poorest, and many more when fleeing occupation.${(c.migYear && c.migYear.fled) ? ' Of them, ' + fmtPop(c.migYear.fled) + ' were fleeing occupied land.' : ''}"><span>Died on the move last year</span><span class="${(c.migYear && c.migYear.dead) > 0.0005 * (c.pop || 1) ? 'bad' : ''}">${fmtPop((c.migYear && c.migYear.dead) || 0)}${(c.migYear && c.migYear.moved) ? ` <span class="muted small">(${pct(c.migYear.dead / c.migYear.moved, 1)} of ${fmtPop(c.migYear.moved)} who moved)</span>` : ''}</span></div>
       </div>`;
+    h += this.refugeesHtml(c, g) + this.famineHtml(c, g) + this.removalHtml(c, g);
     const claims = (c.claims || []).map(pid => g.world.provinces[pid]).filter(p => p.owner !== c.id);
     if (claims.length) h += `<p class="small" style="margin-bottom:0"><b>Our people abroad:</b> ${claims.slice(0, 6).map(p => `${esc(p.name)} (${esc(g.countries[p.owner].name)})`).join(', ')}${claims.length > 6 ? '…' : ''}. Nationalists want them brought home.</p>`;
     return h + '</div>';
+  },
+
+  // Refugees from war (refugees.js): who fled, who we shelter, who we turned away, and our border.
+  refugeesHtml(c, g) {
+    const Y = c.refYear || {}, now = c._ref || {};
+    const cur = refugeeStance(g, c), auto = !c.refugeeStance, lawStance = defaultRefugeeStance(g, c);
+    const at = typeof isAtWar === 'function' && isAtWar(g, c.id);
+    const hosts = Object.entries(Y.from || {}).filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .map(([id, n]) => `${esc(g.countries[id].name)} (${fmtPop(n)})`).join(', ');
+    const kv = (label, v, cls, tip) => `<div class="kv"${tip ? ` title="${esc(tip)}"` : ''}><span>${label}</span><span class="${cls || ''}">${v}</span></div>`;
+    let h = `<h4>Refugees</h4><p class="small muted" style="margin-top:0">War drives people from the provinces being fought over: to safe provinces at home first, then across the nearest border at peace with both sides. They go home when the fighting there ends (slowly if the peace gave their home away), and some settle for good.</p><div class="grid2">`;
+    h += kv('We shelter now', `${fmtPop(c.refHosted || 0)} <span class="muted small">(${pct(c.refShare || 0, 1)} of our people)</span>`, (c.refShare || 0) > REFUGEES.BURDEN ? 'bad' : '', 'Refugees from foreign wars living in our provinces. They work as laborers, need food and housing, and above a few percent of our people the native-born resent them: the nationalist movement grows.');
+    h += kv('Displaced at home', fmtPop(c.refDisplaced || 0), '', 'Our own people who fled the fighting to safer provinces of ours and have not yet gone home.');
+    h += kv('Fled the fighting last year', fmtPop(Y.fled || 0), (Y.fled || 0) > 0 ? 'bad' : '', `Of them ${fmtPop(Y.home || 0)} found safety at home and ${fmtPop(Y.abroad || 0)} abroad; ${fmtPop(Y.road || 0)} died on the road.${now.fled ? ' So far this year: ' + fmtPop(now.fled) + '.' : ''}`);
+    h += kv('Turned back at foreign borders', `${fmtPop(Y.turned || 0)}${Y.wall ? ` <span class="muted small">(${fmtPop(Y.wall)} died there)</span>` : ''}`, (Y.wall || 0) > 0 ? 'bad' : '');
+    h += kv('Came home last year', fmtPop(Y.back || 0));
+    h += kv('We took in last year', `${fmtPop(Y.hostedIn || 0)}${Y.refused ? ` <span class="muted small">(${fmtPop(Y.refused)} turned away)</span>` : ''}`, '', hosts ? 'From ' + hosts.replace(/<[^>]+>/g, '') : '');
+    h += `</div>${hosts ? `<p class="small" style="margin:4px 0">Last year's refugees came from ${hosts}.</p>` : ''}`;
+    if (Y.persecuted || now.persecuted) h += `<p class="small bad" style="margin:4px 0">Our law of persecution drives minorities abroad: ${fmtPop(Y.persecuted || 0)} fled last year${now.persecuted ? `, ${fmtPop(now.persecuted)} so far this year` : ''} (${pct(REFUGEES.PERSECUTED)} of each persecuted people a year). They come back only once the law is gone.</p>`;
+    if (at && (Y.fled || now.fled)) h += `<p class="small" style="margin:4px 0">Our people flee land the enemy holds (${pct(REFUGEES.OCCUPIED)} a year) and the provinces beside it (${pct(REFUGEES.FRONT, 1)} a year).</p>`;
+    // The border: our choice, with who gains and who loses.
+    const btn = (k, label) => `<button class="${(auto ? k === 'auto' : cur === k) ? 'primary' : ''}" data-act="refstance" data-s="${k}" title="${esc(k === 'auto' ? 'Follow our migration law and politics, as other countries do: today that means ' + REFUGEE_STANCES[lawStance].short + '. A heavy refugee burden or strong nationalists close the door a step further.' : REFUGEE_STANCES[k].desc)}">${label}</button>`;
+    if (c.id !== g.player) return h + `<p class="small muted" style="margin:4px 0 0">Their border to refugees: <b>${esc(REFUGEE_STANCES[cur].name.toLowerCase())}</b>.</p>`;
+    h += `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>Our border to refugees:</b> ${btn('admit', 'Admit')} ${btn('kin', 'Only our kin')} ${btn('close', 'Close')} ${btn('auto', 'By our laws')}</div>
+      <p class="small muted" style="margin:4px 0 0">Now: <b>${esc(REFUGEE_STANCES[cur].name.toLowerCase())}</b>${auto ? ' (by our migration law and politics)' : ''}. ${esc(REFUGEE_STANCES[cur].desc)}</p>`;
+    return h;
+  },
+
+  // Famine (famine.js): hungry provinces, the dead, the relief and its bill, past famines.
+  famineHtml(c, g) {
+    const P = g.world.provinces.filter(p => p.owner === c.id && p.pops);
+    const now = P.filter(p => p.famine), hungry = P.filter(p => !p.famine && (p.hunger || 0) > 0.2).sort((a, b) => b.hunger - a.hunger);
+    const Y = c.famYear || {}, past = (c.famines || []).slice(-3).reverse();
+    const cur = famineRelief(g, c), auto = !c.famineRelief;
+    if (!now.length && !hungry.length && !Y.dead && !past.length && c.id !== g.player) return '';
+    const why = { drought: 'drought', blight: 'blight', floods: 'floods', war: 'the war', 'no money for imports': 'no money to buy grain abroad', 'prices beyond the poor': 'food prices beyond the poor' };
+    let h = `<h4>Famine</h4><p class="small muted" style="margin-top:0">When a disaster strikes a province (a failed harvest, enemy occupation, or imports all but cut off) and its peasants and laborers get less than ${pct(FAMINE.FB)} of their basic food for months, hunger builds into famine; poverty alone does not starve a province. In a famine the poor die (${pct(FAMINE.DEATH)} a year at first, up to twice that, for as long as it lasts: a famine outlasts its cause), few children are born, the survivors flee, every death costs the government its right to rule, and the countryside remembers it for years.</p>`;
+    if (now.length) h += `<div class="alert bad small"><b>Famine</b> in ${now.slice(0, 4).map(p => `${esc(p.name)} (${esc(why[p.famine.cause] || p.famine.cause)}, ${fmtPop(p.famine.dead)} dead so far)`).join(', ')}${now.length > 4 ? '…' : ''}.</div>`;
+    if (hungry.length) h += `<p class="small warn" style="margin:4px 0">Going hungry: ${hungry.slice(0, 4).map(p => `${esc(p.name)} (the poor get ${pct(poorFood(p))} of their food; famine at hunger ${Math.round(p.hunger / FAMINE.AT * 100)}%)`).join(', ')}.</p>`;
+    if (Y.dead) h += `<div class="kv"><span>Died of famine last year</span><span class="bad">${fmtPop(Y.dead)}${Y.relief ? ` <span class="muted small">(relief cost ${fmtMoney(Y.relief)})</span>` : ''}${Y.req ? ` <span class="muted small">(requisitioned ${fmtMoney(Y.req)})</span>` : ''}</span></div>`;
+    if (past.length) h += `<p class="small" style="margin:4px 0">Remembered: ${past.map(f => `${esc(f.name)}, ${gameDate(g, f.since)} (${esc(why[f.cause] || f.cause)}; ${fmtPop(f.dead)} dead)`).join(' · ')}</p>`;
+    const scarred = P.filter(p => !p.famine && p.famScar > 0.02);
+    if (scarred.length) h += `<p class="small warn" style="margin:4px 0">Recovering from famine: ${scarred.slice(0, 4).map(p => `${esc(p.name)} (farms ${pct(1 - famineFactor(p, true))} below normal)`).join(', ')}. The survivors are weakened, their savings spent and the fields half-worked for years.</p>`;
+    if (c.famineMemory) h += `<p class="small" style="margin:4px 0">The countryside remembers: the Agrarian League draws ${Math.min(10, c.famineMemory * 15).toFixed(1)} points of support from past famines, fading over a decade.</p>`;
+    if (c.id !== g.player) return h + `<p class="small muted" style="margin:4px 0 0">Their relief: <b>${esc(FAMINE_RELIEF[cur].name.toLowerCase())}</b>.</p>`;
+    const btn = (k, label) => `<button class="${(auto ? k === 'auto' : cur === k) ? 'primary' : ''}" data-act="famrelief" data-s="${k}" title="${esc(k === 'auto' ? 'Choose by our politics and purse, as other countries do: today that means ' + FAMINE_RELIEF[defaultFamineRelief(g, c)].name.toLowerCase() + '.' : FAMINE_RELIEF[k].desc)}">${label}</button>`;
+    h += `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>Famine relief:</b> ${btn('buy', 'Buy grain')} ${btn('requisition', 'Requisition')} ${btn('none', 'Do nothing')} ${btn('auto', 'By our politics')}</div>
+      <p class="small muted" style="margin:4px 0 0">Now: <b>${esc(FAMINE_RELIEF[cur].name.toLowerCase())}</b>. ${esc(FAMINE_RELIEF[cur].desc)} Relief puts ${pct(FAMINE.RELIEF)} of a basic food basket on every poor table in a famine province.</p>`;
+    return h;
+  },
+
+  // Deportation, expulsion and massacre (removal.js): the record, and for the player the options the laws allow, with their bill.
+  removalHtml(c, g) {
+    const past = (c.atrocities || []).slice(-3).reverse();
+    const rec = past.length ? `<p class="small bad" style="margin:4px 0">On the record: ${past.map(a => `${gameDate(g, a.month)}, ${esc(a.name)}: ${fmtPop(a.n)} ${esc(a.people)} people ${esc(REMOVAL_KINDS[a.kind].verb)}${a.dead ? ` (${fmtPop(a.dead)} dead)` : ''}${a.leader ? ` under ${esc(a.leader)}` : ''}`).join(' · ')}${c.legitScar ? `. The scar on our right to rule: legitimacy cannot rise above ${Math.round(100 - c.legitScar)}.` : ''}</p>` : '';
+    if (c.id !== g.player) return past.length ? `<h4>Forced removal</h4>${rec}` : '';
+    const kinds = ['deport', 'expel', 'massacre'], any = kinds.some(k => removalAllowed(c, k));
+    let h = `<h4>Forced removal</h4>`;
+    if (!any) return h + rec + `<p class="small muted" style="margin:4px 0">Our laws give the state no means to move, drive out or kill a people. Deportation ${esc(removalWhyNot(c, 'deport'))}; expulsion ${esc(removalWhyNot(c, 'expel'))}; massacre ${esc(removalWhyNot(c, 'massacre'))}.</p>`;
+    const wait = c.removalAt != null && g.month - c.removalAt < REMOVAL.COOLDOWN ? REMOVAL.COOLDOWN - (g.month - c.removalAt) : 0;
+    h += `<p class="small muted" style="margin-top:0">The heaviest tools a state has. Each acts on one people in one province, costs legitimacy and infamy, turns the minorities and their kin state against us for a generation, and is written into the record with the leader's name.${wait ? ` The state cannot carry out another for ${wait} months.` : ''}</p>` + rec;
+    const T = removalTargets(g, c).slice(0, 4);
+    if (!T.length) return h + `<p class="small muted">No other people lives in numbers in any of our provinces.</p>`;
+    for (const t of T) {
+      const btns = kinds.map(k => {
+        if (!removalAllowed(c, k)) return `<button disabled title="${esc(REMOVAL_KINDS[k].name + ': ' + removalWhyNot(c, k))}">${REMOVAL_KINDS[k].name}</button>`;
+        const pv = removalPreview(g, c, k, t.p, t.cu);
+        const tip = `${REMOVAL_KINDS[k].desc} ${fmtPop(pv.n)} people; about ${fmtPop(pv.dead)} would die.${pv.cost ? ' Cost ' + fmtMoney(pv.cost) + '.' : ''} Legitimacy −${pv.legit}, infamy +${pv.infamy}${pv.kin && pv.kin.id !== c.id ? `, relations with ${pv.kin.name} −${pv.kinRel}` : ''}; the minorities' loyalty falls and their movement radicalizes.`;
+        return `<button class="danger" data-act="removal" data-k="${k}" data-p="${t.p.id}" data-cu="${t.cu}" ${wait ? 'disabled' : ''} title="${esc(tip)}">${REMOVAL_KINDS[k].name}</button>`;
+      }).join(' ');
+      const kin = kinState(g, t.cu);
+      h += `<div class="kv small"><span>${fmtPop(t.n)} ${esc(cultureName(g, t.cu))} people in ${esc(t.p.name)}${kin && kin.id !== c.id ? ` <span class="muted">(kin of ${esc(kin.name)})</span>` : ''}</span><span style="display:flex;gap:4px">${btns}</span></div>`;
+    }
+    return h;
   },
 
   // ------------------------------------------------------------------ cities and demographics
@@ -83,14 +158,23 @@ Object.assign(UI, {
         <div class="kv"><span>New lending</span><span>${pct((E.lending / (E.moneyStep || 1)) / Math.max(1, E.gdpRealM || E.gdpM), 1)} of output</span></div>
         <div class="kv"><span>Defaults</span><span class="${E.defaults > 0.003 ? 'bad' : ''}">${pct(yearlyOf(E.defaults), 1)} a year</span></div>
       </div>`;
-    // 4c: sticky wages and unemployment insurance.
+    // 4c: wage bargaining (economy.js, bargainParts), sticky wages and unemployment insurance.
+    const bargainTip = (c) => {
+      const B = bargainParts(c), cur = c.econ.bargain || 1;
+      const lines = B.parts.map(q => `${q.label}: ${fmtSigned(q.v * 100)}%`);
+      return `Outside farming, wages take ${pct(ECON.LABOR_SHARE * cur)} of what businesses make (the standard is ${pct(ECON.LABOR_SHARE)}). Set by bargaining under the labor law:\n` +
+        (lines.length ? lines.join('\n') : 'State unions hold pay where the state sets it') +
+        `\nHeading for ${fmtSigned((B.target - 1) * 100)}% over about a year, as contracts are renewed. A bigger share means more for workers and less profit for owners to invest.`;
+    };
     let nb = 0, sq = 0;
     for (const p of c._provs || []) for (const b of p.buildings) { nb++; if ((b.sq || 0) > 0.9) sq++; }
     const rr = E.uiRate || 0, uiS = E.uiShare || 0, uiA = E.uiAvg || 0;
     h += `<h4 style="margin:10px 0 4px">Wages and the jobless</h4>
-      <p class="small muted" style="margin-top:0">Wages are slow to fall, and slowest where unions bargain. When demand drops, pay eats the margin and owners lay workers off instead${c.laws.economy === 'planned' || !ownersAllowed(c) ? ' (a planned economy keeps its plants running instead)' : ''}. Unemployment insurance pays the jobless a share of their class's income. It is funded by contributions set at its long-run cost, so it runs a deficit in slumps and a surplus in booms.</p>
+      <p class="small muted" style="margin-top:0">The labor law sets how hard workers can bargain for their share: free unions win more when workers are scarce, and without protections employers cut pay when they are plentiful. Wages are slow to fall, and slowest where unions bargain. When demand drops, pay eats the margin and owners lay workers off instead${c.laws.economy === 'planned' || !ownersAllowed(c) ? ' (a planned economy keeps its plants running instead)' : ''}. Unemployment insurance pays the jobless a share of their class's income. It is funded by contributions set at its long-run cost, so it runs a deficit in slumps and a surplus in booms.</p>
       <div class="grid2">
         <div class="kv" title="Businesses where wages take over 90% of value added. Above 100%, owners lay workers off."><span>Businesses with squeezed margins</span><span class="${nb && sq / nb > 0.1 ? 'bad' : ''}">${nb ? pct(sq / nb) : '—'}</span></div>
+        <div class="kv" title="${esc(bargainTip(c))}"><span>Wages' share of value added</span><span class="${(E.bargain || 1) < 0.97 ? 'warn' : ''}">${pct(ECON.LABOR_SHARE * (E.bargain || 1))} (${fmtSigned(((E.bargain || 1) - 1) * 100)}% bargained)</span></div>
+        <div class="kv" title="Built up over years where unions are free and the labor movement is large; compulsory under state unions (which do not bargain); driven underground where unions are not protected. Members beyond a core give free unions their bargaining strength. Now heading for ${pct(unionMembersTarget(c))}."><span>Union members</span><span>${pct(unionMembers(c))} of wage earners</span></div>
         <div class="kv" title="Set by the labor law and the welfare budget."><span>Benefit, share of lost income</span><span>${pct(rr)}</span></div>
         <div class="kv"><span>Benefits paid</span><span>${pct(uiS, 2)} of output</span></div>
         <div class="kv"><span>Fund balance</span><span class="${uiA - uiS < -0.002 ? 'warn' : 'good'}">${fmtSigned((uiA - uiS) * 100)}% of output</span></div>
@@ -269,7 +353,13 @@ Object.assign(UI, {
     };
     const up = x => (x.delta || x.later - x.now) > 0;
     const gain = W.groups.filter(up), lose = W.groups.filter(x => !up(x));
-    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}</div>`;
+    // The labor law also changes wage bargaining (economy.js): show where wages' share would head.
+    let barg = '';
+    if (cat === 'labor' && typeof bargainParts === 'function' && c.econ) {
+      const now = bargainParts(c).target, then = bargainParts(c, opt).target, ls = ECON.LABOR_SHARE;
+      if (Math.abs(then - now) > 0.002) barg = `<div class="kv small" title="Outside farming, the labor law sets how hard workers bargain over what businesses make, read against today's labor market (${pct(c.econ.unemployment || 0, 1)} out of work) and the labor movement. The share moves over about a year as contracts are renewed. More for wages is less profit for owners to invest."><span>⚒ Wages' share of value added</span><span class="${then > now ? 'good' : 'bad'}">${pct(ls * now)} → ${pct(ls * then)} over a year · workers' pay ${fmtSigned((then / now - 1) * 100)}%, owners' profits ${fmtSigned(((1 - ls * then) / (1 - ls * now) - 1) * 100)}%</span></div>`;
+    }
+    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}</div>`;
   },
 
   // ------------------------------------------------------------------ ledger
@@ -872,7 +962,17 @@ Object.assign(UI, {
     const parts = mandateParts(g, c), m = mandateOf(g, c);
     const word = mandateWord(m);
     const why = parts.length ? parts.map(p => `${esc(p[0])} ${p[1] >= 0 ? '+' : '−'}${Math.abs(p[1]).toFixed(2)}`).join(' · ') : 'nothing behind it or against it';
-    return `<div class="small" style="margin:4px 0 6px"><b>Mandate:</b> <span class="${m >= 0.1 ? 'good' : m <= -0.1 ? 'bad' : 'muted'}">${word} (${m >= 0 ? '+' : '−'}${Math.abs(m).toFixed(2)})</span> <span class="muted">· ${why}. A strong mandate makes forcing a bill and breaking a promise cheaper, a weak one dearer.</span></div>`;
+    return `<div class="small" style="margin:4px 0 6px"><b>Mandate:</b> <span class="${m >= 0.1 ? 'good' : m <= -0.1 ? 'bad' : 'muted'}">${word} (${m >= 0 ? '+' : '−'}${Math.abs(m).toFixed(2)})</span> <span class="muted">· ${why}. A strong mandate makes forcing a bill and breaking a promise cheaper, a weak one dearer.</span></div>${this.pledgesHtml(c, g)}`;
+  },
+
+  // Bills we promised to consider (a petition, laws.js): broken if no bill comes by the deadline.
+  pledgesHtml(c, g) {
+    const P = (c.promises || []).filter(x => x.kind === 'law' && x.until != null);
+    if (!P.length) return '';
+    return '<div class="small" style="margin:0 0 6px"><b>Pledged bills:</b> ' + P.map(pr => {
+      const F = FACTIONS[pr.f], left = pr.until - g.month;
+      return `<span class="${left <= 3 ? 'bad' : 'muted'}" title="We promised the ${esc(F.name)} in ${gameDate(g, pr.month)} to consider their bill. Putting it forward keeps the promise even if the vote fails; if no bill comes by ${gameDate(g, pr.until)}, they lose ${Math.round(brokenPromiseCost(g, c))} loyalty at once, their leader remembers it, and they ask more next time.">${F.icon} "${esc(LAW_CATS[pr.cat].opts[pr.opt].name)}" for the ${esc(F.name)}: put it forward by ${gameDate(g, pr.until)} (${left} month${left === 1 ? '' : 's'} left)</span>`;
+    }).join(' · ') + '</div>';
   },
 
   // Forcing a bill through (laws.js, forceCosts): what it costs, and the rivals it makes.
@@ -954,7 +1054,19 @@ Object.assign(UI, {
     const goods = W.goods.map(x => esc(GOODS[GOOD_KEYS[x.gi]].name.toLowerCase())).join(', ');
     return `<div class="small" style="margin-top:4px" title="A first-round estimate: the whole tariff reaches the price of the imported part of each good; trade inside a bloc and what buyers then do are left out."><b>The tariff ${up ? 'up' : 'down'}:</b> imports ${up ? 'dearer' : 'cheaper'} for buyers, ${W.consumers.slice(0, 4).map(cell).join(' · ')} of take-home income${W.goods.length ? `; home producers ${up ? 'sheltered' : 'exposed'} by about ${fmtMoney(Math.abs(W.shelter) / 1e6)} a month, most in ${goods}` : ''}.</div>`
       + (W.producers && W.producers.length ? `<div class="small" title="Each producing building passes its share of the shelter to wages (its wage bill over its value added) split over its jobs, and the rest to its owners: landowners for farms, capitalists otherwise${ownersAllowed(c) ? '' : '; here the state owns them'}."><b>Who the shelter reaches:</b> ${W.producers.slice(0, 4).map(cell).join(' · ')}${W.toState > 0 ? ' · the state takes the owners\' share' : ''}</div>` : '')
-      + (W.net && W.net.length ? `<div class="small"><b>Net, at once:</b> ${W.net.slice(0, 5).map(cell).join(' · ')} of take-home income</div>` : '');
+      + (W.net && W.net.length ? `<div class="small"><b>Net, at once:</b> ${W.net.slice(0, 5).map(cell).join(' · ')} of take-home income</div>` : '')
+      + this.tariffAnswerHtml(c, g, from);
+  },
+
+  // Partners answer our tariff over about a year (economy.js, updateTariffAnswer): where their answer heads
+  // for the slider as it stands, against where it was heading, and which of our exports feel it.
+  tariffAnswerHtml(c, g, from) {
+    if (typeof tariffAnswerTarget !== 'function' || !c.econ) return '';
+    const a0 = tariffAnswerTarget(g, c, from.tariff), a1 = tariffAnswerTarget(g, c, c.policy.tariff), d = Math.round((a1 - a0) * 100);
+    if (!d) return '';
+    const E = c.econ, W = g.worldMarket, val = k => (E.exports[k] || 0) * (W && W.prices ? W.prices[k] || 0 : 0);
+    const top = GOOD_KEYS.filter(k => val(k) > 0).sort((x, y) => val(y) - val(x)).slice(0, 3).map(k => esc(GOODS[k].name.toLowerCase()));
+    return `<div class="small" title="Partners lean the tariffs they charge on our goods toward ours, by half the gap between our tariff and the world's, over about a year."><b>Our partners' answer, over about a year:</b> they would charge about ${Math.abs(d)} points ${d > 0 ? 'more' : 'less'} on our goods than they are heading to now, so our exporters ${d > 0 ? 'lose' : 'gain'} reach abroad${top.length ? `, most in ${top.join(', ')}` : ''}.</div>`;
   },
 
   updatePolicyLabels() {
@@ -1263,6 +1375,9 @@ Object.assign(UI, {
       ${typeof provinceEconHtml === 'function' ? provinceEconHtml(p) : ''}
       <div class="small" style="margin-top:4px">${classes}</div>
       ${p.harvest ? `<div class="small bad" style="margin-top:4px">Bad harvest (${esc(p.harvest.cause)}): farms and peasant plots grow ${pct(p.harvest.loss)} less for ${Math.max(1, Math.round(p.harvest.months))} more month${Math.round(p.harvest.months) === 1 ? '' : 's'}, until the next harvest.</div>` : ''}
+      ${p.famine ? `<div class="small bad" style="margin-top:4px"><b>Famine</b> since ${gameDate(g, p.famine.since)}: ${fmtPop(p.famine.dead)} dead so far. The poor get ${pct(typeof poorFood === 'function' ? poorFood(p) : 1)} of their basic food.</div>` : (p.hunger || 0) > 0.05 ? `<div class="small warn" style="margin-top:4px">The poor go hungry: they get ${pct(typeof poorFood === 'function' ? poorFood(p) : 1)} of their basic food, and hunger stands at ${Math.round(p.hunger / (typeof FAMINE !== 'undefined' ? FAMINE.AT : 1) * 100)}% of the famine line.</div>` : ''}
+      ${!p.famine && p.famScar ? `<div class="small warn" style="margin-top:4px">Recovering from famine: the weakened survivors produce ${pct(1 - famineFactor(p, false))} less, its farms ${pct(1 - famineFactor(p, true))} less; the scar fades by half in about two and a half years.</div>` : ''}
+      ${p.refugees ? (() => { const R = Object.entries(p.refugees).filter(([, r]) => r[0] >= 50), n = R.reduce((s, [, r]) => s + r[0], 0); if (!R.length) return ''; const from = [...new Set(R.map(([, r]) => r[1]).filter(id => id >= 0 && g.countries[id]))].map(id => esc(g.countries[id].name)).join(', '); return `<div class="small" style="margin-top:4px">Shelters ${fmtPop(n)} refugees${from ? ` from ${from}` : ''} (${pct(n / Math.max(1, p.pop), 1)} of its people).</div>`; })() : ''}
       ${p.housing ? `<div class="small" style="margin-top:4px"><span class="muted">City:</span> ${fmtPop(urbanPop(p))} · housing ${pct(Math.min(9.99, p.occupancy || 0))} full${(p.rentExcess || 0) > 0.005 ? ` · <span class="warn">rents +${pct(p.rentExcess, 1)}</span>` : ''}${(p.slum || 0) > 0.01 ? ` · <span class="bad">${pct(p.slum)} in slums</span>` : ''}</div>` : ''}
       ${p.cult ? `<div class="small" style="margin-top:4px"><span class="muted">Peoples:</span> ${Object.entries(p.cult).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(cultureName(g, +k))} ${pct(v)}`).join(' · ')}<br><span class="muted">Faiths:</span> ${Object.entries(p.rel || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(faithName(g, +k).replace(/^the /, 'The '))} ${pct(v)}`).join(' · ')}${(p.grievance || 0) > 0.05 ? ` · <span class="bad">grievance ${Math.round(p.grievance * 100)}</span>` : ''}</div>` : ''}
       <div class="small muted" style="margin-top:4px">${p.buildings.length ? p.buildings.slice().sort((a, b) => b.level - a.level).map(b => `${esc(BUILDINGS[b.t].name)} ${b.level}`).join(', ') : 'No buildings'}</div>

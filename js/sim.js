@@ -335,7 +335,7 @@ function tickCountry(game, c) {
   // here technology advances and growth is measured.
   const E = c.econ;
   let techG = 0.0013 + (L.admin - 5) * 0.00004 + (p.education - 4) * 0.00012 + c.trade.length * 0.00005 + Math.max(0, 1.5 - E.tech) * 0.0002
-    - c.corruption * 0.000006 + g.growth * 0.6 + (T.growth || 0) + (M.growth || 0) + LF.growth + rng.normal() * 0.0004;
+    - c.corruption * 0.000006 + (T.growth || 0) + (M.growth || 0) + LF.growth + rng.normal() * 0.0004;
   if (debtRatio > 0.8) techG -= (debtRatio - 0.8) * 0.002;
   E.tech = Math.max(0.1, E.tech * (1 + techG));
   // Money and credit run every week, on their own (the 'money' system below).
@@ -397,8 +397,8 @@ function tickCountry(game, c) {
   ];
   let unrestT = sumParts(unParts);
   // The interior minister decides how far the police budget goes (cabinetFx, characters.js).
-  const repress = clamp(p.police / 5 * g.repression * 0.5 * Math.max(0, 1 + CF.order), 0, 0.75);
-  if (repress > 0) unParts.push([`Repression (−${Math.round(repress * 100)}%${CF.order ? `, interior minister ${CF.order > 0 ? '+' : '−'}${Math.round(Math.abs(CF.order) * 100)}%` : ''})`, -unrestT * repress]);
+  const repress = clamp(p.police / 5 * repressionOf(c) * 0.5 * Math.max(0, 1 + CF.order), 0, 0.75);
+  if (repress > 0) unParts.push([`Repression (−${Math.round(repress * 100)}%: ${repressionParts(c).filter(x => x[1] > 0).map(x => x[0].toLowerCase()).join(', ')}${CF.order ? `, interior minister ${CF.order > 0 ? '+' : '−'}${Math.round(Math.abs(CF.order) * 100)}%` : ''})`, -unrestT * repress]);
   unrestT *= 1 - repress;
   c.unrest += (clamp(unrestT, 0, 100) - c.unrest) * 0.12;
   // Where it comes from: the same parts spread over the provinces by where their causes lie (balance.js).
@@ -437,7 +437,7 @@ function tickCountry(game, c) {
   c.support = clamp((0.38 * (aw * c.approval + (1 - aw) * baseLoy) + 0.2 * clout) / 0.58, 0, 100);
   const stParts = [
     ['Baseline', 8], [`Support: public approval (weight ${Math.round(aw * 100)}%)`, 0.38 * aw * c.approval], [`Support: the power base (weight ${Math.round((1 - aw) * 100)}%)`, 0.38 * (1 - aw) * baseLoy],
-    ['Support: interest groups, by clout', 0.2 * clout], ['Legitimacy', 0.25 * c.legitimacy], ['Unrest', -0.4 * c.unrest], ['Police', p.police * 1.2 * g.repression],
+    ['Support: interest groups, by clout', 0.2 * clout], ['Legitimacy', 0.25 * c.legitimacy], ['Unrest', -0.4 * c.unrest], ['Police', p.police * 1.2 * repressionOf(c)],
     ['War exhaustion', -c.warExhaustion * 0.1], ['Leader\'s traits', T.stability || 0], ['Cabinet', CF.stability], ['Laws', LF.stability], ['Temporary effects', M.stability || 0], ['Unintegrated conquests', -Math.min(25, (c.nonCoreCount || 0) * 0.6)],
   ];
   const stT = sumParts(stParts);
@@ -559,6 +559,7 @@ function runElection(game, c) {
     c.approval = clamp(c.approval + 2, 0, 100);
   }
   const wp = c.parties[wi];
+  chronicle(game, 'election', [c.id], shares[wi], { party: wp.name, seats: seats[wi], majority: seats[wi] >= MAJORITY });
   logNews(game, `${c.name} election: ${wp.name} wins ${seats[wi]}/200 seats (${(shares[wi] * 100).toFixed(1)}%)${seats[wi] >= MAJORITY ? ', an outright majority' : ', short of a majority'}.`, 'election', [c.id]);
   if (isPlayer(game, c)) {
     if (won) { c.termsWon++; c.coalition = null; }
@@ -650,6 +651,7 @@ function changeGovernment(game, c, newGov, how, opts) {
   game.stats.regimeChanges++;
 
   const verb = how === 'coup' ? 'Military coup in' : how === 'revolution' ? 'Revolution in' : how === 'conquest' ? 'Regime imposed on' : 'Reform in';
+  chronicle(game, 'regime', [c.id], how === 'reform' ? 0.3 : 0.6, { how, from: old, to: newGov });
   logNews(game, `${verb} ${c.name}! The ${oldFormal} is no more: the ${formalName(c)} is proclaimed under ${leaderLine(c)}.`, 'gov', [c.id]);
   if (isPlayer(game, c) && (how === 'coup' || how === 'revolution')) {
     game.pending.push({ type: 'deposed', how, gov: newGov, oldGov: old, oldFormal });
@@ -737,6 +739,7 @@ function declareWar(game, aId, bId, opts) {
   game.wars.push(war);
   game.mapDirty = true;
   game.stats.wars++;
+  chronicle(game, 'war', [aId, bId], clamp((A.army + B.army) / Math.max(1, A.pop + B.pop) * 20, 0.1, 1), { war: war.id, coalition: !!opts.coalition });
   // Wars of aggression make a nation infamous, unless the target was itself a menace.
   if (!opts.coalition && (B.infamy || 0) < INFAMY.coalitionAt) addInfamy(game, aId, INFAMY.war);
   setRel(game, aId, bId, -100);
@@ -881,6 +884,7 @@ function eliminateCountry(game, id, by) {
   for (const w of game.wars) { w.a = w.a.filter(x => x !== id); w.b = w.b.filter(x => x !== id); }
   for (const o of game.countries) { o.allies = o.allies.filter(x => x !== id); o.trade = o.trade.filter(x => x !== id); }
   if (typeof pruneBlocMembers === 'function') pruneBlocMembers(game);
+  chronicle(game, 'annexation', [by, id], 1);
   logNews(game, `${formalName(c)} has ceased to exist, annexed by ${game.countries[by].name}.`, 'war', [id, by]);
   if (id === game.player) game.pending.push({ type: 'gameover', reason: `${formalName(c)} has been conquered by ${formalName(game.countries[by])}. Your nation is no more.` });
 }
@@ -913,6 +917,7 @@ function capitulate(game, war, loserId, takerId) {
   loser.bled = (loser.bled || 0) + ((war.dead && war.dead[loserId]) || 0) / Math.max(1, loser.pop);
   for (const e of enemies) { game.truces[truceKey(loserId, e)] = game.month + 60; setRel(game, loserId, e, -60); }
   adjust(loser, { stability: -10, approval: -10 });
+  chronicle(game, 'capitulation', [loserId, takerId], 0.7, { war: war.id });
   logNews(game, `${loser.name} capitulates in the ${war.name} and cedes territory to ${game.countries[takerId].name}.`, 'war', [loserId, takerId]);
   if (loserId === game.player && loser.alive) notify(game, 'We Have Capitulated', `With our capital in enemy hands, we were forced to sign a humiliating peace in the ${war.name}, ceding more territory.`);
   if (enemies.includes(game.player)) toastPlayer(game, `${loser.name} capitulates! We gain territory.`, 'good');
@@ -945,6 +950,7 @@ function endWar(game, war, reason) {
   const verdict = war.gainsA > war.gainsB ? `${game.countries[war.a[0] ?? 0].name}'s side came out ahead` : war.gainsB > war.gainsA ? 'the defenders came out ahead' : 'neither side gained much';
   const L = war.lost || { A: 0, B: 0 }, fallen = L.A + L.B;
   const toll = fallen >= 50 ? ` ${fmtSoldiers(fallen)} soldiers fell in ${(war.fought ? war.fought.A + war.fought.B : 0)} battles.` : '';
+  chronicle(game, 'warEnd', war.a.concat(war.b), clamp(fallen / Math.max(1, war.a.concat(war.b).reduce((s, id) => s + (game.countries[id].pop || 0), 0)) * 200, 0.05, 1), { war: war.id, reason, months: game.month - war.start, fallen: Math.round(fallen) });
   logNews(game, `The ${war.name} has ended (${reason === 'peace' ? 'negotiated peace' : reason}); ${verdict}.${toll}`, 'war', war.a.concat(war.b));
   // Remembered after the peace: the record of the war (warfare.js), for the war screen and the year in review.
   (game.pastWars = game.pastWars || []).push({ id: war.id, name: war.name, start: war.start, end: game.month, reason, world: war.world || undefined,
@@ -1180,6 +1186,7 @@ function tickDiplomacy(game) {
     const war = atWarWith(game, c.id, o.id);
     if (c.allies.includes(o.id) && rel < 15) {
       removeAlly(game, c.id, o.id);
+      chronicle(game, 'allianceBroken', [c.id, o.id], 0.4);
       logNews(game, `${c.name} breaks off its alliance with ${o.name}.`, 'diplo', [c.id, o.id]);
       if (o.id === game.player) notify(game, 'Alliance Broken', `${formalName(c)} has broken off its alliance with us.`);
     }
@@ -1208,6 +1215,7 @@ function tickDiplomacy(game) {
     if (!c.allies.includes(o.id) && rel > 65 && !checkAction(game, c, allyAct, o, { scope: 'diplo' }) && rng.chance(0.03 * emb)) {
       payCost(c, allyAct, o); recordActionWait(game, c, allyAct, o, { scope: 'diplo' });
       c.allies.push(o.id); o.allies.push(c.id);
+      chronicle(game, 'alliance', [c.id, o.id], 0.4);
       logNews(game, `${c.name} and ${o.name} sign a defensive alliance.`, 'diplo', [c.id, o.id]);
     }
   }
@@ -1302,7 +1310,7 @@ function aiPolicy(game, c) {
   let milT = isAtWar(game, c.id) ? Math.max(d.military * 1.8, 5) : d.military * clamp(1 + (threat - 1) * 0.6, 1, 2.4) * rearm;
   if (typeof worldWarOf === 'function' && worldWarOf(game, c.id)) milT = Math.max(milT, d.military * 2.4, 7);
   p.military += (milT - p.military) * 0.2;
-  if (c.unrest > 45 && g.repression >= 1) p.police += 0.2;
+  if (c.unrest > 45 && repressionOf(c) >= 1) p.police += 0.2;
   else p.police += (d.police - p.police) * 0.1;
   clampPolicy(p);
   // Before it settles the budget, the government reads its backers' loyalty targets, as the
@@ -1310,7 +1318,7 @@ function aiPolicy(game, c) {
   // Not while debt is high: past 30% of GDP the budget is being put right (as in the stance above).
   if (!(over > 0) && debt <= 0.3 && !isAtWar(game, c.id)) aiHeedBackers(game, c, before);
   aiHoldPromises(game, c, over);
-  if (c.unrest > 60 && g.repression >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
+  if (c.unrest > 60 && repressionOf(c) >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
   // A shaky government hears the price of its least loyal backer and pays it, as the player can
   // (winners.js, interestPrices; laws.js, payInterestPrice): its bill, or the policy it asks for.
   if (c.stability < 35 && rng.chance(0.1)) aiPayPrice(game, c);
@@ -1486,7 +1494,7 @@ function aiProtests(game, c) {
   m.radicalism = clamp(m.radicalism + 15, 0, 100);
   m.angry = (m.angry || 0) + 8;
   adjust(c, { unrest: 12 });
-  if (GOVS[c.gov].repression >= 1.2 && m.radicalism > 50) { suppressMovement(game, c, k); return `, and the police break up the ${MOVEMENTS[k].name}'s marches`; }
+  if (repressionOf(c) >= 1.2 && m.radicalism > 50) { suppressMovement(game, c, k); return `, and the police break up the ${MOVEMENTS[k].name}'s marches`; }
   return `, swelling the ${MOVEMENTS[k].name}`;
 }
 
@@ -1578,6 +1586,9 @@ const SYSTEMS = [
   { id: 'accounts', every: RHYTHM.MONTH, run: game => tickAccounts(game, false) },
   { id: 'payments', every: RHYTHM.WEEK, run(game) { if (typeof tickPayments === 'function') tickPayments(game); } },
   { id: 'peoples', every: RHYTHM.MONTH, run: game => tickPeoples(game) },
+  { id: 'famine', every: RHYTHM.MONTH, run(game) { if (typeof tickFamine === 'function') tickFamine(game); } },
+  { id: 'removal', every: RHYTHM.MONTH, run(game) { if (typeof tickRemoval === 'function') tickRemoval(game); } },
+  { id: 'refugees', every: RHYTHM.MONTH, run(game) { if (typeof tickRefugees === 'function') tickRefugees(game); } },
   { id: 'society', every: RHYTHM.MONTH, run: game => tickSociety(game) },
   // Who trades with whom: accounting on this month's trade, read before any bloc membership changes (tradeflows.js).
   { id: 'tradeflows', every: RHYTHM.WEEK, run(game) { if (typeof tickTradeFlows === 'function') tickTradeFlows(game); } },
@@ -1913,7 +1924,7 @@ function aiReformWill(c) {
   const lt = (c.leader && c.leader.traits) || [];
   const lean = clamp(0.6 - GOVS[c.gov].auth, 0.1, 1.6);
   return AI_DOMESTIC.REFORM * lean * (lt.includes('reformer') ? 2 : 1) * (lt.includes('paranoid') || lt.includes('cruel') ? 0.4 : 1)
-    * (free(c) ? 1.5 : 1) * (GOVS[c.gov].repression >= 1.2 ? 0.3 : 1) * clamp(Lm.support / 15, 0.8, 2);
+    * (free(c) ? 1.5 : 1) * (repressionOf(c) >= 1.2 ? 0.3 : 1) * clamp(Lm.support / 15, 0.8, 2);
 }
 function aiPropagandaWill(c) {
   const low = clamp((45 - c.approval) / 20, 0, 1.5);
@@ -2014,6 +2025,7 @@ const DIPLO_ACTIONS = registerActionTable('diplo', [
       const p = clamp((relation(game, c.id, t.id) - 40) / 45 - ideoDist(GOVS[c.gov], GOVS[t.gov]) * 0.2, 0.05, 0.95);
       if (!game.rng.chance(p)) return `${t.name} politely declines an alliance.`;
       c.allies.push(t.id); t.allies.push(c.id); addRel(game, c.id, t.id, 10);
+      chronicle(game, 'alliance', [c.id, t.id], 0.4);
       logNews(game, `${c.name} and ${t.name} sign a defensive alliance.`, 'diplo', [c.id, t.id]);
       return `${t.name} accepts! We are now allies.`;
     },
@@ -2232,13 +2244,13 @@ function serializeGame(game) {
       conq: p.conquered || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
-      hv: p.harvest || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
+      hv: p.harvest || undefined, rf: p.refugees || undefined, hu: p.hunger || undefined, fa: p.famine || undefined, fe: p.famineEnd == null ? undefined : p.famineEnd, fs: p.famScar || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
-    hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
+    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
   }, saveReplacer);
 }
 
@@ -2275,6 +2287,11 @@ function deserializeGame(str) {
     p.designation = e.des || null;
     p.state = e.st == null ? null : e.st;
     p.harvest = e.hv || null;
+    if (e.rf) p.refugees = e.rf;
+    if (e.hu) p.hunger = e.hu;
+    if (e.fa) p.famine = e.fa;
+    if (e.fe != null) p.famineEnd = e.fe;
+    if (e.fs) p.famScar = e.fs;
     if (e.ur != null) p.unrestRel = e.ur;
     if (e.og != null) p.gross = { capitalists: e.og };
     else if (e.gr) p.gross = e.gr;
@@ -2318,7 +2335,7 @@ function deserializeGame(str) {
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
-    hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
+    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
   };
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
