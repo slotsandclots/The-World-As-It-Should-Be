@@ -30,6 +30,8 @@ const BUDGET_BILL = {
   DEAL_REACH: -1,       // a party whose view of the budget is worse than this will not deal at any price
   AI_DEAL_MAX: 0.003,   // the most an AI government spends on deals for one budget, as a share of GDP
   AI_RETRY: 6,          // months an AI government waits after its budget was voted down
+  AI_TRIM: 0.5,         // after a refusal, an AI government's next draft goes only this far from the budget in force
+  AI_TRIM_MONTHS: 24,   // ... for this long after the refusal
   AI_FORCE: 0.3,        // monthly chance an AI government weighs forcing a stalled budget
 };
 
@@ -277,6 +279,13 @@ function aiBudgetBill(game, c, law, urgent) {
     if (v < lo - 1e-9 || v > hi + 1e-9) { draft[k] = v; c.policy[k] = clamp(v, lo, hi); }
   }
   if (c.budgetBill) return; // the bill before the house stays as it was put
+  // A government whose budget was refused lately asks for less: its draft goes only part of the way.
+  if (c.budgetFailed != null && game.month - c.budgetFailed < BUDGET_BILL.AI_TRIM_MONTHS) {
+    for (const k in draft) {
+      const t = law[k] + (draft[k] - law[k]) * BUDGET_BILL.AI_TRIM, lo = law[k] - budgetBand(k), hi = law[k] + budgetBand(k);
+      if (t >= lo - 1e-9 && t <= hi + 1e-9) { c.policy[k] = t; delete draft[k]; } else draft[k] = t;
+    }
+  }
   c.budgetDraft = Object.keys(draft).length ? draft : null;
   if (!c.budgetDraft || (c.budgetFailed != null && game.month - c.budgetFailed < BUDGET_BILL.AI_RETRY)) return;
   proposeBudget(game, c);
