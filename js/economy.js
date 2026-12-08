@@ -240,11 +240,15 @@ function computeTradeOpenness(game, c, exports) {
 
 // The tariffs our exporters face abroad: every other nation's effective tariff, weighted by its output
 // (the markets that matter most). Totals are kept once per step and our own share taken out.
+// The world's output-weighted tariffs, cached per week outside the game state (the interface calls this too,
+// and must not write into the game); resetWorldTariff drops the cache when tariffs change mid-week.
+const _WORLD_TARIFF = new WeakMap();
+function resetWorldTariff(game) { _WORLD_TARIFF.delete(game); }
 function worldTariffFaced(game, c) {
   const key = game.month * 10 + (game.week || 0);
-  let T = game._worldTariff;
+  let T = _WORLD_TARIFF.get(game);
   if (!T || T.key !== key) {
-    T = game._worldTariff = { key, sum: 0, w: 0, own: {} };
+    T = { key, sum: 0, w: 0, own: {} }; _WORLD_TARIFF.set(game, T);
     for (const o of game.countries) {
       if (!o.alive || !(o.gdp > 0)) continue;
       const t = effectiveTariff(game, o);

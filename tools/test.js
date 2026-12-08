@@ -1948,12 +1948,12 @@ test('asymmetric tariffs: our tariff keeps imports out but not our exports, whic
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
     const c = g.countries.find(x => x.alive && !economicBloc(g, x.id)), others = g.countries.filter(x => x.alive && x !== c);
     const t0 = c.policy.tariff;
-    c.policy.tariff = 0.05; g._worldTariff = null; const lowI = computeTradeOpenness(g, c), lowX = computeTradeOpenness(g, c, true);
-    c.policy.tariff = 0.4; g._worldTariff = null; const highI = computeTradeOpenness(g, c), highX = computeTradeOpenness(g, c, true);
+    c.policy.tariff = 0.05; resetWorldTariff(g); const lowI = computeTradeOpenness(g, c), lowX = computeTradeOpenness(g, c, true);
+    c.policy.tariff = 0.4; resetWorldTariff(g); const highI = computeTradeOpenness(g, c), highX = computeTradeOpenness(g, c, true);
     // When the world raises its tariffs, our exporters lose reach.
-    const keep = others.map(o => o.policy.tariff); for (const o of others) o.policy.tariff = 0.5; g._worldTariff = null;
+    const keep = others.map(o => o.policy.tariff); for (const o of others) o.policy.tariff = 0.5; resetWorldTariff(g);
     const worldHighX = computeTradeOpenness(g, c, true), faced = worldTariffFaced(g, c);
-    others.forEach((o, i) => { o.policy.tariff = keep[i]; }); c.policy.tariff = t0; g._worldTariff = null;
+    others.forEach((o, i) => { o.policy.tariff = keep[i]; }); c.policy.tariff = t0; resetWorldTariff(g);
     return { lowI, highI, lowX, highX, worldHighX, faced, bloc: others.some(o => economicBloc(g, o.id)) };
   })()`);
   assert(r.highI < r.lowI, 'a higher tariff keeps imports out: ' + [r.lowI, r.highI]);
