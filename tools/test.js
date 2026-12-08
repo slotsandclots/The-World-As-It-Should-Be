@@ -91,6 +91,35 @@ for (const model of ['continents', 'archipelago', 'earth']) {
   });
 }
 
+test('structured history: records written beside the news agree with it, survive saves, and weigh what lies between two nations', () => {
+  const r = run(`(() => { const g = createGame('chron1', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    const keep = logNews, lines = []; logNews = function (game, text, kind, ids) { lines.push(text); return keep.apply(this, arguments); };
+    let wars0 = g.stats.wars, reg0 = g.stats.regimeChanges;
+    // A war in the first year, so the history has two nations with something between them whatever the seed brings.
+    for (let i = 0; i < 25 * 12; i++) { if (i === 6 && !g.wars.length) declareWar(g, 1, 2); tick(g); g.pending.length = 0; }
+    logNews = keep;
+    const n = t => chronicleOf(g, { t }).length, cnt = re => lines.filter(x => re.test(x)).length;
+    const pairs = { war: [n('war') + n('civilWar') + n('secession'), g.stats.wars - wars0], regime: [n('regime'), g.stats.regimeChanges - reg0], capitulation: [n('capitulation'), cnt(/ capitulates in the /)],
+      warEnd: [n('warEnd'), cnt(/^The .* has ended [(]/)], default: [n('default'), cnt(/ defaults on its debt: /)], leftGold: [n('leftGold'), cnt(/ leaves the gold standard; /)],
+      bankCrisis: [n('bankCrisis'), cnt(/^Bank run in |^Banking crisis in .*: the state spends/)],
+      law: [n('law'), cnt(/ adopts a new law: /)], election: [n('election'), cnt(/ election: .* wins /)], alliance: [n('alliance'), cnt(/ sign a defensive alliance[.]/)],
+      allianceBroken: [n('allianceBroken'), cnt(/ breaks off its alliance with /)], annexation: [n('annexation'), cnt(/ has ceased to exist, annexed by /)] };
+    // Absorbing a subject is one event and one record, weighed as an absorption, not a conquest.
+    const ga = createGame('chron2', { size: 'small', countries: 6 }); const O = ga.countries[0], S = ga.countries[1];
+    S.overlord = O.id; S.subjectType = 'vassal'; const before = (ga.chronicle || []).length; absorbSubject(ga, S.id, true);
+    const absorbed = (ga.chronicle || []).slice(before), absorbOk = !S.alive && absorbed.length === 1 && absorbed[0].t === 'annexation' && absorbed[0].x === 0.5 && absorbed[0].d && absorbed[0].d.peaceful;
+    const w = chronicleOf(g, { t: 'war' })[0];
+    const mem = w ? memoryBetween(g, w.a[0], w.a[1]) : null;
+    const sv = deserializeGame(serializeGame(g));
+    return { pairs, total: (g.chronicle || []).length, kept: (sv.chronicle || []).length === (g.chronicle || []).length, mem: mem && mem.weight > 0 && mem.records.length > 0, absorbOk, absorbed, shape: !w || (Array.isArray(w.a) && typeof w.m === 'number' && w.x >= 0 && w.x <= 1) }; })()`);
+  for (const k in r.pairs) assert(r.pairs[k][0] === r.pairs[k][1], k + ': records ' + r.pairs[k][0] + ' vs news ' + r.pairs[k][1]);
+  assert(r.total > 0 && r.pairs.war[0] > 0, 'a 25-year world should have a history: ' + JSON.stringify(r.pairs));
+  assert(r.kept, 'saves should keep every record');
+  assert(r.mem, 'two nations that fought should remember it');
+  assert(r.shape, 'records should carry type, actors, month and a magnitude in 0..1');
+  assert(r.absorbOk, 'absorbing a subject should leave one peaceful annexation record: ' + JSON.stringify(r.absorbed));
+});
+
 test('save and load round-trip', () => {
   const r = run(`(() => { const g = createGame('save1', { size: 'small' }); setPlayer(g, 0); for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
     const s = serializeGame(g); const h = deserializeGame(s);
@@ -99,7 +128,8 @@ test('save and load round-trip', () => {
     return { same, bad: __sane(h), size: s.length }; })()`);
   assert(r.same, 'reloaded game differs');
   assert(r.bad.length === 0, r.bad.join('; '));
-  assert(r.size < 6e5, 'save is too large for local storage: ' + r.size);
+  // A tripwire for unexpected growth (saves live in IndexedDB; localStorage, ~5M characters, is the fallback).
+  assert(r.size < 6.5e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('every event option resolves without errors', () => {
@@ -543,6 +573,79 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('4c: wage bargaining follows the labor law, the labor market and the labor movement', () => {
+  const r = run(`(() => { const g = createGame('barg1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const E = c.econ, lm = c.movements.labor, u0 = E.unemployment, s0 = lm.support;
+    const at = (law, u, sup) => { c.laws.labor = law; E.unemployment = u; lm.support = sup; E.unionMembers = unionMembersTarget(c); return bargainParts(c); };
+    const uTight = at('unions', 0.003, 5).target, uSlack = at('unions', 0.04, 5).target, uOrg = at('unions', 0.003, 20).target;
+    const nTight = at('none', 0.003, 5).target, nSlack = at('none', 0.04, 5), sU = at('stateUnions', 0.04, 5).target;
+    // The bargained share moves toward its target over about a year, not at once.
+    c.laws.labor = 'none'; E.unemployment = 0.04; E.bargain = 1;
+    const b1 = updateBargain(c);
+    for (let i = 0; i < 24; i++) updateBargain(c);
+    const b24 = E.bargain;
+    c.laws.labor = 'unions'; E.unemployment = u0; lm.support = s0; E.bargain = 1;
+    // Membership builds over years: a ban leaves most members for a while, and they drift away.
+    c.laws.labor = 'unions'; lm.support = 25; E.unionMembers = unionMembersTarget(c); const memFree = E.unionMembers;
+    c.laws.labor = 'none'; const memBan = unionMembersTarget(c); updateBargain(c); const mem1 = E.unionMembers; for (let i = 0; i < 72; i++) updateBargain(c); const mem72 = E.unionMembers;
+    c.laws.labor = 'unions'; lm.support = s0; E.unionMembers = unionMembersTarget(c); E.bargain = 1;
+    // A world of free unions pays its workers a bigger share of value added than one without protections.
+    const share = (law) => { const g2 = createGame('barg2', { size: 'small', countries: 6 }); setPlayer(g2, 0);
+      for (const k of g2.countries) k.laws.labor = law;
+      for (let i = 0; i < 18; i++) { tick(g2); g2.pending.length = 0; }
+      const k = g2.countries[0]; let w = 0, va = 0;
+      for (const p of k._provs) for (const b of p.buildings) if (BUILDINGS[b.t].kind !== 'Agriculture' && b.vaS > 0) { const a = b.level * b.active * (b.staff == null ? 1 : b.staff); w += b.wb * a; va += b.vaS * a; }
+      return { s: va > 0 ? w / va : 0, barg: k.econ.bargain, bad: __sane(g2) }; };
+    const U = share('unions'), N = share('none');
+    return { uTight, uSlack, uOrg, nTight, nSlack: nSlack.target, nParts: nSlack.parts.map(q => q.key), sU, b1, b24, U, N, memFree, memBan, mem1, mem72, bad: __sane(g) }; })()`);
+  assert(r.uTight > r.uSlack, 'unions should win more when workers are scarce');
+  assert(r.uOrg > r.uTight, 'a large labor movement should strengthen the unions');
+  assert(r.uTight > 1 && r.nSlack < 1, 'free unions above the standard share, no protections below it in a slump');
+  assert(r.nTight > r.nSlack, 'employers should cut pay more when workers are plentiful');
+  assert(r.uSlack > r.nSlack, 'unions should defend pay in a slump better than no protections');
+  assert(Math.abs(r.sU - 1) < 0.02, 'state unions should hold the share near the standard');
+  assert(r.nParts.includes('law') && r.nParts.includes('slack'), 'the parts should name the law and the slack labor market');
+  assert(r.b1 > r.nSlack && r.b1 < 1 && r.b24 - r.nSlack < (1 - r.nSlack) * 0.2, 'the share should move to its target over about a year: ' + [r.b1, r.b24, r.nSlack]);
+  assert(r.U.barg > 1 && r.N.barg < 1, 'bargained shares by law: ' + [r.U.barg, r.N.barg]);
+  assert(r.U.s > r.N.s, 'free unions should pay a bigger share of value added: ' + [r.U.s, r.N.s]);
+  assert(r.memFree > 0.3 && r.memBan < 0.15, 'membership: large under free unions with a big movement, small when banned: ' + [r.memFree, r.memBan]);
+  assert(r.mem1 > r.memFree * 0.95 && r.mem72 < r.memBan + (r.memFree - r.memBan) * 0.25, 'a ban should take years to break the unions: ' + [r.mem1, r.mem72]);
+  assert(r.bad.length === 0 && r.U.bad.length === 0 && r.N.bad.length === 0, r.bad.concat(r.U.bad, r.N.bad).join('; '));
+});
+
+test('free unions strike when workers are scarce and the contracts lag their claim, and a settlement moves the contracts', () => {
+  const r = run(`(() => { const g = createGame('strike1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const ev = EVENTS.find(e => e.id === 'strike'), E = c.econ;
+    c.laws.labor = 'unions'; E.realWage = 1.02; c.factions.workers = 60; E.unemployment = 0.002; E.bargain = 1;
+    const claim = unionClaim(c), fires = ev.cond(g, c), text = ev.text(g, c);
+    const raise = ev.options.find(o => o.label.startsWith('Press'));
+    const msg = raise.run(g, c), after = E.bargain, claimAfter = unionClaim(c);
+    c.laws.labor = 'none'; E.bargain = 1; const noUnion = unionClaim(c), firesNone = ev.cond(g, c);
+    return { claim, fires, text, msg, after, claimAfter, noUnion, firesNone }; })()`);
+  assert(r.claim > 0.008 && r.fires, 'a large claim under free unions should allow a strike: ' + r.claim);
+  assert(/scarce/.test(r.text), 'the strike should say why: ' + r.text);
+  assert(r.after > 1 && r.claimAfter < 1e-9, 'giving the raise should settle the contracts at the claim');
+  assert(/contracts/.test(r.msg), 'the outcome should say what the contracts gave: ' + r.msg);
+  assert(r.noUnion === 0 && !r.firesNone, 'without free unions there is no claim');
+});
+
+test('repression comes from the policing and assembly laws, not the government type', () => {
+  const r = run(`(() => { const g = createGame('rep1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+    const was = Object.assign({}, c.laws), gov = c.gov;
+    const at = (gv, laws) => { c.gov = gv; c.laws = Object.assign(presetLaws(gv), laws || {}); return repressionOf(c); };
+    const dem = at('democracy'), demSecret = at('democracy', { policing: 'secret', assembly: 'banned' }), fas = at('fascist'), fasCivil = at('fascist', { policing: 'civilian', assembly: 'protected' });
+    const presets = GOV_ORDER.map(k => [k, at(k)]);
+    c.gov = gov; c.laws = was;
+    return { dem, demSecret, fas, fasCivil, presets, flat: GOV_ORDER.filter(k => GOVS[k].repression != null || GOVS[k].growth != null) }; })()`);
+  assert(r.demSecret > 1.2 && r.dem < 0.7, 'a democracy with secret police represses like a police state: ' + [r.dem, r.demSecret]);
+  assert(Math.abs(r.fasCivil - r.dem) < 1e-9, 'a fascist state with civilian police and free assembly represses no more than a democracy');
+  assert(r.fas > 1.4, 'fascist presets are the most repressive: ' + r.fas);
+  for (const [k, v] of r.presets) assert(v >= 0.5 && v <= 1.6, k + ' repression out of range: ' + v);
+  assert(r.flat.length === 0, 'no government type keeps a flat repression or growth number: ' + r.flat.join(', '));
+});
+
 test('4c: sticky wages, unemployment insurance and the AI fiscal stance', () => {
   const r = run(`(() => { const g = createGame('wages1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
@@ -780,9 +883,10 @@ test('refugees flee the fighting: home first, then abroad by the host\'s stance;
     // Every province of ours fought over: no safety at home, so they go abroad. A closed border turns them back.
     for (const p of mine) p.occ = n;
     const others = g.countries.filter(k => k.alive && k.id !== 0 && k.id !== n);
-    for (const k of others) k.refugeeStance = 'close';
+    for (const k of others) { k.refugeeStance = 'close'; k.infamy = 0; }
     c._ref = null;
     const pop1 = total(); tickRefugees(g);
+    const infClosed = others.some(k => (k.infamy || 0) > 0);
     const Yc = Object.assign({}, c._ref), conservedC = Math.abs(pop1 - total() - (Yc.road || 0) - (Yc.wall || 0)) < 1e-6 * pop1;
     for (const k of others) k.refugeeStance = 'admit';
     c._ref = null; const relBefore = {}; for (const k of others) relBefore[k.id] = relation(g, 0, k.id);
@@ -801,12 +905,13 @@ test('refugees flee the fighting: home first, then abroad by the host\'s stance;
     g.wars = []; c._ref = null;
     for (let i = 0; i < 6; i++) tickRefugees(g);
     const back = (c._ref || {}).back || 0;
-    return { con: !!con[occ.id], fled1: Y1.fled, home1: Y1.home, abroad1: Y1.abroad, displaced, conserved1, turned: Yc.turned, wall: Yc.wall, abroadC: Yc.abroad, conservedC,
+    return { infClosed, con: !!con[occ.id], fled1: Y1.fled, home1: Y1.home, abroad1: Y1.abroad, displaced, conserved1, turned: Yc.turned, wall: Yc.wall, abroadC: Yc.abroad, conservedC,
       abroadA: Ya.abroad, hosted, kinAll, kinNone, recs, playerSet, autoBack, back, bad: __sane(g) }; })()`);
   assert(r.con, 'an occupied province should be fought over');
   assert(r.fled1 > 0 && r.home1 > 0 && !r.abroad1, 'with safe land at home, refugees should stay in the country: ' + JSON.stringify([r.fled1, r.home1, r.abroad1]));
   assert(r.displaced > 0, 'the displaced at home should be counted');
   assert(r.conserved1 && r.conservedC, 'people lost should equal the dead counted');
+  assert(r.infClosed, 'closing the border on refugees should cost a little standing in the world');
   assert(r.turned > 0 && r.wall > 0 && !r.abroadC, 'a closed border should turn refugees back, with deaths: ' + JSON.stringify([r.turned, r.wall, r.abroadC]));
   assert(r.abroadA > 0 && r.hosted > 0, 'an open border should shelter refugees abroad');
   assert(r.kinAll === 1 && r.kinNone === 0, 'kin only should admit our culture and turn away others: ' + r.kinAll + ' ' + r.kinNone);
@@ -822,7 +927,11 @@ test('famine: hunger builds into mass death and flight; relief costs the treasur
     const P = g.world.provinces, c = g.countries[0];
     const p = P.find(q => q.owner === 0 && q.pops && q.pops.peasants > 1000);
     const starve = () => { p.fb = Object.assign({}, p.fb, { peasants: 0.05, laborers: 0.05 }); };
-    // Hunger builds month by month before a famine.
+    // Poverty alone does not starve a province: without a disaster, hunger does not build.
+    p.harvest = null; p.occ = undefined; g.wars = []; c.econ.importSqueeze = 0;
+    starve(); tickFamine(g); const noDisaster = !(p.hunger > 0);
+    // A failed harvest does: hunger builds month by month before a famine.
+    p.harvest = { loss: 0.3, months: 24, cause: 'drought', since: g.month };
     starve(); tickFamine(g); const h1 = p.hunger, early = !p.famine;
     let m = 0; while (!p.famine && m < 12) { starve(); tickFamine(g); m++; }
     const started = !!p.famine;
@@ -832,6 +941,8 @@ test('famine: hunger builds into mass death and flight; relief costs the treasur
     starve(); tickFamine(g);
     const died = poor0 - (p.pops.peasants + p.pops.laborers), popSync = Math.abs((pop0 - p.pop) - died) < 1e-6 * pop0, legFell = c.legitimacy < leg0;
     const remembered0 = (c.famineMemory || 0) > 0 && (c.movements.agrarian.angry || 0) > 0;
+    const wP0 = p.wealth.peasants; starve(); tickFamine(g); const spent = p.wealth.peasants < wP0;
+    const scarred = (p.famScar || 0) > 0 && famineFactor(p, true) < famineFactor(p, false) && famineFactor(p, false) < 1;
     const bFam = naturalGrowth(p, 1, c).birth, fSave = p.famine; p.famine = undefined; const bNorm = naturalGrowth(p, 1, c).birth; p.famine = fSave;
     // Buying grain costs the treasury.
     setFamineRelief(g, c, 'buy'); const t1 = c.treasury; starve(); tickFamine(g); const paid = t1 - c.treasury;
@@ -843,14 +954,21 @@ test('famine: hunger builds into mass death and flight; relief costs the treasur
     const con = contestedProvinces(g)[p.id] === FAMINE.FLEE;
     const sv = deserializeGame(serializeGame(g)); const kept = !!sv.world.provinces[p.id].famine && sv.world.provinces[p.id].hunger > 0;
     // Fed again, hunger eases and the famine ends, remembered.
+    p.harvest = null;
     let k = 0; while (p.famine && k < 24) { p.fb = Object.assign({}, p.fb, { peasants: 1, laborers: 1 }); tickFamine(g); k++; }
     setFamineRelief(g, c, 'auto');
-    return { h1, early, started, died, popSync, legFell, remembered0, fewerBirths: bFam < bNorm, paid, owners: w0 - w1, con, kept, ended: !p.famine, remembered: (c.famines || []).length > 0, auto: c.famineRelief == null, bad: __sane(g) }; })()`);
+    const scarKept = (deserializeGame(serializeGame(g)).world.provinces[p.id].famScar || 0) > 0;
+    const sc0 = p.famScar || 0; for (let i = 0; i < 60; i++) tickFamine(g); const faded = (p.famScar || 0) < sc0 * 0.4;
+    return { spent, scarred, scarKept, faded, noDisaster, h1, early, started, died, popSync, legFell, remembered0, fewerBirths: bFam < bNorm, paid, owners: w0 - w1, con, kept, ended: !p.famine, remembered: (c.famines || []).length > 0, auto: c.famineRelief == null, bad: __sane(g) }; })()`);
+  assert(r.noDisaster, 'poverty alone, without a disaster, should not build hunger');
   assert(r.h1 > 0 && r.early, 'hunger should build before a famine begins');
   assert(r.started, 'months of starvation should start a famine');
   assert(r.died > 0 && r.popSync, 'a famine should kill the poor, and the province population should follow');
   assert(r.legFell, 'famine deaths should cost the right to rule');
   assert(r.remembered0, 'a famine should be remembered in the countryside');
+  assert(r.spent, 'the starving poor should spend their savings on food');
+  assert(r.scarred, 'a famine should scar the province: all work less, the farms most');
+  assert(r.scarKept && r.faded, 'the scar should survive a save and fade over the years');
   assert(r.fewerBirths, 'fewer children should be born in a famine');
   assert(r.paid > 0, 'buying grain should cost the treasury');
   assert(r.owners > 0, 'requisition should take from the owners');
@@ -870,6 +988,8 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
     const p = mine.find(q => q.neighbors.some(x => P[x].owner === other.id)) || mine[0];
     p.cult = { [c.culture]: 0.6, [other.culture]: 0.4 };
     const total = () => P.reduce((s, q) => s + (q.pops ? POP_KEYS.reduce((a, k) => a + (q.pops[k] || 0), 0) : 0), 0);
+    // Savings in the world: people driven out leave theirs to those who stay, and arrive with nothing.
+    const savings = () => P.reduce((s, q) => s + (q.pops && q.wealth ? POP_KEYS.reduce((a, k) => a + (q.pops[k] || 0) * (q.wealth[k] || 0), 0) : 0), 0);
     c.laws.citizenship = 'equal'; c.laws.policing = 'civilian'; c.laws.suffrage = 'universal';
     const refusedFree = !forcedRemoval(g, c, 'deport', p.id, other.culture).ok;
     // Deportation: restricted citizenship and a gendarmerie.
@@ -882,9 +1002,9 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
     const cooled = !forcedRemoval(g, c, 'deport', p.id, other.culture).ok;
     // Expulsion: they become refugees abroad.
     c.laws.citizenship = 'persecution'; c.removalAt = -999;
-    const pop1 = total(), e = forcedRemoval(g, c, 'expel', p.id, other.culture);
-    const abroad = P.some(q => q.owner !== 0 && q.refugees && q.refugees[p.id]);
-    const expel = { ok: e.ok, abroad, conserved: Math.abs(pop1 - total() - e.dead) < 1e-6 * pop1 };
+    const pop1 = total(), sav1 = savings(), e = forcedRemoval(g, c, 'expel', p.id, other.culture);
+    const abroad = P.some(q => q.owner !== 0 && q.refugees && q.refugees[p.id + 'x']);
+    const expel = { ok: e.ok, abroad, conserved: Math.abs(pop1 - total() - e.dead) < 1e-6 * pop1, savingsKept: Math.abs(savings() - sav1) < 1e-6 * sav1 };
     // Massacre: only with a secret police and no elections; it kills and scars legitimacy.
     p.cult = { [c.culture]: 0.6, [other.culture]: 0.4 }; c.removalAt = -999;
     const noMassacre = !removalAllowed(c, 'massacre');
@@ -893,7 +1013,14 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
     const massacre = { ok: m.ok, killed: m.dead > 0 && Math.abs(pop2 - total() - m.dead) < 1e-6 * pop2, scar: (c.legitScar || 0) > 0, rec: (c.atrocities || []).length === 3 };
     c.legitimacy = 100; tickRemoval(g); const capped = c.legitimacy < 100;
     const sv = deserializeGame(serializeGame(g)); const kept = (sv.countries[0].atrocities || []).length === 3;
-    return { refusedFree, canDeport, deport, cooled, expel, noMassacre, massacre, capped, kept, bad: __sane(g) }; })()`);
+    // A free state may deport or expel with the laws and the public behind it, never massacre.
+    const gov0 = c.gov, free = Object.keys(GOVS).find(k => GOVS[k].elections === 'free'); c.gov = free;
+    c.laws.suffrage = 'universal'; ensureMovements(c).nationalist.support = 2; c.approval = 40;
+    const freeNoSupport = !removalAllowed(c, 'deport') && !removalAllowed(c, 'expel') && /public/.test(removalWhyNot(c, 'expel'));
+    c.movements.nationalist.support = 15; c.approval = 70;
+    const freeSupported = removalAllowed(c, 'deport') && removalAllowed(c, 'expel') && !removalAllowed(c, 'massacre');
+    c.gov = gov0;
+    return { refusedFree, canDeport, deport, cooled, expel, noMassacre, massacre, capped, kept, freeNoSupport, freeSupported, bad: __sane(g) }; })()`);
   assert(r.refusedFree, 'a free state with equal citizenship should have no means to deport');
   assert(r.canDeport, 'restricted citizenship and a gendarmerie should allow deportation only');
   for (const k in r.deport) assert(r.deport[k], 'deportation: ' + k + ' ' + JSON.stringify(r.deport));
@@ -903,6 +1030,42 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
   for (const k in r.massacre) assert(r.massacre[k], 'massacre: ' + k + ' ' + JSON.stringify(r.massacre));
   assert(r.capped, 'the scar should cap legitimacy');
   assert(r.kept, 'the record should survive save/load');
+  assert(r.freeNoSupport, 'a free state without public support should not deport or expel, and be told why');
+  assert(r.freeSupported, 'a free state with the laws and the public behind it may deport or expel, but not massacre');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('persecution drives minorities abroad to their kin, and they come back once the law is gone', () => {
+  const r = run(`(() => { const g = createGame('pers1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces, c = g.countries[0];
+    const other = g.countries.find(k => k.alive && k.id !== 0 && getNeighbors(g, 0).includes(k.id));
+    const p = P.find(q => q.owner === 0 && q.pops && q.neighbors.some(x => P[x].owner === other.id));
+    p.cult = { [c.culture]: 0.7, [other.culture]: 0.3 };
+    g.wars = []; for (const k of g.countries) k.refugeeStance = 'admit';
+    c.laws.citizenship = 'equal'; c._ref = null; tickRefugees(g); const none = !((c._ref || {}).persecuted);
+    c.laws.citizenship = 'persecution'; const sh0 = p.cult[other.culture];
+    for (let i = 0; i < 3; i++) tickRefugees(g);
+    const fled = (c._ref || {}).persecuted || 0, fell = p.cult[other.culture] < sh0;
+    const hostedKin = P.some(q => q.owner === other.id && q.refugees && q.refugees[p.id + 'p']);
+    const back0 = (c._ref || {}).back || 0; for (let i = 0; i < 3; i++) tickRefugees(g); const stayed = ((c._ref || {}).back || 0) === back0;
+    const host = P.find(q => q.owner === other.id && q.refugees && q.refugees[p.id + 'p']);
+    // A marker people in the shelter: its share rises as the returning refugees' culture leaves with them.
+    c.laws.citizenship = 'equal'; if (host) { host.cult[999] = 0.2; host.cult = normShares(host.cult); }
+    const hm1 = host ? host.cult[999] : 0;
+    for (let i = 0; i < 3; i++) tickRefugees(g); const back = ((c._ref || {}).back || 0) > back0;
+    const cultureLeft = host && (host.cult[999] || 0) > hm1 && (host.cult[other.culture] || 0) < (1 - hm1) * 0.9999 + 1e-9;
+    // A people too small to keep its place in the mix once another leaves must not break the province.
+    c.laws.citizenship = 'persecution'; for (const k of g.countries) k.refugeeStance = 'close'; p.cult = { [c.culture]: 0.3, [other.culture]: 0.697, 999: 0.003 }; tickRefugees(g);
+    const finite = isFinite(p.pop) && Object.values(p.pops).every(isFinite) && Object.keys(p.cult).length > 0;
+    return { none, fled, fell, hostedKin, stayed, back, finite, cultureLeft, bad: __sane(g) }; })()`);
+  assert(r.none, 'no one should flee persecution under equal citizenship');
+  assert(r.fled > 0 && r.fell, 'persecution should drive the minority out: ' + JSON.stringify(r));
+  assert(r.hostedKin, 'they should find refuge with their kin state next door');
+  assert(r.stayed, 'they should not go home while the persecution lasts');
+  assert(r.back, 'they should start home once the law is gone');
+  assert(r.finite, 'a tiny people dropping out of the mix should not break the province');
+  assert(r.cultureLeft, 'the refugees\' culture should leave the shelter with them when they go home');
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
@@ -1403,6 +1566,30 @@ test('time constants: on the monthly step every helper is exact; on a weekly ste
   assert(r.ok, 'on a shorter step a year of steps must add up to a year of months');
 });
 
+test('substitutes: fuel-burning industry turns to coal when fuel is short or dear, and pays for what it burns', () => {
+  const r = run(`(() => {
+    const P = { fuel: 40, coal: 30 };
+    const short = fuelMixTarget(P, { fuel: 0.3, coal: 1 }), plenty = fuelMixTarget(P, { fuel: 1, coal: 1 });
+    const dearFuel = fuelMixTarget({ fuel: 80, coal: 30 }, { fuel: 1, coal: 1 });
+    const g = createGame('subst1', { size: 'small', countries: 10 });
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive), E = c.econ;
+    const ins = inputsOf(E, 'applianceFactory'), base = BUILDINGS.applianceFactory.in;
+    const energy = ins.fuel + ins.coal / FUEL_SUB.RATIO;
+    // Every fuel burner's demand shows in the market: fuel and coal bought by the buildings that burn them.
+    let fuelQ = 0, coalQ = 0;
+    for (const p of g.world.provinces) if (p.owner === c.id) for (const b of p.buildings) if (b.t === 'applianceFactory' || b.t === 'fishery') { fuelQ += b.inQ.fuel || 0; coalQ += b.inQ.coal || 0; }
+    const mixes = g.countries.filter(x => x.alive).map(x => x.econ.fuelMix);
+    return { short, plenty, dearFuel, energy, steel: ins.steel === base.steel, fuelQ, coalQ, mix: E.fuelMix, line: fuelMixOf(c), ok: mixes.every(m => m >= 0 && m <= 1), users: FUEL_USERS.slice() };
+  })()`);
+  assert(r.short < r.plenty && r.dearFuel < r.plenty, 'a shortage of fuel, or dear fuel, moves the mix toward coal: ' + JSON.stringify(r));
+  assert(Math.abs(r.energy - 6) < 1e-9 && r.steel, 'the same energy, the other inputs untouched: ' + JSON.stringify(r));
+  assert(r.ok && r.users.includes('fishery') && r.users.includes('applianceFactory') && !r.users.includes('steelMill'), 'mixes stay shares; steel mills keep their coking coal: ' + JSON.stringify(r.users));
+  assert(r.mix == null || r.mix >= 1 - 1e-9 || r.coalQ > 0, 'coal burned in place of fuel is bought on the market: ' + JSON.stringify(r));
+  assert(r.line && /fuel|coal/.test(r.line.why), 'the Trade tab can say why');
+  console.log('    a nation\'s mix:', r.mix.toFixed(2), r.line.why);
+});
+
 test('weekly markets: prices and reserves move every week, the month\'s work runs once, and a save keeps the week', () => {
   const r = run(`(() => {
     const g = createGame('weekly', { size: 'small', countries: 8 }); setPlayer(g, 0);
@@ -1758,6 +1945,44 @@ test('the Trade tab says what the player can do about trade today, and changes n
   assert(r.same, 'reading the levers must not change the game');
 });
 
+test('asymmetric tariffs: our tariff keeps imports out but not our exports, which face the world\'s tariffs', () => {
+  const r = run(`(() => {
+    const g = createGame('asym', { size: 'small', countries: 10 });
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && !economicBloc(g, x.id)), others = g.countries.filter(x => x.alive && x !== c);
+    const t0 = c.policy.tariff;
+    c.policy.tariff = 0.05; resetWorldTariff(g); const lowI = computeTradeOpenness(g, c), lowX = computeTradeOpenness(g, c, true);
+    c.policy.tariff = 0.4; resetWorldTariff(g); const highI = computeTradeOpenness(g, c), highX = computeTradeOpenness(g, c, true);
+    // When the world raises its tariffs, our exporters lose reach.
+    const keep = others.map(o => o.policy.tariff); for (const o of others) o.policy.tariff = 0.5; resetWorldTariff(g);
+    const worldHighX = computeTradeOpenness(g, c, true), faced = worldTariffFaced(g, c);
+    others.forEach((o, i) => { o.policy.tariff = keep[i]; }); c.policy.tariff = t0; resetWorldTariff(g);
+    return { lowI, highI, lowX, highX, worldHighX, faced, bloc: others.some(o => economicBloc(g, o.id)) };
+  })()`);
+  assert(r.highI < r.lowI, 'a higher tariff keeps imports out: ' + [r.lowI, r.highI]);
+  assert(Math.abs(r.highX - r.lowX) < 1e-12, 'our own tariff does not shut out our exports: ' + [r.lowX, r.highX]);
+  assert(r.worldHighX < r.lowX, 'the world\'s tariffs do: ' + [r.lowX, r.worldHighX]);
+  assert(r.bloc || Math.abs(r.faced - 0.5) < 1e-9, 'the tariff faced is the others\' tariff, weighted by output: ' + r.faced);
+});
+
+test('partners answer our tariff: protection costs exports over about a year, an open market is met halfway', () => {
+  const r = run(`(() => {
+    const g = createGame('answer', { size: 'small', countries: 10 });
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && !economicBloc(g, x.id) && x.id !== g.player) || g.countries.find(x => x.alive && !economicBloc(g, x.id));
+    const lock = t => { c.policy.tariff = t; };
+    lock(0.6); const x0 = computeTradeOpenness(g, c, true), a0 = c.econ.tariffAnswer || 0;
+    for (let i = 0; i < 24; i++) { lock(0.6); tick(g); g.pending.length = 0; }
+    lock(0.6); const aHigh = c.econ.tariffAnswer, target = tariffAnswerTarget(g, c);
+    for (let i = 0; i < 48; i++) { lock(0); tick(g); g.pending.length = 0; }
+    const aLow = c.econ.tariffAnswer;
+    return { a0, aHigh, target, aLow, world: worldTariffFaced(g, c) };
+  })()`);
+  assert(r.aHigh > r.a0 && r.aHigh > 0.05, 'a protector is answered with higher tariffs on its goods: ' + [r.a0, r.aHigh]);
+  assert(r.aHigh <= r.target + 1e-9, 'the answer builds toward half the gap, not past it: ' + [r.aHigh, r.target]);
+  assert(r.world <= 0 || r.aLow < 0, 'a market more open than the world\'s is met halfway: ' + [r.aLow, r.world]);
+});
+
 test('the Trade tab breaks trade openness into its causes and names a world war\'s shipping disruption', () => {
   const r = run(`(() => {
     const g = createGame('openness', { size: 'small', countries: 12 }); setPlayer(g, 0);
@@ -2082,15 +2307,61 @@ test('AI nations face the everyday events too, and decide by their politics', ()
     const ev = eventById('strike'), c = g.countries.find(x => x.alive);
     const weigh = (econ, auth, labor) => { const save = [c.ideo.econ, c.ideo.auth, c.laws.labor]; c.ideo.econ = econ; c.ideo.auth = auth; c.laws.labor = labor;
       const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i)); [c.ideo.econ, c.ideo.auth, c.laws.labor] = save; return w; };
-    return { seen, flatOnly: AI_EVENTS.filter(id => ['assassination', 'royalWedding', 'inflation', 'techBreakthrough'].includes(id)),
+    return { seen, flatOnly: AI_EVENTS.filter(id => ['assassination', 'royalWedding', 'inflation', 'techBreakthrough', 'contrabandShip'].includes(id)),
+      onceOrTriggered: AI_EVENTS.filter(id => { const e = eventById(id); return !e || e.once || e.triggered; }),
+      newer: EVENTS_MORE_AI.filter(id => seen[id] > 0).length,
       left: weigh(-0.7, -0.3, 'unions'), right: weigh(0.6, 0.6, 'none'), bad: __sane(g) };
   })()`);
   const total = Object.values(r.seen).reduce((a, b) => a + b, 0);
   assert(r.flatOnly.length === 0, 'AI nations should not get events whose options are only flat numbers: ' + r.flatOnly.join(', '));
+  assert(r.onceOrTriggered.length === 0, 'AI nations draw no once-per-world or follow-up-only events at random: ' + r.onceOrTriggered.join(', '));
+  assert(r.newer >= 5, 'AI nations should face the newer events too: ' + r.newer + ' of them in 30 years');
   for (const id of ['strike', 'ministerScandal', 'border', 'summit', 'petition']) assert(r.seen[id] > 0, `no AI nation faced ${id} in 30 years: ` + JSON.stringify(r.seen));
   assert(total > 150 && total < 900, 'AI events should come about once a year per nation, plus the crises: ' + total);
   assert(r.left[0] > r.left[1] && r.right[1] > r.right[0], 'the left raises wages, the authoritarian right breaks the strike: ' + JSON.stringify(r));
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
+});
+
+test('the academy\'s breakthrough comes from the research base, and gains months of the nation\'s own research', () => {
+  const r = run(`(() => {
+    const g = createGame('academy1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const ev = eventById('breakthrough');
+    if (!c.research.current) c.research.current = Object.keys(TECHS).find(t => !hasTech(c, t));
+    c.uni = 0.01; c.policy.education = 4; const poor = ev.cond(g, c, {});
+    c.uni = 0.04; c.policy.education = 2; const unfunded = ev.cond(g, c, {});
+    c.policy.education = 4; const rich = ev.cond(g, c, {});
+    const p0 = c.research.progress, rate = researchRate(c);
+    ev.options[0].run(g, c, {});
+    const gained = c.research.progress - p0;
+    return { poor, unfunded, rich, gained, want: rate * ACADEMY.FUND, inAI: AI_EVENTS.includes('breakthrough') };
+  })()`);
+  assert(!r.poor && !r.unfunded && r.rich, 'a breakthrough needs graduates and a schools budget: ' + JSON.stringify(r));
+  assert(Math.abs(r.gained - r.want) < 1e-6 && r.gained > 0, 'funding the laboratory gains months of our own research: ' + JSON.stringify(r));
+  assert(r.inAI, 'AI nations face the rebuilt breakthrough');
+});
+
+test('AI governments answer the mill fire, the nobles\' exemption, the heretical sect, the court and railway mania by their politics', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw1', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
+    const weigh = (id, econ, auth, gov) => { const ev = eventById(id), save = [c.ideo.econ, c.ideo.auth, c.gov]; c.ideo.econ = econ; c.ideo.auth = auth; if (gov) c.gov = gov;
+      const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i, {})); [c.ideo.econ, c.ideo.auth, c.gov] = save; return w; };
+    return { millL: weigh('factoryFireSafety', -0.7, -0.3), millR: weigh('factoryFireSafety', 0.7, 0.6),
+      nobleL: weigh('nobleTaxPrivilege', -0.6, -0.2, 'constMonarchy'), nobleR: weigh('nobleTaxPrivilege', 0.6, 0.7, 'absMonarchy'),
+      sectA: weigh('hereticalSect', 0, 0.8, 'theocracy'), sectL: weigh('hereticalSect', 0, -0.6, 'theocracy'),
+      courtL: weigh('courtBlocksDecree', 0, -0.6, 'democracy'), courtA: (() => { const a = c.leader.ambition; c.leader.ambition = 90; const w = weigh('courtBlocksDecree', 0, 0.9, 'junta'); c.leader.ambition = a; return w; })(),
+      railL: weigh('railwayMania', -0.7, 0), railR: weigh('railwayMania', 0.7, 0),
+      bookL: weigh('provocativeBook', 0, -0.7, 'democracy'), bookA: weigh('provocativeBook', 0, 0.8, 'theocracy'),
+      pressL: weigh('pressWar', 0, -0.7, 'democracy'), pressA: weigh('pressWar', 0, 0.9) };
+  })()`);
+  const top = w => w.indexOf(Math.max(...w));
+  assert(top(r.millL) !== 2 && top(r.millR) === 2, 'the left inspects or legalizes unions, the right fines the owner quietly: ' + JSON.stringify([r.millL, r.millR]));
+  assert(r.nobleL[0] > r.nobleL[2] && r.nobleR[2] > r.nobleR[0], 'a left constitutional crown abolishes the exemption, an absolute conservative one upholds it: ' + JSON.stringify([r.nobleL, r.nobleR]));
+  assert(r.sectA[1] > r.sectA[2] && r.sectL[2] > r.sectL[1], 'the authoritarian send the courts, the liberal tolerate: ' + JSON.stringify([r.sectA, r.sectL]));
+  assert(top(r.courtL) === 0 && r.courtA[2] > r.courtA[0], 'a liberal democracy respects the court, an ambitious authoritarian packs it: ' + JSON.stringify([r.courtL, r.courtA]));
+  assert(top(r.railL) === 0 && top(r.railR) === 1, 'the left builds under state engineers, the right lets the syndicate run: ' + JSON.stringify([r.railL, r.railR]));
+  assert(top(r.bookL) === 0 && top(r.bookA) === 1, 'a liberal democracy lets the novel sell, an authoritarian theocracy bans it: ' + JSON.stringify([r.bookL, r.bookA]));
+  assert(top(r.pressL) === 0 && r.pressA[0] < r.pressL[0], 'a liberal democracy stays above the fray; an authoritarian government less so: ' + JSON.stringify([r.pressL, r.pressA]));
 });
 
 test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
@@ -2271,7 +2542,7 @@ test('a repressive AI government cracks down with the player\'s action: at its c
   const r = run(`(() => {
     const g = createGame('ai-crackdown', { size: 'small', countries: 8 });
     for (let i = 0; i < 6; i++) tick(g);
-    const c = g.countries.find(x => x.alive); c.gov = 'junta'; c.monthsInRegime = 0;
+    const c = g.countries.find(x => x.alive); c.gov = 'junta'; c.laws = presetLaws('junta'); c.monthsInRegime = 0;
     const M = ensureMovements(c), keep = g.rng.chance; let n = 0;
     for (let i = 0; i < 24; i++) { M.labor.support = 30; M.labor.radicalism = 80; g.rng.chance = () => true; const before = (c.acted && c.acted.crackdown); tickMovements(g, c); g.rng.chance = keep; if (c.acted && c.acted.crackdown !== before) n++; g.month++; }
     return { n, acted: !!(c.acted && c.acted.crackdown != null) };
@@ -2504,6 +2775,73 @@ test('promises: a price paid binds the government; breaking it costs the group a
   assert(r.broken && r.fell && r.remembers && r.distrust, 'moving the slider back breaks the promise: loyalty falls, the leader remembers, the group distrusts us: ' + JSON.stringify(r));
   assert(r.bad.length === 0, r.bad.join('; '));
   console.log('    in the last 600 news items, prices paid:', r.paidNews, '; promises broken (news):', r.brokenNews, '; AI promises open at the end:', r.open2);
+});
+
+test('events audit: a petition considered is a real promise, a plotter left alone strikes by the coup rule', () => {
+  const r = run(`(() => {
+    const g = createGame('pledge1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.reform = null;
+    const t = petitionTarget(c);
+    if (!t) return { none: true };
+    const ev = eventById('petition'), oi = ev.options.findIndex(o => o.label === 'Promise to consider it');
+    presentEvent(g, c, ev, {}); const item = g.pending.pop(); resolveEvent(g, item, oi);
+    const pr = (c.promises || []).find(x => x.kind === 'law' && x.cat === t.cat && x.opt === t.opt);
+    const made = !!pr && pr.until === g.month + PROMISE.CONSIDER;
+    // Waiting keeps it open; a save keeps it.
+    tickPromises(g, c);
+    const open = c.promises.includes(pr);
+    const h = deserializeGame(serializeGame(g)), saved = (h.countries[0].promises || []).some(x => x.until === pr.until && x.cat === t.cat);
+    // Bringing the bill forward turns it into an ordinary bill promise: a failed vote is no betrayal.
+    const copy = deserializeGame(serializeGame(g)), c2 = copy.countries[0];
+    proposeLaw(copy, c2, t.cat, t.opt); tickPromises(copy, c2);
+    const pr2 = c2.promises.find(x => x.kind === 'law' && x.cat === t.cat);
+    const debated = !!pr2 && pr2.until == null;
+    c2.reform = null; const loy2 = c2.factions[t.f]; tickPromises(copy, c2);
+    const noBetrayal = !c2.promises.some(x => x.kind === 'law' && x.cat === t.cat) && c2.factions[t.f] === loy2;
+    // No bill by the deadline breaks it.
+    const loy0 = c.factions[t.f]; g.month = pr.until; tickPromises(g, c);
+    const broken = !c.promises.includes(pr) && c.factions[t.f] < loy0 && distrustOf(g, c, t.f) > 0.9;
+    // Officers plotting, ignored: the general's loyalty falls; he strikes only if disloyal and ambitious enough.
+    const pg = createGame('pledge2', { size: 'small', countries: 8 }); setPlayer(pg, 0);
+    for (let i = 0; i < 3; i++) { tick(pg); pg.pending.length = 0; }
+    const pc = pg.countries[0], gen = pc.generals[0];
+    gen.loyalty = 40; gen.ambition = 80;
+    const pev = eventById('plot'), ig = pev.options.findIndex(o => o.label === 'Ignore the rumors');
+    const gov0 = pc.gov, n0 = pc.generals.length;
+    pev.options[ig].run(pg, pc, { gen: gen.id });
+    const calm = pc.gov === gov0 && pc.generals.includes(gen) && Math.abs(gen.loyalty - (40 - PLOT_IGNORED)) < 1e-9;
+    gen.loyalty = 25; const out = pev.options[ig].run(pg, pc, { gen: gen.id });
+    const struck = pc.gov !== gov0 || !pc.generals.includes(gen);
+    // An AI government brings a pledged bill forward when its backers do not oppose it, and lets it lapse when they do.
+    let aiKept = null, aiLapsed = null;
+    for (const a of g.countries) {
+      if (a.id === 0 || !a.alive) continue;
+      const base = GOVS[a.gov].base;
+      for (const cat of LAW_KEYS) for (const opt in LAW_CATS[cat].opts) {
+        if (opt === a.laws[cat] || (cat === 'monetary' && opt === 'gold')) continue;
+        let v = 0; for (const f in base) v += base[f] * lawPreference(a, cat, opt, f);
+        const f0 = Object.keys(base)[0], saveReform = a.reform, saveP = a.promises;
+        a.reform = null; a.promises = [];
+        makePromise(g, a, f0, { kind: 'law', cat, opt, until: g.month + PROMISE.CONSIDER });
+        const did = aiKeepPledge(g, a);
+        if (v >= 0 && aiKept == null) aiKept = did && a.reform && a.reform.cat === cat && a.reform.opt === opt;
+        if (v < 0 && aiLapsed == null) aiLapsed = !did && !a.reform;
+        a.reform = saveReform; a.promises = saveP;
+      }
+    }
+    return { made, open, saved, debated, noBetrayal, broken, calm, struck, out, aiKept, aiLapsed, bad: __sane(g) };
+  })()`);
+  if (r.none) { console.log('    no group petitions in this world'); return; }
+  assert(r.made && r.open, 'promising to consider a petition makes a pledge with a deadline: ' + JSON.stringify(r));
+  assert(r.saved, 'the pledge survives a save');
+  assert(r.debated && r.noBetrayal, 'bringing the bill forward turns the pledge into a bill promise, and a failed vote is no betrayal: ' + JSON.stringify(r));
+  assert(r.broken, 'no bill by the deadline breaks the promise: ' + JSON.stringify(r));
+  assert(r.aiKept !== false && r.aiLapsed !== false, 'AI governments bring a pledged bill forward unless their backers oppose it: ' + JSON.stringify([r.aiKept, r.aiLapsed]));
+  assert(r.calm, 'a plotter left alone grows bolder without striking while still fairly loyal: ' + JSON.stringify(r));
+  assert(r.struck, 'a disloyal, ambitious plotter left alone strikes (and wins or is removed): ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+  console.log('    the ignored plotter:', r.out);
 });
 
 test('forcing a bill: no political capital, a backlash scaled by the shortfall, named rivals', () => {
