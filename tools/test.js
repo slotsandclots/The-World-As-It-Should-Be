@@ -2572,6 +2572,25 @@ test('a run on the currency is a political choice: defend the parity or leave go
   assert(r.leave.ok && r.leave.law === 'centralBank' && !r.leave.attack, 'leaving ends the attack and changes the law: ' + JSON.stringify(r.leave));
 });
 
+test('AI governments under a currency attack weigh what the player sees: backers who prize gold hold it longer, jobs lost shorten it', () => {
+  const r = run(`(() => {
+    const g = createGame('gold-ai', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[1]; c.laws.monetary = 'gold'; c.gov = 'democracy'; c.econ.attack = { since: g.month, flight: 0 };
+    const leaveSup = () => currencyOptions(g, c).find(o => o.key === 'leave').support;
+    const u0 = c.econ.unemployment, e0 = c.ideo.econ;
+    c.econ.unemployment = 0.02; c.ideo.econ = 0; const calm = goldPatience(g, c), sup = leaveSup();
+    c.econ.unemployment = 0.12; const jobless = goldPatience(g, c);
+    c.econ.unemployment = 0.02; c.ideo.econ = 0.8; const right = goldPatience(g, c);
+    // The interest groups' reaction moves it: a government whose backers lose by leaving holds longer.
+    c.econ.unemployment = u0; c.ideo.econ = e0; c.econ.attack = null;
+    return { calm, jobless, right, sup, expect: 9 + Math.max(-7, Math.min(7, -sup * 5)) };
+  })()`);
+  assert(Math.abs(r.calm - r.expect) < 1e-9, 'patience follows the support leaving would cost or win: ' + JSON.stringify(r));
+  assert(r.jobless < r.calm - 5, 'a democracy with many out of work gives up sooner: ' + JSON.stringify(r));
+  assert(r.right > r.calm + 2, 'the economic right holds to gold longer: ' + JSON.stringify(r));
+});
+
 test('a sovereign debt crisis is a political choice: cut, print or default', () => {
   const r = run(`(() => {
     const g = createGame('debt-dilemma', { size: 'small', countries: 8 }); setPlayer(g, 0);
