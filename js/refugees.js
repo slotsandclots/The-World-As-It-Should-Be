@@ -188,7 +188,7 @@ function persecutionFlight(game, flows) {
         to.cult[cu] = (to.cult[cu] || 0) + arrive / Math.max(1, to.pop); to.cult = normShares(to.cult);
         to.refugees = to.refugees || {};
         const rec = to.refugees[p.id] || (to.refugees[p.id] = [0, c.id, 1]);
-        rec[0] += arrive; rec[2] = 1;
+        rec[0] += arrive; rec[2] = 1; rec[3] = cu;
         Y.abroad += arrive; Y.road += dead; c._migDead = (c._migDead || 0) + dead;
         const HY = refugeeYear(h); HY.hostedIn += arrive; HY.from[c.id] = (HY.from[c.id] || 0) + arrive;
         const key = c.id + ':' + h.id + ':p';
@@ -213,6 +213,15 @@ function refugeesReturn(game, contested) {
         // They come out of the shelter's ordinary classes, in proportion, and go home to their trades.
         const tot = R.CLASSES.reduce((s, t) => s + (p.pops[t] || 0), 0);
         if (n > 1 && tot > n * 4) {
+          // Their culture and faith go home with them: the people persecuted for theirs, or their home's mix.
+          const P = p.pop, H = home.pop, mix = rec[3] != null ? { [rec[3]]: 1 } : Object.assign({}, home.cult);
+          if (p.cult && home.cult) {
+            for (const c2 in mix) {
+              p.cult[c2] = Math.max(0, ((p.cult[c2] || 0) * P - mix[c2] * n) / Math.max(1, P - n));
+              home.cult[c2] = ((home.cult[c2] || 0) * H + mix[c2] * n) / Math.max(1, H + n);
+            }
+            p.cult = normShares(p.cult); home.cult = normShares(home.cult);
+          }
           for (const t of R.CLASSES) {
             const x = n * (p.pops[t] || 0) / tot;
             p.pops[t] -= x; p.pop -= x;
