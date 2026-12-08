@@ -34,6 +34,7 @@ function resolveEventFor(game, c, ev, optIndex, ctx) {
   ctx = ctx || {};
   adjust(c, opt.fx || {});
   const extra = opt.run ? opt.run(game, c, ctx) : '';
+  if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
   if (opt.flag) setFlag(game, opt.flag);
   // Follow-ups are scheduled for this nation (scheduleEvent reads game._actor).
   const next = typeof opt.next === 'function' ? opt.next(game, c, ctx) : opt.next;

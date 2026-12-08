@@ -85,7 +85,8 @@ function rebuildAfterFlood(game, c, ctx) {
   const p = ctx.prov != null ? game.world.provinces[ctx.prov] : null;
   if (!p || p.owner !== c.id || !(ctx.lost > 0)) return '';
   const cost = floodRebuildCost(c, ctx.lost);
-  c.treasury -= cost;
+  if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -cost);
+  else c.treasury -= cost;
   p.housing = (p.housing || 1) + ctx.lost;
   // The money goes to builders, as housing construction does (economy.js reads it).
   if (c.econ) c.econ.housingSpend = (c.econ.housingSpend || 0) + rateOf(toEcon(c, cost));
@@ -360,9 +361,9 @@ const EVENTS = [
     cond: (game, c) => !free(c) && c.generals.some(g => g.loyalty < 30),
     setup: (game, c) => ({ gen: c.generals.slice().sort((a, b) => a.loyalty - b.loyalty)[0].id }),
     speaker: (game, c, ctx) => charById(c, ctx.gen),
-    text: (game, c, ctx) => `Our secret police report that General ${charById(c, ctx.gen).name} has been meeting colonels in secret. They may be planning a coup.`,
+    text: (game, c, ctx) => { const g = charById(c, ctx.gen); return `Our secret police report that ${g ? `General ${g.name}` : 'a senior commander'} has been meeting colonels in secret. They may be planning a coup.`; },
     options: [
-      { label: 'Arrest the general', fx: { military: -6, stability: -3 }, run: (game, c, ctx) => { const g = charById(c, ctx.gen); c.generals = c.generals.filter(x => x !== g); c.generals.push(makeGeneral(game, c)); c.army *= 0.95; return 'The plot is broken up.'; } },
+      { label: 'Arrest the general', fx: { military: -6, stability: -3 }, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) { c.generals = c.generals.filter(x => x !== g); c.generals.push(makeGeneral(game, c)); c.army *= 0.95; } return 'The plot is broken up.'; } },
       { label: 'Buy their loyalty', fx: { money: -0.006 }, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) { g.favor += 25; g.loyalty += 20; } return 'The general is suddenly very well off.'; } },
       {
         label: 'Ignore the rumors', fx: {},
@@ -649,7 +650,7 @@ const EVENTS = [
     text: (game, c) => `${c.heir ? c.heir.name : 'The heir'} has been seen in gambling dens and has run up debts across the capital. The court is scandalized.`,
     options: [
       { label: 'Pay the debts and hush it up', fx: { money: -0.002, legitimacy: -2 } },
-      { label: 'Send them to military academy', fx: { legitimacy: 2 }, run: (game, c) => { if (!c.heir) return ''; if (!c.heir.traits.includes('warHero') && c.heir.traits.length < 3) c.heir.traits.push('militarist'); c.heir.skills.mil = clamp(c.heir.skills.mil + 2, 1, 10); return 'The heir returns disciplined and martial.'; } },
+      { label: 'Send them to military academy', fx: { legitimacy: 2 }, run: (game, c) => { if (!c.heir) return ''; if (!c.heir.traits.includes('militarist') && !c.heir.traits.includes('cautious') && c.heir.traits.length < 3) c.heir.traits.push('militarist'); c.heir.skills.mil = clamp(c.heir.skills.mil + 2, 1, 10); return 'The heir returns disciplined and martial.'; } },
       { label: 'Let them be', fx: { legitimacy: -4 }, run: (game, c) => { if (!c.heir) return ''; if (!c.heir.traits.includes('corrupt') && !c.heir.traits.includes('honest') && c.heir.traits.length < 3) c.heir.traits.push('corrupt'); return 'The heir grows up spoiled.'; } },
     ],
   },
@@ -697,6 +698,7 @@ function resolveEvent(game, item, optIndex) {
   const opt = ev.options[optIndex];
   adjust(c, opt.fx || {});
   const extra = opt.run ? opt.run(game, c, item.ctx) : '';
+  if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c);
   if (opt.flag) setFlag(game, opt.flag);
   const next = typeof opt.next === 'function' ? opt.next(game, c, item.ctx) : opt.next;
   if (next) scheduleEvent(game, next.id, next.delay || 0, Object.assign({}, item.ctx, next.ctx || {}, { _setup: false }));

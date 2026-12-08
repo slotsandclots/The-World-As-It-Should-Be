@@ -69,13 +69,59 @@ function tickSociety(game) {
 // How far along the demographic transition a province is (0..1).
 function developmentOf(p) { return clamp((provinceSol(p) - 30) / 45 + (p.lit || 0) * 0.5 - 0.2, 0, 1); }
 
+// Finite sustainable population a province can support from land, natural resources, industry, and farm tech.
+// Returns Infinity for minimal unit-test fixtures that omit province tiles/resources.
+function carryingCapacityOf(p, c) {
+  if (!p || p.tiles == null || !p.res) return Infinity;
+  const R = p.res;
+  const terrainFactor = clamp(1 - 0.3 * (p.rough || 0), 0.5, 1.05);
+  const endowment = (R.arable || 0) * 68000
+    + (R.pasture || 0) * 24000
+    + (R.fish || 0) * 24000
+    + p.tiles * 20000 * terrainFactor;
+  let built = 0;
+  const bs = p.buildings || [];
+  for (let i = 0; i < bs.length; i++) {
+    const def = typeof BUILDINGS !== 'undefined' ? BUILDINGS[bs[i].t] : null;
+    if (def && def.kind !== 'Agriculture') built += bs[i].level;
+  }
+  const indBonus = clamp(built / Math.max(8, p.tiles * 0.4), 0, 0.75);
+  const tech = c && c.econ && c.econ.tech ? c.econ.tech : 1;
+  const agTech = c && typeof techSum === 'function'
+    ? clamp(techSum(c, 'subsist') * 0.8 + (typeof hasTech === 'function' && hasTech(c, 'fertilizers') ? 0.25 : 0) + (typeof hasTech === 'function' && hasTech(c, 'mechFarming') ? 0.15 : 0), 0, 0.75)
+    : 0;
+  const techBonus = clamp(Math.max(0, tech - 1) * 0.45, 0, 0.9) + agTech;
+  return Math.max(25000, endowment * (1 + techBonus + indBonus));
+}
+
+function carryingLoadOf(p, c) {
+  const cap = carryingCapacityOf(p, c);
+  return Number.isFinite(cap) && cap > 0 ? Math.max(0, (p.pop || 0) / cap) : 0;
+}
+
+// Peasant headcount at which arable subsistence land starts hitting sharp diminishing returns.
+function peasantLandCap(p, c) {
+  const R = (p && p.res) || {};
+  const base = (R.arable || 0) * 60000 + (R.pasture || 0) * 20000 + ((p && p.tiles) || 40) * 14000;
+  const agBoost = c && typeof techSum === 'function'
+    ? clamp(techSum(c, 'subsist') + (typeof hasTech === 'function' && hasTech(c, 'fertilizers') ? 0.2 : 0), 0, 1)
+    : 0;
+  return Math.max(10000, base * (1 + 0.35 * agBoost));
+}
+
 // Monthly natural growth for a class in a province: births minus deaths.
-function naturalGrowth(p, fb, c) {
+function naturalGrowth(p, fb, c, knownLoad) {
   const dev = developmentOf(p);
-  const birth = 0.00235 * (1 - 0.5 * dev);
+  const load = knownLoad != null ? knownLoad : carryingLoadOf(p, c);
+  const crowd = Math.max(0, load - 0.3) / 0.7;
+  const birth = 0.00235 * (1 - 0.48 * dev) / (1 + 0.65 * crowd * crowd);
   // Healthcare saves lives (healthCare: 0 = none, ~0.33 = typical, 1 = lavish).
-  const death = 0.0017 - 0.0006 * fb - 0.0002 * dev - (c ? (healthCare(c) - 0.33) * 0.0004 : 0);
-  return { birth, death, net: birth - death };
+  // Aging populations and land/resource scarcity increase mortality as provinces fill.
+  const elderly = c && c.elderly != null ? c.elderly : 0.06;
+  const ageDeath = Math.max(0, elderly - 0.06) * 0.0012;
+  const scarcityDeath = load > 0.78 ? 0.0011 * Math.pow((load - 0.78) / 0.22, 1.35) : 0;
+  const death = 0.0017 - 0.0006 * fb - 0.0002 * dev - (c ? (healthCare(c) - 0.33) * 0.0004 : 0) + ageDeath + scarcityDeath;
+  return { birth, death, net: birth - death, load };
 }
 
 function topCities(game, c) {

@@ -237,12 +237,12 @@ function buildHistoryBook(game, readerId, scope) {
   const figurePool = [];
   for (const h of ((game && game.hall) || [])) {
     if (!h) continue;
-    if (mode === 'nation' && h.country !== summary.id) continue;
-    const owner = countries[h.country];
+    if (mode === 'nation' && h.country !== summary.id && !(h.country == null && h.nation === summary.name)) continue;
+    const owner = h.country != null ? countries[h.country] : null;
     figurePool.push({
       name: h.name,
       kind: h.kind || 'figure',
-      nation: owner ? owner.name : 'Unknown',
+      nation: owner ? owner.name : (h.nation || 'Unknown'),
       renown: h.renown || 0,
       living: false,
       note: h.work || h.note || 'Remembered in history',

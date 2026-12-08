@@ -20,9 +20,11 @@
 
 button,
 .list tr.click,
-#tabs button,
 #map-modes button {
   transition: background-color .14s ease, border-color .14s ease, color .14s ease, transform .12s ease, box-shadow .16s ease;
+}
+#tabs button {
+  transition: transform .12s ease, box-shadow .16s ease;
 }
 button:not(:disabled):active { transform: translateY(0.5px); }
 
@@ -229,6 +231,16 @@ body:has(.title-screen) #map-modes {
 .modal.title-card .modal-foot button { padding: 8px 14px; font-size: 13.5px; }
 .setup-desc { margin: -2px 0 6px 102px; line-height: 1.3; font-size: 11.5px; }
 #setup-dice { padding: 5px 8px; display: inline-flex; align-items: center; justify-content: center; }
+@media (max-height: 760px) {
+  .modal.title-card .modal-body { padding: 10px 22px 2px; }
+  .modal.title-card .modal-foot { padding: 6px 22px 12px; gap: 5px; }
+  .modal.title-card .setup-emblem { width: 28px; height: 28px; margin-bottom: 4px; }
+  .modal.title-card .modal-body > p.setup-title { font-size: 22px; }
+  .modal.title-card .modal-body > p.setup-tag { font-size: 13px; margin: 4px 0; }
+  .modal.title-card .setup-rule { margin: 7px 0; }
+  .modal.title-card .form-row { margin: 4px 0; }
+  .modal.title-card .setup-desc { margin-bottom: 4px; }
+}
 
 /* Prevent nation-selection banner from colliding with top-left map legend. */
 body:has(#choose-banner:not(.hidden)) #map-legend { top: 58px; }

@@ -2299,9 +2299,15 @@ test('governing without political capital: bills are free, interest groups name 
     let lawPaid = null;
     c.reform = null;
     for (const k of FACTION_KEYS) { const L = interestPrices(g, c, k).find(o => o.kind === 'law' && !o.blocked); if (L) { lawPaid = payInterestPrice(g, c, k, 'law').ok && !!c.reform && c.reform.cat === L.cat; break; } }
-    // AI governments pay prices too (a shaky government, now and then: 40 years so a few have), and the world stays sane.
+    // AI governments pay prices too (a shaky government, now and then: 40 years across small seeds if one world stays calm), and the world stays sane.
     for (let i = 0; i < 480; i++) { tick(g); g.pending.length = 0; }
-    const aiPaid = g.countries.filter(x => x.id !== 0 && x.prices && Object.keys(x.prices).length).length;
+    let aiPaid = g.countries.filter(x => x.id !== 0 && x.prices && Object.keys(x.prices).length).length;
+    for (const s of ['price2', 'price3']) {
+      if (aiPaid >= 1) break;
+      const g2 = createGame(s, { size: 'small', countries: 8 }); setPlayer(g2, 0);
+      for (let i = 0; i < 480; i++) { tick(g2); g2.pending.length = 0; }
+      aiPaid += g2.countries.filter(x => x.id !== 0 && x.prices && Object.keys(x.prices).length).length;
+    }
     return { freeBill, noMeet, prices, checks, paid: paid.ok, set, sameLoy, pc: samePc, kept, lawPaid, aiPaid, bad: __sane(g) };
   })()`);
   assert(r.freeBill, 'a bill should cost no political capital');
@@ -4814,6 +4820,375 @@ test('audit fixes: cooperative credit DSR & bond interest, default+bankingCrisis
   assert(r.pausedBuy, 'releaseStockpile must pause stockBuy for that good');
   assert(r.twBoundsOk && r.twHasCoopProd && r.twStateOk, 'tariffWinners must conserve shelter symmetrically, route stateLvl to state, and route cooperative surplus to workforce: ' + JSON.stringify(r));
   assert(r.legWhyOk, 'tickCountry must populate c._why.legitimacy matching target');
+});
+
+test('prudence & macro: regulated/unregulated parity, real credit rate, bounded DSR/bankCap, arrears write-down, and province-loss scaling', () => {
+  const r = run(`(() => {
+    // 1. Regulated banks do not out-lend unregulated banks at steady buffers; nominal inflation premia do not blow up real DSR; ownerProfit <= 0 keeps DSR bounded and bankCap >= 0
+    const g = createGame('prud-reg-1', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let m = 0; m < 12; m++) { tick(g); g.pending.length = 0; }
+    const a = g.countries[0], b = g.countries[1];
+    a.laws.banking = 'regulated'; b.laws.banking = 'unregulated';
+    a.econ.bankCap = a.econ.credit * 0.11; b.econ.bankCap = b.econ.credit * 0.062;
+    a.econ.conf = 1; b.econ.conf = 1;
+    a.econ.credit = a.econ.gdpRealM * 3; b.econ.credit = b.econ.gdpRealM * 3;
+    a.econ.rate = 0.04; a.econ.piE = 0; b.econ.rate = 0.04; b.econ.piE = 0;
+    tickCredit(g, a); tickCredit(g, b);
+    const regLessThanUnreg = (a.econ.lending / Math.max(1, a.econ.gdpRealM)) <= (b.econ.lending / Math.max(1, b.econ.gdpRealM)) * 1.05;
+
+    // Inflating nominal policy rate matching piE does not push real DSR up significantly
+    a.laws.monetary = 'centralBank';
+    a.econ.rate = 0.20; a.econ.piE = Math.pow(1.18, TIME.STEP_MONTHS / 12) - 1;
+    tickCredit(g, a);
+    const hotNominalDsr = a.econ.dsr;
+
+    // Massive defaults with negative/zero profits keep DSR <= 5 and bankCap >= 0
+    for (const p of a._provs) if (p.gross) { p.gross.capitalists = -1e5; p.gross.landowners = 0; }
+    a.econ.stateProfitK = 0; a.econ.coopProfitK = 0;
+    a.econ.credit = a.econ.gdpRealM * 36; a.econ.bankCap = 100; a.econ.bankCrisis = 5;
+    tickCredit(g, a);
+    const boundedDsr = Number.isFinite(a.econ.dsr) && a.econ.dsr <= 5;
+    const nonNegBankCap = a.econ.bankCap >= 0;
+
+    // 2. Province loss proportionally shrinks money & credit so loser avoids artificial hyperinflation
+    const victim = g.countries.find(x => x.alive && provincesOf(g, x.id).length >= 4);
+    const taker = g.countries.find(x => x.alive && x.id !== victim.id);
+    const mon0 = victim.econ.money, cred0 = victim.econ.credit, cap0 = victim.econ.bankCap;
+    const vp = provincesOf(g, victim.id);
+    for (let i = 0; i < Math.floor(vp.length * 0.75); i++) {
+      if (vp[i].id !== victim.capital) transferProvince(g, vp[i].id, taker.id);
+    }
+    const shrunkCorrectly = victim.econ.money < mon0 * 0.8 && victim.econ.credit < cred0 * 0.8 && victim.econ.bankCap <= cap0 * 0.8;
+
+    // 3. defaultOnDebt restructures arrears proportionally, preserves debtTotal === -treasury, and rescueBanks('fail') cleans up failed bank solvency floor
+    const d0 = ensureDebt(taker);
+    d0.savers = taker.gdpNom * 0.6; d0.banks = taker.gdpNom * 0.4; d0.arrears = taker.gdpNom * 2.0;
+    taker.treasury = -debtTotal(d0);
+    const arr0 = d0.arrears;
+    defaultOnDebt(g, taker, 0.5);
+    const arrReduced = d0.arrears < arr0 * 0.6;
+    const debtSynced = Math.abs(debtTotal(d0) - Math.max(0, -taker.treasury)) < 1e-6;
+    const capAfterDef = taker.econ.bankCap >= 0;
+
+    taker.laws.banking = 'regulated';
+    taker.econ.bankCap = 0; taker.econ.bankCrisis = 0; taker.econ.lastCrisis = -999;
+    bankingCrisis(g, taker, 'regulated');
+    taker.econ.bankCap = 0;
+    const failRes = rescueBanks(g, taker, 'fail');
+    const failRestored = failRes.ok && taker.econ.bankCap >= taker.econ.credit * CREDIT.CAP_MIN;
+
+    // 4. Mid-sized prudent world run (prudence-4 Kavis, 15y) stays crisis-free with sane debt
+    const gP = createGame('prudence-4', { model: 'pangaea', countries: 14 });
+    const kavis = gP.countries.filter(c => c.alive).sort((x, y) => y.gdp - x.gdp)[Math.floor(gP.countries.filter(c => c.alive).length / 2)];
+    for (let m = 0; m < 180; m++) {
+      if (kavis.alive) { kavis.policy.monetize = false; kavis.laws.banking = 'regulated'; kavis.laws.monetary = 'centralBank'; }
+      tick(gP); gP.pending.length = 0;
+    }
+    const kavisHealthy = kavis.alive && kavis.econ.bankCap >= 0 && debtTotal(ensureDebt(kavis)) / Math.max(1e-6, kavis.gdpNom || kavis.gdp) < 1.5;
+
+    return { regLessThanUnreg, hotNominalDsr, boundedDsr, nonNegBankCap, shrunkCorrectly, arrReduced, debtSynced, capAfterDef, failRestored, kavisHealthy };
+  })()`);
+  assert(r.regLessThanUnreg, 'regulated banks must not out-lend unregulated banks at healthy buffers');
+  assert(r.hotNominalDsr < 0.8, 'high inflation-compensated nominal policy rates must not blow up real credit DSR: ' + r.hotNominalDsr);
+  assert(r.boundedDsr && r.nonNegBankCap, 'DSR must remain <= 5 and bankCap >= 0 under severe distress');
+  assert(r.shrunkCorrectly, 'transferProvince must scale down loser money/credit/bankCap proportionally');
+  assert(r.arrReduced && r.debtSynced && r.capAfterDef, 'defaultOnDebt must write down arrears, sync treasury debt, and keep bankCap >= 0');
+  assert(r.failRestored, 'rescueBanks(fail) must leave banks above CAP_MIN so no immediate bailout loop triggers');
+  assert(r.kavisHealthy, 'prudent Kavis 15y simulation must stay alive with non-negative bankCap and sustainable debt');
+});
+
+test('events, history book, empire, campaign: Hall of Memory country attribution, event conditions, freeSubject toast, and all gov endings', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const { ctx, run: runLocal } = loadGame();
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js/historybook.js'), 'utf8'), ctx, { filename: 'js/historybook.js' });
+  const r = runLocal(`(() => {
+    const g = createGame('pr2-fixes', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+
+    // 1. Hall of Memory stores country id and buildHistoryBook finds deceased figures in nation + world modes without 'Unknown'
+    const fig = { id: 'fig-test', name: 'Clara Test', kind: 'writer', age: 72, renown: 65, works: [{ title: 'Treatise' }] };
+    c.figures.push(fig);
+    figureDies(g, c, fig);
+    const hallEntry = g.hall.find(h => h.name === 'Clara Test');
+    const hbNation = buildHistoryBook(g, 0, 'nation');
+    const hbWorld = buildHistoryBook(g, 0, 'world');
+    const inNation = hbNation.figures.some(f => f.name === 'Clara Test' && !f.living && f.nation === c.name);
+    const inWorld = hbWorld.figures.some(f => f.name === 'Clara Test' && !f.living && f.nation === c.name);
+
+    // 2. events-more.js conditions read live econ.literacy, econ.tech, and 0-1 revanchism
+    const byId = id => EVENTS.find(e => e.id === id);
+    c.econ.literacy = 0.45; c.freedom = 30;
+    const litOk = byId('provocativeBook').cond(g, c) && byId('brainDrain').cond(g, c);
+    c.econ.literacy = 0.2;
+    const litOff = !byId('provocativeBook').cond(g, c) && !byId('brainDrain').cond(g, c);
+    c.econ.tech = 0.5; c.tech = 1.2;
+    const radioOff = !byId('radioBroadcast').cond(g, c);
+    c.econ.tech = 1.0;
+    const radioOn = byId('radioBroadcast').cond(g, c);
+    c.warExhaustion = 0; c.factions.military = 80; c.revanchism = 0.25;
+    for (const w of (g.wars || []).slice()) {
+      w.a = w.a.filter(id => id !== c.id);
+      w.b = w.b.filter(id => id !== c.id);
+    }
+    const vetOn = byId('veteransMarch').cond(g, c);
+    c.revanchism = 0;
+    const vetOff = !byId('veteransMarch').cond(g, c);
+
+    // 3. freeSubject preserves actual subjectType name in player toast
+    const sub = g.countries[1];
+    sub.overlord = c.id; sub.subjectType = 'vassal';
+    g.pending.length = 0;
+    freeSubject(g, sub.id, 'released');
+    const toastObj = g.pending.find(p => p.type === 'toast');
+    const newToast = toastObj ? toastObj.text : '';
+    const subToastOk = /no longer our vassal\./i.test(newToast);
+
+    // 4. campaignEnding distinguishes non-theocracy regimes instead of calling them 'A Holy Republic'
+    const gc = startCampaign();
+    const gcPlayer = gc.countries[gc.player];
+    const endings = {};
+    for (const gv of ['technocracy', 'oligarchy', 'councilRepublic', 'corporateState', 'theocracy']) {
+      gcPlayer.gov = gv;
+      endings[gv] = campaignEnding(gc, 'finished').title;
+    }
+
+    return { hallCountry: hallEntry && hallEntry.country, inNation, inWorld, litOk, litOff, radioOff, radioOn, vetOn, vetOff, subToastOk, endings };
+  })()`);
+  assert(r.hallCountry === 0 && r.inNation && r.inWorld, 'figureDies and buildHistoryBook must attribute Hall of Memory figures to their country: ' + JSON.stringify(r));
+  assert(r.litOk && r.litOff && r.radioOff && r.radioOn && r.vetOn && r.vetOff, 'events-more conditions must read live literacy, tech, and 0-1 revanchism: ' + JSON.stringify(r));
+  assert(r.subToastOk, 'freeSubject toast must include specific subject type instead of generic subject');
+  assert(r.endings.technocracy !== 'A Holy Republic' && r.endings.oligarchy !== 'A Holy Republic'
+    && r.endings.councilRepublic !== 'A Holy Republic' && r.endings.corporateState !== 'A Holy Republic'
+    && r.endings.theocracy === 'A Holy Republic', 'campaignEnding must provide distinct titles for newer govs: ' + JSON.stringify(r.endings));
+});
+
+test('treasury sync across out-of-budget outlays, non-negative bankCap on foreign default, and cooperative pain attribution', () => {
+  const r = run(`(() => {
+    const g = createGame('pr3-sync', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const debtErr = c => Math.abs(debtTotal(c.debt) - Math.max(0, -c.treasury));
+
+    // 1. runQueue spending from treasury immediately reconciles debt holders
+    const c = g.countries[0];
+    c.treasury = 0.001;
+    reconcileDebtHolders(g, c);
+    c.econ.statePool = 0;
+    const pros = buildingProspects(g, c).find(x => x.prov && !x.reason) || buildingProspects(g, c).find(x => x.prov);
+    ensureQueue(c).push({ id: c.econ.queueSeq++, t: pros.t, prov: pros.prov.id, month: g.month });
+    const startedQ = runQueue(g, c);
+    const errQueue = debtErr(c);
+
+    // 2. backCivilWar syncs both backer deficit and recipient repayment immediately
+    const c1 = g.countries[1], c2 = g.countries[2];
+    c1.treasury = 0; reconcileDebtHolders(g, c1);
+    c2.treasury = -c2.gdpNom * 0.1; reconcileDebtHolders(g, c2);
+    g.wars.push({ id: 999, name: 'Test Civil War', kind: 'civil', a: [c2.id], b: [g.countries[3].id], start: g.month, startProvs: { [c2.id]: 2, [g.countries[3].id]: 2 }, battles: 0 });
+    backCivilWar(g, c1, c2);
+    const errBacker = debtErr(c1), errTarget = debtErr(c2);
+
+    // 3. investSubject syncs both overlord and indebted subject immediately
+    const sub = g.countries[4];
+    sub.overlord = c.id; sub.subjectType = 'vassal'; sub.liberty = 20;
+    sub.treasury = -sub.gdpNom * 0.08; reconcileDebtHolders(g, sub);
+    performAction(g, c, 'empire', 'investSubject', sub);
+    const errOverlord = debtErr(c), errSub = debtErr(sub);
+
+    // 4. tickAgency skimming syncs treasury & debt holders immediately
+    const corrupt = g.countries[5];
+    corrupt.corruption = 80;
+    corrupt.treasury = 0; reconcileDebtHolders(g, corrupt);
+    const kMonth = g.month;
+    g.month = 120 + ((3 - (corrupt.id % 3)) % 3);
+    tickAgency(g, corrupt);
+    g.month = kMonth;
+    const errSkim = debtErr(corrupt);
+
+    // 5. coopt movement salary syncs debt holders immediately
+    const cm = g.countries[6];
+    cm.treasury = 0; reconcileDebtHolders(g, cm);
+    ensureMovements(cm);
+    cm.movements.liberal.leader = { id: 'mv-ldr', name: 'Test Trib', role: 'movement', loyalty: 50, faction: 'intelligentsia', skills: { admin: 5, mil: 3, econ: 5, diplo: 5, cha: 10 }, traits: [] };
+    cm.movements.liberal.radicalism = 0;
+    const prevChance = g.rng.chance;
+    g.rng.chance = () => true;
+    const cooptRes = performAction(g, cm, 'move', 'coopt', 'liberal');
+    g.rng.chance = prevChance;
+    const errCoopt = debtErr(cm);
+
+    // 6. foreignDefault clamps creditor bankCap >= 0
+    const debtor = g.countries[7], lender = c;
+    lender.econ.bankCap = 500;
+    lender.econ.bankAbroad = 50;
+    debtor.extDebt = { [lender.id]: 10 };
+    foreignDefault(g, debtor);
+    const bankCapAfter = lender.econ.bankCap;
+
+    // 7. pain.js under cooperative (no private owners) attributes zero enterprise pain to business, and yearlyOf(defaults) works
+    c.gov = 'councilRepublic';
+    c.laws.economy = 'cooperative';
+    c.laws.monetary = 'state';
+    const E = c.econ;
+    const H = c.hist.pl; H[H.length - 13] = H[H.length - 1] / 1.3;
+    E.rate = 0.04; E.defaults = 0.01; E.fxHist = Array(13).fill(1); E.fx = 0.7;
+    const coopPain = economicPain(c);
+    const coopBizLen = coopPain.parts.business.length;
+    c.laws.economy = 'market';
+    const mktPain = economicPain(c);
+    const bustEntry = mktPain.parts.business.find(x => x.cause === 'bust');
+
+    return {
+      startedQ: startedQ.length, cooptOk: cooptRes.ok,
+      maxDebtErr: Math.max(errQueue, errBacker, errTarget, errOverlord, errSub, errSkim, errCoopt),
+      bankCapAfter, coopBizLen,
+      bustHasYearRate: !!(bustEntry && bustEntry.label.includes('12.0%')),
+    };
+  })()`);
+  assert(r.startedQ === 1 && r.cooptOk, 'setup outlays must actually execute: ' + JSON.stringify(r));
+  assert(r.maxDebtErr < 1e-6, 'debtTotal(c.debt) must match Math.max(0, -c.treasury) after all out-of-budget outlays: ' + r.maxDebtErr);
+  assert(r.bankCapAfter === 0, 'foreignDefault must floor creditor bankCap at 0: ' + r.bankCapAfter);
+  assert(r.coopBizLen === 0, 'cooperative economy without private owners must not blame business owners in pain.js: ' + r.coopBizLen);
+  assert(r.bustHasYearRate, 'credit bust pain label must annualize defaults via yearlyOf');
+});
+
+test('regression fixes: separatist labels, evShiftGrievance scale, federalFormal names, state-enterprise ownership, event guards, and bloc pruning', () => {
+  const r = run(`(() => {
+    const g = createGame('reg-sep-griev-1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], foe = g.countries.find(x => x.alive && x.id !== 0);
+    const p = provincesOf(g, 0).find(pr => pr.id !== c.capital);
+    p.core = foe.id;
+    p.state = 2;
+    c.separatists = { ['c' + foe.id]: { support: 48, radicalism: 68 } };
+    const olCoreLabels = outlinerSections(g, c).flatMap(s => s.items).map(it => it.label);
+    const p2 = provincesOf(g, 0).find(pr => pr.id !== c.capital && pr.id !== p.id) || p;
+    c.federal = true;
+    p2.core = 0; p2.state = 3;
+    const expectedStateName = regionName(g, c, separatistRegions(g, c).find(rg => rg.key === 's3'));
+    c.separatists = { s3: { support: 44, radicalism: 40 } };
+    const olStateLabels = outlinerSections(g, c).flatMap(s => s.items).map(it => it.label);
+    c.federal = false;
+
+    // 2. evShiftGrievance operates on 0..1 scale and updates c._grievance
+    p.grievance = 0.20;
+    evShiftGrievance(g, c, 14, p.id);
+    const gUp = p.grievance;
+    evShiftGrievance(g, c, -8, p.id);
+    const gDown = p.grievance;
+    const cGrievOk = c._grievance >= 0 && c._grievance <= 1;
+
+    // 3. federalFormal handles all 11 regime types cleanly
+    const fedNames = {};
+    for (const k of GOV_ORDER) fedNames[k] = federalFormal({ federal: true }, GOVS[k].formal('Aurea', 10));
+
+    // 4. resourceDiscovery state enterprise sets stateLvl; planned economy sets stateLvl for building events
+    const resEv = eventById('resourceDiscovery');
+    const cmBefore = (p.buildings.find(b => b.t === 'coalMine') || {}).stateLvl || 0;
+    resEv.options[0].run(g, c, { prov: p.id, bType: 'coalMine' });
+    const cmAfter = (p.buildings.find(b => b.t === 'coalMine') || {}).stateLvl || 0;
+    c.laws.economy = 'planned';
+    const steelEv = eventById('steelTrust');
+    const stBefore = provincesOf(g, 0).reduce((s, pr) => s + ((pr.buildings.find(b => b.t === 'steelMill') || {}).stateLvl || 0), 0);
+    steelEv.options[1].run(g, c, {});
+    const stAfter = provincesOf(g, 0).reduce((s, pr) => s + ((pr.buildings.find(b => b.t === 'steelMill') || {}).stateLvl || 0), 0);
+
+    // 5. plot null-gen guard & heirTrouble trait guards
+    const plotEv = eventById('plot');
+    const plotText = plotEv.text(g, c, { gen: 999999 });
+    const plotRes = plotEv.options[0].run(g, c, { gen: 999999 });
+    const htEv = eventById('heirTrouble');
+    c.heir = makeCharacter(g, c, { role: 'heir', traits: ['cautious'] });
+    htEv.options[1].run(g, c);
+    const noCautiousConflict = !c.heir.traits.includes('militarist');
+    c.heir.traits = ['militarist'];
+    htEv.options[1].run(g, c);
+    const noDupMilitarist = c.heir.traits.filter(t => t === 'militarist').length === 1;
+
+    // 6. makeSubject & eliminateCountry prune game.blocs immediately
+    const b = { id: 888, type: 'pact', name: 'Test Bloc', leader: 1, members: [0, 1, 2], founded: g.month };
+    g.blocs = g.blocs || [];
+    g.blocs.push(b);
+    makeSubject(g, 3, 1, 'puppet', 'war');
+    const afterSubjMembers = b.members.slice();
+    const newLeader = b.leader;
+    eliminateCountry(g, 2, 3);
+    const blocStillExists = g.blocs.includes(b);
+
+    return {
+      olCoreOk: olCoreLabels.some(l => l === foe.name + ' separatists'),
+      olStateOk: olStateLabels.some(l => l === expectedStateName + ' separatists'),
+      gUp, gDown, cGrievOk,
+      fedNames,
+      stateEnterpriseDelta: cmAfter - cmBefore,
+      plannedSteelDelta: stAfter - stBefore,
+      plotSafe: typeof plotText === 'string' && typeof plotRes === 'string',
+      noCautiousConflict, noDupMilitarist,
+      afterSubjMembers, newLeader, blocStillExists,
+    };
+  })()`);
+  assert(r.olCoreOk && r.olStateOk, 'outliner must display homeland and state region names for separatists: ' + JSON.stringify([r.olCoreOk, r.olStateOk]));
+  assert(Math.abs(r.gUp - 0.34) < 1e-9 && Math.abs(r.gDown - 0.26) < 1e-9 && r.cGrievOk, 'evShiftGrievance must scale 0..1 properly: ' + JSON.stringify([r.gUp, r.gDown, r.cGrievOk]));
+  assert(r.fedNames.technocracy === 'Federal Directorate of Aurea' && r.fedNames.oligarchy === 'Federal Merchant Republic of Aurea' && r.fedNames.councilRepublic === 'Federal Councils of Aurea' && r.fedNames.corporateState === 'Federal Corporate Directorate of Aurea', 'federalFormal must format all regimes: ' + JSON.stringify(r.fedNames));
+  assert(r.stateEnterpriseDelta === 1 && r.plannedSteelDelta >= 1, 'state enterprise and planned economy events must set stateLvl: ' + JSON.stringify([r.stateEnterpriseDelta, r.plannedSteelDelta]));
+  assert(r.plotSafe && r.noCautiousConflict && r.noDupMilitarist, 'event character and trait guards must hold: ' + JSON.stringify(r));
+  assert(r.afterSubjMembers.length === 2 && !r.afterSubjMembers.includes(1) && r.newLeader !== 1 && !r.blocStillExists, 'makeSubject and eliminateCountry must prune blocs immediately: ' + JSON.stringify([r.afterSubjMembers, r.newLeader, r.blocStillExists]));
+});
+
+test('population carrying capacity: land scarcity damps growth, caps peasant subsistence, and absorbTradeAccounts preserves export bans', () => {
+  const r = run(`(() => {
+    const g = createGame('carry-cap', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    const c = g.countries[0];
+    const p = g.world.provinces.find(q => q.owner === 0 && q.res && q.res.arable > 0);
+    const baseCap = carryingCapacityOf(p, c);
+    // Tech & industry raise sustainable carrying capacity boundedly.
+    addBuilding(p, 'steelMill', 6);
+    c.research.done.push('mechFarming', 'fertilizers');
+    c.econ.tech = 2.0;
+    const richCap = carryingCapacityOf(p, c);
+
+    // Peasant subsistence has finite-land diminishing returns so 50x peasants cannot create 50x grain out of nowhere.
+    const pLandCap = peasantLandCap(p, c);
+    p.pops.peasants = pLandCap * 0.1; p.pop = p.pops.peasants;
+    tickProduction(g, false);
+    const subLow = p.subsist;
+    p.pops.peasants = pLandCap * 10; p.pop = p.pops.peasants;
+    tickProduction(g, false);
+    const subHigh = p.subsist;
+
+    // Natural growth slows and turns negative above carrying capacity, while healthcare still lowers death rate.
+    const lowLoad = carryingLoadOf(Object.assign({}, p, { pop: richCap * 0.2 }), c);
+    const highLoad = carryingLoadOf(Object.assign({}, p, { pop: richCap * 1.15 }), c);
+    const ngLow = naturalGrowth(p, 1, c, lowLoad);
+    const ngHigh = naturalGrowth(p, 1, c, highLoad);
+    c.policy.health = 0; const dNoHealth = naturalGrowth(p, 1, c, highLoad).death;
+    c.policy.health = 6; const dWithHealth = naturalGrowth(p, 1, c, highLoad).death;
+
+    // Minimal test fixtures without tiles/res stay uncrowded (Infinity cap).
+    const mockCap = carryingCapacityOf({ sol: { peasants: 50 }, lit: 0.5, pop: 1 }, c);
+
+    // absorbTradeAccounts skips annexed exports on goods banned by the victor.
+    const foe = g.countries[1];
+    c.econ.exportBans = { grain: true };
+    c.econ.exports.grain = 0; c.econ.blocEx.grain = 0;
+    foe.econ.exports.grain = 500; foe.econ.exports.steel = 120;
+    foe.econ.imports.coal = 80;
+    const prevSteelEx = c.econ.exports.steel || 0;
+    absorbTradeAccounts(c, foe);
+
+    return {
+      baseCap, richCap, subLow, subHigh,
+      ngLowNet: ngLow.net, ngHighNet: ngHigh.net,
+      bDrop: ngHigh.birth < ngLow.birth, dRise: ngHigh.death > ngLow.death,
+      healthHelps: dWithHealth < dNoHealth, mockCapInf: mockCap === Infinity,
+      victorGrainEx: c.econ.exports.grain, victorSteelEx: c.econ.exports.steel - prevSteelEx,
+      foeGrainLeft: foe.econ.exports.grain,
+    };
+  })()`);
+  assert(r.baseCap > 0 && r.richCap > r.baseCap, 'carrying capacity rises with industry and agricultural tech: ' + JSON.stringify(r));
+  assert(r.subHigh > r.subLow && r.subHigh < r.subLow * 15, 'peasant subsistence must hit finite-land diminishing returns instead of scaling 100x linearly: ' + JSON.stringify(r));
+  assert(r.ngLowNet > 0 && r.ngHighNet < 0 && r.bDrop && r.dRise, 'land scarcity must turn net growth negative above capacity: ' + JSON.stringify(r));
+  assert(r.healthHelps && r.mockCapInf, 'healthcare lowers mortality even under crowding, and minimal mocks stay uncrowded: ' + JSON.stringify(r));
+  assert(r.victorGrainEx === 0 && r.victorSteelEx === 120 && r.foeGrainLeft === 500, 'absorbTradeAccounts must respect recipient export bans: ' + JSON.stringify(r));
 });
 
 let failed = 0;

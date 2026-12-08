@@ -241,6 +241,15 @@ function reconcileDebtHolders(game, c) {
   return { kind: 'borrowed', short: 0 };
 }
 
+// Mutate a nation's treasury outside the budget step and sync debt holders immediately
+// so debtTotal(c.debt) stays equal to Math.max(0, -c.treasury).
+function adjustTreasury(game, c, delta, opts) {
+  if (!c || !Number.isFinite(delta) || !delta) return 0;
+  c.treasury = (c.treasury || 0) + delta;
+  if (game && c.alive && !(opts && opts.skipDebtSync)) reconcileDebtHolders(game, c);
+  return delta;
+}
+
 function financeBudget(game, c) {
   const D = ensureDebt(c);
   const E = econOf(c);
@@ -264,7 +273,8 @@ function financeBudget(game, c) {
   }
   if (res.kind === 'short') {
     const spendM = c.budget ? c.budget.spend : 0;
-    D.payFrac = clamp(D.payFrac - (spendM > 0 ? res.short / spendM : 0.1), 0.55, 1);
+    const minPay = D.arrears > (c.gdpNom || c.gdp) ? 0.25 : 0.55;
+    D.payFrac = clamp(D.payFrac - (spendM > 0 ? res.short / spendM : 0.1), minPay, 1);
     D.calm = 0;
     if (!D.crisis) {
       D.began = game.month;
@@ -324,12 +334,15 @@ function defaultOnDebt(game, c, haircut) {
     const l = D.foreign[id] * h; lossF += l; D.foreign[id] -= l;
     addRel(game, c.id, +id, -25);
   }
-  const written = lossSavers + lossBanks + lossPeople + lossF;
+  const lossArr = (D.arrears || 0) * h;
+  D.arrears = Math.max(0, (D.arrears || 0) - lossArr);
+  const written = lossSavers + lossBanks + lossPeople + lossF + lossArr;
   c.treasury += written;
   D.defaulted = 1; D.crisis = 0; D.payFrac = Math.max(D.payFrac, 0.85);
   if (E.bankCap != null) {
-    E.bankCap -= toEcon(c, lossBanks);
-    if (E.credit > 0 && E.bankCap < E.credit * CREDIT.CAP_MIN && !(E.bankCrisis > 0)) bankingCrisis(game, c, c.laws.banking || 'regulated');
+    E.bankCap = Math.max(0, E.bankCap - toEcon(c, lossBanks));
+    const ready = !(E.bankCrisis > 0) && (E.lastCrisis == null || game.month - E.lastCrisis >= CREDIT.CRISIS_MONTHS + 12);
+    if (E.credit > 0 && E.bankCap < E.credit * CREDIT.CAP_MIN && ready) bankingCrisis(game, c, c.laws.banking || 'regulated');
   }
   adjust(c, { stability: -12, approval: -6, business: -10 - 30 * (lossSavers / before) });
   addMod(c, 'growth', -0.0015, 12, 'Debt default');
@@ -356,7 +369,7 @@ function aiDebt(game, c) {
   if (!(D.crisis > 0)) return;
   // First the government answers the crisis by its politics (dilemmas.js): cut, print or default.
   if (typeof aiDebtAnswer === 'function' && aiDebtAnswer(game, c)) return;
-  const debt = -c.treasury / (c.gdpNom || c.gdp);
+  const debt = Math.max(0, debtTotal(D) - (D.arrears || 0)) / Math.max(1e-6, c.gdpNom || c.gdp);
   const lean = typeof econLean === 'function' ? econLean(c) : 0;
   // Populists default sooner; orthodox governments squeeze harder first.
   const burden = c.budget && c.budget.revenue > 0 ? c.budget.interest / c.budget.revenue : 0;

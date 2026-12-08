@@ -500,7 +500,10 @@ function tickProduction(game, warmup) {
       b.inQ = {};
       for (const g in def.in) { const q = def.in[g] * scale; b.inQ[g] = q; E.D[g] += q; }
     }
-    p.subsist = p.pops.peasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac;
+    const peasants = p.pops.peasants;
+    const pCap = typeof peasantLandCap === 'function' ? peasantLandCap(p, c) : 1e12;
+    const effPeasants = Number.isFinite(pCap) ? peasants / Math.hypot(1, peasants / pCap) : peasants;
+    p.subsist = effPeasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac;
     E.S.grain += p.subsist;
   }
 
@@ -834,10 +837,12 @@ function tickAccounts(game, warmup) {
     }
     if (!warmup) {
       const war = isAtWar(game, c.id) ? 0.0005 : 0;
+      const load = typeof carryingLoadOf === 'function' ? carryingLoadOf(p, c) : 0;
+      const popTechBase = techSum(c, 'popGrowth') * clamp(1 - Math.max(0, load - 0.6) / 0.6, 0, 1);
       for (const t of POP_KEYS) {
         const fb = p.fb ? (p.fb[t] === undefined ? 1 : p.fb[t]) : 1;
-        // The demographic transition: births fall as living standards and literacy rise (society.js).
-        p.pops[t] *= 1 + (naturalGrowth(p, fb, c).net - war + techSum(c, 'popGrowth') * fb);
+        // The demographic transition: births fall with living standards, literacy, and land scarcity (society.js).
+        p.pops[t] *= 1 + (naturalGrowth(p, fb, c, load).net - war + popTechBase * fb);
       }
       const litT = clamp(0.05 + c.policy.education * 0.08 + c.econ.tech * 0.08 + techSum(c, 'literacy'), 0, 0.98);
       p.lit += (litT - p.lit) * 0.008;
@@ -924,6 +929,12 @@ function clearMarkets(game, alive) {
   const blocs = (game.blocs || []).filter(b => BLOC_TYPES[b.type].economic);
   const blocOf = {};
   for (const b of blocs) { b.prices = b.prices || {}; for (const m of b.members) blocOf[m] = b; }
+  for (const c of game.countries) {
+    if (!c.alive && c.econ) {
+      for (const k of ['exports', 'imports', 'blocEx', 'blocIm']) if (c.econ[k]) for (const g of GOOD_KEYS) c.econ[k][g] = 0;
+      c.econ.tradeBalance = 0;
+    }
+  }
   for (const c of alive) { c.econ.tariffK = 0; c.econ.blocEx = c.econ.blocEx || zeroGoods(); c.econ.blocIm = c.econ.blocIm || zeroGoods(); }
   for (const g of GOOD_KEYS) {
     const base = GOODS[g].base;
@@ -1015,7 +1026,9 @@ function absorbTradeAccounts(to, from) {
   for (const k of ['exports', 'imports', 'blocEx', 'blocIm']) {
     if (!FE[k]) continue;
     if (TE && !TE[k]) TE[k] = zeroGoods();
+    const isEx = k === 'exports' || k === 'blocEx';
     for (const g of GOOD_KEYS) {
+      if (isEx && TE && TE.exportBans && TE.exportBans[g]) continue;
       const v = FE[k][g] || 0;
       if (v) { if (TE) TE[k][g] = (TE[k][g] || 0) + v; FE[k][g] = 0; }
     }
@@ -1192,7 +1205,8 @@ function runQueue(game, c) {
     const cost = projectCost(game, c, q.t, site), f = queueFunding(game, c, cost);
     if (!f.ok) { q.waiting = f.short; break; }
     E.statePool -= f.fromPool;
-    c.treasury -= f.fromTreasury;
+    if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -f.fromTreasury);
+    else c.treasury -= f.fromTreasury;
     startProject(game, c, q.t, site, cost, 'you');
     Q.shift();
     started.push(q.id);

@@ -50,7 +50,7 @@ function economicPain(c) {
     parts[f].push({ cause, label, v }); total[f] += v;
   };
   const pi = inflationYoY(c);
-  const owners = typeof ownersAllowed !== 'function' || ownersAllowed(c);
+  const owners = typeof privateOwnersAllowed === 'function' ? privateOwnersAllowed(c) : (typeof ownersAllowed !== 'function' || ownersAllowed(c));
   const Y = Math.max(1, E.gdpRealM || E.gdpM || 1);
   const lev = owners ? (E.credit || 0) / yearlyOf(Y) : 0;
   // Savings: money.js pays savers half the interest rate and takes inflation off.
@@ -82,7 +82,7 @@ function economicPain(c) {
     } else if (move > 0 && owners) add('business', 'currency', `A rising currency undercuts exporters${tail(exW, `up ${Math.round(ch * 100)}% in a year`)}`, -move * PAIN.FX_EXPORT_K * exW);
   }
   // A credit bust: firms defaulting on their loans (credit.js).
-  if (owners && (E.defaults || 0) > 0.001) add('business', 'bust', `Firms default on their loans (${(E.defaults * 1200).toFixed(1)}% of loans a year)`, -E.defaults * PAIN.BUST_K);
+  if (owners && (E.defaults || 0) > 0.001) add('business', 'bust', `Firms default on their loans (${(yearlyOf(E.defaults) * 100).toFixed(1)}% of loans a year)`, -E.defaults * PAIN.BUST_K);
   // A default on the people's war bonds (fiscal.js): each group whose classes bought them, by its share of the loss.
   const BL = c.debt && c.debt.bondLoss;
   if (BL && BL.share > 0) for (const f in BL.by) add(f, 'warBonds', `The state defaulted on the war bonds our people bought (${(BL.share * 100).toFixed(1)}% of output, fading)`, -BL.share * BL.by[f] * PAIN.BOND_K);

@@ -45,6 +45,7 @@ function makeSubject(game, overlordId, subId, type, how) {
   S.integration = null;
   S.allies = S.allies.filter(a => a === overlordId);
   for (const o of game.countries) if (o.id !== overlordId) o.allies = o.allies.filter(a => a !== subId);
+  if (typeof pruneBlocMembers === 'function') pruneBlocMembers(game);
   setRel(game, overlordId, subId, Math.max(relation(game, overlordId, subId), how === 'war' ? 10 : 40));
   logNews(game, `${S.name} becomes a ${SUBJECT_TYPES[type].name.toLowerCase()} of ${O.name}.`, 'diplo', [overlordId, subId]);
   if (subId === game.player) notify(game, `We Are Now a ${SUBJECT_TYPES[type].name}`, `${formalName(S)} is now a ${SUBJECT_TYPES[type].name.toLowerCase()} of the ${formalName(O)}. ${SUBJECT_TYPES[type].desc} Our desire for independence will grow; when the moment is right, we can declare it.`, { charId: O.leader.id });
@@ -54,11 +55,12 @@ function freeSubject(game, subId, reason) {
   const S = game.countries[subId];
   const O = overlordOf(game, S);
   if (!O) return;
+  const typeName = SUBJECT_TYPES[S.subjectType] ? SUBJECT_TYPES[S.subjectType].name.toLowerCase() : 'subject';
   S.overlord = null; S.subjectType = null; S.integration = null; S.liberty = 0;
   if (S.treaty && S.treaty.subject) S.treaty = null;
   logNews(game, `${S.name} is ${reason === 'war' ? 'independent after a war of liberation' : reason === 'released' ? 'granted independence' : 'independent'} from ${O.name}.`, 'diplo', [S.id, O.id]);
   if (S.id === game.player) notify(game, 'Independence!', `${formalName(S)} is free of the ${formalName(O)}.`);
-  else if (O.id === game.player) toastPlayer(game, `${S.name} is no longer our ${(SUBJECT_TYPES[S.subjectType] || {}).name || 'subject'}.`, 'bad');
+  else if (O.id === game.player) toastPlayer(game, `${S.name} is no longer our ${typeName}.`, 'bad');
 }
 
 // Absorb a subject entirely. Peaceful integration avoids occupation and infamy.
@@ -101,7 +103,13 @@ function tickSubjects(game) {
     subjectTreaty(game, S, O, T);
     // Tribute.
     const tribute = Math.max(0, (S.budget ? S.budget.taxes : 0) * T.tribute);
-    S.treasury -= tribute; O.treasury += tribute;
+    if (typeof adjustTreasury === 'function') {
+      adjustTreasury(game, S, -tribute);
+      adjustTreasury(game, O, tribute);
+    } else {
+      S.treasury -= tribute;
+      O.treasury += tribute;
+    }
     S.tributePaid = tribute;
     S.liberty += (libertyTarget(game, S) - S.liberty) * 0.04;
     S.libertyMod = (S.libertyMod || 0) * 0.97;
@@ -298,7 +306,12 @@ const EMPIRE_ACTIONS = registerActionTable('empire', [
     id: 'investSubject', name: 'Invest in Them', money: 0.004, wait: (game, c) => mandateWait(game, c, 12), targetKey: t => t && t.id,
     desc: 'Development aid (0.4% of our GDP goes to their treasury): their desire for independence falls and relations improve. Every 12 months per subject.',
     check: (game, c, t) => (t.overlord !== c.id ? 'hidden' : null),
-    run(game, c, t) { t.treasury += (c.gdpNom || c.gdp) * 0.004; t.libertyMod = (t.libertyMod || 0) - 15; addRel(game, c.id, t.id, 8); return `Roads, schools and favors flow to ${t.name}.`; },
+    run(game, c, t) {
+      const aid = (c.gdpNom || c.gdp) * 0.004;
+      if (typeof adjustTreasury === 'function') adjustTreasury(game, t, aid);
+      else t.treasury += aid;
+      t.libertyMod = (t.libertyMod || 0) - 15; addRel(game, c.id, t.id, 8); return `Roads, schools and favors flow to ${t.name}.`;
+    },
   },
   {
     id: 'integrate', name: 'Integrate', money: 0.003, wait: (game, c) => mandateWait(game, c, 24), targetKey: t => t && t.id,

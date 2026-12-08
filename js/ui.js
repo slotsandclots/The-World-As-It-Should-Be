@@ -322,11 +322,11 @@ const UI = {
       const el = e.target.closest('[data-act]');
       if (!el || el.disabled) return;
       if (el.tagName === 'A') e.preventDefault();
-      this.handleAct(el.dataset.act, el.dataset);
+      this.handleAct(el.dataset.act, el.dataset, el);
     });
     body.addEventListener('input', e => {
       const el = e.target;
-      if (el.dataset.bloctariff) { setBlocTariff(App.game, +el.dataset.bloctariff, parseFloat(el.value)); const lb = $('#bt-' + el.dataset.bloctariff); if (lb) lb.textContent = pct(+el.value); return; }
+      if (el.dataset.bloctariff) { setBlocTariff(App.game, +el.dataset.bloctariff, parseFloat(el.value)); const bid = 'bt-' + el.dataset.bloctariff; document.querySelectorAll('#' + bid + ', [data-ws-id="' + bid + '"]').forEach(lb => { lb.textContent = pct(+el.value); }); return; }
       if (!el.dataset.policy) return;
       if (setPolicy(App.game, el.dataset.policy, parseFloat(el.value))) this.updatePolicyLabels();
     });
@@ -384,6 +384,10 @@ const UI = {
           if (!this.modalOpen()) this.showSaveModal();
         }
         return;
+      }
+      if (e.key === 'Escape' && this.modalOpen()) {
+        const top = this.modals[this.modals.length - 1];
+        if (top && top.dataset.dismiss) { e.preventDefault(); this.closeModal(top); return; }
       }
       if (e.target.matches('input, select, textarea') || this.modalOpen()) return;
       if (e.code === 'Space') { e.preventDefault(); App.setSpeed(App.speed ? 0 : 2); }
@@ -861,7 +865,7 @@ const UI = {
     const lg = $('#map-legend');
     if (!lg) return;
     if (this.mapMode === 'religion' && App.game && App.game.faiths) {
-      lg.innerHTML = App.game.faiths.map(f => `<div class="row"><span class="swatch" style="background:rgb(${f.color.join(',')})"></span>${esc(f.name)}</div>`).join('') + '<div class="muted small">Paler where faiths are mixed.</div>';
+      lg.innerHTML = App.game.faiths.map(f => `<div class="row"><span class="swatch" style="background:rgb(${f.color.join(',')})"></span>${esc(f.name.replace(/^the /, 'The '))}</div>`).join('') + '<div class="muted small">Paler where faiths are mixed.</div>';
     } else if (this.mapMode === 'government') {
       lg.innerHTML = GOV_ORDER.map(k => `<div class="row"><span class="swatch" style="background:${GOVS[k].color}"></span>${GOVS[k].name}</div>`).join('');
     } else if (this.mapMode === 'blocs') {
@@ -1038,7 +1042,16 @@ const UI = {
     this.renderTab();
   },
 
-  handleAct(act, ds) {
+  handleAct(act, ds, srcEl) {
+    this._actSrc = srcEl || null;
+    try {
+      this._dispatchAct(act, ds);
+    } finally {
+      this._actSrc = null;
+    }
+  },
+
+  _dispatchAct(act, ds) {
     const g = App.game;
     switch (act) {
       case 'tab': this.tab = ds.tab; $('#tab-body').scrollTop = 0; this.renderTab(); return;
@@ -1097,7 +1110,7 @@ const UI = {
       case 'dismiss': { const r = dismissMinister(g, ds.post); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'char': { const r = characterAction(g, ds.a, +ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'figure': { const r = figureAction(g, +ds.id, ds.a); this.track('figure:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
-      case 'buildat': { const t = this.buildT || BUILDING_KEYS[0], pv = $('#build-p') ? $('#build-p').value : ''; const r = orderBuilding(g, t, pv === '' ? null : pv); this.track('build:' + t, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'buildat': { const scope = (this._actSrc && this._actSrc.closest('.ws-body, #tab-body')) || document; const pvEl = scope.querySelector('#build-p, [data-ws-id="build-p"]') || $('#build-p'); const t = this.buildT || BUILDING_KEYS[0], pv = pvEl ? pvEl.value : ''; const r = orderBuilding(g, t, pv === '' ? null : pv); this.track('build:' + t, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'qup': case 'qdown': moveQueued(g, ds.id, act === 'qup' ? -1 : 1); this.renderTab(); return;
       case 'qcancel': { const r = cancelQueued(g, ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); this.renderTab(); return; }
       case 'pcancel': { const r = cancelProject(g, ds.i); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
@@ -1117,9 +1130,11 @@ const UI = {
       case 'separatism': { const r = separatismAction(g, ds.key, ds.a); this.track('separatism:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'federal': { const r = ds.a === 'federate' ? playerFederate(g, +ds.bloc) : federalAction(g, ds.a); this.track('federal:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bloc': {
+        const scope = (this._actSrc && this._actSrc.closest('.ws-body, #tab-body')) || document;
+        const pick = id => scope.querySelector('#' + id + ', [data-ws-id="' + id + '"]') || document.querySelector('#' + id);
         let r;
-        if (ds.a === 'found') { const sel = document.querySelector(`#found-partner-${ds.type}`); r = playerFoundBloc(g, ds.type, sel ? +sel.value : -1); }
-        else if (ds.a === 'invite') { const sel = document.querySelector(`#invite-${ds.bloc}`); r = playerInvite(g, +ds.bloc, sel ? +sel.value : -1); }
+        if (ds.a === 'found') { const sel = pick('found-partner-' + ds.type); r = playerFoundBloc(g, ds.type, sel ? +sel.value : -1); }
+        else if (ds.a === 'invite') { const sel = pick('invite-' + ds.bloc); r = playerInvite(g, +ds.bloc, sel ? +sel.value : -1); }
         else if (ds.a === 'apply') r = playerApply(g, +ds.bloc);
         else if (ds.a === 'leave') r = playerLeave(g, +ds.bloc);
         else if (ds.a === 'expel') r = playerExpel(g, +ds.bloc, +ds.target);
@@ -1227,7 +1242,10 @@ const UI = {
       });
       foot.appendChild(el);
     }
-    if (o.dismiss) back.addEventListener('click', e => { if (e.target === back) this.closeModal(back); });
+    if (o.dismiss) {
+      back.dataset.dismiss = '1';
+      back.addEventListener('click', e => { if (e.target === back) this.closeModal(back); });
+    }
     $('#modal-root').appendChild(back);
     this.modals.push(back);
     if (o.onOpen) o.onOpen(back);

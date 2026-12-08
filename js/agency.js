@@ -112,7 +112,7 @@ function ensureAgency(game, ch) {
 // How well the state serves this character's goal right now, -1..1, with the reason.
 function goalSatisfaction(game, c, ch) {
   const p = c.policy, g = GOVS[c.gov];
-  const growthA = (c.growthAvg || 0) * 1200;
+  const growthA = typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg || 0) * 100 : (c.growthAvg || 0) * 1200;
   switch (ch.goal) {
     case 'power':
       // Ambition already weighs on loyalty (characters.js); the power goal acts through scheming instead.
@@ -286,7 +286,8 @@ function tickAgency(game, c) {
     if (!inPower) continue;
     const rate = (ch === L ? 0.0012 : ch.post === 'finance' ? 0.0008 : 0.0004) * clamp(c.corruption / 40, 0.2, 2) * (ch === fin ? 1 : clamp(1 - audit, 0.3, 1.7));
     const take = rate * (c.gdpNom || c.gdp) / 4;
-    c.treasury -= take;
+    if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -take);
+    else c.treasury -= take;
     ch.wealth = (ch.wealth || 0) + take;
   }
 

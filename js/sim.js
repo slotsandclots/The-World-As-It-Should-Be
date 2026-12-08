@@ -816,6 +816,9 @@ function transferProvince(game, pid, to) {
   if (fromId === to) return;
   pr.occ = undefined;
   const from = game.countries[fromId], T = game.countries[to];
+  const prevPop = Math.max(1, (from && from.pop) || pr.pop || 1);
+  const prevTPop = Math.max(1, (T && T.pop) || pr.pop || 1);
+  const FE = from && from.econ, TE = T && T.econ;
   pr.owner = to;
   from.flags.lostLand = game.month;
   // Track occupation: liberated land is freed, newly taken land is restless for years.
@@ -825,6 +828,31 @@ function transferProvince(game, pid, to) {
   game.mapDirty = true;
   recomputeCountry(game, T);
   recomputeCountry(game, from);
+  if (FE && from.alive) {
+    const share = from.provinceCount === 0 ? 1 : clamp((pr.pop || 0) / prevPop, 0, 0.99);
+    if (share > 0) {
+      for (const k of ['investPool', 'statePool']) {
+        if (isFinite(FE[k]) && FE[k] > 0) {
+          const mv = FE[k] * share;
+          FE[k] -= mv;
+          if (TE && T.alive && isFinite(TE[k])) TE[k] += mv;
+        }
+      }
+      for (const k of ['credit', 'bankCap', 'money', 'trendY', 'creditTrend']) {
+        if (isFinite(FE[k]) && FE[k] > 0) FE[k] *= 1 - share;
+      }
+      FE.prevRealForMoney = null;
+    }
+  }
+  if (TE && T.alive && prevTPop > 0) {
+    const gain = clamp(1 + (pr.pop || 0) / prevTPop, 1, 2.5);
+    if (gain > 1) {
+      for (const k of ['credit', 'bankCap', 'trendY', 'creditTrend']) {
+        if (isFinite(TE[k]) && TE[k] > 0) TE[k] *= gain;
+      }
+      TE.prevRealForMoney = null;
+    }
+  }
   if (from.provinceCount === 0) { eliminateCountry(game, fromId, to); return; }
   if (from.capital === pid) {
     let best = null;
@@ -852,6 +880,7 @@ function eliminateCountry(game, id, by) {
   for (const s of game.countries) if (s.overlord === id) { s.overlord = null; s.subjectType = null; s.integration = null; }
   for (const w of game.wars) { w.a = w.a.filter(x => x !== id); w.b = w.b.filter(x => x !== id); }
   for (const o of game.countries) { o.allies = o.allies.filter(x => x !== id); o.trade = o.trade.filter(x => x !== id); }
+  if (typeof pruneBlocMembers === 'function') pruneBlocMembers(game);
   logNews(game, `${formalName(c)} has ceased to exist, annexed by ${game.countries[by].name}.`, 'war', [id, by]);
   if (id === game.player) game.pending.push({ type: 'gameover', reason: `${formalName(c)} has been conquered by ${formalName(game.countries[by])}. Your nation is no more.` });
 }
@@ -1092,6 +1121,7 @@ function tickReparations(game) {
     const due = perStep(r.amount);
     // Paid with next month's budget, so each side's lenders see it (fiscal.js, payments.js).
     if (typeof chargeTreasuryAbroad === 'function' && A.econ && B.econ) { A.econ.treasuryAbroad = (A.econ.treasuryAbroad || 0) + due; B.econ.treasuryAbroad = (B.econ.treasuryAbroad || 0) - due; }
+    else if (typeof adjustTreasury === 'function') { adjustTreasury(game, A, -due); adjustTreasury(game, B, due); }
     else { A.treasury -= due; B.treasury += due; }
     // Reparations are paid abroad, in foreign currency the loser has to earn (payments.js).
     if (A.econ && B.econ && A.econ.reserves != null && B.econ.reserves != null) { A.econ.reserves -= due / (A.econ.pl || 1); B.econ.reserves += due / (A.econ.pl || 1); }
@@ -1797,7 +1827,8 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
         if (typeof onDismissed === 'function') onDismissed(game, c, ch);
         if (ch.faction && c.factions[ch.faction] != null) c.factions[ch.faction] = clamp(c.factions[ch.faction] - 4, 0, 100);
       }
-      c.treasury += back;
+      if (typeof adjustTreasury === 'function') adjustTreasury(game, c, back);
+      else c.treasury += back;
       while ((c.generals || []).length < 3) c.generals.push(makeGeneral(game, c));
       adjust(c, { corruption: -Math.min(16, 3 + 4 * caught.length), business: -3, approval: caught.length ? 3 : 0 });
       if (!caught.length) return 'Investigators descend on the ministries and find little to show for it.';
