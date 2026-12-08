@@ -1093,19 +1093,108 @@ Already in place (first pass): occupation until peace, fighting along the front 
 - **Journal / national goals:** objectives that come from the simulation, like "Survive the depression" when one actually hits, "Integrate the new provinces" after a conquest, or "Industrialize" for an agrarian nation. They give the sandbox direction without scripting its history, and could be pulled forward because they help pacing.
 - **A history book:** a generated chronicle of your reign, and a "verdict of history" score at an optional end date.
 
-## Milestone 8: Intrigue and dynasties (M)
+## Milestone 8: Intrigue and dynasties (L; design drafted December 2026)
 
-The furthest from the pop-and-goods core, so it comes last, and every item ties into an existing system.
+The furthest from the pop-and-goods core, so it comes last, and every item ties into an existing system. The aim is a fleshed-out mechanic, not a screen: each piece below is a set of choices with costs that land on legitimacy, interest groups, the treasury, diplomacy or civil war. No dynasty meter, no lawmaker meter (rules 2–4). The AI uses all of it (rule 6).
 
-- **Relationships between characters:** friends, rivals, lovers, mentors. Opinions between characters affect loyalty and plots. ✅ *First pass, pulled forward (`js/agency.js`, PR #30):* friends and rivals among the court from shared politics, faction, years served together and clashing traits; memories of how the leader treated each person; opinion of the leader feeding loyalty (see Done). *Still to do:*
-  - opinions of foreign leaders (diplomatic memory, see AI ambitions)
-  - goals for interest-group leaders, movement leaders and press barons (the court has them today)
-  - ministers acting through their department, as in "Governments that play differently", instead of a flat bonus per skill point
-  - family bonds and lovers and mentors, which need dynasties below
-- **Secrets and schemes:** blackmail, smear campaigns and assassination plots against you or by you. These build on the existing character actions.
-- **Dynasties and family trees:** marriage alliances between royal houses, contested successions, regencies for child monarchs, and education of heirs.
-- **Espionage:** spy networks, stealing technology (through the research system), sabotage (of real buildings and supply), election interference abroad (through the press and regional elections).
-- **Play as a character:** optionally play a person instead of a state, so losing power doesn't end your game. You could be the opposition leader or an exiled general.
+One idea runs through the whole milestone: **the person layer**. Two places in the game are run by named people bargaining with each other, the court and the assembly. Build the people once (8a), then dynasties (8b) and lawmaker play (8e) are two ways of using them.
+
+### 8a. The person layer (M; foundation)
+
+*Today:* characters are generated records (`makeCharacter`, characters.js) with four skills (`SKILLS`: admin, diplo, mil, cha), traits, a goal, memories and opinions (agency.js). A monarchy has one `c.heir` slot, replaced from nothing if the heir dies; `c.dynasty` is only a surname. Nobody has a family, and nobody outside office is kept.
+
+*Plan:*
+- **Kin and houses.** Each tracked person gets `parents`, `spouse`, `children`, birth and death dates and a `house`. A world-wide registry of houses outlives any one nation or regime, so a family can hold a throne, lose it and keep its claims.
+- **Inheritance.** Traits and skills pass down partly from the parents and partly from upbringing (8b step 4). A bad bloodline is a real problem.
+- **Who is tracked.** The ruling house, the court and the claimants, capped at roughly 40 people per nation, so a month stays cheap (14–36 ms today). Others stay anonymous until they matter.
+- **Intrigue skill.** A fifth skill beside the four, used by schemes (8c). Decision for the owner: new skill, or fold it into charisma and diplomacy.
+- **Needs** structured history records (Order, item 19) so that "who married whom, who held which throne" is data, not log wording.
+
+*Measure:* AI-only worlds identical to main before anything reads the families (fingerprints), then the cost per month.
+
+### 8b. Dynasties (L, in steps)
+
+**1. Succession is a law.** A new law category, `succession`: primogeniture, male-preference, ultimogeniture, elective (a council or the nobles choose), partible (the realm is split among the heirs). It replaces the hard-coded branches in characters.js, where the theocracy's clerical council, the junta's officers and the party leadership already choose a successor by their own rule; each becomes an electorate under the same system. Changing the law is a bill with real constituencies: the nobles resist losing their vote, the heir's backers resist anything that passes them over. Partible inheritance creates subjects through the existing empire layer, so a realm can fragment across generations.
+
+**2. Claims and contested successions.** A claim is a person, a throne and a strength, from nearness of blood, the law, and the backing of the power holders (the same power base that decides bills in an autocracy: nobles, army, clergy). When the leading claim is close, the heir is a child or the heir is hated, the existing "A Disputed Succession" event becomes a real chain: claimants gather backers, foreign powers back one, and an unresolved dispute splits the country through the civil war layer (`startCivilWar`, `backCivilWar`) with a royalist and a pretender side. The winner's law prevails afterwards. `successionClaim` (agency.js) becomes one input, not the whole rule.
+
+**3. Regency and minority.** A child monarch means a regent from the court, picked by the law or the council. The regent has a goal of their own (agency.js): one who wants "the top job" keeps the throne warm for themselves, and at majority the handover can fail. Legitimacy is lower and the government's actions wait longer while the crown is a child (through the mandate, `mandateOf`).
+
+**4. Educating the heir.** Choose the tutor (a minister or clergyman with the skills you want), the schooling (the church makes a pious heir, the army a martial one, the university an administrator, a foreign court an ally abroad) and the money spent. Results: skills, a trait or two, the faction the heir leans to, and the heir's opinion of you. A neglected heir who disagrees with the ruler becomes the opposition's rallying point.
+
+**5. Marriage.** A diplomacy action, with the same cost-and-wait rules as the others (`DIPLO_ACTIONS`, sim.js). Terms: a dowry from the treasury, an alliance or bloc clause, a claim clause (a child inherits claims to both thrones), and the spouse's faith and culture (which the children take, through the peoples layer). Consequences: a foreign spouse brings a foreign faction to court; one line inheriting two thrones forms a personal union; a claim gives grounds for war at a lower infamy cost. A bad match makes a future rival. The AI weighs the same terms (relations, kinship, ideology, rank).
+
+**6. The house at home.** Younger sons found cadet branches and hold commands and governorships, with ambitions of their own: they plot, claim or serve. The crown has its own estates and income, separate from the treasury; selling them in a fiscal crisis buys time and costs the crown its independence from the nobles (land market, 4e). House standing is read off legitimacy and renown, never stored as a meter.
+
+**7. Fall and exile.** A deposed line keeps its claims, lives at a patron's court, and returns through the monarchist movement and foreign backing. The exile is also an entry point for 8d.
+
+**Beyond crowns.** In other regimes the family shows up as nepotism and hereditary drift: an autocrat can try to name a son successor, and the power base answers (the army, the party). In democracies, political families supply candidates and name recognition to parties. Same registry, smaller effect.
+
+**Events with teeth** (kind `expression`, options that change real quantities, as the events audit requires): the heir is a fool; the brother demands an appanage; a love match against the nobles' choice; a deathbed succession; the regent will not step down; a bastard claims the throne.
+
+*Measure:* succession crises per century by succession law; contested successions that reach civil war; personal unions per world; **regime changes must not climb** (they crept up in recent steps such as bad harvests and war dead, so watch them first); AI monarchies should end up in different shapes from different families, not the same arc.
+
+### 8c. Secrets and schemes (M)
+
+CK-style schemes, built on the character actions that exist (arrest, smear, honor, purge) and the scandal records.
+
+- **A scheme** has an owner, a target, a kind, progress and an exposure risk. Progress rises with the owner's intrigue skill and allies; exposure rises with the length of the scheme and the target's police and court.
+- **Kinds:** smear (opinion and press), blackmail (needs a secret), plot a coup (uses the disloyal generals), assassination, fabricate a claim (feeds 8b), turn a minister.
+- **Secrets** are stored scandals and deeds: who knows, who holds them, what they would cost if exposed. A free press makes exposure likely; a muzzled one hides it and builds resentment.
+- **Counter-play:** the police budget and policing law (secret police), a trusted minister of the interior, purges that cost loyalty.
+- **Foreign schemes** belong to Espionage (kept separate below).
+
+*Measure:* schemes started, succeeded and exposed per world; coups and assassinations per century against today.
+
+### 8d. Play as a character (L)
+
+The state keeps running on the same AI that runs every other nation (rule 6), so playing a person is mostly about what the player may touch.
+
+- **Viewpoints:** ruler (today), heir or pretender, exile, minister or general, lawmaker (8e), press baron.
+- **Continuity:** when the ruler dies, the game continues as the heir or the next person of the house. The game ends only when the house has no member and no claim left, and then it gives the verdict of history (the history book, Milestone 6).
+- **Goals:** the court goals already in agency.js (the top job, riches, a group's cause, glory, reform, order, prosperity) become the player's objectives, so each viewpoint has something to want.
+- **What you can do** depends on the post: a minister acts through their department, a general through the army, an exile through patrons and the movement that supports them.
+
+### 8e. Playing a lawmaker (L, in steps)
+
+*Today:* parliament is 200 seats split between parties (`electSeats`, arena.js; a majority is 101, coalitions.js); a bill passes by seat share and ideological distance (`lawSupport`, laws.js); a bill can be forced, promises bind (`makePromise`), and partners walk out when unsatisfied. There are no individual members. The parliament screen (step 4 of "Political economy") is only a view.
+
+*Plan:* members first, then the player takes one.
+
+1. **Members behind the seats.** Each seat has a person: a constituency member (seats are already apportioned to provinces) or a list member. A member has a party, the interest group they come from, a goal (agency.js), an opinion of their leader, and their patrons and donors. Totals do not change, so AI-only worlds stay identical.
+2. **Discipline and defection.** Each party has a whip. Members vote by party, constituency and conscience, and rebels cost the government bills it expected to win. This is where the player's choices come from; the AI uses it too.
+3. **The parliament screen as a whip count.** Member-by-member votes, who can be turned and what it costs (a post, a promise, a project in their province, a favour), over the real coalition demands and promises. A view of a mechanic, not instead of one.
+4. **The playable backbencher.** Start as a candidate and rise: member, committee chair, minister, party leader, prime minister or president. Each vote is a choice: with the party, against it, amend the bill, bring your own bill (from the existing law list), trade votes, take a donor's money (scandal risk), leak to a press baron, cross the floor, found a faction. Your seat is contested at each election by the pops of your province, and your standing is the opinion of the people around you, not a new meter.
+5. **The opposition.** Shadow bills, motions of no confidence, and campaigning province by province.
+6. **Other assemblies.** The same member layer serves estates and diets (the Noble Diet already exists), a party congress and an officers' council. The nobles in a diet are the heads of the houses from 8b, so the two designs join here.
+
+*Tension to settle:* rule 6 says the AI plays the same game, but 200 named members in every nation is expensive. Proposal: named members for the player's nation and any nation the player holds a seat in, party-level for the rest, with a test that the two give the same aggregate results.
+
+*Measure:* step 1 changes nothing; step 2 moves bill passage within noise but widens its variance; a scripted lawmaker (a bot with a goal) reaches the top job in a share of runs, so the ladder is climbable but not trivial.
+
+### Carried over from the first plan
+
+Still to do from "Relationships between characters" (first pass done in `js/agency.js`, PR #30):
+- opinions of foreign leaders (diplomatic memory, see AI ambitions)
+- goals for interest-group leaders, movement leaders and press barons (the court has them today)
+- ministers acting through their department, as in "Governments that play differently", instead of a flat bonus per skill point
+- family bonds, lovers and mentors, which come with the person layer (8a)
+
+### Espionage and the rest (unchanged)
+
+Spy networks, stealing technology through research, sabotage of real buildings and supply, and election interference abroad through the press and regional elections stay as listed, after 8c.
+
+### Questions for the owner
+
+1. Is the dynasty a power holder inside a state game (the draft above), or should there also be a mode where you play the house and the state is the stage?
+2. A new intrigue skill, or reuse the four?
+3. When the ruler dies, does play always continue as the heir, or can the player pick another house member?
+4. Lawmaker play: democracies only at first, or estates and diets from the start?
+5. Should succession laws follow history (male-preference as an option) or be neutral by default?
+
+### Where it goes in the Order
+
+After Milestone 6, as now. It needs structured history records (item 19) and the parliament screen (item 13, step 4) first. If dynasties are wanted earlier, 8a and 8b steps 1–3 (the succession law, claims and regencies) are the part with the least dependence on other milestones.
 
 ---
 
