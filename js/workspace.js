@@ -738,14 +738,14 @@ const Workspace = {
       const actEl = e.target.closest('[data-act]');
       if (!actEl || actEl.disabled) return;
       if (actEl.tagName === 'A') e.preventDefault();
-      UI.handleAct(actEl.dataset.act, actEl.dataset);
+      UI.handleAct(actEl.dataset.act, actEl.dataset, actEl);
     });
     body.addEventListener('input', e => {
       const inp = e.target;
       if (inp.dataset.bloctariff) {
         setBlocTariff(App.game, +inp.dataset.bloctariff, parseFloat(inp.value));
-        const lb = body.querySelector('#bt-' + inp.dataset.bloctariff);
-        if (lb) lb.textContent = pct(+inp.value);
+        const bid = 'bt-' + inp.dataset.bloctariff;
+        document.querySelectorAll('#' + bid + ', [data-ws-id="' + bid + '"]').forEach(lb => { lb.textContent = pct(+inp.value); });
         return;
       }
       if (!inp.dataset.policy) return;
@@ -756,9 +756,10 @@ const Workspace = {
     });
     body.addEventListener('change', e => {
       const sel = e.target;
+      const key = sel.id || sel.dataset.wsId;
       if (sel.dataset.qprov) { setQueuedProvince(App.game, sel.dataset.qprov, sel.value); UI.refresh(); return; }
-      if (sel.id === 'build-t') { UI.buildT = sel.value; UI.refresh(); return; }
-      if (sel.id === 'build-p') { UI.buildP = sel.value; return; }
+      if (key === 'build-t') { UI.buildT = sel.value; UI.refresh(); return; }
+      if (key === 'build-p') { UI.buildP = sel.value; return; }
     });
     body.addEventListener('pointerdown', e => { if (e.target.matches('input[type=range]')) UI.dragging = true; });
 
@@ -807,6 +808,10 @@ const Workspace = {
       } else {
         this.applyCardLayout(body, cfg.tab, false);
       }
+      body.querySelectorAll('[id]').forEach(node => {
+        node.dataset.wsId = node.id;
+        node.removeAttribute('id');
+      });
       body.scrollTop = scrollTop;
     }
   },

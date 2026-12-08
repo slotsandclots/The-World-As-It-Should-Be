@@ -238,7 +238,8 @@ function separatismAction(game, key, action) {
 
 function federalFormal(c, formal) {
   if (!c.federal) return formal;
-  if (/^(Republic|Kingdom|Realm|Empire|State|Holy State|People's Republic|Grand Duchy) of /.test(formal)) return 'Federal ' + formal;
+  if (formal.startsWith('Federated Councils of ')) return 'Federal ' + formal.slice('Federated '.length);
+  if (/^(Republic|Kingdom|Realm|Empire|State|Holy State|People's Republic|Grand Duchy|Directorate|Merchant Republic|Corporate Directorate) of /.test(formal)) return 'Federal ' + formal;
   return formal + ' Federation';
 }
 
