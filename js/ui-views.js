@@ -952,7 +952,10 @@ Object.assign(UI, {
     }
     const lines = Object.keys(D).map(k => `${esc(POLICY_LIMITS[k] ? POLICY_LIMITS[k].label : k)} ${f(k, B ? B.from[k] : c.policy[k])} → ${f(k, D[k])}`).join(', ');
     const S = budgetSupport(g, c, budgetDraftPolicy(c, D));
-    const voter = v => `<div class="kv small"><span>${v.color ? `<span class="swatch" style="background:${v.color};width:10px;height:10px"></span> ` : ''}${esc(v.name)}${v.gov ? ' <span class="muted">(government)</span>' : ''}</span><span class="${v.yes ? 'good' : 'bad'}">${v.yes ? 'for' : 'against'}${free ? ` · ${v.weight} seats` : ''}</span></div>`;
+    const deal = v => B && free && typeof budgetDealable === 'function' && budgetDealable(v)
+      ? ` <button class="small" data-act="budgetact" data-a="deal" data-p="${esc(v.id)}" title="Money for their regions buys their votes for this budget">Win them over: ${fmtMoney(budgetDealCost(c, v))}</button>`
+      : B && free && !v.yes && !v.dealt ? ' <span class="muted" title="The budget goes too far against their views">won\'t deal</span>' : '';
+    const voter = v => `<div class="kv small"><span>${v.color ? `<span class="swatch" style="background:${v.color};width:10px;height:10px"></span> ` : ''}${esc(v.name)}${v.gov ? ' <span class="muted">(government)</span>' : ''}${v.dealt ? ' <span class="muted">(a deal)</span>' : ''}</span><span class="${v.yes ? 'good' : 'bad'}">${v.yes ? 'for' : 'against'}${free ? ` · ${v.weight} seats` : ''}${deal(v)}</span></div>`;
     const voters = S.voters.slice().sort((a, b) => b.weight - a.weight).map(voter).join('');
     const sup = `<span class="${S.support >= 0.5 ? 'good' : 'bad'}">${pct0(S.support)}</span>`;
     if (!B) {

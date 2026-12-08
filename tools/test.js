@@ -2427,6 +2427,35 @@ test('AI governments put their budgets to the same vote: most pass, some fail, n
   assert(r.held && Math.abs(r.held.policy - r.held.band) < 1e-9 && r.held.bill, 'the AI\'s wish beyond the band is held at its edge and put as a bill: ' + JSON.stringify(r.held));
 });
 
+test('budget deals: a party voting against is won over with money for its regions; a partner backs a budget that meets its demand', () => {
+  const r = run(`(() => {
+    const g = createGame('budget-deal', { size: 'small', countries: 12 });
+    for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && GOVS[x.gov].elections === 'free' && x.lastElection && !x.lastElection.sham && x.lastElection.results.filter(r => r.seats > 0).length >= 2);
+    if (!c) return { skip: true };
+    setPlayer(g, c.id); c.emergency = false; c.budgetBill = null; c.budgetDraft = null; c.budgetLaw = null;
+    // A big welfare rise: the right votes against.
+    setPolicy(g, 'welfare', Math.min(POLICY_LIMITS.welfare.max, c.policy.welfare + 3)); proposeBudget(g, c);
+    const S0 = budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to));
+    const v = S0.voters.find(x => !x.yes && budgetDealable(x));
+    let dealt = null;
+    if (v) { const t0 = c.treasury, cost = budgetDealCost(c, v), res = budgetDeal(g, c, v.id); const S1 = budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to));
+      dealt = { ok: res.ok, paid: Math.abs((t0 - c.treasury) - cost) < 1e-6 && cost > 0, now: S1.voters.find(x => x.id === v.id).yes, up: S1.support > S0.support }; }
+    const far = S0.voters.find(x => !x.yes && !budgetDealable(x));
+    const refuse = far ? !budgetDeal(g, c, far.id).ok : null;
+    // A partner's demand met by the budget wins it over; undone, it turns against.
+    const from = Object.assign({}, c.policy), party = { econ: 0, auth: 0 };
+    c.coalition = { partners: [{ id: 'xx', demand: { key: 'education', op: '>=', value: from.education + 1 } }] };
+    const meet = partnerDemandView(c, 'xx', from, Object.assign({}, from, { education: from.education + 1 }));
+    const undo = partnerDemandView(c, 'xx', Object.assign({}, from, { education: from.education + 1 }), from);
+    return { dealt, refuse, meet, undo };
+  })()`);
+  if (r.skip) return;
+  if (r.dealt) assert(r.dealt.ok && r.dealt.paid && r.dealt.now && r.dealt.up, 'a deal buys the party\'s votes at its price: ' + JSON.stringify(r.dealt));
+  if (r.refuse != null) assert(r.refuse, 'a party the budget goes too far against will not deal');
+  assert(r.meet > 0 && r.undo < 0, 'a partner backs a budget that meets its demand and opposes one that undoes it: ' + JSON.stringify(r));
+});
+
 test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
   const r = run(`(() => {
     const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);
