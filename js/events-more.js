@@ -514,11 +514,15 @@ EVENTS.push(
     cond: (game, c) => ((c.econ && c.econ.literacy) || 0) > 0.35,
     text: (game, c) => `A biting satirical novel mocking ministers, bishops and generals is selling out every bookshop in ${capitalName(game, c)}. Café tables roar with laughter while traditionalists demand it be pulled from the shelves.`,
     options: [
+      // AI governments: liberal states let it sell, the authoritarian and the devout ban it, the rest answer it in print.
       { label: 'Defend free expression and let it sell', fx: { intelligentsia: 6, clergy: -4, freedom: 2 },
+        ai: (game, c) => 0.4 + Math.max(0, -c.ideo.auth) * 1.4 + (c.laws && c.laws.press === 'free' ? 0.4 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 1, -8); evMoveShift(c, 'clerical', 0, 5); return 'Bookshops stay open. Writers hail an age of candor.'; } },
       { label: 'Ban the book and seize the printing plates', fx: { clergy: 4, intelligentsia: -8, freedom: -5 },
+        ai: (game, c) => 0.2 + Math.max(0, c.ideo.auth) * 1.2 + (c.gov === 'theocracy' ? 0.6 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 2, 10); return 'Smuggled editions fetch triple price in the universities.'; } },
       { label: 'Commission loyalist essays to answer it in print', fx: { money: -0.001, legitimacy: 2 },
+        ai: (game, c) => 0.6,
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.08; return 'Pro-government periodicals flood the kiosks.'; } },
     ],
   },
@@ -527,7 +531,9 @@ EVENTS.push(
     cond: (game, c) => c.laws && c.laws.migration !== 'closed' && provincesOf(game, c.id).length > 0,
     text: (game, c) => `Waves of foreign laborers have settled in the dockside wards of ${capitalName(game, c)}, opening workshops and bakeries. Some factory owners welcome the eager hands; local guilds complain of crowded tenements and lower pay.`,
     options: [
+      // AI governments: the left and liberals house the newcomers, nationalists and the authoritarian move to close the borders, the market right leaves the wards alone.
       { label: 'Fund new housing and neighborhood integration', fx: { intelligentsia: 3, approval: 2 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.econ) * 1.0 + Math.max(0, -c.ideo.auth) * 0.4,
         run: (game, c) => {
           const p = game.world.provinces[c.capital] || evRichProvince(game, c);
           const cost = evSpendHousing(c, p, (p && p.housing ? p.housing * 0.04 : 80));
@@ -535,9 +541,11 @@ EVENTS.push(
           return `New housing eases crowding in the harbor ward (${fmtMoney(cost)}).`;
         } },
       { label: 'Propose closing the borders to new arrivals', fx: { workers: 3, business: -4 },
+        ai: (game, c) => 0.2 + Math.max(0, c.ideo.auth) * 1.0 + ((c.movements && c.movements.nationalist && c.movements.nationalist.support) || 0) / 30,
         cond: (game, c) => !c.reform,
         run: (game, c) => { const r = proposeLaw(game, c, 'migration', 'closed'); evMoveShift(c, 'nationalist', 0, -6); return r.ok ? 'A border-closure bill goes forward.' : r.msg; } },
       { label: 'Leave the wards to settle things themselves', fx: { business: 3, workers: -3 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.econ) * 1.0,
         run: (game, c) => { evMoveShift(c, 'nationalist', 2, 6); return 'Workshops hum, though street tension simmers between old and new residents.'; } },
     ],
   },
@@ -612,11 +620,15 @@ EVENTS.push(
     cond: (game, c) => c.laws && c.laws.press !== 'state',
     text: (game, c) => `Two rival newspaper syndicates in ${capitalName(game, c)} have turned the morning papers into a bare-knuckle brawl of rumors, cartoons and sensational exposes—and both have started targeting cabinet ministers.`,
     options: [
+      // AI governments: liberal states stay above the fray, the corrupt brief their friends, the authoritarian license the press.
       { label: 'Stay above the fray and uphold press freedom', fx: { intelligentsia: 5, legitimacy: 3 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.auth) * 1.2 + (free(c) ? 0.3 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 0, -6); return 'Editors praise the government\'s thick skin.'; } },
       { label: 'Feed exclusive briefings to the friendlier syndicate', fx: { corruption: 2, intelligentsia: -2 },
+        ai: (game, c) => 0.3 + c.corruption / 100,
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.14; return 'Favorable front pages lift the government\'s standing.'; } },
       { label: 'Introduce a bill for press licensing', fx: { intelligentsia: -8, freedom: -4 },
+        ai: (game, c) => 0.1 + Math.max(0, c.ideo.auth) * 1.2,
         cond: (game, c) => c.laws && c.laws.press === 'free' && !c.reform,
         run: (game, c) => { const r = proposeLaw(game, c, 'press', 'licensed'); return r.ok ? 'A press-licensing bill goes before lawmakers.' : r.msg; } },
     ],
