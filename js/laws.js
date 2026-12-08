@@ -46,8 +46,8 @@ const LAW_CATS = {
   },
   labor: {
     name: 'Labor', opts: {
-      unions: { name: 'Free unions', desc: 'Workers organize and bargain.', fx: { workers: 10, business: -8, approval: 1, growth: -0.0001 }, pos: [-0.6, -0.3] },
-      none: { name: 'No protections', desc: 'Employers set the terms.', fx: { workers: -9, business: 9, unrest: 3, growth: 0.0002 }, pos: [0.7, 0.2] },
+      unions: { name: 'Free unions', desc: 'Workers organize and bargain for a bigger share of what they make, most when workers are scarce.', fx: { workers: 10, business: -8, approval: 1 }, pos: [-0.6, -0.3] },
+      none: { name: 'No protections', desc: 'Employers set the terms, and cut pay when workers are plentiful.', fx: { workers: -9, business: 9, unrest: 3 }, pos: [0.7, 0.2] },
       stateUnions: { name: 'State unions', desc: 'One official union, run by the state.', fx: { workers: 3, business: -3, freedom: -4 }, pos: [-0.2, 0.8] },
     },
   },
@@ -149,6 +149,21 @@ function lawFx(c) {
     for (const k of LAW_FX_KEYS) out[k] += (a[k] || 0) - (b[k] || 0);
   }
   return out;
+}
+
+// How hard the state can repress (Governments that play differently, step 1): it comes from
+// the policing law (who the police answer to) and the right to meet, not from the
+// government type. It scales how far the police budget goes against unrest (sim.js) and
+// decides whether a government reaches for crackdowns, bans and arrests.
+const REPRESSION = { policing: { civilian: 0.55, gendarmerie: 0.95, secret: 1.3 }, assembly: { protected: 0, restricted: 0.1, banned: 0.25 } };
+function repressionOf(c) {
+  const L = c.laws || {};
+  return (REPRESSION.policing[L.policing] ?? 0.95) + (REPRESSION.assembly[L.assembly] ?? 0.1);
+}
+// Its parts, for the unrest breakdown.
+function repressionParts(c) {
+  const L = c.laws || {};
+  return [[lawOpt('policing', L.policing).name, REPRESSION.policing[L.policing] ?? 0.95], [lawOpt('assembly', L.assembly).name, REPRESSION.assembly[L.assembly] ?? 0.1]];
 }
 
 function presetLaws(gov) { return Object.assign({}, LAW_PRESETS[gov]); }
@@ -265,6 +280,7 @@ function enactLaw(game, c, cat, opt) {
   for (const f of FACTION_KEYS) {
     c.factions[f] = clamp(c.factions[f] + prefs[f] * 0.6, 0, 100);
   }
+  chronicle(game, 'law', [c.id], 0.3, { cat, opt, from: old });
   logNews(game, `${c.name} adopts a new law: ${LAW_CATS[cat].opts[opt].name}.`, 'gov', [c.id]);
 }
 
@@ -299,7 +315,25 @@ function tickLaws(game, c) {
     }
     return;
   }
+  if (!isPlayer(game, c) && aiKeepPledge(game, c)) return;
   if (!isPlayer(game, c) && game.rng.chance(0.025)) aiLaw(game, c);
+}
+
+// An AI government that promised a petitioning group to consider its bill (laws.js, PROMISE.CONSIDER)
+// brings it forward once nothing else is before parliament, unless its power base is against it on
+// balance: then it lets the promise lapse, and pays for it when the deadline passes, as the player would.
+function aiKeepPledge(game, c) {
+  const pr = (c.promises || []).find(x => x.kind === 'law' && x.until != null);
+  if (!pr || c.laws[pr.cat] === pr.opt || !pledgeWelcome(c, pr.cat, pr.opt)) return false;
+  return proposeLaw(game, c, pr.cat, pr.opt).ok;
+}
+
+// Does the power base, on balance, accept the bill (weighted by how much each group matters to the regime)?
+function pledgeWelcome(c, cat, opt) {
+  const base = GOVS[c.gov].base;
+  let v = 0;
+  for (const f in base) v += base[f] * lawPreference(c, cat, opt, f);
+  return v >= 0;
 }
 
 // AI governments reform toward what their power base, or their public, wants.
@@ -598,13 +632,16 @@ const PROMISE = {
   TOL: 1e-6,
   DISTRUST: 1.5,    // a betrayed group asks this much more (its price must lift its target this much further)
   DISTRUST_MONTHS: 60,
+  CONSIDER: 12,     // months a group waits for a bill the government promised to consider (a petition)
 };
 
 function makePromise(game, c, f, P) {
   c.promises = (c.promises || []).filter(x => !(x.f === f && x.kind === P.kind && (P.kind === 'law' || x.key === P.key)));
   const ld = c.igLeaders && c.igLeaders[f];
   const pr = { f, kind: P.kind, month: game.month, leader: ld ? ld.id : null };
-  if (P.kind === 'law') Object.assign(pr, { cat: P.cat, opt: P.opt });
+  // A law promise with a deadline is a pledge to bring the bill forward (a petition considered):
+  // it is broken if no bill comes by then, and becomes an ordinary law promise once one does.
+  if (P.kind === 'law') Object.assign(pr, { cat: P.cat, opt: P.opt }, P.until != null ? { until: P.until } : {});
   else Object.assign(pr, { key: P.key, to: P.to, dir: P.to >= P.from ? 1 : -1, until: game.month + PROMISE.MONTHS });
   c.promises.push(pr);
   return pr;
@@ -627,7 +664,7 @@ function breakPromise(game, c, pr) {
   if (ld && ld.stance !== 'radical' && game.rng.chance(PROMISE.RADICAL)) ld.stance = 'radical';
   c.distrust = c.distrust || {};
   c.distrust[pr.f] = game.month;
-  const what = pr.kind === 'law' ? `to pass "${LAW_CATS[pr.cat].opts[pr.opt].name}"` : `on ${POLICY_LIMITS[pr.key].label.toLowerCase()}`;
+  const what = pr.kind === 'law' ? `to ${pr.until != null ? 'bring forward' : 'pass'} "${LAW_CATS[pr.cat].opts[pr.opt].name}"` : `on ${POLICY_LIMITS[pr.key].label.toLowerCase()}`;
   logNews(game, `${c.name} breaks its promise to the ${F.name.toLowerCase()} ${what}.`, 'gov', [c.id]);
   if (isPlayer(game, c)) notify(game, 'A Broken Promise', `We have broken our promise to the ${F.name} ${what}. Their loyalty falls by ${Math.round(cost)}${ld ? `, and ${ld.name} will remember it for years` : ''}. They will ask more of us next time.`);
 }
@@ -653,8 +690,11 @@ function tickPromises(game, c) {
   if (!c.promises || !c.promises.length) return;
   for (const pr of c.promises.slice()) {
     if (pr.kind === 'law') {
+      const debated = c.reform && c.reform.cat === pr.cat && c.reform.opt === pr.opt;
       if (c.laws[pr.cat] === pr.opt) keepPromise(game, c, pr);
-      else if (!c.reform || c.reform.cat !== pr.cat || c.reform.opt !== pr.opt) c.promises = c.promises.filter(x => x !== pr); // tried and failed: no betrayal
+      else if (debated) delete pr.until; // the pledged bill is before parliament: from now on a failed vote is no betrayal
+      else if (pr.until != null) { if (game.month >= pr.until) breakPromise(game, c, pr); } // pledged, not yet brought forward
+      else c.promises = c.promises.filter(x => x !== pr); // tried and failed: no betrayal
     } else if (promiseBrokenBy(pr, c.policy)) breakPromise(game, c, pr);
     else if (game.month >= pr.until) keepPromise(game, c, pr);
   }

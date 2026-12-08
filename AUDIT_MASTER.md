@@ -20,7 +20,7 @@ Since `765fb01` (`#178` / `#187`), PR `#190` (`2755bff`) closed five simulation/
 | **UI, Workspace Sync & Accessibility (`VIS-01`..`VIS-26`)** | `/favicon.ico` 404; `body.hc` omitted legend/tooltip/`.ws-win` & flashed dark `#tabs`; `ui-scaled` mismatch; `1280×720` modal tightness; duplicate `.ws-win` IDs; `Escape` & Help `1–3` drift | **PR `#191` (`4d6a350`):** CI `browser` `2m 03s` PASS + Playwright Chromium audit (`0` console/page errors, `0` duplicate IDs, `0` card/horizontal overflow, live `.ws-win` slider sync verified) | **VERIFIED** |
 
 ## Documentation Map
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — Module topology (`92` JS/CSS/tool files, `50` `SIM_FILES`, `11` govs, `7` economic models), `SYSTEMS` tick pipeline, and `adjustTreasury` debt synchronization.
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — Module topology (`92` JS/CSS/tool files, `54` `SIM_FILES`, `11` govs, `7` economic models), `SYSTEMS` tick pipeline, and `adjustTreasury` debt synchronization.
 - [BUG_TRACKER.md](./BUG_TRACKER.md) — Full defect ledger (`BUG-001`..`BUG-043`) with exact fixes, PR links, and verification statuses.
 - [SIMULATION_REPORT.md](./SIMULATION_REPORT.md) — Before/after metrics, `balance-report.js`, `prudence.js` (`12` seeds), `events-audit.js`, `invariants.js`, `fingerprint.js`, and `500y–1,000y` `stress-test.js` analysis.
 - [VISUAL_AUDIT.md](./VISUAL_AUDIT.md) — Chromium visual inspection results (`1440×900`, `1280×720`, `860×900`, High Contrast, UI scale 90%/120%, floating `.ws-win`, History Book) across PR `#131`, `#178`, and `#191` (`VIS-01`..`VIS-26`).

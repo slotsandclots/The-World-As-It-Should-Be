@@ -17,7 +17,9 @@
 // close up as the burden grows. Refugees go home when the war around their home is over, quickly if it is
 // still their country's, slowly if the peace gave it away; some settle for good each year.
 //
-// p.refugees = { [home province id]: [people, their nation id] } on the province that shelters them.
+// p.refugees = { [home province id]: [people, their nation id, flag, culture] } on the province that shelters
+// them; persecuted people (key suffix 'p', flag 1) and the expelled (suffix 'x', flag 2) have records of their
+// own, apart from the war's refugees from the same province.
 
 const REFUGEES = {
   OCCUPIED: 0.06,   // share of an occupied province's people who flee in a year
@@ -30,6 +32,7 @@ const REFUGEES = {
   CARRY: 0.25,      // share of their savings that reaches the border with them
   BURDEN: 0.04,
   KIN_FAITH: 0.3,
+  CLOSED_INFAMY: 0.25, // infamy a month for a country turning many refugees away at its border
   PERSECUTED: 0.03, // share of a persecuted minority's people who flee abroad in a year (a law of persecution)   // under 'only our kin', the share of refugees of our faith (but not our culture) let in     // an AI country hosting refugees above this share of its people tightens its stance
   CLASSES: ['peasants', 'laborers', 'workers', 'clerks'],
 };
@@ -121,6 +124,14 @@ function refugeeYear(c) {
   return (c._ref = c._ref || { fled: 0, abroad: 0, home: 0, turned: 0, wall: 0, road: 0, back: 0, hostedIn: 0, from: {} });
 }
 
+// n people of class t arrive in province p, each with savings w: the class's savings per head become the
+// average (as migrants' do, peoples.js), so arrivals neither take the hosts' savings nor lose their own.
+function arriveWith(p, t, n, w) {
+  const old = p.pops[t] || 0;
+  if (p.wealth) p.wealth[t] = old + n > 0 ? ((p.wealth[t] || 0) * old + w * n) / (old + n) : 0;
+  p.pops[t] = old + n;
+}
+
 // Move n people of class t from province `from` to `to` as refugees. Returns those who arrived.
 function refugeeMove(game, from, to, t, n) {
   if (n <= 1 || !from.pops[t]) return 0;
@@ -129,7 +140,8 @@ function refugeeMove(game, from, to, t, n) {
   const dead = n * loss, arrive = n - dead;
   const w = from.wealth ? from.wealth[t] || 0 : 0;
   from.pops[t] -= n; from.pop -= n;
-  if (from.wealth && from.pops[t] > 1) from.wealth[t] += w * dead / from.pops[t];
+  // The dead's savings, and what the living cannot carry, pass to those who stay.
+  if (from.wealth && from.pops[t] > 1) from.wealth[t] += w * (dead + arrive * (1 - REFUGEES.CARRY)) / from.pops[t];
   // Abroad they start again as laborers; at home they keep their trade.
   const cls = from.owner === to.owner ? t : 'laborers';
   const carry = w * REFUGEES.CARRY, old = to.pops[cls] || 0;
@@ -176,19 +188,26 @@ function persecutionFlight(game, flows) {
         if (!admit) {
           // Turned back: some die at the border; the rest stay, persecuted.
           const dead = n * R.WALL, f = dead / Math.max(1, p.pop);
-          for (const t of POP_KEYS) p.pops[t] -= (p.pops[t] || 0) * f;
+          for (const t of POP_KEYS) { const had = p.pops[t] || 0; p.pops[t] -= had * f; if (p.wealth && p.pops[t] > 1) p.wealth[t] = (p.wealth[t] || 0) * had / p.pops[t]; }
           p.pop -= dead; p.cult[k] = Math.max(0, (share * (p.pop + dead) - dead) / Math.max(1, p.pop)); p.cult = normShares(p.cult);
           Y.turned += n; Y.wall += dead; refugeeYear(h).refused = (refugeeYear(h).refused || 0) + n;
           c._migDead = (c._migDead || 0) + dead;
+          // The door closed on them is remembered, as for refugees from a war.
+          const fk = c.id + ':' + h.id + ':p';
+          const ft = flows[fk] || (flows[fk] = { c, h, n: 0, turned: 0, stance, persecuted: true });
+          ft.turned += n;
           continue;
         }
-        const taken = takePeople(p, cu, n), moved = Object.values(taken).reduce((s, x) => s + x, 0);
+        const taken = takePeople(p, cu, n, R.CARRY), moved = Object.values(taken).reduce((s, x) => s + x, 0);
         const dead = moved * Math.min(REMOVAL.expel.wall, journeyLoss(game, p, to, 'laborers').loss), arrive = moved - dead;
-        to.pops.laborers += arrive; to.pop += arrive;
+        // What the dead carried passes to those who reach the border with them.
+        arriveWith(to, 'laborers', arrive, arrive > 0 ? (taken.savings || 0) / arrive : 0); to.pop += arrive;
         to.cult[cu] = (to.cult[cu] || 0) + arrive / Math.max(1, to.pop); to.cult = normShares(to.cult);
         to.refugees = to.refugees || {};
-        const rec = to.refugees[p.id] || (to.refugees[p.id] = [0, c.id, 1]);
-        rec[0] += arrive; rec[2] = 1;
+        // Persecuted people (flag 1) are kept apart from war refugees of the same province: they go home
+        // only once the persecution ends, and as their own people.
+        const rec = to.refugees[p.id + 'p'] || (to.refugees[p.id + 'p'] = [0, c.id, 1, cu]);
+        rec[0] += arrive;
         Y.abroad += arrive; Y.road += dead; c._migDead = (c._migDead || 0) + dead;
         const HY = refugeeYear(h); HY.hostedIn += arrive; HY.from[c.id] = (HY.from[c.id] || 0) + arrive;
         const key = c.id + ':' + h.id + ':p';
@@ -205,19 +224,32 @@ function refugeesReturn(game, contested) {
   for (const p of provs) {
     if (!p.refugees) continue;
     for (const k in p.refugees) {
-      const rec = p.refugees[k], home = provs[+k], nat = rec[1];
+      const rec = p.refugees[k], home = provs[parseInt(k, 10)], nat = rec[1];
       rec[0] -= rec[0] * perYear(R.SETTLE);
-      const hounded = rec[2] && home.owner >= 0 && game.countries[home.owner].laws && game.countries[home.owner].laws.citizenship === 'persecution';
+      // The persecuted (flag 1) stay away while the persecution lasts; the expelled (flag 2) go home only if
+      // their province has passed to their kin state.
+      const hounded = rec[2] === 1 ? home.owner >= 0 && game.countries[home.owner].laws && game.countries[home.owner].laws.citizenship === 'persecution'
+        : rec[2] === 2 ? home.owner !== nat : false;
       if (!hounded && !contested[home.id] && home.occ == null && home.owner >= 0 && home.pops && p.owner >= 0) {
         const n = rec[0] * perYear(home.owner === nat ? R.HOME : R.LOST);
         // They come out of the shelter's ordinary classes, in proportion, and go home to their trades.
         const tot = R.CLASSES.reduce((s, t) => s + (p.pops[t] || 0), 0);
         if (n > 1 && tot > n * 4) {
+          // Their culture and faith go home with them: the people persecuted for theirs, or their home's mix.
+          const P = p.pop, H = home.pop, mix = rec[3] != null ? { [rec[3]]: 1 } : Object.assign({}, home.cult);
+          if (p.cult && home.cult) {
+            for (const c2 in mix) {
+              p.cult[c2] = Math.max(0, ((p.cult[c2] || 0) * P - mix[c2] * n) / Math.max(1, P - n));
+              home.cult[c2] = ((home.cult[c2] || 0) * H + mix[c2] * n) / Math.max(1, H + n);
+            }
+            p.cult = normShares(p.cult); home.cult = normShares(home.cult);
+          }
           for (const t of R.CLASSES) {
             const x = n * (p.pops[t] || 0) / tot;
+            const w = p.wealth ? p.wealth[t] || 0 : 0;
             p.pops[t] -= x; p.pop -= x;
             const dest = home.pops[t] != null ? t : 'laborers';
-            home.pops[dest] = (home.pops[dest] || 0) + x; home.pop += x;
+            arriveWith(home, dest, x, w); home.pop += x;
           }
           rec[0] -= n;
           const hc = game.countries[home.owner];
@@ -267,7 +299,11 @@ function tickRefugees(game) {
   // A closed door is remembered by the country whose people were turned away.
   for (const k in flows) {
     const f = flows[k];
-    if (f.h && f.turned > Math.max(500, f.c.pop * 0.0002)) addRel(game, f.c.id, f.h.id, -perStep(1.5));
+    if (f.h && f.turned > Math.max(500, f.c.pop * 0.0002)) {
+      addRel(game, f.c.id, f.h.id, -perStep(1.5));
+      // The world notices a closed door too, a little (the owner's decision).
+      if (typeof addInfamy === 'function') addInfamy(game, f.h.id, perStep(REFUGEES.CLOSED_INFAMY), 'refugees');
+    }
   }
   refugeesReturn(game, contested);
   // How many refugees each country shelters, and what share of its people they are.

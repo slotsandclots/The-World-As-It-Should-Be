@@ -318,6 +318,7 @@ function leaveGold(game, c) {
   enactLaw(game, c, 'monetary', to);
   c.reform = bill;
   E.leftGold = game.month; E.attack = null; E.parity = null; E.goldFlow = 0;
+  chronicle(game, 'leftGold', [c.id], 0.4);
   logNews(game, `${c.name} leaves the gold standard; its currency falls.`, 'econ', [c.id]);
   return { ok: true, msg: 'We have left the gold standard. The currency will fall over the coming months: imports dearer, exports cheaper abroad, and money is ours to manage.' };
 }

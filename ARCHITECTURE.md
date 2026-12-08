@@ -3,7 +3,7 @@
 ## 1. Runtime & Module Architecture
 - **Stack:** Zero-bundler vanilla ES6/strict-mode browser application loaded via classic `<script>` tags in [index.html](index.html) and executed in headless Node via `vm.createContext` in [tools/load.js](tools/load.js).
 - **Strict Separation (Enforced by [tools/test.js](tools/test.js)):**
-  - Simulation scripts (`50` `SIM_FILES` in `tools/load.js`, matching script order in `index.html`) are strictly DOM-free so the engine runs identically in browser and Node harnesses.
+  - Simulation scripts (`54` `SIM_FILES` in `tools/load.js`, matching script order in `index.html`) are strictly DOM-free so the engine runs identically in browser and Node harnesses.
   - UI scripts (`js/ui*.js`, `js/render.js`, `js/map3d*.js`, `js/workspace.js`, `js/diploweb.js`, `js/econvisuals.js`, `js/warvisuals.js`, `js/screencharts.js`, `js/main.js`) remain read-only with respect to game state (automated mutation-boundary checks).
   - No top-level symbol may be defined across two script files (enforced on `main`).
   - Simulation caches that do not represent persistent model state use module-local structures (such as `_TECH_CACHE` `WeakMap` in [js/tech.js](js/tech.js)) rather than enumerable `_`-prefixed fields on state objects so `tools/fingerprint.js` deterministic hashes remain unaffected.
@@ -30,6 +30,10 @@
 
 ### Population & Society
 - [js/peoples.js](js/peoples.js): Cultural/religious demographics, minority citizenship laws, assimilation, internal/external migration (`journeyLoss`), and irredentist claims.
+- [js/refugees.js](js/refugees.js): Refugees from war, famine and persecution (`tickRefugees`, `contestedProvinces`, `refugeeStance`, `persecutionFlight`, `refugeesReturn`); province records `p.refugees` keyed by home province (suffix `p` persecuted, `x` expelled); arrivals keep savings per head (`arriveWith`).
+- [js/famine.js](js/famine.js): Hunger built from the poor's food share in disaster-struck provinces (harvest failure, occupation, an import cut in its first two years), famine deaths, flight, scars and relief (`tickFamine`, `famineRelief`); relief and famine spending become grain demand (`famineGrainDemand` → `E.famineGrain`, read by `tickProduction`).
+- [js/removal.js](js/removal.js): Deportation, expulsion and massacre as law-gated state acts (`forcedRemoval`, `removalAllowed`, `takePeople` conserving savings).
+- [js/chronicle.js](js/chronicle.js): Structured history records (`game.chronicle`, capped at 6,000; `chronicle`, `chronicleOf`, `memoryBetween`) written beside the news; no in-game reader yet.
 - [js/society.js](js/society.js): Urban housing stock & slums (`stepCities`), demographic transition (`developmentOf`, `naturalGrowth`), healthcare, inequality (`giniOf`), and regional harvest shocks.
 
 ### Politics, Governments, Regimes, Laws, Movements & Characters
