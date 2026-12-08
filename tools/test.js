@@ -2228,6 +2228,18 @@ test('socialist agitation and nationalist marches come from the movements and ac
   assert(r.n[2].sup < 0 && r.n[2].angry > 0, 'banning the paramilitaries shrinks and angers the movement: ' + JSON.stringify(r.n[2]));
 });
 
+test('a flood left to the homeless embitters the stricken province', () => {
+  const r = run(`(() => {
+    const g = createGame('flood-bitter', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], ev = eventById('disaster'), ctx = ev.setup(g, c), p = g.world.provinces[ctx.prov];
+    if (p.grievance == null) p.grievance = 0.1;
+    const g0 = p.grievance; ev.options[1].run(g, c, ctx);
+    return { before: g0, after: p.grievance, want: Math.min(1, g0 + FLOOD.BITTER / 100) };
+  })()`);
+  assert(Math.abs(r.after - r.want) < 1e-9 && r.after > r.before, 'minimal relief raises the stricken province\'s grievance: ' + JSON.stringify(r));
+});
+
 test('a flood destroys homes and businesses, relief rebuilds them; a scandal goes through the minister; martial law is the emergency', () => {
   const { run } = loadGame();
   const r = run(`(() => {
