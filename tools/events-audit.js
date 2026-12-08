@@ -83,6 +83,7 @@ function auditWorld(seed) {
       impeachment: (g, c) => { c.approval = 25; c.legitimacy = 50; },
       succession: (g, c) => { c.leader.age = 70; },
       enablingAct: (g, c) => { c.leader.demagogue = true; },
+      breadShortage: (g, c) => { c.econ.prices.grain = GOODS.grain.base * 1.4; },
     };
     const holds = (g, c, ev) => { try { return !ev.cond || !!ev.cond(g, c, genericCtx(g, c)); } catch (e) { return false; } };
     // A nation the event could fire for (its condition holds), with its context; otherwise one where it
