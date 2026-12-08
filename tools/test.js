@@ -2341,6 +2341,23 @@ test('the academy\'s breakthrough comes from the research base, and gains months
   assert(r.inAI, 'AI nations face the rebuilt breakthrough');
 });
 
+test('AI governments answer the older everyday events by their politics and their leader', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw3', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
+    const weigh = (id, auth, gov, traits) => { const ev = eventById(id), save = [c.ideo.auth, c.gov, c.leader.traits]; c.ideo.auth = auth; if (gov) c.gov = gov; c.leader.traits = traits || [];
+      const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i, {})); [c.ideo.auth, c.gov, c.leader.traits] = save; return w; };
+    return { oppL: weigh('opposition', -0.7, 'democracy'), oppA: weigh('opposition', 0.9, 'junta', ['paranoid']),
+      borderD: weigh('border', -0.3, 'democracy', ['diplomat']), borderM: weigh('border', 0.7, 'junta', ['militarist']),
+      scandalH: weigh('scandal', 0, 'democracy', ['honest']), scandalC: weigh('scandal', 0.5, 'junta', ['corrupt']),
+      maniL: weigh('manifesto', -0.7, 'democracy'), maniA: weigh('manifesto', 0.9, 'junta', ['paranoid']) };
+  })()`);
+  const top = w => w.indexOf(Math.max(...w)), S = JSON.stringify;
+  assert(top(r.oppL) === 0 && top(r.oppA) !== 0, 'a liberal democracy lets the opposition rise, a paranoid junta does not: ' + S([r.oppL, r.oppA]));
+  assert(top(r.borderD) === 1 && top(r.borderM) === 2, 'a diplomat lets the incident go, a militarist mobilizes: ' + S([r.borderD, r.borderM]));
+  assert(top(r.scandalH) === 0 && top(r.scandalC) === 1, 'an honest leader fires the minister, a corrupt one covers it up: ' + S([r.scandalH, r.scandalC]));
+  assert(top(r.maniL) === 1 && top(r.maniA) === 0, 'a liberal democracy opens a dialogue, a paranoid junta arrests the author: ' + S([r.maniL, r.maniA]));
+});
+
 test('AI governments answer the rest of the newer events by their politics and their leader', () => {
   const r = run(`(() => {
     const g = createGame('aiw2', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
