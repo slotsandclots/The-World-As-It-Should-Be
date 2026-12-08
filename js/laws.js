@@ -308,12 +308,16 @@ function tickLaws(game, c) {
 // balance: then it lets the promise lapse, and pays for it when the deadline passes, as the player would.
 function aiKeepPledge(game, c) {
   const pr = (c.promises || []).find(x => x.kind === 'law' && x.until != null);
-  if (!pr || c.laws[pr.cat] === pr.opt) return false;
+  if (!pr || c.laws[pr.cat] === pr.opt || !pledgeWelcome(c, pr.cat, pr.opt)) return false;
+  return proposeLaw(game, c, pr.cat, pr.opt).ok;
+}
+
+// Does the power base, on balance, accept the bill (weighted by how much each group matters to the regime)?
+function pledgeWelcome(c, cat, opt) {
   const base = GOVS[c.gov].base;
   let v = 0;
-  for (const f in base) v += base[f] * lawPreference(c, pr.cat, pr.opt, f);
-  if (v < 0) return false;
-  return proposeLaw(game, c, pr.cat, pr.opt).ok;
+  for (const f in base) v += base[f] * lawPreference(c, cat, opt, f);
+  return v >= 0;
 }
 
 // AI governments reform toward what their power base, or their public, wants.
