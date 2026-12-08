@@ -118,3 +118,15 @@ function tradeLevers(game, c) {
   }
   return out;
 }
+
+// Substitutes (economy.js, FUEL_SUB): how a nation's fuel-burning industry splits its energy between fuel and
+// coal, and the main reason (a shortage of one, or which is cheaper per unit of energy). Read-only.
+function fuelMixOf(c) {
+  const E = c && c.econ;
+  if (!E || E.fuelMix == null) return null;
+  const F = E.fulfill || {}, pf = E.prices.fuel, pc = E.prices.coal * FUEL_SUB.RATIO;
+  const why = (F.fuel || 0) < 0.9 && (F.fuel || 0) < (F.coal || 0) ? `only ${Math.round((F.fuel || 0) * 100)}% of the fuel we need is to be had`
+    : (F.coal || 0) < 0.9 && (F.coal || 0) < (F.fuel || 0) ? `only ${Math.round((F.coal || 0) * 100)}% of the coal we need is to be had`
+    : pc < pf ? 'coal is the cheaper heat here' : 'fuel is the cheaper heat here';
+  return { fuel: E.fuelMix, coal: 1 - E.fuelMix, why };
+}

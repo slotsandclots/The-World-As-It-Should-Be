@@ -64,7 +64,7 @@ const RES_KEYS = Object.keys(RES_INFO);
 // Per-person monthly needs. Goods listed together substitute for each other.
 const NEEDS = {
   basic: [{ goods: ['grain'], q: 0.003 }, { goods: ['fish', 'meat'], q: 0.0006 }, { goods: ['clothes'], q: 0.0007 }, { goods: ['coal', 'fuel'], q: 0.0006 }],
-  everyday: [{ goods: ['fish', 'meat'], q: 0.0005 }, { goods: ['clothes'], q: 0.0005 }, { goods: ['furniture'], q: 0.0005 }, { goods: ['consumer'], q: 0.0005 }, { goods: ['fuel'], q: 0.0005 }],
+  everyday: [{ goods: ['fish', 'meat'], q: 0.0005 }, { goods: ['clothes'], q: 0.0005 }, { goods: ['furniture'], q: 0.0005 }, { goods: ['consumer'], q: 0.0005 }, { goods: ['fuel', 'coal'], q: 0.0005 }],
   luxury: [{ goods: ['luxuries'], q: 0.002 }, { goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }],
 };
 
@@ -94,6 +94,31 @@ const BUILDINGS = {
 };
 const BUILDING_KEYS = Object.keys(BUILDINGS);
 const SUPPORT_GOODS = { tools: true, fuel: true };
+// Substitutes (4d; the owner's decision: the concrete way). Buildings that burn fuel can burn coal instead,
+// RATIO tonnes of coal for a unit of fuel: each nation's industry shifts its mix toward the cheaper and the
+// more available of the two (`econ.fuelMix`, smoothed at SPEED), so a nation short of oil burns more coal. Households
+// heat with either (the needs above).
+const FUEL_SUB = { RATIO: 1.3, MIN_F: 0.05, SPEED: 0.3 };
+const FUEL_USERS = BUILDING_KEYS.filter(k => BUILDINGS[k].in.fuel && !BUILDINGS[k].in.coal);
+// The share of a fuel-burning building's energy that comes from fuel (the rest from coal), from prices and
+// how much of each the market can supply (effF: the share of demand met).
+function fuelMixTarget(P, effF) {
+  const wf = Math.max(FUEL_SUB.MIN_F, effF.fuel) / (P.fuel * P.fuel);
+  const pc = FUEL_SUB.RATIO * P.coal, wc = Math.max(FUEL_SUB.MIN_F, effF.coal) / (pc * pc);
+  return wf / (wf + wc);
+}
+// A nation's inputs for each fuel-burning building, with its fuel split between fuel and coal.
+function fuelInputs(E) {
+  const s = E.fuelMix == null ? 1 : E.fuelMix, m = {};
+  for (const k of FUEL_USERS) {
+    const q = BUILDINGS[k].in.fuel, ins = Object.assign({}, BUILDINGS[k].in);
+    ins.fuel = q * s; ins.coal = q * (1 - s) * FUEL_SUB.RATIO;
+    m[k] = ins;
+  }
+  return m;
+}
+// A building's inputs in a nation (with the fuel mix), for the cost and investment sums.
+function inputsOf(E, t) { return (E && E.inMap && E.inMap[t]) || BUILDINGS[t].in; }
 const PRODUCER_OF = {};
 for (const k of BUILDING_KEYS) PRODUCER_OF[Object.keys(BUILDINGS[k].out)[0]] = k;
 const RES_USERS = {};
@@ -501,6 +526,9 @@ function tickProduction(game, warmup) {
     const effF = effFs[c.id] = {};
     for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi]; effF[g] = fSrc ? (fSrc[g] ?? E.fulfill[g]) : E.fulfill[g]; }
     E.prod = productivity(game, c);
+    const mix = fuelMixTarget(E.prices, effF);
+    E.fuelMix = E.fuelMix == null ? mix : E.fuelMix + (mix - E.fuelMix) * smooth(FUEL_SUB.SPEED);
+    E.inMap = fuelInputs(E);
     E.N = zeroPops();
     E.tau = computeTradeOpenness(game, c);
     E.vec = {}; E.cost = {};
@@ -558,8 +586,10 @@ function tickProduction(game, warmup) {
       b.staff = jw ? jf / jw : 1;
       const scale = b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (def.kind === 'Agriculture' ? harvFac * famFarm : famWork);
       let inF = 1;
+      const fs = E.inMap[b.t] ? E.fuelMix : 1;
       for (const g in def.in) {
-        const f = effF[g];
+        // A fuel-burning building's energy comes from its mix of fuel and coal.
+        const f = g === 'fuel' ? fs * effF.fuel + (1 - fs) * effF.coal : effF[g];
         if (SUPPORT_GOODS[g] && def.kind !== 'Industry') inF *= 0.6 + 0.4 * f;
         else inF = Math.min(inF, f);
       }
@@ -567,7 +597,8 @@ function tickProduction(game, warmup) {
       b.outQ = {};
       for (const g in def.out) { const q = def.out[g] * scale * inF; b.outQ[g] = q; E.S[g] += q; }
       b.inQ = {};
-      for (const g in def.in) { const q = def.in[g] * scale; b.inQ[g] = q; E.D[g] += q; }
+      const ins = E.inMap[b.t] || def.in;
+      for (const g in ins) { const q = ins[g] * scale; b.inQ[g] = q; E.D[g] += q; }
     }
     const peasants = p.pops.peasants;
     const pCap = typeof peasantLandCap === 'function' ? peasantLandCap(p, c) : 1e12;
@@ -665,7 +696,8 @@ function tickAccounts(game, warmup) {
       const bt = BUILDING_KEYS[bi], def = BUILDINGS[bt];
       let pva = 0;
       for (const g in def.out) pva += def.out[g] * P[g];
-      for (const g in def.in) pva -= def.in[g] * PC[g];
+      const ins = inputsOf(E, bt);
+      for (const g in ins) pva -= ins[g] * PC[g];
       pvaMap[bt] = pva;
     }
     const model = econModelOf(c);
@@ -682,8 +714,9 @@ function tickAccounts(game, warmup) {
       let rev = 0, inCost = 0, rva = 0;
       const outQ = b.outQ, inQ = b.inQ, inF = b.inF;
       for (const g in outQ) { const q = outQ[g]; rev += q * P[g]; rva += q * GOODS[g].base; }
+      const burns = E.inMap && E.inMap[b.t];
       for (const g in inQ) {
-        const eff = Math.min(effF[g], SUPPORT_GOODS[g] ? 1 : inF);
+        const eff = Math.min(effF[g], SUPPORT_GOODS[g] || (burns && g === 'coal') ? 1 : inF);
         const q = inQ[g];
         inCost += q * eff * PC[g];
         rva -= q * eff * GOODS[g].base;
@@ -1142,7 +1175,8 @@ function buildingProspects(game, c) {
     const prov = def.res ? (resBest[def.res] || null) : bestAny;
     let rev = 0, cost = 0;
     for (const g in def.out) rev += def.out[g] * PP[g];
-    for (const g in def.in) cost += def.in[g] * P[g];
+    const ins = inputsOf(c.econ, t);
+    for (const g in ins) cost += ins[g] * P[g];
     const va = (rev - cost) * prod;
     const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1);
     const g0 = Object.keys(def.out)[0];
