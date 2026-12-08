@@ -2236,7 +2236,7 @@ test('AI nations face the everyday events too, and decide by their politics', ()
     const ev = eventById('strike'), c = g.countries.find(x => x.alive);
     const weigh = (econ, auth, labor) => { const save = [c.ideo.econ, c.ideo.auth, c.laws.labor]; c.ideo.econ = econ; c.ideo.auth = auth; c.laws.labor = labor;
       const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i)); [c.ideo.econ, c.ideo.auth, c.laws.labor] = save; return w; };
-    return { seen, flatOnly: AI_EVENTS.filter(id => ['assassination', 'royalWedding', 'inflation', 'techBreakthrough', 'breakthrough', 'contrabandShip'].includes(id)),
+    return { seen, flatOnly: AI_EVENTS.filter(id => ['assassination', 'royalWedding', 'inflation', 'techBreakthrough', 'contrabandShip'].includes(id)),
       onceOrTriggered: AI_EVENTS.filter(id => { const e = eventById(id); return !e || e.once || e.triggered; }),
       newer: EVENTS_MORE_AI.filter(id => seen[id] > 0).length,
       left: weigh(-0.7, -0.3, 'unions'), right: weigh(0.6, 0.6, 'none'), bad: __sane(g) };
@@ -2249,6 +2249,25 @@ test('AI nations face the everyday events too, and decide by their politics', ()
   assert(total > 150 && total < 900, 'AI events should come about once a year per nation, plus the crises: ' + total);
   assert(r.left[0] > r.left[1] && r.right[1] > r.right[0], 'the left raises wages, the authoritarian right breaks the strike: ' + JSON.stringify(r));
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
+});
+
+test('the academy\'s breakthrough comes from the research base, and gains months of the nation\'s own research', () => {
+  const r = run(`(() => {
+    const g = createGame('academy1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const ev = eventById('breakthrough');
+    if (!c.research.current) c.research.current = Object.keys(TECHS).find(t => !hasTech(c, t));
+    c.uni = 0.01; c.policy.education = 4; const poor = ev.cond(g, c, {});
+    c.uni = 0.04; c.policy.education = 2; const unfunded = ev.cond(g, c, {});
+    c.policy.education = 4; const rich = ev.cond(g, c, {});
+    const p0 = c.research.progress, rate = researchRate(c);
+    ev.options[0].run(g, c, {});
+    const gained = c.research.progress - p0;
+    return { poor, unfunded, rich, gained, want: rate * ACADEMY.FUND, inAI: AI_EVENTS.includes('breakthrough') };
+  })()`);
+  assert(!r.poor && !r.unfunded && r.rich, 'a breakthrough needs graduates and a schools budget: ' + JSON.stringify(r));
+  assert(Math.abs(r.gained - r.want) < 1e-6 && r.gained > 0, 'funding the laboratory gains months of our own research: ' + JSON.stringify(r));
+  assert(r.inAI, 'AI nations face the rebuilt breakthrough');
 });
 
 test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {

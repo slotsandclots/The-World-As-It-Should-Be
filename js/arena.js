@@ -15,16 +15,16 @@ const CRISIS_EVENTS = ['termLimit', 'impeachment', 'succession', 'exception', 'p
 // numbers stay the player's until they are rebuilt, so AI nations get no flat bonuses.
 // The newer events (events-more.js) whose every answer changes something real: housing and health, mines and
 // trusts, ports and smugglers, schools and books, the press, war's politics, parliament and party, church and
-// nobility. Left out: events that fire once per world (a seen-flag shared by all nations), follow-ups (they
-// come through their parent), the academy's breakthrough (a flat push to research, as the retired Scientific
-// Breakthrough was; figures.js makes the real ones), the bondholders' and gold-vault events (the AI's debt
-// and gold answers are its own rules, dilemmas.js and money.js, as with the Inflation Spiral), the harvest
-// shocks (bad harvests strike every nation already, society.js) and the contraband freighter (flat answers).
+// nobility, and the academy's breakthrough where the nation has a research base. Left out: events that fire
+// once per world (a seen-flag shared by all nations), follow-ups (they come through their parent), the
+// bondholders' and gold-vault events (the AI's debt and gold answers are its own rules, dilemmas.js and money.js,
+// as with the Inflation Spiral), the harvest shocks (bad harvests strike every nation already, society.js) and
+// the contraband freighter (flat answers).
 const EVENTS_MORE_AI = ['tenementFire', 'choleraOutbreak', 'ruralExodus', 'housingSpeculation', 'mineDisaster', 'resourceDiscovery',
   'breadShortage', 'steelTrust', 'railwayMania', 'smugglingRing', 'dockCongestion', 'armsProfiteers', 'languageSchools', 'provocativeBook',
   'immigrantQuarter', 'brainDrain', 'pressWar', 'antiWarRally', 'warHero', 'veteransMarch', 'diplomaticAsylum', 'courtBlocksDecree',
   'backbencherRevolt', 'quotaFalsified', 'partyCongressSplit', 'paramilitaryClash', 'hereticalSect', 'nobleTaxPrivilege', 'whistleblower',
-  'borderSmugglersKin', 'factoryFireSafety', 'merchantFleetBoom', 'armsRaceProposal'];
+  'borderSmugglersKin', 'factoryFireSafety', 'merchantFleetBoom', 'armsRaceProposal', 'breakthrough'];
 const AI_EVENTS = ['strike', 'generals', 'opposition', 'border', 'spy', 'plot', 'ministerScandal',
   'generalUltimatum', 'ministerResigns', 'debate', 'manifesto', 'summit', 'heirTrouble', 'scandal', 'disaster', 'students', 'agitation', 'march', 'revival', 'boom',
   ...EVENTS_MORE_AI];
