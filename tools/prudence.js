@@ -39,6 +39,8 @@ function play(seed, model, prudent) {
     const byGdp = ${JSON.stringify(PICK)} === 'democracy' && dem.length ? dem : all;
     const c = byGdp[Math.floor(byGdp.length / 2)], id = c.id, gov0 = c.gov;
     const PRUDENT = [['banking', 'regulated'], ['monetary', 'centralBank']];
+    // The laws it starts with: where they are already the prudent ones, the two runs differ only by chance.
+    const startLaws = PRUDENT.map(([cat]) => c.laws[cat]).join('/');
     let lawMonths = 0, adopted = {};
     const months = ${YEARS} * 12;
     let stab = 0, crisis = 0, alive = 0, govChanges = 0, lastGov = c.gov, gdp0 = c.gdpPerCap, worldStab = 0, worldN = 0;
@@ -62,7 +64,7 @@ function play(seed, model, prudent) {
     const mine = re => FULL.filter(n => n.ids.includes(id) && re.test(n.text)).length;
     const years = Math.max(1, alive / 12);
     return {
-      seed: ${JSON.stringify(seed)}, nation: c.name, gov: gov0, democracy: GOVS[gov0].elections === 'free', survived: c.alive,
+      seed: ${JSON.stringify(seed)}, nation: c.name, gov: gov0, democracy: GOVS[gov0].elections === 'free', survived: c.alive, startLaws,
       lawShare: lawMonths / months,
       stability: stab / Math.max(1, alive), crisisShare: crisis / Math.max(1, alive),
       growth: c.alive && gdp0 > 0 ? (Math.pow(c.gdpPerCap / gdp0, 1 / years) - 1) * 100 : null,
@@ -89,6 +91,8 @@ const summary = {};
 const who = PICK === 'democracy' ? 'mid-sized democracy' : 'mid-sized nation', how = MODE === 'impose' ? 'held to prudent choices' : 'adopting prudent laws once its decision-makers back them';
 console.log(`\n\nPrudent-nation check: ${SEEDS} worlds × ${YEARS} years, the same ${who} played as usual and ${how} (${((Date.now() - t0) / 1000).toFixed(0)}s)\n`);
 console.log(`Democracies picked: ${rows.filter(r => r.usual.democracy).length} of ${rows.length}; prudent laws in place ${(mean(rows.map(r => r.prudent.lawShare)) * 100).toFixed(0)}% of months.\n`);
+const already = rows.filter(r => r.usual.startLaws === 'regulated/centralBank').length;
+console.log(`Already prudent at the start (regulated banks and a central bank): ${already} of ${rows.length} worlds; there the two runs differ only by chance, so a second table below leaves them out.\n`);
 console.log('Measure'.padEnd(34) + 'As usual'.padStart(10) + 'Prudent'.padStart(10) + '   Better in');
 for (const [k, label, dir] of KEYS) {
   const u = mean(rows.map(r => r.usual[k])), p = mean(rows.map(r => r.prudent[k]));
@@ -101,5 +105,18 @@ for (const [k, label, dir] of KEYS) {
 const surv = [rows.filter(r => r.usual.survived).length, rows.filter(r => r.prudent.survived).length];
 summary.survived = { usual: surv[0], prudent: surv[1], of: rows.length };
 console.log('Nation survived'.padEnd(34) + String(surv[0]).padStart(10) + String(surv[1]).padStart(10) + `   of ${rows.length}`);
+// The worlds where prudence changed the laws: the comparison that measures prudence itself.
+const treated = rows.filter(r => r.usual.startLaws !== 'regulated/centralBank');
+if (already && treated.length) {
+  console.log(`\nOnly the ${treated.length} worlds where the laws changed:`);
+  for (const [k, label, dir] of KEYS) {
+    if (dir === 0) continue;
+    const pairs = treated.filter(r => r.usual[k] != null && r.prudent[k] != null);
+    const better = pairs.filter(r => dir > 0 ? r.prudent[k] > r.usual[k] : r.prudent[k] < r.usual[k]).length;
+    const worse = pairs.filter(r => dir > 0 ? r.prudent[k] < r.usual[k] : r.prudent[k] > r.usual[k]).length;
+    summary[k].treated = { usual: +mean(treated.map(r => r.usual[k])).toFixed(3), prudent: +mean(treated.map(r => r.prudent[k])).toFixed(3), better, worse, of: pairs.length };
+    console.log(label.padEnd(34) + mean(treated.map(r => r.usual[k])).toFixed(2).padStart(10) + mean(treated.map(r => r.prudent[k])).toFixed(2).padStart(10) + `   ${better} of ${pairs.length} worlds (worse in ${worse})`);
+  }
+}
 const out = opt('out', null);
 if (out) fs.writeFileSync(out, JSON.stringify({ date: new Date().toISOString().slice(0, 10), seeds: SEEDS, years: YEARS, from: FROM, pick: PICK, mode: MODE, summary, rows }, null, 1));
