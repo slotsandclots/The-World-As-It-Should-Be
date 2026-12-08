@@ -2270,6 +2270,25 @@ test('the academy\'s breakthrough comes from the research base, and gains months
   assert(r.inAI, 'AI nations face the rebuilt breakthrough');
 });
 
+test('AI governments answer the mill fire, the nobles\' exemption, the heretical sect, the court and railway mania by their politics', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw1', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
+    const weigh = (id, econ, auth, gov) => { const ev = eventById(id), save = [c.ideo.econ, c.ideo.auth, c.gov]; c.ideo.econ = econ; c.ideo.auth = auth; if (gov) c.gov = gov;
+      const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i, {})); [c.ideo.econ, c.ideo.auth, c.gov] = save; return w; };
+    return { millL: weigh('factoryFireSafety', -0.7, -0.3), millR: weigh('factoryFireSafety', 0.7, 0.6),
+      nobleL: weigh('nobleTaxPrivilege', -0.6, -0.2, 'constMonarchy'), nobleR: weigh('nobleTaxPrivilege', 0.6, 0.7, 'absMonarchy'),
+      sectA: weigh('hereticalSect', 0, 0.8, 'theocracy'), sectL: weigh('hereticalSect', 0, -0.6, 'theocracy'),
+      courtL: weigh('courtBlocksDecree', 0, -0.6, 'democracy'), courtA: (() => { const a = c.leader.ambition; c.leader.ambition = 90; const w = weigh('courtBlocksDecree', 0, 0.9, 'junta'); c.leader.ambition = a; return w; })(),
+      railL: weigh('railwayMania', -0.7, 0), railR: weigh('railwayMania', 0.7, 0) };
+  })()`);
+  const top = w => w.indexOf(Math.max(...w));
+  assert(top(r.millL) !== 2 && top(r.millR) === 2, 'the left inspects or legalizes unions, the right fines the owner quietly: ' + JSON.stringify([r.millL, r.millR]));
+  assert(r.nobleL[0] > r.nobleL[2] && r.nobleR[2] > r.nobleR[0], 'a left constitutional crown abolishes the exemption, an absolute conservative one upholds it: ' + JSON.stringify([r.nobleL, r.nobleR]));
+  assert(r.sectA[1] > r.sectA[2] && r.sectL[2] > r.sectL[1], 'the authoritarian send the courts, the liberal tolerate: ' + JSON.stringify([r.sectA, r.sectL]));
+  assert(top(r.courtL) === 0 && r.courtA[2] > r.courtA[0], 'a liberal democracy respects the court, an ambitious authoritarian packs it: ' + JSON.stringify([r.courtL, r.courtA]));
+  assert(top(r.railL) === 0 && top(r.railR) === 1, 'the left builds under state engineers, the right lets the syndicate run: ' + JSON.stringify([r.railL, r.railR]));
+});
+
 test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
   const r = run(`(() => {
     const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);
