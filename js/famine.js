@@ -28,6 +28,8 @@ const FAMINE = {
   FLEE: 0.12,       // yearly share of a famine province's people who flee
   RELIEF: 0.3,      // share of a basic food basket that relief puts on the poor's table
   AFTER: 24,        // months relief runs on after a famine ends, while the poor still go hungry
+  MEMORY: 0.994,    // monthly fading of a famine's memory (half gone in about ten years)
+  BIRTHS: 0.6,      // births in a famine province, as a share of normal
   POOR: ['peasants', 'laborers'],
 };
 
@@ -125,8 +127,14 @@ function tickFamine(game) {
     if (!N || !c.alive || c.pop <= 0) continue;
     famineYear(c).months++;
     const none = famineRelief(game, c) === 'none';
+    // Remembered: the countryside's grievance grows with the dead (more if the state did nothing), fading over a decade.
+    const share = N.dead / c.pop;
+    c.famineMemory = Math.min(1, (c.famineMemory || 0) + share * 100 * (none ? 1.5 : 1));
+    const AG = typeof ensureMovements === 'function' ? ensureMovements(c).agrarian : null;
+    if (AG) AG.angry = Math.min(40, (AG.angry || 0) + share * 3000 * (none ? 1.5 : 1));
     adjust(c, { legitimacy: -Math.min(4, N.dead / c.pop * 3000 * (none ? 1.5 : 1)), stability: -Math.min(2, N.dead / c.pop * 1500) });
   }
+  for (const c of game.countries) if (c.famineMemory) { c.famineMemory *= decay(FAMINE.MEMORY); if (c.famineMemory < 0.005) delete c.famineMemory; }
   if (game.month % 12 === 0) for (const c of game.countries) {
     const Y = c._fam;
     c.famYear = Y ? { dead: Y.dead, relief: Y.relief, req: Y.req, months: Y.months } : null;
