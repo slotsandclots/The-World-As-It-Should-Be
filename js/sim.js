@@ -1281,6 +1281,8 @@ function aiPolicy(game, c) {
   aiDebt(game, c);
   const rng = game.rng;
   if (!rng.chance(0.35)) return;
+  // The budget in force, before the rule below moves anything (budgetbill.js): beyond its band, a bill.
+  const law = typeof aiBudgetLaw === 'function' ? aiBudgetLaw(game, c) : null;
   const p = c.policy, d = defaultPolicy(c.gov), g = GOVS[c.gov];
   const before = Object.assign({}, p);
   const debt = -c.treasury / (c.gdpNom || c.gdp);
@@ -1318,6 +1320,7 @@ function aiPolicy(game, c) {
   // Not while debt is high: past 30% of GDP the budget is being put right (as in the stance above).
   if (!(over > 0) && debt <= 0.3 && !isAtWar(game, c.id)) aiHeedBackers(game, c, before);
   aiHoldPromises(game, c, over);
+  if (typeof aiBudgetBill === 'function') aiBudgetBill(game, c, law, over > 0);
   if (c.unrest > 60 && repressionOf(c) >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
   // A shaky government hears the price of its least loyal backer and pays it, as the player can
   // (winners.js, interestPrices; laws.js, payInterestPrice): its bill, or the policy it asks for.
