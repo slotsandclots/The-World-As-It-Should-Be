@@ -302,7 +302,7 @@ function tipHtml(key) {
 // A category with several pages shows them in a short row beneath (#subtabs); every page keeps its id.
 const TAB_GROUPS = [
   ['nation', 'Nation', 'overview', ['overview', 'leader']],
-  ['politics', 'Politics', 'politics', ['politics']],
+  ['politics', 'Politics', 'politics', ['politics', 'legislature']],
   ['economy', 'Economy', 'economy', ['economy', 'market', 'trade', 'pops', 'ledger']],
   ['research', 'Research', 'research', ['research']],
   ['military', 'Military', 'military', ['military']],
@@ -310,7 +310,7 @@ const TAB_GROUPS = [
   ['world', 'World', 'world', ['world', 'news']],
 ];
 function tabGroupOf(tab) { return TAB_GROUPS.find(gr => gr[3].includes(tab)) || TAB_GROUPS[0]; }
-const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['politics', 'Politics'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
+const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['politics', 'Politics'], ['legislature', 'Legislature'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
 
 const UI = {
   tab: 'overview', selected: null, mapMode: 'political', choosing: false, dragging: false,
@@ -1061,7 +1061,7 @@ const UI = {
     else {
       const c = this.player();
       if (!c) { body.innerHTML = '<p class="muted">No nation selected.</p>'; return; }
-      const views = { overview: this.viewOverview, leader: this.viewLeader, politics: this.viewPolitics, economy: this.viewEconomy, market: this.viewMarket, trade: this.viewTrade, pops: this.viewPops, research: this.viewResearch, military: this.viewMilitary, diplomacy: this.viewDiplomacy, blocs: this.viewBlocs, world: this.viewWorld, ledger: this.viewLedger, news: this.viewNews };
+      const views = { overview: this.viewOverview, leader: this.viewLeader, politics: this.viewPolitics, legislature: this.viewLegislature, economy: this.viewEconomy, market: this.viewMarket, trade: this.viewTrade, pops: this.viewPops, research: this.viewResearch, military: this.viewMilitary, diplomacy: this.viewDiplomacy, blocs: this.viewBlocs, world: this.viewWorld, ledger: this.viewLedger, news: this.viewNews };
       body.innerHTML = views[this.tab].call(this, c, g);
     }
     body.scrollTop = st;

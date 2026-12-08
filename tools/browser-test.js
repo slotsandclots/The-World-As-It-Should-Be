@@ -129,6 +129,13 @@ const { chromium } = require('playwright');
     return { text: (text.match(/What actually happened[^]*?doing/) || [''])[0] };
   });
   if (since.err || !/What actually happened/.test(since.text) || !/tax rate/.test(since.text)) errors.push('A month after the tax slider moved, the Policy card did not say what actually happened: ' + (since.err || since.text.slice(0, 200)));
+  // The Legislature page: the chamber named for the regime, who decides, and every bill before the house.
+  const leg = await page.evaluate(() => {
+    UI.tab = 'legislature'; UI.renderTab();
+    const c = App.game.countries[App.game.player], text = (document.querySelector('#tab-body') || {}).textContent || '';
+    return { text, name: UI.chamberName(c), group: tabGroupOf('legislature')[0] };
+  });
+  if (leg.group !== 'politics' || !leg.text.includes(leg.name) || !/Bills before/.test(leg.text) || !/Budget bill/.test(leg.text)) errors.push('The Legislature page did not show its chamber and the bills before it: ' + leg.text.slice(0, 200));
   // The budget bill: a big move of a slider is drafted, shown with who backs it, and put to the vote.
   const bill = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player], p0 = Object.assign({}, c.policy), em = c.emergency;
