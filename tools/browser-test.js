@@ -136,6 +136,21 @@ const { chromium } = require('playwright');
     return { text, name: UI.chamberName(c), group: tabGroupOf('legislature')[0] };
   });
   if (leg.group !== 'politics' || !leg.text.includes(leg.name) || !/Bills before/.test(leg.text) || !/Budget bill/.test(leg.text)) errors.push('The Legislature page did not show its chamber and the bills before it: ' + leg.text.slice(0, 200));
+  // ... and a reform can be proposed from it: pick a law, propose an alternative, and it is before the house.
+  const legReform = await page.evaluate(() => {
+    const c = App.game.countries[App.game.player], had = c.reform;
+    if (had) return { skip: true };
+    UI.tab = 'legislature'; UI.renderTab();
+    const tile = document.querySelector('#tab-body [data-act="lawpick"][data-cat]'); if (!tile) return { err: 'no law tile' };
+    tile.click(); UI.tab = 'legislature'; UI.renderTab();
+    const btn = document.querySelector('#tab-body [data-act="propose"]:not([disabled])'); if (!btn) return { err: 'no propose button' };
+    btn.click();
+    const ok = !!c.reform; UI.tab = 'legislature'; UI.renderTab();
+    const shown = /Bill under debate/.test((document.querySelector('#tab-body') || {}).textContent || '');
+    lawAction(App.game, 'abandon'); UI.lawPick = null; UI.renderTab();
+    return { ok, shown };
+  });
+  if (!legReform.skip && (legReform.err || !legReform.ok || !legReform.shown)) errors.push('A reform could not be proposed from the Legislature: ' + JSON.stringify(legReform));
   // The budget bill: a big move of a slider is drafted, shown with who backs it, and put to the vote.
   const bill = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player], p0 = Object.assign({}, c.policy), em = c.emergency;

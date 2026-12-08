@@ -346,13 +346,14 @@ Object.assign(UI, {
       const base = Object.entries(gv.base).sort((a, b) => b[1] - a[1]);
       h += base.map(([f, w]) => `<div class="kv small"><span>${FACTIONS[f].icon} ${esc(FACTIONS[f].name)}</span><span>weight ${pct0(w / base.reduce((s, x) => s + x[1], 0))} · loyalty <b class="${c.factions[f] >= 50 ? 'good' : c.factions[f] < 30 ? 'bad' : ''}">${Math.round(c.factions[f])}</b></span></div>`).join('');
     }
-    h += this.mandateHtml(c, g) + '</div>';
+    h += '</div>';
     const n = (c.reform ? 1 : 0) + ((c.budgetBill || c.budgetDraft) ? 1 : 0);
     h += `<div class="card"><h3>Bills before ${esc(name.replace(/^The /, 'the '))}</h3>`;
-    if (!n) h += `<p class="small muted" style="margin:0">No bill is before the house. Reforms are proposed from the Constitution card on the Politics page; a budget is drafted with the sliders on the Economy page.</p>`;
-    if (c.reform) h += this.reformBillHtml(c, g);
+    if (!n) h += `<p class="small muted" style="margin:0">No bill is before the house. Propose a reform from the Constitution below; draft a budget with the sliders on the Economy page.</p>`;
     h += `<div id="budget-bill">${this.budgetBillHtml(c, g)}</div>`;
-    h += `<div style="display:flex;gap:6px;margin-top:8px"><button class="small" data-act="tab" data-tab="politics">Propose a reform (Politics)</button><button class="small" data-act="tab" data-tab="economy">Draft taxes and spending (Economy)</button></div></div>`;
+    h += `<div style="display:flex;gap:6px;margin-top:8px"><button class="small" data-act="tab" data-tab="economy">Draft taxes and spending (Economy)</button></div></div>`;
+    // Law reforms are proposed here too: the Constitution, with the reform before the house, the mandate and each law's alternatives.
+    h += this.lawsHtml(c, g);
     return h;
   },
 
