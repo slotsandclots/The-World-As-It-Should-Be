@@ -2364,6 +2364,44 @@ test('AI governments answer the mill fire, the nobles\' exemption, the heretical
   assert(top(r.pressL) === 0 && r.pressA[0] < r.pressL[0], 'a liberal democracy stays above the fray; an authoritarian government less so: ' + JSON.stringify([r.pressL, r.pressA]));
 });
 
+test('budget bills: small moves act at once, bigger ones go to parliament or the power base, and can fail or be forced', () => {
+  const r = run(`(() => {
+    const g = createGame('budget-bill', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0]; c.emergency = false;
+    const w0 = c.policy.welfare, e0 = c.policy.education;
+    setPolicy(g, 'welfare', w0 + 0.2); const small = Math.abs(c.policy.welfare - (w0 + 0.2)) < 1e-9 && !c.budgetDraft;
+    setPolicy(g, 'welfare', w0 + 2); const held = Math.abs(c.policy.welfare - (w0 + BUDGET_BILL.BAND.spend)) < 1e-9, drafted = c.budgetDraft && Math.abs(c.budgetDraft.welfare - (w0 + 2)) < 1e-9;
+    const S = budgetSupport(g, c, budgetDraftPolicy(c));
+    const put = proposeBudget(g, c).ok && !!c.budgetBill;
+    // While the bill is before the house the draft is frozen.
+    setPolicy(g, 'welfare', w0 + 4); const frozen = c.budgetBill.to.welfare === w0 + 2 && c.policy.welfare <= w0 + BUDGET_BILL.BAND.spend + 1e-9;
+    const saved = deserializeGame(serializeGame(g)).countries[0];
+    const kept = !!(saved.budgetBill && saved.budgetBill.to.welfare === w0 + 2);
+    const fails0 = (c.billFails || []).length;
+    let months = 0; while (c.budgetBill && months < 24) { tick(g); g.pending.length = 0; months++; }
+    const passed = Math.abs(c.policy.welfare - (w0 + 2)) < 1e-6, failed = (c.billFails || []).length > fails0 && c.policy.welfare < w0 + 1;
+    // Forcing: the next draft goes through at once, at a price in legitimacy.
+    setPolicy(g, 'education', c.policy.education + 1.5); const e1 = c.budgetDraft && c.budgetDraft.education;
+    proposeBudget(g, c); const L0 = c.legitimacy, K = budgetForceCosts(g, c); const forced = forceBudget(g, c).ok;
+    const forcedOk = Math.abs(c.policy.education - e1) < 1e-6 && !c.budgetBill && !c.budgetDraft && c.legitimacy < L0;
+    // In a state of emergency the sliders act at once.
+    c.emergency = true; const t0 = c.policy.tax; setPolicy(g, 'tax', t0 + 0.05); const emerg = Math.abs(c.policy.tax - (t0 + 0.05)) < 1e-9 && !(c.budgetDraft && c.budgetDraft.tax); c.emergency = false;
+    const left = { econ: -0.7, auth: 0 }, right = { econ: 0.6, auth: 0.2 }, from = Object.assign({}, c.policy), to = Object.assign({}, from, { welfare: from.welfare + 1 });
+    const views = [partyBudgetView(left, from, to), partyBudgetView(right, from, to)];
+    const aiNone = g.countries.slice(1).every(x => !x.budgetBill && !x.budgetDraft);
+    return { small, held, drafted, S: S.support, voters: S.voters.length, put, frozen, kept, months, passed, failed, forced, forcedOk, legit: K.legit, emerg, views, aiNone };
+  })()`);
+  assert(r.small, 'a small move acts at once: ' + JSON.stringify(r));
+  assert(r.held && r.drafted, 'a bigger move is drafted, and the policy goes only to the edge of the band: ' + JSON.stringify(r));
+  assert(r.put && r.frozen && r.kept && r.voters > 0, 'the draft is put to the vote, frozen while debated, and saved: ' + JSON.stringify(r));
+  assert(r.passed !== r.failed, 'the bill either passes (the drafted budget takes effect) or fails (the mandate suffers): ' + JSON.stringify(r));
+  assert(r.forced && r.forcedOk && r.legit > 0, 'a forced budget takes effect at once at a price in legitimacy: ' + JSON.stringify(r));
+  assert(r.emerg, 'in a state of emergency the sliders act at once: ' + JSON.stringify(r));
+  assert(r.views[0] > 0 && r.views[1] < 0, 'the left backs more welfare, the right does not: ' + JSON.stringify(r.views));
+  assert(r.aiNone, 'AI nations keep no budget bills in this first pass');
+});
+
 test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
   const r = run(`(() => {
     const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);

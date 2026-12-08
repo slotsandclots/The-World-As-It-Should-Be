@@ -287,6 +287,8 @@ function enactLaw(game, c, cat, opt) {
 function tickLaws(game, c) {
   ensureLaws(c);
   tickIGLeaders(game, c);
+  // A budget bill before the house (budgetbill.js; only the player's, in this first pass).
+  if (c.budgetBill && typeof tickBudgetBill === 'function') tickBudgetBill(game, c);
   const R = c.reform;
   if (R) {
     R.months++;

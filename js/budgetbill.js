@@ -1,0 +1,216 @@
+// Budget bills (Political economy, step 4: getting policy through politics; the owner's decision,
+// December 2026: taxes and spending are put to legislation). The tax, spending and tariff sliders no
+// longer change policy at once beyond a small band: the ministries may shift each line a little in a
+// budget year (BUDGET_BILL.BAND), and anything more is drafted into a budget bill. In a free state the
+// bill goes to parliament, where each party votes by how the budget moves against its own views
+// (more social spending and taxes please the left, more for the army and police the authoritarian,
+// tariffs the protectionist right) and the governing parties back their own government unless the
+// budget goes too far against them. Elsewhere it goes to the power base (the army, the court, the
+// party, the clergy), each group weighing how the budget moves its loyalty target (interestTargets,
+// the same numbers the "who gains, who loses" card shows) and how loyal it is. A bill with a majority
+// passes in a few months; a stalled one fails, leaves the budget in force and costs the mandate; any
+// bill can be forced through at the price of forcing a law (laws.js, FORCE). In a state of emergency,
+// and for the army in a war, the sliders still act at once.
+// First pass: the player's budget only. AI governments still set their budgets by their own rule
+// (aiPolicy) and will put them to the same vote in the next step.
+const BUDGET_BILL = {
+  BAND: { tax: 0.01, tariff: 0.02, spend: 0.3 }, // what each line may move in a budget year without a vote
+  YEAR: 12,             // months before the band resets around the budget then in force
+  PASS: [25, 60],       // progress a month with a majority: base + per unit of support over half
+  STALL: 3,             // progress a month without one
+  FAIL_AFTER: 2,        // months before a stalled bill can be voted down
+  FAIL_CHANCE: 0.25,    // per month, once stalled
+  LEGIT_FAIL: 2,        // legitimacy lost when the budget is voted down
+  GOV_LOYALTY: 0.3,     // a governing party backs its government's budget unless it goes this far against its views
+};
+
+function budgetBand(k) { return k === 'tax' ? BUDGET_BILL.BAND.tax : k === 'tariff' ? BUDGET_BILL.BAND.tariff : BUDGET_BILL.BAND.spend; }
+
+// Does a change to this line need a vote? Not in a state of emergency, nor for the army in a war.
+function budgetNeedsVote(game, c, k) {
+  if (!POLICY_LIMITS[k] || c.emergency) return false;
+  if (k === 'military' && typeof isAtWar === 'function' && isAtWar(game, c.id)) return false;
+  return true;
+}
+
+// The budget in force, around which the band is measured (read-only): the last one passed or the policy
+// as the budget year began; a line that something else moved since (an event, a crisis) counts where it is.
+function budgetLawOf(game, c) {
+  const L = c.budgetLaw, fresh = L && L.p && game.month - L.month < BUDGET_BILL.YEAR;
+  const p = {};
+  for (const k in POLICY_LIMITS) {
+    const now = c.policy[k] || 0, was = fresh && L.p[k] != null ? L.p[k] : now;
+    // The band is measured from the budget in force, unless the line was moved past it by something other than the sliders.
+    p[k] = Math.abs(now - was) > budgetBand(k) + 1e-9 ? now : was;
+  }
+  return { p, month: fresh ? L.month : game.month };
+}
+
+function noteBudgetLaw(game, c) { c.budgetLaw = budgetLawOf(game, c); return c.budgetLaw; }
+
+// The player's slider: within the band it acts at once; beyond it the wish is drafted for a bill, and
+// the policy moves only to the edge of the band. While a bill is before the house, the draft is frozen.
+function budgetSlider(game, c, k, v) {
+  if (!budgetNeedsVote(game, c, k)) { if (c.budgetDraft) delete c.budgetDraft[k]; return v; }
+  const law = noteBudgetLaw(game, c).p, lo = law[k] - budgetBand(k), hi = law[k] + budgetBand(k);
+  const inBand = clamp(v, lo, hi);
+  if (c.budgetBill) return inBand;
+  if (Math.abs(inBand - v) < 1e-9) { if (c.budgetDraft) { delete c.budgetDraft[k]; if (!Object.keys(c.budgetDraft).length) c.budgetDraft = null; } return v; }
+  c.budgetDraft = c.budgetDraft || {};
+  c.budgetDraft[k] = v;
+  return inBand;
+}
+
+// The budget as the draft would make it (read-only).
+function budgetDraftPolicy(c, draft) { return Object.assign({}, c.policy, draft || c.budgetDraft || {}); }
+
+// How a party sees a change of budget, in points of GDP weighed by its views (positive: it likes it).
+function partyBudgetView(party, from, to) {
+  const d = k => (to[k] || 0) - (from[k] || 0), e = party.econ, a = party.auth;
+  let v = 0;
+  for (const k of ['welfare', 'health', 'education']) v += d(k) * -e;
+  v += d('infrastructure') * (0.2 - e * 0.3);
+  v += d('investment') * -e * 0.8;
+  v += (d('military') + d('police')) * a * 0.8;
+  v += d('tax') * 100 * -e * 0.6;
+  // Tariffs: the authoritarian right protects, the liberal free-traders open the borders.
+  v += d('tariff') * 100 * (a * 0.3 - Math.max(0, e) * Math.max(0, -a) * 0.8);
+  return v;
+}
+
+// Who votes for the budget: the parties by their seats, or the power base by its weight. Returns
+// { support (0..1), voters: [{ name, weight, yes, view }] , free }.
+function budgetSupport(game, c, to) {
+  const g = GOVS[c.gov], from = c.policy, voters = [];
+  if (g.elections === 'free' && c.lastElection && !c.lastElection.sham) {
+    const gov = new Set([c.rulingParty, ...((c.coalition && c.coalition.partners) || []).map(p => p.id)]);
+    let yes = 0, tot = 0;
+    for (const r of c.lastElection.results) {
+      const party = (c.parties || []).find(p => p.id === r.id);
+      if (!party || !r.seats) continue;
+      const view = partyBudgetView(party, from, to), inGov = gov.has(r.id);
+      const ay = view + (inGov ? BUDGET_BILL.GOV_LOYALTY : 0) > 0;
+      tot += r.seats;
+      if (ay) yes += r.seats;
+      voters.push({ name: party.name, weight: r.seats, yes: ay, view, gov: inGov, color: party.color });
+    }
+    if (tot) return { support: yes / tot, voters, free: true };
+  }
+  // The power base: each group by how the budget moves its loyalty target, and how loyal it is.
+  const A = interestTargets(game, c, from).target, B = interestTargets(game, c, to).target;
+  let yes = 0, tot = 0;
+  for (const f in g.base) {
+    const w = g.base[f], shift = (B[f] || 0) - (A[f] || 0);
+    const share = clamp(0.5 + shift / 8 + ((c.factions[f] == null ? 50 : c.factions[f]) - 50) / 200, 0, 1);
+    tot += w; yes += w * share;
+    voters.push({ name: FACTIONS[f].name, key: f, weight: w, yes: share >= 0.5, view: shift, share });
+  }
+  return { support: tot ? yes / tot : 0.5, voters, free: false };
+}
+
+// Put the draft to the vote.
+function proposeBudget(game, c) {
+  if (c.budgetBill) return { ok: false, msg: 'A budget bill is already before the house.' };
+  const D = c.budgetDraft;
+  if (!D || !Object.keys(D).length) return { ok: false, msg: 'Nothing beyond what the ministries may change by themselves: move a slider further first.' };
+  const to = {}, from = {};
+  for (const k in D) { to[k] = D[k]; from[k] = c.policy[k]; }
+  const S = budgetSupport(game, c, budgetDraftPolicy(c));
+  c.budgetBill = { to, from, months: 0, progress: 0, support: S.support, month: game.month };
+  logNews(game, `${c.name}: the government puts a budget bill before ${S.free ? 'parliament' : 'its backers'}.`, 'gov', [c.id]);
+  return { ok: true, msg: `The budget bill goes to ${S.free ? 'parliament' : 'the power base'}. ${pct0(S.support)} support it today.` };
+}
+
+function enactBudget(game, c) {
+  const B = c.budgetBill;
+  if (!B) return;
+  if (typeof notePolicyChoice === 'function') notePolicyChoice(game, c);
+  for (const k in B.to) c.policy[k] = B.to[k];
+  clampPolicy(c.policy);
+  if (c.policyChoice) c.policyChoice.to = Object.assign({}, c.policy);
+  c.budgetBill = null;
+  c.budgetDraft = null;
+  c.budgetLaw = { p: Object.assign({}, budgetLawOf(game, c).p, B.to), month: game.month };
+  for (const k in B.to) c.budgetLaw.p[k] = c.policy[k];
+}
+
+function budgetFails(game, c, why) {
+  const B = c.budgetBill;
+  c.budgetBill = null;
+  c.billFails = (c.billFails || []).filter(m => game.month - m < MANDATE.FAIL_MONTHS).concat([game.month]);
+  adjust(c, { legitimacy: -BUDGET_BILL.LEGIT_FAIL });
+  if (isPlayer(game, c)) notify(game, 'The Budget Fails', `${why} Only ${pct0(B.support || 0)} supported it. The budget in force stays, and the government's mandate suffers. The draft is kept: amend it and try again, or force it through.`);
+}
+
+// Monthly, from tickLaws: the debate.
+function tickBudgetBill(game, c) {
+  const B = c.budgetBill;
+  if (!B) return;
+  B.months++;
+  const S = budgetSupport(game, c, budgetDraftPolicy(c, B.to));
+  B.support = S.support;
+  B.progress += S.support >= 0.5 ? BUDGET_BILL.PASS[0] + (S.support - 0.5) * BUDGET_BILL.PASS[1] : BUDGET_BILL.STALL;
+  if (B.progress >= 100) {
+    enactBudget(game, c);
+    logNews(game, `${c.name} passes its budget.`, 'gov', [c.id]);
+    if (isPlayer(game, c)) toastPlayer(game, 'The budget is passed: the new taxes and spending take effect.', 'good');
+  } else if (S.support < 0.5 && B.months > BUDGET_BILL.FAIL_AFTER && game.rng.chance(perStepChance(BUDGET_BILL.FAIL_CHANCE))) {
+    budgetFails(game, c, S.free ? 'Parliament has voted the budget down.' : 'The regime\'s backers refuse the budget.');
+  }
+}
+
+// What forcing the budget through would cost: as for a law (laws.js, FORCE), with the opponents the
+// groups whose loyalty target the budget lowers.
+function budgetForceCosts(game, c) {
+  const B = c.budgetBill;
+  if (!B) return null;
+  const to = budgetDraftPolicy(c, B.to);
+  const sup = budgetSupport(game, c, to).support, short = Math.max(0, 0.5 - sup);
+  const decree = GOVS[c.gov].elections !== 'free' || !!c.emergency;
+  const L = decree ? FORCE.LEGIT_DECREE : FORCE.LEGIT_FREE;
+  const mandate = mandateOf(game, c), mf = 1 - MANDATE.FORCE * mandate;
+  const A = interestTargets(game, c, c.policy).target, T = interestTargets(game, c, to).target, groups = [];
+  for (const f of FACTION_KEYS) {
+    const shift = (T[f] || 0) - (A[f] || 0);
+    if (shift >= 0) continue;
+    const drop = Math.min(FORCE.BACKLASH_MAX, -shift * (FORCE.BACKLASH[0] + FORCE.BACKLASH[1] * short) * mf);
+    if (drop < 0.5) continue;
+    const ld = c.igLeaders && c.igLeaders[f];
+    groups.push({ key: f, name: FACTIONS[f].name, drop, leader: ld ? ld.name : null });
+  }
+  groups.sort((a, b) => b.drop - a.drop);
+  return { support: sup, short, decree, legit: (L[0] + L[1] * short) * mf, stab: (FORCE.STAB[0] + FORCE.STAB[1] * short) * mf, groups };
+}
+
+function forceBudget(game, c) {
+  const K = budgetForceCosts(game, c);
+  if (!K) return { ok: false, msg: 'No budget bill is before the house.' };
+  adjust(c, { legitimacy: -K.legit, stability: -K.stab });
+  for (const x of K.groups) {
+    c.factions[x.key] = clamp(c.factions[x.key] - x.drop, 0, 100);
+    const ld = c.igLeaders && c.igLeaders[x.key];
+    if (ld && c.leader && typeof rememberDeed === 'function') rememberDeed(game, ld, 'forced', c.leader, -2 * x.drop);
+  }
+  enactBudget(game, c);
+  logNews(game, `${c.name} ${K.decree ? 'decrees its budget' : 'forces its budget through'}${K.groups.length ? ` over the objections of ${K.groups.slice(0, 3).map(x => 'the ' + x.name.toLowerCase()).join(', ')}` : ''}.`, 'gov', [c.id]);
+  return { ok: true, msg: `The budget is ${K.decree ? 'decreed' : 'forced through'}.` };
+}
+
+// The player's buttons: put the draft to the vote, force it, withdraw it, or discard the draft.
+function budgetAction(game, action) {
+  const c = game.countries[game.player];
+  if (!c) return { ok: false, msg: 'No nation.' };
+  if (action === 'propose') return proposeBudget(game, c);
+  if (action === 'force') return forceBudget(game, c);
+  if (action === 'withdraw') {
+    if (!c.budgetBill) return { ok: false, msg: 'No budget bill is before the house.' };
+    c.budgetBill = null;
+    return { ok: true, msg: 'The budget bill is withdrawn. The draft is kept.' };
+  }
+  if (action === 'discard') {
+    if (c.budgetBill) return { ok: false, msg: 'Withdraw the bill first.' };
+    c.budgetDraft = null;
+    return { ok: true, msg: 'The draft budget is discarded.' };
+  }
+  return { ok: false, msg: 'No such action.' };
+}
