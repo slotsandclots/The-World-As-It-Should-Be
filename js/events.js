@@ -106,17 +106,23 @@ const EVENTS = [
   {
     id: 'strike', kind: 'expression', title: 'General Strike', weight: 1.2,
     // Pay falling behind prices is what sends workers out; an angry labour movement can strike without it.
-    cond: (game, c) => (c.econ.realWage || 1) < 0.98 || c.factions.workers < 35,
+    // Free unions also strike when workers are scarce and the contracts lag what they could win (unionClaim, economy.js).
+    cond: (game, c) => (c.econ.realWage || 1) < 0.98 || c.factions.workers < 35 || unionClaim(c) > 0.008,
     text: (game, c) => {
-      const rw = c.econ.realWage || 1;
-      const why = rw < 0.98 ? `Wages have fallen ${Math.round((1 - rw) * 100)}% behind prices, and` : 'Their unions are at war with the government, and';
+      const rw = c.econ.realWage || 1, claim = unionClaim(c);
+      const why = rw < 0.98 ? `Wages have fallen ${Math.round((1 - rw) * 100)}% behind prices, and`
+        : claim > 0.008 ? `Workers are scarce (${((c.econ.unemployment || 0) * 100).toFixed(1)}% out of work) and the unions want a bigger share of what the factories make (about ${(claim * 100).toFixed(1)}% more for wages than the contracts pay), and`
+        : 'Their unions are at war with the government, and';
       return `Dockworkers and factory hands in ${capitalName(game, c)} have walked off the job. ${why} they demand higher pay. The unions threaten to shut the country down.`;
     },
     options: [
       // Employers pay: nominal wages rise 4%, which raises wage incomes and cuts profits (until inflation erodes it).
       // AI governments choose by their politics: the left and union laws give the raise, the authoritarian right breaks the strike.
-      { label: 'Press employers to raise wages 4%', fx: { workers: 6, business: -4 }, ai: (game, c) => 1 - c.ideo.econ * 0.8 + (c.laws.labor === 'unions' ? 0.5 : 0) + (GOVS[c.gov].elections === 'free' ? 0.2 : 0),
-        run: (game, c) => { c.econ.wIdx = (c.econ.wIdx || 1) * 1.04; c.econ.realWage = clamp(c.econ.wIdx / (c.econ.pl || 1), 0.5, 1.5); return 'Pay rises 4%. Profits take the cost; prices may follow.'; } },
+      { label: 'Press employers to meet the pay demand', fx: { workers: 6, business: -4 }, ai: (game, c) => 1 - c.ideo.econ * 0.8 + (c.laws.labor === 'unions' ? 0.5 : 0) + (GOVS[c.gov].elections === 'free' ? 0.2 : 0),
+        // Pay behind prices: a 4% raise. Unions claiming a bigger share while workers are scarce: the new contracts meet the claim instead.
+        run: (game, c) => {
+          if ((c.econ.realWage || 1) >= 0.98 && unionClaim(c) > 0.008) { const won = settleUnionClaim(c, 1); return `The new contracts give wages ${(won * 100).toFixed(1)}% more of what businesses make. Profits take the cost.`; }
+          c.econ.wIdx = (c.econ.wIdx || 1) * 1.04; c.econ.realWage = clamp(c.econ.wIdx / (c.econ.pl || 1), 0.5, 1.5); return 'Pay rises 4%. Profits take the cost; prices may follow.'; } },
       // No raise; the labour movement radicalizes (movements.js), which drags the workers' loyalty down over time.
       { label: 'Break the strike', fx: { workers: -8, unrest: -6, freedom: -3, business: 3 }, ai: (game, c) => 0.5 + Math.max(0, c.ideo.auth) * 1.2 + Math.max(0, c.ideo.econ) * 0.6 + (c.laws.labor === 'none' ? 0.6 : 0),
         run: (game, c) => { const L = c.movements && c.movements.labor; if (L) L.radicalism = clamp(L.radicalism + 10, 0, 100); return 'The strikers go back to work. The labour movement grows more radical.'; } },
@@ -124,6 +130,7 @@ const EVENTS = [
       { label: 'Wait it out', fx: { workers: -3 }, ai: () => 0.7,
         run: (game, c) => {
           for (const p of provincesOf(game, c.id)) if (p.wealth && p.inc && p.wealth.workers != null) p.wealth.workers = Math.max(0, p.wealth.workers - 0.5 * (p.inc.workers || 0));
+          if ((c.econ.realWage || 1) >= 0.98 && unionClaim(c) > 0.008) { settleUnionClaim(c, 0.5); return 'After two weeks without pay the strikers settle for half their claim on the contracts.'; }
           c.econ.wIdx = (c.econ.wIdx || 1) * 1.02; c.econ.realWage = clamp(c.econ.wIdx / (c.econ.pl || 1), 0.5, 1.5);
           return 'After two weeks without pay the strikers settle for a 2% raise.';
         } },

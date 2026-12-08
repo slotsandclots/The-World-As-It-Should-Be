@@ -289,6 +289,18 @@ function bargainParts(c, lawOpt) {
   for (const q of parts) t += q.v;
   return { target: clamp(t, BARGAIN.RANGE[0], BARGAIN.RANGE[1]), parts, law };
 }
+// What free unions could win and the contracts do not yet pay (target above the bargained
+// share): when it is large, they strike (the General Strike, events.js).
+function unionClaim(c) {
+  if (!c.econ || !c.laws || c.laws.labor !== 'unions') return 0;
+  return Math.max(0, bargainParts(c).target - (c.econ.bargain || 1));
+}
+// A strike settled: the contracts move part of the way to the claim at once. Returns the gain.
+function settleUnionClaim(c, frac) {
+  const d = unionClaim(c) * frac;
+  if (d > 0) c.econ.bargain = (c.econ.bargain || 1) + d;
+  return d;
+}
 // Monthly, with production: the bargained share moves toward its target over about a year.
 function updateBargain(c) {
   const E = c.econ, t = bargainParts(c).target;

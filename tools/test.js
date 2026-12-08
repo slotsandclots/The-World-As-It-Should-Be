@@ -578,6 +578,23 @@ test('4c: wage bargaining follows the labor law, the labor market and the labor 
   assert(r.bad.length === 0 && r.U.bad.length === 0 && r.N.bad.length === 0, r.bad.concat(r.U.bad, r.N.bad).join('; '));
 });
 
+test('free unions strike when workers are scarce and the contracts lag their claim, and a settlement moves the contracts', () => {
+  const r = run(`(() => { const g = createGame('strike1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const ev = EVENTS.find(e => e.id === 'strike'), E = c.econ;
+    c.laws.labor = 'unions'; E.realWage = 1.02; c.factions.workers = 60; E.unemployment = 0.002; E.bargain = 1;
+    const claim = unionClaim(c), fires = ev.cond(g, c), text = ev.text(g, c);
+    const raise = ev.options.find(o => o.label.startsWith('Press'));
+    const msg = raise.run(g, c), after = E.bargain, claimAfter = unionClaim(c);
+    c.laws.labor = 'none'; E.bargain = 1; const noUnion = unionClaim(c), firesNone = ev.cond(g, c);
+    return { claim, fires, text, msg, after, claimAfter, noUnion, firesNone }; })()`);
+  assert(r.claim > 0.008 && r.fires, 'a large claim under free unions should allow a strike: ' + r.claim);
+  assert(/scarce/.test(r.text), 'the strike should say why: ' + r.text);
+  assert(r.after > 1 && r.claimAfter < 1e-9, 'giving the raise should settle the contracts at the claim');
+  assert(/contracts/.test(r.msg), 'the outcome should say what the contracts gave: ' + r.msg);
+  assert(r.noUnion === 0 && !r.firesNone, 'without free unions there is no claim');
+});
+
 test('4c: sticky wages, unemployment insurance and the AI fiscal stance', () => {
   const r = run(`(() => { const g = createGame('wages1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
