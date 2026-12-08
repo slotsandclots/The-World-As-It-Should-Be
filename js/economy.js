@@ -96,7 +96,7 @@ const BUILDING_KEYS = Object.keys(BUILDINGS);
 const SUPPORT_GOODS = { tools: true, fuel: true };
 // Substitutes (4d; the owner's decision: the concrete way). Buildings that burn fuel can burn coal instead,
 // RATIO tonnes of coal for a unit of fuel: each nation's industry shifts its mix toward the cheaper and the
-// more available of the two (FUEL_SUB.mix, smoothed), so a nation short of oil burns more coal. Households
+// more available of the two (`econ.fuelMix`, smoothed at SPEED), so a nation short of oil burns more coal. Households
 // heat with either (the needs above).
 const FUEL_SUB = { RATIO: 1.3, MIN_F: 0.05, SPEED: 0.3 };
 const FUEL_USERS = BUILDING_KEYS.filter(k => BUILDINGS[k].in.fuel && !BUILDINGS[k].in.coal);
