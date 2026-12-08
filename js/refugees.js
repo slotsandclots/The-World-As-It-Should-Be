@@ -29,7 +29,8 @@ const REFUGEES = {
   SETTLE: 0.1,      // share who settle for good each year and stop being refugees
   CARRY: 0.25,      // share of their savings that reaches the border with them
   BURDEN: 0.04,
-  KIN_FAITH: 0.3,   // under 'only our kin', the share of refugees of our faith (but not our culture) let in     // an AI country hosting refugees above this share of its people tightens its stance
+  KIN_FAITH: 0.3,
+  PERSECUTED: 0.03, // share of a persecuted minority's people who flee abroad in a year (a law of persecution)   // under 'only our kin', the share of refugees of our faith (but not our culture) let in     // an AI country hosting refugees above this share of its people tightens its stance
   CLASSES: ['peasants', 'laborers', 'workers', 'clerks'],
 };
 
@@ -148,6 +149,56 @@ function refugeeMove(game, from, to, t, n) {
   return arrive;
 }
 
+// Persecution drives minorities out (a law of persecution, peoples.js): each month a share of every people not
+// of the nation's culture whose kin state's border is within reach flees there (others have nowhere to go and
+// stay); the kin state's stance decides who crosses. They go home once the law of persecution is gone.
+function persecutionFlight(game, flows) {
+  const provs = game.world.provinces, R = REFUGEES;
+  for (const c of game.countries) {
+    if (!c.alive || !c.laws || c.laws.citizenship !== 'persecution') continue;
+    for (const p of provs) {
+      if (p.owner !== c.id || !p.pops || !p.cult || p.occ != null) continue;
+      // A snapshot of the peoples: the mix is renormalized as each one leaves, and a small one can drop out of it.
+      for (const k of Object.keys(p.cult)) {
+        const cu = +k, share = p.cult[k];
+        if (cu === c.culture || !(share >= 0.02)) continue;
+        const kin = typeof kinState === 'function' ? kinState(game, cu) : null;
+        if (!kin || kin.id === c.id) continue;
+        // They flee to their own people: only to their kin state, if its border is within reach.
+        const to = typeof expelDestination === 'function' ? expelDestination(game, c, p, kin) : null;
+        if (!to || to.owner !== kin.id || atWarWith(game, c.id, to.owner)) continue;
+        const h = game.countries[to.owner], stance = refugeeStance(game, h);
+        const admit = stance === 'admit' || (stance === 'kin' && h.culture === cu) ? 1 : 0;
+        const n = p.pop * share * perYear(R.PERSECUTED);
+        if (n < 20) continue;
+        const Y = refugeeYear(c);
+        Y.fled += n; Y.persecuted = (Y.persecuted || 0) + n;
+        if (!admit) {
+          // Turned back: some die at the border; the rest stay, persecuted.
+          const dead = n * R.WALL, f = dead / Math.max(1, p.pop);
+          for (const t of POP_KEYS) p.pops[t] -= (p.pops[t] || 0) * f;
+          p.pop -= dead; p.cult[k] = Math.max(0, (share * (p.pop + dead) - dead) / Math.max(1, p.pop)); p.cult = normShares(p.cult);
+          Y.turned += n; Y.wall += dead; refugeeYear(h).refused = (refugeeYear(h).refused || 0) + n;
+          c._migDead = (c._migDead || 0) + dead;
+          continue;
+        }
+        const taken = takePeople(p, cu, n), moved = Object.values(taken).reduce((s, x) => s + x, 0);
+        const dead = moved * Math.min(REMOVAL.expel.wall, journeyLoss(game, p, to, 'laborers').loss), arrive = moved - dead;
+        to.pops.laborers += arrive; to.pop += arrive;
+        to.cult[cu] = (to.cult[cu] || 0) + arrive / Math.max(1, to.pop); to.cult = normShares(to.cult);
+        to.refugees = to.refugees || {};
+        const rec = to.refugees[p.id] || (to.refugees[p.id] = [0, c.id, 1]);
+        rec[0] += arrive; rec[2] = 1;
+        Y.abroad += arrive; Y.road += dead; c._migDead = (c._migDead || 0) + dead;
+        const HY = refugeeYear(h); HY.hostedIn += arrive; HY.from[c.id] = (HY.from[c.id] || 0) + arrive;
+        const key = c.id + ':' + h.id + ':p';
+        const fl = flows[key] || (flows[key] = { c, h, n: 0, turned: 0, stance, persecuted: true });
+        fl.n += arrive;
+      }
+    }
+  }
+}
+
 // Refugees go home once the fighting around their home is over, or settle where they are.
 function refugeesReturn(game, contested) {
   const provs = game.world.provinces, R = REFUGEES;
@@ -156,7 +207,8 @@ function refugeesReturn(game, contested) {
     for (const k in p.refugees) {
       const rec = p.refugees[k], home = provs[+k], nat = rec[1];
       rec[0] -= rec[0] * perYear(R.SETTLE);
-      if (!contested[home.id] && home.occ == null && home.owner >= 0 && home.pops && p.owner >= 0) {
+      const hounded = rec[2] && home.owner >= 0 && game.countries[home.owner].laws && game.countries[home.owner].laws.citizenship === 'persecution';
+      if (!hounded && !contested[home.id] && home.occ == null && home.owner >= 0 && home.pops && p.owner >= 0) {
         const n = rec[0] * perYear(home.owner === nat ? R.HOME : R.LOST);
         // They come out of the shelter's ordinary classes, in proportion, and go home to their trades.
         const tot = R.CLASSES.reduce((s, t) => s + (p.pops[t] || 0), 0);
@@ -211,6 +263,7 @@ function tickRefugees(game) {
       f.n += arrived; f.turned += turned;
     }
   }
+  if (typeof takePeople === 'function') persecutionFlight(game, flows);
   // A closed door is remembered by the country whose people were turned away.
   for (const k in flows) {
     const f = flows[k];
@@ -228,7 +281,7 @@ function tickRefugees(game) {
   refugeeNews(game, flows);
   if (game.month % 12 === 0) for (const c of game.countries) {
     const Y = c._ref;
-    c.refYear = Y ? { fled: Y.fled, abroad: Y.abroad, home: Y.home, turned: Y.turned, wall: Y.wall, road: Y.road, back: Y.back, hostedIn: Y.hostedIn, refused: Y.refused || 0, from: Y.from } : null;
+    c.refYear = Y ? { persecuted: Y.persecuted || 0, fled: Y.fled, abroad: Y.abroad, home: Y.home, turned: Y.turned, wall: Y.wall, road: Y.road, back: Y.back, hostedIn: Y.hostedIn, refused: Y.refused || 0, from: Y.from } : null;
     if (Y) {
       const S = game.stats.refugees = game.stats.refugees || { fled: 0, abroad: 0, turned: 0, wall: 0, road: 0, back: 0 };
       for (const k in S) S[k] += Y[k] || 0;
@@ -241,6 +294,12 @@ function tickRefugees(game) {
 function refugeeNews(game, flows) {
   for (const k in flows) {
     const f = flows[k], c = f.c, h = f.h;
+    // The first wave at our border in a year: the player is told, with the border's stance and where to change it.
+    if (h && h.id === game.player && f.n + f.turned > 500 && typeof notify === 'function') {
+      const seen = (h._refFirst = h._refFirst || {})[c.id];
+      if (seen == null || game.month - seen > 12) notify(game, 'Refugees at Our Border', `${fmtPopPlain(f.n + f.turned)} people ${f.persecuted ? 'fleeing persecution' : 'fleeing the fighting'} in ${c.name} have reached our border this month. Our border is ${REFUGEE_STANCES[f.stance].name.toLowerCase()}: ${REFUGEE_STANCES[f.stance].desc} The choice is on the Peoples tab.`);
+      h._refFirst[c.id] = game.month;
+    }
     const mine = c.id === game.player || (h && h.id === game.player);
     const seen = (c._refNews && c._refNews[k]) || -99;
     if (game.month - seen < 6) continue;
@@ -248,7 +307,8 @@ function refugeeNews(game, flows) {
     if (big < (mine ? 2000 : 20000) || big < c.pop * (mine ? 0.0005 : 0.003)) continue;
     (c._refNews = c._refNews || {})[k] = game.month;
     const S = REFUGEE_STANCES[f.stance];
-    if (!h) logNews(game, `War drives ${fmtPopPlain(f.n)} people of ${c.name} from their homes this month; they shelter in safer provinces at home.`, mine ? 'bad' : 'info', [c.id]);
+    if (f.persecuted) logNews(game, `${fmtPopPlain(f.n)} people fled persecution in ${c.name} for ${h.name} this month.`, mine ? 'bad' : 'info', [c.id, h.id]);
+    else if (!h) logNews(game, `War drives ${fmtPopPlain(f.n)} people of ${c.name} from their homes this month; they shelter in safer provinces at home.`, mine ? 'bad' : 'info', [c.id]);
     else if (f.stance === 'close') logNews(game, `${h.name} closes its border to refugees from ${c.name}: ${fmtPopPlain(f.turned)} were turned back this month, and many died at the border.`, mine ? 'bad' : 'info', [c.id, h.id]);
     else logNews(game, `${fmtPopPlain(f.n)} refugees from the war in ${c.name} crossed into ${h.name} this month${f.turned > 1 ? ` (${S.short}: ${fmtPopPlain(f.turned)} turned back)` : ''}.`, mine ? 'bad' : 'info', [c.id, h.id]);
   }

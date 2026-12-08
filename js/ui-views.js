@@ -42,6 +42,7 @@ Object.assign(UI, {
     h += kv('Came home last year', fmtPop(Y.back || 0));
     h += kv('We took in last year', `${fmtPop(Y.hostedIn || 0)}${Y.refused ? ` <span class="muted small">(${fmtPop(Y.refused)} turned away)</span>` : ''}`, '', hosts ? 'From ' + hosts.replace(/<[^>]+>/g, '') : '');
     h += `</div>${hosts ? `<p class="small" style="margin:4px 0">Last year's refugees came from ${hosts}.</p>` : ''}`;
+    if (Y.persecuted || now.persecuted) h += `<p class="small bad" style="margin:4px 0">Our law of persecution drives minorities abroad: ${fmtPop(Y.persecuted || 0)} fled last year${now.persecuted ? `, ${fmtPop(now.persecuted)} so far this year` : ''} (${pct(REFUGEES.PERSECUTED)} of each persecuted people a year). They come back only once the law is gone.</p>`;
     if (at && (Y.fled || now.fled)) h += `<p class="small" style="margin:4px 0">Our people flee land the enemy holds (${pct(REFUGEES.OCCUPIED)} a year) and the provinces beside it (${pct(REFUGEES.FRONT, 1)} a year).</p>`;
     // The border: our choice, with who gains and who loses.
     const btn = (k, label) => `<button class="${(auto ? k === 'auto' : cur === k) ? 'primary' : ''}" data-act="refstance" data-s="${k}" title="${esc(k === 'auto' ? 'Follow our migration law and politics, as other countries do: today that means ' + REFUGEE_STANCES[lawStance].short + '. A heavy refugee burden or strong nationalists close the door a step further.' : REFUGEE_STANCES[k].desc)}">${label}</button>`;
