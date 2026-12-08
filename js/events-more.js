@@ -349,15 +349,19 @@ EVENTS.push(
     cond: (game, c) => provincesOf(game, c.id).some(p => (p.buildings || []).some(b => (b.t === 'steelMill' || b.t === 'toolWorks') && b.level >= 1)),
     text: (game, c) => `The largest steel and machinery magnates have secretly formed a cartel to fix prices and squeeze smaller workshops. Factory managers hail "orderly markets"; workers and builders cry monopoly.`,
     options: [
+      // AI governments: the left breaks up the trust, statists and the right charter a champion, the centre taxes the profits.
       { label: 'Break up the trust and enforce fair pay (+2% wages)', fx: { workers: 5, business: -6 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.econ) * 1.4 + (free(c) ? 0.2 : 0),
         run: (game, c) => { evBumpWage(c, 1.02); evShiftWealth(game, c, ['capitalists'], -0.2); return 'Antitrust courts dissolve the cartel; wages edge up 2%.'; } },
       { label: 'Charter them as a national industrial champion', fx: { money: -0.004, business: 6, workers: -3 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 0.8 + Math.max(0, c.ideo.auth) * 0.8,
         run: (game, c) => {
           const p = provincesOf(game, c.id).find(x => (x.buildings || []).some(b => b.t === 'steelMill')) || evRichProvince(game, c);
           if (p) addBuilding(p, 'steelMill', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
           return p ? `The syndicate expands steel capacity in ${p.name}.` : '';
         } },
       { label: 'Tax excess syndicate profits (+1% tax rate)', fx: { business: -3, approval: 2 },
+        ai: (game, c) => 0.7 + (c.treasury < 0 ? 0.3 : 0) - Math.abs(c.ideo.econ) * 0.3,
         cond: (game, c) => c.policy.tax <= POLICY_LIMITS.tax.max - 0.01,
         run: (game, c) => { evBumpPolicy(c, 'tax', 0.01); return `Taxes rise to ${Math.round(c.policy.tax * 100)}%, turning monopoly rents into public revenue.`; } },
     ],
@@ -367,13 +371,17 @@ EVENTS.push(
     cond: (game, c) => c.growthAvg > 0 && (c.policy.infrastructure || 0) < 7,
     text: (game, c) => `Speculators are flooding the bourse with prospectuses for a grand trunk railway linking the provinces to ${capitalName(game, c)}. Fortunes are being pledged overnight—some on solid surveys, others on thin air.`,
     options: [
+      // AI governments: the left and statists build under state engineers, the right lets the syndicate run, the cautious regulate the loans.
       { label: 'Build the trunk line under state engineers (+1% infrastructure)', fx: { business: 2, workers: 3 },
+        ai: (game, c) => 0.6 + Math.max(0, -c.ideo.econ) * 1.0 + Math.max(0, c.ideo.auth) * 0.4,
         cond: (game, c) => (c.policy.infrastructure || 0) <= POLICY_LIMITS.infrastructure.max - 1,
         run: (game, c) => { evBumpPolicy(c, 'infrastructure', 1); return 'State engineers lay heavy iron and stone viaducts across the provinces.'; } },
       { label: 'Let the private railway syndicate run full steam', fx: { business: 6 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 1.4,
         run: (game, c) => { evShiftWealth(game, c, ['capitalists'], 0.35); return 'Track goes down at breakneck speed, though inspectors warn of cut corners.'; },
         next: (game) => (game.rng.chance(0.5) ? { id: 'viaductCollapse', delay: game.rng.int(4, 9) } : null) },
       { label: 'Mandate strict bank oversight of railway loans', fx: { business: -3, intelligentsia: 2 },
+        ai: (game, c) => 0.4 + (c.laws && c.laws.banking === 'unregulated' ? 0.4 : 0) + Math.max(0, -c.ideo.econ) * 0.3,
         cond: (game, c) => c.laws && c.laws.banking === 'unregulated' && !c.reform,
         run: (game, c) => { const r = proposeLaw(game, c, 'banking', 'regulated'); return r.ok ? 'A banking regulation bill goes forward to curb speculative lending.' : r.msg; } },
     ],
@@ -754,11 +762,15 @@ EVENTS.push(
     cond: (game, c) => GOVS[c.gov].elections === 'free' && !c.emergency,
     text: (game, c) => `In a packed oak courtroom in ${capitalName(game, c)}, the Supreme Court has ruled one of the cabinet's flagship administrative orders unconstitutional. Legal scholars cheer; impatient ministers urge the government to push back.`,
     options: [
+      // AI governments: liberal and free states respect the court; the authoritarian pack it, an ambitious leader most of all.
       { label: 'Respect the bench and revise our approach', fx: { legitimacy: 6, intelligentsia: 5 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.auth) * 1.4 + (free(c) ? 0.5 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 0, -6); return 'The rule of law stands stronger for the restraint.'; } },
       { label: 'Campaign against "unelected judges" in the press', fx: { legitimacy: -4, approval: 3 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.auth) * 0.6,
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.14; return 'Voters rally to the government, though constitutional lawyers bristle.'; } },
       { label: 'Pack the court with loyal appointees', fx: { legitimacy: -12, freedom: -6, intelligentsia: -10 },
+        ai: (game, c) => 0.05 + Math.max(0, c.ideo.auth) * 1.0 * ((c.leader && c.leader.ambition) || 50) / 50,
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.18; evMoveShift(c, 'liberal', 2, 12); return 'Compliant justices reverse the ruling, shaking confidence in the courts.'; } },
     ],
   },
