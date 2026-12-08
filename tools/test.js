@@ -2487,6 +2487,27 @@ test('an AI government whose budget was refused asks for less next time', () => 
   assert(Math.abs(r.refused - 1) < 1e-9, 'after a refusal the draft goes half the way: ' + JSON.stringify(r));
 });
 
+test('budget deals with the power base: a group inclined against is won over with favors for its own', () => {
+  const r = run(`(() => {
+    const g = createGame('base-deal', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && GOVS[x.gov].elections !== 'free');
+    if (!c) return { skip: true };
+    setPlayer(g, c.id); c.emergency = false; c.budgetBill = null; c.budgetDraft = null; c.budgetLaw = null;
+    // A tax rise every group of the power base dislikes a little.
+    for (const f in GOVS[c.gov].base) c.factions[f] = 45;
+    setPolicy(g, 'tax', Math.min(POLICY_LIMITS.tax.max, c.policy.tax + 0.03)); proposeBudget(g, c);
+    const S0 = budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to));
+    const v = S0.voters.find(x => !x.yes && budgetDealable(x));
+    if (!v) return { none: true, S0: S0.voters.map(x => [x.key, x.view, x.yes]) };
+    const t0 = c.treasury, cost = budgetDealCost(c, v), res = budgetDeal(g, c, v.id);
+    const S1 = budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to));
+    return { ok: res.ok, paid: Math.abs((t0 - c.treasury) - cost) < 1e-6 && cost > 0, now: S1.voters.find(x => x.key === v.key).yes, up: S1.support > S0.support, free: S1.free };
+  })()`);
+  if (r.skip || r.none) return;
+  assert(r.ok && r.paid && r.now && r.up && !r.free, 'a group of the power base is won over at its price: ' + JSON.stringify(r));
+});
+
 test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
   const r = run(`(() => {
     const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);
