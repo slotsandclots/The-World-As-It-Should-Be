@@ -962,7 +962,17 @@ Object.assign(UI, {
     const parts = mandateParts(g, c), m = mandateOf(g, c);
     const word = mandateWord(m);
     const why = parts.length ? parts.map(p => `${esc(p[0])} ${p[1] >= 0 ? '+' : '−'}${Math.abs(p[1]).toFixed(2)}`).join(' · ') : 'nothing behind it or against it';
-    return `<div class="small" style="margin:4px 0 6px"><b>Mandate:</b> <span class="${m >= 0.1 ? 'good' : m <= -0.1 ? 'bad' : 'muted'}">${word} (${m >= 0 ? '+' : '−'}${Math.abs(m).toFixed(2)})</span> <span class="muted">· ${why}. A strong mandate makes forcing a bill and breaking a promise cheaper, a weak one dearer.</span></div>`;
+    return `<div class="small" style="margin:4px 0 6px"><b>Mandate:</b> <span class="${m >= 0.1 ? 'good' : m <= -0.1 ? 'bad' : 'muted'}">${word} (${m >= 0 ? '+' : '−'}${Math.abs(m).toFixed(2)})</span> <span class="muted">· ${why}. A strong mandate makes forcing a bill and breaking a promise cheaper, a weak one dearer.</span></div>${this.pledgesHtml(c, g)}`;
+  },
+
+  // Bills we promised to consider (a petition, laws.js): broken if no bill comes by the deadline.
+  pledgesHtml(c, g) {
+    const P = (c.promises || []).filter(x => x.kind === 'law' && x.until != null);
+    if (!P.length) return '';
+    return '<div class="small" style="margin:0 0 6px"><b>Pledged bills:</b> ' + P.map(pr => {
+      const F = FACTIONS[pr.f], left = pr.until - g.month;
+      return `<span class="${left <= 3 ? 'bad' : 'muted'}" title="We promised the ${esc(F.name)} in ${gameDate(g, pr.month)} to consider their bill. Putting it forward keeps the promise even if the vote fails; if no bill comes by ${gameDate(g, pr.until)}, they lose ${Math.round(brokenPromiseCost(g, c))} loyalty at once, their leader remembers it, and they ask more next time.">${F.icon} "${esc(LAW_CATS[pr.cat].opts[pr.opt].name)}" for the ${esc(F.name)}: put it forward by ${gameDate(g, pr.until)} (${left} month${left === 1 ? '' : 's'} left)</span>`;
+    }).join(' · ') + '</div>';
   },
 
   // Forcing a bill through (laws.js, forceCosts): what it costs, and the rivals it makes.

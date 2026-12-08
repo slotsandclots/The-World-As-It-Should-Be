@@ -2660,6 +2660,73 @@ test('promises: a price paid binds the government; breaking it costs the group a
   console.log('    in the last 600 news items, prices paid:', r.paidNews, '; promises broken (news):', r.brokenNews, '; AI promises open at the end:', r.open2);
 });
 
+test('events audit: a petition considered is a real promise, a plotter left alone strikes by the coup rule', () => {
+  const r = run(`(() => {
+    const g = createGame('pledge1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.reform = null;
+    const t = petitionTarget(c);
+    if (!t) return { none: true };
+    const ev = eventById('petition'), oi = ev.options.findIndex(o => o.label === 'Promise to consider it');
+    presentEvent(g, c, ev, {}); const item = g.pending.pop(); resolveEvent(g, item, oi);
+    const pr = (c.promises || []).find(x => x.kind === 'law' && x.cat === t.cat && x.opt === t.opt);
+    const made = !!pr && pr.until === g.month + PROMISE.CONSIDER;
+    // Waiting keeps it open; a save keeps it.
+    tickPromises(g, c);
+    const open = c.promises.includes(pr);
+    const h = deserializeGame(serializeGame(g)), saved = (h.countries[0].promises || []).some(x => x.until === pr.until && x.cat === t.cat);
+    // Bringing the bill forward turns it into an ordinary bill promise: a failed vote is no betrayal.
+    const copy = deserializeGame(serializeGame(g)), c2 = copy.countries[0];
+    proposeLaw(copy, c2, t.cat, t.opt); tickPromises(copy, c2);
+    const pr2 = c2.promises.find(x => x.kind === 'law' && x.cat === t.cat);
+    const debated = !!pr2 && pr2.until == null;
+    c2.reform = null; const loy2 = c2.factions[t.f]; tickPromises(copy, c2);
+    const noBetrayal = !c2.promises.some(x => x.kind === 'law' && x.cat === t.cat) && c2.factions[t.f] === loy2;
+    // No bill by the deadline breaks it.
+    const loy0 = c.factions[t.f]; g.month = pr.until; tickPromises(g, c);
+    const broken = !c.promises.includes(pr) && c.factions[t.f] < loy0 && distrustOf(g, c, t.f) > 0.9;
+    // Officers plotting, ignored: the general's loyalty falls; he strikes only if disloyal and ambitious enough.
+    const pg = createGame('pledge2', { size: 'small', countries: 8 }); setPlayer(pg, 0);
+    for (let i = 0; i < 3; i++) { tick(pg); pg.pending.length = 0; }
+    const pc = pg.countries[0], gen = pc.generals[0];
+    gen.loyalty = 40; gen.ambition = 80;
+    const pev = eventById('plot'), ig = pev.options.findIndex(o => o.label === 'Ignore the rumors');
+    const gov0 = pc.gov, n0 = pc.generals.length;
+    pev.options[ig].run(pg, pc, { gen: gen.id });
+    const calm = pc.gov === gov0 && pc.generals.includes(gen) && Math.abs(gen.loyalty - (40 - PLOT_IGNORED)) < 1e-9;
+    gen.loyalty = 25; const out = pev.options[ig].run(pg, pc, { gen: gen.id });
+    const struck = pc.gov !== gov0 || !pc.generals.includes(gen);
+    // An AI government brings a pledged bill forward when its backers do not oppose it, and lets it lapse when they do.
+    let aiKept = null, aiLapsed = null;
+    for (const a of g.countries) {
+      if (a.id === 0 || !a.alive) continue;
+      const base = GOVS[a.gov].base;
+      for (const cat of LAW_KEYS) for (const opt in LAW_CATS[cat].opts) {
+        if (opt === a.laws[cat] || (cat === 'monetary' && opt === 'gold')) continue;
+        let v = 0; for (const f in base) v += base[f] * lawPreference(a, cat, opt, f);
+        const f0 = Object.keys(base)[0], saveReform = a.reform, saveP = a.promises;
+        a.reform = null; a.promises = [];
+        makePromise(g, a, f0, { kind: 'law', cat, opt, until: g.month + PROMISE.CONSIDER });
+        const did = aiKeepPledge(g, a);
+        if (v >= 0 && aiKept == null) aiKept = did && a.reform && a.reform.cat === cat && a.reform.opt === opt;
+        if (v < 0 && aiLapsed == null) aiLapsed = !did && !a.reform;
+        a.reform = saveReform; a.promises = saveP;
+      }
+    }
+    return { made, open, saved, debated, noBetrayal, broken, calm, struck, out, aiKept, aiLapsed, bad: __sane(g) };
+  })()`);
+  if (r.none) { console.log('    no group petitions in this world'); return; }
+  assert(r.made && r.open, 'promising to consider a petition makes a pledge with a deadline: ' + JSON.stringify(r));
+  assert(r.saved, 'the pledge survives a save');
+  assert(r.debated && r.noBetrayal, 'bringing the bill forward turns the pledge into a bill promise, and a failed vote is no betrayal: ' + JSON.stringify(r));
+  assert(r.broken, 'no bill by the deadline breaks the promise: ' + JSON.stringify(r));
+  assert(r.aiKept !== false && r.aiLapsed !== false, 'AI governments bring a pledged bill forward unless their backers oppose it: ' + JSON.stringify([r.aiKept, r.aiLapsed]));
+  assert(r.calm, 'a plotter left alone grows bolder without striking while still fairly loyal: ' + JSON.stringify(r));
+  assert(r.struck, 'a disloyal, ambitious plotter left alone strikes (and wins or is removed): ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+  console.log('    the ignored plotter:', r.out);
+});
+
 test('forcing a bill: no political capital, a backlash scaled by the shortfall, named rivals', () => {
   const r = run(`(() => {
     const g = createGame('force1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];

@@ -101,6 +101,9 @@ const DEMAND_COST_AI = 0.15;
 // The Inflation Spiral fires when prices have risen this much in a year; tightening cuts the money
 // supply's growth by this many points a year.
 const INFLATION_SPIRAL = 0.10, INFLATION_TIGHTEN = 4;
+// Flat answers rebuilt (events audit): how far a denial turns the papers not already friendly,
+// how much a call for unity cools every movement, how much bolder a plotter left alone grows.
+const DENIAL_TURN = 0.25, UNITY_COOL = 5, PLOT_IGNORED = 8;
 
 const EVENTS = [
   {
@@ -302,7 +305,11 @@ const EVENTS = [
           c.policy.police = clamp((c.policy.police || 0) + 1, POLICY_LIMITS.police.min, POLICY_LIMITS.police.max);
           return 'Police and security spending rises by 1% of GDP.';
         } },
-      { label: 'Call for national unity', fx: { approval: 6, stability: 4 } },
+      // The nation rallies and the radicals lose sympathy: every movement cools (movements.js), and unrest follows
+      // through the movements' pressure in the months after, instead of a flat bonus on the day.
+      { label: 'Call for national unity', fx: { approval: 3 },
+        run: (game, c) => { const M = ensureMovements(c); let n = 0; for (const k in M) if (M[k].support > 1) { evMoveShift(c, k, 0, -UNITY_COOL); n++; }
+          return n ? `The nation rallies behind ${c.leader.name}; the radicals of every movement lose sympathy (radicalism −${UNITY_COOL}).` : 'The nation rallies.'; } },
     ],
   },
   {
@@ -374,10 +381,14 @@ const EVENTS = [
       { label: 'Buy their loyalty', fx: { money: -0.006 }, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) { g.favor += 25; g.loyalty += 20; } return 'The general is suddenly very well off.'; } },
       {
         label: 'Ignore the rumors', fx: {},
+        // Left unchecked, the general grows bolder (loyalty falls), and he strikes by the same rule as any disloyal,
+        // ambitious general (coupAttempt, characters.js): his skill and the officers' loyalty decide whether it succeeds.
         run: (game, c, ctx) => {
           const g = charById(c, ctx.gen);
-          if (g && game.rng.chance(0.4)) { generalCoup(game, c, g); return 'The rumors were true.'; }
-          return 'Nothing comes of it, for now.';
+          if (!g) return 'Nothing comes of it.';
+          g.loyalty = clamp(g.loyalty - PLOT_IGNORED, 0, 100);
+          if (g.loyalty < COUP_LOYALTY && g.ambition > COUP_AMBITION) return coupAttempt(game, c, g) ? 'The rumors were true.' : `General ${g.name} moves on the capital, and the coup is crushed.`;
+          return `Nothing comes of it, for now. General ${g.name} grows bolder (loyalty ${Math.round(g.loyalty)}).`;
         },
       },
     ],
@@ -450,7 +461,11 @@ const EVENTS = [
     text: (game, c, ctx) => { const m = charById(c, ctx.min); return `Every newspaper carries the same front page: the contracts scandal${m ? ` around ${m.name}` : ''}, and the government's cover-up. Opposition deputies demand answers.`; },
     options: [
       { label: 'Throw them to the wolves', fx: { approval: -4, corruption: -3 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); const p = m && postOf(c, m); if (p) c.cabinet[p] = null; } },
-      { label: 'Deny everything', fx: { approval: -9, legitimacy: -8 } },
+      // A denial the papers can disprove: every paper not already friendly turns against the government, and the
+      // approval follows through the press (arena.js), so a free press makes the lie dearer than a muzzled one.
+      { label: 'Deny everything', fx: { approval: -3, legitimacy: -3 },
+        run: (game, c) => { const B = (c.barons || []).filter(b => b.attitude < 0.3); for (const b of B) b.attitude = clamp(b.attitude - DENIAL_TURN, -1, 1);
+          return B.length ? `${B.map(b => b.paper).join(', ')} ${B.length > 1 ? 'print' : 'prints'} the documents the next morning and ${B.length > 1 ? 'turn' : 'turns'} against us.` : 'No independent paper is left to disprove it.'; } },
       // The papers that ran the story lose half their readers and turn hostile, as censoring one does (arena.js).
       { label: 'Shut down the papers', fx: { freedom: -10, intelligentsia: -15, approval: -3 }, cond: (game, c) => !free(c) || c.emergency,
         run: (game, c) => { const B = (c.barons || []).filter(b => b.attitude < 0.3); for (const b of B) { b.reach *= 0.5; b.attitude = clamp(b.attitude - 0.3, -1, 1); } return B.length ? `${B.map(b => b.paper).join(', ')} ${B.length > 1 ? 'are' : 'is'} shut down; ${B.length > 1 ? 'they' : 'it'} will be back, angrier.` : 'There is no independent paper left to shut down.'; } },
@@ -465,7 +480,8 @@ const EVENTS = [
     options: [
       { label: 'Make them Minister of Defense', fx: {}, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (!g) return ''; c.generals = c.generals.filter(x => x !== g); const old = c.cabinet.defense; if (old && old.faction) c.factions[old.faction] = clamp(c.factions[old.faction] - 4, 0, 100); g.loyalty = 70; g.since = game.month; installMinister(c, 'defense', g); c.generals.push(makeGeneral(game, c)); return `${g.name} joins the cabinet.`; } },
       { label: 'Raise military spending by 1.5% of GDP', fx: { military: 10 }, run: (game, c, ctx) => { c.policy.military = clamp(c.policy.military + 1.5, 0, 12); const g = charById(c, ctx.gen); if (g) g.favor += 25; } },
-      { label: 'Promise to consider it', fx: {}, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) g.favor += 10; }, next: { id: 'generalReturns', delay: 4 } },
+      // AI governments rarely pledge a bill their power base is against (they would have to break it).
+      { label: 'Promise to consider it', fx: {}, ai: (game, c) => { const t = petitionTarget(c); return t && pledgeWelcome(c, t.cat, t.opt) ? 1 : 0.25; }, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) g.favor += 10; }, next: { id: 'generalReturns', delay: 4 } },
       {
         label: 'Retire them on the spot', fx: { military: -8 },
         run: (game, c, ctx) => {
@@ -570,7 +586,12 @@ const EVENTS = [
     text: (game, c) => { const t = petitionTarget(c); return `Leaders of the ${FACTIONS[t.f].name.toLowerCase()} have delivered a petition with thousands of signatures. They demand a new law: ${LAW_CATS[t.cat].opts[t.opt].name.toLowerCase()} (${LAW_CATS[t.cat].opts[t.opt].desc.toLowerCase()}) and warn that their patience is wearing thin.`; },
     options: [
       { label: 'Put their bill before the government', fx: {}, run: (game, c) => { const t = petitionTarget(c); if (!t) return ''; proposeLaw(game, c, t.cat, t.opt, true); c.factions[t.f] = clamp(c.factions[t.f] + 8, 0, 100); return 'The bill is introduced at no cost in political capital. Follow it in the Politics tab.'; } },
-      { label: 'Promise to consider it', fx: {}, run: (game, c) => { const t = petitionTarget(c); if (t) c.factions[t.f] = clamp(c.factions[t.f] + 3, 0, 100); } },
+      // A real promise (laws.js): the group waits a year for the bill. Putting it forward keeps it, even if the vote fails;
+      // no bill by the deadline breaks it (loyalty, the leader's memory, a higher price next time).
+      // AI governments rarely pledge a bill their power base is against (they would have to break it).
+      { label: 'Promise to consider it', fx: {}, ai: (game, c) => { const t = petitionTarget(c); return t && pledgeWelcome(c, t.cat, t.opt) ? 1 : 0.25; }, run: (game, c) => { const t = petitionTarget(c); if (!t) return ''; c.factions[t.f] = clamp(c.factions[t.f] + 3, 0, 100);
+          makePromise(game, c, t.f, { kind: 'law', cat: t.cat, opt: t.opt, until: game.month + PROMISE.CONSIDER });
+          return `The ${FACTIONS[t.f].name} will wait until ${gameDate(game, game.month + PROMISE.CONSIDER)} for the bill. If none comes by then, they will count it a broken promise.`; } },
       // The group's own movement (labour for the workers, the liberals for the intelligentsia, ...) takes the refusal to heart.
       { label: 'Refuse', fx: {}, run: (game, c) => { const t = petitionTarget(c); if (!t) return ''; c.factions[t.f] = clamp(c.factions[t.f] - 10, 0, 100); c.unrest = clamp(c.unrest + 4, 0, 100); const k = Object.keys(MOVEMENT_IG).find(m => MOVEMENT_IG[m] === t.f); if (k) { evMoveShift(c, k, 1, 8); return `The ${MOVEMENTS[k].name} takes the refusal to heart.`; } return ''; } },
     ],
