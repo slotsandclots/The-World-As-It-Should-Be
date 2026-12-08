@@ -47,6 +47,7 @@ const MAP_MODES = {
   sol: { name: 'Living Standard', legend: 'Standard of living by province: red = destitute, green = prosperous', province: p => rampRgb((provinceSol(p) - 15) / 50 * 100) },
   blocs: { name: 'Blocs', legend: '', blocMode: true },
   admin: { name: 'Administration', legend: 'Gold = special economic zone · teal = autonomous · brown = colonial · orange = non-core · stripes of color = federal states', province: (p, game) => adminColor(p, game) },
+  hunger: { name: 'Hunger', legend: 'How well the poor eat: green = fed, orange = going hungry, red = near famine, dark red = famine. Blue where refugees are more than 3% of the people', province: p => hungerColor(p) },
   industry: { name: 'Industry', legend: 'Share of each province working in factories: grey = rural, orange = industrial', province: p => mixRgb([75, 78, 92], [240, 130, 40], clamp(provinceIndustry(p) / 0.4, 0, 1)) },
   elections: { name: 'Elections', legend: 'Which party carried each province at the last free election', province: (p, game) => electionColor(p, game) },
   culture: { name: 'Culture', legend: 'Each province\'s largest people; paler where it is mixed', province: (p, game) => peopleColor(p, game, 'cult') },
@@ -56,6 +57,18 @@ const MAP_MODES = {
   wars: { name: 'Wars', legend: '' },
   capital: { name: 'Capital', legend: '' },
 };
+
+// Hunger map mode: famine dark red; else how near famine hunger has come, from the poor's food; blue where refugees shelter.
+function hungerColor(p) {
+  if (!p.pops) return [70, 72, 80];
+  if (p.famine) return [120, 16, 20];
+  const refs = p.refugees ? Object.values(p.refugees).reduce((s, r) => s + r[0], 0) : 0;
+  if (refs > 0.03 * Math.max(1, p.pop)) return mixRgb([70, 120, 200], [40, 70, 170], clamp(refs / Math.max(1, p.pop) / 0.15, 0, 1));
+  const h = clamp((p.hunger || 0) / (typeof FAMINE !== 'undefined' ? FAMINE.AT : 1), 0, 1);
+  if (h > 0) return mixRgb([235, 160, 50], [205, 40, 30], h);
+  const f = typeof poorFood === 'function' ? poorFood(p) : 1;
+  return mixRgb([225, 200, 70], [70, 165, 85], clamp((f - 0.3) / 0.5, 0, 1));
+}
 
 // Smooth value noise in [0,1], used for paper texture and wobbly borders.
 function hash2(x, y, s) {
