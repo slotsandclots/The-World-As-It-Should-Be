@@ -883,6 +883,7 @@ function eliminateCountry(game, id, by) {
   for (const s of game.countries) if (s.overlord === id) { s.overlord = null; s.subjectType = null; s.integration = null; }
   for (const w of game.wars) { w.a = w.a.filter(x => x !== id); w.b = w.b.filter(x => x !== id); }
   for (const o of game.countries) { o.allies = o.allies.filter(x => x !== id); o.trade = o.trade.filter(x => x !== id); }
+  if (typeof pruneBlocMembers === 'function') pruneBlocMembers(game);
   chronicle(game, 'annexation', [by, id], 1);
   logNews(game, `${formalName(c)} has ceased to exist, annexed by ${game.countries[by].name}.`, 'war', [id, by]);
   if (id === game.player) game.pending.push({ type: 'gameover', reason: `${formalName(c)} has been conquered by ${formalName(game.countries[by])}. Your nation is no more.` });
