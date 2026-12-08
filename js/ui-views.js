@@ -336,6 +336,12 @@ Object.assign(UI, {
       const gov = new Set([c.rulingParty, ...((c.coalition && c.coalition.partners) || []).map(p => p.id)]);
       const seats = c.lastElection.results.reduce((s, r) => s + (gov.has(r.id) ? r.seats : 0), 0), tot = c.lastElection.results.reduce((s, r) => s + r.seats, 0) || 1;
       h += `<div class="small">The government holds <b class="${seats / tot > 0.5 ? 'good' : 'bad'}">${seats} of ${tot} seats</b>${seats / tot > 0.5 ? '' : ': a minority, so every bill needs votes from the opposition'}.</div>` + this.seatBar(c.lastElection, c);
+      // What coalition partners ask in return for their seats (coalitions.js), and whether we deliver.
+      const P = (c.coalition && c.coalition.partners) || [];
+      if (P.length) h += `<div class="small" style="margin-top:6px"><b>Our partners ask in return</b></div>` + P.map(pt => {
+        const party = c.parties.find(x => x.id === pt.id), met = demandMet(c, pt.demand), sat = Math.round(pt.satisfaction || 0);
+        return `<div class="kv small" title="Satisfaction ${sat}: below 25 they may walk out of the government."><span>${party ? esc(party.name) : esc(pt.id)}: ${esc(coalitionDemandText(pt.demand))}</span><span class="${met ? 'good' : 'bad'}">${met ? 'met' : 'not met'} · satisfied ${sat}</span></div>`;
+      }).join('');
     } else {
       const base = Object.entries(gv.base).sort((a, b) => b[1] - a[1]);
       h += base.map(([f, w]) => `<div class="kv small"><span>${FACTIONS[f].icon} ${esc(FACTIONS[f].name)}</span><span>weight ${pct0(w / base.reduce((s, x) => s + x[1], 0))} · loyalty <b class="${c.factions[f] >= 50 ? 'good' : c.factions[f] < 30 ? 'bad' : ''}">${Math.round(c.factions[f])}</b></span></div>`).join('');
