@@ -598,13 +598,16 @@ const PROMISE = {
   TOL: 1e-6,
   DISTRUST: 1.5,    // a betrayed group asks this much more (its price must lift its target this much further)
   DISTRUST_MONTHS: 60,
+  CONSIDER: 12,     // months a group waits for a bill the government promised to consider (a petition)
 };
 
 function makePromise(game, c, f, P) {
   c.promises = (c.promises || []).filter(x => !(x.f === f && x.kind === P.kind && (P.kind === 'law' || x.key === P.key)));
   const ld = c.igLeaders && c.igLeaders[f];
   const pr = { f, kind: P.kind, month: game.month, leader: ld ? ld.id : null };
-  if (P.kind === 'law') Object.assign(pr, { cat: P.cat, opt: P.opt });
+  // A law promise with a deadline is a pledge to bring the bill forward (a petition considered):
+  // it is broken if no bill comes by then, and becomes an ordinary law promise once one does.
+  if (P.kind === 'law') Object.assign(pr, { cat: P.cat, opt: P.opt }, P.until != null ? { until: P.until } : {});
   else Object.assign(pr, { key: P.key, to: P.to, dir: P.to >= P.from ? 1 : -1, until: game.month + PROMISE.MONTHS });
   c.promises.push(pr);
   return pr;
@@ -627,7 +630,7 @@ function breakPromise(game, c, pr) {
   if (ld && ld.stance !== 'radical' && game.rng.chance(PROMISE.RADICAL)) ld.stance = 'radical';
   c.distrust = c.distrust || {};
   c.distrust[pr.f] = game.month;
-  const what = pr.kind === 'law' ? `to pass "${LAW_CATS[pr.cat].opts[pr.opt].name}"` : `on ${POLICY_LIMITS[pr.key].label.toLowerCase()}`;
+  const what = pr.kind === 'law' ? `to ${pr.until != null ? 'bring forward' : 'pass'} "${LAW_CATS[pr.cat].opts[pr.opt].name}"` : `on ${POLICY_LIMITS[pr.key].label.toLowerCase()}`;
   logNews(game, `${c.name} breaks its promise to the ${F.name.toLowerCase()} ${what}.`, 'gov', [c.id]);
   if (isPlayer(game, c)) notify(game, 'A Broken Promise', `We have broken our promise to the ${F.name} ${what}. Their loyalty falls by ${Math.round(cost)}${ld ? `, and ${ld.name} will remember it for years` : ''}. They will ask more of us next time.`);
 }
@@ -653,8 +656,11 @@ function tickPromises(game, c) {
   if (!c.promises || !c.promises.length) return;
   for (const pr of c.promises.slice()) {
     if (pr.kind === 'law') {
+      const debated = c.reform && c.reform.cat === pr.cat && c.reform.opt === pr.opt;
       if (c.laws[pr.cat] === pr.opt) keepPromise(game, c, pr);
-      else if (!c.reform || c.reform.cat !== pr.cat || c.reform.opt !== pr.opt) c.promises = c.promises.filter(x => x !== pr); // tried and failed: no betrayal
+      else if (debated) delete pr.until; // the pledged bill is before parliament: from now on a failed vote is no betrayal
+      else if (pr.until != null) { if (game.month >= pr.until) breakPromise(game, c, pr); } // pledged, not yet brought forward
+      else c.promises = c.promises.filter(x => x !== pr); // tried and failed: no betrayal
     } else if (promiseBrokenBy(pr, c.policy)) breakPromise(game, c, pr);
     else if (game.month >= pr.until) keepPromise(game, c, pr);
   }
