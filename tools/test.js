@@ -889,6 +889,47 @@ test('refugees flee the fighting: home first, then abroad by the host\'s stance;
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('famine: hunger builds into mass death and flight; relief costs the treasury or the owners; it ends and is remembered', () => {
+  const r = run(`(() => { const g = createGame('fam1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces, c = g.countries[0];
+    const p = P.find(q => q.owner === 0 && q.pops && q.pops.peasants > 1000);
+    const starve = () => { p.fb = Object.assign({}, p.fb, { peasants: 0.05, laborers: 0.05 }); };
+    // Hunger builds month by month before a famine.
+    starve(); tickFamine(g); const h1 = p.hunger, early = !p.famine;
+    let m = 0; while (!p.famine && m < 12) { starve(); tickFamine(g); m++; }
+    const started = !!p.famine;
+    // Doing nothing: the poor die and the right to rule falls.
+    setFamineRelief(g, c, 'none');
+    const poor0 = p.pops.peasants + p.pops.laborers, pop0 = p.pop, leg0 = c.legitimacy, t0 = c.treasury;
+    starve(); tickFamine(g);
+    const died = poor0 - (p.pops.peasants + p.pops.laborers), popSync = Math.abs((pop0 - p.pop) - died) < 1e-6 * pop0, legFell = c.legitimacy < leg0;
+    // Buying grain costs the treasury.
+    setFamineRelief(g, c, 'buy'); const t1 = c.treasury; starve(); tickFamine(g); const paid = t1 - c.treasury;
+    // Requisition takes from the owners of the province.
+    setFamineRelief(g, c, 'requisition'); const w0 = (p.wealth.landowners || 0) * (p.pops.landowners || 0) + (p.wealth.capitalists || 0) * (p.pops.capitalists || 0), t2 = c.treasury;
+    starve(); tickFamine(g);
+    const w1 = (p.wealth.landowners || 0) * (p.pops.landowners || 0) + (p.wealth.capitalists || 0) * (p.pops.capitalists || 0);
+    // A famine province sends refugees.
+    const con = contestedProvinces(g)[p.id] === FAMINE.FLEE;
+    const sv = deserializeGame(serializeGame(g)); const kept = !!sv.world.provinces[p.id].famine && sv.world.provinces[p.id].hunger > 0;
+    // Fed again, hunger eases and the famine ends, remembered.
+    let k = 0; while (p.famine && k < 24) { p.fb = Object.assign({}, p.fb, { peasants: 1, laborers: 1 }); tickFamine(g); k++; }
+    setFamineRelief(g, c, 'auto');
+    return { h1, early, started, died, popSync, legFell, paid, owners: w0 - w1, con, kept, ended: !p.famine, remembered: (c.famines || []).length > 0, auto: c.famineRelief == null, bad: __sane(g) }; })()`);
+  assert(r.h1 > 0 && r.early, 'hunger should build before a famine begins');
+  assert(r.started, 'months of starvation should start a famine');
+  assert(r.died > 0 && r.popSync, 'a famine should kill the poor, and the province population should follow');
+  assert(r.legFell, 'famine deaths should cost the right to rule');
+  assert(r.paid > 0, 'buying grain should cost the treasury');
+  assert(r.owners > 0, 'requisition should take from the owners');
+  assert(r.con, 'a famine province should send refugees');
+  assert(r.kept, 'the famine should survive save/load');
+  assert(r.ended && r.remembered, 'a fed province should end its famine, and it should be remembered');
+  assert(r.auto, 'relief can follow our politics again');
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('the war dead leave the people: soldiers first, then the young men of the countryside', () => {
   const r = run(`(() => { const g = createGame('wardead1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }

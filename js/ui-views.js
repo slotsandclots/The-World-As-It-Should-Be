@@ -20,7 +20,7 @@ Object.assign(UI, {
         <div class="kv"><span>Emigrants last year</span><span>${fmtPop((c.migYear && c.migYear.out) || 0)}</span></div>
         <div class="kv" title="Our people who set out last year, at home or abroad, and did not arrive: more over long roads, borders and seas, in winter, among the poorest, and many more when fleeing occupation.${(c.migYear && c.migYear.fled) ? ' Of them, ' + fmtPop(c.migYear.fled) + ' were fleeing occupied land.' : ''}"><span>Died on the move last year</span><span class="${(c.migYear && c.migYear.dead) > 0.0005 * (c.pop || 1) ? 'bad' : ''}">${fmtPop((c.migYear && c.migYear.dead) || 0)}${(c.migYear && c.migYear.moved) ? ` <span class="muted small">(${pct(c.migYear.dead / c.migYear.moved, 1)} of ${fmtPop(c.migYear.moved)} who moved)</span>` : ''}</span></div>
       </div>`;
-    h += this.refugeesHtml(c, g);
+    h += this.refugeesHtml(c, g) + this.famineHtml(c, g);
     const claims = (c.claims || []).map(pid => g.world.provinces[pid]).filter(p => p.owner !== c.id);
     if (claims.length) h += `<p class="small" style="margin-bottom:0"><b>Our people abroad:</b> ${claims.slice(0, 6).map(p => `${esc(p.name)} (${esc(g.countries[p.owner].name)})`).join(', ')}${claims.length > 6 ? '…' : ''}. Nationalists want them brought home.</p>`;
     return h + '</div>';
@@ -48,6 +48,26 @@ Object.assign(UI, {
     if (c.id !== g.player) return h + `<p class="small muted" style="margin:4px 0 0">Their border to refugees: <b>${esc(REFUGEE_STANCES[cur].name.toLowerCase())}</b>.</p>`;
     h += `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>Our border to refugees:</b> ${btn('admit', 'Admit')} ${btn('kin', 'Only our kin')} ${btn('close', 'Close')} ${btn('auto', 'By our laws')}</div>
       <p class="small muted" style="margin:4px 0 0">Now: <b>${esc(REFUGEE_STANCES[cur].name.toLowerCase())}</b>${auto ? ' (by our migration law and politics)' : ''}. ${esc(REFUGEE_STANCES[cur].desc)}</p>`;
+    return h;
+  },
+
+  // Famine (famine.js): hungry provinces, the dead, the relief and its bill, past famines.
+  famineHtml(c, g) {
+    const P = g.world.provinces.filter(p => p.owner === c.id && p.pops);
+    const now = P.filter(p => p.famine), hungry = P.filter(p => !p.famine && (p.hunger || 0) > 0.2).sort((a, b) => b.hunger - a.hunger);
+    const Y = c.famYear || {}, past = (c.famines || []).slice(-3).reverse();
+    const cur = famineRelief(g, c), auto = !c.famineRelief;
+    if (!now.length && !hungry.length && !Y.dead && !past.length && c.id !== g.player) return '';
+    const why = { drought: 'drought', blight: 'blight', floods: 'floods', war: 'the war', 'no money for imports': 'no money to buy grain abroad', 'prices beyond the poor': 'food prices beyond the poor' };
+    let h = `<h4>Famine</h4><p class="small muted" style="margin-top:0">When the peasants and laborers of a province get less than ${pct(FAMINE.FB)} of their basic food for months, hunger builds into famine: the poor die (${pct(FAMINE.DEATH)} a year at first, up to twice that), the survivors flee, and every death costs the government its right to rule.</p>`;
+    if (now.length) h += `<div class="alert bad small"><b>Famine</b> in ${now.slice(0, 4).map(p => `${esc(p.name)} (${esc(why[p.famine.cause] || p.famine.cause)}, ${fmtPop(p.famine.dead)} dead so far)`).join(', ')}${now.length > 4 ? '…' : ''}.</div>`;
+    if (hungry.length) h += `<p class="small warn" style="margin:4px 0">Going hungry: ${hungry.slice(0, 4).map(p => `${esc(p.name)} (the poor get ${pct(poorFood(p))} of their food; famine at hunger ${Math.round(p.hunger / FAMINE.AT * 100)}%)`).join(', ')}.</p>`;
+    if (Y.dead) h += `<div class="kv"><span>Died of famine last year</span><span class="bad">${fmtPop(Y.dead)}${Y.relief ? ` <span class="muted small">(relief cost ${fmtMoney(Y.relief)})</span>` : ''}${Y.req ? ` <span class="muted small">(requisitioned ${fmtMoney(Y.req)})</span>` : ''}</span></div>`;
+    if (past.length) h += `<p class="small" style="margin:4px 0">Remembered: ${past.map(f => `${esc(f.name)}, ${gameDate(g, f.since)} (${esc(why[f.cause] || f.cause)}; ${fmtPop(f.dead)} dead)`).join(' · ')}</p>`;
+    if (c.id !== g.player) return h + `<p class="small muted" style="margin:4px 0 0">Their relief: <b>${esc(FAMINE_RELIEF[cur].name.toLowerCase())}</b>.</p>`;
+    const btn = (k, label) => `<button class="${(auto ? k === 'auto' : cur === k) ? 'primary' : ''}" data-act="famrelief" data-s="${k}" title="${esc(k === 'auto' ? 'Choose by our politics and purse, as other countries do: today that means ' + FAMINE_RELIEF[defaultFamineRelief(g, c)].name.toLowerCase() + '.' : FAMINE_RELIEF[k].desc)}">${label}</button>`;
+    h += `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>Famine relief:</b> ${btn('buy', 'Buy grain')} ${btn('requisition', 'Requisition')} ${btn('none', 'Do nothing')} ${btn('auto', 'By our politics')}</div>
+      <p class="small muted" style="margin:4px 0 0">Now: <b>${esc(FAMINE_RELIEF[cur].name.toLowerCase())}</b>. ${esc(FAMINE_RELIEF[cur].desc)} Relief puts ${pct(FAMINE.RELIEF)} of a basic food basket on every poor table in a famine province.</p>`;
     return h;
   },
 

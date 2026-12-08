@@ -76,15 +76,17 @@ function refugeeAdmitShare(game, from, h, stance) {
 // Which provinces are being fought over this month, and how hard: { provId: yearly share who flee }.
 function contestedProvinces(game) {
   const provs = game.world.provinces, out = {};
+  // A famine drives people out too (famine.js); they go home when it ends.
+  if (typeof FAMINE !== 'undefined') for (const p of provs) if (p.famine && p.owner >= 0 && p.pops) out[p.id] = FAMINE.FLEE;
   if (!game.wars.length) return out;
   const atWar = new Set();
   for (const w of game.wars) for (const id of w.a.concat(w.b)) atWar.add(id);
   for (const p of provs) {
     if (p.owner < 0 || !p.pops || !atWar.has(p.owner)) continue;
-    if (p.occ != null && p.occ !== p.owner) { out[p.id] = REFUGEES.OCCUPIED; continue; }
+    if (p.occ != null && p.occ !== p.owner) { out[p.id] = Math.max(out[p.id] || 0, REFUGEES.OCCUPIED); continue; }
     for (const q of p.neighbors) {
       const d = provs[q], ctl = d.occ != null ? d.occ : d.owner;
-      if (ctl >= 0 && ctl !== p.owner && atWarWith(game, p.owner, ctl)) { out[p.id] = REFUGEES.FRONT; break; }
+      if (ctl >= 0 && ctl !== p.owner && atWarWith(game, p.owner, ctl)) { out[p.id] = Math.max(out[p.id] || 0, REFUGEES.FRONT); break; }
     }
   }
   return out;

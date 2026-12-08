@@ -141,6 +141,8 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Refugees.** War drives people out of the provinces being fought over: to safe provinces at home first, then across the nearest border at peace with both sides, dying on the road in numbers. Each country chooses its border: admit every refugee (hands for the factories, but mouths to feed, crowded cities, and nationalists who grow on resentment once refugees are more than a few percent of the people), let in only its own kin, or close it, which leaves many dead at the border and a neighbour that remembers. On the Peoples card the player sets the border and sees who fled, who is sheltered, who was turned away and who came home; AI countries decide by their migration law and their politics, and close up as the burden grows. When the fighting ends the refugees go home, quickly if their province is still their country's, slowly if the peace gave it away.
 
+**Famine.** When the peasants and laborers of a province cannot get enough to eat for months (a failed harvest, a war, no money to buy grain abroad, or simply prices beyond the poor), hunger builds into famine: the poor die in numbers, the survivors take to the roads, and every death costs the government its right to rule. Relief is a choice with a bill: buy grain from the treasury, requisition it from the province's landowners and capitalists (business resents it), or do nothing and let it run its course. The Peoples card shows which provinces are going hungry before famine strikes, the dead, what relief cost, and the famines the nation remembers; AI governments choose relief by their politics and purse.
+
 **Building.** Order a building from the Industry card, where the ministries advise or in a province you pick. If the state cannot pay yet, the order joins a construction queue and starts when the money is there; you can reorder the queue, cancel orders, and stop a project under way for half its cost back.
 
 **Bad harvests.** Now and then a drought, a blight or floods ruin the crops of a farming region for a year, in your nation or any other: its farms and peasant plots grow a sixth to a third less, food grows dear and the peasants go short. The province panel and the alert bar show where and for how long; grain can still be bought abroad.
@@ -226,6 +228,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/pain.js` | Economic pain by cause (inflation and savings, wages behind prices, deflation and debts, the currency, a credit bust), laid on the interest groups whose people carry it |
 | `js/ui-charts.js` | The donut chart: slices, legend, hover figures and click-through |
 | `js/peoples.js` | Cultures, faiths, assimilation, grievance, migration, nationalist claims |
+| `js/famine.js` | Famine: hunger that builds from the poor's food, the deaths and flight it brings, relief and its bill |
 | `js/refugees.js` | Refugees from war: flight from the provinces being fought over, the border stance of the countries they reach, their return |
 | `js/society.js` | Cities, housing and rents, slums, births and deaths, aging; bad harvests |
 | `js/tradeflows.js` | Bilateral trade flows split from the pooled markets (accounting only), with a 12-month average |
