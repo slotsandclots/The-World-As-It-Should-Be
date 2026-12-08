@@ -824,12 +824,16 @@ EVENTS.push(
       return `Lay preachers in ${p ? p.name : 'the provinces'} are drawing crowds with a populist reading of scripture that denounces clerical wealth and tithes. High clerics demand immediate suppression.`;
     },
     options: [
+      // AI theocracies: the left reforms charity, the authoritarian send the courts, the liberal tolerate.
       { label: 'Convene a synod and reform parish charity (+0.5% welfare)', fx: { clergy: 4, approval: 3 },
+        ai: (game, c) => 0.8 + Math.max(0, -c.ideo.econ) * 1.2,
         cond: (game, c) => (c.policy.welfare || 0) <= POLICY_LIMITS.welfare.max - 0.5,
         run: (game, c, ctx) => { evBumpPolicy(c, 'welfare', 0.5); evShiftGrievance(game, c, -8, ctx.prov); return 'Visible charity steals the sect\'s thunder and calms the parishes.'; } },
       { label: 'Send the ecclesiastical courts to silence them', fx: { clergy: 7, freedom: -6, intelligentsia: -6 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.auth) * 1.6,
         run: (game, c, ctx) => { evShiftGrievance(game, c, 12, ctx.prov); evMoveShift(c, 'liberal', 1.5, 10); return 'Arrests restore outward orthodoxy while driving dissent underground.'; } },
       { label: 'Tolerate quiet worship so long as taxes are paid', fx: { intelligentsia: 6, clergy: -7 },
+        ai: (game, c) => 0.2 + Math.max(0, -c.ideo.auth) * 1.4,
         run: (game, c, ctx) => { evShiftGrievance(game, c, -6, ctx.prov); evMoveShift(c, 'clerical', 0, 8); return 'The provinces calm, though senior bishops accuse us of laxity.'; } },
     ],
   },
@@ -838,12 +842,17 @@ EVENTS.push(
     cond: (game, c) => c.gov === 'absMonarchy' || c.gov === 'constMonarchy',
     text: () => `Treasury assessors have tallied the great aristocratic estates—still sheltered by centuries-old royal charters from paying full land taxes. Urban merchants and workers ask why commoners shoulder the realm's debt alone.`,
     options: [
+      // AI monarchies: the left, a constitutional crown and an empty treasury abolish it; an absolute, conservative
+      // crown upholds the charters; the Crown Gift is the compromise, more so when money is short.
       { label: 'Abolish the ancient exemption (+1.5% tax rate)', fx: { workers: 5, approval: 4, business: -5 },
+        ai: (game, c) => 0.4 + Math.max(0, -c.ideo.econ) * 1.4 + (c.gov === 'constMonarchy' ? 0.4 : 0) + (c.treasury < 0 ? 0.4 : 0),
         cond: (game, c) => c.policy.tax <= POLICY_LIMITS.tax.max - 0.015,
         run: (game, c) => { evBumpPolicy(c, 'tax', 0.015); evShiftWealth(game, c, ['landowners'], -0.3); return 'Estates enter the tax rolls for the first time in centuries.'; } },
       { label: 'Negotiate a voluntary "Crown Gift" from the peers', fx: { money: 0.005, legitimacy: 2 },
+        ai: (game, c) => 0.8 + (c.treasury < 0 ? 0.4 : 0),
         run: (game, c) => { evShiftWealth(game, c, ['landowners'], -0.1); return 'The peers subscribe a handsome contribution while keeping their charters.'; } },
       { label: 'Uphold the realm\'s historic charters', fx: { business: 5, legitimacy: 3, workers: -5 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.econ) * 0.8 + Math.max(0, c.ideo.auth) * 0.8 + (c.gov === 'absMonarchy' ? 0.4 : 0),
         run: (game, c) => { evShiftWealth(game, c, ['landowners'], 0.2); evMoveShift(c, 'labor', 1, 6); return 'The court applauds tradition; commoners mutter in the taverns.'; } },
     ],
   },
@@ -912,12 +921,17 @@ EVENTS.push(
     cond: (game, c) => provincesOf(game, c.id).some(p => (p.buildings || []).some(b => (b.t === 'textileMill' || b.t === 'furnitureWorks') && b.level > 0)),
     text: (game, c) => `Locked fire exits turned a spark in a garment workshop in ${capitalName(game, c)} into a tragedy. Thousands have joined the funeral procession carrying banners demanding factory inspectors and shorter shifts.`,
     options: [
+      // AI governments: the left, free states and a radical labour movement inspect; the left and free states
+      // legalize unions; the right and the authoritarian fine the owner quietly.
       { label: 'Enact factory inspections and raise wages 2%', fx: { workers: 6, business: -4, approval: 4 },
+        ai: (game, c) => 0.8 - c.ideo.econ * 0.8 + (free(c) ? 0.3 : 0) + ((c.movements && c.movements.labor && c.movements.labor.radicalism) || 0) / 100,
         run: (game, c) => { evBumpWage(c, 1.02); evMoveShift(c, 'labor', 0, -9); return 'Inspectors unlock the exits and factory pay edges up.'; } },
       { label: 'Introduce a bill to legalize trade unions', fx: { workers: 5, business: -5 },
+        ai: (game, c) => Math.max(0.05, 0.3 + Math.max(0, -c.ideo.econ) * 1.6 + (free(c) ? 0.4 : 0) - Math.max(0, c.ideo.auth) * 0.4),
         cond: (game, c) => c.laws && c.laws.labor !== 'unions' && !c.reform,
         run: (game, c) => { const r = proposeLaw(game, c, 'labor', 'unions'); return r.ok ? 'A trade-union bill enters the chamber amid somber applause.' : r.msg; } },
       { label: 'Fine the mill owner quietly and avoid new rules', fx: { money: 0.001, business: 2, workers: -6 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 1.2 + Math.max(0, c.ideo.auth) * 0.6,
         run: (game, c) => { evMoveShift(c, 'labor', 2, 11); return 'A token fine enrages the shop floors.'; } },
     ],
   },

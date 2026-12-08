@@ -1970,6 +1970,21 @@ test('the academy\'s breakthrough comes from the research base, and gains months
   assert(r.inAI, 'AI nations face the rebuilt breakthrough');
 });
 
+test('AI governments answer the mill fire, the nobles\' exemption and the heretical sect by their politics', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw1', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
+    const weigh = (id, econ, auth, gov) => { const ev = eventById(id), save = [c.ideo.econ, c.ideo.auth, c.gov]; c.ideo.econ = econ; c.ideo.auth = auth; if (gov) c.gov = gov;
+      const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i, {})); [c.ideo.econ, c.ideo.auth, c.gov] = save; return w; };
+    return { millL: weigh('factoryFireSafety', -0.7, -0.3), millR: weigh('factoryFireSafety', 0.7, 0.6),
+      nobleL: weigh('nobleTaxPrivilege', -0.6, -0.2, 'constMonarchy'), nobleR: weigh('nobleTaxPrivilege', 0.6, 0.7, 'absMonarchy'),
+      sectA: weigh('hereticalSect', 0, 0.8, 'theocracy'), sectL: weigh('hereticalSect', 0, -0.6, 'theocracy') };
+  })()`);
+  const top = w => w.indexOf(Math.max(...w));
+  assert(top(r.millL) !== 2 && top(r.millR) === 2, 'the left inspects or legalizes unions, the right fines the owner quietly: ' + JSON.stringify([r.millL, r.millR]));
+  assert(r.nobleL[0] > r.nobleL[2] && r.nobleR[2] > r.nobleR[0], 'a left constitutional crown abolishes the exemption, an absolute conservative one upholds it: ' + JSON.stringify([r.nobleL, r.nobleR]));
+  assert(r.sectA[1] > r.sectA[2] && r.sectL[2] > r.sectL[1], 'the authoritarian send the courts, the liberal tolerate: ' + JSON.stringify([r.sectA, r.sectL]));
+});
+
 test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
   const r = run(`(() => {
     const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);
