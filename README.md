@@ -44,11 +44,11 @@ Briefings are written as dialogue with portraits. Objectives are checked against
 
 Nations border each other by land or across narrow straits.
 
-**Eleven forms of government**, each with its own rules and regime mechanics:
+**Eleven forms of government**, each with its own rules and regime mechanics. None grows faster by decree: growth comes from what a government does (corruption, schooling, trade, its leader's administration), so a clean, well-schooled autocracy can outgrow a corrupt democracy.
 
 | Government | Elections | Power base | Flavor & Mechanics |
 |---|---|---|---|
-| Liberal Democracy | Free, every 4 years | Intelligentsia, business, workers | High freedom and growth; bipartisan commissions break legislative deadlock |
+| Liberal Democracy | Free, every 4 years | Intelligentsia, business, workers | High freedom and low corruption; bipartisan commissions break legislative deadlock |
 | Constitutional Monarchy | Free, every 4 years | Business, clergy, intelligentsia | Crown popularity lends legitimacy; royal reserve powers can dissolve parliament |
 | Merchant Oligarchy | Wealth-weighted, every 4 years | Business, military, intelligentsia | Property franchise tilts elections to owners; open ports and commercial exchanges |
 | Workers' Council Republic | Workplace-weighted, every 3 years | Workers, intelligentsia | Federated workplace councils give workers and laborers full voting weight |
