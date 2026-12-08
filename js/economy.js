@@ -671,6 +671,8 @@ function tickProduction(game, warmup) {
   for (const c of alive) {
     const E = c.econ, P = E.prices, G = E.gov;
     const buy = (g, k) => { const q = k / P[g]; E.govQ[g] += q; E.D[g] += q; };
+    // Grain bought last month for the starving (famine.js: relief, and the poor's savings spent on bread).
+    if (E.famineGrain > 0) { E.D.grain += E.famineGrain; E.famineGrain = 0; }
     buy('arms', G.military * 0.35 + G.police * 0.3);
     buy('fuel', G.military * 0.15);
     buy('steel', G.infrastructure * 0.3 + E.construction * 0.25);

@@ -481,7 +481,7 @@ const EVENTS = [
       { label: 'Make them Minister of Defense', fx: {}, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (!g) return ''; c.generals = c.generals.filter(x => x !== g); const old = c.cabinet.defense; if (old && old.faction) c.factions[old.faction] = clamp(c.factions[old.faction] - 4, 0, 100); g.loyalty = 70; g.since = game.month; installMinister(c, 'defense', g); c.generals.push(makeGeneral(game, c)); return `${g.name} joins the cabinet.`; } },
       { label: 'Raise military spending by 1.5% of GDP', fx: { military: 10 }, run: (game, c, ctx) => { c.policy.military = clamp(c.policy.military + 1.5, 0, 12); const g = charById(c, ctx.gen); if (g) g.favor += 25; } },
       // AI governments rarely pledge a bill their power base is against (they would have to break it).
-      { label: 'Promise to consider it', fx: {}, ai: (game, c) => { const t = petitionTarget(c); return t && pledgeWelcome(c, t.cat, t.opt) ? 1 : 0.25; }, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) g.favor += 10; }, next: { id: 'generalReturns', delay: 4 } },
+      { label: 'Promise to consider it', fx: {}, run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) g.favor += 10; }, next: { id: 'generalReturns', delay: 4 } },
       {
         label: 'Retire them on the spot', fx: { military: -8 },
         run: (game, c, ctx) => {

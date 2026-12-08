@@ -11,7 +11,7 @@
 // newspaper and the history book will read them next (item 21). Saves keep every record (they are small);
 // the text log stays capped.
 
-const CHRONICLE = { KEEP: 6000, HALF_LIFE: 20 * 12 };
+const CHRONICLE = { KEEP: 6000, HALF_LIFE: 20 * RHYTHM.YEAR }; // in months: memory fades by half in twenty years
 
 function chronicle(game, t, actors, x, d, provinces) {
   const r = { t, a: (actors || []).filter(id => id != null && id >= 0), m: game.month, x: +clamp(x == null ? 0.5 : x, 0, 1).toFixed(3) };
@@ -33,7 +33,8 @@ function chronicleOf(game, f) {
 }
 
 // What lies between two nations: the records naming both, each weighed by its size and fading by half
-// every twenty years. Wars and capitulations count against; returns { weight, records }.
+// every twenty years. Every kind of record counts alike for now (how much lies between them, not
+// whether it is friendly); readers that need a sign split by `t`. Returns { weight, records }.
 function memoryBetween(game, a, b) {
   const recs = chronicleOf(game, { between: [a, b] });
   let w = 0;

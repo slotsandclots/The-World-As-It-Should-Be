@@ -102,16 +102,21 @@ test('structured history: records written beside the news agree with it, survive
       warEnd: [n('warEnd'), cnt(/^The .* has ended [(]/)], default: [n('default'), cnt(/ defaults on its debt: /)], leftGold: [n('leftGold'), cnt(/ leaves the gold standard; /)],
       bankCrisis: [n('bankCrisis'), cnt(/^Bank run in |^Banking crisis in .*: the state spends/)],
       law: [n('law'), cnt(/ adopts a new law: /)], election: [n('election'), cnt(/ election: .* wins /)], alliance: [n('alliance'), cnt(/ sign a defensive alliance[.]/)],
-      allianceBroken: [n('allianceBroken'), cnt(/ breaks off its alliance with /)], annexation: [n('annexation'), cnt(/ has ceased to exist, annexed by | is (integrated into|annexed by) /)] };
+      allianceBroken: [n('allianceBroken'), cnt(/ breaks off its alliance with /)], annexation: [n('annexation'), cnt(/ has ceased to exist, annexed by /)] };
+    // Absorbing a subject is one event and one record, weighed as an absorption, not a conquest.
+    const ga = createGame('chron2', { size: 'small', countries: 6 }); const O = ga.countries[0], S = ga.countries[1];
+    S.overlord = O.id; S.subjectType = 'vassal'; const before = (ga.chronicle || []).length; absorbSubject(ga, S.id, true);
+    const absorbed = (ga.chronicle || []).slice(before), absorbOk = !S.alive && absorbed.length === 1 && absorbed[0].t === 'annexation' && absorbed[0].x === 0.5 && absorbed[0].d && absorbed[0].d.peaceful;
     const w = chronicleOf(g, { t: 'war' })[0];
     const mem = w ? memoryBetween(g, w.a[0], w.a[1]) : null;
     const sv = deserializeGame(serializeGame(g));
-    return { pairs, total: (g.chronicle || []).length, kept: (sv.chronicle || []).length === (g.chronicle || []).length, mem: mem && mem.weight > 0 && mem.records.length > 0, shape: !w || (Array.isArray(w.a) && typeof w.m === 'number' && w.x >= 0 && w.x <= 1) }; })()`);
+    return { pairs, total: (g.chronicle || []).length, kept: (sv.chronicle || []).length === (g.chronicle || []).length, mem: mem && mem.weight > 0 && mem.records.length > 0, absorbOk, absorbed, shape: !w || (Array.isArray(w.a) && typeof w.m === 'number' && w.x >= 0 && w.x <= 1) }; })()`);
   for (const k in r.pairs) assert(r.pairs[k][0] === r.pairs[k][1], k + ': records ' + r.pairs[k][0] + ' vs news ' + r.pairs[k][1]);
   assert(r.total > 0 && r.pairs.war[0] > 0, 'a 25-year world should have a history: ' + JSON.stringify(r.pairs));
   assert(r.kept, 'saves should keep every record');
   assert(r.mem, 'two nations that fought should remember it');
   assert(r.shape, 'records should carry type, actors, month and a magnitude in 0..1');
+  assert(r.absorbOk, 'absorbing a subject should leave one peaceful annexation record: ' + JSON.stringify(r.absorbed));
 });
 
 test('save and load round-trip', () => {

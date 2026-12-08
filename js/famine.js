@@ -94,6 +94,14 @@ function famineFactor(p, farm) {
   return (1 - FAMINE.SCAR_WORK * s) * (farm ? 1 - FAMINE.SCAR_FARM * s : 1);
 }
 
+// Money spent on grain in a famine (relief, or the poor's last savings) becomes grain demand at the next
+// production pass (economy.js): the grain is bought from the market, not conjured.
+function famineGrainDemand(c, money) {
+  const E = c && c.econ, P = E && E.prices && E.prices.grain;
+  if (!(money > 0) || !(P > 0)) return;
+  E.famineGrain = (E.famineGrain || 0) + money / P;
+}
+
 function famineYear(c) { return (c._fam = c._fam || { dead: 0, fled: 0, relief: 0, req: 0, months: 0 }); }
 
 function tickFamine(game) {
@@ -108,9 +116,11 @@ function tickFamine(game) {
     const relief = p.famine || after ? famineRelief(game, c) : null;
     const poorN = F.POOR.reduce((s, t) => s + (p.pops[t] || 0), 0);
     if (relief && relief !== 'none' && poorN > 0) {
-      // Relief: a share of a basic basket for every poor mouth, paid by the treasury or by the owners.
+      // Relief: a share of a basic basket for every poor mouth, paid by the treasury or by the owners. The
+      // money buys real grain: it goes on the nation's grain demand (famineGrainDemand), so the farms and
+      // importers who sell it are paid and a famine's relief bids up the price of bread.
       const bill = poorN * ((c.econ && c.econ.cost && c.econ.cost.basic) || 0.12) * F.RELIEF;
-      if (relief === 'buy') { const amt = perStep(bill) / 1e6; c.treasury -= amt; famineYear(c).relief += amt; f += F.RELIEF; }
+      if (relief === 'buy') { const amt = perStep(bill) / 1e6; c.treasury -= amt; famineYear(c).relief += amt; f += F.RELIEF; famineGrainDemand(c, perStep(bill)); }
       else {
         let owed = perStep(bill);
         for (const t of ['landowners', 'capitalists']) {
@@ -121,6 +131,7 @@ function tickFamine(game) {
         }
         const paid = 1 - owed / Math.max(1e-9, perStep(bill));
         f += F.RELIEF * paid;
+        famineGrainDemand(c, perStep(bill) - owed);
         adjust(c, { business: -perStep(1.5) });
       }
     }
@@ -147,7 +158,8 @@ function tickFamine(game) {
     p.pop -= dead; p.famine.dead += dead;
     // The famine scars the province: survivors weakened, fields fallow, savings spent on bread.
     p.famScar = Math.min(F.SCAR_MAX, (p.famScar || 0) + F.SCAR_DEAD * dead / Math.max(1, p.pop + dead) + perStep(F.SCAR_MONTH));
-    if (p.wealth) for (const t of F.POOR) p.wealth[t] = (p.wealth[t] || 0) * (1 - perStep(F.SAVINGS));
+    // What they spend on bread is bought on the market like any other grain.
+    if (p.wealth) for (const t of F.POOR) { const w = p.wealth[t] || 0, s = w * perStep(F.SAVINGS); p.wealth[t] = w - s; famineGrainDemand(c, s * (p.pops[t] || 0)); }
     const Y = famineYear(c); Y.dead += dead;
     const N = c._famNow || (c._famNow = { dead: 0, provs: 0 }); N.dead += dead; N.provs++;
   }

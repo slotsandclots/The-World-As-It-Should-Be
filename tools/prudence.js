@@ -92,7 +92,7 @@ const who = PICK === 'democracy' ? 'mid-sized democracy' : 'mid-sized nation', h
 console.log(`\n\nPrudent-nation check: ${SEEDS} worlds × ${YEARS} years, the same ${who} played as usual and ${how} (${((Date.now() - t0) / 1000).toFixed(0)}s)\n`);
 console.log(`Democracies picked: ${rows.filter(r => r.usual.democracy).length} of ${rows.length}; prudent laws in place ${(mean(rows.map(r => r.prudent.lawShare)) * 100).toFixed(0)}% of months.\n`);
 const already = rows.filter(r => r.usual.startLaws === 'regulated/centralBank').length;
-console.log(`Already prudent at the start (regulated banks and a central bank): ${already} of ${rows.length} worlds; there the two runs differ only by chance, so a second table below leaves them out.\n`);
+console.log(`Already prudent at the start (regulated banks and a central bank): ${already} of ${rows.length} worlds; there the two runs differ only by chance, ${already ? "so a second table below leaves them out" : "so no second table is needed"}.\n`);
 console.log('Measure'.padEnd(34) + 'As usual'.padStart(10) + 'Prudent'.padStart(10) + '   Better in');
 for (const [k, label, dir] of KEYS) {
   const u = mean(rows.map(r => r.usual[k])), p = mean(rows.map(r => r.prudent[k]));

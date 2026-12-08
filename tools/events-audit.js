@@ -100,7 +100,7 @@ function auditWorld(seed) {
       }
       if (STAGE[ev.id]) for (const c0 of alive) {
         const t = fresh(), c = t.countries[c0.id]; t.player = c.id;
-        STAGE[ev.id](t, c);
+        try { STAGE[ev.id](t, c); } catch (e) { continue; } // a nation the staging cannot fit (no leader, say) is skipped
         if (holds(t, c, ev)) return { c: c0, cond: true, staged: true };
       }
       g.player = alive[0].id;
