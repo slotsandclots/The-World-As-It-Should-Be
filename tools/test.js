@@ -1547,6 +1547,44 @@ test('closed loop, phase 2, layer 3: banks lend abroad at market rates, and a de
   assert(r.sane.length === 0, r.sane.join('; '));
 });
 
+test('the arrears trap: interest past paying is added to the debt, and three years of arrears end in a settlement', () => {
+  const r = run(`(() => {
+    const g = createGame('arrears', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive);
+    const A = alive[1], L = alive[2], H = alive[3];
+    for (const o of alive) { o.econ.capitalOffer = 0; o.extDebt = null; o.econ.bankAbroad = 0; o.extDefaulted = null; o.econ.attack = null; o.econ.fxCrisis = 0; o.econ.arrearsSince = null; o.econ.tradeBalance = 0; o.econ.bankCrisis = 1; if (o.debt) o.debt.crisis = 0; o.econ.reserves = reserveTarget(o); }
+    // A nation deep in arrears, owing a lender abroad; another holds the world's spare reserves.
+    A.econ.reserves = -A.gdp * 0.4; A.extDebt = { [L.id]: A.gdp * 0.2 };
+    H.econ.reserves = reserveTarget(H) + A.gdp * 2;
+    const res0 = A.econ.reserves, lend0 = L.econ.reserves, debt0 = A.extDebt[L.id];
+    const net0 = alive.reduce((s, o) => s + o.econ.reserves, 0);
+    tickPayments(g);
+    const unpaid = A.econ.interestUnpaid, grew = A.extDebt[L.id] > debt0, lenderUnpaid = L.econ.reserves <= lend0 + 1e-9;
+    const noDeeper = A.econ.reserves >= res0 - 1e-9;
+    const drift1 = Math.abs(alive.reduce((s, o) => s + o.econ.reserves, 0) - net0);
+    const since = A.econ.arrearsSince, left0 = arrearsLeft(g, A);
+    // Three years later the creditors force a settlement: a default, the unpaid bills carried by the reserve holder.
+    A.econ.arrearsSince = g.month - PAY.ARREARS_MONTHS;
+    const arr = arrearsOf(A), hres = H.econ.reserves, net1 = alive.reduce((s, o) => s + o.econ.reserves, 0);
+    tickPayments(g);
+    return { unpaid, grew, lenderUnpaid, noDeeper, drift1, since, left0, defaulted: A.extDefaulted === g.month, cleared: A.econ.reserves > -A.gdp * 0.05,
+      hPaid: hres - H.econ.reserves, arr, hLoan: (A.extDebt || {})[H.id] || 0, after: A.econ.arrearsSince, months: PAY.ARREARS_MONTHS, cut: PAY.ARREARS_CUT, news: g.log.slice(-30).some(n => /unpaid import bills/.test(n.text || n.msg || String(n))), sane: __sane(g) };
+  })()`);
+  assert(r.unpaid > 0 && r.grew, 'interest a nation in arrears cannot pay should be added to its debt');
+  assert(r.lenderUnpaid, 'the lender should not receive reserves the borrower does not have');
+  assert(r.noDeeper, 'unpaid interest should not dig the arrears deeper');
+  assert(r.drift1 < 1e-6, `paying interest should move reserves, not create them (${r.drift1})`);
+  assert(r.since != null && r.left0 === r.months, `the arrears should start counting (${r.since}, ${r.left0})`);
+  assert(r.defaulted, 'three years of arrears should end in a default');
+  assert(r.cleared, 'the settlement should clear the unpaid import bills');
+  assert(r.hPaid > r.arr * 0.9, `the reserve holder should carry the settled bills (${r.hPaid} of ${r.arr})`);
+  assert(Math.abs(r.hLoan - r.hPaid * (1 - r.cut)) < 1e-6 * Math.max(1, r.hPaid), 'half the settled bills should become a loan from the holder');
+  assert(r.after == null, 'the settlement should end the arrears spell');
+  assert(r.news, 'the settlement should make the news');
+  assert(r.sane.length === 0, r.sane.join(', '));
+});
+
 test('time constants: on the monthly step every helper is exact; on a weekly step a year adds up the same', () => {
   const r = run(`(() => {
     const xs = [0, 0.1, 0.3, 0.995, 1 / 60, 0.0012, 7.25];

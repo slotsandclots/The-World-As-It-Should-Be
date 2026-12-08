@@ -53,7 +53,42 @@ const PAY = {
   BANK_LEND: 0.01,      // share of their surplus reserves banks offer abroad each month
   REPAY: 1 / 120,       // foreign loans are paid down over about ten years
   RATE_CUT: 8,          // borrowing falls by this much per point of rate above the base plus 2%
+  ARREARS_SQ: 0.2,      // imports cut by more than this: the nation is in arrears (the payments crisis)
+  ARREARS_MONTHS: 36,   // arrears that run this long end in a default: the creditors force a settlement
+  ARREARS_CUT: 0.5,     // the share of the unpaid import bills written off in a settlement; the rest becomes a loan
 };
+// Arrears: what the nation owes for imports it could not pay (reserves below zero), in billions.
+function arrearsOf(c) { return c.econ && c.econ.reserves < 0 ? -c.econ.reserves : 0; }
+// Months until the creditors force a settlement of the arrears (null when not in arrears, 0 when due).
+function arrearsLeft(game, c) {
+  const E = c.econ;
+  if (!E || E.arrearsSince == null) return null;
+  return Math.max(0, PAY.ARREARS_MONTHS - (game.month - E.arrearsSince));
+}
+// A settlement of the arrears, part of a default: the nations that hold the world's spare reserves
+// (who were paid for what the debtor bought) carry them. Half is written off, at their cost; the rest
+// they lend, so it becomes foreign debt owed to them. As far as their spare reserves reach.
+function settleArrears(game, c) {
+  const E = c.econ, owed = arrearsOf(c);
+  if (owed <= 0) return null;
+  const holders = game.countries.filter(o => o.alive && o.econ && o !== c && o.econ.reserves > reserveTarget(o));
+  let spare = 0; for (const o of holders) spare += o.econ.reserves - reserveTarget(o);
+  const settled = Math.min(owed, spare);
+  if (settled <= 0) return null;
+  const losers = [];
+  c.extDebt = c.extDebt || {};
+  for (const o of holders) {
+    const part = settled * (o.econ.reserves - reserveTarget(o)) / spare;
+    o.econ.reserves -= part;
+    const loan = part * (1 - PAY.ARREARS_CUT);
+    c.extDebt[o.id] = (c.extDebt[o.id] || 0) + loan;
+    if (part - loan > o.gdp * 0.001) { addRel(game, c.id, o.id, -10); losers.push([o, part - loan]); }
+  }
+  E.reserves += settled;
+  E.arrearsSince = null;
+  E.arrearsSettled = { month: game.month, settled, cut: settled * PAY.ARREARS_CUT };
+  return { settled, losers: losers.sort((a, b) => b[1] - a[1]) };
+}
 function onGold(c) { return !!(c.laws && c.laws.monetary === 'gold'); }
 
 // The exchange rate: a currency falls as reserves run short and rises as they pile up.
@@ -109,15 +144,19 @@ function tickPayments(game) {
     E.res0 = E.reserves;
     // The trade balance is a monthly rate; this step's share of it settles in reserves.
     E.reserves += perStep(E.tradeBalance || 0);
-    E.interestOut = 0;
+    E.interestOut = 0; E.interestUnpaid = 0;
     E.rateAbroad = extRate(c, game);
     const rate = perYear(E.rateAbroad);
     for (const k in c.extDebt || {}) {
       const L = game.countries[k], due = c.extDebt[k] * rate;
       if (!L || !L.alive) { delete c.extDebt[k]; continue; }
       // Paid by the borrowers at home, in reserves to the lenders, as income for the lending owners.
-      E.reserves -= due; L.econ.reserves += due; E.interestOut += due;
-      payAtHome(c, due); L.econ.investPool += due * 1e6;
+      // Only out of reserves the nation has: what it cannot pay is added to what it owes that lender
+      // (BUG-051: interest paid out of reserves it did not have dug the arrears deeper every year).
+      const paid = Math.min(due, Math.max(0, E.reserves)), owed = due - paid;
+      E.reserves -= paid; L.econ.reserves += paid; E.interestOut += paid;
+      payAtHome(c, paid); L.econ.investPool += paid * 1e6;
+      if (owed > 0) { c.extDebt[k] += owed; E.interestUnpaid += owed; }
     }
     // Loans are paid down over time, out of reserves when there are any; the banks' share goes back to the banks.
     const debt0 = extDebtOf(c);
@@ -196,7 +235,10 @@ function tickPayments(game) {
       E.reserves -= pay; payAtHome(c, pay);
     }
     // One default at a time: a nation that defaulted in the last five years is not counted as defaulting again.
-    if (debt > c.gdp * 1.2 && !(c.extDefaulted != null && game.month - c.extDefaulted < PAY.DEFAULT_MEMORY)) foreignDefault(game, c);
+    // Arrears (unpaid import bills: reserves below zero) count with the debt, and arrears that have
+    // run for ARREARS_MONTHS end in a default too: the creditors force a settlement.
+    const fresh = !(c.extDefaulted != null && game.month - c.extDefaulted < PAY.DEFAULT_MEMORY);
+    if (fresh && (debt + arrearsOf(c) > c.gdp * 1.2 || arrearsLeft(game, c) === 0)) foreignDefault(game, c);
     // Reserves are judged against the size of the economy: trade is small, but reparations and debts are not.
     const r = (E.reserves - target) / Math.max(0.01, c.gdp);
     tickCurrency(game, c, r, wpl);
@@ -206,6 +248,9 @@ function tickPayments(game) {
     if (E.importSqueeze < 0.005) E.importSqueeze = 0;
     if (sq > 0.2 && !E.payCrisis) { E.payCrisis = game.month; logNews(game, `${c.name} runs out of foreign currency and must cut its imports.`, 'econ', [c.id]); if (isPlayer(game, c) && !game.pending.some(p => p.type === 'payCrisis')) game.pending.push({ type: 'payCrisis' }); }
     if (sq === 0 && E.payCrisis && E.reserves > target) E.payCrisis = null;
+    // How long the arrears have run (imports cut by more than ARREARS_SQ), for the settlement above.
+    if (sq > PAY.ARREARS_SQ) { if (E.arrearsSince == null) E.arrearsSince = game.month; }
+    else if (sq === 0) E.arrearsSince = null;
   }
   // Gold leaves with the deficit (and with fleeing capital) and comes in with the surplus (and with capital
   // fleeing to it); the money supply follows it (money.js). Measured once every nation has paid and fled.
@@ -376,9 +421,13 @@ function foreignDefault(game, c) {
     }
     c.extDebt[k] -= loss;
   }
+  // Unpaid import bills are settled with the debts.
+  const arr = settleArrears(game, c);
   c.extDefaulted = game.month;
-  logNews(game, `${c.name} defaults on its foreign debts; its creditors abroad take heavy losses.`, 'econ', [c.id, ...Object.keys(c.extDebt).map(Number)]);
-  if (isPlayer(game, c)) notify(game, 'Default on Foreign Debts', 'We could not pay what we owe abroad. Half of our foreign debt is written off, but lenders and their governments will not forget: no one abroad will lend to us for five years.');
+  const arrText = arr ? ` Its unpaid import bills ($${arr.settled.toFixed(1)}B) are settled: half written off${arr.losers.length ? `, most of it at the cost of ${arr.losers.slice(0, 2).map(l => l[0].name).join(' and ')}` : ''}, half turned into loans.` : '';
+  logNews(game, `${c.name} defaults on its foreign debts; its creditors abroad take heavy losses.${arrText}`, 'econ', [c.id, ...Object.keys(c.extDebt).map(Number)]);
+  if (isPlayer(game, c)) notify(game, 'Default on Foreign Debts', `We could not pay what we owe abroad. Half of our foreign debt is written off${arr ? `, and our unpaid import bills ($${arr.settled.toFixed(1)}B) are settled: half written off, half turned into loans, so we can pay for imports again` : ''}. But lenders and their governments will not forget: no one abroad will lend to us for five years.`);
+  if (arr) for (const [o, lost] of arr.losers) if (isPlayer(game, o)) notify(game, 'Unpaid Bills Written Off', `${c.name} has defaulted, and its unpaid import bills are settled by the nations that hold the world's spare reserves. Our share: $${lost.toFixed(1)}B written off, and as much again lent to them.`);
 }
 
 // A repayment to one lender: the banks' share back to the banks (as reserves), the rest to the owners.
