@@ -76,6 +76,7 @@ function absorbSubject(game, subId, peaceful) {
     if (peaceful && p.conquered) p.conquered.month = game.month - 60;
   }
   if (!peaceful) addInfamy(game, O.id, 15);
+  chronicle(game, 'annexation', [O.id, subId], peaceful ? 0.5 : 0.8, { subject: true, peaceful: !!peaceful });
   logNews(game, `${S.name} is ${peaceful ? 'integrated into' : 'annexed by'} ${O.name}.`, 'diplo', [O.id, subId]);
 }
 

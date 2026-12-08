@@ -559,6 +559,7 @@ function runElection(game, c) {
     c.approval = clamp(c.approval + 2, 0, 100);
   }
   const wp = c.parties[wi];
+  chronicle(game, 'election', [c.id], shares[wi], { party: wp.name, seats: seats[wi], majority: seats[wi] >= MAJORITY });
   logNews(game, `${c.name} election: ${wp.name} wins ${seats[wi]}/200 seats (${(shares[wi] * 100).toFixed(1)}%)${seats[wi] >= MAJORITY ? ', an outright majority' : ', short of a majority'}.`, 'election', [c.id]);
   if (isPlayer(game, c)) {
     if (won) { c.termsWon++; c.coalition = null; }
@@ -650,6 +651,7 @@ function changeGovernment(game, c, newGov, how, opts) {
   game.stats.regimeChanges++;
 
   const verb = how === 'coup' ? 'Military coup in' : how === 'revolution' ? 'Revolution in' : how === 'conquest' ? 'Regime imposed on' : 'Reform in';
+  chronicle(game, 'regime', [c.id], how === 'reform' ? 0.3 : 0.6, { how, from: old, to: newGov });
   logNews(game, `${verb} ${c.name}! The ${oldFormal} is no more: the ${formalName(c)} is proclaimed under ${leaderLine(c)}.`, 'gov', [c.id]);
   if (isPlayer(game, c) && (how === 'coup' || how === 'revolution')) {
     game.pending.push({ type: 'deposed', how, gov: newGov, oldGov: old, oldFormal });
@@ -737,6 +739,7 @@ function declareWar(game, aId, bId, opts) {
   game.wars.push(war);
   game.mapDirty = true;
   game.stats.wars++;
+  chronicle(game, 'war', [aId, bId], clamp((A.army + B.army) / Math.max(1, A.pop + B.pop) * 20, 0.1, 1), { war: war.id, coalition: !!opts.coalition });
   // Wars of aggression make a nation infamous, unless the target was itself a menace.
   if (!opts.coalition && (B.infamy || 0) < INFAMY.coalitionAt) addInfamy(game, aId, INFAMY.war);
   setRel(game, aId, bId, -100);
@@ -881,6 +884,7 @@ function eliminateCountry(game, id, by) {
   for (const w of game.wars) { w.a = w.a.filter(x => x !== id); w.b = w.b.filter(x => x !== id); }
   for (const o of game.countries) { o.allies = o.allies.filter(x => x !== id); o.trade = o.trade.filter(x => x !== id); }
   if (typeof pruneBlocMembers === 'function') pruneBlocMembers(game);
+  chronicle(game, 'annexation', [by, id], 1);
   logNews(game, `${formalName(c)} has ceased to exist, annexed by ${game.countries[by].name}.`, 'war', [id, by]);
   if (id === game.player) game.pending.push({ type: 'gameover', reason: `${formalName(c)} has been conquered by ${formalName(game.countries[by])}. Your nation is no more.` });
 }
@@ -913,6 +917,7 @@ function capitulate(game, war, loserId, takerId) {
   loser.bled = (loser.bled || 0) + ((war.dead && war.dead[loserId]) || 0) / Math.max(1, loser.pop);
   for (const e of enemies) { game.truces[truceKey(loserId, e)] = game.month + 60; setRel(game, loserId, e, -60); }
   adjust(loser, { stability: -10, approval: -10 });
+  chronicle(game, 'capitulation', [loserId, takerId], 0.7, { war: war.id });
   logNews(game, `${loser.name} capitulates in the ${war.name} and cedes territory to ${game.countries[takerId].name}.`, 'war', [loserId, takerId]);
   if (loserId === game.player && loser.alive) notify(game, 'We Have Capitulated', `With our capital in enemy hands, we were forced to sign a humiliating peace in the ${war.name}, ceding more territory.`);
   if (enemies.includes(game.player)) toastPlayer(game, `${loser.name} capitulates! We gain territory.`, 'good');
@@ -945,6 +950,7 @@ function endWar(game, war, reason) {
   const verdict = war.gainsA > war.gainsB ? `${game.countries[war.a[0] ?? 0].name}'s side came out ahead` : war.gainsB > war.gainsA ? 'the defenders came out ahead' : 'neither side gained much';
   const L = war.lost || { A: 0, B: 0 }, fallen = L.A + L.B;
   const toll = fallen >= 50 ? ` ${fmtSoldiers(fallen)} soldiers fell in ${(war.fought ? war.fought.A + war.fought.B : 0)} battles.` : '';
+  chronicle(game, 'warEnd', war.a.concat(war.b), clamp(fallen / Math.max(1, war.a.concat(war.b).reduce((s, id) => s + (game.countries[id].pop || 0), 0)) * 200, 0.05, 1), { war: war.id, reason, months: game.month - war.start, fallen: Math.round(fallen) });
   logNews(game, `The ${war.name} has ended (${reason === 'peace' ? 'negotiated peace' : reason}); ${verdict}.${toll}`, 'war', war.a.concat(war.b));
   // Remembered after the peace: the record of the war (warfare.js), for the war screen and the year in review.
   (game.pastWars = game.pastWars || []).push({ id: war.id, name: war.name, start: war.start, end: game.month, reason, world: war.world || undefined,
@@ -1180,6 +1186,7 @@ function tickDiplomacy(game) {
     const war = atWarWith(game, c.id, o.id);
     if (c.allies.includes(o.id) && rel < 15) {
       removeAlly(game, c.id, o.id);
+      chronicle(game, 'allianceBroken', [c.id, o.id], 0.4);
       logNews(game, `${c.name} breaks off its alliance with ${o.name}.`, 'diplo', [c.id, o.id]);
       if (o.id === game.player) notify(game, 'Alliance Broken', `${formalName(c)} has broken off its alliance with us.`);
     }
@@ -1208,6 +1215,7 @@ function tickDiplomacy(game) {
     if (!c.allies.includes(o.id) && rel > 65 && !checkAction(game, c, allyAct, o, { scope: 'diplo' }) && rng.chance(0.03 * emb)) {
       payCost(c, allyAct, o); recordActionWait(game, c, allyAct, o, { scope: 'diplo' });
       c.allies.push(o.id); o.allies.push(c.id);
+      chronicle(game, 'alliance', [c.id, o.id], 0.4);
       logNews(game, `${c.name} and ${o.name} sign a defensive alliance.`, 'diplo', [c.id, o.id]);
     }
   }
@@ -2017,6 +2025,7 @@ const DIPLO_ACTIONS = registerActionTable('diplo', [
       const p = clamp((relation(game, c.id, t.id) - 40) / 45 - ideoDist(GOVS[c.gov], GOVS[t.gov]) * 0.2, 0.05, 0.95);
       if (!game.rng.chance(p)) return `${t.name} politely declines an alliance.`;
       c.allies.push(t.id); t.allies.push(c.id); addRel(game, c.id, t.id, 10);
+      chronicle(game, 'alliance', [c.id, t.id], 0.4);
       logNews(game, `${c.name} and ${t.name} sign a defensive alliance.`, 'diplo', [c.id, t.id]);
       return `${t.name} accepts! We are now allies.`;
     },
@@ -2241,7 +2250,7 @@ function serializeGame(game) {
     lastEvents: game.lastEvents, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
-    hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
+    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
   }, saveReplacer);
 }
 
@@ -2326,7 +2335,7 @@ function deserializeGame(str) {
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
-    hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
+    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
   };
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;

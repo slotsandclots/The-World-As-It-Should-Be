@@ -93,6 +93,7 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
       elections: electionLines.length, hung: electionLines.filter(n => /short of a majority/.test(n.text)).length,
       lawsAdopted: count(/adopts a new law/), referendums: count(/referendum/),
       crises: crisisKinds, survivors: alive.length, govs,
+      records: (g.chronicle || []).reduce((o, r) => { o[r.t] = (o[r.t] || 0) + 1; return o; }, {}),
       growthMean: +(mean(growth) * 100).toFixed(2), growthSd: +(sd(growth) * 100).toFixed(2), growthTotalSd: +(sd(growthTotal) * 100).toFixed(2), calmFalling: +(calmGrowth.filter(x => x < 0).length / Math.max(1, calmGrowth.length)).toFixed(3),
       recessionShare: +(recessions / Math.max(1, nationYears)).toFixed(3), depressions,
       priceCV: +priceCV.toFixed(3), priceRange: +priceRange.toFixed(2),
@@ -167,6 +168,9 @@ summary.acf = acfAvg;
 console.log(`\n  Growth autocorrelation at 1..5 years: ${acfAvg.join('  ')}   (a cycle: positive at 1, negative at 3-5)`);
 console.log('\n  Crises per world:');
 for (const [k, v] of Object.entries(crises).sort((a, b) => b[1] - a[1])) console.log(`    ${k.padEnd(44)} ${v.toFixed(1)}`);
+const recs = {};
+for (const w of worlds) for (const k in w.records || {}) recs[k] = (recs[k] || 0) + w.records[k] / worlds.length;
+if (Object.keys(recs).length) console.log('\n  History records per world: ' + Object.entries(recs).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(' · '));
 const bad = worlds.reduce((s, w) => s + w.sane, 0);
 if (bad) console.log(`\n  WARNING: ${bad} sanity problems found.`);
 const out = opt('out');

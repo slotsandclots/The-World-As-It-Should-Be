@@ -657,6 +657,7 @@ function startCivilWar(game, c, uprising, split) {
   game.wars.push(war);
   game.stats.wars++;
   game.stats.civilWars = (game.stats.civilWars || 0) + 1;
+  chronicle(game, 'civilWar', war.a.concat(war.b), 0.8, { war: war.id });
 
   // If a foreign patron was arming the rebels, they immediately back the rebel side.
   if (uprising.patronId != null) {
@@ -761,6 +762,7 @@ function reuniteCivilWar(game, war, loserId) {
       W.capital = C.origCapital;
     }
     game.stats.regimeChanges++;
+    chronicle(game, 'regime', [W.id], 0.8, { how: 'civil war', to: W.gov });
     if (typeof ideaShock === 'function') ideaShock(game, W, W.gov);
   } else {
     W.igSuppressed = W.igSuppressed || {};
@@ -986,6 +988,7 @@ function resolveSecession(game, c, info, choice) {
   game.wars.push(war);
   game.stats.wars++;
   game.stats.secessionWars = (game.stats.secessionWars || 0) + 1;
+  chronicle(game, 'secession', war.a.concat(war.b), 0.6, { war: war.id });
   adjust(c, { stability: -6 });
   game.mapDirty = true;
 
