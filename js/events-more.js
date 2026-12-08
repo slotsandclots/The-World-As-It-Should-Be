@@ -81,6 +81,14 @@ function evShiftGrievance(game, c, delta, provId) {
   }
 }
 
+// The academy's breakthrough: who can make one, and how many months of the nation's own research each answer gains.
+const ACADEMY = { UNI: 0.03, EDU: 3, FUND: 4, INDUSTRY: 1.5, PUBLISH: 2 };
+function academyMonths(c, months) {
+  if (!c.research || !c.research.current) return 0;
+  c.research.progress += researchRate(c) * months;
+  return months;
+}
+
 function evMoveShift(c, key, dSup, dRad) {
   const m = c.movements && c.movements[key];
   if (!m) return;
@@ -563,26 +571,30 @@ EVENTS.push(
 
   // ==================================================== SCIENCE, UNIVERSITIES & PRESS
   {
+    // An expression of the nation's research base (tech.js, ideas.js): it fires only where the academy has the
+    // graduates and the schools' budget to make one (graduates 3% of adults or more, education 3% of GDP or more;
+    // about a fifth of nation-months, where before it fired whenever anything was being researched), and every
+    // answer is measured in months of the nation's own research (researchRate), so a richer academy gains more.
     id: 'breakthrough', kind: 'expression', title: 'Breakthrough at the Academy', weight: 0.85,
-    cond: (game, c) => !!(c.research && c.research.current && TECHS[c.research.current]),
+    cond: (game, c) => !!(c.research && c.research.current && TECHS[c.research.current]) && (c.uni || 0) >= ACADEMY.UNI && (c.policy.education || 0) >= ACADEMY.EDU,
     text: (game, c) => {
       const t = TECHS[c.research.current];
-      return `Researchers at the national academy have made an unexpected breakthrough on "${t ? t.name : 'our current project'}". With extra laboratory equipment they could finish months ahead of schedule.`;
+      return `With ${((c.uni || 0) * 100).toFixed(1)}% of adults university-educated and ${(c.policy.education || 0).toFixed(1)}% of GDP spent on schools, researchers at the national academy have made an unexpected breakthrough on "${t ? t.name : 'our current project'}". With extra laboratory equipment they could finish months ahead of schedule.`;
     },
     options: [
       { label: 'Pour state funds into the laboratory', fx: { money: -0.004, intelligentsia: 4 },
-        run: (game, c) => { if (c.research && c.research.current) c.research.progress += 28; return 'The academy races ahead toward completion.'; } },
+        run: (game, c) => { const m = academyMonths(c, ACADEMY.FUND); return m ? `The academy races ahead: ${m} months of research gained.` : ''; } },
       { label: 'Turn the prototypes straight over to industry', fx: { business: 4 },
         run: (game, c) => {
           const p = evRichProvince(game, c);
           if (p) addBuilding(p, 'toolWorks', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
-          if (c.research && c.research.current) c.research.progress += 10;
+          academyMonths(c, ACADEMY.INDUSTRY);
           return p ? `A new tool works opens in ${p.name} using the prototype.` : '';
         } },
       { label: 'Publish the findings in international journals', fx: { intelligentsia: 6, approval: 2 },
         run: (game, c) => {
           for (const n of getNeighbors(game, c.id)) addRel(game, c.id, n, 6);
-          if (c.research && c.research.current) c.research.progress += 12;
+          academyMonths(c, ACADEMY.PUBLISH);
           return 'Foreign universities hail our scientists. Neighbor relations +6.';
         } },
     ],
