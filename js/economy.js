@@ -550,12 +550,13 @@ function tickProduction(game, warmup) {
     p.fill = fill;
     const occFac = 1 - 0.5 * occupationFactor(game, p);
     const harvFac = typeof harvestFactor === 'function' ? harvestFactor(p) : 1;
+    const famWork = typeof famineFactor === 'function' ? famineFactor(p, false) : 1, famFarm = typeof famineFactor === 'function' ? famineFactor(p, true) : 1;
     for (const b of p.buildings) {
       const def = BUILDINGS[b.t];
       let jw = 0, jf = 0;
       for (const t in def.jobs) { const tt = mapOwnerJob(c, t); jw += def.jobs[t]; jf += def.jobs[t] * fill[tt]; }
       b.staff = jw ? jf / jw : 1;
-      const scale = b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (def.kind === 'Agriculture' ? harvFac : 1);
+      const scale = b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (def.kind === 'Agriculture' ? harvFac * famFarm : famWork);
       let inF = 1;
       for (const g in def.in) {
         const f = effF[g];
@@ -571,7 +572,7 @@ function tickProduction(game, warmup) {
     const peasants = p.pops.peasants;
     const pCap = typeof peasantLandCap === 'function' ? peasantLandCap(p, c) : 1e12;
     const effPeasants = Number.isFinite(pCap) ? peasants / Math.hypot(1, peasants / pCap) : peasants;
-    p.subsist = effPeasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac;
+    p.subsist = effPeasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac * famFarm;
     E.S.grain += p.subsist;
   }
 

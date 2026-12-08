@@ -853,9 +853,10 @@ test('refugees flee the fighting: home first, then abroad by the host\'s stance;
     // Every province of ours fought over: no safety at home, so they go abroad. A closed border turns them back.
     for (const p of mine) p.occ = n;
     const others = g.countries.filter(k => k.alive && k.id !== 0 && k.id !== n);
-    for (const k of others) k.refugeeStance = 'close';
+    for (const k of others) { k.refugeeStance = 'close'; k.infamy = 0; }
     c._ref = null;
     const pop1 = total(); tickRefugees(g);
+    const infClosed = others.some(k => (k.infamy || 0) > 0);
     const Yc = Object.assign({}, c._ref), conservedC = Math.abs(pop1 - total() - (Yc.road || 0) - (Yc.wall || 0)) < 1e-6 * pop1;
     for (const k of others) k.refugeeStance = 'admit';
     c._ref = null; const relBefore = {}; for (const k of others) relBefore[k.id] = relation(g, 0, k.id);
@@ -874,12 +875,13 @@ test('refugees flee the fighting: home first, then abroad by the host\'s stance;
     g.wars = []; c._ref = null;
     for (let i = 0; i < 6; i++) tickRefugees(g);
     const back = (c._ref || {}).back || 0;
-    return { con: !!con[occ.id], fled1: Y1.fled, home1: Y1.home, abroad1: Y1.abroad, displaced, conserved1, turned: Yc.turned, wall: Yc.wall, abroadC: Yc.abroad, conservedC,
+    return { infClosed, con: !!con[occ.id], fled1: Y1.fled, home1: Y1.home, abroad1: Y1.abroad, displaced, conserved1, turned: Yc.turned, wall: Yc.wall, abroadC: Yc.abroad, conservedC,
       abroadA: Ya.abroad, hosted, kinAll, kinNone, recs, playerSet, autoBack, back, bad: __sane(g) }; })()`);
   assert(r.con, 'an occupied province should be fought over');
   assert(r.fled1 > 0 && r.home1 > 0 && !r.abroad1, 'with safe land at home, refugees should stay in the country: ' + JSON.stringify([r.fled1, r.home1, r.abroad1]));
   assert(r.displaced > 0, 'the displaced at home should be counted');
   assert(r.conserved1 && r.conservedC, 'people lost should equal the dead counted');
+  assert(r.infClosed, 'closing the border on refugees should cost a little standing in the world');
   assert(r.turned > 0 && r.wall > 0 && !r.abroadC, 'a closed border should turn refugees back, with deaths: ' + JSON.stringify([r.turned, r.wall, r.abroadC]));
   assert(r.abroadA > 0 && r.hosted > 0, 'an open border should shelter refugees abroad');
   assert(r.kinAll === 1 && r.kinNone === 0, 'kin only should admit our culture and turn away others: ' + r.kinAll + ' ' + r.kinNone);
@@ -895,7 +897,11 @@ test('famine: hunger builds into mass death and flight; relief costs the treasur
     const P = g.world.provinces, c = g.countries[0];
     const p = P.find(q => q.owner === 0 && q.pops && q.pops.peasants > 1000);
     const starve = () => { p.fb = Object.assign({}, p.fb, { peasants: 0.05, laborers: 0.05 }); };
-    // Hunger builds month by month before a famine.
+    // Poverty alone does not starve a province: without a disaster, hunger does not build.
+    p.harvest = null; p.occ = undefined; g.wars = []; c.econ.importSqueeze = 0;
+    starve(); tickFamine(g); const noDisaster = !(p.hunger > 0);
+    // A failed harvest does: hunger builds month by month before a famine.
+    p.harvest = { loss: 0.3, months: 24, cause: 'drought', since: g.month };
     starve(); tickFamine(g); const h1 = p.hunger, early = !p.famine;
     let m = 0; while (!p.famine && m < 12) { starve(); tickFamine(g); m++; }
     const started = !!p.famine;
@@ -905,6 +911,8 @@ test('famine: hunger builds into mass death and flight; relief costs the treasur
     starve(); tickFamine(g);
     const died = poor0 - (p.pops.peasants + p.pops.laborers), popSync = Math.abs((pop0 - p.pop) - died) < 1e-6 * pop0, legFell = c.legitimacy < leg0;
     const remembered0 = (c.famineMemory || 0) > 0 && (c.movements.agrarian.angry || 0) > 0;
+    const wP0 = p.wealth.peasants; starve(); tickFamine(g); const spent = p.wealth.peasants < wP0;
+    const scarred = (p.famScar || 0) > 0 && famineFactor(p, true) < famineFactor(p, false) && famineFactor(p, false) < 1;
     const bFam = naturalGrowth(p, 1, c).birth, fSave = p.famine; p.famine = undefined; const bNorm = naturalGrowth(p, 1, c).birth; p.famine = fSave;
     // Buying grain costs the treasury.
     setFamineRelief(g, c, 'buy'); const t1 = c.treasury; starve(); tickFamine(g); const paid = t1 - c.treasury;
@@ -916,14 +924,21 @@ test('famine: hunger builds into mass death and flight; relief costs the treasur
     const con = contestedProvinces(g)[p.id] === FAMINE.FLEE;
     const sv = deserializeGame(serializeGame(g)); const kept = !!sv.world.provinces[p.id].famine && sv.world.provinces[p.id].hunger > 0;
     // Fed again, hunger eases and the famine ends, remembered.
+    p.harvest = null;
     let k = 0; while (p.famine && k < 24) { p.fb = Object.assign({}, p.fb, { peasants: 1, laborers: 1 }); tickFamine(g); k++; }
     setFamineRelief(g, c, 'auto');
-    return { h1, early, started, died, popSync, legFell, remembered0, fewerBirths: bFam < bNorm, paid, owners: w0 - w1, con, kept, ended: !p.famine, remembered: (c.famines || []).length > 0, auto: c.famineRelief == null, bad: __sane(g) }; })()`);
+    const scarKept = (deserializeGame(serializeGame(g)).world.provinces[p.id].famScar || 0) > 0;
+    const sc0 = p.famScar || 0; for (let i = 0; i < 60; i++) tickFamine(g); const faded = (p.famScar || 0) < sc0 * 0.4;
+    return { spent, scarred, scarKept, faded, noDisaster, h1, early, started, died, popSync, legFell, remembered0, fewerBirths: bFam < bNorm, paid, owners: w0 - w1, con, kept, ended: !p.famine, remembered: (c.famines || []).length > 0, auto: c.famineRelief == null, bad: __sane(g) }; })()`);
+  assert(r.noDisaster, 'poverty alone, without a disaster, should not build hunger');
   assert(r.h1 > 0 && r.early, 'hunger should build before a famine begins');
   assert(r.started, 'months of starvation should start a famine');
   assert(r.died > 0 && r.popSync, 'a famine should kill the poor, and the province population should follow');
   assert(r.legFell, 'famine deaths should cost the right to rule');
   assert(r.remembered0, 'a famine should be remembered in the countryside');
+  assert(r.spent, 'the starving poor should spend their savings on food');
+  assert(r.scarred, 'a famine should scar the province: all work less, the farms most');
+  assert(r.scarKept && r.faded, 'the scar should survive a save and fade over the years');
   assert(r.fewerBirths, 'fewer children should be born in a famine');
   assert(r.paid > 0, 'buying grain should cost the treasury');
   assert(r.owners > 0, 'requisition should take from the owners');
@@ -966,7 +981,14 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
     const massacre = { ok: m.ok, killed: m.dead > 0 && Math.abs(pop2 - total() - m.dead) < 1e-6 * pop2, scar: (c.legitScar || 0) > 0, rec: (c.atrocities || []).length === 3 };
     c.legitimacy = 100; tickRemoval(g); const capped = c.legitimacy < 100;
     const sv = deserializeGame(serializeGame(g)); const kept = (sv.countries[0].atrocities || []).length === 3;
-    return { refusedFree, canDeport, deport, cooled, expel, noMassacre, massacre, capped, kept, bad: __sane(g) }; })()`);
+    // A free state may deport or expel with the laws and the public behind it, never massacre.
+    const gov0 = c.gov, free = Object.keys(GOVS).find(k => GOVS[k].elections === 'free'); c.gov = free;
+    c.laws.suffrage = 'universal'; ensureMovements(c).nationalist.support = 2; c.approval = 40;
+    const freeNoSupport = !removalAllowed(c, 'deport') && !removalAllowed(c, 'expel') && /public/.test(removalWhyNot(c, 'expel'));
+    c.movements.nationalist.support = 15; c.approval = 70;
+    const freeSupported = removalAllowed(c, 'deport') && removalAllowed(c, 'expel') && !removalAllowed(c, 'massacre');
+    c.gov = gov0;
+    return { refusedFree, canDeport, deport, cooled, expel, noMassacre, massacre, capped, kept, freeNoSupport, freeSupported, bad: __sane(g) }; })()`);
   assert(r.refusedFree, 'a free state with equal citizenship should have no means to deport');
   assert(r.canDeport, 'restricted citizenship and a gendarmerie should allow deportation only');
   for (const k in r.deport) assert(r.deport[k], 'deportation: ' + k + ' ' + JSON.stringify(r.deport));
@@ -976,6 +998,8 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
   for (const k in r.massacre) assert(r.massacre[k], 'massacre: ' + k + ' ' + JSON.stringify(r.massacre));
   assert(r.capped, 'the scar should cap legitimacy');
   assert(r.kept, 'the record should survive save/load');
+  assert(r.freeNoSupport, 'a free state without public support should not deport or expel, and be told why');
+  assert(r.freeSupported, 'a free state with the laws and the public behind it may deport or expel, but not massacre');
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
