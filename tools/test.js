@@ -2582,7 +2582,6 @@ test('AI governments under a currency attack weigh what the player sees: backers
     c.econ.unemployment = 0.02; c.ideo.econ = 0; const calm = goldPatience(g, c), sup = leaveSup();
     c.econ.unemployment = 0.12; const jobless = goldPatience(g, c);
     c.econ.unemployment = 0.02; c.ideo.econ = 0.8; const right = goldPatience(g, c);
-    // The interest groups' reaction moves it: a government whose backers lose by leaving holds longer.
     c.econ.unemployment = u0; c.ideo.econ = e0; c.econ.attack = null;
     return { calm, jobless, right, sup, expect: 9 + Math.max(-7, Math.min(7, -sup * 5)) };
   })()`);
