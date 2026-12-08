@@ -93,7 +93,7 @@ function frontPage(game, readerId, month, visible) {
     count: items.length,
     // The month in numbers, for the box beside the stories.
     numbers: reader ? [
-      ['Growth', reader.growthAvg != null ? reader.growthAvg * 1200 : null, '%/yr'],
+      ['Growth', reader.growthAvg != null ? (typeof yearlyOf === 'function' ? yearlyOf(reader.growthAvg * 100) : reader.growthAvg * 1200) : null, '%/yr'],
       ['Inflation', typeof inflationYoY === 'function' && E && E.pl != null ? inflationYoY(reader) * 100 : null, '%'],
       ['Unemployment', E && E.unemployment != null ? E.unemployment * 100 : null, '%'],
       ['Wars in the world', (game.wars || []).length, ''],

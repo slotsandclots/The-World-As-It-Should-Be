@@ -139,7 +139,8 @@ Object.assign(UI, {
 
   creditHtml(c, g) {
     const E = ensureCredit(c), law = c.laws.banking || 'regulated';
-    const phase = cyclePhase(c), lev = E.credit / Math.max(1, (E.gdpRealM || E.gdpM) * 12);
+    const yrGdp = typeof yearlyOf === 'function' ? yearlyOf(E.gdpRealM || E.gdpM) : (E.gdpRealM || E.gdpM) * 12;
+    const phase = cyclePhase(c), lev = E.credit / Math.max(1, yrGdp);
     const capR = E.bankCap / Math.max(1, E.credit);
     let h = `<div class="card"><h3>${icon('ledger', 16)} Credit and the business cycle</h3>
       <p class="small muted" style="margin-top:0"><b>${esc(LAW_CATS.banking.opts[law].name)}</b>: ${BANKING_INFO[law]} Businesses borrow to build when confidence is high and money is cheap; new capacity arrives later, often after demand has peaked, and debts that outrun profits end in bankruptcies.</p>`;
@@ -463,7 +464,7 @@ Object.assign(UI, {
       <div class="kv"><span>GDP (real)</span><span>${fmtMoney(c.gdp)}</span></div>
       <div class="kv"><span>GDP (in currency)</span><span>${fmtMoney(c.gdpNom || c.gdp)}</span></div>
       <div class="kv"><span>Per capita</span><span>$${(c.gdpPerCap * 1000).toFixed(0)}</span></div>
-      <div class="kv" data-tip="growth"><span>Growth</span><span class="${c.growthAvg < 0 ? 'bad' : 'good'}">${fmtSigned(c.growthAvg * 1200)}%/yr</span></div>
+      <div class="kv" data-tip="growth"><span>Growth</span><span class="${c.growthAvg < 0 ? 'bad' : 'good'}">${fmtSigned(typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg * 100) : c.growthAvg * 1200)}%/yr</span></div>
       <div class="kv" data-tip="treasury"><span>Treasury</span><span class="${c.treasury < 0 ? 'bad' : ''}">${fmtMoney(c.treasury)}${debt > 0 ? ` (${pct(debt)} debt)` : ''}</span></div>
       <div class="kv"><span>Army</span><span>${this.slideSpan('army', c.army, fmtPop, false)}</span></div>
       <div class="kv"><span>Strength</span><span>${this.slideSpan('strength', strength(c), v => v.toFixed(0), false)}</span></div>
@@ -482,7 +483,7 @@ Object.assign(UI, {
     </div>`;
     h += `<div class="card"><h3>Public opinion</h3><p class="small">The public is <b>${ideologyText(c.ideo)}</b>. Distance from the regime feeds unrest.</p>${compassSVG(c)}<p class="small muted compass-leg"><span><i class="leg-pub"></i> public</span><span><i class="leg-reg" style="background:${gv.color}"></i> regime</span>${gv.party === 'multi' ? '<span><i class="leg-pty"></i> parties</span>' : ''}</p></div>`;
     if (c.mods.length) {
-      h += `<div class="card"><h3>Active effects</h3><div class="mods">${c.mods.filter(m => FX_LABELS[m.key] || m.key === 'growth').map(m => `${esc(m.label)}: ${m.key === 'growth' ? fmtSigned(m.v * 1200) + '% growth' : fmtSigned(m.v, 0) + ' ' + FX_LABELS[m.key]} (${m.months} mo)`).join('<br>') || 'Propaganda campaign running'}</div></div>`;
+      h += `<div class="card"><h3>Active effects</h3><div class="mods">${c.mods.filter(m => FX_LABELS[m.key] || m.key === 'growth').map(m => `${esc(m.label)}: ${m.key === 'growth' ? fmtSigned(typeof yearlyOf === 'function' ? yearlyOf(m.v * 100) : m.v * 1200) + '% growth' : fmtSigned(m.v, 0) + ' ' + FX_LABELS[m.key]} (${m.months} mo)`).join('<br>') || 'Propaganda campaign running'}</div></div>`;
     }
     return h;
   },
@@ -728,7 +729,7 @@ Object.assign(UI, {
     let h = this.exposureHtml(c, g) + this.moneyHtml(c, g) + this.creditHtml(c, g) + this.debtHtml(c, g) + this.paymentsHtml(c, g) + `<div class="card grid2">
       <div class="kv"><span>GDP</span><span>${fmtMoney(c.gdp)}</span></div>
       <div class="kv"><span>Per capita</span><span>$${(c.gdpPerCap * 1000).toFixed(0)}</span></div>
-      <div class="kv" data-tip="growth"><span>Growth</span><span class="${c.growthAvg < 0 ? 'bad' : 'good'}">${fmtSigned(c.growthAvg * 1200)}%/yr</span></div>
+      <div class="kv" data-tip="growth"><span>Growth</span><span class="${c.growthAvg < 0 ? 'bad' : 'good'}">${fmtSigned(typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg * 100) : c.growthAvg * 1200)}%/yr</span></div>
       <div class="kv" data-tip="growth"><span>Productivity</span><span>${E.tech.toFixed(2)}×</span></div>
       <div class="kv"><span>Unemployment</span><span class="${E.unemployment > 0.08 ? 'bad' : ''}">${pct(E.unemployment, 1)}</span></div>
       <div class="kv" data-tip="treasury"><span>Treasury</span><span class="${c.treasury < 0 ? 'bad' : ''}">${fmtMoney(c.treasury)}</span></div>
@@ -810,7 +811,8 @@ Object.assign(UI, {
     for (const t of BUILDING_KEYS) {
       const def = BUILDINGS[t], o = ind[t], p = pros.find(x => x.t === t);
       if (def.kind !== kind) { kind = def.kind; h += `<tr class="ind-cat"><td colspan="6" class="small muted">${kind}</td></tr>`; }
-      const ins = Object.keys(def.in).map(x => GOODS[x].name).join(', ');
+      const insMap = typeof inputsOf === 'function' ? inputsOf(E, t) : def.in;
+      const ins = Object.keys(insMap).map(x => GOODS[x].name).join(', ');
       const tip = `${def.name}: makes ${GOODS[Object.keys(def.out)[0]].name} from ${ins}${def.res ? ' · needs ' + RES_INFO[def.res].toLowerCase() : ''}${o.levels ? ` · ${o.stateLevels}/${o.levels} state-owned` : ''}`;
       const canNat = M.canNationalize && o.levels > o.stateLevels;
       const canPriv = M.canPrivatize && o.stateLevels > 0;
@@ -1062,11 +1064,14 @@ Object.assign(UI, {
   // for the slider as it stands, against where it was heading, and which of our exports feel it.
   tariffAnswerHtml(c, g, from) {
     if (typeof tariffAnswerTarget !== 'function' || !c.econ) return '';
-    const a0 = tariffAnswerTarget(g, c, from.tariff), a1 = tariffAnswerTarget(g, c, c.policy.tariff), d = Math.round((a1 - a0) * 100);
+    const eff = typeof effectiveTariff === 'function' ? effectiveTariff(g, c) : c.policy.tariff;
+    if (eff !== c.policy.tariff) return '';
+    const a0 = tariffAnswerTarget(g, c, from.tariff), a1 = tariffAnswerTarget(g, c, eff), d = Math.round((a1 - a0) * 100);
     if (!d) return '';
     const E = c.econ, W = g.worldMarket, val = k => (E.exports[k] || 0) * (W && W.prices ? W.prices[k] || 0 : 0);
     const top = GOOD_KEYS.filter(k => val(k) > 0).sort((x, y) => val(y) - val(x)).slice(0, 3).map(k => esc(GOODS[k].name.toLowerCase()));
-    return `<div class="small" title="Partners lean the tariffs they charge on our goods toward ours, by half the gap between our tariff and the world's, over about a year."><b>Our partners' answer, over about a year:</b> they would charge about ${Math.abs(d)} points ${d > 0 ? 'more' : 'less'} on our goods than they are heading to now, so our exporters ${d > 0 ? 'lose' : 'gain'} reach abroad${top.length ? `, most in ${top.join(', ')}` : ''}.</div>`;
+    const pts = Math.abs(d), u = pts === 1 ? 'point' : 'points';
+    return `<div class="small" title="Partners lean the tariffs they charge on our goods toward ours, by half the gap between our tariff and the world's, over about a year."><b>Our partners' answer, over about a year:</b> they would charge about ${pts} ${u} ${d > 0 ? 'more' : 'less'} on our goods than they are heading to now, so our exporters ${d > 0 ? 'lose' : 'gain'} reach abroad${top.length ? `, most in ${top.join(', ')}` : ''}.</div>`;
   },
 
   updatePolicyLabels() {

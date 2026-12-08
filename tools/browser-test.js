@@ -603,6 +603,42 @@ const { chromium } = require('playwright');
   if (hcScaledCheck.lgBg !== 'rgb(255, 255, 255)' || hcScaledCheck.tipBg !== 'rgb(255, 255, 255)' || hcScaledCheck.lgBorder !== 'rgb(36, 24, 12)') {
     errors.push('High contrast failed to style #map-legend / #map-tooltip: ' + JSON.stringify(hcScaledCheck));
   }
+  const uiRegressionCheck = await page.evaluate(() => {
+    const out = {};
+    const tb = document.getElementById('topbar');
+    const parseRgb = s => (s.match(/\d+/g) || []).slice(0, 3).map(Number);
+    const luma = rgb => 0.2126 * (rgb[0] || 0) + 0.7152 * (rgb[1] || 0) + 0.0722 * (rgb[2] || 0);
+    if (tb) {
+      const pGood = document.createElement('span'); pGood.style.color = 'var(--good)';
+      const pBad = document.createElement('span'); pBad.style.color = 'var(--bad)';
+      tb.append(pGood, pBad);
+      out.hcTopbarGoodColor = getComputedStyle(pGood).color;
+      out.hcTopbarBadColor = getComputedStyle(pBad).color;
+      out.hcTopbarGoodLuma = luma(parseRgb(out.hcTopbarGoodColor));
+      out.hcTopbarBadLuma = luma(parseRgb(out.hcTopbarBadColor));
+      pGood.remove(); pBad.remove();
+    }
+    out.dateTip = typeof tipHtml === 'function' ? tipHtml('date') : '';
+    out.onePtText = typeof tariffAnswerText === 'function' ? tariffAnswerText({ econ: { tariffAnswer: 0.01 } }) : '';
+    const g = App.game, c = g.countries[g.player];
+    const origBlocs = g.blocs, origTariff = c.policy.tariff;
+    c.policy.tariff = 0.05;
+    g.blocs = [{ id: 9999, name: 'Test Union', type: 'customs', members: [c.id], tariff: 0.25 }];
+    out.blocAnswer = UI.tariffAnswerHtml(c, g, { tariff: 0.35 });
+    g.blocs = origBlocs; c.policy.tariff = origTariff;
+    const origSub = c.econ.fuelSub && c.econ.fuelSub.applianceFactory;
+    if (!c.econ.fuelSub) c.econ.fuelSub = {};
+    c.econ.fuelSub.applianceFactory = 0.2;
+    const indHtml = UI.industryHtml(c, g);
+    if (origSub === undefined) delete c.econ.fuelSub.applianceFactory; else c.econ.fuelSub.applianceFactory = origSub;
+    out.hasCoalTip = /Appliance Factory: makes Appliances from [^"]*Coal/.test(indHtml);
+    return out;
+  });
+  if (!(uiRegressionCheck.hcTopbarGoodLuma > 130 && uiRegressionCheck.hcTopbarBadLuma > 130)) errors.push('High contrast #topbar semantic colors are too dark on #120c07: ' + JSON.stringify(uiRegressionCheck));
+  if (!/1.?5 set the speed/.test(uiRegressionCheck.dateTip)) errors.push('Date tooltip missing 1-5 speed shortcut note: ' + uiRegressionCheck.dateTip);
+  if (!/1 point more/.test(uiRegressionCheck.onePtText)) errors.push('tariffAnswerText pluralized 1 point: ' + uiRegressionCheck.onePtText);
+  if (uiRegressionCheck.blocAnswer !== '') errors.push('tariffAnswerHtml rendered for customs union member: ' + uiRegressionCheck.blocAnswer);
+  if (!uiRegressionCheck.hasCoalTip) errors.push('Appliance Factory tooltip omitted substituted Coal input');
   await page.click('.backdrop button:has-text("Reset defaults")');
   await page.click('.backdrop button:has-text("Done")');
   await drain();
