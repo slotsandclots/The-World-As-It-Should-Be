@@ -84,6 +84,10 @@ function auditWorld(seed) {
       succession: (g, c) => { c.leader.age = 70; },
       enablingAct: (g, c) => { c.leader.demagogue = true; },
       breadShortage: (g, c) => { c.econ.prices.grain = GOODS.grain.base * 1.4; },
+      languageSchools: (g, c) => {
+        const ps = provincesOf(g, c.id).filter(p => p.id !== c.capital), o = g.countries.find(x => x.id !== c.id && x.culture != null && x.culture !== c.culture);
+        if (ps.length && o) ps[0].culture = o.culture;
+      },
     };
     const holds = (g, c, ev) => { try { return !ev.cond || !!ev.cond(g, c, genericCtx(g, c)); } catch (e) { return false; } };
     // A nation the event could fire for (its condition holds), with its context; otherwise one where it
