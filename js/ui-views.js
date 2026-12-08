@@ -158,14 +158,23 @@ Object.assign(UI, {
         <div class="kv"><span>New lending</span><span>${pct((E.lending / (E.moneyStep || 1)) / Math.max(1, E.gdpRealM || E.gdpM), 1)} of output</span></div>
         <div class="kv"><span>Defaults</span><span class="${E.defaults > 0.003 ? 'bad' : ''}">${pct(yearlyOf(E.defaults), 1)} a year</span></div>
       </div>`;
-    // 4c: sticky wages and unemployment insurance.
+    // 4c: wage bargaining (economy.js, bargainParts), sticky wages and unemployment insurance.
+    const bargainTip = (c) => {
+      const B = bargainParts(c), cur = c.econ.bargain || 1;
+      const lines = B.parts.map(q => `${q.label}: ${fmtSigned(q.v * 100)}%`);
+      return `Outside farming, wages take ${pct(ECON.LABOR_SHARE * cur)} of what businesses make (the standard is ${pct(ECON.LABOR_SHARE)}). Set by bargaining under the labor law:\n` +
+        (lines.length ? lines.join('\n') : 'State unions hold pay where the state sets it') +
+        `\nHeading for ${fmtSigned((B.target - 1) * 100)}% over about a year, as contracts are renewed. A bigger share means more for workers and less profit for owners to invest.`;
+    };
     let nb = 0, sq = 0;
     for (const p of c._provs || []) for (const b of p.buildings) { nb++; if ((b.sq || 0) > 0.9) sq++; }
     const rr = E.uiRate || 0, uiS = E.uiShare || 0, uiA = E.uiAvg || 0;
     h += `<h4 style="margin:10px 0 4px">Wages and the jobless</h4>
-      <p class="small muted" style="margin-top:0">Wages are slow to fall, and slowest where unions bargain. When demand drops, pay eats the margin and owners lay workers off instead${c.laws.economy === 'planned' || !ownersAllowed(c) ? ' (a planned economy keeps its plants running instead)' : ''}. Unemployment insurance pays the jobless a share of their class's income. It is funded by contributions set at its long-run cost, so it runs a deficit in slumps and a surplus in booms.</p>
+      <p class="small muted" style="margin-top:0">The labor law sets how hard workers can bargain for their share: free unions win more when workers are scarce, and without protections employers cut pay when they are plentiful. Wages are slow to fall, and slowest where unions bargain. When demand drops, pay eats the margin and owners lay workers off instead${c.laws.economy === 'planned' || !ownersAllowed(c) ? ' (a planned economy keeps its plants running instead)' : ''}. Unemployment insurance pays the jobless a share of their class's income. It is funded by contributions set at its long-run cost, so it runs a deficit in slumps and a surplus in booms.</p>
       <div class="grid2">
         <div class="kv" title="Businesses where wages take over 90% of value added. Above 100%, owners lay workers off."><span>Businesses with squeezed margins</span><span class="${nb && sq / nb > 0.1 ? 'bad' : ''}">${nb ? pct(sq / nb) : '—'}</span></div>
+        <div class="kv" title="${esc(bargainTip(c))}"><span>Wages' share of value added</span><span class="${(E.bargain || 1) < 0.97 ? 'warn' : ''}">${pct(ECON.LABOR_SHARE * (E.bargain || 1))} (${fmtSigned(((E.bargain || 1) - 1) * 100)}% bargained)</span></div>
+        <div class="kv" title="Built up over years where unions are free and the labor movement is large; compulsory under state unions (which do not bargain); driven underground where unions are not protected. Members beyond a core give free unions their bargaining strength. Now heading for ${pct(unionMembersTarget(c))}."><span>Union members</span><span>${pct(unionMembers(c))} of wage earners</span></div>
         <div class="kv" title="Set by the labor law and the welfare budget."><span>Benefit, share of lost income</span><span>${pct(rr)}</span></div>
         <div class="kv"><span>Benefits paid</span><span>${pct(uiS, 2)} of output</span></div>
         <div class="kv"><span>Fund balance</span><span class="${uiA - uiS < -0.002 ? 'warn' : 'good'}">${fmtSigned((uiA - uiS) * 100)}% of output</span></div>
@@ -344,7 +353,13 @@ Object.assign(UI, {
     };
     const up = x => (x.delta || x.later - x.now) > 0;
     const gain = W.groups.filter(up), lose = W.groups.filter(x => !up(x));
-    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}</div>`;
+    // The labor law also changes wage bargaining (economy.js): show where wages' share would head.
+    let barg = '';
+    if (cat === 'labor' && typeof bargainParts === 'function' && c.econ) {
+      const now = bargainParts(c).target, then = bargainParts(c, opt).target, ls = ECON.LABOR_SHARE;
+      if (Math.abs(then - now) > 0.002) barg = `<div class="kv small" title="Outside farming, the labor law sets how hard workers bargain over what businesses make, read against today's labor market (${pct(c.econ.unemployment || 0, 1)} out of work) and the labor movement. The share moves over about a year as contracts are renewed. More for wages is less profit for owners to invest."><span>⚒ Wages' share of value added</span><span class="${then > now ? 'good' : 'bad'}">${pct(ls * now)} → ${pct(ls * then)} over a year · workers' pay ${fmtSigned((then / now - 1) * 100)}%, owners' profits ${fmtSigned(((1 - ls * then) / (1 - ls * now) - 1) * 100)}%</span></div>`;
+    }
+    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}</div>`;
   },
 
   // ------------------------------------------------------------------ ledger
@@ -947,7 +962,17 @@ Object.assign(UI, {
     const parts = mandateParts(g, c), m = mandateOf(g, c);
     const word = mandateWord(m);
     const why = parts.length ? parts.map(p => `${esc(p[0])} ${p[1] >= 0 ? '+' : '−'}${Math.abs(p[1]).toFixed(2)}`).join(' · ') : 'nothing behind it or against it';
-    return `<div class="small" style="margin:4px 0 6px"><b>Mandate:</b> <span class="${m >= 0.1 ? 'good' : m <= -0.1 ? 'bad' : 'muted'}">${word} (${m >= 0 ? '+' : '−'}${Math.abs(m).toFixed(2)})</span> <span class="muted">· ${why}. A strong mandate makes forcing a bill and breaking a promise cheaper, a weak one dearer.</span></div>`;
+    return `<div class="small" style="margin:4px 0 6px"><b>Mandate:</b> <span class="${m >= 0.1 ? 'good' : m <= -0.1 ? 'bad' : 'muted'}">${word} (${m >= 0 ? '+' : '−'}${Math.abs(m).toFixed(2)})</span> <span class="muted">· ${why}. A strong mandate makes forcing a bill and breaking a promise cheaper, a weak one dearer.</span></div>${this.pledgesHtml(c, g)}`;
+  },
+
+  // Bills we promised to consider (a petition, laws.js): broken if no bill comes by the deadline.
+  pledgesHtml(c, g) {
+    const P = (c.promises || []).filter(x => x.kind === 'law' && x.until != null);
+    if (!P.length) return '';
+    return '<div class="small" style="margin:0 0 6px"><b>Pledged bills:</b> ' + P.map(pr => {
+      const F = FACTIONS[pr.f], left = pr.until - g.month;
+      return `<span class="${left <= 3 ? 'bad' : 'muted'}" title="We promised the ${esc(F.name)} in ${gameDate(g, pr.month)} to consider their bill. Putting it forward keeps the promise even if the vote fails; if no bill comes by ${gameDate(g, pr.until)}, they lose ${Math.round(brokenPromiseCost(g, c))} loyalty at once, their leader remembers it, and they ask more next time.">${F.icon} "${esc(LAW_CATS[pr.cat].opts[pr.opt].name)}" for the ${esc(F.name)}: put it forward by ${gameDate(g, pr.until)} (${left} month${left === 1 ? '' : 's'} left)</span>`;
+    }).join(' · ') + '</div>';
   },
 
   // Forcing a bill through (laws.js, forceCosts): what it costs, and the rivals it makes.
@@ -1029,7 +1054,19 @@ Object.assign(UI, {
     const goods = W.goods.map(x => esc(GOODS[GOOD_KEYS[x.gi]].name.toLowerCase())).join(', ');
     return `<div class="small" style="margin-top:4px" title="A first-round estimate: the whole tariff reaches the price of the imported part of each good; trade inside a bloc and what buyers then do are left out."><b>The tariff ${up ? 'up' : 'down'}:</b> imports ${up ? 'dearer' : 'cheaper'} for buyers, ${W.consumers.slice(0, 4).map(cell).join(' · ')} of take-home income${W.goods.length ? `; home producers ${up ? 'sheltered' : 'exposed'} by about ${fmtMoney(Math.abs(W.shelter) / 1e6)} a month, most in ${goods}` : ''}.</div>`
       + (W.producers && W.producers.length ? `<div class="small" title="Each producing building passes its share of the shelter to wages (its wage bill over its value added) split over its jobs, and the rest to its owners: landowners for farms, capitalists otherwise${ownersAllowed(c) ? '' : '; here the state owns them'}."><b>Who the shelter reaches:</b> ${W.producers.slice(0, 4).map(cell).join(' · ')}${W.toState > 0 ? ' · the state takes the owners\' share' : ''}</div>` : '')
-      + (W.net && W.net.length ? `<div class="small"><b>Net, at once:</b> ${W.net.slice(0, 5).map(cell).join(' · ')} of take-home income</div>` : '');
+      + (W.net && W.net.length ? `<div class="small"><b>Net, at once:</b> ${W.net.slice(0, 5).map(cell).join(' · ')} of take-home income</div>` : '')
+      + this.tariffAnswerHtml(c, g, from);
+  },
+
+  // Partners answer our tariff over about a year (economy.js, updateTariffAnswer): where their answer heads
+  // for the slider as it stands, against where it was heading, and which of our exports feel it.
+  tariffAnswerHtml(c, g, from) {
+    if (typeof tariffAnswerTarget !== 'function' || !c.econ) return '';
+    const a0 = tariffAnswerTarget(g, c, from.tariff), a1 = tariffAnswerTarget(g, c, c.policy.tariff), d = Math.round((a1 - a0) * 100);
+    if (!d) return '';
+    const E = c.econ, W = g.worldMarket, val = k => (E.exports[k] || 0) * (W && W.prices ? W.prices[k] || 0 : 0);
+    const top = GOOD_KEYS.filter(k => val(k) > 0).sort((x, y) => val(y) - val(x)).slice(0, 3).map(k => esc(GOODS[k].name.toLowerCase()));
+    return `<div class="small" title="Partners lean the tariffs they charge on our goods toward ours, by half the gap between our tariff and the world's, over about a year."><b>Our partners' answer, over about a year:</b> they would charge about ${Math.abs(d)} points ${d > 0 ? 'more' : 'less'} on our goods than they are heading to now, so our exporters ${d > 0 ? 'lose' : 'gain'} reach abroad${top.length ? `, most in ${top.join(', ')}` : ''}.</div>`;
   },
 
   updatePolicyLabels() {

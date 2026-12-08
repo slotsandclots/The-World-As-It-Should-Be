@@ -276,7 +276,6 @@ function growthParts(game, c) {
     [`Trade agreements (${c.trade.length})`, ann(c.trade.length * 0.00005)],
     ['Catch-up potential', ann(Math.max(0, 1.5 - E.tech) * 0.0002)],
     ['Corruption drag', ann(-c.corruption * 0.000006)],
-    ['Regime structure', ann(g.growth * 0.6)],
     ['Leader traits', ann(T.growth || 0)],
     ['Laws', ann(LF.growth || 0)],
     ['Temporary effects', ann(M.growth || 0)],

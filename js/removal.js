@@ -124,12 +124,22 @@ function removalPreview(game, c, kind, p, cu) {
 }
 
 // Take n people of culture cu out of province p, across all classes; returns the people taken by class.
-function takePeople(p, cu, n) {
+// Savings are conserved: those taken carry `carry` of theirs (0 when they are driven out with nothing; the
+// total goes in taken.savings, not a class), and the rest of their property passes to those who stay
+// (seized houses, land and shops), so no money vanishes with them.
+function takePeople(p, cu, n, carry) {
   const share = (p.cult && p.cult[cu]) || 0;
   if (share <= 0 || n <= 0) return {};
   n = Math.min(n, p.pop * share * 0.95);
-  const f = n / Math.max(1, p.pop), taken = {};
-  for (const t of POP_KEYS) { const x = (p.pops[t] || 0) * f; p.pops[t] -= x; taken[t] = x; }
+  const f = n / Math.max(1, p.pop), taken = {}, keep = 1 - (carry || 0);
+  let savings = 0;
+  for (const t of POP_KEYS) {
+    const had = p.pops[t] || 0, x = had * f, w = p.wealth ? p.wealth[t] || 0 : 0;
+    p.pops[t] -= x; taken[t] = x;
+    savings += x * w * (carry || 0);
+    if (p.wealth && p.pops[t] > 1) p.wealth[t] = w * (had - x * (1 - keep)) / p.pops[t];
+  }
+  Object.defineProperty(taken, 'savings', { value: savings, enumerable: false });
   const before = p.pop;
   p.pop -= n;
   // Their share of the province falls by those taken.
@@ -158,7 +168,7 @@ function forcedRemoval(game, c, kind, pid, cu) {
     if (to) {
       const arrive = moved - dead;
       // They arrive with nothing, to work the land or the roads.
-      to.pops.peasants += arrive * 0.6; to.pops.laborers += arrive * 0.4; to.pop += arrive;
+      arriveWith(to, 'peasants', arrive * 0.6, 0); arriveWith(to, 'laborers', arrive * 0.4, 0); to.pop += arrive;
       to.cult[cu] = (to.cult[cu] || 0) + arrive / Math.max(1, to.pop); to.cult = normShares(to.cult);
       where = ` to ${to.name}`;
     }
@@ -169,11 +179,12 @@ function forcedRemoval(game, c, kind, pid, cu) {
     dead = moved * R.wall;
     const arrive = moved - dead;
     if (to) {
-      to.pops.laborers += arrive; to.pop += arrive;
+      arriveWith(to, 'laborers', arrive, 0); to.pop += arrive;
       to.cult[cu] = (to.cult[cu] || 0) + arrive / Math.max(1, to.pop); to.cult = normShares(to.cult);
       to.refugees = to.refugees || {};
-      // They could go home only if their province passed to their kin state.
-      const rec = to.refugees[p.id] || (to.refugees[p.id] = [0, kin ? kin.id : -1]);
+      // They could go home only if their province passed to their kin state (flag 2), and they go home as
+      // their own people. Kept apart from war refugees of the same province, who go home on other terms.
+      const rec = to.refugees[p.id + 'x'] || (to.refugees[p.id + 'x'] = [0, kin ? kin.id : -1, 2, cu]);
       rec[0] += arrive;
       where = ` into ${game.countries[to.owner].name}`;
     } else { dead = moved; }

@@ -20,7 +20,10 @@
 
 const FAMINE = {
   FB: 0.35,         // in a province struck by disaster, below this share of their basic food the poor go hungry
-  SQUEEZE: 0.3,     // imports cut by more than this share (no foreign currency, a blockade) count as a disaster
+  SQUEEZE: 0.3,     // imports cut by more than this share (no foreign currency, a blockade) count as a disaster ...
+  SQUEEZE_MONTHS: 24, // ... for this long after the cut begins: a nation long in arrears has rearranged what it eats
+                      // and buys, and chronic want alone does not make a famine (the owner's decision)
+  HUNGER_MAX: 3,    // hunger stops building here (deaths already peak at twice AT), so a famine can end within a year of its cause
   BUILD: 1,         // hunger added in a month with no food at all (in proportion to the shortfall)
   EASE: 0.15,       // share of hunger that eases each month once they eat (a famine outlasts its cause)
   AT: 1,            // hunger at which a famine begins
@@ -75,15 +78,20 @@ function poorFood(p) {
 function famineStricken(game, p) {
   if (p.harvest) return true;
   if (p.occ != null) return true;
-  const c = game.countries[p.owner];
-  return !!(c && c.econ && (c.econ.importSqueeze || 0) > FAMINE.SQUEEZE);
+  return squeezeStricken(game, game.countries[p.owner]);
+}
+
+// Imports cut off count as a disaster while the cut is new (E.squeezeFrom, kept by tickFamine).
+function squeezeStricken(game, c) {
+  const E = c && c.econ;
+  return !!(E && (E.importSqueeze || 0) > FAMINE.SQUEEZE && E.squeezeFrom != null && game.month - E.squeezeFrom < FAMINE.SQUEEZE_MONTHS);
 }
 
 function famineCause(game, p) {
   const c = game.countries[p.owner];
   if (p.harvest) return p.harvest.cause === 'drought' ? 'drought' : p.harvest.cause === 'blight' ? 'blight' : 'floods';
   if (p.occ != null || (typeof isAtWar === 'function' && isAtWar(game, p.owner))) return 'war';
-  if (c && c.econ && (c.econ.importSqueeze || 0) > FAMINE.SQUEEZE) return 'no money for imports';
+  if (squeezeStricken(game, c)) return 'no money for imports';
   return 'war';
 }
 
@@ -94,11 +102,27 @@ function famineFactor(p, farm) {
   return (1 - FAMINE.SCAR_WORK * s) * (farm ? 1 - FAMINE.SCAR_FARM * s : 1);
 }
 
+// Money spent on grain in a famine (relief, or the poor's last savings) becomes grain demand at the next
+// production pass (economy.js): the grain is bought from the market, not conjured.
+function famineGrainDemand(c, money) {
+  const E = c && c.econ, P = E && E.prices && E.prices.grain;
+  if (!(money > 0) || !(P > 0)) return;
+  E.famineGrain = (E.famineGrain || 0) + money / P;
+}
+
 function famineYear(c) { return (c._fam = c._fam || { dead: 0, fled: 0, relief: 0, req: 0, months: 0 }); }
 
 function tickFamine(game) {
   const provs = game.world.provinces, F = FAMINE;
-  for (const c of game.countries) c._famNow = null;
+  for (const c of game.countries) {
+    c._famNow = null;
+    // When the import cut began: cleared once imports flow again (half the disaster line), so a new cut is a new shock.
+    const E = c.econ;
+    if (!E) continue;
+    const sq = E.importSqueeze || 0;
+    if (sq > F.SQUEEZE) { if (E.squeezeFrom == null) E.squeezeFrom = game.month; }
+    else if (sq < F.SQUEEZE / 2) E.squeezeFrom = undefined;
+  }
   for (const p of provs) {
     if (p.owner < 0 || !p.pops) { p.hunger = undefined; p.famine = undefined; continue; }
     const c = game.countries[p.owner];
@@ -108,9 +132,11 @@ function tickFamine(game) {
     const relief = p.famine || after ? famineRelief(game, c) : null;
     const poorN = F.POOR.reduce((s, t) => s + (p.pops[t] || 0), 0);
     if (relief && relief !== 'none' && poorN > 0) {
-      // Relief: a share of a basic basket for every poor mouth, paid by the treasury or by the owners.
+      // Relief: a share of a basic basket for every poor mouth, paid by the treasury or by the owners. The
+      // money buys real grain: it goes on the nation's grain demand (famineGrainDemand), so the farms and
+      // importers who sell it are paid and a famine's relief bids up the price of bread.
       const bill = poorN * ((c.econ && c.econ.cost && c.econ.cost.basic) || 0.12) * F.RELIEF;
-      if (relief === 'buy') { const amt = perStep(bill) / 1e6; c.treasury -= amt; famineYear(c).relief += amt; f += F.RELIEF; }
+      if (relief === 'buy') { const amt = perStep(bill) / 1e6; c.treasury -= amt; famineYear(c).relief += amt; f += F.RELIEF; famineGrainDemand(c, perStep(bill)); }
       else {
         let owed = perStep(bill);
         for (const t of ['landowners', 'capitalists']) {
@@ -121,6 +147,7 @@ function tickFamine(game) {
         }
         const paid = 1 - owed / Math.max(1e-9, perStep(bill));
         f += F.RELIEF * paid;
+        famineGrainDemand(c, perStep(bill) - owed);
         adjust(c, { business: -perStep(1.5) });
       }
     }
@@ -129,7 +156,7 @@ function tickFamine(game) {
     // Hunger builds only where a disaster strikes (famineStricken); there the line is higher, since the poor's usual
     // food is gone. Elsewhere it eases, however poor the province.
     const line = famineStricken(game, p) ? F.FB : 0;
-    let h = f < line ? h0 + perStep(F.BUILD * (line - f) / line) : h0 * decay(1 - F.EASE);
+    let h = f < line ? Math.min(F.HUNGER_MAX, h0 + perStep(F.BUILD * (line - f) / line)) : h0 * decay(1 - F.EASE);
     if (h < 0.01) h = 0;
     p.hunger = h || undefined;
     if (!p.famine && h >= F.AT) {
@@ -147,7 +174,8 @@ function tickFamine(game) {
     p.pop -= dead; p.famine.dead += dead;
     // The famine scars the province: survivors weakened, fields fallow, savings spent on bread.
     p.famScar = Math.min(F.SCAR_MAX, (p.famScar || 0) + F.SCAR_DEAD * dead / Math.max(1, p.pop + dead) + perStep(F.SCAR_MONTH));
-    if (p.wealth) for (const t of F.POOR) p.wealth[t] = (p.wealth[t] || 0) * (1 - perStep(F.SAVINGS));
+    // What they spend on bread is bought on the market like any other grain.
+    if (p.wealth) for (const t of F.POOR) { const w = p.wealth[t] || 0, s = w * perStep(F.SAVINGS); p.wealth[t] = w - s; famineGrainDemand(c, s * (p.pops[t] || 0)); }
     const Y = famineYear(c); Y.dead += dead;
     const N = c._famNow || (c._famNow = { dead: 0, provs: 0 }); N.dead += dead; N.provs++;
   }
