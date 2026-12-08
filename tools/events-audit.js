@@ -27,7 +27,7 @@ function audit() {
   return per[0].map((r, i) => {
     const all = per.map(p => p[i]);
     return Object.assign({}, r, {
-      condHeld: all.some(x => x.condHeld),
+      condHeld: all.some(x => x.condHeld), staged: all.every(x => !x.condHeld || x.staged),
       opts: r.opts.map((o, j) => {
         // Worlds where the option is not on offer (its own condition fails) do not count.
         const offered = all.map(x => x.opts[j]).filter(x => !x.na), os = offered.length ? offered : all.map(x => x.opts[j]);
@@ -73,14 +73,30 @@ function auditWorld(seed) {
       const min = POST_KEYS.map(p => c.cabinet[p]).find(Boolean);
       return { other, min: min && min.id, gen: c.generals && c.generals[0] && c.generals[0].id, dis: c.dissidents && c.dissidents[0] && c.dissidents[0].id, party: opp && opp.id };
     };
-    // A nation the event could fire for (its condition holds), with its context; otherwise the first nation.
+    // Rare constitutional moments seldom happen in a 3-year-old world, so their answers could not be
+    // seen to change anything. Where no nation meets the condition, the audit stages it on one that
+    // could (an emergency declared, a long-serving leader, a collapsing approval, an old monarch, a
+    // demagogue elected), and plays the answers from there.
+    const STAGE = {
+      exception: (g, c) => { c.emergency = true; },
+      termLimit: (g, c) => { c.leader.since = g.month - 100; },
+      impeachment: (g, c) => { c.approval = 25; c.legitimacy = 50; },
+      succession: (g, c) => { c.leader.age = 70; },
+      enablingAct: (g, c) => { c.leader.demagogue = true; },
+    };
+    const holds = (g, c, ev) => { try { return !ev.cond || !!ev.cond(g, c, genericCtx(g, c)); } catch (e) { return false; } };
+    // A nation the event could fire for (its condition holds), with its context; otherwise one where it
+    // can be staged; otherwise the first nation.
     const pick = (g, ev) => {
       const alive = g.countries.filter(c => c.alive);
       for (const c of alive) {
         g.player = c.id;
-        let ok = false;
-        try { ok = !ev.cond || !!ev.cond(g, c, genericCtx(g, c)); } catch (e) { ok = false; }
-        if (ok) return { c, cond: true };
+        if (holds(g, c, ev)) return { c, cond: true };
+      }
+      if (STAGE[ev.id]) for (const c0 of alive) {
+        const t = fresh(), c = t.countries[c0.id]; t.player = c.id;
+        STAGE[ev.id](t, c);
+        if (holds(t, c, ev)) return { c: c0, cond: true, staged: true };
       }
       g.player = alive[0].id;
       return { c: alive[0], cond: false };
@@ -92,6 +108,7 @@ function auditWorld(seed) {
       ev.options.forEach((o, i) => {
         const g = fresh(); g.player = P.c.id;
         const c = g.countries[P.c.id];
+        if (P.staged) STAGE[ev.id](g, c);
         let ctx = genericCtx(g, c);
         try { if (ev.setup) ctx = Object.assign(ctx, ev.setup(g, c, ctx)); } catch (e) { /* keep the generic context */ }
         let na = false;
@@ -111,7 +128,7 @@ function auditWorld(seed) {
         const chain = (g.scheduled || []).length > sched || plain(g.flags || {}) !== flags;
         opts.push({ label: o.label, kind: real.length ? 'real' : chain ? 'chain' : 'flat', real, flat: changed.filter(k => FLAT.has(k) && k !== 'relations'), error, na });
       });
-      rows.push({ id: ev.id, title: ev.title, kind: ev.kind || null, triggered: !!ev.triggered, condHeld: P.cond, opts });
+      rows.push({ id: ev.id, title: ev.title, kind: ev.kind || null, triggered: !!ev.triggered, condHeld: P.cond, staged: !!P.staged, opts });
     }
     return rows;
   })()`);
@@ -129,7 +146,7 @@ if (require.main === module) {
   const rows = audit(), S = summarize(rows);
   if (process.argv.includes('--json')) { console.log(JSON.stringify({ summary: S, rows }, null, 1)); process.exit(0); }
   for (const r of rows) {
-    console.log(`\n${r.title} (${r.id}) · ${r.kind || 'UNSORTED'}${r.triggered ? ' · triggered' : ''}${r.condHeld ? '' : ' · (condition not met in the test world)'}`);
+    console.log(`\n${r.title} (${r.id}) · ${r.kind || 'UNSORTED'}${r.triggered ? ' · triggered' : ''}${!r.condHeld ? ' · (condition not met in the test world)' : r.staged ? ' · (condition staged in the test world)' : ''}`);
     for (const o of r.opts) console.log(`  ${o.kind.padEnd(5)} ${o.label}${o.real.length ? '  → ' + o.real.join(', ') : ''}${o.flat.length ? '  [flat: ' + o.flat.join(', ') + ']' : ''}${o.error ? '  ERROR ' + o.error : ''}`);
   }
   console.log(`\n${S.events} events, ${S.options} options: ${S.real} change something real (${(S.realShare * 100).toFixed(0)}%), ${S.chain} only start a chain, ${S.flat} are flat numbers only.`);
