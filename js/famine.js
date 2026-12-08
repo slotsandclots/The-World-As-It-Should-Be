@@ -20,7 +20,10 @@
 
 const FAMINE = {
   FB: 0.35,         // in a province struck by disaster, below this share of their basic food the poor go hungry
-  SQUEEZE: 0.3,     // imports cut by more than this share (no foreign currency, a blockade) count as a disaster
+  SQUEEZE: 0.3,     // imports cut by more than this share (no foreign currency, a blockade) count as a disaster ...
+  SQUEEZE_MONTHS: 24, // ... for this long after the cut begins: a nation long in arrears has rearranged what it eats
+                      // and buys, and chronic want alone does not make a famine (the owner's decision)
+  HUNGER_MAX: 3,    // hunger stops building here (deaths already peak at twice AT), so a famine can end within a year of its cause
   BUILD: 1,         // hunger added in a month with no food at all (in proportion to the shortfall)
   EASE: 0.15,       // share of hunger that eases each month once they eat (a famine outlasts its cause)
   AT: 1,            // hunger at which a famine begins
@@ -75,15 +78,20 @@ function poorFood(p) {
 function famineStricken(game, p) {
   if (p.harvest) return true;
   if (p.occ != null) return true;
-  const c = game.countries[p.owner];
-  return !!(c && c.econ && (c.econ.importSqueeze || 0) > FAMINE.SQUEEZE);
+  return squeezeStricken(game, game.countries[p.owner]);
+}
+
+// Imports cut off count as a disaster while the cut is new (E.squeezeFrom, kept by tickFamine).
+function squeezeStricken(game, c) {
+  const E = c && c.econ;
+  return !!(E && (E.importSqueeze || 0) > FAMINE.SQUEEZE && E.squeezeFrom != null && game.month - E.squeezeFrom < FAMINE.SQUEEZE_MONTHS);
 }
 
 function famineCause(game, p) {
   const c = game.countries[p.owner];
   if (p.harvest) return p.harvest.cause === 'drought' ? 'drought' : p.harvest.cause === 'blight' ? 'blight' : 'floods';
   if (p.occ != null || (typeof isAtWar === 'function' && isAtWar(game, p.owner))) return 'war';
-  if (c && c.econ && (c.econ.importSqueeze || 0) > FAMINE.SQUEEZE) return 'no money for imports';
+  if (squeezeStricken(game, c)) return 'no money for imports';
   return 'war';
 }
 
@@ -106,7 +114,15 @@ function famineYear(c) { return (c._fam = c._fam || { dead: 0, fled: 0, relief: 
 
 function tickFamine(game) {
   const provs = game.world.provinces, F = FAMINE;
-  for (const c of game.countries) c._famNow = null;
+  for (const c of game.countries) {
+    c._famNow = null;
+    // When the import cut began: cleared once imports flow again (half the disaster line), so a new cut is a new shock.
+    const E = c.econ;
+    if (!E) continue;
+    const sq = E.importSqueeze || 0;
+    if (sq > F.SQUEEZE) { if (E.squeezeFrom == null) E.squeezeFrom = game.month; }
+    else if (sq < F.SQUEEZE / 2) E.squeezeFrom = undefined;
+  }
   for (const p of provs) {
     if (p.owner < 0 || !p.pops) { p.hunger = undefined; p.famine = undefined; continue; }
     const c = game.countries[p.owner];
@@ -140,7 +156,7 @@ function tickFamine(game) {
     // Hunger builds only where a disaster strikes (famineStricken); there the line is higher, since the poor's usual
     // food is gone. Elsewhere it eases, however poor the province.
     const line = famineStricken(game, p) ? F.FB : 0;
-    let h = f < line ? h0 + perStep(F.BUILD * (line - f) / line) : h0 * decay(1 - F.EASE);
+    let h = f < line ? Math.min(F.HUNGER_MAX, h0 + perStep(F.BUILD * (line - f) / line)) : h0 * decay(1 - F.EASE);
     if (h < 0.01) h = 0;
     p.hunger = h || undefined;
     if (!p.famine && h >= F.AT) {
