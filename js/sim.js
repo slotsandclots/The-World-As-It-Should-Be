@@ -1579,6 +1579,7 @@ const SYSTEMS = [
   { id: 'payments', every: RHYTHM.WEEK, run(game) { if (typeof tickPayments === 'function') tickPayments(game); } },
   { id: 'peoples', every: RHYTHM.MONTH, run: game => tickPeoples(game) },
   { id: 'famine', every: RHYTHM.MONTH, run(game) { if (typeof tickFamine === 'function') tickFamine(game); } },
+  { id: 'removal', every: RHYTHM.MONTH, run(game) { if (typeof tickRemoval === 'function') tickRemoval(game); } },
   { id: 'refugees', every: RHYTHM.MONTH, run(game) { if (typeof tickRefugees === 'function') tickRefugees(game); } },
   { id: 'society', every: RHYTHM.MONTH, run: game => tickSociety(game) },
   // Who trades with whom: accounting on this month's trade, read before any bloc membership changes (tradeflows.js).

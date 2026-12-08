@@ -87,6 +87,11 @@ function gatherAlerts(game, c) {
   if ((c.slumShare || 0) > 0.04) add('society', 'warn', `${Math.round(c.slumShare * 100)}% of people live in slums`);
   for (const k in c.separatists || {}) { const s = c.separatists[k]; if (s.support > 45) add('society', s.radicalism > 60 ? 'bad' : 'warn', `Separatists at ${Math.round(s.support)}% support${s.radicalism > 60 ? ', and radical' : ''}`); }
   if ((E.strataSol && E.strataSol.lower) < 25) add('society', 'warn', `The poor are going hungry (living standard ${Math.round(E.strataSol.lower)})`);
+  // Famine and hunger (famine.js), and the refugees we shelter (refugees.js).
+  { const P = game.world.provinces.filter(p => p.owner === c.id && p.pops), fam = P.filter(p => p.famine), hungry = P.filter(p => !p.famine && (p.hunger || 0) >= 0.5);
+    if (fam.length) add('society', 'bad', `Famine in ${fam.length > 1 ? fam.length + ' provinces' : fam[0].name}: ${fmtPop(fam.reduce((s, p) => s + (p.famine.dead || 0), 0))} dead so far (relief: ${typeof famineRelief === 'function' ? FAMINE_RELIEF[famineRelief(game, c)].name.toLowerCase() : '?'})`);
+    else if (hungry.length) add('society', 'warn', `The poor go hungry in ${hungry.length > 1 ? hungry.length + ' provinces' : hungry[0].name}: famine is near`); }
+  if ((c.refShare || 0) > 0.02) add('society', c.refShare > 0.04 ? 'bad' : 'warn', `We shelter ${fmtPop(c.refHosted)} refugees (${pct(c.refShare, 1)} of our people)`);
   // War
   for (const w of warsOf(game, c.id)) {
     const sc = warScore(game, w, c.id);
