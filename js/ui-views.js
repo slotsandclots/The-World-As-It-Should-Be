@@ -83,14 +83,22 @@ Object.assign(UI, {
         <div class="kv"><span>New lending</span><span>${pct((E.lending / (E.moneyStep || 1)) / Math.max(1, E.gdpRealM || E.gdpM), 1)} of output</span></div>
         <div class="kv"><span>Defaults</span><span class="${E.defaults > 0.003 ? 'bad' : ''}">${pct(yearlyOf(E.defaults), 1)} a year</span></div>
       </div>`;
-    // 4c: sticky wages and unemployment insurance.
+    // 4c: wage bargaining (economy.js, bargainParts), sticky wages and unemployment insurance.
+    const bargainTip = (c) => {
+      const B = bargainParts(c), cur = c.econ.bargain || 1;
+      const lines = B.parts.map(q => `${q.label}: ${fmtSigned(q.v * 100)}%`);
+      return `Outside farming, wages take ${pct(ECON.LABOR_SHARE * cur)} of what businesses make (the standard is ${pct(ECON.LABOR_SHARE)}). Set by bargaining under the labor law:\n` +
+        (lines.length ? lines.join('\n') : 'State unions hold pay where the state sets it') +
+        `\nHeading for ${fmtSigned((B.target - 1) * 100)}% over about a year, as contracts are renewed. A bigger share means more for workers and less profit for owners to invest.`;
+    };
     let nb = 0, sq = 0;
     for (const p of c._provs || []) for (const b of p.buildings) { nb++; if ((b.sq || 0) > 0.9) sq++; }
     const rr = E.uiRate || 0, uiS = E.uiShare || 0, uiA = E.uiAvg || 0;
     h += `<h4 style="margin:10px 0 4px">Wages and the jobless</h4>
-      <p class="small muted" style="margin-top:0">Wages are slow to fall, and slowest where unions bargain. When demand drops, pay eats the margin and owners lay workers off instead${c.laws.economy === 'planned' || !ownersAllowed(c) ? ' (a planned economy keeps its plants running instead)' : ''}. Unemployment insurance pays the jobless a share of their class's income. It is funded by contributions set at its long-run cost, so it runs a deficit in slumps and a surplus in booms.</p>
+      <p class="small muted" style="margin-top:0">The labor law sets how hard workers can bargain for their share: free unions win more when workers are scarce, and without protections employers cut pay when they are plentiful. Wages are slow to fall, and slowest where unions bargain. When demand drops, pay eats the margin and owners lay workers off instead${c.laws.economy === 'planned' || !ownersAllowed(c) ? ' (a planned economy keeps its plants running instead)' : ''}. Unemployment insurance pays the jobless a share of their class's income. It is funded by contributions set at its long-run cost, so it runs a deficit in slumps and a surplus in booms.</p>
       <div class="grid2">
         <div class="kv" title="Businesses where wages take over 90% of value added. Above 100%, owners lay workers off."><span>Businesses with squeezed margins</span><span class="${nb && sq / nb > 0.1 ? 'bad' : ''}">${nb ? pct(sq / nb) : '—'}</span></div>
+        <div class="kv" title="${esc(bargainTip(c))}"><span>Wages' share of value added</span><span class="${(E.bargain || 1) < 0.97 ? 'warn' : ''}">${pct(ECON.LABOR_SHARE * (E.bargain || 1))} (${fmtSigned(((E.bargain || 1) - 1) * 100)}% bargained)</span></div>
         <div class="kv" title="Set by the labor law and the welfare budget."><span>Benefit, share of lost income</span><span>${pct(rr)}</span></div>
         <div class="kv"><span>Benefits paid</span><span>${pct(uiS, 2)} of output</span></div>
         <div class="kv"><span>Fund balance</span><span class="${uiA - uiS < -0.002 ? 'warn' : 'good'}">${fmtSigned((uiA - uiS) * 100)}% of output</span></div>
@@ -269,7 +277,13 @@ Object.assign(UI, {
     };
     const up = x => (x.delta || x.later - x.now) > 0;
     const gain = W.groups.filter(up), lose = W.groups.filter(x => !up(x));
-    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}</div>`;
+    // The labor law also changes wage bargaining (economy.js): show where wages' share would head.
+    let barg = '';
+    if (cat === 'labor' && typeof bargainParts === 'function' && c.econ) {
+      const now = bargainParts(c).target, then = bargainParts(c, opt).target, ls = ECON.LABOR_SHARE;
+      if (Math.abs(then - now) > 0.002) barg = `<div class="kv small" title="Outside farming, the labor law sets how hard workers bargain over what businesses make, read against today's labor market (${pct(c.econ.unemployment || 0, 1)} out of work) and the labor movement. The share moves over about a year as contracts are renewed. More for wages is less profit for owners to invest."><span>⚒ Wages' share of value added</span><span class="${then > now ? 'good' : 'bad'}">${pct(ls * now)} → ${pct(ls * then)} over a year · workers' pay ${fmtSigned((then / now - 1) * 100)}%, owners' profits ${fmtSigned(((1 - ls * then) / (1 - ls * now) - 1) * 100)}%</span></div>`;
+    }
+    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}</div>`;
   },
 
   // ------------------------------------------------------------------ ledger

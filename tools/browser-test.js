@@ -66,6 +66,9 @@ const { chromium } = require('playwright');
   await page.click('#tabs [data-tab="pops"]');
   if (!(await page.$('#tab-body .pops-vis .sol-chart'))) errors.push('The Pops tab should render the Living Standard vs. Expectation chart');
   await page.click('#tabs [data-tab="economy"]');
+  // Wage bargaining (economy.js): the bargained share of value added and its causes are shown.
+  const barg = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /Wages' share of value added/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
+  if (!barg || !/bargained/.test(barg.text) || !/labor law/.test(barg.tip)) errors.push('The Economy tab should show wages\' bargained share of value added and its causes: ' + JSON.stringify(barg));
   const pw = await page.evaluate(() => {
     const el = document.querySelector('input[data-policy="tax"]'), c = App.game.countries[App.game.player], tax0 = c.policy.tax;
     if (!el) return { err: 'no tax slider' };
