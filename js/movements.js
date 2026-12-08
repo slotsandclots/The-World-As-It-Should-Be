@@ -152,7 +152,7 @@ function tickMovements(game, c) {
       if (m.support > 15 && m.radicalism > 60 && game.rng.chance(0.05)) {
         // A repressive government cracks down with the same action the player has (sim.js, DOMESTIC_ACTIONS): the most
         // radical movements are broken, at its cost and no more than once a year.
-        if (GOVS[c.gov].repression >= 1.2 && game.rng.chance(0.6)) { if (typeof doDomestic === 'function') doDomestic(game, c, 'crackdown'); else suppressMovement(game, c, k); }
+        if (repressionOf(c) >= 1.2 && game.rng.chance(0.6)) { if (typeof doDomestic === 'function') doDomestic(game, c, 'crackdown'); else suppressMovement(game, c, k); }
         else if (!MOVEMENTS[k].demand.met(c) && k !== 'liberal' && k !== 'monarchist') enactDemand(game, c, k);
       }
     }

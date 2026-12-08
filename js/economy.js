@@ -64,7 +64,7 @@ const RES_KEYS = Object.keys(RES_INFO);
 // Per-person monthly needs. Goods listed together substitute for each other.
 const NEEDS = {
   basic: [{ goods: ['grain'], q: 0.003 }, { goods: ['fish', 'meat'], q: 0.0006 }, { goods: ['clothes'], q: 0.0007 }, { goods: ['coal', 'fuel'], q: 0.0006 }],
-  everyday: [{ goods: ['fish', 'meat'], q: 0.0005 }, { goods: ['clothes'], q: 0.0005 }, { goods: ['furniture'], q: 0.0005 }, { goods: ['consumer'], q: 0.0005 }, { goods: ['fuel'], q: 0.0005 }],
+  everyday: [{ goods: ['fish', 'meat'], q: 0.0005 }, { goods: ['clothes'], q: 0.0005 }, { goods: ['furniture'], q: 0.0005 }, { goods: ['consumer'], q: 0.0005 }, { goods: ['fuel', 'coal'], q: 0.0005 }],
   luxury: [{ goods: ['luxuries'], q: 0.002 }, { goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }],
 };
 
@@ -94,6 +94,31 @@ const BUILDINGS = {
 };
 const BUILDING_KEYS = Object.keys(BUILDINGS);
 const SUPPORT_GOODS = { tools: true, fuel: true };
+// Substitutes (4d; the owner's decision: the concrete way). Buildings that burn fuel can burn coal instead,
+// RATIO tonnes of coal for a unit of fuel: each nation's industry shifts its mix toward the cheaper and the
+// more available of the two (`econ.fuelMix`, smoothed at SPEED), so a nation short of oil burns more coal. Households
+// heat with either (the needs above).
+const FUEL_SUB = { RATIO: 1.3, MIN_F: 0.05, SPEED: 0.3 };
+const FUEL_USERS = BUILDING_KEYS.filter(k => BUILDINGS[k].in.fuel && !BUILDINGS[k].in.coal);
+// The share of a fuel-burning building's energy that comes from fuel (the rest from coal), from prices and
+// how much of each the market can supply (effF: the share of demand met).
+function fuelMixTarget(P, effF) {
+  const wf = Math.max(FUEL_SUB.MIN_F, effF.fuel) / (P.fuel * P.fuel);
+  const pc = FUEL_SUB.RATIO * P.coal, wc = Math.max(FUEL_SUB.MIN_F, effF.coal) / (pc * pc);
+  return wf / (wf + wc);
+}
+// A nation's inputs for each fuel-burning building, with its fuel split between fuel and coal.
+function fuelInputs(E) {
+  const s = E.fuelMix == null ? 1 : E.fuelMix, m = {};
+  for (const k of FUEL_USERS) {
+    const q = BUILDINGS[k].in.fuel, ins = Object.assign({}, BUILDINGS[k].in);
+    ins.fuel = q * s; ins.coal = q * (1 - s) * FUEL_SUB.RATIO;
+    m[k] = ins;
+  }
+  return m;
+}
+// A building's inputs in a nation (with the fuel mix), for the cost and investment sums.
+function inputsOf(E, t) { return (E && E.inMap && E.inMap[t]) || BUILDINGS[t].in; }
 const PRODUCER_OF = {};
 for (const k of BUILDING_KEYS) PRODUCER_OF[Object.keys(BUILDINGS[k].out)[0]] = k;
 const RES_USERS = {};
@@ -203,11 +228,52 @@ function econOpennessParts(c) {
   return [[m.name, m.openness]];
 }
 
-function computeTradeOpenness(game, c) {
+function computeTradeOpenness(game, c, exports) {
   const regOpen = typeof regimeTradeOpenness === 'function' ? regimeTradeOpenness(game, c).reduce((s, [, v]) => s + v, 0) : 0;
   const econOpen = econOpennessParts(c).reduce((s, [, v]) => s + v, 0);
   const ww = typeof worldWarTradeDrag === 'function' ? worldWarTradeDrag(game, c) : 0;
-  return clamp(0.2 + 0.07 * c.trade.length - effectiveTariff(game, c) * 0.6 - (isAtWar(game, c.id) ? 0.1 : 0) + regOpen + econOpen - ww, 0.03, 0.75);
+  // Asymmetric tariffs (4d): our own tariff keeps imports out; our exporters face the world's tariffs instead,
+  // as our partners have answered ours (tariffAnswer: up against a protector, down for an open market).
+  const tariff = exports ? clamp(worldTariffFaced(game, c) + ((c.econ && c.econ.tariffAnswer) || 0), 0, 1) : effectiveTariff(game, c);
+  return clamp(0.2 + 0.07 * c.trade.length - tariff * 0.6 - (isAtWar(game, c.id) ? 0.1 : 0) + regOpen + econOpen - ww, 0.03, 0.75);
+}
+
+// The tariffs our exporters face abroad: every other nation's effective tariff, weighted by its output
+// (the markets that matter most). Totals are kept once per step and our own share taken out.
+// The world's output-weighted tariffs, cached per week outside the game state (the interface calls this too,
+// and must not write into the game); resetWorldTariff drops the cache when tariffs change mid-week.
+const _WORLD_TARIFF = new WeakMap();
+function resetWorldTariff(game) { _WORLD_TARIFF.delete(game); }
+function worldTariffFaced(game, c) {
+  const key = game.month * 10 + (game.week || 0);
+  let T = _WORLD_TARIFF.get(game);
+  if (!T || T.key !== key) {
+    T = { key, sum: 0, w: 0, own: {} }; _WORLD_TARIFF.set(game, T);
+    for (const o of game.countries) {
+      if (!o.alive || !(o.gdp > 0)) continue;
+      const t = effectiveTariff(game, o);
+      T.sum += o.gdp * t; T.w += o.gdp; T.own[o.id] = o.gdp * t;
+    }
+  }
+  const own = T.own[c.id] || 0, w = T.w - (T.own[c.id] != null && c.gdp > 0 ? c.gdp : 0);
+  return w > 0 ? (T.sum - own) / w : effectiveTariff(game, c);
+}
+
+// Partners answer our tariff (4d): they lean the tariffs they charge on our goods toward the one we charge
+// on theirs, over about a year, so protection costs exports again and an open market is met halfway.
+// The answer is the gap between our tariff and the world's, times TARIFF_ANSWER.SHARE; it builds and fades slowly.
+const TARIFF_ANSWER = { SHARE: 0.5, LAG_MONTHS: 12, NEWS_AT: 0.05 };
+function tariffAnswerTarget(game, c, tariff) {
+  return TARIFF_ANSWER.SHARE * ((tariff == null ? effectiveTariff(game, c) : tariff) - worldTariffFaced(game, c));
+}
+function updateTariffAnswer(game, c) {
+  const E = c.econ, before = E.tariffAnswer || 0;
+  E.tariffAnswer = before + (tariffAnswerTarget(game, c) - before) * smooth(1 / TARIFF_ANSWER.LAG_MONTHS);
+  // The player's news says so when the answer first passes a threshold (either way), and again only after it fell back.
+  if (!isPlayer(game, c)) return;
+  const now = E.tariffAnswer, at = TARIFF_ANSWER.NEWS_AT;
+  if (now > at && !(before > at)) logNews(game, `Trading partners raise their tariffs on ${c.adj} goods in answer to ${c.name}'s protection.`, 'econ', [c.id]);
+  else if (now < -at && !(before < -at)) logNews(game, `Trading partners lower their tariffs on ${c.adj} goods, answering ${c.name}'s open market.`, 'econ', [c.id]);
 }
 
 function newCountryEcon(c) {
@@ -259,6 +325,74 @@ function wageFall(c) {
   const l = c.laws && c.laws.labor;
   const base = l === 'unions' ? 0.03 : l === 'stateUnions' ? 0.045 : 0.09;
   return base * econModelOf(c).wageFallMult;
+}
+
+// Wage bargaining (4c, labor relations): the labor law changes how buildings outside
+// farming split value added between wages and profits, through bargaining that reads
+// the labor market and the labor movement, not a flat bonus. E.bargain multiplies the
+// standard labor share; it moves toward its target over about a year (contract rounds).
+// Free unions win a bigger share, more when workers are scarce and the labor movement
+// is large, and give little back in a slump; with no protections employers set the
+// terms and cut the share when workers are plentiful; state unions hold pay where
+// the state sets it. Unemployment is read against its usual level in this world (1.5%).
+const BARGAIN = { U_NORMAL: 0.015, RANGE: [0.85, 1.15],
+  unions: { base: 0.01, org: 0.0005, orgMax: 0.01, tight: 0.02, slack: 0.01 },
+  none: { base: -0.01, org: 0, orgMax: 0, tight: 0.01, slack: 0.015 },
+  stateUnions: { base: 0, org: 0, orgMax: 0, tight: 0.008, slack: 0.008 } };
+// The target and its named parts (read-only; the Economy tab shows them). lawOpt: a labor
+// law to judge instead of the nation's own (the reform card's preview).
+function bargainParts(c, lawOpt) {
+  const E = c.econ, law = lawOpt || (c.laws && c.laws.labor) || 'none', B = BARGAIN[law] || BARGAIN.none;
+  const u = E.unemployment || 0, x = clamp((u - BARGAIN.U_NORMAL) / BARGAIN.U_NORMAL, -1, 2);
+  const mem = unionMembers(c);
+  const parts = [];
+  if (B.base) parts.push({ key: 'law', label: law === 'unions' ? 'Free unions bargain' : 'Employers set the terms', v: B.base });
+  // Members beyond the core that free unions always have give the unions their strength.
+  const org = Math.min(B.orgMax, Math.max(0, mem - UNION_MEMBERS.unions[0]) / UNION_MEMBERS.unions[1] * B.org);
+  if (org > 0.0005) parts.push({ key: 'movement', label: `${Math.round(mem * 100)}% of wage earners belong to a union`, v: org });
+  if (x < 0 && B.tight) parts.push({ key: 'tight', label: `Workers are scarce (${(u * 100).toFixed(1)}% out of work)`, v: -x * B.tight });
+  if (x > 0 && B.slack) parts.push({ key: 'slack', label: `Workers are plentiful (${(u * 100).toFixed(1)}% out of work)`, v: -x * B.slack });
+  let t = 1;
+  for (const q of parts) t += q.v;
+  return { target: clamp(t, BARGAIN.RANGE[0], BARGAIN.RANGE[1]), parts, law };
+}
+// What free unions could win and the contracts do not yet pay (target above the bargained
+// share): when it is large, they strike (the General Strike, events.js).
+function unionClaim(c) {
+  if (!c.econ || !c.laws || c.laws.labor !== 'unions') return 0;
+  return Math.max(0, bargainParts(c).target - (c.econ.bargain || 1));
+}
+// A strike settled: the contracts move part of the way to the claim at once. Returns the gain.
+function settleUnionClaim(c, frac) {
+  const d = unionClaim(c) * frac;
+  if (d > 0) c.econ.bargain = (c.econ.bargain || 1) + d;
+  return d;
+}
+// Union membership (share of wage earners): built up over years where unions are free and
+// the labor movement is large, kept by compulsory membership under state unions (which
+// does not bargain), and driven underground where unions are not protected. It follows
+// its target over about three years, so a union movement outlasts a quiet spell and a ban
+// takes years to break it.
+const UNION_MEMBERS = { unions: [0.08, 0.016, 0.6], stateUnions: [0.5, 0, 0.5], none: [0, 0.004, 0.12] };
+function unionMembersTarget(c) {
+  const law = (c.laws && c.laws.labor) || 'none', U = UNION_MEMBERS[law] || UNION_MEMBERS.none;
+  const lm = c.movements && c.movements.labor ? c.movements.labor.support || 0 : 0;
+  return clamp(U[0] + lm * U[1], 0, U[2]);
+}
+function unionMembers(c) {
+  const E = c.econ;
+  return E && E.unionMembers != null ? E.unionMembers : unionMembersTarget(c);
+}
+// Monthly, with production: the bargained share moves toward its target over about a year.
+function updateBargain(c) {
+  const E = c.econ;
+  const mt = unionMembersTarget(c);
+  if (E.unionMembers == null) E.unionMembers = mt;
+  E.unionMembers += (mt - E.unionMembers) * smooth(1 / 36);
+  const t = bargainParts(c).target;
+  if (!(E.bargain > 0)) E.bargain = t;
+  E.bargain += (t - E.bargain) * smooth(1 / 12);
+  return E.bargain;
 }
 
 // Unemployment insurance (4c): the replacement rate of lost income. Set by the
@@ -433,8 +567,13 @@ function tickProduction(game, warmup) {
     const effF = effFs[c.id] = {};
     for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi]; effF[g] = fSrc ? (fSrc[g] ?? E.fulfill[g]) : E.fulfill[g]; }
     E.prod = productivity(game, c);
+    const mix = fuelMixTarget(E.prices, effF);
+    E.fuelMix = E.fuelMix == null ? mix : E.fuelMix + (mix - E.fuelMix) * smooth(FUEL_SUB.SPEED);
+    E.inMap = fuelInputs(E);
     E.N = zeroPops();
     E.tau = computeTradeOpenness(game, c);
+    if (!warmup) updateTariffAnswer(game, c);
+    E.tauX = computeTradeOpenness(game, c, true);
     E.vec = {}; E.cost = {};
     for (const tier in NEEDS) {
       const v = zeroGoods();
@@ -482,15 +621,18 @@ function tickProduction(game, warmup) {
     p.fill = fill;
     const occFac = 1 - 0.5 * occupationFactor(game, p);
     const harvFac = typeof harvestFactor === 'function' ? harvestFactor(p) : 1;
+    const famWork = typeof famineFactor === 'function' ? famineFactor(p, false) : 1, famFarm = typeof famineFactor === 'function' ? famineFactor(p, true) : 1;
     for (const b of p.buildings) {
       const def = BUILDINGS[b.t];
       let jw = 0, jf = 0;
       for (const t in def.jobs) { const tt = mapOwnerJob(c, t); jw += def.jobs[t]; jf += def.jobs[t] * fill[tt]; }
       b.staff = jw ? jf / jw : 1;
-      const scale = b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (def.kind === 'Agriculture' ? harvFac : 1);
+      const scale = b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (def.kind === 'Agriculture' ? harvFac * famFarm : famWork);
       let inF = 1;
+      const fs = E.inMap[b.t] ? E.fuelMix : 1;
       for (const g in def.in) {
-        const f = effF[g];
+        // A fuel-burning building's energy comes from its mix of fuel and coal.
+        const f = g === 'fuel' ? fs * effF.fuel + (1 - fs) * effF.coal : effF[g];
         if (SUPPORT_GOODS[g] && def.kind !== 'Industry') inF *= 0.6 + 0.4 * f;
         else inF = Math.min(inF, f);
       }
@@ -498,12 +640,13 @@ function tickProduction(game, warmup) {
       b.outQ = {};
       for (const g in def.out) { const q = def.out[g] * scale * inF; b.outQ[g] = q; E.S[g] += q; }
       b.inQ = {};
-      for (const g in def.in) { const q = def.in[g] * scale; b.inQ[g] = q; E.D[g] += q; }
+      const ins = E.inMap[b.t] || def.in;
+      for (const g in ins) { const q = ins[g] * scale; b.inQ[g] = q; E.D[g] += q; }
     }
     const peasants = p.pops.peasants;
     const pCap = typeof peasantLandCap === 'function' ? peasantLandCap(p, c) : 1e12;
     const effPeasants = Number.isFinite(pCap) ? peasants / Math.hypot(1, peasants / pCap) : peasants;
-    p.subsist = effPeasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac;
+    p.subsist = effPeasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac * famFarm;
     E.S.grain += p.subsist;
   }
 
@@ -532,6 +675,8 @@ function tickProduction(game, warmup) {
   for (const c of alive) {
     const E = c.econ, P = E.prices, G = E.gov;
     const buy = (g, k) => { const q = k / P[g]; E.govQ[g] += q; E.D[g] += q; };
+    // Grain bought last month for the starving (famine.js: relief, and the poor's savings spent on bread).
+    if (E.famineGrain > 0) { E.D.grain += E.famineGrain; E.famineGrain = 0; }
     buy('arms', G.military * 0.35 + G.police * 0.3);
     buy('fuel', G.military * 0.15);
     buy('steel', G.infrastructure * 0.3 + E.construction * 0.25);
@@ -596,12 +741,13 @@ function tickAccounts(game, warmup) {
       const bt = BUILDING_KEYS[bi], def = BUILDINGS[bt];
       let pva = 0;
       for (const g in def.out) pva += def.out[g] * P[g];
-      for (const g in def.in) pva -= def.in[g] * PC[g];
+      const ins = inputsOf(E, bt);
+      for (const g in ins) pva -= ins[g] * PC[g];
       pvaMap[bt] = pva;
     }
     const model = econModelOf(c);
     if (!model.canSubsidize && E.subsidies && Object.keys(E.subsidies).length) E.subsidies = {};
-    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)) };
+    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)), barg: updateBargain(c) };
   }
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ, P = E.pprod, PC = E.prices, effF = effFs[p.owner];
@@ -613,8 +759,9 @@ function tickAccounts(game, warmup) {
       let rev = 0, inCost = 0, rva = 0;
       const outQ = b.outQ, inQ = b.inQ, inF = b.inF;
       for (const g in outQ) { const q = outQ[g]; rev += q * P[g]; rva += q * GOODS[g].base; }
+      const burns = E.inMap && E.inMap[b.t];
       for (const g in inQ) {
-        const eff = Math.min(effF[g], SUPPORT_GOODS[g] ? 1 : inF);
+        const eff = Math.min(effF[g], SUPPORT_GOODS[g] || (burns && g === 'coal') ? 1 : inF);
         const q = inQ[g];
         inCost += q * eff * PC[g];
         rva -= q * eff * GOODS[g].base;
@@ -633,7 +780,7 @@ function tickAccounts(game, warmup) {
       const act = b.level * b.active * (b.staff == null ? 1 : b.staff);
       const vaA = act > 0.01 ? va / act : 0;
       if (act > 0.01) b.vaS = b.vaS == null ? vaA : b.vaS + (vaA - b.vaS) * s01;
-      const labShare = def.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE;
+      const labShare = def.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg;
       const wT = Math.max(0, b.vaS || 0) * labShare * (E.realWage || 1);
       if (!(b.wb >= 0)) b.wb = wT;
       b.wb += (wT - b.wb) * (wT > b.wb ? s015 : sFall);
@@ -970,7 +1117,7 @@ function clearMarkets(game, alive) {
       // A nation out of foreign currency can only buy what it can pay for (payments.js).
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
       // A strong currency buys more abroad, but never more than the nation lacks.
-      if (S > D) { if (!banned) exportable += (S - D) * E.tau * wE; }
+      if (S > D) { if (!banned) exportable += (S - D) * (E.tauX ?? E.tau) * wE; }
       else need += (D - S) * Math.min(1, E.tau * wI) * (1 - (E.importSqueeze || 0));
     }
     const traded = Math.min(exportable, need);
@@ -982,7 +1129,7 @@ function clearMarkets(game, alive) {
       const E = c.econ, r = res[c.id], S = E.S[g], D = E.D[g], banned = !!(E.exportBans && E.exportBans[g]);
       const S2 = r.S - r.exB, D2 = r.D - r.imB;
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
-      const ex = !banned && S2 > D2 ? (S2 - D2) * E.tau * wE * rE : 0;
+      const ex = !banned && S2 > D2 ? (S2 - D2) * (E.tauX ?? E.tau) * wE * rE : 0;
       const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * (1 - (E.importSqueeze || 0)) : 0;
       const avail = S - r.exB - ex + r.imB + im;
       E.exports[g] = ex + r.exB; E.imports[g] = im + r.imB;
@@ -1073,7 +1220,8 @@ function buildingProspects(game, c) {
     const prov = def.res ? (resBest[def.res] || null) : bestAny;
     let rev = 0, cost = 0;
     for (const g in def.out) rev += def.out[g] * PP[g];
-    for (const g in def.in) cost += def.in[g] * P[g];
+    const ins = inputsOf(c.econ, t);
+    for (const g in ins) cost += ins[g] * P[g];
     const va = (rev - cost) * prod;
     const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1);
     const g0 = Object.keys(def.out)[0];

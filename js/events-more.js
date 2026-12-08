@@ -81,6 +81,14 @@ function evShiftGrievance(game, c, delta, provId) {
   }
 }
 
+// The academy's breakthrough: who can make one, and how many months of the nation's own research each answer gains.
+const ACADEMY = { UNI: 0.03, EDU: 3, FUND: 4, INDUSTRY: 1.5, PUBLISH: 2 };
+function academyMonths(c, months) {
+  if (!c.research || !c.research.current) return 0;
+  c.research.progress += researchRate(c) * months;
+  return months;
+}
+
 function evMoveShift(c, key, dSup, dRad) {
   const m = c.movements && c.movements[key];
   if (!m) return;
@@ -341,15 +349,19 @@ EVENTS.push(
     cond: (game, c) => provincesOf(game, c.id).some(p => (p.buildings || []).some(b => (b.t === 'steelMill' || b.t === 'toolWorks') && b.level >= 1)),
     text: (game, c) => `The largest steel and machinery magnates have secretly formed a cartel to fix prices and squeeze smaller workshops. Factory managers hail "orderly markets"; workers and builders cry monopoly.`,
     options: [
+      // AI governments: the left breaks up the trust, statists and the right charter a champion, the centre taxes the profits.
       { label: 'Break up the trust and enforce fair pay (+2% wages)', fx: { workers: 5, business: -6 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.econ) * 1.4 + (free(c) ? 0.2 : 0),
         run: (game, c) => { evBumpWage(c, 1.02); evShiftWealth(game, c, ['capitalists'], -0.2); return 'Antitrust courts dissolve the cartel; wages edge up 2%.'; } },
       { label: 'Charter them as a national industrial champion', fx: { money: -0.004, business: 6, workers: -3 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 0.8 + Math.max(0, c.ideo.auth) * 0.8,
         run: (game, c) => {
           const p = provincesOf(game, c.id).find(x => (x.buildings || []).some(b => b.t === 'steelMill')) || evRichProvince(game, c);
           if (p) addBuilding(p, 'steelMill', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
           return p ? `The syndicate expands steel capacity in ${p.name}.` : '';
         } },
       { label: 'Tax excess syndicate profits (+1% tax rate)', fx: { business: -3, approval: 2 },
+        ai: (game, c) => 0.7 + (c.treasury < 0 ? 0.3 : 0) - Math.abs(c.ideo.econ) * 0.3,
         cond: (game, c) => c.policy.tax <= POLICY_LIMITS.tax.max - 0.01,
         run: (game, c) => { evBumpPolicy(c, 'tax', 0.01); return `Taxes rise to ${Math.round(c.policy.tax * 100)}%, turning monopoly rents into public revenue.`; } },
     ],
@@ -359,13 +371,17 @@ EVENTS.push(
     cond: (game, c) => c.growthAvg > 0 && (c.policy.infrastructure || 0) < 7,
     text: (game, c) => `Speculators are flooding the bourse with prospectuses for a grand trunk railway linking the provinces to ${capitalName(game, c)}. Fortunes are being pledged overnight—some on solid surveys, others on thin air.`,
     options: [
+      // AI governments: the left and statists build under state engineers, the right lets the syndicate run, the cautious regulate the loans.
       { label: 'Build the trunk line under state engineers (+1% infrastructure)', fx: { business: 2, workers: 3 },
+        ai: (game, c) => 0.6 + Math.max(0, -c.ideo.econ) * 1.0 + Math.max(0, c.ideo.auth) * 0.4,
         cond: (game, c) => (c.policy.infrastructure || 0) <= POLICY_LIMITS.infrastructure.max - 1,
         run: (game, c) => { evBumpPolicy(c, 'infrastructure', 1); return 'State engineers lay heavy iron and stone viaducts across the provinces.'; } },
       { label: 'Let the private railway syndicate run full steam', fx: { business: 6 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 1.4,
         run: (game, c) => { evShiftWealth(game, c, ['capitalists'], 0.35); return 'Track goes down at breakneck speed, though inspectors warn of cut corners.'; },
         next: (game) => (game.rng.chance(0.5) ? { id: 'viaductCollapse', delay: game.rng.int(4, 9) } : null) },
       { label: 'Mandate strict bank oversight of railway loans', fx: { business: -3, intelligentsia: 2 },
+        ai: (game, c) => 0.4 + (c.laws && c.laws.banking === 'unregulated' ? 0.4 : 0) + Math.max(0, -c.ideo.econ) * 0.3,
         cond: (game, c) => c.laws && c.laws.banking === 'unregulated' && !c.reform,
         run: (game, c) => { const r = proposeLaw(game, c, 'banking', 'regulated'); return r.ok ? 'A banking regulation bill goes forward to curb speculative lending.' : r.msg; } },
     ],
@@ -498,11 +514,15 @@ EVENTS.push(
     cond: (game, c) => ((c.econ && c.econ.literacy) || 0) > 0.35,
     text: (game, c) => `A biting satirical novel mocking ministers, bishops and generals is selling out every bookshop in ${capitalName(game, c)}. Café tables roar with laughter while traditionalists demand it be pulled from the shelves.`,
     options: [
+      // AI governments: liberal states let it sell, the authoritarian and the devout ban it, the rest answer it in print.
       { label: 'Defend free expression and let it sell', fx: { intelligentsia: 6, clergy: -4, freedom: 2 },
+        ai: (game, c) => 0.4 + Math.max(0, -c.ideo.auth) * 1.4 + (c.laws && c.laws.press === 'free' ? 0.4 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 1, -8); evMoveShift(c, 'clerical', 0, 5); return 'Bookshops stay open. Writers hail an age of candor.'; } },
       { label: 'Ban the book and seize the printing plates', fx: { clergy: 4, intelligentsia: -8, freedom: -5 },
+        ai: (game, c) => 0.2 + Math.max(0, c.ideo.auth) * 1.2 + (c.gov === 'theocracy' ? 0.6 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 2, 10); return 'Smuggled editions fetch triple price in the universities.'; } },
       { label: 'Commission loyalist essays to answer it in print', fx: { money: -0.001, legitimacy: 2 },
+        ai: (game, c) => 0.6,
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.08; return 'Pro-government periodicals flood the kiosks.'; } },
     ],
   },
@@ -511,7 +531,9 @@ EVENTS.push(
     cond: (game, c) => c.laws && c.laws.migration !== 'closed' && provincesOf(game, c.id).length > 0,
     text: (game, c) => `Waves of foreign laborers have settled in the dockside wards of ${capitalName(game, c)}, opening workshops and bakeries. Some factory owners welcome the eager hands; local guilds complain of crowded tenements and lower pay.`,
     options: [
+      // AI governments: the left and liberals house the newcomers, nationalists and the authoritarian move to close the borders, the market right leaves the wards alone.
       { label: 'Fund new housing and neighborhood integration', fx: { intelligentsia: 3, approval: 2 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.econ) * 1.0 + Math.max(0, -c.ideo.auth) * 0.4,
         run: (game, c) => {
           const p = game.world.provinces[c.capital] || evRichProvince(game, c);
           const cost = evSpendHousing(c, p, (p && p.housing ? p.housing * 0.04 : 80));
@@ -519,9 +541,11 @@ EVENTS.push(
           return `New housing eases crowding in the harbor ward (${fmtMoney(cost)}).`;
         } },
       { label: 'Propose closing the borders to new arrivals', fx: { workers: 3, business: -4 },
+        ai: (game, c) => 0.2 + Math.max(0, c.ideo.auth) * 1.0 + ((c.movements && c.movements.nationalist && c.movements.nationalist.support) || 0) / 30,
         cond: (game, c) => !c.reform,
         run: (game, c) => { const r = proposeLaw(game, c, 'migration', 'closed'); evMoveShift(c, 'nationalist', 0, -6); return r.ok ? 'A border-closure bill goes forward.' : r.msg; } },
       { label: 'Leave the wards to settle things themselves', fx: { business: 3, workers: -3 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.econ) * 1.0,
         run: (game, c) => { evMoveShift(c, 'nationalist', 2, 6); return 'Workshops hum, though street tension simmers between old and new residents.'; } },
     ],
   },
@@ -563,26 +587,30 @@ EVENTS.push(
 
   // ==================================================== SCIENCE, UNIVERSITIES & PRESS
   {
+    // An expression of the nation's research base (tech.js, ideas.js): it fires only where the academy has the
+    // graduates and the schools' budget to make one (graduates 3% of adults or more, education 3% of GDP or more;
+    // about a fifth of nation-months, where before it fired whenever anything was being researched), and every
+    // answer is measured in months of the nation's own research (researchRate), so a richer academy gains more.
     id: 'breakthrough', kind: 'expression', title: 'Breakthrough at the Academy', weight: 0.85,
-    cond: (game, c) => !!(c.research && c.research.current && TECHS[c.research.current]),
+    cond: (game, c) => !!(c.research && c.research.current && TECHS[c.research.current]) && (c.uni || 0) >= ACADEMY.UNI && (c.policy.education || 0) >= ACADEMY.EDU,
     text: (game, c) => {
       const t = TECHS[c.research.current];
-      return `Researchers at the national academy have made an unexpected breakthrough on "${t ? t.name : 'our current project'}". With extra laboratory equipment they could finish months ahead of schedule.`;
+      return `With ${((c.uni || 0) * 100).toFixed(1)}% of adults university-educated and ${(c.policy.education || 0).toFixed(1)}% of GDP spent on schools, researchers at the national academy have made an unexpected breakthrough on "${t ? t.name : 'our current project'}". With extra laboratory equipment they could finish months ahead of schedule.`;
     },
     options: [
       { label: 'Pour state funds into the laboratory', fx: { money: -0.004, intelligentsia: 4 },
-        run: (game, c) => { if (c.research && c.research.current) c.research.progress += 28; return 'The academy races ahead toward completion.'; } },
+        run: (game, c) => { const m = academyMonths(c, ACADEMY.FUND); return m ? `The academy races ahead: ${m} months of research gained.` : ''; } },
       { label: 'Turn the prototypes straight over to industry', fx: { business: 4 },
         run: (game, c) => {
           const p = evRichProvince(game, c);
           if (p) addBuilding(p, 'toolWorks', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
-          if (c.research && c.research.current) c.research.progress += 10;
+          academyMonths(c, ACADEMY.INDUSTRY);
           return p ? `A new tool works opens in ${p.name} using the prototype.` : '';
         } },
       { label: 'Publish the findings in international journals', fx: { intelligentsia: 6, approval: 2 },
         run: (game, c) => {
           for (const n of getNeighbors(game, c.id)) addRel(game, c.id, n, 6);
-          if (c.research && c.research.current) c.research.progress += 12;
+          academyMonths(c, ACADEMY.PUBLISH);
           return 'Foreign universities hail our scientists. Neighbor relations +6.';
         } },
     ],
@@ -592,11 +620,15 @@ EVENTS.push(
     cond: (game, c) => c.laws && c.laws.press !== 'state',
     text: (game, c) => `Two rival newspaper syndicates in ${capitalName(game, c)} have turned the morning papers into a bare-knuckle brawl of rumors, cartoons and sensational exposes—and both have started targeting cabinet ministers.`,
     options: [
+      // AI governments: liberal states stay above the fray, the corrupt brief their friends, the authoritarian license the press.
       { label: 'Stay above the fray and uphold press freedom', fx: { intelligentsia: 5, legitimacy: 3 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.auth) * 1.2 + (free(c) ? 0.3 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 0, -6); return 'Editors praise the government\'s thick skin.'; } },
       { label: 'Feed exclusive briefings to the friendlier syndicate', fx: { corruption: 2, intelligentsia: -2 },
+        ai: (game, c) => 0.3 + c.corruption / 100,
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.14; return 'Favorable front pages lift the government\'s standing.'; } },
       { label: 'Introduce a bill for press licensing', fx: { intelligentsia: -8, freedom: -4 },
+        ai: (game, c) => 0.1 + Math.max(0, c.ideo.auth) * 1.2,
         cond: (game, c) => c.laws && c.laws.press === 'free' && !c.reform,
         run: (game, c) => { const r = proposeLaw(game, c, 'press', 'licensed'); return r.ok ? 'A press-licensing bill goes before lawmakers.' : r.msg; } },
     ],
@@ -742,11 +774,15 @@ EVENTS.push(
     cond: (game, c) => GOVS[c.gov].elections === 'free' && !c.emergency,
     text: (game, c) => `In a packed oak courtroom in ${capitalName(game, c)}, the Supreme Court has ruled one of the cabinet's flagship administrative orders unconstitutional. Legal scholars cheer; impatient ministers urge the government to push back.`,
     options: [
+      // AI governments: liberal and free states respect the court; the authoritarian pack it, an ambitious leader most of all.
       { label: 'Respect the bench and revise our approach', fx: { legitimacy: 6, intelligentsia: 5 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.auth) * 1.4 + (free(c) ? 0.5 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 0, -6); return 'The rule of law stands stronger for the restraint.'; } },
       { label: 'Campaign against "unelected judges" in the press', fx: { legitimacy: -4, approval: 3 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.auth) * 0.6,
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.14; return 'Voters rally to the government, though constitutional lawyers bristle.'; } },
       { label: 'Pack the court with loyal appointees', fx: { legitimacy: -12, freedom: -6, intelligentsia: -10 },
+        ai: (game, c) => 0.05 + Math.max(0, c.ideo.auth) * 1.0 * ((c.leader && c.leader.ambition) || 50) / 50,
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.18; evMoveShift(c, 'liberal', 2, 12); return 'Compliant justices reverse the ruling, shaking confidence in the courts.'; } },
     ],
   },
@@ -812,12 +848,16 @@ EVENTS.push(
       return `Lay preachers in ${p ? p.name : 'the provinces'} are drawing crowds with a populist reading of scripture that denounces clerical wealth and tithes. High clerics demand immediate suppression.`;
     },
     options: [
+      // AI theocracies: the left reforms charity, the authoritarian send the courts, the liberal tolerate.
       { label: 'Convene a synod and reform parish charity (+0.5% welfare)', fx: { clergy: 4, approval: 3 },
+        ai: (game, c) => 0.8 + Math.max(0, -c.ideo.econ) * 1.2,
         cond: (game, c) => (c.policy.welfare || 0) <= POLICY_LIMITS.welfare.max - 0.5,
         run: (game, c, ctx) => { evBumpPolicy(c, 'welfare', 0.5); evShiftGrievance(game, c, -8, ctx.prov); return 'Visible charity steals the sect\'s thunder and calms the parishes.'; } },
       { label: 'Send the ecclesiastical courts to silence them', fx: { clergy: 7, freedom: -6, intelligentsia: -6 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.auth) * 1.6,
         run: (game, c, ctx) => { evShiftGrievance(game, c, 12, ctx.prov); evMoveShift(c, 'liberal', 1.5, 10); return 'Arrests restore outward orthodoxy while driving dissent underground.'; } },
       { label: 'Tolerate quiet worship so long as taxes are paid', fx: { intelligentsia: 6, clergy: -7 },
+        ai: (game, c) => 0.2 + Math.max(0, -c.ideo.auth) * 1.4,
         run: (game, c, ctx) => { evShiftGrievance(game, c, -6, ctx.prov); evMoveShift(c, 'clerical', 0, 8); return 'The provinces calm, though senior bishops accuse us of laxity.'; } },
     ],
   },
@@ -826,12 +866,17 @@ EVENTS.push(
     cond: (game, c) => c.gov === 'absMonarchy' || c.gov === 'constMonarchy',
     text: () => `Treasury assessors have tallied the great aristocratic estates—still sheltered by centuries-old royal charters from paying full land taxes. Urban merchants and workers ask why commoners shoulder the realm's debt alone.`,
     options: [
+      // AI monarchies: the left, a constitutional crown and an empty treasury abolish it; an absolute, conservative
+      // crown upholds the charters; the Crown Gift is the compromise, more so when money is short.
       { label: 'Abolish the ancient exemption (+1.5% tax rate)', fx: { workers: 5, approval: 4, business: -5 },
+        ai: (game, c) => 0.4 + Math.max(0, -c.ideo.econ) * 1.4 + (c.gov === 'constMonarchy' ? 0.4 : 0) + (c.treasury < 0 ? 0.4 : 0),
         cond: (game, c) => c.policy.tax <= POLICY_LIMITS.tax.max - 0.015,
         run: (game, c) => { evBumpPolicy(c, 'tax', 0.015); evShiftWealth(game, c, ['landowners'], -0.3); return 'Estates enter the tax rolls for the first time in centuries.'; } },
       { label: 'Negotiate a voluntary "Crown Gift" from the peers', fx: { money: 0.005, legitimacy: 2 },
+        ai: (game, c) => 0.8 + (c.treasury < 0 ? 0.4 : 0),
         run: (game, c) => { evShiftWealth(game, c, ['landowners'], -0.1); return 'The peers subscribe a handsome contribution while keeping their charters.'; } },
       { label: 'Uphold the realm\'s historic charters', fx: { business: 5, legitimacy: 3, workers: -5 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.econ) * 0.8 + Math.max(0, c.ideo.auth) * 0.8 + (c.gov === 'absMonarchy' ? 0.4 : 0),
         run: (game, c) => { evShiftWealth(game, c, ['landowners'], 0.2); evMoveShift(c, 'labor', 1, 6); return 'The court applauds tradition; commoners mutter in the taverns.'; } },
     ],
   },
@@ -900,12 +945,17 @@ EVENTS.push(
     cond: (game, c) => provincesOf(game, c.id).some(p => (p.buildings || []).some(b => (b.t === 'textileMill' || b.t === 'furnitureWorks') && b.level > 0)),
     text: (game, c) => `Locked fire exits turned a spark in a garment workshop in ${capitalName(game, c)} into a tragedy. Thousands have joined the funeral procession carrying banners demanding factory inspectors and shorter shifts.`,
     options: [
+      // AI governments: the left, free states and a radical labour movement inspect; the left and free states
+      // legalize unions; the right and the authoritarian fine the owner quietly.
       { label: 'Enact factory inspections and raise wages 2%', fx: { workers: 6, business: -4, approval: 4 },
+        ai: (game, c) => 0.8 - c.ideo.econ * 0.8 + (free(c) ? 0.3 : 0) + ((c.movements && c.movements.labor && c.movements.labor.radicalism) || 0) / 100,
         run: (game, c) => { evBumpWage(c, 1.02); evMoveShift(c, 'labor', 0, -9); return 'Inspectors unlock the exits and factory pay edges up.'; } },
       { label: 'Introduce a bill to legalize trade unions', fx: { workers: 5, business: -5 },
+        ai: (game, c) => Math.max(0.05, 0.3 + Math.max(0, -c.ideo.econ) * 1.6 + (free(c) ? 0.4 : 0) - Math.max(0, c.ideo.auth) * 0.4),
         cond: (game, c) => c.laws && c.laws.labor !== 'unions' && !c.reform,
         run: (game, c) => { const r = proposeLaw(game, c, 'labor', 'unions'); return r.ok ? 'A trade-union bill enters the chamber amid somber applause.' : r.msg; } },
       { label: 'Fine the mill owner quietly and avoid new rules', fx: { money: 0.001, business: 2, workers: -6 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 1.2 + Math.max(0, c.ideo.auth) * 0.6,
         run: (game, c) => { evMoveShift(c, 'labor', 2, 11); return 'A token fine enrages the shop floors.'; } },
     ],
   },
