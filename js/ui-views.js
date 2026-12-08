@@ -20,9 +20,35 @@ Object.assign(UI, {
         <div class="kv"><span>Emigrants last year</span><span>${fmtPop((c.migYear && c.migYear.out) || 0)}</span></div>
         <div class="kv" title="Our people who set out last year, at home or abroad, and did not arrive: more over long roads, borders and seas, in winter, among the poorest, and many more when fleeing occupation.${(c.migYear && c.migYear.fled) ? ' Of them, ' + fmtPop(c.migYear.fled) + ' were fleeing occupied land.' : ''}"><span>Died on the move last year</span><span class="${(c.migYear && c.migYear.dead) > 0.0005 * (c.pop || 1) ? 'bad' : ''}">${fmtPop((c.migYear && c.migYear.dead) || 0)}${(c.migYear && c.migYear.moved) ? ` <span class="muted small">(${pct(c.migYear.dead / c.migYear.moved, 1)} of ${fmtPop(c.migYear.moved)} who moved)</span>` : ''}</span></div>
       </div>`;
+    h += this.refugeesHtml(c, g);
     const claims = (c.claims || []).map(pid => g.world.provinces[pid]).filter(p => p.owner !== c.id);
     if (claims.length) h += `<p class="small" style="margin-bottom:0"><b>Our people abroad:</b> ${claims.slice(0, 6).map(p => `${esc(p.name)} (${esc(g.countries[p.owner].name)})`).join(', ')}${claims.length > 6 ? '…' : ''}. Nationalists want them brought home.</p>`;
     return h + '</div>';
+  },
+
+  // Refugees from war (refugees.js): who fled, who we shelter, who we turned away, and our border.
+  refugeesHtml(c, g) {
+    const Y = c.refYear || {}, now = c._ref || {};
+    const cur = refugeeStance(g, c), auto = !c.refugeeStance, lawStance = defaultRefugeeStance(g, c);
+    const at = typeof isAtWar === 'function' && isAtWar(g, c.id);
+    const hosts = Object.entries(Y.from || {}).filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .map(([id, n]) => `${esc(g.countries[id].name)} (${fmtPop(n)})`).join(', ');
+    const kv = (label, v, cls, tip) => `<div class="kv"${tip ? ` title="${esc(tip)}"` : ''}><span>${label}</span><span class="${cls || ''}">${v}</span></div>`;
+    let h = `<h4>Refugees</h4><p class="small muted" style="margin-top:0">War drives people from the provinces being fought over: to safe provinces at home first, then across the nearest border at peace with both sides. They go home when the fighting there ends (slowly if the peace gave their home away), and some settle for good.</p><div class="grid2">`;
+    h += kv('We shelter now', `${fmtPop(c.refHosted || 0)} <span class="muted small">(${pct(c.refShare || 0, 1)} of our people)</span>`, (c.refShare || 0) > REFUGEES.BURDEN ? 'bad' : '', 'Refugees from foreign wars living in our provinces. They work as laborers, need food and housing, and above a few percent of our people the native-born resent them: the nationalist movement grows.');
+    h += kv('Displaced at home', fmtPop(c.refDisplaced || 0), '', 'Our own people who fled the fighting to safer provinces of ours and have not yet gone home.');
+    h += kv('Fled the fighting last year', fmtPop(Y.fled || 0), (Y.fled || 0) > 0 ? 'bad' : '', `Of them ${fmtPop(Y.home || 0)} found safety at home and ${fmtPop(Y.abroad || 0)} abroad; ${fmtPop(Y.road || 0)} died on the road.${now.fled ? ' So far this year: ' + fmtPop(now.fled) + '.' : ''}`);
+    h += kv('Turned back at foreign borders', `${fmtPop(Y.turned || 0)}${Y.wall ? ` <span class="muted small">(${fmtPop(Y.wall)} died there)</span>` : ''}`, (Y.wall || 0) > 0 ? 'bad' : '');
+    h += kv('Came home last year', fmtPop(Y.back || 0));
+    h += kv('We took in last year', `${fmtPop(Y.hostedIn || 0)}${Y.refused ? ` <span class="muted small">(${fmtPop(Y.refused)} turned away)</span>` : ''}`, '', hosts ? 'From ' + hosts.replace(/<[^>]+>/g, '') : '');
+    h += `</div>${hosts ? `<p class="small" style="margin:4px 0">Last year's refugees came from ${hosts}.</p>` : ''}`;
+    if (at && (Y.fled || now.fled)) h += `<p class="small" style="margin:4px 0">Our people flee land the enemy holds (${pct(REFUGEES.OCCUPIED)} a year) and the provinces beside it (${pct(REFUGEES.FRONT, 1)} a year).</p>`;
+    // The border: our choice, with who gains and who loses.
+    const btn = (k, label) => `<button class="${(auto ? k === 'auto' : cur === k) ? 'primary' : ''}" data-act="refstance" data-s="${k}" title="${esc(k === 'auto' ? 'Follow our migration law and politics, as other countries do: today that means ' + REFUGEE_STANCES[lawStance].short + '. A heavy refugee burden or strong nationalists close the door a step further.' : REFUGEE_STANCES[k].desc)}">${label}</button>`;
+    if (c.id !== g.player) return h + `<p class="small muted" style="margin:4px 0 0">Their border to refugees: <b>${esc(REFUGEE_STANCES[cur].name.toLowerCase())}</b>.</p>`;
+    h += `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>Our border to refugees:</b> ${btn('admit', 'Admit')} ${btn('kin', 'Only our kin')} ${btn('close', 'Close')} ${btn('auto', 'By our laws')}</div>
+      <p class="small muted" style="margin:4px 0 0">Now: <b>${esc(REFUGEE_STANCES[cur].name.toLowerCase())}</b>${auto ? ' (by our migration law and politics)' : ''}. ${esc(REFUGEE_STANCES[cur].desc)}</p>`;
+    return h;
   },
 
   // ------------------------------------------------------------------ cities and demographics

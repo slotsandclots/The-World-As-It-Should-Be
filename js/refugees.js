@@ -1,0 +1,253 @@
+'use strict';
+// Populations in motion, step 2: refugees from war.
+//
+// A war makes refugees. Every month a share of the people of the provinces being fought over (land the
+// enemy holds, and our own land beside it) take to the roads. They go to the nearest safe province of
+// their own country first; if none lies within a few provinces' walk, they cross the nearest border into
+// a country at peace with both sides. On the road they die like any other mover, many more of them
+// because they are fleeing (journeyLoss, peoples.js).
+//
+// The receiving country decides who gets in (its stance: admit, only our kin, or closed):
+//  - Admitted refugees arrive with little (a quarter of their savings, as laborers): hands for the
+//    factories, mouths for the granaries, lodgers in crowded cities, and a minority that the native-born
+//    resent; a large refugee share feeds the nationalist movement (movements.js).
+//  - Those turned back die at the wall in numbers (REFUGEES.WALL) and the rest go home to the war; the
+//    country that sent them remembers who closed the border (relations).
+// The player chooses the stance; AI countries choose it by their migration law and their politics, and
+// close up as the burden grows. Refugees go home when the war around their home is over, quickly if it is
+// still their country's, slowly if the peace gave it away; some settle for good each year.
+//
+// p.refugees = { [home province id]: [people, their nation id] } on the province that shelters them.
+
+const REFUGEES = {
+  OCCUPIED: 0.06,   // share of an occupied province's people who flee in a year
+  FRONT: 0.015,     // ... of a province of ours that borders land the enemy holds
+  REACH: 4,         // how many provinces of road they search for safety
+  WALL: 0.05,       // share of those turned back at a closed border who die there
+  HOME: 0.5,        // share who go home in a year once their province is at peace and still their nation's
+  LOST: 0.08,       // ... once the peace has given it to another nation
+  SETTLE: 0.1,      // share who settle for good each year and stop being refugees
+  CARRY: 0.25,      // share of their savings that reaches the border with them
+  BURDEN: 0.04,
+  KIN_FAITH: 0.3,   // under 'only our kin', the share of refugees of our faith (but not our culture) let in     // an AI country hosting refugees above this share of its people tightens its stance
+  CLASSES: ['peasants', 'laborers', 'workers', 'clerks'],
+};
+
+const REFUGEE_STANCES = {
+  admit: { name: 'Admit them', short: 'admitted', desc: 'Every refugee may cross. They bring hands for our factories and fields, but they need food and housing, and the native-born resent a large refugee share (the nationalists grow).' },
+  kin: { name: 'Only our kin', short: 'kin only', desc: 'Only refugees of our culture or faith may cross. Fewer burdens and less resentment; the rest are turned back, some die at the border, and their country remembers.' },
+  close: { name: 'Close the border', short: 'closed', desc: 'No refugees may cross. Many of those turned back die at the border, the rest go home to the war, and their country remembers who closed the door.' },
+};
+
+// The stance a country's laws and politics point to (what AI countries do, and the player's default).
+function defaultRefugeeStance(game, c) {
+  ensureLaws(c);
+  const order = ['admit', 'kin', 'close'];
+  let i = c.laws.migration === 'open' ? 0 : c.laws.migration === 'limited' ? 1 : 2;
+  // Strongman nationalism and a heavy burden close the door a step further.
+  const nat = c.movements && c.movements.nationalist ? c.movements.nationalist.support : 0;
+  if ((c.ideo && c.ideo.auth > 0.4) && nat > 10) i++;
+  if ((c.refShare || 0) > REFUGEES.BURDEN) i++;
+  if ((c.refShare || 0) > REFUGEES.BURDEN * 2) i++;
+  return order[Math.min(2, i)];
+}
+
+function refugeeStance(game, c) {
+  return c.refugeeStance && REFUGEE_STANCES[c.refugeeStance] ? c.refugeeStance : defaultRefugeeStance(game, c);
+}
+
+// The player sets the stance (or 'auto' to follow the laws and politics as AI countries do).
+function setRefugeeStance(game, c, stance) {
+  if (stance === 'auto') { delete c.refugeeStance; return { ok: true, msg: `Our border follows our migration law: refugees ${REFUGEE_STANCES[defaultRefugeeStance(game, c)].short}.` }; }
+  if (!REFUGEE_STANCES[stance]) return { ok: false, msg: 'No such stance.' };
+  c.refugeeStance = stance;
+  return { ok: true, msg: `Refugees: ${REFUGEE_STANCES[stance].short}.` };
+}
+
+// Share of a province's people who would cross into country h under the stance.
+function refugeeAdmitShare(game, from, h, stance) {
+  if (stance === 'admit') return 1;
+  if (stance === 'close') return 0;
+  // Our own culture crosses; of the rest, only some of those who share our faith are let through (KIN_FAITH).
+  const cu = (from.cult && from.cult[h.culture]) || 0, fa = (from.rel && from.rel[h.faith]) || 0;
+  return clamp(cu + (1 - cu) * fa * REFUGEES.KIN_FAITH, 0, 1);
+}
+
+// Which provinces are being fought over this month, and how hard: { provId: yearly share who flee }.
+function contestedProvinces(game) {
+  const provs = game.world.provinces, out = {};
+  if (!game.wars.length) return out;
+  const atWar = new Set();
+  for (const w of game.wars) for (const id of w.a.concat(w.b)) atWar.add(id);
+  for (const p of provs) {
+    if (p.owner < 0 || !p.pops || !atWar.has(p.owner)) continue;
+    if (p.occ != null && p.occ !== p.owner) { out[p.id] = REFUGEES.OCCUPIED; continue; }
+    for (const q of p.neighbors) {
+      const d = provs[q], ctl = d.occ != null ? d.occ : d.owner;
+      if (ctl >= 0 && ctl !== p.owner && atWarWith(game, p.owner, ctl)) { out[p.id] = REFUGEES.FRONT; break; }
+    }
+  }
+  return out;
+}
+
+// The nearest safe province: at home if any lies within reach, else across a border at peace with both sides.
+function refugeeDestination(game, p, contested) {
+  const provs = game.world.provinces, R = REFUGEES;
+  const seen = new Set([p.id]);
+  let frontier = [p.id], abroad = null;
+  const safe = d => d.owner >= 0 && d.pops && d.occ == null && !contested[d.id];
+  for (let depth = 1; depth <= R.REACH && frontier.length; depth++) {
+    const next = [];
+    let home = null, hv = -Infinity;
+    for (const id of frontier) for (const q of provs[id].neighbors) {
+      if (seen.has(q)) continue;
+      seen.add(q); next.push(q);
+      const d = provs[q];
+      if (!safe(d)) continue;
+      const v = provinceSol(d);
+      if (d.owner === p.owner) { if (v > hv) { hv = v; home = d; } }
+      else if (!abroad && !atWarWith(game, d.owner, p.owner) && (p.occ == null || !atWarWith(game, d.owner, p.occ))) abroad = d;
+    }
+    if (home) return home;
+    frontier = next;
+  }
+  return abroad;
+}
+
+function refugeeYear(c) {
+  return (c._ref = c._ref || { fled: 0, abroad: 0, home: 0, turned: 0, wall: 0, road: 0, back: 0, hostedIn: 0, from: {} });
+}
+
+// Move n people of class t from province `from` to `to` as refugees. Returns those who arrived.
+function refugeeMove(game, from, to, t, n) {
+  if (n <= 1 || !from.pops[t]) return 0;
+  n = Math.min(n, from.pops[t] * 0.1);
+  const { loss } = journeyLoss(game, from, to, t);
+  const dead = n * loss, arrive = n - dead;
+  const w = from.wealth ? from.wealth[t] || 0 : 0;
+  from.pops[t] -= n; from.pop -= n;
+  if (from.wealth && from.pops[t] > 1) from.wealth[t] += w * dead / from.pops[t];
+  // Abroad they start again as laborers; at home they keep their trade.
+  const cls = from.owner === to.owner ? t : 'laborers';
+  const carry = w * REFUGEES.CARRY, old = to.pops[cls] || 0;
+  if (to.wealth) to.wealth[cls] = old + arrive > 0 ? ((to.wealth[cls] || 0) * old + carry * arrive) / (old + arrive) : 0;
+  to.pops[cls] = old + arrive; to.pop += arrive;
+  const cw = arrive / Math.max(1, to.pop);
+  for (const k in from.cult) to.cult[k] = (to.cult[k] || 0) + from.cult[k] * cw;
+  for (const k in from.rel) to.rel[k] = (to.rel[k] || 0) + from.rel[k] * cw;
+  to.cult = normShares(to.cult); to.rel = normShares(to.rel);
+  const home = game.countries[from.owner], Y = refugeeYear(home);
+  Y.road += dead;
+  home._qDead = (home._qDead || 0) + dead; home._qFled = (home._qFled || 0) + dead;
+  home._migDead = (home._migDead || 0) + dead; home._migFledDead = (home._migFledDead || 0) + dead; home._migMoved = (home._migMoved || 0) + n;
+  to.refugees = to.refugees || {};
+  const rec = to.refugees[from.id] || (to.refugees[from.id] = [0, from.owner]);
+  rec[0] += arrive;
+  return arrive;
+}
+
+// Refugees go home once the fighting around their home is over, or settle where they are.
+function refugeesReturn(game, contested) {
+  const provs = game.world.provinces, R = REFUGEES;
+  for (const p of provs) {
+    if (!p.refugees) continue;
+    for (const k in p.refugees) {
+      const rec = p.refugees[k], home = provs[+k], nat = rec[1];
+      rec[0] -= rec[0] * perYear(R.SETTLE);
+      if (!contested[home.id] && home.occ == null && home.owner >= 0 && home.pops && p.owner >= 0) {
+        const n = rec[0] * perYear(home.owner === nat ? R.HOME : R.LOST);
+        // They come out of the shelter's ordinary classes, in proportion, and go home to their trades.
+        const tot = R.CLASSES.reduce((s, t) => s + (p.pops[t] || 0), 0);
+        if (n > 1 && tot > n * 4) {
+          for (const t of R.CLASSES) {
+            const x = n * (p.pops[t] || 0) / tot;
+            p.pops[t] -= x; p.pop -= x;
+            const dest = home.pops[t] != null ? t : 'laborers';
+            home.pops[dest] = (home.pops[dest] || 0) + x; home.pop += x;
+          }
+          rec[0] -= n;
+          const hc = game.countries[home.owner];
+          if (hc) refugeeYear(hc).back += n;
+        }
+      }
+      if (rec[0] < 50) delete p.refugees[k];
+    }
+    if (!Object.keys(p.refugees).length) delete p.refugees;
+  }
+}
+
+function tickRefugees(game) {
+  const provs = game.world.provinces, R = REFUGEES;
+  const contested = contestedProvinces(game);
+  const flows = {}; // per sending nation and host, for the news
+  for (const id in contested) {
+    const p = provs[+id], to = refugeeDestination(game, p, contested);
+    if (!to) continue;
+    const c = game.countries[p.owner], Y = refugeeYear(c);
+    const share = perYear(contested[id]);
+    let admit = 1, h = null, stance = 'admit';
+    if (to.owner !== p.owner) { h = game.countries[to.owner]; stance = refugeeStance(game, h); admit = refugeeAdmitShare(game, p, h, stance); }
+    for (const t of R.CLASSES) {
+      const n = (p.pops[t] || 0) * share;
+      if (n <= 1) continue;
+      Y.fled += n;
+      const turned = n * (1 - admit);
+      if (turned > 0) {
+        // Turned back at the border: some die there, the rest go home to the war.
+        const dead = turned * R.WALL;
+        p.pops[t] -= dead; p.pop -= dead;
+        Y.turned += turned; Y.wall += dead;
+        c._qDead = (c._qDead || 0) + dead; c._qFled = (c._qFled || 0) + dead;
+        c._migDead = (c._migDead || 0) + dead; c._migFledDead = (c._migFledDead || 0) + dead;
+        refugeeYear(h).refused = (refugeeYear(h).refused || 0) + turned;
+      }
+      const arrived = refugeeMove(game, p, to, t, n * admit);
+      if (h) { Y.abroad += arrived; const HY = refugeeYear(h); HY.hostedIn += arrived; HY.from[c.id] = (HY.from[c.id] || 0) + arrived; }
+      else Y.home += arrived;
+      const key = c.id + ':' + (h ? h.id : -1);
+      const f = flows[key] || (flows[key] = { c, h, n: 0, turned: 0, stance });
+      f.n += arrived; f.turned += turned;
+    }
+  }
+  // A closed door is remembered by the country whose people were turned away.
+  for (const k in flows) {
+    const f = flows[k];
+    if (f.h && f.turned > Math.max(500, f.c.pop * 0.0002)) addRel(game, f.c.id, f.h.id, -perStep(1.5));
+  }
+  refugeesReturn(game, contested);
+  // How many refugees each country shelters, and what share of its people they are.
+  for (const c of game.countries) { c.refHosted = 0; c.refDisplaced = 0; }
+  for (const p of provs) {
+    if (!p.refugees || p.owner < 0) continue;
+    const h = game.countries[p.owner];
+    for (const k in p.refugees) { const rec = p.refugees[k]; if (rec[1] === p.owner) h.refDisplaced += rec[0]; else h.refHosted += rec[0]; }
+  }
+  for (const c of game.countries) c.refShare = c.pop > 0 ? c.refHosted / c.pop : 0;
+  refugeeNews(game, flows);
+  if (game.month % 12 === 0) for (const c of game.countries) {
+    const Y = c._ref;
+    c.refYear = Y ? { fled: Y.fled, abroad: Y.abroad, home: Y.home, turned: Y.turned, wall: Y.wall, road: Y.road, back: Y.back, hostedIn: Y.hostedIn, refused: Y.refused || 0, from: Y.from } : null;
+    if (Y) {
+      const S = game.stats.refugees = game.stats.refugees || { fled: 0, abroad: 0, turned: 0, wall: 0, road: 0, back: 0 };
+      for (const k in S) S[k] += Y[k] || 0;
+    }
+    c._ref = null;
+  }
+}
+
+// The news: a season of flight from a country at war, a border closed, refugees arriving at our door.
+function refugeeNews(game, flows) {
+  for (const k in flows) {
+    const f = flows[k], c = f.c, h = f.h;
+    const mine = c.id === game.player || (h && h.id === game.player);
+    const seen = (c._refNews && c._refNews[k]) || -99;
+    if (game.month - seen < 6) continue;
+    const big = f.n + f.turned;
+    if (big < (mine ? 2000 : 20000) || big < c.pop * (mine ? 0.0005 : 0.003)) continue;
+    (c._refNews = c._refNews || {})[k] = game.month;
+    const S = REFUGEE_STANCES[f.stance];
+    if (!h) logNews(game, `War drives ${fmtPopPlain(f.n)} people of ${c.name} from their homes this month; they shelter in safer provinces at home.`, mine ? 'bad' : 'info', [c.id]);
+    else if (f.stance === 'close') logNews(game, `${h.name} closes its border to refugees from ${c.name}: ${fmtPopPlain(f.turned)} were turned back this month, and many died at the border.`, mine ? 'bad' : 'info', [c.id, h.id]);
+    else logNews(game, `${fmtPopPlain(f.n)} refugees from the war in ${c.name} crossed into ${h.name} this month${f.turned > 1 ? ` (${S.short}: ${fmtPopPlain(f.turned)} turned back)` : ''}.`, mine ? 'bad' : 'info', [c.id, h.id]);
+  }
+}
