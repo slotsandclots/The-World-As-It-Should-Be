@@ -128,7 +128,8 @@ test('save and load round-trip', () => {
     return { same, bad: __sane(h), size: s.length }; })()`);
   assert(r.same, 'reloaded game differs');
   assert(r.bad.length === 0, r.bad.join('; '));
-  assert(r.size < 6e5, 'save is too large for local storage: ' + r.size);
+  // A tripwire for unexpected growth (saves live in IndexedDB; localStorage, ~5M characters, is the fallback).
+  assert(r.size < 6.5e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('every event option resolves without errors', () => {
@@ -987,6 +988,8 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
     const p = mine.find(q => q.neighbors.some(x => P[x].owner === other.id)) || mine[0];
     p.cult = { [c.culture]: 0.6, [other.culture]: 0.4 };
     const total = () => P.reduce((s, q) => s + (q.pops ? POP_KEYS.reduce((a, k) => a + (q.pops[k] || 0), 0) : 0), 0);
+    // Savings in the world: people driven out leave theirs to those who stay, and arrive with nothing.
+    const savings = () => P.reduce((s, q) => s + (q.pops && q.wealth ? POP_KEYS.reduce((a, k) => a + (q.pops[k] || 0) * (q.wealth[k] || 0), 0) : 0), 0);
     c.laws.citizenship = 'equal'; c.laws.policing = 'civilian'; c.laws.suffrage = 'universal';
     const refusedFree = !forcedRemoval(g, c, 'deport', p.id, other.culture).ok;
     // Deportation: restricted citizenship and a gendarmerie.
@@ -999,9 +1002,9 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
     const cooled = !forcedRemoval(g, c, 'deport', p.id, other.culture).ok;
     // Expulsion: they become refugees abroad.
     c.laws.citizenship = 'persecution'; c.removalAt = -999;
-    const pop1 = total(), e = forcedRemoval(g, c, 'expel', p.id, other.culture);
-    const abroad = P.some(q => q.owner !== 0 && q.refugees && q.refugees[p.id]);
-    const expel = { ok: e.ok, abroad, conserved: Math.abs(pop1 - total() - e.dead) < 1e-6 * pop1 };
+    const pop1 = total(), sav1 = savings(), e = forcedRemoval(g, c, 'expel', p.id, other.culture);
+    const abroad = P.some(q => q.owner !== 0 && q.refugees && q.refugees[p.id + 'x']);
+    const expel = { ok: e.ok, abroad, conserved: Math.abs(pop1 - total() - e.dead) < 1e-6 * pop1, savingsKept: Math.abs(savings() - sav1) < 1e-6 * sav1 };
     // Massacre: only with a secret police and no elections; it kills and scars legitimacy.
     p.cult = { [c.culture]: 0.6, [other.culture]: 0.4 }; c.removalAt = -999;
     const noMassacre = !removalAllowed(c, 'massacre');
@@ -1044,9 +1047,9 @@ test('persecution drives minorities abroad to their kin, and they come back once
     c.laws.citizenship = 'persecution'; const sh0 = p.cult[other.culture];
     for (let i = 0; i < 3; i++) tickRefugees(g);
     const fled = (c._ref || {}).persecuted || 0, fell = p.cult[other.culture] < sh0;
-    const hostedKin = P.some(q => q.owner === other.id && q.refugees && q.refugees[p.id]);
+    const hostedKin = P.some(q => q.owner === other.id && q.refugees && q.refugees[p.id + 'p']);
     const back0 = (c._ref || {}).back || 0; for (let i = 0; i < 3; i++) tickRefugees(g); const stayed = ((c._ref || {}).back || 0) === back0;
-    const host = P.find(q => q.owner === other.id && q.refugees && q.refugees[p.id]);
+    const host = P.find(q => q.owner === other.id && q.refugees && q.refugees[p.id + 'p']);
     // A marker people in the shelter: its share rises as the returning refugees' culture leaves with them.
     c.laws.citizenship = 'equal'; if (host) { host.cult[999] = 0.2; host.cult = normShares(host.cult); }
     const hm1 = host ? host.cult[999] : 0;
