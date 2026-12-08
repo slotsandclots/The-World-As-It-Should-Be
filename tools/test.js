@@ -95,7 +95,8 @@ test('structured history: records written beside the news agree with it, survive
   const r = run(`(() => { const g = createGame('chron1', { size: 'small', countries: 12 }); setPlayer(g, 0);
     const keep = logNews, lines = []; logNews = function (game, text, kind, ids) { lines.push(text); return keep.apply(this, arguments); };
     let wars0 = g.stats.wars, reg0 = g.stats.regimeChanges;
-    for (let i = 0; i < 25 * 12; i++) { tick(g); g.pending.length = 0; }
+    // A war in the first year, so the history has two nations with something between them whatever the seed brings.
+    for (let i = 0; i < 25 * 12; i++) { if (i === 6 && !g.wars.length) declareWar(g, 1, 2); tick(g); g.pending.length = 0; }
     logNews = keep;
     const n = t => chronicleOf(g, { t }).length, cnt = re => lines.filter(x => re.test(x)).length;
     const pairs = { war: [n('war') + n('civilWar') + n('secession'), g.stats.wars - wars0], regime: [n('regime'), g.stats.regimeChanges - reg0], capitulation: [n('capitulation'), cnt(/ capitulates in the /)],
