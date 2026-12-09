@@ -964,6 +964,8 @@ test('a state church hounds other faiths: believers leave for a country of their
   assert(r.stayedShare > 0.95, `they should stay away while the church hounds them (${r.stayedShare})`);
   assert(r.cameHome && r.relBack, 'they should come home, with their faith, once the state church stops hounding them');
   assert(r.sane.length === 0, r.sane.join(', '));
+});
+
 test('refugee aid: a host sheltering many refugees appeals, and the world pays part of their keep', () => {
   const r = run(`(() => {
     const g = createGame('aid', { size: 'small', countries: 10 }); setPlayer(g, 0);
@@ -1004,7 +1006,6 @@ test('refugee aid: a host sheltering many refugees appeals, and the world pays p
   assert(!r.pGave, 'a country that refuses appeals should give nothing');
   assert(r.noAppeal, 'a host that does not appeal should get nothing');
   assert(r.news, 'the appeal should make the news');
->>>>>>> 7ca9cf78c46ad6c523122f02991b4b103d7886f6
 });
 
 test('famine: hunger builds into mass death and flight; relief costs the treasury or the owners; it ends and is remembered', () => {
