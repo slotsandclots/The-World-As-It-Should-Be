@@ -1891,7 +1891,7 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
     id: 'snap', name: 'Call Snap Election', wait: 12, log: true,
     desc: (game, c) => {
       const O = game && c && typeof snapOutlook === 'function' ? snapOutlook(game, c) : null;
-      const polls = O ? ` Polls today: ${rulingPartyObj(c).name} ${Math.round(O.poll * 100)}%, about ${O.projected} seats (now ${O.now}; a majority is ${MAJORITY}). Votes swing on the day.` : '';
+      const polls = O ? ` Polls today: ${rulingPartyObj(c).name} ${Math.round(O.poll * 100)}%, about ${O.projected} seats (now ${O.now}; a majority is ${MAJORITY}). Votes swing on the day. Our mandate is ${mandateWord(O.mandate)}; a win renews it with a fresh honeymoon (+${MANDATE.HONEYMOON}).` : '';
       return `Hold an election in two months. Win it to renew your mandate and legitimacy; lose it and you are out.${polls}`;
     },
     check: (game, c) => (!free(c) ? 'hidden' : c.emergency ? 'Elections are suspended.' : c.nextElection - game.month <= 4 ? 'An election is already imminent.' : null),
