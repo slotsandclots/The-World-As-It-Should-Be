@@ -34,6 +34,7 @@ const BUDGET_BILL = {
   AI_TRIM: 0.5,         // after a refusal, an AI government's next draft goes only this far from the budget in force
   AI_TRIM_MONTHS: 24,   // ... for this long after the refusal
   AI_FORCE: 0.3,        // monthly chance an AI government weighs forcing a stalled budget
+  AI_GIVE_UP: 2,        // refusals within AI_TRIM_MONTHS after which an AI government gives up the change for that long
   PROMISE_REACH: -0.5,  // a party whose view of the budget is worse than this will not take a promise for its votes
   BASE_PROMISE_REACH: -2, // ... nor a power-base group whose loyalty target the budget lowers by more than this
   PARTY_BROKEN: 3,      // legitimacy a free state's government loses when it breaks a promise made to a party
@@ -174,17 +175,21 @@ function budgetFails(game, c, why, free) {
   settleBudgetPromises(game, c, false);
   c.budgetBill = null;
   // In parliament a budget is a matter of confidence: a second defeat within two years brings the government down.
+  let fell = false;
   if (free) {
     const second = budgetOnNotice(game, c);
     c.budgetLostVote = game.month;
     if (second && typeof governmentFalls === 'function') {
       if (game.stats) game.stats.budgetFalls = (game.stats.budgetFalls || 0) + 1;
+      fell = true;
       logNews(game, `${c.name}'s government falls after losing a second budget vote. Early elections are called.`, 'election', [c.id]);
       c.budgetLostVote = null;
       governmentFalls(game, c, 'loses a second budget vote, and with it the confidence of parliament');
     }
   }
   c.budgetFailed = game.month;
+  // Refusals are counted for an AI government's patience (aiBudgetGaveUp); a government brought down starts afresh.
+  c.budgetRefusals = fell ? [] : (c.budgetRefusals || []).filter(m => game.month - m < BUDGET_BILL.AI_TRIM_MONTHS).concat([game.month]);
   if (game.stats) game.stats.budgetsFailed = (game.stats.budgetsFailed || 0) + 1;
   if (!isPlayer(game, c)) logNews(game, `${c.name}: ${why.charAt(0).toLowerCase() + why.slice(1)}`, 'gov', [c.id]);
   c.billFails = (c.billFails || []).filter(m => game.month - m < MANDATE.FAIL_MONTHS).concat([game.month]);
@@ -292,6 +297,10 @@ function aiBudgetBill(game, c, law, urgent) {
     if (v < lo - 1e-9 || v > hi + 1e-9) { draft[k] = v; c.policy[k] = clamp(v, lo, hi); }
   }
   if (c.budgetBill) return; // the bill before the house stays as it was put
+  // A government refused again and again gives up the change: for two years from its last refusal it
+  // governs within what the ministries may change alone (the lines are held at the band's edge above),
+  // instead of putting much the same budget a third time. The bond market's emergency still acts at once.
+  if (aiBudgetGaveUp(game, c)) { c.budgetDraft = null; return; }
   // A government whose budget was refused lately asks for less: its draft goes only part of the way.
   if (c.budgetFailed != null && game.month - c.budgetFailed < BUDGET_BILL.AI_TRIM_MONTHS) {
     for (const k in draft) {
@@ -302,6 +311,18 @@ function aiBudgetBill(game, c, law, urgent) {
   c.budgetDraft = Object.keys(draft).length ? draft : null;
   if (!c.budgetDraft || (c.budgetFailed != null && game.month - c.budgetFailed < BUDGET_BILL.AI_RETRY)) return;
   proposeBudget(game, c);
+}
+
+// Has an AI government given up changing its budget after being refused too often lately?
+function aiBudgetGaveUp(game, c) {
+  const R = (c.budgetRefusals || []).filter(m => game.month - m < BUDGET_BILL.AI_TRIM_MONTHS);
+  if (R.length < BUDGET_BILL.AI_GIVE_UP) return false;
+  if (c.budgetGaveUp !== R[R.length - 1]) {
+    c.budgetGaveUp = R[R.length - 1];
+    if (game.stats) game.stats.budgetsGivenUp = (game.stats.budgetsGivenUp || 0) + 1;
+    logNews(game, `${c.name}: refused ${R.length} times, the government gives up its budget and governs with the one in force.`, 'gov', [c.id]);
+  }
+  return true;
 }
 
 // Strike from a drafted budget the lines that would widen the deficit against the policy now in force.

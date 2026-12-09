@@ -2659,6 +2659,24 @@ test('an AI government whose budget was refused asks for less next time', () => 
   assert(Math.abs(r.refused - 1) < 1e-9, 'after a refusal the draft goes half the way: ' + JSON.stringify(r));
 });
 
+test('an AI government refused twice gives up the change for two years and governs within the band', () => {
+  const r = run(`(() => {
+    const g = createGame('budget-giveup', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.id !== g.player && !x.emergency && !isAtWar(g, x.id));
+    const ask = () => { c.budgetBill = null; c.budgetDraft = null; c.budgetLaw = null; const law = aiBudgetLaw(g, c), w0 = c.policy.welfare;
+      c.policy.welfare = w0 + 2; aiBudgetBill(g, c, law, false); const out = { draft: !!(c.budgetDraft || c.budgetBill), held: c.policy.welfare - law.welfare };
+      c.budgetBill = null; c.budgetDraft = null; c.policy.welfare = w0; return out; };
+    c.budgetRefusals = [g.month - 5]; c.budgetFailed = g.month - 40; const once = ask();
+    c.budgetRefusals = [g.month - 10, g.month - 5]; const twice = ask();
+    c.budgetRefusals = [g.month - 30, g.month - 26]; const old = ask();
+    return { once, twice, old, given: g.stats.budgetsGivenUp || 0 };
+  })()`);
+  assert(r.once.draft, 'one refusal: the government still drafts its budget: ' + JSON.stringify(r));
+  assert(!r.twice.draft && Math.abs(r.twice.held - 0.3) < 1e-9 && r.given === 1, 'refused twice lately: no draft, the line held at the band\'s edge: ' + JSON.stringify(r));
+  assert(r.old.draft, 'two years on, it tries again: ' + JSON.stringify(r));
+});
+
 test('the bond market\'s emergency strikes the loosening lines from an AI budget bill and keeps the tightening ones', () => {
   const r = run(`(() => {
     const g = createGame('budget-urgent', { size: 'small', countries: 8 }); setPlayer(g, 0);
