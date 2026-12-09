@@ -5,7 +5,8 @@
 // is written where the thing happens, next to its news line:
 //   { t: type, a: [actor nation ids], p: [province ids], m: month, x: magnitude (0–1, how big), d: { details } }
 // Types so far: war, warEnd, capitulation, regime, civilWar, secession, bankCrisis, default, leftGold, law,
-// election, alliance, allianceBroken, annexation.
+// election, alliance, allianceBroken, annexation, famine, removal (a deportation, expulsion or massacre,
+// naming the people's kin state), worldWar (every nation in it), peaceConference (the victors and losers).
 // Readers: `chronicleOf` filters the records; `memoryBetween` weighs what two nations did to each other by
 // size, age and kind (grievance or goodwill) (for the diplomatic memory of AI ambitions, item 20); the balance report counts them. The
 // newspaper and the history book will read them next (item 21). Saves keep every record (they are small);
@@ -39,7 +40,8 @@ function chronicleOf(game, f) {
 // an election naming both) counts only in `weight`. `net` is friendly less hostile.
 // Returns { weight, hostile, friendly, net, records }.
 const RECORD_MEMORY = {
-  war: -1, capitulation: -1, annexation: -1, civilWar: -1, secession: -0.8, allianceBroken: -0.6, default: -0.4,
+  war: -1, capitulation: -1, annexation: -1, civilWar: -1, secession: -0.8, allianceBroken: -0.6, default: -0.4, removal: -1,
+  // A world war and its peace name both sides at once, so they are neither (readers split them by `d`).
   alliance: 1,
 };
 function memoryBetween(game, a, b) {

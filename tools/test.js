@@ -128,6 +128,22 @@ test('structured history: records written beside the news agree with it, survive
   assert(r.absorbOk, 'absorbing a subject should leave one peaceful annexation record: ' + JSON.stringify(r.absorbed));
 });
 
+test('structured history: famines and world wars are recorded', () => {
+  const r = run(`(() => {
+    const g = createGame('chron4', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    g.chronicle = [];
+    const c = g.countries[1], p = provincesOf(g, c.id)[0];
+    p.famine = { cause: 'drought' }; famineNews(g, c, p, true);
+    const a = g.countries.filter(x => x.alive).map(x => x.id), war = { a: [a[0], a[1]], b: [a[2], a[3]], name: 'Test War', start: g.month };
+    g.worldWars = g.worldWars || []; becomeWorldWar(g, war, 2);
+    const t = k => chronicleOf(g, { t: k });
+    return { famine: t('famine').map(x => [x.a, x.p, x.d.cause]), world: t('worldWar').map(x => [x.a.length, x.d.name]) };
+  })()`);
+  assert(r.famine.length === 1 && r.famine[0][2] === 'drought' && r.famine[0][1].length === 1, 'a famine leaves a record with its province and cause: ' + JSON.stringify(r.famine));
+  assert(r.world.length === 1 && r.world[0][0] === 4, 'a world war is recorded with every nation in it: ' + JSON.stringify(r.world));
+});
+
 test('save and load round-trip', () => {
   const r = run(`(() => { const g = createGame('save1', { size: 'small' }); setPlayer(g, 0); for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
     const s = serializeGame(g); const h = deserializeGame(s);

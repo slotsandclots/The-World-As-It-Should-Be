@@ -207,6 +207,7 @@ function forcedRemoval(game, c, kind, pid, cu) {
     ? `${lead} of ${c.name} has massacred ${fmtPopPlain(dead)} ${people} people in ${p.name}. The world recoils${kin && kin.id !== c.id ? `, and ${kin.name} swears it will not forget` : ''}.`
     : `${lead} of ${c.name} has ${REMOVAL_KINDS[kind].verb} ${fmtPopPlain(moved)} ${people} people from ${p.name}${where}; ${fmtPopPlain(dead)} died on the way.${kin && kin.id !== c.id ? ` ${kin.name} protests.` : ''}`;
   logNews(game, text, c.id === game.player || (kin && kin.id === game.player) ? 'crisis' : 'bad', kin ? [c.id, kin.id] : [c.id]);
+  if (typeof chronicle === 'function') chronicle(game, 'removal', kin && kin.id !== c.id ? [c.id, kin.id] : [c.id], kind === 'massacre' ? 1 : kind === 'expel' ? 0.7 : 0.5, { kind, people, moved: Math.round(moved), dead: Math.round(dead) }, [p.id]);
   return { ok: true, msg: text, dead, moved };
 }
 
