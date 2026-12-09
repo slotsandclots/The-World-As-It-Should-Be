@@ -2645,6 +2645,20 @@ test('a budget is a matter of confidence: a second one voted down in parliament 
   assert(r.falls === 1 && r.second <= r.month + 3, 'a second defeat within two years brings it down, with early elections: ' + JSON.stringify(r));
 });
 
+test('an AI government whose budget was refused asks for less next time', () => {
+  const r = run(`(() => {
+    const g = createGame('budget-trim', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.id !== g.player && !x.emergency && !isAtWar(g, x.id));
+    const ask = failed => { c.budgetBill = null; c.budgetDraft = null; c.budgetLaw = null; c.budgetFailed = failed; const law = aiBudgetLaw(g, c), w0 = c.policy.welfare;
+      c.policy.welfare = w0 + 2; c.budgetFailed = failed; aiBudgetBill(g, c, law, false); const D = c.budgetDraft || (c.budgetBill && c.budgetBill.to) || {};
+      const out = D.welfare != null ? D.welfare - w0 : c.policy.welfare - w0; c.budgetBill = null; c.budgetDraft = null; c.policy.welfare = w0; return out; };
+    return { fresh: ask(null), refused: ask(g.month - 3), old: ask(g.month - 40) };
+  })()`);
+  assert(Math.abs(r.fresh - 2) < 1e-9 && Math.abs(r.old - 2) < 1e-9, 'without a recent refusal the whole wish is drafted: ' + JSON.stringify(r));
+  assert(Math.abs(r.refused - 1) < 1e-9, 'after a refusal the draft goes half the way: ' + JSON.stringify(r));
+});
+
 test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
   const r = run(`(() => {
     const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);
