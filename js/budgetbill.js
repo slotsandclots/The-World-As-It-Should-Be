@@ -274,9 +274,10 @@ function aiBudgetLaw(game, c) { return isPlayer(game, c) ? null : noteBudgetLaw(
 // `urgent`: lenders will not fund the deficit, so the budget acts at once.
 function aiBudgetBill(game, c, law, urgent) {
   if (!law) return;
-  // The bond market's emergency overrides the budget before the house: a bill drafted before lenders
-  // refused would otherwise pass later and undo the cuts and taxes that close the deficit.
-  if (urgent) { c.budgetBill = null; c.budgetDraft = null; return; }
+  // The bond market's emergency overrides the budget before the house: what in it would widen the
+  // deficit (more spending, lower taxes or tariffs than now) is struck out, so the bill cannot pass
+  // later and undo the cuts and taxes that close it; what in it tightens the budget stays.
+  if (urgent) { aiStrikeLoosening(c, c.budgetBill && c.budgetBill.to); aiStrikeLoosening(c, c.budgetDraft); if (c.budgetBill && !Object.keys(c.budgetBill.to).length) c.budgetBill = null; if (c.budgetDraft && !Object.keys(c.budgetDraft).length) c.budgetDraft = null; return; }
   const draft = {};
   for (const k in POLICY_LIMITS) {
     if (!budgetNeedsVote(game, c, k)) continue;
@@ -294,6 +295,15 @@ function aiBudgetBill(game, c, law, urgent) {
   c.budgetDraft = Object.keys(draft).length ? draft : null;
   if (!c.budgetDraft || (c.budgetFailed != null && game.month - c.budgetFailed < BUDGET_BILL.AI_RETRY)) return;
   proposeBudget(game, c);
+}
+
+// Strike from a drafted budget the lines that would widen the deficit against the policy now in force.
+function aiStrikeLoosening(c, to) {
+  if (!to) return;
+  for (const k in to) {
+    const now = c.policy[k] || 0, revenue = k === 'tax' || k === 'tariff';
+    if (revenue ? to[k] < now - 1e-9 : to[k] > now + 1e-9) delete to[k];
+  }
 }
 
 // A stalled budget is forced when what it gives the power base outweighs the backlash among them and

@@ -2659,6 +2659,25 @@ test('an AI government whose budget was refused asks for less next time', () => 
   assert(Math.abs(r.refused - 1) < 1e-9, 'after a refusal the draft goes half the way: ' + JSON.stringify(r));
 });
 
+test('the bond market\'s emergency strikes the loosening lines from an AI budget bill and keeps the tightening ones', () => {
+  const r = run(`(() => {
+    const g = createGame('budget-urgent', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.id !== g.player && !x.emergency && !isAtWar(g, x.id));
+    const p = c.policy, law = aiBudgetLaw(g, c);
+    c.budgetBill = { to: { welfare: p.welfare + 2, tax: p.tax + 0.03 }, from: { welfare: p.welfare, tax: p.tax }, months: 1, progress: 10, support: 0.6, month: g.month };
+    c.budgetDraft = { education: p.education + 1 };
+    aiBudgetBill(g, c, law, true);
+    const kept = c.budgetBill && Object.keys(c.budgetBill.to).sort().join();
+    c.budgetBill = { to: { health: p.health + 1 }, from: { health: p.health }, months: 1, progress: 10, support: 0.6, month: g.month };
+    aiBudgetBill(g, c, law, true);
+    return { kept, gone: c.budgetBill === null, draft: c.budgetDraft };
+  })()`);
+  assert(r.kept === 'tax', 'the tax rise stays in the bill and the welfare rise is struck: ' + JSON.stringify(r));
+  assert(r.gone, 'a bill that only widened the deficit is dropped');
+  assert(r.draft === null, 'a draft that only widened the deficit is dropped');
+});
+
 test('budget deals with the power base: a group inclined against is won over with favors for its own', () => {
   const r = run(`(() => {
     const g = createGame('base-deal', { size: 'small', countries: 10 }); setPlayer(g, 0);
