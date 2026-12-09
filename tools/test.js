@@ -2341,6 +2341,41 @@ test('the academy\'s breakthrough comes from the research base, and gains months
   assert(r.inAI, 'AI nations face the rebuilt breakthrough');
 });
 
+test('AI governments answer the rest of the newer events by their politics and their leader', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw2', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
+    c.policy.tariff = 0.12; c.policy.tax = Math.min(c.policy.tax, 0.3); c.policy.education = 2; c.policy.military = 2; c.reform = null; c.laws.citizenship = 'restricted';
+    const weigh = (id, econ, auth, gov, traits, treasury) => { const ev = eventById(id), save = [c.ideo.econ, c.ideo.auth, c.gov, c.leader.traits, c.treasury];
+      c.ideo.econ = econ; c.ideo.auth = auth; if (gov) c.gov = gov; c.leader.traits = traits || []; if (treasury != null) c.treasury = treasury;
+      const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i, { other: null }));
+      [c.ideo.econ, c.ideo.auth, c.gov, c.leader.traits, c.treasury] = save; return w; };
+    return {
+      houseL: weigh('housingSpeculation', -0.7, 0, 'democracy', [], 1), houseR: weigh('housingSpeculation', 0.7, 0, 'democracy', [], 1),
+      breadR: weigh('breadShortage', 0.7, -0.2, 'democracy', [], -1), breadL: weigh('breadShortage', -0.7, 0, 'democracy', [], 1), breadA: weigh('breadShortage', 0, 0.9, 'junta', [], -1),
+      langL: weigh('languageSchools', 0, -0.7, 'democracy'), langA: weigh('languageSchools', 0, 0.8, 'fascist'),
+      rallyL: weigh('antiWarRally', 0, -0.7, 'democracy'), rallyA: weigh('antiWarRally', 0, 0.8, 'junta', ['militarist']),
+      asylL: weigh('diplomaticAsylum', 0, -0.7, 'democracy'), asylA: weigh('diplomaticAsylum', 0, 0.9, 'junta'),
+      partyL: weigh('partyCongressSplit', 0, -0.6, 'communist', ['reformer']), partyA: weigh('partyCongressSplit', 0, 0.8, 'communist', ['paranoid']),
+      whistleH: weigh('whistleblower', 0, -0.3, 'democracy', ['honest']), whistleC: weigh('whistleblower', 0, 0.3, 'junta', ['corrupt']),
+      armsD: weigh('armsRaceProposal', 0, -0.5, 'democracy', ['diplomat']), armsM: weigh('armsRaceProposal', 0, 0.6, 'junta', ['militarist'], 1),
+      milJ: weigh('paramilitaryClash', 0, 0.8, 'junta'), milF: weigh('paramilitaryClash', 0, 0.8, 'fascist', ['populist']),
+      mineL: weigh('mineDisaster', -0.7, -0.3, 'democracy'), mineR: weigh('mineDisaster', 0.7, 0.6, 'junta'),
+    };
+  })()`);
+  const top = w => w.indexOf(Math.max(...w));
+  const S = JSON.stringify;
+  assert(top(r.houseL) === 0 && top(r.houseR) === 2, 'the left builds municipal housing, the right lets builders profit: ' + S([r.houseL, r.houseR]));
+  assert(top(r.breadR) === 0 && top(r.breadL) === 1 && top(r.breadA) === 2, 'free traders cut tariffs, the left pays stipends, the authoritarian ration: ' + S([r.breadR, r.breadL, r.breadA]));
+  assert(top(r.langL) !== 1 && top(r.langA) === 1, 'liberals allow bilingual schools or equal citizenship, the authoritarian enforce one language: ' + S([r.langL, r.langA]));
+  assert(top(r.rallyL) === 0 && top(r.rallyA) === 1, 'a liberal democracy lets the vigil stand, a militarist junta breaks it up: ' + S([r.rallyL, r.rallyA]));
+  assert(top(r.asylL) === 0 && top(r.asylA) === 1, 'a liberal democracy grants asylum, a junta hands the dissident over: ' + S([r.asylL, r.asylA]));
+  assert(top(r.partyL) === 0 && top(r.partyA) === 1, 'a reformer backs the reformers, a paranoid hardliner the hardliners: ' + S([r.partyL, r.partyA]));
+  assert(top(r.whistleH) === 0 && top(r.whistleC) === 2, 'an honest leader audits, a corrupt one transfers the clerk: ' + S([r.whistleH, r.whistleC]));
+  assert(top(r.armsD) === 2 && top(r.armsM) !== 2, 'a diplomat seeks detente, a militarist arms: ' + S([r.armsD, r.armsM]));
+  assert(top(r.milJ) === 0 && top(r.milF) === 1, 'a junta sides with the army, a populist fascist with the militias: ' + S([r.milJ, r.milF]));
+  assert(top(r.mineL) !== 2 && top(r.mineR) === 2, 'the left brings a safety bill or compensates the widows, an authoritarian right reopens the pit: ' + S([r.mineL, r.mineR]));
+});
+
 test('AI governments answer the mill fire, the nobles\' exemption, the heretical sect, the court and railway mania by their politics', () => {
   const r = run(`(() => {
     const g = createGame('aiw1', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
