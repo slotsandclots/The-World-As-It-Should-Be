@@ -117,12 +117,60 @@ function warBondOffer(game, c, trust) {
 }
 
 // State debt held abroad is paid for in foreign currency: $B of the borrower's money moves reserves
-// (payments.js, world money) from payer to receiver, as reparations and foreign loans do.
+// (payments.js, world money) from payer to receiver, as reparations and foreign loans do. The state pays its
+// foreign holders only out of foreign currency the nation has (the owner's decision: the state answers for its
+// own obligations, and private importers are not made to pay them); what it cannot pay is its own arrears
+// (D.fxArrears), and a year of them is a sovereign default (tickFxArrears). Returns the share paid.
 function bondReserves(game, c, payerId, receiverId, amt) {
   const P = game.countries[payerId], R = game.countries[receiverId];
-  if (!P || !R || !P.econ || !R.econ || P.econ.reserves == null || R.econ.reserves == null) return;
+  if (!P || !R || !P.econ || !R.econ || P.econ.reserves == null || R.econ.reserves == null) return 1;
   const b = amt / ((c.econ && c.econ.pl) || 1);
+  // The state pays: a coupon (it is the payer) or a repayment (it receives a negative amount).
+  const pays = payerId === c.id && b > 0 ? b : receiverId === c.id && b < 0 ? -b : 0;
+  if (pays > 0) {
+    const S = game.countries[c.id], O = payerId === c.id ? R : P;
+    const paid = Math.min(pays, Math.max(0, S.econ.reserves));
+    S.econ.reserves -= paid; O.econ.reserves += paid;
+    const b = pays;
+    if (b - paid > 0) { const D = ensureDebt(c); D.fxArrears = (D.fxArrears || 0) + (b - paid) * ((c.econ && c.econ.pl) || 1); }
+    return paid / b;
+  }
   P.econ.reserves -= b; R.econ.reserves += b;
+  return 1;
+}
+
+// The state's unpaid payments to its foreign bondholders: once they have gone unpaid for FX_ARREARS months, the
+// state defaults (defaultOnDebt: every holder takes the haircut, foreign lenders turn hostile). For the AI and
+// the player alike; the Economy tab counts the months.
+const FX_ARREARS = 12, FX_ARREARS_MIN = 0.005;
+function tickFxArrears(game, c) {
+  const D = c.debt;
+  if (!D) return;
+  if (!(D.fxArrears > 1e-6)) { D.fxArrears = 0; D.fxArrearsSince = null; return; }
+  // Small arrears (under FX_ARREARS_MIN of output) are a late payment, not a default in the making.
+  if (D.fxArrears < FX_ARREARS_MIN * (c.gdpNom || c.gdp)) D.fxArrearsSince = null;
+  else if (D.fxArrearsSince == null) D.fxArrearsSince = game.month;
+  // Paid off once foreign currency comes in again.
+  const E = c.econ, pl = (E && E.pl) || 1;
+  if (E && E.reserves > 0) { const pay = Math.min(E.reserves, D.fxArrears / pl); E.reserves -= pay; D.fxArrears -= pay * pl; spreadToForeign(game, c, pay); }
+  if (D.fxArrears <= 1e-6) { D.fxArrears = 0; D.fxArrearsSince = null; return; }
+  // One default at a time: within five years of the last, lenders are already counting their losses.
+  const recent = D.fxDefaulted != null && game.month - D.fxDefaulted < 60;
+  if (D.fxArrearsSince != null && !recent && game.month - D.fxArrearsSince >= FX_ARREARS) {
+    D.fxDefaulted = game.month;
+    const owed = D.fxArrears;
+    D.fxArrears = 0; D.fxArrearsSince = null;
+    logNews(game, `${c.name} cannot pay its foreign bondholders after a year in arrears ($${owed.toFixed(1)}B), and defaults on its debts.`, 'econ', [c.id]);
+    if (isPlayer(game, c)) notify(game, 'The State Defaults', `For a year we could not find the foreign currency to pay our bondholders abroad ($${owed.toFixed(1)}B unpaid). The state defaults on its debts: every holder takes a loss, and foreign lenders will not forget.`);
+    defaultOnDebt(game, c);
+  }
+}
+// Arrears paid late go to the foreign holders in proportion to what they hold.
+function spreadToForeign(game, c, amt) {
+  const D = c.debt; let tot = 0;
+  for (const id in D.foreign) tot += D.foreign[id];
+  if (!(tot > 0)) return;
+  for (const id in D.foreign) { const L = game.countries[id]; if (L && L.econ) L.econ.reserves += amt * D.foreign[id] / tot; }
 }
 
 // Move $B of claims; positive = new lending to the state, negative = repayment.
@@ -195,9 +243,9 @@ function payInterest(game, c, interest) {
     if (!l || !l.econ) continue;
     const units = D.foreign[id] * f * 1e6 / ((c.econ && c.econ.pl) || 1);
     // Coupons to foreign holders are paid in reserves.
-    bondReserves(game, c, c.id, +id, D.foreign[id] * f);
-    if (ownersAllowed(l)) l.econ.investPool = (l.econ.investPool || 0) + units;
-    else l.econ.statePool = (l.econ.statePool || 0) + units;
+    const paidShare = bondReserves(game, c, c.id, +id, D.foreign[id] * f);
+    if (ownersAllowed(l)) l.econ.investPool = (l.econ.investPool || 0) + units * paidShare;
+    else l.econ.statePool = (l.econ.statePool || 0) + units * paidShare;
   }
 }
 

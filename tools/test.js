@@ -1547,6 +1547,39 @@ test('closed loop, phase 2, layer 3: banks lend abroad at market rates, and a de
   assert(r.sane.length === 0, r.sane.join('; '));
 });
 
+test('no import without payment: a nation buys abroad only what its reserves and exports cover, and never runs up arrears', () => {
+  const r = run(`(() => {
+    const g = createGame('paycap', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive);
+    const A = alive[1], L = alive[2];
+    for (const o of alive) { o.econ.capitalOffer = 0; o.extDebt = null; o.econ.bankCrisis = 1; o.extDefaulted = null; o.econ.attack = null; o.econ.fxCrisis = 0; if (o.debt) o.debt.crisis = 0; }
+    // A nation with no reserves that wants far more abroad than it earns.
+    A.econ.reserves = 0; A.extDebt = { [L.id]: A.gdp * 0.1 }; A.econ.tradeBalance = 0; A.econ.importWant = A.gdp * 0.5;
+    tickPayments(g);
+    const E = A.econ, sq = E.importSqueeze;
+    const cap = { sq, short: E.fxShort, want: E.importWant, pos: reservePosition(A), res: E.reserves };
+    // Over ten years no nation runs up arrears: what cannot be paid for is not bought. (Reserves can dip below zero
+    // only by the state's own payments abroad, its bonds and reparations, which are the state's to answer for.)
+    let worst = 0, squeezed = 0, months = 0;
+    for (let m = 0; m < 120; m++) {
+      tick(g); g.pending.length = 0;
+      for (const c of g.countries) if (c.alive) {
+        worst = Math.min(worst, c.econ.reserves / Math.max(0.01, c.gdp));
+        if (c.econ.importSqueeze > 0) squeezed++;
+        months++;
+      }
+    }
+    return { cap, worst, squeezed, months, sane: __sane(g) };
+  })()`);
+  const c = r.cap;
+  assert(c.sq > 0.5 && c.sq <= 1, `a nation without foreign currency should buy only what it can pay for (${c.sq})`);
+  assert(Math.abs(c.short - c.want * c.sq) < 1e-9 * Math.max(1, c.want), 'the imports it cannot pay for should be counted');
+  assert(c.pos < c.res, 'the unpaid demand should weigh on its currency like a shortage of reserves');
+  assert(r.worst > -0.06, `no nation should run up arrears (worst reserves ${(r.worst * 100).toFixed(1)}% of output; they used to reach 30-90%)`);
+  assert(r.sane.length === 0, r.sane.join(', '));
+});
+
 test('time constants: on the monthly step every helper is exact; on a weekly step a year adds up the same', () => {
   const r = run(`(() => {
     const xs = [0, 0.1, 0.3, 0.995, 1 / 60, 0.0012, 7.25];

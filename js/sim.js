@@ -1130,7 +1130,8 @@ function tickReparations(game) {
     else if (typeof adjustTreasury === 'function') { adjustTreasury(game, A, -due); adjustTreasury(game, B, due); }
     else { A.treasury -= due; B.treasury += due; }
     // Reparations are paid abroad, in foreign currency the loser has to earn (payments.js).
-    if (A.econ && B.econ && A.econ.reserves != null && B.econ.reserves != null) { A.econ.reserves -= due / (A.econ.pl || 1); B.econ.reserves += due / (A.econ.pl || 1); }
+    // Only out of foreign currency the loser has: what it cannot pay in foreign currency, the victor does not get.
+    if (A.econ && B.econ && A.econ.reserves != null && B.econ.reserves != null) { const fx = Math.min(due / (A.econ.pl || 1), Math.max(0, A.econ.reserves)); A.econ.reserves -= fx; B.econ.reserves += fx; }
     r.months = countdown(r.months);
     return true;
   });
