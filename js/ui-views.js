@@ -329,18 +329,63 @@ Object.assign(UI, {
 
   // ------------------------------------------------------------------ laws
 
+  // The law reform before the house, with its progress, support and actions (the Constitution card and the Legislature).
+  reformBillHtml(c, g) {
+    const R = c.reform;
+    if (!R) return '';
+    const O = LAW_CATS[R.cat].opts[R.opt], sup = R.support != null ? R.support : lawSupport(g, c, R.cat, R.opt);
+    return `<div class="alert info"><b>Bill under debate:</b> ${esc(LAW_CATS[R.cat].name)}: ${esc(O.name)}${bar('Progress', R.progress)}
+        <div class="small">Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b> ${sup >= 0.5 ? '(passing)' : '(stalled: it may be voted down)'} · ${R.months} months</div>
+        <div style="display:flex;gap:6px;margin-top:6px"><button data-act="lawact" data-a="abandon">Withdraw</button><button class="danger" data-act="lawact" data-a="decree">${this.forceLabel(c, g, R)}</button></div>${this.forceHtml(c, g, R)}</div>`;
+  },
+
+  // The chamber that passes bills, named for the regime (the owner's decision: a Legislature window).
+  chamberName(c) {
+    const N = { democracy: 'Parliament', constMonarchy: 'Parliament', absMonarchy: 'The Royal Council', junta: 'The Council of Officers', communist: 'The Party Congress',
+      fascist: 'The Leader\'s Council', theocracy: 'The Council of Clerics', technocracy: 'The Expert Council', oligarchy: 'The Merchant Senate', councilRepublic: 'The Congress of Councils', corporateState: 'The Chamber of Corporations' };
+    return N[c.gov] || (GOVS[c.gov].elections === 'free' ? 'Parliament' : 'The Council of State');
+  },
+
+  // The Legislature: every bill before the house in one place (the budget bill and the law reform), who
+  // decides (the seats, or the power base by its weight and loyalty), and the mandate. Read-only: its
+  // buttons are the bills' own actions (budgetbill.js, laws.js).
+  viewLegislature(c, g) {
+    const gv = GOVS[c.gov], free = gv.elections === 'free' && c.lastElection && !c.lastElection.sham, name = this.chamberName(c);
+    let h = `<div class="card"><h3>${icon('politics', 16)} ${esc(name)}</h3><p class="small muted" style="margin-top:0">${free
+      ? 'Bills need a majority of the seats. Each party votes by its views; the governing parties back the government unless a bill goes too far against them.'
+      : 'Bills need the backing of the power base: each group weighs what a bill does for it, and how loyal it already is. The government can decree what they refuse, at a price.'}${c.emergency ? ' <b>A state of emergency is in force:</b> taxes and spending change at once.' : ''}</p>`;
+    if (free) {
+      const gov = new Set([c.rulingParty, ...((c.coalition && c.coalition.partners) || []).map(p => p.id)]);
+      const seats = c.lastElection.results.reduce((s, r) => s + (gov.has(r.id) ? r.seats : 0), 0), tot = c.lastElection.results.reduce((s, r) => s + r.seats, 0) || 1;
+      h += `<div class="small">The government holds <b class="${seats / tot > 0.5 ? 'good' : 'bad'}">${seats} of ${tot} seats</b>${seats / tot > 0.5 ? '' : ': a minority, so every bill needs votes from the opposition'}.</div>` + this.seatBar(c.lastElection, c);
+      // What coalition partners ask in return for their seats (coalitions.js), and whether we deliver.
+      const P = (c.coalition && c.coalition.partners) || [];
+      if (P.length) h += `<div class="small" style="margin-top:6px"><b>Our partners ask in return</b></div>` + P.map(pt => {
+        const party = c.parties.find(x => x.id === pt.id), met = demandMet(c, pt.demand), sat = Math.round(pt.satisfaction || 0);
+        return `<div class="kv small" title="Satisfaction ${sat}: below 25 they may walk out of the government."><span>${party ? esc(party.name) : esc(pt.id)}: ${esc(coalitionDemandText(pt.demand))}</span><span class="${met ? 'good' : 'bad'}">${met ? 'met' : 'not met'} · satisfied ${sat}</span></div>`;
+      }).join('');
+    } else {
+      const base = Object.entries(gv.base).sort((a, b) => b[1] - a[1]);
+      h += base.map(([f, w]) => `<div class="kv small"><span>${FACTIONS[f].icon} ${esc(FACTIONS[f].name)}</span><span>weight ${pct0(w / base.reduce((s, x) => s + x[1], 0))} · loyalty <b class="${c.factions[f] >= 50 ? 'good' : c.factions[f] < 30 ? 'bad' : ''}">${Math.round(c.factions[f])}</b></span></div>`).join('');
+    }
+    h += '</div>';
+    const n = (c.reform ? 1 : 0) + ((c.budgetBill || c.budgetDraft) ? 1 : 0);
+    h += `<div class="card"><h3>Bills before ${esc(name.replace(/^The /, 'the '))}</h3>`;
+    if (!n) h += `<p class="small muted" style="margin:0">No bill is before the house. Propose a reform from the Constitution below; draft a budget with the sliders on the Economy page.</p>`;
+    h += `<div id="budget-bill">${this.budgetBillHtml(c, g)}</div>`;
+    h += `<div style="display:flex;gap:6px;margin-top:8px"><button class="small" data-act="tab" data-tab="economy">Draft taxes and spending (Economy)</button></div></div>`;
+    // Law reforms are proposed here too: the Constitution, with the reform before the house, the mandate and each law's alternatives.
+    h += this.lawsHtml(c, g);
+    return h;
+  },
+
   lawsHtml(c, g) {
     ensureLaws(c);
     const gv = GOVS[c.gov], P = LAW_PRESETS[c.gov], R = c.reform;
     const label = constitutionLabel(c);
     let h = `<div class="card"><h3>${icon('politics', 16)} The Constitution</h3><p class="small" style="margin-top:0">${label !== gv.name ? `Our laws make us a <b>${esc(label)}</b>. ` : ''}${gv.elections === 'free' ? 'Bills need a majority in parliament.' : 'Reforms need the backing of the regime\'s power base.'} A bill costs no political capital, only support, and takes months; opponents grow restless while it is debated. Laws that break with the regime's tradition (◇) carry their full effects.</p>`;
     h += this.mandateHtml(c, g);
-    if (R) {
-      const O = LAW_CATS[R.cat].opts[R.opt], sup = R.support != null ? R.support : lawSupport(g, c, R.cat, R.opt);
-      h += `<div class="alert info"><b>Bill under debate:</b> ${esc(LAW_CATS[R.cat].name)}: ${esc(O.name)}${bar('Progress', R.progress)}
-        <div class="small">Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b> ${sup >= 0.5 ? '(passing)' : '(stalled: it may be voted down)'} · ${R.months} months</div>
-        <div style="display:flex;gap:6px;margin-top:6px"><button data-act="lawact" data-a="abandon">Withdraw</button><button class="danger" data-act="lawact" data-a="decree">${this.forceLabel(c, g, R)}</button></div>${this.forceHtml(c, g, R)}</div>`;
-    }
+    if (R) h += this.reformBillHtml(c, g);
     if (c.lawChoice && LAW_CATS[c.lawChoice.cat]) { const LC = c.lawChoice, C = LAW_CATS[LC.cat]; h += this.sinceChoiceHtml(c, g, LC, `We adopted ${C.opts[LC.opt] ? C.opts[LC.opt].name : LC.opt} (${C.name.toLowerCase()})`); }
     const pick = this.lawPick || {}, clout = interestClout(c);
     if (typeof constitutionMatrixHtml === 'function') h += constitutionMatrixHtml(c, pick.cat);
