@@ -1026,9 +1026,10 @@ Object.assign(UI, {
     const voter = v => `<div class="kv small"><span>${v.color ? `<span class="swatch" style="background:${v.color};width:10px;height:10px"></span> ` : ''}${esc(v.name)}${v.gov ? ' <span class="muted">(government)</span>' : ''}${v.dealt ? ' <span class="muted">(a deal)</span>' : ''}</span><span class="${v.yes ? 'good' : 'bad'}">${v.yes ? 'for' : 'against'}${free ? ` · ${v.weight} seats` : ''}${deal(v)}</span></div>`;
     const voters = S.voters.slice().sort((a, b) => b.weight - a.weight).map(voter).join('');
     const sup = `<span class="${S.support >= 0.5 ? 'good' : 'bad'}">${pct0(S.support)}</span>`;
+    const notice = free && typeof budgetOnNotice === 'function' && budgetOnNotice(g, c) ? ' <b class="bad">Parliament voted our last budget down: if this one fails too, the government falls and early elections follow.</b>' : '';
     if (!B) {
       return `${head} <span class="muted">· drafted, not yet put: ${lines}.</span>
-        <div class="small muted">Until it passes, each line stays within what the ministries may change alone. Support in ${house} today: ${sup}${S.support < 0.5 ? ' — short of a majority: it would stall and could be voted down, which costs the mandate' : ''}.</div>${voters}
+        <div class="small muted">Until it passes, each line stays within what the ministries may change alone. Support in ${house} today: ${sup}${S.support < 0.5 ? ' — short of a majority: it would stall and could be voted down, which costs the mandate' : ''}.${notice}</div>${voters}
         <div style="margin-top:6px"><button class="small" data-act="budgetact" data-a="propose">Put the budget to ${free ? 'parliament' : 'the power base'}</button> <button class="small" data-act="budgetact" data-a="discard">Discard the draft</button></div></div>`;
     }
     const rate = S.support >= 0.5 ? BUDGET_BILL.PASS[0] + (S.support - 0.5) * BUDGET_BILL.PASS[1] : 0;
@@ -1036,7 +1037,7 @@ Object.assign(UI, {
     const K = budgetForceCosts(g, c);
     const forceTip = `Legitimacy −${K.legit.toFixed(0)}, stability −${K.stab.toFixed(0)}${K.groups.length ? '; loyalty lost: ' + K.groups.map(x => `${x.name} −${x.drop.toFixed(0)}`).join(', ') : ''}. Forcing costs less with a strong mandate.`;
     return `${head} <span class="muted">· before ${house} for ${B.months} month${B.months === 1 ? '' : 's'}: ${lines}.</span>
-      <div class="small muted">Support ${sup}; ${eta}.</div>${voters}
+      <div class="small muted">Support ${sup}; ${eta}.${notice}</div>${voters}
       <div style="margin-top:6px"><button class="small" data-act="budgetact" data-a="force" title="${esc(forceTip)}">${K.decree ? 'Decree the budget' : 'Force the budget through'}</button> <button class="small" data-act="budgetact" data-a="withdraw">Withdraw the bill</button></div>
       <div class="small muted">Forcing: ${esc(forceTip)}</div></div>`;
   },

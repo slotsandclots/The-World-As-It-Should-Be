@@ -2628,6 +2628,23 @@ test('budget deals: a party voting against is won over with money for its region
   assert(r.meet > 0 && r.undo < 0, 'a partner backs a budget that meets its demand and opposes one that undoes it: ' + JSON.stringify(r));
 });
 
+test('a budget is a matter of confidence: a second one voted down in parliament within two years brings the government down', () => {
+  const r = run(`(() => {
+    const g = createGame('budget-conf', { size: 'small', countries: 12 });
+    for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && GOVS[x.gov].elections === 'free' && x.lastElection && !x.lastElection.sham);
+    if (!c) return { skip: true };
+    c.nextElection = g.month + 40; c.budgetLostVote = null;
+    const bill = () => { c.budgetBill = { to: { welfare: c.policy.welfare + 1 }, from: { welfare: c.policy.welfare }, months: 5, progress: 0, support: 0.3, month: g.month }; };
+    bill(); budgetFails(g, c, 'Voted down.', true); const first = c.nextElection, onNotice = budgetOnNotice(g, c);
+    g.month += 6; bill(); budgetFails(g, c, 'Voted down.', true);
+    return { first, second: c.nextElection, month: g.month, onNotice, falls: g.stats.budgetFalls || 0 };
+  })()`);
+  if (r.skip) return;
+  assert(r.onNotice && r.first > r.month + 3, 'one defeat puts the government on notice, nothing more: ' + JSON.stringify(r));
+  assert(r.falls === 1 && r.second <= r.month + 3, 'a second defeat within two years brings it down, with early elections: ' + JSON.stringify(r));
+});
+
 test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
   const r = run(`(() => {
     const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);
