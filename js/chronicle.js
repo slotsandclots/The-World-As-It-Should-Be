@@ -7,7 +7,7 @@
 // Types so far: war, warEnd, capitulation, regime, civilWar, secession, bankCrisis, default, leftGold, law,
 // election, alliance, allianceBroken, annexation.
 // Readers: `chronicleOf` filters the records; `memoryBetween` weighs what two nations did to each other by
-// size and age (for the diplomatic memory of AI ambitions, item 20); the balance report counts them. The
+// size, age and kind (grievance or goodwill) (for the diplomatic memory of AI ambitions, item 20); the balance report counts them. The
 // newspaper and the history book will read them next (item 21). Saves keep every record (they are small);
 // the text log stays capped.
 
@@ -33,11 +33,22 @@ function chronicleOf(game, f) {
 }
 
 // What lies between two nations: the records naming both, each weighed by its size and fading by half
-// every twenty years. Every kind of record counts alike for now (how much lies between them, not
-// whether it is friendly); readers that need a sign split by `t`. Returns { weight, records }.
+// every twenty years. `weight` counts every kind of record alike (how much lies between them); `hostile`
+// and `friendly` split it by kind, each kind weighed by how much it is remembered (RECORD_MEMORY): a war, a
+// conquest or a broken alliance as a grievance, an alliance as goodwill; a record that is neither (a law,
+// an election naming both) counts only in `weight`. `net` is friendly less hostile.
+// Returns { weight, hostile, friendly, net, records }.
+const RECORD_MEMORY = {
+  war: -1, capitulation: -1, annexation: -1, civilWar: -1, secession: -0.8, allianceBroken: -0.6, default: -0.4,
+  alliance: 1,
+};
 function memoryBetween(game, a, b) {
   const recs = chronicleOf(game, { between: [a, b] });
-  let w = 0;
-  for (const r of recs) w += r.x * Math.pow(0.5, (game.month - r.m) / CHRONICLE.HALF_LIFE);
-  return { weight: w, records: recs };
+  let w = 0, hostile = 0, friendly = 0;
+  for (const r of recs) {
+    const v = r.x * Math.pow(0.5, (game.month - r.m) / CHRONICLE.HALF_LIFE), k = RECORD_MEMORY[r.t] || 0;
+    w += v;
+    if (k < 0) hostile -= k * v; else if (k > 0) friendly += k * v;
+  }
+  return { weight: w, hostile, friendly, net: friendly - hostile, records: recs };
 }
