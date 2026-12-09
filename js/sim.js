@@ -1613,7 +1613,7 @@ const SYSTEMS = [
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
   // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders,
   // and refresh trade openness after diplomacy/wars/laws so weekly markets and the Trade tab stay in sync.
-  { id: 'debtSync', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) { if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c); if (c.econ && typeof computeTradeOpenness === 'function') c.econ.tau = computeTradeOpenness(game, c); } } },
+  { id: 'debtSync', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) { if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c); if (c.econ && typeof computeTradeOpenness === 'function') { c.econ.tau = computeTradeOpenness(game, c); c.econ.tauX = computeTradeOpenness(game, c, true); } } } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
 ];

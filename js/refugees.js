@@ -30,10 +30,10 @@ const REFUGEES = {
   LOST: 0.08,       // ... once the peace has given it to another nation
   SETTLE: 0.1,      // share who settle for good each year and stop being refugees
   CARRY: 0.25,      // share of their savings that reaches the border with them
-  BURDEN: 0.04,
-  KIN_FAITH: 0.3,
+  BURDEN: 0.04,        // an AI country hosting refugees above this share of its people tightens its stance
+  KIN_FAITH: 0.3,      // under 'only our kin', the share of refugees of our faith (but not our culture) let in
   CLOSED_INFAMY: 0.25, // infamy a month for a country turning many refugees away at its border
-  PERSECUTED: 0.03, // share of a persecuted minority's people who flee abroad in a year (a law of persecution)   // under 'only our kin', the share of refugees of our faith (but not our culture) let in     // an AI country hosting refugees above this share of its people tightens its stance
+  PERSECUTED: 0.03,    // share of a persecuted minority's people who flee abroad in a year (a law of persecution)
   CLASSES: ['peasants', 'laborers', 'workers', 'clerks'],
 };
 

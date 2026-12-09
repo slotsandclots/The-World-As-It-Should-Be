@@ -136,7 +136,7 @@ function tickFamine(game) {
       // money buys real grain: it goes on the nation's grain demand (famineGrainDemand), so the farms and
       // importers who sell it are paid and a famine's relief bids up the price of bread.
       const bill = poorN * ((c.econ && c.econ.cost && c.econ.cost.basic) || 0.12) * F.RELIEF;
-      if (relief === 'buy') { const amt = perStep(bill) / 1e6; c.treasury -= amt; famineYear(c).relief += amt; f += F.RELIEF; famineGrainDemand(c, perStep(bill)); }
+      if (relief === 'buy') { const amt = perStep(bill) / 1e6; if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -amt); else c.treasury -= amt; famineYear(c).relief += amt; f += F.RELIEF; famineGrainDemand(c, perStep(bill)); }
       else {
         let owed = perStep(bill);
         for (const t of ['landowners', 'capitalists']) {

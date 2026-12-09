@@ -19,9 +19,9 @@
 const REMOVAL = {
   MIN_SHARE: 0.05,      // a people must be at least this share of the province ...
   MIN_PEOPLE: 3000,     // ... and this many people to be a target
-  COOLDOWN: 24,
+  COOLDOWN: 24,         // months between two such acts by one government
   FREE_NAT: 8,          // a free state needs a nationalist movement this large (% support) ...
-  FREE_APPROVAL: 55,    // ... and this much approval to deport or expel         // months between two such acts by one government
+  FREE_APPROVAL: 55,    // ... and this much approval to deport or expel
   deport: { share: 0.6, roadMult: 4, cost: 3, infamy: 6, legit: 6, kinRel: 25, grievance: 15, rad: 20 },
   expel: { share: 0.6, wall: 0.06, infamy: 12, legit: 8, kinRel: 40, grievance: 20, rad: 30 },
   massacre: { share: 0.25, infamy: 30, legit: 25, scar: 20, kinRel: 70, grievance: 40, rad: 60 },
@@ -172,7 +172,7 @@ function forcedRemoval(game, c, kind, pid, cu) {
       to.cult[cu] = (to.cult[cu] || 0) + arrive / Math.max(1, to.pop); to.cult = normShares(to.cult);
       where = ` to ${to.name}`;
     }
-    c.treasury -= pre.cost;
+    if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -pre.cost); else c.treasury -= pre.cost;
   } else {
     // Expelled across the nearest border: refugees abroad, whatever the neighbour's stance.
     const to = expelDestination(game, c, p, kin);

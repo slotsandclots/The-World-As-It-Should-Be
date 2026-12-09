@@ -5501,18 +5501,50 @@ test('treasury sync across out-of-budget outlays, non-negative bankCap on foreig
     const mktPain = economicPain(c);
     const bustEntry = mktPain.parts.business.find(x => x.cause === 'bust');
 
+    // 8. forcedRemoval deport syncs debt holders immediately via adjustTreasury
+    const remC = g.countries.find(x => x.alive && x.id !== 0 && x.id !== 6 && x.id !== 7 && getNeighbors(g, x.id).length > 0) || g.countries[1];
+    remC.gov = 'junta'; remC.laws.citizenship = 'restricted'; remC.laws.policing = 'gendarmerie';
+    remC.treasury = 0; reconcileDebtHolders(g, remC);
+    delete remC.lastRemoval;
+    const kinC = g.countries.find(x => x.alive && x.id !== remC.id && getNeighbors(g, remC.id).includes(x.id)) || g.countries.find(x => x.alive && x.id !== remC.id);
+    const rp = provincesOf(g, remC.id)[0];
+    rp.cult = { [remC.culture]: 0.6, [kinC.culture]: 0.4 };
+    const resDep = forcedRemoval(g, remC, 'deport', rp.id, kinC.culture);
+    const deportRan = !!resDep.ok;
+    const errDeport = debtErr(remC);
+
+    // 9. famine relief 'buy' syncs debt holders immediately via adjustTreasury
+    const famC = g.countries[2];
+    famC.treasury = 0; reconcileDebtHolders(g, famC);
+    famC.famineRelief = 'buy';
+    const fp = provincesOf(g, famC.id)[0];
+    fp.famine = { cause: 'drought', since: g.month, dead: 0 };
+    tickFamine(g);
+    const errFamineBuy = debtErr(famC);
+
+    // 10. debtSync updates both econ.tau and econ.tauX
+    c.econ.tariffAnswer = 0.2;
+    c.econ.tauX = -1;
+    const debtSyncSys = SYSTEMS.find(s => s.id === 'debtSync');
+    debtSyncSys.run(g);
+    const expectedTau = computeTradeOpenness(g, c);
+    const expectedTauX = computeTradeOpenness(g, c, true);
+    const tauSynced = Math.abs(c.econ.tau - expectedTau) < 1e-9 && Math.abs(c.econ.tauX - expectedTauX) < 1e-9;
+
     return {
-      startedQ: startedQ.length, cooptOk: cooptRes.ok,
-      maxDebtErr: Math.max(errQueue, errBacker, errTarget, errOverlord, errSub, errSkim, errCoopt),
+      startedQ: startedQ.length, cooptOk: cooptRes.ok, deportRan,
+      maxDebtErr: Math.max(errQueue, errBacker, errTarget, errOverlord, errSub, errSkim, errCoopt, errDeport, errFamineBuy),
       bankCapAfter, coopBizLen,
       bustHasYearRate: !!(bustEntry && bustEntry.label.includes('12.0%')),
+      tauSynced,
     };
   })()`);
-  assert(r.startedQ === 1 && r.cooptOk, 'setup outlays must actually execute: ' + JSON.stringify(r));
+  assert(r.startedQ === 1 && r.cooptOk && r.deportRan, 'setup outlays must actually execute: ' + JSON.stringify(r));
   assert(r.maxDebtErr < 1e-6, 'debtTotal(c.debt) must match Math.max(0, -c.treasury) after all out-of-budget outlays: ' + r.maxDebtErr);
   assert(r.bankCapAfter === 0, 'foreignDefault must floor creditor bankCap at 0: ' + r.bankCapAfter);
   assert(r.coopBizLen === 0, 'cooperative economy without private owners must not blame business owners in pain.js: ' + r.coopBizLen);
   assert(r.bustHasYearRate, 'credit bust pain label must annualize defaults via yearlyOf');
+  assert(r.tauSynced, 'debtSync must update both econ.tau and econ.tauX');
 });
 
 test('regression fixes: separatist labels, evShiftGrievance scale, federalFormal names, state-enterprise ownership, event guards, and bloc pruning', () => {
