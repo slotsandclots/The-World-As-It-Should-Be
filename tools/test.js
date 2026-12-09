@@ -2699,6 +2699,34 @@ test('budget deals with the power base: a group inclined against is won over wit
   assert(r.ok && r.paid && r.now && r.up && !r.free, 'a group of the power base is won over at its price: ' + JSON.stringify(r));
 });
 
+test('the money a deal pays lands with real people: wages and contracts where the party won, favors with the group\'s own', () => {
+  const r = run(`(() => {
+    const g = createGame('deal-money', { size: 'small', countries: 12 });
+    for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && GOVS[x.gov].elections === 'free' && x.lastElection && !x.lastElection.sham && x.lastElection.prov);
+    if (!c) return { skip: true };
+    const own = provincesOf(g, c.id);
+    const held = (provs, classes) => provs.reduce((s, p) => s + classes.reduce((t, k) => t + ((p.wealth && p.wealth[k]) || 0) * (p.pops[k] >= 1 ? p.pops[k] : 0), 0), 0) / 1e6;
+    const E = c.lastElection, counts = {};
+    for (const p of own) if (E.prov[p.id] != null) counts[E.prov[p.id]] = (counts[E.prov[p.id]] || 0) + 1;
+    const pid = Object.keys(counts).sort((a, b) => counts[a] - counts[b])[0];
+    const won = own.filter(p => String(E.prov[p.id]) === pid), lost = own.filter(p => String(E.prov[p.id]) !== pid);
+    const amt = 0.001 * (c.gdpNom || c.gdp), cls = ['laborers', 'workers', 'capitalists', 'landowners'];
+    const w0 = held(won, cls), l0 = held(lost, cls);
+    const L = moneyForRegions(g, c, E.prov[won[0].id], amt);
+    const regions = { placed: held(won, cls) - w0, elsewhere: held(lost, cls) - l0, amt, where: L.where };
+    const a0 = held(own, ['soldiers', 'officials']), b0 = held(own, ['capitalists']);
+    const F = favorsForGroup(g, c, 'military', amt);
+    const favors = { army: held(own, ['soldiers', 'officials']) - a0, business: held(own, ['capitalists']) - b0, amt, where: F.where };
+    return { regions, favors };
+  })()`);
+  if (r.skip) return;
+  const near = (a, b) => Math.abs(a - b) < 1e-6 * Math.max(1, b);
+  assert(near(r.regions.placed, r.regions.amt) && near(r.regions.elsewhere, 0), 'a party\'s money is spent where it won, all of it: ' + JSON.stringify(r.regions));
+  assert(/spent in/.test(r.regions.where), 'the player is told where the money went: ' + JSON.stringify(r.regions));
+  assert(near(r.favors.army, r.favors.amt) && near(r.favors.business, 0), 'the army\'s favors go to soldiers and officials: ' + JSON.stringify(r.favors));
+});
+
 test('the outliner lists a drafted budget, then the budget bill with its support and when it passes', () => {
   const r = run(`(() => {
     const g = createGame('ol-budget', { size: 'small', countries: 8 }); setPlayer(g, 0);
