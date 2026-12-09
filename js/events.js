@@ -62,7 +62,7 @@ function scandalMinister(c) {
 
 // A flood in one of the nation's provinces (the most populous of a few drawn at random): a share of
 // its homes and some of its businesses are destroyed. Returns the event's context.
-const FLOOD = { HOMES: 0.12, CLOSE: 0.15 };
+const FLOOD = { HOMES: 0.12, CLOSE: 0.15, BITTER: 6 }; // grievance points in the stricken province when the state leaves the homeless to fend for themselves
 function floodProvince(game, c) {
   const ps = provincesOf(game, c.id);
   if (!ps.length) return {};
@@ -236,7 +236,11 @@ const EVENTS = [
         run: (game, c, ctx) => rebuildAfterFlood(game, c, ctx) },
       // Families find shelter where they can: crowding and rents rise until builders catch up.
       { label: 'Minimal relief', fx: { approval: -4, workers: -3 }, ai: (game, c) => 0.5 + Math.max(0, c.ideo.econ) + Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp) - 0.5),
-        run: () => 'The homeless crowd in with relatives and into the slums. Builders will take years to catch up.' },
+        // The stricken province remembers who did not come: its grievance rises (society.js reads it into unrest and migration).
+        run: (game, c, ctx) => {
+          const p = ctx.prov != null ? game.world.provinces[ctx.prov] : null;
+          if (p && p.owner === c.id) { p.grievance = clamp((p.grievance || 0) + FLOOD.BITTER / 100, 0, 1); if (typeof evShiftGrievance === 'function') evShiftGrievance(game, c, 0, p.id); }
+          return `The homeless crowd in with relatives and into the slums${p ? ` of ${p.name}` : ''}, and the province remembers who did not come. Builders will take years to catch up.`; } },
       {
         label: 'Blame foreign saboteurs', fx: { approval: 2, freedom: -2 }, ai: (game, c) => Math.max(0, c.ideo.auth) * 0.5,
         run: (game, c) => {
