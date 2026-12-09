@@ -764,9 +764,9 @@ Object.assign(UI, {
     for (const k of Object.keys(POLICY_LIMITS)) {
       const L = POLICY_LIMITS[k];
       h += `<div class="slider-row"><label><span>${L.label}</span><b id="pv-${k}">${this.policyValue(c, k)}</b></label>
-        <input type="range" data-policy="${k}" min="${L.min}" max="${L.max}" step="${L.step}" value="${c.policy[k]}" ${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? 'disabled' : ''}><small>${k === 'military' && c.treaty && c.treaty.until > g.month && !c.treaty.broken ? `<b class="warn">${c.treaty.subject ? `Our overlord's limit: ${c.treaty.milCap}% of GDP while we are its subject` : `Treaty limit: ${c.treaty.milCap}% of GDP until ${gameDate(g, c.treaty.until)}`}. Going over it breaks the treaty.</b> ` : ''}${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? `Set by the ${esc(economicBloc(g, c.id).name)}: ${pct(effectiveTariff(g, c))} on imports from outside the bloc.` : L.hint}</small></div>`;
+        <input type="range" data-policy="${k}" min="${L.min}" max="${L.max}" step="${L.step}" value="${(c.budgetBill && c.budgetBill.to[k] != null) ? c.budgetBill.to[k] : (c.budgetDraft && c.budgetDraft[k] != null) ? c.budgetDraft[k] : c.policy[k]}" ${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? 'disabled' : ''}><small>${k === 'military' && c.treaty && c.treaty.until > g.month && !c.treaty.broken ? `<b class="warn">${c.treaty.subject ? `Our overlord's limit: ${c.treaty.milCap}% of GDP while we are its subject` : `Treaty limit: ${c.treaty.milCap}% of GDP until ${gameDate(g, c.treaty.until)}`}. Going over it breaks the treaty.</b> ` : ''}${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? `Set by the ${esc(economicBloc(g, c.id).name)}: ${pct(effectiveTariff(g, c))} on imports from outside the bloc.` : L.hint}</small></div>`;
     }
-    h += `<div id="policy-winners">${this.policyWinnersHtml(c, g)}</div>${this.policyChoiceHtml(c, g)}</div>`;
+    h += `<div id="budget-bill">${this.budgetBillHtml(c, g)}</div><div id="policy-winners">${this.policyWinnersHtml(c, g)}</div>${this.policyChoiceHtml(c, g)}</div>`;
     h += `<div class="card"><h3>History</h3><div class="lbl small muted">GDP over the last 10 years</div>${spark(c.hist.gdp, '#5b8cff')}</div>`;
     h += this.piesCard(c, g, 'Where the money comes from and goes', [['revenue', 'revenue'], ['spending', 'spending'], ['cause', 'cause'], ['debt', 'debt'], ['output', 'output']]);
     return h;
@@ -955,7 +955,43 @@ Object.assign(UI, {
     return h;
   },
 
-  policyValue(c, k) { return k === 'tax' || k === 'tariff' ? pct(c.policy[k]) : c.policy[k].toFixed(1) + '% GDP'; },
+  policyValue(c, k) {
+    const f = v => k === 'tax' || k === 'tariff' ? pct(v) : v.toFixed(1) + '% GDP';
+    const D = (c.budgetBill && c.budgetBill.to) || c.budgetDraft;
+    return D && D[k] != null ? `${f(c.policy[k])} → ${f(D[k])} in the bill` : f(c.policy[k]);
+  },
+
+  // The budget bill (budgetbill.js): what the ministries may change alone, the draft, who backs it in
+  // parliament or the power base, and the bill's progress, with the buttons to put it, force it or drop it.
+  budgetBillHtml(c, g) {
+    if (typeof budgetSupport !== 'function') return '';
+    const B = c.budgetBill, D = B ? B.to : c.budgetDraft, free = GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham;
+    const house = free ? 'parliament' : 'the power base';
+    const f = (k, v) => k === 'tax' || k === 'tariff' ? pct(v) : v.toFixed(1) + '%';
+    const head = '<div class="small" style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--line-soft)"><b>Budget bill</b>';
+    const bands = `tax ±${(BUDGET_BILL.BAND.tax * 100).toFixed(0)} point, tariffs ±${(BUDGET_BILL.BAND.tariff * 100).toFixed(0)} points, each spending line ±${BUDGET_BILL.BAND.spend.toFixed(1)}% of GDP`;
+    if (!D || !Object.keys(D).length) {
+      return `${head} <span class="muted">· the ministries may move each line a little in a budget year without a vote (${bands}, from the budget in force). Move a slider further and the change is drafted as a budget bill for ${house}.${c.emergency ? ' Under the state of emergency the sliders act at once.' : ''}</span></div>`;
+    }
+    const lines = Object.keys(D).map(k => `${esc(POLICY_LIMITS[k] ? POLICY_LIMITS[k].label : k)} ${f(k, B ? B.from[k] : c.policy[k])} → ${f(k, D[k])}`).join(', ');
+    const S = budgetSupport(g, c, budgetDraftPolicy(c, D));
+    const voter = v => `<div class="kv small"><span>${v.color ? `<span class="swatch" style="background:${v.color};width:10px;height:10px"></span> ` : ''}${esc(v.name)}${v.gov ? ' <span class="muted">(government)</span>' : ''}</span><span class="${v.yes ? 'good' : 'bad'}">${v.yes ? 'for' : 'against'}${free ? ` · ${v.weight} seats` : ''}</span></div>`;
+    const voters = S.voters.slice().sort((a, b) => b.weight - a.weight).map(voter).join('');
+    const sup = `<span class="${S.support >= 0.5 ? 'good' : 'bad'}">${pct0(S.support)}</span>`;
+    if (!B) {
+      return `${head} <span class="muted">· drafted, not yet put: ${lines}.</span>
+        <div class="small muted">Until it passes, each line stays within what the ministries may change alone. Support in ${house} today: ${sup}${S.support < 0.5 ? ' — short of a majority: it would stall and could be voted down, which costs the mandate' : ''}.</div>${voters}
+        <div style="margin-top:6px"><button class="small" data-act="budgetact" data-a="propose">Put the budget to ${free ? 'parliament' : 'the power base'}</button> <button class="small" data-act="budgetact" data-a="discard">Discard the draft</button></div></div>`;
+    }
+    const rate = S.support >= 0.5 ? BUDGET_BILL.PASS[0] + (S.support - 0.5) * BUDGET_BILL.PASS[1] : 0;
+    const eta = rate ? `passes in about ${Math.max(1, Math.ceil((100 - B.progress) / rate))} month${Math.ceil((100 - B.progress) / rate) > 1 ? 's' : ''}` : 'stalled: it can be voted down any month now';
+    const K = budgetForceCosts(g, c);
+    const forceTip = `Legitimacy −${K.legit.toFixed(0)}, stability −${K.stab.toFixed(0)}${K.groups.length ? '; loyalty lost: ' + K.groups.map(x => `${x.name} −${x.drop.toFixed(0)}`).join(', ') : ''}. Forcing costs less with a strong mandate.`;
+    return `${head} <span class="muted">· before ${house} for ${B.months} month${B.months === 1 ? '' : 's'}: ${lines}.</span>
+      <div class="small muted">Support ${sup}; ${eta}.</div>${voters}
+      <div style="margin-top:6px"><button class="small" data-act="budgetact" data-a="force" title="${esc(forceTip)}">${K.decree ? 'Decree the budget' : 'Force the budget through'}</button> <button class="small" data-act="budgetact" data-a="withdraw">Withdraw the bill</button></div>
+      <div class="small muted">Forcing: ${esc(forceTip)}</div></div>`;
+  },
 
   budgetHtml(c) {
     const b = projectBudget(c);
@@ -1020,14 +1056,15 @@ Object.assign(UI, {
   },
 
   policyWinnersHtml(c, g) {
-    const from = this.policyRef(c, g), W = policyWinners(g, c, from, c.policy);
+    // With a draft budget, the card shows who gains and who loses from the budget as drafted.
+    const from = this.policyRef(c, g), to = typeof budgetDraftPolicy === 'function' ? budgetDraftPolicy(c, c.budgetBill && c.budgetBill.to) : c.policy, W = policyWinners(g, c, from, to);
     const head = this.promisesHtml(c, g) + '<div class="small" style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--line-soft)"><b>Who gains, who loses</b>';
     if (!W.changed.length) return `${head} <span class="muted">· move a slider to see which interest groups gain and which lose, before the month runs.</span></div>`;
     const r = Math.round, sgn = v => (v >= 0 ? '+' : '') + v.toFixed(1);
     const what = W.changed.map(k => {
       const L = POLICY_LIMITS[k], name = L ? L.label : k === 'moneyGrowth' ? 'Money growth' : k;
       const f = v => k === 'tax' || k === 'tariff' ? pct(v) : k === 'moneyGrowth' ? v.toFixed(0) + '%/yr' : v.toFixed(1) + '%';
-      return `${esc(name)} ${f(from[k] || 0)} → ${f(c.policy[k] || 0)}`;
+      return `${esc(name)} ${f(from[k] || 0)} → ${f(to[k] || 0)}`;
     }).join(', ');
     const row = x => {
       const up = x.shift > 0;
@@ -1063,7 +1100,7 @@ Object.assign(UI, {
 
   // Who pays: each class's take-home income at once, from the tax and welfare sliders (winners.js).
   classIncomeHtml(c, g, from) {
-    const rows = classIncomeWinners(g, c, from, c.policy);
+    const rows = classIncomeWinners(g, c, from, typeof budgetDraftPolicy === 'function' ? budgetDraftPolicy(c, c.budgetBill && c.budgetBill.to) : c.policy);
     if (!rows.length) return '';
     const cell = x => `<span class="${x.share > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: ${fmtPop(x.people)} people">${esc(x.name)} ${x.share > 0 ? '+' : '−'}${Math.abs(x.share * 100).toFixed(1)}%</span>`;
     return `<div class="small" style="margin-top:4px" title="Take-home income at once: gross pay after tax, plus welfare (pensions and relief), plus the state\'s pay: the army pays soldiers, the police officials, schools and hospitals clerks (and schools the clergy), public works laborers. Prices, jobs and wages respond later."><b>Take-home income at once:</b> ${rows.map(cell).join(' · ')}</div>`;
@@ -1071,7 +1108,7 @@ Object.assign(UI, {
 
   // A tariff's second half: dearer imports for each class against shelter for home producers (winners.js).
   tariffWinnersHtml(c, g, from) {
-    const W = tariffWinners(g, c, from, c.policy);
+    const W = tariffWinners(g, c, from, typeof budgetDraftPolicy === 'function' ? budgetDraftPolicy(c, c.budgetBill && c.budgetBill.to) : c.policy);
     if (!W || (!W.consumers.length && !W.goods.length)) return '';
     const up = W.dT > 0, cell = x => `<span class="${x.share > 0 ? 'good' : 'bad'}" title="${esc(x.name)}: ${fmtPop(x.people)} people">${esc(x.name)} ${x.share > 0 ? '+' : '−'}${Math.abs(x.share * 100).toFixed(2)}%</span>`;
     const goods = W.goods.map(x => esc(GOODS[GOOD_KEYS[x.gi]].name.toLowerCase())).join(', ');
@@ -1103,6 +1140,7 @@ Object.assign(UI, {
     setAll('budget-preview', el => { el.innerHTML = this.budgetHtml(c); });
     setAll('money-winners', el => { el.innerHTML = this.moneyWinnersHtml(c, App.game); });
     setAll('policy-winners', el => { el.innerHTML = this.policyWinnersHtml(c, App.game); });
+    setAll('budget-bill', el => { el.innerHTML = this.budgetBillHtml(c, App.game); });
   },
 
   viewMilitary(c, g) {

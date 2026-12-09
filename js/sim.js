@@ -1722,7 +1722,11 @@ function setPolicy(game, key, value) {
   const c = game && game.countries[game.player];
   if (!c || !isFinite(value)) return false;
   if (POLICY_LIMITS[key] || key === 'moneyGrowth') notePolicyChoice(game, c);
-  if (POLICY_LIMITS[key]) c.policy[key] = clamp(value, POLICY_LIMITS[key].min, POLICY_LIMITS[key].max);
+  if (POLICY_LIMITS[key]) {
+    const v = clamp(value, POLICY_LIMITS[key].min, POLICY_LIMITS[key].max);
+    // Beyond what the ministries may change in a budget year, the move is drafted for a budget bill (budgetbill.js).
+    c.policy[key] = typeof budgetSlider === 'function' ? budgetSlider(game, c, key, v) : v;
+  }
   else if (key === 'moneyGrowth') c.policy[key] = clamp(value, 0, 40);
   else return false;
   c.policyChoice.to = Object.assign({}, c.policy);
@@ -1732,6 +1736,8 @@ function setPolicy(game, key, value) {
 function resetPolicy(game, policy) {
   const c = game && game.countries[game.player];
   if (c && policy) Object.assign(c.policy, policy);
+  // Putting the sliders back discards the draft budget too, unless it is already before the house.
+  if (c && !c.budgetBill) c.budgetDraft = null;
   // Back where the month began: nothing was chosen after all.
   const P = c && c.policyChoice;
   if (P && P.month === game.month) { P.to = Object.assign({}, c.policy); if (!policyChoiceMoves(c, P).length) c.policyChoice = null; }

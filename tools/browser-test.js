@@ -133,10 +133,25 @@ const { chromium } = require('playwright');
     el.value = String(tax0 > 0.4 ? tax0 - 0.05 : tax0 + 0.05); el.dispatchEvent(new Event('input', { bubbles: true }));
     tick(g); g.pending.length = 0; UI.tab = 'economy'; UI.renderTab();
     const text = (document.querySelector('#tab-body') || {}).textContent || '';
-    c.policy.tax = tax0; c.policyChoice = null; UI.renderTab();
+    c.policy.tax = tax0; c.policyChoice = null; c.budgetDraft = null; UI.renderTab();
     return { text: (text.match(/What actually happened[^]*?doing/) || [''])[0] };
   });
   if (since.err || !/What actually happened/.test(since.text) || !/tax rate/.test(since.text)) errors.push('A month after the tax slider moved, the Policy card did not say what actually happened: ' + (since.err || since.text.slice(0, 200)));
+  // The budget bill: a big move of a slider is drafted, shown with who backs it, and put to the vote.
+  const bill = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], p0 = Object.assign({}, c.policy), em = c.emergency;
+    c.emergency = false; c.budgetDraft = null; c.budgetBill = null; UI.tab = 'economy'; UI.renderTab();
+    const el = document.querySelector('input[data-policy="welfare"]');
+    if (!el) return { err: 'no welfare slider' };
+    el.value = String(Math.min(POLICY_LIMITS.welfare.max, p0.welfare + 2)); el.dispatchEvent(new Event('input', { bubbles: true }));
+    const drafted = ((document.querySelector('#budget-bill') || {}).textContent || '');
+    const put = document.querySelector('[data-act="budgetact"][data-a="propose"]'); if (put) put.click();
+    UI.tab = 'economy'; UI.renderTab();
+    const before = ((document.querySelector('#budget-bill') || {}).textContent || '');
+    budgetAction(g, 'withdraw'); budgetAction(g, 'discard'); Object.assign(c.policy, p0); c.emergency = em; c.policyChoice = null; UI.renderTab();
+    return { drafted, before, put: !!put };
+  });
+  if (bill.err || !/drafted/.test(bill.drafted) || !bill.put || !/Force the budget through|Decree the budget/.test(bill.before)) errors.push('The budget bill did not show a drafted budget and its vote: ' + (bill.err || (bill.drafted + ' | ' + bill.before).slice(0, 300)));
   // Who gains, who loses from money growth: a printing government's slider shows savers, wage earners and debtors.
   const mwin = await page.evaluate(() => {
     const c = App.game.countries[App.game.player], law0 = c.laws.monetary, mg0 = c.policy.moneyGrowth;
