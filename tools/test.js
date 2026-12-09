@@ -964,6 +964,47 @@ test('a state church hounds other faiths: believers leave for a country of their
   assert(r.stayedShare > 0.95, `they should stay away while the church hounds them (${r.stayedShare})`);
   assert(r.cameHome && r.relBack, 'they should come home, with their faith, once the state church stops hounding them');
   assert(r.sane.length === 0, r.sane.join(', '));
+test('refugee aid: a host sheltering many refugees appeals, and the world pays part of their keep', () => {
+  const r = run(`(() => {
+    const g = createGame('aid', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    g.wars.length = 0;
+    const alive = g.countries.filter(c => c.alive);
+    const H = alive[1], O = alive[2], D = alive[3], P = alive[0];
+    for (const o of alive) { o.refAppeal = null; o.refGive = null; o.refShare = 0; o.econ.reserves = Math.max(o.econ.reserves, o.gdp * 0.05); if (o.debt) o.debt.crisis = 0; for (const x of alive) if (x !== o) setRel(g, o.id, x.id, 30); }
+    // Refugees from O sheltered in one of H's provinces: 5% of H's people.
+    const p = g.world.provinces.find(q => q.owner === H.id && (q.pops.laborers || 0) > 10);
+    const n = H.pop * 0.05;
+    p.refugees = { 9999: [n, O.id, 0, O.culture] };
+    H.refHosted = n; H.refShare = 0.05;
+    const nat = () => MOVEMENTS.nationalist.support(H);
+    const nat0 = nat();
+    const w0 = p.wealth.laborers, res0 = H.econ.reserves, tD = D.treasury, rel0 = relation(g, D.id, H.id);
+    tickRefugeeAid(g);
+    const A = H.refAid;
+    // A donor that refuses gives nothing; a host that does not appeal gets nothing.
+    const tP0 = P.treasury; P.refGive = false; H.refAidCover = 0;
+    tickRefugeeAid(g);
+    const pGave = P.treasury < tP0 - 1e-9;
+    H.refAppeal = false;
+    tickRefugeeAid(g);
+    const cov2 = H.refAidCover;
+    return { got: A.got, need: A.need, donors: A.donors.length, origin: A.origin === O.id, oGave: A.donors.some(([id]) => id === O.id),
+      wealth: p.wealth.laborers > w0, reserves: res0 < H.econ.reserves, dPaid: D.treasury < tD, rel: relation(g, D.id, H.id) > rel0,
+      nat0, nat1: (() => { H.refAidCover = 1; return nat(); })(), pGave, noAppeal: cov2 === 0,
+      news: g.log.slice(-40).some(l => /appeals for help with the/.test(l.text)) };
+  })()`);
+  assert(r.need > 0 && r.got > 0 && r.donors > 0, `the world should answer the appeal (${r.got} of ${r.need}, ${r.donors} donors)`);
+  assert(r.got <= r.need + 1e-9, 'aid should not exceed what the host asked');
+  assert(r.origin && !r.oGave, 'the country the refugees fled should be named and should not give');
+  assert(r.wealth, "the aid should reach the refugees' hands (the laborers' savings where they are sheltered)");
+  assert(r.reserves && r.dPaid, "the aid should leave a donor's treasury and arrive in the host's foreign reserves");
+  assert(r.rel, 'a donor should earn the goodwill of the host');
+  assert(r.nat1 < r.nat0, `the native-born should resent refugees less while others pay their keep (${r.nat0} -> ${r.nat1})`);
+  assert(!r.pGave, 'a country that refuses appeals should give nothing');
+  assert(r.noAppeal, 'a host that does not appeal should get nothing');
+  assert(r.news, 'the appeal should make the news');
+>>>>>>> 7ca9cf78c46ad6c523122f02991b4b103d7886f6
 });
 
 test('famine: hunger builds into mass death and flight; relief costs the treasury or the owners; it ends and is remembered', () => {
