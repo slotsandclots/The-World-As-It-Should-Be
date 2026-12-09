@@ -11,8 +11,10 @@
 // passes in a few months; a stalled one fails, leaves the budget in force and costs the mandate; any
 // bill can be forced through at the price of forcing a law (laws.js, FORCE). In a state of emergency,
 // and for the army in a war, the sliders still act at once.
-// First pass: the player's budget only. AI governments still set their budgets by their own rule
-// (aiPolicy) and will put them to the same vote in the next step.
+// AI governments put their budgets to the same vote (design rule 6): what their budget rule (aiPolicy)
+// wants beyond the band is drafted and put, and a stalled budget is forced when what it gives the power
+// base outweighs the backlash. When lenders will not fund the deficit, the cuts and taxes that close it
+// act at once (the bond market's emergency), as the army's budget does in a war.
 const BUDGET_BILL = {
   BAND: { tax: 0.01, tariff: 0.02, spend: 0.3 }, // what each line may move in a budget year without a vote
   YEAR: 12,             // months before the band resets around the budget then in force
@@ -22,6 +24,8 @@ const BUDGET_BILL = {
   FAIL_CHANCE: 0.25,    // per month, once stalled
   LEGIT_FAIL: 2,        // legitimacy lost when the budget is voted down
   GOV_LOYALTY: 0.3,     // a governing party backs its government's budget unless it goes this far against its views
+  AI_RETRY: 6,          // months an AI government waits after its budget was voted down
+  AI_FORCE: 0.3,        // monthly chance an AI government weighs forcing a stalled budget
 };
 
 function budgetBand(k) { return k === 'tax' ? BUDGET_BILL.BAND.tax : k === 'tariff' ? BUDGET_BILL.BAND.tariff : BUDGET_BILL.BAND.spend; }
@@ -117,26 +121,32 @@ function proposeBudget(game, c) {
   for (const k in D) { to[k] = D[k]; from[k] = c.policy[k]; }
   const S = budgetSupport(game, c, budgetDraftPolicy(c));
   c.budgetBill = { to, from, months: 0, progress: 0, support: S.support, month: game.month };
-  logNews(game, `${c.name}: the government puts a budget bill before ${S.free ? 'parliament' : 'its backers'}.`, 'gov', [c.id]);
+  if (isPlayer(game, c)) logNews(game, `${c.name}: the government puts a budget bill before ${S.free ? 'parliament' : 'its backers'}.`, 'gov', [c.id]);
   return { ok: true, msg: `The budget bill goes to ${S.free ? 'parliament' : 'the power base'}. ${pct0(S.support)} support it today.` };
 }
 
 function enactBudget(game, c) {
   const B = c.budgetBill;
   if (!B) return;
-  if (typeof notePolicyChoice === 'function') notePolicyChoice(game, c);
+  // The player's budget is pictured for "what actually happened" (sim.js); AI governments keep no pictures.
+  const mine = isPlayer(game, c);
+  if (mine && typeof notePolicyChoice === 'function') notePolicyChoice(game, c);
   for (const k in B.to) c.policy[k] = B.to[k];
   clampPolicy(c.policy);
-  if (c.policyChoice) c.policyChoice.to = Object.assign({}, c.policy);
+  if (mine && c.policyChoice) c.policyChoice.to = Object.assign({}, c.policy);
   c.budgetBill = null;
   c.budgetDraft = null;
   c.budgetLaw = { p: Object.assign({}, budgetLawOf(game, c).p, B.to), month: game.month };
   for (const k in B.to) c.budgetLaw.p[k] = c.policy[k];
+  if (game.stats) game.stats.budgetsPassed = (game.stats.budgetsPassed || 0) + 1;
 }
 
 function budgetFails(game, c, why) {
   const B = c.budgetBill;
   c.budgetBill = null;
+  c.budgetFailed = game.month;
+  if (game.stats) game.stats.budgetsFailed = (game.stats.budgetsFailed || 0) + 1;
+  if (!isPlayer(game, c)) logNews(game, `${c.name}: ${why.charAt(0).toLowerCase() + why.slice(1)}`, 'gov', [c.id]);
   c.billFails = (c.billFails || []).filter(m => game.month - m < MANDATE.FAIL_MONTHS).concat([game.month]);
   adjust(c, { legitimacy: -BUDGET_BILL.LEGIT_FAIL });
   if (isPlayer(game, c)) notify(game, 'The Budget Fails', `${why} Only ${pct0(B.support || 0)} supported it. The budget in force stays, and the government's mandate suffers. The draft is kept: amend it and try again, or force it through.`);
@@ -152,8 +162,10 @@ function tickBudgetBill(game, c) {
   B.progress += S.support >= 0.5 ? BUDGET_BILL.PASS[0] + (S.support - 0.5) * BUDGET_BILL.PASS[1] : BUDGET_BILL.STALL;
   if (B.progress >= 100) {
     enactBudget(game, c);
-    logNews(game, `${c.name} passes its budget.`, 'gov', [c.id]);
+    if (isPlayer(game, c)) logNews(game, `${c.name} passes its budget.`, 'gov', [c.id]);
     if (isPlayer(game, c)) toastPlayer(game, 'The budget is passed: the new taxes and spending take effect.', 'good');
+  } else if (!isPlayer(game, c) && S.support < 0.5 && B.months >= BUDGET_BILL.FAIL_AFTER && aiForceBudget(game, c)) {
+    // forced through by an AI government (aiForceBudget)
   } else if (S.support < 0.5 && B.months > BUDGET_BILL.FAIL_AFTER && game.rng.chance(perStepChance(BUDGET_BILL.FAIL_CHANCE))) {
     budgetFails(game, c, S.free ? 'Parliament has voted the budget down.' : 'The regime\'s backers refuse the budget.');
   }
@@ -192,6 +204,7 @@ function forceBudget(game, c) {
     if (ld && c.leader && typeof rememberDeed === 'function') rememberDeed(game, ld, 'forced', c.leader, -2 * x.drop);
   }
   enactBudget(game, c);
+  if (game.stats) game.stats.budgetsForced = (game.stats.budgetsForced || 0) + 1;
   logNews(game, `${c.name} ${K.decree ? 'decrees its budget' : 'forces its budget through'}${K.groups.length ? ` over the objections of ${K.groups.slice(0, 3).map(x => 'the ' + x.name.toLowerCase()).join(', ')}` : ''}.`, 'gov', [c.id]);
   return { ok: true, msg: `The budget is ${K.decree ? 'decreed' : 'forced through'}.` };
 }
@@ -213,4 +226,39 @@ function budgetAction(game, action) {
     return { ok: true, msg: 'The draft budget is discarded.' };
   }
   return { ok: false, msg: 'No such action.' };
+}
+
+// AI governments: the budget in force before their budget rule moves anything this month (aiPolicy).
+function aiBudgetLaw(game, c) { return isPlayer(game, c) ? null : noteBudgetLaw(game, c).p; }
+
+// After aiPolicy has set the budget it wants: what goes beyond the band is held at its edge and drafted;
+// the draft is put to the vote unless a bill is already before the house, or the last one failed lately.
+// `urgent`: lenders will not fund the deficit, so the budget acts at once.
+function aiBudgetBill(game, c, law, urgent) {
+  if (!law || urgent) return;
+  const draft = {};
+  for (const k in POLICY_LIMITS) {
+    if (!budgetNeedsVote(game, c, k)) continue;
+    const v = c.policy[k] || 0, lo = law[k] - budgetBand(k), hi = law[k] + budgetBand(k);
+    if (v < lo - 1e-9 || v > hi + 1e-9) { draft[k] = v; c.policy[k] = clamp(v, lo, hi); }
+  }
+  if (c.budgetBill) return; // the bill before the house stays as it was put
+  c.budgetDraft = Object.keys(draft).length ? draft : null;
+  if (!c.budgetDraft || (c.budgetFailed != null && game.month - c.budgetFailed < BUDGET_BILL.AI_RETRY)) return;
+  proposeBudget(game, c);
+}
+
+// A stalled budget is forced when what it gives the power base outweighs the backlash among them and
+// the cost in legitimacy (which weighs more on a free state's government), as for a law (aiForce, laws.js).
+function aiForceBudget(game, c) {
+  if (!game.rng.chance(perStepChance(BUDGET_BILL.AI_FORCE))) return false;
+  const B = c.budgetBill, g = GOVS[c.gov], K = budgetForceCosts(game, c);
+  if (!B || !K) return false;
+  const A = interestTargets(game, c, c.policy).target, T = interestTargets(game, c, budgetDraftPolicy(c, B.to)).target;
+  let gain = 0, loss = 0;
+  for (const f in g.base) gain += g.base[f] * Math.max(0, (T[f] || 0) - (A[f] || 0));
+  for (const x of K.groups) if (g.base[x.key]) loss += g.base[x.key] * x.drop;
+  loss += K.legit * (K.decree ? 0.2 : 0.6);
+  if (gain <= loss) return false;
+  return forceBudget(game, c).ok;
 }

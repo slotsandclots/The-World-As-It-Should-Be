@@ -2561,8 +2561,7 @@ test('budget bills: small moves act at once, bigger ones go to parliament or the
     c.emergency = true; const t0 = c.policy.tax; setPolicy(g, 'tax', t0 + 0.05); const emerg = Math.abs(c.policy.tax - (t0 + 0.05)) < 1e-9 && !(c.budgetDraft && c.budgetDraft.tax); c.emergency = false;
     const left = { econ: -0.7, auth: 0 }, right = { econ: 0.6, auth: 0.2 }, from = Object.assign({}, c.policy), to = Object.assign({}, from, { welfare: from.welfare + 1 });
     const views = [partyBudgetView(left, from, to), partyBudgetView(right, from, to)];
-    const aiNone = g.countries.slice(1).every(x => !x.budgetBill && !x.budgetDraft);
-    return { small, held, drafted, S: S.support, voters: S.voters.length, put, frozen, kept, months, passed, failed, forced, forcedOk, legit: K.legit, emerg, views, aiNone };
+    return { small, held, drafted, S: S.support, voters: S.voters.length, put, frozen, kept, months, passed, failed, forced, forcedOk, legit: K.legit, emerg, views };
   })()`);
   assert(r.small, 'a small move acts at once: ' + JSON.stringify(r));
   assert(r.held && r.drafted, 'a bigger move is drafted, and the policy goes only to the edge of the band: ' + JSON.stringify(r));
@@ -2571,7 +2570,33 @@ test('budget bills: small moves act at once, bigger ones go to parliament or the
   assert(r.forced && r.forcedOk && r.legit > 0, 'a forced budget takes effect at once at a price in legitimacy: ' + JSON.stringify(r));
   assert(r.emerg, 'in a state of emergency the sliders act at once: ' + JSON.stringify(r));
   assert(r.views[0] > 0 && r.views[1] < 0, 'the left backs more welfare, the right does not: ' + JSON.stringify(r.views));
-  assert(r.aiNone, 'AI nations keep no budget bills in this first pass');
+});
+
+test('AI governments put their budgets to the same vote: most pass, some fail, none is stuck for years', () => {
+  const r = run(`(() => {
+    const g = createGame('ai-budget', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    const since = {}; let longest = 0, bills = 0;
+    for (let i = 0; i < 180; i++) {
+      tick(g); g.pending.length = 0;
+      for (const c of g.countries) {
+        if (!c.alive || c.id === g.player) continue;
+        if (c.budgetBill) { bills++; since[c.id] = since[c.id] == null ? c.budgetBill.month : since[c.id]; longest = Math.max(longest, g.month - c.budgetBill.month); }
+      }
+    }
+    // A draft beyond the band is held at its edge until it passes.
+    const c = g.countries.find(x => x.alive && x.id !== g.player && !x.budgetBill && !x.emergency && !isAtWar(g, x.id));
+    let held = null;
+    if (c) {
+      c.budgetLaw = null; c.budgetFailed = null; const law = aiBudgetLaw(g, c);
+      const w0 = c.policy.welfare; c.policy.welfare = w0 + 2; aiBudgetBill(g, c, law, false);
+      held = { band: BUDGET_BILL.BAND.spend, policy: c.policy.welfare - law.welfare, bill: !!c.budgetBill && Math.abs(c.budgetBill.to.welfare - (w0 + 2)) < 1e-9 };
+    }
+    return { stats: g.stats, longest, bills, held };
+  })()`);
+  assert(r.stats.budgetsPassed > 20, 'AI governments pass budgets: ' + JSON.stringify(r.stats));
+  assert((r.stats.budgetsFailed || 0) + (r.stats.budgetsForced || 0) < r.stats.budgetsPassed, 'most budgets pass: ' + JSON.stringify(r.stats));
+  assert(r.longest <= 18, 'no budget bill stays before the house for years: ' + r.longest);
+  assert(r.held && Math.abs(r.held.policy - r.held.band) < 1e-9 && r.held.bill, 'the AI\'s wish beyond the band is held at its edge and put as a bill: ' + JSON.stringify(r.held));
 });
 
 test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
