@@ -677,16 +677,18 @@ Object.assign(UI, {
     const idAttr = (opts && opts.idAttr) || `data-id="${a.id}"`;
     const cost = this.costText(c, a, opts && opts.target);
     const hideWhy = opts && opts.hideWhy;
-    return `<button class="action" data-act="${act}" ${idAttr} ${extra || ''} ${reason ? 'disabled' : ''} title="${esc(a.desc || '')}">
+    // A description can read the game as it stands (actions.js, actionText), e.g. the polls before a snap election.
+    const desc = typeof actionText === 'function' ? actionText(a.desc, App.game, c, opts && opts.target) : (a.desc || '');
+    return `<button class="action" data-act="${act}" ${idAttr} ${extra || ''} ${reason ? 'disabled' : ''} title="${esc(desc)}">
       <span class="name">${esc(a.name)}</span><span class="cost">${cost}</span>
-      <span class="small muted">${esc(a.desc || '')}</span>${reason && !hideWhy ? `<span class="why">${esc(reason)}</span>` : ''}</button>`;
+      <span class="small muted">${esc(desc)}</span>${reason && !hideWhy ? `<span class="why">${esc(reason)}</span>` : ''}</button>`;
   },
 
   compactActionBtn(c, act, a, reason, extra, opts) {
     const o = opts || {};
     const cost = this.costText(c, a, o.target);
     const idAttr = o.idAttr || `data-a="${a.id}"`;
-    const desc = a.desc || '';
+    const desc = typeof actionText === 'function' ? actionText(a.desc, App.game, c, o.target) : (a.desc || '');
     const tip = [desc, cost !== 'Free' && !o.showCost ? cost : '', reason].filter(Boolean).join(' — ');
     const label = `${a.name}${cost !== 'Free' && o.showCost !== false ? ` (${cost})` : ''}`;
     return `<button${o.cls ? ` class="${o.cls}"` : ''} data-act="${act}" ${idAttr} ${extra || ''} ${reason ? 'disabled' : ''} title="${esc(tip)}">${esc(label)}</button>`;

@@ -1889,7 +1889,11 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
   },
   {
     id: 'snap', name: 'Call Snap Election', wait: 12, log: true,
-    desc: 'Hold an election in two months. Win it to renew your mandate and legitimacy; lose it and you are out.',
+    desc: (game, c) => {
+      const O = game && c && typeof snapOutlook === 'function' ? snapOutlook(game, c) : null;
+      const polls = O ? ` Polls today: ${rulingPartyObj(c).name} ${Math.round(O.poll * 100)}%, about ${O.projected} seats (now ${O.now}; a majority is ${MAJORITY}). Votes swing on the day.` : '';
+      return `Hold an election in two months. Win it to renew your mandate and legitimacy; lose it and you are out.${polls}`;
+    },
     check: (game, c) => (!free(c) ? 'hidden' : c.emergency ? 'Elections are suspended.' : c.nextElection - game.month <= 4 ? 'An election is already imminent.' : null),
     run(game, c) { c.nextElection = game.month + 2; c.snapCalled = game.month; return 'Parliament is dissolved. The country goes to the polls in two months.'; },
   },
@@ -1933,10 +1937,10 @@ const AI_DOMESTIC = { PURGE: 0.6, DRIVE: 0.25, REFORM: 0.5, PROPAGANDA: 0.5, RAL
 
 // An early election to renew the mandate (Political economy, step 5's mandate; design rule 6: the AI
 // plays the same game). A free state's AI government calls one when the polls promise its party a
-// majority of its own and it needs one: it governs without a majority, its mandate has worn thin, or
-// parliament has voted a budget down and another defeat would bring it down. The polls are only
+// majority of its own, or a big gain toward one, and it needs it: it governs without a majority, its
+// mandate has worn thin, or parliament has voted a budget down and another defeat would bring it down. The polls are only
 // polls: on the day votes swing (runElection), so a government can call an election and lose it.
-const SNAP = { MIN_LEFT: 18, MARGIN: 8, CAUTIOUS: 0.5 };
+const SNAP = { MIN_LEFT: 18, MARGIN: 4, GAIN: 25, FLOOR: 85, CAUTIOUS: 0.5 };
 function snapOutlook(game, c) {
   if (!free(c) || c.emergency || !c.lastElection || c.lastElection.sham) return null;
   const polls = computePolls(c), i = c.parties.findIndex(p => p.id === c.rulingParty);
@@ -1947,11 +1951,13 @@ function snapOutlook(game, c) {
 function aiSnapWill(game, c) {
   if (c.nextElection == null || c.nextElection - game.month < SNAP.MIN_LEFT) return 0;
   const O = snapOutlook(game, c);
-  if (!O || O.projected < MAJORITY + SNAP.MARGIN) return 0;
+  if (!O) return 0;
+  const majority = O.projected >= MAJORITY + SNAP.MARGIN, gain = O.now < MAJORITY && O.projected >= Math.max(SNAP.FLOOR, O.now + SNAP.GAIN);
+  if (!majority && !gain) return 0;
   const need = (O.now < MAJORITY ? 1 : 0) + clamp(-O.mandate - 0.1, 0, 1) + (O.notice ? 0.5 : 0);
   if (need <= 0) return 0;
   const lt = (c.leader && c.leader.traits) || [];
-  return AI_DOMESTIC.SNAP * need * clamp((O.projected - MAJORITY) / 20, 0.3, 1.5) * (lt.includes('cautious') ? SNAP.CAUTIOUS : 1);
+  return AI_DOMESTIC.SNAP * need * clamp((O.projected - O.now) / 30, 0.3, 1.5) * (lt.includes('cautious') ? SNAP.CAUTIOUS : 1);
 }
 
 function aiReformWill(c) {
