@@ -18,6 +18,18 @@ const EVENT_KINDS = {
 };
 
 function capitalName(game, c) { return game.world.provinces[c.capital].name; }
+// Money the court spends lands with real people in the capital: a share of the nation's output (as fx.money is
+// counted) added to the savings of the given classes there, in proportion to their numbers. Returns the amount.
+function spendInCapital(game, c, share, classes) {
+  const p = game.world.provinces[c.capital];
+  if (!p || p.owner !== c.id || !p.pops) return 0;
+  const amt = share * (c.gdpNom || c.gdp);
+  const N = classes.reduce((s, t) => s + (p.pops[t] || 0), 0);
+  if (!(amt > 0) || N < 1) return 0;
+  p.wealth = p.wealth || {};
+  for (const t of classes) if ((p.pops[t] || 0) >= 1) p.wealth[t] = (p.wealth[t] || 0) + amt * 1e6 / N;
+  return amt;
+}
 function randomProvince(game, c) { return game.rng.pick(provincesOf(game, c.id)).name; }
 function strongestOpposition(c) {
   const polls = computePolls(c);
@@ -370,8 +382,12 @@ const EVENTS = [
     cond: (game, c) => c.gov === 'absMonarchy' || c.gov === 'constMonarchy',
     text: () => 'The heir to the throne is to be married. The court is planning the celebrations.',
     options: [
-      { label: 'A lavish ceremony', fx: { money: -0.004, approval: 6, legitimacy: 5 } },
-      { label: 'A modest affair', fx: { business: 3, legitimacy: 1 } },
+      // The lavish ceremony's money goes to the capital's tailors, caterers, decorators and servants; the
+      // modest affair gives a little of what it saves to the capital's poor as wedding alms.
+      { label: 'A lavish ceremony', fx: { money: -0.004, approval: 6, legitimacy: 5 },
+        run: (game, c) => spendInCapital(game, c, 0.004, ['workers', 'clerks', 'laborers']) > 0 ? `The money is spent in ${capitalName(game, c)}: its tailors, caterers and servants have a good season.` : '' },
+      { label: 'A modest affair', fx: { money: -0.001, legitimacy: 1 },
+        run: (game, c) => spendInCapital(game, c, 0.001, ['laborers']) > 0 ? `The court gives wedding alms to the poor of ${capitalName(game, c)}.` : '' },
     ],
   },
   {
@@ -681,7 +697,9 @@ const EVENTS = [
     speaker: (game, c) => c.heir,
     text: (game, c) => `${c.heir ? c.heir.name : 'The heir'} has been seen in gambling dens and has run up debts across the capital. The court is scandalized.`,
     options: [
-      { label: 'Pay the debts and hush it up', fx: { money: -0.002, legitimacy: -2 } },
+      // The heir's creditors in the capital (moneylenders, landlords and the owners of the gambling dens) are paid.
+      { label: 'Pay the debts and hush it up', fx: { money: -0.002, legitimacy: -2 },
+        run: (game, c) => spendInCapital(game, c, 0.002, ['capitalists', 'landowners', 'clerks']) > 0 ? `The moneylenders of ${capitalName(game, c)} are paid in full, and keep quiet.` : '' },
       { label: 'Send them to military academy', fx: { legitimacy: 2 }, run: (game, c) => { if (!c.heir) return ''; if (!c.heir.traits.includes('militarist') && !c.heir.traits.includes('cautious') && c.heir.traits.length < 3) c.heir.traits.push('militarist'); c.heir.skills.mil = clamp(c.heir.skills.mil + 2, 1, 10); return 'The heir returns disciplined and martial.'; } },
       { label: 'Let them be', fx: { legitimacy: -4 }, run: (game, c) => { if (!c.heir) return ''; if (!c.heir.traits.includes('corrupt') && !c.heir.traits.includes('honest') && c.heir.traits.length < 3) c.heir.traits.push('corrupt'); return 'The heir grows up spoiled.'; } },
     ],
