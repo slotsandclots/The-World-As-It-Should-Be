@@ -118,8 +118,8 @@ function auditWorld(seed) {
         try { if (ev.setup) ctx = Object.assign(ctx, ev.setup(g, c, ctx)); } catch (e) { /* keep the generic context */ }
         let na = false;
         try { na = !!(o.cond && !o.cond(g, c, ctx)); } catch (e) { na = true; }
-        // The nation's provinces: homes, businesses and the classes' savings are real quantities too.
-        const provs = () => plain(provincesOf(g, c.id).map(p => ({ h: p.housing, b: (p.buildings || []).map(b => b.level), w: p.wealth })));
+        // The nation's provinces: homes, businesses, the classes' savings and local grievance are real quantities too.
+        const provs = () => plain(provincesOf(g, c.id).map(p => ({ h: p.housing, b: (p.buildings || []).map(b => b.level), w: p.wealth, g: p.grievance })));
         const before = JSON.parse(plain(c)), others = g.countries.map(o => plain(o.relations)), provs0 = provs();
         const sched = (g.scheduled || []).length, flags = plain(g.flags || {}), gov = c.gov;
         let error = null;

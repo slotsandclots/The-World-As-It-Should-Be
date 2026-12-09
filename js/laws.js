@@ -41,7 +41,7 @@ const LAW_CATS = {
     name: 'Church and state', opts: {
       secular: { name: 'Secular state', desc: 'Religion is a private matter.', fx: { clergy: -12, intelligentsia: 5, minorities: 4 }, pos: [-0.3, -0.3] },
       tolerant: { name: 'Freedom of worship', desc: 'All faiths are tolerated.', fx: {}, pos: [0, 0] },
-      state: { name: 'State church', desc: 'One faith, funded and favored by the state.', fx: { clergy: 12, intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
+      state: { name: 'State church', desc: 'One faith, funded and favored by the state. With restricted or persecuting citizenship, believers of other faiths are hounded, and some leave for a country of their own faith.', fx: { clergy: 12, intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
     },
   },
   labor: {
@@ -287,6 +287,8 @@ function enactLaw(game, c, cat, opt) {
 function tickLaws(game, c) {
   ensureLaws(c);
   tickIGLeaders(game, c);
+  // A budget bill before the house (budgetbill.js; only the player's, in this first pass).
+  if (c.budgetBill && typeof tickBudgetBill === 'function') tickBudgetBill(game, c);
   const R = c.reform;
   if (R) {
     R.months++;
@@ -394,7 +396,7 @@ function mandateParts(game, c) {
     const h = MANDATE.HONEYMOON * Math.pow(0.5, age / MANDATE.HONEYMOON_HALF);
     if (h >= 0.01) parts.push([c.mandateWin === since ? 'Fresh from an election victory' : 'A new government', h]);
   }
-  const growthA = (c.growthAvg || 0) * 1200;
+  const growthA = typeof yearlyOf === 'function' ? yearlyOf((c.growthAvg || 0) * 100) : (c.growthAvg || 0) * 1200;
   const gr = clamp(growthA * MANDATE.GROWTH, -0.3, 0.3);
   if (Math.abs(gr) >= 0.01) parts.push([gr > 0 ? 'The economy is growing' : 'The economy is shrinking', gr]);
   if (typeof isAtWar === 'function' && isAtWar(game, c.id) && c.warMomentum) parts.push([c.warMomentum > 0 ? 'Winning the war' : 'Losing the war', c.warMomentum > 0 ? MANDATE.WAR : -MANDATE.WAR]);

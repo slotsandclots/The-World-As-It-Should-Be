@@ -7,6 +7,7 @@ const TAB_VIEW_METHODS = {
   overview: 'viewOverview',
   leader: 'viewLeader',
   politics: 'viewPolitics',
+  legislature: 'viewLegislature',
   economy: 'viewEconomy',
   market: 'viewMarket',
   trade: 'viewTrade',

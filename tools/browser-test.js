@@ -76,6 +76,14 @@ const { chromium } = require('playwright');
     if (st !== 'close') errors.push('Choosing to close the border should set the stance: ' + st);
     await page.click('#tab-body [data-act="refstance"][data-s="auto"]'); await drain();
   }
+  // Refugee aid: appeal and give, each with three choices; choosing one sets it, and it can be put back.
+  if ((await page.$$('#tab-body [data-act="refaid"]')).length !== 6) errors.push('The Peoples card should offer the refugee aid choices (appeal, give)');
+  else {
+    await page.click('#tab-body [data-act="refaid"][data-k="refAppeal"][data-v="0"]'); await drain();
+    const ap = await page.evaluate(() => App.game.countries[App.game.player].refAppeal);
+    if (ap !== false) errors.push('Choosing never to appeal for refugee aid should set it: ' + ap);
+    await page.click('#tab-body [data-act="refaid"][data-k="refAppeal"][data-v="auto"]'); await drain();
+  }
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
   await openTab('economy');
   // Pie charts: revenue and spending at least, with a legend; a click on a slice says what is behind it.
@@ -125,10 +133,47 @@ const { chromium } = require('playwright');
     el.value = String(tax0 > 0.4 ? tax0 - 0.05 : tax0 + 0.05); el.dispatchEvent(new Event('input', { bubbles: true }));
     tick(g); g.pending.length = 0; UI.tab = 'economy'; UI.renderTab();
     const text = (document.querySelector('#tab-body') || {}).textContent || '';
-    c.policy.tax = tax0; c.policyChoice = null; UI.renderTab();
+    c.policy.tax = tax0; c.policyChoice = null; c.budgetDraft = null; UI.renderTab();
     return { text: (text.match(/What actually happened[^]*?doing/) || [''])[0] };
   });
   if (since.err || !/What actually happened/.test(since.text) || !/tax rate/.test(since.text)) errors.push('A month after the tax slider moved, the Policy card did not say what actually happened: ' + (since.err || since.text.slice(0, 200)));
+  // The Legislature page: the chamber named for the regime, who decides, and every bill before the house.
+  const leg = await page.evaluate(() => {
+    UI.tab = 'legislature'; UI.renderTab();
+    const c = App.game.countries[App.game.player], text = (document.querySelector('#tab-body') || {}).textContent || '';
+    return { text, name: UI.chamberName(c), group: tabGroupOf('legislature')[0] };
+  });
+  if (leg.group !== 'politics' || !leg.text.includes(leg.name) || !/Bills before/.test(leg.text) || !/Budget bill/.test(leg.text)) errors.push('The Legislature page did not show its chamber and the bills before it: ' + leg.text.slice(0, 200));
+  // ... and a reform can be proposed from it: pick a law, propose an alternative, and it is before the house.
+  const legReform = await page.evaluate(() => {
+    const c = App.game.countries[App.game.player], had = c.reform;
+    if (had) return { skip: true };
+    UI.tab = 'legislature'; UI.renderTab();
+    const tile = document.querySelector('#tab-body [data-act="lawpick"][data-cat]'); if (!tile) return { err: 'no law tile' };
+    tile.click(); UI.tab = 'legislature'; UI.renderTab();
+    const btn = document.querySelector('#tab-body [data-act="propose"]:not([disabled])'); if (!btn) return { err: 'no propose button' };
+    btn.click();
+    const ok = !!c.reform; UI.tab = 'legislature'; UI.renderTab();
+    const shown = /Bill under debate/.test((document.querySelector('#tab-body') || {}).textContent || '');
+    lawAction(App.game, 'abandon'); UI.lawPick = null; UI.renderTab();
+    return { ok, shown };
+  });
+  if (!legReform.skip && (legReform.err || !legReform.ok || !legReform.shown)) errors.push('A reform could not be proposed from the Legislature: ' + JSON.stringify(legReform));
+  // The budget bill: a big move of a slider is drafted, shown with who backs it, and put to the vote.
+  const bill = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], p0 = Object.assign({}, c.policy), em = c.emergency;
+    c.emergency = false; c.budgetDraft = null; c.budgetBill = null; UI.tab = 'economy'; UI.renderTab();
+    const el = document.querySelector('input[data-policy="welfare"]');
+    if (!el) return { err: 'no welfare slider' };
+    el.value = String(Math.min(POLICY_LIMITS.welfare.max, p0.welfare + 2)); el.dispatchEvent(new Event('input', { bubbles: true }));
+    const drafted = ((document.querySelector('#budget-bill') || {}).textContent || '');
+    const put = document.querySelector('[data-act="budgetact"][data-a="propose"]'); if (put) put.click();
+    UI.tab = 'economy'; UI.renderTab();
+    const before = ((document.querySelector('#budget-bill') || {}).textContent || '');
+    budgetAction(g, 'withdraw'); budgetAction(g, 'discard'); Object.assign(c.policy, p0); c.emergency = em; c.policyChoice = null; UI.renderTab();
+    return { drafted, before, put: !!put };
+  });
+  if (bill.err || !/drafted/.test(bill.drafted) || !bill.put || !/Force the budget through|Decree the budget/.test(bill.before)) errors.push('The budget bill did not show a drafted budget and its vote: ' + (bill.err || (bill.drafted + ' | ' + bill.before).slice(0, 300)));
   // Who gains, who loses from money growth: a printing government's slider shows savers, wage earners and debtors.
   const mwin = await page.evaluate(() => {
     const c = App.game.countries[App.game.player], law0 = c.laws.monetary, mg0 = c.policy.moneyGrowth;
