@@ -2240,6 +2240,27 @@ test('a flood left to the homeless embitters the stricken province', () => {
   assert(Math.abs(r.after - r.want) < 1e-9 && r.after > r.before, 'minimal relief raises the stricken province\'s grievance: ' + JSON.stringify(r));
 });
 
+test('the court spends in the capital: a royal wedding and the heir\'s debts land in real people\'s savings', () => {
+  const r = run(`(() => {
+    const g = createGame('court', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    tick(g); g.pending.length = 0;
+    const c = g.countries[0], p = g.world.provinces[c.capital];
+    const sav = ts => ts.reduce((s, t) => s + (p.wealth[t] || 0) * (p.pops[t] || 0), 0);
+    const ev = eventById('royalWedding'), heir = eventById('heirTrouble');
+    const w0 = sav(['workers', 'clerks', 'laborers']), t0 = c.treasury;
+    const msg = ev.options[0].run(g, c, {});
+    const w1 = sav(['workers', 'clerks', 'laborers']);
+    const l0 = sav(['laborers']); ev.options[1].run(g, c, {}); const l1 = sav(['laborers']);
+    const k0 = sav(['capitalists', 'landowners', 'clerks']); heir.options[0].run(g, c, {}); const k1 = sav(['capitalists', 'landowners', 'clerks']);
+    return { spent: (w1 - w0) / 1e6, want: 0.004 * (c.gdpNom || c.gdp), alms: l1 > l0, paid: k1 > k0, msg, treasuryUntouched: c.treasury === t0 };
+  })()`);
+  assert(Math.abs(r.spent - r.want) < r.want * 1e-6, `the lavish ceremony's money should reach the capital's people (${r.spent} of ${r.want})`);
+  assert(r.alms, "a modest affair should give alms to the capital's poor");
+  assert(r.paid, "paying the heir's debts should pay the capital's moneylenders");
+  assert(r.treasuryUntouched, "the treasury is charged by the option's cost, not again by where the money goes");
+  assert(/tailors/.test(r.msg), 'the answer should say where the money went');
+});
+
 test('a flood destroys homes and businesses, relief rebuilds them; a scandal goes through the minister; martial law is the emergency', () => {
   const { run } = loadGame();
   const r = run(`(() => {
