@@ -26,7 +26,7 @@ const EVENTS_MORE_AI = ['tenementFire', 'choleraOutbreak', 'ruralExodus', 'housi
   'backbencherRevolt', 'quotaFalsified', 'partyCongressSplit', 'paramilitaryClash', 'hereticalSect', 'nobleTaxPrivilege', 'whistleblower',
   'borderSmugglersKin', 'factoryFireSafety', 'merchantFleetBoom', 'armsRaceProposal', 'breakthrough'];
 const AI_EVENTS = ['strike', 'generals', 'opposition', 'border', 'spy', 'plot', 'ministerScandal',
-  'generalUltimatum', 'ministerResigns', 'debate', 'manifesto', 'summit', 'heirTrouble', 'scandal', 'disaster', 'students', 'agitation', 'march', 'revival', 'boom',
+  'generalUltimatum', 'ministerResigns', 'debate', 'manifesto', 'summit', 'heirTrouble', 'royalWedding', 'scandal', 'disaster', 'students', 'agitation', 'march', 'revival', 'boom',
   ...EVENTS_MORE_AI];
 const AI_EVENT_CHANCE = 0.08; // per month, as for the player
 

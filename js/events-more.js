@@ -109,6 +109,9 @@ function evActiveExternalWar(game, c) {
   return (game.wars || []).find(w => !w.a.includes(c.id) && !w.b.includes(c.id) && w.a.length && w.b.length) || null;
 }
 
+// Does the leader have this trait? (for the AI's choice among an event's answers, `ai` weights)
+function evTrait(c, t) { return !!(c.leader && c.leader.traits && c.leader.traits.includes(t)); }
+
 function evIlliberalNeighbor(game, c) {
   const ns = getNeighbors(game, c.id).map(id => game.countries[id]).filter(o => o && o.alive && !atWarWith(game, c.id, o.id) && (o.freedom < 45 || o.stability < 45));
   return ns.length ? game.rng.pick(ns) : null;
@@ -194,15 +197,18 @@ EVENTS.push(
     text: (game, c) => `Syndicates of urban landlords are buying up blocks around the factories of ${capitalName(game, c)} and doubling rents. Workers and clerks say half their pay now vanishes on the first of the month.`,
     options: [
       { label: 'Build municipal housing blocks', fx: { workers: 5, business: -2 },
+        ai: (game, c) => 0.4 + Math.max(0, -c.ideo.econ) * 1.4,
         run: (game, c) => {
           const p = game.world.provinces[c.capital] || evRichProvince(game, c);
           const cost = evSpendHousing(c, p, (p && p.housing ? p.housing * 0.06 : 120));
           return `City-owned apartments break the landlords' squeeze (${fmtMoney(cost)}).`;
         } },
       { label: 'Tax speculative windfalls (+1% tax rate)', fx: { workers: 3, business: -5 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.econ) * 0.6 + (free(c) ? 0.2 : 0) + (c.treasury < 0 ? 0.3 : 0),
         cond: (game, c) => c.policy.tax <= POLICY_LIMITS.tax.max - 0.01,
         run: (game, c) => { evBumpPolicy(c, 'tax', 0.01); evShiftWealth(game, c, ['capitalists', 'landowners'], -0.2); return `Taxes rise to ${Math.round(c.policy.tax * 100)}%, cooling property speculation.`; } },
       { label: 'Protect property rights and let builders profit', fx: { business: 5, workers: -5 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.econ) * 1.4,
         run: (game, c) => { evShiftWealth(game, c, ['capitalists', 'landowners'], 0.25); evMoveShift(c, 'labor', 1.5, 6); return 'Developers celebrate; tenants organize rent unions.'; } },
     ],
   },
@@ -234,11 +240,14 @@ EVENTS.push(
     },
     options: [
       { label: 'Introduce a bill for union and safety protections', fx: { workers: 5, business: -4 },
+        ai: (game, c) => 0.3 + Math.max(0, -c.ideo.econ) * 1.4 + (free(c) ? 0.3 : 0),
         cond: (game, c) => c.laws && c.laws.labor !== 'unions' && !c.reform,
         run: (game, c) => { const r = proposeLaw(game, c, 'labor', 'unions'); evMoveShift(c, 'labor', 0, -8); return r.ok ? 'A labor-protection bill goes before lawmakers.' : r.msg; } },
       { label: 'Compensate the widows and raise miners\' wages 2%', fx: { money: -0.003, workers: 4, business: -3 },
+        ai: (game, c) => 0.6 + Math.max(0, -c.ideo.econ) * 0.4 - Math.max(0, c.ideo.auth) * 0.2,
         run: (game, c) => { evShiftWealth(game, c, ['laborers', 'workers'], 0.35); evBumpWage(c, 1.02); return 'Families receive pensions and mine wages rise 2%.'; } },
       { label: 'Order the pit reopened at once to keep output up', fx: { business: 4, workers: -7 },
+        ai: (game, c) => 0.2 + Math.max(0, c.ideo.econ) * 1.0 + Math.max(0, c.ideo.auth) * 0.6,
         run: (game, c) => { evMoveShift(c, 'labor', 2, 12); return 'The shift whistle blows again before the dust has settled. Anger spreads across the coalfields.'; },
         next: (game) => (game.rng.chance(0.65) ? { id: 'wildcatStrike', delay: game.rng.int(2, 5) } : null) },
     ],
@@ -274,12 +283,14 @@ EVENTS.push(
     },
     options: [
       { label: 'Develop it as a state enterprise', fx: { money: -0.005, workers: 3, business: -2 },
+        ai: (game, c) => 0.3 + Math.max(0, -c.ideo.econ) * 1.2 + Math.max(0, c.ideo.auth) * 0.5 + (c.treasury > 0 ? 0.2 : 0),
         run: (game, c, ctx) => {
           const p = (ctx.prov != null && game.world.provinces[ctx.prov]) || evRichProvince(game, c);
           if (p) addBuilding(p, ctx.bType || 'coalMine', 1, true);
           return p ? `State crews open a new ${BUILDINGS[ctx.bType || 'coalMine'].name.toLowerCase()} in ${p.name}.` : '';
         } },
       { label: 'Award a domestic private charter', fx: { business: 5 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 1.2,
         run: (game, c, ctx) => {
           const p = (ctx.prov != null && game.world.provinces[ctx.prov]) || evRichProvince(game, c);
           if (p) addBuilding(p, ctx.bType || 'coalMine', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
@@ -287,6 +298,7 @@ EVENTS.push(
           return p ? `Domestic financiers bring the new works online in ${p.name}.` : '';
         } },
       { label: 'Sell a concession to foreign investors', fx: { money: 0.005, business: 2 },
+        ai: (game, c) => 0.2 + (c.treasury < 0 ? 0.6 : 0) + Math.max(0, c.ideo.econ) * 0.4 - Math.max(0, c.ideo.auth) * 0.2,
         cond: (game, c, ctx) => ctx.other != null && !!game.countries[ctx.other] && game.countries[ctx.other].alive,
         run: (game, c, ctx) => {
           const p = (ctx.prov != null && game.world.provinces[ctx.prov]) || evRichProvince(game, c);
@@ -336,11 +348,14 @@ EVENTS.push(
     },
     options: [
       { label: 'Slash tariffs 4 points to let foreign grain flood in', fx: { workers: 5, approval: 3 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 1.2 + (free(c) ? 0.3 : 0),
         cond: (game, c) => (c.policy.tariff || 0) >= 0.04,
         run: (game, c) => { evBumpPolicy(c, 'tariff', -0.04); return `Tariffs drop to ${Math.round(c.policy.tariff * 100)}%. Imported grain eases the bakeries.`; } },
       { label: 'Issue emergency bread stipends', fx: { money: -0.004, approval: 4, workers: 4 },
+        ai: (game, c) => 0.4 + Math.max(0, -c.ideo.econ) * 1.2 + (c.treasury > 0 ? 0.3 : 0),
         run: (game, c) => { evShiftWealth(game, c, ['workers', 'laborers', 'peasants'], 0.4); return 'State vouchers keep bread on working tables through the pinch.'; } },
       { label: 'Ration loaves and post police at the bakeries', fx: { unrest: -4, freedom: -3, approval: -4 },
+        ai: (game, c) => 0.1 + Math.max(0, c.ideo.auth) * 1.4,
         run: (game, c) => { evBumpPolicy(c, 'police', 0.5); evMoveShift(c, 'labor', 1.5, 9); return 'Order holds at the bakery doors, though empty stomachs breed resentment.'; } },
     ],
   },
@@ -448,11 +463,14 @@ EVENTS.push(
     text: (game, c) => `With tariffs at ${Math.round(c.policy.tariff * 100)}%, fast schooners and mountain caravans are slipping untaxed textiles and tools past customs every night. Local factory owners demand action.`,
     options: [
       { label: 'Expand customs cutters and border patrols (+0.5% police)', fx: { corruption: -4, business: 3 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 1.0 + Math.max(0, -c.ideo.econ) * 0.3,
         cond: (game, c) => (c.policy.police || 0) <= POLICY_LIMITS.police.max - 0.5,
         run: (game, c) => { evBumpPolicy(c, 'police', 0.5); return 'Revenue cutters sweep the coves and customs receipts recover.'; } },
       { label: 'Cut tariffs 3 points to take the profit out of smuggling', fx: { approval: 2, business: -3 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.econ) * 1.4,
         run: (game, c) => { evBumpPolicy(c, 'tariff', -0.03); return `Tariffs fall to ${Math.round(c.policy.tariff * 100)}%, undercutting the smugglers' margins.`; } },
       { label: 'Strike a quiet deal with port merchants', fx: { corruption: 4, business: 2 },
+        ai: (game, c) => 0.1 + c.corruption / 80 + (evTrait(c, 'corrupt') ? 0.6 : 0) - (evTrait(c, 'honest') ? 0.1 : 0),
         run: (game, c) => { evShiftWealth(game, c, ['capitalists'], 0.2); return 'Customs officials look away; goods stay plentiful on the docks.'; } },
     ],
   },
@@ -500,11 +518,14 @@ EVENTS.push(
     },
     options: [
       { label: 'Authorize bilingual schools (+0.4% education)', fx: { intelligentsia: 4 },
+        ai: (game, c) => 0.4 + Math.max(0, -c.ideo.auth) * 1.2 + (free(c) ? 0.2 : 0),
         cond: (game, c) => (c.policy.education || 0) <= POLICY_LIMITS.education.max - 0.4,
         run: (game, c, ctx) => { evBumpPolicy(c, 'education', 0.4); evShiftGrievance(game, c, -14, ctx.prov); evMoveShift(c, 'nationalist', 1, 6); return 'Bilingual classrooms ease regional tensions.'; } },
       { label: 'Enforce the national language in every classroom', fx: { intelligentsia: -3 },
+        ai: (game, c) => 0.2 + Math.max(0, c.ideo.auth) * 1.2 + ((c.movements && c.movements.nationalist && c.movements.nationalist.support) || 0) / 25,
         run: (game, c, ctx) => { evShiftGrievance(game, c, 14, ctx.prov); evMoveShift(c, 'nationalist', 0, -6); return 'Inspectors remove minority primers. Regional grievance deepens.'; } },
       { label: 'Introduce a bill for equal citizenship', fx: { intelligentsia: 5 },
+        ai: (game, c) => 0.2 + Math.max(0, -c.ideo.auth) * 1.4 + (free(c) ? 0.3 : 0),
         cond: (game, c) => c.laws && c.laws.citizenship !== 'equal' && !c.reform,
         run: (game, c, ctx) => { const r = proposeLaw(game, c, 'citizenship', 'equal'); evShiftGrievance(game, c, -8, ctx.prov); return r.ok ? 'An equal-citizenship bill goes before lawmakers.' : r.msg; } },
     ],
@@ -576,11 +597,14 @@ EVENTS.push(
     text: () => `Young doctors, engineers and university lecturers are taking posts abroad, citing cramped salaries and heavy-handed censors. Our academies warn that a generation of talent is slipping away.`,
     options: [
       { label: 'Raise university and research stipends (+0.8% education)', fx: { intelligentsia: 6 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.auth) * 0.8 + (evTrait(c, 'reformer') || evTrait(c, 'technocrat') ? 0.5 : 0),
         cond: (game, c) => (c.policy.education || 0) <= POLICY_LIMITS.education.max - 0.8,
         run: (game, c) => { evBumpPolicy(c, 'education', 0.8); if (c.research && c.research.current) c.research.progress += 10; return 'Better laboratories and salaries persuade scholars to stay.'; } },
       { label: 'Raise professional pay across the board (+2% wages)', fx: { intelligentsia: 4, business: -3 },
+        ai: (game, c) => 0.3 + Math.max(0, -c.ideo.econ) * 1.0,
         run: (game, c) => { evBumpWage(c, 1.02); return 'Higher pay stems the departures, though employers feel the cost.'; } },
       { label: 'Restrict foreign travel for graduates', fx: { freedom: -6, intelligentsia: -8 },
+        ai: (game, c) => 0.05 + Math.max(0, c.ideo.auth) * 1.4 + (evTrait(c, 'paranoid') ? 0.5 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 1.5, 10); evBumpPolicy(c, 'police', 0.3); return 'Exit visas keep bodies in the country, though loyalty withers.'; } },
     ],
   },
@@ -655,10 +679,13 @@ EVENTS.push(
     text: (game, c) => `Hundreds of women in black shawls and university students have gathered outside the War Ministry in ${capitalName(game, c)}, holding up casualty lists and demanding an end to the slaughter.`,
     options: [
       { label: 'Allow the vigil to stand in peace', fx: { approval: 2, military: -3 },
+        ai: (game, c) => 0.3 + Math.max(0, -c.ideo.auth) * 1.4 + (free(c) ? 0.4 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 1, -8); return 'The crowd disperses quietly at dusk, grateful not to be clubbed.'; } },
       { label: 'Break up the demonstration under wartime order', fx: { freedom: -5, military: 4, intelligentsia: -6 },
+        ai: (game, c) => 0.1 + Math.max(0, c.ideo.auth) * 1.4 + (evTrait(c, 'militarist') ? 0.4 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 1.5, 14); for (const g of c.generals || []) g.favor = (g.favor || 0) + 6; return 'Police clear the avenue. The anti-war underground grows more militant.'; } },
       { label: 'Sponsor a patriotic rally and soldier-family relief', fx: { money: -0.003, approval: 3 },
+        ai: (game, c) => 0.5 + (evTrait(c, 'populist') || evTrait(c, 'charismatic') ? 0.5 : 0) + (c.treasury > 0 ? 0.2 : 0),
         run: (game, c) => { evShiftWealth(game, c, ['soldiers'], 0.6); evMoveShift(c, 'nationalist', 1.5, 0); return 'Stipends for soldiers\' families steady morale on the home front.'; } },
     ],
   },
@@ -749,18 +776,21 @@ EVENTS.push(
     },
     options: [
       { label: 'Grant asylum and welcome them into public life', fx: { freedom: 3, intelligentsia: 6 },
+        ai: (game, c) => 0.3 + Math.max(0, -c.ideo.auth) * 1.4 + (free(c) ? 0.3 : 0),
         run: (game, c, ctx) => {
           if (ctx.other != null && game.countries[ctx.other]) addRel(game, c.id, ctx.other, -20);
           if (c.research && c.research.current) c.research.progress += 8;
           return 'The exile settles in the capital. Neighbor relations −20.';
         } },
       { label: 'Hand them over to keep the peace on our border', fx: { freedom: -4, intelligentsia: -8 },
+        ai: (game, c) => 0.1 + Math.max(0, c.ideo.auth) * 1.2 + (evTrait(c, 'cautious') ? 0.3 : 0),
         run: (game, c, ctx) => {
           if (ctx.other != null && game.countries[ctx.other]) addRel(game, c.id, ctx.other, 18);
           evMoveShift(c, 'liberal', 1, 8);
           return 'The ambassador sends warm thanks; our own newspapers hang their heads.';
         } },
       { label: 'Quietly arrange passage for them to a distant port', fx: {},
+        ai: (game, c) => 0.5 + (evTrait(c, 'diplomat') || evTrait(c, 'cautious') ? 0.5 : 0),
         run: (game, c, ctx) => {
           if (ctx.other != null && game.countries[ctx.other]) addRel(game, c.id, ctx.other, -4);
           return 'The crisis passes with only muted grumbling from either side.';
@@ -792,11 +822,14 @@ EVENTS.push(
     text: () => `A bloc of provincial deputies from our own benches is threatening to vote down the next budget unless their home districts see roads, rail and cabinet attention.`,
     options: [
       { label: 'Fund their provincial works (+0.6% infrastructure)', fx: { approval: 2, business: 2 },
+        ai: (game, c) => 0.5 + (c.treasury > 0 ? 0.4 : 0) + Math.max(0, -c.ideo.econ) * 0.4,
         cond: (game, c) => (c.policy.infrastructure || 0) <= POLICY_LIMITS.infrastructure.max - 0.6,
         run: (game, c) => { evBumpPolicy(c, 'infrastructure', 0.6); const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.08; return 'Bridges and branch lines win the backbenchers back.'; } },
       { label: 'Whip them into line and threaten deselection', fx: { legitimacy: -3 },
+        ai: (game, c) => 0.2 + Math.max(0, c.ideo.auth) * 1.2 + (evTrait(c, 'paranoid') || evTrait(c, 'cruel') ? 0.4 : 0),
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) - 0.1; return 'The rebellion collapses, leaving sore feelings in the parliamentary party.'; } },
       { label: 'Promise their spokesmen greater sway in the cabinet', fx: {},
+        ai: (game, c) => 0.4 + (c.coalition && c.coalition.partners && c.coalition.partners.length ? 0.5 : 0) + (evTrait(c, 'diplomat') || evTrait(c, 'cautious') ? 0.3 : 0),
         run: (game, c) => { for (const k of POST_KEYS) if (c.cabinet[k]) c.cabinet[k].favor = (c.cabinet[k].favor || 0) + 8; return 'Cabinet cohesion rises after a late-night caucus compromise.'; } },
     ],
   },
@@ -806,10 +839,13 @@ EVENTS.push(
     text: () => `State auditors touring the industrial provinces have discovered that factory commissars are double-counting scrap metal and rotting grain to report "110% of the Five-Year Plan" on paper.`,
     options: [
       { label: 'Purge the dishonest commissars and audit the books', fx: { corruption: -7, workers: 3 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.auth) * 1.0 + (evTrait(c, 'paranoid') || evTrait(c, 'honest') ? 0.5 : 0),
         run: (game, c) => { for (const k of POST_KEYS) if (c.cabinet[k]) c.cabinet[k].favor = (c.cabinet[k].favor || 0) - 6; return 'The ledgers are cleaned up, though nervous managers slow orders while audits run.'; } },
       { label: 'Allow factory-floor bonuses for real output (+3% wages)', fx: { workers: 6, approval: 3 },
+        ai: (game, c) => 0.3 + Math.max(0, -c.ideo.auth) * 1.2 + (evTrait(c, 'reformer') || evTrait(c, 'technocrat') ? 0.5 : 0),
         run: (game, c) => { evBumpWage(c, 1.03); return 'Real piece-rate bonuses lift factory morale and output.'; } },
       { label: 'Hush it up so the Plan\'s prestige stays intact', fx: { corruption: 6, legitimacy: -3 },
+        ai: (game, c) => 0.1 + c.corruption / 100 + (evTrait(c, 'corrupt') ? 0.6 : 0),
         run: (game, c) => { evMoveShift(c, 'labor', 1, 6); return 'Empty shelves speak louder than triumphant posters.'; } },
     ],
   },
@@ -819,10 +855,13 @@ EVENTS.push(
     text: (game, c) => `Behind the red banners of the Party Congress in ${capitalName(game, c)}, younger economists are arguing for open debate and consumer goods while Old Guard commissars demand iron discipline and heavy industry.`,
     options: [
       { label: 'Back the reformers: loosen censorship and raise education', fx: { freedom: 5, intelligentsia: 8, military: -5 },
+        ai: (game, c) => 0.2 + Math.max(0, -c.ideo.auth) * 1.6 + (evTrait(c, 'reformer') ? 0.6 : 0),
         run: (game, c) => { evBumpPolicy(c, 'education', 0.5); evMoveShift(c, 'liberal', 0, -8); return 'A thaw opens in the universities; the Old Guard fumes.'; } },
       { label: 'Back the hardliners: tighten security and heavy quotas', fx: { military: 6, intelligentsia: -8, freedom: -4 },
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.auth) * 1.0 + (evTrait(c, 'paranoid') || evTrait(c, 'cruel') ? 0.5 : 0),
         run: (game, c) => { evBumpPolicy(c, 'police', 0.6); evMoveShift(c, 'liberal', 1, 10); return 'Ideological orthodoxy holds, backed by expanded state security.'; } },
       { label: 'Broker a unity platform inside the Politburo', fx: { legitimacy: 3 },
+        ai: (game, c) => 0.6 + (evTrait(c, 'cautious') || evTrait(c, 'diplomat') ? 0.4 : 0),
         run: (game, c) => { for (const k of POST_KEYS) if (c.cabinet[k]) c.cabinet[k].favor = (c.cabinet[k].favor || 0) + 10; return 'Both factions sign the compromise communique.'; } },
     ],
   },
@@ -832,10 +871,13 @@ EVENTS.push(
     text: (game, c) => `Regime street militias and regular army officers have come to blows in a garrison district of ${capitalName(game, c)}. The generals demand the brawlers be brought under military discipline; party radicals say the officers lack revolutionary zeal.`,
     options: [
       { label: 'Side with the regular army and rein in the militias', fx: { military: 8, stability: 3 },
+        ai: (game, c) => 0.4 + (c.gov === 'junta' ? 0.8 : 0) + (evTrait(c, 'militarist') || evTrait(c, 'warHero') ? 0.4 : 0),
         run: (game, c) => { for (const g of c.generals || []) g.favor = (g.favor || 0) + 14; evMoveShift(c, 'nationalist', 0, 8); return 'The officer corps stands squarely behind us.'; } },
       { label: 'Back the militias as the vanguard of the regime', fx: { military: -8, freedom: -4 },
+        ai: (game, c) => 0.2 + (c.gov === 'fascist' ? 0.7 : 0) + (evTrait(c, 'populist') || evTrait(c, 'charismatic') ? 0.4 : 0),
         run: (game, c) => { for (const g of c.generals || []) g.favor = (g.favor || 0) - 14; evBumpPolicy(c, 'police', 0.6); return 'The street cadres swell into a rival security force; generals darken.'; } },
       { label: 'Fold the militias into regular army regiments', fx: { money: -0.003, military: 3 },
+        ai: (game, c) => 0.5 + (c.treasury > 0 ? 0.2 : 0) + (evTrait(c, 'cautious') ? 0.4 : 0),
         run: (game, c) => { c.army *= 1.04; for (const g of c.generals || []) g.favor = (g.favor || 0) + 4; return 'Uniform discipline absorbs the brawlers and expands the ranks.'; } },
     ],
   },
@@ -888,10 +930,13 @@ EVENTS.push(
     text: () => `A junior treasury clerk has slipped a bundle of duplicated vouchers under the Prime Minister's door, documenting kickbacks across customs and procurement offices.`,
     options: [
       { label: 'Launch a sweeping civil-service audit', fx: { corruption: -8, approval: 3 },
+        ai: (game, c) => 0.4 + Math.max(0, -c.ideo.auth) * 0.8 + (evTrait(c, 'honest') || evTrait(c, 'reformer') ? 0.8 : 0) - (evTrait(c, 'corrupt') ? 0.35 : 0),
         run: (game, c) => { evBumpPolicy(c, 'education', 0.2); for (const k of POST_KEYS) if (c.cabinet[k] && c.cabinet[k].traits && c.cabinet[k].traits.includes('corrupt')) c.cabinet[k].favor = (c.cabinet[k].favor || 0) - 15; return 'Dozens of ghost accounts are closed and honest clerks promoted.'; } },
       { label: 'Recover the missing sums quietly without scandal', fx: { money: 0.003, corruption: -3 },
+        ai: (game, c) => 0.6 + (c.treasury < 0 ? 0.2 : 0),
         run: (game, c) => { evShiftWealth(game, c, ['officials'], -0.2); return 'Stolen funds quietly return to the treasury.'; } },
       { label: 'Transfer the clerk to a distant frontier post', fx: { corruption: 4, freedom: -2 },
+        ai: (game, c) => 0.05 + Math.max(0, c.ideo.auth) * 0.6 + (evTrait(c, 'corrupt') ? 1.0 : 0),
         run: (game, c) => { evMoveShift(c, 'liberal', 1, 6); return 'The ledger vanishes into a basement archive.'; } },
     ],
   },
@@ -1022,6 +1067,7 @@ EVENTS.push(
     },
     options: [
       { label: 'Build a modern arms factory in the heartland', fx: { money: -0.005, military: 6 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 0.6 + Math.max(0, -c.ideo.econ) * 0.4 + (evTrait(c, 'militarist') ? 0.6 : 0),
         run: (game, c) => {
           const p = game.world.provinces[c.capital] || evRichProvince(game, c);
           if (p) addBuilding(p, 'armsFactory', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
@@ -1029,9 +1075,11 @@ EVENTS.push(
           return p ? `A new arms factory opens in ${p.name}.` : '';
         } },
       { label: 'Raise the defense budget (+1% of GDP)', fx: { military: 7, business: 2 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 0.6 + (evTrait(c, 'militarist') ? 0.6 : 0) + (c.treasury > 0 ? 0.2 : 0),
         cond: (game, c) => (c.policy.military || 0) <= POLICY_LIMITS.military.max - 1,
         run: (game, c) => { evBumpPolicy(c, 'military', 1); return 'Foundries retool for breech-loading steel cannon.'; } },
       { label: 'Seek a diplomatic detente instead of an arms race', fx: { military: -4, intelligentsia: 4 },
+        ai: (game, c) => 0.3 + Math.max(0, -c.ideo.auth) * 0.8 + (evTrait(c, 'diplomat') || evTrait(c, 'cautious') ? 0.8 : 0) - (evTrait(c, 'militarist') ? 0.25 : 0),
         run: (game, c, ctx) => { if (ctx.other != null && game.countries[ctx.other]) addRel(game, c.id, ctx.other, 14); return 'Envoys open talks to cool frontier tensions. Relations +14.'; } },
     ],
   },

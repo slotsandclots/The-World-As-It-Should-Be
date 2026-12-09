@@ -1281,6 +1281,8 @@ function aiPolicy(game, c) {
   aiDebt(game, c);
   const rng = game.rng;
   if (!rng.chance(0.35)) return;
+  // The budget in force, before the rule below moves anything (budgetbill.js): beyond its band, a bill.
+  const law = typeof aiBudgetLaw === 'function' ? aiBudgetLaw(game, c) : null;
   const p = c.policy, d = defaultPolicy(c.gov), g = GOVS[c.gov];
   const before = Object.assign({}, p);
   const debt = -c.treasury / (c.gdpNom || c.gdp);
@@ -1318,6 +1320,7 @@ function aiPolicy(game, c) {
   // Not while debt is high: past 30% of GDP the budget is being put right (as in the stance above).
   if (!(over > 0) && debt <= 0.3 && !isAtWar(game, c.id)) aiHeedBackers(game, c, before);
   aiHoldPromises(game, c, over);
+  if (typeof aiBudgetBill === 'function') aiBudgetBill(game, c, law, over > 0);
   if (c.unrest > 60 && repressionOf(c) >= 1 && rng.chance(0.08)) adjust(c, { unrest: -20, freedom: -5, intelligentsia: -8 });
   // A shaky government hears the price of its least loyal backer and pays it, as the player can
   // (winners.js, interestPrices; laws.js, payInterestPrice): its bill, or the policy it asks for.
@@ -1613,7 +1616,7 @@ const SYSTEMS = [
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
   // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders,
   // and refresh trade openness after diplomacy/wars/laws so weekly markets and the Trade tab stay in sync.
-  { id: 'debtSync', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) { if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c); if (c.econ && typeof computeTradeOpenness === 'function') c.econ.tau = computeTradeOpenness(game, c); } } },
+  { id: 'debtSync', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) { if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c); if (c.econ && typeof computeTradeOpenness === 'function') { c.econ.tau = computeTradeOpenness(game, c); c.econ.tauX = computeTradeOpenness(game, c, true); } } } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
 ];
@@ -1722,7 +1725,11 @@ function setPolicy(game, key, value) {
   const c = game && game.countries[game.player];
   if (!c || !isFinite(value)) return false;
   if (POLICY_LIMITS[key] || key === 'moneyGrowth') notePolicyChoice(game, c);
-  if (POLICY_LIMITS[key]) c.policy[key] = clamp(value, POLICY_LIMITS[key].min, POLICY_LIMITS[key].max);
+  if (POLICY_LIMITS[key]) {
+    const v = clamp(value, POLICY_LIMITS[key].min, POLICY_LIMITS[key].max);
+    // Beyond what the ministries may change in a budget year, the move is drafted for a budget bill (budgetbill.js).
+    c.policy[key] = typeof budgetSlider === 'function' ? budgetSlider(game, c, key, v) : v;
+  }
   else if (key === 'moneyGrowth') c.policy[key] = clamp(value, 0, 40);
   else return false;
   c.policyChoice.to = Object.assign({}, c.policy);
@@ -1732,6 +1739,8 @@ function setPolicy(game, key, value) {
 function resetPolicy(game, policy) {
   const c = game && game.countries[game.player];
   if (c && policy) Object.assign(c.policy, policy);
+  // Putting the sliders back discards the draft budget too, unless it is already before the house.
+  if (c && !c.budgetBill) c.budgetDraft = null;
   // Back where the month began: nothing was chosen after all.
   const P = c && c.policyChoice;
   if (P && P.month === game.month) { P.to = Object.assign({}, c.policy); if (!policyChoiceMoves(c, P).length) c.policyChoice = null; }

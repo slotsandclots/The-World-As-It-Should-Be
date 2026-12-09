@@ -301,12 +301,25 @@ function flee(game, c, share) {
 function aiLeavesGold(game, c, res) {
   const E = c.econ, months = game.month - E.attack.since;
   if (res < PAY.ATTACK_AT * 4) return true; // nothing left to defend with
-  let patience = 9;
-  if (c.gov === 'absMonarchy' || c.gov === 'theocracy' || c.gov === 'constMonarchy') patience += 6; // gold is the old order's money
-  if (c.gov === 'oligarchy') patience += 4; // commercial republics prize hard currency
-  if (GOVS[c.gov] && GOVS[c.gov].elections === 'free' && (E.unemployment || 0) > 0.06) patience -= 5; // voters out of work
-  if (c.gov === 'fascist' || c.gov === 'communist' || c.gov === 'junta' || c.gov === 'corporateState') patience -= 4;
-  return months >= Math.max(2, patience);
+  return months >= Math.max(2, goldPatience(game, c));
+}
+
+// How many months of an attack an AI government will stand before it leaves gold (rule 6: it weighs
+// what the player's dialog shows, dilemmas.js currencyOptions). Leaving costs or wins support as its
+// interest groups react to the new monetary law (the owners and savers who prize gold, the workers
+// and debtors who gain from cheaper money), so a government whose backers hold to gold holds longer;
+// defending costs jobs, which weigh most where voters decide; the economic right holds to sound money.
+const GOLD_AI = { BASE: 9, SUPPORT: 5, SUPPORT_MAX: 7, JOBS_FROM: 0.04, JOBS: 100, JOBS_MAX: 6, UNFREE_JOBS: 0.5, RIGHT: 4 };
+function goldPatience(game, c) {
+  const E = c.econ, free = GOVS[c.gov] && GOVS[c.gov].elections === 'free';
+  const opts = typeof currencyOptions === 'function' ? currencyOptions(game, c) : [];
+  const leave = opts.find(o => o.key === 'leave');
+  let p = GOLD_AI.BASE;
+  if (leave) p += clamp(-leave.support * GOLD_AI.SUPPORT, -GOLD_AI.SUPPORT_MAX, GOLD_AI.SUPPORT_MAX);
+  const jobs = clamp(((E.unemployment || 0) - GOLD_AI.JOBS_FROM) * GOLD_AI.JOBS, 0, GOLD_AI.JOBS_MAX);
+  p -= jobs * (free ? 1 : GOLD_AI.UNFREE_JOBS);
+  p += (c.ideo ? c.ideo.econ : 0) * GOLD_AI.RIGHT;
+  return p;
 }
 
 // Leaving gold: the parity is abandoned, money is managed, and the currency falls.
