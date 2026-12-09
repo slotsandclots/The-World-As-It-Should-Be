@@ -41,7 +41,7 @@ const LAW_CATS = {
     name: 'Church and state', opts: {
       secular: { name: 'Secular state', desc: 'Religion is a private matter.', fx: { clergy: -12, intelligentsia: 5, minorities: 4 }, pos: [-0.3, -0.3] },
       tolerant: { name: 'Freedom of worship', desc: 'All faiths are tolerated.', fx: {}, pos: [0, 0] },
-      state: { name: 'State church', desc: 'One faith, funded and favored by the state.', fx: { clergy: 12, intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
+      state: { name: 'State church', desc: 'One faith, funded and favored by the state. With restricted or persecuting citizenship, believers of other faiths are hounded, and some leave for a country of their own faith.', fx: { clergy: 12, intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
     },
   },
   labor: {
