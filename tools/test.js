@@ -2680,6 +2680,20 @@ test('budget deals with the power base: a group inclined against is won over wit
   assert(r.ok && r.paid && r.now && r.up && !r.free, 'a group of the power base is won over at its price: ' + JSON.stringify(r));
 });
 
+test('the outliner lists a drafted budget, then the budget bill with its support and when it passes', () => {
+  const r = run(`(() => {
+    const g = createGame('ol-budget', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 4; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0]; c.emergency = false;
+    const items = () => ((outlinerSections(g, c).find(s => s.id === 'bills') || {}).items || []).map(x => x.label + '|' + x.detail);
+    const none = items().filter(x => /Budget/.test(x)).length;
+    setPolicy(g, 'welfare', c.policy.welfare + 2); const drafted = items().some(x => /^Budget drafted/.test(x));
+    proposeBudget(g, c); const bill = items().find(x => /^Budget bill/.test(x));
+    return { none, drafted, bill };
+  })()`);
+  assert(r.none === 0 && r.drafted && /^Budget bill\|\d+% · (~\d+m|stalled)$/.test(r.bill || ''), 'the outliner follows the budget: ' + JSON.stringify(r));
+});
+
 test('what actually happened after the sliders move or a law passes: the player\'s choice is pictured, and nothing changes', () => {
   const r = run(`(() => {
     const g = createGame('since-choice', { size: 'small', countries: 8 }); setPlayer(g, 0);

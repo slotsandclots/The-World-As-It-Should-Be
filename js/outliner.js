@@ -41,6 +41,19 @@ function outlinerSections(game, c) {
       tab: 'politics',
     });
   }
+  // The budget bill (budgetbill.js): its support and, with a majority, about when it passes; a draft not yet put.
+  if (c.budgetBill && typeof BUDGET_BILL !== 'undefined') {
+    const B = c.budgetBill, sup = Math.round((B.support || 0) * 100);
+    const rate = B.support >= 0.5 ? BUDGET_BILL.PASS[0] + (B.support - 0.5) * BUDGET_BILL.PASS[1] : 0;
+    polItems.push({
+      label: 'Budget bill',
+      detail: rate ? `${sup}% · ~${Math.max(1, Math.ceil((100 - B.progress) / rate))}m` : `${sup}% · stalled`,
+      cls: rate ? 'good' : 'warn',
+      tab: 'economy',
+    });
+  } else if (c.budgetDraft && Object.keys(c.budgetDraft).length) {
+    polItems.push({ label: 'Budget drafted, not put', detail: 'draft', cls: 'muted', tab: 'economy' });
+  }
   for (const pr of c.promises || []) {
     const F = FACTIONS[pr.f];
     if (!F) continue;
