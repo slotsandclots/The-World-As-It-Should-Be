@@ -128,7 +128,7 @@ test('structured history: records written beside the news agree with it, survive
   assert(r.absorbOk, 'absorbing a subject should leave one peaceful annexation record: ' + JSON.stringify(r.absorbed));
 });
 
-test('structured history: famines, world wars, successions and blocs are recorded', () => {
+test('structured history: famines, world wars, successions, blocs and broken treaties are recorded', () => {
   const r = run(`(() => {
     const g = createGame('chron4', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
@@ -141,11 +141,14 @@ test('structured history: famines, world wars, successions and blocs are recorde
     const old = g.countries[2].leader; leaderDies(g, g.countries[2]);
     const b = foundBloc(g, a[4], 'pact', 'Test League'); joinBloc(g, b, a[5]); const bloc = { join: t('blocJoin').length, ties: memoryBetween(g, a[4], a[5]).friendly };
     leaveBloc(g, b, a[5], 'expelled'); bloc.left = t('blocLeave').length; bloc.net = memoryBetween(g, a[4], a[5]).net;
+    const P = g.countries[g.player]; P.treaty = { until: g.month + 100, milCap: 1.5, by: [a[1]], since: g.month - 10 }; P.policy.military = 4; tickTreaty(g, P);
+    bloc.treaty = t('treatyBroken').map(x => [x.a[0] === P.id, x.a.includes(a[1]), memoryBetween(g, P.id, a[1]).hostile > 0]);
     return { famine: t('famine').map(x => [x.a, x.p, x.d.cause]), world: t('worldWar').map(x => [x.a.length, x.d.name]), succ: t('succession').map(x => [x.a[0], x.d.died === old.name]), bloc };
   })()`);
   assert(r.famine.length === 1 && r.famine[0][2] === 'drought' && r.famine[0][1].length === 1, 'a famine leaves a record with its province and cause: ' + JSON.stringify(r.famine));
   assert(r.world.length === 1 && r.world[0][0] === 4, 'a world war is recorded with every nation in it: ' + JSON.stringify(r.world));
   assert(r.bloc.join === 1 && r.bloc.ties > 0 && r.bloc.left === 1 && r.bloc.net < 0, 'joining a bloc is goodwill between its members, an expulsion a grievance: ' + JSON.stringify(r.bloc));
+  assert(r.bloc.treaty.length === 1 && r.bloc.treaty[0].every(Boolean), 'a disarmament treaty torn up is recorded and remembered as a grievance: ' + JSON.stringify(r.bloc.treaty));
   assert(r.succ.length === 1 && r.succ[0][0] === 2 && r.succ[0][1], 'a ruler\'s death and succession is recorded: ' + JSON.stringify(r.succ));
 });
 
