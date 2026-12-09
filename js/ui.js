@@ -1102,9 +1102,10 @@ const UI = {
       case 'regen': this.showSetup(false); return;
       case 'sort': this.worldSort = ds.k; this.renderTab(); return;
       case 'lawpick': {
-        const fromOther = this.tab !== 'politics';
+        // The Constitution is on the Legislature page: a law picked anywhere else opens it there.
+        const fromOther = this.tab !== 'legislature';
         this.lawPick = !fromOther && this.lawPick && this.lawPick.cat === ds.cat && !ds.opt ? null : { cat: ds.cat, opt: ds.opt };
-        if (fromOther) { this.tab = 'politics'; $('#tab-body').scrollTop = 0; }
+        if (fromOther) { this.tab = 'legislature'; $('#tab-body').scrollTop = 0; }
         this.renderTab();
         return;
       }

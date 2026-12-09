@@ -61,12 +61,15 @@ const { chromium } = require('playwright');
   if (await page.evaluate(() => UI.tab) !== 'market') errors.push('A category should reopen the page last seen in it');
   await openTab('military');
   if (!(await page.$eval('#subtabs', el => el.classList.contains('hidden')))) errors.push('A category with one page should hide the row beneath');
-  // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on Politics tab.
+  // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on the Legislature page.
   await openTab('overview');
   if (!(await page.$('#tab-body .nh-coa .coa'))) errors.push('Nation overview header should render the national coat of arms');
-  await openTab('politics');
+  await page.evaluate(() => { UI.tab = 'legislature'; UI.renderTab(); });
   const constCells = await page.$$eval('#tab-body .const-grid .const-cell', els => els.length);
-  if (constCells < 9) errors.push('Politics tab should render the 9-cell constitution visual matrix: ' + constCells);
+  if (constCells < 9) errors.push('The Legislature page should render the 9-cell constitution visual matrix: ' + constCells);
+  // The Politics page keeps a pointer to the Constitution on the Legislature page.
+  await openTab('politics');
+  if (!(await page.$('#tab-body [data-act="tab"][data-tab="legislature"]'))) errors.push('The Politics page should point to the Constitution on the Legislature page');
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
   if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');
@@ -338,17 +341,18 @@ const { chromium } = require('playwright');
     UI.renderTab(); return document.getElementById('tab-body').textContent;
   });
   if (!/Economy: Inflation eats savings \(\d+% a year\) −?-?\d/.test(painShown)) errors.push('The Politics tab should list the economic pain each interest group carries');
-  // A bill under debate can be forced: the Politics tab shows its cost and the rivals it makes.
+  // A bill under debate can be forced: the Legislature page shows its cost and the rivals it makes.
   const billUp = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player];
     if (!c.reform) for (const cat of LAW_KEYS) { const o = Object.keys(LAW_CATS[cat].opts).find(x => x !== c.laws[cat] && !(cat === 'monetary' && x === 'gold')); if (o && proposeLaw(g, c, cat, o).ok) break; }
-    UI.renderTab(); return !!c.reform;
+    UI.tab = 'legislature'; UI.renderTab(); return !!c.reform;
   });
   if (billUp) {
     const pol = await page.$eval('#tab-body', el => el.textContent);
     if (!/(Decree it|Force the vote) \(−\d+ legitimacy\)/.test(pol) || !/Forcing it costs no political capital/.test(pol)) errors.push('The bill under debate should show what forcing it costs');
-    if (!/Mandate: (strong|fair|thin|weak|exhausted)/.test(pol)) errors.push('The Politics tab should show the mandate and its causes');
+    if (!/Mandate: (strong|fair|thin|weak|exhausted)/.test(pol)) errors.push('The Legislature page should show the mandate and its causes');
   }
+  await page.evaluate(() => { UI.tab = 'politics'; UI.renderTab(); });
   // A price paid is a promise, listed under the Economy tab's sliders.
   const promised = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player];

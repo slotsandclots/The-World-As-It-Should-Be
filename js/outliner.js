@@ -55,15 +55,15 @@ function outlinerSections(game, c) {
     polItems.push({ label: 'Budget drafted, not put', detail: 'draft', cls: 'muted', tab: 'economy' });
   }
   for (const pr of c.promises || []) {
-    const F = FACTIONS[pr.f];
+    const F = typeof promiseHolder === 'function' ? promiseHolder(c, pr) : FACTIONS[pr.f];
     if (!F) continue;
     const left = Math.max(0, (pr.until || game.month) - game.month);
     const broken = pr.kind === 'policy' && typeof promiseBrokenBy === 'function' && promiseBrokenBy(pr, c.policy);
     const what = pr.kind === 'policy' && POLICY_LIMITS[pr.key] ? POLICY_LIMITS[pr.key].label : 'Bill';
     polItems.push({
       label: `${F.name}: ${what}`,
-      detail: broken ? 'breaks!' : `${left}m`,
-      cls: broken ? 'bad' : left <= 3 ? 'warn' : 'muted',
+      detail: broken ? 'breaks!' : pr.pending ? 'if it passes' : `${left}m`,
+      cls: broken ? 'bad' : !pr.pending && left <= 3 ? 'warn' : 'muted',
       tab: pr.kind === 'policy' ? 'economy' : 'politics',
     });
   }

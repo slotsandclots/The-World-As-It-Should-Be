@@ -2720,6 +2720,70 @@ test('an AI government calls an early election when the polls promise the majori
   assert(r.called && r.when === 2 && r.flag, 'the snap election is held in two months and its outcome is counted: ' + JSON.stringify(r));
 });
 
+test('the money a deal pays lands with real people: wages and contracts where the party won, favors with the group\'s own', () => {
+  const r = run(`(() => {
+    const g = createGame('deal-money', { size: 'small', countries: 12 });
+    for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && GOVS[x.gov].elections === 'free' && x.lastElection && !x.lastElection.sham && x.lastElection.prov);
+    if (!c) return { skip: true };
+    const own = provincesOf(g, c.id);
+    const held = (provs, classes) => provs.reduce((s, p) => s + classes.reduce((t, k) => t + ((p.wealth && p.wealth[k]) || 0) * (p.pops[k] >= 1 ? p.pops[k] : 0), 0), 0) / 1e6;
+    const E = c.lastElection, counts = {};
+    for (const p of own) if (E.prov[p.id] != null) counts[E.prov[p.id]] = (counts[E.prov[p.id]] || 0) + 1;
+    const pid = Object.keys(counts).sort((a, b) => counts[a] - counts[b])[0];
+    const won = own.filter(p => String(E.prov[p.id]) === pid), lost = own.filter(p => String(E.prov[p.id]) !== pid);
+    const amt = 0.001 * (c.gdpNom || c.gdp), cls = ['laborers', 'workers', 'capitalists', 'landowners'];
+    const w0 = held(won, cls), l0 = held(lost, cls);
+    const L = moneyForRegions(g, c, E.prov[won[0].id], amt);
+    const regions = { placed: held(won, cls) - w0, elsewhere: held(lost, cls) - l0, amt, where: L.where };
+    const a0 = held(own, ['soldiers', 'officials']), b0 = held(own, ['capitalists']);
+    const F = favorsForGroup(g, c, 'military', amt);
+    const favors = { army: held(own, ['soldiers', 'officials']) - a0, business: held(own, ['capitalists']) - b0, amt, where: F.where };
+    return { regions, favors };
+  })()`);
+  if (r.skip) return;
+  const near = (a, b) => Math.abs(a - b) < 1e-6 * Math.max(1, b);
+  assert(near(r.regions.placed, r.regions.amt) && near(r.regions.elsewhere, 0), 'a party\'s money is spent where it won, all of it: ' + JSON.stringify(r.regions));
+  assert(/spent in/.test(r.regions.where), 'the player is told where the money went: ' + JSON.stringify(r.regions));
+  assert(near(r.favors.army, r.favors.amt) && near(r.favors.business, 0), 'the army\'s favors go to soldiers and officials: ' + JSON.stringify(r.favors));
+});
+
+test('promises for a budget: a party is won over by a promise that binds once the budget passes, lapses if it fails, and costs its trust if broken', () => {
+  const r = run(`(() => {
+    const g = createGame('budget-promise', { size: 'small', countries: 12 });
+    for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && GOVS[x.gov].elections === 'free' && x.lastElection && !x.lastElection.sham && x.lastElection.results.filter(r => r.seats > 0).length >= 2);
+    if (!c) return { skip: true };
+    setPlayer(g, c.id); c.emergency = false; c.promises = [];
+    const put = () => { c.budgetBill = null; c.budgetDraft = null; c.budgetLaw = null; setPolicy(g, 'welfare', Math.min(POLICY_LIMITS.welfare.max, c.policy.welfare + 0.5)); proposeBudget(g, c); };
+    put();
+    const S0 = budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to));
+    const v = S0.voters.find(x => budgetPromisable(g, c, x));
+    if (!v) return { none: true };
+    const res = budgetPromise(g, c, v.id), pr = c.promises.find(x => x.party === v.id);
+    const S1 = budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to));
+    const won = { ok: res.ok, now: S1.voters.find(x => x.id === v.id).yes, pending: !!(pr && pr.pending), notBroken: !promiseBrokenBy(pr, c.policy) };
+    // The bill fails: the promise lapses, no betrayal.
+    budgetFails(g, c, 'Voted down.', true);
+    const lapsed = !c.promises.some(x => x.party === v.id) && !(c.partyDistrust && c.partyDistrust[v.id] != null);
+    // Again, and this time it passes: the promise binds for two years.
+    c.budgetLostVote = null; put(); budgetPromise(g, c, v.id); enactBudget(g, c);
+    const bound = c.promises.find(x => x.party === v.id);
+    const binds = !!bound && !bound.pending && bound.until === g.month + PROMISE.MONTHS;
+    // Breaking it: the party will not take our word again, and legitimacy falls.
+    const L0 = c.legitimacy; c.policy[bound.key] = bound.to - bound.dir * (bound.key === 'tax' || bound.key === 'tariff' ? 0.05 : 1); tickPromises(g, c);
+    const broken = { gone: !c.promises.includes(bound), distrust: partyDistrustOf(g, c, v.id) > 0, legit: L0 - c.legitimacy };
+    const refuses = !!budgetPromiseRefusal(g, c, Object.assign({}, v, { yes: false, dealt: false }));
+    return { won, lapsed, binds, broken, refuses };
+  })()`);
+  if (r.skip || r.none) { console.log("    skipped: no party to promise", JSON.stringify(r)); return; }
+  assert(r.won.ok && r.won.now && r.won.pending && r.won.notBroken, 'a promise wins the party\'s votes and waits for the bill: ' + JSON.stringify(r.won));
+  assert(r.lapsed, 'a failed bill\'s promise lapses without betrayal');
+  assert(r.binds, 'a passed budget\'s promise binds for two years');
+  assert(r.broken.gone && r.broken.distrust && r.broken.legit >= 3 - 1e-9, 'a broken promise to a party costs its trust and legitimacy: ' + JSON.stringify(r.broken));
+  assert(r.refuses, 'a betrayed party will not take another promise');
+});
+
 test('the outliner lists a drafted budget, then the budget bill with its support and when it passes', () => {
   const r = run(`(() => {
     const g = createGame('ol-budget', { size: 'small', countries: 8 }); setPlayer(g, 0);
