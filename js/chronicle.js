@@ -6,7 +6,8 @@
 //   { t: type, a: [actor nation ids], p: [province ids], m: month, x: magnitude (0–1, how big), d: { details } }
 // Types so far: war, warEnd, capitulation, regime, civilWar, secession, bankCrisis, default, leftGold, law,
 // election, alliance, allianceBroken, annexation, famine, removal (a deportation, expulsion or massacre,
-// naming the people's kin state), worldWar (every nation in it), peaceConference (the victors and losers).
+// naming the people's kin state), worldWar (every nation in it), peaceConference (the victors and losers),
+// succession (a ruler's death and who follows).
 // Readers: `chronicleOf` filters the records; `memoryBetween` weighs what two nations did to each other by
 // size, age and kind (grievance or goodwill) (for the diplomatic memory of AI ambitions, item 20); the balance report counts them. The
 // newspaper and the history book will read them next (item 21). Saves keep every record (they are small);
