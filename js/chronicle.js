@@ -9,6 +9,7 @@
 // naming the people's kin state), worldWar (every nation in it), peaceConference (the victors and losers),
 // succession (a ruler's death and who follows), blocFounded, blocJoin (all members), blocLeave (the one who
 // left or was expelled, and the members), refugees (a flight across a border taken in) and borderClosed (turned back).
+// treatyBroken (a disarmament limit torn up: the one who rearms and those who set it).
 // Refugee records are written with the refugees' news, at most every six months for a flow.
 // Readers: `chronicleOf` filters the records; `memoryBetween` weighs what two nations did to each other by
 // size, age and kind (grievance or goodwill) (for the diplomatic memory of AI ambitions, item 20); the balance report counts them. The
@@ -45,7 +46,7 @@ function chronicleOf(game, f) {
 const RECORD_MEMORY = {
   war: -1, capitulation: -1, annexation: -1, civilWar: -1, secession: -0.8, allianceBroken: -0.6, default: -0.4, removal: -1,
   // A world war and its peace name both sides at once, so they are neither (readers split them by `d`).
-  alliance: 1, blocJoin: 0.5, refugees: 0.3, blocLeave: -0.5, borderClosed: -0.6,
+  alliance: 1, blocJoin: 0.5, refugees: 0.3, blocLeave: -0.5, borderClosed: -0.6, treatyBroken: -0.8,
 };
 function memoryBetween(game, a, b) {
   const recs = chronicleOf(game, { between: [a, b] });
