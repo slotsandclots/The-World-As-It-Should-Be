@@ -293,7 +293,7 @@ Object.assign(UI, {
 
   moneyHtml(c, g) {
     const E = ensureMoney(c), law = c.laws.monetary, inf = inflationYoY(c);
-    let h = `<div class="card"><h3>${icon('coin', 16)} Money and prices</h3><p class="small muted" style="margin-top:0"><b>${esc(LAW_CATS.monetary.opts[law].name)}</b>: ${MONETARY_INFO[law]} (Change it in the Constitution, Politics tab.)</p>
+    let h = `<div class="card"><h3>${icon('coin', 16)} Money and prices</h3><p class="small muted" style="margin-top:0"><b>${esc(LAW_CATS.monetary.opts[law].name)}</b>: ${MONETARY_INFO[law]} (Change it in the Constitution, on the Legislature page.)</p>
       <div class="grid2">
         <div class="kv" data-tip="inflation"><span>Inflation</span><span class="${inf > 0.08 ? 'bad' : inf < -0.01 ? 'warn' : ''}">${fmtSigned(inf * 100)}%/yr</span></div>
         <div class="kv" data-tip="inflation"><span>Expected</span><span>${fmtSigned(moneyAnnual(E, E.piE) * 100)}%/yr</span></div>
@@ -328,6 +328,19 @@ Object.assign(UI, {
   },
 
   // ------------------------------------------------------------------ laws
+
+  // The Constitution lives on the Legislature page (the owner's decision: a dedicated legislature screen).
+  // The Politics page keeps a short card: what our laws make us, the bills before the house, and the way there.
+  lawsPointerHtml(c, g) {
+    ensureLaws(c);
+    const gv = GOVS[c.gov], label = constitutionLabel(c), R = c.reform, B = c.budgetBill, name = this.chamberName(c);
+    const bills = [];
+    if (R) { const sup = R.support != null ? R.support : lawSupport(g, c, R.cat, R.opt); bills.push(`${esc(LAW_CATS[R.cat].name)}: ${esc(LAW_CATS[R.cat].opts[R.opt].name)} <span class="${sup >= 0.5 ? 'good' : 'bad'}">${pct0(sup)} support${sup >= 0.5 ? '' : ', stalled'}</span>`); }
+    if (B) bills.push(`the budget <span class="${(B.support || 0) >= 0.5 ? 'good' : 'bad'}">${pct0(B.support || 0)} support</span>`);
+    return `<div class="card"><h3>${icon('politics', 16)} The Constitution</h3><p class="small" style="margin-top:0">${label !== gv.name ? `Our laws make us a <b>${esc(label)}</b>. ` : ''}Our ${LAW_KEYS.length} laws, their alternatives and who gains and who loses from each, and the reforms before ${esc(name.replace(/^The /, 'the '))}, are on the <b>Legislature</b> page.</p>
+      <div class="small">${bills.length ? `Before the house: ${bills.join(' · ')}.` : '<span class="muted">No bill is before the house.</span>'}</div>
+      <button class="small" data-act="tab" data-tab="legislature" style="margin-top:6px">Open the Legislature: laws and reforms</button></div>`;
+  },
 
   // The law reform before the house, with its progress, support and actions (the Constitution card and the Legislature).
   reformBillHtml(c, g) {
@@ -705,7 +718,7 @@ Object.assign(UI, {
     h += `<button class="gold" data-act="regime" style="width:100%;margin-top:6px">Change form of government…</button></div>`;
     h += this.regimeMechanicsHtml(c, g);
 
-    h += this.lawsHtml(c, g);
+    h += this.lawsPointerHtml(c, g);
     h += this.pressHtml(c, g);
     const clout = interestClout(c);
     const pat = typeof activeRebelPatron === 'function' ? activeRebelPatron(g, c) : null;
