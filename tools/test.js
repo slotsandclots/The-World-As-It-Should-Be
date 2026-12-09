@@ -2504,6 +2504,21 @@ test('AI courts and cabinets answer the royal wedding, the heir, the spy ring, a
   if (r.debWin.length === 3) assert(top(r.debWin) === 0 && top(r.debLose) === 2, 'a leader who would win attacks, one who would lose on a bad record declines: ' + S([r.debWin, r.debLose]));
 });
 
+test('AI governments weigh what a lasting spending rise in an event answer costs: the left with money spends, the right in debt does not', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw5', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive), gdp = c.gdpNom || c.gdp;
+    c.policy.health = 1; c.policy.welfare = 4; c.policy.infrastructure = 2;
+    const weigh = (id, econ, treasury, crisis) => { const ev = eventById(id), save = [c.ideo.econ, c.treasury, c.debt];
+      c.ideo.econ = econ; c.treasury = treasury * gdp; c.debt = Object.assign({}, c.debt, { crisis });
+      const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i, {})); [c.ideo.econ, c.treasury, c.debt] = save; return w; };
+    return { choleraL: weigh('choleraOutbreak', -0.7, 0.1, 0), choleraR: weigh('choleraOutbreak', 0.7, -1.2, 6),
+      exodusL: weigh('ruralExodus', -0.7, 0.1, 0), exodusR: weigh('ruralExodus', 0.7, -1.2, 6) };
+  })()`);
+  const S = JSON.stringify;
+  assert(r.choleraL[0] > r.choleraR[0] * 2 && r.choleraL[0] === Math.max(...r.choleraL), 'a left government with money launches the health drive; a right one in a debt crisis seldom does: ' + S([r.choleraL, r.choleraR]));
+  assert(r.exodusL[2] > r.exodusR[2] * 2, 'rural relief is the left\'s answer, not a debtor\'s: ' + S([r.exodusL, r.exodusR]));
+});
+
 test('AI governments answer the rest of the newer events by their politics and their leader', () => {
   const r = run(`(() => {
     const g = createGame('aiw2', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
