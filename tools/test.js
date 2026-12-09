@@ -1547,7 +1547,7 @@ test('closed loop, phase 2, layer 3: banks lend abroad at market rates, and a de
   assert(r.sane.length === 0, r.sane.join('; '));
 });
 
-test('the arrears trap: interest past paying is added to the debt, and three years of arrears end in a settlement', () => {
+test('the arrears trap: interest past paying is added to the debt, three years of arrears are rescheduled, and too much owed ends in a default', () => {
   const r = run(`(() => {
     const g = createGame('arrears', { size: 'small', countries: 10 }); setPlayer(g, 0);
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
@@ -1564,24 +1564,35 @@ test('the arrears trap: interest past paying is added to the debt, and three yea
     const noDeeper = A.econ.reserves >= res0 - 1e-9;
     const drift1 = Math.abs(alive.reduce((s, o) => s + o.econ.reserves, 0) - net0);
     const since = A.econ.arrearsSince, left0 = arrearsLeft(g, A);
-    // Three years later the creditors force a settlement: a default, the unpaid bills carried by the reserve holder.
+    // Three years later the unpaid bills are rescheduled into loans from the reserve holder, without a default.
     A.econ.arrearsSince = g.month - PAY.ARREARS_MONTHS;
     const arr = arrearsOf(A), hres = H.econ.reserves, net1 = alive.reduce((s, o) => s + o.econ.reserves, 0);
     tickPayments(g);
-    return { unpaid, grew, lenderUnpaid, noDeeper, drift1, since, left0, defaulted: A.extDefaulted === g.month, cleared: A.econ.reserves > -A.gdp * 0.05,
-      hPaid: hres - H.econ.reserves, arr, hLoan: (A.extDebt || {})[H.id] || 0, after: A.econ.arrearsSince, months: PAY.ARREARS_MONTHS, cut: PAY.ARREARS_CUT, news: g.log.slice(-30).some(n => /unpaid import bills/.test(n.text || n.msg || String(n))), sane: __sane(g) };
+    const res = { unpaid, grew, lenderUnpaid, noDeeper, drift1, since, left0, defaulted: A.extDefaulted === g.month, cleared: A.econ.reserves > -A.gdp * (PAY.ARREARS_LEFT + 0.01) && A.econ.importSqueeze < 0.6,
+      hPaid: hres - H.econ.reserves, arr, hLoan: (A.extDebt || {})[H.id] || 0, after: A.econ.arrearsSince, months: PAY.ARREARS_MONTHS, cut: PAY.ARREARS_CUT, left: A.gdp * PAY.ARREARS_LEFT, news: g.log.slice(-30).some(n => /rescheduled into loans/.test(n.text)) };
+    // Owing more than 1.2 times its output, arrears included, a nation defaults: half its debt and half the unpaid bills written off.
+    const B = alive[4];
+    B.econ.reserves = -B.gdp * 0.5; B.extDebt = { [L.id]: B.gdp * 0.8 }; B.extDefaulted = null;
+    H.econ.reserves = reserveTarget(H) + B.gdp * 2;
+    const hB = H.econ.reserves, arrB = arrearsOf(B);
+    tickPayments(g);
+    res.bDefault = B.extDefaulted === g.month; res.bCut = (hB - H.econ.reserves) - ((B.extDebt || {})[H.id] || 0); res.arrB = arrB;
+    res.sane = __sane(g);
+    return res;
   })()`);
   assert(r.unpaid > 0 && r.grew, 'interest a nation in arrears cannot pay should be added to its debt');
   assert(r.lenderUnpaid, 'the lender should not receive reserves the borrower does not have');
   assert(r.noDeeper, 'unpaid interest should not dig the arrears deeper');
   assert(r.drift1 < 1e-6, `paying interest should move reserves, not create them (${r.drift1})`);
   assert(r.since != null && r.left0 === r.months, `the arrears should start counting (${r.since}, ${r.left0})`);
-  assert(r.defaulted, 'three years of arrears should end in a default');
-  assert(r.cleared, 'the settlement should clear the unpaid import bills');
-  assert(r.hPaid > r.arr * 0.9, `the reserve holder should carry the settled bills (${r.hPaid} of ${r.arr})`);
-  assert(Math.abs(r.hLoan - r.hPaid * (1 - r.cut)) < 1e-6 * Math.max(1, r.hPaid), 'half the settled bills should become a loan from the holder');
-  assert(r.after == null, 'the settlement should end the arrears spell');
-  assert(r.news, 'the settlement should make the news');
+  assert(!r.defaulted, 'three years of arrears should be rescheduled, not defaulted on');
+  assert(r.cleared, 'the rescheduling should clear the unpaid import bills');
+  assert(r.hPaid > (r.arr - r.left) * 0.9, `the reserve holder should lend the unpaid bills beyond what no longer rations (${r.hPaid} of ${r.arr})`);
+  assert(Math.abs(r.hLoan - r.hPaid) < 1e-6 * Math.max(1, r.hPaid), 'all of the rescheduled bills should become a loan from the holder');
+  assert(r.after == null, 'the rescheduling should end the arrears spell');
+  assert(r.news, 'the rescheduling should make the news');
+  assert(r.bDefault, 'owing more than 1.2 times output, arrears included, should bring a default');
+  assert(r.bCut > r.arrB * r.cut * 0.8, `in a default, half the unpaid bills should be written off at the reserve holder's cost (${r.bCut} of ${r.arrB})`);
   assert(r.sane.length === 0, r.sane.join(', '));
 });
 

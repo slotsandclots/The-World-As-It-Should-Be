@@ -54,8 +54,10 @@ const PAY = {
   REPAY: 1 / 120,       // foreign loans are paid down over about ten years
   RATE_CUT: 8,          // borrowing falls by this much per point of rate above the base plus 2%
   ARREARS_SQ: 0.2,      // imports cut by more than this: the nation is in arrears (the payments crisis)
-  ARREARS_MONTHS: 36,   // arrears that run this long end in a default: the creditors force a settlement
-  ARREARS_CUT: 0.5,     // the share of the unpaid import bills written off in a settlement; the rest becomes a loan
+  ARREARS_MONTHS: 36,   // arrears that run this long are rescheduled: the creditors turn them into loans
+  ARREARS_CUT: 0.5,     // the share of the unpaid import bills written off in a default; the rest becomes a loan
+  ARREARS_SPARE: 0.25,  // most of a reserve holder's spare reserves one settlement takes
+  ARREARS_LEFT: 0.05,   // a rescheduling clears the arrears down to this share of output, which no longer rations
 };
 // Arrears: what the nation owes for imports it could not pay (reserves below zero), in billions.
 function arrearsOf(c) { return c.econ && c.econ.reserves < 0 ? -c.econ.reserves : 0; }
@@ -65,29 +67,32 @@ function arrearsLeft(game, c) {
   if (!E || E.arrearsSince == null) return null;
   return Math.max(0, PAY.ARREARS_MONTHS - (game.month - E.arrearsSince));
 }
-// A settlement of the arrears, part of a default: the nations that hold the world's spare reserves
-// (who were paid for what the debtor bought) carry them. Half is written off, at their cost; the rest
-// they lend, so it becomes foreign debt owed to them. As far as their spare reserves reach.
-function settleArrears(game, c) {
+// A settlement of the arrears: the nations that hold the world's spare reserves (who were paid for what the
+// debtor bought) carry them, as far as their spare reserves reach. In a rescheduling (cut 0) they lend all of
+// it, so it becomes foreign debt owed to them; in a default (cut ARREARS_CUT) part is written off at their cost.
+function settleArrears(game, c, cut) {
   const E = c.econ, owed = arrearsOf(c);
   if (owed <= 0) return null;
   const holders = game.countries.filter(o => o.alive && o.econ && o !== c && o.econ.reserves > reserveTarget(o));
   let spare = 0; for (const o of holders) spare += o.econ.reserves - reserveTarget(o);
-  const settled = Math.min(owed, spare);
+  // A holder puts up at most ARREARS_SPARE of its spare reserves; a rescheduling clears the arrears only down to
+  // ARREARS_LEFT of output (enough to end the rationing), so the reserve holders carry as little as they must.
+  const settled = Math.min(cut > 0 ? owed : owed - c.gdp * PAY.ARREARS_LEFT, spare * PAY.ARREARS_SPARE);
   if (settled <= 0) return null;
-  const losers = [];
+  const losers = [], lenders = [];
   c.extDebt = c.extDebt || {};
   for (const o of holders) {
-    const part = settled * (o.econ.reserves - reserveTarget(o)) / spare;
+    const part = settled * (o.econ.reserves - reserveTarget(o)) / spare; // each in proportion to its spare reserves
     o.econ.reserves -= part;
-    const loan = part * (1 - PAY.ARREARS_CUT);
+    const loan = part * (1 - cut);
     c.extDebt[o.id] = (c.extDebt[o.id] || 0) + loan;
+    if (loan > 0) lenders.push([o, loan]);
     if (part - loan > o.gdp * 0.001) { addRel(game, c.id, o.id, -10); losers.push([o, part - loan]); }
   }
   E.reserves += settled;
   E.arrearsSince = null;
-  E.arrearsSettled = { month: game.month, settled, cut: settled * PAY.ARREARS_CUT };
-  return { settled, losers: losers.sort((a, b) => b[1] - a[1]) };
+  E.arrearsSettled = { month: game.month, settled, cut: settled * cut };
+  return { settled, losers: losers.sort((a, b) => b[1] - a[1]), lenders: lenders.sort((a, b) => b[1] - a[1]) };
 }
 function onGold(c) { return !!(c.laws && c.laws.monetary === 'gold'); }
 
@@ -156,7 +161,9 @@ function tickPayments(game) {
       const paid = Math.min(due, Math.max(0, E.reserves)), owed = due - paid;
       E.reserves -= paid; L.econ.reserves += paid; E.interestOut += paid;
       payAtHome(c, paid); L.econ.investPool += paid * 1e6;
-      if (owed > 0) { c.extDebt[k] += owed; E.interestUnpaid += owed; }
+      // What it cannot pay accrues at the base rate: no one collects a risk premium from a nation in arrears
+      // (charging the premium on itself made the debt explode).
+      if (owed > 0) { const acc = owed * Math.min(1, (PAY.BASE_RATE + 0.02) / Math.max(1e-9, E.rateAbroad)); c.extDebt[k] += acc; E.interestUnpaid += acc; }
     }
     // Loans are paid down over time, out of reserves when there are any; the banks' share goes back to the banks.
     const debt0 = extDebtOf(c);
@@ -235,10 +242,11 @@ function tickPayments(game) {
       E.reserves -= pay; payAtHome(c, pay);
     }
     // One default at a time: a nation that defaulted in the last five years is not counted as defaulting again.
-    // Arrears (unpaid import bills: reserves below zero) count with the debt, and arrears that have
-    // run for ARREARS_MONTHS end in a default too: the creditors force a settlement.
+    // Arrears (unpaid import bills: reserves below zero) count with the debt toward a default; arrears that
+    // have run ARREARS_MONTHS are rescheduled into loans (not after a recent default: no one lends then).
     const fresh = !(c.extDefaulted != null && game.month - c.extDefaulted < PAY.DEFAULT_MEMORY);
-    if (fresh && (debt + arrearsOf(c) > c.gdp * 1.2 || arrearsLeft(game, c) === 0)) foreignDefault(game, c);
+    if (fresh && debt + arrearsOf(c) > c.gdp * 1.2) foreignDefault(game, c);
+    else if (fresh && arrearsLeft(game, c) === 0) rescheduleArrears(game, c);
     // Reserves are judged against the size of the economy: trade is small, but reparations and debts are not.
     const r = (E.reserves - target) / Math.max(0.01, c.gdp);
     tickCurrency(game, c, r, wpl);
@@ -404,8 +412,21 @@ function chargeTreasuryAbroad(c) {
   return t;
 }
 
+// Arrears that have run three years: the world's reserve holders turn the unpaid import bills into loans, so
+// imports can flow again; the debtor owes more abroad and pays interest on it once it has reserves.
+function rescheduleArrears(game, c) {
+  const arr = settleArrears(game, c, 0);
+  if (!arr) return null;
+  const who = arr.lenders.slice(0, 2).map(l => l[0].name).join(' and ');
+  logNews(game, `${c.name}'s unpaid import bills ($${arr.settled.toFixed(1)}B) are rescheduled into loans${who ? `, most of them from ${who}` : ''}.`, 'econ', [c.id, ...arr.lenders.slice(0, 2).map(l => l[0].id)]);
+  if (isPlayer(game, c)) notify(game, 'Arrears Rescheduled', `Our imports went unpaid for three years. The nations holding the world's spare reserves have turned our unpaid bills ($${arr.settled.toFixed(1)}B) into loans${who ? `, most of them from ${who}` : ''}: imports can flow again, but we owe that much more abroad and will pay interest on it. If what we owe abroad passes 1.2 times our output, we default.`);
+  for (const [o, lent] of arr.lenders) if (isPlayer(game, o)) notify(game, 'Unpaid Bills Rescheduled', `${c.name} could not pay for its imports for three years. As a holder of the world's spare reserves we lend our share of its unpaid bills: $${lent.toFixed(1)}B of our reserves becomes a loan to ${c.name}, at the market rate. If it defaults, we lose half.`);
+  return arr;
+}
+
 // Debts abroad past paying: the lenders take the loss and remember it.
 function foreignDefault(game, c) {
+  c.extDebt = c.extDebt || {};
   for (const k in c.extDebt) {
     const L = game.countries[k], loss = c.extDebt[k] * 0.5;
     if (L && L.alive && L.econ) {
@@ -422,7 +443,7 @@ function foreignDefault(game, c) {
     c.extDebt[k] -= loss;
   }
   // Unpaid import bills are settled with the debts.
-  const arr = settleArrears(game, c);
+  const arr = settleArrears(game, c, PAY.ARREARS_CUT);
   c.extDefaulted = game.month;
   const arrText = arr ? ` Its unpaid import bills ($${arr.settled.toFixed(1)}B) are settled: half written off${arr.losers.length ? `, most of it at the cost of ${arr.losers.slice(0, 2).map(l => l[0].name).join(' and ')}` : ''}, half turned into loans.` : '';
   logNews(game, `${c.name} defaults on its foreign debts; its creditors abroad take heavy losses.${arrText}`, 'econ', [c.id, ...Object.keys(c.extDebt).map(Number)]);
