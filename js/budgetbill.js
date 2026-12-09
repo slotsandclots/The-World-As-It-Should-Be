@@ -471,7 +471,7 @@ function budgetPromise(game, c, id) {
   B.promised = Object.assign({}, B.promised, { [id]: true });
   if (game.stats) game.stats.budgetPromises = (game.stats.budgetPromises || 0) + 1;
   const what = `${T.label.toLowerCase()} ${T.dir > 0 ? 'at least' : 'at most'} ${policyLabel(T.key, T.to)} for two years`;
-  if (isPlayer(game, c)) logNews(game, `${c.name}: the ${v.name.toLowerCase()} back the budget on our promise: ${what}.`, 'gov', [c.id]);
+  logNews(game, isPlayer(game, c) ? `${c.name}: the ${v.name.toLowerCase()} back the budget on our promise: ${what}.` : `${c.name}: the ${v.name.toLowerCase()} back the government's budget on its promise: ${what}.`, 'gov', [c.id]);
   return { ok: true, msg: `${v.name} will back the budget on our promise: ${what}, once it passes.` };
 }
 // When the bill passes, its promises start to bind; when it fails or is withdrawn, they lapse.
