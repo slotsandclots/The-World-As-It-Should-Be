@@ -28,6 +28,7 @@ const BUDGET_BILL = {
   DEMAND: 0.6,          // a coalition partner's view of a budget that meets (or undoes) the demand it joined on
   DEAL: 0.005,          // a deal for a party's votes: money for its regions, as a share of GDP per unit share of the seats
   DEAL_REACH: -1,       // a party whose view of the budget is worse than this will not deal at any price
+  BASE_REACH: -4,       // a power-base group whose loyalty target the budget lowers by more than this will not deal
   AI_DEAL_MAX: 0.003,   // the most an AI government spends on deals for one budget, as a share of GDP
   AI_RETRY: 6,          // months an AI government waits after its budget was voted down
   AI_TRIM: 0.5,         // after a refusal, an AI government's next draft goes only this far from the budget in force
@@ -122,10 +123,11 @@ function budgetSupport(game, c, to, bought) {
   let yes = 0, tot = 0;
   for (const f in g.base) {
     const w = g.base[f], shift = (B[f] || 0) - (A[f] || 0);
-    const share = clamp(0.5 + shift / 8 + ((c.factions[f] == null ? 50 : c.factions[f]) - 50) / 200, 0, 1);
+    const dealt = !!bought[f], share = dealt ? 1 : clamp(0.5 + shift / 8 + ((c.factions[f] == null ? 50 : c.factions[f]) - 50) / 200, 0, 1);
     tot += w; yes += w * share;
-    voters.push({ name: FACTIONS[f].name, key: f, weight: w, yes: share >= 0.5, view: shift, share });
+    voters.push({ id: f, name: FACTIONS[f].name, key: f, weight: w, yes: share >= 0.5, view: shift, inclined: share, dealt });
   }
+  for (const v of voters) v.share = tot ? v.weight / tot : 0;
   return { support: tot ? yes / tot : 0.5, voters, free: false };
 }
 
@@ -308,16 +310,18 @@ function aiForceBudget(game, c) {
 
 // Deals (Political economy, step 5's deals, for the budget): a party voting against can be won over
 // with money for its regions, at a price by its share of the seats, unless the budget goes too far
-// against its views. Only in parliament; the power base is paid through its own price (winners.js).
+// against its views. Outside parliament, a power-base group inclined against the budget can be won over
+// the same way, with favors for its own (contracts, posts, privileges) priced by its weight, unless the
+// budget costs it too much (BASE_REACH).
 function budgetDealCost(c, v) { return BUDGET_BILL.DEAL * (v.share || 0) * (c.gdpNom || c.gdp); }
-function budgetDealable(v) { return !v.yes && !v.dealt && v.view > BUDGET_BILL.DEAL_REACH; }
+function budgetDealable(v) { return !v.yes && !v.dealt && v.view > (v.key ? BUDGET_BILL.BASE_REACH : BUDGET_BILL.DEAL_REACH); }
 
 function budgetDeal(game, c, partyId) {
   const B = c.budgetBill;
   if (!B) return { ok: false, msg: 'No budget bill is before the house.' };
   const S = budgetSupport(game, c, budgetDraftPolicy(c, B.to));
-  const v = S.free && S.voters.find(x => x.id === partyId);
-  if (!v) return { ok: false, msg: 'No such party in parliament.' };
+  const v = S.voters.find(x => x.id === partyId);
+  if (!v) return { ok: false, msg: S.free ? 'No such party in parliament.' : 'No such group in the power base.' };
   if (v.yes) return { ok: false, msg: `${v.name} already back the budget.` };
   if (!budgetDealable(v)) return { ok: false, msg: `${v.name} will not deal: the budget goes too far against their views.` };
   const cost = budgetDealCost(c, v);
@@ -325,8 +329,8 @@ function budgetDeal(game, c, partyId) {
   c.treasury -= cost;
   B.bought = Object.assign({}, B.bought, { [partyId]: true });
   if (game.stats) game.stats.budgetDeals = (game.stats.budgetDeals || 0) + 1;
-  if (isPlayer(game, c)) logNews(game, `${c.name}: the ${v.name} back the budget in return for money for their regions.`, 'gov', [c.id]);
-  return { ok: true, msg: `${v.name} will vote for the budget: ${fmtMoney(cost)} for their regions.` };
+  if (isPlayer(game, c)) logNews(game, `${c.name}: the ${v.name.toLowerCase()} back the budget in return for ${v.key ? 'favors for their own' : 'money for their regions'}.`, 'gov', [c.id]);
+  return { ok: true, msg: `${v.name} will back the budget: ${fmtMoney(cost)} ${v.key ? 'in favors for their own' : 'for their regions'}.` };
 }
 
 // An AI government short of a majority wins the nearest parties over, if the deals together cost no
@@ -335,11 +339,12 @@ function aiBudgetDeal(game, c) {
   const B = c.budgetBill;
   if (!B) return false;
   const S = budgetSupport(game, c, budgetDraftPolicy(c, B.to));
-  if (!S.free || S.support >= 0.5) return false;
+  if (S.support >= 0.5) return false;
   const cands = S.voters.filter(budgetDealable).sort((a, b) => b.view - a.view);
   let need = 0.5 - S.support, cost = 0;
   const pick = [];
-  for (const v of cands) { if (need <= 0) break; pick.push(v); need -= v.share; cost += budgetDealCost(c, v); }
+  // A party's seats all turn; a power-base group's weight turns from where it was inclined to wholly for.
+  for (const v of cands) { if (need <= 0) break; pick.push(v); need -= v.share * (v.key ? 1 - v.inclined : 1); cost += budgetDealCost(c, v); }
   const gdp = c.gdpNom || c.gdp;
   if (need > 0 || cost > BUDGET_BILL.AI_DEAL_MAX * gdp || c.treasury - cost < -gdp * 0.6) return false;
   for (const v of pick) budgetDeal(game, c, v.id);
