@@ -472,7 +472,7 @@ function refugeeGives(game, d) {
   return !(d.debt && d.debt.crisis > 0) && ((d.econ && d.econ.reserves) || 0) > 0;
 }
 // What a host asks for in a year, in billions.
-function refugeeAidNeed(c) { return (c.refHosted || 0) * ((c.econ && c.econ.cost && c.econ.cost.basic) || 0.12) * 12 * REFUGEE_AID.KEEP / 1e6; }
+function refugeeAidNeed(c) { return yearlyOf((c.refHosted || 0) * ((c.econ && c.econ.cost && c.econ.cost.basic) || 0.12)) * REFUGEE_AID.KEEP / 1e6; }
 // Share of the refugees' keep paid from abroad in the last year (0-1), which softens the resentment.
 function refugeeAidCover(c) { return c.refAidCover || 0; }
 function setRefugeeAid(game, c, key, v) {
@@ -513,7 +513,8 @@ function tickRefugeeAid(game) {
     let got = 0;
     const gave = [];
     for (const [d, w] of donors) {
-      const amt = Math.min(need * w / W, d.gdp * R.CAP);
+      // Never past its cap, nor past the foreign currency it holds (a gift abroad is paid in world money).
+      const amt = Math.min(need * w / W, (d.gdpNom || d.gdp) * R.CAP, Math.max(0, d.econ.reserves || 0));
       if (!(amt > 0)) continue;
       adjustTreasury(game, d, -amt);
       d.econ.reserves -= amt; h.econ.reserves += amt;

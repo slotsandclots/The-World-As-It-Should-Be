@@ -273,7 +273,10 @@ function aiBudgetLaw(game, c) { return isPlayer(game, c) ? null : noteBudgetLaw(
 // the draft is put to the vote unless a bill is already before the house, or the last one failed lately.
 // `urgent`: lenders will not fund the deficit, so the budget acts at once.
 function aiBudgetBill(game, c, law, urgent) {
-  if (!law || urgent) return;
+  if (!law) return;
+  // The bond market's emergency overrides the budget before the house: a bill drafted before lenders
+  // refused would otherwise pass later and undo the cuts and taxes that close the deficit.
+  if (urgent) { c.budgetBill = null; c.budgetDraft = null; return; }
   const draft = {};
   for (const k in POLICY_LIMITS) {
     if (!budgetNeedsVote(game, c, k)) continue;
@@ -326,7 +329,8 @@ function budgetDeal(game, c, partyId) {
   if (!budgetDealable(v)) return { ok: false, msg: `${v.name} will not deal: the budget goes too far against their views.` };
   const cost = budgetDealCost(c, v);
   if (c.treasury - cost < -(c.gdpNom || c.gdp)) return { ok: false, msg: 'The treasury cannot borrow any more.' };
-  c.treasury -= cost;
+  // Out of the budget, so the debt holders are squared at once (fiscal.js), as for other outlays between budgets.
+  if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -cost); else c.treasury -= cost;
   B.bought = Object.assign({}, B.bought, { [partyId]: true });
   if (game.stats) game.stats.budgetDeals = (game.stats.budgetDeals || 0) + 1;
   if (isPlayer(game, c)) logNews(game, `${c.name}: the ${v.name.toLowerCase()} back the budget in return for ${v.key ? 'favors for their own' : 'money for their regions'}.`, 'gov', [c.id]);
