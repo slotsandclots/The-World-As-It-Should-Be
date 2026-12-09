@@ -34,6 +34,9 @@ const BUDGET_BILL = {
   AI_TRIM: 0.5,         // after a refusal, an AI government's next draft goes only this far from the budget in force
   AI_TRIM_MONTHS: 24,   // ... for this long after the refusal
   AI_FORCE: 0.3,        // monthly chance an AI government weighs forcing a stalled budget
+  PROMISE_REACH: -0.5,  // a party whose view of the budget is worse than this will not take a promise for its votes
+  BASE_PROMISE_REACH: -2, // ... nor a power-base group whose loyalty target the budget lowers by more than this
+  PARTY_BROKEN: 3,      // legitimacy a free state's government loses when it breaks a promise made to a party
 };
 
 function budgetBand(k) { return k === 'tax' ? BUDGET_BILL.BAND.tax : k === 'tariff' ? BUDGET_BILL.BAND.tariff : BUDGET_BILL.BAND.spend; }
@@ -147,6 +150,7 @@ function proposeBudget(game, c) {
 function enactBudget(game, c) {
   const B = c.budgetBill;
   if (!B) return;
+  settleBudgetPromises(game, c, true);
   // The player's budget is pictured for "what actually happened" (sim.js); AI governments keep no pictures.
   const mine = isPlayer(game, c);
   if (mine && typeof notePolicyChoice === 'function') notePolicyChoice(game, c);
@@ -167,6 +171,7 @@ function budgetOnNotice(game, c) {
 
 function budgetFails(game, c, why, free) {
   const B = c.budgetBill;
+  settleBudgetPromises(game, c, false);
   c.budgetBill = null;
   // In parliament a budget is a matter of confidence: a second defeat within two years brings the government down.
   if (free) {
@@ -253,8 +258,10 @@ function budgetAction(game, action, partyId) {
   if (action === 'propose') return proposeBudget(game, c);
   if (action === 'force') return forceBudget(game, c);
   if (action === 'deal') return budgetDeal(game, c, partyId);
+  if (action === 'promise') return budgetPromise(game, c, partyId);
   if (action === 'withdraw') {
     if (!c.budgetBill) return { ok: false, msg: 'No budget bill is before the house.' };
+    settleBudgetPromises(game, c, false);
     c.budgetBill = null;
     return { ok: true, msg: 'The budget bill is withdrawn. The draft is kept.' };
   }
@@ -373,19 +380,109 @@ function favorsForGroup(game, c, key, amt) {
 }
 
 // An AI government short of a majority wins the nearest parties over, if the deals together cost no
-// more than AI_DEAL_MAX of GDP and the treasury can borrow it.
+// more than AI_DEAL_MAX of GDP and the treasury can borrow it. If money cannot do it, it tries promises:
+// the nearest parties or groups that would take one, if together they make the majority.
 function aiBudgetDeal(game, c) {
   const B = c.budgetBill;
   if (!B) return false;
   const S = budgetSupport(game, c, budgetDraftPolicy(c, B.to));
   if (S.support >= 0.5) return false;
+  // A party's seats all turn; a power-base group's weight turns from where it was inclined to wholly for.
+  const gain = v => v.share * (v.key ? 1 - v.inclined : 1);
   const cands = S.voters.filter(budgetDealable).sort((a, b) => b.view - a.view);
   let need = 0.5 - S.support, cost = 0;
   const pick = [];
-  // A party's seats all turn; a power-base group's weight turns from where it was inclined to wholly for.
-  for (const v of cands) { if (need <= 0) break; pick.push(v); need -= v.share * (v.key ? 1 - v.inclined : 1); cost += budgetDealCost(c, v); }
+  for (const v of cands) { if (need <= 0) break; pick.push(v); need -= gain(v); cost += budgetDealCost(c, v); }
   const gdp = c.gdpNom || c.gdp;
-  if (need > 0 || cost > BUDGET_BILL.AI_DEAL_MAX * gdp || c.treasury - cost < -gdp * 0.6) return false;
-  for (const v of pick) budgetDeal(game, c, v.id);
-  return true;
+  if (need <= 0 && cost <= BUDGET_BILL.AI_DEAL_MAX * gdp && c.treasury - cost >= -gdp * 0.6) {
+    for (const v of pick) budgetDeal(game, c, v.id);
+    return true;
+  }
+  const to = budgetDraftPolicy(c, B.to), pro = S.voters.filter(v => budgetPromisable(game, c, v)).sort((a, b) => b.view - a.view);
+  need = 0.5 - S.support;
+  const terms = [];
+  for (const v of pro) { if (need <= 0) break; const T = budgetPromiseTerm(game, c, v, to); if (!T) continue; terms.push(v); need -= gain(v); }
+  if (need > 0) return false;
+  for (const v of terms) budgetPromise(game, c, v.id);
+  return terms.length > 0;
+}
+
+// Promises for a budget (step 4, promises with terms, as for laws): a party or power-base group voting
+// against can be won over, instead of with money, with a promise on the line it cares about most: that
+// line will be held for two years at no worse than this budget sets it (welfare at least 4% of GDP,
+// tax at most 30%). The promise binds only once the budget passes; if the bill fails or is withdrawn
+// it lapses, no betrayal. Kept, the sliders are bound like any other promise (laws.js); broken, a group
+// loses loyalty and its leader remembers (breakPromise), a party will not take our word again for five
+// years and, in a free state, the broken pledge costs legitimacy. Those betrayed lately take no promises.
+// The step a line is weighed by: one point of tax or tariff against a point of GDP of spending.
+function budgetLineStep(k) { return k === 'tax' || k === 'tariff' ? 0.01 : 1; }
+function budgetPromiseTerm(game, c, v, to) {
+  let key = null, dir = 0;
+  if (v.key) {
+    const P = typeof interestPrices === 'function' ? interestPrices(game, c, v.key).find(x => x.kind === 'policy') : null;
+    if (P) { key = P.key; dir = P.to >= P.from ? 1 : -1; }
+  } else {
+    const party = (c.parties || []).find(p => p.id === v.id);
+    if (!party) return null;
+    let best = 0;
+    for (const k in POLICY_LIMITS) {
+      if (to[k] == null) continue;
+      const w = partyBudgetView(party, to, Object.assign({}, to, { [k]: to[k] + budgetLineStep(k) }));
+      if (Math.abs(w) > Math.abs(best)) { best = w; key = k; }
+    }
+    dir = best >= 0 ? 1 : -1;
+  }
+  if (!key || to[key] == null) return null;
+  return { key, dir, to: to[key], label: POLICY_LIMITS[key].label };
+}
+function partyDistrustOf(game, c, id) {
+  const m = c.partyDistrust && c.partyDistrust[id];
+  return m == null ? 0 : Math.max(0, 1 - (game.month - m) / PROMISE.DISTRUST_MONTHS);
+}
+function budgetPromisable(game, c, v) {
+  if (v.yes || v.dealt) return false;
+  if (v.view <= (v.key ? BUDGET_BILL.BASE_PROMISE_REACH : BUDGET_BILL.PROMISE_REACH)) return false;
+  return (v.key ? distrustOf(game, c, v.key) : partyDistrustOf(game, c, v.id)) <= 0;
+}
+// Why a voter will not take a promise, for the interface (null if it would).
+function budgetPromiseRefusal(game, c, v) {
+  if (v.yes || v.dealt) return null;
+  if ((v.key ? distrustOf(game, c, v.key) : partyDistrustOf(game, c, v.id)) > 0) return 'We broke a promise to them lately: they will not take our word.';
+  if (v.view <= (v.key ? BUDGET_BILL.BASE_PROMISE_REACH : BUDGET_BILL.PROMISE_REACH)) return 'The budget goes too far against them for a promise to win them over.';
+  return null;
+}
+function budgetPromise(game, c, id) {
+  const B = c.budgetBill;
+  if (!B) return { ok: false, msg: 'No budget bill is before the house.' };
+  const to = budgetDraftPolicy(c, B.to), S = budgetSupport(game, c, to);
+  const v = S.voters.find(x => x.id === id);
+  if (!v) return { ok: false, msg: S.free ? 'No such party in parliament.' : 'No such group in the power base.' };
+  if (v.yes) return { ok: false, msg: `${v.name} already back the budget.` };
+  const no = budgetPromiseRefusal(game, c, v);
+  if (no) return { ok: false, msg: `${v.name}: ${no}` };
+  const T = budgetPromiseTerm(game, c, v, to);
+  if (!T) return { ok: false, msg: `${v.name} ask nothing we can promise.` };
+  const ld = v.key && c.igLeaders && c.igLeaders[v.key];
+  c.promises = (c.promises || []).filter(x => !(x.kind === 'policy' && x.key === T.key && (v.key ? x.f === v.key : x.party === v.id)));
+  const pr = { kind: 'policy', key: T.key, to: T.to, dir: T.dir, month: game.month, until: null, pending: true, budget: B.month, leader: ld ? ld.id : null };
+  if (v.key) pr.f = v.key; else { pr.party = v.id; pr.who = v.name; }
+  c.promises.push(pr);
+  B.bought = Object.assign({}, B.bought, { [id]: true });
+  B.promised = Object.assign({}, B.promised, { [id]: true });
+  if (game.stats) game.stats.budgetPromises = (game.stats.budgetPromises || 0) + 1;
+  const what = `${T.label.toLowerCase()} ${T.dir > 0 ? 'at least' : 'at most'} ${policyLabel(T.key, T.to)} for two years`;
+  if (isPlayer(game, c)) logNews(game, `${c.name}: the ${v.name.toLowerCase()} back the budget on our promise: ${what}.`, 'gov', [c.id]);
+  return { ok: true, msg: `${v.name} will back the budget on our promise: ${what}, once it passes.` };
+}
+// When the bill passes, its promises start to bind; when it fails or is withdrawn, they lapse.
+function settleBudgetPromises(game, c, passed) {
+  if (!c.promises || !c.promises.length) return;
+  const B = c.budgetBill;
+  c.promises = c.promises.filter(pr => {
+    if (!pr.pending || !B || pr.budget !== B.month) return true;
+    if (!passed) return false;
+    delete pr.pending; delete pr.budget;
+    pr.until = game.month + PROMISE.MONTHS;
+    return true;
+  });
 }
