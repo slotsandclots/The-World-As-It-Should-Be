@@ -95,7 +95,10 @@ function lendingOffers(game, c) {
     if (rel < -20) continue;
     const pool = ownersAllowed(l) ? l.econ.investPool : l.econ.statePool;
     // Real value moves across the border: the lender's output units, in our currency.
-    const offer = Math.max(0, pool || 0) * smooth(FISCAL.FOREIGN_TAKE) * (T - 0.3) * clamp(0.6 + rel / 100, 0.2, 1.3) * ((c.econ && c.econ.pl) || 1) / 1e6;
+    // Lent in foreign currency: a lender can lend abroad only the reserves it has to spare (the owner's decision:
+    // no payment, and no lending, in currency that does not exist).
+    const spare = Math.max(0, l.econ.reserves || 0);
+    const offer = Math.min(Math.max(0, pool || 0) * smooth(FISCAL.FOREIGN_TAKE) * (T - 0.3) * clamp(0.6 + rel / 100, 0.2, 1.3) * ((c.econ && c.econ.pl) || 1) / 1e6, spare * ((c.econ && c.econ.pl) || 1));
     if (offer > 1e-7) foreign.push([l.id, offer]);
   }
   // War bonds: at war, the state appeals to every class to lend it their savings, and they answer
