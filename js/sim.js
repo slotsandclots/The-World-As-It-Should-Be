@@ -2264,7 +2264,7 @@ function serializeGame(game) {
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
-    kin: game.kin ? Object.assign({}, game.kin, { rs: game._kinRng ? game._kinRng.getState() : game.kin.rs }) : null,
+    kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
   }, saveReplacer);
 }
 
@@ -2350,7 +2350,7 @@ function deserializeGame(str) {
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
     chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
-    kin: d.kin || null,
+    kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
   };
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;

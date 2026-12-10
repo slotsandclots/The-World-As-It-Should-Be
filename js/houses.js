@@ -21,7 +21,7 @@ const HOUSE = {
   KIN_ID0: 1000000,        // kin ids start here, apart from the characters' ids
   ROYAL_CAP: 30,           // living people simulated per royal house; the farthest beyond it become distant
   POLITICAL_CAP: 8,        // ... per political family
-  DORMANT_YEARS: 10,       // a political family out of office this long stops being simulated
+  DORMANT_YEARS: 3,        // a political family out of office this long is forgotten
   LOG_KEEP: 400,
   CHILD_DEATH: 0.0008,     // monthly, under five: about one child in twenty (1950)
 };
@@ -55,7 +55,7 @@ function houseLog(game, h, text) {
 // portraitResolveSpec: head, skin tint, hair colour), so a character's children inherit what you see.
 function genesFromLook(look, id) {
   const r = makeRng((look || id || 1) ^ 0x5f3759df);
-  return { head: r(), skin: r(), hair: r() };
+  return { head: +r().toFixed(4), skin: +r().toFixed(4), hair: +r().toFixed(4) };
 }
 
 function makeArms(rng) {
@@ -72,8 +72,8 @@ function newPerson(game, o) {
     id: K.next++, first: o.first || makeFirstName(rng, female), last: o.last || makeSurname(rng), female,
     born: o.born, died: o.died != null ? o.died : null, cause: o.cause || null,
     house: o.house != null ? o.house : null, father: o.father != null ? o.father : null, mother: o.mother != null ? o.mother : null,
-    spouse: null, children: [], traits: o.traits || [], skills: o.skills || {}, health: o.health != null ? o.health : rng.range(70, 100),
-    look: o.look || rng.int(1, 2e9), genes: o.genes || null, fert: o.fert != null ? o.fert : (rng.chance(0.08) ? 0 : rng.range(0.5, 1.3)),
+    spouse: null, children: [], traits: o.traits || [], skills: o.skills || {}, health: o.health != null ? o.health : Math.round(rng.range(70, 100)),
+    look: o.look || rng.int(1, 2e9), genes: o.genes || null, fert: o.fert != null ? o.fert : (rng.chance(0.08) ? 0 : +rng.range(0.5, 1.3).toFixed(2)),
     charId: o.charId != null ? o.charId : null, distant: false, lastBirth: null,
   };
   if (!p.genes) p.genes = genesFromLook(p.look, p.id);
@@ -149,7 +149,7 @@ function birth(game, h, father, mother, born) {
   if (rng.chance(0.06)) { const t = rng.chance(0.5) ? 'sickly' : 'robust'; if (!traits.some(o => (TRAITS[o].conflicts || []).includes(t))) traits.push(t); }
   if (traits.length < 2 && rng.chance(0.5)) for (const t of pickTraits(rng, 1)) if (!traits.includes(t) && !traits.some(o => (TRAITS[o].conflicts || []).includes(t) || (TRAITS[t].conflicts || []).includes(o))) traits.push(t);
   const gene = k => {
-    if (rng.chance(0.1) || !parents.length) return rng();
+    if (rng.chance(0.1) || !parents.length) return +rng().toFixed(4);
     return rng.pick(parents).genes[k];
   };
   const genes = { head: gene('head'), skin: gene('skin'), hair: gene('hair') };
@@ -292,19 +292,49 @@ function houseCharDied(game, ch, cause) {
   if (!p || p.died != null) return;
   p.died = game.month; p.cause = cause || null;
   syncFromChar(p, ch);
+  delete game.kin.byChar[ch.id];
+  p.charId = null;
   const h = kinHouse(game, p.house);
   houseLog(game, h, `${p.first} ${p.last} has died at ${personAge(game, p)}.`);
   if (game.player != null && h && h.seat === game.player) toastPlayer(game, `${p.first} ${p.last} of the House of ${h.name} has died.`, 'bad');
 }
 
 function syncFromChar(p, ch) {
-  p.first = ch.first; p.traits = (ch.traits || []).slice(); p.skills = Object.assign({}, ch.skills); p.health = ch.health;
+  p.first = ch.first; p.traits = (ch.traits || []).slice(); p.skills = Object.assign({}, ch.skills); p.health = Math.round(ch.health);
 }
 
 function findChar(c, id) {
   if (id == null) return null;
   for (const ch of [c.leader, c.heir, c.monarch]) if (ch && ch.id === id) return ch;
   return null;
+}
+
+// Saves leave out the fields that are at their defaults (most of a family's records), and loading puts them back.
+const KIN_DEFAULTS = { died: null, cause: null, house: null, father: null, mother: null, spouse: null, charId: null, distant: false, lastBirth: null };
+function kinForSave(game) {
+  const K = game.kin;
+  if (!K) return null;
+  const people = {};
+  for (const id in K.people) {
+    const p = K.people[id], o = {};
+    for (const k in p) {
+      if (k in KIN_DEFAULTS && p[k] === KIN_DEFAULTS[k]) continue;
+      if ((k === 'children' || k === 'traits') && !p[k].length) continue;
+      o[k] = p[k];
+    }
+    people[id] = o;
+  }
+  return Object.assign({}, K, { people, rs: game._kinRng ? game._kinRng.getState() : K.rs });
+}
+function kinFromSave(kin) {
+  if (!kin) return null;
+  for (const id in kin.people) {
+    const p = kin.people[id];
+    for (const k in KIN_DEFAULTS) if (!(k in p)) p[k] = KIN_DEFAULTS[k];
+    if (!p.children) p.children = [];
+    if (!p.traits) p.traits = [];
+  }
+  return kin;
 }
 
 function ensureHouses(game) {
@@ -350,6 +380,8 @@ function syncNation(game, c) {
   }
 }
 
+function firstAliveId(game) { for (const c of game.countries) if (c.alive) return c.id; return -1; }
+
 function livingMembers(game, h) { return h.members.map(id => game.kin.people[id]).filter(p => p.died == null); }
 
 // ------------------------------------------------------------------ the monthly life of a family
@@ -369,13 +401,18 @@ function yearlyBirthChance(age) {
 
 function tickHouses(game, c) {
   const K = ensureHouses(game);
+  // Once a year, political families of nations that no longer exist are forgotten.
+  if (game.month % RHYTHM.YEAR === 0 && c.id === firstAliveId(game)) {
+    for (const sid in K.bySeat) if (!(game.countries[sid] || {}).alive) for (const hid of K.bySeat[sid].slice()) { const h = K.houses[hid]; if (h && h.kind === 'political') forgetHouse(game, h); }
+  }
   syncNation(game, c);
   const rng = kinRng(game), Y = YR(), yearly = game.month % RHYTHM.YEAR === 0;
   const isP = game.player === c.id;
-  for (const hid of K.bySeat[c.id] || []) {
+  for (const hid of (K.bySeat[c.id] || []).slice()) {
     const h = K.houses[hid];
-    if (h.status === 'extinct') continue;
-    if (h.kind === 'political' && h.status !== 'inOffice' && game.month - h.lastInOffice > HOUSE.DORMANT_YEARS * Y) continue;
+    if (!h) continue;
+    if (h.status === 'extinct') { if (h.kind === 'political') forgetHouse(game, h); continue; }
+    if (h.kind === 'political' && h.status !== 'inOffice' && game.month - h.lastInOffice > HOUSE.DORMANT_YEARS * Y) { forgetHouse(game, h); continue; }
     const living = livingMembers(game, h).filter(p => !p.distant);
     // Spouses from outside live with them: they age, die and bear children too.
     const people = living.slice();
@@ -383,7 +420,7 @@ function tickHouses(game, c) {
     for (const p of people) {
       if (p.charId != null) continue; // in office: characters.js decides their health and death
       const age = personAge(game, p);
-      if (yearly && age > 60) p.health = Math.max(0, p.health - rng.range(0, p.traits.includes('sickly') ? 5 : 3));
+      if (yearly && age > 60) p.health = Math.max(0, Math.round(p.health - rng.range(0, p.traits.includes('sickly') ? 5 : 3)));
       if (rng.chance(kinDeathChance(game, p))) {
         p.died = game.month; p.cause = age < 5 ? 'in childhood' : null;
         if (p.house === h.id && (age >= 5 || isP)) houseLog(game, h, age < 5 ? `${p.first}, a child of the House of ${h.name}, has died.` : `${p.first} ${p.last} has died at ${age}.`);
@@ -392,6 +429,9 @@ function tickHouses(game, c) {
     }
     for (const p of living) {
       if (p.died != null) continue;
+      // A political family is the office holder's household: only their own couple marries and has children
+      // here (political dynasties come with step 7).
+      if (h.kind === 'political' && p.charId == null && !(kinPerson(game, p.spouse) || {}).charId) continue;
       const age = personAge(game, p);
       // Marriage: most marry by thirty, to a spouse from the nation's upper classes.
       if (p.spouse == null || !personAlive(kinPerson(game, p.spouse))) {
@@ -419,6 +459,26 @@ function tickHouses(game, c) {
     }
     trimHouse(game, h, c);
   }
+}
+
+// A political family long out of office is forgotten: its records go, so saves stay small. Royal houses
+// are kept for good (their claims will matter, step 4).
+function forgetHouse(game, h) {
+  const K = game.kin;
+  for (const pid of h.members) {
+    const p = K.people[pid];
+    if (!p) continue;
+    if (p.charId != null) return; // someone still in office: keep it
+  }
+  for (const pid of h.members) {
+    const p = K.people[pid];
+    if (!p) continue;
+    const s = K.people[p.spouse];
+    if (s && s.house == null) delete K.people[s.id];
+    delete K.people[pid];
+  }
+  delete K.houses[h.id];
+  K.bySeat[h.seat] = (K.bySeat[h.seat] || []).filter(id => id !== h.id);
 }
 
 // Kinship distance from the house's ruler or office holder (parents, children and spouses are one step).
