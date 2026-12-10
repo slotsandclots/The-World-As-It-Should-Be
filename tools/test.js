@@ -640,9 +640,12 @@ test('4c: the jobless stay jobless, go back to the land slowly and only where th
 
 test('manpower from the pops: the army is the men who joined, recruited from the jobless and peasants, and from the workforce under mobilization', () => {
   const r = run(`(() => {
-    const mk = () => { const g = createGame('manpower1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; } return g; };
+    // People at month 18: a nation that lost land since lost the soldiers living there at once, and its army
+    // dwindles to the men left over a few months (sim.js), so it is left out of the check below.
+    const pop18 = {};
+    const mk = () => { const g = createGame('manpower1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; if (i === 17) for (const c of g.countries) pop18[c.id] = c.pop; } return g; };
     const a = mk(), b = mk();
-    const gaps = a.countries.filter(c => c.alive && c.army > 1000).map(c => (c.army - c.econ.N.soldiers) / c.army);
+    const gaps = a.countries.filter(c => c.alive && c.army > 1000 && c.pop > pop18[c.id] * 0.95).map(c => (c.army - c.econ.N.soldiers) / c.army);
     // A sudden build-up: the army grows only as the men come in.
     const ca = a.countries[0], cb = b.countries[0];
     // Both at war with the same neighbor (mobilization lasts only in war); only one mobilizes.
