@@ -67,5 +67,6 @@ Object.assign(UI, {
     this.pieSel = this.pieSel || {};
     this.pieSel[chart] = this.pieSel[chart] === key ? null : key;
     this.renderTab();
+    if (typeof Workspace !== 'undefined' && Workspace.renderWindows) Workspace.renderWindows();
   },
 });

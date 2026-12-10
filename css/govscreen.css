@@ -1,0 +1,55 @@
+/* The politics screen (js/ui-govscreen.js): a wide window, a column of the political state on the
+ * left and the ladders of every law on the right. Theme colours only, so it follows css/tabletop.css. */
+.gs { display: grid; grid-template-columns: minmax(260px, 320px) 1fr; gap: 10px; align-items: start; }
+.gs-left { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.gs-right { min-width: 0; }
+.gs-box { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel2); padding: 7px 8px; }
+.gs-head .gs-title { font-family: var(--display); font-size: 14px; margin-bottom: 3px; }
+.gs-stats { display: flex; justify-content: space-between; gap: 6px; margin-top: 4px; }
+.gs-sub { font-family: var(--display); font-size: 12px; letter-spacing: .03em; text-align: center; border-bottom: 1px solid var(--line-soft); margin-bottom: 4px; padding-bottom: 2px; }
+.gs-bill { margin-top: 4px; }
+.gs-party { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.gs-party .swatch { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
+.gs-stances { width: 100%; border-collapse: collapse; }
+.gs-stances td { padding: 1px 2px; border-bottom: 1px dotted var(--line-soft); vertical-align: top; }
+.gs-stances td:first-child { color: var(--muted); width: 45%; }
+.gs-pies { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.gs-pies .pie-body { flex-direction: column; gap: 4px; }
+.gs-pies .pie-svg { width: 96px; height: 96px; }
+.gs-pies .pie-legend { width: 100%; font-size: 11px; }
+.gs-pies .pie-row { grid-template-columns: 8px 1fr auto; gap: 4px; }
+.gs-pies .pie-pct { display: none; }
+.gs-box .pie-detail.muted { display: none; }
+.gs-issues { width: 100%; table-layout: fixed; }
+.gs-issues th:nth-child(2), .gs-issues th:nth-child(3) { width: 54px; }
+.gs-issues th:nth-child(4) { width: 52px; }
+.gs-issues td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-issues td, .gs-issues th { padding: 2px 3px; }
+.gs-issues tr.click { cursor: pointer; }
+.gs-issues tr.click:hover td { background: var(--panel3); }
+
+.gs-tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.gs-tabs button { flex: 1; padding: 5px 8px; font-family: var(--display); }
+.gs-tabs button.active { border-color: var(--gold); background: var(--panel3); color: var(--gold-hi); }
+
+.gs-group { margin-bottom: 10px; }
+.gs-group-title { font-family: var(--display); font-size: 12.5px; text-align: center; padding: 2px 0; margin-bottom: 5px; background: var(--panel3); border: 1px solid var(--line); border-radius: var(--radius); }
+.gs-ladders { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
+.gs-ladder { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel2); overflow: hidden; }
+.gs-ladder.on { border-color: var(--gold); }
+.gs-ladder-head { font-weight: 600; font-size: 12px; padding: 3px 7px; background: var(--panel3); border-bottom: 1px solid var(--line); cursor: pointer; }
+.gs-rung { display: flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 6px; border-bottom: 1px solid var(--line-soft); cursor: pointer; line-height: 1.3; }
+.gs-rung:last-child { border-bottom: 0; }
+.gs-rung:hover { background: var(--panel3); }
+.gs-rung.cur { font-weight: 600; }
+.gs-rung.sel { outline: 1px solid var(--gold); outline-offset: -1px; }
+.gs-rung.bill { background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(201, 164, 90, .14) 6px 12px); }
+.gs-tick { width: 12px; flex: none; color: var(--good); font-weight: 700; }
+.gs-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gs-sup { flex: none; font-variant-numeric: tabular-nums; font-size: 11px; }
+.gs-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+.gs-legend .gs-dot { vertical-align: middle; }
+.gs-drawer { border: 1px solid var(--gold); border-radius: var(--radius); background: var(--panel2); padding: 7px 9px; margin-bottom: 10px; }
+.gs-groups { width: 100%; }
+
+@media (max-width: 900px) { .gs { grid-template-columns: 1fr; } }
