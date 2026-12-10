@@ -138,9 +138,10 @@ function bondReserves(game, c, payerId, receiverId, amt) {
     if (pays - paid > 0) {
       // What the state cannot find in foreign currency, holders who still trust it lend it (it is added to what the
       // state owes them: a real credit, granted by them); only once trust is gone is it arrears, and a year of
-      // them a default.
+      // them a default. The treasury gets nothing: a coupon rolled over was charged in the budget like any other
+      // (the claim grows instead of being paid), and a repayment not paid simply did not happen.
       const D = ensureDebt(c), short = (pays - paid) * ((c.econ && c.econ.pl) || 1);
-      if (D.trust >= FX_ROLL_TRUST && D.foreign[O.id] != null) { D.foreign[O.id] += short; D.fxRolled = (D.fxRolled || 0) + short; c.treasury += short; }
+      if (D.trust >= FX_ROLL_TRUST && D.foreign[O.id] != null) { D.foreign[O.id] += short; D.fxRolled = (D.fxRolled || 0) + short; }
       else D.fxArrears = (D.fxArrears || 0) + short;
     }
     return paid / pays;
@@ -171,6 +172,8 @@ function tickFxArrears(game, c) {
   else if (D.fxArrearsSince == null) D.fxArrearsSince = game.month;
   // Paid off once the state can find foreign currency again (its own account, then what the treasury can buy).
   const E = c.econ, pl = (E && E.pl) || 1;
+  // Arrears owed to no living holder (all repaid or gone) are owed to no one: nothing is paid, nothing vanishes.
+  if (!foreignHoldersOf(game, c)) { D.fxArrears = 0; D.fxArrearsSince = null; return; }
   if (E) { const pay = statePaysFx(c, D.fxArrears / pl); D.fxArrears -= pay * pl; spreadToForeign(game, c, pay); }
   if (D.fxArrears <= 1e-6) { D.fxArrears = 0; D.fxArrearsSince = null; return; }
   // One default at a time: within five years of the last, lenders are already counting their losses.
@@ -185,11 +188,15 @@ function tickFxArrears(game, c) {
   }
 }
 // Arrears paid late go to the foreign holders in proportion to what they hold.
-function spreadToForeign(game, c, amt) {
+function foreignHoldersOf(game, c) {
   const D = c.debt; let tot = 0;
-  for (const id in D.foreign) tot += D.foreign[id];
+  for (const id in D.foreign) { const L = game.countries[id]; if (L && L.alive && L.econ) tot += D.foreign[id]; }
+  return tot;
+}
+function spreadToForeign(game, c, amt) {
+  const D = c.debt, tot = foreignHoldersOf(game, c);
   if (!(tot > 0)) return;
-  for (const id in D.foreign) { const L = game.countries[id]; if (L && L.econ) L.econ.reserves += amt * D.foreign[id] / tot; }
+  for (const id in D.foreign) { const L = game.countries[id]; if (L && L.alive && L.econ) L.econ.reserves += amt * D.foreign[id] / tot; }
 }
 
 // Move $B of claims; positive = new lending to the state, negative = repayment.
@@ -201,14 +208,14 @@ function borrowFrom(game, c, kind, amt, lenderId) {
   else if (kind === 'foreign') {
     const l = game.countries[lenderId];
     D.foreign[lenderId] = (D.foreign[lenderId] || 0) + amt;
-    if (D.foreign[lenderId] < 1e-9) delete D.foreign[lenderId];
     if (l && l.econ) {
-      const units = amt * 1e6 / ((c.econ && c.econ.pl) || 1);
-      // The lender pays in reserves when it lends; we pay back in reserves.
-      bondReserves(game, c, l.id, c.id, amt);
+      // The lender pays in reserves when it lends; we pay back in reserves. A repayment the state cannot find the
+      // foreign currency for is rolled over or left in arrears: the lender's savings get back only what was paid.
+      const units = amt * 1e6 / ((c.econ && c.econ.pl) || 1) * bondReserves(game, c, l.id, c.id, amt);
       if (ownersAllowed(l)) l.econ.investPool = Math.max(0, (l.econ.investPool || 0) - units);
       else l.econ.statePool = Math.max(0, (l.econ.statePool || 0) - units);
     }
+    if (D.foreign[lenderId] < 1e-9) delete D.foreign[lenderId];
   } else if (kind === 'arrears') D.arrears += amt;
 }
 

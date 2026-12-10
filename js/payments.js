@@ -277,7 +277,7 @@ function tickPayments(game) {
     // back first. What it wants beyond that is simply not bought: rationing, not unpaid bills.
     const exportsM = Math.max(0, (E.tradeBalance || 0) + bill[c.id]);
     const serviceM = monthlyOf(extDebtOf(c) * (E.rateAbroad || 0)) + extDebtOf(c) * PAY.REPAY;
-    // (Export earnings are counted at 90%, as they may fall short this week; the state's own arrears are its own.)
+    // (Export earnings are counted in full; the state's own arrears are its own.)
     // Reserves are drawn down over about RESERVE_DRAW months, not spent in a week, so a buffer is left for debts.
     const availStep = (E.reserves > 0 ? E.reserves * Math.min(1, TIME.STEP_MONTHS / PAY.RESERVE_DRAW) : E.reserves) + perStep(exportsM) - perStep(serviceM);
     const wantStep = perStep(E.importWant || 0);
