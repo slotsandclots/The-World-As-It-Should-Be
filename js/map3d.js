@@ -81,7 +81,11 @@ class Map3D {
     const glCtx = R.getContext(), dbg = glCtx && glCtx.getExtension('WEBGL_debug_renderer_info');
     const renStr = dbg ? String(glCtx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '') : '';
     this.softwareGL = /SwiftShader|llvmpipe|Software|Basic Render/i.test(renStr);
-    R.setPixelRatio(this.softwareGL ? 0.5 : Math.min(2, window.devicePixelRatio || 1));
+    this.gpuName = renStr;
+    // Full resolution when the map is still; while it moves, adaptResolution() may draw it at fewer pixels.
+    this.fullPR = this.softwareGL ? 0.5 : Math.min(2, window.devicePixelRatio || 1);
+    this.movePR = this.fullPR;
+    R.setPixelRatio(this.fullPR);
 
     this.scene = new THREE.Scene();
     this.bgColor = new THREE.Color(0x1a0f08);
@@ -1389,7 +1393,7 @@ class Map3D {
   }
 
   resize() {
-    const r = this.wrap.getBoundingClientRect();
+    const r = this.measureWrap();
     if (!r.width || !r.height) return;
     this.gl.setSize(r.width, r.height, false);
     this.canvas.style.width = r.width + 'px';
@@ -1533,6 +1537,8 @@ class Map3D {
       else c[key] = g[key];
     }
 
+    if (!this.softwareGL) this.adaptResolution(moving, dt, t);
+
     const paper = this.paperBlend();
     const flowAnim = typeof UI !== 'undefined' && (UI.mapMode === 'trade' || UI.mapMode === 'capital');
     const pulseAnim = typeof UI !== 'undefined' && UI.labels && UI.labels.hasActivePulses && UI.labels.hasActivePulses();
@@ -1591,6 +1597,32 @@ class Map3D {
     }
   }
 
+  // Adaptive resolution. The terrain's shader is heavy for every pixel it fills, and on a high-density screen
+  // that is four pixels for each one of the page. While the camera glides, if frames come slower than about
+  // 38 a second, the map is drawn at fewer pixels (a quarter step at a time, never under 0.75 or half the
+  // screen's density); it steps back up when frames are quick again, and the still map is always drawn at
+  // full resolution.
+  adaptResolution(moving, dt, t) {
+    const full = this.fullPR;
+    if (moving) {
+      const ms = dt * 1000;
+      this._moveMs = this._moveMs == null ? ms : this._moveMs * 0.8 + ms * 0.2;
+      const lo = Math.min(full, Math.max(0.75, full * 0.5));
+      if (this._moveMs > 26 && this.movePR > lo && t - (this._prAt || 0) > 250) { this.movePR = Math.max(lo, this.movePR - 0.25); this._prAt = t; }
+      else if (this._moveMs < 17.5 && this.movePR < full && t - (this._prAt || 0) > 1200) { this.movePR = Math.min(full, this.movePR + 0.25); this._prAt = t; }
+      this.setPixelRatio(this.movePR);
+    } else {
+      this._moveMs = null;
+      this.setPixelRatio(full);
+    }
+  }
+
+  setPixelRatio(pr) {
+    if (this.gl.getPixelRatio() === pr) return;
+    this.gl.setPixelRatio(pr);
+    this.dirty = true;
+  }
+
   // ------------------------------------------------------------------ picking and projection
   ndc(clientX, clientY) {
     const r = this.canvas.getBoundingClientRect();
@@ -1619,12 +1651,20 @@ class Map3D {
   }
 
   // Project tile coordinates cleanly onto gently damped terrain height (zero label bounce!).
+  // The label layer projects hundreds of points a frame: one reused vector, and the map's size as last measured
+  // (resize() keeps it current) instead of a layout read for every point.
   project(x, y, flat) {
     const elev = flat ? 0 : Math.min(1.4, Math.max(0, this.elevation(x, y) * 0.55));
-    const v = new THREE.Vector3(x, elev, y).project(this.camera);
+    const v = (this._projV || (this._projV = new THREE.Vector3())).set(x, elev, y).project(this.camera);
     if (v.z > 1 || v.z < -1) return null;
-    const r = this.wrap.getBoundingClientRect();
+    const r = this._wrapSize || this.measureWrap();
     return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height];
+  }
+
+  measureWrap() {
+    const r = this.wrap.getBoundingClientRect();
+    this._wrapSize = { width: r.width, height: r.height };
+    return this._wrapSize;
   }
 
   scaleAt(x, y) {

@@ -255,24 +255,24 @@ function createWorldModelBuilder(batched) {
   const pos = [], norm = [], col = [], mat = [], anchor = [];
   let curAnchor = [0, 0, 0], curRot = 0, curScale = 1, curOff = [0, 0, 0];
 
-  const xform = v => {
-    const c = Math.cos(curRot), s = Math.sin(curRot);
-    const x = v[0] * curScale, y = v[1] * curScale, z = v[2] * curScale;
-    return [curOff[0] + x * c - z * s, curOff[1] + y, curOff[2] + x * s + z * c];
-  };
-  const rNorm = n => {
-    const c = Math.cos(curRot), s = Math.sin(curRot);
+  // The hot path of every city rebuild: each corner turned by curRot, scaled and moved by curOff, and the normal
+  // turned, written straight into the arrays (no temporary arrays or spreads).
+  const pushTri = (a, b, c, n, rgb, m, aoA, aoB, aoC) => {
+    const cr = Math.cos(curRot), sr = Math.sin(curRot), sc = curScale, o0 = curOff[0], o1 = curOff[1], o2 = curOff[2];
+    let x = a[0] * sc, z = a[2] * sc;
+    pos.push(o0 + x * cr - z * sr, o1 + a[1] * sc, o2 + x * sr + z * cr);
+    x = b[0] * sc; z = b[2] * sc;
+    pos.push(o0 + x * cr - z * sr, o1 + b[1] * sc, o2 + x * sr + z * cr);
+    x = c[0] * sc; z = c[2] * sc;
+    pos.push(o0 + x * cr - z * sr, o1 + c[1] * sc, o2 + x * sr + z * cr);
     const nl = Math.hypot(n[0], n[1], n[2]) || 1;
     const nx = n[0] / nl, ny = n[1] / nl, nz = n[2] / nl;
-    return [nx * c - nz * s, ny, nx * s + nz * c];
-  };
-  const pushTri = (a, b, c, n, rgb, m, aoA, aoB, aoC) => {
-    const pa = xform(a), pb = xform(b), pc = xform(c), rn = rNorm(n);
-    pos.push(...pa, ...pb, ...pc);
-    norm.push(...rn, ...rn, ...rn);
-    col.push(...rgb, ...rgb, ...rgb);
+    const rx = nx * cr - nz * sr, rz = nx * sr + nz * cr;
+    norm.push(rx, ny, rz, rx, ny, rz, rx, ny, rz);
+    const r0 = rgb[0], r1 = rgb[1], r2 = rgb[2];
+    col.push(r0, r1, r2, r0, r1, r2, r0, r1, r2);
     mat.push(m[0], m[1], aoA, m[0], m[1], aoB, m[0], m[1], aoC);
-    if (batched) anchor.push(...curAnchor, ...curAnchor, ...curAnchor);
+    if (batched) { const q0 = curAnchor[0], q1 = curAnchor[1], q2 = curAnchor[2]; anchor.push(q0, q1, q2, q0, q1, q2, q0, q1, q2); }
   };
   const quad = (a, b, c, d, n, rgb, m, ao0, ao1, ao2, ao3) => {
     pushTri(a, b, c, n, rgb, m, ao0, ao1, ao2);
