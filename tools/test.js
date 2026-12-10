@@ -1549,7 +1549,7 @@ test('closed loop, phase 2, layer 2: a gold parity holds, is attacked when reser
     const goldOut = c.econ.goldFlow < 0;
     // Reserves nearly gone and most imports unpaid for: speculators attack, capital flees to a haven with what
     // foreign currency is left, and nothing is created or lost.
-    c.econ.reserves = c.gdp * 0.005; c.econ.importSqueeze = 0.7; c.econ.investPool = Math.max(c.econ.investPool, 1e9);
+    c.econ.reserves = c.gdp * 0.005; c.econ.importSqueeze = 0.7; c.econ.sqAvg = 0.7; c.econ.investPool = Math.max(c.econ.investPool, 1e9);
     const before = alive.reduce((s, o) => s + o.econ.reserves, 0), poolBefore = alive.reduce((s, o) => s + o.econ.investPool, 0);
     c.econ.res0 = c.econ.reserves;
     tickCurrency(g, c, -0.12, 1);

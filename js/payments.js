@@ -53,7 +53,7 @@ const PAY = {
   BANK_LEND: 0.05,      // share of their surplus reserves banks offer abroad each month
   REPAY: 1 / 120,       // foreign loans are paid down over about ten years
   RATE_CUT: 8,          // borrowing falls by this much per point of rate above the base plus 2%
-  SHORT_FX: 0.6,        // how far a floating currency falls when none of the imports wanted can be paid for
+  SHORT_FX: 0.3,        // how far a floating currency falls when none of the imports wanted can be paid for
   WORLD_MONEY: 0.05,    // share of the gap to its old ratio to world output that new world money closes each month
   DEBT_EXPORTS: 1.5,    // lenders lend a nation at most this many years of its export earnings (what repays them)
   RESERVE_DRAW: 6,      // months over which a nation's reserves may be drawn down to pay for imports
@@ -100,7 +100,7 @@ function extRateParts(game, c) {
 // is. Reserves no longer go below zero (imports are capped by what can be paid), so the pressure on the
 // currency, the lenders' premium and the speculators read the unpaid demand instead.
 // The state's own foreign currency counts too: the currency is defended with all of it.
-function reservePosition(c) { const E = c.econ; return nationFx(c) - yearlyOf(E.fxShort || 0); }
+function reservePosition(c) { const E = c.econ; return nationFx(c) - yearlyOf((E.importWant || 0) * (E.sqAvg || 0)); }
 function nationFx(c) { const E = c.econ; return (E.reserves || 0) + (E.stateFx || 0); }
 
 // The state's own foreign-currency account (step 2 of the arrears trap; the owner's decision: every import and
@@ -284,11 +284,16 @@ function tickPayments(game) {
     const sq = wantStep > 1e-9 ? 1 - clamp(availStep / wantStep, 0, 1) : 0;
     E.importSqueeze = sq < 0.005 ? 0 : sq;
     E.fxShort = (E.importWant || 0) * E.importSqueeze;
+    // The squeeze as it is felt over months (a week's export earnings come and go): what the currency, the
+    // speculators and the news read, so a bad week is not a crisis.
+    E.sqAvg = (E.sqAvg || 0) + (E.importSqueeze - (E.sqAvg || 0)) * smooth(0.3);
     // Reserves are judged against the size of the economy: trade is small, but reparations and debts are not.
     const r = (reservePosition(c) - target) / Math.max(0.01, c.gdp);
     tickCurrency(game, c, r, wpl);
-    if (sq > 0.2 && !E.payCrisis) { E.payCrisis = game.month; logNews(game, `${c.name} runs out of foreign currency and must cut its imports.`, 'econ', [c.id]); if (isPlayer(game, c) && !game.pending.some(p => p.type === 'payCrisis')) game.pending.push({ type: 'payCrisis' }); }
-    if (sq === 0 && E.payCrisis && E.reserves > target) E.payCrisis = null;
+    // A new crisis is news only if the last one ended more than five years ago; before that it is the same one.
+    if (E.sqAvg > 0.4 && !E.payCrisis && E.payCrisisEnd != null && game.month - E.payCrisisEnd < 60) E.payCrisis = E.payCrisisEnd;
+    if (E.sqAvg > 0.4 && !E.payCrisis) { E.payCrisis = game.month; logNews(game, `${c.name} runs out of foreign currency and must cut its imports.`, 'econ', [c.id]); if (isPlayer(game, c) && !game.pending.some(p => p.type === 'payCrisis')) game.pending.push({ type: 'payCrisis' }); }
+    if (E.sqAvg < 0.02 && E.payCrisis && E.reserves > target) { E.payCrisis = null; E.payCrisisEnd = game.month; }
   }
   // Gold leaves with the deficit (and with fleeing capital) and comes in with the surplus (and with capital
   // fleeing to it); the money supply follows it (money.js). Measured once every nation has paid and fled.
@@ -342,7 +347,7 @@ function tickCurrency(game, c, r, wpl) {
     // After a parity has been defended, speculators wait two years, unless the reserves fall to a new low.
     const rested = !(E.defended && game.month - E.defended.month < 24 && E.reserves > E.defended.low);
     // Speculators attack when reserves run low, or when the nation cannot pay for half the imports it wants.
-    if (!E.attack && (res < PAY.ATTACK_AT || (E.importSqueeze || 0) > 0.5) && rested) {
+    if (!E.attack && (res < PAY.ATTACK_AT || (E.sqAvg || 0) > 0.5) && rested) {
       E.attack = { since: game.month, flight: 0, low: E.reserves };
       logNews(game, `Speculators attack the ${c.name} gold parity; capital flees the country.`, 'econ', [c.id]);
       // The player chooses (dilemmas.js): defend the parity or leave gold.
@@ -353,7 +358,7 @@ function tickCurrency(game, c, r, wpl) {
       // Speculators give up once the drain is clearly reversing, or the reserves are rebuilt.
       E.attack.rising = nationFx(c) > (E.res0 || 0) ? (E.attack.rising || 0) + TIME.STEP_MONTHS : 0;
       E.attack.low = Math.min(E.attack.low, E.reserves);
-      if ((res > PAY.ATTACK_OVER && (E.importSqueeze || 0) < 0.2) || E.attack.rising >= 4) {
+      if ((res > PAY.ATTACK_OVER && (E.sqAvg || 0) < 0.2) || E.attack.rising >= 4) {
         logNews(game, `${c.name} defends its gold parity; the speculators retreat.`, 'econ', [c.id]);
         E.defended = { month: game.month, low: E.attack.low };
         E.attack = null;
@@ -365,7 +370,7 @@ function tickCurrency(game, c, r, wpl) {
     // Just after leaving gold it falls fast: the devaluation.
     // Imports wanted but not paid for push it down too (the share of them that cannot be bought): it falls until
     // imports are dear enough that the nation wants only what it can pay for.
-    const fxT = clamp((1 + r * 4) * (1 - PAY.SHORT_FX * (E.importSqueeze || 0)), PAY.FX_MIN, PAY.FX_MAX);
+    const fxT = clamp((1 + r * 4) * (1 - PAY.SHORT_FX * (E.sqAvg || 0)), PAY.FX_MIN, PAY.FX_MAX);
     const speed = smooth(E.leftGold != null && game.month - E.leftGold < 6 ? 0.25 : 0.04);
     E.fx = (E.fx || 1) + (fxT - (E.fx || 1)) * speed;
     // In currency, a floating rate also falls with inflation at home beyond inflation abroad.
