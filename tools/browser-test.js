@@ -91,6 +91,8 @@ const { chromium } = require('playwright');
   // The economy screen: a tile for every kind of building, every good on the Goods tab, and the classes.
   await openTab('economy');
   await page.click('#tab-body [data-act="econscreen"]'); await drain();
+  if ((await page.$$('.ws-win .es-chart svg.chart')).length < 4) errors.push('The economy screen should open on its overview of charts');
+  await page.click('.ws-win [data-act="estab"][data-k="industry"]'); await drain();
   const esTiles = await page.$$eval('.ws-win .es-tile', els => els.length), nB = await page.evaluate(() => BUILDING_KEYS.length);
   if (esTiles !== nB) errors.push(`The economy screen should show a tile for each of the ${nB} kinds of building: ` + esTiles);
   await page.click('.ws-win [data-act="estab"][data-k="goods"]'); await drain();
