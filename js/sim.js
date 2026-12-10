@@ -878,6 +878,7 @@ function eliminateCountry(game, id, by) {
     if (sw) { reuniteSecession(game, sw); return; }
   }
   c.alive = false;
+  for (const p of game.world.provinces) if (p.occ === id) p.occ = undefined; // its armies are gone
   if (typeof absorbTradeAccounts === 'function') absorbTradeAccounts(by != null ? game.countries[by] : null, c);
   c.overlord = null; c.subjectType = null; c.integration = null;
   for (const s of game.countries) if (s.overlord === id) { s.overlord = null; s.subjectType = null; s.integration = null; }

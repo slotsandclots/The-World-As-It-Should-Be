@@ -853,7 +853,7 @@ Object.assign(UI, {
         <td class="trade-act"><button class="micro ${buying ? 'active' : ''}" data-act="stockbuy" data-g="${gk}" title="Buy from the state investment fund up to 6 months of demand">${buying ? 'Buying ✓' : 'Stockpile'}</button>
         <button class="micro" data-act="stockrel" data-g="${gk}" ${held < 0.5 ? 'disabled' : ''} title="Release half of the reserve directly into domestic supply next month">Release</button></td></tr>`;
     }
-    return `<div class="card"><h3>${icon('market', 16)} Strategic stockpiles</h3>
+    return `<div class="card" data-card="stockpiles" data-card-title="Strategic stockpiles"><h3>${icon('market', 16)} Strategic stockpiles</h3>
       <p class="small muted" style="margin-top:0">Accumulate strategic reserves from the state fund when goods are plentiful, and release them onto the home market during wars, blockades or bad harvests.</p>
       <table class="list small stock-tbl"><tr><th>Good</th><th class="num">Reserve</th><th class="num">Met</th><th class="trade-act"></th></tr>${rows}</table></div>`;
   },
