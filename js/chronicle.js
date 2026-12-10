@@ -48,11 +48,21 @@ const RECORD_MEMORY = {
   // A world war and its peace name both sides at once, so they are neither (readers split them by `d`).
   alliance: 1, blocJoin: 0.5, refugees: 0.3, blocLeave: -0.5, borderClosed: -0.6, treatyBroken: -0.8,
 };
+// The nation a group record is about: the one who joined or left a bloc, or tore up a treaty (null: all alike).
+function recordPrincipal(r) {
+  if (r.t === 'blocJoin') return r.d && r.d.joined != null ? r.d.joined : null;
+  if (r.t === 'blocLeave') return r.d && r.d.left != null ? r.d.left : null;
+  if (r.t === 'treatyBroken') return r.a[0];
+  return null;
+}
 function memoryBetween(game, a, b) {
   const recs = chronicleOf(game, { between: [a, b] });
   let w = 0, hostile = 0, friendly = 0;
   for (const r of recs) {
-    const v = r.x * Math.pow(0.5, (game.month - r.m) / CHRONICLE.HALF_LIFE), k = RECORD_MEMORY[r.t] || 0;
+    const v = r.x * Math.pow(0.5, (game.month - r.m) / CHRONICLE.HALF_LIFE), who = recordPrincipal(r);
+    // A record naming a group (a bloc, the setters of a treaty) is a grievance or goodwill only between the one
+    // who acted and the others, not among the others themselves (two members a third left stay as they were).
+    const k = who == null || who === a || who === b ? RECORD_MEMORY[r.t] || 0 : 0;
     w += v;
     if (k < 0) hostile -= k * v; else if (k > 0) friendly += k * v;
   }
