@@ -284,10 +284,12 @@ const { chromium } = require('playwright');
   for (const t of ['leader', 'politics', 'military', 'world', 'research']) { await openTab(t); await drain(); }
   // The record of a war: the player at war shows its dead, the casualty chart and the latest battles.
   await page.evaluate(() => {
-    const g = App.game, c = g.countries[g.player], n = getNeighbors(g, c.id).find(id => !atWarWith(g, c.id, id));
+    // The strongest neighbour at peace with us, so the war cannot end in a capitulation within the four test battles.
+    const g = App.game, c = g.countries[g.player];
+    const n = getNeighbors(g, c.id).filter(id => !atWarWith(g, c.id, id) && g.countries[id].alive).sort((a, b) => g.countries[b].army - g.countries[a].army)[0];
     if (n == null) return;
     g.truces = {}; const w = declareWar(g, c.id, n);
-    for (let i = 0; i < 4; i++) fightFronts(g, w), warToll(g, w), g.month++;
+    for (let i = 0; i < 4 && g.wars.includes(w); i++) fightFronts(g, w), warToll(g, w), g.month++;
     g.month -= 4;
   });
   await openTab('military'); await drain();
