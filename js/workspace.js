@@ -25,12 +25,15 @@ const TAB_VIEW_METHODS = {
   world: 'viewWorld',
   ledger: 'viewLedger',
   news: 'viewNews',
+  govscreen: 'viewGovScreen',
 };
+// Windows that are not a page of the side panel: they open only as windows (no "open in side panel").
+const WS_WINDOW_ONLY = { govscreen: 'Politics screen' };
 
 // The map follows the open window (Windows instead of tabs, step 1b, "the map comes first"): opening or
 // focusing a window switches the map to the mode that tells the same story. The player's own choice of
 // map mode wins until they open another window. Pages without a story on the map leave it alone.
-const WS_TAB_MAP = { politics: 'ideology', legislature: 'elections', economy: 'industry', market: 'industry', trade: 'trade', pops: 'sol', military: 'wars', diplomacy: 'relations', blocs: 'blocs' };
+const WS_TAB_MAP = { politics: 'ideology', govscreen: 'ideology', legislature: 'elections', economy: 'industry', market: 'industry', trade: 'trade', pops: 'sol', military: 'wars', diplomacy: 'relations', blocs: 'blocs' };
 function wsMapModeFor(cfg) {
   if (!cfg) return null;
   const m = cfg.mapMode || WS_TAB_MAP[cfg.tab];
@@ -248,6 +251,7 @@ const Workspace = {
   focusedId: null,
 
   tabLabel(tabId) {
+    if (WS_WINDOW_ONLY[tabId]) return WS_WINDOW_ONLY[tabId];
     if (typeof TABS !== 'undefined') {
       const hit = TABS.find(entry => entry[0] === tabId);
       if (hit) return hit[1];
@@ -969,7 +973,7 @@ const Workspace = {
       `<span class="ws-hbtns">` +
       `<button class="ws-next" data-ws-win-next="${esc(cfg.id)}" title="Next window">⇆</button>` +
       `<button data-ws-win-pin="${esc(cfg.id)}" class="ws-pin-btn ${cfg.pinned ? 'active' : ''}" title="${this.pinTitle(cfg)}">📌</button>` +
-      `<button data-ws-win-dock="${esc(cfg.id)}" title="Open in side panel">⇥</button>` +
+      (WS_WINDOW_ONLY[cfg.tab] ? '' : `<button data-ws-win-dock="${esc(cfg.id)}" title="Open in side panel">⇥</button>`) +
       `<button data-ws-win-close="${esc(cfg.id)}" title="Close window">✕</button>` +
       `</span></div>` +
       `<div class="ws-body"></div>` +

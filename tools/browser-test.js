@@ -67,6 +67,14 @@ const { chromium } = require('playwright');
   await openTab('politics');
   const constCells = await page.$$eval('#tab-body .const-grid .const-cell', els => els.length);
   if (constCells < 9) errors.push('Politics tab should render the 9-cell constitution visual matrix: ' + constCells);
+  // The politics screen: a window with every law as a ladder, one option ticked in each, and a law to weigh on a click.
+  await page.click('#tab-body [data-act="govscreen"]'); await drain();
+  const gsLadders = await page.$$eval('.ws-win .gs-ladder', els => els.map(e => e.querySelectorAll('.gs-rung.cur').length));
+  if (gsLadders.length !== await page.evaluate(() => LAW_KEYS.length) || gsLadders.some(n => n !== 1)) errors.push('The politics screen should show every law with exactly one option in force: ' + gsLadders.join(','));
+  await page.click('.ws-win .gs-rung:not(.cur) >> nth=0'); await drain();
+  if (!(await page.$('.ws-win .gs-drawer [data-act="propose"]'))) errors.push('Clicking an option on the politics screen should open it with a Propose button');
+  for (const k of ['movements', 'groups', 'laws']) { await page.click(`.ws-win [data-act="gstab"][data-k="${k}"]`); await drain(); }
+  await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'govscreen'); if (w) Workspace.closeWindow(w.id); });
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
   if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');
