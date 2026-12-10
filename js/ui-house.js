@@ -11,9 +11,30 @@ function personFace(game, c, p) {
   if (p.charId != null) {
     for (const ch of [c.leader, c.heir, c.monarch]) if (ch && ch.id === p.charId) return ch;
   }
+  const h = kinHouse(game, p.house) || kinHouse(game, (kinPerson(game, p.spouse) || {}).house);
+  const seat = h ? game.countries[h.seat] : c;
   return { id: p.id, first: p.first, last: p.last, name: `${p.first} ${p.last}`, female: p.female, age: personAge(game, p),
-    traits: p.traits, look: p.look, genes: p.genes, role: 'kin', loyalty: 60 };
+    traits: p.traits, look: p.look, genes: p.genes, role: 'kin', loyalty: 60,
+    culture: seat ? game.seed + '|' + (seat.culture != null ? seat.culture : seat.id) : null };
 }
+
+// Portraits by people (portrait.js, cultureLooks): every character of a nation is drawn with the looks of
+// the nation's people. Rebuilt once a month from the characters each nation holds.
+const _portraitPeople = { game: null, month: -1, map: new Map() };
+portraitCultureOf = function (ch) {
+  const g = typeof App !== 'undefined' ? App.game : null;
+  if (!g || !ch) return null;
+  const P = _portraitPeople;
+  if (P.game !== g || P.month !== g.month) {
+    P.game = g; P.month = g.month; P.map = new Map();
+    for (const c of g.countries) {
+      if (!c.leader) continue;
+      const key = g.seed + '|' + (c.culture != null ? c.culture : c.id); // a nation's own people (peoples.js) shares its id
+      for (const x of allCharacters(c)) if (x && !P.map.has(x.id)) P.map.set(x.id, key);
+    }
+  }
+  return P.map.get(ch.id) || null;
+};
 
 function armsSVG(arms, size) {
   if (!arms) return '';

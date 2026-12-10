@@ -37,6 +37,8 @@ Open questions about where the game should go, in plain language, each with the 
 - **Should a free game end?** *Default:* each start offers an end date about a century on, when the history book opens as the final chapter with its verdict, and you may keep playing; "no end" is a choice at the start (see "An end and a reckoning"). The alternative is to keep today's endless game, with the verdict only when you open the history book.
 - **Should the verdict judge you by the aim you chose?** *Default:* yes: at the start you name the world as it should be (a free democracy, a workers' state, a faith state, an empire, a prosperous neutral, or none), and the verdict measures how far you got and what it cost. The alternative is one verdict for everyone, as today.
 
+- **Where should new portrait art come from?** The code-side variety is done (see "More portrait variety" in the visuals track); the next step is new painted layers: more heads, hair, beards, children and 1836 outfits. *Default:* nothing is added until the owner chooses. The options are images generated and cut into layers with the repository's extraction tool, commissioned art, or a ready-made pack with a licence that allows it.
+
 **Decided:**
 - **The game starts in 1836** (December 2026). 1836 becomes the default start, built as an era; 1950 stays as a second start (with its campaign) and stays the default until 1836's balance holds (step 5 of "The 1836 start, pulled forward").
 - **Dynasty defaults** (December 2026; the owner agreed to the three defaults). Following a fallen house is offered only when the player's house loses a throne (a monarchy deposed, a dynastic dictatorship overthrown), not when a political family loses an election. Succession law defaults to male-preference for absolute monarchies and primogeniture for constitutional ones, every law available to change, with era defaults once there are eras. No extra monarchies are added to the 1950 world.
@@ -1567,6 +1569,13 @@ Spy networks, stealing technology through research, sabotage of real buildings a
 Visuals serve philosophy rule 7: the best graphics are the ones that show *why* something is happening. Two timing rules:
 - **Do now:** the shared look (theme, map, top bar, tooltips).
 - **Do after:** redesign a screen only once the systems behind it have settled. The Politics, Pops and Military tabs will change again in Foundations, Milestone 3 and Milestone 5.
+
+**More portrait variety (the owner's decision, December 2026; with "Ruling houses and dynasties")**
+
+Families inherit faces, so the portraits need more range or unrelated families look alike. Today every portrait is built from 3 painted heads per sex (each with 3 light skin tints), 3–4 hair styles, 2 beards and 8 outfits (`PORTRAIT_PACKS`, portrait.js).
+
+1. ✅ *(first pass, December 2026; code only, `portrait.js`, `ui-house.js`)* **More faces from the same layers.** Each people (culture) has its own range of skin tones, from fair to dark brown, and of hair colours, drawn from the world seed (`cultureLooks`), so peoples look different from one another and a nation's cast looks related; the interface tells the portraits each character's people (`portraitCultureOf`), and a family member inherits the skin and hair genes within that range. Half of all faces are mirrored, and head and hair are a little wider or narrower, longer or shorter (anchored at the neck). Children under 12 are shown as a cut-paper silhouette in a cameo (the painted heads are adult faces); 12–15-year-olds are drawn smaller in the frame, with no beard, scar or aging. Read-only on the simulation.
+2. **New painted layers** (art): about 10 heads per sex across ages and features, more hair and beard styles, child and youth heads, and period outfits for the 1836 start (court dress, frock coats, uniforms of the era) alongside today's mid-century ones. The layers are cut with `tools/extract-portrait-layer.py`. *Waiting on the owner:* where the source images come from (generated, commissioned, or a ready pack). Then `PORTRAIT_PACKS` gains the entries, and outfits are chosen by era as well as by regime.
 
 **The graphics-card map (scheduled with AI ambitions, before Milestone 5)**
 
