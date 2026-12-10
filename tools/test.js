@@ -1449,14 +1449,19 @@ test('closed loop, phase 2: state bonds sold abroad are paid for in foreign curr
     c.econ.stateFx = 0; c.econ.reserves = 0.001; const a0 = c.debt.fxArrears || 0;
     payInterest(g, c, debtTotal(c.debt) * 0.05);
     const bought = c.econ.reserves === 0;
-    // ... and what it cannot find is the state's own arrears; the private side pays nothing for it.
+    // ... what it cannot find, holders who still trust it lend it (added to what it owes them) ...
+    const rolled = (c.debt.fxRolled || 0) > 0 && (c.debt.fxArrears || 0) === a0;
+    // ... and once trust is gone it is the state's own arrears; the private side pays nothing for it.
+    c.econ.stateFx = 0; c.econ.reserves = 0; c.debt.trust = 0.2;
+    payInterest(g, c, debtTotal(c.debt) * 0.05);
     const arrears = (c.debt.fxArrears || 0) > a0;
-    return { lent, paid, bought, arrears, drift };
+    return { lent, paid, bought, rolled, arrears, drift };
   })()`);
   assert(r.lent, 'a foreign bond purchase should move foreign currency from the lender to the state\'s own account');
   assert(r.paid, 'coupons to foreign holders should be paid out of the state\'s own foreign currency');
   assert(r.bought, 'a state short of foreign currency should buy what the nation has');
-  assert(r.arrears, 'what the state cannot pay abroad should be its own arrears');
+  assert(r.rolled, 'holders who still trust the state should lend it the coupon it cannot find foreign currency for');
+  assert(r.arrears, 'once trust is gone, what the state cannot pay abroad should be its own arrears');
   assert(r.drift < 1e-9, `bond flows should move foreign currency, not create it (${r.drift})`);
 });
 

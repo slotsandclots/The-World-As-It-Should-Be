@@ -101,16 +101,6 @@ function lendingOffers(game, c) {
     const offer = Math.max(0, pool || 0) * smooth(FISCAL.FOREIGN_TAKE) * (T - 0.3) * clamp(0.6 + rel / 100, 0.2, 1.3) * ((c.econ && c.econ.pl) || 1) / 1e6;
     if (offer > 1e-7) foreign.push([l.id, offer]);
   }
-  // Lenders abroad lend against what repays them in foreign currency: the nation's export earnings. All it owes
-  // abroad, the state's bonds and its private borrowers' loans together, stays within STATE_DEBT_EXPORTS years
-  // of them (about what keeps its interest abroad under a third of its exports).
-  if (foreign.length && c.econ && c.econ.exportEarn != null && typeof PAY !== 'undefined') {
-    const pl = c.econ.pl || 1;
-    let held = 0; for (const id in D.foreign) held += D.foreign[id];
-    const room = Math.max(0, yearlyOf(c.econ.exportEarn) * PAY.STATE_DEBT_EXPORTS * pl - held - extDebtOf(c) * pl);
-    const sum = foreign.reduce((s, f) => s + f[1], 0);
-    if (sum > room) for (const f of foreign) f[1] *= room / sum;
-  }
   // War bonds: at war, the state appeals to every class to lend it their savings, and they answer
   // as far as they trust the government and the cause (its legitimacy; more in a world war).
   const people = warBondOffer(game, c, T);
@@ -145,7 +135,14 @@ function bondReserves(game, c, payerId, receiverId, amt) {
     const O = payerId === c.id ? R : P;
     const paid = statePaysFx(c, pays);
     O.econ.reserves += paid;
-    if (pays - paid > 0) { const D = ensureDebt(c); D.fxArrears = (D.fxArrears || 0) + (pays - paid) * ((c.econ && c.econ.pl) || 1); }
+    if (pays - paid > 0) {
+      // What the state cannot find in foreign currency, holders who still trust it lend it (it is added to what the
+      // state owes them: a real credit, granted by them); only once trust is gone is it arrears, and a year of
+      // them a default.
+      const D = ensureDebt(c), short = (pays - paid) * ((c.econ && c.econ.pl) || 1);
+      if (D.trust >= FX_ROLL_TRUST && D.foreign[O.id] != null) { D.foreign[O.id] += short; D.fxRolled = (D.fxRolled || 0) + short; c.treasury += short; }
+      else D.fxArrears = (D.fxArrears || 0) + short;
+    }
     return paid / pays;
   }
   // The state borrows: the lender's foreign currency goes into the state's own account.
@@ -164,7 +161,7 @@ function bondReserves(game, c, payerId, receiverId, amt) {
 // The state's unpaid payments to its foreign bondholders: once they have gone unpaid for FX_ARREARS months, the
 // state defaults (defaultOnDebt: every holder takes the haircut, foreign lenders turn hostile). For the AI and
 // the player alike; the Economy tab counts the months.
-const FX_ARREARS = 12, FX_ARREARS_MIN = 0.005;
+const FX_ARREARS = 12, FX_ARREARS_MIN = 0.005, FX_ROLL_TRUST = 0.5;
 function tickFxArrears(game, c) {
   const D = c.debt;
   if (!D) return;
