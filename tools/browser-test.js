@@ -44,6 +44,16 @@ const { chromium } = require('playwright');
   }
   await drain();
   if (!yearPaper || !/The year in review/.test(yearPaper)) errors.push('The year in review did not open in January: ' + yearPaper);
+  // What changed and why: the top-bar button opens the month's report as a window, with its entries.
+  if (!(await page.$('#tb-stats .tb-changes'))) errors.push('The top bar has no Changes button');
+  else {
+    await page.click('#tb-stats .tb-changes');
+    const chg = await page.evaluate(() => { const b = document.querySelector('.chg'); return b ? { months: b.querySelectorAll('.chg-month').length, items: b.querySelectorAll('.chg-item').length } : null; });
+    if (!chg || chg.months < 10) errors.push('The Changes window should list the months\' reports: ' + JSON.stringify(chg));
+    const ol = await page.evaluate(() => !!document.querySelector('#outliner [data-ol-sec="changes"]') || !latestChanges(App.game) || !latestChanges(App.game).items.length);
+    if (!ol) errors.push('The outliner should show the month\'s changes');
+    await page.evaluate(() => { document.querySelectorAll('[data-ws-win-close]').forEach(b => b.click()); });
+  }
   // ... and it can be opened again from the News tab.
   await openTab('news');
   const yb = await page.$('[data-act="yearpaper"]');
@@ -495,7 +505,7 @@ const { chromium } = require('playwright');
       weeks.push([App.day, g.week]);
       grain.push(g.countries[g.player].econ.prices.grain);
       // Numbers that slide: the top bar's approval, stability and treasury between the monthly updates.
-      const bar = () => ['approval', 'stability', 'treasury'].map(k => { const el = document.querySelector(`#tb-stats [data-tip="${k}"] b`); return el ? el.textContent : ''; }).join('|');
+      const bar = () => ['approval', 'stability', 'treasury'].map(k => { const el = document.querySelector(`#tb-stats [data-tip="${k}"] b`); return el ? el.textContent.split(/ [▲▼]/)[0] : ''; }).join('|'); // the value, without the month's arrow beside it
       const shownBars = [bar()], tabFigures = [], tabFigure = () => { const el = document.querySelector('#tab-body [data-slide="reserves"]'), sl = UI.slides && UI.slides['tab:reserves']; if (!el || !sl) return ''; const v = UI.slideAt(sl, App.calIndex()); return el.textContent === UI.slideFmt.reserves(v) ? String(v) : 'text not redrawn'; };
       while (App.day < days) { App.nextDay(); weeks.push([App.day, g.week]); shownBars.push(bar()); if (![8, 15, 22].includes(App.day)) tabFigures.push(tabFigure()); if ([8, 15, 22].includes(App.day)) grain.push(g.countries[g.player].econ.prices.grain); }
       const c = g.countries[g.player];

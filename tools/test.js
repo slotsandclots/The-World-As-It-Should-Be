@@ -6559,6 +6559,38 @@ test('event cadence: a quiet player hears from the world more often, a decision 
   assert(r.aiFresh === 0.08 && r.aiQuiet === 0.08 + 0.03 * 7, 'AI nations follow the same cadence from their last event: ' + JSON.stringify(r));
 });
 
+test('what changed and why: monthly reports with causes, read-only on the game, kept in saves', () => {
+  const r = run(`(() => {
+    const play = off => {
+      const g = createGame('changes-1', { size: 'small', countries: 8 });
+      setPlayer(g, 0);
+      const keep = tickChanges; if (off) tickChanges = () => {};
+      for (let m = 0; m < 30; m++) { tick(g); g.pending.length = 0; }
+      tickChanges = keep;
+      return g;
+    };
+    const on = play(false), off = play(true);
+    const sig = g => g.countries.map(c => [c.stability, c.approval, c.gdp, c.treasury].map(v => v.toFixed(6)).join()).join('|');
+    const C = on.changes, items = C.months.flatMap(x => x.items);
+    const saved = deserializeGame(serializeGame(on));
+    return {
+      same: sig(on) === sig(off), months: C.months.length, items: items.length,
+      texts: items.every(it => typeof it.text === 'string' && it.text.length > 10 && it.short != null && CHANGE_CATS[it.cat]),
+      withCauses: items.filter(it => it.causes.length).length,
+      ordered: C.months.every(x => x.items.every((it, i) => i === 0 || x.items[i - 1].size >= it.size)),
+      anchorsMove: items.every(it => it.since < C.months.find(x => x.items.includes(it)).m),
+      kept: saved.changes && saved.changes.months.length === C.months.length,
+      latest: !!latestChanges(on) || on.changes.months[on.changes.months.length - 1].m !== on.month,
+      delta: monthDelta(on.countries[0], 'approval') !== null,
+    };
+  })()`);
+  assert(r.same, 'the report changes nothing in the game: ' + JSON.stringify(r));
+  assert(r.months === 24 && r.items >= 15 && r.texts, 'the months have reports with sentences: ' + JSON.stringify(r));
+  assert(r.withCauses >= r.items * 0.3, 'many changes name their causes: ' + JSON.stringify(r));
+  assert(r.ordered && r.anchorsMove, 'the largest changes come first, each measured from an earlier month: ' + JSON.stringify(r));
+  assert(r.kept && r.latest && r.delta, 'saves keep the reports; the latest and the month\'s move are readable: ' + JSON.stringify(r));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
