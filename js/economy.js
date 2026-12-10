@@ -129,6 +129,7 @@ const ECON = {
   LABOR_SHARE: 0.65,
   BUILD_MONTHS: 6,
   PRICE_MIN: 0.25, PRICE_MAX: 4, ELASTICITY: 0.6, PRICE_SPEED: 0.25,
+  EXPORT_PRICE: 2, // how strongly buyers abroad favour the cheaper seller: sales go by goods to spare x (weakness of its currency)^this
 };
 
 const zeroGoods = () => { const o = {}; for (const g of GOOD_KEYS) o[g] = 0; return o; };
@@ -1070,6 +1071,23 @@ function tickAccounts(game, warmup) {
   }
 }
 
+// Shares a market's sales among the sellers ([id, goods to spare, price advantage]): each sells in proportion to
+// what it has to spare times its price advantage, never more than it has; what a seller cannot supply goes to the
+// others. Returns { id: share of its goods to spare that it sells }.
+function exportShares(sellers, traded) {
+  const out = {};
+  let left = traded, open = sellers.filter(s => s[1] > 0);
+  for (let pass = 0; pass < 20 && open.length && left > 0; pass++) {
+    let wsum = 0;
+    for (const s of open) wsum += s[1] * s[2];
+    const k = left / Math.max(1e-12, wsum), full = open.filter(s => k * s[2] >= 1);
+    if (!full.length) { for (const s of open) out[s[0]] = k * s[2]; return out; }
+    for (const s of full) { out[s[0]] = 1; left -= s[1]; }
+    open = open.filter(s => k * s[2] < 1);
+  }
+  return out;
+}
+
 function clearMarkets(game, alive) {
   const W = game.worldMarket || (game.worldMarket = { prices: {}, S: {}, D: {}, traded: {} });
   // Economic blocs: each is a shared market that clears before the world market.
@@ -1082,7 +1100,7 @@ function clearMarkets(game, alive) {
       c.econ.tradeBalance = 0;
     }
   }
-  for (const c of alive) { c.econ.tariffK = 0; c.econ.blocEx = c.econ.blocEx || zeroGoods(); c.econ.blocIm = c.econ.blocIm || zeroGoods(); }
+  for (const c of alive) { c.econ.tariffK = 0; c.econ.wantK = 0; c.econ.blocEx = c.econ.blocEx || zeroGoods(); c.econ.blocIm = c.econ.blocIm || zeroGoods(); }
   for (const g of GOOD_KEYS) {
     const base = GOODS[g].base;
     const res = {}; // remaining surplus/shortage after bloc trade
@@ -1096,7 +1114,7 @@ function clearMarkets(game, alive) {
       for (const c of ms) {
         const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
         SS += r.S; DD += r.D;
-        if (r.S > r.D) { if (!banned) ex += (r.S - r.D) * tb * wE; }
+        if (r.S > r.D) { if (!banned) ex += (r.S - r.D) * Math.min(1, tb * wE); }
         else need += (r.D - r.S) * Math.min(1, tb * wI) * (1 - (c.econ.importSqueeze || 0));
       }
       const traded = Math.min(ex, need);
@@ -1105,11 +1123,14 @@ function clearMarkets(game, alive) {
       b.prices[g] = (b.prices[g] || base) * (1 - smooth(ECON.PRICE_SPEED)) + bpT * smooth(ECON.PRICE_SPEED);
       for (const c of ms) {
         const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
-        r.exB = !banned && r.S > r.D ? (r.S - r.D) * tb * wE * rE : 0;
+        r.exB = !banned && r.S > r.D ? (r.S - r.D) * Math.min(1, tb * wE) * rE : 0;
         r.imB = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * (1 - (c.econ.importSqueeze || 0)) : 0;
+        // What it would have bought from the bloc had it the foreign currency (payments.js caps imports by it).
+        r.imBWant = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI : 0;
       }
     }
     let exportable = 0, need = 0, SS = 0, DD = 0;
+    const sellers = [];
     for (const c of alive) {
       const E = c.econ, r = res[c.id], banned = !!(E.exportBans && E.exportBans[g]);
       const S = r.S - r.exB, D = r.D - r.imB;
@@ -1117,11 +1138,14 @@ function clearMarkets(game, alive) {
       // A nation out of foreign currency can only buy what it can pay for (payments.js).
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
       // A strong currency buys more abroad, but never more than the nation lacks.
-      if (S > D) { if (!banned) exportable += (S - D) * (E.tauX ?? E.tau) * wE; }
+      if (S > D) { if (!banned) { const cap = (S - D) * Math.min(1, (E.tauX ?? E.tau) * wE); exportable += cap; sellers.push([c.id, cap, Math.pow(wE, ECON.EXPORT_PRICE)]); } }
       else need += (D - S) * Math.min(1, E.tau * wI) * (1 - (E.importSqueeze || 0));
     }
     const traded = Math.min(exportable, need);
-    const rE = exportable > 0 ? traded / exportable : 0, rI = need > 0 ? traded / need : 0;
+    const rI = need > 0 ? traded / need : 0;
+    // Who sells, when the world wants less than is offered: buyers go first to the cheaper seller, a nation whose
+    // currency is weak, as far as it has goods to spare (the arrears trap, direction 1: exports answer prices).
+    const sold = exportShares(sellers, traded);
     const wpT = base * clamp(Math.pow((DD + 1e-6) / (SS + 1e-6), ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
     const wp = W.prices[g] = (W.prices[g] || base) * (1 - smooth(ECON.PRICE_SPEED)) + wpT * smooth(ECON.PRICE_SPEED);
     W.S[g] = SS; W.D[g] = DD; W.traded[g] = traded;
@@ -1129,8 +1153,10 @@ function clearMarkets(game, alive) {
       const E = c.econ, r = res[c.id], S = E.S[g], D = E.D[g], banned = !!(E.exportBans && E.exportBans[g]);
       const S2 = r.S - r.exB, D2 = r.D - r.imB;
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
-      const ex = !banned && S2 > D2 ? (S2 - D2) * (E.tauX ?? E.tau) * wE * rE : 0;
+      const ex = !banned && S2 > D2 ? (S2 - D2) * Math.min(1, (E.tauX ?? E.tau) * wE) * (sold[c.id] || 0) : 0;
       const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * (1 - (E.importSqueeze || 0)) : 0;
+      // The imports it wants, before the foreign-currency cap (payments.js).
+      E.wantK += ((D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI : 0) + (r.imBWant || 0)) * wp;
       const avail = S - r.exB - ex + r.imB + im;
       E.exports[g] = ex + r.exB; E.imports[g] = im + r.imB;
       E.blocEx[g] = r.exB; E.blocIm[g] = r.imB;
@@ -1144,7 +1170,7 @@ function clearMarkets(game, alive) {
       else localT = base * clamp(Math.pow((D + 1e-6) / avail, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
       const tariff = effectiveTariff(game, c);
       // Imports cost more at home when the currency is weak, though only part of the fall reaches prices (payments.js).
-      const fxP = Math.sqrt(E.fx || 1);
+      const fxP = Math.sqrt(E.fxRel || E.fx || 1);
       const wpEff = wp * (im > 0 ? 1 + tariff : 1) / fxP;
       const b = blocOf[c.id];
       const tb = b ? BLOC_TYPES[b.type].openness * 0.6 : 0;
@@ -1164,6 +1190,7 @@ function clearMarkets(game, alive) {
     let tb = 0;
     for (const g of GOOD_KEYS) tb += (E.exports[g] - E.imports[g]) * W.prices[g];
     E.tradeBalance = tb / 1e6;
+    E.importWant = E.wantK / 1e6;
   }
 }
 

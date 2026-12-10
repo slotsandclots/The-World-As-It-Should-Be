@@ -50,9 +50,17 @@ const PAY = {
   FX_CRISIS_DROP: 0.2,  // a floating currency down this much in a year is in crisis
   FX_CRISIS_MONTHS: 6,
   HOT_MONEY: 3,         // a defended parity draws this many times more foreign capital (the premium)
-  BANK_LEND: 0.01,      // share of their surplus reserves banks offer abroad each month
+  BANK_LEND: 0.05,      // share of their surplus reserves banks offer abroad each month
   REPAY: 1 / 120,       // foreign loans are paid down over about ten years
   RATE_CUT: 8,          // borrowing falls by this much per point of rate above the base plus 2%
+  SHORT_FX: 0.3,        // how far a floating currency falls when none of the imports wanted can be paid for
+  WORLD_MONEY: 0.05,    // share of the gap to its old ratio to world output that new world money closes each month
+  DEBT_EXPORTS: 1.5,
+  RESERVE_DRAW: 6,      // months over which a nation's reserves may be drawn down to pay for imports
+  STATE_FX_BUFFER: 3,   // months of its own payments abroad the state keeps in foreign currency
+  STATE_FX_SELL: 0.1,   // share of its foreign currency beyond twice that buffer the state sells at home each month
+  PRIVATE_DEFAULT: 12,  // months of unpaid interest before the borrowers default on their loans from abroad
+  PRIVATE_LOSS: 0.5,    // share of the loans the lenders lose in a private default
 };
 function onGold(c) { return !!(c.laws && c.laws.monetary === 'gold'); }
 
@@ -60,7 +68,12 @@ function onGold(c) { return !!(c.laws && c.laws.monetary === 'gold'); }
 // A weak currency makes imports dearer, so the nation buys less abroad; a strong one
 // buys more. Exporters earn more at home when it is weak (economy.js), so export
 // industries grow over time, but no nation's sales are taken from the others directly.
-function fxWeights(c) { const f = (c.econ && c.econ.fx) || 1; return [1, f * f]; }
+// Exports answer the currency too (direction 1 of the arrears trap): a weak currency sends more of what the nation
+// has to spare abroad, a strong one keeps more of it home (never more than the surplus, economy.js).
+// Trade answers a currency's value against the others' (E.fxRel, below): when every currency falls together, none
+// grows cheaper for the rest, and nobody's imports shrink for it.
+function fxWeights(c) { const f = tradeFx(c); return [1 / f, f * f]; }
+function tradeFx(c) { const E = c.econ; return (E && (E.fxRel || E.fx)) || 1; }
 
 function importBill(game, c) {
   const E = c.econ, W = game.worldMarket;
@@ -80,8 +93,53 @@ function extRateParts(game, c) {
     ['Base rate', PAY.BASE_RATE + 0.02],
     ['Debt abroad', extDebtOf(c) / G * 0.2],
     ['At war', game && isAtWar(game, c.id) ? 0.02 : 0],
-    ['Reserves short', E.reserves != null && E.reserves < 0 ? Math.min(0.06, -E.reserves / G * 0.3) : 0],
+    ['Reserves short', E.reserves != null && reservePosition(c) < 0 ? Math.min(0.06, -reservePosition(c) / G * 0.3) : 0],
   ];
+}
+// Reserves less a year of the imports the nation wants but cannot pay for: how short of foreign currency it
+// is. Reserves no longer go below zero (imports are capped by what can be paid), so the pressure on the
+// currency, the lenders' premium and the speculators read the unpaid demand instead.
+// The state's own foreign currency counts too: the currency is defended with all of it.
+function reservePosition(c) { const E = c.econ; return nationFx(c) - yearlyOf((E.importWant || 0) * (E.sqAvg || 0)); }
+function nationFx(c) { const E = c.econ; return (E.reserves || 0) + (E.stateFx || 0); }
+
+// The state's own foreign-currency account (step 2 of the arrears trap; the owner's decision: every import and
+// every debt abroad is paid by whoever owes it, and the state answers for its own through its treasury).
+// E.stateFx holds what the state has borrowed abroad or received (reparations), in world money. Its coupons and
+// repayments to foreign bondholders, its reparations and its arrears are paid from it. When it runs short, the
+// treasury buys foreign currency at home with its own money, out of what the nation has (E.reserves): the state's
+// obligations are met before importers buy theirs, and importers have what is left. The private side never pays
+// for the state, and the state never pays for private borrowers: their interest abroad, their imports and their
+// defaults are their own (tickPayments, privateDefault).
+function statePaysFx(c, amt) {
+  const E = c.econ;
+  if (!E || !(amt > 0)) return 0;
+  const own = Math.min(amt, Math.max(0, E.stateFx || 0));
+  E.stateFx = (E.stateFx || 0) - own;
+  const bought = Math.min(amt - own, Math.max(0, E.reserves || 0));
+  E.reserves -= bought;
+  return own + bought;
+}
+// What the state owes abroad each month, in world money: coupons on its bonds held abroad, reparations, and its arrears.
+function stateFxDue(game, c) {
+  const E = c.econ, D = c.debt, pl = E.pl || 1;
+  let due = 0;
+  if (D && D.foreign && c.budget && c.budget.interest > 0) {
+    let f = 0; for (const id in D.foreign) f += D.foreign[id];
+    const held = debtTotal(D) - (D.arrears || 0);
+    if (held > 0) due += c.budget.interest * f / held / pl;
+  }
+  for (const r of game.reparations || []) if (r.from === c.id && r.months > 0) due += r.amount / pl;
+  return due;
+}
+// Each step: the treasury keeps a few months of its payments abroad in hand, buying them at home before importers
+// buy theirs; beyond twice that, it sells what it borrowed abroad at home, where it spends it.
+function tickStateFx(game, c) {
+  const E = c.econ;
+  E.stateFx = E.stateFx || 0;
+  const due = stateFxDue(game, c), keep = due * PAY.STATE_FX_BUFFER + ((c.debt && c.debt.fxArrears) || 0) / (E.pl || 1);
+  if (E.stateFx < keep) { const buy = Math.min(keep - E.stateFx, Math.max(0, E.reserves)); E.reserves -= buy; E.stateFx += buy; }
+  else if (E.stateFx > keep * 2) { const sell = (E.stateFx - keep * 2) * smooth(PAY.STATE_FX_SELL); E.stateFx -= sell; E.reserves += sell; }
 }
 function extRate(c, game) { return extRateParts(game, c).reduce((s, p) => s + p[1], 0); }
 // A bank's share of what a nation is owed abroad: its losses and repayments go to the banks, not the owners.
@@ -106,25 +164,35 @@ function tickPayments(game) {
     bill[c.id] = Math.max(1e-4, importBill(game, c));
     E.avgBill = E.avgBill == null ? bill[c.id] : E.avgBill * (1 - smooth(0.1)) + bill[c.id] * smooth(0.1);
     if (E.reserves == null) E.reserves = c.gdp * 0.03;
-    E.res0 = E.reserves;
+    E.res0 = nationFx(c);
     // The trade balance is a monthly rate; this step's share of it settles in reserves.
     E.reserves += perStep(E.tradeBalance || 0);
-    E.interestOut = 0;
+    // Export earnings (a monthly rate, smoothed): what pays for imports and repays lenders abroad.
+    const exM = Math.max(0, (E.tradeBalance || 0) + bill[c.id]);
+    E.exportEarn = E.exportEarn == null ? exM : E.exportEarn + (exM - E.exportEarn) * smooth(0.1);
+    E.interestOut = 0; E.interestUnpaid = 0;
     E.rateAbroad = extRate(c, game);
     const rate = perYear(E.rateAbroad);
     for (const k in c.extDebt || {}) {
       const L = game.countries[k], due = c.extDebt[k] * rate;
       if (!L || !L.alive) { delete c.extDebt[k]; continue; }
-      // Paid by the borrowers at home, in reserves to the lenders, as income for the lending owners.
-      E.reserves -= due; L.econ.reserves += due; E.interestOut += due;
-      payAtHome(c, due); L.econ.investPool += due * 1e6;
+      // Paid by the borrowers at home, in reserves to the lenders, as income for the lending owners. Only out of
+      // foreign currency the nation has (the owner's decision: no payment on credit that no one granted); what
+      // the borrowers cannot pay, the lenders do not get, and a year of it is a private default (below).
+      // They need both the foreign currency and the money at home to buy it with (payAtHome).
+      const paid = payAtHome(c, Math.min(due, Math.max(0, E.reserves)));
+      E.reserves -= paid; L.econ.reserves += paid; E.interestOut += paid; E.interestUnpaid += due - paid;
+      L.econ.investPool += paid * 1e6;
     }
+    if (E.interestUnpaid > 1e-9) { if (E.unpaidSince == null) E.unpaidSince = game.month; }
+    else E.unpaidSince = null;
+    if (E.unpaidSince != null && game.month - E.unpaidSince >= PAY.PRIVATE_DEFAULT) privateDefault(game, c);
     // Loans are paid down over time, out of reserves when there are any; the banks' share goes back to the banks.
     const debt0 = extDebtOf(c);
     if (debt0 > 0 && E.reserves > 0) {
-      const pay = Math.min(E.reserves, perStep(debt0 * PAY.REPAY));
+      const pay = payAtHome(c, Math.min(E.reserves, perStep(debt0 * PAY.REPAY)));
       for (const k in c.extDebt) repayTo(game, c, k, pay * c.extDebt[k] / debt0);
-      E.reserves -= pay; payAtHome(c, pay);
+      E.reserves -= pay;
     }
   }
   // 2. Owners' capital looking abroad is lent to nations short of reserves.
@@ -133,11 +201,13 @@ function tickPayments(game) {
   for (const c of alive) {
     const E = c.econ;
     const target = reserveTarget(c);
-    const room = c.gdp * PAY.LEND_LIMIT - extDebtOf(c);
+    // Lenders lend against what can repay them in foreign currency: the nation's export earnings, not its output.
+    const room = Math.min(c.gdp * PAY.LEND_LIMIT, yearlyOf(E.exportEarn || 0) * PAY.DEBT_EXPORTS) - extDebtOf(c);
     // No one lends to a state in a debt crisis, or to one that defaulted abroad in the last five years.
     // Nor to a falling floating currency: lenders wait to see where it settles.
     // A gold parity defended with high interest rates is another matter: the premium draws capital in.
-    const trusted = !(c.debt && c.debt.crisis > 0) && !(c.extDefaulted != null && game.month - c.extDefaulted < PAY.DEFAULT_MEMORY) && !(E.fxCrisis > 0);
+    // Nor to borrowers who are not paying the interest on what they owe already.
+    const trusted = !(c.debt && c.debt.crisis > 0) && !(c.extDefaulted != null && game.month - c.extDefaulted < PAY.DEFAULT_MEMORY) && !(E.fxCrisis > 0) && !(E.unpaidSince != null && game.month - E.unpaidSince >= 3);
     need[c.id] = E.reserves < target && room > 0 && trusted ? Math.min(target - E.reserves, room) : 0;
     // Capital goes abroad only from nations with reserves to spare: a nation short of them keeps its savings home.
     offer[c.id] = Math.max(0, (E.capitalOffer || 0) / 1e6) * clamp((E.reserves - target) / Math.max(1e-6, target), 0, 1);
@@ -191,31 +261,71 @@ function tickPayments(game) {
     const E = c.econ, target = reserveTarget(c);
     const debt = extDebtOf(c);
     if (debt > 0 && E.reserves > target * 2) {
-      const pay = Math.min(debt, (E.reserves - target * 2) * smooth(0.1));
+      const pay = payAtHome(c, Math.min(debt, (E.reserves - target * 2) * smooth(0.1)));
       for (const k in c.extDebt) repayTo(game, c, k, pay * c.extDebt[k] / debt);
-      E.reserves -= pay; payAtHome(c, pay);
+      E.reserves -= pay;
     }
     // One default at a time: a nation that defaulted in the last five years is not counted as defaulting again.
     if (debt > c.gdp * 1.2 && !(c.extDefaulted != null && game.month - c.extDefaulted < PAY.DEFAULT_MEMORY)) foreignDefault(game, c);
+    // The state buys the foreign currency for its own payments abroad first (its own account, above).
+    tickStateFx(game, c);
+    // The state's own unpaid payments abroad: paid when foreign currency comes in, a default after a year (fiscal.js).
+    if (typeof tickFxArrears === 'function') tickFxArrears(game, c);
+    // No import arrives that no one can pay for (the owner's decision, December 2026). Next week the nation
+    // can buy abroad only what its foreign currency covers: its reserves and this month's export earnings,
+    // after its debt service. A shortfall left by this week's settlement (reserves just below zero) is paid
+    // back first. What it wants beyond that is simply not bought: rationing, not unpaid bills.
+    const exportsM = Math.max(0, (E.tradeBalance || 0) + bill[c.id]);
+    const serviceM = monthlyOf(extDebtOf(c) * (E.rateAbroad || 0)) + extDebtOf(c) * PAY.REPAY;
+    // (Export earnings are counted at 90%, as they may fall short this week; the state's own arrears are its own.)
+    // Reserves are drawn down over about RESERVE_DRAW months, not spent in a week, so a buffer is left for debts.
+    const availStep = (E.reserves > 0 ? E.reserves * Math.min(1, TIME.STEP_MONTHS / PAY.RESERVE_DRAW) : E.reserves) + perStep(exportsM) - perStep(serviceM);
+    const wantStep = perStep(E.importWant || 0);
+    const sq = wantStep > 1e-9 ? 1 - clamp(availStep / wantStep, 0, 1) : 0;
+    E.importSqueeze = sq < 0.005 ? 0 : sq;
+    E.fxShort = (E.importWant || 0) * E.importSqueeze;
+    // The squeeze as it is felt over months (a week's export earnings come and go): what the currency, the
+    // speculators and the news read, so a bad week is not a crisis.
+    E.sqAvg = (E.sqAvg || 0) + (E.importSqueeze - (E.sqAvg || 0)) * smooth(0.3);
     // Reserves are judged against the size of the economy: trade is small, but reparations and debts are not.
-    const r = (E.reserves - target) / Math.max(0.01, c.gdp);
+    const r = (reservePosition(c) - target) / Math.max(0.01, c.gdp);
     tickCurrency(game, c, r, wpl);
-    // Only a nation in arrears (deep in the red, no one left to lend) has to ration its imports outright.
-    const sq = E.reserves < -c.gdp * 0.1 ? clamp((-E.reserves / c.gdp - 0.1) / 0.2, 0, 0.6) : 0;
-    E.importSqueeze = (E.importSqueeze || 0) + (sq - (E.importSqueeze || 0)) * smooth(0.3);
-    if (E.importSqueeze < 0.005) E.importSqueeze = 0;
-    if (sq > 0.2 && !E.payCrisis) { E.payCrisis = game.month; logNews(game, `${c.name} runs out of foreign currency and must cut its imports.`, 'econ', [c.id]); if (isPlayer(game, c) && !game.pending.some(p => p.type === 'payCrisis')) game.pending.push({ type: 'payCrisis' }); }
-    if (sq === 0 && E.payCrisis && E.reserves > target) E.payCrisis = null;
+    // A new crisis is news only if the last one ended more than five years ago; before that it is the same one.
+    if (E.sqAvg > 0.4 && !E.payCrisis && E.payCrisisEnd != null && game.month - E.payCrisisEnd < 60) E.payCrisis = E.payCrisisEnd;
+    if (E.sqAvg > 0.4 && !E.payCrisis) { E.payCrisis = game.month; logNews(game, `${c.name} runs out of foreign currency and must cut its imports.`, 'econ', [c.id]); if (isPlayer(game, c) && !game.pending.some(p => p.type === 'payCrisis')) game.pending.push({ type: 'payCrisis' }); }
+    if (E.sqAvg < 0.02 && E.payCrisis && E.reserves > target) { E.payCrisis = null; E.payCrisisEnd = game.month; }
   }
   // Gold leaves with the deficit (and with fleeing capital) and comes in with the surplus (and with capital
   // fleeing to it); the money supply follows it (money.js). Measured once every nation has paid and fled.
   for (const c of alive) if (onGold(c)) measureGoldFlow(c);
+  addWorldMoney(game, alive);
+  // Each currency against the world's (weighted by output): what buyers abroad and at home compare (fxWeights).
+  let lf = 0, wsum = 0;
+  for (const c of alive) { lf += Math.log(c.econ.fx || 1) * c.gdp; wsum += c.gdp; }
+  const wfx = wsum > 0 ? Math.exp(lf / wsum) : 1;
+  for (const c of alive) c.econ.fxRel = clamp((c.econ.fx || 1) / wfx, PAY.FX_MIN, PAY.FX_MAX);
+}
+
+// The world's stock of foreign currency grows with the world economy (the owner's decision, December 2026: as in
+// history, where gold was mined and, later, reserve currencies issued). It keeps the ratio to world output it had at
+// the start: each month new world money closes part of the gap. First pass: it is shared in proportion to each
+// economy, as a stand-in for gold found anywhere (the IMF's drawing rights were shared the same way); gold mines
+// and a reserve currency issued by the leading economy are the next steps (ROADMAP 4d).
+function addWorldMoney(game, alive) {
+  let stock = 0, gdp = 0;
+  for (const c of alive) { stock += nationFx(c); gdp += Math.max(0, c.gdp); }
+  if (!(gdp > 0)) return;
+  if (game.fxRatio0 == null) { game.fxRatio0 = Math.max(0, stock) / gdp; return; }
+  const add = Math.max(0, game.fxRatio0 * gdp - stock) * smooth(PAY.WORLD_MONEY);
+  if (!(add > 0)) return;
+  for (const c of alive) c.econ.reserves += add * Math.max(0, c.gdp) / gdp;
+  game.worldMoneyAdded = (game.worldMoneyAdded || 0) + add;
 }
 
 // The month's gold flow as a share of the money supply.
 function measureGoldFlow(c) {
   const E = c.econ, moneyB = Math.max(1e-6, (E.money || 0) / 1e6 / (E.pl || 1));
-  E.goldFlow = clamp((E.reserves - (E.res0 || 0)) / moneyB, -0.01, 0.01);
+  E.goldFlow = clamp((nationFx(c) - (E.res0 || 0)) / moneyB, -0.01, 0.01);
 }
 
 // The currency: a gold parity held (and attacked), or a floating rate (and its crises).
@@ -233,10 +343,11 @@ function tickCurrency(game, c, r, wpl) {
     measureGoldFlow(c); // measured again once all capital flight is done (tickPayments)
     // A crisis from the floating days runs out on gold as well (lenders stay away until it does).
     if (E.fxCrisis > 0) E.fxCrisis = Math.max(0, countdown(E.fxCrisis));
-    const res = E.reserves / Math.max(0.01, c.gdp);
+    const res = reservePosition(c) / Math.max(0.01, c.gdp);
     // After a parity has been defended, speculators wait two years, unless the reserves fall to a new low.
     const rested = !(E.defended && game.month - E.defended.month < 24 && E.reserves > E.defended.low);
-    if (!E.attack && res < PAY.ATTACK_AT && rested) {
+    // Speculators attack when reserves run low, or when the nation cannot pay for half the imports it wants.
+    if (!E.attack && (res < PAY.ATTACK_AT || (E.sqAvg || 0) > 0.5) && rested) {
       E.attack = { since: game.month, flight: 0, low: E.reserves };
       logNews(game, `Speculators attack the ${c.name} gold parity; capital flees the country.`, 'econ', [c.id]);
       // The player chooses (dilemmas.js): defend the parity or leave gold.
@@ -245,9 +356,9 @@ function tickCurrency(game, c, r, wpl) {
     if (E.attack) {
       flee(game, c, smooth(PAY.FLIGHT));
       // Speculators give up once the drain is clearly reversing, or the reserves are rebuilt.
-      E.attack.rising = E.reserves > (E.res0 || 0) ? (E.attack.rising || 0) + TIME.STEP_MONTHS : 0;
+      E.attack.rising = nationFx(c) > (E.res0 || 0) ? (E.attack.rising || 0) + TIME.STEP_MONTHS : 0;
       E.attack.low = Math.min(E.attack.low, E.reserves);
-      if (res > PAY.ATTACK_OVER || E.attack.rising >= 4) {
+      if ((res > PAY.ATTACK_OVER && (E.sqAvg || 0) < 0.2) || E.attack.rising >= 4) {
         logNews(game, `${c.name} defends its gold parity; the speculators retreat.`, 'econ', [c.id]);
         E.defended = { month: game.month, low: E.attack.low };
         E.attack = null;
@@ -257,7 +368,9 @@ function tickCurrency(game, c, r, wpl) {
     E.parity = null; E.goldFlow = 0; E.attack = null;
     // A floating currency keeps falling while reserves drain: imports grow dearer at home and exporters earn more.
     // Just after leaving gold it falls fast: the devaluation.
-    const fxT = clamp(1 + r * 4, PAY.FX_MIN, PAY.FX_MAX);
+    // Imports wanted but not paid for push it down too (the share of them that cannot be bought): it falls until
+    // imports are dear enough that the nation wants only what it can pay for.
+    const fxT = clamp((1 + r * 4) * (1 - PAY.SHORT_FX * (E.sqAvg || 0)), PAY.FX_MIN, PAY.FX_MAX);
     const speed = smooth(E.leftGold != null && game.month - E.leftGold < 6 ? 0.25 : 0.04);
     E.fx = (E.fx || 1) + (fxT - (E.fx || 1)) * speed;
     // In currency, a floating rate also falls with inflation at home beyond inflation abroad.
@@ -288,7 +401,8 @@ function flee(game, c, share) {
     const v = (o.econ.reserves || 0) / Math.max(0.01, o.gdp);
     if (v > best) { best = v; haven = o; }
   }
-  const f = Math.max(0, E.investPool) * share / 1e6;
+  // Owners can send abroad only foreign currency the nation has: capital flight is private, and nothing is paid on credit.
+  const f = Math.min(Math.max(0, E.investPool) * share / 1e6, Math.max(0, E.reserves));
   if (!haven || f <= 0) { if (E.attack) E.attack.flight = 0; return 0; }
   E.investPool -= f * 1e6; E.reserves -= f;
   haven.econ.investPool += f * 1e6; haven.econ.reserves += f;
@@ -353,14 +467,17 @@ function playerLeaveGold(game) {
   return leaveGold(game, c);
 }
 
-// Debt service at home comes out of the owners' capital, then the state's fund, then the treasury.
-// The treasury's part is charged with next month's budget, so the state borrows it from real lenders (fiscal.js).
+// Debt service at home comes out of the borrowers' money: the owners' capital, then the state's fund. Where there
+// are no private owners, the state fund borrowed it, so the treasury answers for the rest (charged with next
+// month's budget, so the state borrows it from real lenders, fiscal.js). Where private owners borrowed, the
+// treasury never pays for them (the owner's decision): what they cannot pay at home is not paid (returns what was).
 function payAtHome(c, amount) {
   const E = c.econ;
   let k = amount * 1e6;
   const a = Math.min(Math.max(0, E.investPool), k); E.investPool -= a; k -= a;
   const b = Math.min(Math.max(0, E.statePool), k); E.statePool -= b; k -= b;
-  if (k > 0) E.treasuryAbroad = (E.treasuryAbroad || 0) + k / 1e6 * (E.pl || 1);
+  if (k > 0 && !ownersAllowed(c)) { E.treasuryAbroad = (E.treasuryAbroad || 0) + k / 1e6 * (E.pl || 1); k = 0; }
+  return amount - k / 1e6;
 }
 
 // Charged before the budget is financed (sim.js). Reparations go through it too: negative for the receiver.
@@ -372,19 +489,39 @@ function chargeTreasuryAbroad(c) {
   return t;
 }
 
+// A lender's loss on what a nation owed it: the lending banks take their share out of their capital (contagion).
+function lenderLoss(game, c, L, loss, why) {
+  const bs = bankShareOf(game, L), bankLoss = loss * bs;
+  L.econ.bankAbroad = Math.max(0, (L.econ.bankAbroad || 0) - bankLoss);
+  if (bankLoss > 0 && L.econ.bankCap != null) {
+    L.econ.bankCap = Math.max(0, L.econ.bankCap - bankLoss * 1e6);
+    if (bankLoss > L.gdp * 0.002) logNews(game, `${why} costs the banks of ${L.name} $${bankLoss.toFixed(1)}B.`, 'econ', [c.id, L.id]);
+    if (isPlayer(game, L)) notify(game, 'Our Banks Lose Abroad', `${why} hits us: our banks lose $${bankLoss.toFixed(1)}B of what they lent; if their capital runs thin, lending at home will freeze.`);
+  }
+}
+
+// Borrowers who have not paid their interest abroad for a year default on their loans (the owner's decision:
+// a default by private borrowers is not the state's). The lenders lose PRIVATE_LOSS of what they lent, their
+// banks their share; the state's own credit, its bonds and its relations are untouched.
+function privateDefault(game, c) {
+  let total = 0;
+  for (const k in c.extDebt || {}) {
+    const L = game.countries[k], loss = c.extDebt[k] * PAY.PRIVATE_LOSS;
+    if (L && L.alive && L.econ) lenderLoss(game, c, L, loss, `The default of borrowers in ${c.name}`);
+    c.extDebt[k] -= loss; total += loss;
+  }
+  c.econ.unpaidSince = null;
+  c.econ.privDefaults = (c.econ.privDefaults || 0) + 1;
+  if (total > 0) logNews(game, `Borrowers in ${c.name} default on $${total.toFixed(1)}B of loans from abroad; their lenders take the loss.`, 'econ', [c.id, ...Object.keys(c.extDebt || {}).map(Number)]);
+  if (isPlayer(game, c) && total > 0) notify(game, 'Our Borrowers Default Abroad', `Firms and owners who borrowed abroad could not pay their interest for a year, because we earned too little foreign currency. They default on $${total.toFixed(1)}B; the lenders lose it. This is their default, not the state's: our bonds and our standing are untouched, but no one abroad lends to our borrowers while their interest goes unpaid.`);
+}
+
 // Debts abroad past paying: the lenders take the loss and remember it.
 function foreignDefault(game, c) {
   for (const k in c.extDebt) {
     const L = game.countries[k], loss = c.extDebt[k] * 0.5;
     if (L && L.alive && L.econ) {
-      // The lending banks take their share of the loss out of their capital: contagion.
-      const bs = bankShareOf(game, L), bankLoss = loss * bs;
-      L.econ.bankAbroad = Math.max(0, (L.econ.bankAbroad || 0) - bankLoss);
-      if (bankLoss > 0 && L.econ.bankCap != null) {
-        L.econ.bankCap = Math.max(0, L.econ.bankCap - bankLoss * 1e6);
-        if (bankLoss > L.gdp * 0.002) logNews(game, `${c.name}'s default costs the banks of ${L.name} $${bankLoss.toFixed(1)}B.`, 'econ', [c.id, L.id]);
-        if (isPlayer(game, L)) notify(game, 'Our Banks Lose Abroad', `${c.name} has defaulted on its foreign debts. Our banks lose $${bankLoss.toFixed(1)}B of what they lent; if their capital runs thin, lending at home will freeze.`);
-      }
+      lenderLoss(game, c, L, loss, `${c.name}'s default on its foreign debts`);
       addRel(game, c.id, L.id, -20);
     }
     c.extDebt[k] -= loss;
