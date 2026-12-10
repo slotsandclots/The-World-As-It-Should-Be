@@ -221,6 +221,7 @@ function becomeWorldWar(game, war, gp) {
   game.worldWars.push({ n, name: war.name, origin: war.oldName, start: war.start, became: game.month, end: null, a: war.a.slice(), b: war.b.slice(), victors: null, losers: null, treaty: null, outcome: null });
   const count = war.a.length + war.b.length;
   logNews(game, `What began as the ${war.oldName} has become the ${war.name}: ${count} nations and ${gp} great powers are at war.`, 'war', war.a.concat(war.b));
+  if (typeof chronicle === 'function') chronicle(game, 'worldWar', war.a.concat(war.b), 1, { name: war.name, n, a: war.a.slice(), b: war.b.slice() });
   if (game.player >= 0) {
     const inIt = sideOf(war, game.player);
     notify(game, `The ${war.name}`, `The ${war.oldName} has engulfed the world. ${count} nations, among them ${gp} great powers, are now at war: ${war.a.map(id => game.countries[id].name).join(', ')} against ${war.b.map(id => game.countries[id].name).join(', ')}. ${inIt ? 'Every factory and every family will feel it. Our rivals are mobilizing; so should we.' : 'We are not in it yet, but shipping is disrupted everywhere, and our allies may call on us.'}`);
@@ -274,6 +275,7 @@ function peaceConference(game, war) {
   if (!winners.length || score < 15) {
     if (rec) { rec.outcome = 'stalemate'; rec.victors = []; rec.losers = []; }
     logNews(game, `The ${war.name} ends in an armistice: exhausted, neither side can claim victory.`, 'war', war.a.concat(war.b));
+    if (typeof chronicle === 'function') chronicle(game, 'peaceConference', war.a.concat(war.b), 0.5, { name: war.name, outcome: 'armistice' });
     return;
   }
   const lead = winners.slice().sort((x, y) => strength(game.countries[y]) - strength(game.countries[x]))[0];
@@ -327,6 +329,7 @@ function peaceConference(game, war) {
   }
   if (rec) { rec.outcome = winSide; rec.victors = winners; rec.losers = losers; rec.treaty = treaty; }
   logNews(game, `The ${war.name} ends with the ${treaty}. ${lines.join('; ')}.`, 'war', war.a.concat(war.b));
+  if (typeof chronicle === 'function') chronicle(game, 'peaceConference', winners.concat(losers), clamp(score / 100, 0.2, 1), { name: war.name, treaty, victors: winners.slice(), losers: losers.slice() });
   if (winners.includes(game.player)) notify(game, `Victory: the ${treaty}`, `The ${war.name} is over and our side has won. ${lines.join('; ')}. The losers will remember this peace.`);
 }
 

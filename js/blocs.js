@@ -62,6 +62,7 @@ function foundBloc(game, founderId, type, name) {
   };
   game.blocs.push(b);
   logNews(game, `${F.name} founds the ${b.name}.`, 'diplo', [founderId]);
+  if (typeof chronicle === 'function') chronicle(game, 'blocFounded', [founderId], 0.4, { name: b.name, type });
   return b;
 }
 
@@ -73,12 +74,14 @@ function joinBloc(game, b, id) {
     b.tariff = b.members.reduce((s, m) => s + game.countries[m].policy.tariff, 0) / b.members.length;
   }
   logNews(game, `${game.countries[id].name} joins the ${b.name}.`, 'diplo', [id, ...b.members]);
+  if (typeof chronicle === 'function') chronicle(game, 'blocJoin', b.members.slice(), 0.4, { name: b.name, type: b.type, joined: id });
 }
 
 function leaveBloc(game, b, id, why) {
   b.members = b.members.filter(m => m !== id);
   for (const m of b.members) addRel(game, id, m, why === 'expelled' ? -25 : -12);
   logNews(game, `${game.countries[id].name} ${why === 'expelled' ? 'is expelled from' : 'leaves'} the ${b.name}.`, 'diplo', [id, ...b.members]);
+  if (typeof chronicle === 'function') chronicle(game, 'blocLeave', [id, ...b.members], why === 'expelled' ? 0.6 : 0.4, { name: b.name, type: b.type, left: id, expelled: why === 'expelled' });
   if (b.leader === id && b.members.length) b.leader = b.members.slice().sort((x, y) => strength(game.countries[y]) - strength(game.countries[x]))[0];
   if (b.members.length < 2) dissolveBloc(game, b);
 }
