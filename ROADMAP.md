@@ -35,11 +35,11 @@ Open questions about where the game should go, in plain language, each with the 
 - **Should you be pulled into great-power crises you did not choose?** *Default:* a great-power player is asked to take a side whenever a crisis touches its kin, its debtors or its bloc, and can always stay out at a cost in relations with the side that asked (see "Great-power crises"). The alternative is to be asked only when one of your allies leads a side.
 - **Should a free game end?** *Default:* each start offers an end date about a century on, when the history book opens as the final chapter with its verdict, and you may keep playing; "no end" is a choice at the start (see "An end and a reckoning"). The alternative is to keep today's endless game, with the verdict only when you open the history book.
 - **Should the verdict judge you by the aim you chose?** *Default:* yes: at the start you name the world as it should be (a free democracy, a workers' state, a faith state, an empire, a prosperous neutral, or none), and the verdict measures how far you got and what it cost. The alternative is one verdict for everyone, as today.
-- **How fine should command be in a war?** *Default:* a handful of armies per nation (one per front, more in a world war), each of which the player can order, move to any front or province, and point with an arrow; no divisions and no unit-by-unit moves. The alternative is a corps level under each army for players who want more. See Milestone 5b.
-- **Should a big battle stop the clock and ask?** *Default:* yes, at most one battle every few months per war (the largest, or one that decides a pocket or a capital) gives a short report and a choice: commit the reserves, hold or fall back. The alternative is that battles never interrupt and only show on the map. See Milestone 5b.
+- **Should a big battle stop the clock and ask?** *Default:* no: armies are moved by hand on the map, so the big decisions are already the player's; a big battle gives a short report when it ends. The alternative is a choice when the largest battles begin (commit the reserves, hold or fall back). See Milestone 5b.
+- **How many armies should a nation have?** *Default:* a handful in peace, more as it mobilizes and grows (roughly one per few million people), so a world war has dozens of figures on the map but a small war only a few. Every army is a figure the player can move; there are no divisions inside them. See Milestone 5b.
 
 **Decided:**
-- **War, thought bigger** (December 2026). Milestone 5 becomes "War, from crisis to peace": war is more interactive (armies the player commands on the map, supply lines that can be cut, big battles as moments of decision), and the milestone adds the road to war (mobilization, ultimatums, arms races, proxy wars), occupation and its aftermath (occupation policy, resistance and partisans, what conquered land becomes), and war that fights differently in each era from 1836 to 2000. It stays late in the Order (item 22); great-power crises (16b) still come first. See Milestone 5.
+- **War, thought bigger** (December 2026). Milestone 5 becomes "War, from crisis to peace": war is more interactive: armies are toy-soldier figurines the player clicks and moves from province to province, as in Europa Universalis (fighting where they meet, sieges, supply and attrition, fleets as model ships), and the milestone adds the road to war (mobilization, ultimatums, arms races, proxy wars), occupation and its aftermath (occupation policy, resistance and partisans, what conquered land becomes), and war that fights differently in each era from 1836 to 2000. It stays late in the Order (item 22); great-power crises (16b) still come first. See Milestone 5.
 - **New portrait art is generated, in the existing style** (December 2026). No commissioned art. The brief (style, the chroma-key and base-bust pipeline, the list of layers and prompt patterns) is `assets/portraits/ART_BRIEF.md`.
 - **How taxes are split** (December 2026; the owner chose the default): three lines, an income tax (flat or progressive), a land and property tax, and an excise on goods (4c, step 3, built in PR 252).
 - **The world's stock of foreign currency grows with the world economy, as in history** (December 2026): gold was mined, and later reserve currencies were issued. Until then, reserves only moved between nations, so while world output doubled their share of it halved and most nations sat short of foreign currency. First pass built (4d, the arrears trap, step 2): new world money keeps the stock's starting ratio to world output and is shared by the size of each economy; gold mines and a reserve currency issued by the leading economy are next.
@@ -1480,7 +1480,7 @@ The world moves in monthly jumps: every nation updates at once, news arrives in 
 
 ## Milestone 5: War, from crisis to peace (XL, in parts)
 
-**Design principle:** war should be an economic and political act, not a separate game. We take the parts of Hearts of Iron that make war about places and timing (fronts, breakthroughs, supply, encirclement) and skip the parts that demand constant micromanagement (division templates, combat width, an order for every unit every day). The war layer runs itself; the player steps in for the big decisions and goes back to running the country.
+**Design principle:** war should be an economic and political act, not a separate game. We take the hands-on part of Europa Universalis (armies as figures you move on the map, battles where they meet, sieges, supply limits) and skip the parts that demand constant micromanagement (division templates, combat width, regiment-by-regiment composition). Armies are few enough to move by hand, and their generals can run them when the player turns back to running the country.
 
 Already in place (first pass): occupation until peace, fighting along the front by province, terrain, encirclement and sea supply, postures, general mobilization.
 
@@ -1488,7 +1488,7 @@ Already in place (first pass): occupation until peace, fighting along the front 
 
 **The owner's direction (December 2026): think bigger.** War should be *more interactive*: a war is something the player plays on the map, week by week, not a number that runs itself. Around it, the milestone also covers **the road to war** (crises, mobilization, ultimatums, arms races), **occupation and its aftermath**, and **war that changes through the eras**, from 1836 to 2000. The design principle above still holds: war grows out of the economy and politics and feeds back into them, and the AI fights by the same rules. It stays late in the Order (item 22, the owner's decision); its parts are listed in the order they would be built.
 
-**Interactive, but never a chore.** A war asks for a decision every few weeks of game time and rewards attention, but every army also has its own commander (the same planner the AI uses), so a player who looks away keeps a sensible war going. No division templates, no combat width, no unit counts in the hundreds.
+**Interactive, but never a chore.** The player moves armies by hand, but every army also has a general who can run it (the same planner the AI uses), so a player who looks away keeps a sensible war going. No division templates, no combat width, no unit counts in the hundreds.
 
 ### 5a. The road to war (M each)
 
@@ -1499,17 +1499,21 @@ Builds on "Great-power crises" (Order item 16b), which comes first and makes dis
 - **Arms races:** a rival's build-up (a dreadnought programme, later missiles) is visible and named; matching it costs budget and steel, ignoring it shifts the balance and the AI's willingness to fight. The navy and arms interest groups, and the arms tycoons (14b), push for it.
 - **Wars short of war:** arming rebels and proxy wars, volunteers, blockades and embargoes declared without a war.
 
-### 5b. Commanding the war (M each, measured step by step)
+### 5b. Toy soldiers: commanding the war on the map (M each, measured step by step)
 
-Its first steps are the ones drafted as "Armies you command" (PR #251, kept as a draft by the owner's decision).
-- **Armies on the map:** a handful of armies per nation at war (one per front to start, more in a world war), each with men, arms, organization and a general. Strength reads the men actually serving and the arms they have. Their sum is the army.
-- **Orders on the map:** *hold* (entrenchment builds over weeks), *advance* (push the whole line), *spearhead* (draw an arrow to a target: the army concentrates, breaks through and drives deep), *move* (to another front or to a province to plug a gap, taking time that depends on distance, railways and roads), *withdraw* to a line. The AI uses the same orders, aiming at capitals, claimed land and land lost in its last defeat.
-- **Supply you can see and cut:** supply flows from the capital, ports and depots along held provinces and railways, and fades with distance and poor infrastructure. Out-of-supply armies lose organization; pockets that stay cut off surrender. The supply lines are drawn on the map, so the player sees a pocket forming and can try to break out or relieve it. Shortages of arms at home show at the front.
-- **Battles as moments:** a big battle (the largest of a war, or one that decides a pocket or a capital) stops the clock with a short report from the general and a choice: commit the reserves, hold, or fall back. Small battles stay on the map as markers. At most one such moment every few months, so it stays an occasion.
-- **Generals in command:** one per army, with renown, experience, the two command traits and coup risk as today. Choosing who commands is a political choice (a loyal mediocrity or a brilliant, ambitious officer).
-- **The sea:** fleets as a few squadrons per nation that contest sea zones: landings (an order to an army, needing control of the zone), blockades that cut world-market trade and starve the enemy's supply, convoy raiding.
-- **The air** (from the 1914 era): air power assigned to a front or a city as superiority over a region, with strategic bombing of industry from the 1940s. Not units.
-- **Time:** wars run on the weekly steps the economy already uses, with army movement and battles daily ("Time and pacing", stage 2). On the map: army counters, the front line, plan arrows, battle markers, supply lines and pockets.
+**The owner's decision (December 2026):** armies are figurines on the map that the player clicks and moves from province to province, as in Europa Universalis, not front lines drawn between the sides. They are models in the tabletop look the map already has (the model trains and ships): a painted soldier figure in the nation's colors, with a small banner showing its size. This replaces the front-based plan in PR #251, which stays a draft.
+- **Armies as figurines:** each nation has a few armies (more as it grows and mobilizes), each with men, arms, organization and a general, standing in a province. Strength reads the men actually serving and the arms they have. Their sum is the army. Armies can be split, merged and raised in a province (from its soldier pops, "Manpower from the pops").
+- **Click and move:** select an army, click a province, and it marches there along the shortest path, a province at a time, at a speed set by terrain, roads and railways, with the route drawn on the map and the figure walking along it. Moves can be queued, and an army can be told to stop, hold or retreat.
+- **Battles where armies meet:** when enemy armies stand in the same province, they fight: terrain, entrenchment, generals, numbers, arms and organization decide it, the battle is shown on the map (figures facing off, a battle marker), and the loser retreats to a neighbouring province or is destroyed if it has nowhere to go. Every battle is recorded as today (`recordBattle`), with its dead leaving the pops.
+- **Occupation by presence:** an army that stands in an undefended enemy province occupies it after some weeks; fortified provinces and capitals need a siege. War score comes from what is occupied and what is won in battle, as today.
+- **Supply and attrition:** each province can feed only so many men, by its people, harvest and infrastructure. Too large an army in one place, or one deep in enemy land, cut off from the capital and ports, loses men and organization each month. An army surrounded with no line home surrenders. The supply limit shows on the map when an army is selected, so the player sees where they can go.
+- **Generals:** one per army, with renown, experience, the two command traits and coup risk as today. Choosing who commands is a political choice (a loyal mediocrity or a brilliant, ambitious officer).
+- **Big battles as moments:** the largest battles (or one that decides a capital) give a short report from the general when they end, with what was won and lost.
+- **Fleets as model ships:** a few fleets per nation that the player moves between sea zones the same way: they fight fleets they meet, blockade ports (cutting world-market trade and supply), and carry armies for landings.
+- **The air** (from the 1914 era): air power assigned to a province or region as superiority, with strategic bombing of industry from the 1940s. Not figurines.
+- **The AI** moves its armies and fleets by the same rules, aiming at capitals, claimed land, land lost in its last defeat, and enemy armies it can beat. An army the player leaves alone can be given to its general to run with the same planner.
+- **Time:** wars run on the weekly steps the economy already uses, with marching and battles daily ("Time and pacing", stage 2), so armies move smoothly while the calendar runs. The game can be paused to give orders.
+- *Steps:* (1) armies as figurines in provinces, built from today's army, with AI and player moves; (2) battles where armies meet and occupation by presence, replacing today's front sectors; (3) supply and attrition; (4) generals per army; (5) fleets and landings. Each measured against main.
 
 ### 5c. The war economy and the home front (M each)
 
@@ -1529,15 +1533,15 @@ Today occupied provinces only change hands at the peace and have unrest. Occupat
 
 The same system with different numbers and different orders, so each era fights differently. Each era is data (`eras` from the 1836 start), and doctrines and new arms come through the technology tree.
 - **1836–1870, marching armies:** slow movement, short campaigns decided by one or two big battles, disease killing more than bullets, sail turning to steam, small professional armies plus militia.
-- **1870–1918, mass armies and railways:** conscription and reserves make mobilization the decisive move, railways move armies fast behind the front but not across it, defense dominates and fronts freeze into trenches with ruinous casualties, dreadnought races.
+- **1870–1918, mass armies and railways:** conscription and reserves make mobilization the decisive move, railways move armies fast behind the front but not across it, defense dominates and armies dig into trench lines that barely move with ruinous casualties, dreadnought races.
 - **1918–1945, breakthrough:** tanks and aircraft bring back the spearhead and the pocket, air superiority and strategic bombing, carriers and submarines, total war economies.
 - **1945–1990, the shadow of the bomb:** nuclear powers cannot fight each other directly without catastrophe, so they fight by proxy, by insurgency and in limited wars. Deterrence is a posture and a budget, nuclear use is a terrible choice with world-wide consequences, and decolonization wars are fought against guerrillas.
 - **1990–2000s, precision and insurgency:** small professional armies, precision strikes that win the battle quickly, and occupations that are long, costly and politically unpopular. Sanctions as a weapon.
-- **Measure per era:** the length of wars, battles and dead per war, how often fronts freeze, and how often wars end in a negotiated peace, against what the era's history suggests.
+- **Measure per era:** the length of wars, battles and dead per war, how often wars bog down in trench lines, and how often wars end in a negotiated peace, against what the era's history suggests.
 
 ### Measure (the whole milestone)
 
-Each step against main on the balance report (wars, world wars and their length, regime changes, war finance crises, the war dead) and speed, plus how many orders a player gives in a typical war and how many of the AI's wars end with a pocket or a breakthrough.
+Each step against main on the balance report (wars, world wars and their length, regime changes, war finance crises, the war dead) and speed, plus how many orders a player gives in a typical war and how many of the AI's wars are won by beating the enemy's armies rather than by attrition.
 
 ### Already started: armies come from the economy and the pops
 
@@ -1550,7 +1554,7 @@ Manpower is drawn from soldier and peasant pops (and leaves the workforce); equi
   - **Measure:** unemployment, wages and growth in nations that mobilize; army sizes before and after (the balance report's war and regime-change counts must stay in range); the war dead per world.
 
 **Retune world wars** (built early in History makers, on the first-pass war layer):
-- **Pacing:** their length, the exhaustion limit for seeking peace, and the four-month test before a war counts as a world war, all tuned to monthly fronts.
+- **Pacing:** their length, the exhaustion limit for seeking peace, and the four-month test before a war counts as a world war, all tuned to armies that march and fight on the map.
 - **Total war:** replace the stand-ins with the war economy (rationing, converted factories, war bonds) and naval blockades. Today AI powers simply mobilize, and every nation's trade openness drops.
 - **Peace terms:** decided by war goals, not war score.
 - **War dead:** taken out of the soldier pops, not only counted (part of the first step above, which comes earlier).
@@ -1967,7 +1971,7 @@ Ideas for after (or alongside) the milestones. They follow the same design philo
 20. **AI ambitions and personalities, with the graphics-card map**, plus the first art commissions: an art direction document, map textures and an icon set. The war layer needs the new map for army counters, fronts, plan arrows and supply routes.
 21. **The world newspaper and history book.** This can move earlier. World wars, treaties and the figures of the age are natural headlines and chapters. With the structured history records (item 19) in place, headlines and chapters come from the records, not from matching the log's wording.
 21b. **An end and a reckoning** (S–M each; from the status chart, December 2026; see "Three gaps found by the status chart"): an end date chosen at the start with the history book's verdict as the final chapter (small, can come earlier), the verdict judged by the aim the player chose, and the world's standing during play.
-22. **Milestone 5: war, from crisis to peace.** Moved later at the owner's decision (a political simulator): war is the extreme end of politics. Rethought bigger in December 2026 (the owner's decision): the road to war (5a), commanding the war interactively on the map (5b), the war economy and home front (5c), occupation and its aftermath (5d), and war through the eras (5e, with Milestone 6). Its first step, manpower from the pops, is item 15; great-power crises (16b) come before it.
+22. **Milestone 5: war, from crisis to peace.** Moved later at the owner's decision (a political simulator): war is the extreme end of politics. Rethought bigger in December 2026 (the owner's decision): the road to war (5a), toy-soldier armies moved by hand from province to province (5b), the war economy and home front (5c), occupation and its aftermath (5d), and war through the eras (5e, with Milestone 6). Its first step, manpower from the pops, is item 15; great-power crises (16b) come before it.
 23. **Eras and scenarios (Milestone 6) and the desktop release,** together toward a public release. Superpowers and the cold war come with the eras, and each era adds its share of the technology tree.
 
 Later: Milestone 8 (intrigue, viewpoints and lawmakers; dynasties moved to item 14c), world scale (as the map and Web Worker allow), a fantasy conversion, and the rest of Beyond the milestones.
