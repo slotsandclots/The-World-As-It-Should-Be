@@ -31,10 +31,13 @@ const HOUSE = {
 TRAITS.sickly = { name: 'Sickly', desc: 'Frail since childhood: poor health that fails early', inherit: 0.33, conflicts: ['robust'] };
 TRAITS.robust = { name: 'Robust', desc: 'Strong constitution: rarely ill, ages well', inherit: 0.33, conflicts: ['sickly'] };
 
+// The stream lives on the game as a hidden (non-enumerable) property, so copies of a game (structuredClone,
+// saves) carry only its state, kin.rs, which is brought up to date after every month.
 function kinRng(game) {
   if (!game._kinRng) {
-    game._kinRng = makeRng(String(game.seed) + '|kin');
-    if (game.kin && game.kin.rs != null) game._kinRng.setState(game.kin.rs);
+    const r = makeRng(String(game.seed) + '|kin');
+    if (game.kin && game.kin.rs != null) r.setState(game.kin.rs);
+    Object.defineProperty(game, '_kinRng', { value: r, writable: true, configurable: true, enumerable: false });
   }
   return game._kinRng;
 }
@@ -341,6 +344,7 @@ function ensureHouses(game) {
   if (game.kin) return game.kin;
   game.kin = { houses: {}, people: {}, byChar: {}, bySeat: {}, next: HOUSE.KIN_ID0, nextHouse: 1, log: [], rs: null };
   for (const c of game.countries) if (c.alive) syncNation(game, c);
+  game.kin.rs = kinRng(game).getState();
   return game.kin;
 }
 
@@ -459,6 +463,7 @@ function tickHouses(game, c) {
     }
     trimHouse(game, h, c);
   }
+  K.rs = rng.getState();
 }
 
 // A political family long out of office is forgotten: its records go, so saves stay small. Royal houses
