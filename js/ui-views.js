@@ -871,9 +871,9 @@ Object.assign(UI, {
   },
 
   // The tax and spending sliders (the Economy page and the economy screen).
-  policySlidersHtml(c, g) {
+  policySlidersHtml(c, g, keys) {
     let h = '';
-    for (const k of Object.keys(POLICY_LIMITS)) {
+    for (const k of keys || Object.keys(POLICY_LIMITS)) {
       const L = POLICY_LIMITS[k];
       h += `<div class="slider-row"><label><span>${L.label}</span><b id="pv-${k}">${this.policyValue(c, k)}</b></label>
         <input type="range" data-policy="${k}" min="${L.min}" max="${L.max}" step="${L.step}" value="${(c.budgetBill && c.budgetBill.to[k] != null) ? c.budgetBill.to[k] : (c.budgetDraft && c.budgetDraft[k] != null) ? c.budgetDraft[k] : c.policy[k]}" ${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? 'disabled' : ''}><small>${k === 'military' && c.treaty && c.treaty.until > g.month && !c.treaty.broken ? `<b class="warn">${c.treaty.subject ? `Our overlord's limit: ${c.treaty.milCap}% of GDP while we are its subject` : `Treaty limit: ${c.treaty.milCap}% of GDP until ${gameDate(g, c.treaty.until)}`}. Going over it breaks the treaty.</b> ` : ''}${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? `Set by the ${esc(economicBloc(g, c.id).name)}: ${pct(effectiveTariff(g, c))} on imports from outside the bloc.` : L.hint}${spendFloorNote(c, k)}</small></div>`;

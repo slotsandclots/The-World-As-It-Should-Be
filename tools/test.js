@@ -4630,7 +4630,7 @@ test('events survive missing actors and aiOptionWeight passes event context', ()
 
 test('interface files stay read-only so the simulation can move to a Web Worker', () => {
   const fs = require('fs'), path = require('path');
-  const files = ['js/ui.js', 'js/ui-views.js', 'js/ui-dialogs.js', 'js/ui-trade.js', 'js/ui-charts.js', 'js/ui-govscreen.js', 'js/ui-econscreen.js', 'js/outliner.js'];
+  const files = ['js/ui.js', 'js/ui-views.js', 'js/ui-dialogs.js', 'js/ui-trade.js', 'js/ui-charts.js', 'js/ui-govscreen.js', 'js/ui-econscreen.js', 'js/ui-tradescreen.js', 'js/outliner.js'];
   const hits = [];
   for (const rel of files) {
     const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
