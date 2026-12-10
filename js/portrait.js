@@ -166,13 +166,24 @@ function portraitResolveSpec(ch, opts) {
   const stressed = (ch.loyalty != null && ch.loyalty < 30) || ch.stance === 'radical'
     || traits.includes('paranoid') || traits.includes('cruel');
 
+  // Inherited looks (houses.js): a family member's genes stand in for the first three draws, which are the
+  // head, the skin tint and the hair colour. The draws are still made, so the rest of the face is unchanged.
+  const G = ch.genes || null;
+  const gpick = (u, n) => (G ? Math.min(n - 1, Math.floor(u * n)) : null);
   const headPool = female ? pack.heads.female : pack.heads.male;
-  const headEntry = headPool[rng.int(0, headPool.length - 1)];
-  const skinTint = headEntry.tints && headEntry.tints.length
-    ? headEntry.tints[rng.int(0, headEntry.tints.length - 1)]
-    : null;
+  let hi = rng.int(0, headPool.length - 1);
+  if (G) hi = gpick(G.head, headPool.length);
+  const headEntry = headPool[hi];
+  let skinTint = null;
+  if (headEntry.tints && headEntry.tints.length) {
+    let ti = rng.int(0, headEntry.tints.length - 1);
+    if (G) ti = gpick(G.skin, headEntry.tints.length);
+    skinTint = headEntry.tints[ti];
+  }
 
-  const baseHairHex = PORTRAIT_HAIR_PALETTE[rng.int(0, PORTRAIT_HAIR_PALETTE.length - 1)];
+  let hairI = rng.int(0, PORTRAIT_HAIR_PALETTE.length - 1);
+  if (G) hairI = gpick(G.hair, PORTRAIT_HAIR_PALETTE.length);
+  const baseHairHex = PORTRAIT_HAIR_PALETTE[hairI];
   const grayness = clamp((age - 44) / 32, 0, 1) * rng.range(0.55, 0.95);
   const hairHex = grayness > 0.10 ? mixHex(baseHairHex, '#dedbd3', grayness) : baseHairHex;
 
@@ -559,9 +570,14 @@ function portraitFallbackSVG(ch, opts) {
   const size = opts.size || 72;
   const gov = opts.gov || null;
   const rng = makeRng(ch.look || ch.id || 1);
-  const skin = SKIN_TONES[rng.int(0, SKIN_TONES.length - 1)];
+  const G = ch.genes || null;
+  let si = rng.int(0, SKIN_TONES.length - 1);
+  if (G) si = Math.min(SKIN_TONES.length - 1, Math.floor(G.skin * SKIN_TONES.length));
+  const skin = SKIN_TONES[si];
   const age = ch.age || 40;
-  const baseHair = HAIR_COLORS[rng.int(0, HAIR_COLORS.length - 1)];
+  let hci = rng.int(0, HAIR_COLORS.length - 1);
+  if (G) hci = Math.min(HAIR_COLORS.length - 1, Math.floor(G.hair * HAIR_COLORS.length));
+  const baseHair = HAIR_COLORS[hci];
   const grayness = clamp((age - 46) / 30, 0, 1) * rng.range(0.55, 1);
   const hair = grayness > 0.14 ? mixHex(baseHair, '#dcdad4', grayness) : baseHair;
   const hairHi = mixHex(hair, '#ffffff', 0.18);

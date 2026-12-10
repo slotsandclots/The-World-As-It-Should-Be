@@ -12,6 +12,7 @@ const WORKSPACE_STORAGE_KEY = 'twaisb_workspace_v1';
 const TAB_VIEW_METHODS = {
   overview: 'viewOverview',
   leader: 'viewLeader',
+  house: 'viewHouse',
   politics: 'viewPolitics',
   legislature: 'viewLegislature',
   economy: 'viewEconomy',
