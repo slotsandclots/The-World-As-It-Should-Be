@@ -4,7 +4,7 @@
 // clearing every other prompt, and counts what the player was asked to decide each game year:
 // events, elections, uprisings and movements, crises, offers from other nations. It reports the
 // decisions per year, the years with none, the longest quiet stretch, how much of the event pool was
-// seen, and how often other nations approached the player (offers, calls to arms, peace offers).
+// seen, how many events were chances to take (`chance: true`) rather than problems, and how often other nations approached the player (offers, calls to arms, peace offers).
 //
 //   node tools/density.js                       6 worlds × 40 years, the middle-sized nation
 //   node tools/density.js --pick democracy      the first nation with free elections
@@ -27,6 +27,7 @@ function playWorld(seed) {
     // The decision kinds (events.js); listed here too so the tool can measure a branch that predates them.
     const DT = typeof DECISION_TYPES !== 'undefined' ? DECISION_TYPES : new Set(${JSON.stringify(['event','election','movement','uprising','civilWarChoice','secession','deposed','allyCall','peaceOffer','blocInvite','payCrisis','debtCrisis','currencyRun','bankRescue','diploOffer'])});
     const years = [], gaps = [], seen = {}, types = {};
+    let chances = 0;
     let last = g.month;
     for (let y = 0; y < ${YEARS} && !g.over; y++) {
       let n = 0;
@@ -39,6 +40,7 @@ function playWorld(seed) {
           gaps.push(g.month - last); last = g.month;
           if (p.type === 'event') {
             seen[p.id] = (seen[p.id] || 0) + 1;
+            if ((eventById(p.id) || {}).chance) chances++;
             const c = g.countries[g.player], o = eventOptions(g, c, p);
             if (o.length) resolveEvent(g, p, o[0].i);
           }
@@ -48,7 +50,7 @@ function playWorld(seed) {
     }
     gaps.push(g.month - last);
     const c = g.countries[g.player];
-    return JSON.stringify({ seed: ${JSON.stringify(seed)}, name: c.name, gov: c.gov, years, gaps, seen, types, pool: EVENTS.length });
+    return JSON.stringify({ seed: ${JSON.stringify(seed)}, name: c.name, gov: c.gov, years, gaps, seen, types, chances, pool: EVENTS.length, chancePool: EVENTS.filter(e => e.chance).length });
   })()`));
 }
 
@@ -63,17 +65,19 @@ const summary = {
   worlds: worlds.length, nationYears: yearsAll.length, pick: PICK,
   decisionsPerYear: +(sum(yearsAll) / yearsAll.length).toFixed(2),
   eventsPerYear: +((types.event || 0) / yearsAll.length).toFixed(2),
+  chancesPerYear: +(sum(worlds.map(w => w.chances)) / yearsAll.length).toFixed(2), chanceShare: +(sum(worlds.map(w => w.chances)) / Math.max(1, types.event || 0)).toFixed(2), chancePool: worlds[0].chancePool,
   emptyYearShare: +(yearsAll.filter(n => n === 0).length / yearsAll.length).toFixed(3),
   longestQuietMonths: Math.max(...worlds.flatMap(w => w.gaps)),
   medianLongestQuiet: worlds.map(w => Math.max(...w.gaps)).sort((a, b) => a - b)[Math.floor(worlds.length / 2)],
   approachesPer100Years: +(sum(APPROACH.map(k => types[k] || 0)) / yearsAll.length * 100).toFixed(1),
   eventPool: worlds[0].pool, eventsSeen: Object.keys(seen).length,
-  mostRepeated: Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 5),
+  mostRepeated: Object.entries(seen).sort((a, b) => b[1] - a[1]).slice(0, 5), seen,
   types,
 };
 if (JSON_OUT) { console.log(JSON.stringify(summary, null, 1)); process.exit(0); }
 for (const w of worlds) console.log(`${w.seed.padEnd(10)} ${w.name.padEnd(14)} ${w.gov.padEnd(15)} ${(sum(w.years) / w.years.length).toFixed(2)}/yr  empty years ${w.years.filter(n => !n).length}/${w.years.length}  longest quiet ${Math.max(...w.gaps)} months`);
 console.log(`\nDecisions per year      ${summary.decisionsPerYear} (events ${summary.eventsPerYear})`);
+console.log(`Chances to take        ${summary.chancesPerYear} per year (${Math.round(summary.chanceShare * 100)}% of events; ${summary.chancePool} such events in the pool)`);
 console.log(`Years with none         ${(summary.emptyYearShare * 100).toFixed(1)}%`);
 console.log(`Longest quiet stretch   ${summary.longestQuietMonths} months (median world ${summary.medianLongestQuiet})`);
 console.log(`Approaches from abroad  ${summary.approachesPer100Years} per 100 years`);

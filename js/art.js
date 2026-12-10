@@ -186,6 +186,7 @@ const EVENT_SCENES = {
   paramilitaryClash: 'army', hereticalSect: 'temple', nobleTaxPrivilege: 'palace',
   whistleblower: 'press', droughtHarvest: 'harvest', borderSmugglersKin: 'diplomacy', factoryFireSafety: 'factory',
   merchantFleetBoom: 'harbor', regionalFair: 'harvest', monumentProject: 'city', armsRaceProposal: 'army',
+  figurePatronage: 'press', inventorPatent: 'university', branchLine: 'rail', neighborWarArms: 'army', exportWindfall: 'harbor', foreignInvestors: 'factory',
 };
 
 // Painted oil-plate files under assets/events/<plate>.webp (with SVG fallback beneath).

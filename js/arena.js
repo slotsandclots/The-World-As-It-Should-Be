@@ -24,7 +24,9 @@ const EVENTS_MORE_AI = ['tenementFire', 'choleraOutbreak', 'ruralExodus', 'housi
   'breadShortage', 'steelTrust', 'railwayMania', 'smugglingRing', 'dockCongestion', 'armsProfiteers', 'languageSchools', 'provocativeBook',
   'immigrantQuarter', 'brainDrain', 'pressWar', 'antiWarRally', 'warHero', 'veteransMarch', 'diplomaticAsylum', 'courtBlocksDecree',
   'backbencherRevolt', 'quotaFalsified', 'partyCongressSplit', 'paramilitaryClash', 'hereticalSect', 'nobleTaxPrivilege', 'whistleblower',
-  'borderSmugglersKin', 'factoryFireSafety', 'merchantFleetBoom', 'armsRaceProposal', 'breakthrough'];
+  'borderSmugglersKin', 'factoryFireSafety', 'merchantFleetBoom', 'armsRaceProposal', 'breakthrough',
+  // Chances to take (Content density, step 3).
+  'figurePatronage', 'inventorPatent', 'branchLine', 'neighborWarArms', 'exportWindfall', 'foreignInvestors'];
 const AI_EVENTS = ['strike', 'generals', 'opposition', 'border', 'spy', 'plot', 'ministerScandal',
   'generalUltimatum', 'ministerResigns', 'debate', 'manifesto', 'summit', 'heirTrouble', 'royalWedding', 'scandal', 'disaster', 'students', 'agitation', 'march', 'revival', 'boom',
   ...EVENTS_MORE_AI];
@@ -32,7 +34,7 @@ const AI_EVENTS = ['strike', 'generals', 'opposition', 'border', 'spy', 'plot', 
 // How attractive an option is to an AI government.
 function aiOptionWeight(game, c, ev, o, i, ctx) {
   if (o.cond && !o.cond(game, c, ctx || {})) return 0;
-  if (o.ai) return Math.max(0, o.ai(game, c));
+  if (o.ai) return Math.max(0, o.ai(game, c, ctx || {}));
   const fx = o.fx || {}, base = GOVS[c.gov].base;
   let w = 1 + (fx.legitimacy || 0) * 0.04 + (fx.stability || 0) * 0.05 + (fx.approval || 0) * 0.03 - (fx.unrest || 0) * 0.04;
   for (const f in base) w += (fx[f] || 0) * 0.04 * base[f];
@@ -82,7 +84,8 @@ function tickAICrises(game, c) {
   // Everyday events come at the player's cadence: more often the longer the nation has been quiet (events.js).
   if (game.rng.chance(perStepChance(aiEventChance(game, c)))) {
     const cands = AI_EVENTS.map(eventById).filter(ev => ev && ev.cond(game, c, {}));
-    if (cands.length) aiCrisis(game, c, game.rng.weighted(cands, ev => ev.weight), {});
+    const quiet = aiQuietMonths(game, c);
+    if (cands.length) aiCrisis(game, c, game.rng.weighted(cands, ev => cadenceWeight(ev, quiet)), {});
   }
 }
 

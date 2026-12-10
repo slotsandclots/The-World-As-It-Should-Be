@@ -213,7 +213,7 @@ EVENTS.push(
     ],
   },
   {
-    id: 'publicHospital', kind: 'shock', title: 'A Philanthropist\'s Bequest', weight: 0.7, once: true,
+    id: 'publicHospital', chance: true, kind: 'shock', title: 'A Philanthropist\'s Bequest', weight: 0.7, once: true,
     cond: (game, c) => provincesOf(game, c.id).length > 0,
     text: (game, c) => `An aging industrialist offers a vast endowment to build a grand civic institution in ${capitalName(game, c)}, provided the state matches a share of the running costs.`,
     options: [
@@ -268,7 +268,7 @@ EVENTS.push(
     ],
   },
   {
-    id: 'resourceDiscovery', kind: 'shock', title: 'A Rich Seam Struck', weight: 0.8,
+    id: 'resourceDiscovery', chance: true, kind: 'shock', title: 'A Rich Seam Struck', weight: 0.8,
     cond: (game, c) => !!evFreeResourceProv(game, c),
     setup: (game, c) => {
       const f = evFreeResourceProv(game, c);
@@ -382,7 +382,7 @@ EVENTS.push(
     ],
   },
   {
-    id: 'railwayMania', kind: 'expression', title: 'Railway Mania', weight: 0.85,
+    id: 'railwayMania', chance: true, kind: 'expression', title: 'Railway Mania', weight: 0.85,
     cond: (game, c) => c.growthAvg > 0 && (c.policy.infrastructure || 0) < 7,
     text: (game, c) => `Speculators are flooding the bourse with prospectuses for a grand trunk railway linking the provinces to ${capitalName(game, c)}. Fortunes are being pledged overnight—some on solid surveys, others on thin air.`,
     options: [
@@ -571,7 +571,7 @@ EVENTS.push(
     ],
   },
   {
-    id: 'worldFair', kind: 'shock', title: 'The International Exposition', weight: 0.7, once: true,
+    id: 'worldFair', chance: true, kind: 'shock', title: 'The International Exposition', weight: 0.7, once: true,
     cond: (game, c) => !isAtWar(game, c.id) && c.stability > 45,
     text: (game, c) => `Foreign chambers of commerce invite ${c.name} to host a grand International Exposition of industry, science and art in ${capitalName(game, c)}. Pavilions of iron and glass would showcase our nation to the world.`,
     options: [
@@ -615,7 +615,7 @@ EVENTS.push(
     // graduates and the schools' budget to make one (graduates 3% of adults or more, education 3% of GDP or more;
     // about a fifth of nation-months, where before it fired whenever anything was being researched), and every
     // answer is measured in months of the nation's own research (researchRate), so a richer academy gains more.
-    id: 'breakthrough', kind: 'expression', title: 'Breakthrough at the Academy', weight: 0.85,
+    id: 'breakthrough', chance: true, kind: 'expression', title: 'Breakthrough at the Academy', weight: 0.85,
     cond: (game, c) => !!(c.research && c.research.current && TECHS[c.research.current]) && (c.uni || 0) >= ACADEMY.UNI && (c.policy.education || 0) >= ACADEMY.EDU,
     text: (game, c) => {
       const t = TECHS[c.research.current];
@@ -1005,7 +1005,7 @@ EVENTS.push(
     ],
   },
   {
-    id: 'merchantFleetBoom', kind: 'expression', title: 'Shipyards at Full Capacity', weight: 0.75,
+    id: 'merchantFleetBoom', chance: true, kind: 'expression', title: 'Shipyards at Full Capacity', weight: 0.75,
     cond: (game, c) => c.growthAvg > 0 && provincesOf(game, c.id).some(p => p.coastal),
     text: () => `Our coastal shipyards are overflowing with orders for steel-hulled freighters and trawlers. Shipwrights ask whether the state wants merchant capacity, fishing fleets, or naval gunboats on the slipways.`,
     options: [
@@ -1023,7 +1023,7 @@ EVENTS.push(
     ],
   },
   {
-    id: 'regionalFair', kind: 'shock', title: 'A Bumper Harvest Festival', weight: 0.75,
+    id: 'regionalFair', chance: true, kind: 'shock', title: 'A Bumper Harvest Festival', weight: 0.75,
     cond: (game, c) => !isAtWar(game, c.id) && c.econ && c.econ.prices && c.econ.prices.grain <= GOODS.grain.base * 1.15,
     text: (game, c) => `Golden weather has brought in the richest harvest in a decade across ${c.name}. Granaries are full to the rafters and provincial fairs are alive with music, livestock auctions and cheap bread.`,
     options: [
@@ -1038,7 +1038,7 @@ EVENTS.push(
     ],
   },
   {
-    id: 'monumentProject', kind: 'shock', title: 'A Grand Civic Monument', weight: 0.7, once: true,
+    id: 'monumentProject', chance: true, kind: 'shock', title: 'A Grand Civic Monument', weight: 0.7, once: true,
     cond: (game, c) => c.stability > 40,
     text: (game, c) => `Architects have presented plans for a soaring marble triumphal arch and boulevard at the heart of ${capitalName(game, c)} to celebrate the nation's history. Critics call it vanity while workers welcome the stonecutting jobs.`,
     options: [
@@ -1081,6 +1081,221 @@ EVENTS.push(
       { label: 'Seek a diplomatic detente instead of an arms race', fx: { military: -4, intelligentsia: 4 },
         ai: (game, c) => 0.3 + Math.max(0, -c.ideo.auth) * 0.8 + (evTrait(c, 'diplomat') || evTrait(c, 'cautious') ? 0.8 : 0) - (evTrait(c, 'militarist') ? 0.25 : 0),
         run: (game, c, ctx) => { if (ctx.other != null && game.countries[ctx.other]) addRel(game, c.id, ctx.other, 14); return 'Envoys open talks to cool frontier tensions. Relations +14.'; } },
+    ],
+  },
+);
+
+// ==================================================== CHANCES TO TAKE (ROADMAP, "Content density", step 3)
+// A quiet, well-run nation should meet opportunities as well as fires to put out. Each of these fires
+// because the simulation got somewhere good (a famous writer at home, an inventor with a patent, a
+// booming province, a war next door, a world price in our favour, a friendly richer power), and every
+// answer changes something real: savings, buildings, research, policies, relations or a person.
+
+// A famous writer or thinker of ours, at home, neither banned nor already a pensioner of the state.
+function evFamousFigure(game, c, kinds) {
+  const fs = (c.figures || []).filter(f => kinds.includes(f.kind) && f.alive !== false && !f.banned && f.exile == null && !(f.patron > game.month) && (f.renown || 0) >= 20);
+  return fs.length ? fs.slice().sort((a, b) => b.renown - a.renown)[0] : null;
+}
+function evFigureById(c, id) { return (c.figures || []).find(f => f.id === id) || null; }
+
+// The most populous province outside the capital: where a boom asks for a line of its own.
+function evBoomProvince(game, c) {
+  const ps = provincesOf(game, c.id).filter(p => p.id !== c.capital && (p.pop || 0) > 0);
+  return ps.length ? ps.slice().sort((a, b) => (b.pop || 0) - (a.pop || 0))[0] : null;
+}
+
+// A good we export in quantity whose world price stands well above its usual level.
+function evWindfallGood(game, c) {
+  const W = game.worldMarket, E = c.econ;
+  if (!W || !W.prices || !E || !E.exports) return null;
+  let best = null, gain = 0;
+  for (const g in E.exports) {
+    const q = E.exports[g] || 0, P = W.prices[g], base = GOODS[g] && GOODS[g].base;
+    if (!(q > 0) || !(P > 0) || !base || P < base * 1.25) continue;
+    const v = q * (P - base);
+    if (v > gain) { gain = v; best = g; }
+  }
+  return best;
+}
+function evBuildingFor(good) { return BUILDING_KEYS.find(k => BUILDINGS[k].out[good]) || null; }
+
+// A richer power on good terms with us, whose investors look abroad.
+function evFriendlyInvestor(game, c) {
+  const os = game.countries.filter(o => o.alive && o.id !== c.id && !atWarWith(game, c.id, o.id) && relation(game, c.id, o.id) >= 25 && (o.gdp / Math.max(1, o.pop)) > (c.gdp / Math.max(1, c.pop)) * 1.15);
+  return os.length ? os.slice().sort((a, b) => relation(game, c.id, b.id) - relation(game, c.id, a.id))[0] : null;
+}
+
+EVENTS.push(
+  {
+    id: 'figurePatronage', chance: true, kind: 'expression', title: 'A Famous Pen Seeks a Patron', weight: 0.9,
+    cond: (game, c) => !!evFamousFigure(game, c, ['writer', 'thinker']),
+    setup: (game, c) => { const f = evFamousFigure(game, c, ['writer', 'thinker']); return { fig: f ? f.id : null }; },
+    speaker: (game, c, ctx) => evFigureById(c, ctx.fig),
+    text: (game, c, ctx) => {
+      const f = evFigureById(c, ctx.fig);
+      return `${f ? f.name : 'Our most famous writer'}, read in every café of ${capitalName(game, c)}, has written to the government. A state pension would let them write without hunger; the ministry's censors would rather they wrote nothing at all.`;
+    },
+    options: [
+      // Close to the regime's ideas: a pension. Far from them, with a censor's hand free: a ban.
+      { label: 'Grant a state pension and a seat at the academy', fx: { money: -0.0008, intelligentsia: 4, legitimacy: 1 },
+        ai: (game, c, ctx) => { const f = evFigureById(c, (ctx || {}).fig); return 0.5 + (f ? Math.max(0, 0.9 - ideoDist(f.ideo, GOVS[c.gov])) : 0) + Math.max(0, -c.ideo.auth) * 0.3; },
+        run: (game, c, ctx) => {
+          const f = evFigureById(c, ctx.fig); if (!f) return '';
+          f.patron = game.month + 36; f.renown = clamp((f.renown || 0) + 5, 0, 100);
+          spendInCapital(game, c, 0.0008, ['clerks']);
+          return `${f.name} takes the pension, and their next book carries a dedication to the nation.`;
+        } },
+      { label: 'Ban their works', fx: {},
+        ai: (game, c, ctx) => { const f = evFigureById(c, (ctx || {}).fig); return f ? Math.max(0, ideoDist(f.ideo, GOVS[c.gov]) - 0.6) * (0.5 + Math.max(0, c.ideo.auth)) : 0; },
+        cond: (game, c) => typeof repressionOf !== 'function' || repressionOf(c) >= 1,
+        run: (game, c, ctx) => { const f = evFigureById(c, ctx.fig); return f ? banFigure(game, c, f) : ''; } },
+      { label: 'Leave them to the market and their readers', fx: { business: 1 },
+        ai: () => 0.4,
+        run: (game, c, ctx) => { const f = evFigureById(c, ctx.fig); if (!f) return ''; f.renown = clamp((f.renown || 0) + 1, 0, 100); evShiftWealth(game, c, ['capitalists'], 0.05); return 'The publishers print another edition and keep the profits.'; } },
+    ],
+  },
+  {
+    id: 'inventorPatent', chance: true, kind: 'expression', title: 'A Patent Worth a Fortune', weight: 0.85,
+    cond: (game, c) => !!evFamousFigure(game, c, ['inventor']) && !!(c.research && c.research.current),
+    setup: (game, c) => {
+      const f = evFamousFigure(game, c, ['inventor']);
+      const buyer = game.countries.filter(o => o.alive && o.id !== c.id && !atWarWith(game, c.id, o.id) && o.research).sort((a, b) => b.gdp - a.gdp)[0];
+      return { fig: f ? f.id : null, other: buyer ? buyer.id : null };
+    },
+    speaker: (game, c, ctx) => evFigureById(c, ctx.fig),
+    text: (game, c, ctx) => {
+      const f = evFigureById(c, ctx.fig), o = ctx.other != null ? game.countries[ctx.other] : null;
+      return `${f ? f.name : 'One of our inventors'} has a working model that could change our industry. The state could fund a proper workshop, our manufacturers want a license, and ${o ? formalName(o) : 'a foreign power'} has offered hard cash for the patent itself.`;
+    },
+    options: [
+      { label: 'Fund a state workshop around the invention', fx: { money: -0.0015, intelligentsia: 3 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.econ) * 0.6 + (c.treasury > 0 ? 0.3 : 0),
+        run: (game, c, ctx) => { const m = academyMonths(c, 4); const f = evFigureById(c, ctx.fig); if (f) f.renown = clamp((f.renown || 0) + 3, 0, 100); spendInCapital(game, c, 0.0015, ['workers', 'clerks']); return m ? `Four months of research gained at once.` : 'The workshop opens, though the academy has no project to feed it.'; } },
+      { label: 'License it to our manufacturers', fx: { business: 4 },
+        ai: (game, c) => 0.5 + Math.max(0, c.ideo.econ) * 0.8,
+        run: (game, c) => { academyMonths(c, 1.5); evShiftWealth(game, c, ['capitalists'], 0.15); return 'Our mills retool under license, and the owners pocket the first returns.'; } },
+      { label: 'Sell the patent abroad for hard cash', fx: { money: 0.002, intelligentsia: -3 },
+        ai: (game, c) => 0.3 + (c.treasury < 0 ? 0.6 : 0),
+        cond: (game, c, ctx) => ctx && ctx.other != null && game.countries[ctx.other] && game.countries[ctx.other].alive,
+        run: (game, c, ctx) => {
+          const o = game.countries[ctx.other]; if (!o) return '';
+          if (o.research && o.research.current) o.research.progress += researchRate(o) * 3;
+          addRel(game, c.id, o.id, 6);
+          return `${formalName(o)} pays in gold and puts the design into its own factories. Relations +6.`;
+        } },
+    ],
+  },
+  {
+    id: 'branchLine', chance: true, kind: 'expression', title: 'A Boom Town Asks for a Railway', weight: 0.8,
+    cond: (game, c) => c.growthAvg > 0.002 && !isAtWar(game, c.id) && !!evBoomProvince(game, c),
+    setup: (game, c) => { const p = evBoomProvince(game, c); return { prov: p ? p.id : null }; },
+    text: (game, c, ctx) => {
+      const p = ctx.prov != null ? game.world.provinces[ctx.prov] : null;
+      return `${p ? p.name : 'Our fastest-growing province'} is booming: workshops crowd the river, and wagons queue for days on the old roads to ${capitalName(game, c)}. Its merchants petition for a railway of their own.`;
+    },
+    options: [
+      { label: 'Lay the line at state expense (+0.5% infrastructure)', fx: { workers: 2, business: 2 },
+        ai: (game, c) => 0.5 + Math.max(0, -c.ideo.econ) * 0.6 + (c.treasury > 0 ? 0.3 : 0),
+        cond: (game, c) => (c.policy.infrastructure || 0) <= POLICY_LIMITS.infrastructure.max - 0.5,
+        run: (game, c, ctx) => { evBumpPolicy(c, 'infrastructure', 0.5); evShiftGrievance(game, c, -3, ctx.prov); return 'Navvies start grading the track bed by the spring.'; } },
+      { label: 'Grant a concession to a private company', fx: { business: 4 },
+        ai: (game, c) => 0.5 + Math.max(0, c.ideo.econ) * 0.8,
+        run: (game, c, ctx) => {
+          const p = ctx.prov != null ? game.world.provinces[ctx.prov] : null;
+          if (p && p.wealth && p.wealth.capitalists != null && p.inc) p.wealth.capitalists += (p.inc.capitalists || 0) * 0.6;
+          evShiftWealth(game, c, ['capitalists'], 0.1);
+          return 'The company builds fast and charges what the traffic will bear.';
+        } },
+      { label: 'The capital comes first', fx: { business: -1 },
+        ai: (game, c) => 0.2 + Math.max(0, c.ideo.auth) * 0.3,
+        run: (game, c, ctx) => { evShiftGrievance(game, c, 4, ctx.prov); return 'The province grumbles that it pays the taxes and the capital gets the trains.'; } },
+    ],
+  },
+  {
+    id: 'neighborWarArms', chance: true, kind: 'expression', title: 'Both Sides Want Our Rifles', weight: 0.8,
+    cond: (game, c) => !isAtWar(game, c.id) && !!evActiveExternalWar(game, c),
+    setup: (game, c) => { const w = evActiveExternalWar(game, c); return w ? { a: w.a[0], b: w.b[0] } : {}; },
+    text: (game, c, ctx) => {
+      const A = game.countries[ctx.a], B = game.countries[ctx.b];
+      return `The war between ${A ? formalName(A) : 'two powers'} and ${B ? formalName(B) : 'their enemy'} grinds on, and both sides' buyers are in ${capitalName(game, c)} with gold. Our arms makers want the orders; our diplomats want a peace they can broker.`;
+    },
+    options: [
+      { label: 'Sell to both sides and ask no questions', fx: { money: 0.002, business: 4, intelligentsia: -3 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 0.5 + (evTrait(c, 'corrupt') ? 0.4 : 0),
+        cond: (game, c, ctx) => ctx && game.countries[ctx.a] && game.countries[ctx.b],
+        run: (game, c, ctx) => { evShiftWealth(game, c, ['capitalists', 'workers'], 0.1); addRel(game, c.id, ctx.a, -3); addRel(game, c.id, ctx.b, -3); return 'The orders pour in, and both capitals call us merchants of death. Relations −3 with each.'; } },
+      { label: 'Offer to mediate a peace', fx: { intelligentsia: 3 },
+        ai: (game, c) => 0.4 + Math.max(0, -c.ideo.auth) * 0.5 + (evTrait(c, 'diplomat') || evTrait(c, 'cautious') ? 0.6 : 0),
+        cond: (game, c, ctx) => ctx && game.countries[ctx.a] && game.countries[ctx.b],
+        run: (game, c, ctx) => { addRel(game, c.id, ctx.a, 6); addRel(game, c.id, ctx.b, 6); addRel(game, ctx.a, ctx.b, 5); return 'Our envoys shuttle between the two capitals. Relations +6 with each, and a little warmth between them.'; } },
+      { label: 'Declare strict neutrality: no arms leave the country', fx: {},
+        ai: (game, c) => 0.3 + (evTrait(c, 'cautious') ? 0.3 : 0),
+        cond: (game, c) => !!(c.econ && c.econ.exportBans) && !c.econ.exportBans.arms,
+        run: (game, c) => { c.econ.exportBans.arms = true; return 'Arms exports are banned until the Economy tab lifts the ban.'; } },
+    ],
+  },
+  {
+    id: 'exportWindfall', chance: true, kind: 'expression', title: 'A Windfall on the World Market', weight: 0.85,
+    cond: (game, c) => !!evWindfallGood(game, c),
+    setup: (game, c) => ({ good: evWindfallGood(game, c) }),
+    text: (game, c, ctx) => {
+      const G = GOODS[ctx.good];
+      return `${G ? G.name : 'Our chief export'} fetches prices abroad not seen in years, and our exporters are making fortunes. The treasury eyes the profits, the owners want to keep them, and engineers say we could produce far more.`;
+    },
+    options: [
+      { label: 'Levy a windfall tax on the exporters', fx: { money: 0.002, business: -4, workers: 2 },
+        ai: (game, c) => 0.4 + Math.max(0, -c.ideo.econ) * 0.8 + (c.treasury < 0 ? 0.4 : 0),
+        run: (game, c) => { evShiftWealth(game, c, ['capitalists', 'landowners'], -0.15); return 'The exporters pay, loudly, and the treasury fills.'; } },
+      { label: 'Build more capacity while prices last', fx: { money: -0.002, business: 3, workers: 2 },
+        ai: (game, c) => 0.5 + (c.treasury > 0 ? 0.4 : 0),
+        cond: (game, c, ctx) => !!evBuildingFor(ctx && ctx.good),
+        run: (game, c, ctx) => {
+          const t = evBuildingFor(ctx.good), B = BUILDINGS[t];
+          const ps = provincesOf(game, c.id).filter(p => p.buildings && (!B.res || (p.res && resourceFree(p, B.res) >= 1)));
+          const p = ps.find(x => x.buildings.some(b => b.t === t)) || ps[0];
+          if (!p) return 'There is no land left to build on.';
+          addBuilding(p, t, 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
+          return `A new ${B.name.toLowerCase()} goes up in ${p.name}.`;
+        } },
+      { label: 'Let the exporters keep their profits', fx: { business: 5 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 0.8,
+        run: (game, c) => { evShiftWealth(game, c, ['capitalists', 'landowners'], 0.2); return 'Mansions rise in the port towns.'; } },
+    ],
+  },
+  {
+    id: 'foreignInvestors', chance: true, kind: 'expression', title: 'Foreign Investors at the Door', weight: 0.75,
+    cond: (game, c) => !isAtWar(game, c.id) && !!evFriendlyInvestor(game, c),
+    setup: (game, c) => { const o = evFriendlyInvestor(game, c); return { other: o ? o.id : null }; },
+    text: (game, c, ctx) => {
+      const o = ctx.other != null ? game.countries[ctx.other] : null;
+      return `A consortium from ${o ? formalName(o) : 'a wealthy friendly power'} offers to build a modern factory in ${c.name}, with its own machines and engineers. Our industrialists fear the competition; our workers see jobs.`;
+    },
+    options: [
+      { label: 'Welcome them', fx: { workers: 3, business: -2 },
+        ai: (game, c) => 0.5 + Math.max(0, c.ideo.econ) * 0.4 + Math.max(0, -c.ideo.auth) * 0.3,
+        run: (game, c, ctx) => {
+          const p = evRichProvince(game, c); if (!p) return '';
+          addBuilding(p, game.rng.pick(['textileMill', 'furnitureWorks', 'applianceFactory', 'toolWorks']), 1, false);
+          if (ctx.other != null) addRel(game, c.id, ctx.other, 8);
+          return `The factory opens in ${p.name}. Relations +8.`;
+        } },
+      { label: 'Only with our own businessmen as partners', fx: { business: 3 },
+        ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 0.3 + Math.max(0, c.ideo.econ) * 0.3,
+        run: (game, c, ctx) => {
+          const p = evRichProvince(game, c); if (!p) return '';
+          addBuilding(p, 'textileMill', 1, false);
+          evShiftWealth(game, c, ['capitalists'], 0.1);
+          if (ctx.other != null) addRel(game, c.id, ctx.other, 2);
+          return `A joint venture opens a mill in ${p.name}. Relations +2.`;
+        } },
+      { label: 'Refuse: the state will build it itself', fx: { money: -0.003, military: 2, business: -2 },
+        ai: (game, c) => 0.3 + Math.max(0, -c.ideo.econ) * 0.6 + Math.max(0, c.ideo.auth) * 0.3,
+        run: (game, c, ctx) => {
+          const p = evRichProvince(game, c); if (!p) return '';
+          addBuilding(p, 'toolWorks', 1, true);
+          if (ctx.other != null) addRel(game, c.id, ctx.other, -4);
+          return `A state tool works rises in ${p.name}. Relations −4.`;
+        } },
     ],
   },
 );
