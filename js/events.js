@@ -729,18 +729,24 @@ function runScheduledEvents(game, c) {
 }
 
 // Event cadence (ROADMAP, "Content density", step 2): a quiet nation hears from the world more
-// often. The chance of an everyday event each month starts at the old 8% and rises once the player
-// has gone a few months with nothing to decide (an event, an election, a crisis, an offer), so a
-// stable, well-run nation no longer sits for years with no choice to make.
+// often. The chance of an everyday event each month starts at the old 8% and rises once a nation
+// has gone a few months with nothing to decide, so a stable, well-run nation no longer sits for
+// years with no choice to make. The player's count resets on anything put to them (an event, an
+// election, a crisis, an offer); an AI nation's on any event it answers (arena.js). Same rule for
+// both (rule 6, the owner's decision).
 const EVENT_CADENCE = { BASE: 0.08, QUIET_AFTER: 3, RAMP: 0.03, MAX: 0.35 };
 // What the player is asked to decide (the pending items with a choice in them).
 const DECISION_TYPES = new Set(['event', 'election', 'movement', 'uprising', 'civilWarChoice', 'secession', 'deposed', 'allyCall', 'peaceOffer', 'blocInvite', 'payCrisis', 'debtCrisis', 'currencyRun', 'bankRescue', 'diploOffer']);
 // Months since the player last had something to decide.
 function quietMonths(game) { return Math.max(0, game.month - (game.lastDecision != null ? game.lastDecision : 0)); }
-function playerEventChance(game) {
-  const q = quietMonths(game) - EVENT_CADENCE.QUIET_AFTER;
+// The monthly chance of an everyday event after this many quiet months.
+function cadenceChance(quiet) {
+  const q = quiet - EVENT_CADENCE.QUIET_AFTER;
   return q > 0 ? Math.min(EVENT_CADENCE.MAX, EVENT_CADENCE.BASE + EVENT_CADENCE.RAMP * q) : EVENT_CADENCE.BASE;
 }
+function playerEventChance(game) { return cadenceChance(quietMonths(game)); }
+// An AI nation's: months since it last answered an event.
+function aiEventChance(game, c) { return cadenceChance(Math.max(0, game.month - (c.lastEvent != null ? c.lastEvent : 0))); }
 // Called at the end of each step: a decision put to the player this step resets the quiet count.
 function noteDecisions(game) {
   if (game.player < 0) return;

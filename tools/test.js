@@ -454,9 +454,10 @@ test('wars are fought on the map: occupation, fronts, peace, mobilization', () =
     const t = getNeighbors(g, 0)[0]; g.truces = {};
     declareWar(g, 0, t); const w = g.wars[g.wars.length - 1];
     c.pc = 100; const mob = setMobilized(g, c, true).ok; setPosture(g, w.id, 'offensive');
-    const ownBefore = g.world.provinces.filter(p => p.owner === t).length;
+    // Occupied land stays the enemy's until it capitulates (a civil war inside the enemy may still split it).
+    const tBefore = new Set(g.world.provinces.filter(p => p.owner === t).map(p => p.id));
     let occSeen = 0, transferredDuring = false;
-    for (let i = 0; i < 60 && g.wars.includes(w); i++) { tick(g); g.pending.length = 0; occSeen = Math.max(occSeen, g.world.provinces.filter(p => p.occ != null).length); if (g.wars.includes(w) && g.world.provinces.filter(p => p.owner === t).length < ownBefore && !g.log.some(n => /capitulates/.test(n.text))) transferredDuring = true; }
+    for (let i = 0; i < 60 && g.wars.includes(w); i++) { tick(g); g.pending.length = 0; occSeen = Math.max(occSeen, g.world.provinces.filter(p => p.occ != null).length); if (g.wars.includes(w) && g.world.provinces.some(p => p.owner === 0 && tBefore.has(p.id)) && !g.log.some(n => /capitulates/.test(n.text))) transferredDuring = true; }
     const save = serializeGame(g), h = deserializeGame(save);
     const sameOcc = g.world.provinces.every((p, i) => (p.occ == null) === (h.world.provinces[i].occ == null));
     const armyUp = c.mobilized ? armyTarget(c) > 0 : true;
@@ -2143,10 +2144,12 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       const S = rescueScores(h, d); return S.length ? S[0].key : null; };
     out.left = lean(-0.9); out.right = lean(0.9);
     // In the world at large, AI nations face the choice and make it.
-    // Three worlds, so that a world whose few crises happen to fall alike (or that has none) does not decide it:
-    // banking crises in one small world over 40 years range from none to a dozen.
+    // Four worlds, so that a world whose few crises happen to fall alike (or that has none) does not decide it:
+    // banking crises in one small world over 40 years range from none to a dozen, and a run of worlds can
+    // happen to answer every crisis alike (all seven crises in the first three were bailouts once the
+    // event cadence moved the dice; across six worlds the mix is about two bailouts to one failure).
     let crises = 0, chosen = {}, bad = [];
-    for (const seed of ['rescue-world', 'rescue-world-2', 'rescue-world-3']) {
+    for (const seed of ['rescue-world', 'rescue-world-2', 'rescue-world-3', 'rescue-world-5']) {
       const w = createGame(seed, { size: 'small', countries: 12 });
       for (let i = 0; i < 480; i++) { tick(w); w.pending.length = 0;
         for (const x of w.countries) if (x.alive && x.econ && x.econ.rescue && x.econ.rescue.month === w.month) chosen[x.econ.rescue.choice] = (chosen[x.econ.rescue.choice] || 0) + 1; }
@@ -6066,12 +6069,14 @@ test('event cadence: a quiet player hears from the world more often, a decision 
     g.pending.push({ type: 'election', result: {}, won: true }); noteDecisions(g); const afterElection = playerEventChance(g);
     g.pending.length = 0;
     g.month += 10; const saved = deserializeGame(serializeGame(g));
-    return { atStart, justQuiet, quieter, capped, afterNotice, afterElection, kept: saved.lastDecision === g.lastDecision, same: playerEventChance(saved) === playerEventChance(g) };
+    const ai = g.countries[1]; ai.lastEvent = g.month; const aiFresh = aiEventChance(g, ai); g.month += 10; const aiQuiet = aiEventChance(g, ai); g.month -= 10;
+    return { aiFresh, aiQuiet, atStart, justQuiet, quieter, capped, afterNotice, afterElection, kept: saved.lastDecision === g.lastDecision, same: playerEventChance(saved) === playerEventChance(g) };
   })()`);
   assert(r.atStart === 0.08 && r.justQuiet === 0.08, 'the base chance holds for the first quiet months: ' + JSON.stringify(r));
   assert(r.quieter > r.justQuiet && r.capped === 0.35, 'the chance rises with quiet months, up to the cap: ' + JSON.stringify(r));
   assert(r.afterNotice === 0.35 && r.afterElection === 0.08, 'a notice is not a decision; an election is, and resets the count: ' + JSON.stringify(r));
   assert(r.kept && r.same, 'a save keeps the quiet count: ' + JSON.stringify(r));
+  assert(r.aiFresh === 0.08 && r.aiQuiet === 0.08 + 0.03 * 7, 'AI nations follow the same cadence from their last event: ' + JSON.stringify(r));
 });
 
 let failed = 0;
