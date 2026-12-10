@@ -184,7 +184,7 @@ function tipHtml(key) {
       if (Math.abs(B.stateProfit) > 1e-4) h += money('State enterprises', B.stateProfit);
       const gN = c.gdpNom || c.gdp;
       h += money(`Running the state (${ADMIN_COST}% of GDP)`, -monthlyOf(gN * ADMIN_COST / 100));
-      const NAMES = { military: 'Military', welfare: 'Welfare and pensions', health: 'Healthcare', education: 'Education', police: 'Police', infrastructure: 'Infrastructure', investment: 'State investment' };
+      const NAMES = { military: 'Military', welfare: 'Welfare and pensions', health: 'Healthcare', education: 'Education', police: 'Police', infrastructure: 'Infrastructure', publicWorks: 'Public works', investment: 'State investment' };
       for (const k of SPEND_KEYS) if (c.policy[k] > 0) h += money(`${NAMES[k]} (${c.policy[k]}% of GDP)`, -monthlyOf(gN * c.policy[k] / 100));
       if (B.subsidies > 1e-4) h += money('Industrial subsidies', -B.subsidies);
       if (B.interest > 0) h += money(`Interest to bondholders (${((c.debt ? c.debt.yield : c.econ.rate || 0) * 100).toFixed(1)}%)`, -B.interest);

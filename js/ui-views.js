@@ -202,6 +202,7 @@ Object.assign(UI, {
         <div class="kv" title="${esc(bargainTip(c))}"><span>Wages' share of value added</span><span class="${(E.bargain || 1) < 0.97 ? 'warn' : ''}">${pct(ECON.LABOR_SHARE * (E.bargain || 1))} (${fmtSigned(((E.bargain || 1) - 1) * 100)}% bargained)</span></div>
         <div class="kv" title="Built up over years where unions are free and the labor movement is large; compulsory under state unions (which do not bargain); driven underground where unions are not protected. Members beyond a core give free unions their bargaining strength. Now heading for ${pct(unionMembersTarget(c))}."><span>Union members</span><span>${pct(unionMembers(c))} of wage earners</span></div>
         ${JS ? `<div class="kv" title="${esc(jobTip)}"><span>Out of work</span><span class="${E.unemployment > 0.08 ? 'bad' : E.unemployment > 0.05 ? 'warn' : ''}">${fmtPopPlain(JS.total)} (${pct(E.unemployment || 0, 1)})${JS.worst && JS.total > 0 ? ` · most in ${esc(JS.worst.name)}` : ''}</span></div>` : ''}
+        ${JS && (c.policy.publicWorks || 0) > 0 ? `<div class="kv" title="Public works hire the jobless where they are, each province in proportion to its own jobless, at ${pct(PUBLIC_WORKS.PAY)} of a laborer's pay; those only between jobs (${pct(PUBLIC_WORKS.FRICTION)} of a trade) are left to find work. Money the works cannot spend on hands still goes to laborers' pay, bidding wages up, and builds nothing."><span>On public works</span><span>${fmtPopPlain(JS.works)}${JS.worksHands > JS.works * 1.05 ? ` <span class="warn">· money for ${fmtPopPlain(JS.worksHands)}</span>` : ''}</span></div>` : ''}
         <div class="kv" title="Set by the labor law and the welfare budget."><span>Benefit, share of lost income</span><span>${pct(rr)}</span></div>
         <div class="kv"><span>Benefits paid</span><span>${pct(uiS, 2)} of output</span></div>
         <div class="kv"><span>Fund balance</span><span class="${uiA - uiS < -0.002 ? 'warn' : 'good'}">${fmtSigned((uiA - uiS) * 100)}% of output</span></div>
@@ -1128,8 +1129,22 @@ Object.assign(UI, {
     const body = W.groups.length ? W.groups.filter(x => x.shift > 0).map(row).join('') + W.groups.filter(x => x.shift <= 0).map(row).join('')
       : '<div class="small muted">No interest group reacts to this directly. It reaches them later, through prices, jobs and living standards.</div>';
     return `${head} <span class="muted" title="Changes since the 1st of this month: ${esc(what)}. The support meter once loyalties settle on their new targets, through the power base and the interest groups weighted by clout.">· support in time ${sgn(W.support)}</span></div>
-      <div class="small muted">${what}. Loyalty does not jump: it drifts toward its new target over the months. Growth, jobs and living standards then move it further.</div>${body}${this.classIncomeHtml(c, g, from)}${this.tariffWinnersHtml(c, g, from)}
+      <div class="small muted">${what}. Loyalty does not jump: it drifts toward its new target over the months. Growth, jobs and living standards then move it further.</div>${body}${this.classIncomeHtml(c, g, from)}${this.publicWorksHtml(c, g, from, to)}${this.tariffWinnersHtml(c, g, from)}
       <div style="margin-top:6px"><button class="small" data-act="policyreset">Put the sliders back</button></div>`;
+  },
+
+  // Public works (4c, step 2; economy.js, publicWorksOutlook): the jobs a change of the line makes or costs,
+  // and the multiplier to expect where the economy stands in its cycle.
+  publicWorksHtml(c, g, from, to) {
+    if (typeof publicWorksOutlook !== 'function') return '';
+    const a = from.publicWorks || 0, b = to.publicWorks || 0;
+    if (Math.abs(b - a) < 1e-9) return '';
+    const A = publicWorksOutlook(g, c, a), B = publicWorksOutlook(g, c, b);
+    if (!A || !B) return '';
+    const d = B.hired - A.hired, up = d >= 0, m = B.multiplier, gap = (c.econ.gap || 0) * 100;
+    const where = gap < -3 ? `a slump (${Math.abs(gap).toFixed(0)}% below trend)` : gap > 3 ? `a boom (${gap.toFixed(0)}% above trend)` : 'a steady economy';
+    const tip = `Measured in test worlds (tools/multiplier.js): a point of GDP on public works for a year raises output by about ${PUBLIC_WORKS.M_FULL} points where the works find all their hands among the jobless, and about ${PUBLIC_WORKS.M_NONE} where they find none and only bid up wages and prices. Those only between jobs are not hired.`;
+    return `<div class="small" style="margin-top:4px" title="${esc(tip)}"><b>Public works ${a.toFixed(1)} → ${b.toFixed(1)}% of GDP:</b> <span class="${up ? 'good' : 'bad'}">${up ? 'hires' : 'lays off'} about ${fmtPopPlain(Math.abs(d))} of the jobless</span>${B.idle > 0 ? ` (${fmtPopPlain(B.idle)} out of work beyond those between jobs)` : ' (nobody is out of work beyond those between jobs)'}${B.hands > B.hired * 1.05 ? `; money for ${fmtPopPlain(B.hands - B.hired)} more hands only bids up wages` : ''}. In ${where}, each point of GDP spent raises output by about ${m.toFixed(1)}.</div>`;
   },
 
   // Who gains, who loses from the money growth slider (winners.js, moneyWinners): through prices, not loyalty.

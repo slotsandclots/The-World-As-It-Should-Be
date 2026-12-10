@@ -606,6 +606,58 @@ test('4c: the jobless stay jobless, go back to the land slowly and only where th
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('4c step 2: public works hire the local jobless first, and with nobody out of work only bid up pay', () => {
+  const r = run(`(() => {
+    const mk = () => { const g = createGame('works1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; } return g; };
+    const a = mk(), b = mk(), z = mk();
+    const pick = g => g.world.provinces.filter(p => p.owner === 0 && p.pops && p.jobs).sort((x, y) => y.pops.workers - x.pops.workers)[0];
+    const pa = pick(a), pb = pick(b), extra = pa.pops.workers * 0.3;
+    // The same layoff in both; b also spends 1% of GDP on public works.
+    pa.pops.workers += extra; pa.pop += extra; pb.pops.workers += extra; pb.pop += extra;
+    b.countries[0].policy.publicWorks = 1;
+    tick(a); a.pending.length = 0; tick(b); b.pending.length = 0;
+    const Eb = b.countries[0].econ, Ea = a.countries[0].econ;
+    // Elsewhere in b's nation: the hands per jobless are the same everywhere, so the hit province gets the most.
+    const others = b.world.provinces.filter(p => p.owner === 0 && p !== pb && p._pw);
+    const most = others.every(p => (p._pw.workers + p._pw.laborers + p._pw.clerks) <= (pb._pw.workers + pb._pw.laborers + pb._pw.clerks) + 1e-6);
+    // A nation with nobody out of work beyond those between jobs: the works find no hands.
+    const cz = z.countries[0];
+    for (const p of z.world.provinces) if (p.owner === 0 && p.pops && p.jobs) for (const t of ['laborers', 'workers', 'clerks']) { const d = p.pops[t] - p.jobs[t]; if (d > 0) { p.pops[t] -= d; p.pops.peasants += d; } }
+    const O = publicWorksOutlook(z, cz, 1), O0 = publicWorksOutlook(b, b.countries[0], 1), O2 = publicWorksOutlook(b, b.countries[0], 3);
+    return { pw: pb._pw, extra, hired: Eb.pwHired, hands: Eb.pwHands, fill: Eb.pwFill, ua: Ea.unemployment, ub: Eb.unemployment, most, O, O0, O2,
+      gdpA: Ea.gdpRealM, gdpB: Eb.gdpRealM, S: joblessSummary(b, b.countries[0]), bad: __sane(a).concat(__sane(b)) };
+  })()`);
+  assert(r.hired > 0 && r.pw && r.pw.workers > 0, 'public works should hire the jobless: ' + JSON.stringify([r.hired, r.pw]));
+  assert(r.most, 'the province with the most jobless should get the most hands');
+  assert(r.ub < r.ua, 'those on public works should not count as unemployed: ' + [r.ub, r.ua]);
+  assert(r.gdpB > r.gdpA, 'their work should add to output: ' + [r.gdpB, r.gdpA]);
+  assert(r.S.works > 0 && Math.abs(r.S.works - r.hired) < 1, 'the jobless card should count those on the works: ' + JSON.stringify(r.S));
+  assert(r.O.hired < 1 && r.O.multiplier < 0.2, 'with nobody out of work the works find no hands and the multiplier is near nothing: ' + JSON.stringify(r.O));
+  assert(r.O0.hired > 0 && r.O0.multiplier > r.O.multiplier, 'with jobless the works hire and the multiplier is higher: ' + JSON.stringify(r.O0));
+  assert(r.O2.hired >= r.O0.hired && r.O2.fill <= r.O0.fill + 1e-9, 'a bigger line hires more but finds hands for less of its money: ' + JSON.stringify([r.O0, r.O2]));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('4c step 2: AI governments that stimulate hire the jobless on public works, and wind them down after', () => {
+  const r = run(`(() => {
+    const g = createGame('works2', { size: 'small', countries: 6 });
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.id !== g.player);
+    const rng = g.rng; g.rng = Object.assign(Object.create(Object.getPrototypeOf(rng)), rng, { chance: () => true });
+    c.econ.gap = -0.08; c.econ.unemployment = 0.08; c.econ.bankCrisis = 0; c.treasury = 0; c.debt = c.debt || {}; c.debt.crisis = 0;
+    c.policy.publicWorks = 0;
+    for (let i = 0; i < 6; i++) aiPolicy(g, c);
+    const up = c.policy.publicWorks, stance = c.fiscalStance;
+    c.econ.gap = 0.0; c.econ.unemployment = 0.02;
+    for (let i = 0; i < 12; i++) aiPolicy(g, c);
+    g.rng = rng;
+    return { up, stance, down: c.policy.publicWorks };
+  })()`);
+  assert(r.stance === 'stimulus' || r.stance === 'austerity', 'stance in a slump: ' + r.stance);
+  if (r.stance === 'stimulus') assert(r.up > 0.2, 'a stimulating government should start public works: ' + r.up);
+  assert(r.down < Math.max(0.05, r.up * 0.5), 'the works should wind down once the slump is over: ' + [r.up, r.down]);
+});
+
 test('4c: the jobless set out for provinces of their own country with openings in their trade', () => {
   const r = run(`(() => {
     const g = createGame('jobless2', { size: 'small', countries: 6 }); setPlayer(g, 0);

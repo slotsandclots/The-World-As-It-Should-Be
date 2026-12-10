@@ -80,7 +80,7 @@ function budgetDraftPolicy(c, draft) { return Object.assign({}, c.policy, draft 
 function partyBudgetView(party, from, to) {
   const d = k => (to[k] || 0) - (from[k] || 0), e = party.econ, a = party.auth;
   let v = 0;
-  for (const k of ['welfare', 'health', 'education']) v += d(k) * -e;
+  for (const k of ['welfare', 'health', 'education', 'publicWorks']) v += d(k) * -e;
   v += d('infrastructure') * (0.2 - e * 0.3);
   v += d('investment') * -e * 0.8;
   v += (d('military') + d('police')) * a * 0.8;

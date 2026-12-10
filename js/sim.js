@@ -12,10 +12,11 @@ const POLICY_LIMITS = {
   education: { min: 0, max: 10, step: 0.1, label: 'Education', hint: 'Growth and intelligentsia loyalty; makes the public more liberal.' },
   police: { min: 0, max: 8, step: 0.1, label: 'Police & security', hint: 'Suppresses unrest and props up stability, but erodes freedom.' },
   infrastructure: { min: 0, max: 10, step: 0.1, label: 'Infrastructure', hint: 'Productivity of every building, and business loyalty. Buys steel, timber and tools.' },
+  publicWorks: { min: 0, max: 5, step: 0.1, label: 'Public works', hint: 'Roads, drains and dams built by hand: hires the jobless where they are, at nine-tenths of a laborer\'s pay. With nobody out of work it only bids up wages and prices.' },
   investment: { min: 0, max: 12, step: 0.1, label: 'State investment', hint: 'Funds state construction of new buildings (see Industry below).' },
   tariff: { min: 0, max: 0.5, step: 0.01, label: 'Tariffs', hint: 'Tax on imports: revenue and protection for local producers, but dearer goods and less trade.' },
 };
-const SPEND_KEYS = ['military', 'welfare', 'health', 'education', 'police', 'infrastructure', 'investment'];
+const SPEND_KEYS = ['military', 'welfare', 'health', 'education', 'police', 'infrastructure', 'publicWorks', 'investment'];
 
 // ------------------------------------------------------------------ helpers
 
@@ -291,7 +292,7 @@ function interestTargets(game, c, policy, fx) {
   const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
   const ft = {
     military: 32 + p.military * 4.5 * Math.max(0, 1 + (CF.officers || 0)) + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
-    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) - 8) * 1.5 - (p.tax - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
+    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5 - (p.tax - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
     business: 46 + g.econ * 12 - banCount * 2 - (p.tax - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
     clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + (c.flags.clericalSchools ? 10 : 0),
     intelligentsia: 28 - (c.flags.clericalSchools ? 6 : 0) + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2,
@@ -1297,7 +1298,7 @@ function aiPolicy(game, c) {
   if (over > 0) {
     p.tax += Math.min(0.01, over * 0.3);
     const cut = 1 - Math.min(0.05, over * 0.8);
-    for (const k of ['welfare', 'infrastructure', 'police', 'health']) p[k] = (p[k] || 0) * cut;
+    for (const k of ['welfare', 'infrastructure', 'publicWorks', 'police', 'health']) p[k] = (p[k] || 0) * cut;
     if (!isAtWar(game, c.id)) p.military *= cut;
   }
   if (stance === 'steady') p.infrastructure += (d.infrastructure - p.infrastructure) * 0.05;
@@ -1308,6 +1309,11 @@ function aiPolicy(game, c) {
   else if (stance === 'cooling') toward('infrastructure', d.infrastructure * 0.9, 0.2);
   else if (debt > 0.3) { p.tax += 0.01; p.welfare -= 0.3; p.infrastructure -= 0.1; }
   else if (c.treasury > (c.gdpNom || c.gdp) * 0.15) { p.tax -= 0.01; p.welfare += 0.2; p.education += 0.1; p.infrastructure += 0.1; }
+  // Public works (4c, step 2): in a slump with more out of work than usual, governments that stimulate hire the
+  // jobless, the left more; otherwise the works wind down as the jobless find work.
+  const idleNow = Math.max(0, ((c.econ && c.econ.unemployment) || 0) - U_USUAL);
+  if (stance === 'stimulus') toward('publicWorks', clamp(idleNow * PUBLIC_WORKS.AI_SCALE * (1 - econLean(c) * 0.6), 0, PUBLIC_WORKS.AI_MAX), 0.25);
+  else toward('publicWorks', 0, stance === 'austerity' ? 0.4 : 0.15);
   // Arms races: threatened nations arm up.
   const threat = threatLevel(game, c);
   // A revanchist government rearms; a world war turns the factories to arms.
