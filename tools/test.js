@@ -658,6 +658,57 @@ test('4c step 2: AI governments that stimulate hire the jobless on public works,
   assert(r.down < Math.max(0.05, r.up * 0.5), 'the works should wind down once the slump is over: ' + [r.up, r.down]);
 });
 
+test('4c step 3: who pays the tax: a progressive income tax, a land tax and an excise fall on different classes', () => {
+  const r = run(`(() => {
+    const mk = () => { const g = createGame('taxmix1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; } return g; };
+    const base = mk(), prog = mk(), land = mk(), exc = mk();
+    prog.countries[0].policy.taxProgression = 1; land.countries[0].policy.landTax = 0.2; exc.countries[0].policy.excise = 0.15;
+    for (const g of [base, prog, land, exc]) { tick(g); g.pending.length = 0; }
+    const inc = (g, t) => g.countries[0].econ.incType[t];
+    const B = g => projectBudget(g.countries[0]);
+    const c = base.countries[0];
+    const W = classIncomeWinners(base, c, c.policy, Object.assign({}, c.policy, { excise: 0.1 }));
+    const Wp = classIncomeWinners(base, c, c.policy, Object.assign({}, c.policy, { taxProgression: 1 }));
+    return {
+      lab: [inc(base, 'laborers'), inc(prog, 'laborers'), inc(exc, 'laborers')], cap: [inc(base, 'capitalists'), inc(prog, 'capitalists')],
+      lo: [inc(base, 'landowners'), inc(land, 'landowners')],
+      rev: { base: B(base), prog: B(prog), land: B(land), exc: B(exc) }, W, Wp,
+      mult: [incomeTaxMult('lower', 1), incomeTaxMult('upper', 1), incomeTaxMult('middle', 0.5)],
+      felt: [taxFelt({ tax: 0.25 }, 'lower'), taxFelt({ tax: 0.25, excise: 0.1 }, 'lower'), taxFelt({ tax: 0.25, excise: 0.1 }, 'upper')],
+      bad: __sane(prog).concat(__sane(land), __sane(exc)) };
+  })()`);
+  assert(r.mult[0] === 0.5 && Math.abs(r.mult[1] - 1.6) < 1e-9 && r.mult[2] === 1, 'progression multipliers: ' + r.mult);
+  assert(r.lab[1] > r.lab[0] && r.cap[1] < r.cap[0], 'a progressive income tax should leave laborers more and capitalists less: ' + JSON.stringify([r.lab, r.cap]));
+  assert(r.lo[1] < r.lo[0], 'the land tax should fall on landowners: ' + r.lo);
+  assert(r.rev.land.landTaxRev > 0 && r.rev.exc.exciseRev > 0 && r.rev.base.landTaxRev === 0 && r.rev.base.exciseRev === 0, 'the new lines should raise revenue only when set');
+  assert(r.lab[2] < r.lab[0], 'the excise should leave laborers less to spend: ' + r.lab);
+  assert(Math.abs(r.rev.base.taxes - r.rev.base.incomeTax) < 1e-9, 'with only the income tax, taxes are the income tax');
+  const share = (W, k) => (W.find(x => x.key === k) || { share: 0 }).share;
+  assert(share(r.W, 'laborers') < share(r.W, 'capitalists'), 'the card should show the excise hardest on the poor: ' + JSON.stringify(r.W));
+  assert(share(r.Wp, 'laborers') > 0 && share(r.Wp, 'capitalists') < 0, 'the card should show progression helping the poor, costing the rich: ' + JSON.stringify(r.Wp));
+  assert(r.felt[0] === 0.25 && r.felt[1] > r.felt[2], 'the excise should feel heavier to the poor: ' + r.felt);
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('4c step 3: AI governments lean the tax mix to their politics and keep the revenue where it was', () => {
+  const r = run(`(() => {
+    const g = createGame('taxmix2', { size: 'small', countries: 6 });
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.id !== g.player);
+    const out = {};
+    for (const [name, lean] of [['left', -0.8], ['right', 0.8]]) {
+      const keep = econLean; econLean = () => lean;
+      const p0 = Object.assign({}, c.policy), R0 = projectBudget(c).taxes;
+      for (let i = 0; i < 30; i++) aiTaxMix(c);
+      out[name] = { prog: c.policy.taxProgression, land: c.policy.landTax, excise: c.policy.excise, tax: c.policy.tax, R0, R1: projectBudget(c).taxes };
+      Object.assign(c.policy, p0); econLean = keep;
+    }
+    return out;
+  })()`);
+  assert(r.left.prog > r.right.prog + 0.3 && r.left.land > r.right.land && r.right.excise > r.left.excise, 'left and right should choose different mixes: ' + JSON.stringify(r));
+  for (const k of ['left', 'right']) assert(Math.abs(r[k].R1 / r[k].R0 - 1) < 0.01, 'revenue should stay where it was: ' + JSON.stringify(r[k]));
+});
+
 test('4c: the jobless set out for provinces of their own country with openings in their trade', () => {
   const r = run(`(() => {
     const g = createGame('jobless2', { size: 'small', countries: 6 }); setPlayer(g, 0);

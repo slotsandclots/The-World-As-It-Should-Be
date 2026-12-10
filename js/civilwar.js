@@ -446,6 +446,8 @@ function seedSplitEcon(game, N, parent, popShare) {
     E.gdpRealM = Math.max(1, (PE.gdpRealM || PE.gdpM || 1) * popShare);
     E.gdpAnnual = Math.max(0.01, (PE.gdpAnnual || parent.gdp || 0.01) * popShare);
     E.taxBase = (PE.taxBase || 0) * popShare;
+    E.landBase = (PE.landBase || 0) * popShare; E.exciseBase = (PE.exciseBase || 0) * popShare;
+    if (PE.taxByM) { E.taxByM = { lower: PE.taxByM.lower * popShare, middle: PE.taxByM.middle * popShare, upper: PE.taxByM.upper * popShare }; E.taxProgUsed = PE.taxProgUsed || 0; }
   }
   const provs = provincesOf(game, N.id);
   let pop = 0, solSum = 0, litSum = 0;

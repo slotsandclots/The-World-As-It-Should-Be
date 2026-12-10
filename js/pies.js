@@ -29,7 +29,7 @@ function pieSeats(game, c) {
 function pieRevenue(game, c) {
   if (!c.budget) return null;
   const B = projectBudget(c);
-  const rows = [['taxes', 'Taxes on incomes', B.taxes, 'The tax rate on pop incomes, less corruption and what the regions keep.'], ['tariffs', 'Tariffs', B.tariffs, 'The tariff on imports.'], ['stateProfit', 'State enterprises', B.stateProfit, 'Profits of the buildings the state owns.'], ['uiContrib', 'Unemployment insurance', B.uiContrib || 0, 'Contributions to the unemployment fund.']];
+  const rows = [['taxes', 'Income tax', B.incomeTax != null ? B.incomeTax : B.taxes, 'The income tax on wages and profits (with its progression), less corruption and what the regions keep.'], ['landTax', 'Land and property tax', B.landTaxRev || 0, 'On landowners\' income and every owner\'s rents.'], ['excise', 'Excise on goods', B.exciseRev || 0, 'On what people buy.'], ['tariffs', 'Tariffs', B.tariffs, 'The tariff on imports.'], ['stateProfit', 'State enterprises', B.stateProfit, 'Profits of the buildings the state owns.'], ['uiContrib', 'Unemployment insurance', B.uiContrib || 0, 'Contributions to the unemployment fund.']];
   return pieOf('Revenue', 'money', rows.map(([key, label, v, detail]) => ({ key, label, value: annualize(v || 0), detail })));
 }
 

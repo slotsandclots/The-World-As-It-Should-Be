@@ -450,6 +450,25 @@ const PUBLIC_WORKS = {
   M_FULL: 1.3, M_NONE: 0,
 };
 
+// 4c, step 3: who pays the tax (ROADMAP, Milestone 4c). The one rate becomes three lines: the income tax on
+// wages and profits (policy.tax, with policy.taxProgression from flat to progressive by stratum), the land
+// and property tax on landowners' income and every owner's rents (policy.landTax), and the excise on what
+// people buy (policy.excise), hardest on the poor, who spend all they earn.
+const TAX_MIX = {
+  PROG: { lower: -0.5, middle: 0, upper: 0.6 }, // at full progression, a stratum's income tax is the rate times 1 + this
+  MAX_RATE: 0.9,                                 // no stratum pays more than this of its income in income tax
+  // How heavy the taxes feel to each stratum, as an income tax rate would (loyalty and approval, sim.js).
+  FELT: { lower: { excise: 0.9, land: 0 }, middle: { excise: 0.6, land: 0.1 }, upper: { excise: 0.3, land: 0.6 } },
+  // AI governments' mix by their economic lean (-1 left .. 1 right): progression, land tax, excise targets.
+  AI: { prog: [0.7, 0.1], land: [0.06, 0.01], excise: [0.02, 0.08], RATE: 0.08 },
+};
+function incomeTaxMult(strata, prog) { return 1 + (TAX_MIX.PROG[strata] || 0) * (prog || 0); }
+function classTaxRate(t, p) { return Math.min(TAX_MIX.MAX_RATE, p.tax * incomeTaxMult(POP_TYPES[t].strata, p.taxProgression)); }
+function taxFelt(p, strata) {
+  const F = TAX_MIX.FELT[strata] || TAX_MIX.FELT.middle;
+  return p.tax * incomeTaxMult(strata, p.taxProgression) + (p.excise || 0) * F.excise + (p.landTax || 0) * F.land;
+}
+
 // The jobless public works can hire, before they hire any: beyond the province's jobs, less those who are
 // only between jobs (FRICTION of the trade), who would find work soon anyway.
 function idleRaw(p, t) { return p.jobs && UI_PAID[t] ? Math.max(0, (p.pops[t] || 0) - (p.jobs[t] || 0) - (p.pops[t] || 0) * PUBLIC_WORKS.FRICTION) : 0; }
@@ -817,7 +836,7 @@ function tickAccounts(game, warmup) {
   for (const c of alive) {
     const E = c.econ, P = E.pprod, PC = E.prices, vb = E.vec.basic, ve = E.vec.everyday;
     E.prevGdpM = E.gdpM || 1;
-    E.gdpNew = 0; E.gdpRealNew = 0; E.taxGross = 0; E.stateProfitK = 0; E.subsidyK = 0; E.coopSavings = 0; E.coopProfitK = 0;
+    E.gdpNew = 0; E.gdpRealNew = 0; E.taxGross = 0; E.taxBy = { lower: 0, middle: 0, upper: 0 }; E.landGross = 0; E.exciseGross = 0; E.stateProfitK = 0; E.subsidyK = 0; E.coopSavings = 0; E.coopProfitK = 0;
     E.gross = {};
     const fSrc = E.fulfillS;
     const effF = effFs[c.id] = {};
@@ -1016,7 +1035,7 @@ function tickAccounts(game, warmup) {
   }
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ, PC = E.prices, F = E.fulfill;
-    const tax = c.policy.tax;
+    const pol = c.policy, prog = pol.taxProgression || 0, landT = pol.landTax || 0, exc = pol.excise || 0;
     // Rents (society.js): tenants pay, owners receive last month's rents.
     let rentNew = 0;
     const ownersN = (p.pops.capitalists || 0) + (p.pops.landowners || 0);
@@ -1027,10 +1046,15 @@ function tickAccounts(game, warmup) {
       const N = p.pops[t];
       const plan = p.plan[t];
       const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0);
-      if (grossT > 0) E.taxGross += grossT * taxFac;
+      const st = POP_TYPES[t].strata, mult = incomeTaxMult(st, prog), tax = Math.min(TAX_MIX.MAX_RATE, pol.tax * mult);
+      if (grossT > 0) { E.taxGross += grossT * taxFac * mult; E.taxBy[st] += grossT * taxFac; }
       let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;
       const rp = rentPaid(p, t, net); net -= rp; rentNew += rp;
-      if ((t === 'capitalists' || t === 'landowners') && p.rentIn && ownersN >= 1 && ownersOk) net += p.rentIn * N / ownersN;
+      // The land and property tax: on landowners' income and every owner's rents.
+      const rentsIn = (t === 'capitalists' || t === 'landowners') && p.rentIn && ownersN >= 1 && ownersOk ? p.rentIn * N / ownersN : 0;
+      const landed = Math.max(0, (t === 'landowners' ? Math.max(0, grossT) : 0) + rentsIn);
+      if (landed > 0) { E.landGross += landed * taxFac; if (landT > 0) net -= landed * landT; }
+      net += rentsIn;
       if ((t === 'capitalists' || t === 'landowners') && E.bondPC) net += E.bondPC * N;
       if (N < 1 || !plan) { p.inc[t] = 0; p.sol[t] = 0; continue; }
       const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury;
@@ -1046,7 +1070,9 @@ function tickAccounts(game, warmup) {
         if (luxM) lGot += luxM * vl[g] * fg * pg;
       }
       // Incomes and spending are monthly rates; what is saved over this step is an amount.
-      const incPC = net / N;
+      // The excise is paid on what is bought: what is left to save and to spend next month falls.
+      E.exciseGross += spend * N * taxFac;
+      const incPC = exc > 0 ? net / N - spend * exc : net / N;
       p.inc[t] = incPC;
       let saved = incPC - spend;
       if (saved > 0 && (t === 'capitalists' || t === 'landowners')) {
@@ -1202,6 +1228,9 @@ function tickAccounts(game, warmup) {
     E.gdpRealM = Math.max(1, E.gdpRealNew);
     E.gdpAnnual = yearlyOf(E.gdpM) / 1e6;
     E.taxBase = E.taxGross / 1e6;
+    E.taxByM = { lower: E.taxBy.lower / 1e6, middle: E.taxBy.middle / 1e6, upper: E.taxBy.upper / 1e6 };
+    E.taxProgUsed = c.policy.taxProgression || 0;
+    E.landBase = E.landGross / 1e6; E.exciseBase = E.exciseGross / 1e6;
     E.stateProfit = E.stateProfitK / 1e6;
     E.subsidyCost = (E.subsidyK || 0) / 1e6;
     const desiredArms = (E.gov.military * 0.35 + E.gov.police * 0.3) / GOODS.arms.base;
