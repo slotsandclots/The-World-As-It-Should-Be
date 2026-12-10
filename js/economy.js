@@ -417,7 +417,10 @@ const JOBLESS = {
   ROOM_FULL: 0.45,    // peasants at or below this share of what the land can carry leave full room
   DESPAIR: [0.1, 0.3, 4], // from 10% to 30% of a trade out of work, they go back to the land up to 4 times as fast, room or not
   SKILL_MONTHS: 48,   // jobless workers and clerks lose their trade and become laborers over about four years
-  FILL: { laborers: ['workers', 'clerks'], workers: ['laborers'] }, // who among the jobless takes these jobs first
+  FILL: { laborers: ['workers', 'clerks'], workers: ['laborers'], soldiers: ['laborers', 'workers'] }, // who among the jobless takes these jobs first
+  RECRUIT: 0.06,      // share of the soldiers still wanted who enlist in a month (the pace the army used to grow at; Order item 15)
+  CALLUP: 0.1,        // under mobilization, share of the soldiers still wanted called up from the workforce in a month,
+  DRAFT: 0.03,        // ... at most this share of the province's working laborers and workers
   FILL_RATE: 0.25,    // share of the vacancies they fill in a month
   MOVE: 0.12,         // share of a province's jobless who set out each quarter for jobs elsewhere in the country (peoples.js)
 };
@@ -475,7 +478,8 @@ function provinceJobs(c, p) {
   J.officials += pop * 0.012 * (1 + c.policy.police / 8);
   J.clergy += pop * (c.gov === 'theocracy' ? 0.03 : c.gov === 'communist' ? 0.003 : 0.01);
   J.clerks += pop * c.policy.education * 0.0012;
-  J.soldiers += c.pop > 0 ? c.army * pop / c.pop : 0;
+  // The soldiers the state wants (Order item 15): recruited here by the province's share of the people.
+  J.soldiers += c.pop > 0 ? (c.armyWant != null ? c.armyWant : c.army) * pop / c.pop : 0;
   return J;
 }
 
@@ -1031,11 +1035,20 @@ function tickAccounts(game, warmup) {
         if (from) for (const s of from) {
           const idle = p.pops[s] - J[s];
           if (idle <= 0 || gap <= 0) continue;
-          const h = Math.min(idle, gap) * smooth(JOBLESS.FILL_RATE) * (t === 'workers' ? hireMult : 1);
+          const h = Math.min(idle, gap) * smooth(t === 'soldiers' ? JOBLESS.RECRUIT : JOBLESS.FILL_RATE) * (t === 'workers' ? hireMult : 1);
           p.pops[s] -= h; p.pops[t] += h; gap -= h;
         }
-        const hire = Math.min(p.pops.peasants * 0.05, gap * (t === 'soldiers' ? 0.5 : 0.25)) * lit * hireMult;
-        p.pops.peasants -= hire; p.pops[t] += hire;
+        const hire = Math.min(p.pops.peasants * 0.05, gap * (t === 'soldiers' ? smooth(JOBLESS.RECRUIT) : 0.25)) * lit * hireMult;
+        p.pops.peasants -= hire; p.pops[t] += hire; gap -= hire;
+        // Mobilization calls up men from the factories and work sites too (Order item 15): fewer hands at home.
+        if (t === 'soldiers' && c.mobilized && gap > 0) {
+          const pool = p.pops.laborers + p.pops.workers;
+          const draft = Math.min(gap * smooth(JOBLESS.CALLUP), pool * smooth(JOBLESS.DRAFT));
+          if (draft > 0 && pool > 0) {
+            const dl = draft * p.pops.laborers / pool, dw = draft - dl;
+            p.pops.laborers -= dl; p.pops.workers -= dw; p.pops.soldiers += draft;
+          }
+        }
       } else if (N > want) {
         if (UI_PAID[t]) {
           // 4c, step 1: the jobless stay jobless. Laid-off laborers, workers and clerks stay in their class and

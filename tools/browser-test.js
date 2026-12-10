@@ -64,6 +64,9 @@ const { chromium } = require('playwright');
   // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on the Legislature page.
   await openTab('overview');
   if (!(await page.$('#tab-body .nh-coa .coa'))) errors.push('Nation overview header should render the national coat of arms');
+  // Manpower from the pops: the Army figure says how many serve, how many are wanted and where recruits come from.
+  const armyTip = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /^Army/.test(k.textContent)); return row ? row.getAttribute('title') || '' : null; });
+  if (!armyTip || !/enlisted/.test(armyTip) || !/Recruits come first from the jobless/.test(armyTip)) errors.push('The Army figure should explain the men serving and where recruits come from: ' + JSON.stringify(armyTip));
   await page.evaluate(() => { UI.tab = 'legislature'; UI.renderTab(); });
   const constCells = await page.$$eval('#tab-body .const-grid .const-cell', els => els.length);
   if (constCells < 9) errors.push('The Legislature page should render the 9-cell constitution visual matrix: ' + constCells);

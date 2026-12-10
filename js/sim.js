@@ -241,6 +241,27 @@ function armyTarget(c) {
   return c.pop * (1 - (c.nonCoreShare || 0) * 0.5) * (1 - (c.autonomousShare || 0) * 0.5) * c.policy.military * 0.004 * GOVS[c.gov].milMult * (1 + lawFx(c).army) * (c.mobilized ? 1.6 : 1);
 }
 
+// Where the army's men come from, for the interface (read-only): serving, wanted, and the pools recruits
+// are drawn from (the province's jobless, the peasants, and under mobilization working laborers and workers).
+function armyManpower(game, c) {
+  const E = c.econ || {}, N = E.N || {};
+  let jobless = 0;
+  if (typeof joblessOf === 'function') for (const p of game.world.provinces) if (p.owner === c.id && p.pops) jobless += joblessOf(p, 'laborers') + joblessOf(p, 'workers');
+  return { serving: N.soldiers || 0, army: c.army, want: c.armyWant != null ? c.armyWant : armyTarget(c), jobless, peasants: N.peasants || 0,
+    workforce: (N.laborers || 0) + (N.workers || 0), mobilized: !!c.mobilized };
+}
+
+// The Army row's explanation: the men serving against those wanted, and where recruits come from.
+function manpowerTip(game, c) {
+  const M = armyManpower(game, c);
+  const short = M.want - M.army, toRecruit = M.want - M.serving;
+  return `${fmtPopPlain(M.army)} men in the army and ${fmtPopPlain(M.serving)} enlisted; the state wants ${fmtPopPlain(M.want)} (the military budget, our population, the laws${M.mobilized ? ', and the mobilization' : ''}).` +
+    (short > M.want * 0.03 ? ` The army reaches that strength over months, as recruits join and are trained${toRecruit > M.want * 0.03 ? `: ${fmtPopPlain(toRecruit)} are still to be found` : ''}.` : '') +
+    `\nRecruits come first from the jobless laborers and workers (${fmtPopPlain(M.jobless)} now), then from the peasants` +
+    (M.mobilized ? `, and under mobilization from working laborers and workers too: fewer hands in the fields, mines and factories.` : '. Under mobilization they are called up from the workforce too.') +
+    ` The fallen leave the people for good.`;
+}
+
 function strength(c) {
   const arms = c.econ ? c.econ.armsRatio : 1;
   const tech = c.econ ? c.econ.tech : c.tech;
@@ -445,7 +466,17 @@ function tickCountry(game, c) {
   c._why = { support: { target: c.support, parts: [[`Public approval (×${(0.38 * aw / 0.58).toFixed(2)})`, 0.38 * aw * c.approval / 0.58], [`Power base loyalty (×${(0.38 * (1 - aw) / 0.58).toFixed(2)})`, 0.38 * (1 - aw) * baseLoy / 0.58], ['Interest groups by clout (×0.34)', 0.2 * clout / 0.58]], rate: 1 }, approval: { target: apT, parts: apParts, rate: 0.1 }, legitimacy: { target: legT, parts: legParts, rate: 0.02 }, stability: { target: stT, parts: stParts, rate: 0.08 }, unrest: { target: unrestT, parts: unParts, rate: 0.12 } };
 
   // --- Military
-  c.army += (armyTarget(c) - c.army) * smooth(0.06);
+  // Manpower from the pops (Order item 15): the army is the men who have actually joined. armyTarget is
+  // how many soldiers the state wants; the economy recruits them from the provinces (economy.js: the
+  // jobless first, then the peasants, and under mobilization working laborers and workers too), and the
+  // army follows the soldiers really serving, so a build-up is only as fast as the men come in.
+  c.armyWant = armyTarget(c);
+  const men = c.econ && c.econ.N && c.econ.N.soldiers > 0 ? c.econ.N.soldiers : c.army;
+  // The army grows toward what the state wants at the pace it always has, while recruits enlist at the same pace
+  // (economy.js, JOBLESS.RECRUIT); where the men are not there (too few peasants, no call-up) it cannot outgrow
+  // them, and an army larger than its enlisted men (a split in a civil war, foreign volunteers) dwindles to them.
+  const grown = c.army + (c.armyWant - c.army) * smooth(0.06);
+  c.army = c.army <= men ? Math.min(grown, men) : Math.min(grown, c.army + (men - c.army) * smooth(0.3));
   c.warMomentum *= decay(0.7);
   // Peace eases war-weariness: quickly after a war won or drawn, slowly for a
   // nation that signed a losing peace in the last five years.
