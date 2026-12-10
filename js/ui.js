@@ -305,7 +305,7 @@ function tipHtml(key) {
 // The launcher (ROADMAP: Windows instead of tabs, step 2): seven categories instead of fourteen tabs.
 // A category with several pages shows them in a short row beneath (#subtabs); every page keeps its id.
 const TAB_GROUPS = [
-  ['nation', 'Nation', 'overview', ['overview', 'leader']],
+  ['nation', 'Nation', 'overview', ['overview', 'leader', 'house']],
   ['politics', 'Politics', 'politics', ['politics', 'legislature']],
   ['economy', 'Economy', 'economy', ['economy', 'market', 'trade', 'pops', 'ledger']],
   ['research', 'Research', 'research', ['research']],
@@ -314,7 +314,7 @@ const TAB_GROUPS = [
   ['world', 'World', 'world', ['world', 'news']],
 ];
 function tabGroupOf(tab) { return TAB_GROUPS.find(gr => gr[3].includes(tab)) || TAB_GROUPS[0]; }
-const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['politics', 'Politics'], ['legislature', 'Legislature'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
+const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['house', 'House'], ['politics', 'Politics'], ['legislature', 'Legislature'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
 
 const UI = {
   tab: 'overview', selected: null, mapMode: 'political', choosing: false, dragging: false,
@@ -789,7 +789,7 @@ const UI = {
   renderTopbar(light) {
     const g = App.game, c = this.player();
     $('#tb-date').textContent = g ? App.dateText() : '';
-    $('#tb-nation').innerHTML = c ? `<span class="tb-flag">${flagSVG(c, 42, 28)}</span><div class="tb-name"><b>${esc(c.name)}</b>${govBadge(c.gov)}</div>` : (this.choosing ? '<span class="muted tb-choose">Choose your nation</span>' : '');
+    $('#tb-nation').innerHTML = c ? `${this.topbarHouseHtml ? this.topbarHouseHtml(c, g) : ''}<span class="tb-flag">${flagSVG(c, 42, 28)}</span><div class="tb-name"><b>${esc(c.name)}</b>${govBadge(c.gov)}</div>` : (this.choosing ? '<span class="muted tb-choose">Choose your nation</span>' : '');
     if (c) {
       const atWar = isAtWar(g, c.id);
       const net = c.budget ? c.budget.net : 0;
@@ -1067,7 +1067,7 @@ const UI = {
     else {
       const c = this.player();
       if (!c) { body.innerHTML = '<p class="muted">No nation selected.</p>'; return; }
-      const views = { overview: this.viewOverview, leader: this.viewLeader, politics: this.viewPolitics, legislature: this.viewLegislature, economy: this.viewEconomy, market: this.viewMarket, trade: this.viewTrade, pops: this.viewPops, research: this.viewResearch, military: this.viewMilitary, diplomacy: this.viewDiplomacy, blocs: this.viewBlocs, world: this.viewWorld, ledger: this.viewLedger, news: this.viewNews };
+      const views = { overview: this.viewOverview, leader: this.viewLeader, house: this.viewHouse, politics: this.viewPolitics, legislature: this.viewLegislature, economy: this.viewEconomy, market: this.viewMarket, trade: this.viewTrade, pops: this.viewPops, research: this.viewResearch, military: this.viewMilitary, diplomacy: this.viewDiplomacy, blocs: this.viewBlocs, world: this.viewWorld, ledger: this.viewLedger, news: this.viewNews };
       body.innerHTML = views[this.tab].call(this, c, g);
     }
     body.scrollTop = st;

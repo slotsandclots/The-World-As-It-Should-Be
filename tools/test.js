@@ -164,6 +164,36 @@ test('save and load round-trip', () => {
   assert(r.size < 6.5e5, 'save is too large for local storage: ' + r.size);
 });
 
+test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('houses1', {}); setPlayer(g, 0); play(g, 120);
+    const K = g.kin, H = Object.values(K.houses), P = Object.values(K.people);
+    // The same world with the houses switched off draws exactly the same numbers.
+    const keep = [tickHouses, ensureHouses]; tickHouses = function () {}; ensureHouses = function () {};
+    const b = createGame('houses1', {}); setPlayer(b, 0); play(b, 120);
+    tickHouses = keep[0]; ensureHouses = keep[1];
+    const sameWorld = b.rng.getState() === g.rng.getState() && b.log.length === g.log.length && b.countries.every((c, i) => c.gov === g.countries[i].gov && Math.abs(c.gdp - g.countries[i].gdp) < 1e-9);
+    // Every monarch is in a house, and parents are older than their children.
+    const monarchs = g.countries.filter(c => c.alive && (c.gov === 'absMonarchy' || c.gov === 'constMonarchy'));
+    const housed = monarchs.every(c => personOfChar(g, houseSeatsOf(c).ruler));
+    const badAge = P.filter(p => [p.father, p.mother].some(id => K.people[id] && K.people[id].born > p.born - 15 * 12)).length;
+    const births = K.log.filter(e => / is born to /.test(e.text)).length;
+    const h = deserializeGame(serializeGame(g));
+    const kept = Object.keys(h.kin.people).length === P.length && Object.keys(h.kin.houses).length === H.length;
+    // The families' own random stream carries on from where it was (the world itself rounds on saving).
+    const sameAfter = h.kin.rs === g.kin.rs && kinRng(h).getState() === kinRng(g).getState() && Object.values(h.kin.people).every(p => Array.isArray(p.children) && 'spouse' in p);
+    play(h, 24);
+    return { sameWorld, housed, badAge, births, kept, sameAfter, royal: H.filter(x => x.kind === 'royal').length, people: P.length }; })()`);
+  assert(r.sameWorld, 'the houses changed the world outside them');
+  assert(r.housed, 'a monarch has no house');
+  assert(r.badAge === 0, 'parents younger than 15 at a birth: ' + r.badAge);
+  assert(r.births > 0, 'no children were born in ten years');
+  assert(r.kept, 'saves should keep every house and person');
+  assert(r.sameAfter, 'a save should keep the families\' random stream and every field');
+  console.log('    royal houses', r.royal, '; people tracked', r.people, '; births in ten years', r.births);
+});
+
 test('every event option resolves without errors', () => {
   const r = run(`(() => { let ran = 0; const errs = [];
     for (const gov of ['democracy', 'communist']) {

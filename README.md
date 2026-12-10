@@ -65,7 +65,7 @@ Nations border each other by land or across narrow straits.
 - **Cabinet:** a chief of staff plus ministers of the interior, finance, foreign affairs and defense, each running a department and bringing their faction's goodwill. A capable interior minister makes the police budget go further against unrest (a poor one wastes it), a capable chief of staff wins the newspapers over, a capable finance minister's audits stop courtiers skimming the treasury, a capable defense minister makes the officers feel the money spent on the army, and a capable foreign minister gets treaties signed and makes goodwill missions go further.
 - **Generals:** they lead the army, and disloyal, ambitious ones stage coups.
 - **Opposition:** party leaders and dissidents campaign against you; election winners and coup leaders come from this cast.
-- **Royals:** monarchies have heirs and successions.
+- **Royals and families:** monarchies have heirs and successions. Every monarch belongs to a royal house, and every other leader to a political family, whose members marry, have children, age and die; children take after their parents in skills, traits and looks. Each people has its own range of skin tones and hair colours, so a nation's cast looks related and neighbours look different; young children appear as silhouettes in a cameo. The head of state's portrait sits in the top-left corner beside the flag, with the heir's beside it; a click opens the **House** page (Nation category): the house's arms, its line of succession by blood, its members, a family tree you can zoom, and its family news.
 - **Foreign leaders:** they have personalities that drive their diplomacy.
 - **Notable people:** writers, political thinkers and inventors (see below), and generals who make their names in battle.
 
@@ -254,6 +254,8 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/sim.js` | The simulation's schedule (which systems run weekly, monthly, yearly), politics, elections, regime change, war, peace, diplomacy, actions, save/load |
 | `js/characters.js` | Leaders, cabinets, generals, opposition, heirs; loyalty and succession |
 | `js/agency.js` | Characters' goals, memories, opinions, friends and rivals, and what they do about them |
+| `js/houses.js` | Ruling houses and political families: kin, births, marriages, deaths, inheritance, on their own random stream |
+| `js/ui-house.js` | The House page and the ruler's portrait in the top bar: members, line of succession, family tree |
 | `js/portrait.js` | Modular 2.5D painted layer portrait compositor (`PORTRAIT_PACKS`, `assets/portraits/historical/*.webp`) with live skin/hair/age tinting, regime dual-rim lighting, and SVG fallback |
 | `js/art.js` | Icons, generated national flags, heraldic coats of arms, and event scene banners (painted WebP plates in `assets/events/` with procedural SVG fallbacks) |
 | `js/screencharts.js` | Read-only SVG parliament hemicycle and visual constitution matrix (`css/polish.css` for smooth transitions) |

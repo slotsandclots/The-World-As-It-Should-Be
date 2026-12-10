@@ -51,6 +51,13 @@ const { chromium } = require('playwright');
   else { await yb.click(); if (!(await page.$('.backdrop .modal.paper'))) errors.push('The year in review did not open from the News tab'); await drain(); }
   const tabs = await page.evaluate(() => TABS.map(t => t[0]));
   for (const t of tabs) { await openTab(t); await drain(); }
+  // Ruling houses: the head of state's portrait sits in the corner and opens the House page with its tree.
+  if (!(await page.$('#tb-ruler'))) errors.push('The top bar shows no portrait of the head of state');
+  else {
+    await openTab('news'); await page.click('#tb-ruler'); await drain();
+    if (await page.evaluate(() => UI.tab) !== 'house') errors.push('The ruler\'s portrait did not open the House page');
+    if (!(await page.$('#tab-body .house-tree .ht-node'))) errors.push('The House page shows no family tree');
+  }
   // The launcher: seven categories, Economy's five pages beneath it, and a category reopens the page last seen in it.
   const cats = await page.$$eval('#tabs [data-cat]', els => els.length);
   if (cats !== 7) errors.push('The launcher should show 7 categories: ' + cats);

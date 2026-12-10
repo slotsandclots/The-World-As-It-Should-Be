@@ -154,6 +154,38 @@ function lightKeyFor(ch, gov, stressed) {
   }
 }
 
+// ------------------------------------------------------------------ looks by people (more variety)
+
+// Each people (culture) has its own range of skin tones and hair colours, drawn once from the world seed and
+// the culture's id: peoples look different from one another, and within a people faces still vary. Tones run
+// from fair to dark brown. The interface tells the portraits which people a character belongs to
+// (portraitCultureOf, set from ui.js); without one a portrait is drawn as before.
+let portraitCultureOf = null;
+const _cultureLooks = new Map();
+function cultureLooks(key) {
+  if (key == null) return null;
+  let L = _cultureLooks.get(key);
+  if (!L) {
+    const r = makeRng(hashString('looks|' + key));
+    const tone = r();                      // 0 fair ... 1 dark
+    L = { tone, spread: 0.07 + r() * 0.1, hairDark: clamp(0.35 + tone * 0.9 + (r() - 0.5) * 0.5, 0, 1), red: r() < 0.18 };
+    _cultureLooks.set(key, L);
+  }
+  return L;
+}
+// A multiply tint for the painted head from a tone (0 fair, 1 dark).
+function skinTintForTone(t) {
+  if (t < 0.12) return null;
+  return { mul: mixHex('#fbe9dc', '#5e3a24', clamp((t - 0.12) / 0.88, 0, 1)) };
+}
+// Hair: darker peoples draw mostly from the dark end of the palette (ordered dark to fair, with red apart).
+const PORTRAIT_HAIR_BY_SHADE = ['#1c1a1d', '#232024', '#302924', '#38251a', '#523421', '#6e4527', '#8a6436', '#b38947', '#c9a463'];
+function hairForLooks(L, u, v) {
+  if (L.red && v < 0.12) return '#8c4422';
+  const k = Math.pow(u, 0.5 + L.hairDark * 2.5);       // a dark people pushes the draw towards 0
+  return PORTRAIT_HAIR_BY_SHADE[Math.min(PORTRAIT_HAIR_BY_SHADE.length - 1, Math.floor(k * PORTRAIT_HAIR_BY_SHADE.length))];
+}
+
 function portraitResolveSpec(ch, opts) {
   opts = opts || {};
   const packId = opts.pack || ch.pack || PORTRAIT_PACKS.getActive();
@@ -166,17 +198,40 @@ function portraitResolveSpec(ch, opts) {
   const stressed = (ch.loyalty != null && ch.loyalty < 30) || ch.stance === 'radical'
     || traits.includes('paranoid') || traits.includes('cruel');
 
+  // Inherited looks (houses.js): a family member's genes stand in for the first three draws, which are the
+  // head, the skin tint and the hair colour. The draws are still made, so the rest of the face is unchanged.
+  const G = ch.genes || null;
+  const gpick = (u, n) => (G ? Math.min(n - 1, Math.floor(u * n)) : null);
   const headPool = female ? pack.heads.female : pack.heads.male;
-  const headEntry = headPool[rng.int(0, headPool.length - 1)];
-  const skinTint = headEntry.tints && headEntry.tints.length
-    ? headEntry.tints[rng.int(0, headEntry.tints.length - 1)]
-    : null;
+  let hi = rng.int(0, headPool.length - 1);
+  if (G) hi = gpick(G.head, headPool.length);
+  const headEntry = headPool[hi];
+  let skinTint = null;
+  if (headEntry.tints && headEntry.tints.length) {
+    let ti = rng.int(0, headEntry.tints.length - 1);
+    if (G) ti = gpick(G.skin, headEntry.tints.length);
+    skinTint = headEntry.tints[ti];
+  }
 
-  const baseHairHex = PORTRAIT_HAIR_PALETTE[rng.int(0, PORTRAIT_HAIR_PALETTE.length - 1)];
+  let hairI = rng.int(0, PORTRAIT_HAIR_PALETTE.length - 1);
+  if (G) hairI = gpick(G.hair, PORTRAIT_HAIR_PALETTE.length);
+  let baseHairHex = PORTRAIT_HAIR_PALETTE[hairI];
+  // A known people sets the skin and hair instead (from the same genes, so families still share them).
+  const cult = ch.culture != null ? ch.culture : opts.culture != null ? opts.culture : (portraitCultureOf ? portraitCultureOf(ch) : null);
+  const L = cultureLooks(cult);
+  let tone = null;
+  if (L) {
+    const uS = G ? G.skin : makeRng((ch.look || ch.id || 1) ^ 0x2545f491)();
+    const uH = G ? G.hair : makeRng((ch.look || ch.id || 1) ^ 0x68e31da4)();
+    tone = clamp(L.tone + (uS - 0.5) * 2 * L.spread, 0, 1);
+    skinTint = skinTintForTone(tone);
+    baseHairHex = hairForLooks(L, uH, (uS * 7.31) % 1);
+  }
   const grayness = clamp((age - 44) / 32, 0, 1) * rng.range(0.55, 0.95);
   const hairHex = grayness > 0.10 ? mixHex(baseHairHex, '#dedbd3', grayness) : baseHairHex;
 
   const hairPool = female ? pack.hair.female : pack.hair.male;
+  const child = age < 16;
   const bald = !female && age > 55 && rng.chance(0.24);
   const hairEntry = bald ? null : hairPool[rng.int(0, hairPool.length - 1)];
 
@@ -185,6 +240,7 @@ function portraitResolveSpec(ch, opts) {
     const roll = rng.range(0, 1);
     if (roll < (age > 36 ? 0.30 : 0.18)) beardEntry = pack.beards[1] || pack.beards[0];
     else if (roll < 0.56) beardEntry = pack.beards[0];
+    if (age < 19) beardEntry = null;
   }
 
   const outfitKey = outfitKeyFor(ch, gov);
@@ -196,17 +252,26 @@ function portraitResolveSpec(ch, opts) {
   if (rng.chance(glassesChance)) eyewear = rng.chance(0.55) ? 'wire' : 'tortoise';
   else if (!female && (ch.role === 'general' || gov === 'absMonarchy' || gov === 'oligarchy' || gov === 'corporateState') && rng.chance(0.16)) eyewear = 'monocle';
 
-  const scar = (ch.role === 'general' || traits.includes('warHero') || traits.includes('cruel')) && rng.chance(0.32);
+  if (child) eyewear = eyewear === 'monocle' ? null : (age < 8 ? null : eyewear);
+  const scar = !child && (ch.role === 'general' || traits.includes('warHero') || traits.includes('cruel')) && rng.chance(0.32);
   const crowned = (ch.role === 'leader' && gov === 'absMonarchy') || ch.role === 'monarch';
+  // More faces from the same layers: mirrored, and a little wider or narrower, longer or shorter. Drawn
+  // from a stream of their own, so nothing above changes.
+  const vr = makeRng((ch.look || ch.id || 1) ^ 0x1b873593);
+  const flip = vr() < 0.5;
+  const faceW = +(0.94 + vr() * 0.12).toFixed(2), faceH = +(0.96 + vr() * 0.08).toFixed(2);
+  // Children are drawn smaller in the frame, with no beard, scars or aging.
+  const childScale = child ? +(0.7 + clamp(age, 0, 15) / 15 * 0.22).toFixed(2) : 1;
   const lightKey = lightKeyFor(ch, gov, stressed);
 
   // Quantize age band & hair color slightly so cache keys stay compact while still aging visibly.
-  const ageBand = Math.floor(clamp(age, 20, 85) / 5) * 5;
+  const ageBand = child ? 15 : Math.floor(clamp(age, 20, 85) / 5) * 5;
   const key = [
     packId, headEntry.id, skinTint ? skinTint.mul : '0', outfitKey,
     hairEntry ? hairEntry.id : 'bald', hairHex,
     beardEntry ? beardEntry.id : '0', eyewear || '0',
     scar ? 's' : '0', crowned ? 'cr' : '0', lightKey, ageBand,
+    flip ? 'f' : '0', faceW, faceH, childScale,
   ].join('|');
 
   return {
@@ -217,7 +282,7 @@ function portraitResolveSpec(ch, opts) {
     hairBack: hairEntry ? hairEntry.back : null,
     hairHex,
     beardFile: beardEntry ? beardEntry.file : null,
-    eyewear, scar, crowned,
+    eyewear, scar, crowned, flip, faceW, faceH, childScale,
     light: pack.lights[lightKey] || PORTRAIT_LIGHTS.piltover,
     ageBand,
   };
@@ -392,12 +457,25 @@ function paintCompositeOnto(targetCan, spec, loaded) {
   cctx.clearRect(0, 0, W, H);
   cctx.globalCompositeOperation = 'source-over';
 
+  // The figure: mirrored for half of all faces, smaller for a child; the head and hair a little wider or
+  // longer, anchored at the neck so they still sit on the collar.
+  cctx.save();
+  if (spec.flip) { cctx.translate(W, 0); cctx.scale(-1, 1); }
+  const cs = spec.childScale || 1;
+  if (cs !== 1) { cctx.translate(W * 0.5, H); cctx.scale(cs, cs); cctx.translate(-W * 0.5, -H); }
+  const NECK_X = W * 0.55, NECK_Y = H * 0.56;
+  const headOn = () => { cctx.save(); cctx.translate(NECK_X, NECK_Y); cctx.scale(spec.faceW || 1, spec.faceH || 1); cctx.translate(-NECK_X, -NECK_Y); };
+  headOn();
   if (loaded.hairBack) drawTintedLayer(cctx, loaded.hairBack, spec.hairHex);
   drawTintedLayer(cctx, loaded.head, spec.skinTint ? spec.skinTint.mul : null);
+  cctx.restore();
   if (loaded.outfit) cctx.drawImage(loaded.outfit, 0, 0, W, H);
+  headOn();
   if (loaded.beard) drawTintedLayer(cctx, loaded.beard, spec.hairHex);
   if (loaded.hairFront) drawTintedLayer(cctx, loaded.hairFront, spec.hairHex);
   drawOverlays25D(cctx, spec);
+  cctx.restore();
+  cctx.restore();
 
   // Subtle aging contrast pass for elders (age 55+).
   if (spec.ageBand >= 55) {
@@ -559,9 +637,19 @@ function portraitFallbackSVG(ch, opts) {
   const size = opts.size || 72;
   const gov = opts.gov || null;
   const rng = makeRng(ch.look || ch.id || 1);
-  const skin = SKIN_TONES[rng.int(0, SKIN_TONES.length - 1)];
+  const G = ch.genes || null;
+  let si = rng.int(0, SKIN_TONES.length - 1);
+  if (G) si = Math.min(SKIN_TONES.length - 1, Math.floor(G.skin * SKIN_TONES.length));
+  const FL = cultureLooks(ch.culture != null ? ch.culture : opts.culture != null ? opts.culture : (portraitCultureOf ? portraitCultureOf(ch) : null));
+  if (FL) {
+    const uS = G ? G.skin : makeRng((ch.look || ch.id || 1) ^ 0x2545f491)();
+    si = Math.round(clamp(FL.tone + (uS - 0.5) * 2 * FL.spread, 0, 1) * (SKIN_TONES.length - 1));
+  }
+  const skin = SKIN_TONES[si];
   const age = ch.age || 40;
-  const baseHair = HAIR_COLORS[rng.int(0, HAIR_COLORS.length - 1)];
+  let hci = rng.int(0, HAIR_COLORS.length - 1);
+  if (G) hci = Math.min(HAIR_COLORS.length - 1, Math.floor(G.hair * HAIR_COLORS.length));
+  const baseHair = HAIR_COLORS[hci];
   const grayness = clamp((age - 46) / 30, 0, 1) * rng.range(0.55, 1);
   const hair = grayness > 0.14 ? mixHex(baseHair, '#dcdad4', grayness) : baseHair;
   const hairHi = mixHex(hair, '#ffffff', 0.18);
@@ -695,10 +783,31 @@ function portraitFallbackSVG(ch, opts) {
 
 // ------------------------------------------------------------------ public API
 
+// Young children are shown as a cut-paper silhouette in a cameo, as families of the age had them made,
+// until there are painted layers for children: the painted heads are adult faces.
+const PORTRAIT_CHILD_AGE = 12;
+function portraitChildSVG(ch, size) {
+  const h = Math.round(size * 1.2), f = !!ch.female, a = clamp(ch.age || 0, 0, 11);
+  const s = 0.82 + a / 11 * 0.18; // the figure grows with age
+  const hair = f
+    ? 'M38 30 C38 18 60 14 70 24 C76 30 76 40 72 46 C78 46 82 52 78 58 C74 62 68 58 68 54 L66 48 Z'
+    : 'M38 30 C40 18 60 16 68 24 C72 28 72 34 70 38 L40 34 Z';
+  const ribbon = f ? '<path d="M76 46 l8 -5 l-1 10 z" fill="#1b1512"/>' : '';
+  return `<svg class="portrait portrait-child" viewBox="0 0 100 120" width="${size}" height="${h}" aria-hidden="true">
+    <rect width="100" height="120" rx="6" fill="#2a2320"/><ellipse cx="50" cy="60" rx="40" ry="52" fill="#eadcc0" stroke="#b89a64" stroke-width="2.2"/>
+    <g transform="translate(50 108) scale(${s.toFixed(2)}) translate(-50 -108)" fill="#1b1512">
+      <path d="M44 28 C56 22 68 30 68 44 C68 50 66 54 64 58 L62 66 C62 70 64 72 70 74 C84 80 88 96 88 108 L18 108 C18 94 24 82 36 76 C42 73 44 70 44 66 L44 62 C40 62 38 60 38 57 L36 54 C35 52 36 51 37 50 L37 46 L34 44 C34 42 36 40 37 39 C37 33 39 30 44 28 Z"/>
+      <path d="${hair}"/>${ribbon}
+    </g></svg>`;
+}
+
 function portraitSVG(ch, opts) {
   opts = opts || {};
   const size = opts.size || 72;
   const h = Math.round(size * 1.2);
+  if (ch && ch.age != null && ch.age < PORTRAIT_CHILD_AGE) {
+    return `<span class="portrait-wrap" style="width:${size}px;height:${h}px" data-pname="${esc(ch.name || '')}" title="${esc((ch.name || '') + ', ' + ch.age)}">${portraitChildSVG(ch, size)}</span>`;
+  }
   const svg = portraitFallbackSVG(ch, opts);
   const spec = portraitResolveSpec(ch, opts);
 
