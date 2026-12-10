@@ -607,6 +607,56 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('4c: the jobless stay jobless, go back to the land slowly and only where there is room', () => {
+  const r = run(`(() => {
+    const mk = () => { const g = createGame('jobless1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; } return g; };
+    const a = mk(), b = mk(), m = mk();
+    const pick = g => g.world.provinces.filter(p => p.owner === 0 && p.pops && p.jobs).sort((x, y) => y.pops.workers - x.pops.workers)[0];
+    const pa = pick(a), pb = pick(b), pm = pick(m), extra = pa.pops.workers * 0.06, mass = pa.pops.workers;
+    // An ordinary layoff (6% of the province's workers) and a mass one (as many again as have work).
+    pb.pops.workers += extra; pb.pop += extra; pm.pops.workers += mass; pm.pop += mass;
+    const peas0 = [pa.pops.peasants, pb.pops.peasants, pm.pops.peasants], work0 = [pa.pops.workers, pb.pops.workers];
+    tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; tick(m); m.pending.length = 0;
+    const dPeas = (pb.pops.peasants - peas0[1]) - (pa.pops.peasants - peas0[0]);
+    const dPeasMass = (pm.pops.peasants - peas0[2]) - (pa.pops.peasants - peas0[0]);
+    const dWork = (pb.pops.workers - work0[1]) - (pa.pops.workers - work0[0]);
+    // Land: full room where peasants are few, none where they fill the land.
+    const q = pa, cap = peasantLandCap(q, a.countries[0]), keep = q.pops.peasants;
+    q.pops.peasants = cap * 0.2; const roomFew = landRoom(q, a.countries[0]);
+    q.pops.peasants = cap * 1.1; const roomFull = landRoom(q, a.countries[0]);
+    q.pops.peasants = keep;
+    const S = joblessSummary(b, b.countries[0]);
+    return { extra, mass, dPeas, dPeasMass, dWork, roomFew, roomFull, S, unemp: b.countries[0].econ.unemployment, unempA: a.countries[0].econ.unemployment, bad: __sane(a).concat(__sane(b)) }; })()`);
+  assert(r.roomFew === 1 && r.roomFull === 0, 'room on the land: ' + [r.roomFew, r.roomFull]);
+  // The old rule sent 6% back to the land each month; now about 1.4% go where there is ample room (other flows,
+  // such as recruits taken from the jobless instead of the peasants, move the peasant count a little too).
+  assert(r.dPeas < r.extra * 0.03, 'few of the laid-off should go back to the land in a month: ' + [r.dPeas, r.extra]);
+  assert(r.dWork > -r.extra * 0.1 && r.dWork < 0, 'most of the laid-off should still be workers a month later, a few leaving: ' + [r.dWork, r.extra]);
+  assert(r.dPeasMass > r.mass * 0.03, 'where most of a trade has no hope of work, the jobless should crowd back onto the land faster: ' + [r.dPeasMass, r.mass]);
+  assert(r.unemp > r.unempA, 'the jobless should show in unemployment: ' + [r.unemp, r.unempA]);
+  assert(r.S.by.workers > r.extra * 0.5 && r.S.worst && r.S.backYear >= 0 && r.S.slideYear > 0, 'the summary should count the jobless: ' + JSON.stringify(r.S));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('4c: the jobless set out for provinces of their own country with openings in their trade', () => {
+  const r = run(`(() => {
+    const g = createGame('jobless2', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const own = g.world.provinces.filter(p => p.owner === 0 && p.pops && p.jobs && p.occ == null);
+    if (own.length < 2) return { skip: true };
+    const [from, to] = own;
+    // Jobless workers in one province, openings for workers in another.
+    from.pops.workers = from.jobs.workers + 20000; to.pops.workers = Math.max(0, to.jobs.workers - 20000);
+    const f0 = from.pops.workers, t0 = to.pops.workers;
+    const idle0 = joblessOf(from, 'workers');
+    g.month = 6; migrate(g);
+    return { idle0, move: JOBLESS.MOVE, left: f0 - from.pops.workers, came: to.pops.workers - t0, idle1: joblessOf(from, 'workers') };
+  })()`);
+  if (r.skip) return;
+  assert(r.left > 0 && r.came > 0, 'some jobless workers should move toward the openings: ' + JSON.stringify(r));
+  assert(r.left <= r.idle0 * 0.25, 'only a share of the jobless set out in a season (about ' + r.move + '): ' + JSON.stringify(r));
+});
+
 test('4c: wage bargaining follows the labor law, the labor market and the labor movement', () => {
   const r = run(`(() => { const g = createGame('barg1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
@@ -3245,6 +3295,8 @@ test('AI governments answer a debt crisis by their politics: the right cuts, the
     const c = g.countries.find(x => x.alive), D = ensureDebt(c);
     c.gov = 'democracy'; c.laws.monetary = 'state'; D.crisis = 3; D.began = g.month - 3; D.answer = null;
     c.treasury = -(c.gdpNom || c.gdp) * 0.9; D.savers = (c.gdpNom || c.gdp) * 0.5; D.banks = (c.gdpNom || c.gdp) * 0.4;
+    // The usual level of unemployment, so the answer turns on politics (a deep slump makes cuts costlier for anyone).
+    c.econ.unemployment = U_USUAL;
     const saved = serializeGame(g);
     const lean = econ => { const h = deserializeGame(saved), d = h.countries[c.id]; const p = rulingPartyObj(d); if (p) p.econ = econ; const S = debtScores(h, d).filter(x => x.key !== 'default'); return S.length ? S[0].key : null; };
     const once = () => { const h = deserializeGame(saved), d = h.countries[c.id]; let n = 0; for (let i = 0; i < 40 && !debtAnswered(d.debt); i++) aiDebtAnswer(h, d); const first = d.debt.answer && d.debt.answer.key; aiDebtAnswer(h, d); return { first, same: d.debt.answer && d.debt.answer.key === first && d.debt.answer.month === h.month }; };

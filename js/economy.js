@@ -335,8 +335,12 @@ function wageFall(c) {
 // Free unions win a bigger share, more when workers are scarce and the labor movement
 // is large, and give little back in a slump; with no protections employers set the
 // terms and cut the share when workers are plentiful; state unions hold pay where
-// the state sets it. Unemployment is read against its usual level in this world (1.5%).
-const BARGAIN = { U_NORMAL: 0.015, RANGE: [0.85, 1.15],
+// the state sets it. Unemployment is read against its usual level in this world (U_USUAL).
+// This world's usual unemployment: 2.7% since the jobless stay jobless (4c, step 1); it was 1.5% before.
+// Wage bargaining and the AI's protests read unemployment against it.
+const U_USUAL = 0.027;
+const BARGAIN = { U_NORMAL: U_USUAL,
+  RANGE: [0.85, 1.15],
   unions: { base: 0.01, org: 0.0005, orgMax: 0.01, tight: 0.02, slack: 0.01 },
   none: { base: -0.01, org: 0, orgMax: 0, tight: 0.01, slack: 0.015 },
   stateUnions: { base: 0, org: 0, orgMax: 0, tight: 0.008, slack: 0.008 } };
@@ -404,6 +408,50 @@ function uiRate(c) {
   const l = c.laws && c.laws.labor;
   const base = l === 'unions' ? 0.5 : l === 'stateUnions' ? 0.4 : 0.12;
   return clamp(base * (c.policy.welfare || 0) / 8, 0, 0.7);
+}
+
+// 4c, step 1: the jobless stay jobless (ROADMAP, Milestone 4c). Laid-off laborers, workers and clerks are
+// not sent back to the land at once: they stay unemployed in their class and province.
+const JOBLESS = {
+  LAND_MONTHS: 72,    // where peasants have ample room, the jobless go back to farming over about six years
+  ROOM_FULL: 0.45,    // peasants at or below this share of what the land can carry leave full room
+  DESPAIR: [0.1, 0.3, 4], // from 10% to 30% of a trade out of work, they go back to the land up to 4 times as fast, room or not
+  SKILL_MONTHS: 48,   // jobless workers and clerks lose their trade and become laborers over about four years
+  FILL: { laborers: ['workers', 'clerks'], workers: ['laborers'] }, // who among the jobless takes these jobs first
+  FILL_RATE: 0.25,    // share of the vacancies they fill in a month
+  MOVE: 0.12,         // share of a province's jobless who set out each quarter for jobs elsewhere in the country (peoples.js)
+};
+
+// How much room the land leaves for the jobless to go back to farming (0 = none, 1 = ample).
+function landRoom(p, c) {
+  const cap = typeof peasantLandCap === 'function' ? peasantLandCap(p, c) : Infinity;
+  if (!Number.isFinite(cap) || cap <= 0) return 1;
+  return clamp((1 - p.pops.peasants / cap) / (1 - JOBLESS.ROOM_FULL), 0, 1);
+}
+
+// The jobless of a class in a province: those beyond its jobs.
+function joblessOf(p, t) { return p.jobs && UI_PAID[t] ? Math.max(0, (p.pops[t] || 0) - (p.jobs[t] || 0)) : 0; }
+
+// The jobless of a nation for the interface (read-only): by class, where most are, and how many a year
+// go back to the land or lose their trade at today's numbers.
+function joblessSummary(game, c) {
+  const by = { laborers: 0, workers: 0, clerks: 0 }, N = { laborers: 0, workers: 0, clerks: 0 };
+  let worst = null, back = 0, slide = 0, total = 0;
+  for (const p of game.world.provinces) {
+    if (p.owner !== c.id || !p.pops || !p.jobs) continue;
+    const room = landRoom(p, c);
+    let idle = 0;
+    for (const t in by) {
+      const j = joblessOf(p, t);
+      by[t] += j; N[t] += p.pops[t] || 0; idle += j;
+      const despair = p.pops[t] > 0 ? clamp((j / p.pops[t] - JOBLESS.DESPAIR[0]) / (JOBLESS.DESPAIR[1] - JOBLESS.DESPAIR[0]), 0, 1) : 0;
+      back += j * (room + despair * JOBLESS.DESPAIR[2]) / JOBLESS.LAND_MONTHS;
+      if (t !== 'laborers') slide += j / JOBLESS.SKILL_MONTHS;
+    }
+    total += idle;
+    if (idle > 0 && (!worst || idle > worst.n)) worst = { id: p.id, name: p.name, n: idle };
+  }
+  return { by, N, total, worst, backYear: yearlyOf(back), slideYear: yearlyOf(slide) };
 }
 
 function mapOwnerJob(c, t) {
@@ -970,17 +1018,39 @@ function tickAccounts(game, warmup) {
         return b.level > 0;
       });
     }
+    const room = landRoom(p, c);
     for (const t of JOB_KEYS) {
       const N = p.pops[t], want = J[t];
       if (N < want) {
         // Officials need higher education; clerks need literacy; agrarian estates throttle factory hiring.
         const lit = (POP_TYPES[t].literate ? 0.15 + 0.85 * p.lit : 1) * (t === 'officials' ? clamp(0.4 + (p.uni || 0) * 4, 0.4, 1.2) : t === 'clerks' ? clamp(0.6 + (p.sec == null ? 0.22 : p.sec) * 2, 0.6, 1.25) : 1);
         const hireMult = t === 'workers' ? M.indHireMult : 1;
-        const hire = Math.min(p.pops.peasants * 0.05, (want - N) * (t === 'soldiers' ? 0.5 : 0.25)) * lit * hireMult;
+        // The province's own jobless are hired first (a jobless worker takes a laborer's job, a jobless laborer a factory job).
+        let gap = want - N;
+        const from = JOBLESS.FILL[t];
+        if (from) for (const s of from) {
+          const idle = p.pops[s] - J[s];
+          if (idle <= 0 || gap <= 0) continue;
+          const h = Math.min(idle, gap) * smooth(JOBLESS.FILL_RATE) * (t === 'workers' ? hireMult : 1);
+          p.pops[s] -= h; p.pops[t] += h; gap -= h;
+        }
+        const hire = Math.min(p.pops.peasants * 0.05, gap * (t === 'soldiers' ? 0.5 : 0.25)) * lit * hireMult;
         p.pops.peasants -= hire; p.pops[t] += hire;
       } else if (N > want) {
-        const fire = (N - want) * (t === 'soldiers' ? 0.3 : 0.06);
-        p.pops[t] -= fire; p.pops.peasants += fire;
+        if (UI_PAID[t]) {
+          // 4c, step 1: the jobless stay jobless. Laid-off laborers, workers and clerks stay in their class and
+          // province, living on insurance, relief and savings. They drift back to farming only where peasants
+          // have room, over years; the long-term jobless lose their trade and look for laborers' work.
+          // Where most of a trade has no hope of work, the jobless crowd back onto their families' land even
+          // when it is full (sharing a poorer harvest): mass unemployment does not last for decades.
+          const idle = N - want, despair = clamp((idle / N - JOBLESS.DESPAIR[0]) / (JOBLESS.DESPAIR[1] - JOBLESS.DESPAIR[0]), 0, 1);
+          const back = idle * smooth((room + despair * JOBLESS.DESPAIR[2]) / JOBLESS.LAND_MONTHS);
+          const slide = t !== 'laborers' ? idle * smooth(1 / JOBLESS.SKILL_MONTHS) : 0;
+          p.pops[t] -= back + slide; p.pops.peasants += back; p.pops.laborers += slide;
+        } else {
+          const fire = (N - want) * (t === 'soldiers' ? 0.3 : 0.06);
+          p.pops[t] -= fire; p.pops.peasants += fire;
+        }
       }
     }
     if (!warmup) {
