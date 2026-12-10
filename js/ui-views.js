@@ -717,7 +717,7 @@ Object.assign(UI, {
 
   viewPolitics(c, g) {
     const gv = GOVS[c.gov];
-    let h = `<div class="card"><h3>${govBadge(c.gov)} ${gv.name}</h3><p class="small">${gv.desc}</p>
+    let h = `<button class="gold" data-act="govscreen" style="width:100%;margin:0 0 8px" title="Every law, who decides and what the people want, on one screen">Open the politics screen</button><div class="card"><h3>${govBadge(c.gov)} ${gv.name}</h3><p class="small">${gv.desc}</p>
       <div class="grid2 small"><div class="good">${gv.pros.map(x => '+ ' + x).join('<br>')}</div><div class="bad">${gv.cons.map(x => '− ' + x).join('<br>')}</div></div>`;
     if (gv.elections === 'free') {
       if (c.emergency) h += '<p class="warn small">Elections suspended under the state of emergency.</p>';
