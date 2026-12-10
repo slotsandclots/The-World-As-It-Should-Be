@@ -308,7 +308,7 @@ Object.assign(UI, {
       case 'event': {
         const ev = eventById(it.id);
         this.openModal({
-          art: sceneSVG(sceneForEvent(it.id), it.id + ':' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`,
+          art: sceneSVG(sceneForEvent(it.id), it.id + ':' + g.month), kicker: ev.approach && it.ctx && g.countries[it.ctx.from] ? `From abroad · ${esc(g.countries[it.ctx.from].name)} · ${gameDate(g)}` : `${esc(c.name)} · ${gameDate(g)}`,
           title: esc(ev.title), body: this.withPortrait(it.charId, `<p>${esc(it.text)}</p>`),
           buttons: eventOptions(g, c, it).map(({ o, i }) => ({
             label: `<div class="lbl">${esc(o.label)}</div><div>${describeEffects(o.fx)}</div>`, cls: 'opt',
