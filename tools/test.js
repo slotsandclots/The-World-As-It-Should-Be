@@ -599,6 +599,27 @@ test('4c: the jobless stay jobless, go back to the land slowly and only where th
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('manpower from the pops: the army is the men who joined, recruited from the jobless and peasants, and from the workforce under mobilization', () => {
+  const r = run(`(() => {
+    const mk = () => { const g = createGame('manpower1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; } return g; };
+    const a = mk(), b = mk();
+    const gaps = a.countries.filter(c => c.alive && c.army > 1000).map(c => (c.army - c.econ.N.soldiers) / c.army);
+    // A sudden build-up: the army grows only as the men come in.
+    const ca = a.countries[0], cb = b.countries[0];
+    const army0 = ca.army; ca.mobilized = true; ca.policy.military = Math.min(30, ca.policy.military * 3);
+    const work = g => g.world.provinces.filter(p => p.owner === 0 && p.pops).reduce((s, p) => s + p.pops.laborers + p.pops.workers, 0);
+    const steps = [];
+    for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
+    const M = armyManpower(a, ca);
+    return { gaps, army0, steps, workA: work(a), workB: work(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
+  assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
+  assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
+  assert(r.steps[2].army > r.army0 && r.steps[2].want > r.steps[2].army, 'a build-up should take months: ' + JSON.stringify(r.steps));
+  assert(r.workA < r.workB, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB]);
+  assert(r.M.mobilized && r.M.want > 0 && r.M.serving > 0, 'the manpower summary: ' + JSON.stringify(r.M));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('4c: wage bargaining follows the labor law, the labor market and the labor movement', () => {
   const r = run(`(() => { const g = createGame('barg1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
