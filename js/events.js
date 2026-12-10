@@ -23,11 +23,20 @@ function capitalName(game, c) { return game.world.provinces[c.capital].name; }
 function spendInCapital(game, c, share, classes) {
   const p = game.world.provinces[c.capital];
   if (!p || p.owner !== c.id || !p.pops) return 0;
-  const amt = share * (c.gdpNom || c.gdp);
-  const N = classes.reduce((s, t) => s + (p.pops[t] || 0), 0);
+  return spendAmong([p], share * (c.gdpNom || c.gdp), classes);
+}
+// An amount of money (in the treasury's units) added to the savings of the given classes in the given
+// provinces, in proportion to their numbers there, so it lands with real people. Returns the amount placed.
+function spendAmong(provs, amt, classes) {
+  let N = 0;
+  for (const p of provs) if (p && p.pops) for (const t of classes) N += p.pops[t] || 0;
   if (!(amt > 0) || N < 1) return 0;
-  p.wealth = p.wealth || {};
-  for (const t of classes) if ((p.pops[t] || 0) >= 1) p.wealth[t] = (p.wealth[t] || 0) + amt * 1e6 / N;
+  const per = amt * 1e6 / N;
+  for (const p of provs) {
+    if (!p || !p.pops) continue;
+    p.wealth = p.wealth || {};
+    for (const t of classes) if ((p.pops[t] || 0) >= 1) p.wealth[t] = (p.wealth[t] || 0) + per;
+  }
   return amt;
 }
 function randomProvince(game, c) { return game.rng.pick(provincesOf(game, c.id)).name; }

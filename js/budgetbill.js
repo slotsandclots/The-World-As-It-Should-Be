@@ -341,10 +341,35 @@ function budgetDeal(game, c, partyId) {
   if (c.treasury - cost < -(c.gdpNom || c.gdp)) return { ok: false, msg: 'The treasury cannot borrow any more.' };
   // Out of the budget, so the debt holders are squared at once (fiscal.js), as for other outlays between budgets.
   if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -cost); else c.treasury -= cost;
+  const landed = v.key ? favorsForGroup(game, c, v.key, cost) : moneyForRegions(game, c, partyId, cost);
   B.bought = Object.assign({}, B.bought, { [partyId]: true });
   if (game.stats) game.stats.budgetDeals = (game.stats.budgetDeals || 0) + 1;
-  if (isPlayer(game, c)) logNews(game, `${c.name}: the ${v.name.toLowerCase()} back the budget in return for ${v.key ? 'favors for their own' : 'money for their regions'}.`, 'gov', [c.id]);
-  return { ok: true, msg: `${v.name} will back the budget: ${fmtMoney(cost)} ${v.key ? 'in favors for their own' : 'for their regions'}.` };
+  if (isPlayer(game, c)) logNews(game, `${c.name}: the ${v.name.toLowerCase()} back the budget in return for ${v.key ? 'favors for their own' : 'money for their regions'}${landed.where ? `, ${landed.where}` : ''}.`, 'gov', [c.id]);
+  return { ok: true, msg: `${v.name} will back the budget: ${fmtMoney(cost)} ${v.key ? 'in favors for their own' : 'for their regions'}${landed.where ? ` (${landed.where})` : ''}.` };
+}
+
+// Where a deal's money goes, so it reaches real people instead of vanishing from the treasury.
+// A party's money for its regions is spent in the provinces it won at the last election (all of the
+// nation's if none): public works and contracts, so half goes in wages to the laborers and workers there
+// and half to the owners who take the contracts. A power-base group's favors go to its own people.
+const DEAL_CLASSES = {
+  military: ['soldiers', 'officials'], workers: ['workers', 'laborers'], business: ['capitalists'],
+  clergy: ['clergy'], intelligentsia: ['clerks'], minorities: ['peasants', 'laborers', 'workers'],
+};
+function moneyForRegions(game, c, partyId, amt) {
+  const own = provincesOf(game, c.id).filter(p => p.pops);
+  const E = c.lastElection, won = E && !E.sham && E.prov ? own.filter(p => E.prov[p.id] === partyId) : [];
+  const provs = won.length ? won : own;
+  const paid = spendAmong(provs, amt * 0.5, ['laborers', 'workers']) + spendAmong(provs, amt * 0.5, ['capitalists', 'landowners']);
+  return { amt: paid, provs, where: won.length ? (won.length === 1 ? `spent in ${won[0].name}` : `spent in the ${won.length} provinces they won`) : '' };
+}
+function favorsForGroup(game, c, key, amt) {
+  const classes = DEAL_CLASSES[key] || ['capitalists'];
+  let provs = provincesOf(game, c.id).filter(p => p.pops);
+  // Minorities' favors go to the provinces where a fifth or more are of another people (peoples.js).
+  if (key === 'minorities') { const m = provs.filter(p => p.cult && 1 - (p.cult[c.culture] || 0) >= 0.2); if (m.length) provs = m; }
+  const paid = spendAmong(provs, amt, classes);
+  return { amt: paid, provs, where: paid > 0 ? `to the ${classes.map(t => POP_TYPES[t].name.toLowerCase()).join(' and ')}` : '' };
 }
 
 // An AI government short of a majority wins the nearest parties over, if the deals together cost no
