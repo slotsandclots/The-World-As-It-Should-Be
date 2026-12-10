@@ -6054,6 +6054,26 @@ test('population carrying capacity: land scarcity damps growth, caps peasant sub
   assert(r.victorGrainEx === 0 && r.victorSteelEx === 120 && r.foeGrainLeft === 500, 'absorbTradeAccounts must respect recipient export bans: ' + JSON.stringify(r));
 });
 
+test('event cadence: a quiet player hears from the world more often, a decision resets the count, and saves keep it', () => {
+  const r = run(`(() => {
+    const g = createGame('cadence-1', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    const atStart = playerEventChance(g);
+    g.month += EVENT_CADENCE.QUIET_AFTER; const justQuiet = playerEventChance(g);
+    g.month += 4; const quieter = playerEventChance(g);
+    g.month += 200; const capped = playerEventChance(g);
+    g.pending.push({ type: 'notice', title: 'x', text: 'y' }); noteDecisions(g); const afterNotice = playerEventChance(g);
+    g.pending.push({ type: 'election', result: {}, won: true }); noteDecisions(g); const afterElection = playerEventChance(g);
+    g.pending.length = 0;
+    g.month += 10; const saved = deserializeGame(serializeGame(g));
+    return { atStart, justQuiet, quieter, capped, afterNotice, afterElection, kept: saved.lastDecision === g.lastDecision, same: playerEventChance(saved) === playerEventChance(g) };
+  })()`);
+  assert(r.atStart === 0.08 && r.justQuiet === 0.08, 'the base chance holds for the first quiet months: ' + JSON.stringify(r));
+  assert(r.quieter > r.justQuiet && r.capped === 0.35, 'the chance rises with quiet months, up to the cap: ' + JSON.stringify(r));
+  assert(r.afterNotice === 0.35 && r.afterElection === 0.08, 'a notice is not a decision; an election is, and resets the count: ' + JSON.stringify(r));
+  assert(r.kept && r.same, 'a save keeps the quiet count: ' + JSON.stringify(r));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
