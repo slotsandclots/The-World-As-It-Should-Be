@@ -776,6 +776,7 @@ function reuniteCivilWar(game, war, loserId) {
 
   // Cleanly eliminate the defeated side without firing the generic foreign-conquest gameover.
   L.alive = false;
+  for (const p of game.world.provinces) if (p.occ === loserId) p.occ = undefined; // its armies are gone
   L.overlord = null; L.subjectType = null; L.integration = null;
   for (const s of game.countries) if (s.overlord === loserId) { s.overlord = null; s.subjectType = null; s.integration = null; }
   for (const w of game.wars) { w.a = w.a.filter(x => x !== loserId); w.b = w.b.filter(x => x !== loserId); }
@@ -1012,6 +1013,7 @@ function reuniteSecession(game, war) {
   mergeSplitEcon(P, R);
   if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, P);
   R.alive = false;
+  for (const p of game.world.provinces) if (p.occ === S.rebels) p.occ = undefined; // its armies are gone
   R.overlord = null; R.subjectType = null; R.integration = null;
   for (const w of game.wars) { w.a = w.a.filter(x => x !== S.rebels); w.b = w.b.filter(x => x !== S.rebels); }
   for (const o of game.countries) { o.allies = o.allies.filter(x => x !== S.rebels); o.trade = o.trade.filter(x => x !== S.rebels); }
