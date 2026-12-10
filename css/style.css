@@ -545,3 +545,10 @@ table.list .badge { font-size: 9.5px; padding: 1px 5px; letter-spacing: .02em; }
 .lg-marker { display: none; position: absolute; top: -3px; width: 3px; height: 13px; margin-left: -1.5px; background: #fff; border: 1px solid #000; border-radius: 1px; pointer-events: none; }
 .lg-ticks { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .lg-hover { margin-top: 3px; font-size: 11px; color: var(--gold-hi); min-height: 14px; font-variant-numeric: tabular-nums; }
+
+/* The panel folds away (Windows instead of tabs, step 1b): a slim strip of the category icons. */
+#panel-fold { position: absolute; left: -26px; top: 8px; width: 24px; height: 30px; padding: 0; z-index: 5; border-radius: 6px 0 0 6px; font-size: 16px; line-height: 1; }
+body.panel-folded #panel { width: 58px !important; min-width: 0; }
+body.panel-folded #tabs { grid-template-columns: 1fr; }
+body.panel-folded #tabs button span { display: none; }
+body.panel-folded #subtabs, body.panel-folded #tab-body, body.panel-folded #ws-bar { display: none !important; }
