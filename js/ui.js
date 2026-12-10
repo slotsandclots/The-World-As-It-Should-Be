@@ -378,6 +378,8 @@ const UI = {
       const b = e.target.closest('[data-mode]');
       if (!b) return;
       this.mapMode = b.dataset.mode;
+      // The player's own choice wins over the open windows until they open another (workspace.js, followMap).
+      this.mapModeManual = true;
       App.redraw();
       this.renderMapModes();
     });
