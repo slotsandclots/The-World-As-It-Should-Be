@@ -5,17 +5,24 @@
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ADMIN_COST = 3; // % of GDP spent on running the state regardless of policy
 const POLICY_LIMITS = {
-  tax: { min: 0.05, max: 0.7, step: 0.01, label: 'Tax rate', hint: 'Revenue. High taxes slow growth and anger business and workers.' },
+  tax: { min: 0.05, max: 0.7, step: 0.01, label: 'Income tax', hint: 'On wages and profits. Revenue; high taxes slow growth and anger business and workers.' },
+  taxProgression: { min: 0, max: 1, step: 0.05, label: 'Income tax progression', hint: 'Flat at 0%. Toward 100%, the poor pay up to half the rate and the rich up to 60% more.' },
+  landTax: { min: 0, max: 0.4, step: 0.01, label: 'Land and property tax', hint: 'On landowners\' income and every owner\'s rents. Falls on the landed; angers business.' },
+  excise: { min: 0, max: 0.3, step: 0.01, label: 'Excise on goods', hint: 'On what people buy. Easy to collect, hardest on the poor, who spend all they earn.' },
   military: { min: 0, max: 12, step: 0.1, label: 'Military', hint: 'Army size and military loyalty.' },
   welfare: { min: 0, max: 25, step: 0.1, label: 'Welfare and pensions', hint: 'Pensions first, then relief for the poor. Approval and worker loyalty.' },
   health: { min: 0, max: 10, step: 0.1, label: 'Healthcare', hint: 'Doctors and hospitals: fewer deaths and better living standards. Pays clerks as doctors and nurses.' },
   education: { min: 0, max: 10, step: 0.1, label: 'Education', hint: 'Growth and intelligentsia loyalty; makes the public more liberal.' },
   police: { min: 0, max: 8, step: 0.1, label: 'Police & security', hint: 'Suppresses unrest and props up stability, but erodes freedom.' },
   infrastructure: { min: 0, max: 10, step: 0.1, label: 'Infrastructure', hint: 'Productivity of every building, and business loyalty. Buys steel, timber and tools.' },
+  publicWorks: { min: 0, max: 5, step: 0.1, label: 'Public works', hint: 'Roads, drains and dams built by hand: hires the jobless where they are, at nine-tenths of a laborer\'s pay. With nobody out of work it only bids up wages and prices.' },
   investment: { min: 0, max: 12, step: 0.1, label: 'State investment', hint: 'Funds state construction of new buildings (see Industry below).' },
   tariff: { min: 0, max: 0.5, step: 0.01, label: 'Tariffs', hint: 'Tax on imports: revenue and protection for local producers, but dearer goods and less trade.' },
 };
-const SPEND_KEYS = ['military', 'welfare', 'health', 'education', 'police', 'infrastructure', 'investment'];
+// Lines set as a rate rather than a share of GDP, and the ones that raise revenue (4c, step 3: who pays the tax).
+const RATE_KEYS = { tax: 1, tariff: 1, landTax: 1, excise: 1, taxProgression: 1 };
+const REVENUE_KEYS = { tax: 1, tariff: 1, landTax: 1, excise: 1 };
+const SPEND_KEYS = ['military', 'welfare', 'health', 'education', 'police', 'infrastructure', 'publicWorks', 'investment'];
 
 // ------------------------------------------------------------------ helpers
 
@@ -74,7 +81,7 @@ function avgLoyalty(c) {
 }
 
 function clampPolicy(p) {
-  for (const k in POLICY_LIMITS) { if (p[k] == null) p[k] = k === 'health' ? 1.5 : (BASE_POLICY[k] != null ? BASE_POLICY[k] : POLICY_LIMITS[k].min); p[k] = clamp(p[k], POLICY_LIMITS[k].min, POLICY_LIMITS[k].max); }
+  for (const k in POLICY_LIMITS) { if (p[k] == null || !Number.isFinite(p[k])) p[k] = k === 'health' ? 1.5 : (BASE_POLICY[k] != null ? BASE_POLICY[k] : POLICY_LIMITS[k].min); p[k] = clamp(p[k], POLICY_LIMITS[k].min, POLICY_LIMITS[k].max); }
 }
 
 function formalName(c) { return federalFormal(c, GOVS[c.gov].formal(c.name, c.provinceCount)); }
@@ -242,6 +249,27 @@ function armyTarget(c) {
   return c.pop * (1 - (c.nonCoreShare || 0) * 0.5) * (1 - (c.autonomousShare || 0) * 0.5) * c.policy.military * 0.004 * GOVS[c.gov].milMult * (1 + lawFx(c).army) * (c.mobilized ? 1.6 : 1);
 }
 
+// Where the army's men come from, for the interface (read-only): serving, wanted, and the pools recruits
+// are drawn from (the province's jobless, the peasants, and under mobilization working laborers and workers).
+function armyManpower(game, c) {
+  const E = c.econ || {}, N = E.N || {};
+  let jobless = 0;
+  if (typeof joblessOf === 'function') for (const p of game.world.provinces) if (p.owner === c.id && p.pops) jobless += joblessOf(p, 'laborers') + joblessOf(p, 'workers');
+  return { serving: N.soldiers || 0, army: c.army, want: c.armyWant != null ? c.armyWant : armyTarget(c), jobless, peasants: N.peasants || 0,
+    workforce: (N.laborers || 0) + (N.workers || 0), mobilized: !!c.mobilized };
+}
+
+// The Army row's explanation: the men serving against those wanted, and where recruits come from.
+function manpowerTip(game, c) {
+  const M = armyManpower(game, c);
+  const short = M.want - M.army, toRecruit = M.want - M.serving;
+  return `${fmtPopPlain(M.army)} men in the army and ${fmtPopPlain(M.serving)} enlisted; the state wants ${fmtPopPlain(M.want)} (the military budget, our population, the laws${M.mobilized ? ', and the mobilization' : ''}).` +
+    (short > M.want * 0.03 ? ` The army reaches that strength over months, as recruits join and are trained${toRecruit > M.want * 0.03 ? `: ${fmtPopPlain(toRecruit)} are still to be found` : ''}.` : '') +
+    `\nRecruits come first from the jobless laborers and workers (${fmtPopPlain(M.jobless)} now), then from the peasants` +
+    (M.mobilized ? `, and under mobilization from working laborers and workers too: fewer hands in the fields, mines and factories.` : '. Under mobilization they are called up from the workforce too.') +
+    ` The fallen leave the people for good.`;
+}
+
 function strength(c) {
   const arms = c.econ ? c.econ.armsRatio : 1;
   const tech = c.econ ? c.econ.tech : c.tech;
@@ -256,11 +284,19 @@ function projectBudget(c) {
   // The tax base, tariffs and state profits are monthly rates (economy.js); the budget books this step's share.
   const taxBase = E ? E.taxBase : monthlyOf(c.gdp);
   const pl = (E && E.pl) || 1;
-  const taxes = perStep(pl * taxBase) * p.tax * (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
+  // Who pays the tax (4c, step 3): the income tax on wages and profits (by stratum, with its progression),
+  // the land and property tax, and the excise on what people buy (economy.js).
+  const incBase = E && E.taxByM && Math.abs((p.taxProgression || 0) - (E.taxProgUsed || 0)) > 1e-12
+    ? E.taxByM.lower * paidTaxMult('lower', p) + E.taxByM.middle * paidTaxMult('middle', p) + E.taxByM.upper * paidTaxMult('upper', p) : taxBase;
+  const incomeTax = perStep(pl * incBase) * p.tax * (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
+  const taxEff = (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
+  const landTaxRev = E && E.landBase ? perStep(pl * E.landBase) * (p.landTax || 0) * taxEff : 0;
+  const exciseRev = E && E.exciseBase ? perStep(pl * E.exciseBase) * (p.excise || 0) * taxEff : 0;
+  const taxes = incomeTax + landTaxRev + exciseRev;
   const tariffs = E ? perStep(E.tariffRev) * pl : 0;
   const stateProfit = E ? perStep(E.stateProfit) * pl : 0;
   const revenue = taxes + tariffs + stateProfit;
-  const spendPct = ADMIN_COST + SPEND_KEYS.reduce((s, k) => s + p[k], 0);
+  const spendPct = ADMIN_COST + SPEND_KEYS.reduce((s, k) => s + (p[k] || 0), 0);
   const gN = c.gdpNom || c.gdp;
   // Unemployment benefits are paid on top of the budget, as a share of output (economy.js).
   const ui = E && E.uiShare ? perYear(gN * E.uiShare) : 0;
@@ -271,7 +307,7 @@ function projectBudget(c) {
   const spend = perYear(gN * spendPct / 100) * payFrac + ui + subsidies;
   // Interest is paid to whoever holds the debt, at the yield lenders demand.
   const interest = c.treasury < 0 ? debtInterest(c) : 0;
-  return { revenue, taxes, tariffs, stateProfit, spend, ui, subsidies, interest, uiContrib, payFrac, net: revenue + uiContrib - spend - interest, spendPct };
+  return { revenue, taxes, incomeTax, landTaxRev, exciseRev, tariffs, stateProfit, spend, ui, subsidies, interest, uiContrib, payFrac, net: revenue + uiContrib - spend - interest, spendPct };
 }
 
 // The interest groups' loyalty targets (each group's loyalty drifts toward its target
@@ -292,8 +328,8 @@ function interestTargets(game, c, policy, fx) {
   const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
   const ft = {
     military: 32 + p.military * 4.5 * Math.max(0, 1 + (CF.officers || 0)) + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
-    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) - 8) * 1.5 - (p.tax - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
-    business: 46 + g.econ * 12 - banCount * 2 - (p.tax - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
+    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5 - (taxFelt(p, 'lower') - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
+    business: 46 + g.econ * 12 - banCount * 2 - (taxFelt(p, 'upper') - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
     clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + (c.flags.clericalSchools ? 10 : 0),
     intelligentsia: 28 - (c.flags.clericalSchools ? 6 : 0) + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2,
   };
@@ -408,7 +444,7 @@ function tickCountry(game, c) {
   // --- Approval
   const apParts = [
     ['Baseline', 50], ['Economic growth', clamp(growthA * 2, -15, 10)], ['Welfare and healthcare spending', (p.welfare + (p.health || 0) - 8) * 0.6], ['Education spending', (p.education - 4) * 0.5],
-    ['Infrastructure spending', (p.infrastructure - 3) * 0.4], ['Taxes', -(p.tax - 0.25) * 60], ['Corruption', -c.corruption * 0.12], ['War exhaustion', -c.warExhaustion * 0.25],
+    ['Infrastructure spending', (p.infrastructure - 3) * 0.4], ['Taxes', -(taxFelt(p, 'middle') - 0.25) * 60], ['Corruption', -c.corruption * 0.12], ['War exhaustion', -c.warExhaustion * 0.25],
     ['Public opinion vs. the regime', -mismatch * 8], ['Leader\'s traits', T.approval || 0], ['Temporary effects', M.approval || 0], ['National debt', -Math.max(0, debtRatio - 0.6) * 15],
     ['Contentment of the people', E.contentment * 0.5], ['Unemployment', -E.unemployment * 50], ['Leader\'s charisma', (L.cha - 5) * 0.8], ['Cabinet', CF.approval], ['Laws', LF.approval], ['The press', pressApproval(c)], ['Mobilization', c.mobilized ? -3 : 0], ['Technology', techSum(c, 'approval')],
   ];
@@ -446,7 +482,17 @@ function tickCountry(game, c) {
   c._why = { support: { target: c.support, parts: [[`Public approval (×${(0.38 * aw / 0.58).toFixed(2)})`, 0.38 * aw * c.approval / 0.58], [`Power base loyalty (×${(0.38 * (1 - aw) / 0.58).toFixed(2)})`, 0.38 * (1 - aw) * baseLoy / 0.58], ['Interest groups by clout (×0.34)', 0.2 * clout / 0.58]], rate: 1 }, approval: { target: apT, parts: apParts, rate: 0.1 }, legitimacy: { target: legT, parts: legParts, rate: 0.02 }, stability: { target: stT, parts: stParts, rate: 0.08 }, unrest: { target: unrestT, parts: unParts, rate: 0.12 } };
 
   // --- Military
-  c.army += (armyTarget(c) - c.army) * smooth(0.06);
+  // Manpower from the pops (Order item 15): the army is the men who have actually joined. armyTarget is
+  // how many soldiers the state wants; the economy recruits them from the provinces (economy.js: the
+  // jobless first, then the peasants, and under mobilization working laborers and workers too), and the
+  // army follows the soldiers really serving, so a build-up is only as fast as the men come in.
+  c.armyWant = armyTarget(c);
+  const men = c.econ && c.econ.N && c.econ.N.soldiers > 0 ? c.econ.N.soldiers : c.army;
+  // The army grows toward what the state wants at the pace it always has, while recruits enlist at the same pace
+  // (economy.js, JOBLESS.RECRUIT); where the men are not there (too few peasants, no call-up) it cannot outgrow
+  // them, and an army larger than its enlisted men (a split in a civil war, foreign volunteers) dwindles to them.
+  const grown = c.army + (c.armyWant - c.army) * smooth(0.06);
+  c.army = c.army <= men ? Math.min(grown, men) : Math.min(grown, c.army + (men - c.army) * smooth(0.3));
   c.warMomentum *= decay(0.7);
   // Peace eases war-weariness: quickly after a war won or drawn, slowly for a
   // nation that signed a losing peace in the last five years.
@@ -560,6 +606,11 @@ function runElection(game, c) {
     c.approval = clamp(c.approval + 2, 0, 100);
   }
   const wp = c.parties[wi];
+  // An early election called by the government (aiSnapWill, or the player's "Call Snap Election"): did the gamble pay?
+  if (c.snapCalled != null) {
+    if (game.month - c.snapCalled <= 4 && game.stats) { const k = (seatMap[result.prev] || 0) >= MAJORITY ? 'snapWon' : 'snapLost'; game.stats[k] = (game.stats[k] || 0) + 1; }
+    c.snapCalled = null;
+  }
   chronicle(game, 'election', [c.id], shares[wi], { party: wp.name, seats: seats[wi], majority: seats[wi] >= MAJORITY });
   logNews(game, `${c.name} election: ${wp.name} wins ${seats[wi]}/200 seats (${(shares[wi] * 100).toFixed(1)}%)${seats[wi] >= MAJORITY ? ', an outright majority' : ', short of a majority'}.`, 'election', [c.id]);
   if (isPlayer(game, c)) {
@@ -1132,7 +1183,9 @@ function tickReparations(game) {
     else if (typeof adjustTreasury === 'function') { adjustTreasury(game, A, -due); adjustTreasury(game, B, due); }
     else { A.treasury -= due; B.treasury += due; }
     // Reparations are paid abroad, in foreign currency the loser has to earn (payments.js).
-    if (A.econ && B.econ && A.econ.reserves != null && B.econ.reserves != null) { A.econ.reserves -= due / (A.econ.pl || 1); B.econ.reserves += due / (A.econ.pl || 1); }
+    // They are the state's obligation: paid from its own foreign currency and what its treasury can buy at home
+    // (payments.js); what it cannot find in foreign currency, the victor does not get. The victor's state receives it.
+    if (A.econ && B.econ && A.econ.reserves != null && B.econ.reserves != null) { const fx = statePaysFx(A, due / (A.econ.pl || 1)); B.econ.stateFx = (B.econ.stateFx || 0) + fx; }
     r.months = countdown(r.months);
     return true;
   });
@@ -1276,6 +1329,23 @@ function fiscalStance(c, debt) {
   return 'steady';
 }
 
+// Who pays the tax (4c, step 3): an AI government leans its tax mix toward its politics, the left toward a
+// progressive income tax and a land tax, the right toward a flat income tax and an excise, where the landed
+// rule (agrarian estates) with little land tax. The income tax rate moves to keep the revenue where it was.
+function aiTaxMix(c) {
+  const p = c.policy, A = TAX_MIX.AI, u = clamp((econLean(c) + 1) / 2, 0, 1), m = typeof econModelOf === 'function' ? econModelOf(c).id : '';
+  const owners = m !== 'planned' && m !== 'cooperative';
+  const target = {
+    taxProgression: A.prog[0] + (A.prog[1] - A.prog[0]) * u,
+    landTax: owners ? (A.land[0] + (A.land[1] - A.land[0]) * u) * (m === 'agrarian' ? 0.3 : 1) : 0,
+    excise: A.excise[0] + (A.excise[1] - A.excise[0]) * u,
+  };
+  const B0 = projectBudget(c);
+  for (const k in target) p[k] = (p[k] || 0) + (target[k] - (p[k] || 0)) * A.RATE;
+  const B1 = projectBudget(c), perPoint = p.tax > 0 ? B1.incomeTax / p.tax : 0;
+  if (perPoint > 0) p.tax += (B0.taxes - B1.taxes) / perPoint;
+}
+
 function aiPolicy(game, c) {
   aiMoney(game, c);
   // A banking crisis: bail out, nationalize or let the banks fail, by the government's politics (dilemmas.js).
@@ -1296,7 +1366,7 @@ function aiPolicy(game, c) {
   if (over > 0) {
     p.tax += Math.min(0.01, over * 0.3);
     const cut = 1 - Math.min(0.05, over * 0.8);
-    for (const k of ['welfare', 'infrastructure', 'police', 'health']) p[k] = (p[k] || 0) * cut;
+    for (const k of ['welfare', 'infrastructure', 'publicWorks', 'police', 'health']) p[k] = (p[k] || 0) * cut;
     if (!isAtWar(game, c.id)) p.military *= cut;
   }
   if (stance === 'steady') p.infrastructure += (d.infrastructure - p.infrastructure) * 0.05;
@@ -1307,6 +1377,12 @@ function aiPolicy(game, c) {
   else if (stance === 'cooling') toward('infrastructure', d.infrastructure * 0.9, 0.2);
   else if (debt > 0.3) { p.tax += 0.01; p.welfare -= 0.3; p.infrastructure -= 0.1; }
   else if (c.treasury > (c.gdpNom || c.gdp) * 0.15) { p.tax -= 0.01; p.welfare += 0.2; p.education += 0.1; p.infrastructure += 0.1; }
+  // Public works (4c, step 2): in a slump with more out of work than usual, governments that stimulate hire the
+  // jobless, the left more; otherwise the works wind down as the jobless find work.
+  const idleNow = Math.max(0, ((c.econ && c.econ.unemployment) || 0) - U_USUAL);
+  if (stance === 'stimulus') toward('publicWorks', clamp(idleNow * PUBLIC_WORKS.AI_SCALE * (1 - econLean(c) * 0.6), 0, PUBLIC_WORKS.AI_MAX), 0.25);
+  else toward('publicWorks', 0, stance === 'austerity' ? 0.4 : 0.15);
+  aiTaxMix(c);
   // Arms races: threatened nations arm up.
   const threat = threatLevel(game, c);
   // A revanchist government rearms; a world war turns the factories to arms.
@@ -1336,7 +1412,7 @@ function aiHoldPromises(game, c, over) {
   const g = GOVS[c.gov], crisis = c.debt && c.debt.crisis > 0;
   for (const pr of c.promises || []) {
     if (pr.kind !== 'policy' || !promiseBrokenBy(pr, c.policy)) continue;
-    const costly = SPEND_KEYS.includes(pr.key) || (pr.key === 'tax' && pr.dir < 0);
+    const costly = SPEND_KEYS.includes(pr.key) || (REVENUE_KEYS[pr.key] && pr.dir < 0);
     if (costly && (crisis || (over > 0 && !g.base[pr.f]))) continue; // let it break
     c.policy[pr.key] = pr.to;
   }
@@ -1377,7 +1453,7 @@ function aiHeedBackers(game, c, before) {
   };
   let held = 0;
   for (const k of keys) {
-    if (k === 'tax' && p.tax > before.tax) continue; // a tax rise closes the budget: it goes through
+    if ((k === 'tax' || k === 'landTax' || k === 'excise') && p[k] > before[k]) continue; // a tax rise closes the budget: it goes through
     // More police comes only when the streets are already restless (aiPolicy): order first, it goes through.
     if (k === 'police' && p.police > before.police) continue;
     const half = (p[k] + before[k]) / 2;
@@ -1436,7 +1512,7 @@ const AI_SHOCKS = [
   { key: 'scandal', w: 1, cause: c => clamp((c.corruption || 0) / 19, 0.1, 3) * (0.6 + 0.8 * clamp((c.freedom || 0) / 100, 0, 1)),
     text: (c, r) => `A corruption scandal engulfs the government of ${c.name} (corruption ${Math.round(c.corruption || 0)})${r || ''}.`, run: (c, game) => aiScandal(game, c) },
   // Hardship: the poor's living standard, and the jobless.
-  { key: 'protests', w: 1, cause: c => { const E = c.econ || {}; const low = E.strataSol ? E.strataSol.lower : 35; return clamp((50 - low) / 17.5, 0.15, 3) + clamp(((E.unemployment || 0) - 0.01) * 23, 0, 1.5); },
+  { key: 'protests', w: 1, cause: c => { const E = c.econ || {}; const low = E.strataSol ? E.strataSol.lower : 35; return clamp((50 - low) / 17.5, 0.15, 3) + clamp(((E.unemployment || 0) - (U_USUAL - 0.005)) * 23, 0, 1.5); },
     text: (c, r) => `Mass protests erupt across ${c.name}: ${(c.econ && c.econ.unemployment || 0) > 0.03 ? `${Math.round(c.econ.unemployment * 100)}% are out of work` : 'the poor cannot make ends meet'}${r || ''}.`, run: (c, game) => aiProtests(game, c) },
   // A court that thinks little of its ruler (agency.js: each courtier's opinion of the leader).
   { key: 'intrigue', w: 0.8, auto: true, cause: c => { const ct = courtOf(c).filter(x => x !== c.leader && x.opL != null); const op = ct.length ? ct.reduce((s, x) => s + x.opL, 0) / ct.length : 3; return clamp((8 - op) / 3.3, 0.2, 3); },
@@ -1492,7 +1568,7 @@ function aiScandal(game, c) {
 function aiProtests(game, c) {
   const E = c.econ || {};
   const ST = E.solType || {};
-  const rural = (ST.peasants != null ? ST.peasants : 99) < Math.min(ST.workers != null ? ST.workers : 99, ST.laborers != null ? ST.laborers : 99) && (E.unemployment || 0) <= 0.03;
+  const rural = (ST.peasants != null ? ST.peasants : 99) < Math.min(ST.workers != null ? ST.workers : 99, ST.laborers != null ? ST.laborers : 99) && (E.unemployment || 0) <= U_USUAL + 0.015;
   const k = rural ? 'agrarian' : 'labor';
   const M = ensureMovements(c), m = M[k];
   m.support = Math.min(60, m.support + 4);
@@ -1888,9 +1964,13 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
   },
   {
     id: 'snap', name: 'Call Snap Election', wait: 12, log: true,
-    desc: 'Hold an election in two months. Win it to renew your mandate and legitimacy; lose it and you are out.',
+    desc: (game, c) => {
+      const O = game && c && typeof snapOutlook === 'function' ? snapOutlook(game, c) : null;
+      const polls = O ? ` Polls today: ${rulingPartyObj(c).name} ${Math.round(O.poll * 100)}%, about ${O.projected} seats (now ${O.now}; a majority is ${MAJORITY}). Votes swing on the day. Our mandate is ${mandateWord(O.mandate)}; a win renews it with a fresh honeymoon (+${MANDATE.HONEYMOON}).` : '';
+      return `Hold an election in two months. Win it to renew your mandate and legitimacy; lose it and you are out.${polls}`;
+    },
     check: (game, c) => (!free(c) ? 'hidden' : c.emergency ? 'Elections are suspended.' : c.nextElection - game.month <= 4 ? 'An election is already imminent.' : null),
-    run(game, c) { c.nextElection = game.month + 2; return 'Parliament is dissolved. The country goes to the polls in two months.'; },
+    run(game, c) { c.nextElection = game.month + 2; c.snapCalled = game.month; return 'Parliament is dissolved. The country goes to the polls in two months.'; },
   },
   {
     id: 'fraud', name: 'Rig the Next Election', wait: 0, log: true,
@@ -1928,7 +2008,32 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
 // - A nationalist rally, when approval is low and the government leans authoritarian or its leader
 //   is a militarist, populist or charismatic: the nationalist camp (3% at least) is its crowd, and it offends
 //   every neighbor, so a diplomat or cautious leader rarely calls one.
-const AI_DOMESTIC = { PURGE: 0.6, DRIVE: 0.25, REFORM: 0.5, PROPAGANDA: 0.5, RALLY: 0.25 };
+const AI_DOMESTIC = { PURGE: 0.6, DRIVE: 0.25, REFORM: 0.5, PROPAGANDA: 0.5, RALLY: 0.25, SNAP: 0.8 };
+
+// An early election to renew the mandate (Political economy, step 5's mandate; design rule 6: the AI
+// plays the same game). A free state's AI government calls one when the polls promise its party a
+// majority of its own, or a big gain toward one, and it needs it: it governs without a majority, its
+// mandate has worn thin, or parliament has voted a budget down and another defeat would bring it down. The polls are only
+// polls: on the day votes swing (runElection), so a government can call an election and lose it.
+const SNAP = { MIN_LEFT: 18, MARGIN: 4, GAIN: 25, FLOOR: 85, CAUTIOUS: 0.5 };
+function snapOutlook(game, c) {
+  if (!free(c) || c.emergency || !c.lastElection || c.lastElection.sham) return null;
+  const polls = computePolls(c), i = c.parties.findIndex(p => p.id === c.rulingParty);
+  if (i < 0) return null;
+  const projected = allocateSeats(polls, 200, 0.03)[i], now = seatsOf(c.lastElection)[c.rulingParty] || 0;
+  return { poll: polls[i], projected, now, mandate: mandateOf(game, c), notice: typeof budgetOnNotice === 'function' && budgetOnNotice(game, c) };
+}
+function aiSnapWill(game, c) {
+  if (c.nextElection == null || c.nextElection - game.month < SNAP.MIN_LEFT) return 0;
+  const O = snapOutlook(game, c);
+  if (!O) return 0;
+  const majority = O.projected >= MAJORITY + SNAP.MARGIN, gain = O.now < MAJORITY && O.projected >= Math.max(SNAP.FLOOR, O.now + SNAP.GAIN);
+  if (!majority && !gain) return 0;
+  const need = (O.now < MAJORITY ? 1 : 0) + clamp(-O.mandate - 0.1, 0, 1) + (O.notice ? 0.5 : 0);
+  if (need <= 0) return 0;
+  const lt = (c.leader && c.leader.traits) || [];
+  return AI_DOMESTIC.SNAP * need * clamp((O.projected - O.now) / 30, 0.3, 1.5) * (lt.includes('cautious') ? SNAP.CAUTIOUS : 1);
+}
 
 function aiReformWill(c) {
   if (c.reform || !studentsDemand(c)) return 0;
@@ -1972,6 +2077,14 @@ function aiDomestic(game, c) {
     if (game.rng.chance(perYear(will))) doDomestic(game, c, 'anticorruption');
   }
   aiDomesticPublic(game, c);
+  const snap = free(c) ? aiSnapWill(game, c) : 0;
+  if (snap > 0 && game.rng.chance(perYear(snap))) {
+    const O = snapOutlook(game, c);
+    if (doDomestic(game, c, 'snap').ok) {
+      if (game.stats) game.stats.snapElections = (game.stats.snapElections || 0) + 1;
+      logNews(game, `${c.name}: the government gambles on an early election, with ${rulingPartyObj(c).name} at ${Math.round(O.poll * 100)}% in the polls${O.now < MAJORITY ? ' and no majority of its own' : O.notice ? ' after parliament voted its budget down' : ' and its mandate worn thin'}.`, 'election', [c.id]);
+    }
+  }
 }
 
 // "A, B and C".
@@ -2263,7 +2376,7 @@ function serializeGame(game) {
     lastEvents: game.lastEvents, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
-    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
+    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [],
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
   }, saveReplacer);
 }
@@ -2349,13 +2462,15 @@ function deserializeGame(str) {
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
-    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
+    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [],
     kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
   };
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
   refreshAll(game);
   for (const c of game.countries) { c._provs = []; c._minority = 0; c._grievance = 0; }
+  // Saves made before a policy line existed (public works, the tax mix) get its default, not NaN.
+  for (const c of game.countries) if (c.policy) clampPolicy(c.policy);
   for (const p of world.provinces) if (p.owner >= 0 && game.countries[p.owner]) game.countries[p.owner]._provs.push(p);
   for (const c of game.countries) {
     const nc = nonCore(c); c.nonCoreCount = nc.n; c.nonCoreShare = nc.share;

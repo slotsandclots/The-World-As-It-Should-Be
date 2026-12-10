@@ -29,7 +29,7 @@ function pieSeats(game, c) {
 function pieRevenue(game, c) {
   if (!c.budget) return null;
   const B = projectBudget(c);
-  const rows = [['taxes', 'Taxes on incomes', B.taxes, 'The tax rate on pop incomes, less corruption and what the regions keep.'], ['tariffs', 'Tariffs', B.tariffs, 'The tariff on imports.'], ['stateProfit', 'State enterprises', B.stateProfit, 'Profits of the buildings the state owns.'], ['uiContrib', 'Unemployment insurance', B.uiContrib || 0, 'Contributions to the unemployment fund.']];
+  const rows = [['taxes', 'Income tax', B.incomeTax != null ? B.incomeTax : B.taxes, 'The income tax on wages and profits (with its progression), less corruption and what the regions keep.'], ['landTax', 'Land and property tax', B.landTaxRev || 0, 'On landowners\' income and every owner\'s rents.'], ['excise', 'Excise on goods', B.exciseRev || 0, 'On what people buy.'], ['tariffs', 'Tariffs', B.tariffs, 'The tariff on imports.'], ['stateProfit', 'State enterprises', B.stateProfit, 'Profits of the buildings the state owns.'], ['uiContrib', 'Unemployment insurance', B.uiContrib || 0, 'Contributions to the unemployment fund.']];
   return pieOf('Revenue', 'money', rows.map(([key, label, v, detail]) => ({ key, label, value: annualize(v || 0), detail })));
 }
 
@@ -123,7 +123,7 @@ function pieSpendingByCause(game, c) {
   const line = pctGdp => annualize(perYear(gN * pctGdp / 100) * pay);
   const rows = [
     { key: 'military', label: 'Military', value: line(p.military || 0), detail: `Military spending (${(p.military || 0).toFixed(1)}% of GDP). Directly lifts the military's loyalty.` },
-    { key: 'workers', label: 'Workers & poor', value: line((p.welfare || 0) + (p.health || 0)) + annualize(B.ui || 0), detail: `Welfare (${(p.welfare || 0).toFixed(1)}%), healthcare (${(p.health || 0).toFixed(1)}%) and unemployment benefits. Supports workers and lower-class living standards.` },
+    { key: 'workers', label: 'Workers & poor', value: line((p.welfare || 0) + (p.health || 0) + (p.publicWorks || 0)) + annualize(B.ui || 0), detail: `Welfare (${(p.welfare || 0).toFixed(1)}%), healthcare (${(p.health || 0).toFixed(1)}%), public works (${(p.publicWorks || 0).toFixed(1)}%) and unemployment benefits. Supports workers and lower-class living standards.` },
     { key: 'business', label: 'Business & industry', value: line((p.infrastructure || 0) + (p.investment || 0)) + annualize(B.subsidies || 0), detail: `Infrastructure (${(p.infrastructure || 0).toFixed(1)}%), state investment (${(p.investment || 0).toFixed(1)}%), and industrial subsidies. Boosts productivity, construction, and protected sectors.` },
     { key: 'intelligentsia', label: 'Intelligentsia', value: line(p.education || 0), detail: `Education (${(p.education || 0).toFixed(1)}% of GDP). Lifts literacy, research and the intelligentsia.` },
     { key: 'state', label: 'State & policing', value: line((p.police || 0) + ADMIN_COST), detail: `Administration (${ADMIN_COST}%) and police (${(p.police || 0).toFixed(1)}%). Keeps order; heavy policing alienates workers and intellectuals.` },

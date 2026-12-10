@@ -33,7 +33,7 @@ const AI_EVENT_CHANCE = 0.08; // per month, as for the player
 // How attractive an option is to an AI government.
 function aiOptionWeight(game, c, ev, o, i, ctx) {
   if (o.cond && !o.cond(game, c, ctx || {})) return 0;
-  if (o.ai) return Math.max(0, o.ai(game, c));
+  if (o.ai) return Math.max(0, o.ai(game, c, ctx || {}));
   const fx = o.fx || {}, base = GOVS[c.gov].base;
   let w = 1 + (fx.legitimacy || 0) * 0.04 + (fx.stability || 0) * 0.05 + (fx.approval || 0) * 0.03 - (fx.unrest || 0) * 0.04;
   for (const f in base) w += (fx[f] || 0) * 0.04 * base[f];

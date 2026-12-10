@@ -129,6 +129,7 @@ const ECON = {
   LABOR_SHARE: 0.65,
   BUILD_MONTHS: 6,
   PRICE_MIN: 0.25, PRICE_MAX: 4, ELASTICITY: 0.6, PRICE_SPEED: 0.25,
+  EXPORT_PRICE: 2, // how strongly buyers abroad favour the cheaper seller: sales go by goods to spare x (weakness of its currency)^this
 };
 
 const zeroGoods = () => { const o = {}; for (const g of GOOD_KEYS) o[g] = 0; return o; };
@@ -298,7 +299,7 @@ function productivity(game, c) {
   // and disorder builds and fades with instability instead of tracking its
   // month-to-month noise.
   if (E.infraStock == null) E.infraStock = p.infrastructure;
-  E.infraStock += (p.infrastructure - E.infraStock) * smooth(0.03);
+  E.infraStock += (p.infrastructure + (p.publicWorks || 0) * PUBLIC_WORKS.BUILD * (E.pwFill || 0) - E.infraStock) * smooth(0.03);
   E.disorder = (E.disorder || 0) + (Math.max(0, 35 - c.stability) - (E.disorder || 0)) * smooth(0.08);
   let prod = E.tech * (0.85 + E.infraStock * 0.05) * (c.id === game.player ? 1 : 1 + difficulty(game).aiProd);
   prod *= 1 - E.disorder * 0.006;
@@ -334,8 +335,12 @@ function wageFall(c) {
 // Free unions win a bigger share, more when workers are scarce and the labor movement
 // is large, and give little back in a slump; with no protections employers set the
 // terms and cut the share when workers are plentiful; state unions hold pay where
-// the state sets it. Unemployment is read against its usual level in this world (1.5%).
-const BARGAIN = { U_NORMAL: 0.015, RANGE: [0.85, 1.15],
+// the state sets it. Unemployment is read against its usual level in this world (U_USUAL).
+// This world's usual unemployment: 2.7% since the jobless stay jobless (4c, step 1); it was 1.5% before.
+// Wage bargaining and the AI's protests read unemployment against it.
+const U_USUAL = 0.027;
+const BARGAIN = { U_NORMAL: U_USUAL,
+  RANGE: [0.85, 1.15],
   unions: { base: 0.01, org: 0.0005, orgMax: 0.01, tight: 0.02, slack: 0.01 },
   none: { base: -0.01, org: 0, orgMax: 0, tight: 0.01, slack: 0.015 },
   stateUnions: { base: 0, org: 0, orgMax: 0, tight: 0.008, slack: 0.008 } };
@@ -405,6 +410,116 @@ function uiRate(c) {
   return clamp(base * (c.policy.welfare || 0) / 8, 0, 0.7);
 }
 
+// 4c, step 1: the jobless stay jobless (ROADMAP, Milestone 4c). Laid-off laborers, workers and clerks are
+// not sent back to the land at once: they stay unemployed in their class and province.
+const JOBLESS = {
+  LAND_MONTHS: 72,    // where peasants have ample room, the jobless go back to farming over about six years
+  ROOM_FULL: 0.45,    // peasants at or below this share of what the land can carry leave full room
+  DESPAIR: [0.1, 0.3, 4], // from 10% to 30% of a trade out of work, they go back to the land up to 4 times as fast, room or not
+  SKILL_MONTHS: 48,   // jobless workers and clerks lose their trade and become laborers over about four years
+  FILL: { laborers: ['workers', 'clerks'], workers: ['laborers'], soldiers: ['laborers', 'workers'] }, // who among the jobless takes these jobs first
+  RECRUIT: 0.06,      // share of the soldiers still wanted who enlist in a month (the pace the army used to grow at; Order item 15)
+  CALLUP: 0.1,        // under mobilization, share of the soldiers still wanted called up from the workforce in a month,
+  DRAFT: 0.03,        // ... at most this share of the province's working laborers and workers
+  FILL_RATE: 0.25,    // share of the vacancies they fill in a month
+  MOVE: 0.12,         // share of a province's jobless who set out each quarter for jobs elsewhere in the country (peoples.js)
+};
+
+// How much room the land leaves for the jobless to go back to farming (0 = none, 1 = ample).
+function landRoom(p, c) {
+  const cap = typeof peasantLandCap === 'function' ? peasantLandCap(p, c) : Infinity;
+  if (!Number.isFinite(cap) || cap <= 0) return 1;
+  return clamp((1 - p.pops.peasants / cap) / (1 - JOBLESS.ROOM_FULL), 0, 1);
+}
+
+// The jobless of a class in a province: those beyond its jobs.
+// Those on public works (step 2, p._pw) are not counted among them.
+function joblessOf(p, t) { return p.jobs && UI_PAID[t] ? Math.max(0, (p.pops[t] || 0) - (p.jobs[t] || 0) - ((p._pw && p._pw[t]) || 0)) : 0; }
+
+// 4c, step 2: public works (ROADMAP, Milestone 4c). A spending line (policy.publicWorks, % of GDP) that hires
+// the jobless where they are, laborers, workers and clerks alike, at a share of a laborer's pay. Each province
+// gets hands in proportion to its own jobless. What the line cannot spend on hands (nobody is out of work)
+// still goes to laborers' pay, bidding wages up, and adds no output: the multiplier is high in a slump
+// and near nothing in a boom (tools/multiplier.js measures it).
+const PUBLIC_WORKS = {
+  WAGE: 0.7,                                    // share of the line paid as wages
+  GOODS: { timber: 0.15, steel: 0.1, tools: 0.05 }, // the rest buys materials
+  PAY: 0.9,                                     // a hand is paid this share of a laborer's income
+  FRICTION: 0.02,                               // the jobless between jobs anyway (2% of a trade): the works do not hire them
+  BUILD: 0.4,                                   // a point of GDP of works with hands adds this to the infrastructure built up
+  AI_SCALE: 30,                                 // AI: points of GDP per unit of unemployment above usual (6% → about 1 point)
+  AI_MAX: 3,
+  // The multiplier shown to the player, by how much of the line would find hands (measured, tools/multiplier.js).
+  M_FULL: 1.3, M_NONE: 0,
+};
+
+// 4c, step 3: who pays the tax (ROADMAP, Milestone 4c). The one rate becomes three lines: the income tax on
+// wages and profits (policy.tax, with policy.taxProgression from flat to progressive by stratum), the land
+// and property tax on landowners' income and every owner's rents (policy.landTax), and the excise on what
+// people buy (policy.excise), hardest on the poor, who spend all they earn.
+const TAX_MIX = {
+  PROG: { lower: -0.5, middle: 0, upper: 0.6 }, // at full progression, a stratum's income tax is the rate times 1 + this
+  MAX_RATE: 0.9,                                 // no stratum pays more than this of its income in income tax
+  // How heavy the taxes feel to each stratum, as an income tax rate would (loyalty and approval, sim.js).
+  FELT: { lower: { excise: 0.9, land: 0 }, middle: { excise: 0.6, land: 0.1 }, upper: { excise: 0.3, land: 0.6 } },
+  // AI governments' mix by their economic lean (-1 left .. 1 right): progression, land tax, excise targets.
+  AI: { prog: [0.7, 0.1], land: [0.06, 0.01], excise: [0.02, 0.08], RATE: 0.08 },
+};
+function incomeTaxMult(strata, prog) { return 1 + (TAX_MIX.PROG[strata] || 0) * (prog || 0); }
+// The multiplier actually paid: a stratum's rate is capped at MAX_RATE, so the revenue booked is too.
+function paidTaxMult(strata, p) { const m = incomeTaxMult(strata, p.taxProgression); return p.tax > 0 ? Math.min(m, TAX_MIX.MAX_RATE / p.tax) : m; }
+function classTaxRate(t, p) { return Math.min(TAX_MIX.MAX_RATE, p.tax * incomeTaxMult(POP_TYPES[t].strata, p.taxProgression)); }
+function taxFelt(p, strata) {
+  const F = TAX_MIX.FELT[strata] || TAX_MIX.FELT.middle;
+  return p.tax * paidTaxMult(strata, p) + (p.excise || 0) * F.excise + (p.landTax || 0) * F.land;
+}
+
+// The jobless public works can hire, before they hire any: beyond the province's jobs, less those who are
+// only between jobs (FRICTION of the trade), who would find work soon anyway.
+function idleRaw(p, t) { return p.jobs && UI_PAID[t] ? Math.max(0, (p.pops[t] || 0) - (p.jobs[t] || 0) - (p.pops[t] || 0) * PUBLIC_WORKS.FRICTION) : 0; }
+
+// What a public works line of `pct` % of GDP would do in this nation now (read-only): the hands it would hire,
+// of the jobless there are, the share of its wage money that finds hands, and the multiplier to expect.
+function publicWorksOutlook(game, c, pct) {
+  const E = c.econ;
+  if (!E) return null;
+  let idle = 0;
+  for (const p of game.world.provinces) if (p.owner === c.id && p.pops && p.jobs) for (const t in UI_PAID) idle += idleRaw(p, t);
+  const gm = (E.budgetBase || E.gdpM || 0) * (c.debt && c.debt.payFrac != null ? c.debt.payFrac : 1);
+  const pay = publicWorksPay(E), wage = gm * (pct || 0) / 100 * PUBLIC_WORKS.WAGE;
+  const hands = pay > 0 ? wage / pay : 0, hired = Math.min(hands, idle), fill = hands > 0 ? hired / hands : idle > 0 ? 1 : 0;
+  return { hands, hired, idle, fill, pay, multiplier: PUBLIC_WORKS.M_NONE + (PUBLIC_WORKS.M_FULL - PUBLIC_WORKS.M_NONE) * fill };
+}
+
+// A hand's monthly pay on the works: a share of what laborers earn per head (last month).
+function publicWorksPay(E) {
+  const lab = (E.incType && E.incType.laborers) || 0;
+  return Math.max(1e-6, lab * PUBLIC_WORKS.PAY);
+}
+
+// The jobless of a nation for the interface (read-only): by class, where most are, and how many a year
+// go back to the land or lose their trade at today's numbers.
+function joblessSummary(game, c) {
+  const by = { laborers: 0, workers: 0, clerks: 0 }, N = { laborers: 0, workers: 0, clerks: 0 };
+  let worst = null, back = 0, slide = 0, total = 0;
+  for (const p of game.world.provinces) {
+    if (p.owner !== c.id || !p.pops || !p.jobs) continue;
+    const room = landRoom(p, c);
+    let idle = 0;
+    for (const t in by) {
+      const j = joblessOf(p, t);
+      by[t] += j; N[t] += p.pops[t] || 0; idle += j;
+      const despair = p.pops[t] > 0 ? clamp((j / p.pops[t] - JOBLESS.DESPAIR[0]) / (JOBLESS.DESPAIR[1] - JOBLESS.DESPAIR[0]), 0, 1) : 0;
+      back += j * (room + despair * JOBLESS.DESPAIR[2]) / JOBLESS.LAND_MONTHS;
+      if (t !== 'laborers') slide += j / JOBLESS.SKILL_MONTHS;
+    }
+    total += idle;
+    if (idle > 0 && (!worst || idle > worst.n)) worst = { id: p.id, name: p.name, n: idle };
+  }
+  const E = c.econ || {};
+  return { by, N, total, worst, backYear: yearlyOf(back), slideYear: yearlyOf(slide), works: E.pwHired || 0, worksHands: E.pwHands || 0 };
+}
+
 function mapOwnerJob(c, t) {
   if (t !== 'capitalists' && t !== 'landowners') return t;
   const m = econModelOf(c);
@@ -426,7 +541,8 @@ function provinceJobs(c, p) {
   J.officials += pop * 0.012 * (1 + c.policy.police / 8);
   J.clergy += pop * (c.gov === 'theocracy' ? 0.03 : c.gov === 'communist' ? 0.003 : 0.01);
   J.clerks += pop * c.policy.education * 0.0012;
-  J.soldiers += c.pop > 0 ? c.army * pop / c.pop : 0;
+  // The soldiers the state wants (Order item 15): recruited here by the province's share of the people.
+  J.soldiers += c.pop > 0 ? (c.armyWant != null ? c.armyWant : c.army) * pop / c.pop : 0;
   return J;
 }
 
@@ -591,7 +707,7 @@ function tickProduction(game, warmup) {
     E.gov = {
       military: gm * pol.military / 100, welfare: gm * pol.welfare / 100, education: gm * pol.education / 100,
       police: gm * pol.police / 100, infrastructure: gm * pol.infrastructure / 100, admin: gm * ADMIN_COST / 100, health: gm * (pol.health || 0) / 100,
-      investment: gm * pol.investment / 100,
+      investment: gm * pol.investment / 100, publicWorks: gm * (pol.publicWorks || 0) / 100,
     };
     E.construction = 0;
     for (const pr of E.projects) E.construction += pr.cost / ECON.BUILD_MONTHS;
@@ -682,6 +798,7 @@ function tickProduction(game, warmup) {
     buy('steel', G.infrastructure * 0.3 + E.construction * 0.25);
     buy('timber', G.infrastructure * 0.2 + E.construction * 0.15);
     buy('tools', G.infrastructure * 0.1 + E.construction * 0.1);
+    if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g]);
     if (!warmup && E.stockBuy && E.statePool > 1000) {
       E.stockPending = E.stockPending || {};
       E.stockpile = E.stockpile || {};
@@ -725,7 +842,7 @@ function tickAccounts(game, warmup) {
   for (const c of alive) {
     const E = c.econ, P = E.pprod, PC = E.prices, vb = E.vec.basic, ve = E.vec.everyday;
     E.prevGdpM = E.gdpM || 1;
-    E.gdpNew = 0; E.gdpRealNew = 0; E.taxGross = 0; E.stateProfitK = 0; E.subsidyK = 0; E.coopSavings = 0; E.coopProfitK = 0;
+    E.gdpNew = 0; E.gdpRealNew = 0; E.taxGross = 0; E.taxBy = { lower: 0, middle: 0, upper: 0 }; E.landGross = 0; E.exciseGross = 0; E.stateProfitK = 0; E.subsidyK = 0; E.coopSavings = 0; E.coopProfitK = 0;
     E.gross = {};
     const fSrc = E.fulfillS;
     const effF = effFs[c.id] = {};
@@ -829,6 +946,29 @@ function tickAccounts(game, warmup) {
     if (p.housing) { const hs = Math.min(urbanPop(p), p.housing) * (E.gdpRealM || 0) / Math.max(1, c.pop) * 0.08; E.gdpRealNew += hs; E.gdpNew += hs; }
     p.gross = gross;
   }
+  // Public works (4c, step 2) hire the jobless of each province, in proportion to how many there are.
+  const pwIdle = {};
+  for (const p of provs) {
+    p._pw = null;
+    const c = game.countries[p.owner];
+    if (!(c.econ.gov.publicWorks > 0)) continue;
+    for (const t in UI_PAID) pwIdle[p.owner] = (pwIdle[p.owner] || 0) + idleRaw(p, t);
+  }
+  for (const c of alive) {
+    const E = c.econ, wage = (E.gov.publicWorks || 0) * PUBLIC_WORKS.WAGE;
+    E.pwPay = publicWorksPay(E);
+    const hands = wage / E.pwPay, idle = pwIdle[c.id] || 0, hired = Math.min(hands, idle);
+    E.pwHands = hands; E.pwHired = hired; E.pwFill = hands > 0 ? hired / hands : 0;
+    E.pwRate = idle > 0 ? hired / idle : 0;
+    // What finds no hands still goes to laborers' pay (bidding wages up), with no output to show for it.
+    E.pwSpare = Math.max(0, wage - hired * E.pwPay);
+  }
+  for (const p of provs) {
+    const E = game.countries[p.owner].econ;
+    if (!(E.pwRate > 0)) continue;
+    p._pw = {};
+    for (const t in UI_PAID) p._pw[t] = idleRaw(p, t) * E.pwRate;
+  }
   // State wages and welfare, paid per head across the nation.
   for (const c of alive) {
     const E = c.econ, G = E.gov, N = E.N;
@@ -840,10 +980,12 @@ function tickAccounts(game, warmup) {
       soldiers: N.soldiers > 0 ? G.military * 0.5 / N.soldiers * rw : 0,
       clerks: N.clerks > 0 ? (G.education * 0.7 + (G.health || 0) * 0.7) / N.clerks * rw : 0,
       clergy: N.clergy > 0 ? (G.education * 0.3 + G.admin * theo) / N.clergy * rw : 0,
-      laborers: N.laborers > 0 ? (G.infrastructure * 0.4 + E.construction * 0.5) / N.laborers * rw : 0,
+      laborers: N.laborers > 0 ? (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0)) / N.laborers * rw : 0,
     };
-    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5;
-    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5;
+    // The hands on public works: their work is output.
+    const pwOut = (E.pwHired || 0) * (E.pwPay || 0);
+    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
+    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
     // Pensions come first and grow with the elderly; what is left is relief for the poor.
     const pensionShare = clamp((c.elderly || 0.06) * 3, 0.1, 0.8);
     E.pensionShare = pensionShare;
@@ -899,7 +1041,7 @@ function tickAccounts(game, warmup) {
   }
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ, PC = E.prices, F = E.fulfill;
-    const tax = c.policy.tax;
+    const pol = c.policy, prog = pol.taxProgression || 0, landT = pol.landTax || 0, exc = pol.excise || 0;
     // Rents (society.js): tenants pay, owners receive last month's rents.
     let rentNew = 0;
     const ownersN = (p.pops.capitalists || 0) + (p.pops.landowners || 0);
@@ -909,11 +1051,16 @@ function tickAccounts(game, warmup) {
       const t = POP_KEYS[ti];
       const N = p.pops[t];
       const plan = p.plan[t];
-      const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N;
-      if (grossT > 0) E.taxGross += grossT * taxFac;
+      const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0);
+      const st = POP_TYPES[t].strata, mult = incomeTaxMult(st, prog), tax = Math.min(TAX_MIX.MAX_RATE, pol.tax * mult);
+      if (grossT > 0) { E.taxGross += grossT * taxFac * (pol.tax > 0 ? tax / pol.tax : mult); E.taxBy[st] += grossT * taxFac; }
       let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;
       const rp = rentPaid(p, t, net); net -= rp; rentNew += rp;
-      if ((t === 'capitalists' || t === 'landowners') && p.rentIn && ownersN >= 1 && ownersOk) net += p.rentIn * N / ownersN;
+      // The land and property tax: on landowners' income and every owner's rents.
+      const rentsIn = (t === 'capitalists' || t === 'landowners') && p.rentIn && ownersN >= 1 && ownersOk ? p.rentIn * N / ownersN : 0;
+      const landed = Math.max(0, (t === 'landowners' ? Math.max(0, grossT) : 0) + rentsIn);
+      if (landed > 0) { E.landGross += landed * taxFac; if (landT > 0) net -= landed * landT; }
+      net += rentsIn;
       if ((t === 'capitalists' || t === 'landowners') && E.bondPC) net += E.bondPC * N;
       if (N < 1 || !plan) { p.inc[t] = 0; p.sol[t] = 0; continue; }
       const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury;
@@ -929,7 +1076,9 @@ function tickAccounts(game, warmup) {
         if (luxM) lGot += luxM * vl[g] * fg * pg;
       }
       // Incomes and spending are monthly rates; what is saved over this step is an amount.
-      const incPC = net / N;
+      // The excise is paid on what is bought: what is left to save and to spend next month falls.
+      E.exciseGross += spend * N * taxFac;
+      const incPC = exc > 0 ? net / N - spend * exc : net / N;
       p.inc[t] = incPC;
       let saved = incPC - spend;
       if (saved > 0 && (t === 'capitalists' || t === 'landowners')) {
@@ -969,17 +1118,48 @@ function tickAccounts(game, warmup) {
         return b.level > 0;
       });
     }
+    const room = landRoom(p, c);
     for (const t of JOB_KEYS) {
       const N = p.pops[t], want = J[t];
       if (N < want) {
         // Officials need higher education; clerks need literacy; agrarian estates throttle factory hiring.
         const lit = (POP_TYPES[t].literate ? 0.15 + 0.85 * p.lit : 1) * (t === 'officials' ? clamp(0.4 + (p.uni || 0) * 4, 0.4, 1.2) : t === 'clerks' ? clamp(0.6 + (p.sec == null ? 0.22 : p.sec) * 2, 0.6, 1.25) : 1);
         const hireMult = t === 'workers' ? M.indHireMult : 1;
-        const hire = Math.min(p.pops.peasants * 0.05, (want - N) * (t === 'soldiers' ? 0.5 : 0.25)) * lit * hireMult;
-        p.pops.peasants -= hire; p.pops[t] += hire;
+        // The province's own jobless are hired first (a jobless worker takes a laborer's job, a jobless laborer a factory job).
+        let gap = want - N;
+        const from = JOBLESS.FILL[t];
+        if (from) for (const s of from) {
+          const idle = p.pops[s] - J[s];
+          if (idle <= 0 || gap <= 0) continue;
+          const h = Math.min(idle, gap) * smooth(t === 'soldiers' ? JOBLESS.RECRUIT : JOBLESS.FILL_RATE) * (t === 'workers' ? hireMult : 1);
+          p.pops[s] -= h; p.pops[t] += h; gap -= h;
+        }
+        const hire = Math.min(p.pops.peasants * 0.05, gap * (t === 'soldiers' ? smooth(JOBLESS.RECRUIT) : 0.25)) * lit * hireMult;
+        p.pops.peasants -= hire; p.pops[t] += hire; gap -= hire;
+        // Mobilization calls up men from the factories and work sites too (Order item 15): fewer hands at home.
+        if (t === 'soldiers' && c.mobilized && gap > 0) {
+          const pool = p.pops.laborers + p.pops.workers;
+          const draft = Math.min(gap * smooth(JOBLESS.CALLUP), pool * smooth(JOBLESS.DRAFT));
+          if (draft > 0 && pool > 0) {
+            const dl = draft * p.pops.laborers / pool, dw = draft - dl;
+            p.pops.laborers -= dl; p.pops.workers -= dw; p.pops.soldiers += draft;
+          }
+        }
       } else if (N > want) {
-        const fire = (N - want) * (t === 'soldiers' ? 0.3 : 0.06);
-        p.pops[t] -= fire; p.pops.peasants += fire;
+        if (UI_PAID[t]) {
+          // 4c, step 1: the jobless stay jobless. Laid-off laborers, workers and clerks stay in their class and
+          // province, living on insurance, relief and savings. They drift back to farming only where peasants
+          // have room, over years; the long-term jobless lose their trade and look for laborers' work.
+          // Where most of a trade has no hope of work, the jobless crowd back onto their families' land even
+          // when it is full (sharing a poorer harvest): mass unemployment does not last for decades.
+          const idle = Math.max(0, N - want - ((p._pw && p._pw[t]) || 0)), despair = clamp((idle / N - JOBLESS.DESPAIR[0]) / (JOBLESS.DESPAIR[1] - JOBLESS.DESPAIR[0]), 0, 1);
+          const back = idle * smooth((room + despair * JOBLESS.DESPAIR[2]) / JOBLESS.LAND_MONTHS);
+          const slide = t !== 'laborers' ? idle * smooth(1 / JOBLESS.SKILL_MONTHS) : 0;
+          p.pops[t] -= back + slide; p.pops.peasants += back; p.pops.laborers += slide;
+        } else {
+          const fire = (N - want) * (t === 'soldiers' ? 0.3 : 0.06);
+          p.pops[t] -= fire; p.pops.peasants += fire;
+        }
       }
     }
     if (!warmup) {
@@ -1024,7 +1204,7 @@ function tickAccounts(game, warmup) {
       E.popType[t] += N;
       E.solType[t] += p.sol[t] * N;
       E.incType[t] += p.inc[t] * N;
-      if (t !== 'peasants') E.unempType[t] += Math.max(0, N - p.jobs[t]);
+      if (t !== 'peasants') E.unempType[t] += Math.max(0, N - p.jobs[t] - ((p._pw && p._pw[t]) || 0));
     }
     E.litSum = (E.litSum || 0) + p.lit * p.pop;
   }
@@ -1063,11 +1243,31 @@ function tickAccounts(game, warmup) {
     E.gdpRealM = Math.max(1, E.gdpRealNew);
     E.gdpAnnual = yearlyOf(E.gdpM) / 1e6;
     E.taxBase = E.taxGross / 1e6;
+    E.taxByM = { lower: E.taxBy.lower / 1e6, middle: E.taxBy.middle / 1e6, upper: E.taxBy.upper / 1e6 };
+    E.taxProgUsed = c.policy.taxProgression || 0;
+    E.landBase = E.landGross / 1e6; E.exciseBase = E.exciseGross / 1e6;
     E.stateProfit = E.stateProfitK / 1e6;
     E.subsidyCost = (E.subsidyK || 0) / 1e6;
     const desiredArms = (E.gov.military * 0.35 + E.gov.police * 0.3) / GOODS.arms.base;
     E.armsRatio = desiredArms > 0 ? clamp(E.govQ.arms * E.fulfill.arms / desiredArms, 0, 1.5) : 1;
   }
+}
+
+// Shares a market's sales among the sellers ([id, goods to spare, price advantage]): each sells in proportion to
+// what it has to spare times its price advantage, never more than it has; what a seller cannot supply goes to the
+// others. Returns { id: share of its goods to spare that it sells }.
+function exportShares(sellers, traded) {
+  const out = {};
+  let left = traded, open = sellers.filter(s => s[1] > 0);
+  for (let pass = 0; pass < 20 && open.length && left > 0; pass++) {
+    let wsum = 0;
+    for (const s of open) wsum += s[1] * s[2];
+    const k = left / Math.max(1e-12, wsum), full = open.filter(s => k * s[2] >= 1);
+    if (!full.length) { for (const s of open) out[s[0]] = k * s[2]; return out; }
+    for (const s of full) { out[s[0]] = 1; left -= s[1]; }
+    open = open.filter(s => k * s[2] < 1);
+  }
+  return out;
 }
 
 function clearMarkets(game, alive) {
@@ -1082,7 +1282,7 @@ function clearMarkets(game, alive) {
       c.econ.tradeBalance = 0;
     }
   }
-  for (const c of alive) { c.econ.tariffK = 0; c.econ.blocEx = c.econ.blocEx || zeroGoods(); c.econ.blocIm = c.econ.blocIm || zeroGoods(); }
+  for (const c of alive) { c.econ.tariffK = 0; c.econ.wantK = 0; c.econ.blocEx = c.econ.blocEx || zeroGoods(); c.econ.blocIm = c.econ.blocIm || zeroGoods(); }
   for (const g of GOOD_KEYS) {
     const base = GOODS[g].base;
     const res = {}; // remaining surplus/shortage after bloc trade
@@ -1096,7 +1296,7 @@ function clearMarkets(game, alive) {
       for (const c of ms) {
         const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
         SS += r.S; DD += r.D;
-        if (r.S > r.D) { if (!banned) ex += (r.S - r.D) * tb * wE; }
+        if (r.S > r.D) { if (!banned) ex += (r.S - r.D) * Math.min(1, tb * wE); }
         else need += (r.D - r.S) * Math.min(1, tb * wI) * (1 - (c.econ.importSqueeze || 0));
       }
       const traded = Math.min(ex, need);
@@ -1105,11 +1305,14 @@ function clearMarkets(game, alive) {
       b.prices[g] = (b.prices[g] || base) * (1 - smooth(ECON.PRICE_SPEED)) + bpT * smooth(ECON.PRICE_SPEED);
       for (const c of ms) {
         const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
-        r.exB = !banned && r.S > r.D ? (r.S - r.D) * tb * wE * rE : 0;
+        r.exB = !banned && r.S > r.D ? (r.S - r.D) * Math.min(1, tb * wE) * rE : 0;
         r.imB = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * (1 - (c.econ.importSqueeze || 0)) : 0;
+        // What it would have bought from the bloc had it the foreign currency (payments.js caps imports by it).
+        r.imBWant = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI : 0;
       }
     }
     let exportable = 0, need = 0, SS = 0, DD = 0;
+    const sellers = [];
     for (const c of alive) {
       const E = c.econ, r = res[c.id], banned = !!(E.exportBans && E.exportBans[g]);
       const S = r.S - r.exB, D = r.D - r.imB;
@@ -1117,11 +1320,14 @@ function clearMarkets(game, alive) {
       // A nation out of foreign currency can only buy what it can pay for (payments.js).
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
       // A strong currency buys more abroad, but never more than the nation lacks.
-      if (S > D) { if (!banned) exportable += (S - D) * (E.tauX ?? E.tau) * wE; }
+      if (S > D) { if (!banned) { const cap = (S - D) * Math.min(1, (E.tauX ?? E.tau) * wE); exportable += cap; sellers.push([c.id, cap, Math.pow(wE, ECON.EXPORT_PRICE)]); } }
       else need += (D - S) * Math.min(1, E.tau * wI) * (1 - (E.importSqueeze || 0));
     }
     const traded = Math.min(exportable, need);
-    const rE = exportable > 0 ? traded / exportable : 0, rI = need > 0 ? traded / need : 0;
+    const rI = need > 0 ? traded / need : 0;
+    // Who sells, when the world wants less than is offered: buyers go first to the cheaper seller, a nation whose
+    // currency is weak, as far as it has goods to spare (the arrears trap, direction 1: exports answer prices).
+    const sold = exportShares(sellers, traded);
     const wpT = base * clamp(Math.pow((DD + 1e-6) / (SS + 1e-6), ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
     const wp = W.prices[g] = (W.prices[g] || base) * (1 - smooth(ECON.PRICE_SPEED)) + wpT * smooth(ECON.PRICE_SPEED);
     W.S[g] = SS; W.D[g] = DD; W.traded[g] = traded;
@@ -1129,8 +1335,10 @@ function clearMarkets(game, alive) {
       const E = c.econ, r = res[c.id], S = E.S[g], D = E.D[g], banned = !!(E.exportBans && E.exportBans[g]);
       const S2 = r.S - r.exB, D2 = r.D - r.imB;
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
-      const ex = !banned && S2 > D2 ? (S2 - D2) * (E.tauX ?? E.tau) * wE * rE : 0;
+      const ex = !banned && S2 > D2 ? (S2 - D2) * Math.min(1, (E.tauX ?? E.tau) * wE) * (sold[c.id] || 0) : 0;
       const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * (1 - (E.importSqueeze || 0)) : 0;
+      // The imports it wants, before the foreign-currency cap (payments.js).
+      E.wantK += ((D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI : 0) + (r.imBWant || 0)) * wp;
       const avail = S - r.exB - ex + r.imB + im;
       E.exports[g] = ex + r.exB; E.imports[g] = im + r.imB;
       E.blocEx[g] = r.exB; E.blocIm[g] = r.imB;
@@ -1144,7 +1352,7 @@ function clearMarkets(game, alive) {
       else localT = base * clamp(Math.pow((D + 1e-6) / avail, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
       const tariff = effectiveTariff(game, c);
       // Imports cost more at home when the currency is weak, though only part of the fall reaches prices (payments.js).
-      const fxP = Math.sqrt(E.fx || 1);
+      const fxP = Math.sqrt(E.fxRel || E.fx || 1);
       const wpEff = wp * (im > 0 ? 1 + tariff : 1) / fxP;
       const b = blocOf[c.id];
       const tb = b ? BLOC_TYPES[b.type].openness * 0.6 : 0;
@@ -1164,6 +1372,7 @@ function clearMarkets(game, alive) {
     let tb = 0;
     for (const g of GOOD_KEYS) tb += (E.exports[g] - E.imports[g]) * W.prices[g];
     E.tradeBalance = tb / 1e6;
+    E.importWant = E.wantK / 1e6;
   }
 }
 

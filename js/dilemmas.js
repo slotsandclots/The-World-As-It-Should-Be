@@ -305,7 +305,7 @@ function debtScores(game, c) {
   const out = [];
   for (const o of opts) {
     let s;
-    if (o.key === 'austerity') s = o.support + lean * 3 - (E.unemployment || 0) * 30;
+    if (o.key === 'austerity') s = o.support + lean * 3 - ((E.unemployment || 0) - (typeof U_USUAL === 'number' ? U_USUAL - 0.015 : 0)) * 30; // cuts hurt more with more out of work than usual
     else if (o.key === 'print') { if (!o.available) continue; s = 1 - lean * 2 - Math.max(0, infl) * 30; }
     else { if (!(debt > 0.5 || burden > 0.25)) continue; s = -2 - lean * 3 + burden * 12 - (o.bankRun ? 4 : 0) - o.foreign.length * 0.5; }
     out.push({ key: o.key, score: s, opt: o });
