@@ -325,9 +325,22 @@ const UI = {
     this.lastInGroup = {};
     const label = id => (TABS.find(t => t[0] === id) || [id, id])[1];
     $('#tabs').innerHTML = TAB_GROUPS.map(([gid, name, ico, tabs]) => `<button data-cat="${gid}" title="${esc(name + (tabs.length > 1 ? ': ' + tabs.map(label).join(', ') : ''))}">${icon(TAB_ICONS[ico] || ico, 17)}<span>${name}</span></button>`).join('');
+    // The panel folds away (Windows instead of tabs, step 1b): a button beside it, or F, folds it into a slim
+    // strip of the category icons so the map has the full width; a category icon unfolds it. Remembered.
+    const fold = document.createElement('button');
+    fold.id = 'panel-fold'; fold.type = 'button';
+    $('#panel').insertBefore(fold, $('#tabs'));
+    fold.addEventListener('click', () => this.setPanelFolded(!this.panelFolded));
+    let folded = false;
+    try { folded = localStorage.getItem('panelFolded') === '1'; } catch (err) { folded = false; }
+    this.setPanelFolded(folded, true);
+    window.addEventListener('keydown', e => {
+      if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.matches('input, select, textarea') && !this.modalOpen()) { e.preventDefault(); this.setPanelFolded(!this.panelFolded); }
+    });
     $('#tabs').addEventListener('click', e => {
       const b = e.target.closest('[data-cat]');
       if (!b || this.choosing) return;
+      if (this.panelFolded) this.setPanelFolded(false);
       const gr = TAB_GROUPS.find(x => x[0] === b.dataset.cat);
       this.tab = this.lastInGroup[gr[0]] || gr[3][0];
       $('#tab-body').scrollTop = 0;
@@ -421,6 +434,15 @@ const UI = {
     });
   },
 
+
+  setPanelFolded(on, quiet) {
+    this.panelFolded = !!on;
+    document.body.classList.toggle('panel-folded', this.panelFolded);
+    const b = document.getElementById('panel-fold');
+    if (b) { b.textContent = this.panelFolded ? '‹' : '›'; b.title = this.panelFolded ? 'Unfold the panel (F)' : 'Fold the panel away, giving the map the full width (F)'; }
+    if (!quiet) { try { localStorage.setItem('panelFolded', this.panelFolded ? '1' : '0'); } catch (err) { /* private window */ } }
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('resize'));
+  },
 
   // Hovering anything with data-tip shows a breakdown of that number.
   initTips() {

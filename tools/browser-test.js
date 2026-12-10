@@ -776,6 +776,13 @@ const { chromium } = require('playwright');
     document.querySelector('#map-modes [data-mode="' + before + '"]').click();
     return { opened, manual, afterFocus, second, card };
   });
+  // The panel folds away: the map takes the full width, and a category icon unfolds it.
+  const mapW0 = await page.$eval('#map-wrap', el => el.getBoundingClientRect().width);
+  await page.click('#panel-fold');
+  const foldState = await page.evaluate(() => ({ folded: document.body.classList.contains('panel-folded'), body: getComputedStyle(document.querySelector('#tab-body')).display, panel: document.querySelector('#panel').getBoundingClientRect().width, map: document.querySelector('#map-wrap').getBoundingClientRect().width }));
+  await page.click('#tabs [data-cat="economy"]');
+  const unfolded = await page.evaluate(() => !document.body.classList.contains('panel-folded') && getComputedStyle(document.querySelector('#tab-body')).display !== 'none');
+  if (!foldState.folded || foldState.body !== 'none' || foldState.panel > 80 || !(foldState.map > mapW0 + 200) || !unfolded) errors.push('The panel should fold away to a strip, widen the map, and unfold from a category icon: ' + JSON.stringify({ mapW0, foldState, unfolded }));
   if (!follow.skip && (follow.opened !== 'trade' || follow.manual !== 'political' || follow.afterFocus !== 'political' || follow.second !== 'wars' || follow.card !== 'culture')) errors.push('The map should follow the open window, and the player\'s own map mode should win until another window opens: ' + JSON.stringify(follow));
   await drain();
   const impOk = await page.evaluate(async () => {
