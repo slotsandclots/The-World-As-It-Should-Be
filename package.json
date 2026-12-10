@@ -13,6 +13,7 @@
     "prudence": "node tools/prudence.js",
     "multiplier": "node tools/multiplier.js",
     "events-audit": "node tools/events-audit.js",
+    "density": "node tools/density.js",
     "invariants": "node tools/invariants.js",
     "debug:nightly": "node tools/nightly-debug.js"
   },

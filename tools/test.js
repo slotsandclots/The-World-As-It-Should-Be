@@ -2496,10 +2496,12 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       const S = rescueScores(h, d); return S.length ? S[0].key : null; };
     out.left = lean(-0.9); out.right = lean(0.9);
     // In the world at large, AI nations face the choice and make it.
-    // Three worlds, so that a world whose few crises happen to fall alike (or that has none) does not decide it:
-    // banking crises in one small world over 40 years range from none to a dozen.
+    // Four worlds, so that a world whose few crises happen to fall alike (or that has none) does not decide it:
+    // banking crises in one small world over 40 years range from none to a dozen, and a run of worlds can
+    // happen to answer every crisis alike (all seven crises in the first three were bailouts once the
+    // event cadence moved the dice; across six worlds the mix is about two bailouts to one failure).
     let crises = 0, chosen = {}, bad = [];
-    for (const seed of ['rescue-world', 'rescue-world-2', 'rescue-world-3']) {
+    for (const seed of ['rescue-world', 'rescue-world-2', 'rescue-world-3', 'rescue-world-5']) {
       const w = createGame(seed, { size: 'small', countries: 12 });
       for (let i = 0; i < 480; i++) { tick(w); w.pending.length = 0;
         for (const x of w.countries) if (x.alive && x.econ && x.econ.rescue && x.econ.rescue.month === w.month) chosen[x.econ.rescue.choice] = (chosen[x.econ.rescue.choice] || 0) + 1; }
@@ -6533,6 +6535,28 @@ test('population carrying capacity: land scarcity damps growth, caps peasant sub
   assert(r.ngLowNet > 0 && r.ngHighNet < 0 && r.bDrop && r.dRise, 'land scarcity must turn net growth negative above capacity: ' + JSON.stringify(r));
   assert(r.healthHelps && r.mockCapInf, 'healthcare lowers mortality even under crowding, and minimal mocks stay uncrowded: ' + JSON.stringify(r));
   assert(r.victorGrainEx === 0 && r.victorSteelEx === 120 && r.foeGrainLeft === 500, 'absorbTradeAccounts must respect recipient export bans: ' + JSON.stringify(r));
+});
+
+test('event cadence: a quiet player hears from the world more often, a decision resets the count, and saves keep it', () => {
+  const r = run(`(() => {
+    const g = createGame('cadence-1', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    const atStart = playerEventChance(g);
+    g.month += EVENT_CADENCE.QUIET_AFTER; const justQuiet = playerEventChance(g);
+    g.month += 4; const quieter = playerEventChance(g);
+    g.month += 200; const capped = playerEventChance(g);
+    g.pending.push({ type: 'notice', title: 'x', text: 'y' }); noteDecisions(g); const afterNotice = playerEventChance(g);
+    g.pending.push({ type: 'election', result: {}, won: true }); noteDecisions(g); const afterElection = playerEventChance(g);
+    g.pending.length = 0;
+    g.month += 10; const saved = deserializeGame(serializeGame(g));
+    const ai = g.countries[1]; ai.lastEvent = g.month; const aiFresh = aiEventChance(g, ai); g.month += 10; const aiQuiet = aiEventChance(g, ai); g.month -= 10;
+    return { aiFresh, aiQuiet, atStart, justQuiet, quieter, capped, afterNotice, afterElection, kept: saved.lastDecision === g.lastDecision, same: playerEventChance(saved) === playerEventChance(g) };
+  })()`);
+  assert(r.atStart === 0.08 && r.justQuiet === 0.08, 'the base chance holds for the first quiet months: ' + JSON.stringify(r));
+  assert(r.quieter > r.justQuiet && r.capped === 0.35, 'the chance rises with quiet months, up to the cap: ' + JSON.stringify(r));
+  assert(r.afterNotice === 0.35 && r.afterElection === 0.08, 'a notice is not a decision; an election is, and resets the count: ' + JSON.stringify(r));
+  assert(r.kept && r.same, 'a save keeps the quiet count: ' + JSON.stringify(r));
+  assert(r.aiFresh === 0.08 && r.aiQuiet === 0.08 + 0.03 * 7, 'AI nations follow the same cadence from their last event: ' + JSON.stringify(r));
 });
 
 let failed = 0;

@@ -1705,7 +1705,10 @@ const SYSTEMS = [
 // Returns true when the step started a new month.
 function stepGame(game) {
   if (game.over) return false;
-  return runSchedule(game, SYSTEMS);
+  const done = runSchedule(game, SYSTEMS);
+  // A decision put to the player this step resets the event cadence's quiet count (events.js).
+  if (typeof noteDecisions === 'function') noteDecisions(game);
+  return done;
 }
 
 // Run the game on to the start of the next month.
@@ -1769,13 +1772,14 @@ function playerMonthly(game) {
   } else if (c.stability > CRISIS_LEVEL + 7) c.flags.warned = false;
   runScheduledEvents(game, c);
   const learning = game.campaign && !game.campaign.ended && game.campaign.step < 7;
-  if (!learning && !game.pending.some(p => p.type !== 'toast') && game.rng.chance(0.08)) maybeEvent(game, c);
+  if (!learning && !game.pending.some(p => p.type !== 'toast') && game.rng.chance(playerEventChance(game))) maybeEvent(game, c);
 }
 
 function setPlayer(game, id) {
   game.player = id;
   const c = game.countries[id];
   game.playerMonths = 0;
+  game.lastDecision = game.month;
   logNews(game, `A new chapter begins for ${formalName(c)}.`, 'info', [id]);
 }
 
@@ -2373,7 +2377,7 @@ function serializeGame(game) {
       hv: p.harvest || undefined, rf: p.refugees || undefined, hu: p.hunger || undefined, fa: p.famine || undefined, fe: p.famineEnd == null ? undefined : p.famineEnd, fs: p.famScar || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
-    lastEvents: game.lastEvents, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
+    lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [],
@@ -2458,7 +2462,7 @@ function deserializeGame(str) {
   const game = {
     seed: d.seed, opts: d.opts, world, rng: makeRng(d.seed + '|sim'), month: d.month, startYear: d.startYear,
     countries: d.countries, wars: d.wars, log: d.log, player: d.player, nextWarId: d.nextWarId, truces: d.truces,
-    pending: [], over: false, neighborCache: {}, mapDirty: true, lastEvents: d.lastEvents || [], stats: d.stats,
+    pending: [], over: false, neighborCache: {}, mapDirty: true, lastEvents: d.lastEvents || [], lastDecision: d.lastDecision != null ? d.lastDecision : d.month, stats: d.stats,
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},

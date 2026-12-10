@@ -8,6 +8,8 @@
 // An option: { label, fx (instant changes shown to the player), run(game,c,ctx)
 //   -> extra outcome text, cond(game,c,ctx) (option only shown if true),
 //   flag ('name' sets a story flag), next: { id, delay, ctx } (schedules a follow-up) }
+// An event marked `chance: true` is an opportunity to take rather than a problem to manage (ROADMAP,
+// "Content density": tools/density.js counts them per year).
 // Every event declares its kind (the events audit, ROADMAP "Foundations"; tools/events-audit.js
 // plays every option and reports what it really changes).
 
@@ -221,7 +223,7 @@ const EVENTS = [
     // An expression of the credit cycle (credit.js): it fires when the economy runs above its trend
     // and is still growing (cyclePhase 'boom'), says how far above and how fast lending is piling up,
     // and every answer acts on what the boom is made of: the banks' law, the tax, or public works.
-    id: 'boom', kind: 'expression', title: 'Economic Boom', weight: 0.8,
+    id: 'boom', chance: true, kind: 'expression', title: 'Economic Boom', weight: 0.8,
     cond: (game, c) => typeof cyclePhase === 'function' && cyclePhase(c) === 'boom',
     text: (game, c) => {
       const E = c.econ, credit = E.creditTrend > 0 ? E.credit / E.creditTrend - 1 : 0;
@@ -695,7 +697,7 @@ const EVENTS = [
     ],
   },
   {
-    id: 'summit', kind: 'shock', title: 'An Invitation to a Summit', weight: 0.9,
+    id: 'summit', chance: true, kind: 'shock', title: 'An Invitation to a Summit', weight: 0.9,
     cond: (game, c) => game.countries.some(o => o.alive && o.id !== c.id && relation(game, c.id, o.id) > 0 && !atWarWith(game, c.id, o.id)),
     setup: (game, c) => ({ other: game.rng.pick(game.countries.filter(o => o.alive && o.id !== c.id && relation(game, c.id, o.id) > 0 && !atWarWith(game, c.id, o.id))).id }),
     speaker: (game, c, ctx) => { const o = game.countries[ctx.other]; return o ? o.leader : null; },
@@ -756,10 +758,40 @@ function runScheduledEvents(game, c) {
   }
 }
 
+// Event cadence (ROADMAP, "Content density", step 2): a quiet nation hears from the world more
+// often. The chance of an everyday event each month starts at the old 8% and rises once a nation
+// has gone a few months with nothing to decide, so a stable, well-run nation no longer sits for
+// years with no choice to make. The player's count resets on anything put to them (an event, an
+// election, a crisis, an offer); an AI nation's on any event it answers (arena.js). Same rule for
+// both (rule 6, the owner's decision).
+// CHANCE_BOOST: once a nation is quiet, chances to take (`chance: true`) weigh this much more in the draw.
+const EVENT_CADENCE = { BASE: 0.08, QUIET_AFTER: 3, RAMP: 0.03, MAX: 0.35, CHANCE_BOOST: 3 };
+// What the player is asked to decide (the pending items with a choice in them).
+const DECISION_TYPES = new Set(['event', 'election', 'movement', 'uprising', 'civilWarChoice', 'secession', 'deposed', 'allyCall', 'peaceOffer', 'blocInvite', 'payCrisis', 'debtCrisis', 'currencyRun', 'bankRescue', 'diploOffer']);
+// Months since the player last had something to decide.
+function quietMonths(game) { return Math.max(0, game.month - (game.lastDecision != null ? game.lastDecision : 0)); }
+// The monthly chance of an everyday event after this many quiet months.
+function cadenceChance(quiet) {
+  const q = quiet - EVENT_CADENCE.QUIET_AFTER;
+  return q > 0 ? Math.min(EVENT_CADENCE.MAX, EVENT_CADENCE.BASE + EVENT_CADENCE.RAMP * q) : EVENT_CADENCE.BASE;
+}
+function playerEventChance(game) { return cadenceChance(quietMonths(game)); }
+// An AI nation's: months since it last answered an event.
+function aiEventChance(game, c) { return cadenceChance(aiQuietMonths(game, c)); }
+// An event's weight in the draw: a quiet nation meets chances to take more often than fires to put out.
+function cadenceWeight(ev, quiet) { return ev.weight * (ev.chance && quiet > EVENT_CADENCE.QUIET_AFTER ? EVENT_CADENCE.CHANCE_BOOST : 1); }
+function aiQuietMonths(game, c) { return Math.max(0, game.month - (c.lastEvent != null ? c.lastEvent : 0)); }
+// Called at the end of each step: a decision put to the player this step resets the quiet count.
+function noteDecisions(game) {
+  if (game.player < 0) return;
+  for (const p of game.pending) if (DECISION_TYPES.has(p.type)) { game.lastDecision = game.month; return; }
+}
+
 function maybeEvent(game, c) {
   const cands = EVENTS.filter(e => !e.triggered && !game.lastEvents.includes(e.id) && !(e.once && getFlag(game, 'seen:' + e.id)) && e.cond(game, c));
   if (!cands.length) return;
-  const ev = game.rng.weighted(cands, e => e.weight);
+  const quiet = quietMonths(game);
+  const ev = game.rng.weighted(cands, e => cadenceWeight(e, quiet));
   game.lastEvents.push(ev.id);
   if (game.lastEvents.length > 26) game.lastEvents.shift();
   presentEvent(game, c, ev, {});

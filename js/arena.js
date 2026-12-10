@@ -24,11 +24,12 @@ const EVENTS_MORE_AI = ['tenementFire', 'choleraOutbreak', 'ruralExodus', 'housi
   'breadShortage', 'steelTrust', 'railwayMania', 'smugglingRing', 'dockCongestion', 'armsProfiteers', 'languageSchools', 'provocativeBook',
   'immigrantQuarter', 'brainDrain', 'pressWar', 'antiWarRally', 'warHero', 'veteransMarch', 'diplomaticAsylum', 'courtBlocksDecree',
   'backbencherRevolt', 'quotaFalsified', 'partyCongressSplit', 'paramilitaryClash', 'hereticalSect', 'nobleTaxPrivilege', 'whistleblower',
-  'borderSmugglersKin', 'factoryFireSafety', 'merchantFleetBoom', 'armsRaceProposal', 'breakthrough'];
+  'borderSmugglersKin', 'factoryFireSafety', 'merchantFleetBoom', 'armsRaceProposal', 'breakthrough',
+  // Chances to take (Content density, step 3).
+  'figurePatronage', 'inventorPatent', 'branchLine', 'neighborWarArms', 'exportWindfall', 'foreignInvestors'];
 const AI_EVENTS = ['strike', 'generals', 'opposition', 'border', 'spy', 'plot', 'ministerScandal',
   'generalUltimatum', 'ministerResigns', 'debate', 'manifesto', 'summit', 'heirTrouble', 'royalWedding', 'scandal', 'disaster', 'students', 'agitation', 'march', 'revival', 'boom',
   ...EVENTS_MORE_AI];
-const AI_EVENT_CHANCE = 0.08; // per month, as for the player
 
 // How attractive an option is to an AI government.
 function aiOptionWeight(game, c, ev, o, i, ctx) {
@@ -63,6 +64,7 @@ function aiCrisis(game, c, ev, ctx) {
   if (ev.setup && !(ctx && ctx._setup)) ctx = Object.assign({}, ev.setup(game, c, ctx || {}), ctx || {}, { _setup: true });
   const opts = ev.options.map((o, i) => ({ o, i, w: aiOptionWeight(game, c, ev, o, i, ctx) })).filter(x => x.w > 0);
   if (!opts.length) return;
+  c.lastEvent = game.month;
   resolveEventFor(game, c, ev, game.rng.weighted(opts, x => x.w).i, ctx);
 }
 
@@ -79,9 +81,11 @@ function tickAICrises(game, c) {
     const cands = CRISIS_EVENTS.map(eventById).filter(ev => ev && (ev.id !== 'petition' || game.rng.chance(0.2)) && ev.cond(game, c, {}));
     if (cands.length) aiCrisis(game, c, game.rng.weighted(cands, ev => ev.id === 'petition' ? 0.25 : 1), {});
   }
-  if (game.rng.chance(perStepChance(AI_EVENT_CHANCE))) {
+  // Everyday events come at the player's cadence: more often the longer the nation has been quiet (events.js).
+  if (game.rng.chance(perStepChance(aiEventChance(game, c)))) {
     const cands = AI_EVENTS.map(eventById).filter(ev => ev && ev.cond(game, c, {}));
-    if (cands.length) aiCrisis(game, c, game.rng.weighted(cands, ev => ev.weight), {});
+    const quiet = aiQuietMonths(game, c);
+    if (cands.length) aiCrisis(game, c, game.rng.weighted(cands, ev => cadenceWeight(ev, quiet)), {});
   }
 }
 
