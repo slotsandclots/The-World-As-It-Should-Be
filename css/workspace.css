@@ -21,6 +21,7 @@
   align-items: center;
   gap: 4px;
   line-height: 1.25;
+  white-space: nowrap;
 }
 #ws-bar .ws-sep { flex: 1; }
 #ws-bar .ws-hidden-pill {
@@ -212,7 +213,7 @@
   white-space: nowrap;
 }
 
-#ws-watch-pop {
+#ws-watch-pop, #ws-cards-pop {
   position: fixed;
   z-index: 80;
   width: 280px;
@@ -225,8 +226,8 @@
   color: var(--text);
   box-shadow: 0 12px 32px rgba(24, 16, 8, 0.35);
 }
-#ws-watch-pop.hidden { display: none !important; }
-#ws-watch-pop .wsp-head {
+#ws-watch-pop.hidden, #ws-cards-pop.hidden { display: none !important; }
+#ws-watch-pop .wsp-head, #ws-cards-pop .wsp-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -234,7 +235,7 @@
   padding-bottom: 6px;
   border-bottom: 1px solid var(--line-soft);
 }
-#ws-watch-pop .wsp-head b {
+#ws-watch-pop .wsp-head b, #ws-cards-pop .wsp-head b {
   font-family: var(--display);
   font-size: 12px;
   letter-spacing: .06em;
@@ -263,18 +264,60 @@
 #ws-watch-pop label.wsp-opt span.wsp-l { display: flex; align-items: center; gap: 6px; }
 #ws-watch-pop label.wsp-opt small { color: var(--muted); font-variant-numeric: tabular-nums; }
 
-/* Responsive stacking on small screens */
+/* ---------- The page's Windows menu (#ws-cards-pop) */
+#ws-cards-pop .wsp-note { font-size: 11px; color: var(--muted); margin: 0 0 8px; line-height: 1.35; }
+#ws-cards-pop .wsp-card {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 4px;
+  padding: 5px 8px;
+  font-size: 12px;
+  text-align: left;
+}
+#ws-cards-pop .wsp-card small { color: var(--muted); font-size: 10.5px; white-space: nowrap; }
+#ws-cards-pop .wsp-card.on { border-color: var(--gold); }
+#ws-cards-pop .wsp-card.on small { color: var(--gold-hi); }
+#ws-cards-pop .wsp-foot { display: flex; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line-soft); }
+#ws-cards-pop .wsp-foot button { flex: 1; font-size: 11px; padding: 4px 6px; }
+#ws-bar .ws-count {
+  display: inline-block;
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--gold-lo);
+  color: var(--text);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+}
+
+/* ---------- Pinned windows and "hide all" (H) */
+.ws-win.ws-pinned { border-color: var(--gold); }
+.ws-win.ws-pinned .ws-head { cursor: default; }
+.ws-win.ws-pinned .ws-resize { display: none; }
+.ws-head button.ws-pin-btn { filter: grayscale(1); opacity: 0.7; }
+.ws-head button.ws-pin-btn.active { filter: none; opacity: 1; background: rgba(230, 194, 120, 0.35); }
+#ws-layer.ws-hide-unpinned .ws-win:not(.ws-pinned) { display: none; }
+.ws-head .ws-next { display: none; }
+
+/* Narrow screens: windows become full-screen sheets, one at a time (the one in front);
+ * the ⇆ button brings up the next. */
 @media (max-width: 900px) {
   .ws-win {
-    position: static !important;
-    width: auto !important;
-    height: auto !important;
-    max-height: 55vh;
-    margin: 8px;
+    position: fixed !important;
+    left: 0 !important;
+    top: 54px !important;
+    width: 100vw !important;
+    height: calc(100vh - 54px) !important;
+    max-width: none;
+    max-height: none;
+    border-radius: 0;
   }
-  #ws-layer {
-    position: static;
-    pointer-events: auto;
-  }
+  .ws-win:not(.ws-focused) { display: none; }
+  .ws-head { cursor: default; }
+  .ws-head .ws-next { display: inline-block; }
   .ws-resize { display: none; }
 }
