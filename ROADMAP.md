@@ -27,8 +27,6 @@ Open questions about where the game should go, in plain language, each with the 
 - **Who can fix prices?** *Default:* any government, through a bill or decree; a planned economy does it by default (4c, step 7). The alternative is planned economies only.
 - **Should the minimum wage be a law or a slider?** *Default:* a law with three settings (none, low, high), through the Legislature like other reforms (4c, step 4). The alternative is a budget-style line changed through budget bills.
 
-- **The globe you zoom out to: default or a button, and what about generated worlds?** (see "The flat map made sharp, and a globe to zoom out to" under Visuals). *Default:* the globe is the zoomed-out view with the paper-atlas look, and generated worlds keep the flat map until they can wrap around. The alternatives: a globe button only; generated worlds on a globe with a sea seam; a globe that looks like the earth from space.
-
 - **Should tycoons be able to fund a coup against you without warning?** A tycoon whose fortune is threatened can pay plotting generals (see "Tycoons and named firms"). *Default:* in your nation it comes only through a plot you are warned about, as with generals' coups today; AI nations can be surprised.
 - **Should firms carry real company names from history?** *Default:* no, names are generated from the founders' surnames and their trade, as leaders' and papers' are, so no real company or family is portrayed. The alternative is historical names in the Earth scenarios.
 - **Should competition be a law of its own?** *Default:* yes, a new law category (free combination, antitrust, state cartels), with the economic-system law setting where each nation starts. The alternative is to fold it into the economic-system law, with one fewer law to pass and less choice.
@@ -39,6 +37,7 @@ Open questions about where the game should go, in plain language, each with the 
 - **Should the verdict judge you by the aim you chose?** *Default:* yes: at the start you name the world as it should be (a free democracy, a workers' state, a faith state, an empire, a prosperous neutral, or none), and the verdict measures how far you got and what it cost. The alternative is one verdict for everyone, as today.
 
 **Decided:**
+- **The globe you zoom out to** (December 2026; the owner kept all three defaults): the globe is the normal zoomed-out view, with the flat tabletop one zoom step in; it keeps the antique paper-atlas look to match the tabletop; generated worlds keep the flat map until they can wrap around (step 5). Still a plan, not scheduled: see "The flat map made sharp, and a globe to zoom out to" under Visuals.
 - **New portrait art is generated, in the existing style** (December 2026). No commissioned art. The brief (style, the chroma-key and base-bust pipeline, the list of layers and prompt patterns) is `assets/portraits/ART_BRIEF.md`.
 - **How taxes are split** (December 2026; the owner chose the default): three lines, an income tax (flat or progressive), a land and property tax, and an excise on goods (4c, step 3, built in PR 252).
 - **The world's stock of foreign currency grows with the world economy, as in history** (December 2026): gold was mined, and later reserve currencies were issued. Until then, reserves only moved between nations, so while world output doubled their share of it halved and most nations sat short of foreign currency. First pass built (4d, the arrears trap, step 2): new world money keeps the stock's starting ratio to world output and is shared by the size of each economy; gold mines and a reserve currency issued by the leading economy are next.
@@ -1685,7 +1684,7 @@ The map moves to WebGL 2, which works in every current browser, including when t
     5. *(M–L)* **Generated worlds on a globe:** today they are flat rectangles that do not wrap east to west (1.6 to 2.65 times wider than tall, with sunken edges). Either draw them on a globe with a sea seam and polar caps (cheap, a little odd), or generate them as a sphere that wraps (cells, provinces and neighbours across the seam; touches `mapgen.js` and changes every generated world, so it is measured with fingerprints and the balance report).
     6. *(later, optional)* relief, rivers, forests and cities on the globe at middle zoom, and night lights or seasons on the globe.
   - **Sizing:** steps 1–3 are about 3–5 sessions and give the experience the owner described; 4 is small for Earth; 5 is the large one and can wait.
-  - **Questions for the owner:** (a) Should the globe be the default zoomed-out view, or a button? *Default:* the default, with the flat tabletop one zoom step in. (b) For generated worlds: a globe with a seam, a flat map only, or worlds that wrap around? *Default:* flat map only until step 5. (c) Does the globe keep the antique look (paper atlas on a brass stand) or look like the earth from space? *Default:* the paper-atlas look, to match the tabletop.
+  - **Decided (the owner kept the defaults, December 2026):** the globe is the default zoomed-out view, with the flat tabletop one zoom step in; it keeps the paper-atlas look; generated worlds stay on the flat map until step 5.
   - **Watch:** frame rate with the sphere plus the tabletop scene loaded; label crowding on the globe's limb; the 2D map is unaffected and stays the fallback.
 
 **The map**
@@ -1952,7 +1951,7 @@ Time and pacing: the time-constant refactor (item 9) and the daily calendar (sta
 
 Flow views (visuals track) slot in as their data arrives: migration right after the trade view, capital and debt after phase 2 of the closed-loop economy, and ideas after that.
 
-The flat map is sharp at every zoom (first pass, December 2026). **A globe you zoom out to** is planned under Visuals and presentation ("The flat map made sharp, and a globe to zoom out to"); it is interface only and waits for the owner to schedule it, with three questions open there.
+The flat map is sharp at every zoom (first pass, December 2026). **A globe you zoom out to** is planned under Visuals and presentation ("The flat map made sharp, and a globe to zoom out to"); it is interface only and waits for the owner to schedule it (its three questions are decided: the defaults).
 
 If we want to show the game to other people sooner (screenshots, a playable link, recruiting an artist), the graphics-card map can move earlier, because the map is most of the first impression.
 
