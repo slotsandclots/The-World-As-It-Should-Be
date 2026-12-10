@@ -629,6 +629,25 @@ test('manpower from the pops: the army is the men who joined, recruited from the
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('4c: the jobless set out for provinces of their own country with openings in their trade', () => {
+  const r = run(`(() => {
+    const g = createGame('jobless2', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const own = g.world.provinces.filter(p => p.owner === 0 && p.pops && p.jobs && p.occ == null);
+    if (own.length < 2) return { skip: true };
+    const [from, to] = own;
+    // Jobless workers in one province, openings for workers in another.
+    from.pops.workers = from.jobs.workers + 20000; to.pops.workers = Math.max(0, to.jobs.workers - 20000);
+    const f0 = from.pops.workers, t0 = to.pops.workers;
+    const idle0 = joblessOf(from, 'workers');
+    g.month = 6; migrate(g);
+    return { idle0, move: JOBLESS.MOVE, left: f0 - from.pops.workers, came: to.pops.workers - t0, idle1: joblessOf(from, 'workers') };
+  })()`);
+  if (r.skip) return;
+  assert(r.left > 0 && r.came > 0, 'some jobless workers should move toward the openings: ' + JSON.stringify(r));
+  assert(r.left <= r.idle0 * 0.25, 'only a share of the jobless set out in a season (about ' + r.move + '): ' + JSON.stringify(r));
+});
+
 test('4c: wage bargaining follows the labor law, the labor market and the labor movement', () => {
   const r = run(`(() => { const g = createGame('barg1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
