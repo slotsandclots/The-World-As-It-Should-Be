@@ -161,7 +161,7 @@ test('save and load round-trip', () => {
   assert(r.same, 'reloaded game differs');
   assert(r.bad.length === 0, r.bad.join('; '));
   // A tripwire for unexpected growth (saves live in IndexedDB; localStorage, ~5M characters, is the fallback).
-  assert(r.size < 6.5e5, 'save is too large for local storage: ' + r.size);
+  assert(r.size < 6.6e5, 'save is too large for local storage: ' + r.size); // 6.5e5 until inventories (4c step 5) added three small maps of goods per nation
 });
 
 test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
@@ -6557,6 +6557,32 @@ test('event cadence: a quiet player hears from the world more often, a decision 
   assert(r.afterNotice === 0.35 && r.afterElection === 0.08, 'a notice is not a decision; an election is, and resets the count: ' + JSON.stringify(r));
   assert(r.kept && r.same, 'a save keeps the quiet count: ' + JSON.stringify(r));
   assert(r.aiFresh === 0.08 && r.aiQuiet === 0.08 + 0.03 * 7, 'AI nations follow the same cadence from their last event: ' + JSON.stringify(r));
+});
+
+test('inventories (4c step 5): unsold goods beyond the usual go into stock, overstocked firms cut output, and stock sells off', () => {
+  const r = run(`(() => {
+    const g = createGame('inv-1', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.econ.inv && GOOD_KEYS.some(k => k !== 'grain' && x.econ.invSales[k] > 50));
+    const E = c.econ, k = GOOD_KEYS.find(k => k !== 'grain' && E.invSales[k] > 50);
+    const inv0 = E.inv[k], cut0 = invCutOf(E, k);
+    // A glut: far more stock than the firms want.
+    E.inv[k] = E.invSales[k] * INV.TARGET * 4;
+    tick(g); g.pending.length = 0;
+    const cut1 = invCutOf(E, k), net1 = E._invNet[k], cf1 = E._invCf[k];
+    const bs = []; for (const p of provincesOf(g, c.id)) for (const b of p.buildings) if (BUILDINGS[b.t].out[k]) bs.push(b.cut);
+    // A demand that vanishes: everything made goes unsold beyond the usual share, and is not paid for.
+    E.invNorm[k] = 0; const before = E.inv[k];
+    const D = E.D[k]; E.D[k] = 0; E.exports[k] = 0; settleInventories(c, E._subQ || 0); E.D[k] = D;
+    const stocked = E.inv[k] - before, cfDrop = E._invCf[k];
+    const S = IS => IS && IS.months >= 0;
+    return { inv0, cut0, cut1, net1, cf1, bcut: bs.length ? Math.max(...bs) : null, stocked, cfDrop, summary: S(inventorySummary(c)), months: E.invMonths };
+  })()`);
+  assert(r.cut1 < 1 && r.cut1 >= 0.7, 'an overstocked industry cuts production: ' + JSON.stringify(r));
+  assert(r.bcut != null && r.bcut < 1, 'its plants make less: ' + JSON.stringify(r));
+  assert(r.net1 > 0 && r.cf1 > 0, 'the excess is offered on the market and firms are paid for what sells: ' + JSON.stringify(r));
+  assert(r.stocked > 0 && r.cfDrop < 0.5, 'goods nobody buys go into stock instead of being paid for: ' + JSON.stringify(r));
+  assert(r.summary && r.months > 0, 'the Economy tab summary reads the stockrooms: ' + JSON.stringify(r));
 });
 
 let failed = 0;
