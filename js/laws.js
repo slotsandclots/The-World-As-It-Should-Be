@@ -651,7 +651,7 @@ function makePromise(game, c, f, P) {
 
 // Is a policy promise broken by a policy (the sliders as they stand, or a policy being considered)?
 function promiseBrokenBy(pr, policy) {
-  return pr.kind === 'policy' && !pr.pending && pr.dir * ((policy[pr.key] || 0) - pr.to) < -PROMISE.TOL - (pr.key === 'tax' || pr.key === 'tariff' ? 0.0049 : 0.049);
+  return pr.kind === 'policy' && !pr.pending && pr.dir * ((policy[pr.key] || 0) - pr.to) < -PROMISE.TOL - (RATE_KEYS[pr.key] ? 0.0049 : 0.049);
 }
 
 // The promises a policy would break (for the sliders' card and the AI).
@@ -724,7 +724,7 @@ function tickPromises(game, c) {
 }
 
 // A policy value as the sliders show it.
-function policyLabel(k, v) { return k === 'tax' || k === 'tariff' ? Math.round(v * 100) + '%' : v.toFixed(1) + '% of GDP'; }
+function policyLabel(k, v) { return RATE_KEYS[k] ? Math.round(v * 100) + '%' : v.toFixed(1) + '% of GDP'; }
 
 // Interest-group loyalty weighted by each group's clout.
 function cloutLoyalty(c) {

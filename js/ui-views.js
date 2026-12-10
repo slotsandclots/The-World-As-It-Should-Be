@@ -278,7 +278,7 @@ Object.assign(UI, {
     if (!P || P.month >= g.month) return '';
     const moves = policyChoiceMoves(c, P);
     if (!moves.length) return '';
-    const fmt = (k, v) => k === 'tariff' || k === 'tax' ? pct(v) : k === 'moneyGrowth' ? v.toFixed(1) + '%/yr' : v.toFixed(1) + '%';
+    const fmt = (k, v) => RATE_KEYS[k] ? pct(v) : k === 'moneyGrowth' ? v.toFixed(1) + '%/yr' : v.toFixed(1) + '%';
     const what = moves.slice(0, 4).map(m => `${(POLICY_LIMITS[m.key] ? POLICY_LIMITS[m.key].label : m.key === 'moneyGrowth' ? 'Money growth' : m.key).toLowerCase()} ${fmt(m.key, m.from)} → ${fmt(m.key, m.to)}`).join(', ');
     return this.sinceChoiceHtml(c, g, P, `We set ${what}${moves.length > 4 ? ` and ${moves.length - 4} more` : ''}`);
   },
@@ -1024,7 +1024,7 @@ Object.assign(UI, {
   },
 
   policyValue(c, k) {
-    const f = v => k === 'tax' || k === 'tariff' ? pct(v) : v.toFixed(1) + '% GDP';
+    const f = v => RATE_KEYS[k] ? pct(v) : v.toFixed(1) + '% GDP';
     const D = (c.budgetBill && c.budgetBill.to) || c.budgetDraft;
     return D && D[k] != null ? `${f(c.policy[k])} → ${f(D[k])} in the bill` : f(c.policy[k]);
   },
@@ -1035,7 +1035,7 @@ Object.assign(UI, {
     if (typeof budgetSupport !== 'function') return '';
     const B = c.budgetBill, D = B ? B.to : c.budgetDraft, free = GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham;
     const house = free ? 'parliament' : 'the power base';
-    const f = (k, v) => k === 'tax' || k === 'tariff' ? pct(v) : v.toFixed(1) + '%';
+    const f = (k, v) => RATE_KEYS[k] ? pct(v) : v.toFixed(1) + '%';
     const head = '<div class="small" style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--line-soft)"><b>Budget bill</b>';
     const bands = `tax ±${(BUDGET_BILL.BAND.tax * 100).toFixed(0)} point, tariffs ±${(BUDGET_BILL.BAND.tariff * 100).toFixed(0)} points, each spending line ±${BUDGET_BILL.BAND.spend.toFixed(1)}% of GDP`;
     if (!D || !Object.keys(D).length) {
@@ -1147,7 +1147,7 @@ Object.assign(UI, {
     const r = Math.round, sgn = v => (v >= 0 ? '+' : '') + v.toFixed(1);
     const what = W.changed.map(k => {
       const L = POLICY_LIMITS[k], name = L ? L.label : k === 'moneyGrowth' ? 'Money growth' : k;
-      const f = v => k === 'tax' || k === 'tariff' ? pct(v) : k === 'moneyGrowth' ? v.toFixed(0) + '%/yr' : v.toFixed(1) + '%';
+      const f = v => RATE_KEYS[k] ? pct(v) : k === 'moneyGrowth' ? v.toFixed(0) + '%/yr' : v.toFixed(1) + '%';
       return `${esc(name)} ${f(from[k] || 0)} → ${f(to[k] || 0)}`;
     }).join(', ');
     const row = x => {

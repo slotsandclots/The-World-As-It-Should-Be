@@ -16,7 +16,7 @@
 // base outweighs the backlash. When lenders will not fund the deficit, the cuts and taxes that close it
 // act at once (the bond market's emergency), as the army's budget does in a war.
 const BUDGET_BILL = {
-  BAND: { tax: 0.01, tariff: 0.02, spend: 0.3 }, // what each line may move in a budget year without a vote
+  BAND: { tax: 0.01, tariff: 0.02, spend: 0.3, prog: 0.05 }, // what each line may move in a budget year without a vote
   YEAR: 12,             // months before the band resets around the budget then in force
   PASS: [25, 60],       // progress a month with a majority: base + per unit of support over half
   STALL: 3,             // progress a month without one
@@ -39,7 +39,7 @@ const BUDGET_BILL = {
   PARTY_BROKEN: 3,      // legitimacy a free state's government loses when it breaks a promise made to a party
 };
 
-function budgetBand(k) { return k === 'tax' ? BUDGET_BILL.BAND.tax : k === 'tariff' ? BUDGET_BILL.BAND.tariff : BUDGET_BILL.BAND.spend; }
+function budgetBand(k) { return k === 'taxProgression' ? BUDGET_BILL.BAND.prog : k === 'tax' || k === 'landTax' || k === 'excise' ? BUDGET_BILL.BAND.tax : k === 'tariff' ? BUDGET_BILL.BAND.tariff : BUDGET_BILL.BAND.spend; }
 
 // Does a change to this line need a vote? Not in a state of emergency, nor for the army in a war.
 function budgetNeedsVote(game, c, k) {
@@ -88,6 +88,8 @@ function partyBudgetView(party, from, to) {
   v += d('investment') * -e * 0.8;
   v += (d('military') + d('police')) * a * 0.8;
   v += d('tax') * 100 * -e * 0.6;
+  // Who pays (4c, step 3): the left wants the rich and the landed to pay, the right the buyer.
+  v += d('taxProgression') * 10 * -e * 0.6 + d('landTax') * 100 * -e * 0.8 + d('excise') * 100 * (e * 0.4 - 0.2);
   // Tariffs: the authoritarian right protects, the liberal free-traders open the borders.
   v += d('tariff') * 100 * (a * 0.3 - Math.max(0, e) * Math.max(0, -a) * 0.8);
   return v;
@@ -308,7 +310,7 @@ function aiBudgetBill(game, c, law, urgent) {
 function aiStrikeLoosening(c, to) {
   if (!to) return;
   for (const k in to) {
-    const now = c.policy[k] || 0, revenue = k === 'tax' || k === 'tariff';
+    const now = c.policy[k] || 0, revenue = !!REVENUE_KEYS[k];
     if (revenue ? to[k] < now - 1e-9 : to[k] > now + 1e-9) delete to[k];
   }
 }
@@ -414,8 +416,9 @@ function aiBudgetDeal(game, c) {
 // it lapses, no betrayal. Kept, the sliders are bound like any other promise (laws.js); broken, a group
 // loses loyalty and its leader remembers (breakPromise), a party will not take our word again for five
 // years and, in a free state, the broken pledge costs legitimacy. Those betrayed lately take no promises.
-// The step a line is weighed by: one point of tax or tariff against a point of GDP of spending.
-function budgetLineStep(k) { return k === 'tax' || k === 'tariff' ? 0.01 : 1; }
+// The step a line is weighed by: one point of a tax rate or tariff (a tenth of progression) against
+// a point of GDP of spending, the scale partyBudgetView reads each line on.
+function budgetLineStep(k) { return k === 'taxProgression' ? 0.1 : RATE_KEYS[k] ? 0.01 : 1; }
 function budgetPromiseTerm(game, c, v, to) {
   let key = null, dir = 0;
   if (v.key) {

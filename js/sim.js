@@ -5,7 +5,10 @@
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ADMIN_COST = 3; // % of GDP spent on running the state regardless of policy
 const POLICY_LIMITS = {
-  tax: { min: 0.05, max: 0.7, step: 0.01, label: 'Tax rate', hint: 'Revenue. High taxes slow growth and anger business and workers.' },
+  tax: { min: 0.05, max: 0.7, step: 0.01, label: 'Income tax', hint: 'On wages and profits. Revenue; high taxes slow growth and anger business and workers.' },
+  taxProgression: { min: 0, max: 1, step: 0.05, label: 'Income tax progression', hint: 'Flat at 0%. Toward 100%, the poor pay up to half the rate and the rich up to 60% more.' },
+  landTax: { min: 0, max: 0.4, step: 0.01, label: 'Land and property tax', hint: 'On landowners\' income and every owner\'s rents. Falls on the landed; angers business.' },
+  excise: { min: 0, max: 0.3, step: 0.01, label: 'Excise on goods', hint: 'On what people buy. Easy to collect, hardest on the poor, who spend all they earn.' },
   military: { min: 0, max: 12, step: 0.1, label: 'Military', hint: 'Army size and military loyalty.' },
   welfare: { min: 0, max: 25, step: 0.1, label: 'Welfare and pensions', hint: 'Pensions first, then relief for the poor. Approval and worker loyalty.' },
   health: { min: 0, max: 10, step: 0.1, label: 'Healthcare', hint: 'Doctors and hospitals: fewer deaths and better living standards. Pays clerks as doctors and nurses.' },
@@ -16,6 +19,9 @@ const POLICY_LIMITS = {
   investment: { min: 0, max: 12, step: 0.1, label: 'State investment', hint: 'Funds state construction of new buildings (see Industry below).' },
   tariff: { min: 0, max: 0.5, step: 0.01, label: 'Tariffs', hint: 'Tax on imports: revenue and protection for local producers, but dearer goods and less trade.' },
 };
+// Lines set as a rate rather than a share of GDP, and the ones that raise revenue (4c, step 3: who pays the tax).
+const RATE_KEYS = { tax: 1, tariff: 1, landTax: 1, excise: 1, taxProgression: 1 };
+const REVENUE_KEYS = { tax: 1, tariff: 1, landTax: 1, excise: 1 };
 const SPEND_KEYS = ['military', 'welfare', 'health', 'education', 'police', 'infrastructure', 'publicWorks', 'investment'];
 
 // ------------------------------------------------------------------ helpers
@@ -277,7 +283,15 @@ function projectBudget(c) {
   // The tax base, tariffs and state profits are monthly rates (economy.js); the budget books this step's share.
   const taxBase = E ? E.taxBase : monthlyOf(c.gdp);
   const pl = (E && E.pl) || 1;
-  const taxes = perStep(pl * taxBase) * p.tax * (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
+  // Who pays the tax (4c, step 3): the income tax on wages and profits (by stratum, with its progression),
+  // the land and property tax, and the excise on what people buy (economy.js).
+  const incBase = E && E.taxByM && Math.abs((p.taxProgression || 0) - (E.taxProgUsed || 0)) > 1e-12
+    ? E.taxByM.lower * incomeTaxMult('lower', p.taxProgression) + E.taxByM.middle * incomeTaxMult('middle', p.taxProgression) + E.taxByM.upper * incomeTaxMult('upper', p.taxProgression) : taxBase;
+  const incomeTax = perStep(pl * incBase) * p.tax * (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
+  const taxEff = (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
+  const landTaxRev = E && E.landBase ? perStep(pl * E.landBase) * (p.landTax || 0) * taxEff : 0;
+  const exciseRev = E && E.exciseBase ? perStep(pl * E.exciseBase) * (p.excise || 0) * taxEff : 0;
+  const taxes = incomeTax + landTaxRev + exciseRev;
   const tariffs = E ? perStep(E.tariffRev) * pl : 0;
   const stateProfit = E ? perStep(E.stateProfit) * pl : 0;
   const revenue = taxes + tariffs + stateProfit;
@@ -292,7 +306,7 @@ function projectBudget(c) {
   const spend = perYear(gN * spendPct / 100) * payFrac + ui + subsidies;
   // Interest is paid to whoever holds the debt, at the yield lenders demand.
   const interest = c.treasury < 0 ? debtInterest(c) : 0;
-  return { revenue, taxes, tariffs, stateProfit, spend, ui, subsidies, interest, uiContrib, payFrac, net: revenue + uiContrib - spend - interest, spendPct };
+  return { revenue, taxes, incomeTax, landTaxRev, exciseRev, tariffs, stateProfit, spend, ui, subsidies, interest, uiContrib, payFrac, net: revenue + uiContrib - spend - interest, spendPct };
 }
 
 // The interest groups' loyalty targets (each group's loyalty drifts toward its target
@@ -313,8 +327,8 @@ function interestTargets(game, c, policy, fx) {
   const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
   const ft = {
     military: 32 + p.military * 4.5 * Math.max(0, 1 + (CF.officers || 0)) + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
-    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5 - (p.tax - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
-    business: 46 + g.econ * 12 - banCount * 2 - (p.tax - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
+    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5 - (taxFelt(p, 'lower') - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40,
+    business: 46 + g.econ * 12 - banCount * 2 - (taxFelt(p, 'upper') - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
     clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + (c.flags.clericalSchools ? 10 : 0),
     intelligentsia: 28 - (c.flags.clericalSchools ? 6 : 0) + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2,
   };
@@ -429,7 +443,7 @@ function tickCountry(game, c) {
   // --- Approval
   const apParts = [
     ['Baseline', 50], ['Economic growth', clamp(growthA * 2, -15, 10)], ['Welfare and healthcare spending', (p.welfare + (p.health || 0) - 8) * 0.6], ['Education spending', (p.education - 4) * 0.5],
-    ['Infrastructure spending', (p.infrastructure - 3) * 0.4], ['Taxes', -(p.tax - 0.25) * 60], ['Corruption', -c.corruption * 0.12], ['War exhaustion', -c.warExhaustion * 0.25],
+    ['Infrastructure spending', (p.infrastructure - 3) * 0.4], ['Taxes', -(taxFelt(p, 'middle') - 0.25) * 60], ['Corruption', -c.corruption * 0.12], ['War exhaustion', -c.warExhaustion * 0.25],
     ['Public opinion vs. the regime', -mismatch * 8], ['Leader\'s traits', T.approval || 0], ['Temporary effects', M.approval || 0], ['National debt', -Math.max(0, debtRatio - 0.6) * 15],
     ['Contentment of the people', E.contentment * 0.5], ['Unemployment', -E.unemployment * 50], ['Leader\'s charisma', (L.cha - 5) * 0.8], ['Cabinet', CF.approval], ['Laws', LF.approval], ['The press', pressApproval(c)], ['Mobilization', c.mobilized ? -3 : 0], ['Technology', techSum(c, 'approval')],
   ];
@@ -1314,6 +1328,23 @@ function fiscalStance(c, debt) {
   return 'steady';
 }
 
+// Who pays the tax (4c, step 3): an AI government leans its tax mix toward its politics, the left toward a
+// progressive income tax and a land tax, the right toward a flat income tax and an excise, where the landed
+// rule (agrarian estates) with little land tax. The income tax rate moves to keep the revenue where it was.
+function aiTaxMix(c) {
+  const p = c.policy, A = TAX_MIX.AI, u = clamp((econLean(c) + 1) / 2, 0, 1), m = typeof econModelOf === 'function' ? econModelOf(c).id : '';
+  const owners = m !== 'planned' && m !== 'cooperative';
+  const target = {
+    taxProgression: A.prog[0] + (A.prog[1] - A.prog[0]) * u,
+    landTax: owners ? (A.land[0] + (A.land[1] - A.land[0]) * u) * (m === 'agrarian' ? 0.3 : 1) : 0,
+    excise: A.excise[0] + (A.excise[1] - A.excise[0]) * u,
+  };
+  const B0 = projectBudget(c);
+  for (const k in target) p[k] = (p[k] || 0) + (target[k] - (p[k] || 0)) * A.RATE;
+  const B1 = projectBudget(c), perPoint = p.tax > 0 ? B1.incomeTax / p.tax : 0;
+  if (perPoint > 0) p.tax += (B0.taxes - B1.taxes) / perPoint;
+}
+
 function aiPolicy(game, c) {
   aiMoney(game, c);
   // A banking crisis: bail out, nationalize or let the banks fail, by the government's politics (dilemmas.js).
@@ -1350,6 +1381,7 @@ function aiPolicy(game, c) {
   const idleNow = Math.max(0, ((c.econ && c.econ.unemployment) || 0) - U_USUAL);
   if (stance === 'stimulus') toward('publicWorks', clamp(idleNow * PUBLIC_WORKS.AI_SCALE * (1 - econLean(c) * 0.6), 0, PUBLIC_WORKS.AI_MAX), 0.25);
   else toward('publicWorks', 0, stance === 'austerity' ? 0.4 : 0.15);
+  aiTaxMix(c);
   // Arms races: threatened nations arm up.
   const threat = threatLevel(game, c);
   // A revanchist government rearms; a world war turns the factories to arms.
@@ -1379,7 +1411,7 @@ function aiHoldPromises(game, c, over) {
   const g = GOVS[c.gov], crisis = c.debt && c.debt.crisis > 0;
   for (const pr of c.promises || []) {
     if (pr.kind !== 'policy' || !promiseBrokenBy(pr, c.policy)) continue;
-    const costly = SPEND_KEYS.includes(pr.key) || (pr.key === 'tax' && pr.dir < 0);
+    const costly = SPEND_KEYS.includes(pr.key) || (REVENUE_KEYS[pr.key] && pr.dir < 0);
     if (costly && (crisis || (over > 0 && !g.base[pr.f]))) continue; // let it break
     c.policy[pr.key] = pr.to;
   }
@@ -1420,7 +1452,7 @@ function aiHeedBackers(game, c, before) {
   };
   let held = 0;
   for (const k of keys) {
-    if (k === 'tax' && p.tax > before.tax) continue; // a tax rise closes the budget: it goes through
+    if ((k === 'tax' || k === 'landTax' || k === 'excise') && p[k] > before[k]) continue; // a tax rise closes the budget: it goes through
     // More police comes only when the streets are already restless (aiPolicy): order first, it goes through.
     if (k === 'police' && p.police > before.police) continue;
     const half = (p[k] + before[k]) / 2;

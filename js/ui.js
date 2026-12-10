@@ -179,7 +179,11 @@ function tipHtml(key) {
       if (!B) return title('Treasury', fmtMoney(c.treasury));
       const money = (l, v) => { const cls = v > 0 ? 'good' : v < 0 ? 'bad' : 'muted'; return `<div class="tt-row"><span>${esc(l)}</span><span class="${cls}">${v >= 0 ? '+' : '−'}${fmtMoney(Math.abs(v)).replace('−', '')}</span></div>`; };
       let h = title('Treasury', fmtMoney(c.treasury)) + '<div class="small muted">Per month</div>';
-      h += money(`Taxes (${pct(c.policy.tax)})`, B.taxes);
+      if (B.incomeTax != null && (B.landTaxRev || B.exciseRev)) {
+        h += money(`Income tax (${pct(c.policy.tax)}${c.policy.taxProgression ? `, ${pct(c.policy.taxProgression)} progressive` : ''})`, B.incomeTax);
+        if (B.landTaxRev) h += money(`Land and property tax (${pct(c.policy.landTax)})`, B.landTaxRev);
+        if (B.exciseRev) h += money(`Excise on goods (${pct(c.policy.excise)})`, B.exciseRev);
+      } else h += money(`Taxes (${pct(c.policy.tax)})`, B.taxes);
       if (Math.abs(B.tariffs) > 1e-4) h += money('Tariffs', B.tariffs);
       if (Math.abs(B.stateProfit) > 1e-4) h += money('State enterprises', B.stateProfit);
       const gN = c.gdpNom || c.gdp;

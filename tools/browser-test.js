@@ -145,7 +145,7 @@ const { chromium } = require('playwright');
     c.policy.tax = tax0; c.policyChoice = null; c.budgetDraft = null; UI.renderTab();
     return { text: (text.match(/What actually happened[^]*?doing/) || [''])[0] };
   });
-  if (since.err || !/What actually happened/.test(since.text) || !/tax rate/.test(since.text)) errors.push('A month after the tax slider moved, the Policy card did not say what actually happened: ' + (since.err || since.text.slice(0, 200)));
+  if (since.err || !/What actually happened/.test(since.text) || !/income tax/.test(since.text)) errors.push('A month after the tax slider moved, the Policy card did not say what actually happened: ' + (since.err || since.text.slice(0, 200)));
   // The Legislature page: the chamber named for the regime, who decides, and every bill before the house.
   const leg = await page.evaluate(() => {
     UI.tab = 'legislature'; UI.renderTab();
