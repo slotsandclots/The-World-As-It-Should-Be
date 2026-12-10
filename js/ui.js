@@ -1123,6 +1123,8 @@ const UI = {
       }
       // The politics screen (ui-govscreen.js): open it, switch its tab, weigh a law.
       case 'govscreen': this.openGovScreen(); return;
+      case 'econscreen': this.openEconScreen(); return;
+      case 'estab': this.es = Object.assign(this.es || {}, { tab: ds.k }); Workspace.renderWindows(); return;
       case 'gstab': this.gs = Object.assign(this.gs || {}, { tab: ds.k }); Workspace.renderWindows(); return;
       case 'gspick': { const gs = this.gs || (this.gs = { tab: 'laws' }); gs.tab = 'laws'; gs.pick = ds.cat ? { cat: ds.cat, opt: ds.opt } : null; Workspace.renderWindows(); return; }
       case 'propose': { const r = proposeLaw(g, this.player(), ds.cat, ds.opt); this.track('law:' + ds.cat, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); if (r.ok) this.lawPick = null; App.afterAction(); return; }
