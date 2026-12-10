@@ -10,13 +10,12 @@ const Perf = {
 
   init() {
     let want = false;
-    try { want = /[?&]perf\b/.test(location.search) || localStorage.getItem('twaisb_perf') === '1'; } catch (e) { /* private window */ }
+    try { want = /[?&]perf\b/.test(location.search); } catch (e) { /* no location */ }
     if (want) this.toggle(true);
   },
 
   toggle(on) {
     this.on = on == null ? !this.on : !!on;
-    try { localStorage.setItem('twaisb_perf', this.on ? '1' : '0'); } catch (e) { /* private window */ }
     if (!this.on) { if (this.el) this.el.remove(); this.el = null; return; }
     this.wrap();
     if (!this.el) {
