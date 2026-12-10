@@ -460,7 +460,8 @@ const UI = {
     const wrap = $('#map-wrap'), inner = $('#map-inner');
     this.labels = new LabelLayer($('#labels'), wrap, App.renderer);
     App.renderer.onRender = () => this.drawLabels();
-    const apply = () => { inner.style.transform = `translate(${this.view.x}px, ${this.view.y}px) scale(${this.view.z})`; this.drawLabels(); };
+    App.renderer.attachDetail($('#map-detail'), wrap);
+    const apply = () => { inner.style.transform = `translate(${this.view.x}px, ${this.view.y}px) scale(${this.view.z})`; App.renderer.viewChanged(this.view); this.drawLabels(); };
     this.applyView = apply;
     const zoomAt = (px, py, factor) => {
       const z = clamp(this.view.z * factor, 1, 10);
