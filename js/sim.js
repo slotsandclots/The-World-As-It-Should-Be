@@ -1131,7 +1131,9 @@ function tickReparations(game) {
     else if (typeof adjustTreasury === 'function') { adjustTreasury(game, A, -due); adjustTreasury(game, B, due); }
     else { A.treasury -= due; B.treasury += due; }
     // Reparations are paid abroad, in foreign currency the loser has to earn (payments.js).
-    if (A.econ && B.econ && A.econ.reserves != null && B.econ.reserves != null) { A.econ.reserves -= due / (A.econ.pl || 1); B.econ.reserves += due / (A.econ.pl || 1); }
+    // They are the state's obligation: paid from its own foreign currency and what its treasury can buy at home
+    // (payments.js); what it cannot find in foreign currency, the victor does not get. The victor's state receives it.
+    if (A.econ && B.econ && A.econ.reserves != null && B.econ.reserves != null) { const fx = statePaysFx(A, due / (A.econ.pl || 1)); B.econ.stateFx = (B.econ.stateFx || 0) + fx; }
     r.months = countdown(r.months);
     return true;
   });
@@ -2260,7 +2262,7 @@ function serializeGame(game) {
     lastEvents: game.lastEvents, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
-    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
+    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [],
   }, saveReplacer);
 }
 
@@ -2345,7 +2347,7 @@ function deserializeGame(str) {
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
-    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
+    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [],
   };
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;

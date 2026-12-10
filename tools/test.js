@@ -455,8 +455,10 @@ test('wars are fought on the map: occupation, fronts, peace, mobilization', () =
     declareWar(g, 0, t); const w = g.wars[g.wars.length - 1];
     c.pc = 100; const mob = setMobilized(g, c, true).ok; setPosture(g, w.id, 'offensive');
     const ownBefore = g.world.provinces.filter(p => p.owner === t).length;
+    // Provinces passing to the attacker (a civil war or a secession in the defender can split it on its own).
+    const tProvs = new Set(g.world.provinces.filter(p => p.owner === t).map(p => p.id));
     let occSeen = 0, transferredDuring = false;
-    for (let i = 0; i < 60 && g.wars.includes(w); i++) { tick(g); g.pending.length = 0; occSeen = Math.max(occSeen, g.world.provinces.filter(p => p.occ != null).length); if (g.wars.includes(w) && g.world.provinces.filter(p => p.owner === t).length < ownBefore && !g.log.some(n => /capitulates/.test(n.text))) transferredDuring = true; }
+    for (let i = 0; i < 60 && g.wars.includes(w); i++) { tick(g); g.pending.length = 0; occSeen = Math.max(occSeen, g.world.provinces.filter(p => p.occ != null).length); if (g.wars.includes(w) && g.world.provinces.some(p => tProvs.has(p.id) && p.owner === 0) && !g.log.some(n => /capitulates/.test(n.text))) transferredDuring = true; }
     const save = serializeGame(g), h = deserializeGame(save);
     const sameOcc = g.world.provinces.every((p, i) => (p.occ == null) === (h.world.provinces[i].occ == null));
     const armyUp = c.mobilized ? armyTarget(c) > 0 : true;
@@ -1476,24 +1478,56 @@ test('wars draw nations in and become world wars that end at a peace conference'
   assert(r.saved && r.gone, 'world wars survive a save');
 });
 
-test('closed loop, phase 2: state bonds sold abroad are paid for in reserves', () => {
+test('closed loop, phase 2: state bonds sold abroad are paid for in foreign currency, through the state\'s own account', () => {
   const r = run(`(() => {
     const g = createGame('bondfx', { size: 'small', countries: 10 }); setPlayer(g, 0);
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
     const c = g.countries[1], l = g.countries[2]; ensureDebt(c);
     const alive = g.countries.filter(o => o.alive);
-    const net = () => alive.reduce((s, o) => s + o.econ.reserves, 0);
-    const n0 = net(), c0 = c.econ.reserves, l0 = l.econ.reserves;
+    const net = () => alive.reduce((s, o) => s + nationFx(o), 0);
+    // (What the lender lends beyond its nation's reserves is new money of its own: counted as such, not drift.)
+    const n0 = net(), w0 = g.worldMoneyAdded || 0, c0 = c.econ.stateFx || 0, l0 = l.econ.reserves, p0 = c.econ.reserves;
     borrowFrom(g, c, 'foreign', 2, l.id);
-    const lent = c.econ.reserves > c0 && l.econ.reserves < l0;
-    const c1 = c.econ.reserves, l1 = l.econ.reserves;
+    // The lender's foreign currency goes into the state's own account, not the importers' pool.
+    const lent = c.econ.stateFx > c0 && l.econ.reserves <= l0 && c.econ.reserves === p0;
+    const s1 = c.econ.stateFx, l1 = l.econ.reserves, p1 = c.econ.reserves;
     payInterest(g, c, debtTotal(c.debt) * 0.01);
-    const paid = c.econ.reserves < c1 && l.econ.reserves > l1;
-    return { lent, paid, drift: Math.abs(net() - n0) };
+    // Coupons come out of the state's own account while it has enough.
+    const paid = c.econ.stateFx < s1 && l.econ.reserves > l1 && c.econ.reserves === p1;
+    const drift = Math.abs(net() - n0 - ((g.worldMoneyAdded || 0) - w0));
+    // With its account empty, the treasury buys foreign currency at home, as far as the nation has it ...
+    c.econ.stateFx = 0; c.econ.reserves = 0.001; const a0 = c.debt.fxArrears || 0;
+    payInterest(g, c, debtTotal(c.debt) * 0.05);
+    const bought = c.econ.reserves === 0;
+    // ... what it cannot find, holders who still trust it lend it (added to what it owes them) ...
+    const rolled = (c.debt.fxRolled || 0) > 0 && (c.debt.fxArrears || 0) === a0;
+    // ... and once trust is gone it is the state's own arrears; the private side pays nothing for it.
+    c.econ.stateFx = 0; c.econ.reserves = 0; c.debt.trust = 0.2;
+    payInterest(g, c, debtTotal(c.debt) * 0.05);
+    const arrears = (c.debt.fxArrears || 0) > a0;
+    return { lent, paid, bought, rolled, arrears, drift };
   })()`);
-  assert(r.lent, 'a foreign bond purchase should move reserves from the lender to the borrower');
-  assert(r.paid, 'coupons to foreign holders should be paid out of reserves');
-  assert(r.drift < 1e-9, `bond flows should move reserves, not create them (${r.drift})`);
+  assert(r.lent, 'a foreign bond purchase should move foreign currency from the lender to the state\'s own account');
+  assert(r.paid, 'coupons to foreign holders should be paid out of the state\'s own foreign currency');
+  assert(r.bought, 'a state short of foreign currency should buy what the nation has');
+  assert(r.rolled, 'holders who still trust the state should lend it the coupon it cannot find foreign currency for');
+  assert(r.arrears, 'once trust is gone, what the state cannot pay abroad should be its own arrears');
+  assert(r.drift < 1e-9, `bond flows should move foreign currency, not create it (${r.drift})`);
+});
+
+test('private debts abroad are the borrowers\' own: the treasury does not pay them where owners borrowed', () => {
+  const r = run(`(() => {
+    const g = createGame('privfx', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive && c.econ);
+    const A = alive.find(c => ownersAllowed(c)), L = alive.find(c => c !== A);
+    A.extDebt = { [L.id]: A.gdp * 0.2 }; A.econ.reserves = A.gdp * 0.1; A.econ.investPool = 0; A.econ.statePool = 0; A.econ.treasuryAbroad = 0;
+    const r0 = A.econ.reserves;
+    tickPayments(g);
+    return { charged: A.econ.treasuryAbroad || 0, unpaid: A.econ.interestUnpaid || 0, kept: A.econ.reserves >= r0 - 1e-9 };
+  })()`);
+  assert(r.charged === 0, `the treasury should not pay private borrowers' interest abroad (${r.charged})`);
+  assert(r.unpaid > 0, 'borrowers with no money at home should leave their interest unpaid');
 });
 
 test('closed loop, phase 2: imports are paid for, capital is lent abroad, the broke cut imports', () => {
@@ -1501,10 +1535,11 @@ test('closed loop, phase 2: imports are paid for, capital is lent abroad, the br
     const g = createGame('pay', { size: 'small', countries: 10 }); setPlayer(g, 0);
     for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
     const alive = g.countries.filter(c => c.alive);
-    const net = () => alive.reduce((s, c) => s + c.econ.reserves, 0);
+    const net = () => alive.reduce((s, c) => s + nationFx(c), 0);
     const gross = alive.reduce((s, c) => s + Math.abs(c.econ.tradeBalance), 0);
-    // Reserves only move between nations: world trade balances, loans and interest are someone's payment.
-    const r0 = net(); tickPayments(g); const drift = Math.abs(net() - r0 - alive.reduce((s, c) => s + c.econ.tradeBalance, 0));
+    // Reserves only move between nations (besides the new world money that keeps pace with world output): world
+    // trade balances, loans and interest are someone's payment.
+    const r0 = net(), m0 = g.worldMoneyAdded || 0; tickPayments(g); const drift = Math.abs(net() - r0 - alive.reduce((s, c) => s + c.econ.tradeBalance, 0) - ((g.worldMoneyAdded || 0) - m0));
     const tradeNet = Math.abs(alive.reduce((s, c) => s + c.econ.tradeBalance, 0));
     const debts = alive.reduce((s, c) => s + extDebtOf(c), 0), assets = alive.reduce((s, c) => s + extAssetsOf(g, c), 0);
     // A nation with no reserves and no credit has to cut its imports.
@@ -1568,8 +1603,9 @@ test('closed loop, phase 2, layer 2: a gold parity holds, is attacked when reser
     c.econ.res0 = c.econ.reserves + c.gdp * 0.01; c.econ.reserves = c.econ.res0 - c.gdp * 0.01;
     tickCurrency(g, c, 0, 1);
     const goldOut = c.econ.goldFlow < 0;
-    // Reserves gone: speculators attack, capital flees to a haven, and nothing is created or lost.
-    c.econ.reserves = -c.gdp * 0.12; c.econ.investPool = Math.max(c.econ.investPool, 1e9);
+    // Reserves nearly gone and most imports unpaid for: speculators attack, capital flees to a haven with what
+    // foreign currency is left, and nothing is created or lost.
+    c.econ.reserves = c.gdp * 0.005; c.econ.importSqueeze = 0.7; c.econ.sqAvg = 0.7; c.econ.investPool = Math.max(c.econ.investPool, 1e9);
     const before = alive.reduce((s, o) => s + o.econ.reserves, 0), poolBefore = alive.reduce((s, o) => s + o.econ.investPool, 0);
     c.econ.res0 = c.econ.reserves;
     tickCurrency(g, c, -0.12, 1);
@@ -1658,9 +1694,9 @@ test('closed loop, phase 2, layer 3: banks lend abroad at market rates, and a de
     // A nation with reserves to spare and healthy banks; two short of reserves, one far riskier than the other.
     L.econ.reserves = L.gdp * 0.5; L.econ.bankCrisis = 0; L.econ.bankCap = L.econ.credit * CREDIT.CAP_TARGET;
     B.econ.reserves = -B.gdp * 0.01; C.econ.reserves = -C.gdp * 0.01; C.extDebt = { [alive[3].id]: C.gdp * 0.5 };
-    const net0 = alive.reduce((s, o) => s + o.econ.reserves, 0) + alive.reduce((s, o) => s + o.econ.tradeBalance, 0);
+    const net0 = alive.reduce((s, o) => s + nationFx(o), 0) + alive.reduce((s, o) => s + o.econ.tradeBalance, 0);
     tickPayments(g);
-    const drift = Math.abs(alive.reduce((s, o) => s + o.econ.reserves, 0) - net0);
+    const drift = Math.abs(alive.reduce((s, o) => s + nationFx(o), 0) - net0);
     const lent = L.econ.bankAbroad > 0, owed = (B.extDebt || {})[L.id] > 0;
     // The riskier borrower pays more and borrows less, relative to what it needs.
     const rB = extRate(B, g), rC = extRate(C, g);
@@ -1682,6 +1718,55 @@ test('closed loop, phase 2, layer 3: banks lend abroad at market rates, and a de
   assert(r.repaid, 'repayments should go back to the lending banks');
   assert(r.balanced, "every foreign debt is still someone's asset");
   assert(r.sane.length === 0, r.sane.join('; '));
+});
+
+test('no import without payment: a nation buys abroad only what its reserves and exports cover, and never runs up arrears', () => {
+  const r = run(`(() => {
+    const g = createGame('paycap', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive);
+    const A = alive[1], L = alive[2];
+    for (const o of alive) { o.econ.capitalOffer = 0; o.extDebt = null; o.econ.bankCrisis = 1; o.extDefaulted = null; o.econ.attack = null; o.econ.fxCrisis = 0; if (o.debt) o.debt.crisis = 0; }
+    // A nation with no reserves that wants far more abroad than it earns.
+    A.econ.reserves = 0; A.extDebt = { [L.id]: A.gdp * 0.1 }; A.econ.tradeBalance = 0; A.econ.importWant = A.gdp * 0.5;
+    tickPayments(g);
+    const E = A.econ, sq = E.importSqueeze;
+    const cap = { sq, short: E.fxShort, want: E.importWant, pos: reservePosition(A), res: E.reserves };
+    // Over ten years no nation runs up arrears: what cannot be paid for is not bought. (Reserves can dip below zero
+    // only by the state's own payments abroad, its bonds and reparations, which are the state's to answer for.)
+    let worst = 0, squeezed = 0, months = 0;
+    for (let m = 0; m < 120; m++) {
+      tick(g); g.pending.length = 0;
+      for (const c of g.countries) if (c.alive) {
+        worst = Math.min(worst, c.econ.reserves / Math.max(0.01, c.gdp));
+        if (c.econ.importSqueeze > 0) squeezed++;
+        months++;
+      }
+    }
+    return { cap, worst, squeezed, months, sane: __sane(g) };
+  })()`);
+  const c = r.cap;
+  assert(c.sq > 0.5 && c.sq <= 1, `a nation without foreign currency should buy only what it can pay for (${c.sq})`);
+  assert(Math.abs(c.short - c.want * c.sq) < 1e-9 * Math.max(1, c.want), 'the imports it cannot pay for should be counted');
+  assert(c.pos < c.res, 'the unpaid demand should weigh on its currency like a shortage of reserves');
+  assert(r.worst > -0.06, `no nation should run up arrears (worst reserves ${(r.worst * 100).toFixed(1)}% of output; they used to reach 30-90%)`);
+  assert(r.sane.length === 0, r.sane.join(', '));
+});
+
+test('the world\'s foreign currency grows with the world economy, shared by the size of each', () => {
+  const r = run(`(() => {
+    const g = createGame('worldfx', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    const ratio = () => { const a = g.countries.filter(c => c.alive && c.econ); return a.reduce((s, c) => s + nationFx(c), 0) / a.reduce((s, c) => s + c.gdp, 0); };
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const r0 = g.fxRatio0;
+    let gdp0 = g.countries.reduce((s, c) => s + (c.alive ? c.gdp : 0), 0);
+    for (let i = 0; i < 180; i++) { tick(g); g.pending.length = 0; }
+    const gdp1 = g.countries.reduce((s, c) => s + (c.alive ? c.gdp : 0), 0);
+    return { r0, r1: ratio(), grew: gdp1 / gdp0, added: g.worldMoneyAdded || 0 };
+  })()`);
+  assert(r.r0 > 0, 'the starting ratio of foreign currency to output should be recorded');
+  assert(r.added > 0 || r.grew <= 1, 'a growing world should have new foreign currency');
+  assert(r.r1 > r.r0 * 0.75, `the world's foreign currency should keep pace with output (ratio ${r.r0.toFixed(4)} → ${r.r1.toFixed(4)})`);
 });
 
 test('time constants: on the monthly step every helper is exact; on a weekly step a year adds up the same', () => {
