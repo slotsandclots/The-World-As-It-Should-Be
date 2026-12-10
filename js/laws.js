@@ -100,7 +100,7 @@ const LAW_CATS = {
     name: 'Immigration', opts: {
       open: { name: 'Open borders', desc: 'Anyone may come to work. Labor grows; newcomers bring their culture.', fx: { business: 5, workers: -3, intelligentsia: 2 }, pos: [0.4, -0.6] },
       limited: { name: 'Limited immigration', desc: 'Some newcomers are let in.', fx: {}, pos: [0, 0] },
-      closed: { name: 'Closed borders', desc: 'No one gets in.', fx: { workers: 2, business: -3 }, pos: [-0.1, 0.6] },
+      closed: { name: 'Closed borders', desc: 'No one is let in. The desperate from poorer neighbours try the border anyway: some get through, some die there, and their country turns against us.', fx: { workers: 2, business: -3 }, pos: [-0.1, 0.6] },
     },
   },
   conscription: {
@@ -651,14 +651,32 @@ function makePromise(game, c, f, P) {
 
 // Is a policy promise broken by a policy (the sliders as they stand, or a policy being considered)?
 function promiseBrokenBy(pr, policy) {
-  return pr.kind === 'policy' && pr.dir * ((policy[pr.key] || 0) - pr.to) < -PROMISE.TOL - (pr.key === 'tax' || pr.key === 'tariff' ? 0.0049 : 0.049);
+  return pr.kind === 'policy' && !pr.pending && pr.dir * ((policy[pr.key] || 0) - pr.to) < -PROMISE.TOL - (RATE_KEYS[pr.key] ? 0.0049 : 0.049);
 }
 
 // The promises a policy would break (for the sliders' card and the AI).
 function promisesBrokenBy(c, policy) { return (c.promises || []).filter(pr => promiseBrokenBy(pr, policy)); }
 
+// Who a promise was made to, for the interface: an interest group, or a party (a budget's promise, budgetbill.js).
+function promiseHolder(c, pr) {
+  if (pr.f && FACTIONS[pr.f]) return { name: FACTIONS[pr.f].name, icon: FACTIONS[pr.f].icon };
+  const party = pr.party != null && (c.parties || []).find(p => p.id === pr.party);
+  return { name: party ? party.name : pr.who || 'a party', icon: '🏛', party: true };
+}
+
 function breakPromise(game, c, pr) {
   c.promises = (c.promises || []).filter(x => x !== pr);
+  if (pr.party != null && !pr.f) {
+    // A promise to a party: they will not take our word for five years, and a free state's public
+    // sees a pledge broken (budgetbill.js, promises for a budget).
+    const H = promiseHolder(c, pr), free = GOVS[c.gov].elections === 'free';
+    c.partyDistrust = c.partyDistrust || {};
+    c.partyDistrust[pr.party] = game.month;
+    if (free) adjust(c, { legitimacy: -BUDGET_BILL.PARTY_BROKEN });
+    logNews(game, `${c.name} breaks its promise to the ${H.name} on ${POLICY_LIMITS[pr.key].label.toLowerCase()}.`, 'gov', [c.id]);
+    if (isPlayer(game, c)) notify(game, 'A Broken Promise', `We have broken our promise to the ${H.name} on ${POLICY_LIMITS[pr.key].label.toLowerCase()}. They will not take our word again for five years${free ? `, and legitimacy falls by ${BUDGET_BILL.PARTY_BROKEN}` : ''}.`);
+    return;
+  }
   const F = FACTIONS[pr.f], ld = c.igLeaders && c.igLeaders[pr.f];
   const cost = brokenPromiseCost(game, c);
   c.factions[pr.f] = clamp((c.factions[pr.f] == null ? 50 : c.factions[pr.f]) - cost, 0, 100);
@@ -697,13 +715,16 @@ function tickPromises(game, c) {
       else if (debated) delete pr.until; // the pledged bill is before parliament: from now on a failed vote is no betrayal
       else if (pr.until != null) { if (game.month >= pr.until) breakPromise(game, c, pr); } // pledged, not yet brought forward
       else c.promises = c.promises.filter(x => x !== pr); // tried and failed: no betrayal
+    } else if (pr.pending) {
+      // A budget's promise waits for its bill; one whose bill is gone lapses (settleBudgetPromises, budgetbill.js).
+      if (!c.budgetBill || c.budgetBill.month !== pr.budget) c.promises = c.promises.filter(x => x !== pr);
     } else if (promiseBrokenBy(pr, c.policy)) breakPromise(game, c, pr);
     else if (game.month >= pr.until) keepPromise(game, c, pr);
   }
 }
 
 // A policy value as the sliders show it.
-function policyLabel(k, v) { return k === 'tax' || k === 'tariff' ? Math.round(v * 100) + '%' : v.toFixed(1) + '% of GDP'; }
+function policyLabel(k, v) { return RATE_KEYS[k] ? Math.round(v * 100) + '%' : v.toFixed(1) + '% of GDP'; }
 
 // Interest-group loyalty weighted by each group's clout.
 function cloutLoyalty(c) {

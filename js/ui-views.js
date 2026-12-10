@@ -9,7 +9,7 @@ Object.assign(UI, {
     const cu = nationComposition(g, c, 'cult'), fa = nationComposition(g, c, 'rel');
     const row = (name, v, mine) => `<div class="kv"><span>${esc(name)}${mine ? ' <span class="ftag">majority</span>' : ''}</span><span>${pct(v, v < 0.1 ? 1 : 0)}</span></div>`;
     const L = c.laws;
-    let h = `<div class="card"><h3>${icon('pops', 16)} Peoples and faiths</h3>
+    let h = `<div class="card" data-map-mode="culture"><h3>${icon('pops', 16)} Peoples and faiths</h3>
       <p class="small muted" style="margin-top:0">${esc(LAW_CATS.citizenship.opts[L.citizenship].name)} · ${esc(LAW_CATS.church.opts[L.church].name)} · ${esc(LAW_CATS.migration.opts[L.migration].name)}. Minorities assimilate slowly; exclusion keeps them out of state jobs and the vote, and breeds grievance that feeds unrest and separatism.</p>
       <div class="grid2"><div><h4 style="margin-top:0">Cultures</h4>${cu.slice(0, 5).map(([k, v]) => row(cultureName(g, k), v, k === c.culture)).join('')}</div>
       <div><h4 style="margin-top:0">Faiths</h4>${fa.slice(0, 5).map(([k, v]) => row(faithName(g, k).replace(/^the /, 'The '), v, k === c.faith)).join('')}</div></div>
@@ -19,6 +19,7 @@ Object.assign(UI, {
         <div class="kv"><span>Immigrants last year</span><span>${fmtPop((c.migYear && c.migYear.in) || 0)}</span></div>
         <div class="kv"><span>Emigrants last year</span><span>${fmtPop((c.migYear && c.migYear.out) || 0)}</span></div>
         <div class="kv" title="Our people who set out last year, at home or abroad, and did not arrive: more over long roads, borders and seas, in winter, among the poorest, and many more when fleeing occupation.${(c.migYear && c.migYear.fled) ? ' Of them, ' + fmtPop(c.migYear.fled) + ' were fleeing occupied land.' : ''}"><span>Died on the move last year</span><span class="${(c.migYear && c.migYear.dead) > 0.0005 * (c.pop || 1) ? 'bad' : ''}">${fmtPop((c.migYear && c.migYear.dead) || 0)}${(c.migYear && c.migYear.moved) ? ` <span class="muted small">(${pct(c.migYear.dead / c.migYear.moved, 1)} of ${fmtPop(c.migYear.moved)} who moved)</span>` : ''}</span></div>
+        ${(c.migYear && (c.migYear.wall > 0 || c.migYear.wallAt > 0)) ? `<div class="kv" title="A neighbour whose migration law is closed does not simply refuse: where there is no open way out, the desperate try its border anyway. About 4 in 100 who try die there, 3 in 10 get through and the rest are driven back. Our people dying at a foreign wall turn us against the country that built it.${c.laws && c.laws.migration === 'closed' ? ' Our own border is closed: people from poorer neighbours die trying to cross it.' : ''}"><span>Died at closed borders last year</span><span class="${c.migYear.wall > 0.0002 * (c.pop || 1) ? 'bad' : ''}">${fmtPop(c.migYear.wall || 0)} of ours${c.migYear.wallAt > 0 ? ` · ${fmtPop(c.migYear.wallAt)} at our border` : ''}</span></div>` : ''}
       </div>`;
     h += this.refugeesHtml(c, g) + this.famineHtml(c, g) + this.removalHtml(c, g);
     const claims = (c.claims || []).map(pid => g.world.provinces[pid]).filter(p => p.owner !== c.id);
@@ -191,12 +192,18 @@ Object.assign(UI, {
     let nb = 0, sq = 0;
     for (const p of c._provs || []) for (const b of p.buildings) { nb++; if ((b.sq || 0) > 0.9) sq++; }
     const rr = E.uiRate || 0, uiS = E.uiShare || 0, uiA = E.uiAvg || 0;
+    // 4c, step 1: the jobless stay in their trade and town (economy.js, joblessSummary).
+    const JS = typeof joblessSummary === 'function' ? joblessSummary(g, c) : null;
+    const jobRows = JS ? ['laborers', 'workers', 'clerks'].map(t => `${POP_TYPES[t].name}: ${fmtPopPlain(JS.by[t])} out of work (${pct(JS.N[t] > 0 ? JS.by[t] / JS.N[t] : 0, 1)})`).join('\n') : '';
+    const jobTip = JS ? `${jobRows}\n\nThe jobless stay in their trade and their province, living on unemployment insurance, relief and their savings, and their class's living standard falls with them. Some move to provinces with openings in their trade each season; workers and clerks out of work for years lose their trade and look for laborers' work (about ${fmtPopPlain(JS.slideYear)} a year at today's numbers); and they go back to farming only where peasants have room on the land, over years (about ${fmtPopPlain(JS.backYear)} a year).` : '';
     h += `<h4 style="margin:10px 0 4px">Wages and the jobless</h4>
-      <p class="small muted" style="margin-top:0">The labor law sets how hard workers can bargain for their share: free unions win more when workers are scarce, and without protections employers cut pay when they are plentiful. Wages are slow to fall, and slowest where unions bargain. When demand drops, pay eats the margin and owners lay workers off instead${c.laws.economy === 'planned' || !ownersAllowed(c) ? ' (a planned economy keeps its plants running instead)' : ''}. Unemployment insurance pays the jobless a share of their class's income. It is funded by contributions set at its long-run cost, so it runs a deficit in slumps and a surplus in booms.</p>
+      <p class="small muted" style="margin-top:0">The labor law sets how hard workers can bargain for their share: free unions win more when workers are scarce, and without protections employers cut pay when they are plentiful. Wages are slow to fall, and slowest where unions bargain. When demand drops, pay eats the margin and owners lay workers off instead${c.laws.economy === 'planned' || !ownersAllowed(c) ? ' (a planned economy keeps its plants running instead)' : ''}. The laid-off stay in their trade and town: they go back to farming only slowly and where there is land, so a slump leaves lasting unemployment. Unemployment insurance pays the jobless a share of their class's income. It is funded by contributions set at its long-run cost, so it runs a deficit in slumps and a surplus in booms.</p>
       <div class="grid2">
         <div class="kv" title="Businesses where wages take over 90% of value added. Above 100%, owners lay workers off."><span>Businesses with squeezed margins</span><span class="${nb && sq / nb > 0.1 ? 'bad' : ''}">${nb ? pct(sq / nb) : '—'}</span></div>
         <div class="kv" title="${esc(bargainTip(c))}"><span>Wages' share of value added</span><span class="${(E.bargain || 1) < 0.97 ? 'warn' : ''}">${pct(ECON.LABOR_SHARE * (E.bargain || 1))} (${fmtSigned(((E.bargain || 1) - 1) * 100)}% bargained)</span></div>
         <div class="kv" title="Built up over years where unions are free and the labor movement is large; compulsory under state unions (which do not bargain); driven underground where unions are not protected. Members beyond a core give free unions their bargaining strength. Now heading for ${pct(unionMembersTarget(c))}."><span>Union members</span><span>${pct(unionMembers(c))} of wage earners</span></div>
+        ${JS ? `<div class="kv" title="${esc(jobTip)}"><span>Out of work</span><span class="${E.unemployment > 0.08 ? 'bad' : E.unemployment > 0.05 ? 'warn' : ''}">${fmtPopPlain(JS.total)} (${pct(E.unemployment || 0, 1)})${JS.worst && JS.total > 0 ? ` · most in ${esc(JS.worst.name)}` : ''}</span></div>` : ''}
+        ${JS && (c.policy.publicWorks || 0) > 0 ? `<div class="kv" title="Public works hire the jobless where they are, each province in proportion to its own jobless, at ${pct(PUBLIC_WORKS.PAY)} of a laborer's pay; those only between jobs (${pct(PUBLIC_WORKS.FRICTION)} of a trade) are left to find work. Money the works cannot spend on hands still goes to laborers' pay, bidding wages up, and builds nothing."><span>On public works</span><span>${fmtPopPlain(JS.works)}${JS.worksHands > JS.works * 1.05 ? ` <span class="warn">· money for ${fmtPopPlain(JS.worksHands)}</span>` : ''}</span></div>` : ''}
         <div class="kv" title="Set by the labor law and the welfare budget."><span>Benefit, share of lost income</span><span>${pct(rr)}</span></div>
         <div class="kv"><span>Benefits paid</span><span>${pct(uiS, 2)} of output</span></div>
         <div class="kv"><span>Fund balance</span><span class="${uiA - uiS < -0.002 ? 'warn' : 'good'}">${fmtSigned((uiA - uiS) * 100)}% of output</span></div>
@@ -214,13 +221,14 @@ Object.assign(UI, {
     const months = Math.max(0, E.reserves) / Math.max(1e-6, E.avgBill || 0);
     const P = foreignPositions(g, c);
     const list = arr => arr.slice(0, 3).map(([n, v]) => `${esc(n)} ${fmtMoney(v)}`).join(', ');
-    return `<div class="card"><h3>Balance of payments</h3>
+    return `<div class="card" data-map-mode="capital"><h3>Balance of payments</h3>
       <p class="small muted">Every import is paid for in foreign currency, earned by exports or borrowed from abroad. Owners' capital that finds no use at home is lent to nations short of reserves, and earns interest. A nation that can neither pay nor borrow must cut its imports. ${onGold(c) ? 'On the gold standard the currency is held at its parity: deficits are paid in gold, so money shrinks and prices fall, and if the reserves run out speculators attack the parity.' : 'The currency floats: it falls as reserves drain.'}</p>
       <div class="grid2 small">
         <div class="kv" title="${pct(E.reserves / Math.max(0.01, c.gdp))} of GDP · ${months.toFixed(0)} months of imports"><span>Reserves</span><span class="${E.reserves < 0 ? 'bad' : E.reserves < reserveTarget(c) ? 'warn' : ''}">${this.slideSpan('reserves', E.reserves, fmtMoney)} (${months.toFixed(0)}m)</span></div>
         <div class="kv"><span>Trade balance</span><span class="${E.tradeBalance < 0 ? 'bad' : 'good'}">${fmtMoney(E.tradeBalance)}/mo</span></div>
         <div class="kv" title="${pct(extDebtOf(c) / Math.max(0.01, c.gdp))} of GDP"><span>Owed abroad</span><span>${fmtMoney(extDebtOf(c))} (${pct(extDebtOf(c) / Math.max(0.01, c.gdp))})</span></div>
-        ${c.debt && c.debt.foreign && Object.keys(c.debt.foreign).length ? `<div class="kv" title="State bonds bought by lenders abroad. They paid for them in foreign currency, and their interest and repayments are paid out of our reserves."><span>Foreign bonds</span><span>${fmtMoney(Object.values(c.debt.foreign).reduce((a, v) => a + v, 0))}</span></div>` : ''}
+        ${c.debt && c.debt.foreign && Object.keys(c.debt.foreign).length ? `<div class="kv" title="State bonds bought by lenders abroad. They paid for them in foreign currency, and the state pays their interest and repayments from its own foreign currency."><span>Foreign bonds</span><span>${fmtMoney(Object.values(c.debt.foreign).reduce((a, v) => a + v, 0))}</span></div>` : ''}
+        ${(E.stateFx || 0) > 1e-6 || (c.debt && c.debt.fxArrears > 0) ? `<div class="kv" title="The state's own foreign currency: what it borrowed abroad or received, kept for its payments abroad (bond interest, repayments, reparations). When it runs short, the treasury buys foreign currency at home before importers buy theirs; what it cannot find is the state's own arrears, and a year of them is a default. Private borrowers' debts abroad are their own, never the state's."><span>State's foreign currency</span><span class="${c.debt && c.debt.fxArrears > 0 ? 'bad' : ''}">${fmtMoney(E.stateFx || 0)}${c.debt && c.debt.fxArrears > 0 ? ` (in arrears ${fmtMoney(c.debt.fxArrears)})` : ''}</span></div>` : ''}
         <div class="kv"><span>Lent abroad</span><span>${fmtMoney(extAssetsOf(g, c))}</span></div>
         <div class="kv" title="${extRateParts(g, c).filter(p => p[1] > 0).map(([n, v]) => `${n}: ${(v * 100).toFixed(1)}%`).join(' · ')}. Borrowing falls as the rate rises."><span>Foreign interest</span><span>${fmtMoney((E.interestOut || 0) / pStep)}/mo (${(extRate(c, g) * 100).toFixed(1)}%)</span></div>
         <div class="kv" title="Banks lend part of the reserves we have to spare abroad, as far as their capital allows. If a borrower defaults, our banks lose capital."><span>Bank loans out</span><span>${fmtMoney(E.bankAbroad || 0)}</span></div>
@@ -233,7 +241,7 @@ Object.assign(UI, {
       ${E.attack ? `<div class="alert bad small"><b>Run on the currency</b> for ${g.month - E.attack.since} month(s): owners are sending ${fmtMoney(E.attack.flight / pStep)} a month abroad and interest rates carry a ${pct(PAY.DEFEND_PREMIUM)} premium to defend the parity. The attack ends when reserves are back above ${pct(PAY.ATTACK_OVER)} of GDP, or once they have risen four months running. ${E.attack.defend != null ? ` In ${gameDate(g, E.attack.defend)} we vowed to defend the parity.` : ''} <button data-act="currencyrun" style="margin-left:6px">See who gains, who loses</button> <button class="danger" data-act="leavegold" style="margin-left:6px">Leave the gold standard</button></div>` : onGold(c) && E.reserves / Math.max(0.01, c.gdp) < PAY.ATTACK_AT / 2 ? `<div class="alert warn small">Reserves are running low: speculators will attack the parity if they fall below ${pct(-PAY.ATTACK_AT)} of GDP.</div>` : ''}
       ${E.goldChoice && E.goldChoice.then ? this.sinceChoiceHtml(c, g, E.goldChoice, E.goldChoice.key === 'leave' ? 'We left the gold standard' : 'We vowed to defend the parity') : ''}
       ${E.fxCrisis > 0 ? `<div class="alert bad small"><b>Currency crisis:</b> foreign lenders have pulled out for ${Math.ceil(E.fxCrisis)} more month(s), and owners are moving capital abroad.</div>` : ''}
-      ${E.importSqueeze > 0.02 ? `<div class="alert bad small">Out of foreign currency: imports are cut by ${pct(E.importSqueeze)}.${E.payCrisis ? ' <button data-act="paycrisis" style="margin-left:6px">Decide: ration, protect or stop paying abroad</button>' : ''}</div>` : ''}
+      ${E.importSqueeze > 0.02 ? `<div class="alert bad small">Out of foreign currency: we can pay for only ${pct(1 - E.importSqueeze)} of the imports we want (${fmtMoney(E.importWant || 0)}/mo), so ${pct(E.importSqueeze)} of them are not bought. What we can pay for is our reserves and this month's export earnings, after the interest and repayments we owe abroad; nothing is bought on credit.${E.payCrisis ? ' <button data-act="paycrisis" style="margin-left:6px">Decide: ration, protect or stop paying abroad</button>' : ''}</div>` : ''}
       ${E.payChoice && E.payChoice.then ? this.sinceChoiceHtml(c, g, E.payChoice, { ration: 'We rationed imports', tariff: 'We raised tariffs', default: 'We stopped paying abroad' }[E.payChoice.key] || 'We chose') : ''}</div>`;
   },
 
@@ -270,7 +278,7 @@ Object.assign(UI, {
     if (!P || P.month >= g.month) return '';
     const moves = policyChoiceMoves(c, P);
     if (!moves.length) return '';
-    const fmt = (k, v) => k === 'tariff' || k === 'tax' ? pct(v) : k === 'moneyGrowth' ? v.toFixed(1) + '%/yr' : v.toFixed(1) + '%';
+    const fmt = (k, v) => RATE_KEYS[k] ? pct(v) : k === 'moneyGrowth' ? v.toFixed(1) + '%/yr' : v.toFixed(1) + '%';
     const what = moves.slice(0, 4).map(m => `${(POLICY_LIMITS[m.key] ? POLICY_LIMITS[m.key].label : m.key === 'moneyGrowth' ? 'Money growth' : m.key).toLowerCase()} ${fmt(m.key, m.from)} → ${fmt(m.key, m.to)}`).join(', ');
     return this.sinceChoiceHtml(c, g, P, `We set ${what}${moves.length > 4 ? ` and ${moves.length - 4} more` : ''}`);
   },
@@ -293,7 +301,7 @@ Object.assign(UI, {
 
   moneyHtml(c, g) {
     const E = ensureMoney(c), law = c.laws.monetary, inf = inflationYoY(c);
-    let h = `<div class="card"><h3>${icon('coin', 16)} Money and prices</h3><p class="small muted" style="margin-top:0"><b>${esc(LAW_CATS.monetary.opts[law].name)}</b>: ${MONETARY_INFO[law]} (Change it in the Constitution, Politics tab.)</p>
+    let h = `<div class="card"><h3>${icon('coin', 16)} Money and prices</h3><p class="small muted" style="margin-top:0"><b>${esc(LAW_CATS.monetary.opts[law].name)}</b>: ${MONETARY_INFO[law]} (Change it in the Constitution, on the Legislature page.)</p>
       <div class="grid2">
         <div class="kv" data-tip="inflation"><span>Inflation</span><span class="${inf > 0.08 ? 'bad' : inf < -0.01 ? 'warn' : ''}">${fmtSigned(inf * 100)}%/yr</span></div>
         <div class="kv" data-tip="inflation"><span>Expected</span><span>${fmtSigned(moneyAnnual(E, E.piE) * 100)}%/yr</span></div>
@@ -328,6 +336,19 @@ Object.assign(UI, {
   },
 
   // ------------------------------------------------------------------ laws
+
+  // The Constitution lives on the Legislature page (the owner's decision: a dedicated legislature screen).
+  // The Politics page keeps a short card: what our laws make us, the bills before the house, and the way there.
+  lawsPointerHtml(c, g) {
+    ensureLaws(c);
+    const gv = GOVS[c.gov], label = constitutionLabel(c), R = c.reform, B = c.budgetBill, name = this.chamberName(c);
+    const bills = [];
+    if (R) { const sup = R.support != null ? R.support : lawSupport(g, c, R.cat, R.opt); bills.push(`${esc(LAW_CATS[R.cat].name)}: ${esc(LAW_CATS[R.cat].opts[R.opt].name)} <span class="${sup >= 0.5 ? 'good' : 'bad'}">${pct0(sup)} support${sup >= 0.5 ? '' : ', stalled'}</span>`); }
+    if (B) bills.push(`the budget <span class="${(B.support || 0) >= 0.5 ? 'good' : 'bad'}">${pct0(B.support || 0)} support</span>`);
+    return `<div class="card"><h3>${icon('politics', 16)} The Constitution</h3><p class="small" style="margin-top:0">${label !== gv.name ? `Our laws make us a <b>${esc(label)}</b>. ` : ''}Our ${LAW_KEYS.length} laws, their alternatives and who gains and who loses from each, and the reforms before ${esc(name.replace(/^The /, 'the '))}, are on the <b>Legislature</b> page.</p>
+      <div class="small">${bills.length ? `Before the house: ${bills.join(' · ')}.` : '<span class="muted">No bill is before the house.</span>'}</div>
+      <button class="small" data-act="tab" data-tab="legislature" style="margin-top:6px">Open the Legislature: laws and reforms</button></div>`;
+  },
 
   // The law reform before the house, with its progress, support and actions (the Constitution card and the Legislature).
   reformBillHtml(c, g) {
@@ -532,7 +553,7 @@ Object.assign(UI, {
       <div class="kv"><span>Per capita</span><span>$${(c.gdpPerCap * 1000).toFixed(0)}</span></div>
       <div class="kv" data-tip="growth"><span>Growth</span><span class="${c.growthAvg < 0 ? 'bad' : 'good'}">${fmtSigned(typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg * 100) : c.growthAvg * 1200)}%/yr</span></div>
       <div class="kv" data-tip="treasury"><span>Treasury</span><span class="${c.treasury < 0 ? 'bad' : ''}">${fmtMoney(c.treasury)}${debt > 0 ? ` (${pct(debt)} debt)` : ''}</span></div>
-      <div class="kv"><span>Army</span><span>${this.slideSpan('army', c.army, fmtPop, false)}</span></div>
+      <div class="kv" title="${esc(manpowerTip(g, c))}"><span>Army</span><span>${this.slideSpan('army', c.army, fmtPop, false)}</span></div>
       <div class="kv"><span>Strength</span><span>${this.slideSpan('strength', strength(c), v => v.toFixed(0), false)}</span></div>
       <div class="kv" data-tip="mandate"><span>Mandate</span><span>${mandateWord(mandateOf(g, c))}</span></div>
       ${c.overlord != null ? `<div class="kv"><span>Overlord</span><span class="warn">${esc(g.countries[c.overlord].name)} (${SUBJECT_TYPES[c.subjectType].name})</span></div>` : subjectsOf(g, c.id).length ? `<div class="kv"><span>Subjects</span><span>${subjectsOf(g, c.id).length}</span></div>` : ''}
@@ -547,7 +568,7 @@ Object.assign(UI, {
       <div><div class="lbl">Stability</div>${spark(c.hist.stability, '#e8b84a')}</div>
       <div><div class="lbl">GDP</div>${spark(c.hist.gdp, '#5b8cff')}</div>
     </div>`;
-    h += `<div class="card"><h3>Public opinion</h3><p class="small">The public is <b>${ideologyText(c.ideo)}</b>. Distance from the regime feeds unrest.</p>${compassSVG(c)}<p class="small muted compass-leg"><span><i class="leg-pub"></i> public</span><span><i class="leg-reg" style="background:${gv.color}"></i> regime</span>${gv.party === 'multi' ? '<span><i class="leg-pty"></i> parties</span>' : ''}</p></div>`;
+    h += `<div class="card" data-map-mode="ideology"><h3>Public opinion</h3><p class="small">The public is <b>${ideologyText(c.ideo)}</b>. Distance from the regime feeds unrest.</p>${compassSVG(c)}<p class="small muted compass-leg"><span><i class="leg-pub"></i> public</span><span><i class="leg-reg" style="background:${gv.color}"></i> regime</span>${gv.party === 'multi' ? '<span><i class="leg-pty"></i> parties</span>' : ''}</p></div>`;
     if (c.mods.length) {
       h += `<div class="card"><h3>Active effects</h3><div class="mods">${c.mods.filter(m => FX_LABELS[m.key] || m.key === 'growth').map(m => `${esc(m.label)}: ${m.key === 'growth' ? fmtSigned(typeof yearlyOf === 'function' ? yearlyOf(m.v * 100) : m.v * 1200) + '% growth' : fmtSigned(m.v, 0) + ' ' + FX_LABELS[m.key]} (${m.months} mo)`).join('<br>') || 'Propaganda campaign running'}</div></div>`;
     }
@@ -677,16 +698,18 @@ Object.assign(UI, {
     const idAttr = (opts && opts.idAttr) || `data-id="${a.id}"`;
     const cost = this.costText(c, a, opts && opts.target);
     const hideWhy = opts && opts.hideWhy;
-    return `<button class="action" data-act="${act}" ${idAttr} ${extra || ''} ${reason ? 'disabled' : ''} title="${esc(a.desc || '')}">
+    // A description can read the game as it stands (actions.js, actionText), e.g. the polls before a snap election.
+    const desc = typeof actionText === 'function' ? actionText(a.desc, App.game, c, opts && opts.target) : (a.desc || '');
+    return `<button class="action" data-act="${act}" ${idAttr} ${extra || ''} ${reason ? 'disabled' : ''} title="${esc(desc)}">
       <span class="name">${esc(a.name)}</span><span class="cost">${cost}</span>
-      <span class="small muted">${esc(a.desc || '')}</span>${reason && !hideWhy ? `<span class="why">${esc(reason)}</span>` : ''}</button>`;
+      <span class="small muted">${esc(desc)}</span>${reason && !hideWhy ? `<span class="why">${esc(reason)}</span>` : ''}</button>`;
   },
 
   compactActionBtn(c, act, a, reason, extra, opts) {
     const o = opts || {};
     const cost = this.costText(c, a, o.target);
     const idAttr = o.idAttr || `data-a="${a.id}"`;
-    const desc = a.desc || '';
+    const desc = typeof actionText === 'function' ? actionText(a.desc, App.game, c, o.target) : (a.desc || '');
     const tip = [desc, cost !== 'Free' && !o.showCost ? cost : '', reason].filter(Boolean).join(' — ');
     const label = `${a.name}${cost !== 'Free' && o.showCost !== false ? ` (${cost})` : ''}`;
     return `<button${o.cls ? ` class="${o.cls}"` : ''} data-act="${act}" ${idAttr} ${extra || ''} ${reason ? 'disabled' : ''} title="${esc(tip)}">${esc(label)}</button>`;
@@ -705,7 +728,7 @@ Object.assign(UI, {
     h += `<button class="gold" data-act="regime" style="width:100%;margin-top:6px">Change form of government…</button></div>`;
     h += this.regimeMechanicsHtml(c, g);
 
-    h += this.lawsHtml(c, g);
+    h += this.lawsPointerHtml(c, g);
     h += this.pressHtml(c, g);
     const clout = interestClout(c);
     const pat = typeof activeRebelPatron === 'function' ? activeRebelPatron(g, c) : null;
@@ -1001,7 +1024,7 @@ Object.assign(UI, {
   },
 
   policyValue(c, k) {
-    const f = v => k === 'tax' || k === 'tariff' ? pct(v) : v.toFixed(1) + '% GDP';
+    const f = v => RATE_KEYS[k] ? pct(v) : v.toFixed(1) + '% GDP';
     const D = (c.budgetBill && c.budgetBill.to) || c.budgetDraft;
     return D && D[k] != null ? `${f(c.policy[k])} → ${f(D[k])} in the bill` : f(c.policy[k]);
   },
@@ -1012,7 +1035,7 @@ Object.assign(UI, {
     if (typeof budgetSupport !== 'function') return '';
     const B = c.budgetBill, D = B ? B.to : c.budgetDraft, free = GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham;
     const house = free ? 'parliament' : 'the power base';
-    const f = (k, v) => k === 'tax' || k === 'tariff' ? pct(v) : v.toFixed(1) + '%';
+    const f = (k, v) => RATE_KEYS[k] ? pct(v) : v.toFixed(1) + '%';
     const head = '<div class="small" style="margin-top:8px;padding-top:6px;border-top:1px dashed var(--line-soft)"><b>Budget bill</b>';
     const bands = `tax ±${(BUDGET_BILL.BAND.tax * 100).toFixed(0)} point, tariffs ±${(BUDGET_BILL.BAND.tariff * 100).toFixed(0)} points, each spending line ±${BUDGET_BILL.BAND.spend.toFixed(1)}% of GDP`;
     if (!D || !Object.keys(D).length) {
@@ -1021,9 +1044,19 @@ Object.assign(UI, {
     const lines = Object.keys(D).map(k => `${esc(POLICY_LIMITS[k] ? POLICY_LIMITS[k].label : k)} ${f(k, B ? B.from[k] : c.policy[k])} → ${f(k, D[k])}`).join(', ');
     const S = budgetSupport(g, c, budgetDraftPolicy(c, D));
     const deal = v => B && typeof budgetDealable === 'function' && budgetDealable(v)
-      ? ` <button class="small" data-act="budgetact" data-a="deal" data-p="${esc(v.id)}" title="${free ? 'Money for their regions buys their votes for this budget' : 'Favors for their own (contracts, posts, privileges) win their backing for this budget'}">Win them over: ${fmtMoney(budgetDealCost(c, v))}</button>`
+      ? ` <button class="small" data-act="budgetact" data-a="deal" data-p="${esc(v.id)}" title="${free ? 'Money for their regions (wages and contracts in the provinces they won) buys their votes for this budget' : 'Favors for their own (contracts, posts, privileges) win their backing for this budget'}">Win them over: ${fmtMoney(budgetDealCost(c, v))}</button>`
       : B && !v.yes && !v.dealt ? ` <span class="muted" title="${free ? 'The budget goes too far against their views' : 'The budget costs them too much'}">won't deal</span>` : '';
-    const voter = v => `<div class="kv small"><span>${v.color ? `<span class="swatch" style="background:${v.color};width:10px;height:10px"></span> ` : ''}${esc(v.name)}${v.gov ? ' <span class="muted">(government)</span>' : ''}${v.dealt ? ' <span class="muted">(a deal)</span>' : ''}</span><span class="${v.yes ? 'good' : 'bad'}">${v.yes ? 'for' : 'against'}${free ? ` · ${v.weight} seats` : ''}${deal(v)}</span></div>`;
+    // Or a promise on the line they care about most, binding for two years once the budget passes (budgetbill.js).
+    const promise = v => {
+      if (!B || v.yes || v.dealt || typeof budgetPromiseTerm !== 'function') return '';
+      const no = budgetPromiseRefusal(g, c, v);
+      if (no) return ` <span class="muted" title="${esc(no)}">no promise</span>`;
+      const T = budgetPromiseTerm(g, c, v, budgetDraftPolicy(c, D));
+      if (!T) return '';
+      const what = `${T.label} ${T.dir > 0 ? 'at least' : 'at most'} ${policyLabel(T.key, T.to)}`;
+      return ` <button class="small" data-act="budgetact" data-a="promise" data-p="${esc(v.id)}" title="Promise them ${esc(what.toLowerCase())} for two years, once this budget passes. No money now, but it binds the sliders; breaking it ${free || !v.key ? 'means they will not take our word for five years' : 'costs their loyalty and their leader remembers'}.">Promise: ${esc(what)}</button>`;
+    };
+    const voter = v => `<div class="kv small"><span>${v.color ? `<span class="swatch" style="background:${v.color};width:10px;height:10px"></span> ` : ''}${esc(v.name)}${v.gov ? ' <span class="muted">(government)</span>' : ''}${v.dealt ? ` <span class="muted">(${B && B.promised && B.promised[v.id] ? 'a promise' : 'a deal'})</span>` : ''}</span><span class="${v.yes ? 'good' : 'bad'}">${v.yes ? 'for' : 'against'}${free ? ` · ${v.weight} seats` : ''}${deal(v)}${promise(v)}</span></div>`;
     const voters = S.voters.slice().sort((a, b) => b.weight - a.weight).map(voter).join('');
     const sup = `<span class="${S.support >= 0.5 ? 'good' : 'bad'}">${pct0(S.support)}</span>`;
     const notice = free && typeof budgetOnNotice === 'function' && budgetOnNotice(g, c) ? ' <b class="bad">Parliament voted our last budget down: if this one fails too, the government falls and early elections follow.</b>' : '';
@@ -1046,7 +1079,7 @@ Object.assign(UI, {
     const b = projectBudget(c);
     const debt = -c.treasury / (c.gdpNom || c.gdp);
     return `<h3>Monthly budget</h3>
-      <div class="kv"><span>Income tax</span><span class="good">${fmtMoney(b.taxes)}</span></div>
+      <div class="kv"><span>Taxes</span><span class="good">${fmtMoney(b.taxes)}</span></div>
       ${b.tariffs > 0.0001 ? `<div class="kv"><span>Tariffs</span><span class="good">${fmtMoney(b.tariffs)}</span></div>` : ''}
       ${Math.abs(b.stateProfit) > 0.0001 ? `<div class="kv"><span>State enterprises</span><span class="${b.stateProfit < 0 ? 'bad' : 'good'}">${fmtMoney(b.stateProfit)}</span></div>` : ''}
       <div class="kv"><span>Spending (${b.spendPct.toFixed(1)}% of GDP incl. ${ADMIN_COST}% administration)</span><span class="bad">−${fmtMoney(b.spend)}</span></div>
@@ -1099,8 +1132,10 @@ Object.assign(UI, {
     const P = (c.promises || []).filter(x => x.kind === 'policy');
     if (!P.length) return '';
     return '<div class="small" style="margin-top:6px"><b>Promises:</b> ' + P.map(pr => {
-      const broken = promiseBrokenBy(pr, c.policy), F = FACTIONS[pr.f];
-      return `<span class="${broken ? 'bad' : 'muted'}" title="Made in ${gameDate(g, pr.month)}. Moving the slider back breaks it: the ${esc(F.name)} lose ${Math.round(brokenPromiseCost(g, c))} loyalty at once, their leader remembers it for years, and they ask more next time.">${F.icon} ${esc(POLICY_LIMITS[pr.key].label)} ${pr.dir > 0 ? 'at least' : 'at most'} ${esc(policyLabel(pr.key, pr.to))} for the ${esc(F.name)} until ${gameDate(g, pr.until)}${broken ? ' <b>· the sliders break it this month</b>' : ''}</span>`;
+      const broken = promiseBrokenBy(pr, c.policy), F = promiseHolder(c, pr);
+      const cost = F.party ? `the ${esc(F.name)} will not take our word again for five years${GOVS[c.gov].elections === 'free' ? `, and legitimacy falls by ${BUDGET_BILL.PARTY_BROKEN}` : ''}` : `the ${esc(F.name)} lose ${Math.round(brokenPromiseCost(g, c))} loyalty at once, their leader remembers it for years, and they ask more next time`;
+      const when = pr.pending ? 'for two years once the budget passes (it lapses if the bill fails)' : `until ${gameDate(g, pr.until)}`;
+      return `<span class="${broken ? 'bad' : 'muted'}" title="Made in ${gameDate(g, pr.month)}${pr.pending ? ', for their votes on the budget bill' : ''}. Moving the slider back breaks it: ${cost}.">${F.icon} ${esc(POLICY_LIMITS[pr.key].label)} ${pr.dir > 0 ? 'at least' : 'at most'} ${esc(policyLabel(pr.key, pr.to))} for the ${esc(F.name)} ${when}${broken ? ' <b>· the sliders break it this month</b>' : ''}</span>`;
     }).join(' · ') + '</div>';
   },
 
@@ -1112,7 +1147,7 @@ Object.assign(UI, {
     const r = Math.round, sgn = v => (v >= 0 ? '+' : '') + v.toFixed(1);
     const what = W.changed.map(k => {
       const L = POLICY_LIMITS[k], name = L ? L.label : k === 'moneyGrowth' ? 'Money growth' : k;
-      const f = v => k === 'tax' || k === 'tariff' ? pct(v) : k === 'moneyGrowth' ? v.toFixed(0) + '%/yr' : v.toFixed(1) + '%';
+      const f = v => RATE_KEYS[k] ? pct(v) : k === 'moneyGrowth' ? v.toFixed(0) + '%/yr' : v.toFixed(1) + '%';
       return `${esc(name)} ${f(from[k] || 0)} → ${f(to[k] || 0)}`;
     }).join(', ');
     const row = x => {
@@ -1122,8 +1157,22 @@ Object.assign(UI, {
     const body = W.groups.length ? W.groups.filter(x => x.shift > 0).map(row).join('') + W.groups.filter(x => x.shift <= 0).map(row).join('')
       : '<div class="small muted">No interest group reacts to this directly. It reaches them later, through prices, jobs and living standards.</div>';
     return `${head} <span class="muted" title="Changes since the 1st of this month: ${esc(what)}. The support meter once loyalties settle on their new targets, through the power base and the interest groups weighted by clout.">· support in time ${sgn(W.support)}</span></div>
-      <div class="small muted">${what}. Loyalty does not jump: it drifts toward its new target over the months. Growth, jobs and living standards then move it further.</div>${body}${this.classIncomeHtml(c, g, from)}${this.tariffWinnersHtml(c, g, from)}
+      <div class="small muted">${what}. Loyalty does not jump: it drifts toward its new target over the months. Growth, jobs and living standards then move it further.</div>${body}${this.classIncomeHtml(c, g, from)}${this.publicWorksHtml(c, g, from, to)}${this.tariffWinnersHtml(c, g, from)}
       <div style="margin-top:6px"><button class="small" data-act="policyreset">Put the sliders back</button></div>`;
+  },
+
+  // Public works (4c, step 2; economy.js, publicWorksOutlook): the jobs a change of the line makes or costs,
+  // and the multiplier to expect where the economy stands in its cycle.
+  publicWorksHtml(c, g, from, to) {
+    if (typeof publicWorksOutlook !== 'function') return '';
+    const a = from.publicWorks || 0, b = to.publicWorks || 0;
+    if (Math.abs(b - a) < 1e-9) return '';
+    const A = publicWorksOutlook(g, c, a), B = publicWorksOutlook(g, c, b);
+    if (!A || !B) return '';
+    const d = B.hired - A.hired, up = d >= 0, m = B.multiplier, gap = (c.econ.gap || 0) * 100;
+    const where = gap < -3 ? `a slump (${Math.abs(gap).toFixed(0)}% below trend)` : gap > 3 ? `a boom (${gap.toFixed(0)}% above trend)` : 'a steady economy';
+    const tip = `Measured in test worlds (tools/multiplier.js): a point of GDP on public works for a year raises output by about ${PUBLIC_WORKS.M_FULL} points where the works find all their hands among the jobless, and about ${PUBLIC_WORKS.M_NONE} where they find none and only bid up wages and prices. Those only between jobs are not hired.`;
+    return `<div class="small" style="margin-top:4px" title="${esc(tip)}"><b>Public works ${a.toFixed(1)} → ${b.toFixed(1)}% of GDP:</b> <span class="${up ? 'good' : 'bad'}">${up ? 'hires' : 'lays off'} about ${fmtPopPlain(Math.abs(d))} of the jobless</span>${B.idle > 0 ? ` (${fmtPopPlain(B.idle)} out of work beyond those between jobs)` : ' (nobody is out of work beyond those between jobs)'}${B.hands > B.hired * 1.05 ? `; money for ${fmtPopPlain(B.hands - B.hired)} more hands only bids up wages` : ''}. In ${where}, each point of GDP spent raises output by about ${m.toFixed(1)}.</div>`;
   },
 
   // Who gains, who loses from the money growth slider (winners.js, moneyWinners): through prices, not loyalty.
@@ -1647,7 +1696,7 @@ Object.assign(UI, {
   movementsHtml(c) {
     const M = ensureMovements(c);
     const active = MOVEMENT_KEYS.filter(k => M[k].support >= 2).sort((a, b) => M[b].support - M[a].support);
-    let h = `<div class="card"><h3>Political movements</h3><p class="small muted">Movements are the radical wings of the interest groups (the agrarian league speaks for peasants). They grow out of the pops when a class has a grievance, make a demand, and radicalize while it goes unmet or while their interest group is angry. A large movement is led by its group's leader, and a radical wing drags the group's loyalty down. Radical mass movements fuel unrest. A large, radical one first takes to the streets, and after that can try to seize power while stability is below ${UPRISING.stability}.</p>`;
+    let h = `<div class="card" data-map-mode="unrest"><h3>Political movements</h3><p class="small muted">Movements are the radical wings of the interest groups (the agrarian league speaks for peasants). They grow out of the pops when a class has a grievance, make a demand, and radicalize while it goes unmet or while their interest group is angry. A large movement is led by its group's leader, and a radical wing drags the group's loyalty down. Radical mass movements fuel unrest. A large, radical one first takes to the streets, and after that can try to seize power while stability is below ${UPRISING.stability}.</p>`;
     if (c.currents) h += `<div class="small" style="margin:-4px 0 8px"><span class="muted">Ideas from abroad:</span> ${CURRENT_KEYS.map(k => `${CURRENTS[k].name} <b>${Math.round(c.currents[k] * 100)}</b>`).join(' · ')}<br><span class="muted">They spread from prosperous, stable neighbors, trade partners and allies, and surge after a revolution next door; each strengthens its movement.</span></div>`;
     if (!active.length) return h + '<p class="small muted">No significant movements.</p></div>';
     for (const k of active) {

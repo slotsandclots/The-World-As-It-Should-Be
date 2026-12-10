@@ -25,11 +25,20 @@ function capitalName(game, c) { return game.world.provinces[c.capital].name; }
 function spendInCapital(game, c, share, classes) {
   const p = game.world.provinces[c.capital];
   if (!p || p.owner !== c.id || !p.pops) return 0;
-  const amt = share * (c.gdpNom || c.gdp);
-  const N = classes.reduce((s, t) => s + (p.pops[t] || 0), 0);
+  return spendAmong([p], share * (c.gdpNom || c.gdp), classes);
+}
+// An amount of money (in the treasury's units) added to the savings of the given classes in the given
+// provinces, in proportion to their numbers there, so it lands with real people. Returns the amount placed.
+function spendAmong(provs, amt, classes) {
+  let N = 0;
+  for (const p of provs) if (p && p.pops) for (const t of classes) N += p.pops[t] || 0;
   if (!(amt > 0) || N < 1) return 0;
-  p.wealth = p.wealth || {};
-  for (const t of classes) if ((p.pops[t] || 0) >= 1) p.wealth[t] = (p.wealth[t] || 0) + amt * 1e6 / N;
+  const per = amt * 1e6 / N;
+  for (const p of provs) {
+    if (!p || !p.pops) continue;
+    p.wealth = p.wealth || {};
+    for (const t of classes) if ((p.pops[t] || 0) >= 1) p.wealth[t] = (p.wealth[t] || 0) + per;
+  }
   return amt;
 }
 function randomProvince(game, c) { return game.rng.pick(provincesOf(game, c.id)).name; }
@@ -48,6 +57,12 @@ function scheduleEvent(game, id, delay, ctx) {
   game.scheduled.push({ id, month: game.month + (delay || 0), ctx: ctx || {}, cid: game._actor != null ? game._actor : undefined });
 }
 
+// The Great Debate: the chance our leader wins it, and whether the economy is a record to run on.
+function debateWinChance(c, ctx) {
+  const p = (ctx && c.parties.find(x => x.id === ctx.party)) || strongestOpposition(c);
+  return clamp(0.5 + (c.leader.skills.cha - (p && p.leader ? p.leader.skills.cha : 5)) * 0.08, 0.1, 0.9);
+}
+function debateGoodRecord(c) { return c.growthAvg > 0.001 && c.econ.unemployment < 0.06; }
 function minister(c, pred) { return POST_KEYS.map(p => c.cabinet[p]).filter(Boolean).find(pred) || null; }
 function postOf(c, ch) { return POST_KEYS.find(p => c.cabinet[p] === ch) || null; }
 function charById(c, id) { return findCharacter(c, id); }
@@ -347,10 +362,13 @@ const EVENTS = [
     setup: (game, c) => ({ other: game.rng.pick(game.countries.filter(o => o.alive && o.id !== c.id)).id }),
     text: (game, c, ctx) => `Counter-intelligence has arrested a ring of agents working for the ${formalName(game.countries[ctx.other])}.`,
     options: [
-      { label: 'Expel their diplomats', fx: { approval: 2 }, run: (game, c, ctx) => { addRel(game, c.id, ctx.other, -25); return 'Relations −25.'; } },
+      // AI governments: a rival or an authoritarian regime expels; a leader with a taste for intrigue, or a
+      // state whose secret police work unwatched, plays them back; a friend's spies are quietly returned.
+      { label: 'Expel their diplomats', fx: { approval: 2 }, ai: (game, c, ctx) => 0.4 + Math.max(0, c.ideo.auth) * 0.6 + (ctx.other != null && relation(game, c.id, ctx.other) < -10 ? 0.6 : 0),
+        run: (game, c, ctx) => { addRel(game, c.id, ctx.other, -25); return 'Relations −25.'; } },
       // No flat reward: their government never learns why its plans keep failing, unless it finds out.
-      { label: 'Turn them into double agents', fx: {}, run: (game, c, ctx) => { if (game.rng.chance(0.25)) { addRel(game, c.id, ctx.other, -15); return 'They discover the trick: relations −15.'; } return 'Their reports now say what we want them to say.'; } },
-      { label: 'Quietly trade them back', fx: {}, run: (game, c, ctx) => { addRel(game, c.id, ctx.other, 10); return 'Relations +10.'; } },
+      { label: 'Turn them into double agents', fx: {}, ai: (game, c) => 0.3 + (evTrait(c, 'cunning') ? 0.7 : 0) + (!free(c) ? 0.3 : 0), run: (game, c, ctx) => { if (game.rng.chance(0.25)) { addRel(game, c.id, ctx.other, -15); return 'They discover the trick: relations −15.'; } return 'Their reports now say what we want them to say.'; } },
+      { label: 'Quietly trade them back', fx: {}, ai: (game, c, ctx) => 0.3 + (ctx.other != null && relation(game, c.id, ctx.other) > 20 ? 0.8 : 0) + Math.max(0, -c.ideo.auth) * 0.4, run: (game, c, ctx) => { addRel(game, c.id, ctx.other, 10); return 'Relations +10.'; } },
     ],
   },
   {
@@ -386,9 +404,13 @@ const EVENTS = [
     options: [
       // The lavish ceremony's money goes to the capital's tailors, caterers, decorators and servants; the
       // modest affair gives a little of what it saves to the capital's poor as wedding alms.
+      // AI courts: a crown that needs the legitimacy, an absolute monarch, or a full treasury celebrates; a
+      // court deep in debt or in a debt crisis, a parliament that votes the money, or hungry streets keep it modest.
       { label: 'A lavish ceremony', fx: { money: -0.004, approval: 6, legitimacy: 5 },
+        ai: (game, c) => Math.max(0.05, 0.5 + (c.gov === 'absMonarchy' ? 0.4 : 0) + Math.max(0, 60 - c.legitimacy) / 30 + (c.treasury > 0 ? 0.3 : 0) - (c.debt && c.debt.crisis > 0 ? 1 : 0) - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp) - 0.5)),
         run: (game, c) => spendInCapital(game, c, 0.004, ['workers', 'clerks', 'laborers']) > 0 ? `The money is spent in ${capitalName(game, c)}: its tailors, caterers and servants have a good season.` : '' },
       { label: 'A modest affair', fx: { money: -0.001, legitimacy: 1 },
+        ai: (game, c) => 0.5 + (c.gov === 'constMonarchy' ? 0.4 : 0) + (c.debt && c.debt.crisis > 0 ? 1 : 0) + Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp) - 0.3) + (c.econ && c.econ.strataSol && c.econ.strataSol.lower < 30 ? 0.4 : 0),
         run: (game, c) => spendInCapital(game, c, 0.001, ['laborers']) > 0 ? `The court gives wedding alms to the poor of ${capitalName(game, c)}.` : '' },
     ],
   },
@@ -545,8 +567,10 @@ const EVENTS = [
       return `${m.name} has drafted a resignation letter attacking the government's direction.${cause} Released to the press, it would be embarrassing.`;
     },
     options: [
-      { label: 'Accept the resignation', fx: { approval: -3 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); const p = m && postOf(c, m); if (p) c.cabinet[p] = null; } },
-      { label: 'Win them back with concessions', fx: { money: -0.001 }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) { m.favor += 25; m.loyalty += 15; m.frust = 0; if (typeof rememberDeed === 'function') rememberDeed(game, m, 'goalMet', c.leader, 12); if (m.faction) c.factions[m.faction] = clamp(c.factions[m.faction] + 4, 0, 100); } } },
+      // AI governments let a poor or hopelessly disloyal minister go, and buy back an able one, or one whose
+      // interest group is part of the power base.
+      { label: 'Accept the resignation', fx: { approval: -3 }, ai: (game, c, ctx) => { const m = charById(c, ctx.min); return 0.3 + (m ? Math.max(0, 6 - (m.skills.admin || 5)) * 0.15 + (m.loyalty < 15 ? 0.4 : 0) : 0.5); }, run: (game, c, ctx) => { const m = charById(c, ctx.min); const p = m && postOf(c, m); if (p) c.cabinet[p] = null; } },
+      { label: 'Win them back with concessions', fx: { money: -0.001 }, ai: (game, c, ctx) => { const m = charById(c, ctx.min); return 0.3 + (m ? Math.max(0, (m.skills.admin || 5) - 4) * 0.15 + (m.faction && GOVS[c.gov].base[m.faction] ? 0.5 : 0) : 0); }, run: (game, c, ctx) => { const m = charById(c, ctx.min); if (m) { m.favor += 25; m.loyalty += 15; m.frust = 0; if (typeof rememberDeed === 'function') rememberDeed(game, m, 'goalMet', c.leader, 12); if (m.faction) c.factions[m.faction] = clamp(c.factions[m.faction] + 4, 0, 100); } } },
     ],
   },
   {
@@ -556,26 +580,28 @@ const EVENTS = [
     speaker: (game, c, ctx) => { const p = c.parties.find(x => x.id === ctx.party) || strongestOpposition(c); return p ? p.leader : null; },
     text: (game, c, ctx) => { const p = c.parties.find(x => x.id === ctx.party) || strongestOpposition(c); return `With the election approaching, ${p && p.leader ? p.leader.name : 'the opposition leader'} of the ${p ? p.name : 'opposition'} challenges ${c.leader.name} to a live radio debate. The whole country will be listening.`; },
     options: [
+      // AI governments weigh their chances: a leader who would win the debate attacks, one with a good
+      // record defends it, and one who would lose on both counts declines.
       {
-        label: 'Go on the attack', fx: {},
+        label: 'Go on the attack', fx: {}, ai: (game, c, ctx) => 0.2 + Math.max(0, debateWinChance(c, ctx) - 0.4) * 3,
         run: (game, c, ctx) => {
           const p = c.parties.find(x => x.id === ctx.party) || strongestOpposition(c), mine = rulingPartyObj(c);
           if (!p) return '';
-          const win = game.rng.chance(clamp(0.5 + (c.leader.skills.cha - (p.leader ? p.leader.skills.cha : 5)) * 0.08, 0.1, 0.9));
+          const win = game.rng.chance(debateWinChance(c, ctx));
           if (win) { mine.boost += 0.25; return `${c.leader.name} wins the debate decisively.`; }
           p.boost += 0.25; return `${c.leader.name} is outclassed. The opposition surges.`;
         },
       },
       {
-        label: 'Stick to the economic record', fx: {},
+        label: 'Stick to the economic record', fx: {}, ai: (game, c) => 0.2 + (debateGoodRecord(c) ? 1.2 : 0),
         run: (game, c, ctx) => {
           const p = c.parties.find(x => x.id === ctx.party) || strongestOpposition(c), mine = rulingPartyObj(c);
-          if (c.growthAvg > 0.001 && c.econ.unemployment < 0.06) { mine.boost += 0.2; return 'Voters like what they hear about the economy.'; }
+          if (debateGoodRecord(c)) { mine.boost += 0.2; return 'Voters like what they hear about the economy.'; }
           if (p) p.boost += 0.15;
           return 'The record is hard to defend.';
         },
       },
-      { label: 'Decline the debate', fx: { approval: -2 }, run: (game, c, ctx) => { const p = c.parties.find(x => x.id === ctx.party) || strongestOpposition(c); if (p) p.boost += 0.1; } },
+      { label: 'Decline the debate', fx: { approval: -2 }, ai: (game, c, ctx) => 0.1 + (!debateGoodRecord(c) && debateWinChance(c, ctx) < 0.35 ? 0.8 : 0), run: (game, c, ctx) => { const p = c.parties.find(x => x.id === ctx.party) || strongestOpposition(c); if (p) p.boost += 0.1; } },
     ],
   },
   {
@@ -700,10 +726,12 @@ const EVENTS = [
     text: (game, c) => `${c.heir ? c.heir.name : 'The heir'} has been seen in gambling dens and has run up debts across the capital. The court is scandalized.`,
     options: [
       // The heir's creditors in the capital (moneylenders, landlords and the owners of the gambling dens) are paid.
-      { label: 'Pay the debts and hush it up', fx: { money: -0.002, legitimacy: -2 },
+      // AI courts: a corrupt ruler, or a court with money and a muzzled press, pays and hushes it up; a
+      // martial or authoritarian one sends the heir to the academy; only a corrupt court lets the heir be.
+      { label: 'Pay the debts and hush it up', fx: { money: -0.002, legitimacy: -2 }, ai: (game, c) => 0.3 + (evTrait(c, 'corrupt') ? 0.6 : 0) + (c.treasury > 0 ? 0.3 : 0) + (!free(c) ? 0.2 : 0),
         run: (game, c) => spendInCapital(game, c, 0.002, ['capitalists', 'landowners', 'clerks']) > 0 ? `The moneylenders of ${capitalName(game, c)} are paid in full, and keep quiet.` : '' },
-      { label: 'Send them to military academy', fx: { legitimacy: 2 }, run: (game, c) => { if (!c.heir) return ''; if (!c.heir.traits.includes('militarist') && !c.heir.traits.includes('cautious') && c.heir.traits.length < 3) c.heir.traits.push('militarist'); c.heir.skills.mil = clamp(c.heir.skills.mil + 2, 1, 10); return 'The heir returns disciplined and martial.'; } },
-      { label: 'Let them be', fx: { legitimacy: -4 }, run: (game, c) => { if (!c.heir) return ''; if (!c.heir.traits.includes('corrupt') && !c.heir.traits.includes('honest') && c.heir.traits.length < 3) c.heir.traits.push('corrupt'); return 'The heir grows up spoiled.'; } },
+      { label: 'Send them to military academy', fx: { legitimacy: 2 }, ai: (game, c) => 0.6 + Math.max(0, c.ideo.auth) * 0.6 + 0.5 * (GOVS[c.gov].base.military || 0), run: (game, c) => { if (!c.heir) return ''; if (!c.heir.traits.includes('militarist') && !c.heir.traits.includes('cautious') && c.heir.traits.length < 3) c.heir.traits.push('militarist'); c.heir.skills.mil = clamp(c.heir.skills.mil + 2, 1, 10); return 'The heir returns disciplined and martial.'; } },
+      { label: 'Let them be', fx: { legitimacy: -4 }, ai: (game, c) => 0.05 + (evTrait(c, 'corrupt') ? 0.3 : 0), run: (game, c) => { if (!c.heir) return ''; if (!c.heir.traits.includes('corrupt') && !c.heir.traits.includes('honest') && c.heir.traits.length < 3) c.heir.traits.push('corrupt'); return 'The heir grows up spoiled.'; } },
     ],
   },
 ];

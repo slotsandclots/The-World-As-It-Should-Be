@@ -27,6 +27,16 @@ const TAB_VIEW_METHODS = {
   news: 'viewNews',
 };
 
+// The map follows the open window (Windows instead of tabs, step 1b, "the map comes first"): opening or
+// focusing a window switches the map to the mode that tells the same story. The player's own choice of
+// map mode wins until they open another window. Pages without a story on the map leave it alone.
+const WS_TAB_MAP = { politics: 'ideology', legislature: 'elections', economy: 'industry', market: 'industry', trade: 'trade', pops: 'sol', military: 'wars', diplomacy: 'relations', blocs: 'blocs' };
+function wsMapModeFor(cfg) {
+  if (!cfg) return null;
+  const m = cfg.mapMode || WS_TAB_MAP[cfg.tab];
+  return m && typeof MAP_MODES !== 'undefined' && MAP_MODES[m] ? m : null;
+}
+
 function wsSlug(text, fallback) {
   const cleaned = String(text || '')
     .toLowerCase()
@@ -757,6 +767,7 @@ const Workspace = {
     wsSavePrefs(this.prefs);
     this.renderWindows();
     this.placeAll();
+    this.followMap(`${tabId}::${cards[0].key}`, true);
     this.onTabRendered();
   },
 
@@ -837,6 +848,7 @@ const Workspace = {
     if (this.hideAll) this.toggleHideAll();
     if (existing) {
       this.focusWindow(winKey);
+      if (!this.batching) this.followMap(winKey, true);
       return existing;
     }
     const offset = (this.prefs.windows.length % 6) * 28;
@@ -859,13 +871,33 @@ const Workspace = {
       pinned: false,
     };
     if (box) { Object.assign(cfg, box); this.clampCfg(cfg); }
+    // A card may name the map mode that tells its story (data-map-mode), over its page's.
+    if (cardKey && typeof document !== 'undefined') {
+      const cardEl = Array.from(document.querySelectorAll('#tab-body [data-ws-card]')).find(el => el.dataset.wsCard === cardKey);
+      if (cardEl && cardEl.dataset.mapMode) cfg.mapMode = cardEl.dataset.mapMode;
+    }
     this.prefs.windows.push(cfg);
     if (this.batching) return cfg;
     wsSavePrefs(this.prefs);
     this.renderWindows();
     this.focusWindow(winKey);
+    this.followMap(winKey, true);
     this.onTabRendered();
     return cfg;
+  },
+
+  // Switch the map to the window's story: always when the player opens a window, on focus only while the
+  // player has not picked a map mode of their own since.
+  followMap(winId, opened) {
+    if (typeof UI === 'undefined' || typeof App === 'undefined') return;
+    const mode = wsMapModeFor(this.prefs.windows.find(w => w.id === winId));
+    if (!mode) return;
+    if (opened) UI.mapModeManual = false;
+    else if (UI.mapModeManual) return;
+    if (UI.mapMode === mode) return;
+    UI.mapMode = mode;
+    if (App.redraw) App.redraw();
+    if (UI.renderMapModes) UI.renderMapModes();
   },
 
   closeWindow(winId) {
@@ -943,7 +975,7 @@ const Workspace = {
       `<div class="ws-body"></div>` +
       `<div class="ws-resize" title="Drag to resize"></div>`;
 
-    el.addEventListener('pointerdown', () => this.focusWindow(cfg.id));
+    el.addEventListener('pointerdown', () => { const was = this.focusedId; this.focusWindow(cfg.id); if (was !== cfg.id) this.followMap(cfg.id, false); });
 
     // Title-bar drag
     const head = el.querySelector('.ws-head');

@@ -458,6 +458,7 @@ function leaderDies(game, c) {
     note = `A succession struggle ends with ${c.leader.name} in charge.`;
   }
   logNews(game, `${title} ${old.name} of ${c.name} has died at age ${old.age}. ${note}`, 'gov', [c.id]);
+  if (typeof chronicle === 'function') chronicle(game, 'succession', [c.id], 0.4, { died: old.name, age: old.age, leader: c.leader.name, gov: c.gov });
   if (isPlayer(game, c)) notify(game, `${title} ${old.name} Has Died`, `Our leader has died at the age of ${old.age}. ${note}`, { charId: c.leader.id });
 }
 

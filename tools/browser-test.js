@@ -61,12 +61,18 @@ const { chromium } = require('playwright');
   if (await page.evaluate(() => UI.tab) !== 'market') errors.push('A category should reopen the page last seen in it');
   await openTab('military');
   if (!(await page.$eval('#subtabs', el => el.classList.contains('hidden')))) errors.push('A category with one page should hide the row beneath');
-  // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on Politics tab.
+  // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on the Legislature page.
   await openTab('overview');
   if (!(await page.$('#tab-body .nh-coa .coa'))) errors.push('Nation overview header should render the national coat of arms');
-  await openTab('politics');
+  // Manpower from the pops: the Army figure says how many serve, how many are wanted and where recruits come from.
+  const armyTip = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /^Army/.test(k.textContent)); return row ? row.getAttribute('title') || '' : null; });
+  if (!armyTip || !/enlisted/.test(armyTip) || !/Recruits come first from the jobless/.test(armyTip)) errors.push('The Army figure should explain the men serving and where recruits come from: ' + JSON.stringify(armyTip));
+  await page.evaluate(() => { UI.tab = 'legislature'; UI.renderTab(); });
   const constCells = await page.$$eval('#tab-body .const-grid .const-cell', els => els.length);
-  if (constCells < 9) errors.push('Politics tab should render the 9-cell constitution visual matrix: ' + constCells);
+  if (constCells < 9) errors.push('The Legislature page should render the 9-cell constitution visual matrix: ' + constCells);
+  // The Politics page keeps a pointer to the Constitution on the Legislature page.
+  await openTab('politics');
+  if (!(await page.$('#tab-body [data-act="tab"][data-tab="legislature"]'))) errors.push('The Politics page should point to the Constitution on the Legislature page');
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
   if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');
@@ -102,6 +108,9 @@ const { chromium } = require('playwright');
   // Wage bargaining (economy.js): the bargained share of value added and its causes are shown.
   const barg = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /Wages' share of value added/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
   if (!barg || !/bargained/.test(barg.text) || !/labor law/.test(barg.tip)) errors.push('The Economy tab should show wages\' bargained share of value added and its causes: ' + JSON.stringify(barg));
+  // The jobless stay jobless (4c, step 1): who is out of work, where, and where they go.
+  const jobless = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /^Out of work/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
+  if (!jobless || !/Laborers: .* out of work/.test(jobless.tip) || !/back to farming/.test(jobless.tip)) errors.push('The Economy tab should show who is out of work and where they go: ' + JSON.stringify(jobless));
   const pw = await page.evaluate(() => {
     const el = document.querySelector('input[data-policy="tax"]'), c = App.game.countries[App.game.player], tax0 = c.policy.tax;
     if (!el) return { err: 'no tax slider' };
@@ -136,7 +145,7 @@ const { chromium } = require('playwright');
     c.policy.tax = tax0; c.policyChoice = null; c.budgetDraft = null; UI.renderTab();
     return { text: (text.match(/What actually happened[^]*?doing/) || [''])[0] };
   });
-  if (since.err || !/What actually happened/.test(since.text) || !/tax rate/.test(since.text)) errors.push('A month after the tax slider moved, the Policy card did not say what actually happened: ' + (since.err || since.text.slice(0, 200)));
+  if (since.err || !/What actually happened/.test(since.text) || !/income tax/.test(since.text)) errors.push('A month after the tax slider moved, the Policy card did not say what actually happened: ' + (since.err || since.text.slice(0, 200)));
   // The Legislature page: the chamber named for the regime, who decides, and every bill before the house.
   const leg = await page.evaluate(() => {
     UI.tab = 'legislature'; UI.renderTab();
@@ -174,6 +183,19 @@ const { chromium } = require('playwright');
     return { drafted, before, put: !!put };
   });
   if (bill.err || !/drafted/.test(bill.drafted) || !bill.put || !/Force the budget through|Decree the budget/.test(bill.before)) errors.push('The budget bill did not show a drafted budget and its vote: ' + (bill.err || (bill.drafted + ' | ' + bill.before).slice(0, 300)));
+  // Public works (4c, step 2): moving its slider shows the jobs it makes and the multiplier where the economy stands.
+  const works = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], p0 = Object.assign({}, c.policy);
+    UI.tab = 'economy'; UI.renderTab();
+    const el = document.querySelector('input[data-policy="publicWorks"]');
+    if (!el) return { err: 'no public works slider' };
+    el.value = '1.5'; el.dispatchEvent(new Event('input', { bubbles: true }));
+    const text = (document.querySelector('#policy-winners') || {}).textContent || '';
+    budgetAction(g, 'withdraw'); budgetAction(g, 'discard'); Object.assign(c.policy, p0); c.policyChoice = null; UI.renderTab();
+    return { text };
+  });
+  if (!works.err) console.log('Public works: ' + works.text.slice(Math.max(0, works.text.indexOf('Public works 0.0 →'))).replace(/\s+/g, ' ').slice(0, 300));
+  if (works.err || !/Public works 0\.0 → 1\.5% of GDP/.test(works.text) || !/raises output by about/.test(works.text)) errors.push('Public works did not show its jobs and multiplier: ' + (works.err || works.text.slice(0, 300)));
   // Who gains, who loses from money growth: a printing government's slider shows savers, wage earners and debtors.
   const mwin = await page.evaluate(() => {
     const c = App.game.countries[App.game.player], law0 = c.laws.monetary, mg0 = c.policy.moneyGrowth;
@@ -284,10 +306,12 @@ const { chromium } = require('playwright');
   for (const t of ['leader', 'politics', 'military', 'world', 'research']) { await openTab(t); await drain(); }
   // The record of a war: the player at war shows its dead, the casualty chart and the latest battles.
   await page.evaluate(() => {
-    const g = App.game, c = g.countries[g.player], n = getNeighbors(g, c.id).find(id => !atWarWith(g, c.id, id));
+    // The strongest neighbour at peace with us, so the war cannot end in a capitulation within the four test battles.
+    const g = App.game, c = g.countries[g.player];
+    const n = getNeighbors(g, c.id).filter(id => !atWarWith(g, c.id, id) && g.countries[id].alive).sort((a, b) => g.countries[b].army - g.countries[a].army)[0];
     if (n == null) return;
     g.truces = {}; const w = declareWar(g, c.id, n);
-    for (let i = 0; i < 4; i++) fightFronts(g, w), warToll(g, w), g.month++;
+    for (let i = 0; i < 4 && g.wars.includes(w); i++) fightFronts(g, w), warToll(g, w), g.month++;
     g.month -= 4;
   });
   await openTab('military'); await drain();
@@ -338,17 +362,18 @@ const { chromium } = require('playwright');
     UI.renderTab(); return document.getElementById('tab-body').textContent;
   });
   if (!/Economy: Inflation eats savings \(\d+% a year\) −?-?\d/.test(painShown)) errors.push('The Politics tab should list the economic pain each interest group carries');
-  // A bill under debate can be forced: the Politics tab shows its cost and the rivals it makes.
+  // A bill under debate can be forced: the Legislature page shows its cost and the rivals it makes.
   const billUp = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player];
     if (!c.reform) for (const cat of LAW_KEYS) { const o = Object.keys(LAW_CATS[cat].opts).find(x => x !== c.laws[cat] && !(cat === 'monetary' && x === 'gold')); if (o && proposeLaw(g, c, cat, o).ok) break; }
-    UI.renderTab(); return !!c.reform;
+    UI.tab = 'legislature'; UI.renderTab(); return !!c.reform;
   });
   if (billUp) {
     const pol = await page.$eval('#tab-body', el => el.textContent);
     if (!/(Decree it|Force the vote) \(−\d+ legitimacy\)/.test(pol) || !/Forcing it costs no political capital/.test(pol)) errors.push('The bill under debate should show what forcing it costs');
-    if (!/Mandate: (strong|fair|thin|weak|exhausted)/.test(pol)) errors.push('The Politics tab should show the mandate and its causes');
+    if (!/Mandate: (strong|fair|thin|weak|exhausted)/.test(pol)) errors.push('The Legislature page should show the mandate and its causes');
   }
+  await page.evaluate(() => { UI.tab = 'politics'; UI.renderTab(); });
   // A price paid is a promise, listed under the Economy tab's sliders.
   const promised = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player];
@@ -751,6 +776,30 @@ const { chromium } = require('playwright');
     return { dups, synced };
   });
   if (!wsSyncCheck.skip && (wsSyncCheck.dups.length || !wsSyncCheck.synced)) errors.push('Workspace floating window ID uniqueness/sync failed: ' + JSON.stringify(wsSyncCheck));
+  // The map follows the open window: opening a Trade window shows the trade map; the player's own map mode then
+  // wins over focusing a window, until another window is opened.
+  const follow = await page.evaluate(() => {
+    if (typeof Workspace === 'undefined' || !Workspace.followMap) return { skip: true };
+    const before = UI.mapMode;
+    Workspace.openWindow('trade', null, 'Trade');
+    const opened = UI.mapMode;
+    document.querySelector('#map-modes [data-mode="political"]').click();
+    const manual = UI.mapMode;
+    const win = [...document.querySelectorAll('.ws-win')].pop();
+    Workspace.focusedId = null; if (win) win.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    const afterFocus = UI.mapMode;
+    Workspace.openWindow('military', null, 'Military');
+    const second = UI.mapMode;
+    // A card names its own story: the Peoples and faiths card opens the culture map.
+    UI.tab = 'pops'; UI.renderTab();
+    const peoples = [...document.querySelectorAll('#tab-body [data-ws-card]')].find(el => el.dataset.mapMode === 'culture');
+    if (peoples) Workspace.openWindow('pops', peoples.dataset.wsCard, 'Peoples and faiths');
+    const card = peoples ? UI.mapMode : 'no Peoples card';
+    document.querySelectorAll('.ws-win [data-ws-win-close]').forEach(btn => btn.click());
+    document.querySelector('#map-modes [data-mode="' + before + '"]').click();
+    return { opened, manual, afterFocus, second, card };
+  });
+  if (!follow.skip && (follow.opened !== 'trade' || follow.manual !== 'political' || follow.afterFocus !== 'political' || follow.second !== 'wars' || follow.card !== 'culture')) errors.push('The map should follow the open window, and the player\'s own map mode should win until another window opens: ' + JSON.stringify(follow));
   await drain();
   const impOk = await page.evaluate(async () => {
     const bad = await App.importSaveText('not json');

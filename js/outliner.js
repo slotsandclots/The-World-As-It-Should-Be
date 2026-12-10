@@ -55,15 +55,15 @@ function outlinerSections(game, c) {
     polItems.push({ label: 'Budget drafted, not put', detail: 'draft', cls: 'muted', tab: 'economy' });
   }
   for (const pr of c.promises || []) {
-    const F = FACTIONS[pr.f];
+    const F = typeof promiseHolder === 'function' ? promiseHolder(c, pr) : FACTIONS[pr.f];
     if (!F) continue;
     const left = Math.max(0, (pr.until || game.month) - game.month);
     const broken = pr.kind === 'policy' && typeof promiseBrokenBy === 'function' && promiseBrokenBy(pr, c.policy);
     const what = pr.kind === 'policy' && POLICY_LIMITS[pr.key] ? POLICY_LIMITS[pr.key].label : 'Bill';
     polItems.push({
       label: `${F.name}: ${what}`,
-      detail: broken ? 'breaks!' : `${left}m`,
-      cls: broken ? 'bad' : left <= 3 ? 'warn' : 'muted',
+      detail: broken ? 'breaks!' : pr.pending ? 'if it passes' : `${left}m`,
+      cls: broken ? 'bad' : !pr.pending && left <= 3 ? 'warn' : 'muted',
       tab: pr.kind === 'policy' ? 'economy' : 'politics',
     });
   }
@@ -217,8 +217,8 @@ function factionLoyaltyParts(game, c, f) {
     if (c.sezCount) add('Special economic zones', -(c.sezCount || 0) * 3);
     const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
     if (subCount) add(`Industrial subsidies (${subCount})`, subCount * 2);
-    add(`Welfare & health (${(p.welfare + (p.health || 0)).toFixed(1)}% GDP)`, (p.welfare + (p.health || 0) - 8) * 1.5);
-    add(`Income tax (${Math.round(p.tax * 100)}%)`, -(p.tax - 0.25) * 40);
+    add(`Welfare, health & public works (${(p.welfare + (p.health || 0) + (p.publicWorks || 0)).toFixed(1)}% GDP)`, (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5);
+    add(`Taxes on the poor (income tax ${Math.round(p.tax * paidTaxMult('lower', p) * 100)}%${p.excise ? `, excise ${Math.round(p.excise * 100)}%` : ''})`, -(taxFelt(p, 'lower') - 0.25) * 40);
     add('Economic system of regime', -g.econ * 12);
     if (p.police > 3) add(`Heavy policing (${p.police.toFixed(1)}% GDP)`, -Math.max(0, p.police - 3) * 3);
     add('Economic growth', growthA);
@@ -229,7 +229,7 @@ function factionLoyaltyParts(game, c, f) {
     add('Economic system of regime', g.econ * 12);
     const banCount = E && E.exportBans ? Object.keys(E.exportBans).filter(k => E.exportBans[k]).length : 0;
     if (banCount) add(`Export bans (${banCount})`, -banCount * 2);
-    add(`Income tax (${Math.round(p.tax * 100)}%)`, -(p.tax - 0.25) * 80);
+    add(`Taxes on the rich (income tax ${Math.round(p.tax * paidTaxMult('upper', p) * 100)}%${p.landTax ? `, land ${Math.round(p.landTax * 100)}%` : ''})`, -(taxFelt(p, 'upper') - 0.25) * 80);
     add(`Infrastructure (${p.infrastructure.toFixed(1)}% GDP)`, (p.infrastructure - 3) * 2);
     add('Corruption', -c.corruption * 0.1);
     add('Economic growth', growthA * 2);
