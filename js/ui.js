@@ -1091,6 +1091,12 @@ const UI = {
     const g = App.game;
     switch (act) {
       case 'tab': this.tab = ds.tab; $('#tab-body').scrollTop = 0; this.renderTab(); return;
+      // Open the card of another page that holds a control (ds.has, a selector) as a window beside this one
+      // (ROADMAP: Windows instead of tabs); without windows, open that page.
+      case 'wincard':
+        if (typeof Workspace !== 'undefined' && Workspace.openCardWith) Workspace.openCardWith(ds.tab, ds.has, ds.title, this._actSrc);
+        else { this.tab = ds.tab; $('#tab-body').scrollTop = 0; this.renderTab(); }
+        return;
       case 'select': {
         const id = +ds.id;
         if (!this.choosing && id >= 0 && id !== g.player) this.tab = 'diplomacy';

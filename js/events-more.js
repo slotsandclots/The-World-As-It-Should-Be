@@ -222,7 +222,7 @@ EVENTS.push(
         run: (game, c) => { evBumpPolicy(c, 'health', 0.6); return 'The Grand Civic Hospital opens its wards to the city.'; } },
       { label: 'Found a polytechnic academy (+0.6% education)', fx: { intelligentsia: 6, business: 2 },
         cond: (game, c) => (c.policy.education || 0) <= POLICY_LIMITS.education.max - 0.6,
-        run: (game, c) => { evBumpPolicy(c, 'education', 0.6); if (c.research && c.research.current) c.research.progress += 12; return 'Engineers and scholars flock to the new polytechnic.'; } },
+        run: (game, c) => { evBumpPolicy(c, 'education', 0.6); if (c.research && c.research.current) c.research.progress += 12 * TECH_COST_SCALE; return 'Engineers and scholars flock to the new polytechnic.'; } },
       { label: 'Direct the bequest to military barracks and medicine', fx: { military: 5, intelligentsia: -3 },
         run: (game, c) => { c.army *= 1.03; for (const g of c.generals || []) g.favor = (g.favor || 0) + 6; return 'The army gains a modern field-hospital corps.'; } },
     ],
@@ -578,7 +578,7 @@ EVENTS.push(
       { label: 'Build a dazzling pavilion of iron and glass', fx: { money: -0.006, approval: 5, legitimacy: 4 },
         run: (game, c) => {
           for (const n of getNeighbors(game, c.id)) addRel(game, c.id, n, 8);
-          if (c.research && c.research.current) c.research.progress += 15;
+          if (c.research && c.research.current) c.research.progress += 15 * TECH_COST_SCALE;
           return 'Envoys and inventors flock to the capital. Neighbor relations +8 and research leaps ahead.';
         } },
       { label: 'Host a practical trade fair for manufacturers', fx: { money: -0.002, business: 5 },
@@ -599,7 +599,7 @@ EVENTS.push(
       { label: 'Raise university and research stipends (+0.8% education)', fx: { intelligentsia: 6 },
         ai: (game, c) => 0.5 + Math.max(0, -c.ideo.auth) * 0.8 + (evTrait(c, 'reformer') || evTrait(c, 'technocrat') ? 0.5 : 0),
         cond: (game, c) => (c.policy.education || 0) <= POLICY_LIMITS.education.max - 0.8,
-        run: (game, c) => { evBumpPolicy(c, 'education', 0.8); if (c.research && c.research.current) c.research.progress += 10; return 'Better laboratories and salaries persuade scholars to stay.'; } },
+        run: (game, c) => { evBumpPolicy(c, 'education', 0.8); if (c.research && c.research.current) c.research.progress += 10 * TECH_COST_SCALE; return 'Better laboratories and salaries persuade scholars to stay.'; } },
       { label: 'Raise professional pay across the board (+2% wages)', fx: { intelligentsia: 4, business: -3 },
         ai: (game, c) => 0.3 + Math.max(0, -c.ideo.econ) * 1.0,
         run: (game, c) => { evBumpWage(c, 1.02); return 'Higher pay stems the departures, though employers feel the cost.'; } },
@@ -779,7 +779,7 @@ EVENTS.push(
         ai: (game, c) => 0.3 + Math.max(0, -c.ideo.auth) * 1.4 + (free(c) ? 0.3 : 0),
         run: (game, c, ctx) => {
           if (ctx.other != null && game.countries[ctx.other]) addRel(game, c.id, ctx.other, -20);
-          if (c.research && c.research.current) c.research.progress += 8;
+          if (c.research && c.research.current) c.research.progress += 8 * TECH_COST_SCALE;
           return 'The exile settles in the capital. Neighbor relations −20.';
         } },
       { label: 'Hand them over to keep the peace on our border', fx: { freedom: -4, intelligentsia: -8 },
