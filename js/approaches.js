@@ -422,7 +422,6 @@ function tickApproaches(game) {
       F.approached[kind] = game.month;
       const st = (game.stats = game.stats || {}).approaches = game.stats.approaches || {};
       st[kind] = (st[kind] || 0) + 1;
-      if (game._apLog) game._apLog.push([kind, F.id, c.id]);
       if (c.id === game.player) {
         // One approach at a time: another waits its turn (the asker tries again later).
         if (game.pending.some(p => p.type === 'event' && (eventById(p.id) || {}).approach)) { F.approached[kind] = null; continue; }
