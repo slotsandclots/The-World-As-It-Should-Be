@@ -508,12 +508,49 @@ const { chromium } = require('playwright');
   await openTab('trade');
   if (!(await page.$('#tab-body table.list'))) errors.push('The Trade screen should list our trade by good');
   { const tt = await page.$eval('#tab-body', el => el.textContent);
-    if (!/Trade actions/.test(tt) || !/Set tariffs \(Economy\)/.test(tt) || !/Export bans & stockpiles/.test(tt)) errors.push('The Trade tab should show Trade actions with tariffs, bans, and stockpiles');
+    if (!/Trade actions/.test(tt) || !/Set tariffs/.test(tt) || !/Export bans & stockpiles/.test(tt)) errors.push('The Trade tab should show Trade actions with tariffs, bans, and stockpiles');
     // Each shortage carries what the player can do about it, beside the trouble itself.
     if (/met/.test(tt) && (await page.$('#tab-body .alert-row')) && !(await page.$('#tab-body .alert-row .trade-fix button'))) errors.push('Each shortage should offer what we can do about it (build, an agreement, tariffs)'); }
   // A good in the trading partners table opens its buyers and sellers as charts.
   const goodLink = await page.$('#tab-body [data-act="piegood"]');
   if (goodLink) { await goodLink.click(); if (!(await page.$('#tab-body .pie[data-pie^="good-"]'))) errors.push('Clicking a good should show who we buy it from and sell it to'); }
+  // Windows instead of tabs, step 1 (the Trade trial): the page's Windows menu opens its cards as small windows,
+  // side by side; a pinned window stays when H hides the others; "Set tariffs" in a window opens the Economy
+  // card with the tariff slider beside it; a tick keeps a window's scroll; a narrow screen shows one sheet.
+  {
+    const snap = await page.evaluate(() => wsSnapBox({ x: 13, y: 70, w: 300, h: 200 }, { left: 8, top: 60, right: 1000, bottom: 800 }, [{ x: 600, y: 300, w: 300, h: 200 }]));
+    if (snap.x !== 8 || snap.y !== 60) errors.push('A window dragged near the screen edge should snap to it: ' + JSON.stringify(snap));
+    await page.click('[data-ws-act="cards-menu"]');
+    const menu = await page.$$eval('#ws-cards-pop [data-ws-menu="card"]', els => els.map(e => e.dataset.key));
+    for (const k of ['overview', 'actions', 'shortages', 'goods', 'balance']) if (!menu.includes(k)) errors.push('The Trade Windows menu should list the card ' + k + ': ' + menu.join(','));
+    await page.click('#ws-cards-pop [data-ws-menu="all"]');
+    const tiled = await page.evaluate(() => {
+      const wins = [...document.querySelectorAll('.ws-win')].map(el => el.getBoundingClientRect());
+      const panel = document.getElementById('panel').getBoundingClientRect();
+      const overlap = wins.some((a, i) => wins.some((b, j) => i < j && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1));
+      return { n: wins.length, overlap, overPanel: wins.some(r => r.right > panel.left + 1) };
+    });
+    if (tiled.n !== menu.length || tiled.overlap || tiled.overPanel) errors.push('Open all side by side should open every Trade card as windows that neither overlap nor cover the panel: ' + JSON.stringify(tiled));
+    await page.keyboard.press('Escape');
+    await page.click('.ws-win[data-ws-win="trade::shortages"] [data-ws-win-pin]');
+    await page.keyboard.press('h');
+    const shown = await page.$$eval('.ws-win', els => els.filter(el => getComputedStyle(el).display !== 'none').map(el => el.dataset.wsWin));
+    if (shown.length !== 1 || shown[0] !== 'trade::shortages') errors.push('H should hide every window but the pinned one: ' + shown.join(','));
+    await page.keyboard.press('h');
+    const back = await page.$$eval('.ws-win', els => els.filter(el => getComputedStyle(el).display !== 'none').length);
+    if (back !== menu.length) errors.push('Pressing H again should bring the windows back: ' + back);
+    await page.click('.ws-win[data-ws-win="trade::actions"] [data-act="wincard"]');
+    const tariffWin = await page.$('.ws-win [data-policy="tariff"]');
+    if (!tariffWin) errors.push('Set tariffs in a Trade window should open the Economy card with the tariff slider as a window');
+    const scroll = await page.evaluate(() => { const b = document.querySelector('.ws-win[data-ws-win="trade::goods"] .ws-body'); b.scrollTop = 40; UI.refresh(); return b.scrollTop; });
+    if (scroll < 30) errors.push('A window should keep its scroll position when the game refreshes: ' + scroll);
+    await page.setViewportSize({ width: 800, height: 900 });
+    const sheets = await page.$$eval('.ws-win', els => els.filter(el => getComputedStyle(el).display !== 'none').map(el => el.getBoundingClientRect().width));
+    if (sheets.length !== 1 || sheets[0] < 790) errors.push('On a narrow screen windows should show as one full-width sheet: ' + JSON.stringify(sheets));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.click('[data-ws-act="reset-all"]');
+    if (await page.$('.ws-win')) errors.push('Reset layout should close the windows');
+  }
   const modes = await page.$$eval('#map-modes [data-mode]', els => els.map(e => e.dataset.mode));
   for (const m of modes) { await page.click(`[data-mode="${m}"]`); }
   // Capital & Debt flow view + interactive gradient legends.

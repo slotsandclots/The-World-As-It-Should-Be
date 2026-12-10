@@ -31,6 +31,11 @@ const TECHS = {
   statistics: { name: 'National Statistics', cat: 'Statecraft', cost: 200, req: ['civilService'], desc: '+5% tax revenue.', taxEff: 0.05 },
   publicRelations: { name: 'Public Relations', cat: 'Statecraft', cost: 240, req: ['broadcasting'], desc: '+1 approval, and the newspapers warm to us (+10 points of attitude, as a chief of staff two points more skilled would win).', approval: 1, press: 0.1 },
 };
+// Stopgap for research pace (December 2026): at the costs above the leading nation had every
+// technology by about year 20 and the median nation by year 30–40. Every cost is multiplied by
+// this until the era-based technology tree with production methods replaces this table.
+const TECH_COST_SCALE = 6;
+for (const id in TECHS) TECHS[id].cost = Math.round(TECHS[id].cost * TECH_COST_SCALE / 5) * 5;
 const TECH_KEYS = Object.keys(TECHS);
 const TECH_CATS = ['Industry', 'Land', 'Society', 'Military', 'Statecraft'];
 

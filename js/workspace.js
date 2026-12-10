@@ -1,5 +1,11 @@
 // Phase 7: Floating draggable/resizable windows, top-bar watch list, and per-tab card customization.
 // Strictly read-only on simulation state; persists UI layout preferences in localStorage.
+// ROADMAP "Windows instead of tabs", step 1: a page's cards open from its "Windows" menu as small windows
+// that snap to the screen's and each other's edges, can be pinned (locked in place, kept when the others
+// are hidden with H), refresh on each tick without losing scroll, focus or open sections, and become
+// full-screen sheets, one at a time, on a narrow screen. The Trade page is the trial: its cards carry
+// stable keys (data-card), and its "Set tariffs" and "Stockpiles" buttons open the Economy card that
+// holds them beside it instead of leaving the page.
 
 const WORKSPACE_STORAGE_KEY = 'twaisb_workspace_v1';
 
@@ -48,6 +54,23 @@ function wsApplyOrderKeys(defaultKeys, savedOrder) {
     }
   }
   return out;
+}
+
+// Snap a window's box to the nearest edge within `dist` pixels: the screen's (bounds) and other windows'
+// (each {x, y, w, h}), sitting flush against them or a small gap apart. Returns the new {x, y}.
+function wsSnapBox(box, bounds, others, dist) {
+  const gap = 6, d = dist == null ? 14 : dist;
+  const xs = [bounds.left, bounds.right - box.w], ys = [bounds.top, bounds.bottom - box.h];
+  for (const o of others || []) {
+    xs.push(o.x, o.x + o.w + gap, o.x - box.w - gap, o.x + o.w - box.w);
+    ys.push(o.y, o.y + o.h + gap, o.y - box.h - gap, o.y + o.h - box.h);
+  }
+  const near = (v, list) => {
+    let best = v, bd = d + 1;
+    for (const t of list) { const dd = Math.abs(t - v); if (dd <= d && dd < bd) { best = t; bd = dd; } }
+    return best;
+  };
+  return { x: near(box.x, xs), y: near(box.y, ys) };
 }
 
 function wsDefaultPrefs() {
@@ -210,6 +233,9 @@ const Workspace = {
   installed: false,
   initialized: false,
   winEls: new Map(),
+  hideAll: false,
+  menuOpen: false,
+  focusedId: null,
 
   tabLabel(tabId) {
     if (typeof TABS !== 'undefined') {
@@ -272,6 +298,11 @@ const Workspace = {
           this.resetTabCards(UI.tab);
         } else if (act === 'reset-all') {
           this.resetLayout();
+        } else if (act === 'cards-menu') {
+          e.stopPropagation();
+          this.toggleCardsMenu(btn);
+        } else if (act === 'hide-all') {
+          this.toggleHideAll();
         }
       });
     }
@@ -345,6 +376,51 @@ const Workspace = {
         this.closeWatchPopover();
       });
     }
+
+    // 3b. The page's "Windows" menu: each card of the page, opened or closed as its own window.
+    if (!document.getElementById('ws-cards-pop')) {
+      const pop = document.createElement('div');
+      pop.id = 'ws-cards-pop';
+      pop.className = 'hidden';
+      pop.setAttribute('role', 'dialog');
+      pop.setAttribute('aria-label', 'Open this page\'s cards as windows');
+      document.body.appendChild(pop);
+      pop.addEventListener('click', e => {
+        const b = e.target.closest('[data-ws-menu]');
+        if (!b) return;
+        const act = b.dataset.wsMenu;
+        if (act === 'close') { this.closeCardsMenu(); return; }
+        if (act === 'card') {
+          const id = `${UI.tab}::${b.dataset.key}`;
+          if (this.prefs.windows.some(w => w.id === id)) this.closeWindow(id);
+          else this.openWindow(UI.tab, b.dataset.key, b.dataset.title);
+        } else if (act === 'all') this.tileTab(UI.tab);
+        else if (act === 'none') this.closeTabWindows(UI.tab);
+        this.renderCardsMenu();
+      });
+      document.addEventListener('click', e => {
+        if (!this.menuOpen) return;
+        // The menu redraws itself on a click, so the clicked button may be gone by now: use the event's path.
+        const path = e.composedPath ? e.composedPath() : [];
+        if (path.includes(pop) || e.target.closest('#ws-cards-pop') || e.target.closest('[data-ws-act="cards-menu"]')) return;
+        this.closeCardsMenu();
+      });
+    }
+
+    // H hides every window that is not pinned (and shows them again); Escape closes the Windows menu.
+    window.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target && e.target.matches && e.target.matches('input, select, textarea')) return;
+      if (typeof UI !== 'undefined' && (UI.choosing || (UI.modalOpen && UI.modalOpen()))) return;
+      if (e.key === 'Escape' && this.menuOpen) { this.closeCardsMenu(); return; }
+      if ((e.key === 'h' || e.key === 'H') && this.prefs.windows.length) { e.preventDefault(); this.toggleHideAll(); }
+    });
+    // Keep every window on screen when the browser window shrinks.
+    window.addEventListener('resize', () => {
+      let moved = false;
+      for (const cfg of this.prefs.windows) moved = this.clampCfg(cfg) || moved;
+      if (moved) { this.placeAll(); wsSavePrefs(this.prefs); }
+    });
 
     // 4. Floating windows overlay layer
     if (!document.getElementById('ws-layer')) {
@@ -447,8 +523,10 @@ const Workspace = {
     const infos = [];
     cards.forEach((card, idx) => {
       const heading = card.querySelector('h3, h4, .formal, .paper-title');
-      const rawTitle = heading ? heading.textContent.trim().replace(/\s+/g, ' ') : `Card ${idx + 1}`;
-      const base = wsSlug(rawTitle, `card-${idx + 1}`);
+      // A card may name itself (data-card, data-card-title) so its key stays the same when its heading
+      // changes (a count, or the good it shows); otherwise the key comes from the heading.
+      const rawTitle = card.dataset.cardTitle || (heading ? heading.textContent.trim().replace(/\s+/g, ' ') : `Card ${idx + 1}`);
+      const base = card.dataset.card ? wsSlug(card.dataset.card, `card-${idx + 1}`) : wsSlug(rawTitle, `card-${idx + 1}`);
       const count = (used.get(base) || 0) + 1;
       used.set(base, count);
       const key = count === 1 ? base : `${base}-${count}`;
@@ -577,27 +655,186 @@ const Workspace = {
       (this.prefs.cardHidden[UI.tab] && this.prefs.cardHidden[UI.tab].length)
     );
 
+    const openHere = this.prefs.windows.filter(w => w.tab === UI.tab && w.cardKey).length;
     bar.innerHTML =
+      `<button data-ws-act="cards-menu" title="Open this page's cards as small windows over the map">▦ Windows${openHere ? ` <span class="ws-count">${openHere}</span>` : ''}</button>` +
       `<button data-ws-act="popout" title="Open ${esc(this.tabLabel(UI.tab))} in a floating draggable window">⧉ Pop out</button>` +
       `<button data-ws-act="customize" class="${this.customizing ? 'active' : ''}" title="Hide, reorder, or pop out individual cards in this tab">⚙ ${this.customizing ? 'Done' : 'Cards'}</button>` +
       (stats.hiddenCount > 0 && !this.customizing
         ? `<span class="ws-hidden-pill" data-ws-act="customize" title="Click to manage hidden cards">${stats.hiddenCount} hidden</span>`
         : '') +
       `<span class="ws-sep"></span>` +
+      (this.prefs.windows.length
+        ? `<button data-ws-act="hide-all" class="${this.hideAll ? 'active' : ''}" title="${this.hideAll ? 'Show the hidden windows' : 'Hide every window that is not pinned'} (H)">${this.hideAll ? 'Show (H)' : 'Hide (H)'}</button>`
+        : '') +
       (this.customizing && tabCustomized
         ? `<button data-ws-act="reset-tab" title="Restore default cards for this tab">Reset tab</button>`
         : '') +
       (this.hasCustomLayout()
-        ? `<button data-ws-act="reset-all" title="Close floating windows and restore default card layouts">↺ Reset layout</button>`
+        ? `<button data-ws-act="reset-all" title="Close floating windows and restore default card layouts">↺ Reset</button>`
         : '');
 
     this.renderWindows();
+    if (this.menuOpen) this.renderCardsMenu();
+  },
+
+  /* ---------- The page's Windows menu ---------- */
+  toggleCardsMenu(anchor) {
+    if (this.menuOpen) { this.closeCardsMenu(); return; }
+    const pop = document.getElementById('ws-cards-pop');
+    if (!pop) return;
+    this.menuOpen = true;
+    this.renderCardsMenu();
+    pop.classList.remove('hidden');
+    const rect = anchor.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - 300, rect.left)) + 'px';
+    pop.style.top = Math.min(window.innerHeight - 160, rect.bottom + 6) + 'px';
+  },
+
+  closeCardsMenu() {
+    this.menuOpen = false;
+    const pop = document.getElementById('ws-cards-pop');
+    if (pop) pop.classList.add('hidden');
+  },
+
+  // The cards of the page in the side panel, as #tab-body shows them (tagged by applyCardLayout).
+  pageCards() {
+    const body = document.getElementById('tab-body');
+    if (!body) return [];
+    return Array.from(body.children)
+      .filter(el => el.classList && el.classList.contains('card') && el.dataset.wsCard)
+      .map(el => ({ key: el.dataset.wsCard, title: el.dataset.wsCardTitle || el.dataset.wsCard }));
+  },
+
+  renderCardsMenu() {
+    const pop = document.getElementById('ws-cards-pop');
+    if (!pop || typeof UI === 'undefined') return;
+    const cards = this.pageCards();
+    const open = new Set(this.prefs.windows.filter(w => w.tab === UI.tab).map(w => w.cardKey));
+    let html = `<div class="wsp-head"><b>${esc(this.tabLabel(UI.tab))} windows</b><button data-ws-menu="close" style="padding:1px 7px;font-size:11px">Done</button></div>`;
+    html += '<p class="wsp-note">Each card opens as a small window over the map. Drag it by its title, pin it to keep it in place, and press H to hide the others.</p>';
+    if (!cards.length) html += '<p class="wsp-note">This page has no cards to open.</p>';
+    for (const c of cards) {
+      const on = open.has(c.key);
+      html += `<button class="wsp-card ${on ? 'on' : ''}" data-ws-menu="card" data-key="${esc(c.key)}" data-title="${esc(c.title)}" title="${on ? 'Close this window' : 'Open as a window'}"><span>${esc(c.title)}</span><small>${on ? 'open ✓' : 'open'}</small></button>`;
+    }
+    if (cards.length > 1) {
+      html += `<div class="wsp-foot"><button data-ws-menu="all" title="Open every card of this page as windows, side by side over the map">Open all side by side</button>` +
+        (open.size ? `<button data-ws-menu="none">Close these</button>` : '') + '</div>';
+    }
+    pop.innerHTML = html;
+  },
+
+  // The free part of the screen: everything left of the side panel, below the top bar.
+  mapArea() {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const panel = document.getElementById('panel');
+    const top = document.getElementById('topbar');
+    const pr = panel ? panel.getBoundingClientRect() : null;
+    const right = pr && pr.width && pr.left > vw * 0.4 ? pr.left - 8 : vw - 8;
+    const tb = top ? top.getBoundingClientRect().bottom : 54;
+    return { left: 8, top: Math.max(54, Math.round(tb) + 6), right: Math.max(300, right), bottom: vh - 8 };
+  },
+
+  // Open every card of a page as windows, in columns across the map from the left.
+  tileTab(tabId) {
+    const cards = tabId === UI.tab ? this.pageCards() : [];
+    if (!cards.length) return;
+    const A = this.mapArea(), w = 330, gap = 8;
+    const cols = Math.max(1, Math.floor((A.right - A.left + gap) / (w + gap)));
+    const perCol = Math.ceil(cards.length / cols);
+    const h = Math.max(220, Math.floor((A.bottom - A.top - gap * (perCol - 1)) / perCol));
+    this.batching = true;
+    cards.forEach((c, i) => {
+      const col = Math.floor(i / perCol), row = i % perCol;
+      const box = { x: A.left + col * (w + gap), y: A.top + row * (h + gap), w, h };
+      const id = `${tabId}::${c.key}`;
+      const cfg = this.prefs.windows.find(x => x.id === id);
+      if (cfg) { Object.assign(cfg, box); this.clampCfg(cfg); }
+      else this.openWindow(tabId, c.key, c.title, box);
+    });
+    this.batching = false;
+    wsSavePrefs(this.prefs);
+    this.renderWindows();
+    this.placeAll();
+    this.onTabRendered();
+  },
+
+  closeTabWindows(tabId) {
+    for (const w of this.prefs.windows.filter(x => x.tab === tabId && x.cardKey)) this.closeWindow(w.id);
+  },
+
+  toggleHideAll() {
+    this.hideAll = !this.hideAll;
+    const layer = document.getElementById('ws-layer');
+    if (layer) layer.classList.toggle('ws-hide-unpinned', this.hideAll);
+    if (!this.hideAll) this.renderWindows();
+    this.onTabRendered();
+    if (typeof UI !== 'undefined' && UI.toast) {
+      const n = this.prefs.windows.filter(w => !w.pinned).length;
+      UI.toast(this.hideAll ? `${n} window${n === 1 ? '' : 's'} hidden. Press H to bring ${n === 1 ? 'it' : 'them'} back.` : 'Windows shown.', 'good');
+    }
+  },
+
+  // Open the card of another page that holds `selector` (a slider, a table) as a window, beside the
+  // window it was asked from when there is one. Falls back to opening that page in the side panel.
+  openCardWith(tabId, selector, title, srcEl) {
+    const methodName = TAB_VIEW_METHODS[tabId];
+    const nation = UI.player(), g = App.game;
+    let hit = null;
+    if (methodName && nation && typeof document !== 'undefined') {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = UI[methodName].call(UI, nation, g);
+      hit = this.tagCards(tmp).find(info => (info.el.matches && info.el.matches(selector)) || info.el.querySelector(selector));
+    }
+    if (!hit) {
+      UI.tab = tabId;
+      const tb = document.getElementById('tab-body');
+      if (tb) tb.scrollTop = 0;
+      UI.renderTab();
+      return null;
+    }
+    const existing = this.prefs.windows.find(w => w.id === `${tabId}::${hit.key}`);
+    if (existing) {
+      if (this.hideAll) this.toggleHideAll();
+      this.focusWindow(existing.id);
+      return existing;
+    }
+    let box = null;
+    const from = srcEl && srcEl.closest ? srcEl.closest('.ws-win') : null;
+    const fromCfg = from && this.prefs.windows.find(w => w.id === from.dataset.wsWin);
+    if (fromCfg) {
+      const A = this.mapArea(), w = Math.max(320, fromCfg.w), h = Math.max(300, fromCfg.h);
+      const right = fromCfg.x + fromCfg.w + 6;
+      box = { x: right + w <= A.right ? right : Math.max(A.left, fromCfg.x - w - 6), y: fromCfg.y, w, h };
+    }
+    return this.openWindow(tabId, hit.key, title || hit.title, box);
   },
 
   /* ---------- Floating Windows ---------- */
-  openWindow(tabId, cardKey, cardTitle) {
+  // Keep a window's box on screen; true when it moved.
+  clampCfg(cfg) {
+    const vw = window.innerWidth, vh = window.innerHeight, ox = cfg.x, oy = cfg.y, ow = cfg.w, oh = cfg.h;
+    cfg.w = Math.max(280, Math.min(vw - 16, cfg.w));
+    cfg.h = Math.max(220, Math.min(vh - 62, cfg.h));
+    cfg.x = Math.max(8, Math.min(vw - Math.min(cfg.w, 160), cfg.x));
+    cfg.y = Math.max(54, Math.min(vh - 64, cfg.y));
+    return cfg.x !== ox || cfg.y !== oy || cfg.w !== ow || cfg.h !== oh;
+  },
+
+  placeAll() {
+    for (const cfg of this.prefs.windows) {
+      const el = this.winEls.get(cfg.id);
+      if (!el) continue;
+      el.style.left = cfg.x + 'px'; el.style.top = cfg.y + 'px';
+      el.style.width = cfg.w + 'px'; el.style.height = cfg.h + 'px';
+    }
+  },
+
+  openWindow(tabId, cardKey, cardTitle, box) {
     const winKey = cardKey ? `${tabId}::${cardKey}` : tabId;
     const existing = this.prefs.windows.find(w => w.id === winKey);
+    if (this.hideAll) this.toggleHideAll();
     if (existing) {
       this.focusWindow(winKey);
       return existing;
@@ -619,8 +856,11 @@ const Workspace = {
       y,
       w,
       h,
+      pinned: false,
     };
+    if (box) { Object.assign(cfg, box); this.clampCfg(cfg); }
     this.prefs.windows.push(cfg);
+    if (this.batching) return cfg;
     wsSavePrefs(this.prefs);
     this.renderWindows();
     this.focusWindow(winKey);
@@ -629,14 +869,49 @@ const Workspace = {
   },
 
   closeWindow(winId) {
+    const wasFocused = this.focusedId === winId;
     this.prefs.windows = this.prefs.windows.filter(w => w.id !== winId);
     wsSavePrefs(this.prefs);
     const el = this.winEls.get(winId);
     if (el) { el.remove(); this.winEls.delete(winId); }
+    // The next window comes to the front (on a narrow screen, the next sheet).
+    const rest = this.prefs.windows;
+    if (wasFocused && rest.length) this.focusWindow(rest[rest.length - 1].id);
+    if (this.hideAll && !rest.some(w => !w.pinned)) {
+      this.hideAll = false;
+      const layer = document.getElementById('ws-layer');
+      if (layer) layer.classList.remove('ws-hide-unpinned');
+    }
     this.onTabRendered();
   },
 
+  togglePin(winId) {
+    const cfg = this.prefs.windows.find(w => w.id === winId);
+    if (!cfg) return;
+    cfg.pinned = !cfg.pinned;
+    wsSavePrefs(this.prefs);
+    const el = this.winEls.get(winId);
+    if (el) {
+      el.classList.toggle('ws-pinned', cfg.pinned);
+      const b = el.querySelector('[data-ws-win-pin]');
+      if (b) { b.classList.toggle('active', cfg.pinned); b.title = this.pinTitle(cfg); }
+    }
+  },
+
+  pinTitle(cfg) {
+    return cfg.pinned ? 'Unpin: let it move again, and hide with the others' : 'Pin: lock it in place and keep it when the others are hidden (H)';
+  },
+
+  // On a narrow screen only the front window shows, as a full-screen sheet; this brings the next one up.
+  nextSheet(winId) {
+    const ids = this.prefs.windows.map(w => w.id);
+    if (ids.length < 2) return;
+    const i = ids.indexOf(winId);
+    this.focusWindow(ids[(i + 1) % ids.length]);
+  },
+
   focusWindow(winId) {
+    this.focusedId = winId;
     this.zTop += 1;
     for (const [id, el] of this.winEls.entries()) {
       el.classList.toggle('ws-focused', id === winId);
@@ -653,12 +928,15 @@ const Workspace = {
     el.style.width = cfg.w + 'px';
     el.style.height = cfg.h + 'px';
     el.style.zIndex = String(++this.zTop);
+    if (cfg.pinned) el.classList.add('ws-pinned');
 
     const titleText = cfg.cardTitle ? `${this.tabLabel(cfg.tab)} · ${cfg.cardTitle}` : this.tabLabel(cfg.tab);
     el.innerHTML =
       `<div class="ws-head">` +
       `<span class="ws-title">${esc(titleText)}</span>` +
       `<span class="ws-hbtns">` +
+      `<button class="ws-next" data-ws-win-next="${esc(cfg.id)}" title="Next window">⇆</button>` +
+      `<button data-ws-win-pin="${esc(cfg.id)}" class="ws-pin-btn ${cfg.pinned ? 'active' : ''}" title="${this.pinTitle(cfg)}">📌</button>` +
       `<button data-ws-win-dock="${esc(cfg.id)}" title="Open in side panel">⇥</button>` +
       `<button data-ws-win-close="${esc(cfg.id)}" title="Close window">✕</button>` +
       `</span></div>` +
@@ -670,16 +948,29 @@ const Workspace = {
     // Title-bar drag
     const head = el.querySelector('.ws-head');
     head.addEventListener('pointerdown', e => {
-      if (e.target.closest('button')) return;
+      if (e.target.closest('button') || cfg.pinned || this.narrow()) return;
       e.preventDefault();
       head.setPointerCapture(e.pointerId);
       const startX = e.clientX;
       const startY = e.clientY;
       const origX = cfg.x;
       const origY = cfg.y;
+      // Edges to snap to: the screen below the top bar, the side panel, and the other windows in view.
+      // Holding Alt moves the window freely.
+      const A = this.mapArea();
+      const bounds = { left: 8, top: A.top, right: window.innerWidth - 8, bottom: window.innerHeight - 8 };
+      const others = this.prefs.windows.filter(o => o.id !== cfg.id && !(this.hideAll && !o.pinned));
+      if (A.right < bounds.right - 8) others.push({ x: A.right + 8, y: -1e5, w: 0, h: 0 });
       const onMove = ev => {
-        cfg.x = Math.max(8, Math.min(window.innerWidth - 120, origX + (ev.clientX - startX)));
-        cfg.y = Math.max(54, Math.min(window.innerHeight - 64, origY + (ev.clientY - startY)));
+        let x = Math.max(8, Math.min(window.innerWidth - 120, origX + (ev.clientX - startX)));
+        let y = Math.max(54, Math.min(window.innerHeight - 64, origY + (ev.clientY - startY)));
+        if (!ev.altKey) {
+          const snapped = wsSnapBox({ x, y, w: cfg.w, h: cfg.h }, bounds, others);
+          x = snapped.x;
+          y = Math.max(54, snapped.y);
+        }
+        cfg.x = x;
+        cfg.y = y;
         el.style.left = cfg.x + 'px';
         el.style.top = cfg.y + 'px';
       };
@@ -697,6 +988,7 @@ const Workspace = {
     // Corner resize
     const resizer = el.querySelector('.ws-resize');
     resizer.addEventListener('pointerdown', e => {
+      if (cfg.pinned) return;
       e.preventDefault();
       e.stopPropagation();
       resizer.setPointerCapture(e.pointerId);
@@ -725,6 +1017,8 @@ const Workspace = {
     head.addEventListener('click', e => {
       const closeBtn = e.target.closest('[data-ws-win-close]');
       if (closeBtn) { this.closeWindow(cfg.id); return; }
+      if (e.target.closest('[data-ws-win-pin]')) { this.togglePin(cfg.id); return; }
+      if (e.target.closest('[data-ws-win-next]')) { this.nextSheet(cfg.id); return; }
       const dockBtn = e.target.closest('[data-ws-win-dock]');
       if (dockBtn) {
         UI.tab = cfg.tab;
@@ -777,7 +1071,10 @@ const Workspace = {
     layer.style.display = active ? '' : 'none';
     if (!active) return;
 
+    layer.classList.toggle('ws-hide-unpinned', this.hideAll);
     const wantedIds = new Set(this.prefs.windows.map(w => w.id));
+    const viewCache = new Map(); // one render of each page per refresh, however many of its cards are open
+    const focusEl = typeof document !== 'undefined' ? document.activeElement : null;
     for (const [id, el] of this.winEls.entries()) {
       if (!wantedIds.has(id)) {
         el.remove();
@@ -796,8 +1093,17 @@ const Workspace = {
         this.winEls.set(cfg.id, el);
       }
       const body = el.querySelector('.ws-body');
+      // Leave alone a window that is hidden, or that the player is typing in or dragging a slider in:
+      // redrawing it would take their focus or their slider away. It catches up on the next refresh.
+      if (body.childElementCount) {
+        if (this.hideAll && !cfg.pinned) continue;
+        const busy = focusEl && body.contains(focusEl) && (UI.dragging || focusEl.matches('input, select, textarea'));
+        if (busy) continue;
+      }
       const scrollTop = body.scrollTop;
-      body.innerHTML = UI[methodName].call(UI, nation, worldState);
+      const openDetails = Array.from(body.querySelectorAll('details')).map(d => d.open);
+      if (!viewCache.has(cfg.tab)) viewCache.set(cfg.tab, UI[methodName].call(UI, nation, worldState));
+      body.innerHTML = viewCache.get(cfg.tab);
 
       if (cfg.cardKey) {
         const infos = this.tagCards(body);
@@ -805,6 +1111,8 @@ const Workspace = {
         if (match) {
           body.innerHTML = '';
           body.appendChild(match.el);
+        } else {
+          body.innerHTML = `<p class="small muted" style="padding:8px">${esc(cfg.cardTitle || 'This card')} has nothing to show right now. <a href="#" data-act="tab" data-tab="${esc(cfg.tab)}">Open ${esc(this.tabLabel(cfg.tab))}</a></p>`;
         }
       } else {
         this.applyCardLayout(body, cfg.tab, false);
@@ -813,9 +1121,15 @@ const Workspace = {
         node.dataset.wsId = node.id;
         node.removeAttribute('id');
       });
+      body.querySelectorAll('details').forEach((d, i) => { if (i < openDetails.length) d.open = openDetails[i]; });
       body.scrollTop = scrollTop;
     }
+    // Exactly one window is in front (on a narrow screen it is the only one shown, as a sheet).
+    const ws = this.prefs.windows;
+    if (ws.length && !ws.some(w => w.id === this.focusedId)) this.focusWindow(ws[ws.length - 1].id);
   },
+
+  narrow() { return typeof window !== 'undefined' && window.innerWidth <= 900; },
 };
 
 if (typeof window !== 'undefined') {
