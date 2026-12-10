@@ -15,7 +15,8 @@
 // Only the player's nation is followed. The report is read-only on the simulation: it changes nothing
 // and draws no random numbers, so the game plays the same with it or without it.
 //
-// game.changes = { player, anchors: { key: { v, m, parts } }, months: [{ m, items: [entry] }], seen }
+// game.changes = { player, anchors: { key: { v, m, parts } }, months: [{ m, items: [entry] }], mig }
+// Saves keep the anchors only (changesForSave).
 // entry: { key, cat, label, text, from, to, d (signed), good (true/false/null), since (month), causes: [[label, text, good]], tab, size }
 
 const CHANGES = {
@@ -180,7 +181,7 @@ function changeMeasures(game, c) {
 function ensureChanges(game) {
   const C = game.changes;
   if (C && C.player === game.player) return C;
-  return (game.changes = { player: game.player, anchors: {}, months: [], seen: game.month });
+  return (game.changes = { player: game.player, anchors: {}, months: [] });
 }
 
 // The short form of an entry, for the outliner and the window's margin: "−4", "+14%", "+1.2 pts", "shortage".
@@ -276,4 +277,21 @@ function monthDelta(c, key) {
   const H = c.hist && c.hist[key];
   if (!H || H.length < 2 || H[H.length - 1] == null || H[H.length - 2] == null) return null;
   return { d: H[H.length - 1] - H[H.length - 2], prev: H[H.length - 2] };
+}
+
+// Saves keep only where each measure was last reported ([value, month]), not the reports or their parts:
+// saves are close to their size limit. After loading, the next months report from those anchors, naming
+// causes again once a measure has been reported once more.
+function changesForSave(game) {
+  const C = game.changes;
+  if (!C) return null;
+  const a = {};
+  for (const k in C.anchors) { const x = C.anchors[k]; a[k] = x.people != null ? [+x.v.toPrecision(4), x.m, Math.round(x.people)] : [+x.v.toPrecision(4), x.m]; }
+  return { player: C.player, a };
+}
+function changesFromSave(d) {
+  if (!d || !d.a) return null;
+  const anchors = {};
+  for (const k in d.a) { const x = d.a[k]; anchors[k] = { v: x[0], m: x[1], parts: null, people: x[2] }; }
+  return { player: d.player, anchors, months: [] };
 }

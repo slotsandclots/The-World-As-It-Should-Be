@@ -6559,7 +6559,7 @@ test('event cadence: a quiet player hears from the world more often, a decision 
   assert(r.aiFresh === 0.08 && r.aiQuiet === 0.08 + 0.03 * 7, 'AI nations follow the same cadence from their last event: ' + JSON.stringify(r));
 });
 
-test('what changed and why: monthly reports with causes, read-only on the game, kept in saves', () => {
+test('what changed and why: monthly reports with causes, read-only on the game, anchors kept in saves', () => {
   const r = run(`(() => {
     const play = off => {
       const g = createGame('changes-1', { size: 'small', countries: 8 });
@@ -6579,7 +6579,7 @@ test('what changed and why: monthly reports with causes, read-only on the game, 
       withCauses: items.filter(it => it.causes.length).length,
       ordered: C.months.every(x => x.items.every((it, i) => i === 0 || x.items[i - 1].size >= it.size)),
       anchorsMove: items.every(it => it.since < C.months.find(x => x.items.includes(it)).m),
-      kept: saved.changes && saved.changes.months.length === C.months.length,
+      kept: saved.changes && saved.changes.player === 0 && Object.keys(saved.changes.anchors).length === Object.keys(C.anchors).length,
       latest: !!latestChanges(on) || on.changes.months[on.changes.months.length - 1].m !== on.month,
       delta: monthDelta(on.countries[0], 'approval') !== null,
     };
@@ -6588,7 +6588,7 @@ test('what changed and why: monthly reports with causes, read-only on the game, 
   assert(r.months === 24 && r.items >= 15 && r.texts, 'the months have reports with sentences: ' + JSON.stringify(r));
   assert(r.withCauses >= r.items * 0.3, 'many changes name their causes: ' + JSON.stringify(r));
   assert(r.ordered && r.anchorsMove, 'the largest changes come first, each measured from an earlier month: ' + JSON.stringify(r));
-  assert(r.kept && r.latest && r.delta, 'saves keep the reports; the latest and the month\'s move are readable: ' + JSON.stringify(r));
+  assert(r.kept && r.latest && r.delta, 'saves keep where each measure was last reported; the latest and the month\'s move are readable: ' + JSON.stringify(r));
 });
 
 let failed = 0;
