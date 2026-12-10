@@ -9,7 +9,7 @@ Object.assign(UI, {
     const cu = nationComposition(g, c, 'cult'), fa = nationComposition(g, c, 'rel');
     const row = (name, v, mine) => `<div class="kv"><span>${esc(name)}${mine ? ' <span class="ftag">majority</span>' : ''}</span><span>${pct(v, v < 0.1 ? 1 : 0)}</span></div>`;
     const L = c.laws;
-    let h = `<div class="card"><h3>${icon('pops', 16)} Peoples and faiths</h3>
+    let h = `<div class="card" data-map-mode="culture"><h3>${icon('pops', 16)} Peoples and faiths</h3>
       <p class="small muted" style="margin-top:0">${esc(LAW_CATS.citizenship.opts[L.citizenship].name)} · ${esc(LAW_CATS.church.opts[L.church].name)} · ${esc(LAW_CATS.migration.opts[L.migration].name)}. Minorities assimilate slowly; exclusion keeps them out of state jobs and the vote, and breeds grievance that feeds unrest and separatism.</p>
       <div class="grid2"><div><h4 style="margin-top:0">Cultures</h4>${cu.slice(0, 5).map(([k, v]) => row(cultureName(g, k), v, k === c.culture)).join('')}</div>
       <div><h4 style="margin-top:0">Faiths</h4>${fa.slice(0, 5).map(([k, v]) => row(faithName(g, k).replace(/^the /, 'The '), v, k === c.faith)).join('')}</div></div>
@@ -214,7 +214,7 @@ Object.assign(UI, {
     const months = Math.max(0, E.reserves) / Math.max(1e-6, E.avgBill || 0);
     const P = foreignPositions(g, c);
     const list = arr => arr.slice(0, 3).map(([n, v]) => `${esc(n)} ${fmtMoney(v)}`).join(', ');
-    return `<div class="card"><h3>Balance of payments</h3>
+    return `<div class="card" data-map-mode="capital"><h3>Balance of payments</h3>
       <p class="small muted">Every import is paid for in foreign currency, earned by exports or borrowed from abroad. Owners' capital that finds no use at home is lent to nations short of reserves, and earns interest. A nation that can neither pay nor borrow must cut its imports. ${onGold(c) ? 'On the gold standard the currency is held at its parity: deficits are paid in gold, so money shrinks and prices fall, and if the reserves run out speculators attack the parity.' : 'The currency floats: it falls as reserves drain.'}</p>
       <div class="grid2 small">
         <div class="kv" title="${pct(E.reserves / Math.max(0.01, c.gdp))} of GDP · ${months.toFixed(0)} months of imports"><span>Reserves</span><span class="${E.reserves < 0 ? 'bad' : E.reserves < reserveTarget(c) ? 'warn' : ''}">${this.slideSpan('reserves', E.reserves, fmtMoney)} (${months.toFixed(0)}m)</span></div>
@@ -547,7 +547,7 @@ Object.assign(UI, {
       <div><div class="lbl">Stability</div>${spark(c.hist.stability, '#e8b84a')}</div>
       <div><div class="lbl">GDP</div>${spark(c.hist.gdp, '#5b8cff')}</div>
     </div>`;
-    h += `<div class="card"><h3>Public opinion</h3><p class="small">The public is <b>${ideologyText(c.ideo)}</b>. Distance from the regime feeds unrest.</p>${compassSVG(c)}<p class="small muted compass-leg"><span><i class="leg-pub"></i> public</span><span><i class="leg-reg" style="background:${gv.color}"></i> regime</span>${gv.party === 'multi' ? '<span><i class="leg-pty"></i> parties</span>' : ''}</p></div>`;
+    h += `<div class="card" data-map-mode="ideology"><h3>Public opinion</h3><p class="small">The public is <b>${ideologyText(c.ideo)}</b>. Distance from the regime feeds unrest.</p>${compassSVG(c)}<p class="small muted compass-leg"><span><i class="leg-pub"></i> public</span><span><i class="leg-reg" style="background:${gv.color}"></i> regime</span>${gv.party === 'multi' ? '<span><i class="leg-pty"></i> parties</span>' : ''}</p></div>`;
     if (c.mods.length) {
       h += `<div class="card"><h3>Active effects</h3><div class="mods">${c.mods.filter(m => FX_LABELS[m.key] || m.key === 'growth').map(m => `${esc(m.label)}: ${m.key === 'growth' ? fmtSigned(typeof yearlyOf === 'function' ? yearlyOf(m.v * 100) : m.v * 1200) + '% growth' : fmtSigned(m.v, 0) + ' ' + FX_LABELS[m.key]} (${m.months} mo)`).join('<br>') || 'Propaganda campaign running'}</div></div>`;
     }
@@ -1647,7 +1647,7 @@ Object.assign(UI, {
   movementsHtml(c) {
     const M = ensureMovements(c);
     const active = MOVEMENT_KEYS.filter(k => M[k].support >= 2).sort((a, b) => M[b].support - M[a].support);
-    let h = `<div class="card"><h3>Political movements</h3><p class="small muted">Movements are the radical wings of the interest groups (the agrarian league speaks for peasants). They grow out of the pops when a class has a grievance, make a demand, and radicalize while it goes unmet or while their interest group is angry. A large movement is led by its group's leader, and a radical wing drags the group's loyalty down. Radical mass movements fuel unrest. A large, radical one first takes to the streets, and after that can try to seize power while stability is below ${UPRISING.stability}.</p>`;
+    let h = `<div class="card" data-map-mode="unrest"><h3>Political movements</h3><p class="small muted">Movements are the radical wings of the interest groups (the agrarian league speaks for peasants). They grow out of the pops when a class has a grievance, make a demand, and radicalize while it goes unmet or while their interest group is angry. A large movement is led by its group's leader, and a radical wing drags the group's loyalty down. Radical mass movements fuel unrest. A large, radical one first takes to the streets, and after that can try to seize power while stability is below ${UPRISING.stability}.</p>`;
     if (c.currents) h += `<div class="small" style="margin:-4px 0 8px"><span class="muted">Ideas from abroad:</span> ${CURRENT_KEYS.map(k => `${CURRENTS[k].name} <b>${Math.round(c.currents[k] * 100)}</b>`).join(' · ')}<br><span class="muted">They spread from prosperous, stable neighbors, trade partners and allies, and surge after a revolution next door; each strengthens its movement.</span></div>`;
     if (!active.length) return h + '<p class="small muted">No significant movements.</p></div>';
     for (const k of active) {

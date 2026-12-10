@@ -284,10 +284,12 @@ const { chromium } = require('playwright');
   for (const t of ['leader', 'politics', 'military', 'world', 'research']) { await openTab(t); await drain(); }
   // The record of a war: the player at war shows its dead, the casualty chart and the latest battles.
   await page.evaluate(() => {
-    const g = App.game, c = g.countries[g.player], n = getNeighbors(g, c.id).find(id => !atWarWith(g, c.id, id));
+    // The strongest neighbour at peace with us, so the war cannot end in a capitulation within the four test battles.
+    const g = App.game, c = g.countries[g.player];
+    const n = getNeighbors(g, c.id).filter(id => !atWarWith(g, c.id, id) && g.countries[id].alive).sort((a, b) => g.countries[b].army - g.countries[a].army)[0];
     if (n == null) return;
     g.truces = {}; const w = declareWar(g, c.id, n);
-    for (let i = 0; i < 4; i++) fightFronts(g, w), warToll(g, w), g.month++;
+    for (let i = 0; i < 4 && g.wars.includes(w); i++) fightFronts(g, w), warToll(g, w), g.month++;
     g.month -= 4;
   });
   await openTab('military'); await drain();
@@ -751,6 +753,30 @@ const { chromium } = require('playwright');
     return { dups, synced };
   });
   if (!wsSyncCheck.skip && (wsSyncCheck.dups.length || !wsSyncCheck.synced)) errors.push('Workspace floating window ID uniqueness/sync failed: ' + JSON.stringify(wsSyncCheck));
+  // The map follows the open window: opening a Trade window shows the trade map; the player's own map mode then
+  // wins over focusing a window, until another window is opened.
+  const follow = await page.evaluate(() => {
+    if (typeof Workspace === 'undefined' || !Workspace.followMap) return { skip: true };
+    const before = UI.mapMode;
+    Workspace.openWindow('trade', null, 'Trade');
+    const opened = UI.mapMode;
+    document.querySelector('#map-modes [data-mode="political"]').click();
+    const manual = UI.mapMode;
+    const win = [...document.querySelectorAll('.ws-win')].pop();
+    Workspace.focusedId = null; if (win) win.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    const afterFocus = UI.mapMode;
+    Workspace.openWindow('military', null, 'Military');
+    const second = UI.mapMode;
+    // A card names its own story: the Peoples and faiths card opens the culture map.
+    UI.tab = 'pops'; UI.renderTab();
+    const peoples = [...document.querySelectorAll('#tab-body [data-ws-card]')].find(el => el.dataset.mapMode === 'culture');
+    if (peoples) Workspace.openWindow('pops', peoples.dataset.wsCard, 'Peoples and faiths');
+    const card = peoples ? UI.mapMode : 'no Peoples card';
+    document.querySelectorAll('.ws-win [data-ws-win-close]').forEach(btn => btn.click());
+    document.querySelector('#map-modes [data-mode="' + before + '"]').click();
+    return { opened, manual, afterFocus, second, card };
+  });
+  if (!follow.skip && (follow.opened !== 'trade' || follow.manual !== 'political' || follow.afterFocus !== 'political' || follow.second !== 'wars' || follow.card !== 'culture')) errors.push('The map should follow the open window, and the player\'s own map mode should win until another window opens: ' + JSON.stringify(follow));
   await drain();
   const impOk = await page.evaluate(async () => {
     const bad = await App.importSaveText('not json');
