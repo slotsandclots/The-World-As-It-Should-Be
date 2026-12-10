@@ -472,8 +472,11 @@ function tickCountry(game, c) {
   // army follows the soldiers really serving, so a build-up is only as fast as the men come in.
   c.armyWant = armyTarget(c);
   const men = c.econ && c.econ.N && c.econ.N.soldiers > 0 ? c.econ.N.soldiers : c.army;
-  // Recruits enlist at about the pace the army used to grow (economy.js, JOBLESS.RECRUIT); they join the ranks within a few months.
-  c.army += (Math.min(c.armyWant, men) - c.army) * smooth(0.35);
+  // The army grows toward what the state wants at the pace it always has, while recruits enlist at the same pace
+  // (economy.js, JOBLESS.RECRUIT); where the men are not there (too few peasants, no call-up) it cannot outgrow
+  // them, and an army larger than its enlisted men (a split in a civil war, foreign volunteers) dwindles to them.
+  const grown = c.army + (c.armyWant - c.army) * smooth(0.06);
+  c.army = c.army <= men ? Math.min(grown, men) : Math.min(grown, c.army + (men - c.army) * smooth(0.3));
   c.warMomentum *= decay(0.7);
   // Peace eases war-weariness: quickly after a war won or drawn, slowly for a
   // nation that signed a losing peace in the last five years.
