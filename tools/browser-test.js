@@ -183,6 +183,16 @@ const { chromium } = require('playwright');
     return { ok, shown };
   });
   if (!legReform.skip && (legReform.err || !legReform.ok || !legReform.shown)) errors.push('A reform could not be proposed from the Legislature: ' + JSON.stringify(legReform));
+  // The minimum wage (4c, step 4): its reform card shows who the floor would lift, and the Economy tab shows the law in force.
+  const minW = await page.evaluate(() => {
+    const c = App.game.countries[App.game.player];
+    UI.tab = 'legislature'; UI.lawPick = { cat: 'minWage' }; UI.renderTab();
+    const card = (document.querySelector('#tab-body .law-drawer') || {}).textContent || '';
+    UI.lawPick = null; UI.tab = 'economy'; UI.renderTab();
+    const econ = (document.querySelector('#tab-body') || {}).textContent || '';
+    return { card: card.slice(0, 600), drawer: /Minimum wage/.test(card), lowest: /The lowest-paid/.test(card), econ: /Minimum wage/.test(econ), hasAvg: c.econ.wageAvg > 0 };
+  });
+  if (!minW.drawer || (minW.hasAvg && !minW.lowest) || !minW.econ) errors.push('The minimum wage is not shown on its reform card or the Economy tab: ' + JSON.stringify(minW));
   // The budget bill: a big move of a slider is drafted, shown with who backs it, and put to the vote.
   const bill = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player], p0 = Object.assign({}, c.policy), em = c.emergency;
