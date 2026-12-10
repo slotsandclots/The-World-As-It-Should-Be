@@ -100,7 +100,7 @@ const LAW_CATS = {
     name: 'Immigration', opts: {
       open: { name: 'Open borders', desc: 'Anyone may come to work. Labor grows; newcomers bring their culture.', fx: { business: 5, workers: -3, intelligentsia: 2 }, pos: [0.4, -0.6] },
       limited: { name: 'Limited immigration', desc: 'Some newcomers are let in.', fx: {}, pos: [0, 0] },
-      closed: { name: 'Closed borders', desc: 'No one gets in.', fx: { workers: 2, business: -3 }, pos: [-0.1, 0.6] },
+      closed: { name: 'Closed borders', desc: 'No one is let in. The desperate from poorer neighbours try the border anyway: some get through, some die there, and their country turns against us.', fx: { workers: 2, business: -3 }, pos: [-0.1, 0.6] },
     },
   },
   conscription: {

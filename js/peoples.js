@@ -104,7 +104,8 @@ function tickPeoples(game) {
   if (game.month % 3 === 0) migrate(game);
   if (game.month % 12 === 0) for (const c of game.countries) {
     if (c.alive) c.claims = nationalClaims(game, c);
-    c.migYear = { in: c._migIn || 0, out: c._migOut || 0, dead: c._migDead || 0, fled: c._migFledDead || 0, moved: c._migMoved || 0 };
+    c.migYear = { in: c._migIn || 0, out: c._migOut || 0, dead: c._migDead || 0, fled: c._migFledDead || 0, moved: c._migMoved || 0, wall: c._wallDead || 0, wallAt: c._wallKilled || 0 };
+    c._wallDead = 0; c._wallKilled = 0;
     c.warDeadYear = c._warDead || 0;
     c._migIn = 0; c._migOut = 0; c._migDead = 0; c._migFledDead = 0; c._migMoved = 0; c._warDead = 0;
   }
@@ -129,6 +130,18 @@ const MIGRATION = {
   MAX: 0.12,        // never more than this share of one journey
   SPEND: 0.25,      // share of their savings the survivors spend on the road
   DESKILL: 0.5,     // share of arriving workers who must start again as laborers
+};
+
+// A hard border (Populations in motion): a neighbour whose migration law is closed does not simply refuse.
+// The desperate (much poorer than across the border, or fleeing occupation) try the wall anyway, where there
+// is no open way out: some get through, some die there, the rest are driven back.
+const HARD_BORDER = {
+  MIN: 20,          // how much better life must look across the wall (living standard, plus danger) before people risk it
+  TRY: 0.25,        // as many try, relative to those who would move through an open border
+  THROUGH: 0.3,     // share of those who try who get through (and then face the road like other movers)
+  DIE: 0.04,        // share who die at the wall
+  REL: 1,           // relations lost with the country that built it, a season, while many die there
+  NOTICE: 500,      // dead in a season before the sending country minds
 };
 
 // The typical distance between neighboring provinces, so road length is measured in provinces.
@@ -212,18 +225,48 @@ function migrate(game) {
     const c = game.countries[p.owner];
     const sol = provinceSol(p), danger = p.occ != null ? 30 : 0;
     if (sol > 70 && !danger) continue;
-    let best = null, bv = 0;
+    let best = null, bv = 0, wall = null, wv = 0;
     for (const q of p.neighbors) {
       const d = provs[q];
       if (d.owner < 0 || d.owner === p.owner || !d.pops) continue;
       const dc = game.countries[d.owner];
       ensureLaws(dc);
       const open = dc.laws.migration === 'open' ? 1 : dc.laws.migration === 'limited' ? 0.4 : 0;
-      if (!open || atWarWith(game, c.id, dc.id)) continue;
+      if (atWarWith(game, c.id, dc.id)) continue;
+      if (!open) { const v = provinceSol(d) - sol + danger; if (v > wv) { wv = v; wall = d; } continue; }
       const v = (provinceSol(d) - sol + danger) * open;
       if (v > bv) { bv = v; best = d; }
     }
     if (best && bv > 6) for (const t of MOVERS) move(p, best, t, (p.pops[t] || 0) * 0.006 * Math.min(1.5, bv / 25));
+    else if (wall && wv > HARD_BORDER.MIN) {
+      // No open way out: the desperate try the closed border.
+      const H = HARD_BORDER, wc = game.countries[wall.owner];
+      for (const t of MOVERS) {
+        const tryN = Math.min((p.pops[t] || 0) * 0.05, (p.pops[t] || 0) * 0.006 * H.TRY * Math.min(1.5, wv / 25));
+        if (tryN <= 1) continue;
+        const dead = tryN * H.DIE;
+        const w = p.wealth ? p.wealth[t] || 0 : 0;
+        p.pops[t] -= dead; p.pop -= dead;
+        // The dead's savings stay behind with their families.
+        if (p.wealth && p.pops[t] > 1) p.wealth[t] += w * dead / p.pops[t];
+        c._migDead = (c._migDead || 0) + dead;
+        c._wallDead = (c._wallDead || 0) + dead; wc._wallKilled = (wc._wallKilled || 0) + dead;
+        (c._wallBy = c._wallBy || {})[wc.id] = (c._wallBy[wc.id] || 0) + dead;
+        move(p, wall, t, tryN * H.THROUGH);
+      }
+    }
+  }
+  // A wall that kills many is remembered by the country whose people died there, and makes the news.
+  for (const c of game.countries) {
+    const by = c._wallBy; c._wallBy = null;
+    if (!by) continue;
+    for (const id in by) {
+      if (by[id] < HARD_BORDER.NOTICE) continue;
+      const wc = game.countries[id];
+      if (typeof addRel === 'function') addRel(game, c.id, wc.id, -HARD_BORDER.REL);
+      const mine = c.id === game.player || wc.id === game.player;
+      if (mine || by[id] > 5000) logNews(game, `${fmtPopPlain(by[id])} people from ${c.name} died this season trying to cross the closed border of ${wc.name}.`, mine ? 'bad' : 'info', [c.id, wc.id]);
+    }
   }
   // A season with many dead on the roads makes the news.
   for (const c of game.countries) {

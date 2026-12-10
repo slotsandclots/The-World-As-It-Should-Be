@@ -819,6 +819,31 @@ test('peoples: minorities, laws, assimilation, migration and nationalist claims'
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('a hard border: at a closed border the desperate try anyway, some die there, some get through', () => {
+  const r = run(`(() => {
+    const g = createGame('wall1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const provs = g.world.provinces;
+    const p = provs.find(x => x.owner >= 0 && x.pops && x.neighbors.some(q => provs[q].owner >= 0 && provs[q].owner !== x.owner && !atWarWith(g, x.owner, provs[q].owner)));
+    const q = provs[p.neighbors.find(id => provs[id].owner >= 0 && provs[id].owner !== p.owner && !atWarWith(g, p.owner, provs[id].owner))];
+    const run1 = (law, poor) => {
+      const h = deserializeGame(serializeGame(g)), P = h.world.provinces[p.id], Q = h.world.provinces[q.id];
+      for (const c of h.countries) { ensureLaws(c); c.laws.migration = law; }
+      for (const t of POP_KEYS) { P.sol[t] = poor ? 2 : 88; Q.sol[t] = 90; }
+      const before = P.pops.laborers + P.pops.peasants + P.pops.workers, there = Q.pops.laborers + Q.pops.peasants + Q.pops.workers;
+      const c = h.countries[P.owner], wc = h.countries[Q.owner];
+      c._wallDead = 0; wc._wallKilled = 0; c._migDead = 0;
+      h.month = 6; migrate(h);
+      return { lost: before - (P.pops.laborers + P.pops.peasants + P.pops.workers), gained: (Q.pops.laborers + Q.pops.peasants + Q.pops.workers) - there, wall: c._wallDead || 0, at: wc._wallKilled || 0 };
+    };
+    return { closed: run1('closed', true), open: run1('open', true), calm: run1('closed', false) };
+  })()`);
+  assert(r.closed.wall > 0 && r.closed.at > 0, 'some should die at a closed border, counted on both sides: ' + JSON.stringify(r.closed));
+  assert(r.closed.gained > 0 && r.closed.gained < r.open.gained, 'some should get through a closed border, fewer than through an open one: ' + JSON.stringify(r));
+  assert(r.open.wall === 0, 'no one dies at an open border: ' + JSON.stringify(r.open));
+  assert(r.calm.wall < r.closed.wall && r.calm.lost < r.closed.lost, 'people who are not desperate do not try the wall: ' + JSON.stringify(r));
+});
+
 test('migration costs lives: more abroad, fleeing, in winter and among the poor; every missing mover is counted', () => {
   const r = run(`(() => { const g = createGame('mig1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
