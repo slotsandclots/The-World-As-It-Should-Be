@@ -1462,7 +1462,7 @@ const AI_SHOCKS = [
   { key: 'scandal', w: 1, cause: c => clamp((c.corruption || 0) / 19, 0.1, 3) * (0.6 + 0.8 * clamp((c.freedom || 0) / 100, 0, 1)),
     text: (c, r) => `A corruption scandal engulfs the government of ${c.name} (corruption ${Math.round(c.corruption || 0)})${r || ''}.`, run: (c, game) => aiScandal(game, c) },
   // Hardship: the poor's living standard, and the jobless.
-  { key: 'protests', w: 1, cause: c => { const E = c.econ || {}; const low = E.strataSol ? E.strataSol.lower : 35; return clamp((50 - low) / 17.5, 0.15, 3) + clamp(((E.unemployment || 0) - 0.01) * 23, 0, 1.5); },
+  { key: 'protests', w: 1, cause: c => { const E = c.econ || {}; const low = E.strataSol ? E.strataSol.lower : 35; return clamp((50 - low) / 17.5, 0.15, 3) + clamp(((E.unemployment || 0) - (U_USUAL - 0.005)) * 23, 0, 1.5); },
     text: (c, r) => `Mass protests erupt across ${c.name}: ${(c.econ && c.econ.unemployment || 0) > 0.03 ? `${Math.round(c.econ.unemployment * 100)}% are out of work` : 'the poor cannot make ends meet'}${r || ''}.`, run: (c, game) => aiProtests(game, c) },
   // A court that thinks little of its ruler (agency.js: each courtier's opinion of the leader).
   { key: 'intrigue', w: 0.8, auto: true, cause: c => { const ct = courtOf(c).filter(x => x !== c.leader && x.opL != null); const op = ct.length ? ct.reduce((s, x) => s + x.opL, 0) / ct.length : 3; return clamp((8 - op) / 3.3, 0.2, 3); },
@@ -1518,7 +1518,7 @@ function aiScandal(game, c) {
 function aiProtests(game, c) {
   const E = c.econ || {};
   const ST = E.solType || {};
-  const rural = (ST.peasants != null ? ST.peasants : 99) < Math.min(ST.workers != null ? ST.workers : 99, ST.laborers != null ? ST.laborers : 99) && (E.unemployment || 0) <= 0.03;
+  const rural = (ST.peasants != null ? ST.peasants : 99) < Math.min(ST.workers != null ? ST.workers : 99, ST.laborers != null ? ST.laborers : 99) && (E.unemployment || 0) <= U_USUAL + 0.015;
   const k = rural ? 'agrarian' : 'labor';
   const M = ensureMovements(c), m = M[k];
   m.support = Math.min(60, m.support + 4);

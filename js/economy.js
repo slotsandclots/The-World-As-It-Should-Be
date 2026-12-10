@@ -334,8 +334,11 @@ function wageFall(c) {
 // Free unions win a bigger share, more when workers are scarce and the labor movement
 // is large, and give little back in a slump; with no protections employers set the
 // terms and cut the share when workers are plentiful; state unions hold pay where
-// the state sets it. Unemployment is read against its usual level in this world (3.3%).
-const BARGAIN = { U_NORMAL: 0.033, // 1.5% before the jobless stayed jobless (4c, step 1)
+// the state sets it. Unemployment is read against its usual level in this world (U_USUAL).
+// This world's usual unemployment: 2.7% since the jobless stay jobless (4c, step 1); it was 1.5% before.
+// Wage bargaining and the AI's protests read unemployment against it.
+const U_USUAL = 0.027;
+const BARGAIN = { U_NORMAL: U_USUAL,
   RANGE: [0.85, 1.15],
   unions: { base: 0.01, org: 0.0005, orgMax: 0.01, tight: 0.02, slack: 0.01 },
   none: { base: -0.01, org: 0, orgMax: 0, tight: 0.01, slack: 0.015 },
