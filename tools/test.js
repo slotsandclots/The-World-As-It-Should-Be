@@ -594,7 +594,9 @@ test('4c: the jobless stay jobless, go back to the land slowly and only where th
     const S = joblessSummary(b, b.countries[0]);
     return { extra, mass, dPeas, dPeasMass, dWork, roomFew, roomFull, S, unemp: b.countries[0].econ.unemployment, unempA: a.countries[0].econ.unemployment, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.roomFew === 1 && r.roomFull === 0, 'room on the land: ' + [r.roomFew, r.roomFull]);
-  assert(r.dPeas < r.extra * 0.02, 'few of the laid-off should go back to the land in a month: ' + [r.dPeas, r.extra]);
+  // The old rule sent 6% back to the land each month; now about 1.4% go where there is ample room (other flows,
+  // such as recruits taken from the jobless instead of the peasants, move the peasant count a little too).
+  assert(r.dPeas < r.extra * 0.03, 'few of the laid-off should go back to the land in a month: ' + [r.dPeas, r.extra]);
   assert(r.dWork > -r.extra * 0.1 && r.dWork < 0, 'most of the laid-off should still be workers a month later, a few leaving: ' + [r.dWork, r.extra]);
   assert(r.dPeasMass > r.mass * 0.03, 'where most of a trade has no hope of work, the jobless should crowd back onto the land faster: ' + [r.dPeasMass, r.mass]);
   assert(r.unemp > r.unempA, 'the jobless should show in unemployment: ' + [r.unemp, r.unempA]);
