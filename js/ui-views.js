@@ -532,7 +532,7 @@ Object.assign(UI, {
     const wars = warsOf(g, c.id);
     if (wars.length) h += `<div class="alert warn">⚔ At war: ${wars.map(w => esc(w.name)).join(', ')}. <a href="#" data-act="tab" data-tab="military" class="warn">Military →</a></div>`;
     if (c.emergency) h += '<div class="alert warn">A state of emergency is in force. Elections are suspended.</div>';
-    if (this.selProv != null && g.world.provinces[this.selProv] && g.world.provinces[this.selProv].owner === c.id) h += this.provinceCard(g.world.provinces[this.selProv], true);
+    if (!(typeof MapSide !== 'undefined' && MapSide.enabled()) && this.selProv != null && g.world.provinces[this.selProv] && g.world.provinces[this.selProv].owner === c.id) h += this.provinceCard(g.world.provinces[this.selProv], true);
     h += `<div class="card">${this.nationHeader(c)}</div>`;
     h += `<div class="card">
       ${bar('Stability', c.stability, { why: 'stability' })}
@@ -1374,9 +1374,11 @@ Object.assign(UI, {
   },
 
   viewDiplomacy(c, g) {
-    const t = this.selected != null ? g.countries[this.selected] : null;
+    // With the panel on the left (mapside.js), a nation opens there and this page keeps the list of all nations.
+    const side = typeof MapSide !== 'undefined' && MapSide.enabled();
+    const t = !side && this.selected != null ? g.countries[this.selected] : null;
     if (!t || t.id === c.id) {
-      let h = (typeof diploWebCardHtml === 'function' ? diploWebCardHtml(g, c, { key: 'diplo', mode: 'focused', focusId: c.id }) : '') + this.realmHtml(c, g) + '<div class="alert info">Click a nation on the map (or below) to open relations with it.</div><table class="list"><tr><th>Nation</th><th>Gov</th><th>Relations</th><th></th></tr>';
+      let h = (typeof diploWebCardHtml === 'function' ? diploWebCardHtml(g, c, { key: 'diplo', mode: 'focused', focusId: c.id }) : '') + this.realmHtml(c, g) + `<div class="alert info">Click a nation on the map (or below) to open relations with it${side ? ' in the panel on the left' : ''}.</div><table class="list"><tr><th>Nation</th><th>Gov</th><th>Relations</th><th></th></tr>`;
       const others = g.countries.filter(x => x.alive && x.id !== c.id).sort((a, b) => relation(g, c.id, b.id) - relation(g, c.id, a.id));
       for (const o of others) {
         const rel = relation(g, c.id, o.id);
@@ -1386,7 +1388,13 @@ Object.assign(UI, {
       }
       return h + '</table>';
     }
-    if (!t.alive) return `<div class="alert bad">The ${esc(t.name)} no longer exists.</div><button data-act="select" data-id="-1">Back</button>`;
+    return this.nationDetailHtml(c, g, t, false);
+  },
+
+  // Another nation as we see it: relations, strength, trade with us and the diplomatic actions. On the Diplomacy page
+  // (side false) with a way back to the list; in the panel on the left (side true) on its own, under the province clicked.
+  nationDetailHtml(c, g, t, side) {
+    if (!t.alive) return `<div class="alert bad">The ${esc(t.name)} no longer exists.</div>${side ? '' : '<button data-act="select" data-id="-1">Back</button>'}`;
     const rel = relation(g, c.id, t.id);
     const status = [];
     if (atWarWith(g, c.id, t.id)) status.push('<span class="bad">⚔ At war</span>');
@@ -1401,8 +1409,8 @@ Object.assign(UI, {
     if (c.overlord === t.id) status.push('<span class="warn">♜ Our overlord</span>');
     const tSubs = subjectsOf(g, t.id);
     if (tSubs.length) status.push(`<span class="muted">Overlord of ${tSubs.map(x => esc(x.name)).join(', ')}</span>`);
-    let h = `<button data-act="select" data-id="-1" class="small" style="margin-bottom:8px">← All nations</button>`;
-    if (this.selProv != null && g.world.provinces[this.selProv] && g.world.provinces[this.selProv].owner === t.id) h += this.provinceCard(g.world.provinces[this.selProv], false);
+    let h = side ? '' : `<button data-act="select" data-id="-1" class="small" style="margin-bottom:8px">← All nations</button>`;
+    if (!side && this.selProv != null && g.world.provinces[this.selProv] && g.world.provinces[this.selProv].owner === t.id) h += this.provinceCard(g.world.provinces[this.selProv], false);
     h += `<div class="card">${this.nationHeader(t)}${tCw ? (() => { const oppId = (tCw.a.includes(t.id) ? tCw.b : tCw.a)[0]; const opp = oppId != null ? g.countries[oppId] : null; const canSend = !tCw.a.includes(c.id) && !tCw.b.includes(c.id); return `<div class="alert warn small" style="margin-top:6px"><b>${esc(tCw.name)}:</b> fighting ${opp ? `<a href="#" data-act="select" data-id="${opp.id}">${esc(opp.name)}</a>` : 'rivals'} (war score ${fmtSigned(warScore(g, tCw, t.id), 0)}).${canSend ? ' You can send arms and funds below.' : ''}</div>`; })() : ''}${typeof kinNations === 'function' && g.families && kinNations(g, c, t) ? `<div class="small good" style="margin-top:4px">Kin: our peoples are both of the ${esc(g.families[g.cultures[c.culture].family].name)}.</div>` : ''}${(() => { const a = claimsOn(g, c, t.id), b = claimsOn(g, t, c.id); return a || b ? `<div class="alert warn small" style="margin-top:6px">${a ? `${a} province${a > 1 ? 's' : ''} of theirs are home to our people. ` : ''}${b ? `${b} of ours are home to theirs. ` : ''}Nationalists on both sides want borders redrawn.</div>` : ''; })()}</div>`;
     h += `<div class="card">${bar('Relations with us', (rel + 100) / 2, { text: Math.round(rel), color: rel < -30 ? 'var(--bad)' : rel > 30 ? 'var(--good)' : 'var(--warn)' })}
       <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div></div>`;

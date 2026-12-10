@@ -231,7 +231,9 @@ Object.assign(UI, {
     const cs = g.campaign;
     if (cs.ended) { if (!cs.endingShown && !this.modalOpen()) this.showEnding(); return; }
     if (this.modalOpen()) return;
-    const r = campaignUpdate(g, { tab: this.tab, selected: this.selected });
+    // A nation open in the panel on the left counts as its relations being open (mapside.js).
+    const side = typeof MapSide !== 'undefined' && MapSide.isOpen() && this.selected != null;
+    const r = campaignUpdate(g, { tab: side ? 'diplomacy' : this.tab, selected: this.selected });
     this.renderCampaign();
     if (!r) return;
     if (r.completed) this.toast(`✔ ${r.completed}${r.msg ? ': ' + r.msg : ''}`, 'good');

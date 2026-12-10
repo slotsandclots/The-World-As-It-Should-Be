@@ -748,7 +748,11 @@ const Workspace = {
     const pr = panel ? panel.getBoundingClientRect() : null;
     const right = pr && pr.width && pr.left > vw * 0.4 ? pr.left - 8 : vw - 8;
     const tb = top ? top.getBoundingClientRect().bottom : 54;
-    return { left: 8, top: Math.max(54, Math.round(tb) + 6), right: Math.max(300, right), bottom: vh - 8 };
+    // The panel on the left of the map (mapside.js), while it is open.
+    const lp = document.getElementById('lpanel');
+    const lr = lp && !lp.classList.contains('hidden') ? lp.getBoundingClientRect() : null;
+    const left = lr && lr.width ? Math.round(lr.right) + 8 : 8;
+    return { left, top: Math.max(54, Math.round(tb) + 6), right: Math.max(300, right), bottom: vh - 8 };
   },
 
   // Open every card of a page as windows, in columns across the map from the left.
@@ -998,6 +1002,7 @@ const Workspace = {
       const bounds = { left: 8, top: A.top, right: window.innerWidth - 8, bottom: window.innerHeight - 8 };
       const others = this.prefs.windows.filter(o => o.id !== cfg.id && !(this.hideAll && !o.pinned));
       if (A.right < bounds.right - 8) others.push({ x: A.right + 8, y: -1e5, w: 0, h: 0 });
+      if (A.left > 16) others.push({ x: A.left - 14, y: -1e5, w: 0, h: 0 });
       const onMove = ev => {
         let x = Math.max(8, Math.min(window.innerWidth - 120, origX + (ev.clientX - startX)));
         let y = Math.max(54, Math.min(window.innerHeight - 64, origY + (ev.clientY - startY)));

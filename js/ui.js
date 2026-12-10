@@ -860,7 +860,7 @@ const UI = {
       const btn = e.target.closest('[data-ol-tab]');
       if (!btn || this.choosing) return;
       const tab = btn.dataset.olTab;
-      if (btn.dataset.olProv !== '') this.selProv = +btn.dataset.olProv;
+      if (btn.dataset.olProv !== '') { this.selProv = +btn.dataset.olProv; if (typeof MapSide !== 'undefined' && MapSide.enabled()) MapSide.openProvince(this.selProv); }
       this.tab = tab;
       $('#tab-body').scrollTop = 0;
       this.renderTab();
@@ -1105,6 +1105,8 @@ const UI = {
         return;
       case 'select': {
         const id = +ds.id;
+        // A nation opens in the panel on the left of the map (mapside.js), and this page stays as it is.
+        if (typeof MapSide !== 'undefined' && MapSide.enabled()) { if (id >= 0 && id !== g.player) MapSide.openNation(id); else MapSide.close(); return; }
         if (!this.choosing && id >= 0 && id !== g.player) this.tab = 'diplomacy';
         this.select(id);
         return;
@@ -1189,6 +1191,8 @@ const UI = {
       case 'coalition': { const r = coalitionAction(g, ds.p, ds.a); this.track('coalition:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'designate': { const r = setDesignation(g, +ds.prov, ds.key || null); this.track('designate:' + (ds.key || 'none'), r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'closeprov': this.selProv = null; this.renderTab(); return;
+      // A shortage marker on the map (mapside.js): the Trade page on that good.
+      case 'mstrade': this.tab = 'trade'; this.pieGood = +ds.gi; $('#tab-body').scrollTop = 0; this.renderTab(); return;
       case 'separatism': { const r = separatismAction(g, ds.key, ds.a); this.track('separatism:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'federal': { const r = ds.a === 'federate' ? playerFederate(g, +ds.bloc) : federalAction(g, ds.a); this.track('federal:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bloc': {
@@ -1276,6 +1280,12 @@ const UI = {
     const g = App.game;
     if (!g || this.suppressClick) return;
     const p = App.renderer.provinceAt(e.clientX, e.clientY);
+    // Wide screens: what was clicked opens in the panel on the left; empty sea closes it (mapside.js).
+    if (typeof MapSide !== 'undefined' && MapSide.enabled()) {
+      MapSide.closePop();
+      if (p < 0) MapSide.close(); else MapSide.openProvince(p);
+      return;
+    }
     if (p < 0) { this.selProv = null; this.select(null); return; }
     this.selProv = p;
     const owner = g.world.provinces[p].owner;

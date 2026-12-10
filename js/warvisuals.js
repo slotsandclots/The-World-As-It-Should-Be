@@ -1313,6 +1313,8 @@ function wvInstallHooks() {
           if (ct.isPlayer) {
             UI.tab = 'military';
             UI.refresh();
+          } else if (typeof MapSide !== 'undefined' && MapSide.enabled()) {
+            MapSide.openNation(ct.countryId);
           } else {
             UI.selected = ct.countryId;
             UI.tab = 'diplomacy';
