@@ -767,11 +767,16 @@ const { chromium } = require('playwright');
     const afterFocus = UI.mapMode;
     Workspace.openWindow('military', null, 'Military');
     const second = UI.mapMode;
+    // A card names its own story: the Peoples and faiths card opens the culture map.
+    UI.tab = 'pops'; UI.renderTab();
+    const peoples = [...document.querySelectorAll('#tab-body [data-ws-card]')].find(el => el.dataset.mapMode === 'culture');
+    if (peoples) Workspace.openWindow('pops', peoples.dataset.wsCard, 'Peoples and faiths');
+    const card = peoples ? UI.mapMode : 'no Peoples card';
     document.querySelectorAll('.ws-win [data-ws-win-close]').forEach(btn => btn.click());
     document.querySelector('#map-modes [data-mode="' + before + '"]').click();
-    return { opened, manual, afterFocus, second };
+    return { opened, manual, afterFocus, second, card };
   });
-  if (!follow.skip && (follow.opened !== 'trade' || follow.manual !== 'political' || follow.afterFocus !== 'political' || follow.second !== 'wars')) errors.push('The map should follow the open window, and the player\'s own map mode should win until another window opens: ' + JSON.stringify(follow));
+  if (!follow.skip && (follow.opened !== 'trade' || follow.manual !== 'political' || follow.afterFocus !== 'political' || follow.second !== 'wars' || follow.card !== 'culture')) errors.push('The map should follow the open window, and the player\'s own map mode should win until another window opens: ' + JSON.stringify(follow));
   await drain();
   const impOk = await page.evaluate(async () => {
     const bad = await App.importSaveText('not json');

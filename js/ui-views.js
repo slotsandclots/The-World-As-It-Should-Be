@@ -9,7 +9,7 @@ Object.assign(UI, {
     const cu = nationComposition(g, c, 'cult'), fa = nationComposition(g, c, 'rel');
     const row = (name, v, mine) => `<div class="kv"><span>${esc(name)}${mine ? ' <span class="ftag">majority</span>' : ''}</span><span>${pct(v, v < 0.1 ? 1 : 0)}</span></div>`;
     const L = c.laws;
-    let h = `<div class="card"><h3>${icon('pops', 16)} Peoples and faiths</h3>
+    let h = `<div class="card" data-map-mode="culture"><h3>${icon('pops', 16)} Peoples and faiths</h3>
       <p class="small muted" style="margin-top:0">${esc(LAW_CATS.citizenship.opts[L.citizenship].name)} · ${esc(LAW_CATS.church.opts[L.church].name)} · ${esc(LAW_CATS.migration.opts[L.migration].name)}. Minorities assimilate slowly; exclusion keeps them out of state jobs and the vote, and breeds grievance that feeds unrest and separatism.</p>
       <div class="grid2"><div><h4 style="margin-top:0">Cultures</h4>${cu.slice(0, 5).map(([k, v]) => row(cultureName(g, k), v, k === c.culture)).join('')}</div>
       <div><h4 style="margin-top:0">Faiths</h4>${fa.slice(0, 5).map(([k, v]) => row(faithName(g, k).replace(/^the /, 'The '), v, k === c.faith)).join('')}</div></div>
@@ -214,7 +214,7 @@ Object.assign(UI, {
     const months = Math.max(0, E.reserves) / Math.max(1e-6, E.avgBill || 0);
     const P = foreignPositions(g, c);
     const list = arr => arr.slice(0, 3).map(([n, v]) => `${esc(n)} ${fmtMoney(v)}`).join(', ');
-    return `<div class="card"><h3>Balance of payments</h3>
+    return `<div class="card" data-map-mode="capital"><h3>Balance of payments</h3>
       <p class="small muted">Every import is paid for in foreign currency, earned by exports or borrowed from abroad. Owners' capital that finds no use at home is lent to nations short of reserves, and earns interest. A nation that can neither pay nor borrow must cut its imports. ${onGold(c) ? 'On the gold standard the currency is held at its parity: deficits are paid in gold, so money shrinks and prices fall, and if the reserves run out speculators attack the parity.' : 'The currency floats: it falls as reserves drain.'}</p>
       <div class="grid2 small">
         <div class="kv" title="${pct(E.reserves / Math.max(0.01, c.gdp))} of GDP · ${months.toFixed(0)} months of imports"><span>Reserves</span><span class="${E.reserves < 0 ? 'bad' : E.reserves < reserveTarget(c) ? 'warn' : ''}">${this.slideSpan('reserves', E.reserves, fmtMoney)} (${months.toFixed(0)}m)</span></div>

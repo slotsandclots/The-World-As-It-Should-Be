@@ -871,6 +871,11 @@ const Workspace = {
       pinned: false,
     };
     if (box) { Object.assign(cfg, box); this.clampCfg(cfg); }
+    // A card may name the map mode that tells its story (data-map-mode), over its page's.
+    if (cardKey && typeof document !== 'undefined') {
+      const cardEl = Array.from(document.querySelectorAll('#tab-body [data-ws-card]')).find(el => el.dataset.wsCard === cardKey);
+      if (cardEl && cardEl.dataset.mapMode) cfg.mapMode = cardEl.dataset.mapMode;
+    }
     this.prefs.windows.push(cfg);
     if (this.batching) return cfg;
     wsSavePrefs(this.prefs);
