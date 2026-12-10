@@ -1435,15 +1435,16 @@ test('closed loop, phase 2: state bonds sold abroad are paid for in foreign curr
     const c = g.countries[1], l = g.countries[2]; ensureDebt(c);
     const alive = g.countries.filter(o => o.alive);
     const net = () => alive.reduce((s, o) => s + nationFx(o), 0);
-    const n0 = net(), c0 = c.econ.stateFx || 0, l0 = l.econ.reserves, p0 = c.econ.reserves;
+    // (What the lender lends beyond its nation's reserves is new money of its own: counted as such, not drift.)
+    const n0 = net(), w0 = g.worldMoneyAdded || 0, c0 = c.econ.stateFx || 0, l0 = l.econ.reserves, p0 = c.econ.reserves;
     borrowFrom(g, c, 'foreign', 2, l.id);
     // The lender's foreign currency goes into the state's own account, not the importers' pool.
-    const lent = c.econ.stateFx > c0 && l.econ.reserves < l0 && c.econ.reserves === p0;
+    const lent = c.econ.stateFx > c0 && l.econ.reserves <= l0 && c.econ.reserves === p0;
     const s1 = c.econ.stateFx, l1 = l.econ.reserves, p1 = c.econ.reserves;
     payInterest(g, c, debtTotal(c.debt) * 0.01);
     // Coupons come out of the state's own account while it has enough.
     const paid = c.econ.stateFx < s1 && l.econ.reserves > l1 && c.econ.reserves === p1;
-    const drift = Math.abs(net() - n0);
+    const drift = Math.abs(net() - n0 - ((g.worldMoneyAdded || 0) - w0));
     // With its account empty, the treasury buys foreign currency at home, as far as the nation has it ...
     c.econ.stateFx = 0; c.econ.reserves = 0.001; const a0 = c.debt.fxArrears || 0;
     payInterest(g, c, debtTotal(c.debt) * 0.05);

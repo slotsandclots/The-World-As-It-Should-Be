@@ -55,7 +55,8 @@ const PAY = {
   RATE_CUT: 8,          // borrowing falls by this much per point of rate above the base plus 2%
   SHORT_FX: 0.3,        // how far a floating currency falls when none of the imports wanted can be paid for
   WORLD_MONEY: 0.05,    // share of the gap to its old ratio to world output that new world money closes each month
-  DEBT_EXPORTS: 1.5,    // lenders lend a nation at most this many years of its export earnings (what repays them)
+  DEBT_EXPORTS: 1.5,
+  STATE_DEBT_EXPORTS: 5, // ... and the state's bonds abroad with them, at most this many years (fiscal.js, lendingOffers)    // lenders lend a nation at most this many years of its export earnings (what repays them)
   RESERVE_DRAW: 6,      // months over which a nation's reserves may be drawn down to pay for imports
   STATE_FX_BUFFER: 3,   // months of its own payments abroad the state keeps in foreign currency
   STATE_FX_SELL: 0.1,   // share of its foreign currency beyond twice that buffer the state sells at home each month

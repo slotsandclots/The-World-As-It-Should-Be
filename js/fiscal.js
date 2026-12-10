@@ -95,18 +95,19 @@ function lendingOffers(game, c) {
     if (rel < -20) continue;
     const pool = ownersAllowed(l) ? l.econ.investPool : l.econ.statePool;
     // Real value moves across the border: the lender's output units, in our currency.
-    // Lent in foreign currency: a lender can lend abroad only the reserves it has to spare (the owner's decision:
-    // no payment, and no lending, in currency that does not exist).
-    const spare = Math.max(0, l.econ.reserves || 0);
-    const offer = Math.min(Math.max(0, pool || 0) * smooth(FISCAL.FOREIGN_TAKE) * (T - 0.3) * clamp(0.6 + rel / 100, 0.2, 1.3) * ((c.econ && c.econ.pl) || 1) / 1e6, spare * ((c.econ && c.econ.pl) || 1));
+    // Lent out of the lenders' savings, in their own currency: what they lend beyond the foreign currency their
+    // nation holds is new money of theirs, which we hold as foreign currency (how a reserve currency is born:
+    // bondReserves). It is real credit, granted by real savers; nothing is paid in currency that does not exist.
+    const offer = Math.max(0, pool || 0) * smooth(FISCAL.FOREIGN_TAKE) * (T - 0.3) * clamp(0.6 + rel / 100, 0.2, 1.3) * ((c.econ && c.econ.pl) || 1) / 1e6;
     if (offer > 1e-7) foreign.push([l.id, offer]);
   }
   // Lenders abroad lend against what repays them in foreign currency: the nation's export earnings. All it owes
-  // abroad, the state's bonds and its private borrowers' loans together, stays within DEBT_EXPORTS years of them.
+  // abroad, the state's bonds and its private borrowers' loans together, stays within STATE_DEBT_EXPORTS years
+  // of them (about what keeps its interest abroad under a third of its exports).
   if (foreign.length && c.econ && c.econ.exportEarn != null && typeof PAY !== 'undefined') {
     const pl = c.econ.pl || 1;
     let held = 0; for (const id in D.foreign) held += D.foreign[id];
-    const room = Math.max(0, yearlyOf(c.econ.exportEarn) * PAY.DEBT_EXPORTS * pl - held - extDebtOf(c) * pl);
+    const room = Math.max(0, yearlyOf(c.econ.exportEarn) * PAY.STATE_DEBT_EXPORTS * pl - held - extDebtOf(c) * pl);
     const sum = foreign.reduce((s, f) => s + f[1], 0);
     if (sum > room) for (const f of foreign) f[1] *= room / sum;
   }
@@ -148,7 +149,14 @@ function bondReserves(game, c, payerId, receiverId, amt) {
     return paid / pays;
   }
   // The state borrows: the lender's foreign currency goes into the state's own account.
-  if (receiverId === c.id) { P.econ.reserves -= b; c.econ.stateFx = (c.econ.stateFx || 0) + b; return 1; }
+  // Beyond the foreign currency the lender's nation holds, the lenders pay in their own new money (fiscal.js,
+  // lendingOffers): it adds to the world's foreign currency (addWorldMoney counts it, and adds less while it lasts).
+  if (receiverId === c.id) {
+    const fromRes = Math.min(b, Math.max(0, P.econ.reserves));
+    P.econ.reserves -= fromRes;
+    if (b > fromRes) game.worldMoneyAdded = (game.worldMoneyAdded || 0) + (b - fromRes);
+    c.econ.stateFx = (c.econ.stateFx || 0) + b; return 1;
+  }
   P.econ.reserves -= b; R.econ.reserves += b;
   return 1;
 }
