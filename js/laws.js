@@ -53,13 +53,13 @@ const LAW_CATS = {
   },
   economy: {
     name: 'Economic system', opts: {
-      agrarian: { name: 'Agrarian estates', desc: 'Landed estates dominate farming, slowing peasant migration into factories and raising industrial build costs.', fx: { clergy: 6, business: 4, workers: -6, intelligentsia: -4, growth: -0.0002 }, pos: [0.5, 0.5] },
-      laissezFaire: { name: 'Laissez-faire', desc: 'Private capital rules unhindered: highest reinvestment and open trade, no state subsidies or nationalization.', fx: { business: 12, workers: -6, growth: 0.0003, unrest: 2 }, pos: [0.9, 0] },
+      agrarian: { name: 'Agrarian estates', desc: 'Landed estates dominate farming, slowing peasant migration into factories and raising industrial build costs.', fx: { clergy: 6, business: 4, workers: -6, intelligentsia: -4 }, pos: [0.5, 0.5] },
+      laissezFaire: { name: 'Laissez-faire', desc: 'Private capital rules unhindered: highest reinvestment and open trade, no state subsidies or nationalization.', fx: { business: 12, workers: -6 }, pos: [0.9, 0] },
       interventionist: { name: 'Interventionist', desc: 'A mixed market economy where the state may regulate, subsidize, nationalize or privatize industries.', fx: {}, pos: [0, 0] },
       corporatist: { name: 'Corporatism', desc: 'State, syndicates and unions share profits (70/15/15) and dampen wage cuts and layoffs.', fx: { business: 6, military: 3, workers: -2, freedom: -4 }, pos: [0.45, 0.65] },
       stateCapitalism: { name: 'State capitalism', desc: 'Private firms coexist with a 40% state stake in industry and extraction, funding cheaper state projects.', fx: { intelligentsia: 3, business: -4, workers: 2 }, pos: [-0.25, 0.35] },
-      cooperative: { name: 'Worker cooperatives', desc: 'Workers and clerks own enterprises collectively: 70% of profits go to labor and 30% reinvest into cooperative capital.', fx: { workers: 14, intelligentsia: 4, business: -18, unrest: -2 }, pos: [-0.75, -0.35] },
-      planned: { name: 'Planned economy', desc: 'All enterprises belong to the state: ministries direct output, no private owners or wage-squeeze layoffs.', fx: { business: -20, workers: 8, growth: -0.0003, corruption: 6 }, pos: [-1, 0.6] },
+      cooperative: { name: 'Worker cooperatives', desc: 'Workers and clerks own enterprises collectively: 70% of profits go to labor and 30% reinvest into cooperative capital.', fx: { workers: 14, intelligentsia: 4, business: -18 }, pos: [-0.75, -0.35] },
+      planned: { name: 'Planned economy', desc: 'All enterprises belong to the state: ministries direct output, no private owners or wage-squeeze layoffs.', fx: { business: -20, workers: 8 }, pos: [-1, 0.6] },
     },
   },
   policing: {
