@@ -126,7 +126,11 @@ function fightFronts(game, war) {
     const capLost = provs[c.capital] && provs[c.capital].occ != null;
     if (share >= 0.75 || (capLost && share >= 0.45)) {
       const enemies = war.a.includes(id) ? war.b : war.a;
-      const taker = provs[c.capital] && provs[c.capital].occ != null ? provs[c.capital].occ : enemies[0];
+      // The capital's occupier takes the tribute if it is a living enemy in this war (an occupation
+      // left behind by a nation that has since died must not receive land).
+      const occ = provs[c.capital] ? provs[c.capital].occ : null;
+      const taker = occ != null && enemies.includes(occ) && game.countries[occ].alive ? occ : enemies.find(e => game.countries[e].alive);
+      if (taker == null) continue;
       capitulate(game, war, id, taker);
     }
   }
