@@ -166,6 +166,7 @@ function createGame(seed, opts) {
     c.budget = projectBudget(c);
   }
   initRelations(game);
+  if (typeof ensureHouses === 'function') ensureHouses(game);
   logNews(game, `The world enters a new era. ${game.countries.length} nations vie for their place in history.`, 'info');
   return game;
 }
@@ -1551,6 +1552,8 @@ function tickPolitics(game, c) {
   }
   tickCharacters(game, c);
   if (typeof tickAgency === 'function') tickAgency(game, c);
+  // Ruling houses (houses.js): families live on their own random stream and change nothing else.
+  if (typeof tickHouses === 'function') tickHouses(game, c);
   tickCoalition(game, c);
   tickResearch(game, c);
   tickMovements(game, c);
@@ -2261,6 +2264,7 @@ function serializeGame(game) {
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, pastWars: game.pastWars || [],
+    kin: game.kin ? Object.assign({}, game.kin, { rs: game._kinRng ? game._kinRng.getState() : game.kin.rs }) : null,
   }, saveReplacer);
 }
 
@@ -2346,6 +2350,7 @@ function deserializeGame(str) {
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
     chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, pastWars: d.pastWars || [],
+    kin: d.kin || null,
   };
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;

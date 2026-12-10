@@ -339,10 +339,12 @@ function tickCharacters(game, c) {
   while (c.generals.length < 3) c.generals.push(makeGeneral(game, c));
   if (c.heir && rng.chance(deathChance(c.heir))) {
     logNews(game, `Tragedy in ${c.name}: the heir, ${c.heir.name}, has died.`, 'gov', [c.id]);
+    if (typeof houseCharDied === 'function') houseCharDied(game, c.heir);
     adjust(c, { stability: -5 });
     c.heir = makeCharacter(game, c, { role: 'heir', young: true, surname: c.dynasty || c.leader.last, traitCount: 1 });
   }
   if (c.monarch && rng.chance(deathChance(c.monarch))) {
+    if (typeof houseCharDied === 'function') houseCharDied(game, c.monarch);
     logNews(game, `The ${c.monarch.female ? 'Queen' : 'King'} of ${c.name}, ${c.monarch.name}, has died. A new monarch is crowned.`, 'gov', [c.id]);
     c.monarch = makeCharacter(game, c, { role: 'monarch', ageRange: [20, 50], traitCount: 1, surname: c.monarch.last });
   }
@@ -397,6 +399,7 @@ function generalCoup(game, c, general) {
 
 function leaderDies(game, c) {
   const old = c.leader;
+  if (typeof houseCharDied === 'function') houseCharDied(game, old);
   const title = leaderTitle(c);
   let note;
   if (c.gov === 'absMonarchy' && c.heir) {
