@@ -81,7 +81,7 @@ function avgLoyalty(c) {
 }
 
 function clampPolicy(p) {
-  for (const k in POLICY_LIMITS) { if (p[k] == null) p[k] = k === 'health' ? 1.5 : (BASE_POLICY[k] != null ? BASE_POLICY[k] : POLICY_LIMITS[k].min); p[k] = clamp(p[k], POLICY_LIMITS[k].min, POLICY_LIMITS[k].max); }
+  for (const k in POLICY_LIMITS) { if (p[k] == null || !Number.isFinite(p[k])) p[k] = k === 'health' ? 1.5 : (BASE_POLICY[k] != null ? BASE_POLICY[k] : POLICY_LIMITS[k].min); p[k] = clamp(p[k], POLICY_LIMITS[k].min, POLICY_LIMITS[k].max); }
 }
 
 function formalName(c) { return federalFormal(c, GOVS[c.gov].formal(c.name, c.provinceCount)); }
@@ -286,7 +286,7 @@ function projectBudget(c) {
   // Who pays the tax (4c, step 3): the income tax on wages and profits (by stratum, with its progression),
   // the land and property tax, and the excise on what people buy (economy.js).
   const incBase = E && E.taxByM && Math.abs((p.taxProgression || 0) - (E.taxProgUsed || 0)) > 1e-12
-    ? E.taxByM.lower * incomeTaxMult('lower', p.taxProgression) + E.taxByM.middle * incomeTaxMult('middle', p.taxProgression) + E.taxByM.upper * incomeTaxMult('upper', p.taxProgression) : taxBase;
+    ? E.taxByM.lower * paidTaxMult('lower', p) + E.taxByM.middle * paidTaxMult('middle', p) + E.taxByM.upper * paidTaxMult('upper', p) : taxBase;
   const incomeTax = perStep(pl * incBase) * p.tax * (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
   const taxEff = (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
   const landTaxRev = E && E.landBase ? perStep(pl * E.landBase) * (p.landTax || 0) * taxEff : 0;
@@ -295,7 +295,7 @@ function projectBudget(c) {
   const tariffs = E ? perStep(E.tariffRev) * pl : 0;
   const stateProfit = E ? perStep(E.stateProfit) * pl : 0;
   const revenue = taxes + tariffs + stateProfit;
-  const spendPct = ADMIN_COST + SPEND_KEYS.reduce((s, k) => s + p[k], 0);
+  const spendPct = ADMIN_COST + SPEND_KEYS.reduce((s, k) => s + (p[k] || 0), 0);
   const gN = c.gdpNom || c.gdp;
   // Unemployment benefits are paid on top of the budget, as a share of output (economy.js).
   const ui = E && E.uiShare ? perYear(gN * E.uiShare) : 0;
@@ -2464,6 +2464,8 @@ function deserializeGame(str) {
   if (d.week != null) game.week = d.week;
   refreshAll(game);
   for (const c of game.countries) { c._provs = []; c._minority = 0; c._grievance = 0; }
+  // Saves made before a policy line existed (public works, the tax mix) get its default, not NaN.
+  for (const c of game.countries) if (c.policy) clampPolicy(c.policy);
   for (const p of world.provinces) if (p.owner >= 0 && game.countries[p.owner]) game.countries[p.owner]._provs.push(p);
   for (const c of game.countries) {
     const nc = nonCore(c); c.nonCoreCount = nc.n; c.nonCoreShare = nc.share;

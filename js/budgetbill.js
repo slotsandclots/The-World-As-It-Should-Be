@@ -310,6 +310,7 @@ function aiBudgetBill(game, c, law, urgent) {
 function aiStrikeLoosening(c, to) {
   if (!to) return;
   for (const k in to) {
+    if (k === 'taxProgression') continue; // who pays, not how much: it neither widens nor closes the deficit by itself
     const now = c.policy[k] || 0, revenue = !!REVENUE_KEYS[k];
     if (revenue ? to[k] < now - 1e-9 : to[k] > now + 1e-9) delete to[k];
   }

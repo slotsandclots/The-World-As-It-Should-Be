@@ -1079,7 +1079,7 @@ Object.assign(UI, {
     const b = projectBudget(c);
     const debt = -c.treasury / (c.gdpNom || c.gdp);
     return `<h3>Monthly budget</h3>
-      <div class="kv"><span>Income tax</span><span class="good">${fmtMoney(b.taxes)}</span></div>
+      <div class="kv"><span>Taxes</span><span class="good">${fmtMoney(b.taxes)}</span></div>
       ${b.tariffs > 0.0001 ? `<div class="kv"><span>Tariffs</span><span class="good">${fmtMoney(b.tariffs)}</span></div>` : ''}
       ${Math.abs(b.stateProfit) > 0.0001 ? `<div class="kv"><span>State enterprises</span><span class="${b.stateProfit < 0 ? 'bad' : 'good'}">${fmtMoney(b.stateProfit)}</span></div>` : ''}
       <div class="kv"><span>Spending (${b.spendPct.toFixed(1)}% of GDP incl. ${ADMIN_COST}% administration)</span><span class="bad">−${fmtMoney(b.spend)}</span></div>

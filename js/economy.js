@@ -466,10 +466,12 @@ const TAX_MIX = {
   AI: { prog: [0.7, 0.1], land: [0.06, 0.01], excise: [0.02, 0.08], RATE: 0.08 },
 };
 function incomeTaxMult(strata, prog) { return 1 + (TAX_MIX.PROG[strata] || 0) * (prog || 0); }
+// The multiplier actually paid: a stratum's rate is capped at MAX_RATE, so the revenue booked is too.
+function paidTaxMult(strata, p) { const m = incomeTaxMult(strata, p.taxProgression); return p.tax > 0 ? Math.min(m, TAX_MIX.MAX_RATE / p.tax) : m; }
 function classTaxRate(t, p) { return Math.min(TAX_MIX.MAX_RATE, p.tax * incomeTaxMult(POP_TYPES[t].strata, p.taxProgression)); }
 function taxFelt(p, strata) {
   const F = TAX_MIX.FELT[strata] || TAX_MIX.FELT.middle;
-  return p.tax * incomeTaxMult(strata, p.taxProgression) + (p.excise || 0) * F.excise + (p.landTax || 0) * F.land;
+  return p.tax * paidTaxMult(strata, p) + (p.excise || 0) * F.excise + (p.landTax || 0) * F.land;
 }
 
 // The jobless public works can hire, before they hire any: beyond the province's jobs, less those who are
@@ -1051,7 +1053,7 @@ function tickAccounts(game, warmup) {
       const plan = p.plan[t];
       const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0);
       const st = POP_TYPES[t].strata, mult = incomeTaxMult(st, prog), tax = Math.min(TAX_MIX.MAX_RATE, pol.tax * mult);
-      if (grossT > 0) { E.taxGross += grossT * taxFac * mult; E.taxBy[st] += grossT * taxFac; }
+      if (grossT > 0) { E.taxGross += grossT * taxFac * (pol.tax > 0 ? tax / pol.tax : mult); E.taxBy[st] += grossT * taxFac; }
       let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;
       const rp = rentPaid(p, t, net); net -= rp; rentNew += rp;
       // The land and property tax: on landowners' income and every owner's rents.
