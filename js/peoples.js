@@ -206,6 +206,30 @@ function migrate(game) {
       for (const t of MOVERS) if (!to.jobs || (to.jobs[t] || 0) > (to.pops[t] || 0) * 0.9 || t === 'peasants') move(p, to, t, (p.pops[t] || 0) * 0.006 * Math.min(1, gap / 20) * (p.occ != null ? 3 : 1));
     }
   }
+  // The jobless look for work (4c, step 1): each quarter some of a province's jobless laborers, workers and clerks
+  // set out for provinces of their own country with jobs in their trade, more toward more openings.
+  for (const id in byOwner) {
+    const list = byOwner[id];
+    if (list.length < 2 || typeof JOBLESS === 'undefined') continue;
+    for (const t of ['laborers', 'workers', 'clerks']) {
+      const open = list.filter(q => q.jobs && q.occ == null && (q.jobs[t] || 0) > (q.pops[t] || 0));
+      if (!open.length) continue;
+      const vac = open.map(q => q.jobs[t] - q.pops[t]);
+      let totVac = vac.reduce((s, v) => s + v, 0);
+      for (const p of list) {
+        const idle = joblessOf(p, t);
+        if (idle < 1 || totVac < 1) continue;
+        const go = Math.min(idle * JOBLESS.MOVE, totVac);
+        for (let i = 0; i < open.length; i++) {
+          if (open[i] === p || vac[i] < 1) continue;
+          const n = Math.min(vac[i], go * vac[i] / totVac);
+          move(p, open[i], t, n);
+          vac[i] -= n;
+        }
+        totVac = vac.reduce((s, v) => s + Math.max(0, v), 0);
+      }
+    }
+  }
   // Emigration abroad: from misery or war, to richer neighbors that let people in.
   for (const p of provs) {
     if (p.owner < 0 || !p.pops) continue;

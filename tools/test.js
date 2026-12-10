@@ -573,6 +573,32 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('4c: the jobless stay jobless, go back to the land slowly and only where there is room', () => {
+  const r = run(`(() => {
+    const mk = () => { const g = createGame('jobless1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; } return g; };
+    const a = mk(), b = mk();
+    const pick = g => g.world.provinces.filter(p => p.owner === 0 && p.pops && p.jobs).sort((x, y) => y.pops.workers - x.pops.workers)[0];
+    const pa = pick(a), pb = pick(b), extra = Math.max(5000, pa.pops.workers * 0.5);
+    pb.pops.workers += extra; pb.pop += extra;
+    const peas0 = [pa.pops.peasants, pb.pops.peasants], work0 = [pa.pops.workers, pb.pops.workers];
+    tick(a); a.pending.length = 0; tick(b); b.pending.length = 0;
+    const dPeas = (pb.pops.peasants - peas0[1]) - (pa.pops.peasants - peas0[0]);
+    const dWork = (pb.pops.workers - work0[1]) - (pa.pops.workers - work0[0]);
+    // Land: full room where peasants are few, none where they fill the land.
+    const q = pa, cap = peasantLandCap(q, a.countries[0]), keep = q.pops.peasants;
+    q.pops.peasants = cap * 0.2; const roomFew = landRoom(q, a.countries[0]);
+    q.pops.peasants = cap * 1.1; const roomFull = landRoom(q, a.countries[0]);
+    q.pops.peasants = keep;
+    const S = joblessSummary(b, b.countries[0]);
+    return { extra, dPeas, dWork, roomFew, roomFull, S, unemp: b.countries[0].econ.unemployment, unempA: a.countries[0].econ.unemployment, bad: __sane(a).concat(__sane(b)) }; })()`);
+  assert(r.roomFew === 1 && r.roomFull === 0, 'room on the land: ' + [r.roomFew, r.roomFull]);
+  assert(r.dPeas < r.extra * 0.02, 'few of the laid-off should go back to the land in a month: ' + [r.dPeas, r.extra]);
+  assert(r.dWork > -r.extra * 0.1 && r.dWork < 0, 'most of the laid-off should still be workers a month later, a few leaving: ' + [r.dWork, r.extra]);
+  assert(r.unemp > r.unempA, 'the jobless should show in unemployment: ' + [r.unemp, r.unempA]);
+  assert(r.S.by.workers > r.extra * 0.5 && r.S.worst && r.S.backYear >= 0 && r.S.slideYear > 0, 'the summary should count the jobless: ' + JSON.stringify(r.S));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('4c: wage bargaining follows the labor law, the labor market and the labor movement', () => {
   const r = run(`(() => { const g = createGame('barg1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
