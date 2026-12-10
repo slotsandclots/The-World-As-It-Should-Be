@@ -32,6 +32,11 @@ Open questions about where the game should go, in plain language, each with the 
 - **Should firms carry real company names from history?** *Default:* no, names are generated from the founders' surnames and their trade, as leaders' and papers' are, so no real company or family is portrayed. The alternative is historical names in the Earth scenarios.
 - **Should competition be a law of its own?** *Default:* yes, a new law category (free combination, antitrust, state cartels), with the economic-system law setting where each nation starts. The alternative is to fold it into the economic-system law, with one fewer law to pass and less choice.
 
+- **Where should unclaimed land be at the 1836 start?** *Default:* about a fifth of the land, in the regions farthest from the starting nations' capitals, each with its own peoples; none at the 1950 start (see "Settling unclaimed land"). The alternative is none on generated maps, and unclaimed land only on the Earth maps where history had it.
+- **Should you be pulled into great-power crises you did not choose?** *Default:* a great-power player is asked to take a side whenever a crisis touches its kin, its debtors or its bloc, and can always stay out at a cost in relations with the side that asked (see "Great-power crises"). The alternative is to be asked only when one of your allies leads a side.
+- **Should a free game end?** *Default:* each start offers an end date about a century on, when the history book opens as the final chapter with its verdict, and you may keep playing; "no end" is a choice at the start (see "An end and a reckoning"). The alternative is to keep today's endless game, with the verdict only when you open the history book.
+- **Should the verdict judge you by the aim you chose?** *Default:* yes: at the start you name the world as it should be (a free democracy, a workers' state, a faith state, an empire, a prosperous neutral, or none), and the verdict measures how far you got and what it cost. The alternative is one verdict for everyone, as today.
+
 **Decided:**
 - **The game starts in 1836** (December 2026). 1836 becomes the default start, built as an era; 1950 stays as a second start (with its campaign) and stays the default until 1836's balance holds (step 5 of "The 1836 start, pulled forward").
 - **Dynasty defaults** (December 2026; the owner agreed to the three defaults). Following a fallen house is offered only when the player's house loses a throne (a monarchy deposed, a dynastic dictatorship overthrown), not when a political family loses an election. Succession law defaults to male-preference for absolute monarchies and primogeniture for constitutional ones, every law available to change, with era defaults once there are eras. No extra monarchies are added to the 1950 world.
@@ -1274,6 +1279,61 @@ The economy now records who owes whom (payments), who depends on whom (trade flo
 - **Meshes with:** payments and trade flows (what is at stake), spheres of influence (the leverage), blocs (who negotiates together), war (blockades and peace terms) and AI ambitions (what each nation wants).
 - **The player:** a negotiation screen for treaties, and the trade and lending levers in the Diplomacy tab.
 
+## Three gaps found by the status chart (December 2026; the owner asked for them to be planned)
+
+A status chart of the whole game (every system sorted into built, in progress, planned and missing) found three things a game of this kind usually has that nothing on this roadmap covered. Each is planned here through the systems that exist, by the design philosophy: no new meters, the AI by the same rules, measured before the next step.
+
+### Settling unclaimed land (M each, in steps; with the 1836 start)
+
+*Today:* every province has an owner from the first month. Map generation spreads each nation from its capital until the land is taken, and anything left over (remote islands) goes to the nearest nation (`mapgen.js`). "Colony" exists only as a kind of subject (`empire.js`) and as a designation for conquered land (`federal.js`), so there is nothing to settle. In an 1836 game, settling land is much of what great powers do, and it shapes the century's wars and, later, its independence movements.
+
+**The rule:** unclaimed land is not empty. It is land outside any state, with its own peoples (pops of cultures that have no state of their own). Settling it is a political act with costs, winners and victims, worked out through pops, goods, migration and the laws that exist.
+
+*Steps (each M, measured before the next):*
+1. **Unclaimed land as data, nothing changes.** An era (see "The 1836 start", step 1) may leave a share of provinces without an owner (`owner < 0`), each with its own peoples and their pops. The 1950 era leaves none, so the fingerprints stay identical to main. Many systems already skip ownerless provinces (`famine.js`, `peoples.js`, `society.js`, `refugees.js`); the rest are audited so that none breaks on them.
+2. **Claiming.** A nation can claim an unclaimed province next to its land, or reachable by sea from one of its ports. A claim costs real things: an expedition paid from the treasury, soldiers who leave the workforce, and a post built like any other building. It holds only as the state's reach builds there, which falls off with distance from the capital (infrastructure per province, 4d). Settlers come through migration as it works today (`migrate`, peoples.js): land and wages draw them, the journey costs lives (`journeyLoss`). Two nations claiming one province is a dispute between them, and between great powers it can become a crisis (below).
+3. **The people already there.** They become a minority of the nation that claims their land, with the grievance, movements and separatism that minorities already have (Milestone 3, `federal.js`). Resistance comes from them, not from a dice roll. The government's options are the ones the laws already allow, citizenship and integration through to forced removal (`removal.js`), with the consequences those already carry, and the chronicle records what was done.
+4. **Who wants it, who pays.** Raw goods from plantations and mines (building types that exist), land for peasants, new markets. Landowners, business and the army's nationalists tend to favour expansion; taxpayers pay for expeditions and garrisons. Every claim shows who wins and who loses before it is made (Political economy, step 1). AI nations settle by the same rules, by their politics and (once it exists) their ambitions.
+5. **Decolonisation.** Settled land with a large native or settler population that is not represented feeds separatism and subjects' independence, which exist today; the era transitions of Milestone 6 add the ideas that drive it.
+
+*Measure:* the share of unclaimed land settled by 1880 and 1900 in 1836 worlds (most of it by 1914, as a rough target), the wars that start over claims, what settling costs a treasury, the native peoples' grievance and losses, and the prudent-nation check (a nation that never settles must still be able to do well).
+
+*Where:* Order item 14f, after "The 1836 start" step 1 (eras as data) and before its step 5 (balance for 1836), which has to include it.
+
+### Great-power crises (M each, in steps; with spheres of influence)
+
+*Today:* wars start between two nations and grow when others join because of alliances, kin, grudges and rivalries (`tickEscalation`, `entryWish`, worldwar.js); a big enough war becomes a world war that ends at a peace conference (`peaceConference`). Great powers are a ranking (`greatPowers`). Nothing lets the powers take sides over a third nation before any shot is fired, so there is no brinkmanship, no backing down and no conference that heads a war off.
+
+**A crisis** is a dispute between great powers over a third nation or a province, built out of things that already happen:
+- a separatist region (`federal.js`) or a minority whose kin state claims it (`nationalClaims`, peoples.js)
+- a civil war that foreign powers back (`civilwar.js`)
+- a default whose foreign lenders are powers (payments.js records every loan by lender)
+- a disputed claim on unclaimed land (above)
+- a revolution or a regime change next door to a power
+
+*How it works:*
+1. **Sides.** A power takes a side when it has a stake: kin, trade dependence (`tradeflows.js`), debts owed to it, bloc ties, rivalry, its sphere (item 16). Others join behind them. Each side's stake is shown, so the player sees why.
+2. **Temperature and a deadline.** A crisis heats up month by month as sides mobilize, the press and interest groups push (nationalists for firmness; business against a war that would cut its trade), and offers are refused. It ends one of three ways: a **conference** with terms (autonomy, independence, a loan, a border change, a partition), **one side backing down** (legitimacy lost at home, a wound that feeds revanchism, `revanchism.js`), or **war**, which starts with both coalitions already formed and can become a world war as today.
+3. **Decisions.** The player leads a side when they are a great power, and otherwise chooses whether to back a side, appeal to one, or mediate. Every stage is a decision with a political cost; a free press raises the cost of backing down. This adds the kind of decision that "Content density" (14e) says the game lacks.
+4. **The AI** takes sides, escalates and backs down by the same rules, by its politics and its stakes.
+
+*Measure:* crises per world per decade (a rough target of one somewhere in the world every 5–10 years), the share that end in war (a minority, roughly 20–35%), world wars per world (must stay in range), regime changes after a back-down.
+
+*Where:* Order item 16b, with spheres of influence, since influence decides who cares. A first pass can come before spheres, from kin, trade dependence and debts alone.
+
+### An end and a reckoning (S–M each; small enough to slot in early)
+
+*Today:* a game ends only when the player's state falls (for example by losing a civil war, `civilwar.js`). The history book already gives a graded "Verdict of History" (S to F) from growth per person, living standards, stability and freedom, great-power rank and coups (`hbVerdict`, historybook.js), but only when the player opens it. Outside the campaign there is no end date, no final chapter, and nothing during play says how the nation stands against the world or against what the player set out to build.
+
+*Steps:*
+1. **An end date, chosen at the start.** Each start offers an end (about a century: 1836 to 1936, 1950 to 2050) or none. At the end the history book opens by itself as the final chapter with its verdict, and the player may keep playing.
+2. **Judged by the player's own aim.** At the start the player picks the world as it should be (the game's title): a free democracy, a workers' state, a faith state, a great empire, a prosperous neutral, or none. The verdict measures how far the nation got toward that aim and what it cost on the way (lives, freedom, debts), alongside the measures it uses today. The aim can also seed the goals journal (14e).
+3. **Standing during play.** The world's ranking that the verdict already computes (output, living standards, great-power status) shown on a page of its own, which the great-power screen (item 16) can absorb later.
+
+*Measure:* the spread of grades when the verdict is applied to every AI nation after 40 and 100 years (not all C), and that the prudent nation of the prudent-nation check scores better than its world.
+
+*Where:* Order item 21b, with the newspaper and history book; step 1 is small and can come earlier, since the verdict exists.
+
 ## Playing tall (a goal that runs through the milestones; the owner's decision)
 
 A prudent, peaceful nation should be able to stay stable and become powerful through prosperity, finance and trade, while the world around it stays stormy. The world should not be calmer; tall play is a fortress in a stormy world, and storms still arrive through trade, ideas, refugees and neighbours' wars.
@@ -1797,14 +1857,17 @@ Ideas for after (or alongside) the milestones. They follow the same design philo
 14c. **Ruling houses and dynasties** (M each; the owner's decision, December 2026; see "Ruling houses and dynasties"): step 1 (houses and families, the top-left portraits and the family tree; nothing else changes, proved by the fingerprints) can start now beside 4c, since it touches neither the economy nor the balance; steps 2–4 (heirs from the family, marriage, the succession law and claims) next, each measured against main for regime changes; steps 5–7 after that. It needs the Legislature (item 13) for the succession law and the chronicle (item 19, first pass done) for its records. 8c–8e stay in "Later".
 14d. **The 1836 start** (M each; the owner's decision, December 2026: 1836 the default, 1950 kept; see "The 1836 start, pulled forward" in Milestone 6): step 1 (eras as data, nothing changes) can start now; steps 3 and 5 are large and share the technology tree with item 14.
 14e. **Content density** (M each; the owner's decision, December 2026; see "Content density"): ✅ step 1, the measuring tool, and ✅ step 2, the event cadence (first pass); next, more events with opportunities (step 3), then the world reaching out (4), the journal of goals (5) and choices from the silent systems (6). It can run beside the simulation items; steps 3 and 4 are mostly new events and AI approaches, measured with `npm run density` and the events audit.
+14f. **Settling unclaimed land** (M each; from the status chart, December 2026; see "Three gaps found by the status chart"): step 1 (unclaimed land as data, none at the 1950 start, fingerprints identical) after step 1 of the 1836 start; steps 2–4 (claiming, the people already there, who wants it) before the 1836 balance (its step 5), which must include them.
 15. **Manpower from the pops,** the first step of "Armies come from the economy and the pops" (Milestone 5), pulled forward: recruits leave the workforce, the war dead come out of the soldier pops (✅ first pass done), army strength follows the men and arms really there, and the AI recruits from its pops under the same limits. It needs the labor market of 4c, not the army counters or weekly war turns.
 15b. **Populations in motion** (M each; the owner's decision, December 2026): ✅ the cost of migration in lives (first pass, from a chat: `journeyLoss`, peoples.js), ✅ refugees from war (first pass, `js/refugees.js`), ✅ famine as mass death and flight (first pass, `js/famine.js`), ✅ deportation, expulsion and massacre (first pass, `js/removal.js`); since then: famine remembered in the countryside, persecution driving minorities to their kin state, refugees taking their culture home, and the Hunger map mode. ✅ an aid appeal for refugees (first pass, `tickRefugeeAid`, refugees.js) and ✅ persecution by a state church (first pass, `faithFlight`, refugees.js); next: aid in kind and with conditions, a hard border that costs lives at the wall. See "Populations in motion".
 16. **Spheres of influence,** with loans with conditions, once payments and foreign ownership exist (bilateral trade flows already do). It brings the great-power screen, map modes and great-power actions (from the play-test).
+16b. **Great-power crises** (M each; from the status chart, December 2026; see "Three gaps found by the status chart"): disputes over a third nation that powers take sides in before any war, ending in a conference, a back-down or war. With spheres of influence; a first pass can come before them, from kin, trade dependence and debts.
 17. **Deeper diplomacy and trade:** treaties with terms and embargoes, then trade routes. With it, the player's trade and economic tools from the play-test: agreements with named partners, ✅ **export bans** and ✅ **strategic stockpiles** (first pass, alongside 7 **economic & ownership models** — Agrarian, Laissez-Faire, Interventionist, Corporatist, State Capitalism, Worker Cooperatives and Planned — plus per-sector nationalization/privatization and operating subsidies in `js/economy.js`), quotas, export subsidies, embargoes with a bloc.
 18. **National programmes,** with "Governments that play differently".
 19. ✅ *(first pass, `js/chronicle.js`; more record types and the readers next)* **Structured history records** (Living histories, S): the world's history as data (`{ type, actors, provinces, month, magnitude }`) that diplomatic memory, the newspaper and the history book read. Small, and it must come before the three that depend on it.
 20. **AI ambitions and personalities, with the graphics-card map**, plus the first art commissions: an art direction document, map textures and an icon set. The war layer needs the new map for army counters, fronts, plan arrows and supply routes.
 21. **The world newspaper and history book.** This can move earlier. World wars, treaties and the figures of the age are natural headlines and chapters. With the structured history records (item 19) in place, headlines and chapters come from the records, not from matching the log's wording.
+21b. **An end and a reckoning** (S–M each; from the status chart, December 2026; see "Three gaps found by the status chart"): an end date chosen at the start with the history book's verdict as the final chapter (small, can come earlier), the verdict judged by the aim the player chose, and the world's standing during play.
 22. **Milestone 5:** the war layer, an operational layer. Moved later at the owner's decision (a political simulator): war is the extreme end of politics. Its first step, manpower from the pops, is item 15.
 23. **Eras and scenarios (Milestone 6) and the desktop release,** together toward a public release. Superpowers and the cold war come with the eras, and each era adds its share of the technology tree.
 
