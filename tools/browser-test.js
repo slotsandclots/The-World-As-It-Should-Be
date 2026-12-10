@@ -183,6 +183,19 @@ const { chromium } = require('playwright');
     return { drafted, before, put: !!put };
   });
   if (bill.err || !/drafted/.test(bill.drafted) || !bill.put || !/Force the budget through|Decree the budget/.test(bill.before)) errors.push('The budget bill did not show a drafted budget and its vote: ' + (bill.err || (bill.drafted + ' | ' + bill.before).slice(0, 300)));
+  // Public works (4c, step 2): moving its slider shows the jobs it makes and the multiplier where the economy stands.
+  const works = await page.evaluate(() => {
+    const g = App.game, c = g.countries[g.player], p0 = Object.assign({}, c.policy);
+    UI.tab = 'economy'; UI.renderTab();
+    const el = document.querySelector('input[data-policy="publicWorks"]');
+    if (!el) return { err: 'no public works slider' };
+    el.value = '1.5'; el.dispatchEvent(new Event('input', { bubbles: true }));
+    const text = (document.querySelector('#policy-winners') || {}).textContent || '';
+    budgetAction(g, 'withdraw'); budgetAction(g, 'discard'); Object.assign(c.policy, p0); c.policyChoice = null; UI.renderTab();
+    return { text };
+  });
+  if (!works.err) console.log('Public works: ' + works.text.slice(Math.max(0, works.text.indexOf('Public works 0.0 →'))).replace(/\s+/g, ' ').slice(0, 300));
+  if (works.err || !/Public works 0\.0 → 1\.5% of GDP/.test(works.text) || !/raises output by about/.test(works.text)) errors.push('Public works did not show its jobs and multiplier: ' + (works.err || works.text.slice(0, 300)));
   // Who gains, who loses from money growth: a printing government's slider shows savers, wage earners and debtors.
   const mwin = await page.evaluate(() => {
     const c = App.game.countries[App.game.player], law0 = c.laws.monetary, mg0 = c.policy.moneyGrowth;
