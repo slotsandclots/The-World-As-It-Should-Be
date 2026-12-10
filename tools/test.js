@@ -110,12 +110,20 @@ test('structured history: records written beside the news agree with it, survive
     const absorbed = (ga.chronicle || []).slice(before), absorbOk = !S.alive && absorbed.length === 1 && absorbed[0].t === 'annexation' && absorbed[0].x === 0.5 && absorbed[0].d && absorbed[0].d.peaceful;
     const w = chronicleOf(g, { t: 'war' })[0];
     const mem = w ? memoryBetween(g, w.a[0], w.a[1]) : null;
+    // A war is a grievance and an alliance goodwill, each fading with age.
+    const gm = createGame('chron3', { size: 'small', countries: 6 }); gm.chronicle = []; gm.month = 100;
+    chronicle(gm, 'war', [0, 1], 0.8); chronicle(gm, 'alliance', [0, 2], 0.5); chronicle(gm, 'law', [0], 0.5);
+    const kinds = { war: memoryBetween(gm, 0, 1), ally: memoryBetween(gm, 0, 2) };
+    gm.month += CHRONICLE.HALF_LIFE; kinds.later = memoryBetween(gm, 0, 1).hostile;
     const sv = deserializeGame(serializeGame(g));
-    return { pairs, total: (g.chronicle || []).length, kept: (sv.chronicle || []).length === (g.chronicle || []).length, mem: mem && mem.weight > 0 && mem.records.length > 0, absorbOk, absorbed, shape: !w || (Array.isArray(w.a) && typeof w.m === 'number' && w.x >= 0 && w.x <= 1) }; })()`);
+    return { pairs, total: (g.chronicle || []).length, kept: (sv.chronicle || []).length === (g.chronicle || []).length, mem: mem && mem.weight > 0 && mem.records.length > 0, absorbOk, absorbed, kinds, shape: !w || (Array.isArray(w.a) && typeof w.m === 'number' && w.x >= 0 && w.x <= 1) }; })()`);
   for (const k in r.pairs) assert(r.pairs[k][0] === r.pairs[k][1], k + ': records ' + r.pairs[k][0] + ' vs news ' + r.pairs[k][1]);
   assert(r.total > 0 && r.pairs.war[0] > 0, 'a 25-year world should have a history: ' + JSON.stringify(r.pairs));
   assert(r.kept, 'saves should keep every record');
   assert(r.mem, 'two nations that fought should remember it');
+  assert(Math.abs(r.kinds.war.hostile - 0.8) < 1e-9 && r.kinds.war.friendly === 0 && r.kinds.war.net < 0, 'a war is remembered as a grievance: ' + JSON.stringify(r.kinds.war));
+  assert(Math.abs(r.kinds.ally.friendly - 0.5) < 1e-9 && r.kinds.ally.hostile === 0 && r.kinds.ally.net > 0, 'an alliance as goodwill: ' + JSON.stringify(r.kinds.ally));
+  assert(Math.abs(r.kinds.later - 0.4) < 1e-9, 'and both fade by half in twenty years: ' + r.kinds.later);
   assert(r.shape, 'records should carry type, actors, month and a magnitude in 0..1');
   assert(r.absorbOk, 'absorbing a subject should leave one peaceful annexation record: ' + JSON.stringify(r.absorbed));
 });
