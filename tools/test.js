@@ -2797,6 +2797,27 @@ test('budget deals with the power base: a group inclined against is won over wit
   assert(r.ok && r.paid && r.now && r.up && !r.free, 'a group of the power base is won over at its price: ' + JSON.stringify(r));
 });
 
+test('an AI government calls an early election when the polls promise the majority it lacks, and not when it has one or the polls are poor', () => {
+  const r = run(`(() => {
+    const g = createGame('snap', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.id !== g.player && GOVS[x.gov].elections === 'free' && x.lastElection && !x.lastElection.sham);
+    if (!c) return { skip: true };
+    c.emergency = false; c.nextElection = g.month + 40;
+    const party = rulingPartyObj(c), res = c.lastElection.results.find(x => x.id === c.rulingParty);
+    const set = (boost, seats) => { party.boost = boost; res.seats = seats; return aiSnapWill(g, c); };
+    const strongNoMajority = set(4, 80), strongMajority = set(4, 130), weakNoMajority = set(-0.9, 80);
+    c.nextElection = g.month + 6; const soon = set(4, 80);
+    c.nextElection = g.month + 40; party.boost = 4; res.seats = 80;
+    const O = snapOutlook(g, c), called = doDomestic(g, c, 'snap').ok, when = c.nextElection - g.month;
+    return { strongNoMajority, strongMajority, weakNoMajority, soon, projected: O.projected, called, when, flag: c.snapCalled === g.month };
+  })()`);
+  if (r.skip) return;
+  assert(r.strongNoMajority > 0, 'polls that promise a majority it lacks make a government want an early election: ' + JSON.stringify(r));
+  assert(r.strongMajority === 0 && r.weakNoMajority === 0 && r.soon === 0, 'not with a majority already, poor polls, or an election due soon: ' + JSON.stringify(r));
+  assert(r.called && r.when === 2 && r.flag, 'the snap election is held in two months and its outcome is counted: ' + JSON.stringify(r));
+});
+
 test('the money a deal pays lands with real people: wages and contracts where the party won, favors with the group\'s own', () => {
   const r = run(`(() => {
     const g = createGame('deal-money', { size: 'small', countries: 12 });
