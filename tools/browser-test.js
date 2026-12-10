@@ -102,6 +102,9 @@ const { chromium } = require('playwright');
   // Wage bargaining (economy.js): the bargained share of value added and its causes are shown.
   const barg = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /Wages' share of value added/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
   if (!barg || !/bargained/.test(barg.text) || !/labor law/.test(barg.tip)) errors.push('The Economy tab should show wages\' bargained share of value added and its causes: ' + JSON.stringify(barg));
+  // The jobless stay jobless (4c, step 1): who is out of work, where, and where they go.
+  const jobless = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /^Out of work/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
+  if (!jobless || !/Laborers: .* out of work/.test(jobless.tip) || !/back to farming/.test(jobless.tip)) errors.push('The Economy tab should show who is out of work and where they go: ' + JSON.stringify(jobless));
   const pw = await page.evaluate(() => {
     const el = document.querySelector('input[data-policy="tax"]'), c = App.game.countries[App.game.player], tax0 = c.policy.tax;
     if (!el) return { err: 'no tax slider' };

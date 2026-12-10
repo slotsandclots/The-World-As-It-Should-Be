@@ -334,8 +334,9 @@ function wageFall(c) {
 // Free unions win a bigger share, more when workers are scarce and the labor movement
 // is large, and give little back in a slump; with no protections employers set the
 // terms and cut the share when workers are plentiful; state unions hold pay where
-// the state sets it. Unemployment is read against its usual level in this world (1.5%).
-const BARGAIN = { U_NORMAL: 0.015, RANGE: [0.85, 1.15],
+// the state sets it. Unemployment is read against its usual level in this world (3.3%).
+const BARGAIN = { U_NORMAL: 0.033, // 1.5% before the jobless stayed jobless (4c, step 1)
+  RANGE: [0.85, 1.15],
   unions: { base: 0.01, org: 0.0005, orgMax: 0.01, tight: 0.02, slack: 0.01 },
   none: { base: -0.01, org: 0, orgMax: 0, tight: 0.01, slack: 0.015 },
   stateUnions: { base: 0, org: 0, orgMax: 0, tight: 0.008, slack: 0.008 } };
@@ -410,6 +411,7 @@ function uiRate(c) {
 const JOBLESS = {
   LAND_MONTHS: 72,    // where peasants have ample room, the jobless go back to farming over about six years
   ROOM_FULL: 0.45,    // peasants at or below this share of what the land can carry leave full room
+  DESPAIR: [0.1, 0.3, 4], // from 10% to 30% of a trade out of work, they go back to the land up to 4 times as fast, room or not
   SKILL_MONTHS: 48,   // jobless workers and clerks lose their trade and become laborers over about four years
   FILL: { laborers: ['workers', 'clerks'], workers: ['laborers'] }, // who among the jobless takes these jobs first
   FILL_RATE: 0.25,    // share of the vacancies they fill in a month
@@ -438,7 +440,8 @@ function joblessSummary(game, c) {
     for (const t in by) {
       const j = joblessOf(p, t);
       by[t] += j; N[t] += p.pops[t] || 0; idle += j;
-      back += j * room / JOBLESS.LAND_MONTHS;
+      const despair = p.pops[t] > 0 ? clamp((j / p.pops[t] - JOBLESS.DESPAIR[0]) / (JOBLESS.DESPAIR[1] - JOBLESS.DESPAIR[0]), 0, 1) : 0;
+      back += j * (room + despair * JOBLESS.DESPAIR[2]) / JOBLESS.LAND_MONTHS;
       if (t !== 'laborers') slide += j / JOBLESS.SKILL_MONTHS;
     }
     total += idle;
@@ -1034,8 +1037,10 @@ function tickAccounts(game, warmup) {
           // 4c, step 1: the jobless stay jobless. Laid-off laborers, workers and clerks stay in their class and
           // province, living on insurance, relief and savings. They drift back to farming only where peasants
           // have room, over years; the long-term jobless lose their trade and look for laborers' work.
-          const idle = N - want;
-          const back = idle * smooth(room / JOBLESS.LAND_MONTHS);
+          // Where most of a trade has no hope of work, the jobless crowd back onto their families' land even
+          // when it is full (sharing a poorer harvest): mass unemployment does not last for decades.
+          const idle = N - want, despair = clamp((idle / N - JOBLESS.DESPAIR[0]) / (JOBLESS.DESPAIR[1] - JOBLESS.DESPAIR[0]), 0, 1);
+          const back = idle * smooth((room + despair * JOBLESS.DESPAIR[2]) / JOBLESS.LAND_MONTHS);
           const slide = t !== 'laborers' ? idle * smooth(1 / JOBLESS.SKILL_MONTHS) : 0;
           p.pops[t] -= back + slide; p.pops.peasants += back; p.pops.laborers += slide;
         } else {
