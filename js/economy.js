@@ -546,6 +546,46 @@ function inventorySummary(c) {
   return { months: E.invMonths || 0, value: E.invValue || 0, target: INV.TARGET, cuts };
 }
 
+// 4c, step 7: price controls (ROADMAP, Milestone 4c; the 'prices' law, laws.js). A controlled good may not sell
+// above its usual price. Where the market would set it higher, demand at the fixed price outruns supply: the
+// rest goes unserved (queues, through the market's rationing), and a black market sells a share of the goods at
+// the free price plus a premium for the risk, a share that grows with the gap and with corruption and shrinks
+// with a police state. Producers get the fixed price for what goes through the shops, so they have less reason
+// to make more. The free price is still followed underneath (E.pFree), so lifting the controls restores it.
+const PRICE_CTRL = {
+  STAPLES: { grain: 1, clothes: 1, fuel: 1 }, // fixed under 'staples' (bread, clothing, fuel); 'all' fixes every good
+  CAP: 1.0,          // the fixed price, as a multiple of the good's usual (base) price
+  BM_BASE: 0.12,     // share of the trade the black market takes when the free price is double the fixed one ...
+  BM_CORR: 0.4,      // ... plus this much per unit of corruption (0-1) ...
+  BM_MAX: 0.5,       // ... at most this share
+  BM_PREMIUM: 0.25,  // the black market sells at the free price plus this premium
+};
+function priceCapOf(c, g) {
+  const L = c.laws && c.laws.prices;
+  if (!L || L === 'free' || (L === 'staples' && !PRICE_CTRL.STAPLES[g])) return 0;
+  return GOODS[g].base * PRICE_CTRL.CAP;
+}
+// Share of a controlled good's trade that goes through the black market, at a gap (free price / fixed price - 1).
+function blackShare(c, gap) {
+  if (!(gap > 0)) return 0;
+  const corr = clamp((c.corruption || 0) / 100, 0, 1), rep = typeof repressionOf === 'function' ? repressionOf(c) : 1;
+  return clamp((PRICE_CTRL.BM_BASE + corr * PRICE_CTRL.BM_CORR) * Math.min(1, gap) / Math.max(0.5, rep), 0, PRICE_CTRL.BM_MAX);
+}
+// What the Economy tab shows of the controls: each controlled good above its fixed price, its queue and black market.
+function priceControlSummary(c) {
+  const E = c.econ, L = c.laws && c.laws.prices;
+  if (!L || L === 'free') return null;
+  const goods = [];
+  for (const g of GOOD_KEYS) {
+    const cap = priceCapOf(c, g);
+    if (!cap) continue;
+    const B = E.black && E.black[g];
+    goods.push({ g, name: GOODS[g].name, cap, free: (E.pFree && E.pFree[g]) || E.prices[g], black: B ? B.price : 0, share: B ? B.share : 0, queue: 1 - (E.fulfill[g] ?? 1), bound: !!B });
+  }
+  goods.sort((a, b) => b.queue - a.queue);
+  return { law: L, goods, bound: goods.filter(x => x.bound) };
+}
+
 // 4c, step 3: who pays the tax (ROADMAP, Milestone 4c). The one rate becomes three lines: the income tax on
 // wages and profits (policy.tax, with policy.taxProgression from flat to progressive by stratum), the land
 // and property tax on landowners' income and every owner's rents (policy.landTax), and the excise on what
@@ -1461,7 +1501,20 @@ function clearMarkets(game, alive) {
       const tb = b ? BLOC_TYPES[b.type].openness * 0.6 : 0;
       const tw = Math.min(E.tau, 0.9 - tb);
       const target = Math.exp((1 - tw - tb) * Math.log(localT) + tw * Math.log(wpEff) + (b ? tb * Math.log(b.prices[g]) : 0));
-      E.prices[g] = E.prices[g] * (1 - smooth(ECON.PRICE_SPEED)) + target * smooth(ECON.PRICE_SPEED);
+      // Price controls (4c step 7): the free price is followed underneath; above the fixed price, the shops sell at
+      // the fixed price and the black market at the free one plus its premium.
+      const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * (1 - smooth(ECON.PRICE_SPEED)) + target * smooth(ECON.PRICE_SPEED);
+      const cap = priceCapOf(c, g);
+      if (cap > 0 && pf > cap) {
+        const bm = blackShare(c, pf / cap - 1), pb = pf * (1 + PRICE_CTRL.BM_PREMIUM);
+        (E.pFree || (E.pFree = {}))[g] = pf;
+        (E.black || (E.black = {}))[g] = { price: pb, share: bm };
+        E.prices[g] = cap * (1 - bm) + pb * bm;
+      } else {
+        E.prices[g] = pf;
+        if (E.pFree && E.pFree[g] != null) delete E.pFree[g];
+        if (E.black && E.black[g]) delete E.black[g];
+      }
       // Producers sell exports at the bloc or world price.
       const bp = b ? b.prices[g] : wp;
       E.pprod[g] = S > 0 ? ((S - ex - r.exB) * E.prices[g] + ex * wp / fxP + r.exB * bp) / S : E.prices[g];

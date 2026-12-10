@@ -62,6 +62,15 @@ const LAW_CATS = {
       planned: { name: 'Planned economy', desc: 'All enterprises belong to the state: ministries direct output, no private owners or wage-squeeze layoffs.', fx: { business: -20, workers: 8 }, pos: [-1, 0.6] },
     },
   },
+  // 4c, step 7 (economy.js, PRICE_CTRL): price ceilings on the staples or on every good. Demand above what is
+  // supplied at the fixed price goes unserved (queues), and a black market grows with the gap.
+  prices: {
+    name: 'Price controls', opts: {
+      free: { name: 'Free prices', desc: 'The market sets every price.', fx: { business: 3 }, pos: [0.5, -0.1] },
+      staples: { name: 'Fixed prices for staples', desc: 'Bread, clothing and fuel may not sell above their usual price. Cheap when there is enough, queues and a black market when there is not, and less reason to make more.', fx: { workers: 5, business: -5 }, pos: [-0.4, 0.3] },
+      all: { name: 'All prices fixed', desc: 'The state fixes the price of every good at its usual level. Shortages show as queues rather than prices, and a black market sells what the queues cannot get.', fx: { workers: 3, business: -12, intelligentsia: -3 }, pos: [-0.9, 0.7] },
+    },
+  },
   policing: {
     name: 'Policing', opts: {
       civilian: { name: 'Civilian police', desc: 'Police answer to the courts.', fx: { freedom: 6, intelligentsia: 3, corruption: -3 }, pos: [0, -0.5] },
@@ -126,6 +135,9 @@ const LAW_PRESETS = {
   councilRepublic: { head: 'elected', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'secular', labor: 'unions', economy: 'cooperative', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'equal', migration: 'limited' },
   corporateState: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'banned', church: 'tolerant', labor: 'none', economy: 'corporatist', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'centralBank', banking: 'unregulated', citizenship: 'restricted', migration: 'open' },
 };
+
+// Price controls (4c step 7): planned economies fix every price, the war economies of the right the staples.
+for (const gv in LAW_PRESETS) LAW_PRESETS[gv].prices = gv === 'communist' ? 'all' : gv === 'fascist' ? 'staples' : 'free';
 
 const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'army', ...FACTION_KEYS];
 
