@@ -436,6 +436,8 @@ function refugeeNews(game, flows) {
     if (big < (mine ? 2000 : 20000) || big < c.pop * (mine ? 0.0005 : 0.003)) continue;
     (c._refNews = c._refNews || {})[k] = game.month;
     const S = REFUGEE_STANCES[f.stance];
+    // A flight across a border big enough to be news is a record: taken in, or turned back at a closed border.
+    if (h && typeof chronicle === 'function') chronicle(game, f.stance === 'close' ? 'borderClosed' : 'refugees', [c.id, h.id], clamp(big / Math.max(1, c.pop) * 50, 0.1, 1), { n: Math.round(f.n), turned: Math.round(f.turned), stance: f.stance, persecuted: !!f.persecuted });
     if (f.persecuted) logNews(game, `${fmtPopPlain(f.n)} people fled persecution in ${c.name} for ${h.name} this month.`, mine ? 'bad' : 'info', [c.id, h.id]);
     else if (!h) logNews(game, `War drives ${fmtPopPlain(f.n)} people of ${c.name} from their homes this month; they shelter in safer provinces at home.`, mine ? 'bad' : 'info', [c.id]);
     else if (f.stance === 'close') logNews(game, `${h.name} closes its border to refugees from ${c.name}: ${fmtPopPlain(f.turned)} were turned back this month, and many died at the border.`, mine ? 'bad' : 'info', [c.id, h.id]);

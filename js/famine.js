@@ -208,6 +208,7 @@ function famineNews(game, c, p, start) {
   const why = { drought: 'after the drought', blight: 'after the blight', floods: 'after the floods', war: 'in the war', 'no money for imports': 'with no money to buy grain abroad', 'prices beyond the poor': 'as food prices outrun the poor' }[p.famine.cause] || '';
   const text = `Famine in ${p.name} (${c.name}) ${why}: the peasants and laborers there can no longer feed themselves. People are dying, and the survivors take to the roads.`;
   logNews(game, text, mine ? 'crisis' : 'info', [c.id]);
+  if (start !== false && typeof chronicle === 'function') chronicle(game, 'famine', [c.id], clamp(p.pop / Math.max(1, c.pop) * 4, 0.1, 1), { cause: p.famine.cause, province: p.name }, [p.id]);
   if (mine && typeof notify === 'function') notify(game, 'Famine', text + ` Relief: ${FAMINE_RELIEF[famineRelief(game, c)].name.toLowerCase()} (change it on the Peoples tab).`);
 }
 

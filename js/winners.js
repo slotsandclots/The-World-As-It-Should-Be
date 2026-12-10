@@ -237,7 +237,7 @@ function interestPrices(game, c, f) {
 // welfare change in a slump is shown slightly larger than it is). Read-only.
 // Who the state's spending lines pay (economy.js, E.govWagePC): a share of each line goes to wages of a class.
 // Keep in step with economy.js.
-const STATE_PAY = { military: { soldiers: 0.5 }, police: { officials: 0.7 }, education: { clerks: 0.7, clergy: 0.3 }, health: { clerks: 0.7 }, infrastructure: { laborers: 0.4 } };
+const STATE_PAY = { military: { soldiers: 0.5 }, police: { officials: 0.7 }, education: { clerks: 0.7, clergy: 0.3 }, health: { clerks: 0.7 }, infrastructure: { laborers: 0.4 }, publicWorks: { laborers: 0.7 } };
 
 // State pay per class (monthly, all of the class together) that a change of the spending sliders adds or takes away
 // at once: a cut in the army's budget is a cut in soldiers' pay, in schools and hospitals the clerks', and so on.
@@ -254,10 +254,14 @@ function statePayChange(c, from, to) {
 function classIncomeWinners(game, c, from, to) {
   const E = c && c.econ;
   if (!E || !from || !to || !E.welfarePC) return [];
-  const dTax = (to.tax || 0) - (from.tax || 0), wf = (from.welfare || 0) > 0 ? (to.welfare || 0) / from.welfare : 1;
+  const wf = (from.welfare || 0) > 0 ? (to.welfare || 0) / from.welfare : 1;
   const pay = statePayChange(c, from, to);
-  if (Math.abs(dTax) < 1e-9 && Math.abs(wf - 1) < 1e-9 && !Object.keys(pay).length) return [];
-  const gross = {}, n = {}, inc = {};
+  // Who pays the tax (4c, step 3): each class's income tax rate, the land tax on the landed, the excise on spending.
+  const rate = (t, p) => classTaxRate(t, Object.assign({ tax: 0 }, p));
+  const taxMoved = ['tax', 'taxProgression', 'landTax', 'excise'].some(k => Math.abs((to[k] || 0) - (from[k] || 0)) > 1e-9);
+  if (!taxMoved && Math.abs(wf - 1) < 1e-9 && !Object.keys(pay).length) return [];
+  const dLand = (to.landTax || 0) - (from.landTax || 0), dExc = (to.excise || 0) - (from.excise || 0);
+  const gross = {}, n = {}, inc = {}, landed = {}, spent = {};
   for (const p of provincesOf(game, c.id)) {
     if (!p.pops || !p.gross) continue;
     for (const t of POP_KEYS) {
@@ -266,13 +270,18 @@ function classIncomeWinners(game, c, from, to) {
       gross[t] = (gross[t] || 0) + (p.gross[t] || 0) + ((E.govWagePC && E.govWagePC[t]) || 0) * N;
       n[t] = (n[t] || 0) + N;
       inc[t] = (inc[t] || 0) + Math.max(0, (p.inc && p.inc[t]) || 0) * N;
+      // The landed: landowners' income and owners' rents; what each class buys is about what it takes home.
+      const owners = (p.pops.capitalists || 0) + (p.pops.landowners || 0);
+      landed[t] = (landed[t] || 0) + (t === 'landowners' ? Math.max(0, p.gross[t] || 0) : 0) + ((t === 'capitalists' || t === 'landowners') && p.rentIn && owners >= 1 ? p.rentIn * N / owners : 0);
+      spent[t] = (spent[t] || 0) + Math.max(0, (p.inc && p.inc[t]) || 0) * N * (t === 'capitalists' || t === 'landowners' ? 0.5 : 0.95);
     }
   }
   const rows = [];
   for (const t of POP_KEYS) {
     if (!(n[t] > 0) || !(inc[t] > 0)) continue;
     // State pay is taxed like any wage.
-    const d = -(gross[t] || 0) * dTax + (E.welfarePC[t] || 0) * n[t] * (wf - 1) + (pay[t] || 0) * (1 - (to.tax || 0));
+    const d = -(gross[t] || 0) * (rate(t, to) - rate(t, from)) - (landed[t] || 0) * dLand - (spent[t] || 0) * dExc
+      + (E.welfarePC[t] || 0) * n[t] * (wf - 1) + (pay[t] || 0) * (1 - rate(t, to));
     const share = d / inc[t];
     if (Math.abs(share) < 0.0005) continue;
     rows.push({ key: t, name: POP_TYPES[t].name, share, people: n[t] });
