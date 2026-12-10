@@ -110,14 +110,46 @@ test('structured history: records written beside the news agree with it, survive
     const absorbed = (ga.chronicle || []).slice(before), absorbOk = !S.alive && absorbed.length === 1 && absorbed[0].t === 'annexation' && absorbed[0].x === 0.5 && absorbed[0].d && absorbed[0].d.peaceful;
     const w = chronicleOf(g, { t: 'war' })[0];
     const mem = w ? memoryBetween(g, w.a[0], w.a[1]) : null;
+    // A war is a grievance and an alliance goodwill, each fading with age.
+    const gm = createGame('chron3', { size: 'small', countries: 6 }); gm.chronicle = []; gm.month = 100;
+    chronicle(gm, 'war', [0, 1], 0.8); chronicle(gm, 'alliance', [0, 2], 0.5); chronicle(gm, 'law', [0], 0.5);
+    const kinds = { war: memoryBetween(gm, 0, 1), ally: memoryBetween(gm, 0, 2) };
+    gm.month += CHRONICLE.HALF_LIFE; kinds.later = memoryBetween(gm, 0, 1).hostile;
     const sv = deserializeGame(serializeGame(g));
-    return { pairs, total: (g.chronicle || []).length, kept: (sv.chronicle || []).length === (g.chronicle || []).length, mem: mem && mem.weight > 0 && mem.records.length > 0, absorbOk, absorbed, shape: !w || (Array.isArray(w.a) && typeof w.m === 'number' && w.x >= 0 && w.x <= 1) }; })()`);
+    return { pairs, total: (g.chronicle || []).length, kept: (sv.chronicle || []).length === (g.chronicle || []).length, mem: mem && mem.weight > 0 && mem.records.length > 0, absorbOk, absorbed, kinds, shape: !w || (Array.isArray(w.a) && typeof w.m === 'number' && w.x >= 0 && w.x <= 1) }; })()`);
   for (const k in r.pairs) assert(r.pairs[k][0] === r.pairs[k][1], k + ': records ' + r.pairs[k][0] + ' vs news ' + r.pairs[k][1]);
   assert(r.total > 0 && r.pairs.war[0] > 0, 'a 25-year world should have a history: ' + JSON.stringify(r.pairs));
   assert(r.kept, 'saves should keep every record');
   assert(r.mem, 'two nations that fought should remember it');
+  assert(Math.abs(r.kinds.war.hostile - 0.8) < 1e-9 && r.kinds.war.friendly === 0 && r.kinds.war.net < 0, 'a war is remembered as a grievance: ' + JSON.stringify(r.kinds.war));
+  assert(Math.abs(r.kinds.ally.friendly - 0.5) < 1e-9 && r.kinds.ally.hostile === 0 && r.kinds.ally.net > 0, 'an alliance as goodwill: ' + JSON.stringify(r.kinds.ally));
+  assert(Math.abs(r.kinds.later - 0.4) < 1e-9, 'and both fade by half in twenty years: ' + r.kinds.later);
   assert(r.shape, 'records should carry type, actors, month and a magnitude in 0..1');
   assert(r.absorbOk, 'absorbing a subject should leave one peaceful annexation record: ' + JSON.stringify(r.absorbed));
+});
+
+test('structured history: famines, world wars, successions, blocs and broken treaties are recorded', () => {
+  const r = run(`(() => {
+    const g = createGame('chron4', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    g.chronicle = [];
+    const c = g.countries[1], p = provincesOf(g, c.id)[0];
+    p.famine = { cause: 'drought' }; famineNews(g, c, p, true);
+    const a = g.countries.filter(x => x.alive).map(x => x.id), war = { a: [a[0], a[1]], b: [a[2], a[3]], name: 'Test War', start: g.month };
+    g.worldWars = g.worldWars || []; becomeWorldWar(g, war, 2);
+    const t = k => chronicleOf(g, { t: k });
+    const old = g.countries[2].leader; leaderDies(g, g.countries[2]);
+    const b = foundBloc(g, a[4], 'pact', 'Test League'); joinBloc(g, b, a[5]); const bloc = { join: t('blocJoin').length, ties: memoryBetween(g, a[4], a[5]).friendly };
+    leaveBloc(g, b, a[5], 'expelled'); bloc.left = t('blocLeave').length; bloc.net = memoryBetween(g, a[4], a[5]).net;
+    const P = g.countries[g.player]; P.treaty = { until: g.month + 100, milCap: 1.5, by: [a[1]], since: g.month - 10 }; P.policy.military = 4; tickTreaty(g, P);
+    bloc.treaty = t('treatyBroken').map(x => [x.a[0] === P.id, x.a.includes(a[1]), memoryBetween(g, P.id, a[1]).hostile > 0]);
+    return { famine: t('famine').map(x => [x.a, x.p, x.d.cause]), world: t('worldWar').map(x => [x.a.length, x.d.name]), succ: t('succession').map(x => [x.a[0], x.d.died === old.name]), bloc };
+  })()`);
+  assert(r.famine.length === 1 && r.famine[0][2] === 'drought' && r.famine[0][1].length === 1, 'a famine leaves a record with its province and cause: ' + JSON.stringify(r.famine));
+  assert(r.world.length === 1 && r.world[0][0] === 4, 'a world war is recorded with every nation in it: ' + JSON.stringify(r.world));
+  assert(r.bloc.join === 1 && r.bloc.ties > 0 && r.bloc.left === 1 && r.bloc.net < 0, 'joining a bloc is goodwill between its members, an expulsion a grievance: ' + JSON.stringify(r.bloc));
+  assert(r.bloc.treaty.length === 1 && r.bloc.treaty[0].every(Boolean), 'a disarmament treaty torn up is recorded and remembered as a grievance: ' + JSON.stringify(r.bloc.treaty));
+  assert(r.succ.length === 1 && r.succ[0][0] === 2 && r.succ[0][1], 'a ruler\'s death and succession is recorded: ' + JSON.stringify(r.succ));
 });
 
 test('save and load round-trip', () => {
@@ -455,8 +487,10 @@ test('wars are fought on the map: occupation, fronts, peace, mobilization', () =
     declareWar(g, 0, t); const w = g.wars[g.wars.length - 1];
     c.pc = 100; const mob = setMobilized(g, c, true).ok; setPosture(g, w.id, 'offensive');
     const ownBefore = g.world.provinces.filter(p => p.owner === t).length;
+    // Provinces passing to the attacker (a civil war or a secession in the defender can split it on its own).
+    const tProvs = new Set(g.world.provinces.filter(p => p.owner === t).map(p => p.id));
     let occSeen = 0, transferredDuring = false;
-    for (let i = 0; i < 60 && g.wars.includes(w); i++) { tick(g); g.pending.length = 0; occSeen = Math.max(occSeen, g.world.provinces.filter(p => p.occ != null).length); if (g.wars.includes(w) && g.world.provinces.filter(p => p.owner === t).length < ownBefore && !g.log.some(n => /capitulates/.test(n.text))) transferredDuring = true; }
+    for (let i = 0; i < 60 && g.wars.includes(w); i++) { tick(g); g.pending.length = 0; occSeen = Math.max(occSeen, g.world.provinces.filter(p => p.occ != null).length); if (g.wars.includes(w) && g.world.provinces.some(p => tProvs.has(p.id) && p.owner === 0) && !g.log.some(n => /capitulates/.test(n.text))) transferredDuring = true; }
     const save = serializeGame(g), h = deserializeGame(save);
     const sameOcc = g.world.provinces.every((p, i) => (p.occ == null) === (h.world.provinces[i].occ == null));
     const armyUp = c.mobilized ? armyTarget(c) > 0 : true;
@@ -571,6 +605,187 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
   assert(r.minWage < 0.97, 'real wages should lag rising prices');
   assert(r.kept, 'price level lost on save/load');
   assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('4c: the jobless stay jobless, go back to the land slowly and only where there is room', () => {
+  const r = run(`(() => {
+    const mk = () => { const g = createGame('jobless1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; } return g; };
+    const a = mk(), b = mk(), m = mk();
+    const pick = g => g.world.provinces.filter(p => p.owner === 0 && p.pops && p.jobs).sort((x, y) => y.pops.workers - x.pops.workers)[0];
+    const pa = pick(a), pb = pick(b), pm = pick(m), extra = pa.pops.workers * 0.06, mass = pa.pops.workers;
+    // An ordinary layoff (6% of the province's workers) and a mass one (as many again as have work).
+    pb.pops.workers += extra; pb.pop += extra; pm.pops.workers += mass; pm.pop += mass;
+    const peas0 = [pa.pops.peasants, pb.pops.peasants, pm.pops.peasants], work0 = [pa.pops.workers, pb.pops.workers];
+    tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; tick(m); m.pending.length = 0;
+    const dPeas = (pb.pops.peasants - peas0[1]) - (pa.pops.peasants - peas0[0]);
+    const dPeasMass = (pm.pops.peasants - peas0[2]) - (pa.pops.peasants - peas0[0]);
+    const dWork = (pb.pops.workers - work0[1]) - (pa.pops.workers - work0[0]);
+    // Land: full room where peasants are few, none where they fill the land.
+    const q = pa, cap = peasantLandCap(q, a.countries[0]), keep = q.pops.peasants;
+    q.pops.peasants = cap * 0.2; const roomFew = landRoom(q, a.countries[0]);
+    q.pops.peasants = cap * 1.1; const roomFull = landRoom(q, a.countries[0]);
+    q.pops.peasants = keep;
+    const S = joblessSummary(b, b.countries[0]);
+    return { extra, mass, dPeas, dPeasMass, dWork, roomFew, roomFull, S, unemp: b.countries[0].econ.unemployment, unempA: a.countries[0].econ.unemployment, bad: __sane(a).concat(__sane(b)) }; })()`);
+  assert(r.roomFew === 1 && r.roomFull === 0, 'room on the land: ' + [r.roomFew, r.roomFull]);
+  // The old rule sent 6% back to the land each month; now about 1.4% go where there is ample room (other flows,
+  // such as recruits taken from the jobless instead of the peasants, move the peasant count a little too).
+  assert(r.dPeas < r.extra * 0.03, 'few of the laid-off should go back to the land in a month: ' + [r.dPeas, r.extra]);
+  assert(r.dWork > -r.extra * 0.1 && r.dWork < 0, 'most of the laid-off should still be workers a month later, a few leaving: ' + [r.dWork, r.extra]);
+  assert(r.dPeasMass > r.mass * 0.03, 'where most of a trade has no hope of work, the jobless should crowd back onto the land faster: ' + [r.dPeasMass, r.mass]);
+  assert(r.unemp > r.unempA, 'the jobless should show in unemployment: ' + [r.unemp, r.unempA]);
+  assert(r.S.by.workers > r.extra * 0.5 && r.S.worst && r.S.backYear >= 0 && r.S.slideYear > 0, 'the summary should count the jobless: ' + JSON.stringify(r.S));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('manpower from the pops: the army is the men who joined, recruited from the jobless and peasants, and from the workforce under mobilization', () => {
+  const r = run(`(() => {
+    // People at month 18: a nation that lost land since lost the soldiers living there at once, and its army
+    // dwindles to the men left over a few months (sim.js), so it is left out of the check below.
+    const pop18 = {};
+    const mk = () => { const g = createGame('manpower1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; if (i === 17) for (const c of g.countries) pop18[c.id] = c.pop; } return g; };
+    const a = mk(), b = mk();
+    const gaps = a.countries.filter(c => c.alive && c.army > 1000 && c.pop > pop18[c.id] * 0.95).map(c => (c.army - c.econ.N.soldiers) / c.army);
+    // A sudden build-up: the army grows only as the men come in.
+    const ca = a.countries[0], cb = b.countries[0];
+    // Both at war with the same neighbor (mobilization lasts only in war); only one mobilizes.
+    const n = getNeighbors(a, 0)[0]; declareWar(a, 0, n); declareWar(b, 0, n);
+    const army0 = ca.army; ca.mobilized = true; ca.policy.military = Math.min(30, ca.policy.military * 3);
+    // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
+    const work = g => g.world.provinces.filter(p => p.owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
+    const steps = [];
+    for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
+    const M = armyManpower(a, ca);
+    M.mob = ca.mobilized;
+    return { gaps, army0, steps, workA: work(a), workB: work(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
+  assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
+  assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
+  assert(r.steps[2].army > r.army0 && r.steps[2].want > r.steps[2].army, 'a build-up should take months: ' + JSON.stringify(r.steps));
+  assert(r.workA < r.workB * 0.995, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB]);
+  assert(r.M.mob && r.M.want > 0 && r.M.serving > 0 && r.M.workforce > 0, 'the manpower summary: ' + JSON.stringify(r.M));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('4c step 2: public works hire the local jobless first, and with nobody out of work only bid up pay', () => {
+  const r = run(`(() => {
+    const mk = () => { const g = createGame('works1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; } return g; };
+    const a = mk(), b = mk(), z = mk();
+    const pick = g => g.world.provinces.filter(p => p.owner === 0 && p.pops && p.jobs).sort((x, y) => y.pops.workers - x.pops.workers)[0];
+    const pa = pick(a), pb = pick(b), extra = pa.pops.workers * 0.3;
+    // The same layoff in both; b also spends 1% of GDP on public works.
+    pa.pops.workers += extra; pa.pop += extra; pb.pops.workers += extra; pb.pop += extra;
+    b.countries[0].policy.publicWorks = 1;
+    tick(a); a.pending.length = 0; tick(b); b.pending.length = 0;
+    const Eb = b.countries[0].econ, Ea = a.countries[0].econ;
+    // Elsewhere in b's nation: the hands per jobless are the same everywhere, so the hit province gets the most.
+    const others = b.world.provinces.filter(p => p.owner === 0 && p !== pb && p._pw);
+    const most = others.every(p => (p._pw.workers + p._pw.laborers + p._pw.clerks) <= (pb._pw.workers + pb._pw.laborers + pb._pw.clerks) + 1e-6);
+    // A nation with nobody out of work beyond those between jobs: the works find no hands.
+    const cz = z.countries[0];
+    for (const p of z.world.provinces) if (p.owner === 0 && p.pops && p.jobs) for (const t of ['laborers', 'workers', 'clerks']) { const d = p.pops[t] - p.jobs[t]; if (d > 0) { p.pops[t] -= d; p.pops.peasants += d; } }
+    const O = publicWorksOutlook(z, cz, 1), O0 = publicWorksOutlook(b, b.countries[0], 1), O2 = publicWorksOutlook(b, b.countries[0], 3);
+    return { pw: pb._pw, extra, hired: Eb.pwHired, hands: Eb.pwHands, fill: Eb.pwFill, ua: Ea.unemployment, ub: Eb.unemployment, most, O, O0, O2,
+      gdpA: Ea.gdpRealM, gdpB: Eb.gdpRealM, S: joblessSummary(b, b.countries[0]), bad: __sane(a).concat(__sane(b)) };
+  })()`);
+  assert(r.hired > 0 && r.pw && r.pw.workers > 0, 'public works should hire the jobless: ' + JSON.stringify([r.hired, r.pw]));
+  assert(r.most, 'the province with the most jobless should get the most hands');
+  assert(r.ub < r.ua, 'those on public works should not count as unemployed: ' + [r.ub, r.ua]);
+  assert(r.gdpB > r.gdpA, 'their work should add to output: ' + [r.gdpB, r.gdpA]);
+  assert(r.S.works > 0 && Math.abs(r.S.works - r.hired) < 1, 'the jobless card should count those on the works: ' + JSON.stringify(r.S));
+  assert(r.O.hired < 1 && r.O.multiplier < 0.2, 'with nobody out of work the works find no hands and the multiplier is near nothing: ' + JSON.stringify(r.O));
+  assert(r.O0.hired > 0 && r.O0.multiplier > r.O.multiplier, 'with jobless the works hire and the multiplier is higher: ' + JSON.stringify(r.O0));
+  assert(r.O2.hired >= r.O0.hired && r.O2.fill <= r.O0.fill + 1e-9, 'a bigger line hires more but finds hands for less of its money: ' + JSON.stringify([r.O0, r.O2]));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('4c step 2: AI governments that stimulate hire the jobless on public works, and wind them down after', () => {
+  const r = run(`(() => {
+    const g = createGame('works2', { size: 'small', countries: 6 });
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.id !== g.player);
+    const rng = g.rng; g.rng = Object.assign(Object.create(Object.getPrototypeOf(rng)), rng, { chance: () => true });
+    c.econ.gap = -0.08; c.econ.unemployment = 0.08; c.econ.bankCrisis = 0; c.treasury = 0; c.debt = c.debt || {}; c.debt.crisis = 0;
+    c.policy.publicWorks = 0;
+    for (let i = 0; i < 6; i++) aiPolicy(g, c);
+    const up = c.policy.publicWorks, stance = c.fiscalStance;
+    c.econ.gap = 0.0; c.econ.unemployment = 0.02;
+    for (let i = 0; i < 12; i++) aiPolicy(g, c);
+    g.rng = rng;
+    return { up, stance, down: c.policy.publicWorks };
+  })()`);
+  assert(r.stance === 'stimulus' || r.stance === 'austerity', 'stance in a slump: ' + r.stance);
+  if (r.stance === 'stimulus') assert(r.up > 0.2, 'a stimulating government should start public works: ' + r.up);
+  assert(r.down < Math.max(0.05, r.up * 0.5), 'the works should wind down once the slump is over: ' + [r.up, r.down]);
+});
+
+test('4c step 3: who pays the tax: a progressive income tax, a land tax and an excise fall on different classes', () => {
+  const r = run(`(() => {
+    const mk = () => { const g = createGame('taxmix1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; } return g; };
+    const base = mk(), prog = mk(), land = mk(), exc = mk();
+    prog.countries[0].policy.taxProgression = 1; land.countries[0].policy.landTax = 0.2; exc.countries[0].policy.excise = 0.15;
+    for (const g of [base, prog, land, exc]) { tick(g); g.pending.length = 0; }
+    const inc = (g, t) => g.countries[0].econ.incType[t];
+    const B = g => projectBudget(g.countries[0]);
+    const c = base.countries[0];
+    const W = classIncomeWinners(base, c, c.policy, Object.assign({}, c.policy, { excise: 0.1 }));
+    const Wp = classIncomeWinners(base, c, c.policy, Object.assign({}, c.policy, { taxProgression: 1 }));
+    return {
+      lab: [inc(base, 'laborers'), inc(prog, 'laborers'), inc(exc, 'laborers')], cap: [inc(base, 'capitalists'), inc(prog, 'capitalists')],
+      lo: [inc(base, 'landowners'), inc(land, 'landowners')],
+      rev: { base: B(base), prog: B(prog), land: B(land), exc: B(exc) }, W, Wp,
+      mult: [incomeTaxMult('lower', 1), incomeTaxMult('upper', 1), incomeTaxMult('middle', 0.5)],
+      felt: [taxFelt({ tax: 0.25 }, 'lower'), taxFelt({ tax: 0.25, excise: 0.1 }, 'lower'), taxFelt({ tax: 0.25, excise: 0.1 }, 'upper')],
+      bad: __sane(prog).concat(__sane(land), __sane(exc)) };
+  })()`);
+  assert(r.mult[0] === 0.5 && Math.abs(r.mult[1] - 1.6) < 1e-9 && r.mult[2] === 1, 'progression multipliers: ' + r.mult);
+  assert(r.lab[1] > r.lab[0] && r.cap[1] < r.cap[0], 'a progressive income tax should leave laborers more and capitalists less: ' + JSON.stringify([r.lab, r.cap]));
+  assert(r.lo[1] < r.lo[0], 'the land tax should fall on landowners: ' + r.lo);
+  assert(r.rev.land.landTaxRev > 0 && r.rev.exc.exciseRev > 0 && r.rev.base.landTaxRev === 0 && r.rev.base.exciseRev === 0, 'the new lines should raise revenue only when set');
+  assert(r.lab[2] < r.lab[0], 'the excise should leave laborers less to spend: ' + r.lab);
+  assert(Math.abs(r.rev.base.taxes - r.rev.base.incomeTax) < 1e-9, 'with only the income tax, taxes are the income tax');
+  const share = (W, k) => (W.find(x => x.key === k) || { share: 0 }).share;
+  assert(share(r.W, 'laborers') < share(r.W, 'capitalists'), 'the card should show the excise hardest on the poor: ' + JSON.stringify(r.W));
+  assert(share(r.Wp, 'laborers') > 0 && share(r.Wp, 'capitalists') < 0, 'the card should show progression helping the poor, costing the rich: ' + JSON.stringify(r.Wp));
+  assert(r.felt[0] === 0.25 && r.felt[1] > r.felt[2], 'the excise should feel heavier to the poor: ' + r.felt);
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('4c step 3: AI governments lean the tax mix to their politics and keep the revenue where it was', () => {
+  const r = run(`(() => {
+    const g = createGame('taxmix2', { size: 'small', countries: 6 });
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.id !== g.player);
+    const out = {};
+    for (const [name, lean] of [['left', -0.8], ['right', 0.8]]) {
+      const keep = econLean; econLean = () => lean;
+      const p0 = Object.assign({}, c.policy), R0 = projectBudget(c).taxes;
+      for (let i = 0; i < 30; i++) aiTaxMix(c);
+      out[name] = { prog: c.policy.taxProgression, land: c.policy.landTax, excise: c.policy.excise, tax: c.policy.tax, R0, R1: projectBudget(c).taxes };
+      Object.assign(c.policy, p0); econLean = keep;
+    }
+    return out;
+  })()`);
+  assert(r.left.prog > r.right.prog + 0.3 && r.left.land > r.right.land && r.right.excise > r.left.excise, 'left and right should choose different mixes: ' + JSON.stringify(r));
+  for (const k of ['left', 'right']) assert(Math.abs(r[k].R1 / r[k].R0 - 1) < 0.01, 'revenue should stay where it was: ' + JSON.stringify(r[k]));
+});
+
+test('4c: the jobless set out for provinces of their own country with openings in their trade', () => {
+  const r = run(`(() => {
+    const g = createGame('jobless2', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const own = g.world.provinces.filter(p => p.owner === 0 && p.pops && p.jobs && p.occ == null);
+    if (own.length < 2) return { skip: true };
+    const [from, to] = own;
+    // Jobless workers in one province, openings for workers in another.
+    from.pops.workers = from.jobs.workers + 20000; to.pops.workers = Math.max(0, to.jobs.workers - 20000);
+    const f0 = from.pops.workers, t0 = to.pops.workers;
+    const idle0 = joblessOf(from, 'workers');
+    g.month = 6; migrate(g);
+    return { idle0, move: JOBLESS.MOVE, left: f0 - from.pops.workers, came: to.pops.workers - t0, idle1: joblessOf(from, 'workers') };
+  })()`);
+  if (r.skip) return;
+  assert(r.left > 0 && r.came > 0, 'some jobless workers should move toward the openings: ' + JSON.stringify(r));
+  assert(r.left <= r.idle0 * 0.25, 'only a share of the jobless set out in a season (about ' + r.move + '): ' + JSON.stringify(r));
 });
 
 test('4c: wage bargaining follows the labor law, the labor market and the labor movement', () => {
@@ -817,6 +1032,31 @@ test('peoples: minorities, laws, assimilation, migration and nationalist claims'
   assert(r.claims, 'our people abroad should be claimed');
   assert(r.kept, 'peoples lost on save/load');
   assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('a hard border: at a closed border the desperate try anyway, some die there, some get through', () => {
+  const r = run(`(() => {
+    const g = createGame('wall1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const provs = g.world.provinces;
+    const p = provs.find(x => x.owner >= 0 && x.pops && x.neighbors.some(q => provs[q].owner >= 0 && provs[q].owner !== x.owner && !atWarWith(g, x.owner, provs[q].owner)));
+    const q = provs[p.neighbors.find(id => provs[id].owner >= 0 && provs[id].owner !== p.owner && !atWarWith(g, p.owner, provs[id].owner))];
+    const run1 = (law, poor) => {
+      const h = deserializeGame(serializeGame(g)), P = h.world.provinces[p.id], Q = h.world.provinces[q.id];
+      for (const c of h.countries) { ensureLaws(c); c.laws.migration = law; }
+      for (const t of POP_KEYS) { P.sol[t] = poor ? 2 : 88; Q.sol[t] = 90; }
+      const before = P.pops.laborers + P.pops.peasants + P.pops.workers, there = Q.pops.laborers + Q.pops.peasants + Q.pops.workers;
+      const c = h.countries[P.owner], wc = h.countries[Q.owner];
+      c._wallDead = 0; wc._wallKilled = 0; c._migDead = 0;
+      h.month = 6; migrate(h);
+      return { lost: before - (P.pops.laborers + P.pops.peasants + P.pops.workers), gained: (Q.pops.laborers + Q.pops.peasants + Q.pops.workers) - there, wall: c._wallDead || 0, at: wc._wallKilled || 0 };
+    };
+    return { closed: run1('closed', true), open: run1('open', true), calm: run1('closed', false) };
+  })()`);
+  assert(r.closed.wall > 0 && r.closed.at > 0, 'some should die at a closed border, counted on both sides: ' + JSON.stringify(r.closed));
+  assert(r.closed.gained > 0 && r.closed.gained < r.open.gained, 'some should get through a closed border, fewer than through an open one: ' + JSON.stringify(r));
+  assert(r.open.wall === 0, 'no one dies at an open border: ' + JSON.stringify(r.open));
+  assert(r.calm.wall < r.closed.wall && r.calm.lost < r.closed.lost, 'people who are not desperate do not try the wall: ' + JSON.stringify(r));
 });
 
 test('migration costs lives: more abroad, fleeing, in winter and among the poor; every missing mover is counted', () => {
@@ -1426,24 +1666,56 @@ test('wars draw nations in and become world wars that end at a peace conference'
   assert(r.saved && r.gone, 'world wars survive a save');
 });
 
-test('closed loop, phase 2: state bonds sold abroad are paid for in reserves', () => {
+test('closed loop, phase 2: state bonds sold abroad are paid for in foreign currency, through the state\'s own account', () => {
   const r = run(`(() => {
     const g = createGame('bondfx', { size: 'small', countries: 10 }); setPlayer(g, 0);
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
     const c = g.countries[1], l = g.countries[2]; ensureDebt(c);
     const alive = g.countries.filter(o => o.alive);
-    const net = () => alive.reduce((s, o) => s + o.econ.reserves, 0);
-    const n0 = net(), c0 = c.econ.reserves, l0 = l.econ.reserves;
+    const net = () => alive.reduce((s, o) => s + nationFx(o), 0);
+    // (What the lender lends beyond its nation's reserves is new money of its own: counted as such, not drift.)
+    const n0 = net(), w0 = g.worldMoneyAdded || 0, c0 = c.econ.stateFx || 0, l0 = l.econ.reserves, p0 = c.econ.reserves;
     borrowFrom(g, c, 'foreign', 2, l.id);
-    const lent = c.econ.reserves > c0 && l.econ.reserves < l0;
-    const c1 = c.econ.reserves, l1 = l.econ.reserves;
+    // The lender's foreign currency goes into the state's own account, not the importers' pool.
+    const lent = c.econ.stateFx > c0 && l.econ.reserves <= l0 && c.econ.reserves === p0;
+    const s1 = c.econ.stateFx, l1 = l.econ.reserves, p1 = c.econ.reserves;
     payInterest(g, c, debtTotal(c.debt) * 0.01);
-    const paid = c.econ.reserves < c1 && l.econ.reserves > l1;
-    return { lent, paid, drift: Math.abs(net() - n0) };
+    // Coupons come out of the state's own account while it has enough.
+    const paid = c.econ.stateFx < s1 && l.econ.reserves > l1 && c.econ.reserves === p1;
+    const drift = Math.abs(net() - n0 - ((g.worldMoneyAdded || 0) - w0));
+    // With its account empty, the treasury buys foreign currency at home, as far as the nation has it ...
+    c.econ.stateFx = 0; c.econ.reserves = 0.001; const a0 = c.debt.fxArrears || 0;
+    payInterest(g, c, debtTotal(c.debt) * 0.05);
+    const bought = c.econ.reserves === 0;
+    // ... what it cannot find, holders who still trust it lend it (added to what it owes them) ...
+    const rolled = (c.debt.fxRolled || 0) > 0 && (c.debt.fxArrears || 0) === a0;
+    // ... and once trust is gone it is the state's own arrears; the private side pays nothing for it.
+    c.econ.stateFx = 0; c.econ.reserves = 0; c.debt.trust = 0.2;
+    payInterest(g, c, debtTotal(c.debt) * 0.05);
+    const arrears = (c.debt.fxArrears || 0) > a0;
+    return { lent, paid, bought, rolled, arrears, drift };
   })()`);
-  assert(r.lent, 'a foreign bond purchase should move reserves from the lender to the borrower');
-  assert(r.paid, 'coupons to foreign holders should be paid out of reserves');
-  assert(r.drift < 1e-9, `bond flows should move reserves, not create them (${r.drift})`);
+  assert(r.lent, 'a foreign bond purchase should move foreign currency from the lender to the state\'s own account');
+  assert(r.paid, 'coupons to foreign holders should be paid out of the state\'s own foreign currency');
+  assert(r.bought, 'a state short of foreign currency should buy what the nation has');
+  assert(r.rolled, 'holders who still trust the state should lend it the coupon it cannot find foreign currency for');
+  assert(r.arrears, 'once trust is gone, what the state cannot pay abroad should be its own arrears');
+  assert(r.drift < 1e-9, `bond flows should move foreign currency, not create it (${r.drift})`);
+});
+
+test('private debts abroad are the borrowers\' own: the treasury does not pay them where owners borrowed', () => {
+  const r = run(`(() => {
+    const g = createGame('privfx', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive && c.econ);
+    const A = alive.find(c => ownersAllowed(c)), L = alive.find(c => c !== A);
+    A.extDebt = { [L.id]: A.gdp * 0.2 }; A.econ.reserves = A.gdp * 0.1; A.econ.investPool = 0; A.econ.statePool = 0; A.econ.treasuryAbroad = 0;
+    const r0 = A.econ.reserves;
+    tickPayments(g);
+    return { charged: A.econ.treasuryAbroad || 0, unpaid: A.econ.interestUnpaid || 0, kept: A.econ.reserves >= r0 - 1e-9 };
+  })()`);
+  assert(r.charged === 0, `the treasury should not pay private borrowers' interest abroad (${r.charged})`);
+  assert(r.unpaid > 0, 'borrowers with no money at home should leave their interest unpaid');
 });
 
 test('closed loop, phase 2: imports are paid for, capital is lent abroad, the broke cut imports', () => {
@@ -1451,10 +1723,11 @@ test('closed loop, phase 2: imports are paid for, capital is lent abroad, the br
     const g = createGame('pay', { size: 'small', countries: 10 }); setPlayer(g, 0);
     for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
     const alive = g.countries.filter(c => c.alive);
-    const net = () => alive.reduce((s, c) => s + c.econ.reserves, 0);
+    const net = () => alive.reduce((s, c) => s + nationFx(c), 0);
     const gross = alive.reduce((s, c) => s + Math.abs(c.econ.tradeBalance), 0);
-    // Reserves only move between nations: world trade balances, loans and interest are someone's payment.
-    const r0 = net(); tickPayments(g); const drift = Math.abs(net() - r0 - alive.reduce((s, c) => s + c.econ.tradeBalance, 0));
+    // Reserves only move between nations (besides the new world money that keeps pace with world output): world
+    // trade balances, loans and interest are someone's payment.
+    const r0 = net(), m0 = g.worldMoneyAdded || 0; tickPayments(g); const drift = Math.abs(net() - r0 - alive.reduce((s, c) => s + c.econ.tradeBalance, 0) - ((g.worldMoneyAdded || 0) - m0));
     const tradeNet = Math.abs(alive.reduce((s, c) => s + c.econ.tradeBalance, 0));
     const debts = alive.reduce((s, c) => s + extDebtOf(c), 0), assets = alive.reduce((s, c) => s + extAssetsOf(g, c), 0);
     // A nation with no reserves and no credit has to cut its imports.
@@ -1518,8 +1791,9 @@ test('closed loop, phase 2, layer 2: a gold parity holds, is attacked when reser
     c.econ.res0 = c.econ.reserves + c.gdp * 0.01; c.econ.reserves = c.econ.res0 - c.gdp * 0.01;
     tickCurrency(g, c, 0, 1);
     const goldOut = c.econ.goldFlow < 0;
-    // Reserves gone: speculators attack, capital flees to a haven, and nothing is created or lost.
-    c.econ.reserves = -c.gdp * 0.12; c.econ.investPool = Math.max(c.econ.investPool, 1e9);
+    // Reserves nearly gone and most imports unpaid for: speculators attack, capital flees to a haven with what
+    // foreign currency is left, and nothing is created or lost.
+    c.econ.reserves = c.gdp * 0.005; c.econ.importSqueeze = 0.7; c.econ.sqAvg = 0.7; c.econ.investPool = Math.max(c.econ.investPool, 1e9);
     const before = alive.reduce((s, o) => s + o.econ.reserves, 0), poolBefore = alive.reduce((s, o) => s + o.econ.investPool, 0);
     c.econ.res0 = c.econ.reserves;
     tickCurrency(g, c, -0.12, 1);
@@ -1608,9 +1882,9 @@ test('closed loop, phase 2, layer 3: banks lend abroad at market rates, and a de
     // A nation with reserves to spare and healthy banks; two short of reserves, one far riskier than the other.
     L.econ.reserves = L.gdp * 0.5; L.econ.bankCrisis = 0; L.econ.bankCap = L.econ.credit * CREDIT.CAP_TARGET;
     B.econ.reserves = -B.gdp * 0.01; C.econ.reserves = -C.gdp * 0.01; C.extDebt = { [alive[3].id]: C.gdp * 0.5 };
-    const net0 = alive.reduce((s, o) => s + o.econ.reserves, 0) + alive.reduce((s, o) => s + o.econ.tradeBalance, 0);
+    const net0 = alive.reduce((s, o) => s + nationFx(o), 0) + alive.reduce((s, o) => s + o.econ.tradeBalance, 0);
     tickPayments(g);
-    const drift = Math.abs(alive.reduce((s, o) => s + o.econ.reserves, 0) - net0);
+    const drift = Math.abs(alive.reduce((s, o) => s + nationFx(o), 0) - net0);
     const lent = L.econ.bankAbroad > 0, owed = (B.extDebt || {})[L.id] > 0;
     // The riskier borrower pays more and borrows less, relative to what it needs.
     const rB = extRate(B, g), rC = extRate(C, g);
@@ -1632,6 +1906,55 @@ test('closed loop, phase 2, layer 3: banks lend abroad at market rates, and a de
   assert(r.repaid, 'repayments should go back to the lending banks');
   assert(r.balanced, "every foreign debt is still someone's asset");
   assert(r.sane.length === 0, r.sane.join('; '));
+});
+
+test('no import without payment: a nation buys abroad only what its reserves and exports cover, and never runs up arrears', () => {
+  const r = run(`(() => {
+    const g = createGame('paycap', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive);
+    const A = alive[1], L = alive[2];
+    for (const o of alive) { o.econ.capitalOffer = 0; o.extDebt = null; o.econ.bankCrisis = 1; o.extDefaulted = null; o.econ.attack = null; o.econ.fxCrisis = 0; if (o.debt) o.debt.crisis = 0; }
+    // A nation with no reserves that wants far more abroad than it earns.
+    A.econ.reserves = 0; A.extDebt = { [L.id]: A.gdp * 0.1 }; A.econ.tradeBalance = 0; A.econ.importWant = A.gdp * 0.5;
+    tickPayments(g);
+    const E = A.econ, sq = E.importSqueeze;
+    const cap = { sq, short: E.fxShort, want: E.importWant, pos: reservePosition(A), res: E.reserves };
+    // Over ten years no nation runs up arrears: what cannot be paid for is not bought. (Reserves can dip below zero
+    // only by the state's own payments abroad, its bonds and reparations, which are the state's to answer for.)
+    let worst = 0, squeezed = 0, months = 0;
+    for (let m = 0; m < 120; m++) {
+      tick(g); g.pending.length = 0;
+      for (const c of g.countries) if (c.alive) {
+        worst = Math.min(worst, c.econ.reserves / Math.max(0.01, c.gdp));
+        if (c.econ.importSqueeze > 0) squeezed++;
+        months++;
+      }
+    }
+    return { cap, worst, squeezed, months, sane: __sane(g) };
+  })()`);
+  const c = r.cap;
+  assert(c.sq > 0.5 && c.sq <= 1, `a nation without foreign currency should buy only what it can pay for (${c.sq})`);
+  assert(Math.abs(c.short - c.want * c.sq) < 1e-9 * Math.max(1, c.want), 'the imports it cannot pay for should be counted');
+  assert(c.pos < c.res, 'the unpaid demand should weigh on its currency like a shortage of reserves');
+  assert(r.worst > -0.06, `no nation should run up arrears (worst reserves ${(r.worst * 100).toFixed(1)}% of output; they used to reach 30-90%)`);
+  assert(r.sane.length === 0, r.sane.join(', '));
+});
+
+test('the world\'s foreign currency grows with the world economy, shared by the size of each', () => {
+  const r = run(`(() => {
+    const g = createGame('worldfx', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    const ratio = () => { const a = g.countries.filter(c => c.alive && c.econ); return a.reduce((s, c) => s + nationFx(c), 0) / a.reduce((s, c) => s + c.gdp, 0); };
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const r0 = g.fxRatio0;
+    let gdp0 = g.countries.reduce((s, c) => s + (c.alive ? c.gdp : 0), 0);
+    for (let i = 0; i < 180; i++) { tick(g); g.pending.length = 0; }
+    const gdp1 = g.countries.reduce((s, c) => s + (c.alive ? c.gdp : 0), 0);
+    return { r0, r1: ratio(), grew: gdp1 / gdp0, added: g.worldMoneyAdded || 0 };
+  })()`);
+  assert(r.r0 > 0, 'the starting ratio of foreign currency to output should be recorded');
+  assert(r.added > 0 || r.grew <= 1, 'a growing world should have new foreign currency');
+  assert(r.r1 > r.r0 * 0.75, `the world's foreign currency should keep pace with output (ratio ${r.r0.toFixed(4)} → ${r.r1.toFixed(4)})`);
 });
 
 test('time constants: on the monthly step every helper is exact; on a weekly step a year adds up the same', () => {
@@ -2478,6 +2801,47 @@ test('AI governments answer the older everyday events by their politics and thei
   assert(top(r.maniL) === 1 && top(r.maniA) === 0, 'a liberal democracy opens a dialogue, a paranoid junta arrests the author: ' + S([r.maniL, r.maniA]));
 });
 
+test('AI courts and cabinets answer the royal wedding, the heir, the spy ring, a resigning minister and the great debate by their situation', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw4', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive), o = g.countries.find(x => x.alive && x.id !== c.id);
+    const gdp = c.gdpNom || c.gdp;
+    const weigh = (id, set, ctx) => { const ev = eventById(id), save = { auth: c.ideo.auth, gov: c.gov, traits: c.leader.traits, treasury: c.treasury, legit: c.legitimacy, debt: c.debt, rel: c.relations[o.id], growth: c.growthAvg, cha: c.leader.skills.cha };
+      set(); const w = ev.options.map((x, i) => aiOptionWeight(g, c, ev, x, i, ctx || {}));
+      Object.assign(c.ideo, { auth: save.auth }); c.gov = save.gov; c.leader.traits = save.traits; c.treasury = save.treasury; c.legitimacy = save.legit; c.debt = save.debt; c.relations[o.id] = save.rel; c.growthAvg = save.growth; c.leader.skills.cha = save.cha; return w; };
+    return {
+      wedRich: weigh('royalWedding', () => { c.gov = 'absMonarchy'; c.treasury = 0.2 * gdp; c.legitimacy = 40; c.debt = Object.assign({}, c.debt, { crisis: 0 }); }),
+      wedPoor: weigh('royalWedding', () => { c.gov = 'constMonarchy'; c.treasury = -1.2 * gdp; c.legitimacy = 70; c.debt = Object.assign({}, c.debt, { crisis: 6 }); }),
+      heirM: weigh('heirTrouble', () => { c.ideo.auth = 0.8; c.gov = 'junta'; c.leader.traits = []; c.treasury = -0.5 * gdp; }),
+      heirC: weigh('heirTrouble', () => { c.ideo.auth = 0; c.gov = 'absMonarchy'; c.leader.traits = ['corrupt']; c.treasury = 0.2 * gdp; }),
+      spyRival: weigh('spy', () => { c.ideo.auth = 0.6; c.leader.traits = []; c.relations[o.id] = -40; }, { other: o.id }),
+      spyFriend: weigh('spy', () => { c.ideo.auth = -0.5; c.leader.traits = []; c.relations[o.id] = 50; }, { other: o.id }),
+      spyCunning: weigh('spy', () => { c.ideo.auth = 0; c.gov = 'junta'; c.leader.traits = ['cunning']; c.relations[o.id] = 0; }, { other: o.id }),
+      debWin: weigh('debate', () => { c.leader.skills.cha = 10; c.growthAvg = -0.002; }, {}),
+      debLose: weigh('debate', () => { c.leader.skills.cha = 1; c.growthAvg = -0.002; }, {}),
+    };
+  })()`);
+  const top = w => w.indexOf(Math.max(...w)), S = JSON.stringify;
+  assert(top(r.wedRich) === 0 && top(r.wedPoor) === 1, 'a rich crown short of legitimacy celebrates, an indebted one keeps it modest: ' + S([r.wedRich, r.wedPoor]));
+  assert(top(r.heirM) === 1 && top(r.heirC) === 0 && Math.max(...r.heirM.slice(2), ...r.heirC.slice(2)) < 0.5, 'a martial court sends the heir to the academy, a corrupt one pays; none lets the heir be: ' + S([r.heirM, r.heirC]));
+  assert(top(r.spyRival) === 0 && top(r.spyFriend) === 2 && top(r.spyCunning) === 1, 'a rival is expelled, a friend\'s spies are traded back, a cunning ruler plays them: ' + S([r.spyRival, r.spyFriend, r.spyCunning]));
+  if (r.debWin.length === 3) assert(top(r.debWin) === 0 && top(r.debLose) === 2, 'a leader who would win attacks, one who would lose on a bad record declines: ' + S([r.debWin, r.debLose]));
+});
+
+test('AI governments weigh what a lasting spending rise in an event answer costs: the left with money spends, the right in debt does not', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw5', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive), gdp = c.gdpNom || c.gdp;
+    c.policy.health = 1; c.policy.welfare = 4; c.policy.infrastructure = 2;
+    const weigh = (id, econ, treasury, crisis) => { const ev = eventById(id), save = [c.ideo.econ, c.treasury, c.debt];
+      c.ideo.econ = econ; c.treasury = treasury * gdp; c.debt = Object.assign({}, c.debt, { crisis });
+      const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i, {})); [c.ideo.econ, c.treasury, c.debt] = save; return w; };
+    return { choleraL: weigh('choleraOutbreak', -0.7, 0.1, 0), choleraR: weigh('choleraOutbreak', 0.7, -1.2, 6),
+      exodusL: weigh('ruralExodus', -0.7, 0.1, 0), exodusR: weigh('ruralExodus', 0.7, -1.2, 6) };
+  })()`);
+  const S = JSON.stringify;
+  assert(r.choleraL[0] > r.choleraR[0] * 2 && r.choleraL[0] === Math.max(...r.choleraL), 'a left government with money launches the health drive; a right one in a debt crisis seldom does: ' + S([r.choleraL, r.choleraR]));
+  assert(r.exodusL[2] > r.exodusR[2] * 2, 'rural relief is the left\'s answer, not a debtor\'s: ' + S([r.exodusL, r.exodusR]));
+});
+
 test('AI governments answer the rest of the newer events by their politics and their leader', () => {
   const r = run(`(() => {
     const g = createGame('aiw2', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
@@ -2697,6 +3061,91 @@ test('budget deals with the power base: a group inclined against is won over wit
   })()`);
   if (r.skip || r.none) return;
   assert(r.ok && r.paid && r.now && r.up && !r.free, 'a group of the power base is won over at its price: ' + JSON.stringify(r));
+});
+
+test('an AI government calls an early election when the polls promise the majority it lacks, and not when it has one or the polls are poor', () => {
+  const r = run(`(() => {
+    const g = createGame('snap', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.id !== g.player && GOVS[x.gov].elections === 'free' && x.lastElection && !x.lastElection.sham);
+    if (!c) return { skip: true };
+    c.emergency = false; c.nextElection = g.month + 40;
+    const party = rulingPartyObj(c), res = c.lastElection.results.find(x => x.id === c.rulingParty);
+    const set = (boost, seats) => { party.boost = boost; res.seats = seats; return aiSnapWill(g, c); };
+    const strongNoMajority = set(4, 80), strongMajority = set(4, 130), weakNoMajority = set(-0.9, 80);
+    c.nextElection = g.month + 6; const soon = set(4, 80);
+    c.nextElection = g.month + 40; party.boost = 4; res.seats = 80;
+    const O = snapOutlook(g, c), called = doDomestic(g, c, 'snap').ok, when = c.nextElection - g.month;
+    return { strongNoMajority, strongMajority, weakNoMajority, soon, projected: O.projected, called, when, flag: c.snapCalled === g.month };
+  })()`);
+  if (r.skip) return;
+  assert(r.strongNoMajority > 0, 'polls that promise a majority it lacks make a government want an early election: ' + JSON.stringify(r));
+  assert(r.strongMajority === 0 && r.weakNoMajority === 0 && r.soon === 0, 'not with a majority already, poor polls, or an election due soon: ' + JSON.stringify(r));
+  assert(r.called && r.when === 2 && r.flag, 'the snap election is held in two months and its outcome is counted: ' + JSON.stringify(r));
+});
+
+test('the money a deal pays lands with real people: wages and contracts where the party won, favors with the group\'s own', () => {
+  const r = run(`(() => {
+    const g = createGame('deal-money', { size: 'small', countries: 12 });
+    for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && GOVS[x.gov].elections === 'free' && x.lastElection && !x.lastElection.sham && x.lastElection.prov);
+    if (!c) return { skip: true };
+    const own = provincesOf(g, c.id);
+    const held = (provs, classes) => provs.reduce((s, p) => s + classes.reduce((t, k) => t + ((p.wealth && p.wealth[k]) || 0) * (p.pops[k] >= 1 ? p.pops[k] : 0), 0), 0) / 1e6;
+    const E = c.lastElection, counts = {};
+    for (const p of own) if (E.prov[p.id] != null) counts[E.prov[p.id]] = (counts[E.prov[p.id]] || 0) + 1;
+    const pid = Object.keys(counts).sort((a, b) => counts[a] - counts[b])[0];
+    const won = own.filter(p => String(E.prov[p.id]) === pid), lost = own.filter(p => String(E.prov[p.id]) !== pid);
+    const amt = 0.001 * (c.gdpNom || c.gdp), cls = ['laborers', 'workers', 'capitalists', 'landowners'];
+    const w0 = held(won, cls), l0 = held(lost, cls);
+    const L = moneyForRegions(g, c, E.prov[won[0].id], amt);
+    const regions = { placed: held(won, cls) - w0, elsewhere: held(lost, cls) - l0, amt, where: L.where };
+    const a0 = held(own, ['soldiers', 'officials']), b0 = held(own, ['capitalists']);
+    const F = favorsForGroup(g, c, 'military', amt);
+    const favors = { army: held(own, ['soldiers', 'officials']) - a0, business: held(own, ['capitalists']) - b0, amt, where: F.where };
+    return { regions, favors };
+  })()`);
+  if (r.skip) return;
+  const near = (a, b) => Math.abs(a - b) < 1e-6 * Math.max(1, b);
+  assert(near(r.regions.placed, r.regions.amt) && near(r.regions.elsewhere, 0), 'a party\'s money is spent where it won, all of it: ' + JSON.stringify(r.regions));
+  assert(/spent in/.test(r.regions.where), 'the player is told where the money went: ' + JSON.stringify(r.regions));
+  assert(near(r.favors.army, r.favors.amt) && near(r.favors.business, 0), 'the army\'s favors go to soldiers and officials: ' + JSON.stringify(r.favors));
+});
+
+test('promises for a budget: a party is won over by a promise that binds once the budget passes, lapses if it fails, and costs its trust if broken', () => {
+  const r = run(`(() => {
+    const g = createGame('budget-promise', { size: 'small', countries: 12 });
+    for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && GOVS[x.gov].elections === 'free' && x.lastElection && !x.lastElection.sham && x.lastElection.results.filter(r => r.seats > 0).length >= 2);
+    if (!c) return { skip: true };
+    setPlayer(g, c.id); c.emergency = false; c.promises = [];
+    const put = () => { c.budgetBill = null; c.budgetDraft = null; c.budgetLaw = null; setPolicy(g, 'welfare', Math.min(POLICY_LIMITS.welfare.max, c.policy.welfare + 0.5)); proposeBudget(g, c); };
+    put();
+    const S0 = budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to));
+    const v = S0.voters.find(x => budgetPromisable(g, c, x));
+    if (!v) return { none: true };
+    const res = budgetPromise(g, c, v.id), pr = c.promises.find(x => x.party === v.id);
+    const S1 = budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to));
+    const won = { ok: res.ok, now: S1.voters.find(x => x.id === v.id).yes, pending: !!(pr && pr.pending), notBroken: !promiseBrokenBy(pr, c.policy) };
+    // The bill fails: the promise lapses, no betrayal.
+    budgetFails(g, c, 'Voted down.', true);
+    const lapsed = !c.promises.some(x => x.party === v.id) && !(c.partyDistrust && c.partyDistrust[v.id] != null);
+    // Again, and this time it passes: the promise binds for two years.
+    c.budgetLostVote = null; put(); budgetPromise(g, c, v.id); enactBudget(g, c);
+    const bound = c.promises.find(x => x.party === v.id);
+    const binds = !!bound && !bound.pending && bound.until === g.month + PROMISE.MONTHS;
+    // Breaking it: the party will not take our word again, and legitimacy falls.
+    const L0 = c.legitimacy; c.policy[bound.key] = bound.to - bound.dir * (bound.key === 'tax' || bound.key === 'tariff' ? 0.05 : 1); tickPromises(g, c);
+    const broken = { gone: !c.promises.includes(bound), distrust: partyDistrustOf(g, c, v.id) > 0, legit: L0 - c.legitimacy };
+    const refuses = !!budgetPromiseRefusal(g, c, Object.assign({}, v, { yes: false, dealt: false }));
+    return { won, lapsed, binds, broken, refuses };
+  })()`);
+  if (r.skip || r.none) { console.log("    skipped: no party to promise", JSON.stringify(r)); return; }
+  assert(r.won.ok && r.won.now && r.won.pending && r.won.notBroken, 'a promise wins the party\'s votes and waits for the bill: ' + JSON.stringify(r.won));
+  assert(r.lapsed, 'a failed bill\'s promise lapses without betrayal');
+  assert(r.binds, 'a passed budget\'s promise binds for two years');
+  assert(r.broken.gone && r.broken.distrust && r.broken.legit >= 3 - 1e-9, 'a broken promise to a party costs its trust and legitimacy: ' + JSON.stringify(r.broken));
+  assert(r.refuses, 'a betrayed party will not take another promise');
 });
 
 test('the outliner lists a drafted budget, then the budget bill with its support and when it passes', () => {
@@ -2977,6 +3426,8 @@ test('AI governments answer a debt crisis by their politics: the right cuts, the
     const c = g.countries.find(x => x.alive), D = ensureDebt(c);
     c.gov = 'democracy'; c.laws.monetary = 'state'; D.crisis = 3; D.began = g.month - 3; D.answer = null;
     c.treasury = -(c.gdpNom || c.gdp) * 0.9; D.savers = (c.gdpNom || c.gdp) * 0.5; D.banks = (c.gdpNom || c.gdp) * 0.4;
+    // The usual level of unemployment, so the answer turns on politics (a deep slump makes cuts costlier for anyone).
+    c.econ.unemployment = U_USUAL;
     const saved = serializeGame(g);
     const lean = econ => { const h = deserializeGame(saved), d = h.countries[c.id]; const p = rulingPartyObj(d); if (p) p.econ = econ; const S = debtScores(h, d).filter(x => x.key !== 'default'); return S.length ? S[0].key : null; };
     const once = () => { const h = deserializeGame(saved), d = h.countries[c.id]; let n = 0; for (let i = 0; i < 40 && !debtAnswered(d.debt); i++) aiDebtAnswer(h, d); const first = d.debt.answer && d.debt.answer.key; aiDebtAnswer(h, d); return { first, same: d.debt.answer && d.debt.answer.key === first && d.debt.answer.month === h.month }; };

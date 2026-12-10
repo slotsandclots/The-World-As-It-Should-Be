@@ -165,10 +165,15 @@ const COALITION_ACTIONS = registerActionTable('coalition', {
   },
   concede: {
     name: 'Concessions', money: 0.001,
-    desc: 'Money for their regions and their people: 0.1% of GDP.',
+    desc: 'Money for their regions and their people: 0.1% of GDP, spent where they won seats.',
     targetKey: pt => pt && pt.id,
     check: (game, c, pt) => (!pt ? 'They are not in the coalition.' : null),
-    run(game, c, pt) { pt.favor = (pt.favor || 0) + 20; return 'Our partners are mollified, for now.'; },
+    run(game, c, pt) {
+      pt.favor = (pt.favor || 0) + 20;
+      // The money reaches the partner's voters: public works and contracts where it won seats (budgetbill.js).
+      const L = typeof moneyForRegions === 'function' ? moneyForRegions(game, c, pt.id, 0.001 * (c.gdpNom || c.gdp)) : null;
+      return `Our partners are mollified, for now${L && L.where ? `: the money is ${L.where}` : ''}.`;
+    },
   },
 });
 

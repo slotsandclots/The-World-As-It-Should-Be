@@ -179,12 +179,16 @@ function tipHtml(key) {
       if (!B) return title('Treasury', fmtMoney(c.treasury));
       const money = (l, v) => { const cls = v > 0 ? 'good' : v < 0 ? 'bad' : 'muted'; return `<div class="tt-row"><span>${esc(l)}</span><span class="${cls}">${v >= 0 ? '+' : '−'}${fmtMoney(Math.abs(v)).replace('−', '')}</span></div>`; };
       let h = title('Treasury', fmtMoney(c.treasury)) + '<div class="small muted">Per month</div>';
-      h += money(`Taxes (${pct(c.policy.tax)})`, B.taxes);
+      if (B.incomeTax != null && (B.landTaxRev || B.exciseRev)) {
+        h += money(`Income tax (${pct(c.policy.tax)}${c.policy.taxProgression ? `, ${pct(c.policy.taxProgression)} progressive` : ''})`, B.incomeTax);
+        if (B.landTaxRev) h += money(`Land and property tax (${pct(c.policy.landTax)})`, B.landTaxRev);
+        if (B.exciseRev) h += money(`Excise on goods (${pct(c.policy.excise)})`, B.exciseRev);
+      } else h += money(`Taxes (${pct(c.policy.tax)})`, B.taxes);
       if (Math.abs(B.tariffs) > 1e-4) h += money('Tariffs', B.tariffs);
       if (Math.abs(B.stateProfit) > 1e-4) h += money('State enterprises', B.stateProfit);
       const gN = c.gdpNom || c.gdp;
       h += money(`Running the state (${ADMIN_COST}% of GDP)`, -monthlyOf(gN * ADMIN_COST / 100));
-      const NAMES = { military: 'Military', welfare: 'Welfare and pensions', health: 'Healthcare', education: 'Education', police: 'Police', infrastructure: 'Infrastructure', investment: 'State investment' };
+      const NAMES = { military: 'Military', welfare: 'Welfare and pensions', health: 'Healthcare', education: 'Education', police: 'Police', infrastructure: 'Infrastructure', publicWorks: 'Public works', investment: 'State investment' };
       for (const k of SPEND_KEYS) if (c.policy[k] > 0) h += money(`${NAMES[k]} (${c.policy[k]}% of GDP)`, -monthlyOf(gN * c.policy[k] / 100));
       if (B.subsidies > 1e-4) h += money('Industrial subsidies', -B.subsidies);
       if (B.interest > 0) h += money(`Interest to bondholders (${((c.debt ? c.debt.yield : c.econ.rate || 0) * 100).toFixed(1)}%)`, -B.interest);
@@ -1110,9 +1114,10 @@ const UI = {
       case 'regen': this.showSetup(false); return;
       case 'sort': this.worldSort = ds.k; this.renderTab(); return;
       case 'lawpick': {
-        const fromOther = this.tab !== 'politics';
+        // The Constitution is on the Legislature page: a law picked anywhere else opens it there.
+        const fromOther = this.tab !== 'legislature';
         this.lawPick = !fromOther && this.lawPick && this.lawPick.cat === ds.cat && !ds.opt ? null : { cat: ds.cat, opt: ds.opt };
-        if (fromOther) { this.tab = 'politics'; $('#tab-body').scrollTop = 0; }
+        if (fromOther) { this.tab = 'legislature'; $('#tab-body').scrollTop = 0; }
         this.renderTab();
         return;
       }

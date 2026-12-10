@@ -111,6 +111,16 @@ function evActiveExternalWar(game, c) {
 
 // Does the leader have this trait? (for the AI's choice among an event's answers, `ai` weights)
 function evTrait(c, t) { return !!(c.leader && c.leader.traits && c.leader.traits.includes(t)); }
+// How readily an AI government takes on a lasting spending rise of `pp` points of GDP (an event answer that
+// raises a spending line for good, whose cost its flat effects do not show): the left spends, the right
+// less; a treasury deep in debt, or lenders in a debt crisis, hold it back; the bigger the rise, the less.
+// `lean` adds what the government's own politics see in the line (the army's backers, business's roads).
+function evSpendWill(c, pp, lean) {
+  const gdp = Math.max(1e-6, c.gdpNom || c.gdp), debt = Math.max(0, -c.treasury / gdp);
+  const w = 0.7 + Math.max(0, -c.ideo.econ) * 0.8 - Math.max(0, c.ideo.econ) * 0.3 - Math.max(0, debt - 0.4) * 1.5
+    - (c.debt && c.debt.crisis > 0 ? 0.8 : 0) - pp * 0.15 + (lean || 0);
+  return Math.max(0.05, w);
+}
 
 function evIlliberalNeighbor(game, c) {
   const ns = getNeighbors(game, c.id).map(id => game.countries[id]).filter(o => o && o.alive && !atWarWith(game, c.id, o.id) && (o.freedom < 45 || o.stability < 45));
@@ -158,7 +168,7 @@ EVENTS.push(
       return `Tainted water has sparked an outbreak of cholera in the poorer districts of ${p ? p.name : capitalName(game, c)}. Clinics are overwhelmed with healthcare at ${(c.policy.health || 0).toFixed(1)}% of GDP.`;
     },
     options: [
-      { label: 'Launch a permanent sanitation and health drive (+1% GDP)', fx: { approval: 4, workers: 4 },
+      { label: 'Launch a permanent sanitation and health drive (+1% GDP)', fx: { approval: 4, workers: 4 }, ai: (game, c) => evSpendWill(c, 1, 0.3),
         cond: (game, c) => (c.policy.health || 0) <= POLICY_LIMITS.health.max - 1,
         run: (game, c) => { evBumpPolicy(c, 'health', 1); return `Healthcare rises to ${c.policy.health.toFixed(1)}% of GDP. Clean mains and clinics curb the fever.`; } },
       { label: 'Cordon off the affected districts', fx: { unrest: 4, freedom: -3 },
@@ -186,7 +196,7 @@ EVENTS.push(
           const cost = evSpendHousing(c, p, (p && p.housing ? p.housing * 0.05 : 100));
           return p ? `Public tenements open in ${p.name} (${fmtMoney(cost)}).` : '';
         } },
-      { label: 'Raise farmhands\' pay through rural relief (+0.8% welfare)', fx: { approval: 2, business: -2 },
+      { label: 'Raise farmhands\' pay through rural relief (+0.8% welfare)', fx: { approval: 2, business: -2 }, ai: (game, c) => evSpendWill(c, 0.8, 0),
         cond: (game, c) => (c.policy.welfare || 0) <= POLICY_LIMITS.welfare.max - 0.8,
         run: (game, c) => { evBumpPolicy(c, 'welfare', 0.8); return 'Rural parishes receive relief funds; fewer families pack their carts.'; } },
     ],
@@ -483,7 +493,7 @@ EVENTS.push(
       return `Steamships carrying cargo for ${p ? p.name : 'our trading partners'} sit anchored three deep outside our main harbor. Warehouses are bursting and cranes break down faster than crews can mend them.`;
     },
     options: [
-      { label: 'Modernize the quays and cranes (+0.6% infrastructure)', fx: { business: 4, workers: 2 },
+      { label: 'Modernize the quays and cranes (+0.6% infrastructure)', fx: { business: 4, workers: 2 }, ai: (game, c) => evSpendWill(c, 0.6, 0.3 + 0.3 * (GOVS[c.gov].base.business || 0)),
         cond: (game, c) => (c.policy.infrastructure || 0) <= POLICY_LIMITS.infrastructure.max - 0.6,
         run: (game, c, ctx) => { evBumpPolicy(c, 'infrastructure', 0.6); if (ctx.other != null && game.countries[ctx.other]) addRel(game, c.id, ctx.other, 6); return 'New iron cranes and rail spurs clear the backlog.'; } },
       { label: 'Hire casual day-laborers on the docks', fx: { business: 3, workers: -4 },
@@ -722,10 +732,10 @@ EVENTS.push(
     cond: (game, c) => !isAtWar(game, c.id) && ((c.revanchism || 0) > 0.1 || (c.warExhaustion || 0) > 8 || c.factions.military < 55),
     text: (game, c) => `Thousands of demobilized soldiers in faded greatcoats have pitched a tent city outside parliament in ${capitalName(game, c)}, demanding the pensions and jobs promised when they marched away.`,
     options: [
-      { label: 'Pass a veterans\' pension expansion (+1% welfare)', fx: { military: 7, approval: 4 },
+      { label: 'Pass a veterans\' pension expansion (+1% welfare)', fx: { military: 7, approval: 4 }, ai: (game, c) => evSpendWill(c, 1, 0.4 * (GOVS[c.gov].base.military || 0) + Math.max(0, c.ideo.auth) * 0.3),
         cond: (game, c) => (c.policy.welfare || 0) <= POLICY_LIMITS.welfare.max - 1,
         run: (game, c) => { evBumpPolicy(c, 'welfare', 1); evShiftWealth(game, c, ['soldiers'], 0.5); return 'Pensions are enacted; the tent city packs up with cheers.'; } },
-      { label: 'Put veterans to work on public highways (+0.6% infrastructure)', fx: { military: 4, workers: 3 },
+      { label: 'Put veterans to work on public highways (+0.6% infrastructure)', fx: { military: 4, workers: 3 }, ai: (game, c) => evSpendWill(c, 0.6, 0.3),
         cond: (game, c) => (c.policy.infrastructure || 0) <= POLICY_LIMITS.infrastructure.max - 0.6,
         run: (game, c) => { evBumpPolicy(c, 'infrastructure', 0.6); return 'Work brigades trade rifles for picks and steam rollers.'; } },
       { label: 'Clear the camp with mounted police', fx: { military: -9, approval: -6, unrest: -3 },

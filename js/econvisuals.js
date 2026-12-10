@@ -31,7 +31,7 @@ function moneyFlowData(nation) {
   const pol = (nation && nation.policy) || {};
   const admin = typeof ADMIN_COST !== 'undefined' ? ADMIN_COST : 3;
   const wAdmin = admin;
-  const wSocial = (pol.welfare || 0) + (pol.health || 0);
+  const wSocial = (pol.welfare || 0) + (pol.health || 0) + (pol.publicWorks || 0);
   const wMil = (pol.military || 0) + (pol.police || 0);
   const wInvest = (pol.education || 0) + (pol.infrastructure || 0) + (pol.investment || 0);
   const wSum = Math.max(0.01, wAdmin + wSocial + wMil + wInvest);
@@ -45,7 +45,7 @@ function moneyFlowData(nation) {
   const net = b.net || 0;
 
   const left = [
-    { label: 'Income tax', v: Math.max(0, b.taxes || 0), color: '#58b37c' },
+    { label: 'Taxes', v: Math.max(0, b.taxes || 0), color: '#58b37c' },
     { label: 'Tariffs', v: Math.max(0, b.tariffs || 0), color: '#5aa0d6' },
     { label: 'UI payroll', v: uiContrib, color: '#78a8c8' },
     { label: 'State firms', v: spPos, color: '#d8b45c' },
