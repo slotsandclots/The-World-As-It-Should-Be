@@ -2503,6 +2503,32 @@ test('AI governments answer the older everyday events by their politics and thei
   assert(top(r.maniL) === 1 && top(r.maniA) === 0, 'a liberal democracy opens a dialogue, a paranoid junta arrests the author: ' + S([r.maniL, r.maniA]));
 });
 
+test('AI courts and cabinets answer the royal wedding, the heir, the spy ring, a resigning minister and the great debate by their situation', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw4', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive), o = g.countries.find(x => x.alive && x.id !== c.id);
+    const gdp = c.gdpNom || c.gdp;
+    const weigh = (id, set, ctx) => { const ev = eventById(id), save = { auth: c.ideo.auth, gov: c.gov, traits: c.leader.traits, treasury: c.treasury, legit: c.legitimacy, debt: c.debt, rel: c.relations[o.id], growth: c.growthAvg, cha: c.leader.skills.cha };
+      set(); const w = ev.options.map((x, i) => aiOptionWeight(g, c, ev, x, i, ctx || {}));
+      Object.assign(c.ideo, { auth: save.auth }); c.gov = save.gov; c.leader.traits = save.traits; c.treasury = save.treasury; c.legitimacy = save.legit; c.debt = save.debt; c.relations[o.id] = save.rel; c.growthAvg = save.growth; c.leader.skills.cha = save.cha; return w; };
+    return {
+      wedRich: weigh('royalWedding', () => { c.gov = 'absMonarchy'; c.treasury = 0.2 * gdp; c.legitimacy = 40; c.debt = Object.assign({}, c.debt, { crisis: 0 }); }),
+      wedPoor: weigh('royalWedding', () => { c.gov = 'constMonarchy'; c.treasury = -1.2 * gdp; c.legitimacy = 70; c.debt = Object.assign({}, c.debt, { crisis: 6 }); }),
+      heirM: weigh('heirTrouble', () => { c.ideo.auth = 0.8; c.gov = 'junta'; c.leader.traits = []; c.treasury = -0.5 * gdp; }),
+      heirC: weigh('heirTrouble', () => { c.ideo.auth = 0; c.gov = 'absMonarchy'; c.leader.traits = ['corrupt']; c.treasury = 0.2 * gdp; }),
+      spyRival: weigh('spy', () => { c.ideo.auth = 0.6; c.leader.traits = []; c.relations[o.id] = -40; }, { other: o.id }),
+      spyFriend: weigh('spy', () => { c.ideo.auth = -0.5; c.leader.traits = []; c.relations[o.id] = 50; }, { other: o.id }),
+      spyCunning: weigh('spy', () => { c.ideo.auth = 0; c.gov = 'junta'; c.leader.traits = ['cunning']; c.relations[o.id] = 0; }, { other: o.id }),
+      debWin: weigh('debate', () => { c.leader.skills.cha = 10; c.growthAvg = -0.002; }, {}),
+      debLose: weigh('debate', () => { c.leader.skills.cha = 1; c.growthAvg = -0.002; }, {}),
+    };
+  })()`);
+  const top = w => w.indexOf(Math.max(...w)), S = JSON.stringify;
+  assert(top(r.wedRich) === 0 && top(r.wedPoor) === 1, 'a rich crown short of legitimacy celebrates, an indebted one keeps it modest: ' + S([r.wedRich, r.wedPoor]));
+  assert(top(r.heirM) === 1 && top(r.heirC) === 0 && Math.max(...r.heirM.slice(2), ...r.heirC.slice(2)) < 0.5, 'a martial court sends the heir to the academy, a corrupt one pays; none lets the heir be: ' + S([r.heirM, r.heirC]));
+  assert(top(r.spyRival) === 0 && top(r.spyFriend) === 2 && top(r.spyCunning) === 1, 'a rival is expelled, a friend\'s spies are traded back, a cunning ruler plays them: ' + S([r.spyRival, r.spyFriend, r.spyCunning]));
+  if (r.debWin.length === 3) assert(top(r.debWin) === 0 && top(r.debLose) === 2, 'a leader who would win attacks, one who would lose on a bad record declines: ' + S([r.debWin, r.debLose]));
+});
+
 test('AI governments answer the rest of the newer events by their politics and their leader', () => {
   const r = run(`(() => {
     const g = createGame('aiw2', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
