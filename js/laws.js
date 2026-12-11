@@ -311,7 +311,10 @@ function lawVoters(game, c, cat, opt) {
 // held for two years at no worse than it stands today. It binds only once the law passes (enactLaw); if
 // the bill fails or is withdrawn it lapses, no betrayal. Broken, the party will not take our word for five
 // years and the public sees a pledge broken (breakPromise). Only a party not far against the law takes one.
-const LAW_PROMISE = { REACH: -0.3 };   // a party whose stake in the law is worse than this will not be bought with a promise
+const LAW_PROMISE = {
+  REACH: -0.3,    // a party whose stake in the law is worse than this will not be bought with a promise
+  AI_ROOM: 0.6,   // an AI government whose deficit is past this share of what lenders will fund makes no costly promise
+};
 function lawPromiseRefusal(game, c, v) {
   if (v.yes) return null;
   if (typeof partyDistrustOf === 'function' && partyDistrustOf(game, c, v.id) > 0) return 'We broke a promise to them lately: they will not take our word.';
@@ -354,10 +357,15 @@ function aiLawPromises(game, c) {
   if (!R || R.aiPromised || R.months < 2 || (R.support != null ? R.support : 1) >= 0.5) return false;
   if (!(GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham)) return false;
   R.aiPromised = true;
+  // A government near the limit of what lenders will fund (or in a debt crisis) does not promise to spend
+  // more or tax less: it could not keep it (aiHoldPromises lets such promises break when the budget forces it).
+  const gdp = c.gdpNom || c.gdp || 1, deficit = c.budget ? annualize(-c.budget.net) / gdp : 0;
+  const strapped = (c.debt && c.debt.crisis > 0) || (typeof deficitRoom === 'function' && deficit > deficitRoom(c, c.fiscalStance || 'steady') * LAW_PROMISE.AI_ROOM);
+  const keepable = T => !strapped || !((SPEND_KEYS.includes(T.key) && T.dir > 0) || (REVENUE_KEYS[T.key] && T.dir < 0));
   const V = lawVoters(game, c, R.cat, R.opt), tot = V.reduce((t, v) => t + v.seats, 0) || 1;
   let need = 0.5 - V.reduce((t, v) => t + (v.yes ? v.seats : 0), 0) / tot;
   const pick = [];
-  for (const v of V.filter(v => !v.yes && !lawPromiseRefusal(game, c, v) && lawPromiseTerm(game, c, v)).sort((a, b) => b.gain - a.gain)) {
+  for (const v of V.filter(v => { if (v.yes || lawPromiseRefusal(game, c, v)) return false; const T = lawPromiseTerm(game, c, v); return T && keepable(T); }).sort((a, b) => b.gain - a.gain)) {
     if (need <= 0) break;
     pick.push(v); need -= v.seats / tot;
   }
