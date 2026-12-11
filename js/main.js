@@ -34,6 +34,9 @@ function newsDay(l, days) {
   return start + (h % (end - start + 1));
 }
 
+// Run f in a task after the next frame is drawn.
+function nextFrame(f) { if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => setTimeout(f, 0)); else setTimeout(f, 0); }
+
 const App = {
   game: null, renderer: null, speed: 0, timer: null, day: 1,
 
@@ -181,7 +184,13 @@ const App = {
   // The week's step, on its first day (the 8th, 15th or 22nd).
   weekStep() {
     const g = this.game;
+    // The simulation in the background worker (js/simhost.js): the calendar waits for its step.
+    if (this.inWorker(g)) { this.viaWorker(g, 'until', weekOfDay(this.day), () => this.afterWeek(g)); return; }
     while (!g.over && (g.week || 0) < weekOfDay(this.day)) { stepGame(g); if (!g.week) break; }
+    this.afterWeek(g);
+  },
+
+  afterWeek(g) {
     this.datedNews();
     $('#tb-date').textContent = this.dateText();
     if (g.mapDirty || UI.mapMode !== 'political') this.redraw();
@@ -192,6 +201,7 @@ const App = {
   step(manual, daily) {
     const g = this.game;
     if (!g || UI.choosing || g.player < 0 || UI.modalOpen() || UI.dragging || this._spreading) return;
+    if (this.inWorker(g)) { this.viaWorker(g, daily ? 'tick' : 'month', null, () => this.afterStep(g, manual, daily)); return; }
     tick(g);
     // A step by hand (or at the fastest speed) runs the rest of the new month's weeks too, so the month shown is complete.
     if (!daily && weeklyGame()) while (!g.over && (g.week || 0) < 3) stepGame(g);
@@ -204,6 +214,8 @@ const App = {
   stepSpread() {
     const g = this.game;
     if (!g || UI.choosing || g.player < 0 || UI.modalOpen() || UI.dragging || this._spreading) return;
+    // In the background worker the month needs no spreading: the page only writes in the result.
+    if (this.inWorker(g)) { this.viaWorker(g, 'month', null, () => this.afterStep(g, false, false)); return; }
     const later = f => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => setTimeout(f, 0)) : setTimeout(f, 0));
     this._spreading = true;
     const weeks = () => {
@@ -226,6 +238,23 @@ const App = {
     later(weeks);
   },
 
+  // Is the simulation running in the background worker? (Not from file://, nor with ?noworker.)
+  inWorker(g) { return typeof SimHost !== 'undefined' && SimHost.drives(g); },
+
+  // A step in the worker: other steps wait (as at the fastest speed) until its result is in the page's game.
+  viaWorker(g, mode, week, then) {
+    this._spreading = true;
+    SimHost.runStep(g, mode, week).then(() => {
+      // The snapshot was written in this task; the map and the windows follow in the next frames.
+      nextFrame(() => {
+        this._spreading = false;
+        if (this.game !== g) return;
+        this._splitAfter = true;
+        try { then(); } finally { this._splitAfter = false; }
+      });
+    }, e => { this._spreading = false; throw e; });
+  },
+
   // What follows a month's step: the news dated, the autosave, the map and the interface.
   afterStep(g, manual, daily) {
     // Running day by day, the new month starts on the 1st and its news comes over its days.
@@ -234,11 +263,17 @@ const App = {
     this.day = daily ? 1 : monthDays(g.month);
     if (g.month % 12 === 0 && g.player >= 0 && g.countries[g.player].alive) this.autosave();
     if (g.mapDirty || UI.mapMode !== 'political') this.redraw();
-    // Running day by day, numbers slide to their new values; a whole month at once shows them as they are.
-    UI.snapping = !daily;
-    try { UI.refresh(); } finally { UI.snapping = false; }
-    UI.processPending();
-    if (manual) UI.renderTopbar();
+    const rest = () => {
+      // Running day by day, numbers slide to their new values; a whole month at once shows them as they are.
+      UI.snapping = !daily;
+      try { UI.refresh(); } finally { UI.snapping = false; }
+      UI.processPending();
+      if (manual) UI.renderTopbar();
+    };
+    // After a step in the background worker, the windows are redrawn in a frame after the map's, so the two
+    // do not stall one frame together (the calendar waits meanwhile).
+    if (this._splitAfter) { this._splitAfter = false; this._spreading = true; nextFrame(() => { this._spreading = false; if (this.game === g) rest(); }); }
+    else rest();
   },
 
   afterAction() {

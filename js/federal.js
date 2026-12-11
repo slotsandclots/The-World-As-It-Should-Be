@@ -14,15 +14,15 @@ const DESIGNATIONS = registerActionTable('designation', {
     run(game, c, p) { p.designation = 'sez'; return `${p.name} becomes a special economic zone.`; },
   },
   autonomous: {
-    name: 'Autonomous Region', short: 'Autonomy', wait: (game, c) => mandateWait(game, c, 24), tax: 0.7, separatism: 0.3, soldiers: 0.5,
-    desc: 'Local self-rule: separatism falls by 70%, but the region pays 30% less tax and sends half the soldiers. Every 24 months per province.',
+    name: 'Autonomous Region', short: 'Autonomy', wait: (game, c) => mandateWait(game, c, 24), separatism: 0.3, soldiers: 0.5,
+    desc: 'Local self-rule: separatism falls by 70%, but local rulers govern, so the centre\'s control there is at most 65% (it collects about three quarters of the taxes), and the region sends half the soldiers. Every 24 months per province.',
     targetKey: p => p && p.id,
     check: (game, c, p) => (!p || p.owner !== c.id ? 'Not our province.' : p.designation === 'autonomous' ? 'Current designation.' : null),
     run(game, c, p) { p.designation = 'autonomous'; return `${p.name} becomes an autonomous region.`; },
   },
   colonial: {
-    name: 'Colonial Administration', short: 'Colony', wait: (game, c) => mandateWait(game, c, 24), tax: 1.25, rawProd: 1.25, separatism: 1.8, onlyNonCore: true,
-    desc: 'Extraction above all: farms, mines and wells produce 25% more and taxes are 25% higher, but separatism nearly doubles. Every 24 months per province.',
+    name: 'Colonial Administration', short: 'Colony', wait: (game, c) => mandateWait(game, c, 24), rawProd: 1.25, separatism: 1.8, onlyNonCore: true,
+    desc: 'Extraction above all: farms, mines and wells produce 25% more and the state rules directly (control +12, so more of the taxes are collected), but separatism nearly doubles. Every 24 months per province.',
     targetKey: p => p && p.id,
     check: (game, c, p) => (!p || p.owner !== c.id ? 'Not our province.' : p.designation === 'colonial' ? 'Current designation.' : p.core === c.id ? 'Only conquered land can be run as a colony.' : null),
     run(game, c, p) { p.designation = 'colonial'; return `${p.name} becomes a colonial administration.`; },
@@ -31,7 +31,6 @@ const DESIGNATIONS = registerActionTable('designation', {
 const DESIGNATION_KEYS = Object.keys(DESIGNATIONS);
 
 function designationOf(p) { return p.designation ? DESIGNATIONS[p.designation] : null; }
-function provTaxFactor(p) { const d = designationOf(p); return d ? d.tax : 1; }
 function provProdFactor(p, def) {
   const d = designationOf(p);
   if (!d) return 1;
