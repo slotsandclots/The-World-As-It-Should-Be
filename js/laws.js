@@ -325,12 +325,15 @@ function lawVoters(game, c, cat, opt) {
   const d = (pt, p) => Math.hypot(pt.econ - p[0], pt.auth - p[1]);
   const gov = new Set([c.rulingParty, ...((c.coalition && c.coalition.partners) || []).map(p => p.id)]);
   const R = c.reform, P = R && R.cat === cat && R.opt === opt && R.promised ? R.promised : null;
+  // A party won over with a promise votes for the bill only while that promise still waits for it.
+  const bill = cat + ':' + opt;
+  const waiting = id => (c.promises || []).some(x => x.pending && x.lawBill === bill && x.party === id);
   const out = [];
   for (const r of c.lastElection.results) {
     const party = c.parties.find(p => p.id === r.id);
     if (!party) continue;
     const gain = d(party, cur) - d(party, nxt) + (gov.has(r.id) ? 0.25 : 0);
-    const promised = !!(P && P[r.id]), dealt = !!(R && R.cat === cat && R.opt === opt && R.dealt && R.dealt[r.id]);
+    const promised = !!(P && P[r.id]) && waiting(r.id), dealt = !!(R && R.cat === cat && R.opt === opt && R.dealt && R.dealt[r.id]);
     out.push({ id: r.id, name: party.name, color: party.color, seats: r.seats, gain, gov: gov.has(r.id), yes: gain > 0 || promised || dealt, promised, dealt });
   }
   return out;
@@ -366,10 +369,11 @@ function lawDeal(game, c, id) {
   if (v.yes) return { ok: false, msg: `${v.name} already back the bill.` };
   const no = lawDealRefusal(game, c, v);
   if (no) return { ok: false, msg: `${v.name}: ${no}` };
-  const cost = lawDealCost(game, c, v);
-  if (c.treasury - cost < -(c.gdpNom || c.gdp)) return { ok: false, msg: 'The treasury cannot borrow any more.' };
-  if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -cost); else c.treasury -= cost;
-  const landed = moneyForRegions(game, c, v.id, cost);
+  const cost0 = lawDealCost(game, c, v);
+  if (c.treasury - cost0 < -(c.gdpNom || c.gdp)) return { ok: false, msg: 'The treasury cannot borrow any more.' };
+  const landed = moneyForRegions(game, c, v.id, cost0);
+  if (!(landed.amt > 0)) return { ok: false, msg: `${v.name}: there is no one in their regions for the money to reach.` };
+  const cost = dealPaid(game, c, landed);   // only what reached people leaves the treasury (budgetbill.js)
   R.dealt = Object.assign({}, R.dealt, { [v.id]: true });
   R.support = lawSupport(game, c, R.cat, R.opt);
   if (game.stats) game.stats.lawDeals = (game.stats.lawDeals || 0) + 1;
@@ -397,8 +401,11 @@ function lawPromise(game, c, id) {
   if (no) return { ok: false, msg: `${v.name}: ${no}` };
   const T = lawPromiseTerm(game, c, v);
   if (!T) return { ok: false, msg: `${v.name} ask nothing we can promise.` };
-  c.promises = (c.promises || []).filter(x => !(x.kind === 'policy' && x.key === T.key && x.party === v.id));
-  c.promises.push({ kind: 'policy', key: T.key, to: T.to, dir: T.dir, month: game.month, until: null, pending: true, lawBill: R.cat + ':' + R.opt, party: v.id, who: v.name, leader: null });
+  // Only a pending promise for this same bill to the same party is replaced; any other promise to it (one
+  // already binding, or one waiting for a budget) stays beside it, so withdrawing the bill frees us of nothing.
+  const bill = R.cat + ':' + R.opt;
+  c.promises = (c.promises || []).filter(x => !(x.kind === 'policy' && x.pending && x.lawBill === bill && x.party === v.id));
+  c.promises.push({ kind: 'policy', key: T.key, to: T.to, dir: T.dir, month: game.month, until: null, pending: true, lawBill: bill, party: v.id, who: v.name, leader: null });
   R.promised = Object.assign({}, R.promised, { [v.id]: true });
   R.support = lawSupport(game, c, R.cat, R.opt);
   if (game.stats) game.stats.lawPromises = (game.stats.lawPromises || 0) + 1;
