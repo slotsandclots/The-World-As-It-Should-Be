@@ -397,7 +397,7 @@ const { chromium } = require('playwright');
     // In a parliament, the reform card shows each party's vote (and a promise beside a party against that would take one).
     const free = GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham;
     const votes = free ? lawVoters(App.game, c, c.reform.cat, c.reform.opt) : [];
-    const card = document.querySelector('#tab-body .alert.info');
+    const card = document.querySelector('#tab-body .law-voters');
     const rows = card ? [...card.querySelectorAll('.kv')].filter(r => /seats/.test(r.textContent)).length : 0;
     const promiseOk = !free || votes.every(v => v.yes || lawPromiseRefusal(App.game, c, v) || !lawPromiseTerm(App.game, c, v)) || !!(card && card.querySelector('[data-act="lawact"][data-a="promise"]'));
     lawAction(App.game, 'abandon'); UI.lawPick = null; UI.renderTab();

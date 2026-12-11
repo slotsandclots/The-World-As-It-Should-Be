@@ -395,7 +395,7 @@ Object.assign(UI, {
       }
       return `<div class="kv small"><span><span class="swatch" style="background:${v.color};width:10px;height:10px"></span> ${esc(v.name)}${v.gov ? ' <span class="muted">(government)</span>' : ''}${v.promised ? ' <span class="muted">(a promise)</span>' : ''}</span><span><span class="${v.yes ? 'good' : 'bad'}">${v.yes ? 'for' : 'against'}</span> · ${v.seats} seats${act}</span></div>`;
     };
-    return `<div class="small" style="margin-top:4px">${V.map(row).join('')}</div>`;
+    return `<div class="small law-voters" style="margin-top:4px">${V.map(row).join('')}</div>`;
   },
 
   // The chamber that passes bills, named for the regime (the owner's decision: a Legislature window).
