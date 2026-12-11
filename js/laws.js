@@ -278,6 +278,8 @@ function interestClout(c) {
     t.intelligentsia += (P.clerks || 0) * 1.5 + (P.officials || 0) * 1.5 + (p.pop || 0) * (p.uni || 0) * 0.6;
     if (p.cult && game_cultureOf(c) != null) t.minorities += (p.pop || 0) * (1 - (p.cult[game_cultureOf(c)] || 0)) * 0.25;
   }
+  // The named firms' works: the jobs they can give or take away (firms.js).
+  if (typeof firmCloutJobs === 'function') t.business += firmCloutJobs(c);
   if (c.igLeaders) for (const k in t) if (c.igLeaders[k]) t[k] *= 0.8 + c.igLeaders[k].skills.cha / 25;
   if (typeof suppressedCloutFactor === 'function') for (const k in t) t[k] *= suppressedCloutFactor(c, k);
   const s = Object.values(t).reduce((a, b) => a + b, 0) || 1;
@@ -301,7 +303,8 @@ function lawSupport(game, c, cat, opt) {
       const gain = d(party, cur) - d(party, nxt) + (gov.has(r.id) ? 0.25 : 0);
       if (gain > 0) yes += r.seats;
     }
-    return tot ? yes / tot : 0.5;
+    // Waverers bought by the firms' lobbying (firms.js, the bill before the house only).
+    return tot ? clamp(yes / tot + firmSwayOf(game, c, cat, opt), 0, 1) : 0.5;
   }
   // Autocracies: the power base decides, weighted by how much it matters.
   let yes = 0, tot = 0;
@@ -313,8 +316,10 @@ function lawSupport(game, c, cat, opt) {
     const grip = (nxt[1] - cur[1]) * 0.3 * Math.sign(GOVS[c.gov].auth || 1);
     yes += w * clamp(0.5 + pref / 16 + (c.factions[f] - 50) / 200 + grip, 0, 1);
   }
-  return tot ? yes / tot : 0.5;
+  return tot ? clamp(yes / tot + firmSwayOf(game, c, cat, opt), 0, 1) : 0.5;
 }
+
+function firmSwayOf(game, c, cat, opt) { return typeof firmSway === 'function' ? firmSway(game, c, cat, opt) : 0; }
 
 function proposeLaw(game, c, cat, opt) {
   ensureLaws(c);
@@ -331,6 +336,9 @@ function proposeLaw(game, c, cat, opt) {
 
 function enactLaw(game, c, cat, opt) {
   const old = c.laws[cat];
+  // The firms that fought over the bill remember how it ended (firms.js).
+  const R = c.reform;
+  if (typeof firmsBillEnds === 'function') firmsBillEnds(game, c, R && R.cat === cat && R.opt === opt ? R : { cat, opt }, true);
   // Compute preferences before switching c.laws[cat] so economic pain (painPull) is included and matches lawWinners.
   const prefs = {};
   for (const f of FACTION_KEYS) prefs[f] = lawPreference(c, cat, opt, f);
@@ -366,6 +374,7 @@ function tickLaws(game, c) {
     // Going on gold needs the reserves when the bill passes, not only when it was proposed (payments.js).
     const blocked = R.progress >= 100 && R.cat === 'monetary' && R.opt === 'gold' && typeof goldBlocked === 'function' ? goldBlocked(game, c) : null;
     if (blocked) {
+      if (typeof firmsBillEnds === 'function') firmsBillEnds(game, c, R, false);
       c.reform = null;
       if (isPlayer(game, c)) notify(game, 'The Bill Lapses', `The gold standard bill cannot take effect. ${blocked}`);
     } else if (R.progress >= 100) {
@@ -374,6 +383,7 @@ function tickLaws(game, c) {
     } else if (!isPlayer(game, c) && aiForce(game, c)) {
       // forced through by an AI government (aiForce)
     } else if (sup < 0.5 && R.months > 3 && game.rng.chance(0.1)) {
+      if (typeof firmsBillEnds === 'function') firmsBillEnds(game, c, R, false);
       c.reform = null;
       c.billFails = (c.billFails || []).filter(m => game.month - m < MANDATE.FAIL_MONTHS).concat([game.month]);
       adjust(c, { legitimacy: -3 });
@@ -535,6 +545,7 @@ function lawAction(game, action) {
   if (!R) return { ok: false, msg: 'No reform is under way.' };
   if (action === 'abandon') {
     const pr = (c.promises || []).find(x => x.kind === 'law' && x.cat === R.cat && x.opt === R.opt);
+    if (typeof firmsBillEnds === 'function') firmsBillEnds(game, c, R, false);
     c.reform = null;
     if (pr) { breakPromise(game, c, pr); return { ok: true, msg: `The bill is withdrawn, and with it our promise to the ${FACTIONS[pr.f].name}. They will not forget it.` }; }
     return { ok: true, msg: 'The bill is withdrawn.' };
