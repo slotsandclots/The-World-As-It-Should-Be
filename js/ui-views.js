@@ -1041,7 +1041,7 @@ Object.assign(UI, {
 
   viewPops(c, g) {
     const E = c.econ;
-    let h = this.peoplesHtml(c, g) + this.societyHtml(c, g) + `<div class="card">
+    let h = `<button class="gold" data-act="peoplescreen" style="width:100%;margin:0 0 8px" title="How each class lives, what they want, where they live and the talk of the country">Open the people screen</button>` + this.peoplesHtml(c, g) + this.societyHtml(c, g) + `<div class="card">
       ${bar('Average standard of living', E.avgSol, { why: 'needs' })}
       ${bar('Contentment', 50 + E.contentment, { text: fmtSigned(E.contentment, 0), tip: 'Standard of living compared with what each class expects. Drives approval.' })}
       <div class="grid2" style="margin-top:6px">
