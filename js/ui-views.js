@@ -346,7 +346,7 @@ Object.assign(UI, {
     if (!(c.barons || []).length) return h + '<p class="small muted">No major papers yet. They appear as literacy grows.</p></div>';
     c.barons.forEach((b, i) => {
       const att = b.attitude > 0.25 ? ['friendly', 'good'] : b.attitude < -0.25 ? ['hostile', 'bad'] : ['neutral', 'muted'];
-      h += `<div class="person"><div>${portraitSVG(b.ch, { size: 46, gov: c.gov })}</div><div class="pinfo"><div><b>${esc(b.paper)}</b></div><div class="small">${esc(b.ch.name)}, ${b.ch.age} · <span class="${att[1]}">${att[0]}</span> · ${ideologyText(b.slant)}</div>${bar('Readership', b.reach * 100, { color: '#8fb0dc', text: pct(b.reach) })}</div>
+      h += `<div class="person"><div>${portraitSVG(b.ch, { size: 46, gov: c.gov })}</div><div class="pinfo"><div><b>${esc(b.paper)}</b>${(() => { const f = typeof paperOwner === 'function' ? paperOwner(c, b) : null; return f ? ` <span class="small muted">owned by <a href="#" data-act="firm" data-id="${f.id}" data-open="1">${esc(f.name)}</a></span>` : ''; })()}</div><div class="small">${esc(b.ch.name)}, ${b.ch.age} · <span class="${att[1]}">${att[0]}</span> · ${ideologyText(b.slant)}</div>${bar('Readership', b.reach * 100, { color: '#8fb0dc', text: pct(b.reach) })}</div>
         <div class="pact">${pressActionList(g, c, b).map(({ a, reason }) => this.compactActionBtn(c, 'press', a, reason, `data-i="${i}"`)).join('')}</div></div>`;
     });
     return h + '</div>';
@@ -597,7 +597,8 @@ Object.assign(UI, {
       <div class="kv" data-tip="mandate"><span>Mandate</span><span>${mandateWord(mandateOf(g, c))}</span></div>
       ${c.overlord != null ? `<div class="kv"><span>Overlord</span><span class="warn">${esc(g.countries[c.overlord].name)} (${SUBJECT_TYPES[c.subjectType].name})</span></div>` : subjectsOf(g, c.id).length ? `<div class="kv"><span>Subjects</span><span>${subjectsOf(g, c.id).length}</span></div>` : ''}
       <div class="kv" data-tip="infamy"><span>Infamy</span><span class="${(c.infamy || 0) >= INFAMY.coalitionAt ? 'bad' : (c.infamy || 0) > 15 ? 'warn' : ''}">${Math.round(c.infamy || 0)}</span></div>
-      <div class="kv" title="Conquered land that has not yet been integrated (20 years): pays less tax, supplies fewer soldiers, and breeds unrest."><span>Non-core</span><span class="${(c.nonCoreShare || 0) > 0.2 ? 'warn' : ''}">${c.nonCoreCount || 0} (${pct(c.nonCoreShare || 0)})</span></div>
+      <div class="kv" title="Conquered land that has not yet been integrated (20 years): is held less firmly (less tax is collected there), supplies fewer soldiers, and breeds unrest."><span>Non-core</span><span class="${(c.nonCoreShare || 0) > 0.2 ? 'warn' : ''}">${c.nonCoreCount || 0} (${pct(c.nonCoreShare || 0)})</span></div>
+      ${typeof controlOf === 'function' ? (() => { const o = controlOf(g, c); return `<div class="kv" title="How firmly the state holds its provinces, on average by population (the Control map mode shows each). Weakest: ${o.worst ? esc(o.worst.name) + ' ' + Math.round(provControl(o.worst)) + '%' : 'none'}."><span>Control</span><span class="${o.control < 70 ? 'warn' : ''}">${Math.round(o.control)}%</span></div>`; })() : ''}
       <div class="kv" data-tip="needs"><span>Living standard</span><span style="color:${statColor(c.econ.avgSol * 1.4)}">${c.econ.avgSol.toFixed(0)}${this.trendArrow(c, 'sol', c.econ.avgSol, { goodUp: true })}</span></div>
       <div class="kv"><span>Unemployment</span><span class="${c.econ.unemployment > 0.08 ? 'bad' : ''}">${pct(c.econ.unemployment, 1)}${this.trendArrow(c, 'unemp', (c.econ.unemployment || 0) * 100, { kind: 'pts', goodUp: false })}</span></div>
       <div class="kv"><span>In power</span><span>${Math.floor((g.playerMonths || 0) / 12)}y ${(g.playerMonths || 0) % 12}m</span></div>
@@ -1633,7 +1634,13 @@ Object.assign(UI, {
       if (!own || under) continue;
       const o = lineOffer(g, c, p, k);
       if (o.blocked) continue;
-      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr</span></div>`;
+      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''} (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}</span></div>`;
+    }
+    // Control of the province (control.js): its level, the share of taxes collected, and why.
+    if (typeof provControl === 'function' && p._control != null) {
+      const ctl = provControl(p), r = provReach(p), parts = controlWhyText(g, c, p);
+      const why = parts.length ? parts.map(x => esc(x.text) + (x.pts != null ? ` ${x.pts}` : '')).join(', ') : 'nothing holds it back: close to the capital, well run, its people belong and are calm';
+      h += `<div class="kv" title="How firmly the state holds this province, from five causes: the distance to the capital (railways and ports shorten it), the administration spread over the land, whether the people belong, the local mood, and the province's status. Below ${CONTROL.FULL}% the state collects less of the taxes owed (the people here keep the rest). The Control map mode shows it for every province."><span>🏛 Control</span><span class="${ctl < 60 ? 'bad' : ctl < CONTROL.FULL ? 'warn' : ''}">${Math.round(ctl)}% · ${pct(r)} of taxes collected</span></div><div class="small muted" style="margin:0 0 4px">${why.charAt(0).toUpperCase() + why.slice(1)}.</div>`;
     }
     return h + '</div>';
   },
