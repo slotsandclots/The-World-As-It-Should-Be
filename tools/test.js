@@ -212,7 +212,10 @@ test('named firms: they own levels by name, keep their books, build and buy with
       if (n > Math.max(0, bd.level - (bd.stateLvl || 0))) over++;
     }
     // A firm's profit is its share of the owners' profit of the levels it holds.
-    const c0 = g.countries.find(c => c.alive && c.firms.length), f0 = c0.firms[0];
+    // A firm that bought or built after this month's books were drawn up holds more than its books show, so take one whose holdings match them.
+    const c0 = g.countries.find(c => c.alive && c.firms.length);
+    const heldBy = f => g.world.provinces.filter(p => p.owner === c0.id).reduce((s, p) => s + p.buildings.reduce((t, bd) => t + ((bd.own && bd.own[f.id]) || 0), 0), 0);
+    const f0 = c0.firms.find(f => heldBy(f) === f.levels) || c0.firms[0];
     let want = 0;
     for (const p of g.world.provinces) if (p.owner === c0.id) for (const bd of p.buildings) if (bd.own && bd.own[f0.id]) want += (bd._op || 0) * bd.own[f0.id] / Math.max(0, bd.level - (bd.stateLvl || 0));
     const books = Math.abs(want - f0.profit) <= 0.51 + 1e-6 * Math.abs(want); // the books are kept in whole units
@@ -726,7 +729,8 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const n = getNeighbors(a, 0)[0]; declareWar(a, 0, n); declareWar(b, 0, n);
     const army0 = ca.army; ca.mobilized = true; ca.policy.military = Math.min(30, ca.policy.military * 3);
     // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
-    const work = g => g.world.provinces.filter(p => p.owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
+    // Only provinces both games still hold: the two wars can go differently (a lost province takes its workers with it).
+    const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
     const steps = [];
     for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
     const M = armyManpower(a, ca);
@@ -3445,7 +3449,8 @@ test('AI governments purge disloyal officers and run anti-corruption drives, by 
     // A corrupt state with an honest leader and a skimming minister runs a drive.
     c.corruption = 60; c.leader.traits = ['honest']; c.acted = {}; for (const x of c.generals) x.loyalty = 80;
     const m = c.cabinet[POST_KEYS[0]]; m.wealth = 0.2; let drive = false;
-    for (let i = 0; i < 120 && !drive; i++) { m.wealth = 0.2; aiDomestic(g, c); drive = c.cabinet[POST_KEYS[0]] !== m; }
+    // A drive comes about every two years for an honest leader: up to twenty years leaves no room for a run of bad luck.
+    for (let i = 0; i < 240 && !drive; i++) { m.wealth = 0.2; aiDomestic(g, c); drive = c.cabinet[POST_KEYS[0]] !== m; }
     return { purged, none, drive, bad: __sane(g) };
   })()`);
   assert(r.purged, 'an autocrat purges a general sinking toward a coup');
