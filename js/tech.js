@@ -8,13 +8,13 @@
 
 const TECHS = {
   // Industry
-  assembly: { name: 'Assembly Lines', cat: 'Industry', cost: 120, req: [], desc: 'Opens the mechanized line for factories: 30% more output with about a quarter fewer hands, running on tools and fuel. Owners retool where it pays.', unlocks: 'Industry' },
+  assembly: { name: 'Assembly Lines', cat: 'Industry', cost: 120, req: [], desc: 'Opens the mechanized line for factories: 40% more output with about a quarter fewer hands, running on tools and fuel. Owners retool where it pays.', unlocks: 'Industry' },
   petrochem: { name: 'Petrochemicals', cat: 'Industry', cost: 200, req: ['assembly'], desc: '+25% refinery output, +10% appliance output.', prodB: { refinery: 0.25, applianceFactory: 0.1 } },
   electronics: { name: 'Electronics', cat: 'Industry', cost: 300, req: ['assembly'], desc: '+30% appliance output, +10% arms output.', prodB: { applianceFactory: 0.3, armsFactory: 0.1 } },
-  automation: { name: 'Automation', cat: 'Industry', cost: 380, req: ['petrochem', 'electronics'], desc: 'Opens the automated plant: 60% more output than hand work with half the hands, running on more tools and fuel. Owners retool where it pays.', unlocks: 'Industry' },
+  automation: { name: 'Automation', cat: 'Industry', cost: 380, req: ['petrochem', 'electronics'], desc: 'Opens the automated plant: 90% more output than hand work with half the hands, running on more tools and fuel. Owners retool where it pays.', unlocks: 'Industry' },
   // Land
-  mechFarming: { name: 'Mechanized Farming', cat: 'Land', cost: 120, req: [], desc: 'Opens tractors and reapers for farms, ranches and plantations: 25% more output with less than half the hands, running on tools and fuel.', unlocks: 'Agriculture' },
-  deepMining: { name: 'Deep Mining', cat: 'Land', cost: 160, req: [], desc: 'Opens machine working for mines, wells, logging and fishing: 30% more output with about half the hands, running on tools and fuel.', unlocks: 'Extraction' },
+  mechFarming: { name: 'Mechanized Farming', cat: 'Land', cost: 120, req: [], desc: 'Opens tractors and reapers for farms, ranches and plantations: 30% more output with about half the hands, running on tools and fuel.', unlocks: 'Agriculture' },
+  deepMining: { name: 'Deep Mining', cat: 'Land', cost: 160, req: [], desc: 'Opens machine working for mines, wells, logging and fishing: 40% more output with about 40% fewer hands, running on tools and fuel.', unlocks: 'Extraction' },
   fertilizers: { name: 'Chemical Fertilizers', cat: 'Land', cost: 220, req: ['mechFarming'], desc: '+20% grain and fiber output.', prodB: { farm: 0.2, plantation: 0.2 } },
   highYield: { name: 'High-Yield Crops', cat: 'Land', cost: 340, req: ['fertilizers'], desc: '+20% agricultural output; peasants grow 25% more food.', prod: { Agriculture: 0.2 }, subsist: 0.25 },
   // Society

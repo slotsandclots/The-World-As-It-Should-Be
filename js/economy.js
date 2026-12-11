@@ -1070,7 +1070,8 @@ function tickProduction(game, warmup) {
       for (const g in def.in) {
         // A fuel-burning building's energy comes from its mix of fuel and coal.
         const f = g === 'fuel' ? fs * effF.fuel + (1 - fs) * effF.coal : effF[g];
-        if (SUPPORT_GOODS[g] && bdef.kind !== 'Industry') inF *= 0.6 + 0.4 * f;
+        // Tools and fuel only help hand work on farms and in mines; machines stop without their fuel (14j).
+        if (SUPPORT_GOODS[g] && bdef.kind !== 'Industry' && !(def.i > 0 && g === 'fuel')) inF *= 0.6 + 0.4 * f;
         else inF = Math.min(inF, f);
       }
       b.inF = inF;
@@ -1190,7 +1191,7 @@ function tickAccounts(game, warmup) {
     if (!model.canSubsidize && E.subsidies && Object.keys(E.subsidies).length) E.subsidies = {};
     E._pva = pvaMap;
     cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)), barg: (E._barg = updateBargain(c)),
-      mwF: minWageFloor(c), wageSum: 0, headSum: 0, mwLow: 0, mwLifted: 0, mwShort: 0, mwExtra: 0 };
+      mwF: minWageFloor(c), wageSum: 0, headSum: 0, wHeadSum: 0, mwLow: 0, mwLifted: 0, mwShort: 0, mwExtra: 0 };
   }
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ, P = E.pprod, PC = E.prices, effF = effFs[p.owner];
@@ -1255,7 +1256,7 @@ function tickAccounts(game, warmup) {
       if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += wages * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
       // The average wage per head in buildings (the minimum wage is set from it) and the low-paid it lifts.
       const lvlA = b.level * b.active;
-      cv.wageSum += wages; cv.headSum += heads * lvlA; cv.mwLow += loHeads * lvlA;
+      cv.wageSum += wages; cv.headSum += heads * lvlA; cv.wHeadSum += w * lvlA; cv.mwLow += loHeads * lvlA;
       if (mwGain > 0) cv.mwLifted += loHeads * lvlA;
       if (b.mw && wages < targetWages * 0.999) cv.mwShort += loHeads * lvlA;
       const owner = def.jobs.capitalists ? 'capitalists' : 'landowners';
@@ -1298,6 +1299,8 @@ function tickAccounts(game, warmup) {
   for (const c of alive) {
     const E = c.econ, cv = cVals[c.id];
     if (cv.headSum > 0) { const a = cv.wageSum / cv.headSum; E.wageAvg = E.wageAvg > 0 ? E.wageAvg + (a - E.wageAvg) * sAvg : a; }
+    // Pay per weighted head (a laborer counts 1, a clerk 2.5): what owners weigh against machines (14j).
+    if (cv.wHeadSum > 0) { const a = cv.wageSum / cv.wHeadSum; E.wageW = E.wageW > 0 ? E.wageW + (a - E.wageW) * sAvg : a; }
     E.minWage = cv.mwF > 0 ? { floor: cv.mwF, lifted: cv.mwLow > 0 ? cv.mwLifted / cv.mwLow : 0, short: cv.mwLow > 0 ? cv.mwShort / cv.mwLow : 0, extra: E.gdpNew > 0 ? cv.mwExtra / E.gdpNew : 0 } : null;
   }
   // Public works (4c, step 2) hire the jobless of each province, in proportion to how many there are.
@@ -1814,15 +1817,17 @@ function buildingProspects(game, c) {
     const prov = def.res ? (resBest[def.res] || null) : bestAny;
     let rev = 0, cost = 0;
     // Investors read the stockrooms: where unsold goods pile up and output is cut, a new plant would sell less.
-    // A new works is fitted with the best method its owners can use (14j).
-    const rec = BUILDINGS[t].methods[(E._bestM && E._bestM[t]) || 0];
+    // A new works is fitted with the best method its owners can use (14j); a new level of a works already
+    // there takes that works' method. Machines cost RETOOL.COST more than a hand works.
+    const there = prov && prov.buildings.find(x => x.t === t);
+    const rec = BUILDINGS[t].methods[there ? there.m || 0 : (E._bestM && E._bestM[t]) || 0];
     for (const g in rec.out) rev += rec.out[g] * PP[g] * invCutOf(E, g);
     const ins = inputsOf(c.econ, rec.key);
     for (const g in ins) cost += ins[g] * P[g];
     const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
-    const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1);
+    const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * (rec.i > 0 ? 1 + RETOOL.COST : 1);
     const g0 = Object.keys(def.out)[0];
-    out[i] = { t, prov, va, cost: price, roi: yearlyOf(va) / price, scarcity: P[g0] / GOODS[g0].base, reason: prov ? null : def.res ? `No free ${RES_INFO[def.res].toLowerCase()}` : 'No province' };
+    out[i] = { t, m: rec.i, prov, va, cost: price, roi: yearlyOf(va) / price, scarcity: P[g0] / GOODS[g0].base, reason: prov ? null : def.res ? `No free ${RES_INFO[def.res].toLowerCase()}` : 'No province' };
   }
   return out;
 }
@@ -1838,16 +1843,25 @@ function buildingProspects(game, c) {
 const RETOOL = { COST: 0.35, MONTHS: 6, GAIN: 0.1, PAYBACK: 8, PER_MONTH: 2, AT_ONCE: 6, SHARE: 0.5 };
 let _ALL_FILLED = null;
 function methodOpen(c, m) { return !m.tech || (typeof hasTech === 'function' && hasTech(c, m.tech)); }
-// The owners' return a month per level of a works at full staff, working by method m: value added at today's
-// prices, less the wage bill (the labour share, or the minimum wage where it is higher).
+// The owners' return a month per level of a works at full staff, working by method m: what it sells for, less
+// what it buys (each input dearer the less of it the market can supply: owners do not fit machines that would
+// stand idle for want of tools or fuel), less the hands it needs at the nation's pay per head (or the minimum
+// wage where it is higher). Cheap hands keep hand work; dear hands, a minimum wage and cheap tools and fuel bring
+// machines.
 function methodReturn(c, m) {
-  const E = c.econ, pva = E._pva && E._pva[m.key];
-  if (pva == null) return null;
-  const M = econModelOf(c), kind = BUILDINGS[m.t].kind;
-  const ls = (kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * (E._barg || 1)) * m.labF * (E.realWage || 1);
-  const va = pva * (E.prod || 1), F = minWageFloor(c);
+  const E = c.econ, PP = E.pprod, PC = E.prices;
+  if (!PP || !PC || !E.fulfill) return null;
+  const f = E.fulfillS || E.fulfill;
+  let rev = 0, cost = 0;
+  for (const g in m.out) rev += m.out[g] * PP[g];
+  const ins = inputsOf(E, m.key);
+  for (const g in ins) cost += ins[g] * PC[g] / Math.max(0.25, Math.min(1, f[g] ?? E.fulfill[g] ?? 1));
+  const va = (rev - cost) * (E.prod || 1), F = minWageFloor(c);
   if (!_ALL_FILLED) { _ALL_FILLED = {}; for (const t of POP_KEYS) _ALL_FILLED[t] = 1; }
-  return va - Math.max(va * ls, F > 0 ? minWageBill(F, m, _ALL_FILLED, 1) : 0);
+  let wages;
+  if (E.wageW > 0) wages = E.wageW * wageHeads(m.jobs);
+  else { const M = econModelOf(c); wages = Math.max(0, va) * (BUILDINGS[m.t].kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE) * m.labF; }
+  return va - Math.max(wages, F > 0 ? minWageBill(F, m, _ALL_FILLED, 1) : 0);
 }
 // The method owners would choose for each building type today, and every method's return (E._bestM).
 function bestMethods(c) {
@@ -1896,7 +1910,7 @@ function adoptMethods(game, c) {
   // This month's payments, shared among the works under way that each fund pays for.
   const n = { private: 0, state: 0 };
   for (const r of E.retools) if (r.left > 0) n[r.funder]++;
-  const can = { private: Math.max(0, E.investPool) * RETOOL.SHARE, state: Math.max(0, E.statePool) * RETOOL.SHARE };
+  const sh = smooth(RETOOL.SHARE), can = { private: Math.max(0, E.investPool) * sh, state: Math.max(0, E.statePool) * sh };
   for (const r of E.retools) {
     r.paidM = 0;
     if (!(r.left > 0)) continue;
@@ -1916,6 +1930,9 @@ function runRetools(game, c) {
     if (game.month < r.done || r.left > 1e-6) return true;
     const from = recipeOf(b);
     b.m = r.m;
+    // The works' smoothed value added starts from what the new method makes, so pay per head does not dip.
+    const pv = E._pva, to0 = recipeOf(b);
+    if (pv && pv[from.key] > 0 && pv[to0.key] > 0 && b.vaS != null) b.vaS *= pv[to0.key] / pv[from.key];
     const to = recipeOf(b), heads = j => Object.values(j).reduce((a, x) => a + x, 0);
     if (c.id === game.player) told.push({ b, p, from, to, d: (heads(to.jobs) - heads(from.jobs)) * b.level * b.active });
     return false;
@@ -1929,8 +1946,8 @@ function runRetools(game, c) {
   }
 }
 
-function startProject(game, c, t, prov, cost, funder) {
-  c.econ.projects.push({ t, prov: prov.id, cost, done: game.month + ECON.BUILD_MONTHS, funder });
+function startProject(game, c, t, prov, cost, funder, m) {
+  c.econ.projects.push(m ? { t, prov: prov.id, cost, done: game.month + ECON.BUILD_MONTHS, funder, m } : { t, prov: prov.id, cost, done: game.month + ECON.BUILD_MONTHS, funder });
 }
 
 function invest(game, c, kind) {
@@ -1953,7 +1970,7 @@ function invest(game, c, kind) {
     if (!best || (isPriv ? best.roi * 0.35 < 0.08 : best.roi < 0.06)) return;
     if (E[pool] < best.cost) return;
     E[pool] -= best.cost;
-    startProject(game, c, best.t, best.prov, best.cost, kind);
+    startProject(game, c, best.t, best.prov, best.cost, kind, best.m);
     if (BUILDINGS[best.t].res && pendingFor(c, best)) opts = null;
   }
 }
@@ -1981,9 +1998,9 @@ function runConstruction(game, c) {
     const def = BUILDINGS[pr.t];
     if (def.res && resourceFree(p, def.res) <= 0) return false;
     addBuilding(p, pr.t, 1, pr.funder === 'state' || pr.funder === 'you');
-    // A new works is fitted with the best method its owners can use; new levels of a works take its method.
+    // A new works is fitted with the method its owners paid for (pr.m); new levels of a works take its method.
     const nb = p.buildings.find(x => x.t === pr.t);
-    if (nb && nb.level === 1 && E._bestM && E._bestM[pr.t]) nb.m = E._bestM[pr.t];
+    if (nb && nb.level === 1 && pr.m) nb.m = pr.m;
     // A level a named firm paid for is its own (firms.js).
     if (pr.firm != null && typeof firmBuilt === 'function') firmBuilt(game, c, p, pr);
     E.built++;
