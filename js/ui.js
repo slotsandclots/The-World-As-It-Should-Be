@@ -278,6 +278,14 @@ function tipHtml(key) {
         h += `<div class="tt-row"><span>World price</span><span>${pct(bd.worldRatio)}</span></div>`;
         h += `<div class="tt-row"><span>Demand met</span><span class="${bd.fulfill < 0.95 ? 'bad' : 'good'}">${pct(bd.fulfill)}</span></div>`;
         h += `<div class="tt-row"><span>Trade openness / tariff</span><span>${pct(bd.tau)} / ${pct(bd.tariff)}</span></div>`;
+        const ch = typeof goodChain === 'function' ? goodChain(gk) : null;
+        if (ch) {
+          const made = ch.from.length ? ch.from.join(', ') : ch.res ? ch.res.toLowerCase() : 'the land';
+          const uses = [...ch.usedBy, ...ch.tiers.map(t => `people (${t} needs)`), ...(ch.state ? ['construction'] : [])];
+          h += `<div class="tt-row"><span>Made from</span><span>${esc(made)}</span></div>`;
+          if (uses.length) h += `<div class="tt-row"><span>Used by</span><span>${esc(uses.join(', '))}</span></div>`;
+          if (ch.boost) h += `<div class="tt-row"><span>Yield it adds</span><span>+${Math.round(ch.boost * 100)}% where supplied</span></div>`;
+        }
         return h + `<div class="tt-note">${bd.producer ? `Produced by ${esc(bd.producer)}. ` : ''}Prices rise weekly when demand exceeds supply and converge toward the world price according to trade openness.</div>`;
       }
       if (key && key.startsWith('pop:') && typeof popNeedsParts === 'function') {

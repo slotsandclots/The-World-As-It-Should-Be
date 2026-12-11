@@ -165,6 +165,15 @@ function fuelInputs(E) {
 function inputsOf(E, t) { return (E && E.inMap && E.inMap[t]) || BUILDINGS[t].in; }
 const PRODUCER_OF = {};
 for (const k of BUILDING_KEYS) PRODUCER_OF[Object.keys(BUILDINGS[k].out)[0]] = k;
+// A good's place in its chain, for the Market screen: what it is made from, and who uses it (14l).
+function goodChain(gk) {
+  const b = PRODUCER_OF[gk], def = b && BUILDINGS[b];
+  const from = def ? Object.keys(def.in).filter(g => !SUPPORT_GOODS[g] && !BOOST_GOODS[g]).map(g => GOODS[g].name) : [];
+  const usedBy = BUILDING_KEYS.filter(k => BUILDINGS[k].in[gk]).map(k => BUILDINGS[k].name);
+  const tiers = Object.keys(NEEDS).filter(t => NEEDS[t].some(gr => gr.goods.includes(gk)));
+  const state = (typeof STATE_WORKS !== 'undefined' && STATE_WORKS[gk]) || (typeof BUILD_MATERIALS !== 'undefined' && BUILD_MATERIALS[gk]);
+  return { from, res: def && def.res ? RES_INFO[def.res] : null, usedBy, tiers, state: !!state, boost: BOOST_GOODS[gk] || 0 };
+}
 const RES_USERS = {};
 for (const k of BUILDING_KEYS) { const r = BUILDINGS[k].res; if (r) (RES_USERS[r] = RES_USERS[r] || []).push(k); }
 
@@ -208,7 +217,7 @@ function initProvinceResources(game) {
 function addNewResources(game, P, h) {
   if (!P.res || P.res.stone != null) return;
   const rng = makeRng(game.seed + '|res2|' + P.id), tiles = P.tiles;
-  P.res.salt = rng.chance(P.coastal ? 0.35 : 0.15) ? rng.int(3, Math.ceil(tiles / 3) + 2) : 0;
+  P.res.salt = rng.chance(P.coastal ? 0.5 : 0.2) ? rng.int(3, Math.ceil(tiles / 3) + 3) : 0; // sea salt on coasts, rock salt inland
   P.res.sulfur = rng.chance(0.1 + h * 0.25) ? rng.int(3, Math.ceil(tiles / 3) + 2) : 0;
   P.res.stone = Math.round(tiles * (0.06 + 0.14 * clamp(h, 0, 1)) * rng.range(0.5, 1.5));
 }
