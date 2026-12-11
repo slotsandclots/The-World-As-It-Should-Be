@@ -4774,6 +4774,14 @@ test('outliner & explain breakdowns: faction targets match interestTargets exact
     return { maxDiff, checkedFactions, checkedGoods, checkedPops, secTotal, badGrowth, badPrice, badPop, unchanged: before === after };
   })()`);
   assert(r.maxDiff < 1e-6, 'factionLoyaltyParts drifted from interestTargets by ' + r.maxDiff);
+  // Pensions the law promises and the budget leaves unpaid weigh on the workers, in the breakdown too.
+  const ps = run(`(() => {
+    const g = createGame('explain1', { size: 'small', countries: 8 }); for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive); c.econ.pensionFloor = 20; c.policy.welfare = 5;
+    const bd = factionLoyaltyParts(g, c, 'workers');
+    return { d: Math.abs(bd.target - interestTargets(g, c).target.workers), row: !!bd.parts.find(p => /Pensions owed/.test(p[0])) };
+  })()`);
+  assert(ps.d < 1e-6 && ps.row, 'unpaid pensions should show in the workers\' breakdown and match the target: ' + JSON.stringify(ps));
   assert(!r.badGrowth && !r.badPrice && !r.badPop, 'breakdown returned NaN/empty: ' + JSON.stringify(r));
   assert(r.checkedFactions > 0 && r.checkedGoods > 0 && r.checkedPops > 0 && r.secTotal > 0, 'not enough items checked: ' + JSON.stringify(r));
   assert(r.unchanged, 'outliner/breakdown helpers mutated game state');

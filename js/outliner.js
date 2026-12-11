@@ -242,6 +242,8 @@ function factionLoyaltyParts(game, c, f) {
     add('Economic growth', growthA);
     add('Lower-class living standard', (E.strataSol.lower - 35) * 0.4);
     add('Unemployment', -E.unemployment * 40);
+    // Pensions the law promises and the welfare budget does not pay (social-reform laws; interestTargets counts it).
+    if (typeof pensionShortOf === 'function') add('Pensions owed and unpaid', -pensionShortOf(c, p) * SOCIAL.SHORT_LOYALTY);
   } else if (f === 'business') {
     add('Base', 46);
     add('Economic system of regime', g.econ * 12);
