@@ -1621,7 +1621,7 @@ Object.assign(UI, {
       if (!own || under) continue;
       const o = lineOffer(g, c, p, k);
       if (o.blocked) continue;
-      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr</span></div>`;
+      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''} (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}</span></div>`;
     }
     // The reach of the state (step 2): how much of the taxes owed here is collected, and why.
     if (typeof provReach === 'function' && p._reach != null) {

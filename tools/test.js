@@ -4282,13 +4282,18 @@ test('the reach of the state: remote provinces off the lines collect less tax, r
     const per = REACH.PER; REACH.PER = 0; tick(g2); g2.pending.length = 0; REACH.PER = per;
     const c2 = g2.countries[c.id], far = mine.filter(p => provReach(p) < 0.97).map(p => p.id);
     const inc = (game, ids) => ids.reduce((s, id) => { const p = game.world.provinces[id]; return s + POP_KEYS.reduce((t, k) => t + (p.inc[k] || 0) * (p.pops[k] || 0), 0); }, 0);
-    return { capFull, someLow, neverWorse, inRange, bareAll, base: c.econ.taxBase, baseFull: c2.econ.taxBase, far: far.length, incFar: inc(g, far), incFull: inc(g2, far), bad: __sane(g) };
+    // The ministries count the taxes a line would bring within reach: somewhere in a large nation without railways, a line pays in taxes.
+    for (const p of mine) p.rail = 0; updateReach(g, c);
+    const taxGain = Math.max(...mine.map(p => lineTaxGain(g, c, p, 'rail'))), capGain = lineTaxGain(g, c, cap, 'rail') >= 0;
+    mine.forEach((p, i) => { p.rail = keep[i]; }); updateReach(g, c);
+    return { capFull, someLow, neverWorse, inRange, bareAll, base: c.econ.taxBase, baseFull: c2.econ.taxBase, far: far.length, incFar: inc(g, far), incFull: inc(g2, far), taxGain, capGain, bad: __sane(g) };
   })()`);
   assert(r.capFull, 'the capital is reached in full');
   assert(r.someLow && r.inRange, 'without railways the far provinces of a large nation collect less, never below the floor: ' + JSON.stringify(r));
   assert(r.neverWorse, "railways never lower a province's reach");
   assert(r.base < r.baseFull, 'a nation with remote provinces collects less tax than with full reach: ' + JSON.stringify(r));
   if (r.far) assert(r.incFar > r.incFull, 'the people of remote provinces keep what is not collected: ' + JSON.stringify(r));
+  assert(r.taxGain > 0 && r.capGain, 'a railway toward remote provinces brings taxes within reach, and the ministries count them: ' + JSON.stringify(r));
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
