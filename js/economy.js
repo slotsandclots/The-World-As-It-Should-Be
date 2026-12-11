@@ -1147,9 +1147,37 @@ function tickEconomy(game, warmup) {
   tickAccounts(game, warmup);
 }
 
+// The provinces some nation owns. Unclaimed land (owner -1, ROADMAP 14f) lives outside the national economies:
+// its people farm for themselves and trade with no market until a nation claims it. The same array when every
+// province has an owner.
+function ownedProvinces(game) {
+  const P = game.world.provinces;
+  for (let i = 0; i < P.length; i++) if (P[i].owner < 0) return P.filter(p => p.owner >= 0);
+  return P;
+}
+
+// Unclaimed land's people (ROADMAP 14f) live off their own land, outside any market. What they eat is what
+// the land yields: food per head is the land's subsistence capacity (peasantLandCap: its arable land, pasture
+// and size, farmed without a state's techniques) against the people on it. Births and deaths follow as
+// anywhere (naturalGrowth) with no state's healthcare, and the living standard is a subsistence one that
+// falls as food per head does (UNCLAIMED_LIFE.SOL is a peasant's living with enough to eat, near what poor
+// peasants under a state have). Nothing is bought, sold or taxed there until a nation claims it.
+const UNCLAIMED_LIFE = { SOL: 9, NO_STATE: { policy: { health: 0 } } };
+function tickUnclaimed(game) {
+  for (const p of game.world.provinces) {
+    if (p.owner >= 0 || !p.pops) continue;
+    const load = typeof carryingLoadOf === 'function' ? carryingLoadOf(p, null) : 0;
+    const fb = clamp(peasantLandCap(p, null) / Math.max(1, p.pop), 0.4, 1);
+    const g = naturalGrowth(p, fb, UNCLAIMED_LIFE.NO_STATE, load).net;
+    for (const t of POP_KEYS) p.pops[t] *= 1 + g;
+    p.pop = POP_KEYS.reduce((a, t) => a + p.pops[t], 0);
+    if (p.sol) p.sol.peasants = UNCLAIMED_LIFE.SOL * fb;
+  }
+}
+
 // Monthly: what is produced, and what pops and the state want to buy (rates per month).
 function tickProduction(game, warmup) {
-  const provs = game.world.provinces;
+  const provs = ownedProvinces(game);
   const alive = game.countries.filter(c => c.alive);
 
   // Per-country setup: weights for substitutable needs, tier costs, government spending.
@@ -1326,7 +1354,8 @@ function tickProduction(game, warmup) {
 
 // Monthly, after the week's market: incomes, wages, savings, jobs and the national statistics.
 function tickAccounts(game, warmup) {
-  const provs = game.world.provinces;
+  const provs = ownedProvinces(game);
+  if (!warmup && provs !== game.world.provinces) tickUnclaimed(game);
   const alive = game.countries.filter(c => c.alive);
   // 4. Markets clear every week (clearMarkets, its own system).
 

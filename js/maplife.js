@@ -1114,6 +1114,8 @@ const MapLife = {
 
   tipHtml(h) {
     const g = App.game, provs = g.world.provinces, C = id => g.countries[id];
+    // A province's holder by name; land no nation holds (owner -1) has none.
+    const own = id => (C(id) ? C(id).name : 'unclaimed land');
     const bname = t => (BUILDINGS[t] && BUILDINGS[t].name) || t;
     const list = (o, f) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => f(k) + (n > 1 ? ' ×' + Math.round(n) : '')).join(', ');
     if (h.kind === 'trade') {
@@ -1125,31 +1127,31 @@ const MapLife = {
     if (h.kind === 'works') {
       const w = h.w, p = provs[w.prov], share = w.run / (w.run + w.idle);
       const state = share > 0.85 ? 'working' : share > 0.15 ? `running at ${Math.round(share * 100)}%` : 'standing idle: no smoke';
-      return `<b>Works in ${esc(p.name)}</b> <span class="muted">· ${esc(C(w.owner).name)}</span><br>${list(w.types, bname)}<br>${state}<br><span class="muted">Smoke means the works run; it stops when they lack inputs, buyers or money.</span>`;
+      return `<b>Works in ${esc(p.name)}</b> <span class="muted">· ${esc(own(w.owner))}</span><br>${list(w.types, bname)}<br>${state}<br><span class="muted">Smoke means the works run; it stops when they lack inputs, buyers or money.</span>`;
     }
     if (h.kind === 'site') {
       const st = h.st, p = provs[st.prov];
       const left = st.left <= 0 ? 'opens this month' : `first opens in ${st.left} month${st.left === 1 ? '' : 's'}`;
-      return `<b>Building in ${esc(p.name)}</b> <span class="muted">· ${esc(C(st.owner).name)}</span><br>${list(st.types, bname)}<br>${left}`;
+      return `<b>Building in ${esc(p.name)}</b> <span class="muted">· ${esc(own(st.owner))}</span><br>${list(st.types, bname)}<br>${left}`;
     }
     if (h.kind === 'envoy') return `<b>An envoy rides</b><br>${esc(h.v.text)}`;
     if (h.kind === 'town') {
       const t = h.t, p = provs[t.prov];
-      return `<b>${esc(p.name)}</b> <span class="muted">· ${esc(C(t.owner).name)}</span><br>${fmtPopPlain(t.urban)} townspeople${t.slum > 0.05 ? `, <span class="bad">${Math.round(t.slum * 100)}% in slums</span> (shacks at the edge)` : ''}.<br><span class="muted">More houses as the town grows.</span>`;
+      return `<b>${esc(p.name)}</b> <span class="muted">· ${esc(own(t.owner))}</span><br>${fmtPopPlain(t.urban)} townspeople${t.slum > 0.05 ? `, <span class="bad">${Math.round(t.slum * 100)}% in slums</span> (shacks at the edge)` : ''}.<br><span class="muted">More houses as the town grows.</span>`;
     }
     if (h.kind === 'news') return `<b>${esc(h.v.cap)}</b><br>${esc(h.v.text)}`;
     if (h.kind === 'land') {
       const l = h.l, p = provs[l.prov];
-      if (l.famine) return `<b>Famine in ${esc(p.name)}</b> <span class="muted">· ${esc(C(l.owner).name)}</span><br>The poor cannot get enough to eat${l.famine.dead >= 1 ? `: ${fmtPopPlain(l.famine.dead)} dead so far` : ''}.<br><span class="muted">The Hunger map mode shows where it is spreading.</span>`;
-      return `<b>Bad harvest in ${esc(p.name)}</b> <span class="muted">· ${esc(C(l.owner).name)}</span><br>The crop is down ${Math.round((l.harvest.loss || 0) * 100)}%${l.harvest.months ? ` for ${l.harvest.months} more month${l.harvest.months === 1 ? '' : 's'}` : ''}.`;
+      if (l.famine) return `<b>Famine in ${esc(p.name)}</b> <span class="muted">· ${esc(own(l.owner))}</span><br>The poor cannot get enough to eat${l.famine.dead >= 1 ? `: ${fmtPopPlain(l.famine.dead)} dead so far` : ''}.<br><span class="muted">The Hunger map mode shows where it is spreading.</span>`;
+      return `<b>Bad harvest in ${esc(p.name)}</b> <span class="muted">· ${esc(own(l.owner))}</span><br>The crop is down ${Math.round((l.harvest.loss || 0) * 100)}%${l.harvest.months ? ` for ${l.harvest.months} more month${l.harvest.months === 1 ? '' : 's'}` : ''}.`;
     }
     if (h.kind === 'camp') {
       const l = h.l, p = provs[l.prov];
-      return `<b>Refugees shelter in ${esc(p.name)}</b> <span class="muted">· ${esc(C(l.owner).name)}</span><br>${fmtPopPlain(l.refugees)} people who fled their homes.`;
+      return `<b>Refugees shelter in ${esc(p.name)}</b> <span class="muted">· ${esc(own(l.owner))}</span><br>${fmtPopPlain(l.refugees)} people who fled their homes.`;
     }
     if (h.kind === 'trek') {
       const m = h.m, A = provs[m.from], B = provs[m.to];
-      const why = m.fleeing ? 'fleeing occupation' : m.abroad ? `emigrating from ${esc(C(A.owner).name)} to ${esc(C(B.owner).name)}` : 'moving for work and better living';
+      const why = m.fleeing ? 'fleeing occupation' : m.abroad ? `emigrating from ${esc(own(A.owner))} to ${esc(own(B.owner))}` : 'moving for work and better living';
       return `<b>On the move: ${esc(A.name)} → ${esc(B.name)}</b><br>${fmtPopPlain(m.n)} people this season, ${why}.${m.dead >= 1 ? `<br><span class="bad">${fmtPopPlain(m.dead)} died on the way.</span>` : ''}`;
     }
     return '';

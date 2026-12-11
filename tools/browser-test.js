@@ -58,6 +58,23 @@ const { chromium } = require('playwright');
     await page.selectOption('#setup-model', 'continents');
   }
 
+  // Unclaimed land (14f step 1): the nations group offers none / some / much, hidden for Earth's real borders;
+  // a preview with "much" shows native states, and the setting goes back to "none" for the sandbox below.
+  {
+    await page.click('[data-setup-kind=earth]');
+    await page.selectOption('#setup-model', 'earthCountries');
+    await page.waitForTimeout(300);
+    if (await page.isVisible('[data-setup-unclaimed=much]')) errors.push('Earth with real borders should not offer unclaimed land');
+    await page.click('[data-setup-kind=generated]');
+    await page.selectOption('#setup-model', 'continents');
+    await page.click('[data-setup-unclaimed=much]');
+    await page.waitForFunction(() => /native states/.test(document.querySelector('#setup-note').textContent), null, { timeout: 15000 }).catch(() => {});
+    const un = await page.evaluate(() => ({ note: document.querySelector('#setup-note').textContent, free: App.game.world.provinces.filter(p => p.owner < 0).length, opt: App.game.opts.unclaimed }));
+    if (!/native states/.test(un.note) || !(un.free > 0) || un.opt !== 'much') errors.push('A preview with much unclaimed land should leave land unclaimed and name its native states: ' + JSON.stringify(un));
+    await page.click('[data-setup-unclaimed=none]');
+    await page.waitForTimeout(600);
+  }
+
   // Sandbox: a generated world, two years of play, every tab and map mode.
   await page.fill('#setup-seed', 'smoke');
   await page.click('text=Generate world');
@@ -282,6 +299,21 @@ const { chromium } = require('playwright');
   if (!(await page.$('.ws-win .gs-drawer'))) errors.push('Clicking a good on the trade screen should show where it comes from and goes');
   await page.click('.ws-win [data-act="tstab"][data-k="partners"]'); await drain();
   await page.evaluate(() => { UI.ts = null; const w = Workspace.prefs.windows.find(x => x.tab === 'tradescreen'); if (w) Workspace.closeWindow(w.id); });
+  // The people screen: the talk of the country, a household card for each class, the wants, the provinces.
+  await openTab('pops');
+  await page.click('#tab-body [data-act="peoplescreen"]'); await drain();
+  if (!(await page.$('.ws-win .ps-voices li'))) errors.push('The people screen should tell the talk of the country');
+  const psCards = await page.$$eval('.ws-win .ps-card', els => els.length);
+  if (psCards < 4) errors.push('The people screen should show a household card for each class: ' + psCards);
+  await page.click('.ws-win [data-act="pstab"][data-k="wants"]'); await drain();
+  if (!(await page.$('.ws-win .ps-want'))) errors.push('The people screen should list what the people want');
+  await page.click('.ws-win [data-act="pstab"][data-k="places"]'); await drain();
+  const psRows = await page.$$eval('.ws-win .ps-places tr.click', els => els.length), nP = await page.evaluate(() => App.game.world.provinces.filter(p => p.owner === App.game.player && p.pops).length);
+  if (psRows !== nP) errors.push(`The people screen should list all ${nP} of our provinces: ` + psRows);
+  await page.click('.ws-win .ps-places tr.click >> nth=0'); await drain();
+  if (await page.evaluate(() => UI.selProv) == null) errors.push('Clicking a province on the people screen should select it');
+  await page.click('.ws-win [data-act="pstab"][data-k="peoples"]'); await drain();
+  await page.evaluate(() => { UI.ps = null; UI.selProv = null; if (typeof MapSide !== 'undefined') MapSide.close(); const w = Workspace.prefs.windows.find(x => x.tab === 'peoplescreen'); if (w) Workspace.closeWindow(w.id); });
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
   if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');
