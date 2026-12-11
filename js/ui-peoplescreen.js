@@ -34,7 +34,7 @@ Object.assign(UI, {
       ${kv('Living standard', `${(E.avgSol || 0).toFixed(0)} <span class="muted small">· contentment ${fmtSigned(E.contentment || 0, 0)}</span>`, (E.contentment || 0) < -5 ? 'bad' : (E.contentment || 0) > 5 ? 'good' : '', 'How well the people live, against what each class expects')}
       ${kv('Out of work', pct(E.unemployment || 0, 1), (E.unemployment || 0) > 0.08 ? 'bad' : '')}
       ${kv('Can read', pct(E.literacy || 0))}
-      ${kv('Old', pct(c.elderly || 0.06), '', 'Too old to work')}</div>`;
+      ${c.elderly != null ? kv('Old', pct(c.elderly), '', 'Too old to work') : ''}</div>`;
     const V = typeof peopleVoices === 'function' ? peopleVoices(g, c, 12) : [];
     h += `<div class="gs-box"><div class="gs-sub">Talk of the country</div>${V.length ? `<ul class="ps-voices">${V.map(v => `<li class="${v.tone || ''}${v.prov != null ? ' click' : ''}"${v.prov != null ? ` data-act="psprov" data-prov="${v.prov}" title="Show ${esc(g.world.provinces[v.prov].name)}"` : ''}>${esc(v.text)}</li>`).join('')}</ul>` : '<p class="small muted">The country is quiet.</p>'}</div>`;
     h += this.psLatelyHtml(c, g);

@@ -218,7 +218,7 @@ function peopleVoices(game, c, max) {
   if ((c.refHosted || 0) > 1000) add('refugees', 1 + (c.refShare || 0) * 20, `${voiceN(c.refHosted)} refugees from foreign wars live among us, working as laborers and crowding the towns.`, null);
   // The old, the sick and the children, under the laws.
   const L0 = c.laws || {};
-  if (L0.pensions === 'none' && (c.elderly || 0) > 0.07) add('laws', 0.45, `One person in ${Math.round(1 / (c.elderly || 0.06))} is old. With no pensions they live on their savings and on their children.`, null);
+  if (L0.pensions === 'none' && c.elderly != null && c.elderly > 0.07) add('laws', 0.45, `One person in ${Math.round(1 / c.elderly)} is old. With no pensions they live on their savings and on their children.`, null);
   else if (L0.pensions && L0.pensions !== 'none') add('laws', E.pensionPaid != null && E.pensionPaid < 0.995 ? 1.4 : 0.35, E.pensionPaid != null && E.pensionPaid < 0.995 ? `Pensions are paid only ${voicePct(E.pensionPaid)} of what the law promises; the old feel cheated.` : `The old draw their ${LAW_CATS.pensions.opts[L0.pensions].name.toLowerCase()} in full.`, E.pensionPaid != null && E.pensionPaid < 0.995 ? 'bad' : 'good');
   if (E.literacy != null) {
     const capL = typeof SCHOOLS_HEALTH !== 'undefined' && SCHOOLS_HEALTH.LIT_CAP ? SCHOOLS_HEALTH.LIT_CAP[L0.schooling || 'primary'] : null;
@@ -231,9 +231,15 @@ function peopleVoices(game, c, max) {
   // Births and deaths, a year.
   let births = 0, deaths = 0, pop = 0;
   for (const p of provs) {
-    const cap0 = typeof carryingCapacityOf === 'function' ? carryingCapacityOf(p, c) : 0, load = Number.isFinite(cap0) && cap0 > 0 ? p.pop / cap0 : 0;
-    const n = naturalGrowth(p, (p.fb && p.fb.peasants) || 1, c, load);
-    births += yearlyOf(n.birth) * p.pop; deaths += yearlyOf(n.death) * p.pop; pop += p.pop;
+    // Class by class, with each class's own food, as the simulation grows the pops (economy.js).
+    const load = typeof carryingLoadOf === 'function' ? carryingLoadOf(p, c) : 0;
+    for (const t of POP_KEYS) {
+      const N = p.pops[t] || 0;
+      if (N <= 0) continue;
+      const fb = p.fb ? (p.fb[t] === undefined ? 1 : p.fb[t]) : 1;
+      const n = naturalGrowth(p, fb, c, load, t);
+      births += yearlyOf(n.birth) * N; deaths += yearlyOf(n.death) * N; pop += N;
+    }
   }
   if (pop > 0) add('life', 0.4, `About ${voiceN(births)} children are born a year and ${voiceN(deaths)} people die${births < deaths ? ': the country is shrinking' : ''}.`, births < deaths ? 'bad' : null);
   // The movements.

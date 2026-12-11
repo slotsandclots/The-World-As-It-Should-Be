@@ -215,6 +215,8 @@ function publish(game, c, ch) {
   ch.works.push({ m: game.month, title, theme });
   if (ch.works.length > 3) ch.works.shift();
   if (ch.renown > 25 || isPlayer(game, c)) logNews(game, text + '.', 'culture', [c.id]);
+  // A famous voice far from the regime becomes a question for the government (stirrings.js).
+  if (typeof stirFigure === 'function') stirFigure(game, c, ch);
 }
 
 // Extra research from the nation's inventors (tech.js calls this).
@@ -258,6 +260,8 @@ function tickFigures(game, c) {
     }
   }
   if (!isPlayer(game, c)) aiFigures(game, c);
+  // Once a year: exiles who might come home, inventors courted from abroad (stirrings.js).
+  if (typeof stirFiguresYearly === 'function' && game.month % 12 === c.id % 12) stirFiguresYearly(game, c);
 }
 
 function figureDies(game, c, ch) {
@@ -296,11 +300,13 @@ function banFigure(game, c, f) {
     const hosts = game.countries.filter(o => o.alive && o.id !== c.id && (typeof pressStrength !== 'function' || pressStrength(o) === 1) && !atWarWith(game, o.id, c.id));
     if (hosts.length) {
       const host = hosts.slice().sort((a, b) => ideoDist(f.ideo, GOVS[b.gov]) - ideoDist(f.ideo, GOVS[a.gov]) || relation(game, c.id, a.id) - relation(game, c.id, b.id)).pop();
-      f.exile = host.id;
+      f.exile = host.id; f.exiledAt = game.month;
       msg = `${f.name} flees ${c.name} and writes on from exile in ${host.name}.`;
     }
   }
   logNews(game, msg, 'culture', [c.id]);
+  // The host decides whether to keep them (stirrings.js).
+  if (f.exile != null && typeof stirAsylum === 'function') stirAsylum(game, c, f, game.countries[f.exile]);
   return msg;
 }
 

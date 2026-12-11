@@ -48,6 +48,8 @@ function targetNoise(sd) { return TIME.STEP_MONTHS === 1 ? sd : sd / Math.sqrt(T
 // an amount (perStep) once, where it changes a stock: wealth, the treasury,
 // reserves, the investment funds, the money supply, credit.
 // A monthly rate → a yearly rate (replaces "x * 12" on a rate; independent of the step).
+// A span of months in years (for display).
+function yearsOf(months) { return months / 12; }
 function yearlyOf(monthly) { return monthly * 12; }
 // A yearly rate → a monthly rate (replaces "x / 12" on a rate; independent of the step).
 function monthlyOf(yearly) { return yearly / 12; }
