@@ -528,11 +528,18 @@ EVENTS.push(
     cond: (game, c) => isAtWar(game, c.id),
     text: () => `Frontline quartermasters have sent back crates of misfiring rifles and paper-soled boots sold to the war ministry at triple peacetime prices. Soldiers are furious.`,
     options: [
+      // AI governments: the honest, the army's backers and the left prosecute; the middle and a strapped
+      // treasury claw the money back; the corrupt and business's backers hush it up.
       { label: 'Prosecute the contractors and audit every arms mill', fx: { corruption: -6, business: -5, military: 5 },
+        ai: (game, c) => Math.max(0.05, 0.4 + 0.4 * (GOVS[c.gov].base.military || 0) + Math.max(0, -c.ideo.econ) * 0.6
+          + (evTrait(c, 'honest') || evTrait(c, 'paranoid') ? 0.5 : 0) - (evTrait(c, 'corrupt') ? 0.4 : 0)),
         run: (game, c) => { for (const g of c.generals || []) g.favor = (g.favor || 0) + 10; evShiftWealth(game, c, ['capitalists'], -0.2); return 'Profiteers face tribunals; morale rebounds in the trenches.'; } },
       { label: 'Claw back excess profits and tighten inspection', fx: { money: 0.004, business: -2, military: 2 },
+        ai: (game, c) => 0.6 + (evTrait(c, 'cautious') ? 0.3 : 0) + evStrapped(c) * 0.4,
         run: (game, c) => { for (const g of c.generals || []) g.favor = (g.favor || 0) + 4; return 'Fines recover funds for the war chest and faulty batches are replaced.'; } },
       { label: 'Hush it up so factory deliveries do not pause', fx: { corruption: 5, business: 3, military: -5 },
+        ai: (game, c) => 0.1 + (evTrait(c, 'corrupt') ? 0.8 : 0) + 0.3 * (GOVS[c.gov].base.business || 0) + Math.max(0, c.ideo.econ) * 0.3
+          - (free(c) ? 0.1 : 0) - (evTrait(c, 'honest') ? 0.3 : 0),
         run: (game, c) => { c.army *= 0.97; for (const g of c.generals || []) g.favor = (g.favor || 0) - 8; return 'Crates keep rolling, though officers whisper of betrayal at home.'; } },
     ],
   },
