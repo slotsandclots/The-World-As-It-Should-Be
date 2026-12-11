@@ -2252,8 +2252,8 @@ function performDiplo(game, id, targetId) {
   return performAction(game, game.countries[game.player], DIPLO_ACTIONS, id, game.countries[targetId], { scope: 'diplo' });
 }
 
-// Remaking the state costs no political capital (stage 5): a failed attempt costs 20 stability and
-// 15 legitimacy and may topple the government, and the state cannot be remade again within five years.
+// Remaking the state costs no political capital (stage 5): it is a bid carried out over months by people who
+// are paid and can refuse (regimebid.js), and the state cannot be remade again within five years of the start.
 const REGIME_GAP = 60; // months
 
 function regimeMethod(from, to) {
@@ -2267,7 +2267,9 @@ function regimeMethod(from, to) {
   return 'Revolution from above';
 }
 
-function regimeChance(c, to) {
+// The odds a bid would have today (regimebid.js: who carries it out against who resists).
+function regimeChance(c, to, game) {
+  if (game && typeof bidOdds === 'function') return bidOdds(game, c, to).chance;
   const g = GOVS[to];
   const baseLoy = weightedLoyalty(c, g.base);
   const fit = 1 - Math.min(1, ideoDist(c.ideo, g) / 1.6);
@@ -2276,34 +2278,16 @@ function regimeChance(c, to) {
 
 function regimeOptions(game, c) {
   return GOV_ORDER.filter(k => k !== c.gov).map(k => {
-    let reason = null;
-    if (c.stability < 30) reason = 'Stability must be at least 30.';
-    else if (c.lastRegimeTry != null && game.month - c.lastRegimeTry < REGIME_GAP) reason = `The last attempt to remake the state was less than five years ago.`;
-    else if (isAtWar(game, c.id)) reason = 'Not while at war.';
-    return { gov: k, method: regimeMethod(c.gov, k), chance: regimeChance(c, k), reason };
+    const why = regimeBidWhyNot(game, c, k);
+    const kind = bidKind(c.gov, k);
+    return { gov: k, method: regimeMethod(c.gov, k), chance: regimeChance(c, k, game), reason: why && why !== 'hidden' ? why : null, kind, months: REGIME_BID.PREP[kind], cost: bidMonthlyCost(c, kind) };
   });
 }
 
+// Remaking the state is no longer one roll of the dice: it starts a bid that is prepared, carried out and
+// consolidated over months, by people who are paid and can refuse (regimebid.js).
 function attemptRegimeChange(game, to) {
-  const c = game.countries[game.player];
-  const opt = regimeOptions(game, c).find(o => o.gov === to);
-  if (!opt || opt.reason) return { ok: false, msg: opt ? opt.reason : 'Invalid.' };
-  c.lastRegimeTry = game.month;
-  if (game.rng.chance(opt.chance)) {
-    const wasFree = free(c);
-    changeGovernment(game, c, to, 'reform', { keepLeader: true });
-    if (wasFree && !free(c)) adjust(c, { freedom: -20, intelligentsia: -20, approval: -8 });
-    if (!wasFree && free(c)) adjust(c, { freedom: 10, intelligentsia: 15, approval: 5 });
-    return { ok: true, msg: `${opt.method} succeeds! The ${formalName(c)} is proclaimed.` };
-  }
-  adjust(c, { stability: -20, legitimacy: -15 });
-  logNews(game, `An attempt to transform ${c.name} into a ${GOVS[to].name} fails.`, 'gov', [c.id]);
-  if (game.rng.chance(0.35)) {
-    const r = pickRevolution(game, c);
-    changeGovernment(game, c, r.gov, r.how);
-    return { ok: false, msg: 'The attempt fails and the backlash topples you!' };
-  }
-  return { ok: false, msg: `${opt.method} fails. Stability −20, legitimacy −15.` };
+  return startRegimeBid(game, game.countries[game.player], to);
 }
 
 // --------------------------------------------------------- resolving player prompts
@@ -2405,6 +2389,7 @@ function serializeGame(game) {
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
     biz: game.biz || null,
+    bidRs: game.bidRs == null ? undefined : game.bidRs,
   }, saveReplacer);
 }
 
@@ -2498,6 +2483,7 @@ function deserializeGame(str) {
     kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
     biz: d.biz || null,
   };
+  if (d.bidRs != null) game.bidRs = d.bidRs;
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
   refreshAll(game);
