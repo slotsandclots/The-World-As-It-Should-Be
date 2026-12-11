@@ -109,6 +109,14 @@ function auditWorld(seed) {
       commonThreat: (g, c) => { const os = otherNations(g, c).filter(o => !c.allies.includes(o.id)); return os.length >= 2 ? { from: os[0].id, threat: os[1].id } : null; },
       famineAid: (g, c) => { const os = otherNations(g, c); return os.length ? { from: os[0].id } : null; },
       tributeDemand: (g, c) => { const os = otherNations(g, c); return os.length ? { from: os[0].id } : null; },
+      // A nation researching what we already know asks for our know-how.
+      knowHow: (g, c) => {
+        const tech = c.research && c.research.done && c.research.done[0];
+        const F = tech && otherNations(g, c).find(o => o.research && !o.research.done.includes(tech));
+        if (!F) return null;
+        F.research.current = tech;
+        return { from: F.id, tech };
+      },
     };
     const holds = (g, c, ev, extra) => { try { return !ev.cond || !!ev.cond(g, c, Object.assign(genericCtx(g, c), extra || {})); } catch (e) { return false; } };
     // A nation the event could fire for (its condition holds), with its context; otherwise one where it
