@@ -195,6 +195,12 @@ function tickBlocs(game) {
         if (friend && rng.chance(0.3)) proposeBloc(game, c.id, friend.id, 'pact');
       }
     }
+    // A nation that has made leading a bloc its ambition (journal.js) goes looking for partners to found one.
+    const wants = typeof journalWants === 'function' && journalWants(c, 'bloc');
+    if (wants && !economicBloc(game, c.id) && !game.blocs.some(b => b.leader === c.id) && rng.chance(0.3)) {
+      const partner = others.filter(o => !economicBloc(game, o.id) && o.id !== game.player && relation(game, c.id, o.id) > 25).sort((x, y) => relation(game, c.id, y.id) - relation(game, c.id, x.id))[0];
+      if (partner) proposeBloc(game, c.id, partner.id, rng.chance(0.6) ? 'freeTrade' : 'customs');
+    }
     // Seek an economic bloc with trading partners.
     if (!economicBloc(game, c.id)) {
       const offer = game.blocs.filter(b => BLOC_TYPES[b.type].economic && b.leader !== game.player).sort((x, y) => joinAppeal(game, c, y) - joinAppeal(game, c, x))[0];
@@ -207,7 +213,7 @@ function tickBlocs(game) {
     // Leaders invite friendly nations, including the player.
     for (const b of game.blocs.filter(x => x.leader === c.id && x.members.length < 8)) {
       const cand = others.find(o => !b.members.includes(o.id) && !canJoin(game, o, b.type) && relation(game, c.id, o.id) > 40);
-      if (!cand || !rng.chance(0.2)) continue;
+      if (!cand || !rng.chance(wants ? 0.4 : 0.2)) continue;
       if (cand.id === game.player) { if (!game.pending.some(p => p.type === 'blocInvite')) game.pending.push({ type: 'blocInvite', bloc: b.id }); }
       // The members vote on it first, as they do on the player's invitations.
       else if (memberVote(game, b, cand.id).passed && rng.chance(joinAppeal(game, cand, b))) joinBloc(game, b, cand.id);
