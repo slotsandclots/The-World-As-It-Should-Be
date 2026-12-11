@@ -782,7 +782,10 @@ EVENTS.push(
       { label: 'Put veterans to work on public highways (+0.6% infrastructure)', fx: { military: 4, workers: 3 }, ai: (game, c) => evSpendWill(c, 0.6, 0.3),
         cond: (game, c) => (c.policy.infrastructure || 0) <= POLICY_LIMITS.infrastructure.max - 0.6,
         run: (game, c) => { evBumpPolicy(c, 'infrastructure', 0.6); return 'Work brigades trade rifles for picks and steam rollers.'; } },
+      // Only the authoritarian (the cruel and the paranoid most) clear the camp, never the army's own backers.
       { label: 'Clear the camp with mounted police', fx: { military: -9, approval: -6, unrest: -3 },
+        ai: (game, c) => Math.max(0.02, 0.2 + Math.max(0, c.ideo.auth) * 0.8 + (evTrait(c, 'cruel') || evTrait(c, 'paranoid') ? 0.4 : 0)
+          + evStrapped(c) * 0.2 - (free(c) ? 0.15 : 0) - 0.4 * (GOVS[c.gov].base.military || 0)),
         run: (game, c) => { evMoveShift(c, 'nationalist', 2.5, 14); for (const g of c.generals || []) g.favor = (g.favor || 0) - 8; return 'Photographs of troops dispersing war veterans shock the country.'; } },
     ],
   },
@@ -1025,7 +1028,12 @@ EVENTS.push(
       return `Towns straddling our frontier with ${o ? formalName(o) : 'our neighbor'} share markets, weddings and cemeteries—and local mayors propose a joint cross-border free-transit agreement to let carts cross without customs delays.`;
     },
     options: [
+      // AI governments: liberal and free-trading states and diplomats sign; the authoritarian, the paranoid
+      // and a government that dislikes this neighbor keep the customs posts. (Measured: what follows either
+      // answer, regime changes and wars with that neighbor within five years, is the same; tools/event-aftermath.js.)
       { label: 'Sign the frontier accord and open local trade', fx: { business: 3, approval: 2 },
+        ai: (game, c, ctx) => Math.max(0.05, 0.6 + Math.max(0, -c.ideo.auth) * 0.6 + Math.max(0, c.ideo.econ) * 0.3
+          + (evTrait(c, 'diplomat') ? 0.4 : 0) + (ctx.other != null ? clamp(relation(game, c.id, ctx.other) / 100, -0.5, 0.5) : 0)),
         run: (game, c, ctx) => {
           const o = ctx.other != null ? game.countries[ctx.other] : null;
           if (o && o.alive) {
@@ -1036,6 +1044,8 @@ EVENTS.push(
           return '';
         } },
       { label: 'Keep strict customs posts along the frontier', fx: { military: 2 },
+        ai: (game, c, ctx) => Math.max(0.05, 0.2 + Math.max(0, c.ideo.auth) * 0.8 + (evTrait(c, 'paranoid') ? 0.4 : 0)
+          + (ctx.other != null ? clamp(-relation(game, c.id, ctx.other) / 100, -0.2, 0.6) : 0)),
         run: (game, c, ctx) => { if (ctx.other != null && game.countries[ctx.other]) addRel(game, c.id, ctx.other, -6); evBumpPolicy(c, 'police', 0.2); return 'Frontier guards tighten inspections.'; } },
     ],
   },
