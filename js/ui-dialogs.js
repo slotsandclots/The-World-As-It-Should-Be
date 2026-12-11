@@ -227,7 +227,8 @@ Object.assign(UI, {
 
   campaignCheck() {
     const g = App.game;
-    if (!g || !g.campaign || this.choosing) return;
+    // Outside the campaign (a new world started from it) or while choosing a nation, the card hides.
+    if (!g || !g.campaign || this.choosing) { this.renderCampaign(); return; }
     const cs = g.campaign;
     if (cs.ended) { if (!cs.endingShown && !this.modalOpen()) this.showEnding(); return; }
     if (this.modalOpen()) return;
