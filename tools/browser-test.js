@@ -168,6 +168,17 @@ const { chromium } = require('playwright');
   await page.click('#outliner [data-ol-tab="journal"]').catch(() => {}); await drain();
   if (!(await page.$('.ws-win .jr'))) errors.push('Clicking a goal in the outliner should open the journal window');
   await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'journal'); if (w) Workspace.closeWindow(w.id); });
+  // The trade screen: its overview, a tile for every good, a good's partners on a click, and the partners.
+  await openTab('trade');
+  await page.click('#tab-body [data-act="tradescreen"]'); await drain();
+  if (!(await page.$('.ws-win .es-chart svg.chart'))) errors.push('The trade screen should open on its overview with the balance chart');
+  await page.click('.ws-win [data-act="tstab"][data-k="goods"]'); await drain();
+  const tsGoods = await page.$$eval('.ws-win .es-tile', els => els.length), nG2 = await page.evaluate(() => GOOD_KEYS.length);
+  if (tsGoods !== nG2) errors.push(`The trade screen's Goods tab should show all ${nG2} goods: ` + tsGoods);
+  await page.click('.ws-win .es-tile [data-act="tsgood"] >> nth=0'); await drain();
+  if (!(await page.$('.ws-win .gs-drawer'))) errors.push('Clicking a good on the trade screen should show where it comes from and goes');
+  await page.click('.ws-win [data-act="tstab"][data-k="partners"]'); await drain();
+  await page.evaluate(() => { UI.ts = null; const w = Workspace.prefs.windows.find(x => x.tab === 'tradescreen'); if (w) Workspace.closeWindow(w.id); });
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
   if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');

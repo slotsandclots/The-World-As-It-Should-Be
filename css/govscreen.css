@@ -87,3 +87,25 @@
 .es-bar-track i.lo { background: var(--good); }
 .es-bar-track b { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--text); opacity: .7; }
 .es-bar-val { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The trade screen (js/ui-tradescreen.js): bars about zero and a butterfly of imports against exports. */
+.ts-div { display: flex; flex-direction: column; gap: 2px; }
+.ts-div-row { display: grid; grid-template-columns: 1fr 90px 34px; gap: 6px; align-items: center; font-size: 11px; }
+.ts-div-track { position: relative; height: 9px; background: var(--line-soft); border-radius: 2px; }
+.ts-div-track::after { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--text); opacity: .5; }
+.ts-div-track i { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+.ts-div-track i.pos { background: var(--good); }
+.ts-div-track i.neg { background: var(--bad); }
+.ts-short { border-bottom: 1px dotted var(--line-soft); padding: 3px 0; display: flex; flex-direction: column; gap: 2px; }
+.ts-short .es-bar-track { display: block; }
+.ts-short button.micro { align-self: flex-start; }
+.ts-fly-head { display: flex; justify-content: space-around; margin-bottom: 2px; }
+.ts-fly { display: flex; flex-direction: column; gap: 2px; }
+.ts-fly-row { display: grid; grid-template-columns: 62px 1fr 150px 1fr 62px; gap: 6px; align-items: center; font-size: 11px; cursor: pointer; }
+.ts-fly-row:hover { background: var(--panel3); }
+.ts-fly-l, .ts-fly-r { position: relative; height: 10px; background: var(--line-soft); border-radius: 2px; }
+.ts-fly-l i, .ts-fly-r i { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+.ts-fly-l i { right: 0; background: var(--warn); }
+.ts-fly-r i { left: 0; background: var(--good); }
+.ts-fly-lbl { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.es-tile.sel { border-color: var(--gold); }

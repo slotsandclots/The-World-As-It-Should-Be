@@ -1142,6 +1142,9 @@ const UI = {
       // The politics screen (ui-govscreen.js): open it, switch its tab, weigh a law.
       case 'govscreen': this.openGovScreen(); return;
       case 'econscreen': this.openEconScreen(); return;
+      case 'tradescreen': this.openTradeScreen(); return;
+      case 'tstab': this.ts = Object.assign(this.ts || {}, { tab: ds.k }); Workspace.renderWindows(); return;
+      case 'tsgood': { const ts = this.ts || (this.ts = {}); const gi = ds.gi === '' ? null : +ds.gi; ts.tab = 'goods'; ts.gi = ts.gi === gi ? null : gi; Workspace.renderWindows(); return; }
       case 'estab': this.es = Object.assign(this.es || {}, { tab: ds.k }); Workspace.renderWindows(); return;
       // What changed and why (ui-changes.js): open the report, or the page an entry is about.
       case 'changes': this.openChanges(); return;

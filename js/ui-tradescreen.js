@@ -1,0 +1,110 @@
+'use strict';
+// The trade screen: everything we buy and sell abroad on one wide window, in charts, after the politics
+// and economy screens (ui-govscreen.js, ui-econscreen.js). Left: the headline figures with their trend,
+// the tariff slider, what makes the market open or closed, and our partners. Right: an overview (balance
+// over time, exports and imports by good as a butterfly chart, the shortages and what to do about them),
+// every good as a tile, and every partner as a row of bars. Read-only: its buttons are the Trade page's own.
+
+const tsAmt = v => v >= 5e-5 ? fmtFlow(v) : '';
+
+Object.assign(UI, {
+  openTradeScreen() {
+    if (typeof Workspace === 'undefined') { this.tab = 'trade'; this.renderTab(); return; }
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const w = Math.min(1060, vw - 40), h = Math.min(700, vh - 90);
+    Workspace.openWindow('tradescreen', null, null, { x: Math.max(12, Math.round((vw - w) / 2) - 200), y: 70, w, h });
+  },
+
+  viewTradeScreen(c, g) {
+    const ts = this.ts || (this.ts = { tab: 'overview', gi: null });
+    const t = (k, label) => `<button class="${ts.tab === k ? 'active' : ''}" data-act="tstab" data-k="${k}">${label}</button>`;
+    const T = tradeOf(g, c.id);
+    const right = ts.tab === 'goods' ? this.tsGoodsHtml(c, g, T, ts) : ts.tab === 'partners' ? this.tsPartnersHtml(c, g, T) : this.tsOverviewHtml(c, g, T);
+    return `<div class="gs">${this.tsLeftHtml(c, g, T)}<div class="gs-right"><div class="gs-tabs">${t('overview', 'Overview')}${t('goods', 'Goods')}${t('partners', 'Partners')}</div>${right}</div></div>`;
+  },
+
+  tsLeftHtml(c, g, T) {
+    const E = c.econ, O = opennessParts(g, c), H = c.hist || {};
+    const kpi = (k, v, cls, arr, col, tip) => `<div class="es-kpi"${tip ? ` title="${esc(tip)}"` : ''}><small>${k}</small><b class="${cls || ''}">${v}</b>${arr ? spark(arr.filter(x => x != null), col) : ''}</div>`;
+    let h = `<div class="gs-left"><div class="gs-box gs-head"><div class="gs-title">Trade</div><div class="es-kpis">
+      ${kpi('Exports', fmtFlow(T.out) + '/mo', 'good', null, null, '12-month average at world prices')}${kpi('Imports', fmtFlow(T.in) + '/mo', 'warn', null, null, '12-month average at world prices')}
+      ${kpi('Balance', fmtMoney(E.tradeBalance) + '/mo', E.tradeBalance < 0 ? 'bad' : 'good', H.tradeBalance, '#5b8cc8')}${kpi('Openness', pct(E.tau), '', null, null, 'Share of a shortfall that can be bought abroad')}
+      ${kpi('Tariff income', fmtFlow(E.tariffRev) + '/mo')}${kpi('Agreements', String(c.trade.length))}</div></div>`;
+    h += `<div class="gs-box es-sliders"><div class="gs-sub">Our tariff</div>${this.policySlidersHtml(c, g, ['tariff'])}<div class="small muted">${esc(tariffAnswerText(c))}</div></div>`;
+    // What opens or closes our market, as bars about zero.
+    const M = Math.max(0.05, ...O.parts.map(([, v]) => Math.abs(v)));
+    h += `<div class="gs-box"><div class="gs-sub">What sets our openness (${pct(O.tau)})</div><div class="ts-div">${O.parts.map(([l, v]) => `<div class="ts-div-row"><span class="es-bar-lbl" title="${esc(l)}">${esc(l)}</span><span class="ts-div-track"><i class="${v < 0 ? 'neg' : 'pos'}" style="${v < 0 ? 'right:50%' : 'left:50%'};width:${(Math.abs(v) / M * 50).toFixed(1)}%"></i></span><span class="es-bar-val ${v < 0 ? 'bad' : 'good'}">${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}</span></div>`).join('')}</div>
+      ${O.worldWar ? `<p class="small warn" style="margin:4px 0 0">Shipping is disrupted by the ${esc(O.worldWar.name)}.</p>` : ''}</div>`;
+    h += `<div class="gs-box">${this.donutHtml('ts-partners', pieTrade(g, c), { title: 'Trade by partner' })}</div>`;
+    return h + '</div>';
+  },
+
+  tsOverviewHtml(c, g, T) {
+    const E = c.econ, H = c.hist || {};
+    const pts = arr => (arr || []).map((v, i) => [g.month - (arr.length - 1 - i), v]);
+    let h = `<div class="es-charts"><div class="gs-box es-chart"><div class="gs-sub">Trade balance (a month)</div>${lineChart([{ pts: pts(H.tradeBalance), color: '#5b8cc8', label: 'Trade balance' }], { h: 130, zero: true, fmt: v => fmtMoney(v) })}</div>`;
+    // Shortages and what to do about each.
+    const short = shortGoods(g, c), L = tradeLevers(g, c);
+    h += `<div class="gs-box"><div class="gs-sub">Shortages (${short.length})</div>`;
+    if (!short.length) h += '<p class="small muted">Every good is in supply.</p>';
+    for (const s of short.slice(0, 6)) {
+      const b = L.builds.find(x => x.gi === s.gi), gk = GOOD_KEYS[s.gi];
+      h += `<div class="ts-short"><div class="es-row"><a href="#" data-act="tsgood" data-gi="${s.gi}"><b>${esc(GOODS[gk].name)}</b></a><span class="bad">${pct(s.met)} met</span></div>
+        <span class="es-bar-track"><i class="hi" style="width:${(s.met * 100).toFixed(0)}%"></i></span>
+        <div class="small muted">${s.causes.slice(0, 1).map(x => esc(x.text)).join('')}</div>${b ? `<button class="micro" data-act="build" data-t="${b.t}" ${b.why ? `disabled title="${esc(b.why)}"` : ''}>Build ${esc(BUILDINGS[b.t].name)}</button>` : ''}</div>`;
+    }
+    if (short.length > 6) h += `<p class="small muted">${short.length - 6} more on the Goods tab.</p>`;
+    h += '</div></div>';
+    // Exports and imports by good, as a butterfly: imports to the left, exports to the right.
+    const rows = GOOD_KEYS.map((gk, gi) => ({ gi, ex: T.goodsOut[gi] || 0, im: T.goodsIn[gi] || 0 })).filter(r => r.ex || r.im).sort((a, b) => (b.ex - b.im) - (a.ex - a.im));
+    const M = Math.max(1e-9, ...rows.map(r => Math.max(r.ex, r.im)));
+    h += `<div class="gs-box" style="margin-top:8px"><div class="gs-sub">What we buy and sell, by good (a month)</div>`;
+    if (!rows.length) h += '<p class="small muted">We have not traded yet.</p>';
+    else h += `<div class="ts-fly-head small muted"><span>◀ we buy</span><span>we sell ▶</span></div><div class="ts-fly">${rows.map(r => `<div class="ts-fly-row" data-act="tsgood" data-gi="${r.gi}" title="${esc(GOODS[GOOD_KEYS[r.gi]].name)}: we sell ${fmtFlow(r.ex)}, buy ${fmtFlow(r.im)} a month">
+        <span class="es-bar-val warn">${tsAmt(r.im)}</span><span class="ts-fly-l"><i style="width:${(r.im / M * 100).toFixed(1)}%"></i></span><span class="ts-fly-lbl">${esc(GOODS[GOOD_KEYS[r.gi]].name)}</span><span class="ts-fly-r"><i style="width:${(r.ex / M * 100).toFixed(1)}%"></i></span><span class="es-bar-val good" style="text-align:left">${tsAmt(r.ex)}</span></div>`).join('')}</div>`;
+    return h + '</div>';
+  },
+
+  tsGoodsHtml(c, g, T, ts) {
+    const E = c.econ, bans = E.exportBans || {};
+    let h = '';
+    if (ts.gi != null && GOOD_KEYS[ts.gi]) {
+      const gi = ts.gi, gk = GOOD_KEYS[gi], causes = shortageCauses(g, c, gi), dep = dependentsOn(g, c.id, gi, 0.1);
+      const charts = ['buy', 'sell'].map(s => this.donutHtml('ts-good-' + s, pieGoodTrade(g, c, gi, s))).filter(Boolean).join('');
+      h += `<div class="gs-drawer"><div class="law-drawer-head"><span><b>${esc(GOODS[gk].name)}</b>: where it comes from and goes</span><a href="#" data-act="tsgood" data-gi="">Close ✕</a></div>
+        ${charts ? `<div class="gs-pies">${charts}</div>` : '<p class="small muted">We have not traded it yet.</p>'}
+        ${causes.length ? `<p class="small warn" style="margin:4px 0 0">Short (${pct(E.fulfill[gk])} met): ${causes.map(x => esc(x.text)).join(' ')}</p>` : ''}
+        ${dep.length ? `<p class="small" style="margin:4px 0 0"><b>Who depends on us:</b> ${dep.slice(0, 6).map(([id, , s]) => `${swatch(g.countries[id])} ${esc(g.countries[id].name)} ${pct(s)}`).join(', ')}</p>` : ''}</div>`;
+    }
+    const groups = {};
+    GOOD_KEYS.forEach((gk, gi) => (groups[GOODS[gk].cat] = groups[GOODS[gk].cat] || []).push(gi));
+    for (const cat in groups) {
+      h += `<div class="gs-group"><div class="gs-group-title">${esc(cat)}</div><div class="es-tiles goods">`;
+      for (const gi of groups[cat]) {
+        const gk = GOOD_KEYS[gi], ex = T.goodsOut[gi] || 0, im = T.goodsIn[gi] || 0, f = E.fulfill[gk], top = goodPartners(g, c.id, gi).buy[0], banned = !!bans[gk];
+        h += `<div class="es-tile${ts.gi === gi ? ' sel' : ''}"><div class="es-tile-head"><a href="#" data-act="tsgood" data-gi="${gi}">${esc(GOODS[gk].name)}</a><span class="${f < 0.95 ? 'bad' : 'muted'}">met ${pct(f)}</span></div>
+          <div class="es-row"><span class="good">▲ ${tsAmt(ex) || '—'}</span><span class="warn">▼ ${tsAmt(im) || '—'}</span></div>
+          <div class="es-row small"><span class="muted">${top ? `from ${esc(g.countries[top[0]].name)} ${pct(top[2])}` : 'no supplier'}</span><button class="micro ${banned ? 'danger' : ''}" data-act="exban" data-g="${gk}" title="${banned ? 'Lift the export ban' : 'Ban exports to keep it at home (business −2)'}">${banned ? 'Lift ban' : 'Ban'}</button></div></div>`;
+      }
+      h += '</div></div>';
+    }
+    return h + '<p class="small muted gs-legend">▲ sold abroad, ▼ bought, a month at world prices (12-month averages). Click a good for who we buy it from and sell it to.</p>';
+  },
+
+  tsPartnersHtml(c, g, T) {
+    const ids = [...new Set([...Object.keys(T.to), ...Object.keys(T.from)])].map(Number).filter(id => g.countries[id]);
+    const rows = ids.map(id => ({ id, out: (T.to[id] || {}).v || 0, inn: (T.from[id] || {}).v || 0 })).sort((a, b) => b.out + b.inn - a.out - a.inn);
+    if (!rows.length) return '<p class="small muted">We trade with no one yet.</p>';
+    const M = Math.max(1e-9, ...rows.map(r => Math.max(r.out, r.inn)));
+    let h = `<div class="ts-fly-head small muted"><span>◀ we buy from them</span><span>we sell to them ▶</span></div><div class="ts-fly">`;
+    for (const r of rows) {
+      const t = g.countries[r.id], agree = c.trade.includes(r.id), rel = Math.round((c.relations && c.relations[r.id]) || 0);
+      const theirs = tradeOf(g, r.id), dep = theirs.in > 0 ? r.out / theirs.in : 0;
+      h += `<div class="ts-fly-row partner" title="${esc(`${t.name}: relations ${rel}${agree ? ', trade agreement' : ''}; we are ${pct(dep)} of their imports, they are ${pct(r.inn / Math.max(1e-9, T.in))} of ours`)}">
+        <span class="es-bar-val warn">${tsAmt(r.inn)}</span><span class="ts-fly-l"><i style="width:${(r.inn / M * 100).toFixed(1)}%"></i></span>
+        <span class="ts-fly-lbl" data-act="select" data-id="${r.id}">${swatch(t)} ${esc(t.name)}${agree ? ' <span class="st-pill" title="Trade agreement">TA</span>' : ''}</span>
+        <span class="ts-fly-r"><i style="width:${(r.out / M * 100).toFixed(1)}%"></i></span><span class="es-bar-val good" style="text-align:left">${tsAmt(r.out)}</span></div>`;
+    }
+    return h + `</div><p class="small muted gs-legend">A month at world prices (12-month averages). TA: a trade agreement. Hover a partner for relations and how much each side depends on the other; click a name to open it.</p>`;
+  },
+});
