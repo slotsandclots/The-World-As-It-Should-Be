@@ -1033,7 +1033,7 @@ function tickProduction(game, warmup) {
     E.construction = 0;
     for (const pr of E.projects) E.construction += pr.cost / ECON.BUILD_MONTHS;
     // Machines being installed (production methods, 14j) are construction too.
-    if (E.retools) for (const r of E.retools) E.construction += r.paidM || 0;
+    if (E.retools) for (const r of E.retools) E.construction += r._paid || 0;
     // Railways and ports under way are construction too (infra.js).
     if (E.lines && E.lines.length) E.construction += lineSpend(E);
     // Housing construction (society.js) is real construction too: a monthly rate, set
@@ -1920,10 +1920,10 @@ function adoptMethods(game, c) {
   for (const r of E.retools) if (r.left > 0) n[r.funder]++;
   const sh = smooth(RETOOL.SHARE), can = { private: Math.max(0, E.investPool) * sh, state: Math.max(0, E.statePool) * sh };
   for (const r of E.retools) {
-    r.paidM = 0;
+    r._paid = 0;
     if (!(r.left > 0)) continue;
     const pay = Math.min(r.left, can[r.funder] / n[r.funder]);
-    r.left -= pay; r.paidM = pay;
+    r.left -= pay; r._paid = pay;
     E[r.funder === 'state' ? 'statePool' : 'investPool'] -= pay;
   }
 }

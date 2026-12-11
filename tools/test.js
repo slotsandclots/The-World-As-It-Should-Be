@@ -162,8 +162,9 @@ test('save and load round-trip', () => {
   assert(r.bad.length === 0, r.bad.join('; '));
   // A tripwire for unexpected growth (saves live in IndexedDB; localStorage, ~5M characters, is the fallback).
   // A tripwire, raised from 650,000 as features added to the save: inventories (4c step 5, three small maps of goods per nation),
-  // the approaches from abroad (14e step 4, more news in the capped log), the journal of goals (6.8e5) and the named firms (about 5% of a save).
-  assert(r.size < 7.3e5, 'save is too large for local storage: ' + r.size);
+  // the approaches from abroad (14e step 4, more news in the capped log), the journal of goals (6.8e5) and the named firms (about 5% of a save),
+  // then production methods (14j: each works' method, the works retooling and the player's retooling news, about 3%).
+  assert(r.size < 7.5e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
@@ -6954,7 +6955,7 @@ test('production methods (14j steps 1-2): hand or machine, owners retool where i
     const jobsPerLevel = x => { let j = 0, l = 0; for (const p of provincesOf(g, x.id)) for (const b of p.buildings) { j += heads(jobsOf(b)) * b.level; l += b.level; } return j / Math.max(1, l); };
     const j0 = jobsPerLevel(c);
     let paid = 0, newsOk = true;
-    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; for (const r of c.econ.retools || []) paid += r.paidM || 0; if (d.research.done.some(id => ['assembly', 'mechFarming', 'deepMining', 'automation'].includes(id))) d.research.done = d.research.done.filter(id => !['assembly', 'automation', 'mechFarming', 'deepMining'].includes(id)); }
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; for (const r of c.econ.retools || []) paid += r._paid || 0; if (d.research.done.some(id => ['assembly', 'mechFarming', 'deepMining', 'automation'].includes(id))) d.research.done = d.research.done.filter(id => !['assembly', 'automation', 'mechFarming', 'deepMining'].includes(id)); }
     const lv = x => { let m = 0, a = 0; for (const p of provincesOf(g, x.id)) for (const b of p.buildings) { a += b.level; if (b.m) m += b.level; } return m / Math.max(1, a); };
     const saved = deserializeGame(serializeGame(g));
     const keep = provincesOf(g, c.id).every(p => p.buildings.every((b, i) => (saved.world.provinces[p.id].buildings[i].m || 0) === (b.m || 0)));
