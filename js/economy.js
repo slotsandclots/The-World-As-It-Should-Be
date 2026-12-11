@@ -1829,9 +1829,12 @@ function buildingProspects(game, c) {
     // there takes that works' method. Machines cost RETOOL.COST more than a hand works.
     const there = prov && prov.buildings.find(x => x.t === t);
     const rec = BUILDINGS[t].methods[there ? there.m || 0 : (E._bestM && E._bestM[t]) || 0];
-    for (const g in rec.out) rev += rec.out[g] * PP[g] * invCutOf(E, g);
+    // Orders that go unfilled draw investors (the price is expected to hold, and buyers queue), and inputs the
+    // market cannot supply count as dearer than their price: a tool works where steel is short pays less (14j).
+    const fm = E.fulfillS || E.fulfill;
+    for (const g in rec.out) rev += rec.out[g] * PP[g] * invCutOf(E, g) * Math.sqrt(1 / Math.max(0.4, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
     const ins = inputsOf(c.econ, rec.key);
-    for (const g in ins) cost += ins[g] * P[g];
+    for (const g in ins) cost += ins[g] * P[g] / Math.max(0.25, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1));
     const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
     const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * (rec.i > 0 ? 1 + RETOOL.COST : 1);
     const g0 = Object.keys(def.out)[0];
@@ -1848,7 +1851,10 @@ function buildingProspects(game, c) {
 // retooled, so a large works takes longer. They retool when the owners' return per level rises by at least
 // GAIN of today's and the cost comes back within PAYBACK years; a nation starts at most PER_MONTH retoolings
 // a month and has at most AT_ONCE under way, so methods spread over years.
-const RETOOL = { COST: 0.25, MONTHS: 6, GAIN: 0.1, PAYBACK: 8, PER_MONTH: 6, AT_ONCE: 20, SHARE: 0.5 };
+// What the owners' savings cannot pay, they borrow: banks lend for retooling up to LOAN of a month's output a
+// month (less in a banking crisis or when bank capital is thin), and the loan joins private debt (credit.js),
+// repaid with interest out of owners' profits like any other.
+const RETOOL = { COST: 0.25, MONTHS: 6, GAIN: 0.1, PAYBACK: 8, PER_MONTH: 6, AT_ONCE: 20, SHARE: 0.5, LOAN: 0.01 };
 let _ALL_FILLED = null;
 function methodOpen(c, m) { return !m.tech || (typeof hasTech === 'function' && hasTech(c, m.tech)); }
 // The owners' return a month per level of a works at full staff, working by method m: what it sells for, less
@@ -1925,6 +1931,19 @@ function adoptMethods(game, c) {
     const pay = Math.min(r.left, can[r.funder] / n[r.funder]);
     r.left -= pay; r._paid = pay;
     E[r.funder === 'state' ? 'statePool' : 'investPool'] -= pay;
+  }
+  // Private owners borrow what their savings could not pay this month (credit.js carries the debt).
+  E.retoolLoan = 0;
+  if (n.private && E.credit != null) {
+    const law = (c.laws && c.laws.banking) || 'regulated';
+    const capOk = clamp((E.bankCap / Math.max(1, E.credit) - CREDIT.CAP_MIN) / ((law === 'unregulated' ? 0.06 : CREDIT.CAP_TARGET) - CREDIT.CAP_MIN), 0.1, 1);
+    let room = perStep(Math.max(0, E.gdpRealM || E.gdpM || 0) * RETOOL.LOAN) * capOk * (E.bankCrisis > 0 ? 0.1 : 1);
+    const want = E.retools.filter(r => r.funder === 'private' && r.left > 0);
+    for (let i = 0; i < want.length && room > 0; i++) {
+      const r = want[i], loan = Math.min(r.left, room / (want.length - i));
+      r.left -= loan; r._paid += loan; room -= loan; E.retoolLoan += loan;
+    }
+    E.credit += E.retoolLoan;
   }
 }
 // Retooling done: the works runs by its new method (the player hears what it did to jobs).

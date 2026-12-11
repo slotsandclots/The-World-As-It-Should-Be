@@ -1073,6 +1073,8 @@ test('closed loop: state debt has real holders, lenders can refuse, default hits
     // Interest on foreign-held debt reaches the lender.
     const l = g.countries.find(x => x.alive && x.id !== c.id && ownersAllowed(x));
     D.foreign[l.id] = (D.foreign[l.id] || 0) + c.gdpNom * 0.1; c.treasury -= c.gdpNom * 0.1;
+    // Coupons abroad are paid in reserves: give the debtor some, so the test does not hang on its history having left it none.
+    c.econ.reserves = Math.max(c.econ.reserves || 0, c.gdpNom * 0.2);
     const lp0 = l.econ.investPool; payInterest(g, c, debtInterest(c)); const lenderPaid = l.econ.investPool > lp0;
     // No one will lend: the bills go unpaid and spending is cut.
     E.investPool = 0; E.money = 0; for (const x of g.countries) if (x.econ) { x.econ.investPool = 0; x.econ.statePool = 0; }
