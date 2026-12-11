@@ -745,7 +745,11 @@ const { chromium } = require('playwright');
   // Arrows on the pages' numbers (ui-trends.js): the figures as last month began are remembered by the
   // interface, and a figure that moved since shows which way. Plant a baseline that differs, and check.
   { const tr = await page.evaluate(() => {
-      const g = App.game, c = UI.player(), T = UI.trendUpdate(g, c);
+      const g = App.game, c = UI.player();
+      // The months played so far (by the worker where one runs) left a baseline as each month began.
+      const lived = UI._trend && UI._trend.g === g && UI._trend.prev && UI._trend.prevM != null && UI._trend.prevM < g.month;
+      if (!lived) return 'no baseline was kept as the months went by: ' + JSON.stringify(UI._trend && { m: UI._trend.m, prevM: UI._trend.prevM, same: UI._trend.g === g });
+      const T = UI.trendUpdate(g, c);
       if (!T || !T.cur || T.cur.unemp == null) return 'no snapshot';
       const prev = Object.assign({}, T.cur);
       prev.unemp = T.cur.unemp + 1.5;
