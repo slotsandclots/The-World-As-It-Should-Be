@@ -2628,6 +2628,52 @@ test('events audit: every event declares its kind, every option plays, and the s
   assert(S.realShare >= 74 / 94 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 74 of 94)`);
 });
 
+test('national goals journal: goals come from the numbers, pledges are kept or broken, and AI nations keep journals too', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('journal-t', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 12; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    // A goal offered when the numbers call for it: unrest high, so "Restore order" is a candidate.
+    c.unrest = 60; const cands = journalCandidates(g, c);
+    ensureJournal(c).last = -1e9; ensureJournal(c).active = [];
+    const ev = eventById('goalProposed');
+    const ctx = Object.assign({}, ev.setup(g, c, { goal: 'order' }), { goal: 'order', _setup: true });
+    presentEvent(g, c, ev, ctx);
+    const item = g.pending.filter(p => p.type === 'event').pop();
+    const police0 = c.policy.police;
+    resolveEvent(g, item, 1); // pledge it and act at once: more police
+    const e = c.journal.active.find(x => x.kind === 'order');
+    // Met: the target holds for the months it must, and the pledge pays.
+    const L0 = c.legitimacy, M0 = mandateOf(g, c);
+    c.unrest = 5; for (let k = 0; k < JOURNAL.HOLD; k++) { tickJournal(g, c); c.unrest = 5; }
+    const met = c.journal.done.find(x => x.uid === e.uid);
+    const L1 = c.legitimacy, M1 = mandateOf(g, c), asked = g.pending.some(p => p.type === 'event' && p.id === 'goalMet');
+    g.pending.length = 0;
+    // Missed: a pledged goal past its deadline costs legitimacy and puts the blame to the player.
+    const e2 = newGoal(g, c, 'literacy', true); e2.until = g.month; const L2 = c.legitimacy;
+    tickJournal(g, c);
+    const missed = c.journal.done.find(x => x.uid === e2.uid), L3 = c.legitimacy, blame = g.pending.some(p => p.type === 'event' && p.id === 'goalMissed');
+    g.pending.length = 0;
+    // A quiet goal missed costs nothing and asks nothing.
+    const e3 = newGoal(g, c, 'prosperity', false); e3.until = g.month; const L4 = c.legitimacy; tickJournal(g, c);
+    const quietAsk = g.pending.some(p => p.type === 'event' && p.id === 'goalMissed'), L5 = c.legitimacy;
+    // Ten years on, AI nations have journals of their own.
+    for (let m = 0; m < 120; m++) { tick(g); g.pending.length = 0; }
+    const ai = g.countries.filter(o => o.alive && o.id !== 0 && o.journal && (o.journal.active.length + o.journal.done.length) > 0).length;
+    const view = journalView(g, c);
+    return { cands, police: c.policy.police > police0 || police0 >= POLICY_LIMITS.police.max, met: !!(met && met.met), L0, L1, M0, M1, asked, missed: !!(missed && missed.met === false), L2, L3, blame, quietAsk, L4, L5, ai, view: view.active.length + view.done.length > 0 };
+  })()`);
+  assert(r.cands.includes('order'), 'high unrest should call for "Restore order": ' + JSON.stringify(r.cands));
+  assert(r.police, 'pledging with action should raise police spending');
+  assert(r.met && r.asked, 'a goal whose target holds is met and the player is asked how to mark it: ' + JSON.stringify(r));
+  assert(r.L1 > r.L0 && r.M1 > r.M0, 'a pledge kept raises legitimacy and the mandate: ' + JSON.stringify(r));
+  assert(r.missed && r.L3 < r.L2 && r.blame, 'a pledge broken costs legitimacy and asks who takes the blame: ' + JSON.stringify(r));
+  assert(!r.quietAsk && r.L5 === r.L4, 'a quiet goal missed costs nothing: ' + JSON.stringify(r));
+  assert(r.ai >= 2, 'AI nations should keep journals too: ' + r.ai);
+  assert(r.view, 'the journal view should list the goals');
+});
+
 test('religious revival: it fires from a large, radical religious movement, and its answers act on the movement and the law', () => {
   const { run } = loadGame();
   const r = run(`(() => {
@@ -2862,7 +2908,7 @@ test('AI nations face the everyday events too, and decide by their politics', ()
     const g = createGame('ai-events', { size: 'small', countries: 12 });
     const seen = {}, strike = { left: {}, right: {} }, keep = resolveEventFor;
     resolveEventFor = (game, c, ev, i, ctx) => {
-      seen[ev.id] = (seen[ev.id] || 0) + 1;
+      if (!ev.journal) seen[ev.id] = (seen[ev.id] || 0) + 1; // the journal's goals are their own system (journal.js), counted apart
       if (ev.id === 'strike') { const side = c.ideo.econ < -0.2 ? 'left' : c.ideo.econ > 0.2 ? 'right' : null; if (side) strike[side][i] = (strike[side][i] || 0) + 1; }
       return keep(game, c, ev, i, ctx);
     };

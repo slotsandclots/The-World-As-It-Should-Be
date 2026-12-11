@@ -1654,6 +1654,8 @@ function tickPolitics(game, c) {
   if (!isPlayer(game, c)) { aiPolicy(game, c); aiShock(game, c); aiDomestic(game, c); }
   // Promises made to interest groups are kept or broken (laws.js).
   tickPromises(game, c);
+  // National goals offered, met, missed or slipping (journal.js).
+  if (typeof tickJournal === 'function') tickJournal(game, c);
   if (typeof tickTreaty === 'function') tickTreaty(game, c);
   checkCrisis(game, c);
 }
