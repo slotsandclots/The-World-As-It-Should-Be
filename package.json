@@ -7,6 +7,7 @@
     "start": "python3 -m http.server 8000",
     "test": "node tools/test.js",
     "test:browser": "node tools/browser-test.js",
+    "test:worker": "node tools/worker-test.js",
     "balance": "node tools/simtest.js",
     "econ": "node tools/econtest.js",
     "report": "node tools/balance-report.js --compare tools/baseline.json",

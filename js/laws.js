@@ -137,6 +137,22 @@ const LAW_CATS = {
       generous: { name: 'Generous insurance', desc: 'The jobless draw 60% of what their class earns, paid from contributions that match its cost over the years.', fx: { workers: 5, business: -4 }, pos: [-0.5, -0.1] },
     },
   },
+  // Social reforms, step 2: who is cared for and taught; the health and education sliders pay for it
+  // (economy.js, SCHOOLS_HEALTH, healthCareOf, literacyTarget, spendFloor).
+  healthcare: {
+    name: 'Health care', opts: {
+      private: { name: 'Private care', desc: 'The care the health budget buys goes mostly to those who can pay; the poor go without. No floor under health spending.', fx: { workers: -3, business: 2 }, pos: [0.6, 0.1] },
+      insurance: { name: 'Health insurance', desc: 'Wage and salary earners pay in and get more of the care, as do the better-off; peasants and the other poor get less. A floor of 1.2% of GDP under health spending.', fx: {}, pos: [0.15, 0.05] },
+      public: { name: 'Public health service', desc: 'The care the health budget buys is shared alike. A floor of 2.5% of GDP under health spending; below it the service has less to give and the workers count it a promise broken.', fx: { workers: 4, business: -3, approval: 1 }, pos: [-0.5, 0] },
+    },
+  },
+  schooling: {
+    name: 'Schooling', opts: {
+      church: { name: 'Church and private schools', desc: 'The church and private schools teach whom they choose. Literacy can reach at most 60%, whatever the budget. No floor under education.', fx: { clergy: 4, intelligentsia: -4 }, pos: [0.3, 0.5] },
+      primary: { name: 'Compulsory primary school', desc: 'Every child must be taught to read: literacy can reach 90%. A floor of 2.5% of GDP under education, which pays the teachers.', fx: {}, pos: [0, 0] },
+      secondary: { name: 'Universal secondary school', desc: 'Every child goes on to secondary school. Literacy can reach 98%. A floor of 4% of GDP under education; below it the intelligentsia counts it a promise broken.', fx: { intelligentsia: 4, clergy: -3 }, pos: [-0.3, -0.3] },
+    },
+  },
   conscription: {
     name: 'Conscription', opts: {
       volunteer: { name: 'Volunteer army', desc: 'A small professional force.', fx: { army: -0.2, military: -4, approval: 2 }, pos: [0.2, -0.4] },
@@ -163,6 +179,15 @@ const LAW_PRESETS = {
 
 // Price controls (4c step 7): planned economies fix every price, the war economies of the right the staples.
 for (const gv in LAW_PRESETS) LAW_PRESETS[gv].prices = gv === 'communist' ? 'all' : gv === 'fascist' ? 'staples' : 'free';
+// Social reforms, step 2: health care and schooling by regime (democracies and council republics: a
+// public health service and secondary schools; communist states the same; absolute monarchies and
+// theocracies: private care and church schools; the rest in between).
+const SOCIAL_PRESETS2 = {
+  democracy: ['public', 'secondary'], constMonarchy: ['insurance', 'primary'], absMonarchy: ['private', 'church'], junta: ['private', 'primary'],
+  communist: ['public', 'secondary'], fascist: ['insurance', 'primary'], theocracy: ['private', 'church'], technocracy: ['insurance', 'secondary'],
+  oligarchy: ['private', 'primary'], councilRepublic: ['public', 'secondary'], corporateState: ['insurance', 'primary'],
+};
+for (const gv in LAW_PRESETS) { const p = SOCIAL_PRESETS2[gv] || ['insurance', 'primary']; LAW_PRESETS[gv].healthcare = p[0]; LAW_PRESETS[gv].schooling = p[1]; }
 
 const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'army', ...FACTION_KEYS];
 
@@ -313,6 +338,8 @@ function enactLaw(game, c, cat, opt) {
   if (isPlayer(game, c) && typeof choiceSnapshot === 'function') c.lawChoice = { cat, opt, old, month: game.month, then: choiceSnapshot(game, c) };
   c.laws[cat] = opt;
   c.reform = null;
+  // State schools take the schools out of the clergy's charge (the Religious Revival's demand, movements.js).
+  if (cat === 'schooling' && opt !== 'church' && c.flags && c.flags.clericalSchools) c.flags.clericalSchools = false;
   // Interest groups react to the change itself, not just to the new law.
   for (const f of FACTION_KEYS) {
     c.factions[f] = clamp(c.factions[f] + prefs[f] * 0.6, 0, 100);
@@ -573,7 +600,7 @@ function tickIGLeaders(game, c) {
       if (loy < 50) c.factions[f] = clamp(loy - 0.12 * (ch.skills.cha / 5), 0, 100);
       if (loy < 25 && rng.chance(0.012)) {
         adjust(c, { unrest: 6, stability: -2 });
-        logNews(game, `${ch.name} leads the ${FACTIONS[f].name.toLowerCase()} into the streets of ${c.name}.`, 'crisis', [c.id]);
+        logNews(game, `${ch.name} leads the ${f === 'business' ? 'businessmen' : FACTIONS[f].name.toLowerCase()} into the streets of ${c.name}.`, 'crisis', [c.id]);
         if (isPlayer(game, c)) notify(game, `${FACTIONS[f].name} Take to the Streets`, `${ch.name}, the radical leader of the ${FACTIONS[f].name.toLowerCase()}, has called mass demonstrations. Unrest +6.`, { charId: ch.id });
       }
       if (loy > 60 && rng.chance(0.02)) ch.stance = 'moderate';

@@ -960,7 +960,7 @@ class LabelLayer {
   }
 
   // Railways between connected neighbours and anchors at ports (infra.js). Fades in as the map zooms in.
-  drawLines(ctx, game, P, scaleAt, wr, smoothstep) {
+  drawLines(ctx, game, P, scaleAt, wr, smoothstep, v3, paper) {
     const world = this.r.world, provs = world.provinces;
     const cap = game.countries[game.player >= 0 ? game.player : 0], cp = cap && provs[cap.capital];
     const fx = cp ? scaleAt(cp.lx, cp.ly) : scaleAt(world.W / 2, world.H / 2);
@@ -969,24 +969,24 @@ class LabelLayer {
     const on = (q) => q && q[0] > -40 && q[0] < wr.width + 40 && q[1] > -40 && q[1] < wr.height + 40;
     ctx.save();
     ctx.lineCap = 'round';
-    for (const p of provs) {
-      if (!(p.rail > 0) || p.owner < 0) continue;
-      const q0 = P(p.lx + 0.5, p.ly + 0.5);
-      if (!q0) continue;
-      for (const nId of p.neighbors) {
-        if (nId <= p.id) continue;
-        const n = provs[nId];
-        if (!(n.rail > 0) || n.owner < 0 || (typeof isSeaLink === 'function' && isSeaLink(game, p.id, nId))) continue;
-        const q1 = P(n.lx + 0.5, n.ly + 0.5);
-        if (!q1 || (!on(q0) && !on(q1))) continue;
-        const lvl = Math.min(p.rail, n.rail), w = clamp(fx * (0.18 + 0.12 * lvl), 1.2, 5);
-        ctx.strokeStyle = `rgba(52, 38, 28, ${(0.75 * a).toFixed(2)})`; ctx.lineWidth = w; ctx.setLineDash([]);
-        ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]); ctx.stroke();
-        // The cross-ties of the old railway-map symbol.
-        ctx.strokeStyle = `rgba(238, 226, 200, ${(0.85 * a).toFixed(2)})`; ctx.lineWidth = Math.max(0.8, w * 0.45);
-        ctx.setLineDash([Math.max(2, w * 1.6), Math.max(2, w * 1.6)]);
-        ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]); ctx.stroke();
-      }
+    // The tracks themselves (railnet.js): the same network the 3D tabletop lays in ballast and steel, routed
+    // over the land around the mountains. On the tabletop this symbol gives way to the 3D track up close.
+    const ra = a * (v3 ? smoothstep(0.30, 0.55, paper) : 1);
+    const net = ra > 0.02 && typeof railNetwork === 'function' ? railNetwork(game) : null;
+    for (const e of net ? net.edges : []) {
+      const qs = [];
+      let seen = false;
+      for (const pt of e.pts) { const q = P(pt[0], pt[1]); if (!q) { qs.length = 0; break; } if (on(q)) seen = true; qs.push(q); }
+      if (!seen || qs.length < 2) continue;
+      const w = clamp(fx * (0.18 + 0.12 * e.level), 1.2, 5);
+      const trace = () => { ctx.beginPath(); ctx.moveTo(qs[0][0], qs[0][1]); for (let k = 1; k < qs.length; k++) ctx.lineTo(qs[k][0], qs[k][1]); ctx.stroke(); };
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = `rgba(52, 38, 28, ${(0.75 * ra).toFixed(2)})`; ctx.lineWidth = w; ctx.setLineDash([]);
+      trace();
+      // The cross-ties of the old railway-map symbol.
+      ctx.strokeStyle = `rgba(238, 226, 200, ${(0.85 * ra).toFixed(2)})`; ctx.lineWidth = Math.max(0.8, w * 0.45);
+      ctx.setLineDash([Math.max(2, w * 1.6), Math.max(2, w * 1.6)]);
+      trace();
     }
     ctx.setLineDash([]);
     const spots = this.portSpots(world);
@@ -1320,9 +1320,9 @@ class LabelLayer {
     // Trade sea-lanes or other pre-label overlays.
     if (before) before(ctx, v3 ? (x, y) => P(x, y, true) || [-1e4, -1e4] : P, paper);
 
-    // Railways and ports the nations have built (infra.js): a line between neighbouring provinces that both
-    // have one, heavier for a main or trunk line, and an anchor on each port's coast.
-    this.drawLines(ctx, game, v3 ? (x, y) => P(x, y, true) : P, scaleAt, wr, smoothstep);
+    // Railways and ports the nations have built (infra.js): the railway network (railnet.js), heavier for a
+    // main or trunk line, and an anchor on each port's coast.
+    this.drawLines(ctx, game, v3 ? (x, y) => P(x, y, true) : P, scaleAt, wr, smoothstep, v3, paper);
 
     const placed = [];
     const overlaps = box => placed.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);

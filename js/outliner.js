@@ -244,6 +244,7 @@ function factionLoyaltyParts(game, c, f) {
     add('Unemployment', -E.unemployment * 40);
     // Pensions the law promises and the welfare budget does not pay (social-reform laws; interestTargets counts it).
     if (typeof pensionShortOf === 'function') add('Pensions owed and unpaid', -pensionShortOf(c, p) * SOCIAL.SHORT_LOYALTY);
+    if (typeof socialShortOf === 'function') add('Health care promised, unfunded', -socialShortOf(c, 'health', p) * SCHOOLS_HEALTH.SHORT.health.loyalty);
   } else if (f === 'business') {
     add('Base', 46);
     add('Economic system of regime', g.econ * 12);
@@ -270,6 +271,7 @@ function factionLoyaltyParts(game, c, f) {
     add(`Policing (${p.police.toFixed(1)}% GDP)`, -p.police * 2.5);
     if (c.emergency) add('State of emergency', -15);
     add('Middle-class living standard', (E.strataSol.middle - 65) * 0.2);
+    if (typeof socialShortOf === 'function') add('Schools promised, unfunded', -socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty);
   } else if (f === 'minorities') {
     add('Base', 52);
     add('Minority grievances', -(c._grievance || 0) * 250);
