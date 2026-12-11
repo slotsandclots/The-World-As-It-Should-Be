@@ -79,7 +79,7 @@ function apLend(game, L, B, rate) {
 function apEnemyOf(game, F) {
   const w = game.wars.find(x => !x.civil && !x.secession && (x.a.includes(F.id) || x.b.includes(F.id)));
   if (!w) return null;
-  // A war whose other side has emptied (its members fell or made a separate peace) has no enemy to name.
+  // A war whose other side has emptied (its members fell or made peace) has no enemy to name.
   const enemy = game.countries[(w.a.includes(F.id) ? w.b : w.a)[0]];
   return enemy ? { war: w, enemy } : null;
 }
