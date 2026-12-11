@@ -118,6 +118,11 @@ const { chromium } = require('playwright');
   if (gsLadders.length !== await page.evaluate(() => LAW_KEYS.length) || gsLadders.some(n => n !== 1)) errors.push('The politics screen should show every law with exactly one option in force: ' + gsLadders.join(','));
   await page.click('.ws-win .gs-rung:not(.cur) >> nth=0'); await drain();
   if (!(await page.$('.ws-win .gs-drawer [data-act="propose"]'))) errors.push('Clicking an option on the politics screen should open it with a Propose button');
+  // Social-reform laws (step 1): their own group, and weighing one says what it would cost.
+  if (!(await page.evaluate(() => [...document.querySelectorAll('.ws-win .gs-group-title')].some(e => e.textContent === 'Social reforms')))) errors.push('The politics screen should have a Social reforms group');
+  await page.click('.ws-win .gs-rung[data-cat="pensions"]:not(.cur) >> nth=0'); await drain();
+  const penOut = await page.$eval('.ws-win .gs-drawer', e => e.textContent).catch(() => '');
+  if (!/of GDP/.test(penOut)) errors.push('Weighing a pensions law should say what the pensions would cost: ' + penOut.slice(0, 200));
   for (const k of ['movements', 'groups', 'laws']) { await page.click(`.ws-win [data-act="gstab"][data-k="${k}"]`); await drain(); }
   await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'govscreen'); if (w) Workspace.closeWindow(w.id); });
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
@@ -155,6 +160,9 @@ const { chromium } = require('playwright');
   // Wage bargaining (economy.js): the bargained share of value added and its causes are shown.
   const barg = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /Wages' share of value added/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
   if (!barg || !/bargained/.test(barg.text) || !/labor law/.test(barg.tip)) errors.push('The Economy tab should show wages\' bargained share of value added and its causes: ' + JSON.stringify(barg));
+  // Social-reform laws (step 1): a pensions law puts a floor under the welfare slider, and the slider says so.
+  const floorNote = await page.evaluate(() => { const c = App.game.countries[App.game.player]; c.laws.pensions = 'state'; c.econ.pensionFloor = Math.max(c.econ.pensionFloor || 0, 1); UI.renderTab(); const el = document.querySelector('#tab-body [data-floor="welfare"]'); return el ? el.textContent : null; });
+  if (!floorNote || !/Floor set by law/.test(floorNote)) errors.push('The welfare slider should show the floor the pensions law sets: ' + JSON.stringify(floorNote));
   // The jobless stay jobless (4c, step 1): who is out of work, where, and where they go.
   const jobless = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /^Out of work/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
   if (!jobless || !/Laborers: .* out of work/.test(jobless.tip) || !/back to farming/.test(jobless.tip)) errors.push('The Economy tab should show who is out of work and where they go: ' + JSON.stringify(jobless));

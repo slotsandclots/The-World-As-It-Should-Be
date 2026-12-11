@@ -946,7 +946,7 @@ test('4c: sticky wages, unemployment insurance and the AI fiscal stance', () => 
     c.laws.labor = 'unions'; const fallU = wageFall(c); c.laws.labor = 'none'; const fallN = wageFall(c); c.laws.labor = 'unions';
     tick(g); g.pending.length = 0;
     const sticky = b.wb > wb0 * 0.9;
-    c.policy.welfare = 8; const rrU = uiRate(c); c.laws.labor = 'none'; const rrN = uiRate(c); c.laws.labor = 'unions';
+    c.laws.unemployment = 'generous'; const rrU = uiRate(c); c.laws.unemployment = 'none'; const rrN = uiRate(c); c.laws.unemployment = 'basic';
     // Make people jobless: benefits flow and the fund runs a deficit.
     for (const p of c._provs) for (const bb of p.buildings) bb.active = 0.3;
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
@@ -961,7 +961,7 @@ test('4c: sticky wages, unemployment insurance and the AI fiscal stance', () => 
       bad: __sane(g) }; })()`);
   assert(r.fallU < r.fallN, 'unions should make wages fall more slowly');
   assert(r.sticky, 'wages should not fall at once with value added');
-  assert(r.rrU > r.rrN, 'free unions should give a higher benefit');
+  assert(r.rrU > r.rrN, 'generous insurance should give a higher benefit than none');
   assert(r.ui > 0 && r.ui > r.avg, 'mass layoffs should raise benefits above their long-run cost: ' + r.ui + ' vs ' + r.avg);
   assert(r.bud, 'benefits and contributions should show in the budget');
   assert(r.left === 'stimulus', 'a left government should spend in a slump: ' + r.left);
@@ -1540,6 +1540,7 @@ test('aging dilutes relief, inequality is measured, minorities organize', () => 
   const r = run(`(() => { const g = createGame('age1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 13; i++) { tick(g); g.pending.length = 0; }
     const gini = c.gini > 0.05 && c.gini < 0.95;
+    c.laws.pensions = 'state'; c.policy.welfare = 10;
     c.elderly = 0.06; tick(g); g.pending.length = 0; const reliefYoung = c.econ.welfarePC.workers - c.econ.welfarePC.clerks;
     c.elderly = 0.2; tick(g); g.pending.length = 0; const reliefOld = c.econ.welfarePC.workers - c.econ.welfarePC.clerks;
     // An excluded, aggrieved minority builds a movement.
@@ -2698,17 +2699,17 @@ test('socialist agitation and nationalist marches come from the movements and ac
       m.support = 15; m.radicalism = 60; return { quiet, loud: eventById(id).cond(h, c) }; };
     const play = (k, id, i) => {
       const h = deserializeGame(saved); h.pending.length = 0; const c = h.countries[0], m = c.movements[k];
-      m.support = 15; m.radicalism = 60; c.reform = null; c.laws.labor = 'none'; c.policy.welfare = 5; c.policy.military = 2;
+      m.support = 15; m.radicalism = 60; c.reform = null; c.laws.labor = 'none'; c.laws.pensions = 'none'; c.laws.unemployment = 'none'; c.policy.welfare = 5; c.policy.military = 2;
       const avail = eventById(id).options.map(o => !o.cond || o.cond(h, c, {}));
       resolveEvent(h, { id, ctx: {} }, i);
-      return { avail, sup: m.support - 15, rad: m.radicalism - 60, angry: m.angry || 0, reform: c.reform && c.reform.cat + ':' + c.reform.opt, welfare: c.policy.welfare, military: c.policy.military };
+      return { avail, sup: m.support - 15, rad: m.radicalism - 60, angry: m.angry || 0, reform: c.reform && c.reform.cat + ':' + c.reform.opt, welfare: c.policy.welfare, military: c.policy.military, pensions: c.laws.pensions };
     };
     return { ag: fires('labor', 'agitation'), mr: fires('nationalist', 'march'),
       a: [0, 1, 2].map(i => play('labor', 'agitation', i)), n: [0, 1, 2].map(i => play('nationalist', 'march', i)) };
   })()`);
   assert(!r.ag.quiet && r.ag.loud && !r.mr.quiet && r.mr.loud, 'the events fire from the movement, not from opinion alone: ' + JSON.stringify([r.ag, r.mr]));
   assert(r.a[0].reform === 'labor:unions' && r.a[0].rad < 0, 'a bill for free unions goes forward and the movement cools: ' + JSON.stringify(r.a[0]));
-  assert(r.a[1].welfare >= 12 && r.a[1].rad < 0 && r.a[1].sup < 0, 'meeting the demand raises welfare and calms the movement: ' + JSON.stringify(r.a[1]));
+  assert(r.a[1].pensions === 'contributory' && r.a[1].rad < 0 && r.a[1].sup < 0, 'meeting the demand enacts the next social law (contributory pensions) and calms the movement: ' + JSON.stringify(r.a[1]));
   assert(r.a[2].sup < 0 && r.a[2].angry > 0 && !r.a[2].reform, 'a ban shrinks the movement and angers it: ' + JSON.stringify(r.a[2]));
   assert(r.n[0].sup > 0 && r.n[0].rad < 0, 'tolerated, the marchers grow but cool: ' + JSON.stringify(r.n[0]));
   assert(r.n[1].military >= 5, 'meeting the nationalist demand raises military spending: ' + JSON.stringify(r.n[1]));
@@ -6657,6 +6658,54 @@ test('price controls (4c step 7): fixed prices hold in the shops, queues form, a
   assert(r.corrupt > r.honest && r.small < r.corrupt, 'the black market grows with corruption and with the gap: ' + JSON.stringify(r));
   assert(r.staplesOnly && r.listed, 'staples cover bread but not steel, and the Economy tab lists the controlled goods: ' + JSON.stringify(r));
   assert(r.cleared && r.after > r.cap, 'lifting the controls lets the price rise to the market again: ' + JSON.stringify(r));
+});
+
+test('social-reform laws, step 1: pensions and unemployment insurance set floors and rates; the labor movement asks for the next rung', () => {
+  const r = run(`(() => { const g = createGame('social1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 13; i++) { tick(g); g.pending.length = 0; }
+    const presets = LAW_PRESETS.democracy.pensions + '/' + LAW_PRESETS.democracy.unemployment + ' ' + LAW_PRESETS.absMonarchy.pensions + '/' + LAW_PRESETS.absMonarchy.unemployment;
+    const allPresets = Object.keys(LAW_PRESETS).every(k => LAW_CATS.pensions.opts[LAW_PRESETS[k].pensions] && LAW_CATS.unemployment.opts[LAW_PRESETS[k].unemployment]);
+    const E = c.econ;
+    // No pensions by law: no floor, all of welfare is relief.
+    c.laws.pensions = 'none'; c.policy.welfare = 8; tick(g); tick(g); g.pending.length = 0;
+    const noneFloor = spendFloor(c, 'welfare'), noneShare = E.pensionShare;
+    // A state pension: a floor; welfare above it pays pensions in full and the rest is relief.
+    c.laws.pensions = 'state'; for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; c.policy.welfare = 8; }
+    const stateFloor = spendFloor(c, 'welfare'), paidFull = E.pensionPaid, stateShare = E.pensionShare;
+    c.laws.pensions = 'contributory'; tick(g); g.pending.length = 0; const contribOwed = pensionOwed(c).total, stateOwed = pensionOwed(c, 'state').total;
+    c.laws.pensions = 'state';
+    // Below the floor: pensions paid only in part, the workers and the public mind.
+    const pAbove = Object.assign({}, c.policy), pBelow = Object.assign({}, c.policy, { welfare: stateFloor * 0.5 });
+    const wA = interestTargets(g, c, pAbove).ft.workers, wB = interestTargets(g, c, pBelow).ft.workers;
+    c.policy.welfare = stateFloor * 0.5; tick(g); g.pending.length = 0; const paidHalf = E.pensionPaid;
+    // Unemployment insurance follows its law.
+    const rates = ['none', 'basic', 'generous'].map(o => { c.laws.unemployment = o; return uiRate(c); });
+    // The labor movement's ladder: the lower law first, pensions on a tie, welfare once both are at the top.
+    const ladder = [];
+    for (const [p, u] of [['none', 'none'], ['contributory', 'none'], ['contributory', 'basic'], ['state', 'generous']]) { c.laws.pensions = p; c.laws.unemployment = u; const d = laborDemand(c); ladder.push(d ? d.cat + ':' + d.opt : 'welfare'); }
+    c.laws.pensions = 'contributory'; c.laws.unemployment = 'basic'; c.reform = null; c.policy.welfare = 3;
+    const txt = demandText(c, 'labor'); enactDemand(g, c, 'labor'); const after = c.laws.pensions + '/' + c.laws.unemployment;
+    // An AI government lifts welfare to the floor its laws set.
+    const a = g.countries[1]; a.laws.pensions = 'state'; for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const aFloor = spendFloor(a, 'welfare'); a.policy.welfare = aFloor * 0.3; a.debt = a.debt || {}; a.treasury = Math.abs(a.treasury);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const aiWel = a.alive ? a.policy.welfare : 99;
+    const outlook = socialLawOutlook(c, 'pensions', 'none') + ' | ' + socialLawOutlook(c, 'unemployment', 'generous');
+    const saved = deserializeGame(serializeGame(g));
+    return { presets, allPresets, noneFloor, noneShare, stateFloor, paidFull, stateShare, contribOwed, stateOwed, wA, wB, paidHalf, rates, ladder, txt, after, aFloor, aiWel, outlook,
+      kept: saved.countries[0].laws.pensions === c.laws.pensions && saved.countries[0].laws.unemployment === c.laws.unemployment, bad: __sane(g) };
+  })()`);
+  assert(r.presets === 'state/generous none/none' && r.allPresets, 'presets by regime: ' + JSON.stringify(r));
+  assert(r.noneFloor === 0 && r.noneShare === 0, 'no pensions by law: no floor, welfare is all relief: ' + JSON.stringify(r));
+  assert(r.stateFloor > 0.3 && r.stateFloor < 8 && r.paidFull === 1 && r.stateShare > 0 && r.stateShare < 1, 'a state pension sets a floor, paid in full above it: ' + JSON.stringify(r));
+  assert(r.contribOwed > 0 && r.contribOwed < r.stateOwed, 'a contributory pension owes less than a state pension: ' + JSON.stringify(r));
+  assert(r.wB < r.wA - 3 && r.paidHalf < 0.7, 'below the floor pensions are paid in part and the workers count it against us: ' + JSON.stringify(r));
+  assert(r.rates.join() === '0,0.3,0.6', 'unemployment insurance follows its law: ' + JSON.stringify(r));
+  assert(r.ladder.join() === 'pensions:contributory,unemployment:basic,pensions:state,welfare', 'the labor movement asks for the next rung: ' + JSON.stringify(r));
+  assert(r.txt === 'Enact state pension' && r.after === 'state/basic', 'meeting the demand enacts it: ' + JSON.stringify(r));
+  assert(r.aiWel >= r.aFloor * 0.9, 'an AI government pays the floor its laws set: ' + JSON.stringify(r));
+  assert(/% of GDP/.test(r.outlook), 'the law cards say what it costs: ' + r.outlook);
+  assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
 });
 
 let failed = 0;

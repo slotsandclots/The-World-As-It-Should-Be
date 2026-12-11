@@ -401,13 +401,75 @@ function updateBargain(c) {
 }
 
 // Unemployment insurance (4c): the replacement rate of lost income. Set by the
-// labor law and the welfare budget; paid on top of the welfare budget, so it
-// rises in a slump on its own (an automatic stabilizer).
+// unemployment insurance law (social-reform laws, step 1); paid on top of the welfare
+// budget out of its own contributions, so it rises in a slump on its own (an automatic stabilizer).
 const UI_PAID = { laborers: 1, workers: 1, clerks: 1 };
 function uiRate(c) {
-  const l = c.laws && c.laws.labor;
-  const base = l === 'unions' ? 0.5 : l === 'stateUnions' ? 0.4 : 0.12;
-  return clamp(base * (c.policy.welfare || 0) / 8, 0, 0.7);
+  const l = c.laws && c.laws.unemployment;
+  return SOCIAL.UI[l] != null ? SOCIAL.UI[l] : 0;
+}
+
+// Social-reform laws, step 1 (ROADMAP, "Social-reform laws"): a law sets what people are owed, the
+// welfare slider pays for it. Pensions are owed to the elderly: under a contributory pension, to the
+// elderly of the classes that drew a wage or salary (and paid in), a share of their own class's income;
+// under a state pension, to every elderly person, a share of the average income. The pensions owed are
+// a floor under welfare spending: below it they are paid only in part, those owed them live worse, and
+// the workers count it as a promise broken. Above it the rest of the welfare budget is relief for the poor.
+const SOCIAL = {
+  UI: { none: 0, basic: 0.3, generous: 0.6 },   // unemployment insurance: share of lost income replaced
+  PENSION: { none: 0, contributory: 0.4, state: 0.6 }, // pension: share of income (own class's, or the average's)
+  CONTRIB: { laborers: 1, workers: 1, clerks: 1, officials: 1, soldiers: 1 }, // who pays in under a contributory pension
+  SHORT_LOYALTY: 15,  // workers' loyalty target lost when pensions owed go wholly unpaid (in proportion below)
+  SHORT_APPROVAL: 5,  // approval lost the same way
+  RELIEF_NORM: 0.18,  // the share of a regime's usual welfare that went to pensions before they were law
+  INC_GDP: 0.8,       // income per head as a share of output per head, roughly (for estimates on the cards)
+};
+// The pension owed per head of each class this month (elderly share × rate × income), and the total.
+function pensionOwed(c, lawIf) {
+  const E = c.econ, law = lawIf || (c.laws && c.laws.pensions) || 'none', r = SOCIAL.PENSION[law] || 0;
+  const out = { law, perHead: {}, total: 0 };
+  if (!E || !E.N || !r) return out;
+  const N = E.N, inc = E.incType || {}, old = c.elderly != null ? c.elderly : 0.06;
+  let avg = 0, n = 0;
+  for (const t of POP_KEYS) { avg += (N[t] || 0) * Math.max(0, inc[t] || 0); n += N[t] || 0; }
+  avg = n > 0 ? avg / n : 0;
+  for (const t of POP_KEYS) {
+    const each = law === 'state' ? old * r * avg : SOCIAL.CONTRIB[t] ? old * r * Math.max(0, inc[t] || 0) : 0;
+    out.perHead[t] = each; out.total += each * (N[t] || 0);
+  }
+  return out;
+}
+// What a social-reform law would cost and pay at today's numbers, for its card (null for other laws).
+function socialLawOutlook(c, cat, opt) {
+  const E = c.econ;
+  if (!E || !(E.gdpNew > 0)) return null;
+  if (cat === 'pensions') {
+    const now = pensionOwed(c).total / E.gdpNew * 100, then = pensionOwed(c, opt).total / E.gdpNew * 100, w = c.policy.welfare || 0;
+    if (!(then > 0)) return `No pensions would be owed (now ${now.toFixed(1)}% of GDP): the floor under welfare goes, and all of welfare (${w.toFixed(1)}% of GDP) would go to relief of the poor. The old would live on their savings and their families.`;
+    let t = `At today's numbers the pensions owed would cost <b>${then.toFixed(1)}% of GDP</b> (now ${now.toFixed(1)}%), a floor under welfare spending (now ${w.toFixed(1)}%).`;
+    if (then > w + 0.05) t += ` <span class="bad">Welfare would pay only ${Math.round(w / then * 100)}% of them, and nothing would be left for relief, until it rises.</span>`;
+    else t += ` ${Math.round(Math.max(0, w - then) / Math.max(1e-6, w) * 100)}% of welfare would be left for relief of the poor (now ${Math.round(Math.max(0, w - Math.min(w, now)) / Math.max(1e-6, w) * 100)}%).`;
+    return t;
+  }
+  if (cat === 'unemployment') {
+    const r0 = uiRate(c), r1 = SOCIAL.UI[opt] || 0, u = E.unemployment || 0;
+    const cost = r0 > 0 ? (E.uiShare || 0) * 100 * r1 / r0 : r1 * u * SOCIAL.INC_GDP * 100;
+    return r1 > 0 ? `The jobless would draw <b>${Math.round(r1 * 100)}%</b> of what their class earns (now ${Math.round(r0 * 100)}%). At today's unemployment (${(u * 100).toFixed(1)}%) that is about <b>${cost.toFixed(2)}% of GDP</b>, paid from contributions that match its cost over the years: more in a slump, less in a boom.`
+      : `The jobless would draw nothing (now ${Math.round(r0 * 100)}% of what their class earns) and live on relief and their savings.`;
+  }
+  return null;
+}
+
+// The share of the pensions owed that a welfare budget leaves unpaid (0 when it covers them).
+function pensionShortOf(c, policy) {
+  const f = spendFloor(c, 'welfare'), w = ((policy || c.policy).welfare) || 0;
+  return f > 0 ? clamp(1 - w / f, 0, 1) : 0;
+}
+// The least a spending line must be, in % of GDP, for what the laws promise to be paid in full.
+function spendFloor(c, key) {
+  if (key !== 'welfare') return 0;
+  const E = c.econ;
+  return E && E.pensionFloor != null ? E.pensionFloor : 0;
 }
 
 // 4c, step 1: the jobless stay jobless (ROADMAP, Milestone 4c). Laid-off laborers, workers and clerks are
@@ -1207,13 +1269,19 @@ function tickAccounts(game, warmup) {
     const pwOut = (E.pwHired || 0) * (E.pwPay || 0);
     E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
     E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
-    // Pensions come first and grow with the elderly; what is left is relief for the poor.
-    const pensionShare = clamp((c.elderly || 0.06) * 3, 0.1, 0.8);
-    E.pensionShare = pensionShare;
-    const relief = G.welfare * (1 - pensionShare), pensions = G.welfare * pensionShare;
-    const ww = N.peasants * 1.5 + N.laborers + N.workers, all = Math.max(1, POP_KEYS.reduce((s, t) => s + (N[t] || 0), 0));
+    // Pensions owed by law come first (social-reform laws, step 1); what is left is relief for the poor.
+    // Welfare below what the pensions cost pays them only in part.
+    const PO = pensionOwed(c);
+    const paidF = PO.total > 0 ? Math.min(1, G.welfare / PO.total) : 1, pensions = PO.total * paidF;
+    const relief = Math.max(0, G.welfare - pensions);
+    E.pensionShare = G.welfare > 0 ? pensions / G.welfare : 0;
+    E.pensionPaid = paidF;
+    // The floor in % of GDP, followed over a few months so the slider's mark does not jitter.
+    const floorNow = E.gdpNew > 0 ? PO.total / E.gdpNew * 100 : 0;
+    E.pensionFloor = E.pensionFloor == null ? floorNow : E.pensionFloor + (floorNow - E.pensionFloor) * smooth(1 / 6);
+    const ww = N.peasants * 1.5 + N.laborers + N.workers;
     E.welfarePC = {};
-    for (const t of POP_KEYS) E.welfarePC[t] = pensions / all + (ww > 0 ? relief * (t === 'peasants' ? 1.5 : t === 'laborers' || t === 'workers' ? 1 : 0) / ww : 0);
+    for (const t of POP_KEYS) E.welfarePC[t] = (PO.perHead[t] || 0) * paidF + (ww > 0 ? relief * (t === 'peasants' ? 1.5 : t === 'laborers' || t === 'workers' ? 1 : 0) / ww : 0);
     // Unemployment benefits: last month's jobless times a share of what their class earns.
     const rr = uiRate(c);
     let ui = 0;
