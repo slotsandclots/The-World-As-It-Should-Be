@@ -48,6 +48,7 @@ const MAP_MODES = {
   blocs: { name: 'Blocs', legend: '', blocMode: true },
   admin: { name: 'Administration', legend: 'Gold = special economic zone · teal = autonomous · brown = colonial · orange = non-core · stripes of color = federal states', province: (p, game) => adminColor(p, game) },
   hunger: { name: 'Hunger', legend: 'How well the poor eat: green = fed, orange = going hungry, red = near famine, dark red = famine. Blue where refugees are more than 3% of the people', province: p => hungerColor(p) },
+  ownership: { name: 'Ownership', legend: '', province: (p, game) => ownershipColor(p, game) },
   industry: { name: 'Industry', legend: 'Share of each province working in factories: grey = rural, orange = industrial', province: p => mixRgb([75, 78, 92], [240, 130, 40], clamp(provinceIndustry(p) / 0.4, 0, 1)) },
   elections: { name: 'Elections', legend: 'Which party carried each province at the last free election', province: (p, game) => electionColor(p, game) },
   culture: { name: 'Culture', legend: 'Each province\'s largest people; paler where it is mixed', province: (p, game) => peopleColor(p, game, 'cult') },
@@ -241,17 +242,27 @@ class MapRenderer {
   _ensure2D() {
     if (this._2dReady || !this.world) return;
     this._2dReady = true;
-    const world = this.world;
-    const { W, H, height, provOf } = world;
-    const N = W * H;
-    const S = this.S = clamp(Math.floor(Math.sqrt(2.6e6 / N)), 4, 10);
+    const { W, H } = this.world;
+    const S = this.S = clamp(Math.floor(Math.sqrt(2.6e6 / (W * H))), 4, 10);
     const FW = this.FW = W * S, FH = this.FH = H * S;
     this.canvas.width = FW;
     this.canvas.height = FH;
     this.img = this.ctx.createImageData(FW, FH);
-    const seed = hashString(String(world.seed)) & 0xffff;
+    this.detail = null;
+    // The whole map at S pixels per tile: shown at every zoom, and under the sharp detail layer while it catches up.
+    const F = this.base = this._rasterFields(0, 0, S, FW, FH, 1);
+    this.pix = F.pix;
+    if (!this.oceanBasins && typeof findOceanBasins === 'function') {
+      this.oceanBasins = findOceanBasins(this.world, this._tileFields().seaD);
+    }
+  }
 
-    // Tile fields: land height, its gradient, and distance from land at sea.
+  // Tile fields shared by every raster of the flat map: land height, its gradient, and distance from land at sea.
+  _tileFields() {
+    const world = this.world;
+    if (this._tf && this._tf.world === world) return this._tf;
+    const { W, H, height, provOf } = world;
+    const N = W * H;
     const hl = new Float32Array(N), gx = new Float32Array(N), gy = new Float32Array(N);
     for (let i = 0; i < N; i++) hl[i] = Math.max(0, height[i]);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -268,41 +279,73 @@ class MapRenderer {
         if (n >= 0 && seaD[n] > seaD[t] + 1) { seaD[n] = seaD[t] + 1; q.push(n); }
       }
     }
+    this._tf = { world, hl, gx, gy, seaD };
+    return this._tf;
+  }
 
-    const pix = this.pix = new Int32Array(FW * FH);
-    const shade = this.shade = new Float32Array(FW * FH);
-    const hgt = this.hgt = new Float32Array(FW * FH);
-    const sea = this.sea = new Uint8ClampedArray(FW * FH * 3);
-    const terr = this.terr = new Uint8ClampedArray(FW * FH * 3);
+  // Rasterize the painted map's fields for a window of the world: output pixel (px, py) shows the
+  // tile point (x0 + px / sc, y0 + py / sc). The whole-map image uses sc = S; the zoomed detail layer
+  // uses the screen's own resolution, so coasts, borders and grain are drawn sharp instead of enlarged.
+  // Noise, folds and graticules are anchored to the map (in whole-map pixels), so both rasters match.
+  // `dpr` caps line widths at the detail layer's pixels per CSS pixel.
+  _rasterFields(x0, y0, sc, FW, FH, dpr) {
+    const F = this._rasterStart(x0, y0, sc, FW, FH, dpr);
+    this._rasterRows(F, 0, FH);
+    return this._rasterFinish(F);
+  }
+
+  _rasterStart(x0, y0, sc, FW, FH, dpr) {
+    const N = FW * FH;
+    return {
+      x0, y0, sc, k: sc / this.S, dpr, FW, FH, sig: null,
+      pix: new Int32Array(N), shade: new Float32Array(N), hgt: new Float32Array(N),
+      sea: new Uint8ClampedArray(N * 3), terr: new Uint8ClampedArray(N * 3), coast: null,
+    };
+  }
+
+  // Rows [ya, yb) of the per-pixel pass: province under each pixel, relief shade, terrain tint and the parchment sea.
+  _rasterRows(F, ya, yb) {
+    const world = this.world;
+    const { W, H, provOf } = world;
+    const { x0, y0, sc, k, dpr, FW, pix, shade, hgt, sea, terr } = F;
+    const S = this.S, BW = W * S, BH = H * S;
+    const seed = hashString(String(world.seed)) & 0xffff;
+    const { hl, gx, gy, seaD } = this._tileFields();
     const lab = [0, 0, 0, 0], wt = [0, 0, 0, 0];
     const L = [-0.62, -0.62, 0.48];
-    for (let py = 0; py < FH; py++) {
+    const gs = S * 18;
+    const kg = Math.max(1, k);
+    // Graticule and equator ink: one pixel on the whole map, a fine hairline when zoomed.
+    const gridHalf = k > 1 ? clamp(k * 0.35, 0.5, 0.75 * dpr) : 0.5;
+    for (let py = ya; py < yb; py++) {
+      const ny = y0 + py / sc, bpy = ny * S;
       for (let px = 0; px < FW; px++) {
         const i = py * FW + px;
-        const nx = px / S, ny = py / S;
+        const nx = x0 + px / sc, bpx = nx * S;
         const u = nx - 0.5 + (vnoise(nx * 1.3, ny * 1.3, seed) - 0.5) * 0.55;
         const v = ny - 0.5 + (vnoise(nx * 1.3 + 31.7, ny * 1.3 + 17.3, seed) - 0.5) * 0.55;
-        const x0 = Math.floor(u), y0 = Math.floor(v);
-        const fu = u - x0, fv = v - y0;
-        const xa = clamp(x0, 0, W - 1), xb = clamp(x0 + 1, 0, W - 1), ya = clamp(y0, 0, H - 1), yb = clamp(y0 + 1, 0, H - 1);
+        const xf = Math.floor(u), yf = Math.floor(v);
+        const fu = u - xf, fv = v - yf;
+        const xa = clamp(xf, 0, W - 1), xb = clamp(xf + 1, 0, W - 1), ya = clamp(yf, 0, H - 1), yb = clamp(yf + 1, 0, H - 1);
         const t00 = ya * W + xa, t10 = ya * W + xb, t01 = yb * W + xa, t11 = yb * W + xb;
         const w00 = (1 - fu) * (1 - fv), w10 = fu * (1 - fv), w01 = (1 - fu) * fv, w11 = fu * fv;
         let n = 0;
-        const add = (l, w) => { for (let k = 0; k < n; k++) if (lab[k] === l) { wt[k] += w; return; } lab[n] = l; wt[n] = w; n++; };
+        const add = (l, w) => { for (let m = 0; m < n; m++) if (lab[m] === l) { wt[m] += w; return; } lab[n] = l; wt[n] = w; n++; };
         add(provOf[t00], w00); add(provOf[t10], w10); add(provOf[t01], w01); add(provOf[t11], w11);
         let best = 0;
-        for (let k = 1; k < n; k++) if (wt[k] > wt[best]) best = k;
+        for (let m = 1; m < n; m++) if (wt[m] > wt[best]) best = m;
         const p = lab[best];
         pix[i] = p;
         const h = hl[t00] * w00 + hl[t10] * w10 + hl[t01] * w01 + hl[t11] * w11;
-        const grain = vnoise(px * 0.35, py * 0.35, seed + 7) * 0.6 + vnoise(px * 0.08, py * 0.08, seed + 9) * 0.4;
+        // Paper grain: the fine tooth keeps its size on screen (enlarged noise shows as soft squares); the mottling stays on the map.
+        const grain = vnoise(bpx * 0.35 * kg, bpy * 0.35 * kg, seed + 7) * 0.6 + vnoise(bpx * 0.08, bpy * 0.08, seed + 9) * 0.4;
         if (p >= 0) {
           const ggx = (gx[t00] * w00 + gx[t10] * w10 + gx[t01] * w01 + gx[t11] * w11) * 9;
           const ggy = (gy[t00] * w00 + gy[t10] * w10 + gy[t01] * w01 + gy[t11] * w11) * 9;
           const len = Math.sqrt(ggx * ggx + ggy * ggy + 1);
           const dot = (-ggx * L[0] - ggy * L[1] + L[2]) / len;
           let s = 0.72 + 0.30 * dot / L[2] + h * 0.06;
-          if (h > 0.50) s += (vnoise(px * 0.5, py * 0.5, seed + 3) - 0.5) * (h - 0.50) * 0.65;
+          if (h > 0.50) s += (vnoise(bpx * 0.5, bpy * 0.5, seed + 3) - 0.5) * (h - 0.50) * 0.65;
           shade[i] = s * (0.91 + grain * 0.10);
           hgt[i] = h;
           const tc = terrainRgb(h);
@@ -315,50 +358,71 @@ class MapRenderer {
           let g = 213 + (190 - 213) * coastWash * 0.58;
           let b = 188 + (179 - 188) * coastWash * 0.58;
           const paperTex = 0.93 + grain * 0.11;
-          const ex = Math.min(px, FW - 1 - px) / FW, ey = Math.min(py, FH - 1 - py) / FH;
+          const ex = Math.min(bpx, BW - 1 - bpx) / BW, ey = Math.min(bpy, BH - 1 - bpy) / BH;
           const vig = clamp(0.89 + Math.min(ex, ey) * 2.2, 0.89, 1.0);
           // Warm upper-left study lamp falloff
-          const ldx = (px / FW - 0.34), ldy = (py / FH - 0.26);
+          const ldx = (bpx / BW - 0.34), ldy = (bpy / BH - 0.26);
           const lamp = clamp(1.04 - (ldx * ldx + ldy * ldy) * 0.24, 0.88, 1.05);
           r *= paperTex * vig * lamp; g *= paperTex * vig * lamp; b *= paperTex * vig * lamp;
           // Warm sepia latitude/longitude graticules & Equator
-          const gs = S * 18;
-          if (px % gs === 0 || py % gs === 0) { r = r * 0.82 + 115 * 0.18; g = g * 0.82 + 95 * 0.18; b = b * 0.82 + 72 * 0.18; }
-          else if (py === (FH >> 1)) { r = r * 0.78 + 98 * 0.22; g = g * 0.78 + 78 * 0.22; b = b * 0.78 + 56 * 0.22; }
+          const mx = ((bpx % gs) + gs) % gs, my = ((bpy % gs) + gs) % gs;
+          const gridD = Math.min(mx, gs - mx, my, gs - my) * k;
+          if (gridD < gridHalf) { r = r * 0.82 + 115 * 0.18; g = g * 0.82 + 95 * 0.18; b = b * 0.82 + 72 * 0.18; }
+          else if (Math.abs(bpy - (BH >> 1)) * k < gridHalf) { r = r * 0.78 + 98 * 0.22; g = g * 0.78 + 78 * 0.22; b = b * 0.78 + 56 * 0.22; }
           // Subtle 4x3 antique chart fold creases
-          const ux = px / FW, uy = py / FH;
+          const ux = bpx / BW, uy = bpy / BH;
           const fxDist = Math.min(Math.abs(ux - 0.25), Math.abs(ux - 0.5), Math.abs(ux - 0.75));
           const fyDist = Math.min(Math.abs(uy - 0.3333), Math.abs(uy - 0.6667));
-          if (fxDist < 0.005 || fyDist < 0.007) { r *= 0.975; g *= 0.975; b *= 0.975; }
+          // (the crease keeps about its whole-map width on screen when zoomed, instead of becoming a broad band)
+          const kc = Math.min(k, 1.5) / k;
+          if (fxDist < 0.005 * kc || fyDist < 0.007 * kc) { r *= 0.975; g *= 0.975; b *= 0.975; }
           sea[i * 3] = r; sea[i * 3 + 1] = g; sea[i * 3 + 2] = b;
         }
       }
     }
-    const land = new Uint8Array(FW * FH), seaMask = new Uint8Array(FW * FH);
-    for (let i = 0; i < pix.length; i++) { land[i] = pix[i] >= 0 ? 1 : 0; seaMask[i] = 1 - land[i]; }
-    const cd = chamferDist(FW, FH, land, Math.max(12, S * 3), seaMask);
-    for (let i = 0; i < pix.length; i++) {
-      if (land[i]) continue;
-      const d = cd[i] / 3;
-      if (d > S * 2.8) continue;
-      const ring = Math.abs((d / Math.max(2.5, S * 0.75)) % 1 - 0.5);
-      const fade = clamp(1 - d / (S * 2.8), 0, 1);
-      if (ring < 0.09 && d > 1.5) {
-        const k = fade * 0.28;
-        sea[i * 3] = sea[i * 3] * (1 - k) + 112 * k;
-        sea[i * 3 + 1] = sea[i * 3 + 1] * (1 - k) + 96 * k;
-        sea[i * 3 + 2] = sea[i * 3 + 2] * (1 - k) + 74 * k;
+  }
+
+  // Whole-raster passes once every row is in: engraved coast rings and the coastline ink.
+  _rasterFinish(F) {
+    const { k, dpr, FW, FH, pix, sea } = F;
+    const S = this.S, N = FW * FH;
+    // Engraved contour rings around the coasts (spacing and fade measured in whole-map pixels).
+    const land = new Uint8Array(N), seaMask = new Uint8Array(N);
+    for (let i = 0; i < N; i++) { land[i] = pix[i] >= 0 ? 1 : 0; seaMask[i] = 1 - land[i]; }
+    const ringCap = Math.max(12, S * 3);
+    const cd = chamferDist(FW, FH, land, Math.ceil(ringCap * k), seaMask);
+    const sp = Math.max(2.5, S * 0.75);
+    const ringHalf = 0.09 * sp * Math.min(k, 1.6);
+    for (let i = 0; i < N; i++) {
+      if (land[i] || cd[i] === 65535) continue;
+      const d = cd[i] / 3 / k;
+      if (d > S * 2.8 || d <= 1.5) continue;
+      const ringOut = Math.abs((d / sp) % 1 - 0.5) * sp * k;
+      const a = k > 1 ? clamp(ringHalf - ringOut + 0.5, 0, 1) : (ringOut < ringHalf ? 1 : 0);
+      if (a <= 0) continue;
+      const m = clamp(1 - d / (S * 2.8), 0, 1) * 0.28 * a;
+      sea[i * 3] = sea[i * 3] * (1 - m) + 112 * m;
+      sea[i * 3 + 1] = sea[i * 3 + 1] * (1 - m) + 96 * m;
+      sea[i * 3 + 2] = sea[i * 3 + 2] * (1 - m) + 74 * m;
+    }
+    // Coastline ink, as coverage 0-255: one pixel on the whole map, a line about a screen pixel wide when zoomed.
+    const coast = new Uint8Array(N);
+    if (k > 1) {
+      const coastW = clamp(k, 1, 1.4 * dpr);
+      const ld = chamferDist(FW, FH, seaMask, Math.ceil(coastW) + 2, land);
+      for (let i = 0; i < N; i++) {
+        if (!land[i] || ld[i] === 65535) continue;
+        coast[i] = Math.round(clamp(coastW - ld[i] / 3 + 1, 0, 1) * 255);
+      }
+    } else {
+      for (let py = 0; py < FH; py++) for (let px = 0; px < FW; px++) {
+        const i = py * FW + px;
+        if (!land[i]) continue;
+        if ((px > 0 && !land[i - 1]) || (px < FW - 1 && !land[i + 1]) || (py > 0 && !land[i - FW]) || (py < FH - 1 && !land[i + FW])) coast[i] = 255;
       }
     }
-    if (!this.oceanBasins && typeof findOceanBasins === 'function') {
-      this.oceanBasins = findOceanBasins(world, seaD);
-    }
-    this.coast = new Uint8Array(FW * FH);
-    for (let py = 0; py < FH; py++) for (let px = 0; px < FW; px++) {
-      const i = py * FW + px;
-      if (!land[i]) continue;
-      if ((px > 0 && !land[i - 1]) || (px < FW - 1 && !land[i + 1]) || (py > 0 && !land[i - FW]) || (py < FH - 1 && !land[i + FW])) this.coast[i] = 1;
-    }
+    F.coast = coast;
+    return F;
   }
 
   // Deterministic neighbor-aware Victorian cartographic pigment table (pure presentation, zero RNG).
@@ -525,18 +589,33 @@ class MapRenderer {
     opts = opts || {};
     // Fast WebGL 2 path: upload 32 KB per-province lookup table instead of repainting 2.5M pixels on CPU.
     if (this.view3d && this.view3d.active) {
+      this._hideDetail();
       this.view3d.updateState(game, opts);
       if (this.onRender) this.onRender();
       return;
     }
     this._ensure2D();
+    this._last = { game, opts };
+    this._paint(this.base, this.img, game, opts);
+    this.ctx.putImageData(this.img, 0, 0);
+    if (this.dCanvas) {
+      // Up to date: repaint the sharp layer with this month's colours. Otherwise rebuild it, unless a pan or zoom already will.
+      if (this.detail && this.detail.key === this._detailKey()) this._paintDetail();
+      else if (!this._dTimer && !this._dJob) this._scheduleDetail(this.detail ? 140 : 0);
+    }
+    if (this.onRender) this.onRender();
+  }
+
+  // Paint one raster of the flat map (the whole map, or the zoomed detail window) into an ImageData.
+  _paint(F, img, game, opts) {
     const mode = opts.mode || 'political';
     const selected = opts.selected == null ? -1 : opts.selected;
     const player = opts.player == null ? -1 : opts.player;
     const reliefK = this.reliefShade == null ? 1 : this.reliefShade;
     const { provinces } = this.world;
-    const { FW, FH, pix, shade, hgt, sea, coast, terr } = this;
-    const data = this.img.data;
+    const { FW, FH, pix, shade, hgt, sea, coast, terr, k } = F;
+    const S = this.S, bx0 = F.x0 * S, by0 = F.y0 * S;
+    const data = img.data;
     const owner = provinces.map(p => p.owner);
     const PAPER = [238, 226, 200];
     const ccol = game.countries.map(c => mixRgb(this.countryColor(game, c, mode, player), PAPER, 0.30));
@@ -547,12 +626,15 @@ class MapRenderer {
     const enemies = new Set();
     if (player >= 0) for (const w of warsOf(game, player)) for (const id of (w.a.includes(player) ? w.b : w.a)) enemies.add(id);
 
+    // Nation borders: a two-pixel line on the whole map; widened (and softened at its edge) when zoomed.
+    const borderW = k > 1 ? clamp(2 * k, 2, 3.2 * F.dpr) : 2;
+    const ext = (borderW - 2) / 2;
     const sig = owner.join(',');
-    if (this._sig !== sig) {
-      this._sig = sig;
-      const own = this._own = new Int32Array(FW * FH);
+    if (F.sig !== sig) {
+      F.sig = sig;
+      const own = F.own = new Int32Array(FW * FH);
       for (let i = 0; i < own.length; i++) own[i] = pix[i] >= 0 ? owner[pix[i]] : -1;
-      const nb = this._nb = new Uint8Array(FW * FH), landM = new Uint8Array(FW * FH);
+      const nb = F.nb = new Uint8Array(FW * FH), landM = new Uint8Array(FW * FH);
       for (let py = 0; py < FH; py++) for (let px = 0; px < FW; px++) {
         const i = py * FW + px, o = own[i];
         if (o < 0) continue;
@@ -560,10 +642,10 @@ class MapRenderer {
         if (px < FW - 1 && own[i + 1] >= 0 && own[i + 1] !== o) { nb[i] = 1; nb[i + 1] = 1; }
         if (py < FH - 1 && own[i + FW] >= 0 && own[i + FW] !== o) { nb[i] = 1; nb[i + FW] = 1; }
       }
-      this._glowR = Math.max(8, this.S * 2.2);
-      this._gd = chamferDist(FW, FH, nb, this._glowR, landM);
+      F.glowR = Math.max(8, S * 2.2);
+      F.gd = chamferDist(FW, FH, nb, Math.ceil(F.glowR * k), landM);
     }
-    const own = this._own, nb = this._nb, gd = this._gd, glowR = this._glowR;
+    const own = F.own, nb = F.nb, gd = F.gd, glowR = F.glowR;
 
     const SEL = [255, 250, 232], PLY = [242, 188, 60], BORDER = [56, 40, 26];
     for (let py = 0; py < FH; py++) {
@@ -577,37 +659,147 @@ class MapRenderer {
         else {
           const col = pcol[p];
           r = col[0]; g = col[1]; b = col[2];
-          if (hh > 0.48) { const k = (hh - 0.48) * 0.42; r += (terr[t3] - r) * k; g += (terr[t3 + 1] - g) * k; b += (terr[t3 + 2] - b) * k; }
+          if (hh > 0.48) { const m = (hh - 0.48) * 0.42; r += (terr[t3] - r) * m; g += (terr[t3 + 1] - g) * m; b += (terr[t3 + 2] - b) * m; }
         }
         let s = 1 + (shade[i] - 1) * reliefK * 0.85;
         if (o === selected) s *= 1.09;
         r *= s; g *= s; b *= s;
         const d = gd[i];
         if (d !== 65535 && !tileMode) {
-          const k = (1 - d / 3 / glowR) ** 1.7 * 0.34;
-          r *= 1 - k * 0.72; g *= 1 - k * 0.82; b *= 1 - k * 0.90;
+          const m = Math.max(0, 1 - d / 3 / k / glowR) ** 1.7 * 0.34;
+          r *= 1 - m * 0.72; g *= 1 - m * 0.82; b *= 1 - m * 0.90;
         }
-        if ((px < FW - 1 && pix[i + 1] !== p && pix[i + 1] >= 0 && own[i + 1] === o) || (py < FH - 1 && pix[i + FW] !== p && pix[i + FW] >= 0 && own[i + FW] === o)) {
+        // Province lines inside a nation: one pixel on the whole map; when zoomed, both sides, so diagonal lines stay unbroken.
+        if ((px < FW - 1 && pix[i + 1] !== p && pix[i + 1] >= 0 && own[i + 1] === o) || (py < FH - 1 && pix[i + FW] !== p && pix[i + FW] >= 0 && own[i + FW] === o)
+          || (k > 1 && ((px > 0 && pix[i - 1] !== p && pix[i - 1] >= 0 && own[i - 1] === o) || (py > 0 && pix[i - FW] !== p && pix[i - FW] >= 0 && own[i - FW] === o)))) {
           r *= 0.86; g *= 0.84; b *= 0.81;
         }
+        // Occupation and enemy hatching, anchored to the map so the stripes keep their place when zoomed.
+        const hx = bx0 + px / k, hy = by0 + py / k;
         const oc = occCol[p];
-        if (oc && (px - py + 4096) % 10 < 4) { r = r * 0.25 + oc[0] * 0.75; g = g * 0.25 + oc[1] * 0.75; b = b * 0.25 + oc[2] * 0.75; }
-        else if (enemies.has(o) && (px + py) % 9 < 2) { r = r * 0.6 + 200 * 0.4; g *= 0.6; b *= 0.6; }
+        if (oc && (((hx - hy) % 10) + 10) % 10 < 4) { r = r * 0.25 + oc[0] * 0.75; g = g * 0.25 + oc[1] * 0.75; b = b * 0.25 + oc[2] * 0.75; }
+        else if (enemies.has(o) && (hx + hy) % 9 < 2) { r = r * 0.6 + 200 * 0.4; g *= 0.6; b *= 0.6; }
+        let ba = 0, bc = BORDER;
         if (nb[i]) {
           let o2 = -1;
           if (px > 0 && own[i - 1] >= 0 && own[i - 1] !== o) o2 = own[i - 1];
           else if (px < FW - 1 && own[i + 1] >= 0 && own[i + 1] !== o) o2 = own[i + 1];
           else if (py > 0 && own[i - FW] >= 0 && own[i - FW] !== o) o2 = own[i - FW];
           else if (py < FH - 1 && own[i + FW] >= 0 && own[i + FW] !== o) o2 = own[i + FW];
-          const bc = (o === selected || o2 === selected) ? SEL : (o === player || o2 === player) ? PLY : BORDER;
-          const a = bc === BORDER ? 0.82 : 0.95;
+          bc = (o === selected || o2 === selected) ? SEL : (o === player || o2 === player) ? PLY : BORDER;
+          ba = 1;
+        } else if (ext > 0 && d !== 65535) {
+          ba = clamp(ext - d / 3 + 1, 0, 1);
+          bc = o === selected ? SEL : o === player ? PLY : BORDER;
+        }
+        if (ba > 0) {
+          const a = (bc === BORDER ? 0.82 : 0.95) * ba;
           r = r * (1 - a) + bc[0] * a; g = g * (1 - a) + bc[1] * a; b = b * (1 - a) + bc[2] * a;
-        } else if (coast[i]) { r = r * 0.34 + 58 * 0.66; g = g * 0.34 + 42 * 0.66; b = b * 0.34 + 28 * 0.66; }
+        }
+        if (coast[i] && !nb[i]) { const a = 0.66 * coast[i] / 255; r = r * (1 - a) + 58 * a; g = g * (1 - a) + 42 * a; b = b * (1 - a) + 28 * a; }
         data[o4] = r; data[o4 + 1] = g; data[o4 + 2] = b; data[o4 + 3] = 255;
       }
     }
-    this.ctx.putImageData(this.img, 0, 0);
-    if (this.onRender) this.onRender();
+  }
+
+  // ---- The sharp detail layer: the part of the flat map on screen, redrawn at the screen's own resolution.
+  attachDetail(canvas, wrap) {
+    this.dCanvas = canvas;
+    this.dCtx = canvas.getContext('2d');
+    this.dWrap = wrap;
+    this.dView = { z: 1, x: 0, y: 0 };
+    this.detail = null;
+    window.addEventListener('resize', () => this._scheduleDetail(160));
+  }
+
+  // The flat map panned or zoomed: keep the last sharp layer glued to the map, and redraw it once the view settles.
+  viewChanged(view, settled) {
+    if (!this.dCanvas) return;
+    this.dView = { z: view.z, x: view.x, y: view.y };
+    if (!settled) this._dJob = null;
+    const d = this.detail;
+    if (d) {
+      // A point p under the old view lands on x + k (p - x0) under the new one; the layer turns about its own corner.
+      const k = view.z / d.view.z;
+      const tx = view.x - d.view.x * k + (k - 1) * d.left, ty = view.y - d.view.y * k + (k - 1) * d.top;
+      this.dCanvas.style.transform = `translate(${tx}px, ${ty}px) scale(${k})`;
+    }
+    if (!settled) this._scheduleDetail(140);
+    else if (d && d.key !== this._detailKey()) this._scheduleDetail(140);
+  }
+
+  _detailKey() {
+    const v = this.dView, wr = this.dWrap.getBoundingClientRect(), mr = this.canvas.getBoundingClientRect();
+    return [v.z, v.x, v.y, wr.width, wr.height, mr.left - wr.left, mr.top - wr.top, mr.width, mr.height, window.devicePixelRatio || 1].map(n => Math.round(n * 100)).join(',');
+  }
+
+  _scheduleDetail(ms) {
+    if (!this.dCanvas) return;
+    clearTimeout(this._dTimer);
+    this._dTimer = setTimeout(() => { this._dTimer = 0; this._buildDetail(); }, ms);
+  }
+
+  _hideDetail() {
+    if (!this.dCanvas) return;
+    clearTimeout(this._dTimer);
+    this._dTimer = 0;
+    this._dJob = null;
+    this.detail = null;
+    this.dCanvas.style.display = 'none';
+  }
+
+  // Rebuild the sharp layer for the current view in slices of rows, a few milliseconds each, so zooming never
+  // freezes the game; the previous layer stays glued to the map until the new one is ready.
+  _buildDetail() {
+    if (!this.dCanvas || !this.world || !this._2dReady || !this._last || (this.view3d && this.view3d.active)) { this._hideDetail(); return; }
+    const dpr = window.devicePixelRatio || 1;
+    const wr = this.dWrap.getBoundingClientRect(), mr = this.canvas.getBoundingClientRect();
+    const { W } = this.world;
+    // Device pixels per tile on screen; the whole-map image already has S, so a sharper layer only pays when it would add detail.
+    let sc = mr.width / W * dpr;
+    const vx0 = Math.max(mr.left, wr.left), vx1 = Math.min(mr.right, wr.right);
+    const vy0 = Math.max(mr.top, wr.top), vy1 = Math.min(mr.bottom, wr.bottom);
+    if (!mr.width || vx1 - vx0 < 2 || vy1 - vy0 < 2 || sc <= this.S * 1.1) { this._hideDetail(); return; }
+    // Keep the work bounded on very large or dense screens: past the budget the layer is drawn slightly below screen resolution.
+    const area = (vx1 - vx0) * (vy1 - vy0) * dpr * dpr;
+    const q = Math.min(1, Math.sqrt(4.5e6 / area));
+    const ps = dpr * q;                       // layer pixels per CSS pixel
+    sc *= q;
+    const cssPerTile = mr.width / W;
+    const tx0 = (vx0 - mr.left) / cssPerTile, ty0 = (vy0 - mr.top) / cssPerTile;
+    const FW = Math.max(1, Math.ceil((vx1 - vx0) * ps)), FH = Math.max(1, Math.ceil((vy1 - vy0) * ps));
+    const F = this._rasterStart(tx0, ty0, sc, FW, FH, ps);
+    const job = this._dJob = { F, view: { ...this.dView }, left: vx0 - wr.left, top: vy0 - wr.top, css: [vx1 - vx0, vy1 - vy0], key: this._detailKey(), row: 0 };
+    const step = () => {
+      if (this._dJob !== job) return;
+      const t0 = performance.now();
+      let rows = Math.max(8, Math.round(60000 / FW));
+      while (job.row < FH && performance.now() - t0 < 12) {
+        const yb = Math.min(FH, job.row + rows);
+        this._rasterRows(F, job.row, yb);
+        job.row = yb;
+      }
+      if (job.row < FH) { this._dRaf = requestAnimationFrame(step); return; }
+      this._dJob = null;
+      this._rasterFinish(F);
+      const c = this.dCanvas;
+      c.width = FW; c.height = FH;
+      c.style.left = job.left + 'px'; c.style.top = job.top + 'px';
+      c.style.width = job.css[0] + 'px'; c.style.height = job.css[1] + 'px';
+      this.detail = { F, img: this.dCtx.createImageData(FW, FH), view: job.view, left: job.left, top: job.top, key: job.key };
+      this._paintDetail();
+      // The view may have moved while the rows were drawn: glue the new layer to where the map is now.
+      this.viewChanged(this.dView, true);
+      c.style.display = 'block';
+    };
+    step();
+  }
+
+  _paintDetail() {
+    const d = this.detail, last = this._last;
+    if (!d || !last) return;
+    this._paint(d.F, d.img, last.game, last.opts);
+    this.dCtx.putImageData(d.img, 0, 0);
   }
 
   // Curved quadratic-Bezier label spine along each nation's primary landmass (cached by border signature).
@@ -842,10 +1034,16 @@ class LabelLayer {
     const totalLen = lens[N];
     if (totalLen < 4) return;
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    // Letter widths only change with the font: measured once per font and letter, not every frame.
+    const wc = this._charW || (this._charW = new Map());
+    if (wc.size > 4000) wc.clear();
+    const font = ctx.font;
     const widths = [];
     let textW = 0;
     for (let i = 0; i < text.length; i++) {
-      const cw = ctx.measureText(text[i]).width;
+      const wk = font + '|' + text[i];
+      let cw = wc.get(wk);
+      if (cw === undefined) { cw = ctx.measureText(text[i]).width; wc.set(wk, cw); }
       widths.push(cw);
       textW += cw + (i < text.length - 1 ? tracking : 0);
     }
@@ -866,7 +1064,19 @@ class LabelLayer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
+    // Each letter is placed with one setTransform from the layer's own transform (no save/restore per letter),
+    // and the stroke, fill and shadow are set once per pass.
+    const m = ctx.getTransform();
+    ctx.save();
     for (let pass = 0; pass < 2; pass++) {
+      if (pass === 0) {
+        ctx.lineWidth = strokeW;
+        ctx.strokeStyle = strokeStyle;
+        if (shadowBlur > 0) { ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = shadowBlur; }
+      } else {
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = fillStyle;
+      }
       let d = cursor;
       for (let i = 0; i < text.length; i++) {
         const ch = text[i], cw = widths[i];
@@ -874,22 +1084,14 @@ class LabelLayer {
         d += cw + tracking;
         if (ch === ' ') continue;
         const [x, y, ang] = sampleAt(mid);
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(ang);
-        if (pass === 0) {
-          ctx.lineWidth = strokeW;
-          ctx.strokeStyle = strokeStyle;
-          if (shadowBlur > 0) { ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = shadowBlur; }
-          ctx.strokeText(ch, 0, 0);
-          ctx.shadowBlur = 0;
-        } else {
-          ctx.fillStyle = fillStyle;
-          ctx.fillText(ch, 0, 0);
-        }
-        ctx.restore();
+        const c = Math.cos(ang), sn = Math.sin(ang);
+        ctx.setTransform(m.a * c + m.c * sn, m.b * c + m.d * sn, m.c * c - m.a * sn, m.d * c - m.b * sn,
+          m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f);
+        if (pass === 0) ctx.strokeText(ch, 0, 0);
+        else ctx.fillText(ch, 0, 0);
       }
     }
+    ctx.restore();
   }
 
   // Subtle vintage 16-point cartographic compass rose drawn in vector paths (paper atlas mode).
