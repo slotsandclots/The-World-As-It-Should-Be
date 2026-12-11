@@ -24,12 +24,49 @@ Object.assign(UI, {
       `<span class="medal-ico">${icon('ledger', 16)}</span><span class="medal-txt"><b>${n || '—'}</b><small>${n === 1 ? 'Change' : 'Changes'}</small></span></button>`;
   },
 
+  // Where a change happens (step 3 of "Seeing the simulation move"): the province it belongs to, if it belongs
+  // somewhere. Unrest rising or stability falling: the most restless province; a movement: the province with
+  // most of the classes it grows from (where it organizes on the map); a shortage or a dearer staple: a province
+  // in famine, going hungry or with a failed harvest, else the largest, where most mouths go without; the
+  // jobless of a class or a class's living standard: the province with most of that class. Read-only.
+  // Returns { prov, why } or null.
+  chgPlace(g, c, it) {
+    if (!g || !c || !it) return null;
+    const provs = g.world.provinces.filter(p => p.owner === c.id && p.pops && p.occ == null);
+    if (!provs.length) return null;
+    const most = f => provs.reduce((b, p) => (f(p) > f(b) ? p : b), provs[0]);
+    const k = it.key || '', [kind, sub] = k.split(':');
+    if ((k === 'unrest' && it.d > 0) || (k === 'stability' && it.d < 0)) {
+      if (typeof provinceUnrest !== 'function') return null;
+      const p = most(p => provinceUnrest(g, p));
+      return provinceUnrest(g, p) >= 20 ? { prov: p.id, why: `the most restless province (unrest ${Math.round(provinceUnrest(g, p))})` } : null;
+    }
+    if (kind === 'mv' && typeof MS_MOVEMENT_BASE !== 'undefined' && MS_MOVEMENT_BASE[sub]) {
+      const base = MS_MOVEMENT_BASE[sub], p = most(p => base.reduce((t, x) => t + (p.pops[x] || 0), 0));
+      return { prov: p.id, why: `where most of its people live` };
+    }
+    if ((kind === 'shortage' || kind === 'price') && GOODS[sub] && GOODS[sub].cat === 'basic' && it.d > 0) {
+      const hungry = provs.filter(p => p.famine || (p.hunger || 0) >= 0.5 || p.harvest);
+      if (hungry.length) { const p = hungry.sort((a, b) => (b.famine ? 2 : 0) + (b.hunger || 0) - (a.famine ? 2 : 0) - (a.hunger || 0))[0]; return { prov: p.id, why: p.famine ? 'in famine' : p.harvest ? 'a failed harvest' : 'going hungry' }; }
+      const p = most(p => p.pop || 0);
+      return { prov: p.id, why: 'where most mouths go without' };
+    }
+    if ((kind === 'sol' || kind === 'jobless') && POP_TYPES[sub]) {
+      const p = most(p => p.pops[sub] || 0);
+      return { prov: p.id, why: `where most ${POP_TYPES[sub].name.toLowerCase()} live` };
+    }
+    return null;
+  },
+
   chgEntryHtml(it) {
     const arrow = it.d > 0 ? '▲' : '▼', cls = it.good === true ? 'good' : it.good === false ? 'bad' : 'muted';
     const why = it.causes && it.causes.length
       ? `<div class="chg-why"><span class="muted">${it.pull ? 'Pulled by' : 'Why'}:</span> ${it.causes.map(([k, t, gd]) => `<span class="chg-cause">${k ? esc(k) + ' ' : ''}<b class="${gd === true ? 'good' : gd === false ? 'bad' : ''}">${esc(t)}</b></span>`).join('')}</div>` : '';
     const go = it.tab && TAB_VIEW_METHODS[it.tab] ? `<button class="chg-go" data-act="chgopen" data-tab="${it.tab}" title="Open the page">›</button>` : '';
-    return `<div class="chg-item"><span class="chg-arrow ${cls}">${arrow}</span><div class="chg-main"><div class="chg-text">${esc(it.text)}</div>${why}</div><span class="chg-short ${cls}">${esc(it.short || '')}</span>${go}</div>`;
+    // Only the latest month points at a place: the map shows today, not the month a change was noted.
+    const g = App.game, c = this.player && this.player(), P = it._latest && g ? this.chgPlace(g, c, it) : null, pp = P && g.world.provinces[P.prov];
+    const place = pp ? `<div class="chg-place"><a href="#" data-act="chgplace" data-prov="${pp.id}" title="Show ${esc(pp.name)} on the map, in the left panel">📍 ${esc(pp.name)}</a> <span class="muted">· ${esc(P.why)}</span></div>` : '';
+    return `<div class="chg-item"><span class="chg-arrow ${cls}">${arrow}</span><div class="chg-main"><div class="chg-text">${esc(it.text)}</div>${why}${place}</div><span class="chg-short ${cls}">${esc(it.short || '')}</span>${go}</div>`;
   },
 
   chgMonthHtml(g, r, open) {
@@ -38,7 +75,7 @@ Object.assign(UI, {
     let body = '';
     for (const k in CHANGE_CATS) {
       if (!byCat[k]) continue;
-      body += `<div class="chg-cat">${icon(CHANGE_CATS[k].icon, 13)} ${CHANGE_CATS[k].name}</div>` + byCat[k].map(it => this.chgEntryHtml(it)).join('');
+      body += `<div class="chg-cat">${icon(CHANGE_CATS[k].icon, 13)} ${CHANGE_CATS[k].name}</div>` + byCat[k].map(it => this.chgEntryHtml(open ? Object.assign({}, it, { _latest: true }) : it)).join('');
     }
     if (r.more) body += `<div class="muted small chg-more">And ${r.more} smaller change${r.more > 1 ? 's' : ''}.</div>`;
     const good = r.items.filter(it => it.good === true).length, bad = r.items.filter(it => it.good === false).length;

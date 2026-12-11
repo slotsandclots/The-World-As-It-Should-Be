@@ -1178,6 +1178,8 @@ const UI = {
       // What changed and why (ui-changes.js): open the report, or the page an entry is about.
       case 'changes': this.openChanges(); return;
       case 'chgopen': this.tab = ds.tab; $('#tab-body').scrollTop = 0; this.renderTab(); return;
+      // A change that belongs somewhere (ui-changes.js chgPlace): its province in the left panel, selected on the map.
+      case 'chgplace': if (typeof MapSide !== 'undefined' && MapSide.enabled && MapSide.enabled()) MapSide.openProvince(+ds.prov); else { this.selProv = +ds.prov; App.redraw(); this.renderTab(); } return;
       // The Journal window (ui-journal.js).
       case 'journal': this.openJournal(); return;
       case 'gstab': this.gs = Object.assign(this.gs || {}, { tab: ds.k }); Workspace.renderWindows(); return;
