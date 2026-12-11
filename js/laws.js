@@ -573,7 +573,7 @@ function tickIGLeaders(game, c) {
       if (loy < 50) c.factions[f] = clamp(loy - 0.12 * (ch.skills.cha / 5), 0, 100);
       if (loy < 25 && rng.chance(0.012)) {
         adjust(c, { unrest: 6, stability: -2 });
-        logNews(game, `${ch.name} leads the ${FACTIONS[f].name.toLowerCase()} into the streets of ${c.name}.`, 'crisis', [c.id]);
+        logNews(game, `${ch.name} leads the ${f === 'business' ? 'businessmen' : FACTIONS[f].name.toLowerCase()} into the streets of ${c.name}.`, 'crisis', [c.id]);
         if (isPlayer(game, c)) notify(game, `${FACTIONS[f].name} Take to the Streets`, `${ch.name}, the radical leader of the ${FACTIONS[f].name.toLowerCase()}, has called mass demonstrations. Unrest +6.`, { charId: ch.id });
       }
       if (loy > 60 && rng.chance(0.02)) ch.stance = 'moderate';

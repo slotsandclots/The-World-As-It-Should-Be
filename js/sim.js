@@ -831,7 +831,8 @@ function declareWar(game, aId, bId, opts) {
   return war;
 }
 
-function joinWar(game, war, id, side) {
+// quiet: the caller writes its own line of news (a late entry says why it joins; worldwar.js).
+function joinWar(game, war, id, side, quiet) {
   if (war.a.includes(id) || war.b.includes(id)) return;
   war[side].push(id);
   game.mapDirty = true;
@@ -840,7 +841,7 @@ function joinWar(game, war, id, side) {
   const enemies = side === 'a' ? war.b : war.a;
   for (const e of enemies) { setRel(game, id, e, -100); removeAlly(game, id, e); removeTrade(game, id, e); }
   const c = game.countries[id];
-  logNews(game, `${c.name} joins the ${war.name} on the side of ${game.countries[war[side][0]].name}.`, 'war', [id]);
+  if (!quiet) logNews(game, `${c.name} joins the ${war.name} on the side of ${game.countries[war[side][0]].name}.`, 'war', [id]);
   for (const s of subjectsOf(game, id)) {
     if (SUBJECT_TYPES[s.subjectType].joinsWars && !war.a.includes(s.id) && !war.b.includes(s.id)) joinWar(game, war, s.id, side);
   }
