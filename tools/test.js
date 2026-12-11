@@ -4785,6 +4785,102 @@ test('interface files stay read-only so the simulation can move to a Web Worker'
   assert(!hits.length, 'UI files mutated simulation state directly:\n' + hits.join('\n'));
 });
 
+// The simulation in a background thread (ROADMAP 16c): the page's copy of the game and the worker.
+test('a snapshot gives the page a copy of the game that matches it and steps on to the same game', () => {
+  const r = run(`(() => {
+    const A = createGame('snap1', { size: 'small', countries: 8 }); setPlayer(A, 0);
+    for (let i = 0; i < 18; i++) { tick(A); A.pending.length = 0; }
+    const h0 = gameStateHash(A);
+    // Across a structured clone, as postMessage carries it.
+    const snap = structuredClone(snapshotGame(A)), ws = structuredClone(worldStatic(A));
+    const unchanged = gameStateHash(A) === h0;
+    const B = gameFromStatic(ws, snap);
+    const same = gameStateHash(B) === h0;
+    // Provinces reached from elsewhere are the page's own province objects, never copies.
+    let ownProvs = true;
+    for (const c of B.countries) for (const p of c._provs || []) if (B.world.provinces[p.id] !== p) ownProvs = false;
+    const views = JSON.stringify(interestTargets(A, A.countries[0])) === JSON.stringify(interestTargets(B, B.countries[0]));
+    for (let i = 0; i < 12; i++) { tick(A); A.pending.length = 0; tick(B); B.pending.length = 0; }
+    const stepsSame = gameStateHash(A) === gameStateHash(B);
+    // Applied again in place: the same game and world objects, the new numbers.
+    const world = B.world, prov0 = B.world.provinces[0];
+    tick(A); A.pending.length = 0;
+    applySnapshot(B, structuredClone(snapshotGame(A)));
+    const inPlace = B.world === world && B.world.provinces[0] === prov0 && gameStateHash(B) === gameStateHash(A);
+    // A key pointing straight at a province, from the game or from another province, arrives as the page's province.
+    A.__focus = A.world.provinces[3]; A.world.provinces[2].__link = A.world.provinces[5];
+    applySnapshot(B, structuredClone(snapshotGame(A)));
+    const direct = B.__focus === B.world.provinces[3] && B.world.provinces[2].__link === B.world.provinces[5];
+    delete A.__focus; delete A.world.provinces[2].__link;
+    // A province in a Set has nowhere to go on the page: the snapshot refuses it instead of losing it.
+    A.__set = new Set([A.world.provinces[1]]);
+    let setRefused = false;
+    try { snapshotGame(A); } catch (e) { setRefused = /Set or Map/.test(e.message); }
+    delete A.__set;
+    return { unchanged, same, ownProvs, views, stepsSame, inPlace, direct, setRefused };
+  })()`);
+  for (const k of Object.keys(r)) assert(r[k], k + ' failed: ' + JSON.stringify(r));
+});
+
+test('the background worker runs the same game as the page, commands included', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'simworker.js'), 'utf8'), ctx, { filename: 'simworker.js' });
+  const r = run(`(() => {
+    const server = new SimServer();
+    // Every message and answer crosses a structured clone, as between the page and a worker.
+    const send = m => structuredClone(server.handle(structuredClone(m)));
+    const a = send({ id: 1, type: 'new', seed: 'wk1', opts: { size: 'small', countries: 8 }, player: 0 });
+    const page = gameFromStatic(a.world, a.snap);
+    const direct = createGame('wk1', { size: 'small', countries: 8 }); setPlayer(direct, 0);
+    const cmds = [['setPolicy', 'tax', 0.31], ['queueResearch', TECH_KEYS.find(id => techAvailable(direct.countries[0], id))], ['performDomestic', DOMESTIC_ACTIONS[0].id]];
+    const results = [];
+    for (let m = 0; m < 12; m++) {
+      if (m === 3) for (const [name, ...args] of cmds) {
+        const ans = send({ id: 10 + m, type: 'cmd', name, args });
+        results.push(JSON.stringify(ans.result) === JSON.stringify(simCommand(direct, name, args)));
+        applySnapshot(page, ans.snap);
+      }
+      // A whole month as a step by hand runs it; in the middle, the same month a week at a time.
+      if (m === 6) for (const mode of ['week', 'rest']) applySnapshot(page, send({ id: 100 + m, type: 'step', mode }).snap);
+      else applySnapshot(page, send({ id: 100 + m, type: 'step', mode: m === 7 ? 'tick' : 'month' }).snap);
+      if (m === 6) { stepGame(direct); while ((direct.week || 0) < 3) stepGame(direct); }
+      else { tick(direct); if (m !== 7 && baseStepMonths(SYSTEMS) < 1) while ((direct.week || 0) < 3) stepGame(direct); }
+      page.pending.length = 0; direct.pending.length = 0; server.game.pending.length = 0;
+    }
+    const h = send({ id: 200, type: 'hash' }).hash;
+    const saved = send({ id: 201, type: 'save' });
+    const loaded = send({ id: 202, type: 'load', text: saved.text });
+    const bad = send({ id: 203, type: 'cmd', name: 'nope', args: [] });
+    const obj = send({ id: 204, type: 'cmd', name: 'setPolicy', args: [{ x: 1 }, 1] });
+    return {
+      workerMatchesNode: h === gameStateHash(direct),
+      pageMatchesWorker: gameStateHash(page) === h,
+      commandResults: results.length === 3 && results.every(Boolean),
+      saveLoad: saved.ok && loaded.ok && !!loaded.snap && loaded.snap.provs.length === page.world.provinces.length,
+      unknownRefused: !bad.ok && /Unknown command/.test(bad.error),
+      objectRefused: !obj.ok && /plain arguments/.test(obj.error),
+      idsEchoed: a.id === 1 && bad.id === 203,
+    };
+  })()`);
+  for (const k of Object.keys(r)) assert(r[k], k + ' failed: ' + JSON.stringify(r));
+});
+
+test('the worker loads the same simulation files as the page and the headless tools', () => {
+  const fs = require('fs'), path = require('path');
+  const SIM_FILES = require('../js/simfiles.js');
+  const { SIM_FILES: loaded } = require('./load');
+  assert(loaded === SIM_FILES, 'tools/load.js should read js/simfiles.js');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'simworker.js'), 'utf8');
+  assert(/importScripts\('simfiles\.js'\)/.test(src) && /SIM_FILES\.map/.test(src), 'simworker.js should load js/simfiles.js and every file it lists');
+  for (const f of ['commands', 'snapshot']) assert(SIM_FILES.includes(f), f + '.js should be a simulation file');
+  for (const f of ['simworker', 'simhost', 'simfiles']) assert(!SIM_FILES.includes(f), f + '.js is not a simulation file');
+  // A worker has no page: the simulation files must not reach for it at load time.
+  for (const f of SIM_FILES) {
+    const code = fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+    assert(!/^(const|let|var)\s+\w+\s*=\s*(document|window)\./m.test(code), f + '.js reads the page at load time');
+  }
+});
+
 test('outliner & explain breakdowns: faction targets match interestTargets exactly and stay read-only', () => {
   const r = run(`(() => {
     const g = createGame('explain1', { size: 'small', countries: 8 }); setPlayer(g, 0);

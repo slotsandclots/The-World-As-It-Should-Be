@@ -11,6 +11,10 @@
 // Interface only: reads world and game state without altering the simulation.
 // Without WebGL 2 (or via the "2D" button) the flat 2D canvas renderer stays available.
 
+// Life on the map (maplife.js) on the tabletop: the instanced meshes and how many of each fit.
+const MAP3D_LIFE_MESHES = ['shipsMesh', 'trainsLocoMesh', 'trainsCarMesh', 'lifeMillsMesh', 'lifeScaffoldMesh', 'lifeWallsMesh', 'lifeCranesMesh', 'smokeMesh'];
+const MAP3D_LIFE_CAP = { VEHICLES: 260, WORKS: 48, SITES: 64, SMOKE: 640 };
+
 const MAP3D = {
   RELIEF: 2.30,       // sculpted miniature alpine height (never sheer vertical cliff walls)
   RIDGES: 0.88,       // crisp alpine ridge peaks (visual only)
@@ -176,6 +180,7 @@ class Map3D {
 
   setWorld(world) {
     this.world = world;
+    this._cityMills = null;
     this._ownerSig = null;
     this._citySig = null;
     const { W, H, height, provOf } = world;
@@ -193,10 +198,7 @@ class Map3D {
     this.disposeMesh('forestsMesh');
     this.disposeMesh('broadleafMesh');
     this.disposeMesh('citiesMesh');
-    this.disposeMesh('trainsLocoMesh');
-    this.disposeMesh('trainsCarMesh');
-    this.disposeMesh('shipsMesh');
-    this.disposeMesh('smokeMesh');
+    for (const k of MAP3D_LIFE_MESHES) this.disposeMesh(k);
     if (this.tileStaticTex) this.tileStaticTex.dispose();
     if (this.tileFieldsTex) this.tileFieldsTex.dispose();
     if (this.borderDistTex) this.borderDistTex.dispose();
@@ -336,7 +338,7 @@ class Map3D {
     this.buildRiversMesh(riverData.paths);
     this.buildRoadsMesh(this.roadEdges);
     this.buildForestsMesh(world);
-    this.buildShipsSystem(world);
+    this.buildLifeSystem();
 
     this.resetView(true);
   }
@@ -921,9 +923,6 @@ class Map3D {
   // and arched stone / iron-truss river bridges (all in a single batched GPU draw call).
   buildCitiesMesh(game) {
     this.disposeMesh('citiesMesh');
-    this.disposeMesh('trainsLocoMesh');
-    this.disposeMesh('trainsCarMesh');
-    this.disposeMesh('smokeMesh');
     if (!this.world || !game || typeof createWorldModelBuilder !== 'function') return;
 
     const { W, H, provOf, provinces } = this.world;
@@ -1029,6 +1028,7 @@ class Map3D {
           if (canPlace(fx, fz, 0.26)) {
             const fy = Math.max(0.04, this.rawElevation(fx, fz));
             stampFactory(B, fx, fy, fz, fAng + 0.4, isCap ? 0.42 : 0.36, staticEmitters);
+            staticEmitters[staticEmitters.length - 1].prov = p.id;
             placed.push([fx, fz, 0.26]);
           }
         }
@@ -1081,33 +1081,40 @@ class Map3D {
       this.scene.add(this.citiesMesh);
     }
 
-    this._staticSmokeEmitters = staticEmitters;
-    this.buildTrainsSystem(game);
-    this.buildSmokeSystem();
+    // A city's mill smokes only if the simulation lists it among the industrial centres (updateLife).
+    this._cityMills = new Map();
+    for (const e of staticEmitters) if (e.prov != null) this._cityMills.set(e.prov, e);
+    if (this.life) this.life.snap = null;
   }
 
-  // Animated 3D Victorian Steam Trains (locomotive + 2 trailing coaches curving along rail lines).
-  buildTrainsSystem(game) {
-    this.disposeMesh('trainsLocoMesh');
-    this.disposeMesh('trainsCarMesh');
-    this.trainRoutes = [];
-    if (!this.world || !this.roadEdges || typeof buildTrainRoutes !== 'function') return;
-    const routes = buildTrainRoutes(this.world, this.roadEdges, game);
-    this.trainRoutes = routes;
-    const n = routes.length;
-    if (!n) return;
-
-    const mkInst = (geo, count, scale) => {
-      const posArr = new Float32Array(count * 4);
-      const scArr = new Float32Array(count).fill(scale);
+  // ------------------------------------------------------------------ life on the map (ROADMAP 14i step 6)
+  // Everything here moves because the simulation says so: steamships and goods trains on the busiest trade lanes,
+  // smoke from the industrial centres while their works run, building sites where projects are under way.
+  // It reads maplife.js (snapshot, routes, vehicles), so the flat map and the tabletop never disagree. Fixed
+  // pools of instances, built once per world; each frame only fills the positions in use.
+  buildLifeSystem() {
+    for (const k of MAP3D_LIFE_MESHES) this.disposeMesh(k);
+    if (typeof buildMillGeometry !== 'function') return;
+    const C = MAP3D_LIFE_CAP;
+    const mk = (prop, geo, cap, scale, vert, extra) => {
+      const posArr = new Float32Array(cap * 4), scArr = new Float32Array(cap).fill(scale);
       const posAttr = new THREE.InstancedBufferAttribute(posArr, 4);
       posAttr.setUsage(THREE.DynamicDrawUsage);
       geo.setAttribute('aInstPos', posAttr);
-      geo.setAttribute('aInstScale', new THREE.InstancedBufferAttribute(scArr, 1));
-      geo.instanceCount = count;
+      const scAttr = new THREE.InstancedBufferAttribute(scArr, 1);
+      scAttr.setUsage(THREE.DynamicDrawUsage);
+      geo.setAttribute('aInstScale', scAttr);
+      let growArr = null, growAttr = null;
+      if (extra) {
+        growArr = new Float32Array(cap).fill(1);
+        growAttr = new THREE.InstancedBufferAttribute(growArr, 1);
+        growAttr.setUsage(THREE.DynamicDrawUsage);
+        geo.setAttribute('aInstGrow', growAttr);
+      }
+      geo.instanceCount = 0;
       const mat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
-        vertexShader: MAP3D_TRAFFIC_VERT,
+        vertexShader: vert || MAP3D_TRAFFIC_VERT,
         fragmentShader: MAP3D_MODEL_FRAG,
         uniforms: Object.assign({}, this.sharedUniforms),
         transparent: true,
@@ -1115,96 +1122,30 @@ class Map3D {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.frustumCulled = false;
       mesh.renderOrder = 4;
+      mesh.visible = false;
       this.scene.add(mesh);
-      return { mesh, posAttr, posArr };
+      this[prop] = mesh;
+      return { mesh, posAttr, posArr, scAttr, scArr, growAttr, growArr, cap, base: scale };
     };
-
-    const loco = mkInst(buildLocomotiveGeometry(), n, 0.42);
-    const cars = mkInst(buildRailCarGeometry(), n * 2, 0.40);
-    this.trainsLocoMesh = loco.mesh;
-    this._trainLocoAttr = loco.posAttr;
-    this._trainLocoArr = loco.posArr;
-    this.trainsCarMesh = cars.mesh;
-    this._trainCarAttr = cars.posAttr;
-    this._trainCarArr = cars.posArr;
-  }
-
-  // Animated 3D Victorian Ocean Steamships gliding along coastal sea-lanes.
-  buildShipsSystem(world) {
-    this.disposeMesh('shipsMesh');
-    this.shipRoutes = [];
-    if (!world || typeof buildShipRoutes !== 'function') return;
-    const routes = buildShipRoutes(world, this.lastGame);
-    this.shipRoutes = routes;
-    const n = routes.length;
-    if (!n) return;
-    const geo = buildSteamshipGeometry();
-    const posArr = new Float32Array(n * 4);
-    const scArr = new Float32Array(n).fill(0.46);
-    const posAttr = new THREE.InstancedBufferAttribute(posArr, 4);
-    posAttr.setUsage(THREE.DynamicDrawUsage);
-    geo.setAttribute('aInstPos', posAttr);
-    geo.setAttribute('aInstScale', new THREE.InstancedBufferAttribute(scArr, 1));
-    geo.instanceCount = n;
-    const mat = new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      vertexShader: MAP3D_TRAFFIC_VERT,
-      fragmentShader: MAP3D_MODEL_FRAG,
-      uniforms: Object.assign({}, this.sharedUniforms),
-      transparent: true,
-    });
-    this.shipsMesh = new THREE.Mesh(geo, mat);
-    this.shipsMesh.frustumCulled = false;
-    this.shipsMesh.renderOrder = 4;
-    this.scene.add(this.shipsMesh);
-    this._shipAttr = posAttr;
-    this._shipArr = posArr;
-  }
-
-  // Instanced animated 3D smoke & steam puffs for factory chimneys, moving steam locomotives, and ocean steamships.
-  buildSmokeSystem() {
-    this.disposeMesh('smokeMesh');
-    if (typeof buildSmokePuffGeometry !== 'function') return;
-    const stat = this._staticSmokeEmitters || [];
-    const nTrains = (this.trainRoutes && this.trainRoutes.length) || 0;
-    const nShips = (this.shipRoutes && this.shipRoutes.length) || 0;
-    const puffsPer = 3;
-    const total = (stat.length + nTrains + nShips) * puffsPer;
-    if (!total) return;
-
-    const emArr = new Float32Array(total * 4);
-    const prArr = new Float32Array(total * 4);
-    let idx = 0;
-    for (const e of stat) {
-      for (let k = 0; k < puffsPer; k++) {
-        emArr[idx * 4] = e.x; emArr[idx * 4 + 1] = e.y; emArr[idx * 4 + 2] = e.z; emArr[idx * 4 + 3] = e.lift;
-        prArr[idx * 4] = 0.24; prArr[idx * 4 + 1] = k / puffsPer + hash2(idx, k, 601) * 0.2; prArr[idx * 4 + 2] = e.size; prArr[idx * 4 + 3] = e.tint;
-        idx++;
-      }
-    }
-    this._trainSmokeStart = idx;
-    for (let i = 0; i < nTrains; i++) {
-      for (let k = 0; k < puffsPer; k++) {
-        emArr[idx * 4] = -999; emArr[idx * 4 + 1] = 0; emArr[idx * 4 + 2] = -999; emArr[idx * 4 + 3] = 0.30;
-        prArr[idx * 4] = 0.55; prArr[idx * 4 + 1] = k / puffsPer + i * 0.17; prArr[idx * 4 + 2] = 0.10; prArr[idx * 4 + 3] = 0.96;
-        idx++;
-      }
-    }
-    this._shipSmokeStart = idx;
-    for (let i = 0; i < nShips; i++) {
-      for (let k = 0; k < puffsPer; k++) {
-        emArr[idx * 4] = -999; emArr[idx * 4 + 1] = -1; emArr[idx * 4 + 2] = -999; emArr[idx * 4 + 3] = 0.35;
-        prArr[idx * 4] = 0.34; prArr[idx * 4 + 1] = k / puffsPer + i * 0.23; prArr[idx * 4 + 2] = 0.10; prArr[idx * 4 + 3] = 0.44;
-        idx++;
-      }
-    }
-
+    this.life = {
+      ships: mk('shipsMesh', buildSteamshipGeometry(), C.VEHICLES, 0.46),
+      locos: mk('trainsLocoMesh', buildLocomotiveGeometry(), C.VEHICLES, 0.42),
+      cars: mk('trainsCarMesh', buildRailCarGeometry(), C.VEHICLES * 2, 0.40),
+      mills: mk('lifeMillsMesh', buildMillGeometry(), C.WORKS, 0.38),
+      scaffolds: mk('lifeScaffoldMesh', buildScaffoldGeometry(), C.SITES, 0.5),
+      walls: mk('lifeWallsMesh', buildSiteWallsGeometry(), C.SITES, 0.5, MAP3D_GROW_VERT, true),
+      cranes: mk('lifeCranesMesh', buildCraneGeometry(), C.SITES, 0.5),
+      snap: null, works: new Map(), sites: new Map(),
+    };
+    // Smoke and steam: puffs from the works' chimneys and from every engine's stack and ship's funnels.
+    const total = C.SMOKE;
     const geo = buildSmokePuffGeometry();
-    const emAttr = new THREE.InstancedBufferAttribute(emArr, 4);
-    emAttr.setUsage(THREE.DynamicDrawUsage);
+    const emArr = new Float32Array(total * 4), prArr = new Float32Array(total * 4);
+    const emAttr = new THREE.InstancedBufferAttribute(emArr, 4), prAttr = new THREE.InstancedBufferAttribute(prArr, 4);
+    emAttr.setUsage(THREE.DynamicDrawUsage); prAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aEmitter', emAttr);
-    geo.setAttribute('aParam', new THREE.InstancedBufferAttribute(prArr, 4));
-    geo.instanceCount = total;
+    geo.setAttribute('aParam', prAttr);
+    geo.instanceCount = 0;
     const mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: MAP3D_SMOKE_VERT,
@@ -1216,84 +1157,141 @@ class Map3D {
     this.smokeMesh = new THREE.Mesh(geo, mat);
     this.smokeMesh.frustumCulled = false;
     this.smokeMesh.renderOrder = 5;
+    this.smokeMesh.visible = false;
     this.scene.add(this.smokeMesh);
-    this._smokeEmAttr = emAttr;
-    this._smokeEmArr = emArr;
-    this._smokePuffsPer = puffsPer;
-    this.updateTraffic(0);
+    this.life.smoke = { emArr, prArr, emAttr, prAttr, cap: total };
   }
 
-  // Advance every moving 3D steam train (with articulated trailing coaches), ocean steamship, and dynamic steam emitter.
-  updateTraffic(sec) {
-    if (!this.world || typeof sampleArcSpline !== 'function') return;
-    const pp = this._smokePuffsPer || 3;
-    let smokeDirty = false;
+  // Where the tabletop draws a province's works: the city's own mill when it has one, else a mill at the spot
+  // the flat map uses. Tile coordinates, or null when the province is not an industrial centre.
+  lifeWorksAt(prov) {
+    const w = this.life && this.life.works.get(prov);
+    return w ? [w.x, w.z] : null;
+  }
 
-    if (this.trainRoutes && this.trainRoutes.length && this._trainLocoArr) {
-      const la = this._trainLocoArr, ca = this._trainCarArr;
-      for (let i = 0; i < this.trainRoutes.length; i++) {
-        const rt = this.trainRoutes[i], sp = rt.spline;
-        const cycle = (sec * rt.speed / sp.total + rt.phase) % 2;
-        const rev = cycle > 1;
-        const f = rev ? 2 - cycle : cycle;
-        const headD = f * sp.total;
-        const dirSign = rev ? -1 : 1;
-        const head = sampleArcSpline(sp, headD);
-        const yaw = rev ? head.yaw + Math.PI : head.yaw;
-        const y0 = Math.max(0.03, this.rawElevation(head.x, head.z));
-        const o4 = i * 4;
-        la[o4] = head.x; la[o4 + 1] = y0; la[o4 + 2] = head.z; la[o4 + 3] = yaw;
+  // And its building site (scaffold, walls and crane), or null when the site is not modelled.
+  lifeSiteAt(prov) {
+    const s = this.life && this.life.sites.get(prov);
+    return s ? [s.x, s.z] : null;
+  }
 
-        // Two articulated passenger/freight coaches trailing smoothly around every bend!
-        for (let c = 0; c < 2; c++) {
-          const carD = clamp(headD - dirSign * (0.44 + c * 0.40), 0, sp.total);
-          const cp = sampleArcSpline(sp, carD);
-          const cy = Math.max(0.03, this.rawElevation(cp.x, cp.z));
-          const c4 = (i * 2 + c) * 4;
-          ca[c4] = cp.x; ca[c4 + 1] = cy; ca[c4 + 2] = cp.z; ca[c4 + 3] = rev ? cp.yaw + Math.PI : cp.yaw;
-        }
-        // Update locomotive's moving white steam emitter
-        if (this._smokeEmArr && this._trainSmokeStart != null) {
-          const base = this._trainSmokeStart + i * pp;
-          for (let k = 0; k < pp; k++) {
-            const s4 = (base + k) * 4;
-            this._smokeEmArr[s4] = head.x;
-            this._smokeEmArr[s4 + 1] = y0;
-            this._smokeEmArr[s4 + 2] = head.z;
+  // The flat map's spot for a glyph, moved in toward the province's centre until it stands on dry land.
+  lifeLandSpot(game, prov, slot, spacing) {
+    const p = game.world.provinces[prov], [sx, sz] = MapLife.spotOf(game, prov, slot, spacing);
+    const cx = p.lx + 0.5, cz = p.ly + 0.5;
+    for (let k = 0; k <= 4; k++) {
+      const f = k / 4, x = sx + (cx - sx) * f, z = sz + (cz - sz) * f;
+      if (sampleWarpLandWeight(this.world, this.seed, x, z) >= 0.58) return [x, z];
+    }
+    return [cx, cz];
+  }
+
+  // Fills the life pools for this frame (called only when the 3D props are drawn). Returns how many instances are live.
+  updateLife(t) {
+    const L = this.life;
+    if (!L) return 0;
+    const counts = { ships: 0, locos: 0, cars: 0, mills: 0, scaffolds: 0, smoke: 0 };
+    const ML = typeof MapLife !== 'undefined' ? MapLife : null;
+    const game = typeof App !== 'undefined' ? App.game : null;
+    const live = !!(ML && game && game.world === this.world && ML.active() && ML.snap && ML.snap.game === game);
+    if (live) {
+      // Life keeps the game's time (MapLife.tick): paused, the ships and trains stand still.
+      const now = ML.tick(t), T = ML.time(now), layers = ML.layers, sm = L.smoke;
+      this._lifeT = now;
+      const puff = (x, y, z, lift, speed, phase, size, tint) => {
+        if (counts.smoke >= sm.cap) return;
+        const o = counts.smoke++ * 4;
+        sm.emArr[o] = x; sm.emArr[o + 1] = y; sm.emArr[o + 2] = z; sm.emArr[o + 3] = lift;
+        sm.prArr[o] = speed; sm.prArr[o + 1] = phase; sm.prArr[o + 2] = size; sm.prArr[o + 3] = tint;
+      };
+      const put = (P, i, x, y, z, yaw, scale) => {
+        const o = i * 4;
+        P.posArr[o] = x; P.posArr[o + 1] = y; P.posArr[o + 2] = z; P.posArr[o + 3] = yaw;
+        if (P.scArr[i] !== scale) { P.scArr[i] = scale; P.scAttr.needsUpdate = true; }
+      };
+      // Ships and goods trains on the trade lanes, heading from seller to buyer; the engine draws two wagons.
+      if (layers.trade) {
+        for (const vh of ML.vehicles(game, T)) {
+          const yaw = Math.atan2(-vh.hx, vh.hy), f = 0.35 + 0.65 * vh.fade;
+          if (vh.sea) {
+            if (counts.ships >= L.ships.cap) continue;
+            const i = counts.ships++;
+            put(L.ships, i, vh.x, -1, vh.y, yaw, L.ships.base * f);
+            puff(vh.x, -1, vh.y, 0.30, 0.34, i * 0.23, 0.09, 0.44);
+          } else {
+            if (counts.locos >= L.locos.cap) continue;
+            const i = counts.locos++, y0 = Math.max(0.03, this.rawElevation(vh.x, vh.y));
+            put(L.locos, i, vh.x, y0, vh.y, yaw, L.locos.base * f);
+            for (let c = 0; c < 2; c++) {
+              const cd = vh.d - vh.dir * (0.46 + c * 0.40);
+              const cp = lifeSample(vh.r, cd), cy = Math.max(0.03, this.rawElevation(cp.x, cp.y));
+              const cyaw = Math.atan2(-cp.dx * vh.dir, cp.dy * vh.dir);
+              put(L.cars, counts.cars++, cp.x, cy, cp.y, cyaw, L.cars.base * f);
+            }
+            puff(vh.x, y0, vh.y, 0.26, 0.55, i * 0.17, 0.09, 0.96);
           }
-          smokeDirty = true;
         }
       }
-      this._trainLocoAttr.needsUpdate = true;
-      this._trainCarAttr.needsUpdate = true;
-    }
-
-    if (this.shipRoutes && this.shipRoutes.length && this._shipArr) {
-      const sa = this._shipArr;
-      for (let i = 0; i < this.shipRoutes.length; i++) {
-        const rt = this.shipRoutes[i], sp = rt.spline;
-        const cycle = (sec * rt.speed / sp.total + rt.phase) % 2;
-        const rev = cycle > 1;
-        const f = rev ? 2 - cycle : cycle;
-        const pos = sampleArcSpline(sp, f * sp.total);
-        const yaw = rev ? pos.yaw + Math.PI : pos.yaw;
-        const o4 = i * 4;
-        sa[o4] = pos.x; sa[o4 + 1] = -1; sa[o4 + 2] = pos.z; sa[o4 + 3] = yaw;
-        if (this._smokeEmArr && this._shipSmokeStart != null) {
-          const base = this._shipSmokeStart + i * pp;
-          for (let k = 0; k < pp; k++) {
-            const s4 = (base + k) * 4;
-            this._smokeEmArr[s4] = pos.x;
-            this._smokeEmArr[s4 + 1] = -1;
-            this._smokeEmArr[s4 + 2] = pos.z;
-          }
-          smokeDirty = true;
+      // The industrial centres: a mill (the city's own, else one beside it), smoking as hard as its works run.
+      const snap = ML.snap;
+      if (L.snap !== snap) {
+        L.snap = snap;
+        L.works.clear();
+        const spacing = typeof provinceSpacing === 'function' ? provinceSpacing(game) : 8;
+        for (const w of snap.works) {
+          const own = this._cityMills && this._cityMills.get(w.prov);
+          if (own) { L.works.set(w.prov, { w, x: own.x, z: own.z, y: own.y, lift: own.lift, size: own.size, own: true }); continue; }
+          const [x, z] = this.lifeLandSpot(game, w.prov, 1, spacing);
+          const yaw = hash2(w.prov, 5, 433) * Math.PI * 2, sc = L.mills.base;
+          const c = Math.cos(yaw), s = Math.sin(yaw), [mx, my, mz] = MAP3D_LIFE_CHIMNEY;
+          L.works.set(w.prov, { w, x, z, y: Math.max(0.04, this.rawElevation(x, z)), yaw, own: false,
+            cx: x + (mx * c - mz * s) * sc, cz: z + (mx * s + mz * c) * sc, lift: my * sc, size: 0.2 * sc });
+        }
+        // Building sites, your nation's first if there are more than fit; each on dry land near the flat map's spot.
+        L.sites.clear();
+        const me = ML.me, list = Object.values(snap.sites).sort((a, b) => (b.owner === me) - (a.owner === me) || b.n - a.n);
+        for (const st of list.slice(0, L.scaffolds.cap)) {
+          const [x, z] = this.lifeLandSpot(game, st.prov, 2, spacing);
+          const yaw = hash2(st.prov, 7, 439) * Math.PI, sc = 0.42 + Math.min(0.2, Math.sqrt(st.n) * 0.06);
+          const c = Math.cos(yaw), s = Math.sin(yaw), ox = 0.62 * sc, oz = 0.30 * sc;
+          L.sites.set(st.prov, { st, x, z, y: Math.max(0.04, this.rawElevation(x, z)), yaw, sc, kx: x + ox * c - oz * s, kz: z + ox * s + oz * c });
         }
       }
-      this._shipAttr.needsUpdate = true;
+      if (layers.industry) {
+        const maxRun = snap.works.reduce((m, w) => Math.max(m, w.run + w.idle), 1);
+        for (const e of L.works.values()) {
+          const w = e.w, size = w.run + w.idle, share = w.run / Math.max(1e-6, size);
+          if (!e.own && counts.mills < L.mills.cap) put(L.mills, counts.mills++, e.x, e.y, e.z, e.yaw, L.mills.base);
+          // Smoke while the works run: more puffs, and bigger, the harder they run; none when they stand idle.
+          const big = Math.sqrt(size / maxRun);
+          const puffs = Math.round(Math.min(5, 2 + 3 * big) * share);
+          const cx = e.own ? e.x : e.cx, cz = e.own ? e.z : e.cz, ps = e.size * (1 + 0.9 * big) * (0.7 + 0.5 * share);
+          for (let k = 0; k < puffs; k++) puff(cx, e.y, cz, e.lift, 0.2 + 0.05 * share, k / puffs + hash2(w.prov, k, 601) * 0.2, ps, 0.26);
+        }
+        // Building sites: the walls rise with the work done; the crane's jib swings slowly.
+        for (const e of L.sites.values()) {
+          const i = counts.scaffolds++, st = e.st;
+          put(L.scaffolds, i, e.x, e.y, e.z, e.yaw, e.sc);
+          put(L.walls, i, e.x, e.y, e.z, e.yaw, e.sc);
+          const g = Math.max(0.04, st.prog);
+          if (L.walls.growArr[i] !== g) { L.walls.growArr[i] = g; L.walls.growAttr.needsUpdate = true; }
+          put(L.cranes, i, e.kx, e.y, e.kz, e.yaw + Math.sin(T * 0.5 + st.prov) * 1.3, e.sc);
+        }
+      }
     }
-
-    if (smokeDirty && this._smokeEmAttr) this._smokeEmAttr.needsUpdate = true;
+    const set = (P, n) => {
+      if (P.mesh.geometry.instanceCount !== n) P.mesh.geometry.instanceCount = n;
+      P.mesh.visible = n > 0;
+      if (n) P.posAttr.needsUpdate = true;
+    };
+    set(L.ships, counts.ships); set(L.locos, counts.locos); set(L.cars, counts.cars);
+    set(L.mills, counts.mills); set(L.scaffolds, counts.scaffolds); set(L.walls, counts.scaffolds); set(L.cranes, counts.scaffolds);
+    if (this.smokeMesh) {
+      this.smokeMesh.geometry.instanceCount = counts.smoke;
+      this.smokeMesh.visible = counts.smoke > 0;
+      if (counts.smoke) { L.smoke.emAttr.needsUpdate = true; L.smoke.prAttr.needsUpdate = true; }
+    }
+    return counts.ships + counts.locos + counts.cars + counts.mills + counts.scaffolds * 3 + counts.smoke;
   }
 
   // ------------------------------------------------------------------ fast per-province state upload (<0.05 ms)
@@ -1392,6 +1390,8 @@ class Map3D {
     this.resize();
     this.dirty = true;
     this.labelsDirty = true;
+    // Life on the map hands its drawing between this map's frames and its own loop: wake it now.
+    if (typeof MapLife !== 'undefined' && MapLife.kick) MapLife.kick();
   }
 
   resize() {
@@ -1511,6 +1511,12 @@ class Map3D {
 
   frame(t) {
     if (!this.active || !this.world) { this.last = t; return; }
+    this.frameMap(t);
+    // Life on the map's ink (news, migrants, envoys; everything when zoomed out) is drawn in step with this camera.
+    if (typeof MapLife !== 'undefined' && MapLife.frame3d) MapLife.frame3d(t);
+  }
+
+  frameMap(t) {
     const dt = Math.min(0.08, ((t - (this.last || t)) || 16) / 1000);
     this.last = t;
     // Smooth WASD / Arrow-key panning proportional to camera height.
@@ -1563,12 +1569,9 @@ class Map3D {
       if (this.broadleafMesh) this.broadleafMesh.visible = showProps;
       if (this.citiesMesh) this.citiesMesh.visible = showProps;
       if (this.roadsMesh) this.roadsMesh.visible = paper < 0.62;
-      if (this.trainsLocoMesh) this.trainsLocoMesh.visible = showProps;
-      if (this.trainsCarMesh) this.trainsCarMesh.visible = showProps;
-      if (this.shipsMesh) this.shipsMesh.visible = showProps;
-      if (this.smokeMesh) this.smokeMesh.visible = paper < 0.56;
-
-      if (showProps) this.updateTraffic(t * 0.001);
+      // Life on the map: ships, trains, works and building sites read from the simulation (maplife.js).
+      if (showProps) this.updateLife(t);
+      else if (this.life) for (const k of MAP3D_LIFE_MESHES) if (this[k]) this[k].visible = false;
 
       if (this.sharedUniforms) {
         this.sharedUniforms.uTime.value = t * 0.001;
