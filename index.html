@@ -17,7 +17,10 @@
   <link rel="stylesheet" href="css/diploweb.css">
   <link rel="stylesheet" href="css/workspace.css">
   <link rel="stylesheet" href="css/govscreen.css">
+  <link rel="stylesheet" href="css/changes.css">
+  <link rel="stylesheet" href="css/journal.css">
   <link rel="stylesheet" href="css/tabletop.css">
+  <link rel="stylesheet" href="css/mapside.css">
 </head>
 <body>
   <header id="topbar">
@@ -45,6 +48,7 @@
       <div id="map-inner">
         <canvas id="map"></canvas>
       </div>
+      <canvas id="map-detail"></canvas>
       <canvas id="labels"></canvas>
       <div id="map-zoom"><button data-zoom="in" title="Zoom in (or scroll)">+</button><button data-zoom="out" title="Zoom out">−</button><button data-zoom="reset" title="Reset view">⤢</button><button id="map-style" class="hidden" title="Map style: Auto (Paper atlas zoomed out, 3D relief zoomed in)">Auto</button><button id="map-3d" title="Flat map">2D</button></div>
       <div id="outliner" class="hidden" aria-label="Outliner"></div>
@@ -105,6 +109,7 @@
   <script src="js/characters.js"></script>
   <script src="js/agency.js"></script>
   <script src="js/houses.js"></script>
+  <script src="js/firms.js"></script>
   <script src="js/tech.js"></script>
   <script src="js/movements.js"></script>
   <script src="js/figures.js"></script>
@@ -114,6 +119,8 @@
   <script src="js/historybook.js"></script>
   <script src="js/events.js"></script>
   <script src="js/events-more.js"></script>
+  <script src="js/approaches.js"></script>
+  <script src="js/journal.js"></script>
   <script src="js/revanchism.js"></script>
   <script src="js/worldwar.js"></script>
   <script src="js/civilwar.js"></script>
@@ -128,8 +135,10 @@
   <script src="js/ui-views.js"></script>
   <script src="js/ui-dialogs.js"></script>
   <script src="js/ui-house.js"></script>
+  <script src="js/ui-business.js"></script>
   <script src="js/alerts.js"></script>
   <script src="js/outliner.js"></script>
+  <script src="js/changes.js"></script>
   <script src="js/newspaper.js"></script>
   <script src="js/exposure.js"></script>
   <script src="js/winners.js"></script>
@@ -139,11 +148,15 @@
   <script src="js/ui-charts.js"></script>
   <script src="js/ui-govscreen.js"></script>
   <script src="js/ui-econscreen.js"></script>
+  <script src="js/ui-changes.js"></script>
+  <script src="js/ui-journal.js"></script>
   <script src="js/ui-tradescreen.js"></script>
   <script src="js/tradeview.js"></script>
   <script src="js/capitalview.js"></script>
   <script src="js/ui-trade.js"></script>
+  <script src="js/mapside.js"></script>
   <script src="js/saves.js"></script>
   <script src="js/main.js"></script>
+  <script src="js/perfhud.js"></script>
 </body>
 </html>

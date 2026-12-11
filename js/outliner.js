@@ -69,6 +69,14 @@ function outlinerSections(game, c) {
   }
   if (polItems.length) secs.push({ id: 'bills', title: 'Bills & promises', icon: 'politics', items: polItems });
 
+  // National goals (journal.js): each open goal, how far along, and the months left.
+  if (typeof journalView === 'function') {
+    const JV = journalView(game, c);
+    if (JV.active.length) secs.push({ id: 'goals', title: 'National goals', icon: 'politics', items: JV.active.map(r => ({
+      label: `${r.icon} ${r.title}`, detail: `${Math.round(r.progress * 100)}% · ${r.left}m`, cls: r.onTrack, tab: 'journal',
+    })) });
+  }
+
   // 3. Upcoming elections (for democracies / sham elections)
   const gv = GOVS[c.gov];
   if (gv && gv.elections === 'free' && !c.emergency && c.nextElection != null) {
@@ -186,6 +194,14 @@ function outlinerSections(game, c) {
   }
   if (buildItems.length) secs.push({ id: 'build', title: 'Construction & tech', icon: 'economy', items: buildItems });
 
+  // What changed this month (changes.js): the largest moves, each opening the month's report with its reasons.
+  const rep = typeof latestChanges === 'function' ? latestChanges(game) : null;
+  if (rep && rep.items.length) {
+    const items = rep.items.slice(0, 4).map(it => ({ label: it.label, detail: it.short, cls: it.good === true ? 'good' : it.good === false ? 'bad' : 'muted', tab: 'changes' }));
+    if (rep.items.length > 4 || rep.more) items.push({ label: `+${rep.items.length - 4 + (rep.more || 0)} more changes`, detail: 'why', cls: 'muted', tab: 'changes' });
+    secs.splice(secs.length && secs[0].id === 'wars' ? 1 : 0, 0, { id: 'changes', title: 'This month', icon: 'ledger', items });
+  }
+
   return secs.map(s => Object.assign(s, { count: s.items.length }));
 }
 
@@ -198,7 +214,9 @@ function factionLoyaltyParts(game, c, f) {
   const atWar = isAtWar(game, c.id);
   const growthA = c.growthAvg * 1200;
   const parts = [];
-  const add = (label, v) => { if (Math.abs(v) >= 0.0001) parts.push([label, v]); };
+  // Parts too small to show are still counted, so the sum matches interestTargets exactly.
+  let hidden = 0;
+  const add = (label, v) => { if (Math.abs(v) >= 0.0001) parts.push([label, v]); else hidden += v || 0; };
 
   if (f === 'military') {
     add('Base', 32);
@@ -262,15 +280,15 @@ function factionLoyaltyParts(game, c, f) {
   }
   const dem = interestDemand(c, f);
   const unmet = dem ? -Math.min(6, lawPreference(c, dem.cat, dem.opt, f) * 0.35) : 0;
-  if (Math.abs(unmet) >= 0.0001) add(`Unmet demand (${LAW_CATS[dem.cat].opts[dem.opt].name})`, unmet);
+  if (dem) add(`Unmet demand (${LAW_CATS[dem.cat].opts[dem.opt].name})`, unmet);
   const rad = typeof radicalWingPressure === 'function' ? radicalWingPressure(c, f) : 0;
-  if (Math.abs(rad) >= 0.0001) add('Radical wing pressure', -rad);
+  add('Radical wing pressure', -rad);
   add('Leader traits', T[f] || 0);
   add('Cabinet ministers', CF.factions[f] || 0);
   add('Laws', LF[f] || 0);
   add('Temporary effects', M[f] || 0);
 
-  const rawSum = parts.reduce((s, x) => s + x[1], 0);
+  const rawSum = parts.reduce((s, x) => s + x[1], 0) + hidden;
   const target = clamp(rawSum, 0, 100);
   return { current: c.factions[f] == null ? 50 : c.factions[f], target, rawSum, parts, demand: dem };
 }
