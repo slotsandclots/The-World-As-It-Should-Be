@@ -282,6 +282,21 @@ const { chromium } = require('playwright');
   if (!(await page.$('.ws-win .gs-drawer'))) errors.push('Clicking a good on the trade screen should show where it comes from and goes');
   await page.click('.ws-win [data-act="tstab"][data-k="partners"]'); await drain();
   await page.evaluate(() => { UI.ts = null; const w = Workspace.prefs.windows.find(x => x.tab === 'tradescreen'); if (w) Workspace.closeWindow(w.id); });
+  // The people screen: the talk of the country, a household card for each class, the wants, the provinces.
+  await openTab('pops');
+  await page.click('#tab-body [data-act="peoplescreen"]'); await drain();
+  if (!(await page.$('.ws-win .ps-voices li'))) errors.push('The people screen should tell the talk of the country');
+  const psCards = await page.$$eval('.ws-win .ps-card', els => els.length);
+  if (psCards < 4) errors.push('The people screen should show a household card for each class: ' + psCards);
+  await page.click('.ws-win [data-act="pstab"][data-k="wants"]'); await drain();
+  if (!(await page.$('.ws-win .ps-want'))) errors.push('The people screen should list what the people want');
+  await page.click('.ws-win [data-act="pstab"][data-k="places"]'); await drain();
+  const psRows = await page.$$eval('.ws-win .ps-places tr.click', els => els.length), nP = await page.evaluate(() => App.game.world.provinces.filter(p => p.owner === App.game.player && p.pops).length);
+  if (psRows !== nP) errors.push(`The people screen should list all ${nP} of our provinces: ` + psRows);
+  await page.click('.ws-win .ps-places tr.click >> nth=0'); await drain();
+  if (await page.evaluate(() => UI.selProv) == null) errors.push('Clicking a province on the people screen should select it');
+  await page.click('.ws-win [data-act="pstab"][data-k="peoples"]'); await drain();
+  await page.evaluate(() => { UI.ps = null; UI.selProv = null; if (typeof MapSide !== 'undefined') MapSide.close(); const w = Workspace.prefs.windows.find(x => x.tab === 'peoplescreen'); if (w) Workspace.closeWindow(w.id); });
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
   if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');
@@ -759,6 +774,31 @@ const { chromium } = require('playwright');
   await openTab('pops');
   await page.hover('#tab-body [data-tip^="pop:"] >> nth=0');
   if (!/Basic needs/.test((await page.textContent('#tip')) || '')) errors.push('Pop needs hover breakdown did not show basic needs');
+  // Arrows on the pages' numbers (ui-trends.js): the figures as last month began are remembered by the
+  // interface, and a figure that moved since shows which way. Plant a baseline that differs, and check.
+  { const tr = await page.evaluate(() => {
+      const g = App.game, c = UI.player();
+      // The months played so far (by the worker where one runs) left a baseline as each month began.
+      const lived = UI._trend && UI._trend.g === g && UI._trend.prev && UI._trend.prevM != null && UI._trend.prevM < g.month;
+      if (!lived) return 'no baseline was kept as the months went by: ' + JSON.stringify(UI._trend && { m: UI._trend.m, prevM: UI._trend.prevM, same: UI._trend.g === g });
+      const T = UI.trendUpdate(g, c);
+      if (!T || !T.cur || T.cur.unemp == null) return 'no snapshot';
+      const prev = Object.assign({}, T.cur);
+      prev.unemp = T.cur.unemp + 1.5;
+      const someClass = Object.keys(T.cur).find(k => k.startsWith('sol:'));
+      prev[someClass] = T.cur[someClass] - 4;
+      const keep = { prev: T.prev, prevM: T.prevM };
+      T.prev = prev; T.prevM = g.month - 1;
+      UI.renderTab();
+      const un = document.querySelector('#tab-body .page-trend[data-trend="unemp"]');
+      const cl = document.querySelector(`#tab-body .page-trend[data-trend="${someClass}"]`);
+      T.prev = keep.prev; T.prevM = keep.prevM;
+      UI.renderTab();
+      if (!un || !/▼1\.5/.test(un.textContent) || !un.classList.contains('good')) return 'unemployment arrow: ' + (un ? un.outerHTML : 'missing');
+      if (!cl || !/▲4/.test(cl.textContent) || !cl.classList.contains('good')) return 'class arrow: ' + (cl ? cl.outerHTML : 'missing');
+      return 'ok';
+    });
+    if (tr !== 'ok') errors.push('The Pops page should show arrows for figures that moved since last month: ' + tr); }
   await openTab('trade');
   if (!(await page.$('#tab-body table.list'))) errors.push('The Trade screen should list our trade by good');
   { const tt = await page.$eval('#tab-body', el => el.textContent);

@@ -760,6 +760,8 @@ const UI = {
 
 
   refresh() {
+    // The pages' arrows (ui-trends.js): the figures as each month began, kept before any page is drawn.
+    if (this.trendUpdate && App.game) this.trendUpdate(App.game, this.player());
     this.renderTopbar();
     if (this.refreshTip) this.refreshTip();
     if (!this.dragging) this.renderTab();
@@ -1160,6 +1162,16 @@ const UI = {
       case 'govscreen': this.openGovScreen(); return;
       case 'econscreen': this.openEconScreen(); return;
       case 'tradescreen': this.openTradeScreen(); return;
+      // The people screen (ui-peoplescreen.js): open it, switch its tab, show a province it names.
+      case 'peoplescreen': this.openPeopleScreen(); return;
+      case 'pstab': this.ps = Object.assign(this.ps || {}, { tab: ds.k }); Workspace.renderWindows(); return;
+      case 'psprov': {
+        const p = +ds.prov;
+        this.selProv = p;
+        if (typeof MapSide !== 'undefined' && MapSide.enabled()) MapSide.openProvince(p); else this.renderTab();
+        App.redraw();
+        return;
+      }
       case 'tstab': this.ts = Object.assign(this.ts || {}, { tab: ds.k }); Workspace.renderWindows(); return;
       case 'tsgood': { const ts = this.ts || (this.ts = {}); const gi = ds.gi === '' ? null : +ds.gi; ts.tab = 'goods'; ts.gi = ts.gi === gi ? null : gi; Workspace.renderWindows(); return; }
       case 'estab': this.es = Object.assign(this.es || {}, { tab: ds.k }); Workspace.renderWindows(); return;
