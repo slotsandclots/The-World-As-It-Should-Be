@@ -164,6 +164,8 @@ const SCENE_SKIES = {
 };
 
 const EVENT_SCENES = {
+  // Approaches from abroad (approaches.js)
+  loanPlea: 'bank', armsPlea: 'army', mediation: 'peace', borderClaim: 'army', commonThreat: 'diplomacy', famineAid: 'harvest', tradeTreaty: 'harbor', tributeDemand: 'palace', knowHow: 'university',
   // Core & character events
   strike: 'crowd', students: 'crowd', agitation: 'crowd', march: 'crowd',
   scandal: 'press', ministerScandal: 'press', scandalBreaks: 'press', manifesto: 'press', press: 'press',

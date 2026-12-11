@@ -161,7 +161,9 @@ test('save and load round-trip', () => {
   assert(r.same, 'reloaded game differs');
   assert(r.bad.length === 0, r.bad.join('; '));
   // A tripwire for unexpected growth (saves live in IndexedDB; localStorage, ~5M characters, is the fallback).
-  assert(r.size < 6.6e5, 'save is too large for local storage: ' + r.size); // 6.5e5 until inventories (4c step 5) added three small maps of goods per nation
+  // A tripwire, raised from 650,000 as features added to the save: inventories (4c step 5, three small maps of goods per nation),
+  // the approaches from abroad (14e step 4, more news in the capped log), the journal of goals (6.8e5) and the named firms (about 5% of a save).
+  assert(r.size < 7.3e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
@@ -6605,6 +6607,50 @@ test('event cadence: a quiet player hears from the world more often, a decision 
   assert(r.afterNotice === 0.35 && r.afterElection === 0.08, 'a notice is not a decision; an election is, and resets the count: ' + JSON.stringify(r));
   assert(r.kept && r.same, 'a save keeps the quiet count: ' + JSON.stringify(r));
   assert(r.aiFresh === 0.08 && r.aiQuiet === 0.08 + 0.03 * 7, 'AI nations follow the same cadence from their last event: ' + JSON.stringify(r));
+});
+
+test('the world reaches out: a nation in need asks another, the player gets a dialog and AI nations answer by the same rule', () => {
+  const r = run(`(() => {
+    const g = createGame('approach-1', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive), P = g.countries[0], A = alive.find(c => c.id !== 0), B = alive.find(c => c.id !== 0 && c.id !== A.id);
+    // A loan: B is short of foreign currency, A has reserves to spare.
+    A.econ.reserves = reserveTarget(A) * 5; A.econ.payCrisis = null; A.debt.crisis = 0; A.lentAt = null;
+    B.econ.payCrisis = g.month; setRel(g, A.id, B.id, 30);
+    const needs = APPROACH_NEEDS.loanPlea(g, B), wants = APPROACH_TARGETS.loanPlea(g, B, A) > 0;
+    const ev = eventById('loanPlea'), ctx = Object.assign(ev.setup(g, A, { from: B.id }), { from: B.id, _setup: true });
+    const t0 = A.treasury, fx0 = B.econ.stateFx || 0, reps0 = (g.reparations || []).length;
+    resolveEventFor(g, A, ev, 0, ctx);
+    const loan = (g.reparations || []).slice(reps0).find(x => x.loan && x.from === B.id && x.to === A.id);
+    const lent = t0 - A.treasury, gotFx = (B.econ.stateFx || 0) - fx0, months = loan && loan.months;
+    // The same approach put to the player is a dialog with the asker's options.
+    const ctxP = Object.assign(ev.setup(g, P, { from: B.id }), { from: B.id, _setup: true });
+    presentEvent(g, P, ev, ctxP);
+    const item = g.pending.find(p => p.type === 'event' && p.id === 'loanPlea');
+    const shown = !!item && item.ctx.from === B.id && eventOptions(g, P, item).length >= 1;
+    g.pending.length = 0;
+    // A border commission: no war between the two for two years.
+    const bc = eventById('borderClaim'), bctx = { from: B.id, _setup: true };
+    g.truces = {}; resolveEventFor(g, A, bc, 1, bctx);
+    const truce = hasTruce(g, A.id, B.id) && truceUntil(g, A.id, B.id) >= g.month + APPROACH.BORDER_TRUCE;
+    // Mediation between two AI nations can end their war.
+    g.truces = {}; const w = declareWar(g, A.id, B.id); w.start = g.month - 12; w.exA = 90; w.exB = 90;
+    const med = eventById('mediation'), C = alive.find(c => c.id !== 0 && c.id !== A.id && c.id !== B.id);
+    let ended = false;
+    for (let i = 0; i < 30 && !ended; i++) { resolveEventFor(g, C, med, 0, { from: B.id, enemy: A.id, war: w.id, _setup: true }); ended = !g.wars.includes(w); }
+    // Over a few years the world makes approaches, every nation among the askers but the player.
+    for (let m = 0; m < 60; m++) { tick(g); g.pending.length = 0; }
+    const made = Object.values(g.stats.approaches || {}).reduce((t, x) => t + x, 0);
+    const saved = deserializeGame(serializeGame(g));
+    return { needs, wants, lent, gotFx, loan: !!loan, months, shown, truce, ended, made, kept: JSON.stringify(saved.countries[B.id].approached) === JSON.stringify(g.countries[B.id].approached), playerAsks: !!g.countries[0].approached };
+  })()`);
+  assert(r.needs && r.wants, 'a nation in a payments crisis asks a nation with reserves to spare: ' + JSON.stringify(r));
+  assert(r.lent > 0 && r.gotFx > 0 && r.loan && r.months === 60, 'the loan is paid out in foreign currency and repaid over five years: ' + JSON.stringify(r));
+  assert(r.shown, 'the player gets the approach as an event with the asker in it: ' + JSON.stringify(r));
+  assert(r.truce, 'a border commission keeps the peace for two years: ' + JSON.stringify(r));
+  assert(r.ended, 'a mediated peace can end a war between two AI nations: ' + JSON.stringify(r));
+  assert(r.made > 0 && r.kept && !r.playerAsks, 'AI nations make approaches on their own, kept in saves; the player is never made to ask: ' + JSON.stringify(r));
 });
 
 test('inventories (4c step 5): unsold goods beyond the usual go into stock, overstocked firms cut output, and stock sells off', () => {

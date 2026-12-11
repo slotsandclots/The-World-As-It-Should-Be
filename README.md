@@ -118,6 +118,7 @@ Characters are managed from the Leader tab: appoint and dismiss ministers, honor
 **War & diplomacy.**
 - Relations follow ideological distance and leaders' diplomatic skill.
 - Diplomatic actions: trade deals, defensive alliances (allies get called in), funding rebels (whose arms strengthen uprisings for three years), sending arms and funds to a side in a foreign civil war or war of secession, wars of conquest.
+- **The world comes to you:** other nations approach you when their situation calls for it. One short of foreign currency asks for a loan (lent from your reserves and repaid over five years, at a friendly or a hard rate); one at war asks to buy arms or to be given them; one losing a war asks you to broker a peace; one with claims on your provinces presses them (pay, open a border commission that keeps the peace for two years, or refuse); a neighbor of an infamous power proposes an alliance against it; a nation in famine asks for relief; a nation proposes a commercial treaty; one researching what you already know asks for your engineers (sell licenses, share, or keep your secrets); and a much stronger neighbor may demand tribute. AI nations make and answer the same approaches to each other by the same rules, and the news says what they chose.
 - Provinces change hands at the front. Take an enemy's capital (or most of its land) and it capitulates.
 - **Conquest has costs:**
   - **Infamy:** wars of aggression and taking land raise infamy, which sours relations with everyone.
