@@ -385,15 +385,16 @@ Object.assign(UI, {
     if (!V.length) return '';
     const row = v => {
       let act = '';
+      if (!v.yes && typeof lawDealRefusal === 'function' && !lawDealRefusal(g, c, v)) act += ` <button class="small" data-act="lawact" data-a="deal" data-p="${esc(String(v.id))}" title="Money for their regions (wages and contracts in the provinces they won) buys their votes for this law">Win them over: ${fmtMoney(lawDealCost(g, c, v))}</button>`;
       if (!v.yes) {
         const no = lawPromiseRefusal(g, c, v), T = no ? null : lawPromiseTerm(g, c, v);
-        if (no) act = ` <span class="muted" title="${esc(no)}">no promise</span>`;
+        if (no) act += ` <span class="muted" title="${esc(no)}">no promise</span>`;
         else if (T) {
           const what = `${T.label} ${T.dir > 0 ? 'at least' : 'at most'} ${policyLabel(T.key, T.to)}`;
-          act = ` <button class="small" data-act="lawact" data-a="promise" data-p="${esc(String(v.id))}" title="Promise them ${esc(what.toLowerCase())} for two years, once this law passes. No money, but it binds the sliders; breaking it means they will not take our word for five years and legitimacy falls.">Promise: ${esc(what)}</button>`;
+          act += ` <button class="small" data-act="lawact" data-a="promise" data-p="${esc(String(v.id))}" title="Promise them ${esc(what.toLowerCase())} for two years, once this law passes. No money, but it binds the sliders; breaking it means they will not take our word for five years and legitimacy falls.">Promise: ${esc(what)}</button>`;
         }
       }
-      return `<div class="kv small"><span><span class="swatch" style="background:${v.color};width:10px;height:10px"></span> ${esc(v.name)}${v.gov ? ' <span class="muted">(government)</span>' : ''}${v.promised ? ' <span class="muted">(a promise)</span>' : ''}</span><span><span class="${v.yes ? 'good' : 'bad'}">${v.yes ? 'for' : 'against'}</span> · ${v.seats} seats${act}</span></div>`;
+      return `<div class="kv small"><span><span class="swatch" style="background:${v.color};width:10px;height:10px"></span> ${esc(v.name)}${v.gov ? ' <span class="muted">(government)</span>' : ''}${v.promised ? ' <span class="muted">(a promise)</span>' : v.dealt ? ' <span class="muted">(a deal)</span>' : ''}</span><span><span class="${v.yes ? 'good' : 'bad'}">${v.yes ? 'for' : 'against'}</span> · ${v.seats} seats${act}</span></div>`;
     };
     return `<div class="small law-voters" style="margin-top:4px">${V.map(row).join('')}</div>`;
   },
