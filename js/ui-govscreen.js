@@ -111,7 +111,7 @@ Object.assign(UI, {
       h += this.donutHtml('gs-base', pieOf('The power base', 'share', Object.entries(gv.base).map(([f, w]) => ({ key: f, label: FACTIONS[f].name, value: w / bw, detail: `Weight in deciding bills; loyalty ${Math.round(c.factions[f])}.` })), 1), { title: gv.elections === 'free' ? 'Until the first election: the power base' : 'Who must agree' });
     }
     const R = c.reform;
-    h += R ? `<div class="small gs-bill">Before the house: <a href="#" data-act="gspick" data-cat="${R.cat}" data-opt="${R.opt}"><b>${esc(LAW_CATS[R.cat].opts[R.opt].name)}</b></a> · support <b class="${(R.support || 0) >= 0.5 ? 'good' : 'bad'}">${pct(R.support || 0)}</b> · ${Math.round(R.progress)}% through</div>`
+    h += R ? `<div class="small gs-bill">Before the house: <a href="#" data-act="gspick" data-cat="${R.cat}" data-opt="${R.opt}"><b>${esc(LAW_CATS[R.cat].opts[R.opt].name)}</b></a> · support <b class="${(R.support || 0) >= 0.5 ? 'good' : 'bad'}">${pct(R.support || 0)}</b> · ${Math.round(R.progress)}% through${this.gsLobbyNote(g, c)}</div>`
       : `<div class="small muted gs-bill">No law is before the house: one reform at a time.</div>`;
     h += '</div>';
     // The ruling party and where it stands on each law.

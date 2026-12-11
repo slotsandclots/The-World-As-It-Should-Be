@@ -17,7 +17,7 @@ Object.assign(UI, {
   viewBusiness(c, g) {
     const F = firmsOf(c), K = firmConcentration(g, c), model = econModelOf(c);
     let h = `<div class="card"><h3>Business</h3>
-      <p class="small muted">The great firms of ${esc(c.name)} and the people who own them. A firm holds part of the private industry and land; the rest belongs to small owners. Each firm keeps part of its profit, borrows from the banks, builds in its own lines, buys out small owners and weak rivals, and can go bankrupt, on its owner's judgment, not yours. For now they do not yet lobby or threaten.</p>`;
+      <p class="small muted">The great firms of ${esc(c.name)} and the people who own them. A firm holds part of the private industry and land; the rest belongs to small owners. Each firm keeps part of its profit, borrows from the banks, builds in its own lines, buys out small owners and weak rivals, and can go bankrupt, on its owner's judgment, not yours. They spend money on politics too: they lobby for and against the bill before the house, pay the party they favour before an election, and buy newspapers.${GOVS[c.gov].elections === 'free' ? '' : ' Where no free parliament decides, their lobbying is bribery and feeds corruption.'}</p>`;
     if (!model.privateOwners) h += `<p class="small warn">Under ${esc(model.name.toLowerCase())} the firms own nothing that earns: ${model.id === 'planned' ? 'the state runs every enterprise' : 'the workers own the enterprises'}. Their owners wait for better days.</p>`;
     if (!F.length) return h + `<p class="small muted">No great firms. Small owners hold all of the private industry.</p></div>`;
     const jobs = F.reduce((s, f) => s + f.jobs, 0);
@@ -27,12 +27,12 @@ Object.assign(UI, {
       <div class="kv small"><span>Jobs in their works</span><b>${fmtPop(jobs)}</b></div></div>`;
     const pick = this.bizPick != null ? F.find(f => f.id === this.bizPick) : null;
     if (pick) h += this.firmCardHtml(c, g, pick);
-    h += `<div class="card"><h4 style="margin-top:0">The firms</h4><table class="list small biz-table"><tr><th></th><th>Firm</th><th>Owner</th><th title="Levels of buildings it owns">Works</th><th>Jobs</th><th title="Its share of the owners' profit, a year">Profit</th><th title="Cash in hand, and what it owes its banks">Cash · debt</th><th title="What its owner thinks of ${esc(c.leader.name)}">Opinion</th></tr>`;
+    h += `<div class="card"><h4 style="margin-top:0">The firms</h4><table class="list small biz-table"><tr><th></th><th>Firm</th><th>Owner</th><th title="Levels of buildings it owns">Works</th><th>Jobs</th><th title="Its share of the owners' profit, a year">Profit</th><th title="Cash in hand, and what it owes its banks">Cash · debt</th><th title="What its owner thinks of ${esc(c.leader.name)}">Opinion</th><th title="Money spent lobbying and given to parties, all told">Politics</th></tr>`;
     for (const f of F.slice().sort((a, b) => (b.profitY || 0) - (a.profitY || 0))) {
       const op = Math.round(f.ch.opL || 0);
       h += `<tr class="click${pick === f ? ' sel' : ''}" data-act="firm" data-id="${f.id}"><td>${this.firmSwatch(f)}</td><td><b>${esc(f.name)}</b><div class="muted">${esc(BUILDINGS[f.core].name)}${f.board ? ' · run by a board' : ''}</div></td>
         <td>${esc(f.ch.name)}<div class="muted">${f.ch.age} · ${TYCOON_GOALS[f.ch.bizGoal] ? TYCOON_GOALS[f.ch.bizGoal].icon + ' ' + esc(TYCOON_GOALS[f.ch.bizGoal].name.toLowerCase()) : ''}</div></td>
-        <td>${f.levels}</td><td>${fmtPop(f.jobs)}</td><td class="${f.profitY < 0 ? 'bad' : ''}">${fmtMoney((f.profitY || 0) / 1e6)}</td><td>${fmtMoney((f.cash || 0) / 1e6)}${f.debt > 0 ? ` · <span class="${(f.distress || 0) >= 2 ? 'bad' : 'warn'}">${fmtMoney(f.debt / 1e6)}</span>` : ''}</td><td class="${op > 5 ? 'good' : op < -5 ? 'bad' : ''}">${fmtSigned(op, 0)}</td></tr>`;
+        <td>${f.levels}</td><td>${fmtPop(f.jobs)}</td><td class="${f.profitY < 0 ? 'bad' : ''}">${fmtMoney((f.profitY || 0) / 1e6)}</td><td>${fmtMoney((f.cash || 0) / 1e6)}${f.debt > 0 ? ` · <span class="${(f.distress || 0) >= 2 ? 'bad' : 'warn'}">${fmtMoney(f.debt / 1e6)}</span>` : ''}</td><td class="${op > 5 ? 'good' : op < -5 ? 'bad' : ''}">${fmtSigned(op, 0)}</td><td>${this.firmPoliticsCell(c, f)}</td></tr>`;
     }
     h += `</table><p class="small muted">Click a firm to see its owner, its works and what it wants. The Ownership map mode shows where each firm's works are.</p></div>`;
     return h;
@@ -67,12 +67,13 @@ Object.assign(UI, {
     // What it wants.
     const A = firmAgenda(g, c, f);
     if (A.length) {
-      h += `<div class="gs-sub" style="margin-top:6px">What it wants from the state <span class="muted small">(it does not lobby yet)</span></div>`;
+      h += `<div class="gs-sub" style="margin-top:6px">What it wants from the state <span class="muted small">(it lobbies on the bill before the house)</span></div>`;
       for (const a of A.slice(0, 6)) {
         const label = a.kind === 'law' ? `<a href="#" data-act="lawpick" data-cat="${a.cat}" data-opt="${a.met ? '' : a.opt}">${esc(a.text)}</a>` : esc(a.text);
         h += `<div class="kv small" title="${esc(a.why)}"><span>${a.met ? '✓' : a.worst ? '✗' : '·'} ${label}</span><span class="${a.met ? 'good' : a.worst ? 'bad' : 'muted'}">${a.met ? 'has it' : a.worst ? 'the law today is against it' : 'wants it'}</span></div>`;
       }
     }
+    h += this.firmPoliticsHtml(c, g, f);
     if (f.hist && f.hist.length) {
       h += `<div class="gs-sub" style="margin-top:6px">History</div>`;
       for (const x of f.hist.slice(-5).reverse()) h += `<div class="small"><span class="muted">${gameDate(g, Math.max(0, x.m))}</span> ${esc(x.text)}</div>`;
@@ -80,14 +81,54 @@ Object.assign(UI, {
     return h + '</div>';
   },
 
-  // The firms for and against a law change (shown where a law is weighed).
+  // The firms' political spending, compact, for the firms table.
+  firmPoliticsCell(c, f) {
+    const R = c.reform, now = R && R.lobby && R.lobby.by ? R.lobby.by[f.id] || 0 : 0;
+    const tot = (f.lobbied || 0) + (f.donated || 0), paper = typeof firmPaper === 'function' ? firmPaper(c, f) : null;
+    if (!tot && !paper) return '<span class="muted">·</span>';
+    return `${tot ? fmtMoney(tot / 1e6) : ''}${paper ? ` <span title="Owns ${esc(paper.paper)}">📰</span>` : ''}${now ? `<div class="${now > 0 ? 'good' : 'bad'}" title="Spent on the bill before the house">${now > 0 ? 'for' : 'against'} the bill</div>` : ''}`;
+  },
+
+  // The firm card's "In politics" block: lobbying, party money, its paper, and the bill before the house.
+  firmPoliticsHtml(c, g, f) {
+    const R = c.reform, now = R && R.lobby && R.lobby.by ? R.lobby.by[f.id] || 0 : 0;
+    const paper = typeof firmPaper === 'function' ? firmPaper(c, f) : null;
+    const party = f.party != null ? (c.parties || []).find(p => p.id === f.party) : null;
+    if (!f.lobbied && !f.donated && !paper && !now) return '';
+    let h = `<div class="gs-sub" style="margin-top:6px">In politics</div>`;
+    if (now && R) h += `<div class="kv small" title="What it has spent for or against the bill while it has been before the house."><span>On the bill: <a href="#" data-act="lawpick" data-cat="${R.cat}" data-opt="${R.opt}">${esc(LAW_CATS[R.cat].opts[R.opt].name)}</a></span><b class="${now > 0 ? 'good' : 'bad'}">${fmtMoney(Math.abs(now) / 1e6)} ${now > 0 ? 'for' : 'against'}</b></div>`;
+    if (f.lobbied) h += `<div class="kv small" title="All it has spent lobbying for and against bills.${GOVS[c.gov].elections === 'free' ? '' : ' Here that is bribery, and it raises corruption.'}"><span>Spent lobbying</span><b>${fmtMoney(f.lobbied / 1e6)}</b></div>`;
+    if (f.donated) h += `<div class="kv small" title="All it has given to parties before elections."><span>Given to parties</span><span><b>${fmtMoney(f.donated / 1e6)}</b>${party ? ` · last to <span class="swatch" style="background:${party.color}"></span>${esc(party.name)}` : ''}</span></div>`;
+    if (paper) h += `<div class="kv small" title="An owned paper's slant and attitude follow its owner."><span>Owns the paper</span><b>📰 ${esc(paper.paper)}</b></div>`;
+    return h;
+  },
+
+  // The firms for and against a law change (shown where a law is weighed), and, for the bill before
+  // the house, the money they have spent on it and how far it has moved support.
   firmsOnLawHtml(c, cat, opt) {
     if (typeof firmsOnLaw !== 'function' || !c.firms || !c.firms.length) return '';
     const L = firmsOnLaw(c, cat, opt);
-    if (!L.length) return '';
+    const R = c.reform, g = App.game;
+    const V = R && R.cat === cat && R.opt === opt && typeof firmLobbyView === 'function' && g ? firmLobbyView(g, c) : null;
+    const spent = V && (V.for > 0 || V.against > 0);
+    if (!L.length && !spent) return '';
     const name = x => `<a href="#" data-act="firm" data-id="${x.f.id}" data-open="1">${esc(x.f.name)}</a>`;
     const pro = L.filter(x => x.v > 0), con = L.filter(x => x.v < 0);
-    return `<div class="small biz-onlaw" style="margin-top:3px" title="What the great firms think of this change, from what they own. They do not lobby yet.">🏭 <b>Firms</b> <span>${pro.length ? `<span class="good">for:</span> ${pro.slice(0, 3).map(name).join(', ')}${pro.length > 3 ? ` +${pro.length - 3}` : ''}` : ''}${pro.length && con.length ? ' · ' : ''}${con.length ? `<span class="bad">against:</span> ${con.slice(0, 3).map(name).join(', ')}${con.length > 3 ? ` +${con.length - 3}` : ''}` : ''}</span> <span class="muted">(they do not lobby yet)</span></div>`;
+    let h = `<div class="small biz-onlaw" style="margin-top:3px" title="What the great firms think of this change, from what they own. They lobby on the bill before the house.">🏭 <b>Firms</b> <span>${pro.length ? `<span class="good">for:</span> ${pro.slice(0, 3).map(name).join(', ')}${pro.length > 3 ? ` +${pro.length - 3}` : ''}` : ''}${pro.length && con.length ? ' · ' : ''}${con.length ? `<span class="bad">against:</span> ${con.slice(0, 3).map(name).join(', ')}${con.length > 3 ? ` +${con.length - 3}` : ''}` : ''}</span>`;
+    if (spent) {
+      const pts = V.sway * 100, top = V.rows.slice(0, 3).map(r => `${name(r)} <span class="${r.spent > 0 ? 'good' : 'bad'}">${fmtMoney(Math.abs(r.spent) / 1e6)}</span>`).join(', ');
+      const free = GOVS[c.gov].elections === 'free';
+      h += `<div title="${free ? 'Lobbying of deputies and officials.' : 'With no free parliament, this is bribery: it raises corruption.'}">Firms have spent <b class="good">${fmtMoney((V.for || 0) / 1e6)}</b> for, <b class="bad">${fmtMoney((V.against || 0) / 1e6)}</b> against${free ? '' : ' in bribes'}: support <b class="${pts >= 0 ? 'good' : 'bad'}">${fmtSigned(pts, Math.abs(pts) < 1 ? 1 : 0)} points</b>${top ? ` <span class="muted">· most:</span> ${top}` : ''}</div>`;
+    }
+    return h + '</div>';
+  },
+
+  // A compact note of the firms' lobbying on the bill before the house (the Legislature's head).
+  gsLobbyNote(g, c) {
+    const V = typeof firmLobbyView === 'function' ? firmLobbyView(g, c) : null;
+    if (!V || !(V.for > 0 || V.against > 0)) return '';
+    const pts = V.sway * 100;
+    return ` · <span title="Firms have spent ${esc(fmtMoney((V.for || 0) / 1e6))} for and ${esc(fmtMoney((V.against || 0) / 1e6))} against this bill.">firms: <b class="${pts >= 0 ? 'good' : 'bad'}">${fmtSigned(pts, Math.abs(pts) < 1 ? 1 : 0)} pts</b></span>`;
   },
 
   // The Ownership map mode's legend: the nation's firms by colour, the small owners and the state.
