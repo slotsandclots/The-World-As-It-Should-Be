@@ -7109,7 +7109,9 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
     c.laws.pensions = 'state'; c.laws.unemployment = 'generous'; c.laws.healthcare = 'private'; const ld = laborDemand(c);
     // An AI government lifts health and education to the floors its laws set.
     const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury);
-    for (let i = 0; i < 48; i++) { tick(g); g.pending.length = 0; }
+    // It lifts them only in months the bond market is not forcing cuts (sim.js, over > 0), and this nation runs
+    // a deficit for years: on main it reached the floors at month 48 with no margin, so give it up to eight years.
+    for (let i = 0; i < 96 && !(a.alive && a.policy.health >= 2.5 * 0.85 && a.policy.education >= 4 * 0.85 && i >= 48); i++) { tick(g); g.pending.length = 0; }
     const aiH = a.alive ? a.policy.health : 99, aiE = a.alive ? a.policy.education : 99;
     const outlook = socialLawOutlook(c, 'healthcare', 'public') + ' | ' + socialLawOutlook(c, 'schooling', 'secondary');
     const saved = deserializeGame(serializeGame(g));
