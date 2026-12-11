@@ -184,7 +184,10 @@ function tickBlocs(game) {
   }
   // AI: found and join blocs.
   for (const c of game.countries) {
-    if (!c.alive || c.id === game.player || c.overlord != null || !rng.chance(0.02)) continue;
+    if (!c.alive || c.id === game.player || c.overlord != null) continue;
+    // A nation that has made leading a bloc its ambition (journal.js) works at it more often than the rest.
+    const wants = typeof journalWants === 'function' && journalWants(c, 'bloc');
+    if (!rng.chance(wants ? 0.05 : 0.02)) continue;
     const others = game.countries.filter(o => o.alive && o.id !== c.id && o.overlord == null);
     // Seek a military bloc when threatened.
     if (!militaryBloc(game, c.id) && threatLevel(game, c) > 1.2) {
@@ -195,14 +198,13 @@ function tickBlocs(game) {
         if (friend && rng.chance(0.3)) proposeBloc(game, c.id, friend.id, 'pact');
       }
     }
-    // A nation that has made leading a bloc its ambition (journal.js) goes looking for partners to found one.
-    const wants = typeof journalWants === 'function' && journalWants(c, 'bloc');
-    if (wants && !economicBloc(game, c.id) && !game.blocs.some(b => b.leader === c.id) && rng.chance(0.3)) {
+    // ... and goes looking for partners to found one of its own.
+    if (wants && !economicBloc(game, c.id) && !game.blocs.some(b => b.leader === c.id) && rng.chance(0.6)) {
       const partner = others.filter(o => !economicBloc(game, o.id) && o.id !== game.player && relation(game, c.id, o.id) > 25).sort((x, y) => relation(game, c.id, y.id) - relation(game, c.id, x.id))[0];
       if (partner) proposeBloc(game, c.id, partner.id, rng.chance(0.6) ? 'freeTrade' : 'customs');
     }
-    // Seek an economic bloc with trading partners.
-    if (!economicBloc(game, c.id)) {
+    // Seek an economic bloc with trading partners (not someone else's while it means to lead its own).
+    if (!economicBloc(game, c.id) && !wants) {
       const offer = game.blocs.filter(b => BLOC_TYPES[b.type].economic && b.leader !== game.player).sort((x, y) => joinAppeal(game, c, y) - joinAppeal(game, c, x))[0];
       if (offer && rng.chance(joinAppeal(game, c, offer) * 0.7) && memberVote(game, offer, c.id).passed) joinBloc(game, offer, c.id);
       else if (c.trade.length >= 2 && rng.chance(0.15)) {

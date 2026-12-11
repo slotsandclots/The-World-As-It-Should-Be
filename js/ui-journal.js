@@ -26,7 +26,7 @@ Object.assign(UI, {
     }
     if (J.done.length) {
       h += `<div class="jr-sub">Met and missed</div><table class="list jr-done small">`;
-      for (const r of J.done) h += `<tr><td>${r.met ? '<span class="good">✓</span>' : '<span class="bad">✗</span>'}</td><td>${r.icon} ${esc(r.title)}${r.pledged ? ' <span class="jr-pl" title="Pledged in public">pledged</span>' : ''}</td><td class="muted">${esc(r.now)} / ${esc(r.target)}</td><td class="muted">${esc(gameDate(g, r.end))}</td></tr>`;
+      for (const r of J.done) h += `<tr><td>${r.met ? '<span class="good">✓</span>' : r.lapsed ? '<span class="muted" title="Lapsed: its subject is gone">–</span>' : '<span class="bad">✗</span>'}</td><td>${r.icon} ${esc(r.title)}${r.pledged ? ' <span class="jr-pl" title="Pledged in public">pledged</span>' : ''}</td><td class="muted">${esc(r.now)} / ${esc(r.target)}</td><td class="muted">${esc(gameDate(g, r.end))}</td></tr>`;
       h += `</table>`;
     }
     return h + '</div>';

@@ -57,7 +57,7 @@ function journalReached(c, kinds) { const R = c.journal && c.journal.reached; re
 // Output per person against a named rival (1 = level).
 function journalRivalRatio(game, c, rid) {
   const o = rid != null ? game.countries[rid] : null;
-  if (!o || !o.alive || !(o.gdpPerCap > 0)) return 2;
+  if (!o || !o.alive || o.overlord != null || !(o.gdpPerCap > 0)) return 0; // a rival destroyed or subjugated is not overtaken: the ambition lapses
   return (c.gdpPerCap || 0) / o.gdpPerCap;
 }
 // The nearest nation ahead in output per person, a neighbor if one fits, of a size worth measuring against.
@@ -117,7 +117,7 @@ function journalIndustryShare(game, c) {
 function journalResearchRatio(game, c) {
   let top = 0;
   for (const o of game.countries) if (o.alive && o.id !== c.id) top = Math.max(top, researchRate(o));
-  return top > 0 ? researchRate(c) / top : 2;
+  return top > 0 ? researchRate(c) / top : 0; // nobody left to lead is no lead
 }
 
 // How much of a year's output a policy step takes, within the slider's limits.
@@ -229,6 +229,7 @@ const NATION_GOALS = {
   rival: {
     ambition: true, title: 'Overtake a Rival', icon: '⚐', group: 'business', post: 'finance', months: 180, better: 1, weight: 0.8, next: ['greatPower'],
     pick: (game, c) => journalPickRival(game, c),
+    lapsed: (game, c, e) => { const o = game.countries[e.arg]; return !o || !o.alive || o.overlord != null; },
     named: (game, arg) => { const o = arg != null && game.countries[arg]; return { title: `Overtake ${o ? o.name : 'Our Rival'}`, measure: `Output per person, against ${o ? o.name : 'our rival'}` }; },
     value: (game, c, e) => journalRivalRatio(game, c, e && e.arg),
     when: (game, c) => journalThriving(game, c),
@@ -385,9 +386,18 @@ function goalSettle(game, c, e, met) {
     c.factions[G.group] = clamp(c.factions[G.group] + s * JOURNAL.LOYALTY * k, 0, 100);
     J.mandate = J.mandate.filter(x => game.month - x.m < JOURNAL.MANDATE_HALF * 6);
     J.mandate.push({ m: game.month, v: s * JOURNAL.MANDATE * k });
-  } else if (met) adjust(c, { legitimacy: JOURNAL.QUIET_LEGIT * k });
+  } else if (met) adjust(c, { legitimacy: JOURNAL.QUIET_LEGIT });
   const N = goalNames(game, e.kind, e.arg);
   logNews(game, `${c.name} ${met ? 'meets' : 'misses'} ${e.pledged ? 'its pledged' : 'its'} ${G.ambition ? 'ambition' : 'goal'}: ${N.title.toLowerCase()} (${N.measure.toLowerCase()} ${G.fmt(e.final)} against a target of ${G.fmt(e.target)}).`, met ? 'info' : 'gov', [c.id]);
+}
+// A goal whose subject is gone (a rival destroyed or made a subject) ends without reward or cost.
+function goalLapse(game, c, e) {
+  const J = ensureJournal(c);
+  J.active = J.active.filter(x => x !== e);
+  e.end = game.month; e.met = false; e.lapsed = true; e.final = e.start; delete e.hold; delete e.checks;
+  J.done.unshift(e);
+  if (J.done.length > JOURNAL.HISTORY) J.done.length = JOURNAL.HISTORY;
+  logNews(game, `${c.name}'s ambition lapses: ${goalNames(game, e.kind, e.arg).title.toLowerCase()}, as there is no longer a rival to overtake.`, 'gov', [c.id]);
 }
 // How much a goal met or missed weighs: an ambition earns more when met and costs less when missed.
 function goalStake(G, met) { return G && G.ambition ? (met ? JOURNAL.AMBITION_WIN : JOURNAL.AMBITION_LOSS) : 1;
@@ -406,6 +416,8 @@ function journalAsk(game, c, id, ctx) {
 function tickJournal(game, c) {
   const J = ensureJournal(c);
   for (const e of J.active.slice()) {
+    const G = NATION_GOALS[e.kind];
+    if (G && G.lapsed && G.lapsed(game, c, e)) { goalLapse(game, c, e); continue; }
     if (goalMet(game, c, e)) e.hold = (e.hold || 0) + 1; else delete e.hold;
     if (e.hold >= JOURNAL.HOLD) { goalSettle(game, c, e, true); journalAsk(game, c, 'goalMet', { uid: e.uid }); continue; }
     if (game.month >= e.until) {
@@ -574,9 +586,10 @@ function journalView(game, c) {
       next: goalNext(e.kind).map(x => goalNames(game, x).title),
       start: G.fmt(e.start), target: G.fmt(e.target), now: G.fmt(e.met == null ? G.value(game, c, e) : e.final),
       progress: prog, used, left: Math.max(0, e.until - game.month), from: e.from, until: e.until, end: e.end, met: e.met,
+      lapsed: !!e.lapsed,
       onTrack: prog >= used - 0.1 ? 'good' : prog >= used - 0.35 ? 'warn' : 'bad',
       group: G.group, post: G.post,
-      stakes: e.pledged ? `Met: legitimacy +${r1(JOURNAL.PLEDGE_LEGIT * k)}, the mandate +${r1(JOURNAL.MANDATE * k * 100) / 100}, ${FACTIONS[G.group].name} +${r1(JOURNAL.LOYALTY * k)}. Missed: ${kl === 1 ? 'the same lost' : `legitimacy −${r1(JOURNAL.PLEDGE_LEGIT * kl)}, the mandate −${r1(JOURNAL.MANDATE * kl * 100) / 100}, ${FACTIONS[G.group].name} −${r1(JOURNAL.LOYALTY * kl)}`}.` : `Met: legitimacy +${r1(JOURNAL.QUIET_LEGIT * k)}. Missed: nothing lost.`,
+      stakes: e.pledged ? `Met: legitimacy +${r1(JOURNAL.PLEDGE_LEGIT * k)}, the mandate +${r1(JOURNAL.MANDATE * k * 100) / 100}, ${FACTIONS[G.group].name} +${r1(JOURNAL.LOYALTY * k)}. Missed: ${kl === 1 ? 'the same lost' : `legitimacy −${r1(JOURNAL.PLEDGE_LEGIT * kl)}, the mandate −${r1(JOURNAL.MANDATE * kl * 100) / 100}, ${FACTIONS[G.group].name} −${r1(JOURNAL.LOYALTY * kl)}`}.` : `Met: legitimacy +${JOURNAL.QUIET_LEGIT}. Missed: nothing lost.`,
     };
   };
   const horizon = [];
