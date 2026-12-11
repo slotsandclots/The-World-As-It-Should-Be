@@ -289,8 +289,8 @@ function projectBudget(c) {
   // the land and property tax, and the excise on what people buy (economy.js).
   const incBase = E && E.taxByM && Math.abs((p.taxProgression || 0) - (E.taxProgUsed || 0)) > 1e-12
     ? E.taxByM.lower * paidTaxMult('lower', p) + E.taxByM.middle * paidTaxMult('middle', p) + E.taxByM.upper * paidTaxMult('upper', p) : taxBase;
-  const incomeTax = perStep(pl * incBase) * p.tax * (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
-  const taxEff = (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
+  const incomeTax = perStep(pl * incBase) * p.tax * (1 - c.corruption / 250) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
+  const taxEff = (1 - c.corruption / 250) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
   const landTaxRev = E && E.landBase ? perStep(pl * E.landBase) * (p.landTax || 0) * taxEff : 0;
   const exciseRev = E && E.exciseBase ? perStep(pl * E.exciseBase) * (p.excise || 0) * taxEff : 0;
   const taxes = incomeTax + landTaxRev + exciseRev;

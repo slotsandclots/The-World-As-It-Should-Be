@@ -1344,8 +1344,10 @@ function tickAccounts(game, warmup) {
     // Rents (society.js): tenants pay, owners receive last month's rents.
     let rentNew = 0;
     const ownersN = (p.pops.capitalists || 0) + (p.pops.landowners || 0);
-    const ownersOk = privateOwnersAllowed(c), cv = cVals[p.owner], taxFac = provTaxFactor(p);
-    // Far from the capital and off the lines, less of what is owed is collected; the people keep the rest.
+    const ownersOk = privateOwnersAllowed(c), cv = cVals[p.owner];
+    // The share of what is owed that the state collects here, from its control of the province (control.js:
+    // distance, administration, belonging, mood, status; a federation's states and a zone's light taxes);
+    // the people keep the rest.
     const reach = typeof provReach === 'function' ? provReach(p) : 1;
     let owed = 0; // the taxes owed here this month, collected or not (what a line to it would bring in, infra.js)
     if (p.rentIn && (!ownersOk || ownersN < 1)) E.stateProfitK += p.rentIn;
@@ -1355,13 +1357,13 @@ function tickAccounts(game, warmup) {
       const plan = p.plan[t];
       const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0);
       const st = POP_TYPES[t].strata, mult = incomeTaxMult(st, prog), tax = Math.min(TAX_MIX.MAX_RATE, pol.tax * mult) * reach;
-      if (grossT > 0) { E.taxGross += grossT * taxFac * reach * (pol.tax > 0 ? tax / reach / pol.tax : mult); E.taxBy[st] += grossT * taxFac * reach; owed += grossT * taxFac * tax / reach; }
+      if (grossT > 0) { E.taxGross += grossT * reach * (pol.tax > 0 ? tax / reach / pol.tax : mult); E.taxBy[st] += grossT * reach; owed += grossT * tax / reach; }
       let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;
       const rp = rentPaid(p, t, net); net -= rp; rentNew += rp;
       // The land and property tax: on landowners' income and every owner's rents.
       const rentsIn = (t === 'capitalists' || t === 'landowners') && p.rentIn && ownersN >= 1 && ownersOk ? p.rentIn * N / ownersN : 0;
       const landed = Math.max(0, (t === 'landowners' ? Math.max(0, grossT) : 0) + rentsIn);
-      if (landed > 0) { E.landGross += landed * taxFac * reach; if (landT > 0) { net -= landed * landT * reach; owed += landed * landT * taxFac; } }
+      if (landed > 0) { E.landGross += landed * reach; if (landT > 0) { net -= landed * landT * reach; owed += landed * landT; } }
       net += rentsIn;
       if ((t === 'capitalists' || t === 'landowners') && E.bondPC) net += E.bondPC * N;
       if (N < 1 || !plan) { p.inc[t] = 0; p.sol[t] = 0; continue; }
@@ -1379,7 +1381,7 @@ function tickAccounts(game, warmup) {
       }
       // Incomes and spending are monthly rates; what is saved over this step is an amount.
       // The excise is paid on what is bought: what is left to save and to spend next month falls.
-      E.exciseGross += spend * N * taxFac * reach; owed += spend * N * exc * taxFac;
+      E.exciseGross += spend * N * reach; owed += spend * N * exc;
       const incPC = exc > 0 ? net / N - spend * exc * reach : net / N;
       p.inc[t] = incPC;
       let saved = incPC - spend;

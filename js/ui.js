@@ -1294,6 +1294,11 @@ const UI = {
       rel = `<br>Relations: <span class="${r < 0 ? 'bad' : 'good'}">${Math.round(r)}</span>${atWarWith(g, me.id, c.id) ? ' <span class="bad">· AT WAR</span>' : ''}`;
     }
     if (pr.occ != null && g.countries[pr.occ]) rel += `<br><span class="bad">Occupied by ${esc(g.countries[pr.occ].name)}</span>`;
+    if (this.mapMode === 'reach' && pr._control != null && typeof controlWhyText === 'function') {
+      // The Control map mode: the province's control and its breakdown, any nation's (control.js).
+      const parts = controlWhyText(g, c, pr).slice(0, 4).map(x => esc(x.text) + (x.pts != null ? ` <b>${x.pts}</b>` : '')).join('<br>');
+      rel += `<br>Control <b style="color:${statColor(pr._control)}">${Math.round(pr._control)}%</b> · ${pct(provReach(pr))} of taxes collected${parts ? `<br><span class="muted small">${parts}</span>` : ''}`;
+    }
     if (this.mapMode === 'wars') {
       const ws = warsOf(g, c.id);
       rel += ws.length ? ws.map(w => `<br><span class="bad">⚔ ${esc(w.name)}:</span> against ${(w.a.includes(c.id) ? w.b : w.a).filter(id => g.countries[id] && g.countries[id].alive).map(id => esc(g.countries[id].name)).join(', ')}`).join('') : '<br><span class="muted">At peace</span>';

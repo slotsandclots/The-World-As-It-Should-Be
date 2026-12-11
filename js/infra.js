@@ -271,6 +271,8 @@ function updateReach(game, c) {
   if (!provs.length) return;
   const dist = reachPaths(game, c, provs);
   for (const p of provs) { const d = dist.get(p.id); p._conn = d; p._reach = reachAt(d); }
+  // Control of the provinces (control.js) reads the connection with its other causes and sets the share collected.
+  if (typeof updateControl === 'function') updateControl(game, c, provs);
 }
 
 // The taxes a year the next level here would bring in, by the reach it adds here and in the provinces
@@ -284,7 +286,8 @@ function lineTaxGain(game, c, p, kind) {
   const dist = reachPaths(game, c, provs);
   p[kind] = was;
   let g = 0;
-  for (const q of provs) { const dr = reachAt(dist.get(q.id)) - provReach(q); if (dr > 0 && q._taxOwed > 0) g += dr * q._taxOwed; }
+  const at = typeof reachWithDist === 'function' ? q => reachWithDist(c, q, dist.get(q.id)) : q => reachAt(dist.get(q.id));
+  for (const q of provs) { const dr = at(q) - provReach(q); if (dr > 0 && q._taxOwed > 0) g += dr * q._taxOwed; }
   return yearlyOf(g);
 }
 
