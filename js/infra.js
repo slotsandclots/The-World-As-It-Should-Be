@@ -22,6 +22,8 @@ const INFRA = {
   MONTHS: { rail: 12, port: 12 },
   MIN_ROI: 0.05,                                           // the ministries build a line only above this yearly return
   FUND_SHARE: 0.5,                                         // the share of infrastructure spending that builds lines
+  UPKEEP: 0.03,                                            // a level's upkeep a year, as a share of what it cost to build
+  DECAY: 0.04,                                             // the share of a neglected network's levels lost a year, fully unpaid
   NAMES: { rail: ['no railway', 'a branch line', 'a main line', 'a trunk line'], port: ['no port', 'a harbor', 'a port', 'a great port'] },
 };
 
@@ -62,9 +64,7 @@ function ensureLines(game) { if (!game.linesSeeded) seedLines(game); }
 function lineCost(c, p, kind) {
   const next = lineLevel(p, kind) + 1;
   const base = kind === 'rail' ? INFRA.RAIL_COST * (1 + INFRA.ROUGH * clamp(p.rough || 0, 0, 1)) : INFRA.PORT_COST;
-  const P = c.econ.prices;
-  const mat = 0.4 * P.steel / GOODS.steel.base + 0.4 * P.timber / GOODS.timber.base + 0.2 * P.tools / GOODS.tools.base;
-  return base * next * mat;
+  return base * next * lineMaterials(c);
 }
 
 // The value added a year the next level would bring here, at today's buildings and prices.
@@ -118,6 +118,57 @@ function lineSpend(E) {
 // The months a line still needs, for the interface.
 function lineMonthsLeft(l) { return Math.max(0, Math.ceil(l.left)); }
 
+// What one level costs to keep up a year: a share of what it cost to build, at today's material prices.
+function levelUpkeep(c, p, kind, lvl) {
+  const base = kind === 'rail' ? INFRA.RAIL_COST * (1 + INFRA.ROUGH * clamp(p.rough || 0, 0, 1)) : INFRA.PORT_COST;
+  return base * lvl * lineMaterials(c) * INFRA.UPKEEP;
+}
+function lineMaterials(c) {
+  const P = c.econ.prices;
+  return 0.4 * P.steel / GOODS.steel.base + 0.4 * P.timber / GOODS.timber.base + 0.2 * P.tools / GOODS.tools.base;
+}
+// The upkeep the nation's lines need a year.
+function lineUpkeepOf(game, c) {
+  let u = 0;
+  for (const p of (c._provs || game.world.provinces).filter(x => x.owner === c.id)) {
+    for (let l = 1; l <= (p.rail || 0); l++) u += levelUpkeep(c, p, 'rail', l);
+    for (let l = 1; l <= (p.port || 0); l++) u += levelUpkeep(c, p, 'port', l);
+  }
+  return u;
+}
+
+// Upkeep comes first out of the line fund; what it cannot pay is neglect, and a neglected network loses
+// levels (the least useful first: the one whose output and taxes are worth least for its upkeep).
+function keepUpLines(game, c) {
+  const E = c.econ, owe = perYear(lineUpkeepOf(game, c));
+  const paid = Math.min(owe, Math.max(0, E.lineFund || 0));
+  E.lineFund = (E.lineFund || 0) - paid;
+  E.lineUpkeep = { owe, paid };
+  const short = owe > 0 ? 1 - paid / owe : 0;
+  E.lineShort = (E.lineShort || 0) + (short - (E.lineShort || 0)) * smooth(1 / 6); // over about half a year
+  if (E.lineShort < 0.05) { E.lineDecay = 0; return; }
+  let levels = 0;
+  const provs = (c._provs || game.world.provinces).filter(x => x.owner === c.id);
+  for (const p of provs) levels += (p.rail || 0) + (p.port || 0);
+  E.lineDecay = (E.lineDecay || 0) + perYear(INFRA.DECAY * E.lineShort * levels);
+  while (E.lineDecay >= 1) {
+    E.lineDecay -= 1;
+    let worst = null;
+    for (const p of provs) for (const kind of ['rail', 'port']) {
+      const lvl = p[kind] || 0;
+      if (!lvl || linePending(c, p, kind)) continue;
+      const lost = lineTaxGain(game, c, p, kind, -1);
+      p[kind] = lvl - 1; const worth = lineGain(p, kind) + lost; p[kind] = lvl;
+      const v = worth / Math.max(1e-9, levelUpkeep(c, p, kind, lvl));
+      if (!worst || v < worst.v) worst = { p, kind, v };
+    }
+    if (!worst) break;
+    worst.p[worst.kind]--;
+    if (game.stats) game.stats.linesDecayed = (game.stats.linesDecayed || 0) + 1;
+    if (c.id === game.player) logNews(game, `For want of upkeep, ${worst.kind === 'rail' ? `the railway in ${worst.p.name} falls into disrepair: now ${INFRA.NAMES.rail[worst.p.rail]}` : `the port of ${worst.p.name} silts up: now ${INFRA.NAMES.port[worst.p.port]}`}. The infrastructure budget does not cover the upkeep of our lines.`, 'econ', [c.id]);
+  }
+}
+
 // Finished lines open; a province lost before then loses its project.
 function runLines(game, c) {
   ensureLines(game);
@@ -126,6 +177,8 @@ function runLines(game, c) {
   // Unspent, it is kept for up to three years of it (the rest went into roads and upkeep).
   const inflow = perStep((E.gov && E.gov.infrastructure) || 0) * INFRA.FUND_SHARE;
   E.lineFund = Math.min((E.lineFund || 0) + inflow, inflow / TIME.STEP_MONTHS * 36);
+  // The lines already built are kept up before new ones are started (step 2).
+  keepUpLines(game, c);
   if (!E.lines || !E.lines.length) return;
   const opened = [];
   E.lines = E.lines.filter(l => {
@@ -275,16 +328,18 @@ function updateReach(game, c) {
 
 // The taxes a year the next level here would bring in, by the reach it adds here and in the provinces
 // whose best way to the capital runs through it (what is owed there, p._taxOwed, from the economy).
-function lineTaxGain(game, c, p, kind) {
+// With step = -1: the taxes a year that losing a level here would let slip from the state's reach.
+function lineTaxGain(game, c, p, kind, step) {
+  step = step || 1;
   if (!game || !c || p.owner !== c.id) return 0;
   const provs = (c._provs || game.world.provinces).filter(x => x.owner === c.id);
-  if (!provs.some(q => provReach(q) < 1)) return 0;
+  if (step > 0 && !provs.some(q => provReach(q) < 1)) return 0;
   const was = p[kind] || 0;
-  p[kind] = was + 1;
+  p[kind] = Math.max(0, was + step);
   const dist = reachPaths(game, c, provs);
   p[kind] = was;
   let g = 0;
-  for (const q of provs) { const dr = reachAt(dist.get(q.id)) - provReach(q); if (dr > 0 && q._taxOwed > 0) g += dr * q._taxOwed; }
+  for (const q of provs) { const dr = (reachAt(dist.get(q.id)) - provReach(q)) * step; if (dr > 0 && q._taxOwed > 0) g += dr * q._taxOwed; }
   return yearlyOf(g);
 }
 

@@ -4264,6 +4264,30 @@ test('the reach of the state: remote provinces off the lines collect less tax, r
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
+test('railway upkeep: paid first from the line fund; a network left unpaid decays, least useful lines first', () => {
+  const r = run(`(() => {
+    const g = createGame('upkeep1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const lv = k => g.world.provinces.reduce((s, p) => s + (p.owner === k.id ? (p.rail || 0) + (p.port || 0) : 0), 0);
+    const c = g.countries.filter(k => k.alive && k.id !== 0).sort((x, y) => lv(y) - lv(x))[0], E = c.econ;
+    const levels = () => lv(c);
+    const yearly = lineUpkeepOf(g, c), l0 = levels();
+    // Money enough: the upkeep is paid and nothing decays.
+    E.lineFund = yearly * 10; E.lineShort = 0; E.lineDecay = 0;
+    for (let m = 0; m < 24; m++) keepUpLines(g, c);
+    const kept = levels() === l0, spent = Math.abs((yearly * 10 - E.lineFund) - yearly * 2) < yearly * 0.01;
+    // Nothing to pay with for ten years: the network loses levels, about DECAY a year of them once neglect sets in.
+    for (let m = 0; m < 120; m++) { E.lineFund = 0; keepUpLines(g, c); }
+    const l1 = levels();
+    return { yearly, l0, l1, kept, spent, short: E.lineShort, bad: __sane(g) };
+  })()`);
+  assert(r.yearly > 0, 'lines cost upkeep: ' + JSON.stringify(r));
+  assert(r.kept && r.spent, 'with the fund full the upkeep is paid from it and nothing decays: ' + JSON.stringify(r));
+  assert(r.l1 < r.l0 && r.l1 >= r.l0 * 0.7, 'ten years without upkeep cost a part of the network, not all of it: ' + JSON.stringify(r));
+  assert(r.short > 0.9, 'the neglect is measured: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
 test('the construction queue: orders wait for money in order, can be moved, cancelled and built where we choose', () => {
   const r = run(`(() => {
     const g = createGame('queue1', { size: 'small', countries: 8 }); setPlayer(g, 0);
