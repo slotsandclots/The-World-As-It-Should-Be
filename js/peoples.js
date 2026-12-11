@@ -24,7 +24,7 @@ function ensurePeoples(game) {
   if (game.cultures) return;
   const rng = makeRng(String(game.seed) + ':peoples');
   const provs = game.world.provinces;
-  game.cultures = game.countries.map(c => ({ id: c.id, name: adjectiveOf(c.name), color: c.rgb.map(v => Math.round(v * 0.85 + 30)), homeland: c.id }));
+  game.cultures = game.countries.map(c => ({ id: c.id, name: c.adj || adjectiveOf(c.name), color: c.rgb.map(v => Math.round(v * 0.85 + 30)), homeland: c.id }));
   // A few faiths, spread across the world in regional blocks.
   const alive = game.countries.filter(c => c.alive);
   const nF = clamp(Math.round(alive.length / 4), 2, FAITH_NAMES.length);

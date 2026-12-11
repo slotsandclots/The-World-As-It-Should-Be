@@ -12,6 +12,8 @@
 // building sites with cranes), and what has no model (migrants, news, envoys, the land) is drawn in ink
 // projected onto the board; zoomed out to the paper atlas everything is ink, as on the flat map.
 // A button on the map's zoom bar turns it off; it holds still under "reduced motion".
+// Life keeps the game's time, not the wall clock: while the game is paused everything on the map stands
+// still (ships at sea, trains, smoke, migrants, envoys, news), and it moves faster at a faster speed.
 // DOM-side: not a simulation file.
 
 const MAPLIFE = {
@@ -33,6 +35,10 @@ const MAPLIFE = {
   TOWN_ZS: 1.4,     // towns' houses show from this zoom in
   ENVOY_MS: 7000,   // an envoy's ride between two capitals
   VIG_MS: 6500,     // how long a vignette stays (major news 9.5 s)
+  // How fast life moves at each game speed (1 slow .. 5 a month at a time), against normal speed (2).
+  // Gentler than the calendar's own steps, so the fastest speed reads as busy, not as a blur.
+  RATE: [0, 0.65, 1, 1.45, 2.1, 2.6],
+  MAX_FRAME_MS: 100, // after a stall (a hidden tab, a long step) life moves on at most this much
 };
 
 const LIFE_INK = [62, 44, 30];
@@ -254,7 +260,7 @@ const MapLife = {
   layers: { trade: true, industry: true, people: true, towns: true, events: true, land: true },
   envoys: [],
   vignettes: [], vigSeen: null, vigGame: null, far: false, me: -1, dim: () => 1,
-  routes: new Map(), routeWorld: null, routeQueue: [], openings: [], hits: [], t0: 0,
+  routes: new Map(), routeWorld: null, routeQueue: [], openings: [], hits: [], clock: 0, lastT: 0,
 
   init() {
     if (typeof document === 'undefined' || this.canvas) return;
@@ -276,7 +282,6 @@ const MapLife = {
     top.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3';
     labels.insertAdjacentElement('afterend', top);
     this.top = top; this.topCtx = top.getContext('2d');
-    this.t0 = performance.now();
     const bar = document.getElementById('map-zoom');
     if (bar && !document.getElementById('life-btn')) {
       const b = document.createElement('button');
@@ -360,6 +365,23 @@ const MapLife = {
     return typeof App !== 'undefined' && !!(App.map3d && App.map3d.active && App.map3d.world);
   },
 
+  // How fast life moves now: 0 while the game stands still (paused, choosing a nation, a dialog
+  // holding the clock), otherwise by the game's speed.
+  rate() {
+    if (typeof App === 'undefined' || !App.game || !(App.speed > 0)) return 0;
+    if (typeof UI !== 'undefined' && (UI.choosing || UI.dragging || (UI.modalOpen && UI.modalOpen()))) return 0;
+    return MAPLIFE.RATE[Math.min(MAPLIFE.RATE.length - 1, App.speed)] || 0;
+  },
+
+  // Moves the life clock on by the time since the last frame, at the game's pace; returns it (ms).
+  // Called with a frame's timestamp; calling it twice in one frame moves nothing the second time.
+  tick(t) {
+    const dt = this.lastT ? Math.max(0, Math.min(MAPLIFE.MAX_FRAME_MS, t - this.lastT)) : 0;
+    this.lastT = t;
+    this.clock += dt * this.rate();
+    return this.clock;
+  },
+
   // Called by the 3D map at the end of each of its frames.
   frame3d(t) {
     const live = this.active();
@@ -370,7 +392,7 @@ const MapLife = {
       if (key === this._still && t - (this._stillAt || 0) < 2000) return;
       this._still = key; this._stillAt = t;
     }
-    this.draw(t, live);
+    this.draw(this.tick(t), live);
     this._blank = !live;
   },
 
@@ -389,7 +411,7 @@ const MapLife = {
     // On the 3D tabletop its own frame loop draws this layer; look again later in case the flat map returns.
     if (this.in3d()) { if (!this._wait) this._wait = setTimeout(() => { this._wait = 0; this.kick(); }, 500); return; }
     const live = this.active();
-    this.draw(t, live);
+    this.draw(this.tick(t), live);
     this._blank = !live;
     // Keep moving while there is something to move; reduced motion draws once per change instead.
     // When off, in 3D or before a game starts, look again twice a second.
@@ -401,6 +423,8 @@ const MapLife = {
     const key = game.month + ':' + (game.week || 0) + ':' + (game._moves ? game._moves.month : -1);
     if (this.snap && this.snap.game === game && this.snapKey === key) return;
     const prev = this.snap && this.snap.game === game ? this.snap : null;
+    // A new or loaded game: flags and envoys of the last one would otherwise wait out its paused clock.
+    if (!prev) { this.openings = []; this.envoys = []; }
     this.snap = lifeSnapshot(game);
     this.snapKey = key;
     this.redraw3d();
@@ -409,7 +433,7 @@ const MapLife = {
       for (const k of prev.keys) {
         if (this.snap.keys.has(k)) continue;
         const [cid, prov, , done] = k.split(':').map(Number);
-        if (done <= game.month && !this.openings.some(o => o.prov === prov)) this.openings.push({ prov, cid, born: performance.now() });
+        if (done <= game.month && !this.openings.some(o => o.prov === prov)) this.openings.push({ prov, cid, born: this.clock });
       }
       if (this.openings.length > 24) this.openings.splice(0, this.openings.length - 24);
     }
@@ -516,9 +540,10 @@ const MapLife = {
     }
   },
 
-  // The clock everything moves by, in seconds (held still under reduced motion). The 3D models use it too.
+  // The clock everything moves by, in seconds: the life clock (tick), held still under reduced motion.
+  // The 3D models use it too.
   time(now) {
-    return this.reduced() ? 0 : (now - this.t0) / 1000;
+    return this.reduced() ? 0 : now / 1000;
   },
 
   // Where a province's glyphs sit: a little away from its centre (capital stars and city rings are there),

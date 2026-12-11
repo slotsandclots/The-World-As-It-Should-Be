@@ -158,8 +158,8 @@ function tickEscalation(game) {
       let best = null;
       for (const side of ['a', 'b']) { const e = entryWish(game, war, c, side); if (e && (!best || e.w > best.w)) best = Object.assign(e, { side }); }
       if (!best || !rng.chance(Math.min(0.15, best.w))) continue;
-      joinWar(game, war, c.id, best.side);
-      logNews(game, `${c.name} enters the ${war.name} ${best.why}.`, 'war', [c.id, ...war[best.side]]);
+      joinWar(game, war, c.id, best.side, true);
+      logNews(game, `${c.name} enters the ${war.name} on the side of ${game.countries[war[best.side][0]].name}, ${best.why}.`, 'war', [c.id, ...war[best.side]]);
       if (war.a.concat(war.b).includes(game.player) && c.id !== game.player) toastPlayer(game, `${c.name} enters the ${war.name} on the side of ${game.countries[war[best.side][0]].name}.`, war[best.side].includes(game.player) ? 'good' : 'bad');
       break; // one new belligerent per war each month
     }
