@@ -88,6 +88,16 @@ const { chromium } = require('playwright');
   if (!(await page.$('.ws-win .gs-drawer [data-act="propose"]'))) errors.push('Clicking an option on the politics screen should open it with a Propose button');
   for (const k of ['movements', 'groups', 'laws']) { await page.click(`.ws-win [data-act="gstab"][data-k="${k}"]`); await drain(); }
   await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'govscreen'); if (w) Workspace.closeWindow(w.id); });
+  // The journal of national goals: a window opened from the Politics page, with a card for each open goal
+  // (one is made here, as the simulation would offer it), and the outliner lists it.
+  await page.evaluate(() => { const g = App.game, c = g.countries[g.player]; newGoal(g, c, 'literacy', true); UI.renderOutliner(); });
+  await page.click('#tab-body [data-act="journal"]'); await drain();
+  if (!(await page.$('.ws-win .jr .jr-card .jr-bar'))) errors.push('The journal window should show a card with a progress bar for each open goal');
+  if (!(await page.$('#outliner [data-ol-tab="journal"]'))) errors.push('The outliner should list the open national goals');
+  await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'journal'); if (w) Workspace.closeWindow(w.id); });
+  await page.click('#outliner [data-ol-tab="journal"]').catch(() => {}); await drain();
+  if (!(await page.$('.ws-win .jr'))) errors.push('Clicking a goal in the outliner should open the journal window');
+  await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'journal'); if (w) Workspace.closeWindow(w.id); });
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
   if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');

@@ -543,6 +543,11 @@ Object.assign(UI, {
       ${bar('Corruption', c.corruption, { invert: true, tip: 'Drains revenue and growth.' })}
       ${bar('Legitimacy', c.legitimacy, { why: 'legitimacy' })}
     </div>`;
+    // National goals (journal.js): the open ones at a glance, and the way to the Journal window.
+    if (typeof journalView === 'function') {
+      const JV = journalView(g, c);
+      h += `<div class="card"><h3>National goals</h3>${JV.active.length ? JV.active.map(r => `<div class="kv"><span>${r.icon} ${esc(r.title)}${r.pledged ? '' : ' <span class="muted">(quiet)</span>'}</span><span class="${r.onTrack}">${Math.round(r.progress * 100)}% · ${r.left}m</span></div>`).join('') : '<p class="small muted">No goals are open. They come when the state of the nation calls for one.</p>'}<button data-act="journal" style="width:100%;margin-top:6px">Open the journal</button></div>`;
+    }
     const debt = -c.treasury / (c.gdpNom || c.gdp);
     h += `<div class="card grid2">
       <div class="kv"><span>Population</span><span>${fmtPop(c.pop)}</span></div>
@@ -717,7 +722,7 @@ Object.assign(UI, {
 
   viewPolitics(c, g) {
     const gv = GOVS[c.gov];
-    let h = `<button class="gold" data-act="govscreen" style="width:100%;margin:0 0 8px" title="Every law, who decides and what the people want, on one screen">Open the politics screen</button><div class="card"><h3>${govBadge(c.gov)} ${gv.name}</h3><p class="small">${gv.desc}</p>
+    let h = `<button class="gold" data-act="govscreen" style="width:100%;margin:0 0 8px" title="Every law, who decides and what the people want, on one screen">Open the politics screen</button><button data-act="journal" style="width:100%;margin:0 0 8px" title="The nation's goals: what is pledged, how far along, what is at stake">Open the journal of national goals</button><div class="card"><h3>${govBadge(c.gov)} ${gv.name}</h3><p class="small">${gv.desc}</p>
       <div class="grid2 small"><div class="good">${gv.pros.map(x => '+ ' + x).join('<br>')}</div><div class="bad">${gv.cons.map(x => '− ' + x).join('<br>')}</div></div>`;
     if (gv.elections === 'free') {
       if (c.emergency) h += '<p class="warn small">Elections suspended under the state of emergency.</p>';

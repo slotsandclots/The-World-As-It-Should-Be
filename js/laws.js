@@ -404,6 +404,9 @@ function mandateParts(game, c) {
   if (fails) parts.push([`${fails} bill${fails > 1 ? 's' : ''} voted down lately`, -MANDATE.FAIL * fails]);
   if (since > -1e8 && age > MANDATE.TENURE_FROM) parts.push([`${Math.floor(age / 12)} years in office`, -Math.min(MANDATE.TENURE_MAX, (age - MANDATE.TENURE_FROM) / 12 * MANDATE.TENURE)]);
   if (c.legitimacy < MANDATE.LEGIT_FROM) parts.push(['Low legitimacy', -(MANDATE.LEGIT_FROM - c.legitimacy) / 100]);
+  // National goals pledged and met, or missed (journal.js), fading.
+  const jm = typeof journalMandate === 'function' ? journalMandate(game, c) : 0;
+  if (Math.abs(jm) >= 0.01) parts.push([jm > 0 ? 'A national goal met' : 'A national goal missed', jm]);
   return parts;
 }
 
