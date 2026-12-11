@@ -1581,11 +1581,12 @@ Object.assign(UI, {
 
   provinceCard(p, own) {
     const g = App.game, c = g.countries[p.owner];
+    if (!c) return this.unclaimedProvinceCard(p);
     const occ = occupationFactor(g, p);
     const status = [];
     if (p.id === c.capital) status.push('<span class="warn">★ capital</span>');
     if (occ > 0) status.push(`<span class="bad">occupied (${Math.round(occ * OCCUPATION_MONTHS)} months left)</span>`);
-    else if (p.core !== undefined && p.core !== p.owner) status.push(`<span class="warn">non-core: belongs to ${esc(g.countries[p.core].name)}</span>`);
+    else if (p.core !== undefined && p.core !== p.owner) status.push(p.core >= 0 && g.countries[p.core] ? `<span class="warn">non-core: belongs to ${esc(g.countries[p.core].name)}</span>` : '<span class="warn">newly settled land</span>');
     if (p.state != null && c.federal) status.push('<span class="muted">federal state</span>');
     const D = designationOf(p);
     if (D) status.push(`<span class="good">${D.name}</span>`);
@@ -1621,6 +1622,25 @@ Object.assign(UI, {
       if (p.designation) h += `<button class="small" data-act="designate" data-prov="${p.id}" style="margin-top:6px">Return to ordinary administration</button>`;
     }
     return h + '</div>';
+  },
+
+  // Land no nation holds yet (owner -1): who lives there, what lies in the ground, and the lie of the land.
+  unclaimedProvinceCard(p) {
+    const g = App.game;
+    if (typeof ensurePeoples === 'function') ensurePeoples(g);
+    const top = (o, name) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(name(g, +k).replace(/^the /, 'The '))} ${pct(v)}`).join(' · ');
+    const stateless = Object.keys(p.cult || {}).some(k => g.cultures[+k] && g.cultures[+k].homeland === -1);
+    const rough = p.rough || 0;
+    return `<div class="card prov-card prov-unclaimed"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3>📍 ${esc(p.name)}</h3><button class="small" data-act="closeprov">✕</button></div>
+      <div class="small"><span class="swatch" style="background:rgb(${UNCLAIMED_RGB.join(',')})"></span> <b>Unclaimed land</b></div>
+      <div class="grid2 small" style="margin-top:6px">
+        <div class="kv"><span>Population</span><span>${fmtPop(p.pop)}</span></div>
+        <div class="kv"><span>Terrain</span><span>${rough > 0.55 ? 'Mountains' : rough > 0.3 ? 'Hills' : 'Lowlands'}${p.coastal ? ', coast' : ''}</span></div>
+      </div>
+      ${p.cult ? `<div class="small" style="margin-top:4px"><span class="muted">Peoples:</span> ${top(p.cult, cultureName) || 'none'}<br><span class="muted">Faiths:</span> ${top(p.rel, faithName) || 'none'}</div>` : ''}
+      <div class="small muted" style="margin-top:4px">Resources: ${Object.entries(p.res || {}).filter(([, v]) => v > 0).map(([k, v]) => `${RES_INFO[k]} ${v}`).join(', ') || 'none'}</div>
+      <div class="small" style="margin-top:6px">No nation holds this land yet, and nothing has been built here${stateless ? '. Its people have no state of their own anywhere' : ''}. Settling it, and what that means for the people already living here, comes later.</div>
+    </div>`;
   },
 
   // Railways and ports (infra.js): the levels here, what is being built, and for our own provinces what

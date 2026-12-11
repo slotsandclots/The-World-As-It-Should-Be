@@ -7370,6 +7370,42 @@ test('social-reform laws, step 1: pensions and unemployment insurance set floors
   assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
 });
 
+test('unclaimed land (14f step 1): the setting leaves land unclaimed, seeds native states and stateless peoples, and saves keep it', () => {
+  const r = run(`(() => {
+    const plain = generateWorld('uc-1', { size: 'small', countries: 8 }), none = generateWorld('uc-1', { size: 'small', countries: 8, unclaimed: 'none' });
+    const same = JSON.stringify(plain.provinces.map(p => p.owner)) === JSON.stringify(none.provinces.map(p => p.owner)) && plain.countrySeeds.length === none.countrySeeds.length;
+    const real = generateWorld('uc-1', { model: 'earthCountries', countries: 20, unclaimed: 'much' });
+    const g = createGame('uc-1', { size: 'small', countries: 8, unclaimed: 'much' });
+    setPlayer(g, 0);
+    const P = g.world.provinces, free = P.filter(p => p.owner < 0), natives = g.countries.filter(c => c.native);
+    const pop0 = free.reduce((s, p) => s + p.pop, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const pop1 = free.reduce((s, p) => s + p.pop, 0);
+    const back = deserializeGame(serializeGame(g));
+    const stateless = g.cultures.filter(k => k.homeland === -1);
+    return {
+      same, realFree: real.provinces.filter(p => p.owner < 0).length,
+      share: (free.length + natives.reduce((s, c) => s + P.filter(p => p.owner === c.id).length, 0)) / P.length, free: free.length,
+      natives: natives.length, nativeGov: natives.every(c => c.gov === 'absMonarchy'), nativeTech: Math.max(...natives.map(c => c.tech)),
+      stillFree: free.every(p => p.owner === -1 && p.core === -1 && !p.buildings.length),
+      peopled: free.every(p => p.cult && Object.keys(p.cult).length && p.rel), stateless: stateless.length,
+      grew: pop1 > pop0, sol: free.every(p => p.sol.peasants > 0),
+      saved: back.world.provinces.filter(p => p.owner < 0).length === free.length && back.countries.filter(c => c.native).length === natives.length,
+      sane: __sane(g),
+    };
+  })()`);
+  assert(r.same, 'unclaimed "none" generates exactly the world without the option');
+  assert(r.realFree === 0, 'Earth with real borders leaves nothing unclaimed');
+  assert(r.share > 0.24 && r.share < 0.36, 'about a third of the land is outside the starting nations: ' + r.share);
+  assert(r.free > 0 && r.natives > 0, 'some land stays unclaimed and native states hold some: ' + r.free + ' / ' + r.natives);
+  assert(r.nativeGov && r.nativeTech < 0.31, 'native states are traditional monarchies with little technology');
+  assert(r.stillFree, 'unclaimed land keeps no owner, no core and no buildings');
+  assert(r.peopled && r.stateless > 0, 'unclaimed land has its own peoples, some with no state of their own');
+  assert(r.grew && r.sol, 'the people there live off the land: they grow and have a subsistence living');
+  assert(r.saved, 'a save keeps the unclaimed land and the native states');
+  assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
+});
+
 test('social-reform laws, step 2: health care and schooling set floors, who is cared for and how far literacy can reach', () => {
   const r = run(`(() => { const g = createGame('social2', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 13; i++) { tick(g); g.pending.length = 0; }
