@@ -32,6 +32,22 @@ const { chromium } = require('playwright');
   };
   await page.goto('file://' + path.resolve(__dirname, '..', 'index.html'));
 
+  // The new world's settings, grouped: Generated or Earth switches the list between land shapes and borders,
+  // and coming back finds the shape picked before.
+  {
+    const groups = await page.$$eval('.setup-group-h', hs => hs.map(h => h.textContent));
+    if (groups.join('|') !== 'The map|The nations|The challenge') errors.push('The new-world settings should be grouped as map, nations, challenge: ' + groups.join('|'));
+    await page.selectOption('#setup-model', 'archipelago');
+    await page.click('[data-setup-kind=earth]');
+    const earth = await page.evaluate(() => ({ model: document.querySelector('#setup-model').value, label: document.querySelector('#setup-model-lbl').textContent, n: document.querySelectorAll('#setup-model option').length }));
+    if (earth.model !== 'earth' || earth.label !== 'Borders' || earth.n !== 3) errors.push('Earth should offer its three kinds of borders: ' + JSON.stringify(earth));
+    await page.waitForTimeout(500);
+    await page.click('[data-setup-kind=generated]');
+    const back = await page.$eval('#setup-model', s => s.value);
+    if (back !== 'archipelago') errors.push('Switching back to a generated map should keep the land shape picked before: ' + back);
+    await page.selectOption('#setup-model', 'continents');
+  }
+
   // Sandbox: a generated world, two years of play, every tab and map mode.
   await page.fill('#setup-seed', 'smoke');
   await page.click('text=Generate world');
