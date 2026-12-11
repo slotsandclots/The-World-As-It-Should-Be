@@ -1647,7 +1647,7 @@ Object.assign(UI, {
   // the next level costs, how long it takes and what it would add a year.
   linesHtml(g, c, p, own) {
     const kinds = p.coastal ? ['rail', 'port'] : ['rail'];
-    let h = `<h4 title="Half the infrastructure budget goes into a fund for lines; the ministries build the line that pays best from it, and you can order more. A railway raises the output of every building in the province; a port raises the output of its mines, fishing fleets and factories most. Investors prefer connected provinces, and jobs follow them.">Railways and ports</h4><div class="small">`;
+    let h = `<h4 title="Half the infrastructure budget goes into a fund for lines; it pays the upkeep of the lines already built first, the ministries build the line that pays best from the rest, and you can order more. A railway raises the output of every building in the province; a port raises the output of its mines, fishing fleets and factories most. Investors prefer connected provinces, and jobs follow them.">Railways and ports</h4><div class="small">`;
     for (const k of kinds) {
       const lvl = lineLevel(p, k), under = (c.econ.lines || []).find(l => l.prov === p.id && l.kind === k);
       h += `<div class="kv"><span>${k === 'rail' ? '🚂 Railway' : '⚓ Port'}</span><span>${esc(INFRA.NAMES[k][lvl])}${lvl ? ` <span class="muted">(level ${lvl} of ${INFRA.MAX})</span>` : ''}${under ? ` <span class="warn">· building ${esc(INFRA.NAMES[k][lvl + 1])}, ${lineMonthsLeft(under)} months left</span>` : ''}</span></div>`;
@@ -1655,6 +1655,11 @@ Object.assign(UI, {
       const o = lineOffer(g, c, p, k);
       if (o.blocked) continue;
       h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''} (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}</span></div>`;
+    }
+    // The upkeep of the nation's lines (step 2): paid first from the line fund; unpaid, lines decay.
+    if (own && c.econ.lineUpkeep && c.econ.lineUpkeep.owe > 0) {
+      const U = c.econ.lineUpkeep, sh = c.econ.lineShort || 0;
+      h += `<div class="kv" title="Every railway and port level costs ${pct(INFRA.UPKEEP)} of its building cost a year to keep up, paid from the line fund (half the infrastructure budget) before new lines are started. When the fund cannot pay, the network decays: the least useful lines lose a level first."><span>🔧 Upkeep of our lines</span><span class="${sh > 0.05 ? 'warn' : ''}">${fmtMoney(annualize(U.owe) / 1e6)}/yr${sh > 0.05 ? ` · ${pct(sh)} unpaid: lines are decaying` : ' · paid'}</span></div>`;
     }
     // Control of the province (control.js): its level, the share of taxes collected, and why.
     if (typeof provControl === 'function' && p._control != null) {
