@@ -175,10 +175,13 @@ const { chromium } = require('playwright');
   await page.evaluate(() => { UI.es = null; const w = Workspace.prefs.windows.find(x => x.tab === 'econscreen'); if (w) Workspace.closeWindow(w.id); });
   // The journal of national goals: a window opened from the Politics page, with a card for each open goal
   // (one is made here, as the simulation would offer it), and the outliner lists it.
-  await page.evaluate(() => { const g = App.game, c = g.countries[g.player]; newGoal(g, c, 'literacy', true); UI.renderOutliner(); });
+  await page.evaluate(() => { const g = App.game, c = g.countries[g.player]; newGoal(g, c, 'literacy', true); newGoal(g, c, 'rails', true); UI.renderOutliner(); });
   await openTab('politics');
   await page.click('#tab-body [data-act="journal"]'); await drain();
   if (!(await page.$('.ws-win .jr .jr-card .jr-bar'))) errors.push('The journal window should show a card with a progress bar for each open goal');
+  // Ambitions (14k): marked as such, and a goal shows the rung it leads to.
+  if (!(await page.$('.ws-win .jr .jr-pl.amb'))) errors.push('The journal window should mark an ambition');
+  if (!(await page.$('.ws-win .jr .jr-next'))) errors.push('A goal should show the rung it leads to');
   if (!(await page.$('#outliner [data-ol-tab="journal"]'))) errors.push('The outliner should list the open national goals');
   await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'journal'); if (w) Workspace.closeWindow(w.id); });
   await page.click('#outliner [data-ol-tab="journal"]').catch(() => {}); await drain();

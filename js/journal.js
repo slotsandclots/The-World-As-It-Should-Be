@@ -468,7 +468,8 @@ EVENTS.push(
       { label: 'Pledge it as a national goal', ai: (game, c) => 0.3 + jConfidence(game, c) + (GOVS[c.gov].elections === 'free' ? 0.2 : 0),
         run: (game, c, ctx) => { const e = newGoal(game, c, ctx.goal || 'literacy', true, { arg: ctx.arg }); return `The goal is in the journal: ${goalNames(game, e.kind, e.arg).measure.toLowerCase()} ${NATION_GOALS[e.kind].fmt(e.target)} by ${gameDate(game, e.until)}.`; } },
       { label: 'Pledge it, and act at once', cond: (game, c, ctx) => !!jGoal(ctx).push,
-        ai: (game, c) => 0.2 + jConfidence(game, c) * 0.6 + (c.treasury > 0 ? 0.3 : 0),
+        // An ambition is spending on hope, not on a wrong to fix: a government in debt seldom pays for one up front.
+        ai: (game, c, ctx) => jGoal(ctx).ambition ? 0.05 : 0.2 + jConfidence(game, c) * 0.6 + (c.treasury > 0 ? 0.3 : 0),
         run: (game, c, ctx) => { newGoal(game, c, ctx.goal || 'literacy', true, { arg: ctx.arg }); return jGoal(ctx).push.run(game, c); } },
       { label: 'Work toward it quietly', ai: () => 0.7,
         run: (game, c, ctx) => { newGoal(game, c, ctx.goal || 'literacy', false, { arg: ctx.arg }); return 'The goal goes in the journal without a public pledge: little to win, nothing to lose.'; } },
@@ -487,7 +488,7 @@ EVENTS.push(
       return `${Math.round((game.month - e.from) / Math.max(1, e.until - e.from) * 100)}% of the time given to "${N.title}" has passed, and we are only ${Math.round(goalProgress(game, c, e) * 100)}% of the way: ${N.measure.toLowerCase()} is ${G.fmt(G.value(game, c, e))} against a target of ${G.fmt(e.target)} by ${gameDate(game, e.until)}.${e.pledged ? ' The goal was pledged in public, and the press is counting the months.' : ''}`;
     },
     options: [
-      { label: 'Act now to make up the ground', cond: (game, c, ctx) => !!jGoal(ctx).push, ai: (game, c) => 0.4 + (c.treasury > 0 ? 0.4 : 0),
+      { label: 'Act now to make up the ground', cond: (game, c, ctx) => !!jGoal(ctx).push, ai: (game, c, ctx) => jGoal(ctx).ambition ? 0.1 : 0.4 + (c.treasury > 0 ? 0.4 : 0),
         run: (game, c, ctx) => { return jGoal(ctx).push.run(game, c); } },
       { label: 'Lower the target', cond: (game, c, ctx) => { const e = findGoal(c, ctx.uid); return !!(e && e.pledged); }, fx: { legitimacy: -2 }, ai: (game, c) => 0.3 + Math.max(0, 0.6 - jConfidence(game, c)),
         run: (game, c, ctx) => { const e = findGoal(c, ctx.uid), G = jGoal(ctx); if (!e) return ''; e.target = e.start + (e.target - e.start) * JOURNAL.EASE; e.eased = true; return `The new target is ${G.fmt(e.target)}. The opposition calls it a retreat.`; } },
