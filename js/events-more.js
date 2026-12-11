@@ -1241,7 +1241,7 @@ EVENTS.push(
       { label: 'Declare strict neutrality: no arms leave the country', fx: {},
         ai: (game, c) => 0.3 + (evTrait(c, 'cautious') ? 0.3 : 0),
         cond: (game, c) => !!(c.econ && c.econ.exportBans) && !c.econ.exportBans.arms,
-        run: (game, c) => { c.econ.exportBans.arms = true; return 'Arms exports are banned until the Economy tab lifts the ban.'; } },
+        run: (game, c) => { c.econ.exportBans.arms = true; (c.econ.banSince = c.econ.banSince || {}).arms = game.month; return 'Arms exports are banned until the Economy tab lifts the ban.'; } },
     ],
   },
   {
