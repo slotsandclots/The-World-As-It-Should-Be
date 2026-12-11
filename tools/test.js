@@ -162,8 +162,9 @@ test('save and load round-trip', () => {
   assert(r.bad.length === 0, r.bad.join('; '));
   // A tripwire for unexpected growth (saves live in IndexedDB; localStorage, ~5M characters, is the fallback).
   // A tripwire, raised from 650,000 as features added to the save: inventories (4c step 5, three small maps of goods per nation),
-  // the approaches from abroad (14e step 4, more news in the capped log), the journal of goals (6.8e5) and the named firms (about 5% of a save).
-  assert(r.size < 7.3e5, 'save is too large for local storage: ' + r.size);
+  // the approaches from abroad (14e step 4, more news in the capped log), the journal of goals (6.8e5) and the named firms (about 5% of a save),
+  // and the first batch of new goods (14l step 2: 30 goods instead of 16 in every nation's maps, 14 more kinds of building, 8.25e5).
+  assert(r.size < 8.6e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
@@ -1198,7 +1199,8 @@ test('migration costs lives: more abroad, fleeing, in winter and among the poor;
     from.sol = Object.assign({}, from.sol, { peasants: 80 }); const richL = journeyLoss(g, from, home, 'peasants').loss;
     from.sol = solSave; g.month = m0;
     // A forced season of migration: the population lost equals the dead counted, and money lost is only what was spent.
-    const tot = () => { let n = 0, w = 0; for (const p of P) if (p.pops) for (const t of ['peasants', 'laborers', 'workers']) { n += p.pops[t] || 0; w += (p.wealth ? p.wealth[t] || 0 : 0) * (p.pops[t] || 0); } return { n, w }; };
+    // Every class that can move (the jobless clerks look for work too).
+    const tot = () => { let n = 0, w = 0; for (const p of P) if (p.pops) for (const t of POP_KEYS) { n += p.pops[t] || 0; w += (p.wealth ? p.wealth[t] || 0 : 0) * (p.pops[t] || 0); } return { n, w }; };
     for (const p of mine) p.sol = Object.fromEntries(Object.keys(p.sol).map(k => [k, p === from ? 3 : 70]));
     for (const k of g.countries) { k._migDead = 0; k._migMoved = 0; }
     const before = tot(), w0 = from.wealth.peasants;
