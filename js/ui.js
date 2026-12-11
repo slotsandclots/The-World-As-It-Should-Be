@@ -368,6 +368,7 @@ const UI = {
 
     document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => App.setSpeed(+b.dataset.speed)));
     $('#btn-next').addEventListener('click', () => App.step(true));
+    $('#tb-stats').addEventListener('click', e => { if (e.target.closest('[data-act="changes"]')) this.openChanges(); });
     $('#btn-menu').addEventListener('click', () => this.showMenu());
     $('#alertbar').addEventListener('click', e => { const b = e.target.closest('[data-alert-tab]'); if (!b || this.choosing) return; this.tab = b.dataset.alertTab; if (b.dataset.alertGood != null) this.pieGood = +b.dataset.alertGood; $('#tab-body').scrollTop = 0; this.renderTab(); });
 
@@ -785,6 +786,14 @@ const UI = {
   },
   slideAt(s, now) { return s.d1 > s.d0 ? s.from + (s.to - s.from) * clamp((now - s.d0) / (s.d1 - s.d0), 0, 1) : s.to; },
 
+  // A figure's move over the last month, as a small arrow beside it (changes.js monthDelta); none when it held still.
+  monthArrow(c, key, invert) {
+    const m = typeof monthDelta === 'function' ? monthDelta(c, key) : null;
+    if (!m || Math.abs(m.d) < 1) return '';
+    const good = (m.d > 0) !== !!invert;
+    return ` <span class="${good ? 'good' : 'bad'} tb-delta" title="${m.d > 0 ? 'Up' : 'Down'} ${Math.abs(Math.round(m.d))} since last month">${m.d > 0 ? '▲' : '▼'}${Math.abs(Math.round(m.d))}</span>`;
+  },
+
   // light: a day on the calendar with no step, only the sliding numbers and the date change.
   renderTopbar(light) {
     const g = App.game, c = this.player();
@@ -799,13 +808,14 @@ const UI = {
       $('#tb-stats').innerHTML =
         med('treasury', 'coin', `${fmtMoney(sv('treasury', c.treasury))} <span class="${net < 0 ? 'bad' : 'good'} tb-delta">${net >= 0 ? '▲' : '▼'}${fmtMoney(Math.abs(net))}</span>`, 'Treasury', c.treasury < 0 ? 'neg' : '') +
         med('mandate', 'star', mandateWord(mandateOf(g, c)), 'Mandate') +
-        med('approval', 'approval', Math.round(sv('approval', c.approval)), 'Approval', '', `color:${statColor(sv('approval', c.approval))}`) +
-        med('stability', 'stability', Math.round(sv('stability', c.stability)), 'Stability', '', `color:${statColor(sv('stability', c.stability))}`) +
+        med('approval', 'approval', Math.round(sv('approval', c.approval)) + this.monthArrow(c, 'approval'), 'Approval', '', `color:${statColor(sv('approval', c.approval))}`) +
+        med('stability', 'stability', Math.round(sv('stability', c.stability)) + this.monthArrow(c, 'stability'), 'Stability', '', `color:${statColor(sv('stability', c.stability))}`) +
         ((c.infamy || 0) >= 1 ? med('infamy', 'infamy', Math.round(c.infamy), 'Infamy', '', `color:${statColor(100 - (c.infamy || 0) * 2)}`) : '') +
         (Math.abs(infl) > 0.06 ? med('inflation', 'coin', fmtSigned(infl * 100, 0) + '%', infl > 0 ? 'Inflation' : 'Deflation', 'war') : '') +
         (c.econ.bankCrisis > 0 ? med('confidence', 'alert', 'Banking crisis', `${Math.ceil(c.econ.bankCrisis)} months`, 'war') : '') +
         (atWar ? med('war', 'military', 'At war', `${warsOf(g, c.id).length} front${warsOf(g, c.id).length > 1 ? 's' : ''}`, 'war') : '') +
-        (c.emergency ? med('emergency', 'alert', 'Emergency', 'Martial law', 'war') : '');
+        (c.emergency ? med('emergency', 'alert', 'Emergency', 'Martial law', 'war') : '') +
+        this.changesMedal(g);
     } else $('#tb-stats').innerHTML = '';
     if (light) { this.slideTab(); return; }
     document.querySelectorAll('[data-speed]').forEach(b => {
@@ -860,6 +870,8 @@ const UI = {
       const btn = e.target.closest('[data-ol-tab]');
       if (!btn || this.choosing) return;
       const tab = btn.dataset.olTab;
+      // The month's changes open as a window over the map (ui-changes.js).
+      if (tab === 'changes') { this.openChanges(); return; }
       if (tab === 'journal') { this.openJournal(); return; }
       if (btn.dataset.olProv !== '') this.selProv = +btn.dataset.olProv;
       this.tab = tab;
@@ -1124,6 +1136,11 @@ const UI = {
       }
       // The politics screen (ui-govscreen.js): open it, switch its tab, weigh a law.
       case 'govscreen': this.openGovScreen(); return;
+      case 'econscreen': this.openEconScreen(); return;
+      case 'estab': this.es = Object.assign(this.es || {}, { tab: ds.k }); Workspace.renderWindows(); return;
+      // What changed and why (ui-changes.js): open the report, or the page an entry is about.
+      case 'changes': this.openChanges(); return;
+      case 'chgopen': this.tab = ds.tab; $('#tab-body').scrollTop = 0; this.renderTab(); return;
       // The Journal window (ui-journal.js).
       case 'journal': this.openJournal(); return;
       case 'gstab': this.gs = Object.assign(this.gs || {}, { tab: ds.k }); Workspace.renderWindows(); return;
