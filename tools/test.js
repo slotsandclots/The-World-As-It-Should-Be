@@ -4291,6 +4291,78 @@ test('railways and ports: seeded, built by the player and the ministries, raisin
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
+test('control of the provinces (13g step 1): five causes, a breakdown, and taxes read it', () => {
+  const r = run(`(() => {
+    const g = createGame('ctl1', { countries: 10 }); tick(g); g.pending.length = 0;
+    const c = g.countries.filter(x => x.alive).sort((a, b) => provincesOf(g, b.id).length - provincesOf(g, a.id).length)[0];
+    const mine = provincesOf(g, c.id), cap = g.world.provinces[c.capital];
+    const all = g.world.provinces.filter(p => p.owner >= 0 && p._control != null);
+    const inRange = all.every(p => p._control >= 0 && p._control <= 100 && provReach(p) > 0 && provReach(p) <= 1);
+    const capCtl = provControl(cap);
+    const p = mine.filter(x => x.id !== c.capital).sort((a, b) => provControl(b) - provControl(a))[0];
+    const before = provControl(p), reach0 = provReach(p);
+    // A fresh conquest is held less firmly, and pays less.
+    const core0 = p.core, conq0 = p.conquered; p.core = (c.id + 1) % g.countries.length; p.conquered = { month: g.month, from: p.core };
+    updateReach(g, c); const conq = provControl(p), conqReach = provReach(p), why = controlWhyText(g, c, p).map(x => x.key);
+    p.core = core0; p.conquered = conq0;
+    // An autonomous region is capped; a federation's states keep a share; a zone's light taxes are kept by the people.
+    p.designation = 'autonomous'; updateReach(g, c); const auto = provControl(p);
+    p.designation = 'sez'; updateReach(g, c); const sez = provReach(p);
+    p.designation = null; c.federal = true; updateReach(g, c); const fed = provReach(p); c.federal = false; updateReach(g, c);
+    // The administration spread thin: a nation spending little on running itself against the world loses control.
+    const pol = c.policy.police; c.policy.police = 0; const gn = c.gdp; c.gdp = gn * 0.2; g._adminRef = null; updateReach(g, c);
+    const thin = provControl(p), thinWhy = controlWhyText(g, c, p).some(x => x.key === 'admin');
+    c.policy.police = pol; c.gdp = gn; g._adminRef = null; updateReach(g, c);
+    const o = controlOf(g, c);
+    return { inRange, capCtl, before, reach0, conq, conqReach, why, auto, sez, fed, thin, thinWhy, nation: o.control, worst: !!o.worst, K: CONTROL, bad: __sane(g) };
+  })()`);
+  assert(r.inRange, 'control is 0-100 and the tax share 0-1');
+  assert(r.capCtl >= 70, 'the capital is held firmly: ' + r.capCtl);
+  assert(r.conq < r.before - 10 && r.conqReach <= r.reach0 && r.why.includes('conquest'), 'a fresh conquest is held less firmly and pays less, and the breakdown says why: ' + JSON.stringify(r));
+  assert(r.auto <= r.K.AUTONOMY_CAP + 1e-9, 'an autonomous region is held no tighter than its cap');
+  assert(r.sez < r.reach0 * 0.5, "a special economic zone's light taxes");
+  assert(Math.abs(r.fed - r.reach0 * r.K.FEDERAL) < 0.02, "a federation's states keep their share: " + JSON.stringify(r));
+  assert(r.thin < r.before && r.thinWhy, 'an administration spread thin loosens control, and says so');
+  assert(r.nation > 0 && r.worst, 'the nation average');
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
+test('the reach of the state: remote provinces off the lines collect less tax, railways bring them back', () => {
+  const r = run(`(() => {
+    const noLines = g => { ensureLines(g); for (const p of g.world.provinces) { p.rail = 0; p.port = 0; } return g; };
+    const mk = () => { const g = noLines(createGame('reach1', { model: 'continents', size: 'large', countries: 8 })); tick(g); g.pending.length = 0; return g; };
+    const g = mk();
+    const c = g.countries.filter(x => x.alive).sort((a, b) => provincesOf(g, b.id).length - provincesOf(g, a.id).length)[0];
+    const mine = provincesOf(g, c.id), cap = g.world.provinces[c.capital];
+    const capFull = cap._conn === 0 && provReach(cap) === 1;
+    // Without railways the far provinces slip from the state's hand; with trunk lines everywhere they come back.
+    const keep = mine.map(p => p.rail);
+    for (const p of mine) p.rail = 0; updateReach(g, c);
+    const bare = mine.map(p => provReach(p)), bareAll = reachOf(g, c).reach;
+    for (const p of mine) p.rail = INFRA.MAX; updateReach(g, c);
+    const lined = mine.map(p => provReach(p));
+    mine.forEach((p, i) => { p.rail = keep[i]; }); updateReach(g, c);
+    const someLow = Math.min(...bare) < 0.95, neverWorse = lined.every((v, i) => v >= bare[i] - 1e-9), inRange = bare.every(v => v >= CONTROL.FLOOR * 0.4 - 1e-9 && v <= 1);
+    // Taxes: the same world with the state's reach everywhere full collects more, and its remote people keep less.
+    const g2 = noLines(createGame('reach1', { model: 'continents', size: 'large', countries: 8 }));
+    const per = CONTROL.DIST; CONTROL.DIST = 0; tick(g2); g2.pending.length = 0; CONTROL.DIST = per;
+    const c2 = g2.countries[c.id], far = mine.filter(p => provReach(p) < 0.97).map(p => p.id);
+    const inc = (game, ids) => ids.reduce((s, id) => { const p = game.world.provinces[id]; return s + POP_KEYS.reduce((t, k) => t + (p.inc[k] || 0) * (p.pops[k] || 0), 0); }, 0);
+    // The ministries count the taxes a line would bring within reach: somewhere in a large nation without railways, a line pays in taxes.
+    for (const p of mine) p.rail = 0; updateReach(g, c);
+    const taxGain = Math.max(...mine.map(p => lineTaxGain(g, c, p, 'rail'))), capGain = lineTaxGain(g, c, cap, 'rail') >= 0;
+    mine.forEach((p, i) => { p.rail = keep[i]; }); updateReach(g, c);
+    return { capFull, someLow, neverWorse, inRange, bareAll, base: c.econ.taxBase, baseFull: c2.econ.taxBase, far: far.length, incFar: inc(g, far), incFull: inc(g2, far), taxGain, capGain, bad: __sane(g) };
+  })()`);
+  assert(r.capFull, 'the capital is reached in full');
+  assert(r.someLow && r.inRange, 'without railways the far provinces of a large nation collect less, never below the floor: ' + JSON.stringify(r));
+  assert(r.neverWorse, "railways never lower a province's reach");
+  assert(r.base < r.baseFull, 'a nation with remote provinces collects less tax than with full reach: ' + JSON.stringify(r));
+  if (r.far) assert(r.incFar > r.incFull, 'the people of remote provinces keep what is not collected: ' + JSON.stringify(r));
+  assert(r.taxGain > 0 && r.capGain, 'a railway toward remote provinces brings taxes within reach, and the ministries count them: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
 test('the construction queue: orders wait for money in order, can be moved, cancelled and built where we choose', () => {
   const r = run(`(() => {
     const g = createGame('queue1', { size: 'small', countries: 8 }); setPlayer(g, 0);
