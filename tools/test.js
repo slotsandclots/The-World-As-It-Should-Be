@@ -3044,6 +3044,26 @@ test('AI governments weigh the newer economic events, the war hero and the arms 
   assert(top(r.shipsR) === 2 && top(r.shipsM) === 1 && r.shipsL[2] < r.shipsR[2], 'the right lets merchant lines buy, a militarist junta builds gunboats: ' + S([r.shipsL, r.shipsR, r.shipsM]));
 });
 
+test('AI governments weigh kin across the frontier and the veterans\' camp by their politics and their neighbor', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw7', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
+    const o = g.countries.find(x => x.alive && x.id !== c.id);
+    const weigh = (id, set, ctx) => { const ev = eventById(id), save = [c.ideo.econ, c.ideo.auth, c.gov, c.leader.traits, c.relations[o.id]];
+      set(); const w = ev.options.map((x, i) => aiOptionWeight(g, c, ev, x, i, ctx || {}));
+      [c.ideo.econ, c.ideo.auth, c.gov, c.leader.traits, c.relations[o.id]] = save; return w; };
+    return {
+      kinFriend: weigh('borderSmugglersKin', () => { c.ideo.auth = -0.6; c.ideo.econ = 0.4; c.gov = 'democracy'; c.leader.traits = ['diplomat']; c.relations[o.id] = 40; }, { other: o.id }),
+      kinFoe: weigh('borderSmugglersKin', () => { c.ideo.auth = 0.8; c.ideo.econ = 0; c.gov = 'junta'; c.leader.traits = ['paranoid']; c.relations[o.id] = -60; }, { other: o.id }),
+      vetFree: weigh('veteransMarch', () => { c.ideo.auth = -0.4; c.gov = 'democracy'; c.leader.traits = []; }),
+      vetCruel: weigh('veteransMarch', () => { c.ideo.auth = 0.9; c.gov = 'absMonarchy'; c.leader.traits = ['cruel']; }),
+      vetJunta: weigh('veteransMarch', () => { c.ideo.auth = 0.9; c.gov = 'junta'; c.leader.traits = ['cruel']; }),
+    };
+  })()`);
+  const S = JSON.stringify, top = w => w.indexOf(Math.max(...w)), last = w => w[w.length - 1];
+  assert(top(r.kinFriend) === 0 && top(r.kinFoe) === 1, 'a liberal diplomat friendly with the neighbor signs the frontier accord, a paranoid junta that dislikes it keeps the customs posts: ' + S([r.kinFriend, r.kinFoe]));
+  assert(last(r.vetCruel) > last(r.vetFree) * 3 && last(r.vetJunta) < last(r.vetCruel), 'a cruel autocrat clears the veterans\' camp far more often than a free state, and the army\'s own regime less: ' + S([r.vetFree, r.vetCruel, r.vetJunta]));
+});
+
 test('AI governments answer the rest of the newer events by their politics and their leader', () => {
   const r = run(`(() => {
     const g = createGame('aiw2', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
