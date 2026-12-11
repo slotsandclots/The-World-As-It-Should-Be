@@ -190,6 +190,9 @@ const EVENT_SCENES = {
   paramilitaryClash: 'army', hereticalSect: 'temple', nobleTaxPrivilege: 'palace',
   whistleblower: 'press', droughtHarvest: 'harvest', borderSmugglersKin: 'diplomacy', factoryFireSafety: 'factory',
   merchantFleetBoom: 'harbor', regionalFair: 'harvest', monumentProject: 'city', armsRaceProposal: 'army',
+  // Silent systems get choices (stirrings.js).
+  techMastered: 'university', researchRace: 'university', figureControversy: 'press', asylumPlea: 'diplomacy', exileReturn: 'press', inventorCourted: 'university',
+  ideasAbroad: 'press', refugeeWave: 'crowd', emigration: 'harbor', newcomers: 'city',
   figurePatronage: 'press', inventorPatent: 'university', branchLine: 'rail', neighborWarArms: 'army', exportWindfall: 'harbor', foreignInvestors: 'factory',
   // The journal of national goals (journal.js).
   goalProposed: 'parliament', goalSlipping: 'press', goalMet: 'city', goalMissed: 'press',
