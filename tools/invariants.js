@@ -1,5 +1,5 @@
 // Invariants: rules that must hold in every world at every moment (see invariants-checks.js).
-//   node tools/invariants.js [--seeds 8] [--years 25] [--every 3]
+//   node tools/invariants.js [--seeds 8] [--years 25] [--every 3] [--unclaimed none|some|much]
 // Plays AI-run worlds with a player set (so the player's systems run too) and checks the rules every
 // few months. Prints the first example of each broken rule; exits 1 if any broke. `npm test` runs a
 // shorter version; run this one after a change that touches the economy, money, trade or the map.
@@ -12,9 +12,9 @@ function installInvariants(run) {
 }
 
 // Plays one world and returns { rule: { n, first } } for every rule broken.
-function playAndCheck(run, seed, years, every) {
+function playAndCheck(run, seed, years, every, unclaimed) {
   return JSON.parse(run(`(() => {
-    const g = createGame(${JSON.stringify('inv-' + seed)}, { size: 'small', countries: 12 }); setPlayer(g, 0);
+    const g = createGame(${JSON.stringify('inv-' + seed)}, { size: 'small', countries: 12${unclaimed && unclaimed !== 'none' ? `, unclaimed: ${JSON.stringify(unclaimed)}` : ''} }); setPlayer(g, 0);
     const seen = {};
     for (let i = 0; i < 12 * ${years}; i++) {
       tick(g); g.pending.length = 0;
@@ -29,11 +29,12 @@ module.exports = { installInvariants, playAndCheck };
 if (require.main === module) {
   const arg = (name, d) => { const i = process.argv.indexOf('--' + name); return i > 0 ? +process.argv[i + 1] : d; };
   const seeds = arg('seeds', 8), years = arg('years', 25), every = arg('every', 3);
+  const ui = process.argv.indexOf('--unclaimed'), unclaimed = ui > 0 ? process.argv[ui + 1] : 'none';
   const { run } = require('./load').loadGame();
   installInvariants(run);
   const broken = {};
   for (let s = 0; s < seeds; s++) {
-    const seen = playAndCheck(run, 'cli' + s, years, every);
+    const seen = playAndCheck(run, 'cli' + s, years, every, unclaimed);
     const keys = Object.keys(seen);
     console.log(`world ${s + 1}/${seeds}: ${keys.length ? keys.join(' | ') : 'clean'}`);
     for (const k of keys) { broken[k] = broken[k] || { worlds: 0, first: seen[k].first }; broken[k].worlds++; }

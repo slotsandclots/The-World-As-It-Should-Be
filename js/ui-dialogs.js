@@ -227,7 +227,8 @@ Object.assign(UI, {
 
   campaignCheck() {
     const g = App.game;
-    if (!g || !g.campaign || this.choosing) return;
+    // Outside the campaign (a new world started from it) or while choosing a nation, the card hides.
+    if (!g || !g.campaign || this.choosing) { this.renderCampaign(); return; }
     const cs = g.campaign;
     if (cs.ended) { if (!cs.endingShown && !this.modalOpen()) this.showEnding(); return; }
     if (this.modalOpen()) return;
@@ -622,31 +623,150 @@ Object.assign(UI, {
     });
   },
 
+  // Remaking the state is a bid over months (regimebid.js): this shows the options with who would carry each one
+  // out and what it costs, or, while a bid is under way, how it stands and who is for and against it.
   showRegimeModal() {
     const g = App.game, c = this.player();
+    const rows = (list, cls) => list.map(x => `<div class="tt-row" style="gap:12px"><span>${esc(x.name)}</span><span class="${cls}" style="white-space:nowrap">${x.w != null ? Math.round(x.v * 100) : '+' + Math.round(x.v * 100)}</span></div>`).join('');
+    const B = c.regimeBid;
+    if (B) {
+      const O = bidOdds(g, c, B.to, B), gv = GOVS[B.to];
+      let body;
+      if (B.stage === 'prepare') {
+        body = `<p>${govBadge(B.to)} <b>${esc(B.method)}</b>: preparing the <b>${gv.name}</b>, month ${B.progress} of ${B.need}. ${B.kind === 'force' ? 'The officers and the police are being paid' : 'A commission is drafting the new constitution, and its clerks are paid'} ${fmtMoney(bidMonthlyCost(c, B.kind))} a month; ${fmtMoney(B.spent)} so far.${B.unpaid ? ` <span class="bad">For ${B.unpaid} month${B.unpaid === 1 ? '' : 's'} the treasury could not pay, and nothing moved.</span>` : ''}</p>
+          <p>When the preparations are done the move is made. Odds today: <b style="color:${statColor(O.chance * 100)}">${pct(O.chance)}</b> (who carries it out ${Math.round(O.backing * 100)} against who resists ${Math.round(O.resist * 100)}).</p>
+          <div class="grid2 small"><div><h4>Who carries it out</h4>${rows(O.carriers, 'good')}</div><div><h4>Who resists</h4>${rows(O.resistance, 'bad')}</div></div>
+          ${B.kind === 'force' ? `<p class="small muted">Each paid month buys the generals' loyalty. The plot can leak, more under a free press and the more generals are in on it${B.leaks ? `; it has leaked ${B.leaks} time${B.leaks === 1 ? '' : 's'}` : ''}. A failure costs stability, legitimacy and the officers' trust, and may bring a countercoup.</p>` : '<p class="small muted">A failure costs stability and legitimacy; where the officers lose their hold on power they may still strike after it succeeds.</p>'}`;
+      } else {
+        body = `<p>${govBadge(B.to)} The <b>${gv.name}</b> was proclaimed ${g.month - (B.movedAt || g.month)} months ago and is consolidating: ${Math.max(0, Math.round(B.months))} months left.</p>
+          <p>${B.fled.clerks + B.fled.capitalists > 0 ? `Those who will not live under it are leaving with their savings: ${fmtPopPlain(B.fled.clerks)} clerks${B.fled.capitalists > 0 ? ` and ${fmtPopPlain(B.fled.capitalists)} capitalists` : ''} so far${B.dest != null && g.world.provinces[B.dest] ? `, most to ${esc(g.countries[g.world.provinces[B.dest].owner].name)}` : ''}.` : 'No one has left the country over it.'}</p>`;
+      }
+      this.openModal({
+        title: 'Remaking the State', wide: true, dismiss: true, body,
+        buttons: (B.stage === 'prepare' ? [{ label: 'Call it off', cls: 'danger', title: 'Those paid so far keep the money, and the officers resent being dropped', fn: () => { const r = callOffRegimeBid(g, c); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); } }] : []).concat([{ label: 'Close' }]),
+      });
+      return;
+    }
     const opts = regimeOptions(g, c);
-    const body = `<p class="small">Remaking the state costs no political capital, but it can be tried only once in five years. Success depends on the new regime's power base and how well it fits public opinion. <span class="bad">Failure costs 20 stability, and there is a 35% chance the backlash topples you.</span></p>`;
+    const body = `<p class="small">Remaking the state is not a decree. It has to be carried out: <b>by force</b> (6 months of paying the officers and the police, then the move) when the new order closes the state, or <b>by consent</b> (a year drafting a constitution and putting it to a vote) when it opens it. Its odds come from who would carry it out against who would resist, and they move while it is prepared. It can be tried once in five years. <span class="bad">A failure costs stability and legitimacy, and may bring a countercoup; after a success, those who lose by it may leave the country.</span></p>`;
     this.openModal({
       title: 'Change Form of Government', wide: true, dismiss: true, body,
       buttons: opts.map(o => {
         const gv = GOVS[o.gov];
         const base = Object.keys(gv.base).map(f => FACTIONS[f].name).join(', ');
+        const O = bidOdds(g, c, o.gov);
+        const top = O.carriers.slice().sort((x, y) => y.v * y.w - x.v * x.w)[0], foe = O.resistance.slice().sort((x, y) => y.v - x.v)[0];
         return {
           cls: 'gov-option', disabled: !!o.reason,
-          label: `<div>${govBadge(o.gov)} <b>${gv.name}</b> <span class="meth">· ${o.method} · backed by ${base}</span><div class="small muted">${gv.desc}</div>${o.reason ? `<div class="small bad">${o.reason}</div>` : ''}</div>
-            <div class="chance" style="color:${statColor(o.chance * 100)}">${pct(o.chance)}</div>`,
+          label: `<div>${govBadge(o.gov)} <b>${gv.name}</b> <span class="meth">· ${o.method} · backed by ${base}</span><div class="small muted">${o.kind === 'force' ? 'By force' : 'By consent'}: ${o.months} months, ${fmtMoney(o.cost)} a month. Strongest for it: ${esc(top.name)}; against it: ${esc(foe.name)}.</div>${o.reason ? `<div class="small bad">${o.reason}</div>` : ''}</div>
+            <div class="chance" style="color:${statColor(o.chance * 100)}" title="The odds if the move were made today">${pct(o.chance)}</div>`,
           fn: () => {
             const r = attemptRegimeChange(g, o.gov);
-            if (!g.pending.some(p => p.type === 'deposed')) this.openModal({ title: r.ok ? 'A New Order' : 'The Attempt Fails', body: `<p>${esc(r.msg)}</p>`, buttons: [{ label: 'Continue', cls: 'primary' }] });
+            this.toast(r.msg, r.ok ? 'good' : 'bad');
+            App.afterAction();
           },
         };
       }).concat([{ label: 'Cancel' }]),
     });
   },
 
+  // The new world's settings, grouped: the map (generated or Earth, its land or its borders, its size),
+  // the nations (how many, and how much land is left unclaimed, ROADMAP 14f step 1), and the challenge.
+  // The last choices are remembered (interface only; the seed is new each time).
+  setupChoices() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('twaisb-newworld-v1') || '{}') || {}; } catch (e) { saved = {}; }
+    const model = WORLD_MODELS[saved.model] && WORLD_MODEL_ORDER.includes(saved.model) ? saved.model : 'continents';
+    const m = WORLD_MODELS[model], max = m.maxCountries || 40;
+    const countries = saved.model === model && +saved.countries >= 4 && +saved.countries <= max ? +saved.countries : (m.countries || 14);
+    return {
+      model, countries, max,
+      size: MAP_SIZES[saved.size] ? saved.size : 'medium',
+      unclaimed: UNCLAIMED_LAND[saved.unclaimed] ? saved.unclaimed : 'none',
+      difficulty: DIFFICULTY[saved.difficulty] ? saved.difficulty : 'normal',
+      // The shape last picked in each kind, so switching between Generated and Earth comes back to it.
+      last: Object.assign({ generated: 'continents', earth: 'earth' }, saved.last || {}, { [worldKind(model)]: model }),
+    };
+  },
+
+  rememberSetup(o, last) {
+    try { localStorage.setItem('twaisb-newworld-v1', JSON.stringify(Object.assign({}, o, { last }))); } catch (e) { /* private window */ }
+  },
+
+  setupFormHtml(dieSvg) {
+    const ch = this.setupChoices(), kind = worldKind(ch.model), K = WORLD_KINDS[kind];
+    const seg = (attr, items, on) => `<div class="setup-seg" role="group">${items.map(([k, label]) => `<button type="button" data-${attr}="${k}" class="${k === on ? 'on' : ''}" aria-pressed="${k === on}">${label}</button>`).join('')}</div>`;
+    const modelOpts = k => WORLD_KINDS[k].models.map(id => `<option value="${id}" ${id === ch.model ? 'selected' : ''}>${esc(WORLD_MODELS[id].pick || WORLD_MODELS[id].name)}</option>`).join('');
+    return `<div class="setup-group"><div class="setup-group-h">The map</div>
+        <div class="form-row"><label>Map</label>${seg('setup-kind', Object.keys(WORLD_KINDS).map(k => [k, WORLD_KINDS[k].name]), kind)}</div>
+        <div class="form-row"><label id="setup-model-lbl">${K.label}</label><select id="setup-model" aria-labelledby="setup-model-lbl">${modelOpts(kind)}</select></div>
+        <p class="small muted setup-desc" id="setup-model-desc">${esc(WORLD_MODELS[ch.model].desc)}</p>
+        <div class="form-row"><label>Size</label>${seg('setup-size', Object.keys(MAP_SIZES).map(k => [k, k[0].toUpperCase() + k.slice(1)]), ch.size)}</div>
+      </div>
+      <div class="setup-group"><div class="setup-group-h">The nations</div>
+        <div class="form-row"><label>Nations</label><input type="range" id="setup-n" min="4" max="${ch.max}" value="${ch.countries}" style="flex:1"><b id="setup-n-v" style="width:24px;text-align:right">${ch.countries}</b></div>
+        <div id="setup-unclaimed-wrap" ${WORLD_MODELS[ch.model].realCountries ? 'hidden' : ''}>
+          <div class="form-row"><label title="Land no nation holds at the start: native peoples and small native states, room to settle">Unclaimed</label>${seg('setup-unclaimed', UNCLAIMED_ORDER.map(k => [k, UNCLAIMED_LAND[k].name]), ch.unclaimed)}</div>
+          <p class="small muted setup-desc" id="setup-unclaimed-desc">${esc(UNCLAIMED_LAND[ch.unclaimed].desc)}</p>
+        </div>
+      </div>
+      <div class="setup-group"><div class="setup-group-h">The challenge</div>
+        <div class="form-row"><label>Difficulty</label><select id="setup-diff">${DIFFICULTY_ORDER.map(k => `<option value="${k}" ${k === ch.difficulty ? 'selected' : ''}>${DIFFICULTY[k].name}</option>`).join('')}</select></div>
+        <p class="small muted setup-desc" id="setup-diff-desc">${esc(DIFFICULTY[ch.difficulty].desc)}</p>
+        <div class="form-row setup-seed-row"><label>Seed</label><input type="text" id="setup-seed" value="${Math.random().toString(36).slice(2, 8)}" title="The same seed and settings always make the same world"><button id="setup-dice" title="Random seed" aria-label="Random seed">${dieSvg}</button></div>
+      </div>`;
+  },
+
+  wireSetupForm(el, preview) {
+    const $ = s => el.querySelector(s);
+    const last = el.setupLast = this.setupChoices().last;
+    const setModel = id => {
+      const m = WORLD_MODELS[id], kind = worldKind(id);
+      last[kind] = id;
+      const sel = $('#setup-model');
+      if (sel.dataset.kind !== kind) {
+        sel.innerHTML = WORLD_KINDS[kind].models.map(k => `<option value="${k}">${esc(WORLD_MODELS[k].pick || WORLD_MODELS[k].name)}</option>`).join('');
+        sel.dataset.kind = kind;
+        $('#setup-model-lbl').textContent = WORLD_KINDS[kind].label;
+        el.querySelectorAll('[data-setup-kind]').forEach(b => { const on = b.dataset.setupKind === kind; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      }
+      sel.value = id;
+      $('#setup-model-desc').textContent = m.desc;
+      const n = m.countries || 14;
+      $('#setup-n').max = m.maxCountries || 40;
+      $('#setup-n').value = n;
+      $('#setup-n-v').textContent = n;
+      // Earth with its real borders has no unclaimed land.
+      $('#setup-unclaimed-wrap').hidden = !!m.realCountries;
+      preview();
+    };
+    $('#setup-model').dataset.kind = worldKind($('#setup-model').value);
+    $('#setup-n').addEventListener('input', e => { $('#setup-n-v').textContent = e.target.value; preview(); });
+    $('#setup-model').addEventListener('change', e => setModel(e.target.value));
+    el.querySelectorAll('[data-setup-kind]').forEach(b => b.addEventListener('click', () => {
+      if (b.classList.contains('on')) return;
+      setModel(last[b.dataset.setupKind] || WORLD_KINDS[b.dataset.setupKind].models[0]);
+    }));
+    el.querySelectorAll('[data-setup-unclaimed]').forEach(b => b.addEventListener('click', () => {
+      el.querySelectorAll('[data-setup-unclaimed]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+      $('#setup-unclaimed-desc').textContent = UNCLAIMED_LAND[b.dataset.setupUnclaimed].desc;
+      preview();
+    }));
+    el.querySelectorAll('[data-setup-size]').forEach(b => b.addEventListener('click', () => {
+      el.querySelectorAll('[data-setup-size]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+      preview();
+    }));
+    $('#setup-diff').addEventListener('change', e => {
+      const d = DIFFICULTY[e.target.value];
+      if (d) $('#setup-diff-desc').textContent = d.desc;
+      preview();
+    });
+    $('#setup-seed').addEventListener('input', preview);
+    $('#setup-dice').addEventListener('click', () => { $('#setup-seed').value = Math.random().toString(36).slice(2, 8); preview(); });
+  },
+
   showSetup(first) {
     App.setSpeed(0);
-    const seed = Math.random().toString(36).slice(2, 8);
     const emblem = `<svg class="setup-emblem" viewBox="0 0 32 32" width="46" height="46" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.1"/><circle cx="16" cy="16" r="15.5" fill="none" stroke="currentColor" stroke-width=".4"/><path d="M2 16h28M16 2c5 4 6.5 9 6.5 14S21 26 16 30M16 2c-5 4-6.5 9-6.5 14S11 26 16 30" fill="none" stroke="currentColor" stroke-width=".8"/><path d="M16 7l2 4.2 4.6.6-3.3 3.2.8 4.6L16 17.4l-4.1 2.2.8-4.6-3.3-3.2 4.6-.6z" fill="currentColor"/></svg>`;
     const dieSvg = `<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" style="display:block"><rect x="2.5" y="2.5" width="15" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="6.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="13.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="10" cy="10" r="1.2" fill="currentColor"/><circle cx="6.5" cy="13.5" r="1.2" fill="currentColor"/><circle cx="13.5" cy="13.5" r="1.2" fill="currentColor"/></svg>`;
     const body = `${emblem}<p class="setup-title">The World<i>As It Should Be</i></p>
@@ -656,15 +776,16 @@ Object.assign(UI, {
       <p class="small muted" style="text-align:center;margin:4px 0 0">New here? Start the guided story campaign.</p>
       <hr class="setup-rule">
       <h4 style="margin-top:0">A new world</h4>
-      <div class="form-row"><label>Seed</label><input type="text" id="setup-seed" value="${seed}"><button id="setup-dice" title="Random seed" aria-label="Random seed">${dieSvg}</button></div>
-      <div class="form-row"><label>World</label><select id="setup-model">${WORLD_MODEL_ORDER.map(k => `<option value="${k}">${WORLD_MODELS[k].name}</option>`).join('')}</select></div>
-      <p class="small muted setup-desc" id="setup-model-desc">${WORLD_MODELS.continents.desc}</p>
-      <div class="form-row"><label>Nations</label><input type="range" id="setup-n" min="4" max="40" value="14" style="flex:1"><b id="setup-n-v" style="width:24px;text-align:right">14</b></div>
-      <div class="form-row"><label>Map size</label><select id="setup-size"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option></select></div>
-      <div class="form-row"><label>Difficulty</label><select id="setup-diff">${DIFFICULTY_ORDER.map(k => `<option value="${k}" ${k === 'normal' ? 'selected' : ''}>${DIFFICULTY[k].name}</option>`).join('')}</select></div>
-      <p class="small muted setup-desc" id="setup-diff-desc">${esc(DIFFICULTY.normal.desc)}</p>
+      ${this.setupFormHtml(dieSvg)}
       <p class="setup-preview-note" id="setup-note">Charting the world…</p>`;
-    const opts = el => ({ model: el.querySelector('#setup-model').value, size: el.querySelector('#setup-size').value, countries: +el.querySelector('#setup-n').value, difficulty: el.querySelector('#setup-diff').value });
+    const opts = el => {
+      const o = { model: el.querySelector('#setup-model').value, size: el.querySelector('[data-setup-size].on').dataset.setupSize, countries: +el.querySelector('#setup-n').value, difficulty: el.querySelector('#setup-diff').value };
+      // Unclaimed land joins the options only when asked for, so a default world's options are unchanged.
+      const un = el.querySelector('[data-setup-unclaimed].on'), unK = un ? un.dataset.setupUnclaimed : 'none';
+      this.rememberSetup(Object.assign({}, o, { unclaimed: unK }), el.setupLast);
+      if (unK !== 'none' && !WORLD_MODELS[o.model].realCountries) o.unclaimed = unK;
+      return o;
+    };
     let el = null;
     const buttons = [{
       label: 'Generate world', cls: 'primary', fn: () => {
@@ -681,31 +802,14 @@ Object.assign(UI, {
         if (!el.isConnected) return;
         const seedV = el.querySelector('#setup-seed').value || 'world';
         App.showPreview(seedV, opts(el));
-        const n = App.game.countries.length;
-        note.textContent = `Seed “${seedV}” · ${n} nations · pick yours next`;
+        const n = App.game.countries.filter(c => !c.native).length, nat = App.game.countries.length - n;
+        note.textContent = `Seed “${seedV}” · ${n} nations${nat ? ` and ${nat} native states` : ''} · pick yours next`;
       }, 380);
     };
     el = this.openModal({
       title: '', body, buttons, row: true, cls: 'title-card', backdropCls: 'title-screen',
       onOpen: el => {
-        el.querySelector('#setup-n').addEventListener('input', e => { el.querySelector('#setup-n-v').textContent = e.target.value; preview(); });
-        el.querySelector('#setup-model').addEventListener('change', e => {
-          const m = WORLD_MODELS[e.target.value];
-          el.querySelector('#setup-model-desc').textContent = m.desc;
-          const n = m.countries || 14;
-          el.querySelector('#setup-n').max = m.maxCountries || 40;
-          el.querySelector('#setup-n').value = n;
-          el.querySelector('#setup-n-v').textContent = n;
-          preview();
-        });
-        el.querySelector('#setup-size').addEventListener('change', preview);
-        el.querySelector('#setup-diff').addEventListener('change', e => {
-          const d = DIFFICULTY[e.target.value];
-          if (d) el.querySelector('#setup-diff-desc').textContent = d.desc;
-          preview();
-        });
-        el.querySelector('#setup-seed').addEventListener('input', preview);
-        el.querySelector('#setup-dice').addEventListener('click', () => { el.querySelector('#setup-seed').value = Math.random().toString(36).slice(2, 8); preview(); });
+        this.wireSetupForm(el, preview);
         el.querySelector('#setup-campaign').addEventListener('click', () => { clearTimeout(timer); this.closeModal(el); App.startCampaign(); });
         Saves.list().then(list => {
           const last = list.find(m => m.v === SAVE_VERSION);

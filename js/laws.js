@@ -137,6 +137,22 @@ const LAW_CATS = {
       generous: { name: 'Generous insurance', desc: 'The jobless draw 60% of what their class earns, paid from contributions that match its cost over the years.', fx: { workers: 5, business: -4 }, pos: [-0.5, -0.1] },
     },
   },
+  // Social reforms, step 2: who is cared for and taught; the health and education sliders pay for it
+  // (economy.js, SCHOOLS_HEALTH, healthCareOf, literacyTarget, spendFloor).
+  healthcare: {
+    name: 'Health care', opts: {
+      private: { name: 'Private care', desc: 'The care the health budget buys goes mostly to those who can pay; the poor go without. No floor under health spending.', fx: { workers: -3, business: 2 }, pos: [0.6, 0.1] },
+      insurance: { name: 'Health insurance', desc: 'Wage and salary earners pay in and get more of the care, as do the better-off; peasants and the other poor get less. A floor of 1.2% of GDP under health spending.', fx: {}, pos: [0.15, 0.05] },
+      public: { name: 'Public health service', desc: 'The care the health budget buys is shared alike. A floor of 2.5% of GDP under health spending; below it the service has less to give and the workers count it a promise broken.', fx: { workers: 4, business: -3, approval: 1 }, pos: [-0.5, 0] },
+    },
+  },
+  schooling: {
+    name: 'Schooling', opts: {
+      church: { name: 'Church and private schools', desc: 'The church and private schools teach whom they choose. Literacy can reach at most 60%, whatever the budget. No floor under education.', fx: { clergy: 4, intelligentsia: -4 }, pos: [0.3, 0.5] },
+      primary: { name: 'Compulsory primary school', desc: 'Every child must be taught to read: literacy can reach 90%. A floor of 2.5% of GDP under education, which pays the teachers.', fx: {}, pos: [0, 0] },
+      secondary: { name: 'Universal secondary school', desc: 'Every child goes on to secondary school. Literacy can reach 98%. A floor of 4% of GDP under education; below it the intelligentsia counts it a promise broken.', fx: { intelligentsia: 4, clergy: -3 }, pos: [-0.3, -0.3] },
+    },
+  },
   conscription: {
     name: 'Conscription', opts: {
       volunteer: { name: 'Volunteer army', desc: 'A small professional force.', fx: { army: -0.2, military: -4, approval: 2 }, pos: [0.2, -0.4] },
@@ -163,6 +179,15 @@ const LAW_PRESETS = {
 
 // Price controls (4c step 7): planned economies fix every price, the war economies of the right the staples.
 for (const gv in LAW_PRESETS) LAW_PRESETS[gv].prices = gv === 'communist' ? 'all' : gv === 'fascist' ? 'staples' : 'free';
+// Social reforms, step 2: health care and schooling by regime (democracies and council republics: a
+// public health service and secondary schools; communist states the same; absolute monarchies and
+// theocracies: private care and church schools; the rest in between).
+const SOCIAL_PRESETS2 = {
+  democracy: ['public', 'secondary'], constMonarchy: ['insurance', 'primary'], absMonarchy: ['private', 'church'], junta: ['private', 'primary'],
+  communist: ['public', 'secondary'], fascist: ['insurance', 'primary'], theocracy: ['private', 'church'], technocracy: ['insurance', 'secondary'],
+  oligarchy: ['private', 'primary'], councilRepublic: ['public', 'secondary'], corporateState: ['insurance', 'primary'],
+};
+for (const gv in LAW_PRESETS) { const p = SOCIAL_PRESETS2[gv] || ['insurance', 'primary']; LAW_PRESETS[gv].healthcare = p[0]; LAW_PRESETS[gv].schooling = p[1]; }
 
 const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'army', ...FACTION_KEYS];
 
@@ -253,6 +278,8 @@ function interestClout(c) {
     t.intelligentsia += (P.clerks || 0) * 1.5 + (P.officials || 0) * 1.5 + (p.pop || 0) * (p.uni || 0) * 0.6;
     if (p.cult && game_cultureOf(c) != null) t.minorities += (p.pop || 0) * (1 - (p.cult[game_cultureOf(c)] || 0)) * 0.25;
   }
+  // The named firms' works: the jobs they can give or take away (firms.js).
+  if (typeof firmCloutJobs === 'function') t.business += firmCloutJobs(c);
   if (c.igLeaders) for (const k in t) if (c.igLeaders[k]) t[k] *= 0.8 + c.igLeaders[k].skills.cha / 25;
   if (typeof suppressedCloutFactor === 'function') for (const k in t) t[k] *= suppressedCloutFactor(c, k);
   const s = Object.values(t).reduce((a, b) => a + b, 0) || 1;
@@ -276,7 +303,8 @@ function lawSupport(game, c, cat, opt) {
       const gain = d(party, cur) - d(party, nxt) + (gov.has(r.id) ? 0.25 : 0);
       if (gain > 0) yes += r.seats;
     }
-    return tot ? yes / tot : 0.5;
+    // Waverers bought by the firms' lobbying (firms.js, the bill before the house only).
+    return tot ? clamp(yes / tot + firmSwayOf(game, c, cat, opt), 0, 1) : 0.5;
   }
   // Autocracies: the power base decides, weighted by how much it matters.
   let yes = 0, tot = 0;
@@ -288,8 +316,10 @@ function lawSupport(game, c, cat, opt) {
     const grip = (nxt[1] - cur[1]) * 0.3 * Math.sign(GOVS[c.gov].auth || 1);
     yes += w * clamp(0.5 + pref / 16 + (c.factions[f] - 50) / 200 + grip, 0, 1);
   }
-  return tot ? yes / tot : 0.5;
+  return tot ? clamp(yes / tot + firmSwayOf(game, c, cat, opt), 0, 1) : 0.5;
 }
+
+function firmSwayOf(game, c, cat, opt) { return typeof firmSway === 'function' ? firmSway(game, c, cat, opt) : 0; }
 
 function proposeLaw(game, c, cat, opt) {
   ensureLaws(c);
@@ -306,6 +336,9 @@ function proposeLaw(game, c, cat, opt) {
 
 function enactLaw(game, c, cat, opt) {
   const old = c.laws[cat];
+  // The firms that fought over the bill remember how it ended (firms.js).
+  const R = c.reform;
+  if (typeof firmsBillEnds === 'function') firmsBillEnds(game, c, R && R.cat === cat && R.opt === opt ? R : { cat, opt }, true);
   // Compute preferences before switching c.laws[cat] so economic pain (painPull) is included and matches lawWinners.
   const prefs = {};
   for (const f of FACTION_KEYS) prefs[f] = lawPreference(c, cat, opt, f);
@@ -313,6 +346,8 @@ function enactLaw(game, c, cat, opt) {
   if (isPlayer(game, c) && typeof choiceSnapshot === 'function') c.lawChoice = { cat, opt, old, month: game.month, then: choiceSnapshot(game, c) };
   c.laws[cat] = opt;
   c.reform = null;
+  // State schools take the schools out of the clergy's charge (the Religious Revival's demand, movements.js).
+  if (cat === 'schooling' && opt !== 'church' && c.flags && c.flags.clericalSchools) c.flags.clericalSchools = false;
   // Interest groups react to the change itself, not just to the new law.
   for (const f of FACTION_KEYS) {
     c.factions[f] = clamp(c.factions[f] + prefs[f] * 0.6, 0, 100);
@@ -339,6 +374,7 @@ function tickLaws(game, c) {
     // Going on gold needs the reserves when the bill passes, not only when it was proposed (payments.js).
     const blocked = R.progress >= 100 && R.cat === 'monetary' && R.opt === 'gold' && typeof goldBlocked === 'function' ? goldBlocked(game, c) : null;
     if (blocked) {
+      if (typeof firmsBillEnds === 'function') firmsBillEnds(game, c, R, false);
       c.reform = null;
       if (isPlayer(game, c)) notify(game, 'The Bill Lapses', `The gold standard bill cannot take effect. ${blocked}`);
     } else if (R.progress >= 100) {
@@ -347,6 +383,7 @@ function tickLaws(game, c) {
     } else if (!isPlayer(game, c) && aiForce(game, c)) {
       // forced through by an AI government (aiForce)
     } else if (sup < 0.5 && R.months > 3 && game.rng.chance(0.1)) {
+      if (typeof firmsBillEnds === 'function') firmsBillEnds(game, c, R, false);
       c.reform = null;
       c.billFails = (c.billFails || []).filter(m => game.month - m < MANDATE.FAIL_MONTHS).concat([game.month]);
       adjust(c, { legitimacy: -3 });
@@ -508,6 +545,7 @@ function lawAction(game, action) {
   if (!R) return { ok: false, msg: 'No reform is under way.' };
   if (action === 'abandon') {
     const pr = (c.promises || []).find(x => x.kind === 'law' && x.cat === R.cat && x.opt === R.opt);
+    if (typeof firmsBillEnds === 'function') firmsBillEnds(game, c, R, false);
     c.reform = null;
     if (pr) { breakPromise(game, c, pr); return { ok: true, msg: `The bill is withdrawn, and with it our promise to the ${FACTIONS[pr.f].name}. They will not forget it.` }; }
     return { ok: true, msg: 'The bill is withdrawn.' };
@@ -573,7 +611,7 @@ function tickIGLeaders(game, c) {
       if (loy < 50) c.factions[f] = clamp(loy - 0.12 * (ch.skills.cha / 5), 0, 100);
       if (loy < 25 && rng.chance(0.012)) {
         adjust(c, { unrest: 6, stability: -2 });
-        logNews(game, `${ch.name} leads the ${FACTIONS[f].name.toLowerCase()} into the streets of ${c.name}.`, 'crisis', [c.id]);
+        logNews(game, `${ch.name} leads the ${f === 'business' ? 'businessmen' : FACTIONS[f].name.toLowerCase()} into the streets of ${c.name}.`, 'crisis', [c.id]);
         if (isPlayer(game, c)) notify(game, `${FACTIONS[f].name} Take to the Streets`, `${ch.name}, the radical leader of the ${FACTIONS[f].name.toLowerCase()}, has called mass demonstrations. Unrest +6.`, { charId: ch.id });
       }
       if (loy > 60 && rng.chance(0.02)) ch.stance = 'moderate';

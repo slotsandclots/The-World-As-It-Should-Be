@@ -179,9 +179,13 @@ function createGame(seed, opts) {
   return game;
 }
 
+// Native states (ROADMAP 14f, step 1): small nations on unclaimed land, ruled by chiefs, sultans or kings
+// (an absolute monarchy), poor in technology and with little administration. Full nations under the same rules.
+const NATIVE_START = { GOV: 'absMonarchy', TECH: [0.12, 0.3], CORRUPTION: 10 };
+
 function initCountry(game, cs, id) {
   const rng = game.rng;
-  const gov = rng.weighted(GOV_ORDER, k => GOV_START_WEIGHTS[k]);
+  const gov = cs.native ? NATIVE_START.GOV : rng.weighted(GOV_ORDER, k => GOV_START_WEIGHTS[k]);
   const g = GOVS[gov];
   const c = {
     id, name: cs.name, adj: cs.adj, color: cs.color, rgb: cs.rgb, capital: cs.capital, alive: true,
@@ -198,6 +202,11 @@ function initCountry(game, cs, id) {
     relations: {}, allies: [], trade: [], warExhaustion: 0, warMomentum: 0,
     hist: { approval: [], stability: [], gdp: [] }, lastElection: null, termsWon: 0,
   };
+  if (cs.native) {
+    c.native = true;
+    c.tech = rng.range(NATIVE_START.TECH[0], NATIVE_START.TECH[1]);
+    c.corruption = clamp(c.corruption + NATIVE_START.CORRUPTION, 0, 100);
+  }
   for (const f of FACTION_KEYS) c.factions[f] = clamp(rng.range(40, 62) + (g.base[f] ? 8 : 0), 0, 100);
   c.parties = makeParties(game, c);
   c.rulingParty = topPollParty(c);
@@ -289,8 +298,8 @@ function projectBudget(c) {
   // the land and property tax, and the excise on what people buy (economy.js).
   const incBase = E && E.taxByM && Math.abs((p.taxProgression || 0) - (E.taxProgUsed || 0)) > 1e-12
     ? E.taxByM.lower * paidTaxMult('lower', p) + E.taxByM.middle * paidTaxMult('middle', p) + E.taxByM.upper * paidTaxMult('upper', p) : taxBase;
-  const incomeTax = perStep(pl * incBase) * p.tax * (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
-  const taxEff = (1 - c.corruption / 250) * (1 - (c.nonCoreShare || 0) * 0.3) * (c.federal ? 0.95 : 1) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
+  const incomeTax = perStep(pl * incBase) * p.tax * (1 - c.corruption / 250) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
+  const taxEff = (1 - c.corruption / 250) * (1 + (c.cabinet ? cabinetFx(c).taxEff : 0) + techSum(c, 'taxEff'));
   const landTaxRev = E && E.landBase ? perStep(pl * E.landBase) * (p.landTax || 0) * taxEff : 0;
   const exciseRev = E && E.exciseBase ? perStep(pl * E.exciseBase) * (p.excise || 0) * taxEff : 0;
   const taxes = incomeTax + landTaxRev + exciseRev;
@@ -329,10 +338,10 @@ function interestTargets(game, c, policy, fx) {
   const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
   const ft = {
     military: 32 + p.military * 4.5 * Math.max(0, 1 + (CF.officers || 0)) + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
-    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5 - (taxFelt(p, 'lower') - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40 - pensionShortOf(c, p) * SOCIAL.SHORT_LOYALTY,
+    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5 - (taxFelt(p, 'lower') - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40 - pensionShortOf(c, p) * SOCIAL.SHORT_LOYALTY - socialShortOf(c, 'health', p) * SCHOOLS_HEALTH.SHORT.health.loyalty,
     business: 46 + g.econ * 12 - banCount * 2 - (taxFelt(p, 'upper') - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
     clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + (c.flags.clericalSchools ? 10 : 0),
-    intelligentsia: 28 - (c.flags.clericalSchools ? 6 : 0) + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2,
+    intelligentsia: 28 - (c.flags.clericalSchools ? 6 : 0) + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2 - socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty,
   };
   // Minorities judge the state by their grievances (peoples.js).
   ft.minorities = 52 - (c._grievance || 0) * 250 - Math.max(0, 40 - (E.strataSol.lower || 40)) * 0.3;
@@ -449,6 +458,7 @@ function tickCountry(game, c) {
     ['Public opinion vs. the regime', -mismatch * 8], ['Leader\'s traits', T.approval || 0], ['Temporary effects', M.approval || 0], ['National debt', -Math.max(0, debtRatio - 0.6) * 15],
     ['Contentment of the people', E.contentment * 0.5], ['Unemployment', -E.unemployment * 50], ['Leader\'s charisma', (L.cha - 5) * 0.8], ['Cabinet', CF.approval], ['Laws', LF.approval], ['The press', pressApproval(c)], ['Mobilization', c.mobilized ? -3 : 0], ['Technology', techSum(c, 'approval')],
     ['Pensions owed, unpaid', -pensionShortOf(c, p) * SOCIAL.SHORT_APPROVAL],
+    ['Health care promised, unfunded', -socialShortOf(c, 'health', p) * SCHOOLS_HEALTH.SHORT.health.approval], ['Schools promised, unfunded', -socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.approval],
   ];
   const apT = sumParts(apParts);
   c.approval = clamp(c.approval + (clamp(apT, 0, 100) - c.approval) * 0.1 + rng.normal() * 0.6, 0, 100);
@@ -811,6 +821,7 @@ function declareWar(game, aId, bId, opts) {
     if (!ally.alive || allyId === aId || ally.allies.includes(aId) || atWarWith(game, allyId, bId)) continue;
     if (allyId === game.player) game.pending.push({ type: 'allyCall', warId: war.id, ally: bId, enemy: aId });
     else if (game.rng.chance(0.75)) joinWar(game, war, allyId, 'b');
+    else chronicle(game, 'refusedCall', [allyId, bId], 0.5, { war: war.id });
   }
   for (const allyId of A.allies.slice()) {
     const ally = game.countries[allyId];
@@ -831,7 +842,8 @@ function declareWar(game, aId, bId, opts) {
   return war;
 }
 
-function joinWar(game, war, id, side) {
+// quiet: the caller writes its own line of news (a late entry says why it joins; worldwar.js).
+function joinWar(game, war, id, side, quiet) {
   if (war.a.includes(id) || war.b.includes(id)) return;
   war[side].push(id);
   game.mapDirty = true;
@@ -840,7 +852,7 @@ function joinWar(game, war, id, side) {
   const enemies = side === 'a' ? war.b : war.a;
   for (const e of enemies) { setRel(game, id, e, -100); removeAlly(game, id, e); removeTrade(game, id, e); }
   const c = game.countries[id];
-  logNews(game, `${c.name} joins the ${war.name} on the side of ${game.countries[war[side][0]].name}.`, 'war', [id]);
+  if (!quiet) logNews(game, `${c.name} joins the ${war.name} on the side of ${game.countries[war[side][0]].name}.`, 'war', [id]);
   for (const s of subjectsOf(game, id)) {
     if (SUBJECT_TYPES[s.subjectType].joinsWars && !war.a.includes(s.id) && !war.b.includes(s.id)) joinWar(game, war, s.id, side);
   }
@@ -872,6 +884,16 @@ function transferProvince(game, pid, to) {
   const fromId = pr.owner;
   if (fromId === to) return;
   pr.occ = undefined;
+  // Unclaimed land (ROADMAP 14f) taken by a nation: no one loses it, and it is the taker's own from then on
+  // (the people already there stay as they are; step 3 decides how they fare).
+  if (fromId < 0) {
+    pr.owner = to; pr.core = to; pr.conquered = null;
+    // The economy seeds the province's own records (housing, jobs) when it first counts it.
+    delete pr.housing;
+    game.neighborCache = {}; game.mapDirty = true;
+    recomputeCountry(game, game.countries[to]);
+    return;
+  }
   const from = game.countries[fromId], T = game.countries[to];
   const prevPop = Math.max(1, (from && from.pop) || pr.pop || 1);
   const prevTPop = Math.max(1, (T && T.pop) || pr.pop || 1);
@@ -1218,10 +1240,13 @@ function relationTarget(game, a, b) {
   const cl = (game.countries && typeof claimsOn === 'function') ? claimsOn(game, a, b.id) + claimsOn(game, b, a.id) : 0;
   t -= Math.min(30, cl * 6);
   if (typeof kinNations === 'function' && game.cultures && kinNations(game, a, b)) t += 10;
+  // Diplomatic memory: trust and grudges from what the two did to each other, fading with time (chronicle.js).
+  if (typeof memoryRelation === 'function') t += memoryRelation(game, a.id, b.id);
   return clamp(t, -100, 100);
 }
 
 function tickDiplomacy(game) {
+  if (typeof noteLeaderChanges === 'function') noteLeaderChanges(game);
   const rng = game.rng;
   const alive = game.countries.filter(c => c.alive);
   const tradeAct = actionEntry(DIPLO_ACTIONS, 'trade');
@@ -1368,7 +1393,10 @@ function aiPolicy(game, c) {
   if (over > 0) {
     p.tax += Math.min(0.01, over * 0.3);
     const cut = 1 - Math.min(0.05, over * 0.8);
-    for (const k of ['welfare', 'infrastructure', 'publicWorks', 'police', 'health']) p[k] = (p[k] || 0) * cut;
+    // What the social-reform laws require (spendFloor) is cut only in a debt crisis: until then the cuts
+    // fall on the rest of each line, and on the lines no law protects.
+    const crisis = c.debt && c.debt.crisis > 0;
+    for (const k of ['welfare', 'infrastructure', 'publicWorks', 'police', 'health']) { const v = (p[k] || 0) * cut, f = crisis ? 0 : Math.min(p[k] || 0, spendFloor(c, k)); p[k] = Math.max(v, f); }
     if (!isAtWar(game, c.id)) p.military *= cut;
   }
   if (stance === 'steady') p.infrastructure += (d.infrastructure - p.infrastructure) * 0.05;
@@ -1387,6 +1415,8 @@ function aiPolicy(game, c) {
     const fl = spendFloor(c, 'welfare');
     if (p.welfare < fl) toward('welfare', fl * 1.05, 0.5);
     else if (fl > 0 && stance !== 'austerity' && debt <= 0.3) { const want = fl + d.welfare * (1 - SOCIAL.RELIEF_NORM); if (p.welfare < want) toward('welfare', want, 0.1); }
+    // Step 2: the health service and the schools its laws promise, the same way.
+    for (const k of ['health', 'education']) { const f2 = spendFloor(c, k); if ((p[k] || 0) < f2) toward(k, f2 * 1.05, 0.5); }
   }
   // Public works (4c, step 2): in a slump with more out of work than usual, governments that stimulate hire the
   // jobless, the left more; otherwise the works wind down as the jobless find work.
@@ -1477,7 +1507,7 @@ function aiHeedBackers(game, c, before) {
     let best = null, bestLoss = Infinity;
     const halfT = interestTargets(game, c, Object.assign({}, p, { [k]: half }), fx).target;
     for (const j of SPEND_KEYS) {
-      if (j === k || (p[j] || 0) - need < POLICY_LIMITS[j].min) continue;
+      if (j === k || (p[j] || 0) - need < Math.max(POLICY_LIMITS[j].min, spendFloor(c, j))) continue;
       const trial = Object.assign({}, p, { [k]: half, [j]: p[j] - need });
       const l = lossOf(trial, halfT);
       if (l < bestLoss) { bestLoss = l; best = j; }
@@ -2145,7 +2175,7 @@ const DIPLO_ACTIONS = registerActionTable('diplo', [
     desc: 'Burn relations (−25) for +2 approval at home. Once a year per nation (scaled by mandate).',
     targetKey: t => t && t.id,
     check: (game, c, t) => (atWarWith(game, c.id, t.id) ? 'hidden' : null),
-    run(game, c, t) { addRel(game, c.id, t.id, -25); adjust(c, { approval: 2 }); return `We publicly denounce the ${formalName(t)}.`; },
+    run(game, c, t) { addRel(game, c.id, t.id, -25); adjust(c, { approval: 2 }); chronicle(game, 'denounced', [c.id, t.id], 0.5); return `We publicly denounce the ${formalName(t)}. They will remember it for years.`; },
   },
   {
     id: 'trade', name: 'Propose Trade Agreement', money: 0.0005, wait: (game, c) => mandateWait(game, c, 12),
@@ -2195,7 +2225,7 @@ const DIPLO_ACTIONS = registerActionTable('diplo', [
       adjust(t, { stability: -12, unrest: 15 });
       if (typeof noteRebelPatron === 'function') noteRebelPatron(game, t, c);
       let msg = `Arms and money flow to dissidents in ${t.name}.`;
-      if (game.rng.chance(0.35)) { addRel(game, c.id, t.id, -40); msg += ' Our involvement has been discovered!'; logNews(game, `${t.name} accuses ${c.name} of funding insurgents.`, 'diplo', [c.id, t.id]); }
+      if (game.rng.chance(0.35)) { addRel(game, c.id, t.id, -40); chronicle(game, 'rebelsCaught', [c.id, t.id], 0.6); msg += ' Our involvement has been discovered!'; logNews(game, `${t.name} accuses ${c.name} of funding insurgents.`, 'diplo', [c.id, t.id]); }
       if (t.stability < CRISIS_LEVEL && game.rng.chance(0.45) && t.gov !== c.gov) {
         if (typeof triggerUprising === 'function') {
           const res = triggerUprising(game, t, { gov: c.gov, source: 'patron' });
@@ -2252,8 +2282,8 @@ function performDiplo(game, id, targetId) {
   return performAction(game, game.countries[game.player], DIPLO_ACTIONS, id, game.countries[targetId], { scope: 'diplo' });
 }
 
-// Remaking the state costs no political capital (stage 5): a failed attempt costs 20 stability and
-// 15 legitimacy and may topple the government, and the state cannot be remade again within five years.
+// Remaking the state costs no political capital (stage 5): it is a bid carried out over months by people who
+// are paid and can refuse (regimebid.js), and the state cannot be remade again within five years of the start.
 const REGIME_GAP = 60; // months
 
 function regimeMethod(from, to) {
@@ -2267,7 +2297,9 @@ function regimeMethod(from, to) {
   return 'Revolution from above';
 }
 
-function regimeChance(c, to) {
+// The odds a bid would have today (regimebid.js: who carries it out against who resists).
+function regimeChance(c, to, game) {
+  if (game && typeof bidOdds === 'function') return bidOdds(game, c, to).chance;
   const g = GOVS[to];
   const baseLoy = weightedLoyalty(c, g.base);
   const fit = 1 - Math.min(1, ideoDist(c.ideo, g) / 1.6);
@@ -2276,34 +2308,16 @@ function regimeChance(c, to) {
 
 function regimeOptions(game, c) {
   return GOV_ORDER.filter(k => k !== c.gov).map(k => {
-    let reason = null;
-    if (c.stability < 30) reason = 'Stability must be at least 30.';
-    else if (c.lastRegimeTry != null && game.month - c.lastRegimeTry < REGIME_GAP) reason = `The last attempt to remake the state was less than five years ago.`;
-    else if (isAtWar(game, c.id)) reason = 'Not while at war.';
-    return { gov: k, method: regimeMethod(c.gov, k), chance: regimeChance(c, k), reason };
+    const why = regimeBidWhyNot(game, c, k);
+    const kind = bidKind(c.gov, k);
+    return { gov: k, method: regimeMethod(c.gov, k), chance: regimeChance(c, k, game), reason: why && why !== 'hidden' ? why : null, kind, months: REGIME_BID.PREP[kind], cost: bidMonthlyCost(c, kind) };
   });
 }
 
+// Remaking the state is no longer one roll of the dice: it starts a bid that is prepared, carried out and
+// consolidated over months, by people who are paid and can refuse (regimebid.js).
 function attemptRegimeChange(game, to) {
-  const c = game.countries[game.player];
-  const opt = regimeOptions(game, c).find(o => o.gov === to);
-  if (!opt || opt.reason) return { ok: false, msg: opt ? opt.reason : 'Invalid.' };
-  c.lastRegimeTry = game.month;
-  if (game.rng.chance(opt.chance)) {
-    const wasFree = free(c);
-    changeGovernment(game, c, to, 'reform', { keepLeader: true });
-    if (wasFree && !free(c)) adjust(c, { freedom: -20, intelligentsia: -20, approval: -8 });
-    if (!wasFree && free(c)) adjust(c, { freedom: 10, intelligentsia: 15, approval: 5 });
-    return { ok: true, msg: `${opt.method} succeeds! The ${formalName(c)} is proclaimed.` };
-  }
-  adjust(c, { stability: -20, legitimacy: -15 });
-  logNews(game, `An attempt to transform ${c.name} into a ${GOVS[to].name} fails.`, 'gov', [c.id]);
-  if (game.rng.chance(0.35)) {
-    const r = pickRevolution(game, c);
-    changeGovernment(game, c, r.gov, r.how);
-    return { ok: false, msg: 'The attempt fails and the backlash topples you!' };
-  }
-  return { ok: false, msg: `${opt.method} fails. Stability −20, legitimacy −15.` };
+  return startRegimeBid(game, game.countries[game.player], to);
 }
 
 // --------------------------------------------------------- resolving player prompts
@@ -2335,6 +2349,7 @@ function resolveAllyCall(game, item, accept) {
   const war = game.wars.find(w => w.id === item.warId);
   const c = game.countries[game.player];
   if (!war) return 'The war is already over.';
+  if (!accept) chronicle(game, 'refusedCall', [c.id, item.ally], 0.6, { war: war.id });
   if (accept) { joinWar(game, war, game.player, war.b.includes(item.ally) ? 'b' : 'a'); return `We honor our ${item.bloc ? 'pledge to the ' + item.bloc : 'alliance with ' + game.countries[item.ally].name}.`; }
   if (item.bloc) {
     const b = (game.blocs || []).find(x => x.name === item.bloc);
@@ -2405,6 +2420,7 @@ function serializeGame(game) {
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
     biz: game.biz || null,
+    bidRs: game.bidRs == null ? undefined : game.bidRs,
   }, saveReplacer);
 }
 
@@ -2498,8 +2514,11 @@ function deserializeGame(str) {
     kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
     biz: d.biz || null,
   };
+  if (d.bidRs != null) game.bidRs = d.bidRs;
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
+  // Goods and resources added since the save was made (14l).
+  if (typeof migrateGoods === 'function') migrateGoods(game);
   refreshAll(game);
   for (const c of game.countries) { c._provs = []; c._minority = 0; c._grievance = 0; }
   // Saves made before a policy line existed (public works, the tax mix) get its default, not NaN.
