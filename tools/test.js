@@ -176,13 +176,16 @@ test('a save from before the new goods (14l) loads with their industries laid do
     for (const e of d.provEcon) { if (e.res) { delete e.res.salt; delete e.res.sulfur; delete e.res.stone; } e.b = e.b.filter(b => !NEW_GOODS.includes(Object.keys(BUILDINGS[b.t].out)[0])); }
     const h = deserializeGame(JSON.stringify(d)), c = h.countries[0], gdp0 = c.gdp;
     const lv = {}; for (const p of h.world.provinces) for (const b of p.buildings || []) lv[b.t] = (lv[b.t] || 0) + b.level;
-    for (let i = 0; i < 12; i++) { tick(h); h.pending.length = 0; }
+    // The same save loaded with its new goods, run beside it: the same world, wars and peace terms, so that
+    // only the missing goods can make the old save's economy fall behind (a lost war is not a slump).
+    const full = deserializeGame(serializeGame(g));
+    for (let i = 0; i < 12; i++) { tick(h); h.pending.length = 0; tick(full); full.pending.length = 0; }
     const dear = NEW_GOODS.filter(k => h.worldMarket.prices[k] > GOODS[k].base * 2);
-    return { lv, dear, gdp0, gdp: c.gdp, bad: __sane(h) }; })()`);
+    return { lv, dear, gdp0, gdp: c.gdp, gdpFull: full.countries[0].gdp, bad: __sane(h) }; })()`);
   assert(r.bad.length === 0, r.bad.join('; '));
   for (const t of ['saltWorks', 'sawmill', 'cementWorks', 'chemicalWorks', 'cannery', 'tailor']) assert(r.lv[t] > 0, 'an old save should get its ' + t + ': ' + JSON.stringify(r.lv));
   assert(r.dear.length <= 2, 'the new goods should not sit at the price ceiling a year on: ' + r.dear.join(', '));
-  assert(r.gdp > r.gdp0 * 0.9, 'an old save should not fall into a slump: ' + r.gdp0 + ' → ' + r.gdp);
+  assert(r.gdp > r.gdpFull * 0.9, 'an old save should not fall into a slump beside the same save with its new goods: ' + r.gdp + ' against ' + r.gdpFull + ' (at load ' + r.gdp0 + ')');
 });
 
 test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
