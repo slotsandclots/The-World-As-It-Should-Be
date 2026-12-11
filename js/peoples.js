@@ -24,7 +24,7 @@ function ensurePeoples(game) {
   if (game.cultures) return;
   const rng = makeRng(String(game.seed) + ':peoples');
   const provs = game.world.provinces;
-  game.cultures = game.countries.map(c => ({ id: c.id, name: adjectiveOf(c.name), color: c.rgb.map(v => Math.round(v * 0.85 + 30)), homeland: c.id }));
+  game.cultures = game.countries.map(c => ({ id: c.id, name: c.adj || adjectiveOf(c.name), color: c.rgb.map(v => Math.round(v * 0.85 + 30)), homeland: c.id }));
   // A few faiths, spread across the world in regional blocks.
   const alive = game.countries.filter(c => c.alive);
   const nF = clamp(Math.round(alive.length / 4), 2, FAITH_NAMES.length);
@@ -56,6 +56,52 @@ function ensurePeoples(game) {
     if (rng.chance(0.08)) { const o = rng.pick(game.countries); const k = rng.range(0.05, 0.15); cult[o.culture] = (cult[o.culture] || 0) + k; cult[owner.culture] -= k; }
     if (rng.chance(0.1)) { const f = rng.int(0, nF - 1); const k = rng.range(0.05, 0.2); rel[f] = (rel[f] || 0) + k; rel[owner.faith] -= k; }
     p.cult = normShares(cult); p.rel = normShares(rel);
+  }
+  seedUnclaimedPeoples(game, rng, nF);
+}
+
+// Unclaimed land (ROADMAP 14f, step 1) is not empty: its peoples are those of the nearest native state (within
+// a few provinces), or a people with no state of its own, one for each stretch of unclaimed land
+// (game.cultures entries with homeland -1). Draws nothing when every province has an owner.
+function seedUnclaimedPeoples(game, rng, nF) {
+  const provs = game.world.provinces;
+  const free = provs.filter(p => p.owner < 0);
+  if (!free.length) return;
+  const native = id => id >= 0 && game.countries[id] && game.countries[id].native;
+  const stateless = new Map(); // province id -> culture of its stretch
+  for (const p of free) {
+    // The nearest native state within 3 provinces, over unclaimed or native land.
+    let found = null, seen = new Set([p.id]), ring = [p.id];
+    for (let d = 0; d < 3 && found == null && ring.length; d++) {
+      const next = [];
+      scan: for (const id of ring) for (const q of provs[id].neighbors) {
+        if (seen.has(q)) continue; seen.add(q);
+        const o = provs[q].owner;
+        if (native(o)) { found = o; break scan; }
+        if (o < 0) next.push(q);
+      }
+      ring = next;
+    }
+    if (found != null) {
+      const k = game.countries[found];
+      p.cult = { [k.culture]: 1 }; p.rel = { [k.faith]: 1 };
+      continue;
+    }
+    if (!stateless.has(p.id)) {
+      // A new people for this whole stretch of unclaimed land.
+      const name = adjectiveOf(makeCountryName(rng));
+      const cu = { id: game.cultures.length, name, color: [rng.int(120, 170), rng.int(100, 140), rng.int(70, 110)], homeland: -1 };
+      game.cultures.push(cu);
+      const faith = rng.int(0, nF - 1);
+      const stack = [p.id];
+      stateless.set(p.id, { cu: cu.id, faith });
+      while (stack.length) {
+        const id = stack.pop();
+        for (const q of provs[id].neighbors) if (provs[q].owner < 0 && !stateless.has(q)) { stateless.set(q, stateless.get(p.id)); stack.push(q); }
+      }
+    }
+    const s = stateless.get(p.id);
+    p.cult = { [s.cu]: 1 }; p.rel = { [s.faith]: 1 };
   }
 }
 
@@ -90,7 +136,7 @@ function tickPeoples(game) {
     const m = 1 - (p.cult[mine] || 0), f = 1 - (p.rel[myFaith] || 0);
     // Assimilation and conversion: faster with schooling and in cities.
     const lit = p.lit || 0.3;
-    const a = L.assimilate * (0.5 + lit), cv = R.convert * (0.6 + lit * 0.5);
+    const a = L.assimilate * (0.5 + lit) * (typeof assimilationFactor === 'function' ? assimilationFactor(game, c) : 1), cv = R.convert * (0.6 + lit * 0.5);
     if (m > 0.002) { for (const k in p.cult) if (+k !== mine) { const d = p.cult[k] * a; p.cult[k] -= d; p.cult[mine] = (p.cult[mine] || 0) + d; } }
     if (f > 0.002) { for (const k in p.rel) if (+k !== myFaith) { const d = p.rel[k] * cv; p.rel[k] -= d; p.rel[myFaith] = (p.rel[myFaith] || 0) + d; } }
     // Grievance: exclusion and a state faith not their own, worse when poor.
@@ -108,6 +154,8 @@ function tickPeoples(game) {
     c._wallDead = 0; c._wallKilled = 0;
     c.warDeadYear = c._warDead || 0;
     c._migIn = 0; c._migOut = 0; c._migDead = 0; c._migFledDead = 0; c._migMoved = 0; c._warDead = 0;
+    // A year of many leaving or many arriving becomes a question for the government (stirrings.js).
+    if (typeof stirMigration === 'function' && game.month > 0) stirMigration(game, c);
   }
 }
 
@@ -253,19 +301,23 @@ function migrate(game) {
     const c = game.countries[p.owner];
     const sol = provinceSol(p), danger = p.occ != null ? 30 : 0;
     if (sol > 70 && !danger) continue;
+    // Emigration forbidden, or helped on its way (stirrings.js).
+    // A ban stops those seeking work abroad, not those fleeing occupation.
+    const emig = danger ? 1 : typeof emigrationFactor === 'function' ? emigrationFactor(game, c) : 1;
+    if (!emig) continue;
     let best = null, bv = 0, wall = null, wv = 0;
     for (const q of p.neighbors) {
       const d = provs[q];
       if (d.owner < 0 || d.owner === p.owner || !d.pops) continue;
       const dc = game.countries[d.owner];
       ensureLaws(dc);
-      const open = dc.laws.migration === 'open' ? 1 : dc.laws.migration === 'limited' ? 0.4 : 0;
+      const open = (dc.laws.migration === 'open' ? 1 : dc.laws.migration === 'limited' ? 0.4 : 0) * (typeof immigrationFactor === 'function' ? immigrationFactor(game, dc) : 1);
       if (atWarWith(game, c.id, dc.id)) continue;
       if (!open) { const v = provinceSol(d) - sol + danger; if (v > wv) { wv = v; wall = d; } continue; }
       const v = (provinceSol(d) - sol + danger) * open;
       if (v > bv) { bv = v; best = d; }
     }
-    if (best && bv > 6) for (const t of MOVERS) move(p, best, t, (p.pops[t] || 0) * 0.006 * Math.min(1.5, bv / 25));
+    if (best && bv > 6) for (const t of MOVERS) move(p, best, t, (p.pops[t] || 0) * 0.006 * Math.min(1.5, bv / 25) * emig);
     else if (wall && wv > HARD_BORDER.MIN) {
       // No open way out: the desperate try the closed border.
       const H = HARD_BORDER, wc = game.countries[wall.owner];

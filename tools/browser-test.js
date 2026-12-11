@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message + '\n' + e.stack));
-  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); if (process.argv.includes('--http') && /\[worker\]/.test(m.text())) console.log(m.text()); });
   let yearPaper = null;
   const checkYearPaper = async () => {
     if (yearPaper) return;
@@ -30,7 +30,50 @@ const { chromium } = require('playwright');
       await b.click();
     }
   };
-  await page.goto('file://' + path.resolve(__dirname, '..', 'index.html'));
+  // --http: the game over a local server, where the simulation runs in the background worker (js/simhost.js);
+  // without it, from file:// as the README's double-click opens it, on the page.
+  const HTTP = process.argv.includes('--http');
+  const server = HTTP ? await require('./serve-static').serve() : null;
+  await page.goto(HTTP ? server.url + 'index.html' : 'file://' + path.resolve(__dirname, '..', 'index.html'));
+  if (HTTP) await page.waitForFunction(() => SimHost.active, null, { timeout: 30000 });
+  // The checks below set up their cases by changing App.game directly; the worker is handed the page's game
+  // again after each of them. The clicks themselves go through the command door like a player's.
+  if (HTTP) { const ev = page.evaluate.bind(page); page.evaluate = async (...a) => { const r = await ev(...a); await ev(() => SimHost.resync()); return r; }; }
+  // A step in the worker finishes after the click returns: wait for it (and its dialogs) before going on.
+  const settle = () => page.waitForFunction(() => !App._spreading, null, { timeout: 60000 });
+
+  // The new world's settings, grouped: Generated or Earth switches the list between land shapes and borders,
+  // and coming back finds the shape picked before.
+  {
+    const groups = await page.$$eval('.setup-group-h', hs => hs.map(h => h.textContent));
+    if (groups.join('|') !== 'The map|The nations|The challenge') errors.push('The new-world settings should be grouped as map, nations, challenge: ' + groups.join('|'));
+    await page.selectOption('#setup-model', 'archipelago');
+    await page.click('[data-setup-kind=earth]');
+    const earth = await page.evaluate(() => ({ model: document.querySelector('#setup-model').value, label: document.querySelector('#setup-model-lbl').textContent, n: document.querySelectorAll('#setup-model option').length }));
+    if (earth.model !== 'earth' || earth.label !== 'Borders' || earth.n !== 3) errors.push('Earth should offer its three kinds of borders: ' + JSON.stringify(earth));
+    await page.waitForTimeout(500);
+    await page.click('[data-setup-kind=generated]');
+    const back = await page.$eval('#setup-model', s => s.value);
+    if (back !== 'archipelago') errors.push('Switching back to a generated map should keep the land shape picked before: ' + back);
+    await page.selectOption('#setup-model', 'continents');
+  }
+
+  // Unclaimed land (14f step 1): the nations group offers none / some / much, hidden for Earth's real borders;
+  // a preview with "much" shows native states, and the setting goes back to "none" for the sandbox below.
+  {
+    await page.click('[data-setup-kind=earth]');
+    await page.selectOption('#setup-model', 'earthCountries');
+    await page.waitForTimeout(300);
+    if (await page.isVisible('[data-setup-unclaimed=much]')) errors.push('Earth with real borders should not offer unclaimed land');
+    await page.click('[data-setup-kind=generated]');
+    await page.selectOption('#setup-model', 'continents');
+    await page.click('[data-setup-unclaimed=much]');
+    await page.waitForFunction(() => /native states/.test(document.querySelector('#setup-note').textContent), null, { timeout: 15000 }).catch(() => {});
+    const un = await page.evaluate(() => ({ note: document.querySelector('#setup-note').textContent, free: App.game.world.provinces.filter(p => p.owner < 0).length, opt: App.game.opts.unclaimed }));
+    if (!/native states/.test(un.note) || !(un.free > 0) || un.opt !== 'much') errors.push('A preview with much unclaimed land should leave land unclaimed and name its native states: ' + JSON.stringify(un));
+    await page.click('[data-setup-unclaimed=none]');
+    await page.waitForTimeout(600);
+  }
 
   // Sandbox: a generated world, two years of play, every tab and map mode.
   await page.fill('#setup-seed', 'smoke');
@@ -38,7 +81,7 @@ const { chromium } = require('playwright');
   await page.click('#tab-body tr.click >> nth=0');
   await page.click('[data-act=lead]');
   for (let i = 0; i < 24; i++) {
-    await drain(); await page.click('#btn-next');
+    await drain(); await page.click('#btn-next'); await settle();
     // The newspaper's year in review opens on the first of January.
     await checkYearPaper();
   }
@@ -94,17 +137,17 @@ const { chromium } = require('playwright');
     const was3d = await page.evaluate(() => !!(App.map3d && App.map3d.active));
     if (was3d) await page.click('#map-3d');
     const life = await page.evaluate(() => {
-      for (let i = 0; i < 30; i++) MapLife.draw(performance.now(), MapLife.active());
+      for (let i = 0; i < 30; i++) MapLife.draw(MapLife.clock, MapLife.active());
       const s = MapLife.snap, kinds = [...new Set(MapLife.hits.map(h => h.kind))];
       const tips = kinds.map(k => MapLife.tipHtml(MapLife.hits.find(h => h.kind === k)));
-      MapLife.toggle(false); MapLife.draw(performance.now(), MapLife.active());
+      MapLife.toggle(false); MapLife.draw(MapLife.clock, MapLife.active());
       const offHits = MapLife.hits.length; MapLife.toggle(true);
       // A layer turned off draws none of its kind; news becomes a vignette where it happened.
-      MapLife.setLayer('trade', false); MapLife.draw(performance.now(), true);
+      MapLife.setLayer('trade', false); MapLife.draw(MapLife.clock, true);
       const tradeOff = MapLife.hits.some(h => h.kind === 'trade'); MapLife.setLayer('trade', true);
       const g = App.game, c = g.countries[g.player];
       g.log.push({ m: g.month, text: `Bank run in ${c.name}! Banks close their doors and savers lose a fifth of their money.`, kind: 'crisis', ids: [c.id] });
-      MapLife.draw(performance.now(), true);
+      MapLife.draw(MapLife.clock, true);
       const vig = MapLife.vignettes.find(v => v.cap === 'Bank run' && v.cid === c.id);
       g.log.pop();
       return { lanes: s ? s.lanes.length : 0, works: s ? s.works.length : 0, kinds, tips, offHits, tradeOff, vig: vig ? vig.prov === c.capital : null,
@@ -118,7 +161,64 @@ const { chromium } = require('playwright');
     if (life.tradeOff) errors.push('Life on the map still draws trade with its layer turned off');
     if (life.menu < 6) errors.push('The life-on-the-map menu should list everything and each layer: ' + life.menu);
     if (life.vig !== true) errors.push('A bank run in the player\'s nation should show as a vignette at its capital: ' + life.vig);
+    // Life keeps the game's time: paused, nothing moves however long the frames run; at a speed it moves,
+    // and faster at a faster speed.
+    const pace = await page.evaluate(() => {
+      const speed = App.speed, clearTimer = () => { clearInterval(App.timer); App.timer = null; };
+      const run = (s, frames) => { App.speed = s; MapLife.lastT = 0; const c0 = MapLife.clock; for (let i = 0; i <= frames; i++) MapLife.tick(1000 + i * 16); return MapLife.clock - c0; };
+      clearTimer();
+      const paused = run(0, 60), normal = run(2, 60), fast = run(4, 60);
+      // Ships stand still while paused: the same frame twice draws them in the same place.
+      App.speed = 0;
+      const spots = () => { MapLife.frame(performance.now()); return MapLife.hits.filter(h => h.kind === 'trade').map(h => Math.round(h.x) + ',' + Math.round(h.y)).join(' '); };
+      const a = spots(); const t = performance.now(); while (performance.now() - t < 120) { /* wall time passes */ }
+      const b = spots();
+      App.setSpeed(speed);
+      return { paused, normal, fast, still: a === b && a.length > 0 };
+    });
+    if (pace.paused !== 0) errors.push('Life on the map moves while the game is paused: ' + JSON.stringify(pace));
+    if (!(pace.normal > 0) || !(pace.fast > pace.normal)) errors.push('Life on the map should move at speed, faster at a faster speed: ' + JSON.stringify(pace));
+    if (!pace.still) errors.push('Ships and trains should stand still while the game is paused: ' + JSON.stringify(pace));
     if (was3d) await page.click('#map-3d');
+  }
+  // Life on the 3D tabletop: zoomed in, the same trade lanes drive the ships and goods trains, the same works
+  // smoke and the same building sites rise, as instanced models; zoomed out to the paper atlas it is all ink.
+  if (await page.evaluate(() => !!(App.map3d && App.map3d.active && App.map3d.life))) {
+    const life3d = await page.evaluate(() => {
+      const m = App.map3d, g = App.game, snap = MapLife.snap, cam = Object.assign({}, m.goal), style = m.styleMode;
+      const p = g.world.provinces[g.countries[g.player].capital];
+      const step = () => { m.placeCamera(m.cam); MapLife.frame3d(performance.now()); return m.updateLife(performance.now()); };
+      const n = k => m.life[k].mesh.geometry.instanceCount;
+      m.setStyleMode('relief');
+      m.goal.tx = p.lx; m.goal.tz = p.ly; m.goal.d = 40; m.cam = Object.assign({}, m.goal);
+      for (let i = 0; i < 40; i++) step();
+      const near = { ships: n('ships'), trains: n('locos'), cars: n('cars'), smoke: m.smokeMesh.geometry.instanceCount, sites: n('scaffolds'),
+        works: m.life.works.size, relief: MapLife.relief, vehicles: MapLife.vehicles(g, MapLife.time(performance.now())).length };
+      near.kinds = [...new Set(MapLife.hits.map(h => h.kind))];
+      // Paused, the ships and trains stand still however long the frames run.
+      const speed = App.speed; App.speed = 0;
+      const pose = () => ['ships', 'locos'].map(k => Array.from(m.life[k].posArr.slice(0, 4 * n(k))).concat(Array.from(m.life[k].scArr.slice(0, n(k)))).map(v => v.toFixed(4)).join(',')).join('|');
+      step(); const pose0 = pose(); const w0 = performance.now(); while (performance.now() - w0 < 120) { /* wall time passes */ }
+      step(); const still3d = pose() === pose0;
+      App.speed = speed;
+      MapLife.setLayer('trade', false); step();
+      const tradeOff = n('ships') + n('locos'); MapLife.setLayer('trade', true);
+      MapLife.toggle(false); const offAll = step(); MapLife.toggle(true);
+      m.setStyleMode('paper'); step();
+      const paper = { relief: MapLife.relief, kinds: [...new Set(MapLife.hits.map(h => h.kind))] };
+      m.setStyleMode(style); Object.assign(m.goal, cam); m.cam = Object.assign({}, cam); m.dirty = true;
+      return { near, tradeOff, offAll, paper, still3d, sites: Object.keys(snap.sites).length };
+    });
+    const nr = life3d.near;
+    if (!(nr.ships + nr.trains > 0) || nr.ships + nr.trains !== nr.vehicles) errors.push('The 3D map should carry every trade-lane ship and train: ' + JSON.stringify(nr));
+    if (nr.cars !== nr.trains * 2) errors.push('Each 3D goods train should pull two wagons: ' + JSON.stringify(nr));
+    if (!nr.works || !nr.smoke) errors.push('The 3D map should smoke at the industrial centres: ' + JSON.stringify(nr));
+    if (life3d.sites && !nr.sites) errors.push('The 3D map should show building sites: ' + JSON.stringify(nr));
+    if (nr.relief < 0.99 || nr.kinds.indexOf('trade') < 0) errors.push('Ships and trains on the 3D map should say what they are when hovered: ' + JSON.stringify(nr));
+    if (!life3d.still3d) errors.push('Ships and trains on the 3D map should stand still while the game is paused');
+    if (life3d.tradeOff) errors.push('The 3D map still draws ships or trains with the trade layer off');
+    if (life3d.offAll) errors.push('The 3D map still draws life with it turned off: ' + life3d.offAll);
+    if (life3d.paper.relief > 0.01 || life3d.paper.kinds.indexOf('trade') < 0) errors.push('Zoomed out to the paper atlas, the 3D map should draw life in ink: ' + JSON.stringify(life3d.paper));
   }
   // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on the Legislature page.
   await openTab('overview');
@@ -159,10 +259,13 @@ const { chromium } = require('playwright');
   await page.evaluate(() => { UI.es = null; const w = Workspace.prefs.windows.find(x => x.tab === 'econscreen'); if (w) Workspace.closeWindow(w.id); });
   // The journal of national goals: a window opened from the Politics page, with a card for each open goal
   // (one is made here, as the simulation would offer it), and the outliner lists it.
-  await page.evaluate(() => { const g = App.game, c = g.countries[g.player]; newGoal(g, c, 'literacy', true); UI.renderOutliner(); });
+  await page.evaluate(() => { const g = App.game, c = g.countries[g.player]; newGoal(g, c, 'literacy', true); newGoal(g, c, 'rails', true); UI.renderOutliner(); });
   await openTab('politics');
   await page.click('#tab-body [data-act="journal"]'); await drain();
   if (!(await page.$('.ws-win .jr .jr-card .jr-bar'))) errors.push('The journal window should show a card with a progress bar for each open goal');
+  // Ambitions (14k): marked as such, and a goal shows the rung it leads to.
+  if (!(await page.$('.ws-win .jr .jr-pl.amb'))) errors.push('The journal window should mark an ambition');
+  if (!(await page.$('.ws-win .jr .jr-next'))) errors.push('A goal should show the rung it leads to');
   if (!(await page.$('#outliner [data-ol-tab="journal"]'))) errors.push('The outliner should list the open national goals');
   await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'journal'); if (w) Workspace.closeWindow(w.id); });
   await page.click('#outliner [data-ol-tab="journal"]').catch(() => {}); await drain();
@@ -179,6 +282,21 @@ const { chromium } = require('playwright');
   if (!(await page.$('.ws-win .gs-drawer'))) errors.push('Clicking a good on the trade screen should show where it comes from and goes');
   await page.click('.ws-win [data-act="tstab"][data-k="partners"]'); await drain();
   await page.evaluate(() => { UI.ts = null; const w = Workspace.prefs.windows.find(x => x.tab === 'tradescreen'); if (w) Workspace.closeWindow(w.id); });
+  // The people screen: the talk of the country, a household card for each class, the wants, the provinces.
+  await openTab('pops');
+  await page.click('#tab-body [data-act="peoplescreen"]'); await drain();
+  if (!(await page.$('.ws-win .ps-voices li'))) errors.push('The people screen should tell the talk of the country');
+  const psCards = await page.$$eval('.ws-win .ps-card', els => els.length);
+  if (psCards < 4) errors.push('The people screen should show a household card for each class: ' + psCards);
+  await page.click('.ws-win [data-act="pstab"][data-k="wants"]'); await drain();
+  if (!(await page.$('.ws-win .ps-want'))) errors.push('The people screen should list what the people want');
+  await page.click('.ws-win [data-act="pstab"][data-k="places"]'); await drain();
+  const psRows = await page.$$eval('.ws-win .ps-places tr.click', els => els.length), nP = await page.evaluate(() => App.game.world.provinces.filter(p => p.owner === App.game.player && p.pops).length);
+  if (psRows !== nP) errors.push(`The people screen should list all ${nP} of our provinces: ` + psRows);
+  await page.click('.ws-win .ps-places tr.click >> nth=0'); await drain();
+  if (await page.evaluate(() => UI.selProv) == null) errors.push('Clicking a province on the people screen should select it');
+  await page.click('.ws-win [data-act="pstab"][data-k="peoples"]'); await drain();
+  await page.evaluate(() => { UI.ps = null; UI.selProv = null; if (typeof MapSide !== 'undefined') MapSide.close(); const w = Workspace.prefs.windows.find(x => x.tab === 'peoplescreen'); if (w) Workspace.closeWindow(w.id); });
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
   if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');
@@ -217,6 +335,9 @@ const { chromium } = require('playwright');
   // Social-reform laws (step 1): a pensions law puts a floor under the welfare slider, and the slider says so.
   const floorNote = await page.evaluate(() => { const c = App.game.countries[App.game.player]; c.laws.pensions = 'state'; c.econ.pensionFloor = Math.max(c.econ.pensionFloor || 0, 1); UI.renderTab(); const el = document.querySelector('#tab-body [data-floor="welfare"]'); return el ? el.textContent : null; });
   if (!floorNote || !/Floor set by law/.test(floorNote)) errors.push('The welfare slider should show the floor the pensions law sets: ' + JSON.stringify(floorNote));
+  // Step 2: the schooling and health-care laws put floors under education and health.
+  const eduNote = await page.evaluate(() => { const c = App.game.countries[App.game.player]; c.laws.schooling = 'secondary'; c.laws.healthcare = 'public'; UI.renderTab(); const e = document.querySelector('#tab-body [data-floor="education"]'), h = document.querySelector('#tab-body [data-floor="health"]'); return [e && e.textContent, h && h.textContent]; });
+  if (!eduNote[0] || !/universal secondary school/.test(eduNote[0]) || !eduNote[1] || !/public health service/.test(eduNote[1])) errors.push('The education and health sliders should show the floors the schooling and health-care laws set: ' + JSON.stringify(eduNote));
   // The jobless stay jobless (4c, step 1): who is out of work, where, and where they go.
   const jobless = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /^Out of work/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
   if (!jobless || !/Laborers: .* out of work/.test(jobless.tip) || !/back to farming/.test(jobless.tip)) errors.push('The Economy tab should show who is out of work and where they go: ' + JSON.stringify(jobless));
@@ -526,7 +647,7 @@ const { chromium } = require('playwright');
   await openTab('leader');
   const fig = await page.$('[data-act="figure"][data-a="patronize"]:not([disabled])');
   if (fig) { await fig.click(); await drain(); }
-  for (let i = 0; i < 3; i++) { await drain(); await page.click('#btn-next'); }
+  for (let i = 0; i < 3; i++) { await drain(); await page.click('#btn-next'); await settle(); }
   await drain();
   await openTab('world');
   // The trade map mode: filter by a good, then hover a trade line.
@@ -588,6 +709,9 @@ const { chromium } = require('playwright');
   if (!dwModalOk) errors.push('Diplomatic Web expanded modal did not open from Blocs tab');
   await page.evaluate(() => UI.closeAllModals());
   // The daily clock runs the weekly steps on their days, and each week's news comes in its week.
+  // This check walks a month day by day in one go, so the simulation runs on the page for it.
+  await settle();
+  await page.evaluate(() => { if (typeof SimHost !== 'undefined') SimHost.pause(); });
   const clock = await page.evaluate(() => {
     const g = App.game, keep = UI.modalOpen;
     UI.modalOpen = () => false;
@@ -620,6 +744,7 @@ const { chromium } = require('playwright');
   if (!clock.last.startsWith(clock.settled + '|')) errors.push('By the end of the month the top bar should show the real values: ' + clock.last + ' vs ' + clock.settled);
   console.log(`Sliding top bar: ${clock.slid} different readings over the month, ending at ${clock.last}.`);
   console.log(`Daily clock: ${clock.lines} news lines in ${clock.text.replace(/^\d+ /, '')}, ${clock.weekly} of them from weeks 2–4; grain price by week ${clock.grain.map(x => x.toFixed(3)).join(' → ')}.`);
+  await page.evaluate(() => { if (typeof SimHost !== 'undefined') SimHost.resume(); });
   // The month just walked may have raised dialogs (an event, a peace offer): answer them before moving on.
   await page.evaluate(() => UI.processPending());
   await drain();
@@ -649,6 +774,31 @@ const { chromium } = require('playwright');
   await openTab('pops');
   await page.hover('#tab-body [data-tip^="pop:"] >> nth=0');
   if (!/Basic needs/.test((await page.textContent('#tip')) || '')) errors.push('Pop needs hover breakdown did not show basic needs');
+  // Arrows on the pages' numbers (ui-trends.js): the figures as last month began are remembered by the
+  // interface, and a figure that moved since shows which way. Plant a baseline that differs, and check.
+  { const tr = await page.evaluate(() => {
+      const g = App.game, c = UI.player();
+      // The months played so far (by the worker where one runs) left a baseline as each month began.
+      const lived = UI._trend && UI._trend.g === g && UI._trend.prev && UI._trend.prevM != null && UI._trend.prevM < g.month;
+      if (!lived) return 'no baseline was kept as the months went by: ' + JSON.stringify(UI._trend && { m: UI._trend.m, prevM: UI._trend.prevM, same: UI._trend.g === g });
+      const T = UI.trendUpdate(g, c);
+      if (!T || !T.cur || T.cur.unemp == null) return 'no snapshot';
+      const prev = Object.assign({}, T.cur);
+      prev.unemp = T.cur.unemp + 1.5;
+      const someClass = Object.keys(T.cur).find(k => k.startsWith('sol:'));
+      prev[someClass] = T.cur[someClass] - 4;
+      const keep = { prev: T.prev, prevM: T.prevM };
+      T.prev = prev; T.prevM = g.month - 1;
+      UI.renderTab();
+      const un = document.querySelector('#tab-body .page-trend[data-trend="unemp"]');
+      const cl = document.querySelector(`#tab-body .page-trend[data-trend="${someClass}"]`);
+      T.prev = keep.prev; T.prevM = keep.prevM;
+      UI.renderTab();
+      if (!un || !/▼1\.5/.test(un.textContent) || !un.classList.contains('good')) return 'unemployment arrow: ' + (un ? un.outerHTML : 'missing');
+      if (!cl || !/▲4/.test(cl.textContent) || !cl.classList.contains('good')) return 'class arrow: ' + (cl ? cl.outerHTML : 'missing');
+      return 'ok';
+    });
+    if (tr !== 'ok') errors.push('The Pops page should show arrows for figures that moved since last month: ' + tr); }
   await openTab('trade');
   if (!(await page.$('#tab-body table.list'))) errors.push('The Trade screen should list our trade by good');
   { const tt = await page.$eval('#tab-body', el => el.textContent);
@@ -761,6 +911,10 @@ const { chromium } = require('playwright');
     let hit = -1;
     for (let k = 0; k < 40 && hit < 0; k++) hit = App.renderer.provinceAt(r.left + r.width * (0.3 + (k % 8) * 0.06), r.top + r.height * (0.3 + Math.floor(k / 8) * 0.1));
     if (hit < 0) out.push('no province under the 3D map');
+    // The railways on the tabletop are the network the nations built (railnet.js), the same one the 2D map draws.
+    m.updateState(App.game);
+    const net = railNetwork(App.game);
+    if (net.edges.length && !(m.railsMesh && m.railEdges === net.edges)) out.push('the 3D map does not lay the railway network the nations built');
     const sb = document.getElementById('map-style');
     if (sb) {
       const s0 = m.styleMode; sb.click(); const s1 = m.styleMode; sb.click(); const s2 = m.styleMode; sb.click(); const s3 = m.styleMode;
@@ -976,9 +1130,36 @@ const { chromium } = require('playwright');
   await page.click('#btn-menu'); await page.click('.backdrop button:has-text("Play the campaign")');
   await drain();
   const objective = await page.textContent('#campaign-box .cb-obj');
+  // A new world started from the campaign leaves the campaign's card behind; going back to the campaign shows it again.
+  const cbHidden = () => page.evaluate(() => document.getElementById('campaign-box').classList.contains('hidden'));
+  // The title screen charts a preview world after a short pause (slower on CI): wait for it.
+  const hiddenSoon = () => page.waitForFunction(() => document.getElementById('campaign-box').classList.contains('hidden'), null, { timeout: 15000 }).then(() => true, () => false);
+  await page.evaluate(() => UI.showSetup(false));
+  if (!(await hiddenSoon())) errors.push('The campaign card stays on screen over the title screen');
+  await page.evaluate(() => { UI.closeAllModals(); App.cancelPreview(); });
+  if (await cbHidden()) errors.push('Back in the campaign from the title screen, its card should show again');
+  await page.evaluate(() => UI.showSetup(false)); await page.waitForFunction(() => App.preview, null, { timeout: 15000 });
+  await page.click('text=Generate world'); await page.evaluate(() => App.startAs(App.game.countries[0].id)); await drain();
+  await page.evaluate(() => App.step(true)); await drain();
+  if (!(await hiddenSoon())) errors.push('A new world started from the campaign still shows the campaign\'s card');
 
   console.log(`3D map: ${map3d}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
+  if (HTTP) {
+    // The worker ran the game, and its game and the page's copy are the same at the end.
+    const w = await page.evaluate(async () => {
+      while (App._spreading) await new Promise(r => setTimeout(r, 20));
+      const r = { stats: SimHost.stats, active: SimHost.active, page: gameStateHash(App.game, { page: true }) };
+      r.worker = SimHost.active && SimHost.game === App.game ? (await SimHost.client.send('hash', { page: true })).hash : null;
+      return r;
+    });
+    if (!w.active || w.stats.failures) errors.push('The background worker stopped: ' + JSON.stringify(w));
+    else if (!w.stats.steps) errors.push('The background worker ran no step: ' + JSON.stringify(w));
+    else if (w.worker && w.worker !== w.page) errors.push(`The page's copy differs from the worker's game: ${w.page} vs ${w.worker}`);
+    if (w.stats.mismatches) errors.push('Commands gave other answers in the worker than on the page: ' + JSON.stringify(w.stats));
+    console.log(`Background worker: ${w.stats.steps} steps, ${w.stats.commands} commands (${w.stats.redone} steps redone on the page after a command during them), page copy ${w.page}, worker ${w.worker}.`);
+    server.close();
+  }
   await browser.close();
   if (errors.length) { console.error('Page errors:\n' + errors.join('\n')); process.exit(1); }
   console.log('Browser smoke test passed.');

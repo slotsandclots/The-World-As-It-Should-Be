@@ -278,6 +278,14 @@ function tipHtml(key) {
         h += `<div class="tt-row"><span>World price</span><span>${pct(bd.worldRatio)}</span></div>`;
         h += `<div class="tt-row"><span>Demand met</span><span class="${bd.fulfill < 0.95 ? 'bad' : 'good'}">${pct(bd.fulfill)}</span></div>`;
         h += `<div class="tt-row"><span>Trade openness / tariff</span><span>${pct(bd.tau)} / ${pct(bd.tariff)}</span></div>`;
+        const ch = typeof goodChain === 'function' ? goodChain(gk) : null;
+        if (ch) {
+          const made = ch.from.length ? ch.from.join(', ') : ch.res ? ch.res.toLowerCase() : 'the land';
+          const uses = [...ch.usedBy, ...ch.tiers.map(t => `people (${t} needs)`), ...(ch.state ? ['construction'] : [])];
+          h += `<div class="tt-row"><span>Made from</span><span>${esc(made)}</span></div>`;
+          if (uses.length) h += `<div class="tt-row"><span>Used by</span><span>${esc(uses.join(', '))}</span></div>`;
+          if (ch.boost) h += `<div class="tt-row"><span>Yield it adds</span><span>+${Math.round(ch.boost * 100)}% where supplied</span></div>`;
+        }
         return h + `<div class="tt-note">${bd.producer ? `Produced by ${esc(bd.producer)}. ` : ''}Prices rise weekly when demand exceeds supply and converge toward the world price according to trade openness.</div>`;
       }
       if (key && key.startsWith('pop:') && typeof popNeedsParts === 'function') {
@@ -752,6 +760,8 @@ const UI = {
 
 
   refresh() {
+    // The pages' arrows (ui-trends.js): the figures as each month began, kept before any page is drawn.
+    if (this.trendUpdate && App.game) this.trendUpdate(App.game, this.player());
     this.renderTopbar();
     if (this.refreshTip) this.refreshTip();
     if (!this.dragging) this.renderTab();
@@ -920,6 +930,15 @@ const UI = {
     document.querySelectorAll('#map-modes [data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === this.mapMode));
     const lg = $('#map-legend');
     if (!lg) return;
+    this.renderMapLegend(lg);
+    // Land no nation holds is painted one neutral tone in every mode that measures a nation; say so in the key.
+    const g = App.game;
+    if (g && typeof UNCLAIMED_RGB !== 'undefined' && !UNCLAIMED_OWN_MODES[this.mapMode] && g.world.provinces.some(p => p.owner < 0)) {
+      lg.insertAdjacentHTML('beforeend', `<div class="row lg-unclaimed"><span class="swatch" style="background:rgb(${UNCLAIMED_RGB.join(',')})"></span>Unclaimed land</div>`);
+    }
+  },
+
+  renderMapLegend(lg) {
     if (this.mapMode === 'religion' && App.game && App.game.faiths) {
       lg.innerHTML = App.game.faiths.map(f => `<div class="row"><span class="swatch" style="background:rgb(${f.color.join(',')})"></span>${esc(f.name.replace(/^the /, 'The '))}</div>`).join('') + '<div class="muted small">Paler where faiths are mixed.</div>';
     } else if (this.mapMode === 'government') {
@@ -1143,6 +1162,16 @@ const UI = {
       case 'govscreen': this.openGovScreen(); return;
       case 'econscreen': this.openEconScreen(); return;
       case 'tradescreen': this.openTradeScreen(); return;
+      // The people screen (ui-peoplescreen.js): open it, switch its tab, show a province it names.
+      case 'peoplescreen': this.openPeopleScreen(); return;
+      case 'pstab': this.ps = Object.assign(this.ps || {}, { tab: ds.k }); Workspace.renderWindows(); return;
+      case 'psprov': {
+        const p = +ds.prov;
+        this.selProv = p;
+        if (typeof MapSide !== 'undefined' && MapSide.enabled()) MapSide.openProvince(p); else this.renderTab();
+        App.redraw();
+        return;
+      }
       case 'tstab': this.ts = Object.assign(this.ts || {}, { tab: ds.k }); Workspace.renderWindows(); return;
       case 'tsgood': { const ts = this.ts || (this.ts = {}); const gi = ds.gi === '' ? null : +ds.gi; ts.tab = 'goods'; ts.gi = ts.gi === gi ? null : gi; Workspace.renderWindows(); return; }
       case 'estab': this.es = Object.assign(this.es || {}, { tab: ds.k }); Workspace.renderWindows(); return;
@@ -1165,8 +1194,14 @@ const UI = {
       case 'refstance': { const r = setRefugeeStance(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'removal': {
         const pc = this.player(), pv = removalPreview(g, pc, ds.k, g.world.provinces[+ds.p], +ds.cu);
-        if (typeof confirm === 'function' && !confirm(`${REMOVAL_KINDS[ds.k].name} ${fmtPopPlain(pv.n)} ${cultureName(g, +ds.cu)} people from ${g.world.provinces[+ds.p].name}? About ${fmtPopPlain(pv.dead)} would die. This cannot be undone.`)) return;
-        const r = forcedRemoval(g, pc, ds.k, +ds.p, +ds.cu); this.toast(r.msg, 'bad'); App.afterAction(); return;
+        // Asked in the game's own dialog (not the browser's), which also pauses the clock while it is open.
+        const kind = REMOVAL_KINDS[ds.k].name, k = ds.k, pid = +ds.p, cu = +ds.cu;
+        this.openModal({
+          title: `${esc(kind)}?`, row: true,
+          body: `<p>${esc(kind)} ${fmtPopPlain(pv.n)} ${esc(cultureName(g, cu))} people from ${esc(g.world.provinces[pid].name)}? About ${fmtPopPlain(pv.dead)} would die.</p><p class="bad small">This cannot be undone.</p>`,
+          buttons: [{ label: 'Cancel' }, { label: esc(kind), cls: 'danger', fn: () => { const r = forcedRemoval(g, pc, k, pid, cu); this.toast(r.msg, 'bad'); App.afterAction(); } }],
+        });
+        return;
       }
       case 'famrelief': { const r = setFamineRelief(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
@@ -1286,6 +1321,7 @@ const UI = {
     const p = App.renderer.provinceAt(e.clientX, e.clientY);
     if (p < 0) { tip.classList.add('hidden'); this.updateLegendHover(null); return; }
     const pr = g.world.provinces[p], c = g.countries[pr.owner];
+    if (!c) { this.unclaimedTip(tip, e, pr, g); return; }
     this.updateLegendHover(pr, c, g);
     const me = this.player();
     let rel = '';
@@ -1294,6 +1330,11 @@ const UI = {
       rel = `<br>Relations: <span class="${r < 0 ? 'bad' : 'good'}">${Math.round(r)}</span>${atWarWith(g, me.id, c.id) ? ' <span class="bad">· AT WAR</span>' : ''}`;
     }
     if (pr.occ != null && g.countries[pr.occ]) rel += `<br><span class="bad">Occupied by ${esc(g.countries[pr.occ].name)}</span>`;
+    if (this.mapMode === 'reach' && pr._control != null && typeof controlWhyText === 'function') {
+      // The Control map mode: the province's control and its breakdown, any nation's (control.js).
+      const parts = controlWhyText(g, c, pr).slice(0, 4).map(x => esc(x.text) + (x.pts != null ? ` <b>${x.pts}</b>` : '')).join('<br>');
+      rel += `<br>Control <b style="color:${statColor(pr._control)}">${Math.round(pr._control)}%</b> · ${pct(provReach(pr))} of taxes collected${parts ? `<br><span class="muted small">${parts}</span>` : ''}`;
+    }
     if (this.mapMode === 'wars') {
       const ws = warsOf(g, c.id);
       rel += ws.length ? ws.map(w => `<br><span class="bad">⚔ ${esc(w.name)}:</span> against ${(w.a.includes(c.id) ? w.b : w.a).filter(id => g.countries[id] && g.countries[id].alive).map(id => esc(g.countries[id].name)).join(', ')}`).join('') : '<br><span class="muted">At peace</span>';
@@ -1317,6 +1358,26 @@ const UI = {
     tip.style.top = y + 'px';
   },
 
+  // Hovering land no nation holds (owner -1): its name, people, faiths, terrain and resources.
+  unclaimedTip(tip, e, pr, g) {
+    this.updateLegendHover(null);
+    if (typeof ensurePeoples === 'function') ensurePeoples(g);
+    const top = (o, name) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, v]) => `${esc(name(g, +k).replace(/^the /, 'The '))} ${pct(v)}`).join(', ');
+    const rough = pr.rough || 0;
+    const res = Object.entries(pr.res || {}).filter(([, v]) => v > 0);
+    tip.innerHTML = `<b>${esc(pr.name)}</b> <span class="muted">· ${fmtPop(pr.pop)}</span><br><span class="swatch" style="background:rgb(${UNCLAIMED_RGB.join(',')})"></span> Unclaimed land <span class="muted">· no nation holds it</span>
+      ${pr.cult ? `<br><span class="muted">Peoples: ${top(pr.cult, cultureName)}${pr.rel ? ` · faiths: ${top(pr.rel, faithName)}` : ''}</span>` : ''}
+      <br><span class="muted">Terrain: ${rough > 0.55 ? 'mountains' : rough > 0.3 ? 'hills' : 'lowlands'} (defense +${Math.round((pr.rough || 0.3) * 90)}%)</span>
+      ${res.length ? '<br><span class="muted small">Resources: ' + res.map(([k, v]) => RES_INFO[k] + ' ' + v).join(', ') + '</span>' : ''}`;
+    const wrap = $('#map-wrap').getBoundingClientRect();
+    let x = e.clientX - wrap.left + 14, y = e.clientY - wrap.top + 14;
+    tip.classList.remove('hidden');
+    if (x + tip.offsetWidth > wrap.width - 8) x = e.clientX - wrap.left - tip.offsetWidth - 14;
+    if (y + tip.offsetHeight > wrap.height - 8) y = e.clientY - wrap.top - tip.offsetHeight - 14;
+    tip.style.left = x + 'px';
+    tip.style.top = y + 'px';
+  },
+
   onMapClick(e) {
     const g = App.game;
     if (!g || this.suppressClick) return;
@@ -1328,8 +1389,10 @@ const UI = {
       return;
     }
     if (p < 0) { this.selProv = null; this.select(null); return; }
-    this.selProv = p;
     const owner = g.world.provinces[p].owner;
+    // Unclaimed land has no nation to open: clear the selection and keep the current tab.
+    if (owner < 0) { this.selProv = null; this.select(null); return; }
+    this.selProv = p;
     if (!this.choosing) this.tab = owner === g.player ? 'overview' : 'diplomacy';
     this.select(owner === g.player && !this.choosing ? null : owner);
   },

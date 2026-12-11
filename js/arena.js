@@ -236,7 +236,11 @@ function tickPress(game, c) {
     b.reach = clamp(b.reach + (lit * 0.45 - b.reach) * 0.01, 0.05, 0.6);
     // Papers warm to governments that share their views.
     // The chief of staff courts the papers (cabinetFx, characters.js).
-    const target = clamp(0.6 - Math.hypot(b.slant.econ - gov.econ, b.slant.auth - gov.auth) * 0.8 + (c.approval - 50) / 200 + chief, -1, 1);
+    // A paper a firm owns follows its owner: the slant drifts toward theirs, the attitude toward their opinion of the leader (firms.js).
+    const own = typeof paperOwner === 'function' ? paperOwner(c, b) : null;
+    if (own) { b.slant.econ += (own.ch.ideo.econ - b.slant.econ) * smooth(0.02); b.slant.auth += (own.ch.ideo.auth - b.slant.auth) * smooth(0.02); }
+    const target = own ? clamp((own.ch.opL || 0) / 60, -1, 1)
+      : clamp(0.6 - Math.hypot(b.slant.econ - gov.econ, b.slant.auth - gov.auth) * 0.8 + (c.approval - 50) / 200 + chief, -1, 1);
     b.attitude += (target - b.attitude) * 0.03;
     c.ideo.econ = clamp(c.ideo.econ + (b.slant.econ - c.ideo.econ) * 0.0015 * b.reach * k, -1, 1);
     c.ideo.auth = clamp(c.ideo.auth + (b.slant.auth - c.ideo.auth) * 0.0015 * b.reach * k, -1, 1);
@@ -279,7 +283,7 @@ const PRESS_ACTIONS = registerActionTable('press', {
     desc: 'Friends of the government buy the paper (2% of GDP). Readers notice: reach falls.',
     targetKey: b => b && (b.ch ? b.ch.id : b.paper),
     check: () => null,
-    run(game, c, b) { b.attitude = 0.8; b.reach *= 0.85; adjust(c, { freedom: -2 }); return `${b.paper} changes hands. Its new editors are very understanding.`; },
+    run(game, c, b) { b.attitude = 0.8; b.reach *= 0.85; delete b.firm; adjust(c, { freedom: -2 }); return `${b.paper} changes hands. Its new editors are very understanding.`; },
   },
   censor: {
     name: 'Censor',
