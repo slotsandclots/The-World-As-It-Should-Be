@@ -329,10 +329,10 @@ function interestTargets(game, c, policy, fx) {
   const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
   const ft = {
     military: 32 + p.military * 4.5 * Math.max(0, 1 + (CF.officers || 0)) + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
-    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5 - (taxFelt(p, 'lower') - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40 - pensionShortOf(c, p) * SOCIAL.SHORT_LOYALTY,
+    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5 - (taxFelt(p, 'lower') - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40 - pensionShortOf(c, p) * SOCIAL.SHORT_LOYALTY - socialShortOf(c, 'health', p) * SCHOOLS_HEALTH.SHORT.health.loyalty,
     business: 46 + g.econ * 12 - banCount * 2 - (taxFelt(p, 'upper') - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
     clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + (c.flags.clericalSchools ? 10 : 0),
-    intelligentsia: 28 - (c.flags.clericalSchools ? 6 : 0) + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2,
+    intelligentsia: 28 - (c.flags.clericalSchools ? 6 : 0) + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2 - socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty,
   };
   // Minorities judge the state by their grievances (peoples.js).
   ft.minorities = 52 - (c._grievance || 0) * 250 - Math.max(0, 40 - (E.strataSol.lower || 40)) * 0.3;
@@ -449,6 +449,7 @@ function tickCountry(game, c) {
     ['Public opinion vs. the regime', -mismatch * 8], ['Leader\'s traits', T.approval || 0], ['Temporary effects', M.approval || 0], ['National debt', -Math.max(0, debtRatio - 0.6) * 15],
     ['Contentment of the people', E.contentment * 0.5], ['Unemployment', -E.unemployment * 50], ['Leader\'s charisma', (L.cha - 5) * 0.8], ['Cabinet', CF.approval], ['Laws', LF.approval], ['The press', pressApproval(c)], ['Mobilization', c.mobilized ? -3 : 0], ['Technology', techSum(c, 'approval')],
     ['Pensions owed, unpaid', -pensionShortOf(c, p) * SOCIAL.SHORT_APPROVAL],
+    ['Health care promised, unfunded', -socialShortOf(c, 'health', p) * SCHOOLS_HEALTH.SHORT.health.approval], ['Schools promised, unfunded', -socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.approval],
   ];
   const apT = sumParts(apParts);
   c.approval = clamp(c.approval + (clamp(apT, 0, 100) - c.approval) * 0.1 + rng.normal() * 0.6, 0, 100);
@@ -1391,6 +1392,8 @@ function aiPolicy(game, c) {
     const fl = spendFloor(c, 'welfare');
     if (p.welfare < fl) toward('welfare', fl * 1.05, 0.5);
     else if (fl > 0 && stance !== 'austerity' && debt <= 0.3) { const want = fl + d.welfare * (1 - SOCIAL.RELIEF_NORM); if (p.welfare < want) toward('welfare', want, 0.1); }
+    // Step 2: the health service and the schools its laws promise, the same way.
+    for (const k of ['health', 'education']) { const f2 = spendFloor(c, k); if ((p[k] || 0) < f2) toward(k, f2 * 1.05, 0.5); }
   }
   // Public works (4c, step 2): in a slump with more out of work than usual, governments that stimulate hire the
   // jobless, the left more; otherwise the works wind down as the jobless find work.

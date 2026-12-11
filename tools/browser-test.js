@@ -290,6 +290,9 @@ const { chromium } = require('playwright');
   // Social-reform laws (step 1): a pensions law puts a floor under the welfare slider, and the slider says so.
   const floorNote = await page.evaluate(() => { const c = App.game.countries[App.game.player]; c.laws.pensions = 'state'; c.econ.pensionFloor = Math.max(c.econ.pensionFloor || 0, 1); UI.renderTab(); const el = document.querySelector('#tab-body [data-floor="welfare"]'); return el ? el.textContent : null; });
   if (!floorNote || !/Floor set by law/.test(floorNote)) errors.push('The welfare slider should show the floor the pensions law sets: ' + JSON.stringify(floorNote));
+  // Step 2: the schooling and health-care laws put floors under education and health.
+  const eduNote = await page.evaluate(() => { const c = App.game.countries[App.game.player]; c.laws.schooling = 'secondary'; c.laws.healthcare = 'public'; UI.renderTab(); const e = document.querySelector('#tab-body [data-floor="education"]'), h = document.querySelector('#tab-body [data-floor="health"]'); return [e && e.textContent, h && h.textContent]; });
+  if (!eduNote[0] || !/universal secondary school/.test(eduNote[0]) || !eduNote[1] || !/public health service/.test(eduNote[1])) errors.push('The education and health sliders should show the floors the schooling and health-care laws set: ' + JSON.stringify(eduNote));
   // The jobless stay jobless (4c, step 1): who is out of work, where, and where they go.
   const jobless = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /^Out of work/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
   if (!jobless || !/Laborers: .* out of work/.test(jobless.tip) || !/back to farming/.test(jobless.tip)) errors.push('The Economy tab should show who is out of work and where they go: ' + JSON.stringify(jobless));
