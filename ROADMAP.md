@@ -180,6 +180,7 @@ These rules apply to every milestone. A feature that breaks them should be redes
 7. **You have to be able to see why.** Every important number has a breakdown, every system has a chart or a map mode, and the news explains what happened. A crash the player can't explain feels random, not emergent.
 8. **Build one layer at a time:** build, measure, play-test, then move on.
 9. **Economics underneath, politics on top** (the owner's decision: this is a political simulator). Every economic decision the player makes shows, before it is made, who gains and who loses among classes and interest groups, and lands as politics afterwards (loyalty, movements, votes, coalitions, unrest). Every economic crisis reaches the player as a political choice in which every option costs someone. Sound economics can be bad politics, and the reverse.
+10. **Industry and technology make nations different** (the owner's decision, December 11, 2026). A mechanized, industrial, technologically advanced nation must be clearly and visibly different from an agrarian or backward one in its economy, its military and its power in the world, through real causes (rule 2), not a "development level" bonus. The gap comes from what each can make and use: methods (14j), goods (14l), arms in stages, railways (13f) and the technologies that unlock them. It must have a real cost and a way to close it (the costs of industrializing, technology spreading, buying arms and machines abroad at the seller's mercy), so backward nations can catch up and an advanced one can still lose a war it chooses badly. *Measured* from 14j step 2 on, in the balance report, by splitting nations into the most and least industrial thirds (share of the workforce in factories, and technologies known): output per person at least twice as high in the industrial third by year 30 of a game; army strength per soldier clearly higher (the target to set with the arms stages, 14l step 3, about 1.5 times or more); industrial nations winning most wars against agrarian ones of similar population; great-power rank following industry; and a laggard that industrializes closing much of the gap within a generation. A step that shrinks these gaps without meaning to is a regression.
 
 ## How the systems connect
 
@@ -899,6 +900,8 @@ The owner's decision: "We have way too few goods and outputs. Add all of this." 
 5. **Era unlocks.** Each good is tied to the technology that opens it, with the 1836 start (14d step 3) and the era tree (14j step 5), and the consumer goods of each era join the needs as incomes rise.
 6. **Colonial and tropical goods.** Sugar, coffee, tea, cocoa, tobacco and rubber, tied to settling unclaimed land (14f) and spheres (16), so empires have an economic reason.
 
+*Design rule 10:* the goods are what an industrial nation can make and an agrarian one must buy; each step reports the industrial and agrarian thirds' output per person and army strength per soldier.
+
 *Interface:* the Market and Trade screens group goods by chain (raw, processed, industrial, consumer, military), with a "made from / used by" line per good. The map's layers show where each new resource lies.
 
 #### A services sector
@@ -1373,6 +1376,8 @@ Looked at and left alone: money, credit, payments, the budget, peoples, migratio
 - **The costs, kept real:** capital that could have gone elsewhere, imports of what the land lacks, slums and the labour movement (3b, 4c), landowners and the clergy losing ground, and a boom-and-bust cycle that a farming economy feels less. Staying agrarian stays a choice: steadier, cheaper food, a contented landed elite, and dependence on others for arms and machines.
 - *Where in the steps:* the arms stages come with step 4 (military technologies stop being flat bonuses) and are filled out with the era tree (step 5); step 2's machine methods carry the growth payoff.
 
+*Design rule 10* (industry and technology make nations different) is this item's yardstick: each step is measured by the gaps it sets out.
+
 *Meshes with:* 4c (jobs), tycoons (the firm that automates is the one the workers blame), the 1836 start, the closed-loop economy, the map (14i: smoke and power lines by method). *The player sees:* each building's method and why its owners chose it, and the research screen as what each technology opens.
 
 ### Ambitions: goals that lead somewhere (M each, in steps; the journal's second step; drafted by the audit, December 2026)
@@ -1762,6 +1767,7 @@ The same system with different numbers and different orders, so each era fights 
 ### Measure (the whole milestone)
 
 Each step against main on the balance report (wars, world wars and their length, regime changes, war finance crises, the war dead) and speed, plus how many orders a player gives in a typical war and how many of the AI's wars are won by beating the enemy's armies rather than by attrition.
+- **Design rule 10:** industrial and technologically advanced nations should win most wars against agrarian ones of similar size, through their arms stages, railways, supply and production, and the balance report should show it.
 
 ### Already started: armies come from the economy and the pops
 
