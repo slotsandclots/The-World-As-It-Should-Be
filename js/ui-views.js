@@ -765,7 +765,7 @@ Object.assign(UI, {
     } else if (gv.elections === 'sham') {
       h += `<p class="small">Single-list "elections" every ${gv.term / 12} years. Next: ${gameDate(g, c.nextElection)}</p>`;
     } else h += '<p class="small muted">No elections. Power rests on the loyalty of the regime\'s backers.</p>';
-    h += `<button class="gold" data-act="regime" style="width:100%;margin-top:6px">Change form of government…</button></div>`;
+    h += c.regimeBid ? `<button class="gold" data-act="regime" style="width:100%;margin-top:6px">${esc(regimeBidLine(g, c))}…</button></div>` : `<button class="gold" data-act="regime" style="width:100%;margin-top:6px">Change form of government…</button></div>`;
     h += this.regimeMechanicsHtml(c, g);
 
     h += this.lawsPointerHtml(c, g);
