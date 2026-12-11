@@ -74,12 +74,14 @@ Object.assign(UI, {
         let short = null;
         for (const k in ins) if (E.fulfill[k] != null && (!short || E.fulfill[k] < E.fulfill[short])) short = k;
         const outG = Object.keys(def.out)[0], run = o.levels ? o.active : 0;
-        h += `<div class="es-tile${o.levels ? '' : ' empty'}" title="${esc(`${def.name}: makes ${GOODS[outG].name} from ${Object.keys(ins).map(x => GOODS[x].name).join(', ') || 'nothing bought'}${def.res ? ' · needs ' + RES_INFO[def.res].toLowerCase() : ''}`)}">
+        const ms = typeof methodSummary === 'function' ? methodSummary(g, c, t, o) : null;
+        h += `<div class="es-tile${o.levels ? '' : ' empty'}" title="${esc(`${def.name}: makes ${GOODS[outG].name} from ${Object.keys(ins).map(x => GOODS[x].name).join(', ') || 'nothing bought'}${def.res ? ' · needs ' + RES_INFO[def.res].toLowerCase() : ''}${ms ? '\n' + ms.text : ''}`)}">
           <div class="es-tile-head"><span>${esc(def.name)}</span><span class="es-lvl">${o.levels || '—'}${o.stateLevels ? ` <span class="st-pill">${o.stateLevels}st</span>` : ''}${subs[t] ? ' <span class="st-pill" title="Subsidized">sub</span>' : ''}</span></div>
           <div class="es-run"><i style="width:${Math.round(run * 100)}%" class="${run < 0.7 ? 'low' : ''}"></i></div>
           <div class="es-row"><span>Runs ${o.levels ? pct(run) : '—'}</span><span class="${o.va < 0 ? 'bad' : ''}" title="Value added per level, a month">VA/lvl ${o.levels ? fmtMoney(o.va / 1e6) : '—'}</span></div>
           <div class="es-row"><span>${short ? `<span class="${E.fulfill[short] < 0.85 ? 'bad' : 'muted'}" title="The input we are shortest of: share of demand met">${esc(GOODS[short].name)} ${pct(E.fulfill[short])}</span>` : '<span class="muted">no inputs</span>'}</span>
             <span class="${p.roi < 0.1 ? 'bad' : p.roi > 0.3 ? 'good' : ''}" title="Expected yearly return on a new level">${p.prov ? 'ROI ' + pct(p.roi) : ''}</span></div>
+          ${ms && (ms.machine > 0 || ms.busy) ? `<div class="es-row"><span title="Share of levels run by machine methods">Machines ${pct(ms.machine)}</span><span class="muted">${ms.busy ? ms.busy + ' retooling' : ''}</span></div>` : ''}
           <button class="micro" data-act="build" data-t="${t}" ${p.prov ? '' : 'disabled'} title="${esc(p.prov ? 'Build in ' + p.prov.name : p.reason || 'No room')}">Build +${fmtMoney((p.cost || 0) / 1e6)}</button></div>`;
       }
       h += '</div></div>';

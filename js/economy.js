@@ -2107,12 +2107,14 @@ function cancelProject(game, index) {
 function nationalIndustry(game, c) {
   const out = {};
   const planned = !ownersAllowed(c);
-  for (const t of BUILDING_KEYS) out[t] = { t, levels: 0, stateLevels: 0, employed: 0, jobs: 0, va: 0, output: 0, active: 0 };
+  for (const t of BUILDING_KEYS) out[t] = { t, levels: 0, stateLevels: 0, employed: 0, jobs: 0, va: 0, output: 0, active: 0, machine: 0, byMethod: {} };
   for (const p of game.world.provinces) {
     if (p.owner !== c.id) continue;
     for (const b of p.buildings) {
       const o = out[b.t], def = recipeOf(b);
       o.levels += b.level;
+      if (b.m) o.machine += b.level;
+      o.byMethod[def.name] = (o.byMethod[def.name] || 0) + b.level;
       o.stateLevels += planned ? b.level : Math.min(b.level, b.stateLvl || 0);
       const jobs = Object.values(def.jobs).reduce((a, x) => a + x, 0) * b.level;
       o.jobs += jobs;
@@ -2124,6 +2126,25 @@ function nationalIndustry(game, c) {
   }
   for (const t in out) { const o = out[t]; if (o.levels) { o.va /= o.levels; o.active /= o.levels; } }
   return out;
+}
+
+// How a nation's works of one type are run (14j), for the Economy screen: the share on each method, the
+// method owners would choose today and why (the owners' return a level a month), and the works retooling.
+function methodSummary(game, c, t, o) {
+  const ms = BUILDINGS[t].methods;
+  if (ms.length < 2) return null;
+  const E = c.econ, lines = [];
+  if (o && o.levels) lines.push('Run by: ' + Object.keys(o.byMethod).map(n => `${n} ${Math.round(o.byMethod[n] / o.levels * 100)}%`).join(', ') + '.');
+  const rets = E._pva ? ms.map(m => methodReturn(c, m)) : null;
+  for (let i = 0; i < ms.length; i++) {
+    const m = ms[i], open = methodOpen(c, m), heads = Object.values(m.jobs).reduce((a, x) => a + x, 0);
+    lines.push(`${m.name}: ${heads} hands a level${i ? `, ${Math.round((m.out[Object.keys(m.out)[0]] / ms[0].out[Object.keys(ms[0].out)[0]] - 1) * 100)}% more output` : ''}${open ? (rets && rets[i] != null ? `, owners earn ${fmtFlow(rets[i] / 1e6)} a level a month` : '') : ` (needs ${typeof TECHS !== 'undefined' && TECHS[m.tech] ? TECHS[m.tech].name : m.tech})`}.`);
+  }
+  const best = E._bestM && E._bestM[t];
+  if (best) lines.push(`Owners retool to ${ms[best].name.toLowerCase()} where it pays back within ${RETOOL.PAYBACK} years.`);
+  const busy = (E.retools || []).filter(r => r.t === t).length;
+  if (busy) lines.push(`${busy} works retooling now.`);
+  return { machine: o && o.levels ? o.machine / o.levels : 0, busy, text: lines.join(' ') };
 }
 
 // Read-only ownership summary for the Economy tab.

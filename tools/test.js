@@ -6932,6 +6932,45 @@ test('what changed and why: monthly reports with causes, read-only on the game, 
   assert(r.kept && r.latest && r.delta, 'saves keep where each measure was last reported; the latest and the month\'s move are readable: ' + JSON.stringify(r));
 });
 
+test('production methods (14j steps 1-2): hand or machine, owners retool where it pays, and the laid-off are the jobless', () => {
+  const r = run(`(() => {
+    const heads = j => Object.values(j).reduce((a, x) => a + x, 0);
+    // Step 1: every building's first method is its recipe; machine methods need fewer hands and make more.
+    let data = true, machines = true;
+    for (const t of BUILDING_KEYS) {
+      const d = BUILDINGS[t], h = d.methods[0];
+      if (h.in !== d.in || h.out !== d.out || h.jobs !== d.jobs || h.key !== t) data = false;
+      for (const m of d.methods.slice(1)) {
+        const g0 = Object.keys(d.out)[0];
+        if (!(heads(m.jobs) < heads(h.jobs) && m.out[g0] > h.out[g0] && TECHS[m.tech] && (m.in.tools || 0) > (h.in.tools || 0))) machines = false;
+      }
+    }
+    const flat = ['assembly', 'automation', 'mechFarming', 'deepMining'].every(id => !TECHS[id].prod && !TECHS[id].prodB);
+    // Step 2: a nation that has the technologies retools; one that has none does not.
+    const g = createGame('methods', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    const c = g.countries[1], d = g.countries[2];
+    ensureResearch(c); c.research.done.push('assembly', 'mechFarming', 'deepMining');
+    ensureResearch(d); d.research.done = d.research.done.filter(id => !['assembly', 'automation', 'mechFarming', 'deepMining'].includes(id));
+    const jobsPerLevel = x => { let j = 0, l = 0; for (const p of provincesOf(g, x.id)) for (const b of p.buildings) { j += heads(jobsOf(b)) * b.level; l += b.level; } return j / Math.max(1, l); };
+    const j0 = jobsPerLevel(c);
+    let paid = 0, newsOk = true;
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; for (const r of c.econ.retools || []) paid += r.paidM || 0; if (d.research.done.some(id => ['assembly', 'mechFarming', 'deepMining', 'automation'].includes(id))) d.research.done = d.research.done.filter(id => !['assembly', 'automation', 'mechFarming', 'deepMining'].includes(id)); }
+    const lv = x => { let m = 0, a = 0; for (const p of provincesOf(g, x.id)) for (const b of p.buildings) { a += b.level; if (b.m) m += b.level; } return m / Math.max(1, a); };
+    const saved = deserializeGame(serializeGame(g));
+    const keep = provincesOf(g, c.id).every(p => p.buildings.every((b, i) => (saved.world.provinces[p.id].buildings[i].m || 0) === (b.m || 0)));
+    const ind = nationalIndustry(g, c), sum = methodSummary(g, c, 'farm', ind.farm);
+    return { data, machines, flat, cShare: lv(c), dShare: lv(d), j0, j1: jobsPerLevel(c), paid, keep, sum: sum && sum.text };
+  })()`);
+  assert(r.data, 'method 0 of every building is its recipe today');
+  assert(r.machines, 'a machine method needs fewer hands, makes more and runs on tools, opened by a technology');
+  assert(r.flat, 'the four technologies that open machines no longer give flat output bonuses');
+  assert(r.cShare > 0.01 && r.dShare === 0, 'owners retool where the technology allows, and nowhere else: ' + JSON.stringify(r));
+  assert(r.j1 < r.j0, 'machines need fewer hands per level: ' + r.j0 + ' -> ' + r.j1);
+  assert(r.paid > 0, 'retooling is paid for, as construction');
+  assert(r.keep, 'saves keep each works\' method');
+  assert(r.sum && /Tractors and reapers/.test(r.sum), 'the Economy screen says how works are run and why: ' + r.sum);
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
