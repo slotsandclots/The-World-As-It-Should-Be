@@ -346,7 +346,7 @@ Object.assign(UI, {
     if (!(c.barons || []).length) return h + '<p class="small muted">No major papers yet. They appear as literacy grows.</p></div>';
     c.barons.forEach((b, i) => {
       const att = b.attitude > 0.25 ? ['friendly', 'good'] : b.attitude < -0.25 ? ['hostile', 'bad'] : ['neutral', 'muted'];
-      h += `<div class="person"><div>${portraitSVG(b.ch, { size: 46, gov: c.gov })}</div><div class="pinfo"><div><b>${esc(b.paper)}</b></div><div class="small">${esc(b.ch.name)}, ${b.ch.age} · <span class="${att[1]}">${att[0]}</span> · ${ideologyText(b.slant)}</div>${bar('Readership', b.reach * 100, { color: '#8fb0dc', text: pct(b.reach) })}</div>
+      h += `<div class="person"><div>${portraitSVG(b.ch, { size: 46, gov: c.gov })}</div><div class="pinfo"><div><b>${esc(b.paper)}</b>${(() => { const f = typeof paperOwner === 'function' ? paperOwner(c, b) : null; return f ? ` <span class="small muted">owned by <a href="#" data-act="firm" data-id="${f.id}" data-open="1">${esc(f.name)}</a></span>` : ''; })()}</div><div class="small">${esc(b.ch.name)}, ${b.ch.age} · <span class="${att[1]}">${att[0]}</span> · ${ideologyText(b.slant)}</div>${bar('Readership', b.reach * 100, { color: '#8fb0dc', text: pct(b.reach) })}</div>
         <div class="pact">${pressActionList(g, c, b).map(({ a, reason }) => this.compactActionBtn(c, 'press', a, reason, `data-i="${i}"`)).join('')}</div></div>`;
     });
     return h + '</div>';
