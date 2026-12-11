@@ -4820,6 +4820,102 @@ test('interface files stay read-only so the simulation can move to a Web Worker'
   assert(!hits.length, 'UI files mutated simulation state directly:\n' + hits.join('\n'));
 });
 
+// The simulation in a background thread (ROADMAP 16c): the page's copy of the game and the worker.
+test('a snapshot gives the page a copy of the game that matches it and steps on to the same game', () => {
+  const r = run(`(() => {
+    const A = createGame('snap1', { size: 'small', countries: 8 }); setPlayer(A, 0);
+    for (let i = 0; i < 18; i++) { tick(A); A.pending.length = 0; }
+    const h0 = gameStateHash(A);
+    // Across a structured clone, as postMessage carries it.
+    const snap = structuredClone(snapshotGame(A)), ws = structuredClone(worldStatic(A));
+    const unchanged = gameStateHash(A) === h0;
+    const B = gameFromStatic(ws, snap);
+    const same = gameStateHash(B) === h0;
+    // Provinces reached from elsewhere are the page's own province objects, never copies.
+    let ownProvs = true;
+    for (const c of B.countries) for (const p of c._provs || []) if (B.world.provinces[p.id] !== p) ownProvs = false;
+    const views = JSON.stringify(interestTargets(A, A.countries[0])) === JSON.stringify(interestTargets(B, B.countries[0]));
+    for (let i = 0; i < 12; i++) { tick(A); A.pending.length = 0; tick(B); B.pending.length = 0; }
+    const stepsSame = gameStateHash(A) === gameStateHash(B);
+    // Applied again in place: the same game and world objects, the new numbers.
+    const world = B.world, prov0 = B.world.provinces[0];
+    tick(A); A.pending.length = 0;
+    applySnapshot(B, structuredClone(snapshotGame(A)));
+    const inPlace = B.world === world && B.world.provinces[0] === prov0 && gameStateHash(B) === gameStateHash(A);
+    // A key pointing straight at a province, from the game or from another province, arrives as the page's province.
+    A.__focus = A.world.provinces[3]; A.world.provinces[2].__link = A.world.provinces[5];
+    applySnapshot(B, structuredClone(snapshotGame(A)));
+    const direct = B.__focus === B.world.provinces[3] && B.world.provinces[2].__link === B.world.provinces[5];
+    delete A.__focus; delete A.world.provinces[2].__link;
+    // A province in a Set has nowhere to go on the page: the snapshot refuses it instead of losing it.
+    A.__set = new Set([A.world.provinces[1]]);
+    let setRefused = false;
+    try { snapshotGame(A); } catch (e) { setRefused = /Set or Map/.test(e.message); }
+    delete A.__set;
+    return { unchanged, same, ownProvs, views, stepsSame, inPlace, direct, setRefused };
+  })()`);
+  for (const k of Object.keys(r)) assert(r[k], k + ' failed: ' + JSON.stringify(r));
+});
+
+test('the background worker runs the same game as the page, commands included', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'simworker.js'), 'utf8'), ctx, { filename: 'simworker.js' });
+  const r = run(`(() => {
+    const server = new SimServer();
+    // Every message and answer crosses a structured clone, as between the page and a worker.
+    const send = m => structuredClone(server.handle(structuredClone(m)));
+    const a = send({ id: 1, type: 'new', seed: 'wk1', opts: { size: 'small', countries: 8 }, player: 0 });
+    const page = gameFromStatic(a.world, a.snap);
+    const direct = createGame('wk1', { size: 'small', countries: 8 }); setPlayer(direct, 0);
+    const cmds = [['setPolicy', 'tax', 0.31], ['queueResearch', TECH_KEYS.find(id => techAvailable(direct.countries[0], id))], ['performDomestic', DOMESTIC_ACTIONS[0].id]];
+    const results = [];
+    for (let m = 0; m < 12; m++) {
+      if (m === 3) for (const [name, ...args] of cmds) {
+        const ans = send({ id: 10 + m, type: 'cmd', name, args });
+        results.push(JSON.stringify(ans.result) === JSON.stringify(simCommand(direct, name, args)));
+        applySnapshot(page, ans.snap);
+      }
+      // A whole month as a step by hand runs it; in the middle, the same month a week at a time.
+      if (m === 6) for (const mode of ['week', 'rest']) applySnapshot(page, send({ id: 100 + m, type: 'step', mode }).snap);
+      else applySnapshot(page, send({ id: 100 + m, type: 'step', mode: m === 7 ? 'tick' : 'month' }).snap);
+      if (m === 6) { stepGame(direct); while ((direct.week || 0) < 3) stepGame(direct); }
+      else { tick(direct); if (m !== 7 && baseStepMonths(SYSTEMS) < 1) while ((direct.week || 0) < 3) stepGame(direct); }
+      page.pending.length = 0; direct.pending.length = 0; server.game.pending.length = 0;
+    }
+    const h = send({ id: 200, type: 'hash' }).hash;
+    const saved = send({ id: 201, type: 'save' });
+    const loaded = send({ id: 202, type: 'load', text: saved.text });
+    const bad = send({ id: 203, type: 'cmd', name: 'nope', args: [] });
+    const obj = send({ id: 204, type: 'cmd', name: 'setPolicy', args: [{ x: 1 }, 1] });
+    return {
+      workerMatchesNode: h === gameStateHash(direct),
+      pageMatchesWorker: gameStateHash(page) === h,
+      commandResults: results.length === 3 && results.every(Boolean),
+      saveLoad: saved.ok && loaded.ok && !!loaded.snap && loaded.snap.provs.length === page.world.provinces.length,
+      unknownRefused: !bad.ok && /Unknown command/.test(bad.error),
+      objectRefused: !obj.ok && /plain arguments/.test(obj.error),
+      idsEchoed: a.id === 1 && bad.id === 203,
+    };
+  })()`);
+  for (const k of Object.keys(r)) assert(r[k], k + ' failed: ' + JSON.stringify(r));
+});
+
+test('the worker loads the same simulation files as the page and the headless tools', () => {
+  const fs = require('fs'), path = require('path');
+  const SIM_FILES = require('../js/simfiles.js');
+  const { SIM_FILES: loaded } = require('./load');
+  assert(loaded === SIM_FILES, 'tools/load.js should read js/simfiles.js');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'simworker.js'), 'utf8');
+  assert(/importScripts\('simfiles\.js'\)/.test(src) && /SIM_FILES\.map/.test(src), 'simworker.js should load js/simfiles.js and every file it lists');
+  for (const f of ['commands', 'snapshot']) assert(SIM_FILES.includes(f), f + '.js should be a simulation file');
+  for (const f of ['simworker', 'simhost', 'simfiles']) assert(!SIM_FILES.includes(f), f + '.js is not a simulation file');
+  // A worker has no page: the simulation files must not reach for it at load time.
+  for (const f of SIM_FILES) {
+    const code = fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8').split('\n').filter(l => !/^\s*\/\//.test(l)).join('\n');
+    assert(!/^(const|let|var)\s+\w+\s*=\s*(document|window)\./m.test(code), f + '.js reads the page at load time');
+  }
+});
+
 test('outliner & explain breakdowns: faction targets match interestTargets exactly and stay read-only', () => {
   const r = run(`(() => {
     const g = createGame('explain1', { size: 'small', countries: 8 }); setPlayer(g, 0);
@@ -6832,6 +6928,88 @@ test('the world reaches out: a nation in need asks another, the player gets a di
   assert(r.made > 0 && r.kept && !r.playerAsks, 'AI nations make approaches on their own, kept in saves; the player is never made to ask: ' + JSON.stringify(r));
 });
 
+test('deeper diplomacy step 1: the player asks AI nations, who answer by their approach weights', () => {
+  const r = run(`(() => {
+    const g = createGame('ask-1', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const P = g.countries[0], A = g.countries.filter(c => c.alive && c.id !== 0).sort((x, y) => (y.gdpNom || y.gdp) - (x.gdpNom || x.gdp))[0];
+    const ids = () => diploActionList(g, P, A).map(x => x.id);
+    // No need, no ask: a healthy nation is not offered a loan plea.
+    P.econ.payCrisis = null; P.debt.crisis = 0; P.debt.fxArrears = 0; P.econ.reserves = reserveTarget(P) * 3;
+    const hiddenWhenFine = !ids().includes('ask_loanPlea');
+    // In a payments crisis, with a rich friend: the ask shows and can be made.
+    P.econ.payCrisis = g.month; A.econ.reserves = reserveTarget(A) * 5; A.econ.payCrisis = null; A.debt.crisis = 0; A.lentAt = null; setRel(g, 0, A.id, 60);
+    const shown = diploActionList(g, P, A).find(x => x.id === 'ask_loanPlea');
+    const answers = {}; let lent = 0;
+    for (let i = 0; i < 40; i++) {
+      A.lentAt = null; P.approached = {}; A.econ.reserves = reserveTarget(A) * 5; setRel(g, 0, A.id, 60);
+      const t0 = A.treasury, res = performDiplo(g, 'ask_loanPlea', A.id);
+      answers[res.msg.split(':')[0].split(' at ')[0]] = (answers[res.msg.split(':')[0].split(' at ')[0]] || 0) + 1;
+      if (A.treasury < t0) lent++;
+    }
+    // Asking again at once waits as an AI nation's approach waits.
+    const again = performDiplo(g, 'ask_loanPlea', A.id);
+    // A cold nation says no before it is asked.
+    const B = g.countries.find(c => c.alive && c.id !== 0 && c.id !== A.id); B.econ.reserves = reserveTarget(B) * 5; B.lentAt = null; setRel(g, 0, B.id, -60); P.approached = {};
+    const cold = diploActionList(g, P, B).find(x => x.id === 'ask_loanPlea');
+    // Pressing a claim: the nation asked answers with one of its three options.
+    P.claims = [provincesOf(g, B.id)[0].id]; setRel(g, 0, B.id, 0); P.stability = 60;
+    const claim = performDiplo(g, 'ask_borderClaim', B.id);
+    return { hiddenWhenFine, shown: !!shown && !shown.reason, answers, lent, again: again.ok === false && /available in/.test(again.msg), cold: !!cold && !!cold.reason, claim: claim.msg, asks: g.stats.asks };
+  })()`);
+  assert(r.hiddenWhenFine, 'an ask shows only while we have the need: ' + JSON.stringify(r));
+  assert(r.shown, 'a nation in a payments crisis can ask a rich friend for a loan: ' + JSON.stringify(r));
+  assert(r.lent > 0 && Object.keys(r.answers).length >= 2, 'the nation asked answers by its weights, sometimes lending: ' + JSON.stringify(r));
+  assert(r.again, 'asking again waits out the same cooldown as an AI approach: ' + JSON.stringify(r));
+  assert(r.cold, 'a nation that thinks little of us is greyed out with the reason: ' + JSON.stringify(r));
+  assert(r.claim && r.asks.borderClaim === 1, 'pressing a claim gets an answer: ' + JSON.stringify(r));
+});
+
+test('deeper diplomacy step 2: relations remember what nations did, and the memory fades', () => {
+  const r = run(`(() => {
+    const g = createGame('mem-1', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+    g.chronicle = [];
+    const [a, b, c2, d] = g.countries.filter(x => x.alive && x.id !== 0).map(x => x.id);
+    const base = relationTarget(g, g.countries[a], g.countries[b]);
+    chronicle(g, 'denounced', [a, b], 0.5);
+    const denounced = relationTarget(g, g.countries[a], g.countries[b]) - base;
+    chronicle(g, 'aid', [c2, d], 0.6);
+    const baseCD = relationTarget(g, g.countries[c2], g.countries[d]) - memoryRelation(g, c2, d);
+    const aid = memoryRelation(g, c2, d);
+    // Many grudges are capped.
+    for (let i = 0; i < 20; i++) chronicle(g, 'war', [a, c2], 1);
+    const capped = memoryRelation(g, a, c2);
+    const items = memoryItems(g, a, b);
+    // A denunciation fades by half in four years; under a new leader, twice as fast from then on.
+    const m0 = g.month; g.month = m0 + 48; const later = memoryRelation(g, a, b);
+    const A0 = g.countries[a]; noteLeaderChanges(g); g.month = m0 + 12; A0.leader = makeLeader(g, A0); noteLeaderChanges(g); g.month = m0 + 30; const newLeader = memoryRelation(g, a, b);
+    // A second change later does not bring a faded grudge back: the fading counts from the first change.
+    g.month = m0 + 20; A0.leader = makeLeader(g, A0); noteLeaderChanges(g); g.month = m0 + 30; const secondChange = memoryRelation(g, a, b);
+    const changes = A0.leaderChanges.slice();
+    g.month = m0;
+    // A war (national) is not forgotten faster with a new leader.
+    g.chronicle = []; chronicle(g, 'war', [a, b], 0.5); g.month = m0 + 24; const warNew = memoryRelation(g, a, b); const keep = A0.leaderChanges; A0.leaderChanges = []; const warOld = memoryRelation(g, a, b); A0.leaderChanges = keep;
+    g.month = m0;
+    // Acts that are recorded: a refused call to arms by the player.
+    g.chronicle = []; const w = declareWar(g, a, b); g.countries[0].allies.push(b); g.countries[b].allies.push(0);
+    resolveAllyCall(g, { warId: w.id, ally: b, enemy: a }, false);
+    const refused = chronicleOf(g, { t: 'refusedCall' }).map(x => x.a);
+    return { denounced, aid, capped, items: items.map(x => [x.t, Math.round(x.pts)]), later, newLeader, secondChange, changes, warNew, warOld, refused };
+  })()`);
+  assert(r.denounced < -2 && r.denounced > -4, 'a denunciation lowers where relations settle by a few points: ' + JSON.stringify(r));
+  assert(r.aid > 5, 'famine relief is remembered as trust: ' + JSON.stringify(r));
+  assert(r.capped === -15, 'memory is capped: ' + JSON.stringify(r));
+  assert(r.items.length === 1 && r.items[0][0] === 'denounced', 'the breakdown names what is remembered: ' + JSON.stringify(r));
+  assert(Math.abs(r.later - r.denounced / 2) < 0.01, 'a denunciation fades by half in four years: ' + JSON.stringify(r));
+  assert(Math.abs(r.newLeader - r.denounced / 2) < 0.01, 'a new leader forgets a slight twice as fast: ' + JSON.stringify(r));
+  assert(Math.abs(r.secondChange - r.newLeader) < 1e-9 && r.changes.length === 2, 'a later leader change does not bring a grudge back: ' + JSON.stringify(r));
+  assert(Math.abs(r.warNew - r.warOld) < 1e-9, 'a war is remembered whoever leads: ' + JSON.stringify(r));
+  assert(r.refused.length === 1 && r.refused[0][0] === 0, 'refusing a call to arms is recorded: ' + JSON.stringify(r));
+});
+
 test('inventories (4c step 5): unsold goods beyond the usual go into stock, overstocked firms cut output, and stock sells off', () => {
   const r = run(`(() => {
     const g = createGame('inv-1', { size: 'small', countries: 6 }); setPlayer(g, 0);
@@ -6906,7 +7084,7 @@ test('social-reform laws, step 1: pensions and unemployment insurance set floors
     // Unemployment insurance follows its law.
     const rates = ['none', 'basic', 'generous'].map(o => { c.laws.unemployment = o; return uiRate(c); });
     // The labor movement's ladder: the lower law first, pensions on a tie, welfare once both are at the top.
-    const ladder = [];
+    const ladder = []; c.laws.healthcare = 'public';
     for (const [p, u] of [['none', 'none'], ['contributory', 'none'], ['contributory', 'basic'], ['state', 'generous']]) { c.laws.pensions = p; c.laws.unemployment = u; const d = laborDemand(c); ladder.push(d ? d.cat + ':' + d.opt : 'welfare'); }
     c.laws.pensions = 'contributory'; c.laws.unemployment = 'basic'; c.reform = null; c.policy.welfare = 3;
     const txt = demandText(c, 'labor'); enactDemand(g, c, 'labor'); const after = c.laws.pensions + '/' + c.laws.unemployment;
@@ -6930,6 +7108,57 @@ test('social-reform laws, step 1: pensions and unemployment insurance set floors
   assert(r.txt === 'Enact state pension' && r.after === 'state/basic', 'meeting the demand enacts it: ' + JSON.stringify(r));
   assert(r.aiWel >= r.aFloor * 0.9, 'an AI government pays the floor its laws set: ' + JSON.stringify(r));
   assert(/% of GDP/.test(r.outlook), 'the law cards say what it costs: ' + r.outlook);
+  assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
+});
+
+test('social-reform laws, step 2: health care and schooling set floors, who is cared for and how far literacy can reach', () => {
+  const r = run(`(() => { const g = createGame('social2', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 13; i++) { tick(g); g.pending.length = 0; }
+    const allPresets = Object.keys(LAW_PRESETS).every(k => LAW_CATS.healthcare.opts[LAW_PRESETS[k].healthcare] && LAW_CATS.schooling.opts[LAW_PRESETS[k].schooling]);
+    const presets = LAW_PRESETS.democracy.healthcare + '/' + LAW_PRESETS.democracy.schooling + ' ' + LAW_PRESETS.absMonarchy.healthcare + '/' + LAW_PRESETS.absMonarchy.schooling;
+    // Floors follow the laws.
+    const floors = ['private', 'insurance', 'public'].map(o => { c.laws.healthcare = o; return spendFloor(c, 'health'); }).concat(['church', 'primary', 'secondary'].map(o => { c.laws.schooling = o; return spendFloor(c, 'education'); }));
+    // Who is cared for: under private care the poor get less than the rich; under a public service alike.
+    c.policy.health = 3;
+    c.laws.healthcare = 'private'; const privP = healthCareOf(c, 'peasants'), privC = healthCareOf(c, 'capitalists');
+    c.laws.healthcare = 'insurance'; const insW = healthCareOf(c, 'workers'), insP = healthCareOf(c, 'peasants');
+    c.laws.healthcare = 'public'; const pubP = healthCareOf(c, 'peasants'), pubC = healthCareOf(c, 'capitalists');
+    // Below the floor: only the care the budget buys (nothing more is lost), and the workers count it against us.
+    const pA = Object.assign({}, c.policy, { health: 3 }), pB = Object.assign({}, c.policy, { health: 0.5 });
+    const wA = interestTargets(g, c, pA).ft.workers, wB = interestTargets(g, c, pB).ft.workers;
+    c.policy.health = 0.5; const shortP = healthCareOf(c, 'peasants') / (0.5 / 6); c.policy.health = 3;
+    // Schooling: the ceiling on literacy; the schools are the education budget.
+    c.policy.education = 5;
+    const lit = ['church', 'primary', 'secondary'].map(o => { c.laws.schooling = o; return literacyTarget(c, 0.97); });
+    c.laws.schooling = 'secondary';
+    const iA = interestTargets(g, c, Object.assign({}, c.policy, { education: 5 })).ft.intelligentsia, iB = interestTargets(g, c, Object.assign({}, c.policy, { education: 1 })).ft.intelligentsia;
+    c.policy.education = 5;
+    // The liberal movement asks for the next schooling rung under free elections; the clergy's demand is met by church schools.
+    const free = GOVS[c.gov].elections === 'free';
+    c.laws.schooling = 'church'; const sd = schoolDemand(c), clerMet = MOVEMENTS.clerical.demand.met(c);
+    c.laws.schooling = 'secondary'; const sdTop = schoolDemand(c);
+    c.flags.clericalSchools = true; c.laws.schooling = 'church'; enactLaw(g, c, 'schooling', 'primary'); const flagCleared = !c.flags.clericalSchools;
+    // The labor movement asks for health care once pensions and insurance are at the top.
+    c.laws.pensions = 'state'; c.laws.unemployment = 'generous'; c.laws.healthcare = 'private'; const ld = laborDemand(c);
+    // An AI government lifts health and education to the floors its laws set.
+    const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury);
+    for (let i = 0; i < 48; i++) { tick(g); g.pending.length = 0; }
+    const aiH = a.alive ? a.policy.health : 99, aiE = a.alive ? a.policy.education : 99;
+    const outlook = socialLawOutlook(c, 'healthcare', 'public') + ' | ' + socialLawOutlook(c, 'schooling', 'secondary');
+    const saved = deserializeGame(serializeGame(g));
+    return { allPresets, presets, floors, privP, privC, insW, insP, pubP, pubC, wA, wB, shortP, lit, iA, iB, free, sd, clerMet, sdTop, flagCleared, ld: ld && ld.cat + ':' + ld.opt, aiH, aiE, outlook,
+      kept: saved.countries[0].laws.healthcare === c.laws.healthcare && saved.countries[0].laws.schooling === c.laws.schooling, bad: __sane(g) };
+  })()`);
+  assert(r.allPresets && r.presets === 'public/secondary private/church', 'presets by regime: ' + JSON.stringify(r));
+  assert(r.floors.join() === '0,1.2,2.5,0,2.5,4', 'floors follow the laws: ' + JSON.stringify(r.floors));
+  assert(r.privP < r.privC * 0.5 && r.insW > r.insP && Math.abs(r.pubP - r.pubC) < 1e-9 && r.pubP > r.privP, 'who is cared for follows the law: ' + JSON.stringify(r));
+  assert(r.wB < r.wA - 4 && Math.abs(r.shortP - 1) < 1e-9, 'below the floor care is what the budget buys, no less, and the workers mind: ' + JSON.stringify(r));
+  assert(r.lit[0] === 0.6 && r.lit[1] === 0.9 && r.lit[2] === 0.97, 'the schooling law caps literacy: ' + JSON.stringify(r.lit));
+  assert(r.iB < r.iA - 10, 'schools below their floor anger the intelligentsia: ' + JSON.stringify(r));
+  assert(r.sd === 'primary' && r.sdTop === null && r.clerMet && r.flagCleared, 'the liberal and clerical demands follow the schooling law: ' + JSON.stringify(r));
+  assert(r.ld === 'healthcare:insurance', 'the labor movement asks for health care next: ' + JSON.stringify(r));
+  assert(r.aiH >= 2.5 * 0.85 && r.aiE >= 4 * 0.85, 'an AI government pays the floors its laws set: ' + JSON.stringify(r));
+  assert(/% of GDP/.test(r.outlook) && /Literacy could reach/.test(r.outlook), 'the law cards say what they promise and cost: ' + r.outlook);
   assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
 });
 

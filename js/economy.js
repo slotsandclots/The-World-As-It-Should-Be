@@ -457,6 +457,17 @@ function socialLawOutlook(c, cat, opt) {
     return r1 > 0 ? `The jobless would draw <b>${Math.round(r1 * 100)}%</b> of what their class earns (now ${Math.round(r0 * 100)}%). At today's unemployment (${(u * 100).toFixed(1)}%) that is about <b>${cost.toFixed(2)}% of GDP</b>, paid from contributions that match its cost over the years: more in a slump, less in a boom.`
       : `The jobless would draw nothing (now ${Math.round(r0 * 100)}% of what their class earns) and live on relief and their savings.`;
   }
+  if (cat === 'healthcare') {
+    const fl = SCHOOLS_HEALTH.HEALTH_FLOOR[opt] || 0, h = c.policy.health || 0, C = SCHOOLS_HEALTH.HEALTH_COVER[opt];
+    const who = opt === 'private' ? `The care the budget buys would go mostly to those who can pay: the rich would get ${(C.upper / C.lower).toFixed(0)} times the care of the poor.`
+      : opt === 'insurance' ? `Those who pay in (wage and salary earners) and the better-off would be covered; peasants and the other poor would get less of the care.`
+      : 'Everyone would be cared for alike.';
+    return `${who} ${fl > 0 ? `A floor of <b>${fl.toFixed(1)}% of GDP</b> under health spending (now ${h.toFixed(1)}%)${h < fl - 0.05 ? `: <span class="bad">until it rises the service has less to give and the workers count it a promise broken</span>` : ''}.` : 'No floor under health spending.'}`;
+  }
+  if (cat === 'schooling') {
+    const S = SCHOOLS_HEALTH, fl = S.EDU_FLOOR[opt] || 0, e = c.policy.education || 0, lit = E.literacy || 0;
+    return `Literacy could reach at most <b>${Math.round(S.LIT_CAP[opt] * 100)}%</b> (now ${Math.round(lit * 100)}%), as far as the education budget carries it. ${fl > 0 ? `A floor of <b>${fl.toFixed(1)}% of GDP</b> under education (now ${e.toFixed(1)}%)${e < fl - 0.05 ? `: <span class="bad">until it rises fewer children are taught and the intelligentsia counts it a promise broken</span>` : ''}.` : 'No floor under education: the church teaches whom it chooses.'}`;
+  }
   return null;
 }
 
@@ -465,11 +476,63 @@ function pensionShortOf(c, policy) {
   const f = spendFloor(c, 'welfare'), w = ((policy || c.policy).welfare) || 0;
   return f > 0 ? clamp(1 - w / f, 0, 1) : 0;
 }
-// The least a spending line must be, in % of GDP, for what the laws promise to be paid in full.
+// The least a spending line must be, in % of GDP, for what the laws promise to be paid in full:
+// the pensions owed under welfare, the health service under health, the schools under education.
 function spendFloor(c, key) {
-  if (key !== 'welfare') return 0;
-  const E = c.econ;
-  return E && E.pensionFloor != null ? E.pensionFloor : 0;
+  if (key === 'welfare') { const E = c.econ; return E && E.pensionFloor != null ? E.pensionFloor : 0; }
+  const L = c.laws || {};
+  if (key === 'health') return SCHOOLS_HEALTH.HEALTH_FLOOR[L.healthcare] || 0;
+  if (key === 'education') return SCHOOLS_HEALTH.EDU_FLOOR[L.schooling] || 0;
+  return 0;
+}
+
+// Social-reform laws, step 2 (ROADMAP, "Social-reform laws"): health care and schooling. The law says
+// who is cared for and taught, and sets a floor (in % of GDP) under the health or education slider; the
+// slider pays for it. Below the floor the service is underfunded: under a health service there is
+// less care to go round, under compulsory schools fewer children learn to read, and those who won the law (the
+// workers for health care, the intelligentsia for the schools) count it a promise broken.
+const SCHOOLS_HEALTH = {
+  HEALTH_FLOOR: { private: 0, insurance: 1.2, public: 2.5 },
+  // How the care the health budget buys is shared among the strata (weights; the care is not created,
+  // only shared: the weights are scaled so that the people as a whole get what the budget buys). Under
+  // private care the poor go without and the rich buy more; insurance favours those who pay in (wage and
+  // salary earners, SOCIAL.CONTRIB) and the middle and upper classes; a public service shares it alike.
+  HEALTH_COVER: {
+    private: { lower: 0.5, middle: 1.3, upper: 2 },
+    insurance: { lower: 0.7, middle: 1.1, upper: 1.3, insured: 1.1 },
+    public: { lower: 1, middle: 1, upper: 1 },
+  },
+  EDU_FLOOR: { church: 0, primary: 2.5, secondary: 4 },
+  // The literacy the schools can reach (a ceiling on each province's target). The schools themselves are
+  // the education budget: it pays the teachers (clerks' wages) and lifts literacy (literacyTarget); the
+  // law sets how far schooling goes and a floor under what the budget must pay.
+  LIT_CAP: { church: 0.6, primary: 0.9, secondary: 0.98 },
+  SHORT: { health: { faction: 'workers', loyalty: 8, approval: 3 }, education: { faction: 'intelligentsia', loyalty: 10, approval: 2 } },
+};
+// The share of what a law promises that a spending line leaves unpaid (0 when it covers it).
+function socialShortOf(c, key, policy) {
+  if (key === 'welfare') return pensionShortOf(c, policy);
+  const f = spendFloor(c, key), v = ((policy || c.policy)[key]) || 0;
+  return f > 0 ? clamp(1 - v / f, 0, 1) : 0;
+}
+// How well a class is cared for: the health budget (healthCare) shared among the classes as the
+// health-care law shares it (below the law's floor there is simply less care to share).
+function healthWeight(L, t) {
+  const C = SCHOOLS_HEALTH.HEALTH_COVER[L] || SCHOOLS_HEALTH.HEALTH_COVER.insurance, st = POP_TYPES[t] ? POP_TYPES[t].strata : 'lower';
+  return L === 'insurance' && SOCIAL.CONTRIB[t] ? C.insured : C[st] != null ? C[st] : 1;
+}
+function healthCareOf(c, t) {
+  const L = (c.laws && c.laws.healthcare) || 'insurance', N = c.econ && c.econ.N;
+  let wn = 0, n = 0;
+  if (N) for (const k of POP_KEYS) { wn += (N[k] || 0) * healthWeight(L, k); n += N[k] || 0; }
+  const norm = n > 0 && wn > 0 ? n / wn : 1;
+  return clamp(healthCare(c) * healthWeight(L, t) * norm, 0, 1.5);
+}
+// The literacy target the schooling law allows: what the education budget and technology reach, under
+// the law's ceiling.
+function literacyTarget(c, base) {
+  const L = (c.laws && c.laws.schooling) || 'primary', S = SCHOOLS_HEALTH;
+  return clamp(base, 0, Math.min(0.98, S.LIT_CAP[L] != null ? S.LIT_CAP[L] : 0.98));
 }
 
 // 4c, step 1: the jobless stay jobless (ROADMAP, Milestone 4c). Laid-off laborers, workers and clerks are
@@ -1394,7 +1457,7 @@ function tickAccounts(game, warmup) {
       const lux = Math.min(1, lGot / (E.cost.luxury * 3));
       p.fb = p.fb || {};
       p.fb[t] = fbA;
-      p.sol[t] = clamp(45 * fbA + 30 * feA + 25 * lux + healthCare(c) * 6 - 2, 0, 100);
+      p.sol[t] = clamp(45 * fbA + 30 * feA + 25 * lux + healthCareOf(c, t) * 6 - 2, 0, 100);
     }
     p.rentIn = rentNew;
     p._taxOwed = owed;
@@ -1473,9 +1536,9 @@ function tickAccounts(game, warmup) {
       for (const t of POP_KEYS) {
         const fb = p.fb ? (p.fb[t] === undefined ? 1 : p.fb[t]) : 1;
         // The demographic transition: births fall with living standards, literacy, and land scarcity (society.js).
-        p.pops[t] *= 1 + (naturalGrowth(p, fb, c, load).net - war + popTechBase * fb);
+        p.pops[t] *= 1 + (naturalGrowth(p, fb, c, load, t).net - war + popTechBase * fb);
       }
-      const litT = clamp(0.05 + c.policy.education * 0.08 + c.econ.tech * 0.08 + techSum(c, 'literacy'), 0, 0.98);
+      const litT = literacyTarget(c, 0.05 + c.policy.education * 0.08 + c.econ.tech * 0.08 + techSum(c, 'literacy'));
       p.lit += (litT - p.lit) * 0.008;
     }
     p.pop = POP_KEYS.reduce((s, t) => s + p.pops[t], 0);
