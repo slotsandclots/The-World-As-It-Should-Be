@@ -174,6 +174,7 @@ function createGame(seed, opts) {
   }
   initRelations(game);
   if (typeof ensureHouses === 'function') ensureHouses(game);
+  if (typeof ensureFirms === 'function') ensureFirms(game);
   logNews(game, `The world enters a new era. ${game.countries.length} nations vie for their place in history.`, 'info');
   return game;
 }
@@ -1711,6 +1712,9 @@ const SYSTEMS = [
   // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders,
   // and refresh trade openness after diplomacy/wars/laws so weekly markets and the Trade tab stay in sync.
   { id: 'debtSync', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) { if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c); if (c.econ && typeof computeTradeOpenness === 'function') { c.econ.tau = computeTradeOpenness(game, c); c.econ.tauX = computeTradeOpenness(game, c, true); } } } },
+  // Named firms (firms.js), once the month's closures, bankruptcies and conquests are done: their books from the
+  // month's production, their money, and each quarter what they build, buy and whether they fail.
+  { id: 'firms', every: RHYTHM.MONTH, run(game) { if (typeof tickFirms === 'function') tickFirms(game); } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
   // What changed this month and why, for the player (changes.js); reads only, after everything else.
@@ -2386,7 +2390,7 @@ function serializeGame(game) {
     owners: game.world.provinces.map(p => p.owner),
     provEcon: game.world.provinces.map(p => ({
       pops: p.pops, inc: p.inc, sol: p.sol, wealth: p.wealth, lit: p.lit, res: p.res,
-      b: p.buildings.map(b => ({ t: b.t, level: b.level, sl: b.stateLvl || undefined, active: b.active === 1 ? undefined : b.active, idle: b.idle || undefined, va: b.va, wb: b.wb })),
+      b: p.buildings.map(b => ({ t: b.t, level: b.level, sl: b.stateLvl || undefined, active: b.active === 1 ? undefined : b.active, idle: b.idle || undefined, va: b.va, wb: b.wb, ow: b.own || undefined })),
       conq: p.conquered || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
@@ -2399,6 +2403,7 @@ function serializeGame(game) {
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [],
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
+    biz: game.biz || null,
   }, saveReplacer);
 }
 
@@ -2421,6 +2426,8 @@ function deserializeGame(str) {
       if (b.idle == null) b.idle = 0;
       b.stateLvl = b.sl || 0;
       delete b.sl;
+      if (b.ow) b.own = b.ow;
+      delete b.ow;
       if (b.wb != null && b.va != null) { if (b.vaS == null) b.vaS = b.va; if (b.sq == null) b.sq = b.va > 0 ? b.wb / b.va : 0; }
       return b;
     });
@@ -2485,6 +2492,7 @@ function deserializeGame(str) {
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
     chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [], changes: typeof changesFromSave === 'function' ? changesFromSave(d.changes) : null,
     kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
+    biz: d.biz || null,
   };
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
@@ -2493,6 +2501,8 @@ function deserializeGame(str) {
   // Saves made before a policy line existed (public works, the tax mix) get its default, not NaN.
   for (const c of game.countries) if (c.policy) clampPolicy(c.policy);
   for (const p of world.provinces) if (p.owner >= 0 && game.countries[p.owner]) game.countries[p.owner]._provs.push(p);
+  // The named firms' transient books (what they make, their lines), counted again (firms.js).
+  if (typeof refreshFirms === 'function') refreshFirms(game);
   for (const c of game.countries) {
     const nc = nonCore(c); c.nonCoreCount = nc.n; c.nonCoreShare = nc.share;
     let auto = 0, sez = 0;

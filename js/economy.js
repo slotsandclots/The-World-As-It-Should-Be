@@ -1192,6 +1192,8 @@ function tickAccounts(game, warmup) {
       if (mwGain > 0) cv.mwLifted += loHeads * lvlA;
       if (b.mw && wages < targetWages * 0.999) cv.mwShort += loHeads * lvlA;
       const owner = def.jobs.capitalists ? 'capitalists' : 'landowners';
+      // The owners' profit, recorded on the building for the named firms' books (firms.js).
+      b._op = 0;
       const stateFrac = !ownersOk ? 1 : clamp((b.stateLvl || 0) / Math.max(1, b.level), 0, 1);
       const nonStateFrac = 1 - stateFrac;
       if (stateFrac > 0) E.stateProfitK += profit * stateFrac;
@@ -1211,7 +1213,9 @@ function tickAccounts(game, warmup) {
           const wkStake = remP > 0 ? M.workerProfitShare : 0;
           if (stStake > 0) E.stateProfitK += remP * stStake;
           if (wkStake > 0 && w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += remP * wkStake * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
-          gross[owner] += remP * (1 - stStake - wkStake);
+          const ownP = remP * (1 - stStake - wkStake);
+          gross[owner] += ownP;
+          b._op = ownP;
         }
       }
     }
@@ -1472,7 +1476,11 @@ function tickAccounts(game, warmup) {
     const E = c.econ;
     // High real interest rates make owners hold back; cheap money draws investment out.
     const realRate = (E.rate == null ? 0.04 : E.rate) - (E.piE ? moneyAnnual(E, E.piE) : 0);
-    if (ownersAllowed(c)) E.investPool += perStep((E.privateSavings + (E.coopSavings || 0)) * clamp(1 - (realRate - 0.02) * 4, 0.6, 1.3));
+    if (ownersAllowed(c)) {
+      const inflow = perStep((E.privateSavings + (E.coopSavings || 0)) * clamp(1 - (realRate - 0.02) * 4, 0.6, 1.3));
+      // The named firms keep part of their owners' savings as retained earnings (firms.js).
+      E.investPool += inflow - (!warmup && typeof firmsRetain === 'function' ? firmsRetain(game, c, inflow) : 0);
+    }
     if (!warmup) {
       runConstruction(game, c);
       // The player's queued orders come before the ministries' own choices.
@@ -1795,6 +1803,8 @@ function runConstruction(game, c) {
     const def = BUILDINGS[pr.t];
     if (def.res && resourceFree(p, def.res) <= 0) return false;
     addBuilding(p, pr.t, 1, pr.funder === 'state' || pr.funder === 'you');
+    // A level a named firm paid for is its own (firms.js).
+    if (pr.firm != null && typeof firmBuilt === 'function') firmBuilt(game, c, p, pr);
     E.built++;
     if (pr.funder === 'you') done.push(def.name);
     return false;

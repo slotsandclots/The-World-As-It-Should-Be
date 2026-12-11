@@ -481,7 +481,7 @@ Object.assign(UI, {
       else barg = line(`At today's pay the floor would be $${(O.floor * 1000).toFixed(0)} a month, ${pct(O.share)} of the average wage in businesses ($${(O.avg * 1000).toFixed(0)}). Where a business's lowest-paid job earns less, its bill is lifted out of profits. Private businesses that cannot pay it from what they make lay off and in time close; state plants pay what they can and keep running.`,
         O.lifted > 0 ? `<span class="good">${pct(O.lifted / Math.max(1, O.low))} would earn more</span>, ${pct(O.extra, 1)} of output in extra pay${O.squeezed > 0 ? `; <span class="bad">${hands(O.squeezed)} work in businesses that would lay off</span>` : ''}` : 'no job pays below it today');
     }
-    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}</div>`;
+    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}${this.firmsOnLawHtml ? this.firmsOnLawHtml(c, cat, opt) : ''}</div>`;
   },
 
   // ------------------------------------------------------------------ ledger
@@ -990,7 +990,7 @@ Object.assign(UI, {
       h += `<h4>Under construction</h4>`;
       const order = E.projects.map((pr, i) => ({ pr, i })).sort((a, b) => a.pr.done - b.pr.done);
       for (const { pr, i } of order) {
-        h += `<div class="kv small"><span>${esc(BUILDINGS[pr.t].name)} · ${esc(g.world.provinces[pr.prov].name)} <span class="muted">(${pr.funder})</span></span><span>${Math.max(0, pr.done - g.month)} mo${pr.funder === 'you' ? ` <a href="#" data-act="pcancel" data-i="${i}" title="Stop work: half the cost returns to the state fund">✕</a>` : ''}</span></div>`;
+        h += `<div class="kv small"><span>${esc(BUILDINGS[pr.t].name)} · ${esc(g.world.provinces[pr.prov].name)} <span class="muted">(${pr.firm != null && typeof firmsOf === 'function' && firmsOf(c).find(f => f.id === pr.firm) ? esc(firmsOf(c).find(f => f.id === pr.firm).name) : pr.funder})</span></span><span>${Math.max(0, pr.done - g.month)} mo${pr.funder === 'you' ? ` <a href="#" data-act="pcancel" data-i="${i}" title="Stop work: half the cost returns to the state fund">✕</a>` : ''}</span></div>`;
       }
     }
     return h + '</div>';

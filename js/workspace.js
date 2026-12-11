@@ -19,6 +19,7 @@ const TAB_VIEW_METHODS = {
   market: 'viewMarket',
   trade: 'viewTrade',
   pops: 'viewPops',
+  business: 'viewBusiness',
   research: 'viewResearch',
   military: 'viewMilitary',
   diplomacy: 'viewDiplomacy',
@@ -37,7 +38,7 @@ const WS_WINDOW_ONLY = { govscreen: 'Politics screen', econscreen: 'Economy scre
 // The map follows the open window (Windows instead of tabs, step 1b, "the map comes first"): opening or
 // focusing a window switches the map to the mode that tells the same story. The player's own choice of
 // map mode wins until they open another window. Pages without a story on the map leave it alone.
-const WS_TAB_MAP = { politics: 'ideology', govscreen: 'ideology', econscreen: 'industry', legislature: 'elections', economy: 'industry', market: 'industry', trade: 'trade', pops: 'sol', military: 'wars', diplomacy: 'relations', blocs: 'blocs' };
+const WS_TAB_MAP = { politics: 'ideology', govscreen: 'ideology', econscreen: 'industry', legislature: 'elections', economy: 'industry', market: 'industry', trade: 'trade', pops: 'sol', business: 'ownership', military: 'wars', diplomacy: 'relations', blocs: 'blocs' };
 function wsMapModeFor(cfg) {
   if (!cfg) return null;
   const m = cfg.mapMode || WS_TAB_MAP[cfg.tab];

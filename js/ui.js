@@ -307,14 +307,14 @@ function tipHtml(key) {
 const TAB_GROUPS = [
   ['nation', 'Nation', 'overview', ['overview', 'leader', 'house']],
   ['politics', 'Politics', 'politics', ['politics', 'legislature']],
-  ['economy', 'Economy', 'economy', ['economy', 'market', 'trade', 'pops', 'ledger']],
+  ['economy', 'Economy', 'economy', ['economy', 'market', 'trade', 'pops', 'business', 'ledger']],
   ['research', 'Research', 'research', ['research']],
   ['military', 'Military', 'military', ['military']],
   ['diplomacy', 'Diplomacy', 'diplomacy', ['diplomacy', 'blocs']],
   ['world', 'World', 'world', ['world', 'news']],
 ];
 function tabGroupOf(tab) { return TAB_GROUPS.find(gr => gr[3].includes(tab)) || TAB_GROUPS[0]; }
-const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['house', 'House'], ['politics', 'Politics'], ['legislature', 'Legislature'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
+const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['house', 'House'], ['politics', 'Politics'], ['legislature', 'Legislature'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['business', 'Business'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
 
 const UI = {
   tab: 'overview', selected: null, mapMode: 'political', choosing: false, dragging: false,
@@ -946,6 +946,8 @@ const UI = {
         <div class="muted small">${spec.note}</div>`;
     } else if (this.mapMode === 'wars') {
       lg.innerHTML = this.warsLegendHtml(App.game);
+    } else if (this.mapMode === 'ownership' && App.game && this.ownershipLegendHtml) {
+      lg.innerHTML = this.ownershipLegendHtml(App.game);
     } else if (this.mapMode === 'political') {
       lg.innerHTML = '<span class="muted">Click a nation for details · ● capital</span>';
     } else {
@@ -1080,7 +1082,7 @@ const UI = {
     else {
       const c = this.player();
       if (!c) { body.innerHTML = '<p class="muted">No nation selected.</p>'; return; }
-      const views = { overview: this.viewOverview, leader: this.viewLeader, house: this.viewHouse, politics: this.viewPolitics, legislature: this.viewLegislature, economy: this.viewEconomy, market: this.viewMarket, trade: this.viewTrade, pops: this.viewPops, research: this.viewResearch, military: this.viewMilitary, diplomacy: this.viewDiplomacy, blocs: this.viewBlocs, world: this.viewWorld, ledger: this.viewLedger, news: this.viewNews };
+      const views = { overview: this.viewOverview, leader: this.viewLeader, house: this.viewHouse, politics: this.viewPolitics, legislature: this.viewLegislature, economy: this.viewEconomy, market: this.viewMarket, trade: this.viewTrade, pops: this.viewPops, business: this.viewBusiness, research: this.viewResearch, military: this.viewMilitary, diplomacy: this.viewDiplomacy, blocs: this.viewBlocs, world: this.viewWorld, ledger: this.viewLedger, news: this.viewNews };
       body.innerHTML = views[this.tab].call(this, c, g);
     }
     body.scrollTop = st;
@@ -1172,6 +1174,20 @@ const UI = {
       case 'piegood': this.pieGood = this.pieGood === +ds.gi ? null : +ds.gi; this.renderTab(); return;
       case 'budgetact': { const r = budgetAction(g, ds.a, ds.p); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'lawact': { const r = lawAction(g, ds.a); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      // The Business page (ui-business.js): open a firm's card; show a firm's works on the Ownership map.
+      case 'firm': {
+        this.bizPick = ds.id === '' ? null : +ds.id;
+        if (ds.open && this.tab !== 'business') { this.tab = 'business'; $('#tab-body').scrollTop = 0; }
+        this.renderTab();
+        return;
+      }
+      case 'firmmap': {
+        this.bizPick = +ds.id;
+        this.selProv = +ds.prov;
+        this.mapMode = 'ownership'; this.mapModeManual = true;
+        App.redraw(); this.renderMapModes(); this.renderTab();
+        return;
+      }
       case 'ledger': this.ledger = Object.assign(this.ledger || {}, { [ds.k]: ds.v }); this.renderTab(); return;
       case 'newsmine': this.newsMine = !this.newsMine; this.renderTab(); return;
       case 'policyreset': { const c = this.player(), R = this._policyRef; if (c && R && R.g === g && R.id === c.id) { resetPolicy(g, R.policy); this.renderTab(); } return; }
