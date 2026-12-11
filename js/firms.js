@@ -310,7 +310,7 @@ function tidyBuilding(b, byId, lost) {
 // A firm's books for the month, summed from its holdings in one pass over the nation's buildings.
 function firmAccounts(game, c, keepProfit) {
   const F = firmsOf(c);
-  const kept = keepProfit ? F.map(f => [f.profit, f.profitY]) : null;
+  const kept = keepProfit ? F.map(f => [f.profit, f.profitY, f.jobs]) : null;
   const byId = {}, lost = {};
   for (const f of F) { byId[f.id] = f; f.profit = 0; f.jobs = 0; f.levels = 0; f._out = {}; f._byType = {}; }
   for (const p of provsOfNation(game, c)) for (const b of p.buildings) {
@@ -334,7 +334,7 @@ function firmAccounts(game, c, keepProfit) {
     const f = firmById(game, +k), o = f && firmNation(game, f);
     if (f && o) firmLog(game, o, f, `${f.name} loses ${lost[k]} level${lost[k] > 1 ? 's' : ''} of its works in land ${c.name} now holds.`, o.id === game.player);
   }
-  if (kept) F.forEach((f, i) => { f.profit = kept[i][0]; f.profitY = kept[i][1]; });
+  if (kept) F.forEach((f, i) => { f.profit = kept[i][0]; f.profitY = kept[i][1]; if (kept[i][2] != null) f.jobs = kept[i][2]; });
   const k = smooth(0.15);
   c._firmShareM = null;
   for (const f of F) {
@@ -695,6 +695,12 @@ function tickFirms(game) {
       }
     }
     if (quarter) { firmQuarter(game, c, c.firms); maybeFoundFirm(game, c); }
+    // Money in politics (step 3): the bill before the house, the coming election, the papers.
+    if (privateOwnersAllowed(c) && ownersAllowed(c) && c.firms.length) {
+      firmLobby(game, c, c.firms);
+      firmDonate(game, c, c.firms);
+      if (quarter) firmBuyPaper(game, c, c.firms, rng);
+    }
   }
   B.rs = rng.getState();
 }
@@ -703,6 +709,211 @@ function tickFirms(game) {
 function refreshFirms(game) {
   if (!game.biz) return;
   for (const c of game.countries) if (c.alive && c.firms) firmAccounts(game, c, true);
+}
+
+// ------------------------------------------------------------------ money in politics (step 3)
+
+// A firm spends its own cash on what its agenda asks of the state, on its own judgment (Autonomy):
+// it lobbies for and against the bill before parliament or the power base, pays the party closest to
+// its interests before an election (or the opposition, when it thinks ill of the leader), and buys
+// newspapers. Every unit goes to someone: deputies' and officials' pockets, party workers, a baron's
+// fortune (all savings that rejoin the national pool). Where no free parliament decides, lobbying is
+// bribery, and corruption rises with it. A firm's fight is remembered: a law passed against it is a
+// grudge against the leader (agency.js memories), one passed for it a debt.
+const FIRM_POLITICS = {
+  LOBBY_MIN: 0.12,      // a firm lobbies on a bill when its view of it is at least this strong
+  LOBBY_CASH: 0.06,     // ... spending this share of its cash a month per unit of view (at most LOBBY_MAX)
+  LOBBY_MAX: 0.12,
+  LOBBY_GOAL: { cause: 1.5, empire: 1.1, fortune: 0.7, dynasty: 0.8 },
+  SCALE: 0.004,         // net lobbying of this share of yearly GDP sways a bill about three quarters of the way
+  SWAY_FREE: 0.06,      // most a free parliament's support can be swayed
+  SWAY_BASE: 0.10,      // ... a power base's, times business's weight in it
+  SWAY_BRIBE: 0.02,     // ... and bribed officials anywhere a parliament does not decide
+  CORRUPT: 800,         // corruption per unit of GDP spent on bribes (0.1% of GDP: +0.8)
+  DONATE: { cause: 0.10, empire: 0.04, fortune: 0.02, dynasty: 0.03 }, // share of yearly profit given in a campaign year
+  DONATE_SCALE: 0.002,  // donations of this share of GDP a year give a party about three quarters of BOOST
+  BOOST: 0.006,         // most a month's donations add to a party's boost (which decays 7% a month)
+  CAMPAIGN: 12,         // months before an election when firms pay parties
+  PAPER_COST: 0.006,    // a paper costs this share of GDP for each unit of its reach
+  PAPER_Q: 0.08,        // a quarter's chance a firm that wants a paper and can pay looks for one
+  CLOUT_JOBS: 0.4,      // the business group's clout counts each job in the firms' works this much (a worker counts 1)
+  MEM_LAW: 20,          // a tycoon's memory of a law passed for (or against) them, per unit of view
+};
+
+function firmGdpMoney(c) { return Math.max(1, (c.gdpNom || c.gdp || 1) * 1e6); }
+
+// The money each firm spends this month on the bill before the house, for or against it.
+function firmLobby(game, c, F) {
+  const R = c.reform;
+  if (!R || !F.length) return;
+  const L = R.lobby || (R.lobby = { for: 0, against: 0, by: {} });
+  const free = GOVS[c.gov].elections === 'free';
+  let spent = 0;
+  for (const f of F) {
+    if (!(f.cash > 0)) continue;
+    const v = firmLawView(c, f, R.cat, R.opt);
+    if (Math.abs(v) < FIRM_POLITICS.LOBBY_MIN) continue;
+    const k = Math.min(FIRM_POLITICS.LOBBY_MAX, FIRM_POLITICS.LOBBY_CASH * Math.abs(v) * (FIRM_POLITICS.LOBBY_GOAL[f.ch.bizGoal] || 1));
+    const amt = Math.round(f.cash * k);
+    if (amt <= 0) continue;
+    f.cash -= amt;
+    f.lobbied = (f.lobbied || 0) + amt;
+    if (v > 0) L.for += amt; else L.against += amt;
+    L.by[f.id] = (L.by[f.id] || 0) + (v > 0 ? amt : -amt);
+    spent += amt;
+  }
+  if (!spent) return;
+  c.econ.investPool += spent; // deputies', officials' and agents' pockets: savings again
+  if (!free) c.corruption = clamp((c.corruption || 0) + spent / firmGdpMoney(c) * FIRM_POLITICS.CORRUPT, 0, 100);
+  const S = game.stats;
+  if (S) S.firmLobby = (S.firmLobby || 0) + spent / firmGdpMoney(c);
+}
+
+// How far the firms' money moves support for a bill (-..+, a share of the deciders): only the bill
+// before the house, and only by what has really been spent on it.
+function firmSway(game, c, cat, opt) {
+  const R = c.reform;
+  if (!R || R.cat !== cat || R.opt !== opt || !R.lobby) return 0;
+  const net = (R.lobby.for - R.lobby.against) / firmGdpMoney(c);
+  const g = GOVS[c.gov];
+  let max;
+  if (g.elections === 'free' && c.lastElection && !c.lastElection.sham) max = FIRM_POLITICS.SWAY_FREE;
+  else {
+    let tot = 0;
+    for (const f in g.base) tot += g.base[f];
+    max = FIRM_POLITICS.SWAY_BASE * ((g.base.business || 0) / Math.max(1e-9, tot)) + FIRM_POLITICS.SWAY_BRIBE;
+  }
+  return max * Math.tanh(net / FIRM_POLITICS.SCALE);
+}
+
+// The firms that fought over a bill remember how it ended (laws.js calls this when a bill passes or
+// fails), and the world counts the laws passed against the largest firms' wishes, by regime.
+function firmsBillEnds(game, c, R, passed) {
+  if (!R || !c.firms || !c.firms.length) return;
+  const L = R.lobby;
+  if (passed && game.stats) {
+    // Against the largest firms: their views weighted by their profit.
+    let w = 0;
+    for (const f of c.firms) w += firmLawView(c, f, R.cat, R.opt) * Math.max(0, f.profitY || 0);
+    const S = game.stats.lawsVsFirms || (game.stats.lawsVsFirms = {});
+    const k = c.gov, row = S[k] || (S[k] = { n: 0, against: 0 });
+    row.n++;
+    if (w < 0) row.against++;
+  }
+  if (!L || !c.leader) return;
+  for (const f of c.firms) {
+    const s = L.by[f.id];
+    if (!s) continue;
+    const v = firmLawView(c, f, R.cat, R.opt);
+    // A firm that lobbied for a bill that passed, or against one that failed, won; otherwise it lost.
+    const won = passed ? s > 0 : s < 0;
+    if (passed || won) rememberDeed(game, f.ch, won ? 'lawWon' : 'lawLost', c.leader, Math.round((won ? 0.6 : -1) * FIRM_POLITICS.MEM_LAW * Math.min(1, Math.abs(v) * 2)));
+    if (passed) firmLog(game, c, f, `${f.name} ${won ? 'wins' : 'loses'} its fight over "${LAW_CATS[R.cat].opts[R.opt].name}" (it spent ${fmtMoney(Math.abs(s) / 1e6)}).`, false);
+  }
+}
+
+// The party a firm pays: the one closest to its owner's politics; the ruling party when the owner
+// thinks well of the leader, the closest party in opposition when they think ill of them.
+function firmParty(c, f) {
+  const P = (c.parties || []).filter(p => p.id !== 'state');
+  if (P.length < 2) return null;
+  const op = f.ch.opL || 0, ruling = c.rulingParty;
+  const coal = new Set([ruling, ...((c.coalition && c.coalition.partners) || []).map(p => p.id)]);
+  let best = null, bd = Infinity;
+  for (const p of P) {
+    let d = ideoDist(f.ch.ideo, p);
+    if (op > 20 && p.id === ruling) d -= 0.3;
+    if (op < -20 && coal.has(p.id)) d += 0.6;
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
+}
+
+// In the year before an election, firms pay parties. The money buys a campaign (party workers,
+// posters, meetings): the party's boost, with diminishing returns, as the papers' coverage does.
+function firmDonate(game, c, F) {
+  const g = GOVS[c.gov];
+  if (g.elections !== 'free' || c.nextElection == null || c.nextElection - game.month > FIRM_POLITICS.CAMPAIGN || c.emergency) return;
+  const by = {};
+  let spent = 0;
+  for (const f of F) {
+    if (!(f.cash > 0) || !(f.profitY > 0)) continue;
+    const p = firmParty(c, f);
+    if (!p) continue;
+    const amt = Math.round(Math.min(f.cash * 0.25, f.profitY * (FIRM_POLITICS.DONATE[f.ch.bizGoal] || 0.03) / 12 * (f.ch.bizGoal === 'cause' || Math.abs(f.ch.opL || 0) > 30 ? 1.5 : 1)));
+    if (amt <= 0) continue;
+    f.cash -= amt;
+    f.donated = (f.donated || 0) + amt;
+    f.party = p.id;
+    by[p.id] = (by[p.id] || 0) + amt;
+    spent += amt;
+  }
+  if (!spent) return;
+  c.econ.investPool += spent;
+  const Y = firmGdpMoney(c);
+  for (const id in by) {
+    const p = c.parties.find(x => x.id === id);
+    if (p) p.boost += FIRM_POLITICS.BOOST * Math.tanh(yearlyOf(by[id]) / Y / FIRM_POLITICS.DONATE_SCALE);
+  }
+  if (game.stats) game.stats.firmDonate = (game.stats.firmDonate || 0) + spent / Y;
+}
+
+// A firm buys a newspaper: a cause-driven owner, or one who thinks very well or very ill of the leader,
+// buys a baron's paper when it has the cash. The baron is paid (his savings), stays on as editor, and
+// the paper's slant and its attitude to the government follow its new owner (arena.js tickPress).
+// A licensed press needs the government's leave, so only a friend of the leader can buy one.
+function firmBuyPaper(game, c, F, rng) {
+  if (!c.barons || !c.barons.length || typeof pressStrength !== 'function' || !pressStrength(c)) return;
+  for (const f of F) {
+    if (firmPaper(c, f)) continue;
+    const op = f.ch.opL || 0;
+    const wants = f.ch.bizGoal === 'cause' ? 1 : Math.abs(op) > 40 ? 0.5 : 0;
+    if (!wants || !rng.chance(FIRM_POLITICS.PAPER_Q * wants)) continue;
+    if (c.laws.press === 'licensed' && op < 10) continue;
+    const free = c.barons.filter(b => b.firm == null);
+    if (!free.length) return;
+    // The paper whose readers it most wants to reach: the widest it can afford.
+    const Y = firmGdpMoney(c);
+    const b = free.filter(x => f.cash >= x.reach * FIRM_POLITICS.PAPER_COST * Y).sort((x, y) => y.reach - x.reach)[0];
+    if (!b) continue;
+    const price = Math.round(b.reach * FIRM_POLITICS.PAPER_COST * Y);
+    f.cash -= price;
+    c.econ.investPool += price;
+    b.firm = f.id;
+    firmLog(game, c, f, `${f.ch.name} of ${f.name} buys ${b.paper} for ${fmtMoney(price / 1e6)}.`, true);
+    if (game.stats) game.stats.firmPapers = (game.stats.firmPapers || 0) + 1;
+  }
+}
+
+function firmPaper(c, f) { return (c.barons || []).find(b => b.firm === f.id) || null; }
+
+// A paper owned by a firm: its owner, or null when the firm is gone (the paper is free again).
+function paperOwner(c, b) {
+  if (b.firm == null) return null;
+  const f = firmsOf(c).find(x => x.id === b.firm);
+  if (!f) { delete b.firm; return null; }
+  return f;
+}
+
+// The jobs in the named firms' works, for the business group's clout (laws.js interestClout).
+function firmCloutJobs(c) {
+  if (!c.firms || !c.firms.length || !privateOwnersAllowed(c)) return 0;
+  let j = 0;
+  for (const f of c.firms) j += f.jobs || 0;
+  return j * FIRM_POLITICS.CLOUT_JOBS;
+}
+
+// What the firms have spent on politics, for the interface: on the bill before the house, by firm.
+function firmLobbyView(game, c) {
+  const R = c.reform;
+  if (!R || !R.lobby) return null;
+  const rows = [];
+  for (const id in R.lobby.by) {
+    const f = firmsOf(c).find(x => x.id === +id);
+    if (f) rows.push({ f, spent: R.lobby.by[id] });
+  }
+  rows.sort((a, b) => Math.abs(b.spent) - Math.abs(a.spent));
+  return { for: R.lobby.for, against: R.lobby.against, sway: firmSway(game, c, R.cat, R.opt), rows };
 }
 
 // ------------------------------------------------------------------ for the interface (read-only)
