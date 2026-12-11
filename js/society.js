@@ -110,18 +110,19 @@ function peasantLandCap(p, c) {
 }
 
 // Monthly natural growth for a class in a province: births minus deaths.
-function naturalGrowth(p, fb, c, knownLoad) {
+function naturalGrowth(p, fb, c, knownLoad, t) {
   const dev = developmentOf(p);
   const load = knownLoad != null ? knownLoad : carryingLoadOf(p, c);
   const crowd = Math.max(0, load - 0.3) / 0.7;
   // Few children are born in a famine (famine.js).
   const birth = 0.00235 * (1 - 0.48 * dev) / (1 + 0.65 * crowd * crowd) * (p.famine && typeof FAMINE !== 'undefined' ? FAMINE.BIRTHS : 1);
-  // Healthcare saves lives (healthCare: 0 = none, ~0.33 = typical, 1 = lavish).
+  // Healthcare saves lives (healthCare: 0 = none, ~0.33 = typical, 1 = lavish); for a class, the share
+  // of it the health-care law lets reach them (healthCareOf, economy.js).
   // Aging populations and land/resource scarcity increase mortality as provinces fill.
   const elderly = c && c.elderly != null ? c.elderly : 0.06;
   const ageDeath = Math.max(0, elderly - 0.06) * 0.0012;
   const scarcityDeath = load > 0.78 ? 0.0011 * Math.pow((load - 0.78) / 0.22, 1.35) : 0;
-  const death = 0.0017 - 0.0006 * fb - 0.0002 * dev - (c ? (healthCare(c) - 0.33) * 0.0004 : 0) + ageDeath + scarcityDeath;
+  const death = 0.0017 - 0.0006 * fb - 0.0002 * dev - (c ? ((t && typeof healthCareOf === 'function' ? healthCareOf(c, t) : healthCare(c)) - 0.33) * 0.0004 : 0) + ageDeath + scarcityDeath;
   return { birth, death, net: birth - death, load };
 }
 
