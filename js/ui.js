@@ -1179,7 +1179,7 @@ const UI = {
       case 'tradegood':
       case 'piegood': this.pieGood = this.pieGood === +ds.gi ? null : +ds.gi; this.renderTab(); return;
       case 'budgetact': { const r = budgetAction(g, ds.a, ds.p); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
-      case 'lawact': { const r = lawAction(g, ds.a); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'lawact': { const r = lawAction(g, ds.a, ds.p); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       // The Business page (ui-business.js): open a firm's card; show a firm's works on the Ownership map.
       case 'firm': {
         this.bizPick = ds.id === '' ? null : +ds.id;

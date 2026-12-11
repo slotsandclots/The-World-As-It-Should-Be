@@ -6797,6 +6797,49 @@ test('the world reaches out: a nation in need asks another, the player gets a di
   assert(r.made > 0 && r.kept && !r.playerAsks, 'AI nations make approaches on their own, kept in saves; the player is never made to ask: ' + JSON.stringify(r));
 });
 
+test('a party against a law reform can be won over with a promise that binds once the law passes, and lapses if it fails', () => {
+  const r = run(`(() => {
+    const g = createGame('lawpromise-1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+    // A free state with at least two parties in parliament, and a law reform some party votes against.
+    const c = g.countries.find(x => x.alive && x.id !== 0 && GOVS[x.gov].elections === 'free' && x.parties && x.parties.length > 2);
+    if (!c) return { skip: true };
+    runElection(g, c); g.pending.length = 0;
+    if (!c.lastElection || c.lastElection.sham || c.lastElection.results.length < 2) return { skip: true, why: 'election' };
+    let found = null;
+    for (const cat of LAW_KEYS) { for (const opt in LAW_CATS[cat].opts) { if (opt === c.laws[cat]) continue;
+      c.reform = { cat, opt, progress: 0, months: 0 };
+      const v = lawVoters(g, c, cat, opt).find(v => !v.yes && !lawPromiseRefusal(g, c, v) && lawPromiseTerm(g, c, v));
+      if (v) { found = { cat, opt, v }; break; } c.reform = null; } if (found) break; }
+    if (!found) return { skip: true };
+    const sup0 = lawSupport(g, c, found.cat, found.opt);
+    const res = lawPromise(g, c, found.v.id);
+    const sup1 = lawSupport(g, c, found.cat, found.opt);
+    const pr = c.promises.find(x => x.party === found.v.id && x.pending);
+    const save = deserializeGame(serializeGame(g)), kept = !!save.countries[c.id].reform.promised[found.v.id];
+    // It passes: the promise binds for two years.
+    enactLaw(g, c, found.cat, found.opt);
+    const bound = pr && !pr.pending && pr.until === g.month + PROMISE.MONTHS;
+    // Another bill, another promise, and the bill is withdrawn: it lapses, no betrayal.
+    c.promises = []; c.partyDistrust = {};
+    let lapsed = null;
+    for (const cat of LAW_KEYS) { for (const opt in LAW_CATS[cat].opts) { if (opt === c.laws[cat]) continue;
+      c.reform = { cat, opt, progress: 0, months: 0 };
+      const v = lawVoters(g, c, cat, opt).find(v => !v.yes && !lawPromiseRefusal(g, c, v) && lawPromiseTerm(g, c, v));
+      if (v) { lawPromise(g, c, v.id); const l0 = c.legitimacy; c.reform = null; tickPromises(g, c); lapsed = { left: c.promises.length, legit: c.legitimacy - l0, distrust: Object.keys(c.partyDistrust || {}).length }; break; }
+      c.reform = null; } if (lapsed) break; }
+    // A party far against the law will not take one.
+    const far = { id: -1, yes: false, gain: -1 };
+    return { ok: res.ok, sup0, sup1, pending: !!pr, kept, bound, lapsed, farNo: !!lawPromiseRefusal(g, c, far) };
+  })()`);
+  assert(!r.skip, 'the test world should have a free state with a bill some party opposes: ' + JSON.stringify(r));
+  assert(r.ok && r.pending && r.sup1 > r.sup0, 'the promise wins the party\'s seats for the bill: ' + JSON.stringify(r));
+  assert(r.kept, 'saves keep who was won over: ' + JSON.stringify(r));
+  assert(r.bound, 'the promise binds for two years once the law passes: ' + JSON.stringify(r));
+  assert(!r.lapsed || (r.lapsed.left === 0 && r.lapsed.legit === 0 && r.lapsed.distrust === 0), 'a withdrawn bill lets the promise lapse without betrayal: ' + JSON.stringify(r));
+  assert(r.farNo, 'a party far against the law will not take a promise: ' + JSON.stringify(r));
+});
+
 test('inventories (4c step 5): unsold goods beyond the usual go into stock, overstocked firms cut output, and stock sells off', () => {
   const r = run(`(() => {
     const g = createGame('inv-1', { size: 'small', countries: 6 }); setPlayer(g, 0);
