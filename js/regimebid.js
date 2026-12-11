@@ -39,6 +39,7 @@ const REGIME_BID = {
   AI_RATE: 0.04,                            // yearly chance an AI government with a reason starts a bid
   AI_GAP: 0.45,                             // how much nearer the public the new form must be
   AI_ODDS: 0.55, AI_ABORT: 0.25,
+  UNPAID_MAX: 6,                            // months the carriers wait for their pay before they drift away
 };
 
 const BID_STAGES = { prepare: 'Preparation', consolidate: 'Consolidation' };
@@ -253,18 +254,27 @@ function tickRegimeBid(game, c) {
       return;
     }
     if (!isPlayer(game, c) && bidOdds(game, c, B.to, B).chance < REGIME_BID.AI_ABORT) { callOffRegimeBid(game, c); return; }
-    const cost = bidMonthlyCost(c, B.kind);
-    if (c.treasury - cost < -(c.gdpNom || c.gdp)) { B.unpaid = (B.unpaid || 0) + 1; return; }
+    const cost = perStep(bidMonthlyCost(c, B.kind));
+    if (c.treasury - cost < -(c.gdpNom || c.gdp)) {
+      // Unpaid, the officers and drafters wait a while, then drift away: the bid collapses.
+      B.unpaid = (B.unpaid || 0) + TIME.STEP_MONTHS;
+      if (B.unpaid >= REGIME_BID.UNPAID_MAX) {
+        callOffRegimeBid(game, c);
+        bidStat(game, 'unpaid');
+        if (isPlayer(game, c)) notify(game, 'The Plans Collapse', `For ${Math.round(B.unpaid)} months the treasury could not pay those who were to carry out the ${B.method.toLowerCase()}, and they have drifted away. The bid is over; the state cannot be remade again before five years have passed since it began.`);
+      }
+      return;
+    }
     adjustTreasury(game, c, -cost);
     favorsForGroup(game, c, B.kind === 'force' ? 'military' : 'intelligentsia', cost);
     B.spent += cost;
-    B.progress++;
-    if (B.kind === 'force') for (const g of c.generals || []) g.loyalty = clamp(g.loyalty + REGIME_BID.PAY_LOYALTY, 0, 100);
-    for (const f in GOVS[B.to].base) c.factions[f] = clamp(c.factions[f] + REGIME_BID.BASE_LOYALTY, 0, 100);
+    B.progress += TIME.STEP_MONTHS;
+    if (B.kind === 'force') for (const g of c.generals || []) g.loyalty = clamp(g.loyalty + perStep(REGIME_BID.PAY_LOYALTY), 0, 100);
+    for (const f in GOVS[B.to].base) c.factions[f] = clamp(c.factions[f] + perStep(REGIME_BID.BASE_LOYALTY), 0, 100);
     // The secret may leak.
     const L = REGIME_BID.LEAK, press = (c.laws && c.laws.press) || 'licensed';
     const leak = L.base + (L[press] || 0) + (B.kind === 'force' ? (c.generals || []).length * L.perGeneral : 0);
-    if (B.kind === 'force' && bidChance(game, leak)) {
+    if (B.kind === 'force' && bidChance(game, perStepChance(leak))) {
       B.leaks++;
       B.leak = Math.min(REGIME_BID.LEAK_MAX, B.leak + REGIME_BID.LEAK_RESIST);
       const old = GOVS[c.gov];
@@ -285,11 +295,11 @@ function tickRegimeBid(game, c) {
     let dest = B.dest != null ? game.world.provinces[B.dest] : null;
     if (!dest || dest.owner === c.id || dest.owner < 0) { dest = bidRefuge(game, c); B.dest = dest ? dest.id : null; }
     if (dest) {
-      if (harsher > 0) B.fled.clerks += bidEmigrate(game, c, 'clerks', F.clerks * harsher, dest);
-      if (left > 0) B.fled.capitalists += bidEmigrate(game, c, 'capitalists', F.capitalists * left, dest);
+      if (harsher > 0) B.fled.clerks += bidEmigrate(game, c, 'clerks', perStep(F.clerks * harsher), dest);
+      if (left > 0) B.fled.capitalists += bidEmigrate(game, c, 'capitalists', perStep(F.capitalists * left), dest);
     }
   }
-  if (B.kind === 'consent' && from.base.military && !now.base.military && c.factions.military < 50 && bidChance(game, REGIME_BID.ARMY_STRIKE * (50 - c.factions.military))) {
+  if (B.kind === 'consent' && from.base.military && !now.base.military && c.factions.military < 50 && bidChance(game, perStepChance(REGIME_BID.ARMY_STRIKE * (50 - c.factions.military)))) {
     c.regimeBid = null;
     logNews(game, `${c.name}: the officers will not serve the new order and seize power.`, 'gov', [c.id]);
     bidStat(game, 'armyStrikes');
@@ -309,7 +319,7 @@ function tickRegimeBid(game, c) {
 function aiRegimeBid(game, c) {
   if (c.stability < 40 || (c.monthsInRegime || 0) < 60 || isAtWar(game, c.id)) return;
   if (c.lastRegimeTry != null && game.month - c.lastRegimeTry < REGIME_GAP) return;
-  if (!bidChance(game, perYear(REGIME_BID.AI_RATE))) return;
+  if (!bidChance(game, perStepChance(monthlyOf(REGIME_BID.AI_RATE)))) return;
   const now = ideoDist(c.ideo, GOVS[c.gov]);
   let best = null, bv = 0;
   for (const k of GOV_ORDER) {

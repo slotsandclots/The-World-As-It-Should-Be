@@ -4077,6 +4077,20 @@ test('remaking the state is a bid carried out over months: paid carriers, odds f
   assert(r.stats && r.stats.started >= 1 && r.stats.won >= 1, 'bids are counted: ' + JSON.stringify(r));
 });
 
+test('a bid the treasury cannot pay collapses after some months instead of blocking the state forever', () => {
+  const r = run(`(() => {
+    const g = createGame('bid9', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.stability = 60;
+    const to = c.gov === 'junta' ? 'fascist' : 'junta';
+    startRegimeBid(g, c, to);
+    const months = [];
+    for (let i = 0; i < 10; i++) { c.treasury = -(c.gdpNom || c.gdp) * 2; tick(g); g.pending.length = 0; months.push(c.regimeBid ? c.regimeBid.unpaid : 'gone'); }
+    return { months, bid: !!c.regimeBid, stat: (g.stats.regimeBids || {}).unpaid || 0 };
+  })()`);
+  assert(!r.bid && r.stat === 1 && r.months.includes('gone') && r.months.indexOf('gone') >= 5, 'an unpaid bid waits, then collapses: ' + JSON.stringify(r));
+});
+
 test('AI governments remake the state by the same bid when the public fits another order better', () => {
   const r = run(`(() => {
     const g = createGame('bid8', { size: 'small', countries: 8 });
