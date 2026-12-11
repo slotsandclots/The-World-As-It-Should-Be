@@ -269,7 +269,10 @@ test('named firms: they own levels by name, keep their books, build and buy with
       if (n > Math.max(0, bd.level - (bd.stateLvl || 0))) over++;
     }
     // A firm's profit is its share of the owners' profit of the levels it holds.
+    // (Counted again here: a firm may buy or build a level after the month's books are made, which would
+    // make the comparison depend on whether this particular month saw a purchase.)
     const c0 = g.countries.find(c => c.alive && c.firms.length), f0 = c0.firms[0];
+    const pY = c0.firms.map(f => f.profitY); firmAccounts(g, c0); c0.firms.forEach((f, i) => { f.profitY = pY[i]; });
     let want = 0;
     for (const p of g.world.provinces) if (p.owner === c0.id) for (const bd of p.buildings) if (bd.own && bd.own[f0.id]) want += (bd._op || 0) * bd.own[f0.id] / Math.max(0, bd.level - (bd.stateLvl || 0));
     const books = Math.abs(want - f0.profit) <= 0.51 + 1e-6 * Math.abs(want); // the books are kept in whole units
@@ -2737,6 +2740,50 @@ test('national goals journal: goals come from the numbers, pledges are kept or b
   assert(!r.quietAsk && r.L5 === r.L4, 'a quiet goal missed costs nothing: ' + JSON.stringify(r));
   assert(r.ai >= 2, 'AI nations should keep journals too: ' + r.ai);
   assert(r.view, 'the journal view should list the goals');
+});
+
+test('ambitions: a nation doing well is offered goals to reach for, a rung met opens the next, a missed one a humbler goal', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('ambition-t', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    // Doing well: ambitions are among the candidates; in trouble they are not.
+    c.stability = 70; c.unrest = 5; c.growthAvg = 0.02; c.econ.unemployment = 0.02;
+    const thriving = journalThriving(g, c), good = journalCandidates(g, c).filter(k => NATION_GOALS[k].ambition);
+    const st = c.stability; c.stability = 20; const bad = journalCandidates(g, c).filter(k => NATION_GOALS[k].ambition); c.stability = st;
+    // A rung: literacy met opens the universities, which the goalMet choice offers to pledge at once.
+    const J = ensureJournal(c); J.active = []; J.cool = {};
+    const lit = newGoal(g, c, 'literacy', true); lit.target = 0; tickJournal(g, c); tickJournal(g, c); tickJournal(g, c);
+    const reached = J.reached.literacy != null;
+    const item = g.pending.filter(p => p.type === 'event' && p.id === 'goalMet').pop();
+    const opts = item ? eventOptions(g, c, item) : [], rung = opts.find(o => /next rung/.test(o.o.label));
+    if (rung) resolveEvent(g, item, rung.i);
+    const uni = J.active.find(e => e.kind === 'universities');
+    g.pending.length = 0;
+    // An ambition missed costs less than a goal missed, and offers a humbler goal.
+    J.active = [];
+    const a = newGoal(g, c, 'rails', true); a.target = 2; a.until = g.month; const L0 = c.legitimacy; tickJournal(g, c); const lost = L0 - c.legitimacy;
+    const miss = g.pending.filter(p => p.type === 'event' && p.id === 'goalMissed').pop();
+    const mo = miss ? eventOptions(g, c, miss) : [], humble = mo.find(o => /humbler/.test(o.o.label));
+    if (humble) resolveEvent(g, miss, humble.i);
+    const h = J.active.find(e => e.kind === 'rails');
+    // A rival is named and measured.
+    const rid = journalPickRival(g, c), viewNext = journalView(g, c).active.some(x => x.ambition && x.next.length);
+    // A rival destroyed is not overtaken: the ambition lapses, with no reward.
+    const other = g.countries.find(o => o.alive && o.id !== c.id);
+    J.active = []; const rv = newGoal(g, c, 'rival', true, { arg: other.id }); const L1 = c.legitimacy;
+    other.alive = false; tickJournal(g, c); other.alive = true;
+    const lapsed = !!(J.done[0] && J.done[0].uid === rv.uid && J.done[0].lapsed && !J.done[0].met) && c.legitimacy === L1;
+    return { thriving, good, bad, reached, rung: !!rung, uni: !!uni, lost, humble: !!humble, h: h ? { humbler: h.humbler, target: h.target } : null, rid, lapsed, pledge: JOURNAL.PLEDGE_LEGIT, viewNext };
+  })()`);
+  assert(r.thriving && r.good.length > 0, 'a thriving nation should be offered ambitions: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, 'a nation in trouble is not offered fresh ambitions: ' + JSON.stringify(r.bad));
+  assert(r.reached && r.rung && r.uni, 'literacy met should open the universities as the next rung: ' + JSON.stringify(r));
+  assert(r.lost > 0 && r.lost < r.pledge, 'a missed ambition costs legitimacy, but less than a broken goal: ' + r.lost);
+  assert(r.humble && r.h && r.h.humbler && r.h.target < 2, 'a missed ambition offers a humbler goal: ' + JSON.stringify(r.h));
+  assert(r.lapsed, 'a rival destroyed makes the ambition lapse, without reward');
+  assert(r.viewNext, 'the journal view marks ambitions and the rung each leads to');
 });
 
 test('religious revival: it fires from a large, radical religious movement, and its answers act on the movement and the law', () => {
