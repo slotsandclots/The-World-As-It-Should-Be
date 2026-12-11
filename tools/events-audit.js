@@ -89,7 +89,28 @@ function auditWorld(seed) {
         if (ps.length && o) ps[0].culture = o.culture;
       },
     };
-    const holds = (g, c, ev) => { try { return !ev.cond || !!ev.cond(g, c, genericCtx(g, c)); } catch (e) { return false; } };
+    // The world's approaches (approaches.js) come from a nation in need: one at war, one that fears a
+    // neighbor, one in famine, one strong enough to demand tribute. A 3-year-old world seldom has the
+    // asker the event needs, so the audit stages it: it starts the war, or names the asker and the
+    // threat, and plays the answers with that context.
+    const otherNations = (g, c) => g.countries.filter(o => o.alive && o.id !== c.id && !atWarWith(g, o.id, c.id) && !isAtWar(g, o.id));
+    const stageWar = (g, c, tired) => {
+      if (isAtWar(g, c.id)) return null;
+      const os = otherNations(g, c);
+      if (os.length < 2) return null;
+      const w = declareWar(g, os[0].id, os[1].id);
+      if (!w) return null;
+      if (tired) { w.start = g.month - 12; w.exA = 80; w.exB = 80; }
+      return { from: os[0].id, enemy: os[1].id, war: w.id };
+    };
+    const STAGE_CTX = {
+      armsPlea: (g, c) => stageWar(g, c, false),
+      mediation: (g, c) => stageWar(g, c, true),
+      commonThreat: (g, c) => { const os = otherNations(g, c).filter(o => !c.allies.includes(o.id)); return os.length >= 2 ? { from: os[0].id, threat: os[1].id } : null; },
+      famineAid: (g, c) => { const os = otherNations(g, c); return os.length ? { from: os[0].id } : null; },
+      tributeDemand: (g, c) => { const os = otherNations(g, c); return os.length ? { from: os[0].id } : null; },
+    };
+    const holds = (g, c, ev, extra) => { try { return !ev.cond || !!ev.cond(g, c, Object.assign(genericCtx(g, c), extra || {})); } catch (e) { return false; } };
     // A nation the event could fire for (its condition holds), with its context; otherwise one where it
     // can be staged; otherwise the first nation.
     const pick = (g, ev) => {
@@ -97,6 +118,12 @@ function auditWorld(seed) {
       for (const c of alive) {
         g.player = c.id;
         if (holds(g, c, ev)) return { c, cond: true };
+      }
+      if (STAGE_CTX[ev.id]) for (const c0 of alive) {
+        const t = fresh(), c = t.countries[c0.id]; t.player = c.id;
+        let x = null;
+        try { x = STAGE_CTX[ev.id](t, c); } catch (e) { continue; }
+        if (x && holds(t, c, ev, x)) return { c: c0, cond: true, staged: true };
       }
       if (STAGE[ev.id]) for (const c0 of alive) {
         const t = fresh(), c = t.countries[c0.id]; t.player = c.id;
@@ -113,9 +140,10 @@ function auditWorld(seed) {
       ev.options.forEach((o, i) => {
         const g = fresh(); g.player = P.c.id;
         const c = g.countries[P.c.id];
-        if (P.staged) STAGE[ev.id](g, c);
-        let ctx = genericCtx(g, c);
-        try { if (ev.setup) ctx = Object.assign(ctx, ev.setup(g, c, ctx)); } catch (e) { /* keep the generic context */ }
+        if (P.staged && STAGE[ev.id]) STAGE[ev.id](g, c);
+        const staged = P.staged && STAGE_CTX[ev.id] ? STAGE_CTX[ev.id](g, c) || {} : {};
+        let ctx = Object.assign(genericCtx(g, c), staged);
+        try { if (ev.setup) ctx = Object.assign(ctx, ev.setup(g, c, ctx), staged); } catch (e) { /* keep the generic context */ }
         let na = false;
         try { na = !!(o.cond && !o.cond(g, c, ctx)); } catch (e) { na = true; }
         // The nation's provinces: homes, businesses, the classes' savings and local grievance are real quantities too.
