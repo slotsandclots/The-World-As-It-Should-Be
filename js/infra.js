@@ -140,10 +140,10 @@ function lineUpkeepOf(game, c) {
 // Upkeep comes first out of the line fund; what it cannot pay is neglect, and a neglected network loses
 // levels (the least useful first: the one whose output and taxes are worth least for its upkeep).
 function keepUpLines(game, c) {
-  const E = c.econ, owe = perYear(lineUpkeepOf(game, c));
+  const E = c.econ, yearly = lineUpkeepOf(game, c), owe = perYear(yearly);
   const paid = Math.min(owe, Math.max(0, E.lineFund || 0));
   E.lineFund = (E.lineFund || 0) - paid;
-  E.lineUpkeep = { owe, paid };
+  E.lineUpkeep = { yearly, paid: owe > 0 ? paid / owe : 1 }; // a year's upkeep, and the share of it paid this month
   const short = owe > 0 ? 1 - paid / owe : 0;
   E.lineShort = (E.lineShort || 0) + (short - (E.lineShort || 0)) * smooth(1 / 6); // over about half a year
   if (E.lineShort < 0.05) { E.lineDecay = 0; return; }
@@ -153,11 +153,13 @@ function keepUpLines(game, c) {
   E.lineDecay = (E.lineDecay || 0) + perYear(INFRA.DECAY * E.lineShort * levels);
   while (E.lineDecay >= 1) {
     E.lineDecay -= 1;
+    // Today's paths, worked out afresh after each level lost, are what every level is weighed against.
     let worst = null;
+    const base = reachDists(game, c, provs);
     for (const p of provs) for (const kind of ['rail', 'port']) {
       const lvl = p[kind] || 0;
       if (!lvl || linePending(c, p, kind)) continue;
-      const lost = lineTaxGain(game, c, p, kind, -1);
+      const lost = lineTaxGain(game, c, p, kind, -1, base);
       p[kind] = lvl - 1; const worth = lineGain(p, kind) + lost; p[kind] = lvl;
       const v = worth / Math.max(1e-9, levelUpkeep(c, p, kind, lvl));
       if (!worst || v < worst.v) worst = { p, kind, v };
@@ -214,12 +216,13 @@ function investLines(game, c) {
   const provs = c._provs || game.world.provinces.filter(x => x.owner === c.id);
   // A few lines at a time: one, and one more for every ten provinces.
   if ((E.lines || []).filter(l => !l.paid).length >= 1 + Math.floor(provs.length / 10)) return;
-  let best = null;
+  let best = null, base = null;
   for (const p of provs) {
     for (const kind of ['rail', 'port']) {
       if (lineBlocked(game, c, p, kind)) continue;
       // What it adds to output, and the taxes it brings within the state's reach (the state's return).
-      const cost = lineCost(c, p, kind), roi = (lineGain(p, kind) + lineTaxGain(game, c, p, kind)) / cost;
+      if (!base && provs.some(q => provReach(q) < 1)) base = reachDists(game, c, provs);
+      const cost = lineCost(c, p, kind), roi = (lineGain(p, kind) + lineTaxGain(game, c, p, kind, 1, base)) / cost;
       if (roi > INFRA.MIN_ROI && (!best || roi > best.roi)) best = { p, kind, cost, roi };
     }
   }
@@ -328,21 +331,38 @@ function updateReach(game, c) {
   if (typeof updateControl === 'function') updateControl(game, c, provs);
 }
 
+// Each province's path cost as control reads it (control.js): from the capital, or in a federation from
+// the state's own seat if that is nearer. The ministries weigh a line against this, worked out afresh.
+function reachDists(game, c, provs) {
+  const dist = reachPaths(game, c, provs);
+  if (c.federal && typeof federalSeatPaths === 'function') {
+    for (const [id, d] of federalSeatPaths(game, c, provs)) if (d < dist.get(id)) dist.set(id, d);
+  }
+  return dist;
+}
+
 // The taxes a year the next level here would bring in, by the reach it adds here and in the provinces
-// whose best way to the capital runs through it (what is owed there, p._taxOwed, from the economy).
-// With step = -1: the taxes a year that losing a level here would let slip from the state's reach.
-function lineTaxGain(game, c, p, kind, step) {
+// whose best way to the capital (or the state's seat) runs through it (what is owed there, p._taxOwed,
+// from the economy). With step = -1: the taxes a year that losing a level here would let slip from the
+// state's reach. Both sides are worked out by the same paths: today's levels (base, from reachDists, may
+// be passed in when many lines are weighed at once) against the levels with this one changed.
+function lineTaxGain(game, c, p, kind, step, base) {
   step = step || 1;
   if (!game || !c || p.owner !== c.id) return 0;
   const provs = (c._provs || game.world.provinces).filter(x => x.owner === c.id);
   if (step > 0 && !provs.some(q => provReach(q) < 1)) return 0;
+  base = base || reachDists(game, c, provs);
   const was = p[kind] || 0;
   p[kind] = Math.max(0, was + step);
-  const dist = reachPaths(game, c, provs);
+  const dist = reachDists(game, c, provs);
   p[kind] = was;
   let g = 0;
-  const at = typeof reachWithDist === 'function' ? q => reachWithDist(c, q, dist.get(q.id)) : q => reachAt(dist.get(q.id));
-  for (const q of provs) { const dr = (at(q) - provReach(q)) * step; if (dr > 0 && q._taxOwed > 0) g += dr * q._taxOwed; }
+  const at = typeof reachWithDist === 'function' ? (q, d) => reachWithDist(c, q, d) : (q, d) => reachAt(d);
+  for (const q of provs) {
+    if (!(q._taxOwed > 0)) continue;
+    const dr = (at(q, dist.get(q.id)) - at(q, base.get(q.id))) * step;
+    if (dr > 0) g += dr * q._taxOwed;
+  }
   return yearlyOf(g);
 }
 

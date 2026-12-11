@@ -4487,27 +4487,84 @@ test('the reach of the state: remote provinces off the lines collect less tax, r
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
-test('railway upkeep: paid first from the line fund; a network left unpaid decays, least useful lines first', () => {
+test('railway upkeep: paid first from the line fund; a network left unpaid decays at its rate, least useful lines first, in a federation too', () => {
   const r = run(`(() => {
     const g = createGame('upkeep1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
     const lv = k => g.world.provinces.reduce((s, p) => s + (p.owner === k.id ? (p.rail || 0) + (p.port || 0) : 0), 0);
     const c = g.countries.filter(k => k.alive && k.id !== 0).sort((x, y) => lv(y) - lv(x))[0], E = c.econ;
-    const levels = () => lv(c);
-    const yearly = lineUpkeepOf(g, c), l0 = levels();
-    // Money enough: the upkeep is paid and nothing decays.
+    const levels = () => lv(c), mine = () => provincesOf(g, c.id);
+    const yearly = lineUpkeepOf(g, c), l0 = levels(), keep = mine().map(p => [p.rail || 0, p.port || 0]);
+    // Money enough for two years: the upkeep is paid from the fund, step by step, and nothing decays.
     E.lineFund = yearly * 10; E.lineShort = 0; E.lineDecay = 0;
-    for (let m = 0; m < 24; m++) keepUpLines(g, c);
-    const kept = levels() === l0, spent = Math.abs((yearly * 10 - E.lineFund) - yearly * 2) < yearly * 0.01;
-    // Nothing to pay with for ten years: the network loses levels, about DECAY a year of them once neglect sets in.
-    for (let m = 0; m < 120; m++) { E.lineFund = 0; keepUpLines(g, c); }
-    const l1 = levels();
-    return { yearly, l0, l1, kept, spent, short: E.lineShort, bad: __sane(g) };
+    const steps = 24;
+    for (let m = 0; m < steps; m++) keepUpLines(g, c);
+    const kept = levels() === l0, spent = Math.abs((yearly * 10 - E.lineFund) - steps * perYear(yearly)) < yearly * 0.01;
+    const shown = E.lineUpkeep && Math.abs(E.lineUpkeep.yearly - yearly) < yearly * 1e-6 && E.lineUpkeep.paid === 1;
+    // Nothing to pay with for ten years: the network loses DECAY of its levels a year once neglect has set in
+    // (about half a year, the smoothing of E.lineShort).
+    const decaySteps = 120;
+    for (let m = 0; m < decaySteps; m++) { E.lineFund = 0; keepUpLines(g, c); }
+    const l1 = levels(), years = yearsOf(decaySteps * TIME.STEP_MONTHS);
+    const expected = l0 * Math.exp(-INFRA.DECAY * (years - 0.5));
+    const short = E.lineShort;
+    // The order of decay against what each level is really worth: its output, and the taxes actually lost when
+    // control is worked out again without it (updateReach). The level lost must be the one worth least for its
+    // upkeep; and what the ministries reckon a level loses (or adds) in taxes must be what control then collects.
+    // On a large map with a large nation and few lines, where distance costs taxes.
+    const w = createGame('reach1', { model: 'continents', size: 'large', countries: 8 });
+    ensureLines(w); for (const p of w.world.provinces) { p.rail = 0; p.port = 0; }
+    tick(w); w.pending.length = 0;
+    const n = w.countries.filter(x => x.alive).sort((a, b) => provincesOf(w, b.id).length - provincesOf(w, a.id).length)[0], N = n.econ;
+    provincesOf(w, n.id).forEach((p, i) => { if (p.id === n.capital || i % 8 === 0) p.rail = (p.rough || 0) > 0.5 ? 3 : 1 + (i % 2); if (p.coastal && i % 4 === 0) p.port = 1; });
+    const owed = ps => ps.map(p => [p, provReach(p)]);
+    const taxDiff = (before, sign) => yearlyOf(before.reduce((s, [q, r0]) => { const d = (provReach(q) - r0) * sign; return s + (d > 0 && q._taxOwed > 0 ? d * q._taxOwed : 0); }, 0));
+    const round = () => {
+      updateReach(w, n);
+      const ps = provincesOf(w, n.id), before = owed(ps), cands = [];
+      let worstErr = 0;
+      for (const p of ps) for (const kind of ['rail', 'port']) {
+        const lvl = p[kind] || 0;
+        if (!lvl || linePending(n, p, kind)) continue;
+        const est = lineTaxGain(w, n, p, kind, -1);
+        p[kind] = lvl - 1; updateReach(w, n);
+        const lost = taxDiff(before, -1), out = lineGain(p, kind);
+        p[kind] = lvl; updateReach(w, n);
+        worstErr = Math.max(worstErr, Math.abs(est - lost) / Math.max(1, lost, est));
+        cands.push({ id: p.id, kind, lvl, tax: lost, v: (out + lost) / levelUpkeep(n, p, kind, lvl) });
+      }
+      // Building: the same reckoning one level up, where it can still go up.
+      for (const p of ps.slice(0, 8)) for (const kind of ['rail', 'port']) {
+        if (lineBlocked(w, n, p, kind)) continue;
+        const est = lineTaxGain(w, n, p, kind, 1), lvl = p[kind] || 0;
+        p[kind] = lvl + 1; updateReach(w, n);
+        const gain = taxDiff(before, 1);
+        p[kind] = lvl; updateReach(w, n);
+        worstErr = Math.max(worstErr, Math.abs(est - gain) / Math.max(1, gain, est));
+      }
+      N.lineFund = 0; N.lineShort = 1; N.lineDecay = 1 - 1e-9;
+      keepUpLines(w, n);
+      const lostNow = cands.filter(x => (w.world.provinces[x.id][x.kind] || 0) < x.lvl);
+      const least = Math.min(...cands.map(x => x.v));
+      return { lost: lostNow.length, taxed: cands.filter(x => x.tax > 0).length, ok: lostNow.length === 1 && lostNow[0].v <= least * (1 + 1e-6) + 1e-9, v: lostNow.map(x => x.v), least, worstErr };
+    };
+    const unitary = [round(), round(), round()];
+    federalize(w, n);
+    const fedStates = new Set(provincesOf(w, n.id).map(p => p.state)).size;
+    const federal = [round(), round(), round()];
+    return { yearly, l0, l1, expected, kept, spent, shown, short, unitary, federal, fedStates, bad: __sane(g).concat(__sane(w)) };
   })()`);
   assert(r.yearly > 0, 'lines cost upkeep: ' + JSON.stringify(r));
   assert(r.kept && r.spent, 'with the fund full the upkeep is paid from it and nothing decays: ' + JSON.stringify(r));
-  assert(r.l1 < r.l0 && r.l1 >= r.l0 * 0.7, 'ten years without upkeep cost a part of the network, not all of it: ' + JSON.stringify(r));
+  assert(r.shown, 'the upkeep is kept as a yearly figure with the share paid: ' + JSON.stringify(r));
+  assert(r.l1 < r.l0 && Math.abs(r.l1 - r.expected) <= 1.5, 'ten years without upkeep cost the network about DECAY of its levels a year: ' + JSON.stringify(r));
   assert(r.short > 0.9, 'the neglect is measured: ' + JSON.stringify(r));
+  assert(r.fedStates >= 2, 'the federation has states: ' + JSON.stringify(r));
+  for (const [name, rounds] of [['unitary', r.unitary], ['federal', r.federal]]) for (const x of rounds) {
+    assert(x.lost === 1 && x.ok, `${name}: one level is lost, the one worth least for its upkeep: ` + JSON.stringify(x));
+    if (name === 'unitary') assert(x.taxed > 0, `${name}: some levels hold taxes within reach: ` + JSON.stringify(x));
+    assert(x.worstErr < 0.01, `${name}: the taxes a level adds or loses are reckoned as control collects them: ` + JSON.stringify(x));
+  }
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 

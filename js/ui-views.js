@@ -1657,9 +1657,9 @@ Object.assign(UI, {
       h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''} (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}</span></div>`;
     }
     // The upkeep of the nation's lines (step 2): paid first from the line fund; unpaid, lines decay.
-    if (own && c.econ.lineUpkeep && c.econ.lineUpkeep.owe > 0) {
+    if (own && c.econ.lineUpkeep && c.econ.lineUpkeep.yearly > 0) {
       const U = c.econ.lineUpkeep, sh = c.econ.lineShort || 0;
-      h += `<div class="kv" title="Every railway and port level costs ${pct(INFRA.UPKEEP)} of its building cost a year to keep up, paid from the line fund (half the infrastructure budget) before new lines are started. When the fund cannot pay, the network decays: the least useful lines lose a level first."><span>🔧 Upkeep of our lines</span><span class="${sh > 0.05 ? 'warn' : ''}">${fmtMoney(annualize(U.owe) / 1e6)}/yr${sh > 0.05 ? ` · ${pct(sh)} unpaid: lines are decaying` : ' · paid'}</span></div>`;
+      h += `<div class="kv" title="Every railway and port level costs ${pct(INFRA.UPKEEP)} of its building cost a year to keep up, paid from the line fund (half the infrastructure budget) before new lines are started. When the fund cannot pay, the network decays: the least useful lines lose a level first."><span>🔧 Upkeep of our lines</span><span class="${sh > 0.05 ? 'warn' : ''}">${fmtMoney(U.yearly / 1e6)}/yr${sh > 0.05 ? ` · ${pct(sh)} unpaid: lines are decaying` : ' · paid'}</span></div>`;
     }
     // Control of the province (control.js): its level, the share of taxes collected, and why.
     if (typeof provControl === 'function' && p._control != null) {
