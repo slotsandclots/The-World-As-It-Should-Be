@@ -12,7 +12,7 @@
 // Without WebGL 2 (or via the "2D" button) the flat 2D canvas renderer stays available.
 
 // Life on the map (maplife.js) on the tabletop: the instanced meshes and how many of each fit.
-const MAP3D_LIFE_MESHES = ['shipsMesh', 'trainsLocoMesh', 'trainsCarMesh', 'lifeMillsMesh', 'lifeScaffoldMesh', 'lifeWallsMesh', 'lifeCranesMesh', 'smokeMesh'];
+const MAP3D_LIFE_MESHES = ['shipsMesh', 'trainsLocoMesh', 'trainsCarMesh', 'roadWagonMesh', 'lifeMillsMesh', 'lifeScaffoldMesh', 'lifeWallsMesh', 'lifeCranesMesh', 'smokeMesh'];
 const MAP3D_LIFE_CAP = { VEHICLES: 260, WORKS: 48, SITES: 64, SMOKE: 640 };
 
 const MAP3D = {
@@ -1152,6 +1152,7 @@ class Map3D {
       ships: mk('shipsMesh', buildSteamshipGeometry(), C.VEHICLES, 0.46),
       locos: mk('trainsLocoMesh', buildLocomotiveGeometry(), C.VEHICLES, 0.42),
       cars: mk('trainsCarMesh', buildRailCarGeometry(), C.VEHICLES * 2, 0.40),
+      wagons: mk('roadWagonMesh', buildRoadWagonGeometry(), C.VEHICLES, 0.40),
       mills: mk('lifeMillsMesh', buildMillGeometry(), C.WORKS, 0.38),
       scaffolds: mk('lifeScaffoldMesh', buildScaffoldGeometry(), C.SITES, 0.5),
       walls: mk('lifeWallsMesh', buildSiteWallsGeometry(), C.SITES, 0.5, MAP3D_GROW_VERT, true),
@@ -1211,7 +1212,7 @@ class Map3D {
   updateLife(t) {
     const L = this.life;
     if (!L) return 0;
-    const counts = { ships: 0, locos: 0, cars: 0, mills: 0, scaffolds: 0, smoke: 0 };
+    const counts = { ships: 0, locos: 0, cars: 0, wagons: 0, mills: 0, scaffolds: 0, smoke: 0 };
     const ML = typeof MapLife !== 'undefined' ? MapLife : null;
     const game = typeof App !== 'undefined' ? App.game : null;
     const live = !!(ML && game && game.world === this.world && ML.active() && ML.snap && ML.snap.game === game);
@@ -1230,7 +1231,8 @@ class Map3D {
         P.posArr[o] = x; P.posArr[o + 1] = y; P.posArr[o + 2] = z; P.posArr[o + 3] = yaw;
         if (P.scArr[i] !== scale) { P.scArr[i] = scale; P.scAttr.needsUpdate = true; }
       };
-      // Ships and goods trains on the trade lanes, heading from seller to buyer; the engine draws two wagons.
+      // The shipments on the trade lanes (maplife.js vehicles): ships at sea, goods trains on the railway's own track
+      // (the engine draws two wagons behind it along the same track), wagons on the roads.
       if (layers.trade) {
         for (const vh of ML.vehicles(game, T)) {
           const yaw = Math.atan2(-vh.hx, vh.hy), f = 0.35 + 0.65 * vh.fade;
@@ -1239,15 +1241,20 @@ class Map3D {
             const i = counts.ships++;
             put(L.ships, i, vh.x, -1, vh.y, yaw, L.ships.base * f);
             puff(vh.x, -1, vh.y, 0.30, 0.34, i * 0.23, 0.09, 0.44);
+          } else if (vh.road) {
+            // Road freight: a wagon where no railway runs.
+            if (counts.wagons >= L.wagons.cap) continue;
+            const y0 = Math.max(0.03, this.rawElevation(vh.x, vh.y));
+            put(L.wagons, counts.wagons++, vh.x, y0, vh.y, yaw, L.wagons.base * f);
           } else {
             if (counts.locos >= L.locos.cap) continue;
             const i = counts.locos++, y0 = Math.max(0.03, this.rawElevation(vh.x, vh.y));
             put(L.locos, i, vh.x, y0, vh.y, yaw, L.locos.base * f);
             for (let c = 0; c < 2; c++) {
               const cd = vh.d - vh.dir * (0.46 + c * 0.40);
-              const cp = lifeSample(vh.r, cd), cy = Math.max(0.03, this.rawElevation(cp.x, cp.y));
+              const cp = lifeSample(vh.r, cd), Wd = this.world.W, cx = ((cp.x % Wd) + Wd) % Wd, cy = Math.max(0.03, this.rawElevation(cx, cp.y));
               const cyaw = Math.atan2(-cp.dx * vh.dir, cp.dy * vh.dir);
-              put(L.cars, counts.cars++, cp.x, cy, cp.y, cyaw, L.cars.base * f);
+              put(L.cars, counts.cars++, cx, cy, cp.y, cyaw, L.cars.base * f);
             }
             puff(vh.x, y0, vh.y, 0.26, 0.55, i * 0.17, 0.09, 0.96);
           }
@@ -1305,14 +1312,14 @@ class Map3D {
       P.mesh.visible = n > 0;
       if (n) P.posAttr.needsUpdate = true;
     };
-    set(L.ships, counts.ships); set(L.locos, counts.locos); set(L.cars, counts.cars);
+    set(L.ships, counts.ships); set(L.locos, counts.locos); set(L.cars, counts.cars); set(L.wagons, counts.wagons);
     set(L.mills, counts.mills); set(L.scaffolds, counts.scaffolds); set(L.walls, counts.scaffolds); set(L.cranes, counts.scaffolds);
     if (this.smokeMesh) {
       this.smokeMesh.geometry.instanceCount = counts.smoke;
       this.smokeMesh.visible = counts.smoke > 0;
       if (counts.smoke) { L.smoke.emAttr.needsUpdate = true; L.smoke.prAttr.needsUpdate = true; }
     }
-    return counts.ships + counts.locos + counts.cars + counts.mills + counts.scaffolds * 3 + counts.smoke;
+    return counts.ships + counts.locos + counts.cars + counts.wagons + counts.mills + counts.scaffolds * 3 + counts.smoke;
   }
 
   // ------------------------------------------------------------------ fast per-province state upload (<0.05 ms)

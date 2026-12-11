@@ -105,6 +105,25 @@ Object.assign(UI, {
         <span class="ts-fly-lbl" data-act="select" data-id="${r.id}">${swatch(t)} ${esc(t.name)}${agree ? ' <span class="st-pill" title="Trade agreement">TA</span>' : ''}</span>
         <span class="ts-fly-r"><i style="width:${(r.out / M * 100).toFixed(1)}%"></i></span><span class="es-bar-val good" style="text-align:left">${tsAmt(r.out)}</span></div>`;
     }
-    return h + `</div><p class="small muted gs-legend">A month at world prices (12-month averages). TA: a trade agreement. Hover a partner for relations and how much each side depends on the other; click a name to open it.</p>`;
+    return h + `</div><p class="small muted gs-legend">A month at world prices (12-month averages). TA: a trade agreement. Hover a partner for relations and how much each side depends on the other; click a name to open it.</p>` + this.tsFreightHtml(c, g);
+  },
+
+  // How our goods travel (real freight, 14o): each lane's way, distance, days and carriage, and the straits we pass.
+  tsFreightHtml(c, g) {
+    if (typeof freightOf !== 'function') return '';
+    const F = freightOf(g, c.id), provs = g.world.provinces, level = (g._freight && g._freight.level) || 1;
+    if (!F.out.length && !F.in.length) return '';
+    const n = x => Math.round(x).toLocaleString('en-US');
+    const way = L => L.mode === 'sea' ? `sea, ${esc(provs[L.pa].name)} → ${esc(provs[L.pb].name)}` : L.mode === 'rail' ? 'railway' : 'road';
+    const row = (L, other) => {
+      const t = g.countries[other], perTon = L.perTon * level, share = L.v > 0 ? L.cost / L.v : 0;
+      return `<tr title="${esc(`${n(L.t)} tons a month; ${L.via && L.via.length ? 'through ' + L.via.join(', ') : 'no strait on the way'}`)}"><td>${swatch(t)} ${esc(t.name)}</td><td>${way(L)}</td><td class="num">${n(L.km)} km</td><td class="num">${Math.round(L.days)} d</td><td class="num">$${perTon.toFixed(perTon < 10 ? 1 : 0)}/t · ${Math.round(share * 100)}%</td></tr>`;
+    };
+    const table = (title, list, key) => list.length ? `<div class="gs-sub" style="margin-top:6px">${title}</div><table class="small ts-freight" style="width:100%;border-collapse:collapse"><tbody>${list.slice(0, 6).map(L => row(L, L[key])).join('')}</tbody></table>` : '';
+    const st = F.straits.filter(s => s.share >= 0.02).slice(0, 5);
+    return `<div class="gs-box" style="margin-top:8px"><div class="gs-sub">How our goods travel</div>
+      <p class="small" style="margin:2px 0 4px">Carriage on our trade is about ${fmtFlow(F.cost)} a month, ${Math.round(F.v > 0 ? F.cost / F.v * 100 : 0)}% of what it carries, and the average consignment is ${Math.round(F.days)} days on the way.${st.length ? ` Our trade passes ${st.map(s => `${esc(s.name)} (${pct(s.share)})`).join(', ')}.` : ''}</p>
+      ${table('Our exports go', F.out, 'b')}${table('Our imports come', F.in, 'a')}
+      <p class="small muted gs-legend">Each lane goes the cheapest way for a ton: by railway, by road, or by sea between the ports each side reaches; the ships and trains on the map are these shipments. Carriage is a dollar cost a ton and its share of the goods' worth. It is recorded but not yet charged: prices do not include it yet.</p></div>`;
   },
 });

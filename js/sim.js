@@ -1718,6 +1718,8 @@ const SYSTEMS = [
   { id: 'society', every: RHYTHM.MONTH, run: game => tickSociety(game) },
   // Who trades with whom: accounting on this month's trade, read before any bloc membership changes (tradeflows.js).
   { id: 'tradeflows', every: RHYTHM.WEEK, run(game) { if (typeof tickTradeFlows === 'function') tickTradeFlows(game); } },
+  // The way each flow's goods travel, its distance, days and carriage: accounting on the trade flows (freight.js).
+  { id: 'freight', every: RHYTHM.MONTH, run(game) { if (typeof tickFreight === 'function') tickFreight(game); } },
   { id: 'universities', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickUniversities(game, c); } },
   { id: 'ideas', every: RHYTHM.MONTH, run: game => tickIdeas(game) },
   // Once a year, in July; it was written as a monthly step and keeps that step.
@@ -2547,5 +2549,6 @@ function deserializeGame(str) {
     if (c.pop > 0) { c._minority /= c.pop; c._grievance /= c.pop; }
   }
   if (game.month > 0 && typeof tickTradeFlows === 'function') tickTradeFlows(game);
+  if (game.month > 0 && typeof tickFreight === 'function') tickFreight(game);
   return game;
 }
