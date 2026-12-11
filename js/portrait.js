@@ -553,7 +553,14 @@ function applyPortraitToDOM(key, entry) {
       cvs.className = 'portrait portrait-25d loaded';
       cvs.width = PORTRAIT_CANVAS_W;
       cvs.height = PORTRAIT_CANVAS_H;
-      paintCompositeOnto(cvs, entry.spec, entry.loaded);
+      // Painted once per portrait and copied after that: the interface redraws the same faces many times a month.
+      if (!entry.painted) {
+        entry.painted = document.createElement('canvas');
+        entry.painted.width = PORTRAIT_CANVAS_W;
+        entry.painted.height = PORTRAIT_CANVAS_H;
+        paintCompositeOnto(entry.painted, entry.spec, entry.loaded);
+      }
+      cvs.getContext('2d').drawImage(entry.painted, 0, 0);
       wrap.appendChild(cvs);
     }
   }

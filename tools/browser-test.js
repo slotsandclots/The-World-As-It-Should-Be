@@ -61,6 +61,16 @@ const { chromium } = require('playwright');
   else { await yb.click(); if (!(await page.$('.backdrop .modal.paper'))) errors.push('The year in review did not open from the News tab'); await drain(); }
   const tabs = await page.evaluate(() => TABS.map(t => t[0]));
   for (const t of tabs) { await openTab(t); await drain(); }
+  // Tycoons and named firms: the Business page lists the firms, a firm opens its card, and its works show on the Ownership map.
+  await openTab('business'); await drain();
+  const firmRow = await page.$('#tab-body .biz-table tr.click');
+  if (!firmRow) errors.push('The Business page lists no firms');
+  else {
+    await firmRow.click(); await drain();
+    if (!(await page.$('#tab-body .biz-card'))) errors.push('A firm did not open its card');
+    const works = await page.$('#tab-body .biz-card [data-act="firmmap"]');
+    if (works) { await works.click(); await drain(); if (await page.evaluate(() => UI.mapMode) !== 'ownership') errors.push('A firm\'s works did not open the Ownership map'); }
+  }
   // Ruling houses: the head of state's portrait sits in the corner and opens the House page with its tree.
   if (!(await page.$('#tb-ruler'))) errors.push('The top bar shows no portrait of the head of state');
   else {
@@ -73,7 +83,7 @@ const { chromium } = require('playwright');
   if (cats !== 7) errors.push('The launcher should show 7 categories: ' + cats);
   await openTab('market');
   const econPages = await page.$$eval('#subtabs [data-tab]', els => els.map(e => e.dataset.tab).join(','));
-  if (econPages !== 'economy,market,trade,pops,ledger') errors.push('The Economy category should list its pages beneath: ' + econPages);
+  if (econPages !== 'economy,market,trade,pops,business,ledger') errors.push('The Economy category should list its pages beneath: ' + econPages);
   await openTab('news'); await page.click('#tabs [data-cat="economy"]');
   if (await page.evaluate(() => UI.tab) !== 'market') errors.push('A category should reopen the page last seen in it');
   await openTab('military');
@@ -147,6 +157,16 @@ const { chromium } = require('playwright');
   if (esGoods !== nG) errors.push(`The economy screen's Goods tab should show all ${nG} goods: ` + esGoods);
   await page.click('.ws-win [data-act="estab"][data-k="classes"]'); await drain();
   await page.evaluate(() => { UI.es = null; const w = Workspace.prefs.windows.find(x => x.tab === 'econscreen'); if (w) Workspace.closeWindow(w.id); });
+  // The journal of national goals: a window opened from the Politics page, with a card for each open goal
+  // (one is made here, as the simulation would offer it), and the outliner lists it.
+  await page.evaluate(() => { const g = App.game, c = g.countries[g.player]; newGoal(g, c, 'literacy', true); UI.renderOutliner(); });
+  await page.click('#tab-body [data-act="journal"]'); await drain();
+  if (!(await page.$('.ws-win .jr .jr-card .jr-bar'))) errors.push('The journal window should show a card with a progress bar for each open goal');
+  if (!(await page.$('#outliner [data-ol-tab="journal"]'))) errors.push('The outliner should list the open national goals');
+  await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'journal'); if (w) Workspace.closeWindow(w.id); });
+  await page.click('#outliner [data-ol-tab="journal"]').catch(() => {}); await drain();
+  if (!(await page.$('.ws-win .jr'))) errors.push('Clicking a goal in the outliner should open the journal window');
+  await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'journal'); if (w) Workspace.closeWindow(w.id); });
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
   if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');
@@ -887,6 +907,50 @@ const { chromium } = require('playwright');
     return { opened, manual, afterFocus, second, card };
   });
   if (!follow.skip && (follow.opened !== 'trade' || follow.manual !== 'political' || follow.afterFocus !== 'political' || follow.second !== 'wars' || follow.card !== 'culture')) errors.push('The map should follow the open window, and the player\'s own map mode should win until another window opens: ' + JSON.stringify(follow));
+  await drain();
+  // The map comes first (mapside.js): a click on another nation opens it in the panel on the left while the page on
+  // the right stays; Escape closes it; trouble shows as markers on the map, and a marker's card holds the actions.
+  const foreignAt = await page.evaluate(() => {
+    const g = App.game, wr = document.getElementById('map-wrap').getBoundingClientRect();
+    UI.tab = 'economy'; UI.renderTab();
+    for (let y = wr.top + 120; y < wr.bottom - 120; y += 23) for (let x = wr.left + 420; x < wr.right - 260; x += 23) {
+      const p = App.renderer.provinceAt(x, y);
+      if (p >= 0 && g.world.provinces[p].owner !== g.player && g.world.provinces[p].owner >= 0) return [x, y, g.world.provinces[p].owner];
+    }
+    return null;
+  });
+  if (!foreignAt) errors.push('Found no other nation on the map to click');
+  else {
+    await page.mouse.click(foreignAt[0], foreignAt[1]);
+    const side = await page.evaluate(id => {
+      const lp = document.getElementById('lpanel');
+      const r = { open: !lp.classList.contains('hidden'), tab: UI.tab, selected: UI.selected === id, actions: lp.querySelectorAll('[data-act="diplo"]').length, areaLeft: Workspace.mapArea().left };
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      r.closed = lp.classList.contains('hidden') && UI.selected == null;
+      return r;
+    }, foreignAt[2]);
+    if (!side.open || side.tab !== 'economy' || !side.selected || !side.actions || side.areaLeft < 300 || !side.closed) errors.push('A click on another nation should open it in the panel on the left, keep the page on the right, shrink the windows\' area, and close with Escape: ' + JSON.stringify(side));
+  }
+  // A trouble of our own, made for the test and taken away after it: a failed harvest in our largest province.
+  const mark = await page.evaluate(() => {
+    const g = App.game, home = g.world.provinces.filter(p => p.owner === g.player).sort((a, b) => b.pop - a.pop)[0];
+    home._testHarvest = home.harvest;
+    home.harvest = { loss: 0.3, months: 6, cause: 'drought', since: g.month };
+    if (App.map3d && App.map3d.active) App.map3d.focusNation(g, g.player, false);
+    MapSide.refresh();
+    const h = MapSide.hits.find(x => x.prov === home.id), wr = document.getElementById('map-wrap').getBoundingClientRect();
+    return { prov: home.id, marker: MapSide.markers.some(m => m.prov === home.id), at: h ? [wr.left + h.x, wr.top + h.y] : null };
+  });
+  if (!mark.marker) errors.push('A bad harvest should show as a trouble marker on its province');
+  if (mark.at) {
+    await page.mouse.click(mark.at[0], mark.at[1]);
+    const pop = await page.evaluate(() => ({ open: MapSide.pop, items: document.querySelectorAll('#ms-pop:not(.hidden) .ms-item').length, acts: document.querySelectorAll('#ms-pop .ms-acts button').length }));
+    if (pop.open !== mark.prov || !pop.items || !pop.acts) errors.push('A click on a trouble marker should open its card with what can be done: ' + JSON.stringify(pop));
+    await page.click('#ms-pop [data-ms="prov"]');
+    const own = await page.evaluate(() => ({ open: MapSide.isOpen(), troubles: document.querySelectorAll('#lpanel .lp-troubles .ms-item').length }));
+    if (!own.open || !own.troubles) errors.push('Opening a troubled province of our own should list its troubles in the panel on the left: ' + JSON.stringify(own));
+  } else if (mark.marker) errors.push('The trouble marker on our largest province was not drawn on the map');
+  await page.evaluate(p => { const pr = App.game.world.provinces[p]; pr.harvest = pr._testHarvest; delete pr._testHarvest; MapSide.close(); MapSide.refresh(); }, mark.prov);
   await drain();
   const impOk = await page.evaluate(async () => {
     const bad = await App.importSaveText('not json');

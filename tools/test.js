@@ -196,6 +196,48 @@ test('ruling houses: families live on their own stream, change nothing else, and
   console.log('    royal houses', r.royal, '; people tracked', r.people, '; births in ten years', r.births);
 });
 
+test('named firms: they own levels by name, keep their books, build and buy with their own money, and survive saves', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('firms1', {}); setPlayer(g, 0); play(g, 120);
+    // Firms draw only on their own random stream: the world's own stream is where it would be without them
+    // only if nothing else changed, which step 2 no longer promises; instead their money must add up.
+    const F = g.countries.filter(c => c.alive).flatMap(c => c.firms);
+    const built = F.reduce((s, f) => s + (f.built || 0), 0), bought = F.reduce((s, f) => s + (f.boughtLv || 0), 0);
+    const money = F.every(f => Number.isFinite(f.cash) && Number.isFinite(f.debt) && f.debt >= 0) && g.countries.every(c => !c.alive || (c.econ.investPool >= -1e-6));
+    // Holdings never exceed a building's private levels, and every holding belongs to a firm of the province's nation.
+    let over = 0, stray = 0;
+    for (const p of g.world.provinces) for (const bd of p.buildings) if (bd.own) {
+      let n = 0; for (const k in bd.own) { n += bd.own[k]; if (!g.countries[p.owner].firms.some(f => f.id === +k)) stray++; }
+      if (n > Math.max(0, bd.level - (bd.stateLvl || 0))) over++;
+    }
+    // A firm's profit is its share of the owners' profit of the levels it holds.
+    const c0 = g.countries.find(c => c.alive && c.firms.length), f0 = c0.firms[0];
+    let want = 0;
+    for (const p of g.world.provinces) if (p.owner === c0.id) for (const bd of p.buildings) if (bd.own && bd.own[f0.id]) want += (bd._op || 0) * bd.own[f0.id] / Math.max(0, bd.level - (bd.stateLvl || 0));
+    const books = Math.abs(want - f0.profit) <= 0.51 + 1e-6 * Math.abs(want); // the books are kept in whole units
+    const tycoons = F.every(f => f.ch && f.ch.role === 'tycoon' && f.ch.id >= FIRMS.CHAR_ID0 && TYCOON_GOALS[f.ch.bizGoal] && findCharacter(c0, c0.firms[0].ch.id) === c0.firms[0].ch);
+    const conc = firmConcentration(g, c0);
+    const h = deserializeGame(serializeGame(g));
+    const kept = h.countries.every((c, i) => (c.firms || []).length === (g.countries[i].firms || []).length) && h.biz.rs === g.biz.rs && firmRng(h).getState() === firmRng(g).getState();
+    let heldG = 0, heldH = 0;
+    g.world.provinces.forEach((p, i) => { for (const bd of p.buildings) heldG += heldLevels(bd); for (const bd of h.world.provinces[i].buildings) heldH += heldLevels(bd); });
+    play(h, 24);
+    // Every firm has an agenda and a view on the economic system's law.
+    const agenda = F.every(f => firmAgenda(g, g.countries.find(c => c.firms.includes(f)), f).length > 0);
+    const planned = firmsOnLaw(c0, 'economy', 'planned').filter(x => x.v < 0).length;
+    return { built, bought, money, firms: F.length, over, stray, books, tycoons, kept, heldSame: heldG === heldH && heldG > 0, agenda, planned, share: conc.industry }; })()`);
+  assert(r.money, 'firms\' cash and debts, and the savings they draw on, must stay finite and debts non-negative');
+  assert(r.built > 0 && r.bought > 0, 'in ten years firms should build and buy levels: ' + JSON.stringify(r));
+  assert(r.firms >= 10, 'too few firms: ' + r.firms);
+  assert(r.over === 0 && r.stray === 0, 'holdings beyond private levels or held by a foreign firm: ' + JSON.stringify(r));
+  assert(r.books, 'a firm\'s profit should be its share of its buildings\' owner profit');
+  assert(r.tycoons, 'every firm needs a tycoon with an id of their own and a goal, found by findCharacter');
+  assert(r.kept && r.heldSame, 'a save should keep the firms, their holdings and their random stream: ' + JSON.stringify(r));
+  assert(r.agenda && r.planned > 0, 'firms should want things, and oppose a planned economy: ' + JSON.stringify(r));
+  console.log('    firms', r.firms, '; levels built', r.built, '; bought', r.bought, '; their share of the first nation\'s private industry', (r.share * 100).toFixed(0) + '%');
+});
+
 test('every event option resolves without errors', () => {
   const r = run(`(() => { let ran = 0; const errs = [];
     for (const gov of ['democracy', 'communist']) {
@@ -2586,6 +2628,52 @@ test('events audit: every event declares its kind, every option plays, and the s
   assert(S.realShare >= 74 / 94 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 74 of 94)`);
 });
 
+test('national goals journal: goals come from the numbers, pledges are kept or broken, and AI nations keep journals too', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('journal-t', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 12; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    // A goal offered when the numbers call for it: unrest high, so "Restore order" is a candidate.
+    c.unrest = 60; const cands = journalCandidates(g, c);
+    ensureJournal(c).last = -1e9; ensureJournal(c).active = [];
+    const ev = eventById('goalProposed');
+    const ctx = Object.assign({}, ev.setup(g, c, { goal: 'order' }), { goal: 'order', _setup: true });
+    presentEvent(g, c, ev, ctx);
+    const item = g.pending.filter(p => p.type === 'event').pop();
+    const police0 = c.policy.police;
+    resolveEvent(g, item, 1); // pledge it and act at once: more police
+    const e = c.journal.active.find(x => x.kind === 'order');
+    // Met: the target holds for the months it must, and the pledge pays.
+    const L0 = c.legitimacy, M0 = mandateOf(g, c);
+    c.unrest = 5; for (let k = 0; k < JOURNAL.HOLD; k++) { tickJournal(g, c); c.unrest = 5; }
+    const met = c.journal.done.find(x => x.uid === e.uid);
+    const L1 = c.legitimacy, M1 = mandateOf(g, c), asked = g.pending.some(p => p.type === 'event' && p.id === 'goalMet');
+    g.pending.length = 0;
+    // Missed: a pledged goal past its deadline costs legitimacy and puts the blame to the player.
+    const e2 = newGoal(g, c, 'literacy', true); e2.until = g.month; const L2 = c.legitimacy;
+    tickJournal(g, c);
+    const missed = c.journal.done.find(x => x.uid === e2.uid), L3 = c.legitimacy, blame = g.pending.some(p => p.type === 'event' && p.id === 'goalMissed');
+    g.pending.length = 0;
+    // A quiet goal missed costs nothing and asks nothing.
+    const e3 = newGoal(g, c, 'prosperity', false); e3.until = g.month; const L4 = c.legitimacy; tickJournal(g, c);
+    const quietAsk = g.pending.some(p => p.type === 'event' && p.id === 'goalMissed'), L5 = c.legitimacy;
+    // Ten years on, AI nations have journals of their own.
+    for (let m = 0; m < 120; m++) { tick(g); g.pending.length = 0; }
+    const ai = g.countries.filter(o => o.alive && o.id !== 0 && o.journal && (o.journal.active.length + o.journal.done.length) > 0).length;
+    const view = journalView(g, c);
+    return { cands, police: c.policy.police > police0 || police0 >= POLICY_LIMITS.police.max, met: !!(met && met.met), L0, L1, M0, M1, asked, missed: !!(missed && missed.met === false), L2, L3, blame, quietAsk, L4, L5, ai, view: view.active.length + view.done.length > 0 };
+  })()`);
+  assert(r.cands.includes('order'), 'high unrest should call for "Restore order": ' + JSON.stringify(r.cands));
+  assert(r.police, 'pledging with action should raise police spending');
+  assert(r.met && r.asked, 'a goal whose target holds is met and the player is asked how to mark it: ' + JSON.stringify(r));
+  assert(r.L1 > r.L0 && r.M1 > r.M0, 'a pledge kept raises legitimacy and the mandate: ' + JSON.stringify(r));
+  assert(r.missed && r.L3 < r.L2 && r.blame, 'a pledge broken costs legitimacy and asks who takes the blame: ' + JSON.stringify(r));
+  assert(!r.quietAsk && r.L5 === r.L4, 'a quiet goal missed costs nothing: ' + JSON.stringify(r));
+  assert(r.ai >= 2, 'AI nations should keep journals too: ' + r.ai);
+  assert(r.view, 'the journal view should list the goals');
+});
+
 test('religious revival: it fires from a large, radical religious movement, and its answers act on the movement and the law', () => {
   const { run } = loadGame();
   const r = run(`(() => {
@@ -2820,7 +2908,7 @@ test('AI nations face the everyday events too, and decide by their politics', ()
     const g = createGame('ai-events', { size: 'small', countries: 12 });
     const seen = {}, strike = { left: {}, right: {} }, keep = resolveEventFor;
     resolveEventFor = (game, c, ev, i, ctx) => {
-      seen[ev.id] = (seen[ev.id] || 0) + 1;
+      if (!ev.journal) seen[ev.id] = (seen[ev.id] || 0) + 1; // the journal's goals are their own system (journal.js), counted apart
       if (ev.id === 'strike') { const side = c.ideo.econ < -0.2 ? 'left' : c.ideo.econ > 0.2 ? 'right' : null; if (side) strike[side][i] = (strike[side][i] || 0) + 1; }
       return keep(game, c, ev, i, ctx);
     };

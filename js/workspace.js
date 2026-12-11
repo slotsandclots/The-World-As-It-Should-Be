@@ -19,6 +19,7 @@ const TAB_VIEW_METHODS = {
   market: 'viewMarket',
   trade: 'viewTrade',
   pops: 'viewPops',
+  business: 'viewBusiness',
   research: 'viewResearch',
   military: 'viewMilitary',
   diplomacy: 'viewDiplomacy',
@@ -29,14 +30,15 @@ const TAB_VIEW_METHODS = {
   govscreen: 'viewGovScreen',
   econscreen: 'viewEconScreen',
   changes: 'viewChanges',
+  journal: 'viewJournal',
 };
 // Windows that are not a page of the side panel: they open only as windows (no "open in side panel").
-const WS_WINDOW_ONLY = { govscreen: 'Politics screen', econscreen: 'Economy screen', changes: 'What changed' };
+const WS_WINDOW_ONLY = { govscreen: 'Politics screen', econscreen: 'Economy screen', changes: 'What changed', journal: 'Journal' };
 
 // The map follows the open window (Windows instead of tabs, step 1b, "the map comes first"): opening or
 // focusing a window switches the map to the mode that tells the same story. The player's own choice of
 // map mode wins until they open another window. Pages without a story on the map leave it alone.
-const WS_TAB_MAP = { politics: 'ideology', govscreen: 'ideology', econscreen: 'industry', legislature: 'elections', economy: 'industry', market: 'industry', trade: 'trade', pops: 'sol', military: 'wars', diplomacy: 'relations', blocs: 'blocs' };
+const WS_TAB_MAP = { politics: 'ideology', govscreen: 'ideology', econscreen: 'industry', legislature: 'elections', economy: 'industry', market: 'industry', trade: 'trade', pops: 'sol', business: 'ownership', military: 'wars', diplomacy: 'relations', blocs: 'blocs' };
 function wsMapModeFor(cfg) {
   if (!cfg) return null;
   const m = cfg.mapMode || WS_TAB_MAP[cfg.tab];
@@ -750,7 +752,11 @@ const Workspace = {
     const pr = panel ? panel.getBoundingClientRect() : null;
     const right = pr && pr.width && pr.left > vw * 0.4 ? pr.left - 8 : vw - 8;
     const tb = top ? top.getBoundingClientRect().bottom : 54;
-    return { left: 8, top: Math.max(54, Math.round(tb) + 6), right: Math.max(300, right), bottom: vh - 8 };
+    // The panel on the left of the map (mapside.js), while it is open.
+    const lp = document.getElementById('lpanel');
+    const lr = lp && !lp.classList.contains('hidden') ? lp.getBoundingClientRect() : null;
+    const left = lr && lr.width ? Math.round(lr.right) + 8 : 8;
+    return { left, top: Math.max(54, Math.round(tb) + 6), right: Math.max(300, right), bottom: vh - 8 };
   },
 
   // Open every card of a page as windows, in columns across the map from the left.
@@ -1000,6 +1006,7 @@ const Workspace = {
       const bounds = { left: 8, top: A.top, right: window.innerWidth - 8, bottom: window.innerHeight - 8 };
       const others = this.prefs.windows.filter(o => o.id !== cfg.id && !(this.hideAll && !o.pinned));
       if (A.right < bounds.right - 8) others.push({ x: A.right + 8, y: -1e5, w: 0, h: 0 });
+      if (A.left > 16) others.push({ x: A.left - 14, y: -1e5, w: 0, h: 0 });
       const onMove = ev => {
         let x = Math.max(8, Math.min(window.innerWidth - 120, origX + (ev.clientX - startX)));
         let y = Math.max(54, Math.min(window.innerHeight - 64, origY + (ev.clientY - startY)));
