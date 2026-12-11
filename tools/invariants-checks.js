@@ -81,6 +81,12 @@ function checkInvariants(game) {
 
   // --- Land: every province has a living owner; pops are non-negative.
   for (const p of game.world.provinces) {
+    // Unclaimed land (owner -1, ROADMAP 14f): no owner, no buildings, no core; its people are still counted.
+    if (p.owner === -1) {
+      if (p.core !== -1 || (p.buildings && p.buildings.length)) fail('unclaimed land has no core and no buildings', `${p.name} core=${p.core} buildings=${(p.buildings || []).length}`);
+      for (const t of POP_KEYS) if (!(p.pops[t] >= 0)) fail('pops are non-negative', `${p.name} ${t}=${p.pops[t]}`);
+      continue;
+    }
     if (p.owner == null || !game.countries[p.owner] || !game.countries[p.owner].alive) fail('provinces have living owners', `${p.name} owner=${p.owner}`);
     for (const t of POP_KEYS) {
       if (!(p.pops[t] >= 0)) fail('pops are non-negative', `${p.name} ${t}=${p.pops[t]}`);

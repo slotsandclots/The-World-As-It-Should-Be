@@ -179,9 +179,13 @@ function createGame(seed, opts) {
   return game;
 }
 
+// Native states (ROADMAP 14f, step 1): small nations on unclaimed land, ruled by chiefs, sultans or kings
+// (an absolute monarchy), poor in technology and with little administration. Full nations under the same rules.
+const NATIVE_START = { GOV: 'absMonarchy', TECH: [0.12, 0.3], CORRUPTION: 10 };
+
 function initCountry(game, cs, id) {
   const rng = game.rng;
-  const gov = rng.weighted(GOV_ORDER, k => GOV_START_WEIGHTS[k]);
+  const gov = cs.native ? NATIVE_START.GOV : rng.weighted(GOV_ORDER, k => GOV_START_WEIGHTS[k]);
   const g = GOVS[gov];
   const c = {
     id, name: cs.name, adj: cs.adj, color: cs.color, rgb: cs.rgb, capital: cs.capital, alive: true,
@@ -198,6 +202,11 @@ function initCountry(game, cs, id) {
     relations: {}, allies: [], trade: [], warExhaustion: 0, warMomentum: 0,
     hist: { approval: [], stability: [], gdp: [] }, lastElection: null, termsWon: 0,
   };
+  if (cs.native) {
+    c.native = true;
+    c.tech = rng.range(NATIVE_START.TECH[0], NATIVE_START.TECH[1]);
+    c.corruption = clamp(c.corruption + NATIVE_START.CORRUPTION, 0, 100);
+  }
   for (const f of FACTION_KEYS) c.factions[f] = clamp(rng.range(40, 62) + (g.base[f] ? 8 : 0), 0, 100);
   c.parties = makeParties(game, c);
   c.rulingParty = topPollParty(c);
@@ -875,6 +884,16 @@ function transferProvince(game, pid, to) {
   const fromId = pr.owner;
   if (fromId === to) return;
   pr.occ = undefined;
+  // Unclaimed land (ROADMAP 14f) taken by a nation: no one loses it, and it is the taker's own from then on
+  // (the people already there stay as they are; step 3 decides how they fare).
+  if (fromId < 0) {
+    pr.owner = to; pr.core = to; pr.conquered = null;
+    // The economy seeds the province's own records (housing, jobs) when it first counts it.
+    delete pr.housing;
+    game.neighborCache = {}; game.mapDirty = true;
+    recomputeCountry(game, game.countries[to]);
+    return;
+  }
   const from = game.countries[fromId], T = game.countries[to];
   const prevPop = Math.max(1, (from && from.pop) || pr.pop || 1);
   const prevTPop = Math.max(1, (T && T.pop) || pr.pop || 1);
@@ -2263,8 +2282,8 @@ function performDiplo(game, id, targetId) {
   return performAction(game, game.countries[game.player], DIPLO_ACTIONS, id, game.countries[targetId], { scope: 'diplo' });
 }
 
-// Remaking the state costs no political capital (stage 5): a failed attempt costs 20 stability and
-// 15 legitimacy and may topple the government, and the state cannot be remade again within five years.
+// Remaking the state costs no political capital (stage 5): it is a bid carried out over months by people who
+// are paid and can refuse (regimebid.js), and the state cannot be remade again within five years of the start.
 const REGIME_GAP = 60; // months
 
 function regimeMethod(from, to) {
@@ -2278,7 +2297,9 @@ function regimeMethod(from, to) {
   return 'Revolution from above';
 }
 
-function regimeChance(c, to) {
+// The odds a bid would have today (regimebid.js: who carries it out against who resists).
+function regimeChance(c, to, game) {
+  if (game && typeof bidOdds === 'function') return bidOdds(game, c, to).chance;
   const g = GOVS[to];
   const baseLoy = weightedLoyalty(c, g.base);
   const fit = 1 - Math.min(1, ideoDist(c.ideo, g) / 1.6);
@@ -2287,34 +2308,16 @@ function regimeChance(c, to) {
 
 function regimeOptions(game, c) {
   return GOV_ORDER.filter(k => k !== c.gov).map(k => {
-    let reason = null;
-    if (c.stability < 30) reason = 'Stability must be at least 30.';
-    else if (c.lastRegimeTry != null && game.month - c.lastRegimeTry < REGIME_GAP) reason = `The last attempt to remake the state was less than five years ago.`;
-    else if (isAtWar(game, c.id)) reason = 'Not while at war.';
-    return { gov: k, method: regimeMethod(c.gov, k), chance: regimeChance(c, k), reason };
+    const why = regimeBidWhyNot(game, c, k);
+    const kind = bidKind(c.gov, k);
+    return { gov: k, method: regimeMethod(c.gov, k), chance: regimeChance(c, k, game), reason: why && why !== 'hidden' ? why : null, kind, months: REGIME_BID.PREP[kind], cost: bidMonthlyCost(c, kind) };
   });
 }
 
+// Remaking the state is no longer one roll of the dice: it starts a bid that is prepared, carried out and
+// consolidated over months, by people who are paid and can refuse (regimebid.js).
 function attemptRegimeChange(game, to) {
-  const c = game.countries[game.player];
-  const opt = regimeOptions(game, c).find(o => o.gov === to);
-  if (!opt || opt.reason) return { ok: false, msg: opt ? opt.reason : 'Invalid.' };
-  c.lastRegimeTry = game.month;
-  if (game.rng.chance(opt.chance)) {
-    const wasFree = free(c);
-    changeGovernment(game, c, to, 'reform', { keepLeader: true });
-    if (wasFree && !free(c)) adjust(c, { freedom: -20, intelligentsia: -20, approval: -8 });
-    if (!wasFree && free(c)) adjust(c, { freedom: 10, intelligentsia: 15, approval: 5 });
-    return { ok: true, msg: `${opt.method} succeeds! The ${formalName(c)} is proclaimed.` };
-  }
-  adjust(c, { stability: -20, legitimacy: -15 });
-  logNews(game, `An attempt to transform ${c.name} into a ${GOVS[to].name} fails.`, 'gov', [c.id]);
-  if (game.rng.chance(0.35)) {
-    const r = pickRevolution(game, c);
-    changeGovernment(game, c, r.gov, r.how);
-    return { ok: false, msg: 'The attempt fails and the backlash topples you!' };
-  }
-  return { ok: false, msg: `${opt.method} fails. Stability −20, legitimacy −15.` };
+  return startRegimeBid(game, game.countries[game.player], to);
 }
 
 // --------------------------------------------------------- resolving player prompts
@@ -2417,6 +2420,7 @@ function serializeGame(game) {
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
     biz: game.biz || null,
+    bidRs: game.bidRs == null ? undefined : game.bidRs,
   }, saveReplacer);
 }
 
@@ -2510,6 +2514,7 @@ function deserializeGame(str) {
     kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
     biz: d.biz || null,
   };
+  if (d.bidRs != null) game.bidRs = d.bidRs;
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
   // Goods and resources added since the save was made (14l).

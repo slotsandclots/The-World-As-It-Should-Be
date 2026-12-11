@@ -171,6 +171,9 @@ test('a save from before the new goods (14l) loads with their industries laid do
   const r = run(`(() => { const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
     // Make the save look like one from before the first batch: no new goods, resources or buildings.
     const d = JSON.parse(serializeGame(g));
+    // The same save with the new goods kept, played on as the yardstick (the world may have a slump of its own).
+    const same = deserializeGame(JSON.stringify(d));
+    for (let i = 0; i < 12; i++) { tick(same); same.pending.length = 0; }
     const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of NEW_GOODS) delete o[k]; for (const k in o) strip(o[k]); } };
     strip(d.countries); strip(d.worldMarket);
     for (const e of d.provEcon) { if (e.res) { delete e.res.salt; delete e.res.sulfur; delete e.res.stone; } e.b = e.b.filter(b => !NEW_GOODS.includes(Object.keys(BUILDINGS[b.t].out)[0])); }
@@ -178,11 +181,11 @@ test('a save from before the new goods (14l) loads with their industries laid do
     const lv = {}; for (const p of h.world.provinces) for (const b of p.buildings || []) lv[b.t] = (lv[b.t] || 0) + b.level;
     for (let i = 0; i < 12; i++) { tick(h); h.pending.length = 0; }
     const dear = NEW_GOODS.filter(k => h.worldMarket.prices[k] > GOODS[k].base * 2);
-    return { lv, dear, gdp0, gdp: c.gdp, bad: __sane(h) }; })()`);
+    return { lv, dear, gdp0, gdp: c.gdp, gdpSame: same.countries[0].gdp, bad: __sane(h) }; })()`);
   assert(r.bad.length === 0, r.bad.join('; '));
   for (const t of ['saltWorks', 'sawmill', 'cementWorks', 'chemicalWorks', 'cannery', 'tailor']) assert(r.lv[t] > 0, 'an old save should get its ' + t + ': ' + JSON.stringify(r.lv));
   assert(r.dear.length <= 2, 'the new goods should not sit at the price ceiling a year on: ' + r.dear.join(', '));
-  assert(r.gdp > r.gdp0 * 0.9, 'an old save should not fall into a slump: ' + r.gdp0 + ' → ' + r.gdp);
+  assert(r.gdp > r.gdpSame * 0.9, 'an old save should not fall into a slump of its own: ' + r.gdp0 + ' → ' + r.gdp + ' (the same save with the new goods: ' + r.gdpSame + ')');
 });
 
 test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
@@ -780,7 +783,9 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const pop18 = {};
     const mk = () => { const g = createGame('manpower1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; if (i === 17) for (const c of g.countries) pop18[c.id] = c.pop; } return g; };
     const a = mk(), b = mk();
-    const gaps = a.countries.filter(c => c.alive && c.army > 1000 && c.pop > pop18[c.id] * 0.95).map(c => (c.army - c.econ.N.soldiers) / c.army);
+    // So does a nation whose state was remade in the last year: the new regime wants fewer soldiers, they are
+    // discharged at once, and the army dwindles to them over the months that follow.
+    const gaps = a.countries.filter(c => c.alive && c.army > 1000 && c.pop > pop18[c.id] * 0.95 && !(c.prevGov && c.monthsInRegime < 12)).map(c => (c.army - c.econ.N.soldiers) / c.army);
     // A sudden build-up: the army grows only as the men come in.
     const ca = a.countries[0], cb = b.countries[0];
     // Both at war with the same neighbor (mobilization lasts only in war); only one mobilizes.
@@ -4142,12 +4147,78 @@ test('retiring political capital: mobilization, default and remaking the state',
     c.pc = 0; c.stability = 60;
     const mob = setMobilized(g, c, true).ok; setMobilized(g, c, false);
     const to = GOV_ORDER.find(k => k !== c.gov), first = attemptRegimeChange(g, to);
+    callOffRegimeBid(g, c);
     const next = GOV_ORDER.find(k => k !== c.gov), o = regimeOptions(g, c).find(x => x.gov === next);
     return { mob, tried: c.lastRegimeTry === g.month, blocked: !!(o && o.reason && /five years/.test(o.reason)), pc: c.pc, defaultPc: DEFAULT_PC };
   })()`);
   assert(r.mob, 'mobilizing needs no political capital');
   assert(r.tried && r.blocked, 'remaking the state needs no political capital, but only once in five years: ' + JSON.stringify(r));
   assert(r.defaultPc === 0 && r.pc === 0, 'defaulting costs no political capital');
+});
+
+test('remaking the state is a bid carried out over months: paid carriers, odds from who backs and resists, flight after a harsher order', () => {
+  const r = run(`(() => {
+    const g = createGame('bid7', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.stability = 60;
+    const to = c.gov === 'junta' ? 'fascist' : 'junta';
+    const kind = bidKind(c.gov, to), O = bidOdds(g, c, to);
+    const t0 = c.treasury, gen0 = (c.generals || []).reduce((s, x) => s + x.loyalty, 0);
+    const start = startRegimeBid(g, c, to);
+    const sameGov = c.gov !== to, again = startRegimeBid(g, c, 'democracy').ok;
+    tick(g); g.pending.length = 0;
+    const paid = c.regimeBid && c.regimeBid.spent > 0 && c.regimeBid.progress === 1;
+    const gen1 = (c.generals || []).reduce((s, x) => s + x.loyalty, 0);
+    // Force the move to succeed and watch the consolidation.
+    c.regimeBid.progress = c.regimeBid.need - 1;
+    const rs = bidRng(g); const oldChance = rs.chance; rs.chance = () => true;
+    const stats0 = c.regimeBid ? 1 : 0;
+    // The move happens inside the month's tick.
+    const clerks0 = provincesOf(g, c.id).reduce((s, p) => s + (p.pops.clerks || 0), 0);
+    tick(g); g.pending.length = 0;
+    rs.chance = oldChance;
+    const moved = c.gov === to && c.regimeBid && c.regimeBid.stage === 'consolidate';
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const clerks1 = provincesOf(g, c.id).reduce((s, p) => s + (p.pops.clerks || 0), 0);
+    return { kind, carriers: O.carriers.length, resist: O.resistance.length, chance: O.chance, start: start.ok, sameGov, again, paid, gen: gen1 > gen0, moved, fled: c.regimeBid ? c.regimeBid.fled.clerks : -1, clerks0, clerks1, harsh: GOVS[to].freedom < GOVS[c.prevGov].freedom - 15, stats: g.stats.regimeBids };
+  })()`);
+  assert(r.kind === 'force' && r.carriers >= 3 && r.resist >= 1 && r.chance > 0 && r.chance <= 0.9, 'a closed order goes by force, with carriers and resistance: ' + JSON.stringify(r));
+  assert(r.start && r.sameGov && !r.again, 'a bid starts without changing the state, and only one at a time: ' + JSON.stringify(r));
+  assert(r.paid && r.gen, 'each month the carriers are paid from the treasury and the generals\' loyalty rises: ' + JSON.stringify(r));
+  assert(r.moved, 'after the preparation the move is made and the new order consolidates: ' + JSON.stringify(r));
+  if (r.harsh) assert(r.fled > 0 && r.clerks1 < r.clerks0, 'under a harsher order clerks leave the country: ' + JSON.stringify(r));
+  assert(r.stats && r.stats.started >= 1 && r.stats.won >= 1, 'bids are counted: ' + JSON.stringify(r));
+});
+
+test('a bid the treasury cannot pay collapses after some months instead of blocking the state forever', () => {
+  const r = run(`(() => {
+    const g = createGame('bid9', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.stability = 60;
+    const to = c.gov === 'junta' ? 'fascist' : 'junta';
+    startRegimeBid(g, c, to);
+    const months = [];
+    for (let i = 0; i < 10; i++) { c.treasury = -(c.gdpNom || c.gdp) * 2; tick(g); g.pending.length = 0; months.push(c.regimeBid ? c.regimeBid.unpaid : 'gone'); }
+    return { months, bid: !!c.regimeBid, stat: (g.stats.regimeBids || {}).unpaid || 0 };
+  })()`);
+  assert(!r.bid && r.stat === 1 && r.months.includes('gone') && r.months.indexOf('gone') >= 5, 'an unpaid bid waits, then collapses: ' + JSON.stringify(r));
+});
+
+test('AI governments remake the state by the same bid when the public fits another order better', () => {
+  const r = run(`(() => {
+    const g = createGame('bid8', { size: 'small', countries: 8 });
+    const c = g.countries[1];
+    c.stability = 70; c.monthsInRegime = 100; c.lastRegimeTry = null;
+    // A public far from its regime, and a regime that would fit it.
+    const to = c.gov === 'democracy' ? 'fascist' : 'democracy';
+    c.ideo = { econ: GOVS[to].econ, auth: GOVS[to].auth };
+    for (const f in GOVS[to].base) c.factions[f] = 90;
+    const odds = bidOdds(g, c, to).chance;
+    const rs = bidRng(g); rs.chance = () => true;
+    aiRegimeBid(g, c);
+    return { odds, bid: c.regimeBid ? c.regimeBid.to : null, to };
+  })()`);
+  assert(r.odds >= 0.55 && r.bid, 'an AI government with a reason and good odds starts a bid: ' + JSON.stringify(r));
 });
 
 test('pie charts: every chart\'s slices add up to the total it shows', () => {
@@ -7325,6 +7396,42 @@ test('social-reform laws, step 1: pensions and unemployment insurance set floors
   assert(r.aiWel >= r.aFloor * 0.9, 'an AI government pays the floor its laws set: ' + JSON.stringify(r));
   assert(/% of GDP/.test(r.outlook), 'the law cards say what it costs: ' + r.outlook);
   assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
+});
+
+test('unclaimed land (14f step 1): the setting leaves land unclaimed, seeds native states and stateless peoples, and saves keep it', () => {
+  const r = run(`(() => {
+    const plain = generateWorld('uc-1', { size: 'small', countries: 8 }), none = generateWorld('uc-1', { size: 'small', countries: 8, unclaimed: 'none' });
+    const same = JSON.stringify(plain.provinces.map(p => p.owner)) === JSON.stringify(none.provinces.map(p => p.owner)) && plain.countrySeeds.length === none.countrySeeds.length;
+    const real = generateWorld('uc-1', { model: 'earthCountries', countries: 20, unclaimed: 'much' });
+    const g = createGame('uc-1', { size: 'small', countries: 8, unclaimed: 'much' });
+    setPlayer(g, 0);
+    const P = g.world.provinces, free = P.filter(p => p.owner < 0), natives = g.countries.filter(c => c.native);
+    const pop0 = free.reduce((s, p) => s + p.pop, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const pop1 = free.reduce((s, p) => s + p.pop, 0);
+    const back = deserializeGame(serializeGame(g));
+    const stateless = g.cultures.filter(k => k.homeland === -1);
+    return {
+      same, realFree: real.provinces.filter(p => p.owner < 0).length,
+      share: (free.length + natives.reduce((s, c) => s + P.filter(p => p.owner === c.id).length, 0)) / P.length, free: free.length,
+      natives: natives.length, nativeGov: natives.every(c => c.gov === 'absMonarchy'), nativeTech: Math.max(...natives.map(c => c.tech)),
+      stillFree: free.every(p => p.owner === -1 && p.core === -1 && !p.buildings.length),
+      peopled: free.every(p => p.cult && Object.keys(p.cult).length && p.rel), stateless: stateless.length,
+      grew: pop1 > pop0, sol: free.every(p => p.sol.peasants > 0),
+      saved: back.world.provinces.filter(p => p.owner < 0).length === free.length && back.countries.filter(c => c.native).length === natives.length,
+      sane: __sane(g),
+    };
+  })()`);
+  assert(r.same, 'unclaimed "none" generates exactly the world without the option');
+  assert(r.realFree === 0, 'Earth with real borders leaves nothing unclaimed');
+  assert(r.share > 0.24 && r.share < 0.36, 'about a third of the land is outside the starting nations: ' + r.share);
+  assert(r.free > 0 && r.natives > 0, 'some land stays unclaimed and native states hold some: ' + r.free + ' / ' + r.natives);
+  assert(r.nativeGov && r.nativeTech < 0.31, 'native states are traditional monarchies with little technology');
+  assert(r.stillFree, 'unclaimed land keeps no owner, no core and no buildings');
+  assert(r.peopled && r.stateless > 0, 'unclaimed land has its own peoples, some with no state of their own');
+  assert(r.grew && r.sol, 'the people there live off the land: they grow and have a subsistence living');
+  assert(r.saved, 'a save keeps the unclaimed land and the native states');
+  assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
 });
 
 test('social-reform laws, step 2: health care and schooling set floors, who is cared for and how far literacy can reach', () => {
