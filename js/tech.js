@@ -123,13 +123,19 @@ function tickResearch(game, c) {
     }
   }
   R.progress += researchRate(c);
+  // A rival ahead on the same project (stirrings.js).
+  if (typeof stirResearchRace === 'function') stirResearchRace(game, c);
+  if (!R.current) return;
   const T = TECHS[R.current];
   if (R.progress >= T.cost) {
     R.progress -= T.cost;
     R.done.push(R.current);
     logNews(game, `${c.name} develops ${T.name}.`, 'tech', [c.id]);
     if (isPlayer(game, c)) toastPlayer(game, `Research complete: ${T.name}. ${T.desc}`, 'good');
+    const doneId = R.current;
     R.current = null;
+    // Keep it, sell it or share it (stirrings.js).
+    if (typeof stirResearch === 'function') stirResearch(game, c, doneId);
   }
 }
 

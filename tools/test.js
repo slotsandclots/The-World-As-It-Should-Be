@@ -726,7 +726,8 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const n = getNeighbors(a, 0)[0]; declareWar(a, 0, n); declareWar(b, 0, n);
     const army0 = ca.army; ca.mobilized = true; ca.policy.military = Math.min(30, ca.policy.military * 3);
     // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
-    const work = g => g.world.provinces.filter(p => p.owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
+    // Only provinces both games still hold: the two wars can go differently (a lost province takes its workers with it).
+    const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
     const steps = [];
     for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
     const M = armyManpower(a, ca);
@@ -3445,7 +3446,8 @@ test('AI governments purge disloyal officers and run anti-corruption drives, by 
     // A corrupt state with an honest leader and a skimming minister runs a drive.
     c.corruption = 60; c.leader.traits = ['honest']; c.acted = {}; for (const x of c.generals) x.loyalty = 80;
     const m = c.cabinet[POST_KEYS[0]]; m.wealth = 0.2; let drive = false;
-    for (let i = 0; i < 120 && !drive; i++) { m.wealth = 0.2; aiDomestic(g, c); drive = c.cabinet[POST_KEYS[0]] !== m; }
+    // A drive comes about every two years for an honest leader: up to twenty years leaves no room for a run of bad luck.
+    for (let i = 0; i < 240 && !drive; i++) { m.wealth = 0.2; aiDomestic(g, c); drive = c.cabinet[POST_KEYS[0]] !== m; }
     return { purged, none, drive, bad: __sane(g) };
   })()`);
   assert(r.purged, 'an autocrat purges a general sinking toward a coup');

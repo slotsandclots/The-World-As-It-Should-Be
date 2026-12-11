@@ -90,7 +90,7 @@ function tickPeoples(game) {
     const m = 1 - (p.cult[mine] || 0), f = 1 - (p.rel[myFaith] || 0);
     // Assimilation and conversion: faster with schooling and in cities.
     const lit = p.lit || 0.3;
-    const a = L.assimilate * (0.5 + lit), cv = R.convert * (0.6 + lit * 0.5);
+    const a = L.assimilate * (0.5 + lit) * (typeof assimilationFactor === 'function' ? assimilationFactor(game, c) : 1), cv = R.convert * (0.6 + lit * 0.5);
     if (m > 0.002) { for (const k in p.cult) if (+k !== mine) { const d = p.cult[k] * a; p.cult[k] -= d; p.cult[mine] = (p.cult[mine] || 0) + d; } }
     if (f > 0.002) { for (const k in p.rel) if (+k !== myFaith) { const d = p.rel[k] * cv; p.rel[k] -= d; p.rel[myFaith] = (p.rel[myFaith] || 0) + d; } }
     // Grievance: exclusion and a state faith not their own, worse when poor.
@@ -108,6 +108,8 @@ function tickPeoples(game) {
     c._wallDead = 0; c._wallKilled = 0;
     c.warDeadYear = c._warDead || 0;
     c._migIn = 0; c._migOut = 0; c._migDead = 0; c._migFledDead = 0; c._migMoved = 0; c._warDead = 0;
+    // A year of many leaving or many arriving becomes a question for the government (stirrings.js).
+    if (typeof stirMigration === 'function' && game.month > 0) stirMigration(game, c);
   }
 }
 
@@ -253,19 +255,22 @@ function migrate(game) {
     const c = game.countries[p.owner];
     const sol = provinceSol(p), danger = p.occ != null ? 30 : 0;
     if (sol > 70 && !danger) continue;
+    // Emigration forbidden, or helped on its way (stirrings.js).
+    const emig = typeof emigrationFactor === 'function' ? emigrationFactor(game, c) : 1;
+    if (!emig) continue;
     let best = null, bv = 0, wall = null, wv = 0;
     for (const q of p.neighbors) {
       const d = provs[q];
       if (d.owner < 0 || d.owner === p.owner || !d.pops) continue;
       const dc = game.countries[d.owner];
       ensureLaws(dc);
-      const open = dc.laws.migration === 'open' ? 1 : dc.laws.migration === 'limited' ? 0.4 : 0;
+      const open = (dc.laws.migration === 'open' ? 1 : dc.laws.migration === 'limited' ? 0.4 : 0) * (typeof immigrationFactor === 'function' ? immigrationFactor(game, dc) : 1);
       if (atWarWith(game, c.id, dc.id)) continue;
       if (!open) { const v = provinceSol(d) - sol + danger; if (v > wv) { wv = v; wall = d; } continue; }
       const v = (provinceSol(d) - sol + danger) * open;
       if (v > bv) { bv = v; best = d; }
     }
-    if (best && bv > 6) for (const t of MOVERS) move(p, best, t, (p.pops[t] || 0) * 0.006 * Math.min(1.5, bv / 25));
+    if (best && bv > 6) for (const t of MOVERS) move(p, best, t, (p.pops[t] || 0) * 0.006 * Math.min(1.5, bv / 25) * emig);
     else if (wall && wv > HARD_BORDER.MIN) {
       // No open way out: the desperate try the closed border.
       const H = HARD_BORDER, wc = game.countries[wall.owner];

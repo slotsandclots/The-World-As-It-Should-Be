@@ -155,6 +155,8 @@ const APPROACH_TARGETS = {
   },
   knowHow: (game, F, c) => {
     if (!F.research || !F.research.current || !hasTech(c, F.research.current) || atWarWith(game, F.id, c.id)) return 0;
+    // A technology the nation chose to keep for its own firms is not shared (stirrings.js).
+    if (typeof techSecret === 'function' && techSecret(game, c, F.research.current)) return 0;
     const rel = relation(game, F.id, c.id);
     return rel < 0 ? 0 : rel + 10;
   },
