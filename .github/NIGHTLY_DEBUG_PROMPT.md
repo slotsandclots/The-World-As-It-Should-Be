@@ -1,13 +1,13 @@
 # Weekly Code Audit and Debug Automation
 
-This file defines the schedule and copy-paste prompt for the weekly Pacific Time code audit and debug run. It complements the GitHub Actions diagnostic workflow in `.github/workflows/nightly-debug.yml` (file names keep their old "nightly" prefix) and runs after the nightly 12:43 AM review-and-merge run documented in `CLAUDE.md`, so the week's last merges are already on `main`.
+This file defines the schedule and copy-paste prompt for the weekly Pacific Time code audit and debug run. It complements the GitHub Actions diagnostic workflow in `.github/workflows/nightly-debug.yml` (file names keep their old "nightly" prefix) and runs after the Saturday review-and-merge run documented in `CLAUDE.md`, so the week's last merges are already on `main`.
 
 The run audits the whole week's progress as one body of work, not each night's changes in isolation. Bugs that only show when the week's PRs interact are the main target.
 
 ## Recommended Schedule Settings
 
 - **Name:** `Weekly Debug (Opus)`
-- **Schedule:** Weekly on Friday at about `03:38` America/Los_Angeles (`CRON_TZ=America/Los_Angeles 38 3 * * 5`)
+- **Schedule:** Weekly on Sunday at about `04:44` America/Los_Angeles (`CRON_TZ=America/Los_Angeles 44 4 * * 0`)
 - **Repository:** `slotsandclots/The-World-As-It-Should-Be`
 - **Base branch:** `main`
 - **Working branch pattern:** `work/debug-YYYY-MM-DD` (only pushed if fixes are committed)
@@ -16,8 +16,8 @@ The run audits the whole week's progress as one body of work, not each night's c
 
 ```text
 You are running the scheduled weekly code audit and debug pass for
-slotsandclots/The-World-As-It-Should-Be. It fires once a week (Friday, about 3:38 am Pacific),
-after the nightly review-and-merge run. Your job is to audit the codebase against the WEEK'S
+slotsandclots/The-World-As-It-Should-Be. It fires once a week (Sunday, about 4:44 am Pacific),
+after the weekly Saturday review-and-merge run. Your job is to audit the codebase against the WEEK'S
 progress: everything that landed on main since the last weekly pass. Nobody will answer
 questions, so make sensible decisions yourself.
 
