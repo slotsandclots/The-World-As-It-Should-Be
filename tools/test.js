@@ -3013,6 +3013,39 @@ test('AI governments weigh what a lasting spending rise in an event answer costs
   assert(r.exodusL[2] > r.exodusR[2] * 2, 'rural relief is the left\'s answer, not a debtor\'s: ' + S([r.exodusL, r.exodusR]));
 });
 
+test('AI governments weigh the last newer events by what they really cost and who would choose them', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw6', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive), gdp = c.gdpNom || c.gdp;
+    const other = g.countries.find(x => x.alive && x.id !== c.id);
+    const weigh = (id, o, ctx) => { const ev = eventById(id), save = [c.ideo.econ, c.ideo.auth, c.gov, c.leader.traits, c.treasury, c.debt];
+      c.ideo.econ = o.econ || 0; c.ideo.auth = o.auth || 0; if (o.gov) c.gov = o.gov; c.leader.traits = o.traits || [];
+      c.treasury = (o.treasury != null ? o.treasury : 0.1) * gdp; c.debt = Object.assign({}, c.debt, { crisis: o.crisis || 0 });
+      const w = ev.options.map((x, i) => aiOptionWeight(g, c, ev, x, i, ctx || {}));
+      [c.ideo.econ, c.ideo.auth, c.gov, c.leader.traits, c.treasury, c.debt] = save; return w; };
+    const gen = c.generals[0] || null;
+    const hero = (amb, loy, traits) => { if (!gen) return null; const s = [gen.ambition, gen.loyalty]; gen.ambition = amb; gen.loyalty = loy;
+      const w = weigh('warHero', { econ: 0, auth: 0.3, gov: 'democracy', traits }, { gen: gen.id }); [gen.ambition, gen.loyalty] = s; return w; };
+    setRel(g, c.id, other.id, 60); const kinFriend = weigh('borderSmugglersKin', { auth: -0.5, gov: 'democracy', traits: ['diplomat'] }, { other: other.id });
+    setRel(g, c.id, other.id, -60); const kinFoe = weigh('borderSmugglersKin', { auth: 0.8, gov: 'junta', traits: ['paranoid'] }, { other: other.id });
+    return {
+      fireL: weigh('tenementFire', { econ: -0.7, gov: 'democracy' }), fireR: weigh('tenementFire', { econ: 0.7, treasury: -1.2, crisis: 6 }),
+      armsH: weigh('armsProfiteers', { econ: -0.3, gov: 'junta', traits: ['honest'] }), armsC: weigh('armsProfiteers', { econ: 0.6, gov: 'democracy', traits: ['corrupt'] }),
+      heroLoyal: hero(30, 80, ['populist']), heroRisky: hero(85, 20, ['paranoid']),
+      vetsDem: weigh('veteransMarch', { econ: 0, auth: -0.3, gov: 'democracy' }), vetsCruel: weigh('veteransMarch', { econ: 0, auth: 0.9, gov: 'fascist', traits: ['cruel'] }),
+      kinFriend, kinFoe,
+      shipsL: weigh('merchantFleetBoom', { econ: -0.7, gov: 'democracy' }), shipsR: weigh('merchantFleetBoom', { econ: 0.8, gov: 'democracy' }),
+      shipsM: weigh('merchantFleetBoom', { econ: 0, auth: 0.5, gov: 'junta', traits: ['militarist'] }),
+    };
+  })()`);
+  const S = JSON.stringify, top = w => w.indexOf(Math.max(...w));
+  assert(top(r.fireL) === 0 && top(r.fireR) === 2, 'the left with money rebuilds after a tenement fire, the right in a debt crisis leaves it to the landlords: ' + S([r.fireL, r.fireR]));
+  assert(top(r.armsH) === 0 && top(r.armsC) === 2, 'an honest ruler prosecutes the arms profiteers, a corrupt one hushes it up: ' + S([r.armsH, r.armsC]));
+  if (r.heroLoyal) assert(top(r.heroLoyal) === 0 && top(r.heroRisky) === 2, 'a populist parades a loyal hero, a paranoid ruler sends an ambitious, disloyal one to a desk: ' + S([r.heroLoyal, r.heroRisky]));
+  assert(r.vetsCruel[2] > r.vetsDem[2] * 3, 'only the cruel and authoritarian clear the veterans\' camp: ' + S([r.vetsDem, r.vetsCruel]));
+  assert(top(r.kinFriend) === 0 && top(r.kinFoe) === 1, 'a liberal diplomat signs the frontier accord with a friend, a paranoid junta keeps the customs posts against a rival: ' + S([r.kinFriend, r.kinFoe]));
+  assert(top(r.shipsR) === 2 && top(r.shipsM) === 1 && r.shipsL[2] < r.shipsR[2], 'the right lets merchant lines buy, a militarist junta builds gunboats: ' + S([r.shipsL, r.shipsR, r.shipsM]));
+});
+
 test('AI governments answer the rest of the newer events by their politics and their leader', () => {
   const r = run(`(() => {
     const g = createGame('aiw2', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
@@ -4226,6 +4259,36 @@ test('railways and ports: seeded, built by the player and the ministries, raisin
   assert(r.dearer, 'mountains make railways dearer');
   assert(r.aiBuilt, 'AI nations build lines');
   assert(r.reseeded, 'old saves get their lines seeded');
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
+test('the reach of the state: remote provinces off the lines collect less tax, railways bring them back', () => {
+  const r = run(`(() => {
+    const mk = () => { const g = createGame('reach1', { model: 'continents', size: 'large', countries: 8 }); tick(g); g.pending.length = 0; return g; };
+    const g = mk();
+    const c = g.countries.filter(x => x.alive).sort((a, b) => provincesOf(g, b.id).length - provincesOf(g, a.id).length)[0];
+    const mine = provincesOf(g, c.id), cap = g.world.provinces[c.capital];
+    const capFull = cap._conn === 0 && provReach(cap) === 1;
+    // Without railways the far provinces slip from the state's hand; with trunk lines everywhere they come back.
+    const keep = mine.map(p => p.rail);
+    for (const p of mine) p.rail = 0; updateReach(g, c);
+    const bare = mine.map(p => provReach(p)), bareAll = reachOf(g, c).reach;
+    for (const p of mine) p.rail = INFRA.MAX; updateReach(g, c);
+    const lined = mine.map(p => provReach(p));
+    mine.forEach((p, i) => { p.rail = keep[i]; }); updateReach(g, c);
+    const someLow = Math.min(...bare) < 0.95, neverWorse = lined.every((v, i) => v >= bare[i] - 1e-9), inRange = bare.every(v => v >= REACH.FLOOR && v <= 1);
+    // Taxes: the same world with the state's reach everywhere full collects more, and its remote people keep less.
+    const g2 = createGame('reach1', { model: 'continents', size: 'large', countries: 8 });
+    const per = REACH.PER; REACH.PER = 0; tick(g2); g2.pending.length = 0; REACH.PER = per;
+    const c2 = g2.countries[c.id], far = mine.filter(p => provReach(p) < 0.97).map(p => p.id);
+    const inc = (game, ids) => ids.reduce((s, id) => { const p = game.world.provinces[id]; return s + POP_KEYS.reduce((t, k) => t + (p.inc[k] || 0) * (p.pops[k] || 0), 0); }, 0);
+    return { capFull, someLow, neverWorse, inRange, bareAll, base: c.econ.taxBase, baseFull: c2.econ.taxBase, far: far.length, incFar: inc(g, far), incFull: inc(g2, far), bad: __sane(g) };
+  })()`);
+  assert(r.capFull, 'the capital is reached in full');
+  assert(r.someLow && r.inRange, 'without railways the far provinces of a large nation collect less, never below the floor: ' + JSON.stringify(r));
+  assert(r.neverWorse, "railways never lower a province's reach");
+  assert(r.base < r.baseFull, 'a nation with remote provinces collects less tax than with full reach: ' + JSON.stringify(r));
+  if (r.far) assert(r.incFar > r.incFull, 'the people of remote provinces keep what is not collected: ' + JSON.stringify(r));
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 

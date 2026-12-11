@@ -1623,6 +1623,14 @@ Object.assign(UI, {
       if (o.blocked) continue;
       h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr</span></div>`;
     }
+    // The reach of the state (step 2): how much of the taxes owed here is collected, and why.
+    if (typeof provReach === 'function' && p._reach != null) {
+      const r = provReach(p), cut = !isFinite(p._conn);
+      const why = cut ? 'cut off from the capital: no road over our own land and no port to reach it by sea'
+        : r >= 0.999 ? 'close enough to the capital, by road or rail, for the state to collect in full'
+        : `far from the capital: the best way there, by road, railway or sea, is as long as ${(p._conn || 0).toFixed(1)} provinces of plain road (the state collects in full within ${REACH.FREE}); a railway here, or in the provinces between, brings it closer`;
+      h += `<div class="kv" title="Far from the capital and off the lines, the state collects less of what is owed in taxes (the people here keep the rest). The Railways and reach map mode shows it for every province."><span>🏛 Reach of the state</span><span class="${r < 0.85 ? 'warn' : ''}">${pct(r)} of taxes collected</span></div><div class="small muted" style="margin:0 0 4px">${esc(why.charAt(0).toUpperCase() + why.slice(1))}.</div>`;
+    }
     return h + '</div>';
   },
 
