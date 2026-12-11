@@ -4,6 +4,9 @@
 // gives for it, grouped by kind; earlier months below, folded. Each change can open the page it is
 // about. Read-only on the simulation.
 
+// The staples that are food: a shortage of these points to a hungry province first.
+const CHG_FOOD = ['grain', 'fish', 'meat', 'salt'];
+
 Object.assign(UI, {
   openChanges() {
     if (typeof Workspace === 'undefined') return;
@@ -26,9 +29,11 @@ Object.assign(UI, {
 
   // Where a change happens (step 3 of "Seeing the simulation move"): the province it belongs to, if it belongs
   // somewhere. Unrest rising or stability falling: the most restless province; a movement: the province with
-  // most of the classes it grows from (where it organizes on the map); a shortage or a dearer staple: a province
-  // in famine, going hungry or with a failed harvest, else the largest, where most mouths go without; the
-  // jobless of a class or a class's living standard: the province with most of that class. Read-only.
+  // most of the classes it grows from (where it organizes on the map); a shortage of a staple or a dearer staple
+  // (isStapleGood, changes.js; keys 'short:<good>' and 'price:<good>'): for food, a province in famine, going
+  // hungry or with a failed harvest, else (and for clothes and fuel) the largest, where most mouths go without;
+  // a class's living standard: the province with most of that class. Joblessness has no province: the
+  // simulation keeps unemployment for the nation only. Read-only.
   // Returns { prov, why } or null.
   chgPlace(g, c, it) {
     if (!g || !c || !it) return null;
@@ -43,15 +48,15 @@ Object.assign(UI, {
     }
     if (kind === 'mv' && typeof MS_MOVEMENT_BASE !== 'undefined' && MS_MOVEMENT_BASE[sub]) {
       const base = MS_MOVEMENT_BASE[sub], p = most(p => base.reduce((t, x) => t + (p.pops[x] || 0), 0));
-      return { prov: p.id, why: `where most of its people live` };
+      return { prov: p.id, why: 'where most of the classes it grows from live' };
     }
-    if ((kind === 'shortage' || kind === 'price') && GOODS[sub] && GOODS[sub].cat === 'basic' && it.d > 0) {
-      const hungry = provs.filter(p => p.famine || (p.hunger || 0) >= 0.5 || p.harvest);
+    if ((kind === 'short' || kind === 'price') && typeof isStapleGood === 'function' && isStapleGood(sub) && it.d > 0) {
+      const food = CHG_FOOD.includes(sub), hungry = food ? provs.filter(p => p.famine || (p.hunger || 0) >= 0.5 || p.harvest) : [];
       if (hungry.length) { const p = hungry.sort((a, b) => (b.famine ? 2 : 0) + (b.hunger || 0) - (a.famine ? 2 : 0) - (a.hunger || 0))[0]; return { prov: p.id, why: p.famine ? 'in famine' : p.harvest ? 'a failed harvest' : 'going hungry' }; }
       const p = most(p => p.pop || 0);
       return { prov: p.id, why: 'where most mouths go without' };
     }
-    if ((kind === 'sol' || kind === 'jobless') && POP_TYPES[sub]) {
+    if (kind === 'sol' && POP_TYPES[sub]) {
       const p = most(p => p.pops[sub] || 0);
       return { prov: p.id, why: `where most ${POP_TYPES[sub].name.toLowerCase()} live` };
     }
@@ -70,7 +75,8 @@ Object.assign(UI, {
   },
 
   // The month in one line (step 4): while the game runs fast (speed 3 and up), the largest change of the
-  // latest month, or of the last three when the latest was quiet, under the date. A click opens the report.
+  // latest month, or of the last three when the latest was quiet, at the right end of the alert bar under the
+  // date, beside the alerts rather than over them. A click opens the report.
   monthLineEntry(g) {
     const C = g && g.changes;
     if (!C || C.player !== g.player || !C.months.length) return null;
@@ -82,12 +88,12 @@ Object.assign(UI, {
     const el = document.getElementById('month-line');
     if (!el) return;
     const g = App.game, fast = (App.speed || 0) >= 3, E = fast && g && !this.choosing ? this.monthLineEntry(g) : null;
-    if (!E) { if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } return; }
+    if (!E) { if (!el.hidden) { el.hidden = true; el.innerHTML = ''; if (this.syncAlertbar) this.syncAlertbar(); } return; }
     const it = E.it, cls = it.good === true ? 'good' : it.good === false ? 'bad' : 'muted';
     const html = `<span class="ml-date">${esc(gameDate(g, E.m))}</span><span class="${cls}">${it.d > 0 ? '▲' : '▼'}</span> ${esc(it.text)}`;
     if (el.innerHTML !== html) el.innerHTML = html;
     el.title = 'The biggest change of the month. Click for the whole report: what changed, and why.';
-    el.hidden = false;
+    if (el.hidden) { el.hidden = false; if (this.syncAlertbar) this.syncAlertbar(); }
     if (!el._wired) { el._wired = true; el.addEventListener('click', () => this.openChanges()); }
   },
 

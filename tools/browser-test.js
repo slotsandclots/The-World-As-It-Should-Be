@@ -106,6 +106,38 @@ const { chromium } = require('playwright');
       return /data-act="chgplace"/.test(html) ? 'ok:' + P.prov : 'the entry has no place link';
     });
     if (!/^ok:/.test(pl)) errors.push('Changes should point to their province: ' + pl);
+    // A staple short or dearer ('short:grain', 'price:grain', the keys changes.js builds) points to a province in
+    // famine when there is one, else to the largest; clothes go to the largest even then; steel and falling
+    // prices have no place.
+    const st = await page.evaluate(() => {
+      const g = App.game, c = UI.player(), out = [];
+      const provs = g.world.provinces.filter(p => p.owner === c.id && p.pops && p.occ == null);
+      if (provs.length < 2) return 'skip';
+      if (!isStapleGood('grain') || !isStapleGood('clothes') || isStapleGood('steel')) out.push('isStapleGood should follow NEEDS.basic');
+      const saved = provs.map(p => [p, p.famine, p.hunger, p.harvest]);
+      provs.forEach(p => { p.famine = undefined; p.hunger = undefined; p.harvest = undefined; });
+      const largest = provs.reduce((b, p) => ((p.pop || 0) > (b.pop || 0) ? p : b), provs[0]);
+      const target = provs.find(p => p !== largest);
+      try {
+        for (const key of ['short:grain', 'price:grain']) {
+          const P = UI.chgPlace(g, c, { key, d: 1 });
+          if (!P || P.prov !== largest.id) out.push(key + ' with no hunger should point to the largest province: ' + JSON.stringify(P));
+        }
+        target.famine = { since: g.month, cause: 'test', dead: 0 };
+        for (const key of ['short:grain', 'price:grain']) {
+          const P = UI.chgPlace(g, c, { key, d: 1 });
+          if (!P || P.prov !== target.id || P.why !== 'in famine') out.push(key + ' should point to the province in famine: ' + JSON.stringify(P));
+        }
+        const html = UI.chgEntryHtml({ key: 'short:grain', d: 1, text: 'x', short: 'shortage', _latest: true });
+        if (!html.includes(`data-prov="${target.id}"`)) out.push('a planted grain shortage should link to the province in famine');
+        const Pc = UI.chgPlace(g, c, { key: 'short:clothes', d: 1 });
+        if (!Pc || Pc.prov !== largest.id) out.push('a clothes shortage should point to the largest province: ' + JSON.stringify(Pc));
+        if (UI.chgPlace(g, c, { key: 'price:steel', d: 1 })) out.push('steel is no staple and should have no place');
+        if (UI.chgPlace(g, c, { key: 'price:grain', d: -1 })) out.push('cheaper grain should have no place');
+      } finally { saved.forEach(([p, f, h, hv]) => { p.famine = f; p.hunger = h; p.harvest = hv; }); }
+      return out.length ? out.join('; ') : 'ok';
+    });
+    if (st !== 'ok' && st !== 'skip') errors.push('Staple changes should point to their province: ' + st);
     else {
       await page.evaluate(pid => UI.handleAct('chgplace', { prov: pid }), pl.slice(3));
       const sel = await page.evaluate(() => UI.selProv);
@@ -118,9 +150,12 @@ const { chromium } = require('playwright');
       const E = UI.monthLineEntry(App.game);
       App.speed = 3; UI.renderMonthLine();
       const el = document.getElementById('month-line'), shown = !el.hidden, text = el.textContent;
+      // In the alert bar's flow, at its right end, so it covers neither the alerts nor the outliner.
+      const bar = document.getElementById('alertbar'), inBar = el.parentElement === bar && !bar.classList.contains('hidden');
       App.speed = 0; UI.renderMonthLine();
-      return { has: !!E, shown, text, hiddenAfter: el.hidden, expect: E ? E.it.text : null };
+      return { has: !!E, shown, text, inBar, hiddenAfter: el.hidden, expect: E ? E.it.text : null };
     });
+    if (ml.has && !ml.inBar) errors.push('The month line should show in the alert bar: ' + JSON.stringify(ml));
     if (ml.has && (!ml.shown || !ml.text.includes(ml.expect))) errors.push('The month line should show the month\'s biggest change at speed: ' + JSON.stringify(ml));
     if (!ml.hiddenAfter) errors.push('The month line should hide when the game is paused: ' + JSON.stringify(ml));
   }

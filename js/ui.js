@@ -853,9 +853,16 @@ const UI = {
       sub.querySelectorAll('button').forEach(b => { b.classList.toggle('active', b.dataset.tab === this.tab && !this.choosing); b.disabled = this.choosing; });
     }
     $('#choose-banner').classList.toggle('hidden', !this.choosing);
-    const ab = $('#alertbar');
-    if (ab) { const html = c && typeof alertBarHtml === 'function' ? alertBarHtml(g, c) : ''; ab.innerHTML = html; ab.classList.toggle('hidden', !html); }
+    // The chips go in their own span: the month in one line (ui-changes.js) sits at the bar's right end.
+    const chips = $('#alert-chips');
+    if (chips) { const html = c && typeof alertBarHtml === 'function' ? alertBarHtml(g, c) : ''; chips.innerHTML = html; this.syncAlertbar(); }
     this.renderOutliner();
+  },
+
+  // The alert bar shows while it has chips or the month in one line.
+  syncAlertbar() {
+    const ab = $('#alertbar'), chips = $('#alert-chips'), ml = document.getElementById('month-line');
+    if (ab) ab.classList.toggle('hidden', !(chips && chips.innerHTML) && !(ml && !ml.hidden));
   },
 
   initOutliner() {
