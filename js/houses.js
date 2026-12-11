@@ -175,7 +175,8 @@ function generateRoyalFamily(game, c, h, R, heirCh) {
   const rng = kinRng(game), Y = YR(), now = game.month;
   const ra = personAge(game, R);
   // Parents
-  const fBorn = R.born - rng.int(22, 38) * Y, mBorn = fBorn + rng.int(-2, 10) * Y;
+  // The mother is at least 18 at the ruler's birth (a younger wife than the father, but not a child).
+  const fBorn = R.born - rng.int(22, 38) * Y, mBorn = Math.min(fBorn + rng.int(-2, 10) * Y, R.born - 18 * Y);
   const fAge = (now - fBorn) / Y, mAge = (now - mBorn) / Y;
   const father = newPerson(game, { female: false, last: R.last, born: fBorn, house: h.id,
     died: fAge > 78 || rng.chance(0.75) ? Math.min(now - 1, R.born + rng.int(15, Math.max(16, ra)) * Y) : null });
