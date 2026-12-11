@@ -1201,8 +1201,9 @@ Object.assign(UI, {
     return '<div class="small" style="margin-top:6px"><b>Promises:</b> ' + P.map(pr => {
       const broken = promiseBrokenBy(pr, c.policy), F = promiseHolder(c, pr);
       const cost = F.party ? `the ${esc(F.name)} will not take our word again for five years${GOVS[c.gov].elections === 'free' ? `, and legitimacy falls by ${BUDGET_BILL.PARTY_BROKEN}` : ''}` : `the ${esc(F.name)} lose ${Math.round(brokenPromiseCost(g, c))} loyalty at once, their leader remembers it for years, and they ask more next time`;
-      const when = pr.pending ? 'for two years once the budget passes (it lapses if the bill fails)' : `until ${gameDate(g, pr.until)}`;
-      return `<span class="${broken ? 'bad' : 'muted'}" title="Made in ${gameDate(g, pr.month)}${pr.pending ? ', for their votes on the budget bill' : ''}. Moving the slider back breaks it: ${cost}.">${F.icon} ${esc(POLICY_LIMITS[pr.key].label)} ${pr.dir > 0 ? 'at least' : 'at most'} ${esc(policyLabel(pr.key, pr.to))} for the ${esc(F.name)} ${when}${broken ? ' <b>· the sliders break it this month</b>' : ''}</span>`;
+      const bill = pr.lawBill ? 'the law passes' : 'the budget passes';
+      const when = pr.pending ? `for two years once ${bill} (it lapses if the bill fails)` : `until ${gameDate(g, pr.until)}`;
+      return `<span class="${broken ? 'bad' : 'muted'}" title="Made in ${gameDate(g, pr.month)}${pr.pending ? (pr.lawBill ? ', for their votes on the law reform' : ', for their votes on the budget bill') : ''}. Moving the slider back breaks it: ${cost}.">${F.icon} ${esc(POLICY_LIMITS[pr.key].label)} ${pr.dir > 0 ? 'at least' : 'at most'} ${esc(policyLabel(pr.key, pr.to))} for the ${esc(F.name)} ${when}${broken ? ' <b>· the sliders break it this month</b>' : ''}</span>`;
     }).join(' · ') + '</div>';
   },
 
