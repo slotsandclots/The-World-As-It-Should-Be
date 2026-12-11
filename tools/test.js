@@ -7160,14 +7160,18 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
     // The labor movement asks for health care once pensions and insurance are at the top.
     c.laws.pensions = 'state'; c.laws.unemployment = 'generous'; c.laws.healthcare = 'private'; const ld = laborDemand(c);
     // An AI government lifts health and education to the floors its laws set.
+    // With lenders willing (the deficit rule held off), so the floor-keeping is what is measured.
     const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury);
+    const room = deficitRoom; deficitRoom = () => 1;
     for (let i = 0; i < 48; i++) { tick(g); g.pending.length = 0; }
+    deficitRoom = room;
     const aiH = a.alive ? a.policy.health : 99, aiE = a.alive ? a.policy.education : 99;
-    // Unless the bond market forces cuts: a deficit beyond what lenders will fund comes first (aiPolicy).
-    const squeezed = a.alive && a.budget ? annualize(-a.budget.net) / Math.max(1e-6, a.gdpNom || a.gdp) > deficitRoom(a, a.fiscalStance) : false;
+    // Under the deficit rule, outside a debt crisis, cuts stop at the floors.
+    a.policy.health = 2.6; a.debt = a.debt || {}; a.debt.crisis = 0; const nb = a.budget; a.budget = Object.assign({}, nb, { net: -(a.gdpNom || a.gdp) * 0.5 }); const rc = g.rng.chance; g.rng.chance = () => true;
+    aiPolicy(g, a); g.rng.chance = rc; const cutH = a.policy.health; a.budget = nb;
     const outlook = socialLawOutlook(c, 'healthcare', 'public') + ' | ' + socialLawOutlook(c, 'schooling', 'secondary');
     const saved = deserializeGame(serializeGame(g));
-    return { allPresets, presets, floors, privP, privC, insW, insP, pubP, pubC, wA, wB, shortP, lit, iA, iB, free, sd, clerMet, sdTop, flagCleared, ld: ld && ld.cat + ':' + ld.opt, aiH, aiE, squeezed, outlook,
+    return { allPresets, presets, floors, privP, privC, insW, insP, pubP, pubC, wA, wB, shortP, lit, iA, iB, free, sd, clerMet, sdTop, flagCleared, ld: ld && ld.cat + ':' + ld.opt, aiH, aiE, cutH, outlook,
       kept: saved.countries[0].laws.healthcare === c.laws.healthcare && saved.countries[0].laws.schooling === c.laws.schooling, bad: __sane(g) };
   })()`);
   assert(r.allPresets && r.presets === 'public/secondary private/church', 'presets by regime: ' + JSON.stringify(r));
@@ -7178,7 +7182,8 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
   assert(r.iB < r.iA - 10, 'schools below their floor anger the intelligentsia: ' + JSON.stringify(r));
   assert(r.sd === 'primary' && r.sdTop === null && r.clerMet && r.flagCleared, 'the liberal and clerical demands follow the schooling law: ' + JSON.stringify(r));
   assert(r.ld === 'healthcare:insurance', 'the labor movement asks for health care next: ' + JSON.stringify(r));
-  assert(r.squeezed || (r.aiH >= 2.5 * 0.85 && r.aiE >= 4 * 0.85), 'an AI government pays the floors its laws set, unless lenders force cuts: ' + JSON.stringify(r));
+  assert(r.aiH >= 2.5 * 0.95 && r.aiE >= 4 * 0.95, 'an AI government pays the floors its laws set: ' + JSON.stringify(r));
+  assert(r.cutH >= 2.5 - 1e-9 && r.cutH <= 2.6, 'outside a debt crisis an AI government cuts down to the floor, not below it: ' + JSON.stringify(r));
   assert(/% of GDP/.test(r.outlook) && /Literacy could reach/.test(r.outlook), 'the law cards say what they promise and cost: ' + r.outlook);
   assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
 });
