@@ -2977,7 +2977,7 @@ test('AI nations face the everyday events too, and decide by their politics', ()
     const g = createGame('ai-events', { size: 'small', countries: 12 });
     const seen = {}, strike = { left: {}, right: {} }, keep = resolveEventFor;
     resolveEventFor = (game, c, ev, i, ctx) => {
-      if (!ev.journal) seen[ev.id] = (seen[ev.id] || 0) + 1; // the journal's goals are their own system (journal.js), counted apart
+      if (!ev.journal && !ev.stirring) seen[ev.id] = (seen[ev.id] || 0) + 1; // the journal's goals and the silent systems' choices are their own systems (journal.js, stirrings.js), counted apart
       if (ev.id === 'strike') { const side = c.ideo.econ < -0.2 ? 'left' : c.ideo.econ > 0.2 ? 'right' : null; if (side) strike[side][i] = (strike[side][i] || 0) + 1; }
       return keep(game, c, ev, i, ctx);
     };
