@@ -171,6 +171,9 @@ test('a save from before the new goods (14l) loads with their industries laid do
   const r = run(`(() => { const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
     // Make the save look like one from before the first batch: no new goods, resources or buildings.
     const d = JSON.parse(serializeGame(g));
+    // The same save with the new goods kept, played on as the yardstick (the world may have a slump of its own).
+    const same = deserializeGame(JSON.stringify(d));
+    for (let i = 0; i < 12; i++) { tick(same); same.pending.length = 0; }
     const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of NEW_GOODS) delete o[k]; for (const k in o) strip(o[k]); } };
     strip(d.countries); strip(d.worldMarket);
     for (const e of d.provEcon) { if (e.res) { delete e.res.salt; delete e.res.sulfur; delete e.res.stone; } e.b = e.b.filter(b => !NEW_GOODS.includes(Object.keys(BUILDINGS[b.t].out)[0])); }
@@ -178,11 +181,11 @@ test('a save from before the new goods (14l) loads with their industries laid do
     const lv = {}; for (const p of h.world.provinces) for (const b of p.buildings || []) lv[b.t] = (lv[b.t] || 0) + b.level;
     for (let i = 0; i < 12; i++) { tick(h); h.pending.length = 0; }
     const dear = NEW_GOODS.filter(k => h.worldMarket.prices[k] > GOODS[k].base * 2);
-    return { lv, dear, gdp0, gdp: c.gdp, bad: __sane(h) }; })()`);
+    return { lv, dear, gdp0, gdp: c.gdp, gdpSame: same.countries[0].gdp, bad: __sane(h) }; })()`);
   assert(r.bad.length === 0, r.bad.join('; '));
   for (const t of ['saltWorks', 'sawmill', 'cementWorks', 'chemicalWorks', 'cannery', 'tailor']) assert(r.lv[t] > 0, 'an old save should get its ' + t + ': ' + JSON.stringify(r.lv));
   assert(r.dear.length <= 2, 'the new goods should not sit at the price ceiling a year on: ' + r.dear.join(', '));
-  assert(r.gdp > r.gdp0 * 0.9, 'an old save should not fall into a slump: ' + r.gdp0 + ' → ' + r.gdp);
+  assert(r.gdp > r.gdpSame * 0.9, 'an old save should not fall into a slump of its own: ' + r.gdp0 + ' → ' + r.gdp + ' (the same save with the new goods: ' + r.gdpSame + ')');
 });
 
 test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
