@@ -110,17 +110,17 @@ const { chromium } = require('playwright');
     const was3d = await page.evaluate(() => !!(App.map3d && App.map3d.active));
     if (was3d) await page.click('#map-3d');
     const life = await page.evaluate(() => {
-      for (let i = 0; i < 30; i++) MapLife.draw(performance.now(), MapLife.active());
+      for (let i = 0; i < 30; i++) MapLife.draw(MapLife.clock, MapLife.active());
       const s = MapLife.snap, kinds = [...new Set(MapLife.hits.map(h => h.kind))];
       const tips = kinds.map(k => MapLife.tipHtml(MapLife.hits.find(h => h.kind === k)));
-      MapLife.toggle(false); MapLife.draw(performance.now(), MapLife.active());
+      MapLife.toggle(false); MapLife.draw(MapLife.clock, MapLife.active());
       const offHits = MapLife.hits.length; MapLife.toggle(true);
       // A layer turned off draws none of its kind; news becomes a vignette where it happened.
-      MapLife.setLayer('trade', false); MapLife.draw(performance.now(), true);
+      MapLife.setLayer('trade', false); MapLife.draw(MapLife.clock, true);
       const tradeOff = MapLife.hits.some(h => h.kind === 'trade'); MapLife.setLayer('trade', true);
       const g = App.game, c = g.countries[g.player];
       g.log.push({ m: g.month, text: `Bank run in ${c.name}! Banks close their doors and savers lose a fifth of their money.`, kind: 'crisis', ids: [c.id] });
-      MapLife.draw(performance.now(), true);
+      MapLife.draw(MapLife.clock, true);
       const vig = MapLife.vignettes.find(v => v.cap === 'Bank run' && v.cid === c.id);
       g.log.pop();
       return { lanes: s ? s.lanes.length : 0, works: s ? s.works.length : 0, kinds, tips, offHits, tradeOff, vig: vig ? vig.prov === c.capital : null,
@@ -134,6 +134,24 @@ const { chromium } = require('playwright');
     if (life.tradeOff) errors.push('Life on the map still draws trade with its layer turned off');
     if (life.menu < 6) errors.push('The life-on-the-map menu should list everything and each layer: ' + life.menu);
     if (life.vig !== true) errors.push('A bank run in the player\'s nation should show as a vignette at its capital: ' + life.vig);
+    // Life keeps the game's time: paused, nothing moves however long the frames run; at a speed it moves,
+    // and faster at a faster speed.
+    const pace = await page.evaluate(() => {
+      const speed = App.speed, clearTimer = () => { clearInterval(App.timer); App.timer = null; };
+      const run = (s, frames) => { App.speed = s; MapLife.lastT = 0; const c0 = MapLife.clock; for (let i = 0; i <= frames; i++) MapLife.tick(1000 + i * 16); return MapLife.clock - c0; };
+      clearTimer();
+      const paused = run(0, 60), normal = run(2, 60), fast = run(4, 60);
+      // Ships stand still while paused: the same frame twice draws them in the same place.
+      App.speed = 0;
+      const spots = () => { MapLife.frame(performance.now()); return MapLife.hits.filter(h => h.kind === 'trade').map(h => Math.round(h.x) + ',' + Math.round(h.y)).join(' '); };
+      const a = spots(); const t = performance.now(); while (performance.now() - t < 120) { /* wall time passes */ }
+      const b = spots();
+      App.setSpeed(speed);
+      return { paused, normal, fast, still: a === b && a.length > 0 };
+    });
+    if (pace.paused !== 0) errors.push('Life on the map moves while the game is paused: ' + JSON.stringify(pace));
+    if (!(pace.normal > 0) || !(pace.fast > pace.normal)) errors.push('Life on the map should move at speed, faster at a faster speed: ' + JSON.stringify(pace));
+    if (!pace.still) errors.push('Ships and trains should stand still while the game is paused: ' + JSON.stringify(pace));
     if (was3d) await page.click('#map-3d');
   }
   // Life on the 3D tabletop: zoomed in, the same trade lanes drive the ships and goods trains, the same works
@@ -150,13 +168,19 @@ const { chromium } = require('playwright');
       const near = { ships: n('ships'), trains: n('locos'), cars: n('cars'), smoke: m.smokeMesh.geometry.instanceCount, sites: n('scaffolds'),
         works: m.life.works.size, relief: MapLife.relief, vehicles: MapLife.vehicles(g, MapLife.time(performance.now())).length };
       near.kinds = [...new Set(MapLife.hits.map(h => h.kind))];
+      // Paused, the ships and trains stand still however long the frames run.
+      const speed = App.speed; App.speed = 0;
+      const pose = () => ['ships', 'locos'].map(k => Array.from(m.life[k].posArr.slice(0, 4 * n(k))).concat(Array.from(m.life[k].scArr.slice(0, n(k)))).map(v => v.toFixed(4)).join(',')).join('|');
+      step(); const pose0 = pose(); const w0 = performance.now(); while (performance.now() - w0 < 120) { /* wall time passes */ }
+      step(); const still3d = pose() === pose0;
+      App.speed = speed;
       MapLife.setLayer('trade', false); step();
       const tradeOff = n('ships') + n('locos'); MapLife.setLayer('trade', true);
       MapLife.toggle(false); const offAll = step(); MapLife.toggle(true);
       m.setStyleMode('paper'); step();
       const paper = { relief: MapLife.relief, kinds: [...new Set(MapLife.hits.map(h => h.kind))] };
       m.setStyleMode(style); Object.assign(m.goal, cam); m.cam = Object.assign({}, cam); m.dirty = true;
-      return { near, tradeOff, offAll, paper, sites: Object.keys(snap.sites).length };
+      return { near, tradeOff, offAll, paper, still3d, sites: Object.keys(snap.sites).length };
     });
     const nr = life3d.near;
     if (!(nr.ships + nr.trains > 0) || nr.ships + nr.trains !== nr.vehicles) errors.push('The 3D map should carry every trade-lane ship and train: ' + JSON.stringify(nr));
@@ -164,6 +188,7 @@ const { chromium } = require('playwright');
     if (!nr.works || !nr.smoke) errors.push('The 3D map should smoke at the industrial centres: ' + JSON.stringify(nr));
     if (life3d.sites && !nr.sites) errors.push('The 3D map should show building sites: ' + JSON.stringify(nr));
     if (nr.relief < 0.99 || nr.kinds.indexOf('trade') < 0) errors.push('Ships and trains on the 3D map should say what they are when hovered: ' + JSON.stringify(nr));
+    if (!life3d.still3d) errors.push('Ships and trains on the 3D map should stand still while the game is paused');
     if (life3d.tradeOff) errors.push('The 3D map still draws ships or trains with the trade layer off');
     if (life3d.offAll) errors.push('The 3D map still draws life with it turned off: ' + life3d.offAll);
     if (life3d.paper.relief > 0.01 || life3d.paper.kinds.indexOf('trade') < 0) errors.push('Zoomed out to the paper atlas, the 3D map should draw life in ink: ' + JSON.stringify(life3d.paper));

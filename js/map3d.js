@@ -1195,8 +1195,9 @@ class Map3D {
     const game = typeof App !== 'undefined' ? App.game : null;
     const live = !!(ML && game && game.world === this.world && ML.active() && ML.snap && ML.snap.game === game);
     if (live) {
-      const T = ML.time(t), layers = ML.layers, sm = L.smoke;
-      this._lifeT = t;
+      // Life keeps the game's time (MapLife.tick): paused, the ships and trains stand still.
+      const now = ML.tick(t), T = ML.time(now), layers = ML.layers, sm = L.smoke;
+      this._lifeT = now;
       const puff = (x, y, z, lift, speed, phase, size, tint) => {
         if (counts.smoke >= sm.cap) return;
         const o = counts.smoke++ * 4;
