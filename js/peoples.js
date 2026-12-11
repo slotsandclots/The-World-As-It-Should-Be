@@ -256,7 +256,8 @@ function migrate(game) {
     const sol = provinceSol(p), danger = p.occ != null ? 30 : 0;
     if (sol > 70 && !danger) continue;
     // Emigration forbidden, or helped on its way (stirrings.js).
-    const emig = typeof emigrationFactor === 'function' ? emigrationFactor(game, c) : 1;
+    // A ban stops those seeking work abroad, not those fleeing occupation.
+    const emig = danger ? 1 : typeof emigrationFactor === 'function' ? emigrationFactor(game, c) : 1;
     if (!emig) continue;
     let best = null, bv = 0, wall = null, wv = 0;
     for (const q of p.neighbors) {

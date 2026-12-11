@@ -67,6 +67,8 @@ function refugeeStance(game, c) {
 
 // The player sets the stance (or 'auto' to follow the laws and politics as AI countries do).
 function setRefugeeStance(game, c, stance) {
+  // The player's own choice replaces a stance chosen in answer to a wave (stirrings.js) for good.
+  delete c.refugeeStanceUntil; delete c.refugeeStancePrev;
   if (stance === 'auto') { delete c.refugeeStance; return { ok: true, msg: `Our border follows our migration law: refugees ${REFUGEE_STANCES[defaultRefugeeStance(game, c)].short}.` }; }
   if (!REFUGEE_STANCES[stance]) return { ok: false, msg: 'No such stance.' };
   c.refugeeStance = stance;

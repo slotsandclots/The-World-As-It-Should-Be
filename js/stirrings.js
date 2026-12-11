@@ -189,9 +189,9 @@ function assimilationFactor(game, c) { return c.assimUntil > game.month ? 1.5 : 
 
 // ------------------------------------------------------------------ helpers for the answers
 
-// Nations that lack a technology and would pay for it: at peace with us and not hostile, richest first.
+// Nations working on a technology we have, who would pay for licenses: at peace with us and not hostile, richest first.
 function stBuyers(game, c, tech) {
-  return game.countries.filter(o => o.alive && o.id !== c.id && o.research && !hasTech(o, tech) && !atWarWith(game, c.id, o.id) && relation(game, c.id, o.id) >= -10)
+  return game.countries.filter(o => o.alive && o.id !== c.id && o.research && o.research.current === tech && !atWarWith(game, c.id, o.id) && relation(game, c.id, o.id) >= -10)
     .sort((a, b) => stGdp(b) - stGdp(a)).slice(0, STIR.BUYERS);
 }
 // Research gained toward a technology: months of the nation's own rate if it is working on it.
@@ -227,7 +227,7 @@ EVENTS.push(
     setup: (game, c, ctx) => ({ tech: ctx && ctx.tech ? ctx.tech : (c.research && c.research.done.length ? c.research.done[c.research.done.length - 1] : null) }),
     text: (game, c, ctx) => {
       const buyers = stBuyers(game, c, ctx.tech);
-      return `Our scientists have mastered ${stTechName(ctx).toLowerCase()}. Our manufacturers want it kept at home, where it gives them an edge. ${buyers.length ? `${formalName(buyers[0])}${buyers.length > 1 ? ' and others' : ''} would pay for licenses.` : 'Few abroad could pay for it.'} The professors would publish it for the whole world and take the credit.`;
+      return `Our scientists have mastered ${stTechName(ctx).toLowerCase()}. Our manufacturers want it kept at home, where it gives them an edge. ${buyers.length ? `${formalName(buyers[0])}${buyers.length > 1 ? ' and others' : ''} are working on it and would pay for licenses.` : 'No one abroad is working on it yet, so there is no one to sell licenses to.'} The professors would publish it for the whole world and take the credit.`;
     },
     options: [
       { label: 'Keep it for our own industry', fx: { business: 3, intelligentsia: -1 },
@@ -235,7 +235,7 @@ EVENTS.push(
         run: (game, c, ctx) => {
           const R = ensureResearch(c);
           R.secret = { tech: ctx.tech, until: game.month + STIR.SECRET };
-          return `Our firms keep ${stTechName(ctx).toLowerCase()} to themselves: for ${STIR.SECRET / 12} years no foreign request for it will be granted.`;
+          return `Our firms keep ${stTechName(ctx).toLowerCase()} to themselves: for ${yearsOf(STIR.SECRET)} years no foreign request for it will be granted.`;
         } },
       { label: 'Sell licenses abroad', fx: { business: 1 }, cond: (game, c, ctx) => stBuyers(game, c, ctx.tech).length > 0,
         ai: (game, c) => 0.5 + Math.max(0, c.ideo.econ) * 0.6 + (c.treasury < 0 ? 0.3 : 0),
@@ -514,7 +514,7 @@ EVENTS.push(
       const n = getNeighbors(game, c.id).find(id => game.countries[id].alive);
       return { from: n != null ? n : null };
     },
-    text: (game, c, ctx) => `Columns of people fleeing the fighting in the ${stName(game, ctx.from)} have reached our border posts: families with carts, the wounded, children. Our border is ${REFUGEE_STANCES[refugeeStance(game, c)].name.toLowerCase()} today. The ministers want a decision for the months ahead. (It holds for ${STIR.WAVE_MONTHS / 12} years; the Peoples tab can change it.)`,
+    text: (game, c, ctx) => `Columns of people fleeing the fighting in the ${stName(game, ctx.from)} have reached our border posts: families with carts, the wounded, children. Our border is ${REFUGEE_STANCES[refugeeStance(game, c)].name.toLowerCase()} today. The ministers want a decision for the months ahead. (It holds for ${yearsOf(STIR.WAVE_MONTHS)} years; the Peoples tab can change it.)`,
     options: [
       { label: 'Open the border to all of them', fx: { intelligentsia: 2 },
         ai: (game, c) => 0.3 + Math.max(0, -c.ideo.auth) * 0.6 + (c.laws && c.laws.migration === 'open' ? 0.4 : 0),
@@ -538,13 +538,13 @@ EVENTS.push(
       { label: 'Help them on their way', fx: { money: -0.0003, landowners: -2 },
         ai: (game, c) => 0.3 + Math.max(0, c.ideo.econ) * 0.4 + ((c.econ && c.econ.unemployment) || 0) * 4,
         // The passages are paid to the shipping lines, whose owners live in the capital.
-        run: (game, c) => { c.emigHelp = game.month + STIR.EMIG_MONTHS; spendInCapital(game, c, 0.0003, ['capitalists']); return `Assisted passages for ${STIR.EMIG_MONTHS / 12} years: more leave, and fewer go hungry at home.`; } },
+        run: (game, c) => { c.emigHelp = game.month + STIR.EMIG_MONTHS; spendInCapital(game, c, 0.0003, ['capitalists']); return `Assisted passages for ${yearsOf(STIR.EMIG_MONTHS)} years: more leave, and fewer go hungry at home.`; } },
       { label: 'Public works in the provinces they leave', fx: { workers: 2, landowners: 1 },
         ai: (game, c) => 0.4 + Math.max(0, -c.ideo.econ) * 0.5 + (c.treasury > 0 ? 0.3 : 0),
         run: (game, c) => { const ps = stPoorest(game, c, 3); stSpend(game, c, ps, 0.0015, ['peasants', 'laborers']); return `Roads, drains and schools are built in ${ps.map(p => p.name).join(', ')}, and the wages stay there.`; } },
       { label: 'Forbid them to leave', fx: { freedom: -3, landowners: 3, intelligentsia: -2 },
         ai: (game, c) => 0.1 + Math.max(0, c.ideo.auth) * 0.8,
-        run: (game, c) => { c.emigBan = game.month + STIR.EMIG_MONTHS; return `No one may emigrate for ${STIR.EMIG_MONTHS / 12} years. The ports are watched.`; } },
+        run: (game, c) => { c.emigBan = game.month + STIR.EMIG_MONTHS; return `No one may emigrate for ${yearsOf(STIR.EMIG_MONTHS)} years. The ports are watched.`; } },
     ],
   },
   {
@@ -557,10 +557,10 @@ EVENTS.push(
     options: [
       { label: 'Schools and papers in our language for them', fx: { money: -0.0008, intelligentsia: 2 },
         ai: (game, c) => 0.3 + Math.max(0, -c.ideo.econ) * 0.4 + (c.treasury > 0 ? 0.3 : 0),
-        run: (game, c) => { c.assimUntil = game.month + STIR.EMIG_MONTHS; spendInCapital(game, c, 0.0008, ['clerks']); return `For ${STIR.EMIG_MONTHS / 12} years, newcomers and minorities take on our language and ways half again as fast.`; } },
+        run: (game, c) => { c.assimUntil = game.month + STIR.EMIG_MONTHS; spendInCapital(game, c, 0.0008, ['clerks']); return `For ${yearsOf(STIR.EMIG_MONTHS)} years, newcomers and minorities take on our language and ways half again as fast.`; } },
       { label: 'Quotas at the border', fx: { workers: 2, business: -2 },
         ai: (game, c) => 0.2 + Math.max(0, c.ideo.auth) * 0.5 + (c.movements && c.movements.nationalist ? c.movements.nationalist.support / 50 : 0),
-        run: (game, c) => { c.immigQuota = game.month + STIR.EMIG_MONTHS; return `For ${STIR.EMIG_MONTHS / 12} years, far fewer may settle among us.`; } },
+        run: (game, c) => { c.immigQuota = game.month + STIR.EMIG_MONTHS; return `For ${yearsOf(STIR.EMIG_MONTHS)} years, far fewer may settle among us.`; } },
       { label: 'Let them settle where they will', fx: { business: 2 },
         ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 0.5,
         run: (game, c) => { evMoveShift(c, 'nationalist', 2, 2); return 'The factories fill. So do the nationalists\' meetings.'; } },
