@@ -2351,7 +2351,9 @@ test('who wins, who loses: a reform shows each interest group what the law reall
       for (const f of FACTION_KEYS) c2.factions[f] = c.factions[f];
       enactLaw(g2, c2, cat, opt);
       const listed = new Set(W.groups.map(x => x.key));
-      for (const x of W.groups) { checked++; const d = Math.abs(x.after - c2.factions[x.key]); worst = Math.max(worst, d); if (d > 1e-9) matches = false; }
+      // The copy is a save, whose numbers are rounded to 6 digits (saveReplacer): economic pain read from them
+      // (the year's deflation, for example) can differ in the 7th digit, so the match allows 1e-5.
+      for (const x of W.groups) { checked++; const d = Math.abs(x.after - c2.factions[x.key]); worst = Math.max(worst, d); if (d > 1e-5) matches = false; }
       for (const f of FACTION_KEYS) if (!listed.has(f) && Math.abs(c2.factions[f] - c.factions[f]) >= 0.05) missing = false;
       // The meter as the simulation computes it, with this nation's clout and the loyalties after the law.
       if (Math.abs(W.support - (meter(Object.assign({}, c, { factions: c2.factions })) - meter(c))) > 1e-6) supportOk = false;

@@ -105,7 +105,7 @@ const FUEL_SUB = { RATIO: 1.3, MIN_F: 0.05, SPEED: 0.3 };
 // Production methods (ROADMAP 14j). Each building type has one or more methods, each its own recipe (inputs,
 // outputs, jobs by class); a building works by one of them (`b.m`, an index, 0 when unset). Method 0 is the
 // building's own recipe above (hand work). Owners switch to the method that pays best (adoptMethods). Each
-// method has a key: the building type for method 0, "type:id" for the others (the fuel mix `E.inMap` and the
+// method has a key: the building type for method 0, "type:id" for the others (the fuel mix `E._inMap` and the
 // accounts' value added are kept by key). labF scales the labour share of value added, so that pay per head
 // stays about what hand work pays when a method needs fewer hands and makes more; what the machines add goes
 // to the owners, who paid for them.
@@ -178,7 +178,7 @@ function fuelInputs(E) {
 }
 // A building's inputs in a nation (with the fuel mix), for the cost and investment sums: by type (its hand
 // method) or by a method's key.
-function inputsOf(E, t) { return (E && E.inMap && E.inMap[t]) || METHOD_BY_KEY[t].in; }
+function inputsOf(E, t) { return (E && E._inMap && E._inMap[t]) || METHOD_BY_KEY[t].in; }
 const PRODUCER_OF = {};
 for (const k of BUILDING_KEYS) PRODUCER_OF[Object.keys(BUILDINGS[k].out)[0]] = k;
 const RES_USERS = {};
@@ -998,7 +998,7 @@ function tickProduction(game, warmup) {
     E.prod = productivity(game, c);
     const mix = fuelMixTarget(E.prices, effF);
     E.fuelMix = E.fuelMix == null ? mix : E.fuelMix + (mix - E.fuelMix) * smooth(FUEL_SUB.SPEED);
-    E.inMap = fuelInputs(E);
+    E._inMap = fuelInputs(E);
     E.N = zeroPops();
     E.tau = computeTradeOpenness(game, c);
     if (!warmup) updateTariffAnswer(game, c);
@@ -1066,7 +1066,7 @@ function tickProduction(game, warmup) {
       b.cut = cut;
       const scale = cut * b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, bdef) * (typeof infraFactor === 'function' ? infraFactor(p, bdef) : 1) * (bdef.kind === 'Agriculture' ? harvFac * famFarm : famWork);
       let inF = 1;
-      const fs = E.inMap[def.key] ? E.fuelMix : 1;
+      const fs = E._inMap[def.key] ? E.fuelMix : 1;
       for (const g in def.in) {
         // A fuel-burning building's energy comes from its mix of fuel and coal.
         const f = g === 'fuel' ? fs * effF.fuel + (1 - fs) * effF.coal : effF[g];
@@ -1077,7 +1077,7 @@ function tickProduction(game, warmup) {
       b.outQ = {};
       for (const g in def.out) { const q = def.out[g] * scale * inF; b.outQ[g] = q; E.S[g] += q; }
       b.inQ = {};
-      const ins = E.inMap[def.key] || def.in;
+      const ins = E._inMap[def.key] || def.in;
       for (const g in ins) { const q = ins[g] * scale; b.inQ[g] = q; E.D[g] += q; }
     }
     const peasants = p.pops.peasants;
@@ -1203,7 +1203,7 @@ function tickAccounts(game, warmup) {
       const outQ = b.outQ, inQ = b.inQ, inF = b.inF, cf = !warmup && E._invNet ? E._invCf : null;
       // Output counts in GDP whether sold or stocked; the firm is paid only for what it sells (inventories).
       for (const g in outQ) { const q = outQ[g]; rev += q * P[g]; cash += q * P[g] * (cf ? cf[g] ?? 1 : 1); rva += q * GOODS[g].base; }
-      const burns = E.inMap && E.inMap[def.key];
+      const burns = E._inMap && E._inMap[def.key];
       for (const g in inQ) {
         const eff = Math.min(effF[g], SUPPORT_GOODS[g] || (burns && g === 'coal') ? 1 : inF);
         const q = inQ[g];
