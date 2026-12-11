@@ -32,6 +32,22 @@ const { chromium } = require('playwright');
   };
   await page.goto('file://' + path.resolve(__dirname, '..', 'index.html'));
 
+  // The new world's settings, grouped: Generated or Earth switches the list between land shapes and borders,
+  // and coming back finds the shape picked before.
+  {
+    const groups = await page.$$eval('.setup-group-h', hs => hs.map(h => h.textContent));
+    if (groups.join('|') !== 'The map|The nations|The challenge') errors.push('The new-world settings should be grouped as map, nations, challenge: ' + groups.join('|'));
+    await page.selectOption('#setup-model', 'archipelago');
+    await page.click('[data-setup-kind=earth]');
+    const earth = await page.evaluate(() => ({ model: document.querySelector('#setup-model').value, label: document.querySelector('#setup-model-lbl').textContent, n: document.querySelectorAll('#setup-model option').length }));
+    if (earth.model !== 'earth' || earth.label !== 'Borders' || earth.n !== 3) errors.push('Earth should offer its three kinds of borders: ' + JSON.stringify(earth));
+    await page.waitForTimeout(500);
+    await page.click('[data-setup-kind=generated]');
+    const back = await page.$eval('#setup-model', s => s.value);
+    if (back !== 'archipelago') errors.push('Switching back to a generated map should keep the land shape picked before: ' + back);
+    await page.selectOption('#setup-model', 'continents');
+  }
+
   // Sandbox: a generated world, two years of play, every tab and map mode.
   await page.fill('#setup-seed', 'smoke');
   await page.click('text=Generate world');
@@ -119,6 +135,38 @@ const { chromium } = require('playwright');
     if (life.menu < 6) errors.push('The life-on-the-map menu should list everything and each layer: ' + life.menu);
     if (life.vig !== true) errors.push('A bank run in the player\'s nation should show as a vignette at its capital: ' + life.vig);
     if (was3d) await page.click('#map-3d');
+  }
+  // Life on the 3D tabletop: zoomed in, the same trade lanes drive the ships and goods trains, the same works
+  // smoke and the same building sites rise, as instanced models; zoomed out to the paper atlas it is all ink.
+  if (await page.evaluate(() => !!(App.map3d && App.map3d.active && App.map3d.life))) {
+    const life3d = await page.evaluate(() => {
+      const m = App.map3d, g = App.game, snap = MapLife.snap, cam = Object.assign({}, m.goal), style = m.styleMode;
+      const p = g.world.provinces[g.countries[g.player].capital];
+      const step = () => { m.placeCamera(m.cam); MapLife.frame3d(performance.now()); return m.updateLife(performance.now()); };
+      const n = k => m.life[k].mesh.geometry.instanceCount;
+      m.setStyleMode('relief');
+      m.goal.tx = p.lx; m.goal.tz = p.ly; m.goal.d = 40; m.cam = Object.assign({}, m.goal);
+      for (let i = 0; i < 40; i++) step();
+      const near = { ships: n('ships'), trains: n('locos'), cars: n('cars'), smoke: m.smokeMesh.geometry.instanceCount, sites: n('scaffolds'),
+        works: m.life.works.size, relief: MapLife.relief, vehicles: MapLife.vehicles(g, MapLife.time(performance.now())).length };
+      near.kinds = [...new Set(MapLife.hits.map(h => h.kind))];
+      MapLife.setLayer('trade', false); step();
+      const tradeOff = n('ships') + n('locos'); MapLife.setLayer('trade', true);
+      MapLife.toggle(false); const offAll = step(); MapLife.toggle(true);
+      m.setStyleMode('paper'); step();
+      const paper = { relief: MapLife.relief, kinds: [...new Set(MapLife.hits.map(h => h.kind))] };
+      m.setStyleMode(style); Object.assign(m.goal, cam); m.cam = Object.assign({}, cam); m.dirty = true;
+      return { near, tradeOff, offAll, paper, sites: Object.keys(snap.sites).length };
+    });
+    const nr = life3d.near;
+    if (!(nr.ships + nr.trains > 0) || nr.ships + nr.trains !== nr.vehicles) errors.push('The 3D map should carry every trade-lane ship and train: ' + JSON.stringify(nr));
+    if (nr.cars !== nr.trains * 2) errors.push('Each 3D goods train should pull two wagons: ' + JSON.stringify(nr));
+    if (!nr.works || !nr.smoke) errors.push('The 3D map should smoke at the industrial centres: ' + JSON.stringify(nr));
+    if (life3d.sites && !nr.sites) errors.push('The 3D map should show building sites: ' + JSON.stringify(nr));
+    if (nr.relief < 0.99 || nr.kinds.indexOf('trade') < 0) errors.push('Ships and trains on the 3D map should say what they are when hovered: ' + JSON.stringify(nr));
+    if (life3d.tradeOff) errors.push('The 3D map still draws ships or trains with the trade layer off');
+    if (life3d.offAll) errors.push('The 3D map still draws life with it turned off: ' + life3d.offAll);
+    if (life3d.paper.relief > 0.01 || life3d.paper.kinds.indexOf('trade') < 0) errors.push('Zoomed out to the paper atlas, the 3D map should draw life in ink: ' + JSON.stringify(life3d.paper));
   }
   // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on the Legislature page.
   await openTab('overview');

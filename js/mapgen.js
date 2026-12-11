@@ -195,12 +195,12 @@ const WORLD_MODELS = {
     },
   },
   earth: {
-    name: 'Earth', desc: 'Our planet\'s real coastlines and mountain ranges, divided among fictional nations.', aspect: 2.65,
+    name: 'Earth', pick: 'Fictional nations', desc: 'Our planet\'s real coastlines and mountain ranges, divided among fictional nations.', aspect: 2.65,
     tileScale: 1.5, minIsland: 8, provinceSize: 60, countries: 30,
     build(ctx) { return buildEarth(ctx); },
   },
   earthRegions: {
-    name: 'Earth: Historical Regions', desc: 'Earth, with fictional nations founded in the heartlands of real regions: borders that loosely echo history.', aspect: 2.65,
+    name: 'Earth: Historical Regions', pick: 'Historical regions', desc: 'Earth, with fictional nations founded in the heartlands of real regions: borders that loosely echo history.', aspect: 2.65,
     tileScale: 1.5, minIsland: 8, provinceSize: 60, countries: 36,
     build(ctx) { return buildEarth(ctx); },
     // [lon, lat] of regional heartlands, most important first.
@@ -213,13 +213,20 @@ const WORLD_MODELS = {
     ],
   },
   earthCountries: {
-    name: 'Earth: Real Countries', desc: 'Earth with its real borders. The biggest countries keep their names and frontiers; with fewer nations than countries, the smallest are folded into their neighbors.', aspect: 2.65,
+    name: 'Earth: Real Countries', pick: 'Real countries', desc: 'Earth with its real borders. The biggest countries keep their names and frontiers; with fewer nations than countries, the smallest are folded into their neighbors.', aspect: 2.65,
     tileScale: 1.5, minIsland: 4, provinceSize: 60, countries: 40, maxCountries: 60,
     build(ctx) { return buildEarth(ctx); },
     realCountries: true,
   },
 };
 const WORLD_MODEL_ORDER = ['continents', 'pangaea', 'archipelago', 'twin', 'inlandSea', 'shattered', 'earth', 'earthRegions', 'earthCountries'];
+// The new-game panel groups the models by the kind of map: a generated world picks its land's shape,
+// Earth picks how its land is divided. `pick` is the model's name inside its group.
+const WORLD_KINDS = {
+  generated: { name: 'Generated', models: ['continents', 'pangaea', 'archipelago', 'twin', 'inlandSea', 'shattered'], label: 'Land' },
+  earth: { name: 'Earth', models: ['earth', 'earthRegions', 'earthCountries'], label: 'Borders' },
+};
+function worldKind(model) { return WORLD_KINDS.earth.models.includes(model) ? 'earth' : 'generated'; }
 
 // Demonyms where the generic adjective rule would go wrong (keyed by ISO 3166-1 alpha-2 code).
 const REAL_DEMONYMS = {
