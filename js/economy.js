@@ -119,14 +119,14 @@ for (const t of BUILDING_KEYS) {
 // level; extra: tools and fuel per level, as coal where the recipe already burns coal).
 const METHOD_SPECS = {
   Industry: [
-    { id: 'line', name: 'Mechanized line', tech: 'assembly', out: 1.4, jobs: { workers: 520, clerks: 170, capitalists: 30 }, extra: { tools: 1.5, fuel: 1.5 } },
+    { id: 'line', name: 'Mechanized line', tech: 'assembly', out: 1.4, jobs: { workers: 520, clerks: 170, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
     { id: 'auto', name: 'Automated plant', tech: 'automation', out: 1.9, jobs: { workers: 260, clerks: 200, capitalists: 30 }, extra: { tools: 3, fuel: 3 } },
   ],
   Agriculture: [
-    { id: 'machine', name: 'Tractors and reapers', tech: 'mechFarming', out: 1.3, jobs: { laborers: 420, clerks: 60, landowners: 50 }, extra: { tools: 1, fuel: 1.5 } },
+    { id: 'machine', name: 'Tractors and reapers', tech: 'mechFarming', out: 1.3, jobs: { laborers: 420, clerks: 60, landowners: 50 }, extra: { tools: 0.75, fuel: 1 } },
   ],
   Extraction: [
-    { id: 'machine', name: 'Machine working', tech: 'deepMining', out: 1.4, jobs: { laborers: 480, clerks: 80, capitalists: 30 }, extra: { tools: 1.5, fuel: 1.5 } },
+    { id: 'machine', name: 'Machine working', tech: 'deepMining', out: 1.4, jobs: { laborers: 480, clerks: 80, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
   ],
 };
 const METHOD_NAMES = { fishery: { machine: 'Steam trawlers' }, logging: { machine: 'Mechanized logging' }, oilWell: { machine: 'Rotary drilling' } };
@@ -1848,7 +1848,7 @@ function buildingProspects(game, c) {
 // retooled, so a large works takes longer. They retool when the owners' return per level rises by at least
 // GAIN of today's and the cost comes back within PAYBACK years; a nation starts at most PER_MONTH retoolings
 // a month and has at most AT_ONCE under way, so methods spread over years.
-const RETOOL = { COST: 0.35, MONTHS: 6, GAIN: 0.1, PAYBACK: 8, PER_MONTH: 2, AT_ONCE: 6, SHARE: 0.5 };
+const RETOOL = { COST: 0.25, MONTHS: 6, GAIN: 0.1, PAYBACK: 8, PER_MONTH: 6, AT_ONCE: 20, SHARE: 0.5 };
 let _ALL_FILLED = null;
 function methodOpen(c, m) { return !m.tech || (typeof hasTech === 'function' && hasTech(c, m.tech)); }
 // The owners' return a month per level of a works at full staff, working by method m: what it sells for, less
