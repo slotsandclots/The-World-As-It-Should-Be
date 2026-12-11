@@ -143,7 +143,7 @@ const LAW_CATS = {
     name: 'Health care', opts: {
       private: { name: 'Private care', desc: 'The care the health budget buys goes mostly to those who can pay; the poor go without. No floor under health spending.', fx: { workers: -3, business: 2 }, pos: [0.6, 0.1] },
       insurance: { name: 'Health insurance', desc: 'Wage and salary earners pay in and get more of the care, as do the better-off; peasants and the other poor get less. A floor of 1.2% of GDP under health spending.', fx: {}, pos: [0.15, 0.05] },
-      public: { name: 'Public health service', desc: 'The care the health budget buys is shared alike. A floor of 2.5% of GDP under health spending; below it the service reaches fewer and the workers count it a promise broken.', fx: { workers: 4, business: -3, approval: 1 }, pos: [-0.5, 0] },
+      public: { name: 'Public health service', desc: 'The care the health budget buys is shared alike. A floor of 2.5% of GDP under health spending; below it the service has less to give and the workers count it a promise broken.', fx: { workers: 4, business: -3, approval: 1 }, pos: [-0.5, 0] },
     },
   },
   schooling: {

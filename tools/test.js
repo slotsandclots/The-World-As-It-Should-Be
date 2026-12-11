@@ -6910,7 +6910,7 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
     c.laws.healthcare = 'private'; const privP = healthCareOf(c, 'peasants'), privC = healthCareOf(c, 'capitalists');
     c.laws.healthcare = 'insurance'; const insW = healthCareOf(c, 'workers'), insP = healthCareOf(c, 'peasants');
     c.laws.healthcare = 'public'; const pubP = healthCareOf(c, 'peasants'), pubC = healthCareOf(c, 'capitalists');
-    // Below the floor: the care reaches fewer, and the workers count it against us.
+    // Below the floor: only the care the budget buys (nothing more is lost), and the workers count it against us.
     const pA = Object.assign({}, c.policy, { health: 3 }), pB = Object.assign({}, c.policy, { health: 0.5 });
     const wA = interestTargets(g, c, pA).ft.workers, wB = interestTargets(g, c, pB).ft.workers;
     c.policy.health = 0.5; const shortP = healthCareOf(c, 'peasants') / (0.5 / 6); c.policy.health = 3;
@@ -6939,7 +6939,7 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
   assert(r.allPresets && r.presets === 'public/secondary private/church', 'presets by regime: ' + JSON.stringify(r));
   assert(r.floors.join() === '0,1.2,2.5,0,2.5,4', 'floors follow the laws: ' + JSON.stringify(r.floors));
   assert(r.privP < r.privC * 0.5 && r.insW > r.insP && Math.abs(r.pubP - r.pubC) < 1e-9 && r.pubP > r.privP, 'who is cared for follows the law: ' + JSON.stringify(r));
-  assert(r.wB < r.wA - 4 && r.shortP < 0.9, 'below the floor the care reaches fewer and the workers mind: ' + JSON.stringify(r));
+  assert(r.wB < r.wA - 4 && Math.abs(r.shortP - 1) < 1e-9, 'below the floor care is what the budget buys, no less, and the workers mind: ' + JSON.stringify(r));
   assert(r.lit[0] === 0.6 && r.lit[1] === 0.9 && r.lit[2] === 0.97, 'the schooling law caps literacy: ' + JSON.stringify(r.lit));
   assert(r.iB < r.iA - 10, 'schools below their floor anger the intelligentsia: ' + JSON.stringify(r));
   assert(r.sd === 'primary' && r.sdTop === null && r.clerMet && r.flagCleared, 'the liberal and clerical demands follow the schooling law: ' + JSON.stringify(r));

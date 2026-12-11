@@ -462,7 +462,7 @@ function socialLawOutlook(c, cat, opt) {
     const who = opt === 'private' ? `The care the budget buys would go mostly to those who can pay: the rich would get ${(C.upper / C.lower).toFixed(0)} times the care of the poor.`
       : opt === 'insurance' ? `Those who pay in (wage and salary earners) and the better-off would be covered; peasants and the other poor would get less of the care.`
       : 'Everyone would be cared for alike.';
-    return `${who} ${fl > 0 ? `A floor of <b>${fl.toFixed(1)}% of GDP</b> under health spending (now ${h.toFixed(1)}%)${h < fl - 0.05 ? `: <span class="bad">until it rises the service reaches fewer and the workers count it a promise broken</span>` : ''}.` : 'No floor under health spending.'}`;
+    return `${who} ${fl > 0 ? `A floor of <b>${fl.toFixed(1)}% of GDP</b> under health spending (now ${h.toFixed(1)}%)${h < fl - 0.05 ? `: <span class="bad">until it rises the service has less to give and the workers count it a promise broken</span>` : ''}.` : 'No floor under health spending.'}`;
   }
   if (cat === 'schooling') {
     const S = SCHOOLS_HEALTH, fl = S.EDU_FLOOR[opt] || 0, e = c.policy.education || 0, lit = E.literacy || 0;
@@ -488,8 +488,8 @@ function spendFloor(c, key) {
 
 // Social-reform laws, step 2 (ROADMAP, "Social-reform laws"): health care and schooling. The law says
 // who is cared for and taught, and sets a floor (in % of GDP) under the health or education slider; the
-// slider pays for it. Below the floor the service is underfunded: under a health service the care
-// reaches fewer, under compulsory schools fewer children learn to read, and those who won the law (the
+// slider pays for it. Below the floor the service is underfunded: under a health service there is
+// less care to go round, under compulsory schools fewer children learn to read, and those who won the law (the
 // workers for health care, the intelligentsia for the schools) count it a promise broken.
 const SCHOOLS_HEALTH = {
   HEALTH_FLOOR: { private: 0, insurance: 1.2, public: 2.5 },
@@ -516,7 +516,7 @@ function socialShortOf(c, key, policy) {
   return f > 0 ? clamp(1 - v / f, 0, 1) : 0;
 }
 // How well a class is cared for: the health budget (healthCare) shared among the classes as the
-// health-care law shares it, less where the law's floor goes unpaid.
+// health-care law shares it (below the law's floor there is simply less care to share).
 function healthWeight(L, t) {
   const C = SCHOOLS_HEALTH.HEALTH_COVER[L] || SCHOOLS_HEALTH.HEALTH_COVER.insurance, st = POP_TYPES[t] ? POP_TYPES[t].strata : 'lower';
   return L === 'insurance' && SOCIAL.CONTRIB[t] ? C.insured : C[st] != null ? C[st] : 1;
@@ -526,7 +526,7 @@ function healthCareOf(c, t) {
   let wn = 0, n = 0;
   if (N) for (const k of POP_KEYS) { wn += (N[k] || 0) * healthWeight(L, k); n += N[k] || 0; }
   const norm = n > 0 && wn > 0 ? n / wn : 1;
-  return clamp(healthCare(c) * healthWeight(L, t) * norm * (1 - socialShortOf(c, 'health') * 0.3), 0, 1.5);
+  return clamp(healthCare(c) * healthWeight(L, t) * norm, 0, 1.5);
 }
 // The literacy target the schooling law allows: what the education budget and technology reach, under
 // the law's ceiling.

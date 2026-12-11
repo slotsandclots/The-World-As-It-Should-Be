@@ -27,7 +27,7 @@ function spendFloorNote(c, k) {
   if (!(f > 0.05)) return '';
   const short = c.policy[k] < f - 0.05, cat = { welfare: 'pensions', health: 'healthcare', education: 'schooling' }[k];
   if (!cat) return '';
-  const what = { welfare: `pensions are paid only ${Math.round(c.policy[k] / f * 100)}%, and the workers count it a promise broken`, health: 'the health service reaches fewer, and the workers count it a promise broken', education: 'fewer children are taught, and the intelligentsia counts it a promise broken' }[k];
+  const what = { welfare: `pensions are paid only ${Math.round(c.policy[k] / f * 100)}%, and the workers count it a promise broken`, health: 'the health service has less to give, and the workers count it a promise broken', education: 'fewer children are taught, and the intelligentsia counts it a promise broken' }[k];
   return ` <span class="${short ? 'bad' : 'muted'}" data-floor="${k}">Floor set by law: ${f.toFixed(1)}% (the ${esc(LAW_CATS[cat].opts[c.laws[cat]].name.toLowerCase())})${short ? `. Below it ${what}` : ''}.</span>`;
 }
 
