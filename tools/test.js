@@ -5023,9 +5023,38 @@ test('events survive missing actors and aiOptionWeight passes event context', ()
   assert(r.wOk > 0 && r.wNo === 0, 'aiOptionWeight forwards ctx to option cond: ' + JSON.stringify(r));
 });
 
+// The people screen (voices.js): read from the simulation, changing nothing.
+test('the people screen reads the pops and changes nothing', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const a = createGame('voices1', { size: 'small', countries: 8 }); setPlayer(a, 0); play(a, 30);
+    const b = createGame('voices1', { size: 'small', countries: 8 }); setPlayer(b, 0); play(b, 30);
+    const out = { lines: 0, bad: [], sums: [], wants: 0 };
+    for (const c of a.countries.filter(x => x.alive)) {
+      const V = peopleVoices(a, c, 12);
+      out.lines += V.length;
+      for (const t of POP_KEYS) {
+        const L = classLife(a, c, t);
+        if (!L) continue;
+        const n = a.world.provinces.filter(p => p.owner === c.id && p.pops && p.pops[t] >= 1).reduce((s, p) => s + p.pops[t], 0);
+        if (Math.abs(L.N - n) > 1) out.sums.push(c.name + ' ' + t + ' ' + L.N + ' vs ' + n);
+        for (const w of classWants(a, c, L)) { out.wants++; if (/NaN|undefined|Infinity/.test(w.text + w.why)) out.bad.push(w.text + ' ' + w.why); }
+      }
+      for (const v of V) if (/NaN|undefined|Infinity/.test(v.text)) out.bad.push(v.text);
+    }
+    play(a, 6); play(b, 6);
+    out.same = JSON.stringify(serializeGame(a)) === JSON.stringify(serializeGame(b));
+    return out;
+  })()`);
+  assert(r.lines > 0 && r.wants > 0, 'the people screen should have something to tell: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'every line should read real numbers: ' + r.bad.slice(0, 3).join(' | '));
+  assert(!r.sums.length, 'each class counted once across its provinces: ' + r.sums.slice(0, 3).join(' | '));
+  assert(r.same, 'reading the people screen must not change the game');
+});
+
 test('interface files stay read-only so the simulation can move to a Web Worker', () => {
   const fs = require('fs'), path = require('path');
-  const files = ['js/ui.js', 'js/ui-views.js', 'js/ui-dialogs.js', 'js/ui-trade.js', 'js/ui-charts.js', 'js/ui-govscreen.js', 'js/ui-econscreen.js', 'js/ui-tradescreen.js', 'js/outliner.js'];
+  const files = ['js/ui.js', 'js/ui-views.js', 'js/ui-dialogs.js', 'js/ui-trade.js', 'js/ui-charts.js', 'js/ui-govscreen.js', 'js/ui-econscreen.js', 'js/ui-tradescreen.js', 'js/ui-peoplescreen.js', 'js/outliner.js'];
   const hits = [];
   for (const rel of files) {
     const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
