@@ -178,7 +178,15 @@ function fuelInputs(E) {
 }
 // A building's inputs in a nation (with the fuel mix), for the cost and investment sums: by type (its hand
 // method) or by a method's key.
-function inputsOf(E, t) { return (E && E._inMap && E._inMap[t]) || METHOD_BY_KEY[t].in; }
+function inputsOf(E, t) {
+  if (E && E._inMap && E._inMap[t]) return E._inMap[t];
+  const rin = METHOD_BY_KEY[t].in;
+  // The fuel mix map is transient (not saved); rebuild a fuel burner's split from the saved mix.
+  if (!E || E.fuelMix == null || !rin.fuel || rin.coal) return rin;
+  const ins = Object.assign({}, rin);
+  ins.fuel = rin.fuel * E.fuelMix; ins.coal = rin.fuel * (1 - E.fuelMix) * FUEL_SUB.RATIO;
+  return ins;
+}
 const PRODUCER_OF = {};
 for (const k of BUILDING_KEYS) PRODUCER_OF[Object.keys(BUILDINGS[k].out)[0]] = k;
 const RES_USERS = {};
