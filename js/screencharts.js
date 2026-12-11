@@ -95,6 +95,7 @@ function constitutionMatrixHtml(nation, activeCat) {
     economy: 'Economy', policing: 'Policing', conscription: 'Conscription',
     electoral: 'Electoral rules', monetary: 'Monetary system', banking: 'Banking',
     citizenship: 'Citizenship', migration: 'Migration',
+    prices: 'Price controls',
   };
   const cells = LAW_KEYS.map(cat => {
     const def = LAW_CATS[cat];

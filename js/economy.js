@@ -507,6 +507,139 @@ const PUBLIC_WORKS = {
   M_FULL: 1.3, M_NONE: 0,
 };
 
+// 4c, step 5: inventories (ROADMAP, Milestone 4c). Output that goes unsold beyond the usual share is no longer
+// paid for: it goes into the producers' stock (E.inv, goods by country). Firms aim to hold INV.TARGET months of
+// their sales; above it they offer the excess on the market (on top of what they make, pushing prices down) and
+// cut production and hours (invCutOf, read by tickProduction and by investors); below it they hold part of their
+// output back to restock. Firms are paid for what they sell (E._invCf, above 1 while they sell from stock); GDP
+// still counts what is made, the change in stock included. Peasants' subsistence grain stays imputed. The usual
+// unsold share (E.invNorm) is still paid for: under today's trade rules an exporter sells abroad only a share of
+// its surplus, so the rest is structural, and cutting it cut exports and growth (ROADMAP, 4c step 5).
+const INV = {
+  TARGET: 1.5,        // months of sales firms like to keep in stock
+  OFFER: 0.5,         // share of the gap to that target closed in a month (selling the excess, or restocking)
+  OFFER_MAX: 0.15,    // at most this share of a month's sales is sold from stock on top of what is made
+  WITHHOLD: 0.08,     // restocking holds back at most this share of a month's output
+  CUT: 0.25,          // production cut per unit of stock above target (stock at twice the target: -25%)
+  CUT_MIN: 0.7,       // firms never cut production below this share for stock alone
+  SPOIL: 0.01,        // share of the stock lost each month (spoilage, theft, obsolescence)
+  NORM_MONTHS: 120,   // the usual unsold share is learned over about ten years
+  SALES_MONTHS: 4,    // sales are judged on about a third of a year
+  CF_MAX: 2,          // a producer is never paid more than twice its month's output (selling off stock)
+};
+
+// Monthly, after production: what firms take from or put into their stock this month (E._invNet, a monthly
+// rate added to supply: positive sells stock, negative holds output back).
+function planInventories(c, subQ, relQ) {
+  const E = c.econ;
+  E._invMkt = {}; E._invNet = {};
+  const fresh = !E.inv;
+  if (fresh) { E.inv = {}; E.invSales = {}; }
+  for (let gi = 0; gi < GOOD_KEYS.length; gi++) {
+    const g = GOOD_KEYS[gi];
+    const mkt = Math.max(0, E.S[g] - (relQ[g] || 0) - (g === 'grain' ? subQ : 0));
+    E._invMkt[g] = mkt;
+    if (fresh || E.invSales[g] == null) { E.invSales[g] = mkt; E.inv[g] = mkt * INV.TARGET; }
+    const T = INV.TARGET * E.invSales[g], inv = E.inv[g] || 0;
+    let net = (inv - T) * smooth(INV.OFFER);
+    // Stock is sold off a little at a time (firms discount gradually rather than dump it all at once).
+    net = Math.min(inv, E.invSales[g] * INV.OFFER_MAX, Math.max(net, -mkt * INV.WITHHOLD));
+    E._invNet[g] = net;
+    E.S[g] += net;
+  }
+}
+
+// Monthly, after the market: what was sold, what went into stock, what firms are paid for, and next month's cuts.
+function settleInventories(c, subQ) {
+  const E = c.econ;
+  if (!E._invNet) return;
+  E._invCf = E._invCf || {}; E.invNorm = E.invNorm || {};
+  let stockV = 0, salesV = 0;
+  for (let gi = 0; gi < GOOD_KEYS.length; gi++) {
+    const g = GOOD_KEYS[gi];
+    const mkt = E._invMkt[g] || 0, net = E._invNet[g] || 0;
+    const avail = E.S[g] - (E.exports[g] || 0) + (E.imports[g] || 0);
+    let uns = Math.max(0, avail - E.D[g]);
+    if (g === 'grain') uns = Math.max(0, uns - subQ);
+    const offered = Math.max(0, mkt + net), sold = Math.max(0, offered - uns), left = offered - sold;
+    // Only what goes unsold beyond the usual share (E.invNorm, learned over years) goes into stock; the usual
+    // remainder is the surplus the trade rules leave in every exporter's market (exports are a share of it),
+    // still paid for as before (ROADMAP, the closed-loop audit: a gap that waits for 4d's trade rules).
+    const share = offered > 0 ? left / offered : 0;
+    if (E.invNorm[g] == null) E.invNorm[g] = share;
+    const toStock = Math.max(0, left - E.invNorm[g] * offered);
+    E.invNorm[g] += (share - E.invNorm[g]) / lagMonths(INV.NORM_MONTHS);
+    E.inv[g] = Math.max(0, ((E.inv[g] || 0) + perStep(toStock - net)) * decay(1 - INV.SPOIL));
+    E._invCf[g] = mkt > 0 ? clamp((offered - toStock) / mkt, 0, INV.CF_MAX) : 1;
+    E.invSales[g] += (sold - E.invSales[g]) * smooth(1 / INV.SALES_MONTHS);
+    const P = E.prices[g] || GOODS[g].base;
+    stockV += E.inv[g] * P; salesV += E.invSales[g] * P;
+  }
+  // Stock held, in months of sales (the Economy tab and the balance report read it).
+  E.invMonths = salesV > 0 ? stockV / salesV : 0;
+  E.invValue = stockV / 1e6;
+}
+
+// The share of capacity an industry runs at for its stock: 1 at or below the target, less above it.
+function invCutOf(E, g) {
+  if (!E.inv || !E.invSales || E.invSales[g] == null) return 1;
+  const T = INV.TARGET * E.invSales[g], inv = E.inv[g] || 0;
+  return T > 0 ? (inv > T ? clamp(1 - INV.CUT * (inv / T - 1), INV.CUT_MIN, 1) : 1) : (inv > 1 ? INV.CUT_MIN : 1);
+}
+
+// What the Economy tab shows of the stockrooms: months of sales held, and the goods with output cut for stock.
+function inventorySummary(c) {
+  const E = c.econ;
+  if (!E.inv || !E.invSales) return null;
+  const cuts = [];
+  for (const g of GOOD_KEYS) {
+    const s = E.invSales[g] || 0, cut = invCutOf(E, g);
+    if (s > 0 && cut < 0.98) cuts.push({ g, name: GOODS[g].name, months: E.inv[g] / s, cut: 1 - cut });
+  }
+  cuts.sort((a, b) => b.cut - a.cut);
+  return { months: E.invMonths || 0, value: E.invValue || 0, target: INV.TARGET, cuts };
+}
+
+// 4c, step 7: price controls (ROADMAP, Milestone 4c; the 'prices' law, laws.js). A controlled good may not sell
+// above its usual price. Where the market would set it higher, demand at the fixed price outruns supply: the
+// rest goes unserved (queues, through the market's rationing), and a black market sells a share of the goods at
+// the free price plus a premium for the risk, a share that grows with the gap and with corruption and shrinks
+// with a police state. Producers get the fixed price for what goes through the shops, so they have less reason
+// to make more. The free price is still followed underneath (E.pFree), so lifting the controls restores it.
+const PRICE_CTRL = {
+  STAPLES: { grain: 1, clothes: 1, fuel: 1 }, // fixed under 'staples' (bread, clothing, fuel); 'all' fixes every good
+  CAP: 1.0,          // the fixed price, as a multiple of the good's usual (base) price
+  BM_BASE: 0.12,     // share of the trade the black market takes when the free price is double the fixed one ...
+  BM_CORR: 0.4,      // ... plus this much per unit of corruption (0-1) ...
+  BM_MAX: 0.5,       // ... at most this share
+  BM_PREMIUM: 0.25,  // the black market sells at the free price plus this premium
+};
+function priceCapOf(c, g) {
+  const L = c.laws && c.laws.prices;
+  if (!L || L === 'free' || (L === 'staples' && !PRICE_CTRL.STAPLES[g])) return 0;
+  return GOODS[g].base * PRICE_CTRL.CAP;
+}
+// Share of a controlled good's trade that goes through the black market, at a gap (free price / fixed price - 1).
+function blackShare(c, gap) {
+  if (!(gap > 0)) return 0;
+  const corr = clamp((c.corruption || 0) / 100, 0, 1), rep = typeof repressionOf === 'function' ? repressionOf(c) : 1;
+  return clamp((PRICE_CTRL.BM_BASE + corr * PRICE_CTRL.BM_CORR) * Math.min(1, gap) / Math.max(0.5, rep), 0, PRICE_CTRL.BM_MAX);
+}
+// What the Economy tab shows of the controls: each controlled good above its fixed price, its queue and black market.
+function priceControlSummary(c) {
+  const E = c.econ, L = c.laws && c.laws.prices;
+  if (!L || L === 'free') return null;
+  const goods = [];
+  for (const g of GOOD_KEYS) {
+    const cap = priceCapOf(c, g);
+    if (!cap) continue;
+    const B = E.black && E.black[g];
+    goods.push({ g, name: GOODS[g].name, cap, free: (E.pFree && E.pFree[g]) || E.prices[g], black: B ? B.price : 0, share: B ? B.share : 0, queue: 1 - (E.fulfill[g] ?? 1), bound: !!B });
+  }
+  goods.sort((a, b) => b.queue - a.queue);
+  return { law: L, goods, bound: goods.filter(x => x.bound) };
+}
+
 // 4c, step 3: who pays the tax (ROADMAP, Milestone 4c). The one rate becomes three lines: the income tax on
 // wages and profits (policy.tax, with policy.taxProgression from flat to progressive by stratum), the land
 // and property tax on landowners' income and every owner's rents (policy.landTax), and the excise on what
@@ -733,6 +866,8 @@ function tickProduction(game, warmup) {
   for (const c of alive) {
     const E = c.econ;
     E.S = zeroGoods(); E.D = zeroGoods(); E.govQ = zeroGoods();
+    E._subQ = 0; E._relQ = {};
+    if (warmup) E._invNet = null;
     const fSrc = E.fulfillS;
     const effF = effFs[c.id] = {};
     for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi]; effF[g] = fSrc ? (fSrc[g] ?? E.fulfill[g]) : E.fulfill[g]; }
@@ -772,7 +907,7 @@ function tickProduction(game, warmup) {
     if (E.stockRelease) {
       for (let si = 0; si < STOCKPILE_GOODS.length; si++) {
         const gk = STOCKPILE_GOODS[si];
-        if (E.stockRelease[gk] > 0) { E.S[gk] += E.stockRelease[gk]; E.stockRelease[gk] = 0; }
+        if (E.stockRelease[gk] > 0) { E.S[gk] += E.stockRelease[gk]; E._relQ[gk] = E.stockRelease[gk]; E.stockRelease[gk] = 0; }
       }
     }
   }
@@ -797,7 +932,11 @@ function tickProduction(game, warmup) {
       let jw = 0, jf = 0;
       for (const t in def.jobs) { const tt = mapOwnerJob(c, t); jw += def.jobs[t]; jf += def.jobs[t] * fill[tt]; }
       b.staff = jw ? jf / jw : 1;
-      const scale = b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (def.kind === 'Agriculture' ? harvFac * famFarm : famWork);
+      // Firms sitting on too much stock cut production and hours (4c step 5, settleInventories).
+      let cut = 1;
+      if (!warmup && E.inv) for (const g in def.out) cut = invCutOf(E, g);
+      b.cut = cut;
+      const scale = cut * b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (def.kind === 'Agriculture' ? harvFac * famFarm : famWork);
       let inF = 1;
       const fs = E.inMap[b.t] ? E.fuelMix : 1;
       for (const g in def.in) {
@@ -818,7 +957,9 @@ function tickProduction(game, warmup) {
     const effPeasants = Number.isFinite(pCap) ? peasants / Math.hypot(1, peasants / pCap) : peasants;
     p.subsist = effPeasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac * famFarm;
     E.S.grain += p.subsist;
+    E._subQ += p.subsist;
   }
+  if (!warmup) for (const c of alive) planInventories(c, c.econ._subQ, c.econ._relQ);
 
   // 2. Pop demand
   for (const p of provs) {
@@ -894,6 +1035,7 @@ function tickAccounts(game, warmup) {
   const cVals = new Array(game.countries.length);
   const s03 = smooth(0.3), oneM03 = 1 - s03, s01 = smooth(0.1), s015 = smooth(0.15);
   for (const c of alive) {
+    if (!warmup) settleInventories(c, c.econ._subQ || 0);
     const E = c.econ, P = E.pprod, PC = E.prices, vb = E.vec.basic, ve = E.vec.everyday;
     E.prevGdpM = E.gdpM || 1;
     E.gdpNew = 0; E.gdpRealNew = 0; E.taxGross = 0; E.taxBy = { lower: 0, middle: 0, upper: 0 }; E.landGross = 0; E.exciseGross = 0; E.stateProfitK = 0; E.subsidyK = 0; E.coopSavings = 0; E.coopProfitK = 0;
@@ -928,9 +1070,10 @@ function tickAccounts(game, warmup) {
     for (let i = 0; i < POP_KEYS.length; i++) gross[POP_KEYS[i]] = 0;
     for (const b of p.buildings) {
       const def = BUILDINGS[b.t];
-      let rev = 0, inCost = 0, rva = 0;
-      const outQ = b.outQ, inQ = b.inQ, inF = b.inF;
-      for (const g in outQ) { const q = outQ[g]; rev += q * P[g]; rva += q * GOODS[g].base; }
+      let rev = 0, cash = 0, inCost = 0, rva = 0;
+      const outQ = b.outQ, inQ = b.inQ, inF = b.inF, cf = !warmup && E._invNet ? E._invCf : null;
+      // Output counts in GDP whether sold or stocked; the firm is paid only for what it sells (inventories).
+      for (const g in outQ) { const q = outQ[g]; rev += q * P[g]; cash += q * P[g] * (cf ? cf[g] ?? 1 : 1); rva += q * GOODS[g].base; }
       const burns = E.inMap && E.inMap[b.t];
       for (const g in inQ) {
         const eff = Math.min(effF[g], SUPPORT_GOODS[g] || (burns && g === 'coal') ? 1 : inF);
@@ -938,8 +1081,8 @@ function tickAccounts(game, warmup) {
         inCost += q * eff * PC[g];
         rva -= q * eff * GOODS[g].base;
       }
-      const va = rev - inCost;
-      b.va = b.va * oneM03 + (b.level > 0 ? va / b.level : 0) * s03;
+      const va = rev - inCost, vaC = cash - inCost;
+      b.va = b.va * oneM03 + (b.level > 0 ? vaC / b.level : 0) * s03;
       // Potential value added at full staffing and inputs decides whether the owners keep it running.
       const pva = pvaMap[b.t];
       b.pva = (b.pva === undefined ? pva : b.pva * 0.7 + pva * 0.3);
@@ -950,7 +1093,7 @@ function tickAccounts(game, warmup) {
       // Sticky wages (4c): each building's wage bill per working level rises quickly
       // with value added (over months) but falls more slowly still, more slowly where unions bargain.
       const act = b.level * b.active * (b.staff == null ? 1 : b.staff);
-      const vaA = act > 0.01 ? va / act : 0;
+      const vaA = act > 0.01 ? vaC / act : 0;
       if (act > 0.01) b.vaS = b.vaS == null ? vaA : b.vaS + (vaA - b.vaS) * s01;
       const labShare = def.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg;
       const wT = Math.max(0, b.vaS || 0) * labShare * (E.realWage || 1);
@@ -964,15 +1107,15 @@ function tickAccounts(game, warmup) {
       const subOn = !!(E.subsidies && E.subsidies[b.t] && M.canSubsidize && c.treasury > -(c.gdpNom || c.gdp) * 1.2);
       const targetWages = wbPaid * act;
       // What the floor adds to this building's pay (none where what it makes is already all paid out).
-      const mwGain = cv.mwF > 0 && b.mw ? Math.max(0, Math.min(Math.max(0, va), targetWages) - Math.min(Math.max(0, va), b.wb * act)) : 0;
+      const mwGain = cv.mwF > 0 && b.mw ? Math.max(0, Math.min(Math.max(0, vaC), targetWages) - Math.min(Math.max(0, vaC), b.wb * act)) : 0;
       cv.mwExtra += mwGain;
-      let wages = Math.min(Math.max(0, va), targetWages);
-      let profit = va - wages;
+      let wages = Math.min(Math.max(0, vaC), targetWages);
+      let profit = vaC - wages;
       if (subOn && targetWages > wages) {
         const shortfall = targetWages - wages;
         wages = targetWages;
         E.subsidyK += shortfall;
-        profit = Math.min(0, va);
+        profit = Math.min(0, vaC);
       }
       let w = 0, heads = 0, lo = Infinity, loHeads = 0;
       for (const t in def.jobs) if (WAGE_WEIGHT[t]) {
@@ -1437,7 +1580,20 @@ function clearMarkets(game, alive) {
       const tb = b ? BLOC_TYPES[b.type].openness * 0.6 : 0;
       const tw = Math.min(E.tau, 0.9 - tb);
       const target = Math.exp((1 - tw - tb) * Math.log(localT) + tw * Math.log(wpEff) + (b ? tb * Math.log(b.prices[g]) : 0));
-      E.prices[g] = E.prices[g] * (1 - smooth(ECON.PRICE_SPEED)) + target * smooth(ECON.PRICE_SPEED);
+      // Price controls (4c step 7): the free price is followed underneath; above the fixed price, the shops sell at
+      // the fixed price and the black market at the free one plus its premium.
+      const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * (1 - smooth(ECON.PRICE_SPEED)) + target * smooth(ECON.PRICE_SPEED);
+      const cap = priceCapOf(c, g);
+      if (cap > 0 && pf > cap) {
+        const bm = blackShare(c, pf / cap - 1), pb = pf * (1 + PRICE_CTRL.BM_PREMIUM);
+        (E.pFree || (E.pFree = {}))[g] = pf;
+        (E.black || (E.black = {}))[g] = { price: pb, share: bm };
+        E.prices[g] = cap * (1 - bm) + pb * bm;
+      } else {
+        E.prices[g] = pf;
+        if (E.pFree && E.pFree[g] != null) delete E.pFree[g];
+        if (E.black && E.black[g]) delete E.black[g];
+      }
       // Producers sell exports at the bloc or world price.
       const bp = b ? b.prices[g] : wp;
       E.pprod[g] = S > 0 ? ((S - ex - r.exB) * E.prices[g] + ex * wp / fxP + r.exB * bp) / S : E.prices[g];
@@ -1507,7 +1663,8 @@ function buildingProspects(game, c) {
     const t = BUILDING_KEYS[i], def = BUILDINGS[t];
     const prov = def.res ? (resBest[def.res] || null) : bestAny;
     let rev = 0, cost = 0;
-    for (const g in def.out) rev += def.out[g] * PP[g];
+    // Investors read the stockrooms: where unsold goods pile up and output is cut, a new plant would sell less.
+    for (const g in def.out) rev += def.out[g] * PP[g] * invCutOf(E, g);
     const ins = inputsOf(c.econ, t);
     for (const g in ins) cost += ins[g] * P[g];
     const va = (rev - cost) * prod;

@@ -180,6 +180,22 @@ Object.assign(UI, {
         <div class="kv" title="Bank capital as a share of loans. Below 4%, a banking crisis breaks out."><span>Bank capital</span><span class="${capR < 0.05 ? 'bad' : ''}">${pct(capR, 1)}</span></div>
         <div class="kv"><span>New lending</span><span>${pct((E.lending / (E.moneyStep || 1)) / Math.max(1, E.gdpRealM || E.gdpM), 1)} of output</span></div>
         <div class="kv"><span>Defaults</span><span class="${E.defaults > 0.003 ? 'bad' : ''}">${pct(yearlyOf(E.defaults), 1)} a year</span></div>
+        ${(() => {
+          // 4c step 5: unsold goods go into stock; firms with too much cut production and hours (economy.js, inventorySummary).
+          const IS = typeof inventorySummary === 'function' ? inventorySummary(c) : null;
+          if (!IS) return '';
+          const tip = `Goods nobody buys go into the producers' stockrooms instead of being paid for. Firms like to hold about ${IS.target} months of sales: above that they sell off the excess, pushing prices down, and cut production and hours; below it they hold part of their output back to restock. A slump fills the stockrooms and the cuts deepen it; once the stock is sold off, production returns.` +
+            (IS.cuts.length ? '\n\nOutput cut for stock:\n' + IS.cuts.slice(0, 5).map(x => `${x.name}: ${x.months.toFixed(1)} months in stock, output ${pct(x.cut)} lower`).join('\n') : '\n\nNo industry is cutting output for stock.');
+          return (() => {
+            // 4c step 7: price controls (economy.js, priceControlSummary).
+            const PS = typeof priceControlSummary === 'function' ? priceControlSummary(c) : null;
+            if (!PS) return '';
+            const tipP = `${esc(LAW_CATS.prices.opts[PS.law].name)}: ${PS.law === 'all' ? 'every good' : 'bread, clothing and fuel'} may not sell above its usual price. Where the market would set it higher, demand outruns supply: the rest goes unserved, and a black market sells a share at the free price plus a premium (more with corruption, less under a police state). Producers get the fixed price, so they have less reason to make more.` +
+              (PS.bound.length ? '\n\n' + PS.bound.slice(0, 6).map(x => `${x.name}: ${pct(x.queue)} go without · free price ${(x.free / x.cap).toFixed(2)}× the fixed one · black market ${pct(x.share)} at ${(x.black / x.cap).toFixed(2)}×`).join('\n') : '\n\nNo controlled good is above its fixed price now.');
+            const w = PS.bound[0];
+            return `<div class="kv" title="${esc(tipP)}"><span>Price controls</span><span class="${w && w.queue > 0.15 ? 'bad' : w && w.queue > 0.05 ? 'warn' : ''}">${w ? `queues for ${esc(w.name.toLowerCase())}: ${pct(w.queue)} go without` : 'no queues'}</span></div>`;
+          })() + `<div class="kv" title="${esc(tip)}"><span>Unsold stock</span><span class="${IS.months > IS.target * 1.6 ? 'warn' : ''}">${IS.months.toFixed(1)} months of sales${IS.cuts.length ? ` · ${esc(IS.cuts[0].name)} cut ${pct(IS.cuts[0].cut)}` : ''}</span></div>`;
+        })()}
       </div>`;
     // 4c: wage bargaining (economy.js, bargainParts), sticky wages and unemployment insurance.
     const bargainTip = (c) => {
