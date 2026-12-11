@@ -623,22 +623,47 @@ Object.assign(UI, {
     });
   },
 
+  // Remaking the state is a bid over months (regimebid.js): this shows the options with who would carry each one
+  // out and what it costs, or, while a bid is under way, how it stands and who is for and against it.
   showRegimeModal() {
     const g = App.game, c = this.player();
+    const rows = (list, cls) => list.map(x => `<div class="tt-row" style="gap:12px"><span>${esc(x.name)}</span><span class="${cls}" style="white-space:nowrap">${x.w != null ? Math.round(x.v * 100) : '+' + Math.round(x.v * 100)}</span></div>`).join('');
+    const B = c.regimeBid;
+    if (B) {
+      const O = bidOdds(g, c, B.to, B), gv = GOVS[B.to];
+      let body;
+      if (B.stage === 'prepare') {
+        body = `<p>${govBadge(B.to)} <b>${esc(B.method)}</b>: preparing the <b>${gv.name}</b>, month ${B.progress} of ${B.need}. ${B.kind === 'force' ? 'The officers and the police are being paid' : 'A commission is drafting the new constitution, and its clerks are paid'} ${fmtMoney(bidMonthlyCost(c, B.kind))} a month; ${fmtMoney(B.spent)} so far.${B.unpaid ? ` <span class="bad">For ${B.unpaid} month${B.unpaid === 1 ? '' : 's'} the treasury could not pay, and nothing moved.</span>` : ''}</p>
+          <p>When the preparations are done the move is made. Odds today: <b style="color:${statColor(O.chance * 100)}">${pct(O.chance)}</b> (who carries it out ${Math.round(O.backing * 100)} against who resists ${Math.round(O.resist * 100)}).</p>
+          <div class="grid2 small"><div><h4>Who carries it out</h4>${rows(O.carriers, 'good')}</div><div><h4>Who resists</h4>${rows(O.resistance, 'bad')}</div></div>
+          ${B.kind === 'force' ? `<p class="small muted">Each paid month buys the generals' loyalty. The plot can leak, more under a free press and the more generals are in on it${B.leaks ? `; it has leaked ${B.leaks} time${B.leaks === 1 ? '' : 's'}` : ''}. A failure costs stability, legitimacy and the officers' trust, and may bring a countercoup.</p>` : '<p class="small muted">A failure costs stability and legitimacy; where the officers lose their hold on power they may still strike after it succeeds.</p>'}`;
+      } else {
+        body = `<p>${govBadge(B.to)} The <b>${gv.name}</b> was proclaimed ${g.month - (B.movedAt || g.month)} months ago and is consolidating: ${Math.max(0, Math.round(B.months))} months left.</p>
+          <p>${B.fled.clerks + B.fled.capitalists > 0 ? `Those who will not live under it are leaving with their savings: ${fmtPopPlain(B.fled.clerks)} clerks${B.fled.capitalists > 0 ? ` and ${fmtPopPlain(B.fled.capitalists)} capitalists` : ''} so far${B.dest != null && g.world.provinces[B.dest] ? `, most to ${esc(g.countries[g.world.provinces[B.dest].owner].name)}` : ''}.` : 'No one has left the country over it.'}</p>`;
+      }
+      this.openModal({
+        title: 'Remaking the State', wide: true, dismiss: true, body,
+        buttons: (B.stage === 'prepare' ? [{ label: 'Call it off', cls: 'danger', title: 'Those paid so far keep the money, and the officers resent being dropped', fn: () => { const r = callOffRegimeBid(g, c); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); } }] : []).concat([{ label: 'Close' }]),
+      });
+      return;
+    }
     const opts = regimeOptions(g, c);
-    const body = `<p class="small">Remaking the state costs no political capital, but it can be tried only once in five years. Success depends on the new regime's power base and how well it fits public opinion. <span class="bad">Failure costs 20 stability, and there is a 35% chance the backlash topples you.</span></p>`;
+    const body = `<p class="small">Remaking the state is not a decree. It has to be carried out: <b>by force</b> (6 months of paying the officers and the police, then the move) when the new order closes the state, or <b>by consent</b> (a year drafting a constitution and putting it to a vote) when it opens it. Its odds come from who would carry it out against who would resist, and they move while it is prepared. It can be tried once in five years. <span class="bad">A failure costs stability and legitimacy, and may bring a countercoup; after a success, those who lose by it may leave the country.</span></p>`;
     this.openModal({
       title: 'Change Form of Government', wide: true, dismiss: true, body,
       buttons: opts.map(o => {
         const gv = GOVS[o.gov];
         const base = Object.keys(gv.base).map(f => FACTIONS[f].name).join(', ');
+        const O = bidOdds(g, c, o.gov);
+        const top = O.carriers.slice().sort((x, y) => y.v * y.w - x.v * x.w)[0], foe = O.resistance.slice().sort((x, y) => y.v - x.v)[0];
         return {
           cls: 'gov-option', disabled: !!o.reason,
-          label: `<div>${govBadge(o.gov)} <b>${gv.name}</b> <span class="meth">· ${o.method} · backed by ${base}</span><div class="small muted">${gv.desc}</div>${o.reason ? `<div class="small bad">${o.reason}</div>` : ''}</div>
-            <div class="chance" style="color:${statColor(o.chance * 100)}">${pct(o.chance)}</div>`,
+          label: `<div>${govBadge(o.gov)} <b>${gv.name}</b> <span class="meth">· ${o.method} · backed by ${base}</span><div class="small muted">${o.kind === 'force' ? 'By force' : 'By consent'}: ${o.months} months, ${fmtMoney(o.cost)} a month. Strongest for it: ${esc(top.name)}; against it: ${esc(foe.name)}.</div>${o.reason ? `<div class="small bad">${o.reason}</div>` : ''}</div>
+            <div class="chance" style="color:${statColor(o.chance * 100)}" title="The odds if the move were made today">${pct(o.chance)}</div>`,
           fn: () => {
             const r = attemptRegimeChange(g, o.gov);
-            if (!g.pending.some(p => p.type === 'deposed')) this.openModal({ title: r.ok ? 'A New Order' : 'The Attempt Fails', body: `<p>${esc(r.msg)}</p>`, buttons: [{ label: 'Continue', cls: 'primary' }] });
+            this.toast(r.msg, r.ok ? 'good' : 'bad');
+            App.afterAction();
           },
         };
       }).concat([{ label: 'Cancel' }]),
