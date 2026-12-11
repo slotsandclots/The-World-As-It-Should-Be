@@ -20,10 +20,21 @@ const MAPLIFE = {
   PORT_COST: 2.5,   // and changing between land and sea (loading at a port) costs this
   ROUTE_BUDGET_MS: 6, // routing work per frame, so a new world never stalls a frame
   OPENING_MS: 3200, // how long the flag of a newly opened works flies
+  FAR_ZS: 1.15,     // below this glyph scale the map counts as zoomed out
+  FOREIGN_FAR: 0.45, // other nations' life, zoomed out (yours stays full)
+  FOREIGN_NEAR: 0.8, // and zoomed in
+  FAR_LANES: 12,    // lanes drawn zoomed out (yours always)
+  FAR_TREKS: 10,    // migrant columns drawn zoomed out (yours always)
+  VIG_MAX: 14,      // vignettes on the map at once
+  TOWN_MIN: 150000, // townspeople before a province's town gets houses drawn
+  TOWN_ZS: 1.4,     // towns' houses show from this zoom in
+  ENVOY_MS: 7000,   // an envoy's ride between two capitals
+  VIG_MS: 6500,     // how long a vignette stays (major news 9.5 s)
 };
 
 const LIFE_INK = [62, 44, 30];
 const LIFE_MINE = [150, 88, 18];
+const LIFE_LAYERS = { trade: 'Trade: ships and trains', industry: 'Industry: smoke and building sites', people: 'People: migrants and refugee camps', towns: 'Towns: houses and slums as cities grow', events: 'Events: strikes, elections, crashes, envoys', land: 'Land: bad harvests and famine' };
 
 // A small binary heap for routing.
 class LifeHeap {
@@ -166,23 +177,102 @@ function lifeSnapshot(game) {
       treks.push(Object.assign({ abroad, since: mv.month }, m));
     }
   }
-  return { game, month: game.month, week: game.week, sites, keys, works, lanes, treks };
+  // The land: bad harvests, hunger turning to famine, and camps where refugees shelter.
+  const land = [];
+  for (const p of provs) {
+    if (p.owner < 0) continue;
+    const ref = p.refugees ? Object.values(p.refugees).reduce((s, r) => s + ((r && r[0]) || 0), 0) : 0;
+    if (!p.famine && !p.harvest && !(ref > 500)) continue;
+    land.push({ prov: p.id, owner: p.owner, famine: p.famine || null, harvest: p.harvest || null, hunger: p.hunger || 0, refugees: ref });
+  }
+  // Towns: houses added as the city grows, shacks at the edges as slums spread.
+  const towns = [];
+  if (typeof urbanPop === 'function') {
+    for (const p of provs) {
+      if (p.owner < 0 || !p.pops) continue;
+      const u = urbanPop(p);
+      if (u > MAPLIFE.TOWN_MIN) towns.push({ prov: p.id, owner: p.owner, urban: u, slum: p.slum || 0 });
+    }
+    towns.sort((a, b) => b.urban - a.urban);
+    towns.length = Math.min(towns.length, 80);
+  }
+  return { game, month: game.month, week: game.week, sites, keys, works, lanes, treks, land, towns };
+}
+
+// News as a vignette on the map: which glyph, its caption, and whether it is major (seen zoomed out, stays longer).
+// Read from the news log's kind and words; nothing here changes the game.
+function lifeVignetteOf(e) {
+  if (!e || !e.ids || !e.ids.length) return null;
+  const k = e.kind, full = e.text || '';
+  // An event's line is "Nation: its title. The answer chosen. What came of it." Only its title says what happened.
+  const t = k === 'event' ? (full.split('. ')[0] || '') : full;
+  if (k === 'election') return { glyph: 'ballot', cap: 'Election', major: true };
+  if (/\b(strikes?|striking|walkout|picket)\b(?!\s+down)/i.test(t)) return { glyph: 'crowd', cap: /riot/i.test(t) ? 'Strikes and riots' : 'Strike', major: k === 'crisis' };
+  if (!/backbench/i.test(t) && /\briots?\b|uprising|revolt|rebellion|insurrection|unrest erupts|protest|demonstrat/i.test(t)) return { glyph: 'riot', cap: /uprising|revolt|rebellion|insurrection/i.test(t) ? 'Uprising' : 'Riots', major: true };
+  if (/coup|seizes (the )?(capital|power)|proclaimed|comes to power|abdicates|steps down|revolution/i.test(t)) return { glyph: 'flag', cap: /coup/i.test(t) ? 'Coup' : 'New government', major: true, red: true };
+  if (/declares war/i.test(t)) return { glyph: 'swords', cap: 'War declared', major: true, red: true };
+  if (/captures|falls to|is occupied/i.test(t)) return { glyph: 'flag', cap: 'Captured', major: true, red: true };
+  if (/capitulates|peace is signed|has ended|signs? (a )?peace/i.test(t) && k === 'war') return { glyph: 'dove', cap: 'Peace', major: true };
+  if (/bank run|banks close|banks? (fail|collapse)|failing banks/i.test(t)) return { glyph: 'bank', cap: 'Bank run', major: true };
+  if (/financial crash|crash rocks|stock market|panic/i.test(t)) return { glyph: 'bank', cap: 'Crash', major: true };
+  if (/bankruptcies|businesses fail/i.test(t)) return { glyph: 'shut', cap: 'Bankruptcies', major: false };
+  if (/defaults|cannot pay|runs out of foreign/i.test(t)) return { glyph: 'bank', cap: 'Default', major: true };
+  if (/famine/i.test(t)) return { glyph: 'crows', cap: 'Famine', major: true };
+  if (/harvest|drought|blight|crop/i.test(t)) return { glyph: 'sheaf', cap: 'Bad harvest', major: false };
+  if (/adopts a new law|law passes|passes the|enacts/i.test(t)) return { glyph: 'scroll', cap: 'New law', major: false };
+  if (k === 'event' && /blaze|\bfire\b|flood|explosion|pit collapse|earthquake|epidemic|disaster|tragedy/i.test(t)) return { glyph: 'flame', cap: 'Disaster', major: false };
+  if (k === 'culture' && /unveils|invents/i.test(t)) return { glyph: 'gear', cap: 'Invention', major: false };
+  if (k === 'culture' && /publishes/i.test(t)) return { glyph: 'book', cap: 'New book', major: false };
+  if (k === 'diplo' && /pact|alliance|treaty|accord/i.test(t)) return { glyph: 'pact', cap: 'Pact', major: false };
+  return null;
+}
+
+// Where the news happened: a province it names (of a nation it concerns, else any), or the first nation's capital.
+function lifePlaceOf(game, e, names) {
+  const provs = game.world.provinces, t = e.text || '';
+  let best = -1, bl = 0;
+  for (const [name, id] of names) {
+    if (name.length <= bl || t.indexOf(name) < 0) continue;
+    const p = provs[id];
+    if (p.owner < 0) continue;
+    // A province's name must stand as a word, and be one of the nations' own unless captured.
+    const i = t.indexOf(name), a = t[i - 1], b = t[i + name.length];
+    if ((a && /[A-Za-z]/.test(a)) || (b && /[a-z]/.test(b))) continue;
+    if (!e.ids.includes(p.owner) && !/captures|falls|occupied/i.test(t)) continue;
+    best = id; bl = name.length;
+  }
+  if (best >= 0) return best;
+  const c = game.countries[e.ids[0]];
+  return c && c.alive && provs[c.capital] ? c.capital : -1;
 }
 
 const MapLife = {
   canvas: null, ctx: null, on: true, raf: 0, snap: null, snapKey: '',
+  layers: { trade: true, industry: true, people: true, towns: true, events: true, land: true },
+  envoys: [],
+  vignettes: [], vigSeen: null, vigGame: null, far: false, me: -1, dim: () => 1,
   routes: new Map(), routeWorld: null, routeQueue: [], openings: [], hits: [], t0: 0,
 
   init() {
     if (typeof document === 'undefined' || this.canvas) return;
     const wrap = document.getElementById('map-wrap'), labels = document.getElementById('labels');
     if (!wrap || !labels) return;
-    try { this.on = localStorage.getItem('mapLife') !== 'off'; } catch (e) { /* private window */ }
+    try {
+      this.on = localStorage.getItem('mapLife') !== 'off';
+      const saved = JSON.parse(localStorage.getItem('mapLifeLayers') || '{}');
+      for (const k in this.layers) if (saved[k] === false) this.layers[k] = false;
+    } catch (e) { /* private window */ }
     const cv = document.createElement('canvas');
     cv.id = 'map-life';
     cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2';
     wrap.insertBefore(cv, labels);
     this.canvas = cv; this.ctx = cv.getContext('2d');
+    // News vignettes sit above the labels, so a country's name never hides what just happened there.
+    const top = document.createElement('canvas');
+    top.id = 'map-life-top';
+    top.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3';
+    labels.insertAdjacentElement('afterend', top);
+    this.top = top; this.topCtx = top.getContext('2d');
     this.t0 = performance.now();
     const bar = document.getElementById('map-zoom');
     if (bar && !document.getElementById('life-btn')) {
@@ -190,20 +280,56 @@ const MapLife = {
       b.id = 'life-btn'; b.className = 'wv-btn';
       b.setAttribute('aria-label', 'Life on the map');
       b.innerHTML = '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 17.5V10l4 2.5V10l4 2.5V6.5h3v11z"/><path d="M13 4.5c.8-1.6 2.6-1.8 3.4-.8M14.6 2.2c.9-.8 2.2-.6 2.9.3"/></svg>';
-      b.addEventListener('click', () => this.toggle());
+      b.addEventListener('click', e => { e.stopPropagation(); this.toggleMenu(); });
       bar.appendChild(b);
       this.btn = b;
+      // The layers menu: everything on or off, and each kind of life on its own.
+      const menu = document.createElement('div');
+      menu.id = 'life-menu'; menu.className = 'hidden';
+      menu.style.cssText = 'position:absolute;right:56px;bottom:14px;z-index:5;padding:8px 12px;min-width:250px;background:linear-gradient(#f4ecd8f4,#e9dcbcf4);border:1px solid #8a6a3a;border-radius:6px;box-shadow:0 4px 18px #0007;color:#3b2a1a;font:13px/1.5 "EB Garamond",Georgia,serif';
+      menu.innerHTML = `<div style="font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:11px;margin-bottom:4px">Life on the map</div>
+        <label style="display:block;cursor:pointer"><input type="checkbox" data-life="all"> <b>Show life on the map</b></label>
+        ${Object.entries(LIFE_LAYERS).map(([k, t]) => `<label style="display:block;cursor:pointer;padding-left:14px"><input type="checkbox" data-life="${k}"> ${t}</label>`).join('')}
+        <div style="font-size:11.5px;opacity:.75;margin-top:4px;max-width:250px">Zoomed out you see the big flows, major news and your own nation; zoom in for everything. Hover anything to see what it is.</div>`;
+      menu.addEventListener('click', e => e.stopPropagation());
+      menu.addEventListener('change', e => {
+        const k = e.target.dataset.life;
+        if (k === 'all') this.toggle(e.target.checked);
+        else if (k) this.setLayer(k, e.target.checked);
+      });
+      wrap.appendChild(menu);
+      this.menu = menu;
+      document.addEventListener('click', () => menu.classList.add('hidden'));
     }
     this.syncBtn();
     this.kick();
   },
 
+  toggleMenu() {
+    if (!this.menu) return;
+    this.menu.classList.toggle('hidden');
+    this.syncBtn();
+  },
+
+  setLayer(k, v) {
+    if (!(k in this.layers)) return;
+    this.layers[k] = !!v;
+    try { localStorage.setItem('mapLifeLayers', JSON.stringify(this.layers)); } catch (e) { /* private window */ }
+    this.syncBtn();
+    this.kick();
+  },
+
   syncBtn() {
+    if (this.menu) for (const el of this.menu.querySelectorAll('input[data-life]')) {
+      const k = el.dataset.life;
+      el.checked = k === 'all' ? this.on : !!this.layers[k];
+      el.disabled = k !== 'all' && !this.on;
+    }
     if (!this.btn) return;
     this.btn.classList.toggle('active', this.on);
     this.btn.title = this.on
-      ? 'Life on the map ON: ships and trains carry real trade, factories smoke while they run, building sites rise, migrants walk. Click to hide'
-      : 'Life on the map OFF. Click to show trade traffic, factory smoke, building sites and people on the move';
+      ? 'Life on the map: ships and trains carry real trade, factories smoke while they run, building sites rise, migrants walk, news happens where it happens. Click for layers'
+      : 'Life on the map is off. Click to turn it or its layers on';
   },
 
   toggle(v) {
@@ -283,9 +409,14 @@ const MapLife = {
     if (cv.width !== Math.round(wr.width * dpr) || cv.height !== Math.round(wr.height * dpr)) {
       cv.width = Math.round(wr.width * dpr); cv.height = Math.round(wr.height * dpr);
     }
-    const ctx = this.ctx;
+    const ctx = this.ctx, tctx = this.topCtx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, wr.width, wr.height);
+    if (tctx) {
+      if (this.top.width !== cv.width || this.top.height !== cv.height) { this.top.width = cv.width; this.top.height = cv.height; }
+      tctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      tctx.clearRect(0, 0, wr.width, wr.height);
+    }
     this.hits = [];
     if (!live) return;
     const game = App.game, world = App.renderer.world;
@@ -310,22 +441,44 @@ const MapLife = {
     };
     const ink = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a.toFixed(3)})`;
 
+    // Detail by zoom, your nation first: zoomed out, only the big flows and the major news show, and
+    // other nations' life is drawn faint; zoomed in, everything at full strength.
+    this.far = zs < MAPLIFE.FAR_ZS;
+    this.me = me;
+    this.dim = owner => (me < 0 || owner === me) ? 1 : this.far ? MAPLIFE.FOREIGN_FAR : MAPLIFE.FOREIGN_NEAR;
+    const L = this.layers;
+
     ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    this.drawLanes(ctx, game, snap, P, vis, T, zs, me, ink);
-    this.drawTreks(ctx, game, snap, P, vis, T, zs, ink);
-    this.drawWorks(ctx, game, snap, P, vis, T, zs, me, ink, spot);
-    this.drawSites(ctx, game, snap, P, vis, T, zs, me, ink, spot);
-    this.drawOpenings(ctx, game, P, vis, now, zs, ink, spot);
+    if (L.land || L.people) this.drawLand(ctx, game, snap, P, vis, T, zs, ink, spacing);
+    if (L.towns && zs >= MAPLIFE.TOWN_ZS) this.drawTowns(ctx, game, snap, P, vis, zs, me, ink, spacing);
+    if (L.trade) this.drawLanes(ctx, game, snap, P, vis, T, zs, me, ink);
+    if (L.people) this.drawTreks(ctx, game, snap, P, vis, T, zs, ink);
+    if (L.industry) {
+      this.drawWorks(ctx, game, snap, P, vis, T, zs, me, ink, spot);
+      this.drawSites(ctx, game, snap, P, vis, T, zs, me, ink, spot);
+      this.drawOpenings(ctx, game, P, vis, now, zs, ink, spot);
+    }
+    ctx.globalAlpha = 1;
     ctx.restore();
+    if (L.events && tctx) {
+      tctx.save(); tctx.lineCap = 'round'; tctx.lineJoin = 'round';
+      this.drawVignettes(tctx, game, P, vis, now, zs, ink, spot);
+      this.drawEnvoys(tctx, game, P, vis, now, zs, ink);
+      tctx.restore();
+    }
   },
 
   // Ships at sea and goods trains on land, along each lane, from seller to buyer.
   drawLanes(ctx, game, snap, P, vis, T, zs, me, ink) {
-    for (const L of snap.lanes) {
+    for (let li = 0; li < snap.lanes.length; li++) {
+      const L = snap.lanes[li];
+      const mine = L.a === me || L.b === me;
+      if (this.far && !mine && li >= MAPLIFE.FAR_LANES) continue;
       const r = this.route(game, L.a, L.b);
       if (!r) continue;
-      const mine = L.a === me || L.b === me, col = mine ? LIFE_MINE : LIFE_INK;
+      const col = mine ? LIFE_MINE : LIFE_INK;
+      ctx.globalAlpha = mine || me < 0 ? 1 : this.dim(-2);
       // A faint dotted sea-lane where ships sail, as an atlas marks its packet routes.
       ctx.setLineDash([1.2, 4.5]);
       ctx.strokeStyle = ink(col, 0.14 + 0.16 * L.share);
@@ -406,8 +559,11 @@ const MapLife = {
     const age = Math.max(0, game.month + ((App.day || 1) - 1) / 30 - (snap.treks.length ? snap.treks[0].since : game.month));
     const life = Math.max(0, Math.min(1, 1.25 - age / 3));
     if (life <= 0) return;
-    for (const m of snap.treks) {
-      const A = provs[m.from], B = provs[m.to];
+    for (let ti = 0; ti < snap.treks.length; ti++) {
+      const m = snap.treks[ti], A = provs[m.from], B = provs[m.to];
+      const mine = A.owner === this.me || B.owner === this.me;
+      if (this.far && !mine && ti >= MAPLIFE.FAR_TREKS) continue;
+      ctx.globalAlpha = mine ? 1 : this.dim(-2);
       const ax = A.lx + 0.5, ay = A.ly + 0.5, bx = B.lx + 0.5, by = B.ly + 0.5;
       const len = Math.hypot(bx - ax, by - ay);
       if (len < 1) continue;
@@ -453,6 +609,7 @@ const MapLife = {
       // At the widest view, only the bigger works show.
       if (zs < 0.95 && size < maxRun * 0.3) continue;
       const col = w.owner === me ? LIFE_MINE : LIFE_INK;
+      ctx.globalAlpha = this.dim(w.owner);
       const share = w.run / size;
       // Smoke first, so the roofs sit over it.
       const puffs = Math.round(Math.min(9, 3 + w.run * 0.08) * share);
@@ -484,8 +641,9 @@ const MapLife = {
       const st = snap.sites[k];
       const [tx, ty] = spot(st.prov, 2), q = P(tx, ty);
       if (!vis(q[0], q[1], 30)) continue;
-      if (zs < 0.95 && st.owner !== me && st.n < 3) continue;
+      if (this.far && st.owner !== me && st.n < 3) continue;
       const s = (2.6 + Math.min(2, Math.sqrt(st.n) * 0.5)) * zs, col = st.owner === me ? LIFE_MINE : LIFE_INK;
+      ctx.globalAlpha = this.dim(st.owner);
       const [x, y] = q;
       ctx.strokeStyle = ink(col, 0.8); ctx.lineWidth = Math.max(0.7, s * 0.14);
       // The rising frame: walls fill up to the work done.
@@ -517,6 +675,7 @@ const MapLife = {
   // A pennant run up the pole where works just opened, with a ring like a cheer.
   drawOpenings(ctx, game, P, vis, now, zs, ink, spot) {
     this.openings = this.openings.filter(o => now - o.born < MAPLIFE.OPENING_MS);
+    ctx.globalAlpha = 1;
     for (const o of this.openings) {
       const [tx, ty] = spot(o.prov, 2), q = P(tx, ty);
       if (!vis(q[0], q[1], 30)) continue;
@@ -534,12 +693,299 @@ const MapLife = {
     }
   },
 
+  // Bad harvests as a parched wash with a bent sheaf, famine as grey land with crows circling, refugee camps as tents.
+  drawLand(ctx, game, snap, P, vis, T, zs, ink, spacing) {
+    const provs = game.world.provinces, fx = P(1, 0)[0] - P(0, 0)[0];
+    for (const l of snap.land) {
+      const p = provs[l.prov], q = P(p.lx + 0.5, p.ly + 0.5);
+      const R = Math.max(10, spacing * 0.62 * fx);
+      if (!vis(q[0], q[1], R)) continue;
+      if (this.far && l.owner !== this.me && !l.famine) continue;
+      ctx.globalAlpha = this.dim(l.owner);
+      if ((l.famine || l.harvest) && this.layers.land) {
+        const g = ctx.createRadialGradient(q[0], q[1], 0, q[0], q[1], R);
+        const c = l.famine ? [70, 66, 60] : [168, 120, 40], a = l.famine ? 0.42 : 0.3 * Math.min(1, (l.harvest.loss || 0.3) * 2.5);
+        g.addColorStop(0, ink(c, a)); g.addColorStop(0.7, ink(c, a * 0.55)); g.addColorStop(1, ink(c, 0));
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(q[0], q[1], R, 0, Math.PI * 2); ctx.fill();
+        const s = 3.4 * zs, gx = q[0] - R * 0.35, gy = q[1] + R * 0.2;
+        if (l.famine) {
+          for (let i = 0; i < 3; i++) {
+            const a2 = T * 0.6 + i * 2.1 + l.prov, rr = s * (2.2 + i * 0.6);
+            this.crow(ctx, gx + Math.cos(a2) * rr, gy - s * 2.4 + Math.sin(a2) * rr * 0.45, s * 0.8, T * 6 + i, ink([30, 24, 20], 0.85));
+          }
+        }
+        this.sheaf(ctx, gx, gy, s, ink(l.famine ? [40, 34, 28] : [110, 70, 20], 0.85), true);
+        this.hits.push({ x: gx, y: gy - s, r: 3 * s, kind: 'land', l });
+      }
+      if (l.refugees > 500 && this.layers.people) {
+        const s = (2.6 + Math.min(2.4, Math.log10(l.refugees) - 2.7)) * zs, tx = q[0] + R * 0.3, ty = q[1] - R * 0.15;
+        ctx.fillStyle = ink([244, 236, 216], 0.85); ctx.strokeStyle = ink([128, 26, 20], 0.85); ctx.lineWidth = Math.max(0.7, s * 0.16);
+        for (const [dx, dy] of [[0, 0], [s * 1.5, s * 0.5], [-s * 1.3, s * 0.6]]) {
+          ctx.beginPath(); ctx.moveTo(tx + dx - s * 0.8, ty + dy + s * 0.5); ctx.lineTo(tx + dx, ty + dy - s * 0.7); ctx.lineTo(tx + dx + s * 0.8, ty + dy + s * 0.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(tx + dx, ty + dy - s * 0.7); ctx.lineTo(tx + dx, ty + dy + s * 0.5); ctx.stroke();
+        }
+        this.hits.push({ x: tx, y: ty, r: 3 * s, kind: 'camp', l });
+      }
+    }
+    ctx.globalAlpha = 1;
+  },
+
+  crow(ctx, x, y, s, flap, col) {
+    const f = Math.sin(flap) * s * 0.5;
+    ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.7, s * 0.28);
+    ctx.beginPath(); ctx.moveTo(x - s, y - f); ctx.quadraticCurveTo(x - s * 0.4, y - s * 0.4, x, y); ctx.quadraticCurveTo(x + s * 0.4, y - s * 0.4, x + s, y - f); ctx.stroke();
+  },
+
+  sheaf(ctx, x, y, s, col, bent) {
+    ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.7, s * 0.2);
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath(); ctx.moveTo(x, y + s * 0.8);
+      const tx = x + i * s * 0.35 + (bent ? s * 0.6 : 0), ty = y - s * 1.1 + (bent ? Math.abs(i) * s * 0.25 + s * 0.3 : 0);
+      ctx.quadraticCurveTo(x + i * s * 0.1, y - s * 0.3, tx, ty); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(tx, ty, s * 0.16, s * 0.34, bent ? 0.9 : i * 0.25, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+    }
+    ctx.beginPath(); ctx.moveTo(x - s * 0.4, y + s * 0.2); ctx.lineTo(x + s * 0.4, y + s * 0.2); ctx.stroke();
+  },
+
+  // New news since the last frame becomes vignettes where it happened.
+  syncVignettes(game, now) {
+    if (this.vigGame !== game) {
+      this.vigGame = game; this.vignettes = []; this.vigSeen = new WeakSet();
+      for (const e of game.log) this.vigSeen.add(e);
+      this.vigNames = game.world.provinces.filter(p => p.name).map(p => [p.name, p.id]);
+      return;
+    }
+    const start = Math.max(0, game.log.length - 40);
+    for (let i = start; i < game.log.length; i++) {
+      const e = game.log[i];
+      if (!e || this.vigSeen.has(e)) continue;
+      this.vigSeen.add(e);
+      if (e.kind === 'diplo' && e.ids.length >= 2) {
+        const A = game.countries[e.ids[0]], B = game.countries[e.ids[1]];
+        if (A && B && A.alive && B.alive && A.capital !== B.capital && this.envoys.length < 8) this.envoys.push({ a: A.capital, b: B.capital, ca: A.id, cb: B.id, text: e.text, born: now });
+      }
+      const v = lifeVignetteOf(e);
+      if (!v) continue;
+      const prov = lifePlaceOf(game, e, this.vigNames);
+      if (prov < 0) continue;
+      if (this.vignettes.some(o => o.prov === prov && o.glyph === v.glyph && now - o.born < 1500)) continue;
+      const owner = game.world.provinces[prov].owner;
+      this.vignettes.push(Object.assign({ prov, owner, cid: e.ids[0], text: e.text, born: now, dur: v.major ? MAPLIFE.VIG_MS * 1.45 : MAPLIFE.VIG_MS }, v));
+    }
+    if (this.vignettes.length > MAPLIFE.VIG_MAX) this.vignettes.splice(0, this.vignettes.length - MAPLIFE.VIG_MAX);
+  },
+
+  // An ink medallion with its glyph and a caption, popping up where the news happened and fading away.
+  drawVignettes(ctx, game, P, vis, now, zs, ink, spot) {
+    this.syncVignettes(game, now);
+    this.vignettes = this.vignettes.filter(v => now - v.born < v.dur);
+    const placed = [];
+    for (const v of this.vignettes) {
+      const mine = v.owner === this.me || v.cid === this.me;
+      if (this.far && !v.major && !mine) continue;
+      const [tx, ty] = spot(v.prov, 3);
+      let [x, y] = P(tx, ty);
+      if (!vis(x, y, 40)) continue;
+      // Keep two at one place from sitting on each other.
+      for (const b of placed) if (Math.hypot(b[0] - x, b[1] - y) < 26 * zs) y -= 30 * zs;
+      placed.push([x, y]);
+      const u = (now - v.born) / v.dur, pop = Math.min(1, u * 9), fade = Math.min(1, (1 - u) * 5);
+      const s = (4.6 + (v.major ? 1 : 0)) * Math.max(1, Math.min(1.6, zs)) * (0.6 + 0.4 * (1 - Math.pow(1 - pop, 3)));
+      const col = v.red ? [140, 30, 24] : mine ? LIFE_MINE : LIFE_INK;
+      ctx.globalAlpha = fade * (mine ? 1 : this.far ? 0.85 : 0.95);
+      const bob = Math.sin((now - v.born) / 420) * s * 0.12;
+      const cy = y - s * 2.6 + bob, R = s * 1.9;
+      // Medallion and its pointer.
+      ctx.fillStyle = 'rgba(246,239,222,0.94)'; ctx.strokeStyle = ink(col, 0.9); ctx.lineWidth = Math.max(1, s * 0.18);
+      ctx.beginPath(); ctx.moveTo(x - s * 0.5, cy + R * 0.86); ctx.lineTo(x, y); ctx.lineTo(x + s * 0.5, cy + R * 0.86); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, cy, R, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = Math.max(0.6, s * 0.08);
+      ctx.beginPath(); ctx.arc(x, cy, R * 0.84, 0, Math.PI * 2); ctx.stroke();
+      this.glyph(ctx, v.glyph, x, cy, s * 0.95, ink(col, 0.95), (now - v.born) / 1000);
+      // Caption.
+      const fs = Math.max(10, Math.min(15, s * 2.2));
+      ctx.font = `italic 600 ${fs.toFixed(1)}px 'EB Garamond', Georgia, serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(246,239,222,0.9)';
+      ctx.strokeText(v.cap, x, y + 2); ctx.fillStyle = ink(col, 0.95); ctx.fillText(v.cap, x, y + 2);
+      this.hits.push({ x, y: cy, r: R + 4, kind: 'news', v });
+    }
+    ctx.globalAlpha = 1;
+  },
+
+  // An envoy riding from one capital to the other with the news of a treaty, leaving a dotted trail.
+  drawEnvoys(ctx, game, P, vis, now, zs, ink) {
+    const provs = game.world.provinces;
+    this.envoys = this.envoys.filter(v => now - v.born < MAPLIFE.ENVOY_MS);
+    for (const v of this.envoys) {
+      const mine = v.ca === this.me || v.cb === this.me;
+      if (this.far && !mine && this.envoys.length > 3) continue;
+      const A = provs[v.a], B = provs[v.b], a = P(A.lx + 0.5, A.ly + 0.5), b = P(B.lx + 0.5, B.ly + 0.5);
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+      const c = [(a[0] + b[0]) / 2 - dy * 0.18, (a[1] + b[1]) / 2 + dx * 0.18 - len * 0.08];
+      const u = (now - v.born) / MAPLIFE.ENVOY_MS, t = Math.min(1, u * 1.15);
+      const pt = k => [(1 - k) * (1 - k) * a[0] + 2 * (1 - k) * k * c[0] + k * k * b[0], (1 - k) * (1 - k) * a[1] + 2 * (1 - k) * k * c[1] + k * k * b[1]];
+      const fade = Math.min(1, (1 - u) * 6);
+      const col = mine ? LIFE_MINE : LIFE_INK;
+      ctx.globalAlpha = fade * (mine ? 1 : 0.85);
+      ctx.setLineDash([1.5, 4]); ctx.strokeStyle = ink(col, 0.55); ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]);
+      for (let i = 1; i <= 20; i++) { const q = pt(t * i / 20); ctx.lineTo(q[0], q[1]); }
+      ctx.stroke(); ctx.setLineDash([]);
+      const [x, y] = pt(t), s = 4 * Math.max(1, Math.min(1.5, zs));
+      if (!vis(x, y, 20)) continue;
+      this.rider(ctx, x, y, s, now / 90, ink(col, 0.95), dx < 0);
+      this.hits.push({ x, y: y - s, r: s * 2.4, kind: 'envoy', v });
+    }
+    ctx.globalAlpha = 1;
+  },
+
+  rider(ctx, x, y, s, gait, col, left) {
+    ctx.save(); ctx.translate(x, y); if (left) ctx.scale(-1, 1);
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(0.8, s * 0.2);
+    const g = Math.sin(gait) * s * 0.35;
+    // Horse: body, neck and head, legs at the gallop.
+    ctx.beginPath(); ctx.ellipse(0, -s * 0.6, s * 0.9, s * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(s * 0.7, -s * 0.8); ctx.lineTo(s * 1.15, -s * 1.4); ctx.lineTo(s * 1.45, -s * 1.25); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-s * 0.6, -s * 0.4); ctx.lineTo(-s * 0.75 - g, s * 0.25);
+    ctx.moveTo(-s * 0.4, -s * 0.4); ctx.lineTo(-s * 0.3 + g, s * 0.25);
+    ctx.moveTo(s * 0.45, -s * 0.4); ctx.lineTo(s * 0.35 + g, s * 0.25);
+    ctx.moveTo(s * 0.65, -s * 0.4); ctx.lineTo(s * 0.85 - g, s * 0.25);
+    ctx.moveTo(-s * 0.85, -s * 0.7); ctx.lineTo(-s * 1.25, -s * 0.4);
+    ctx.stroke();
+    // Rider with a dispatch pennant.
+    ctx.beginPath(); ctx.moveTo(0, -s * 0.9); ctx.lineTo(0, -s * 1.6); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, -s * 1.85, s * 0.25, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(-s * 0.2, -s * 1.5); ctx.lineTo(-s * 0.2, -s * 2.6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-s * 0.2, -s * 2.6); ctx.lineTo(-s * 0.95, -s * 2.4 + Math.sin(gait * 0.7) * s * 0.1); ctx.lineTo(-s * 0.2, -s * 2.2); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  },
+
+  // Zoomed in: a town's houses, more as it grows, and shacks at its edge as the slums spread.
+  drawTowns(ctx, game, snap, P, vis, zs, me, ink, spacing) {
+    const provs = game.world.provinces;
+    for (const t of snap.towns) {
+      const p = provs[t.prov], q = P(p.lx + 0.5, p.ly + 0.5);
+      if (!vis(q[0], q[1], 40)) continue;
+      ctx.globalAlpha = this.dim(t.owner);
+      const s = 2.3 * Math.min(1.7, zs), n = Math.max(1, Math.min(9, Math.floor(Math.log2(t.urban / MAPLIFE.TOWN_MIN)) * 2 + 2));
+      const shacks = Math.round(t.slum * 6), col = t.owner === me ? LIFE_MINE : LIFE_INK;
+      const R0 = 7 + s * 1.2;
+      ctx.lineWidth = Math.max(0.6, s * 0.18);
+      for (let i = 0; i < n + shacks; i++) {
+        const slum = i >= n;
+        const ang = lifeHash(t.prov, i + 40) * Math.PI * 2, rr = R0 + (slum ? s * 2.4 : 0) + lifeHash(i, t.prov) * s * 2.2;
+        const x = q[0] + Math.cos(ang) * rr, y = q[1] + Math.sin(ang) * rr * 0.7, k = slum ? s * 0.7 : s * (0.8 + lifeHash(t.prov, i) * 0.5);
+        ctx.fillStyle = slum ? ink([150, 112, 82], 0.75) : ink([246, 239, 222], 0.9);
+        ctx.strokeStyle = ink(slum ? [110, 80, 58] : col, 0.8);
+        ctx.beginPath();
+        if (slum) { ctx.moveTo(x - k, y + k * 0.5); ctx.lineTo(x - k, y - k * 0.2); ctx.lineTo(x + k, y - k * 0.55); ctx.lineTo(x + k, y + k * 0.5); }
+        else { ctx.moveTo(x - k * 0.8, y + k * 0.6); ctx.lineTo(x - k * 0.8, y - k * 0.2); ctx.lineTo(x, y - k * 0.9); ctx.lineTo(x + k * 0.8, y - k * 0.2); ctx.lineTo(x + k * 0.8, y + k * 0.6); }
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      this.hits.push({ x: q[0], y: q[1], r: R0 + s * 2, kind: 'town', t, weak: true });
+    }
+    ctx.globalAlpha = 1;
+  },
+
+  glyph(ctx, g, x, y, s, col, t) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(0.8, s * 0.16);
+    const person = (px, py, k) => {
+      ctx.beginPath(); ctx.arc(px, py - k * 0.9, k * 0.32, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(px, py - k * 0.55); ctx.lineTo(px, py + k * 0.3); ctx.moveTo(px - k * 0.3, py + k * 0.85); ctx.lineTo(px, py + k * 0.3); ctx.lineTo(px + k * 0.3, py + k * 0.85); ctx.stroke();
+    };
+    if (g === 'ballot') {
+      ctx.strokeRect(-s * 0.9, -s * 0.2, s * 1.8, s * 1.1);
+      ctx.beginPath(); ctx.moveTo(-s * 0.4, -s * 0.2); ctx.lineTo(s * 0.4, -s * 0.2); ctx.stroke();
+      const dy = ((t * 0.8) % 1) * s * 0.9;
+      ctx.fillStyle = 'rgba(246,239,222,1)'; ctx.fillRect(-s * 0.32, -s * 1.15 + dy, s * 0.64, s * 0.8); ctx.strokeRect(-s * 0.32, -s * 1.15 + dy, s * 0.64, s * 0.8);
+      ctx.fillStyle = col; ctx.fillRect(-s * 0.9, -s * 0.25, s * 1.8, s * 0.12);
+    } else if (g === 'crowd' || g === 'riot') {
+      for (let i = -1; i <= 1; i++) person(i * s * 0.62, s * 0.25, s * 0.62);
+      // Placards waving.
+      for (const i of [-1, 1]) {
+        const w = Math.sin(t * 5 + i) * 0.18;
+        ctx.save(); ctx.translate(i * s * 0.62, -s * 0.3); ctx.rotate(w);
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -s * 0.7); ctx.stroke();
+        ctx.fillRect(-s * 0.35, -s * 1.15, s * 0.7, s * 0.45);
+        ctx.restore();
+      }
+      if (g === 'riot') {
+        for (let i = 0; i < 3; i++) {
+          const a = (t * 0.7 + i / 3) % 1;
+          ctx.beginPath(); ctx.arc(s * 0.9 + a * s * 0.4, -s * 0.6 - a * s * 0.9, s * (0.15 + a * 0.3), 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(70,60,52,${(0.6 * (1 - a)).toFixed(2)})`; ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(200,90,30,0.9)';
+        ctx.beginPath(); ctx.moveTo(s * 0.7, s * 0.2); ctx.quadraticCurveTo(s * 0.9, -s * (0.4 + 0.15 * Math.sin(t * 9)), s * 1.1, s * 0.2); ctx.fill();
+      }
+    } else if (g === 'bank' || g === 'shut') {
+      ctx.beginPath(); ctx.moveTo(-s, -s * 0.45); ctx.lineTo(0, -s * 1.05); ctx.lineTo(s, -s * 0.45); ctx.closePath(); ctx.stroke();
+      for (let i = -2; i <= 2; i++) if (g === 'bank' || Math.abs(i) === 2) { ctx.beginPath(); ctx.moveTo(i * s * 0.4, -s * 0.35); ctx.lineTo(i * s * 0.4, s * 0.65); ctx.stroke(); }
+      ctx.beginPath(); ctx.moveTo(-s * 1.05, s * 0.75); ctx.lineTo(s * 1.05, s * 0.75); ctx.stroke();
+      if (g === 'shut') {
+        // Boarded up: shutters and a plank across.
+        ctx.fillRect(-s * 0.62, -s * 0.3, s * 1.24, s * 0.95);
+        ctx.strokeStyle = 'rgba(246,239,222,0.95)';
+        ctx.beginPath(); ctx.moveTo(-s * 0.6, -s * 0.2); ctx.lineTo(s * 0.6, s * 0.55); ctx.stroke();
+      } else {
+        // The doors shut on the savers: a bar across.
+        ctx.lineWidth = Math.max(1, s * 0.26);
+        ctx.beginPath(); ctx.moveTo(-s * 1.0, s * 0.15); ctx.lineTo(s * 1.0, s * 0.15); ctx.stroke();
+      }
+    } else if (g === 'flag') {
+      ctx.beginPath(); ctx.moveTo(-s * 0.6, s * 1.0); ctx.lineTo(-s * 0.6, -s * 1.1); ctx.stroke();
+      const w = Math.sin(t * 4) * s * 0.12;
+      ctx.beginPath(); ctx.moveTo(-s * 0.6, -s * 1.1); ctx.quadraticCurveTo(0, -s * 1.3 + w, s * 0.8, -s * 1.0 + w); ctx.lineTo(s * 0.8, -s * 0.2 + w); ctx.quadraticCurveTo(0, -s * 0.5 - w, -s * 0.6, -s * 0.3); ctx.closePath(); ctx.fill();
+    } else if (g === 'swords') {
+      for (const k of [-1, 1]) {
+        ctx.save(); ctx.rotate(k * Math.PI / 4);
+        ctx.beginPath(); ctx.moveTo(0, -s * 1.2); ctx.lineTo(0, s * 0.7); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(-s * 0.35, s * 0.45); ctx.lineTo(s * 0.35, s * 0.45); ctx.stroke();
+        ctx.restore();
+      }
+    } else if (g === 'dove') {
+      const f = Math.sin(t * 5) * s * 0.3;
+      ctx.beginPath(); ctx.ellipse(0, 0, s * 0.7, s * 0.35, -0.2, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-s * 0.1, -s * 0.2); ctx.quadraticCurveTo(-s * 0.3, -s * 1.0 - f, s * 0.5, -s * 0.9 - f); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(s * 0.6, -s * 0.1); ctx.lineTo(s * 1.0, -s * 0.2); ctx.stroke();
+    } else if (g === 'crows') {
+      for (let i = 0; i < 3; i++) this.crow(ctx, Math.cos(t + i * 2.1) * s * 0.7, Math.sin(t + i * 2.1) * s * 0.35 - s * 0.5, s * 0.5, t * 6 + i, col);
+      this.sheaf(ctx, 0, s * 0.3, s * 0.55, col, true);
+    } else if (g === 'sheaf') {
+      this.sheaf(ctx, 0, 0, s * 0.75, col, true);
+    } else if (g === 'scroll') {
+      ctx.strokeRect(-s * 0.7, -s * 0.9, s * 1.4, s * 1.7);
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(-s * 0.45, -s * 0.55 + i * s * 0.35); ctx.lineTo(s * 0.45, -s * 0.55 + i * s * 0.35); ctx.stroke(); }
+      ctx.beginPath(); ctx.arc(s * 0.4, s * 0.75, s * 0.25, 0, Math.PI * 2); ctx.fillStyle = 'rgba(160,40,30,0.95)'; ctx.fill();
+    } else if (g === 'flame') {
+      const f = Math.sin(t * 9) * s * 0.12;
+      ctx.beginPath(); ctx.moveTo(-s * 0.6, s * 0.8); ctx.quadraticCurveTo(-s * 0.9, -s * 0.2, -s * 0.1 + f, -s * 1.1); ctx.quadraticCurveTo(s * 0.2, -s * 0.4, s * 0.4, -s * 0.6 - f); ctx.quadraticCurveTo(s * 0.9, 0, s * 0.6, s * 0.8); ctx.closePath();
+      ctx.fillStyle = 'rgba(200,90,30,0.9)'; ctx.fill(); ctx.stroke();
+    } else if (g === 'gear') {
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.55, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, s * 0.2, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + t * 0.8; ctx.beginPath(); ctx.moveTo(Math.cos(a) * s * 0.55, Math.sin(a) * s * 0.55); ctx.lineTo(Math.cos(a) * s * 0.85, Math.sin(a) * s * 0.85); ctx.stroke(); }
+    } else if (g === 'book') {
+      ctx.beginPath(); ctx.moveTo(0, -s * 0.6); ctx.quadraticCurveTo(-s * 0.5, -s * 0.85, -s * 1.0, -s * 0.6); ctx.lineTo(-s * 1.0, s * 0.6); ctx.quadraticCurveTo(-s * 0.5, s * 0.35, 0, s * 0.6); ctx.quadraticCurveTo(s * 0.5, s * 0.35, s * 1.0, s * 0.6); ctx.lineTo(s * 1.0, -s * 0.6); ctx.quadraticCurveTo(s * 0.5, -s * 0.85, 0, -s * 0.6); ctx.lineTo(0, s * 0.6); ctx.stroke();
+    } else if (g === 'pact') {
+      ctx.beginPath(); ctx.arc(-s * 0.35, 0, s * 0.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(s * 0.35, 0, s * 0.5, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+  },
+
   // What is under the mouse, in overlay coordinates.
   hitAt(x, y) {
     let best = null, bd = Infinity;
     for (const h of this.hits) {
       const d = Math.hypot(x - h.x, y - h.y);
-      if (d < h.r && d < bd) { bd = d; best = h; }
+      const dd = h.weak ? d + 1000 : d;
+      if (d < h.r && dd < bd) { bd = dd; best = h; }
     }
     return best;
   },
@@ -563,6 +1009,21 @@ const MapLife = {
       const st = h.st, p = provs[st.prov];
       const left = st.left <= 0 ? 'opens this month' : `first opens in ${st.left} month${st.left === 1 ? '' : 's'}`;
       return `<b>Building in ${esc(p.name)}</b> <span class="muted">· ${esc(C(st.owner).name)}</span><br>${list(st.types, bname)}<br>${left}`;
+    }
+    if (h.kind === 'envoy') return `<b>An envoy rides</b><br>${esc(h.v.text)}`;
+    if (h.kind === 'town') {
+      const t = h.t, p = provs[t.prov];
+      return `<b>${esc(p.name)}</b> <span class="muted">· ${esc(C(t.owner).name)}</span><br>${fmtPopPlain(t.urban)} townspeople${t.slum > 0.05 ? `, <span class="bad">${Math.round(t.slum * 100)}% in slums</span> (shacks at the edge)` : ''}.<br><span class="muted">More houses as the town grows.</span>`;
+    }
+    if (h.kind === 'news') return `<b>${esc(h.v.cap)}</b><br>${esc(h.v.text)}`;
+    if (h.kind === 'land') {
+      const l = h.l, p = provs[l.prov];
+      if (l.famine) return `<b>Famine in ${esc(p.name)}</b> <span class="muted">· ${esc(C(l.owner).name)}</span><br>The poor cannot get enough to eat${l.famine.dead >= 1 ? `: ${fmtPopPlain(l.famine.dead)} dead so far` : ''}.<br><span class="muted">The Hunger map mode shows where it is spreading.</span>`;
+      return `<b>Bad harvest in ${esc(p.name)}</b> <span class="muted">· ${esc(C(l.owner).name)}</span><br>The crop is down ${Math.round((l.harvest.loss || 0) * 100)}%${l.harvest.months ? ` for ${l.harvest.months} more month${l.harvest.months === 1 ? '' : 's'}` : ''}.`;
+    }
+    if (h.kind === 'camp') {
+      const l = h.l, p = provs[l.prov];
+      return `<b>Refugees shelter in ${esc(p.name)}</b> <span class="muted">· ${esc(C(l.owner).name)}</span><br>${fmtPopPlain(l.refugees)} people who fled their homes.`;
     }
     if (h.kind === 'trek') {
       const m = h.m, A = provs[m.from], B = provs[m.to];

@@ -79,13 +79,25 @@ const { chromium } = require('playwright');
       const tips = kinds.map(k => MapLife.tipHtml(MapLife.hits.find(h => h.kind === k)));
       MapLife.toggle(false); MapLife.draw(performance.now(), MapLife.active());
       const offHits = MapLife.hits.length; MapLife.toggle(true);
-      return { lanes: s ? s.lanes.length : 0, works: s ? s.works.length : 0, kinds, tips, offHits, btn: !!document.getElementById('life-btn') };
+      // A layer turned off draws none of its kind; news becomes a vignette where it happened.
+      MapLife.setLayer('trade', false); MapLife.draw(performance.now(), true);
+      const tradeOff = MapLife.hits.some(h => h.kind === 'trade'); MapLife.setLayer('trade', true);
+      const g = App.game, c = g.countries[g.player];
+      g.log.push({ m: g.month, text: `Bank run in ${c.name}! Banks close their doors and savers lose a fifth of their money.`, kind: 'crisis', ids: [c.id] });
+      MapLife.draw(performance.now(), true);
+      const vig = MapLife.vignettes.find(v => v.cap === 'Bank run' && v.cid === c.id);
+      g.log.pop();
+      return { lanes: s ? s.lanes.length : 0, works: s ? s.works.length : 0, kinds, tips, offHits, tradeOff, vig: vig ? vig.prov === c.capital : null,
+        btn: !!document.getElementById('life-btn'), menu: document.querySelectorAll('#life-menu input[data-life]').length };
     });
     if (!life.btn) errors.push('The map has no button for life on the map');
     if (!life.lanes || !life.works) errors.push('Life on the map has no trade lanes or works: ' + JSON.stringify(life));
     for (const k of ['trade', 'works']) if (!life.kinds.includes(k)) errors.push(`Life on the map draws no ${k}: ` + life.kinds.join(','));
     if (life.tips.some(t => !t || /undefined|NaN/.test(t))) errors.push('A life-on-the-map tooltip is empty or broken: ' + life.tips.join(' || '));
     if (life.offHits) errors.push('Life on the map still draws when turned off');
+    if (life.tradeOff) errors.push('Life on the map still draws trade with its layer turned off');
+    if (life.menu < 6) errors.push('The life-on-the-map menu should list everything and each layer: ' + life.menu);
+    if (life.vig !== true) errors.push('A bank run in the player\'s nation should show as a vignette at its capital: ' + life.vig);
     if (was3d) await page.click('#map-3d');
   }
   // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on the Legislature page.
