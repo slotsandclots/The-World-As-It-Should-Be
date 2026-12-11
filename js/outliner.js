@@ -214,7 +214,9 @@ function factionLoyaltyParts(game, c, f) {
   const atWar = isAtWar(game, c.id);
   const growthA = c.growthAvg * 1200;
   const parts = [];
-  const add = (label, v) => { if (Math.abs(v) >= 0.0001) parts.push([label, v]); };
+  // Parts too small to show are still counted, so the sum matches interestTargets exactly.
+  let hidden = 0;
+  const add = (label, v) => { if (Math.abs(v) >= 0.0001) parts.push([label, v]); else hidden += v || 0; };
 
   if (f === 'military') {
     add('Base', 32);
@@ -278,15 +280,15 @@ function factionLoyaltyParts(game, c, f) {
   }
   const dem = interestDemand(c, f);
   const unmet = dem ? -Math.min(6, lawPreference(c, dem.cat, dem.opt, f) * 0.35) : 0;
-  if (Math.abs(unmet) >= 0.0001) add(`Unmet demand (${LAW_CATS[dem.cat].opts[dem.opt].name})`, unmet);
+  if (dem) add(`Unmet demand (${LAW_CATS[dem.cat].opts[dem.opt].name})`, unmet);
   const rad = typeof radicalWingPressure === 'function' ? radicalWingPressure(c, f) : 0;
-  if (Math.abs(rad) >= 0.0001) add('Radical wing pressure', -rad);
+  add('Radical wing pressure', -rad);
   add('Leader traits', T[f] || 0);
   add('Cabinet ministers', CF.factions[f] || 0);
   add('Laws', LF[f] || 0);
   add('Temporary effects', M[f] || 0);
 
-  const rawSum = parts.reduce((s, x) => s + x[1], 0);
+  const rawSum = parts.reduce((s, x) => s + x[1], 0) + hidden;
   const target = clamp(rawSum, 0, 100);
   return { current: c.factions[f] == null ? 50 : c.factions[f], target, rawSum, parts, demand: dem };
 }

@@ -160,6 +160,7 @@ const { chromium } = require('playwright');
   // The journal of national goals: a window opened from the Politics page, with a card for each open goal
   // (one is made here, as the simulation would offer it), and the outliner lists it.
   await page.evaluate(() => { const g = App.game, c = g.countries[g.player]; newGoal(g, c, 'literacy', true); UI.renderOutliner(); });
+  await openTab('politics');
   await page.click('#tab-body [data-act="journal"]'); await drain();
   if (!(await page.$('.ws-win .jr .jr-card .jr-bar'))) errors.push('The journal window should show a card with a progress bar for each open goal');
   if (!(await page.$('#outliner [data-ol-tab="journal"]'))) errors.push('The outliner should list the open national goals');
