@@ -597,7 +597,8 @@ Object.assign(UI, {
       <div class="kv" data-tip="mandate"><span>Mandate</span><span>${mandateWord(mandateOf(g, c))}</span></div>
       ${c.overlord != null ? `<div class="kv"><span>Overlord</span><span class="warn">${esc(g.countries[c.overlord].name)} (${SUBJECT_TYPES[c.subjectType].name})</span></div>` : subjectsOf(g, c.id).length ? `<div class="kv"><span>Subjects</span><span>${subjectsOf(g, c.id).length}</span></div>` : ''}
       <div class="kv" data-tip="infamy"><span>Infamy</span><span class="${(c.infamy || 0) >= INFAMY.coalitionAt ? 'bad' : (c.infamy || 0) > 15 ? 'warn' : ''}">${Math.round(c.infamy || 0)}</span></div>
-      <div class="kv" title="Conquered land that has not yet been integrated (20 years): pays less tax, supplies fewer soldiers, and breeds unrest."><span>Non-core</span><span class="${(c.nonCoreShare || 0) > 0.2 ? 'warn' : ''}">${c.nonCoreCount || 0} (${pct(c.nonCoreShare || 0)})</span></div>
+      <div class="kv" title="Conquered land that has not yet been integrated (20 years): is held less firmly (less tax is collected there), supplies fewer soldiers, and breeds unrest."><span>Non-core</span><span class="${(c.nonCoreShare || 0) > 0.2 ? 'warn' : ''}">${c.nonCoreCount || 0} (${pct(c.nonCoreShare || 0)})</span></div>
+      ${typeof controlOf === 'function' ? (() => { const o = controlOf(g, c); return `<div class="kv" title="How firmly the state holds its provinces, on average by population (the Control map mode shows each). Weakest: ${o.worst ? esc(o.worst.name) + ' ' + Math.round(provControl(o.worst)) + '%' : 'none'}."><span>Control</span><span class="${o.control < 70 ? 'warn' : ''}">${Math.round(o.control)}%</span></div>`; })() : ''}
       <div class="kv" data-tip="needs"><span>Living standard</span><span style="color:${statColor(c.econ.avgSol * 1.4)}">${c.econ.avgSol.toFixed(0)}</span></div>
       <div class="kv"><span>Unemployment</span><span class="${c.econ.unemployment > 0.08 ? 'bad' : ''}">${pct(c.econ.unemployment, 1)}</span></div>
       <div class="kv"><span>In power</span><span>${Math.floor((g.playerMonths || 0) / 12)}y ${(g.playerMonths || 0) % 12}m</span></div>
@@ -1640,13 +1641,11 @@ Object.assign(UI, {
       const U = c.econ.lineUpkeep, sh = c.econ.lineShort || 0;
       h += `<div class="kv" title="Every railway and port level costs ${pct(INFRA.UPKEEP)} of its building cost a year to keep up, paid from the line fund (half the infrastructure budget) before new lines are started. When the fund cannot pay, the network decays: the least useful lines lose a level first."><span>🔧 Upkeep of our lines</span><span class="${sh > 0.05 ? 'warn' : ''}">${fmtMoney(annualize(U.owe) / 1e6)}/yr${sh > 0.05 ? ` · ${pct(sh)} unpaid: lines are decaying` : ' · paid'}</span></div>`;
     }
-    // The reach of the state (step 2): how much of the taxes owed here is collected, and why.
-    if (typeof provReach === 'function' && p._reach != null) {
-      const r = provReach(p), cut = !isFinite(p._conn);
-      const why = cut ? 'cut off from the capital: no road over our own land and no port to reach it by sea'
-        : r >= 0.999 ? 'close enough to the capital, by road or rail, for the state to collect in full'
-        : `far from the capital: the best way there, by road, railway or sea, is as long as ${(p._conn || 0).toFixed(1)} provinces of plain road (the state collects in full within ${REACH.FREE}); a railway here, or in the provinces between, brings it closer`;
-      h += `<div class="kv" title="Far from the capital and off the lines, the state collects less of what is owed in taxes (the people here keep the rest). The Railways and reach map mode shows it for every province."><span>🏛 Reach of the state</span><span class="${r < 0.85 ? 'warn' : ''}">${pct(r)} of taxes collected</span></div><div class="small muted" style="margin:0 0 4px">${esc(why.charAt(0).toUpperCase() + why.slice(1))}.</div>`;
+    // Control of the province (control.js): its level, the share of taxes collected, and why.
+    if (typeof provControl === 'function' && p._control != null) {
+      const ctl = provControl(p), r = provReach(p), parts = controlWhyText(g, c, p);
+      const why = parts.length ? parts.map(x => esc(x.text) + (x.pts != null ? ` ${x.pts}` : '')).join(', ') : 'nothing holds it back: close to the capital, well run, its people belong and are calm';
+      h += `<div class="kv" title="How firmly the state holds this province, from five causes: the distance to the capital (railways and ports shorten it), the administration spread over the land, whether the people belong, the local mood, and the province's status. Below ${CONTROL.FULL}% the state collects less of the taxes owed (the people here keep the rest). The Control map mode shows it for every province."><span>🏛 Control</span><span class="${ctl < 60 ? 'bad' : ctl < CONTROL.FULL ? 'warn' : ''}">${Math.round(ctl)}% · ${pct(r)} of taxes collected</span></div><div class="small muted" style="margin:0 0 4px">${why.charAt(0).toUpperCase() + why.slice(1)}.</div>`;
     }
     return h + '</div>';
   },
