@@ -156,7 +156,7 @@ EVENTS.push(
       // AI governments: the left rebuilds (the dearest answer: brick homes at the builders' price), the
       // middle compensates the families, the market right and a strapped treasury leave it to the landlords.
       { label: 'Rebuild brick housing and pass fire codes', fx: { workers: 4, business: -3 },
-        ai: (game, c) => Math.max(0.05, 0.4 + Math.max(0, -c.ideo.econ) * 1.4 + (free(c) ? 0.2 : 0) - evStrapped(c)),
+        ai: (game, c) => Math.max(0.05, 0.3 + Math.max(0, -c.ideo.econ) * 1.2 + (free(c) ? 0.1 : 0) - evStrapped(c)),
         run: (game, c, ctx) => {
           const p = (ctx.prov != null && game.world.provinces[ctx.prov]) || evRichProvince(game, c);
           const homes = Math.max(ctx.lost || 0, (p && p.housing ? p.housing * 0.05 : 100));
@@ -185,10 +185,10 @@ EVENTS.push(
         run: (game, c) => { evBumpPolicy(c, 'health', 1); return `Healthcare rises to ${c.policy.health.toFixed(1)}% of GDP. Clean mains and clinics curb the fever.`; } },
       // The authoritarian and the paranoid send soldiers; free states and the middle pay for waterworks.
       { label: 'Cordon off the affected districts', fx: { unrest: 4, freedom: -3 },
-        ai: (game, c) => 0.15 + Math.max(0, c.ideo.auth) * 1.2 + (evTrait(c, 'paranoid') || evTrait(c, 'cruel') ? 0.4 : 0) + evStrapped(c) * 0.3,
+        ai: (game, c) => 0.3 + Math.max(0, c.ideo.auth) * 1.0 + (evTrait(c, 'paranoid') || evTrait(c, 'cruel') ? 0.4 : 0) + evStrapped(c) * 0.3,
         run: (game, c, ctx) => { evBumpPolicy(c, 'police', 0.4); evShiftGrievance(game, c, 8, ctx.prov); return 'Soldiers seal the wards. The spread slows, but bitterness lingers.'; } },
       { label: 'Fund emergency waterworks from the treasury', fx: { money: -0.004, approval: 2 },
-        ai: (game, c) => Math.max(0.05, 0.7 + (free(c) ? 0.2 : 0) + (evTrait(c, 'technocrat') ? 0.3 : 0) - evStrapped(c) * 0.6),
+        ai: (game, c) => Math.max(0.05, 0.9 + (free(c) ? 0.1 : 0) + (evTrait(c, 'technocrat') ? 0.3 : 0) - evStrapped(c) * 0.6),
         run: (game, c, ctx) => { const p = game.world.provinces[ctx.prov] || evRichProvince(game, c); if (p && p.housing) p.housing *= 1.02; return 'Emergency pipes and wells bring the outbreak under control.'; } },
     ],
   },
@@ -784,8 +784,8 @@ EVENTS.push(
         run: (game, c) => { evBumpPolicy(c, 'infrastructure', 0.6); return 'Work brigades trade rifles for picks and steam rollers.'; } },
       // Only the authoritarian (the cruel and the paranoid most) clear the camp, never the army's own backers.
       { label: 'Clear the camp with mounted police', fx: { military: -9, approval: -6, unrest: -3 },
-        ai: (game, c) => Math.max(0.02, 0.05 + Math.max(0, c.ideo.auth) * 0.7 + (evTrait(c, 'cruel') || evTrait(c, 'paranoid') ? 0.4 : 0)
-          + evStrapped(c) * 0.2 - (free(c) ? 0.2 : 0) - 0.5 * (GOVS[c.gov].base.military || 0)),
+        ai: (game, c) => Math.max(0.02, 0.2 + Math.max(0, c.ideo.auth) * 0.8 + (evTrait(c, 'cruel') || evTrait(c, 'paranoid') ? 0.4 : 0)
+          + evStrapped(c) * 0.2 - (free(c) ? 0.15 : 0) - 0.4 * (GOVS[c.gov].base.military || 0)),
         run: (game, c) => { evMoveShift(c, 'nationalist', 2.5, 14); for (const g of c.generals || []) g.favor = (g.favor || 0) - 8; return 'Photographs of troops dispersing war veterans shock the country.'; } },
     ],
   },
