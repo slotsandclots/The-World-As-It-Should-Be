@@ -1,26 +1,28 @@
 'use strict';
-// Tycoons and named firms (ROADMAP "Tycoons and named firms", step 1: firms as owners, and nothing else
-// changes).
+// Tycoons and named firms (ROADMAP "Tycoons and named firms", steps 1 and 2: firms as owners; firms invest,
+// borrow, buy and fail).
 //
 // The owning classes stay as they are: a building's private levels earn for the capitalist or landowner
-// pops of its province, and their savings join the national investment pool. What this step adds is the
-// big fish, by name. A firm holds some of a building's private levels (b.own = { firmId: levels }); the
-// rest belong to the small owners. Each month a firm's accounts are summed from its holdings: its share
-// of the owners' profit (b._op, recorded where economy.js pays gross[owner]), the jobs in its levels and
-// what they make. Each firm has a tycoon, a character with traits, skills, politics and a goal of their
-// own, who ages, dies and is succeeded by an heir or a board.
+// pops of its province, and their savings join the national investment pool. What this adds is the big
+// fish, by name. A firm holds some of a building's private levels (b.own = { firmId: levels }); the rest
+// belong to the small owners. Each month a firm's accounts are summed from its holdings: its share of the
+// owners' profit (b._op, recorded where economy.js pays gross[owner]), the jobs in its levels and what
+// they make. Each firm has a tycoon, a character with traits, skills, politics and a goal of their own,
+// who ages, dies and is succeeded by an heir or a board.
 //
-// The rule for this step: nothing outside the firms changes. Firms draw from their own random stream
-// (seeded from the world seed plus "|firms"), give their tycoons their own ids, and only read the nations.
-// The money still flows exactly as before: the profits shown on a firm's books are the share of the
-// owners' profit its levels earned, and they still reach the capitalist pops of the province.
+// Step 2 gives firms money of their own (see "money" below): retained earnings kept out of the owners'
+// savings, bank loans from the same savings, levels built and bought, rivals swallowed, bankruptcy. Every
+// unit comes from someone and goes to someone. Firms decide on their own, by their accounts and their
+// owner's appetite (the owner's decision: tycoons act on their own and may act against the player).
 //
-// What a firm wants from the state (its agenda) is worked out from what it owns, and shown in the
-// Business window and when a law is weighed; it does not lobby yet (step 3).
+// Firms draw from their own random stream (seeded from the world seed plus "|firms") and give their
+// tycoons their own ids. What a firm wants from the state (its agenda) is worked out from what it owns,
+// and shown in the Business window and when a law is weighed; it does not lobby yet (step 3).
 //
 // firm: { id, name, founded (month), seat (province id), sector ('Industry'|'Extraction'|'Agriculture'),
 //         core (its main building type), color, ch (the tycoon), board (true when a board runs it),
-//         profit, profitY (smoothed yearly rate), jobs, levels; not saved, counted each month: _out { good: units },
+//         profit, profitY (smoothed yearly rate), jobs, levels, cash, debt, distress (quarters), built, boughtLv,
+//         merged; not saved, counted each month: _out { good: units },
 //         _share { good: 0..1 of the nation's output }, _byType { building type: levels },
 //         hist: [{ m, text }] }; the tycoon's opinion of the leader is ch.opL
 // game.biz: { next (firm id), nextChar (tycoon character id), rs (the stream's state) }
@@ -461,6 +463,210 @@ function maybeFoundFirm(game, c) {
   foundFirm(game, c, t, { share: rng.range(0.25, 0.5) });
 }
 
+// ------------------------------------------------------------------ money (step 2): cash, loans, building, buying, failing
+
+// Every unit a firm holds or spends comes from somewhere and goes to someone. Its cash is retained
+// earnings: part of its profit that its owners leave in the firm instead of adding it to the nation's
+// private savings (E.investPool), so it is taken from there. Its loans come from the same savings
+// (the banks lend what savers deposit) and its interest and repayments go back to them. What it pays
+// small owners for their levels, or a rival's owner for the rival, goes to the sellers' savings too.
+// Each firm decides on its own clock, by its accounts and its owner's traits and goal (Autonomy).
+const FIRM_MONEY = {
+  RETAIN: { empire: 0.5, fortune: 0.15, cause: 0.3, dynasty: 0.35 }, // share of profit kept in the firm
+  POOL_TAKE: 0.5,       // at most this share of the month's private savings, all firms together
+  CASH_YEARS: 2,        // cash beyond this many years of profit is paid out (to the owners' savings)
+  PAYOUT: 0.2,          // ... this share of the excess a month
+  DEBT_YEARS: 2.5,      // banks lend up to this many years of profit
+  PREMIUM: 0.02,        // a firm's loans cost the nation's rate plus this
+  REPAY: 0.015,         // share of a firm's debt repaid each month, when it has the cash
+  HURDLE: 0.23,         // the return a firm wants on a new level (as the national pool's), times its appetite
+  CONC_CAP: 0.45,       // no firm buys or builds past this share of the nation's private industry and mining
+  BUY_YEARS: 8,         // a small owner's level is bought for this many years of its owners' profit ...
+  BUY_FLOOR: 0.5,       // ... but not less than this share of what it would cost to build
+  BUY_PER_Q: 2,         // levels bought from small owners a quarter, at most
+  FAIL_Q: 4,            // quarters in distress before a firm fails
+};
+
+// How hungry a firm is: its owner's goal and traits (0.5 timid .. 1.7 voracious).
+function firmAppetite(f) {
+  const ch = f.ch, has = t => (ch.traits || []).includes(t);
+  let a = 1 + (ch.bizGoal === 'empire' ? 0.4 : 0) - (ch.bizGoal === 'dynasty' ? 0.2 : 0) - (ch.bizGoal === 'fortune' ? 0.1 : 0)
+    + (has('ambitious') ? 0.3 : 0) - (has('cautious') ? 0.3 : 0) + (has('cunning') ? 0.1 : 0) - (f.board ? 0.2 : 0);
+  return clamp(a, 0.5, 1.7);
+}
+function firmHurdle(f) { return FIRM_MONEY.HURDLE * clamp(1.25 - 0.25 * firmAppetite(f), 0.8, 1.2); }
+function firmRate(c) { return ((c.econ && c.econ.rate) || 0.04) + FIRM_MONEY.PREMIUM; }
+// The yearly interest on its loans.
+function firmInterestY(c, f) { return (f.debt || 0) * firmRate(c); }
+// What the firm is worth to a buyer: its profit capitalized, less its debts (never below its cash).
+function firmPrice(c, f) { return Math.max(f.cash || 0, Math.max(0, f.profitY || 0) * FIRMS.VALUE_YEARS - (f.debt || 0) + (f.cash || 0)); }
+
+// The nation's private industry and mining: all of it, and each firm's.
+function firmIndShares(game, c) {
+  let priv = 0;
+  const by = {};
+  for (const p of provsOfNation(game, c)) for (const b of p.buildings) {
+    if (BUILDINGS[b.t].kind === 'Agriculture') continue;
+    priv += privLevels(b);
+    if (b.own) for (const k in b.own) by[k] = (by[k] || 0) + b.own[k];
+  }
+  return { priv, by };
+}
+
+// Earnings kept: as the month's private savings reach the national pool (economy.js), each firm keeps
+// its share of last month's profit, within half of those savings. Returns what the firms kept.
+function firmsRetain(game, c, inflow) {
+  if (!c.firms || !c.firms.length || !(inflow > 0) || !privateOwnersAllowed(c)) return 0;
+  let room = inflow * FIRM_MONEY.POOL_TAKE, kept = 0;
+  for (const f of c.firms) {
+    if (f.cash == null) { f.cash = 0; f.debt = 0; f.distress = 0; }
+    const keep = Math.min(room, Math.max(0, f.profit || 0) * (FIRM_MONEY.RETAIN[f.ch.bizGoal] || 0.3));
+    room -= keep; kept += keep; f.cash += keep;
+  }
+  return kept;
+}
+
+// The monthly money: interest and repayments, cash beyond need paid out.
+function firmMonthMoney(game, c, F) {
+  const E = c.econ;
+  for (const f of F) {
+    if (f.cash == null) { f.cash = 0; f.debt = 0; f.distress = 0; }
+    if (f.debt > 0) {
+      const interest = f.debt * perYear(firmRate(c));
+      f.cash -= interest; E.investPool += interest;
+      const repay = Math.min(Math.max(0, f.cash), f.debt * perStep(FIRM_MONEY.REPAY));
+      f.cash -= repay; f.debt -= repay; E.investPool += repay;
+    }
+    const cap = FIRM_MONEY.CASH_YEARS * Math.max(0, f.profitY || 0);
+    if (f.cash > cap) { const out = (f.cash - cap) * smooth(FIRM_MONEY.PAYOUT); f.cash -= out; E.investPool += out; }
+    f.cash = Math.round(f.cash); f.debt = Math.round(f.debt);
+  }
+}
+
+// Where a firm would build a level of type t: a province where it already works that line (with room
+// for it), else where the nation's prospects put it.
+function firmSite(game, c, f, t, o) {
+  const def = BUILDINGS[t];
+  let best = null, bw = -1;
+  for (const p of provsOfNation(game, c)) {
+    if (!p.pops || p.pops.peasants <= 1500) continue;
+    if (def.res && resourceFree(p, def.res) - c.econ.projects.filter(pr => pr.prov === p.id && BUILDINGS[pr.t].res === def.res).length <= 0) continue;
+    let w = 0;
+    for (const b of p.buildings) if (b.own && b.own[f.id]) w += b.t === t ? 3 * b.own[f.id] : b.own[f.id];
+    if (w > bw) { bw = w; best = p; }
+  }
+  return bw > 0 ? best : (o.prov && !pendingFor(c, o) ? o.prov : null);
+}
+
+// The quarter's decisions: build, buy from small owners, buy a weak rival; and whether it can go on.
+function firmQuarter(game, c, F) {
+  const E = c.econ, rng = firmRng(game);
+  if (!privateOwnersAllowed(c) || !ownersAllowed(c)) return;
+  const IS = firmIndShares(game, c);
+  const capOk = (f, add) => f.sector === 'Agriculture' || IS.priv <= 0 || ((IS.by[f.id] || 0) + add) / IS.priv <= FIRM_MONEY.CONC_CAP;
+  let opts = null;
+  for (const f of F.slice().sort(() => rng() - 0.5)) {
+    if (f.cash == null) continue;
+    const app = firmAppetite(f), hurdle = firmHurdle(f);
+    // 1. Build: in its own lines and the lines that feed them, where the return clears its hurdle.
+    const lines = new Set(Object.keys(f._byType || {}));
+    for (const t of [...lines]) for (const up of FIRM_CHAIN[t] || []) lines.add(up);
+    if (lines.size && capOk(f, 1)) {
+      if (!opts) opts = buildingProspects(game, c);
+      let best = null, bs = 0;
+      for (const o of opts) {
+        if (!lines.has(o.t) || o.va <= 0) continue;
+        const score = o.roi * (f._byType[o.t] ? 1.15 : 1);
+        if (o.roi >= hurdle && score > bs) { bs = score; best = o; }
+      }
+      if (best) {
+        const site = firmSite(game, c, f, best.t, best);
+        const cost = best.cost;
+        const canBorrow = app >= 1.2 && f.debt + cost <= FIRM_MONEY.DEBT_YEARS * Math.max(0, f.profitY || 0) && (E.investPool || 0) >= cost;
+        if (site && (f.cash >= cost || (canBorrow && f.cash >= 0))) {
+          if (f.cash < cost) { const loan = cost - Math.max(0, f.cash); f.debt += loan; f.cash += loan; E.investPool -= loan; }
+          f.cash -= cost;
+          c.econ.projects.push({ t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id });
+          f.built = (f.built || 0) + 1;
+          IS.by[f.id] = (IS.by[f.id] || 0) + 1;
+        }
+      }
+    }
+    // 2. Buy small owners' levels in its own lines, when it has the cash and the appetite.
+    if (app >= 1 && f.cash > 0 && rng.chance(0.3 + 0.4 * (app - 1))) {
+      let bought = 0;
+      for (const p of provsOfNation(game, c)) {
+        if (bought >= FIRM_MONEY.BUY_PER_Q) break;
+        for (const b of p.buildings) {
+          if (bought >= FIRM_MONEY.BUY_PER_Q || !f._byType[b.t] || !capOk(f, 1)) continue;
+          const free = privLevels(b) - heldLevels(b);
+          if (free < 1) continue;
+          const perLevel = Math.max(0, (b._op || 0) / Math.max(1, privLevels(b)));
+          const price = Math.max(FIRM_MONEY.BUY_FLOOR * constructionCost(c, b.t), yearlyOf(perLevel) * FIRM_MONEY.BUY_YEARS);
+          if (f.cash < price) continue;
+          f.cash -= price; E.investPool += price;
+          (b.own = b.own || {})[f.id] = (b.own[f.id] || 0) + 1;
+          IS.by[f.id] = (IS.by[f.id] || 0) + 1;
+          bought++;
+        }
+      }
+      if (bought) f.boughtLv = (f.boughtLv || 0) + bought;
+    }
+    // 3. Distress: interest it cannot pay out of profit, with no cash left.
+    const weak = f.cash < 0 && firmInterestY(c, f) > Math.max(0, f.profitY || 0);
+    f.distress = weak ? (f.distress || 0) + 1 : Math.max(0, (f.distress || 0) - 1);
+  }
+  // 4. Mergers: a hungry firm with the cash buys a weak rival (in distress, losing money, or run by a board).
+  for (const buyer of F) {
+    if (buyer.cash == null || buyer.gone || firmAppetite(buyer) < 1.2 || buyer.cash <= 0) continue;
+    const prey = F.filter(x => x !== buyer && !x.gone && x.sector === buyer.sector && ((x.distress || 0) >= 2 || (x.profitY || 0) < 0 || (x.board && rng.chance(0.15))))
+      .filter(x => capOk(buyer, IS.by[x.id] || 0) && buyer.cash >= firmPrice(c, x));
+    if (!prey.length) continue;
+    const x = rng.pick(prey);
+    mergeFirms(game, c, buyer, x, firmPrice(c, x));
+    IS.by[buyer.id] = (IS.by[buyer.id] || 0) + (IS.by[x.id] || 0);
+  }
+  // 5. Failure: a firm in distress too long, that no one bought, goes under.
+  for (const f of F) if (!f.gone && (f.distress || 0) >= FIRM_MONEY.FAIL_Q) failFirm(game, c, f);
+  c.firms = c.firms.filter(f => !f.gone);
+}
+
+// The buyer takes the rival's works, cash and debts; the rival's owner is paid (into their savings).
+function mergeFirms(game, c, buyer, x, price) {
+  const E = c.econ;
+  buyer.cash -= price; E.investPool += price;
+  buyer.cash += x.cash || 0; buyer.debt += x.debt || 0;
+  for (const p of provsOfNation(game, c)) for (const b of p.buildings) if (b.own && b.own[x.id]) {
+    b.own[buyer.id] = (b.own[buyer.id] || 0) + b.own[x.id];
+    delete b.own[x.id];
+  }
+  x.gone = true;
+  buyer.merged = (buyer.merged || 0) + 1;
+  if (typeof rememberDeed === 'function') rememberDeed(game, x.ch, 'boughtOut', buyer.ch, -20);
+  firmLog(game, c, buyer, `${buyer.name} buys ${x.name} from ${x.ch.name} for ${fmtMoney(price / 1e6)}.`, true);
+  if (c.id === game.player) toastPlayer(game, `${buyer.ch.name}'s ${buyer.name} swallows ${x.name}.`, 'info');
+}
+
+// A failed firm: its banks lose what it owed (the savers' money that built its works is gone), and its
+// works pass to small owners; its owner is ruined. The works themselves keep running.
+function failFirm(game, c, f) {
+  for (const p of provsOfNation(game, c)) for (const b of p.buildings) if (b.own && b.own[f.id]) { delete b.own[f.id]; if (!Object.keys(b.own).length) delete b.own; }
+  const lost = Math.max(0, f.debt || 0);
+  f.gone = true;
+  const jobs = fmtPop(f.jobs || 0);
+  logNews(game, `${c.name}: ${f.name} goes bankrupt, owing ${fmtMoney(lost / 1e6)}. Its ${jobs} jobs pass to new owners; ${f.ch.name} is ruined.`, 'econ', [c.id]);
+  if (c.id === game.player) toastPlayer(game, `${f.name} has gone bankrupt. Its works pass to small owners.`, 'bad');
+}
+
+// A finished project paid for by a firm belongs to it.
+function firmBuilt(game, c, p, pr) {
+  const f = firmsOf(c).find(x => x.id === pr.firm);
+  if (!f) return;
+  const b = p.buildings.find(x => x.t === pr.t);
+  if (!b || privLevels(b) - heldLevels(b) < 1) return;
+  (b.own = b.own || {})[f.id] = (b.own[f.id] || 0) + 1;
+}
+
 function tickFirms(game) {
   const B = ensureFirms(game), rng = firmRng(game);
   const yearly = game.month % RHYTHM.YEAR === 0, quarter = game.month % 3 === 0;
@@ -470,10 +676,13 @@ function tickFirms(game) {
     firmAccounts(game, c);
     // A firm with nothing left is wound up.
     c.firms = c.firms.filter(f => {
-      if (f.levels > 0 || game.month - f.founded < 2) return true;
+      if (f.levels > 0 || game.month - f.founded < 2 || c.econ.projects.some(pr => pr.firm === f.id)) return true;
+      // Its cash goes back to its owners' savings; what it still owed is lost to its banks.
+      if (f.cash > 0) c.econ.investPool += f.cash;
       logNews(game, `${c.name}: ${f.name} is wound up: it owns nothing any more.`, 'econ', [c.id]);
       return false;
     });
+    if (privateOwnersAllowed(c) && ownersAllowed(c)) firmMonthMoney(game, c, c.firms);
     for (const f of c.firms) {
       const ch = f.ch;
       if (yearly) { ch.age++; if (ch.age > 60) ch.health = Math.max(0, ch.health - rng.range(0, 3)); }
@@ -485,7 +694,7 @@ function tickFirms(game) {
         f.ch._opSet = true;
       }
     }
-    if (quarter) maybeFoundFirm(game, c);
+    if (quarter) { firmQuarter(game, c, c.firms); maybeFoundFirm(game, c); }
   }
   B.rs = rng.getState();
 }

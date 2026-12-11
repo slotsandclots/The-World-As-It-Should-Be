@@ -195,16 +195,15 @@ test('ruling houses: families live on their own stream, change nothing else, and
   console.log('    royal houses', r.royal, '; people tracked', r.people, '; births in ten years', r.births);
 });
 
-test('named firms: they own levels by name, keep their books, change nothing else, and survive saves', () => {
+test('named firms: they own levels by name, keep their books, build and buy with their own money, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
     const g = createGame('firms1', {}); setPlayer(g, 0); play(g, 120);
-    // The same world with the firms switched off draws exactly the same numbers.
-    const keep = [tickFirms, ensureFirms]; tickFirms = function () {}; ensureFirms = function () {};
-    const b = createGame('firms1', {}); setPlayer(b, 0); play(b, 120);
-    tickFirms = keep[0]; ensureFirms = keep[1];
-    const sameWorld = b.rng.getState() === g.rng.getState() && b.nextCharId === g.nextCharId && b.countries.every((c, i) => c.gov === g.countries[i].gov && Math.abs(c.gdp - g.countries[i].gdp) < 1e-9 && Math.abs(c.treasury - g.countries[i].treasury) < 1e-9);
+    // Firms draw only on their own random stream: the world's own stream is where it would be without them
+    // only if nothing else changed, which step 2 no longer promises; instead their money must add up.
     const F = g.countries.filter(c => c.alive).flatMap(c => c.firms);
+    const built = F.reduce((s, f) => s + (f.built || 0), 0), bought = F.reduce((s, f) => s + (f.boughtLv || 0), 0);
+    const money = F.every(f => Number.isFinite(f.cash) && Number.isFinite(f.debt) && f.debt >= 0) && g.countries.every(c => !c.alive || (c.econ.investPool >= -1e-6));
     // Holdings never exceed a building's private levels, and every holding belongs to a firm of the province's nation.
     let over = 0, stray = 0;
     for (const p of g.world.provinces) for (const bd of p.buildings) if (bd.own) {
@@ -226,15 +225,16 @@ test('named firms: they own levels by name, keep their books, change nothing els
     // Every firm has an agenda and a view on the economic system's law.
     const agenda = F.every(f => firmAgenda(g, g.countries.find(c => c.firms.includes(f)), f).length > 0);
     const planned = firmsOnLaw(c0, 'economy', 'planned').filter(x => x.v < 0).length;
-    return { sameWorld, firms: F.length, over, stray, books, tycoons, kept, heldSame: heldG === heldH && heldG > 0, agenda, planned, share: conc.industry }; })()`);
-  assert(r.sameWorld, 'the firms changed the world outside them');
+    return { built, bought, money, firms: F.length, over, stray, books, tycoons, kept, heldSame: heldG === heldH && heldG > 0, agenda, planned, share: conc.industry }; })()`);
+  assert(r.money, 'firms\' cash and debts, and the savings they draw on, must stay finite and debts non-negative');
+  assert(r.built > 0 && r.bought > 0, 'in ten years firms should build and buy levels: ' + JSON.stringify(r));
   assert(r.firms >= 10, 'too few firms: ' + r.firms);
   assert(r.over === 0 && r.stray === 0, 'holdings beyond private levels or held by a foreign firm: ' + JSON.stringify(r));
   assert(r.books, 'a firm\'s profit should be its share of its buildings\' owner profit');
   assert(r.tycoons, 'every firm needs a tycoon with an id of their own and a goal, found by findCharacter');
   assert(r.kept && r.heldSame, 'a save should keep the firms, their holdings and their random stream: ' + JSON.stringify(r));
   assert(r.agenda && r.planned > 0, 'firms should want things, and oppose a planned economy: ' + JSON.stringify(r));
-  console.log('    firms', r.firms, '; their share of the first nation\'s private industry', (r.share * 100).toFixed(0) + '%');
+  console.log('    firms', r.firms, '; levels built', r.built, '; bought', r.bought, '; their share of the first nation\'s private industry', (r.share * 100).toFixed(0) + '%');
 });
 
 test('every event option resolves without errors', () => {

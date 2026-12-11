@@ -1668,8 +1668,6 @@ const SYSTEMS = [
   { id: 'production', every: RHYTHM.MONTH, run: game => tickProduction(game, false) },
   { id: 'markets', every: RHYTHM.WEEK, run: game => clearMarkets(game, game.countries.filter(c => c.alive)) },
   { id: 'accounts', every: RHYTHM.MONTH, run: game => tickAccounts(game, false) },
-  // Named firms' books, from the month's production (firms.js): their own random stream, nothing else changes.
-  { id: 'firms', every: RHYTHM.MONTH, run(game) { if (typeof tickFirms === 'function') tickFirms(game); } },
   { id: 'payments', every: RHYTHM.WEEK, run(game) { if (typeof tickPayments === 'function') tickPayments(game); } },
   { id: 'peoples', every: RHYTHM.MONTH, run: game => tickPeoples(game) },
   { id: 'famine', every: RHYTHM.MONTH, run(game) { if (typeof tickFamine === 'function') tickFamine(game); } },
@@ -1700,6 +1698,9 @@ const SYSTEMS = [
   // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders,
   // and refresh trade openness after diplomacy/wars/laws so weekly markets and the Trade tab stay in sync.
   { id: 'debtSync', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) { if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c); if (c.econ && typeof computeTradeOpenness === 'function') { c.econ.tau = computeTradeOpenness(game, c); c.econ.tauX = computeTradeOpenness(game, c, true); } } } },
+  // Named firms (firms.js), once the month's closures, bankruptcies and conquests are done: their books from the
+  // month's production, their money, and each quarter what they build, buy and whether they fail.
+  { id: 'firms', every: RHYTHM.MONTH, run(game) { if (typeof tickFirms === 'function') tickFirms(game); } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
 ];

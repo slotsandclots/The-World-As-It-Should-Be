@@ -1186,7 +1186,11 @@ function tickAccounts(game, warmup) {
     const E = c.econ;
     // High real interest rates make owners hold back; cheap money draws investment out.
     const realRate = (E.rate == null ? 0.04 : E.rate) - (E.piE ? moneyAnnual(E, E.piE) : 0);
-    if (ownersAllowed(c)) E.investPool += perStep((E.privateSavings + (E.coopSavings || 0)) * clamp(1 - (realRate - 0.02) * 4, 0.6, 1.3));
+    if (ownersAllowed(c)) {
+      const inflow = perStep((E.privateSavings + (E.coopSavings || 0)) * clamp(1 - (realRate - 0.02) * 4, 0.6, 1.3));
+      // The named firms keep part of their owners' savings as retained earnings (firms.js).
+      E.investPool += inflow - (!warmup && typeof firmsRetain === 'function' ? firmsRetain(game, c, inflow) : 0);
+    }
     if (!warmup) {
       runConstruction(game, c);
       // The player's queued orders come before the ministries' own choices.
@@ -1495,6 +1499,8 @@ function runConstruction(game, c) {
     const def = BUILDINGS[pr.t];
     if (def.res && resourceFree(p, def.res) <= 0) return false;
     addBuilding(p, pr.t, 1, pr.funder === 'state' || pr.funder === 'you');
+    // A level a named firm paid for is its own (firms.js).
+    if (pr.firm != null && typeof firmBuilt === 'function') firmBuilt(game, c, p, pr);
     E.built++;
     if (pr.funder === 'you') done.push(def.name);
     return false;

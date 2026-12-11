@@ -944,7 +944,7 @@ Object.assign(UI, {
       h += `<h4>Under construction</h4>`;
       const order = E.projects.map((pr, i) => ({ pr, i })).sort((a, b) => a.pr.done - b.pr.done);
       for (const { pr, i } of order) {
-        h += `<div class="kv small"><span>${esc(BUILDINGS[pr.t].name)} · ${esc(g.world.provinces[pr.prov].name)} <span class="muted">(${pr.funder})</span></span><span>${Math.max(0, pr.done - g.month)} mo${pr.funder === 'you' ? ` <a href="#" data-act="pcancel" data-i="${i}" title="Stop work: half the cost returns to the state fund">✕</a>` : ''}</span></div>`;
+        h += `<div class="kv small"><span>${esc(BUILDINGS[pr.t].name)} · ${esc(g.world.provinces[pr.prov].name)} <span class="muted">(${pr.firm != null && typeof firmsOf === 'function' && firmsOf(c).find(f => f.id === pr.firm) ? esc(firmsOf(c).find(f => f.id === pr.firm).name) : pr.funder})</span></span><span>${Math.max(0, pr.done - g.month)} mo${pr.funder === 'you' ? ` <a href="#" data-act="pcancel" data-i="${i}" title="Stop work: half the cost returns to the state fund">✕</a>` : ''}</span></div>`;
       }
     }
     return h + '</div>';

@@ -17,7 +17,7 @@ Object.assign(UI, {
   viewBusiness(c, g) {
     const F = firmsOf(c), K = firmConcentration(g, c), model = econModelOf(c);
     let h = `<div class="card"><h3>Business</h3>
-      <p class="small muted">The great firms of ${esc(c.name)} and the people who own them. A firm holds part of the private industry and land; the rest belongs to small owners. Their profits still go to the owning classes as before, and for now the tycoons only watch and judge: they do not yet invest, lobby or threaten.</p>`;
+      <p class="small muted">The great firms of ${esc(c.name)} and the people who own them. A firm holds part of the private industry and land; the rest belongs to small owners. Each firm keeps part of its profit, borrows from the banks, builds in its own lines, buys out small owners and weak rivals, and can go bankrupt, on its owner's judgment, not yours. For now they do not yet lobby or threaten.</p>`;
     if (!model.privateOwners) h += `<p class="small warn">Under ${esc(model.name.toLowerCase())} the firms own nothing that earns: ${model.id === 'planned' ? 'the state runs every enterprise' : 'the workers own the enterprises'}. Their owners wait for better days.</p>`;
     if (!F.length) return h + `<p class="small muted">No great firms. Small owners hold all of the private industry.</p></div>`;
     const jobs = F.reduce((s, f) => s + f.jobs, 0);
@@ -27,12 +27,12 @@ Object.assign(UI, {
       <div class="kv small"><span>Jobs in their works</span><b>${fmtPop(jobs)}</b></div></div>`;
     const pick = this.bizPick != null ? F.find(f => f.id === this.bizPick) : null;
     if (pick) h += this.firmCardHtml(c, g, pick);
-    h += `<div class="card"><h4 style="margin-top:0">The firms</h4><table class="list small biz-table"><tr><th></th><th>Firm</th><th>Owner</th><th title="Levels of buildings it owns">Works</th><th>Jobs</th><th title="Its share of the owners' profit, a year">Profit</th><th title="What its owner thinks of ${esc(c.leader.name)}">Opinion</th></tr>`;
+    h += `<div class="card"><h4 style="margin-top:0">The firms</h4><table class="list small biz-table"><tr><th></th><th>Firm</th><th>Owner</th><th title="Levels of buildings it owns">Works</th><th>Jobs</th><th title="Its share of the owners' profit, a year">Profit</th><th title="Cash in hand, and what it owes its banks">Cash · debt</th><th title="What its owner thinks of ${esc(c.leader.name)}">Opinion</th></tr>`;
     for (const f of F.slice().sort((a, b) => (b.profitY || 0) - (a.profitY || 0))) {
       const op = Math.round(f.ch.opL || 0);
       h += `<tr class="click${pick === f ? ' sel' : ''}" data-act="firm" data-id="${f.id}"><td>${this.firmSwatch(f)}</td><td><b>${esc(f.name)}</b><div class="muted">${esc(BUILDINGS[f.core].name)}${f.board ? ' · run by a board' : ''}</div></td>
         <td>${esc(f.ch.name)}<div class="muted">${f.ch.age} · ${TYCOON_GOALS[f.ch.bizGoal] ? TYCOON_GOALS[f.ch.bizGoal].icon + ' ' + esc(TYCOON_GOALS[f.ch.bizGoal].name.toLowerCase()) : ''}</div></td>
-        <td>${f.levels}</td><td>${fmtPop(f.jobs)}</td><td class="${f.profitY < 0 ? 'bad' : ''}">${fmtMoney((f.profitY || 0) / 1e6)}</td><td class="${op > 5 ? 'good' : op < -5 ? 'bad' : ''}">${fmtSigned(op, 0)}</td></tr>`;
+        <td>${f.levels}</td><td>${fmtPop(f.jobs)}</td><td class="${f.profitY < 0 ? 'bad' : ''}">${fmtMoney((f.profitY || 0) / 1e6)}</td><td>${fmtMoney((f.cash || 0) / 1e6)}${f.debt > 0 ? ` · <span class="${(f.distress || 0) >= 2 ? 'bad' : 'warn'}">${fmtMoney(f.debt / 1e6)}</span>` : ''}</td><td class="${op > 5 ? 'good' : op < -5 ? 'bad' : ''}">${fmtSigned(op, 0)}</td></tr>`;
     }
     h += `</table><p class="small muted">Click a firm to see its owner, its works and what it wants. The Ownership map mode shows where each firm's works are.</p></div>`;
     return h;
@@ -53,6 +53,8 @@ Object.assign(UI, {
       <div class="kv small" title="Its share of the owners' profit from the levels it holds, a year (smoothed). It still reaches the capitalist and landowner pops of the provinces, as before."><span>Profit</span><b>${fmtMoney((f.profitY || 0) / 1e6)} a year</b></div>
       <div class="kv small" title="${esc(ch.name)}'s stake, valued at ${FIRMS.VALUE_YEARS} years of the firm's profit."><span>${esc(ch.board ? 'The firm\'s worth' : ch.last + '\'s fortune')}</span><b>${fmtMoney(firmValue(f) / 1e6)}</b></div>
       <div class="kv small"><span>Jobs</span><b>${fmtPop(f.jobs)}</b></div>
+      <div class="kv small" title="Retained earnings in hand, and loans from the banks at ${pct(firmRate(c), 1)} a year. A firm that cannot pay its interest out of profit, with no cash left, is in distress; after ${FIRM_MONEY.FAIL_Q} such quarters it goes bankrupt unless a rival buys it."><span>Cash · debt</span><span>${fmtMoney((f.cash || 0) / 1e6)} · ${fmtMoney((f.debt || 0) / 1e6)}${(f.distress || 0) > 0 ? ` <span class="bad">· in distress (${f.distress} quarter${f.distress > 1 ? 's' : ''})</span>` : ''}</span></div>
+      <div class="kv small" title="How hungry its owner is: their goal and traits. A hungry firm builds at a lower return, borrows, buys out small owners and swallows weak rivals."><span>Appetite</span><span>${firmAppetite(f) >= 1.3 ? 'voracious' : firmAppetite(f) >= 1.1 ? 'hungry' : firmAppetite(f) >= 0.85 ? 'steady' : 'cautious'} · built ${f.built || 0}, bought ${f.boughtLv || 0} level${(f.boughtLv || 0) === 1 ? '' : 's'}${f.merged ? `, ${f.merged} rival${f.merged > 1 ? 's' : ''}` : ''}</span></div>
       ${this.firmGoodsText(f, 3) ? `<div class="kv small"><span>Makes</span><span>${this.firmGoodsText(f, 3)} made at home</span></div>` : ''}`;
     // Its works, by province.
     const works = [];
