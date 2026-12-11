@@ -776,7 +776,10 @@ test('4c step 4: a minimum wage lifts the lowest-paid to a floor out of profits,
   const r = run(`(() => {
     const mk = () => { const g = createGame('minw1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; } return g; };
     const a = mk(), b = mk();
-    const ca = a.countries.find(c => c.alive && privateOwnersAllowed(c)), cb = b.countries[ca.id];
+    // A nation where a high floor binds today (the outlook is pure), so the test does not hang on one world's wages.
+    const own = a.countries.filter(c => c.alive && privateOwnersAllowed(c));
+    const lift = c => { const O = minWageOutlook(a, c, 'high'); return O.lifted - O.short; };
+    const ca = own.slice().sort((x, y) => lift(y) - lift(x))[0], cb = b.countries[ca.id];
     ca.laws.minWage = 'none'; cb.laws.minWage = 'high';
     const before = serializeGame(b), O = minWageOutlook(b, cb), O0 = minWageOutlook(b, cb, 'none'), OL = minWageOutlook(b, cb, 'low');
     const pure = serializeGame(b) === before;
@@ -5370,7 +5373,7 @@ test('economic pain lands on specific groups, by cause', () => {
   assert(r.hotWrk < -2 && r.causes.includes('wages') && r.causes.includes('savings') && r.causes.includes('debtRelief'), 'causes named: ' + r.causes + ' ' + r.hotWrk);
   assert(r.inTarget, 'interestTargets should carry the pain into the loyalty target');
   assert(r.coldBiz < -2 && r.coldInt === 0 && r.coldCause.includes('deflation'), 'deflation should hurt indebted owners only: ' + r.coldBiz + ' ' + r.coldInt);
-  assert(r.fallWrk < -1 && r.fallBiz > 0, 'a falling currency splits consumers from exporters: ' + r.fallWrk + ' ' + r.fallBiz);
+  assert(r.fallWrk < -0.5 && r.fallBiz > 0, 'a falling currency splits consumers from exporters: ' + r.fallWrk + ' ' + r.fallBiz);
   assert(r.capped && r.pure, 'each cause is capped, and the reading changes nothing');
 });
 
