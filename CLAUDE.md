@@ -1,7 +1,7 @@
 # Working on this repository from a chat
 
 The owner works on the game in chats during the day. Three scheduled runs also work on it
-(Pacific time): a build run every night at about 8:57 pm (simulation work first, then the
+(Pacific time): a build run every night at about 11:57 pm (simulation work first, then the
 interface, test and docs work that used to have its own run, now switched off); a weekly
 review-and-merge run on Saturdays at about 12:39 pm, which reviews every open pull request,
 drafts included: it finishes or reworks unfinished drafts and merges one only when the work is
