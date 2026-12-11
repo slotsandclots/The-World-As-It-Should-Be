@@ -1459,7 +1459,7 @@ Object.assign(UI, {
     if (!side && this.selProv != null && g.world.provinces[this.selProv] && g.world.provinces[this.selProv].owner === t.id) h += this.provinceCard(g.world.provinces[this.selProv], false);
     h += `<div class="card">${this.nationHeader(t)}${tCw ? (() => { const oppId = (tCw.a.includes(t.id) ? tCw.b : tCw.a)[0]; const opp = oppId != null ? g.countries[oppId] : null; const canSend = !tCw.a.includes(c.id) && !tCw.b.includes(c.id); return `<div class="alert warn small" style="margin-top:6px"><b>${esc(tCw.name)}:</b> fighting ${opp ? `<a href="#" data-act="select" data-id="${opp.id}">${esc(opp.name)}</a>` : 'rivals'} (war score ${fmtSigned(warScore(g, tCw, t.id), 0)}).${canSend ? ' You can send arms and funds below.' : ''}</div>`; })() : ''}${typeof kinNations === 'function' && g.families && kinNations(g, c, t) ? `<div class="small good" style="margin-top:4px">Kin: our peoples are both of the ${esc(g.families[g.cultures[c.culture].family].name)}.</div>` : ''}${(() => { const a = claimsOn(g, c, t.id), b = claimsOn(g, t, c.id); return a || b ? `<div class="alert warn small" style="margin-top:6px">${a ? `${a} province${a > 1 ? 's' : ''} of theirs are home to our people. ` : ''}${b ? `${b} of ours are home to theirs. ` : ''}Nationalists on both sides want borders redrawn.</div>` : ''; })()}</div>`;
     h += `<div class="card">${bar('Relations with us', (rel + 100) / 2, { text: Math.round(rel), color: rel < -30 ? 'var(--bad)' : rel > 30 ? 'var(--good)' : 'var(--warn)' })}
-      <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div></div>`;
+      <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div>${this.memoryHtml(g, c, t)}</div>`;
     const ratio = strength(c) / Math.max(0.01, strength(t));
     h += `<div class="card grid2">
       <div class="kv"><span>Population</span><span>${fmtPop(t.pop)}</span></div>
@@ -1488,6 +1488,18 @@ Object.assign(UI, {
     for (const { a, reason } of diploActionList(g, c, t)) h += this.actionBtn(c, 'diplo', a, reason, `data-target="${t.id}"`);
     for (const { a, reason } of empireActionList(g, c, t)) h += this.actionBtn(c, 'empire', a, reason, `data-target="${t.id}"`);
     return h + '</div></div>';
+  },
+
+  // What lies between us and them (diplomatic memory, chronicle.js): the acts still remembered, largest first.
+  memoryHtml(g, c, t) {
+    if (typeof memoryItems !== 'function') return '';
+    const items = memoryItems(g, c.id, t.id);
+    if (!items.length) return '';
+    const total = memoryRelation(g, c.id, t.id);
+    const who = it => it.by === c.id ? 'by us' : it.by === t.id ? 'by them' : '';
+    const li = items.slice(0, 5).map(it => `<span class="${it.pts < 0 ? 'bad' : 'good'}">${esc(it.label)}${who(it) ? ' ' + who(it) : ''} (${g.startYear + Math.floor(it.m / 12)}): ${fmtSigned(it.pts, 0)}</span>`).join(' · ');
+    return `<div class="small" style="margin-top:6px" title="What our nations did to each other is remembered: it moves where relations settle, by at most ${DIPLO_MEMORY.CAP} points either way. Grudges and trust fade with the years; slights between governments fade twice as fast under a new leader.">
+      <b>Remembered</b> (${fmtSigned(total, 0)} to where relations settle): ${li}${items.length > 5 ? ` <span class="muted">and ${items.length - 5} more</span>` : ''}</div>`;
   },
 
   realmHtml(c, g) {

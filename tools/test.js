@@ -6797,6 +6797,84 @@ test('the world reaches out: a nation in need asks another, the player gets a di
   assert(r.made > 0 && r.kept && !r.playerAsks, 'AI nations make approaches on their own, kept in saves; the player is never made to ask: ' + JSON.stringify(r));
 });
 
+test('deeper diplomacy step 1: the player asks AI nations, who answer by their approach weights', () => {
+  const r = run(`(() => {
+    const g = createGame('ask-1', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const P = g.countries[0], A = g.countries.filter(c => c.alive && c.id !== 0).sort((x, y) => (y.gdpNom || y.gdp) - (x.gdpNom || x.gdp))[0];
+    const ids = () => diploActionList(g, P, A).map(x => x.id);
+    // No need, no ask: a healthy nation is not offered a loan plea.
+    P.econ.payCrisis = null; P.debt.crisis = 0; P.debt.fxArrears = 0; P.econ.reserves = reserveTarget(P) * 3;
+    const hiddenWhenFine = !ids().includes('ask_loanPlea');
+    // In a payments crisis, with a rich friend: the ask shows and can be made.
+    P.econ.payCrisis = g.month; A.econ.reserves = reserveTarget(A) * 5; A.econ.payCrisis = null; A.debt.crisis = 0; A.lentAt = null; setRel(g, 0, A.id, 60);
+    const shown = diploActionList(g, P, A).find(x => x.id === 'ask_loanPlea');
+    const answers = {}; let lent = 0;
+    for (let i = 0; i < 40; i++) {
+      A.lentAt = null; P.approached = {}; A.econ.reserves = reserveTarget(A) * 5; setRel(g, 0, A.id, 60);
+      const t0 = A.treasury, res = performDiplo(g, 'ask_loanPlea', A.id);
+      answers[res.msg.split(':')[0].split(' at ')[0]] = (answers[res.msg.split(':')[0].split(' at ')[0]] || 0) + 1;
+      if (A.treasury < t0) lent++;
+    }
+    // Asking again at once waits as an AI nation's approach waits.
+    const again = performDiplo(g, 'ask_loanPlea', A.id);
+    // A cold nation says no before it is asked.
+    const B = g.countries.find(c => c.alive && c.id !== 0 && c.id !== A.id); B.econ.reserves = reserveTarget(B) * 5; B.lentAt = null; setRel(g, 0, B.id, -60); P.approached = {};
+    const cold = diploActionList(g, P, B).find(x => x.id === 'ask_loanPlea');
+    // Pressing a claim: the nation asked answers with one of its three options.
+    P.claims = [provincesOf(g, B.id)[0].id]; setRel(g, 0, B.id, 0); P.stability = 60;
+    const claim = performDiplo(g, 'ask_borderClaim', B.id);
+    return { hiddenWhenFine, shown: !!shown && !shown.reason, answers, lent, again: again.ok === false && /available in/.test(again.msg), cold: !!cold && !!cold.reason, claim: claim.msg, asks: g.stats.asks };
+  })()`);
+  assert(r.hiddenWhenFine, 'an ask shows only while we have the need: ' + JSON.stringify(r));
+  assert(r.shown, 'a nation in a payments crisis can ask a rich friend for a loan: ' + JSON.stringify(r));
+  assert(r.lent > 0 && Object.keys(r.answers).length >= 2, 'the nation asked answers by its weights, sometimes lending: ' + JSON.stringify(r));
+  assert(r.again, 'asking again waits out the same cooldown as an AI approach: ' + JSON.stringify(r));
+  assert(r.cold, 'a nation that thinks little of us is greyed out with the reason: ' + JSON.stringify(r));
+  assert(r.claim && r.asks.borderClaim === 1, 'pressing a claim gets an answer: ' + JSON.stringify(r));
+});
+
+test('deeper diplomacy step 2: relations remember what nations did, and the memory fades', () => {
+  const r = run(`(() => {
+    const g = createGame('mem-1', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+    g.chronicle = [];
+    const [a, b, c2, d] = g.countries.filter(x => x.alive && x.id !== 0).map(x => x.id);
+    const base = relationTarget(g, g.countries[a], g.countries[b]);
+    chronicle(g, 'denounced', [a, b], 0.5);
+    const denounced = relationTarget(g, g.countries[a], g.countries[b]) - base;
+    chronicle(g, 'aid', [c2, d], 0.6);
+    const baseCD = relationTarget(g, g.countries[c2], g.countries[d]) - memoryRelation(g, c2, d);
+    const aid = memoryRelation(g, c2, d);
+    // Many grudges are capped.
+    for (let i = 0; i < 20; i++) chronicle(g, 'war', [a, c2], 1);
+    const capped = memoryRelation(g, a, c2);
+    const items = memoryItems(g, a, b);
+    // A denunciation fades by half in four years; under a new leader, twice as fast from then on.
+    const m0 = g.month; g.month = m0 + 48; const later = memoryRelation(g, a, b);
+    g.countries[a].leader.since = m0 + 12; g.month = m0 + 30; const newLeader = memoryRelation(g, a, b);
+    g.month = m0;
+    // A war (national) is not forgotten faster with a new leader.
+    g.chronicle = []; chronicle(g, 'war', [a, b], 0.5); g.month = m0 + 24; const warNew = memoryRelation(g, a, b); g.countries[a].leader.since = -1e9; const warOld = memoryRelation(g, a, b);
+    g.month = m0;
+    // Acts that are recorded: a refused call to arms by the player.
+    g.chronicle = []; const w = declareWar(g, a, b); g.countries[0].allies.push(b); g.countries[b].allies.push(0);
+    resolveAllyCall(g, { warId: w.id, ally: b, enemy: a }, false);
+    const refused = chronicleOf(g, { t: 'refusedCall' }).map(x => x.a);
+    return { denounced, aid, capped, items: items.map(x => [x.t, Math.round(x.pts)]), later, newLeader, warNew, warOld, refused };
+  })()`);
+  assert(r.denounced < -2 && r.denounced > -4, 'a denunciation lowers where relations settle by a few points: ' + JSON.stringify(r));
+  assert(r.aid > 5, 'famine relief is remembered as trust: ' + JSON.stringify(r));
+  assert(r.capped === -15, 'memory is capped: ' + JSON.stringify(r));
+  assert(r.items.length === 1 && r.items[0][0] === 'denounced', 'the breakdown names what is remembered: ' + JSON.stringify(r));
+  assert(Math.abs(r.later - r.denounced / 2) < 0.01, 'a denunciation fades by half in four years: ' + JSON.stringify(r));
+  assert(Math.abs(r.newLeader - r.denounced / 2) < 0.01, 'a new leader forgets a slight twice as fast: ' + JSON.stringify(r));
+  assert(Math.abs(r.warNew - r.warOld) < 1e-9, 'a war is remembered whoever leads: ' + JSON.stringify(r));
+  assert(r.refused.length === 1 && r.refused[0][0] === 0, 'refusing a call to arms is recorded: ' + JSON.stringify(r));
+});
+
 test('inventories (4c step 5): unsold goods beyond the usual go into stock, overstocked firms cut output, and stock sells off', () => {
   const r = run(`(() => {
     const g = createGame('inv-1', { size: 'small', countries: 6 }); setPlayer(g, 0);

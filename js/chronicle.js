@@ -68,3 +68,93 @@ function memoryBetween(game, a, b) {
   }
   return { weight: w, hostile, friendly, net: friendly - hostile, records: recs };
 }
+
+// ------------------------------------------------------------------ diplomatic memory
+// (ROADMAP "Deeper diplomacy and trade", step 2.) Relations follow a target recomputed every month from what
+// two nations are today (relationTarget, sim.js); this is the part of that target they owe to what was done.
+// Every remembered record adds trust or a grudge, weighed by its size, fading at its own pace: peoples
+// remember a conquest for a generation, governments a snub for a few years. Slights between governments
+// (a denunciation, a broken alliance, a refused call to arms, a loan, relief) fade twice as fast once
+// either nation has a new leader; wars, conquests and massacres do not.
+const DIPLO_MEMORY = {
+  SCALE: 12,  // relation points per unit of remembered magnitude
+  CAP: 15,    // at most this many points either way
+  LEADER_FADE: 2, // personal records fade this many times faster under a new leader
+};
+// type: [sign (grudge < 0 < trust), half-life in years, personal (fades with a new leader)]
+const DIPLO_MEMORY_KINDS = {
+  war: [-1, 20, false], capitulation: [-1, 25, false], annexation: [-1, 30, false], removal: [-1, 30, false],
+  civilWar: [-0.5, 15, false], secession: [-0.5, 15, false], default: [-0.4, 10, true],
+  allianceBroken: [-0.6, 8, true], blocLeave: [-0.5, 8, true], borderClosed: [-0.6, 6, true], treatyBroken: [-0.8, 10, true],
+  alliance: [1, 10, true], blocJoin: [0.5, 10, true], refugees: [0.3, 8, false],
+  // Acts of diplomacy (approaches.js, sim.js): each names the nation that acted first.
+  denounced: [-0.6, 4, true], rebelsCaught: [-1, 10, true], refusedCall: [-1, 10, true], tributePaid: [-0.8, 12, false],
+  aid: [1, 10, false], loan: [1, 6, true], armsSent: [1, 8, true], mediated: [1, 8, true],
+};
+const DIPLO_MEMORY_LABELS = {
+  war: 'the war', capitulation: 'a capitulation', annexation: 'a conquest', removal: 'the expulsion of their kin', civilWar: 'sides taken in a civil war',
+  secession: 'sides taken in a secession', default: 'a default on debts owed', allianceBroken: 'a broken alliance', blocLeave: 'a bloc left in anger',
+  borderClosed: 'refugees turned back', treatyBroken: 'a broken treaty', alliance: 'an alliance', blocJoin: 'a bloc joined together',
+  refugees: 'refugees sheltered', denounced: 'a public denunciation', rebelsCaught: 'rebels funded', refusedCall: 'a call to arms refused',
+  tributePaid: 'tribute extorted', aid: 'famine relief', loan: 'a loan in hard times', armsSent: 'arms in wartime', mediated: 'a peace brokered',
+};
+function memoryPrincipal(r) {
+  if (r.t === 'default' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated'].includes(r.t)) return r.a[0];
+  return recordPrincipal(r);
+}
+// How much of a record is still remembered between nations A and B (objects), from 0 to its magnitude.
+function memoryLeft(game, r, A, B) {
+  const k = DIPLO_MEMORY_KINDS[r.t];
+  let age = game.month - r.m;
+  if (k[2]) {
+    const since = Math.max(A.leader && A.leader.since != null ? A.leader.since : -1e9, B.leader && B.leader.since != null ? B.leader.since : -1e9);
+    if (since > r.m) age += (DIPLO_MEMORY.LEADER_FADE - 1) * (game.month - since);
+  }
+  return r.x * Math.pow(0.5, age / (k[1] * RHYTHM.YEAR));
+}
+function memPairKey(a, b) { return a < b ? a * 4096 + b : b * 4096 + a; }
+// Every pair's remembered net (trust less grudges), in one pass over the chronicle; cached for the month.
+const MEMORY_CACHE = typeof WeakMap === 'function' ? new WeakMap() : null;
+function memoryTable(game) {
+  const ch = game.chronicle || [];
+  const hit = MEMORY_CACHE && MEMORY_CACHE.get(game);
+  if (hit && hit.month === game.month && hit.len === ch.length) return hit.map;
+  const map = new Map();
+  for (const r of ch) {
+    const k = DIPLO_MEMORY_KINDS[r.t];
+    if (!k || !(r.x > 0) || r.a.length < 2) continue;
+    const who = memoryPrincipal(r);
+    const pairs = [];
+    if (who != null) { for (const o of r.a) if (o !== who) pairs.push([who, o]); }
+    else for (let i = 0; i < r.a.length; i++) for (let j = i + 1; j < r.a.length; j++) pairs.push([r.a[i], r.a[j]]);
+    for (const [a, b] of pairs) {
+      const A = game.countries[a], B = game.countries[b];
+      if (!A || !B || a === b) continue;
+      const key = memPairKey(a, b);
+      map.set(key, (map.get(key) || 0) + k[0] * memoryLeft(game, r, A, B));
+    }
+  }
+  if (MEMORY_CACHE) MEMORY_CACHE.set(game, { month: game.month, len: ch.length, map });
+  return map;
+}
+// The remembered part of the relations target between nations a and b (ids), in relation points.
+function memoryRelation(game, a, b) {
+  const net = memoryTable(game).get(memPairKey(a, b)) || 0;
+  return clamp(net * DIPLO_MEMORY.SCALE, -DIPLO_MEMORY.CAP, DIPLO_MEMORY.CAP);
+}
+// What two nations remember of each other, largest first, for the relations breakdown:
+// [{ t, m, label, pts }] where pts is the record's share of the relations target (before the cap).
+function memoryItems(game, a, b) {
+  const A = game.countries[a], B = game.countries[b];
+  if (!A || !B) return [];
+  const out = [];
+  for (const r of chronicleOf(game, { between: [a, b] })) {
+    const k = DIPLO_MEMORY_KINDS[r.t];
+    if (!k) continue;
+    const who = memoryPrincipal(r);
+    if (who != null && who !== a && who !== b) continue;
+    const pts = k[0] * memoryLeft(game, r, A, B) * DIPLO_MEMORY.SCALE;
+    if (Math.abs(pts) >= 0.5) out.push({ t: r.t, m: r.m, by: who, label: DIPLO_MEMORY_LABELS[r.t] || r.t, pts });
+  }
+  return out.sort((x, y) => Math.abs(y.pts) - Math.abs(x.pts));
+}

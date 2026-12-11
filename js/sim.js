@@ -811,6 +811,7 @@ function declareWar(game, aId, bId, opts) {
     if (!ally.alive || allyId === aId || ally.allies.includes(aId) || atWarWith(game, allyId, bId)) continue;
     if (allyId === game.player) game.pending.push({ type: 'allyCall', warId: war.id, ally: bId, enemy: aId });
     else if (game.rng.chance(0.75)) joinWar(game, war, allyId, 'b');
+    else chronicle(game, 'refusedCall', [allyId, bId], 0.5, { war: war.id });
   }
   for (const allyId of A.allies.slice()) {
     const ally = game.countries[allyId];
@@ -1218,6 +1219,8 @@ function relationTarget(game, a, b) {
   const cl = (game.countries && typeof claimsOn === 'function') ? claimsOn(game, a, b.id) + claimsOn(game, b, a.id) : 0;
   t -= Math.min(30, cl * 6);
   if (typeof kinNations === 'function' && game.cultures && kinNations(game, a, b)) t += 10;
+  // Diplomatic memory: trust and grudges from what the two did to each other, fading with time (chronicle.js).
+  if (typeof memoryRelation === 'function') t += memoryRelation(game, a.id, b.id);
   return clamp(t, -100, 100);
 }
 
@@ -2145,7 +2148,7 @@ const DIPLO_ACTIONS = registerActionTable('diplo', [
     desc: 'Burn relations (−25) for +2 approval at home. Once a year per nation (scaled by mandate).',
     targetKey: t => t && t.id,
     check: (game, c, t) => (atWarWith(game, c.id, t.id) ? 'hidden' : null),
-    run(game, c, t) { addRel(game, c.id, t.id, -25); adjust(c, { approval: 2 }); return `We publicly denounce the ${formalName(t)}.`; },
+    run(game, c, t) { addRel(game, c.id, t.id, -25); adjust(c, { approval: 2 }); chronicle(game, 'denounced', [c.id, t.id], 0.5); return `We publicly denounce the ${formalName(t)}. They will remember it for years.`; },
   },
   {
     id: 'trade', name: 'Propose Trade Agreement', money: 0.0005, wait: (game, c) => mandateWait(game, c, 12),
@@ -2195,7 +2198,7 @@ const DIPLO_ACTIONS = registerActionTable('diplo', [
       adjust(t, { stability: -12, unrest: 15 });
       if (typeof noteRebelPatron === 'function') noteRebelPatron(game, t, c);
       let msg = `Arms and money flow to dissidents in ${t.name}.`;
-      if (game.rng.chance(0.35)) { addRel(game, c.id, t.id, -40); msg += ' Our involvement has been discovered!'; logNews(game, `${t.name} accuses ${c.name} of funding insurgents.`, 'diplo', [c.id, t.id]); }
+      if (game.rng.chance(0.35)) { addRel(game, c.id, t.id, -40); chronicle(game, 'rebelsCaught', [c.id, t.id], 0.6); msg += ' Our involvement has been discovered!'; logNews(game, `${t.name} accuses ${c.name} of funding insurgents.`, 'diplo', [c.id, t.id]); }
       if (t.stability < CRISIS_LEVEL && game.rng.chance(0.45) && t.gov !== c.gov) {
         if (typeof triggerUprising === 'function') {
           const res = triggerUprising(game, t, { gov: c.gov, source: 'patron' });
@@ -2335,6 +2338,7 @@ function resolveAllyCall(game, item, accept) {
   const war = game.wars.find(w => w.id === item.warId);
   const c = game.countries[game.player];
   if (!war) return 'The war is already over.';
+  if (!accept) chronicle(game, 'refusedCall', [c.id, item.ally], 0.6, { war: war.id });
   if (accept) { joinWar(game, war, game.player, war.b.includes(item.ally) ? 'b' : 'a'); return `We honor our ${item.bloc ? 'pledge to the ' + item.bloc : 'alliance with ' + game.countries[item.ally].name}.`; }
   if (item.bloc) {
     const b = (game.blocs || []).find(x => x.name === item.bloc);
