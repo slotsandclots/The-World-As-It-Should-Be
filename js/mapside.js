@@ -24,6 +24,7 @@ const MS_KINDS = {
   occupied: { glyph: 'swords', name: 'Occupied' },
   shortage: { glyph: 'bowl', name: 'Shortage' },
   inputs: { glyph: 'crate', name: 'Factories short' },
+  regime: { glyph: 'flag', name: 'Remaking the state' },
 };
 // Where each movement organizes: the province with most of the classes it grows from (movements.js, MOVEMENTS.support).
 const MS_MOVEMENT_BASE = { labor: ['workers', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'], nationalist: ['soldiers', 'officials'], clerical: ['clergy'], monarchist: ['landowners'] };
@@ -77,6 +78,17 @@ function mapTroubles(game, c) {
     const demand = `Its demand: ${esc(demandText(c, k))}.`;
     if (out) add(where, 'streets', 'bad', `${MOVEMENTS[k].name} in the streets`, `${Math.round(m.support)}% support, radicalism ${Math.round(m.radicalism)}. While stability is below ${UPRISING.stability} it can try to seize power. ${demand}`, movActs(k));
     else add(where, 'movement', 'warn', `${MOVEMENTS[k].name} organizes here`, `${Math.round(m.support)}% support, radicalism ${Math.round(m.radicalism)}, strongest among the ${base ? base.map(t => POP_TYPES[t].name.toLowerCase()).join(' and ') : 'people'} of ${esc(where.name)}. At ${UPRISING.support}% and radicalism ${UPRISING.radicalism} it takes to the streets. ${demand}`, movActs(k));
+  }
+
+  // A bid to remake the state (regimebid.js), marked on the capital: preparing, or consolidating while people leave.
+  const RB = c.regimeBid;
+  if (RB && typeof regimeBidLine === 'function') {
+    const cap = provs.find(p => p.id === c.capital) || provs[0];
+    const left = RB.fled ? RB.fled.clerks + RB.fled.capitalists : 0;
+    add(cap, 'regime', RB.stage === 'prepare' ? 'warn' : 'bad', esc(regimeBidLine(game, c)), RB.stage === 'prepare'
+      ? `${RB.kind === 'force' ? 'The officers and the police are being paid to carry it out' : 'A commission drafts the new constitution'}; ${fmtMoney(RB.spent)} spent so far.`
+      : `The ${esc(GOVS[RB.to].name)} is settling in.${left > 0 ? ` ${fmtPopPlain(left)} people have left the country rather than live under it.` : ''}`,
+      [`<button class="micro" data-act="regime">Details</button>`]);
   }
 
   // Separatist regions (federal.js), marked on their largest province.

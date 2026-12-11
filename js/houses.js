@@ -175,8 +175,7 @@ function generateRoyalFamily(game, c, h, R, heirCh) {
   const rng = kinRng(game), Y = YR(), now = game.month;
   const ra = personAge(game, R);
   // Parents
-  // The mother is at least 18 at the ruler's birth (a younger wife than the father, but not a child).
-  const fBorn = R.born - rng.int(22, 38) * Y, mBorn = Math.min(fBorn + rng.int(-2, 10) * Y, R.born - 18 * Y);
+  const fBorn = R.born - rng.int(22, 38) * Y, mBorn = Math.min(fBorn + rng.int(-2, 10) * Y, R.born - 17 * Y); // a mother at least 17 at the birth
   const fAge = (now - fBorn) / Y, mAge = (now - mBorn) / Y;
   const father = newPerson(game, { female: false, last: R.last, born: fBorn, house: h.id,
     died: fAge > 78 || rng.chance(0.75) ? Math.min(now - 1, R.born + rng.int(15, Math.max(16, ra)) * Y) : null });
@@ -283,7 +282,7 @@ function linkChar(game, c, ch, kind, role) {
   const par = cands[0];
   if (par) {
     let other = kinPerson(game, par.spouse);
-    if (!other) other = makeSpouse(game, par, par.born + kinRng(game).int(-5, 5) * Y);
+    if (!other) other = makeSpouse(game, par, Math.min(par.born + kinRng(game).int(-5, 5) * Y, p.born - 17 * Y)); // old enough to be the parent
     const fa = par.female ? other : par, mo = par.female ? par : other;
     p.father = fa.id; p.mother = mo.id; fa.children.push(p.id); mo.children.push(p.id);
   }

@@ -21,3 +21,5 @@
 .jr-hz { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dotted var(--line-soft); padding: 1px 0; }
 .jr-done { width: 100%; }
 .jr-done td { padding: 2px 3px; }
+.jr-pl.amb { border-color: var(--good, #6a9); color: var(--good, #6a9); margin-right: 4px; }
+.jr-next { margin: 3px 0; color: var(--gold-hi); }

@@ -270,7 +270,10 @@ test('named firms: they own levels by name, keep their books, build and buy with
       if (n > Math.max(0, bd.level - (bd.stateLvl || 0))) over++;
     }
     // A firm's profit is its share of the owners' profit of the levels it holds.
+    // (Counted again here: a firm may buy or build a level after the month's books are made, which would
+    // make the comparison depend on whether this particular month saw a purchase.)
     const c0 = g.countries.find(c => c.alive && c.firms.length), f0 = c0.firms[0];
+    const pY = c0.firms.map(f => f.profitY); firmAccounts(g, c0); c0.firms.forEach((f, i) => { f.profitY = pY[i]; });
     let want = 0;
     for (const p of g.world.provinces) if (p.owner === c0.id) for (const bd of p.buildings) if (bd.own && bd.own[f0.id]) want += (bd._op || 0) * bd.own[f0.id] / Math.max(0, bd.level - (bd.stateLvl || 0));
     const books = Math.abs(want - f0.profit) <= 0.51 + 1e-6 * Math.abs(want); // the books are kept in whole units
@@ -777,7 +780,9 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const pop18 = {};
     const mk = () => { const g = createGame('manpower1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; if (i === 17) for (const c of g.countries) pop18[c.id] = c.pop; } return g; };
     const a = mk(), b = mk();
-    const gaps = a.countries.filter(c => c.alive && c.army > 1000 && c.pop > pop18[c.id] * 0.95).map(c => (c.army - c.econ.N.soldiers) / c.army);
+    // So does a nation whose state was remade in the last year: the new regime wants fewer soldiers, they are
+    // discharged at once, and the army dwindles to them over the months that follow.
+    const gaps = a.countries.filter(c => c.alive && c.army > 1000 && c.pop > pop18[c.id] * 0.95 && !(c.prevGov && c.monthsInRegime < 12)).map(c => (c.army - c.econ.N.soldiers) / c.army);
     // A sudden build-up: the army grows only as the men come in.
     const ca = a.countries[0], cb = b.countries[0];
     // Both at war with the same neighbor (mobilization lasts only in war); only one mobilizes.
@@ -2744,6 +2749,50 @@ test('national goals journal: goals come from the numbers, pledges are kept or b
   assert(r.view, 'the journal view should list the goals');
 });
 
+test('ambitions: a nation doing well is offered goals to reach for, a rung met opens the next, a missed one a humbler goal', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('ambition-t', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0];
+    // Doing well: ambitions are among the candidates; in trouble they are not.
+    c.stability = 70; c.unrest = 5; c.growthAvg = 0.02; c.econ.unemployment = 0.02;
+    const thriving = journalThriving(g, c), good = journalCandidates(g, c).filter(k => NATION_GOALS[k].ambition);
+    const st = c.stability; c.stability = 20; const bad = journalCandidates(g, c).filter(k => NATION_GOALS[k].ambition); c.stability = st;
+    // A rung: literacy met opens the universities, which the goalMet choice offers to pledge at once.
+    const J = ensureJournal(c); J.active = []; J.cool = {};
+    const lit = newGoal(g, c, 'literacy', true); lit.target = 0; tickJournal(g, c); tickJournal(g, c); tickJournal(g, c);
+    const reached = J.reached.literacy != null;
+    const item = g.pending.filter(p => p.type === 'event' && p.id === 'goalMet').pop();
+    const opts = item ? eventOptions(g, c, item) : [], rung = opts.find(o => /next rung/.test(o.o.label));
+    if (rung) resolveEvent(g, item, rung.i);
+    const uni = J.active.find(e => e.kind === 'universities');
+    g.pending.length = 0;
+    // An ambition missed costs less than a goal missed, and offers a humbler goal.
+    J.active = [];
+    const a = newGoal(g, c, 'rails', true); a.target = 2; a.until = g.month; const L0 = c.legitimacy; tickJournal(g, c); const lost = L0 - c.legitimacy;
+    const miss = g.pending.filter(p => p.type === 'event' && p.id === 'goalMissed').pop();
+    const mo = miss ? eventOptions(g, c, miss) : [], humble = mo.find(o => /humbler/.test(o.o.label));
+    if (humble) resolveEvent(g, miss, humble.i);
+    const h = J.active.find(e => e.kind === 'rails');
+    // A rival is named and measured.
+    const rid = journalPickRival(g, c), viewNext = journalView(g, c).active.some(x => x.ambition && x.next.length);
+    // A rival destroyed is not overtaken: the ambition lapses, with no reward.
+    const other = g.countries.find(o => o.alive && o.id !== c.id);
+    J.active = []; const rv = newGoal(g, c, 'rival', true, { arg: other.id }); const L1 = c.legitimacy;
+    other.alive = false; tickJournal(g, c); other.alive = true;
+    const lapsed = !!(J.done[0] && J.done[0].uid === rv.uid && J.done[0].lapsed && !J.done[0].met) && c.legitimacy === L1;
+    return { thriving, good, bad, reached, rung: !!rung, uni: !!uni, lost, humble: !!humble, h: h ? { humbler: h.humbler, target: h.target } : null, rid, lapsed, pledge: JOURNAL.PLEDGE_LEGIT, viewNext };
+  })()`);
+  assert(r.thriving && r.good.length > 0, 'a thriving nation should be offered ambitions: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, 'a nation in trouble is not offered fresh ambitions: ' + JSON.stringify(r.bad));
+  assert(r.reached && r.rung && r.uni, 'literacy met should open the universities as the next rung: ' + JSON.stringify(r));
+  assert(r.lost > 0 && r.lost < r.pledge, 'a missed ambition costs legitimacy, but less than a broken goal: ' + r.lost);
+  assert(r.humble && r.h && r.h.humbler && r.h.target < 2, 'a missed ambition offers a humbler goal: ' + JSON.stringify(r.h));
+  assert(r.lapsed, 'a rival destroyed makes the ambition lapse, without reward');
+  assert(r.viewNext, 'the journal view marks ambitions and the rung each leads to');
+});
+
 test('religious revival: it fires from a large, radical religious movement, and its answers act on the movement and the law', () => {
   const { run } = loadGame();
   const r = run(`(() => {
@@ -4099,12 +4148,78 @@ test('retiring political capital: mobilization, default and remaking the state',
     c.pc = 0; c.stability = 60;
     const mob = setMobilized(g, c, true).ok; setMobilized(g, c, false);
     const to = GOV_ORDER.find(k => k !== c.gov), first = attemptRegimeChange(g, to);
+    callOffRegimeBid(g, c);
     const next = GOV_ORDER.find(k => k !== c.gov), o = regimeOptions(g, c).find(x => x.gov === next);
     return { mob, tried: c.lastRegimeTry === g.month, blocked: !!(o && o.reason && /five years/.test(o.reason)), pc: c.pc, defaultPc: DEFAULT_PC };
   })()`);
   assert(r.mob, 'mobilizing needs no political capital');
   assert(r.tried && r.blocked, 'remaking the state needs no political capital, but only once in five years: ' + JSON.stringify(r));
   assert(r.defaultPc === 0 && r.pc === 0, 'defaulting costs no political capital');
+});
+
+test('remaking the state is a bid carried out over months: paid carriers, odds from who backs and resists, flight after a harsher order', () => {
+  const r = run(`(() => {
+    const g = createGame('bid7', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.stability = 60;
+    const to = c.gov === 'junta' ? 'fascist' : 'junta';
+    const kind = bidKind(c.gov, to), O = bidOdds(g, c, to);
+    const t0 = c.treasury, gen0 = (c.generals || []).reduce((s, x) => s + x.loyalty, 0);
+    const start = startRegimeBid(g, c, to);
+    const sameGov = c.gov !== to, again = startRegimeBid(g, c, 'democracy').ok;
+    tick(g); g.pending.length = 0;
+    const paid = c.regimeBid && c.regimeBid.spent > 0 && c.regimeBid.progress === 1;
+    const gen1 = (c.generals || []).reduce((s, x) => s + x.loyalty, 0);
+    // Force the move to succeed and watch the consolidation.
+    c.regimeBid.progress = c.regimeBid.need - 1;
+    const rs = bidRng(g); const oldChance = rs.chance; rs.chance = () => true;
+    const stats0 = c.regimeBid ? 1 : 0;
+    // The move happens inside the month's tick.
+    const clerks0 = provincesOf(g, c.id).reduce((s, p) => s + (p.pops.clerks || 0), 0);
+    tick(g); g.pending.length = 0;
+    rs.chance = oldChance;
+    const moved = c.gov === to && c.regimeBid && c.regimeBid.stage === 'consolidate';
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const clerks1 = provincesOf(g, c.id).reduce((s, p) => s + (p.pops.clerks || 0), 0);
+    return { kind, carriers: O.carriers.length, resist: O.resistance.length, chance: O.chance, start: start.ok, sameGov, again, paid, gen: gen1 > gen0, moved, fled: c.regimeBid ? c.regimeBid.fled.clerks : -1, clerks0, clerks1, harsh: GOVS[to].freedom < GOVS[c.prevGov].freedom - 15, stats: g.stats.regimeBids };
+  })()`);
+  assert(r.kind === 'force' && r.carriers >= 3 && r.resist >= 1 && r.chance > 0 && r.chance <= 0.9, 'a closed order goes by force, with carriers and resistance: ' + JSON.stringify(r));
+  assert(r.start && r.sameGov && !r.again, 'a bid starts without changing the state, and only one at a time: ' + JSON.stringify(r));
+  assert(r.paid && r.gen, 'each month the carriers are paid from the treasury and the generals\' loyalty rises: ' + JSON.stringify(r));
+  assert(r.moved, 'after the preparation the move is made and the new order consolidates: ' + JSON.stringify(r));
+  if (r.harsh) assert(r.fled > 0 && r.clerks1 < r.clerks0, 'under a harsher order clerks leave the country: ' + JSON.stringify(r));
+  assert(r.stats && r.stats.started >= 1 && r.stats.won >= 1, 'bids are counted: ' + JSON.stringify(r));
+});
+
+test('a bid the treasury cannot pay collapses after some months instead of blocking the state forever', () => {
+  const r = run(`(() => {
+    const g = createGame('bid9', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    c.stability = 60;
+    const to = c.gov === 'junta' ? 'fascist' : 'junta';
+    startRegimeBid(g, c, to);
+    const months = [];
+    for (let i = 0; i < 10; i++) { c.treasury = -(c.gdpNom || c.gdp) * 2; tick(g); g.pending.length = 0; months.push(c.regimeBid ? c.regimeBid.unpaid : 'gone'); }
+    return { months, bid: !!c.regimeBid, stat: (g.stats.regimeBids || {}).unpaid || 0 };
+  })()`);
+  assert(!r.bid && r.stat === 1 && r.months.includes('gone') && r.months.indexOf('gone') >= 5, 'an unpaid bid waits, then collapses: ' + JSON.stringify(r));
+});
+
+test('AI governments remake the state by the same bid when the public fits another order better', () => {
+  const r = run(`(() => {
+    const g = createGame('bid8', { size: 'small', countries: 8 });
+    const c = g.countries[1];
+    c.stability = 70; c.monthsInRegime = 100; c.lastRegimeTry = null;
+    // A public far from its regime, and a regime that would fit it.
+    const to = c.gov === 'democracy' ? 'fascist' : 'democracy';
+    c.ideo = { econ: GOVS[to].econ, auth: GOVS[to].auth };
+    for (const f in GOVS[to].base) c.factions[f] = 90;
+    const odds = bidOdds(g, c, to).chance;
+    const rs = bidRng(g); rs.chance = () => true;
+    aiRegimeBid(g, c);
+    return { odds, bid: c.regimeBid ? c.regimeBid.to : null, to };
+  })()`);
+  assert(r.odds >= 0.55 && r.bid, 'an AI government with a reason and good odds starts a bid: ' + JSON.stringify(r));
 });
 
 test('pie charts: every chart\'s slices add up to the total it shows', () => {
@@ -4293,6 +4408,78 @@ test('railways and ports: seeded, built by the player and the ministries, raisin
   assert(r.dearer, 'mountains make railways dearer');
   assert(r.aiBuilt, 'AI nations build lines');
   assert(r.reseeded, 'old saves get their lines seeded');
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
+test('control of the provinces (13g step 1): five causes, a breakdown, and taxes read it', () => {
+  const r = run(`(() => {
+    const g = createGame('ctl1', { countries: 10 }); tick(g); g.pending.length = 0;
+    const c = g.countries.filter(x => x.alive).sort((a, b) => provincesOf(g, b.id).length - provincesOf(g, a.id).length)[0];
+    const mine = provincesOf(g, c.id), cap = g.world.provinces[c.capital];
+    const all = g.world.provinces.filter(p => p.owner >= 0 && p._control != null);
+    const inRange = all.every(p => p._control >= 0 && p._control <= 100 && provReach(p) > 0 && provReach(p) <= 1);
+    const capCtl = provControl(cap);
+    const p = mine.filter(x => x.id !== c.capital).sort((a, b) => provControl(b) - provControl(a))[0];
+    const before = provControl(p), reach0 = provReach(p);
+    // A fresh conquest is held less firmly, and pays less.
+    const core0 = p.core, conq0 = p.conquered; p.core = (c.id + 1) % g.countries.length; p.conquered = { month: g.month, from: p.core };
+    updateReach(g, c); const conq = provControl(p), conqReach = provReach(p), why = controlWhyText(g, c, p).map(x => x.key);
+    p.core = core0; p.conquered = conq0;
+    // An autonomous region is capped; a federation's states keep a share; a zone's light taxes are kept by the people.
+    p.designation = 'autonomous'; updateReach(g, c); const auto = provControl(p);
+    p.designation = 'sez'; updateReach(g, c); const sez = provReach(p);
+    p.designation = null; c.federal = true; updateReach(g, c); const fed = provReach(p); c.federal = false; updateReach(g, c);
+    // The administration spread thin: a nation spending little on running itself against the world loses control.
+    const pol = c.policy.police; c.policy.police = 0; const gn = c.gdp; c.gdp = gn * 0.2; g._adminRef = null; updateReach(g, c);
+    const thin = provControl(p), thinWhy = controlWhyText(g, c, p).some(x => x.key === 'admin');
+    c.policy.police = pol; c.gdp = gn; g._adminRef = null; updateReach(g, c);
+    const o = controlOf(g, c);
+    return { inRange, capCtl, before, reach0, conq, conqReach, why, auto, sez, fed, thin, thinWhy, nation: o.control, worst: !!o.worst, K: CONTROL, bad: __sane(g) };
+  })()`);
+  assert(r.inRange, 'control is 0-100 and the tax share 0-1');
+  assert(r.capCtl >= 70, 'the capital is held firmly: ' + r.capCtl);
+  assert(r.conq < r.before - 10 && r.conqReach <= r.reach0 && r.why.includes('conquest'), 'a fresh conquest is held less firmly and pays less, and the breakdown says why: ' + JSON.stringify(r));
+  assert(r.auto <= r.K.AUTONOMY_CAP + 1e-9, 'an autonomous region is held no tighter than its cap');
+  assert(r.sez < r.reach0 * 0.5, "a special economic zone's light taxes");
+  assert(Math.abs(r.fed - r.reach0 * r.K.FEDERAL) < 0.02, "a federation's states keep their share: " + JSON.stringify(r));
+  assert(r.thin < r.before && r.thinWhy, 'an administration spread thin loosens control, and says so');
+  assert(r.nation > 0 && r.worst, 'the nation average');
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
+test('the reach of the state: remote provinces off the lines collect less tax, railways bring them back', () => {
+  const r = run(`(() => {
+    const noLines = g => { ensureLines(g); for (const p of g.world.provinces) { p.rail = 0; p.port = 0; } return g; };
+    const mk = () => { const g = noLines(createGame('reach1', { model: 'continents', size: 'large', countries: 8 })); tick(g); g.pending.length = 0; return g; };
+    const g = mk();
+    const c = g.countries.filter(x => x.alive).sort((a, b) => provincesOf(g, b.id).length - provincesOf(g, a.id).length)[0];
+    const mine = provincesOf(g, c.id), cap = g.world.provinces[c.capital];
+    const capFull = cap._conn === 0 && provReach(cap) === 1;
+    // Without railways the far provinces slip from the state's hand; with trunk lines everywhere they come back.
+    const keep = mine.map(p => p.rail);
+    for (const p of mine) p.rail = 0; updateReach(g, c);
+    const bare = mine.map(p => provReach(p)), bareAll = reachOf(g, c).reach;
+    for (const p of mine) p.rail = INFRA.MAX; updateReach(g, c);
+    const lined = mine.map(p => provReach(p));
+    mine.forEach((p, i) => { p.rail = keep[i]; }); updateReach(g, c);
+    const someLow = Math.min(...bare) < 0.95, neverWorse = lined.every((v, i) => v >= bare[i] - 1e-9), inRange = bare.every(v => v >= CONTROL.FLOOR * 0.4 - 1e-9 && v <= 1);
+    // Taxes: the same world with the state's reach everywhere full collects more, and its remote people keep less.
+    const g2 = noLines(createGame('reach1', { model: 'continents', size: 'large', countries: 8 }));
+    const per = CONTROL.DIST; CONTROL.DIST = 0; tick(g2); g2.pending.length = 0; CONTROL.DIST = per;
+    const c2 = g2.countries[c.id], far = mine.filter(p => provReach(p) < 0.97).map(p => p.id);
+    const inc = (game, ids) => ids.reduce((s, id) => { const p = game.world.provinces[id]; return s + POP_KEYS.reduce((t, k) => t + (p.inc[k] || 0) * (p.pops[k] || 0), 0); }, 0);
+    // The ministries count the taxes a line would bring within reach: somewhere in a large nation without railways, a line pays in taxes.
+    for (const p of mine) p.rail = 0; updateReach(g, c);
+    const taxGain = Math.max(...mine.map(p => lineTaxGain(g, c, p, 'rail'))), capGain = lineTaxGain(g, c, cap, 'rail') >= 0;
+    mine.forEach((p, i) => { p.rail = keep[i]; }); updateReach(g, c);
+    return { capFull, someLow, neverWorse, inRange, bareAll, base: c.econ.taxBase, baseFull: c2.econ.taxBase, far: far.length, incFar: inc(g, far), incFull: inc(g2, far), taxGain, capGain, bad: __sane(g) };
+  })()`);
+  assert(r.capFull, 'the capital is reached in full');
+  assert(r.someLow && r.inRange, 'without railways the far provinces of a large nation collect less, never below the floor: ' + JSON.stringify(r));
+  assert(r.neverWorse, "railways never lower a province's reach");
+  assert(r.base < r.baseFull, 'a nation with remote provinces collects less tax than with full reach: ' + JSON.stringify(r));
+  if (r.far) assert(r.incFar > r.incFull, 'the people of remote provinces keep what is not collected: ' + JSON.stringify(r));
+  assert(r.taxGain > 0 && r.capGain, 'a railway toward remote provinces brings taxes within reach, and the ministries count them: ' + JSON.stringify(r));
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
@@ -4914,14 +5101,14 @@ test('the background worker runs the same game as the page, commands included', 
       else { tick(direct); if (m !== 7 && baseStepMonths(SYSTEMS) < 1) while ((direct.week || 0) < 3) stepGame(direct); }
       page.pending.length = 0; direct.pending.length = 0; server.game.pending.length = 0;
     }
-    const h = send({ id: 200, type: 'hash' }).hash;
+    const h = send({ id: 200, type: 'hash', page: true }).hash;
     const saved = send({ id: 201, type: 'save' });
     const loaded = send({ id: 202, type: 'load', text: saved.text });
     const bad = send({ id: 203, type: 'cmd', name: 'nope', args: [] });
     const obj = send({ id: 204, type: 'cmd', name: 'setPolicy', args: [{ x: 1 }, 1] });
     return {
-      workerMatchesNode: h === gameStateHash(direct),
-      pageMatchesWorker: gameStateHash(page) === h,
+      workerMatchesNode: h === gameStateHash(direct, { page: true }),
+      pageMatchesWorker: gameStateHash(page, { page: true }) === h,
       commandResults: results.length === 3 && results.every(Boolean),
       saveLoad: saved.ok && loaded.ok && !!loaded.snap && loaded.snap.provs.length === page.world.provinces.length,
       unknownRefused: !bad.ok && /Unknown command/.test(bad.error),
@@ -4930,6 +5117,48 @@ test('the background worker runs the same game as the page, commands included', 
     };
   })()`);
   for (const k of Object.keys(r)) assert(r[k], k + ' failed: ' + JSON.stringify(r));
+});
+
+test('every command the interface uses goes through one door, and the page and the worker answer it alike', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  if (typeof ctx.SimServer !== 'function') vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'simworker.js'), 'utf8'), ctx, { filename: 'simworker.js' });
+  const r = run(`(() => {
+    // Each command is a simulation function that takes the game first.
+    const missing = SIM_COMMANDS.filter(n => typeof globalThis[n] !== 'function' || !/^function\\s*\\w*\\s*\\(\\s*game\\b/.test(String(globalThis[n])));
+    // The page as js/simhost.js runs it: each command on its copy first, then the same, encoded, in the worker.
+    const server = new SimServer();
+    const send = m => structuredClone(server.handle(structuredClone(m)));
+    const page = createGame('door1', { size: 'small', countries: 8 }); setPlayer(page, 0);
+    send({ id: 1, type: 'adopt', world: worldStatic(page), snap: snapshotGame(page) });
+    const handles = makeCommandHandles();
+    let mismatches = 0, objectArgs = 0, answered = 0;
+    const cmd = (name, ...args) => {
+      const enc = encodeCommandArgs(page, args, handles);
+      if (enc.some(e => e[0] !== 'v')) objectArgs++;
+      const res = globalThis[name](page, ...args);
+      registerHandle(handles, res);
+      const ans = send({ id: 2, type: 'run', name, enc });
+      if (!ans.ok || JSON.stringify(ans.result) !== JSON.stringify(plainResult(res))) mismatches++;
+      return res;
+    };
+    for (let m = 0; m < 30; m++) {
+      applySnapshot(page, send({ id: 3, type: 'step', mode: 'month' }).snap);
+      if (m === 2) { cmd('setPolicy', 'tax', 0.33); { const c0 = page.countries[0]; ensureLaws(c0); const cat = LAW_KEYS[0], opt = Object.keys(LAW_CATS[cat].opts).find(o => o !== c0.laws[cat]); cmd('proposeLaw', c0, cat, opt); } }
+      // The player's prompts: taken and answered as the dialogs do, with the item the command handed out.
+      for (let k = 0; k < 20; k++) {
+        const t = cmd('takePending');
+        const it = t.next;
+        if (!it) break;
+        if (it.type === 'event') { cmd('resolveEvent', it, 0); answered++; }
+        else if (it.type === 'peace') { cmd('resolvePeaceOffer', it, false); answered++; }
+      }
+    }
+    const h = send({ id: 4, type: 'hash', page: true }).hash;
+    return { missing: missing.join(','), mismatches, objectArgs, answered, same: h === gameStateHash(page, { page: true }) };
+  })()`);
+  assert(!r.missing, 'commands that are not simulation functions taking the game first: ' + r.missing);
+  assert(r.same && !r.mismatches, 'the page and the worker drifted apart: ' + JSON.stringify(r));
+  assert(r.objectArgs >= 2 && r.answered >= 1, 'the test should pass objects (a nation, a prompt) through the door: ' + JSON.stringify(r));
 });
 
 test('the worker loads the same simulation files as the page and the headless tools', () => {

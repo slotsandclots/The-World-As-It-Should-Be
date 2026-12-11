@@ -24,6 +24,9 @@ const SNAPSHOT_VERSION = 1;
 const PROV_STATIC = { id: 1, tiles: 1, coastal: 1, lx: 1, ly: 1, neighbors: 1, rough: 1 };
 // Game keys that do not travel in a snapshot: the world (sent once) and the random generator (its state does).
 const GAME_SKIP = { world: 1, rng: 1 };
+// Caches worked out from the world alone, the same on the page and in the worker: kept on the page when a
+// snapshot (from a worker that has not needed them yet) lacks them.
+const SNAPSHOT_KEEP = { _provSpacing: 1 };
 
 function isTypedArray(v) { return ArrayBuffer.isView(v) && !(v instanceof DataView); }
 // Sets and Maps by their tag, so a copy made in another realm (a test's structured clone) is still seen as one.
@@ -94,7 +97,9 @@ function snapshotGame(game, opts) {
     }
     return o;
   });
-  return { v: SNAPSHOT_VERSION, rng: game.rng.getState(), game: g, provs, holes };
+  // opts.extra: other objects to carry with the game, references into it kept (the page's command handles).
+  const extra = opts && opts.extra ? copy(opts.extra, null, null) : undefined;
+  return { v: SNAPSHOT_VERSION, rng: game.rng.getState(), game: g, provs, holes, extra };
 }
 
 // Write a snapshot into a game in place. The target keeps its world and province objects.
@@ -109,7 +114,7 @@ function applySnapshot(target, snap) {
     container[key] = kind === 'p' ? provinces[id] : kind === 'w' ? world : kind === 'g' ? target : provinces;
   }
   // The game: replace every moving key, drop the ones that are gone.
-  for (const k of Object.keys(target)) if (!GAME_SKIP[k] && !(k in snap.game)) delete target[k];
+  for (const k of Object.keys(target)) if (!GAME_SKIP[k] && !SNAPSHOT_KEEP[k] && !(k in snap.game)) delete target[k];
   for (const k in snap.game) target[k] = snap.game[k];
   if (!target.rng) target.rng = makeRng(0);
   target.rng.setState(snap.rng);
@@ -147,7 +152,11 @@ function gameFromStatic(ws, snap) {
 // A hash of the game's whole state at full precision (every number, the caches, the provinces and
 // the random generator's state), to check that two copies of a game are the same: the page's copy
 // against the worker's game, or the worker against Node. Objects reached twice are written once.
-function gameStateHash(game) {
+// opts.page: leave out what only the page keeps (the day each news line is shown on, SNAPSHOT_KEEP, and
+// mapDirty, which the page clears once it has redrawn the map), to
+// compare the page's copy with the worker's game.
+function gameStateHash(game, opts) {
+  const page = !!(opts && opts.page);
   const seen = new Set();
   const walk = v => {
     if (v === null || typeof v !== 'object') return typeof v === 'number' && !isFinite(v) ? String(v) : v;
@@ -161,7 +170,8 @@ function gameStateHash(game) {
     return o;
   };
   const state = {};
-  for (const k of Object.keys(game).sort()) if (!GAME_SKIP[k] && typeof game[k] !== 'function') state[k] = game[k];
+  for (const k of Object.keys(game).sort()) if (!GAME_SKIP[k] && !(page && (SNAPSHOT_KEEP[k] || k === 'mapDirty')) && typeof game[k] !== 'function') state[k] = game[k];
+  if (page && state.log) state.log = state.log.map(l => { if (!l || l.d === undefined) return l; const o = Object.assign({}, l); delete o.d; return o; });
   const json = JSON.stringify(walk({ state, rng: game.rng.getState(), provinces: game.world.provinces }));
   let h1 = 0x811c9dc5, h2 = 0x01000193;
   for (let i = 0; i < json.length; i++) {
