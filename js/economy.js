@@ -97,6 +97,11 @@ const BUILDINGS = {
 const BUILDING_KEYS = Object.keys(BUILDINGS);
 const SUPPORT_GOODS = { tools: true, fuel: true };
 
+// Substitutes (4d; the owner's decision: the concrete way). Buildings that burn fuel can burn coal instead,
+// RATIO tonnes of coal for a unit of fuel: each nation's industry shifts its mix toward the cheaper and the
+// more available of the two (`econ.fuelMix`, smoothed at SPEED), so a nation short of oil burns more coal. Households
+// heat with either (the needs above).
+const FUEL_SUB = { RATIO: 1.3, MIN_F: 0.05, SPEED: 0.3 };
 // Production methods (ROADMAP 14j). Each building type has one or more methods, each its own recipe (inputs,
 // outputs, jobs by class); a building works by one of them (`b.m`, an index, 0 when unset). Method 0 is the
 // building's own recipe above (hand work). Owners switch to the method that pays best (adoptMethods). Each
@@ -108,6 +113,43 @@ for (const t of BUILDING_KEYS) {
   const d = BUILDINGS[t];
   d.methods = [{ id: 'hand', key: t, t, i: 0, name: METHOD_HAND_NAME[d.kind], in: d.in, out: d.out, jobs: d.jobs, labF: 1, tech: null }];
 }
+// The second choice (14j step 2): hand or machine. Factories, farms and mines can work with machines once a
+// technology opens them, in place of the flat output bonuses those technologies used to give: fewer hands,
+// more output, and tools and fuel bought to run the machines (out: output and materials multiplied; jobs per
+// level; extra: tools and fuel per level, as coal where the recipe already burns coal).
+const METHOD_SPECS = {
+  Industry: [
+    { id: 'line', name: 'Mechanized line', tech: 'assembly', out: 1.4, jobs: { workers: 520, clerks: 170, capitalists: 30 }, extra: { tools: 1.5, fuel: 1.5 } },
+    { id: 'auto', name: 'Automated plant', tech: 'automation', out: 1.9, jobs: { workers: 260, clerks: 200, capitalists: 30 }, extra: { tools: 3, fuel: 3 } },
+  ],
+  Agriculture: [
+    { id: 'machine', name: 'Tractors and reapers', tech: 'mechFarming', out: 1.3, jobs: { laborers: 420, clerks: 60, landowners: 50 }, extra: { tools: 1, fuel: 1.5 } },
+  ],
+  Extraction: [
+    { id: 'machine', name: 'Machine working', tech: 'deepMining', out: 1.4, jobs: { laborers: 480, clerks: 80, capitalists: 30 }, extra: { tools: 1.5, fuel: 1.5 } },
+  ],
+};
+const METHOD_NAMES = { fishery: { machine: 'Steam trawlers' }, logging: { machine: 'Mechanized logging' }, oilWell: { machine: 'Rotary drilling' } };
+function wageHeads(jobs) { let w = 0; for (const t in jobs) if (WAGE_WEIGHT[t]) w += jobs[t] * WAGE_WEIGHT[t]; return w; }
+for (const t of BUILDING_KEYS) {
+  const d = BUILDINGS[t], h = d.methods[0];
+  for (const sp of METHOD_SPECS[d.kind] || []) {
+    const ins = {}, out = {};
+    for (const g in d.out) out[g] = d.out[g] * sp.out;
+    // Materials scale with output; tools and fuel run the machines (support goods are not materials).
+    for (const g in d.in) ins[g] = SUPPORT_GOODS[g] && d.kind !== 'Industry' ? d.in[g] : d.in[g] * sp.out;
+    for (const g in sp.extra) {
+      const k = g === 'fuel' && d.in.coal ? 'coal' : g, q = sp.extra[g] * (k !== g ? FUEL_SUB.RATIO : 1);
+      ins[k] = (ins[k] || 0) + q;
+    }
+    const jobs = {};
+    for (const j in sp.jobs) jobs[mapJobKind(d, j)] = sp.jobs[j];
+    d.methods.push({ id: sp.id, key: t + ':' + sp.id, t, i: d.methods.length, name: (METHOD_NAMES[t] && METHOD_NAMES[t][sp.id]) || sp.name, in: ins, out, jobs, tech: sp.tech,
+      labF: wageHeads(jobs) / wageHeads(h.jobs) / sp.out });
+  }
+}
+// A spec's owner class follows the building's own (capitalists in mines and works, landowners on farms).
+function mapJobKind(d, j) { return (j === 'capitalists' || j === 'landowners') ? (d.jobs.landowners ? 'landowners' : 'capitalists') : j; }
 const METHOD_BY_KEY = {};
 const FUEL_USERS = [];
 for (const t of BUILDING_KEYS) for (const m of BUILDINGS[t].methods) METHOD_BY_KEY[m.key] = m;
@@ -115,11 +157,6 @@ listFuelUsers();
 // The recipe a building works by, and its jobs per level.
 function recipeOf(b) { const ms = BUILDINGS[b.t].methods; return ms[b.m] || ms[0]; }
 function jobsOf(b) { return recipeOf(b).jobs; }
-// Substitutes (4d; the owner's decision: the concrete way). Buildings that burn fuel can burn coal instead,
-// RATIO tonnes of coal for a unit of fuel: each nation's industry shifts its mix toward the cheaper and the
-// more available of the two (`econ.fuelMix`, smoothed at SPEED), so a nation short of oil burns more coal. Households
-// heat with either (the needs above).
-const FUEL_SUB = { RATIO: 1.3, MIN_F: 0.05, SPEED: 0.3 };
 // Method keys whose recipe burns fuel but no coal (FUEL_USERS, filled in once the methods are known).
 function listFuelUsers() { FUEL_USERS.length = 0; for (const k in METHOD_BY_KEY) { const m = METHOD_BY_KEY[k]; if (m.in.fuel && !m.in.coal) FUEL_USERS.push(k); } }
 // The share of a fuel-burning building's energy that comes from fuel (the rest from coal), from prices and
@@ -987,6 +1024,8 @@ function tickProduction(game, warmup) {
     };
     E.construction = 0;
     for (const pr of E.projects) E.construction += pr.cost / ECON.BUILD_MONTHS;
+    // Machines being installed (production methods, 14j) are construction too.
+    if (E.retools) for (const r of E.retools) E.construction += r.paidM || 0;
     // Railways and ports under way are construction too (infra.js).
     if (E.lines && E.lines.length) E.construction += lineSpend(E);
     // Housing construction (society.js) is real construction too: a monthly rate, set
@@ -1149,7 +1188,8 @@ function tickAccounts(game, warmup) {
     }
     const model = econModelOf(c);
     if (!model.canSubsidize && E.subsidies && Object.keys(E.subsidies).length) E.subsidies = {};
-    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)), barg: updateBargain(c),
+    E._pva = pvaMap;
+    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)), barg: (E._barg = updateBargain(c)),
       mwF: minWageFloor(c), wageSum: 0, headSum: 0, mwLow: 0, mwLifted: 0, mwShort: 0, mwExtra: 0 };
   }
   for (const p of provs) {
@@ -1510,9 +1550,12 @@ function tickAccounts(game, warmup) {
     }
     if (!warmup) {
       runConstruction(game, c);
+      runRetools(game, c);
       if (typeof runLines === 'function') runLines(game, c);
       // The player's queued orders come before the ministries' own choices.
       if (E.queue && E.queue.length) runQueue(game, c);
+      // Owners retool to the method that pays best (14j) before they look at new works.
+      adoptMethods(game, c);
       invest(game, c, 'private');
       // The ministries build a railway or a port when it pays as well as a factory (infra.js), then factories.
       if ((c.id !== game.player || E.autoInvest) && typeof investLines === 'function') investLines(game, c);
@@ -1771,8 +1814,10 @@ function buildingProspects(game, c) {
     const prov = def.res ? (resBest[def.res] || null) : bestAny;
     let rev = 0, cost = 0;
     // Investors read the stockrooms: where unsold goods pile up and output is cut, a new plant would sell less.
-    for (const g in def.out) rev += def.out[g] * PP[g] * invCutOf(E, g);
-    const ins = inputsOf(c.econ, t);
+    // A new works is fitted with the best method its owners can use (14j).
+    const rec = BUILDINGS[t].methods[(E._bestM && E._bestM[t]) || 0];
+    for (const g in rec.out) rev += rec.out[g] * PP[g] * invCutOf(E, g);
+    const ins = inputsOf(c.econ, rec.key);
     for (const g in ins) cost += ins[g] * P[g];
     const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
     const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1);
@@ -1780,6 +1825,108 @@ function buildingProspects(game, c) {
     out[i] = { t, prov, va, cost: price, roi: yearlyOf(va) / price, scarcity: P[g0] / GOODS[g0].base, reason: prov ? null : def.res ? `No free ${RES_INFO[def.res].toLowerCase()}` : 'No province' };
   }
   return out;
+}
+
+// ------------------------------------------------------------------ production methods (14j)
+
+// Retooling a works to another method: owners pay COST of a new works per level (it is construction: steel,
+// timber and tools), at least MONTHS long, and keep working the old way meanwhile. They pay as their savings
+// allow: each month up to SHARE of the fund that pays (private capital or the state's) goes to the works being
+// retooled, so a large works takes longer. They retool when the owners' return per level rises by at least
+// GAIN of today's and the cost comes back within PAYBACK years; a nation starts at most PER_MONTH retoolings
+// a month and has at most AT_ONCE under way, so methods spread over years.
+const RETOOL = { COST: 0.35, MONTHS: 6, GAIN: 0.1, PAYBACK: 8, PER_MONTH: 2, AT_ONCE: 6, SHARE: 0.5 };
+let _ALL_FILLED = null;
+function methodOpen(c, m) { return !m.tech || (typeof hasTech === 'function' && hasTech(c, m.tech)); }
+// The owners' return a month per level of a works at full staff, working by method m: value added at today's
+// prices, less the wage bill (the labour share, or the minimum wage where it is higher).
+function methodReturn(c, m) {
+  const E = c.econ, pva = E._pva && E._pva[m.key];
+  if (pva == null) return null;
+  const M = econModelOf(c), kind = BUILDINGS[m.t].kind;
+  const ls = (kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * (E._barg || 1)) * m.labF * (E.realWage || 1);
+  const va = pva * (E.prod || 1), F = minWageFloor(c);
+  if (!_ALL_FILLED) { _ALL_FILLED = {}; for (const t of POP_KEYS) _ALL_FILLED[t] = 1; }
+  return va - Math.max(va * ls, F > 0 ? minWageBill(F, m, _ALL_FILLED, 1) : 0);
+}
+// The method owners would choose for each building type today, and every method's return (E._bestM).
+function bestMethods(c) {
+  const best = {}, rets = {};
+  for (const t of BUILDING_KEYS) {
+    const ms = BUILDINGS[t].methods;
+    if (ms.length < 2) continue;
+    let bi = 0, br = -Infinity;
+    const r = rets[t] = ms.map(m => methodReturn(c, m));
+    for (let i = 0; i < ms.length; i++) if (r[i] != null && methodOpen(c, ms[i]) && r[i] > br) { br = r[i]; bi = i; }
+    best[t] = bi;
+  }
+  c.econ._bestM = best;
+  return rets;
+}
+function adoptMethods(game, c) {
+  const E = c.econ;
+  if (!E._pva) return;
+  const rets = bestMethods(c);
+  const cands = [];
+  const ownersOk = ownersAllowed(c), stateFree = c.id !== game.player || E.autoInvest;
+  const busy = new Set((E.retools || []).map(r => r.prov + ':' + r.t));
+  for (const p of c._provs || provincesOf(game, c.id)) {
+    if (p.occ != null) continue;
+    for (const b of p.buildings) {
+      const to = E._bestM[b.t], cur = b.m || 0;
+      if (to == null || to === cur || b.level < 1 || busy.has(p.id + ':' + b.t)) continue;
+      const r = rets[b.t], gain = r[to] - (r[cur] == null ? 0 : r[cur]);
+      if (!(gain > 0) || gain < Math.abs(r[cur] || 0) * RETOOL.GAIN) continue;
+      const state = !ownersOk || (b.stateLvl || 0) * 2 >= b.level;
+      if (state && !stateFree) continue;
+      const cost = RETOOL.COST * constructionCost(c, b.t, state) * b.level;
+      if (cost > yearlyOf(gain * b.level) * RETOOL.PAYBACK) continue;
+      cands.push({ p, b, to, cost, pool: state ? 'statePool' : 'investPool', score: gain * b.level / cost });
+    }
+  }
+  cands.sort((a, b) => b.score - a.score);
+  E.retools = E.retools || [];
+  let started = 0;
+  for (const o of cands) {
+    if (started >= RETOOL.PER_MONTH || E.retools.length >= RETOOL.AT_ONCE) break;
+    if (!(E[o.pool] > 0)) continue;
+    E.retools.push({ prov: o.p.id, t: o.b.t, m: o.to, cost: o.cost, left: o.cost, done: game.month + RETOOL.MONTHS, funder: o.pool === 'statePool' ? 'state' : 'private' });
+    started++;
+  }
+  // This month's payments, shared among the works under way that each fund pays for.
+  const n = { private: 0, state: 0 };
+  for (const r of E.retools) if (r.left > 0) n[r.funder]++;
+  const can = { private: Math.max(0, E.investPool) * RETOOL.SHARE, state: Math.max(0, E.statePool) * RETOOL.SHARE };
+  for (const r of E.retools) {
+    r.paidM = 0;
+    if (!(r.left > 0)) continue;
+    const pay = Math.min(r.left, can[r.funder] / n[r.funder]);
+    r.left -= pay; r.paidM = pay;
+    E[r.funder === 'state' ? 'statePool' : 'investPool'] -= pay;
+  }
+}
+// Retooling done: the works runs by its new method (the player hears what it did to jobs).
+function runRetools(game, c) {
+  const E = c.econ;
+  if (!E.retools || !E.retools.length) return;
+  const told = [];
+  E.retools = E.retools.filter(r => {
+    const p = game.world.provinces[r.prov], b = p && p.owner === c.id ? p.buildings.find(x => x.t === r.t) : null;
+    if (!b) return false; // the works or the province is lost, and what was spent with it
+    if (game.month < r.done || r.left > 1e-6) return true;
+    const from = recipeOf(b);
+    b.m = r.m;
+    const to = recipeOf(b), heads = j => Object.values(j).reduce((a, x) => a + x, 0);
+    if (c.id === game.player) told.push({ b, p, from, to, d: (heads(to.jobs) - heads(from.jobs)) * b.level * b.active });
+    return false;
+  });
+  if (told.length) {
+    const lost = told.reduce((s, x) => s + x.d, 0);
+    const what = told.map(x => `the ${BUILDINGS[x.b.t].name} in ${x.p.name} (${x.to.name.toLowerCase()})`).join(', ');
+    const text = `Owners retool ${what}${lost < -1 ? `: about ${fmtPop(-lost)} fewer jobs` : lost > 1 ? `: about ${fmtPop(lost)} more jobs` : ''}.`;
+    logNews(game, text, 'econ', [c.id]);
+    toastPlayer(game, text, lost < -1 ? 'warn' : 'info');
+  }
 }
 
 function startProject(game, c, t, prov, cost, funder) {
@@ -1834,6 +1981,9 @@ function runConstruction(game, c) {
     const def = BUILDINGS[pr.t];
     if (def.res && resourceFree(p, def.res) <= 0) return false;
     addBuilding(p, pr.t, 1, pr.funder === 'state' || pr.funder === 'you');
+    // A new works is fitted with the best method its owners can use; new levels of a works take its method.
+    const nb = p.buildings.find(x => x.t === pr.t);
+    if (nb && nb.level === 1 && E._bestM && E._bestM[pr.t]) nb.m = E._bestM[pr.t];
     // A level a named firm paid for is its own (firms.js).
     if (pr.firm != null && typeof firmBuilt === 'function') firmBuilt(game, c, p, pr);
     E.built++;
