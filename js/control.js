@@ -40,7 +40,7 @@ const CONTROL = {
 function adminCapacity(c) {
   const n = (c._provs || []).length;
   if (!n) return 0;
-  const spend = (ADMIN_COST + ((c.policy && c.policy.police) || 0)) / 100 * (c.gdpNom || c.gdp || 0);
+  const spend = (ADMIN_COST + ((c.policy && c.policy.police) || 0)) / 100 * (c.gdp || 0); // real output: comparable across currencies and inflation
   const minister = c.cabinet && typeof cabinetFx === 'function' ? cabinetFx(c).order || 0 : 0;
   const lit = (c.econ && c.econ.literacy != null) ? c.econ.literacy : 0.5;
   return spend * Math.max(0.2, 1 + minister) * (0.5 + lit) / n;
@@ -107,7 +107,7 @@ function updateControl(game, c, provs) {
       const age = p.conquered ? game.month - p.conquered.month : INTEGRATION_MONTHS / 2;
       const fresh = CONTROL.CONQUEST * clamp(1 - age / INTEGRATION_MONTHS, 0, 1);
       belong += CONTROL.NONCORE + fresh;
-      why.push(['conquest', CONTROL.NONCORE + fresh, p.conquered ? Math.max(0, Math.round(age / 12)) : null]);
+      why.push(['conquest', CONTROL.NONCORE + fresh, p.conquered ? Math.max(0, Math.round(age / RHYTHM.YEAR)) : null]);
       const key = 'c' + p.core, s = seps[key];
       if (s && s.support > 0) { const x = CONTROL.SEPARATISM * clamp(s.support / 100, 0, 1); belong += x; why.push(['separatism', x, Math.round(s.support)]); }
     } else if (c.federal && p.state != null) {

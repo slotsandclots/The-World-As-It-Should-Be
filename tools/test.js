@@ -4248,9 +4248,9 @@ test('control of the provinces (13g step 1): five causes, a breakdown, and taxes
     p.designation = 'sez'; updateReach(g, c); const sez = provReach(p);
     p.designation = null; c.federal = true; updateReach(g, c); const fed = provReach(p); c.federal = false; updateReach(g, c);
     // The administration spread thin: a nation spending little on running itself against the world loses control.
-    const pol = c.policy.police; c.policy.police = 0; const gn = c.gdpNom; c.gdpNom = gn * 0.2; g._adminRef = null; updateReach(g, c);
+    const pol = c.policy.police; c.policy.police = 0; const gn = c.gdp; c.gdp = gn * 0.2; g._adminRef = null; updateReach(g, c);
     const thin = provControl(p), thinWhy = controlWhyText(g, c, p).some(x => x.key === 'admin');
-    c.policy.police = pol; c.gdpNom = gn; g._adminRef = null; updateReach(g, c);
+    c.policy.police = pol; c.gdp = gn; g._adminRef = null; updateReach(g, c);
     const o = controlOf(g, c);
     return { inRange, capCtl, before, reach0, conq, conqReach, why, auto, sez, fed, thin, thinWhy, nation: o.control, worst: !!o.worst, K: CONTROL, bad: __sane(g) };
   })()`);
