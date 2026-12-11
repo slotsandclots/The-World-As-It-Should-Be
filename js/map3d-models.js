@@ -767,182 +767,60 @@ function buildSmokePuffGeometry() {
   return g;
 }
 
-// ------------------------------------------------------------------ Curved Arc-Length Route Builders (Trains & Ships)
-function makeArcSpline(pts) {
-  const lens = [0];
-  for (let i = 1; i < pts.length; i++) {
-    lens.push(lens[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-  }
-  const total = lens[lens.length - 1];
-  return { pts, lens, total };
+// ------------------------------------------------------------------ Life on the map, as models (ROADMAP 14i step 6)
+// The trains and ships above carry the real trade lanes (maplife.js vehicles); these stand at the works and the
+// building sites the simulation reports. All instanced: one draw call each, positions written by map3d.js updateLife.
+
+// A brick mill with its chimney, for an industrial centre (the same model the cities stamp), centred on its yard.
+// The chimney's top, for the smoke, is MAP3D_LIFE_CHIMNEY in model space.
+const MAP3D_LIFE_CHIMNEY = [0.34, 1.16, -0.14];
+function buildMillGeometry() {
+  const B = createWorldModelBuilder(false);
+  stampFactory(B, 0, 0, 0, 0, 1.0, null);
+  return B.toGeometry(true);
 }
 
-function sampleArcSpline(sp, dist) {
-  const { pts, lens, total } = sp;
-  const d = clamp(dist, 0, total);
-  let lo = 0, hi = lens.length - 1;
-  while (lo + 1 < hi) { const m = (lo + hi) >> 1; if (lens[m] <= d) lo = m; else hi = m; }
-  const seg = Math.max(1e-5, lens[hi] - lens[lo]);
-  const t = (d - lens[lo]) / seg;
-  const a = pts[lo], b = pts[hi];
-  const x = a[0] + (b[0] - a[0]) * t;
-  const z = a[1] + (b[1] - a[1]) * t;
-  const dx = b[0] - a[0], dz = b[1] - a[1];
-  return { x, z, yaw: Math.atan2(-dx, dz) };
+// A building site's timber scaffold: corner poles, two plank decks and a ladder, on a trodden yard.
+function buildScaffoldGeometry() {
+  const B = createWorldModelBuilder(false);
+  B.setPose(0, 0, 0, 0, 1.0);
+  const M_WOOD = [0.10, 0.0];
+  B.addDisc(0, 0.012, 0, 0.72, 10, [0.52, 0.45, 0.34], M_WOOD, 0.45, 0.8);
+  const hx = 0.44, hz = 0.34, top = 0.66;
+  for (const [x, z] of [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]]) B.addBox(x, 0, z, 0.035, top, 0.035, M3D_PAL.TIMBER, M_WOOD, 0.5, 1.0);
+  for (const y of [0.30, 0.60]) {
+    B.addBox(0, y, -hz, hx * 2 + 0.06, 0.025, 0.09, [0.62, 0.48, 0.30], M_WOOD, 0.8, 1.0);
+    B.addBox(0, y, hz, hx * 2 + 0.06, 0.025, 0.09, [0.62, 0.48, 0.30], M_WOOD, 0.8, 1.0);
+    B.addBox(-hx, y, 0, 0.09, 0.025, hz * 2, [0.62, 0.48, 0.30], M_WOOD, 0.8, 1.0);
+    B.addBox(hx, y, 0, 0.09, 0.025, hz * 2, [0.62, 0.48, 0.30], M_WOOD, 0.8, 1.0);
+  }
+  // Stacked bricks and timber waiting in the yard.
+  B.addBox(-0.58, 0, 0.30, 0.16, 0.08, 0.12, M3D_PAL.BRICK, M_WOOD, 0.5, 0.95);
+  B.addBox(0.56, 0, -0.34, 0.22, 0.05, 0.08, [0.62, 0.48, 0.30], M_WOOD, 0.5, 0.95);
+  return B.toGeometry(true);
 }
 
-// Chain connected road/rail segments into long continuous railway lines for animated 3D steam trains.
-function buildTrainRoutes(world, roadEdges, game) {
-  if (!roadEdges || !roadEdges.length) return [];
-  const provs = world.provinces;
-  const caps = new Set();
-  if (game && game.countries) for (const c of game.countries) if (c.alive && c.capital >= 0) caps.add(c.capital);
-  const adj = new Map();
-  const addAdj = (u, ei) => { let l = adj.get(u); if (!l) { l = []; adj.set(u, l); } l.push(ei); };
-  for (let i = 0; i < roadEdges.length; i++) {
-    addAdj(roadEdges[i].a, i);
-    addAdj(roadEdges[i].b, i);
-  }
-  const scoreEdge = ei => {
-    const e = roadEdges[ei], pa = provs[e.a], pb = provs[e.b];
-    const ind = typeof provinceIndustry === 'function' ? provinceIndustry(pa) + provinceIndustry(pb) : 0;
-    return (caps.has(e.a) || caps.has(e.b) ? 3.0 : 0) + ind * 4.0 + Math.min(2, e.pts.length * 0.1);
-  };
-  const order = roadEdges.map((_, i) => i).sort((a, b) => scoreEdge(b) - scoreEdge(a));
-  const used = new Uint8Array(roadEdges.length);
-  const routes = [];
-  const maxRoutes = 22;
-
-  for (const startIdx of order) {
-    if (routes.length >= maxRoutes) break;
-    if (used[startIdx]) continue;
-    used[startIdx] = 1;
-    const e0 = roadEdges[startIdx];
-    const chain = e0.pts.slice();
-    let curNode = e0.b;
-    for (let hop = 0; hop < 4; hop++) {
-      const cands = (adj.get(curNode) || []).filter(idx => !used[idx]);
-      if (!cands.length) break;
-      cands.sort((a, b) => scoreEdge(b) - scoreEdge(a));
-      const nextIdx = cands[0];
-      used[nextIdx] = 1;
-      const ne = roadEdges[nextIdx];
-      const seg = ne.a === curNode ? ne.pts : ne.pts.slice().reverse();
-      for (let k = 1; k < seg.length; k++) chain.push(seg[k]);
-      curNode = ne.a === curNode ? ne.b : ne.a;
-    }
-    const smooth = smoothPolyline(chain, 1);
-    const sp = makeArcSpline(smooth);
-    if (sp.total >= 5.0) {
-      routes.push({
-        spline: sp,
-        speed: 0.65 + (routes.length % 5) * 0.10,
-        phase: hash2(startIdx, routes.length, 419),
-      });
-    }
-  }
-  return routes;
+// The walls going up inside the scaffold: a unit-high brick block, raised to the work done by the shader (aInstGrow).
+function buildSiteWallsGeometry() {
+  const B = createWorldModelBuilder(false);
+  B.setPose(0, 0, 0, 0, 1.0);
+  B.addBox(0, 0, 0, 0.80, 0.62, 0.60, M3D_PAL.BRICK, [0.04, 0.0], 0.55, 0.95);
+  return B.toGeometry(true);
 }
 
-// Trace smooth ocean shipping routes between coastal ports across verified open-water tiles.
-function buildShipRoutes(world, game) {
-  const { W, H, provOf, provinces, seaLinks } = world;
-  const routes = [];
-  const portSeaPt = p => {
-    let best = null, bd = 1e9;
-    const r = 4;
-    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
-      const x = clamp(p.lx + dx, 0, W - 1), y = clamp(p.ly + dy, 0, H - 1);
-      if (provOf[y * W + x] >= 0) continue;
-      // Prefer open water with at least 1 neighbor sea tile so ships never scrape land.
-      let open = 0;
-      if (x > 0 && provOf[y * W + x - 1] < 0) open++;
-      if (x < W - 1 && provOf[y * W + x + 1] < 0) open++;
-      if (y > 0 && provOf[(y - 1) * W + x] < 0) open++;
-      if (y < H - 1 && provOf[(y + 1) * W + x] < 0) open++;
-      const d = Math.hypot(dx, dy) - open * 0.18;
-      if (d < bd) { bd = d; best = [x + 0.5, y + 0.5]; }
-    }
-    return best;
-  };
-  const seen = new Set();
-  const tryAddRoute = (aId, bId, sA, sB) => {
-    const key = Math.min(aId, bId) + ',' + Math.max(aId, bId);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    const dist = Math.hypot(sB[0] - sA[0], sB[1] - sA[1]);
-    if (dist < 5.5 || dist > Math.max(W, H) * 0.65) return false;
-    const dx = sB[0] - sA[0], dz = sB[1] - sA[1];
-    const wobBase = ((hash2(aId, bId, 521) - 0.5) * 0.24) * dist;
-    const wobs = [wobBase, -wobBase, 0];
-    for (const wob of wobs) {
-      const cx = (sA[0] + sB[0]) * 0.5 - (dz / dist) * wob;
-      const cz = (sA[1] + sB[1]) * 0.5 + (dx / dist) * wob;
-      const pts = [];
-      let wet = true;
-      const steps = Math.max(10, Math.min(28, Math.round(dist * 1.4)));
-      for (let s = 0; s <= steps; s++) {
-        const t = s / steps, mt = 1 - t;
-        const x = mt * mt * sA[0] + 2 * mt * t * cx + t * t * sB[0];
-        const z = mt * mt * sA[1] + 2 * mt * t * cz + t * t * sB[1];
-        const ix = clamp(Math.floor(x), 0, W - 1), iz = clamp(Math.floor(z), 0, H - 1);
-        if (s > 0 && s < steps && provOf[iz * W + ix] >= 0) { wet = false; break; }
-        pts.push([x, z]);
-      }
-      if (wet) {
-        const sp = makeArcSpline(pts);
-        routes.push({
-          spline: sp,
-          speed: 0.36 + (routes.length % 4) * 0.07,
-          phase: hash2(aId, bId, 547),
-        });
-        return true;
-      }
-    }
-    return false;
-  };
-
-  if (seaLinks && seaLinks.length) {
-    for (let i = 0; i < seaLinks.length && routes.length < 12; i++) {
-      const [aId, bId] = seaLinks[i];
-      const pA = provinces[aId], pB = provinces[bId];
-      if (!pA || !pB) continue;
-      const sA = portSeaPt(pA), sB = portSeaPt(pB);
-      if (!sA || !sB) continue;
-      tryAddRoute(aId, bId, sA, sB);
-    }
-  }
-
-  if (routes.length < 11 && provinces && provinces.length) {
-    const caps = new Set();
-    if (game && game.countries) {
-      for (const c of game.countries) if (c.alive && c.capital != null) caps.add(c.capital);
-    }
-    const coastal = [];
-    for (const p of provinces) {
-      const sp = portSeaPt(p);
-      if (!sp) continue;
-      const score = (caps.has(p.id) ? 1000 : 0) + ((p.pop && p.pop.total) || 0) * 1e-4;
-      coastal.push({ id: p.id, sp, score });
-    }
-    coastal.sort((a, b) => b.score - a.score);
-    const topPorts = coastal.slice(0, 36);
-    const usedPort = new Map();
-    for (let i = 0; i < topPorts.length && routes.length < 12; i++) {
-      const a = topPorts[i];
-      if ((usedPort.get(a.id) || 0) >= 2) continue;
-      for (let j = i + 1; j < topPorts.length && routes.length < 12; j++) {
-        const b = topPorts[j];
-        if ((usedPort.get(b.id) || 0) >= 2) continue;
-        const d = Math.hypot(b.sp[0] - a.sp[0], b.sp[1] - a.sp[1]);
-        if (d < 8.0 || d > Math.max(W, H) * 0.45) continue;
-        if (tryAddRoute(a.id, b.id, a.sp, b.sp)) {
-          usedPort.set(a.id, (usedPort.get(a.id) || 0) + 1);
-          usedPort.set(b.id, (usedPort.get(b.id) || 0) + 1);
-          break;
-        }
-      }
-    }
-  }
-  return routes;
+// A timber tower crane: mast at the origin, jib along +Z with its hook, counterweight behind; turned by yaw.
+function buildCraneGeometry() {
+  const B = createWorldModelBuilder(false);
+  B.setPose(0, 0, 0, 0, 1.0);
+  const M_IRON = [0.55, 0.0], M_WOOD = [0.10, 0.0];
+  B.addBox(0, 0, 0, 0.14, 0.05, 0.14, M3D_PAL.COBBLES, M_WOOD, 0.5, 0.9);
+  B.addBox(0, 0.05, 0, 0.05, 1.05, 0.05, M3D_PAL.TIMBER, M_WOOD, 0.55, 1.0);
+  B.addBox(0, 1.08, 0.30, 0.04, 0.04, 0.95, [0.78, 0.56, 0.20], M_IRON, 0.85, 1.0);
+  B.addBox(0, 1.08, -0.26, 0.05, 0.045, 0.34, M3D_PAL.IRON, M_IRON, 0.8, 1.0);
+  B.addBox(0, 0.98, -0.40, 0.12, 0.12, 0.10, [0.48, 0.46, 0.42], M_IRON, 0.6, 1.0);
+  B.addBox(0, 1.12, 0, 0.07, 0.10, 0.07, M3D_PAL.IRON, M_IRON, 0.7, 1.0);
+  // The hook's cable and its load.
+  B.addBox(0, 0.62, 0.70, 0.012, 0.46, 0.012, M3D_PAL.IRON, M_IRON, 0.8, 1.0);
+  B.addBox(0, 0.52, 0.70, 0.10, 0.10, 0.10, [0.62, 0.48, 0.30], M_WOOD, 0.7, 1.0);
+  return B.toGeometry(true);
 }
