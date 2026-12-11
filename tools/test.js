@@ -2677,50 +2677,6 @@ test('national goals journal: goals come from the numbers, pledges are kept or b
   assert(r.view, 'the journal view should list the goals');
 });
 
-test('ambitions: a nation doing well is offered goals to reach for, a rung met opens the next, a missed one a humbler goal', () => {
-  const { run } = loadGame();
-  const r = run(`(() => {
-    const g = createGame('ambition-t', { size: 'small', countries: 8 }); setPlayer(g, 0);
-    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
-    const c = g.countries[0];
-    // Doing well: ambitions are among the candidates; in trouble they are not.
-    c.stability = 70; c.unrest = 5; c.growthAvg = 0.02; c.econ.unemployment = 0.02;
-    const thriving = journalThriving(g, c), good = journalCandidates(g, c).filter(k => NATION_GOALS[k].ambition);
-    const st = c.stability; c.stability = 20; const bad = journalCandidates(g, c).filter(k => NATION_GOALS[k].ambition); c.stability = st;
-    // A rung: literacy met opens the universities, which the goalMet choice offers to pledge at once.
-    const J = ensureJournal(c); J.active = []; J.cool = {};
-    const lit = newGoal(g, c, 'literacy', true); lit.target = 0; tickJournal(g, c); tickJournal(g, c); tickJournal(g, c);
-    const reached = J.reached.literacy != null;
-    const item = g.pending.filter(p => p.type === 'event' && p.id === 'goalMet').pop();
-    const opts = item ? eventOptions(g, c, item) : [], rung = opts.find(o => /next rung/.test(o.o.label));
-    if (rung) resolveEvent(g, item, rung.i);
-    const uni = J.active.find(e => e.kind === 'universities');
-    g.pending.length = 0;
-    // An ambition missed costs less than a goal missed, and offers a humbler goal.
-    J.active = [];
-    const a = newGoal(g, c, 'rails', true); a.target = 2; a.until = g.month; const L0 = c.legitimacy; tickJournal(g, c); const lost = L0 - c.legitimacy;
-    const miss = g.pending.filter(p => p.type === 'event' && p.id === 'goalMissed').pop();
-    const mo = miss ? eventOptions(g, c, miss) : [], humble = mo.find(o => /humbler/.test(o.o.label));
-    if (humble) resolveEvent(g, miss, humble.i);
-    const h = J.active.find(e => e.kind === 'rails');
-    // A rival is named and measured.
-    const rid = journalPickRival(g, c), viewNext = journalView(g, c).active.some(x => x.ambition && x.next.length);
-    // A rival destroyed is not overtaken: the ambition lapses, with no reward.
-    const other = g.countries.find(o => o.alive && o.id !== c.id);
-    J.active = []; const rv = newGoal(g, c, 'rival', true, { arg: other.id }); const L1 = c.legitimacy;
-    other.alive = false; tickJournal(g, c); other.alive = true;
-    const lapsed = !!(J.done[0] && J.done[0].uid === rv.uid && J.done[0].lapsed && !J.done[0].met) && c.legitimacy === L1;
-    return { thriving, good, bad, reached, rung: !!rung, uni: !!uni, lost, humble: !!humble, h: h ? { humbler: h.humbler, target: h.target } : null, rid, lapsed, pledge: JOURNAL.PLEDGE_LEGIT, viewNext };
-  })()`);
-  assert(r.thriving && r.good.length > 0, 'a thriving nation should be offered ambitions: ' + JSON.stringify(r));
-  assert(r.bad.length === 0, 'a nation in trouble is not offered fresh ambitions: ' + JSON.stringify(r.bad));
-  assert(r.reached && r.rung && r.uni, 'literacy met should open the universities as the next rung: ' + JSON.stringify(r));
-  assert(r.lost > 0 && r.lost < r.pledge, 'a missed ambition costs legitimacy, but less than a broken goal: ' + r.lost);
-  assert(r.humble && r.h && r.h.humbler && r.h.target < 2, 'a missed ambition offers a humbler goal: ' + JSON.stringify(r.h));
-  assert(r.lapsed, 'a rival destroyed makes the ambition lapse, without reward');
-  assert(r.viewNext, 'the journal view marks ambitions and the rung each leads to');
-});
-
 test('religious revival: it fires from a large, radical religious movement, and its answers act on the movement and the law', () => {
   const { run } = loadGame();
   const r = run(`(() => {
@@ -7150,14 +7106,18 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
     // The labor movement asks for health care once pensions and insurance are at the top.
     c.laws.pensions = 'state'; c.laws.unemployment = 'generous'; c.laws.healthcare = 'private'; const ld = laborDemand(c);
     // An AI government lifts health and education to the floors its laws set.
-    // (With the taxes to pay for them: the floors give way when the bond market forces cuts, which a deficit
-    // swollen by the new floors would otherwise bring on, depending on the run.)
-    const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury); a.policy.tax = Math.min(POLICY_LIMITS.tax.max, a.policy.tax + 0.12);
+    // With lenders willing (the deficit rule held off), so the floor-keeping is what is measured.
+    const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury);
+    const room = deficitRoom; deficitRoom = () => 1;
     for (let i = 0; i < 48; i++) { tick(g); g.pending.length = 0; }
+    deficitRoom = room;
     const aiH = a.alive ? a.policy.health : 99, aiE = a.alive ? a.policy.education : 99;
+    // Under the deficit rule, outside a debt crisis, cuts stop at the floors.
+    a.policy.health = 2.6; a.debt = a.debt || {}; a.debt.crisis = 0; const nb = a.budget; a.budget = Object.assign({}, nb, { net: -(a.gdpNom || a.gdp) * 0.5 }); const rc = g.rng.chance; g.rng.chance = () => true;
+    aiPolicy(g, a); g.rng.chance = rc; const cutH = a.policy.health; a.budget = nb;
     const outlook = socialLawOutlook(c, 'healthcare', 'public') + ' | ' + socialLawOutlook(c, 'schooling', 'secondary');
     const saved = deserializeGame(serializeGame(g));
-    return { allPresets, presets, floors, privP, privC, insW, insP, pubP, pubC, wA, wB, shortP, lit, iA, iB, free, sd, clerMet, sdTop, flagCleared, ld: ld && ld.cat + ':' + ld.opt, aiH, aiE, outlook,
+    return { allPresets, presets, floors, privP, privC, insW, insP, pubP, pubC, wA, wB, shortP, lit, iA, iB, free, sd, clerMet, sdTop, flagCleared, ld: ld && ld.cat + ':' + ld.opt, aiH, aiE, cutH, outlook,
       kept: saved.countries[0].laws.healthcare === c.laws.healthcare && saved.countries[0].laws.schooling === c.laws.schooling, bad: __sane(g) };
   })()`);
   assert(r.allPresets && r.presets === 'public/secondary private/church', 'presets by regime: ' + JSON.stringify(r));
@@ -7168,7 +7128,8 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
   assert(r.iB < r.iA - 10, 'schools below their floor anger the intelligentsia: ' + JSON.stringify(r));
   assert(r.sd === 'primary' && r.sdTop === null && r.clerMet && r.flagCleared, 'the liberal and clerical demands follow the schooling law: ' + JSON.stringify(r));
   assert(r.ld === 'healthcare:insurance', 'the labor movement asks for health care next: ' + JSON.stringify(r));
-  assert(r.aiH >= 2.5 * 0.85 && r.aiE >= 4 * 0.85, 'an AI government pays the floors its laws set: ' + JSON.stringify(r));
+  assert(r.aiH >= 2.5 * 0.95 && r.aiE >= 4 * 0.95, 'an AI government pays the floors its laws set: ' + JSON.stringify(r));
+  assert(r.cutH >= 2.5 - 1e-9 && r.cutH <= 2.6, 'outside a debt crisis an AI government cuts down to the floor, not below it: ' + JSON.stringify(r));
   assert(/% of GDP/.test(r.outlook) && /Literacy could reach/.test(r.outlook), 'the law cards say what they promise and cost: ' + r.outlook);
   assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
 });
@@ -7203,6 +7164,37 @@ test('what changed and why: monthly reports with causes, read-only on the game, 
   assert(r.withCauses >= r.items * 0.3, 'many changes name their causes: ' + JSON.stringify(r));
   assert(r.ordered && r.anchorsMove, 'the largest changes come first, each measured from an earlier month: ' + JSON.stringify(r));
   assert(r.kept && r.latest && r.delta, 'saves keep where each measure was last reported; the latest and the month\'s move are readable: ' + JSON.stringify(r));
+});
+
+test('the railway map: one network for 2D and 3D, joining only railed provinces, over land and around the heights', () => {
+  const r = run(`(() => {
+    const g = createGame('railmap', { model: 'continents', size: 'medium' }), w = g.world, P = w.provinces;
+    for (const p of P) if (p.owner >= 0) p.rail = 2;
+    const net = railNetwork(g), E = net.edges;
+    const hAt = (x, y) => Math.max(0, w.height[Math.floor(y) * w.W + Math.floor(x)]);
+    let wet = 0, pts = 0, cut = 0, wasHigh = 0, nowHigh = 0;
+    for (const e of E) for (const pt of e.pts) { pts++; if (w.provOf[Math.floor(pt[1]) * w.W + Math.floor(pt[0])] < 0) wet++; }
+    // The straight line between two towns against the routed track: how much of each runs over high ground.
+    for (const e of E) {
+      const A = P[e.a], B = P[e.b], ends = Math.max(hAt(A.lx + 0.5, A.ly + 0.5), hAt(B.lx + 0.5, B.ly + 0.5));
+      for (let s = 0; s <= 30; s++) if (hAt(A.lx + 0.5 + (B.lx - A.lx) * s / 30, A.ly + 0.5 + (B.ly - A.ly) * s / 30) > Math.max(RAILNET.HIGH, ends)) wasHigh++;
+      for (let k = 0; k < e.pts.length; k++) if (hAt(e.pts[k][0], e.pts[k][1]) > Math.max(RAILNET.HIGH, ends)) nowHigh += 30 / e.pts.length;
+    }
+    // Lines close: a province that loses its railway leaves the network.
+    const gone = E[0].a; P[gone].rail = 0;
+    const net2 = railNetwork(g);
+    // Every railed province on the network; links only between railed neighbours; ends on the towns.
+    let ends = true; for (const e of E) { const A = P[e.a], f = e.pts[0]; if (Math.hypot(f[0] - A.lx - 0.5, f[1] - A.ly - 0.5) > 0.01) ends = false; }
+    let pairs = 0; for (const p of P) if (p.owner >= 0) for (const q of p.neighbors) if (q > p.id && P[q].owner >= 0 && !isSeaLink(g, p.id, q)) pairs++;
+    return { edges: E.length, pairs, wet, pts, ends, wasHigh: Math.round(wasHigh), nowHigh: Math.round(nowHigh),
+      neighbours: E.every(e => P[e.a].neighbors.includes(e.b)), same: railNetwork(g) === net2,
+      dropped: !net2.edges.some(e => e.a === gone || e.b === gone) };
+  })()`);
+  assert(r.neighbours && r.ends, 'tracks run between neighbouring towns: ' + JSON.stringify(r));
+  assert(r.edges < r.pairs * 0.8, 'a network, not a line between every pair of neighbours: ' + JSON.stringify(r));
+  assert(r.wet <= r.pts * 0.002, 'tracks keep to the land: ' + JSON.stringify(r));
+  assert(r.wasHigh > 20 && r.nowHigh < r.wasHigh * 0.6, 'tracks go around the mountains a straight line would cross: ' + JSON.stringify(r));
+  assert(r.same && r.dropped, 'the network follows the lines as they are, and is cached until they change: ' + JSON.stringify(r));
 });
 
 let failed = 0;

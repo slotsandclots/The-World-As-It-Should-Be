@@ -840,6 +840,10 @@ const { chromium } = require('playwright');
     let hit = -1;
     for (let k = 0; k < 40 && hit < 0; k++) hit = App.renderer.provinceAt(r.left + r.width * (0.3 + (k % 8) * 0.06), r.top + r.height * (0.3 + Math.floor(k / 8) * 0.1));
     if (hit < 0) out.push('no province under the 3D map');
+    // The railways on the tabletop are the network the nations built (railnet.js), the same one the 2D map draws.
+    m.updateState(App.game);
+    const net = railNetwork(App.game);
+    if (net.edges.length && !(m.railsMesh && m.railEdges === net.edges)) out.push('the 3D map does not lay the railway network the nations built');
     const sb = document.getElementById('map-style');
     if (sb) {
       const s0 = m.styleMode; sb.click(); const s1 = m.styleMode; sb.click(); const s2 = m.styleMode; sb.click(); const s3 = m.styleMode;
@@ -1055,6 +1059,18 @@ const { chromium } = require('playwright');
   await page.click('#btn-menu'); await page.click('.backdrop button:has-text("Play the campaign")');
   await drain();
   const objective = await page.textContent('#campaign-box .cb-obj');
+  // A new world started from the campaign leaves the campaign's card behind; going back to the campaign shows it again.
+  const cbHidden = () => page.evaluate(() => document.getElementById('campaign-box').classList.contains('hidden'));
+  // The title screen charts a preview world after a short pause (slower on CI): wait for it.
+  const hiddenSoon = () => page.waitForFunction(() => document.getElementById('campaign-box').classList.contains('hidden'), null, { timeout: 15000 }).then(() => true, () => false);
+  await page.evaluate(() => UI.showSetup(false));
+  if (!(await hiddenSoon())) errors.push('The campaign card stays on screen over the title screen');
+  await page.evaluate(() => { UI.closeAllModals(); App.cancelPreview(); });
+  if (await cbHidden()) errors.push('Back in the campaign from the title screen, its card should show again');
+  await page.evaluate(() => UI.showSetup(false)); await page.waitForFunction(() => App.preview, null, { timeout: 15000 });
+  await page.click('text=Generate world'); await page.evaluate(() => App.startAs(App.game.countries[0].id)); await drain();
+  await page.evaluate(() => App.step(true)); await drain();
+  if (!(await hiddenSoon())) errors.push('A new world started from the campaign still shows the campaign\'s card');
 
   console.log(`3D map: ${map3d}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
