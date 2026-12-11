@@ -235,8 +235,86 @@ function migrateGoods(game) {
     if (!o || typeof o !== 'object' || Array.isArray(o) || !('grain' in o) || !('steel' in o)) return;
     for (const g of GOOD_KEYS) if (!(g in o)) o[g] = PRICE[key] === 1 ? GOODS[g].base : PRICE[key] === 2 ? 1 : 0;
   };
+  const seed = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(NEW_GOODS[0] in c.econ.prices));
   for (const c of game.countries) if (c.econ) for (const k in c.econ) fill(c.econ[k], k);
   if (game.worldMarket) for (const k in game.worldMarket) fill(game.worldMarket[k], k);
+  for (const c of seed) seedNewIndustries(game, c);
+}
+
+// The goods of the first batch (14l step 2), and the buildings that make them.
+const NEW_GOODS = ['cotton', 'wool', 'salt', 'sulfur', 'stone', 'lumber', 'cloth', 'paper', 'cement', 'chemicals', 'fertilizer', 'explosives', 'cannedFood', 'fineClothes'];
+// A save made before the new goods: its people start to want them at once, so the industries that make them
+// are laid down as the world generator would have (issue 318: without them the new goods sit at the price
+// ceiling and the money spent chasing them drags the old industries into a slump). The demand is read from
+// the save's own markets: luxuries, appliances and clothes are bought only by pops, which gives how many
+// people buy at each tier; the state's works and the old buildings' new inputs (lumber, fertilizer,
+// explosives) are added; the chain is then followed back to the raw goods. Hands come from the peasantry.
+function seedNewIndustries(game, c) {
+  const E = c.econ, D = E.D || {}, S = E.S || {};
+  const provs = provincesOf(game, c.id).filter(p => p.pops && p.buildings);
+  if (!provs.length) return;
+  // People buying at each tier (from the single-good needs: luxuries, appliances, clothes).
+  const L = Math.max(0, (D.luxuries || 0) / 0.002);
+  const Ne = Math.max(0, ((D.consumer || 0) - 0.0015 * L) / 0.0005);
+  const Nb = Math.max(c.pop || 0, ((D.clothes || 0) - 0.0005 * Ne) / 0.0007);
+  const want = {};
+  for (const g of NEW_GOODS) want[g] = 0;
+  for (const [tier, n] of [['basic', Nb], ['everyday', Ne], ['luxury', L]]) for (const gr of NEEDS[tier]) for (const g of gr.goods) if (g in want) want[g] += gr.q * n / gr.goods.length;
+  const G = E.gov || {};
+  for (const g in STATE_WORKS) if (g in want) want[g] += ((G.infrastructure || 0) * STATE_WORKS[g] + (E.construction || 0) * (BUILD_MATERIALS[g] || 0)) / GOODS[g].base;
+  // Output per level as the save's own industries achieve it, by kind.
+  const lv = {};
+  for (const p of provs) for (const b of p.buildings) lv[b.t] = (lv[b.t] || 0) + b.level;
+  const kindProd = {};
+  for (const kind of ['Agriculture', 'Extraction', 'Industry']) {
+    let made = 0, cap = 0;
+    for (const t of BUILDING_KEYS) {
+      const def = BUILDINGS[t], g = Object.keys(def.out)[0];
+      if (def.kind !== kind || NEW_GOODS.includes(g) || g === 'grain' || !lv[t]) continue;
+      made += S[g] || 0; cap += lv[t] * def.out[g];
+    }
+    kindProd[kind] = cap > 0 ? clamp(made / cap, 0.3, 3) : 1;
+  }
+  const perLevel = t => { const def = BUILDINGS[t], g = Object.keys(def.out)[0]; return def.out[g] * kindProd[def.kind]; };
+  // The old buildings' new inputs.
+  for (const t in lv) { const def = BUILDINGS[t]; for (const g in def.in) if (g in want) want[g] += lv[t] * def.in[g] * kindProd[def.kind]; }
+  // Follow the chain back: the new buildings' own inputs among the new goods.
+  let levels = {};
+  for (let iter = 0; iter < 6; iter++) {
+    const tot = Object.assign({}, want), next = {};
+    for (const t in levels) { const def = BUILDINGS[t]; for (const g in def.in) if (g in tot) tot[g] += levels[t] * def.in[g] * kindProd[def.kind]; }
+    for (const g of NEW_GOODS) next[PRODUCER_OF[g]] = tot[g] / perLevel(PRODUCER_OF[g]);
+    levels = next;
+  }
+  // Lay them down where there is room and hands, staffed from the peasants. Where the land is all taken, some
+  // fiber plantations turn to cotton and some ranches to sheep (up to a third of each), with their hands.
+  const rng = makeRng(game.seed + '|seed14l|' + c.id);
+  const CONVERT = { cottonPlantation: 'plantation', sheepFarm: 'ranch' };
+  for (const g of NEW_GOODS) {
+    const t = PRODUCER_OF[g], def = BUILDINGS[t];
+    let n = Math.floor(levels[t] + rng());
+    const from = CONVERT[t];
+    if (from) {
+      let room = provs.reduce((s, p) => s + Math.max(0, resourceFree(p, def.res)), 0);
+      let conv = Math.min(Math.max(0, n - room), Math.floor((lv[from] || 0) / 3));
+      for (const p of provs) {
+        if (conv <= 0) break;
+        const b = p.buildings.find(x => x.t === from);
+        if (!b || b.level < 2) continue;
+        const k = Math.min(conv, Math.floor(b.level / 3) || 1);
+        b.level -= k; if (b.stateLvl) b.stateLvl = Math.min(b.stateLvl, b.level);
+        addBuilding(p, t, k); conv -= k; n -= k;
+      }
+    }
+    const hands = JOB_KEYS.reduce((s, k) => s + (def.jobs[k] || 0), 0);
+    while (n-- > 0) {
+      const pool = provs.filter(p => (p.pops.peasants || 0) > hands * 2 && (!def.res || resourceFree(p, def.res) > 0));
+      if (!pool.length) break;
+      const p = rng.weighted(pool, q => def.res ? resourceFree(q, def.res) * q.pops.peasants : q.pops.peasants);
+      addBuilding(p, t, 1);
+      for (const k in def.jobs) { const m = def.jobs[k] * 0.97; p.pops[k] = (p.pops[k] || 0) + m; p.pops.peasants -= m; }
+    }
+  }
 }
 
 const STOCKPILE_GOODS = ['grain', 'coal', 'iron', 'oil', 'steel', 'fuel', 'arms'];

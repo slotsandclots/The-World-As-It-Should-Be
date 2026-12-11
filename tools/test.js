@@ -167,6 +167,24 @@ test('save and load round-trip', () => {
   assert(r.size < 8.6e5, 'save is too large for local storage: ' + r.size);
 });
 
+test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {
+  const r = run(`(() => { const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    // Make the save look like one from before the first batch: no new goods, resources or buildings.
+    const d = JSON.parse(serializeGame(g));
+    const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of NEW_GOODS) delete o[k]; for (const k in o) strip(o[k]); } };
+    strip(d.countries); strip(d.worldMarket);
+    for (const e of d.provEcon) { if (e.res) { delete e.res.salt; delete e.res.sulfur; delete e.res.stone; } e.b = e.b.filter(b => !NEW_GOODS.includes(Object.keys(BUILDINGS[b.t].out)[0])); }
+    const h = deserializeGame(JSON.stringify(d)), c = h.countries[0], gdp0 = c.gdp;
+    const lv = {}; for (const p of h.world.provinces) for (const b of p.buildings || []) lv[b.t] = (lv[b.t] || 0) + b.level;
+    for (let i = 0; i < 12; i++) { tick(h); h.pending.length = 0; }
+    const dear = NEW_GOODS.filter(k => h.worldMarket.prices[k] > GOODS[k].base * 2);
+    return { lv, dear, gdp0, gdp: c.gdp, bad: __sane(h) }; })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  for (const t of ['saltWorks', 'sawmill', 'cementWorks', 'chemicalWorks', 'cannery', 'tailor']) assert(r.lv[t] > 0, 'an old save should get its ' + t + ': ' + JSON.stringify(r.lv));
+  assert(r.dear.length <= 2, 'the new goods should not sit at the price ceiling a year on: ' + r.dear.join(', '));
+  assert(r.gdp > r.gdp0 * 0.9, 'an old save should not fall into a slump: ' + r.gdp0 + ' → ' + r.gdp);
+});
+
 test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
