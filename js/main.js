@@ -121,7 +121,7 @@ const App = {
     this.speed = s;
     clearInterval(this.timer);
     this.timer = null;
-    if (s >= 5) this.timer = setInterval(() => this.step(false), MONTH_SKIP_MS);
+    if (s >= 5) this.timer = setInterval(() => this.stepSpread(), MONTH_SKIP_MS);
     else if (s > 0) this.timer = setInterval(() => this.nextDay(), DAY_MS[s]);
     UI.renderTopbar();
   },
@@ -129,7 +129,7 @@ const App = {
   // One day on the calendar; past the end of the month, the simulation steps.
   nextDay() {
     const g = this.game;
-    if (!g || UI.choosing || g.player < 0 || UI.modalOpen() || UI.dragging) return;
+    if (!g || UI.choosing || g.player < 0 || UI.modalOpen() || UI.dragging || this._spreading) return;
     if (this.day >= monthDays(g.month)) { this.step(false, true); return; }
     this.day++;
     // A new week: the weekly systems run today, and the numbers on screen move with them.
@@ -190,10 +190,43 @@ const App = {
 
   step(manual, daily) {
     const g = this.game;
-    if (!g || UI.choosing || g.player < 0 || UI.modalOpen() || UI.dragging) return;
+    if (!g || UI.choosing || g.player < 0 || UI.modalOpen() || UI.dragging || this._spreading) return;
     tick(g);
     // A step by hand (or at the fastest speed) runs the rest of the new month's weeks too, so the month shown is complete.
     if (!daily && weeklyGame()) while (!g.over && (g.week || 0) < 3) stepGame(g);
+    this.afterStep(g, manual, daily);
+  },
+
+  // The fastest speed: the same month as step(), but its weeks and the redraw of the interface each run in a
+  // task of their own with a frame drawn between them, so the map keeps moving while the month is worked out
+  // (on a large world a month of simulation takes over 100 ms; in one piece that froze the screen).
+  stepSpread() {
+    const g = this.game;
+    if (!g || UI.choosing || g.player < 0 || UI.modalOpen() || UI.dragging || this._spreading) return;
+    const later = f => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => setTimeout(f, 0)) : setTimeout(f, 0));
+    this._spreading = true;
+    const weeks = () => {
+      // Another game was loaded meanwhile: this month is no longer on screen.
+      if (this.game !== g) { this._spreading = false; return; }
+      try {
+        if (!g.over && weeklyGame() && (g.week || 0) < 3) {
+          stepGame(g);
+          this.day = calendarDay(g);
+          // Paused meanwhile: the rest of the month at once, as a step by hand would.
+          if (this.speed >= 5) { later(weeks); return; }
+          while (!g.over && (g.week || 0) < 3) stepGame(g);
+        }
+      } catch (e) { this._spreading = false; throw e; }
+      this._spreading = false;
+      this.afterStep(g, false, false);
+    };
+    try { tick(g); } catch (e) { this._spreading = false; throw e; }
+    this.day = calendarDay(g);
+    later(weeks);
+  },
+
+  // What follows a month's step: the news dated, the autosave, the map and the interface.
+  afterStep(g, manual, daily) {
     // Running day by day, the new month starts on the 1st and its news comes over its days.
     // A step by hand (or at the fastest speed) shows the whole month at once.
     this.datedNews();

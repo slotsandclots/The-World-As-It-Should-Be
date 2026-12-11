@@ -16,7 +16,16 @@ const MOVEMENTS = {
     name: 'Labor Movement', icon: '⚒', gov: 'communist',
     desc: 'Unions and socialists organizing workers and laborers.',
     support: c => { const E = c.econ; const g = clamp((40 - E.solType.workers) / 30, 0, 1.4) + clamp((35 - E.solType.laborers) / 30, 0, 1) + E.unemployment * 4 + clamp((E.strataSol.upper - E.strataSol.lower - 35) / 50, 0, 0.8) + clamp(((c.gini || 0.35) - 0.35) * 3, 0, 0.8); return (share(c, 'workers') + share(c, 'laborers') * 0.8) * 100 * g * 1.4; },
-    demand: { text: 'Expand welfare to 12% of GDP', met: c => c.policy.welfare >= 12, enact: c => { c.policy.welfare = Math.max(c.policy.welfare, 12); } },
+    // The next rung of a social-reform law (social-reform laws, step 1); welfare at 12% of GDP once both are at the top.
+    demand: {
+      text: c => { const d = laborDemand(c); return d ? `Enact ${LAW_CATS[d.cat].opts[d.opt].name.toLowerCase()}` : 'Expand welfare to 12% of GDP'; },
+      met: c => !laborDemand(c) && c.policy.welfare >= 12,
+      enact: (game, c) => {
+        const d = laborDemand(c);
+        if (d) { if (c.reform && c.reform.cat === d.cat) c.reform = null; enactLaw(game, c, d.cat, d.opt); }
+        else c.policy.welfare = Math.max(c.policy.welfare, 12);
+      },
+    },
   },
   agrarian: {
     name: 'Agrarian League', icon: '🌾', gov: null,
@@ -88,6 +97,33 @@ function radicalWingPressure(c, f) {
 }
 
 function share(c, t) { return c.econ && c.pop > 0 ? c.econ.popType[t] / c.pop : 0; }
+
+// The labor movement's demand: the next rung of the lower of the two social laws (pensions first on a tie),
+// or null once both are at the top.
+const LABOR_LADDER = { pensions: ['none', 'contributory', 'state'], unemployment: ['none', 'basic', 'generous'] };
+function laborDemand(c) {
+  let best = null;
+  for (const cat in LABOR_LADDER) {
+    const L = LABOR_LADDER[cat], i = Math.max(0, L.indexOf((c.laws && c.laws[cat]) || L[0]));
+    if (i < L.length - 1 && (!best || i < best.i)) best = { cat, opt: L[i + 1], i };
+  }
+  return best;
+}
+// What meeting the labor movement's demand costs, in points of GDP a year: the higher welfare floor a
+// pension brings, the benefits a richer insurance pays at today's unemployment, or welfare up to 12%.
+function laborDemandCost(c) {
+  const d = laborDemand(c), E = c.econ;
+  if (!d) return Math.max(0, 12 - ((c.policy && c.policy.welfare) || 0));
+  if (d.cat === 'unemployment') {
+    const rr = SOCIAL.UI[d.opt] - SOCIAL.UI[(c.laws && c.laws.unemployment) || 'none'];
+    return E && E.uiShare && uiRate(c) > 0 ? E.uiShare * 100 * rr / uiRate(c) : rr * ((E && E.unemployment) || 0.03) * 60;
+  }
+  const r0 = SOCIAL.PENSION[(c.laws && c.laws.pensions) || 'none'] || 0, r1 = SOCIAL.PENSION[d.opt];
+  const old = c.elderly != null ? c.elderly : 0.06;
+  // Pensions are paid out of welfare first: the cost is the welfare the higher floor needs beyond today's.
+  const floor = spendFloor(c, 'welfare') + (r1 - r0) * old * 100 * SOCIAL.INC_GDP;
+  return Math.max(0, floor - ((c.policy && c.policy.welfare) || 0));
+}
 
 function demandText(c, key) { const d = MOVEMENTS[key].demand.text; return typeof d === 'function' ? d(c) : d; }
 
@@ -186,12 +222,12 @@ function movementRevolutionWeight(c, gov) {
 
 function enactDemand(game, c, k) {
   const def = MOVEMENTS[k], m = c.movements[k];
-  const enact = def.demand.enact;
+  const enact = def.demand.enact, text = demandText(c, k);
   enact.length >= 2 ? enact(game, c) : enact(c);
   m.radicalism = Math.max(0, m.radicalism - 40);
   m.support *= 0.7;
   if (k === 'clerical') adjust(c, { clergy: 15, intelligentsia: -10 });
-  logNews(game, `${c.name} gives in to the ${def.name}: ${demandText(c, k).toLowerCase()}.`, 'gov', [c.id]);
+  logNews(game, `${c.name} gives in to the ${def.name}: ${text.toLowerCase()}.`, 'gov', [c.id]);
 }
 
 function suppressMovement(game, c, k) {

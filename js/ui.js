@@ -307,14 +307,14 @@ function tipHtml(key) {
 const TAB_GROUPS = [
   ['nation', 'Nation', 'overview', ['overview', 'leader', 'house']],
   ['politics', 'Politics', 'politics', ['politics', 'legislature']],
-  ['economy', 'Economy', 'economy', ['economy', 'market', 'trade', 'pops', 'ledger']],
+  ['economy', 'Economy', 'economy', ['economy', 'market', 'trade', 'pops', 'business', 'ledger']],
   ['research', 'Research', 'research', ['research']],
   ['military', 'Military', 'military', ['military']],
   ['diplomacy', 'Diplomacy', 'diplomacy', ['diplomacy', 'blocs']],
   ['world', 'World', 'world', ['world', 'news']],
 ];
 function tabGroupOf(tab) { return TAB_GROUPS.find(gr => gr[3].includes(tab)) || TAB_GROUPS[0]; }
-const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['house', 'House'], ['politics', 'Politics'], ['legislature', 'Legislature'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
+const TABS = [['overview', 'Nation'], ['leader', 'Leader'], ['house', 'House'], ['politics', 'Politics'], ['legislature', 'Legislature'], ['economy', 'Economy'], ['market', 'Market'], ['trade', 'Trade'], ['pops', 'Pops'], ['business', 'Business'], ['research', 'Research'], ['military', 'Military'], ['diplomacy', 'Diplomacy'], ['blocs', 'Blocs'], ['world', 'World'], ['ledger', 'Ledger'], ['news', 'News']];
 
 const UI = {
   tab: 'overview', selected: null, mapMode: 'political', choosing: false, dragging: false,
@@ -368,6 +368,7 @@ const UI = {
 
     document.querySelectorAll('[data-speed]').forEach(b => b.addEventListener('click', () => App.setSpeed(+b.dataset.speed)));
     $('#btn-next').addEventListener('click', () => App.step(true));
+    $('#tb-stats').addEventListener('click', e => { if (e.target.closest('[data-act="changes"]')) this.openChanges(); });
     $('#btn-menu').addEventListener('click', () => this.showMenu());
     $('#alertbar').addEventListener('click', e => { const b = e.target.closest('[data-alert-tab]'); if (!b || this.choosing) return; this.tab = b.dataset.alertTab; if (b.dataset.alertGood != null) this.pieGood = +b.dataset.alertGood; $('#tab-body').scrollTop = 0; this.renderTab(); });
 
@@ -786,6 +787,14 @@ const UI = {
   },
   slideAt(s, now) { return s.d1 > s.d0 ? s.from + (s.to - s.from) * clamp((now - s.d0) / (s.d1 - s.d0), 0, 1) : s.to; },
 
+  // A figure's move over the last month, as a small arrow beside it (changes.js monthDelta); none when it held still.
+  monthArrow(c, key, invert) {
+    const m = typeof monthDelta === 'function' ? monthDelta(c, key) : null;
+    if (!m || Math.abs(m.d) < 1) return '';
+    const good = (m.d > 0) !== !!invert;
+    return ` <span class="${good ? 'good' : 'bad'} tb-delta" title="${m.d > 0 ? 'Up' : 'Down'} ${Math.abs(Math.round(m.d))} since last month">${m.d > 0 ? '▲' : '▼'}${Math.abs(Math.round(m.d))}</span>`;
+  },
+
   // light: a day on the calendar with no step, only the sliding numbers and the date change.
   renderTopbar(light) {
     const g = App.game, c = this.player();
@@ -800,13 +809,14 @@ const UI = {
       $('#tb-stats').innerHTML =
         med('treasury', 'coin', `${fmtMoney(sv('treasury', c.treasury))} <span class="${net < 0 ? 'bad' : 'good'} tb-delta">${net >= 0 ? '▲' : '▼'}${fmtMoney(Math.abs(net))}</span>`, 'Treasury', c.treasury < 0 ? 'neg' : '') +
         med('mandate', 'star', mandateWord(mandateOf(g, c)), 'Mandate') +
-        med('approval', 'approval', Math.round(sv('approval', c.approval)), 'Approval', '', `color:${statColor(sv('approval', c.approval))}`) +
-        med('stability', 'stability', Math.round(sv('stability', c.stability)), 'Stability', '', `color:${statColor(sv('stability', c.stability))}`) +
+        med('approval', 'approval', Math.round(sv('approval', c.approval)) + this.monthArrow(c, 'approval'), 'Approval', '', `color:${statColor(sv('approval', c.approval))}`) +
+        med('stability', 'stability', Math.round(sv('stability', c.stability)) + this.monthArrow(c, 'stability'), 'Stability', '', `color:${statColor(sv('stability', c.stability))}`) +
         ((c.infamy || 0) >= 1 ? med('infamy', 'infamy', Math.round(c.infamy), 'Infamy', '', `color:${statColor(100 - (c.infamy || 0) * 2)}`) : '') +
         (Math.abs(infl) > 0.06 ? med('inflation', 'coin', fmtSigned(infl * 100, 0) + '%', infl > 0 ? 'Inflation' : 'Deflation', 'war') : '') +
         (c.econ.bankCrisis > 0 ? med('confidence', 'alert', 'Banking crisis', `${Math.ceil(c.econ.bankCrisis)} months`, 'war') : '') +
         (atWar ? med('war', 'military', 'At war', `${warsOf(g, c.id).length} front${warsOf(g, c.id).length > 1 ? 's' : ''}`, 'war') : '') +
-        (c.emergency ? med('emergency', 'alert', 'Emergency', 'Martial law', 'war') : '');
+        (c.emergency ? med('emergency', 'alert', 'Emergency', 'Martial law', 'war') : '') +
+        this.changesMedal(g);
     } else $('#tb-stats').innerHTML = '';
     if (light) { this.slideTab(); return; }
     document.querySelectorAll('[data-speed]').forEach(b => {
@@ -861,7 +871,10 @@ const UI = {
       const btn = e.target.closest('[data-ol-tab]');
       if (!btn || this.choosing) return;
       const tab = btn.dataset.olTab;
-      if (btn.dataset.olProv !== '') this.selProv = +btn.dataset.olProv;
+      // The month's changes open as a window over the map (ui-changes.js).
+      if (tab === 'changes') { this.openChanges(); return; }
+      if (tab === 'journal') { this.openJournal(); return; }
+      if (btn.dataset.olProv !== '') { this.selProv = +btn.dataset.olProv; if (typeof MapSide !== 'undefined' && MapSide.enabled()) MapSide.openProvince(this.selProv); }
       this.tab = tab;
       $('#tab-body').scrollTop = 0;
       this.renderTab();
@@ -934,6 +947,8 @@ const UI = {
         <div class="muted small">${spec.note}</div>`;
     } else if (this.mapMode === 'wars') {
       lg.innerHTML = this.warsLegendHtml(App.game);
+    } else if (this.mapMode === 'ownership' && App.game && this.ownershipLegendHtml) {
+      lg.innerHTML = this.ownershipLegendHtml(App.game);
     } else if (this.mapMode === 'political') {
       lg.innerHTML = '<span class="muted">Click a nation for details · ● capital</span>';
     } else {
@@ -1068,7 +1083,7 @@ const UI = {
     else {
       const c = this.player();
       if (!c) { body.innerHTML = '<p class="muted">No nation selected.</p>'; return; }
-      const views = { overview: this.viewOverview, leader: this.viewLeader, house: this.viewHouse, politics: this.viewPolitics, legislature: this.viewLegislature, economy: this.viewEconomy, market: this.viewMarket, trade: this.viewTrade, pops: this.viewPops, research: this.viewResearch, military: this.viewMilitary, diplomacy: this.viewDiplomacy, blocs: this.viewBlocs, world: this.viewWorld, ledger: this.viewLedger, news: this.viewNews };
+      const views = { overview: this.viewOverview, leader: this.viewLeader, house: this.viewHouse, politics: this.viewPolitics, legislature: this.viewLegislature, economy: this.viewEconomy, market: this.viewMarket, trade: this.viewTrade, pops: this.viewPops, business: this.viewBusiness, research: this.viewResearch, military: this.viewMilitary, diplomacy: this.viewDiplomacy, blocs: this.viewBlocs, world: this.viewWorld, ledger: this.viewLedger, news: this.viewNews };
       body.innerHTML = views[this.tab].call(this, c, g);
     }
     body.scrollTop = st;
@@ -1106,6 +1121,8 @@ const UI = {
         return;
       case 'select': {
         const id = +ds.id;
+        // A nation opens in the panel on the left of the map (mapside.js), and this page stays as it is.
+        if (typeof MapSide !== 'undefined' && MapSide.enabled()) { if (id >= 0 && id !== g.player) MapSide.openNation(id); else MapSide.close(); return; }
         if (!this.choosing && id >= 0 && id !== g.player) this.tab = 'diplomacy';
         this.select(id);
         return;
@@ -1124,6 +1141,13 @@ const UI = {
       }
       // The politics screen (ui-govscreen.js): open it, switch its tab, weigh a law.
       case 'govscreen': this.openGovScreen(); return;
+      case 'econscreen': this.openEconScreen(); return;
+      case 'estab': this.es = Object.assign(this.es || {}, { tab: ds.k }); Workspace.renderWindows(); return;
+      // What changed and why (ui-changes.js): open the report, or the page an entry is about.
+      case 'changes': this.openChanges(); return;
+      case 'chgopen': this.tab = ds.tab; $('#tab-body').scrollTop = 0; this.renderTab(); return;
+      // The Journal window (ui-journal.js).
+      case 'journal': this.openJournal(); return;
       case 'gstab': this.gs = Object.assign(this.gs || {}, { tab: ds.k }); Workspace.renderWindows(); return;
       case 'gspick': { const gs = this.gs || (this.gs = { tab: 'laws' }); gs.tab = 'laws'; gs.pick = ds.cat ? { cat: ds.cat, opt: ds.opt } : null; Workspace.renderWindows(); return; }
       case 'propose': { const r = proposeLaw(g, this.player(), ds.cat, ds.opt); this.track('law:' + ds.cat, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); if (r.ok) this.lawPick = null; App.afterAction(); return; }
@@ -1153,6 +1177,20 @@ const UI = {
       case 'piegood': this.pieGood = this.pieGood === +ds.gi ? null : +ds.gi; this.renderTab(); return;
       case 'budgetact': { const r = budgetAction(g, ds.a, ds.p); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'lawact': { const r = lawAction(g, ds.a); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      // The Business page (ui-business.js): open a firm's card; show a firm's works on the Ownership map.
+      case 'firm': {
+        this.bizPick = ds.id === '' ? null : +ds.id;
+        if (ds.open && this.tab !== 'business') { this.tab = 'business'; $('#tab-body').scrollTop = 0; }
+        this.renderTab();
+        return;
+      }
+      case 'firmmap': {
+        this.bizPick = +ds.id;
+        this.selProv = +ds.prov;
+        this.mapMode = 'ownership'; this.mapModeManual = true;
+        App.redraw(); this.renderMapModes(); this.renderTab();
+        return;
+      }
       case 'ledger': this.ledger = Object.assign(this.ledger || {}, { [ds.k]: ds.v }); this.renderTab(); return;
       case 'newsmine': this.newsMine = !this.newsMine; this.renderTab(); return;
       case 'policyreset': { const c = this.player(), R = this._policyRef; if (c && R && R.g === g && R.id === c.id) { resetPolicy(g, R.policy); this.renderTab(); } return; }
@@ -1190,6 +1228,8 @@ const UI = {
       case 'coalition': { const r = coalitionAction(g, ds.p, ds.a); this.track('coalition:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'designate': { const r = setDesignation(g, +ds.prov, ds.key || null); this.track('designate:' + (ds.key || 'none'), r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'closeprov': this.selProv = null; this.renderTab(); return;
+      // A shortage marker on the map (mapside.js): the Trade page on that good.
+      case 'mstrade': this.tab = 'trade'; this.pieGood = +ds.gi; $('#tab-body').scrollTop = 0; this.renderTab(); return;
       case 'separatism': { const r = separatismAction(g, ds.key, ds.a); this.track('separatism:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'federal': { const r = ds.a === 'federate' ? playerFederate(g, +ds.bloc) : federalAction(g, ds.a); this.track('federal:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bloc': {
@@ -1277,6 +1317,12 @@ const UI = {
     const g = App.game;
     if (!g || this.suppressClick) return;
     const p = App.renderer.provinceAt(e.clientX, e.clientY);
+    // Wide screens: what was clicked opens in the panel on the left; empty sea closes it (mapside.js).
+    if (typeof MapSide !== 'undefined' && MapSide.enabled()) {
+      MapSide.closePop();
+      if (p < 0) MapSide.close(); else MapSide.openProvince(p);
+      return;
+    }
     if (p < 0) { this.selProv = null; this.select(null); return; }
     this.selProv = p;
     const owner = g.world.provinces[p].owner;

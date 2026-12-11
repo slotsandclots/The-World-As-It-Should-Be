@@ -563,7 +563,8 @@ function charActionList(game, c, ch, ids) {
   return listActions(game, c, CHAR_ACTIONS, ch, { scope: 'char', filter: ids ? a => ids.includes(a.id) : null });
 }
 
-function findCharacter(c, id) { return allCharacters(c).find(ch => ch.id === id) || null; }
+// Tycoons (firms.js) are not in allCharacters, so the monthly character tick draws the same numbers as before.
+function findCharacter(c, id) { return allCharacters(c).find(ch => ch.id === id) || (typeof tycoonById === 'function' ? tycoonById(c, id) : null); }
 
 function characterAction(game, action, charId) {
   const c = game.countries[game.player];
@@ -581,6 +582,7 @@ function roleTitle(c, ch) {
   if (ch.role === 'heir') return ch.female ? 'Crown Princess' : 'Crown Prince';
   if (ch.role === 'monarch') return ch.female ? 'Queen' : 'King';
   if (ch.role === 'dissident') return 'Dissident';
+  if (ch.role === 'tycoon') return typeof tycoonTitle === 'function' ? tycoonTitle(c, ch) : 'Tycoon';
   if (ch.role === 'baron') return `Owner of ${ch.paper || 'a newspaper'}`;
   if (ch.role === 'igLeader') return `Leader of the ${FACTIONS[ch.ig] ? FACTIONS[ch.ig].name : 'group'} (${ch.stance})`;
   if (ch.role === 'movement') return `${ch.demagogue ? 'Demagogue, leader' : 'Leader'} of the ${MOVEMENTS[ch.movement] ? MOVEMENTS[ch.movement].name : 'movement'}`;
