@@ -2500,6 +2500,8 @@ function deserializeGame(str) {
   };
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
+  // Goods and resources added since the save was made (14l).
+  if (typeof migrateGoods === 'function') migrateGoods(game);
   refreshAll(game);
   for (const c of game.countries) { c._provs = []; c._minority = 0; c._grievance = 0; }
   // Saves made before a policy line existed (public works, the tax mix) get its default, not NaN.
