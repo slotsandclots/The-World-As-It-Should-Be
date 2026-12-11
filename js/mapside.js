@@ -24,6 +24,7 @@ const MS_KINDS = {
   occupied: { glyph: 'swords', name: 'Occupied' },
   shortage: { glyph: 'bowl', name: 'Shortage' },
   inputs: { glyph: 'crate', name: 'Factories short' },
+  regime: { glyph: 'flag', name: 'Remaking the state' },
 };
 // Where each movement organizes: the province with most of the classes it grows from (movements.js, MOVEMENTS.support).
 const MS_MOVEMENT_BASE = { labor: ['workers', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'], nationalist: ['soldiers', 'officials'], clerical: ['clergy'], monarchist: ['landowners'] };
@@ -77,6 +78,17 @@ function mapTroubles(game, c) {
     const demand = `Its demand: ${esc(demandText(c, k))}.`;
     if (out) add(where, 'streets', 'bad', `${MOVEMENTS[k].name} in the streets`, `${Math.round(m.support)}% support, radicalism ${Math.round(m.radicalism)}. While stability is below ${UPRISING.stability} it can try to seize power. ${demand}`, movActs(k));
     else add(where, 'movement', 'warn', `${MOVEMENTS[k].name} organizes here`, `${Math.round(m.support)}% support, radicalism ${Math.round(m.radicalism)}, strongest among the ${base ? base.map(t => POP_TYPES[t].name.toLowerCase()).join(' and ') : 'people'} of ${esc(where.name)}. At ${UPRISING.support}% and radicalism ${UPRISING.radicalism} it takes to the streets. ${demand}`, movActs(k));
+  }
+
+  // A bid to remake the state (regimebid.js), marked on the capital: preparing, or consolidating while people leave.
+  const RB = c.regimeBid;
+  if (RB && typeof regimeBidLine === 'function') {
+    const cap = provs.find(p => p.id === c.capital) || provs[0];
+    const left = RB.fled ? RB.fled.clerks + RB.fled.capitalists : 0;
+    add(cap, 'regime', RB.stage === 'prepare' ? 'warn' : 'bad', esc(regimeBidLine(game, c)), RB.stage === 'prepare'
+      ? `${RB.kind === 'force' ? 'The officers and the police are being paid to carry it out' : 'A commission drafts the new constitution'}; ${fmtMoney(RB.spent)} spent so far.`
+      : `The ${esc(GOVS[RB.to].name)} is settling in.${left > 0 ? ` ${fmtPopPlain(left)} people have left the country rather than live under it.` : ''}`,
+      [`<button class="micro" data-act="regime">Details</button>`]);
   }
 
   // Separatist regions (federal.js), marked on their largest province.
@@ -285,9 +297,11 @@ const MapSide = {
   // A nation (and the province clicked in it, if any).
   openNation(id, prov) {
     const g = App.game;
-    if (!g || id == null || id < 0) { this.close(); return; }
+    // Unclaimed land (owner -1) opens on its own: the province card, with no nation under it.
+    const unclaimed = !!g && id === -1 && prov != null && !!g.world.provinces[prov] && g.world.provinces[prov].owner < 0;
+    if (!g || id == null || (id < 0 && !unclaimed)) { this.close(); return; }
     if (id === g.player && prov == null) { this.close(); return; }
-    UI.selected = id === g.player ? null : id;
+    UI.selected = id === g.player || unclaimed ? null : id;
     UI.selProv = prov != null && g.world.provinces[prov] && g.world.provinces[prov].owner === id ? prov : null;
     const same = this.side && this.side.nation === id && this.side.prov === UI.selProv;
     this.side = { nation: id, prov: UI.selProv };
@@ -324,7 +338,7 @@ const MapSide = {
     const t = g.countries[this.side.nation];
     const p = this.side.prov != null ? g.world.provinces[this.side.prov] : null;
     // The province changed hands, or the nation fell, since it was opened: show what is there now.
-    if (p && p.owner !== this.side.nation) { this.side = { nation: p.owner, prov: p.id }; UI.selected = p.owner === g.player ? null : p.owner; return this.render(true); }
+    if (p && p.owner !== this.side.nation) { this.side = { nation: p.owner, prov: p.id }; UI.selected = p.owner === g.player || p.owner < 0 ? null : p.owner; return this.render(true); }
     const body = el.querySelector('.lp-body');
     const st = toTop ? 0 : body.scrollTop;
     let h = '';
@@ -337,7 +351,7 @@ const MapSide = {
     else if (t && !p) h += `<div class="card">${UI.nationHeader(t)}</div>`;
     body.innerHTML = h;
     body.scrollTop = st;
-    el.querySelector('.lp-title').innerHTML = p ? `${esc(p.name)} <span class="lp-sub">· ${esc(t ? t.name : '')}</span>` : esc(t ? t.name : '');
+    el.querySelector('.lp-title').innerHTML = p ? `${esc(p.name)} <span class="lp-sub">· ${esc(t ? t.name : 'Unclaimed land')}</span>` : esc(t ? t.name : '');
     if (el.classList.contains('hidden')) { el.classList.remove('hidden'); wrap.classList.add('lp-open'); document.body.classList.add('lp-open'); }
   },
 

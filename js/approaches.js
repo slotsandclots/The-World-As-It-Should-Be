@@ -155,6 +155,8 @@ const APPROACH_TARGETS = {
   },
   knowHow: (game, F, c) => {
     if (!F.research || !F.research.current || !hasTech(c, F.research.current) || atWarWith(game, F.id, c.id)) return 0;
+    // A technology the nation chose to keep for its own firms is not shared (stirrings.js).
+    if (typeof techSecret === 'function' && techSecret(game, c, F.research.current)) return 0;
     const rel = relation(game, F.id, c.id);
     return rel < 0 ? 0 : rel + 10;
   },
@@ -201,10 +203,10 @@ EVENTS.push(
     options: [
       { label: 'Lend at a friendly rate', fx: { business: -1 }, cond: (game, c) => apLoanAmount(c) > 0,
         ai: (game, c, ctx) => 0.3 + Math.max(0, relation(game, c.id, ctx.from)) / 60 + (c.treasury > 0 ? 0.2 : 0),
-        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; const a = apLend(game, c, F, APPROACH.RATE_FRIEND); addRel(game, c.id, F.id, 14); return `We lend ${fmtMoney(a)}, to be repaid with ${Math.round(APPROACH.RATE_FRIEND * 100)}% over five years. Relations +14.`; } },
+        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; const a = apLend(game, c, F, APPROACH.RATE_FRIEND); addRel(game, c.id, F.id, 14); if (a > 0) chronicle(game, 'loan', [c.id, F.id], 0.4); return `We lend ${fmtMoney(a)}, to be repaid with ${Math.round(APPROACH.RATE_FRIEND * 100)}% over five years. Relations +14.`; } },
       { label: 'Lend, but at a hard price', fx: { business: 3 }, cond: (game, c) => apLoanAmount(c) > 0,
         ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 0.8,
-        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; const a = apLend(game, c, F, APPROACH.RATE_HARD); addRel(game, c.id, F.id, 3); return `We lend ${fmtMoney(a)} at ${Math.round(APPROACH.RATE_HARD * 100)}% over five years. They pay, and remember the terms. Relations +3.`; } },
+        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; const a = apLend(game, c, F, APPROACH.RATE_HARD); addRel(game, c.id, F.id, 3); if (a > 0) chronicle(game, 'loan', [c.id, F.id], 0.15); return `We lend ${fmtMoney(a)} at ${Math.round(APPROACH.RATE_HARD * 100)}% over five years. They pay, and remember the terms. Relations +3.`; } },
       { label: 'Refuse: our reserves are our own', fx: {},
         ai: (game, c, ctx) => 0.5 + (c.treasury < 0 ? 0.6 : 0) + Math.max(0, -relation(game, c.id, ctx.from)) / 40,
         run: (game, c, ctx) => { if (ctx.from == null) return ''; addRel(game, c.id, ctx.from, -8); return 'Their envoy leaves empty-handed. Relations −8.'; } },
@@ -223,6 +225,7 @@ EVENTS.push(
           F.army += Math.min(armyTarget(F) * 0.06, Math.max(1000, c.army * 0.04));
           if (F.econ) F.econ.armsRatio = Math.min(1.2, (F.econ.armsRatio || 1) + 0.08);
           addRel(game, c.id, F.id, 8); if (ctx.enemy != null) addRel(game, c.id, ctx.enemy, -8);
+          chronicle(game, 'armsSent', [c.id, F.id], 0.25);
           return `The crates ship and the payment arrives. Relations +8 with them, −8 with their enemy.`;
         } },
       { label: 'Send arms as a gift', fx: { military: 3 },
@@ -233,6 +236,7 @@ EVENTS.push(
           F.army += Math.min(armyTarget(F) * 0.12, Math.max(2000, c.army * 0.08));
           if (F.econ) F.econ.armsRatio = Math.min(1.2, (F.econ.armsRatio || 1) + 0.15);
           addRel(game, c.id, F.id, 20); if (ctx.enemy != null) addRel(game, c.id, ctx.enemy, -15);
+          chronicle(game, 'armsSent', [c.id, F.id], 0.5);
           return `Our arsenals send them a gift they will remember. Relations +20 with them, −15 with their enemy.`;
         } },
       { label: 'Stay neutral', fx: {},
@@ -255,7 +259,8 @@ EVENTS.push(
           const tired = (war.a.includes(E.id) ? war.exA : war.exB) || 0;
           const p = clamp(0.3 + relation(game, c.id, E.id) / 200 + tired / 200, 0.1, 0.85);
           // A war the player fights ends only with the player's own word: they get the offer.
-          if (war.a.includes(game.player) || war.b.includes(game.player)) {
+          // (Unless the player asked for the mediation: then their word is given.)
+          if ((war.a.includes(game.player) || war.b.includes(game.player)) && F.id !== game.player) {
             if (E.id === game.player) game.pending.push({ type: 'peaceOffer', warId: war.id, from: F.id, terms: {} });
             addRel(game, c.id, F.id, 6);
             return 'Our envoys carry the offer to the front.';
@@ -264,6 +269,7 @@ EVENTS.push(
           if (game.rng.chance(p)) {
             endWar(game, war, 'peace');
             addRel(game, c.id, E.id, 4); adjust(c, { legitimacy: 3 });
+            chronicle(game, 'mediated', [c.id, F.id, E.id], 0.4, { war: war.id });
             logNews(game, `${game.countries[c.id].name} brokers peace between ${F.name} and ${E.name}.`, 'diplo', [c.id, F.id, E.id]);
             return `The ${war.name} ends at our conference table. Relations +6 with them, +4 with their enemy; legitimacy +3.`;
           }
@@ -291,7 +297,7 @@ EVENTS.push(
         run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; apTransfer(game, c, F, APPROACH.COMPENSATION * apGdp(c)); addRel(game, c.id, F.id, 15); return `We pay, and the claim goes quiet for now. Relations +15.`; } },
       { label: 'Open a border commission', fx: { intelligentsia: 2 },
         ai: (game, c) => 0.5 + Math.max(0, -c.ideo.auth) * 0.4 + (evTrait(c, 'cautious') || evTrait(c, 'diplomat') ? 0.3 : 0),
-        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; game.truces[truceKey(c.id, F.id)] = Math.max(truceUntil(game, c.id, F.id), game.month + APPROACH.BORDER_TRUCE); addRel(game, c.id, F.id, 5); return `The commissioners will talk for years, and neither side may fight while they do: no war between us for ${APPROACH.BORDER_TRUCE / 12} years. Relations +5.`; } },
+        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; game.truces[truceKey(c.id, F.id)] = Math.max(truceUntil(game, c.id, F.id), game.month + APPROACH.BORDER_TRUCE); addRel(game, c.id, F.id, 5); return `The commissioners will talk for years, and neither side may fight while they do: no war between us for ${APPROACH.BORDER_TRUCE / RHYTHM.YEAR} years. Relations +5.`; } },
       { label: 'Reject the claim outright', fx: { military: 3, approval: 2 },
         ai: (game, c, ctx) => { const F = apFrom(game, ctx); return 0.4 + Math.max(0, c.ideo.auth) * 0.6 + (F && strength(c) > strength(F) ? 0.4 : 0); },
         run: (game, c, ctx) => { if (ctx.from == null) return ''; addRel(game, c.id, ctx.from, -12); return 'Not one village. Relations −12.'; } },
@@ -335,12 +341,12 @@ EVENTS.push(
           // The money reaches the hungry: their savings buy food in the stricken provinces.
           const amt = world * apPl(F);
           if (amt > 0) { adjustTreasury(game, F, -amt); spendAmong(apInFamine(game, F), amt, ['peasants', 'laborers']); }
-          addRel(game, c.id, F.id, 15);
+          addRel(game, c.id, F.id, 15); chronicle(game, 'aid', [c.id, F.id], 0.6);
           return `Our relief reaches the stricken provinces. Relations +15.`;
         } },
       { label: 'Sell them grain on credit', fx: { business: 2 }, cond: (game, c) => apLoanAmount(c) > 0,
         ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 0.6,
-        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; apLend(game, c, F, 0); addRel(game, c.id, F.id, 5); return 'Grain on credit, repaid over five years without interest. Relations +5.'; } },
+        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; if (apLend(game, c, F, 0) > 0) chronicle(game, 'loan', [c.id, F.id], 0.25); addRel(game, c.id, F.id, 5); return 'Grain on credit, repaid over five years without interest. Relations +5.'; } },
       { label: 'Our own people come first', fx: {},
         ai: (game, c) => 0.3 + (c.treasury < 0 ? 0.6 : 0),
         run: (game, c, ctx) => { if (ctx.from == null) return ''; addRel(game, c.id, ctx.from, -6); return 'We send our sympathy and nothing else. Relations −6.'; } },
@@ -387,7 +393,7 @@ EVENTS.push(
     options: [
       { label: 'Pay the tribute', fx: { legitimacy: -3, military: -4 },
         ai: (game, c, ctx) => { const F = apFrom(game, ctx); return 0.2 + (F ? Math.min(1.2, (strength(F) / Math.max(1e-6, strength(c)) - 1.8) * 0.4) : 0) + (evTrait(c, 'cautious') ? 0.3 : 0); },
-        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; apTransfer(game, c, F, APPROACH.COMPENSATION * apGdp(c)); addRel(game, c.id, F.id, 12); return `We pay ${fmtMoney(APPROACH.COMPENSATION * apGdp(c))}. They are satisfied, for now. Relations +12.`; } },
+        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; apTransfer(game, c, F, APPROACH.COMPENSATION * apGdp(c)); addRel(game, c.id, F.id, 12); chronicle(game, 'tributePaid', [F.id, c.id], 0.5); return `We pay ${fmtMoney(APPROACH.COMPENSATION * apGdp(c))}. They are satisfied, for now. Relations +12.`; } },
       { label: 'Refuse, and say so publicly', fx: { military: 3, approval: 3 },
         ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 0.5 + (evTrait(c, 'cautious') ? 0 : 0.2),
         run: (game, c, ctx) => { if (ctx.from == null) return ''; addRel(game, c.id, ctx.from, -15); return 'The demand is published and rejected. Relations −15.'; } },
@@ -431,4 +437,90 @@ function tickApproaches(game) {
       } else aiCrisis(game, c, ev, ctx);
     }
   }
+}
+
+// ------------------------------------------------------------------ the player asks too
+// (ROADMAP "Deeper diplomacy and trade", step 1.) From the Diplomacy page the player asks an AI nation for
+// what AI nations ask each other: the same approach, the same needs, the same cooldowns, answered by the
+// nation asked through the same weights it uses for any approach (rule 6).
+const PLAYER_ASKS = [
+  { kind: 'loanPlea', name: 'Ask for a Loan',
+    desc: 'Ask for a loan in hard currency, repaid with interest over five years. Only when we are short of foreign currency or in a debt crisis; a rich, friendly nation with reserves to spare is likeliest to lend.',
+    no: (g, c, t) => 'They have no reserves to spare, have lent recently, or think too little of us.',
+    answers: [
+      (g, c, t) => `${t.name} lends at a friendly rate: the money arrives now, repaid with ${Math.round(APPROACH.RATE_FRIEND * 100)}% over five years.`,
+      (g, c, t) => `${t.name} lends, but at ${Math.round(APPROACH.RATE_HARD * 100)}% over five years.`,
+      (g, c, t) => `${t.name} refuses: its reserves are its own.`] },
+  { kind: 'armsPlea', name: 'Ask for Arms',
+    desc: 'Ask a neutral friend to sell or give us arms while the war goes badly. Our enemy will hear of what they decide.',
+    no: (g, c, t) => 'They are at war, allied with our enemy, have too small an army, or think too little of us.',
+    answers: [
+      (g, c, t) => `${t.name} sells us arms: our army grows and we pay for the crates.`,
+      (g, c, t) => `${t.name} sends arms as a gift.`,
+      (g, c, t) => `${t.name} stays neutral.`] },
+  { kind: 'mediation', name: 'Ask Them to Mediate',
+    desc: 'Ask a neutral friend to broker a white peace in a war we are losing. If our enemy agrees, the war ends with both sides keeping what they hold.',
+    no: (g, c, t) => 'They are at war, think too little of us, or are on bad terms with our enemy.',
+    answers: [
+      (g, c, t, ctx) => g.wars.some(w => w.id === ctx.war) ? `${t.name} hosted a peace conference, but our enemy walked out.` : `${t.name} hosted a peace conference, and the war is over.`,
+      (g, c, t) => `${t.name} will not host talks, but condemns our enemy in every chancellery.`,
+      (g, c, t) => `${t.name} says it is not their war.`] },
+  { kind: 'knowHow', name: 'Ask for Their Know-How',
+    desc: 'Ask a nation that already knows what our academy is researching for its engineers and patents.',
+    no: (g, c, t) => 'They have not mastered what we are researching, or think too little of us.',
+    answers: [
+      (g, c, t) => `${t.name} sells us licenses: our academy gains ${APPROACH.KNOWHOW_SOLD} months.`,
+      (g, c, t) => `${t.name} shares its know-how freely: our academy gains ${APPROACH.KNOWHOW_FREE} months.`,
+      (g, c, t) => `${t.name} keeps its secrets.`] },
+  { kind: 'famineAid', name: 'Appeal for Famine Relief',
+    desc: 'Ask for money and grain while famine grips our provinces.',
+    no: (g, c, t) => 'They are hungry themselves, at war with us, or think too little of us.',
+    answers: [
+      (g, c, t) => `${t.name} sends relief to our stricken provinces.`,
+      (g, c, t) => `${t.name} sells us grain on credit, repaid over five years.`,
+      (g, c, t) => `${t.name} sends sympathy and nothing else.`] },
+  { kind: 'borderClaim', name: 'Press Our Claim',
+    desc: 'Press our claim to provinces of theirs where our people live. They may pay compensation, open a border commission (no war between us while it sits) or reject the claim.',
+    no: (g, c, t) => 'We are allied, under a truce, or on too good terms to press a claim.',
+    answers: [
+      (g, c, t) => `${t.name} pays compensation for the old border.`,
+      () => `A border commission opens: no war between us for ${APPROACH.BORDER_TRUCE / RHYTHM.YEAR} years.`,
+      (g, c, t) => `${t.name} rejects our claim outright.`] },
+];
+const ASK_ACCEPTED = { loanPlea: [0, 1], armsPlea: [0, 1], mediation: [0], knowHow: [0, 1], famineAid: [0, 1], borderClaim: [0, 1] };
+function askCooldown(kind) { return kind === 'borderClaim' ? APPROACH.BORDER_COOLDOWN : kind === 'loanPlea' ? APPROACH.LOAN_COOLDOWN : APPROACH.COOLDOWN; }
+
+// Ask nation t for something, as nation c: t answers by its approach weights. Returns { ok, msg }.
+function askNation(game, c, t, kind) {
+  const ev = eventById(kind), A = PLAYER_ASKS.find(x => x.kind === kind);
+  if (!ev || !A || !t || !t.alive || t.id === c.id) return { ok: false, msg: 'Not available.' };
+  const ctx = Object.assign(ev.setup(game, t, { from: c.id }), { from: c.id, _setup: true });
+  if (!ev.cond(game, t, ctx)) return { ok: false, msg: A.no(game, c, t) };
+  (c.approached = c.approached || {})[kind] = game.month;
+  const st = (game.stats = game.stats || {}).asks = game.stats.asks || {};
+  st[kind] = (st[kind] || 0) + 1;
+  const opts = ev.options.map((o, i) => ({ i, w: aiOptionWeight(game, t, ev, o, i, ctx) })).filter(x => x.w > 0);
+  if (!opts.length) return { ok: false, msg: A.no(game, c, t) };
+  const i = game.rng.weighted(opts, x => x.w).i;
+  t.lastEvent = game.month;
+  resolveEventFor(game, t, ev, i, ctx);
+  const ok = ASK_ACCEPTED[kind].includes(i) && !(kind === 'mediation' && game.wars.some(w => w.id === ctx.war));
+  return { ok, msg: A.answers[i](game, c, t, ctx) };
+}
+
+// The asks join the Diplomacy page's actions. An ask shows only while we have the need; it is greyed out
+// with the reason when this nation will not or cannot help, and waits as an AI nation's approach waits.
+for (const A of PLAYER_ASKS) {
+  DIPLO_ACTIONS.push({
+    id: 'ask_' + A.kind, name: A.name, desc: A.desc, scope: 'diplo', ask: A.kind,
+    targetKey: t => t && t.id,
+    check: (game, c, t) => {
+      if (!t || atWarWith(game, c.id, t.id) || !APPROACH_NEEDS[A.kind](game, c)) return 'hidden';
+      const last = c.approached && c.approached[A.kind];
+      if (last != null && game.month - last < askCooldown(A.kind)) return `We asked for this ${game.month - last} month${game.month - last === 1 ? '' : 's'} ago: available in ${askCooldown(A.kind) - (game.month - last)} months.`;
+      if (!(APPROACH_TARGETS[A.kind](game, c, t) > 0)) return A.no(game, c, t);
+      return null;
+    },
+    run: (game, c, t) => askNation(game, c, t, A.kind),
+  });
 }

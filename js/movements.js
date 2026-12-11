@@ -22,7 +22,11 @@ const MOVEMENTS = {
       met: c => !laborDemand(c) && c.policy.welfare >= 12,
       enact: (game, c) => {
         const d = laborDemand(c);
-        if (d) { if (c.reform && c.reform.cat === d.cat) c.reform = null; enactLaw(game, c, d.cat, d.opt); }
+        if (d) {
+          // A different bill on the same law dies; the same bill is enacted with its lobbying record (firms.js).
+          if (c.reform && c.reform.cat === d.cat && c.reform.opt !== d.opt) { if (typeof firmsBillEnds === 'function') firmsBillEnds(game, c, c.reform, false); c.reform = null; }
+          enactLaw(game, c, d.cat, d.opt);
+        }
         else c.policy.welfare = Math.max(c.policy.welfare, 12);
       },
     },
@@ -39,10 +43,13 @@ const MOVEMENTS = {
     desc: 'Students, clerks and professionals demanding rights and representation.',
     support: c => (share(c, 'clerks') * 3 + share(c, 'capitalists') * 2 + share(c, 'workers') * 0.3) * 100 * clamp((65 - c.freedom) / 40, 0, 1.5) * (0.4 + c.econ.literacy) * 1.1,
     demand: {
-      text: c => (GOVS[c.gov].elections === 'free' ? 'Raise education to 6% of GDP' : 'Hold free elections'),
-      met: c => (GOVS[c.gov].elections === 'free' ? c.policy.education >= 6 : false),
+      // Under free elections: the next rung of the schooling law (social-reform laws, step 2), then education at 6% of GDP.
+      text: c => { if (GOVS[c.gov].elections !== 'free') return 'Hold free elections'; const d = schoolDemand(c); return d ? `Enact ${LAW_CATS.schooling.opts[d].name.toLowerCase()}` : 'Raise education to 6% of GDP'; },
+      met: c => (GOVS[c.gov].elections === 'free' ? !schoolDemand(c) && c.policy.education >= 6 : false),
       enact: (game, c) => {
-        if (GOVS[c.gov].elections === 'free') c.policy.education = Math.max(c.policy.education, 6);
+        const d = GOVS[c.gov].elections === 'free' ? schoolDemand(c) : null;
+        if (d) { if (c.reform && c.reform.cat === 'schooling') c.reform = null; enactLaw(game, c, 'schooling', d); }
+        else if (GOVS[c.gov].elections === 'free') c.policy.education = Math.max(c.policy.education, 6);
         else changeGovernment(game, c, c.gov === 'absMonarchy' ? 'constMonarchy' : 'democracy', 'reform', { keepLeader: true });
       },
     },
@@ -57,7 +64,8 @@ const MOVEMENTS = {
     name: 'Religious Revival', icon: '☩', gov: 'theocracy',
     desc: 'The devout, led by the clergy, demanding a place for faith in public life.',
     support: c => (share(c, 'clergy') * 4 + share(c, 'peasants') * 0.4) * 100 * clamp((55 - c.factions.clergy) / 30 + Math.max(0, c.ideo.auth) * 0.5, 0, 1.4),
-    demand: { text: 'Give the clergy charge of the schools', met: c => !!c.flags.clericalSchools, enact: c => { c.flags.clericalSchools = true; } },
+    // Where the schooling law already leaves the schools to the church, the demand is met.
+    demand: { text: 'Give the clergy charge of the schools', met: c => !!c.flags.clericalSchools || (c.laws && c.laws.schooling === 'church'), enact: c => { c.flags.clericalSchools = true; } },
   },
   minority: {
     name: 'Minority Rights League', icon: '⚑', gov: null,
@@ -98,9 +106,9 @@ function radicalWingPressure(c, f) {
 
 function share(c, t) { return c.econ && c.pop > 0 ? c.econ.popType[t] / c.pop : 0; }
 
-// The labor movement's demand: the next rung of the lower of the two social laws (pensions first on a tie),
-// or null once both are at the top.
-const LABOR_LADDER = { pensions: ['none', 'contributory', 'state'], unemployment: ['none', 'basic', 'generous'] };
+// The labor movement's demand: the next rung of the lowest of its social laws (pensions, then insurance,
+// then health care on a tie), or null once all are at the top.
+const LABOR_LADDER = { pensions: ['none', 'contributory', 'state'], unemployment: ['none', 'basic', 'generous'], healthcare: ['private', 'insurance', 'public'] };
 function laborDemand(c) {
   let best = null;
   for (const cat in LABOR_LADDER) {
@@ -114,6 +122,7 @@ function laborDemand(c) {
 function laborDemandCost(c) {
   const d = laborDemand(c), E = c.econ;
   if (!d) return Math.max(0, 12 - ((c.policy && c.policy.welfare) || 0));
+  if (d.cat === 'healthcare') return Math.max(0, (SCHOOLS_HEALTH.HEALTH_FLOOR[d.opt] || 0) - ((c.policy && c.policy.health) || 0));
   if (d.cat === 'unemployment') {
     const rr = SOCIAL.UI[d.opt] - SOCIAL.UI[(c.laws && c.laws.unemployment) || 'none'];
     return E && E.uiShare && uiRate(c) > 0 ? E.uiShare * 100 * rr / uiRate(c) : rr * ((E && E.unemployment) || 0.03) * 60;
@@ -123,6 +132,13 @@ function laborDemandCost(c) {
   // Pensions are paid out of welfare first: the cost is the welfare the higher floor needs beyond today's.
   const floor = spendFloor(c, 'welfare') + (r1 - r0) * old * 100 * SOCIAL.INC_GDP;
   return Math.max(0, floor - ((c.policy && c.policy.welfare) || 0));
+}
+
+// The liberal movement's schooling demand: the next rung of the schooling law, or null at the top.
+const SCHOOL_LADDER = ['church', 'primary', 'secondary'];
+function schoolDemand(c) {
+  const i = Math.max(0, SCHOOL_LADDER.indexOf((c.laws && c.laws.schooling) || 'primary'));
+  return i < SCHOOL_LADDER.length - 1 ? SCHOOL_LADDER[i + 1] : null;
 }
 
 function demandText(c, key) { const d = MOVEMENTS[key].demand.text; return typeof d === 'function' ? d(c) : d; }

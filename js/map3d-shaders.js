@@ -439,17 +439,18 @@ function buildBorderDistance(world, owners, landD) {
   const ownTile = new Int32Array(N);
   for (let i = 0; i < N; i++) {
     const p = provOf[i];
-    ownTile[i] = p >= 0 ? owners[p] : -1;
+    // -1 is sea; unclaimed land is -2, so a nation's edge on unclaimed land seeds the frontier distance too.
+    ownTile[i] = p >= 0 ? (owners[p] >= 0 ? owners[p] : -2) : -1;
   }
   const seed = new Uint8Array(N), landM = new Uint8Array(N);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x, o = ownTile[i];
-    if (o < 0) continue;
+    if (o === -1) continue;
     landM[i] = 1;
-    if ((x < W - 1 && ownTile[i + 1] >= 0 && ownTile[i + 1] !== o) ||
-        (x > 0 && ownTile[i - 1] >= 0 && ownTile[i - 1] !== o) ||
-        (y < H - 1 && ownTile[i + W] >= 0 && ownTile[i + W] !== o) ||
-        (y > 0 && ownTile[i - W] >= 0 && ownTile[i - W] !== o)) {
+    if ((x < W - 1 && ownTile[i + 1] !== -1 && ownTile[i + 1] !== o) ||
+        (x > 0 && ownTile[i - 1] !== -1 && ownTile[i - 1] !== o) ||
+        (y < H - 1 && ownTile[i + W] !== -1 && ownTile[i + W] !== o) ||
+        (y > 0 && ownTile[i - W] !== -1 && ownTile[i - W] !== o)) {
       seed[i] = 1;
     }
   }
@@ -1538,6 +1539,11 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
 `;
+
+// The same, for a building site's walls: each instance is raised to the work done (aInstGrow, 0 to 1).
+const MAP3D_GROW_VERT = MAP3D_TRAFFIC_VERT
+  .replace('in float aInstScale;', 'in float aInstScale;\nin float aInstGrow;')
+  .replace('vec3 lp = position * sc;', 'vec3 lp = position * sc;\n  lp.y *= aInstGrow;');
 
 const MAP3D_MODEL_FRAG = /* glsl */ `
 uniform vec3 uSunDir;
