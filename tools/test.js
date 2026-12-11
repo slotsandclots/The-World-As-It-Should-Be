@@ -2703,9 +2703,10 @@ test('events audit: every event declares its kind, every option plays, and the s
   // Socialist Agitation and the Nationalist March rebuilt from the movements (now 93 options): 69.
   // The Inflation Spiral rebuilt from money (94 options): 70. The Economic Boom from the credit cycle (95): 73. The Religious Revival from the religious movement (96): 76. Scientific Breakthrough retired (94): 76.
   // With the world's approaches staged (an asker at war, in famine, afraid of a neighbor, strong enough to demand
-  // tribute: December 2026), 287 of 288 answers change something real; the one left is owning a broken pledge.
-  assert(S.realShare >= 283 / 288 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 283 of 288)`);
-  for (const id of ['armsPlea', 'mediation', 'commonThreat', 'famineAid', 'tributeDemand']) {
+  // tribute, wanting our know-how: December 2026), 287 of 288 answers changed something real; with the events
+  // added since (321 options), 316. The floor keeps a margin for answers with chance outcomes and new events.
+  assert(S.realShare >= 310 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 310 of 321)`);
+  for (const id of ['armsPlea', 'mediation', 'commonThreat', 'famineAid', 'tributeDemand', 'knowHow']) {
     const r = rows.find(x => x.id === id);
     assert(r && r.condHeld && r.opts.every(o => o.kind === 'real'), `the audit should stage the approach ${id} and see every answer change something real: ` + JSON.stringify(r && r.opts.map(o => [o.label, o.kind])));
   }
