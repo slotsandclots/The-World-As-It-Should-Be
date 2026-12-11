@@ -28,9 +28,10 @@ const TAB_VIEW_METHODS = {
   news: 'viewNews',
   govscreen: 'viewGovScreen',
   econscreen: 'viewEconScreen',
+  changes: 'viewChanges',
 };
 // Windows that are not a page of the side panel: they open only as windows (no "open in side panel").
-const WS_WINDOW_ONLY = { govscreen: 'Politics screen', econscreen: 'Economy screen' };
+const WS_WINDOW_ONLY = { govscreen: 'Politics screen', econscreen: 'Economy screen', changes: 'What changed' };
 
 // The map follows the open window (Windows instead of tabs, step 1b, "the map comes first"): opening or
 // focusing a window switches the map to the mode that tells the same story. The player's own choice of

@@ -1709,6 +1709,8 @@ const SYSTEMS = [
   { id: 'debtSync', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) { if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c); if (c.econ && typeof computeTradeOpenness === 'function') { c.econ.tau = computeTradeOpenness(game, c); c.econ.tauX = computeTradeOpenness(game, c, true); } } } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
+  // What changed this month and why, for the player (changes.js); reads only, after everything else.
+  { id: 'changes', every: RHYTHM.MONTH, run(game) { if (typeof tickChanges === 'function') tickChanges(game); } },
 ];
 
 // One step of the game (a month today; a week once markets run weekly).
@@ -2391,6 +2393,7 @@ function serializeGame(game) {
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [],
+    changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
   }, saveReplacer);
 }
@@ -2476,7 +2479,7 @@ function deserializeGame(str) {
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
-    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [],
+    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [], changes: typeof changesFromSave === 'function' ? changesFromSave(d.changes) : null,
     kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
   };
   game.rng.setState(d.rng);
