@@ -7112,6 +7112,8 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
     c.laws.pensions = 'state'; c.laws.unemployment = 'generous'; c.laws.healthcare = 'private'; const ld = laborDemand(c);
     // An AI government lifts health and education to the floors its laws set.
     const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury);
+    // With taxes to pay for them: a deficit beyond what lenders fund makes any government cut (the bond market's limit), and that is not under test.
+    a.policy.tax = Math.min(0.5, a.policy.tax + 0.05);
     for (let i = 0; i < 48; i++) { tick(g); g.pending.length = 0; }
     const aiH = a.alive ? a.policy.health : 99, aiE = a.alive ? a.policy.education : 99;
     const outlook = socialLawOutlook(c, 'healthcare', 'public') + ' | ' + socialLawOutlook(c, 'schooling', 'secondary');

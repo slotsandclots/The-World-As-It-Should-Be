@@ -581,12 +581,14 @@ function firmQuarter(game, c, F) {
       }
       if (best) {
         const site = firmSite(game, c, f, best.t, best);
-        const cost = best.cost;
+        // The level gets the method of the works there (or the best today); machines cost more (14j).
+        const fm = site && typeof levelMethod === 'function' ? levelMethod(c, site, best.t) : 0;
+        const cost = typeof methodCostFactor === 'function' ? best.cost / methodCostFactor(best.m || 0) * methodCostFactor(fm) : best.cost;
         const canBorrow = app >= 1.2 && f.debt + cost <= FIRM_MONEY.DEBT_YEARS * Math.max(0, f.profitY || 0) && (E.investPool || 0) >= cost;
         if (site && (f.cash >= cost || (canBorrow && f.cash >= 0))) {
           if (f.cash < cost) { const loan = cost - Math.max(0, f.cash); f.debt += loan; f.cash += loan; E.investPool -= loan; }
           f.cash -= cost;
-          c.econ.projects.push({ t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id });
+          c.econ.projects.push(fm ? { t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id, m: fm } : { t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id });
           f.built = (f.built || 0) + 1;
           IS.by[f.id] = (IS.by[f.id] || 0) + 1;
         }

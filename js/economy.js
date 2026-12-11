@@ -1070,6 +1070,7 @@ function tickProduction(game, warmup) {
     const mix = fuelMixTarget(E.prices, effF);
     E.fuelMix = E.fuelMix == null ? mix : E.fuelMix + (mix - E.fuelMix) * smooth(FUEL_SUB.SPEED);
     E._inMap = fuelInputs(E);
+    if (E.inMap) delete E.inMap; // kept by saves before production methods
     E.N = zeroPops();
     E.tau = computeTradeOpenness(game, c);
     if (!warmup) updateTariffAnswer(game, c);
@@ -1890,8 +1891,7 @@ function buildingProspects(game, c) {
     // Investors read the stockrooms: where unsold goods pile up and output is cut, a new plant would sell less.
     // A new works is fitted with the best method its owners can use (14j); a new level of a works already
     // there takes that works' method. Machines cost RETOOL.COST more than a hand works.
-    const there = prov && prov.buildings.find(x => x.t === t);
-    const rec = BUILDINGS[t].methods[there ? there.m || 0 : (E._bestM && E._bestM[t]) || 0];
+    const rec = BUILDINGS[t].methods[levelMethod(c, prov, t)];
     // Orders that go unfilled draw investors (the price is expected to hold, and buyers queue), and inputs the
     // market cannot supply count as dearer than their price: a tool works where steel is short pays less (14j).
     const fm = E.fulfillS || E.fulfill;
@@ -1899,7 +1899,7 @@ function buildingProspects(game, c) {
     const ins = inputsOf(c.econ, rec.key);
     for (const g in ins) cost += ins[g] * P[g] / Math.max(0.25, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1));
     const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
-    const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * (rec.i > 0 ? 1 + RETOOL.COST : 1);
+    const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(rec.i);
     const g0 = Object.keys(def.out)[0];
     out[i] = { t, m: rec.i, prov, va, cost: price, roi: yearlyOf(va) / price, scarcity: P[g0] / GOODS[g0].base, reason: prov ? null : def.res ? `No free ${RES_INFO[def.res].toLowerCase()}` : 'No province' };
   }
@@ -1959,7 +1959,7 @@ function adoptMethods(game, c) {
   if (!E._pva) return;
   const rets = bestMethods(c);
   const cands = [];
-  const ownersOk = ownersAllowed(c), stateFree = c.id !== game.player || E.autoInvest;
+  const ownersOk = ownersAllowed(c);
   const busy = new Set((E.retools || []).map(r => r.prov + ':' + r.t));
   for (const p of c._provs || provincesOf(game, c.id)) {
     if (p.occ != null) continue;
@@ -1969,7 +1969,6 @@ function adoptMethods(game, c) {
       const r = rets[b.t], gain = r[to] - (r[cur] == null ? 0 : r[cur]);
       if (!(gain > 0) || gain < Math.abs(r[cur] || 0) * RETOOL.GAIN) continue;
       const state = !ownersOk || (b.stateLvl || 0) * 2 >= b.level;
-      if (state && !stateFree) continue;
       const cost = RETOOL.COST * constructionCost(c, b.t, state) * b.level;
       if (cost > yearlyOf(gain * b.level) * RETOOL.PAYBACK) continue;
       cands.push({ p, b, to, cost, pool: state ? 'statePool' : 'investPool', score: gain * b.level / cost });
@@ -1981,7 +1980,7 @@ function adoptMethods(game, c) {
   for (const o of cands) {
     if (started >= RETOOL.PER_MONTH || E.retools.length >= RETOOL.AT_ONCE) break;
     if (!(E[o.pool] > 0)) continue;
-    E.retools.push({ prov: o.p.id, t: o.b.t, m: o.to, cost: o.cost, left: o.cost, done: game.month + RETOOL.MONTHS, funder: o.pool === 'statePool' ? 'state' : 'private' });
+    E.retools.push({ prov: o.p.id, t: o.b.t, m: o.to, lv: o.b.level, cost: o.cost, left: o.cost, done: game.month + RETOOL.MONTHS, funder: o.pool === 'statePool' ? 'state' : 'private' });
     started++;
   }
   // This month's payments, shared among the works under way that each fund pays for.
@@ -2000,13 +1999,17 @@ function adoptMethods(game, c) {
   if (n.private && E.credit != null) {
     const law = (c.laws && c.laws.banking) || 'regulated';
     const capOk = clamp((E.bankCap / Math.max(1, E.credit) - CREDIT.CAP_MIN) / ((law === 'unregulated' ? 0.06 : CREDIT.CAP_TARGET) - CREDIT.CAP_MIN), 0.1, 1);
-    let room = perStep(Math.max(0, E.gdpRealM || E.gdpM || 0) * RETOOL.LOAN) * capOk * (E.bankCrisis > 0 ? 0.1 : 1);
+    // Banks lend less to owners already deep in debt (the leverage limit of credit.js).
+    const Y = Math.max(1, E.gdpRealM || E.gdpM || 1), capLev = law === 'regulated' ? 0.55 : law === 'state' ? 0.50 : 1.0;
+    const levF = clamp(1 - (E.credit / yearlyOf(Y) - capLev * 0.5) / (capLev * 0.5), 0, 1);
+    let room = perStep(Y * RETOOL.LOAN) * capOk * levF * (E.bankCrisis > 0 ? 0.1 : 1);
     const want = E.retools.filter(r => r.funder === 'private' && r.left > 0);
     for (let i = 0; i < want.length && room > 0; i++) {
       const r = want[i], loan = Math.min(r.left, room / (want.length - i));
       r.left -= loan; r._paid += loan; room -= loan; E.retoolLoan += loan;
     }
     E.credit += E.retoolLoan;
+    E.lending = (E.lending || 0) + E.retoolLoan;
   }
 }
 // Retooling done: the works runs by its new method (the player hears what it did to jobs).
@@ -2017,6 +2020,8 @@ function runRetools(game, c) {
   E.retools = E.retools.filter(r => {
     const p = game.world.provinces[r.prov], b = p && p.owner === c.id ? p.buildings.find(x => x.t === r.t) : null;
     if (!b) return false; // the works or the province is lost, and what was spent with it
+    // Levels built while the works was retooling are fitted too, and paid for.
+    if (r.lv != null && b.level > r.lv) { const add = RETOOL.COST * constructionCost(c, b.t, r.funder === 'state') * (b.level - r.lv); r.left += add; r.cost += add; r.lv = b.level; }
     if (game.month < r.done || r.left > 1e-6) return true;
     const from = recipeOf(b);
     b.m = r.m;
@@ -2117,8 +2122,15 @@ function buildSites(game, c, t) {
 }
 
 function projectCost(game, c, t, prov) {
-  return constructionCost(c, t, true) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1);
+  return constructionCost(c, t, true) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(levelMethod(c, prov, t));
 }
+// The method a new level in a province gets (14j): that of the works already there, else the best the owners
+// can use today; machines cost RETOOL.COST more than hand work, on every path that builds.
+function levelMethod(c, prov, t) {
+  const there = prov && prov.buildings && prov.buildings.find(x => x.t === t);
+  return there ? there.m || 0 : (c.econ._bestM && c.econ._bestM[t]) || 0;
+}
+function methodCostFactor(m) { return m > 0 ? 1 + RETOOL.COST : 1; }
 
 // Where a queued order would be built now: the province the player chose, else the ministries' choice.
 function queueSite(game, c, q) {
@@ -2166,7 +2178,7 @@ function runQueue(game, c) {
     E.statePool -= f.fromPool;
     if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -f.fromTreasury);
     else c.treasury -= f.fromTreasury;
-    startProject(game, c, q.t, site, cost, 'you');
+    startProject(game, c, q.t, site, cost, 'you', levelMethod(c, site, q.t));
     Q.shift();
     started.push(q.id);
   }
