@@ -752,6 +752,8 @@ const UI = {
 
 
   refresh() {
+    // The pages' arrows (ui-trends.js): the figures as each month began, kept before any page is drawn.
+    if (this.trendUpdate && App.game) this.trendUpdate(App.game, this.player());
     this.renderTopbar();
     if (this.refreshTip) this.refreshTip();
     if (!this.dragging) this.renderTab();

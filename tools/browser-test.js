@@ -649,6 +649,27 @@ const { chromium } = require('playwright');
   await openTab('pops');
   await page.hover('#tab-body [data-tip^="pop:"] >> nth=0');
   if (!/Basic needs/.test((await page.textContent('#tip')) || '')) errors.push('Pop needs hover breakdown did not show basic needs');
+  // Arrows on the pages' numbers (ui-trends.js): the figures as last month began are remembered by the
+  // interface, and a figure that moved since shows which way. Plant a baseline that differs, and check.
+  { const tr = await page.evaluate(() => {
+      const g = App.game, c = UI.player(), T = UI.trendUpdate(g, c);
+      if (!T || !T.cur || T.cur.unemp == null) return 'no snapshot';
+      const prev = Object.assign({}, T.cur);
+      prev.unemp = T.cur.unemp + 1.5;
+      const someClass = Object.keys(T.cur).find(k => k.startsWith('sol:'));
+      prev[someClass] = T.cur[someClass] - 4;
+      const keep = { prev: T.prev, prevM: T.prevM };
+      T.prev = prev; T.prevM = g.month - 1;
+      UI.renderTab();
+      const un = document.querySelector('#tab-body .page-trend[data-trend="unemp"]');
+      const cl = document.querySelector(`#tab-body .page-trend[data-trend="${someClass}"]`);
+      T.prev = keep.prev; T.prevM = keep.prevM;
+      UI.renderTab();
+      if (!un || !/▼1\.5/.test(un.textContent) || !un.classList.contains('good')) return 'unemployment arrow: ' + (un ? un.outerHTML : 'missing');
+      if (!cl || !/▲4/.test(cl.textContent) || !cl.classList.contains('good')) return 'class arrow: ' + (cl ? cl.outerHTML : 'missing');
+      return 'ok';
+    });
+    if (tr !== 'ok') errors.push('The Pops page should show arrows for figures that moved since last month: ' + tr); }
   await openTab('trade');
   if (!(await page.$('#tab-body table.list'))) errors.push('The Trade screen should list our trade by good');
   { const tt = await page.$eval('#tab-body', el => el.textContent);
