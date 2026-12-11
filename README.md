@@ -10,7 +10,7 @@ No install or build step. Open `index.html` in a browser, or serve the folder:
 python3 -m http.server 8000
 ```
 
-Then visit http://localhost:8000. It can also be hosted as-is on GitHub Pages.
+Then visit http://localhost:8000. It can also be hosted as-is on GitHub Pages. Served this way (or from GitHub Pages), the simulation runs in a background thread, so the map and the windows stay smooth while a month is worked out; opened straight from the file, it runs on the page as before (`index.html?noworker` does the same when served).
 
 **New to the game?** Choose **Play the campaign: The First Republic** on the start screen. It's a short story campaign that teaches every system as you go.
 
@@ -215,7 +215,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **The newspaper and history book.** The News tab opens with a front page of the month's most important news, at home and abroad. On the first of January a special edition reviews the year just ended: its biggest stories, how your nation fared, and the world's wars, revolutions and crises. Open the **History Book** from the News tab or Menu for a chapter-by-chapter chronicle of your reign and world history, notable figures, leading powers, and a Verdict of History.
 
-**Time.** The calendar runs day by day at five speeds (Space starts and pauses). Markets, trade, payments, money and the banks move every week, on the 1st, 8th, 15th and 22nd: prices, reserves, exchange rates and interest rates change during the month, and a bank run or an attack on the currency breaks in the week it happens. Production, wages and incomes, the budget and politics move once a month. "Next month" runs a whole month at once. At the fastest speed each month is worked out over a few frames, so the map keeps moving. Open the game as `index.html?perf` to show a speed meter in the corner (frames a second, the 3D map's resolution and what each part costs).
+**Time.** The calendar runs day by day at five speeds (Space starts and pauses). Markets, trade, payments, money and the banks move every week, on the 1st, 8th, 15th and 22nd: prices, reserves, exchange rates and interest rates change during the month, and a bank run or an attack on the currency breaks in the week it happens. Production, wages and incomes, the budget and politics move once a month. "Next month" runs a whole month at once. At the fastest speed each month is worked out over a few frames, so the map keeps moving; when the game is served (see Play) the simulation runs in a background thread and the calendar simply waits for it. Open the game as `index.html?perf` to show a speed meter in the corner (frames a second, the 3D map's resolution and what each part costs).
 
 **Seeing why & the outliner.** Hover approval, stability, unrest, support, the mandate, the treasury, faction loyalty, real GDP growth, any market good's price, or any social class's living standard for a live breakdown of what drives it. A collapsible **Outliner** panel on the map keeps active wars, bills and promises, upcoming elections, national goals, stirring movements, plotting generals, construction projects and research one click away. The Ledger tab charts your nation over time, compares you with your rivals, and tracks world market prices.
 

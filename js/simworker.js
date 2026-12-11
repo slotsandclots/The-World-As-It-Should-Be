@@ -10,15 +10,21 @@
 // Messages (each carries an id, echoed in the answer with ok, or ok: false and an error):
 //   new   { seed, opts, player }  a new game; answers the static world and a snapshot
 //   load  { text }                a saved game (serializeGame's text); the same answer
-//   step  { mode }                'month' a whole month as a step by hand runs it (App.step: on to the
+//   adopt { world, snap }         the page's game as it stands (worldStatic and snapshotGame), exactly;
+//                                 answers nothing but ok. This is how the page hands over a game it made.
+//   snapshot {}                   answers a snapshot
+//   step  { mode, week }          'until' the steps up to the week given (App.weekStep), 'month' a whole month as a step by hand runs it (App.step: on to the
 //                                 next month, then the rest of its weeks), 'tick' on to the next month
 //                                 only, 'week' one step, 'rest' the rest of the month's weeks
-//   cmd   { name, args }          one of the player's commands; answers its result and a snapshot
+//   cmd   { name, args }          one of the player's commands with plain arguments; answers its result and a snapshot
+//   run   { name, enc }           a command as the page sent it (js/commands.js, encodeCommandArgs); answers
+//                                 its result as plain data only: the page ran it on its copy already
 //   save  {}                      answers the save text
 //   hash  {}                      answers the game's state hash (tests)
 
 function SimServer() {
   this.game = null;
+  this.handles = makeCommandHandles();
 }
 
 SimServer.prototype.now = function () {
@@ -31,6 +37,8 @@ SimServer.prototype.reply = function (msg, extra, t0, withWorld) {
   if (g) {
     if (withWorld) out.world = worldStatic(g);
     out.snap = snapshotGame(g);
+    // The snapshot carries "the map changed" to the page, which redraws and clears it; so does the worker's game.
+    g.mapDirty = false;
   }
   const t2 = this.now();
   out.ms = { work: t1 - t0, snapshot: t2 - t1 };
@@ -42,12 +50,27 @@ SimServer.prototype.handle = function (msg) {
   const t0 = this.now();
   try {
     switch (msg.type) {
+      case 'adopt': {
+        this.game = gameFromStatic(msg.world, msg.snap);
+        // The objects the page's earlier commands returned, under the same numbers.
+        this.handles = makeCommandHandles();
+        const ex = msg.snap.extra;
+        if (ex && ex.handles) { for (const [n, r] of ex.handles) { this.handles.byId.set(n, r); if (r && typeof r === 'object') this.handles.byObj.set(r, n); } this.handles.next = ex.next; }
+        return { id: msg.id, ok: true, ms: { work: this.now() - t0 } };
+      }
+      case 'snapshot': this.need(); return this.reply(msg, null, t0, false);
+      case 'run': {
+        const r = runEncodedCommand(this.need(), msg.name, msg.enc, this.handles);
+        return { id: msg.id, ok: true, result: plainResult(r), ms: { work: this.now() - t0 } };
+      }
       case 'new': {
+        this.handles = makeCommandHandles();
         this.game = createGame(msg.seed, msg.opts || {});
         if (msg.player != null && msg.player >= 0) setPlayer(this.game, msg.player);
         return this.reply(msg, null, t0, true);
       }
       case 'load': {
+        this.handles = makeCommandHandles();
         this.game = deserializeGame(msg.text);
         return this.reply(msg, null, t0, true);
       }
@@ -55,6 +78,7 @@ SimServer.prototype.handle = function (msg) {
         const g = this.need();
         const rest = () => { while (!g.over && (g.week || 0) < 3) stepGame(g); };
         if (msg.mode === 'week') stepGame(g);
+        else if (msg.mode === 'until') { while (!g.over && (g.week || 0) < msg.week) { stepGame(g); if (!g.week) break; } }
         else if (msg.mode === 'rest') rest();
         else if (msg.mode === 'tick') tick(g);
         else if (msg.mode === 'month') { tick(g); if (baseStepMonths(SYSTEMS) < 1) rest(); }
@@ -62,11 +86,11 @@ SimServer.prototype.handle = function (msg) {
         return this.reply(msg, null, t0, false);
       }
       case 'cmd': {
-        const result = simCommand(this.need(), msg.name, msg.args);
+        const result = simCommand(this.need(), msg.name, msg.args, this.handles);
         return this.reply(msg, { result }, t0, false);
       }
       case 'save': return { id: msg.id, ok: true, text: serializeGame(this.need()) };
-      case 'hash': return { id: msg.id, ok: true, hash: gameStateHash(this.need()) };
+      case 'hash': return { id: msg.id, ok: true, hash: gameStateHash(this.need(), { page: !!msg.page }) };
       default: throw new Error('Unknown message: ' + msg.type);
     }
   } catch (e) {
