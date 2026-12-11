@@ -124,6 +124,8 @@ function foundHouse(game, c, kind, name, ch) {
 // Children for a couple, born between two months, with ages that fit both parents.
 function makeChildren(game, h, father, mother, n, fromBorn, toBorn) {
   const rng = kinRng(game), out = [];
+  // Neither parent younger than sixteen at a birth, whichever of them the window was drawn from.
+  for (const q of [father, mother]) if (q) fromBorn = Math.max(fromBorn, q.born + 16 * RHYTHM.YEAR);
   if (toBorn < fromBorn) return out;
   for (let i = 0; i < n; i++) {
     const born = rng.int(fromBorn, toBorn);
@@ -203,7 +205,7 @@ function generateRoyalFamily(game, c, h, R, heirCh) {
       let sp = kinPerson(game, R.spouse);
       if (!sp) sp = makeSpouse(game, R, R.born + rng.int(-8, 4) * Y);
       const fa = R.female ? sp : R, mo = R.female ? R : sp;
-      if (heirP.born < mo.born + 16 * Y) heirP.born = mo.born + 16 * Y;
+      if (heirP.born < Math.max(mo.born, fa.born) + 16 * Y) heirP.born = Math.max(mo.born, fa.born) + 16 * Y;
       heirP.father = fa.id; heirP.mother = mo.id; fa.children.push(heirP.id); mo.children.push(heirP.id);
     } else {
       heirP.father = father.id; heirP.mother = mother.id; father.children.push(heirP.id); mother.children.push(heirP.id);

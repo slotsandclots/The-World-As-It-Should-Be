@@ -51,15 +51,33 @@ const LAW_CATS = {
       stateUnions: { name: 'State unions', desc: 'One official union, run by the state.', fx: { workers: 3, business: -3, freedom: -4 }, pos: [-0.2, 0.8] },
     },
   },
+  // 4c, step 4 (economy.js, MIN_WAGE): a floor under the lowest-paid job in every building, as a share of the
+  // average wage. It joins the social reforms when they come (ROADMAP, "Social-reform laws").
+  minWage: {
+    name: 'Minimum wage', opts: {
+      none: { name: 'No minimum wage', desc: 'Pay is whatever employers and workers settle on.', fx: { business: 3, workers: -3 }, pos: [0.6, 0] },
+      low: { name: 'Low minimum wage', desc: 'No job may pay less than 40% of the average wage. Only the worst-paid jobs are lifted, mostly out of their employers\' profits.', fx: { workers: 3, business: -2 }, pos: [-0.2, 0] },
+      high: { name: 'High minimum wage', desc: 'No job may pay less than 60% of the average wage. Many low-paid jobs gain; businesses that cannot pay it lay their workers off and close.', fx: { workers: 7, business: -7, approval: 1 }, pos: [-0.6, 0.1] },
+    },
+  },
   economy: {
     name: 'Economic system', opts: {
-      agrarian: { name: 'Agrarian estates', desc: 'Landed estates dominate farming, slowing peasant migration into factories and raising industrial build costs.', fx: { clergy: 6, business: 4, workers: -6, intelligentsia: -4, growth: -0.0002 }, pos: [0.5, 0.5] },
-      laissezFaire: { name: 'Laissez-faire', desc: 'Private capital rules unhindered: highest reinvestment and open trade, no state subsidies or nationalization.', fx: { business: 12, workers: -6, growth: 0.0003, unrest: 2 }, pos: [0.9, 0] },
+      agrarian: { name: 'Agrarian estates', desc: 'Landed estates dominate farming, slowing peasant migration into factories and raising industrial build costs.', fx: { clergy: 6, business: 4, workers: -6, intelligentsia: -4 }, pos: [0.5, 0.5] },
+      laissezFaire: { name: 'Laissez-faire', desc: 'Private capital rules unhindered: highest reinvestment and open trade, no state subsidies or nationalization.', fx: { business: 12, workers: -6 }, pos: [0.9, 0] },
       interventionist: { name: 'Interventionist', desc: 'A mixed market economy where the state may regulate, subsidize, nationalize or privatize industries.', fx: {}, pos: [0, 0] },
       corporatist: { name: 'Corporatism', desc: 'State, syndicates and unions share profits (70/15/15) and dampen wage cuts and layoffs.', fx: { business: 6, military: 3, workers: -2, freedom: -4 }, pos: [0.45, 0.65] },
       stateCapitalism: { name: 'State capitalism', desc: 'Private firms coexist with a 40% state stake in industry and extraction, funding cheaper state projects.', fx: { intelligentsia: 3, business: -4, workers: 2 }, pos: [-0.25, 0.35] },
-      cooperative: { name: 'Worker cooperatives', desc: 'Workers and clerks own enterprises collectively: 70% of profits go to labor and 30% reinvest into cooperative capital.', fx: { workers: 14, intelligentsia: 4, business: -18, unrest: -2 }, pos: [-0.75, -0.35] },
-      planned: { name: 'Planned economy', desc: 'All enterprises belong to the state: ministries direct output, no private owners or wage-squeeze layoffs.', fx: { business: -20, workers: 8, growth: -0.0003, corruption: 6 }, pos: [-1, 0.6] },
+      cooperative: { name: 'Worker cooperatives', desc: 'Workers and clerks own enterprises collectively: 70% of profits go to labor and 30% reinvest into cooperative capital.', fx: { workers: 14, intelligentsia: 4, business: -18 }, pos: [-0.75, -0.35] },
+      planned: { name: 'Planned economy', desc: 'All enterprises belong to the state: ministries direct output, no private owners or wage-squeeze layoffs.', fx: { business: -20, workers: 8 }, pos: [-1, 0.6] },
+    },
+  },
+  // 4c, step 7 (economy.js, PRICE_CTRL): price ceilings on the staples or on every good. Demand above what is
+  // supplied at the fixed price goes unserved (queues), and a black market grows with the gap.
+  prices: {
+    name: 'Price controls', opts: {
+      free: { name: 'Free prices', desc: 'The market sets every price.', fx: { business: 3 }, pos: [0.5, -0.1] },
+      staples: { name: 'Fixed prices for staples', desc: 'Bread, clothing and fuel may not sell above their usual price. Cheap when there is enough, queues and a black market when there is not, and less reason to make more.', fx: { workers: 5, business: -5 }, pos: [-0.4, 0.3] },
+      all: { name: 'All prices fixed', desc: 'The state fixes the price of every good at its usual level. Shortages show as queues rather than prices, and a black market sells what the queues cannot get.', fx: { workers: 3, business: -12, intelligentsia: -3 }, pos: [-0.9, 0.7] },
     },
   },
   policing: {
@@ -103,6 +121,22 @@ const LAW_CATS = {
       closed: { name: 'Closed borders', desc: 'No one is let in. The desperate from poorer neighbours try the border anyway: some get through, some die there, and their country turns against us.', fx: { workers: 2, business: -3 }, pos: [-0.1, 0.6] },
     },
   },
+  // Social reforms (ROADMAP, "Social-reform laws", step 1): a law sets what people are owed; the welfare
+  // slider pays for it (economy.js, pensionOwed, spendFloor, uiRate).
+  pensions: {
+    name: 'Pensions', opts: {
+      none: { name: 'No pensions', desc: 'The old live on their savings and their families. Welfare goes to relief for the poor.', fx: { workers: -4, business: 3 }, pos: [0.6, 0.1] },
+      contributory: { name: 'Contributory pensions', desc: 'Those who drew a wage or salary paid in, and draw 40% of their class\'s income in old age. The pensions owed are a floor under welfare spending.', fx: {}, pos: [0.15, 0.1] },
+      state: { name: 'State pension', desc: 'Every old person draws 60% of the average income. The pensions owed are a floor under welfare spending; below it they are paid only in part, and the workers count it a promise broken.', fx: { workers: 6, business: -4, approval: 1 }, pos: [-0.5, 0] },
+    },
+  },
+  unemployment: {
+    name: 'Unemployment insurance', opts: {
+      none: { name: 'No insurance', desc: 'The jobless live on relief and their savings.', fx: { workers: -4, business: 3 }, pos: [0.6, 0.1] },
+      basic: { name: 'Basic insurance', desc: 'The jobless draw 30% of what their class earns, paid from contributions that match its cost over the years.', fx: {}, pos: [0.1, 0] },
+      generous: { name: 'Generous insurance', desc: 'The jobless draw 60% of what their class earns, paid from contributions that match its cost over the years.', fx: { workers: 5, business: -4 }, pos: [-0.5, -0.1] },
+    },
+  },
   conscription: {
     name: 'Conscription', opts: {
       volunteer: { name: 'Volunteer army', desc: 'A small professional force.', fx: { army: -0.2, military: -4, approval: 2 }, pos: [0.2, -0.4] },
@@ -114,18 +148,21 @@ const LAW_CATS = {
 const LAW_KEYS = Object.keys(LAW_CATS);
 
 const LAW_PRESETS = {
-  democracy: { head: 'elected', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'secular', labor: 'unions', economy: 'interventionist', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'centralBank', banking: 'regulated', citizenship: 'equal', migration: 'limited' },
-  constMonarchy: { head: 'monarch', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'tolerant', labor: 'unions', economy: 'laissezFaire', policing: 'civilian', conscription: 'selective', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'equal', migration: 'limited' },
-  absMonarchy: { head: 'autocrat', suffrage: 'property', press: 'licensed', assembly: 'restricted', church: 'state', labor: 'none', economy: 'agrarian', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'closed' },
-  junta: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'banned', church: 'tolerant', labor: 'none', economy: 'stateCapitalism', policing: 'gendarmerie', conscription: 'universal', electoral: 'proportional', monetary: 'state', banking: 'regulated', citizenship: 'restricted', migration: 'closed' },
-  communist: { head: 'autocrat', suffrage: 'none', press: 'state', assembly: 'banned', church: 'secular', labor: 'stateUnions', economy: 'planned', policing: 'secret', conscription: 'universal', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'equal', migration: 'closed' },
-  fascist: { head: 'autocrat', suffrage: 'none', press: 'state', assembly: 'banned', church: 'tolerant', labor: 'stateUnions', economy: 'corporatist', policing: 'secret', conscription: 'universal', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'persecution', migration: 'closed' },
-  theocracy: { head: 'autocrat', suffrage: 'property', press: 'licensed', assembly: 'restricted', church: 'state', labor: 'none', economy: 'agrarian', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'closed' },
-  technocracy: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'restricted', church: 'secular', labor: 'stateUnions', economy: 'stateCapitalism', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'centralBank', banking: 'regulated', citizenship: 'equal', migration: 'open' },
-  oligarchy: { head: 'elected', suffrage: 'property', press: 'free', assembly: 'restricted', church: 'tolerant', labor: 'none', economy: 'laissezFaire', policing: 'civilian', conscription: 'volunteer', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'open' },
-  councilRepublic: { head: 'elected', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'secular', labor: 'unions', economy: 'cooperative', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'equal', migration: 'limited' },
-  corporateState: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'banned', church: 'tolerant', labor: 'none', economy: 'corporatist', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'centralBank', banking: 'unregulated', citizenship: 'restricted', migration: 'open' },
+  democracy: { head: 'elected', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'secular', labor: 'unions', minWage: 'low', economy: 'interventionist', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'centralBank', banking: 'regulated', citizenship: 'equal', migration: 'limited', pensions: 'state', unemployment: 'generous' },
+  constMonarchy: { head: 'monarch', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'tolerant', labor: 'unions', minWage: 'none', economy: 'laissezFaire', policing: 'civilian', conscription: 'selective', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'equal', migration: 'limited', pensions: 'contributory', unemployment: 'basic' },
+  absMonarchy: { head: 'autocrat', suffrage: 'property', press: 'licensed', assembly: 'restricted', church: 'state', labor: 'none', minWage: 'none', economy: 'agrarian', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'closed', pensions: 'none', unemployment: 'none' },
+  junta: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'banned', church: 'tolerant', labor: 'none', minWage: 'none', economy: 'stateCapitalism', policing: 'gendarmerie', conscription: 'universal', electoral: 'proportional', monetary: 'state', banking: 'regulated', citizenship: 'restricted', migration: 'closed', pensions: 'none', unemployment: 'none' },
+  communist: { head: 'autocrat', suffrage: 'none', press: 'state', assembly: 'banned', church: 'secular', labor: 'stateUnions', minWage: 'high', economy: 'planned', policing: 'secret', conscription: 'universal', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'equal', migration: 'closed', pensions: 'state', unemployment: 'basic' },
+  fascist: { head: 'autocrat', suffrage: 'none', press: 'state', assembly: 'banned', church: 'tolerant', labor: 'stateUnions', minWage: 'low', economy: 'corporatist', policing: 'secret', conscription: 'universal', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'persecution', migration: 'closed', pensions: 'contributory', unemployment: 'basic' },
+  theocracy: { head: 'autocrat', suffrage: 'property', press: 'licensed', assembly: 'restricted', church: 'state', labor: 'none', minWage: 'none', economy: 'agrarian', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'closed', pensions: 'none', unemployment: 'none' },
+  technocracy: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'restricted', church: 'secular', labor: 'stateUnions', minWage: 'low', economy: 'stateCapitalism', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'centralBank', banking: 'regulated', citizenship: 'equal', migration: 'open', pensions: 'contributory', unemployment: 'basic' },
+  oligarchy: { head: 'elected', suffrage: 'property', press: 'free', assembly: 'restricted', church: 'tolerant', labor: 'none', minWage: 'none', economy: 'laissezFaire', policing: 'civilian', conscription: 'volunteer', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'open', pensions: 'none', unemployment: 'none' },
+  councilRepublic: { head: 'elected', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'secular', labor: 'unions', minWage: 'high', economy: 'cooperative', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'equal', migration: 'limited', pensions: 'state', unemployment: 'generous' },
+  corporateState: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'banned', church: 'tolerant', labor: 'none', minWage: 'none', economy: 'corporatist', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'centralBank', banking: 'unregulated', citizenship: 'restricted', migration: 'open', pensions: 'contributory', unemployment: 'none' },
 };
+
+// Price controls (4c step 7): planned economies fix every price, the war economies of the right the staples.
+for (const gv in LAW_PRESETS) LAW_PRESETS[gv].prices = gv === 'communist' ? 'all' : gv === 'fascist' ? 'staples' : 'free';
 
 const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'army', ...FACTION_KEYS];
 
