@@ -804,6 +804,8 @@ function initEconomy(game) {
     p.inc = zeroPops(); p.sol = zeroPops(); p.wealth = zeroPops();
     p.buildings = []; p.lit = 0.1;
   }
+  // Railways and ports the nations start with (infra.js).
+  if (typeof seedLines === 'function') seedLines(game);
   for (const c of game.countries) {
     c.econ = newCountryEcon(c);
     planCountryEconomy(game, c, rng);
@@ -962,6 +964,8 @@ function tickProduction(game, warmup) {
     };
     E.construction = 0;
     for (const pr of E.projects) E.construction += pr.cost / ECON.BUILD_MONTHS;
+    // Railways and ports under way are construction too (infra.js).
+    if (E.lines && E.lines.length) E.construction += lineSpend(E);
     // Housing construction (society.js) is real construction too: a monthly rate, set
     // by society each time it runs.
     E.construction += E.housingSpend || 0;
@@ -998,7 +1002,7 @@ function tickProduction(game, warmup) {
       let cut = 1;
       if (!warmup && E.inv) for (const g in def.out) cut = invCutOf(E, g);
       b.cut = cut;
-      const scale = cut * b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (def.kind === 'Agriculture' ? harvFac * famFarm : famWork);
+      const scale = cut * b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (typeof infraFactor === 'function' ? infraFactor(p, def) : 1) * (def.kind === 'Agriculture' ? harvFac * famFarm : famWork);
       let inF = 1;
       const fs = E.inMap[b.t] ? E.fuelMix : 1;
       for (const g in def.in) {
@@ -1483,9 +1487,12 @@ function tickAccounts(game, warmup) {
     }
     if (!warmup) {
       runConstruction(game, c);
+      if (typeof runLines === 'function') runLines(game, c);
       // The player's queued orders come before the ministries' own choices.
       if (E.queue && E.queue.length) runQueue(game, c);
       invest(game, c, 'private');
+      // The ministries build a railway or a port when it pays as well as a factory (infra.js), then factories.
+      if ((c.id !== game.player || E.autoInvest) && typeof investLines === 'function') investLines(game, c);
       if (c.id !== game.player || E.autoInvest) invest(game, c, 'state');
       if (c.id !== game.player) aiEconLevers(game, c);
     }
@@ -1724,7 +1731,8 @@ function buildingProspects(game, c) {
   const resBest = {}, resBestW = {};
   for (let i = 0; i < provs.length; i++) {
     const p = provs[i];
-    const w = p.pops.peasants * (p.designation === 'sez' ? 3 : 1);
+    // Investors prefer provinces a railway or a port connects (infra.js).
+    const w = p.pops.peasants * (p.designation === 'sez' ? 3 : 1) * (1 + 0.3 * (p.rail || 0) + 0.15 * (p.port || 0));
     if (w > bestAnyW) { bestAnyW = w; bestAny = p; }
     if (p.res) {
       for (const r in p.res) {
@@ -1743,7 +1751,7 @@ function buildingProspects(game, c) {
     for (const g in def.out) rev += def.out[g] * PP[g] * invCutOf(E, g);
     const ins = inputsOf(c.econ, t);
     for (const g in ins) cost += ins[g] * P[g];
-    const va = (rev - cost) * prod;
+    const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
     const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1);
     const g0 = Object.keys(def.out)[0];
     out[i] = { t, prov, va, cost: price, roi: yearlyOf(va) / price, scarcity: P[g0] / GOODS[g0].base, reason: prov ? null : def.res ? `No free ${RES_INFO[def.res].toLowerCase()}` : 'No province' };

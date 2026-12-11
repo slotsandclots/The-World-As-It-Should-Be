@@ -1598,6 +1598,7 @@ Object.assign(UI, {
       ${p.cult ? `<div class="small" style="margin-top:4px"><span class="muted">Peoples:</span> ${Object.entries(p.cult).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(cultureName(g, +k))} ${pct(v)}`).join(' · ')}<br><span class="muted">Faiths:</span> ${Object.entries(p.rel || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(faithName(g, +k).replace(/^the /, 'The '))} ${pct(v)}`).join(' · ')}${(p.grievance || 0) > 0.05 ? ` · <span class="bad">grievance ${Math.round(p.grievance * 100)}</span>` : ''}</div>` : ''}
       <div class="small muted" style="margin-top:4px">${p.buildings.length ? p.buildings.slice().sort((a, b) => b.level - a.level).map(b => `${esc(BUILDINGS[b.t].name)} ${b.level}`).join(', ') : 'No buildings'}</div>
       <div class="small muted">Resources: ${Object.entries(p.res || {}).filter(([, v]) => v > 0).map(([k, v]) => `${RES_INFO[k]} ${v}`).join(', ') || 'none'}</div>`;
+    if (typeof lineOffer === 'function') h += this.linesHtml(g, c, p, own);
     if (own) {
       h += `<h4>Administration</h4><div class="actions">`;
       for (const { a, reason } of designationActionList(g, c, p)) {
@@ -1605,6 +1606,22 @@ Object.assign(UI, {
       }
       h += '</div>';
       if (p.designation) h += `<button class="small" data-act="designate" data-prov="${p.id}" style="margin-top:6px">Return to ordinary administration</button>`;
+    }
+    return h + '</div>';
+  },
+
+  // Railways and ports (infra.js): the levels here, what is being built, and for our own provinces what
+  // the next level costs, how long it takes and what it would add a year.
+  linesHtml(g, c, p, own) {
+    const kinds = p.coastal ? ['rail', 'port'] : ['rail'];
+    let h = `<h4 title="Half the infrastructure budget goes into a fund for lines; the ministries build the line that pays best from it, and you can order more. A railway raises the output of every building in the province; a port raises the output of its mines, fishing fleets and factories most. Investors prefer connected provinces, and jobs follow them.">Railways and ports</h4><div class="small">`;
+    for (const k of kinds) {
+      const lvl = lineLevel(p, k), under = (c.econ.lines || []).find(l => l.prov === p.id && l.kind === k);
+      h += `<div class="kv"><span>${k === 'rail' ? '🚂 Railway' : '⚓ Port'}</span><span>${esc(INFRA.NAMES[k][lvl])}${lvl ? ` <span class="muted">(level ${lvl} of ${INFRA.MAX})</span>` : ''}${under ? ` <span class="warn">· building ${esc(INFRA.NAMES[k][lvl + 1])}, ${lineMonthsLeft(under)} months left</span>` : ''}</span></div>`;
+      if (!own || under) continue;
+      const o = lineOffer(g, c, p, k);
+      if (o.blocked) continue;
+      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr</span></div>`;
     }
     return h + '</div>';
   },

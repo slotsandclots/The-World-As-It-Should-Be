@@ -959,6 +959,66 @@ class LabelLayer {
     this._pulseRaf = 0;
   }
 
+  // Railways between connected neighbours and anchors at ports (infra.js). Fades in as the map zooms in.
+  drawLines(ctx, game, P, scaleAt, wr, smoothstep) {
+    const world = this.r.world, provs = world.provinces;
+    const cap = game.countries[game.player >= 0 ? game.player : 0], cp = cap && provs[cap.capital];
+    const fx = cp ? scaleAt(cp.lx, cp.ly) : scaleAt(world.W / 2, world.H / 2);
+    const a = smoothstep(2.2, 4.5, fx);
+    if (a <= 0.02) return;
+    const on = (q) => q && q[0] > -40 && q[0] < wr.width + 40 && q[1] > -40 && q[1] < wr.height + 40;
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const p of provs) {
+      if (!(p.rail > 0) || p.owner < 0) continue;
+      const q0 = P(p.lx + 0.5, p.ly + 0.5);
+      if (!q0) continue;
+      for (const nId of p.neighbors) {
+        if (nId <= p.id) continue;
+        const n = provs[nId];
+        if (!(n.rail > 0) || n.owner < 0 || (typeof isSeaLink === 'function' && isSeaLink(game, p.id, nId))) continue;
+        const q1 = P(n.lx + 0.5, n.ly + 0.5);
+        if (!q1 || (!on(q0) && !on(q1))) continue;
+        const lvl = Math.min(p.rail, n.rail), w = clamp(fx * (0.18 + 0.12 * lvl), 1.2, 5);
+        ctx.strokeStyle = `rgba(52, 38, 28, ${(0.75 * a).toFixed(2)})`; ctx.lineWidth = w; ctx.setLineDash([]);
+        ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]); ctx.stroke();
+        // The cross-ties of the old railway-map symbol.
+        ctx.strokeStyle = `rgba(238, 226, 200, ${(0.85 * a).toFixed(2)})`; ctx.lineWidth = Math.max(0.8, w * 0.45);
+        ctx.setLineDash([Math.max(2, w * 1.6), Math.max(2, w * 1.6)]);
+        ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]); ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);
+    const spots = this.portSpots(world);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (const p of provs) {
+      if (!(p.port > 0) || p.owner < 0 || !spots[p.id]) continue;
+      const q = P(spots[p.id][0] + 0.5, spots[p.id][1] + 0.5);
+      if (!on(q)) continue;
+      const fs = clamp(fx * (1.6 + 0.5 * p.port), 9, 22);
+      ctx.font = `${fs.toFixed(1)}px serif`;
+      ctx.fillStyle = `rgba(30, 44, 70, ${(0.85 * a).toFixed(2)})`;
+      ctx.fillText('⚓', q[0], q[1]);
+    }
+    ctx.restore();
+  }
+
+  // Each coastal province's port sits on its coast tile nearest its label point; computed once per world.
+  portSpots(world) {
+    if (this._portWorld === world && this._portSpots) return this._portSpots;
+    const { W, H, land, provOf, provinces } = world, best = {};
+    for (let t = 0; t < provOf.length; t++) {
+      const pid = provOf[t];
+      if (pid < 0 || !land[t] || !provinces[pid].coastal) continue;
+      const x = t % W, y = (t / W) | 0;
+      if (!((x > 0 && !land[t - 1]) || (x < W - 1 && !land[t + 1]) || (y > 0 && !land[t - W]) || (y < H - 1 && !land[t + W]))) continue;
+      const P = provinces[pid], d = (x - P.lx) ** 2 + (y - P.ly) ** 2;
+      if (!best[pid] || d < best[pid][2]) best[pid] = [x, y, d];
+    }
+    this._portWorld = world; this._portSpots = best;
+    return best;
+  }
+
   // Draw a string gracefully along a quadratic Bezier curve (s0 -> sc -> s2) with centered tracking.
   drawCurvedText(ctx, text, s0, sc, s2, tracking, strokeStyle, strokeW, fillStyle, shadowBlur) {
     const N = 24;
@@ -1259,6 +1319,10 @@ class LabelLayer {
 
     // Trade sea-lanes or other pre-label overlays.
     if (before) before(ctx, v3 ? (x, y) => P(x, y, true) || [-1e4, -1e4] : P, paper);
+
+    // Railways and ports the nations have built (infra.js): a line between neighbouring provinces that both
+    // have one, heavier for a main or trunk line, and an anchor on each port's coast.
+    this.drawLines(ctx, game, v3 ? (x, y) => P(x, y, true) : P, scaleAt, wr, smoothstep);
 
     const placed = [];
     const overlaps = box => placed.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]);
