@@ -48,6 +48,23 @@ const { chromium } = require('playwright');
     await page.selectOption('#setup-model', 'continents');
   }
 
+  // Unclaimed land (14f step 1): the nations group offers none / some / much, hidden for Earth's real borders;
+  // a preview with "much" shows native states, and the setting goes back to "none" for the sandbox below.
+  {
+    await page.click('[data-setup-kind=earth]');
+    await page.selectOption('#setup-model', 'earthCountries');
+    await page.waitForTimeout(300);
+    if (await page.isVisible('[data-setup-unclaimed=much]')) errors.push('Earth with real borders should not offer unclaimed land');
+    await page.click('[data-setup-kind=generated]');
+    await page.selectOption('#setup-model', 'continents');
+    await page.click('[data-setup-unclaimed=much]');
+    await page.waitForFunction(() => /native states/.test(document.querySelector('#setup-note').textContent), null, { timeout: 15000 }).catch(() => {});
+    const un = await page.evaluate(() => ({ note: document.querySelector('#setup-note').textContent, free: App.game.world.provinces.filter(p => p.owner < 0).length, opt: App.game.opts.unclaimed }));
+    if (!/native states/.test(un.note) || !(un.free > 0) || un.opt !== 'much') errors.push('A preview with much unclaimed land should leave land unclaimed and name its native states: ' + JSON.stringify(un));
+    await page.click('[data-setup-unclaimed=none]');
+    await page.waitForTimeout(600);
+  }
+
   // Sandbox: a generated world, two years of play, every tab and map mode.
   await page.fill('#setup-seed', 'smoke');
   await page.click('text=Generate world');

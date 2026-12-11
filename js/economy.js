@@ -920,9 +920,36 @@ function tickEconomy(game, warmup) {
   tickAccounts(game, warmup);
 }
 
+// The provinces some nation owns. Unclaimed land (owner -1, ROADMAP 14f) lives outside the national economies:
+// its people farm for themselves and trade with no market until a nation claims it. The same array when every
+// province has an owner.
+function ownedProvinces(game) {
+  const P = game.world.provinces;
+  for (let i = 0; i < P.length; i++) if (P[i].owner < 0) return P.filter(p => p.owner >= 0);
+  return P;
+}
+
+// Unclaimed land's people (ROADMAP 14f) live off their own land, outside any market: births and deaths as
+// anywhere (naturalGrowth, with no state's healthcare), more deaths as the land fills up, and a subsistence
+// living standard set by how crowded the land is (UNCLAIMED_LIFE.SOL when the land is roomy, down to a
+// third of it when it is full). Nothing is bought, sold or taxed there until a nation claims it.
+const UNCLAIMED_LIFE = { SOL: 9 };
+function tickUnclaimed(game) {
+  for (const p of game.world.provinces) {
+    if (p.owner >= 0 || !p.pops) continue;
+    const load = typeof carryingLoadOf === 'function' ? carryingLoadOf(p, null) : 0;
+    const fb = clamp(1.25 - load, 0.4, 1);
+    const g = naturalGrowth(p, fb, null, load).net;
+    for (const t of POP_KEYS) p.pops[t] *= 1 + g;
+    p.pop = POP_KEYS.reduce((a, t) => a + p.pops[t], 0);
+    if (p.sol) p.sol.peasants = UNCLAIMED_LIFE.SOL * fb;
+    p.housing = p.housing || 0;
+  }
+}
+
 // Monthly: what is produced, and what pops and the state want to buy (rates per month).
 function tickProduction(game, warmup) {
-  const provs = game.world.provinces;
+  const provs = ownedProvinces(game);
   const alive = game.countries.filter(c => c.alive);
 
   // Per-country setup: weights for substitutable needs, tier costs, government spending.
@@ -1092,7 +1119,8 @@ function tickProduction(game, warmup) {
 
 // Monthly, after the week's market: incomes, wages, savings, jobs and the national statistics.
 function tickAccounts(game, warmup) {
-  const provs = game.world.provinces;
+  const provs = ownedProvinces(game);
+  if (!warmup && provs !== game.world.provinces) tickUnclaimed(game);
   const alive = game.countries.filter(c => c.alive);
   // 4. Markets clear every week (clearMarkets, its own system).
 

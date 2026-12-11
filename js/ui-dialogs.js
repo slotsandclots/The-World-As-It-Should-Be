@@ -645,7 +645,7 @@ Object.assign(UI, {
   },
 
   // The new world's settings, grouped: the map (generated or Earth, its land or its borders, its size),
-  // the nations (how many; unclaimed land will join them, ROADMAP 14f step 1), and the challenge.
+  // the nations (how many, and how much land is left unclaimed, ROADMAP 14f step 1), and the challenge.
   // The last choices are remembered (interface only; the seed is new each time).
   setupChoices() {
     let saved = {};
@@ -656,6 +656,7 @@ Object.assign(UI, {
     return {
       model, countries, max,
       size: MAP_SIZES[saved.size] ? saved.size : 'medium',
+      unclaimed: UNCLAIMED_LAND[saved.unclaimed] ? saved.unclaimed : 'none',
       difficulty: DIFFICULTY[saved.difficulty] ? saved.difficulty : 'normal',
       // The shape last picked in each kind, so switching between Generated and Earth comes back to it.
       last: Object.assign({ generated: 'continents', earth: 'earth' }, saved.last || {}, { [worldKind(model)]: model }),
@@ -678,6 +679,10 @@ Object.assign(UI, {
       </div>
       <div class="setup-group"><div class="setup-group-h">The nations</div>
         <div class="form-row"><label>Nations</label><input type="range" id="setup-n" min="4" max="${ch.max}" value="${ch.countries}" style="flex:1"><b id="setup-n-v" style="width:24px;text-align:right">${ch.countries}</b></div>
+        <div id="setup-unclaimed-wrap" ${WORLD_MODELS[ch.model].realCountries ? 'hidden' : ''}>
+          <div class="form-row"><label title="Land no nation holds at the start: native peoples and small native states, room to settle">Unclaimed</label>${seg('setup-unclaimed', UNCLAIMED_ORDER.map(k => [k, UNCLAIMED_LAND[k].name]), ch.unclaimed)}</div>
+          <p class="small muted setup-desc" id="setup-unclaimed-desc">${esc(UNCLAIMED_LAND[ch.unclaimed].desc)}</p>
+        </div>
       </div>
       <div class="setup-group"><div class="setup-group-h">The challenge</div>
         <div class="form-row"><label>Difficulty</label><select id="setup-diff">${DIFFICULTY_ORDER.map(k => `<option value="${k}" ${k === ch.difficulty ? 'selected' : ''}>${DIFFICULTY[k].name}</option>`).join('')}</select></div>
@@ -705,6 +710,8 @@ Object.assign(UI, {
       $('#setup-n').max = m.maxCountries || 40;
       $('#setup-n').value = n;
       $('#setup-n-v').textContent = n;
+      // Earth with its real borders has no unclaimed land.
+      $('#setup-unclaimed-wrap').hidden = !!m.realCountries;
       preview();
     };
     $('#setup-model').dataset.kind = worldKind($('#setup-model').value);
@@ -713,6 +720,11 @@ Object.assign(UI, {
     el.querySelectorAll('[data-setup-kind]').forEach(b => b.addEventListener('click', () => {
       if (b.classList.contains('on')) return;
       setModel(last[b.dataset.setupKind] || WORLD_KINDS[b.dataset.setupKind].models[0]);
+    }));
+    el.querySelectorAll('[data-setup-unclaimed]').forEach(b => b.addEventListener('click', () => {
+      el.querySelectorAll('[data-setup-unclaimed]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+      $('#setup-unclaimed-desc').textContent = UNCLAIMED_LAND[b.dataset.setupUnclaimed].desc;
+      preview();
     }));
     el.querySelectorAll('[data-setup-size]').forEach(b => b.addEventListener('click', () => {
       el.querySelectorAll('[data-setup-size]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
@@ -742,7 +754,10 @@ Object.assign(UI, {
       <p class="setup-preview-note" id="setup-note">Charting the world…</p>`;
     const opts = el => {
       const o = { model: el.querySelector('#setup-model').value, size: el.querySelector('[data-setup-size].on').dataset.setupSize, countries: +el.querySelector('#setup-n').value, difficulty: el.querySelector('#setup-diff').value };
-      this.rememberSetup(o, el.setupLast);
+      // Unclaimed land joins the options only when asked for, so a default world's options are unchanged.
+      const un = el.querySelector('[data-setup-unclaimed].on'), unK = un ? un.dataset.setupUnclaimed : 'none';
+      this.rememberSetup(Object.assign({}, o, { unclaimed: unK }), el.setupLast);
+      if (unK !== 'none' && !WORLD_MODELS[o.model].realCountries) o.unclaimed = unK;
       return o;
     };
     let el = null;
@@ -761,8 +776,8 @@ Object.assign(UI, {
         if (!el.isConnected) return;
         const seedV = el.querySelector('#setup-seed').value || 'world';
         App.showPreview(seedV, opts(el));
-        const n = App.game.countries.length;
-        note.textContent = `Seed “${seedV}” · ${n} nations · pick yours next`;
+        const n = App.game.countries.filter(c => !c.native).length, nat = App.game.countries.length - n;
+        note.textContent = `Seed “${seedV}” · ${n} nations${nat ? ` and ${nat} native states` : ''} · pick yours next`;
       }, 380);
     };
     el = this.openModal({

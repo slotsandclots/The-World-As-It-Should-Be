@@ -1323,7 +1323,9 @@ class Map3D {
       buf[r2] = occ ? clamp(Math.round(occ[0]), 0, 255) : 0;
       buf[r2 + 1] = occ ? clamp(Math.round(occ[1]), 0, 255) : 0;
       buf[r2 + 2] = occ ? clamp(Math.round(occ[2]), 0, 255) : 0;
-      const ownEnc = vis.owner[i] >= 0 ? vis.owner[i] + 1 : 0;
+      // Unclaimed land (owner -1) gets its own sentinel owner (0xFFFF, decoded 65534), so the shader draws a
+      // national frontier where a nation meets it; 0 (decoded -1) stays reserved for sea.
+      const ownEnc = vis.owner[i] >= 0 ? vis.owner[i] + 1 : 0xFFFF;
       buf[r2 + 3] = ownEnc & 0xff;
 
       buf[r3] = (ownEnc >> 8) & 0xff;

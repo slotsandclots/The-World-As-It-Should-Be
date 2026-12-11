@@ -61,7 +61,7 @@ function separatistRegions(game, c) {
   for (const p of game.world.provinces) {
     if (p.owner !== c.id || p.id === c.capital) continue;
     let key = null;
-    if (p.core !== undefined && p.core !== c.id) key = 'c' + p.core;
+    if (p.core !== undefined && p.core >= 0 && p.core !== c.id) key = 'c' + p.core;
     else if (c.federal && p.state !== undefined && p.state !== null) key = 's' + p.state;
     if (!key) continue;
     (regions[key] = regions[key] || { key, provs: [], core: p.core !== c.id ? p.core : null, state: p.state }).provs.push(p);

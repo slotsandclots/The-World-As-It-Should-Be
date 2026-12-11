@@ -36,6 +36,13 @@ function warMapSides(game) {
   return { wars, side };
 }
 
+// Land no nation holds yet (owner -1): one muted parchment-olive tone, the blank of an old atlas, shared by the
+// flat map, the 3D map and the legend. Modes that show the land itself (terrain, resources, peoples, faiths) paint it
+// as usual; every mode that measures a nation's condition paints it in this tone instead.
+const UNCLAIMED_RGB = [204, 197, 163];
+const UNCLAIMED_OWN_MODES = { terrain: 1, resources: 1, culture: 1, religion: 1 };
+function unclaimedPaint(pr, mode) { return pr.owner < 0 && !UNCLAIMED_OWN_MODES[mode || 'political']; }
+
 const MAP_MODES = {
   political: { name: 'Political', legend: 'Nations' },
   government: { name: 'Government', legend: 'Form of government' },
@@ -565,14 +572,14 @@ class MapRenderer {
     for (let i = 0; i < n; i++) {
       const pr = provinces[i], o = pr.owner;
       owner[i] = o;
-      const base = pmode ? pmode(pr, game) : (rawCountry[o] || [140, 140, 140]);
+      const base = unclaimedPaint(pr, mode) ? UNCLAIMED_RGB : pmode ? pmode(pr, game) : (rawCountry[o] || UNCLAIMED_RGB);
       fill[i] = mixRgb(base, PAPER, modeType === 0 ? 0.14 : 0.08);
       band[i] = enrich(base);
       const oc = pr.occ != null && game.countries[pr.occ] ? this.politicalColor(game, game.countries[pr.occ]) : null;
       occ[i] = oc;
       let fl = 0;
-      if (o === selected) fl |= 1;
-      if (o === player) fl |= 2;
+      if (o >= 0 && o === selected) fl |= 1;
+      if (o >= 0 && o === player) fl |= 2;
       if (enemies.has(o)) fl |= 4;
       if (oc) fl |= 8;
       if (capitals.has(i)) fl |= 16;
@@ -620,7 +627,8 @@ class MapRenderer {
     const PAPER = [238, 226, 200];
     const ccol = game.countries.map(c => mixRgb(this.countryColor(game, c, mode, player), PAPER, 0.30));
     const pmode = MAP_MODES[mode] && MAP_MODES[mode].province;
-    const pcol = provinces.map(pr => (pmode ? mixRgb(pmode(pr, game), PAPER, 0.22) : ccol[pr.owner]));
+    const UNC = mixRgb(UNCLAIMED_RGB, PAPER, 0.22);
+    const pcol = provinces.map(pr => (unclaimedPaint(pr, mode) ? UNC : pmode ? mixRgb(pmode(pr, game), PAPER, 0.22) : (ccol[pr.owner] || UNC)));
     const tileMode = !!(MAP_MODES[mode] && MAP_MODES[mode].tile);
     const occCol = provinces.map(pr => (pr.occ != null && game.countries[pr.occ] ? this.politicalColor(game, game.countries[pr.occ]) : null));
     const enemies = new Set();
@@ -633,14 +641,15 @@ class MapRenderer {
     if (F.sig !== sig) {
       F.sig = sig;
       const own = F.own = new Int32Array(FW * FH);
-      for (let i = 0; i < own.length; i++) own[i] = pix[i] >= 0 ? owner[pix[i]] : -1;
+      // -1 is sea; unclaimed land is -2, so a nation's edge where it meets unclaimed land is drawn as a frontier too.
+      for (let i = 0; i < own.length; i++) own[i] = pix[i] >= 0 ? (owner[pix[i]] >= 0 ? owner[pix[i]] : -2) : -1;
       const nb = F.nb = new Uint8Array(FW * FH), landM = new Uint8Array(FW * FH);
       for (let py = 0; py < FH; py++) for (let px = 0; px < FW; px++) {
         const i = py * FW + px, o = own[i];
-        if (o < 0) continue;
+        if (o === -1) continue;
         landM[i] = 1;
-        if (px < FW - 1 && own[i + 1] >= 0 && own[i + 1] !== o) { nb[i] = 1; nb[i + 1] = 1; }
-        if (py < FH - 1 && own[i + FW] >= 0 && own[i + FW] !== o) { nb[i] = 1; nb[i + FW] = 1; }
+        if (px < FW - 1 && own[i + 1] !== -1 && own[i + 1] !== o) { nb[i] = 1; nb[i + 1] = 1; }
+        if (py < FH - 1 && own[i + FW] !== -1 && own[i + FW] !== o) { nb[i] = 1; nb[i + FW] = 1; }
       }
       F.glowR = Math.max(8, S * 2.2);
       F.gd = chamferDist(FW, FH, nb, Math.ceil(F.glowR * k), landM);
@@ -662,7 +671,7 @@ class MapRenderer {
           if (hh > 0.48) { const m = (hh - 0.48) * 0.42; r += (terr[t3] - r) * m; g += (terr[t3 + 1] - g) * m; b += (terr[t3 + 2] - b) * m; }
         }
         let s = 1 + (shade[i] - 1) * reliefK * 0.85;
-        if (o === selected) s *= 1.09;
+        if (o >= 0 && o === selected) s *= 1.09;
         r *= s; g *= s; b *= s;
         const d = gd[i];
         if (d !== 65535 && !tileMode) {
@@ -682,15 +691,15 @@ class MapRenderer {
         let ba = 0, bc = BORDER;
         if (nb[i]) {
           let o2 = -1;
-          if (px > 0 && own[i - 1] >= 0 && own[i - 1] !== o) o2 = own[i - 1];
-          else if (px < FW - 1 && own[i + 1] >= 0 && own[i + 1] !== o) o2 = own[i + 1];
-          else if (py > 0 && own[i - FW] >= 0 && own[i - FW] !== o) o2 = own[i - FW];
-          else if (py < FH - 1 && own[i + FW] >= 0 && own[i + FW] !== o) o2 = own[i + FW];
-          bc = (o === selected || o2 === selected) ? SEL : (o === player || o2 === player) ? PLY : BORDER;
+          if (px > 0 && own[i - 1] !== -1 && own[i - 1] !== o) o2 = own[i - 1];
+          else if (px < FW - 1 && own[i + 1] !== -1 && own[i + 1] !== o) o2 = own[i + 1];
+          else if (py > 0 && own[i - FW] !== -1 && own[i - FW] !== o) o2 = own[i - FW];
+          else if (py < FH - 1 && own[i + FW] !== -1 && own[i + FW] !== o) o2 = own[i + FW];
+          bc = (o >= 0 && o === selected) || (o2 >= 0 && o2 === selected) ? SEL : (o >= 0 && o === player) || (o2 >= 0 && o2 === player) ? PLY : BORDER;
           ba = 1;
         } else if (ext > 0 && d !== 65535) {
           ba = clamp(ext - d / 3 + 1, 0, 1);
-          bc = o === selected ? SEL : o === player ? PLY : BORDER;
+          bc = o >= 0 && o === selected ? SEL : o >= 0 && o === player ? PLY : BORDER;
         }
         if (ba > 0) {
           const a = (bc === BORDER ? 0.82 : 0.95) * ba;
@@ -1516,7 +1525,7 @@ class LabelLayer {
       if ('letterSpacing' in ctx) ctx.letterSpacing = '0.3px';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       for (const p of provs) {
-        if (p.owner < 0 || capSet.has(p.id)) continue;
+        if (capSet.has(p.id)) continue;
         const q = P(p.lx + 0.5, p.ly + 0.5);
         if (!q || q[0] < 10 || q[0] > wr.width - 10 || q[1] < 10 || q[1] > wr.height - 10) continue;
         const sx = scaleAt(p.lx + 0.5, p.ly + 0.5);

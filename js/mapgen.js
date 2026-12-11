@@ -228,6 +228,61 @@ const WORLD_KINDS = {
 };
 function worldKind(model) { return WORLD_KINDS.earth.models.includes(model) ? 'earth' : 'generated'; }
 
+// Unclaimed land (ROADMAP 14f, step 1): the new-game setting "unclaimed land: none / some / much" stops the
+// nations' growth before the land is all taken, so the provinces farthest from every capital (and islands
+// no nation reaches) start without an owner (owner -1). Part of that land is held by small native states:
+// full nations under the same rules, with a traditional government and little industry (seeded below). The
+// share is of all provinces; "none" generates exactly the world it always did. Earth with its real borders
+// has no unclaimed land: the setting does not apply there.
+const UNCLAIMED_LAND = {
+  none: { name: 'None', share: 0, desc: 'Every province belongs to a nation from the start.' },
+  some: { name: 'Some', share: 0.15, desc: 'About a sixth of the land is unclaimed, held by native peoples and small native states: room to settle.' },
+  much: { name: 'Much', share: 0.3, desc: 'About a third of the land is unclaimed, far from the nations\' capitals: an age of settling and colonies.' },
+};
+const UNCLAIMED_ORDER = ['none', 'some', 'much'];
+// Of the unclaimed land, the share held by native states, and their size in provinces.
+const NATIVE_STATES = { SHARE: 0.45, MIN: 2, MAX: 4, CAP: 0.8 /* at most this many per starting nation */ };
+function unclaimedShare(opts, model) {
+  const u = UNCLAIMED_LAND[opts && opts.unclaimed];
+  return u && !(model && model.realCountries) ? u.share : 0;
+}
+
+// Groups unclaimed provinces into native states: each a capital and a few neighbours, about NATIVE_STATES.SHARE
+// of the unclaimed land in all. Returns [{ capital, provinces: [ids] }]. Uses its own random stream, so the
+// rest of the world is drawn as before.
+function seedNativeStates(provinces, seed, nCountries) {
+  const rng = makeRng(String(seed) + '|natives');
+  const free = provinces.filter(P => P.owner < 0);
+  const taken = new Set();
+  const out = [];
+  let budget = Math.round(free.length * NATIVE_STATES.SHARE);
+  const cap = Math.max(1, Math.round(nCountries * NATIVE_STATES.CAP));
+  // Prefer larger provinces with unclaimed neighbours (the heart of a region, not a lone islet).
+  const order = rng.shuffle(free.slice()).sort((a, b) => {
+    const fa = a.neighbors.filter(q => provinces[q].owner < 0).length, fb = b.neighbors.filter(q => provinces[q].owner < 0).length;
+    return fb - fa;
+  });
+  for (const P of order) {
+    if (budget < NATIVE_STATES.MIN || out.length >= cap) break;
+    if (taken.has(P.id)) continue;
+    // Keep native states apart: no capital next to another native state's land.
+    if (P.neighbors.some(q => taken.has(q))) continue;
+    const want = Math.min(budget, rng.int(NATIVE_STATES.MIN, NATIVE_STATES.MAX));
+    const mine = [P.id];
+    taken.add(P.id);
+    for (let k = 0; k < mine.length && mine.length < want; k++) {
+      for (const q of rng.shuffle(provinces[mine[k]].neighbors.slice())) {
+        if (mine.length >= want) break;
+        if (provinces[q].owner >= 0 || taken.has(q)) continue;
+        taken.add(q); mine.push(q);
+      }
+    }
+    budget -= mine.length;
+    out.push({ capital: P.id, provinces: mine, rng });
+  }
+  return out;
+}
+
 // Demonyms where the generic adjective rule would go wrong (keyed by ISO 3166-1 alpha-2 code).
 const REAL_DEMONYMS = {
   US: 'American', CN: 'Chinese', DE: 'German', GB: 'British', FR: 'French', JP: 'Japanese', MX: 'Mexican', ID: 'Indonesian',
@@ -743,19 +798,23 @@ function generateWorld(seed, opts) {
     caps.forEach((c, i) => { provinces[c].owner = i; });
     const active = () => fronts.map((f, i) => i).filter(i => fronts[i].length > 0);
     let act = active();
-    while (act.length) {
+    // With unclaimed land the nations stop growing once they hold their share; the rest is left unclaimed.
+    const share = unclaimedShare(opts, model);
+    const keep = share > 0 ? Math.max(caps.length, Math.round(nProv * (1 - share))) : Infinity;
+    let claimed = caps.length;
+    while (act.length && claimed < keep) {
       const ci = rng.weighted(act, i => rates[i]);
       const f = fronts[ci];
       const k = rng.int(0, f.length - 1);
       const p = f[k];
       f[k] = f[f.length - 1]; f.pop();
       for (const q of provinces[p].neighbors) {
-        if (provinces[q].owner < 0) { provinces[q].owner = ci; f.push(q); }
+        if (provinces[q].owner < 0 && claimed < keep) { provinces[q].owner = ci; f.push(q); claimed++; }
       }
       if (f.length === 0) act = active();
     }
-    // Anything unreachable (remote islands) goes to the nearest nation.
-    for (const P of provinces) {
+    // Anything unreachable (remote islands) goes to the nearest nation, unless land is left unclaimed.
+    if (share === 0) for (const P of provinces) {
       if (P.owner >= 0) continue;
       let best = 0, bd = Infinity;
       for (const Q of provinces) {
@@ -784,6 +843,20 @@ function generateWorld(seed, opts) {
     }
     return seed;
   });
+
+  // Native states on the unclaimed land (none when every province has an owner).
+  if (!real && unclaimedShare(opts, model) > 0) {
+    for (const ns of seedNativeStates(provinces, seed, caps.length)) {
+      const id = countrySeeds.length, r = ns.rng;
+      for (const q of ns.provinces) provinces[q].owner = id;
+      let name = null;
+      while (!name || usedCountry.has(name)) name = makeCountryName(r);
+      usedCountry.add(name);
+      // Earthy, muted colours set native states apart from the starting nations.
+      const rgb = hslToRgb(r.range(15, 75), r.range(22, 38), r.range(46, 58));
+      countrySeeds.push({ name, adj: adjectiveOf(name), rgb, color: rgbToHex(rgb), capital: ns.capital, native: true });
+    }
+  }
 
   return { seed: String(seed), model: modelId, W, H, height, land, provOf, provinces, seaLinks, countrySeeds };
 }
