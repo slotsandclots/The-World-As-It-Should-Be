@@ -122,6 +122,7 @@ const App = {
 
   setSpeed(s) {
     this.speed = s;
+    if (typeof UI !== 'undefined' && UI.renderMonthLine) UI.renderMonthLine();
     clearInterval(this.timer);
     this.timer = null;
     if (s >= 5) this.timer = setInterval(() => this.stepSpread(), MONTH_SKIP_MS);

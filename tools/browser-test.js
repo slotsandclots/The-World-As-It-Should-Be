@@ -113,6 +113,16 @@ const { chromium } = require('playwright');
       await page.keyboard.press('Escape');
     }
     await page.evaluate(() => { document.querySelectorAll('[data-ws-win-close]').forEach(b => b.click()); });
+    // The month in one line (step 4): under the date while the game runs fast, hidden when paused.
+    const ml = await page.evaluate(() => {
+      const E = UI.monthLineEntry(App.game);
+      App.speed = 3; UI.renderMonthLine();
+      const el = document.getElementById('month-line'), shown = !el.hidden, text = el.textContent;
+      App.speed = 0; UI.renderMonthLine();
+      return { has: !!E, shown, text, hiddenAfter: el.hidden, expect: E ? E.it.text : null };
+    });
+    if (ml.has && (!ml.shown || !ml.text.includes(ml.expect))) errors.push('The month line should show the month\'s biggest change at speed: ' + JSON.stringify(ml));
+    if (!ml.hiddenAfter) errors.push('The month line should hide when the game is paused: ' + JSON.stringify(ml));
   }
   // ... and it can be opened again from the News tab.
   await openTab('news');

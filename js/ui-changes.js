@@ -69,6 +69,28 @@ Object.assign(UI, {
     return `<div class="chg-item"><span class="chg-arrow ${cls}">${arrow}</span><div class="chg-main"><div class="chg-text">${esc(it.text)}</div>${why}${place}</div><span class="chg-short ${cls}">${esc(it.short || '')}</span>${go}</div>`;
   },
 
+  // The month in one line (step 4): while the game runs fast (speed 3 and up), the largest change of the
+  // latest month, or of the last three when the latest was quiet, under the date. A click opens the report.
+  monthLineEntry(g) {
+    const C = g && g.changes;
+    if (!C || C.player !== g.player || !C.months.length) return null;
+    const recent = C.months.slice(-3).reverse();
+    for (const r of recent) if (r.items.length) return { m: r.m, it: r.items[0] };
+    return null;
+  },
+  renderMonthLine() {
+    const el = document.getElementById('month-line');
+    if (!el) return;
+    const g = App.game, fast = (App.speed || 0) >= 3, E = fast && g && !this.choosing ? this.monthLineEntry(g) : null;
+    if (!E) { if (!el.hidden) { el.hidden = true; el.innerHTML = ''; } return; }
+    const it = E.it, cls = it.good === true ? 'good' : it.good === false ? 'bad' : 'muted';
+    const html = `<span class="ml-date">${esc(gameDate(g, E.m))}</span><span class="${cls}">${it.d > 0 ? '▲' : '▼'}</span> ${esc(it.text)}`;
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.title = 'The biggest change of the month. Click for the whole report: what changed, and why.';
+    el.hidden = false;
+    if (!el._wired) { el._wired = true; el.addEventListener('click', () => this.openChanges()); }
+  },
+
   chgMonthHtml(g, r, open) {
     const byCat = {};
     for (const it of r.items) (byCat[it.cat] = byCat[it.cat] || []).push(it);

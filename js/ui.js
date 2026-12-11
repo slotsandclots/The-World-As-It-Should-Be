@@ -828,6 +828,7 @@ const UI = {
         (c.emergency ? med('emergency', 'alert', 'Emergency', 'Martial law', 'war') : '') +
         this.changesMedal(g);
     } else $('#tb-stats').innerHTML = '';
+    if (this.renderMonthLine) this.renderMonthLine();
     if (light) { this.slideTab(); return; }
     document.querySelectorAll('[data-speed]').forEach(b => {
       b.classList.toggle('active', +b.dataset.speed === App.speed);
