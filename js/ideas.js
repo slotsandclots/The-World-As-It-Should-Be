@@ -153,6 +153,8 @@ function tickIdeas(game) {
       c.ideo.econ = clamp(c.ideo.econ + (P[0] - c.ideo.econ) * s, -1, 1);
       c.ideo.auth = clamp(c.ideo.auth + (P[1] - c.ideo.auth) * s, -1, 1);
     }
+    // A creed foreign to the regime grows strong: welcome it, answer it or censor it (stirrings.js).
+    if (typeof stirIdeas === 'function') stirIdeas(game, c);
   }
 }
 

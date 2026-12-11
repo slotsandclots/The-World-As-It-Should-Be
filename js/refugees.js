@@ -57,11 +57,18 @@ function defaultRefugeeStance(game, c) {
 }
 
 function refugeeStance(game, c) {
+  // A stance chosen in answer to a wave of refugees holds for a while (stirrings.js), then lapses.
+  if (c.refugeeStanceUntil != null && game.month >= c.refugeeStanceUntil) {
+    if (c.refugeeStancePrev) c.refugeeStance = c.refugeeStancePrev; else delete c.refugeeStance;
+    delete c.refugeeStanceUntil; delete c.refugeeStancePrev;
+  }
   return c.refugeeStance && REFUGEE_STANCES[c.refugeeStance] ? c.refugeeStance : defaultRefugeeStance(game, c);
 }
 
 // The player sets the stance (or 'auto' to follow the laws and politics as AI countries do).
 function setRefugeeStance(game, c, stance) {
+  // The player's own choice replaces a stance chosen in answer to a wave (stirrings.js) for good.
+  delete c.refugeeStanceUntil; delete c.refugeeStancePrev;
   if (stance === 'auto') { delete c.refugeeStance; return { ok: true, msg: `Our border follows our migration law: refugees ${REFUGEE_STANCES[defaultRefugeeStance(game, c)].short}.` }; }
   if (!REFUGEE_STANCES[stance]) return { ok: false, msg: 'No such stance.' };
   c.refugeeStance = stance;
@@ -423,10 +430,11 @@ function tickRefugees(game) {
 function refugeeNews(game, flows) {
   for (const k in flows) {
     const f = flows[k], c = f.c, h = f.h;
-    // The first wave at our border in a year: the player is told, with the border's stance and where to change it.
-    if (h && h.id === game.player && f.n + f.turned > 500 && typeof notify === 'function') {
+    // Every host is asked what to do with the first wave (stirrings.js); the player who is not asked is told.
+    if (h && f.n + f.turned > 500 && (h.id === game.player || !f.persecuted)) {
       const seen = (h._refFirst = h._refFirst || {})[c.id];
-      if (seen == null || game.month - seen > 12) notify(game, 'Refugees at Our Border', `${fmtPopPlain(f.n + f.turned)} people ${f.persecuted ? 'fleeing persecution' : 'fleeing the fighting'} in ${c.name} have reached our border this month. Our border is ${REFUGEE_STANCES[f.stance].name.toLowerCase()}: ${REFUGEE_STANCES[f.stance].desc} The choice is on the Peoples tab.`);
+      const asked = (seen == null || game.month - seen > 12) && !f.persecuted && typeof stirRefugees === 'function' && stirRefugees(game, h, c, f.n + f.turned);
+      if (!asked && h.id === game.player && typeof notify === 'function' && (seen == null || game.month - seen > 12)) notify(game, 'Refugees at Our Border', `${fmtPopPlain(f.n + f.turned)} people ${f.persecuted ? 'fleeing persecution' : 'fleeing the fighting'} in ${c.name} have reached our border this month. Our border is ${REFUGEE_STANCES[f.stance].name.toLowerCase()}: ${REFUGEE_STANCES[f.stance].desc} The choice is on the Peoples tab.`);
       h._refFirst[c.id] = game.month;
     }
     const mine = c.id === game.player || (h && h.id === game.player);
