@@ -1135,6 +1135,8 @@ const UI = {
       }
       // The politics screen (ui-govscreen.js): open it, switch its tab, weigh a law.
       case 'govscreen': this.openGovScreen(); return;
+      case 'econscreen': this.openEconScreen(); return;
+      case 'estab': this.es = Object.assign(this.es || {}, { tab: ds.k }); Workspace.renderWindows(); return;
       // What changed and why (ui-changes.js): open the report, or the page an entry is about.
       case 'changes': this.openChanges(); return;
       case 'chgopen': this.tab = ds.tab; $('#tab-body').scrollTop = 0; this.renderTab(); return;
