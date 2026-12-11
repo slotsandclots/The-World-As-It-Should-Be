@@ -22,7 +22,11 @@ const MOVEMENTS = {
       met: c => !laborDemand(c) && c.policy.welfare >= 12,
       enact: (game, c) => {
         const d = laborDemand(c);
-        if (d) { if (c.reform && c.reform.cat === d.cat) c.reform = null; enactLaw(game, c, d.cat, d.opt); }
+        if (d) {
+          // A different bill on the same law dies; the same bill is enacted with its lobbying record (firms.js).
+          if (c.reform && c.reform.cat === d.cat && c.reform.opt !== d.opt) { if (typeof firmsBillEnds === 'function') firmsBillEnds(game, c, c.reform, false); c.reform = null; }
+          enactLaw(game, c, d.cat, d.opt);
+        }
         else c.policy.welfare = Math.max(c.policy.welfare, 12);
       },
     },
