@@ -48,6 +48,7 @@ const MAP_MODES = {
   blocs: { name: 'Blocs', legend: '', blocMode: true },
   admin: { name: 'Administration', legend: 'Gold = special economic zone · teal = autonomous · brown = colonial · orange = non-core · stripes of color = federal states', province: (p, game) => adminColor(p, game) },
   hunger: { name: 'Hunger', legend: 'How well the poor eat: green = fed, orange = going hungry, red = near famine, dark red = famine. Blue where refugees are more than 3% of the people', province: p => hungerColor(p) },
+  ownership: { name: 'Ownership', legend: '', province: (p, game) => ownershipColor(p, game) },
   industry: { name: 'Industry', legend: 'Share of each province working in factories: grey = rural, orange = industrial', province: p => mixRgb([75, 78, 92], [240, 130, 40], clamp(provinceIndustry(p) / 0.4, 0, 1)) },
   elections: { name: 'Elections', legend: 'Which party carried each province at the last free election', province: (p, game) => electionColor(p, game) },
   culture: { name: 'Culture', legend: 'Each province\'s largest people; paler where it is mixed', province: (p, game) => peopleColor(p, game, 'cult') },

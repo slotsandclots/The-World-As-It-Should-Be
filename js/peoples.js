@@ -173,6 +173,8 @@ function journeyLoss(game, from, to, t) {
 // People move toward work and safety every quarter, taking their culture with them.
 function migrate(game) {
   const provs = game.world.provinces, MOVERS = ['peasants', 'laborers', 'workers'];
+  // This season's journeys, province to province, for the map to draw (maplife.js). Transient: not saved.
+  const moves = game._moves = { month: game.month, by: {} };
   const add = (p, t, n, w) => {
     // Arrivals bring savings w each; the class's savings per head become the average.
     const old = p.pops[t] || 0;
@@ -201,6 +203,8 @@ function migrate(game) {
     if (fleeing) home._migFledDead = (home._migFledDead || 0) + dead;
     home._qDead = (home._qDead || 0) + dead; if (fleeing) home._qFled = (home._qFled || 0) + dead;
     if (from.owner !== to.owner) { home._migOut += n; game.countries[to.owner]._migIn += arrive; }
+    const mk = from.id + ':' + to.id, mv = moves.by[mk] || (moves.by[mk] = { from: from.id, to: to.id, n: 0, dead: 0, fleeing: false });
+    mv.n += n; mv.dead += dead; if (fleeing) mv.fleeing = true;
   };
   const byOwner = {};
   for (const p of provs) if (p.owner >= 0 && p.pops) (byOwner[p.owner] = byOwner[p.owner] || []).push(p);

@@ -69,6 +69,14 @@ function outlinerSections(game, c) {
   }
   if (polItems.length) secs.push({ id: 'bills', title: 'Bills & promises', icon: 'politics', items: polItems });
 
+  // National goals (journal.js): each open goal, how far along, and the months left.
+  if (typeof journalView === 'function') {
+    const JV = journalView(game, c);
+    if (JV.active.length) secs.push({ id: 'goals', title: 'National goals', icon: 'politics', items: JV.active.map(r => ({
+      label: `${r.icon} ${r.title}`, detail: `${Math.round(r.progress * 100)}% · ${r.left}m`, cls: r.onTrack, tab: 'journal',
+    })) });
+  }
+
   // 3. Upcoming elections (for democracies / sham elections)
   const gv = GOVS[c.gov];
   if (gv && gv.elections === 'free' && !c.emergency && c.nextElection != null) {
@@ -185,6 +193,14 @@ function outlinerSections(game, c) {
     }
   }
   if (buildItems.length) secs.push({ id: 'build', title: 'Construction & tech', icon: 'economy', items: buildItems });
+
+  // What changed this month (changes.js): the largest moves, each opening the month's report with its reasons.
+  const rep = typeof latestChanges === 'function' ? latestChanges(game) : null;
+  if (rep && rep.items.length) {
+    const items = rep.items.slice(0, 4).map(it => ({ label: it.label, detail: it.short, cls: it.good === true ? 'good' : it.good === false ? 'bad' : 'muted', tab: 'changes' }));
+    if (rep.items.length > 4 || rep.more) items.push({ label: `+${rep.items.length - 4 + (rep.more || 0)} more changes`, detail: 'why', cls: 'muted', tab: 'changes' });
+    secs.splice(secs.length && secs[0].id === 'wars' ? 1 : 0, 0, { id: 'changes', title: 'This month', icon: 'ledger', items });
+  }
 
   return secs.map(s => Object.assign(s, { count: s.items.length }));
 }
