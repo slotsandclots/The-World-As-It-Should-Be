@@ -32,6 +32,22 @@ const { chromium } = require('playwright');
   };
   await page.goto('file://' + path.resolve(__dirname, '..', 'index.html'));
 
+  // The new world's settings, grouped: Generated or Earth switches the list between land shapes and borders,
+  // and coming back finds the shape picked before.
+  {
+    const groups = await page.$$eval('.setup-group-h', hs => hs.map(h => h.textContent));
+    if (groups.join('|') !== 'The map|The nations|The challenge') errors.push('The new-world settings should be grouped as map, nations, challenge: ' + groups.join('|'));
+    await page.selectOption('#setup-model', 'archipelago');
+    await page.click('[data-setup-kind=earth]');
+    const earth = await page.evaluate(() => ({ model: document.querySelector('#setup-model').value, label: document.querySelector('#setup-model-lbl').textContent, n: document.querySelectorAll('#setup-model option').length }));
+    if (earth.model !== 'earth' || earth.label !== 'Borders' || earth.n !== 3) errors.push('Earth should offer its three kinds of borders: ' + JSON.stringify(earth));
+    await page.waitForTimeout(500);
+    await page.click('[data-setup-kind=generated]');
+    const back = await page.$eval('#setup-model', s => s.value);
+    if (back !== 'archipelago') errors.push('Switching back to a generated map should keep the land shape picked before: ' + back);
+    await page.selectOption('#setup-model', 'continents');
+  }
+
   // Sandbox: a generated world, two years of play, every tab and map mode.
   await page.fill('#setup-seed', 'smoke');
   await page.click('text=Generate world');
@@ -111,17 +127,17 @@ const { chromium } = require('playwright');
     const was3d = await page.evaluate(() => !!(App.map3d && App.map3d.active));
     if (was3d) await page.click('#map-3d');
     const life = await page.evaluate(() => {
-      for (let i = 0; i < 30; i++) MapLife.draw(performance.now(), MapLife.active());
+      for (let i = 0; i < 30; i++) MapLife.draw(MapLife.clock, MapLife.active());
       const s = MapLife.snap, kinds = [...new Set(MapLife.hits.map(h => h.kind))];
       const tips = kinds.map(k => MapLife.tipHtml(MapLife.hits.find(h => h.kind === k)));
-      MapLife.toggle(false); MapLife.draw(performance.now(), MapLife.active());
+      MapLife.toggle(false); MapLife.draw(MapLife.clock, MapLife.active());
       const offHits = MapLife.hits.length; MapLife.toggle(true);
       // A layer turned off draws none of its kind; news becomes a vignette where it happened.
-      MapLife.setLayer('trade', false); MapLife.draw(performance.now(), true);
+      MapLife.setLayer('trade', false); MapLife.draw(MapLife.clock, true);
       const tradeOff = MapLife.hits.some(h => h.kind === 'trade'); MapLife.setLayer('trade', true);
       const g = App.game, c = g.countries[g.player];
       g.log.push({ m: g.month, text: `Bank run in ${c.name}! Banks close their doors and savers lose a fifth of their money.`, kind: 'crisis', ids: [c.id] });
-      MapLife.draw(performance.now(), true);
+      MapLife.draw(MapLife.clock, true);
       const vig = MapLife.vignettes.find(v => v.cap === 'Bank run' && v.cid === c.id);
       g.log.pop();
       return { lanes: s ? s.lanes.length : 0, works: s ? s.works.length : 0, kinds, tips, offHits, tradeOff, vig: vig ? vig.prov === c.capital : null,
@@ -135,7 +151,64 @@ const { chromium } = require('playwright');
     if (life.tradeOff) errors.push('Life on the map still draws trade with its layer turned off');
     if (life.menu < 6) errors.push('The life-on-the-map menu should list everything and each layer: ' + life.menu);
     if (life.vig !== true) errors.push('A bank run in the player\'s nation should show as a vignette at its capital: ' + life.vig);
+    // Life keeps the game's time: paused, nothing moves however long the frames run; at a speed it moves,
+    // and faster at a faster speed.
+    const pace = await page.evaluate(() => {
+      const speed = App.speed, clearTimer = () => { clearInterval(App.timer); App.timer = null; };
+      const run = (s, frames) => { App.speed = s; MapLife.lastT = 0; const c0 = MapLife.clock; for (let i = 0; i <= frames; i++) MapLife.tick(1000 + i * 16); return MapLife.clock - c0; };
+      clearTimer();
+      const paused = run(0, 60), normal = run(2, 60), fast = run(4, 60);
+      // Ships stand still while paused: the same frame twice draws them in the same place.
+      App.speed = 0;
+      const spots = () => { MapLife.frame(performance.now()); return MapLife.hits.filter(h => h.kind === 'trade').map(h => Math.round(h.x) + ',' + Math.round(h.y)).join(' '); };
+      const a = spots(); const t = performance.now(); while (performance.now() - t < 120) { /* wall time passes */ }
+      const b = spots();
+      App.setSpeed(speed);
+      return { paused, normal, fast, still: a === b && a.length > 0 };
+    });
+    if (pace.paused !== 0) errors.push('Life on the map moves while the game is paused: ' + JSON.stringify(pace));
+    if (!(pace.normal > 0) || !(pace.fast > pace.normal)) errors.push('Life on the map should move at speed, faster at a faster speed: ' + JSON.stringify(pace));
+    if (!pace.still) errors.push('Ships and trains should stand still while the game is paused: ' + JSON.stringify(pace));
     if (was3d) await page.click('#map-3d');
+  }
+  // Life on the 3D tabletop: zoomed in, the same trade lanes drive the ships and goods trains, the same works
+  // smoke and the same building sites rise, as instanced models; zoomed out to the paper atlas it is all ink.
+  if (await page.evaluate(() => !!(App.map3d && App.map3d.active && App.map3d.life))) {
+    const life3d = await page.evaluate(() => {
+      const m = App.map3d, g = App.game, snap = MapLife.snap, cam = Object.assign({}, m.goal), style = m.styleMode;
+      const p = g.world.provinces[g.countries[g.player].capital];
+      const step = () => { m.placeCamera(m.cam); MapLife.frame3d(performance.now()); return m.updateLife(performance.now()); };
+      const n = k => m.life[k].mesh.geometry.instanceCount;
+      m.setStyleMode('relief');
+      m.goal.tx = p.lx; m.goal.tz = p.ly; m.goal.d = 40; m.cam = Object.assign({}, m.goal);
+      for (let i = 0; i < 40; i++) step();
+      const near = { ships: n('ships'), trains: n('locos'), cars: n('cars'), smoke: m.smokeMesh.geometry.instanceCount, sites: n('scaffolds'),
+        works: m.life.works.size, relief: MapLife.relief, vehicles: MapLife.vehicles(g, MapLife.time(performance.now())).length };
+      near.kinds = [...new Set(MapLife.hits.map(h => h.kind))];
+      // Paused, the ships and trains stand still however long the frames run.
+      const speed = App.speed; App.speed = 0;
+      const pose = () => ['ships', 'locos'].map(k => Array.from(m.life[k].posArr.slice(0, 4 * n(k))).concat(Array.from(m.life[k].scArr.slice(0, n(k)))).map(v => v.toFixed(4)).join(',')).join('|');
+      step(); const pose0 = pose(); const w0 = performance.now(); while (performance.now() - w0 < 120) { /* wall time passes */ }
+      step(); const still3d = pose() === pose0;
+      App.speed = speed;
+      MapLife.setLayer('trade', false); step();
+      const tradeOff = n('ships') + n('locos'); MapLife.setLayer('trade', true);
+      MapLife.toggle(false); const offAll = step(); MapLife.toggle(true);
+      m.setStyleMode('paper'); step();
+      const paper = { relief: MapLife.relief, kinds: [...new Set(MapLife.hits.map(h => h.kind))] };
+      m.setStyleMode(style); Object.assign(m.goal, cam); m.cam = Object.assign({}, cam); m.dirty = true;
+      return { near, tradeOff, offAll, paper, still3d, sites: Object.keys(snap.sites).length };
+    });
+    const nr = life3d.near;
+    if (!(nr.ships + nr.trains > 0) || nr.ships + nr.trains !== nr.vehicles) errors.push('The 3D map should carry every trade-lane ship and train: ' + JSON.stringify(nr));
+    if (nr.cars !== nr.trains * 2) errors.push('Each 3D goods train should pull two wagons: ' + JSON.stringify(nr));
+    if (!nr.works || !nr.smoke) errors.push('The 3D map should smoke at the industrial centres: ' + JSON.stringify(nr));
+    if (life3d.sites && !nr.sites) errors.push('The 3D map should show building sites: ' + JSON.stringify(nr));
+    if (nr.relief < 0.99 || nr.kinds.indexOf('trade') < 0) errors.push('Ships and trains on the 3D map should say what they are when hovered: ' + JSON.stringify(nr));
+    if (!life3d.still3d) errors.push('Ships and trains on the 3D map should stand still while the game is paused');
+    if (life3d.tradeOff) errors.push('The 3D map still draws ships or trains with the trade layer off');
+    if (life3d.offAll) errors.push('The 3D map still draws life with it turned off: ' + life3d.offAll);
+    if (life3d.paper.relief > 0.01 || life3d.paper.kinds.indexOf('trade') < 0) errors.push('Zoomed out to the paper atlas, the 3D map should draw life in ink: ' + JSON.stringify(life3d.paper));
   }
   // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on the Legislature page.
   await openTab('overview');
@@ -234,6 +307,9 @@ const { chromium } = require('playwright');
   // Social-reform laws (step 1): a pensions law puts a floor under the welfare slider, and the slider says so.
   const floorNote = await page.evaluate(() => { const c = App.game.countries[App.game.player]; c.laws.pensions = 'state'; c.econ.pensionFloor = Math.max(c.econ.pensionFloor || 0, 1); UI.renderTab(); const el = document.querySelector('#tab-body [data-floor="welfare"]'); return el ? el.textContent : null; });
   if (!floorNote || !/Floor set by law/.test(floorNote)) errors.push('The welfare slider should show the floor the pensions law sets: ' + JSON.stringify(floorNote));
+  // Step 2: the schooling and health-care laws put floors under education and health.
+  const eduNote = await page.evaluate(() => { const c = App.game.countries[App.game.player]; c.laws.schooling = 'secondary'; c.laws.healthcare = 'public'; UI.renderTab(); const e = document.querySelector('#tab-body [data-floor="education"]'), h = document.querySelector('#tab-body [data-floor="health"]'); return [e && e.textContent, h && h.textContent]; });
+  if (!eduNote[0] || !/universal secondary school/.test(eduNote[0]) || !eduNote[1] || !/public health service/.test(eduNote[1])) errors.push('The education and health sliders should show the floors the schooling and health-care laws set: ' + JSON.stringify(eduNote));
   // The jobless stay jobless (4c, step 1): who is out of work, where, and where they go.
   const jobless = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /^Out of work/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
   if (!jobless || !/Laborers: .* out of work/.test(jobless.tip) || !/back to farming/.test(jobless.tip)) errors.push('The Economy tab should show who is out of work and where they go: ' + JSON.stringify(jobless));
@@ -799,6 +875,10 @@ const { chromium } = require('playwright');
     let hit = -1;
     for (let k = 0; k < 40 && hit < 0; k++) hit = App.renderer.provinceAt(r.left + r.width * (0.3 + (k % 8) * 0.06), r.top + r.height * (0.3 + Math.floor(k / 8) * 0.1));
     if (hit < 0) out.push('no province under the 3D map');
+    // The railways on the tabletop are the network the nations built (railnet.js), the same one the 2D map draws.
+    m.updateState(App.game);
+    const net = railNetwork(App.game);
+    if (net.edges.length && !(m.railsMesh && m.railEdges === net.edges)) out.push('the 3D map does not lay the railway network the nations built');
     const sb = document.getElementById('map-style');
     if (sb) {
       const s0 = m.styleMode; sb.click(); const s1 = m.styleMode; sb.click(); const s2 = m.styleMode; sb.click(); const s3 = m.styleMode;
@@ -1014,6 +1094,18 @@ const { chromium } = require('playwright');
   await page.click('#btn-menu'); await page.click('.backdrop button:has-text("Play the campaign")');
   await drain();
   const objective = await page.textContent('#campaign-box .cb-obj');
+  // A new world started from the campaign leaves the campaign's card behind; going back to the campaign shows it again.
+  const cbHidden = () => page.evaluate(() => document.getElementById('campaign-box').classList.contains('hidden'));
+  // The title screen charts a preview world after a short pause (slower on CI): wait for it.
+  const hiddenSoon = () => page.waitForFunction(() => document.getElementById('campaign-box').classList.contains('hidden'), null, { timeout: 15000 }).then(() => true, () => false);
+  await page.evaluate(() => UI.showSetup(false));
+  if (!(await hiddenSoon())) errors.push('The campaign card stays on screen over the title screen');
+  await page.evaluate(() => { UI.closeAllModals(); App.cancelPreview(); });
+  if (await cbHidden()) errors.push('Back in the campaign from the title screen, its card should show again');
+  await page.evaluate(() => UI.showSetup(false)); await page.waitForFunction(() => App.preview, null, { timeout: 15000 });
+  await page.click('text=Generate world'); await page.evaluate(() => App.startAs(App.game.countries[0].id)); await drain();
+  await page.evaluate(() => App.step(true)); await drain();
+  if (!(await hiddenSoon())) errors.push('A new world started from the campaign still shows the campaign\'s card');
 
   console.log(`3D map: ${map3d}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
