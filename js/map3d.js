@@ -190,6 +190,8 @@ class Map3D {
     this.disposeMesh('ocean');
     this.disposeMesh('riversMesh');
     this.disposeMesh('roadsMesh');
+    this.disposeMesh('railsMesh');
+    this.railEdges = []; this.railCrossings = []; this._railSig = null; this._railMonth = null;
     this.disposeMesh('forestsMesh');
     this.disposeMesh('broadleafMesh');
     this.disposeMesh('citiesMesh');
@@ -778,16 +780,16 @@ class Map3D {
     this.scene.add(this.riversMesh);
   }
 
-  buildRoadsMesh(edges) {
-    if (!edges || !edges.length) return;
+  // A raised strip along each edge's points, draped over the relief: country roads (rail 0) or railway
+  // track (rail 1, ballast, ties and steel, wider for a main or trunk line).
+  buildStripMesh(edges, rail) {
+    if (!edges || !edges.length) return null;
     const positions = [], sides = [], dists = [], rails = [], indices = [];
-    this._roadVertRanges = [];
     let vOff = 0;
-    const halfW = 0.135;
     for (const e of edges) {
       const pts = e.pts;
       if (pts.length < 2) continue;
-      const startV = vOff;
+      const halfW = rail ? 0.11 + 0.025 * Math.max(1, e.level || 1) : 0.135;
       let acc = 0;
       for (let i = 0; i < pts.length; i++) {
         const p = pts[i], prev = pts[Math.max(0, i - 1)], next = pts[Math.min(pts.length - 1, i + 1)];
@@ -805,22 +807,20 @@ class Map3D {
         positions.push(rx, yR, rz);
         sides.push(-1, 1);
         dists.push(acc, acc);
-        rails.push(0, 0);
+        rails.push(rail, rail);
         if (i > 0) {
           const a = vOff + (i - 1) * 2, b = a + 1, c = a + 2, d = a + 3;
           indices.push(a, b, c, b, d, c);
         }
       }
       vOff += pts.length * 2;
-      this._roadVertRanges.push({ a: e.a, b: e.b, start: startV, end: vOff });
     }
-    if (!indices.length) return;
+    if (!indices.length) return null;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('aSide', new THREE.Float32BufferAttribute(sides, 1));
     geo.setAttribute('aDist', new THREE.Float32BufferAttribute(dists, 1));
-    this._roadRailAttr = new THREE.Float32BufferAttribute(rails, 1);
-    geo.setAttribute('aRail', this._roadRailAttr);
+    geo.setAttribute('aRail', new THREE.Float32BufferAttribute(rails, 1));
     geo.setIndex(indices);
     const mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -831,12 +831,31 @@ class Map3D {
       depthWrite: false,
       side: THREE.DoubleSide,
       polygonOffset: true,
-      polygonOffsetFactor: -3,
-      polygonOffsetUnits: -3,
+      polygonOffsetFactor: rail ? -4 : -3,
+      polygonOffsetUnits: rail ? -4 : -3,
     });
-    this.roadsMesh = new THREE.Mesh(geo, mat);
-    this.roadsMesh.renderOrder = 2;
-    this.scene.add(this.roadsMesh);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = rail ? 3 : 2;
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  // Country roads between neighbouring towns (scenery: the simulation has no roads).
+  buildRoadsMesh(edges) {
+    this.roadsMesh = this.buildStripMesh(edges, 0);
+  }
+
+  // The railways the nations have built (infra.js), laid along the same network the 2D map draws
+  // (railnet.js: routed around the mountains). Rebuilt when a line opens, decays or changes hands.
+  buildRailsMesh(game) {
+    this.disposeMesh('railsMesh');
+    this.railEdges = [];
+    if (!game || typeof railNetwork !== 'function') return;
+    const net = railNetwork(game);
+    this._railSig = net.sig;
+    this.railEdges = net.edges;
+    this.railsMesh = this.buildStripMesh(net.edges, 1);
+    this.railCrossings = typeof findRiverCrossings === 'function' && this.riverPaths ? findRiverCrossings(net.edges, this.riverPaths) : [];
   }
 
   // Lush, organically clustered multi-species 3D forests: alpine/boreal spruce conifers
@@ -1058,12 +1077,14 @@ class Map3D {
     // Modeled 3D arched stone & riveted-iron truss bridges where roads/railways cross rivers!
     if (this.riverCrossings && this.riverCrossings.length) {
       for (const br of this.riverCrossings) {
-        const edge = this.roadEdges && this.roadEdges[br.edgeIdx];
-        const isRail = !!(edge && (caps.has(edge.a) || caps.has(edge.b) ||
-          ((typeof provinceIndustry === 'function' ? provinceIndustry(provinces[edge.a]) + provinceIndustry(provinces[edge.b]) : 0) > 0.14)));
         const by = Math.max(0.03, this.rawElevation(br.x, br.z));
-        stampBridge(B, br.x, by, br.z, br.yaw, br.span, isRail);
+        stampBridge(B, br.x, by, br.z, br.yaw, br.span, false);
       }
+    }
+    // Iron truss bridges where the railways actually built cross a river.
+    for (const br of this.railCrossings || []) {
+      const by = Math.max(0.03, this.rawElevation(br.x, br.z));
+      stampBridge(B, br.x, by, br.z, br.yaw, br.span, true);
     }
 
     if (B.count > 0) {
@@ -1341,24 +1362,15 @@ class Map3D {
     }
 
     // Build/refresh 3D city skylines & road-vs-rail state when game year or capitals change.
+    // The railway network first: the bridges in the city mesh stand where its tracks cross rivers.
+    if (this._railMonth !== game.month || !this.railsMesh && this._railSig == null) {
+      this._railMonth = game.month;
+      if (typeof railNetwork === 'function' && railNetwork(game).sig !== this._railSig) { this.buildRailsMesh(game); this._citySig = null; this.dirty = true; }
+    }
     const citySig = `${Math.floor((game.month || 0) / 12)}|${game.countries.map(c => c.alive ? c.capital : -1).join(',')}`;
     if (this._citySig !== citySig) {
       this._citySig = citySig;
       this.buildCitiesMesh(game);
-      if (this._roadRailAttr && this._roadVertRanges) {
-        const arr = this._roadRailAttr.array;
-        const caps = new Set();
-        for (const c of game.countries) if (c.alive && c.capital >= 0) caps.add(c.capital);
-        for (let ei = 0; ei < this._roadVertRanges.length; ei++) {
-          const rg = this._roadVertRanges[ei];
-          const pa = provs[rg.a], pb = provs[rg.b];
-          const ind = ((typeof provinceIndustry === 'function' ? provinceIndustry(pa) + provinceIndustry(pb) : 0) > 0.12) ||
-                      caps.has(rg.a) || caps.has(rg.b) || (ei % 2 === 0);
-          const v = ind ? 1 : 0;
-          for (let k = rg.start; k < rg.end; k++) arr[k] = v;
-        }
-        this._roadRailAttr.needsUpdate = true;
-      }
     }
 
     // Update seasonal atmosphere phase and subtle annual sun inclination shift.
@@ -1561,6 +1573,7 @@ class Map3D {
       if (this.broadleafMesh) this.broadleafMesh.visible = showProps;
       if (this.citiesMesh) this.citiesMesh.visible = showProps;
       if (this.roadsMesh) this.roadsMesh.visible = paper < 0.62;
+      if (this.railsMesh) this.railsMesh.visible = paper < 0.62;
       if (this.trainsLocoMesh) this.trainsLocoMesh.visible = showProps;
       if (this.trainsCarMesh) this.trainsCarMesh.visible = showProps;
       if (this.shipsMesh) this.shipsMesh.visible = showProps;
