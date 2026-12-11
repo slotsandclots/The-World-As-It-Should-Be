@@ -373,8 +373,29 @@ Object.assign(UI, {
     if (!R) return '';
     const O = LAW_CATS[R.cat].opts[R.opt], sup = R.support != null ? R.support : lawSupport(g, c, R.cat, R.opt);
     return `<div class="alert info"><b>Bill under debate:</b> ${esc(LAW_CATS[R.cat].name)}: ${esc(O.name)}${bar('Progress', R.progress)}
-        <div class="small">Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b> ${sup >= 0.5 ? '(passing)' : '(stalled: it may be voted down)'} · ${R.months} months</div>
+        <div class="small">Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b> ${sup >= 0.5 ? '(passing)' : '(stalled: it may be voted down)'} · ${R.months} months</div>${this.lawVotersHtml(c, g, R)}
         <div style="display:flex;gap:6px;margin-top:6px"><button data-act="lawact" data-a="abandon">Withdraw</button><button class="danger" data-act="lawact" data-a="decree">${this.forceLabel(c, g, R)}</button></div>${this.forceHtml(c, g, R)}</div>`;
+  },
+
+  // How each party votes on the law reform in parliament, and, beside a party against that would take
+  // one, the promise that would win its votes (laws.js lawPromise): a budget line held for two years.
+  lawVotersHtml(c, g, R) {
+    if (typeof lawVoters !== 'function' || !(GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham)) return '';
+    const V = lawVoters(g, c, R.cat, R.opt).sort((a, b) => b.seats - a.seats);
+    if (!V.length) return '';
+    const row = v => {
+      let act = '';
+      if (!v.yes) {
+        const no = lawPromiseRefusal(g, c, v), T = no ? null : lawPromiseTerm(g, c, v);
+        if (no) act = ` <span class="muted" title="${esc(no)}">no promise</span>`;
+        else if (T) {
+          const what = `${T.label} ${T.dir > 0 ? 'at least' : 'at most'} ${policyLabel(T.key, T.to)}`;
+          act = ` <button class="small" data-act="lawact" data-a="promise" data-p="${esc(String(v.id))}" title="Promise them ${esc(what.toLowerCase())} for two years, once this law passes. No money, but it binds the sliders; breaking it means they will not take our word for five years and legitimacy falls.">Promise: ${esc(what)}</button>`;
+        }
+      }
+      return `<div class="kv small"><span><span class="swatch" style="background:${v.color};width:10px;height:10px"></span> ${esc(v.name)}${v.gov ? ' <span class="muted">(government)</span>' : ''}${v.promised ? ' <span class="muted">(a promise)</span>' : ''}</span><span><span class="${v.yes ? 'good' : 'bad'}">${v.yes ? 'for' : 'against'}</span> · ${v.seats} seats${act}</span></div>`;
+    };
+    return `<div class="small" style="margin-top:4px">${V.map(row).join('')}</div>`;
   },
 
   // The chamber that passes bills, named for the regime (the owner's decision: a Legislature window).
