@@ -2195,9 +2195,13 @@ test('flows at their source: rates stay rates on a shorter step, and stocks move
     assert(near(w.gdp[i], m.gdp[i], 0.05), `monthly GDP is a rate, the same on a weekly step (${w.gdp[i]} vs ${m.gdp[i]})`);
     assert(near(w.target[i], m.target[i], 1e-9), 'the reserve target is three months of imports on any step');
     if (m.state[i] > 1) assert(near(w.state[i], m.state[i] * 0.25, 0.05), `the state fund grows by a quarter of a month in a week (${w.state[i]} vs ${m.state[i]})`);
-    if (m.invest[i] > 1) assert(near(w.invest[i], m.invest[i] * 0.25, 0.1), `private savings flow into investment by the week (${w.invest[i]} vs ${m.invest[i]})`);
+    // Profits, and so savings, also follow the sticky wage bills, which close a week's share of their gap to the
+    // target (a stock): a nation whose wage bills stand far above target saves a little less on a weekly step.
+    if (m.invest[i] > 1) assert(near(w.invest[i], m.invest[i] * 0.25, 0.2), `private savings flow into investment by the week (${w.invest[i]} vs ${m.invest[i]})`);
     assert(near(w.rev[i], m.rev[i] * 0.25, 0.05) && near(w.spend[i], m.spend[i] * 0.25, 0.05), 'the budget books a quarter of a month in a week, revenue and spending alike');
   }
+  const sum = a => a.reduce((s, x) => s + Math.max(0, x), 0);
+  assert(near(sum(w.invest), sum(m.invest) * 0.25, 0.05), `the world's private savings flow into investment by the week (${sum(w.invest)} vs ${sum(m.invest)})`);
 });
 
 test('a banking crisis counts down by the week, and the player sees whole months', () => {
@@ -7075,8 +7079,11 @@ test('social-reform laws, step 1: pensions and unemployment insurance set floors
     const txt = demandText(c, 'labor'); enactDemand(g, c, 'labor'); const after = c.laws.pensions + '/' + c.laws.unemployment;
     // An AI government lifts welfare to the floor its laws set.
     const a = g.countries[1]; a.laws.pensions = 'state'; for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
-    const aFloor = spendFloor(a, 'welfare'); a.policy.welfare = aFloor * 0.3; a.debt = a.debt || {}; a.treasury = Math.abs(a.treasury);
-    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    let aFloor = spendFloor(a, 'welfare'); a.policy.welfare = aFloor * 0.3; a.debt = a.debt || {}; a.treasury = Math.abs(a.treasury);
+    // The law is held (an AI government may repeal it in some worlds, and then it owes no floor), and the state
+    // kept out of debt (a bond market forcing cuts lets it break the promise, by design).
+    for (let i = 0; i < 36; i++) { a.laws.pensions = 'state'; a.treasury = Math.max(a.treasury, 0); tick(g); g.pending.length = 0; }
+    a.laws.pensions = 'state'; aFloor = spendFloor(a, 'welfare');
     const aiWel = a.alive ? a.policy.welfare : 99;
     const outlook = socialLawOutlook(c, 'pensions', 'none') + ' | ' + socialLawOutlook(c, 'unemployment', 'generous');
     const saved = deserializeGame(serializeGame(g));
