@@ -6585,6 +6585,33 @@ test('inventories (4c step 5): unsold goods beyond the usual go into stock, over
   assert(r.summary && r.months > 0, 'the Economy tab summary reads the stockrooms: ' + JSON.stringify(r));
 });
 
+test('price controls (4c step 7): fixed prices hold in the shops, queues form, a black market grows with the gap, and lifting them restores the free price', () => {
+  const r = run(`(() => {
+    const g = createGame('pc-1', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let m = 0; m < 12; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && GOOD_KEYS.some(k => x.econ.prices[k] > GOODS[k].base * 1.3));
+    const k = GOOD_KEYS.find(k => c.econ.prices[k] > GOODS[k].base * 1.3), E = c.econ;
+    // A copy of the same world without the controls, to compare against.
+    const h = deserializeGame(serializeGame(g)), hc = h.countries[c.id];
+    c.laws.prices = 'all';
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; tick(h); h.pending.length = 0; }
+    const f0 = hc.econ.fulfill[k], d0 = hc.econ.D[k], d1 = E.D[k];
+    const cap = priceCapOf(c, k), B = E.black && E.black[k], S = priceControlSummary(c);
+    const shop = E.prices[k], free = E.pFree && E.pFree[k], f1 = E.fulfill[k];
+    const corrupt = blackShare({ corruption: 80, laws: c.laws }, 1), honest = blackShare({ corruption: 5, laws: c.laws }, 1), small = blackShare({ corruption: 80, laws: c.laws }, 0.2);
+    const staplesOnly = priceCapOf({ laws: { prices: 'staples' } }, 'grain') > 0 && priceCapOf({ laws: { prices: 'staples' } }, 'steel') === 0;
+    c.laws.prices = 'free';
+    for (let m = 0; m < 2; m++) { tick(g); g.pending.length = 0; }
+    return { k, d0, d1, cap, shop, free, bm: B ? B.share : null, black: B ? B.price : null, f0, f1, listed: !!(S && S.goods.some(x => x.g === k)), corrupt, honest, small, staplesOnly, after: E.prices[k], cleared: !(E.pFree && E.pFree[k]) };
+  })()`);
+  assert(r.free > r.cap && r.shop < r.free && r.shop >= r.cap, 'the shops sell near the fixed price while the free price is followed underneath: ' + JSON.stringify(r));
+  assert(r.bm > 0 && r.black > r.free, 'a black market sells a share at more than the free price: ' + JSON.stringify(r));
+  assert(r.d1 > r.d0 && r.f1 < r.f0, 'at the fixed price more is wanted and more go without: ' + JSON.stringify(r));
+  assert(r.corrupt > r.honest && r.small < r.corrupt, 'the black market grows with corruption and with the gap: ' + JSON.stringify(r));
+  assert(r.staplesOnly && r.listed, 'staples cover bread but not steel, and the Economy tab lists the controlled goods: ' + JSON.stringify(r));
+  assert(r.cleared && r.after > r.cap, 'lifting the controls lets the price rise to the market again: ' + JSON.stringify(r));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

@@ -53,13 +53,22 @@ const LAW_CATS = {
   },
   economy: {
     name: 'Economic system', opts: {
-      agrarian: { name: 'Agrarian estates', desc: 'Landed estates dominate farming, slowing peasant migration into factories and raising industrial build costs.', fx: { clergy: 6, business: 4, workers: -6, intelligentsia: -4, growth: -0.0002 }, pos: [0.5, 0.5] },
-      laissezFaire: { name: 'Laissez-faire', desc: 'Private capital rules unhindered: highest reinvestment and open trade, no state subsidies or nationalization.', fx: { business: 12, workers: -6, growth: 0.0003, unrest: 2 }, pos: [0.9, 0] },
+      agrarian: { name: 'Agrarian estates', desc: 'Landed estates dominate farming, slowing peasant migration into factories and raising industrial build costs.', fx: { clergy: 6, business: 4, workers: -6, intelligentsia: -4 }, pos: [0.5, 0.5] },
+      laissezFaire: { name: 'Laissez-faire', desc: 'Private capital rules unhindered: highest reinvestment and open trade, no state subsidies or nationalization.', fx: { business: 12, workers: -6 }, pos: [0.9, 0] },
       interventionist: { name: 'Interventionist', desc: 'A mixed market economy where the state may regulate, subsidize, nationalize or privatize industries.', fx: {}, pos: [0, 0] },
       corporatist: { name: 'Corporatism', desc: 'State, syndicates and unions share profits (70/15/15) and dampen wage cuts and layoffs.', fx: { business: 6, military: 3, workers: -2, freedom: -4 }, pos: [0.45, 0.65] },
       stateCapitalism: { name: 'State capitalism', desc: 'Private firms coexist with a 40% state stake in industry and extraction, funding cheaper state projects.', fx: { intelligentsia: 3, business: -4, workers: 2 }, pos: [-0.25, 0.35] },
-      cooperative: { name: 'Worker cooperatives', desc: 'Workers and clerks own enterprises collectively: 70% of profits go to labor and 30% reinvest into cooperative capital.', fx: { workers: 14, intelligentsia: 4, business: -18, unrest: -2 }, pos: [-0.75, -0.35] },
-      planned: { name: 'Planned economy', desc: 'All enterprises belong to the state: ministries direct output, no private owners or wage-squeeze layoffs.', fx: { business: -20, workers: 8, growth: -0.0003, corruption: 6 }, pos: [-1, 0.6] },
+      cooperative: { name: 'Worker cooperatives', desc: 'Workers and clerks own enterprises collectively: 70% of profits go to labor and 30% reinvest into cooperative capital.', fx: { workers: 14, intelligentsia: 4, business: -18 }, pos: [-0.75, -0.35] },
+      planned: { name: 'Planned economy', desc: 'All enterprises belong to the state: ministries direct output, no private owners or wage-squeeze layoffs.', fx: { business: -20, workers: 8 }, pos: [-1, 0.6] },
+    },
+  },
+  // 4c, step 7 (economy.js, PRICE_CTRL): price ceilings on the staples or on every good. Demand above what is
+  // supplied at the fixed price goes unserved (queues), and a black market grows with the gap.
+  prices: {
+    name: 'Price controls', opts: {
+      free: { name: 'Free prices', desc: 'The market sets every price.', fx: { business: 3 }, pos: [0.5, -0.1] },
+      staples: { name: 'Fixed prices for staples', desc: 'Bread, clothing and fuel may not sell above their usual price. Cheap when there is enough, queues and a black market when there is not, and less reason to make more.', fx: { workers: 5, business: -5 }, pos: [-0.4, 0.3] },
+      all: { name: 'All prices fixed', desc: 'The state fixes the price of every good at its usual level. Shortages show as queues rather than prices, and a black market sells what the queues cannot get.', fx: { workers: 3, business: -12, intelligentsia: -3 }, pos: [-0.9, 0.7] },
     },
   },
   policing: {
@@ -126,6 +135,9 @@ const LAW_PRESETS = {
   councilRepublic: { head: 'elected', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'secular', labor: 'unions', economy: 'cooperative', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'equal', migration: 'limited' },
   corporateState: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'banned', church: 'tolerant', labor: 'none', economy: 'corporatist', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'centralBank', banking: 'unregulated', citizenship: 'restricted', migration: 'open' },
 };
+
+// Price controls (4c step 7): planned economies fix every price, the war economies of the right the staples.
+for (const gv in LAW_PRESETS) LAW_PRESETS[gv].prices = gv === 'communist' ? 'all' : gv === 'fascist' ? 'staples' : 'free';
 
 const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'army', ...FACTION_KEYS];
 
