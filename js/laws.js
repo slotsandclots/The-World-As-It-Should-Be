@@ -300,8 +300,8 @@ function lawVoters(game, c, cat, opt) {
     const party = c.parties.find(p => p.id === r.id);
     if (!party) continue;
     const gain = d(party, cur) - d(party, nxt) + (gov.has(r.id) ? 0.25 : 0);
-    const promised = !!(P && P[r.id]);
-    out.push({ id: r.id, name: party.name, color: party.color, seats: r.seats, gain, gov: gov.has(r.id), yes: gain > 0 || promised, promised });
+    const promised = !!(P && P[r.id]), dealt = !!(R && R.cat === cat && R.opt === opt && R.dealt && R.dealt[r.id]);
+    out.push({ id: r.id, name: party.name, color: party.color, seats: r.seats, gain, gov: gov.has(r.id), yes: gain > 0 || promised || dealt, promised, dealt });
   }
   return out;
 }
@@ -314,7 +314,39 @@ function lawVoters(game, c, cat, opt) {
 const LAW_PROMISE = {
   REACH: -0.3,    // a party whose stake in the law is worse than this will not be bought with a promise
   AI_ROOM: 0.6,   // an AI government whose deficit is past this share of what lenders will fund makes no costly promise
+  DEAL_REACH: -0.2, // money for its regions wins only a party less against the law than this (a promise reaches further)
 };
+// Money for a party's regions as a deal for a law (as for a budget, budgetbill.js budgetDeal): the same price
+// per share of the seats, spent in the provinces the party won, in wages and contracts (moneyForRegions).
+function lawDealCost(game, c, v) {
+  const tot = (c.lastElection && c.lastElection.results || []).reduce((t, r) => t + r.seats, 0) || 1;
+  return BUDGET_BILL.DEAL * (v.seats / tot) * (c.gdpNom || c.gdp);
+}
+function lawDealRefusal(game, c, v) {
+  if (v.yes) return null;
+  if (v.gain <= LAW_PROMISE.DEAL_REACH) return 'The law goes too far against them for money to win them over.';
+  return null;
+}
+function lawDeal(game, c, id) {
+  const R = c.reform;
+  if (!R) return { ok: false, msg: 'No reform is before parliament.' };
+  if (!(GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham)) return { ok: false, msg: 'Only a parliament votes party by party.' };
+  const v = lawVoters(game, c, R.cat, R.opt).find(x => String(x.id) === String(id));
+  if (!v) return { ok: false, msg: 'No such party in parliament.' };
+  if (v.yes) return { ok: false, msg: `${v.name} already back the bill.` };
+  const no = lawDealRefusal(game, c, v);
+  if (no) return { ok: false, msg: `${v.name}: ${no}` };
+  const cost = lawDealCost(game, c, v);
+  if (c.treasury - cost < -(c.gdpNom || c.gdp)) return { ok: false, msg: 'The treasury cannot borrow any more.' };
+  if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -cost); else c.treasury -= cost;
+  const landed = moneyForRegions(game, c, v.id, cost);
+  R.dealt = Object.assign({}, R.dealt, { [v.id]: true });
+  R.support = lawSupport(game, c, R.cat, R.opt);
+  if (game.stats) game.stats.lawDeals = (game.stats.lawDeals || 0) + 1;
+  const law = LAW_CATS[R.cat].opts[R.opt].name;
+  logNews(game, `${c.name}: the ${v.name} back "${law}" in return for money for their regions${landed.where ? `, ${landed.where}` : ''}.`, 'gov', [c.id]);
+  return { ok: true, msg: `${v.name} will vote for "${law}": ${fmtMoney(cost)} for their regions${landed.where ? ` (${landed.where})` : ''}.` };
+}
 function lawPromiseRefusal(game, c, v) {
   if (v.yes) return null;
   if (typeof partyDistrustOf === 'function' && partyDistrustOf(game, c, v.id) > 0) return 'We broke a promise to them lately: they will not take our word.';
@@ -370,6 +402,13 @@ function aiLawPromises(game, c) {
   const V = lawVoters(game, c, R.cat, R.opt), tot = V.reduce((t, v) => t + v.seats, 0) || 1;
   let need = 0.5 - V.reduce((t, v) => t + (v.yes ? v.seats : 0), 0) / tot;
   const pick = [];
+  // Money first, as for a budget: the nearest parties that would deal, if together they make the majority
+  // and cost no more than an AI government spends on a budget's deals, and the treasury can borrow it.
+  if (!strapped && typeof BUDGET_BILL !== 'undefined') {
+    let need0 = need, cost = 0; const buy = [];
+    for (const v of V.filter(v => !v.yes && !lawDealRefusal(game, c, v)).sort((a, b) => b.gain - a.gain)) { if (need0 <= 0) break; buy.push(v); need0 -= v.seats / tot; cost += lawDealCost(game, c, v); }
+    if (need0 <= 0 && buy.length && cost <= BUDGET_BILL.AI_DEAL_MAX * gdp && c.treasury - cost >= -gdp * 0.6) { for (const v of buy) lawDeal(game, c, v.id); return true; }
+  }
   for (const v of V.filter(v => { if (v.yes || lawPromiseRefusal(game, c, v)) return false; const T = lawPromiseTerm(game, c, v); return T && keepable(T); }).sort((a, b) => b.gain - a.gain)) {
     if (need <= 0) break;
     pick.push(v); need -= v.seats / tot;
@@ -605,6 +644,7 @@ function lawAction(game, action, arg) {
   }
   if (action === 'decree') return forceLaw(game, c);
   if (action === 'promise') return lawPromise(game, c, arg);
+  if (action === 'deal') return lawDeal(game, c, arg);
   return { ok: false, msg: 'No such action.' };
 }
 

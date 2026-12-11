@@ -6830,7 +6830,16 @@ test('a party against a law reform can be won over with a promise that binds onc
       c.reform = null; } if (lapsed) break; }
     // A party far against the law will not take one.
     const far = { id: -1, yes: false, gain: -1 };
-    return { ok: res.ok, sup0, sup1, pending: !!pr, kept, bound, lapsed, farNo: !!lawPromiseRefusal(g, c, far) };
+    // Money for a party's regions wins its votes too, paid from the treasury into its provinces.
+    c.promises = []; let deal = null;
+    for (const cat of LAW_KEYS) { for (const opt in LAW_CATS[cat].opts) { if (opt === c.laws[cat]) continue;
+      c.reform = { cat, opt, progress: 0, months: 0 };
+      const v = lawVoters(g, c, cat, opt).find(v => !v.yes && !lawDealRefusal(g, c, v));
+      if (v) { const t0 = c.treasury, cost = lawDealCost(g, c, v), s0 = lawSupport(g, c, cat, opt), r = lawDeal(g, c, v.id);
+        deal = { ok: r.ok, paid: t0 - c.treasury, cost, up: lawSupport(g, c, cat, opt) > s0, dealt: !!lawVoters(g, c, cat, opt).find(x => x.id === v.id).dealt }; break; }
+      c.reform = null; } if (deal) break; }
+    c.reform = null;
+    return { ok: res.ok, sup0, sup1, pending: !!pr, kept, bound, lapsed, farNo: !!lawPromiseRefusal(g, c, far), deal, farDeal: !!lawDealRefusal(g, c, { id: -1, yes: false, gain: -0.25 }) };
   })()`);
   assert(!r.skip, 'the test world should have a free state with a bill some party opposes: ' + JSON.stringify(r));
   assert(r.ok && r.pending && r.sup1 > r.sup0, 'the promise wins the party\'s seats for the bill: ' + JSON.stringify(r));
@@ -6838,6 +6847,8 @@ test('a party against a law reform can be won over with a promise that binds onc
   assert(r.bound, 'the promise binds for two years once the law passes: ' + JSON.stringify(r));
   assert(!r.lapsed || (r.lapsed.left === 0 && r.lapsed.legit === 0 && r.lapsed.distrust === 0), 'a withdrawn bill lets the promise lapse without betrayal: ' + JSON.stringify(r));
   assert(r.farNo, 'a party far against the law will not take a promise: ' + JSON.stringify(r));
+  assert(!r.deal || (r.deal.ok && Math.abs(r.deal.paid - r.deal.cost) < 1e-6 * Math.max(1, r.deal.cost) && r.deal.up && r.deal.dealt), 'money for its regions wins a party\'s votes, paid from the treasury: ' + JSON.stringify(r.deal));
+  assert(r.farDeal, 'money does not reach as far as a promise: ' + JSON.stringify(r));
 });
 
 test('inventories (4c step 5): unsold goods beyond the usual go into stock, overstocked firms cut output, and stock sells off', () => {
