@@ -885,6 +885,8 @@ function transferProvince(game, pid, to) {
   // (the people already there stay as they are; step 3 decides how they fare).
   if (fromId < 0) {
     pr.owner = to; pr.core = to; pr.conquered = null;
+    // The economy seeds the province's own records (housing, jobs) when it first counts it.
+    delete pr.housing;
     game.neighborCache = {}; game.mapDirty = true;
     recomputeCountry(game, game.countries[to]);
     return;

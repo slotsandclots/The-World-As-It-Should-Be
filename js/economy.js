@@ -929,21 +929,22 @@ function ownedProvinces(game) {
   return P;
 }
 
-// Unclaimed land's people (ROADMAP 14f) live off their own land, outside any market: births and deaths as
-// anywhere (naturalGrowth, with no state's healthcare), more deaths as the land fills up, and a subsistence
-// living standard set by how crowded the land is (UNCLAIMED_LIFE.SOL when the land is roomy, down to a
-// third of it when it is full). Nothing is bought, sold or taxed there until a nation claims it.
-const UNCLAIMED_LIFE = { SOL: 9 };
+// Unclaimed land's people (ROADMAP 14f) live off their own land, outside any market. What they eat is what
+// the land yields: food per head is the land's subsistence capacity (peasantLandCap: its arable land, pasture
+// and size, farmed without a state's techniques) against the people on it. Births and deaths follow as
+// anywhere (naturalGrowth) with no state's healthcare, and the living standard is a subsistence one that
+// falls as food per head does (UNCLAIMED_LIFE.SOL is a peasant's living with enough to eat, near what poor
+// peasants under a state have). Nothing is bought, sold or taxed there until a nation claims it.
+const UNCLAIMED_LIFE = { SOL: 9, NO_STATE: { policy: { health: 0 } } };
 function tickUnclaimed(game) {
   for (const p of game.world.provinces) {
     if (p.owner >= 0 || !p.pops) continue;
     const load = typeof carryingLoadOf === 'function' ? carryingLoadOf(p, null) : 0;
-    const fb = clamp(1.25 - load, 0.4, 1);
-    const g = naturalGrowth(p, fb, null, load).net;
+    const fb = clamp(peasantLandCap(p, null) / Math.max(1, p.pop), 0.4, 1);
+    const g = naturalGrowth(p, fb, UNCLAIMED_LIFE.NO_STATE, load).net;
     for (const t of POP_KEYS) p.pops[t] *= 1 + g;
     p.pop = POP_KEYS.reduce((a, t) => a + p.pops[t], 0);
     if (p.sol) p.sol.peasants = UNCLAIMED_LIFE.SOL * fb;
-    p.housing = p.housing || 0;
   }
 }
 
