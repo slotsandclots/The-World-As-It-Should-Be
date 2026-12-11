@@ -208,7 +208,7 @@ function foundFirm(game, c, type, opts) {
   const f = {
     id: B.next++, name: firmName(rng, c, game, ch, type, seat.id, taken), founded: game.month, seat: seat.id,
     sector: BUILDINGS[type].kind, core: type, color: firmColorFor(c, rng), ch,
-    profit: 0, profitY: 0, jobs: 0, levels: 0, hist: [],
+    profit: 0, profitY: 0, jobs: 0, levels: 0, hist: [], cash: 0, debt: 0, distress: 0, // its books open empty
   };
   // Where the line clusters: the largest holdings first, until most of the line is covered.
   let covered = 0, took = 0;
@@ -566,7 +566,7 @@ function firmQuarter(game, c, F) {
   const capOk = (f, add) => f.sector === 'Agriculture' || IS.priv <= 0 || ((IS.by[f.id] || 0) + add) / IS.priv <= FIRM_MONEY.CONC_CAP;
   let opts = null;
   for (const f of F.slice().sort(() => rng() - 0.5)) {
-    if (f.cash == null) continue;
+    if (f.cash == null || f.founded === game.month) continue; // a firm acts from its first full month
     const app = firmAppetite(f), hurdle = firmHurdle(f);
     // 1. Build: in its own lines and the lines that feed them, where the return clears its hurdle.
     const lines = new Set(Object.keys(f._byType || {}));
