@@ -6871,7 +6871,7 @@ test('social-reform laws, step 1: pensions and unemployment insurance set floors
     // Unemployment insurance follows its law.
     const rates = ['none', 'basic', 'generous'].map(o => { c.laws.unemployment = o; return uiRate(c); });
     // The labor movement's ladder: the lower law first, pensions on a tie, welfare once both are at the top.
-    const ladder = [];
+    const ladder = []; c.laws.healthcare = 'public';
     for (const [p, u] of [['none', 'none'], ['contributory', 'none'], ['contributory', 'basic'], ['state', 'generous']]) { c.laws.pensions = p; c.laws.unemployment = u; const d = laborDemand(c); ladder.push(d ? d.cat + ':' + d.opt : 'welfare'); }
     c.laws.pensions = 'contributory'; c.laws.unemployment = 'basic'; c.reform = null; c.policy.welfare = 3;
     const txt = demandText(c, 'labor'); enactDemand(g, c, 'labor'); const after = c.laws.pensions + '/' + c.laws.unemployment;
@@ -6895,6 +6895,57 @@ test('social-reform laws, step 1: pensions and unemployment insurance set floors
   assert(r.txt === 'Enact state pension' && r.after === 'state/basic', 'meeting the demand enacts it: ' + JSON.stringify(r));
   assert(r.aiWel >= r.aFloor * 0.9, 'an AI government pays the floor its laws set: ' + JSON.stringify(r));
   assert(/% of GDP/.test(r.outlook), 'the law cards say what it costs: ' + r.outlook);
+  assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
+});
+
+test('social-reform laws, step 2: health care and schooling set floors, who is cared for and how far literacy can reach', () => {
+  const r = run(`(() => { const g = createGame('social2', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 13; i++) { tick(g); g.pending.length = 0; }
+    const allPresets = Object.keys(LAW_PRESETS).every(k => LAW_CATS.healthcare.opts[LAW_PRESETS[k].healthcare] && LAW_CATS.schooling.opts[LAW_PRESETS[k].schooling]);
+    const presets = LAW_PRESETS.democracy.healthcare + '/' + LAW_PRESETS.democracy.schooling + ' ' + LAW_PRESETS.absMonarchy.healthcare + '/' + LAW_PRESETS.absMonarchy.schooling;
+    // Floors follow the laws.
+    const floors = ['private', 'insurance', 'public'].map(o => { c.laws.healthcare = o; return spendFloor(c, 'health'); }).concat(['church', 'primary', 'secondary'].map(o => { c.laws.schooling = o; return spendFloor(c, 'education'); }));
+    // Who is cared for: under private care the poor get less than the rich; under a public service alike.
+    c.policy.health = 3;
+    c.laws.healthcare = 'private'; const privP = healthCareOf(c, 'peasants'), privC = healthCareOf(c, 'capitalists');
+    c.laws.healthcare = 'insurance'; const insW = healthCareOf(c, 'workers'), insP = healthCareOf(c, 'peasants');
+    c.laws.healthcare = 'public'; const pubP = healthCareOf(c, 'peasants'), pubC = healthCareOf(c, 'capitalists');
+    // Below the floor: the care reaches fewer, and the workers count it against us.
+    const pA = Object.assign({}, c.policy, { health: 3 }), pB = Object.assign({}, c.policy, { health: 0.5 });
+    const wA = interestTargets(g, c, pA).ft.workers, wB = interestTargets(g, c, pB).ft.workers;
+    c.policy.health = 0.5; const shortP = healthCareOf(c, 'peasants') / (0.5 / 6); c.policy.health = 3;
+    // Schooling: the ceiling on literacy; the schools are the education budget.
+    c.policy.education = 5;
+    const lit = ['church', 'primary', 'secondary'].map(o => { c.laws.schooling = o; return literacyTarget(c, 0.97); });
+    c.laws.schooling = 'secondary';
+    const iA = interestTargets(g, c, Object.assign({}, c.policy, { education: 5 })).ft.intelligentsia, iB = interestTargets(g, c, Object.assign({}, c.policy, { education: 1 })).ft.intelligentsia;
+    c.policy.education = 5;
+    // The liberal movement asks for the next schooling rung under free elections; the clergy's demand is met by church schools.
+    const free = GOVS[c.gov].elections === 'free';
+    c.laws.schooling = 'church'; const sd = schoolDemand(c), clerMet = MOVEMENTS.clerical.demand.met(c);
+    c.laws.schooling = 'secondary'; const sdTop = schoolDemand(c);
+    c.flags.clericalSchools = true; c.laws.schooling = 'church'; enactLaw(g, c, 'schooling', 'primary'); const flagCleared = !c.flags.clericalSchools;
+    // The labor movement asks for health care once pensions and insurance are at the top.
+    c.laws.pensions = 'state'; c.laws.unemployment = 'generous'; c.laws.healthcare = 'private'; const ld = laborDemand(c);
+    // An AI government lifts health and education to the floors its laws set.
+    const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury);
+    for (let i = 0; i < 48; i++) { tick(g); g.pending.length = 0; }
+    const aiH = a.alive ? a.policy.health : 99, aiE = a.alive ? a.policy.education : 99;
+    const outlook = socialLawOutlook(c, 'healthcare', 'public') + ' | ' + socialLawOutlook(c, 'schooling', 'secondary');
+    const saved = deserializeGame(serializeGame(g));
+    return { allPresets, presets, floors, privP, privC, insW, insP, pubP, pubC, wA, wB, shortP, lit, iA, iB, free, sd, clerMet, sdTop, flagCleared, ld: ld && ld.cat + ':' + ld.opt, aiH, aiE, outlook,
+      kept: saved.countries[0].laws.healthcare === c.laws.healthcare && saved.countries[0].laws.schooling === c.laws.schooling, bad: __sane(g) };
+  })()`);
+  assert(r.allPresets && r.presets === 'public/secondary private/church', 'presets by regime: ' + JSON.stringify(r));
+  assert(r.floors.join() === '0,1.2,2.5,0,2.5,4', 'floors follow the laws: ' + JSON.stringify(r.floors));
+  assert(r.privP < r.privC * 0.5 && r.insW > r.insP && Math.abs(r.pubP - r.pubC) < 1e-9 && r.pubP > r.privP, 'who is cared for follows the law: ' + JSON.stringify(r));
+  assert(r.wB < r.wA - 4 && r.shortP < 0.9, 'below the floor the care reaches fewer and the workers mind: ' + JSON.stringify(r));
+  assert(r.lit[0] === 0.6 && r.lit[1] === 0.9 && r.lit[2] === 0.97, 'the schooling law caps literacy: ' + JSON.stringify(r.lit));
+  assert(r.iB < r.iA - 10, 'schools below their floor anger the intelligentsia: ' + JSON.stringify(r));
+  assert(r.sd === 'primary' && r.sdTop === null && r.clerMet && r.flagCleared, 'the liberal and clerical demands follow the schooling law: ' + JSON.stringify(r));
+  assert(r.ld === 'healthcare:insurance', 'the labor movement asks for health care next: ' + JSON.stringify(r));
+  assert(r.aiH >= 2.5 * 0.85 && r.aiE >= 4 * 0.85, 'an AI government pays the floors its laws set: ' + JSON.stringify(r));
+  assert(/% of GDP/.test(r.outlook) && /Literacy could reach/.test(r.outlook), 'the law cards say what they promise and cost: ' + r.outlook);
   assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
 });
 
