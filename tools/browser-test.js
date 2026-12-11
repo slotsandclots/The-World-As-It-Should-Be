@@ -136,6 +136,38 @@ const { chromium } = require('playwright');
     if (life.vig !== true) errors.push('A bank run in the player\'s nation should show as a vignette at its capital: ' + life.vig);
     if (was3d) await page.click('#map-3d');
   }
+  // Life on the 3D tabletop: zoomed in, the same trade lanes drive the ships and goods trains, the same works
+  // smoke and the same building sites rise, as instanced models; zoomed out to the paper atlas it is all ink.
+  if (await page.evaluate(() => !!(App.map3d && App.map3d.active && App.map3d.life))) {
+    const life3d = await page.evaluate(() => {
+      const m = App.map3d, g = App.game, snap = MapLife.snap, cam = Object.assign({}, m.goal), style = m.styleMode;
+      const p = g.world.provinces[g.countries[g.player].capital];
+      const step = () => { m.placeCamera(m.cam); MapLife.frame3d(performance.now()); return m.updateLife(performance.now()); };
+      const n = k => m.life[k].mesh.geometry.instanceCount;
+      m.setStyleMode('relief');
+      m.goal.tx = p.lx; m.goal.tz = p.ly; m.goal.d = 40; m.cam = Object.assign({}, m.goal);
+      for (let i = 0; i < 40; i++) step();
+      const near = { ships: n('ships'), trains: n('locos'), cars: n('cars'), smoke: m.smokeMesh.geometry.instanceCount, sites: n('scaffolds'),
+        works: m.life.works.size, relief: MapLife.relief, vehicles: MapLife.vehicles(g, MapLife.time(performance.now())).length };
+      near.kinds = [...new Set(MapLife.hits.map(h => h.kind))];
+      MapLife.setLayer('trade', false); step();
+      const tradeOff = n('ships') + n('locos'); MapLife.setLayer('trade', true);
+      MapLife.toggle(false); const offAll = step(); MapLife.toggle(true);
+      m.setStyleMode('paper'); step();
+      const paper = { relief: MapLife.relief, kinds: [...new Set(MapLife.hits.map(h => h.kind))] };
+      m.setStyleMode(style); Object.assign(m.goal, cam); m.cam = Object.assign({}, cam); m.dirty = true;
+      return { near, tradeOff, offAll, paper, sites: Object.keys(snap.sites).length };
+    });
+    const nr = life3d.near;
+    if (!(nr.ships + nr.trains > 0) || nr.ships + nr.trains !== nr.vehicles) errors.push('The 3D map should carry every trade-lane ship and train: ' + JSON.stringify(nr));
+    if (nr.cars !== nr.trains * 2) errors.push('Each 3D goods train should pull two wagons: ' + JSON.stringify(nr));
+    if (!nr.works || !nr.smoke) errors.push('The 3D map should smoke at the industrial centres: ' + JSON.stringify(nr));
+    if (life3d.sites && !nr.sites) errors.push('The 3D map should show building sites: ' + JSON.stringify(nr));
+    if (nr.relief < 0.99 || nr.kinds.indexOf('trade') < 0) errors.push('Ships and trains on the 3D map should say what they are when hovered: ' + JSON.stringify(nr));
+    if (life3d.tradeOff) errors.push('The 3D map still draws ships or trains with the trade layer off');
+    if (life3d.offAll) errors.push('The 3D map still draws life with it turned off: ' + life3d.offAll);
+    if (life3d.paper.relief > 0.01 || life3d.paper.kinds.indexOf('trade') < 0) errors.push('Zoomed out to the paper atlas, the 3D map should draw life in ink: ' + JSON.stringify(life3d.paper));
+  }
   // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on the Legislature page.
   await openTab('overview');
   if (!(await page.$('#tab-body .nh-coa .coa'))) errors.push('Nation overview header should render the national coat of arms');
