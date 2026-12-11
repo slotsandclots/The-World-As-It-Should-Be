@@ -1373,7 +1373,10 @@ function aiPolicy(game, c) {
   if (over > 0) {
     p.tax += Math.min(0.01, over * 0.3);
     const cut = 1 - Math.min(0.05, over * 0.8);
-    for (const k of ['welfare', 'infrastructure', 'publicWorks', 'police', 'health']) p[k] = (p[k] || 0) * cut;
+    // What the social-reform laws require (spendFloor) is cut only in a debt crisis: until then the cuts
+    // fall on the rest of each line, and on the lines no law protects.
+    const crisis = c.debt && c.debt.crisis > 0;
+    for (const k of ['welfare', 'infrastructure', 'publicWorks', 'police', 'health']) { const v = (p[k] || 0) * cut, f = crisis ? 0 : Math.min(p[k] || 0, spendFloor(c, k)); p[k] = Math.max(v, f); }
     if (!isAtWar(game, c.id)) p.military *= cut;
   }
   if (stance === 'steady') p.infrastructure += (d.infrastructure - p.infrastructure) * 0.05;
@@ -1484,7 +1487,7 @@ function aiHeedBackers(game, c, before) {
     let best = null, bestLoss = Infinity;
     const halfT = interestTargets(game, c, Object.assign({}, p, { [k]: half }), fx).target;
     for (const j of SPEND_KEYS) {
-      if (j === k || (p[j] || 0) - need < POLICY_LIMITS[j].min) continue;
+      if (j === k || (p[j] || 0) - need < Math.max(POLICY_LIMITS[j].min, spendFloor(c, j))) continue;
       const trial = Object.assign({}, p, { [k]: half, [j]: p[j] - need });
       const l = lossOf(trial, halfT);
       if (l < bestLoss) { bestLoss = l; best = j; }
