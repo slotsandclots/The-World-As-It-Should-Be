@@ -582,7 +582,8 @@ test('AI nations face crises; regional elections, referendums and the press work
     c.pc = 100; c.reform = null; c.laws.suffrage = 'universal'; const cat = 'church', opt = Object.keys(LAW_CATS.church.opts).find(o => o !== c.laws.church);
     const ref = holdReferendum(g, c, cat, opt);
     const barons = g.countries.reduce((s, x) => s + (x.barons || []).length, 0);
-    let pressOk = true; if (c.barons && c.barons.length) pressOk = pressAction(g, 0, 'court').ok;
+    // The press check, not the nation's finances: a nation left unattended for 30 years may be past borrowing, so it is given the means first.
+    let pressOk = true; if (c.barons && c.barons.length) { c.treasury = Math.max(c.treasury, 0.01 * (c.gdpNom || c.gdp)); pressOk = pressAction(g, 0, 'court').ok; }
     const h = deserializeGame(serializeGame(g));
     return { aiCrises, provOk, ref: ref.ok, barons, pressOk, reload: JSON.stringify(h.countries[0].laws) === JSON.stringify(c.laws), bad: __sane(g) }; })()`);
   assert(r.aiCrises > 0, 'AI nations never faced a crisis');
