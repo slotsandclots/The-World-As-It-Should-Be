@@ -72,6 +72,8 @@ const FARM_JOBS = { laborers: 900, clerks: 50, landowners: 50 };
 const MINE_JOBS = { laborers: 900, clerks: 70, capitalists: 30 };
 const FACTORY_JOBS = { workers: 800, clerks: 170, capitalists: 30 };
 
+const METHOD_HAND_NAME = { Agriculture: 'Hand and horse', Extraction: 'Pick and shovel', Industry: 'Hand work' };
+
 // Inputs listed in `support` only boost output (missing them slows a building
 // down); all other inputs are materials, and output stops without them.
 const BUILDINGS = {
@@ -94,12 +96,32 @@ const BUILDINGS = {
 };
 const BUILDING_KEYS = Object.keys(BUILDINGS);
 const SUPPORT_GOODS = { tools: true, fuel: true };
+
+// Production methods (ROADMAP 14j). Each building type has one or more methods, each its own recipe (inputs,
+// outputs, jobs by class); a building works by one of them (`b.m`, an index, 0 when unset). Method 0 is the
+// building's own recipe above (hand work). Owners switch to the method that pays best (adoptMethods). Each
+// method has a key: the building type for method 0, "type:id" for the others (the fuel mix `E.inMap` and the
+// accounts' value added are kept by key). labF scales the labour share of value added, so that pay per head
+// stays about what hand work pays when a method needs fewer hands and makes more; what the machines add goes
+// to the owners, who paid for them.
+for (const t of BUILDING_KEYS) {
+  const d = BUILDINGS[t];
+  d.methods = [{ id: 'hand', key: t, t, i: 0, name: METHOD_HAND_NAME[d.kind], in: d.in, out: d.out, jobs: d.jobs, labF: 1, tech: null }];
+}
+const METHOD_BY_KEY = {};
+const FUEL_USERS = [];
+for (const t of BUILDING_KEYS) for (const m of BUILDINGS[t].methods) METHOD_BY_KEY[m.key] = m;
+listFuelUsers();
+// The recipe a building works by, and its jobs per level.
+function recipeOf(b) { const ms = BUILDINGS[b.t].methods; return ms[b.m] || ms[0]; }
+function jobsOf(b) { return recipeOf(b).jobs; }
 // Substitutes (4d; the owner's decision: the concrete way). Buildings that burn fuel can burn coal instead,
 // RATIO tonnes of coal for a unit of fuel: each nation's industry shifts its mix toward the cheaper and the
 // more available of the two (`econ.fuelMix`, smoothed at SPEED), so a nation short of oil burns more coal. Households
 // heat with either (the needs above).
 const FUEL_SUB = { RATIO: 1.3, MIN_F: 0.05, SPEED: 0.3 };
-const FUEL_USERS = BUILDING_KEYS.filter(k => BUILDINGS[k].in.fuel && !BUILDINGS[k].in.coal);
+// Method keys whose recipe burns fuel but no coal (FUEL_USERS, filled in once the methods are known).
+function listFuelUsers() { FUEL_USERS.length = 0; for (const k in METHOD_BY_KEY) { const m = METHOD_BY_KEY[k]; if (m.in.fuel && !m.in.coal) FUEL_USERS.push(k); } }
 // The share of a fuel-burning building's energy that comes from fuel (the rest from coal), from prices and
 // how much of each the market can supply (effF: the share of demand met).
 function fuelMixTarget(P, effF) {
@@ -111,14 +133,15 @@ function fuelMixTarget(P, effF) {
 function fuelInputs(E) {
   const s = E.fuelMix == null ? 1 : E.fuelMix, m = {};
   for (const k of FUEL_USERS) {
-    const q = BUILDINGS[k].in.fuel, ins = Object.assign({}, BUILDINGS[k].in);
+    const rin = METHOD_BY_KEY[k].in, q = rin.fuel, ins = Object.assign({}, rin);
     ins.fuel = q * s; ins.coal = q * (1 - s) * FUEL_SUB.RATIO;
     m[k] = ins;
   }
   return m;
 }
-// A building's inputs in a nation (with the fuel mix), for the cost and investment sums.
-function inputsOf(E, t) { return (E && E.inMap && E.inMap[t]) || BUILDINGS[t].in; }
+// A building's inputs in a nation (with the fuel mix), for the cost and investment sums: by type (its hand
+// method) or by a method's key.
+function inputsOf(E, t) { return (E && E.inMap && E.inMap[t]) || METHOD_BY_KEY[t].in; }
 const PRODUCER_OF = {};
 for (const k of BUILDING_KEYS) PRODUCER_OF[Object.keys(BUILDINGS[k].out)[0]] = k;
 const RES_USERS = {};
@@ -531,7 +554,7 @@ function minWageOutlook(game, c, opt) {
   for (const p of game.world.provinces) {
     if (p.owner !== c.id || !p.fill) continue;
     for (const b of p.buildings) {
-      const def = BUILDINGS[b.t], st = b.staff == null ? 1 : b.staff;
+      const def = recipeOf(b), st = b.staff == null ? 1 : b.staff;
       let lo = Infinity, lt = null;
       for (const t in def.jobs) if (WAGE_WEIGHT[t] && WAGE_WEIGHT[t] < lo) { lo = WAGE_WEIGHT[t]; lt = t; }
       if (!lt) continue;
@@ -780,10 +803,10 @@ function mapOwnerJob(c, t) {
 function provinceJobs(c, p) {
   const J = zeroPops();
   for (const b of p.buildings) {
-    const def = BUILDINGS[b.t];
-    for (const t in def.jobs) {
+    const jobs = jobsOf(b);
+    for (const t in jobs) {
       const tt = mapOwnerJob(c, t);
-      J[tt] += def.jobs[t] * b.level * b.active;
+      J[tt] += jobs[t] * b.level * b.active;
     }
   }
   const pop = p.pop;
@@ -994,7 +1017,7 @@ function tickProduction(game, warmup) {
     const harvFac = typeof harvestFactor === 'function' ? harvestFactor(p) : 1;
     const famWork = typeof famineFactor === 'function' ? famineFactor(p, false) : 1, famFarm = typeof famineFactor === 'function' ? famineFactor(p, true) : 1;
     for (const b of p.buildings) {
-      const def = BUILDINGS[b.t];
+      const bdef = BUILDINGS[b.t], def = recipeOf(b);
       let jw = 0, jf = 0;
       for (const t in def.jobs) { const tt = mapOwnerJob(c, t); jw += def.jobs[t]; jf += def.jobs[t] * fill[tt]; }
       b.staff = jw ? jf / jw : 1;
@@ -1002,20 +1025,20 @@ function tickProduction(game, warmup) {
       let cut = 1;
       if (!warmup && E.inv) for (const g in def.out) cut = invCutOf(E, g);
       b.cut = cut;
-      const scale = cut * b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (typeof infraFactor === 'function' ? infraFactor(p, def) : 1) * (def.kind === 'Agriculture' ? harvFac * famFarm : famWork);
+      const scale = cut * b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, bdef) * (typeof infraFactor === 'function' ? infraFactor(p, bdef) : 1) * (bdef.kind === 'Agriculture' ? harvFac * famFarm : famWork);
       let inF = 1;
-      const fs = E.inMap[b.t] ? E.fuelMix : 1;
+      const fs = E.inMap[def.key] ? E.fuelMix : 1;
       for (const g in def.in) {
         // A fuel-burning building's energy comes from its mix of fuel and coal.
         const f = g === 'fuel' ? fs * effF.fuel + (1 - fs) * effF.coal : effF[g];
-        if (SUPPORT_GOODS[g] && def.kind !== 'Industry') inF *= 0.6 + 0.4 * f;
+        if (SUPPORT_GOODS[g] && bdef.kind !== 'Industry') inF *= 0.6 + 0.4 * f;
         else inF = Math.min(inF, f);
       }
       b.inF = inF;
       b.outQ = {};
       for (const g in def.out) { const q = def.out[g] * scale * inF; b.outQ[g] = q; E.S[g] += q; }
       b.inQ = {};
-      const ins = E.inMap[b.t] || def.in;
+      const ins = E.inMap[def.key] || def.in;
       for (const g in ins) { const q = ins[g] * scale; b.inQ[g] = q; E.D[g] += q; }
     }
     const peasants = p.pops.peasants;
@@ -1116,13 +1139,13 @@ function tickAccounts(game, warmup) {
       eValC += ve[g] * PC[g];
     }
     const pvaMap = {};
-    for (let bi = 0; bi < BUILDING_KEYS.length; bi++) {
-      const bt = BUILDING_KEYS[bi], def = BUILDINGS[bt];
+    for (const mk in METHOD_BY_KEY) {
+      const def = METHOD_BY_KEY[mk];
       let pva = 0;
       for (const g in def.out) pva += def.out[g] * P[g];
-      const ins = inputsOf(E, bt);
+      const ins = inputsOf(E, mk);
       for (const g in ins) pva -= ins[g] * PC[g];
-      pvaMap[bt] = pva;
+      pvaMap[mk] = pva;
     }
     const model = econModelOf(c);
     if (!model.canSubsidize && E.subsidies && Object.keys(E.subsidies).length) E.subsidies = {};
@@ -1135,12 +1158,12 @@ function tickAccounts(game, warmup) {
     const gross = p.gross || (p.gross = zeroPops());
     for (let i = 0; i < POP_KEYS.length; i++) gross[POP_KEYS[i]] = 0;
     for (const b of p.buildings) {
-      const def = BUILDINGS[b.t];
+      const bdef = BUILDINGS[b.t], def = recipeOf(b);
       let rev = 0, cash = 0, inCost = 0, rva = 0;
       const outQ = b.outQ, inQ = b.inQ, inF = b.inF, cf = !warmup && E._invNet ? E._invCf : null;
       // Output counts in GDP whether sold or stocked; the firm is paid only for what it sells (inventories).
       for (const g in outQ) { const q = outQ[g]; rev += q * P[g]; cash += q * P[g] * (cf ? cf[g] ?? 1 : 1); rva += q * GOODS[g].base; }
-      const burns = E.inMap && E.inMap[b.t];
+      const burns = E.inMap && E.inMap[def.key];
       for (const g in inQ) {
         const eff = Math.min(effF[g], SUPPORT_GOODS[g] || (burns && g === 'coal') ? 1 : inF);
         const q = inQ[g];
@@ -1150,7 +1173,7 @@ function tickAccounts(game, warmup) {
       const va = rev - inCost, vaC = cash - inCost;
       b.va = b.va * oneM03 + (b.level > 0 ? vaC / b.level : 0) * s03;
       // Potential value added at full staffing and inputs decides whether the owners keep it running.
-      const pva = pvaMap[b.t];
+      const pva = pvaMap[def.key];
       b.pva = (b.pva === undefined ? pva : b.pva * 0.7 + pva * 0.3);
       E.gdpNew += va;
       // Real output at base prices, so growth isn't confused with price swings.
@@ -1161,7 +1184,7 @@ function tickAccounts(game, warmup) {
       const act = b.level * b.active * (b.staff == null ? 1 : b.staff);
       const vaA = act > 0.01 ? vaC / act : 0;
       if (act > 0.01) b.vaS = b.vaS == null ? vaA : b.vaS + (vaA - b.vaS) * s01;
-      const labShare = def.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg;
+      const labShare = (bdef.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg) * def.labF;
       const wT = Math.max(0, b.vaS || 0) * labShare * (E.realWage || 1);
       if (!(b.wb >= 0)) b.wb = wT;
       b.wb += (wT - b.wb) * (wT > b.wb ? s015 : sFall);
@@ -1213,7 +1236,7 @@ function tickAccounts(game, warmup) {
             E.stateProfitK += remP * 0.25;
           }
         } else {
-          const stStake = remP > 0 && (def.kind === 'Industry' || def.kind === 'Extraction' || M.id === 'corporatist') ? M.stateStake : 0;
+          const stStake = remP > 0 && (bdef.kind === 'Industry' || bdef.kind === 'Extraction' || M.id === 'corporatist') ? M.stateStake : 0;
           const wkStake = remP > 0 ? M.workerProfitShare : 0;
           if (stStake > 0) E.stateProfitK += remP * stStake;
           if (wkStake > 0 && w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += remP * wkStake * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
@@ -1938,7 +1961,7 @@ function nationalIndustry(game, c) {
   for (const p of game.world.provinces) {
     if (p.owner !== c.id) continue;
     for (const b of p.buildings) {
-      const o = out[b.t], def = BUILDINGS[b.t];
+      const o = out[b.t], def = recipeOf(b);
       o.levels += b.level;
       o.stateLevels += planned ? b.level : Math.min(b.level, b.stateLvl || 0);
       const jobs = Object.values(def.jobs).reduce((a, x) => a + x, 0) * b.level;

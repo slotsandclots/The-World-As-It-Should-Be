@@ -320,7 +320,7 @@ function firmAccounts(game, c, keepProfit) {
     let held = 0, stray = false;
     for (const k in b.own) { held += b.own[k]; if (!byId[k]) stray = true; }
     if (stray || held > b.level - (b.stateLvl || 0)) { tidyBuilding(b, byId, lost); if (!b.own) continue; }
-    const priv = privLevels(b), jobs = FIRM_JOBS[b.t] * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
+    const priv = privLevels(b), jobs = (typeof jobsOf === 'function' ? Object.values(jobsOf(b)).reduce((a, x) => a + x, 0) : FIRM_JOBS[b.t]) * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
     for (const k in b.own) {
       const f = byId[k], lv = b.own[k];
       f.levels += lv;
