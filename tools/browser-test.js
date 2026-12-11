@@ -52,6 +52,23 @@ const { chromium } = require('playwright');
     if (!chg || chg.months < 10) errors.push('The Changes window should list the months\' reports: ' + JSON.stringify(chg));
     const ol = await page.evaluate(() => !!document.querySelector('#outliner [data-ol-sec="changes"]') || !latestChanges(App.game) || !latestChanges(App.game).items.length);
     if (!ol) errors.push('The outliner should show the month\'s changes');
+    // A change that belongs somewhere points to its province (step 3): a planted movement entry is placed where
+    // its people live, and a click shows that province in the left panel.
+    const pl = await page.evaluate(() => {
+      const g = App.game, c = UI.player(), P = UI.chgPlace(g, c, { key: 'mv:labor', d: 2 });
+      if (!P || g.world.provinces[P.prov].owner !== c.id) return 'no place for a movement: ' + JSON.stringify(P);
+      const P2 = UI.chgPlace(g, c, { key: 'approval', d: -3 });
+      if (P2) return 'approval should have no place';
+      const html = UI.chgEntryHtml({ key: 'mv:labor', d: 2, text: 'x', short: '+3', _latest: true });
+      return /data-act="chgplace"/.test(html) ? 'ok:' + P.prov : 'the entry has no place link';
+    });
+    if (!/^ok:/.test(pl)) errors.push('Changes should point to their province: ' + pl);
+    else {
+      await page.evaluate(pid => UI.handleAct('chgplace', { prov: pid }), pl.slice(3));
+      const sel = await page.evaluate(() => UI.selProv);
+      if (String(sel) !== pl.slice(3)) errors.push('Clicking a change\'s place should select its province: ' + sel + ' vs ' + pl.slice(3));
+      await page.keyboard.press('Escape');
+    }
     await page.evaluate(() => { document.querySelectorAll('[data-ws-win-close]').forEach(b => b.click()); });
   }
   // ... and it can be opened again from the News tab.
