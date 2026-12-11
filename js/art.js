@@ -190,6 +190,8 @@ const EVENT_SCENES = {
   whistleblower: 'press', droughtHarvest: 'harvest', borderSmugglersKin: 'diplomacy', factoryFireSafety: 'factory',
   merchantFleetBoom: 'harbor', regionalFair: 'harvest', monumentProject: 'city', armsRaceProposal: 'army',
   figurePatronage: 'press', inventorPatent: 'university', branchLine: 'rail', neighborWarArms: 'army', exportWindfall: 'harbor', foreignInvestors: 'factory',
+  // The journal of national goals (journal.js).
+  goalProposed: 'parliament', goalSlipping: 'press', goalMet: 'city', goalMissed: 'press',
 };
 
 // Painted oil-plate files under assets/events/<plate>.webp (with SVG fallback beneath).

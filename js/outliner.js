@@ -69,6 +69,14 @@ function outlinerSections(game, c) {
   }
   if (polItems.length) secs.push({ id: 'bills', title: 'Bills & promises', icon: 'politics', items: polItems });
 
+  // National goals (journal.js): each open goal, how far along, and the months left.
+  if (typeof journalView === 'function') {
+    const JV = journalView(game, c);
+    if (JV.active.length) secs.push({ id: 'goals', title: 'National goals', icon: 'politics', items: JV.active.map(r => ({
+      label: `${r.icon} ${r.title}`, detail: `${Math.round(r.progress * 100)}% · ${r.left}m`, cls: r.onTrack, tab: 'journal',
+    })) });
+  }
+
   // 3. Upcoming elections (for democracies / sham elections)
   const gv = GOVS[c.gov];
   if (gv && gv.elections === 'free' && !c.emergency && c.nextElection != null) {
