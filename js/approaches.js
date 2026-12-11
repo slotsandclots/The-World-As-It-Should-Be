@@ -295,7 +295,7 @@ EVENTS.push(
         run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; apTransfer(game, c, F, APPROACH.COMPENSATION * apGdp(c)); addRel(game, c.id, F.id, 15); return `We pay, and the claim goes quiet for now. Relations +15.`; } },
       { label: 'Open a border commission', fx: { intelligentsia: 2 },
         ai: (game, c) => 0.5 + Math.max(0, -c.ideo.auth) * 0.4 + (evTrait(c, 'cautious') || evTrait(c, 'diplomat') ? 0.3 : 0),
-        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; game.truces[truceKey(c.id, F.id)] = Math.max(truceUntil(game, c.id, F.id), game.month + APPROACH.BORDER_TRUCE); addRel(game, c.id, F.id, 5); return `The commissioners will talk for years, and neither side may fight while they do: no war between us for ${APPROACH.BORDER_TRUCE / 12} years. Relations +5.`; } },
+        run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; game.truces[truceKey(c.id, F.id)] = Math.max(truceUntil(game, c.id, F.id), game.month + APPROACH.BORDER_TRUCE); addRel(game, c.id, F.id, 5); return `The commissioners will talk for years, and neither side may fight while they do: no war between us for ${APPROACH.BORDER_TRUCE / RHYTHM.YEAR} years. Relations +5.`; } },
       { label: 'Reject the claim outright', fx: { military: 3, approval: 2 },
         ai: (game, c, ctx) => { const F = apFrom(game, ctx); return 0.4 + Math.max(0, c.ideo.auth) * 0.6 + (F && strength(c) > strength(F) ? 0.4 : 0); },
         run: (game, c, ctx) => { if (ctx.from == null) return ''; addRel(game, c.id, ctx.from, -12); return 'Not one village. Relations −12.'; } },
@@ -482,7 +482,7 @@ const PLAYER_ASKS = [
     no: (g, c, t) => 'We are allied, under a truce, or on too good terms to press a claim.',
     answers: [
       (g, c, t) => `${t.name} pays compensation for the old border.`,
-      () => `A border commission opens: no war between us for ${APPROACH.BORDER_TRUCE / 12} years.`,
+      () => `A border commission opens: no war between us for ${APPROACH.BORDER_TRUCE / RHYTHM.YEAR} years.`,
       (g, c, t) => `${t.name} rejects our claim outright.`] },
 ];
 const ASK_ACCEPTED = { loanPlea: [0, 1], armsPlea: [0, 1], mediation: [0], knowHow: [0, 1], famineAid: [0, 1], borderClaim: [0, 1] };

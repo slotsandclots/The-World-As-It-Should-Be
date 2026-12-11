@@ -102,13 +102,34 @@ function memoryPrincipal(r) {
   if (r.t === 'default' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated'].includes(r.t)) return r.a[0];
   return recordPrincipal(r);
 }
+// Leader changes, as the diplomatic memory reads them: each nation keeps the months its leader changed
+// (any succession: a death, an election, a coup, a revolution), noticed once a month (tickDiplomacy).
+const LEADER_CHANGES_KEEP = 24;
+function noteLeaderChanges(game) {
+  for (const c of game.countries) {
+    if (!c.alive || !c.leader) continue;
+    if (c.memLeader == null) { c.memLeader = c.leader.id; continue; }
+    if (c.memLeader === c.leader.id) continue;
+    c.memLeader = c.leader.id;
+    const L = (c.leaderChanges = c.leaderChanges || []);
+    L.push(game.month);
+    if (L.length > LEADER_CHANGES_KEEP) L.splice(0, L.length - LEADER_CHANGES_KEEP);
+  }
+}
+// The first month after m in which either nation's leader changed (null: neither has).
+function firstLeaderChangeAfter(A, B, m) {
+  let first = null;
+  for (const X of [A, B]) for (const t of X.leaderChanges || []) if (t > m) { if (first == null || t < first) first = t; break; }
+  return first;
+}
 // How much of a record is still remembered between nations A and B (objects), from 0 to its magnitude.
+// A personal record fades LEADER_FADE times as fast from the first leader change after it, on either side.
 function memoryLeft(game, r, A, B) {
   const k = DIPLO_MEMORY_KINDS[r.t];
   let age = game.month - r.m;
   if (k[2]) {
-    const since = Math.max(A.leader && A.leader.since != null ? A.leader.since : -1e9, B.leader && B.leader.since != null ? B.leader.since : -1e9);
-    if (since > r.m) age += (DIPLO_MEMORY.LEADER_FADE - 1) * (game.month - since);
+    const since = firstLeaderChangeAfter(A, B, r.m);
+    if (since != null && since <= game.month) age += (DIPLO_MEMORY.LEADER_FADE - 1) * (game.month - since);
   }
   return r.x * Math.pow(0.5, age / (k[1] * RHYTHM.YEAR));
 }
@@ -118,7 +139,9 @@ const MEMORY_CACHE = typeof WeakMap === 'function' ? new WeakMap() : null;
 function memoryTable(game) {
   const ch = game.chronicle || [];
   const hit = MEMORY_CACHE && MEMORY_CACHE.get(game);
-  if (hit && hit.month === game.month && hit.len === ch.length) return hit.map;
+  // The cache is fresh while no leader has changed since it was made (the latest change month, summed).
+  let lc = 0; for (const c of game.countries) { const L = c.leaderChanges; if (L && L.length) lc += L[L.length - 1] + L.length; }
+  if (hit && hit.month === game.month && hit.len === ch.length && hit.lc === lc) return hit.map;
   const map = new Map();
   for (const r of ch) {
     const k = DIPLO_MEMORY_KINDS[r.t];
@@ -134,7 +157,7 @@ function memoryTable(game) {
       map.set(key, (map.get(key) || 0) + k[0] * memoryLeft(game, r, A, B));
     }
   }
-  if (MEMORY_CACHE) MEMORY_CACHE.set(game, { month: game.month, len: ch.length, map });
+  if (MEMORY_CACHE) MEMORY_CACHE.set(game, { month: game.month, len: ch.length, lc, map });
   return map;
 }
 // The remembered part of the relations target between nations a and b (ids), in relation points.

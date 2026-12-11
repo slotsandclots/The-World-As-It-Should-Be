@@ -6854,16 +6854,19 @@ test('deeper diplomacy step 2: relations remember what nations did, and the memo
     const items = memoryItems(g, a, b);
     // A denunciation fades by half in four years; under a new leader, twice as fast from then on.
     const m0 = g.month; g.month = m0 + 48; const later = memoryRelation(g, a, b);
-    g.countries[a].leader.since = m0 + 12; g.month = m0 + 30; const newLeader = memoryRelation(g, a, b);
+    const A0 = g.countries[a]; noteLeaderChanges(g); g.month = m0 + 12; A0.leader = makeLeader(g, A0); noteLeaderChanges(g); g.month = m0 + 30; const newLeader = memoryRelation(g, a, b);
+    // A second change later does not bring a faded grudge back: the fading counts from the first change.
+    g.month = m0 + 20; A0.leader = makeLeader(g, A0); noteLeaderChanges(g); g.month = m0 + 30; const secondChange = memoryRelation(g, a, b);
+    const changes = A0.leaderChanges.slice();
     g.month = m0;
     // A war (national) is not forgotten faster with a new leader.
-    g.chronicle = []; chronicle(g, 'war', [a, b], 0.5); g.month = m0 + 24; const warNew = memoryRelation(g, a, b); g.countries[a].leader.since = -1e9; const warOld = memoryRelation(g, a, b);
+    g.chronicle = []; chronicle(g, 'war', [a, b], 0.5); g.month = m0 + 24; const warNew = memoryRelation(g, a, b); const keep = A0.leaderChanges; A0.leaderChanges = []; const warOld = memoryRelation(g, a, b); A0.leaderChanges = keep;
     g.month = m0;
     // Acts that are recorded: a refused call to arms by the player.
     g.chronicle = []; const w = declareWar(g, a, b); g.countries[0].allies.push(b); g.countries[b].allies.push(0);
     resolveAllyCall(g, { warId: w.id, ally: b, enemy: a }, false);
     const refused = chronicleOf(g, { t: 'refusedCall' }).map(x => x.a);
-    return { denounced, aid, capped, items: items.map(x => [x.t, Math.round(x.pts)]), later, newLeader, warNew, warOld, refused };
+    return { denounced, aid, capped, items: items.map(x => [x.t, Math.round(x.pts)]), later, newLeader, secondChange, changes, warNew, warOld, refused };
   })()`);
   assert(r.denounced < -2 && r.denounced > -4, 'a denunciation lowers where relations settle by a few points: ' + JSON.stringify(r));
   assert(r.aid > 5, 'famine relief is remembered as trust: ' + JSON.stringify(r));
@@ -6871,6 +6874,7 @@ test('deeper diplomacy step 2: relations remember what nations did, and the memo
   assert(r.items.length === 1 && r.items[0][0] === 'denounced', 'the breakdown names what is remembered: ' + JSON.stringify(r));
   assert(Math.abs(r.later - r.denounced / 2) < 0.01, 'a denunciation fades by half in four years: ' + JSON.stringify(r));
   assert(Math.abs(r.newLeader - r.denounced / 2) < 0.01, 'a new leader forgets a slight twice as fast: ' + JSON.stringify(r));
+  assert(Math.abs(r.secondChange - r.newLeader) < 1e-9 && r.changes.length === 2, 'a later leader change does not bring a grudge back: ' + JSON.stringify(r));
   assert(Math.abs(r.warNew - r.warOld) < 1e-9, 'a war is remembered whoever leads: ' + JSON.stringify(r));
   assert(r.refused.length === 1 && r.refused[0][0] === 0, 'refusing a call to arms is recorded: ' + JSON.stringify(r));
 });

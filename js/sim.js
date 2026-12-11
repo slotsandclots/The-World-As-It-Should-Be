@@ -1225,6 +1225,7 @@ function relationTarget(game, a, b) {
 }
 
 function tickDiplomacy(game) {
+  if (typeof noteLeaderChanges === 'function') noteLeaderChanges(game);
   const rng = game.rng;
   const alive = game.countries.filter(c => c.alive);
   const tradeAct = actionEntry(DIPLO_ACTIONS, 'trade');

@@ -1497,8 +1497,8 @@ Object.assign(UI, {
     if (!items.length) return '';
     const total = memoryRelation(g, c.id, t.id);
     const who = it => it.by === c.id ? 'by us' : it.by === t.id ? 'by them' : '';
-    const li = items.slice(0, 5).map(it => `<span class="${it.pts < 0 ? 'bad' : 'good'}">${esc(it.label)}${who(it) ? ' ' + who(it) : ''} (${g.startYear + Math.floor(it.m / 12)}): ${fmtSigned(it.pts, 0)}</span>`).join(' · ');
-    return `<div class="small" style="margin-top:6px" title="What our nations did to each other is remembered: it moves where relations settle, by at most ${DIPLO_MEMORY.CAP} points either way. Grudges and trust fade with the years; slights between governments fade twice as fast under a new leader.">
+    const li = items.slice(0, 5).map(it => `<span class="${it.pts < 0 ? 'bad' : 'good'}">${esc(it.label)}${who(it) ? ' ' + who(it) : ''} (${g.startYear + Math.floor(it.m / RHYTHM.YEAR)}): ${fmtSigned(it.pts, 0)}</span>`).join(' · ');
+    return `<div class="small" style="margin-top:6px" title="What our nations did to each other is remembered: it moves where relations settle, by at most ${DIPLO_MEMORY.CAP} points either way. Grudges and trust fade with the years; slights between governments fade twice as fast once either nation has a new leader.">
       <b>Remembered</b> (${fmtSigned(total, 0)} to where relations settle): ${li}${items.length > 5 ? ` <span class="muted">and ${items.length - 5} more</span>` : ''}</div>`;
   },
 
