@@ -378,7 +378,12 @@ function lawPromise(game, c, id) {
 // When the law passes, its promises start to bind (a bill that fails or is withdrawn lets them lapse: tickPromises).
 function settleLawPromises(game, c, cat, opt) {
   const key = cat + ':' + opt;
-  for (const pr of c.promises || []) if (pr.pending && pr.lawBill === key) { delete pr.pending; delete pr.lawBill; pr.until = game.month + PROMISE.MONTHS; }
+  for (const pr of c.promises || []) if (pr.pending && pr.lawBill === key) {
+    delete pr.pending; delete pr.lawBill; pr.until = game.month + PROMISE.MONTHS;
+    // An AI government that let the line drift while the bill was debated sets it back as the law passes:
+    // it keeps its word (aiHoldPromises does the same each budget round). The player is warned instead.
+    if (!isPlayer(game, c) && promiseBrokenBy(pr, c.policy)) { c.policy[pr.key] = pr.to; clampPolicy(c.policy); }
+  }
 }
 // An AI government whose bill has stalled in parliament wins the nearest parties over with promises, if
 // together they make the majority (once per bill), as it does for a budget.
