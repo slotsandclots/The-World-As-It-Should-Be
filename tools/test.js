@@ -7193,6 +7193,37 @@ test('what changed and why: monthly reports with causes, read-only on the game, 
   assert(r.kept && r.latest && r.delta, 'saves keep where each measure was last reported; the latest and the month\'s move are readable: ' + JSON.stringify(r));
 });
 
+test('the railway map: one network for 2D and 3D, joining only railed provinces, over land and around the heights', () => {
+  const r = run(`(() => {
+    const g = createGame('railmap', { model: 'continents', size: 'medium' }), w = g.world, P = w.provinces;
+    for (const p of P) if (p.owner >= 0) p.rail = 2;
+    const net = railNetwork(g), E = net.edges;
+    const hAt = (x, y) => Math.max(0, w.height[Math.floor(y) * w.W + Math.floor(x)]);
+    let wet = 0, pts = 0, cut = 0, wasHigh = 0, nowHigh = 0;
+    for (const e of E) for (const pt of e.pts) { pts++; if (w.provOf[Math.floor(pt[1]) * w.W + Math.floor(pt[0])] < 0) wet++; }
+    // The straight line between two towns against the routed track: how much of each runs over high ground.
+    for (const e of E) {
+      const A = P[e.a], B = P[e.b], ends = Math.max(hAt(A.lx + 0.5, A.ly + 0.5), hAt(B.lx + 0.5, B.ly + 0.5));
+      for (let s = 0; s <= 30; s++) if (hAt(A.lx + 0.5 + (B.lx - A.lx) * s / 30, A.ly + 0.5 + (B.ly - A.ly) * s / 30) > Math.max(RAILNET.HIGH, ends)) wasHigh++;
+      for (let k = 0; k < e.pts.length; k++) if (hAt(e.pts[k][0], e.pts[k][1]) > Math.max(RAILNET.HIGH, ends)) nowHigh += 30 / e.pts.length;
+    }
+    // Lines close: a province that loses its railway leaves the network.
+    const gone = E[0].a; P[gone].rail = 0;
+    const net2 = railNetwork(g);
+    // Every railed province on the network; links only between railed neighbours; ends on the towns.
+    let ends = true; for (const e of E) { const A = P[e.a], f = e.pts[0]; if (Math.hypot(f[0] - A.lx - 0.5, f[1] - A.ly - 0.5) > 0.01) ends = false; }
+    let pairs = 0; for (const p of P) if (p.owner >= 0) for (const q of p.neighbors) if (q > p.id && P[q].owner >= 0 && !isSeaLink(g, p.id, q)) pairs++;
+    return { edges: E.length, pairs, wet, pts, ends, wasHigh: Math.round(wasHigh), nowHigh: Math.round(nowHigh),
+      neighbours: E.every(e => P[e.a].neighbors.includes(e.b)), same: railNetwork(g) === net2,
+      dropped: !net2.edges.some(e => e.a === gone || e.b === gone) };
+  })()`);
+  assert(r.neighbours && r.ends, 'tracks run between neighbouring towns: ' + JSON.stringify(r));
+  assert(r.edges < r.pairs * 0.8, 'a network, not a line between every pair of neighbours: ' + JSON.stringify(r));
+  assert(r.wet <= r.pts * 0.002, 'tracks keep to the land: ' + JSON.stringify(r));
+  assert(r.wasHigh > 20 && r.nowHigh < r.wasHigh * 0.6, 'tracks go around the mountains a straight line would cross: ' + JSON.stringify(r));
+  assert(r.same && r.dropped, 'the network follows the lines as they are, and is cached until they change: ' + JSON.stringify(r));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

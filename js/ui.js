@@ -1173,8 +1173,14 @@ const UI = {
       case 'refstance': { const r = setRefugeeStance(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'removal': {
         const pc = this.player(), pv = removalPreview(g, pc, ds.k, g.world.provinces[+ds.p], +ds.cu);
-        if (typeof confirm === 'function' && !confirm(`${REMOVAL_KINDS[ds.k].name} ${fmtPopPlain(pv.n)} ${cultureName(g, +ds.cu)} people from ${g.world.provinces[+ds.p].name}? About ${fmtPopPlain(pv.dead)} would die. This cannot be undone.`)) return;
-        const r = forcedRemoval(g, pc, ds.k, +ds.p, +ds.cu); this.toast(r.msg, 'bad'); App.afterAction(); return;
+        // Asked in the game's own dialog (not the browser's), which also pauses the clock while it is open.
+        const kind = REMOVAL_KINDS[ds.k].name, k = ds.k, pid = +ds.p, cu = +ds.cu;
+        this.openModal({
+          title: `${esc(kind)}?`, row: true,
+          body: `<p>${esc(kind)} ${fmtPopPlain(pv.n)} ${esc(cultureName(g, cu))} people from ${esc(g.world.provinces[pid].name)}? About ${fmtPopPlain(pv.dead)} would die.</p><p class="bad small">This cannot be undone.</p>`,
+          buttons: [{ label: 'Cancel' }, { label: esc(kind), cls: 'danger', fn: () => { const r = forcedRemoval(g, pc, k, pid, cu); this.toast(r.msg, 'bad'); App.afterAction(); } }],
+        });
+        return;
       }
       case 'famrelief': { const r = setFamineRelief(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
