@@ -48,6 +48,7 @@ const MAP_MODES = {
   blocs: { name: 'Blocs', legend: '', blocMode: true },
   admin: { name: 'Administration', legend: 'Gold = special economic zone · teal = autonomous · brown = colonial · orange = non-core · stripes of color = federal states', province: (p, game) => adminColor(p, game) },
   hunger: { name: 'Hunger', legend: 'How well the poor eat: green = fed, orange = going hungry, red = near famine, dark red = famine. Blue where refugees are more than 3% of the people', province: p => hungerColor(p) },
+  ownership: { name: 'Ownership', legend: '', province: (p, game) => ownershipColor(p, game) },
   industry: { name: 'Industry', legend: 'Share of each province working in factories: grey = rural, orange = industrial', province: p => mixRgb([75, 78, 92], [240, 130, 40], clamp(provinceIndustry(p) / 0.4, 0, 1)) },
   elections: { name: 'Elections', legend: 'Which party carried each province at the last free election', province: (p, game) => electionColor(p, game) },
   culture: { name: 'Culture', legend: 'Each province\'s largest people; paler where it is mixed', province: (p, game) => peopleColor(p, game, 'cult') },
@@ -782,10 +783,16 @@ class LabelLayer {
     const totalLen = lens[N];
     if (totalLen < 4) return;
     if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+    // Letter widths only change with the font: measured once per font and letter, not every frame.
+    const wc = this._charW || (this._charW = new Map());
+    if (wc.size > 4000) wc.clear();
+    const font = ctx.font;
     const widths = [];
     let textW = 0;
     for (let i = 0; i < text.length; i++) {
-      const cw = ctx.measureText(text[i]).width;
+      const wk = font + '|' + text[i];
+      let cw = wc.get(wk);
+      if (cw === undefined) { cw = ctx.measureText(text[i]).width; wc.set(wk, cw); }
       widths.push(cw);
       textW += cw + (i < text.length - 1 ? tracking : 0);
     }
@@ -806,7 +813,19 @@ class LabelLayer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
+    // Each letter is placed with one setTransform from the layer's own transform (no save/restore per letter),
+    // and the stroke, fill and shadow are set once per pass.
+    const m = ctx.getTransform();
+    ctx.save();
     for (let pass = 0; pass < 2; pass++) {
+      if (pass === 0) {
+        ctx.lineWidth = strokeW;
+        ctx.strokeStyle = strokeStyle;
+        if (shadowBlur > 0) { ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = shadowBlur; }
+      } else {
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = fillStyle;
+      }
       let d = cursor;
       for (let i = 0; i < text.length; i++) {
         const ch = text[i], cw = widths[i];
@@ -814,22 +833,14 @@ class LabelLayer {
         d += cw + tracking;
         if (ch === ' ') continue;
         const [x, y, ang] = sampleAt(mid);
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(ang);
-        if (pass === 0) {
-          ctx.lineWidth = strokeW;
-          ctx.strokeStyle = strokeStyle;
-          if (shadowBlur > 0) { ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = shadowBlur; }
-          ctx.strokeText(ch, 0, 0);
-          ctx.shadowBlur = 0;
-        } else {
-          ctx.fillStyle = fillStyle;
-          ctx.fillText(ch, 0, 0);
-        }
-        ctx.restore();
+        const c = Math.cos(ang), sn = Math.sin(ang);
+        ctx.setTransform(m.a * c + m.c * sn, m.b * c + m.d * sn, m.c * c - m.a * sn, m.d * c - m.b * sn,
+          m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f);
+        if (pass === 0) ctx.strokeText(ch, 0, 0);
+        else ctx.fillText(ch, 0, 0);
       }
     }
+    ctx.restore();
   }
 
   // Subtle vintage 16-point cartographic compass rose drawn in vector paths (paper atlas mode).

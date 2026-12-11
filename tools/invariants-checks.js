@@ -51,7 +51,9 @@ function checkInvariants(game) {
         const bothWorld = (E.exports[g] - (E.blocEx[g] || 0)) > 1e-9 && (E.imports[g] - (E.blocIm[g] || 0)) > 1e-9;
         if (bothWorld) fail('no good is exported and imported at once', `${who} ${g}`);
       }
-      if (E.exportBans && E.exportBans[g] && E.exports[g] > 1e-9) fail('export bans stop exports', `${who} ${g} exports=${E.exports[g]}`);
+      // A ban an AI nation imposes in answer to an event (events-more.js, E.banSince) is set after the month's markets
+      // cleared, and stops exports from the next clearing.
+      if (E.exportBans && E.exportBans[g] && !(E.banSince && game.month - E.banSince[g] <= 1) && E.exports[g] > 1e-9) fail('export bans stop exports', `${who} ${g} exports=${E.exports[g]}`);
     }
     if (E.stockpile) for (const gk in E.stockpile) if (!(E.stockpile[gk] >= 0 && isFinite(E.stockpile[gk]))) fail('stockpiles are finite and non-negative', `${who} ${gk}=${E.stockpile[gk]}`);
     if (E.subsidyCost != null && !(E.subsidyCost >= 0 && isFinite(E.subsidyCost))) fail('subsidy costs are finite and non-negative', `${who} subsidyCost=${E.subsidyCost}`);

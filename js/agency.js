@@ -62,6 +62,7 @@ const MEMORY_KINDS = {
   promiseKept: { text: 'Kept a promise to their group', half: 60 },
   forced: { text: 'Forced a law on their group', half: 120 },
   crushed: { text: 'Crushed their uprising', half: 180 },
+  boughtOut: { text: 'Bought out their firm', half: 240 },
 };
 const MEMORY_CAP = 8;
 
