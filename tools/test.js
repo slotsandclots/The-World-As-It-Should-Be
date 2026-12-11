@@ -196,6 +196,44 @@ test('ruling houses: families live on their own stream, change nothing else, and
   console.log('    royal houses', r.royal, '; people tracked', r.people, '; births in ten years', r.births);
 });
 
+test('named firms in politics (14b step 3): they lobby on bills with their own cash, pay parties, buy papers, and remember the fight', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('firms-pol', {}); play(g, 60);
+    // A bill the firms hate, put before an AI nation that has firms with cash.
+    const c = g.countries.find(x => x.alive && x.firms.length >= 2 && x.firms.some(f => f.cash > 0) && x.laws.labor !== 'unions');
+    if (!c) return { none: true };
+    c.reform = null; ensureLaws(c);
+    proposeLaw(g, c, 'labor', 'unions');
+    const R = c.reform, sup0 = lawSupport(g, c, 'labor', 'unions');
+    const cash0 = c.firms.reduce((s, f) => s + f.cash, 0), pool0 = c.econ.investPool;
+    firmLobby(g, c, c.firms);
+    const spent = R.lobby ? R.lobby.against + R.lobby.for : 0;
+    const cash1 = c.firms.reduce((s, f) => s + f.cash, 0);
+    // Every unit spent reaches someone's savings.
+    const closed = Math.abs((cash0 - cash1) - (c.econ.investPool - pool0)) < 1e-6 * Math.max(1, cash0);
+    const sway = firmSway(g, c, 'labor', 'unions'), sup1 = lawSupport(g, c, 'labor', 'unions');
+    // A different bill is not swayed by this money.
+    const other = firmSway(g, c, 'labor', 'stateUnions');
+    // When it passes, the firms that fought it remember.
+    const lead = c.leader;
+    enactLaw(g, c, 'labor', 'unions');
+    const grudge = c.firms.some(f => (f.ch.mem || []).some(m => m.k === 'lawLost' && m.a === lead.id && m.v < 0));
+    play(g, 180);
+    const S = g.stats;
+    const papers = g.countries.reduce((t, x) => t + (x.barons || []).filter(b => b.firm != null).length, 0);
+    const clout = g.countries.filter(x => x.alive && x.firms.length && privateOwnersAllowed(x)).every(x => firmCloutJobs(x) > 0);
+    return { spent, closed, sway, sup0, sup1, other, grudge, lobby: S.firmLobby || 0, donate: S.firmDonate || 0, papers: S.firmPapers || 0, owned: papers, clout, vs: S.lawsVsFirms };
+  })()`);
+  assert(!r.none, 'no nation with firms to test');
+  assert(r.spent > 0 && r.closed, 'firms should spend cash against a bill they hate, and the money should reach savings: ' + JSON.stringify(r));
+  assert(r.sway < 0 && r.sup1 <= r.sup0 && r.other === 0, 'lobbying against a bill lowers its support, and only that bill\'s: ' + JSON.stringify(r));
+  assert(r.grudge, 'a tycoon who lost the fight remembers it against the leader');
+  assert(r.lobby > 0 && r.donate > 0 && r.papers > 0, 'over fifteen years firms lobby, pay parties and buy papers: ' + JSON.stringify(r));
+  assert(r.clout, 'the business group\'s clout counts the jobs in the firms\' works');
+  console.log('    lobbying', (r.lobby * 100).toFixed(2) + '% of GDP-years, donations', (r.donate * 100).toFixed(2) + '%, papers bought', r.papers);
+});
+
 test('named firms: they own levels by name, keep their books, build and buy with their own money, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
