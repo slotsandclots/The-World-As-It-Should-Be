@@ -50,7 +50,7 @@ function refreshCores(game) {
   for (const p of game.world.provinces) {
     if (p.core === undefined) p.core = p.owner;
     if (p.core !== p.owner && p.conquered && game.month - p.conquered.month >= INTEGRATION_MONTHS) { p.core = p.owner; p.conquered = null; }
-    game.countries[p.owner]._provs.push(p);
+    if (p.owner >= 0) game.countries[p.owner]._provs.push(p);
   }
   for (const c of game.countries) {
     const nc = nonCore(c); c.nonCoreCount = nc.n; c.nonCoreShare = nc.share;
@@ -88,7 +88,7 @@ function tickBalance(game) {
     // Revolts in occupied land.
     const occ = occupiedShare(game, c);
     if (occ > 0 && c.unrest > 40 && rng.chance(0.015 + occ * 0.05)) {
-      const cands = game.world.provinces.filter(p => p.owner === c.id && p.conquered && occupationFactor(game, p) > 0.2 && game.countries[p.conquered.from].alive && p.id !== c.capital);
+      const cands = game.world.provinces.filter(p => p.owner === c.id && p.conquered && p.conquered.from >= 0 && occupationFactor(game, p) > 0.2 && game.countries[p.conquered.from].alive && p.id !== c.capital);
       const pr = cands.length ? rng.pick(cands) : null;
       if (pr && getNeighbors(game, pr.conquered.from).includes(c.id)) {
         const back = game.countries[pr.conquered.from];
