@@ -307,6 +307,9 @@ const { chromium } = require('playwright');
   // Social-reform laws (step 1): a pensions law puts a floor under the welfare slider, and the slider says so.
   const floorNote = await page.evaluate(() => { const c = App.game.countries[App.game.player]; c.laws.pensions = 'state'; c.econ.pensionFloor = Math.max(c.econ.pensionFloor || 0, 1); UI.renderTab(); const el = document.querySelector('#tab-body [data-floor="welfare"]'); return el ? el.textContent : null; });
   if (!floorNote || !/Floor set by law/.test(floorNote)) errors.push('The welfare slider should show the floor the pensions law sets: ' + JSON.stringify(floorNote));
+  // Step 2: the schooling and health-care laws put floors under education and health.
+  const eduNote = await page.evaluate(() => { const c = App.game.countries[App.game.player]; c.laws.schooling = 'secondary'; c.laws.healthcare = 'public'; UI.renderTab(); const e = document.querySelector('#tab-body [data-floor="education"]'), h = document.querySelector('#tab-body [data-floor="health"]'); return [e && e.textContent, h && h.textContent]; });
+  if (!eduNote[0] || !/universal secondary school/.test(eduNote[0]) || !eduNote[1] || !/public health service/.test(eduNote[1])) errors.push('The education and health sliders should show the floors the schooling and health-care laws set: ' + JSON.stringify(eduNote));
   // The jobless stay jobless (4c, step 1): who is out of work, where, and where they go.
   const jobless = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /^Out of work/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
   if (!jobless || !/Laborers: .* out of work/.test(jobless.tip) || !/back to farming/.test(jobless.tip)) errors.push('The Economy tab should show who is out of work and where they go: ' + JSON.stringify(jobless));
@@ -851,6 +854,10 @@ const { chromium } = require('playwright');
     let hit = -1;
     for (let k = 0; k < 40 && hit < 0; k++) hit = App.renderer.provinceAt(r.left + r.width * (0.3 + (k % 8) * 0.06), r.top + r.height * (0.3 + Math.floor(k / 8) * 0.1));
     if (hit < 0) out.push('no province under the 3D map');
+    // The railways on the tabletop are the network the nations built (railnet.js), the same one the 2D map draws.
+    m.updateState(App.game);
+    const net = railNetwork(App.game);
+    if (net.edges.length && !(m.railsMesh && m.railEdges === net.edges)) out.push('the 3D map does not lay the railway network the nations built');
     const sb = document.getElementById('map-style');
     if (sb) {
       const s0 = m.styleMode; sb.click(); const s1 = m.styleMode; sb.click(); const s2 = m.styleMode; sb.click(); const s3 = m.styleMode;
@@ -1066,6 +1073,18 @@ const { chromium } = require('playwright');
   await page.click('#btn-menu'); await page.click('.backdrop button:has-text("Play the campaign")');
   await drain();
   const objective = await page.textContent('#campaign-box .cb-obj');
+  // A new world started from the campaign leaves the campaign's card behind; going back to the campaign shows it again.
+  const cbHidden = () => page.evaluate(() => document.getElementById('campaign-box').classList.contains('hidden'));
+  // The title screen charts a preview world after a short pause (slower on CI): wait for it.
+  const hiddenSoon = () => page.waitForFunction(() => document.getElementById('campaign-box').classList.contains('hidden'), null, { timeout: 15000 }).then(() => true, () => false);
+  await page.evaluate(() => UI.showSetup(false));
+  if (!(await hiddenSoon())) errors.push('The campaign card stays on screen over the title screen');
+  await page.evaluate(() => { UI.closeAllModals(); App.cancelPreview(); });
+  if (await cbHidden()) errors.push('Back in the campaign from the title screen, its card should show again');
+  await page.evaluate(() => UI.showSetup(false)); await page.waitForFunction(() => App.preview, null, { timeout: 15000 });
+  await page.click('text=Generate world'); await page.evaluate(() => App.startAs(App.game.countries[0].id)); await drain();
+  await page.evaluate(() => App.step(true)); await drain();
+  if (!(await hiddenSoon())) errors.push('A new world started from the campaign still shows the campaign\'s card');
 
   console.log(`3D map: ${map3d}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
