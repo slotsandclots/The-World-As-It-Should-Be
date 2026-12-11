@@ -453,11 +453,11 @@ const EVENTS = [
         cond: (game, c) => c.laws && c.laws.labor !== 'unions' && !c.reform,
         ai: (game, c) => 0.8 - c.ideo.econ * 0.8 + (GOVS[c.gov].elections === 'free' ? 0.3 : 0),
         run: (game, c) => { const r = proposeLaw(game, c, 'labor', 'unions'); const m = c.movements.labor; m.radicalism = clamp(m.radicalism - 10, 0, 100); return r.ok ? 'A bill for free unions goes before the lawmakers. The movement waits to see it pass.' : r.msg; } },
-      // Their demand is met as policy (enactDemand): welfare rises, the movement shrinks and cools.
+      // Their demand is met (enactDemand): the next social law, or welfare; the movement shrinks and cools.
       { label: `Meet their demand`, fx: {},
         cond: (game, c) => !MOVEMENTS.labor.demand.met(c),
-        ai: (game, c) => 0.6 - c.ideo.econ * 0.6 - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp)) * 0.5 - demandCost(c, 'welfare', 12) * DEMAND_COST_AI,
-        run: (game, c) => { enactDemand(game, c, 'labor'); return `We meet the movement's demand: ${demandText(c, 'labor').toLowerCase()}. Its radicals lose their argument, for now.`; } },
+        ai: (game, c) => 0.6 - c.ideo.econ * 0.6 - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp)) * 0.5 - laborDemandCost(c) * DEMAND_COST_AI,
+        run: (game, c) => { const t = demandText(c, 'labor'); enactDemand(game, c, 'labor'); return `We meet the movement's demand: ${t.toLowerCase()}. Its radicals lose their argument, for now.`; } },
       // A crackdown (suppressMovement): the movement shrinks but its anger builds, and a radical one riots.
       { label: 'Ban the agitators', fx: {},
         ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 1.2 + Math.max(0, c.ideo.econ) * 0.5 + (repressionOf(c) >= 1 ? 0.3 : 0),

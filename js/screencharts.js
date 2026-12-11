@@ -91,10 +91,12 @@ function constitutionMatrixHtml(nation, activeCat) {
   const preset = typeof LAW_PRESETS !== 'undefined' && LAW_PRESETS[nation.gov] ? LAW_PRESETS[nation.gov] : {};
   const SHORT_CAT = {
     head: 'Head of state', suffrage: 'Voting rights', press: 'Press freedom',
-    assembly: 'Assembly', church: 'Church & state', labor: 'Labor rights',
+    assembly: 'Assembly', church: 'Church & state', labor: 'Labor rights', minWage: 'Minimum wage',
     economy: 'Economy', policing: 'Policing', conscription: 'Conscription',
     electoral: 'Electoral rules', monetary: 'Monetary system', banking: 'Banking',
     citizenship: 'Citizenship', migration: 'Migration',
+    prices: 'Price controls',
+    pensions: 'Pensions', unemployment: 'Jobless insurance',
   };
   const cells = LAW_KEYS.map(cat => {
     const def = LAW_CATS[cat];
