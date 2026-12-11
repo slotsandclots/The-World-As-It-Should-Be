@@ -1,0 +1,99 @@
+'use strict';
+// The Business page (ROADMAP "Tycoons and named firms", step 1): the nation's named firms, their tycoons,
+// what they own and earn, and what they want from the state; the Ownership map mode's legend; and the
+// firms for and against a law where a law is weighed. Read-only on the simulation (firms.js).
+
+Object.assign(UI, {
+  firmSwatch(f, size) {
+    const s = size || 10;
+    return `<span class="swatch" style="background:${f.color};width:${s}px;height:${s}px"></span>`;
+  },
+
+  firmGoodsText(f, n) {
+    return Object.entries(f._share || {}).sort((a, b) => b[1] - a[1]).slice(0, n || 2)
+      .map(([g, s]) => `${pct0(s)} of the ${esc(GOODS[g].name.toLowerCase())}`).join(', ');
+  },
+
+  viewBusiness(c, g) {
+    const F = firmsOf(c), K = firmConcentration(g, c), model = econModelOf(c);
+    let h = `<div class="card"><h3>Business</h3>
+      <p class="small muted">The great firms of ${esc(c.name)} and the people who own them. A firm holds part of the private industry and land; the rest belongs to small owners. Their profits still go to the owning classes as before, and for now the tycoons only watch and judge: they do not yet invest, lobby or threaten.</p>`;
+    if (!model.privateOwners) h += `<p class="small warn">Under ${esc(model.name.toLowerCase())} the firms own nothing that earns: ${model.id === 'planned' ? 'the state runs every enterprise' : 'the workers own the enterprises'}. Their owners wait for better days.</p>`;
+    if (!F.length) return h + `<p class="small muted">No great firms. Small owners hold all of the private industry.</p></div>`;
+    const jobs = F.reduce((s, f) => s + f.jobs, 0);
+    h += `<div class="kv small"><span>Named firms</span><b>${F.length}</b></div>
+      <div class="kv small" title="Private levels of industry and mining held by named firms, against those held by small owners."><span>Their share of private industry and mining</span><b>${pct(K.industry)}</b></div>
+      <div class="kv small" title="Private farmland held by the landed estates."><span>The estates' share of private farmland</span><b>${pct(K.land)}</b></div>
+      <div class="kv small"><span>Jobs in their works</span><b>${fmtPop(jobs)}</b></div></div>`;
+    const pick = this.bizPick != null ? F.find(f => f.id === this.bizPick) : null;
+    if (pick) h += this.firmCardHtml(c, g, pick);
+    h += `<div class="card"><h4 style="margin-top:0">The firms</h4><table class="list small biz-table"><tr><th></th><th>Firm</th><th>Owner</th><th title="Levels of buildings it owns">Works</th><th>Jobs</th><th title="Its share of the owners' profit, a year">Profit</th><th title="What its owner thinks of ${esc(c.leader.name)}">Opinion</th></tr>`;
+    for (const f of F.slice().sort((a, b) => (b.profitY || 0) - (a.profitY || 0))) {
+      const op = Math.round(f.ch.opL || 0);
+      h += `<tr class="click${pick === f ? ' sel' : ''}" data-act="firm" data-id="${f.id}"><td>${this.firmSwatch(f)}</td><td><b>${esc(f.name)}</b><div class="muted">${esc(BUILDINGS[f.core].name)}${f.board ? ' · run by a board' : ''}</div></td>
+        <td>${esc(f.ch.name)}<div class="muted">${f.ch.age} · ${TYCOON_GOALS[f.ch.bizGoal] ? TYCOON_GOALS[f.ch.bizGoal].icon + ' ' + esc(TYCOON_GOALS[f.ch.bizGoal].name.toLowerCase()) : ''}</div></td>
+        <td>${f.levels}</td><td>${fmtPop(f.jobs)}</td><td class="${f.profitY < 0 ? 'bad' : ''}">${fmtMoney((f.profitY || 0) / 1e6)}</td><td class="${op > 5 ? 'good' : op < -5 ? 'bad' : ''}">${fmtSigned(op, 0)}</td></tr>`;
+    }
+    h += `</table><p class="small muted">Click a firm to see its owner, its works and what it wants. The Ownership map mode shows where each firm's works are.</p></div>`;
+    return h;
+  },
+
+  firmCardHtml(c, g, f) {
+    const ch = f.ch, G = TYCOON_GOALS[ch.bizGoal] || TYCOON_GOALS.fortune, seat = g.world.provinces[f.seat];
+    const op = Math.round(f.ch.opL || 0);
+    const parts = firmOpinionParts(g, c, f).filter(p => Math.abs(p[1]) >= 0.5);
+    const tip = parts.map(p => `${p[0]}: ${fmtSigned(p[1], 0)}`).join('\n') || 'No strong feelings either way';
+    let h = `<div class="card biz-card" style="border-left:4px solid ${f.color}"><div class="law-drawer-head"><span>${this.firmSwatch(f, 12)} <b>${esc(f.name)}</b></span><a href="#" data-act="firm" data-id="">Close ✕</a></div>
+      <div class="person rich"><div class="person-top"><div class="pp">${portraitSVG(ch, { size: 72, gov: c.gov })}</div><div class="phead">
+        <div class="ptitle">${esc(tycoonTitle(c, ch))}</div><div><b>${esc(ch.name)}</b>, ${ch.age} ${this.factionTag(ch)}</div>
+        <div class="small" title="${esc(G.desc)}">Wants: <b>${G.icon} ${esc(G.name)}</b> · politics: ${esc(ideologyText(ch.ideo))}</div>
+        <div class="small" title="${esc(tip)}">Opinion of ${esc(c.leader.name)}: <b class="${op > 5 ? 'good' : op < -5 ? 'bad' : ''}">${fmtSigned(op, 0)}</b></div></div></div>
+        <div class="pbody"><div>${this.traitChips(ch)}</div></div></div>
+      <div class="kv small"><span>Seat</span><span><a href="#" data-act="firmmap" data-id="${f.id}" data-prov="${f.seat}">${esc(seat ? seat.name : '?')}</a> · founded ${gameDate(g, Math.max(0, f.founded))}</span></div>
+      <div class="kv small" title="Its share of the owners' profit from the levels it holds, a year (smoothed). It still reaches the capitalist and landowner pops of the provinces, as before."><span>Profit</span><b>${fmtMoney((f.profitY || 0) / 1e6)} a year</b></div>
+      <div class="kv small" title="${esc(ch.name)}'s stake, valued at ${FIRMS.VALUE_YEARS} years of the firm's profit."><span>${esc(ch.board ? 'The firm\'s worth' : ch.last + '\'s fortune')}</span><b>${fmtMoney(firmValue(f) / 1e6)}</b></div>
+      <div class="kv small"><span>Jobs</span><b>${fmtPop(f.jobs)}</b></div>
+      ${this.firmGoodsText(f, 3) ? `<div class="kv small"><span>Makes</span><span>${this.firmGoodsText(f, 3)} made at home</span></div>` : ''}`;
+    // Its works, by province.
+    const works = [];
+    for (const p of provsOfNation(g, c)) for (const b of p.buildings) if (b.own && b.own[f.id]) works.push({ p, b, n: b.own[f.id] });
+    works.sort((a, b) => b.n - a.n);
+    h += `<div class="gs-sub" style="margin-top:6px">Its works</div><table class="list small">`;
+    for (const w of works.slice(0, 8)) h += `<tr class="click" data-act="firmmap" data-id="${f.id}" data-prov="${w.p.id}"><td>${esc(BUILDINGS[w.b.t].name)}</td><td>${esc(w.p.name)}</td><td title="Levels it owns, of the building's levels">${w.n} of ${w.b.level}</td></tr>`;
+    if (works.length > 8) h += `<tr><td colspan="3" class="muted">and ${works.length - 8} more</td></tr>`;
+    h += '</table>';
+    // What it wants.
+    const A = firmAgenda(g, c, f);
+    if (A.length) {
+      h += `<div class="gs-sub" style="margin-top:6px">What it wants from the state <span class="muted small">(it does not lobby yet)</span></div>`;
+      for (const a of A.slice(0, 6)) {
+        const label = a.kind === 'law' ? `<a href="#" data-act="lawpick" data-cat="${a.cat}" data-opt="${a.met ? '' : a.opt}">${esc(a.text)}</a>` : esc(a.text);
+        h += `<div class="kv small" title="${esc(a.why)}"><span>${a.met ? '✓' : a.worst ? '✗' : '·'} ${label}</span><span class="${a.met ? 'good' : a.worst ? 'bad' : 'muted'}">${a.met ? 'has it' : a.worst ? 'the law today is against it' : 'wants it'}</span></div>`;
+      }
+    }
+    if (f.hist && f.hist.length) {
+      h += `<div class="gs-sub" style="margin-top:6px">History</div>`;
+      for (const x of f.hist.slice(-5).reverse()) h += `<div class="small"><span class="muted">${gameDate(g, Math.max(0, x.m))}</span> ${esc(x.text)}</div>`;
+    }
+    return h + '</div>';
+  },
+
+  // The firms for and against a law change (shown where a law is weighed).
+  firmsOnLawHtml(c, cat, opt) {
+    if (typeof firmsOnLaw !== 'function' || !c.firms || !c.firms.length) return '';
+    const L = firmsOnLaw(c, cat, opt);
+    if (!L.length) return '';
+    const name = x => `<a href="#" data-act="firm" data-id="${x.f.id}" data-open="1">${esc(x.f.name)}</a>`;
+    const pro = L.filter(x => x.v > 0), con = L.filter(x => x.v < 0);
+    return `<div class="small biz-onlaw" style="margin-top:3px" title="What the great firms think of this change, from what they own. They do not lobby yet.">🏭 <b>Firms</b> <span>${pro.length ? `<span class="good">for:</span> ${pro.slice(0, 3).map(name).join(', ')}${pro.length > 3 ? ` +${pro.length - 3}` : ''}` : ''}${pro.length && con.length ? ' · ' : ''}${con.length ? `<span class="bad">against:</span> ${con.slice(0, 3).map(name).join(', ')}${con.length > 3 ? ` +${con.length - 3}` : ''}` : ''}</span> <span class="muted">(they do not lobby yet)</span></div>`;
+  },
+
+  // The Ownership map mode's legend: the nation's firms by colour, the small owners and the state.
+  ownershipLegendHtml(g) {
+    const c = this.player() || (this.selected != null ? g.countries[this.selected] : null);
+    const F = c ? firmsOf(c) : [];
+    return `<div class="small"><b>Ownership</b>: each province by the firm that owns most of its works, paler where small owners hold the rest.</div>
+      ${F.map(f => `<div class="row small">${this.firmSwatch(f)} <a href="#" data-act="firm" data-id="${f.id}" data-open="1">${esc(f.name)}</a></div>`).join('')}
+      <div class="row small"><span class="swatch" style="background:rgb(196,184,160);width:10px;height:10px"></span> small owners · <span class="swatch" style="background:rgb(96,108,128);width:10px;height:10px"></span> mostly the state</div>`;
+  },
+});

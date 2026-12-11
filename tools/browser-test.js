@@ -51,6 +51,16 @@ const { chromium } = require('playwright');
   else { await yb.click(); if (!(await page.$('.backdrop .modal.paper'))) errors.push('The year in review did not open from the News tab'); await drain(); }
   const tabs = await page.evaluate(() => TABS.map(t => t[0]));
   for (const t of tabs) { await openTab(t); await drain(); }
+  // Tycoons and named firms: the Business page lists the firms, a firm opens its card, and its works show on the Ownership map.
+  await openTab('business'); await drain();
+  const firmRow = await page.$('#tab-body .biz-table tr.click');
+  if (!firmRow) errors.push('The Business page lists no firms');
+  else {
+    await firmRow.click(); await drain();
+    if (!(await page.$('#tab-body .biz-card'))) errors.push('A firm did not open its card');
+    const works = await page.$('#tab-body .biz-card [data-act="firmmap"]');
+    if (works) { await works.click(); await drain(); if (await page.evaluate(() => UI.mapMode) !== 'ownership') errors.push('A firm\'s works did not open the Ownership map'); }
+  }
   // Ruling houses: the head of state's portrait sits in the corner and opens the House page with its tree.
   if (!(await page.$('#tb-ruler'))) errors.push('The top bar shows no portrait of the head of state');
   else {
@@ -63,7 +73,7 @@ const { chromium } = require('playwright');
   if (cats !== 7) errors.push('The launcher should show 7 categories: ' + cats);
   await openTab('market');
   const econPages = await page.$$eval('#subtabs [data-tab]', els => els.map(e => e.dataset.tab).join(','));
-  if (econPages !== 'economy,market,trade,pops,ledger') errors.push('The Economy category should list its pages beneath: ' + econPages);
+  if (econPages !== 'economy,market,trade,pops,business,ledger') errors.push('The Economy category should list its pages beneath: ' + econPages);
   await openTab('news'); await page.click('#tabs [data-cat="economy"]');
   if (await page.evaluate(() => UI.tab) !== 'market') errors.push('A category should reopen the page last seen in it');
   await openTab('military');

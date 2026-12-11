@@ -916,6 +916,8 @@ function tickAccounts(game, warmup) {
       for (const t in def.jobs) if (WAGE_WEIGHT[t]) w += def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t];
       if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += wages * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
       const owner = def.jobs.capitalists ? 'capitalists' : 'landowners';
+      // The owners' profit, recorded on the building for the named firms' books (firms.js).
+      b._op = 0;
       const stateFrac = !ownersOk ? 1 : clamp((b.stateLvl || 0) / Math.max(1, b.level), 0, 1);
       const nonStateFrac = 1 - stateFrac;
       if (stateFrac > 0) E.stateProfitK += profit * stateFrac;
@@ -935,7 +937,9 @@ function tickAccounts(game, warmup) {
           const wkStake = remP > 0 ? M.workerProfitShare : 0;
           if (stStake > 0) E.stateProfitK += remP * stStake;
           if (wkStake > 0 && w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += remP * wkStake * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
-          gross[owner] += remP * (1 - stStake - wkStake);
+          const ownP = remP * (1 - stStake - wkStake);
+          gross[owner] += ownP;
+          b._op = ownP;
         }
       }
     }

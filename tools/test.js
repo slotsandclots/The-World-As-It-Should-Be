@@ -161,7 +161,8 @@ test('save and load round-trip', () => {
   assert(r.same, 'reloaded game differs');
   assert(r.bad.length === 0, r.bad.join('; '));
   // A tripwire for unexpected growth (saves live in IndexedDB; localStorage, ~5M characters, is the fallback).
-  assert(r.size < 6.5e5, 'save is too large for local storage: ' + r.size);
+  // Raised from 650k with the named firms (about 5% of a save: their tycoons and holdings).
+  assert(r.size < 7e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
@@ -192,6 +193,48 @@ test('ruling houses: families live on their own stream, change nothing else, and
   assert(r.kept, 'saves should keep every house and person');
   assert(r.sameAfter, 'a save should keep the families\' random stream and every field');
   console.log('    royal houses', r.royal, '; people tracked', r.people, '; births in ten years', r.births);
+});
+
+test('named firms: they own levels by name, keep their books, change nothing else, and survive saves', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('firms1', {}); setPlayer(g, 0); play(g, 120);
+    // The same world with the firms switched off draws exactly the same numbers.
+    const keep = [tickFirms, ensureFirms]; tickFirms = function () {}; ensureFirms = function () {};
+    const b = createGame('firms1', {}); setPlayer(b, 0); play(b, 120);
+    tickFirms = keep[0]; ensureFirms = keep[1];
+    const sameWorld = b.rng.getState() === g.rng.getState() && b.nextCharId === g.nextCharId && b.countries.every((c, i) => c.gov === g.countries[i].gov && Math.abs(c.gdp - g.countries[i].gdp) < 1e-9 && Math.abs(c.treasury - g.countries[i].treasury) < 1e-9);
+    const F = g.countries.filter(c => c.alive).flatMap(c => c.firms);
+    // Holdings never exceed a building's private levels, and every holding belongs to a firm of the province's nation.
+    let over = 0, stray = 0;
+    for (const p of g.world.provinces) for (const bd of p.buildings) if (bd.own) {
+      let n = 0; for (const k in bd.own) { n += bd.own[k]; if (!g.countries[p.owner].firms.some(f => f.id === +k)) stray++; }
+      if (n > Math.max(0, bd.level - (bd.stateLvl || 0))) over++;
+    }
+    // A firm's profit is its share of the owners' profit of the levels it holds.
+    const c0 = g.countries.find(c => c.alive && c.firms.length), f0 = c0.firms[0];
+    let want = 0;
+    for (const p of g.world.provinces) if (p.owner === c0.id) for (const bd of p.buildings) if (bd.own && bd.own[f0.id]) want += (bd._op || 0) * bd.own[f0.id] / Math.max(0, bd.level - (bd.stateLvl || 0));
+    const books = Math.abs(want - f0.profit) <= 0.51 + 1e-6 * Math.abs(want); // the books are kept in whole units
+    const tycoons = F.every(f => f.ch && f.ch.role === 'tycoon' && f.ch.id >= FIRMS.CHAR_ID0 && TYCOON_GOALS[f.ch.bizGoal] && findCharacter(c0, c0.firms[0].ch.id) === c0.firms[0].ch);
+    const conc = firmConcentration(g, c0);
+    const h = deserializeGame(serializeGame(g));
+    const kept = h.countries.every((c, i) => (c.firms || []).length === (g.countries[i].firms || []).length) && h.biz.rs === g.biz.rs && firmRng(h).getState() === firmRng(g).getState();
+    let heldG = 0, heldH = 0;
+    g.world.provinces.forEach((p, i) => { for (const bd of p.buildings) heldG += heldLevels(bd); for (const bd of h.world.provinces[i].buildings) heldH += heldLevels(bd); });
+    play(h, 24);
+    // Every firm has an agenda and a view on the economic system's law.
+    const agenda = F.every(f => firmAgenda(g, g.countries.find(c => c.firms.includes(f)), f).length > 0);
+    const planned = firmsOnLaw(c0, 'economy', 'planned').filter(x => x.v < 0).length;
+    return { sameWorld, firms: F.length, over, stray, books, tycoons, kept, heldSame: heldG === heldH && heldG > 0, agenda, planned, share: conc.industry }; })()`);
+  assert(r.sameWorld, 'the firms changed the world outside them');
+  assert(r.firms >= 10, 'too few firms: ' + r.firms);
+  assert(r.over === 0 && r.stray === 0, 'holdings beyond private levels or held by a foreign firm: ' + JSON.stringify(r));
+  assert(r.books, 'a firm\'s profit should be its share of its buildings\' owner profit');
+  assert(r.tycoons, 'every firm needs a tycoon with an id of their own and a goal, found by findCharacter');
+  assert(r.kept && r.heldSame, 'a save should keep the firms, their holdings and their random stream: ' + JSON.stringify(r));
+  assert(r.agenda && r.planned > 0, 'firms should want things, and oppose a planned economy: ' + JSON.stringify(r));
+  console.log('    firms', r.firms, '; their share of the first nation\'s private industry', (r.share * 100).toFixed(0) + '%');
 });
 
 test('every event option resolves without errors', () => {
