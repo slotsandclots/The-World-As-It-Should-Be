@@ -47,6 +47,7 @@ const MAP_MODES = {
   sol: { name: 'Living Standard', legend: 'Standard of living by province: red = destitute, green = prosperous', province: p => rampRgb((provinceSol(p) - 15) / 50 * 100) },
   blocs: { name: 'Blocs', legend: '', blocMode: true },
   admin: { name: 'Administration', legend: 'Gold = special economic zone · teal = autonomous · brown = colonial · orange = non-core · stripes of color = federal states', province: (p, game) => adminColor(p, game) },
+  reach: { name: 'Control', legend: 'Control of the provinces: green = held firmly, red = slipping away. It comes from the distance to the capital (railways and ports shorten it), the administration spread over the land, whether the people belong (conquest, culture, faith, separatists), the local mood and the province\'s status. Below 80% the state collects less of the taxes owed; the people keep the rest. Hover a province for why', province: p => (p.owner >= 0 && typeof provControl === 'function' ? rampRgb((provControl(p) - 30) / 70 * 100) : [70, 70, 80]) },
   hunger: { name: 'Hunger', legend: 'How well the poor eat: green = fed, orange = going hungry, red = near famine, dark red = famine. Blue where refugees are more than 3% of the people', province: p => hungerColor(p) },
   ownership: { name: 'Ownership', legend: '', province: (p, game) => ownershipColor(p, game) },
   industry: { name: 'Industry', legend: 'Share of each province working in factories: grey = rural, orange = industrial', province: p => mixRgb([75, 78, 92], [240, 130, 40], clamp(provinceIndustry(p) / 0.4, 0, 1)) },
@@ -936,8 +937,9 @@ function terrainRgb(h) {
 
 const RESOURCE_COLORS = {
   arable: [214, 196, 82], pasture: [140, 200, 110], forest: [40, 120, 60], coal: [70, 70, 78], iron: [178, 90, 60], oil: [120, 60, 150], fish: [70, 150, 210],
+  salt: [235, 235, 225], sulfur: [220, 210, 40], stone: [160, 150, 140],
 };
-const RESOURCE_TYPICAL = { arable: 22, pasture: 8, forest: 12, coal: 24, iron: 20, oil: 30, fish: 16 };
+const RESOURCE_TYPICAL = { arable: 22, pasture: 8, forest: 12, coal: 24, iron: 20, oil: 30, fish: 16, salt: 14, sulfur: 14, stone: 20 };
 function resourceColor(p) {
   if (!p.res) return [120, 120, 120];
   let best = null, bv = 0;
