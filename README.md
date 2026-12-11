@@ -44,6 +44,8 @@ Briefings are written as dialogue with portraits. Objectives are checked against
 
 Nations border each other by land or across narrow straits.
 
+The new-world panel on the title screen groups its settings: **the map** (Generated or Earth; for a generated world, the shape of its land, for Earth, how it is divided; and the size), **the nations** (how many), and **the challenge** (difficulty and the seed). It remembers your last choices.
+
 **Eleven forms of government**, each with its own rules and regime mechanics. None grows faster by decree: growth comes from what a government does (corruption, schooling, trade, its leader's administration), so a clean, well-schooled autocracy can outgrow a corrupt democracy. Nor does any type repress by decree: how far the police go against unrest, and whether a government reaches for crackdowns, bans and arrests, comes from its policing law (civilian police, gendarmerie, secret police) and the right to meet, so a democracy that brings in secret police represses like a police state.
 
 | Government | Elections | Power base | Flavor & Mechanics |
