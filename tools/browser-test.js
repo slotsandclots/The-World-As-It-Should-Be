@@ -908,6 +908,50 @@ const { chromium } = require('playwright');
   });
   if (!follow.skip && (follow.opened !== 'trade' || follow.manual !== 'political' || follow.afterFocus !== 'political' || follow.second !== 'wars' || follow.card !== 'culture')) errors.push('The map should follow the open window, and the player\'s own map mode should win until another window opens: ' + JSON.stringify(follow));
   await drain();
+  // The map comes first (mapside.js): a click on another nation opens it in the panel on the left while the page on
+  // the right stays; Escape closes it; trouble shows as markers on the map, and a marker's card holds the actions.
+  const foreignAt = await page.evaluate(() => {
+    const g = App.game, wr = document.getElementById('map-wrap').getBoundingClientRect();
+    UI.tab = 'economy'; UI.renderTab();
+    for (let y = wr.top + 120; y < wr.bottom - 120; y += 23) for (let x = wr.left + 420; x < wr.right - 260; x += 23) {
+      const p = App.renderer.provinceAt(x, y);
+      if (p >= 0 && g.world.provinces[p].owner !== g.player && g.world.provinces[p].owner >= 0) return [x, y, g.world.provinces[p].owner];
+    }
+    return null;
+  });
+  if (!foreignAt) errors.push('Found no other nation on the map to click');
+  else {
+    await page.mouse.click(foreignAt[0], foreignAt[1]);
+    const side = await page.evaluate(id => {
+      const lp = document.getElementById('lpanel');
+      const r = { open: !lp.classList.contains('hidden'), tab: UI.tab, selected: UI.selected === id, actions: lp.querySelectorAll('[data-act="diplo"]').length, areaLeft: Workspace.mapArea().left };
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      r.closed = lp.classList.contains('hidden') && UI.selected == null;
+      return r;
+    }, foreignAt[2]);
+    if (!side.open || side.tab !== 'economy' || !side.selected || !side.actions || side.areaLeft < 300 || !side.closed) errors.push('A click on another nation should open it in the panel on the left, keep the page on the right, shrink the windows\' area, and close with Escape: ' + JSON.stringify(side));
+  }
+  // A trouble of our own, made for the test and taken away after it: a failed harvest in our largest province.
+  const mark = await page.evaluate(() => {
+    const g = App.game, home = g.world.provinces.filter(p => p.owner === g.player).sort((a, b) => b.pop - a.pop)[0];
+    home._testHarvest = home.harvest;
+    home.harvest = { loss: 0.3, months: 6, cause: 'drought', since: g.month };
+    if (App.map3d && App.map3d.active) App.map3d.focusNation(g, g.player, false);
+    MapSide.refresh();
+    const h = MapSide.hits.find(x => x.prov === home.id), wr = document.getElementById('map-wrap').getBoundingClientRect();
+    return { prov: home.id, marker: MapSide.markers.some(m => m.prov === home.id), at: h ? [wr.left + h.x, wr.top + h.y] : null };
+  });
+  if (!mark.marker) errors.push('A bad harvest should show as a trouble marker on its province');
+  if (mark.at) {
+    await page.mouse.click(mark.at[0], mark.at[1]);
+    const pop = await page.evaluate(() => ({ open: MapSide.pop, items: document.querySelectorAll('#ms-pop:not(.hidden) .ms-item').length, acts: document.querySelectorAll('#ms-pop .ms-acts button').length }));
+    if (pop.open !== mark.prov || !pop.items || !pop.acts) errors.push('A click on a trouble marker should open its card with what can be done: ' + JSON.stringify(pop));
+    await page.click('#ms-pop [data-ms="prov"]');
+    const own = await page.evaluate(() => ({ open: MapSide.isOpen(), troubles: document.querySelectorAll('#lpanel .lp-troubles .ms-item').length }));
+    if (!own.open || !own.troubles) errors.push('Opening a troubled province of our own should list its troubles in the panel on the left: ' + JSON.stringify(own));
+  } else if (mark.marker) errors.push('The trouble marker on our largest province was not drawn on the map');
+  await page.evaluate(p => { const pr = App.game.world.provinces[p]; pr.harvest = pr._testHarvest; delete pr._testHarvest; MapSide.close(); MapSide.refresh(); }, mark.prov);
+  await drain();
   const impOk = await page.evaluate(async () => {
     const bad = await App.importSaveText('not json');
     const good = await App.importSaveText(serializeGame(App.game), 'roundtrip');
