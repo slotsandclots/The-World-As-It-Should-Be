@@ -4847,14 +4847,14 @@ test('the background worker runs the same game as the page, commands included', 
       else { tick(direct); if (m !== 7 && baseStepMonths(SYSTEMS) < 1) while ((direct.week || 0) < 3) stepGame(direct); }
       page.pending.length = 0; direct.pending.length = 0; server.game.pending.length = 0;
     }
-    const h = send({ id: 200, type: 'hash' }).hash;
+    const h = send({ id: 200, type: 'hash', page: true }).hash;
     const saved = send({ id: 201, type: 'save' });
     const loaded = send({ id: 202, type: 'load', text: saved.text });
     const bad = send({ id: 203, type: 'cmd', name: 'nope', args: [] });
     const obj = send({ id: 204, type: 'cmd', name: 'setPolicy', args: [{ x: 1 }, 1] });
     return {
-      workerMatchesNode: h === gameStateHash(direct),
-      pageMatchesWorker: gameStateHash(page) === h,
+      workerMatchesNode: h === gameStateHash(direct, { page: true }),
+      pageMatchesWorker: gameStateHash(page, { page: true }) === h,
       commandResults: results.length === 3 && results.every(Boolean),
       saveLoad: saved.ok && loaded.ok && !!loaded.snap && loaded.snap.provs.length === page.world.provinces.length,
       unknownRefused: !bad.ok && /Unknown command/.test(bad.error),
@@ -4863,6 +4863,48 @@ test('the background worker runs the same game as the page, commands included', 
     };
   })()`);
   for (const k of Object.keys(r)) assert(r[k], k + ' failed: ' + JSON.stringify(r));
+});
+
+test('every command the interface uses goes through one door, and the page and the worker answer it alike', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  if (typeof ctx.SimServer !== 'function') vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'simworker.js'), 'utf8'), ctx, { filename: 'simworker.js' });
+  const r = run(`(() => {
+    // Each command is a simulation function that takes the game first.
+    const missing = SIM_COMMANDS.filter(n => typeof globalThis[n] !== 'function' || !/^function\\s*\\w*\\s*\\(\\s*game\\b/.test(String(globalThis[n])));
+    // The page as js/simhost.js runs it: each command on its copy first, then the same, encoded, in the worker.
+    const server = new SimServer();
+    const send = m => structuredClone(server.handle(structuredClone(m)));
+    const page = createGame('door1', { size: 'small', countries: 8 }); setPlayer(page, 0);
+    send({ id: 1, type: 'adopt', world: worldStatic(page), snap: snapshotGame(page) });
+    const handles = makeCommandHandles();
+    let mismatches = 0, objectArgs = 0, answered = 0;
+    const cmd = (name, ...args) => {
+      const enc = encodeCommandArgs(page, args, handles);
+      if (enc.some(e => e[0] !== 'v')) objectArgs++;
+      const res = globalThis[name](page, ...args);
+      registerHandle(handles, res);
+      const ans = send({ id: 2, type: 'run', name, enc });
+      if (!ans.ok || JSON.stringify(ans.result) !== JSON.stringify(plainResult(res))) mismatches++;
+      return res;
+    };
+    for (let m = 0; m < 30; m++) {
+      applySnapshot(page, send({ id: 3, type: 'step', mode: 'month' }).snap);
+      if (m === 2) { cmd('setPolicy', 'tax', 0.33); { const c0 = page.countries[0]; ensureLaws(c0); const cat = LAW_KEYS[0], opt = Object.keys(LAW_CATS[cat].opts).find(o => o !== c0.laws[cat]); cmd('proposeLaw', c0, cat, opt); } }
+      // The player's prompts: taken and answered as the dialogs do, with the item the command handed out.
+      for (let k = 0; k < 20; k++) {
+        const t = cmd('takePending');
+        const it = t.next;
+        if (!it) break;
+        if (it.type === 'event') { cmd('resolveEvent', it, 0); answered++; }
+        else if (it.type === 'peace') { cmd('resolvePeaceOffer', it, false); answered++; }
+      }
+    }
+    const h = send({ id: 4, type: 'hash', page: true }).hash;
+    return { missing: missing.join(','), mismatches, objectArgs, answered, same: h === gameStateHash(page, { page: true }) };
+  })()`);
+  assert(!r.missing, 'commands that are not simulation functions taking the game first: ' + r.missing);
+  assert(r.same && !r.mismatches, 'the page and the worker drifted apart: ' + JSON.stringify(r));
+  assert(r.objectArgs >= 2 && r.answered >= 1, 'the test should pass objects (a nation, a prompt) through the door: ' + JSON.stringify(r));
 });
 
 test('the worker loads the same simulation files as the page and the headless tools', () => {

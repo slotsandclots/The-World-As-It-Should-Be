@@ -10,7 +10,7 @@ const { chromium } = require('playwright');
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message + '\n' + e.stack));
-  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); if (process.argv.includes('--http') && /\[worker\]/.test(m.text())) console.log(m.text()); });
   let yearPaper = null;
   const checkYearPaper = async () => {
     if (yearPaper) return;
@@ -30,7 +30,17 @@ const { chromium } = require('playwright');
       await b.click();
     }
   };
-  await page.goto('file://' + path.resolve(__dirname, '..', 'index.html'));
+  // --http: the game over a local server, where the simulation runs in the background worker (js/simhost.js);
+  // without it, from file:// as the README's double-click opens it, on the page.
+  const HTTP = process.argv.includes('--http');
+  const server = HTTP ? await require('./serve-static').serve() : null;
+  await page.goto(HTTP ? server.url + 'index.html' : 'file://' + path.resolve(__dirname, '..', 'index.html'));
+  if (HTTP) await page.waitForFunction(() => SimHost.active, null, { timeout: 30000 });
+  // The checks below set up their cases by changing App.game directly; the worker is handed the page's game
+  // again after each of them. The clicks themselves go through the command door like a player's.
+  if (HTTP) { const ev = page.evaluate.bind(page); page.evaluate = async (...a) => { const r = await ev(...a); await ev(() => SimHost.resync()); return r; }; }
+  // A step in the worker finishes after the click returns: wait for it (and its dialogs) before going on.
+  const settle = () => page.waitForFunction(() => !App._spreading, null, { timeout: 60000 });
 
   // The new world's settings, grouped: Generated or Earth switches the list between land shapes and borders,
   // and coming back finds the shape picked before.
@@ -54,7 +64,7 @@ const { chromium } = require('playwright');
   await page.click('#tab-body tr.click >> nth=0');
   await page.click('[data-act=lead]');
   for (let i = 0; i < 24; i++) {
-    await drain(); await page.click('#btn-next');
+    await drain(); await page.click('#btn-next'); await settle();
     // The newspaper's year in review opens on the first of January.
     await checkYearPaper();
   }
@@ -602,7 +612,7 @@ const { chromium } = require('playwright');
   await openTab('leader');
   const fig = await page.$('[data-act="figure"][data-a="patronize"]:not([disabled])');
   if (fig) { await fig.click(); await drain(); }
-  for (let i = 0; i < 3; i++) { await drain(); await page.click('#btn-next'); }
+  for (let i = 0; i < 3; i++) { await drain(); await page.click('#btn-next'); await settle(); }
   await drain();
   await openTab('world');
   // The trade map mode: filter by a good, then hover a trade line.
@@ -664,6 +674,9 @@ const { chromium } = require('playwright');
   if (!dwModalOk) errors.push('Diplomatic Web expanded modal did not open from Blocs tab');
   await page.evaluate(() => UI.closeAllModals());
   // The daily clock runs the weekly steps on their days, and each week's news comes in its week.
+  // This check walks a month day by day in one go, so the simulation runs on the page for it.
+  await settle();
+  await page.evaluate(() => { if (typeof SimHost !== 'undefined') SimHost.pause(); });
   const clock = await page.evaluate(() => {
     const g = App.game, keep = UI.modalOpen;
     UI.modalOpen = () => false;
@@ -696,6 +709,7 @@ const { chromium } = require('playwright');
   if (!clock.last.startsWith(clock.settled + '|')) errors.push('By the end of the month the top bar should show the real values: ' + clock.last + ' vs ' + clock.settled);
   console.log(`Sliding top bar: ${clock.slid} different readings over the month, ending at ${clock.last}.`);
   console.log(`Daily clock: ${clock.lines} news lines in ${clock.text.replace(/^\d+ /, '')}, ${clock.weekly} of them from weeks 2–4; grain price by week ${clock.grain.map(x => x.toFixed(3)).join(' → ')}.`);
+  await page.evaluate(() => { if (typeof SimHost !== 'undefined') SimHost.resume(); });
   // The month just walked may have raised dialogs (an event, a peace offer): answer them before moving on.
   await page.evaluate(() => UI.processPending());
   await drain();
@@ -1071,6 +1085,21 @@ const { chromium } = require('playwright');
 
   console.log(`3D map: ${map3d}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
+  if (HTTP) {
+    // The worker ran the game, and its game and the page's copy are the same at the end.
+    const w = await page.evaluate(async () => {
+      while (App._spreading) await new Promise(r => setTimeout(r, 20));
+      const r = { stats: SimHost.stats, active: SimHost.active, page: gameStateHash(App.game, { page: true }) };
+      r.worker = SimHost.active && SimHost.game === App.game ? (await SimHost.client.send('hash', { page: true })).hash : null;
+      return r;
+    });
+    if (!w.active || w.stats.failures) errors.push('The background worker stopped: ' + JSON.stringify(w));
+    else if (!w.stats.steps) errors.push('The background worker ran no step: ' + JSON.stringify(w));
+    else if (w.worker && w.worker !== w.page) errors.push(`The page's copy differs from the worker's game: ${w.page} vs ${w.worker}`);
+    if (w.stats.mismatches) errors.push('Commands gave other answers in the worker than on the page: ' + JSON.stringify(w.stats));
+    console.log(`Background worker: ${w.stats.steps} steps, ${w.stats.commands} commands (${w.stats.redone} steps redone on the page after a command during them), page copy ${w.page}, worker ${w.worker}.`);
+    server.close();
+  }
   await browser.close();
   if (errors.length) { console.error('Page errors:\n' + errors.join('\n')); process.exit(1); }
   console.log('Browser smoke test passed.');
