@@ -4045,6 +4045,51 @@ test('war visuals, military summary, and seasons: fronts, arrows, pockets, count
   assert(reg.recentBattleClash, 'recent battles in war.battles should appear as pulsing clashes even without province flip: ' + JSON.stringify(reg));
 });
 
+test('railways and ports: seeded, built by the player and the ministries, raising output where they stand', () => {
+  const r = run(`(() => {
+    const g = createGame('lines1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], E = c.econ, mine = g.world.provinces.filter(p => p.owner === c.id);
+    const seeded = g.world.provinces.some(p => p.rail > 0) && g.world.provinces.some(p => p.port > 0) && g.world.provinces.every(p => !p.port || p.coastal);
+    const cap = g.world.provinces[c.capital];
+    // A province's railway and port raise its buildings' output, a port most for mines and factories.
+    const plain = { rail: 0, port: 0 }, lined = { rail: 2, port: 1 };
+    const fac = infraFactor(plain, BUILDINGS.steelMill) === 1 && infraFactor(lined, BUILDINGS.steelMill) > infraFactor(lined, BUILDINGS.farm) && infraFactor(lined, BUILDINGS.farm) > 1;
+    // The player orders a line where there is room; it is paid up front and opens after its months.
+    const p = mine.find(x => lineLevel(x, 'rail') < INFRA.MAX);
+    E.statePool = 1e12; E.lineFund = 0; const before = lineLevel(p, 'rail');
+    const o = orderLine(g, 'rail', p.id), again = orderLine(g, 'rail', p.id);
+    const inland = mine.find(x => !x.coastal), noPort = inland ? !orderLine(g, 'port', inland.id).ok : true;
+    const spending = lineSpend(E) > 0;
+    for (let i = 0; i < INFRA.MONTHS.rail + 1; i++) { tick(g); g.pending.length = 0; }
+    const opened = lineLevel(p, 'rail') === before + 1 && !(E.lines || []).some(l => l.prov === p.id && l.kind === 'rail' && l.funder === 'you');
+    // Rough ground costs more.
+    const flat = Object.assign({}, p, { rough: 0, rail: 0 }), steep = Object.assign({}, p, { rough: 1, rail: 0 });
+    const dearer = lineCost(c, steep, 'rail') > lineCost(c, flat, 'rail') * 2;
+    // AI nations build lines by the same rule over the years.
+    const railAt = () => g.world.provinces.reduce((s, x) => s + (x.owner > 0 ? x.rail || 0 : 0), 0) + g.countries.reduce((s, k) => s + (k.id > 0 && k.econ ? (k.econ.lines || []).length : 0), 0);
+    const r0 = railAt();
+    for (let i = 0; i < 48; i++) { tick(g); g.pending.length = 0; }
+    const aiBuilt = railAt() > r0;
+    // Old saves without lines get them seeded once.
+    delete g.linesSeeded; for (const x of g.world.provinces) { delete x.rail; delete x.port; }
+    tick(g); g.pending.length = 0;
+    const reseeded = g.linesSeeded && g.world.provinces.some(x => x.rail > 0);
+    return { seeded, capRail: cap.rail, fac, ok: o.ok, again: again.ok, noPort, spending, opened, dearer, aiBuilt, reseeded, bad: __sane(g) };
+  })()`);
+  assert(r.seeded, 'nations start with railways and ports, ports only on coasts');
+  assert(r.capRail > 0, 'the capital starts with a railway');
+  assert(r.fac, 'railways and ports raise output, ports most for industry: ' + JSON.stringify(r));
+  assert(r.ok && !r.again, 'a line can be ordered once at a time in a province');
+  assert(r.noPort, 'no port inland');
+  assert(r.spending, 'a line under way is construction spending');
+  assert(r.opened, 'the line opens after its months: ' + JSON.stringify(r));
+  assert(r.dearer, 'mountains make railways dearer');
+  assert(r.aiBuilt, 'AI nations build lines');
+  assert(r.reseeded, 'old saves get their lines seeded');
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
 test('the construction queue: orders wait for money in order, can be moved, cancelled and built where we choose', () => {
   const r = run(`(() => {
     const g = createGame('queue1', { size: 'small', countries: 8 }); setPlayer(g, 0);

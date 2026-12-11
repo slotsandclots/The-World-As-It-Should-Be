@@ -1,0 +1,210 @@
+// Railways and ports you build (ROADMAP 4d, "Railways and ports you build", step 1).
+//
+// Each province holds a railway level (p.rail: 0 none, 1 a branch line, 2 a main line, 3 a trunk line)
+// and, on the coast, a port level (p.port: 0 none, 1 a harbor, 2 a port, 3 a great port). A level is a
+// construction project (econ.lines), dearer on rough ground, and when it is finished it raises the output
+// of the buildings in its province (infraFactor). So investors now prefer connected provinces, and jobs,
+// and the jobless who look for them, follow the lines. Half of the infrastructure budget (the slider, which
+// already buys steel, timber and tools and hires laborers) goes into a fund for lines (E.lineFund); the
+// ministries, the player's and every AI nation's alike, build the line with the best yearly return from it.
+// The player can order more, paid from that fund, then the state investment fund and the treasury: that
+// extra is new construction (E.construction). The national stock (E.infraStock) stays as the roads and
+// upkeep the other half pays for.
+// DOM-free: the interface reads lineLevels / lineOffer / orderLine.
+
+const INFRA = {
+  MAX: 3,
+  RAIL_PROD: 0.03,                                         // output of every building, per railway level
+  PORT_PROD: { Extraction: 0.025, Industry: 0.02, Agriculture: 0.008 }, // per port level, by what ships its goods
+  RAIL_COST: 120000,                                        // per level, times the level being built, on a plain
+  PORT_COST: 100000,
+  ROUGH: 1.4,                                              // a mountain province (rough 1) costs 1 + ROUGH times as much
+  MONTHS: { rail: 12, port: 12 },
+  MIN_ROI: 0.05,                                           // the ministries build a line only above this yearly return
+  FUND_SHARE: 0.5,                                         // the share of infrastructure spending that builds lines
+  NAMES: { rail: ['no railway', 'a branch line', 'a main line', 'a trunk line'], port: ['no port', 'a harbor', 'a port', 'a great port'] },
+};
+
+function lineLevel(p, kind) { return (p && p[kind]) || 0; }
+
+// How much a province's railway and port raise one building's output.
+function infraFactor(p, def) {
+  const r = p.rail || 0, q = p.port || 0;
+  if (!r && !q) return 1;
+  return 1 + INFRA.RAIL_PROD * r + (INFRA.PORT_PROD[def.kind] || 0) * q;
+}
+
+// Seed the lines a nation starts with: the capital and the most populous provinces get railways first,
+// the largest coastal provinces ports, more where technology and infrastructure spending are higher.
+function seedLines(game) {
+  for (const c of game.countries) {
+    const provs = game.world.provinces.filter(p => p.owner === c.id);
+    if (!provs.length) continue;
+    const share = clamp(0.1 + 0.25 * (c.tech || 1) + 0.03 * ((c.policy && c.policy.infrastructure) || 3), 0.1, 0.9);
+    const byPop = provs.slice().sort((a, b) => (b.id === c.capital) - (a.id === c.capital) || b.pop - a.pop);
+    // A branch line into the leading share of provinces, a main line into the leading part of those.
+    const n1 = Math.round(provs.length * share), n2 = Math.round(provs.length * share * share * 0.6);
+    for (let i = 0; i < byPop.length; i++) byPop[i].rail = (i < n1 ? 1 : 0) + (i < n2 ? 1 : 0);
+    const cap = game.world.provinces[c.capital];
+    if (cap && (c.tech || 1) > 1.2 && cap.rail < INFRA.MAX) cap.rail++;
+    const coast = byPop.filter(p => p.coastal);
+    for (const p of provs) p.port = 0;
+    const nPorts = Math.max(coast.length ? 1 : 0, Math.round(coast.length * clamp(0.2 + 0.15 * (c.tech || 1), 0.2, 0.6)));
+    for (let i = 0; i < nPorts; i++) coast[i].port = i === 0 ? ((c.tech || 1) > 1.3 ? 3 : 2) : i < 3 ? 2 : 1;
+  }
+  game.linesSeeded = true;
+}
+
+// Old saves had no lines: seed them once, from today's provinces.
+function ensureLines(game) { if (!game.linesSeeded) seedLines(game); }
+
+// What the next level costs here, and how long it takes.
+function lineCost(c, p, kind) {
+  const next = lineLevel(p, kind) + 1;
+  const base = kind === 'rail' ? INFRA.RAIL_COST * (1 + INFRA.ROUGH * clamp(p.rough || 0, 0, 1)) : INFRA.PORT_COST;
+  const P = c.econ.prices;
+  const mat = 0.4 * P.steel / GOODS.steel.base + 0.4 * P.timber / GOODS.timber.base + 0.2 * P.tools / GOODS.tools.base;
+  return base * next * mat;
+}
+
+// The value added a year the next level would bring here, at today's buildings and prices.
+function lineGain(p, kind) {
+  let g = 0;
+  for (const b of p.buildings || []) {
+    if (!(b.level > 0) || !(b.va > 0)) continue;
+    const def = BUILDINGS[b.t];
+    const per = kind === 'rail' ? INFRA.RAIL_PROD : (INFRA.PORT_PROD[def.kind] || 0);
+    g += b.va * b.level * per / infraFactor(p, def);
+  }
+  return yearlyOf(g);
+}
+
+function linePending(c, p, kind) { return (c.econ.lines || []).some(l => l.prov === p.id && l.kind === kind); }
+
+// Why the next level cannot be built here, or null.
+function lineBlocked(game, c, p, kind) {
+  if (!p || p.owner !== c.id) return 'Not our province.';
+  if (kind === 'port' && !p.coastal) return 'No coast.';
+  if (lineLevel(p, kind) >= INFRA.MAX) return `Already ${INFRA.NAMES[kind][INFRA.MAX]}.`;
+  if (linePending(c, p, kind)) return 'Already being built.';
+  if (typeof occupationFactor === 'function' && occupationFactor(game, p) > 0) return 'Occupied.';
+  return null;
+}
+
+// What the interface shows for the next level: its name, cost, months, yearly gain and return.
+function lineOffer(game, c, p, kind) {
+  const cost = lineCost(c, p, kind), gain = lineGain(p, kind);
+  return { kind, level: lineLevel(p, kind), next: INFRA.NAMES[kind][Math.min(INFRA.MAX, lineLevel(p, kind) + 1)], cost, months: INFRA.MONTHS[kind], gain, roi: cost > 0 ? gain / cost : 0, blocked: lineBlocked(game, c, p, kind) };
+}
+
+// A line is built in monthly stages. The player pays up front, as for a building; the ministries pay
+// each month's stage from the line fund, and a stage the fund cannot pay waits (the line takes longer).
+function startLine(game, c, p, kind, cost, funder) {
+  const E = c.econ;
+  if (!E.lines) E.lines = [];
+  const months = INFRA.MONTHS[kind];
+  E.lines.push({ kind, prov: p.id, cost, months, left: months, paid: funder === 'you', funder, spend: cost / months });
+}
+
+// Monthly spending on lines the player paid for beyond the infrastructure budget (the last month's
+// stages): new construction that buys materials and hires laborers. Lines from the line fund are already
+// in the infrastructure budget's purchases.
+function lineSpend(E) {
+  let s = 0;
+  for (const l of E.lines || []) if (l.extra) s += l.spend || 0;
+  return s;
+}
+
+// The months a line still needs, for the interface.
+function lineMonthsLeft(l) { return Math.max(0, Math.ceil(l.left)); }
+
+// Finished lines open; a province lost before then loses its project.
+function runLines(game, c) {
+  ensureLines(game);
+  const E = c.econ;
+  // This month's share of the infrastructure budget goes into the line fund.
+  // Unspent, it is kept for up to three years of it (the rest went into roads and upkeep).
+  const inflow = perStep((E.gov && E.gov.infrastructure) || 0) * INFRA.FUND_SHARE;
+  E.lineFund = Math.min((E.lineFund || 0) + inflow, inflow / TIME.STEP_MONTHS * 36);
+  if (!E.lines || !E.lines.length) return;
+  const opened = [];
+  E.lines = E.lines.filter(l => {
+    const p = game.world.provinces[l.prov];
+    if (!p || p.owner !== c.id) return false;
+    const stage = l.cost / l.months;
+    if (l.paid) l.spend = stage * (l.extra || 0);
+    else {
+      // The line fund pays this month's stage, or what it can; the rest of the stage waits.
+      const pay = Math.min(stage, Math.max(0, E.lineFund || 0));
+      E.lineFund -= pay; l.spend = pay;
+      if (pay < stage * 0.999) { l.left -= pay / stage; return l.left > 1e-6 || finish(); }
+    }
+    l.left -= 1;
+    if (l.left > 1e-6) return true;
+    return finish();
+    function finish() {
+    p[l.kind] = Math.min(INFRA.MAX, lineLevel(p, l.kind) + 1);
+    opened.push({ p, kind: l.kind, you: l.funder === 'you' });
+    return false;
+    }
+  });
+  if (c.id === game.player) for (const o of opened) {
+    const what = o.kind === 'rail' ? `The railway in ${o.p.name} is now ${INFRA.NAMES.rail[o.p.rail]}` : `${o.p.name} now has ${INFRA.NAMES.port[o.p.port]}`;
+    logNews(game, `${what}: its farms, mines and factories produce more.`, 'econ', [c.id]);
+  }
+}
+
+// The ministries (and every AI government) build the best line when it pays as well as a factory would.
+function investLines(game, c) {
+  const E = c.econ;
+  if (!(E.lineFund > 0)) return;
+  const provs = c._provs || game.world.provinces.filter(x => x.owner === c.id);
+  // A few lines at a time: one, and one more for every ten provinces.
+  if ((E.lines || []).filter(l => !l.paid).length >= 1 + Math.floor(provs.length / 10)) return;
+  let best = null;
+  for (const p of provs) {
+    for (const kind of ['rail', 'port']) {
+      if (lineBlocked(game, c, p, kind)) continue;
+      const cost = lineCost(c, p, kind), roi = lineGain(p, kind) / cost;
+      if (roi > INFRA.MIN_ROI && (!best || roi > best.roi)) best = { p, kind, cost, roi };
+    }
+  }
+  // It starts when the fund holds its first stage.
+  if (!best || E.lineFund < best.cost / INFRA.MONTHS[best.kind]) return;
+  startLine(game, c, best.p, best.kind, best.cost, 'state');
+}
+
+// The player orders a line: paid up front from the line fund, then the state investment fund, then the
+// treasury while it can still borrow. What the line fund does not cover is new construction.
+function orderLine(game, kind, provId) {
+  const c = game.countries[game.player], p = game.world.provinces[+provId];
+  if (kind !== 'rail' && kind !== 'port') return { ok: false, msg: 'Unknown project.' };
+  const why = lineBlocked(game, c, p, kind);
+  if (why) return { ok: false, msg: why };
+  const E = c.econ, cost = lineCost(c, p, kind), fromFund = Math.min(Math.max(0, E.lineFund || 0), cost);
+  const f = queueFunding(game, c, cost - fromFund);
+  if (!f.ok) return { ok: false, msg: `We cannot pay for it now (${fmtMoney(f.short)} short).` };
+  E.lineFund = (E.lineFund || 0) - fromFund;
+  E.statePool -= f.fromPool;
+  if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -f.fromTreasury);
+  else c.treasury -= f.fromTreasury;
+  startLine(game, c, p, kind, cost, 'you');
+  // The share beyond the line fund is new construction, spread over the line's months.
+  const L = E.lines[E.lines.length - 1];
+  L.extra = cost > 0 ? (cost - fromFund) / cost : 0;
+  L.spend = (cost - fromFund) / L.months;
+  const next = INFRA.NAMES[kind][lineLevel(p, kind) + 1];
+  return { ok: true, msg: `Work begins on ${next} in ${p.name} (${fmtMoney(cost / 1e6)}). Ready in ${INFRA.MONTHS[kind]} months.` };
+}
+
+// A nation's lines at a glance: railway and port levels, and the share of output in connected provinces.
+function lineLevels(game, c) {
+  let rail = 0, port = 0, out = 0, conn = 0;
+  for (const p of c._provs || game.world.provinces.filter(x => x.owner === c.id)) {
+    rail += p.rail || 0; port += p.port || 0;
+    let v = 0;
+    for (const b of p.buildings || []) v += Math.max(0, (b.va || 0) * b.level);
+    out += v; if ((p.rail || 0) > 0) conn += v;
+  }
+  return { rail, port, connected: out > 0 ? conn / out : 0, building: (c.econ.lines || []).length };
+}
