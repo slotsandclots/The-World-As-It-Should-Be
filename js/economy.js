@@ -436,6 +436,60 @@ function landRoom(p, c) {
 // Those on public works (step 2, p._pw) are not counted among them.
 function joblessOf(p, t) { return p.jobs && UI_PAID[t] ? Math.max(0, (p.pops[t] || 0) - (p.jobs[t] || 0) - ((p._pw && p._pw[t]) || 0)) : 0; }
 
+// 4c, step 4: the minimum wage (ROADMAP, Milestone 4c; the minWage law, laws.js). No job in a building may pay
+// less than a share of the nation's average wage in its buildings (E.wageAvg, over the last months). Where a
+// building's sticky wage bill would pay its lowest-paid job less, the bill is lifted until that job earns the
+// floor. The lift comes out of profits; where value added cannot cover it, the margin is squeezed and private
+// owners lay off (tickAccounts, section 6), and a building squeezed by the floor lets its hands go to the last
+// rather than keeping a skeleton crew, so it closes a level at a time. State-owned and planned plants pay what
+// they can out of the state's share and keep running; a subsidy covers it like any wage shortfall.
+const MIN_WAGE = {
+  low: 0.4, high: 0.6, // the floor as a share of the average wage
+  AVG_MONTHS: 6,       // the average the floor is set from follows pay over about half a year
+};
+function minWageShare(c, opt) { return MIN_WAGE[opt || (c.laws && c.laws.minWage)] || 0; }
+// The floor per head a month in currency (0 with no minimum wage, or before an average is known).
+function minWageFloor(c, opt) { const E = c.econ; return E && E.wageAvg > 0 ? minWageShare(c, opt) * E.wageAvg : 0; }
+// The wage bill per working level a building must pay for its lowest-paid job to earn the floor F. Each job's
+// pay per head is the bill × staff × its weight / the building's weighted heads (tickAccounts).
+function minWageBill(F, def, fill, staff) {
+  if (!(F > 0) || !(staff > 0.01)) return 0;
+  let w = 0, lo = Infinity;
+  for (const t in def.jobs) if (WAGE_WEIGHT[t]) { w += def.jobs[t] * WAGE_WEIGHT[t] * fill[t]; lo = Math.min(lo, WAGE_WEIGHT[t]); }
+  return w > 0 ? F * w / (staff * lo) : 0;
+}
+// What a minimum wage would do today (read-only; the reform card and the Economy tab show it). opt: the option
+// to judge (default: the nation's own). Returns the floor, the lowest-paid hands (low), those it lifts, those in
+// businesses that cannot pay it in full (short), the extra pay a month as a share of output, and the hands in
+// private businesses it would squeeze into laying off.
+function minWageOutlook(game, c, opt) {
+  const E = c.econ, F = minWageFloor(c, opt), out = { floor: F, share: minWageShare(c, opt), avg: E ? E.wageAvg || 0 : 0, low: 0, lifted: 0, short: 0, extra: 0, squeezed: 0 };
+  if (!E || !(F > 0)) return out;
+  const ownersOk = ownersAllowed(c), M = econModelOf(c);
+  for (const p of game.world.provinces) {
+    if (p.owner !== c.id || !p.fill) continue;
+    for (const b of p.buildings) {
+      const def = BUILDINGS[b.t], st = b.staff == null ? 1 : b.staff;
+      let lo = Infinity, lt = null;
+      for (const t in def.jobs) if (WAGE_WEIGHT[t] && WAGE_WEIGHT[t] < lo) { lo = WAGE_WEIGHT[t]; lt = t; }
+      if (!lt) continue;
+      const heads = def.jobs[lt] * b.level * b.active * (p.fill[lt] == null ? 1 : p.fill[lt]);
+      out.low += heads;
+      const need = minWageBill(F, def, p.fill, st), wb = b.wb || 0;
+      if (!(need > wb)) continue;
+      const act = b.level * b.active * st, vaA = act > 0.01 && b.vaS > 0 ? b.vaS : 0;
+      const gain = vaA > 0 ? Math.max(0, Math.min(vaA, need) - Math.min(vaA, wb)) : 0;
+      if (gain > 0) out.lifted += heads;
+      if (need > vaA) out.short += heads;
+      out.extra += gain * act;
+      const allState = !ownersOk || (b.stateLvl || 0) >= b.level, subOn = !!(E.subsidies && E.subsidies[b.t] && M.canSubsidize);
+      if (!allState && !subOn && M.layoffSq < 90 && (vaA <= 0 || need / vaA > M.layoffSq)) out.squeezed += heads;
+    }
+  }
+  out.extra = E.gdpM > 0 ? out.extra / E.gdpM : 0;
+  return out;
+}
+
 // 4c, step 2: public works (ROADMAP, Milestone 4c). A spending line (policy.publicWorks, % of GDP) that hires
 // the jobless where they are, laborers, workers and clerks alike, at a share of a laborer's pay. Each province
 // gets hands in proportion to its own jobless. What the line cannot spend on hands (nobody is out of work)
@@ -1006,7 +1060,8 @@ function tickAccounts(game, warmup) {
     }
     const model = econModelOf(c);
     if (!model.canSubsidize && E.subsidies && Object.keys(E.subsidies).length) E.subsidies = {};
-    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)), barg: updateBargain(c) };
+    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)), barg: updateBargain(c),
+      mwF: minWageFloor(c), wageSum: 0, headSum: 0, mwLow: 0, mwLifted: 0, mwShort: 0, mwExtra: 0 };
   }
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ, P = E.pprod, PC = E.prices, effF = effFs[p.owner];
@@ -1044,9 +1099,16 @@ function tickAccounts(game, warmup) {
       const wT = Math.max(0, b.vaS || 0) * labShare * (E.realWage || 1);
       if (!(b.wb >= 0)) b.wb = wT;
       b.wb += (wT - b.wb) * (wT > b.wb ? s015 : sFall);
-      b.sq = vaA > 0 ? b.wb / vaA : (b.wb > 0 ? 2 : 0);
+      // The minimum wage (4c, step 4): the bill is lifted until the lowest-paid job earns the floor.
+      const wbMin = cv.mwF > 0 ? minWageBill(cv.mwF, def, p.fill, b.staff == null ? 1 : b.staff) : 0;
+      const wbPaid = Math.max(b.wb, wbMin);
+      b.mw = wbMin > b.wb;
+      b.sq = vaA > 0 ? wbPaid / vaA : (wbPaid > 0 ? 2 : 0);
       const subOn = !!(E.subsidies && E.subsidies[b.t] && M.canSubsidize && c.treasury > -(c.gdpNom || c.gdp) * 1.2);
-      const targetWages = b.wb * act;
+      const targetWages = wbPaid * act;
+      // What the floor adds to this building's pay (none where what it makes is already all paid out).
+      const mwGain = cv.mwF > 0 && b.mw ? Math.max(0, Math.min(Math.max(0, vaC), targetWages) - Math.min(Math.max(0, vaC), b.wb * act)) : 0;
+      cv.mwExtra += mwGain;
       let wages = Math.min(Math.max(0, vaC), targetWages);
       let profit = vaC - wages;
       if (subOn && targetWages > wages) {
@@ -1055,9 +1117,18 @@ function tickAccounts(game, warmup) {
         E.subsidyK += shortfall;
         profit = Math.min(0, vaC);
       }
-      let w = 0;
-      for (const t in def.jobs) if (WAGE_WEIGHT[t]) w += def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t];
+      let w = 0, heads = 0, lo = Infinity, loHeads = 0;
+      for (const t in def.jobs) if (WAGE_WEIGHT[t]) {
+        const h = def.jobs[t] * p.fill[t];
+        w += h * WAGE_WEIGHT[t]; heads += h;
+        if (WAGE_WEIGHT[t] < lo) { lo = WAGE_WEIGHT[t]; loHeads = h; }
+      }
       if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += wages * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
+      // The average wage per head in buildings (the minimum wage is set from it) and the low-paid it lifts.
+      const lvlA = b.level * b.active;
+      cv.wageSum += wages; cv.headSum += heads * lvlA; cv.mwLow += loHeads * lvlA;
+      if (mwGain > 0) cv.mwLifted += loHeads * lvlA;
+      if (b.mw && wages < targetWages * 0.999) cv.mwShort += loHeads * lvlA;
       const owner = def.jobs.capitalists ? 'capitalists' : 'landowners';
       const stateFrac = !ownersOk ? 1 : clamp((b.stateLvl || 0) / Math.max(1, b.level), 0, 1);
       const nonStateFrac = 1 - stateFrac;
@@ -1088,6 +1159,13 @@ function tickAccounts(game, warmup) {
     // Housing services count as output, as in national accounts (society.js).
     if (p.housing) { const hs = Math.min(urbanPop(p), p.housing) * (E.gdpRealM || 0) / Math.max(1, c.pop) * 0.08; E.gdpRealNew += hs; E.gdpNew += hs; }
     p.gross = gross;
+  }
+  // The average wage in buildings, and what the minimum wage did this month (4c, step 4).
+  const sAvg = smooth(1 / MIN_WAGE.AVG_MONTHS);
+  for (const c of alive) {
+    const E = c.econ, cv = cVals[c.id];
+    if (cv.headSum > 0) { const a = cv.wageSum / cv.headSum; E.wageAvg = E.wageAvg > 0 ? E.wageAvg + (a - E.wageAvg) * sAvg : a; }
+    E.minWage = cv.mwF > 0 ? { floor: cv.mwF, lifted: cv.mwLow > 0 ? cv.mwLifted / cv.mwLow : 0, short: cv.mwLow > 0 ? cv.mwShort / cv.mwLow : 0, extra: E.gdpNew > 0 ? cv.mwExtra / E.gdpNew : 0 } : null;
   }
   // Public works (4c, step 2) hire the jobless of each province, in proportion to how many there are.
   const pwIdle = {};
@@ -1250,7 +1328,8 @@ function tickAccounts(game, warmup) {
       const allState = !cv.ownersOk || (b.stateLvl || 0) >= b.level;
       const squeezed = !allState && !subOn && M.layoffSq < 90 && (b.sq || 0) > M.layoffSq;
       if (b.pva <= 0 && !subOn) b.active = Math.max(0, b.active - perStep(0.1));
-      else if (squeezed) b.active = Math.max(0.3, b.active - perStep(0.02));
+      // A building squeezed by the minimum wage lets its hands go to the last, and closes a level at a time.
+      else if (squeezed) b.active = Math.max(b.mw ? 0 : 0.3, b.active - perStep(0.02));
       else if (b.staff > 0.85 && (subOn || (b.sq || 0) < 0.96)) b.active = Math.min(1, b.active + perStep(0.05));
       // Months spent idle; a building idle for two years is closed.
       b.idle = b.active < 0.15 ? b.idle + TIME.STEP_MONTHS : 0;

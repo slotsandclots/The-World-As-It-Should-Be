@@ -728,6 +728,51 @@ test('4c step 2: public works hire the local jobless first, and with nobody out 
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('4c step 4: a minimum wage lifts the lowest-paid to a floor out of profits, and squeezed private owners lay off', () => {
+  const r = run(`(() => {
+    const mk = () => { const g = createGame('minw1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; } return g; };
+    const a = mk(), b = mk();
+    const ca = a.countries.find(c => c.alive && privateOwnersAllowed(c)), cb = b.countries[ca.id];
+    ca.laws.minWage = 'none'; cb.laws.minWage = 'high';
+    const before = serializeGame(b), O = minWageOutlook(b, cb), O0 = minWageOutlook(b, cb, 'none'), OL = minWageOutlook(b, cb, 'low');
+    const pure = serializeGame(b) === before;
+    tick(a); a.pending.length = 0; tick(b); b.pending.length = 0;
+    const Ea = ca.econ, Eb = cb.econ;
+    // Every building that pays its bill in full pays its lowest-paid job at least the floor.
+    let under = 0, checked = 0;
+    for (const p of b.world.provinces) if (p.owner === cb.id) for (const bd of p.buildings) {
+      const def = BUILDINGS[bd.t], st = bd.staff == null ? 1 : bd.staff;
+      if (!(st > 0.01) || !(bd.vaS > 0) || bd.sq >= 1) continue;
+      let w = 0, lo = Infinity;
+      for (const t in def.jobs) if (WAGE_WEIGHT[t]) { w += def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t]; lo = Math.min(lo, WAGE_WEIGHT[t]); }
+      const pay = Math.max(bd.wb, minWageBill(Eb.minWage.floor, def, p.fill, st)) * st * lo / w;
+      checked++; if (pay < Eb.minWage.floor * 0.999) under++;
+    }
+    const inc = E => ({ low: (E.incType.laborers || 0) + (E.incType.workers || 0), cap: E.incType.capitalists || 0 });
+    return { none: Ea.minWage, mw: Eb.minWage, avg: Eb.wageAvg, under, checked, pure, O, O0, OL, ia: inc(Ea), ib: inc(Eb), bad: __sane(b) };
+  })()`);
+  assert(r.none === null, 'no minimum wage, no floor: ' + JSON.stringify(r.none));
+  assert(r.mw && Math.abs(r.mw.floor / r.avg - 0.6) < 0.05, 'a high minimum wage is 60% of the average wage: ' + JSON.stringify([r.mw, r.avg]));
+  assert(r.checked > 0 && r.under === 0, 'buildings that can pay it pay the floor: ' + r.under + ' of ' + r.checked);
+  assert(r.mw.lifted > 0 && r.mw.extra > 0, 'a high floor should lift some of the low-paid: ' + JSON.stringify(r.mw));
+  assert(r.ib.low > r.ia.low && r.ib.cap < r.ia.cap, 'the low-paid gain and the owners pay: ' + JSON.stringify([r.ia, r.ib]));
+  assert(r.pure, 'the outlook changes nothing');
+  assert(r.O0.floor === 0 && r.O0.lifted === 0 && r.OL.lifted <= r.O.lifted && r.OL.squeezed <= r.O.squeezed, 'a lower floor lifts and squeezes no more: ' + JSON.stringify([r.OL, r.O]));
+  assert(r.bad.length === 0, r.bad.join('; '));
+  // A floor far above what businesses make: private owners lay off below the skeleton crew a slump leaves, state plants keep running.
+  const q = run(`(() => {
+    const g = createGame('minw1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && privateOwnersAllowed(x)); c.laws.minWage = 'high';
+    const mine = () => g.world.provinces.filter(p => p.owner === c.id).flatMap(p => p.buildings);
+    for (const b of mine()) b.active = 0.31;
+    for (let i = 0; i < 4; i++) { c.econ.wageAvg *= 4; tick(g); g.pending.length = 0; }
+    const priv = mine().filter(b => !(b.stateLvl > 0) && !(c.econ.subsidies && c.econ.subsidies[b.t]));
+    return { shed: priv.filter(b => b.mw && b.active < 0.3).length, of: priv.length, bad: __sane(g) };
+  })()`);
+  assert(q.shed > 0, 'businesses that cannot pay the floor shed hands below a skeleton crew: ' + JSON.stringify(q));
+  assert(q.bad.length === 0, q.bad.join('; '));
+});
+
 test('4c step 2: AI governments that stimulate hire the jobless on public works, and wind them down after', () => {
   const r = run(`(() => {
     const g = createGame('works2', { size: 'small', countries: 6 });
@@ -5160,7 +5205,9 @@ test('economic pain lands on specific groups, by cause', () => {
   const r = run(`(() => {
     const g = createGame('pain1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
-    const c = g.countries.find(x => x.alive && ownersAllowed(x)), E = c.econ;
+    // The nation that both buys and sells most abroad, so a falling currency has consumers to hurt and exporters to help.
+    const both = x => { const s = tradeShares(x.econ.prices, x.econ); return Math.min(s.im, s.ex); };
+    const c = g.countries.filter(x => x.alive && privateOwnersAllowed(x)).sort((a, b) => both(b) - both(a))[0], E = c.econ;
     const base = interestTargets(g, c, c.policy);
     // inflationYoY reads the price level now against a year ago (c.hist.pl, monthly).
     const setInfl = k => { const H = c.hist.pl; H[H.length - 13] = H[H.length - 1] / (1 + k); };

@@ -220,6 +220,7 @@ Object.assign(UI, {
         <div class="kv" title="Built up over years where unions are free and the labor movement is large; compulsory under state unions (which do not bargain); driven underground where unions are not protected. Members beyond a core give free unions their bargaining strength. Now heading for ${pct(unionMembersTarget(c))}."><span>Union members</span><span>${pct(unionMembers(c))} of wage earners</span></div>
         ${JS ? `<div class="kv" title="${esc(jobTip)}"><span>Out of work</span><span class="${E.unemployment > 0.08 ? 'bad' : E.unemployment > 0.05 ? 'warn' : ''}">${fmtPopPlain(JS.total)} (${pct(E.unemployment || 0, 1)})${JS.worst && JS.total > 0 ? ` · most in ${esc(JS.worst.name)}` : ''}</span></div>` : ''}
         ${JS && (c.policy.publicWorks || 0) > 0 ? `<div class="kv" title="Public works hire the jobless where they are, each province in proportion to its own jobless, at ${pct(PUBLIC_WORKS.PAY)} of a laborer's pay; those only between jobs (${pct(PUBLIC_WORKS.FRICTION)} of a trade) are left to find work. Money the works cannot spend on hands still goes to laborers' pay, bidding wages up, and builds nothing."><span>On public works</span><span>${fmtPopPlain(JS.works)}${JS.worksHands > JS.works * 1.05 ? ` <span class="warn">· money for ${fmtPopPlain(JS.worksHands)}</span>` : ''}</span></div>` : ''}
+        ${this.minWageRowHtml(c, g)}
         <div class="kv" title="Set by the labor law and the welfare budget."><span>Benefit, share of lost income</span><span>${pct(rr)}</span></div>
         <div class="kv"><span>Benefits paid</span><span>${pct(uiS, 2)} of output</span></div>
         <div class="kv"><span>Fund balance</span><span class="${uiA - uiS < -0.002 ? 'warn' : 'good'}">${fmtSigned((uiA - uiS) * 100)}% of output</span></div>
@@ -445,6 +446,15 @@ Object.assign(UI, {
     return h + '</div>';
   },
 
+  // The minimum wage (4c, step 4; economy.js, MIN_WAGE): the floor, who it lifts and what it costs.
+  minWageRowHtml(c, g) {
+    const E = c.econ, law = (c.laws && c.laws.minWage) || 'none';
+    if (law === 'none' || !E.minWage) return `<div class="kv" title="No law sets a floor under pay. A minimum wage is a law (Legislature page): a low one lifts only the worst-paid jobs; a high one lifts many, and businesses that cannot pay it lay their workers off."><span>Minimum wage</span><span class="muted">none</span></div>`;
+    const M = E.minWage, O = minWageOutlook(g, c);
+    const tip = `No job in a business may pay less than ${pct(minWageShare(c))} of the average wage ($${((E.wageAvg || 0) * 1000).toFixed(0)} a month a head; the floor is $${((M.floor) * 1000).toFixed(0)}). Where a business's lowest-paid job would earn less, its wage bill is lifted to pay the floor, out of its owners' profits. Where what it makes cannot cover the floor, private owners lay its workers off and in time close it; state plants pay what they can and keep running.\n\nThis month: ${pct(M.lifted)} of the lowest-paid hands earned more because of it, at ${pct(M.extra, 2)} of output in extra pay${M.short > 0.005 ? `; ${pct(M.short)} work where the business cannot pay it in full` : ''}. ${O.squeezed > 0 ? `About ${fmtPopPlain(O.squeezed)} of them work in businesses that cannot pay it and are laying off.` : 'No business is laying off because of it.'}`;
+    return `<div class="kv" title="${esc(tip)}"><span>Minimum wage</span><span>${law === 'high' ? 'high' : 'low'} (${pct(minWageShare(c))} of average pay) · ${M.lifted > 0 ? `lifts ${pct(M.lifted)} of the low-paid` : 'no job pays below it'}${O.squeezed > 0 ? ` <span class="warn">· ${fmtPopPlain(O.squeezed)} in businesses laying off</span>` : ''}</span></div>`;
+  },
+
   // Who gains and who loses from a reform (winners.js), before it is proposed.
   winnersHtml(c, g, cat, opt, clout) {
     const W = lawWinners(g, c, cat, opt, clout);
@@ -462,6 +472,14 @@ Object.assign(UI, {
     if (cat === 'labor' && typeof bargainParts === 'function' && c.econ) {
       const now = bargainParts(c).target, then = bargainParts(c, opt).target, ls = ECON.LABOR_SHARE;
       if (Math.abs(then - now) > 0.002) barg = `<div class="kv small" title="Outside farming, the labor law sets how hard workers bargain over what businesses make, read against today's labor market (${pct(c.econ.unemployment || 0, 1)} out of work) and the labor movement. The share moves over about a year as contracts are renewed. More for wages is less profit for owners to invest."><span>⚒ Wages' share of value added</span><span class="${then > now ? 'good' : 'bad'}">${pct(ls * now)} → ${pct(ls * then)} over a year · workers' pay ${fmtSigned((then / now - 1) * 100)}%, owners' profits ${fmtSigned(((1 - ls * then) / (1 - ls * now) - 1) * 100)}%</span></div>`;
+    }
+    // The minimum wage (economy.js, minWageOutlook): who it would lift and who would lose their jobs, at today's pay.
+    if (cat === 'minWage' && typeof minWageOutlook === 'function' && c.econ && c.econ.wageAvg > 0) {
+      const O = minWageOutlook(g, c, opt), N = minWageOutlook(g, c), hands = n => fmtPopPlain(n);
+      const line = (tip, body) => `<div class="small" style="margin-top:3px" title="${esc(tip)}">⚒ <b>The lowest-paid:</b> ${body}</div>`;
+      if (!O.share) barg = line('Without a floor, pay is whatever bargaining under the labor law settles on.', N.lifted > 0 ? `<span class="bad">${hands(N.lifted)} lose the floor under their pay</span>${N.squeezed > 0 ? `; ${hands(N.squeezed)} jobs in businesses that could not pay it are safe` : ''}` : 'no one earns the floor today');
+      else barg = line(`At today's pay the floor would be $${(O.floor * 1000).toFixed(0)} a month, ${pct(O.share)} of the average wage in businesses ($${(O.avg * 1000).toFixed(0)}). Where a business's lowest-paid job earns less, its bill is lifted out of profits. Private businesses that cannot pay it from what they make lay off and in time close; state plants pay what they can and keep running.`,
+        O.lifted > 0 ? `<span class="good">${pct(O.lifted / Math.max(1, O.low))} would earn more</span>, ${pct(O.extra, 1)} of output in extra pay${O.squeezed > 0 ? `; <span class="bad">${hands(O.squeezed)} work in businesses that would lay off</span>` : ''}` : 'no job pays below it today');
     }
     return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}</div>`;
   },
