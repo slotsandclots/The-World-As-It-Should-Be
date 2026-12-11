@@ -65,6 +65,7 @@ const MEMORY_KINDS = {
   boughtOut: { text: 'Bought out their firm', half: 240 },
   lawWon: { text: 'Passed a law their firm lobbied for', half: 60 },
   lawLost: { text: 'Passed a law their firm fought', half: 120 },
+  billBeaten: { text: 'Let a bill their firm fought fail', half: 60 },
 };
 const MEMORY_CAP = 8;
 

@@ -208,7 +208,7 @@ function foundFirm(game, c, type, opts) {
   const f = {
     id: B.next++, name: firmName(rng, c, game, ch, type, seat.id, taken), founded: game.month, seat: seat.id,
     sector: BUILDINGS[type].kind, core: type, color: firmColorFor(c, rng), ch,
-    profit: 0, profitY: 0, jobs: 0, levels: 0, hist: [],
+    profit: 0, profitY: 0, jobs: 0, levels: 0, cash: 0, debt: 0, distress: 0, hist: [],
   };
   // Where the line clusters: the largest holdings first, until most of the line is covered.
   let covered = 0, took = 0;
@@ -640,6 +640,8 @@ function mergeFirms(game, c, buyer, x, price) {
     b.own[buyer.id] = (b.own[buyer.id] || 0) + b.own[x.id];
     delete b.own[x.id];
   }
+  // Its newspaper goes with it, unless the buyer already owns one (then the paper is sold on: free again).
+  for (const b of c.barons || []) if (b.firm === x.id) { if (firmPaper(c, buyer)) delete b.firm; else b.firm = buyer.id; }
   x.gone = true;
   buyer.merged = (buyer.merged || 0) + 1;
   if (typeof rememberDeed === 'function') rememberDeed(game, x.ch, 'boughtOut', buyer.ch, -20);
@@ -697,6 +699,7 @@ function tickFirms(game) {
     if (quarter) { firmQuarter(game, c, c.firms); maybeFoundFirm(game, c); }
     // Money in politics (step 3): the bill before the house, the coming election, the papers.
     if (privateOwnersAllowed(c) && ownersAllowed(c) && c.firms.length) {
+      freeOrphanPapers(c);
       firmLobby(game, c, c.firms);
       firmDonate(game, c, c.firms);
       if (quarter) firmBuyPaper(game, c, c.firms, rng);
@@ -740,6 +743,9 @@ const FIRM_POLITICS = {
   MEM_LAW: 20,          // a tycoon's memory of a law passed for (or against) them, per unit of view
 };
 
+// A parliament that really decides bills (laws.js lawSupport counts its seats): free elections, and one held.
+function freeParliament(c) { return GOVS[c.gov].elections === 'free' && !!c.lastElection && !c.lastElection.sham; }
+
 function firmGdpMoney(c) { return Math.max(1, (c.gdpNom || c.gdp || 1) * 1e6); }
 
 // The money each firm spends this month on the bill before the house, for or against it.
@@ -747,13 +753,13 @@ function firmLobby(game, c, F) {
   const R = c.reform;
   if (!R || !F.length) return;
   const L = R.lobby || (R.lobby = { for: 0, against: 0, by: {} });
-  const free = GOVS[c.gov].elections === 'free';
+  const free = freeParliament(c);
   let spent = 0;
   for (const f of F) {
     if (!(f.cash > 0)) continue;
     const v = firmLawView(c, f, R.cat, R.opt);
     if (Math.abs(v) < FIRM_POLITICS.LOBBY_MIN) continue;
-    const k = Math.min(FIRM_POLITICS.LOBBY_MAX, FIRM_POLITICS.LOBBY_CASH * Math.abs(v) * (FIRM_POLITICS.LOBBY_GOAL[f.ch.bizGoal] || 1));
+    const k = perStep(Math.min(FIRM_POLITICS.LOBBY_MAX, FIRM_POLITICS.LOBBY_CASH * Math.abs(v) * (FIRM_POLITICS.LOBBY_GOAL[f.ch.bizGoal] || 1)));
     const amt = Math.round(f.cash * k);
     if (amt <= 0) continue;
     f.cash -= amt;
@@ -777,7 +783,7 @@ function firmSway(game, c, cat, opt) {
   const net = (R.lobby.for - R.lobby.against) / firmGdpMoney(c);
   const g = GOVS[c.gov];
   let max;
-  if (g.elections === 'free' && c.lastElection && !c.lastElection.sham) max = FIRM_POLITICS.SWAY_FREE;
+  if (freeParliament(c)) max = FIRM_POLITICS.SWAY_FREE;
   else {
     let tot = 0;
     for (const f in g.base) tot += g.base[f];
@@ -807,7 +813,7 @@ function firmsBillEnds(game, c, R, passed) {
     const v = firmLawView(c, f, R.cat, R.opt);
     // A firm that lobbied for a bill that passed, or against one that failed, won; otherwise it lost.
     const won = passed ? s > 0 : s < 0;
-    if (passed || won) rememberDeed(game, f.ch, won ? 'lawWon' : 'lawLost', c.leader, Math.round((won ? 0.6 : -1) * FIRM_POLITICS.MEM_LAW * Math.min(1, Math.abs(v) * 2)));
+    if (passed || won) rememberDeed(game, f.ch, !won ? 'lawLost' : passed ? 'lawWon' : 'billBeaten', c.leader, Math.round((won ? 0.6 : -1) * FIRM_POLITICS.MEM_LAW * Math.min(1, Math.abs(v) * 2)));
     if (passed) firmLog(game, c, f, `${f.name} ${won ? 'wins' : 'loses'} its fight over "${LAW_CATS[R.cat].opts[R.opt].name}" (it spent ${fmtMoney(Math.abs(s) / 1e6)}).`, false);
   }
 }
@@ -840,7 +846,7 @@ function firmDonate(game, c, F) {
     if (!(f.cash > 0) || !(f.profitY > 0)) continue;
     const p = firmParty(c, f);
     if (!p) continue;
-    const amt = Math.round(Math.min(f.cash * 0.25, f.profitY * (FIRM_POLITICS.DONATE[f.ch.bizGoal] || 0.03) / 12 * (f.ch.bizGoal === 'cause' || Math.abs(f.ch.opL || 0) > 30 ? 1.5 : 1)));
+    const amt = Math.round(Math.min(f.cash * 0.25, perYear(f.profitY * (FIRM_POLITICS.DONATE[f.ch.bizGoal] || 0.03)) * (f.ch.bizGoal === 'cause' || Math.abs(f.ch.opL || 0) > 30 ? 1.5 : 1)));
     if (amt <= 0) continue;
     f.cash -= amt;
     f.donated = (f.donated || 0) + amt;
@@ -853,7 +859,7 @@ function firmDonate(game, c, F) {
   const Y = firmGdpMoney(c);
   for (const id in by) {
     const p = c.parties.find(x => x.id === id);
-    if (p) p.boost += FIRM_POLITICS.BOOST * Math.tanh(yearlyOf(by[id]) / Y / FIRM_POLITICS.DONATE_SCALE);
+    if (p) p.boost += perStep(FIRM_POLITICS.BOOST) * Math.tanh(annualize(by[id]) / Y / FIRM_POLITICS.DONATE_SCALE);
   }
   if (game.stats) game.stats.firmDonate = (game.stats.firmDonate || 0) + spent / Y;
 }
@@ -890,9 +896,12 @@ function firmPaper(c, f) { return (c.barons || []).find(b => b.firm === f.id) ||
 // A paper owned by a firm: its owner, or null when the firm is gone (the paper is free again).
 function paperOwner(c, b) {
   if (b.firm == null) return null;
-  const f = firmsOf(c).find(x => x.id === b.firm);
-  if (!f) { delete b.firm; return null; }
-  return f;
+  return firmsOf(c).find(x => x.id === b.firm) || null;
+}
+
+// Papers whose owner firm is gone are free again (run in the firms' month, not from the interface).
+function freeOrphanPapers(c) {
+  for (const b of c.barons || []) if (b.firm != null && !firmsOf(c).some(x => x.id === b.firm)) delete b.firm;
 }
 
 // The jobs in the named firms' works, for the business group's clout (laws.js interestClout).

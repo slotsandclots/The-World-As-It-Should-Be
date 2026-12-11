@@ -347,6 +347,7 @@ function tickLaws(game, c) {
     // Going on gold needs the reserves when the bill passes, not only when it was proposed (payments.js).
     const blocked = R.progress >= 100 && R.cat === 'monetary' && R.opt === 'gold' && typeof goldBlocked === 'function' ? goldBlocked(game, c) : null;
     if (blocked) {
+      if (typeof firmsBillEnds === 'function') firmsBillEnds(game, c, R, false);
       c.reform = null;
       if (isPlayer(game, c)) notify(game, 'The Bill Lapses', `The gold standard bill cannot take effect. ${blocked}`);
     } else if (R.progress >= 100) {

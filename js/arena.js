@@ -238,7 +238,7 @@ function tickPress(game, c) {
     // The chief of staff courts the papers (cabinetFx, characters.js).
     // A paper a firm owns follows its owner: the slant drifts toward theirs, the attitude toward their opinion of the leader (firms.js).
     const own = typeof paperOwner === 'function' ? paperOwner(c, b) : null;
-    if (own) { b.slant.econ += (own.ch.ideo.econ - b.slant.econ) * 0.02; b.slant.auth += (own.ch.ideo.auth - b.slant.auth) * 0.02; }
+    if (own) { b.slant.econ += (own.ch.ideo.econ - b.slant.econ) * smooth(0.02); b.slant.auth += (own.ch.ideo.auth - b.slant.auth) * smooth(0.02); }
     const target = own ? clamp((own.ch.opL || 0) / 60, -1, 1)
       : clamp(0.6 - Math.hypot(b.slant.econ - gov.econ, b.slant.auth - gov.auth) * 0.8 + (c.approval - 50) / 200 + chief, -1, 1);
     b.attitude += (target - b.attitude) * 0.03;
