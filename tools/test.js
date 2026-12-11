@@ -7163,9 +7163,11 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
     const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury);
     for (let i = 0; i < 48; i++) { tick(g); g.pending.length = 0; }
     const aiH = a.alive ? a.policy.health : 99, aiE = a.alive ? a.policy.education : 99;
+    // Unless the bond market forces cuts: a deficit beyond what lenders will fund comes first (aiPolicy).
+    const squeezed = a.alive && a.budget ? annualize(-a.budget.net) / Math.max(1e-6, a.gdpNom || a.gdp) > deficitRoom(a, a.fiscalStance) : false;
     const outlook = socialLawOutlook(c, 'healthcare', 'public') + ' | ' + socialLawOutlook(c, 'schooling', 'secondary');
     const saved = deserializeGame(serializeGame(g));
-    return { allPresets, presets, floors, privP, privC, insW, insP, pubP, pubC, wA, wB, shortP, lit, iA, iB, free, sd, clerMet, sdTop, flagCleared, ld: ld && ld.cat + ':' + ld.opt, aiH, aiE, outlook,
+    return { allPresets, presets, floors, privP, privC, insW, insP, pubP, pubC, wA, wB, shortP, lit, iA, iB, free, sd, clerMet, sdTop, flagCleared, ld: ld && ld.cat + ':' + ld.opt, aiH, aiE, squeezed, outlook,
       kept: saved.countries[0].laws.healthcare === c.laws.healthcare && saved.countries[0].laws.schooling === c.laws.schooling, bad: __sane(g) };
   })()`);
   assert(r.allPresets && r.presets === 'public/secondary private/church', 'presets by regime: ' + JSON.stringify(r));
@@ -7176,7 +7178,7 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
   assert(r.iB < r.iA - 10, 'schools below their floor anger the intelligentsia: ' + JSON.stringify(r));
   assert(r.sd === 'primary' && r.sdTop === null && r.clerMet && r.flagCleared, 'the liberal and clerical demands follow the schooling law: ' + JSON.stringify(r));
   assert(r.ld === 'healthcare:insurance', 'the labor movement asks for health care next: ' + JSON.stringify(r));
-  assert(r.aiH >= 2.5 * 0.85 && r.aiE >= 4 * 0.85, 'an AI government pays the floors its laws set: ' + JSON.stringify(r));
+  assert(r.squeezed || (r.aiH >= 2.5 * 0.85 && r.aiE >= 4 * 0.85), 'an AI government pays the floors its laws set, unless lenders force cuts: ' + JSON.stringify(r));
   assert(/% of GDP/.test(r.outlook) && /Literacy could reach/.test(r.outlook), 'the law cards say what they promise and cost: ' + r.outlook);
   assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
 });
