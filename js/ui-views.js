@@ -849,7 +849,7 @@ Object.assign(UI, {
 
   viewEconomy(c, g) {
     const E = c.econ;
-    let h = this.exposureHtml(c, g) + this.moneyHtml(c, g) + this.creditHtml(c, g) + this.debtHtml(c, g) + this.paymentsHtml(c, g) + `<div class="card grid2">
+    let h = `<button class="gold" data-act="econscreen" style="width:100%;margin:0 0 8px" title="Industries, goods, classes and the budget on one screen">Open the economy screen</button>` + this.exposureHtml(c, g) + this.moneyHtml(c, g) + this.creditHtml(c, g) + this.debtHtml(c, g) + this.paymentsHtml(c, g) + `<div class="card grid2">
       <div class="kv"><span>GDP</span><span>${fmtMoney(c.gdp)}</span></div>
       <div class="kv"><span>Per capita</span><span>$${(c.gdpPerCap * 1000).toFixed(0)}</span></div>
       <div class="kv" data-tip="growth"><span>Growth</span><span class="${c.growthAvg < 0 ? 'bad' : 'good'}">${fmtSigned(typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg * 100) : c.growthAvg * 1200)}%/yr</span></div>
@@ -863,14 +863,21 @@ Object.assign(UI, {
     h += this.industryHtml(c, g);
     h += this.stockpileHtml(c, g);
     h += `<div class="card"><h3>Policy</h3><p class="small muted">Spending is a share of GDP. Government spending flows into the economy: soldiers, officials and teachers are paid wages, and the state buys arms, fuel, steel, timber and tools on the market.</p>`;
+    h += this.policySlidersHtml(c, g);
+    h += `<div id="budget-bill">${this.budgetBillHtml(c, g)}</div><div id="policy-winners">${this.policyWinnersHtml(c, g)}</div>${this.policyChoiceHtml(c, g)}</div>`;
+    h += `<div class="card"><h3>History</h3><div class="lbl small muted">GDP over the last 10 years</div>${spark(c.hist.gdp, '#5b8cff')}</div>`;
+    h += this.piesCard(c, g, 'Where the money comes from and goes', [['revenue', 'revenue'], ['spending', 'spending'], ['cause', 'cause'], ['debt', 'debt'], ['output', 'output']]);
+    return h;
+  },
+
+  // The tax and spending sliders (the Economy page and the economy screen).
+  policySlidersHtml(c, g) {
+    let h = '';
     for (const k of Object.keys(POLICY_LIMITS)) {
       const L = POLICY_LIMITS[k];
       h += `<div class="slider-row"><label><span>${L.label}</span><b id="pv-${k}">${this.policyValue(c, k)}</b></label>
         <input type="range" data-policy="${k}" min="${L.min}" max="${L.max}" step="${L.step}" value="${(c.budgetBill && c.budgetBill.to[k] != null) ? c.budgetBill.to[k] : (c.budgetDraft && c.budgetDraft[k] != null) ? c.budgetDraft[k] : c.policy[k]}" ${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? 'disabled' : ''}><small>${k === 'military' && c.treaty && c.treaty.until > g.month && !c.treaty.broken ? `<b class="warn">${c.treaty.subject ? `Our overlord's limit: ${c.treaty.milCap}% of GDP while we are its subject` : `Treaty limit: ${c.treaty.milCap}% of GDP until ${gameDate(g, c.treaty.until)}`}. Going over it breaks the treaty.</b> ` : ''}${k === 'tariff' && effectiveTariff(g, c) !== c.policy.tariff ? `Set by the ${esc(economicBloc(g, c.id).name)}: ${pct(effectiveTariff(g, c))} on imports from outside the bloc.` : L.hint}${spendFloorNote(c, k)}</small></div>`;
     }
-    h += `<div id="budget-bill">${this.budgetBillHtml(c, g)}</div><div id="policy-winners">${this.policyWinnersHtml(c, g)}</div>${this.policyChoiceHtml(c, g)}</div>`;
-    h += `<div class="card"><h3>History</h3><div class="lbl small muted">GDP over the last 10 years</div>${spark(c.hist.gdp, '#5b8cff')}</div>`;
-    h += this.piesCard(c, g, 'Where the money comes from and goes', [['revenue', 'revenue'], ['spending', 'spending'], ['cause', 'cause'], ['debt', 'debt'], ['output', 'output']]);
     return h;
   },
 

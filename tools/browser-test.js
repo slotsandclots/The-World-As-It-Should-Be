@@ -125,6 +125,18 @@ const { chromium } = require('playwright');
   if (!/of GDP/.test(penOut)) errors.push('Weighing a pensions law should say what the pensions would cost: ' + penOut.slice(0, 200));
   for (const k of ['movements', 'groups', 'laws']) { await page.click(`.ws-win [data-act="gstab"][data-k="${k}"]`); await drain(); }
   await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'govscreen'); if (w) Workspace.closeWindow(w.id); });
+  // The economy screen: a tile for every kind of building, every good on the Goods tab, and the classes.
+  await openTab('economy');
+  await page.click('#tab-body [data-act="econscreen"]'); await drain();
+  if ((await page.$$('.ws-win .es-chart svg.chart')).length < 4) errors.push('The economy screen should open on its overview of charts');
+  await page.click('.ws-win [data-act="estab"][data-k="industry"]'); await drain();
+  const esTiles = await page.$$eval('.ws-win .es-tile', els => els.length), nB = await page.evaluate(() => BUILDING_KEYS.length);
+  if (esTiles !== nB) errors.push(`The economy screen should show a tile for each of the ${nB} kinds of building: ` + esTiles);
+  await page.click('.ws-win [data-act="estab"][data-k="goods"]'); await drain();
+  const esGoods = await page.$$eval('.ws-win .es-tile', els => els.length), nG = await page.evaluate(() => GOOD_KEYS.length);
+  if (esGoods !== nG) errors.push(`The economy screen's Goods tab should show all ${nG} goods: ` + esGoods);
+  await page.click('.ws-win [data-act="estab"][data-k="classes"]'); await drain();
+  await page.evaluate(() => { UI.es = null; const w = Workspace.prefs.windows.find(x => x.tab === 'econscreen'); if (w) Workspace.closeWindow(w.id); });
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
   if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');
