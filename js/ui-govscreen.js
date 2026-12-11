@@ -10,9 +10,24 @@
 const GS_GROUPS = [
   ['Power and the vote', ['head', 'suffrage', 'electoral']],
   ['Rights and order', ['press', 'assembly', 'policing', 'citizenship', 'church']],
-  ['Economy and labor', ['economy', 'labor', 'monetary', 'banking']],
+  ['Economy and labor', ['economy', 'labor', 'minWage', 'monetary', 'banking', 'prices']],
+  ['Social reforms', ['pensions', 'unemployment']],
   ['Army and borders', ['conscription', 'migration']],
 ];
+
+// What a social-reform law would cost and pay at today's numbers (social-reform laws, step 1).
+function socialLawOutlookHtml(c, cat, opt) {
+  const o = typeof socialLawOutlook === 'function' ? socialLawOutlook(c, cat, opt) : null;
+  return o ? `<div class="small" style="margin:3px 0">${o}</div>` : '';
+}
+
+// The floor the laws set under a spending line, as a note on its slider (social-reform laws, step 1).
+function spendFloorNote(c, k) {
+  const f = typeof spendFloor === 'function' ? spendFloor(c, k) : 0;
+  if (!(f > 0.05)) return '';
+  const short = c.policy[k] < f - 0.05;
+  return ` <span class="${short ? 'bad' : 'muted'}" data-floor="${k}">Floor set by law: ${f.toFixed(1)}% (the ${esc(LAW_CATS.pensions.opts[c.laws.pensions].name.toLowerCase())})${short ? `. Below it pensions are paid only ${Math.round(c.policy[k] / f * 100)}%, and the workers count it a promise broken` : ''}.</span>`;
+}
 
 // The option of a law closest to a position on the political compass: where a party stands on it.
 function gsStance(cat, pos) {
@@ -154,7 +169,7 @@ Object.assign(UI, {
     if (!opt) return h + `<p class="small muted" style="margin:4px 0">${esc(C.opts[cur].desc)} Pick another option to see who gains and who loses.</p></div>`;
     const O = C.opts[opt], sup = lawSupport(g, c, cat, opt);
     const fx = Object.fromEntries(Object.entries(O.fx).map(([k, v]) => [k, v - (C.opts[cur].fx[k] || 0)]).concat(Object.entries(C.opts[cur].fx).filter(([k]) => !(k in O.fx)).map(([k, v]) => [k, -v])).filter(([k, v]) => v && !['growth', 'army'].includes(k) && !FACTION_KEYS.includes(k)));
-    h += `<div class="lbl"><b>${esc(O.name)}</b></div><div class="small muted">${esc(O.desc)}</div><div>${describeEffects(fx)}</div>${this.winnersHtml(c, g, cat, opt, interestClout(c))}
+    h += `<div class="lbl"><b>${esc(O.name)}</b></div><div class="small muted">${esc(O.desc)}</div>${socialLawOutlookHtml(c, cat, opt)}<div>${describeEffects(fx)}</div>${this.winnersHtml(c, g, cat, opt, interestClout(c))}
       <div class="small" style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;gap:6px;flex-wrap:wrap"><span>Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b></span>
       <span><button class="primary" data-act="propose" data-cat="${cat}" data-opt="${opt}" ${R ? 'disabled title="Another reform is already under way"' : ''}>Propose</button>
       ${canReferendum(c) ? `<button data-act="referendum" data-cat="${cat}" data-opt="${opt}" ${referendumWait(g, c) > 0 ? 'disabled' : ''}>Referendum · public ${pct(publicSupport(g, c, cat, opt))}</button>` : ''}</span></div></div>`;

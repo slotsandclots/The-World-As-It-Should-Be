@@ -44,6 +44,16 @@ const { chromium } = require('playwright');
   }
   await drain();
   if (!yearPaper || !/The year in review/.test(yearPaper)) errors.push('The year in review did not open in January: ' + yearPaper);
+  // What changed and why: the top-bar button opens the month's report as a window, with its entries.
+  if (!(await page.$('#tb-stats .tb-changes'))) errors.push('The top bar has no Changes button');
+  else {
+    await page.click('#tb-stats .tb-changes');
+    const chg = await page.evaluate(() => { const b = document.querySelector('.chg'); return b ? { months: b.querySelectorAll('.chg-month').length, items: b.querySelectorAll('.chg-item').length } : null; });
+    if (!chg || chg.months < 10) errors.push('The Changes window should list the months\' reports: ' + JSON.stringify(chg));
+    const ol = await page.evaluate(() => !!document.querySelector('#outliner [data-ol-sec="changes"]') || !latestChanges(App.game) || !latestChanges(App.game).items.length);
+    if (!ol) errors.push('The outliner should show the month\'s changes');
+    await page.evaluate(() => { document.querySelectorAll('[data-ws-win-close]').forEach(b => b.click()); });
+  }
   // ... and it can be opened again from the News tab.
   await openTab('news');
   const yb = await page.$('[data-act="yearpaper"]');
@@ -78,6 +88,38 @@ const { chromium } = require('playwright');
   if (await page.evaluate(() => UI.tab) !== 'market') errors.push('A category should reopen the page last seen in it');
   await openTab('military');
   if (!(await page.$eval('#subtabs', el => el.classList.contains('hidden')))) errors.push('A category with one page should hide the row beneath');
+  // Life on the map (2D): ships and trains carry the real trade, works smoke, building sites rise,
+  // migrants walk; hovering one says what it is, and the zoom bar's button turns it off.
+  {
+    const was3d = await page.evaluate(() => !!(App.map3d && App.map3d.active));
+    if (was3d) await page.click('#map-3d');
+    const life = await page.evaluate(() => {
+      for (let i = 0; i < 30; i++) MapLife.draw(performance.now(), MapLife.active());
+      const s = MapLife.snap, kinds = [...new Set(MapLife.hits.map(h => h.kind))];
+      const tips = kinds.map(k => MapLife.tipHtml(MapLife.hits.find(h => h.kind === k)));
+      MapLife.toggle(false); MapLife.draw(performance.now(), MapLife.active());
+      const offHits = MapLife.hits.length; MapLife.toggle(true);
+      // A layer turned off draws none of its kind; news becomes a vignette where it happened.
+      MapLife.setLayer('trade', false); MapLife.draw(performance.now(), true);
+      const tradeOff = MapLife.hits.some(h => h.kind === 'trade'); MapLife.setLayer('trade', true);
+      const g = App.game, c = g.countries[g.player];
+      g.log.push({ m: g.month, text: `Bank run in ${c.name}! Banks close their doors and savers lose a fifth of their money.`, kind: 'crisis', ids: [c.id] });
+      MapLife.draw(performance.now(), true);
+      const vig = MapLife.vignettes.find(v => v.cap === 'Bank run' && v.cid === c.id);
+      g.log.pop();
+      return { lanes: s ? s.lanes.length : 0, works: s ? s.works.length : 0, kinds, tips, offHits, tradeOff, vig: vig ? vig.prov === c.capital : null,
+        btn: !!document.getElementById('life-btn'), menu: document.querySelectorAll('#life-menu input[data-life]').length };
+    });
+    if (!life.btn) errors.push('The map has no button for life on the map');
+    if (!life.lanes || !life.works) errors.push('Life on the map has no trade lanes or works: ' + JSON.stringify(life));
+    for (const k of ['trade', 'works']) if (!life.kinds.includes(k)) errors.push(`Life on the map draws no ${k}: ` + life.kinds.join(','));
+    if (life.tips.some(t => !t || /undefined|NaN/.test(t))) errors.push('A life-on-the-map tooltip is empty or broken: ' + life.tips.join(' || '));
+    if (life.offHits) errors.push('Life on the map still draws when turned off');
+    if (life.tradeOff) errors.push('Life on the map still draws trade with its layer turned off');
+    if (life.menu < 6) errors.push('The life-on-the-map menu should list everything and each layer: ' + life.menu);
+    if (life.vig !== true) errors.push('A bank run in the player\'s nation should show as a vignette at its capital: ' + life.vig);
+    if (was3d) await page.click('#map-3d');
+  }
   // Visual rework: national coat of arms on Nation tab, and 3x3 constitution matrix on the Legislature page.
   await openTab('overview');
   if (!(await page.$('#tab-body .nh-coa .coa'))) errors.push('Nation overview header should render the national coat of arms');
@@ -96,8 +138,35 @@ const { chromium } = require('playwright');
   if (gsLadders.length !== await page.evaluate(() => LAW_KEYS.length) || gsLadders.some(n => n !== 1)) errors.push('The politics screen should show every law with exactly one option in force: ' + gsLadders.join(','));
   await page.click('.ws-win .gs-rung:not(.cur) >> nth=0'); await drain();
   if (!(await page.$('.ws-win .gs-drawer [data-act="propose"]'))) errors.push('Clicking an option on the politics screen should open it with a Propose button');
+  // Social-reform laws (step 1): their own group, and weighing one says what it would cost.
+  if (!(await page.evaluate(() => [...document.querySelectorAll('.ws-win .gs-group-title')].some(e => e.textContent === 'Social reforms')))) errors.push('The politics screen should have a Social reforms group');
+  await page.click('.ws-win .gs-rung[data-cat="pensions"]:not(.cur) >> nth=0'); await drain();
+  const penOut = await page.$eval('.ws-win .gs-drawer', e => e.textContent).catch(() => '');
+  if (!/of GDP/.test(penOut)) errors.push('Weighing a pensions law should say what the pensions would cost: ' + penOut.slice(0, 200));
   for (const k of ['movements', 'groups', 'laws']) { await page.click(`.ws-win [data-act="gstab"][data-k="${k}"]`); await drain(); }
   await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'govscreen'); if (w) Workspace.closeWindow(w.id); });
+  // The economy screen: a tile for every kind of building, every good on the Goods tab, and the classes.
+  await openTab('economy');
+  await page.click('#tab-body [data-act="econscreen"]'); await drain();
+  if ((await page.$$('.ws-win .es-chart svg.chart')).length < 4) errors.push('The economy screen should open on its overview of charts');
+  await page.click('.ws-win [data-act="estab"][data-k="industry"]'); await drain();
+  const esTiles = await page.$$eval('.ws-win .es-tile', els => els.length), nB = await page.evaluate(() => BUILDING_KEYS.length);
+  if (esTiles !== nB) errors.push(`The economy screen should show a tile for each of the ${nB} kinds of building: ` + esTiles);
+  await page.click('.ws-win [data-act="estab"][data-k="goods"]'); await drain();
+  const esGoods = await page.$$eval('.ws-win .es-tile', els => els.length), nG = await page.evaluate(() => GOOD_KEYS.length);
+  if (esGoods !== nG) errors.push(`The economy screen's Goods tab should show all ${nG} goods: ` + esGoods);
+  await page.click('.ws-win [data-act="estab"][data-k="classes"]'); await drain();
+  await page.evaluate(() => { UI.es = null; const w = Workspace.prefs.windows.find(x => x.tab === 'econscreen'); if (w) Workspace.closeWindow(w.id); });
+  // The journal of national goals: a window opened from the Politics page, with a card for each open goal
+  // (one is made here, as the simulation would offer it), and the outliner lists it.
+  await page.evaluate(() => { const g = App.game, c = g.countries[g.player]; newGoal(g, c, 'literacy', true); UI.renderOutliner(); });
+  await page.click('#tab-body [data-act="journal"]'); await drain();
+  if (!(await page.$('.ws-win .jr .jr-card .jr-bar'))) errors.push('The journal window should show a card with a progress bar for each open goal');
+  if (!(await page.$('#outliner [data-ol-tab="journal"]'))) errors.push('The outliner should list the open national goals');
+  await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'journal'); if (w) Workspace.closeWindow(w.id); });
+  await page.click('#outliner [data-ol-tab="journal"]').catch(() => {}); await drain();
+  if (!(await page.$('.ws-win .jr'))) errors.push('Clicking a goal in the outliner should open the journal window');
+  await page.evaluate(() => { const w = Workspace.prefs.windows.find(x => x.tab === 'journal'); if (w) Workspace.closeWindow(w.id); });
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
   if ((await page.$$('#tab-body [data-act="refstance"]')).length !== 4) errors.push('The Peoples card should offer four refugee border choices');
@@ -133,6 +202,9 @@ const { chromium } = require('playwright');
   // Wage bargaining (economy.js): the bargained share of value added and its causes are shown.
   const barg = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /Wages' share of value added/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
   if (!barg || !/bargained/.test(barg.text) || !/labor law/.test(barg.tip)) errors.push('The Economy tab should show wages\' bargained share of value added and its causes: ' + JSON.stringify(barg));
+  // Social-reform laws (step 1): a pensions law puts a floor under the welfare slider, and the slider says so.
+  const floorNote = await page.evaluate(() => { const c = App.game.countries[App.game.player]; c.laws.pensions = 'state'; c.econ.pensionFloor = Math.max(c.econ.pensionFloor || 0, 1); UI.renderTab(); const el = document.querySelector('#tab-body [data-floor="welfare"]'); return el ? el.textContent : null; });
+  if (!floorNote || !/Floor set by law/.test(floorNote)) errors.push('The welfare slider should show the floor the pensions law sets: ' + JSON.stringify(floorNote));
   // The jobless stay jobless (4c, step 1): who is out of work, where, and where they go.
   const jobless = await page.evaluate(() => { const row = [...document.querySelectorAll('#tab-body .kv')].find(k => /^Out of work/.test(k.textContent)); return row ? { text: row.textContent, tip: row.getAttribute('title') || '' } : null; });
   if (!jobless || !/Laborers: .* out of work/.test(jobless.tip) || !/back to farming/.test(jobless.tip)) errors.push('The Economy tab should show who is out of work and where they go: ' + JSON.stringify(jobless));
@@ -193,6 +265,16 @@ const { chromium } = require('playwright');
     return { ok, shown };
   });
   if (!legReform.skip && (legReform.err || !legReform.ok || !legReform.shown)) errors.push('A reform could not be proposed from the Legislature: ' + JSON.stringify(legReform));
+  // The minimum wage (4c, step 4): its reform card shows who the floor would lift, and the Economy tab shows the law in force.
+  const minW = await page.evaluate(() => {
+    const c = App.game.countries[App.game.player];
+    UI.tab = 'legislature'; UI.lawPick = { cat: 'minWage' }; UI.renderTab();
+    const card = (document.querySelector('#tab-body .law-drawer') || {}).textContent || '';
+    UI.lawPick = null; UI.tab = 'economy'; UI.renderTab();
+    const econ = (document.querySelector('#tab-body') || {}).textContent || '';
+    return { card: card.slice(0, 600), drawer: /Minimum wage/.test(card), lowest: /The lowest-paid/.test(card), econ: /Minimum wage/.test(econ), hasAvg: c.econ.wageAvg > 0 };
+  });
+  if (!minW.drawer || (minW.hasAvg && !minW.lowest) || !minW.econ) errors.push('The minimum wage is not shown on its reform card or the Economy tab: ' + JSON.stringify(minW));
   // The budget bill: a big move of a slider is drafted, shown with who backs it, and put to the vote.
   const bill = await page.evaluate(() => {
     const g = App.game, c = g.countries[g.player], p0 = Object.assign({}, c.policy), em = c.emergency;
@@ -505,7 +587,7 @@ const { chromium } = require('playwright');
       weeks.push([App.day, g.week]);
       grain.push(g.countries[g.player].econ.prices.grain);
       // Numbers that slide: the top bar's approval, stability and treasury between the monthly updates.
-      const bar = () => ['approval', 'stability', 'treasury'].map(k => { const el = document.querySelector(`#tb-stats [data-tip="${k}"] b`); return el ? el.textContent : ''; }).join('|');
+      const bar = () => ['approval', 'stability', 'treasury'].map(k => { const el = document.querySelector(`#tb-stats [data-tip="${k}"] b`); return el ? el.textContent.split(/ [▲▼]/)[0] : ''; }).join('|'); // the value, without the month's arrow beside it
       const shownBars = [bar()], tabFigures = [], tabFigure = () => { const el = document.querySelector('#tab-body [data-slide="reserves"]'), sl = UI.slides && UI.slides['tab:reserves']; if (!el || !sl) return ''; const v = UI.slideAt(sl, App.calIndex()); return el.textContent === UI.slideFmt.reserves(v) ? String(v) : 'text not redrawn'; };
       while (App.day < days) { App.nextDay(); weeks.push([App.day, g.week]); shownBars.push(bar()); if (![8, 15, 22].includes(App.day)) tabFigures.push(tabFigure()); if ([8, 15, 22].includes(App.day)) grain.push(g.countries[g.player].econ.prices.grain); }
       const c = g.countries[g.player];

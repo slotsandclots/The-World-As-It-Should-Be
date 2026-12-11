@@ -165,6 +165,8 @@ const SCENE_SKIES = {
 };
 
 const EVENT_SCENES = {
+  // Approaches from abroad (approaches.js)
+  loanPlea: 'bank', armsPlea: 'army', mediation: 'peace', borderClaim: 'army', commonThreat: 'diplomacy', famineAid: 'harvest', tradeTreaty: 'harbor', tributeDemand: 'palace', knowHow: 'university',
   // Core & character events
   strike: 'crowd', students: 'crowd', agitation: 'crowd', march: 'crowd',
   scandal: 'press', ministerScandal: 'press', scandalBreaks: 'press', manifesto: 'press', press: 'press',
@@ -189,6 +191,8 @@ const EVENT_SCENES = {
   whistleblower: 'press', droughtHarvest: 'harvest', borderSmugglersKin: 'diplomacy', factoryFireSafety: 'factory',
   merchantFleetBoom: 'harbor', regionalFair: 'harvest', monumentProject: 'city', armsRaceProposal: 'army',
   figurePatronage: 'press', inventorPatent: 'university', branchLine: 'rail', neighborWarArms: 'army', exportWindfall: 'harbor', foreignInvestors: 'factory',
+  // The journal of national goals (journal.js).
+  goalProposed: 'parliament', goalSlipping: 'press', goalMet: 'city', goalMissed: 'press',
 };
 
 // Painted oil-plate files under assets/events/<plate>.webp (with SVG fallback beneath).

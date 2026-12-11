@@ -1,0 +1,23 @@
+/* The Journal window (js/ui-journal.js): the nation's goals. Theme colours only, so it follows css/tabletop.css. */
+.jr { display: flex; flex-direction: column; gap: 6px; }
+.jr-intro { margin: 0 0 2px; }
+.jr-sub { font-family: var(--display); font-size: 12px; letter-spacing: .03em; border-bottom: 1px solid var(--line-soft); padding-bottom: 2px; margin-top: 4px; }
+.jr-empty { padding: 4px 2px; }
+.jr-card { border: 1px solid var(--line); border-left-width: 3px; border-radius: var(--radius); background: var(--panel2); padding: 6px 8px; display: flex; flex-direction: column; gap: 3px; }
+.jr-card.good { border-left-color: var(--good, #5a9e5a); }
+.jr-card.warn { border-left-color: var(--warn, #c9a45a); }
+.jr-card.bad { border-left-color: var(--bad, #c0504d); }
+.jr-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.jr-title { font-family: var(--display); font-size: 13px; }
+.jr-pl { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; border: 1px solid var(--gold); color: var(--gold-hi); border-radius: 3px; padding: 0 4px; }
+.jr-pl.quiet { border-color: var(--line); color: var(--muted); }
+.jr-bar { position: relative; height: 8px; border-radius: 4px; background: var(--panel3); overflow: visible; margin: 2px 0; }
+.jr-bar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--good, #5a9e5a); }
+.jr-bar i.warn { background: var(--warn, #c9a45a); }
+.jr-bar i.bad { background: var(--bad, #c0504d); }
+.jr-bar b { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text, #ddd); opacity: .7; }
+.jr-foot { display: flex; justify-content: space-between; gap: 6px; }
+.jr-horizon { display: flex; flex-direction: column; gap: 2px; }
+.jr-hz { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px dotted var(--line-soft); padding: 1px 0; }
+.jr-done { width: 100%; }
+.jr-done td { padding: 2px 3px; }
