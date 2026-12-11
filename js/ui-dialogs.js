@@ -644,9 +644,91 @@ Object.assign(UI, {
     });
   },
 
+  // The new world's settings, grouped: the map (generated or Earth, its land or its borders, its size),
+  // the nations (how many; unclaimed land will join them, ROADMAP 14f step 1), and the challenge.
+  // The last choices are remembered (interface only; the seed is new each time).
+  setupChoices() {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem('twaisb-newworld-v1') || '{}') || {}; } catch (e) { saved = {}; }
+    const model = WORLD_MODELS[saved.model] && WORLD_MODEL_ORDER.includes(saved.model) ? saved.model : 'continents';
+    const m = WORLD_MODELS[model], max = m.maxCountries || 40;
+    const countries = saved.model === model && +saved.countries >= 4 && +saved.countries <= max ? +saved.countries : (m.countries || 14);
+    return {
+      model, countries, max,
+      size: MAP_SIZES[saved.size] ? saved.size : 'medium',
+      difficulty: DIFFICULTY[saved.difficulty] ? saved.difficulty : 'normal',
+      // The shape last picked in each kind, so switching between Generated and Earth comes back to it.
+      last: Object.assign({ generated: 'continents', earth: 'earth' }, saved.last || {}, { [worldKind(model)]: model }),
+    };
+  },
+
+  rememberSetup(o, last) {
+    try { localStorage.setItem('twaisb-newworld-v1', JSON.stringify(Object.assign({}, o, { last }))); } catch (e) { /* private window */ }
+  },
+
+  setupFormHtml(dieSvg) {
+    const ch = this.setupChoices(), kind = worldKind(ch.model), K = WORLD_KINDS[kind];
+    const seg = (attr, items, on) => `<div class="setup-seg" role="group">${items.map(([k, label]) => `<button type="button" data-${attr}="${k}" class="${k === on ? 'on' : ''}" aria-pressed="${k === on}">${label}</button>`).join('')}</div>`;
+    const modelOpts = k => WORLD_KINDS[k].models.map(id => `<option value="${id}" ${id === ch.model ? 'selected' : ''}>${esc(WORLD_MODELS[id].pick || WORLD_MODELS[id].name)}</option>`).join('');
+    return `<div class="setup-group"><div class="setup-group-h">The map</div>
+        <div class="form-row"><label>Map</label>${seg('setup-kind', Object.keys(WORLD_KINDS).map(k => [k, WORLD_KINDS[k].name]), kind)}</div>
+        <div class="form-row"><label id="setup-model-lbl">${K.label}</label><select id="setup-model" aria-labelledby="setup-model-lbl">${modelOpts(kind)}</select></div>
+        <p class="small muted setup-desc" id="setup-model-desc">${esc(WORLD_MODELS[ch.model].desc)}</p>
+        <div class="form-row"><label>Size</label>${seg('setup-size', Object.keys(MAP_SIZES).map(k => [k, k[0].toUpperCase() + k.slice(1)]), ch.size)}</div>
+      </div>
+      <div class="setup-group"><div class="setup-group-h">The nations</div>
+        <div class="form-row"><label>Nations</label><input type="range" id="setup-n" min="4" max="${ch.max}" value="${ch.countries}" style="flex:1"><b id="setup-n-v" style="width:24px;text-align:right">${ch.countries}</b></div>
+      </div>
+      <div class="setup-group"><div class="setup-group-h">The challenge</div>
+        <div class="form-row"><label>Difficulty</label><select id="setup-diff">${DIFFICULTY_ORDER.map(k => `<option value="${k}" ${k === ch.difficulty ? 'selected' : ''}>${DIFFICULTY[k].name}</option>`).join('')}</select></div>
+        <p class="small muted setup-desc" id="setup-diff-desc">${esc(DIFFICULTY[ch.difficulty].desc)}</p>
+        <div class="form-row setup-seed-row"><label>Seed</label><input type="text" id="setup-seed" value="${Math.random().toString(36).slice(2, 8)}" title="The same seed and settings always make the same world"><button id="setup-dice" title="Random seed" aria-label="Random seed">${dieSvg}</button></div>
+      </div>`;
+  },
+
+  wireSetupForm(el, preview) {
+    const $ = s => el.querySelector(s);
+    const last = el.setupLast = this.setupChoices().last;
+    const setModel = id => {
+      const m = WORLD_MODELS[id], kind = worldKind(id);
+      last[kind] = id;
+      const sel = $('#setup-model');
+      if (sel.dataset.kind !== kind) {
+        sel.innerHTML = WORLD_KINDS[kind].models.map(k => `<option value="${k}">${esc(WORLD_MODELS[k].pick || WORLD_MODELS[k].name)}</option>`).join('');
+        sel.dataset.kind = kind;
+        $('#setup-model-lbl').textContent = WORLD_KINDS[kind].label;
+        el.querySelectorAll('[data-setup-kind]').forEach(b => { const on = b.dataset.setupKind === kind; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+      }
+      sel.value = id;
+      $('#setup-model-desc').textContent = m.desc;
+      const n = m.countries || 14;
+      $('#setup-n').max = m.maxCountries || 40;
+      $('#setup-n').value = n;
+      $('#setup-n-v').textContent = n;
+      preview();
+    };
+    $('#setup-model').dataset.kind = worldKind($('#setup-model').value);
+    $('#setup-n').addEventListener('input', e => { $('#setup-n-v').textContent = e.target.value; preview(); });
+    $('#setup-model').addEventListener('change', e => setModel(e.target.value));
+    el.querySelectorAll('[data-setup-kind]').forEach(b => b.addEventListener('click', () => {
+      if (b.classList.contains('on')) return;
+      setModel(last[b.dataset.setupKind] || WORLD_KINDS[b.dataset.setupKind].models[0]);
+    }));
+    el.querySelectorAll('[data-setup-size]').forEach(b => b.addEventListener('click', () => {
+      el.querySelectorAll('[data-setup-size]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+      preview();
+    }));
+    $('#setup-diff').addEventListener('change', e => {
+      const d = DIFFICULTY[e.target.value];
+      if (d) $('#setup-diff-desc').textContent = d.desc;
+      preview();
+    });
+    $('#setup-seed').addEventListener('input', preview);
+    $('#setup-dice').addEventListener('click', () => { $('#setup-seed').value = Math.random().toString(36).slice(2, 8); preview(); });
+  },
+
   showSetup(first) {
     App.setSpeed(0);
-    const seed = Math.random().toString(36).slice(2, 8);
     const emblem = `<svg class="setup-emblem" viewBox="0 0 32 32" width="46" height="46" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.1"/><circle cx="16" cy="16" r="15.5" fill="none" stroke="currentColor" stroke-width=".4"/><path d="M2 16h28M16 2c5 4 6.5 9 6.5 14S21 26 16 30M16 2c-5 4-6.5 9-6.5 14S11 26 16 30" fill="none" stroke="currentColor" stroke-width=".8"/><path d="M16 7l2 4.2 4.6.6-3.3 3.2.8 4.6L16 17.4l-4.1 2.2.8-4.6-3.3-3.2 4.6-.6z" fill="currentColor"/></svg>`;
     const dieSvg = `<svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true" style="display:block"><rect x="2.5" y="2.5" width="15" height="15" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="6.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="13.5" cy="6.5" r="1.2" fill="currentColor"/><circle cx="10" cy="10" r="1.2" fill="currentColor"/><circle cx="6.5" cy="13.5" r="1.2" fill="currentColor"/><circle cx="13.5" cy="13.5" r="1.2" fill="currentColor"/></svg>`;
     const body = `${emblem}<p class="setup-title">The World<i>As It Should Be</i></p>
@@ -656,15 +738,13 @@ Object.assign(UI, {
       <p class="small muted" style="text-align:center;margin:4px 0 0">New here? Start the guided story campaign.</p>
       <hr class="setup-rule">
       <h4 style="margin-top:0">A new world</h4>
-      <div class="form-row"><label>Seed</label><input type="text" id="setup-seed" value="${seed}"><button id="setup-dice" title="Random seed" aria-label="Random seed">${dieSvg}</button></div>
-      <div class="form-row"><label>World</label><select id="setup-model">${WORLD_MODEL_ORDER.map(k => `<option value="${k}">${WORLD_MODELS[k].name}</option>`).join('')}</select></div>
-      <p class="small muted setup-desc" id="setup-model-desc">${WORLD_MODELS.continents.desc}</p>
-      <div class="form-row"><label>Nations</label><input type="range" id="setup-n" min="4" max="40" value="14" style="flex:1"><b id="setup-n-v" style="width:24px;text-align:right">14</b></div>
-      <div class="form-row"><label>Map size</label><select id="setup-size"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option></select></div>
-      <div class="form-row"><label>Difficulty</label><select id="setup-diff">${DIFFICULTY_ORDER.map(k => `<option value="${k}" ${k === 'normal' ? 'selected' : ''}>${DIFFICULTY[k].name}</option>`).join('')}</select></div>
-      <p class="small muted setup-desc" id="setup-diff-desc">${esc(DIFFICULTY.normal.desc)}</p>
+      ${this.setupFormHtml(dieSvg)}
       <p class="setup-preview-note" id="setup-note">Charting the world…</p>`;
-    const opts = el => ({ model: el.querySelector('#setup-model').value, size: el.querySelector('#setup-size').value, countries: +el.querySelector('#setup-n').value, difficulty: el.querySelector('#setup-diff').value });
+    const opts = el => {
+      const o = { model: el.querySelector('#setup-model').value, size: el.querySelector('[data-setup-size].on').dataset.setupSize, countries: +el.querySelector('#setup-n').value, difficulty: el.querySelector('#setup-diff').value };
+      this.rememberSetup(o, el.setupLast);
+      return o;
+    };
     let el = null;
     const buttons = [{
       label: 'Generate world', cls: 'primary', fn: () => {
@@ -688,24 +768,7 @@ Object.assign(UI, {
     el = this.openModal({
       title: '', body, buttons, row: true, cls: 'title-card', backdropCls: 'title-screen',
       onOpen: el => {
-        el.querySelector('#setup-n').addEventListener('input', e => { el.querySelector('#setup-n-v').textContent = e.target.value; preview(); });
-        el.querySelector('#setup-model').addEventListener('change', e => {
-          const m = WORLD_MODELS[e.target.value];
-          el.querySelector('#setup-model-desc').textContent = m.desc;
-          const n = m.countries || 14;
-          el.querySelector('#setup-n').max = m.maxCountries || 40;
-          el.querySelector('#setup-n').value = n;
-          el.querySelector('#setup-n-v').textContent = n;
-          preview();
-        });
-        el.querySelector('#setup-size').addEventListener('change', preview);
-        el.querySelector('#setup-diff').addEventListener('change', e => {
-          const d = DIFFICULTY[e.target.value];
-          if (d) el.querySelector('#setup-diff-desc').textContent = d.desc;
-          preview();
-        });
-        el.querySelector('#setup-seed').addEventListener('input', preview);
-        el.querySelector('#setup-dice').addEventListener('click', () => { el.querySelector('#setup-seed').value = Math.random().toString(36).slice(2, 8); preview(); });
+        this.wireSetupForm(el, preview);
         el.querySelector('#setup-campaign').addEventListener('click', () => { clearTimeout(timer); this.closeModal(el); App.startCampaign(); });
         Saves.list().then(list => {
           const last = list.find(m => m.v === SAVE_VERSION);

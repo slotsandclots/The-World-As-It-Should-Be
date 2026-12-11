@@ -240,6 +240,9 @@ body:has(.title-screen) #map-modes {
   .modal.title-card .setup-rule { margin: 7px 0; }
   .modal.title-card .form-row { margin: 4px 0; }
   .modal.title-card .setup-desc { margin-bottom: 4px; }
+  .modal.title-card .setup-group .form-row { margin: 4px 0; }
+  .modal.title-card .setup-group-h { margin-top: 5px; }
+  .modal.title-card .setup-seg button { padding: 4px 6px; }
 }
 
 /* Prevent nation-selection banner from colliding with top-left map legend. */
