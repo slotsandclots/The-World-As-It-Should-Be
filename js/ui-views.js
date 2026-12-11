@@ -1058,7 +1058,7 @@ Object.assign(UI, {
       const sol = E.solType[t];
       h += `<tr data-tip="pop:${t}"><td>${POP_TYPES[t].name}</td><td>${fmtPop(n)}</td><td>${pct(n / c.pop, 1)}</td>
         <td style="color:${sol >= exp ? 'var(--good)' : sol < exp - 15 ? 'var(--bad)' : 'var(--warn)'}">${sol.toFixed(0)}</td>
-        <td>$${(E.incType[t] * 1000).toFixed(0)}</td><td>${t === 'peasants' ? '' : n > 0 ? pct(E.unempType[t] / n) : ''}</td></tr>`;
+        <td>${(v => v < 0 ? '−$' + -v : '$' + v)(Math.round(E.incType[t] * 1000))}</td><td>${t === 'peasants' ? '' : n > 0 ? pct(E.unempType[t] / n) : ''}</td></tr>`;
     }
     h += `</table><p class="small muted">Green: living as well as the class expects (lower ${SOL_EXPECT.lower}, middle ${SOL_EXPECT.middle}, upper ${SOL_EXPECT.upper}). Hover any class for its basket affordability and price squeezes.</p></div>`;
     h += `<div class="card"><h3>By stratum</h3>${bar('Lower classes', E.strataSol.lower, { why: 'needs' })}${bar('Middle classes', E.strataSol.middle, { why: 'needs' })}${bar('Upper classes', E.strataSol.upper, { why: 'needs' })}</div>`;

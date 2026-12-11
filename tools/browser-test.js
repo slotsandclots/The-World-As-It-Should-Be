@@ -976,6 +976,16 @@ const { chromium } = require('playwright');
   await page.click('#btn-menu'); await page.click('.backdrop button:has-text("Play the campaign")');
   await drain();
   const objective = await page.textContent('#campaign-box .cb-obj');
+  // A new world started from the campaign leaves the campaign's card behind; going back to the campaign shows it again.
+  const cbHidden = () => page.evaluate(() => document.getElementById('campaign-box').classList.contains('hidden'));
+  await page.evaluate(() => UI.showSetup(false)); await page.waitForTimeout(600);
+  if (!(await cbHidden())) errors.push('The campaign card stays on screen over the title screen');
+  await page.evaluate(() => { UI.closeAllModals(); App.cancelPreview(); });
+  if (await cbHidden()) errors.push('Back in the campaign from the title screen, its card should show again');
+  await page.evaluate(() => UI.showSetup(false)); await page.waitForTimeout(600);
+  await page.click('text=Generate world'); await page.evaluate(() => App.startAs(App.game.countries[0].id)); await drain();
+  await page.evaluate(() => App.step(true)); await drain();
+  if (!(await cbHidden())) errors.push('A new world started from the campaign still shows the campaign\'s card');
 
   console.log(`3D map: ${map3d}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
