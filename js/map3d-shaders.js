@@ -1539,6 +1539,11 @@ void main() {
 }
 `;
 
+// The same, for a building site's walls: each instance is raised to the work done (aInstGrow, 0 to 1).
+const MAP3D_GROW_VERT = MAP3D_TRAFFIC_VERT
+  .replace('in float aInstScale;', 'in float aInstScale;\nin float aInstGrow;')
+  .replace('vec3 lp = position * sc;', 'vec3 lp = position * sc;\n  lp.y *= aInstGrow;');
+
 const MAP3D_MODEL_FRAG = /* glsl */ `
 uniform vec3 uSunDir;
 uniform vec3 uFogColor;
