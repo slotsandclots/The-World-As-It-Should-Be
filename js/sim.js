@@ -833,7 +833,8 @@ function declareWar(game, aId, bId, opts) {
   return war;
 }
 
-function joinWar(game, war, id, side) {
+// quiet: the caller writes its own line of news (a late entry says why it joins; worldwar.js).
+function joinWar(game, war, id, side, quiet) {
   if (war.a.includes(id) || war.b.includes(id)) return;
   war[side].push(id);
   game.mapDirty = true;
@@ -842,7 +843,7 @@ function joinWar(game, war, id, side) {
   const enemies = side === 'a' ? war.b : war.a;
   for (const e of enemies) { setRel(game, id, e, -100); removeAlly(game, id, e); removeTrade(game, id, e); }
   const c = game.countries[id];
-  logNews(game, `${c.name} joins the ${war.name} on the side of ${game.countries[war[side][0]].name}.`, 'war', [id]);
+  if (!quiet) logNews(game, `${c.name} joins the ${war.name} on the side of ${game.countries[war[side][0]].name}.`, 'war', [id]);
   for (const s of subjectsOf(game, id)) {
     if (SUBJECT_TYPES[s.subjectType].joinsWars && !war.a.includes(s.id) && !war.b.includes(s.id)) joinWar(game, war, s.id, side);
   }
@@ -1373,7 +1374,10 @@ function aiPolicy(game, c) {
   if (over > 0) {
     p.tax += Math.min(0.01, over * 0.3);
     const cut = 1 - Math.min(0.05, over * 0.8);
-    for (const k of ['welfare', 'infrastructure', 'publicWorks', 'police', 'health']) p[k] = (p[k] || 0) * cut;
+    // What the social-reform laws require (spendFloor) is cut only in a debt crisis: until then the cuts
+    // fall on the rest of each line, and on the lines no law protects.
+    const crisis = c.debt && c.debt.crisis > 0;
+    for (const k of ['welfare', 'infrastructure', 'publicWorks', 'police', 'health']) { const v = (p[k] || 0) * cut, f = crisis ? 0 : Math.min(p[k] || 0, spendFloor(c, k)); p[k] = Math.max(v, f); }
     if (!isAtWar(game, c.id)) p.military *= cut;
   }
   if (stance === 'steady') p.infrastructure += (d.infrastructure - p.infrastructure) * 0.05;
@@ -1484,7 +1488,7 @@ function aiHeedBackers(game, c, before) {
     let best = null, bestLoss = Infinity;
     const halfT = interestTargets(game, c, Object.assign({}, p, { [k]: half }), fx).target;
     for (const j of SPEND_KEYS) {
-      if (j === k || (p[j] || 0) - need < POLICY_LIMITS[j].min) continue;
+      if (j === k || (p[j] || 0) - need < Math.max(POLICY_LIMITS[j].min, spendFloor(c, j))) continue;
       const trial = Object.assign({}, p, { [k]: half, [j]: p[j] - need });
       const l = lossOf(trial, halfT);
       if (l < bestLoss) { bestLoss = l; best = j; }
