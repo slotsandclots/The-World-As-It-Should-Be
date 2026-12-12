@@ -761,6 +761,8 @@ const UI = {
 
 
   refresh() {
+    // A law of ours that just passed is inked in where it shows (inkfx.js).
+    if (typeof InkFx !== 'undefined' && App.game) InkFx.watch(App.game);
     // The pages' arrows (ui-trends.js): the figures as each month began, kept before any page is drawn.
     if (this.trendUpdate && App.game) this.trendUpdate(App.game, this.player());
     this.renderTopbar();
@@ -1429,6 +1431,8 @@ const UI = {
       if (b.title) el.title = b.title;
       el.addEventListener('click', () => {
         const keep = b.fn ? b.fn() : false;
+        // A decision taken is stamped as its dialog goes (inkfx.js).
+        if (keep !== true && /(^|\s)opt(\s|$)/.test(b.cls || '') && typeof InkFx !== 'undefined') InkFx.stamp(back, el);
         if (keep !== true) this.closeModal(back);
       });
       foot.appendChild(el);

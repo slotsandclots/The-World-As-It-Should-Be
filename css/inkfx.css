@@ -1,0 +1,51 @@
+/* Ink on paper for the windows (js/inkfx.js): the stamp on a decision, the ink on a new law. */
+.ink-ghost {
+  z-index: 49; pointer-events: none; box-shadow: 0 10px 40px #0008;
+  animation-name: ink-ghost; animation-timing-function: ease-in; animation-fill-mode: forwards;
+}
+.ink-ghost .modal-foot button.ink-passed { opacity: .35; }
+.ink-ghost .modal-foot button.ink-chosen { outline: 2px solid rgba(140, 30, 24, .55); outline-offset: -2px; }
+@keyframes ink-ghost {
+  0%, 55% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(26px) rotate(-1.2deg) scale(.97); }
+}
+.ink-stamp {
+  position: absolute; z-index: 2; transform-origin: center; display: flex; flex-direction: column; align-items: center;
+  padding: 4px 8px 3px; border: 3px double rgba(150, 28, 22, .85); border-radius: 6px; color: rgba(150, 28, 22, .9);
+  font: 700 15px/1.05 'Cinzel', Georgia, serif; letter-spacing: .14em; text-transform: uppercase;
+  mix-blend-mode: multiply; background: rgba(150, 28, 22, .04);
+  animation-name: ink-stamp; animation-timing-function: cubic-bezier(.3, 1.4, .5, 1); animation-fill-mode: forwards;
+  margin-top: -18px;
+}
+.ink-stamp-date { font: italic 600 11px/1.1 'EB Garamond', Georgia, serif; letter-spacing: .02em; text-transform: none; }
+@keyframes ink-stamp {
+  0% { opacity: 0; transform: rotate(-16deg) scale(2.3); }
+  16% { opacity: 1; transform: rotate(-9deg) scale(.94); }
+  22% { transform: rotate(-9deg) scale(1.02); }
+  28%, 100% { opacity: 1; transform: rotate(-9deg) scale(1); }
+}
+/* A law just passed: the ink spreads along its line from the tick, then dries; a seal is pressed beside it. */
+.ink-fresh { position: relative; }
+.ink-fresh::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: 2px;
+  background: radial-gradient(circle at 10px 50%, rgba(40, 26, 14, .55), rgba(40, 26, 14, .32) 45%, rgba(40, 26, 14, 0) 70%) no-repeat;
+  background-size: 260% 260%; background-position: 0 50%;
+  animation: ink-spread var(--ink-ms, 2800ms) ease-out var(--ink-delay, 0ms) forwards;
+}
+.ink-fresh::after {
+  content: ''; position: absolute; right: 4px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 40% 35%, #c2463a, #8c1e18 70%); box-shadow: 0 0 0 1px rgba(90, 16, 12, .5);
+  animation: ink-seal var(--ink-ms, 2800ms) ease-out var(--ink-delay, 0ms) forwards;
+}
+@keyframes ink-spread {
+  0% { clip-path: inset(0 100% 0 0); opacity: 1; }
+  35% { clip-path: inset(0 0 0 0); opacity: 1; }
+  100% { clip-path: inset(0 0 0 0); opacity: 0; }
+}
+@keyframes ink-seal {
+  0%, 30% { opacity: 0; transform: scale(2); }
+  42% { opacity: 1; transform: scale(.9); }
+  48%, 85% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .ink-ghost, .ink-stamp, .ink-fresh::before, .ink-fresh::after { animation: none; display: none; } }
