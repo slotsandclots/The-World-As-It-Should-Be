@@ -345,7 +345,7 @@ function lifeOrdinal(n) { const m = n % 100, k = n % 10; return n + (m >= 11 && 
 // What one shipment is, carries, and where it is on its way: the hover over a ship, train or wagon.
 function lifeShipmentTip(g, vh) {
   const C = id => g.countries[id], L = vh.L, sh = vh.ship, provs = g.world.provinces, Fr = g._freight;
-  const year = typeof freightYear === 'function' ? freightYear(g) : (g.startYear || 1950) + yearsOf(g.month);
+  const year = typeof freightYear === 'function' ? freightYear(g) : startYearOf(g) + yearsOf(g.month);
   const t = n => Math.round(n).toLocaleString('en-US');
   const shipName = year < 1865 ? 'merchant sailing ship' : 'cargo steamer';
   let what = vh.sea ? 'A ' + shipName : vh.road ? (year < 1915 ? 'A wagon train' : 'A lorry convoy') : 'A goods train';
@@ -470,6 +470,8 @@ const MapLife = {
 
   active() {
     if (!this.on || typeof App === 'undefined' || !App.game || !App.renderer || !App.renderer.world) return false;
+    // The globe (globe.js) carries no life yet: its ships, smoke and columns come with a later step.
+    if (App.map3d && App.map3d.globe && App.map3d.globe.on) return false;
     // The 3D map switched on but its world not built yet: nothing to draw over.
     return !(App.map3d && App.map3d.active && !App.map3d.world);
   },

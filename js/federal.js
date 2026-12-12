@@ -129,7 +129,7 @@ function secede(game, c, r) {
   }
 }
 
-function rngGov(game) { return game.rng.weighted(GOV_ORDER, k => GOV_START_WEIGHTS[k]); }
+function rngGov(game) { const W = eraOf(game).govWeights; return game.rng.weighted(GOV_ORDER, k => W[k] || 0); }
 
 const SEPARATISM_ACTIONS = registerActionTable('separatism', {
   autonomy: {
