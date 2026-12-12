@@ -302,15 +302,15 @@ const { chromium } = require('playwright');
     if (!pace.still) errors.push('Ships and trains should stand still while the game is paused: ' + JSON.stringify(pace));
     if (was3d) await page.click('#map-3d');
   }
-  // Sound (14r): the clicks so far have started it; what life on the map draws is what is heard (idle works
-  // silent), the world falls silent while paused, the mute is remembered, and Settings has the volumes.
+  // Sound (14r): the clicks so far have started it; what life on the map draws is what is heard (but never
+  // ships, ports, works or building sites: the owner found them too distracting), the world falls silent while paused, the mute is remembered, and Settings has the volumes.
   {
     const snd = await page.evaluate(async () => {
       const A = GameAudio, out = { ctx: !!A.ctx && A.ctx.state === 'running', btn: !!document.getElementById('sound-btn'), music: !!A.bus('music') };
       for (let i = 0; i < 5; i++) MapLife.draw(MapLife.clock, MapLife.active());
       const sc = audioSceneOf(MapLife.hits, A.view());
       out.kinds = Object.keys(sc.src);
-      out.works = MapLife.hits.filter(h => h.kind === 'works' && h.w.run > 0.05).length === (sc.src.works || []).length;
+      out.trains = MapLife.hits.some(h => h.kind === 'trade' && !h.sea && h.vh && h.vh.leg !== 'port' && h.vh.leg !== 'sea') === !!((sc.src.train || []).length + (sc.src.wagon || []).length);
       const wasMuted = A.state.muted;
       A.setMuted(true); out.saved = JSON.parse(localStorage.getItem('twaisb-audio-v1')).muted === true; A.setMuted(wasMuted); await A.ctx.resume();
       const speed = App.speed; App.setSpeed(2); out.runLive = A.isLive(); App.setSpeed(0); out.pausedLive = A.isLive();
@@ -323,8 +323,8 @@ const { chromium } = require('playwright');
       return out;
     });
     if (!snd.ctx || !snd.btn || !snd.music) errors.push('Sound should start (running) on the first click, with a mute button on the map and a music bus: ' + JSON.stringify(snd));
-    if (!snd.kinds.length) errors.push('Nothing on the map is heard: ' + JSON.stringify(snd));
-    if (!snd.works) errors.push('Every running works on screen, and only those, should be heard');
+    if (snd.kinds.some(k => ['works', 'site', 'ship', 'port'].includes(k))) errors.push('Ships, ports, works and building sites should be silent: ' + snd.kinds.join(','));
+    if (!snd.trains) errors.push('Trains and wagons on screen, and only those, should be heard: ' + JSON.stringify(snd));
     if (!snd.saved) errors.push('The mute should be remembered');
     if (snd.pausedLive !== false || snd.runLive !== true || !(snd.pausedGain < 0.02)) errors.push('The world should be heard while the game runs and fall silent while paused: ' + JSON.stringify(snd));
     if (snd.sliders !== 'master,map,mood,ui,music') errors.push('Settings should have the sound volumes: ' + snd.sliders);
@@ -865,7 +865,9 @@ const { chromium } = require('playwright');
   await page.selectOption('#trade-good', '-1');
   const seg = await page.evaluate(() => {
     const wr = document.querySelector('#map-wrap').getBoundingClientRect();
+    // Every point on a trade line where the map is under the cursor (a news marker can sit on one line).
     const pick = () => {
+      const pts = [];
       for (const s of (UI._tradeSegs || [])) {
         for (const t of [0.5, 0.35, 0.65, 0.25, 0.75]) {
           const lx = (1 - t) * (1 - t) * s.x1 + 2 * (1 - t) * t * s.cx + t * t * s.x2;
@@ -873,17 +875,23 @@ const { chromium } = require('playwright');
           // Not where life on the map has a ship, works or site drawn: its hover comes first there.
           if (lx > 20 && lx < wr.width - 20 && ly > 48 && ly < wr.height - 48 && !(typeof MapLife !== 'undefined' && MapLife.active() && MapLife.hitAt(lx, ly))) {
             const el = document.elementFromPoint(wr.left + lx, wr.top + ly);
-            if (el && (el.id === 'map3d' || el.id === 'map')) return { x: wr.left + lx, y: wr.top + ly };
+            if (el && (el.id === 'map3d' || el.id === 'map')) { pts.push({ x: wr.left + lx, y: wr.top + ly }); break; }
           }
         }
+        if (pts.length >= 8) break;
       }
-      return null;
+      return pts;
     };
-    let pt = pick();
-    if (!pt && App.map3d && App.map3d.active) { App.map3d.resetView(true); App.map3d.placeCamera(App.map3d.cam); UI.drawLabels(); pt = pick(); }
-    return pt;
+    let pts = pick();
+    if (!pts.length && App.map3d && App.map3d.active) { App.map3d.resetView(true); App.map3d.placeCamera(App.map3d.cam); UI.drawLabels(); pts = pick(); }
+    return pts;
   });
-  if (seg) { await page.mouse.move(seg.x, seg.y); const tipText = await page.textContent('#map-tooltip'); if (!/Trade:/.test(tipText)) errors.push('Hovering a trade line shows no trade tooltip: ' + tipText.slice(0, 80)); }
+  if (seg && seg.length) {
+    // The first of up to eight lines whose hover is not taken by a news marker or a label on top of it.
+    let tipText = '';
+    for (const pt of seg) { await page.mouse.move(pt.x, pt.y); tipText = await page.textContent('#map-tooltip'); if (/Trade:/.test(tipText)) break; }
+    if (!/Trade:/.test(tipText)) errors.push('Hovering a trade line shows no trade tooltip: ' + tipText.slice(0, 80));
+  }
   else errors.push('The trade map mode drew no trade lines.');
   // A world war thins the sea lanes and the legend says why: drawn with the world's wars as they
   // are (with a stand-in world war if none rages), then with none raging, and put back.

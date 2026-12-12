@@ -320,7 +320,7 @@ function firmAccounts(game, c, keepProfit) {
     let held = 0, stray = false;
     for (const k in b.own) { held += b.own[k]; if (!byId[k]) stray = true; }
     if (stray || held > b.level - (b.stateLvl || 0)) { tidyBuilding(b, byId, lost); if (!b.own) continue; }
-    const priv = privLevels(b), jobs = FIRM_JOBS[b.t] * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
+    const priv = privLevels(b), jobs = (typeof jobsOf === 'function' ? Object.values(jobsOf(b)).reduce((a, x) => a + x, 0) : FIRM_JOBS[b.t]) * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
     for (const k in b.own) {
       const f = byId[k], lv = b.own[k];
       f.levels += lv;
@@ -583,12 +583,14 @@ function firmQuarter(game, c, F) {
       }
       if (best) {
         const site = firmSite(game, c, f, best.t, best);
-        const cost = best.cost;
+        // The level gets the method of the works there (or the best today); machines cost more (14j).
+        const fm = site && typeof levelMethod === 'function' ? levelMethod(c, site, best.t) : 0;
+        const cost = typeof methodCostFactor === 'function' ? best.cost / methodCostFactor(best.m || 0) * methodCostFactor(fm) : best.cost;
         const canBorrow = app >= 1.2 && f.debt + cost <= FIRM_MONEY.DEBT_YEARS * Math.max(0, f.profitY || 0) && (E.investPool || 0) >= cost;
         if (site && (f.cash >= cost || (canBorrow && f.cash >= 0))) {
           if (f.cash < cost) { const loan = cost - Math.max(0, f.cash); f.debt += loan; f.cash += loan; E.investPool -= loan; }
           f.cash -= cost;
-          c.econ.projects.push({ t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id });
+          c.econ.projects.push(fm ? { t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id, m: fm } : { t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id });
           f.built = (f.built || 0) + 1;
           IS.by[f.id] = (IS.by[f.id] || 0) + 1;
         }
