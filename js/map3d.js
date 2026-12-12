@@ -66,6 +66,9 @@ class Map3D {
     this.mountainLabels = [];
     this._citySig = null;
     this.keys = new Set();
+    // The globe you zoom out to (js/globe.js): a second view through this renderer. While it is on
+    // (this.globe.on), the camera, clicking and projection below are the globe's.
+    this.globe = null;
 
     this.canvas = document.createElement('canvas');
     this.canvas.id = 'map3d';
@@ -131,6 +134,7 @@ class Map3D {
     this._lastAnimRender = 0;
     try { this.seasonsEnabled = localStorage.getItem('twaisb_seasons') !== '0'; } catch (e) { this.seasonsEnabled = true; }
 
+    if (typeof Globe !== 'undefined') this.globe = new Globe(this);
     this.bindInput();
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => this.resize()).observe(wrap);
     window.addEventListener('resize', () => this.resize());
@@ -157,6 +161,7 @@ class Map3D {
 
   // 0 = sculpted Imperator physical relief, 1 = antique Victoria parchment atlas.
   paperBlend() {
+    if (this.globe && this.globe.on) return 1;
     if (this.styleMode === 'paper') return 1;
     if (this.styleMode === 'relief') return 0;
     if (!this.world) return 1;
@@ -180,6 +185,8 @@ class Map3D {
   }
 
   setWorld(world) {
+    // The globe hands the camera back while the flat scene is rebuilt; it takes the new world at the end.
+    if (this.globe) this.globe.show(false);
     this.world = world;
     this._cityJob = null;
     this._cityAgain = null;
@@ -346,6 +353,7 @@ class Map3D {
     this.buildLifeSystem();
 
     this.resetView(true);
+    if (this.globe) this.globe.setWorld(world);
   }
 
   // Physical hand-planed walnut tabletop surrounding the framed map sheet.
@@ -1477,6 +1485,7 @@ class Map3D {
   // ------------------------------------------------------------------ jank-free camera & tabletop framing
   // Frame the full physical parchment map plus surrounding walnut tabletop and desk instruments.
   maxDist() {
+    if (this.globe && this.globe.on) return this.globe.maxDist();
     if (!this.world) return 220;
     const { W, H } = this.world;
     const M = this.mapMargin || 5;
@@ -1500,6 +1509,7 @@ class Map3D {
 
   // Camera glides smoothly on the sea-level plane (zero vertical bobbing over hills!).
   placeCamera(s) {
+    if (this.globe && this.globe.on) return this.globe.placeCamera(s);
     const ph = this.pitchFor(s.d, s.tilt);
     this.camera.position.set(s.tx, s.d * Math.sin(ph), s.tz + s.d * Math.cos(ph));
     this.camera.lookAt(s.tx, 0, s.tz);
@@ -1507,6 +1517,7 @@ class Map3D {
   }
 
   clampGoal() {
+    if (this.globe && this.globe.on) return this.globe.clampGoal();
     if (!this.world) return;
     const g = this.goal, { W, H } = this.world;
     const M = this.mapMargin || 5;
@@ -1524,6 +1535,7 @@ class Map3D {
   }
 
   resetView(instant) {
+    if (this.globe && this.globe.on) return this.globe.resetView(instant);
     if (!this.world) return;
     const { W, H } = this.world;
     Object.assign(this.goal, { tx: W / 2, tz: H / 2, d: this.maxDist() * 0.95, tilt: 0 });
@@ -1535,6 +1547,7 @@ class Map3D {
 
   // Frame a nation's homeland at a rich regional zoom so distant continents sit beyond the horizon.
   focusNation(game, countryId, instant) {
+    if (this.globe && this.globe.on) return this.globe.focusNation(game, countryId, instant);
     if (!this.world || !game) return;
     const c = game.countries[countryId];
     if (!c || !c.alive) return;
@@ -1553,6 +1566,7 @@ class Map3D {
   }
 
   zoomBy(factor, clientX, clientY) {
+    if (this.globe && this.globe.on) return this.globe.zoomBy(factor, clientX, clientY);
     const g = this.goal, old = g.d;
     // Anchor on where the camera is heading, not where it is mid-glide: with several wheel steps in a row the
     // point under the cursor then stays put instead of sliding (the camera is put back for this frame after).
@@ -1584,6 +1598,7 @@ class Map3D {
   }
 
   frameMap(t) {
+    if (this.globe && this.globe.on) return this.globe.frame(t);
     if (this._cityJob) this._stepCityJob();
     const dt = Math.min(0.08, ((t - (this.last || t)) || 16) / 1000);
     this.last = t;
@@ -1704,6 +1719,7 @@ class Map3D {
   }
 
   groundAt(clientX, clientY, camState) {
+    if (this.globe && this.globe.on) return this.globe.groundAt(clientX, clientY, camState);
     if (camState) this.placeCamera(camState);
     this.ray.setFromCamera(this.ndc(clientX, clientY), this.camera);
     const o = this.ray.ray.origin, d = this.ray.ray.direction;
@@ -1714,6 +1730,7 @@ class Map3D {
   }
 
   provinceAt(clientX, clientY) {
+    if (this.globe && this.globe.on) return this.globe.provinceAt(clientX, clientY);
     if (!this.terrain || !this.world) return -1;
     this.placeCamera(this.cam);
     this.ray.setFromCamera(this.ndc(clientX, clientY), this.camera);
@@ -1728,6 +1745,7 @@ class Map3D {
   // The label layer projects hundreds of points a frame: one reused vector, and the map's size as last measured
   // (resize() keeps it current) instead of a layout read for every point.
   project(x, y, flat) {
+    if (this.globe && this.globe.on) return this.globe.project(x, y);
     const elev = flat ? 0 : Math.min(1.4, Math.max(0, this.elevation(x, y) * 0.55));
     const v = (this._projV || (this._projV = new THREE.Vector3())).set(x, elev, y).project(this.camera);
     if (v.z > 1 || v.z < -1) return null;
@@ -1742,6 +1760,7 @@ class Map3D {
   }
 
   scaleAt(x, y) {
+    if (this.globe && this.globe.on) return this.globe.scaleAt(x, y);
     const a = this.project(x, y, true), b = this.project(x + 1, y, true);
     return a && b ? Math.hypot(b[0] - a[0], b[1] - a[1]) : 0;
   }
@@ -1757,6 +1776,7 @@ class Map3D {
     }, { passive: false });
     cv.addEventListener('pointerdown', e => {
       if (!this.world) return;
+      if (this.globe && this.globe.on) { drag = this.globe.dragStart(e); cv.setPointerCapture(e.pointerId); return; }
       const tilt = e.button === 2 || e.shiftKey;
       const startCam = Object.assign({}, this.cam);
       drag = {
@@ -1774,6 +1794,7 @@ class Map3D {
       if (!drag.moved && Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
       this.wrap.classList.add('panning');
+      if (drag.globe) { this.globe.dragMove(drag, e); return; }
       if (drag.tilt) {
         this.goal.tilt = drag.tilt0 - dy * 0.16;
         this.clampGoal();
@@ -1791,8 +1812,9 @@ class Map3D {
       this.dirty = true;
       this.labelsDirty = true;
     });
-    const end = () => {
+    const end = e => {
       if (drag && drag.moved && typeof UI !== 'undefined') { UI.suppressClick = true; setTimeout(() => { UI.suppressClick = false; }, 0); }
+      if (drag && drag.globe) this.globe.dragEnd(drag, e);
       drag = null; this.wrap.classList.remove('panning');
     };
     cv.addEventListener('pointerup', end);
