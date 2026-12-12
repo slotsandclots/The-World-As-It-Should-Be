@@ -75,6 +75,12 @@ const WAGE_WEIGHT = { laborers: 1, workers: 1.1, clerks: 2.5 };
 // is its owners' rent. One that takes in less pays what it takes in, as before (its hands have nowhere to go).
 const LABOR_MARKET = { RENT_SHARE: 0.2 };
 // Weighted heads (WAGE_WEIGHT) a working level of a building employs, at the province's fill of each trade.
+// Who is paid a province's site wages (p.siteK): its laborers; where it has none yet, the peasants about to be
+// taken on; failing those, its largest class.
+function siteClassOf(p) {
+  const P = p.pops || {};
+  return (P.laborers || 0) >= 1 ? 'laborers' : (P.peasants || 0) >= 1 ? 'peasants' : POP_KEYS.reduce((a, t) => (P[t] || 0) > (P[a] || 0) ? t : a, 'laborers');
+}
 function wageHeadsPerLevel(def, fill, staff) {
   let w = 0;
   for (const t in def.jobs) if (WAGE_WEIGHT[t]) w += def.jobs[t] * WAGE_WEIGHT[t] * (fill && fill[t] != null ? fill[t] : 1);
@@ -1702,7 +1708,7 @@ function tickAccounts(game, warmup) {
   // The building sites: each province's share of the construction wages (above), from the works, railways and
   // houses going up there; roads, upkeep and unspent public works pay go where the laborers are (by population
   // in a nation without any). All of it is paid: in a province with no laborers yet, the peasants who will be
-  // taken on are paid (p._siteTo). Sum of p.siteK over a nation = E.sitePot.
+  // taken on are paid (siteClassOf). Sum of p.siteK over a nation = E.sitePot.
   const siteAt = {}, siteSum = {}, siteW = {}, siteWByPop = {};
   for (const c of alive) {
     const E = c.econ;
@@ -1727,7 +1733,6 @@ function tickAccounts(game, warmup) {
     const share = byLab ? (p.pops.laborers || 0) / siteW[p.owner] : p.pop / Math.max(1, siteWByPop[p.owner]);
     p.siteK = ((siteAt[p.id] || 0) * siteScale[p.owner] + siteLeft[p.owner] * share) * rw;
     p.siteJ = p.siteK / E.sitePay;
-    p._siteTo = (p.pops.laborers || 0) >= 1 ? 'laborers' : (p.pops.peasants || 0) >= 1 ? 'peasants' : POP_KEYS.reduce((a, t) => p.pops[t] > p.pops[a] ? t : a, 'laborers');
   }
   // Pops: taxes, spending, savings, standard of living.
   for (const c of alive) {
@@ -1752,7 +1757,7 @@ function tickAccounts(game, warmup) {
       const t = POP_KEYS[ti];
       const N = p.pops[t];
       const plan = p.plan[t];
-      const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0) + (t === (p._siteTo || 'laborers') ? p.siteK || 0 : 0);
+      const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0) + (p.siteK > 0 && t === siteClassOf(p) ? p.siteK : 0);
       const st = POP_TYPES[t].strata, mult = incomeTaxMult(st, prog), tax = Math.min(TAX_MIX.MAX_RATE, pol.tax * mult) * reach;
       if (grossT > 0) { E.taxGross += grossT * reach * (pol.tax > 0 ? tax / reach / pol.tax : mult); E.taxBy[st] += grossT * reach; owed += grossT * tax / reach; }
       let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;

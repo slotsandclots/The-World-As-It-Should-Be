@@ -752,6 +752,9 @@ test('4c: the jobless stay jobless, go back to the land slowly and only where th
     const pa = pick(a), pb = pick(b), pm = pick(m), extra = pa.pops.workers * 0.06, mass = pa.pops.workers;
     // An ordinary layoff (6% of the province's workers) and a mass one (as many again as have work).
     pb.pops.workers += extra; pb.pop += extra; pm.pops.workers += mass; pm.pop += mass;
+    // No building-site hiring this month: the jobless take site jobs before peasants do, which would move the
+    // peasant count for a reason other than going back to the land.
+    for (const g of [a, b, m]) for (const p of g.world.provinces) p.siteJ = 0;
     const peas0 = [pa.pops.peasants, pb.pops.peasants, pm.pops.peasants], work0 = [pa.pops.workers, pb.pops.workers];
     tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; tick(m); m.pending.length = 0;
     const dPeas = (pb.pops.peasants - peas0[1]) - (pa.pops.peasants - peas0[0]);
@@ -849,7 +852,7 @@ test('building sites: all construction wages are paid, where the works go up, to
       const paid = provs.reduce((s, p) => s + (p.siteK || 0), 0);
       worst = Math.max(worst, Math.abs(paid - c.econ.sitePot) / c.econ.sitePot);
       // Whoever is paid is there to be paid.
-      for (const p of provs) if (p.siteK > 0 && !((p.pops[p._siteTo] || 0) >= 1)) lost += p.siteK;
+      for (const p of provs) if (p.siteK > 0 && !((p.pops[siteClassOf(p)] || 0) >= 1)) lost += p.siteK;
       // A province with a works going up gets more than its share of the rest.
       for (const pr of c.econ.projects || []) { const p = g.world.provinces[pr.prov]; if (p && p.owner === c.id) { built++; if (p.siteK > 0 && p.siteJ > 0) nearSite++; } }
       checked++;
@@ -2447,12 +2450,16 @@ test('who wins, who loses: a reform shows each interest group what the law reall
     for (const cat of LAW_KEYS) for (const opt in LAW_CATS[cat].opts) {
       if (opt === c.laws[cat]) continue;
       const W = lawWinners(g, c, cat, opt);
-      // Pass the law in a copy of the game and compare what really happens.
+      // Pass the law in a copy of the game and compare what really happens. The stakes are read from a copy
+      // made the same way, since a save rounds the economy to six digits and economic pain reads it.
+      const g1 = deserializeGame(before), c1 = g1.countries[0];
+      for (const f of FACTION_KEYS) c1.factions[f] = c.factions[f];
+      const W1 = lawWinners(g1, c1, cat, opt);
       const g2 = deserializeGame(before), c2 = g2.countries[0];
       for (const f of FACTION_KEYS) c2.factions[f] = c.factions[f];
       enactLaw(g2, c2, cat, opt);
       const listed = new Set(W.groups.map(x => x.key));
-      for (const x of W.groups) { checked++; const d = Math.abs(x.after - c2.factions[x.key]); worst = Math.max(worst, d); if (d > 1e-9) matches = false; }
+      for (const x of W1.groups) { checked++; const d = Math.abs(x.after - c2.factions[x.key]); worst = Math.max(worst, d); if (d > 1e-9) matches = false; }
       for (const f of FACTION_KEYS) if (!listed.has(f) && Math.abs(c2.factions[f] - c.factions[f]) >= 0.05) missing = false;
       // The meter as the simulation computes it, with this nation's clout and the loyalties after the law.
       if (Math.abs(W.support - (meter(Object.assign({}, c, { factions: c2.factions })) - meter(c))) > 1e-6) supportOk = false;
