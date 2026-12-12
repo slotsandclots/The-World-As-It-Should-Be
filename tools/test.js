@@ -7791,12 +7791,19 @@ test('music: the mood comes from the player\'s nation and the instruments from t
     c.hist.rgdp[12] = 106; out.boom = musicMood(g);
     c.hist.rgdp[12] = 95; out.slump = musicMood(g);
     c.hist.rgdp[12] = 100; c.unrest = 70; out.unrest = musicMood(g);
-    c.unrest = 10; g.log.push({ m: g.month, text: 'Mass strikes', kind: 'crisis', ids: [0] }); out.strikes = musicMood(g).key;
+    c.unrest = 10; g.log.push({ m: g.month, text: 'A run on the banks', kind: 'crisis', ids: [0] }); out.strikes = musicMood(g);
     g.log.pop();
     const mine = g.world.provinces.filter(p => p.owner === 0);
     mine[0].famine = { since: g.month, dead: 0 }; mine[1].famine = { since: g.month, dead: 0 }; out.famine = musicMood(g);
     declareWar(g, 1, 0); out.war = musicMood(g);
+    const GW = Object.create(GameMusic); GW.mood = { key: 'calm', why: '' }; GW.pending = null; globalThis.App = { game: g }; GW.readGame(); out.warAtOnce = GW.mood.key;
     out.noPlayer = musicMood(Object.assign({}, g, { player: -1 })).key;
+    const rng0 = g.rng.getState();
+    for (let i = 0; i < 5; i++) musicMood(g);
+    out.rngSame = rng0 === g.rng.getState();
+    // The two-reading hold: a mood other than war turns only when read twice; a war turns at once.
+    globalThis.App = { game: g }; const GM = Object.create(GameMusic); GM.mood = { key: 'calm', why: '' }; GM.pending = null;
+    g.wars.length = 0; for (const p of mine) p.famine = undefined; c.unrest = 70; GM.readGame(); out.hold1 = GM.mood.key; GM.readGame(); out.hold2 = GM.mood.key;
     out.eras = [1836, 1880, 1930, 1950, 1990].map(y => musicEra(y).key);
     g.startYear = 1836; g.month = 12 * 40; out.year = musicYear(g);
     return out;
@@ -7805,10 +7812,13 @@ test('music: the mood comes from the player\'s nation and the instruments from t
   assert(r.boom.key === 'boom' && /up 6%/.test(r.boom.why), 'rising output is a boom, and says by how much: ' + JSON.stringify(r.boom));
   assert(r.slump.key === 'hard' && /down 5%/.test(r.slump.why), 'falling output is hard times: ' + JSON.stringify(r.slump));
   assert(r.unrest.key === 'crisis' && /unrest at 70/.test(r.unrest.why), 'high unrest is a crisis: ' + JSON.stringify(r.unrest));
-  assert(r.strikes === 'crisis', 'strikes and riots in this month\'s news are a crisis');
+  assert(r.strikes.key === 'crisis' && /A run on the banks/.test(r.strikes.why), 'a crisis in this month\'s news is a crisis, named by its own words: ' + JSON.stringify(r.strikes));
   assert(r.famine.key === 'hard' && /famine in/.test(r.famine.why), 'famine in our provinces is hard times: ' + JSON.stringify(r.famine));
   assert(r.war.key === 'war' && /at war with/.test(r.war.why), 'a war outweighs everything: ' + JSON.stringify(r.war));
   assert(r.noPlayer === 'calm', 'the title screen is calm');
+  assert(r.warAtOnce === 'war', 'a war turns the music at once: ' + r.warAtOnce);
+  assert(r.hold1 === 'calm' && r.hold2 === 'crisis', 'other moods hold over two readings: ' + r.hold1 + ' ' + r.hold2);
+  assert(r.rngSame, 'reading the mood leaves the game\'s random numbers alone');
   assert(r.eras.join() === 'romantic,brass,interwar,midcentury,modern', 'eras by year: ' + r.eras);
   assert(r.year === 1876, 'the year is the calendar\'s: ' + r.year);
 });

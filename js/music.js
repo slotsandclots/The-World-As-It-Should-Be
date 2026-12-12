@@ -42,7 +42,7 @@ const MUSIC_MOODS = {
 
 function musicYear(game) {
   if (!game || !Number.isFinite(game.startYear)) return 1950;
-  return game.startYear + Math.floor((game.month || 0) / 12);
+  return game.startYear + Math.floor(yearsOf(game.month || 0));
 }
 
 function musicEra(year) {
@@ -73,7 +73,7 @@ function musicMood(game) {
     if (starving.length >= 2 || hungry > pop * 0.05) return { key: 'hard', why: `famine in ${starving[0].name}${starving.length > 1 ? ` and ${starving.length - 1} more province${starving.length > 2 ? 's' : ''}` : ''}` };
   }
   const recent = (game.log || []).filter(l => l.kind === 'crisis' && (l.ids || []).includes(c.id) && game.month - l.m <= 1);
-  if (recent.length) return { key: 'crisis', why: 'mass strikes and riots in the news' };
+  if (recent.length) { const t = recent[recent.length - 1].text || ''; return { key: 'crisis', why: t ? `in the news: "${t.length > 90 ? t.slice(0, 87) + '…' : t}"` : 'a crisis in the news' }; }
   if ((c.unrest || 0) >= 55) return { key: 'crisis', why: `unrest at ${Math.round(c.unrest)}` };
   if (Number.isFinite(c.stability) && c.stability <= 25) return { key: 'crisis', why: `stability down to ${Math.round(c.stability)}` };
   const H = c.hist || {}, r = H.rgdp && H.rgdp.length >= 13 ? H.rgdp : null;
@@ -265,7 +265,9 @@ const GameMusic = {
 
   // What is playing and why, in words.
   describe() {
-    if (!this.on) return 'Music is off.';
+    const A = this.mixer(), st = A && A.state;
+    if (A ? st && (st.muted || !(st.music > 0)) : !this.on) return 'Music is off.';
+    if (!this.playing) return 'Music starts with your first click.';
     const M = MUSIC_MOODS[this.mood.key];
     return `Playing ${M.name} on ${this.era.name} (${this.year}): ${this.mood.why}.`;
   },
@@ -279,6 +281,7 @@ const GameMusic = {
     try { localStorage.setItem(MUSIC_FALLBACK_KEY, JSON.stringify({ on: this.on })); } catch (e) { /* private window */ }
     if (this.out && !this.mixer()) this.out.gain.setTargetAtTime(this.on ? 0.35 : 0, this.ctx.currentTime, 0.3);
     if (this.on && !this.playing) this.start();
+    this.syncRunning();
   },
   mixer() { return typeof GameAudio !== 'undefined' && GameAudio && typeof GameAudio.bus === 'function' ? GameAudio : null; },
 
@@ -287,24 +290,41 @@ const GameMusic = {
     const A = this.mixer();
     if (A && typeof A.onUnlock === 'function') { A.onUnlock(() => this.start()); return; }
     this.loadFallback();
-    const go = () => { window.removeEventListener('pointerdown', go, true); window.removeEventListener('keydown', go, true); this.start(); };
-    window.addEventListener('pointerdown', go, true);
-    window.addEventListener('keydown', go, true);
+    // Browsers count different events as the gesture that may start sound (touch: pointerup, touchend or click),
+    // so listen for all of them until the context really runs.
+    const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+    const go = () => {
+      this.start();
+      if (this.ctx && this.ctx.state === 'running') for (const e of GESTURES) window.removeEventListener(e, go, true);
+    };
+    for (const e of GESTURES) window.addEventListener(e, go, true);
+    // Without the mixer, the context is ours to suspend: in a hidden tab, and while music is off.
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => this.syncRunning());
+  },
+
+  // Fallback only (the mixer suspends its own context): run the context while music is on and the tab is shown.
+  syncRunning() {
+    if (this.mixer() || !this.ctx) return;
+    const want = this.on && !(typeof document !== 'undefined' && document.hidden);
+    try {
+      if (want && this.ctx.state === 'suspended') { const r = this.ctx.resume(); if (r && r.catch) r.catch(() => {}); }
+      else if (!want && this.ctx.state === 'running') { const r = this.ctx.suspend(); if (r && r.catch) r.catch(() => {}); }
+    } catch (e) { /* closed */ }
   },
 
   // Called from a user gesture (browsers start sound only after one).
   start() {
-    if (this.playing) return;
+    if (this.playing) { this.syncRunning(); return; }
     const A = this.mixer();
     let ctx = A ? (typeof A.context === 'function' ? A.context() : A.ctx) : this.ctx;
     if (!ctx && !A) {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      ctx = new AC();
+      if (!AC || !this.on) return;
+      try { ctx = new AC(); } catch (e) { return; }
     }
     if (!ctx) return;
     if (!A && !this.on) return;
-    if (ctx.state === 'suspended' && ctx.resume) ctx.resume();
+    if (ctx.state === 'suspended' && ctx.resume) { try { const r = ctx.resume(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not allowed yet */ } }
     this.ctx = ctx;
     // Our own level under the channel, so the score sits under the map's sounds; the mixer's music slider scales it.
     this.out = ctx.createGain();
