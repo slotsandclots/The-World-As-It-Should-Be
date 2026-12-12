@@ -802,16 +802,20 @@ function tickRefugeeAid(game) {
 function refugeeAidNews(game, h, need, got, gave, refused, origin) {
   const names = gave.slice(0, 3).map(([d]) => d.name).join(', ') + (gave.length > 3 ? ' and others' : '');
   const inKind = gave.filter(([, , k]) => k === 'goods').map(([d]) => d.name);
-  const kindNote = inKind.length ? ` (${inKind.slice(0, 2).join(' and ')}${inKind.length > 2 ? ' and others' : ''} in grain and clothing, shipped over the year)` : '';
-  const termsNote = gave.filter(([, , , t]) => t).map(([d, , , t]) => `${d.name} on condition that it ${REFUGEE_AID_TERMS[t].short}`);
-  if (got > 0) logNews(game, `${h.name} appeals for help with the ${fmtPopPlain(h.refHosted)} refugees it shelters; ${names} send $${got.toFixed(2)}B${kindNote}.${termsNote.length ? ' It accepted the aid of ' + termsNote.slice(0, 2).join(', and of ') + '.' : ''}`, 'info', [h.id, ...gave.slice(0, 3).map(([d]) => d.id)]);
-  if (refused.length) logNews(game, `${h.name} turns down aid for its refugees from ${refused.slice(0, 2).map(([d, t]) => `${d.name}, which asked it to ${REFUGEE_AID_TERMS[t].short}`).join(', and from ')}.`, 'info', [h.id, ...refused.slice(0, 2).map(([d]) => d.id)]);
+  const kindNote = !inKind.length ? '' : inKind.length === gave.length ? ', in grain and clothing shipped over the year'
+    : ` (${inKind.slice(0, 2).join(' and ')}${inKind.length > 2 ? ' and others' : ''} in grain and clothing, shipped over the year)`;
+  // The terms in the host's voice ("its border") or the player's ("our border").
+  const say = (t, ours) => ours ? REFUGEE_AID_TERMS[t].short.replace(' its ', ' our ') : REFUGEE_AID_TERMS[t].short;
+  const termsOf = ours => gave.filter(([, , , t]) => t).map(([d, , , t]) => `${d.name}'s terms: to ${say(t, ours)}`);
+  const refusedOf = ours => refused.map(([d, t]) => `${d.name}, which asked ${ours ? 'us' : 'it'} to ${say(t, ours)}`);
+  if (got > 0) logNews(game, `${h.name} appeals for help with the ${fmtPopPlain(h.refHosted)} refugees it shelters; ${names} ${gave.length > 1 ? 'send' : 'sends'} $${got.toFixed(2)}B${kindNote}.${termsOf(false).length ? ' It accepted ' + termsOf(false).slice(0, 2).join('; and ') + '.' : ''}`, 'info', [h.id, ...gave.slice(0, 3).map(([d]) => d.id)]);
+  if (refused.length) logNews(game, `${h.name} turns down aid for its refugees from ${refusedOf(false).slice(0, 2).join(', and from ')}.`, 'info', [h.id, ...refused.slice(0, 2).map(([d]) => d.id)]);
   if (isPlayer(game, h)) {
     let t = got > 0 ? `We appealed for help with the refugees we shelter. ${names} pledged $${got.toFixed(2)}B of the $${need.toFixed(2)}B a year their keep costs${kindNote}. It reaches the refugees' hands, and the native-born resent them less while others pay.` : 'We appealed for help with the refugees we shelter, but no aid came.';
-    if (termsNote.length) t += ` We took the terms of ${termsNote.join('; of ')}. If we break them, the aid stops and they will remember it.`;
-    if (refused.length) t += ` We turned down the aid of ${refused.map(([d, tt]) => `${d.name}, which asked us to ${REFUGEE_AID_TERMS[tt].short}`).join('; of ')}.`;
+    if (termsOf(true).length) t += ` We accepted ${termsOf(true).join('; and ')}. If we break them, the aid stops and they will remember it.`;
+    if (refused.length) t += ` We turned down the aid of ${refusedOf(true).join('; and of ')}.`;
     notify(game, 'Aid for the Refugees', t + ' Our answer to terms is on the Peoples tab.');
   }
-  for (const [d, amt, k, tt] of gave) if (isPlayer(game, d)) notify(game, 'Refugee Aid Sent', `${h.name} appealed for help with the ${fmtPopPlain(h.refHosted)} refugees it shelters${origin ? ` from ${origin.name}` : ''}. We pledged $${amt.toFixed(2)}B${k === 'goods' ? ' in grain and clothing, from our stockpile and bought at home with the treasury, shipped month by month for a year' : tt ? ', paid month by month for a year from the treasury and our foreign reserves' : ' from the treasury and our foreign reserves'}${tt ? `, on condition that it ${REFUGEE_AID_TERMS[tt].short}` : ''}, and ${h.name} will remember it. We can change how we give on the Peoples tab.`);
-  for (const [d, tt] of refused) if (isPlayer(game, d)) notify(game, 'Our Aid Refused', `${h.name} appealed for help with its refugees but would not ${REFUGEE_AID_TERMS[tt].short}, as we asked. We sent nothing. We can give without strings on the Peoples tab.`);
+  for (const [d, amt, k, tt] of gave) if (isPlayer(game, d)) notify(game, 'Refugee Aid Sent', `${h.name} appealed for help with the ${fmtPopPlain(h.refHosted)} refugees it shelters${origin ? ` from ${origin.name}` : ''}. We pledged $${amt.toFixed(2)}B${k === 'goods' ? ' in grain and clothing, from our stockpile and bought at home with the treasury, shipped month by month for a year' : tt ? ', paid month by month for a year from the treasury and our foreign reserves' : ' from the treasury and our foreign reserves'}${tt ? `, on condition that it ${say(tt, false)}` : ''}, and ${h.name} will remember it. We can change how we give on the Peoples tab.`);
+  for (const [d, tt] of refused) if (isPlayer(game, d)) notify(game, 'Our Aid Refused', `${h.name} appealed for help with its refugees but would not ${say(tt, false)}, as we asked. We sent nothing. We can give without strings on the Peoples tab.`);
 }
