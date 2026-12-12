@@ -375,8 +375,30 @@ Object.assign(UI, {
     if (!R) return '';
     const O = LAW_CATS[R.cat].opts[R.opt], sup = R.support != null ? R.support : lawSupport(g, c, R.cat, R.opt);
     return `<div class="alert info"><b>Bill under debate:</b> ${esc(LAW_CATS[R.cat].name)}: ${esc(O.name)}${bar('Progress', R.progress)}
-        <div class="small">Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b> ${sup >= 0.5 ? '(passing)' : '(stalled: it may be voted down)'} · ${R.months} months</div>
+        <div class="small">Support: <b class="${sup >= 0.5 ? 'good' : 'bad'}">${pct(sup)}</b> ${sup >= 0.5 ? '(passing)' : '(stalled: it may be voted down)'} · ${R.months} months</div>${this.lawVotersHtml(c, g, R)}
         <div style="display:flex;gap:6px;margin-top:6px"><button data-act="lawact" data-a="abandon">Withdraw</button><button class="danger" data-act="lawact" data-a="decree">${this.forceLabel(c, g, R)}</button></div>${this.forceHtml(c, g, R)}</div>`;
+  },
+
+  // How each party votes on the law reform in parliament, and, beside a party against that would take
+  // one, the promise that would win its votes (laws.js lawPromise): a budget line held for two years.
+  lawVotersHtml(c, g, R) {
+    if (typeof lawVoters !== 'function' || !(GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham)) return '';
+    const V = lawVoters(g, c, R.cat, R.opt).sort((a, b) => b.seats - a.seats);
+    if (!V.length) return '';
+    const row = v => {
+      let act = '';
+      if (!v.yes && typeof lawDealRefusal === 'function' && !lawDealRefusal(g, c, v)) act += ` <button class="small" data-act="lawact" data-a="deal" data-p="${esc(String(v.id))}" title="Money for their regions (wages and contracts in the provinces they won) buys their votes for this law">Win them over: ${fmtMoney(lawDealCost(g, c, v))}</button>`;
+      if (!v.yes) {
+        const no = lawPromiseRefusal(g, c, v), T = no ? null : lawPromiseTerm(g, c, v);
+        if (no) act += ` <span class="muted" title="${esc(no)}">no promise</span>`;
+        else if (T) {
+          const what = `${T.label} ${T.dir > 0 ? 'at least' : 'at most'} ${policyLabel(T.key, T.to)}`;
+          act += ` <button class="small" data-act="lawact" data-a="promise" data-p="${esc(String(v.id))}" title="Promise them ${esc(what.toLowerCase())} for two years, once this law passes. No money, but it binds the sliders; breaking it means they will not take our word for five years and legitimacy falls.">Promise: ${esc(what)}</button>`;
+        }
+      }
+      return `<div class="kv small"><span><span class="swatch" style="background:${v.color};width:10px;height:10px"></span> ${esc(v.name)}${v.gov ? ' <span class="muted">(government)</span>' : ''}${v.promised ? ' <span class="muted">(a promise)</span>' : v.dealt ? ' <span class="muted">(a deal)</span>' : ''}</span><span><span class="${v.yes ? 'good' : 'bad'}">${v.yes ? 'for' : 'against'}</span> · ${v.seats} seats${act}</span></div>`;
+    };
+    return `<div class="small law-voters" style="margin-top:4px">${V.map(row).join('')}</div>`;
   },
 
   // The chamber that passes bills, named for the regime (the owner's decision: a Legislature window).
@@ -1183,8 +1205,9 @@ Object.assign(UI, {
     return '<div class="small" style="margin-top:6px"><b>Promises:</b> ' + P.map(pr => {
       const broken = promiseBrokenBy(pr, c.policy), F = promiseHolder(c, pr);
       const cost = F.party ? `the ${esc(F.name)} will not take our word again for five years${GOVS[c.gov].elections === 'free' ? `, and legitimacy falls by ${BUDGET_BILL.PARTY_BROKEN}` : ''}` : `the ${esc(F.name)} lose ${Math.round(brokenPromiseCost(g, c))} loyalty at once, their leader remembers it for years, and they ask more next time`;
-      const when = pr.pending ? 'for two years once the budget passes (it lapses if the bill fails)' : `until ${gameDate(g, pr.until)}`;
-      return `<span class="${broken ? 'bad' : 'muted'}" title="Made in ${gameDate(g, pr.month)}${pr.pending ? ', for their votes on the budget bill' : ''}. Moving the slider back breaks it: ${cost}.">${F.icon} ${esc(POLICY_LIMITS[pr.key].label)} ${pr.dir > 0 ? 'at least' : 'at most'} ${esc(policyLabel(pr.key, pr.to))} for the ${esc(F.name)} ${when}${broken ? ' <b>· the sliders break it this month</b>' : ''}</span>`;
+      const bill = pr.lawBill ? 'the law passes' : 'the budget passes';
+      const when = pr.pending ? `for two years once ${bill} (it lapses if the bill fails)` : `until ${gameDate(g, pr.until)}`;
+      return `<span class="${broken ? 'bad' : 'muted'}" title="Made in ${gameDate(g, pr.month)}${pr.pending ? (pr.lawBill ? ', for their votes on the law reform' : ', for their votes on the budget bill') : ''}. Moving the slider back breaks it: ${cost}.">${F.icon} ${esc(POLICY_LIMITS[pr.key].label)} ${pr.dir > 0 ? 'at least' : 'at most'} ${esc(policyLabel(pr.key, pr.to))} for the ${esc(F.name)} ${when}${broken ? ' <b>· the sliders break it this month</b>' : ''}</span>`;
     }).join(' · ') + '</div>';
   },
 

@@ -9,6 +9,12 @@
 //   - building sites rise where projects are under way (econ.projects), and a flag goes up when one opens;
 //   - columns of people walk where this season's migrants go (peoples.js migrate(), game._moves):
 //     ink for moves at home, rust for emigrants, dark red for people fleeing occupation.
+//   - crowds gather in the towns where unrest runs high (provinceUnrest), riot past the level where a regime can
+//     fall, and a movement that took to the streets marches in the capital (movements.js m.streets);
+//   - recruits march in to their province's depot in the month they enlist (p.pops.soldiers against last month),
+//     men sent home walk back out; expeditions march or sail to the land they claim (colonize.js), and villages
+//     burn where a garrison takes reprisals or a landing is fought;
+//   - towns grow street by street: a block of houses for every fifth more townspeople (lifeTownBlocks).
 // Hovering any of them says what it is. Its own canvas under the labels. On the 3D tabletop the same
 // snapshot and routes drive the models (map3d.js updateLife: steamships, goods trains, smoking works,
 // building sites with cranes), and what has no model (migrants, news, envoys, the land) is drawn in ink
@@ -33,7 +39,7 @@ const MAPLIFE = {
   FAR_LANES: 12,    // lanes drawn zoomed out (yours always)
   FAR_TREKS: 10,    // migrant columns drawn zoomed out (yours always)
   VIG_MAX: 14,      // vignettes on the map at once
-  TOWN_MIN: 150000, // townspeople before a province's town gets houses drawn
+  TOWN_MIN: 50000,  // townspeople before a province's town gets its street plan drawn
   TOWN_ZS: 1.4,     // towns' houses show from this zoom in
   ENVOY_MS: 7000,   // an envoy's ride between two capitals
   VIG_MS: 6500,     // how long a vignette stays (major news 9.5 s)
@@ -41,11 +47,22 @@ const MAPLIFE = {
   // Gentler than the calendar's own steps, so the fastest speed reads as busy, not as a blur.
   RATE: [0, 0.65, 1, 1.45, 2.1, 2.6],
   MAX_FRAME_MS: 100, // after a stall (a hidden tab, a long step) life moves on at most this much
+  CROWD_MIN: 40,    // a province's unrest (0-100, provinceUnrest) at which crowds gather in its town
+  RIOT: 55,         // and at which they riot (the level at which a nation's unrest can bring its regime down, sim.js)
+  CROWDS: 24,       // crowds drawn (the most restless first; yours always)
+  MUSTER_MIN: 300,  // soldiers more (or fewer) in a province in a month before the column shows
+  MUSTERS: 24,      // muster columns drawn (largest first)
+  TOWN_STEP: 0.19,  // a town gets another block of houses for every 19% more townspeople (4 a doubling)
+  TOWN_BLOCKS: 40,  // the most blocks a town is drawn with
+  BLOCK_MS: 4000,   // how long a new block takes to ink in (life time: it holds still while paused)
 };
 
 const LIFE_INK = [62, 44, 30];
 const LIFE_MINE = [150, 88, 18];
-const LIFE_LAYERS = { trade: 'Trade: ships and trains', industry: 'Industry: smoke and building sites', people: 'People: migrants and refugee camps', towns: 'Towns: houses and slums as cities grow', events: 'Events: strikes, elections, crashes, envoys', land: 'Land: bad harvests and famine' };
+const LIFE_SOLDIER = [46, 54, 84];
+const LIFE_BLOOD = [128, 26, 20];
+const LIFE_FIRE = [204, 92, 28];
+const LIFE_LAYERS = { trade: 'Trade: ships and trains', industry: 'Industry: smoke and building sites', people: 'People: migrants and refugee camps', unrest: 'Unrest: crowds where people are restless', soldiers: 'Soldiers: recruits, expeditions, burning villages', towns: 'Towns: a street more as each city grows, slums at the edge', events: 'Events: strikes, elections, crashes, envoys', land: 'Land: bad harvests and famine' };
 
 // The way a lane's goods go, from freight.js's legs, as one course the glyphs move along: points [x, y, sea]
 // in tile units (x unwrapped across the Earth map's edge), the length along it, and each leg's place in it
@@ -181,7 +198,99 @@ function lifeSnapshot(game) {
     towns.sort((a, b) => b.urban - a.urban);
     towns.length = Math.min(towns.length, 80);
   }
-  return { game, month: game.month, week: game.week, sites, keys, works, lanes, railSig, treks, land, towns };
+  // Unrest: crowds gather in the towns where it runs high (balance.js provinceUnrest: the nation's unrest, as the
+  // province's own causes raise or lower it), and riot past the level revolts start from. A movement that has
+  // taken to the streets this season marches in the capital, where it marches in the game (movements.js).
+  const crowds = [], marches = [];
+  if (typeof provinceUnrest === 'function') {
+    for (const p of provs) {
+      if (p.owner < 0 || !p.pops || !(p.pop > 0)) continue;
+      const u = provinceUnrest(game, p);
+      if (!(u >= MAPLIFE.CROWD_MIN)) continue;
+      crowds.push({ prov: p.id, owner: p.owner, unrest: u, why: (p._unrestWhy || []).slice(0, 3).map(x => String(x[0])), rel: p.unrestRel || 1,
+        urban: typeof urbanPop === 'function' ? urbanPop(p) : 0 });
+    }
+    const me = game.player;
+    crowds.sort((a, b) => (b.owner === me) - (a.owner === me) || b.unrest - a.unrest);
+    crowds.length = Math.min(crowds.length, MAPLIFE.CROWDS);
+  }
+  if (typeof MOVEMENT_KEYS !== 'undefined') {
+    for (const c of game.countries) {
+      if (!c.alive || !c.movements || !provs[c.capital]) continue;
+      for (const k of MOVEMENT_KEYS) {
+        const m = c.movements[k];
+        if (!m || m.streets == null || game.month - m.streets < 0 || game.month - m.streets > 3) continue;
+        marches.push({ cid: c.id, prov: c.capital, key: k, name: MOVEMENTS[k].name, since: m.streets, support: m.support || 0, radicalism: m.radicalism || 0,
+          demand: typeof demandText === 'function' ? demandText(c, k) : '' });
+      }
+    }
+  }
+  // Soldiers abroad (colonize.js): expeditions on the march or at sea, landings being fought, and garrisons
+  // burning villages in reprisal for raids (the season's dead, g._month, until the season's news is written).
+  const expeditions = [], burning = [];
+  for (const c of game.countries) {
+    const C = c.alive && c.colonies;
+    if (!C) continue;
+    for (const e of C.exp || []) {
+      if (!provs[e.prov] || !provs[e.from]) continue;
+      const gone = Math.max(0, game.month - (e.m == null ? game.month : e.m)), travel = gone + Math.max(0, e.left || 0);
+      expeditions.push({ cid: c.id, from: e.from, prov: e.prov, by: e.by, men: e.men || 0, men0: e.men0 || e.men || 0, lost: e.lost || 0,
+        landing: !(e.left > 0), prog: travel > 0 ? gone / travel : 1, left: Math.max(0, e.left || 0), killed: (e.killed || 0) + (e.civilians || 0), m: e.m });
+      if (!(e.left > 0) && (e.civilians || 0) >= 1) burning.push({ cid: c.id, prov: e.prov, dead: (e.killed || 0) + (e.civilians || 0), total: (e.killed || 0) + (e.civilians || 0), men: e.men || 0, landing: true });
+    }
+    for (const k in C.gar || {}) {
+      const g = C.gar[k], p = provs[+k];
+      if (!p || !g || !(g._month >= 1)) continue;
+      burning.push({ cid: c.id, prov: p.id, dead: g._month, total: g.killed || 0, men: g.men || 0, landing: false });
+    }
+  }
+  return { game, month: game.month, week: game.week, sites, keys, works, lanes, railSig, treks, land, towns, crowds, marches, expeditions, burning };
+}
+
+// Recruits and the men sent home: a province's soldiers (p.pops.soldiers: they are counted where they enlisted,
+// economy.js) against the month before. More is a column of recruits marching in from the villages to the depot
+// in its town; fewer, in a nation at peace, is men sent home walking back out to the fields (at war the fallen
+// are what makes the army smaller, and the war layer shows the fronts). Soldiers who died this month (abroad on an
+// expedition or in a garrison: buryTheDead, warfare.js, takes them from every province's soldiers alike, counted in
+// c._warDead) are taken out first, so the dead are never drawn walking home and recruits are counted whole.
+// prev: the soldiers by province a month ago; dead: each nation's soldiers who died since (by nation id).
+function lifeMusters(game, prev, dead) {
+  const out = [];
+  if (!prev) return out;
+  const provs = game.world.provinces, held = {};
+  for (const p of provs) if (p.owner >= 0 && prev[p.id] > 0) held[p.owner] = (held[p.owner] || 0) + prev[p.id];
+  for (const p of provs) {
+    if (p.owner < 0 || !p.pops || prev[p.id] == null) continue;
+    const died = dead && dead[p.owner] > 0 && held[p.owner] > 0 ? dead[p.owner] * prev[p.id] / held[p.owner] : 0;
+    const d = (p.pops.soldiers || 0) - prev[p.id] + died;
+    if (Math.abs(d) < MAPLIFE.MUSTER_MIN) continue;
+    const c = game.countries[p.owner];
+    if (!c || !c.alive) continue;
+    const war = typeof isAtWar === 'function' ? isAtWar(game, c.id) : false;
+    if (d < 0 && war) continue;
+    out.push({ prov: p.id, owner: p.owner, men: d, mobilized: !!c.mobilized, war, month: game.month });
+  }
+  out.sort((a, b) => Math.abs(b.men) - Math.abs(a.men));
+  out.length = Math.min(out.length, MAPLIFE.MUSTERS);
+  return out;
+}
+
+// A town's street plan: grid cells around its centre in the order it builds them (nearest first, a little
+// irregular, the same order every time), and how many it has now from its townspeople (MAPLIFE.TOWN_STEP:
+// a block more for every fifth or so more people). The fraction is the next block's plot being built up.
+const LIFE_PLAN = (() => {
+  const cells = [];
+  for (let i = -5; i <= 5; i++) for (let j = -4; j <= 4; j++) cells.push([i, j]);
+  return cells;
+})();
+function lifeTownPlan(prov) {
+  return LIFE_PLAN.map(([i, j]) => [i, j, Math.hypot(i, j * 1.25) + lifeHash(prov + i * 7, j * 13 + 5) * 0.9])
+    .sort((a, b) => a[2] - b[2]).slice(0, MAPLIFE.TOWN_BLOCKS + 14);
+}
+function lifeTownBlocks(urban) {
+  if (!(urban > MAPLIFE.TOWN_MIN)) return 0;
+  const n = 3 + Math.log(urban / MAPLIFE.TOWN_MIN) / Math.log(1 + MAPLIFE.TOWN_STEP);
+  return Math.min(MAPLIFE.TOWN_BLOCKS, n);
 }
 
 // News as a vignette on the map: which glyph, its caption, and whether it is major (seen zoomed out, stays longer).
@@ -262,7 +371,7 @@ function lifeShipmentTip(g, vh) {
 
 const MapLife = {
   canvas: null, ctx: null, on: true, raf: 0, snap: null, snapKey: '',
-  layers: { trade: true, industry: true, people: true, towns: true, events: true, land: true },
+  layers: { trade: true, industry: true, people: true, unrest: true, soldiers: true, towns: true, events: true, land: true },
   envoys: [],
   vignettes: [], vigSeen: null, vigGame: null, far: false, me: -1, dim: () => 1,
   routes: new Map(), routeWorld: null, routeQueue: [], openings: [], hits: [], clock: 0, lastT: 0,
@@ -342,7 +451,7 @@ const MapLife = {
     if (!this.btn) return;
     this.btn.classList.toggle('active', this.on);
     this.btn.title = this.on
-      ? 'Life on the map: ships and trains carry real trade, factories smoke while they run, building sites rise, migrants walk, news happens where it happens. Click for layers'
+      ? 'Life on the map: ships and trains carry real trade, factories smoke while they run, building sites rise, migrants walk, crowds gather where unrest runs high, recruits march, towns grow, news happens where it happens. Click for layers'
       : 'Life on the map is off. Click to turn it or its layers on';
   },
 
@@ -449,6 +558,36 @@ const MapLife = {
       if (this.openings.length > 24) this.openings.splice(0, this.openings.length - 24);
     }
     if (this.routeWorld !== game.world) { this.routeWorld = game.world; this.routes.clear(); }
+    this.monthly(game, !prev);
+  },
+
+  // Once a month: the recruits who joined and the men sent home since last month (lifeMusters), and each town's
+  // townspeople over the last year (for its hover). A new or loaded game starts the record afresh.
+  monthly(game, fresh) {
+    const M = this.mon;
+    if (!fresh && M && M.game === game && M.month === game.month) return;
+    const provs = game.world.provinces, soldiers = new Float64Array(provs.length), urban = new Float64Array(provs.length);
+    for (const p of provs) {
+      soldiers[p.id] = p.pops ? (p.pops.soldiers || 0) : 0;
+      urban[p.id] = p.pops && typeof urbanPop === 'function' ? urbanPop(p) : 0;
+    }
+    // Soldiers who died abroad since last month, by nation (c._warDead counts the year's dead and starts again in January).
+    const deadNow = {}, dead = {};
+    for (const c of game.countries) deadNow[c.id] = c._warDead || 0;
+    const same = !fresh && M && M.game === game;
+    if (same) for (const id in deadNow) { const was = M.dead[id] || 0; dead[id] = deadNow[id] >= was ? deadNow[id] - was : deadNow[id]; }
+    const cont = same && game.month === M.month + 1;
+    this.musters = cont ? lifeMusters(game, M.soldiers, dead) : [];
+    // The towns' record runs on across a skipped month; it starts again with a new or loaded game, or going back.
+    const years = (same && game.month > M.month ? M.years : []).concat([{ m: game.month, u: urban }]).filter(y => game.month - y.m <= RHYTHM.YEAR);
+    this.mon = { game, month: game.month, soldiers, years, dead: deadNow };
+  },
+
+  // A town's townspeople a year ago (or as far back as the record goes), and how many months back that is.
+  townAgo(prov) {
+    const Y = this.mon && this.mon.years;
+    if (!Y || Y.length < 2) return null;
+    return { urban: Y[0].u[prov], months: this.mon.month - Y[0].m };
   },
 
   // The course of a lane's shipments (lifeCourse), worked out a few a frame and kept while the lane, its ports,
@@ -545,9 +684,15 @@ const MapLife = {
     ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     if (L.land || L.people) this.drawLand(ctx, game, snap, P, vis, T, zs, ink, spacing);
-    if (L.towns && zs >= MAPLIFE.TOWN_ZS && this.relief < 0.5) this.drawTowns(ctx, game, snap, P, vis, zs, me, ink, spacing);
+    if (L.towns && zs >= MAPLIFE.TOWN_ZS && this.relief < 0.5) this.drawTowns(ctx, game, snap, P, vis, zs, me, ink, spacing, now);
+    if (L.soldiers) this.drawBurning(ctx, game, snap, P, vis, T, zs, ink, spot);
     if (L.trade) this.drawLanes(ctx, game, snap, P, vis, T, zs, me, ink);
     if (L.people) this.drawTreks(ctx, game, snap, P, vis, T, zs, ink);
+    if (L.unrest) this.drawCrowds(ctx, game, snap, P, vis, T, zs, ink, spot);
+    if (L.soldiers) {
+      this.drawMusters(ctx, game, P, vis, T, zs, ink, spacing, spot);
+      this.drawExpeditions(ctx, game, snap, P, vis, T, zs, ink, spot);
+    }
     if (L.industry) {
       this.drawWorks(ctx, game, snap, P, vis, T, zs, me, ink, spot, v3);
       this.drawSites(ctx, game, snap, P, vis, T, zs, me, ink, spot);
@@ -1035,31 +1180,288 @@ const MapLife = {
     ctx.restore();
   },
 
-  // Zoomed in: a town's houses, more as it grows, and shacks at its edge as the slums spread.
-  drawTowns(ctx, game, snap, P, vis, zs, me, ink, spacing) {
-    const provs = game.world.provinces;
+  // Zoomed in: a town's street plan, a block of houses more for every fifth more townspeople, the next block's
+  // plot marked out and filling in as the town grows toward it, and shacks at its edge as the slums spread.
+  // A block the town has just gained inks in over a few seconds of life time.
+  drawTowns(ctx, game, snap, P, vis, zs, me, ink, spacing, now) {
+    const provs = game.world.provinces, seen = this.townSeen || (this.townSeen = new Map());
+    if (this._townGame !== game) { this._townGame = game; seen.clear(); this.townPlans = new Map(); }
+    const plans = this.townPlans || (this.townPlans = new Map());
     for (const t of snap.towns) {
       const p = provs[t.prov], q = P(p.lx + 0.5, p.ly + 0.5);
-      if (!vis(q[0], q[1], 40)) continue;
+      if (!vis(q[0], q[1], 60)) continue;
       ctx.globalAlpha = this.dim(t.owner);
-      const s = 2.3 * Math.min(1.7, zs), n = Math.max(1, Math.min(9, Math.floor(Math.log2(t.urban / MAPLIFE.TOWN_MIN)) * 2 + 2));
-      const shacks = Math.round(t.slum * 6), col = t.owner === me ? LIFE_MINE : LIFE_INK;
-      const R0 = 7 + s * 1.2;
-      ctx.lineWidth = Math.max(0.6, s * 0.18);
-      for (let i = 0; i < n + shacks; i++) {
-        const slum = i >= n;
-        const ang = lifeHash(t.prov, i + 40) * Math.PI * 2, rr = R0 + (slum ? s * 2.4 : 0) + lifeHash(i, t.prov) * s * 2.2;
-        const x = q[0] + Math.cos(ang) * rr, y = q[1] + Math.sin(ang) * rr * 0.7, k = slum ? s * 0.7 : s * (0.8 + lifeHash(t.prov, i) * 0.5);
-        ctx.fillStyle = slum ? ink([150, 112, 82], 0.75) : ink([246, 239, 222], 0.9);
-        ctx.strokeStyle = ink(slum ? [110, 80, 58] : col, 0.8);
-        ctx.beginPath();
-        if (slum) { ctx.moveTo(x - k, y + k * 0.5); ctx.lineTo(x - k, y - k * 0.2); ctx.lineTo(x + k, y - k * 0.55); ctx.lineTo(x + k, y + k * 0.5); }
-        else { ctx.moveTo(x - k * 0.8, y + k * 0.6); ctx.lineTo(x - k * 0.8, y - k * 0.2); ctx.lineTo(x, y - k * 0.9); ctx.lineTo(x + k * 0.8, y - k * 0.2); ctx.lineTo(x + k * 0.8, y + k * 0.6); }
-        ctx.closePath(); ctx.fill(); ctx.stroke();
+      const s = 2.2 * zs, step = s * 2.2, col = t.owner === me ? LIFE_MINE : LIFE_INK;
+      let plan = plans.get(t.prov);
+      if (!plan) { plan = lifeTownPlan(t.prov); plans.set(t.prov, plan); }
+      const nf = lifeTownBlocks(t.urban), n = Math.floor(nf), frac = nf - n;
+      // A town seen with fewer blocks before: the new ones ink in, one after the other.
+      const was = seen.get(t.prov);
+      if (!was) seen.set(t.prov, { n, born: -1e9, from: n });
+      else if (n > was.n) { was.from = Math.min(was.n, n); was.n = n; was.born = now; }
+      else if (n < was.n) { was.n = n; was.from = n; }
+      const rec = seen.get(t.prov);
+      const at = c => [q[0] + c[0] * step, q[1] + c[1] * step * 0.78];
+      // The streets: the main street and cross street through the square, as far as the town reaches.
+      let ex = 0, ey = 0;
+      for (let i = 0; i < n; i++) { ex = Math.max(ex, Math.abs(plan[i][0])); ey = Math.max(ey, Math.abs(plan[i][1])); }
+      ctx.strokeStyle = ink(col, 0.35); ctx.lineWidth = Math.max(0.6, s * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(q[0] - (ex + 0.6) * step, q[1] - step * 0.39); ctx.lineTo(q[0] + (ex + 0.6) * step, q[1] - step * 0.39);
+      ctx.moveTo(q[0] - step * 0.5, q[1] - (ey + 0.6) * step * 0.78); ctx.lineTo(q[0] - step * 0.5, q[1] + (ey + 0.4) * step * 0.78);
+      ctx.stroke();
+      ctx.lineWidth = Math.max(0.5, s * 0.14);
+      for (let i = 0; i <= n && i < plan.length; i++) {
+        const c = plan[i];
+        if (c[0] === 0 && c[1] === 0) continue; // the square
+        const [x, y] = at(c), w = step * 0.78, h = step * 0.58;
+        if (i === n) {
+          // The next block: its plot marked out, houses going up as the town grows toward it.
+          if (frac < 0.05) continue;
+          ctx.setLineDash([1.5, 2]); ctx.strokeStyle = ink(col, 0.5);
+          ctx.strokeRect(x - w / 2, y - h / 2, w, h); ctx.setLineDash([]);
+          ctx.fillStyle = ink(col, 0.22); ctx.fillRect(x - w / 2, y + h / 2 - h * frac, w * 0.5, h * frac);
+          continue;
+        }
+        // Newly added blocks ink in one after the other.
+        let a = 1;
+        if (i >= rec.from && !this.reduced()) a = Math.max(0, Math.min(1, (now - rec.born - (i - rec.from) * 600) / MAPLIFE.BLOCK_MS));
+        if (a <= 0) continue;
+        ctx.globalAlpha = this.dim(t.owner) * (0.25 + 0.75 * a);
+        ctx.fillStyle = ink([246, 239, 222], 0.92); ctx.strokeStyle = ink(col, 0.8);
+        // Two rows of roofs in the block.
+        ctx.fillRect(x - w / 2, y - h / 2, w, h); ctx.strokeRect(x - w / 2, y - h / 2, w * Math.min(1, a * 1.3), h);
+        ctx.beginPath(); ctx.moveTo(x - w / 2, y); ctx.lineTo(x - w / 2 + w * a, y); ctx.stroke();
+        if (a < 1) { ctx.fillStyle = ink(col, 0.5 * (1 - a)); ctx.fillRect(x - w / 2, y - h / 2, w, h); }
+        ctx.globalAlpha = this.dim(t.owner);
       }
-      this.hits.push({ x: q[0], y: q[1], r: R0 + s * 2, kind: 'town', t, weak: true });
+      // The slums: shacks crowding the edge beyond the last blocks.
+      const shacks = Math.round(Math.min(1, t.slum) * 12);
+      for (let i = 0; i < shacks; i++) {
+        const c = plan[Math.min(plan.length - 1, n + 1 + (i >> 1))], [bx, by] = at(c), k = s * 0.62;
+        const x = bx + (lifeHash(t.prov, i + 70) - 0.5) * step * 0.7, y = by + (lifeHash(i, t.prov + 3) - 0.5) * step * 0.5;
+        ctx.fillStyle = ink([150, 112, 82], 0.75); ctx.strokeStyle = ink([110, 80, 58], 0.8);
+        ctx.beginPath(); ctx.moveTo(x - k, y + k * 0.5); ctx.lineTo(x - k, y - k * 0.2); ctx.lineTo(x + k, y - k * 0.55); ctx.lineTo(x + k, y + k * 0.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      this.hits.push({ x: q[0], y: q[1], r: Math.max(12, (Math.max(ex, ey) + 0.8) * step), kind: 'town', t, blocks: n, frac, weak: true });
     }
     ctx.globalAlpha = 1;
+  },
+
+  // A soldier marching: shako, musket on the shoulder, legs in step.
+  marcher(ctx, x, y, s, step, col, left) {
+    const sw = Math.sin(step) * s * 0.4, k = left ? -1 : 1;
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(0.8, s * 0.3);
+    ctx.beginPath(); ctx.arc(x, y - s * 1.5, s * 0.32, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(x - s * 0.28, y - s * 2.05, s * 0.56, s * 0.38);
+    ctx.beginPath();
+    ctx.moveTo(x, y - s * 1.15); ctx.lineTo(x, y - s * 0.2);
+    ctx.moveTo(x, y - s * 0.2); ctx.lineTo(x + sw, y + s * 0.6);
+    ctx.moveTo(x, y - s * 0.2); ctx.lineTo(x - sw, y + s * 0.6);
+    ctx.stroke();
+    ctx.lineWidth = Math.max(0.6, s * 0.18);
+    ctx.beginPath(); ctx.moveTo(x - k * s * 0.15, y - s * 0.75); ctx.lineTo(x - k * s * 0.55, y - s * 2.35); ctx.stroke();
+  },
+
+  // Where the life of a season or month stands, in months of the game's calendar since it began.
+  monthsSince(game, m) {
+    return Math.max(0, game.month + Math.min(0.99, (((typeof App !== 'undefined' && App.day) || 1) - 1) / 30) - m);
+  },
+
+  // Crowds where unrest runs high: people gathered in the town square with placards, more as it rises, others
+  // walking in to join them; past the level revolts start from, a riot, with fire and smoke. A movement in the
+  // streets this season marches round the capital's square behind its banner.
+  drawCrowds(ctx, game, snap, P, vis, T, zs, ink, spot) {
+    for (const cr of snap.crowds) {
+      const mine = cr.owner === this.me, riot = cr.unrest >= MAPLIFE.RIOT;
+      if (this.far && !mine && !riot) continue;
+      const [tx, ty] = spot(cr.prov, 0), q = P(tx, ty);
+      if (!vis(q[0], q[1], 40)) continue;
+      ctx.globalAlpha = this.dim(cr.owner);
+      const s = 2.3 * Math.max(0.8, Math.min(2.2, zs));
+      const n = Math.max(3, Math.min(14, Math.round((cr.unrest - MAPLIFE.CROWD_MIN) / 4 + 3 + Math.max(0, Math.log10(cr.urban + 1) - 5) * 2)));
+      const col = riot ? LIFE_BLOOD : mine ? LIFE_MINE : LIFE_INK;
+      if (riot) {
+        // A building alight behind the crowd, and its smoke.
+        for (let i = 0; i < 5; i++) {
+          const a = (T * 0.35 + i / 5 + lifeHash(cr.prov, i) * 0.1) % 1;
+          ctx.beginPath(); ctx.arc(q[0] + s * 2.2 + a * s * 2.4, q[1] - s * 3.2 - a * s * 4, s * (0.4 + a * 0.9), 0, Math.PI * 2);
+          ctx.fillStyle = ink([70, 60, 52], 0.5 * (1 - a)); ctx.fill();
+        }
+        ctx.fillStyle = ink([244, 236, 216], 0.85); ctx.strokeStyle = ink(LIFE_INK, 0.8); ctx.lineWidth = Math.max(0.6, s * 0.15);
+        ctx.beginPath(); ctx.moveTo(q[0] + s * 1.2, q[1] - s * 0.6); ctx.lineTo(q[0] + s * 1.2, q[1] - s * 2.2); ctx.lineTo(q[0] + s * 2.4, q[1] - s * 3.1); ctx.lineTo(q[0] + s * 3.6, q[1] - s * 2.2); ctx.lineTo(q[0] + s * 3.6, q[1] - s * 0.6); ctx.closePath(); ctx.fill(); ctx.stroke();
+        this.flame(ctx, q[0] + s * 2.4, q[1] - s * 2.6, s * 1.1, T * 9 + cr.prov, ink);
+      }
+      for (let i = 0; i < n; i++) {
+        const ang = lifeHash(cr.prov, i + 9) * Math.PI * 2, rr = Math.sqrt(lifeHash(i, cr.prov + 1)) * s * (1.4 + n * 0.16);
+        const x = q[0] + Math.cos(ang) * rr, y = q[1] + Math.sin(ang) * rr * 0.55, bob = Math.abs(Math.sin(T * 3 + i)) * s * 0.15;
+        this.person(ctx, x, y - bob, s * 0.85, ink(col, 0.9));
+        if (i % 3 === 0) {
+          const w = Math.sin(T * 4 + i) * 0.22;
+          ctx.save(); ctx.translate(x, y - s * 1.6 - bob); ctx.rotate(w);
+          ctx.strokeStyle = ink(col, 0.9); ctx.lineWidth = Math.max(0.6, s * 0.18);
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -s * 1.1); ctx.stroke();
+          if (riot && i % 2 === 0) this.flame(ctx, 0, -s * 1.2, s * 0.45, T * 11 + i, ink);
+          else { ctx.fillStyle = ink([246, 239, 222], 0.95); ctx.fillRect(-s * 0.55, -s * 1.8, s * 1.1, s * 0.7); ctx.strokeRect(-s * 0.55, -s * 1.8, s * 1.1, s * 0.7); }
+          ctx.restore();
+        }
+      }
+      // People walking in to join, more the higher it runs.
+      const join = Math.min(3, Math.floor((cr.unrest - MAPLIFE.CROWD_MIN) / 12) + 1);
+      for (let j = 0; j < join; j++) {
+        const ang = lifeHash(cr.prov, j + 50) * Math.PI * 2, u = (T * 0.12 + j / join) % 1, R = s * (9 - 6 * u);
+        const x = q[0] + Math.cos(ang) * R, y = q[1] + Math.sin(ang) * R * 0.55;
+        ctx.globalAlpha = this.dim(cr.owner) * Math.min(1, u * 5, (1 - u) * 5);
+        this.walker(ctx, x, y, s * 0.8, T * 7 + j, ink(col, 0.85), Math.cos(ang) > 0);
+      }
+      ctx.globalAlpha = 1;
+      this.hits.push({ x: q[0], y: q[1] - s, r: s * (3 + n * 0.25), kind: 'crowd', cr });
+    }
+    for (const mv of snap.marches) {
+      const mine = mv.cid === this.me;
+      const [tx, ty] = spot(mv.prov, 0), q = P(tx, ty);
+      if (!vis(q[0], q[1], 50)) continue;
+      ctx.globalAlpha = this.dim(mine ? this.me : -2);
+      const s = 2.4 * Math.max(0.8, Math.min(2.2, zs)), R = s * 7, n = Math.max(5, Math.min(12, Math.round(mv.support / 3)));
+      const head = (T * 0.25 + mv.key.length) % (Math.PI * 2);
+      let hx = 0, hy = 0;
+      for (let i = n - 1; i >= 0; i--) {
+        const a = head - i * 0.22, x = q[0] + Math.cos(a) * R, y = q[1] + Math.sin(a) * R * 0.5;
+        this.walker(ctx, x, y, s * 0.8, T * 7 + i * 0.5, ink(LIFE_BLOOD, 0.9), -Math.sin(a) < 0);
+        if (i === 0) { hx = x; hy = y; }
+      }
+      // The banner, carried at the head of the march.
+      const a1 = head - 0.22, bx = q[0] + Math.cos(a1) * R, by = q[1] + Math.sin(a1) * R * 0.5;
+      ctx.strokeStyle = ink(LIFE_BLOOD, 0.95); ctx.lineWidth = Math.max(0.7, s * 0.2);
+      ctx.beginPath(); ctx.moveTo(hx, hy - s * 0.8); ctx.lineTo(hx, hy - s * 3); ctx.moveTo(bx, by - s * 0.8); ctx.lineTo(bx, by - s * 3); ctx.stroke();
+      const wv = Math.sin(T * 3) * s * 0.2;
+      ctx.fillStyle = ink(LIFE_BLOOD, 0.85);
+      ctx.beginPath(); ctx.moveTo(hx, hy - s * 3); ctx.lineTo(bx, by - s * 3 + wv); ctx.lineTo(bx, by - s * 2.1 + wv); ctx.lineTo(hx, hy - s * 2.1); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1;
+      this.hits.push({ x: hx, y: hy - s, r: s * 4, kind: 'march', mv });
+    }
+  },
+
+  // A person standing (the crowd glyph's figure).
+  person(ctx, x, y, s, col) {
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(0.7, s * 0.3);
+    ctx.beginPath(); ctx.arc(x, y - s * 1.45, s * 0.34, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(x, y - s * 1.1); ctx.lineTo(x, y - s * 0.2); ctx.lineTo(x - s * 0.3, y + s * 0.6); ctx.moveTo(x, y - s * 0.2); ctx.lineTo(x + s * 0.3, y + s * 0.6); ctx.stroke();
+  },
+
+  // A flickering flame.
+  flame(ctx, x, y, s, t, ink) {
+    const f = Math.sin(t) * s * 0.15, g = Math.sin(t * 1.7 + 1) * s * 0.1;
+    ctx.fillStyle = ink(LIFE_FIRE, 0.9);
+    ctx.beginPath(); ctx.moveTo(x - s * 0.5, y + s * 0.4); ctx.quadraticCurveTo(x - s * 0.7, y - s * 0.3, x + f, y - s * 1.1 - g); ctx.quadraticCurveTo(x + s * 0.7, y - s * 0.3, x + s * 0.5, y + s * 0.4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = ink([246, 200, 80], 0.85);
+    ctx.beginPath(); ctx.moveTo(x - s * 0.22, y + s * 0.35); ctx.quadraticCurveTo(x - s * 0.3, y - s * 0.1, x + f * 0.6, y - s * 0.55); ctx.quadraticCurveTo(x + s * 0.3, y - s * 0.1, x + s * 0.22, y + s * 0.35); ctx.closePath(); ctx.fill();
+  },
+
+  // Recruits marching in from the villages to the depot in the province's town, in step, over the month they
+  // enlisted; the men sent home walking back out to the fields.
+  drawMusters(ctx, game, P, vis, T, zs, ink, spacing, spot) {
+    const list = this.musters || [], provs = game.world.provinces;
+    if (!list.length || !this.mon) return;
+    const u = this.monthsSince(game, this.mon.month);
+    if (u >= 1) return;
+    for (const m of list) {
+      const mine = m.owner === this.me;
+      if (this.far && !mine) continue;
+      const p = provs[m.prov], ang = lifeHash(m.prov, 17) * Math.PI * 2;
+      const [dx, dy] = spot(m.prov, 0), ex = p.lx + 0.5 + Math.cos(ang) * spacing * 0.62, ey = p.ly + 0.5 + Math.sin(ang) * spacing * 0.48;
+      const recruits = m.men > 0;
+      const [ax, ay, bx, by] = recruits ? [ex, ey, dx, dy] : [dx, dy, ex, ey];
+      const n = Math.max(2, Math.min(9, Math.round(Math.log10(Math.abs(m.men)) * 2.2 - 3.5)));
+      const s = 2.6 * Math.max(0.8, Math.min(2.2, zs)), col = recruits ? (mine ? LIFE_MINE : LIFE_SOLDIER) : LIFE_INK;
+      const head = Math.min(1, u / 0.75), gap = 0.07, life = Math.min(1, (1 - u) * 6);
+      ctx.globalAlpha = this.dim(m.owner) * life;
+      let hit = null;
+      for (let i = 0; i < n; i++) {
+        const k = head - i * gap;
+        if (k < 0) continue;
+        const kk = Math.min(1, k), x = ax + (bx - ax) * kk, y = ay + (by - ay) * kk, q = P(x, y);
+        if (!vis(q[0], q[1], 10)) continue;
+        // Arrived, the recruits fall in at the depot in a rank.
+        if (recruits) this.marcher(ctx, q[0] + (k >= 1 ? i * s * 0.95 : 0), q[1], s, k >= 1 ? 0 : T * 6, ink(col, 0.92), bx < ax);
+        else this.walker(ctx, q[0], q[1], s * 0.9, T * 7 + i, ink(col, 0.85), bx < ax);
+        if (!hit) hit = q;
+      }
+      ctx.globalAlpha = 1;
+      if (hit) this.hits.push({ x: hit[0], y: hit[1] - s, r: s * 3, kind: 'muster', m });
+    }
+  },
+
+  // Expeditions on their way to claim land, by road or by sea, and the landing being fought.
+  drawExpeditions(ctx, game, snap, P, vis, T, zs, ink, spot) {
+    const provs = game.world.provinces;
+    for (const e of snap.expeditions) {
+      const mine = e.cid === this.me;
+      const A = provs[e.from], B = provs[e.prov];
+      const s = 2.6 * Math.max(0.8, Math.min(2.2, zs)), col = mine ? LIFE_MINE : LIFE_SOLDIER;
+      ctx.globalAlpha = this.dim(mine ? this.me : -2);
+      if (!e.landing) {
+        const ax = A.lx + 0.5, ay = A.ly + 0.5, bx = B.lx + 0.5, by = B.ly + 0.5, len = Math.hypot(bx - ax, by - ay) || 1;
+        const nx = -(by - ay) / len, ny = (bx - ax) / len, bend = (lifeHash(e.from, e.prov) - 0.5) * len * 0.25;
+        const cx = (ax + bx) / 2 + nx * bend, cy = (ay + by) / 2 + ny * bend;
+        const travel = e.prog < 1 ? (game.month - e.m) / Math.max(1e-6, e.prog) : 1;
+        const at = Math.min(0.98, e.prog + this.monthsSince(game, game.month) / Math.max(1, travel));
+        const pt = k => { const w = 1 - k; return [w * w * ax + 2 * w * k * cx + k * k * bx, w * w * ay + 2 * w * k * cy + k * k * by]; };
+        // The way ahead, dotted.
+        ctx.setLineDash([1.5, 4]); ctx.strokeStyle = ink(col, 0.45); ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let i = 0; i <= 16; i++) { const q = P(...pt(at + (1 - at) * i / 16)); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+        ctx.stroke(); ctx.setLineDash([]);
+        const q = P(...pt(at)), q2 = P(...pt(Math.min(1, at + 0.02)));
+        if (!vis(q[0], q[1], 20)) continue;
+        if (e.by === 'sea') this.ship(ctx, q[0], q[1], q2[0] - q[0], s * 1.15, ink(col, 0.95), true);
+        else for (let i = 0; i < 4; i++) { const k = Math.max(0, at - i * 0.025), r = P(...pt(k)); this.marcher(ctx, r[0], r[1], s, T * 6, ink(col, 0.92), bx < ax); }
+        this.hits.push({ x: q[0], y: q[1] - s, r: s * 3.5, kind: 'expedition', e });
+      } else {
+        // The landing: volleys of musket smoke where the soldiers and the people's warriors meet.
+        const [tx, ty] = spot(e.prov, 0.5), q = P(tx, ty);
+        if (!vis(q[0], q[1], 30)) continue;
+        for (let i = 0; i < 6; i++) {
+          const a = (T * 0.5 + i / 6 + lifeHash(e.prov, i) * 0.3) % 1, sx = q[0] + (lifeHash(i, e.prov) - 0.5) * s * 7;
+          ctx.beginPath(); ctx.arc(sx + a * s * 1.5, q[1] - s * 0.5 - a * s * 2, s * (0.3 + a * 0.8), 0, Math.PI * 2);
+          ctx.fillStyle = ink([238, 232, 220], 0.85 * (1 - a)); ctx.fill();
+          ctx.strokeStyle = ink(LIFE_INK, 0.3 * (1 - a)); ctx.lineWidth = 0.8; ctx.stroke();
+        }
+        for (let i = 0; i < 3; i++) this.marcher(ctx, q[0] - s * (3.2 + i * 1.1), q[1] + s * 0.4, s, 0, ink(col, 0.92), false);
+        for (let i = 0; i < 3; i++) this.person(ctx, q[0] + s * (3.2 + i * 1.1), q[1] + s * 0.4 + Math.sin(T * 5 + i) * s * 0.1, s * 0.9, ink(LIFE_BLOOD, 0.9));
+        this.hits.push({ x: q[0], y: q[1], r: s * 5, kind: 'expedition', e });
+      }
+    }
+    ctx.globalAlpha = 1;
+  },
+
+  // Villages burning where soldiers take reprisals for raids, or where a landing is being fought: huts alight, smoke
+  // going up, the soldiers among them. More huts the more people killed this season.
+  drawBurning(ctx, game, snap, P, vis, T, zs, ink, spot) {
+    for (const b of snap.burning) {
+      const mine = b.cid === this.me;
+      const [tx, ty] = spot(b.prov, 1.5), q = P(tx, ty);
+      if (!vis(q[0], q[1], 50)) continue;
+      ctx.globalAlpha = this.dim(mine ? this.me : -2);
+      const s = 2.5 * Math.max(0.8, Math.min(2.2, zs)), huts = Math.max(2, Math.min(6, Math.round(Math.log10(b.dead + 1) * 1.4)));
+      for (let i = 0; i < huts; i++) {
+        const x = q[0] + (i - (huts - 1) / 2) * s * 2.1 + (lifeHash(b.prov, i) - 0.5) * s, y = q[1] + (i % 2) * s * 0.9;
+        // Smoke first, drifting with the wind.
+        for (let k = 0; k < 3; k++) {
+          const a = (T * 0.3 + k / 3 + lifeHash(i, b.prov) * 0.2) % 1;
+          ctx.beginPath(); ctx.arc(x + a * s * 2, y - s * 2 - a * s * 4.5, s * (0.35 + a * 0.9), 0, Math.PI * 2);
+          ctx.fillStyle = ink([54, 46, 40], 0.5 * (1 - a)); ctx.fill();
+        }
+        ctx.fillStyle = ink([120, 84, 52], 0.85); ctx.strokeStyle = ink(LIFE_INK, 0.85); ctx.lineWidth = Math.max(0.6, s * 0.15);
+        ctx.fillRect(x - s * 0.7, y - s * 0.6, s * 1.4, s * 0.9);
+        ctx.beginPath(); ctx.moveTo(x - s * 0.95, y - s * 0.55); ctx.lineTo(x, y - s * 1.5); ctx.lineTo(x + s * 0.95, y - s * 0.55); ctx.closePath(); ctx.fill(); ctx.stroke();
+        this.flame(ctx, x + (lifeHash(b.prov, i + 3) - 0.5) * s * 0.6, y - s * 1.1, s * 0.95, T * 10 + i * 2, ink);
+      }
+      const col = mine ? LIFE_MINE : LIFE_SOLDIER;
+      for (let i = 0; i < 2; i++) this.marcher(ctx, q[0] - s * (huts * 1.2 + 1 + i * 1.1), q[1] + s * 0.6, s, 0, ink(col, 0.92), false);
+      ctx.globalAlpha = 1;
+      this.hits.push({ x: q[0], y: q[1] - s, r: s * (huts * 1.2 + 2), kind: 'burning', b });
+    }
   },
 
   glyph(ctx, g, x, y, s, col, t) {
@@ -1181,8 +1583,12 @@ const MapLife = {
     }
     if (h.kind === 'envoy') return `<b>An envoy rides</b><br>${esc(h.v.text)}`;
     if (h.kind === 'town') {
-      const t = h.t, p = provs[t.prov];
-      return `<b>${esc(p.name)}</b> <span class="muted">· ${esc(own(t.owner))}</span><br>${fmtPopPlain(t.urban)} townspeople${t.slum > 0.05 ? `, <span class="bad">${Math.round(t.slum * 100)}% in slums</span> (shacks at the edge)` : ''}.<br><span class="muted">More houses as the town grows.</span>`;
+      const t = h.t, p = provs[t.prov], ago = this.townAgo(t.prov);
+      const grew = ago && ago.urban > 0 ? (t.urban / ago.urban - 1) : null;
+      const span = ago ? (ago.months >= RHYTHM.YEAR ? 'in a year' : `in ${ago.months} month${ago.months === 1 ? '' : 's'}`) : '';
+      const trend = grew == null ? '' : Math.abs(grew) < 0.005 ? ` Hardly changed ${span}.` : grew > 0 ? ` <span class="good">${(grew * 100).toFixed(1)}% more ${span}.</span>` : ` <span class="bad">${(-grew * 100).toFixed(1)}% fewer ${span}.</span>`;
+      return `<b>${esc(p.name)}</b> <span class="muted">· ${esc(own(t.owner))}</span><br>${fmtPopPlain(t.urban)} townspeople in ${h.blocks} blocks of houses.${trend}${t.slum > 0.05 ? `<br><span class="bad">${Math.round(t.slum * 100)}% in slums</span> (the shacks at the edge).` : ''}` +
+        `<br><span class="muted">A block more for every ${Math.round(MAPLIFE.TOWN_STEP * 100)}% more townspeople; the next one is ${Math.round(h.frac * 100)}% built.</span>`;
     }
     if (h.kind === 'news') return `<b>${esc(h.v.cap)}</b><br>${esc(h.v.text)}`;
     if (h.kind === 'land') {
@@ -1193,6 +1599,32 @@ const MapLife = {
     if (h.kind === 'camp') {
       const l = h.l, p = provs[l.prov];
       return `<b>Refugees shelter in ${esc(p.name)}</b> <span class="muted">· ${esc(own(l.owner))}</span><br>${fmtPopPlain(l.refugees)} people who fled their homes.`;
+    }
+    if (h.kind === 'crowd') {
+      const cr = h.cr, p = provs[cr.prov], riot = cr.unrest >= MAPLIFE.RIOT;
+      const why = cr.why.length ? `<br>Its causes: ${cr.why.map(w => esc(w.toLowerCase())).join(', ')}.` : '';
+      return `<b>${riot ? 'Riots' : 'Crowds gather'} in ${esc(p.name)}</b> <span class="muted">· ${esc(own(cr.owner))}</span><br>Unrest here stands at ${Math.round(cr.unrest)} of 100${cr.rel > 1.15 ? `, ${cr.rel.toFixed(1)}× the nation's` : ''}.${why}` +
+        `<br><span class="muted">Crowds gather where a province's unrest passes ${MAPLIFE.CROWD_MIN} and riot past ${MAPLIFE.RIOT}, the level at which a nation's unrest can bring its regime down.</span>`;
+    }
+    if (h.kind === 'march') {
+      const mv = h.mv, p = provs[mv.prov], ago = g.month - mv.since;
+      return `<b>The ${esc(mv.name)} marches in ${esc(p.name)}</b> <span class="muted">· ${esc(own(mv.cid))}</span><br>Took to the streets ${ago <= 0 ? 'this month' : ago === 1 ? 'last month' : ago + ' months ago'}: ${Math.round(mv.support)}% support, radicalism ${Math.round(mv.radicalism)}.${mv.demand ? `<br>Its demand: ${esc(mv.demand)}.` : ''}`;
+    }
+    if (h.kind === 'muster') {
+      const m = h.m, p = provs[m.prov];
+      if (m.men > 0) return `<b>Recruits march to the depot in ${esc(p.name)}</b> <span class="muted">· ${esc(own(m.owner))}</span><br>${fmtPopPlain(m.men)} men joined the army here this month${m.mobilized ? ', called up under the mobilization, from the fields and the factories too' : ', from the jobless and the peasants'}.`;
+      return `<b>Soldiers go home in ${esc(p.name)}</b> <span class="muted">· ${esc(own(m.owner))}</span><br>${fmtPopPlain(-m.men)} men left the army here this month and went back to the land.`;
+    }
+    if (h.kind === 'expedition') {
+      const e = h.e, A = provs[e.from], B = provs[e.prov], who = esc(own(e.cid));
+      const peoples = typeof peoplesOf === 'function' ? peoplesOf(g, B) : 'people there';
+      if (!e.landing) return `<b>${who}'s expedition ${e.by === 'sea' ? 'at sea' : 'on the march'} to ${esc(B.name)}</b><br>${fmtPopPlain(e.men)} soldiers ${e.by === 'sea' ? 'sailed' : 'marched'} from ${esc(A.name)} to claim the land of the ${esc(peoples)}; about ${e.left} month${e.left === 1 ? '' : 's'} more on the way.`;
+      return `<b>${who}'s soldiers fight the ${esc(peoples)} in ${esc(B.name)}</b><br>${fmtPopPlain(e.men)} of the ${fmtPopPlain(e.men0)} men who set out are still fighting; ${fmtPopPlain(e.lost)} have died.${e.killed >= 1 ? ` <span class="bad">${fmtPopPlain(e.killed)} of the people have been killed, most of them in their villages.</span>` : ''}`;
+    }
+    if (h.kind === 'burning') {
+      const b = h.b, p = provs[b.prov], who = esc(own(b.cid)), peoples = typeof peoplesOf === 'function' ? peoplesOf(g, p) : 'people there';
+      if (b.landing) return `<b>Villages burn in ${esc(p.name)}</b><br><span class="bad">${who}'s expedition has killed ${fmtPopPlain(b.dead)} of the ${esc(peoples)}, most of whom never took up arms.</span>`;
+      return `<b>Villages burn in ${esc(p.name)}</b> <span class="muted">· ${who}</span><br><span class="bad">The garrison's ${fmtPopPlain(b.men)} soldiers burn villages in reprisal for raids: ${fmtPopPlain(b.dead)} of the ${esc(peoples)} killed this season, ${fmtPopPlain(b.total)} since the land was claimed.</span>`;
     }
     if (h.kind === 'trek') {
       const m = h.m, A = provs[m.from], B = provs[m.to];
@@ -1215,7 +1647,10 @@ function lifeInstall() {
   UI.onMapMove = function (e) {
     if (MapLife.active() && App.game) {
       const wr = document.getElementById('map-wrap').getBoundingClientRect();
-      const x = e.clientX - wr.left, y = e.clientY - wr.top, h = MapLife.hitAt(x, y);
+      const x = e.clientX - wr.left, y = e.clientY - wr.top;
+      // In the trade or capital map mode the mode's own lines come first: they are what the player chose to look at.
+      const line = UI.mapMode === 'trade' ? UI.tradeLineAt(x, y) : UI.mapMode === 'capital' && UI.capitalLineAt ? UI.capitalLineAt(x, y) : null;
+      const h = line ? null : MapLife.hitAt(x, y);
       if (h) {
         const tip = document.getElementById('map-tooltip');
         tip.innerHTML = MapLife.tipHtml(h);

@@ -770,6 +770,8 @@ const UI = {
 
 
   refresh() {
+    // A law of ours that just passed is inked in where it shows (inkfx.js).
+    if (typeof InkFx !== 'undefined' && App.game) InkFx.watch(App.game);
     // The pages' arrows (ui-trends.js): the figures as each month began, kept before any page is drawn.
     if (this.trendUpdate && App.game) this.trendUpdate(App.game, this.player());
     this.renderTopbar();
@@ -1235,7 +1237,7 @@ const UI = {
       case 'tradegood':
       case 'piegood': this.pieGood = this.pieGood === +ds.gi ? null : +ds.gi; this.renderTab(); return;
       case 'budgetact': { const r = budgetAction(g, ds.a, ds.p); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
-      case 'lawact': { const r = lawAction(g, ds.a); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'lawact': { const r = lawAction(g, ds.a, ds.p); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       // The Business page (ui-business.js): open a firm's card; show a firm's works on the Ownership map.
       case 'firm': {
         this.bizPick = ds.id === '' ? null : +ds.id;
@@ -1438,6 +1440,8 @@ const UI = {
       if (b.title) el.title = b.title;
       el.addEventListener('click', () => {
         const keep = b.fn ? b.fn() : false;
+        // A decision taken is stamped as its dialog goes (inkfx.js).
+        if (keep !== true && /(^|\s)opt(\s|$)/.test(b.cls || '') && typeof InkFx !== 'undefined') InkFx.stamp(back, el);
         if (keep !== true) this.closeModal(back);
       });
       foot.appendChild(el);
