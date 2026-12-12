@@ -515,12 +515,19 @@ const GOOD_GLYPHS = {
   cannedFood: 'M6 6a6 2 0 0012 0 6 2 0 00-12 0v12a6 2 0 0012 0V6M6 11h12',
   fineClothes: 'M8 3h8v11H8zM4 14h16M8 10h8',
   arms: 'M3 17L16 4l2 2-3 3 3 3-2 2-3-3-6 6H4zM6 14l3 3',
+  // The services (14m): a shop's scales, a carter's wagon, a banker's coins, a doctor's bottle, a servant's bell.
+  retail: 'M12 4v16M5 7h14M5 7l-3 7a3 3 0 006 0zM19 7l-3 7a3 3 0 006 0zM8 20h8',
+  transport: 'M3 7h12v9H3zM15 10h4l2 3v3h-6M7 16a2 2 0 100 4 2 2 0 000-4M17 16a2 2 0 100 4 2 2 0 000-4',
+  finance: 'M4 9a8 3 0 0016 0 8 3 0 00-16 0v4a8 3 0 0016 0V9M4 13v4a8 3 0 0016 0v-4',
+  medicine: 'M9 3h6v4H9zM7 7h10v14H7zM12 11v6M9 14h6',
+  domestic: 'M12 3v2M6 17a6 6 0 0112 0zM4 17h16M10 20a2 2 0 004 0',
 };
 // The roof over a building's glyph, by kind: a barn, a pithead frame, a works with a chimney.
 const BUILDING_ROOFS = {
   Agriculture: 'M2 9l10-6 10 6',
   Extraction: 'M4 9l8-6 8 6M12 3v4',
   Industry: 'M2 9V5l5 3V5l5 3V5l5 3V2h3v7',
+  Services: 'M2 9l2-6h16l2 6M2 9a2.5 2 0 005 0 2.5 2 0 005 0 2.5 2 0 005 0 2.5 2 0 005 0',
 };
 
 // A good's icon: its painted picture where there is one, otherwise the drawn glyph.

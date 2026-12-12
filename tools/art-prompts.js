@@ -165,13 +165,17 @@ const GOOD_SUBJECTS = {
   tools: 'a hammer and a wrench crossed', fuel: 'a metal fuel can', clothes: 'a folded work shirt and trousers',
   furniture: 'a wooden chair', consumer: 'a household appliance of the period (sewing machine or radio set)', luxuries: 'a jewelled pocket watch and a ring',
   cannedFood: 'a tin can of preserved food with a paper label (no words)', fineClothes: 'a tailored frock coat on a stand', arms: 'a bolt-action rifle',
+  retail: 'a shop counter with brass scales and wrapped parcels', transport: 'a carter\'s loaded wagon with a draught horse',
+  finance: 'a banker\'s ledger with stacked coins and a cash box', medicine: 'a doctor\'s leather bag with a brown medicine bottle',
+  domestic: 'a servant\'s brass call bell beside a folded apron',
 };
 
 function buildingSubject(def, goods) {
   const out = goods[Object.keys(def.out)[0]].name.toLowerCase();
   return { Agriculture: `a ${def.name.toLowerCase()} seen as a small vignette: fields, a farmhouse and barn, making ${out}`,
     Extraction: `a ${def.name.toLowerCase()} seen as a small vignette: the works at the ${def.res || 'site'}, making ${out}`,
-    Industry: `a ${def.name.toLowerCase()} seen as a small vignette: a brick works with a chimney, making ${out}` }[def.kind];
+    Industry: `a ${def.name.toLowerCase()} seen as a small vignette: a brick works with a chimney, making ${out}`,
+    Services: `${def.name.toLowerCase()} seen as a small vignette: a town street front with its people at work` }[def.kind];
 }
 
 function build() {
