@@ -8540,6 +8540,15 @@ test('great-power crises (16b): a crisis arises from kin and debts, sides follow
       g.month = cr.next; tickCrisis(g, cr); out.waits = cr.end == null && cr.stage === 0;
       const item = g.pending.find(p => p.type === 'powerCrisis' && p.role === 'lead');
       cr.choice[C.id] = 'confer'; cr.heat = 80; resolveCrisisChoice(g, item, 'confer'); out.playerConf = cr.outcome === 'conference'; }
+    // The player as a challenger who lets the grievance rest is not asked about it again for a while.
+    { const { g, C, D, X } = base(); D.allies.push(X.id); X.allies.push(D.id); g.player = C.id;
+      // A bold challenger, so that it would be asked often.
+      C.revanchism = 0.6; C.army = Math.max(C.army, (X.army + D.army) * 3);
+      const asks = () => { let n = 0; for (let i = 0; i < 60; i++) { g.pending.length = 0; offerPlayerDemand(g, C); n += g.pending.some(p => p.type === 'powerCrisis' && p.object === X.id) ? 1 : 0; } return n; };
+      out.restBefore = asks();
+      resolveCrisisChoice(g, { type: 'powerCrisis', role: 'demand', object: X.id, protector: D.id, cause: 'kin' }, 'rest');
+      out.restQuiet = asks() === 0;
+      g.month += GPCRISIS.REST; out.restAgain = asks() > 0; }
     return out;
   })()`);
   assert(r.kin === 'kin' && r.kinProvs, 'kin across the border is a grievance: ' + JSON.stringify(r));
@@ -8553,6 +8562,7 @@ test('great-power crises (16b): a crisis arises from kin and debts, sides follow
   assert(r.records && r.memory, 'the sides taken are in the chronicle and diplomatic memory reads them');
   assert(r.strongFirm && r.weakNotFirm, 'a much stronger side stands firm at the deadline, a much weaker one does not');
   assert(r.saved && r.oldSave, 'saves keep crises; old saves load with none');
+  assert(r.restBefore > 0 && r.restQuiet && r.restAgain, 'a grievance the player lets rest is not raised again until the quiet years are over: ' + JSON.stringify(r));
   assert(r.conf === 'conference' && r.confCede && r.confTruce && r.cededRec, 'a conference gives the stronger challenger the land where its people live and binds the sides to peace: ' + JSON.stringify(r));
   assert(r.autonomy === 'autonomy' && r.nothing === 'none', 'weaker, autonomy; weaker still, nothing');
   assert(r.confFace, 'a conference that gives a side little costs it face at home, though no back-down is recorded: ' + JSON.stringify(r));
