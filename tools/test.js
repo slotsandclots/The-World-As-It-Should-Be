@@ -208,10 +208,15 @@ test('services (14m step 1): done at home by real hands, never traded or stocked
     const cap = provincesOf(g, c.id).find(p => p.buildings.some(b => b.t === 'shops'));
     // Twice the shops the nation can use, with the hands to staff them (so they do serve: no customers come).
     const sb = cap.buildings.find(b => b.t === 'shops'), add = Math.ceil(E.D.retail / (BUILDINGS.shops.out.retail * E.prod) * 2);
+    const payBefore = sb.wb, vaBefore = sb.va;
     sb.level += add; for (const k in SHOP_JOBS) cap.pops[k] += SHOP_JOBS[k] * add;
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
     const S = servicesSummary(g, c);
-    return { traded, stocked, levels, staffed, badPrice, ban: ban.ok, shopsBefore, shopsAfter: E._invCf.retail, share: S.share, rows: S.rows.length, bad: __sane(g) };
+    // What the customers paid is what the shops took: quantity sold equals quantity bought, for every service.
+    const leak = Math.max(...SERVICE_GOODS.map(k => Math.abs(E.S[k] * E._invCf[k] - E.D[k] * E.fulfill[k]) / Math.max(1e-9, E.D[k])));
+    // A service short at home is explained as such, not by the world market.
+    const f0 = E.fulfill.medicine; E.fulfill.medicine = 0.5; const why = shortageCauses(g, c, GOOD_KEYS.indexOf('medicine')).map(x => x.key).join(); E.fulfill.medicine = f0;
+    return { why, payBefore, payAfter: sb.wb, vaBefore, vaAfter: sb.va, leak, traded, stocked, levels, staffed, badPrice, ban: ban.ok, shopsBefore, shopsAfter: E._invCf.retail, share: S.share, rows: S.rows.length, bad: __sane(g) };
   })()`);
   assert(r.bad.length === 0, r.bad.join('; '));
   assert(r.traded === 0, 'services should never cross a border: ' + r.traded);
@@ -220,6 +225,9 @@ test('services (14m step 1): done at home by real hands, never traded or stocked
   assert(r.badPrice === 0, 'service prices should stay finite');
   assert(!r.ban, 'a service cannot be banned from export');
   assert(r.shopsAfter < r.shopsBefore * 0.8, 'empty shops should not be paid for customers they never had: ' + r.shopsBefore + ' → ' + r.shopsAfter);
+  assert(r.vaAfter < r.vaBefore * 0.8 && r.payAfter < r.payBefore, 'the shops\' takings and their hands\' pay per level should fall with the customers per shop: ' + [r.vaBefore, r.vaAfter, r.payBefore, r.payAfter]);
+  assert(r.why === 'localshort', 'a service short at home should be explained by its own premises and hands: ' + r.why);
+  assert(r.leak < 1e-6, 'what customers buy of a service is what its sellers are paid for: ' + r.leak);
   assert(r.share > 0.01 && r.share < 0.6 && r.rows === 5, 'the share at work in services: ' + r.share);
 });
 
@@ -974,18 +982,15 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
     // Only provinces both games still hold: the two wars can go differently (a lost province takes its workers with it).
     const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
-    // The jobs a call-up leaves empty (where many are out of work, the call-up takes the jobless along with the hands at work,
-    // so the work done may hardly fall; but the posts of the men taken from the works stand empty until filled).
-    const empty = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.max(0, p.jobs.laborers - p.pops.laborers) + Math.max(0, p.jobs.workers - p.pops.workers), 0);
     const steps = [];
     for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
     const M = armyManpower(a, ca);
     M.mob = ca.mobilized;
-    return { gaps, army0, steps, workA: work(a), workB: work(b), emptyA: empty(a), emptyB: empty(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
+    return { gaps, army0, steps, workA: work(a), workB: work(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
   assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
   assert(r.steps[2].army > r.army0 && r.steps[2].want > r.steps[2].army, 'a build-up should take months: ' + JSON.stringify(r.steps));
-  assert(r.workA < r.workB * 0.995 || r.emptyA > r.emptyB + r.workB * 0.005, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB, r.emptyA, r.emptyB]);
+  assert(r.workA < r.workB * 0.995, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB]);
   assert(r.M.mob && r.M.want > 0 && r.M.serving > 0 && r.M.workforce > 0, 'the manpower summary: ' + JSON.stringify(r.M));
   assert(r.bad.length === 0, r.bad.join('; '));
 });

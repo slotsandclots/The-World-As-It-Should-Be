@@ -150,7 +150,8 @@ const SHOP_JOBS = { clerks: 300, laborers: 650, capitalists: 50 };
 const HAULAGE_JOBS = { laborers: 850, clerks: 120, capitalists: 30 };
 const BANK_JOBS = { clerks: 700, laborers: 200, capitalists: 100 };
 const PRACTICE_JOBS = { clerks: 500, laborers: 450, capitalists: 50 };
-const SERVANT_JOBS = { laborers: 950, clerks: 50 };
+// Servants are placed by registry offices, whose keepers own the business and take the small margin left after pay.
+const SERVANT_JOBS = { laborers: 940, clerks: 40, capitalists: 20 };
 
 // Inputs listed in `support` only boost output (missing them slows a building
 // down); all other inputs are materials, and output stops without them.
@@ -1615,7 +1616,7 @@ function tickAccounts(game, warmup) {
     for (const b of p.buildings) {
       const def = BUILDINGS[b.t], act = b.level * b.active * (b.staff == null ? 1 : b.staff);
       if (!(act > 0.01)) continue;
-      const labShare = def.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg;
+      const labShare = def.labShare || (def.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg);
       b._gw = Math.max(0, b.vaS || 0) * labShare * act; b._gh = wageHeadsPerLevel(def, p.fill, b.staff) * act;
       poolW += b._gw; poolH += b._gh;
     }
@@ -1982,7 +1983,8 @@ function tickAccounts(game, warmup) {
           const idle = p.pops[s] - J[s];
           if (idle <= 0 || gap <= 0) continue;
           const h = Math.min(idle, gap) * smooth(t === 'soldiers' ? JOBLESS.RECRUIT : JOBLESS.FILL_RATE) * (t === 'workers' ? hireMult : 1);
-          p.pops[s] -= h; p.pops[t] += h; gap -= h; idleLeft += idle - h;
+          // Those on public works (p._pw) have work: they are not among the jobless who come before the peasants.
+          p.pops[s] -= h; p.pops[t] += h; gap -= h; idleLeft += Math.max(0, idle - h - ((p._pw && p._pw[s]) || 0));
         }
         // Newcomers from the land take only the openings the town's own jobless cannot fill (14m step 1: the shops
         // and carriers hire the laid-off factory hands before the peasants' sons).
