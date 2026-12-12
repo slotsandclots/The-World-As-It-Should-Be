@@ -221,8 +221,8 @@ Object.assign(UI, {
         body: `${head}<p class="small muted">Our ministers weigh it: our stake ${v.parts.stake.toFixed(1)}, our side's chance in a war ${pct(v.parts.win)}, appetite ${v.parts.hawk.toFixed(1)}, what a war would cost us ${v.parts.dove.toFixed(1)}. They lean to: <b>${GPCRISIS_CHOICES[best].name.toLowerCase()}</b>.</p>`,
         buttons: [
           opt(GPCRISIS_CHOICES.firm.name, fin ? (cr.claimant === c.id ? 'We go to war if they do not give way.' : 'We fight if they attack.') : 'Raise the stakes; the other side may give way.', () => done(resolveCrisisChoice(g, it, 'firm')), fin ? 'danger' : 'opt'),
-          opt(GPCRISIS_CHOICES.confer.name, 'If both sides agree, a conference settles it by the balance of strength, and binds us to five years of peace.', () => done(resolveCrisisChoice(g, it, 'confer'))),
-          opt(GPCRISIS_CHOICES.back.name, `Give way. Costs legitimacy at home${pressStrength(c) > 0.6 ? ' (our free press will make much of it)' : ''}, angers the officers and the nationalists, and is remembered.`, () => done(resolveCrisisChoice(g, it, 'back'))),
+          opt(GPCRISIS_CHOICES.confer.name, `If both sides agree, a conference settles it by the balance of strength, and binds us to five years of peace.${v.parts.face > 0.05 ? ' As things stand it would go against us, and cost us face at home, though less than backing down.' : ''}`, () => done(resolveCrisisChoice(g, it, 'confer'))),
+          opt(GPCRISIS_CHOICES.back.name, `Give way. Costs legitimacy at home${pressStrength(c) > 0.6 ? ' (our free press will make much of it)' : ''}${v.parts.tied > 1 ? `, all the more after we stood firm ${((cr.stands || {})[c.id]) === 1 ? 'once' : `${(cr.stands || {})[c.id]} times`} in public` : ''}, angers the officers and the nationalists, and is remembered.`, () => done(resolveCrisisChoice(g, it, 'back'))),
         ],
       });
       return;

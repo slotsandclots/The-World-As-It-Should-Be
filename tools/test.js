@@ -8411,7 +8411,8 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
     for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
     const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
     // An army cut below the men abroad takes them from the expeditions and garrisons alike.
-    const big = g.countries.filter(x => x.alive && colonialMen(x) > 100).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
+    // (Whoever has the most men abroad: which nations are still colonizing by now depends on the world's history.)
+    const big = g.countries.filter(x => x.alive && colonialMen(x) > 0).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
     let fits = null;
     if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
     return { quiet, ok: res.ok, msg: res.msg, again: again.ok, men: plan.men, lightMen: light.men, farWhy, weaker: str1 < str0, paid: tr0 - tr1, cost: plan.cost / 1e6,
@@ -8490,6 +8491,10 @@ test('great-power crises (16b): a crisis arises from kin and debts, sides follow
         const vA = crisisValues(g, cr, C.id), vB = crisisValues(g, cr, D.id);
         out.strongFirm = vA.firm > vA.back && vA.firm > vA.confer; out.weakNotFirm = vB.firm < Math.max(vB.confer, vB.back);
         army(C, 1 / 20); for (const id of cr.b) army(g.countries[id], 20);
+        // Weak, a conference would give it nothing: it counts the face that costs, which a strong challenger does not.
+        army(C, 0.05); out.emptyConfDear = crisisValues(g, cr, C.id).parts.face > 0 && crisisFace(g, cr, 'a') === 1; army(C, 20);
+        // Having stood firm twice in public, backing down costs it more.
+        const b0 = crisisValues(g, cr, C.id).back; cr.stands = { [C.id]: 2 }; out.tiedHands = crisisValues(g, cr, C.id).back < b0; cr.stands = {};
       }
       // Saves keep the crisis and its random stream; a save from before crises loads with none.
       const sv = deserializeGame(serializeGame(g)); out.saved = sv.crises.length === 1 && sv.crises[0].a.join() === cr.a.join() && sv.crisisRs === g.crisisRs;
@@ -8500,7 +8505,10 @@ test('great-power crises (16b): a crisis arises from kin and debts, sides follow
       const cr = openCrisis(g, C, X, D, crisisGrievance(g, C, X)); C.army *= 20;
       // Weaker, it would get autonomy for its people, and weaker still nothing.
       out.autonomy = crisisTerms(g, cr, 0.5).kind; out.nothing = crisisTerms(g, cr, 0.2).kind;
+      const legD = D.legitimacy, legC = C.legitimacy;
       cr.end = null; cr.choice = { [C.id]: 'confer', [D.id]: 'confer' }; cr.next = g.month; cr.final = false; settleStage(g, cr);
+      // The protector gave its client's land away: it loses face at home, less than in a back-down, and no back-down is recorded.
+      out.confFace = D.legitimacy < legD && C.legitimacy >= legC && chronicleOf(g, { t: 'backDown' }).length === 0;
       out.conf = cr.outcome; out.confCede = cr.terms.kind === 'cede' && xp.every(p => p.owner === C.id);
       out.confTruce = hasTruce(g, C.id, D.id) && hasTruce(g, C.id, X.id); out.cededRec = chronicleOf(g, { t: 'ceded' }).length === 1;
     }
@@ -8547,6 +8555,9 @@ test('great-power crises (16b): a crisis arises from kin and debts, sides follow
   assert(r.saved && r.oldSave, 'saves keep crises; old saves load with none');
   assert(r.conf === 'conference' && r.confCede && r.confTruce && r.cededRec, 'a conference gives the stronger challenger the land where its people live and binds the sides to peace: ' + JSON.stringify(r));
   assert(r.autonomy === 'autonomy' && r.nothing === 'none', 'weaker, autonomy; weaker still, nothing');
+  assert(r.confFace, 'a conference that gives a side little costs it face at home, though no back-down is recorded: ' + JSON.stringify(r));
+  assert(r.tiedHands, 'standing firm in public makes a later back-down dearer: ' + JSON.stringify(r));
+  assert(r.emptyConfDear, 'a weak challenger counts the face a conference that gives it nothing would cost: ' + JSON.stringify(r));
   assert(r.backB && r.backBLeg && r.backBWound && r.backBLand && r.abandoned, 'a protector that backs down pays for it and its client gives way: ' + JSON.stringify(r));
   assert(r.backA && r.pressCost, 'a challenger that backs down drops its demand, and a free press makes it dearer: ' + JSON.stringify(r));
   assert(r.war, 'war: both coalitions formed from the start');

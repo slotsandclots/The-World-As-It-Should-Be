@@ -22,11 +22,13 @@
 // offer a conference, or back down. They weigh the same things: what they stand to win or lose (their
 // stake), the odds if it comes to war (the sides' strength), their appetite (the regime, the leader, the
 // nationalist movement, revanchism), and what war would cost (trade with the other side, war weariness,
-// unrest at home, a war already being fought). Backing down costs more where the press is free.
+// unrest at home, a war already being fought). Backing down costs more where the press is free, and more
+// each time the government has stood firm in public (it has tied its own hands).
 // The crisis ends one of three ways:
 //   conference  terms follow the balance of strength: provinces ceded, autonomy for the claimed
 //               provinces, or a settlement paid through the reparations ledger; then five years of truce
-//               between the sides, and a mediator, if any, is remembered for it;
+//               between the sides, and a mediator, if any, is remembered for it; the side that came away
+//               with little loses face at home, up to half of a back-down (so it is no free way out);
 //   back-down   the side that yields: its leader's government loses legitimacy (more under a free press),
 //               the officers and the nationalists are angry, a wound feeds revanchism, and the winners are
 //               remembered for it; a protector that yields abandons the object, which must give way alone;
@@ -37,13 +39,16 @@
 // and the existing mediated; diplomatic memory reads them, so a power remembers who stood by it.
 //
 // game.crises = [{ id, cause, object, claimant, protector, a: [ids], b: [ids], stakes: { id: { side, w, why } },
-//   mediator, start, stage, next, heat, choice: { id: 'firm'|'confer'|'back' }, provs, end, outcome, by, terms, war }]
+//   mediator, start, stage, next, heat, choice: { id: 'firm'|'confer'|'back' }, stands: { id: firm stands },
+//   provs, end, outcome, by, terms, war }]
 // game.crisisRs: this system's own random stream, so nothing else in the world is reshuffled by it.
 
 const GPCRISIS = {
   OPEN: 0.12,         // monthly chance of a demand, per unit of a great power's grievance and appetite
   PROTECT: 1.0,       // the stake a protector needs in the object (net of its stake in the challenger)
   SIDE: 0.8,          // the stake another great power needs to take a side (net of its stake in the other)
+  FACE: 0.5,
+  TIED: 0.4,          // each public stand makes a later climb-down this much dearer (audience costs)          // a conference that gives a side's demand away costs it this share of a back-down's shame
   STAGE_MONTHS: 3,    // months between the leaders' choices
   STAGES: 4,          // choices before the deadline (the last stage is the deadline itself)
   TRUCE: 5 * RHYTHM.YEAR, // a conference binds both sides to peace this long
@@ -337,18 +342,32 @@ function crisisValues(game, cr, id) {
   // A bold government reads the odds in its own favor, and wants all of its demand rather than a share.
   const bold = hawk - 1, seen = clamp(win + 0.2 * bold, 0.02, 0.98);
   const press = typeof pressStrength === 'function' ? pressStrength(c) : 0.5;
-  const shame = 0.4 + 0.8 * press + (c.movements && c.movements.nationalist ? (c.movements.nationalist.support || 0) / 60 : 0);
+  // Each time a government has stood firm in public it has tied its own hands: giving way after that costs more.
+  const tied = 1 + GPCRISIS.TIED * ((cr.stands || {})[id] || 0);
+  const shame = (0.4 + 0.8 * press + (c.movements && c.movements.nationalist ? (c.movements.nationalist.support || 0) / 60 : 0)) * tied;
   const mediated = cr.mediator != null ? 0.2 : 0;
+  // A conference settles by the balance, so it is no free way out: the side that comes away with little of
+  // what it stood for loses face at home, up to half of what backing down would cost.
+  const face = crisisFace(game, cr, side) * GPCRISIS.FACE * stake * 0.5 * shame;
   // Standing firm is worth what a war would be (the odds as it sees them, less what war would cost it); before
   // the deadline it is also a bluff that may make the other side give way, worth more to a bolder government.
   const war = stake * (2 * seen - 1) + 0.3 * bold - dove - 0.2;
   return {
     firm: war + (cr.final ? 0 : 0.25 * hawk), war,
     // A conference needs the crisis to have run hot for a while: early on, offering one reads as weakness.
-    confer: stake * (seen - 0.5) + 0.1 + mediated - 0.3 * clamp(1 - cr.heat / 60, 0, 1) - 0.15 * bold,
+    confer: stake * (seen - 0.5) + 0.1 + mediated - 0.3 * clamp(1 - cr.heat / 60, 0, 1) - 0.15 * bold - face,
     back: -stake * 0.5 * shame - 0.1,
-    parts: { stake, win, seen, hawk, dove, press, shame },
+    parts: { stake, win, seen, hawk, dove, press, shame, face, tied },
   };
+}
+// How much of a side's cause a conference would give away (0-1), from the terms the balance would bring:
+// the challenger loses what it does not get, the protector what the challenger does.
+function crisisGain(t) {
+  return t.kind === 'cede' ? 1 : t.kind === 'autonomy' ? 0.5 : t.kind === 'settle' ? t.share : 0;
+}
+function crisisFace(game, cr, side, terms) {
+  const g = crisisGain(terms || crisisTerms(game, cr, crisisWinOdds(game, cr, 'a')));
+  return side === 'a' ? 1 - g : g;
 }
 function crisisAiChoice(game, cr, id) {
   const v = crisisValues(game, cr, id);
@@ -403,6 +422,8 @@ function tickCrisis(game, cr) {
 function settleStage(game, cr) {
   const lA = cr.claimant, lB = cr.protector, ca = cr.choice[lA], cb = cr.choice[lB];
   const last = !!cr.final;
+  cr.stands = cr.stands || {};
+  for (const L of [lA, lB]) if (cr.choice[L] === 'firm') cr.stands[L] = (cr.stands[L] || 0) + 1;
   cr.last = { [lA]: ca, [lB]: cb };
   if (ca === 'back') return endCrisis(game, cr, 'backDown', lA);
   if (cb === 'back') return endCrisis(game, cr, 'backDown', lB);
@@ -435,7 +456,13 @@ function endCrisis(game, cr, outcome, by) {
     const M = cr.mediator != null ? game.countries[cr.mediator] : null;
     if (M && M.alive) chronicle(game, 'mediated', [M.id, C.id, D.id], 0.4, { crisis: cr.id });
     chronicle(game, 'crisisConference', all, 0.5, { crisis: cr.id, terms: cr.terms });
-    logNews(game, `A conference${M ? ` called by ${M.name}` : ''} settles the crisis over ${X.name}: ${said}. The powers that took part are bound to five years of peace with each other.`, 'diplo', all);
+    // The side that came away with little loses face at home, as in a back-down but less.
+    const lost = [];
+    for (const [side, L, won] of [['a', C, cr.b], ['b', D, cr.a]]) {
+      const f = crisisFace(game, cr, side, cr.terms) * GPCRISIS.FACE;
+      if (f >= 0.1 && L.alive) { crisisHumiliation(game, cr, L, won, f); if (f >= 0.25) lost.push(L.name); }
+    }
+    logNews(game, `A conference${M ? ` called by ${M.name}` : ''} settles the crisis over ${X.name}: ${said}. The powers that took part are bound to five years of peace with each other.${lost.length ? ` A setback for the government of ${lost.join(' and ')}.` : ''}`, 'diplo', all);
   } else if (outcome === 'backDown' || outcome === 'yielded') {
     const side = outcome === 'yielded' ? 'b' : crisisSide(cr, by), winners = side === 'a' ? cr.b : cr.a;
     const L = game.countries[by];
@@ -515,17 +542,19 @@ function applyCrisisTerms(game, cr, t) {
 
 // What backing down costs at home and abroad: legitimacy (more where the press is free and the nationalists
 // strong), the officers' and the nationalists' anger, a wound that feeds revanchism, and the winners remembered.
-function crisisHumiliation(game, cr, L, winners) {
+// f: the share of a full back-down (a conference that went against it costs less).
+function crisisHumiliation(game, cr, L, winners, f = 1) {
   if (!L || !L.alive) return;
   const v = crisisValues(game, cr, L.id).parts;
-  const k = clamp(v.stake / 2, 0.5, 1.5);
+  const k = clamp(v.stake / 2, 0.5, 1.5) * f * v.tied;
   adjust(L, { legitimacy: -(3 + 10 * v.press) * k, military: -5 * k });
   const N = L.movements && L.movements.nationalist;
   if (N) { N.angry = (N.angry || 0) + 10 * k; N.radicalism = clamp(N.radicalism + 6 * k, 0, 100); }
   const W = woundOf(L), leaders = winners.filter(id => isGreatPower(game, id) || id === cr.claimant);
   W.by = [...new Set(leaders.concat(W.by))].filter(id => id !== L.id).slice(0, 5);
   W.humiliation = clamp(W.humiliation + 0.1 * k, 0, 1);
-  chronicle(game, 'backDown', [L.id].concat(leaders), clamp(0.3 * k, 0.2, 0.6), { crisis: cr.id });
+  // Only a real back-down is remembered abroad as one; the conference has its own record.
+  if (f >= 1) chronicle(game, 'backDown', [L.id].concat(leaders), clamp(0.3 * k, 0.2, 0.6), { crisis: cr.id });
 }
 
 // ------------------------------------------------------------------ the player
