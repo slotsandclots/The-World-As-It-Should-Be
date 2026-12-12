@@ -90,7 +90,7 @@ function carryingCapacityOf(p, c) {
   const indBonus = clamp(built / Math.max(8, p.tiles * 0.4), 0, 0.75);
   const tech = c && c.econ && c.econ.tech ? c.econ.tech : 1;
   const agTech = c && typeof techSum === 'function'
-    ? clamp(techSum(c, 'subsist') * 0.8 + (typeof hasTech === 'function' && hasTech(c, 'fertilizers') ? 0.25 : 0) + (typeof hasTech === 'function' && hasTech(c, 'mechFarming') ? 0.15 : 0), 0, 0.75)
+    ? clamp(techSum(c, 'subsist') * 0.8 + (typeof hasTech === 'function' && hasTech(c, 'fertilizers') ? 0.25 : 0), 0, 0.75)
     : 0;
   const techBonus = clamp(Math.max(0, tech - 1) * 0.45, 0, 0.9) + agTech;
   return Math.max(25000, endowment * (1 + techBonus + indBonus));
