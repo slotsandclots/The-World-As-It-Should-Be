@@ -228,7 +228,7 @@ function lifeOrdinal(n) { const m = n % 100, k = n % 10; return n + (m >= 11 && 
 // What one shipment is, carries, and where it is on its way: the hover over a ship, train or wagon.
 function lifeShipmentTip(g, vh) {
   const C = id => g.countries[id], L = vh.L, sh = vh.ship, provs = g.world.provinces, Fr = g._freight;
-  const year = (g.startYear || 1950) + g.month / 12;
+  const year = typeof freightYear === 'function' ? freightYear(g) : (g.startYear || 1950) + yearsOf(g.month);
   const t = n => Math.round(n).toLocaleString('en-US');
   const shipName = year < 1865 ? 'merchant sailing ship' : 'cargo steamer';
   let what = vh.sea ? 'A ' + shipName : vh.road ? (year < 1915 ? 'A wagon train' : 'A lorry convoy') : 'A goods train';
@@ -379,7 +379,7 @@ const MapLife = {
     this.clock += dt * rate;
     // The shipments' calendar moves at the calendar's own pace (a day every DAY_MS at this speed).
     if (rate > 0 && this._gd != null && typeof App !== 'undefined') {
-      const per = App.speed >= 5 ? (typeof MONTH_SKIP_MS !== 'undefined' ? MONTH_SKIP_MS / 30 : 20) : (typeof DAY_MS !== 'undefined' ? DAY_MS[App.speed] : 165);
+      const per = App.speed >= 5 ? (typeof MONTH_SKIP_MS !== 'undefined' ? MONTH_SKIP_MS / FREIGHT_MONTH_DAYS : 20) : (typeof DAY_MS !== 'undefined' ? DAY_MS[App.speed] : 165);
       if (per > 0) this._gd += dt / per;
     }
     return this.clock;
@@ -466,10 +466,10 @@ const MapLife = {
     }
   },
 
-  // The game's calendar in days (30 to a month), moving smoothly between the calendar's days at the game's
+  // The game's calendar in days (an average month's days each month), moving smoothly between the calendar's days at the game's
   // speed: what the shipments' timetables run by. Stands still while the game is paused.
   gameDays(game) {
-    const cal = game.month * 30 + Math.max(0, ((typeof App !== 'undefined' && App.day) || 1) - 1);
+    const cal = game.month * FREIGHT_MONTH_DAYS + Math.max(0, ((typeof App !== 'undefined' && App.day) || 1) - 1);
     if (this._gdGame !== game || this._gd == null || Math.abs(this._gd - cal) > 3) { this._gd = cal; this._gdGame = game; }
     this._gd = Math.max(cal, Math.min(cal + 1, this._gd));
     return this._gd;
@@ -587,8 +587,8 @@ const MapLife = {
       if (this.far && !mine && li >= MAPLIFE.FAR_LANES) continue;
       const r = this.route(game, lane);
       if (!r || !(r.days > 0)) continue;
-      const n = lane.ship.n, D = r.days, per = 30 / n;
-      const under = n * D / 30;
+      const n = lane.ship.n, D = r.days, per = FREIGHT_MONTH_DAYS / n;
+      const under = n * D / FREIGHT_MONTH_DAYS;
       const most = mine ? MAPLIFE.PER_LANE * 2 : this.far ? Math.max(1, MAPLIFE.PER_LANE >> 1) : MAPLIFE.PER_LANE;
       const stride = Math.max(1, Math.ceil(under / most));
       const ph = lifeHash(L.a * 31 + L.b, 3);

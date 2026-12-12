@@ -2544,15 +2544,16 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
       else if ((L.mode === 'sea') !== modes.includes('sea')) legsBad.push('mode ' + L.a + '>' + L.b + ' ' + modes);
       else legsOk++;
     }
-    return { lanes: Fr.lanes.length, bad: bad.slice(0, 5), flowT, laneT, sea, land, legsOk, legsBad, straits: Fr.straits.length, shares: Fr.straits.every(s => s.share > 0 && s.share <= 1 + 1e-9),
+    return { lanes: Fr.lanes.length, bad: bad.slice(0, 5), flowT, laneT, unroutedT: Fr.tot.unroutedT, sea, land, legsOk, legsBad, straits: Fr.straits.length, shares: Fr.straits.every(s => s.share > 0 && s.share <= 1 + 1e-9),
       share: Fr.tot.cost / Fr.tot.v, days: Fr.tot.days };
   })()`);
   assert(r.lanes > 10, 'the test world should have trade lanes: ' + r.lanes);
   assert(!r.bad.length, 'every lane has its way, distance, days, carriage and shipments: ' + r.bad.join('; '));
-  assert(Math.abs(r.laneT - r.flowT) < 1e-6 * r.flowT, 'the lanes carry every ton of the flows: ' + [r.laneT, r.flowT]);
+  assert(Math.abs(r.laneT + r.unroutedT - r.flowT) < 1e-6 * r.flowT, 'the lanes, with the flows counted as unrouted, carry every ton of the flows: ' + [r.laneT, r.unroutedT, r.flowT]);
+  assert(r.unroutedT < 0.05 * r.flowT, 'almost every flow has a way to go: ' + [r.unroutedT, r.flowT]);
   assert(r.sea > 0, 'an archipelago trades by sea: ' + JSON.stringify(r));
   assert(!r.legsBad.length && r.legsOk > 0, 'the drawn way runs from market to market by the lane\'s mode: ' + r.legsBad.join('; '));
-  assert(r.shares, 'each strait carries a share of the world\'s trade');
+  assert(r.straits > 0 && r.shares, 'an archipelago\'s trade passes straits, each carrying a share of the world\'s trade: ' + r.straits);
   assert(r.share > 0 && r.share < 2 && r.days > 1 && r.days < 120, 'carriage and days are in a sane range: ' + [r.share, r.days]);
 });
 
