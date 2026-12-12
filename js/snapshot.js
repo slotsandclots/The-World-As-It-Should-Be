@@ -27,6 +27,10 @@ const GAME_SKIP = { world: 1, rng: 1 };
 // Caches worked out from the world alone, the same on the page and in the worker: kept on the page when a
 // snapshot (from a worker that has not needed them yet) lacks them.
 const SNAPSHOT_KEEP = { _provSpacing: 1 };
+// This month's worked-out answers (the great powers, a nation's standing against them, the world's exports of a
+// good): the page's screens work them out again whenever they are shown, the worker only when its own step asks,
+// so the two can hold them for different months while the game itself is the same. Not part of the page's hash.
+const MONTH_CACHES = { _gp: 1, _gpMonth: 1, _jgp: 1, _jgpMonth: 1, _jx: 1, _jxMonth: 1 };
 // The game's private random streams (families, firms, regime bids, removals: houses.js, firms.js, regimebid.js,
 // removal.js): hidden generators on the game object, which a copy of the game does not carry. A snapshot takes
 // their states along, as it does the main generator's, so the page's copy draws what the worker's game draws
@@ -188,7 +192,7 @@ function gameStateHash(game, opts) {
     return o;
   };
   const state = {};
-  for (const k of Object.keys(game).sort()) if (!GAME_SKIP[k] && !(page && (SNAPSHOT_KEEP[k] || k === 'mapDirty')) && typeof game[k] !== 'function') state[k] = game[k];
+  for (const k of Object.keys(game).sort()) if (!GAME_SKIP[k] && !(page && (SNAPSHOT_KEEP[k] || MONTH_CACHES[k] || k === 'mapDirty')) && typeof game[k] !== 'function') state[k] = game[k];
   if (page && state.log) state.log = state.log.map(l => { if (!l || l.d === undefined) return l; const o = Object.assign({}, l); delete o.d; return o; });
   const json = JSON.stringify(walk({ state, rng: game.rng.getState(), streams: streamStates(game), provinces: game.world.provinces }));
   let h1 = 0x811c9dc5, h2 = 0x01000193;

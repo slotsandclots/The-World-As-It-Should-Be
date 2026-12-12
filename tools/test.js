@@ -5673,7 +5673,15 @@ test('a snapshot gives the page a copy of the game that matches it and steps on 
     const streams = names.every(k => C[k] && C[k].getState() === A[k].getState());
     const saveSame = serializeGame(C) === serializeGame(A);
     const draws = kinRng(C).int(0, 1e6) === kinRng(A).int(0, 1e6) && firmRng(C).int(0, 1e6) === firmRng(A).int(0, 1e6);
-    return { unchanged, same, ownProvs, views, stepsSame, inPlace, direct, setRefused, stale, streams, saveSame, draws };
+    // A screen on the page works out this month's great powers, standings and export shares when it is shown;
+    // the worker's game still holds last month's. The same game: the page's hash does not count them.
+    applySnapshot(C, structuredClone(snapshotGame(A)));
+    const before = gameStateHash(C, { page: true }) === gameStateHash(A, { page: true });
+    C._gpMonth = C._jgpMonth = C._jxMonth = -1;
+    greatPowers(C); journalPowerRatio(C, C.countries[0]); journalExportShare(C, C.countries[0], 'grain');
+    const shown = C._gpMonth === C.month && C._jgpMonth === C.month && C._jxMonth === C.month && gameStateHash(C) !== gameStateHash(A);
+    const caches = before && shown && gameStateHash(C, { page: true }) === gameStateHash(A, { page: true });
+    return { unchanged, same, ownProvs, views, stepsSame, inPlace, direct, setRefused, stale, streams, saveSame, draws, caches };
   })()`);
   for (const k of Object.keys(r)) assert(r[k], k + ' failed: ' + JSON.stringify(r));
 });
