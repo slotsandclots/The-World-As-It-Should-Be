@@ -5818,7 +5818,7 @@ test('the campaign can be completed', () => {
 });
 
 // Sound (ROADMAP 14r): what is heard is read from what life on the map draws and from the game, never invented.
-test('sound: every map sound has a source on screen, idle works are silent, zoomed out is quieter, mood reads real battles', () => {
+test('sound: every map sound has a source on screen, ships and works are silent, zoomed out is quieter, mood reads real battles', () => {
   const fs = require('fs'), path = require('path'), vm = require('vm');
   const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'audio.js'), 'utf8');
   const bad = src.split('\n').filter(l => /\b(g|game|App\.game|c)\.[a-zA-Z0-9_$.]+\s*(=[^=]|\+=|-=)/.test(l.replace(/\/\/.*$/, '').replace(/\b\w+\.gain\.value\s*=/g, '')));
@@ -5827,11 +5827,11 @@ test('sound: every map sound has a source on screen, idle works are silent, zoom
   vm.runInContext(src, ctx, { filename: 'audio.js' });
   const r = runLocal(`(() => {
     const view = { w: 1000, h: 600, pxt: 60, year: 1900 };
-    const works = (run, idle, x) => ({ kind: 'works', x, y: 300, w: { run, idle } });
-    const s1 = audioSceneOf([works(0, 4, 500)], view);
-    const s2 = audioSceneOf([works(4, 0, 500)], view);
-    const left = audioSceneOf([works(4, 0, 100)], view);
-    const far = audioSceneOf([works(4, 0, 500)], Object.assign({}, view, { pxt: 1 }));
+    const train = x => ({ kind: 'trade', x, y: 300, sea: false, vh: { leg: 'rail', fade: 1 } });
+    const s1 = audioSceneOf([{ kind: 'works', x: 500, y: 300, w: { run: 4, idle: 0 } }, { kind: 'site', x: 500, y: 300, st: { n: 2 } }], view);
+    const s2 = audioSceneOf([train(500)], view);
+    const left = audioSceneOf([train(100)], view);
+    const far = audioSceneOf([train(500)], Object.assign({}, view, { pxt: 1 }));
     const none = audioSceneOf([], view);
     const ships = audioSceneOf([{ kind: 'trade', x: 500, y: 300, sea: true, vh: { leg: 'sea', fade: 1 } }, { kind: 'trade', x: 520, y: 300, sea: true, vh: { leg: 'port', fade: 1 } }, { kind: 'trade', x: 400, y: 300, sea: false, vh: { leg: 'rail', fade: 1 } }], view);
     const modern = audioSceneOf([], Object.assign({}, view, { year: 1970 }));
@@ -5841,19 +5841,19 @@ test('sound: every map sound has a source on screen, idle works are silent, zoom
     g.wars = [{ a: [0], b: [1], battles: [{ m: g.month - 3, p: 0, deadA: 1, deadD: 1 }, { m: g.month, p: g.countries[1].capital, deadA: 900, deadD: 1200 }] }];
     const mood = audioMoodOf(g, 0);
     const after = JSON.stringify(g.countries.map(c => [c.unrest, c.gdp]));
-    return { idle: s1.beds.works.level, runs: s2.beds.works.level, pan: left.beds.works.pan, far: far.beds.works.level,
+    return { quietWorks: !Object.keys(s1.src).length && Object.values(s1.beds).every(b => b.level === 0), runs: s2.beds.train.level, pan: left.beds.train.pan, far: far.beds.train.level,
       none: Object.values(none.beds).every(b => b.level === 0) && !Object.keys(none.src).length,
-      sea: ships.beds.sea.level, port: (ships.src.port || []).length, train: (ships.src.train || []).length, steam: s1.steam, steamers: s1.steamers, modern: modern.steam,
+      quietSea: !ships.src.ship && !ships.src.port && !ships.beds.sea, train: (ships.src.train || []).length, steam: s1.steam, modern: modern.steam,
       battles: mood.battles.length, mine: mood.battles[0] && mood.battles[0].mine, same: before === after,
       calm: audioUnrestLevel(20), angry: audioUnrestLevel(90) };
   })()`);
-  assert(r.idle === 0, 'an idle works should be silent: ' + r.idle);
-  assert(r.runs > 0.3, 'a running works should be heard: ' + r.runs);
-  assert(r.pan < -0.5, 'a works on the left of the screen should be heard on the left: ' + r.pan);
+  assert(r.quietWorks, 'works and building sites should be silent (the owner found them too distracting)');
+  assert(r.runs > 0.3, 'a train on screen should be heard: ' + r.runs);
+  assert(r.pan < -0.5, 'a train on the left of the screen should be heard on the left: ' + r.pan);
   assert(r.far < r.runs * 0.5, 'zoomed out should be quieter: ' + r.far + ' vs ' + r.runs);
   assert(r.none, 'nothing on screen should make no sound');
-  assert(r.sea > 0 && r.port === 1 && r.train === 1, 'ships, a port and a train should each be heard: ' + JSON.stringify(r));
-  assert(r.steam && r.steamers && !r.modern, 'steam trains and steamers in 1900, diesel by 1970');
+  assert(r.quietSea && r.train === 1, 'ships and ports should be silent, a train heard: ' + JSON.stringify(r));
+  assert(r.steam && !r.modern, 'steam trains in 1900, diesel by 1970');
   assert(r.battles === 1 && r.mine, 'only this month\'s battles sound, the player\'s war marked: ' + r.battles);
   assert(r.same, 'reading the mood changed the game');
   assert(r.calm === 0 && r.angry === 1, 'unrest: a calm country is quiet, a furious one a full crowd');
