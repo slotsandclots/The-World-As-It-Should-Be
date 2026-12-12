@@ -7582,7 +7582,7 @@ test('production methods (14j steps 1-2): hand or machine, owners retool where i
       if (h.in !== d.in || h.out !== d.out || h.jobs !== d.jobs || h.key !== t) data = false;
       for (const m of d.methods.slice(1)) {
         const g0 = Object.keys(d.out)[0];
-        if (!(heads(m.jobs) < heads(h.jobs) && m.out[g0] > h.out[g0] && TECHS[m.tech] && (m.in.tools || 0) > (h.in.tools || 0))) machines = false;
+        if (!(heads(m.jobs) / m.out[g0] < heads(h.jobs) / h.out[g0] && heads(m.jobs) <= heads(h.jobs) && m.out[g0] > h.out[g0] && TECHS[m.tech] && (m.in.tools || 0) > (h.in.tools || 0))) machines = false;
       }
     }
     const flat = ['assembly', 'automation', 'mechFarming', 'deepMining'].every(id => !TECHS[id].prod && !TECHS[id].prodB);
@@ -7594,6 +7594,8 @@ test('production methods (14j steps 1-2): hand or machine, owners retool where i
     ensureResearch(d); d.research.done = d.research.done.filter(id => !['assembly', 'automation', 'mechFarming', 'deepMining'].includes(id));
     const jobsPerLevel = x => { let j = 0, l = 0; for (const p of provincesOf(g, x.id)) for (const b of p.buildings) { j += heads(jobsOf(b)) * b.level; l += b.level; } return j / Math.max(1, l); };
     const j0 = jobsPerLevel(c);
+    const seam = provincesOf(g, c.id).find(p => p.res.coal >= 2 || p.res.iron >= 2), seam0 = seam ? seam.res.coal + seam.res.iron : 0;
+    const dSeam = provincesOf(g, d.id).find(p => p.res.coal > 0 || p.res.iron > 0), dSeam0 = dSeam ? dSeam.res.coal + dSeam.res.iron : 0;
     let paid = 0, newsOk = true;
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; for (const r of c.econ.retools || []) paid += r.paid || 0; if (d.research.done.some(id => ['assembly', 'mechFarming', 'deepMining', 'automation'].includes(id))) d.research.done = d.research.done.filter(id => !['assembly', 'automation', 'mechFarming', 'deepMining'].includes(id)); }
     const lv = x => { let m = 0, a = 0; for (const p of provincesOf(g, x.id)) for (const b of p.buildings) { a += b.level; if (b.m) m += b.level; } return m / Math.max(1, a); };
@@ -7603,15 +7605,16 @@ test('production methods (14j steps 1-2): hand or machine, owners retool where i
     const saved = deserializeGame(serializeGame(g));
     const keep = provincesOf(g, c.id).every(p => p.buildings.every((b, i) => (saved.world.provinces[p.id].buildings[i].m || 0) === (b.m || 0)));
     const ind = nationalIndustry(g, c), sum = methodSummary(g, c, 'farm', ind.farm);
-    return { data, machines, flat, cShare: lv(c), dShare: lv(d), j0, j1: jobsPerLevel(c), paid, keep, newsOk, meShare: lv(me), news: news.length, sum: sum && sum.text };
+    return { data, machines, flat, cShare: lv(c), dShare: lv(d), j0, j1: jobsPerLevel(c), paid, keep, newsOk, deeper: seam && seam.res.coal + seam.res.iron > seam0 && saved.world.provinces[seam.id].deep === 1, dSame: !dSeam || dSeam.res.coal + dSeam.res.iron === dSeam0, meShare: lv(me), news: news.length, sum: sum && sum.text };
   })()`);
   assert(r.data, 'method 0 of every building is its recipe today');
-  assert(r.machines, 'a machine method needs fewer hands, makes more and runs on tools, opened by a technology');
+  assert(r.machines, 'a machine method makes more with no more hands (fewer per unit made) and runs on tools, opened by a technology');
   assert(r.flat, 'the four technologies that open machines no longer give flat output bonuses');
   assert(r.cShare > 0.01 && r.dShare === 0, 'owners retool where the technology allows, and nowhere else: ' + JSON.stringify(r));
   assert(r.j1 < r.j0, 'machines need fewer hands per level: ' + r.j0 + ' -> ' + r.j1);
   assert(r.paid > 0, 'retooling is paid for, as construction');
   assert(r.keep, 'saves keep each works\' method');
+  assert(r.deeper && r.dSame, 'Deep Mining reaches deeper seams (saved), and only where it is known');
   assert(r.newsOk, 'the player hears when their own works retool: ' + r.meShare + ' / ' + r.news);
   assert(r.sum && /Tractors and reapers/.test(r.sum), 'the Economy screen says how works are run and why: ' + r.sum);
 });

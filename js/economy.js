@@ -165,14 +165,14 @@ for (const t of BUILDING_KEYS) {
 // the recipe already burns coal).
 const METHOD_SPECS = {
   Industry: [
-    { id: 'line', name: 'Mechanized line', tech: 'assembly', out: 1.4, mat: 0.8, jobs: { workers: 520, clerks: 170, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
+    { id: 'line', name: 'Mechanized line', tech: 'assembly', out: 1.4, mat: 0.8, jobs: { workers: 700, clerks: 170, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
     { id: 'auto', name: 'Automated plant', tech: 'automation', out: 1.9, mat: 0.65, jobs: { workers: 260, clerks: 200, capitalists: 30 }, extra: { tools: 3, fuel: 3 } },
   ],
   Agriculture: [
     { id: 'machine', name: 'Tractors and reapers', tech: 'mechFarming', out: 1.3, jobs: { laborers: 420, clerks: 60, landowners: 50 }, extra: { tools: 0.75, fuel: 1 } },
   ],
   Extraction: [
-    { id: 'machine', name: 'Machine working', tech: 'deepMining', out: 1.4, jobs: { laborers: 680, clerks: 90, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
+    { id: 'machine', name: 'Machine working', tech: 'deepMining', out: 1.4, jobs: null, extra: { tools: 1, fuel: 1 } },
   ],
 };
 const METHOD_NAMES = { fishery: { machine: 'Steam trawlers' }, logging: { machine: 'Mechanized logging' }, oilWell: { machine: 'Rotary drilling' } };
@@ -190,8 +190,11 @@ for (const t of BUILDING_KEYS) {
       const k = g === 'fuel' && d.in.coal ? 'coal' : g, q = sp.extra[g] * (k !== g ? FUEL_SUB.RATIO : 1);
       ins[k] = (ins[k] || 0) + q;
     }
+    // jobs: null keeps the hand work's hands (machine working in mines: pumps and winding engines let as many
+    // miners as before cut more from deeper seams).
     const jobs = {};
-    for (const j in sp.jobs) jobs[mapJobKind(d, j)] = sp.jobs[j];
+    if (sp.jobs) for (const j in sp.jobs) jobs[mapJobKind(d, j)] = sp.jobs[j];
+    else Object.assign(jobs, d.jobs);
     d.methods.push({ id: sp.id, key: t + ':' + sp.id, t, i: d.methods.length, name: (METHOD_NAMES[t] && METHOD_NAMES[t][sp.id]) || sp.name, in: ins, out, jobs, tech: sp.tech,
       labF: wageHeads(jobs) / wageHeads(h.jobs) / sp.out });
   }
@@ -1198,6 +1201,14 @@ function planCountryEconomy(game, c, rng) {
   }
 }
 
+// Deep Mining reaches seams that hand pits cannot: when a nation learns it, the mineral deposits of its
+// provinces grow by half (DEEP.FACTOR, rounded down), once per province (p.deep, saved), and new pits and
+// wells can be sunk there. The seams stay found when a province changes hands.
+const DEEP = { FACTOR: 1.5, RES: ['coal', 'iron', 'oil', 'sulfur', 'salt', 'stone'] };
+function deepenSeams(p) {
+  for (const r of DEEP.RES) if (p.res[r] > 0) p.res[r] = Math.floor(p.res[r] * DEEP.FACTOR);
+  p.deep = 1;
+}
 function resourceFree(p, r) {
   let used = 0;
   for (const b of p.buildings) if (BUILDINGS[b.t].res === r) used += b.level;
@@ -1315,7 +1326,11 @@ function tickProduction(game, warmup) {
       }
     }
   }
-  for (const p of provs) { const E = game.countries[p.owner].econ; for (const t of POP_KEYS) E.N[t] += p.pops[t]; }
+  for (const p of provs) {
+    const c = game.countries[p.owner], E = c.econ;
+    for (const t of POP_KEYS) E.N[t] += p.pops[t];
+    if (!p.deep && typeof hasTech === 'function' && hasTech(c, 'deepMining')) deepenSeams(p);
+  }
 
   // 1. Production
   for (const p of provs) {
