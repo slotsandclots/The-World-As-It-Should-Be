@@ -732,6 +732,8 @@ const { chromium } = require('playwright');
           const lx = (1 - t) * (1 - t) * s.x1 + 2 * (1 - t) * t * s.cx + t * t * s.x2;
           const ly = (1 - t) * (1 - t) * s.y1 + 2 * (1 - t) * t * s.cy + t * t * s.y2;
           if (lx > 20 && lx < wr.width - 20 && ly > 48 && ly < wr.height - 48) {
+            // Not where a works, a ship, a building site or migrants sit on the line: their own tooltip wins there.
+            if (typeof MapLife !== 'undefined' && MapLife.active() && MapLife.hitAt(lx, ly)) continue;
             const el = document.elementFromPoint(wr.left + lx, wr.top + ly);
             if (el && (el.id === 'map3d' || el.id === 'map')) return { x: wr.left + lx, y: wr.top + ly };
           }
