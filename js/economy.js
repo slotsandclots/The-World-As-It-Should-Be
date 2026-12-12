@@ -158,18 +158,19 @@ for (const t of BUILDING_KEYS) {
 }
 // The second choice (14j step 2): hand or machine. Factories, farms and mines can work with machines once a
 // technology opens them, in place of the flat output bonuses those technologies used to give: fewer hands,
-// more output, and tools and fuel bought to run the machines (out: output and materials multiplied; jobs per
-// level; extra: tools and fuel per level, as coal where the recipe already burns coal).
+// more output, and tools and fuel bought to run the machines (out: output multiplied; mat: materials per unit
+// of output, below 1 where machines waste less of them, the hot blast and the rolling mill; jobs per level;
+// extra: tools and fuel per level, as coal where the recipe already burns coal).
 const METHOD_SPECS = {
   Industry: [
-    { id: 'line', name: 'Mechanized line', tech: 'assembly', out: 1.4, jobs: { workers: 520, clerks: 170, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
-    { id: 'auto', name: 'Automated plant', tech: 'automation', out: 1.9, jobs: { workers: 260, clerks: 200, capitalists: 30 }, extra: { tools: 3, fuel: 3 } },
+    { id: 'line', name: 'Mechanized line', tech: 'assembly', out: 1.4, mat: 0.85, jobs: { workers: 520, clerks: 170, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
+    { id: 'auto', name: 'Automated plant', tech: 'automation', out: 1.9, mat: 0.75, jobs: { workers: 260, clerks: 200, capitalists: 30 }, extra: { tools: 3, fuel: 3 } },
   ],
   Agriculture: [
     { id: 'machine', name: 'Tractors and reapers', tech: 'mechFarming', out: 1.3, jobs: { laborers: 420, clerks: 60, landowners: 50 }, extra: { tools: 0.75, fuel: 1 } },
   ],
   Extraction: [
-    { id: 'machine', name: 'Machine working', tech: 'deepMining', out: 1.4, jobs: { laborers: 480, clerks: 80, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
+    { id: 'machine', name: 'Machine working', tech: 'deepMining', out: 1.4, jobs: { laborers: 680, clerks: 90, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
   ],
 };
 const METHOD_NAMES = { fishery: { machine: 'Steam trawlers' }, logging: { machine: 'Mechanized logging' }, oilWell: { machine: 'Rotary drilling' } };
@@ -182,7 +183,7 @@ for (const t of BUILDING_KEYS) {
     // Materials scale with output; tools and fuel run the machines (support goods are not materials), and
     // fertilizer and explosives (BOOST_GOODS, 14l) go by the field and the seam, not by the tonne, so machines
     // use as much of them as hand work and their boost multiplies the machines' larger output.
-    for (const g in d.in) ins[g] = (SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out;
+    for (const g in d.in) ins[g] = (SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out * (sp.mat || 1);
     for (const g in sp.extra) {
       const k = g === 'fuel' && d.in.coal ? 'coal' : g, q = sp.extra[g] * (k !== g ? FUEL_SUB.RATIO : 1);
       ins[k] = (ins[k] || 0) + q;
@@ -1336,10 +1337,13 @@ function tickProduction(game, warmup) {
       const fs = E._inMap[def.key] ? E.fuelMix : 1;
       for (const g in def.in) {
         // A fuel-burning building's energy comes from its mix of fuel and coal.
-        const f = g === 'fuel' ? fs * effF.fuel + (1 - fs) * effF.coal : effF[g];
+        // A works never wants for what it makes itself: a coal mine fires its engines with its own coal.
+        const own = gg => def.out[gg] ? 1 : effF[gg];
+        const f = g === 'fuel' ? fs * own('fuel') + (1 - fs) * own('coal') : own(g);
         if (BOOST_GOODS[g]) boost += BOOST_GOODS[g] * f;
-        // Tools and fuel only help hand work on farms and in mines; machines stop without their fuel (14j).
-        else if (SUPPORT_GOODS[g] && bdef.kind !== 'Industry' && !(def.i > 0 && g === 'fuel')) inF *= 0.6 + 0.4 * f;
+        // Tools and fuel only help hand work on farms and in mines; machines stop without their fuel (14j), but
+        // tools are their spare parts: short of them, machines wear and break down more, they do not stand idle.
+        else if (SUPPORT_GOODS[g] && (bdef.kind !== 'Industry' || (def.i > 0 && g === 'tools')) && !(def.i > 0 && g === 'fuel')) inF *= 0.6 + 0.4 * f;
         else inF = Math.min(inF, f);
       }
       b.inF = inF;
@@ -2136,11 +2140,20 @@ function methodReturn(c, m) {
   const E = c.econ, PP = E.pprod, PC = E.prices;
   if (!PP || !PC || !E.fulfill) return null;
   const f = E.fulfillS || E.fulfill;
-  let rev = 0, cost = 0;
+  let rev = 0, cost = 0, run = 1;
   for (const g in m.out) rev += m.out[g] * PP[g];
-  const ins = inputsOf(E, m.key);
-  for (const g in ins) cost += ins[g] * PC[g] / Math.max(0.25, Math.min(1, f[g] ?? E.fulfill[g] ?? 1));
-  const va = (rev - cost) * (E.prod || 1), F = minWageFloor(c);
+  const ins = inputsOf(E, m.key), kind = BUILDINGS[m.t].kind, fOf = g => m.out[g] ? 1 : Math.max(0.25, Math.min(1, f[g] ?? E.fulfill[g] ?? 1));
+  for (const g in ins) cost += ins[g] * PC[g] / fOf(g);
+  // How fully the works would run on what the market can supply, as tickProduction runs it: short of a
+  // material, or of the fuel that drives machines, it stands part idle; short of tools, it wears.
+  const fs = E._inMap && E._inMap[m.key] ? E.fuelMix : 1;
+  for (const g in m.in) {
+    if (BOOST_GOODS[g]) continue;
+    const fg = g === 'fuel' ? fs * fOf('fuel') + (1 - fs) * fOf('coal') : fOf(g);
+    if (SUPPORT_GOODS[g] && (kind !== 'Industry' || (m.i > 0 && g === 'tools')) && !(m.i > 0 && g === 'fuel')) run *= 0.6 + 0.4 * fg;
+    else run = Math.min(run, fg);
+  }
+  const va = (rev - cost) * run * (E.prod || 1), F = minWageFloor(c);
   if (!_ALL_FILLED) { _ALL_FILLED = {}; for (const t of POP_KEYS) _ALL_FILLED[t] = 1; }
   let wages;
   if (E.wageW > 0) wages = E.wageW * wageHeads(m.jobs);
