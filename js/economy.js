@@ -2256,7 +2256,8 @@ function runRetools(game, c) {
     const lost = told.reduce((s, x) => s + x.d, 0);
     const what = told.map(x => `the ${BUILDINGS[x.b.t].name} in ${x.p.name} (${x.to.name.toLowerCase()})`).join(', ');
     const text = `Owners retool ${what}${lost < -1 ? `: about ${fmtPop(-lost)} fewer jobs` : lost > 1 ? `: about ${fmtPop(lost)} more jobs` : ''}.`;
-    logNews(game, text, 'econ', [c.id]);
+    // Routine business news: the paper ranks it below a crisis or a revolution abroad.
+    logNews(game, text, 'info', [c.id]);
     toastPlayer(game, text, lost < -1 ? 'warn' : 'info');
   }
 }

@@ -1774,6 +1774,8 @@ test('a lost war leaves a wound: revanchism, the stab-in-the-back myth, a demago
     const prov0 = L.provinceCount;
     applyPeaceTerms(g, W.id, L.id, { provinces: 2, reparations: true });
     endWar(g, war, 'peace');
+    // What the peace took, counted at the peace (later months may move borders for other reasons).
+    const lost = prov0 - L.provinceCount;
     const wound = L.wound, myth0 = wound ? wound.myth : 0, intact0 = wound && wound.armyIntact;
     const scheduled = (g.scheduled || []).some(e => e.id === 'stabInBack' && e.cid === L.id);
     const mil0 = L.factions.military;
@@ -1802,7 +1804,7 @@ test('a lost war leaves a wound: revanchism, the stab-in-the-back myth, a demago
     // The myth as a crisis for the AI: every option resolves.
     const ev2 = eventById('stabInBack'); const errs = [];
     for (let i = 0; i < ev2.options.length; i++) { try { resolveEventFor(g, L, ev2, i, {}); } catch (e) { errs.push(e.message); } }
-    return { lost: prov0 - L.provinceCount, wound: !!wound, myth: myth0, intact: intact0, scheduled, rev, parts, dem: !!dem, nat: !!(nat && nat.id), fascist, errs, mythArmy: mythOnArmy(Object.assign({}, L, { gov: 'democracy', wound: { myth: 0.5 } })) };
+    return { lost, wound: !!wound, myth: myth0, intact: intact0, scheduled, rev, parts, dem: !!dem, nat: !!(nat && nat.id), fascist, errs, mythArmy: mythOnArmy(Object.assign({}, L, { gov: 'democracy', wound: { myth: 0.5 } })) };
   })()`);
   assert(r.lost === 2 && r.wound, 'the loser should remember the defeat');
   assert(r.intact && r.myth > 0.3 && r.scheduled, `an undefeated army and a civilian peace should seed the myth (myth ${r.myth})`);
