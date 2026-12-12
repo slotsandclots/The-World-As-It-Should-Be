@@ -247,24 +247,27 @@ const { chromium } = require('playwright');
   // silent), the world falls silent while paused, the mute is remembered, and Settings has the volumes.
   {
     const snd = await page.evaluate(async () => {
-      const A = GameAudio, out = { ctx: !!A.ctx, btn: !!document.getElementById('sound-btn'), music: !!A.bus('music') };
+      const A = GameAudio, out = { ctx: !!A.ctx && A.ctx.state === 'running', btn: !!document.getElementById('sound-btn'), music: !!A.bus('music') };
       for (let i = 0; i < 5; i++) MapLife.draw(MapLife.clock, MapLife.active());
       const sc = audioSceneOf(MapLife.hits, A.view());
       out.kinds = Object.keys(sc.src);
       out.works = MapLife.hits.filter(h => h.kind === 'works' && h.w.run > 0.05).length === (sc.src.works || []).length;
       const wasMuted = A.state.muted;
-      A.setMuted(true); out.saved = JSON.parse(localStorage.getItem('twaisb-audio-v1')).muted === true; A.setMuted(wasMuted);
-      const speed = App.speed; App.setSpeed(2); out.runLive = A.isLive(); App.setSpeed(0); out.pausedLive = A.isLive(); App.setSpeed(speed);
+      A.setMuted(true); out.saved = JSON.parse(localStorage.getItem('twaisb-audio-v1')).muted === true; A.setMuted(wasMuted); await A.ctx.resume();
+      const speed = App.speed; App.setSpeed(2); out.runLive = A.isLive(); App.setSpeed(0); out.pausedLive = A.isLive();
+      // Paused, the map's and the mood's buses fade to nothing.
+      { A.tick(); await new Promise(r => setTimeout(r, 1600)); out.pausedGain = Math.max(A.buses.map.gain.value, A.buses.mood.gain.value); }
+      App.setSpeed(speed);
       UI.showSettingsModal();
       out.sliders = [...document.querySelectorAll('[data-audio-vol]')].map(r => r.dataset.audioVol).join(',');
       UI.closeAllModals();
       return out;
     });
-    if (!snd.ctx || !snd.btn || !snd.music) errors.push('Sound should start on the first click, with a mute button on the map and a music bus: ' + JSON.stringify(snd));
+    if (!snd.ctx || !snd.btn || !snd.music) errors.push('Sound should start (running) on the first click, with a mute button on the map and a music bus: ' + JSON.stringify(snd));
     if (!snd.kinds.length) errors.push('Nothing on the map is heard: ' + JSON.stringify(snd));
     if (!snd.works) errors.push('Every running works on screen, and only those, should be heard');
     if (!snd.saved) errors.push('The mute should be remembered');
-    if (snd.pausedLive !== false || snd.runLive !== true) errors.push('The world should be heard while the game runs and fall silent while paused: ' + JSON.stringify(snd));
+    if (snd.pausedLive !== false || snd.runLive !== true || !(snd.pausedGain < 0.02)) errors.push('The world should be heard while the game runs and fall silent while paused: ' + JSON.stringify(snd));
     if (snd.sliders !== 'master,map,mood,ui,music') errors.push('Settings should have the sound volumes: ' + snd.sliders);
   }
   // Life on the 3D tabletop: zoomed in, the same trade lanes drive the ships and goods trains, the same works

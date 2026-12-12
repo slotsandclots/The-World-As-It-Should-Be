@@ -26,7 +26,9 @@ const AUDIO = {
   DEFAULTS: { master: 0.7, map: 0.8, mood: 0.7, ui: 0.5, music: 0.6, muted: false },
   BUSES: ['map', 'mood', 'ui', 'music'],
   TICK_MS: 125,       // how often the map's sounds are worked out again
-  MAX_GRAINS: 24,     // short sounds playing at once, at most
+  MAX_GRAINS: { map: 16, mood: 8, ui: 6 }, // short sounds playing at once on each bus, at most (the interface keeps its own)
+  MAX_GUNS: 1.2,      // gun reports a second at most, however many battles
+  NEWS_PER_TICK: 2,   // new news sounds started at once, at most (the rest are let go)
   NEAR_PXT: [4, 40],  // pixels per map tile from which sound starts to come up, and at which it is full
                       // (a small world fills the screen at about 13, the Earth at about 2; zoomed all in is 100+)
   FAR_GAIN: 0.12,     // how loud the world is zoomed all the way out
@@ -133,14 +135,14 @@ function audioUnrestLevel(unrest) { return audioClamp(((unrest || 0) - 35) / 50)
 
 const GameAudio = {
   ctx: null, state: Object.assign({}, AUDIO.DEFAULTS), buses: {}, master: null, beds: null,
-  grains: 0, unlocks: [], seen: null, timer: 0, lastTick: 0, scene: null, mood: null,
+  grains: { map: 0, mood: 0, ui: 0 }, unlocks: [], seen: null, timer: 0, lastTick: 0, scene: null, mood: null,
 
   init() {
     this.load();
     if (typeof document === 'undefined') return;
     const unlock = () => this.unlock();
-    document.addEventListener('pointerdown', unlock, true);
-    document.addEventListener('keydown', unlock, true);
+    // Touch browsers count only some events as a gesture that may start sound: listen to all of them.
+    for (const ev of ['pointerdown', 'pointerup', 'click', 'touchend', 'keydown']) document.addEventListener(ev, unlock, true);
     // The interface: paper and ink.
     document.addEventListener('click', e => this.onClick(e), true);
     window.addEventListener('keydown', e => {
@@ -268,10 +270,12 @@ const GameAudio = {
   },
 
   // A slow wobble on a parameter: lfo(rate, depth) connected into param (which keeps its own value as centre).
-  lfo(param, rate, depth, type) {
+  // A short sound passes the time it ends (stopAt), so the wobble stops and its nodes can go; the beds' run on.
+  lfo(param, rate, depth, type, stopAt) {
     const o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.type = type || 'sine'; o.frequency.value = rate; g.gain.value = depth;
     o.connect(g); g.connect(param); o.start();
+    if (stopAt != null) o.stop(stopAt);
     return o;
   },
 
@@ -355,7 +359,7 @@ const GameAudio = {
     const wrap = typeof document !== 'undefined' && document.getElementById('map-wrap');
     const r = wrap ? wrap.getBoundingClientRect() : { width: 1, height: 1 };
     const g = typeof App !== 'undefined' ? App.game : null;
-    const year = g ? (typeof freightYear === 'function' ? freightYear(g) : (g.startYear || 1950) + Math.floor((g.month || 0) / 12)) : 1950;
+    const year = g ? (typeof freightYear === 'function' ? freightYear(g) : (g.startYear || 1950) + (typeof yearsOf === 'function' ? Math.floor(yearsOf(g.month || 0)) : 0)) : 1950;
     return { w: r.width, h: r.height, pxt: typeof MapLife !== 'undefined' ? MapLife.pxt || 0 : 0, year };
   },
 
@@ -416,13 +420,14 @@ const GameAudio = {
       this.play(k, s, scene);
     }
     // News as it appears on the map.
+    let started = 0;
     for (const s of scene.src.news || []) {
       const v = s.v;
       if (!this.seen) this.seen = new WeakSet();
       if (this.seen.has(v)) continue;
       this.seen.add(v);
       if (typeof MapLife !== 'undefined' && MapLife.clock - v.born > 1500) continue;
-      this.news(v, s);
+      if (started++ < AUDIO.NEWS_PER_TICK) this.news(v, s);
     }
     this.tickMood(game, dt, now, pace);
   },
@@ -442,11 +447,13 @@ const GameAudio = {
     this.beds.crowd.level.gain.setTargetAtTime(g * 1.1, now, 1.2);
     this.beds.crowd.pan.pan.setTargetAtTime(pan, now, 1.2);
     // Guns from the battles fought this month: on screen where they were, or far off for your own wars.
-    for (const b of M.battles) {
+    // More battles, more reports, up to a ceiling; one battle drawn at random each time.
+    const nb = M.battles.length;
+    if (nb && Math.random() < Math.min(AUDIO.MAX_GUNS, AUDIO.BATTLE_RATE * nb) * pace * dt) {
+      const b = M.battles[Math.floor(Math.random() * nb)];
       const q = this.screenOf(b.prov);
-      if (!q || (!q.on && !b.mine)) continue;
+      if (!q || (!q.on && !b.mine)) return;
       const big = Math.min(1, 0.4 + Math.log10(1 + b.dead) / 6);
-      if (Math.random() >= AUDIO.BATTLE_RATE * pace * dt) continue;
       const view = this.view();
       const s = { pan: q.on ? Math.max(-1, Math.min(1, (q.x - view.w / 2) / (view.w / 2))) * 0.85 : 0, g: q.on ? big * (0.35 + 0.65 * (this.scene ? this.scene.near : 1)) : big * 0.35 };
       this.guns(s, !q.on, this.scene ? this.scene.year : 1950);
@@ -456,12 +463,12 @@ const GameAudio = {
   // ---- Short sounds ----
   // Each makes a few nodes, plays and lets them go; at most MAX_GRAINS at once.
   voice(bus, pan, gain, dur) {
-    if (!this.ctx || this.grains >= AUDIO.MAX_GRAINS) return null;
+    if (!this.ctx || this.grains[bus] >= (AUDIO.MAX_GRAINS[bus] || 8)) return null;
     const ctx = this.ctx, g = ctx.createGain(), p = ctx.createStereoPanner();
     g.gain.value = gain * AUDIO.GRAIN_GAIN; p.pan.value = Math.max(-1, Math.min(1, pan || 0));
     g.connect(p); p.connect(this.buses[bus]);
-    this.grains++;
-    setTimeout(() => { this.grains--; try { p.disconnect(); } catch (e) { /* gone */ } }, (dur + 0.3) * 1000);
+    this.grains[bus]++;
+    setTimeout(() => { this.grains[bus]--; try { p.disconnect(); } catch (e) { /* gone */ } }, (dur + 0.3) * 1000);
     return g;
   },
 
@@ -501,7 +508,7 @@ const GameAudio = {
         if (!out) return;
         if (Math.random() < 0.18) { // a saw
           const f = this.burst(out, t, 'bandpass', 2100, 2.2, 0.05, 1.1, 0.35);
-          this.lfo(f.frequency, 2.6, 500, 'triangle');
+          this.lfo(f.frequency, 2.6, 500, 'triangle', t + 1.25);
           return;
         }
         const blows = 2 + Math.floor(Math.random() * 3), gap = 0.26 + Math.random() * 0.12, metal = Math.random() < 0.4;
@@ -599,7 +606,7 @@ const GameAudio = {
         const g = this.ctx.createGain(); g.connect(out);
         const dur = v.glyph === 'bank' ? 2.5 : 4;
         g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v.glyph === 'riot' ? 1 : 0.7, t + 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-        [300, 520, 840, 1300].forEach((f, i) => { const b = this.burst(g, t, 'bandpass', f, 3, 0.4, dur - 0.4, 0.6); this.lfo(b.frequency, 3 + i * 1.3, f * 0.08); });
+        [300, 520, 840, 1300].forEach((f, i) => { const b = this.burst(g, t, 'bandpass', f, 3, 0.4, dur - 0.4, 0.6); this.lfo(b.frequency, 3 + i * 1.3, f * 0.08, 'sine', t + dur + 0.1); });
         if (v.glyph === 'riot') for (let i = 0; i < 4; i++) { const f = this.filter('bandpass', 900, 2); f.connect(out); this.tone(f, t + 0.5 + i * 0.6 + Math.random() * 0.3, 'sawtooth', 420 + Math.random() * 200, 300, 0.03, 0.35, 0.25); }
         return;
       }
@@ -643,7 +650,7 @@ const GameAudio = {
   ink(out, t) {
     // A pen across the paper, then the stamp.
     const f = this.burst(out, t, 'bandpass', 3000, 2, 0.02, 0.32, 0.25);
-    this.lfo(f.frequency, 23, 600);
+    this.lfo(f.frequency, 23, 600, 'sine', t + 0.4);
     this.tone(out, t + 0.42, 'sine', 110, 60, 0.002, 0.14, 0.8);
     this.burst(out, t + 0.42, 'lowpass', 900, 0.7, 0.001, 0.08, 0.6, true);
   },
