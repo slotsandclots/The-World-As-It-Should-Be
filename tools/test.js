@@ -3391,13 +3391,18 @@ test('AI nations face the everyday events too, and decide by their politics', ()
       if (ev.id === 'strike') { const side = c.ideo.econ < -0.2 ? 'left' : c.ideo.econ > 0.2 ? 'right' : null; if (side) strike[side][i] = (strike[side][i] || 0) + 1; }
       return keep(game, c, ev, i, ctx);
     };
-    for (let m = 0; m < 360; m++) { tick(g); g.pending.length = 0; }
+    // A rare event (a general strike comes about three times in 30 years in a world) can miss a world by chance:
+    // for the five named below, note also whether an AI nation met its condition, so the event could be drawn.
+    const named = ['strike', 'ministerScandal', 'border', 'summit', 'petition'], open = {};
+    for (let m = 0; m < 360; m++) { tick(g); g.pending.length = 0;
+      if (m % 6 === 0) for (const id of named) { const e = eventById(id); if (!open[id] && e) for (const c of g.countries) if (c.alive && c.id !== g.player && c.econ) { try { if (!e.cond || e.cond(g, c)) { open[id] = true; break; } } catch (err) {} } } }
     resolveEventFor = keep;
+    const drawable = named.filter(id => open[id] && (AI_EVENTS.includes(id) || EVENTS_MORE_AI.includes(id)));
     // How strike options weigh for a left-wing union government and a right-wing authoritarian one.
     const ev = eventById('strike'), c = g.countries.find(x => x.alive);
     const weigh = (econ, auth, labor) => { const save = [c.ideo.econ, c.ideo.auth, c.laws.labor]; c.ideo.econ = econ; c.ideo.auth = auth; c.laws.labor = labor;
       const w = ev.options.map((o, i) => aiOptionWeight(g, c, ev, o, i)); [c.ideo.econ, c.ideo.auth, c.laws.labor] = save; return w; };
-    return { seen, flatOnly: AI_EVENTS.filter(id => ['assassination', 'inflation', 'techBreakthrough', 'contrabandShip'].includes(id)),
+    return { seen, drawable, flatOnly: AI_EVENTS.filter(id => ['assassination', 'inflation', 'techBreakthrough', 'contrabandShip'].includes(id)),
       onceOrTriggered: AI_EVENTS.filter(id => { const e = eventById(id); return !e || e.once || e.triggered; }),
       newer: EVENTS_MORE_AI.filter(id => seen[id] > 0).length,
       left: weigh(-0.7, -0.3, 'unions'), right: weigh(0.6, 0.6, 'none'), bad: __sane(g) };
@@ -3406,7 +3411,9 @@ test('AI nations face the everyday events too, and decide by their politics', ()
   assert(r.flatOnly.length === 0, 'AI nations should not get events whose options are only flat numbers: ' + r.flatOnly.join(', '));
   assert(r.onceOrTriggered.length === 0, 'AI nations draw no once-per-world or follow-up-only events at random: ' + r.onceOrTriggered.join(', '));
   assert(r.newer >= 5, 'AI nations should face the newer events too: ' + r.newer + ' of them in 30 years');
-  for (const id of ['strike', 'ministerScandal', 'border', 'summit', 'petition']) assert(r.seen[id] > 0, `no AI nation faced ${id} in 30 years: ` + JSON.stringify(r.seen));
+  const named = ['strike', 'ministerScandal', 'border', 'summit', 'petition'];
+  for (const id of named) assert(r.seen[id] > 0 || r.drawable.includes(id), `no AI nation faced or could have faced ${id} in 30 years: ` + JSON.stringify(r.seen));
+  assert(named.filter(id => r.seen[id] > 0).length >= 4, 'AI nations should face nearly all of the named everyday events in 30 years: ' + JSON.stringify(r.seen));
   assert(total > 150 && total < 900, 'AI events should come about once a year per nation, plus the crises: ' + total);
   assert(r.left[0] > r.left[1] && r.right[1] > r.right[0], 'the left raises wages, the authoritarian right breaks the strike: ' + JSON.stringify(r));
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));

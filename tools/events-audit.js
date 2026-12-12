@@ -129,6 +129,16 @@ function auditWorld(seed) {
         }
         return null;
       },
+      // A neighbor with a claim on a province of ours (peoples.js): whether one exists in a 3-year-old world
+      // depends on its history, so the audit lays the claim, and the answers act on a real province.
+      borderClaim: (g, c) => {
+        const p = provincesOf(g, c.id).find(q => q.id !== c.capital && q.pops);
+        const F = p && otherNations(g, c).find(o => !o.allies.includes(c.id));
+        if (!F) return null;
+        F.claims = F.claims || [];
+        if (!F.claims.includes(p.id)) F.claims.push(p.id);
+        return { from: F.id, prov: p.id };
+      },
       tributeDemand: (g, c) => { const os = otherNations(g, c); return os.length ? { from: os[0].id } : null; },
       // A nation researching what we already know asks for our know-how.
       knowHow: (g, c) => {
