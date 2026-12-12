@@ -129,7 +129,7 @@ function budgetSupport(game, c, to, bought) {
       if (ay) yes += r.seats;
       voters.push({ id: r.id, name: party.name, weight: r.seats, yes: ay, view, gov: inGov, dealt, color: party.color });
     }
-    if (tot) { for (const v of voters) v.share = v.weight / tot; return { support: yes / tot, voters, free: true }; }
+    if (tot) { for (const v of voters) v.share = v.weight / tot; return budgetSwayed(game, c, to, { support: yes / tot, voters, free: true }); }
   }
   // The power base: each group by how the budget moves its loyalty target, and how loyal it is.
   const A = interestTargets(game, c, from).target, B = interestTargets(game, c, to).target;
@@ -141,7 +141,15 @@ function budgetSupport(game, c, to, bought) {
     voters.push({ id: f, name: FACTIONS[f].name, key: f, weight: w, yes: share >= 0.5, view: shift, inclined: share, dealt });
   }
   for (const v of voters) v.share = tot ? v.weight / tot : 0;
-  return { support: tot ? yes / tot : 0.5, voters, free: false };
+  return budgetSwayed(game, c, to, { support: tot ? yes / tot : 0.5, voters, free: false });
+}
+
+// The firms' money on the bill before the house (contracts.js, budgetFirmSway) moves its support, as their
+// lobbying moves a law's (firmSway): only that bill, and only what has been spent on it.
+function budgetSwayed(game, c, to, S) {
+  const sw = typeof budgetFirmSway === 'function' ? budgetFirmSway(game, c, to) : 0;
+  if (sw) { S.firmSway = sw; S.support = clamp(S.support + sw, 0, 1); }
+  return S;
 }
 
 // Put the draft to the vote.
@@ -160,6 +168,7 @@ function proposeBudget(game, c) {
 function enactBudget(game, c) {
   const B = c.budgetBill;
   if (!B) return;
+  if (typeof budgetLobbyEnds === 'function') budgetLobbyEnds(game, c, B, true);
   settleBudgetPromises(game, c, true);
   // The player's budget is pictured for "what actually happened" (sim.js); AI governments keep no pictures.
   const mine = isPlayer(game, c);
@@ -181,6 +190,7 @@ function budgetOnNotice(game, c) {
 
 function budgetFails(game, c, why, free) {
   const B = c.budgetBill;
+  if (typeof budgetLobbyEnds === 'function') budgetLobbyEnds(game, c, B, false);
   settleBudgetPromises(game, c, false);
   c.budgetBill = null;
   // In parliament a budget is a matter of confidence: a second defeat within two years brings the government down.

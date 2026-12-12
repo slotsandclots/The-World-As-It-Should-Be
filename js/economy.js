@@ -1638,15 +1638,18 @@ function tickProduction(game, warmup) {
   // 3. Government purchases & strategic stockpile accumulation
   for (const c of alive) {
     const E = c.econ, P = E.prices, G = E.gov;
-    const buy = (g, k) => { const q = k / P[g]; E.govQ[g] += q; E.D[g] += q; };
+    // State contracts (contracts.js): each purchase is recorded by the budget line it comes out of, and a
+    // bribed contract's premium is taken from the line's money before it reaches the market.
+    const buy = (g, k, line) => { if (line && !warmup) k = contractBuy(E, g, k, line); const q = k / P[g]; E.govQ[g] += q; E.D[g] += q; };
     // Grain bought last month for the starving (famine.js: relief, and the poor's savings spent on bread).
     if (E.famineGrain > 0) { E.D.grain += E.famineGrain; E.famineGrain = 0; }
-    buy('arms', G.military * 0.35 + G.police * 0.3);
-    buy('fuel', G.military * 0.15);
-    for (const g in STATE_WORKS) buy(g, G.infrastructure * STATE_WORKS[g] + E.construction * (BUILD_MATERIALS[g] || 0));
-    if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g]);
+    buy('arms', G.military * 0.35, 'military');
+    buy('arms', G.police * 0.3, 'police');
+    buy('fuel', G.military * 0.15, 'military');
+    for (const g in STATE_WORKS) { buy(g, G.infrastructure * STATE_WORKS[g], 'infrastructure'); buy(g, E.construction * (BUILD_MATERIALS[g] || 0), 'construction'); }
+    if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g], 'publicWorks');
     // Supplies for expeditions and colonial garrisons, already paid for (colonize.js): provisions, cloth, arms, fuel and ships.
-    if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g]);
+    if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g], 'colony');
     if (!warmup && E.stockBuy && E.statePool > 1000) {
       E.stockPending = E.stockPending || {};
       E.stockpile = E.stockpile || {};

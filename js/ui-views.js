@@ -1141,7 +1141,7 @@ Object.assign(UI, {
     const K = budgetForceCosts(g, c);
     const forceTip = `Legitimacy −${K.legit.toFixed(0)}, stability −${K.stab.toFixed(0)}${K.groups.length ? '; loyalty lost: ' + K.groups.map(x => `${x.name} −${x.drop.toFixed(0)}`).join(', ') : ''}. Forcing costs less with a strong mandate.`;
     return `${head} <span class="muted">· before ${house} for ${B.months} month${B.months === 1 ? '' : 's'}: ${lines}.</span>
-      <div class="small muted">Support ${sup}; ${eta}.${notice}</div>${voters}
+      <div class="small muted">Support ${sup}; ${eta}.${notice}</div>${voters}${typeof this.budgetLobbyHtml === 'function' ? this.budgetLobbyHtml(c, g) : ''}
       <div style="margin-top:6px"><button class="small" data-act="budgetact" data-a="force" title="${esc(forceTip)}">${K.decree ? 'Decree the budget' : 'Force the budget through'}</button> <button class="small" data-act="budgetact" data-a="withdraw">Withdraw the bill</button></div>
       <div class="small muted">Forcing: ${esc(forceTip)}</div></div>`;
   },

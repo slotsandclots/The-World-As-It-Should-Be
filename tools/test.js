@@ -320,6 +320,76 @@ test('named firms in politics (14b step 3): they lobby on bills with their own c
   console.log('    lobbying', (r.lobby * 100).toFixed(2) + '% of GDP-years, donations', (r.donate * 100).toFixed(2) + '%, papers bought', r.papers);
 });
 
+test('state contracts and budget lobbying (14b): the state buys from named firms, bribed premiums close the loop, firms lobby on budget bills', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('ctr-test', {}); play(g, 36);
+    // Contracts: never more than what the state bought, and only from firms that make the good.
+    let over = 0, wrong = 0, withCtr = 0;
+    for (const c of g.countries) if (c.alive) for (const f of firmsOf(c)) if (f.ctr) {
+      withCtr++;
+      for (const L in f.ctr) for (const gk in f.ctr[L].g) if (!(f._out && f._out[gk] > 0)) wrong++;
+    }
+    // A nation whose firms hold contracts on a budget line, the firm with the largest stake in one.
+    let c = null, f = null, line = null, best = 0;
+    for (const x of g.countries) if (x.alive && x.id !== g.player && privateOwnersAllowed(x) && !x.budgetBill && !x.emergency) for (const y of firmsOf(x)) if (y.ctr && y.cash > 0) for (const L in y.ctr) {
+      const k = CONTRACT_LINES[L].policy;
+      if (!k) continue;
+      const s = y.ctr[L].v / Math.max(1, firmSalesM(x, y));
+      if (s > best) { best = s; c = x; f = y; line = k; }
+    }
+    if (!c) return { none: true, withCtr };
+    // A bribed deal: the premium taken from the line's money reaches the firm and the official, every unit.
+    const E = c.econ, L = CONTRACT_POLICY[line], gk = Object.keys(f.ctr[L].g)[0];
+    c.ctrDeals = [{ f: f.id, L, prem: 0.2, from: g.month, until: g.month + 12, by: null, post: CONTRACT_LINES[L].post, paid: 0, kept: 0 }];
+    setGraft(c, firmsOf(c), {});
+    const k = 1e6, left = contractBuy(E, gk, k, L), taken = k - left;
+    const cash0 = f.cash, pool0 = E.investPool, cap = g.world.provinces[c.capital];
+    const offN = cap && cap.pops ? cap.pops.officials || 0 : 0, off0 = cap && cap.wealth ? (cap.wealth.officials || 0) * offN : 0;
+    const pot = E.graftPot; E.graftPot = {};
+    payGraft(g, c, pot);
+    const off1 = cap && cap.wealth ? (cap.wealth.officials || 0) * offN : 0;
+    const reached = (f.cash - cash0) + (off1 - off0) + (E.investPool - pool0);
+    const closedGraft = taken > 0 && Math.abs(reached - taken) < 1e-6 * k;
+    c.ctrDeals = []; E.graft = null;
+    // A budget bill that raises the line the firm sells to: it lobbies for it, the money reaches savings,
+    // and only this bill's support moves.
+    const lim = POLICY_LIMITS[line], to = Math.min(lim.max, (c.policy[line] || 0) + 4);
+    c.budgetDraft = { [line]: to };
+    proposeBudget(g, c);
+    const B = c.budgetBill;
+    if (!B) return { noBill: true };
+    const view = firmBudgetView(g, c, f, c.policy, budgetDraftPolicy(c, B.to)).v;
+    const sup0 = budgetSupport(g, c, budgetDraftPolicy(c, B.to)).support;
+    const fc0 = firmsOf(c).reduce((a, y) => a + y.cash, 0), ip0 = E.investPool;
+    for (let i = 0; i < 3; i++) firmBudgetLobby(g, c, firmsOf(c));
+    const fc1 = firmsOf(c).reduce((a, y) => a + y.cash, 0);
+    const closedLobby = Math.abs((fc0 - fc1) - (E.investPool - ip0)) < 1e-6 * Math.max(1, fc0);
+    const forIt = B.lobby && B.lobby.by[f.id] > 0;
+    const sway = budgetFirmSway(g, c, budgetDraftPolicy(c, B.to));
+    const sup1 = budgetSupport(g, c, budgetDraftPolicy(c, B.to)).support;
+    const other = budgetFirmSway(g, c, Object.assign({}, c.policy, { [line]: to - 1 }));
+    const lead = c.leader;
+    enactBudget(g, c);
+    const remembers = (f.ch.mem || []).some(m => m.k === 'budgetWon' && m.a === lead.id && m.v > 0);
+    // Saved and loaded, the deals, bribes and contracts' premiums go on.
+    play(g, 84);
+    const h = deserializeGame(serializeGame(g));
+    play(h, 2);
+    const S = g.stats;
+    return { withCtr, wrong, closedGraft, taken, view, forIt, closedLobby, sway, sup0, sup1, other, remembers, deals: S.ctrDeals || 0, prem: S.ctrPremium || 0, lobby: S.firmBudgetLobby || 0, vs: S.budgetsVsFirms };
+  })()`);
+  assert(!r.none, 'no nation whose firms hold state contracts: ' + JSON.stringify(r));
+  assert(!r.noBill, 'the budget bill was not put');
+  assert(r.withCtr > 0 && r.wrong === 0, 'state contracts go to firms that make the goods: ' + JSON.stringify(r));
+  assert(r.closedGraft, 'a bribed premium is taken from the line money and reaches the firm and the official, every unit: ' + JSON.stringify(r));
+  assert(r.view > 0 && r.forIt && r.closedLobby, 'a firm lobbies for a budget that raises its contracts, and the money reaches savings: ' + JSON.stringify(r));
+  assert(r.sway > 0 && r.sup1 > r.sup0 - 1e-9 && r.other === 0, 'lobbying for the budget raises its support, and only that bill\'s: ' + JSON.stringify(r));
+  assert(r.remembers, 'a tycoon whose budget passed remembers it');
+  assert(r.deals > 0 && r.prem > 0 && r.lobby > 0, 'over seven years firms strike bribed contracts and lobby on budgets: ' + JSON.stringify(r));
+  console.log('    deals struck', r.deals, '; premiums', (r.prem * 100).toFixed(3) + '% of GDP-years; budget lobbying', (r.lobby * 100).toFixed(3) + '%; budgets fought', r.vs ? r.vs.n + ' (side with more money won ' + r.vs.won + ')' : 0);
+});
+
 test('tycoons answer the government (14b step 4): threats, strikes, money abroad and home, paying generals, and the state\'s actions on firms', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
