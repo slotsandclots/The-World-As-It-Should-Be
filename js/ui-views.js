@@ -542,7 +542,7 @@ Object.assign(UI, {
         const pts = monthly(arr);
         const now = g.worldMarket && g.worldMarket.prices[k] || GOODS[k].base;
         const rel = now / GOODS[k].base - 1;
-        h += `<div><div class="kv" style="border:0"><span>${GOODS[k].name}</span><span class="${rel > 0.15 ? 'bad' : rel < -0.15 ? 'good' : ''}">${now.toFixed(1)} <small>${fmtSigned(rel * 100, 0)}%</small></span></div>${lineChart([{ pts, color: rel > 0.15 ? '#e2705f' : rel < -0.15 ? '#7fc98f' : '#d8b66a', label: GOODS[k].name }, { pts: pts.length ? [[pts[0][0], GOODS[k].base], [pts[pts.length - 1][0], GOODS[k].base]] : [], color: '#ffffff55', label: 'Base', dash: true, width: 1 }], { h: 120, mini: true, fmt: v => v.toFixed(0) }).replace(/<div class="chart-legend">.*<\/div>$/, '')}</div>`;
+        h += `<div><div class="kv" style="border:0"><span>${goodIcon(k, 14)} ${esc(GOODS[k].name)}</span><span class="${rel > 0.15 ? 'bad' : rel < -0.15 ? 'good' : ''}">${now.toFixed(1)} <small>${fmtSigned(rel * 100, 0)}%</small></span></div>${lineChart([{ pts, color: rel > 0.15 ? '#e2705f' : rel < -0.15 ? '#7fc98f' : '#d8b66a', label: GOODS[k].name }, { pts: pts.length ? [[pts[0][0], GOODS[k].base], [pts[pts.length - 1][0], GOODS[k].base]] : [], color: '#ffffff55', label: 'Base', dash: true, width: 1 }], { h: 120, mini: true, fmt: v => v.toFixed(0) }).replace(/<div class="chart-legend">.*<\/div>$/, '')}</div>`;
       }
       h += '</div><p class="small muted">Prices rise when goods are scarce and fall when they are plentiful: between a quarter and four times the base price.</p></div>';
     }
@@ -918,7 +918,7 @@ Object.assign(UI, {
     for (const gk of STOCKPILE_GOODS) {
       const held = stock[gk] || 0, dem = Math.max(1, E.D[gk] || 1), mos = held / dem;
       const buying = !!buy[gk];
-      rows += `<tr><td>${esc(GOODS[gk].name)}</td><td class="num">${held >= 1 ? `${held.toFixed(0)} <span class="muted">(${mos.toFixed(1)}m)</span>` : '<span class="muted">0</span>'}</td>
+      rows += `<tr><td>${goodIcon(gk, 14)} ${esc(GOODS[gk].name)}</td><td class="num">${held >= 1 ? `${held.toFixed(0)} <span class="muted">(${mos.toFixed(1)}m)</span>` : '<span class="muted">0</span>'}</td>
         <td class="num ${E.fulfill[gk] < 0.85 ? 'bad' : ''}">${pct(E.fulfill[gk])}</td>
         <td class="trade-act"><button class="micro ${buying ? 'active' : ''}" data-act="stockbuy" data-g="${gk}" title="Buy from the state investment fund up to 6 months of demand">${buying ? 'Buying ✓' : 'Stockpile'}</button>
         <button class="micro" data-act="stockrel" data-g="${gk}" ${held < 0.5 ? 'disabled' : ''} title="Release half of the reserve directly into domestic supply next month">Release</button></td></tr>`;

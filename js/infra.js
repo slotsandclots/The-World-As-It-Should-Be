@@ -128,6 +128,8 @@ function runLines(game, c) {
   E.lineFund = Math.min((E.lineFund || 0) + inflow, inflow / TIME.STEP_MONTHS * 36);
   if (!E.lines || !E.lines.length) return;
   const opened = [];
+  // Did the nation have a railway anywhere before this month? Its first line opening is a moment in its history.
+  const hadRail = E.lines.some(l => l.kind === 'rail') && (c._provs || game.world.provinces.filter(x => x.owner === c.id)).some(x => (x.rail || 0) > 0);
   E.lines = E.lines.filter(l => {
     const p = game.world.provinces[l.prov];
     if (!p || p.owner !== c.id) return false;
@@ -148,6 +150,8 @@ function runLines(game, c) {
     return false;
     }
   });
+  const firstRail = !hadRail && opened.find(o => o.kind === 'rail');
+  if (firstRail && typeof chronicle === 'function') chronicle(game, 'firstRailway', [c.id], 0.4, { prov: firstRail.p.name }, [firstRail.p.id]);
   if (c.id === game.player) for (const o of opened) {
     const what = o.kind === 'rail' ? `The railway in ${o.p.name} is now ${INFRA.NAMES.rail[o.p.rail]}` : `${o.p.name} now has ${INFRA.NAMES.port[o.p.port]}`;
     logNews(game, `${what}: its farms, mines and factories produce more.`, 'econ', [c.id]);

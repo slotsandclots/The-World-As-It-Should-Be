@@ -7780,6 +7780,99 @@ test('the railway map: one network for 2D and 3D, joining only railed provinces,
   assert(r.same && r.dropped, 'the network follows the lines as they are, and is cached until they change: ' + JSON.stringify(r));
 });
 
+// ------------------------------------------------------------------ art slots and big moments
+{
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  for (const f of ['art-manifest', 'art', 'vignettes']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+
+  test('art: the manifest lists exactly the painted pictures under assets/', () => {
+    const M = require('./art-manifest.js');
+    const want = M.render(M.scan()), have = fs.readFileSync(path.join(__dirname, '..', 'js', 'art-manifest.js'), 'utf8');
+    assert(want === have, 'js/art-manifest.js is out of date: run node tools/art-manifest.js');
+    const files = run('ART_FILES');
+    assert(files.plates.length >= 11, 'the eleven event plates are listed: ' + files.plates.length);
+  });
+
+  test('art: every event has a scene, and every banner asks only for pictures that exist', () => {
+    const r = run(`(() => {
+      const bad = [], asked = new Set();
+      for (const e of EVENTS) {
+        if (!EVENT_SCENES[e.id]) bad.push('no scene: ' + e.id);
+        const src = scenePlateSrc(sceneForEvent(e.id), e.id);
+        if (src) asked.add(src);
+        const html = sceneSVG(sceneForEvent(e.id), e.id + ':1', e.id);
+        if (!/<svg class="scene/.test(html)) bad.push('no drawn scene: ' + e.id);
+      }
+      const all = Object.keys(ART_FILES).flatMap(k => ART_FILES[k].map(f => ART_DIRS[k] + '/' + f + '.webp'));
+      for (const s of asked) if (!all.includes(s)) bad.push('asks for a missing file: ' + s);
+      // A painted picture for one event is used before its scene's plate.
+      ART_FILES.events.push('strike'); delete ART_HAVE.events;
+      const own = scenePlateSrc('crowd', 'strike');
+      ART_FILES.events.pop(); delete ART_HAVE.events;
+      return { bad, events: EVENTS.length, own, after: scenePlateSrc('crowd', 'strike') };
+    })()`);
+    assert(!r.bad.length, r.bad.slice(0, 5).join('; '));
+    assert(r.own === 'assets/events/by-event/strike.webp' && r.after === 'assets/events/crowd.webp', 'an event\'s own painting comes first: ' + JSON.stringify(r));
+  });
+
+  test('art: every good and building has an icon (drawn until painted)', () => {
+    const r = run(`(() => ({
+      goods: GOOD_KEYS.filter(k => !/<svg class="gicon ph"/.test(goodIcon(k))),
+      buildings: BUILDING_KEYS.filter(k => !/<svg class="bicon ph"/.test(buildingIcon(k))),
+      painted: (() => { ART_FILES.goods.push('grain'); delete ART_HAVE.goods; const h = goodIcon('grain', 20); ART_FILES.goods.pop(); delete ART_HAVE.goods; return h; })(),
+    }))()`);
+    assert(!r.goods.length, 'goods without a glyph: ' + r.goods.join(', '));
+    assert(!r.buildings.length, 'buildings without an icon: ' + r.buildings.join(', '));
+    assert(/<img class="gicon" src="assets\/goods\/grain\.webp"/.test(r.painted), 'a painted icon is used once it exists: ' + r.painted);
+  });
+
+  test('big moments: the chronicle\'s records make vignettes with the real numbers', () => {
+    const r = run(`(() => {
+      const g = createGame('vignette', { size: 'small', countries: 8 }); setPlayer(g, 0);
+      for (let i = 0; i < 3; i++) stepGame(g);
+      const C = g.countries[0], foe = g.countries.find(x => x.id !== 0 && x.alive);
+      const out = {};
+      const take = t => { const r = g.chronicle.filter(x => x.t === t && x.a.includes(0)).pop(); return r ? vignetteOf(g, r, 0) : null; };
+      declareWar(g, 0, foe.id); out.war = take('war');
+      changeGovernment(g, C, C.gov === 'democracy' ? 'junta' : 'democracy', 'revolution'); out.regime = take('regime');
+      leaderDies(g, C); out.succession = take('succession');
+      const p = g.world.provinces[C.capital];
+      chronicle(g, 'famine', [0], 0.5, { cause: 'drought', province: p.name }, [p.id]); out.famine = take('famine');
+      // Not the player's: no vignette.
+      const other = g.chronicle.find(x => !x.a.includes(0));
+      out.notOurs = other ? vignetteOf(g, other, 0) : null;
+      out.armies = [Math.round(C.army), Math.round(foe.army)];
+      return out;
+    })()`);
+    for (const k of ['war', 'regime', 'succession', 'famine']) {
+      const v = r[k];
+      assert(v && v.title && v.lines.length, k + ': a vignette with a title and lines: ' + JSON.stringify(v));
+      const text = v.title + ' ' + v.lines.join(' ') + ' ' + v.kicker;
+      assert(!/undefined|NaN|null/.test(text), k + ': no missing values: ' + text);
+    }
+    assert(r.war.flags.length === 2 && /under arms/.test(r.war.lines[0]), 'war: both flags and both armies: ' + JSON.stringify(r.war));
+    assert(/people in/.test(r.famine.lines.join(' ')), 'famine: the province\'s people: ' + JSON.stringify(r.famine));
+    assert(r.notOurs === null, 'another nation\'s record makes no vignette');
+  });
+
+  test('big moments: a nation\'s first railway is recorded once, when it opens', () => {
+    const r = run(`(() => {
+      const g = createGame('rail1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+      ensureLines(g);
+      const C = g.countries[0], provs = g.world.provinces.filter(p => p.owner === 0);
+      for (const p of provs) p.rail = 0;
+      C.econ.lines = [];
+      startLine(g, C, provs[0], 'rail', 1, 'you'); startLine(g, C, provs[1] || provs[0], 'rail', 1, 'you');
+      C.econ.lines[0].left = 1; C.econ.lines[1].left = 2;
+      runLines(g, C); runLines(g, C);
+      const recs = g.chronicle.filter(x => x.t === 'firstRailway' && x.a[0] === 0);
+      return { n: recs.length, prov: recs[0] && recs[0].d.prov, first: provs[0].name, v: recs[0] ? vignetteOf(g, recs[0], 0) : null };
+    })()`);
+    assert(r.n === 1 && r.prov === r.first, 'one record, for the first line: ' + JSON.stringify(r));
+    assert(r.v && r.v.title === 'The First Railway', 'it makes a vignette: ' + JSON.stringify(r.v));
+  });
+}
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

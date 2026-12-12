@@ -311,7 +311,7 @@ Object.assign(UI, {
       case 'event': {
         const ev = eventById(it.id);
         this.openModal({
-          art: sceneSVG(sceneForEvent(it.id), it.id + ':' + g.month), kicker: ev.approach && it.ctx && g.countries[it.ctx.from] ? `From abroad · ${esc(g.countries[it.ctx.from].name)} · ${gameDate(g)}` : `${esc(c.name)} · ${gameDate(g)}`,
+          art: sceneSVG(sceneForEvent(it.id), it.id + ':' + g.month, it.id), kicker: ev.approach && it.ctx && g.countries[it.ctx.from] ? `From abroad · ${esc(g.countries[it.ctx.from].name)} · ${gameDate(g)}` : `${esc(c.name)} · ${gameDate(g)}`,
           title: esc(ev.title), body: this.withPortrait(it.charId, `<p>${esc(it.text)}</p>`),
           buttons: eventOptions(g, c, it).map(({ o, i }) => ({
             label: `<div class="lbl">${esc(o.label)}</div><div>${describeEffects(o.fx)}</div>`, cls: 'opt',
@@ -966,6 +966,7 @@ Object.assign(UI, {
         <label class="set-check"><input type="checkbox" id="set-cb" ${cur.colorblind ? 'checked' : ''}><div><b>Colorblind-friendly palette</b><span>Uses Okabe–Ito vermilion, cream, and blue on map ramps (Stability, Living Standard, Relations) and semantic status numbers.</span></div></label>
         <label class="set-check"><input type="checkbox" id="set-hc" ${cur.highContrast ? 'checked' : ''}><div><b>High-contrast interface</b><span>Brightens text, strengthens panel borders, and adds clear keyboard focus outlines.</span></div></label>
         <label class="set-check"><input type="checkbox" id="set-rm" ${cur.reducedMotion ? 'checked' : ''}><div><b>Reduced motion</b><span>Disables interface transitions and animations. Also follows your system reduced-motion setting.</span></div></label>
+        <label class="set-check"><input type="checkbox" id="set-vg" ${cur.vignettes !== false ? 'checked' : ''}><div><b>Big moments</b><span>A few seconds of painted vignette when war is declared, a ruler is crowned, a revolution comes, famine strikes or the first railway opens. The game runs on beneath it; a click skips it.</span></div></label>
       </div>
       <div class="set-group">
         <h4>Keyboard & map controls</h4>
@@ -1007,6 +1008,7 @@ Object.assign(UI, {
         bindCheck('#set-cb', 'colorblind');
         bindCheck('#set-hc', 'highContrast');
         bindCheck('#set-rm', 'reducedMotion');
+        bindCheck('#set-vg', 'vignettes');
       },
     });
   },

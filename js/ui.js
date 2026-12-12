@@ -1462,6 +1462,8 @@ const UI = {
 
   processPending() {
     const g = App.game;
+    // The player's big moments, from the chronicle (js/vignettes.js): they play over whatever comes next.
+    if (g && typeof Vignettes !== 'undefined') Vignettes.check(g);
     if (!g || this.modalOpen()) return;
     const { toasts, next } = takePending(g);
     for (const t of toasts) this.toast(t.text, t.kind);
