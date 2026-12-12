@@ -256,6 +256,119 @@ test('named firms in politics (14b step 3): they lobby on bills with their own c
   console.log('    lobbying', (r.lobby * 100).toFixed(2) + '% of GDP-years, donations', (r.donate * 100).toFixed(2) + '%, papers bought', r.papers);
 });
 
+test('tycoons answer the government (14b step 4): threats, strikes, money abroad and home, paying generals, and the state\'s actions on firms', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('firms-ans', {}); play(g, 48);
+    const c = g.countries.find(x => x.alive && x.id !== g.player && x.firms.filter(f => !f.board && f.cash > 0 && f.jobs > 0).length >= 2 && privateOwnersAllowed(x) && x.laws.labor !== 'unions');
+    if (!c) return { none: true };
+    c.reform = null; ensureLaws(c);
+    proposeLaw(g, c, 'labor', 'unions');
+    const R = c.reform, before = firmSway(g, c, 'labor', 'unions');
+    // The owners who hate it threaten (on their own stream, so try for a while).
+    const rng = firmRng(g);
+    const haters = c.firms.filter(f => !f.board && f.jobs > 0 && firmLawView(c, f, 'labor', 'unions') <= -TYCOON_POWER.THREAT_VIEW);
+    if (!haters.length) return { nohaters: true };
+    for (let i = 0; i < 40 && !Object.keys(R.threats || {}).length; i++) firmThreats(g, c, c.firms, rng);
+    const threats = Object.keys(R.threats || {}).length, after = firmSway(g, c, 'labor', 'unions');
+    // When the bill passes, each threat is kept (a strike) or shown up as a bluff.
+    const kept0 = g.stats.firmThreatsKept || 0, bluff0 = g.stats.firmBluffs || 0;
+    enactLaw(g, c, 'labor', 'unions');
+    const resolved = (g.stats.firmThreatsKept || 0) - kept0 + (g.stats.firmBluffs || 0) - bluff0;
+    const striking = c.firms.filter(f => firmStriking(g, f)).length;
+    // A strike stops building: a striking firm starts nothing in a quarter.
+    const f = c.firms.find(x => !x.board && x.cash >= 0) || c.firms[0];
+    // The same firm in a copy of the world, not on strike, does build or buy given the same quarters.
+    const acts = (gg, ff) => (ff.built || 0) + (ff.boughtLv || 0);
+    const copy = deserializeGame(serializeGame(g)), cc0 = copy.countries[c.id], fc = cc0.firms.find(x => x.id === f.id);
+    fc.cash = 1e12; fc.ch.traits = ['ambitious']; fc.ch.bizGoal = 'empire'; fc.board = false; fc.strike = null;
+    const a0 = acts(copy, fc);
+    for (let i = 0; i < 8; i++) firmQuarter(copy, cc0, [fc]);
+    const freeActs = acts(copy, fc) - a0;
+    firmStrike(g, c, f, 24, 'a test');
+    f.cash = 1e12; f.ch.traits = ['ambitious']; f.ch.bizGoal = 'empire'; f.board = false;
+    const proj0 = c.econ.projects.filter(p => p.firm === f.id).length, b0 = acts(g, f);
+    for (let i = 0; i < 8; i++) firmQuarter(g, c, [f]);
+    const strikeHolds = freeActs > 0 && acts(g, f) === b0 && c.econ.projects.filter(p => p.firm === f.id).length === proj0;
+    // Money abroad goes through the reserves to the haven, and comes back the same way.
+    f.cash = 1e9; c.econ.reserves = Math.max(c.econ.reserves, 1e4);
+    const home0 = c.econ.reserves, out = firmFlight(g, c, f, 0.5), h = g.countries[f.haven];
+    const hres = h ? h.econ.reserves : 0, hpool = h ? h.econ.investPool : 0;
+    const flowed = out > 0 && Math.abs(home0 - c.econ.reserves - out / 1e6) < 1e-6 && f.abroad >= out;
+    const back = firmHome(g, c, f, 1);
+    const returned = back > 0 && h && Math.abs((hres - h.econ.reserves) - back / 1e6) < 1e-6 && Math.abs((hpool - h.econ.investPool) - back) < 1e-3;
+    // An unpaid regime bid: the treasury cannot pay its share, so no tycoon's money moves either.
+    const cashOf = () => c.firms.reduce((t, x) => t + (x.cash || 0), 0);
+    const tr0 = c.treasury, gov0 = c.gov, rb0 = c.regimeBid;
+    const to = Object.keys(GOVS).find(k => k !== c.gov && bidTycoons(g, c, k).back.length > 0);
+    let bidKept = true;
+    if (to) {
+      c.regimeBid = { stage: 'prepare', from: c.gov, to, kind: bidKind(c.gov, to), progress: 0, need: 99, spent: 0, leaks: 0, leak: 0, method: 'test', fled: { clerks: 0, capitalists: 0 } };
+      c.treasury = -(c.gdpNom || c.gdp) * 1.01;
+      const cash0 = cashOf(), pool0 = c.econ.investPool;
+      tickRegimeBid(g, c);
+      bidKept = cashOf() === cash0 && c.econ.investPool === pool0;
+      c.regimeBid = rb0; c.treasury = tr0;
+    }
+    // An arrested owner's money abroad leaves with them: it is not also brought home by the board.
+    const ao = c.firms.find(x => !x.board && x.levels > 0 && x !== f);
+    let arrestKept = true;
+    if (ao) {
+      ao.cash = 1e8; c.econ.reserves = Math.max(c.econ.reserves, 1e4);
+      firmFlight(g, c, ao, 0.5);
+      const abroad0 = ao.abroad, ex0 = (g.biz.exiles || []).length, lawP = c.laws.policing;
+      c.laws.policing = 'secret';
+      const ar = performAction(g, c, 'firm', 'arrest', ao);
+      c.laws.policing = lawP;
+      const ex = (g.biz.exiles || [])[(g.biz.exiles || []).length - 1];
+      ao.ch.opL = 50;
+      const back = firmHome(g, c, ao, 1);
+      arrestKept = ar.ok && abroad0 > 0 && (g.biz.exiles || []).length === ex0 + 1 && ex.money === abroad0 && back === 0 && !(ao.abroad > 0);
+    }
+    // An owner who hates the government and fears for their fortune pays a general.
+    const p = c.firms.find(x => !x.board && !(x.ch.traits || []).includes('cautious'));
+    let plotted = false, favor0 = 0, favor1 = 0, gen = null;
+    if (p && (c.generals || []).length) {
+      for (const gl of c.generals) { gl.loyalty = 40; gl.ambition = 80; }
+      p.ch.opL = -90; p.cash = 1e10; p.plot = null;
+      gen = plotGeneral(c); favor0 = gen.favor || 0;
+      for (let i = 0; i < 200 && !p.plot; i++) firmPlotQuarter(g, c, p, rng);
+      plotted = !!p.plot; favor1 = gen.favor || 0;
+    }
+    // The state's actions: investigating stops the payments; seizing gives the works to the state.
+    const inv = p ? performAction(g, c, 'firm', 'investigate', p) : { ok: false };
+    const stopped = p && !p.plot;
+    const s = c.firms.find(x => x.levels > 0 && x !== f) || c.firms.find(x => x.levels > 0);
+    let st0 = 0, held = 0;
+    for (const pr of provsOfNation(g, c)) for (const b of pr.buildings) { st0 += b.stateLvl || 0; if (b.own && b.own[s.id]) held += b.own[s.id]; }
+    const seized = performAction(g, c, 'firm', 'seize', s);
+    // Administrators take months; then the works are the state's.
+    const pending = !!s.seizure && c.firms.includes(s);
+    s.seizure.at = g.month; firmSeizures(g, c);
+    let st1 = 0, left = 0;
+    for (const pr of provsOfNation(g, c)) for (const b of pr.buildings) { st1 += b.stateLvl || 0; if (b.own && b.own[s.id]) left++; }
+    const grudge = c.firms.some(x => (x.ch.mem || []).some(m => m.k === 'rivalSeized'));
+    // A save keeps the strike and the money abroad.
+    firmFlight(g, c, f, 0.5);
+    const hh = deserializeGame(serializeGame(g)), cc = hh.countries[c.id], ff = cc.firms.find(x => x.id === f.id);
+    const saved = ff && ff.strike && ff.strike.until === f.strike.until && ff.abroad === f.abroad && ff.haven === f.haven;
+    play(g, 120);
+    return { threats, before, after, resolved, striking, strikeHolds, freeActs, bidKept, bidTested: !!to, arrestKept, flowed, returned, plotted, favor0, favor1, inv: inv.ok, stopped, seized: seized.ok && pending, st0, st1, held, left, grudge, saved, sane: __sane(g) };
+  })()`);
+  assert(!r.none && !r.nohaters, 'no nation with firms to test: ' + JSON.stringify(r));
+  assert(r.threats > 0 && r.after < r.before, 'a firm that hates a bill threatens, and the threat lowers the bill\'s support: ' + JSON.stringify(r));
+  assert(r.resolved === r.threats, 'every threat is kept or called a bluff when the bill passes: ' + JSON.stringify(r));
+  assert(r.strikeHolds, 'a firm on strike builds and buys nothing, where the same firm not on strike does: ' + JSON.stringify(r));
+  assert(r.bidKept && r.bidTested, 'when the treasury cannot pay a regime bid, the tycoons\' money does not move either');
+  assert(r.arrestKept, 'an arrested owner\'s money abroad goes into exile with them and is not brought home twice: ' + JSON.stringify(r));
+  assert(r.flowed && r.returned, 'money moved abroad goes through the reserves to the haven and comes back the same way: ' + JSON.stringify(r));
+  assert(r.plotted && r.favor1 < r.favor0, 'a hostile, threatened owner pays a general, whose favour with the leader falls: ' + JSON.stringify(r));
+  assert(r.inv && r.stopped, 'an investigation stops the payments');
+  assert(r.seized && r.st1 - r.st0 === r.held && r.left === 0 && r.grudge, 'seizing a firm gives its works to the state and the other owners remember: ' + JSON.stringify(r));
+  assert(r.saved, 'a save keeps strikes and money abroad');
+  assert(r.sane.length === 0, 'the world stays sane: ' + r.sane.slice(0, 3).join(', '));
+});
+
 test('named firms: they own levels by name, keep their books, build and buy with their own money, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
@@ -266,6 +379,10 @@ test('named firms: they own levels by name, keep their books, build and buy with
     const built = F.reduce((s, f) => s + (f.built || 0), 0), bought = F.reduce((s, f) => s + (f.boughtLv || 0), 0);
     const money = F.every(f => Number.isFinite(f.cash) && Number.isFinite(f.debt) && f.debt >= 0) && g.countries.every(c => !c.alive || (c.econ.investPool >= -1e-6));
     // Holdings never exceed a building's private levels, and every holding belongs to a firm of the province's nation.
+    // Land that changed hands this month keeps its old holdings until next month's firm step (or a load)
+    // tidies them with the nations' land lists counted again, so whether month 120 saw a conquest would
+    // decide the test: count the lists and tidy first, as the next month does.
+    refreshCores(g); refreshFirms(g);
     let over = 0, stray = 0;
     for (const p of g.world.provinces) for (const bd of p.buildings) if (bd.own) {
       let n = 0; for (const k in bd.own) { n += bd.own[k]; if (!g.countries[p.owner].firms.some(f => f.id === +k)) stray++; }
@@ -607,7 +724,8 @@ test('AI nations face crises; regional elections, referendums and the press work
     c.pc = 100; c.reform = null; c.laws.suffrage = 'universal'; const cat = 'church', opt = Object.keys(LAW_CATS.church.opts).find(o => o !== c.laws.church);
     const ref = holdReferendum(g, c, cat, opt);
     const barons = g.countries.reduce((s, x) => s + (x.barons || []).length, 0);
-    let pressOk = true; if (c.barons && c.barons.length) pressOk = pressAction(g, 0, 'court').ok;
+    // The press check, not the nation's finances: a nation left unattended for 30 years may be past borrowing, so it is given the means first.
+    let pressOk = true; if (c.barons && c.barons.length) { c.treasury = Math.max(c.treasury, 0.01 * (c.gdpNom || c.gdp)); pressOk = pressAction(g, 0, 'court').ok; }
     const h = deserializeGame(serializeGame(g));
     return { aiCrises, provOk, ref: ref.ok, barons, pressOk, reload: JSON.stringify(h.countries[0].laws) === JSON.stringify(c.laws), bad: __sane(g) }; })()`);
   assert(r.aiCrises > 0, 'AI nations never faced a crisis');
@@ -2821,7 +2939,43 @@ test('events audit: every event declares its kind, every option plays, and the s
   // Student Protests rebuilt: 63–64.
   // Socialist Agitation and the Nationalist March rebuilt from the movements (now 93 options): 69.
   // The Inflation Spiral rebuilt from money (94 options): 70. The Economic Boom from the credit cycle (95): 73. The Religious Revival from the religious movement (96): 76. Scientific Breakthrough retired (94): 76.
-  assert(S.realShare >= 74 / 94 - 1e-9, `only ${(S.realShare * 100).toFixed(0)}% of event options change something real (floor 74 of 94)`);
+  // With the world's approaches staged (an asker at war, in famine, afraid of a neighbor, strong enough to demand
+  // tribute, wanting our know-how: December 2026), 287 of 288 answers changed something real; with the events
+  // added since (321 options), 316. With a real famine staged for the relief and an independent paper for the
+  // story that breaks (its denial and its shutdown act on the papers), 318 of 321: the floor keeps a margin of
+  // three for answers with chance outcomes and new events.
+  assert(S.realShare >= 315 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 315 of 321)`);
+  for (const id of ['armsPlea', 'mediation', 'commonThreat', 'famineAid', 'tributeDemand', 'knowHow', 'scandalBreaks']) {
+    const r = rows.find(x => x.id === id);
+    assert(r && r.condHeld && r.opts.every(o => o.kind === 'real'), `the audit should stage ${id} and see every answer change something real: ` + JSON.stringify(r && r.opts.map(o => [o.label, o.kind])));
+  }
+  // The relief is seen to reach the hungry (the asker's provinces), not only to win goodwill.
+  const relief = rows.find(x => x.id === 'famineAid').opts[0];
+  assert(relief.real.includes('provinces'), 'the staged famine should let the audit see the relief reach the stricken provinces: ' + JSON.stringify(relief.real));
+  const story = rows.find(x => x.id === 'scandalBreaks').opts;
+  assert(story[1].real.includes('barons') && story[2].real.includes('barons'), 'denying the story and shutting the papers should act on the papers: ' + JSON.stringify(story.map(o => o.real)));
+});
+
+test('famine relief: the money that leaves the giver reaches the hungry, and none is lost or made when the famine has passed', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('relief-t', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], F = g.countries.find(o => o.alive && o.id !== c.id && !atWarWith(g, o.id, c.id));
+    const p = provincesOf(g, F.id).find(q => q.pops && (q.pops.peasants || 0) + (q.pops.laborers || 0) >= 1);
+    const wealth = () => provincesOf(g, F.id).reduce((s, q) => s + Object.entries(q.wealth || {}).reduce((a, [t, w]) => a + w * (q.pops[t] || 0), 0), 0);
+    const play = () => { const t0 = c.treasury, f0 = F.treasury, w0 = wealth(); resolveEvent(g, { id: 'famineAid', ctx: { from: F.id } }, 0); return { gave: t0 - c.treasury, fGot: F.treasury - f0, landed: (wealth() - w0) / 1e6 / apPl(F) }; };
+    p.famine = { since: g.month, cause: 'drought', dead: 0 };
+    const during = play();
+    p.famine = undefined;
+    for (const q of provincesOf(g, F.id)) q.famine = undefined;
+    const after = play();
+    return { during, after, pl: apPl(c) };
+  })()`);
+  assert(r.during.gave > 0, 'the giver pays for the relief: ' + JSON.stringify(r));
+  assert(Math.abs(r.during.fGot) < 1e-9, 'the stricken government passes on all it received, no more and no less: ' + JSON.stringify(r));
+  assert(Math.abs(r.during.landed - r.during.gave / r.pl) < 1e-6 * Math.max(1, r.during.gave), 'what the giver paid lands in the hungry\'s savings: ' + JSON.stringify(r));
+  assert(r.after.gave === 0 && r.after.fGot === 0 && Math.abs(r.after.landed) < 1e-12, 'with the famine over, no money moves: ' + JSON.stringify(r));
 });
 
 test('national goals journal: goals come from the numbers, pledges are kept or broken, and AI nations keep journals too', () => {
@@ -3281,6 +3435,26 @@ test('AI governments weigh the newer economic events, the war hero and the arms 
   assert(top(r.armsH) === 0 && top(r.armsC) === 2, 'an honest ruler prosecutes the arms profiteers, a corrupt one hushes it up: ' + S([r.armsH, r.armsC]));
   assert(r.dockR[1] > r.dockA[1] && r.dockA[2] > r.dockR[2], 'the market right hires day-laborers, a strapped junta charges foreign hulls: ' + S([r.dockR, r.dockA]));
   assert(top(r.shipsR) === 2 && top(r.shipsM) === 1 && r.shipsL[2] < r.shipsR[2], 'the right lets merchant lines buy, a militarist junta builds gunboats: ' + S([r.shipsL, r.shipsR, r.shipsM]));
+});
+
+test('AI governments weigh kin across the frontier and the veterans\' camp by their politics and their neighbor', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw7', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
+    const o = g.countries.find(x => x.alive && x.id !== c.id);
+    const weigh = (id, set, ctx) => { const ev = eventById(id), save = [c.ideo.econ, c.ideo.auth, c.gov, c.leader.traits, c.relations[o.id]];
+      set(); const w = ev.options.map((x, i) => aiOptionWeight(g, c, ev, x, i, ctx || {}));
+      [c.ideo.econ, c.ideo.auth, c.gov, c.leader.traits, c.relations[o.id]] = save; return w; };
+    return {
+      kinFriend: weigh('borderSmugglersKin', () => { c.ideo.auth = -0.6; c.ideo.econ = 0.4; c.gov = 'democracy'; c.leader.traits = ['diplomat']; c.relations[o.id] = 40; }, { other: o.id }),
+      kinFoe: weigh('borderSmugglersKin', () => { c.ideo.auth = 0.8; c.ideo.econ = 0; c.gov = 'junta'; c.leader.traits = ['paranoid']; c.relations[o.id] = -60; }, { other: o.id }),
+      vetFree: weigh('veteransMarch', () => { c.ideo.auth = -0.4; c.gov = 'democracy'; c.leader.traits = []; }),
+      vetCruel: weigh('veteransMarch', () => { c.ideo.auth = 0.9; c.gov = 'absMonarchy'; c.leader.traits = ['cruel']; }),
+      vetJunta: weigh('veteransMarch', () => { c.ideo.auth = 0.9; c.gov = 'junta'; c.leader.traits = ['cruel']; }),
+    };
+  })()`);
+  const S = JSON.stringify, top = w => w.indexOf(Math.max(...w)), last = w => w[w.length - 1];
+  assert(top(r.kinFriend) === 0 && top(r.kinFoe) === 1, 'a liberal diplomat friendly with the neighbor signs the frontier accord, a paranoid junta that dislikes it keeps the customs posts: ' + S([r.kinFriend, r.kinFoe]));
+  assert(last(r.vetCruel) > last(r.vetFree) * 3 && last(r.vetJunta) < last(r.vetCruel), 'a cruel autocrat clears the veterans\' camp far more often than a free state, and the army\'s own regime less: ' + S([r.vetFree, r.vetCruel, r.vetJunta]));
 });
 
 test('AI governments answer the rest of the newer events by their politics and their leader', () => {
@@ -4669,26 +4843,43 @@ test('control of the provinces (13g step 2): soldiers, crackdowns and the offici
     const ctl = provControl(p), draft1 = provDraft(p), bite1 = provBite(p), share1 = c._draftShare, want1 = armyTarget(c);
     const jobs1 = provinceJobs(c, p).soldiers;
     // Separatists there: the police arrest fewer of them than where the state holds the land.
-    const weakBite = biteOver([p]), fullBite = biteOver(mine.filter(x => x.core === c.id && provControl(x) >= CONTROL.FULL));
+    const firm = mine.filter(x => x !== p && provControl(x) >= CONTROL.FULL), firmN = firm.length;
+    const weakBite = biteOver([p]), fullBite = biteOver(firm);
     p.core = core0; p.conquered = conq0; p.cult = cult0; updateReach(g, c);
     // The officials: where few posts are filled, the administration is spread thinner there.
-    const f0 = p.fill.officials; p.fill.officials = 0; updateReach(g, c);
+    const f0 = p.pops.officials; p.pops.officials = 0; updateReach(g, c);
     const unstaffed = provControl(p), unstaffedWhy = (p._ctlWhy || []).some(e => e[0] === 'admin');
-    p.fill.officials = f0; updateReach(g, c);
+    p.pops.officials = f0; updateReach(g, c);
+    // More police money opens more officials' posts, but does not count against the posts filled.
+    const pol0 = c.policy.police; c.policy.police = 8; p.pops.officials = p.pop * OFFICIAL_POSTS * 1.1;
+    updateReach(g, c); const policed = p._ctlStaffed, morePosts = provinceJobs(c, p).officials > p.pops.officials;
+    c.policy.police = pol0; p.pops.officials = f0; updateReach(g, c);
+    // An occupied province gives us no men and our police do not reach it.
+    // Minorities barred from office do not serve: the same posts, filled by those barred, leave it thinly run.
+    const ex0 = p.excl; p.pops.officials = p.pop * OFFICIAL_POSTS * 1.5; updateReach(g, c); const openStaffed = p._ctlStaffed;
+    p.excl = 0.9; updateReach(g, c); const barredStaffed = p._ctlStaffed, barredWhy = (p._ctlWhy || []).some(e => e[0] === 'admin');
+    p.excl = ex0; p.pops.officials = f0; updateReach(g, c);
+    // A province that changes hands is not read at its old owner's hold.
+    const own0 = p.owner; p.owner = (c.id + 1) % g.countries.length; const handed = provDraft(p) === 1 && !ctlCurrent(p); p.owner = own0;
+    p.occ = (c.id + 1) % g.countries.length; updateReach(g, c); const occDraft = provDraft(p), occBite = provBite(p); p.occ = undefined; updateReach(g, c);
     const staffed = provControl(p);
     // The movement crackdown bites only as far as the police reach.
     const M = ensureMovements(c), k = MOVEMENT_KEYS[0];
     M[k].support = 40; M[k].radicalism = 20; c._bite = 1; suppressMovement(g, c, k); const full = M[k].support;
     M[k].support = 40; c._bite = 0.5; suppressMovement(g, c, k); const half = M[k].support;
     updateReach(g, c);
-    return { draft0, bite0, share0, nbite0, want0, jobs0, ctl, draft1, bite1, share1, want1, jobs1, weakBite, fullBite, unstaffed, unstaffedWhy, staffed, full, half, K: CONTROL, bad: __sane(g) };
+    return { draft0, bite0, share0, nbite0, want0, jobs0, ctl, draft1, bite1, share1, want1, jobs1, weakBite, fullBite, firmN, policed, morePosts, openStaffed, barredStaffed, barredWhy, handed, occDraft, occBite, unstaffed, unstaffedWhy, staffed, full, half, K: CONTROL, bad: __sane(g) };
   })()`);
   assert(r.draft0 > 0.9 && r.bite0 > 0.9, 'a province held firmly gives its men and its police reach its people: ' + JSON.stringify(r));
   assert(r.draft1 < r.draft0 - 0.02 && Math.abs(r.draft1 - r.ctl / r.K.FULL) < 1e-9, 'a fresh conquest of another people gives fewer men, as far as control holds: ' + JSON.stringify(r));
   assert(r.bite1 < r.bite0 - 0.02, 'and the police reach fewer of its people');
   assert(r.share1 < r.share0 && r.want1 < r.want0, 'the nation can call up fewer men and wants a smaller army: ' + JSON.stringify(r));
   assert(r.jobs1 < r.jobs0, 'fewer recruits are sought in the weakly held province: ' + JSON.stringify(r));
-  assert(r.weakBite < r.fullBite, 'separatist arrests reach fewer where the hold is weak');
+  assert(r.firmN > 0 && r.weakBite < r.fullBite, 'separatist arrests reach fewer where the hold is weak: ' + JSON.stringify(r));
+  assert(r.morePosts && r.policed === 1, 'police money opens more posts, but a province with the posts it needs filled (and a little over, for the retired) counts as fully staffed: ' + JSON.stringify(r));
+  assert(r.openStaffed === 1 && r.barredStaffed < 0.3 && r.barredWhy, 'minorities barred from office leave the posts empty and the administration thin: ' + JSON.stringify(r));
+  assert(r.handed, "a province that changes hands is not read at its old owner's hold");
+  assert(r.occDraft === 0 && r.occBite === 0, 'an occupied province gives no men and the police do not reach it');
   assert(r.unstaffed < r.staffed && r.unstaffedWhy, 'a province whose officials posts stand empty is held less firmly, and says so: ' + JSON.stringify(r));
   assert(r.half > r.full, 'a crackdown where the police reach half the people leaves the movement stronger: ' + JSON.stringify(r));
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
@@ -4727,6 +4918,87 @@ test('the reach of the state: remote provinces off the lines collect less tax, r
   assert(r.base < r.baseFull, 'a nation with remote provinces collects less tax than with full reach: ' + JSON.stringify(r));
   if (r.far) assert(r.incFar > r.incFull, 'the people of remote provinces keep what is not collected: ' + JSON.stringify(r));
   assert(r.taxGain > 0 && r.capGain, 'a railway toward remote provinces brings taxes within reach, and the ministries count them: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
+test('railway upkeep: paid first from the line fund; a network left unpaid decays at its rate, least useful lines first, in a federation too', () => {
+  const r = run(`(() => {
+    const g = createGame('upkeep1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const lv = k => g.world.provinces.reduce((s, p) => s + (p.owner === k.id ? (p.rail || 0) + (p.port || 0) : 0), 0);
+    const c = g.countries.filter(k => k.alive && k.id !== 0).sort((x, y) => lv(y) - lv(x))[0], E = c.econ;
+    const levels = () => lv(c), mine = () => provincesOf(g, c.id);
+    const yearly = lineUpkeepOf(g, c), l0 = levels(), keep = mine().map(p => [p.rail || 0, p.port || 0]);
+    // Money enough for two years: the upkeep is paid from the fund, step by step, and nothing decays.
+    E.lineFund = yearly * 10; E.lineShort = 0; E.lineDecay = 0;
+    const steps = 24;
+    for (let m = 0; m < steps; m++) keepUpLines(g, c);
+    const kept = levels() === l0, spent = Math.abs((yearly * 10 - E.lineFund) - steps * perYear(yearly)) < yearly * 0.01;
+    const shown = E.lineUpkeep && Math.abs(E.lineUpkeep.yearly - yearly) < yearly * 1e-6 && E.lineUpkeep.paid === 1;
+    // Nothing to pay with for ten years: the network loses DECAY of its levels a year once neglect has set in
+    // (about half a year, the smoothing of E.lineShort).
+    const decaySteps = 120;
+    for (let m = 0; m < decaySteps; m++) { E.lineFund = 0; keepUpLines(g, c); }
+    const l1 = levels(), years = yearsOf(decaySteps * TIME.STEP_MONTHS);
+    const expected = l0 * Math.exp(-INFRA.DECAY * (years - 0.5));
+    const short = E.lineShort;
+    // The order of decay against what each level is really worth: its output, and the taxes actually lost when
+    // control is worked out again without it (updateReach). The level lost must be the one worth least for its
+    // upkeep; and what the ministries reckon a level loses (or adds) in taxes must be what control then collects.
+    // On a large map with a large nation and few lines, where distance costs taxes.
+    const w = createGame('reach1', { model: 'continents', size: 'large', countries: 8 });
+    ensureLines(w); for (const p of w.world.provinces) { p.rail = 0; p.port = 0; }
+    tick(w); w.pending.length = 0;
+    const n = w.countries.filter(x => x.alive).sort((a, b) => provincesOf(w, b.id).length - provincesOf(w, a.id).length)[0], N = n.econ;
+    provincesOf(w, n.id).forEach((p, i) => { if (p.id === n.capital || i % 8 === 0) p.rail = (p.rough || 0) > 0.5 ? 3 : 1 + (i % 2); if (p.coastal && i % 4 === 0) p.port = 1; });
+    const owed = ps => ps.map(p => [p, provReach(p)]);
+    const taxDiff = (before, sign) => yearlyOf(before.reduce((s, [q, r0]) => { const d = (provReach(q) - r0) * sign; return s + (d > 0 && q._taxOwed > 0 ? d * q._taxOwed : 0); }, 0));
+    const round = () => {
+      updateReach(w, n);
+      const ps = provincesOf(w, n.id), before = owed(ps), cands = [];
+      let worstErr = 0;
+      for (const p of ps) for (const kind of ['rail', 'port']) {
+        const lvl = p[kind] || 0;
+        if (!lvl || linePending(n, p, kind)) continue;
+        const est = lineTaxGain(w, n, p, kind, -1);
+        p[kind] = lvl - 1; updateReach(w, n);
+        const lost = taxDiff(before, -1), out = lineGain(p, kind);
+        p[kind] = lvl; updateReach(w, n);
+        worstErr = Math.max(worstErr, Math.abs(est - lost) / Math.max(1, lost, est));
+        cands.push({ id: p.id, kind, lvl, tax: lost, v: (out + lost) / levelUpkeep(n, p, kind, lvl) });
+      }
+      // Building: the same reckoning one level up, where it can still go up.
+      for (const p of ps.slice(0, 8)) for (const kind of ['rail', 'port']) {
+        if (lineBlocked(w, n, p, kind)) continue;
+        const est = lineTaxGain(w, n, p, kind, 1), lvl = p[kind] || 0;
+        p[kind] = lvl + 1; updateReach(w, n);
+        const gain = taxDiff(before, 1);
+        p[kind] = lvl; updateReach(w, n);
+        worstErr = Math.max(worstErr, Math.abs(est - gain) / Math.max(1, gain, est));
+      }
+      N.lineFund = 0; N.lineShort = 1; N.lineDecay = 1 - 1e-9;
+      keepUpLines(w, n);
+      const lostNow = cands.filter(x => (w.world.provinces[x.id][x.kind] || 0) < x.lvl);
+      const least = Math.min(...cands.map(x => x.v));
+      return { lost: lostNow.length, taxed: cands.filter(x => x.tax > 0).length, ok: lostNow.length === 1 && lostNow[0].v <= least * (1 + 1e-6) + 1e-9, v: lostNow.map(x => x.v), least, worstErr };
+    };
+    const unitary = [round(), round(), round()];
+    federalize(w, n);
+    const fedStates = new Set(provincesOf(w, n.id).map(p => p.state)).size;
+    const federal = [round(), round(), round()];
+    return { yearly, l0, l1, expected, kept, spent, shown, short, unitary, federal, fedStates, bad: __sane(g).concat(__sane(w)) };
+  })()`);
+  assert(r.yearly > 0, 'lines cost upkeep: ' + JSON.stringify(r));
+  assert(r.kept && r.spent, 'with the fund full the upkeep is paid from it and nothing decays: ' + JSON.stringify(r));
+  assert(r.shown, 'the upkeep is kept as a yearly figure with the share paid: ' + JSON.stringify(r));
+  assert(r.l1 < r.l0 && Math.abs(r.l1 - r.expected) <= 1.5, 'ten years without upkeep cost the network about DECAY of its levels a year: ' + JSON.stringify(r));
+  assert(r.short > 0.9, 'the neglect is measured: ' + JSON.stringify(r));
+  assert(r.fedStates >= 2, 'the federation has states: ' + JSON.stringify(r));
+  for (const [name, rounds] of [['unitary', r.unitary], ['federal', r.federal]]) for (const x of rounds) {
+    assert(x.lost === 1 && x.ok, `${name}: one level is lost, the one worth least for its upkeep: ` + JSON.stringify(x));
+    if (name === 'unitary') assert(x.taxed > 0, `${name}: some levels hold taxes within reach: ` + JSON.stringify(x));
+    assert(x.worstErr < 0.01, `${name}: the taxes a level adds or loses are reckoned as control collects them: ` + JSON.stringify(x));
+  }
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
@@ -5540,6 +5812,48 @@ test('the campaign can be completed', () => {
     return { ended: cs.ended, step: cs.step, ending: cs.ending && cs.ending.title, months: g.month }; })()`);
   assert(r.ended, 'campaign stuck at step ' + r.step + ' after ' + r.months + ' months');
   assert(r.ending, 'no ending');
+});
+
+// Sound (ROADMAP 14r): what is heard is read from what life on the map draws and from the game, never invented.
+test('sound: every map sound has a source on screen, idle works are silent, zoomed out is quieter, mood reads real battles', () => {
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'audio.js'), 'utf8');
+  const bad = src.split('\n').filter(l => /\b(g|game|App\.game|c)\.[a-zA-Z0-9_$.]+\s*(=[^=]|\+=|-=)/.test(l.replace(/\/\/.*$/, '').replace(/\b\w+\.gain\.value\s*=/g, '')));
+  assert(!bad.length, 'audio.js writes to the game: ' + bad.join(' | '));
+  const { ctx, run: runLocal } = loadGame();
+  vm.runInContext(src, ctx, { filename: 'audio.js' });
+  const r = runLocal(`(() => {
+    const view = { w: 1000, h: 600, pxt: 60, year: 1900 };
+    const works = (run, idle, x) => ({ kind: 'works', x, y: 300, w: { run, idle } });
+    const s1 = audioSceneOf([works(0, 4, 500)], view);
+    const s2 = audioSceneOf([works(4, 0, 500)], view);
+    const left = audioSceneOf([works(4, 0, 100)], view);
+    const far = audioSceneOf([works(4, 0, 500)], Object.assign({}, view, { pxt: 1 }));
+    const none = audioSceneOf([], view);
+    const ships = audioSceneOf([{ kind: 'trade', x: 500, y: 300, sea: true, vh: { leg: 'sea', fade: 1 } }, { kind: 'trade', x: 520, y: 300, sea: true, vh: { leg: 'port', fade: 1 } }, { kind: 'trade', x: 400, y: 300, sea: false, vh: { leg: 'rail', fade: 1 } }], view);
+    const modern = audioSceneOf([], Object.assign({}, view, { year: 1970 }));
+    const g = createGame('snd', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const before = JSON.stringify(g.countries.map(c => [c.unrest, c.gdp]));
+    g.wars = [{ a: [0], b: [1], battles: [{ m: g.month - 3, p: 0, deadA: 1, deadD: 1 }, { m: g.month, p: g.countries[1].capital, deadA: 900, deadD: 1200 }] }];
+    const mood = audioMoodOf(g, 0);
+    const after = JSON.stringify(g.countries.map(c => [c.unrest, c.gdp]));
+    return { idle: s1.beds.works.level, runs: s2.beds.works.level, pan: left.beds.works.pan, far: far.beds.works.level,
+      none: Object.values(none.beds).every(b => b.level === 0) && !Object.keys(none.src).length,
+      sea: ships.beds.sea.level, port: (ships.src.port || []).length, train: (ships.src.train || []).length, steam: s1.steam, steamers: s1.steamers, modern: modern.steam,
+      battles: mood.battles.length, mine: mood.battles[0] && mood.battles[0].mine, same: before === after,
+      calm: audioUnrestLevel(20), angry: audioUnrestLevel(90) };
+  })()`);
+  assert(r.idle === 0, 'an idle works should be silent: ' + r.idle);
+  assert(r.runs > 0.3, 'a running works should be heard: ' + r.runs);
+  assert(r.pan < -0.5, 'a works on the left of the screen should be heard on the left: ' + r.pan);
+  assert(r.far < r.runs * 0.5, 'zoomed out should be quieter: ' + r.far + ' vs ' + r.runs);
+  assert(r.none, 'nothing on screen should make no sound');
+  assert(r.sea > 0 && r.port === 1 && r.train === 1, 'ships, a port and a train should each be heard: ' + JSON.stringify(r));
+  assert(r.steam && r.steamers && !r.modern, 'steam trains and steamers in 1900, diesel by 1970');
+  assert(r.battles === 1 && r.mine, 'only this month\'s battles sound, the player\'s war marked: ' + r.battles);
+  assert(r.same, 'reading the mood changed the game');
+  assert(r.calm === 0 && r.angry === 1, 'unrest: a calm country is quiet, a furious one a full crowd');
 });
 
 // Code hygiene (QA audit, November 2026): the scripts are classic globals, so a name defined in two
