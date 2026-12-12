@@ -20,6 +20,14 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
   const r = run(`(() => {
     const g = createGame(${JSON.stringify(seed)}, { model: ${JSON.stringify(model)}, countries: 14 });
     const picks = [], regimes = [], wars = [];
+    // Regime changes as g.stats.regimeChanges counts them: each count comes with a 'regime' record in
+    // the chronicle (sim.js changeGov, civilwar.js reunification), so a change of government that the
+    // stats do not count (a civil war's split sides, a nation's own name and flag) is not counted here.
+    const keepChronicle = chronicle;
+    chronicle = (game, t, actors, x, d, provinces) => {
+      if (game === g && t === 'regime') for (const id of actors || []) regimes.push({ m: game.month, c: id });
+      return keepChronicle(game, t, actors, x, d, provinces);
+    };
     const keep = resolveEventFor;
     resolveEventFor = (game, c, e, i, ctx) => {
       if (e.id === ${JSON.stringify(EVENT)}) {
@@ -28,17 +36,18 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
       }
       return keep(game, c, e, i, ctx);
     };
-    const govs = g.countries.map(c => c.gov), seen = new Set();
+    ensurePeoples(g); tickPeoples(g); // as the balance report does, so the worlds are the same
+    const seen = new Set();
     for (let m = 0; m < ${YEARS} * 12; m++) {
       tick(g); g.pending.length = 0;
-      g.countries.forEach((c, k) => { if (c.alive && c.gov !== govs[k]) { regimes.push({ m: g.month, c: k }); govs[k] = c.gov; } });
       for (const w of g.wars) if (!seen.has(w.id)) { seen.add(w.id); wars.push({ m: g.month, a: w.a.slice(), b: w.b.slice() }); }
     }
-    resolveEventFor = keep;
+    resolveEventFor = keep; chronicle = keepChronicle;
     const labels = (EVENTS.find(e => e.id === ${JSON.stringify(EVENT)}) || { options: [] }).options.map(o => o.label);
     return { picks, regimes, wars, labels, end: g.month, rc: g.stats.regimeChanges };
   })()`);
   worlds++; regimeChanges += r.rc;
+  if (r.regimes.length !== r.rc) console.warn(`${seed}: ${r.regimes.length} regime records against ${r.rc} counted`);
   for (const p of r.picks) {
     const until = p.m + WITHIN * 12;
     if (until > r.end) continue; // too late in the run to see what follows

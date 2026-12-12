@@ -745,11 +745,11 @@ EVENTS.push(
       // disloyal general who could turn the glory into a coup, send them to a staff desk.
       { label: 'Award the highest decoration and hold a parade', fx: { approval: 5, military: 6 },
         ai: (game, c, ctx) => {
-          const g = charById(c, ctx.gen), risky = g && (g.ambition || 50) > 60 && (g.loyalty || 50) < 45;
+          const g = charById(c, ctx.gen), risky = g && (g.ambition ?? 50) > 60 && (g.loyalty ?? 50) < 45;
           return Math.max(0.05, 0.6 + (evTrait(c, 'populist') || evTrait(c, 'militarist') || evTrait(c, 'charismatic') ? 0.5 : 0)
             + Math.max(0, 50 - (c.legitimacy || 50)) / 50 - (risky ? 0.4 : 0) - (evTrait(c, 'paranoid') ? 0.4 : 0));
         },
-        run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) { g.favor = (g.favor || 0) + 15; g.ambition = clamp((g.ambition || 50) + 12, 0, 100); g.skills.mil = clamp((g.skills.mil || 5) + 1, 1, 10); } return 'The nation cheers its hero—and the general knows their own weight.'; } },
+        run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) { g.favor = (g.favor || 0) + 15; g.ambition = clamp((g.ambition ?? 50) + 12, 0, 100); g.skills.mil = clamp((g.skills.mil || 5) + 1, 1, 10); } return 'The nation cheers its hero—and the general knows their own weight.'; } },
       { label: 'Bring them into the cabinet as Defense Minister', fx: { military: 4 },
         ai: (game, c, ctx) => {
           const g = charById(c, ctx.gen), able = g ? ((g.skills && g.skills.mil) || 5) / 10 : 0.5;
@@ -765,10 +765,10 @@ EVENTS.push(
         } },
       { label: 'Quietly reassign them to a staff desk behind the lines', fx: { military: -5 },
         ai: (game, c, ctx) => {
-          const g = charById(c, ctx.gen), risky = g && (g.ambition || 50) > 60 && (g.loyalty || 50) < 45;
+          const g = charById(c, ctx.gen), risky = g && (g.ambition ?? 50) > 60 && (g.loyalty ?? 50) < 45;
           return 0.1 + (evTrait(c, 'paranoid') ? 0.8 : 0) + (risky ? 0.7 : 0) - 0.3 * (GOVS[c.gov].base.military || 0);
         },
-        run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) { g.favor = (g.favor || 0) - 16; g.ambition = clamp((g.ambition || 50) - 8, 0, 100); } return 'The papers lose interest, though the officer corps notices the slight.'; } },
+        run: (game, c, ctx) => { const g = charById(c, ctx.gen); if (g) { g.favor = (g.favor || 0) - 16; g.ambition = clamp((g.ambition ?? 50) - 8, 0, 100); } return 'The papers lose interest, though the officer corps notices the slight.'; } },
     ],
   },
   {
@@ -869,7 +869,7 @@ EVENTS.push(
         ai: (game, c) => 0.3 + Math.max(0, c.ideo.auth) * 0.6,
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.14; return 'Voters rally to the government, though constitutional lawyers bristle.'; } },
       { label: 'Pack the court with loyal appointees', fx: { legitimacy: -12, freedom: -6, intelligentsia: -10 },
-        ai: (game, c) => 0.05 + Math.max(0, c.ideo.auth) * 1.0 * ((c.leader && c.leader.ambition) || 50) / 50,
+        ai: (game, c) => 0.05 + Math.max(0, c.ideo.auth) * 1.0 * ((c.leader && c.leader.ambition) ?? 50) / 50,
         run: (game, c) => { const rp = typeof rulingPartyObj === 'function' ? rulingPartyObj(c) : null; if (rp) rp.boost = (rp.boost || 0) + 0.18; evMoveShift(c, 'liberal', 2, 12); return 'Compliant justices reverse the ruling, shaking confidence in the courts.'; } },
     ],
   },
@@ -1029,8 +1029,9 @@ EVENTS.push(
     },
     options: [
       // AI governments: liberal and free-trading states and diplomats sign; the authoritarian, the paranoid
-      // and a government that dislikes this neighbor keep the customs posts. (Measured: what follows either
-      // answer, regime changes and wars with that neighbor within five years, is the same; tools/event-aftermath.js.)
+      // and a government that dislikes this neighbor keep the customs posts. (Measured, tools/event-aftermath.js:
+      // without these weights either answer is followed by a regime change within five years about as often;
+      // with them, the customs posts go to the governments likelier to fall or fight anyway.)
       { label: 'Sign the frontier accord and open local trade', fx: { business: 3, approval: 2 },
         ai: (game, c, ctx) => Math.max(0.05, 0.6 + Math.max(0, -c.ideo.auth) * 0.6 + Math.max(0, c.ideo.econ) * 0.3
           + (evTrait(c, 'diplomat') ? 0.4 : 0) + (ctx.other != null ? clamp(relation(game, c.id, ctx.other) / 100, -0.5, 0.5) : 0)),
