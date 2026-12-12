@@ -168,7 +168,8 @@ test('save and load round-trip', () => {
   // and the services (14m step 1: five more in every nation's maps and five more kinds of building, 8.7e5),
   // and power and fuel (14j step 3: electric power in every nation's maps, three kinds of station, the works changing drives;
   // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some).
-  // then buildings that wear out (issue 354: each worn works' wear, and the share running of works being mended, about 3%).
+  // then buildings that wear out (issue 354: each worn works' wear, and the share running of works being mended, about 3%:
+  // 9.0e5 before it, 9.24e5 after).
   assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
 });
 
@@ -996,12 +997,14 @@ test('manpower from the pops: the army is the men who joined, recruited from the
   const r = run(`(() => {
     // People at month 18: a nation that lost land since lost the soldiers living there at once, and its army
     // dwindles to the men left over a few months (sim.js), so it is left out of the check below.
-    const pop18 = {};
-    const mk = () => { const g = createGame('manpower1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; if (i === 17) for (const c of g.countries) pop18[c.id] = c.pop; } return g; };
+    const pop18 = {}, mob12 = {};
+    const mk = () => { const g = createGame('manpower1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; if (i === 17) for (const c of g.countries) pop18[c.id] = c.pop; if (i >= 12) for (const c of g.countries) if (c.mobilized) mob12[c.id] = true; } return g; };
     const a = mk(), b = mk();
     // So does a nation whose state was remade in the last year: the new regime wants fewer soldiers, they are
     // discharged at once, and the army dwindles to them over the months that follow.
-    const gaps = a.countries.filter(c => c.alive && c.army > 1000 && c.pop > pop18[c.id] * 0.95 && !(c.prevGov && c.monthsInRegime < 12)).map(c => (c.army - c.econ.N.soldiers) / c.army);
+    // A nation that stood down a call-up in the last year is left out for the same reason: the men called up go
+    // home at once, and the army shrinks to those left over the months after.
+    const gaps = a.countries.filter(c => c.alive && c.army > 1000 && c.pop > pop18[c.id] * 0.95 && !(c.prevGov && c.monthsInRegime < 12) && !mob12[c.id]).map(c => (c.army - c.econ.N.soldiers) / c.army);
     // A sudden build-up: the army grows only as the men come in.
     const ca = a.countries[0], cb = b.countries[0];
     // Both at war with the same neighbor (mobilization lasts only in war); only one mobilizes.
