@@ -196,13 +196,14 @@ function drawTradeCredit(game, c, billM) {
 // a recent default; a state's own debt crisis does not stop suppliers selling to private buyers). The rate is the
 // market rate the nation pays abroad. ownStep and wantStep: each buyer's own means and wants this step (the import cap).
 function planTradeCredit(game, alive, ownStep, wantStep) {
-  const TC = TRADE_CREDIT, supply = {}, bankShare = {};
+  const TC = TRADE_CREDIT, supply = {}, bankShare = {}, lent = {};
   let totalSupply = 0;
+  for (const c of alive) for (const k in c.tradeCredit || {}) lent[k] = (lent[k] || 0) + c.tradeCredit[k].owed;
   for (const L of alive) {
     const E = L.econ, exM = Math.max(0, E.exportEarn || 0);
     let s = 0;
     if (exM > 0) {
-      const room = TC.LENT_MONTHS * exM - tcLentOf(game, L);
+      const room = TC.LENT_MONTHS * exM - (lent[L.id] || 0);
       const spare = Math.max(0, E.reserves - reserveTarget(L) * TC.KEEP);
       const bf = clamp(bankHealth(L), 0, 1) * TC.BANK;
       const pool = Math.max(0, E[tcPoolKey(L)]) / 1e6 * smooth(TC.OWNER_LEND);
