@@ -22,8 +22,8 @@ const SIM_COMMANDS = [
   'setRefugeeAid', 'setRefugeeStance', 'sendExpedition', 'withdrawGarrison', 'setMobilized', 'setPosture', 'setBlocTariff', 'budgetAction',
   // Actions of every kind.
   'performDomestic', 'performDiplo', 'performEmpire', 'performRegimeAction', 'attemptRegimeChange', 'callOffRegimeBid', 'characterAction',
-  'coalitionAction', 'federalAction', 'figureAction', 'igAction', 'lawAction', 'movementAction', 'pressAction', 'separatismAction',
-  'appointMinister', 'dismissMinister', 'proposeLaw', 'holdReferendum', 'forcedRemoval', 'negotiatePeace', 'releaseNation',
+  'coalitionAction', 'federalAction', 'figureAction', 'firmAction', 'igAction', 'lawAction', 'movementAction', 'pressAction', 'separatismAction',
+  'appointMinister', 'dismissMinister', 'proposeLaw', 'holdReferendum', 'forcedRemoval', 'haltRemoval', 'negotiatePeace', 'releaseNation',
   // Money and crises.
   'answerCurrencyRun', 'answerDebtCrisis', 'answerPaymentsCrisis', 'payInterestPrice', 'rescueBanks', 'playerDefault',
   // Blocs.

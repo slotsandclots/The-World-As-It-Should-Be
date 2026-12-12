@@ -347,13 +347,13 @@ Object.assign(UI, {
           body += `<p class="good">The <b>${esc(winner.name)}</b> wins an outright majority. Legitimacy is renewed.</p>`;
           this.openModal({ art: sceneSVG('election', 'win' + g.month), kicker: 'The people have spoken', title: 'Election Victory', body, buttons: [{ label: 'Continue', cls: 'primary' }] });
         } else {
-          const chance = clamp(c.factions.military / 100 * 0.9 - 0.05, 0.05, 0.9);
+          const chance = refusalOdds(g, c);
           body += `<p>The <b>${esc(winner.name)}</b> has won. Will you accept the people's verdict?</p>
             <p class="small muted">If you concede, you keep guiding the nation under the new government. If you refuse, you need the army behind you (military loyalty ${Math.round(c.factions.military)}).</p>`;
           this.openModal({
             art: sceneSVG('election', 'loss' + g.month), kicker: 'The people have spoken', title: 'Election Defeat', body, buttons: [
               { label: 'Concede gracefully', cls: 'primary', fn: () => { const r = resolveElectionLoss(g, 'concede'); this.toast(r.msg, 'info'); } },
-              { label: `Refuse to step down (${pct(chance)} chance the army backs you)`, cls: 'danger', fn: () => { const r = resolveElectionLoss(g, 'refuse'); this.openModal({ title: r.ok ? 'The Republic Is Dead' : 'Coup Failed', body: `<p>${esc(r.msg)}</p>`, buttons: [{ label: 'Continue', cls: 'primary' }] }); } },
+              { label: `Refuse to step down (about ${pct(chance)} chance it sticks)`, cls: 'danger', fn: () => { const r = resolveElectionLoss(g, 'refuse'); this.openModal({ title: r.ok ? 'The Results Are Annulled' : 'Coup Failed', body: `<p>${esc(r.msg)}</p>`, buttons: [{ label: 'Continue', cls: 'primary' }] }); } },
             ],
           });
         }
@@ -643,7 +643,7 @@ Object.assign(UI, {
       }
       this.openModal({
         title: 'Remaking the State', wide: true, dismiss: true, body,
-        buttons: (B.stage === 'prepare' ? [{ label: 'Call it off', cls: 'danger', title: 'Those paid so far keep the money, and the officers resent being dropped', fn: () => { const r = callOffRegimeBid(g, c); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); } }] : []).concat([{ label: 'Close' }]),
+        buttons: (B.stage === 'prepare' && !B.carried ? [{ label: 'Call it off', cls: 'danger', title: 'Those paid so far keep the money, and the officers resent being dropped', fn: () => { const r = callOffRegimeBid(g, c); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); } }] : []).concat([{ label: 'Close' }]),
       });
       return;
     }
@@ -967,6 +967,7 @@ Object.assign(UI, {
         <label class="set-check"><input type="checkbox" id="set-hc" ${cur.highContrast ? 'checked' : ''}><div><b>High-contrast interface</b><span>Brightens text, strengthens panel borders, and adds clear keyboard focus outlines.</span></div></label>
         <label class="set-check"><input type="checkbox" id="set-rm" ${cur.reducedMotion ? 'checked' : ''}><div><b>Reduced motion</b><span>Disables interface transitions and animations. Also follows your system reduced-motion setting.</span></div></label>
       </div>
+      ${typeof GameAudio !== 'undefined' ? GameAudio.settingsHtml() : ''}
       <div class="set-group">
         <h4>Music</h4>
         ${typeof GameMusic !== 'undefined' && typeof GameAudio === 'undefined' ? `<label class="set-check"><input type="checkbox" id="set-music" ${GameMusic.on ? 'checked' : ''}><div><b>Play music</b><span>Generated as it plays: its mood follows your nation (war, famine, unrest, boom or bust) and its instruments follow the decade.</span></div></label>` : ''}
@@ -978,6 +979,7 @@ Object.assign(UI, {
           <div><span>Pause / resume</span><span class="set-kbd"><kbd>Space</kbd></span></div>
           <div><span>Game speed</span><span class="set-kbd"><kbd>1</kbd>–<kbd>5</kbd></span></div>
           <div><span>Advance one month</span><span class="set-kbd"><kbd>N</kbd></span></div>
+          <div><span>Mute or unmute sound</span><span class="set-kbd"><kbd>M</kbd></span></div>
           <div><span>Save / export game</span><span class="set-kbd"><kbd>Ctrl</kbd>+<kbd>S</kbd></span></div>
           <div><span>Pan map</span><span class="set-kbd"><kbd>WASD</kbd> / <kbd>Arrows</kbd></span></div>
           <div><span>Tilt 3D map</span><span class="set-kbd"><kbd>Shift</kbd>+drag / Right-drag</span></div>
@@ -991,6 +993,7 @@ Object.assign(UI, {
           label: 'Reset defaults',
           fn: () => {
             if (typeof Settings !== 'undefined') Settings.reset();
+            if (typeof GameAudio !== 'undefined') GameAudio.reset();
             this.toast('Settings restored to defaults.', 'info');
             this.showSettingsModal();
           },
@@ -1014,6 +1017,7 @@ Object.assign(UI, {
         bindCheck('#set-rm', 'reducedMotion');
         const mus = el.querySelector('#set-music');
         if (mus) mus.addEventListener('change', () => { GameMusic.setOn(mus.checked); const now = el.querySelector('#set-music-now'); if (now) now.textContent = GameMusic.describe(); });
+        if (typeof GameAudio !== 'undefined') GameAudio.bindSettings(el);
       },
     });
   },

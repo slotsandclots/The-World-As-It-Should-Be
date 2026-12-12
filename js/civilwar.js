@@ -715,6 +715,9 @@ function mergeSplitEcon(W, L) {
   const WE = W.econ, LE = L.econ;
   const addPos = k => { if (isFinite(LE[k]) && LE[k] > 0) { WE[k] = (WE[k] || 0) + LE[k]; LE[k] = 0; } };
   for (const k of ['investPool', 'statePool', 'credit', 'bankCap', 'money', 'trendY', 'creditTrend']) addPos(k);
+  // The defeated side's foreign currency (the nation's reserves and the state's own account, both in world money,
+  // payments.js) passes to the winner, as its treasury does: it does not vanish with the losing government.
+  for (const k of ['reserves', 'stateFx']) addPos(k);
   if (LE.stockpile) {
     WE.stockpile = WE.stockpile || {};
     for (const gk in LE.stockpile) {

@@ -100,21 +100,23 @@ Object.assign(UI, {
   // Deportation, expulsion and massacre (removal.js): the record, and for the player the options the laws allow, with their bill.
   removalHtml(c, g) {
     const past = (c.atrocities || []).slice(-3).reverse();
-    const rec = past.length ? `<p class="small bad" style="margin:4px 0">On the record: ${past.map(a => `${gameDate(g, a.month)}, ${esc(a.name)}: ${fmtPop(a.n)} ${esc(a.people)} people ${esc(REMOVAL_KINDS[a.kind].verb)}${a.dead ? ` (${fmtPop(a.dead)} dead)` : ''}${a.leader ? ` under ${esc(a.leader)}` : ''}`).join(' · ')}${c.legitScar ? `. The scar on our right to rule: legitimacy cannot rise above ${Math.round(100 - c.legitScar)}.` : ''}</p>` : '';
-    if (c.id !== g.player) return past.length ? `<h4>Forced removal</h4>${rec}` : '';
+    const rec = past.length ? `<p class="small bad" style="margin:4px 0">On the record: ${past.map(a => `${gameDate(g, a.month)}, ${esc(a.name)}: ${fmtPop(a.n)} ${esc(a.people)} people ${esc(REMOVAL_KINDS[a.kind].verb)}${a.dead ? ` (${fmtPop(a.dead)} dead)` : ''}${a.fled ? `, ${fmtPop(a.fled)} fled` : ''}${a.months ? ` over ${a.months} months` : ''}${a.leader ? ` under ${esc(a.leader)}` : ''}`).join(' · ')}${c.legitScar ? `. The scar on our right to rule: legitimacy cannot rise above ${Math.round(100 - c.legitScar)}.` : ''}</p>` : '';
+    const O = c.removalOp;
+    const now = O ? `<p class="small bad" style="margin:4px 0"><b>${esc(removalOpLine(g, c))}.</b> ${removalMen(O)} at work; ${fmtPop(O.dead)} dead, ${fmtPop(O.fled)} fled ahead of them${O.hidden >= 100 ? `, ${fmtPop(O.hidden)} in hiding` : ''}${O.risings ? `, ${O.risings} rising${O.risings === 1 ? '' : 's'}` : ''}${O.refusals ? `, ${O.refusals} officer${O.refusals === 1 ? '' : 's'} refused` : ''}; ${fmtMoney(O.spent)} paid out.${c.id === g.player ? ` <button class="micro danger" data-act="haltremoval">Call it off</button>` : ''}</p>` : '';
+    if (c.id !== g.player) return past.length || O ? `<h4>Forced removal</h4>${now}${rec}` : '';
     const kinds = ['deport', 'expel', 'massacre'], any = kinds.some(k => removalAllowed(c, k));
     let h = `<h4>Forced removal</h4>`;
     if (!any) return h + rec + `<p class="small muted" style="margin:4px 0">Our laws give the state no means to move, drive out or kill a people. Deportation ${esc(removalWhyNot(c, 'deport'))}; expulsion ${esc(removalWhyNot(c, 'expel'))}; massacre ${esc(removalWhyNot(c, 'massacre'))}.</p>`;
     const wait = c.removalAt != null && g.month - c.removalAt < REMOVAL.COOLDOWN ? REMOVAL.COOLDOWN - (g.month - c.removalAt) : 0;
-    h += `<p class="small muted" style="margin-top:0">The heaviest tools a state has. Each acts on one people in one province, costs legitimacy and infamy, turns the minorities and their kin state against us for a generation, and is written into the record with the leader's name.${wait ? ` The state cannot carry out another for ${wait} months.` : ''}</p>` + rec;
+    h += `<p class="small muted" style="margin-top:0">The heaviest tools a state has. Each acts on one people in one province and is carried out over months by the police and soldiers sent there, as far as our hold on the province reaches. People flee ahead of them, hide or fight; officers may refuse. It costs legitimacy and infamy as it is done, turns the minorities and their kin state against us for a generation, and is written into the record with the leader's name.${O ? '' : wait ? ` The state cannot start another for ${wait} months.` : ''}</p>` + now + rec;
     const T = removalTargets(g, c).slice(0, 4);
     if (!T.length) return h + `<p class="small muted">No other people lives in numbers in any of our provinces.</p>`;
     for (const t of T) {
       const btns = kinds.map(k => {
         if (!removalAllowed(c, k)) return `<button disabled title="${esc(REMOVAL_KINDS[k].name + ': ' + removalWhyNot(c, k))}">${REMOVAL_KINDS[k].name}</button>`;
         const pv = removalPreview(g, c, k, t.p, t.cu);
-        const tip = `${REMOVAL_KINDS[k].desc} ${fmtPop(pv.n)} people; about ${fmtPop(pv.dead)} would die.${pv.cost ? ' Cost ' + fmtMoney(pv.cost) + '.' : ''} Legitimacy −${pv.legit}, infamy +${pv.infamy}${pv.kin && pv.kin.id !== c.id ? `, relations with ${pv.kin.name} −${pv.kinRel}` : ''}; the minorities' loyalty falls and their movement radicalizes.`;
-        return `<button class="danger" data-act="removal" data-k="${k}" data-p="${t.p.id}" data-cu="${t.cu}" ${wait ? 'disabled' : ''} title="${esc(tip)}">${REMOVAL_KINDS[k].name}</button>`;
+        const tip = `${REMOVAL_KINDS[k].desc} ${fmtPop(pv.n)} people; about ${fmtPop(pv.dead)} would die. ${removalMen(pv.force)}, about ${pv.months} month${pv.months === 1 ? '' : 's'}. Cost about ${fmtMoney(pv.cost)}. Legitimacy −${pv.legit}, infamy +${pv.infamy}${pv.kin && pv.kin.id !== c.id ? `, relations with ${pv.kin.name} −${pv.kinRel}` : ''}; the minorities' loyalty falls and their movement radicalizes.`;
+        return `<button class="danger" data-act="removal" data-k="${k}" data-p="${t.p.id}" data-cu="${t.cu}" ${wait || O ? 'disabled' : ''} title="${esc(tip)}">${REMOVAL_KINDS[k].name}</button>`;
       }).join(' ');
       const kin = kinState(g, t.cu);
       h += `<div class="kv small"><span>${fmtPop(t.n)} ${esc(cultureName(g, t.cu))} people in ${esc(t.p.name)}${kin && kin.id !== c.id ? ` <span class="muted">(kin of ${esc(kin.name)})</span>` : ''}</span><span style="display:flex;gap:4px">${btns}</span></div>`;
@@ -1688,7 +1690,7 @@ Object.assign(UI, {
   // the next level costs, how long it takes and what it would add a year.
   linesHtml(g, c, p, own) {
     const kinds = p.coastal ? ['rail', 'port'] : ['rail'];
-    let h = `<h4 title="Half the infrastructure budget goes into a fund for lines; the ministries build the line that pays best from it, and you can order more. A railway raises the output of every building in the province; a port raises the output of its mines, fishing fleets and factories most. Investors prefer connected provinces, and jobs follow them.">Railways and ports</h4><div class="small">`;
+    let h = `<h4 title="Half the infrastructure budget goes into a fund for lines; it pays the upkeep of the lines already built first, the ministries build the line that pays best from the rest, and you can order more. A railway raises the output of every building in the province; a port raises the output of its mines, fishing fleets and factories most. Investors prefer connected provinces, and jobs follow them.">Railways and ports</h4><div class="small">`;
     for (const k of kinds) {
       const lvl = lineLevel(p, k), under = (c.econ.lines || []).find(l => l.prov === p.id && l.kind === k);
       h += `<div class="kv"><span>${k === 'rail' ? '🚂 Railway' : '⚓ Port'}</span><span>${esc(INFRA.NAMES[k][lvl])}${lvl ? ` <span class="muted">(level ${lvl} of ${INFRA.MAX})</span>` : ''}${under ? ` <span class="warn">· building ${esc(INFRA.NAMES[k][lvl + 1])}, ${lineMonthsLeft(under)} months left</span>` : ''}</span></div>`;
@@ -1696,6 +1698,11 @@ Object.assign(UI, {
       const o = lineOffer(g, c, p, k);
       if (o.blocked) continue;
       h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''} (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}</span></div>`;
+    }
+    // The upkeep of the nation's lines (step 2): paid first from the line fund; unpaid, lines decay.
+    if (own && c.econ.lineUpkeep && c.econ.lineUpkeep.yearly > 0) {
+      const U = c.econ.lineUpkeep, sh = c.econ.lineShort || 0;
+      h += `<div class="kv" title="Every railway and port level costs ${pct(INFRA.UPKEEP)} of its building cost a year to keep up, paid from the line fund (half the infrastructure budget) before new lines are started. When the fund cannot pay, the network decays: the least useful lines lose a level first."><span>🔧 Upkeep of our lines</span><span class="${sh > 0.05 ? 'warn' : ''}">${fmtMoney(U.yearly / 1e6)}/yr${sh > 0.05 ? ` · ${pct(sh)} unpaid: lines are decaying` : ' · paid'}</span></div>`;
     }
     // Control of the province (control.js): its level, the share of taxes collected, and why.
     if (typeof provControl === 'function' && p._control != null) {
