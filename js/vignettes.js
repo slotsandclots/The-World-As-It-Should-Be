@@ -52,7 +52,8 @@ function vignetteOf(g, r, pid) {
       v.scene = 'war'; v.title = d.name || 'The World at War';
       const side = (d.a || []).includes(pid) ? d.a : (d.b || []), foes = (d.a || []).includes(pid) ? (d.b || []) : (d.a || []);
       v.flags = [pid].concat(foes.slice(0, 2));
-      v.lines.push(`${d.n || r.a.length} nations at war: ${side.length} on our side, ${foes.length} against us.`);
+      // d.n is the war's number (the first, the second), not how many fight it.
+      v.lines.push(`${side.length + foes.length} nations at war: ${side.length} on our side, ${foes.length} against us.`);
       const men = r.a.reduce((s, id) => s + ((other(id) && other(id).army) || 0), 0);
       if (men > 0) v.lines.push(`${vgSoldiers(men)} soldiers under arms across the world.`);
       break;
@@ -112,7 +113,8 @@ function vignetteOf(g, r, pid) {
       if (r.a[0] !== pid || d.killed == null) return null;
       const p = d.prov != null && g.world ? g.world.provinces[d.prov] : null;
       v.scene = 'war'; v.title = `${p ? p.name : 'New Land'} Is Taken`;
-      v.lines.push(`${vgNum(d.killed)} of its people were killed resisting${d.civilians ? `, ${vgNum(d.civilians)} of them not fighting` : ''}.`);
+      // killed: those who took up arms; civilians: the dead of the villages, counted apart (colonize.js).
+      v.lines.push(`${vgNum(d.killed)} of its people were killed resisting${d.civilians ? `, and ${vgNum(d.civilians)} more who never took up arms` : ''}.`);
       if (d.soldiers) v.lines.push(`${vgNum(d.soldiers)} of our soldiers died taking it.`);
       break;
     }

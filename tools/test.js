@@ -297,6 +297,29 @@ test('tycoons answer the government (14b step 4): threats, strikes, money abroad
     const flowed = out > 0 && Math.abs(home0 - c.econ.reserves - out / 1e6) < 1e-6 && f.abroad >= out;
     const back = firmHome(g, c, f, 1);
     const returned = back > 0 && h && Math.abs((hres - h.econ.reserves) - back / 1e6) < 1e-6 && Math.abs((hpool - h.econ.investPool) - back) < 1e-3;
+    // A haven that is no more: the money follows its banks to whoever took its capital; taken by the firm's
+    // own nation, it comes home out of the savings that came with the land; with no one there, it is lost.
+    const gone = (() => {
+      const k = deserializeGame(serializeGame(g)), kc = k.countries[c.id], kf = kc.firms.find(x => x.id === f.id);
+      kf.cash = 1e9; kc.econ.reserves = Math.max(kc.econ.reserves, 1e4);
+      const sent = firmFlight(k, kc, kf, 0.5), hv = k.countries[kf.haven], held = kf.abroad;
+      if (!(sent > 0) || !hv) return { sent };
+      const heir = k.countries.find(x => x.alive && x.id !== kc.id && x.id !== hv.id), cap = k.world.provinces[hv.capital];
+      hv.alive = false; cap.owner = heir.id;
+      firmHavenGone(k, kc, kf);
+      const follows = kf.haven === heir.id && kf.abroad === held;
+      heir.alive = false; k.world.provinces[heir.capital].owner = kc.id;
+      kc.econ.investPool = Math.max(kc.econ.investPool, held);
+      const pool0 = kc.econ.investPool, cash0 = kf.cash;
+      firmHavenGone(k, kc, kf);
+      const home = kf.haven == null && !kf.abroad && kf.cash - cash0 === held && Math.abs(pool0 - kc.econ.investPool - held) < 1e-3;
+      const sent2 = firmFlight(k, kc, kf, 0.5), hv2 = k.countries[kf.haven];
+      hv2.alive = false; k.world.provinces[hv2.capital].owner = -1;
+      const cash1 = kf.cash;
+      firmHavenGone(k, kc, kf);
+      const lost = sent2 > 0 && kf.haven == null && !kf.abroad && kf.cash === cash1;
+      return { sent, held, follows, home, lost };
+    })();
     // An unpaid regime bid: the treasury cannot pay its share, so no tycoon's money moves either.
     const cashOf = () => c.firms.reduce((t, x) => t + (x.cash || 0), 0);
     const tr0 = c.treasury, gov0 = c.gov, rb0 = c.regimeBid;
@@ -353,7 +376,7 @@ test('tycoons answer the government (14b step 4): threats, strikes, money abroad
     const hh = deserializeGame(serializeGame(g)), cc = hh.countries[c.id], ff = cc.firms.find(x => x.id === f.id);
     const saved = ff && ff.strike && ff.strike.until === f.strike.until && ff.abroad === f.abroad && ff.haven === f.haven;
     play(g, 120);
-    return { threats, before, after, resolved, striking, strikeHolds, freeActs, bidKept, bidTested: !!to, arrestKept, flowed, returned, plotted, favor0, favor1, inv: inv.ok, stopped, seized: seized.ok && pending, st0, st1, held, left, grudge, saved, sane: __sane(g) };
+    return { threats, before, after, resolved, striking, strikeHolds, freeActs, bidKept, bidTested: !!to, arrestKept, flowed, returned, gone, plotted, favor0, favor1, inv: inv.ok, stopped, seized: seized.ok && pending, st0, st1, held, left, grudge, saved, sane: __sane(g) };
   })()`);
   assert(!r.none && !r.nohaters, 'no nation with firms to test: ' + JSON.stringify(r));
   assert(r.threats > 0 && r.after < r.before, 'a firm that hates a bill threatens, and the threat lowers the bill\'s support: ' + JSON.stringify(r));
@@ -362,6 +385,7 @@ test('tycoons answer the government (14b step 4): threats, strikes, money abroad
   assert(r.bidKept && r.bidTested, 'when the treasury cannot pay a regime bid, the tycoons\' money does not move either');
   assert(r.arrestKept, 'an arrested owner\'s money abroad goes into exile with them and is not brought home twice: ' + JSON.stringify(r));
   assert(r.flowed && r.returned, 'money moved abroad goes through the reserves to the haven and comes back the same way: ' + JSON.stringify(r));
+  assert(r.gone.follows && r.gone.home && r.gone.lost, 'when a haven is no more, the money held there follows whoever took its capital, comes home with the land, or is lost: ' + JSON.stringify(r.gone));
   assert(r.plotted && r.favor1 < r.favor0, 'a hostile, threatened owner pays a general, whose favour with the leader falls: ' + JSON.stringify(r));
   assert(r.inv && r.stopped, 'an investigation stops the payments');
   assert(r.seized && r.st1 - r.st0 === r.held && r.left === 0 && r.grudge, 'seizing a firm gives its works to the state and the other owners remember: ' + JSON.stringify(r));
@@ -8446,13 +8470,17 @@ test('the railway map: one network for 2D and 3D, joining only railed provinces,
       chronicle(g, 'famine', [0], 0.5, { cause: 'drought', province: p.name }, [p.id]); out.famine = take('famine');
       // Rebels who win a civil war record the regime they bring, not the one they replaced.
       chronicle(g, 'regime', [0], 0.8, { how: 'civil war', to: C.gov }); out.civilRegime = take('regime');
+      // A world war counts the nations fighting it (its record's n is the war's number, not theirs).
+      chronicle(g, 'worldWar', [0, foe.id, 2, 3, 4], 1, { name: 'Great War', n: 1, a: [0, 2], b: [foe.id, 3, 4] }); out.worldWar = take('worldWar');
+      // Land taken: those killed resisting and the villagers killed are counted apart, the second not part of the first.
+      chronicle(g, 'colonized', [0], 0.5, { prov: p.id, soldiers: 295, killed: 4336, civilians: 6504 }, [p.id]); out.colonized = take('colonized');
       // Not the player's: no vignette.
       const other = g.chronicle.find(x => !x.a.includes(0));
       out.notOurs = other ? vignetteOf(g, other, 0) : null;
       out.armies = [Math.round(C.army), Math.round(foe.army)];
       return out;
     })()`);
-    for (const k of ['war', 'regime', 'succession', 'famine', 'civilRegime']) {
+    for (const k of ['war', 'regime', 'succession', 'famine', 'civilRegime', 'worldWar', 'colonized']) {
       const v = r[k];
       assert(v && v.title && v.lines.length, k + ': a vignette with a title and lines: ' + JSON.stringify(v));
       const text = v.title + ' ' + v.lines.join(' ') + ' ' + v.kicker;
@@ -8460,6 +8488,8 @@ test('the railway map: one network for 2D and 3D, joining only railed provinces,
     }
     assert(r.war.flags.length === 2 && /under arms/.test(r.war.lines[0]), 'war: both flags and both armies: ' + JSON.stringify(r.war));
     assert(/people in/.test(r.famine.lines.join(' ')), 'famine: the province\'s people: ' + JSON.stringify(r.famine));
+    assert(/^5 nations at war: 2 on our side, 3 against us/.test(r.worldWar.lines[0]), 'world war: the nations fighting are counted: ' + JSON.stringify(r.worldWar));
+    assert(/4,336 of its people were killed resisting, and 6,504 more/.test(r.colonized.lines[0]), 'land taken: fighters and villagers killed are counted apart: ' + JSON.stringify(r.colonized));
     assert(r.notOurs === null, 'another nation\'s record makes no vignette');
   });
 
