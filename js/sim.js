@@ -442,12 +442,16 @@ function tickCountry(game, c) {
 
   // --- Unrest. Each target is a sum of labelled parts, kept in c._why so the
   // interface can explain every number.
+  // Where the state does not hold its provinces (control.js, step 3: distance, an administration spread
+  // thin, a people who do not belong, a separatist movement), nobody governs that share of the people: it is
+  // a cause of unrest here and of unsteadiness below, in place of the old nation-wide terms for unintegrated
+  // conquests and separatism.
   const mismatch = ideoDist(c.ideo, g);
   const unParts = [
     ['Low approval', Math.max(0, 55 - c.approval) * 1.4], ['Public opinion vs. the regime', mismatch * 14], ['War exhaustion', c.warExhaustion * 0.2],
     ['Recession', Math.max(0, -growthA) * 2], ['Unemployment', E.unemployment * 40], ['Poverty of the lower classes', Math.max(0, 30 - E.strataSol.lower) * 0.5],
     ['Cabinet', CF.unrest], ['Dissidents', dissidentPressure(c)], ['Political movements', movementPressure(c)], ['Occupied land', occupiedShare(game, c) * 45],
-    ['Unintegrated conquests', (c.nonCoreShare || 0) * 18], ['Separatism', c.separatistPressure || 0], ['Special economic zones', (c.sezCount || 0) * 1.5], ['Minority grievances', (c._grievance || 0) * 30], ['Slums', (c.slumShare || 0) * 40], ['Laws', LF.unrest], ['Temporary effects', M.unrest || 0],
+    [UNHELD_LABEL, (c._unheld || 0) * CONTROL.DISORDER], ['Special economic zones', (c.sezCount || 0) * 1.5], ['Minority grievances', (c._grievance || 0) * 30], ['Slums', (c.slumShare || 0) * 40], ['Laws', LF.unrest], ['Temporary effects', M.unrest || 0],
   ];
   let unrestT = sumParts(unParts);
   // The interior minister decides how far the police budget goes (cabinetFx, characters.js).
@@ -482,7 +486,7 @@ function tickCountry(game, c) {
   const legParts = [
     ['Regime baseline', g.legitimacy], ['Laws', LF.legitimacy || 0],
     ['State of emergency', c.emergency ? -20 : 0], ['Temporary effects', M.legitimacy || 0],
-    ['Regime fatigue', -fatigue], ['Unintegrated conquests', -(c.nonCoreShare || 0) * 15],
+    ['Regime fatigue', -fatigue],
     ['Stab-in-the-back myth', typeof mythOnLegitimacy === 'function' ? mythOnLegitimacy(c) : 0],
     ...regLeg.parts,
   ];
@@ -497,8 +501,8 @@ function tickCountry(game, c) {
   c.support = clamp((0.38 * (aw * c.approval + (1 - aw) * baseLoy) + 0.2 * clout) / 0.58, 0, 100);
   const stParts = [
     ['Baseline', 8], [`Support: public approval (weight ${Math.round(aw * 100)}%)`, 0.38 * aw * c.approval], [`Support: the power base (weight ${Math.round((1 - aw) * 100)}%)`, 0.38 * (1 - aw) * baseLoy],
-    ['Support: interest groups, by clout', 0.2 * clout], ['Legitimacy', 0.25 * c.legitimacy], ['Unrest', -0.4 * c.unrest], ['Police', p.police * 1.2 * repressionOf(c)],
-    ['War exhaustion', -c.warExhaustion * 0.1], ['Leader\'s traits', T.stability || 0], ['Cabinet', CF.stability], ['Laws', LF.stability], ['Temporary effects', M.stability || 0], ['Unintegrated conquests', -Math.min(25, (c.nonCoreCount || 0) * 0.6)],
+    ['Support: interest groups, by clout', 0.2 * clout], ['Legitimacy', 0.25 * c.legitimacy], ['Unrest', -0.4 * c.unrest], [bite < 0.995 ? `Police (reaching ${Math.round(bite * 100)}% of the people)` : 'Police', p.police * 1.2 * repressionOf(c) * bite],
+    ['War exhaustion', -c.warExhaustion * 0.1], ['Leader\'s traits', T.stability || 0], ['Cabinet', CF.stability], ['Laws', LF.stability], ['Temporary effects', M.stability || 0], [UNHELD_LABEL, -(c._unheld || 0) * CONTROL.UNSTEADY],
   ];
   const stT = sumParts(stParts);
   c.stability = clamp(c.stability + (clamp(stT, 0, 100) - c.stability) * 0.08 + rng.normal() * 1.1, 0, 100);
@@ -2565,7 +2569,7 @@ function deserializeGame(str) {
       if (p.designation === 'sez') sez++;
       if (p.cult && typeof CITIZENSHIP !== 'undefined') {
         const laws = c.laws || {};
-        const L = CITIZENSHIP[laws.citizenship] || CITIZENSHIP.equal, R = CHURCH_MINORITY[laws.church] || CHURCH_MINORITY.tolerant;
+        const L = typeof citizenshipIn === 'function' ? citizenshipIn(c, p) : CITIZENSHIP[laws.citizenship] || CITIZENSHIP.equal, R = CHURCH_MINORITY[laws.church] || CHURCH_MINORITY.tolerant;
         const m = 1 - (p.cult[c.culture] || 0), f = p.rel ? 1 - (p.rel[c.faith] || 0) : 0;
         const poor = clamp((40 - provinceSol(p)) / 30, 0, 1);
         p.grievance = (m * L.grievance + f * R.grievance) * (0.6 + poor * 0.8);

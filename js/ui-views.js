@@ -1731,7 +1731,7 @@ Object.assign(UI, {
     if (typeof provControl === 'function' && p._control != null) {
       const ctl = provControl(p), r = provReach(p), parts = controlWhyText(g, c, p);
       const why = parts.length ? parts.map(x => esc(x.text) + (x.pts != null ? ` ${x.pts}` : '')).join(', ') : 'nothing holds it back: close to the capital, well run, its people belong and are calm';
-      h += `<div class="kv" title="How firmly the state holds this province, from five causes: the distance to the capital (railways and ports shorten it), the administration spread over the land, whether the people belong, the local mood, and the province's status. Below ${CONTROL.FULL}% the state collects less of the taxes owed (the people here keep the rest), finds fewer of its men on the registers to enlist, and its police reach fewer of the people when they crack down. Railways and ports, the police and administration budget, and officials schooled to staff the posts here raise it. The Control map mode shows it for every province."><span>🏛 Control</span><span class="${ctl < 60 ? 'bad' : ctl < CONTROL.FULL ? 'warn' : ''}">${Math.round(ctl)}% · ${pct(r)} of taxes collected</span></div>${ctl < CONTROL.FULL - 0.5 ? `<div class="small muted" style="margin:0 0 2px">Of its men, ${pct(provDraft(p))} can be called up; the police reach ${pct(provBite(p))} of its people.</div>` : ''}<div class="small muted" style="margin:0 0 4px">${why.charAt(0).toUpperCase() + why.slice(1)}.</div>`;
+      h += `<div class="kv" title="How firmly the state holds this province, from five causes: the distance to the capital (railways and ports shorten it), the administration spread over the land, whether the people belong, the local mood, and the province's status. Below ${CONTROL.FULL}% the state collects less of the taxes owed (the people here keep the rest), finds fewer of its men on the registers to enlist, and its police reach fewer of the people when they crack down; the share it does not hold is ungoverned, which breeds unrest, unsteadies the government and gives separatists their ground (an autonomous region is governed by its own rulers, so none of it is). Railways and ports, the police and administration budget, and officials schooled to staff the posts here raise it. The Control map mode shows it for every province."><span>🏛 Control</span><span class="${ctl < 60 ? 'bad' : ctl < CONTROL.FULL ? 'warn' : ''}">${Math.round(ctl)}% · ${pct(r)} of taxes collected</span></div>${ctl < CONTROL.FULL - 0.5 ? `<div class="small muted" style="margin:0 0 2px">Of its men, ${pct(provDraft(p))} can be called up; the police reach ${pct(provBite(p))} of its people.</div>` : ''}<div class="small muted" style="margin:0 0 4px">${why.charAt(0).toUpperCase() + why.slice(1)}.</div>`;
     }
     return h + '</div>';
   },
@@ -1739,14 +1739,14 @@ Object.assign(UI, {
   regionsHtml(c, g) {
     const regions = separatistRegions(g, c);
     let h = `<div class="card"><h3>Regions and separatism</h3>`;
-    h += `<p class="small muted">Conquered land not yet integrated, and the states of a federation, can grow separatist movements. Above 55% support and 65 radicalism, a region may break away.</p>`;
+    h += `<p class="small muted">Conquered land not yet integrated, and the states of a federation, can grow separatist movements. A movement grows where the state does not govern: on the share of the region we do not hold (see Control: distance, a thin administration, a people who do not belong), and on the people's own reasons (poverty, grievance, a homeland next door). Above 55% support and 65 radicalism, a region may break away.</p>`;
     if (!regions.length) h += '<p class="small muted">No separatist regions.</p>';
     for (const r of regions) {
       const s = (c.separatists || {})[r.key];
       if (!s) continue;
       const pop = r.provs.reduce((a, p) => a + p.pop, 0);
       h += `<div class="person"><div class="pinfo"><b>${esc(regionName(g, c, r))}</b> <span class="small muted">${r.provs.length} province${r.provs.length > 1 ? 's' : ''} · ${fmtPop(pop)}${r.provs.every(p => p.designation === 'autonomous') ? ' · autonomous' : ''}</span>
-        ${bar('Support for independence', s.support, { invert: true })}${bar('Radicalism', s.radicalism, { invert: true })}</div>
+        ${bar('Support for independence', s.support, { invert: true })}${bar('Radicalism', s.radicalism, { invert: true })}${typeof separatistWhyText === 'function' ? `<div class="small muted">${esc(separatistWhyText(g, c, r))}</div>` : ''}</div>
         <div class="pact">${separatismActionList(g, c, r).map(({ a, reason }) => this.compactActionBtn(c, 'separatism', a, reason, `data-key="${r.key}"`, { cls: 'small', showCost: false })).join('')}</div></div>`;
     }
     const fa = c.federal ? 'centralize' : 'federalize';
