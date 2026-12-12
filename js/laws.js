@@ -85,8 +85,8 @@ const LAW_CATS = {
   // may, whether the courts can break it up, or whether the state organizes each trade into a syndicate itself.
   competition: {
     name: 'Competition', opts: {
-      free: { name: 'Free combination', desc: 'Firms may buy each other and combine as they please. A firm that controls a trade can form a trust, hold works idle and sell dearer; the courts hear no suit against it.', fx: { business: 6, workers: -4, intelligentsia: -2 }, pos: [0.8, -0.1] },
-      antitrust: { name: 'Antitrust law', desc: 'No new trust may form, and no firm may buy its way past 40% of a good sold at home. The government can sue a trust; after a year or two in court it is broken up into smaller firms.', fx: { business: -6, workers: 4, intelligentsia: 4 }, pos: [-0.2, -0.3] },
+      free: { name: 'Free combination', desc: 'Firms may buy each other and combine as they please. A firm that controls a trade can form a trust, hold works idle and sell dearer; the courts hear no suit against it.', fx: { business: 5, workers: -3 }, pos: [0.8, -0.1] },
+      antitrust: { name: 'Antitrust law', desc: 'No new trust may form, and no firm may buy its way past 40% of a good sold at home. The government can sue a trust; after a year or two in court it is broken up into smaller firms.', fx: { business: -5, workers: 3, intelligentsia: 2 }, pos: [-0.2, -0.3] },
       cartels: { name: 'State cartels', desc: 'Each trade is organized by law into one syndicate under its largest firm. Its quota binds the small owners too, so it holds back more and sells dearer; no court can break it up, but the government sits on its board and can order it to run at full output.', fx: { business: 3, military: 2, workers: -2, freedom: -3 }, pos: [0.35, 0.7] },
     },
   },

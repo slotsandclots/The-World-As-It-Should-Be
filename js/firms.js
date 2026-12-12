@@ -1063,7 +1063,8 @@ function trustPull(c, opt, f) {
   const cost = (c.econ && c.econ.trustCost) || 0;
   if (!(cost > 0)) return 0;
   const v = TRUST.PULL * Math.min(1, cost / TRUST.PULL_AT);
-  return opt === 'antitrust' ? v : opt === 'free' ? -v : 0;
+  // Only the antitrust law promises them cheaper goods: it is worth up to PULL to them over either of the others.
+  return opt === 'antitrust' ? v : 0;
 }
 
 // What each firm wants of the competition law, from where it stands: a trust wants to be left alone (a

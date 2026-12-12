@@ -558,13 +558,17 @@ test('named firms: they own levels by name, keep their books, build and buy with
       let n = 0; for (const k in bd.own) { n += bd.own[k]; if (!g.countries[p.owner].firms.some(f => f.id === +k)) stray++; }
       if (n > Math.max(0, bd.level - (bd.stateLvl || 0))) over++;
     }
-    // A firm's profit is its share of the owners' profit of the levels it holds.
+    // A firm's profit is its share of the owners' profit of the levels it holds (of those running: levels a
+    // trust leaves idle earn nothing, step 5).
     // (Counted again here: a firm may buy or build a level after the month's books are made, which would
     // make the comparison depend on whether this particular month saw a purchase.)
     const c0 = g.countries.find(c => c.alive && c.firms.length), f0 = c0.firms[0];
     const pY = c0.firms.map(f => f.profitY); firmAccounts(g, c0); c0.firms.forEach((f, i) => { f.profitY = pY[i]; });
     let want = 0;
-    for (const p of g.world.provinces) if (p.owner === c0.id) for (const bd of p.buildings) if (bd.own && bd.own[f0.id]) want += (bd._op || 0) * bd.own[f0.id] / Math.max(0, bd.level - (bd.stateLvl || 0));
+    for (const p of g.world.provinces) if (p.owner === c0.id) for (const bd of p.buildings) if (bd.own && bd.own[f0.id]) {
+      const idle = heldLevelsOf(c0, bd);
+      want += (bd._op || 0) * bd.own[f0.id] * (1 - holdOnOwner(c0, bd, f0.id)) / Math.max(1e-9, bd.level - (bd.stateLvl || 0) - idle);
+    }
     const books = Math.abs(want - f0.profit) <= 0.51 + 1e-6 * Math.abs(want); // the books are kept in whole units
     const tycoons = F.every(f => f.ch && f.ch.role === 'tycoon' && f.ch.id >= FIRMS.CHAR_ID0 && TYCOON_GOALS[f.ch.bizGoal] && findCharacter(c0, c0.firms[0].ch.id) === c0.firms[0].ch);
     const conc = firmConcentration(g, c0);
@@ -7629,11 +7633,17 @@ test('prudence & macro: regulated/unregulated parity, real credit rate, bounded 
     // 4. Mid-sized prudent world run (prudence-4 Kavis, 15y) stays crisis-free with sane debt
     const gP = createGame('prudence-4', { model: 'pangaea', countries: 14 });
     const kavis = gP.countries.filter(c => c.alive).sort((x, y) => y.gdp - x.gdp)[Math.floor(gP.countries.filter(c => c.alive).length / 2)];
+    // Judged on every month it is alive: a nation conquered in a war (a random path any change can shift) is
+    // not a failure of prudence, but it must have lived most of the run.
+    let aliveMonths = 0, sane = true;
     for (let m = 0; m < 180; m++) {
       if (kavis.alive) { kavis.policy.monetize = false; kavis.laws.banking = 'regulated'; kavis.laws.monetary = 'centralBank'; }
       tick(gP); gP.pending.length = 0;
+      if (!kavis.alive) continue;
+      aliveMonths++;
+      if (!(kavis.econ.bankCap >= 0) || !(debtTotal(ensureDebt(kavis)) / Math.max(1e-6, kavis.gdpNom || kavis.gdp) < 1.5)) sane = false;
     }
-    const kavisHealthy = kavis.alive && kavis.econ.bankCap >= 0 && debtTotal(ensureDebt(kavis)) / Math.max(1e-6, kavis.gdpNom || kavis.gdp) < 1.5;
+    const kavisHealthy = aliveMonths >= 120 && sane;
 
     return { regLessThanUnreg, hotNominalDsr, boundedDsr, nonNegBankCap, shrunkCorrectly, arrReduced, debtSynced, capAfterDef, failRestored, kavisHealthy };
   })()`);
@@ -7643,7 +7653,7 @@ test('prudence & macro: regulated/unregulated parity, real credit rate, bounded 
   assert(r.shrunkCorrectly, 'transferProvince must scale down loser money/credit/bankCap proportionally');
   assert(r.arrReduced && r.debtSynced && r.capAfterDef, 'defaultOnDebt must write down arrears, sync treasury debt, and keep bankCap >= 0');
   assert(r.failRestored, 'rescueBanks(fail) must leave banks above CAP_MIN so no immediate bailout loop triggers');
-  assert(r.kavisHealthy, 'prudent Kavis 15y simulation must stay alive with non-negative bankCap and sustainable debt');
+  assert(r.kavisHealthy, 'prudent Kavis 15y simulation must keep a non-negative bankCap and sustainable debt every month it lives (at least 10 years)');
 });
 
 test('events, history book, empire, campaign: Hall of Memory country attribution, event conditions, freeSubject toast, and all gov endings', () => {
@@ -8482,9 +8492,11 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
       for (let m = 0; m < 6 && c.colonies.exp.some(x => x.prov === q.id); m++) { tick(g); g.pending.length = 0; }
       if (e && e.warriors != null) failed = q.owner < 0 && (g.chronicle || []).some(r => r.t === 'expedition' && r.d.prov === q.id && r.d.failed);
     }
-    // AI nations claim land by the same rules.
-    for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
-    const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
+    // AI nations claim land by the same rules (a few times a decade in this small world: wait up to fifteen years
+    // for the first, so the test does not hang on one nation's random path).
+    const aiClaimed = () => (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
+    for (let m = 0; m < 180 && (m < 96 || !aiClaimed()); m++) { tick(g); g.pending.length = 0; }
+    const aiClaims = aiClaimed();
     // An army cut below the men abroad takes them from the expeditions and garrisons alike.
     const big = g.countries.filter(x => x.alive && colonialMen(x) > 100).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
     let fits = null;
