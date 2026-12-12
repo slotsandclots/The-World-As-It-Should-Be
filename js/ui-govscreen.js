@@ -141,7 +141,7 @@ Object.assign(UI, {
   },
 
   gsLawsHtml(c, g, gs) {
-    const P = LAW_PRESETS[c.gov], R = c.reform, rp = c.parties.find(p => p.id === c.rulingParty) || c.parties[0];
+    const P = lawPresetOf(c), R = c.reform, rp = c.parties.find(p => p.id === c.rulingParty) || c.parties[0];
     let h = '';
     if (gs.pick && LAW_CATS[gs.pick.cat]) h += this.gsDrawerHtml(c, g, gs.pick);
     for (const [title, cats] of GS_GROUPS) {

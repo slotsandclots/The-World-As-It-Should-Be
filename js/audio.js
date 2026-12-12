@@ -56,7 +56,7 @@ function audioZoomGain(pxt) {
 function audioSceneOf(hits, view) {
   const w = Math.max(1, view.w || 1), h = Math.max(1, view.h || 1), cx = w / 2, cy = h / 2, half = Math.hypot(cx, cy);
   const near = audioZoomGain(view.pxt);
-  const year = view.year || 1950;
+  const year = view.year || ERAS[DEFAULT_ERA].startYear;
   const src = {};
   const add = (k, x, y, weight, extra) => {
     const d = Math.min(1, Math.hypot(x - cx, y - cy) / half);
@@ -327,7 +327,7 @@ const GameAudio = {
     const wrap = typeof document !== 'undefined' && document.getElementById('map-wrap');
     const r = wrap ? wrap.getBoundingClientRect() : { width: 1, height: 1 };
     const g = typeof App !== 'undefined' ? App.game : null;
-    const year = g ? (typeof freightYear === 'function' ? freightYear(g) : (g.startYear || 1950) + (typeof yearsOf === 'function' ? Math.floor(yearsOf(g.month || 0)) : 0)) : 1950;
+    const year = g ? (typeof freightYear === 'function' ? freightYear(g) : startYearOf(g) + (typeof yearsOf === 'function' ? Math.floor(yearsOf(g.month || 0)) : 0)) : ERAS[DEFAULT_ERA].startYear;
     return { w: r.width, h: r.height, pxt: typeof MapLife !== 'undefined' ? MapLife.pxt || 0 : 0, year };
   },
 
@@ -422,7 +422,7 @@ const GameAudio = {
       const big = Math.min(1, 0.4 + Math.log10(1 + b.dead) / 6);
       const view = this.view();
       const s = { pan: q.on ? Math.max(-1, Math.min(1, (q.x - view.w / 2) / (view.w / 2))) * 0.85 : 0, g: q.on ? big * (0.35 + 0.65 * (this.scene ? this.scene.near : 1)) : big * 0.35 };
-      this.guns(s, !q.on, this.scene ? this.scene.year : 1950);
+      this.guns(s, !q.on, this.scene ? this.scene.year : ERAS[DEFAULT_ERA].startYear);
     }
   },
 
