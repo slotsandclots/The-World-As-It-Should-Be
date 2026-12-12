@@ -324,7 +324,7 @@ Object.assign(UI, {
       <div class="grid2">
         <div class="kv" data-tip="inflation"><span>Inflation</span><span class="${inf > 0.08 ? 'bad' : inf < -0.01 ? 'warn' : ''}">${fmtSigned(inf * 100)}%/yr</span></div>
         <div class="kv" data-tip="inflation"><span>Expected</span><span>${fmtSigned(moneyAnnual(E, E.piE) * 100)}%/yr</span></div>
-        <div class="kv"><span>Price level</span><span>${this.slideSpan('pl', E.pl * 100, v => v.toFixed(0))} <small class="muted">(1950 = 100)</small></span></div>
+        <div class="kv"><span>Price level</span><span>${this.slideSpan('pl', E.pl * 100, v => v.toFixed(0))} <small class="muted">(${esc(eraOf(g).priceLabel)})</small></span></div>
         <div class="kv"><span>Interest rate</span><span>${this.slideSpan('rate', E.rate * 100, v => v.toFixed(1) + '%')}</span></div>
         <div class="kv"><span>Money growth</span><span>${fmtSigned(moneyAnnual(E, E.moneyGrowth) * 100)}%/yr</span></div>
         <div class="kv" title="Nominal wages relative to prices: below 100, pay is lagging behind prices"><span>Real wages</span><span class="${E.realWage < 0.98 ? 'bad' : E.realWage > 1.02 ? 'good' : ''}">${Math.round(E.realWage * 100)}</span></div>
@@ -443,7 +443,7 @@ Object.assign(UI, {
 
   lawsHtml(c, g) {
     ensureLaws(c);
-    const gv = GOVS[c.gov], P = LAW_PRESETS[c.gov], R = c.reform;
+    const gv = GOVS[c.gov], P = lawPresetOf(c), R = c.reform;
     const label = constitutionLabel(c);
     let h = `<div class="card"><h3>${icon('politics', 16)} The Constitution</h3><p class="small" style="margin-top:0">${label !== gv.name ? `Our laws make us a <b>${esc(label)}</b>. ` : ''}${gv.elections === 'free' ? 'Bills need a majority in parliament.' : 'Reforms need the backing of the regime\'s power base.'} A bill costs no political capital, only support, and takes months; opponents grow restless while it is debated. Laws that break with the regime's tradition (◇) carry their full effects.</p>`;
     h += this.mandateHtml(c, g);
