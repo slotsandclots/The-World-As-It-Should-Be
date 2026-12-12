@@ -221,7 +221,7 @@ const { chromium } = require('playwright');
     if (life.tips.some(t => !t || /undefined|NaN/.test(t))) errors.push('A life-on-the-map tooltip is empty or broken: ' + life.tips.join(' || '));
     if (life.offHits) errors.push('Life on the map still draws when turned off');
     if (life.tradeOff) errors.push('Life on the map still draws trade with its layer turned off');
-    if (life.menu < 6) errors.push('The life-on-the-map menu should list everything and each layer: ' + life.menu);
+    if (life.menu < 9) errors.push('The life-on-the-map menu should list everything and each of its 8 layers: ' + life.menu);
     if (life.vig !== true) errors.push('A bank run in the player\'s nation should show as a vignette at its capital: ' + life.vig);
     // Crowds where unrest runs high, recruits marching in to the depot, an expedition on its way and villages burning
     // in reprisal, each read from the game's own state (planted here) and saying what it is when hovered; a town
@@ -238,6 +238,10 @@ const { chromium } = require('playwright');
       MapLife.draw(MapLife.clock, true);
       const prev = MapLife.mon.soldiers.slice(); prev[gp.id] -= 2000;
       MapLife.musters = lifeMusters(g, prev);
+      // Soldiers who died abroad this month (c._warDead) are not drawn as men going home.
+      const before = MapLife.mon.soldiers.slice(); let lost = 0;
+      for (const p of mine) { const s0 = (p.pops.soldiers || 0) * 1.25; lost += s0 - (p.pops.soldiers || 0); before[p.id] = s0; }
+      const deadHome = lifeMusters(g, before, { [c.id]: lost }).filter(m => m.owner === c.id).length, aliveHome = lifeMusters(g, before, {}).filter(m => m.owner === c.id && m.men < 0).length;
       UI.view.z = 6; UI.applyView();
       out0 = { day: App.day, mon: MapLife.mon.month, month: g.month, far: MapLife.far };
       const s = MapLife.snap, out = { crowds: s.crowds.filter(x => x.owner === c.id).length, burning: s.burning.length, exp: s.expeditions.length, musters: MapLife.musters.length };
@@ -251,7 +255,7 @@ const { chromium } = require('playwright');
         UI.applyView(); MapLife.draw(MapLife.clock, true);
         for (const h of MapLife.hits) if (!kinds.has(h.kind)) { kinds.add(h.kind); tips.push(MapLife.tipHtml(h)); }
       }
-      out.kinds = [...kinds]; out.tips = tips; out.at = out0;
+      out.kinds = [...kinds]; out.tips = tips; out.at = out0; out.deadHome = deadHome; out.aliveHome = aliveHome;
       // Towns: a block more as the townspeople grow by a fifth.
       out.blocks = [lifeTownBlocks(MAPLIFE.TOWN_MIN * 2), lifeTownBlocks(MAPLIFE.TOWN_MIN * 2 * (1 + MAPLIFE.TOWN_STEP))];
       MapLife.setLayer('unrest', false); MapLife.setLayer('soldiers', false); MapLife.draw(MapLife.clock, true);
@@ -266,6 +270,7 @@ const { chromium } = require('playwright');
     if (unrest.tips.some(t => !t || /undefined|NaN/.test(t))) errors.push('A life-on-the-map tooltip is empty or broken: ' + unrest.tips.join(' || '));
     if (!(unrest.blocks[1] - unrest.blocks[0] > 0.99 && unrest.blocks[1] - unrest.blocks[0] < 1.01)) errors.push('A town should gain a block of houses for every step of growth: ' + unrest.blocks);
     if (unrest.off) errors.push('Crowds and soldiers still draw with their layers off');
+    if (unrest.deadHome || (!unrest.aliveHome && !(await page.evaluate(() => isAtWar(App.game, App.game.player))))) errors.push('Soldiers who died abroad should not be drawn as men going home (and men discharged should): ' + JSON.stringify([unrest.deadHome, unrest.aliveHome]));
     // The windows: a decision taken is stamped as its dialog goes, and a law just passed is inked in on the politics screen.
     const ink = await page.evaluate(async () => {
       const back = UI.openModal({ title: 'A test decision', body: '<p>Choose.</p>', buttons: [{ cls: 'opt', label: '<div class="lbl">Yes</div>', fn: () => {} }, { cls: 'opt', label: '<div class="lbl">No</div>' }] });

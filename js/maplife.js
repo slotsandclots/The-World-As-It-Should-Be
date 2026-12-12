@@ -48,7 +48,7 @@ const MAPLIFE = {
   RATE: [0, 0.65, 1, 1.45, 2.1, 2.6],
   MAX_FRAME_MS: 100, // after a stall (a hidden tab, a long step) life moves on at most this much
   CROWD_MIN: 40,    // a province's unrest (0-100, provinceUnrest) at which crowds gather in its town
-  RIOT: 55,         // and at which they riot (the level the nation's revolts start from)
+  RIOT: 55,         // and at which they riot (the level at which a nation's unrest can bring its regime down, sim.js)
   CROWDS: 24,       // crowds drawn (the most restless first; yours always)
   MUSTER_MIN: 300,  // soldiers more (or fewer) in a province in a month before the column shows
   MUSTERS: 24,      // muster columns drawn (largest first)
@@ -250,14 +250,19 @@ function lifeSnapshot(game) {
 // Recruits and the men sent home: a province's soldiers (p.pops.soldiers: they are counted where they enlisted,
 // economy.js) against the month before. More is a column of recruits marching in from the villages to the depot
 // in its town; fewer, in a nation at peace, is men sent home walking back out to the fields (at war the fallen
-// are what makes the army smaller, and the war layer shows the fronts). prev: the soldiers by province a month ago.
-function lifeMusters(game, prev) {
+// are what makes the army smaller, and the war layer shows the fronts). Soldiers who died this month (abroad on an
+// expedition or in a garrison: buryTheDead, warfare.js, takes them from every province's soldiers alike, counted in
+// c._warDead) are taken out first, so the dead are never drawn walking home and recruits are counted whole.
+// prev: the soldiers by province a month ago; dead: each nation's soldiers who died since (by nation id).
+function lifeMusters(game, prev, dead) {
   const out = [];
   if (!prev) return out;
-  const provs = game.world.provinces;
+  const provs = game.world.provinces, held = {};
+  for (const p of provs) if (p.owner >= 0 && prev[p.id] > 0) held[p.owner] = (held[p.owner] || 0) + prev[p.id];
   for (const p of provs) {
     if (p.owner < 0 || !p.pops || prev[p.id] == null) continue;
-    const d = (p.pops.soldiers || 0) - prev[p.id];
+    const died = dead && dead[p.owner] > 0 && held[p.owner] > 0 ? dead[p.owner] * prev[p.id] / held[p.owner] : 0;
+    const d = (p.pops.soldiers || 0) - prev[p.id] + died;
     if (Math.abs(d) < MAPLIFE.MUSTER_MIN) continue;
     const c = game.countries[p.owner];
     if (!c || !c.alive) continue;
@@ -566,18 +571,23 @@ const MapLife = {
       soldiers[p.id] = p.pops ? (p.pops.soldiers || 0) : 0;
       urban[p.id] = p.pops && typeof urbanPop === 'function' ? urbanPop(p) : 0;
     }
-    const cont = !fresh && M && M.game === game && game.month === M.month + 1;
-    this.musters = cont ? lifeMusters(game, M.soldiers) : [];
-    this.musterBorn = this.clock;
-    const years = cont ? M.years.concat([urban]).slice(-13) : [urban];
-    this.mon = { game, month: game.month, soldiers, years };
+    // Soldiers who died abroad since last month, by nation (c._warDead counts the year's dead and starts again in January).
+    const deadNow = {}, dead = {};
+    for (const c of game.countries) deadNow[c.id] = c._warDead || 0;
+    const same = !fresh && M && M.game === game;
+    if (same) for (const id in deadNow) { const was = M.dead[id] || 0; dead[id] = deadNow[id] >= was ? deadNow[id] - was : deadNow[id]; }
+    const cont = same && game.month === M.month + 1;
+    this.musters = cont ? lifeMusters(game, M.soldiers, dead) : [];
+    // The towns' record runs on across a skipped month; it starts again with a new or loaded game, or going back.
+    const years = (same && game.month > M.month ? M.years : []).concat([{ m: game.month, u: urban }]).filter(y => game.month - y.m <= RHYTHM.YEAR);
+    this.mon = { game, month: game.month, soldiers, years, dead: deadNow };
   },
 
   // A town's townspeople a year ago (or as far back as the record goes), and how many months back that is.
   townAgo(prov) {
     const Y = this.mon && this.mon.years;
     if (!Y || Y.length < 2) return null;
-    return { urban: Y[0][prov], months: Y.length - 1 };
+    return { urban: Y[0].u[prov], months: this.mon.month - Y[0].m };
   },
 
   // The course of a lane's shipments (lifeCourse), worked out a few a frame and kept while the lane, its ports,
@@ -680,7 +690,7 @@ const MapLife = {
     if (L.people) this.drawTreks(ctx, game, snap, P, vis, T, zs, ink);
     if (L.unrest) this.drawCrowds(ctx, game, snap, P, vis, T, zs, ink, spot);
     if (L.soldiers) {
-      this.drawMusters(ctx, game, P, vis, zs, ink, spacing, spot);
+      this.drawMusters(ctx, game, P, vis, T, zs, ink, spacing, spot);
       this.drawExpeditions(ctx, game, snap, P, vis, T, zs, ink, spot);
     }
     if (L.industry) {
@@ -1215,7 +1225,7 @@ const MapLife = {
         }
         // Newly added blocks ink in one after the other.
         let a = 1;
-        if (i >= rec.from) a = Math.max(0, Math.min(1, (now - rec.born - (i - rec.from) * 600) / MAPLIFE.BLOCK_MS));
+        if (i >= rec.from && !this.reduced()) a = Math.max(0, Math.min(1, (now - rec.born - (i - rec.from) * 600) / MAPLIFE.BLOCK_MS));
         if (a <= 0) continue;
         ctx.globalAlpha = this.dim(t.owner) * (0.25 + 0.75 * a);
         ctx.fillStyle = ink([246, 239, 222], 0.92); ctx.strokeStyle = ink(col, 0.8);
@@ -1350,7 +1360,7 @@ const MapLife = {
 
   // Recruits marching in from the villages to the depot in the province's town, in step, over the month they
   // enlisted; the men sent home walking back out to the fields.
-  drawMusters(ctx, game, P, vis, zs, ink, spacing, spot) {
+  drawMusters(ctx, game, P, vis, T, zs, ink, spacing, spot) {
     const list = this.musters || [], provs = game.world.provinces;
     if (!list.length || !this.mon) return;
     const u = this.monthsSince(game, this.mon.month);
@@ -1373,8 +1383,8 @@ const MapLife = {
         const kk = Math.min(1, k), x = ax + (bx - ax) * kk, y = ay + (by - ay) * kk, q = P(x, y);
         if (!vis(q[0], q[1], 10)) continue;
         // Arrived, the recruits fall in at the depot in a rank.
-        if (recruits) this.marcher(ctx, q[0] + (k >= 1 ? i * s * 0.95 : 0), q[1], s, k >= 1 ? 0 : u * 90, ink(col, 0.92), bx < ax);
-        else this.walker(ctx, q[0], q[1], s * 0.9, u * 80 + i, ink(col, 0.85), bx < ax);
+        if (recruits) this.marcher(ctx, q[0] + (k >= 1 ? i * s * 0.95 : 0), q[1], s, k >= 1 ? 0 : T * 6, ink(col, 0.92), bx < ax);
+        else this.walker(ctx, q[0], q[1], s * 0.9, T * 7 + i, ink(col, 0.85), bx < ax);
         if (!hit) hit = q;
       }
       ctx.globalAlpha = 1;
@@ -1575,7 +1585,7 @@ const MapLife = {
     if (h.kind === 'town') {
       const t = h.t, p = provs[t.prov], ago = this.townAgo(t.prov);
       const grew = ago && ago.urban > 0 ? (t.urban / ago.urban - 1) : null;
-      const span = ago ? (ago.months >= 12 ? 'in a year' : `in ${ago.months} month${ago.months === 1 ? '' : 's'}`) : '';
+      const span = ago ? (ago.months >= RHYTHM.YEAR ? 'in a year' : `in ${ago.months} month${ago.months === 1 ? '' : 's'}`) : '';
       const trend = grew == null ? '' : Math.abs(grew) < 0.005 ? ` Hardly changed ${span}.` : grew > 0 ? ` <span class="good">${(grew * 100).toFixed(1)}% more ${span}.</span>` : ` <span class="bad">${(-grew * 100).toFixed(1)}% fewer ${span}.</span>`;
       return `<b>${esc(p.name)}</b> <span class="muted">· ${esc(own(t.owner))}</span><br>${fmtPopPlain(t.urban)} townspeople in ${h.blocks} blocks of houses.${trend}${t.slum > 0.05 ? `<br><span class="bad">${Math.round(t.slum * 100)}% in slums</span> (the shacks at the edge).` : ''}` +
         `<br><span class="muted">A block more for every ${Math.round(MAPLIFE.TOWN_STEP * 100)}% more townspeople; the next one is ${Math.round(h.frac * 100)}% built.</span>`;
@@ -1594,7 +1604,7 @@ const MapLife = {
       const cr = h.cr, p = provs[cr.prov], riot = cr.unrest >= MAPLIFE.RIOT;
       const why = cr.why.length ? `<br>Its causes: ${cr.why.map(w => esc(w.toLowerCase())).join(', ')}.` : '';
       return `<b>${riot ? 'Riots' : 'Crowds gather'} in ${esc(p.name)}</b> <span class="muted">· ${esc(own(cr.owner))}</span><br>Unrest here stands at ${Math.round(cr.unrest)} of 100${cr.rel > 1.15 ? `, ${cr.rel.toFixed(1)}× the nation's` : ''}.${why}` +
-        `<br><span class="muted">Crowds gather where unrest passes ${MAPLIFE.CROWD_MIN}; past ${MAPLIFE.RIOT}, where a regime can fall, they riot.</span>`;
+        `<br><span class="muted">Crowds gather where a province's unrest passes ${MAPLIFE.CROWD_MIN} and riot past ${MAPLIFE.RIOT}, the level at which a nation's unrest can bring its regime down.</span>`;
     }
     if (h.kind === 'march') {
       const mv = h.mv, p = provs[mv.prov], ago = g.month - mv.since;
