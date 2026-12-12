@@ -136,7 +136,10 @@ function updateControl(game, c, provs) {
     if (moodG > 0.5) why.push(['grievance', moodG, p.grievance]);
     // The administration where it is: the nation's, as far as the officials' posts here are filled
     // (officials need higher education: a province without it staffs fewer, economy.js).
-    const staffed = p.fill && p.fill.officials != null ? clamp(p.fill.officials, 0, 1) : 1;
+    // Measured against the posts any province needs (OFFICIAL_POSTS a head), not the extra posts the police
+    // budget opens: police money is already counted in the nation's capacity.
+    const posts = (p.pop || 0) * (typeof OFFICIAL_POSTS !== 'undefined' ? OFFICIAL_POSTS : 0.012);
+    const staffed = p.pops && posts > 0 ? clamp((p.pops.officials || 0) / posts, 0, 1) : 1;
     const adminPts = ref > 0 ? CONTROL.ADMIN_MAX * clamp(1 - cap * staffed / ref, 0, 1) : 0;
     p._ctlStaffed = staffed;
     if (adminPts > 0.5) why.push(['admin', adminPts, cap * staffed / ref, staffed]);
@@ -153,7 +156,8 @@ function updateControl(game, c, provs) {
     p._ctlWhy = why.sort((a, b) => b[1] - a[1]);
     p._reach = taxShareAt(c, p, ctl);
     // Step 2: the men the state can enlist here and how far its police reach.
-    p._draft = p._bite = holdAt(ctl);
+    // An enemy's soldiers hold an occupied province: its men answer their call-up, not ours, and our police are gone.
+    p._draft = p._bite = p.occ != null && p.occ !== c.id ? 0 : holdAt(ctl);
     pop += p.pop || 0; draftPop += p._draft * (p.pop || 0); bitePop += p._bite * (p.pop || 0);
   }
   c._draftShare = pop > 0 ? draftPop / pop : 1;

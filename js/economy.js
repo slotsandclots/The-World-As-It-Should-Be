@@ -1003,6 +1003,9 @@ function mapOwnerJob(c, t) {
   return t;
 }
 
+// Officials a province needs to be run at all, per head (the police budget adds more posts on top).
+// Control reads how many of these are filled (control.js), so police money adding posts does not count against it.
+const OFFICIAL_POSTS = 0.012;
 function provinceJobs(c, p) {
   const J = zeroPops();
   for (const b of p.buildings) {
@@ -1013,13 +1016,14 @@ function provinceJobs(c, p) {
     }
   }
   const pop = p.pop;
-  J.officials += pop * 0.012 * (1 + c.policy.police / 8);
+  J.officials += pop * OFFICIAL_POSTS * (1 + c.policy.police / 8);
   J.clergy += pop * (c.gov === 'theocracy' ? 0.03 : c.gov === 'communist' ? 0.003 : 0.01);
   J.clerks += pop * c.policy.education * 0.0012;
   // The soldiers the state wants (Order item 15): recruited here by the province's share of the men the
   // state can call up (its people, as far as the state holds the registers there: control, step 2).
   const callable = c._draftShare != null && typeof provDraft === 'function' ? c.pop * c._draftShare : c.pop;
-  const here = c._draftShare != null && typeof provDraft === 'function' ? pop * provDraft(p) : pop;
+  // A province not yet weighed this month (gained mid-month, or just after a load) counts at the nation's average.
+  const here = c._draftShare != null && typeof provDraft === 'function' ? pop * (p._draft != null ? p._draft : c._draftShare) : pop;
   J.soldiers += callable > 0 ? (c.armyWant != null ? c.armyWant : c.army) * here / callable : 0;
   return J;
 }
