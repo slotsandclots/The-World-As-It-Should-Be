@@ -739,7 +739,7 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     const h = deserializeGame(serializeGame(g));
     return { cb, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
   assert(r.cb > -0.02 && r.cb < 0.06, 'central bank inflation off target (average of years 10–15): ' + r.cb);
-  assert(r.hot > 0.15 && r.priceRise > 1.5, 'printing did not inflate: ' + r.hot);
+  assert(r.hot > 0.15 && r.priceRise > 1.5, "printing did not inflate: " + JSON.stringify(r));
   assert(r.debt1 < r.debt0, 'inflation should erode the debt ratio');
   assert(r.minWage < 0.97, 'real wages should lag rising prices');
   assert(r.kept, 'price level lost on save/load');
