@@ -8,6 +8,7 @@ const SETTINGS_DEFAULTS = {
   colorblind: false,
   highContrast: false,
   reducedMotion: false,
+  vignettes: true, // the few seconds of painted vignette for the player's big moments (js/vignettes.js)
 };
 const SETTINGS_SCALES = [90, 100, 110, 120];
 
@@ -30,6 +31,7 @@ const Settings = {
         colorblind: !!parsed.colorblind,
         highContrast: !!parsed.highContrast,
         reducedMotion: !!parsed.reducedMotion,
+        vignettes: parsed.vignettes !== false,
       };
     } catch (e) {
       this._state = Object.assign({}, SETTINGS_DEFAULTS);

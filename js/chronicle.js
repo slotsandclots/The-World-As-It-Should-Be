@@ -4,7 +4,7 @@
 // The world's history as data the simulation can ask about, not only sentences it can print. Each record
 // is written where the thing happens, next to its news line:
 //   { t: type, a: [actor nation ids], p: [province ids], m: month, x: magnitude (0–1, how big), d: { details } }
-// Types so far: war, warEnd, capitulation, regime, civilWar, secession, bankCrisis, default, leftGold, law,
+// Types so far: firstRailway (a nation's first railway opens; infra.js), war, warEnd, capitulation, regime, civilWar, secession, bankCrisis, default, leftGold, law,
 // election, alliance, allianceBroken, annexation, famine, removal (a deportation, expulsion or massacre,
 // naming the people's kin state), worldWar (every nation in it), peaceConference (the victors and losers),
 // succession (a ruler's death and who follows), blocFounded, blocJoin (all members), blocLeave (the one who
