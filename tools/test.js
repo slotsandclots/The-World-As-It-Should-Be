@@ -272,13 +272,38 @@ test('face pack: children take their faces from their parents, saves keep them, 
   assert(fashion.out[1840].beards.includes('sideburns') && !fashion.out[1925].beards.includes('full'), 'beards should follow the fashion of the year: ' + JSON.stringify(fashion.out));
   assert(fashion.out[1840].women.includes('ringlets') && fashion.out[1925].women.includes('bob') && !fashion.out[1840].women.includes('bob'), 'women\'s hair should follow the year: ' + JSON.stringify(fashion.out));
   assert(fashion.bald > 0.9 && fashion.keeps === 0, 'baldness comes from the genes and age: ' + JSON.stringify(fashion));
+  // With the painted layers there, hair and whiskers are the painted ones of the years a person was in their
+  // prime: the old keep the fashion of their forties, children wear children's hair.
+  const painted = vm.runInContext(`(() => {
+    globalThis.FACEPACK = { has: () => true };
+    const seen = (y, age, female) => { const h = {}, b = {}; for (let i = 1; i < 300; i++) { const o = portraitHairFashion({ look: i * 7919 }, y, age, female, { bald: 0.2, curl: 0.5 }, 0.2, 'democracy'); h[o.pHair] = 1; b[o.pBeard || 'none'] = 1; } return { hair: Object.keys(h).sort(), beards: Object.keys(b).sort() }; };
+    const r = { m1840: seen(1840, 40, false), w1925: seen(1925, 30, true), old1925: seen(1925, 72, true), boy: seen(1900, 8, false), girl: seen(1900, 8, true),
+      coily: portraitHairFashion({ look: 3 }, 1900, 30, true, { bald: 0.2, curl: 0.5 }, 0.9, 'democracy').pHair };
+    delete globalThis.FACEPACK;
+    return r;
+  })()`, fctx);
+  assert(painted.m1840.beards.includes('muttonchops') && !painted.m1840.beards.includes('walrus_moustache') && painted.m1840.hair.includes('m_1830s_brushed_forward'), 'painted whiskers and hair should follow the year: ' + JSON.stringify(painted.m1840));
+  assert(painted.w1925.hair.includes('f_1920s_bob') && !painted.old1925.hair.includes('f_1920s_bob') && painted.old1925.hair.includes('f_1900s_pompadour'), 'the old should keep the fashion of their prime: ' + JSON.stringify([painted.w1925, painted.old1925]));
+  assert(painted.boy.hair.every(h => /^boy_/.test(h)) && painted.girl.hair.every(h => /^girl_/.test(h)) && painted.boy.beards.join() === 'none', 'children wear children\'s hair and no beards: ' + JSON.stringify([painted.boy, painted.girl]));
+  assert(painted.coily === null, 'tightly coiled hair has no painted layer yet and is painted strand by strand');
   // The embedded heads (for pages opened from disk) are the painted heads on disk, byte for byte.
   const hctx = vm.createContext({});
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'facepack-heads.js'), 'utf8') + ';globalThis.H = FACEPACK_HEADS;', hctx);
-  for (const id of ['m1', 'm2', 'm3', 'f1', 'f2', 'f3']) {
-    const disk = fs.readFileSync(path.join(__dirname, '..', 'assets', 'portraits', 'historical', 'heads', id + '.webp')).toString('base64');
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'facepack-heads.js'), 'utf8') + ';globalThis.H = FACEPACK_HEADS; globalThis.A = FACEPACK_ANCHORS; globalThis.L = FACEPACK_LAYERS;', hctx);
+  const packDir = path.join(__dirname, '..', 'assets', 'portraits', 'historical');
+  const onDisk = d => fs.readdirSync(path.join(packDir, d)).filter(f => f.endsWith('.webp')).map(f => f.slice(0, -5)).sort();
+  const headIds = onDisk('heads');
+  for (const id of ['m1', 'm2', 'm3', 'f1', 'f2', 'f3']) assert(headIds.includes(id), 'the base head ' + id + ' is missing');
+  for (const id of headIds) {
+    // every painted head (each base head and its painted ages) is embedded and has its features measured
+    const disk = fs.readFileSync(path.join(packDir, 'heads', id + '.webp')).toString('base64');
     assert(hctx.H[id] === 'data:image/webp;base64,' + disk, 'js/facepack-heads.js is out of date for ' + id + ': run node tools/build-facepack-heads.js');
+    const an = hctx.A[id];
+    assert(an && an.eL[0] < an.eR[0] && an.nose[1] > an.eL[1] && an.mouth[1] > an.nose[1] && an.chin[1] > an.mouth[1] && an.collar[1] > an.chin[1],
+      'the head ' + id + ' has no sound anchors: run tools/facepack-anchors.py, then node tools/build-facepack-heads.js');
+    const m = /^(.+)_age(02|06|10|14|45|60|75)$/.exec(id);
+    assert(id.indexOf('_') < 0 || (m && headIds.includes(m[1])), 'the head ' + id + ' is not a painted age of a base head');
   }
+  for (const kind of ['hair', 'beards', 'outfits']) assert(JSON.stringify(hctx.L[kind]) === JSON.stringify(onDisk(kind)), 'js/facepack-heads.js lists other ' + kind + ' layers than are on disk: run node tools/build-facepack-heads.js');
   console.log('    children', r.kids, '; parts from a parent', (r.discreteShare * 100).toFixed(0) + '%', '; distance to nearer parent', r.dKin.toFixed(1), 'vs stranger', r.dAny.toFixed(1));
 });
 

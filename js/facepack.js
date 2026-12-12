@@ -2,86 +2,127 @@
 // The face pack: modular painted faces for every character, built in the browser from the painted heads of
 // the "historical" pack (assets/portraits/historical/heads). Nothing here is decoration drawn at random:
 //
-// - The face is put together from parts of the six painted heads (the skull and jaw of one, the eyes and
-//   brows of another, a nose, a mouth), each part chosen by a gene, then reshaped by more genes (jaw width,
-//   chin, cheekbones, nose length and width, eye size and spacing, brow height, mouth, lips, ears, crown).
+// - Every base head is painted at eight ages (2, 6, 10, 14, grown, 45, 60 and 75: m1_age06.webp and so on),
+//   the same person each time. A child is a painted child, not a reshaped adult, and the old are painted
+//   old; a character is drawn from the painting nearest its age and grows through them.
+// - The face is put together from parts of those heads (the skull and jaw of one, the eyes and brows of
+//   another, a nose, a mouth), each part chosen by a gene and taken from the painting of the character's
+//   age, then reshaped a little by more genes (jaw width, chin, cheekbones, nose length and width, eye size
+//   and spacing, brow height, mouth, lips, ears, crown). Where each feature sits on each painting is
+//   measured (tools/facepack-anchors.py), so a part lands where it belongs on any head at any age.
 // - The genes come from the character's parents (houses.js, faceGenesFor / inheritFaceGenes): a child takes
 //   each part from its father or its mother and has their proportions in between, so families look alike.
 //   A character with no recorded parents has genes drawn from its own look seed.
 // - The skin is repainted to the tone of the character's people, the eyes to an inherited colour that the
 //   people makes darker or lighter, and the hair's texture (straight to tightly coiled) is inherited too.
-// - Age changes the face: children have a larger brow and smaller lower face with softer skin, the old have
-//   sagging jowls, lines and greying brows; men whose genes carry it lose their hair as they age.
-// - Hair and beards are painted strand by strand in the fashion of the year the game has reached, for the
-//   character's sex, age and station; clothing is the painted outfits, dyed in a house's colours where the
-//   character belongs to one.
+// - Hair, beards and children's clothes are painted layers in the fashion of the years the character grew
+//   up in, tinted to the character's hair and fitted to its skull and jaw; men whose genes carry it lose
+//   their hair as they age. Where no painted layer exists (tightly coiled hair, a head with no painted
+//   ages) the older strand-by-strand painter and reshaping below stand in.
 //
 // Browser only (canvas); the simulation never loads it. portrait.js calls FACEPACK.paintHead and
 // FACEPACK.paintHair while compositing a portrait, and falls back to the plain painted layers if it is absent.
 
 const FACEPACK = (function () {
   const W = 270, H = 360;
-  const SRC = { male: ['m1', 'm2', 'm3'], female: ['f1', 'f2', 'f3'] };
-  const CHEEK = { x0: 152, x1: 198, y0: 120, y1: 142 };     // where a head's skin colour is measured
-  // Parts that can come from another head: feathered ellipses on the shared 270 x 360 head frame.
+  const HIST = 'assets/portraits/historical';
+  const ANCH = typeof FACEPACK_ANCHORS !== 'undefined' ? FACEPACK_ANCHORS : {};
+  const LAYERS = typeof FACEPACK_LAYERS !== 'undefined' ? FACEPACK_LAYERS : { hair: [], beards: [], outfits: [] };
+  // The base heads (grown adults), by sex; their painted ages are <id>_age02 ... <id>_age75.
+  const SRC = { male: [], female: [] };
+  for (const id of Object.keys(ANCH)) if (id.indexOf('_') < 0) SRC[id[0] === 'f' ? 'female' : 'male'].push(id);
+  // [a character younger than this, is drawn from the painting with this suffix]
+  const STAGES = [[4, '_age02'], [8, '_age06'], [12, '_age10'], [17, '_age14'], [38, ''], [53, '_age45'], [68, '_age60'], [999, '_age75']];
+  // The painting of head `id` nearest to an age: its own stage where it is painted, else the nearest that is.
+  function stageOf(id, age) {
+    let k = 0;
+    while (k < STAGES.length - 1 && age >= STAGES[k][0]) k++;
+    for (let d = 0; d < STAGES.length; d++) {
+      for (const j of d ? [k + (k < 4 ? d : -d), k + (k < 4 ? -d : d)] : [k]) {
+        if (j >= 0 && j < STAGES.length && ANCH[id + STAGES[j][1]]) return { id: id + STAGES[j][1], exact: j === k, k: j };
+      }
+    }
+    return { id, exact: false, k: 4 };
+  }
+  // Where the features sit on the average grown head: the frame the reshaping terms are written in.
+  const CANON = { eL: [146, 109], eR: [192, 110], nose: [182.3, 144], mouth: [176.6, 165], chin: [171.5, 199], jawL: [114.5, 171.5],
+    jawR: [190.5, 166], sideL: [97.8, 123], sideR: [196.4, 122.4], brow: [175, 72], crown: 33, headL: 75, headR: 205 };
+  const CANON_D = CANON.eR[0] - CANON.eL[0];
+  // Parts that can come from another head: feathered ellipses placed from that head's own features
+  // ([anchor, dx, dy, rx, ry, feather], sizes for a grown head and scaled by the distance between the eyes).
   const REG = {
-    eyes: { cx: 168, cy: 102, rx: 60, ry: 21, f: 0.5 },
-    nose: { cx: 183, cy: 131, rx: 17, ry: 23, f: 0.55 },
-    mouth: { cx: 173, cy: 167, rx: 28, ry: 13, f: 0.55 },
+    eyes: ['eyes', -1, -6.5, 60, 21, 0.5],
+    nose: ['nose', 0.7, -13, 17, 23, 0.55],
+    mouth: ['mouth', -3.6, 2.5, 28, 13, 0.55],
   };
-  const IRIS = { male: [[143, 107, 4.6], [192, 107.6, 4.0]], female: [[140, 108.6, 4.8], [195.6, 109.6, 4.2]] };
-  const FACE_BOX = { x0: 20, x1: 250, y0: 18, y1: 236 };    // pixels that any reshaping may move
-  const NECK_LINE = 232;                                     // below this the head layer's grey top is left alone
+  function regionOf(A, part) {
+    const [k, dx, dy, rx, ry, f] = REG[part], s = (A.eR[0] - A.eL[0]) / CANON_D;
+    const c = k === 'eyes' ? [(A.eL[0] + A.eR[0]) / 2, (A.eL[1] + A.eR[1]) / 2] : A[k];
+    return { cx: c[0] + dx * s, cy: c[1] + dy * s, rx: rx * s, ry: ry * s, f, s };
+  }
 
-  // id -> { r: Float32Array (ratio to the head's own skin, 3 per pixel), a: Uint8ClampedArray }, one set per pack path
-  const mapsByPath = {};
-  let maps = {};
-  const loading = new Map();
+  // id -> { raw: the painting's pixels, skin: its own skin colour at the cheek, A: its anchors }; the last
+  // few dozen are kept, the rest read again when a face needs them.
+  const maps = new Map();
+  const MAPS_MAX = 72;
+  const loadingId = new Map();
+  let _readCan = null, _blocked = false;
 
   function smooth(e0, e1, x) { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); }
 
   // ------------------------------------------------------------------ loading the painted heads
 
-  function load(basePath) {
-    if (loading.has(basePath)) return loading.get(basePath);
-    if (typeof document === 'undefined') return Promise.resolve(false);
-    const ids = SRC.male.concat(SRC.female);
-    const into = mapsByPath[basePath] = {};
-    const prom = Promise.all(ids.map(id => new Promise(res => {
+  function loadId(id) {
+    if (maps.has(id)) { const m = maps.get(id); maps.delete(id); maps.set(id, m); return Promise.resolve(m); }
+    if (loadingId.has(id)) return loadingId.get(id);
+    const prom = new Promise(res => {
       const img = new Image();
-      img.onload = () => res([id, img]);
-      img.onerror = () => res([id, null]);
+      img.onload = () => res(img);
+      img.onerror = () => res(null);
       // from the embedded copies (facepack-heads.js) where there are any: a page opened from the disk may
       // not read the pixels of an image file
-      img.src = typeof FACEPACK_HEADS !== 'undefined' && FACEPACK_HEADS[id] && basePath === 'assets/portraits/historical' ? FACEPACK_HEADS[id] : basePath + '/heads/' + id + '.webp';
-    }))).then(list => {
-      const can = document.createElement('canvas'); can.width = W; can.height = H;
-      const ctx = can.getContext('2d', { willReadFrequently: true });
-      for (const [id, img] of list) {
-        if (!img) return false;
-        ctx.clearRect(0, 0, W, H);
-        ctx.drawImage(img, 0, 0, W, H);
-        let d;
-        try { d = ctx.getImageData(0, 0, W, H).data; } catch (e) { return false; } // file:// can taint the canvas
-        let sr = 0, sg = 0, sb = 0, n = 0;
-        for (let y = CHEEK.y0; y < CHEEK.y1; y++) for (let x = CHEEK.x0; x < CHEEK.x1; x++) {
-          const i = (y * W + x) * 4; sr += d[i]; sg += d[i + 1]; sb += d[i + 2]; n++;
-        }
-        sr /= n; sg /= n; sb /= n;
-        const r = new Float32Array(W * H * 3), a = new Uint8ClampedArray(W * H);
-        for (let p = 0, i = 0; p < W * H; p++, i += 4) {
-          r[p * 3] = d[i] / sr; r[p * 3 + 1] = d[i + 1] / sg; r[p * 3 + 2] = d[i + 2] / sb; a[p] = d[i + 3];
-        }
-        into[id] = { r, a, raw: d };
+      img.src = typeof FACEPACK_HEADS !== 'undefined' && FACEPACK_HEADS[id] ? FACEPACK_HEADS[id] : HIST + '/heads/' + id + '.webp';
+    }).then(img => {
+      loadingId.delete(id);
+      if (!img || _blocked) return null;
+      if (!_readCan) { _readCan = document.createElement('canvas'); _readCan.width = W; _readCan.height = H; }
+      const ctx = _readCan.getContext('2d', { willReadFrequently: true });
+      ctx.clearRect(0, 0, W, H);
+      ctx.drawImage(img, 0, 0, W, H);
+      let d;
+      try { d = ctx.getImageData(0, 0, W, H).data; } catch (e) { _blocked = true; return null; } // file:// can taint the canvas
+      // the head's own skin, measured on the far cheek under the eye
+      const A = ANCH[id], s = (A.eR[0] - A.eL[0]) / CANON_D;
+      const x0 = Math.round(A.eL[0] + 6 * s), x1 = Math.round(A.eR[0] + 6 * s), y0 = Math.round(A.eR[1] + 11 * s), y1 = Math.round(A.eR[1] + 33 * s);
+      let sr = 0, sg = 0, sb = 0, n = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const i = (y * W + x) * 4; if (d[i + 3] < 250) continue; sr += d[i]; sg += d[i + 1]; sb += d[i + 2]; n++;
       }
-      return true;
+      const m = { raw: new Uint8ClampedArray(d), skin: [sr / n, sg / n, sb / n], A, id };
+      if (maps.size >= MAPS_MAX) maps.delete(maps.keys().next().value);
+      maps.set(id, m);
+      return m;
     });
-    loading.set(basePath, prom);
+    loadingId.set(id, prom);
     return prom;
   }
-  // The head maps of a pack path (the historical pack's when none is given).
-  function use(basePath) { maps = mapsByPath[basePath || 'assets/portraits/historical'] || {}; return !!maps.m1; }
-  function ready(basePath) { const m = mapsByPath[basePath || 'assets/portraits/historical']; return !!(m && m.m1); }
+  // The paintings a face is built from: [skull, eyes, nose, mouth], each at the character's age.
+  function idsFor(f) {
+    const pool = f.female ? SRC.female : SRC.male;
+    if (!pool.length) return null;
+    const pick = u => pool[Math.min(pool.length - 1, Math.floor((u || 0) * pool.length))];
+    const g = f.g;
+    return [stageOf(pick(g.skull), f.age), stageOf(pick(g.eyes), f.age), stageOf(pick(g.nose), f.age), stageOf(pick(g.mouth), f.age)];
+  }
+  // Read what a face needs (and m1, whose outline the strand painter measures). Resolves true when the
+  // face can be painted. With no face given, only checks that the pack is there.
+  function load(basePath, f) {
+    if (typeof document === 'undefined' || (basePath && basePath !== HIST) || !SRC.male.length || !SRC.female.length) return Promise.resolve(false);
+    const ids = f ? idsFor(f).map(s => s.id) : [];
+    ids.push('m1');
+    return Promise.all(ids.map(loadId)).then(list => list.every(Boolean));
+  }
+  function ready(f) { if (!f) return maps.has('m1'); const ids = idsFor(f); return !!ids && maps.has('m1') && ids.every(s => maps.has(s.id)); }
 
   // ------------------------------------------------------------------ genes into a face description
 
@@ -104,46 +145,69 @@ const FACEPACK = (function () {
   // face: { female, age, g: genes (faceGenes keys, 0..1), tone 0..1 or null, eyeDark 0..1 }
   function specKey(f) {
     const g = f.g, q = v => Math.round(v * 20);
-    const ab = f.age < 16 ? Math.floor(f.age / 2) * 2 : f.age < 30 ? Math.floor(f.age / 4) * 4 : Math.floor(f.age / 6) * 6;
-    return [f.female ? 'F' : 'M', ab, (f.dress || '') + (f.collar ? 'c' : ''), f.tone == null ? 'n' : q(f.tone), q(f.eyeDark || 0),
+    const ids = idsFor(f);
+    // the painting it is drawn from; the year of age too where a head has no painting for the age
+    const st = ids ? ids[0].k + (ids[0].exact ? '' : 'a' + (f.age < 16 ? Math.floor(f.age / 2) * 2 : Math.floor(f.age / 6) * 6)) : 'x';
+    return [f.female ? 'F' : 'M', st, (f.dress || '') + (f.collar ? 'c' : ''), f.tone == null ? 'n' : q(f.tone), q(f.eyeDark || 0),
       FACE_GENE_KEYS.map(k => q(g[k] || 0)).join('')].join('.');
   }
 
   // ------------------------------------------------------------------ painting the head
 
+  // A painting's shading as a ratio to its own skin, three per pixel.
+  function ratioOf(m) {
+    const R = new Float32Array(W * H * 3), d = m.raw, s = m.skin;
+    for (let p = 0, i = 0; p < W * H; p++, i += 4) { R[p * 3] = d[i] / s[0]; R[p * 3 + 1] = d[i + 1] / s[1]; R[p * 3 + 2] = d[i + 2] / s[2]; }
+    return R;
+  }
+
   const _headCache = new Map();
   function paintHead(f) {
-    if (!use(f.base)) return null;
-    const key = (f.base || '') + '|' + specKey(f);
+    const ids = idsFor(f);
+    if (!ids || !ids.every(s => maps.has(s.id))) return null;
+    const key = specKey(f);
     let can = _headCache.get(key);
     if (can) return can;
     can = document.createElement('canvas'); can.width = W; can.height = H;
-    // Children under twelve are built on the softer heads whatever their sex (the same part genes, so they
-    // still take after their parents); the face grows into its own sex's heads after that.
-    const g = f.g, pool = f.female || f.age < 12 ? SRC.female : SRC.male;
-    const irisSet = IRIS[f.female || f.age < 12 ? 'female' : 'male'];
-    const pick = u => maps[pool[Math.min(pool.length - 1, Math.floor(u * pool.length))]];
-    const base = pick(g.skull);
-    const R = new Float32Array(base.r), A = new Uint8ClampedArray(base.a);
+    const g = f.g;
+    const base = maps.get(ids[0].id), A = base.A, S = (A.eR[0] - A.eL[0]) / CANON_D;
+    const painted = ids[0].exact;      // this head has a painting for the age: no child's or old reshaping needed
+    const R = ratioOf(base), raw = base.raw;
+    const Aa = new Uint8ClampedArray(W * H);
+    for (let p = 0; p < W * H; p++) Aa[p] = raw[p * 4 + 3];
+    let iris = [[A.eL[0], A.eL[1], 4.9 * S], [A.eR[0], A.eR[1], 4.2 * S]];
 
-    // 1. Parts from other heads, blended in on the shared frame.
-    for (const [part, gk] of [['eyes', 'eyes'], ['nose', 'nose'], ['mouth', 'mouth']]) {
-      const src = pick(g[gk]);
+    // 1. Parts from other heads: each lifted from where it sits on its own painting to where it belongs here.
+    for (const [part, k] of [['eyes', 1], ['nose', 2], ['mouth', 3]]) {
+      const src = maps.get(ids[k].id);
       if (src === base) continue;
-      const E = REG[part];
+      const E = regionOf(A, part), Es = regionOf(src.A, part), z = Es.s / E.s;
+      const sr = src.raw, sk = src.skin;
       for (let y = Math.floor(E.cy - E.ry); y <= E.cy + E.ry; y++) for (let x = Math.floor(E.cx - E.rx); x <= E.cx + E.rx; x++) {
         const d = Math.hypot((x - E.cx) / E.rx, (y - E.cy) / E.ry);
         const m = 1 - smooth(1 - E.f, 1, d);
-        if (m <= 0) continue;
+        if (m <= 0 || x < 0 || y < 0 || x >= W || y >= H) continue;
+        const fx = Es.cx + (x - E.cx) * z, fy = Es.cy + (y - E.cy) * z;
+        const x0 = Math.floor(fx), y0 = Math.floor(fy), ax = fx - x0, ay = fy - y0;
+        if (x0 < 0 || y0 < 0 || x0 >= W - 1 || y0 >= H - 1) continue;
+        const i00 = (y0 * W + x0) * 4, i10 = i00 + 4, i01 = i00 + W * 4, i11 = i01 + 4;
+        if (sr[i00 + 3] < 200 || sr[i11 + 3] < 200) continue;
         const p = y * W + x;
-        for (let c = 0; c < 3; c++) R[p * 3 + c] += (src.r[p * 3 + c] - R[p * 3 + c]) * m;
+        for (let c = 0; c < 3; c++) {
+          const v = (sr[i00 + c] * (1 - ax) * (1 - ay) + sr[i10 + c] * ax * (1 - ay) + sr[i01 + c] * (1 - ax) * ay + sr[i11 + c] * ax * ay) / sk[c];
+          R[p * 3 + c] += (v - R[p * 3 + c]) * m;
+        }
+      }
+      if (part === 'eyes') {
+        const sA = src.A;
+        iris = [[E.cx + (sA.eL[0] - Es.cx) / z, E.cy + (sA.eL[1] - Es.cy) / z, 4.9 * S], [E.cx + (sA.eR[0] - Es.cx) / z, E.cy + (sA.eR[1] - Es.cy) / z, 4.2 * S]];
       }
     }
 
     // 2. Eye colour: the iris pixels (darker than skin, lighter than the pupil) take the inherited colour.
     const eh = eyeHex(g.eyeCol, f.eyeDark || 0), ec = [parseInt(eh.slice(1, 3), 16), parseInt(eh.slice(3, 5), 16), parseInt(eh.slice(5, 7), 16)];
     const skin0 = skinRGB(f.tone == null ? 0.2 : f.tone);
-    for (const [ix, iy, ir] of irisSet) {
+    for (const [ix, iy, ir] of iris) {
       for (let y = Math.floor(iy - ir - 1); y <= iy + ir + 1; y++) for (let x = Math.floor(ix - ir - 1); x <= ix + ir + 1; x++) {
         const d = Math.hypot(x - ix, y - iy) / ir;
         if (d > 1.05) continue;
@@ -156,27 +220,30 @@ const FACEPACK = (function () {
       }
     }
 
-    // 2b. Children: the painted adults' eyeliner and heavy brows lightened.
-    if (f.age < 14) {
-      const k = clamp((14 - f.age) / 6, 0, 1) * 0.8;
-      for (let y = 84; y < 122; y++) for (let x = 112; x < 216; x++) {
-        const p = y * W + x, l = (R[p * 3] + R[p * 3 + 1] + R[p * 3 + 2]) / 3;
-        if (l > 0.55) continue;
-        const nearIris = irisSet.some(([ix, iy, ir]) => Math.hypot(x - ix, y - iy) < ir + 0.5);
-        if (nearIris) continue;
-        const m = k * (1 - l / 0.55);
-        for (let c = 0; c < 3; c++) R[p * 3 + c] += (0.62 - R[p * 3 + c]) * m;
-      }
-    }
-    // 3. Softer skin for the young: creases blurred out of the face, the eyes and mouth kept sharp.
     const age = f.age;
-    const soft = age < 16 ? 1 : age < 30 ? 0.45 * (30 - age) / 14 : 0;
-    if (soft > 0) blurFace(R, soft);
+    if (!painted) {
+      // A head with no painting for this age: the grown head's eyeliner and heavy brows lightened and its
+      // skin softened for the young (the reshaping below does the rest).
+      if (age < 14) {
+        const k = clamp((14 - age) / 6, 0, 1) * 0.8;
+        for (let y = 84; y < 122; y++) for (let x = 112; x < 216; x++) {
+          const p = y * W + x, l = (R[p * 3] + R[p * 3 + 1] + R[p * 3 + 2]) / 3;
+          if (l > 0.55) continue;
+          if (iris.some(([ix, iy, ir]) => Math.hypot(x - ix, y - iy) < ir + 0.5)) continue;
+          const m = k * (1 - l / 0.55);
+          for (let c = 0; c < 3; c++) R[p * 3 + c] += (0.62 - R[p * 3 + c]) * m;
+        }
+      }
+      const soft = age < 16 ? 1 : age < 30 ? 0.45 * (30 - age) / 14 : 0;
+      if (soft > 0) blurFace(R, soft);
+    }
 
-    // 4. Reshaping: genes set the proportions, age the child's or the old face.
-    const T = warpTerms(g, age, f.female);
-    const out = new Float32Array(R), outA = new Uint8ClampedArray(A);
-    for (let y = FACE_BOX.y0; y < FACE_BOX.y1; y++) for (let x = FACE_BOX.x0; x < FACE_BOX.x1; x++) {
+    // 4. Reshaping: genes set the proportions (and, for a head with no painting of this age, the child's
+    //    or the old face).
+    const T = warpTerms(g, painted ? 30 : age, f.female, A);
+    const out = new Float32Array(R), outA = new Uint8ClampedArray(Aa);
+    const by1 = Math.min(H - 2, Math.round(A.chin[1] + 37 * S));
+    for (let y = 18; y < by1; y++) for (let x = 20; x < 250; x++) {
       let dx = 0, dy = 0;
       for (const t of T) {
         const ux = (x - t.cx) / t.rx, uy = (y - t.cy) / t.ry, d2 = ux * ux + uy * uy;
@@ -186,7 +253,7 @@ const FACEPACK = (function () {
         dy += w * ((y - t.cy) * (1 - 1 / t.sy) + t.ty);
       }
       if (dx === 0 && dy === 0) continue;
-      sample(R, A, x - dx, y - dy, out, outA, y * W + x);
+      sample(R, Aa, x - dx, y - dy, out, outA, y * W + x);
     }
 
     // 5. Colour: the shading multiplied onto the skin of the character's people, a little paler and greyer
@@ -195,19 +262,18 @@ const FACEPACK = (function () {
     let sk = skin0.slice();
     if (old > 0) { const m = (sk[0] + sk[1] + sk[2]) / 3; sk = sk.map(v => v + (m - v) * 0.12 * old + 3 * old); }
     const ctx = can.getContext('2d');
-    const img = ctx.createImageData(W, H), d = img.data, raw = base.raw;
+    const img = ctx.createImageData(W, H), d = img.data;
     const dress = f.dress ? hexRGB(f.dress) : null;
+    const topY = A.chin[1] + 2;       // the painted grey top lies below the chin
     for (let p = 0, i = 0; p < W * H; p++, i += 4) {
       const y = (p / W) | 0;
-      if (dress && y > 190 && raw[i + 3] > 0 && isGreyTop(raw, i) && raw[i] + raw[i + 1] + raw[i + 2] < 260) {
-        // the painted top, dyed: its own folds and light kept, the colour of the child's clothes
-        const l = (raw[i] + raw[i + 1] + raw[i + 2]) / 3 / 52;
-        d[i] = dress[0] * l; d[i + 1] = dress[1] * l; d[i + 2] = dress[2] * l; d[i + 3] = raw[i + 3];
+      if (y > topY && raw[i + 3] > 0 && isGreyTop(raw, i) && raw[i] + raw[i + 1] + raw[i + 2] < 300) {
+        if (dress) {
+          // the painted top, dyed: its own folds and light kept, the colour of the child's clothes
+          const l = (raw[i] + raw[i + 1] + raw[i + 2]) / 3 / 52;
+          d[i] = dress[0] * l; d[i + 1] = dress[1] * l; d[i + 2] = dress[2] * l; d[i + 3] = raw[i + 3];
+        } else { d[i] = raw[i]; d[i + 1] = raw[i + 1]; d[i + 2] = raw[i + 2]; d[i + 3] = raw[i + 3]; }
         continue;
-      }
-      // the painted grey top stays as it is (the outfit covers it); everything else is skin
-      if (y >= NECK_LINE || (y > 190 && (raw[i] + raw[i + 1] + raw[i + 2]) < 260 && isGreyTop(raw, i))) {
-        if (isGreyTop(raw, i) || y >= NECK_LINE + 30) { d[i] = raw[i]; d[i + 1] = raw[i + 1]; d[i + 2] = raw[i + 2]; d[i + 3] = raw[i + 3]; continue; }
       }
       d[i] = out[p * 3] * sk[0]; d[i + 1] = out[p * 3 + 1] * sk[1]; d[i + 2] = out[p * 3 + 2] * sk[2]; d[i + 3] = outA[p];
     }
@@ -215,11 +281,12 @@ const FACEPACK = (function () {
 
     // 5b. A child's broad white collar (lace-edged for a girl) at the neckline, until the 1910s.
     if (dress && f.collar) paintCollar(ctx, f.female);
-    // 6. The marks of age, painted over the reshaped face.
-    if (old > 0 || age >= 40) paintAge(ctx, age, f.female, sk);
+    // 6. The marks of age, painted over a reshaped head that has no painting of its old age.
+    if (!painted && (old > 0 || age >= 40)) paintAge(ctx, age, f.female, sk);
     // The finished portraits are cached by portrait.js; this keeps only the last few heads, which a portrait
     // that differs only in its clothes, light or hair can reuse.
     if (_headCache.size >= 32) _headCache.delete(_headCache.keys().next().value);
+    can.anchors = A;
     _headCache.set(key, can);
     return can;
   }
@@ -276,10 +343,21 @@ const FACEPACK = (function () {
 
   // The reshaping terms: each one scales (sx, sy) and moves (tx, ty) the face around a centre, fading out
   // over its radius. Gene 0.5 is the painted head as it is.
-  function warpTerms(g, age, female) {
+  // The terms are written for the average grown head (CANON) and carried to where the same features sit on
+  // this painting (A): each centre moves with the anchors around it, each size with the head's scale.
+  function warpTerms(g, age, female, A) {
     const v = k => (g[k] == null ? 0 : g[k] * 2 - 1);
     const T = [];
-    const add = (cx, cy, rx, ry, sx, sy, tx, ty) => T.push({ cx, cy, rx, ry, sx, sy, tx: tx || 0, ty: ty || 0 });
+    const S = A ? (A.eR[0] - A.eL[0]) / CANON_D : 1;
+    const PTS = A ? ['eL', 'eR', 'nose', 'mouth', 'chin', 'jawL', 'jawR', 'sideL', 'sideR', 'brow'].map(k => [CANON[k], A[k]])
+      .concat([[[140, CANON.crown], [(A.headL + A.headR) / 2, A.crown]]]) : null;
+    const place = (cx, cy) => {
+      if (!PTS) return [cx, cy];
+      let sw = 0, dx = 0, dy = 0;
+      for (const [c, h] of PTS) { const w = 1 / ((cx - c[0]) * (cx - c[0]) + (cy - c[1]) * (cy - c[1]) + 40); sw += w; dx += w * (h[0] - c[0]); dy += w * (h[1] - c[1]); }
+      return [cx + dx / sw, cy + dy / sw];
+    };
+    const add = (cx, cy, rx, ry, sx, sy, tx, ty) => { const c = place(cx, cy); T.push({ cx: c[0], cy: c[1], rx: rx * S, ry: ry * S, sx, sy, tx: (tx || 0) * S, ty: (ty || 0) * S }); };
     add(165, 186, 62, 34, 1 + 0.08 * v('jaw'), 1, 0, 0);                  // jaw width
     add(172, 204, 30, 20, 1, 1, 0, 4.5 * v('chin'));                        // chin length
     add(165, 128, 70, 16, 1 + 0.05 * v('cheek'), 1, 0, 0);                 // cheekbones
@@ -354,6 +432,71 @@ const FACEPACK = (function () {
     ctx.restore();
   }
 
+  // ------------------------------------------------------------------ painted hair, beards and clothes
+
+  // A painted layer exists (assets/portraits/historical/<kind>/<name>.webp)?
+  function has(kind, name) { return !!name && (LAYERS[kind] || []).indexOf(name) >= 0; }
+  // The head a layer was painted on: children's layers on the six-year-olds, women's on f1, the rest on m1.
+  function paintedOn(name) {
+    if (/^(boy|girl)_/.test(name)) return name[0] === 'g' ? 'f1_age06' : 'm1_age06';
+    return name.slice(0, 2) === 'f_' ? 'f1' : 'm1';
+  }
+  const eyeY = A => (A.eL[1] + A.eR[1]) / 2;
+  let _tintCan = null;
+  // Draw a painted layer on a face: tinted to the hair's colour (rgb, or null for clothes), and carried from
+  // the head it was painted on to this one: hair fits the skull (crown to eye line, ear to ear), a beard
+  // the jaw (mouth to chin, jaw corner to jaw corner), clothes the collar and the shoulders. rec (0..1)
+  // thins hair back from the brow, as a man's hairline recedes.
+  function drawPainted(ctx, img, kind, name, A, rgb, rec) {
+    const S0 = ANCH[paintedOn(name)] || CANON;
+    if (!_tintCan) { _tintCan = document.createElement('canvas'); _tintCan.width = W; _tintCan.height = H; }
+    const t = _tintCan.getContext('2d');
+    t.setTransform(1, 0, 0, 1, 0, 0); t.globalAlpha = 1; t.filter = 'none';
+    t.globalCompositeOperation = 'source-over';
+    t.clearRect(0, 0, W, H);
+    t.drawImage(img, 0, 0, W, H);
+    if (rgb) {
+      // the layers are painted a neutral mid grey-brown: multiplied to the hair's colour, then light hair
+      // lifted back towards its own brightness
+      const lum = (rgb[0] + rgb[1] + rgb[2]) / 3;
+      t.globalCompositeOperation = 'multiply';
+      t.fillStyle = rgbStr(rgb.map(v => Math.min(255, v * 1.55 + 26)));
+      t.fillRect(0, 0, W, H);
+      if (lum > 120) { t.globalCompositeOperation = 'screen'; t.fillStyle = rgbStr(rgb, clamp((lum - 120) / 260, 0, 0.4)); t.fillRect(0, 0, W, H); }
+      t.globalCompositeOperation = 'destination-in';
+      t.drawImage(img, 0, 0, W, H);
+    }
+    if (rec > 0.04 && kind === 'hair') {
+      const bx = S0.brow[0] - 14, by = S0.crown + (S0.brow[1] - S0.crown) * 0.55, r = 10 + rec * 46;
+      const gr = t.createRadialGradient(bx, by, r * 0.45, bx, by, r);
+      gr.addColorStop(0, 'rgba(0,0,0,' + clamp(0.35 + rec, 0, 1) + ')'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      t.globalCompositeOperation = 'destination-out';
+      t.fillStyle = gr; t.save(); t.translate(bx, by); t.scale(1.5, 1); t.translate(-bx, -by); t.fillRect(0, 0, W, H); t.restore();
+    }
+    t.globalCompositeOperation = 'source-over';
+    let ax, ay, bx, by, sx, sy;
+    if (kind === 'hair') {
+      ax = (S0.headL + S0.headR) / 2; ay = S0.crown; bx = (A.headL + A.headR) / 2; by = A.crown;
+      sx = (A.headR - A.headL) / (S0.headR - S0.headL); sy = (eyeY(A) - A.crown) / (eyeY(S0) - S0.crown);
+    } else if (kind === 'beard') {
+      ax = S0.mouth[0]; ay = S0.mouth[1]; bx = A.mouth[0]; by = A.mouth[1];
+      sx = (A.jawR[0] - A.jawL[0]) / (S0.jawR[0] - S0.jawL[0]); sy = (A.chin[1] - A.nose[1]) / (S0.chin[1] - S0.nose[1]);
+    } else {
+      ax = S0.collar[0]; ay = S0.collar[1]; bx = A.collar[0]; by = A.collar[1];
+      sx = sy = (A.shR - A.shL) / (S0.shR - S0.shL);
+    }
+    ctx.save();
+    ctx.translate(bx, by); ctx.scale(sx, sy); ctx.translate(-ax, -ay);
+    ctx.drawImage(_tintCan, 0, 0);
+    ctx.restore();
+  }
+  // Painted clothes (a child's, painted on the six-year-olds) on the head just painted.
+  function paintOutfit(ctx, img, name, faceCan) {
+    if (!img || !faceCan || !faceCan.anchors) return false;
+    drawPainted(ctx, img, 'outfit', name, faceCan.anchors, null, 0);
+    return true;
+  }
+
   // ------------------------------------------------------------------ hair and beards, painted strand by strand
 
   // Hair is painted on a canvas of its own: a mass that hugs the skull (the painted heads share one
@@ -361,16 +504,18 @@ const FACEPACK = (function () {
   // its volume, and the face cut out along a soft hairline.
   const C0 = [146, 122];          // the centre the skull's outline is measured from
   let CONTOUR = null;              // radius of the skull at each of 180 angles
+  let _m1 = null;
   function contour() {
-    const hm = mapsByPath['assets/portraits/historical'] || maps;
-    if (CONTOUR || !hm.m1) return CONTOUR;
-    const a = hm.m1.a; CONTOUR = new Float32Array(180);
+    const m1 = maps.get('m1') || _m1;
+    if (CONTOUR || !m1) return CONTOUR;
+    _m1 = m1;
+    const raw = m1.raw; CONTOUR = new Float32Array(180);
     for (let i = 0; i < 180; i++) {
       const t = i / 180 * Math.PI * 2, dx = Math.cos(t), dy = Math.sin(t);
       let r = 20;
       while (r < 140) {
         const x = Math.round(C0[0] + dx * r), y = Math.round(C0[1] + dy * r);
-        if (x < 0 || y < 0 || x >= W || y >= 158 || a[y * W + x] < 100) break;   // the neck is not skull
+        if (x < 0 || y < 0 || x >= W || y >= 158 || raw[(y * W + x) * 4 + 3] < 100) break;   // the neck is not skull
         r += 1;
       }
       CONTOUR[i] = r;
@@ -518,8 +663,18 @@ const FACEPACK = (function () {
 
   // Paint the hair (layer 'front'), what lies behind the head ('back'), or the beard ('beard').
   // h: { style, rgb, curl 0..1, rec 0..1 (receding), seed, beard, sideburns, female, age }
-  function paintHair(ctx, h, layer, faceCan) {
-    if (!h || !contour()) return;
+  // imgs: { hair, beard } the painted layers named by h.pHair and h.pBeard, where they exist and have
+  // loaded; a part with no painted layer is painted strand by strand as before.
+  function paintHair(ctx, h, layer, faceCan, imgs) {
+    if (!h) return;
+    const A = faceCan && faceCan.anchors;
+    if (imgs && A) {
+      if (layer === 'beard' && imgs.beard) { drawPainted(ctx, imgs.beard, 'beard', h.pBeard, A, h.rgb, 0); return; }
+      if (layer === 'front' && imgs.hair) { drawPainted(ctx, imgs.hair, 'hair', h.pHair, A, h.rgb, h.pHair === 'm_balding' ? 0 : h.rec || 0); return; }
+      if (layer === 'back' && imgs.hair) return;
+    }
+    if (h.pBeard && layer === 'beard') return;   // a painted beard that has not loaded: none, not a drawn one
+    if (!contour()) return;
     const r = makeRng((h.seed >>> 0) || 1);
     const col = h.rgb, curl = h.curl || 0;
     const coily = curl >= 0.72, wavy = curl > 0.32 && !coily;
@@ -803,5 +958,5 @@ const FACEPACK = (function () {
     ctx.drawImage(_hairCan, 0, 0);
   }
 
-  return { load, ready, paintHead, paintHair, specKey, skinRGB, eyeHex, W, H };
+  return { load, ready, paintHead, paintHair, paintOutfit, has, specKey, skinRGB, eyeHex, stageOf, W, H };
 })();
