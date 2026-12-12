@@ -547,21 +547,13 @@ function militarySummary(game, c) {
 
   // Arms & fuel supply from c.econ (strictly read-only).
   const E = c.econ || {};
-  const armsRatio = E.armsRatio != null ? E.armsRatio : (E.fulfill && E.fulfill.arms != null ? E.fulfill.arms : 1);
-  const armsFulfill = E.fulfill && E.fulfill.arms != null ? E.fulfill.arms : 1;
-  const armsPrice = E.prices && E.prices.arms != null ? E.prices.arms : (typeof GOODS !== 'undefined' && GOODS.arms ? GOODS.arms.base : 60);
-  const armsBase = typeof GOODS !== 'undefined' && GOODS.arms ? GOODS.arms.base : 60;
+  // The arsenal: what the men really hold (arsenal.js): rifles, ammunition and guns, and what they make of them.
+  const arsenal = typeof arsenalSummary === 'function' && c.econ ? arsenalSummary(game, c) : null;
+  const armsRatio = arsenal ? arsenal.factor : 1;
   const fuelFulfill = E.fulfill && E.fulfill.fuel != null ? E.fulfill.fuel : 1;
-  let armsFactories = 0;
-  for (let i = 0; i < game.world.provinces.length; i++) {
-    const p = game.world.provinces[i];
-    if (p.owner !== c.id || !p.buildings) continue;
-    for (let j = 0; j < p.buildings.length; j++) {
-      if (p.buildings[j].t === 'armsFactory') armsFactories += p.buildings[j].level || 1;
-    }
-  }
-  const supplyStatus = (armsRatio >= 0.92 && armsFulfill >= 0.92) ? 'supplied'
-    : (armsRatio >= 0.72 && armsFulfill >= 0.72) ? 'tight' : 'shortage';
+  const armsFactories = arsenal ? arsenal.works.armsFactory + arsenal.works.munitionsWorks + arsenal.works.gunFoundry : 0;
+  const supplyStatus = !arsenal || (arsenal.armed >= 0.95 && arsenal.fire >= 0.9 && arsenal.guns >= 0.6) ? 'supplied'
+    : (arsenal.armed >= 0.8 && arsenal.fire >= 0.5) ? 'tight' : 'shortage';
 
   // High command & generals roster.
   const bestG = typeof bestGeneral === 'function' ? bestGeneral(c) : null;
@@ -653,9 +645,7 @@ function militarySummary(game, c) {
     milLoyalty: c.factions ? c.factions.military : 50,
     defTech: typeof techSum === 'function' ? techSum(c, 'defense') : 0,
     armsRatio,
-    armsFulfill,
-    armsPrice,
-    armsPriceRatio: armsBase ? armsPrice / armsBase : 1,
+    arsenal,
     fuelFulfill,
     armsFactories,
     supplyStatus,
@@ -933,10 +923,41 @@ function wvMiniBar(label, val, max, color, text) {
   </div>`;
 }
 
+// The arsenal card: the three arms the army holds against what its men need, this month's orders and what
+// came, where they are made, and the arms money. Everything is read from arsenalSummary (arsenal.js).
+function renderArsenalCard(s, c, g) {
+  const A = s.arsenal;
+  if (!A) return '';
+  const pl = (c.econ && c.econ.pl) || 1, num = v => v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(1);
+  const WHAT = {
+    smallArms: `Rifles, side arms and machine guns. ${fmtPop(A.armedMen)} of our ${fmtPop(A.men)} men have one; a man without is worth little in a fight. They wear out, and the fallen lose theirs.`,
+    ammunition: `Cartridges and shells, made from explosives and steel. The need is a campaign's reserve for our riflemen and guns; every battle fires some of it, and practice and spoiling take a little each month. Rifles and guns without it are silent.`,
+    artillery: `Guns, cast and bored in a gun foundry from steel. The need is the standard park for an army our size; our men can serve up to twice that. Guns count only as far as they have shells.`,
+  };
+  let rows = '';
+  for (const r of A.rows) {
+    const share = r.need > 0 ? r.held / r.need : 1, cls = share >= 0.95 ? 'good' : share >= 0.6 ? 'warn' : 'bad';
+    const src = r.made > 0.05 || r.imported > 0.05 ? `${num(r.made)} made at home${r.imported > 0.05 ? `, ${num(r.imported)} from abroad` : ''}` : '<span class="bad">none made at home</span>';
+    rows += `<tr title="${esc(WHAT[r.g])}"><td>${typeof goodIcon === 'function' ? goodIcon(r.g, 14) : ''} ${esc(r.name)}</td>
+      <td class="num">${num(r.held)}</td><td class="num">${num(r.need)}</td><td class="num ${cls}">${pct0(share)}</td>
+      <td class="num">${r.ordered > 0.05 ? `${num(r.got)} of ${num(r.ordered)}` : '<span class="muted">none</span>'}</td>
+      <td class="small">${src}</td><td class="num ${r.price > 1.3 ? 'bad' : r.price < 0.85 ? 'good' : ''}">${Math.round(r.price * 100)}%</td></tr>`;
+  }
+  const W = A.works, worksLine = `${W.armsFactory} small arms works, ${W.munitionsWorks} munitions works and ${W.gunFoundry} gun ${W.gunFoundry === 1 ? 'foundry' : 'foundries'} (levels)`;
+  const last = A.battles >= 99 ? 'more than a hundred battles' : A.battles >= 1.5 ? `about ${Math.round(A.battles)} battles` : A.battles >= 0.5 ? 'one battle' : 'less than one battle';
+  return `<div class="card">
+    <h3 style="margin:0 0 4px">The arsenal</h3>
+    <p class="small muted" style="margin:0 0 6px">What our army really holds. The state orders arms with ${Math.round(ARSENAL.BUDGET * 100)}% of the military budget: rifles for the men first, then ammunition, then guns; what the market delivers is paid for and goes into the arsenal.</p>
+    <table class="list"><tr><th>Arms</th><th class="num">Held</th><th class="num">Needed</th><th class="num"></th><th class="num">Delivered this month</th><th>Where from</th><th class="num">Price</th></tr>${rows}</table>
+    <div class="small" style="margin-top:6px">Our magazines would last <b>${last}</b> at the full rate of fire. We have ${worksLine}.</div>
+    <div class="small muted">Arms budget ${fmtFlow(A.budget * pl)} a month: ${fmtFlow(A.spent * pl)} spent on what was delivered${A.unspent > 1e-9 ? `, ${fmtFlow(A.unspent * pl)} not spent (nothing more was needed, or the market had none to sell) and kept in the treasury` : ''}.</div>
+  </div>`;
+}
+
 function renderMilitaryOverhaul(ui, c, g) {
   const s = militarySummary(g, c);
   const fillPct = clamp(s.fillRatio * 100, 0, 100);
-  const supplyLabel = s.supplyStatus === 'supplied' ? 'Supplied' : s.supplyStatus === 'tight' ? 'Strained' : 'Shortage';
+  const supplyLabel = s.supplyStatus === 'supplied' ? 'Well armed' : s.supplyStatus === 'tight' ? 'Short of arms' : 'Badly armed';
   const supplyCls = s.supplyStatus === 'supplied' ? 'good' : s.supplyStatus === 'tight' ? 'warn' : 'bad';
 
   let h = `<div class="mil-dash">`;
@@ -961,9 +982,9 @@ function renderMilitaryOverhaul(ui, c, g) {
         <span class="mil-kpi-sub">Budget ${s.milSpending.toFixed(1)}% of GDP · ${c.allies.length} ${c.allies.length === 1 ? 'ally' : 'allies'}</span>
       </div>
       <div class="mil-kpi">
-        <span class="mil-kpi-label">Arms supply</span>
-        <div class="mil-kpi-val"><span><i class="mil-status-dot ${supplyCls}"></i> ${supplyLabel}</span><span class="small ${supplyCls}">${Math.round(s.armsRatio * 100)}%</span></div>
-        <span class="mil-kpi-sub">${s.armsFactories} arms ${s.armsFactories === 1 ? 'factory' : 'factories'} · price ${Math.round(s.armsPriceRatio * 100)}% · fuel ${Math.round(s.fuelFulfill * 100)}%</span>
+        <span class="mil-kpi-label">Arms in the men's hands</span>
+        <div class="mil-kpi-val" title="A soldier's weight in a fight, from what the army really holds: 100% is every man with a rifle and cartridges and a standard park of guns with shells behind them. More guns raise it; men without rifles, or rifles without cartridges, cut it."><span><i class="mil-status-dot ${supplyCls}"></i> ${supplyLabel}</span><span class="small ${supplyCls}">${Math.round(s.armsRatio * 100)}%</span></div>
+        <span class="mil-kpi-sub">${s.arsenal ? `rifles for ${pct0(s.arsenal.armed)} of the men · ammunition ${pct0(s.arsenal.fire)} · guns ${pct0(s.arsenal.guns)}` : ''} · fuel ${Math.round(s.fuelFulfill * 100)}%</span>
       </div>
       <div class="mil-kpi">
         <span class="mil-kpi-label">War exhaustion</span>
@@ -979,6 +1000,8 @@ function renderMilitaryOverhaul(ui, c, g) {
     <div style="margin-top:8px">${bar('Officer corps loyalty', s.milLoyalty, { why: 'faction:military' })}</div>
     <div style="margin-top:6px"><button data-act="tab" data-tab="economy">Adjust military spending →</button></div>
   </div>`;
+
+  h += renderArsenalCard(s, c, g);
 
   // Subject arms limit and disarmament treaty warnings (preserved)
   if (c.treaty && c.treaty.subject) {

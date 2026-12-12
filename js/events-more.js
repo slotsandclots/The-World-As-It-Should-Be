@@ -1138,13 +1138,13 @@ EVENTS.push(
       return `Military attachés report that ${o ? formalName(o) : 'a rival neighbor'} is re-equipping its divisions with rapid-fire steel artillery. Our Ordnance Board warns our own guns are a generation behind.`;
     },
     options: [
-      { label: 'Build a modern arms factory in the heartland', fx: { money: -0.005, military: 6 },
+      { label: 'Build a modern gun foundry in the heartland', fx: { money: -0.005, military: 6 },
         ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 0.6 + Math.max(0, -c.ideo.econ) * 0.4 + (evTrait(c, 'militarist') ? 0.6 : 0),
         run: (game, c) => {
           const p = game.world.provinces[c.capital] || evRichProvince(game, c);
-          if (p) addBuilding(p, 'armsFactory', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
+          if (p) addBuilding(p, 'gunFoundry', 1, typeof ownersAllowed === 'function' && !ownersAllowed(c));
           for (const g of c.generals || []) g.favor = (g.favor || 0) + 8;
-          return p ? `A new arms factory opens in ${p.name}.` : '';
+          return p ? `A new gun foundry opens in ${p.name}.` : '';
         } },
       { label: 'Raise the defense budget (+1% of GDP)', fx: { military: 7, business: 2 },
         ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 0.6 + (evTrait(c, 'militarist') ? 0.6 : 0) + (c.treasury > 0 ? 0.2 : 0),
@@ -1302,8 +1302,8 @@ EVENTS.push(
         run: (game, c, ctx) => { addRel(game, c.id, ctx.a, 6); addRel(game, c.id, ctx.b, 6); addRel(game, ctx.a, ctx.b, 5); return 'Our envoys shuttle between the two capitals. Relations +6 with each, and a little warmth between them.'; } },
       { label: 'Declare strict neutrality: no arms leave the country', fx: {},
         ai: (game, c) => 0.3 + (evTrait(c, 'cautious') ? 0.3 : 0),
-        cond: (game, c) => !!(c.econ && c.econ.exportBans) && !c.econ.exportBans.arms,
-        run: (game, c) => { c.econ.exportBans.arms = true; (c.econ.banSince = c.econ.banSince || {}).arms = game.month; return 'Arms exports are banned until the Economy tab lifts the ban.'; } },
+        cond: (game, c) => !!(c.econ && c.econ.exportBans) && ARMS_GOODS.some(g => !c.econ.exportBans[g]),
+        run: (game, c) => { for (const g of ARMS_GOODS) { c.econ.exportBans[g] = true; (c.econ.banSince = c.econ.banSince || {})[g] = game.month; } return 'Arms exports are banned until the Economy tab lifts the ban.'; } },
     ],
   },
   {

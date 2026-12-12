@@ -52,7 +52,7 @@ const FREIGHT = {
   PER_TON: { grain: 70, fish: 300, meat: 600, fiber: 400, timber: 35, coal: 15, iron: 12, oil: 20, cotton: 700, wool: 1200,
     salt: 15, sulfur: 25, stone: 5, lumber: 60, cloth: 2000, paper: 200, cement: 25, chemicals: 150, fertilizer: 50,
     explosives: 700, steel: 100, tools: 1500, fuel: 40, clothes: 4000, furniture: 800, consumer: 1500, luxuries: 15000,
-    cannedFood: 400, fineClothes: 10000, arms: 3000 },
+    cannedFood: 400, fineClothes: 10000, smallArms: 3000, ammunition: 1500, artillery: 2500 },
   // Real straits on the Earth maps, [name, lon, lat], and canals, [name, lon, lat, lon, lat, km, year opened].
   EARTH_STRAITS: [['Strait of Gibraltar', -5.6, 36], ['Strait of Dover', 1.4, 51], ['the Bosporus', 29, 41.1], ['the Dardanelles', 26.4, 40.2],
     ['Strait of Malacca', 100.5, 3], ['Strait of Hormuz', 56.4, 26.5], ['Bab-el-Mandeb', 43.4, 12.6], ['the Danish straits', 11.5, 56],
