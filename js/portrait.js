@@ -161,6 +161,10 @@ function lightKeyFor(ch, gov, stressed) {
 // from fair to dark brown. The interface tells the portraits which people a character belongs to
 // (portraitCultureOf, set from ui.js); without one a portrait is drawn as before.
 let portraitCultureOf = null;
+// The interface may also say which face a character has (its family's inherited one, houses.js) and what
+// year the game has reached (the fashion of hair, beards and dress).
+let portraitFaceOf = null;
+let portraitYearOf = null;
 const _cultureLooks = new Map();
 function cultureLooks(key) {
   if (key == null) return null;
@@ -169,6 +173,10 @@ function cultureLooks(key) {
     const r = makeRng(hashString('looks|' + key));
     const tone = r();                      // 0 fair ... 1 dark
     L = { tone, spread: 0.07 + r() * 0.1, hairDark: clamp(0.35 + tone * 0.9 + (r() - 0.5) * 0.5, 0, 1), red: r() < 0.18 };
+    // The face pack's looks (drawn after the above, so those stay as they were): how dark the people's eyes
+    // run, and how curled or coiled its hair.
+    L.eyeDark = clamp(0.25 + tone * 1.1 + (r() - 0.5) * 0.4, 0, 1);
+    L.curl = clamp(tone * tone * 1.15 + (r() - 0.5) * 0.45, 0, 1);
     _cultureLooks.set(key, L);
   }
   return L;
@@ -193,7 +201,7 @@ function portraitResolveSpec(ch, opts) {
   const gov = opts.gov || null;
   const rng = makeRng((ch.look || ch.id || 1) ^ 0x5f3759df);
   const female = !!ch.female;
-  const age = ch.age || 40;
+  const age = ch.age != null ? ch.age : 40;
   const traits = ch.traits || [];
   const stressed = (ch.loyalty != null && ch.loyalty < 30) || ch.stance === 'radical'
     || traits.includes('paranoid') || traits.includes('cruel');
@@ -274,8 +282,31 @@ function portraitResolveSpec(ch, opts) {
     flip ? 'f' : '0', faceW, faceH, childScale,
   ].join('|');
 
+  // The face pack (facepack.js): the face from inherited genes, hair and beard in the fashion of the year.
+  let face = null, hairDo = null;
+  const faceStr = ch.face || (portraitFaceOf ? portraitFaceOf(ch) : null) || (typeof faceFromLook === 'function' ? faceFromLook(ch.look || ch.id) : null);
+  if (faceStr && typeof faceGenes === 'function') {
+    const g = faceGenes(faceStr);
+    const uS = G ? G.skin : makeRng((ch.look || ch.id || 1) ^ 0x2545f491)();
+    const year = opts.year || (portraitYearOf ? portraitYearOf() : null) || 1900;
+    // within a people, skin varies less than the painted heads' tints did: siblings and spouses look kin
+    const ftone = L ? clamp(L.tone + (uS - 0.5) * 2 * L.spread * 0.55, 0, 1) : clamp(uS * 0.85, 0, 1);
+    face = { female, age, g, tone: ftone, eyeDark: L ? L.eyeDark : 0.45, base: pack.basePath };
+    const curl = clamp((L ? L.curl : 0.15) + (g.curl - 0.5) * 0.5, 0, 1);
+    hairDo = portraitHairFashion(ch, year, age, female, g, curl, gov);
+    hairDo.rgb = [parseInt(hairHex.slice(1, 3), 16), parseInt(hairHex.slice(3, 5), 16), parseInt(hairHex.slice(5, 7), 16)];
+    hairDo.curl = curl; hairDo.female = female; hairDo.age = age;
+    hairDo.seed = ((ch.look || ch.id || 1) ^ 0x6a09e667) >>> 0;
+    hairDo.year = year;
+  }
+  // Children under fourteen wear children's clothes, in their house's colour where they have one.
+  const childDress = face && age < 14 && !crowned ? { year: hairDo.year, colour: ch.arms ? mixHex(ch.arms.t1, '#2a2a2a', 0.35) : ['#33405a', '#4a3a2c', '#3a4a3a', '#5a3036'][Math.abs(ch.look || ch.id || 0) % 4] } : null;
+  if (childDress) { face.dress = childDress.colour; face.collar = childDress.year < 1915; }
+  const sash = ch.royal && !crowned && outfitKey !== 'monarch' && outfitKey !== 'f_monarch' && age >= 14 && ch.arms ? [ch.arms.t1, ch.arms.t2] : null;
+  const fullKey = face ? key + '|' + FACEPACK_KEY(face) + '|' + hairDo.style + hairDo.beard + Math.round((hairDo.rec || 0) * 10) + (hairDo.sideburns ? 's' : '') + (sash ? sash.join('') : '') + (childDress ? 'cd' : '') : key;
+
   return {
-    key, packId, basePath: pack.basePath,
+    key: fullKey, packId, basePath: pack.basePath, face, hairDo, sash, childDress,
     headFile: headEntry.file, skinTint,
     outfitFile,
     hairFront: hairEntry ? hairEntry.front : null,
@@ -288,10 +319,61 @@ function portraitResolveSpec(ch, opts) {
   };
 }
 
+function FACEPACK_KEY(face) { return typeof FACEPACK !== 'undefined' ? FACEPACK.specKey(face) : ''; }
+
+// Hair and beard in the fashion of the year, for the character's sex, age and station. The choice among the
+// fashions of a decade is the character's own (its look seed); baldness comes from its genes and age.
+function portraitHairFashion(ch, year, age, female, g, curl, gov) {
+  const r = makeRng(((ch.look || ch.id || 1) ^ 0x510e527f) >>> 0);
+  const pickW = (opts) => { let t = 0; for (const o of opts) t += o[1]; let u = r() * t; for (const o of opts) { u -= o[1]; if (u <= 0) return o[0]; } return opts[0][0]; };
+  const out = { style: 'crop', beard: '', rec: 0, sideburns: false };
+  if (female) {
+    if (age < 14) out.style = year < 1870 && r() < 0.5 ? 'ringlets' : 'loose';
+    else if (age > 55 && year < 1960) out.style = 'bun';
+    else if (year < 1870) out.style = pickW([['ringlets', 4], ['bun', 6]]);
+    else if (year < 1895) out.style = pickW([['bun', 7], ['braids', 3]]);
+    else if (year < 1915) out.style = pickW([['updo', 8], ['bun', 2]]);
+    else if (year < 1935) out.style = pickW([['bob', 7], ['waves', 3]]);
+    else if (year < 1960) out.style = pickW([['waves', 8], ['bun', 2]]);
+    else out.style = pickW([['loose', 4], ['bob', 3], ['waves', 3]]);
+    return out;
+  }
+  if (age < 12) out.style = year < 1900 ? pickW([['brushed', 5], ['crop', 5]]) : 'crop';
+  else if (year < 1860) out.style = pickW([['brushed', 45], ['sidepart', 35], ['swept', 20]]);
+  else if (year < 1910) out.style = pickW([['sidepart', 45], ['pomade', 30], ['swept', 25]]);
+  else if (year < 1960) out.style = pickW([['pomade', 50], ['crop', 30], ['swept', 20]]);
+  else out.style = pickW([['crop', 30], ['sidepart', 30], ['long', 25], ['swept', 15]]);
+  // Losing one's hair: only where the genes carry it, starting earlier the stronger they are.
+  if (g.bald > 0.4) out.rec = clamp((age - (62 - (g.bald - 0.4) * 60)) / 22, 0, 1);
+  if (out.rec > 0.92 && g.bald > 0.85) out.style = 'bald';
+  if (age >= 18) {
+    const military = ch.role === 'general' || ch.faction === 'military' || gov === 'junta';
+    let table;
+    if (year < 1850) table = [['sideburns', 45], ['chops', 15], ['', 35], ['moustache', 5]];
+    else if (year < 1880) table = [['full', 40], ['chops', 15], ['moustache', 20], ['goatee', 10], ['', 15]];
+    else if (year < 1910) table = [['moustache', 40], ['full', 25], ['goatee', 5], ['', 30]];
+    else if (year < 1950) table = [['moustache', 25], ['', 75]];
+    else if (year < 1970) table = [['', 85], ['moustache', 10], ['full', 5]];
+    else table = [['', 60], ['moustache', 15], ['full', 15], ['stubble', 10]];
+    if (military) table = table.map(t => t[0] === 'moustache' ? [t[0], t[1] + 30] : t);
+    if (age < 24) table = table.map(t => t[0] === 'full' ? [t[0], t[1] * 0.4] : t);
+    out.beard = pickW(table);
+    out.sideburns = out.beard === 'sideburns' || out.beard === 'chops';
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ async 2.5D browser compositor
 
 const _layerImgCache = new Map();
 const _portraitCache = new Map();
+const PORTRAIT_CACHE_MAX = 300;
+// A portrait in use moves to the back of the cache, so the least recently drawn go first.
+function portraitCacheGet(key) {
+  const e = _portraitCache.get(key);
+  if (e) { _portraitCache.delete(key); _portraitCache.set(key, e); }
+  return e;
+}
 const _pendingSpecs = new Map();
 let _scratchCan = null;
 let _charCan = null;
@@ -423,6 +505,29 @@ function drawOverlays25D(ctx, spec) {
   }
 }
 
+// A sash in the house's colours across the chest, with the house order's star: worn by the princes and
+// princesses of a royal house who do not wear the crown's robes.
+function drawSash(ctx, cols) {
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(150, 246); ctx.lineTo(176, 240); ctx.lineTo(258, 360); ctx.lineTo(222, 360); ctx.closePath();
+  const g = ctx.createLinearGradient(150, 250, 250, 360);
+  g.addColorStop(0, mixHex(cols[0], '#ffffff', 0.15)); g.addColorStop(0.5, cols[0]); g.addColorStop(1, mixHex(cols[0], '#000000', 0.45));
+  ctx.fillStyle = g; ctx.fill();
+  ctx.clip();
+  ctx.strokeStyle = cols[1]; ctx.globalAlpha = 0.75; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(158, 250); ctx.lineTo(234, 360); ctx.moveTo(171, 246); ctx.lineTo(250, 360); ctx.stroke();
+  ctx.restore();
+  // the star of the order on the breast
+  ctx.save();
+  ctx.translate(104, 298);
+  ctx.fillStyle = '#e8d48a'; ctx.strokeStyle = '#6b5118'; ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8 - Math.PI / 2, rr = i % 2 ? 5 : 12; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = cols[0]; ctx.beginPath(); ctx.arc(0, 0, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
 function paintCompositeOnto(targetCan, spec, loaded) {
   const W = PORTRAIT_CANVAS_W, H = PORTRAIT_CANVAS_H;
   const ctx = targetCan.getContext('2d');
@@ -465,14 +570,26 @@ function paintCompositeOnto(targetCan, spec, loaded) {
   if (cs !== 1) { cctx.translate(W * 0.5, H); cctx.scale(cs, cs); cctx.translate(-W * 0.5, -H); }
   const NECK_X = W * 0.55, NECK_Y = H * 0.56;
   const headOn = () => { cctx.save(); cctx.translate(NECK_X, NECK_Y); cctx.scale(spec.faceW || 1, spec.faceH || 1); cctx.translate(-NECK_X, -NECK_Y); };
+  const faceCan = spec.face && typeof FACEPACK !== 'undefined' ? FACEPACK.paintHead(spec.face) : null;
   headOn();
-  if (loaded.hairBack) drawTintedLayer(cctx, loaded.hairBack, spec.hairHex);
-  drawTintedLayer(cctx, loaded.head, spec.skinTint ? spec.skinTint.mul : null);
+  if (faceCan) {
+    FACEPACK.paintHair(cctx, spec.hairDo, 'back');
+    cctx.drawImage(faceCan, 0, 0);
+  } else {
+    if (loaded.hairBack) drawTintedLayer(cctx, loaded.hairBack, spec.hairHex);
+    drawTintedLayer(cctx, loaded.head, spec.skinTint ? spec.skinTint.mul : null);
+  }
   cctx.restore();
-  if (loaded.outfit) cctx.drawImage(loaded.outfit, 0, 0, W, H);
+  if (loaded.outfit && !(faceCan && spec.face.dress)) cctx.drawImage(loaded.outfit, 0, 0, W, H);
+  if (spec.sash) drawSash(cctx, spec.sash);
   headOn();
-  if (loaded.beard) drawTintedLayer(cctx, loaded.beard, spec.hairHex);
-  if (loaded.hairFront) drawTintedLayer(cctx, loaded.hairFront, spec.hairHex);
+  if (faceCan) {
+    FACEPACK.paintHair(cctx, spec.hairDo, 'beard', faceCan);
+    FACEPACK.paintHair(cctx, spec.hairDo, 'front');
+  } else {
+    if (loaded.beard) drawTintedLayer(cctx, loaded.beard, spec.hairHex);
+    if (loaded.hairFront) drawTintedLayer(cctx, loaded.hairFront, spec.hairHex);
+  }
   drawOverlays25D(cctx, spec);
   cctx.restore();
   cctx.restore();
@@ -570,7 +687,7 @@ function hydratePortraitSpec(spec) {
   if (typeof document === 'undefined' || typeof Image === 'undefined') return;
   const key = spec.key;
   if (_portraitCache.has(key)) {
-    const cached = _portraitCache.get(key);
+    const cached = portraitCacheGet(key);
     if (!cached.dataUrl) {
       queueMicrotask(() => applyPortraitToDOM(key, cached));
       setTimeout(() => applyPortraitToDOM(key, cached), 0);
@@ -580,36 +697,64 @@ function hydratePortraitSpec(spec) {
   if (_pendingSpecs.has(key)) return;
 
   const base = spec.basePath + '/';
+  const facePack = spec.face && typeof FACEPACK !== 'undefined' ? FACEPACK.load(spec.basePath) : Promise.resolve(false);
   const prom = Promise.all([
     loadLayerImage(base + spec.headFile),
     loadLayerImage(spec.outfitFile ? base + spec.outfitFile : null),
     loadLayerImage(spec.hairFront ? base + spec.hairFront : null),
     loadLayerImage(spec.hairBack ? base + spec.hairBack : null),
     loadLayerImage(spec.beardFile ? base + spec.beardFile : null),
-  ]).then(([head, outfit, hairFront, hairBack, beard]) => {
-    _pendingSpecs.delete(key);
-    if (!head) return; // Missing asset: keep procedural SVG fallback visible.
+    facePack,
+  ]).then(([head, outfit, hairFront, hairBack, beard, faceOk]) => {
+    if (!head) { _pendingSpecs.delete(key); return; } // Missing asset: keep procedural SVG fallback visible.
+    if (!faceOk && spec.face) { spec.face = null; }
     const loaded = { head, outfit, hairFront, hairBack, beard };
-    let dataUrl = null;
-    if (!_toDataUrlBlocked) {
-      try {
-        const off = document.createElement('canvas');
-        off.width = PORTRAIT_CANVAS_W;
-        off.height = PORTRAIT_CANVAS_H;
-        paintCompositeOnto(off, spec, loaded);
-        dataUrl = off.toDataURL('image/webp', 0.88);
-        if (!dataUrl || dataUrl.indexOf('data:image/') !== 0) dataUrl = off.toDataURL('image/png');
-      } catch (err) {
-        // Opening index.html directly via file:// can taint toDataURL; fall back to direct canvas.
-        _toDataUrlBlocked = true;
-      }
-    }
-    const entry = { dataUrl, spec, loaded };
-    _portraitCache.set(key, entry);
-    applyPortraitToDOM(key, entry);
+    // A face-pack portrait takes some milliseconds to build: a family tree's worth is painted a few at a
+    // time between frames, not all at once.
+    if (spec.face) { queuePortraitPaint(() => finishPortrait(key, spec, loaded)); return; }
+    finishPortrait(key, spec, loaded);
   });
 
   _pendingSpecs.set(key, prom);
+}
+
+const _paintQueue = [];
+let _paintQueued = false;
+function queuePortraitPaint(job) {
+  _paintQueue.push(job);
+  if (_paintQueued) return;
+  _paintQueued = true;
+  const run = () => {
+    const t0 = performance.now();
+    while (_paintQueue.length && performance.now() - t0 < 12) { try { _paintQueue.shift()(); } catch (e) { console.error(e); } }
+    if (_paintQueue.length) setTimeout(run, 0); else _paintQueued = false;
+  };
+  setTimeout(run, 0);
+}
+
+function finishPortrait(key, spec, loaded) {
+  _pendingSpecs.delete(key);
+  let dataUrl = null, painted = null;
+  if (!_toDataUrlBlocked) {
+    const off = document.createElement('canvas');
+    off.width = PORTRAIT_CANVAS_W;
+    off.height = PORTRAIT_CANVAS_H;
+    paintCompositeOnto(off, spec, loaded);
+    painted = off;
+    try {
+      dataUrl = off.toDataURL('image/webp', 0.88);
+      if (!dataUrl || dataUrl.indexOf('data:image/') !== 0) dataUrl = off.toDataURL('image/png');
+    } catch (err) {
+      // Opening index.html directly via file:// can taint toDataURL; fall back to direct canvas.
+      _toDataUrlBlocked = true;
+    }
+  }
+  const entry = { dataUrl, spec, loaded, painted: dataUrl ? null : painted };
+  // Kept for the few hundred portraits last painted: a face's key changes as it ages, and an entry held as a
+  // canvas (pages opened from disk) is about 390 KB.
+  if (_portraitCache.size >= PORTRAIT_CACHE_MAX) _portraitCache.delete(_portraitCache.keys().next().value);
+  _portraitCache.set(key, entry);
+  applyPortraitToDOM(key, entry);
 }
 
 // ------------------------------------------------------------------ procedural SVG fallback
@@ -812,15 +957,15 @@ function portraitSVG(ch, opts) {
   opts = opts || {};
   const size = opts.size || 72;
   const h = Math.round(size * 1.2);
-  if (ch && ch.age != null && ch.age < PORTRAIT_CHILD_AGE) {
+  if (ch && ch.age != null && ch.age < PORTRAIT_CHILD_AGE && typeof FACEPACK === 'undefined') {
     return `<span class="portrait-wrap" style="width:${size}px;height:${h}px" data-pname="${esc(ch.name || '')}" title="${esc((ch.name || '') + ', ' + ch.age)}">${portraitChildSVG(ch, size)}</span>`;
   }
-  const svg = portraitFallbackSVG(ch, opts);
+  const svg = ch && ch.age != null && ch.age < PORTRAIT_CHILD_AGE ? portraitChildSVG(ch, size) : portraitFallbackSVG(ch, opts);
   const spec = portraitResolveSpec(ch, opts);
 
   if (typeof document === 'undefined') return svg;
 
-  const cached = _portraitCache.get(spec.key);
+  const cached = portraitCacheGet(spec.key);
   let overlay = '';
   if (cached && cached.dataUrl) {
     overlay = `<img class="portrait portrait-25d loaded" src="${cached.dataUrl}" alt="${esc(ch.name || '')}" decoding="async"/>`;

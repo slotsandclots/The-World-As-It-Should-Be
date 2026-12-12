@@ -15,7 +15,8 @@
 // house:  { id, name, kind: 'royal'|'political', seat (nation id), founded (month), founder, arms,
 //           status: 'reigning'|'deposed'|'inOffice'|'political'|'extinct', members: [person ids], lastInOffice }
 // person: { id, first, last, female, born, died, cause, house, father, mother, spouse, children: [],
-//           traits: [], skills: {}, health, look, genes: { head, skin, hair }, fert, charId, distant, lastBirth }
+//           traits: [], skills: {}, health, look, genes: { head, skin, hair }, face (facepack genes, see faceOf),
+//           fert, charId, distant, lastBirth }
 
 const HOUSE = {
   KIN_ID0: 1000000,        // kin ids start here, apart from the characters' ids
@@ -59,6 +60,50 @@ function houseLog(game, h, text) {
 function genesFromLook(look, id) {
   const r = makeRng((look || id || 1) ^ 0x5f3759df);
   return { head: +r().toFixed(4), skin: +r().toFixed(4), hair: +r().toFixed(4) };
+}
+
+// The face a portrait is built from (facepack.js): which painted head gives the skull, the eyes, the nose
+// and the mouth, the face's proportions, the eye colour, the hair's texture and the tendency to bald. Kept as
+// a short string, one base-36 digit per gene (0..35), so a family of thousands stays small in a save.
+// Someone with no recorded parents has a face drawn from their own look seed; a child is made from its
+// parents' faces (inheritFace), so families resemble one another down the generations.
+const FACE_GENE_KEYS = ['skull', 'eyes', 'nose', 'mouth', 'jaw', 'chin', 'cheek', 'noseL', 'noseW', 'eyeS', 'eyeGap', 'brow', 'mouthW', 'lips', 'ear', 'crown', 'eyeCol', 'curl', 'bald'];
+const FACE_DISCRETE = { skull: 1, eyes: 1, nose: 1, mouth: 1 };
+function faceFromLook(look) {
+  const r = makeRng(((look || 1) ^ 0x3c6ef372) >>> 0);
+  let s = '';
+  for (let i = 0; i < FACE_GENE_KEYS.length; i++) s += Math.floor(r() * 36).toString(36);
+  return s;
+}
+function faceGenes(str) {
+  const g = {};
+  for (let i = 0; i < FACE_GENE_KEYS.length; i++) g[FACE_GENE_KEYS[i]] = (parseInt(str[i] || 'i', 36) + 0.5) / 36;
+  return g;
+}
+// The face string of a kin record or a character.
+function faceOf(p) { return (p && p.face) || faceFromLook(p ? (p.look || p.id || 1) : 1); }
+// A child's face from its parents': each painted part from one parent or the other, each proportion
+// somewhere between the two, and now and then something of neither. Drawn from the child's own look seed,
+// not the families' random stream, so nothing else about the family changes.
+function inheritFace(look, father, mother, id) {
+  look = look || id || 1;   // the same seed faceOf would use for this person
+  const r = makeRng((look ^ 0x7f4a7c15) >>> 0);
+  const a = father ? faceOf(father) : null, b = mother ? faceOf(mother) : null;
+  const own = faceFromLook(look);
+  let s = '';
+  for (let i = 0; i < FACE_GENE_KEYS.length; i++) {
+    const k = FACE_GENE_KEYS[i];
+    const va = a ? parseInt(a[i], 36) : null, vb = b ? parseInt(b[i], 36) : null;
+    const mine = parseInt(own[i], 36);
+    let v;
+    if (va == null && vb == null) v = mine;
+    else if (va == null || vb == null) v = r() < 0.5 ? (va != null ? va : vb) : mine;
+    else if (r() < 0.05) v = mine;
+    else if (FACE_DISCRETE[k] || k === 'eyeCol') v = r() < 0.5 ? va : vb;
+    else { const w = r(); v = Math.round(va * w + vb * (1 - w) + (r() - 0.5) * 4); }
+    s += clamp(v, 0, 35).toString(36);
+  }
+  return s;
 }
 
 function makeArms(rng) {
@@ -158,10 +203,12 @@ function birth(game, h, father, mother, born) {
     return rng.pick(parents).genes[k];
   };
   const genes = { head: gene('head'), skin: gene('skin'), hair: gene('hair') };
-  return newPerson(game, {
+  const child = newPerson(game, {
     last: blood ? blood.last : (h ? h.surname || h.name : undefined), born, house: h ? h.id : null,
     father: father ? father.id : null, mother: mother ? mother.id : null, skills, traits, genes,
   });
+  child.face = inheritFace(child.look, father, mother, child.id);
+  return child;
 }
 
 // ------------------------------------------------------------------ generating a family at the start
@@ -182,6 +229,7 @@ function generateRoyalFamily(game, c, h, R, heirCh) {
   const mother = newPerson(game, { female: true, born: mBorn, died: mAge > 82 || rng.chance(0.55) ? Math.min(now - 1, R.born + rng.int(10, Math.max(11, ra)) * Y) : null });
   marry(game, father, mother);
   R.father = father.id; R.mother = mother.id; father.children.push(R.id); mother.children.push(R.id);
+  R.face = inheritFace(R.look, father, mother, R.id);
   h.founder = father.id;
   // Siblings (born while the mother was 18–42)
   const sibFrom = mBorn + 18 * Y, sibTo = mBorn + 42 * Y;
@@ -207,8 +255,10 @@ function generateRoyalFamily(game, c, h, R, heirCh) {
       const fa = R.female ? sp : R, mo = R.female ? R : sp;
       if (heirP.born < Math.max(mo.born, fa.born) + 16 * Y) heirP.born = Math.max(mo.born, fa.born) + 16 * Y;
       heirP.father = fa.id; heirP.mother = mo.id; fa.children.push(heirP.id); mo.children.push(heirP.id);
+      heirP.face = inheritFace(heirP.look, fa, mo, heirP.id);
     } else {
       heirP.father = father.id; heirP.mother = mother.id; father.children.push(heirP.id); mother.children.push(heirP.id);
+      heirP.face = inheritFace(heirP.look, father, mother, heirP.id);
       if (heirP.born < mBorn + 16 * Y) heirP.born = mBorn + 16 * Y;
     }
   }
@@ -285,6 +335,7 @@ function linkChar(game, c, ch, kind, role) {
     if (!other) other = makeSpouse(game, par, Math.min(par.born + kinRng(game).int(-5, 5) * Y, p.born - 17 * Y)); // old enough to be the parent
     const fa = par.female ? other : par, mo = par.female ? par : other;
     p.father = fa.id; p.mother = mo.id; fa.children.push(p.id); mo.children.push(p.id);
+    p.face = inheritFace(p.look, fa, mo, p.id);
   }
   houseLog(game, h, `${p.first} ${p.last} ${role === 'heir' ? 'is named heir' : 'comes to the throne'} of ${c.name}.`);
   return p;

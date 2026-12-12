@@ -182,6 +182,9 @@ const { chromium } = require('playwright');
     await openTab('news'); await page.click('#tb-ruler'); await drain();
     if (await page.evaluate(() => UI.tab) !== 'house') errors.push('The ruler\'s portrait did not open the House page');
     if (!(await page.$('#tab-body .house-tree .ht-node'))) errors.push('The House page shows no family tree');
+    // The face pack paints the family's faces (a few at a time between frames), on the page's own canvas.
+    const faces = await page.waitForFunction(() => typeof FACEPACK !== 'undefined' && FACEPACK.ready() && document.querySelector('#tab-body .house-tree .portrait-25d'), null, { timeout: 15000 }).then(() => true, () => false);
+    if (!faces) errors.push('The face pack painted no face on the House page');
   }
   // The launcher: seven categories, Economy's five pages beneath it, and a category reopens the page last seen in it.
   const cats = await page.$$eval('#tabs [data-cat]', els => els.length);

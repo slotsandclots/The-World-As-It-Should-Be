@@ -1,4 +1,8 @@
-# Portrait art brief: new generated layers (part 2 of "More portrait variety")
+# Portrait art brief: new generated layers (part 3 of "More portrait variety")
+
+*December 2026:* the face pack (`js/facepack.js`) now builds faces, hair, beards, ageing and children in code from
+the six painted heads, so this brief is no longer blocking. Generated images would still help where code cannot
+reach: more painted heads (they join the part pool as they are), and outfits for the 1910s–1970s.
 
 The owner's decision (December 2026): new portrait art is **generated**, never commissioned, and follows the
 style of the existing "historical" pack. This brief is what an image generator is given; the results are cut

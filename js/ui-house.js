@@ -14,7 +14,8 @@ function personFace(game, c, p) {
   const h = kinHouse(game, p.house) || kinHouse(game, (kinPerson(game, p.spouse) || {}).house);
   const seat = h ? game.countries[h.seat] : c;
   return { id: p.id, first: p.first, last: p.last, name: `${p.first} ${p.last}`, female: p.female, age: personAge(game, p),
-    traits: p.traits, look: p.look, genes: p.genes, role: 'kin', loyalty: 60,
+    traits: p.traits, look: p.look, genes: p.genes, face: faceOf(p), role: 'kin', loyalty: 60,
+    royal: !!(h && h.kind === 'royal'), arms: h ? h.arms : null,
     culture: seat ? game.seed + '|' + (seat.culture != null ? seat.culture : seat.id) : null };
 }
 
@@ -34,6 +35,19 @@ portraitCultureOf = function (ch) {
     }
   }
   return P.map.get(ch.id) || null;
+};
+
+// The face pack (facepack.js): a character in office who belongs to a house wears the house's inherited face,
+// and hair, beards and clothes follow the year the game has reached.
+portraitFaceOf = function (ch) {
+  const g = typeof App !== 'undefined' ? App.game : null;
+  if (!g || !g.kin || !ch) return null;
+  const p = personOfChar(g, ch);
+  return p ? faceOf(p) : null;
+};
+portraitYearOf = function () {
+  const g = typeof App !== 'undefined' ? App.game : null;
+  return g ? houseYear(g, g.month) : null;
 };
 
 function armsSVG(arms, size) {
