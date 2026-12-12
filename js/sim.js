@@ -147,10 +147,12 @@ function provincesOf(game, id) { return game.world.provinces.filter(p => p.owner
 
 function createGame(seed, opts) {
   opts = Object.assign({ countries: (WORLD_MODELS[opts && opts.model] || {}).countries || 14, difficulty: 'normal' }, opts || {});
+  // The era the world starts in (eras.js): its year, governments, technologies, laws and societies.
+  const era = eraByKey(opts.era);
   const world = generateWorld(seed, opts);
   const game = {
-    seed: String(seed), opts, world, rng: makeRng(String(seed) + '|sim'),
-    month: 0, startYear: 1950, countries: [], wars: [], log: [], player: -1,
+    seed: String(seed), opts, world, rng: makeRng(String(seed) + '|sim'), era: era.key,
+    month: 0, startYear: era.startYear, countries: [], wars: [], log: [], player: -1,
     nextWarId: 1, truces: {}, pending: [], over: false, neighborCache: {}, mapDirty: true,
     lastEvents: [], stats: { regimeChanges: 0, wars: 0 }, nextCharId: 1,
   };
@@ -161,15 +163,17 @@ function createGame(seed, opts) {
     c.army = armyTarget(c) * game.rng.range(0.85, 1.1);
     initCharacters(game, c);
     ensureMovements(c);
-    // Developed nations start with a few technologies.
+    // What every nation of the era knows, and a few technologies more for the developed ones.
     const R = ensureResearch(c);
-    const n = c.tech > 1.6 ? 3 : c.tech > 1 ? 2 : c.tech > 0.6 ? 1 : 0;
+    for (const id of era.tech.known) if (TECHS[id] && !R.done.includes(id)) R.done.push(id);
+    const lead = era.tech.lead.find(s => c.tech > s[0]);
+    const n = lead ? lead[1] : 0;
     for (let i = 0; i < n; i++) { const opts = TECH_KEYS.filter(id => techAvailable(c, id)); R.done.push(game.rng.pick(opts)); }
   }
   initEconomy(game);
   refreshAll(game);
   for (const c of game.countries) {
-    c.treasury = c.gdp * game.rng.range(0.0, 0.15);
+    c.treasury = c.gdp * game.rng.range(era.society.treasury[0], era.society.treasury[1]);
     c.budget = projectBudget(c);
   }
   initRelations(game);
@@ -185,16 +189,18 @@ const NATIVE_START = { GOV: 'absMonarchy', TECH: [0.12, 0.3], CORRUPTION: 10 };
 
 function initCountry(game, cs, id) {
   const rng = game.rng;
-  const gov = cs.native ? NATIVE_START.GOV : rng.weighted(GOV_ORDER, k => GOV_START_WEIGHTS[k]);
+  // The era's governments and societies (eras.js).
+  const era = eraOf(game), S = era.society;
+  const gov = cs.native ? NATIVE_START.GOV : rng.weighted(GOV_ORDER, k => era.govWeights[k] || 0);
   const g = GOVS[gov];
   const c = {
     id, name: cs.name, adj: cs.adj, color: cs.color, rgb: cs.rgb, capital: cs.capital, alive: true,
-    gov, prevGov: null, monthsInRegime: rng.int(24, 240),
+    gov, prevGov: null, monthsInRegime: rng.int(S.regimeAge[0], S.regimeAge[1]),
     ideo: { econ: clamp(g.econ * 0.55 + rng.normal() * 0.25, -1, 1), auth: clamp(g.auth * 0.5 + rng.normal() * 0.25, -1, 1) },
-    tech: Math.exp(rng.range(Math.log(0.35), Math.log(2.2))), gdpPerCap: 0, growthAvg: 0.0015, lastGrowth: 0.0015, econ: null,
+    tech: Math.exp(rng.range(Math.log(S.techLevel[0]), Math.log(S.techLevel[1]))), gdpPerCap: 0, growthAvg: 0.0015, lastGrowth: 0.0015, econ: null,
     pop: 0, gdp: 0, tiles: 0, provinceCount: 0, treasury: 0, army: 0, budget: null,
     policy: defaultPolicy(gov),
-    approval: rng.range(42, 62), stability: rng.range(48, 70), unrest: rng.range(5, 20),
+    approval: rng.range(S.approval[0], S.approval[1]), stability: rng.range(S.stability[0], S.stability[1]), unrest: rng.range(S.unrest[0], S.unrest[1]),
     freedom: clamp(g.freedom + rng.range(-8, 8), 0, 100), corruption: clamp(g.corruption + rng.range(-8, 8), 0, 100),
     legitimacy: g.legitimacy,
     factions: {}, parties: [], rulingParty: null, leader: null, dynasty: null,
@@ -202,6 +208,8 @@ function initCountry(game, cs, id) {
     relations: {}, allies: [], trade: [], warExhaustion: 0, warMomentum: 0,
     hist: { approval: [], stability: [], gdp: [] }, lastElection: null, termsWon: 0,
   };
+  // A nation outside the 1950 era carries its era, so that what holds only the nation finds it (eraOf).
+  if (era.key !== LEGACY_ERA) c.era = era.key;
   if (cs.native) {
     c.native = true;
     c.tech = rng.range(NATIVE_START.TECH[0], NATIVE_START.TECH[1]);
@@ -676,7 +684,7 @@ function changeGovernment(game, c, newGov, how, opts) {
   c.gov = newGov;
   // Coups and reforms keep society's institutions; revolutions remake them.
   const oldLaws = c.laws;
-  c.laws = presetLaws(newGov);
+  c.laws = presetLaws(newGov, c);
   if (oldLaws && how !== 'revolution') for (const k of ['church', 'economy', 'labor', 'electoral', 'monetary', 'banking', 'migration', 'prices']) if (oldLaws[k]) c.laws[k] = oldLaws[k];
   // A new regime that wants gold still needs the reserves to back it (payments.js); otherwise money stays as it was.
   if (oldLaws && oldLaws.monetary && oldLaws.monetary !== 'gold' && c.laws.monetary === 'gold' && typeof goldBlocked === 'function' && goldBlocked(game, c)) c.laws.monetary = oldLaws.monetary;
@@ -2427,7 +2435,7 @@ const SAVE_VERSION = 3;
 
 function serializeGame(game) {
   return JSON.stringify({
-    v: SAVE_VERSION, seed: game.seed, opts: game.opts, month: game.month, week: game.week == null ? null : game.week, startYear: game.startYear,
+    v: SAVE_VERSION, seed: game.seed, opts: game.opts, month: game.month, week: game.week == null ? null : game.week, startYear: game.startYear, era: game.era,
     countries: game.countries, wars: game.wars, log: game.log.slice(-300), player: game.player,
     nextWarId: game.nextWarId, truces: game.truces, rng: game.rng.getState(),
     owners: game.world.provinces.map(p => p.owner),
@@ -2537,7 +2545,7 @@ function deserializeGame(str) {
     if (c.candidates) for (const k in c.candidates) if (c.candidates[k] && c.candidates[k].list) c.candidates[k].list = c.candidates[k].list.map(canon);
   }
   const game = {
-    seed: d.seed, opts: d.opts, world, rng: makeRng(d.seed + '|sim'), month: d.month, startYear: d.startYear,
+    seed: d.seed, opts: d.opts, world, rng: makeRng(d.seed + '|sim'), month: d.month, startYear: startYearOf(d), era: eraOf(d).key,
     countries: d.countries, wars: d.wars, log: d.log, player: d.player, nextWarId: d.nextWarId, truces: d.truces,
     pending: [], over: false, neighborCache: {}, mapDirty: true, lastEvents: d.lastEvents || [], lastDecision: d.lastDecision != null ? d.lastDecision : d.month, stats: d.stats,
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
