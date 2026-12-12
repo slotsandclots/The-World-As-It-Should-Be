@@ -57,6 +57,10 @@ const GOODS = {
   finance: { name: 'Banking', base: 70, cat: 'Services', local: true },
   medicine: { name: 'Doctors', base: 70, cat: 'Services', local: true },
   domestic: { name: 'Domestic Service', base: 25, cat: 'Services', local: true },
+  // Electric power (ROADMAP 14j step 3): made in power stations and at dams, used the instant it is made. It
+  // cannot be shipped abroad or kept in stock, so each nation's market for it clears at home, as the services do.
+  // One unit is the work a unit of fuel does in a works' own engines.
+  power: { name: 'Electric Power', base: 30, cat: 'Industrial', local: true },
 };
 const GOOD_KEYS = Object.keys(GOODS);
 // Goods that are never traded abroad nor held in stock: the services.
@@ -101,7 +105,7 @@ function wageHeadsPerLevel(def, fill, staff) {
 
 const RES_INFO = {
   arable: 'Arable land', pasture: 'Pasture', forest: 'Forest', coal: 'Coal', iron: 'Iron', oil: 'Oil', fish: 'Fishing grounds',
-  salt: 'Salt deposits', sulfur: 'Sulfur deposits', stone: 'Quarry stone',
+  salt: 'Salt deposits', sulfur: 'Sulfur deposits', stone: 'Quarry stone', water: 'Falling water',
 };
 const RES_KEYS = Object.keys(RES_INFO);
 
@@ -152,6 +156,11 @@ const BANK_JOBS = { clerks: 700, laborers: 200, capitalists: 100 };
 const PRACTICE_JOBS = { clerks: 500, laborers: 450, capitalists: 50 };
 // Servants are placed by registry offices, whose keepers own the business and take the small margin left after pay.
 const SERVANT_JOBS = { laborers: 940, clerks: 40, capitalists: 20 };
+// Power stations and dams (14j step 3) are small in hands and large in plant: stokers, fitters and linesmen,
+// engineers and the office. A coal station handles coal and ash; an oil station pumps its fuel; a dam is tended.
+const STATION_JOBS = { workers: 90, clerks: 40, capitalists: 10 };
+const OIL_STATION_JOBS = { workers: 60, clerks: 35, capitalists: 10 };
+const DAM_JOBS = { workers: 40, clerks: 30, capitalists: 10 };
 
 const METHOD_HAND_NAME = { Agriculture: 'Hand and horse', Extraction: 'Pick and shovel', Industry: 'Hand work', Services: 'Counter and ledger' };
 
@@ -198,11 +207,24 @@ const BUILDINGS = {
   bank: { name: 'Banks', kind: 'Services', out: { finance: 20 }, in: { paper: 1.4 }, jobs: BANK_JOBS, cost: 50000 },
   practice: { name: 'Doctors\' Practices', kind: 'Services', out: { medicine: 16 }, in: { chemicals: 2, paper: 0.4 }, jobs: PRACTICE_JOBS, cost: 36000 },
   servants: { name: 'Domestic Service', kind: 'Services', out: { domestic: 22 }, in: { grain: 2.2, fuel: 0.7 }, jobs: SERVANT_JOBS, cost: 4000, labShare: 0.95 },
+  // Power (ROADMAP 14j step 3). A station's boilers and turbines turn coal or fuel oil into electric power for
+  // the works that have fitted motors; a dam turns falling water into it and burns nothing, where the land has
+  // the water (res). A central station gets about twice the work out of a tonne of coal that a works' own
+  // steam engine does (large boilers and turbines against small engines, belts and shafts): POWER.COAL and
+  // POWER.FUEL per unit of power, against FUEL_SUB.RATIO of coal or 1 of fuel in a works' own engines.
+  // They run to the load: a station burns only for the power that is drawn (tickProduction).
+  powerStation: { name: 'Coal Power Station', kind: 'Industry', out: { power: 12 }, in: { coal: 7.8 }, jobs: STATION_JOBS, cost: 10000, power: true, how: 'Boilers and turbines' },
+  oilStation: { name: 'Oil Power Station', kind: 'Industry', out: { power: 12 }, in: { fuel: 6 }, jobs: OIL_STATION_JOBS, cost: 8000, power: true, how: 'Oil-fired boilers and turbines' },
+  hydroDam: { name: 'Hydroelectric Dam', kind: 'Industry', res: 'water', out: { power: 12 }, in: {}, jobs: DAM_JOBS, cost: 30000, power: true, how: 'Water turbines' },
 };
+// Coal and fuel a power station burns per unit of power (the recipes above, per level).
+const POWER = { COAL: 0.65, FUEL: 0.5 };
+const POWER_BUILDINGS = Object.keys(BUILDINGS).filter(k => BUILDINGS[k].power);
 // Every farm, mine and factory sends its goods by carrier (14m step 1): bought as a service, and without enough
 // carriers a business moves its goods itself, slowly (SOFT_GOODS). Bulk raw goods need the most carrying.
 const CARRIAGE = { Agriculture: 0.8, Extraction: 1.2, Industry: 1 };
-for (const k in BUILDINGS) { const def = BUILDINGS[k]; if (CARRIAGE[def.kind]) def.in.transport = CARRIAGE[def.kind]; }
+// Power goes by wire, not by cart, and a station's coal is carried to it by those who sell it.
+for (const k in BUILDINGS) { const def = BUILDINGS[k]; if (CARRIAGE[def.kind] && !def.power) def.in.transport = CARRIAGE[def.kind]; }
 const BUILDING_KEYS = Object.keys(BUILDINGS);
 const SUPPORT_GOODS = { tools: true, fuel: true };
 // Inputs a building can partly do without (what share of its output hangs on them): without carriers it moves
@@ -230,52 +252,82 @@ const FUEL_SUB = { RATIO: 1.3, MIN_F: 0.05, SPEED: 0.3 };
 // accounts' value added are kept by key). labF scales the labour share of value added, so that pay per head
 // stays about what hand work pays when a method needs fewer hands and makes more; what the machines add goes
 // to the owners, who paid for them.
+// A recipe's own fuel can be burnt as coal instead (FUEL_SUB, the nation's fuel mix) where the recipe burns
+// no coal of its own: lamps, stoves and kilns take either. `flex` is that quantity; what a fixed drive burns
+// (below) is not part of it.
 for (const t of BUILDING_KEYS) {
   const d = BUILDINGS[t];
-  d.methods = [{ id: 'hand', key: t, t, i: 0, name: METHOD_HAND_NAME[d.kind], in: d.in, out: d.out, jobs: d.jobs, labF: 1, tech: null }];
+  d.methods = [{ id: 'hand', key: t, t, i: 0, name: d.how || METHOD_HAND_NAME[d.kind], in: d.in, out: d.out, jobs: d.jobs, labF: 1, tech: null,
+    flex: d.in.fuel && !d.in.coal && !d.power ? d.in.fuel : 0 }];
 }
 // The second choice (14j step 2): hand or machine. Factories, farms and mines can work with machines once a
 // technology opens them, in place of the flat output bonuses those technologies used to give: fewer hands,
-// more output, and tools and fuel bought to run the machines (out: output multiplied; mat: the coal and fuel a
+// more output, and tools and energy bought to run the machines (out: output multiplied; mat: the coal and fuel a
 // factory burns per unit of output, below 1 because machine works waste less heat: the hot blast cut the coal
 // per ton of iron by two thirds, and better boilers and kilns followed; other materials go into the product
-// tonne for tonne, so they scale with output; jobs per level; extra: tools and fuel per level, as coal where
-// the recipe already burns coal).
+// tonne for tonne, so they scale with output; jobs per level; extra: tools per level, and fuel where the
+// machines are tractors).
+// The third choice (14j step 3): what drives the machines. `energy` is the work a level's machines need a
+// month, in units of fuel burnt in an engine, and `drives` the ways it can be had (DRIVES): the works' own
+// steam engines burn coal, its own oil engines burn fuel, electric motors draw power from the stations. Each
+// drive is its own method, so a works is tied to what its engines burn until its owners pay to change them
+// (RETOOL.DRIVE), and a nation cut off from coal or oil has works standing. No drive makes more than another:
+// they differ only in what they buy. The automated plant is electric by nature (its controls and motors).
+// Tractors burn fuel, or coal in steam traction engines (the fuel mix), as before.
+const DRIVES = {
+  steam: { label: 'steam', good: 'coal', per: FUEL_SUB.RATIO, runs: 'coal' },
+  oil: { label: 'oil engines', good: 'fuel', per: 1, runs: 'fuel' },
+  electric: { label: 'electric', good: 'power', per: 1, tech: 'electrification', runs: 'electric power' },
+};
 const METHOD_SPECS = {
   Industry: [
-    { id: 'line', name: 'Mechanized line', tech: 'assembly', out: 1.4, mat: 0.8, jobs: { workers: 700, clerks: 170, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
-    { id: 'auto', name: 'Automated plant', tech: 'automation', out: 1.9, mat: 0.65, jobs: { workers: 260, clerks: 200, capitalists: 30 }, extra: { tools: 3, fuel: 3 } },
+    { id: 'line', name: 'Mechanized line', tech: 'assembly', out: 1.4, mat: 0.8, jobs: { workers: 700, clerks: 170, capitalists: 30 }, extra: { tools: 1 }, energy: 1, drives: ['steam', 'oil', 'electric'] },
+    { id: 'auto', name: 'Automated plant', tech: 'automation', out: 1.9, mat: 0.65, jobs: { workers: 260, clerks: 200, capitalists: 30 }, extra: { tools: 3 }, energy: 3, drives: ['electric'] },
   ],
   Agriculture: [
     { id: 'machine', name: 'Tractors and reapers', tech: 'mechFarming', out: 1.3, jobs: { laborers: 420, clerks: 60, landowners: 50 }, extra: { tools: 0.75, fuel: 1 } },
   ],
   Extraction: [
-    { id: 'machine', name: 'Machine working', tech: 'deepMining', out: 1.4, jobs: null, extra: { tools: 1, fuel: 1 } },
+    { id: 'machine', name: 'Machine working', tech: 'deepMining', out: 1.4, jobs: null, extra: { tools: 1 }, energy: 1, drives: ['steam', 'oil', 'electric'] },
   ],
 };
-const METHOD_NAMES = { fishery: { machine: 'Steam trawlers' }, logging: { machine: 'Mechanized logging' }, oilWell: { machine: 'Rotary drilling' } };
+// Boats at sea and camps in the woods are not on the wires.
+const NO_ELECTRIC = { fishery: true, logging: true };
+const METHOD_NAMES = { fishery: { machine: 'Steam trawlers', 'machine:oil': 'Motor trawlers' }, logging: { machine: 'Steam logging', 'machine:oil': 'Mechanized logging' },
+  oilWell: { machine: 'Rotary drilling (steam)', 'machine:oil': 'Rotary drilling (oil engines)', 'machine:electric': 'Rotary drilling (electric)' } };
 function wageHeads(jobs) { let w = 0; for (const t in jobs) if (WAGE_WEIGHT[t]) w += jobs[t] * WAGE_WEIGHT[t]; return w; }
-for (const t of BUILDING_KEYS) {
-  const d = BUILDINGS[t], h = d.methods[0];
-  for (const sp of METHOD_SPECS[d.kind] || []) {
-    const ins = {}, out = {};
-    for (const g in d.out) out[g] = d.out[g] * sp.out;
-    // Materials scale with output; tools and fuel run the machines (support goods are not materials), and
-    // fertilizer and explosives (BOOST_GOODS, 14l) go by the field and the seam, not by the tonne, so machines
-    // use as much of them as hand work and their boost multiplies the machines' larger output.
-    for (const g in d.in) ins[g] = (SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out * (sp.mat && (g === 'coal' || g === 'fuel') ? sp.mat : 1);
-    for (const g in sp.extra) {
-      const k = g === 'fuel' && d.in.coal ? 'coal' : g, q = sp.extra[g] * (k !== g ? FUEL_SUB.RATIO : 1);
-      ins[k] = (ins[k] || 0) + q;
-    }
-    // jobs: null keeps the hand work's hands (machine working in mines: pumps and winding engines let as many
-    // miners as before cut more from deeper seams).
-    const jobs = {};
-    if (sp.jobs) for (const j in sp.jobs) jobs[mapJobKind(d, j)] = sp.jobs[j];
-    else Object.assign(jobs, d.jobs);
-    d.methods.push({ id: sp.id, key: t + ':' + sp.id, t, i: d.methods.length, name: (METHOD_NAMES[t] && METHOD_NAMES[t][sp.id]) || sp.name, in: ins, out, jobs, tech: sp.tech,
-      labF: wageHeads(jobs) / wageHeads(h.jobs) / sp.out });
+// A machine method of a building, with one drive (or none: tractors). The first drive of each machine keeps
+// the machine's key ("type:id", as saves made before the drives know it); the others are "type:id:drive".
+function makeMethod(t, sp, drive, first) {
+  const d = BUILDINGS[t], h = d.methods[0], ins = {}, out = {}, D = drive && DRIVES[drive];
+  for (const g in d.out) out[g] = d.out[g] * sp.out;
+  // Materials scale with output; tools and fuel run the machines (support goods are not materials), and
+  // fertilizer and explosives (BOOST_GOODS, 14l) go by the field and the seam, not by the tonne, so machines
+  // use as much of them as hand work and their boost multiplies the machines' larger output.
+  for (const g in d.in) ins[g] = (SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out * (sp.mat && (g === 'coal' || g === 'fuel') ? sp.mat : 1);
+  let flex = ins.fuel && !d.in.coal ? ins.fuel : 0;
+  for (const g in sp.extra) {
+    ins[g] = (ins[g] || 0) + sp.extra[g];
+    if (g === 'fuel' && !d.in.coal) flex += sp.extra[g];
   }
+  if (D) ins[D.good] = (ins[D.good] || 0) + sp.energy * D.per;
+  // jobs: null keeps the hand work's hands (machine working in mines: pumps and winding engines let as many
+  // miners as before cut more from deeper seams).
+  const jobs = {};
+  if (sp.jobs) for (const j in sp.jobs) jobs[mapJobKind(d, j)] = sp.jobs[j];
+  else Object.assign(jobs, d.jobs);
+  const id = first || !drive ? sp.id : sp.id + ':' + drive, named = METHOD_NAMES[t] && METHOD_NAMES[t][id];
+  d.methods.push({ id, key: t + ':' + id, t, i: d.methods.length, mach: sp.id, drive: drive || null, in: ins, out, jobs, tech: sp.tech, tech2: (D && D.tech) || null, flex,
+    name: named || (!D || sp.drives.length < 2 ? sp.name : sp.name + ' (' + D.label + ')'),
+    labF: wageHeads(jobs) / wageHeads(h.jobs) / sp.out });
+}
+const drivesOf = (t, sp) => (sp.drives || [null]).filter(dr => !(dr === 'electric' && NO_ELECTRIC[t]));
+for (const t of BUILDING_KEYS) {
+  const d = BUILDINGS[t], specs = d.power ? [] : METHOD_SPECS[d.kind] || [];
+  // Each machine's first drive first (the places saves know: 1 the line or the machine, 2 the automated plant),
+  // then the other drives.
+  for (const sp of specs) makeMethod(t, sp, drivesOf(t, sp)[0], true);
+  for (const sp of specs) for (const dr of drivesOf(t, sp).slice(1)) makeMethod(t, sp, dr, false);
 }
 // A spec's owner class follows the building's own (capitalists in mines and works, landowners on farms).
 function mapJobKind(d, j) { return (j === 'capitalists' || j === 'landowners') ? (d.jobs.landowners ? 'landowners' : 'capitalists') : j; }
@@ -292,8 +344,8 @@ function industryInputs(E, t, o) {
 // The recipe a building works by, and its jobs per level.
 function recipeOf(b) { const ms = BUILDINGS[b.t].methods; return ms[b.m] || ms[0]; }
 function jobsOf(b) { return recipeOf(b).jobs; }
-// Method keys whose recipe burns fuel but no coal (FUEL_USERS, filled in once the methods are known).
-function listFuelUsers() { FUEL_USERS.length = 0; for (const k in METHOD_BY_KEY) { const m = METHOD_BY_KEY[k]; if (m.in.fuel && !m.in.coal) FUEL_USERS.push(k); } }
+// Method keys whose recipe has fuel that can be burnt as coal instead (FUEL_USERS, filled in once the methods are known).
+function listFuelUsers() { FUEL_USERS.length = 0; for (const k in METHOD_BY_KEY) if (METHOD_BY_KEY[k].flex > 0) FUEL_USERS.push(k); }
 // The share of a fuel-burning building's energy that comes from fuel (the rest from coal), from prices and
 // how much of each the market can supply (effF: the share of demand met).
 function fuelMixTarget(P, effF) {
@@ -301,29 +353,35 @@ function fuelMixTarget(P, effF) {
   const pc = FUEL_SUB.RATIO * P.coal, wc = Math.max(FUEL_SUB.MIN_F, effF.coal) / (pc * pc);
   return wf / (wf + wc);
 }
+// A method's inputs at a share s of its flexible fuel burnt as fuel (the rest as coal, FUEL_SUB.RATIO each).
+function mixedInputs(m, s) {
+  const rin = m.in, ins = Object.assign({}, rin);
+  if (m.flex === rin.fuel && !rin.coal) { ins.fuel = rin.fuel * s; ins.coal = rin.fuel * (1 - s) * FUEL_SUB.RATIO; }
+  else { ins.fuel = rin.fuel - m.flex * (1 - s); ins.coal = (rin.coal || 0) + m.flex * (1 - s) * FUEL_SUB.RATIO; }
+  return ins;
+}
+// The share of a method's fuel that is had as fuel (the rest of its flexible part as coal) at a nation's mix.
+function fuelShare(E, m) {
+  if (!(m.flex > 0) || E.fuelMix == null) return 1;
+  return m.flex === m.in.fuel ? E.fuelMix : 1 - m.flex / m.in.fuel * (1 - E.fuelMix);
+}
 // A nation's inputs for each fuel-burning building, with its fuel split between fuel and coal.
 function fuelInputs(E) {
   const s = E.fuelMix == null ? 1 : E.fuelMix, m = {};
-  for (const k of FUEL_USERS) {
-    const rin = METHOD_BY_KEY[k].in, q = rin.fuel, ins = Object.assign({}, rin);
-    ins.fuel = q * s; ins.coal = q * (1 - s) * FUEL_SUB.RATIO;
-    m[k] = ins;
-  }
+  for (const k of FUEL_USERS) m[k] = mixedInputs(METHOD_BY_KEY[k], s);
   return m;
 }
 // A building's inputs in a nation (with the fuel mix), for the cost and investment sums: by type (its hand
 // method) or by a method's key.
 function inputsOf(E, t) {
   if (E && E._inMap && E._inMap[t]) return E._inMap[t];
-  const rin = METHOD_BY_KEY[t].in;
+  const M = METHOD_BY_KEY[t];
   // The fuel mix map is transient (not saved); rebuild a fuel burner's split from the saved mix.
-  if (!E || E.fuelMix == null || !rin.fuel || rin.coal) return rin;
-  const ins = Object.assign({}, rin);
-  ins.fuel = rin.fuel * E.fuelMix; ins.coal = rin.fuel * (1 - E.fuelMix) * FUEL_SUB.RATIO;
-  return ins;
+  if (!E || E.fuelMix == null || !(M.flex > 0)) return M.in;
+  return mixedInputs(M, E.fuelMix);
 }
 const PRODUCER_OF = {};
-for (const k of BUILDING_KEYS) PRODUCER_OF[Object.keys(BUILDINGS[k].out)[0]] = k;
+for (const k of BUILDING_KEYS) { const g = Object.keys(BUILDINGS[k].out)[0]; if (!PRODUCER_OF[g]) PRODUCER_OF[g] = k; }
 // A good's place in its chain, for the Market screen: what it is made from, and who uses it (14l).
 function goodChain(gk) {
   const b = PRODUCER_OF[gk], def = b && BUILDINGS[b];
@@ -368,7 +426,7 @@ function initProvinceResources(game) {
       fish: P.coastal ? rng.int(2, Math.ceil(tiles / 5) + 2) : 0,
     };
   }
-  for (const P of provinces) addNewResources(game, P, hsum[P.id] / Math.max(1, cnt[P.id]));
+  for (const P of provinces) { const h = hsum[P.id] / Math.max(1, cnt[P.id]); addNewResources(game, P, h); addWaterPower(game, P, h); }
 }
 
 // Resources added with the first batch of new goods (14l step 2), drawn from their own stream so the older
@@ -381,13 +439,22 @@ function addNewResources(game, P, h) {
   P.res.stone = Math.round(tiles * (0.06 + 0.14 * clamp(h, 0, 1)) * rng.range(0.5, 1.5));
 }
 
+// Falling water a dam can be built on (14j step 3): rivers dropping out of high ground. Likelier and larger
+// the higher a province lies; drawn from its own stream, so the older resources stay where they were, and
+// filled in for saves made before it existed. Each unit is a site for one level of dam.
+function addWaterPower(game, P, h) {
+  if (!P.res || P.res.water != null) return;
+  const rng = makeRng(game.seed + '|res3|' + P.id);
+  P.res.water = rng.chance(clamp(0.05 + h * 0.9, 0.05, 0.75)) ? rng.int(1, Math.ceil(P.tiles / 6) + 1) : 0;
+}
+
 // Saves made before a good existed: its prices, stocks and flows start at their defaults.
 function migrateGoods(game) {
   const { height, provOf, provinces } = game.world;
-  if (provinces.some(p => p.res && p.res.stone == null)) {
+  if (provinces.some(p => p.res && (p.res.stone == null || p.res.water == null))) {
     const hsum = new Float32Array(provinces.length), cnt = new Float32Array(provinces.length);
     for (let t = 0; t < provOf.length; t++) { const p = provOf[t]; if (p >= 0) { hsum[p] += height[t]; cnt[p]++; } }
-    for (const P of provinces) addNewResources(game, P, hsum[P.id] / Math.max(1, cnt[P.id]));
+    for (const P of provinces) { const h = hsum[P.id] / Math.max(1, cnt[P.id]); addNewResources(game, P, h); addWaterPower(game, P, h); }
   }
   const PRICE = { prices: 1, pprod: 1, pFree: 1, fulfill: 2, fulfillS: 2 };
   const fill = (o, key) => {
@@ -396,10 +463,31 @@ function migrateGoods(game) {
   };
   const seed = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(NEW_GOODS[0] in c.econ.prices));
   const seedSvc = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(SERVICE_GOODS[0] in c.econ.prices));
+  const seedPow = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !('power' in c.econ.prices));
   for (const c of game.countries) if (c.econ) for (const k in c.econ) fill(c.econ[k], k);
   if (game.worldMarket) for (const k in game.worldMarket) fill(game.worldMarket[k], k);
   for (const c of seed) seedNewIndustries(game, c);
   for (const c of seedSvc) seedServices(game, c);
+  for (const c of seedPow) seedPower(game, c);
+}
+
+// A save made before electric power (14j step 3): its automated plants ran on fuel and now run on motors, so
+// coal stations are laid down for the power they draw, in the province that draws the most, with hands from its
+// peasants (as seedServices does). Without them the plants would stand idle until investors had built some.
+function seedPower(game, c) {
+  const E = c.econ, prod = E.prod || 1;
+  let draw = 0, best = null, bd = 0;
+  for (const p of provincesOf(game, c.id)) {
+    if (!p.pops || !p.buildings) continue;
+    let d = 0;
+    for (const b of p.buildings) d += (recipeOf(b).in.power || 0) * b.level * prod;
+    draw += d;
+    if (d > bd) { bd = d; best = p; }
+  }
+  if (!best) return;
+  const def = BUILDINGS.powerStation, n = Math.ceil(draw / (def.out.power * prod));
+  addBuilding(best, 'powerStation', n);
+  for (const k in def.jobs) { const m = Math.min(best.pops.peasants, def.jobs[k] * n); best.pops[k] = (best.pops[k] || 0) + m; best.pops.peasants -= m; }
 }
 
 // A save made before the services (14m step 1): its people start to want them at once, so the shops, carriers,
@@ -1372,6 +1460,7 @@ function planCountryEconomy(game, c, rng) {
     const next = {};
     for (const g of GOOD_KEYS) {
       const b = PRODUCER_OF[g];
+      if (BUILDINGS[b].power) continue;
       next[b] = Math.max(0, tot[g]) / (BUILDINGS[b].out[g] * prod);
     }
     levels = next;
@@ -1383,6 +1472,8 @@ function planCountryEconomy(game, c, rng) {
   if (pastureNeed > cap.pasture * 0.85) { const k = cap.pasture * 0.85 / pastureNeed; levels.ranch *= k; levels.sheepFarm *= k; }
   for (const b of BUILDING_KEYS) {
     const def = BUILDINGS[b];
+    // No works starts on motors, so no station stands at the start: they are built when works want the power.
+    if (def.power) continue;
     let n = levels[b] * rng.range(0.75, 1.15);
     if (def.res && def.res !== 'arable') n = Math.min(n, cap[def.res] * 0.85);
     let total = Math.floor(n + rng());
@@ -1483,7 +1574,7 @@ function tickProduction(game, warmup) {
   for (const c of alive) {
     const E = c.econ;
     E.S = zeroGoods(); E.D = zeroGoods(); E.govQ = zeroGoods();
-    E._subQ = 0; E._relQ = {};
+    E._subQ = 0; E._relQ = {}; E._powCap = 0;
     if (warmup) E._invNet = null;
     const fSrc = E.fulfillS;
     const effF = effFs[c.id] = {};
@@ -1542,6 +1633,9 @@ function tickProduction(game, warmup) {
   }
 
   // 1. Production
+  // Power stations and dams run to the load (14j step 3): they are worked out after every other works has
+  // said what power it draws (stations: [nation's economy, works, recipe, scale, output at full load]).
+  const stations = [];
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ;
     const effF = effFs[p.owner];
@@ -1566,7 +1660,7 @@ function tickProduction(game, warmup) {
       b.cut = cut;
       const scale = cut * b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, bdef) * (typeof infraFactor === 'function' ? infraFactor(p, bdef) : 1) * (bdef.kind === 'Agriculture' ? harvFac * famFarm : famWork);
       let inF = 1, boost = 1;
-      const fs = E._inMap[def.key] ? E.fuelMix : 1;
+      const fs = fuelShare(E, def);
       for (const g in def.in) {
         // A fuel-burning building's energy comes from its mix of fuel and coal.
         // A works never wants for what it makes itself: a coal mine fires its engines with its own coal.
@@ -1587,6 +1681,7 @@ function tickProduction(game, warmup) {
         else inF = Math.min(inF, f);
       }
       b.inF = inF;
+      if (bdef.power) { const full = def.out.power * scale * inF * boost; E._powCap += full; stations.push([E, b, def, scale, full]); continue; }
       b.outQ = {};
       for (const g in def.out) { const q = def.out[g] * scale * inF * boost; b.outQ[g] = q; E.S[g] += q; }
       b.inQ = {};
@@ -1604,6 +1699,18 @@ function tickProduction(game, warmup) {
     p.subsist = effPeasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac * famFarm;
     E.S.grain += p.subsist;
     E._subQ += p.subsist;
+  }
+  // The stations meet the load as far as they can (b.load: the share of what each could make that is drawn),
+  // and burn coal or fuel only for what they send out. A nation's stations share the load alike.
+  for (const c of alive) if (c.econ._powCap > 0 || c.econ.powCap) c.econ.powCap = c.econ._powCap;
+  for (let i = 0; i < stations.length; i++) {
+    const [E, b, def, scale, full] = stations[i];
+    const lf = E._powCap > 0 ? Math.min(1, E.D.power / E._powCap) : 0;
+    b.load = lf;
+    b.outQ = { power: full * lf }; E.S.power += full * lf;
+    b.inQ = {};
+    const ins = E._inMap[def.key] || def.in;
+    for (const g in ins) { const q = ins[g] * scale * lf; b.inQ[g] = q; E.D[g] += q; }
   }
   if (!warmup) for (const c of alive) planInventories(c, c.econ._subQ, c.econ._relQ);
 
@@ -2272,6 +2379,9 @@ function clearMarkets(game, alive) {
     if (LOCAL_GOODS[g]) { clearLocalGood(game, alive, g, W); continue; }
     const res = {}; // remaining surplus/shortage after bloc trade
     for (const c of alive) res[c.id] = { S: c.econ.S[g], D: c.econ.D[g], exB: 0, imB: 0 };
+    // Goods a nation cannot buy abroad, in a bloc or outside it (E.cutOff: an embargo or a blockade). Nothing in
+    // play sets it yet (diplomacy's embargoes will); the power-and-fuel probe cuts a nation off from oil with it.
+    const open = c => (c.econ.cutOff && c.econ.cutOff[g] ? 0 : 1);
     for (const b of blocs) {
       const ms = b.members.map(id => game.countries[id]).filter(c => c.alive);
       const tb = BLOC_TYPES[b.type].openness;
@@ -2282,7 +2392,7 @@ function clearMarkets(game, alive) {
         const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
         SS += r.S; DD += r.D;
         if (r.S > r.D) { if (!banned) ex += (r.S - r.D) * Math.min(1, tb * wE); }
-        else need += (r.D - r.S) * Math.min(1, tb * wI) * (1 - (c.econ.importSqueeze || 0));
+        else need += (r.D - r.S) * Math.min(1, tb * wI) * (1 - (c.econ.importSqueeze || 0)) * open(c);
       }
       const traded = Math.min(ex, need);
       const rE = ex > 0 ? traded / ex : 0, rI = need > 0 ? traded / need : 0;
@@ -2291,9 +2401,9 @@ function clearMarkets(game, alive) {
       for (const c of ms) {
         const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
         r.exB = !banned && r.S > r.D ? (r.S - r.D) * Math.min(1, tb * wE) * rE : 0;
-        r.imB = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * (1 - (c.econ.importSqueeze || 0)) : 0;
+        r.imB = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * (1 - (c.econ.importSqueeze || 0)) * open(c) : 0;
         // What it would have bought from the bloc had it the foreign currency (payments.js caps imports by it).
-        r.imBWant = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI : 0;
+        r.imBWant = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * open(c) : 0;
       }
     }
     let exportable = 0, need = 0, SS = 0, DD = 0;
@@ -2306,7 +2416,7 @@ function clearMarkets(game, alive) {
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
       // A strong currency buys more abroad, but never more than the nation lacks.
       if (S > D) { if (!banned) { const cap = (S - D) * Math.min(1, (E.tauX ?? E.tau) * wE); exportable += cap; sellers.push([c.id, cap, Math.pow(wE, ECON.EXPORT_PRICE)]); } }
-      else need += (D - S) * Math.min(1, E.tau * wI) * (1 - (E.importSqueeze || 0));
+      else need += (D - S) * Math.min(1, E.tau * wI) * (1 - (E.importSqueeze || 0)) * open(c);
     }
     const traded = Math.min(exportable, need);
     const rI = need > 0 ? traded / need : 0;
@@ -2321,9 +2431,9 @@ function clearMarkets(game, alive) {
       const S2 = r.S - r.exB, D2 = r.D - r.imB;
       const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
       const ex = !banned && S2 > D2 ? (S2 - D2) * Math.min(1, (E.tauX ?? E.tau) * wE) * (sold[c.id] || 0) : 0;
-      const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * (1 - (E.importSqueeze || 0)) : 0;
+      const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * (1 - (E.importSqueeze || 0)) * open(c) : 0;
       // The imports it wants, before the foreign-currency cap (payments.js).
-      E.wantK += ((D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI : 0) + (r.imBWant || 0)) * wp;
+      E.wantK += ((D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * open(c) : 0) + (r.imBWant || 0)) * wp;
       const avail = S - r.exB - ex + r.imB + im;
       E.exports[g] = ex + r.exB; E.imports[g] = im + r.imB;
       E.blocEx[g] = r.exB; E.blocIm[g] = r.imB;
@@ -2340,8 +2450,9 @@ function clearMarkets(game, alive) {
       const fxP = Math.sqrt(E.fxRel || E.fx || 1);
       const wpEff = wp * (im > 0 ? 1 + tariff : 1) / fxP;
       const b = blocOf[c.id];
-      const tb = b ? BLOC_TYPES[b.type].openness * 0.6 : 0;
-      const tw = Math.min(E.tau, 0.9 - tb);
+      // A nation cut off from a good abroad pays what its own scarcity makes it worth, not the world's price.
+      const tb = b && open(c) ? BLOC_TYPES[b.type].openness * 0.6 : 0;
+      const tw = open(c) ? Math.min(E.tau, 0.9 - tb) : 0;
       const target = Math.exp((1 - tw - tb) * Math.log(localT) + tw * Math.log(wpEff) + (b ? tb * Math.log(b.prices[g]) : 0));
       // Price controls (4c step 7): the free price is followed underneath; above the fixed price, the shops sell at
       // the fixed price and the black market at the free one plus its premium.
@@ -2385,7 +2496,12 @@ function clearLocalGood(game, alive, g, W) {
     E.fulfill[g] = D > 0 ? Math.min(1, S / D) : 1;
     E.fulfillS = E.fulfillS || {};
     E.fulfillS[g] = E.fulfillS[g] == null ? E.fulfill[g] : E.fulfillS[g] + (E.fulfill[g] - E.fulfillS[g]) * smooth(0.3);
-    const target = D <= 0 && S <= 0 ? base : S <= 0 ? base * ECON.PRICE_MAX : base * clamp(Math.pow((D + 1e-6) / S, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
+    // Power is made to the load, so what is offered is what the stations could send out (E.powCap): stations
+    // standing part idle sell cheaper, and a load beyond them makes power dear.
+    // Works that would fit motors if a station could supply them (E.powWant) bid for it too: where they wait
+    // and no station stands, power is worth a great deal to whoever builds one.
+    const Sp = g === 'power' && E.powCap > S ? E.powCap : S, Dp = g === 'power' ? D + (E.powWant || 0) : D;
+    const target = Dp <= 0 && Sp <= 0 ? base : Sp <= 0 ? base * ECON.PRICE_MAX : base * clamp(Math.pow((Dp + 1e-6) / Sp, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
     const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * (1 - smooth(ECON.PRICE_SPEED)) + target * smooth(ECON.PRICE_SPEED);
     const cap = priceCapOf(c, g);
     if (cap > 0 && pf > cap) {
@@ -2481,10 +2597,25 @@ function prospectOf(c, t, prov, going) {
   // A boost (fertilizer, explosives, 14l) adds output as far as it can be had, and is bought only so far.
   const fm = E.fulfillS || E.fulfill;
   const ins = inputsOf(E, rec.key), bk = boostOf(ins, E.fulfill);
+  // A power station sells to the load there is and the load that waits for it (14j step 3): the power drawn
+  // now and the power works would draw if they could fit motors (E.powWant), against what the stations
+  // standing and going up can send out, and this one more. It burns only for what it would sell.
+  // Investors reckon the price power will fetch once the stations going up are running (the market's own rule,
+  // clearLocalGood), not today's: a shortage that a dozen stations under way will end does not draw a dozen more.
+  let load = 1, powP = 0;
+  if (def.power) {
+    let cap = (E.powCap || 0) + ((going || 0) + 1) * rec.out.power * prod;
+    for (const pr of E.projects) if (BUILDINGS[pr.t].power) cap += BUILDINGS[pr.t].out.power * prod;
+    const want = (E.D.power || 0) + (E.powWant || 0), cp = priceCapOf(c, 'power');
+    load = Math.min(1, want / Math.max(1e-9, cap));
+    powP = GOODS.power.base * clamp(Math.pow((want + 1e-6) / Math.max(1e-9, cap), ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
+    if (cp > 0) powP = Math.min(powP, cp);
+  }
   for (const g in rec.out) {
+    if (def.power) rev += rec.out[g] * powP * load;
     // A service sells only to the customers there are: where shops stand half empty, a new one would too; and it
     // counts the shops already going up and its own counter, so a town short of banks does not get ten at once.
-    if (LOCAL_GOODS[g]) {
+    else if (LOCAL_GOODS[g]) {
       const more = (going + 1) * rec.out[g] * prod;
       rev += rec.out[g] * PP[g] * bk * Math.min(E._invCf && E._invCf[g] != null ? E._invCf[g] : 1, E.D[g] > 0 ? E.D[g] / Math.max(1e-9, E.S[g] + more) : 0);
     }
@@ -2492,7 +2623,7 @@ function prospectOf(c, t, prov, going) {
     else rev += rec.out[g] * PP[g] * invCutOf(E, g) * bk * Math.sqrt(1 / Math.max(0.4, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
   }
   // What a works can do without (carriage; a service's own inputs) is not counted dearer when short.
-  for (const g in ins) cost += ins[g] * P[g] * (BOOST_GOODS[g] ? (E.fulfill[g] ?? 1) : SOFT_GOODS[g] || def.kind === 'Services' ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
+  for (const g in ins) cost += ins[g] * P[g] * load * (BOOST_GOODS[g] ? (E.fulfill[g] ?? 1) : SOFT_GOODS[g] || def.kind === 'Services' ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
   const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
   const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(rec.i);
   const g0 = Object.keys(def.out)[0];
@@ -2521,26 +2652,47 @@ function prospectOf(c, t, prov, going) {
 const MACHINE_WEAR = { BREAK: 0.02, REPAIR: 0.04, SCRAP: 0.9 };
 // The share of a works' machines broken in the long run at a share f of its spare parts supplied.
 function wearAt(f) { const b = MACHINE_WEAR.BREAK * (1 - f), r = MACHINE_WEAR.REPAIR * f; return b + r > 0 ? b / (b + r) : 0; }
-const RETOOL = { COST: 0.25, MONTHS: 6, GAIN: 0.1, PAYBACK: 8, PER_MONTH: 6, AT_ONCE: 20, SHARE: 0.5, LOAN: 0.01 };
+// Changing only what drives the same machines (steam engines for oil engines or for electric motors, 14j
+// step 3) costs DRIVE of a new works per level: the engines and the wiring, not the line.
+const RETOOL = { COST: 0.25, DRIVE: 0.1, MONTHS: 6, GAIN: 0.1, PAYBACK: 8, PER_MONTH: 6, AT_ONCE: 20, SHARE: 0.5, LOAN: 0.01 };
+function retoolRate(from, to) { return from && to && from.mach && from.mach === to.mach ? RETOOL.DRIVE : RETOOL.COST; }
 let _ALL_FILLED = null;
-function methodOpen(c, m) { return !m.tech || (typeof hasTech === 'function' && hasTech(c, m.tech)); }
+function methodOpen(c, m) { const has = id => !id || (typeof hasTech === 'function' && hasTech(c, id)); return has(m.tech) && has(m.tech2); }
+// Power a nation's stations could still send out to new customers (14j step 3): what they can make and what
+// the stations going up will, less what is drawn now and what works already fitting motors will draw.
+function powerSpare(game, c) {
+  const E = c.econ, prod = E.prod || 1;
+  let s = (E.powCap || 0) - ((E.D && E.D.power) || 0);
+  for (const pr of E.projects) if (BUILDINGS[pr.t].power) s += BUILDINGS[pr.t].out.power * prod;
+  for (const r of E.retools || []) {
+    const to = BUILDINGS[r.t].methods[r.m];
+    if (!to || !to.in.power) continue;
+    const p = game.world.provinces[r.prov], b = p && p.buildings.find(x => x.t === r.t);
+    if (b && !recipeOf(b).in.power) s -= to.in.power * b.level * prod;
+  }
+  return s;
+}
 // The owners' return a month per level of a works at full staff, working by method m: what it sells for, less
 // what it buys (each input dearer the less of it the market can supply: owners do not fit machines that would
 // stand idle for want of tools or fuel), less the hands it needs at the nation's pay per head (or the minimum
 // wage where it is higher). Cheap hands keep hand work; dear hands, a minimum wage and cheap tools and fuel bring
 // machines.
-function methodReturn(c, m) {
+// Electric power is had only where a station stands (or is going up): with none, a works on motors would
+// stand idle (`hope`: reckon as if a station would supply it, for the works that would fit motors if one were
+// built; investors read those as the customers a new station would have, adoptMethods).
+function methodReturn(c, m, hope) {
   const E = c.econ, PP = E.pprod, PC = E.prices;
   if (!PP || !PC || !E.fulfill) return null;
   const f = E.fulfillS || E.fulfill;
   let rev = 0, cost = 0, run = 1;
   for (const g in m.out) rev += m.out[g] * PP[g];
-  const ins = inputsOf(E, m.key), kind = BUILDINGS[m.t].kind, fOf = g => m.out[g] ? 1 : Math.max(0.25, Math.min(1, f[g] ?? E.fulfill[g] ?? 1));
+  const noPower = !(E.powCap > 0);
+  const ins = inputsOf(E, m.key), kind = BUILDINGS[m.t].kind, fOf = g => m.out[g] ? 1 : g === 'power' && noPower ? (hope ? 1 : 0.25) : Math.max(0.25, Math.min(1, f[g] ?? E.fulfill[g] ?? 1));
   for (const g in ins) cost += ins[g] * PC[g] / fOf(g);
   // How fully the works would run on what the market can supply, as tickProduction runs it: short of a
   // material, or of the fuel that drives machines, it stands part idle; short of spare parts, its machines
   // break down (as many as stay broken in the long run, wearAt).
-  const fs = E._inMap && E._inMap[m.key] ? E.fuelMix : 1;
+  const fs = fuelShare(E, m);
   for (const g in m.in) {
     if (BOOST_GOODS[g]) continue;
     const fg = g === 'fuel' ? fs * fOf('fuel') + (1 - fs) * fOf('coal') : fOf(g);
@@ -2556,27 +2708,37 @@ function methodReturn(c, m) {
   else { const M = econModelOf(c); wages = Math.max(0, va) * (BUILDINGS[m.t].kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE) * m.labF; }
   return va - Math.max(wages, F > 0 ? minWageBill(F, m, _ALL_FILLED, 1) : 0);
 }
-// The method owners would choose for each building type today, and every method's return (E._bestM).
-function bestMethods(c) {
-  const best = {}, rets = {};
+// The method owners would choose for each building type today, and every method's return. E._bestM is the
+// method a new works is fitted with; E._bestAny the best of all a works could retool to, electric drive
+// included even where the stations have no power to spare (adoptMethods then looks to E._bestN, the best
+// without the wires).
+function bestMethods(game, c) {
+  const E = c.econ, best = {}, any = {}, non = {}, rets = {};
+  const spare = powerSpare(game, c) > 0;
   for (const t of BUILDING_KEYS) {
     const ms = BUILDINGS[t].methods;
     if (ms.length < 2) continue;
-    let bi = 0, br = -Infinity;
-    const r = rets[t] = ms.map(m => methodReturn(c, m));
-    for (let i = 0; i < ms.length; i++) if (r[i] != null && methodOpen(c, ms[i]) && r[i] > br) { br = r[i]; bi = i; }
-    best[t] = bi;
+    let bi = 0, br = -Infinity, ni = 0, nr = -Infinity;
+    const r = rets[t] = ms.map(m => methodReturn(c, m, true));
+    for (let i = 0; i < ms.length; i++) {
+      if (r[i] == null || !methodOpen(c, ms[i])) continue;
+      if (r[i] > br) { br = r[i]; bi = i; }
+      if (!ms[i].in.power && r[i] > nr) { nr = r[i]; ni = i; }
+    }
+    any[t] = bi; non[t] = ni;
+    best[t] = ms[bi].in.power && !spare ? ni : bi;
   }
-  c.econ._bestM = best;
+  E._bestM = best; E._bestAny = any; E._bestN = non;
   return rets;
 }
 function adoptMethods(game, c) {
   const E = c.econ;
   if (!E._pva) return;
-  const rets = bestMethods(c);
+  const rets = bestMethods(game, c);
   const cands = [];
   const ownersOk = ownersAllowed(c);
   const busy = new Set((E.retools || []).map(r => r.prov + ':' + r.t));
+  const prod = E.prod || 1;
   for (const p of c._provs || provincesOf(game, c.id)) {
     if (p.occ != null) continue;
     for (const b of p.buildings) {
@@ -2587,25 +2749,47 @@ function adoptMethods(game, c) {
         if (c.id === game.player) logNews(game, `The ${was.toLowerCase()} of the ${BUILDINGS[b.t].name} in ${p.name} lie broken for want of tools: the works is back to hand work.`, 'info', [c.id]);
         continue;
       }
-      const to = E._bestM[b.t], cur = b.m || 0;
-      if (to == null || to === cur || b.level < 1 || busy.has(p.id + ':' + b.t)) continue;
-      const r = rets[b.t], gain = r[to] - (r[cur] == null ? 0 : r[cur]);
-      if (!(gain > 0) || gain < Math.abs(r[cur] || 0) * RETOOL.GAIN) continue;
+      const ms = BUILDINGS[b.t].methods, cur = b.m || 0, from = ms[cur] || ms[0];
+      if (E._bestAny[b.t] == null || b.level < 1 || busy.has(p.id + ':' + b.t)) continue;
+      const r = rets[b.t];
+      // A works on motors where no station stands earns what it earns standing idle, not what it hopes for.
+      const rc = from.in.power && !(E.powCap > 0) ? methodReturn(c, from) : r[cur];
       const state = !ownersOk || (b.stateLvl || 0) * 2 >= b.level;
-      const cost = RETOOL.COST * constructionCost(c, b.t, state) * b.level;
-      if (cost > yearlyOf(gain * b.level) * RETOOL.PAYBACK) continue;
-      cands.push({ p, b, to, cost, pool: state ? 'statePool' : 'investPool', score: gain * b.level / cost });
+      const mk = to => {
+        if (to == null || to === cur) return null;
+        const gain = r[to] - (rc == null ? 0 : rc);
+        if (!(gain > 0) || gain < Math.abs(rc || 0) * RETOOL.GAIN) return null;
+        const k = retoolRate(from, ms[to]), cost = k * constructionCost(c, b.t, state) * b.level;
+        if (cost > yearlyOf(gain * b.level) * RETOOL.PAYBACK) return null;
+        return { p, b, to, k, cost, pool: state ? 'statePool' : 'investPool', score: gain * b.level / cost };
+      };
+      const o = mk(E._bestAny[b.t]);
+      if (!o) continue;
+      // Fitting motors needs a station with the power to spare: where there is none the owners take the best
+      // they can have without the wires (o.alt), and are counted among the customers a new station would find.
+      if (ms[o.to].in.power && !from.in.power) { o.need = ms[o.to].in.power * b.level * prod; o.alt = mk(E._bestN[b.t]); }
+      cands.push(o);
     }
   }
   cands.sort((a, b) => b.score - a.score);
   E.retools = E.retools || [];
-  let started = 0;
+  let started = 0, spare = powerSpare(game, c), want = 0;
   for (const o of cands) {
+    // Only the works whose owners would start this month count as customers waiting for a station.
     if (started >= RETOOL.PER_MONTH || E.retools.length >= RETOOL.AT_ONCE) break;
-    if (!(E[o.pool] > 0)) continue;
-    E.retools.push({ prov: o.p.id, t: o.b.t, m: o.to, lv: o.b.level, cost: o.cost, left: o.cost, done: game.month + RETOOL.MONTHS, funder: o.pool === 'statePool' ? 'state' : 'private' });
+    let pick = o;
+    if (o.need > 0) {
+      if (spare < o.need) { if (E[o.pool] > 0) want += o.need; pick = o.alt; }
+      else if (E[o.pool] > 0) spare -= o.need;
+    }
+    if (!pick || !(E[pick.pool] > 0)) continue;
+    const r = { prov: pick.p.id, t: pick.b.t, m: pick.to, lv: pick.b.level, cost: pick.cost, left: pick.cost, done: game.month + RETOOL.MONTHS, funder: pick.pool === 'statePool' ? 'state' : 'private' };
+    if (pick.k !== RETOOL.COST) r.k = pick.k;
+    E.retools.push(r);
     started++;
   }
+  // The power works would draw if a station could give it (investors read it, prospectOf).
+  if (want > 0 || E.powWant) E.powWant = want;
   // This month's payments, shared among the works under way that each fund pays for.
   const n = { private: 0, state: 0 };
   for (const r of E.retools) if (r.left > 0) n[r.funder]++;
@@ -2644,7 +2828,7 @@ function runRetools(game, c) {
     const p = game.world.provinces[r.prov], b = p && p.owner === c.id ? p.buildings.find(x => x.t === r.t) : null;
     if (!b) return false; // the works or the province is lost, and what was spent with it
     // Levels built while the works was retooling are fitted too, and paid for.
-    if (r.lv != null && b.level > r.lv) { const add = RETOOL.COST * constructionCost(c, b.t, r.funder === 'state') * (b.level - r.lv); r.left += add; r.cost += add; r.lv = b.level; }
+    if (r.lv != null && b.level > r.lv) { const add = (r.k || RETOOL.COST) * constructionCost(c, b.t, r.funder === 'state') * (b.level - r.lv); r.left += add; r.cost += add; r.lv = b.level; }
     if (game.month < r.done || r.left > 1e-6) return true;
     const from = recipeOf(b);
     b.m = r.m; b.wear = undefined; // new machines
@@ -2690,7 +2874,8 @@ function invest(game, c, kind) {
     if (E[pool] < best.cost) return;
     E[pool] -= best.cost;
     startProject(game, c, best.t, best.prov, best.cost, kind, best.m);
-    if (BUILDINGS[best.t].res && pendingFor(c, best)) opts = null;
+    // A station just ordered will carry part of the load the next one counted on: look at them all again.
+    if ((BUILDINGS[best.t].res && pendingFor(c, best)) || BUILDINGS[best.t].power) opts = null;
     // A service just ordered changes what the next one would sell (14m step 1): look at that one again.
     else if (BUILDINGS[best.t].kind === 'Services') opts[opts.indexOf(best)] = prospectOf(c, best.t, best.prov, best.going + 1);
   }
