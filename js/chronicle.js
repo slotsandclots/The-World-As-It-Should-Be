@@ -13,6 +13,8 @@
 // Great-power crises (greatcrises.js): powerCrisis (the sides when it opens), crisisConference (everyone at it),
 // ceded (the taker and the giver), backDown (the one who yielded and the winners), abandoned (the protector
 // and its client), stoodBy / stoodAgainst (a power and the leader it backed or opposed).
+// refugeeAid (a gift for a host's refugees: the donor, the host), aidRefused and aidBroken (terms on that aid refused
+// or broken: the host, the donor; refugees.js).
 // Refugee records are written with the refugees' news, at most every six months for a flow.
 // Readers: `chronicleOf` filters the records; `memoryBetween` weighs what two nations did to each other by
 // size, age and kind (grievance or goodwill) (for the diplomatic memory of AI ambitions, item 20); the balance report counts them. The
@@ -103,6 +105,9 @@ const DIPLO_MEMORY_KINDS = {
   aid: [1, 10, false], loan: [1, 6, true], armsSent: [1, 8, true], mediated: [1, 8, true],
   // Great-power crises (greatcrises.js), each naming first the nation that acted.
   ceded: [-0.8, 25, false], backDown: [-0.5, 10, true], abandoned: [-1, 12, true], stoodBy: [0.6, 8, true], stoodAgainst: [-0.4, 8, true],
+  // Refugee aid (refugees.js): a gift for the refugees a host shelters (the donor first), terms on aid refused or
+  // broken (the host first).
+  refugeeAid: [1, 8, true], aidRefused: [-0.4, 4, true], aidBroken: [-0.8, 8, true],
 };
 const DIPLO_MEMORY_LABELS = {
   war: 'the war', capitulation: 'a capitulation', annexation: 'a conquest', removal: 'the expulsion of their kin', civilWar: 'sides taken in a civil war',
@@ -112,9 +117,10 @@ const DIPLO_MEMORY_LABELS = {
   tributePaid: 'tribute extorted', aid: 'famine relief', loan: 'a loan in hard times', armsSent: 'arms in wartime', mediated: 'a peace brokered',
   colonized: 'the land of their kin taken', claimDispute: 'a race for the same land',
   ceded: 'land taken in a crisis', backDown: 'a humiliation in a crisis', abandoned: 'abandoned in a crisis', stoodBy: 'stood by them in a crisis', stoodAgainst: 'stood against them in a crisis',
+  refugeeAid: 'aid for the refugees they shelter', aidRefused: 'the terms of their aid refused', aidBroken: 'a promise for aid broken',
 };
 function memoryPrincipal(r) {
-  if (r.t === 'default' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated', 'ceded', 'backDown', 'abandoned', 'stoodBy', 'stoodAgainst'].includes(r.t)) return r.a[0];
+  if (r.t === 'default' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated', 'ceded', 'backDown', 'abandoned', 'stoodBy', 'stoodAgainst', 'refugeeAid', 'aidRefused', 'aidBroken'].includes(r.t)) return r.a[0];
   return recordPrincipal(r);
 }
 // Leader changes, as the diplomatic memory reads them: each nation keeps the months its leader changed

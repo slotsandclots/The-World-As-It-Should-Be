@@ -1688,7 +1688,8 @@ test('refugee aid: a host sheltering many refugees appeals, and the world pays p
     g.wars.length = 0;
     const alive = g.countries.filter(c => c.alive);
     const H = alive[1], O = alive[2], D = alive[3], P = alive[0];
-    for (const o of alive) { o.refAppeal = null; o.refGive = null; o.refShare = 0; o.econ.reserves = Math.max(o.econ.reserves, o.gdp * 0.05); if (o.debt) o.debt.crisis = 0; for (const x of alive) if (x !== o) setRel(g, o.id, x.id, 30); }
+    // Gifts of money without strings (aid in kind and with terms have tests of their own).
+    for (const o of alive) { o.refAppeal = null; o.refGive = null; o.refAidKind = 'money'; o.refTerms = false; o.refShare = 0; o.econ.reserves = Math.max(o.econ.reserves, o.gdp * 0.05); if (o.debt) o.debt.crisis = 0; for (const x of alive) if (x !== o) setRel(g, o.id, x.id, 30); }
     // Refugees from O sheltered in one of H's provinces: 5% of H's people.
     const p = g.world.provinces.find(q => q.owner === H.id && (q.pops.laborers || 0) > 10);
     const n = H.pop * 0.05;
@@ -1721,6 +1722,128 @@ test('refugee aid: a host sheltering many refugees appeals, and the world pays p
   assert(!r.pGave, 'a country that refuses appeals should give nothing');
   assert(r.noAppeal, 'a host that does not appeal should get nothing');
   assert(r.news, 'the appeal should make the news');
+});
+
+// A world with a host sheltering refugees from O, one donor D answering, and everyone else silent.
+const AID_SETUP = `
+    const g = createGame('aid2', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    g.wars.length = 0;
+    const alive = g.countries.filter(c => c.alive);
+    const H = alive[1], O = alive[2], D = alive.find(c => c !== H && c !== O && c.id !== g.player && c.culture !== O.culture) || alive[3];
+    for (const c of [H, O, D]) c.allies = (c.allies || []).filter(id => id !== H.id && id !== O.id && id !== D.id);
+    for (const o of alive) { o.refAppeal = null; o.refGive = false; o.refAidKind = null; o.refTerms = false; o.refTermsOk = null; o.refShare = 0; o.econ.reserves = Math.max(o.econ.reserves, o.gdp * 0.05); if (o.debt) o.debt.crisis = 0; for (const x of alive) if (x !== o) setRel(g, o.id, x.id, 30); }
+    D.refGive = true;
+    const p = g.world.provinces.find(q => q.owner === H.id && (q.pops.laborers || 0) > 10);
+    const home = g.world.provinces.find(q => q.owner === O.id && (q.pops.laborers || 0) > 10);
+    const n = H.pop * 0.05;
+    p.refugees = { [home.id]: [n, O.id] };
+    H.refHosted = n; H.refShare = 0.05;
+`;
+
+test('refugee aid in kind: grain and clothing leave the donor\'s stockpile and market and reach the camps', () => {
+  const r = run(`(() => {${AID_SETUP}
+    D.refAidKind = 'goods';
+    D.econ.stockpile = D.econ.stockpile || {}; D.econ.stockpile.grain = 5;
+    const tD = D.treasury, resD = D.econ.reserves, resH = H.econ.reserves, w0 = p.wealth.laborers;
+    D.econ.aidBuy = null; H.econ.aidIn = null;
+    tickRefugeeAid(g);
+    const A = H.refAid, P = (H.refPledges || [])[0], left0 = P ? P.left : null;
+    const buy = Object.assign({}, D.econ.aidBuy), got = Object.assign({}, H.econ.aidIn);
+    // Next month's market: the donor buys the grain, the host's market gets it.
+    tickProduction(g, false);
+    const govGrain = D.econ.govQ.grain, relQ = H.econ._relQ.grain || 0, relCl = H.econ._relQ.clothes || 0;
+    const firstBought = buy.grain / D.econ.prices.grain;
+    // The rest of the year, month by month.
+    let months = 1;
+    for (let i = 0; i < 20 && H.refPledges && H.refPledges.length; i++) { tickRefugeePledges(g); months++; }
+    return { got: A.got, kind: A.donors[0] && A.donors[0][2], pledge: !!P, left: left0,
+      stock: D.econ.stockpile.grain, buyGrain: buy.grain || 0, buyClothes: buy.clothes || 0, buyCarry: buy.transport || 0,
+      inGrain: got.grain || 0, inClothes: got.clothes || 0, govGrain, firstBought, relQ, relCl,
+      dPaid: D.treasury < tD, resD: D.econ.reserves === resD, resH: H.econ.reserves === resH,
+      wealth: p.wealth.laborers > w0, months, paid: P ? P.paid : 0, amt: P ? P.amt : 0,
+      news: g.log.slice(-40).some(l => /in grain and clothing/.test(l.text)), sane: __sane(g) };
+  })()`);
+  assert(r.got > 0 && r.kind === 'goods' && r.pledge, `the donor should pledge goods (${r.got}, ${r.kind})`);
+  assert(r.left === 11, `the first month should be delivered at once, eleven to come (${r.left})`);
+  assert(r.stock === 0, `the grain should come from the donor's stockpile first (${r.stock} left)`);
+  assert(r.buyGrain > 0 && r.buyClothes > 0 && r.buyCarry > 0, 'the rest should be bought on the donor\'s market, with the carriage');
+  assert(r.govGrain >= r.firstBought * 0.99, `the grain bought should be demand on the donor's market (${r.govGrain} vs ${r.firstBought})`);
+  assert(r.inGrain > 0 && r.inClothes > 0 && r.relQ >= r.inGrain * 0.99 && r.relCl > 0, 'the goods should arrive on the host\'s market, made by no firm there');
+  assert(r.dPaid && r.resD && r.resH, 'goods are paid from the donor\'s treasury in its own money: no foreign reserves move');
+  assert(r.wealth, 'the goods should reach the refugees as their rations');
+  assert(r.months === 12 && Math.abs(r.paid - r.amt) < r.amt * 0.5, `the gift should be shipped over a year (${r.months} months, ${r.paid} of ${r.amt})`);
+  assert(r.news, 'the news should say the aid came as goods');
+  assert(r.sane.length === 0, r.sane.join(', '));
+});
+
+test('refugee aid with terms: accepted terms bind the host, broken terms stop the aid, refused terms cost the gift', () => {
+  const r = run(`(() => {${AID_SETUP}
+    const out = {};
+    // 1. A donor whose own door is shut asks the host to keep its border open; the host takes it.
+    D.refTerms = null; D.refAidKind = 'money'; setRefugeeStance(g, D, 'close');
+    H.refTermsOk = true; H.refugeeStance = 'kin'; H.refugeeStanceUntil = g.month + 3;
+    tickRefugeeAid(g);
+    const P = (H.refPledges || [])[0];
+    out.terms = P && P.t; out.admit = refugeeStance(g, H) === 'admit';
+    // Breaking it (closing the border) stops the aid, and the donor remembers.
+    const rel0 = relation(g, D.id, H.id);
+    setRefugeeStance(g, H, 'close');
+    tickRefugeePledges(g);
+    out.stopped = !(H.refPledges || []).length; out.relBroken = relation(g, D.id, H.id) < rel0 - 5;
+    out.broken = chronicleOf(g, { t: 'aidBroken' }).some(x => x.a[0] === H.id && x.a[1] === D.id);
+    // 2. Refused: no gift, and some goodwill lost.
+    setRefugeeStance(g, H, 'auto'); H.refTermsOk = false; H.refPledges = [];
+    const tD = D.treasury, rel1 = relation(g, D.id, H.id);
+    tickRefugeeAid(g);
+    out.refusedGot = H.refAid.got; out.refusedList = (H.refAid.refused || []).some(([id, t]) => id === D.id && t === 'open');
+    out.refusedPaid = D.treasury < tD - 1e-9; out.relRefused = relation(g, D.id, H.id) < rel1;
+    out.refusedRec = chronicleOf(g, { t: 'aidRefused' }).length > 0;
+    // 3. The country they fled offers aid to send them home; taken, they stop settling and go home faster.
+    D.refGive = false; O.refGive = true; O.refTerms = null; O.refAidKind = 'money'; H.refTermsOk = null;
+    H.econ.unemployment = 0.05;
+    tickRefugeeAid(g);
+    out.homeTerms = (H.refPledges || []).some(x => x.d === O.id && x.t === 'home'); out.sent = refugeesSentHome(g, H, O.id);
+    const rec = p.refugees[home.id], n0 = rec[0] = 2000;
+    refugeesReturn(g, {}); const goneSent = n0 - (p.refugees[home.id] ? p.refugees[home.id][0] : 0);
+    delete H.refHome; p.refugees[home.id] = [n0, O.id];
+    refugeesReturn(g, {}); const goneFree = n0 - (p.refugees[home.id] ? p.refugees[home.id][0] : 0);
+    out.goneSent = goneSent; out.goneFree = goneFree;
+    // 4. An enemy of the country they fled asks the host to condemn it.
+    O.refGive = false; D.refGive = true; H.refPledges = [];
+    setRel(g, D.id, O.id, -60); setRel(g, H.id, O.id, 10); O.army = 1; H.army = Math.max(H.army, 1000);
+    const relHO = relation(g, H.id, O.id);
+    tickRefugeeAid(g);
+    out.condemn = (H.refPledges || []).some(x => x.d === D.id && x.t === 'condemn');
+    out.relHO = relation(g, H.id, O.id) < relHO - 20;
+    out.denounced = chronicleOf(g, { t: 'denounced' }).some(x => x.a[0] === H.id && x.a[1] === O.id);
+    out.sane = __sane(g);
+    return out;
+  })()`);
+  assert(r.terms === 'open' && r.admit, `a donor with a shut door should ask the host to keep its border open, and the host taking it should admit (${r.terms}, ${r.admit})`);
+  assert(r.stopped && r.relBroken && r.broken, 'closing the border against the terms should stop the aid and be remembered');
+  assert(r.refusedGot === 0 && r.refusedList && !r.refusedPaid, 'a host that refuses the terms should get nothing, and the donor pay nothing');
+  assert(r.relRefused && r.refusedRec, 'a refusal should cost some goodwill and be remembered');
+  assert(r.homeTerms && r.sent, 'the country the refugees fled should offer aid to send them home, and the host take it');
+  assert(r.goneSent > r.goneFree * 1.3, `refugees bound for home should go home faster and not settle (${r.goneSent} vs ${r.goneFree})`);
+  assert(r.condemn && r.relHO && r.denounced, 'an enemy of the country they fled should ask for a condemnation, and the host making it should pay in relations with it');
+  assert(r.sane.length === 0, r.sane.join(', '));
+});
+
+test('refugee aid: a save keeps gifts under way and their terms, and an old save without them loads', () => {
+  const r = run(`(() => {${AID_SETUP}
+    D.refAidKind = 'goods'; D.refTerms = null; setRefugeeStance(g, D, 'close'); H.refTermsOk = true;
+    tickRefugeeAid(g);
+    const h = deserializeGame(serializeGame(g)), H2 = h.countries[H.id];
+    const P = (H2.refPledges || [])[0];
+    const old = JSON.parse(serializeGame(g));
+    for (const c of old.countries) { delete c.refPledges; delete c.refHome; delete c.refAidKind; delete c.refTerms; delete c.refTermsOk; if (c.econ) { delete c.econ.aidIn; delete c.econ.aidBuy; } }
+    const o = deserializeGame(JSON.stringify(old));
+    for (let i = 0; i < 2; i++) { tick(o); o.pending.length = 0; }
+    return { kept: !!P && P.k === 'goods' && P.t === 'open' && P.left === 11, aidIn: !!(H2.econ.aidIn && H2.econ.aidIn.grain > 0), oldOk: __sane(o).length === 0 };
+  })()`);
+  assert(r.kept && r.aidIn, 'a save should keep the gift under way, its terms and the goods in transit');
+  assert(r.oldOk, 'a save from before aid in kind should load and run');
 });
 
 test('famine: hunger builds into mass death and flight; relief costs the treasury or the owners; it ends and is remembered', () => {

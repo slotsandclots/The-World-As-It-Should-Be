@@ -166,6 +166,7 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
     const electionLines = L.filter(n => n.kind === 'election' && /election:/.test(n.text));
     return {
       seed: ${JSON.stringify(seed)}, model: ${JSON.stringify(model)}, msPerMonth: +ms.toFixed(1),
+      refAid: g.stats.refAid || null,
       regimeChanges: g.stats.regimeChanges, regimeBids: (g.stats.regimeBids || {}).started || 0, regimeBidsWon: (g.stats.regimeBids || {}).won || 0, regimeBidsFled: Math.round((g.stats.regimeBids || {}).fled || 0), regimeBidsCarried: (g.stats.regimeBids || {}).carried || 0, removalOps: (g.stats.removals || {}).started || 0, removalDead: Math.round((g.stats.removals || {}).dead || 0), removalFled: Math.round((g.stats.removals || {}).fled || 0), removalRefused: (g.stats.removals || {}).refused || 0, wars: g.stats.wars, budgetsPassed: g.stats.budgetsPassed || 0, budgetsFailed: g.stats.budgetsFailed || 0, budgetsForced: g.stats.budgetsForced || 0, budgetDeals: g.stats.budgetDeals || 0, budgetPromises: g.stats.budgetPromises || 0, lawPromises: g.stats.lawPromises || 0, lawDeals: g.stats.lawDeals || 0, budgetFalls: g.stats.budgetFalls || 0, snapElections: g.stats.snapElections || 0, snapWon: g.stats.snapWon || 0, snapLost: g.stats.snapLost || 0, warMonthsMean: +mean(warLen).toFixed(1),
       capitulations: count(/capitulates/), negotiatedPeace: count(/negotiated peace/),
       elections: electionLines.length, hung: electionLines.filter(n => /short of a majority/.test(n.text)).length,
