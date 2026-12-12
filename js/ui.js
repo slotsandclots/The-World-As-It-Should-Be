@@ -828,6 +828,7 @@ const UI = {
         (c.emergency ? med('emergency', 'alert', 'Emergency', 'Martial law', 'war') : '') +
         this.changesMedal(g);
     } else $('#tb-stats').innerHTML = '';
+    if (this.renderMonthLine) this.renderMonthLine();
     if (light) { this.slideTab(); return; }
     document.querySelectorAll('[data-speed]').forEach(b => {
       b.classList.toggle('active', +b.dataset.speed === App.speed);
@@ -852,9 +853,16 @@ const UI = {
       sub.querySelectorAll('button').forEach(b => { b.classList.toggle('active', b.dataset.tab === this.tab && !this.choosing); b.disabled = this.choosing; });
     }
     $('#choose-banner').classList.toggle('hidden', !this.choosing);
-    const ab = $('#alertbar');
-    if (ab) { const html = c && typeof alertBarHtml === 'function' ? alertBarHtml(g, c) : ''; ab.innerHTML = html; ab.classList.toggle('hidden', !html); }
+    // The chips go in their own span: the month in one line (ui-changes.js) sits at the bar's right end.
+    const chips = $('#alert-chips');
+    if (chips) { const html = c && typeof alertBarHtml === 'function' ? alertBarHtml(g, c) : ''; chips.innerHTML = html; this.syncAlertbar(); }
     this.renderOutliner();
+  },
+
+  // The alert bar shows while it has chips or the month in one line.
+  syncAlertbar() {
+    const ab = $('#alertbar'), chips = $('#alert-chips'), ml = document.getElementById('month-line');
+    if (ab) ab.classList.toggle('hidden', !(chips && chips.innerHTML) && !(ml && !ml.hidden));
   },
 
   initOutliner() {
@@ -1178,6 +1186,8 @@ const UI = {
       // What changed and why (ui-changes.js): open the report, or the page an entry is about.
       case 'changes': this.openChanges(); return;
       case 'chgopen': this.tab = ds.tab; $('#tab-body').scrollTop = 0; this.renderTab(); return;
+      // A change that belongs somewhere (ui-changes.js chgPlace): its province in the left panel, selected on the map.
+      case 'chgplace': if (typeof MapSide !== 'undefined' && MapSide.enabled && MapSide.enabled()) MapSide.openProvince(+ds.prov); else { this.selProv = +ds.prov; App.redraw(); this.renderTab(); } return;
       // The Journal window (ui-journal.js).
       case 'journal': this.openJournal(); return;
       case 'gstab': this.gs = Object.assign(this.gs || {}, { tab: ds.k }); Workspace.renderWindows(); return;
