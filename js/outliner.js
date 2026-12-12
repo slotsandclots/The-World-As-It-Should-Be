@@ -58,7 +58,7 @@ function outlinerSections(game, c) {
     const F = typeof promiseHolder === 'function' ? promiseHolder(c, pr) : FACTIONS[pr.f];
     if (!F) continue;
     const left = Math.max(0, (pr.until || game.month) - game.month);
-    const broken = pr.kind === 'policy' && typeof promiseBrokenBy === 'function' && promiseBrokenBy(pr, c.policy);
+    const broken = pr.kind === 'policy' && !pr.pending && typeof promiseBrokenBy === 'function' && promiseBrokenBy(pr, c.policy);
     const what = pr.kind === 'policy' && POLICY_LIMITS[pr.key] ? POLICY_LIMITS[pr.key].label : 'Bill';
     polItems.push({
       label: `${F.name}: ${what}`,

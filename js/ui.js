@@ -761,6 +761,8 @@ const UI = {
 
 
   refresh() {
+    // A law of ours that just passed is inked in where it shows (inkfx.js).
+    if (typeof InkFx !== 'undefined' && App.game) InkFx.watch(App.game);
     // The pages' arrows (ui-trends.js): the figures as each month began, kept before any page is drawn.
     if (this.trendUpdate && App.game) this.trendUpdate(App.game, this.player());
     this.renderTopbar();
@@ -1209,11 +1211,12 @@ const UI = {
         const kind = REMOVAL_KINDS[ds.k].name, k = ds.k, pid = +ds.p, cu = +ds.cu;
         this.openModal({
           title: `${esc(kind)}?`, row: true,
-          body: `<p>${esc(kind)} ${fmtPopPlain(pv.n)} ${esc(cultureName(g, cu))} people from ${esc(g.world.provinces[pid].name)}? About ${fmtPopPlain(pv.dead)} would die.</p><p class="bad small">This cannot be undone.</p>`,
+          body: `<p>${esc(kind)} ${fmtPopPlain(pv.n)} ${esc(cultureName(g, cu))} people from ${esc(g.world.provinces[pid].name)}? About ${fmtPopPlain(pv.dead)} would die.</p><p class="small">${removalMen(pv.force)} would be put to it, paid ${fmtMoney(pv.pay)} a month; our hold on the province is ${Math.round(pv.force.control)}. At that pace it takes about ${pv.months} month${pv.months === 1 ? '' : 's'}, and the world will watch it happen. Some will flee ahead of them, some will hide, some may fight, and officers may refuse.</p><p class="bad small">What is done cannot be undone.</p>`,
           buttons: [{ label: 'Cancel' }, { label: esc(kind), cls: 'danger', fn: () => { const r = forcedRemoval(g, pc, k, pid, cu); this.toast(r.msg, 'bad'); App.afterAction(); } }],
         });
         return;
       }
+      case 'haltremoval': { const r = haltRemoval(g, this.player()); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'famrelief': { const r = setFamineRelief(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bankrescue': this.bankRescueDialog(); return;
@@ -1225,7 +1228,7 @@ const UI = {
       case 'tradegood':
       case 'piegood': this.pieGood = this.pieGood === +ds.gi ? null : +ds.gi; this.renderTab(); return;
       case 'budgetact': { const r = budgetAction(g, ds.a, ds.p); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
-      case 'lawact': { const r = lawAction(g, ds.a); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'lawact': { const r = lawAction(g, ds.a, ds.p); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       // The Business page (ui-business.js): open a firm's card; show a firm's works on the Ownership map.
       case 'firm': {
         this.bizPick = ds.id === '' ? null : +ds.id;
@@ -1233,6 +1236,7 @@ const UI = {
         this.renderTab();
         return;
       }
+      case 'firmact': { const r = firmAction(g, ds.a, +ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'firmmap': {
         this.bizPick = +ds.id;
         this.selProv = +ds.prov;
@@ -1427,6 +1431,8 @@ const UI = {
       if (b.title) el.title = b.title;
       el.addEventListener('click', () => {
         const keep = b.fn ? b.fn() : false;
+        // A decision taken is stamped as its dialog goes (inkfx.js).
+        if (keep !== true && /(^|\s)opt(\s|$)/.test(b.cls || '') && typeof InkFx !== 'undefined') InkFx.stamp(back, el);
         if (keep !== true) this.closeModal(back);
       });
       foot.appendChild(el);

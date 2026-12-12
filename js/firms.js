@@ -568,10 +568,12 @@ function firmQuarter(game, c, F) {
   for (const f of F.slice().sort(() => rng() - 0.5)) {
     if (f.cash == null || f.founded === game.month) continue; // a firm acts from its first full month
     const app = firmAppetite(f), hurdle = firmHurdle(f);
+    // An investment strike (tycoonpower.js): it keeps its cash and builds and buys nothing.
+    const striking = firmStriking(game, f);
     // 1. Build: in its own lines and the lines that feed them, where the return clears its hurdle.
     const lines = new Set(Object.keys(f._byType || {}));
     for (const t of [...lines]) for (const up of FIRM_CHAIN[t] || []) lines.add(up);
-    if (lines.size && capOk(f, 1)) {
+    if (lines.size && capOk(f, 1) && !striking) {
       if (!opts) opts = buildingProspects(game, c);
       let best = null, bs = 0;
       for (const o of opts) {
@@ -593,7 +595,7 @@ function firmQuarter(game, c, F) {
       }
     }
     // 2. Buy small owners' levels in its own lines, when it has the cash and the appetite.
-    if (app >= 1 && f.cash > 0 && rng.chance(0.3 + 0.4 * (app - 1))) {
+    if (app >= 1 && f.cash > 0 && !striking && rng.chance(0.3 + 0.4 * (app - 1))) {
       let bought = 0;
       for (const p of provsOfNation(game, c)) {
         if (bought >= FIRM_MONEY.BUY_PER_Q) break;
@@ -618,8 +620,8 @@ function firmQuarter(game, c, F) {
   }
   // 4. Mergers: a hungry firm with the cash buys a weak rival (in distress, losing money, or run by a board).
   for (const buyer of F) {
-    if (buyer.cash == null || buyer.gone || firmAppetite(buyer) < 1.2 || buyer.cash <= 0) continue;
-    const prey = F.filter(x => x !== buyer && !x.gone && x.sector === buyer.sector && ((x.distress || 0) >= 2 || (x.profitY || 0) < 0 || (x.board && rng.chance(0.15))))
+    if (buyer.cash == null || buyer.gone || firmAppetite(buyer) < 1.2 || buyer.cash <= 0 || firmStriking(game, buyer)) continue;
+    const prey = F.filter(x => x !== buyer && !x.gone && !x.seizure && x.sector === buyer.sector && ((x.distress || 0) >= 2 || (x.profitY || 0) < 0 || (x.board && rng.chance(0.15))))
       .filter(x => capOk(buyer, IS.by[x.id] || 0) && buyer.cash >= firmPrice(c, x));
     if (!prey.length) continue;
     const x = rng.pick(prey);
@@ -697,14 +699,19 @@ function tickFirms(game) {
       }
     }
     if (quarter) { firmQuarter(game, c, c.firms); maybeFoundFirm(game, c); }
+    // Answering the government (step 4, tycoonpower.js): strikes, money abroad and home, paying generals.
+    if (quarter && c.firms.length) firmAnswerQuarter(game, c, c.firms, rng);
+    if (c.firms.length) firmSeizures(game, c);
     // Money in politics (step 3): the bill before the house, the coming election, the papers.
     if (privateOwnersAllowed(c) && ownersAllowed(c) && c.firms.length) {
       freeOrphanPapers(c);
       firmLobby(game, c, c.firms);
+      firmThreats(game, c, c.firms, rng);
       firmDonate(game, c, c.firms);
       if (quarter) firmBuyPaper(game, c, c.firms, rng);
     }
   }
+  if (yearly) tickExiles(game);
   B.rs = rng.getState();
 }
 
@@ -779,7 +786,10 @@ function firmLobby(game, c, F) {
 // before the house, and only by what has really been spent on it.
 function firmSway(game, c, cat, opt) {
   const R = c.reform;
-  if (!R || R.cat !== cat || R.opt !== opt || !R.lobby) return 0;
+  if (!R || R.cat !== cat || R.opt !== opt) return 0;
+  // Threats (step 4): the deputies and officials count the jobs whose owners have threatened to leave.
+  const threat = typeof firmThreatSway === 'function' ? firmThreatSway(game, c, R) : 0;
+  if (!R.lobby) return threat;
   const net = (R.lobby.for - R.lobby.against) / firmGdpMoney(c);
   const g = GOVS[c.gov];
   let max;
@@ -789,13 +799,14 @@ function firmSway(game, c, cat, opt) {
     for (const f in g.base) tot += g.base[f];
     max = FIRM_POLITICS.SWAY_BASE * ((g.base.business || 0) / Math.max(1e-9, tot)) + FIRM_POLITICS.SWAY_BRIBE;
   }
-  return max * Math.tanh(net / FIRM_POLITICS.SCALE);
+  return max * Math.tanh(net / FIRM_POLITICS.SCALE) + threat;
 }
 
 // The firms that fought over a bill remember how it ended (laws.js calls this when a bill passes or
 // fails), and the world counts the laws passed against the largest firms' wishes, by regime.
 function firmsBillEnds(game, c, R, passed) {
   if (!R || !c.firms || !c.firms.length) return;
+  if (typeof firmThreatsEnd === 'function') firmThreatsEnd(game, c, R, passed);
   const L = R.lobby;
   if (passed && game.stats) {
     // Against the largest firms: their views weighted by their profit.
