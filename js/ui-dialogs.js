@@ -968,6 +968,11 @@ Object.assign(UI, {
         <label class="set-check"><input type="checkbox" id="set-rm" ${cur.reducedMotion ? 'checked' : ''}><div><b>Reduced motion</b><span>Disables interface transitions and animations. Also follows your system reduced-motion setting.</span></div></label>
       </div>
       <div class="set-group">
+        <h4>Music</h4>
+        ${typeof GameMusic !== 'undefined' && typeof GameAudio === 'undefined' ? `<label class="set-check"><input type="checkbox" id="set-music" ${GameMusic.on ? 'checked' : ''}><div><b>Play music</b><span>Generated as it plays: its mood follows your nation (war, famine, unrest, boom or bust) and its instruments follow the decade.</span></div></label>` : ''}
+        <p class="small muted" id="set-music-now" style="margin:6px 0 0">${typeof GameMusic !== 'undefined' ? esc(GameMusic.describe()) : ''}</p>
+      </div>
+      <div class="set-group">
         <h4>Keyboard & map controls</h4>
         <div class="set-keys">
           <div><span>Pause / resume</span><span class="set-kbd"><kbd>Space</kbd></span></div>
@@ -1007,6 +1012,8 @@ Object.assign(UI, {
         bindCheck('#set-cb', 'colorblind');
         bindCheck('#set-hc', 'highContrast');
         bindCheck('#set-rm', 'reducedMotion');
+        const mus = el.querySelector('#set-music');
+        if (mus) mus.addEventListener('change', () => { GameMusic.setOn(mus.checked); const now = el.querySelector('#set-music-now'); if (now) now.textContent = GameMusic.describe(); });
       },
     });
   },
