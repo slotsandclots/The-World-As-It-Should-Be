@@ -53,9 +53,9 @@ const CONTROL = {
   OCCUPIED_CAP: 45,  // a province held by enemy soldiers
   FEDERAL: 0.95,     // in a federation the state governments keep 5% of the taxes, spent in their provinces
   // Step 3: what the ungoverned share of the people (0–1) does.
-  DISORDER: 150,     // unrest: points of the nation's unrest target if none of its people were held
-  UNSTEADY: 60,      // stability: points off the target if none of its people were held
-  SEP_GROUND: 220,   // separatism: points of a region's support target if none of it were held
+  DISORDER: 220,     // unrest: points of the nation's unrest target if none of its people were held
+  UNSTEADY: 90,      // stability: points off the target if none of its people were held
+  SEP_GROUND: 450,   // separatism: points of a region's support target if none of it were held
   // The map's marks: a province whose control stands this far below its level of the last year is slipping.
   SLIP: 5, SLIP_FAST: 10, TREND_MONTHS: 12,
 };
@@ -188,10 +188,12 @@ function updateControl(game, c, provs) {
     const selfRuled = p.designation === 'autonomous';
     const firm = base - distPts;
     p._unheld = selfRuled ? 0 : 1 - holdAt(firm + moodU);
-    // The ground a separatist movement finds: the same, without the movement's own weight (not a cause of
-    // itself) and without the minorities' grievance, which is a cause of separatism in its own right
-    // (federal.js); the province's unrest counts, since a movement grows in disorder.
-    p._sepGround = selfRuled ? 0 : 1 - holdAt(firm + sepPts + moodG);
+    // The ground a separatist movement finds: where the state is absent for lasting reasons (the road, the
+    // administration, a conquest, a people of another culture or faith, its status). Not the movement's own
+    // weight (not a cause of itself), not the minorities' grievance (a cause of separatism in its own right,
+    // federal.js) and not the province's unrest: separatists raise unrest through the ungoverned share above,
+    // and unrest feeding their ground back would make each the other's cause.
+    p._sepGround = selfRuled ? 0 : 1 - holdAt(firm + sepPts + moodG + moodU);
     // The level it has held over the last year and what each cause cost then, for the map's marks (not read
     // by the simulation): where control slips, the marks say which causes have grown.
     p._ctlCapLoss = Math.max(0, clamp(base - distPts, 0, 100) - capAt);
