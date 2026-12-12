@@ -47,6 +47,8 @@ const RECORD_MEMORY = {
   war: -1, capitulation: -1, annexation: -1, civilWar: -1, secession: -0.8, allianceBroken: -0.6, default: -0.4, removal: -1,
   // A world war and its peace name both sides at once, so they are neither (readers split them by `d`).
   alliance: 1, blocJoin: 0.5, refugees: 0.3, blocLeave: -0.5, borderClosed: -0.6, treatyBroken: -0.8,
+  // Land claimed where a native state's people live (colonize.js), and two nations racing for one province.
+  colonized: -1, claimDispute: -0.5,
 };
 // The nation a group record is about: the one who joined or left a bloc, or tore up a treaty (null: all alike).
 function recordPrincipal(r) {
@@ -87,6 +89,8 @@ const DIPLO_MEMORY_KINDS = {
   civilWar: [-0.5, 15, false], secession: [-0.5, 15, false], default: [-0.4, 10, true],
   allianceBroken: [-0.6, 8, true], blocLeave: [-0.5, 8, true], borderClosed: [-0.6, 6, true], treatyBroken: [-0.8, 10, true],
   alliance: [1, 10, true], blocJoin: [0.5, 10, true], refugees: [0.3, 8, false],
+  // Land claimed where a native state's people live (colonize.js) is remembered as a conquest; a race for land less.
+  colonized: [-1, 30, false], claimDispute: [-0.5, 8, true],
   // Acts of diplomacy (approaches.js, sim.js): each names the nation that acted first.
   denounced: [-0.6, 4, true], rebelsCaught: [-1, 10, true], refusedCall: [-1, 10, true], tributePaid: [-0.8, 12, false],
   aid: [1, 10, false], loan: [1, 6, true], armsSent: [1, 8, true], mediated: [1, 8, true],
@@ -97,6 +101,7 @@ const DIPLO_MEMORY_LABELS = {
   borderClosed: 'refugees turned back', treatyBroken: 'a broken treaty', alliance: 'an alliance', blocJoin: 'a bloc joined together',
   refugees: 'refugees sheltered', denounced: 'a public denunciation', rebelsCaught: 'rebels funded', refusedCall: 'a call to arms refused',
   tributePaid: 'tribute extorted', aid: 'famine relief', loan: 'a loan in hard times', armsSent: 'arms in wartime', mediated: 'a peace brokered',
+  colonized: 'the land of their kin taken', claimDispute: 'a race for the same land',
 };
 function memoryPrincipal(r) {
   if (r.t === 'default' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated'].includes(r.t)) return r.a[0];

@@ -1588,6 +1588,7 @@ Object.assign(UI, {
     if (occ > 0) status.push(`<span class="bad">occupied (${Math.round(occ * OCCUPATION_MONTHS)} months left)</span>`);
     else if (p.core !== undefined && p.core !== p.owner) status.push(p.core >= 0 && g.countries[p.core] ? `<span class="warn">non-core: belongs to ${esc(g.countries[p.core].name)}</span>` : '<span class="warn">newly settled land</span>');
     if (p.state != null && c.federal) status.push('<span class="muted">federal state</span>');
+    if (c.colonies && c.colonies.gar && c.colonies.gar[p.id]) status.push(`<span class="warn">colony, claimed ${gameDate(g, c.colonies.gar[p.id].m)}</span>`);
     const D = designationOf(p);
     if (D) status.push(`<span class="good">${D.name}</span>`);
     const classes = POP_KEYS.filter(t => p.pops[t] >= 1).sort((a, b) => p.pops[b] - p.pops[a]).slice(0, 5)
@@ -1613,6 +1614,7 @@ Object.assign(UI, {
       <div class="small muted" style="margin-top:4px">${p.buildings.length ? p.buildings.slice().sort((a, b) => b.level - a.level).map(b => `${esc(BUILDINGS[b.t].name)} ${b.level}`).join(', ') : 'No buildings'}</div>
       <div class="small muted">Resources: ${Object.entries(p.res || {}).filter(([, v]) => v > 0).map(([k, v]) => `${RES_INFO[k]} ${v}`).join(', ') || 'none'}</div>`;
     if (typeof lineOffer === 'function') h += this.linesHtml(g, c, p, own);
+    if (c.colonies) h += this.colonyHtml(g, c, p, own);
     if (own) {
       h += `<h4>Administration</h4><div class="actions">`;
       for (const { a, reason } of designationActionList(g, c, p)) {
@@ -1639,8 +1641,47 @@ Object.assign(UI, {
       </div>
       ${p.cult ? `<div class="small" style="margin-top:4px"><span class="muted">Peoples:</span> ${top(p.cult, cultureName) || 'none'}<br><span class="muted">Faiths:</span> ${top(p.rel, faithName) || 'none'}</div>` : ''}
       <div class="small muted" style="margin-top:4px">Resources: ${Object.entries(p.res || {}).filter(([, v]) => v > 0).map(([k, v]) => `${RES_INFO[k]} ${v}`).join(', ') || 'none'}</div>
-      <div class="small" style="margin-top:6px">No nation holds this land yet, and nothing has been built here${stateless ? '. Its people have no state of their own anywhere' : ''}. Settling it, and what that means for the people already living here, comes later.</div>
+      <div class="small" style="margin-top:6px">No nation holds this land yet, and nothing has been built here${stateless ? '. Its people have no state of their own anywhere' : ''}.</div>
+      ${typeof expeditionPlan === 'function' ? this.expeditionHtml(g, p) : ''}
     </div>`;
+  },
+
+  // Claiming unclaimed land (colonize.js): the expeditions on their way here, and what ours would take and face.
+  expeditionHtml(g, p) {
+    const c = g.countries[g.player];
+    const fmtN = n => Math.round(n).toLocaleString('en-US');
+    let h = '';
+    const coming = g.countries.filter(o => o.alive && o.colonies && (o.colonies.exp || []).some(e => e.prov === p.id));
+    for (const o of coming) {
+      const e = o.colonies.exp.find(x => x.prov === p.id);
+      h += `<div class="small ${o.id === g.player ? 'good' : 'warn'}" style="margin-top:4px">⚑ ${o.id === g.player ? 'Our' : esc(o.name) + "'s"} expedition of ${fmtN(e.men)} men ${e.left > 0 ? `is ${e.left} month${e.left === 1 ? '' : 's'} away${e.by === 'sea' ? ' by sea' : ''}` : `is fighting for a foothold: ${fmtN(e.lost)} of its men and ${fmtN(e.killed + e.civilians)} of the people dead so far`}.</div>`;
+    }
+    if (!c || !c.alive) return h;
+    const why = expeditionBlocked(g, c, p);
+    h += `<h4 title="An expedition is soldiers of our army, with provisions, cloth, arms and fuel for every man and month, and ships for a voyage, bought from our markets. Some die on the way. The people here fight with what they have; our soldiers fight with our technology and arms. If the landing succeeds the land is ours, the survivors stay as its garrison, and the people here become our subjects. Their kin, if they have a state, will remember it.">Send an expedition</h4>`;
+    if (why) return h + `<div class="small muted">${esc(why)}</div>`;
+    const plans = ['light', 'strong'].map(k => expeditionPlan(g, c, p, k));
+    const P0 = plans[0];
+    h += `<div class="small">${P0.route.by === 'sea' ? `By sea from ${esc(g.world.provinces[P0.route.from].name)}, about ${P0.route.d.toFixed(1)} provinces' sailing` : `Overland from ${esc(g.world.provinces[P0.route.from].name)}`}: ${P0.travel} months on the way, then up to ${COLONIZE.MONTHS.landing} months to take the land. About ${pct(P0.journey)} of the men will die on the way. The people here could put some ${fmtN(P0.warriors)} warriors in the field, perhaps more, perhaps fewer; their fight will kill many who never take up arms.</div>`;
+    for (const pl of plans) {
+      const goods = Object.entries(pl.goods).map(([gk, q]) => `${GOODS[gk].name.toLowerCase()} ${q < 10 ? q.toFixed(1) : Math.round(q)}`).join(', ');
+      const tip = `Paid now from the state investment fund, then the treasury, and bought from our markets as the expedition goes: ${goods}. The men are soldiers of our army: while they are away our army at home is weaker (${fmtN(pl.atHome)} men at home now).`;
+      const bad = pl.tooMany ? `more than a third of the ${fmtN(pl.atHome)} men at home` : '';
+      h += `<div style="margin:3px 0"><button class="small" data-act="expedition" data-prov="${p.id}" data-size="${pl.size}" title="${esc(tip)}"${bad ? ' disabled' : ''}>${pl.size === 'strong' ? 'A strong column' : 'A light expedition'} · ${fmtN(pl.men)} men · ${fmtMoney(pl.cost / 1e6)}</button> <span class="small ${pl.odds < 1.3 ? 'bad' : pl.odds < 2 ? 'warn' : 'muted'}">${pl.odds < 1.3 ? 'it could be driven out' : pl.odds < 2 ? 'a hard fight' : 'should prevail'} (${pl.odds.toFixed(1)}× their strength)</span>${bad ? ` <span class="small bad">${bad}</span>` : ''}</div>`;
+    }
+    if (P0.rivals.length) h += `<div class="small warn">${P0.rivals.map(id => esc(g.countries[id].name)).join(', ')} already sent men here: whoever arrives second finds the other's flag, and a dispute.</div>`;
+    return h;
+  },
+
+  // A province claimed by expedition (colonize.js): its garrison, and what the taking of it cost.
+  colonyHtml(g, c, p, own) {
+    const G = c && c.colonies && c.colonies.gar && c.colonies.gar[p.id];
+    if (!G) return '';
+    const fmtN = n => Math.round(n).toLocaleString('en-US');
+    let h = `<h4 title="Soldiers of the army stationed here: they raise the state's control, fight the raids of the people who resist, and die of fever. Their supplies cost the treasury every month, more across the sea. While here they are not at home.">Colony</h4><div class="small">Claimed in ${gameDate(g, G.m)}. ${fmtN(G.killed)} of its people have been killed in the taking and holding of it, and ${fmtN(G.lost)} of ${own ? 'our' : 'the'} soldiers have died here.</div>`;
+    h += `<div class="small">Garrison: <b>${fmtN(G.men)}</b> soldiers${typeof garrisonHold === 'function' ? ` (${pct(garrisonHold(c, p))} of what holds it fully)` : ''}. Resistance: ${(() => { const r = resistanceOf(g, c, p, G) * nativeArms(g, p), f = G.men * soldierWeight(c); return r < f * 0.05 ? 'quiet' : r < f * 0.5 ? 'raids' : 'strong'; })()}.</div>`;
+    if (own && G.men >= 1) h += `<div style="margin-top:4px"><button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="0.5" title="Half the men come home and rejoin the army there.">Bring half home</button> <button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="1" title="The men come home and rejoin the army there; the colony is held only by the administration.">Bring all home</button></div>`;
+    return h;
   },
 
   // Railways and ports (infra.js): the levels here, what is being built, and for our own provinces what
