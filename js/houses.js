@@ -81,12 +81,13 @@ function faceGenes(str) {
   return g;
 }
 // The face string of a kin record or a character.
-function faceOf(p) { return (p && p.face) || faceFromLook(p ? (p.look || p.id) : 1); }
+function faceOf(p) { return (p && p.face) || faceFromLook(p ? (p.look || p.id || 1) : 1); }
 // A child's face from its parents': each painted part from one parent or the other, each proportion
 // somewhere between the two, and now and then something of neither. Drawn from the child's own look seed,
 // not the families' random stream, so nothing else about the family changes.
-function inheritFace(look, father, mother) {
-  const r = makeRng(((look || 1) ^ 0x7f4a7c15) >>> 0);
+function inheritFace(look, father, mother, id) {
+  look = look || id || 1;   // the same seed faceOf would use for this person
+  const r = makeRng((look ^ 0x7f4a7c15) >>> 0);
   const a = father ? faceOf(father) : null, b = mother ? faceOf(mother) : null;
   const own = faceFromLook(look);
   let s = '';
@@ -206,7 +207,7 @@ function birth(game, h, father, mother, born) {
     last: blood ? blood.last : (h ? h.surname || h.name : undefined), born, house: h ? h.id : null,
     father: father ? father.id : null, mother: mother ? mother.id : null, skills, traits, genes,
   });
-  child.face = inheritFace(child.look, father, mother);
+  child.face = inheritFace(child.look, father, mother, child.id);
   return child;
 }
 
@@ -228,7 +229,7 @@ function generateRoyalFamily(game, c, h, R, heirCh) {
   const mother = newPerson(game, { female: true, born: mBorn, died: mAge > 82 || rng.chance(0.55) ? Math.min(now - 1, R.born + rng.int(10, Math.max(11, ra)) * Y) : null });
   marry(game, father, mother);
   R.father = father.id; R.mother = mother.id; father.children.push(R.id); mother.children.push(R.id);
-  R.face = inheritFace(R.look, father, mother);
+  R.face = inheritFace(R.look, father, mother, R.id);
   h.founder = father.id;
   // Siblings (born while the mother was 18–42)
   const sibFrom = mBorn + 18 * Y, sibTo = mBorn + 42 * Y;
@@ -254,10 +255,10 @@ function generateRoyalFamily(game, c, h, R, heirCh) {
       const fa = R.female ? sp : R, mo = R.female ? R : sp;
       if (heirP.born < Math.max(mo.born, fa.born) + 16 * Y) heirP.born = Math.max(mo.born, fa.born) + 16 * Y;
       heirP.father = fa.id; heirP.mother = mo.id; fa.children.push(heirP.id); mo.children.push(heirP.id);
-      heirP.face = inheritFace(heirP.look, fa, mo);
+      heirP.face = inheritFace(heirP.look, fa, mo, heirP.id);
     } else {
       heirP.father = father.id; heirP.mother = mother.id; father.children.push(heirP.id); mother.children.push(heirP.id);
-      heirP.face = inheritFace(heirP.look, father, mother);
+      heirP.face = inheritFace(heirP.look, father, mother, heirP.id);
       if (heirP.born < mBorn + 16 * Y) heirP.born = mBorn + 16 * Y;
     }
   }
@@ -334,7 +335,7 @@ function linkChar(game, c, ch, kind, role) {
     if (!other) other = makeSpouse(game, par, Math.min(par.born + kinRng(game).int(-5, 5) * Y, p.born - 17 * Y)); // old enough to be the parent
     const fa = par.female ? other : par, mo = par.female ? par : other;
     p.father = fa.id; p.mother = mo.id; fa.children.push(p.id); mo.children.push(p.id);
-    p.face = inheritFace(p.look, fa, mo);
+    p.face = inheritFace(p.look, fa, mo, p.id);
   }
   houseLog(game, h, `${p.first} ${p.last} ${role === 'heir' ? 'is named heir' : 'comes to the throne'} of ${c.name}.`);
   return p;

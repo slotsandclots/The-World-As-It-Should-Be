@@ -272,6 +272,13 @@ test('face pack: children take their faces from their parents, saves keep them, 
   assert(fashion.out[1840].beards.includes('sideburns') && !fashion.out[1925].beards.includes('full'), 'beards should follow the fashion of the year: ' + JSON.stringify(fashion.out));
   assert(fashion.out[1840].women.includes('ringlets') && fashion.out[1925].women.includes('bob') && !fashion.out[1840].women.includes('bob'), 'women\'s hair should follow the year: ' + JSON.stringify(fashion.out));
   assert(fashion.bald > 0.9 && fashion.keeps === 0, 'baldness comes from the genes and age: ' + JSON.stringify(fashion));
+  // The embedded heads (for pages opened from disk) are the painted heads on disk, byte for byte.
+  const hctx = vm.createContext({});
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'facepack-heads.js'), 'utf8') + ';globalThis.H = FACEPACK_HEADS;', hctx);
+  for (const id of ['m1', 'm2', 'm3', 'f1', 'f2', 'f3']) {
+    const disk = fs.readFileSync(path.join(__dirname, '..', 'assets', 'portraits', 'historical', 'heads', id + '.webp')).toString('base64');
+    assert(hctx.H[id] === 'data:image/webp;base64,' + disk, 'js/facepack-heads.js is out of date for ' + id + ': run node tools/build-facepack-heads.js');
+  }
   console.log('    children', r.kids, '; parts from a parent', (r.discreteShare * 100).toFixed(0) + '%', '; distance to nearer parent', r.dKin.toFixed(1), 'vs stranger', r.dAny.toFixed(1));
 });
 

@@ -33,18 +33,21 @@ const FACEPACK = (function () {
   const FACE_BOX = { x0: 20, x1: 250, y0: 18, y1: 236 };    // pixels that any reshaping may move
   const NECK_LINE = 232;                                     // below this the head layer's grey top is left alone
 
-  const maps = {};          // id -> { r: Float32Array (ratio to the head's own skin, 3 per pixel), a: Uint8ClampedArray }
-  let loading = null;
+  // id -> { r: Float32Array (ratio to the head's own skin, 3 per pixel), a: Uint8ClampedArray }, one set per pack path
+  const mapsByPath = {};
+  let maps = {};
+  const loading = new Map();
 
   function smooth(e0, e1, x) { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); }
 
   // ------------------------------------------------------------------ loading the painted heads
 
   function load(basePath) {
-    if (loading) return loading;
+    if (loading.has(basePath)) return loading.get(basePath);
     if (typeof document === 'undefined') return Promise.resolve(false);
     const ids = SRC.male.concat(SRC.female);
-    loading = Promise.all(ids.map(id => new Promise(res => {
+    const into = mapsByPath[basePath] = {};
+    const prom = Promise.all(ids.map(id => new Promise(res => {
       const img = new Image();
       img.onload = () => res([id, img]);
       img.onerror = () => res([id, null]);
@@ -69,13 +72,16 @@ const FACEPACK = (function () {
         for (let p = 0, i = 0; p < W * H; p++, i += 4) {
           r[p * 3] = d[i] / sr; r[p * 3 + 1] = d[i + 1] / sg; r[p * 3 + 2] = d[i + 2] / sb; a[p] = d[i + 3];
         }
-        maps[id] = { r, a, raw: d };
+        into[id] = { r, a, raw: d };
       }
       return true;
     });
-    return loading;
+    loading.set(basePath, prom);
+    return prom;
   }
-  function ready() { return !!maps.m1; }
+  // The head maps of a pack path (the historical pack's when none is given).
+  function use(basePath) { maps = mapsByPath[basePath || 'assets/portraits/historical'] || {}; return !!maps.m1; }
+  function ready(basePath) { const m = mapsByPath[basePath || 'assets/portraits/historical']; return !!(m && m.m1); }
 
   // ------------------------------------------------------------------ genes into a face description
 
@@ -107,8 +113,8 @@ const FACEPACK = (function () {
 
   const _headCache = new Map();
   function paintHead(f) {
-    if (!ready()) return null;
-    const key = specKey(f);
+    if (!use(f.base)) return null;
+    const key = (f.base || '') + '|' + specKey(f);
     let can = _headCache.get(key);
     if (can) return can;
     can = document.createElement('canvas'); can.width = W; can.height = H;
@@ -211,7 +217,9 @@ const FACEPACK = (function () {
     if (dress && f.collar) paintCollar(ctx, f.female);
     // 6. The marks of age, painted over the reshaped face.
     if (old > 0 || age >= 40) paintAge(ctx, age, f.female, sk);
-    if (_headCache.size > 600) _headCache.clear();
+    // The finished portraits are cached by portrait.js; this keeps only the last few heads, which a portrait
+    // that differs only in its clothes, light or hair can reuse.
+    if (_headCache.size >= 32) _headCache.delete(_headCache.keys().next().value);
     _headCache.set(key, can);
     return can;
   }
@@ -354,8 +362,9 @@ const FACEPACK = (function () {
   const C0 = [146, 122];          // the centre the skull's outline is measured from
   let CONTOUR = null;              // radius of the skull at each of 180 angles
   function contour() {
-    if (CONTOUR || !maps.m1) return CONTOUR;
-    const a = maps.m1.a; CONTOUR = new Float32Array(180);
+    const hm = mapsByPath['assets/portraits/historical'] || maps;
+    if (CONTOUR || !hm.m1) return CONTOUR;
+    const a = hm.m1.a; CONTOUR = new Float32Array(180);
     for (let i = 0; i < 180; i++) {
       const t = i / 180 * Math.PI * 2, dx = Math.cos(t), dy = Math.sin(t);
       let r = 20;

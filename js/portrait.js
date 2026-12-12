@@ -291,7 +291,7 @@ function portraitResolveSpec(ch, opts) {
     const year = opts.year || (portraitYearOf ? portraitYearOf() : null) || 1900;
     // within a people, skin varies less than the painted heads' tints did: siblings and spouses look kin
     const ftone = L ? clamp(L.tone + (uS - 0.5) * 2 * L.spread * 0.55, 0, 1) : clamp(uS * 0.85, 0, 1);
-    face = { female, age, g, tone: ftone, eyeDark: L ? L.eyeDark : 0.45 };
+    face = { female, age, g, tone: ftone, eyeDark: L ? L.eyeDark : 0.45, base: pack.basePath };
     const curl = clamp((L ? L.curl : 0.15) + (g.curl - 0.5) * 0.5, 0, 1);
     hairDo = portraitHairFashion(ch, year, age, female, g, curl, gov);
     hairDo.rgb = [parseInt(hairHex.slice(1, 3), 16), parseInt(hairHex.slice(3, 5), 16), parseInt(hairHex.slice(5, 7), 16)];
@@ -367,6 +367,13 @@ function portraitHairFashion(ch, year, age, female, g, curl, gov) {
 
 const _layerImgCache = new Map();
 const _portraitCache = new Map();
+const PORTRAIT_CACHE_MAX = 300;
+// A portrait in use moves to the back of the cache, so the least recently drawn go first.
+function portraitCacheGet(key) {
+  const e = _portraitCache.get(key);
+  if (e) { _portraitCache.delete(key); _portraitCache.set(key, e); }
+  return e;
+}
 const _pendingSpecs = new Map();
 let _scratchCan = null;
 let _charCan = null;
@@ -680,7 +687,7 @@ function hydratePortraitSpec(spec) {
   if (typeof document === 'undefined' || typeof Image === 'undefined') return;
   const key = spec.key;
   if (_portraitCache.has(key)) {
-    const cached = _portraitCache.get(key);
+    const cached = portraitCacheGet(key);
     if (!cached.dataUrl) {
       queueMicrotask(() => applyPortraitToDOM(key, cached));
       setTimeout(() => applyPortraitToDOM(key, cached), 0);
@@ -743,6 +750,9 @@ function finishPortrait(key, spec, loaded) {
     }
   }
   const entry = { dataUrl, spec, loaded, painted: dataUrl ? null : painted };
+  // Kept for the few hundred portraits last painted: a face's key changes as it ages, and an entry held as a
+  // canvas (pages opened from disk) is about 390 KB.
+  if (_portraitCache.size >= PORTRAIT_CACHE_MAX) _portraitCache.delete(_portraitCache.keys().next().value);
   _portraitCache.set(key, entry);
   applyPortraitToDOM(key, entry);
 }
@@ -955,7 +965,7 @@ function portraitSVG(ch, opts) {
 
   if (typeof document === 'undefined') return svg;
 
-  const cached = _portraitCache.get(spec.key);
+  const cached = portraitCacheGet(spec.key);
   let overlay = '';
   if (cached && cached.dataUrl) {
     overlay = `<img class="portrait portrait-25d loaded" src="${cached.dataUrl}" alt="${esc(ch.name || '')}" decoding="async"/>`;
