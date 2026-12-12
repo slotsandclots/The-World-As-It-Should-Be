@@ -370,7 +370,12 @@ const { chromium } = require('playwright');
     const el = document.querySelector('input[data-policy="tax"]');
     if (!el) return { err: 'no tax slider' };
     el.value = String(tax0 > 0.4 ? tax0 - 0.05 : tax0 + 0.05); el.dispatchEvent(new Event('input', { bubbles: true }));
-    tick(g); g.pending.length = 0; UI.tab = 'economy'; UI.renderTab();
+    // The month runs on the page here: the worker stands aside for it, or the AI's own choices in that month
+    // (a referendum) would reach it as the player's commands and give other answers there.
+    const host = typeof SimHost !== 'undefined' ? SimHost : null;
+    if (host) host.pause();
+    try { tick(g); } finally { if (host) host.resume(); }
+    g.pending.length = 0; UI.tab = 'economy'; UI.renderTab();
     const text = (document.querySelector('#tab-body') || {}).textContent || '';
     c.policy.tax = tax0; c.policyChoice = null; c.budgetDraft = null; UI.renderTab();
     return { text: (text.match(/What actually happened[^]*?doing/) || [''])[0] };
