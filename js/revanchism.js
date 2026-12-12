@@ -248,7 +248,7 @@ EVENTS.push(
     text: (game, c) => `${c.leader.name} asks parliament for emergency powers to "restore the nation's honor": four years of rule by decree. Nationalist militias march in ${capitalName(game, c)}, and the army waits to see who wins.`,
     options: [
       { label: 'Grant the powers: rule by decree', ai: (game, c) => (c.leader.ambition || 60) / 50 * c.factions.military / 50 * (1 + (c.revanchism || 0)), fx: { intelligentsia: -20, military: 8 },
-        run: (game, c) => { changeGovernment(game, c, 'fascist', 'reform', { keepLeader: true }); return `Parliament votes itself out of existence. The ${formalName(c)} is proclaimed.`; } },
+        run: (game, c) => { startCarriedBid(game, c, 'fascist', { months: 2, kind: 'force', name: 'Parliament\'s vote, and the militias in the streets', w: 0.45 }); return `Parliament votes itself out of existence. The militias and the police have two months to make the ${GOVS.fascist.name} real, against those who will resist.`; } },
       { label: 'Govern within the constitution', ai: (game, c) => 0.5 + c.legitimacy / 100 + c.factions.intelligentsia / 100, fx: { legitimacy: 4 },
         run: (game, c) => { if (c.movements) c.movements.nationalist.radicalism = clamp(c.movements.nationalist.radicalism + 12, 0, 100); return 'The constitution holds, for now. The militias feel betrayed by their own leader.'; } },
     ],
