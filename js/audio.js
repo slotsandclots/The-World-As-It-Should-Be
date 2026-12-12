@@ -1,13 +1,12 @@
 'use strict';
 // Sound (ROADMAP 14r, "The world you can hear"). Every sound on the map has a source in the simulation,
 // the same rule as life on the map (maplife.js): nothing is decorative.
-//   - The map: what life on the map draws on screen now (MapLife.hits) is what you hear. Hammering at real
-//     building sites (econ.projects); mill clatter from works that are running (buildings' `active`; an idle
-//     works is silent); the sea, ship's bells and gulls at ports where real shipments load; steamers' horns
-//     once steam has come; goods trains (steam, then diesel) and their whistles on real railway legs; wagons
+//   - The map: what life on the map draws on screen now (MapLife.hits) is what you hear. Goods trains (steam,
+//     then diesel) and their whistles on real railway legs; wagons
 //     on the roads; footsteps of this season's migrants; crows over famine land and wind over parched fields;
 //     the murmur of the big towns zoomed in; an envoy's horse. Each is placed left or right where it is on
-//     screen, nearer the middle is louder, and everything fades as you zoom out.
+//     screen, nearer the middle is louder, and everything fades as you zoom out. Ships, ports, the sea, works
+//     and building sites are drawn but not heard: the owner found them far too distracting (December 12, 2026).
 //   - News where it happens: a strike's crowd, a riot, a drum when war is declared, bells for an election or a
 //     peace, a crowd at a bank run, a fire: played once, as the map's own news vignette appears on screen.
 //   - The country's mood: guns from the battles the wars actually recorded this month (warfare.js war.battles),
@@ -34,13 +33,12 @@ const AUDIO = {
   FAR_GAIN: 0.12,     // how loud the world is zoomed all the way out
   EDGE: 0.6,          // how much quieter the edge of the screen is than its middle
   // Sound beds: how much of a kind on screen makes it full (sum of each source's loudness).
-  BED_FULL: { works: 1.5, sea: 3, train: 1.6, town: 2, wind: 1.5 },
+  BED_FULL: { train: 1.6, town: 2, wind: 1.5 },
   // Short sounds per second at full loudness, for each kind of source.
-  RATE: { site: 1.1, port: 0.22, ship: 0.035, train: 0.07, wagon: 0.5, trek: 0.45, famine: 0.4, envoy: 0.7 },
-  STEAMERS: 1865,     // steamships sound their horns from this year (the sailing ships before ring bells)
+  RATE: { train: 0.07, wagon: 0.5, trek: 0.45, famine: 0.4, envoy: 0.7 },
   DIESEL: 1955,       // goods trains chuff under steam until this year, then hum
-  BATTLE_RATE: 0.3,
-  GRAIN_GAIN: 2.2,    // short sounds against the beds   // gun reports a second for each battle fought this month
+  BATTLE_RATE: 0.3,   // gun reports a second for each battle fought this month
+  GRAIN_GAIN: 2.2,    // short sounds against the beds
 };
 
 const audioClamp = v => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -70,16 +68,11 @@ function audioSceneOf(hits, view) {
   };
   for (const s of hits || []) {
     switch (s.kind) {
-      case 'works': {
-        // Only works that run make a noise, as loud as their running levels.
-        const run = s.w ? s.w.run || 0 : 0;
-        if (run > 0.05) add('works', s.x, s.y, Math.min(1, 0.3 + 0.18 * Math.log2(1 + run)), { run });
-        break;
-      }
-      case 'site': add('site', s.x, s.y, Math.min(1, 0.55 + 0.15 * ((s.st && s.st.n) || 1)), { n: (s.st && s.st.n) || 1 }); break;
+      // Works, building sites, ships and ports are silent (the owner's call: too distracting).
       case 'trade': {
-        const vh = s.vh || {}, k = vh.leg === 'port' ? 'port' : s.sea ? 'ship' : vh.road ? 'wagon' : 'train';
-        add(k, s.x, s.y, (vh.mine ? 1 : 0.8) * (vh.fade == null ? 1 : audioClamp(vh.fade)), { mine: !!vh.mine });
+        const vh = s.vh || {};
+        if (s.sea || vh.leg === 'port' || vh.leg === 'sea') break;
+        add(vh.road ? 'wagon' : 'train', s.x, s.y, (vh.mine ? 1 : 0.8) * (vh.fade == null ? 1 : audioClamp(vh.fade)), { mine: !!vh.mine });
         break;
       }
       case 'trek': add('trek', s.x, s.y, Math.min(1, 0.25 + ((s.m && s.m.n) || 0) / 6000)); break;
@@ -102,13 +95,11 @@ function audioSceneOf(hits, view) {
   };
   const B = AUDIO.BED_FULL;
   const beds = {
-    works: bed(['works'], B.works),
-    sea: bed(['ship', 'port'], B.sea),
     train: bed(['train'], B.train),
     town: bed(['town'], B.town),
     wind: bed(['famine', 'dry'], B.wind),
   };
-  return { near, year, steam: year < AUDIO.DIESEL, steamers: year >= AUDIO.STEAMERS, src, beds };
+  return { near, year, steam: year < AUDIO.DIESEL, src, beds };
 }
 
 // The mood of the country from the simulation: the battles the wars recorded this month (the player's wars,
@@ -291,29 +282,6 @@ const GameAudio = {
       return { level, pan };
     };
     this.beds = {
-      // Works running: the low rumble of engines and the clatter of machines.
-      works: mk('map', out => {
-        const n0 = this.noise(true), rumble = this.chain(n0, this.filter('lowpass', 150), ctx.createGain());
-        rumble.gain.value = 0.55; rumble.connect(out);
-        n0.start(0, Math.random());
-        const clat = ctx.createGain(); clat.gain.value = 0.5;
-        const n = this.noise(); this.chain(n, this.filter('bandpass', 1300, 2.5), clat); clat.connect(out);
-        this.lfo(clat.gain, 4.6, 0.45, 'square');
-        const n2 = this.noise(); const th = ctx.createGain(); th.gain.value = 0.3;
-        this.chain(n2, this.filter('bandpass', 420, 4), th); th.connect(out);
-        this.lfo(th.gain, 1.5, 0.3, 'triangle');
-        n.start(0, Math.random()); n2.start(0, Math.random());
-      }),
-      // The sea where ships sail and lie at port: waves coming in and going out.
-      sea: mk('map', out => {
-        const g = ctx.createGain(); g.gain.value = 0.6;
-        const n = this.noise(); this.chain(n, this.filter('lowpass', 700), g); g.connect(out);
-        this.lfo(g.gain, 0.11, 0.4);
-        const g2 = ctx.createGain(); g2.gain.value = 0.25;
-        const n2 = this.noise(true); this.chain(n2, this.filter('lowpass', 260), g2); g2.connect(out);
-        this.lfo(g2.gain, 0.07, 0.2);
-        n.start(0, Math.random()); n2.start(0, Math.random());
-      }),
       // Goods trains on the line: steam's chuff, later a diesel's hum (set by the year in tick).
       train: mk('map', out => {
         const steam = ctx.createGain(), diesel = ctx.createGain();
@@ -399,8 +367,6 @@ const GameAudio = {
     const pace = typeof MapLife !== 'undefined' && MapLife.rate ? Math.sqrt(Math.max(0.3, MapLife.rate())) : 1;
     const B = this.beds;
     const setBed = (bed, level, pan) => { bed.level.gain.setTargetAtTime(level, now, 0.7); bed.pan.pan.setTargetAtTime(pan, now, 0.7); };
-    setBed(B.works, scene.beds.works.level * 1.3, scene.beds.works.pan);
-    setBed(B.sea, scene.beds.sea.level * 1.4, scene.beds.sea.pan);
     setBed(B.train, scene.beds.train.level * 1.1, scene.beds.train.pan);
     setBed(B.town, scene.beds.town.level * 1.0, scene.beds.town.pan);
     setBed(B.wind, scene.beds.wind.level * 1.2, scene.beds.wind.pan);
@@ -503,38 +469,6 @@ const GameAudio = {
   play(kind, s, scene) {
     const t = this.ctx.currentTime + 0.02 + Math.random() * 0.05;
     switch (kind) {
-      case 'site': {
-        const out = this.voice('map', s.pan, s.g * 0.55, 2.2);
-        if (!out) return;
-        if (Math.random() < 0.18) { // a saw
-          const f = this.burst(out, t, 'bandpass', 2100, 2.2, 0.05, 1.1, 0.35);
-          this.lfo(f.frequency, 2.6, 500, 'triangle', t + 1.25);
-          return;
-        }
-        const blows = 2 + Math.floor(Math.random() * 3), gap = 0.26 + Math.random() * 0.12, metal = Math.random() < 0.4;
-        for (let i = 0; i < blows; i++) {
-          const ti = t + i * gap;
-          this.tone(out, ti, 'sine', 190, 95, 0.002, 0.09, 0.6);
-          this.burst(out, ti, 'bandpass', metal ? 3200 : 1800, 4, 0.001, metal ? 0.12 : 0.04, 0.5);
-          if (metal) this.tone(out, ti, 'sine', 1240, null, 0.002, 0.18, 0.12);
-        }
-        return;
-      }
-      case 'port': {
-        const out = this.voice('map', s.pan, s.g * 0.4, 2.5);
-        if (!out) return;
-        if (Math.random() < 0.55) { this.bell(out, t, 1180, 0.25, 1.4); this.bell(out, t + 0.45, 1180, 0.22, 1.4); } else this.gull(out, t);
-        return;
-      }
-      case 'ship': {
-        const out = this.voice('map', s.pan, s.g * 0.35, 3);
-        if (!out) return;
-        if (scene.steamers) { // a steamer's horn
-          const lp = this.filter('lowpass', 700); lp.connect(out);
-          this.tone(lp, t, 'sawtooth', 108, 106, 0.15, 1.8, 0.3); this.tone(lp, t, 'sawtooth', 162, 160, 0.15, 1.8, 0.2);
-        } else { this.bell(out, t, 990, 0.2, 1.2); }
-        return;
-      }
       case 'train': {
         const out = this.voice('map', s.pan, s.g * 0.3, 1.8);
         if (!out) return;
@@ -578,11 +512,6 @@ const GameAudio = {
   caw(out, t) {
     const f = this.filter('bandpass', 1250, 3); f.connect(out);
     this.tone(f, t, 'sawtooth', 640, 470, 0.01, 0.24, 0.5);
-  },
-
-  gull(out, t) {
-    const f = this.filter('bandpass', 1800, 2); f.connect(out);
-    for (let i = 0; i < 3; i++) this.tone(f, t + i * 0.22, 'triangle', 1900, 1300, 0.02, 0.18, 0.25);
   },
 
   guns(s, far, year) {
@@ -720,7 +649,7 @@ const GameAudio = {
         <h4>Sound</h4>
         <label class="set-check"><input type="checkbox" id="set-mute" ${s.muted ? 'checked' : ''}><div><b>Mute all sound</b><span>Also the speaker button on the map, or the M key. Remembered between games.</span></div></label>
         ${row('master', 'Master')}
-        ${row('map', 'The map', 'What is on screen: building sites, running works, ports, trains, migrants, famine land. Silent while paused.')}
+        ${row('map', 'The map', 'What is on screen: trains, wagons, migrants, famine land, big towns. Silent while paused.')}
         ${row('mood', 'The country', 'News where it happens, guns from real battles, a restless crowd as unrest rises.')}
         ${row('ui', 'Interface', 'Paper and ink: buttons, pages, windows, decisions stamped.')}
         ${row('music', 'Music')}
