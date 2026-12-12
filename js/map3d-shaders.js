@@ -660,6 +660,23 @@ float studyLampLight(vec2 wp, vec2 worldSize) {
   vec2 d = (wp - lampXZ) / max(worldSize.x, worldSize.y);
   return mix(1.06, 0.85, clamp(dot(d, d) * 1.15, 0.0, 1.0));
 }
+
+#ifdef GLOBE
+// The globe (js/globe.js): the same paper, pasted on a ball that stands at the origin. The study lamp
+// hangs up and to the left of whoever looks at it (uGlobeLamp turns with the camera), so the ball is
+// bright where it faces the lamp, falls into shade toward its far edge, and its varnish catches a glint.
+uniform vec3 uGlobeLamp;
+uniform vec4 uGlobeGrid; // degrees of longitude at cell x = 0, of latitude at cell y = 0, then degrees per cell east and south
+vec3 globeShade(vec3 col, vec3 worldPos) {
+  vec3 n = normalize(worldPos);
+  vec3 v = normalize(cameraPosition - worldPos);
+  float lamp = dot(n, uGlobeLamp);
+  float facing = clamp(dot(n, v), 0.0, 1.0);
+  col *= mix(0.60, 1.05, smoothstep(-0.30, 0.90, lamp)) * mix(0.72, 1.0, smoothstep(0.0, 0.42, facing));
+  float glint = pow(max(0.0, dot(n, normalize(uGlobeLamp + v))), 90.0);
+  return col + vec3(1.0, 0.94, 0.82) * glint * 0.10;
+}
+#endif
 `;
 
 // ------------------------------------------------------------------ Terrain & Paper Atlas Shaders
@@ -981,8 +998,10 @@ void main() {
     paperCol = mix(paperCol, paperCol * vec3(0.73, 0.66, 0.56), mtnH * hachure * 0.46);
     paperCol *= (1.0 + (ndl - 0.55) * mtnH * 0.22);
     // Subtle physical chart fold creases and warm overhead study-lamp light
+#ifndef GLOBE
     paperCol *= (1.0 + mapFoldShade(uvNorm));
     paperCol *= studyLampLight(wp, uWorldSize);
+#endif
   }
 
   vec3 col = mix(physFinal, paperCol, paper);
@@ -1030,6 +1049,9 @@ void main() {
   vec3 coastInk = mix(vec3(0.20, 0.17, 0.13), vec3(0.24, 0.17, 0.11), paper);
   col = mix(col, coastInk, coastStroke * mix(0.10, 0.84, paper));
 
+#ifdef GLOBE
+  col = globeShade(col, vWorldPos);
+#else
   vec2 edge = min(uvNorm, 1.0 - uvNorm);
   float vig = smoothstep(0.0, 0.045, min(edge.x, edge.y));
   col *= mix(0.91, 1.0, vig);
@@ -1037,11 +1059,63 @@ void main() {
   float camDist = length(cameraPosition - vWorldPos);
   float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * mix(0.26, 0.05, paper);
   col = mix(col, uFogColor, clamp(fogF, 0.0, 0.34));
+#endif
 
   col = col / (1.0 + max(vec3(0.0), col - 0.90) * 0.38);
   float landMask = smoothstep(0.492, 0.505, landW);
   col = mix(bed, col, landMask);
   fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
+
+// The globe (js/globe.js): each point of the ball carries the map cell that lies there in its texture
+// coordinates, so the terrain and sea shaders above paint it as they paint the flat sheet.
+const MAP3D_GLOBE_VERT = /* glsl */ `
+out vec2 vWorldXZ;
+out vec3 vWorldPos;
+out vec3 vNormalW;
+
+void main() {
+  vWorldXZ = uv;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  vNormalW = vec3(0.0, 1.0, 0.0);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+// Behind the globe: the study's walnut panelling, lit by the same lamp, with the ball's shade thrown on it.
+const MAP3D_GLOBE_BACK_VERT = /* glsl */ `
+out vec2 vNdc;
+
+void main() {
+  vNdc = position.xy;
+  gl_Position = vec4(position.xy, 1.0, 1.0);
+}
+`;
+
+const MAP3D_GLOBE_BACK_FRAG = /* glsl */ `
+uniform sampler2D uNoiseTex;
+uniform vec2 uBall; // the ball's radius in half-heights of the view, and the view's width over its height
+
+in vec2 vNdc;
+
+out vec4 fragColor;
+
+void main() {
+  vec2 p = vec2(vNdc.x * uBall.y, vNdc.y);
+  float r = length(p) / uBall.x; // 1 at the ball's edge
+  vec4 n = texture(uNoiseTex, p * vec2(0.22, 1.9));
+  vec4 fine = texture(uNoiseTex, p * vec2(1.1, 9.0));
+  vec3 wood = vec3(0.118, 0.070, 0.038) * (0.86 + 0.22 * n.r + 0.10 * fine.b);
+  // The lamp hangs up and to the left: its pool of light on the wall, fading with distance from the ball.
+  float pool = exp(-dot(p - vec2(-0.55, 0.50) * uBall.x, p - vec2(-0.55, 0.50) * uBall.x) / (uBall.x * uBall.x * 3.4));
+  wood *= 0.78 + 0.62 * pool;
+  // The ball's shade falls down and to the right of it, soft at its edge.
+  vec2 q = (p - vec2(0.13, -0.11) * uBall.x) / uBall.x;
+  float shade = 1.0 - smoothstep(0.92, 1.22, length(q));
+  wood *= 1.0 - 0.46 * shade;
+  fragColor = vec4(wood, 1.0);
 }
 `;
 
@@ -1072,7 +1146,12 @@ out vec4 fragColor;
 
 void main() {
   vec2 wp = vWorldXZ;
+#ifdef GLOBE
+  // Past the map's top and bottom rows the ball wears the globe-maker's plain paper caps.
+  bool cap = wp.y < 0.0 || wp.y > uWorldSize.y;
+#else
   if (wp.x < 0.0 || wp.x > uWorldSize.x || wp.y < 0.0 || wp.y > uWorldSize.y) discard;
+#endif
   vec2 uvNorm = clamp(wp / uWorldSize, 0.0, 1.0);
 
   vec4 fields = texture(uTileFields, uvNorm);
@@ -1080,9 +1159,16 @@ void main() {
   float edgeFade = smoothstep(0.0, 0.030, min(inEdge.x, inEdge.y));
   float seaDist = fields.g * 36.0;
   float depth = clamp(-(fields.r * 2.0 - 1.0), 0.0, 1.0);
-  float ringFW = max(fwidth(seaDist * 1.15), 0.02);
+#ifdef GLOBE
+  if (cap) { seaDist = 36.0; depth = 1.0; }
+  // Meridians and parallels every fifteen degrees of the real Earth.
+  vec2 degs = uGlobeGrid.xy + wp * uGlobeGrid.zw;
+  vec2 gCoord = degs / 15.0;
+#else
   float gridStep = 18.0;
   vec2 gCoord = wp / gridStep;
+#endif
+  float ringFW = max(fwidth(seaDist * 1.15), 0.02);
   vec2 gFW = max(fwidth(gCoord), vec2(1e-4));
   float eqFW = max(fwidth(wp.y), 1e-4);
 
@@ -1173,6 +1259,20 @@ void main() {
 
     // Fine warm-sepia latitude/longitude graticule lines
     vec2 gDist = abs(fract(gCoord - 0.5) - 0.5) / gFW;
+#ifdef GLOBE
+    // The meridians crowd together toward the poles: they stop short of the caps, as on a printed globe.
+    float gLine = max((1.0 - smoothstep(0.4, 1.3, gDist.x)) * smoothstep(79.0, 74.0, abs(degs.y)), 1.0 - smoothstep(0.4, 1.3, gDist.y));
+    if (cap) gLine = 0.0;
+    seaPaper = mix(seaPaper, vec3(0.44, 0.36, 0.27), gLine * 0.20);
+
+    // The equator and the tropics where they lie on the Earth.
+    float latFW = max(fwidth(degs.y), 1e-5);
+    float eqLine = 1.0 - smoothstep(0.4, 1.4, abs(degs.y) / latFW);
+    seaPaper = mix(seaPaper, vec3(0.36, 0.28, 0.20), eqLine * 0.24);
+    float tropDash = step(0.45, fract(wp.x * 0.38));
+    float tropLine = (1.0 - smoothstep(0.35, 1.2, abs(abs(degs.y) - 23.44) / latFW)) * tropDash;
+    seaPaper = mix(seaPaper, vec3(0.44, 0.36, 0.27), tropLine * 0.16);
+#else
     float gLine = 1.0 - min(smoothstep(0.4, 1.3, gDist.x), smoothstep(0.4, 1.3, gDist.y));
     seaPaper = mix(seaPaper, vec3(0.44, 0.36, 0.27), gLine * 0.20);
 
@@ -1184,6 +1284,7 @@ void main() {
     float tropDash = step(0.45, fract(wp.x * 0.38));
     float tropLine = (1.0 - smoothstep(0.35, 1.2, tropDist)) * tropDash;
     seaPaper = mix(seaPaper, vec3(0.44, 0.36, 0.27), tropLine * 0.16);
+#endif
 
     // Subtle portolan rhumb lines radiating across open ocean basins
     vec2 rhC = wp - uWorldSize * vec2(0.24, 0.68);
@@ -1196,10 +1297,19 @@ void main() {
       seaPaper = mix(seaPaper, vec3(0.48, 0.40, 0.30), rhLine * 0.09);
     }
 
+#ifdef GLOBE
+    // The caps: paler bare paper, with the inked rim where each is pasted over the map's last row.
+    if (cap) {
+      seaPaper = mix(seaPaper, paperSeaBase * vec3(1.05, 1.05, 1.04), 0.85);
+      float rim = min(abs(wp.y), abs(wp.y - uWorldSize.y)) / eqFW;
+      seaPaper = mix(seaPaper, vec3(0.30, 0.23, 0.16), (1.0 - smoothstep(1.0, 2.4, rim)) * 0.62);
+    }
+#else
     // Antique sheet edge patina, 4x3 chart fold creases, and warm study-lamp lighting
     seaPaper *= mix(0.89, 1.0, edgeFade);
     seaPaper *= (1.0 + mapFoldShade(uvNorm));
     seaPaper *= studyLampLight(wp, uWorldSize);
+#endif
   }
 
   vec3 col = mix(seaPhys, seaPaper, paper);
@@ -1207,8 +1317,12 @@ void main() {
   float shoreFeather = 1.0 - smoothstep(0.485, 0.512, landW);
   alpha *= shoreFeather;
 
+#ifdef GLOBE
+  col = globeShade(col, vWorldPos);
+#else
   float fogF = smoothstep(uFogRange.x, uFogRange.y, camDist) * mix(0.26, 0.05, paper);
   col = mix(col, uFogColor, clamp(fogF, 0.0, 0.34));
+#endif
 
   fragColor = vec4(clamp(col, 0.0, 1.0), clamp(alpha, 0.0, 1.0));
 }

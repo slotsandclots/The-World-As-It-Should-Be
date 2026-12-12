@@ -470,6 +470,8 @@ const MapLife = {
 
   active() {
     if (!this.on || typeof App === 'undefined' || !App.game || !App.renderer || !App.renderer.world) return false;
+    // The globe (globe.js) carries no life yet: its ships, smoke and columns come with a later step.
+    if (App.map3d && App.map3d.globe && App.map3d.globe.on) return false;
     // The 3D map switched on but its world not built yet: nothing to draw over.
     return !(App.map3d && App.map3d.active && !App.map3d.world);
   },
