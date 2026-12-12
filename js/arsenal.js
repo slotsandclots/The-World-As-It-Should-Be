@@ -127,14 +127,14 @@ function armsOrders(game, c, warmup) {
   order('ammunition', A.ammunition, N.ammo, Math.max(U.ammunition, K.PRACTICE * N.ammo));
   order('artillery', A.artillery, N.gunCap, U.artillery);
   order('ammunition', A.ammunition + q.ammunition, N.ammo * K.DEEP, 0);
-  E.armsOrder = q;
+  E._armsOrder = q;
   return q;
 }
 
 // After the market: what was delivered goes into the arsenal and is paid for; what the budget did not need, or
 // the market could not deliver, is not spent. Then the month's wear.
 function settleArsenal(game, c, warmup) {
-  const E = c.econ, A = arsenalOf(c), q = E.armsOrder || zeroArms(), got = zeroArms();
+  const E = c.econ, A = arsenalOf(c), q = E._armsOrder || zeroArms(), got = zeroArms();
   let spent = 0;
   for (const g of ARMS_GOODS) {
     got[g] = (q[g] || 0) * (E.fulfill[g] == null ? 1 : E.fulfill[g]);
@@ -142,7 +142,7 @@ function settleArsenal(game, c, warmup) {
   }
   const budget = armsBudget(c), U = arsenalUse(A, arsenalNeeds(c.army || 0, A));
   for (const g of ARMS_GOODS) A[g] = Math.max(0, A[g] - perStep(U[g]) + perStep(got[g]));
-  E.armsGot = got;
+  E._armsGot = got;
   // The arms money not spent this month, as the budget books it ($ a month, as subsidies are: projectBudget).
   E.armsUnspent = warmup ? 0 : Math.max(0, budget - spent) / 1e6;
   E.armsSpent = Math.min(budget, spent) / 1e6;
@@ -207,7 +207,7 @@ function mergeArsenal(W, L) {
 // and deliveries, and the arms money left unspent.
 function arsenalSummary(game, c) {
   const E = c.econ, K = ARSENAL, A = arsenalOf(c), N = arsenalNeeds(c.army || 0, A), eq = equipmentOf(c);
-  const q = E.armsOrder || zeroArms(), got = E.armsGot || zeroArms();
+  const q = E._armsOrder || zeroArms(), got = E._armsGot || zeroArms();
   const rows = ARMS_GOODS.map(g => ({
     g, name: GOODS[g].name, held: A[g],
     need: g === 'smallArms' ? N.rifles : g === 'ammunition' ? N.ammo : N.gunStd,

@@ -221,10 +221,14 @@ const SOFT_GOODS = { transport: 0.15 };
 // mines and quarries. At full supply output is this much higher; without them the building works as before.
 // Paid for only as delivered, like any input.
 const BOOST_GOODS = { fertilizer: 0.2, explosives: 0.15 };
+// Boosts work on the land and in the ground only: in a factory the same goods are materials (a munitions works
+// cannot fill a shell without explosives, 14l step 3). The boost a good gives a building of this kind, or 0.
+const BOOST_KINDS = { Agriculture: true, Extraction: true };
+function boostAt(kind, g) { return BOOST_KINDS[kind] ? BOOST_GOODS[g] || 0 : 0; }
 // What a building's boosts add to its output at the supply shares given (f: good -> share of demand met).
-function boostOf(ins, f) {
+function boostOf(ins, f, kind) {
   let k = 1;
-  for (const g in ins) if (BOOST_GOODS[g]) k += BOOST_GOODS[g] * (f ? f[g] : 1);
+  for (const g in ins) { const b = boostAt(kind, g); if (b) k += b * (f ? f[g] : 1); }
   return k;
 }
 // Substitutes (4d; the owner's decision: the concrete way). Buildings that burn fuel can burn coal instead,
@@ -272,7 +276,7 @@ for (const t of BUILDING_KEYS) {
     // Materials scale with output; tools and fuel run the machines (support goods are not materials), and
     // fertilizer and explosives (BOOST_GOODS, 14l) go by the field and the seam, not by the tonne, so machines
     // use as much of them as hand work and their boost multiplies the machines' larger output.
-    for (const g in d.in) ins[g] = (SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out * (sp.mat && (g === 'coal' || g === 'fuel') ? sp.mat : 1);
+    for (const g in d.in) ins[g] = (SUPPORT_GOODS[g] && d.kind !== 'Industry') || boostAt(d.kind, g) ? d.in[g] : d.in[g] * sp.out * (sp.mat && (g === 'coal' || g === 'fuel') ? sp.mat : 1);
     for (const g in sp.extra) {
       const k = g === 'fuel' && d.in.coal ? 'coal' : g, q = sp.extra[g] * (k !== g ? FUEL_SUB.RATIO : 1);
       ins[k] = (ins[k] || 0) + q;
@@ -336,7 +340,7 @@ for (const k of BUILDING_KEYS) PRODUCER_OF[Object.keys(BUILDINGS[k].out)[0]] = k
 // A good's place in its chain, for the Market screen: what it is made from, and who uses it (14l).
 function goodChain(gk) {
   const b = PRODUCER_OF[gk], def = b && BUILDINGS[b];
-  const from = def ? Object.keys(def.in).filter(g => !SUPPORT_GOODS[g] && !BOOST_GOODS[g] && !SOFT_GOODS[g]).map(g => GOODS[g].name) : [];
+  const from = def ? Object.keys(def.in).filter(g => !SUPPORT_GOODS[g] && !boostAt(def.kind, g) && !SOFT_GOODS[g]).map(g => GOODS[g].name) : [];
   const usedBy = BUILDING_KEYS.filter(k => BUILDINGS[k].in[gk]).map(k => BUILDINGS[k].name);
   const tiers = Object.keys(NEEDS).filter(t => NEEDS[t].some(gr => gr.goods.includes(gk)));
   const state = (typeof STATE_WORKS !== 'undefined' && STATE_WORKS[gk]) || (typeof BUILD_MATERIALS !== 'undefined' && BUILD_MATERIALS[gk]);
@@ -1587,7 +1591,7 @@ function tickProduction(game, warmup) {
         // A works never wants for what it makes itself: a coal mine fires its engines with its own coal.
         const own = gg => def.out[gg] ? 1 : effF[gg];
         const f = g === 'fuel' ? fs * own('fuel') + (1 - fs) * own('coal') : own(g);
-        if (BOOST_GOODS[g]) boost += BOOST_GOODS[g] * f;
+        if (boostAt(bdef.kind, g)) boost += boostAt(bdef.kind, g) * f;
         else if (SOFT_GOODS[g]) inF *= 1 - SOFT_GOODS[g] * (1 - f);
         // A machine works' tools are its spare parts: the parts it cannot get leave machines broken, the parts
         // it gets mend them (MACHINE_WEAR), and broken machines make nothing.
@@ -1726,7 +1730,7 @@ function tickAccounts(game, warmup) {
     for (const mk in METHOD_BY_KEY) {
       const def = METHOD_BY_KEY[mk];
       let pva = 0;
-      const ins = inputsOf(E, mk), bk = boostOf(ins, null);
+      const ins = inputsOf(E, mk), bk = boostOf(ins, null, BUILDINGS[def.t].kind);
       for (const g in def.out) pva += def.out[g] * P[g] * bk;
       for (const g in ins) pva -= ins[g] * PC[g];
       pvaMap[mk] = pva;
@@ -1761,7 +1765,7 @@ function tickAccounts(game, warmup) {
       for (const g in outQ) { const q = outQ[g], sv = cf && LOCAL_GOODS[g] ? cf[g] ?? 1 : 1; rev += q * P[g] * sv; cash += q * P[g] * (cf ? cf[g] ?? 1 : 1); rva += q * GOODS[g].base * sv; }
       const burns = E._inMap && E._inMap[def.key];
       for (const g in inQ) {
-        const eff = Math.min(effF[g], SUPPORT_GOODS[g] || BOOST_GOODS[g] || SOFT_GOODS[g] || bdef.kind === 'Services' || (burns && g === 'coal') ? 1 : inF);
+        const eff = Math.min(effF[g], SUPPORT_GOODS[g] || boostAt(bdef.kind, g) || SOFT_GOODS[g] || bdef.kind === 'Services' || (burns && g === 'coal') ? 1 : inF);
         const q = inQ[g];
         inCost += q * eff * PC[g];
         rva -= q * eff * GOODS[g].base;
@@ -2500,7 +2504,7 @@ function prospectOf(c, t, prov, going) {
   // market cannot supply count as dearer than their price: a tool works where steel is short pays less (14j).
   // A boost (fertilizer, explosives, 14l) adds output as far as it can be had, and is bought only so far.
   const fm = E.fulfillS || E.fulfill;
-  const ins = inputsOf(E, rec.key), bk = boostOf(ins, E.fulfill);
+  const ins = inputsOf(E, rec.key), bk = boostOf(ins, E.fulfill, def.kind);
   for (const g in rec.out) {
     // A service sells only to the customers there are: where shops stand half empty, a new one would too; and it
     // counts the shops already going up and its own counter, so a town short of banks does not get ten at once.
@@ -2512,7 +2516,7 @@ function prospectOf(c, t, prov, going) {
     else rev += rec.out[g] * PP[g] * invCutOf(E, g) * bk * Math.sqrt(1 / Math.max(0.4, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
   }
   // What a works can do without (carriage; a service's own inputs) is not counted dearer when short.
-  for (const g in ins) cost += ins[g] * P[g] * (BOOST_GOODS[g] ? (E.fulfill[g] ?? 1) : SOFT_GOODS[g] || def.kind === 'Services' ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
+  for (const g in ins) cost += ins[g] * P[g] * (boostAt(def.kind, g) ? (E.fulfill[g] ?? 1) : SOFT_GOODS[g] || def.kind === 'Services' ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
   const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
   const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(rec.i);
   const g0 = Object.keys(def.out)[0];
@@ -2562,7 +2566,7 @@ function methodReturn(c, m) {
   // break down (as many as stay broken in the long run, wearAt).
   const fs = E._inMap && E._inMap[m.key] ? E.fuelMix : 1;
   for (const g in m.in) {
-    if (BOOST_GOODS[g]) continue;
+    if (boostAt(kind, g)) continue;
     const fg = g === 'fuel' ? fs * fOf('fuel') + (1 - fs) * fOf('coal') : fOf(g);
     if (SOFT_GOODS[g]) run *= 1 - SOFT_GOODS[g] * (1 - fg);
     else if (m.i > 0 && g === 'tools') run *= 1 - wearAt(fg);

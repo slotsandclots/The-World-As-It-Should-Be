@@ -937,18 +937,18 @@ function renderArsenalCard(s, c, g) {
   let rows = '';
   for (const r of A.rows) {
     const share = r.need > 0 ? r.held / r.need : 1, cls = share >= 0.95 ? 'good' : share >= 0.6 ? 'warn' : 'bad';
-    const src = r.made > 0.05 || r.imported > 0.05 ? `${num(r.made)} made at home${r.imported > 0.05 ? `, ${num(r.imported)} from abroad` : ''}` : '<span class="bad">none made at home</span>';
+    const src = r.made > 0.05 || r.imported > 0.05 ? `${num(r.made)}${r.imported > 0.05 ? `+${num(r.imported)}` : ''}` : '<span class="bad">none</span>';
     rows += `<tr title="${esc(WHAT[r.g])}"><td>${typeof goodIcon === 'function' ? goodIcon(r.g, 14) : ''} ${esc(r.name)}</td>
       <td class="num">${num(r.held)}</td><td class="num">${num(r.need)}</td><td class="num ${cls}">${pct0(share)}</td>
-      <td class="num">${r.ordered > 0.05 ? `${num(r.got)} of ${num(r.ordered)}` : '<span class="muted">none</span>'}</td>
-      <td class="small">${src}</td><td class="num ${r.price > 1.3 ? 'bad' : r.price < 0.85 ? 'good' : ''}">${Math.round(r.price * 100)}%</td></tr>`;
+      <td class="num">${r.ordered > 0.05 ? `${num(r.got)}/${num(r.ordered)}` : '<span class="muted">none</span>'}</td>
+      <td class="num">${src}</td><td class="num ${r.price > 1.3 ? 'bad' : r.price < 0.85 ? 'good' : ''}">${Math.round(r.price * 100)}%</td></tr>`;
   }
   const W = A.works, worksLine = `${W.armsFactory} small arms works, ${W.munitionsWorks} munitions works and ${W.gunFoundry} gun ${W.gunFoundry === 1 ? 'foundry' : 'foundries'} (levels)`;
   const last = A.battles >= 99 ? 'more than a hundred battles' : A.battles >= 1.5 ? `about ${Math.round(A.battles)} battles` : A.battles >= 0.5 ? 'one battle' : 'less than one battle';
   return `<div class="card">
     <h3 style="margin:0 0 4px">The arsenal</h3>
     <p class="small muted" style="margin:0 0 6px">What our army really holds. The state orders arms with ${Math.round(ARSENAL.BUDGET * 100)}% of the military budget: rifles for the men first, then ammunition, then guns; what the market delivers is paid for and goes into the arsenal.</p>
-    <table class="list"><tr><th>Arms</th><th class="num">Held</th><th class="num">Needed</th><th class="num"></th><th class="num">Delivered this month</th><th>Where from</th><th class="num">Price</th></tr>${rows}</table>
+    <table class="list" style="width:100%;table-layout:auto;font-size:12px"><tr><th>Arms</th><th class="num">Held</th><th class="num">Need</th><th class="num"></th><th class="num" title="Delivered this month, of what was ordered">Got</th><th class="num" title="Made in our works this month (for every buyer), + brought in from abroad">Made</th><th class="num">Price</th></tr>${rows}</table>
     <div class="small" style="margin-top:6px">Our magazines would last <b>${last}</b> at the full rate of fire. We have ${worksLine}.</div>
     <div class="small muted">Arms budget ${fmtFlow(A.budget * pl)} a month: ${fmtFlow(A.spent * pl)} spent on what was delivered${A.unspent > 1e-9 ? `, ${fmtFlow(A.unspent * pl)} not spent (nothing more was needed, or the market had none to sell) and kept in the treasury` : ''}.</div>
   </div>`;
