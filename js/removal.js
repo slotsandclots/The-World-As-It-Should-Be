@@ -112,17 +112,6 @@ function expelDestination(game, c, from, kin) {
   return null;
 }
 
-// What an act would do, before it is chosen: the numbers the player sees.
-function removalPreview(game, c, kind, p, cu) {
-  const R = REMOVAL[kind], share = (p.cult && p.cult[cu]) || 0, n = p.pop * share * R.share;
-  const kin = kinState(game, cu);
-  let dead = 0, cost = 0;
-  if (kind === 'massacre') dead = n;
-  else if (kind === 'deport') { const to = deportDestination(game, c, p, cu); dead = to ? n * Math.min(0.35, journeyLoss(game, p, to, 'peasants').loss * R.roadMult) : 0; cost = n * ((c.econ && c.econ.cost && c.econ.cost.basic) || 0.12) * R.cost / 1e6; }
-  else dead = n * R.wall;
-  return { n, dead, cost, kin, infamy: R.infamy, legit: R.legit + (R.scar || 0), kinRel: R.kinRel };
-}
-
 // Take n people of culture cu out of province p, across all classes; returns the people taken by class.
 // Savings are conserved: those taken carry `carry` of theirs (0 when they are driven out with nothing; the
 // total goes in taken.savings, not a class), and the rest of their property passes to those who stay
@@ -272,15 +261,19 @@ function haltRemoval(game, c) {
 }
 
 // Take n of the people out of p this month by the operation's kind: { moved, dead, to }.
+// Null when there is nowhere left to send them (no other province of ours, no border within reach): then the
+// operation stops rather than count them dead.
 function removeBatch(game, c, op, p, n) {
   const R = REMOVAL[op.kind], cu = op.cu;
+  const dest = op.kind === 'deport' ? deportDestination(game, c, p, cu) : op.kind === 'expel' ? expelDestination(game, c, p, op.kin >= 0 ? game.countries[op.kin] : null) : null;
+  if (op.kind !== 'massacre' && !dest) return null;
   const taken = takePeople(p, cu, n);
   const moved = Object.values(taken).reduce((s, x) => s + x, 0);
   let dead = 0, to = null;
   if (op.kind === 'massacre') dead = moved;
   else if (op.kind === 'deport') {
-    to = deportDestination(game, c, p, cu);
-    dead = to ? moved * Math.min(0.35, journeyLoss(game, p, to, 'peasants').loss * R.roadMult) : moved;
+    to = dest;
+    dead = moved * Math.min(0.35, journeyLoss(game, p, to, 'peasants').loss * R.roadMult);
     if (to) {
       const arrive = moved - dead;
       // They arrive with nothing, to work the land or the roads.
@@ -292,7 +285,7 @@ function removeBatch(game, c, op, p, n) {
     if (carry > 0) { adjustTreasury(game, c, -carry); favorsForGroup(game, c, 'workers', carry); op.spent += carry; }
   } else {
     // Driven across the nearest border: refugees abroad, whatever the neighbour's stance.
-    to = expelDestination(game, c, p, op.kin >= 0 ? game.countries[op.kin] : null);
+    to = dest;
     dead = moved * R.wall;
     if (to) {
       const arrive = moved - dead;
@@ -303,7 +296,7 @@ function removeBatch(game, c, op, p, n) {
       // their own people. Kept apart from war refugees of the same province, who go home on other terms.
       const rec = to.refugees[p.id + 'x'] || (to.refugees[p.id + 'x'] = [0, op.kin, 2, cu]);
       rec[0] += arrive;
-    } else dead = moved;
+    }
   }
   return { moved, dead, to };
 }
@@ -326,6 +319,7 @@ function fleeAhead(game, c, op, p, n) {
   const Y = refugeeYear(c); Y.fled += moved; Y.abroad += arrive; Y.road += dead; Y.persecuted = (Y.persecuted || 0) + moved;
   const HY = refugeeYear(kin); HY.hostedIn += arrive; HY.from[c.id] = (HY.from[c.id] || 0) + arrive;
   op.dead += dead;
+  if (game.stats.removals) game.stats.removals.dead += dead;
   op.lastFled = { to: to.id, n: moved };
   return moved;
 }
@@ -357,7 +351,11 @@ function tickRemovalOp(game, c) {
     // They fight back: soldiers fall, and the reprisals kill more of them.
     const fallen = Math.min(c.army || 0, F.soldiers * 0.03, ((p.pops && p.pops.soldiers) || 0) * 0.5), reprisal = Math.min(reachable * 0.02, present * 0.5);
     c.army = Math.max(0, (c.army || 0) - fallen);
-    if (fallen > 0) { p.pops.soldiers -= fallen; p.pop -= fallen; }
+    if (fallen > 0) {
+      // Only the soldiers stationed in the province can fall here; their savings stay with their comrades there.
+      const had = p.pops.soldiers; p.pops.soldiers -= fallen; p.pop -= fallen;
+      if (p.wealth && p.pops.soldiers > 1) p.wealth.soldiers = (p.wealth.soldiers || 0) * had / p.pops.soldiers;
+    }
     if (reprisal >= 1) { takePeople(p, op.cu, reprisal); op.dead += reprisal; game.stats.removals.dead += reprisal; }
     logNews(game, `${p.name}: the ${op.people} take up arms against the ${REMOVAL_KINDS[op.kind].noun.toLowerCase()}; ${fmtPopPlain(fallen)} soldiers fall and ${fmtPopPlain(reprisal)} of them are killed in reprisals.`, c.id === game.player ? 'crisis' : 'bad', op.kin >= 0 ? [c.id, op.kin] : [c.id]);
   }
@@ -380,6 +378,7 @@ function tickRemovalOp(game, c) {
   const n = Math.min(perStep(F.pace) * paceMult, perStep(K.MAX_SHARE) * op.goal, reach2, Math.max(0, left - fled));
   if (n < 1) return;
   const b = removeBatch(game, c, op, p, n);
+  if (!b) return endRemovalOp(game, c, 'nowhere');
   op.done += b.moved; op.dead += b.dead;
   op.last = { to: b.to ? b.to.id : null, n: b.moved, dead: b.dead, month: game.month };
   // The bill falls on what was done, as it is done.
@@ -410,7 +409,7 @@ function endRemovalOp(game, c, why) {
   const rec = { kind: op.kind, month: game.month, start: op.start, p: op.p, name, cu: op.cu, people: op.people, n: Math.round(op.done), dead: Math.round(op.dead), fled: Math.round(op.fled), hidden: Math.round(op.hidden), months: op.months, leader: op.leader, why };
   (c.atrocities = c.atrocities || []).push(rec);
   if (c.atrocities.length > 12) c.atrocities.shift();
-  const how = why === 'refused' ? 'The officers would not go on. ' : why === 'halted' ? 'It is called off. ' : why === 'time' ? 'It is wound up unfinished. ' : why === 'laws' ? 'The laws that allowed it are gone. ' : why === 'lost' || why === 'occupied' ? `${name} is no longer ours to hold. ` : '';
+  const how = why === 'refused' ? 'The officers would not go on. ' : why === 'halted' ? 'It is called off. ' : why === 'time' ? 'It is wound up unfinished. ' : why === 'laws' ? 'The laws that allowed it are gone. ' : why === 'nowhere' ? 'There is nowhere left to send them. ' : why === 'lost' || why === 'occupied' ? `${name} is no longer ours to hold. ` : '';
   const what = op.kind === 'massacre' ? `${fmtPopPlain(op.dead)} ${op.people} people were killed` : `${fmtPopPlain(op.done)} ${op.people} people were ${REMOVAL_KINDS[op.kind].verb}, and ${fmtPopPlain(op.dead)} died`;
   const text = `${c.name}: after ${op.months} month${op.months === 1 ? '' : 's'} in ${name}, ${what}. ${fmtPopPlain(op.fled)} fled ahead of the soldiers${op.hidden >= 100 ? ` and ${fmtPopPlain(op.hidden)} are in hiding` : ''}. ${how}${kin && kin.alive && kin.id !== c.id ? `${kin.name} will not forget.` : ''}`.trim();
   logNews(game, text, c.id === game.player || (kin && kin.id === game.player) ? 'crisis' : 'bad', kin ? [c.id, kin.id] : [c.id]);

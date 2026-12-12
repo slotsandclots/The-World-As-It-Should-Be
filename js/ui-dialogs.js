@@ -347,8 +347,7 @@ Object.assign(UI, {
           body += `<p class="good">The <b>${esc(winner.name)}</b> wins an outright majority. Legitimacy is renewed.</p>`;
           this.openModal({ art: sceneSVG('election', 'win' + g.month), kicker: 'The people have spoken', title: 'Election Victory', body, buttons: [{ label: 'Continue', cls: 'primary' }] });
         } else {
-          const tgt = c.ideo.econ < -0.3 ? 'communist' : c.ideo.auth > 0.2 ? 'fascist' : 'junta';
-          const chance = bidOdds(g, c, tgt, { kind: 'force', leak: 0, leaks: 0, carried: { name: 'army', w: 0.6 * c.factions.military / 100 } }).chance;
+          const chance = refusalOdds(g, c);
           body += `<p>The <b>${esc(winner.name)}</b> has won. Will you accept the people's verdict?</p>
             <p class="small muted">If you concede, you keep guiding the nation under the new government. If you refuse, you need the army behind you (military loyalty ${Math.round(c.factions.military)}).</p>`;
           this.openModal({
@@ -644,7 +643,7 @@ Object.assign(UI, {
       }
       this.openModal({
         title: 'Remaking the State', wide: true, dismiss: true, body,
-        buttons: (B.stage === 'prepare' ? [{ label: 'Call it off', cls: 'danger', title: 'Those paid so far keep the money, and the officers resent being dropped', fn: () => { const r = callOffRegimeBid(g, c); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); } }] : []).concat([{ label: 'Close' }]),
+        buttons: (B.stage === 'prepare' && !B.carried ? [{ label: 'Call it off', cls: 'danger', title: 'Those paid so far keep the money, and the officers resent being dropped', fn: () => { const r = callOffRegimeBid(g, c); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); } }] : []).concat([{ label: 'Close' }]),
       });
       return;
     }

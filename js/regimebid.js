@@ -166,7 +166,13 @@ function startCarriedBid(game, c, to, opts) {
   opts = opts || {};
   if (!GOVS[to] || to === c.gov) return { ok: false, msg: 'Not available.' };
   if (c.regimeBid && c.regimeBid.to === to && c.regimeBid.stage === 'prepare') return { ok: true, msg: 'Already under way.', bid: c.regimeBid };
-  if (c.regimeBid) c.regimeBid = null;
+  if (c.regimeBid) {
+    // Overtaken: a bid in preparation is dropped (its own onFail still applies), a consolidation is cut short.
+    const old = c.regimeBid;
+    c.regimeBid = null;
+    if (old.stage === 'prepare') { bidStat(game, 'overtaken'); bidEndedUnwon(game, c, old); }
+    if (isPlayer(game, c)) notify(game, 'Overtaken by Events', old.stage === 'prepare' ? `The preparations for the ${GOVS[old.to].name} are abandoned: events have chosen another course, the ${GOVS[to].name}. ${fmtMoney(old.spent)} was spent on them.` : `The consolidation of the ${GOVS[old.to].name} is cut short: events have chosen another course, the ${GOVS[to].name}.`);
+  }
   const kind = opts.kind || bidKind(c.gov, to), need = Math.max(1, opts.months || 2);
   c.lastRegimeTry = game.month;
   bidStat(game, 'started'); bidStat(game, 'carried');
@@ -175,10 +181,23 @@ function startCarriedBid(game, c, to, opts) {
   return { ok: true, bid: c.regimeBid, msg: `${regimeMethod(c.gov, to)}: it must be carried out, over ${need} month${need === 1 ? '' : 's'}.` };
 }
 
-function callOffRegimeBid(game, c) {
+// A bid that ends without the move succeeding: a government that would not step down and could not make it stick
+// hands office to the winners of the election (onFail), however the bid ends.
+function bidEndedUnwon(game, c, B) {
+  if (B && B.onFail && B.onFail.winner != null && c.parties && c.parties.some(p => p.id === B.onFail.winner) && c.rulingParty !== B.onFail.winner) {
+    setRulingParty(game, c, B.onFail.winner);
+    logNews(game, `${c.name}: the attempt to annul the election is over; the winners take office.`, 'gov', [c.id]);
+  }
+}
+
+// internal: the bid collapses by itself (unpaid, the AI's own judgement). A bid carried by others' decision (an
+// event, a movement's demand, a refusal to step down) cannot be called off: the decision was made and acted on.
+function callOffRegimeBid(game, c, internal) {
   const B = c.regimeBid;
   if (!B || B.stage !== 'prepare') return { ok: false, msg: 'Nothing to call off.' };
+  if (B.carried && !internal) return { ok: false, msg: `The ${B.method.toLowerCase()} was decided and set in motion by others (${B.carried.name.toLowerCase()}); it cannot be called off now. It succeeds or fails at the move.` };
   c.regimeBid = null;
+  bidEndedUnwon(game, c, B);
   bidStat(game, 'dropped');
   // Those who were let in on it, and paid, remember being dropped.
   if (B.kind === 'force') for (const g of c.generals || []) g.loyalty = clamp(g.loyalty - 5, 0, 100);
@@ -251,8 +270,7 @@ function bidMove(game, c) {
   const F = REGIME_BID.FAIL;
   c.regimeBid = null;
   bidStat(game, 'failed');
-  // A government that would not step down, and could not make it stick: the winners of the election take office.
-  if (B.onFail && B.onFail.winner != null && c.parties && c.parties.some(p => p.id === B.onFail.winner)) setRulingParty(game, c, B.onFail.winner);
+  bidEndedUnwon(game, c, B);
   adjust(c, { stability: -(F.stability + O.resist * 10), legitimacy: -F.legitimacy });
   if (B.kind === 'force') for (const g of c.generals || []) g.loyalty = clamp(g.loyalty - F.generals, 0, 100);
   logNews(game, `${c.name}: the attempt to proclaim a ${GOVS[to].name} fails${B.kind === 'force' ? ': the officers waver and the plotters are exposed' : ': the new constitution is voted down'}.`, 'gov', [c.id]);
@@ -272,16 +290,17 @@ function tickRegimeBid(game, c) {
     if (B.from !== c.gov || (isAtWar(game, c.id) && !B.carried)) {
       // Overtaken by events: a coup, a revolution or a war.
       c.regimeBid = null;
+      bidEndedUnwon(game, c, B);
       if (isPlayer(game, c)) notify(game, 'The Plans Are Overtaken', `The preparations for the ${GOVS[B.to].name} are abandoned${isAtWar(game, c.id) ? ': we are at war' : ': the state has changed hands'}.`);
       return;
     }
-    if (!isPlayer(game, c) && !B.carried && bidOdds(game, c, B.to, B).chance < REGIME_BID.AI_ABORT) { callOffRegimeBid(game, c); return; }
+    if (!isPlayer(game, c) && !B.carried && bidOdds(game, c, B.to, B).chance < REGIME_BID.AI_ABORT) { callOffRegimeBid(game, c, true); return; }
     const cost = perStep(bidMonthlyCost(c, B.kind));
     if (c.treasury - cost < -(c.gdpNom || c.gdp)) {
       // Unpaid, the officers and drafters wait a while, then drift away: the bid collapses.
       B.unpaid = (B.unpaid || 0) + TIME.STEP_MONTHS;
       if (B.unpaid >= REGIME_BID.UNPAID_MAX) {
-        callOffRegimeBid(game, c);
+        callOffRegimeBid(game, c, true);
         bidStat(game, 'unpaid');
         if (isPlayer(game, c)) notify(game, 'The Plans Collapse', `For ${Math.round(B.unpaid)} months the treasury could not pay those who were to carry out the ${B.method.toLowerCase()}, and they have drifted away. The bid is over; the state cannot be remade again before five years have passed since it began.`);
       }

@@ -1548,7 +1548,8 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
     forcedRemoval(g, c, 'expel', p.id, other.culture); calm(); tickRemovalOp(g, c);
     const savedOp = deserializeGame(serializeGame(g)).countries[0].removalOp;
     const h = haltRemoval(g, c);
-    const halted = h.ok && !c.removalOp && c.atrocities[c.atrocities.length - 1].why === 'halted' && !!savedOp && savedOp.kind === 'expel';
+    const rsKept = deserializeGame(serializeGame(g)).removalRs === g.removalRs && g.removalRs != null;
+    const halted = rsKept && h.ok && !c.removalOp && c.atrocities[c.atrocities.length - 1].why === 'halted' && !!savedOp && savedOp.kind === 'expel';
     // Officers who refuse: enough refusals and it falls apart.
     p.cult = { [c.culture]: 0.6, [other.culture]: 0.4 }; c.removalAt = -999;
     const ref0 = REMOVAL_OP.REFUSE.massacre; REMOVAL_OP.REFUSE.massacre = 10;
@@ -1577,7 +1578,7 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
   for (const k in r.massacre) assert(r.massacre[k], 'massacre: ' + k + ' ' + JSON.stringify(r.massacre));
   assert(r.capped, 'the scar should cap legitimacy');
   assert(r.kept, 'the record should survive save/load');
-  assert(r.halted, 'an operation can be called off, survives save/load, and goes on the record');
+  assert(r.halted, 'an operation can be called off, survives save/load (with its random stream), and goes on the record');
   assert(r.refused, 'officers who refuse can bring an operation down');
   assert(r.reachLow, 'where the state barely holds a province, the police reach less of it');
   assert(r.freeNoSupport, 'a free state without public support should not deport or expel, and be told why');
@@ -4269,14 +4270,21 @@ test('every change of regime goes through the bid: a government refusing to step
     c.lastElection = { winner };
     const rs = bidRng(g); const oldChance = rs.chance;
     // Refusing to step down: the results are annulled, but the state is not remade until the army has carried it out.
+    const shown = refusalOdds(g, c);
     const ref = resolveElectionLoss(g, 'refuse');
     const B = c.regimeBid;
-    const refused = { ok: ref.ok, bid: !!B && B.kind === 'force' && B.need === 2 && !!B.carried && !!B.onFail, sameGov: c.gov === gov0, stillRuling: c.rulingParty === ruling0, army: !!B && bidOdds(g, c, B.to, B).carriers.some(x => x.key === 'carried') };
+    const refused = { ok: ref.ok, bid: !!B && B.kind === 'force' && B.need === 2 && !!B.carried && !!B.onFail, sameGov: c.gov === gov0, stillRuling: c.rulingParty === ruling0, army: !!B && bidOdds(g, c, B.to, B).carriers.some(x => x.key === 'carried'),
+      oddsAsShown: !!B && Math.abs(bidOdds(g, c, B.to, B).chance - shown) < 1e-9, noCallOff: !callOffRegimeBid(g, c).ok && c.regimeBid === B };
     // It fails: the winners take office after all.
     rs.chance = () => false;
     B.progress = B.need - 1; tickRegimeBid(g, c);
     rs.chance = oldChance;
     const failed = { gone: !c.regimeBid, gov: c.gov === gov0, winner: c.rulingParty === winner };
+    // A refusal the treasury cannot pay for collapses, and the winners take office too.
+    setRulingParty(g, c, ruling0); c.lastElection = { winner };
+    resolveElectionLoss(g, 'refuse');
+    for (let i = 0; i < 8 && c.regimeBid; i++) { c.treasury = -(c.gdpNom || c.gdp) * 3; tickRegimeBid(g, c); }
+    failed.unpaidWinner = !c.regimeBid && c.rulingParty === winner;
     // An event that grants a constitution, through the bid.
     c.lastRegimeTry = null; c.regimeBid = null;
     changeGovernment(g, c, 'absMonarchy', 'coup', { keepLeader: true });
