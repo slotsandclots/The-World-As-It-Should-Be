@@ -356,7 +356,7 @@ const MapSide = {
       const here = this.troubles.filter(x => x.prov === p.id);
       if (here.length) h += `<div class="card lp-troubles"><h3>Trouble here</h3>${here.map(x => this.troubleHtml(x)).join('')}</div>`;
     }
-    if (t && t.id !== g.player) h += UI.nationDetailHtml(c, g, t, true);
+    if (t && t.id !== g.player) h += UI.nationDetailHtml(c, g, t, true) + (UI.nationChangesHtml ? UI.nationChangesHtml(g, t) : '');
     else if (t && !p) h += `<div class="card">${UI.nationHeader(t)}</div>`;
     body.innerHTML = h;
     body.scrollTop = st;

@@ -111,6 +111,21 @@ Object.assign(UI, {
       `<span class="chg-tally">${r.items.length ? `<span class="good">${good} better</span> · <span class="bad">${bad} worse</span>` : 'quiet'}</span></summary>${body || '<div class="muted small">Nothing moved far enough to note.</div>'}</details>`;
   },
 
+  // Another nation's changes (step 5), for the left-hand nation panel: its last three months, the latest first,
+  // good and bad as that nation would see them. No page buttons or places: those open the player's own pages.
+  nationChangesHtml(g, t) {
+    if (typeof changesOf !== 'function' || !t || t.id === g.player) return '';
+    const ms = changesOf(g, t.id);
+    let body = '';
+    for (const r of ms) {
+      if (!r.items.length) continue;
+      body += `<div class="chg-cat">${esc(gameDate(g, r.m))}</div>` + r.items.map(it => this.chgEntryHtml(Object.assign({}, it, { tab: null }))).join('') +
+        (r.more ? `<div class="muted small chg-more">And ${r.more} smaller change${r.more > 1 ? 's' : ''}.</div>` : '');
+    }
+    const intro = `<p class="small muted chg-intro">What moved in ${esc(t.name)} lately, and why, as its own people would count it (▲ better or ▼ worse for them).</p>`;
+    return `<div class="card lp-changes"><h3 title="The same report as your own month's changes, kept for every nation for three months: a rival's crisis or boom can be seen coming.">What changed in ${esc(t.name)}</h3>${intro}${body || `<p class="muted small">${ms.length ? 'Nothing has moved far enough to note in the last months.' : 'The first report comes at the end of the month.'}</p>`}</div>`;
+  },
+
   viewChanges(c, g) {
     const C = g.changes;
     let h = `<div class="chg"><p class="small muted chg-intro">What moved in ${esc(c.name)}, and why. A measure is noted once it has moved far enough since it was last noted, so a slow drift shows as well as a sudden jump.</p>`;

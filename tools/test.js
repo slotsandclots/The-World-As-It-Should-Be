@@ -8454,6 +8454,38 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
   assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
 });
 
+test("what changed in other nations: every living nation's report, kept apart from the player's and changing nothing (14h step 5)", () => {
+  const r = run(`(() => {
+    const play = off => {
+      const g = createGame('others1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+      const was = globalThis.tickOtherChanges;
+      if (off) globalThis.tickOtherChanges = () => {};
+      try { for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; } } finally { globalThis.tickOtherChanges = was; }
+      return g;
+    };
+    const g = play(false), h = play(true);
+    const strip = x => JSON.stringify(x, (k, v) => typeof v === 'function' ? undefined : v);
+    const others = g.countries.filter(o => o.alive && o.id !== g.player);
+    const reps = others.map(o => changesOf(g, o.id));
+    const items = reps.reduce((t, ms) => t + ms.reduce((a, m) => a + m.items.length, 0), 0);
+    const kept = reps.every(ms => ms.length <= CHANGES.OTHERS_KEEP && ms.every(m => m.items.length <= CHANGES.OTHERS_SHOW));
+    const latestFirst = reps.every(ms => ms.every((m, i) => i === 0 || ms[i - 1].m > m.m));
+    const withCauses = reps.some(ms => ms.some(m => m.items.some(it => it.causes && it.causes.length)));
+    const sample = (reps.find(ms => ms.some(m => m.items.length)) || [{ items: [] }]).find(m => m.items.length);
+    // The same world played without following the others: the same game and the same report for the player.
+    const same = strip(g.countries) === strip(h.countries) && strip(g.changes) === strip(h.changes);
+    // Not saved: a loaded game starts the others' reports again.
+    const L = deserializeGame(serializeGame(g));
+    return { n: others.length, offWorked: !h._changesOf, items, kept, latestFirst, withCauses, same, mine: changesOf(g, g.player).length, loaded: !L._changesOf, text: sample && sample.items[0].text };
+  })()`);
+  assert(r.items > 0, 'other nations have changes to report: ' + JSON.stringify(r));
+  assert(r.kept && r.latestFirst, 'each keeps a few months, the latest first: ' + JSON.stringify(r));
+  assert(r.withCauses, 'and says why: ' + JSON.stringify(r));
+  assert(r.offWorked && r.same, "following other nations changes nothing in the game or in the player's own report: " + JSON.stringify(r));
+  assert(r.mine > 0, "changesOf reads the player's own report too");
+  assert(r.loaded, 'the others\' reports are not saved');
+});
+
 test('what changed and why: monthly reports with causes, read-only on the game, anchors kept in saves', () => {
   const r = run(`(() => {
     const play = off => {

@@ -1377,10 +1377,14 @@ const { chromium } = require('playwright');
     const side = await page.evaluate(id => {
       const lp = document.getElementById('lpanel');
       const r = { open: !lp.classList.contains('hidden'), tab: UI.tab, selected: UI.selected === id, actions: lp.querySelectorAll('[data-act="diplo"]').length, areaLeft: Workspace.mapArea().left };
+      // Its own changes (14h step 5): the card is there, and lists the changes its months hold.
+      const card = lp.querySelector('.lp-changes'), held = typeof changesOf === 'function' ? changesOf(App.game, id).reduce((t, m) => t + m.items.length, 0) : -1;
+      r.changes = !!card && card.querySelectorAll('.chg-item').length === held;
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       r.closed = lp.classList.contains('hidden') && UI.selected == null;
       return r;
     }, foreignAt[2]);
+    if (!side.changes) errors.push("Another nation's panel should show what changed in it lately, every change its reports hold: " + JSON.stringify(side));
     if (!side.open || side.tab !== 'economy' || !side.selected || !side.actions || side.areaLeft < 300 || !side.closed) errors.push('A click on another nation should open it in the panel on the left, keep the page on the right, shrink the windows\' area, and close with Escape: ' + JSON.stringify(side));
   }
   // A trouble of our own, made for the test and taken away after it: a failed harvest in our largest province.
