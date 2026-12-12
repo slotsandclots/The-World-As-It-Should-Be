@@ -835,19 +835,21 @@ test('a movement takes to the streets before it can seize power; defeat, not war
 });
 
 test('money: central banks hit their target, printing inflates and erodes debt, wages lag', () => {
-  // One world, so the seed matters: across six seeds printing gives 9–43% inflation, and any change to the
-  // random sequence reshuffles which of them dips under the bar. 'money7' sits mid-range with and without the
-  // cabinet working through its departments and the economic pain of pain.js (central bank 1.9–2.1%, printing
-  // 33–34%). Across 8 seeds the central bank averages 1.5–4.0%, except one seed that a crisis takes to about
-  // 6% (once 'money3', with the foreign minister working through the embassies 'money6', which this test used;
-  // with persecution as months-long operations and event-proclaimed orders as bids, 'money7' became that seed, at
-  // 7%, through a crisis and a change of regime, so the test moved to 'money2': 2.0% on main and on that branch).
+  // Every nation of one world keeps a central bank, and the test reads the middle nation's inflation (the
+  // median of their averages over years 10–15). One nation's reading depends on its random path: a crisis or a
+  // change of regime can carry it to 6–7% (the test once moved from seed to seed as other changes reshuffled
+  // which one), but the middle of six is a property of the rule, not of one path.
   const r = run(`(() => { const g = createGame('money2', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
     // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
-    let cbSum = 0, cbN = 0;
-    for (let i = 0; i < 180; i++) { c.laws.monetary = 'centralBank'; tick(g); g.pending.length = 0; if (i >= 119 && (i + 1) % 12 === 0) { cbSum += inflationYoY(c); cbN++; } }
-    const cb = cbSum / cbN;
+    const sum = {}, n = {};
+    for (let i = 0; i < 180; i++) {
+      for (const k of g.countries) if (k.alive && k.laws) k.laws.monetary = 'centralBank';
+      tick(g); g.pending.length = 0;
+      if (i >= 119 && (i + 1) % 12 === 0) for (const k of g.countries) if (k.alive && k.econ) { sum[k.id] = (sum[k.id] || 0) + inflationYoY(k); n[k.id] = (n[k.id] || 0) + 1; }
+    }
+    const avgs = Object.keys(sum).filter(id => n[id] === 6).map(id => sum[id] / n[id]).sort((x, y) => x - y);
+    const cb = avgs.length % 2 ? avgs[(avgs.length - 1) / 2] : (avgs[avgs.length / 2 - 1] + avgs[avgs.length / 2]) / 2;
     // Switch to printing money and run a deficit.
     c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; c.treasury = -c.gdpNom * 0.8;
     const debt0 = -c.treasury / c.gdpNom, pl0 = c.econ.pl;
@@ -856,8 +858,9 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     let minWage = 2; for (let i = 0; i < 48; i++) { c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; tick(g); g.pending.length = 0; minWage = Math.min(minWage, c.econ.realWage); }
     const debt1 = -c.treasury / c.gdpNom, hot = inflationYoY(c);
     const h = deserializeGame(serializeGame(g));
-    return { cb, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
-  assert(r.cb > -0.02 && r.cb < 0.06, 'central bank inflation off target (average of years 10–15): ' + r.cb);
+    return { cb, avgs, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
+  assert(r.avgs.length >= 3, 'enough nations survive to read a middle one: ' + JSON.stringify(r.avgs));
+  assert(r.cb > -0.02 && r.cb < 0.06, 'central bank inflation off target (the middle nation, average of years 10–15): ' + r.cb + ' ' + JSON.stringify(r.avgs));
   assert(r.hot > 0.15 && r.priceRise > 1.5, "printing did not inflate: " + JSON.stringify(r));
   assert(r.debt1 < r.debt0, 'inflation should erode the debt ratio');
   assert(r.minWage < 0.97, 'real wages should lag rising prices');
@@ -7867,6 +7870,166 @@ test('deeper diplomacy step 2: relations remember what nations did, and the memo
   assert(r.refused.length === 1 && r.refused[0][0] === 0, 'refusing a call to arms is recorded: ' + JSON.stringify(r));
 });
 
+test('a party against a law reform can be won over with a promise that binds once the law passes, and lapses if it fails', () => {
+  const r = run(`(() => {
+    // A free state with a real election and at least three parties holding seats, not the player.
+    let g = null, c = null;
+    for (const seed of ['lawpromise-1', 'lawpromise-2', 'lawpromise-3', 'lawpromise-4', 'lawpromise-5']) {
+      g = createGame(seed, { size: 'small', countries: 10 }); setPlayer(g, 0);
+      for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+      for (const x of g.countries) {
+        if (!x.alive || x.id === 0 || GOVS[x.gov].elections !== 'free' || !x.parties || x.parties.length < 3) continue;
+        runElection(g, x); g.pending.length = 0;
+        if (x.lastElection && !x.lastElection.sham && x.lastElection.results.filter(r => r.seats > 0).length >= 3) { c = x; break; }
+      }
+      if (c) break;
+    }
+    if (!c) return { found: false };
+    c.promises = []; c.partyDistrust = {}; c.coalition = null; c.debt.crisis = 0;
+    c.budget = Object.assign({}, c.budget, { net: 0 });   // no deficit: an AI government may promise what costs money
+    // The reform whose two positions lie furthest apart, so a party can be placed anywhere from mildly to far against it.
+    let best = null;
+    for (const cat of LAW_KEYS) for (const opt in LAW_CATS[cat].opts) {
+      if (opt === c.laws[cat]) continue;
+      const a = lawOpt(cat, c.laws[cat]).pos, b = lawOpt(cat, opt).pos, D = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (!best || D > best.D) best = { cat, opt, a, b, D };
+    }
+    const { cat, opt, a, b, D } = best, back = c.laws[cat], ux = (a[0] - b[0]) / D, uy = (a[1] - b[1]) / D;
+    // Place a party so that the law moves it by 'gain' (lawVoters: its distance to the law in force minus to the new one).
+    const place = (p, gain) => { const s = -gain / 2; p.econ = (a[0] + b[0]) / 2 + ux * s; p.auth = (a[1] + b[1]) / 2 + uy * s; };
+    const seated = c.lastElection.results.filter(r => r.seats > 0).map(r => c.parties.find(p => p.id === r.id)).filter(Boolean);
+    const A = seated.find(p => p.id !== c.rulingParty);
+    const voter = () => lawVoters(g, c, cat, opt).find(v => v.id === A.id);
+    const fresh = () => { c.reform = { cat, opt, progress: 0, months: 0 }; c.reform.support = lawSupport(g, c, cat, opt); };
+    // Every other party for the bill, the one we court mildly against it.
+    for (const p of seated) if (p !== A) place(p, 0.5);
+    place(A, -0.1);
+    fresh();
+    const v0 = voter(), T = lawPromiseTerm(g, c, v0);
+    const sup0 = lawSupport(g, c, cat, opt);
+    const res = lawPromise(g, c, A.id);
+    const sup1 = lawSupport(g, c, cat, opt), yes1 = voter().yes;
+    const pr = c.promises.find(x => x.party === A.id && x.pending && x.lawBill === cat + ':' + opt);
+    const save = deserializeGame(serializeGame(g)), kept = !!save.countries[c.id].reform.promised[A.id] && save.countries[c.id].promises.some(x => x.pending && x.lawBill === cat + ':' + opt);
+    // Only while the promise still waits for the bill does the party count as won over.
+    c.promises = c.promises.filter(x => x !== pr);
+    const goneNo = !voter().yes && !voter().promised;
+    c.promises.push(pr);
+    // A pending promise binds no one yet: an AI government does not hold its line, and the outliner does not say it breaks.
+    const k = pr.key, keep = c.policy[k];
+    c.policy[k] = pr.to - pr.dir * (RATE_KEYS[k] ? 0.05 : 1); clampPolicy(c.policy);
+    const drifted = c.policy[k];
+    aiHoldPromises(g, c, 0);
+    const aiFree = c.policy[k] === drifted;
+    const olBreaks = ((outlinerSections(g, c).find(s => s.id === 'bills') || {}).items || []).some(x => x.detail === 'breaks!');
+    c.policy[k] = keep;
+    // It passes: the promise binds for two years.
+    enactLaw(g, c, cat, opt);
+    const bound = !pr.pending && pr.lawBill == null && pr.until === g.month + PROMISE.MONTHS && c.promises.includes(pr);
+
+    // A promise for a law does not erase a binding promise to the same party on the same line,
+    // and withdrawing the bill lapses only its own promise: no betrayal, the earlier one still binds.
+    // Put the law back so the same reform can be proposed again.
+    c.laws[cat] = back;
+    c.promises = [pr]; c.partyDistrust = {};
+    fresh();
+    const r2 = lawPromise(g, c, A.id);
+    const both = c.promises.length === 2 && c.promises.includes(pr) && c.promises.some(x => x.pending && x.lawBill);
+    const l0 = c.legitimacy; c.reform = null; tickPromises(g, c);
+    const lapsed = { left: c.promises.length, bindingKept: c.promises.includes(pr), legit: c.legitimacy - l0, distrust: Object.keys(c.partyDistrust || {}).length };
+
+    // A budget's promise does not erase a pending promise for a law, so the party's seats it won stay real.
+    setPlayer(g, c.id); c.emergency = false; c.promises = []; c.partyDistrust = {};
+    fresh();
+    lawPromise(g, c, A.id);
+    const lawPr = c.promises.find(x => x.pending && x.lawBill);
+    let budget = null;
+    for (const step of [0.5, 1, 1.5, 2, 3, 4]) {
+      c.budgetBill = null; c.budgetDraft = null; c.budgetLaw = null; c.policy[lawPr.key] = keep;
+      const k2 = lawPr.key;
+      setPolicy(g, k2, c.policy[k2] - lawPr.dir * (RATE_KEYS[k2] ? step / 50 : step));
+      if (!c.budgetBill) proposeBudget(g, c);
+      if (!c.budgetBill) continue;
+      const S = budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to)), bv = S.voters.find(x => x.id === A.id);
+      if (!bv || bv.yes || budgetPromiseRefusal(g, c, bv)) continue;
+      const T2 = budgetPromiseTerm(g, c, bv, budgetDraftPolicy(c, c.budgetBill.to));
+      if (!T2 || T2.key !== lawPr.key) continue;
+      const res2 = budgetPromise(g, c, A.id);
+      budget = { ok: res2.ok, lawKept: c.promises.includes(lawPr), two: c.promises.filter(x => x.party === A.id).length, stillYes: voter().yes };
+      break;
+    }
+    c.budgetBill = null; c.budgetDraft = null; c.budgetLaw = null; c.policy[lawPr.key] = keep; c.reform = null; c.promises = [];
+    setPlayer(g, 0);
+
+    // A party far against the law takes neither a promise nor money (a real voter, placed far from the law).
+    place(A, -D); fresh();
+    const vf = voter(), farNo = !vf.yes && !!lawPromiseRefusal(g, c, vf) && !lawPromise(g, c, A.id).ok;
+    const farDeal = !!lawDealRefusal(g, c, vf) && !lawDeal(g, c, A.id).ok;
+    // Between the two reaches: a promise, not money.
+    place(A, (LAW_PROMISE.REACH + LAW_PROMISE.DEAL_REACH) / 2); fresh();
+    const vm = voter(), midPromiseOnly = !lawPromiseRefusal(g, c, vm) && !!lawDealRefusal(g, c, vm);
+
+    // Money for its regions wins its votes, paid from the treasury into the provinces; only what lands is paid.
+    place(A, -0.1); fresh();
+    const t0 = c.treasury, cost = lawDealCost(g, c, voter()), s0 = lawSupport(g, c, cat, opt), rd = lawDeal(g, c, A.id);
+    const deal = { ok: rd.ok, paid: t0 - c.treasury, cost, up: lawSupport(g, c, cat, opt) > s0, dealt: voter().dealt };
+    // With no laborers or workers in the nation, the wages half goes to the owners there; with no one at all
+    // to take it, no deal is made and nothing leaves the treasury.
+    const provs = provincesOf(g, c.id), CL = ['laborers', 'workers', 'capitalists', 'landowners'], saved = provs.map(p => CL.map(t => p.pops[t]));
+    const restore = () => provs.forEach((p, i) => CL.forEach((t, j) => { p.pops[t] = saved[i][j]; }));
+    // (A state without owners, a council republic, already has only the wage earners.)
+    const owners = provs.reduce((t, p) => t + (p.pops.capitalists || 0) + (p.pops.landowners || 0), 0);
+    if (owners >= 1) for (const p of provs) { p.pops.laborers = 0; p.pops.workers = 0; }
+    fresh();
+    const t1 = c.treasury, cost1 = lawDealCost(g, c, voter()), rd1 = lawDeal(g, c, A.id);
+    restore();
+    for (const p of provs) for (const t of CL) p.pops[t] = 0;
+    fresh();
+    const t2 = c.treasury, rd2 = lawDeal(g, c, A.id), nobody = { ok: rd2.ok, paid: t2 - c.treasury, yes: voter().yes };
+    restore();
+    const half = { ok: rd1.ok, paid: t1 - t2, cost: cost1, owners: owners >= 1 };
+    c.reform = null; c.promises = [];
+
+    // An AI government whose bill stalls wins the parties over with promises (none would take money), once per bill,
+    // and sets a line that drifted while the bill was debated back as the law passes.
+    for (const p of seated) place(p, -0.25);
+    const ruling = c.parties.find(p => p.id === c.rulingParty); if (ruling) place(ruling, -0.5);
+    c.laws[cat] = back; fresh(); c.reform.months = 2; c.reform.support = lawSupport(g, c, cat, opt);
+    const aiSup0 = c.reform.support, p0 = g.stats.lawPromises || 0, d0 = g.stats.lawDeals || 0;
+    const did = aiLawPromises(g, c);
+    const aiSup1 = lawSupport(g, c, cat, opt), aiMade = (g.stats.lawPromises || 0) - p0, aiDeals = (g.stats.lawDeals || 0) - d0;
+    const again = aiLawPromises(g, c);
+    let reset = null;
+    for (const q of c.promises.filter(x => x.pending && x.lawBill === cat + ':' + opt)) {
+      const was = c.policy[q.key];
+      c.policy[q.key] = q.to - q.dir * (RATE_KEYS[q.key] ? 0.05 : 1); clampPolicy(c.policy);
+      if (promiseBrokenBy(Object.assign({}, q, { pending: false }), c.policy)) { reset = q; break; }
+      c.policy[q.key] = was;
+    }
+    if (reset) enactLaw(g, c, cat, opt);
+    const aiReset = reset ? { held: !promiseBrokenBy(reset, c.policy), bound: !reset.pending && reset.until === g.month + PROMISE.MONTHS } : null;
+    return { found: true, T: !!T, ok: res.ok, sup0, sup1, yes1, pending: !!pr, kept, goneNo, aiFree, olBreaks, bound, r2: r2.ok, both, lapsed, budget,
+      farNo, farDeal, midPromiseOnly, deal, half, nobody, aiSup0, did, aiSup1, aiMade, aiDeals, again, aiReset };
+  })()`);
+  assert(r.found, 'a test world should have a free state with three parties in parliament: ' + JSON.stringify(r));
+  assert(r.T && r.ok && r.pending && r.yes1 && r.sup1 > r.sup0, 'the promise wins the party\'s seats for the bill: ' + JSON.stringify(r));
+  assert(r.kept, 'saves keep who was won over and the promise waiting for the law: ' + JSON.stringify(r));
+  assert(r.goneNo, 'a party counts as won over only while its promise still waits for the bill: ' + JSON.stringify(r));
+  assert(r.aiFree && !r.olBreaks, 'a pending promise binds no one yet, and the outliner does not say it breaks: ' + JSON.stringify(r));
+  assert(r.bound, 'the promise binds for two years once the law passes: ' + JSON.stringify(r));
+  assert(r.r2 && r.both, 'a promise for a law stands beside a binding promise to the same party, without erasing it: ' + JSON.stringify(r));
+  assert(r.lapsed.left === 1 && r.lapsed.bindingKept && r.lapsed.legit === 0 && r.lapsed.distrust === 0, 'withdrawing the bill lapses only its own promise, without betrayal: ' + JSON.stringify(r));
+  assert(r.budget && r.budget.ok && r.budget.lawKept && r.budget.two === 2 && r.budget.stillYes, 'a budget\'s promise leaves a pending law promise, and the seats it won, in place: ' + JSON.stringify(r));
+  assert(r.farNo && r.farDeal, 'a party far against the law takes neither a promise nor money: ' + JSON.stringify(r));
+  assert(r.midPromiseOnly, 'money does not reach as far as a promise: ' + JSON.stringify(r));
+  assert(r.deal.ok && r.deal.cost > 0 && Math.abs(r.deal.paid - r.deal.cost) < 1e-6 * Math.max(1, r.deal.cost) && r.deal.up && r.deal.dealt, 'money for its regions wins a party\'s votes, paid from the treasury: ' + JSON.stringify(r.deal));
+  assert(r.half.ok && Math.abs(r.half.paid - r.half.cost) < 1e-6 * Math.max(1, r.half.cost), 'where one half of the money finds no one (no owners, or no wage earners), the others there take all of it: ' + JSON.stringify(r.half));
+  assert(!r.nobody.ok && r.nobody.paid === 0 && !r.nobody.yes, 'money that would reach nobody is not paid, and buys nothing: ' + JSON.stringify(r.nobody));
+  assert(r.aiSup0 < 0.5 && r.did && r.aiMade > 0 && r.aiDeals === 0 && r.aiSup1 >= 0.5, 'an AI government wins a stalled bill\'s majority with promises: ' + JSON.stringify(r));
+  assert(r.again === false, 'an AI government tries promises once per bill: ' + JSON.stringify(r));
+  assert(r.aiReset && r.aiReset.held && r.aiReset.bound, 'an AI government sets a drifted line back as the law passes: ' + JSON.stringify(r));
+});
+
 test('inventories (4c step 5): unsold goods beyond the usual go into stock, overstocked firms cut output, and stock sells off', () => {
   const r = run(`(() => {
     const g = createGame('inv-1', { size: 'small', countries: 6 }); setPlayer(g, 0);
@@ -8269,6 +8432,49 @@ test('the railway map: one network for 2D and 3D, joining only railed provinces,
   assert(r.wet <= r.pts * 0.002, 'tracks keep to the land: ' + JSON.stringify(r));
   assert(r.wasHigh > 20 && r.nowHigh < r.wasHigh * 0.6, 'tracks go around the mountains a straight line would cross: ' + JSON.stringify(r));
   assert(r.same && r.dropped, 'the network follows the lines as they are, and is cached until they change: ' + JSON.stringify(r));
+});
+
+test('music: the mood comes from the player\'s nation and the instruments from the year', () => {
+  const vm = require('vm'), fs = require('fs'), path = require('path');
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'music.js'), 'utf8'), ctx, { filename: 'music.js' });
+  const r = run(`(() => {
+    const g = createGame('music1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    const c = g.countries[0], out = {};
+    c.unrest = 10; c.stability = 60; c.hist.rgdp = new Array(13).fill(100); c.econ.unemployment = 0.03;
+    out.calm = musicMood(g).key;
+    c.hist.rgdp[12] = 106; out.boom = musicMood(g);
+    c.hist.rgdp[12] = 95; out.slump = musicMood(g);
+    c.hist.rgdp[12] = 100; c.unrest = 70; out.unrest = musicMood(g);
+    c.unrest = 10; g.log.push({ m: g.month, text: 'A run on the banks', kind: 'crisis', ids: [0] }); out.strikes = musicMood(g);
+    g.log.pop();
+    const mine = g.world.provinces.filter(p => p.owner === 0);
+    mine[0].famine = { since: g.month, dead: 0 }; mine[1].famine = { since: g.month, dead: 0 }; out.famine = musicMood(g);
+    declareWar(g, 1, 0); out.war = musicMood(g);
+    const GW = Object.create(GameMusic); GW.mood = { key: 'calm', why: '' }; GW.pending = null; globalThis.App = { game: g }; GW.readGame(); out.warAtOnce = GW.mood.key;
+    out.noPlayer = musicMood(Object.assign({}, g, { player: -1 })).key;
+    const rng0 = g.rng.getState();
+    for (let i = 0; i < 5; i++) musicMood(g);
+    out.rngSame = rng0 === g.rng.getState();
+    // The two-reading hold: a mood other than war turns only when read twice; a war turns at once.
+    globalThis.App = { game: g }; const GM = Object.create(GameMusic); GM.mood = { key: 'calm', why: '' }; GM.pending = null;
+    g.wars.length = 0; for (const p of mine) p.famine = undefined; c.unrest = 70; GM.readGame(); out.hold1 = GM.mood.key; GM.readGame(); out.hold2 = GM.mood.key;
+    out.eras = [1836, 1880, 1930, 1950, 1990].map(y => musicEra(y).key);
+    g.startYear = 1836; g.month = 12 * 40; out.year = musicYear(g);
+    return out;
+  })()`);
+  assert(r.calm === 'calm', 'a quiet nation gets calm music: ' + r.calm);
+  assert(r.boom.key === 'boom' && /up 6%/.test(r.boom.why), 'rising output is a boom, and says by how much: ' + JSON.stringify(r.boom));
+  assert(r.slump.key === 'hard' && /down 5%/.test(r.slump.why), 'falling output is hard times: ' + JSON.stringify(r.slump));
+  assert(r.unrest.key === 'crisis' && /unrest at 70/.test(r.unrest.why), 'high unrest is a crisis: ' + JSON.stringify(r.unrest));
+  assert(r.strikes.key === 'crisis' && /A run on the banks/.test(r.strikes.why), 'a crisis in this month\'s news is a crisis, named by its own words: ' + JSON.stringify(r.strikes));
+  assert(r.famine.key === 'hard' && /famine in/.test(r.famine.why), 'famine in our provinces is hard times: ' + JSON.stringify(r.famine));
+  assert(r.war.key === 'war' && /at war with/.test(r.war.why), 'a war outweighs everything: ' + JSON.stringify(r.war));
+  assert(r.noPlayer === 'calm', 'the title screen is calm');
+  assert(r.warAtOnce === 'war', 'a war turns the music at once: ' + r.warAtOnce);
+  assert(r.hold1 === 'calm' && r.hold2 === 'crisis', 'other moods hold over two readings: ' + r.hold1 + ' ' + r.hold2);
+  assert(r.rngSame, 'reading the mood leaves the game\'s random numbers alone');
+  assert(r.eras.join() === 'romantic,brass,interwar,midcentury,modern', 'eras by year: ' + r.eras);
+  assert(r.year === 1876, 'the year is the calendar\'s: ' + r.year);
 });
 
 let failed = 0;

@@ -355,11 +355,13 @@ function budgetDeal(game, c, partyId) {
   if (!v) return { ok: false, msg: S.free ? 'No such party in parliament.' : 'No such group in the power base.' };
   if (v.yes) return { ok: false, msg: `${v.name} already back the budget.` };
   if (!budgetDealable(v)) return { ok: false, msg: `${v.name} will not deal: the budget goes too far against their views.` };
-  const cost = budgetDealCost(c, v);
-  if (c.treasury - cost < -(c.gdpNom || c.gdp)) return { ok: false, msg: 'The treasury cannot borrow any more.' };
+  const cost0 = budgetDealCost(c, v);
+  if (c.treasury - cost0 < -(c.gdpNom || c.gdp)) return { ok: false, msg: 'The treasury cannot borrow any more.' };
+  const landed = v.key ? favorsForGroup(game, c, v.key, cost0) : moneyForRegions(game, c, partyId, cost0);
   // Out of the budget, so the debt holders are squared at once (fiscal.js), as for other outlays between budgets.
-  if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -cost); else c.treasury -= cost;
-  const landed = v.key ? favorsForGroup(game, c, v.key, cost) : moneyForRegions(game, c, partyId, cost);
+  // Only what reached people leaves the treasury (none of the class in those provinces: that share stays).
+  if (!(landed.amt > 0)) return { ok: false, msg: `There is no one ${v.key ? 'of their own' : 'in their regions'} for the money to reach.` };
+  const cost = dealPaid(game, c, landed);
   B.bought = Object.assign({}, B.bought, { [partyId]: true });
   if (game.stats) game.stats.budgetDeals = (game.stats.budgetDeals || 0) + 1;
   if (isPlayer(game, c)) logNews(game, `${c.name}: the ${v.name.toLowerCase()} back the budget in return for ${v.key ? 'favors for their own' : 'money for their regions'}${landed.where ? `, ${landed.where}` : ''}.`, 'gov', [c.id]);
@@ -374,11 +376,20 @@ const DEAL_CLASSES = {
   military: ['soldiers', 'officials'], workers: ['workers', 'laborers'], business: ['capitalists'],
   clergy: ['clergy'], intelligentsia: ['clerks'], minorities: ['peasants', 'laborers', 'workers'],
 };
+// A deal's money leaves the treasury only as far as it reached people (spendAmong lands nothing where
+// none of the classes live): the rest is never paid out.
+function dealPaid(game, c, landed) {
+  const amt = Math.max(0, (landed && landed.amt) || 0);
+  if (typeof adjustTreasury === 'function') adjustTreasury(game, c, -amt); else c.treasury -= amt;
+  return amt;
+}
 function moneyForRegions(game, c, partyId, amt) {
   const own = provincesOf(game, c.id).filter(p => p.pops);
   const E = c.lastElection, won = E && !E.sham && E.prov ? own.filter(p => E.prov[p.id] === partyId) : [];
   const provs = won.length ? won : own;
-  const paid = spendAmong(provs, amt * 0.5, ['laborers', 'workers']) + spendAmong(provs, amt * 0.5, ['capitalists', 'landowners']);
+  let paid = spendAmong(provs, amt * 0.5, ['laborers', 'workers']) + spendAmong(provs, amt * 0.5, ['capitalists', 'landowners']);
+  // Where one half finds no one (no owners to take the contracts, or no hands to hire), it goes to the others there.
+  if (paid < amt) paid += spendAmong(provs, amt - paid, ['laborers', 'workers', 'capitalists', 'landowners']);
   return { amt: paid, provs, where: won.length ? (won.length === 1 ? `spent in ${won[0].name}` : `spent in the ${won.length} provinces they won`) : '' };
 }
 function favorsForGroup(game, c, key, amt) {
@@ -475,7 +486,9 @@ function budgetPromise(game, c, id) {
   const T = budgetPromiseTerm(game, c, v, to);
   if (!T) return { ok: false, msg: `${v.name} ask nothing we can promise.` };
   const ld = v.key && c.igLeaders && c.igLeaders[v.key];
-  c.promises = (c.promises || []).filter(x => !(x.kind === 'policy' && x.key === T.key && (v.key ? x.f === v.key : x.party === v.id)));
+  // Only a pending promise for this same budget to the same party or group is replaced; any other promise
+  // (one already binding, or one waiting for a law, laws.js lawPromise) stays beside it.
+  c.promises = (c.promises || []).filter(x => !(x.kind === 'policy' && x.pending && x.budget === B.month && (v.key ? x.f === v.key : x.party === v.id)));
   const pr = { kind: 'policy', key: T.key, to: T.to, dir: T.dir, month: game.month, until: null, pending: true, budget: B.month, leader: ld ? ld.id : null };
   if (v.key) pr.f = v.key; else { pr.party = v.id; pr.who = v.name; }
   c.promises.push(pr);

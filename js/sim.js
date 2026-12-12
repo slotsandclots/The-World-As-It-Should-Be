@@ -1463,7 +1463,7 @@ function aiPolicy(game, c) {
 function aiHoldPromises(game, c, over) {
   const g = GOVS[c.gov], crisis = c.debt && c.debt.crisis > 0;
   for (const pr of c.promises || []) {
-    if (pr.kind !== 'policy' || !promiseBrokenBy(pr, c.policy)) continue;
+    if (pr.kind !== 'policy' || pr.pending || !promiseBrokenBy(pr, c.policy)) continue; // a pending promise binds no one yet
     const costly = SPEND_KEYS.includes(pr.key) || (REVENUE_KEYS[pr.key] && pr.dir < 0);
     if (costly && (crisis || (over > 0 && !g.base[pr.f]))) continue; // let it break
     c.policy[pr.key] = pr.to;
