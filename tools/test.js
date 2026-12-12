@@ -2905,6 +2905,14 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       d.gov = 'democracy'; const p = rulingPartyObj(d); if (p) p.econ = econ; d.treasury = 0;
       const S = rescueScores(h, d); return S.length ? S[0].key : null; };
     out.left = lean(-0.9); out.right = lean(0.9);
+    // The same crisis in an AI nation's hands (the player is someone else): a government of the left and one of
+    // the right each make their own choice, through the AI's monthly decision.
+    const aiChoice = econ => { const h = deserializeGame(saved), d = h.countries[0];
+      h.player = h.countries.find(x => x.alive && x.id !== 0).id;
+      d.gov = 'democracy'; const p = rulingPartyObj(d); if (p) p.econ = econ; d.treasury = 0;
+      for (let i = 0; i < 200 && rescueOpen(d); i++) aiBankRescue(h, d);
+      return d.econ.rescue ? d.econ.rescue.choice : null; };
+    out.aiLeft = aiChoice(-0.9); out.aiRight = aiChoice(0.9);
     // In the world at large, AI nations face the choice and make it.
     // Four worlds, so that a world whose few crises happen to fall alike (or that has none) does not decide it:
     // banking crises in one small world over 40 years range from none to a dozen, and a run of worlds can
@@ -2927,9 +2935,10 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
   assert(r.nat.ok && r.nat.law === 'state' && r.nat.owners < 0.9 && r.nat.months < r.nat.m0 && r.nat.months > r.bail.months, 'nationalizing switches the law and costs the owners their stake: ' + JSON.stringify(r.nat));
   assert(r.fail.ok && r.fail.spent === 0 && r.fail.months === r.fail.m0 && r.fail.pc === 0 && r.fail.owners < 0.9, 'letting the banks fail costs nothing and keeps the full freeze: ' + JSON.stringify(r.fail));
   assert(r.left !== r.right, 'the left and the right should answer the same crisis differently: ' + r.left + ' / ' + r.right);
-  // Which options AI nations pick depends on their politics and debts (checked above with one nation, left
-  // and right); how often each comes up in four worlds depends on which governments the dice put in power when
-  // the crises come, so the worlds check only that AI nations do answer their crises.
+  // AI governments make more than one kind of choice: staged with the same crisis under a government of the
+  // left and of the right (how often each comes up in a few worlds depends on which governments the dice put in
+  // power when the crises come: four worlds once gave eleven bailouts and nothing else).
+  assert(r.aiLeft && r.aiRight && r.aiLeft === r.left && r.aiRight === r.right && r.aiLeft !== r.aiRight, 'AI governments of the left and the right should choose differently: ' + r.aiLeft + ' / ' + r.aiRight);
   assert(Object.values(r.chosen).reduce((a, b) => a + b, 0) >= 3, 'AI nations should answer their banking crises over 40 years: ' + JSON.stringify(r.chosen));
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
 });
