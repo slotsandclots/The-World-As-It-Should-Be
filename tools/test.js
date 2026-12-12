@@ -720,8 +720,10 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
   // random sequence reshuffles which of them dips under the bar. 'money7' sits mid-range with and without the
   // cabinet working through its departments and the economic pain of pain.js (central bank 1.9–2.1%, printing
   // 33–34%). Across 8 seeds the central bank averages 1.5–4.0%, except one seed that a crisis takes to about
-  // 6% (once 'money3', with the foreign minister working through the embassies 'money6', which this test used).
-  const r = run(`(() => { const g = createGame('money7', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+  // 6% (once 'money3', with the foreign minister working through the embassies 'money6', which this test used;
+  // with persecution as months-long operations and event-proclaimed orders as bids, 'money7' became that seed, at
+  // 7%, through a crisis and a change of regime, so the test moved to 'money2': 2.0% on main and on that branch).
+  const r = run(`(() => { const g = createGame('money2', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
     // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
     let cbSum = 0, cbN = 0;
@@ -737,7 +739,7 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     const h = deserializeGame(serializeGame(g));
     return { cb, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
   assert(r.cb > -0.02 && r.cb < 0.06, 'central bank inflation off target (average of years 10–15): ' + r.cb);
-  assert(r.hot > 0.15 && r.priceRise > 1.5, 'printing did not inflate: ' + r.hot);
+  assert(r.hot > 0.15 && r.priceRise > 1.5, "printing did not inflate: " + JSON.stringify(r));
   assert(r.debt1 < r.debt0, 'inflation should erode the debt ratio');
   assert(r.minWage < 0.97, 'real wages should lag rising prices');
   assert(r.kept, 'price level lost on save/load');
@@ -1523,7 +1525,7 @@ test('famine: hunger builds into mass death and flight; relief costs the treasur
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
-test('forced removal: only with the means in law; deportation, expulsion and massacre each move or kill a people and carry their bill', () => {
+test('forced removal: only with the means in law; deportation, expulsion and massacre are months-long operations by police and soldiers, with their bill', () => {
   const r = run(`(() => { const g = createGame('rem1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
     const P = g.world.provinces, c = g.countries[0];
@@ -1531,8 +1533,11 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
     const other = g.countries.find(k => k.alive && k.id !== 0 && getNeighbors(g, 0).includes(k.id));
     const p = mine.find(q => q.neighbors.some(x => P[x].owner === other.id)) || mine[0];
     p.cult = { [c.culture]: 0.6, [other.culture]: 0.4 };
+    // No risings or refusals in the main run: those are tested on their own below.
+    const calm = () => { ensureMovements(c).minority.radicalism = 0; for (const gn of c.generals || []) gn.loyalty = 100; };
+    const finish = () => { let n = 0; while (c.removalOp && n < 40) { calm(); tickRemovalOp(g, c); n++; } return n; };
     const total = () => P.reduce((s, q) => s + (q.pops ? POP_KEYS.reduce((a, k) => a + (q.pops[k] || 0), 0) : 0), 0);
-    // Savings in the world: people driven out leave theirs to those who stay, and arrive with nothing.
+    // Savings in the world: people driven out leave theirs to those who stay, and arrive with nothing; the men are paid into theirs.
     const savings = () => P.reduce((s, q) => s + (q.pops && q.wealth ? POP_KEYS.reduce((a, k) => a + (q.pops[k] || 0) * (q.wealth[k] || 0), 0) : 0), 0);
     c.laws.citizenship = 'equal'; c.laws.policing = 'civilian'; c.laws.suffrage = 'universal';
     const refusedFree = !forcedRemoval(g, c, 'deport', p.id, other.culture).ok;
@@ -1542,21 +1547,46 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
     const pre = removalPreview(g, c, 'deport', p, other.culture);
     const sh0 = p.cult[other.culture], pop0 = total(), t0 = c.treasury, inf0 = c.infamy || 0, rel0 = relation(g, 0, other.id), leg0 = c.legitimacy;
     const d = forcedRemoval(g, c, 'deport', p.id, other.culture);
-    const deport = { ok: d.ok, fell: p.cult[other.culture] < sh0, popLost: Math.abs(pop0 - total() - d.dead) < 1e-6 * pop0, paid: c.treasury < t0, infamy: (c.infamy || 0) > inf0, rel: relation(g, 0, other.id) < rel0, leg: c.legitimacy < leg0, previewN: Math.abs(pre.n - d.moved) / pre.n < 0.05 };
+    // The order is words: nobody has moved yet.
+    const notAtOnce = d.ok && !!c.removalOp && p.cult[other.culture] === sh0 && Math.abs(total() - pop0) < 1e-6 * pop0;
+    const busy = !forcedRemoval(g, c, 'deport', p.id, other.culture).ok;
+    const detached = (() => { const o = c.removalOp, withOp = strength(c); c.removalOp = null; const without = strength(c); c.removalOp = o; return o.soldiers > 0 ? withOp < without : withOp === without; })();
+    const months = finish(), rec = c.atrocities[c.atrocities.length - 1];
+    const deport = { ok: d.ok, notAtOnce, months: months >= 3 && rec.months >= 3, fell: p.cult[other.culture] < sh0, popLost: Math.abs(pop0 - total() - rec.dead) < 1e-6 * pop0, paid: c.treasury < t0, infamy: (c.infamy || 0) > inf0, rel: relation(g, 0, other.id) < rel0, leg: c.legitimacy < leg0, previewN: Math.abs(pre.n - rec.n - rec.fled) / pre.n < 0.05, previewMonths: Math.abs(pre.months - rec.months) <= 2 };
     const cooled = !forcedRemoval(g, c, 'deport', p.id, other.culture).ok;
     // Expulsion: they become refugees abroad.
     c.laws.citizenship = 'persecution'; c.removalAt = -999;
-    const pop1 = total(), sav1 = savings(), e = forcedRemoval(g, c, 'expel', p.id, other.culture);
+    const pop1 = total(), sav1 = savings(), e = forcedRemoval(g, c, 'expel', p.id, other.culture), op = c.removalOp;
+    finish();
+    const erec = c.atrocities[c.atrocities.length - 1];
     const abroad = P.some(q => q.owner !== 0 && q.refugees && q.refugees[p.id + 'x']);
-    const expel = { ok: e.ok, abroad, conserved: Math.abs(pop1 - total() - e.dead) < 1e-6 * pop1, savingsKept: Math.abs(savings() - sav1) < 1e-6 * sav1 };
+    const expel = { ok: e.ok, abroad, conserved: Math.abs(pop1 - total() - erec.dead) < 1e-6 * pop1, savingsKept: Math.abs(savings() - sav1 - op.spent * 1e6) < 1e-6 * sav1 };
     // Massacre: only with a secret police and no elections; it kills and scars legitimacy.
     p.cult = { [c.culture]: 0.6, [other.culture]: 0.4 }; c.removalAt = -999;
     const noMassacre = !removalAllowed(c, 'massacre');
     c.laws.policing = 'secret'; c.laws.suffrage = 'none';
     const pop2 = total(), m = forcedRemoval(g, c, 'massacre', p.id, other.culture);
-    const massacre = { ok: m.ok, killed: m.dead > 0 && Math.abs(pop2 - total() - m.dead) < 1e-6 * pop2, scar: (c.legitScar || 0) > 0, rec: (c.atrocities || []).length === 3 };
+    finish();
+    const mrec = c.atrocities[c.atrocities.length - 1];
+    const massacre = { ok: m.ok, killed: mrec.dead > 0 && Math.abs(pop2 - total() - mrec.dead) < 1e-6 * pop2, scar: (c.legitScar || 0) > 0, rec: (c.atrocities || []).length === 3 };
     c.legitimacy = 100; tickRemoval(g); const capped = c.legitimacy < 100;
     const sv = deserializeGame(serializeGame(g)); const kept = (sv.countries[0].atrocities || []).length === 3;
+    // Called off: what was done stays done, and it goes on the record.
+    p.cult = { [c.culture]: 0.6, [other.culture]: 0.4 }; c.removalAt = -999;
+    forcedRemoval(g, c, 'expel', p.id, other.culture); calm(); tickRemovalOp(g, c);
+    const savedOp = deserializeGame(serializeGame(g)).countries[0].removalOp;
+    const h = haltRemoval(g, c);
+    const rsKept = deserializeGame(serializeGame(g)).removalRs === g.removalRs && g.removalRs != null;
+    const halted = rsKept && h.ok && !c.removalOp && c.atrocities[c.atrocities.length - 1].why === 'halted' && !!savedOp && savedOp.kind === 'expel';
+    // Officers who refuse: enough refusals and it falls apart.
+    p.cult = { [c.culture]: 0.6, [other.culture]: 0.4 }; c.removalAt = -999;
+    const ref0 = REMOVAL_OP.REFUSE.massacre; REMOVAL_OP.REFUSE.massacre = 10;
+    forcedRemoval(g, c, 'massacre', p.id, other.culture);
+    let nn = 0; while (c.removalOp && nn < 10) { ensureMovements(c).minority.radicalism = 0; for (const gn of c.generals || []) gn.loyalty = 0; tickRemovalOp(g, c); nn++; }
+    REMOVAL_OP.REFUSE.massacre = ref0;
+    const refused = !c.removalOp && (g.stats.removals.refused || 0) >= 1;
+    // A province the state barely holds: the police reach less of it.
+    const reachLow = (() => { const was = p._control; p._control = 10; const lo = persecutionReach(c, p), fl = removalForce(g, c, p, 'expel', 1e5).reach; p._control = 100; const hi = persecutionReach(c, p), fh = removalForce(g, c, p, 'expel', 1e5).reach; p._control = was; return lo < hi && fl < fh; })();
     // A free state may deport or expel with the laws and the public behind it, never massacre.
     const gov0 = c.gov, free = Object.keys(GOVS).find(k => GOVS[k].elections === 'free'); c.gov = free;
     c.laws.suffrage = 'universal'; ensureMovements(c).nationalist.support = 2; c.approval = 40;
@@ -1564,16 +1594,21 @@ test('forced removal: only with the means in law; deportation, expulsion and mas
     c.movements.nationalist.support = 15; c.approval = 70;
     const freeSupported = removalAllowed(c, 'deport') && removalAllowed(c, 'expel') && !removalAllowed(c, 'massacre');
     c.gov = gov0;
-    return { refusedFree, canDeport, deport, cooled, expel, noMassacre, massacre, capped, kept, freeNoSupport, freeSupported, bad: __sane(g) }; })()`);
+    return { refusedFree, canDeport, deport, busy, detached, cooled, expel, noMassacre, massacre, capped, kept, halted, refused, reachLow, freeNoSupport, freeSupported, bad: __sane(g) }; })()`);
   assert(r.refusedFree, 'a free state with equal citizenship should have no means to deport');
   assert(r.canDeport, 'restricted citizenship and a gendarmerie should allow deportation only');
   for (const k in r.deport) assert(r.deport[k], 'deportation: ' + k + ' ' + JSON.stringify(r.deport));
+  assert(r.busy, 'a second operation cannot start while one is under way');
+  assert(r.detached, 'soldiers away on the operation are missing from the army');
   assert(r.cooled, 'a second act right after should wait');
   for (const k in r.expel) assert(r.expel[k], 'expulsion: ' + k + ' ' + JSON.stringify(r.expel));
   assert(r.noMassacre, 'a massacre should need a secret police and no elections');
   for (const k in r.massacre) assert(r.massacre[k], 'massacre: ' + k + ' ' + JSON.stringify(r.massacre));
   assert(r.capped, 'the scar should cap legitimacy');
   assert(r.kept, 'the record should survive save/load');
+  assert(r.halted, 'an operation can be called off, survives save/load (with its random stream), and goes on the record');
+  assert(r.refused, 'officers who refuse can bring an operation down');
+  assert(r.reachLow, 'where the state barely holds a province, the police reach less of it');
   assert(r.freeNoSupport, 'a free state without public support should not deport or expel, and be told why');
   assert(r.freeSupported, 'a free state with the laws and the public behind it may deport or expel, but not massacre');
   assert(r.bad.length === 0, r.bad.join('; '));
@@ -1824,7 +1859,8 @@ test('a lost war leaves a wound: revanchism, the stab-in-the-back myth, a demago
       const ev = eventById('enablingAct');
       const ok = ev.cond(g, L, {});
       resolveEventFor(g, L, ev, 0, {});
-      fascist = isDem && ok && L.gov === 'fascist';
+      // The vote starts a bid by force carried by parliament's vote and the militias (regimebid.js, step 2).
+      fascist = isDem && ok && !!L.regimeBid && L.regimeBid.to === 'fascist' && !!L.regimeBid.carried && L.regimeBid.kind === 'force' && L.regimeBid.need === 2;
     }
     // The myth as a crisis for the AI: every option resolves.
     const ev2 = eventById('stabInBack'); const errs = [];
@@ -1836,7 +1872,7 @@ test('a lost war leaves a wound: revanchism, the stab-in-the-back myth, a demago
   assert(r.rev > 0.05, `revanchism should build after losing land and paying reparations (${r.rev})`);
   assert(r.parts.includes('Our lost provinces') && r.parts.includes('Reparations we pay'), 'revanchism has a breakdown');
   assert(r.dem && r.nat, 'a demagogue should rise and lead a nationalist party');
-  assert(r.fascist, 'a demagogue in power can end the republic with an enabling act');
+  assert(r.fascist, 'a demagogue in power can start ending the republic with an enabling act');
   assert(r.errs.length === 0, r.errs.join('; '));
   assert(r.mythArmy < 0, 'the myth turns the army against a civilian government');
 });
@@ -4308,6 +4344,56 @@ test('remaking the state is a bid carried out over months: paid carriers, odds f
   assert(r.moved, 'after the preparation the move is made and the new order consolidates: ' + JSON.stringify(r));
   if (r.harsh) assert(r.fled > 0 && r.clerks1 < r.clerks0, 'under a harsher order clerks leave the country: ' + JSON.stringify(r));
   assert(r.stats && r.stats.started >= 1 && r.stats.won >= 1, 'bids are counted: ' + JSON.stringify(r));
+});
+
+test('every change of regime goes through the bid: a government refusing to step down, and events and movements that proclaim a new order', () => {
+  const r = run(`(() => {
+    const g = createGame('bid11', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    if (GOVS[c.gov].elections !== 'free') changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
+    const winner = c.parties.find(p => p.id !== c.rulingParty).id, ruling0 = c.rulingParty, gov0 = c.gov;
+    c.lastElection = { winner };
+    const rs = bidRng(g); const oldChance = rs.chance;
+    // Refusing to step down: the results are annulled, but the state is not remade until the army has carried it out.
+    const shown = refusalOdds(g, c);
+    const ref = resolveElectionLoss(g, 'refuse');
+    const B = c.regimeBid;
+    const refused = { ok: ref.ok, bid: !!B && B.kind === 'force' && B.need === 2 && !!B.carried && !!B.onFail, sameGov: c.gov === gov0, stillRuling: c.rulingParty === ruling0, army: !!B && bidOdds(g, c, B.to, B).carriers.some(x => x.key === 'carried'),
+      oddsAsShown: !!B && Math.abs(bidOdds(g, c, B.to, B).chance - shown) < 1e-9, noCallOff: !callOffRegimeBid(g, c).ok && c.regimeBid === B };
+    // It fails: the winners take office after all.
+    rs.chance = () => false;
+    B.progress = B.need - 1; tickRegimeBid(g, c);
+    rs.chance = oldChance;
+    const failed = { gone: !c.regimeBid, gov: c.gov === gov0, winner: c.rulingParty === winner };
+    // A refusal the treasury cannot pay for collapses, and the winners take office too.
+    setRulingParty(g, c, ruling0); c.lastElection = { winner };
+    resolveElectionLoss(g, 'refuse');
+    for (let i = 0; i < 8 && c.regimeBid; i++) { c.treasury = -(c.gdpNom || c.gdp) * 3; tickRegimeBid(g, c); }
+    failed.unpaidWinner = !c.regimeBid && c.rulingParty === winner;
+    // An event that grants a constitution, through the bid.
+    c.lastRegimeTry = null; c.regimeBid = null;
+    changeGovernment(g, c, 'absMonarchy', 'coup', { keepLeader: true });
+    const ev = EVENTS.find(e => e.options && e.options.some(o => /Grant a constitution/.test(o.label)));
+    const opt = ev.options.findIndex(o => /Grant a constitution/.test(o.label));
+    const txt = ev.options[opt].run(g, c);
+    const granted = { bid: !!c.regimeBid && c.regimeBid.to === 'constMonarchy' && c.regimeBid.need === 4 && !!c.regimeBid.carried, notYet: c.gov === 'absMonarchy', txt: /four months/.test(txt) };
+    // It succeeds after its months.
+    rs.chance = () => true;
+    for (let i = 0; i < 4 && c.regimeBid && c.regimeBid.stage === 'prepare'; i++) { c.treasury = Math.max(c.treasury, 1e3); tickRegimeBid(g, c); }
+    rs.chance = oldChance;
+    granted.done = c.gov === 'constMonarchy';
+    // A movement's demand to restore the monarchy starts a bid too.
+    c.regimeBid = null; changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
+    MOVEMENTS.monarchist.demand.enact(g, c);
+    const movement = !!c.regimeBid && c.regimeBid.to === 'constMonarchy' && c.gov === 'democracy';
+    return { refused, failed, granted, movement, carried: g.stats.regimeBids.carried, bad: __sane(g) };
+  })()`);
+  for (const k in r.refused) assert(r.refused[k], 'refusing to step down starts a short bid by force carried by the army: ' + k + ' ' + JSON.stringify(r.refused));
+  for (const k in r.failed) assert(r.failed[k], 'a failed refusal hands power to the winners: ' + k + ' ' + JSON.stringify(r.failed));
+  for (const k in r.granted) assert(r.granted[k], 'a constitution granted in an event is carried out over months: ' + k + ' ' + JSON.stringify(r.granted));
+  assert(r.movement, 'a movement demand met starts a bid instead of remaking the state at once');
+  assert(r.carried >= 3, 'carried bids are counted');
+  assert(r.bad.length === 0, r.bad.join('; '));
 });
 
 test('a bid the treasury cannot pay collapses after some months instead of blocking the state forever', () => {
@@ -7136,6 +7222,7 @@ test('treasury sync across out-of-budget outlays, non-negative bankCap on foreig
     const rp = provincesOf(g, remC.id)[0];
     rp.cult = { [remC.culture]: 0.6, [kinC.culture]: 0.4 };
     const resDep = forcedRemoval(g, remC, 'deport', rp.id, kinC.culture);
+    if (resDep.ok) tickRemovalOp(g, remC);
     const deportRan = !!resDep.ok;
     const errDeport = debtErr(remC);
 

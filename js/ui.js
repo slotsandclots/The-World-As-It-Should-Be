@@ -1209,11 +1209,12 @@ const UI = {
         const kind = REMOVAL_KINDS[ds.k].name, k = ds.k, pid = +ds.p, cu = +ds.cu;
         this.openModal({
           title: `${esc(kind)}?`, row: true,
-          body: `<p>${esc(kind)} ${fmtPopPlain(pv.n)} ${esc(cultureName(g, cu))} people from ${esc(g.world.provinces[pid].name)}? About ${fmtPopPlain(pv.dead)} would die.</p><p class="bad small">This cannot be undone.</p>`,
+          body: `<p>${esc(kind)} ${fmtPopPlain(pv.n)} ${esc(cultureName(g, cu))} people from ${esc(g.world.provinces[pid].name)}? About ${fmtPopPlain(pv.dead)} would die.</p><p class="small">${removalMen(pv.force)} would be put to it, paid ${fmtMoney(pv.pay)} a month; our hold on the province is ${Math.round(pv.force.control)}. At that pace it takes about ${pv.months} month${pv.months === 1 ? '' : 's'}, and the world will watch it happen. Some will flee ahead of them, some will hide, some may fight, and officers may refuse.</p><p class="bad small">What is done cannot be undone.</p>`,
           buttons: [{ label: 'Cancel' }, { label: esc(kind), cls: 'danger', fn: () => { const r = forcedRemoval(g, pc, k, pid, cu); this.toast(r.msg, 'bad'); App.afterAction(); } }],
         });
         return;
       }
+      case 'haltremoval': { const r = haltRemoval(g, this.player()); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'famrelief': { const r = setFamineRelief(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bankrescue': this.bankRescueDialog(); return;

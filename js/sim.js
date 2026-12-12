@@ -289,8 +289,9 @@ function strength(c) {
   const tech = c.econ ? c.econ.tech : c.tech;
   const gen = c.generals ? bestGeneral(c) : null;
   const command = (1 + (gen ? (gen.skills.mil - 5) * 0.03 : 0)) * (1 + (c.leader && c.leader.skills ? (c.leader.skills.mil - 5) * 0.01 : 0)) * (1 + (c.cabinet ? cabinetFx(c).strength : 0)) * (1 + techSum(c, 'strength')) * (c.coupProofMonths > 0 ? 0.92 : 1);
-  // Only the men at home: those on expeditions and in colonial garrisons (colonize.js) are away.
-  const men = typeof colonialMen === 'function' && c.colonies ? Math.max(0, c.army - colonialMen(c)) : c.army;
+  // Only the men at home: those on expeditions and in colonial garrisons (colonize.js) and those sent on a
+  // deportation, expulsion or massacre (removal.js) are away.
+  const men = Math.max(0, (typeof colonialMen === 'function' && c.colonies ? c.army - colonialMen(c) : c.army) - (typeof removalDetached === 'function' ? removalDetached(c) : 0));
   return (1 + (c.aiArmyBonus || 0)) * command * men / 1000 * (0.6 + 0.4 * Math.sqrt(tech)) * (0.55 + 0.45 * Math.min(1.2, arms)) * (0.7 + 0.3 * c.stability / 100) * (0.75 + 0.5 * c.factions.military / 100);
 }
 
@@ -2337,6 +2338,18 @@ function attemptRegimeChange(game, to) {
 
 // --------------------------------------------------------- resolving player prompts
 
+// Refusing to step down: the order it would make, what annulling the results costs at once, and the odds it sticks
+// (the same numbers the election dialog shows and the bid then uses).
+const REFUSAL_COST = { freedom: -10, intelligentsia: -20, approval: -15, legitimacy: -10 };
+function refusalTarget(c) { return c.ideo.econ < -0.3 ? 'communist' : c.ideo.auth > 0.2 ? 'fascist' : 'junta'; }
+function refusalOdds(game, c) {
+  const to = refusalTarget(c), f0 = c.factions.intelligentsia;
+  c.factions.intelligentsia = clamp(f0 + REFUSAL_COST.intelligentsia, 0, 100);
+  const o = bidOdds(game, c, to, { kind: 'force', leak: 0, leaks: 0, carried: { name: 'The army', w: 0.6 * c.factions.military / 100 } });
+  c.factions.intelligentsia = f0;
+  return o.chance;
+}
+
 function resolveElectionLoss(game, choice) {
   const c = game.countries[game.player];
   const res = c.lastElection;
@@ -2346,18 +2359,15 @@ function resolveElectionLoss(game, choice) {
     adjust(c, { legitimacy: 5 });
     return { ok: true, msg: `Power passes peacefully to ${rulingPartyObj(c).name}. You continue to guide the nation through the new government of ${leaderLine(c)}.` };
   }
-  // Refuse to step down: a self-coup that needs the army.
-  const chance = clamp(c.factions.military / 100 * 0.9 - 0.05, 0.05, 0.9);
-  if (game.rng.chance(chance)) {
-    const target = c.ideo.econ < -0.3 ? 'communist' : c.ideo.auth > 0.2 ? 'fascist' : 'junta';
-    changeGovernment(game, c, target, 'reform', { keepLeader: true });
-    adjust(c, { freedom: -25, intelligentsia: -30, approval: -15, legitimacy: -15 });
-    return { ok: true, msg: `Tanks surround parliament. The results are annulled and the ${formalName(c)} is proclaimed.` };
-  }
-  setRulingParty(game, c, res.winner);
-  adjust(c, { stability: -15, legitimacy: -10 });
-  logNews(game, `In ${c.name}, the outgoing government's attempt to annul the election collapses as the army refuses to march.`, 'gov', [c.id]);
-  return { ok: false, msg: 'The army refuses to back you. You are forced out in disgrace and the winners take office.' };
+  // Refuse to step down: a self-coup carried out by the army over a month or two (regimebid.js). The results are
+  // annulled at once; whether it sticks is decided by the officers and police against those who resist. If it
+  // fails, or ends any other way, the winners take office after all; it cannot be called off.
+  const target = refusalTarget(c);
+  adjust(c, REFUSAL_COST);
+  const r = startCarriedBid(game, c, target, { months: 2, kind: 'force', name: `The army, asked to keep us in office (military loyalty ${Math.round(c.factions.military)})`, w: 0.6 * c.factions.military / 100, onFail: { winner: res.winner } });
+  if (!r.ok) { setRulingParty(game, c, res.winner); return { ok: false, msg: 'There is no one to carry it out. The winners take office.' }; }
+  logNews(game, `In ${c.name}, the outgoing government refuses to accept the election; soldiers take up positions around parliament.`, 'gov', [c.id]);
+  return { ok: true, msg: `Soldiers take up positions around parliament and the results are annulled. For two months the officers and the police must make the ${GOVS[target].name} stick (odds now ${Math.round(bidOdds(game, c, target, c.regimeBid).chance * 100)}%); if they fail, the winners take office after all.` };
 }
 
 function resolveAllyCall(game, item, accept) {
@@ -2437,6 +2447,7 @@ function serializeGame(game) {
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
     biz: game.biz || null,
     bidRs: game.bidRs == null ? undefined : game.bidRs,
+    removalRs: game.removalRs == null ? undefined : game.removalRs,
   }, saveReplacer);
 }
 
@@ -2533,6 +2544,7 @@ function deserializeGame(str) {
     biz: d.biz || null,
   };
   if (d.bidRs != null) game.bidRs = d.bidRs;
+  if (d.removalRs != null) game.removalRs = d.removalRs;
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
   // Goods and resources added since the save was made (14l).
