@@ -44,7 +44,9 @@ Briefings are written as dialogue with portraits. Objectives are checked against
 
 Nations border each other by land or across narrow straits.
 
-The new-world panel on the title screen groups its settings: **the map** (Generated or Earth; for a generated world, the shape of its land, for Earth, how it is divided; and the size), **the nations** (how many, and how much land is left **unclaimed**: none, some or much; unclaimed land is held by native peoples and small native states, room to settle once claiming arrives), and **the challenge** (difficulty and the seed). It remembers your last choices.
+The new-world panel on the title screen groups its settings: **the map** (Generated or Earth; for a generated world, the shape of its land, for Earth, how it is divided; and the size), **the nations** (how many, and how much land is left **unclaimed**: none, some or much; unclaimed land is held by native peoples and small native states, room to settle), and **the challenge** (difficulty and the seed). It remembers your last choices.
+
+**Claiming unclaimed land.** Click an unclaimed province you can reach (next to your land, or on a coast with a port of yours to sail from) and send a light expedition or a strong column. They are soldiers of your army, away from home while they go; their provisions, arms, fuel and ships are bought from your markets; some die on the way. The people living there fight with what they have, and your soldiers burn their villages: the news says how many died. If the landing holds, the land is yours, the survivors stay as its garrison (raising your control there, fighting raids and dying of fever, its supplies paid every month), and the people become your subjects. Native states remember when their people's land is taken, and AI nations claim land by the same rules.
 
 **Eleven forms of government**, each with its own rules and regime mechanics. None grows faster by decree: growth comes from what a government does (corruption, schooling, trade, its leader's administration), so a clean, well-schooled autocracy can outgrow a corrupt democracy. Nor does any type repress by decree: how far the police go against unrest, and whether a government reaches for crackdowns, bans and arrests, comes from its policing law (civilian police, gendarmerie, secret police) and the right to meet, so a democracy that brings in secret police represses like a police state.
 
@@ -269,6 +271,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/peoples.js` | Cultures, faiths, assimilation, grievance, migration, nationalist claims |
 | `js/famine.js` | Famine: hunger that builds from the poor's food, the deaths and flight it brings, relief and its bill |
 | `js/removal.js` | Deportation, expulsion and massacre: who can use them, their toll and their consequences |
+| `js/colonize.js` | Claiming unclaimed land: expeditions of soldiers with bought supplies and ships, the people's resistance and its dead, garrisons, AI claims by the same rules |
 | `js/refugees.js` | Refugees from war: flight from the provinces being fought over, the border stance of the countries they reach, their return |
 | `js/society.js` | Cities, housing and rents, slums, births and deaths, aging; bad harvests |
 | `js/tradeflows.js` | Bilateral trade flows split from the pooled markets (accounting only), with a 12-month average |
