@@ -2544,6 +2544,55 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
   assert(r.gpBuy === 0 || Math.abs(r.shares - 1) < 1e-9, 'partner shares for a good sum to 1');
 });
 
+test('real freight (14o step 1): every flow gets a way, distance, days and carriage, and the economy is unchanged', () => {
+  const code = `(() => {
+    const g = createGame('freight', { size: 'small', countries: 12, model: 'archipelago' }); setPlayer(g, 0);
+    for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    return { g, digest: JSON.stringify({ w: g.worldMarket.prices, c: g.countries.map(c => [c.alive, c.treasury, c.gdp, c.stability, c.unrest, c.econ.prices, c.econ.exports, c.econ.imports]), p: g.world.provinces.map(p => [p.owner, p.rail, p.port, p.pop]), m: g.month, rng: g.rng.getState() }) };
+  })()`;
+  const withFreight = run(code);
+  const B = loadGame(); B.run('tickFreight = null;');
+  const without = B.run(code);
+  assert(withFreight.digest === without.digest, 'the game must come out identical with and without the freight accounting');
+  const r = run(`(() => {
+    const g = createGame('freight', { size: 'small', countries: 12, model: 'archipelago' }); setPlayer(g, 0);
+    for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    const Fr = g._freight, provs = g.world.provinces;
+    let bad = [], flowT = 0, laneT = 0, sea = 0, land = 0, legsOk = 0, legsBad = [];
+    for (const k in g._flowAvg) { const gi = +k.split(':')[2]; flowT += g._flowAvg[k][0] * freightTonsPerUnit(gi); }
+    for (const L of Fr.lanes) {
+      laneT += L.t;
+      if (!(L.t > 0 && L.km > 0 && L.days > 0 && L.perTon > 0 && L.cost > 0)) bad.push('numbers ' + L.a + '>' + L.b);
+      if (!['sea', 'rail', 'road'].includes(L.mode)) bad.push('mode ' + L.mode);
+      if (L.mode === 'sea') { sea++; if (!(provs[L.pa].port > 0 && provs[L.pb].port > 0 && L.seaKm > 0)) bad.push('ports ' + L.a + '>' + L.b); }
+      else { land++; if ((L.mode === 'rail') !== (L.railKm >= L.km / 2)) bad.push('rail share ' + L.a + '>' + L.b); }
+      const sh = freightShipment(g, L);
+      if (!(sh.n >= 1 && sh.tons <= sh.cap + 1e-6 && Math.abs(sh.tons * sh.n - L.t) < 1e-6 * L.t)) bad.push('shipment ' + L.a + '>' + L.b);
+    }
+    // The drawn way runs from the seller's market to the buyer's, by the lane's own mode, for the busiest lanes.
+    for (const L of Fr.lanes.slice(0, 12)) {
+      const legs = freightLegs(g, L), A = provs[freightHub(g, g.countries[L.a])], Bp = provs[freightHub(g, g.countries[L.b])];
+      if (!legs || !legs.length) { legsBad.push('none ' + L.a + '>' + L.b); continue; }
+      const p0 = legs[0].pts[0], last = legs[legs.length - 1], p1 = last.pts[last.pts.length - 1];
+      const near = (p, q) => Math.hypot(p[0] - q.lx - 0.5, p[1] - q.ly - 0.5) < 3;
+      const modes = legs.map(x => x.mode);
+      if (!near(p0, A) || !near(p1, Bp)) legsBad.push('ends ' + L.a + '>' + L.b);
+      else if ((L.mode === 'sea') !== modes.includes('sea')) legsBad.push('mode ' + L.a + '>' + L.b + ' ' + modes);
+      else legsOk++;
+    }
+    return { lanes: Fr.lanes.length, bad: bad.slice(0, 5), flowT, laneT, unroutedT: Fr.tot.unroutedT, sea, land, legsOk, legsBad, straits: Fr.straits.length, shares: Fr.straits.every(s => s.share > 0 && s.share <= 1 + 1e-9),
+      share: Fr.tot.cost / Fr.tot.v, days: Fr.tot.days };
+  })()`);
+  assert(r.lanes > 10, 'the test world should have trade lanes: ' + r.lanes);
+  assert(!r.bad.length, 'every lane has its way, distance, days, carriage and shipments: ' + r.bad.join('; '));
+  assert(Math.abs(r.laneT + r.unroutedT - r.flowT) < 1e-6 * r.flowT, 'the lanes, with the flows counted as unrouted, carry every ton of the flows: ' + [r.laneT, r.unroutedT, r.flowT]);
+  assert(r.unroutedT < 0.05 * r.flowT, 'almost every flow has a way to go: ' + [r.unroutedT, r.flowT]);
+  assert(r.sea > 0, 'an archipelago trades by sea: ' + JSON.stringify(r));
+  assert(!r.legsBad.length && r.legsOk > 0, 'the drawn way runs from market to market by the lane\'s mode: ' + r.legsBad.join('; '));
+  assert(r.straits > 0 && r.shares, 'an archipelago\'s trade passes straits, each carrying a share of the world\'s trade: ' + r.straits);
+  assert(r.share > 0 && r.share < 2 && r.days > 1 && r.days < 120, 'carriage and days are in a sane range: ' + [r.share, r.days]);
+});
+
 test('the Trade screen helpers name each shortage’s causes and change nothing', () => {
   const r = run(`(() => {
     const g = createGame('tradeview', { size: 'small', countries: 12 }); setPlayer(g, 0);
