@@ -997,7 +997,7 @@ function mergerBarred(game, c, buyer, x) {
 // A hungry owner buys a healthy rival in its own trade when together they would control it.
 function trustMergers(game, c, F, rng, capOk, IS) {
   for (const buyer of F) {
-    if (buyer.cash == null || buyer.gone || !(buyer.cash > 0) || buyer.seizure || buyer.suit || firmAppetite(buyer) < 1.2 || firmStriking(game, buyer)) continue;
+    if (buyer.cash == null || buyer.gone || !(buyer.cash >= 0) || buyer.seizure || buyer.suit || firmAppetite(buyer) < 1.2 || firmStriking(game, buyer)) continue;
     let best = null;
     for (const x of F) {
       if (x === buyer || x.gone || x.seizure || x.suit || x.cash == null || x.founded === game.month || (!x.board && x.ch.bizGoal === 'empire') || (x.levels || 0) >= (buyer.levels || 0)) continue;
@@ -1007,11 +1007,15 @@ function trustMergers(game, c, F, rng, capOk, IS) {
         const M = homeMarket(game, c, g), sx = firmHomeShare(c, x, g, M), sb = firmHomeShare(c, buyer, g, M);
         if (sx < TRUST.MERGE_RIVAL || sb + sx < TRUST.SHARE) continue;
         const price = Math.round(firmPrice(c, x) * TRUST.PREMIUM);
-        if (buyer.cash < price || !capOk(buyer, IS.by[x.id] || 0)) continue;
-        if (!best || sb + sx > best.s) best = { x, g, s: sb + sx, price };
+        // The banks lend toward it, against the two firms' profits together (a takeover on credit), out of the savings.
+        const room = Math.max(0, FIRM_MONEY.DEBT_YEARS * Math.max(0, (buyer.profitY || 0) + (x.profitY || 0)) - (buyer.debt || 0) - (x.debt || 0));
+        const loan = Math.max(0, price - buyer.cash);
+        if (loan > Math.min(room, Math.max(0, c.econ.investPool || 0)) || !capOk(buyer, IS.by[x.id] || 0)) continue;
+        if (!best || sb + sx > best.s) best = { x, g, s: sb + sx, price, loan };
       }
     }
     if (!best || !rng.chance(TRUST.MERGE_Q)) continue;
+    if (best.loan > 0) { buyer.debt += best.loan; buyer.cash += best.loan; c.econ.investPool -= best.loan; }
     mergeFirms(game, c, buyer, best.x, best.price);
     IS.by[buyer.id] = (IS.by[buyer.id] || 0) + (IS.by[best.x.id] || 0);
     firmLog(game, c, buyer, `With ${best.x.name}'s works ${buyer.name} sells ${pct0(best.s)} of the ${GOODS[best.g].name.toLowerCase()} bought in ${c.name}.`, true);
