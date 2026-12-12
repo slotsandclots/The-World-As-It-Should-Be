@@ -32,6 +32,7 @@ const CONTROL = {
   GRIEVANCE: 20,     // × its minorities' grievance (0–1)
   AUTONOMY_CAP: 65,  // local rulers govern an autonomous region: the centre holds it no tighter than this
   COLONIAL: 12,      // a colonial administration's direct rule adds this
+  GARRISON: 10,      // a garrison of one soldier for every hundred of the people adds this (colonize.js)
   OCCUPIED_CAP: 45,  // a province held by enemy soldiers
   FEDERAL: 0.95,     // in a federation the state governments keep 5% of the taxes, spent in their provinces
 };
@@ -128,6 +129,8 @@ function updateControl(game, c, provs) {
     // Status.
     let base = 100 - adminPts - belong - moodU - moodG, capAt = 100;
     if (p.designation === 'colonial') { base += CONTROL.COLONIAL; why.push(['colonial', -CONTROL.COLONIAL]); }
+    // Soldiers stationed there hold it (colonize.js): one for every hundred of its people holds it fully.
+    if (c.colonies && typeof garrisonHold === 'function') { const gh = garrisonHold(c, p); if (gh > 0.01) { base += CONTROL.GARRISON * gh; why.push(['garrison', -CONTROL.GARRISON * gh, Math.round(c.colonies.gar[p.id].men)]); } }
     if (p.designation === 'autonomous') capAt = CONTROL.AUTONOMY_CAP;
     if (p.occ != null && p.occ !== c.id) capAt = Math.min(capAt, CONTROL.OCCUPIED_CAP);
     p._ctlBase = base; p._ctlCap = capAt;
@@ -173,6 +176,7 @@ function controlWhyText(game, c, p) {
     else if (k === 'unrest') t = `unrest ${v}`;
     else if (k === 'grievance') t = `minorities' grievance ${Math.round(v * 100)}`;
     else if (k === 'colonial') t = 'colonial administration rules directly';
+    else if (k === 'garrison') t = `a garrison of ${v.toLocaleString('en-US')} soldiers`;
     else if (k === 'autonomous') t = `autonomous region: local rulers govern (at most ${v}%)`;
     else if (k === 'occupied') t = `occupied (at most ${v}%)`;
     if (t) out.push({ text: t, pts: k === 'autonomous' || k === 'occupied' ? null : -n, key: k });

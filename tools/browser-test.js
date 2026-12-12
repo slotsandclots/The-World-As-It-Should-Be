@@ -1118,6 +1118,28 @@ const { chromium } = require('playwright');
   await page.evaluate(() => App.step(true)); await drain();
   if (!(await hiddenSoon())) errors.push('A new world started from the campaign still shows the campaign\'s card');
 
+  // Claiming unclaimed land (14f step 2): an unclaimed province's card offers expeditions, and one click sends one.
+  {
+    const r = await page.evaluate(() => {
+      UI.closeAllModals();
+      App.newWorld('colony-bt', { model: 'continents', countries: 12, unclaimed: 'much' });
+      const g = App.game, P = g.world.provinces;
+      let c = null, p = null;
+      for (const x of g.countries) { if (!x.alive || x.native) continue; const t = P.find(q => q.owner < 0 && !expeditionBlocked(g, x, q) && !expeditionPlan(g, x, q, 'light').tooMany); if (t) { c = x; p = t; break; } }
+      if (!c) return { none: true };
+      App.startAs(c.id); UI.closeAllModals();
+      MapSide.openProvince(p.id);
+      return { pid: p.id, buttons: document.querySelectorAll('#lpanel [data-act=expedition]').length };
+    });
+    if (r.none || r.buttons !== 2) errors.push('An unclaimed province in reach should offer a light and a strong expedition: ' + JSON.stringify(r));
+    else {
+      await page.click('#lpanel [data-act=expedition][data-size=light]'); await settle();
+      const sent = await page.evaluate(pid => { const c = App.game.countries[App.game.player]; return !!(c.colonies && c.colonies.exp.some(e => e.prov === pid)); }, r.pid);
+      if (!sent) errors.push('Clicking an expedition button should send one');
+    }
+    await drain();
+  }
+
   console.log(`3D map: ${map3d}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
   if (HTTP) {

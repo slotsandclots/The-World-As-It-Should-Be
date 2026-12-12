@@ -47,6 +47,8 @@ const RECORD_MEMORY = {
   war: -1, capitulation: -1, annexation: -1, civilWar: -1, secession: -0.8, allianceBroken: -0.6, default: -0.4, removal: -1,
   // A world war and its peace name both sides at once, so they are neither (readers split them by `d`).
   alliance: 1, blocJoin: 0.5, refugees: 0.3, blocLeave: -0.5, borderClosed: -0.6, treatyBroken: -0.8,
+  // Land claimed where a native state's people live (colonize.js), and two nations racing for one province.
+  colonized: -1, claimDispute: -0.5,
 };
 // The nation a group record is about: the one who joined or left a bloc, or tore up a treaty (null: all alike).
 function recordPrincipal(r) {
