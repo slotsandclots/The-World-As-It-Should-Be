@@ -25,6 +25,7 @@ const MS_KINDS = {
   shortage: { glyph: 'bowl', name: 'Shortage' },
   inputs: { glyph: 'crate', name: 'Factories short' },
   regime: { glyph: 'flag', name: 'Remaking the state' },
+  removal: { glyph: 'swords', name: 'Police and soldiers at work' },
 };
 // Where each movement organizes: the province with most of the classes it grows from (movements.js, MOVEMENTS.support).
 const MS_MOVEMENT_BASE = { labor: ['workers', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'], nationalist: ['soldiers', 'officials'], clerical: ['clergy'], monarchist: ['landowners'] };
@@ -89,6 +90,14 @@ function mapTroubles(game, c) {
       ? `${RB.kind === 'force' ? 'The officers and the police are being paid to carry it out' : 'A commission drafts the new constitution'}; ${fmtMoney(RB.spent)} spent so far.`
       : `The ${esc(GOVS[RB.to].name)} is settling in.${left > 0 ? ` ${fmtPopPlain(left)} people have left the country rather than live under it.` : ''}`,
       [`<button class="micro" data-act="regime">Details</button>`]);
+  }
+
+  // A deportation, expulsion or massacre under way (removal.js), marked where it is carried out.
+  const RO = c.removalOp;
+  if (RO && typeof removalOpLine === 'function') {
+    const p = game.world.provinces[RO.p];
+    add(p, 'removal', 'bad', esc(removalOpLine(game, c)), `${removalMen(RO)} are at work here. ${fmtPopPlain(RO.dead)} dead so far; ${fmtPopPlain(RO.fled)} fled ahead of them${RO.hidden >= 100 ? `, ${fmtPopPlain(RO.hidden)} hide` : ''}${RO.refusals ? `; ${RO.refusals} officer${RO.refusals === 1 ? ' has' : 's have'} refused` : ''}. ${fmtMoney(RO.spent)} paid out.`,
+      [`<button class="micro danger" data-act="haltremoval">Call it off</button>`]);
   }
 
   // Separatist regions (federal.js), marked on their largest province.

@@ -188,7 +188,8 @@ function persecutionFlight(game, flows) {
         if (!to || to.owner !== kin.id || atWarWith(game, c.id, to.owner)) continue;
         const h = game.countries[to.owner], stance = refugeeStance(game, h);
         const admit = stance === 'admit' || (stance === 'kin' && h.culture === cu) ? 1 : 0;
-        const n = p.pop * share * perYear(R.PERSECUTED);
+        // Enforced only as far as the police reach (removal.js).
+        const n = p.pop * share * perYear(R.PERSECUTED) * (typeof persecutionReach === 'function' ? persecutionReach(c, p) : 1);
         if (n < 20) continue;
         const Y = refugeeYear(c);
         Y.fled += n; Y.persecuted = (Y.persecuted || 0) + n;

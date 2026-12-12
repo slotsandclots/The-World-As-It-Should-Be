@@ -70,6 +70,23 @@ const JOB_KEYS = POP_KEYS.filter(k => k !== 'peasants');
 const STRATA_WEIGHT = { lower: 1, middle: 2.5, upper: 8 };
 const SOL_EXPECT = { lower: 30, middle: 50, upper: 70 };
 const WAGE_WEIGHT = { laborers: 1, workers: 1.1, clerks: 2.5 };
+// The labor market (economy.js, wages): a building whose own takings would pay (value added times labor's share)
+// more than its province's going wage for its trades pays that wage plus this share of the difference; the rest
+// is its owners' rent. One that takes in less pays what it takes in, as before (its hands have nowhere to go).
+const LABOR_MARKET = { RENT_SHARE: 0.2 };
+// Weighted heads (WAGE_WEIGHT) a working level of a building employs, at the province's fill of each trade.
+// Who is paid a province's site wages (p.siteK): its laborers; where it has none yet, the peasants about to be
+// taken on; failing those, its largest class.
+function siteClassOf(p) {
+  const P = p.pops || {};
+  return (P.laborers || 0) >= 1 ? 'laborers' : (P.peasants || 0) >= 1 ? 'peasants' : POP_KEYS.reduce((a, t) => (P[t] || 0) > (P[a] || 0) ? t : a, 'laborers');
+}
+function wageHeadsPerLevel(def, fill, staff) {
+  let w = 0;
+  for (const t in def.jobs) if (WAGE_WEIGHT[t]) w += def.jobs[t] * WAGE_WEIGHT[t] * (fill && fill[t] != null ? fill[t] : 1);
+  const st = staff == null ? 1 : staff;
+  return st > 0.01 ? w / st : w;
+}
 
 const RES_INFO = {
   arable: 'Arable land', pasture: 'Pasture', forest: 'Forest', coal: 'Coal', iron: 'Iron', oil: 'Oil', fish: 'Fishing grounds',
@@ -84,8 +101,27 @@ const NEEDS = {
   basic: [{ goods: ['grain'], q: 0.003 }, { goods: ['fish', 'meat'], q: 0.0006 }, { goods: ['clothes'], q: 0.0007 }, { goods: ['coal', 'fuel'], q: 0.0006 }, { goods: ['salt'], q: 0.0002 }],
   everyday: [{ goods: ['fish', 'meat'], q: 0.0005 }, { goods: ['clothes'], q: 0.0005 }, { goods: ['furniture'], q: 0.0005 }, { goods: ['consumer'], q: 0.0005 }, { goods: ['fuel', 'coal'], q: 0.0005 },
     { goods: ['cannedFood'], q: 0.0003 }, { goods: ['paper'], q: 0.0002 }, { goods: ['fineClothes'], q: 0.0001 }],
-  luxury: [{ goods: ['luxuries'], q: 0.002 }, { goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }, { goods: ['fineClothes'], q: 0.0008 }, { goods: ['paper'], q: 0.0003 }],
+  // Comforts: what a household buys first once everyday needs are met (a radio, a better chair, a good suit,
+  // books, a watch). Bought up to COMFORTS.BASKETS times over before any finery.
+  luxury: [{ goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }, { goods: ['fineClothes'], q: 0.0008 }, { goods: ['paper'], q: 0.0003 }, { goods: ['luxuries'], q: 0.0003 }],
+  // Finery: what only the well-off buy, with what is left beyond a comfortable home (jewels, silver, fine
+  // wines and tailoring, the motor car and the grand piano).
+  finery: [{ goods: ['luxuries'], q: 0.002 }, { goods: ['fineClothes'], q: 0.0006 }, { goods: ['consumer'], q: 0.0008 }, { goods: ['furniture'], q: 0.0006 }],
 };
+// The luxury basket as it was before comforts and finery were told apart: only to read old saves' markets.
+const OLD_LUXURY_NEEDS = [{ goods: ['luxuries'], q: 0.002 }, { goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }, { goods: ['fineClothes'], q: 0.0008 }, { goods: ['paper'], q: 0.0003 }];
+// What people spend beyond everyday needs (65% of what is left; the rest is saved) goes first on comforts, up
+// to this many baskets of them, and only then on finery: a clerk buys a radio before a diamond.
+const COMFORTS = { SPEND: 0.65, BASKETS: 2 };
+// Baskets of comforts (luxM) and of finery (finM) a person buys with `rem` left after everyday needs.
+function topTiers(rem, Cl, Cf) {
+  const spend = Math.max(0, rem) * COMFORTS.SPEND, comf = Math.min(spend, COMFORTS.BASKETS * Cl);
+  return { luxM: comf / Math.max(1e-9, Cl), finM: (spend - comf) / Math.max(1e-9, Cf) };
+}
+// The standard of living the top tiers give (0-1): comforts in full make most of it, a basket of finery the rest.
+function topTierSol(lGot, fGot, Cl, Cf) {
+  return Math.min(1, 0.8 * Math.min(1, lGot / Math.max(1e-9, COMFORTS.BASKETS * Cl)) + 0.2 * Math.min(1, fGot / Math.max(1e-9, Cf)));
+}
 
 const FARM_JOBS = { laborers: 900, clerks: 50, landowners: 50 };
 const MINE_JOBS = { laborers: 900, clerks: 70, capitalists: 30 };
@@ -340,7 +376,7 @@ function seedNewIndustries(game, c) {
   const Nb = Math.max(c.pop || 0, ((D.clothes || 0) - 0.0005 * Ne) / 0.0007);
   const want = {};
   for (const g of NEW_GOODS) want[g] = 0;
-  for (const [tier, n] of [['basic', Nb], ['everyday', Ne], ['luxury', L]]) for (const gr of NEEDS[tier]) for (const g of gr.goods) if (g in want) want[g] += gr.q * n / gr.goods.length;
+  for (const [groups, n] of [[NEEDS.basic, Nb], [NEEDS.everyday, Ne], [OLD_LUXURY_NEEDS, L]]) for (const gr of groups) for (const g of gr.goods) if (g in want) want[g] += gr.q * n / gr.goods.length;
   const G = E.gov || {};
   for (const g in STATE_WORKS) if (g in want) want[g] += ((G.infrastructure || 0) * STATE_WORKS[g] + (E.construction || 0) * (BUILD_MATERIALS[g] || 0)) / GOODS[g].base;
   // Output per level as the save's own industries achieve it, by kind.
@@ -1102,6 +1138,8 @@ function provinceJobs(c, p) {
   const callable = c._draftShare != null && typeof provDraft === 'function' ? c.pop * c._draftShare : c.pop;
   const here = c._draftShare != null && typeof provDraft === 'function' ? pop * provDraft(p) : pop;
   J.soldiers += callable > 0 ? (c.armyWant != null ? c.armyWant : c.army) * here / callable : 0;
+  // The hands on building sites here (laborers): set each month from what is being built and paid (economy.js, step 4).
+  J.laborers += p.siteJ || 0;
   return J;
 }
 
@@ -1169,14 +1207,16 @@ function planCountryEconomy(game, c, rng) {
   const prod = T * (0.85 + c.policy.infrastructure * 0.05);
   // Estimate demand from a poor countryside and a better-paid urban share.
   const rural = clamp(0.8 - 0.18 * T, 0.35, 0.8);
-  const Cb = 0.123, Ce = 0.111, Cl = 0.33;
+  const Cb = 0.123, Ce = 0.111;
+  const baseCost = groups => groups.reduce((s, gr) => s + gr.q * gr.goods.reduce((a, g) => a + GOODS[g].base, 0) / gr.goods.length, 0);
+  const Cl = baseCost(NEEDS.luxury), Cf = baseCost(NEEDS.finery);
   const D = zeroGoods();
   const addTier = (groups, mult) => { for (const gr of groups) for (const g of gr.goods) D[g] += gr.q * mult / gr.goods.length; };
   const addGroup = (n, inc) => {
     const fb = Math.min(1, inc / Cb);
     const ev = clamp((inc - Cb) / Ce, 0, 1);
-    const lux = Math.max(0, inc - Cb - Ce) * 0.65 / Cl;
-    addTier(NEEDS.basic, n * fb); addTier(NEEDS.everyday, n * ev); addTier(NEEDS.luxury, n * lux);
+    const top = topTiers(inc - Cb - Ce, Cl, Cf);
+    addTier(NEEDS.basic, n * fb); addTier(NEEDS.everyday, n * ev); addTier(NEEDS.luxury, n * top.luxM); addTier(NEEDS.finery, n * top.finM);
   };
   addGroup(pop * rural, 0.11);
   addGroup(pop * (1 - rural), 0.5 * T);
@@ -1429,7 +1469,7 @@ function tickProduction(game, warmup) {
   if (!warmup) for (const c of alive) planInventories(c, c.econ._subQ, c.econ._relQ);
 
   // 2. Pop demand
-  for (const c of alive) { c.econ._dB = 0; c.econ._dE = 0; c.econ._dL = 0; }
+  for (const c of alive) { c.econ._dB = 0; c.econ._dE = 0; c.econ._dL = 0; c.econ._dF = 0; }
   for (const p of provs) {
     const E = game.countries[p.owner].econ;
     p.plan = {};
@@ -1437,22 +1477,22 @@ function tickProduction(game, warmup) {
       const N = p.pops[t];
       if (N < 1) { p.plan[t] = null; continue; }
       const I = Math.max(0, p.inc[t]);
-      const Cb = E.cost.basic, Ce = E.cost.everyday, Cl = E.cost.luxury;
+      const Cb = E.cost.basic, Ce = E.cost.everyday, Cl = E.cost.luxury, Cf = E.cost.finery;
       const B = I + Math.min(Math.max(0, p.wealth[t] || 0) * 0.3, Math.max(0, Cb + Ce - I));
       const fb = clamp(B / Cb, 0, 1);
       let rem = Math.max(0, B - fb * Cb);
       const fe = clamp(rem / Ce, 0, 1);
       rem = Math.max(0, rem - fe * Ce);
-      const luxM = Math.max(0, rem * 0.65 / Cl);
-      p.plan[t] = { fb, fe, luxM };
-      // Demand is linear in the three tiers: sum the people at each tier here, spread over the goods below
+      const { luxM, finM } = topTiers(rem, Cl, Cf);
+      p.plan[t] = { fb, fe, luxM, finM };
+      // Demand is linear in the four tiers: sum the people at each tier here, spread over the goods below
       // (one pass per nation instead of one per class and province: the cost of a good stays small).
-      E._dB += N * fb; E._dE += N * fe; E._dL += N * luxM;
+      E._dB += N * fb; E._dE += N * fe; E._dL += N * luxM; E._dF += N * finM;
     }
   }
   for (const c of alive) {
-    const E = c.econ, vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury, nb = E._dB, ne = E._dE, nl = E._dL;
-    for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi]; E.D[g] += nb * vb[g] + ne * ve[g] + nl * vl[g]; }
+    const E = c.econ, vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury, vf = E.vec.finery, nb = E._dB, ne = E._dE, nl = E._dL, nf = E._dF;
+    for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi]; E.D[g] += nb * vb[g] + ne * ve[g] + nl * vl[g] + nf * vf[g]; }
   }
 
   // 3. Government purchases & strategic stockpile accumulation
@@ -1536,13 +1576,23 @@ function tickAccounts(game, warmup) {
     if (!model.canSubsidize && E.subsidies && Object.keys(E.subsidies).length) E.subsidies = {};
     E._pva = pvaMap;
     cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)), barg: (E._barg = updateBargain(c)),
-      mwF: minWageFloor(c), wageSum: 0, headSum: 0, wHeadSum: 0, mwLow: 0, mwLifted: 0, mwShort: 0, mwExtra: 0 };
+      mwF: minWageFloor(c), wageSum: 0, headSum: 0, labWage: 0, labHeads: 0, poolW: 0, poolH: 0, mwLow: 0, mwLifted: 0, mwShort: 0, mwExtra: 0 };
   }
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ, P = E.pprod, PC = E.prices, effF = effFs[p.owner];
     const cv = cVals[p.owner], pvaMap = cv.pva, ownersOk = cv.ownersOk, M = cv.model, sFall = cv.sFall;
     const gross = p.gross || (p.gross = zeroPops());
     for (let i = 0; i < POP_KEYS.length; i++) gross[POP_KEYS[i]] = 0;
+    // The going wage here (per head weighted by skill): what this province's businesses would pay together,
+    // as their takings last month stood. Hands move to better pay within reach, so each business pays near it.
+    let poolW = 0, poolH = 0;
+    for (const b of p.buildings) {
+      const def = recipeOf(b), act = b.level * b.active * (b.staff == null ? 1 : b.staff);
+      if (!(act > 0.01)) continue;
+      const labShare = (BUILDINGS[b.t].kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg) * def.labF;
+      b._gw = Math.max(0, b.vaS || 0) * labShare * act; b._gh = wageHeadsPerLevel(def, p.fill, b.staff) * act;
+      poolW += b._gw; poolH += b._gh;
+    }
     for (const b of p.buildings) {
       const bdef = BUILDINGS[b.t], def = recipeOf(b);
       let rev = 0, cash = 0, inCost = 0, rva = 0;
@@ -1571,7 +1621,20 @@ function tickAccounts(game, warmup) {
       const vaA = act > 0.01 ? vaC / act : 0;
       if (act > 0.01) b.vaS = b.vaS == null ? vaA : b.vaS + (vaA - b.vaS) * s01;
       const labShare = (bdef.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg) * def.labF;
-      const wT = Math.max(0, b.vaS || 0) * labShare * (E.realWage || 1);
+      // The labor market: where a business takes in more than the province's going wage for its trades (above),
+      // others would gladly do the work for that wage, so its hands get only a share of the difference: what a
+      // rich mine or a field of scarce land makes beyond it is its owner's rent, not its hands' pay. Where it
+      // takes in less, its hands have no better job to go to (the jobs are taken) and take what it can pay.
+      const own = Math.max(0, b.vaS || 0) * labShare * (E.realWage || 1);
+      const wpl = wageHeadsPerLevel(def, p.fill, b.staff);
+      cv.poolW += own * act; cv.poolH += wpl * act;
+      // The going wage is what the province's other businesses pay (a rich mine alone in its province does not set
+      // its own going rate); where there are none, the nation's.
+      const oH = act > 0.01 && b._gh > 0 ? poolH - b._gh : poolH, oW = act > 0.01 && b._gh > 0 ? poolW - b._gw : poolW;
+      const going = oH > 1e-6 ? oW / oH * (E.realWage || 1) : E.wageW || 0;
+      // The hands' share of a rich business's rent rises and falls with what they can bargain (the labor law,
+      // the labor market and the labor movement: bargainParts).
+      const wT = going > 0 && own > going * wpl ? going * wpl + (own - going * wpl) * LABOR_MARKET.RENT_SHARE * cv.barg : own;
       if (!(b.wb >= 0)) b.wb = wT;
       b.wb += (wT - b.wb) * (wT > b.wb ? s015 : sFall);
       // The minimum wage (4c, step 4): the bill is lifted until the lowest-paid job earns the floor.
@@ -1599,9 +1662,11 @@ function tickAccounts(game, warmup) {
         if (WAGE_WEIGHT[t] < lo) { lo = WAGE_WEIGHT[t]; loHeads = h; }
       }
       if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += wages * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
+      // What a laborer earns in the nation's farms, mines and forests: the going rate on its building sites.
+      if (w > 0 && def.jobs.laborers) { const lh = def.jobs.laborers * p.fill.laborers; cv.labWage += wages * lh / w; cv.labHeads += lh * b.level * b.active; }
       // The average wage per head in buildings (the minimum wage is set from it) and the low-paid it lifts.
       const lvlA = b.level * b.active;
-      cv.wageSum += wages; cv.headSum += heads * lvlA; cv.wHeadSum += w * lvlA; cv.mwLow += loHeads * lvlA;
+      cv.wageSum += wages; cv.headSum += heads * lvlA; cv.mwLow += loHeads * lvlA;
       if (mwGain > 0) cv.mwLifted += loHeads * lvlA;
       if (b.mw && wages < targetWages * 0.999) cv.mwShort += loHeads * lvlA;
       const owner = def.jobs.capitalists ? 'capitalists' : 'landowners';
@@ -1644,8 +1709,9 @@ function tickAccounts(game, warmup) {
   for (const c of alive) {
     const E = c.econ, cv = cVals[c.id];
     if (cv.headSum > 0) { const a = cv.wageSum / cv.headSum; E.wageAvg = E.wageAvg > 0 ? E.wageAvg + (a - E.wageAvg) * sAvg : a; }
-    // Pay per weighted head (a laborer counts 1, a clerk 2.5): what owners weigh against machines (14j).
-    if (cv.wHeadSum > 0) { const a = cv.wageSum / cv.wHeadSum; E.wageW = E.wageW > 0 ? E.wageW + (a - E.wageW) * sAvg : a; }
+    // Pay per weighted head (a laborer counts 1, a clerk 2.5) at the provinces' going wages: what owners weigh against machines (14j).
+    if (cv.poolH > 0) { const a = cv.poolW / cv.poolH; E.wageW = E.wageW > 0 ? E.wageW + (a - E.wageW) * sAvg : a; }
+    if (cv.labHeads > 0) { const a = cv.labWage / cv.labHeads; E.labPay = E.labPay > 0 ? E.labPay + (a - E.labPay) * sAvg : a; }
     E.minWage = cv.mwF > 0 ? { floor: cv.mwF, lifted: cv.mwLow > 0 ? cv.mwLifted / cv.mwLow : 0, short: cv.mwLow > 0 ? cv.mwShort / cv.mwLow : 0, extra: E.gdpNew > 0 ? cv.mwExtra / E.gdpNew : 0 } : null;
   }
   // Public works (4c, step 2) hire the jobless of each province, in proportion to how many there are.
@@ -1682,8 +1748,19 @@ function tickAccounts(game, warmup) {
       soldiers: N.soldiers > 0 ? G.military * 0.5 / N.soldiers * rw : 0,
       clerks: N.clerks > 0 ? (G.education * 0.7 + (G.health || 0) * 0.7) / N.clerks * rw : 0,
       clergy: N.clergy > 0 ? (G.education * 0.3 + G.admin * theo) / N.clergy * rw : 0,
-      laborers: N.laborers > 0 ? (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0)) / N.laborers * rw : 0,
+      // Laborers' state pay is paid where the work is: on the building sites (below, p.siteK).
+      laborers: 0,
     };
+    // The wages of construction (half of what is built: works, railways, houses), of the roads and upkeep
+    // the infrastructure budget pays for, and the public works money that found no jobless to hire. Each
+    // province's share is paid to the laborers there and hires hands: as many as the money pays at a laborer's
+    // going wage in the nation's farms, mines and forests. The hands are taken on next month, from the
+    // province's jobless and peasants, like any job.
+    E.sitePot = (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0)) * rw;
+    // Where no laborer works a farm, mine or forest, the going wage per head of unskilled weight; failing that,
+    // what a peasant's plot gives (what a hand would give up to come).
+    E.sitePay = Math.max(1e-6, E.labPay > 0 ? E.labPay : E.wageW > 0 ? E.wageW : (E.incType && E.incType.peasants) || 0);
+    E.siteHands = E.sitePot / E.sitePay;
     // The hands on public works: their work is output.
     const pwOut = (E.pwHired || 0) * (E.pwPay || 0);
     E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
@@ -1741,6 +1818,35 @@ function tickAccounts(game, warmup) {
       }
     }
   }
+  // The building sites: each province's share of the construction wages (above), from the works, railways and
+  // houses going up there; roads, upkeep and unspent public works pay go where the laborers are (by population
+  // in a nation without any). All of it is paid: in a province with no laborers yet, the peasants who will be
+  // taken on are paid (siteClassOf). Sum of p.siteK over a nation = E.sitePot.
+  const siteAt = {}, siteSum = {}, siteW = {}, siteWByPop = {};
+  for (const c of alive) {
+    const E = c.econ;
+    let at = 0;
+    for (const pr of E.projects || []) { const k = pr.cost / ECON.BUILD_MONTHS * 0.5; siteAt[pr.prov] = (siteAt[pr.prov] || 0) + k; at += k; }
+    for (const l of E.lines || []) if (l.extra && l.spend > 0) { const k = l.spend * 0.5; siteAt[l.prov] = (siteAt[l.prov] || 0) + k; at += k; }
+    siteSum[c.id] = at; siteW[c.id] = 0; siteWByPop[c.id] = 0;
+  }
+  for (const p of provs) {
+    const k = (p._houseK || 0) * 0.5;
+    if (k > 0) { siteAt[p.id] = (siteAt[p.id] || 0) + k; siteSum[p.owner] += k; }
+    siteW[p.owner] += p.pops.laborers || 0; siteWByPop[p.owner] += p.pop;
+  }
+  const siteLeft = {}, siteScale = {};
+  for (const c of alive) {
+    const E = c.econ, pot = E.sitePot / (E.realWage || 1), at = siteSum[c.id];
+    siteScale[c.id] = at > pot ? pot / at : 1;
+    siteLeft[c.id] = Math.max(0, pot - at);
+  }
+  for (const p of provs) {
+    const E = game.countries[p.owner].econ, rw = E.realWage || 1, byLab = siteW[p.owner] >= 1;
+    const share = byLab ? (p.pops.laborers || 0) / siteW[p.owner] : p.pop / Math.max(1, siteWByPop[p.owner]);
+    p.siteK = ((siteAt[p.id] || 0) * siteScale[p.owner] + siteLeft[p.owner] * share) * rw;
+    p.siteJ = p.siteK / E.sitePay;
+  }
   // Pops: taxes, spending, savings, standard of living.
   for (const c of alive) {
     const E = c.econ;
@@ -1764,7 +1870,7 @@ function tickAccounts(game, warmup) {
       const t = POP_KEYS[ti];
       const N = p.pops[t];
       const plan = p.plan[t];
-      const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0);
+      const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0) + (p.siteK > 0 && t === siteClassOf(p) ? p.siteK : 0);
       const st = POP_TYPES[t].strata, mult = incomeTaxMult(st, prog), tax = Math.min(TAX_MIX.MAX_RATE, pol.tax * mult) * reach;
       if (grossT > 0) { E.taxGross += grossT * reach * (pol.tax > 0 ? tax / reach / pol.tax : mult); E.taxBy[st] += grossT * reach; owed += grossT * tax / reach; }
       let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;
@@ -1777,16 +1883,16 @@ function tickAccounts(game, warmup) {
       if ((t === 'capitalists' || t === 'landowners') && E.bondPC) net += E.bondPC * N;
       if (N < 1 || !plan) { p.inc[t] = 0; p.sol[t] = 0; continue; }
       if (cv.bHad == null) {
-        const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury;
-        let bh = 0, eh = 0, lh = 0;
-        for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi], fp = F[g] * PC[g]; bh += vb[g] * fp; eh += ve[g] * fp; lh += vl[g] * fp; }
-        cv.bHad = bh; cv.eHad = eh; cv.lHad = lh;
+        const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury, vf = E.vec.finery;
+        let bh = 0, eh = 0, lh = 0, fh = 0;
+        for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi], fp = F[g] * PC[g]; bh += vb[g] * fp; eh += ve[g] * fp; lh += vl[g] * fp; fh += vf[g] * fp; }
+        cv.bHad = bh; cv.eHad = eh; cv.lHad = lh; cv.fHad = fh;
       }
-      const fb = plan.fb, fe = plan.fe, luxM = plan.luxM;
+      const fb = plan.fb, fe = plan.fe, luxM = plan.luxM, finM = plan.finM || 0;
       const bVal = cv.bVal, eVal = cv.eVal;
       // What each tier's basket costs as it was supplied (cv.bHad, eHad, lHad, summed once a nation).
-      const bGot = fb * cv.bHad, eGot = fe * cv.eHad, lGot = luxM ? luxM * cv.lHad : 0;
-      const spend = bGot + eGot + lGot;
+      const bGot = fb * cv.bHad, eGot = fe * cv.eHad, lGot = luxM ? luxM * cv.lHad : 0, fGot = finM ? finM * cv.fHad : 0;
+      const spend = bGot + eGot + lGot + fGot;
       // Incomes and spending are monthly rates; what is saved over this step is an amount.
       // The excise is paid on what is bought: what is left to save and to spend next month falls.
       E.exciseGross += spend * N * reach; owed += spend * N * exc;
@@ -1801,7 +1907,7 @@ function tickAccounts(game, warmup) {
       }
       p.wealth[t] = clamp(p.wealth[t] + perStep(saved), 0, Math.max(0, yearlyOf(incPC)) * 2 + 5);
       const fbA = bVal > 0 ? bGot / bVal : 1, feA = eVal > 0 ? eGot / eVal : 1;
-      const lux = Math.min(1, lGot / (E.cost.luxury * 3));
+      const lux = topTierSol(lGot, fGot, E.cost.luxury, E.cost.finery);
       p.fb = p.fb || {};
       p.fb[t] = fbA;
       p.sol[t] = clamp(45 * fbA + 30 * feA + 25 * lux + healthCareOf(c, t) * 6 - 2, 0, 100);
@@ -2182,7 +2288,10 @@ function buildingProspects(game, c) {
     const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
     const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(rec.i);
     const g0 = Object.keys(def.out)[0];
-    out[i] = { t, m: rec.i, prov, va, cost: price, roi: yearlyOf(va) / price, scarcity: P[g0] / GOODS[g0].base, reason: prov ? null : def.res ? `No free ${RES_INFO[def.res].toLowerCase()}` : 'No province' };
+    // What the owners keep: value added less the going wage of the hands it would hire (the labor market).
+    const wageBill = E.wageW > 0 ? E.wageW * wageHeadsPerLevel(rec, null, 1) : va * ECON.LABOR_SHARE;
+    const own = va - wageBill;
+    out[i] = { t, m: rec.i, prov, va, cost: price, roi: yearlyOf(va) / price, ownRoi: yearlyOf(own) / price, scarcity: P[g0] / GOODS[g0].base, reason: prov ? null : def.res ? `No free ${RES_INFO[def.res].toLowerCase()}` : 'No province' };
   }
   return out;
 }
@@ -2366,10 +2475,10 @@ function invest(game, c, kind) {
       if (!o.prov || o.prov.pops.peasants <= 1500 || o.va <= 0 || pendingFor(c, o)) continue;
       // Private capital chases owner returns; the state builds what is scarce (and follows active plans).
       const rw = !isPriv && typeof regimeInvestWeight === 'function' ? regimeInvestWeight(game, c, o.t) : 1;
-      const score = isPriv ? o.roi * 0.35 : o.roi * Math.pow(o.scarcity, 1.5) * rw;
+      const score = isPriv ? o.ownRoi : o.roi * Math.pow(o.scarcity, 1.5) * rw;
       if (score > bs) { bs = score; best = o; }
     }
-    if (!best || (isPriv ? best.roi * 0.35 < 0.08 : best.roi < 0.06)) return;
+    if (!best || (isPriv ? best.ownRoi < 0.08 : best.roi < 0.06)) return;
     if (E[pool] < best.cost) return;
     E[pool] -= best.cost;
     startProject(game, c, best.t, best.prov, best.cost, kind, best.m);
