@@ -8783,6 +8783,107 @@ test('music: the mood comes from the player\'s nation and the instruments from t
   assert(r.year === 1876, 'the year is the calendar\'s: ' + r.year);
 });
 
+// The 1836 start, step 1 (ROADMAP 14d): a game reads its starting content from an era record.
+test('eras as data: the 1950 era is complete, a game reads its era, and the era travels in saves and with new nations', () => {
+  const { run: runEra } = loadGame();
+  const r = runEra(`(() => {
+    const out = { bad: [] };
+    // Every era names what the game needs, in the game's own words.
+    for (const key in ERAS) {
+      const E = ERAS[key];
+      if (E.key !== key || !Number.isFinite(E.startYear) || !E.priceLabel) out.bad.push(key + ': key, start year or price label');
+      for (const gv of GOV_ORDER) {
+        if (!(E.govWeights[gv] >= 0)) out.bad.push(key + ': no weight for ' + gv);
+        const P = E.lawPresets[gv];
+        if (!P) { out.bad.push(key + ': no laws for ' + gv); continue; }
+        for (const cat of LAW_KEYS) if (!LAW_CATS[cat].opts[P[cat]]) out.bad.push(key + ': ' + gv + ' has no valid ' + cat + ' law');
+      }
+      for (const gv in E.govWeights) if (!GOVS[gv]) out.bad.push(key + ': unknown government ' + gv);
+      for (const id of E.tech.known) if (!TECHS[id]) out.bad.push(key + ': unknown technology ' + id);
+      for (let i = 1; i < E.tech.lead.length; i++) if (!(E.tech.lead[i][0] < E.tech.lead[i - 1][0])) out.bad.push(key + ': technology leads must fall');
+      for (const g of E.goods.locked) if (!GOODS[g]) out.bad.push(key + ': unknown good ' + g);
+      const S = E.society;
+      for (const k of ['techLevel', 'regimeAge', 'approval', 'stability', 'unrest', 'treasury']) if (!(S[k] && S[k][0] <= S[k][1])) out.bad.push(key + ': society.' + k);
+    }
+    out.goods1950 = GOOD_KEYS.every(g => eraHasGood(ERAS['1950'], g));
+    out.alias = LAW_PRESETS === ERAS['1950'].lawPresets;
+
+    // The default is the 1950 era, and naming it changes nothing.
+    const opts = { size: 'small', countries: 8 };
+    const a = createGame('era-a', Object.assign({}, opts)), b = createGame('era-a', Object.assign({ era: '1950' }, opts)), b2 = createGame('era-a', Object.assign({ era: 1950 }, opts));
+    out.def = [a.era, a.startYear, gameDate(a, 0)].join('|');
+    const sig = g => JSON.stringify([g.countries, g.world.provinces.map(p => [p.owner, p.pops, p.lit, p.rail, p.port, p.buildings]), g.rng.getState()]);
+    out.same = sig(a) === sig(b) && sig(a) === sig(b2);
+    out.noMark = a.countries.every(c => !('era' in c));
+    const d = JSON.parse(serializeGame(a));
+    out.saved = d.era;
+    delete d.era; // a save from before eras existed
+    const old = deserializeGame(JSON.stringify(d));
+    out.oldSave = [old.era, old.startYear].join('|');
+    try { createGame('era-a', Object.assign({ era: '1066' }, opts)); out.unknown = 'made a world'; } catch (e) { out.unknown = String(e.message); }
+
+    // A second era, for this test only: an earlier year, one form of government, one technology known by
+    // all, poorer and less lettered societies, no railways, and other laws for the crown.
+    const T = JSON.parse(JSON.stringify(ERAS['1950']));
+    T.key = 'test'; T.startYear = 1836; T.priceLabel = '1836 = 100';
+    for (const gv in T.govWeights) T.govWeights[gv] = gv === 'absMonarchy' ? 1 : 0;
+    T.tech.known = ['massLiteracy']; T.tech.lead = [];
+    T.society.techLevel = [0.2, 0.5]; T.society.regimeAge = [600, 900]; T.society.literacy.max = 0.12;
+    T.lines.rail = { base: 0, perTech: 0, perInfra: 0, min: 0, max: 0, main: 0, capitalTech: 99 };
+    T.lawPresets.absMonarchy.suffrage = 'none'; T.lawPresets.democracy.suffrage = 'property';
+    ERAS.test = T;
+    const g = createGame('era-a', Object.assign({ era: 'test' }, opts));
+    setPlayer(g, 0);
+    const cs = g.countries;
+    out.t = {
+      era: g.era, date: gameDate(g, 0), label: eraOf(g).priceLabel,
+      govs: [...new Set(cs.map(c => c.gov))].join(),
+      marked: cs.every(c => c.era === 'test'),
+      techs: [...new Set(cs.map(c => c.research.done.join()))].join('/'),
+      maxTech: Math.max(...cs.map(c => c.tech)), minAge: Math.min(...cs.map(c => c.monthsInRegime)),
+      maxLit: Math.max(...g.world.provinces.filter(p => p.owner >= 0).map(p => p.lit)),
+      rails: g.world.provinces.reduce((s, p) => s + (p.rail || 0), 0), railsDefault: a.world.provinces.reduce((s, p) => s + (p.rail || 0), 0),
+      suffrage: [...new Set(cs.map(c => c.laws.suffrage))].join(),
+      // The laws are measured against the era's own constitution: a new nation's net effect is nothing.
+      lawFx: Math.max(...cs.map(c => Math.max(...Object.values(lawFx(c)).map(Math.abs)))),
+    };
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    out.t.sane = __saneEra(g);
+    out.t.dateAfter = gameDate(g, g.month);
+    const back = deserializeGame(serializeGame(g));
+    out.t.loaded = [back.era, back.startYear, back.countries.every(c => c.era === 'test')].join('|');
+    // A regime change takes the new regime's laws from the nation's era, and a nation that breaks away keeps the era.
+    const c = cs.filter(x => x.alive).sort((x, y) => y.provinceCount - x.provinceCount)[0];
+    changeGovernment(g, c, 'democracy', 'reform');
+    out.t.newRegime = c.laws.suffrage;
+    const mine = g.world.provinces.filter(p => p.owner === c.id && p.id !== c.capital).sort((x, y) => x.pop - y.pop);
+    const N = spawnSplitNation(g, c, [mine[0].id], {}).nation;
+    out.t.split = N ? [N.era, N.gov, N.laws.suffrage].join('|') : 'no nation';
+    delete ERAS.test;
+    return out;
+  })()`.replace('__saneEra(g)', "g.countries.filter(c => c.alive).every(c => Number.isFinite(c.gdp) && c.gdp > 0 && Number.isFinite(c.stability))"));
+  assert(!r.bad.length, 'era records: ' + r.bad.join('; '));
+  assert(r.goods1950, 'the 1950 era makes every good from the start');
+  assert(r.alias, 'LAW_PRESETS is the 1950 era\'s table');
+  assert(r.def === '1950|1950|Jan 1950', 'a game with no era named is a 1950 world: ' + r.def);
+  assert(r.same, 'naming the 1950 era gives the same world as naming none');
+  assert(r.noMark, '1950 nations carry no era mark (saves and fingerprints stay as they were)');
+  assert(r.saved === '1950' && r.oldSave === '1950|1950', 'a save names its era, and one from before eras is a 1950 world: ' + r.saved + ' ' + r.oldSave);
+  assert(/Unknown era/.test(r.unknown), 'an unknown era is refused: ' + r.unknown);
+  const t = r.t;
+  assert(t.era === 'test' && /1836$/.test(t.date) && /1837$/.test(t.dateAfter) && t.label === '1836 = 100', 'the era sets the year and the price label: ' + [t.era, t.date, t.dateAfter, t.label]);
+  assert(t.govs === 'absMonarchy', 'the era\'s government weights decide who rules at the start: ' + t.govs);
+  assert(t.marked, 'nations outside the 1950 era carry their era');
+  assert(t.techs === 'massLiteracy', 'every nation knows the era\'s technologies and no others: ' + t.techs);
+  assert(t.maxTech <= 0.5 && t.minAge >= 600 && t.maxLit <= 0.12, 'the era\'s societies: ' + [t.maxTech, t.minAge, t.maxLit]);
+  assert(t.rails === 0 && t.railsDefault > 0, 'the era decides the railways already laid: ' + t.rails + ' against ' + t.railsDefault);
+  assert(t.suffrage === 'none' && t.lawFx === 0, 'nations start from the era\'s laws and are measured against them: ' + t.suffrage + ' ' + t.lawFx);
+  assert(t.sane, 'a year in the test era runs clean');
+  assert(t.loaded === 'test|1836|true', 'the era travels in saves: ' + t.loaded);
+  assert(t.newRegime === 'property', 'a new regime takes its laws from the nation\'s era: ' + t.newRegime);
+  assert(/^test\|/.test(t.split) && t.split !== 'no nation', 'a nation that breaks away keeps the era: ' + t.split);
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

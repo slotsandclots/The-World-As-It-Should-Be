@@ -39,20 +39,22 @@ function infraFactor(p, def) {
 // Seed the lines a nation starts with: the capital and the most populous provinces get railways first,
 // the largest coastal provinces ports, more where technology and infrastructure spending are higher.
 function seedLines(game) {
+  // How far the lines reach at the start is the era's (eras.js, lines).
+  const RL = eraOf(game).lines.rail, PL = eraOf(game).lines.port;
   for (const c of game.countries) {
     const provs = game.world.provinces.filter(p => p.owner === c.id);
     if (!provs.length) continue;
-    const share = clamp(0.1 + 0.25 * (c.tech || 1) + 0.03 * ((c.policy && c.policy.infrastructure) || 3), 0.1, 0.9);
+    const share = clamp(RL.base + RL.perTech * (c.tech || 1) + RL.perInfra * ((c.policy && c.policy.infrastructure) || 3), RL.min, RL.max);
     const byPop = provs.slice().sort((a, b) => (b.id === c.capital) - (a.id === c.capital) || b.pop - a.pop);
     // A branch line into the leading share of provinces, a main line into the leading part of those.
-    const n1 = Math.round(provs.length * share), n2 = Math.round(provs.length * share * share * 0.6);
+    const n1 = Math.round(provs.length * share), n2 = Math.round(provs.length * share * share * RL.main);
     for (let i = 0; i < byPop.length; i++) byPop[i].rail = (i < n1 ? 1 : 0) + (i < n2 ? 1 : 0);
     const cap = game.world.provinces[c.capital];
-    if (cap && (c.tech || 1) > 1.2 && cap.rail < INFRA.MAX) cap.rail++;
+    if (cap && (c.tech || 1) > RL.capitalTech && cap.rail < INFRA.MAX) cap.rail++;
     const coast = byPop.filter(p => p.coastal);
     for (const p of provs) p.port = 0;
-    const nPorts = Math.max(coast.length ? 1 : 0, Math.round(coast.length * clamp(0.2 + 0.15 * (c.tech || 1), 0.2, 0.6)));
-    for (let i = 0; i < nPorts; i++) coast[i].port = i === 0 ? ((c.tech || 1) > 1.3 ? 3 : 2) : i < 3 ? 2 : 1;
+    const nPorts = Math.max(coast.length ? 1 : 0, Math.round(coast.length * clamp(PL.base + PL.perTech * (c.tech || 1), PL.min, PL.max)));
+    for (let i = 0; i < nPorts; i++) coast[i].port = i === 0 ? ((c.tech || 1) > PL.greatTech ? 3 : 2) : i < 3 ? 2 : 1;
   }
   game.linesSeeded = true;
 }
