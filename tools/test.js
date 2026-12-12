@@ -1552,6 +1552,40 @@ test('migration moves more cheaply along railways: a shorter way home, more set 
   assert(!r.S0.bad.length && !r.S3.bad.length, 'sane: ' + r.S0.bad.concat(r.S3.bad).join(', '));
 });
 
+test('the price wedge for distance: far from the capital and off the railways, works buy more carriage; railways cut it and the ministries count it (13f step 2)', () => {
+  const r = run(`(() => {
+    const w = createGame('haul1', { model: 'continents', size: 'large', countries: 8 });
+    ensureLines(w); for (const p of w.world.provinces) { p.rail = 0; p.port = 0; }
+    tick(w); w.pending.length = 0;
+    const n = w.countries.filter(x => x.alive).sort((a, b) => provincesOf(w, b.id).length - provincesOf(w, a.id).length)[0];
+    const ps = provincesOf(w, n.id), cap = w.world.provinces[n.capital];
+    updateReach(w, n);
+    const far = ps.filter(p => isFinite(p._conn) && p.buildings && p.buildings.some(b => b.level > 0 && BUILDINGS[b.t].in.transport)).sort((a, b) => b._conn - a._conn)[0];
+    const hFar = haulFactor(far), hCap = haulFactor(cap);
+    // One month's production, the far province's carriage bought against its recipe's rate.
+    tick(w); w.pending.length = 0;
+    const bought = far.buildings.reduce((s, b) => s + ((b.inQ && b.inQ.transport) || 0), 0), recipe = far._carry;
+    // Investors see it: the same works is worth less to build far away than by the capital.
+    const t = far.buildings.find(b => b.level > 0 && BUILDINGS[b.t].in.transport).t;
+    const keep = far._conn; far._conn = 0; const near = prospectOf(n, t, far, 0); far._conn = keep; const there = prospectOf(n, t, far, 0);
+    const vaOf = x => x && typeof x === 'object' ? (x.va != null ? x.va : x.roi) : x;
+    // A railway toward it: the ministries count the carriage it saves.
+    const offers = ps.map(p => lineOffer(w, n, p, 'rail')).filter(o => !o.blocked);
+    const haulGain = Math.max(...offers.map(o => o.haulGain || 0));
+    // Railed everywhere, no province pays the wedge beyond its own port-less isolation.
+    for (const p of ps) p.rail = 3; updateReach(w, n);
+    const railed = haulFactor(far);
+    return { hFar, hCap, bought, recipe, near: vaOf(near), there: vaOf(there), haulGain, railed, conn: far._conn, bad: __sane(w) };
+  })()`);
+  assert(r.hCap === 1, 'the capital pays no wedge');
+  assert(r.hFar > 1.2, 'a far province without railways buys more carriage: ' + JSON.stringify(r));
+  assert(r.recipe > 0 && Math.abs(r.bought / r.recipe - r.hFar) < 0.02 * r.hFar, 'its works buy the recipe\'s carriage times the wedge: ' + JSON.stringify(r));
+  assert(r.there < r.near, 'investors see the extra carriage in the province they weigh: ' + JSON.stringify(r));
+  assert(r.haulGain > 0, 'a railway toward the far provinces saves carriage, and the ministries count it: ' + JSON.stringify(r));
+  assert(r.railed < r.hFar, 'railways cut the wedge: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
 test('refugees flee the fighting: home first, then abroad by the host\'s stance; the closed border kills, and they come home after the war', () => {
   const r = run(`(() => { const g = createGame('ref1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
@@ -5093,11 +5127,14 @@ test('railway upkeep: paid first from the line fund; a network left unpaid decay
         const lvl = p[kind] || 0;
         if (!lvl || linePending(n, p, kind)) continue;
         const est = lineTaxGain(w, n, p, kind, -1);
+        const haul0 = ps.map(q => haulFactor(q));
         p[kind] = lvl - 1; updateReach(w, n);
         const lost = taxDiff(before, -1), out = lineGain(p, kind);
+        // The carriage the works of every province would buy more of, their way to the market lengthened (13f step 2).
+        const carried = yearlyOf(ps.reduce((s, q, i) => s + Math.max(0, haulFactor(q) - haul0[i]) * (q._carry || 0), 0) * N.prices.transport);
         p[kind] = lvl; updateReach(w, n);
         worstErr = Math.max(worstErr, Math.abs(est - lost) / Math.max(1, lost, est));
-        cands.push({ id: p.id, kind, lvl, tax: lost, v: (out + lost) / levelUpkeep(n, p, kind, lvl) });
+        cands.push({ id: p.id, kind, lvl, tax: lost, v: (out + lost + carried) / levelUpkeep(n, p, kind, lvl) });
       }
       // Building: the same reckoning one level up, where it can still go up.
       for (const p of ps.slice(0, 8)) for (const kind of ['rail', 'port']) {
