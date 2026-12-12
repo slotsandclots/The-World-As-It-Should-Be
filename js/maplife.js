@@ -1637,7 +1637,10 @@ function lifeInstall() {
   UI.onMapMove = function (e) {
     if (MapLife.active() && App.game) {
       const wr = document.getElementById('map-wrap').getBoundingClientRect();
-      const x = e.clientX - wr.left, y = e.clientY - wr.top, h = MapLife.hitAt(x, y);
+      const x = e.clientX - wr.left, y = e.clientY - wr.top;
+      // In the trade or capital map mode the mode's own lines come first: they are what the player chose to look at.
+      const line = UI.mapMode === 'trade' ? UI.tradeLineAt(x, y) : UI.mapMode === 'capital' && UI.capitalLineAt ? UI.capitalLineAt(x, y) : null;
+      const h = line ? null : MapLife.hitAt(x, y);
       if (h) {
         const tip = document.getElementById('map-tooltip');
         tip.innerHTML = MapLife.tipHtml(h);
