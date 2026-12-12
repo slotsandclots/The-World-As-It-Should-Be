@@ -294,15 +294,9 @@ function lawSupport(game, c, cat, opt) {
   const cur = lawOpt(cat, c.laws[cat]).pos, nxt = lawOpt(cat, opt).pos;
   const d = (pt, p) => Math.hypot(pt.econ - p[0], pt.auth - p[1]);
   if (g.elections === 'free' && c.lastElection && !c.lastElection.sham) {
+    const V = lawVoters(game, c, cat, opt);
     let yes = 0, tot = 0;
-    const gov = new Set([c.rulingParty, ...((c.coalition && c.coalition.partners) || []).map(p => p.id)]);
-    for (const r of c.lastElection.results) {
-      const party = c.parties.find(p => p.id === r.id);
-      if (!party) continue;
-      tot += r.seats;
-      const gain = d(party, cur) - d(party, nxt) + (gov.has(r.id) ? 0.25 : 0);
-      if (gain > 0) yes += r.seats;
-    }
+    for (const v of V) { tot += v.seats; if (v.yes) yes += v.seats; }
     // Waverers bought by the firms' lobbying (firms.js, the bill before the house only).
     return tot ? clamp(yes / tot + firmSwayOf(game, c, cat, opt), 0, 1) : 0.5;
   }
@@ -320,6 +314,146 @@ function lawSupport(game, c, cat, opt) {
 }
 
 function firmSwayOf(game, c, cat, opt) { return typeof firmSway === 'function' ? firmSway(game, c, cat, opt) : 0; }
+
+// The parties in parliament and how each votes on a law reform: for, if the law moves toward its own
+// position (the governing parties back their government unless it goes clearly against them), or if
+// the government won its votes with a promise for this bill (lawPromise). A free state only.
+// [{ id, name, color, seats, gain, gov, yes, promised }]
+function lawVoters(game, c, cat, opt) {
+  if (!c.lastElection || !c.lastElection.results) return [];
+  const cur = lawOpt(cat, c.laws[cat]).pos, nxt = lawOpt(cat, opt).pos;
+  const d = (pt, p) => Math.hypot(pt.econ - p[0], pt.auth - p[1]);
+  const gov = new Set([c.rulingParty, ...((c.coalition && c.coalition.partners) || []).map(p => p.id)]);
+  const R = c.reform, P = R && R.cat === cat && R.opt === opt && R.promised ? R.promised : null;
+  // A party won over with a promise votes for the bill only while that promise still waits for it.
+  const bill = cat + ':' + opt;
+  const waiting = id => (c.promises || []).some(x => x.pending && x.lawBill === bill && x.party === id);
+  const out = [];
+  for (const r of c.lastElection.results) {
+    const party = c.parties.find(p => p.id === r.id);
+    if (!party) continue;
+    const gain = d(party, cur) - d(party, nxt) + (gov.has(r.id) ? 0.25 : 0);
+    const promised = !!(P && P[r.id]) && waiting(r.id), dealt = !!(R && R.cat === cat && R.opt === opt && R.dealt && R.dealt[r.id]);
+    out.push({ id: r.id, name: party.name, color: party.color, seats: r.seats, gain, gov: gov.has(r.id), yes: gain > 0 || promised || dealt, promised, dealt });
+  }
+  return out;
+}
+
+// Promises for a law reform (political economy, step 4; as for a budget, budgetbill.js): a party voting
+// against a bill in parliament can be won over with a promise on the budget line it cares about most,
+// held for two years at no worse than it stands today. It binds only once the law passes (enactLaw); if
+// the bill fails or is withdrawn it lapses, no betrayal. Broken, the party will not take our word for five
+// years and the public sees a pledge broken (breakPromise). Only a party not far against the law takes one.
+const LAW_PROMISE = {
+  REACH: -0.3,    // a party whose stake in the law is worse than this will not be bought with a promise
+  AI_ROOM: 0.6,   // an AI government whose deficit is past this share of what lenders will fund makes no costly promise
+  DEAL_REACH: -0.2, // money for its regions wins only a party less against the law than this (a promise reaches further)
+};
+// Money for a party's regions as a deal for a law (as for a budget, budgetbill.js budgetDeal): the same price
+// per share of the seats, spent in the provinces the party won, in wages and contracts (moneyForRegions).
+function lawDealCost(game, c, v) {
+  const tot = (c.lastElection && c.lastElection.results || []).reduce((t, r) => t + r.seats, 0) || 1;
+  return BUDGET_BILL.DEAL * (v.seats / tot) * (c.gdpNom || c.gdp);
+}
+function lawDealRefusal(game, c, v) {
+  if (v.yes) return null;
+  if (v.gain <= LAW_PROMISE.DEAL_REACH) return 'The law goes too far against them for money to win them over.';
+  return null;
+}
+function lawDeal(game, c, id) {
+  const R = c.reform;
+  if (!R) return { ok: false, msg: 'No reform is before parliament.' };
+  if (!(GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham)) return { ok: false, msg: 'Only a parliament votes party by party.' };
+  const v = lawVoters(game, c, R.cat, R.opt).find(x => String(x.id) === String(id));
+  if (!v) return { ok: false, msg: 'No such party in parliament.' };
+  if (v.yes) return { ok: false, msg: `${v.name} already back the bill.` };
+  const no = lawDealRefusal(game, c, v);
+  if (no) return { ok: false, msg: `${v.name}: ${no}` };
+  const cost0 = lawDealCost(game, c, v);
+  if (c.treasury - cost0 < -(c.gdpNom || c.gdp)) return { ok: false, msg: 'The treasury cannot borrow any more.' };
+  const landed = moneyForRegions(game, c, v.id, cost0);
+  if (!(landed.amt > 0)) return { ok: false, msg: `${v.name}: there is no one in their regions for the money to reach.` };
+  const cost = dealPaid(game, c, landed);   // only what reached people leaves the treasury (budgetbill.js)
+  R.dealt = Object.assign({}, R.dealt, { [v.id]: true });
+  R.support = lawSupport(game, c, R.cat, R.opt);
+  if (game.stats) game.stats.lawDeals = (game.stats.lawDeals || 0) + 1;
+  const law = LAW_CATS[R.cat].opts[R.opt].name;
+  logNews(game, `${c.name}: the ${v.name} back "${law}" in return for money for their regions${landed.where ? `, ${landed.where}` : ''}.`, 'gov', [c.id]);
+  return { ok: true, msg: `${v.name} will vote for "${law}": ${fmtMoney(cost)} for their regions${landed.where ? ` (${landed.where})` : ''}.` };
+}
+function lawPromiseRefusal(game, c, v) {
+  if (v.yes) return null;
+  if (typeof partyDistrustOf === 'function' && partyDistrustOf(game, c, v.id) > 0) return 'We broke a promise to them lately: they will not take our word.';
+  if (v.gain <= LAW_PROMISE.REACH) return 'The law goes too far against them for a promise to win them over.';
+  return null;
+}
+function lawPromiseTerm(game, c, v) {
+  return typeof budgetPromiseTerm === 'function' ? budgetPromiseTerm(game, c, { id: v.id }, Object.assign({}, c.policy)) : null;
+}
+function lawPromise(game, c, id) {
+  const R = c.reform;
+  if (!R) return { ok: false, msg: 'No reform is before parliament.' };
+  if (!(GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham)) return { ok: false, msg: 'Only a parliament votes party by party.' };
+  const v = lawVoters(game, c, R.cat, R.opt).find(x => String(x.id) === String(id));
+  if (!v) return { ok: false, msg: 'No such party in parliament.' };
+  if (v.yes) return { ok: false, msg: `${v.name} already back the bill.` };
+  const no = lawPromiseRefusal(game, c, v);
+  if (no) return { ok: false, msg: `${v.name}: ${no}` };
+  const T = lawPromiseTerm(game, c, v);
+  if (!T) return { ok: false, msg: `${v.name} ask nothing we can promise.` };
+  // Only a pending promise for this same bill to the same party is replaced; any other promise to it (one
+  // already binding, or one waiting for a budget) stays beside it, so withdrawing the bill frees us of nothing.
+  const bill = R.cat + ':' + R.opt;
+  c.promises = (c.promises || []).filter(x => !(x.kind === 'policy' && x.pending && x.lawBill === bill && x.party === v.id));
+  c.promises.push({ kind: 'policy', key: T.key, to: T.to, dir: T.dir, month: game.month, until: null, pending: true, lawBill: bill, party: v.id, who: v.name, leader: null });
+  R.promised = Object.assign({}, R.promised, { [v.id]: true });
+  R.support = lawSupport(game, c, R.cat, R.opt);
+  if (game.stats) game.stats.lawPromises = (game.stats.lawPromises || 0) + 1;
+  const what = `${T.label.toLowerCase()} ${T.dir > 0 ? 'at least' : 'at most'} ${policyLabel(T.key, T.to)} for two years`;
+  const law = LAW_CATS[R.cat].opts[R.opt].name;
+  logNews(game, isPlayer(game, c) ? `${c.name}: the ${v.name} back "${law}" on our promise: ${what}.` : `${c.name}: the ${v.name} back the government's bill, "${law}", on its promise: ${what}.`, 'gov', [c.id]);
+  return { ok: true, msg: `${v.name} will vote for "${law}" on our promise: ${what}, once it passes.` };
+}
+// When the law passes, its promises start to bind (a bill that fails or is withdrawn lets them lapse: tickPromises).
+function settleLawPromises(game, c, cat, opt) {
+  const key = cat + ':' + opt;
+  for (const pr of c.promises || []) if (pr.pending && pr.lawBill === key) {
+    delete pr.pending; delete pr.lawBill; pr.until = game.month + PROMISE.MONTHS;
+    // An AI government that let the line drift while the bill was debated sets it back as the law passes:
+    // it keeps its word (aiHoldPromises does the same each budget round). The player is warned instead.
+    if (!isPlayer(game, c) && promiseBrokenBy(pr, c.policy)) { c.policy[pr.key] = pr.to; clampPolicy(c.policy); }
+  }
+}
+// An AI government whose bill has stalled in parliament wins the nearest parties over with promises, if
+// together they make the majority (once per bill), as it does for a budget.
+function aiLawPromises(game, c) {
+  const R = c.reform;
+  if (!R || R.aiPromised || R.months < 2 || (R.support != null ? R.support : 1) >= 0.5) return false;
+  if (!(GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham)) return false;
+  R.aiPromised = true;
+  // A government near the limit of what lenders will fund (or in a debt crisis) does not promise to spend
+  // more or tax less: it could not keep it (aiHoldPromises lets such promises break when the budget forces it).
+  const gdp = c.gdpNom || c.gdp || 1, deficit = c.budget ? annualize(-c.budget.net) / gdp : 0;
+  const strapped = (c.debt && c.debt.crisis > 0) || (typeof deficitRoom === 'function' && deficit > deficitRoom(c, c.fiscalStance || 'steady') * LAW_PROMISE.AI_ROOM);
+  const keepable = T => !strapped || !((SPEND_KEYS.includes(T.key) && T.dir > 0) || (REVENUE_KEYS[T.key] && T.dir < 0));
+  const V = lawVoters(game, c, R.cat, R.opt), tot = V.reduce((t, v) => t + v.seats, 0) || 1;
+  let need = 0.5 - V.reduce((t, v) => t + (v.yes ? v.seats : 0), 0) / tot;
+  const pick = [];
+  // Money first, as for a budget: the nearest parties that would deal, if together they make the majority
+  // and cost no more than an AI government spends on a budget's deals, and the treasury can borrow it.
+  if (!strapped && typeof BUDGET_BILL !== 'undefined') {
+    let need0 = need, cost = 0; const buy = [];
+    for (const v of V.filter(v => !v.yes && !lawDealRefusal(game, c, v)).sort((a, b) => b.gain - a.gain)) { if (need0 <= 0) break; buy.push(v); need0 -= v.seats / tot; cost += lawDealCost(game, c, v); }
+    if (need0 <= 0 && buy.length && cost <= BUDGET_BILL.AI_DEAL_MAX * gdp && c.treasury - cost >= -gdp * 0.6) { for (const v of buy) lawDeal(game, c, v.id); return true; }
+  }
+  for (const v of V.filter(v => { if (v.yes || lawPromiseRefusal(game, c, v)) return false; const T = lawPromiseTerm(game, c, v); return T && keepable(T); }).sort((a, b) => b.gain - a.gain)) {
+    if (need <= 0) break;
+    pick.push(v); need -= v.seats / tot;
+  }
+  if (need > 0 || !pick.length) return false;
+  for (const v of pick) lawPromise(game, c, v.id);
+  return true;
+}
 
 function proposeLaw(game, c, cat, opt) {
   ensureLaws(c);
@@ -344,6 +478,7 @@ function enactLaw(game, c, cat, opt) {
   for (const f of FACTION_KEYS) prefs[f] = lawPreference(c, cat, opt, f);
   // The player's law, with a picture of the nation before it took effect (dilemmas.js), for "what actually happened".
   if (isPlayer(game, c) && typeof choiceSnapshot === 'function') c.lawChoice = { cat, opt, old, month: game.month, then: choiceSnapshot(game, c) };
+  settleLawPromises(game, c, cat, opt);
   c.laws[cat] = opt;
   c.reform = null;
   // State schools take the schools out of the clergy's charge (the Religious Revival's demand, movements.js).
@@ -380,6 +515,8 @@ function tickLaws(game, c) {
     } else if (R.progress >= 100) {
       enactLaw(game, c, R.cat, R.opt);
       if (isPlayer(game, c)) toastPlayer(game, `A law is passed: "${name}" is now the law of the land.`, 'good');
+    } else if (!isPlayer(game, c) && aiLawPromises(game, c)) {
+      // parties won over with promises (aiLawPromises)
     } else if (!isPlayer(game, c) && aiForce(game, c)) {
       // forced through by an AI government (aiForce)
     } else if (sup < 0.5 && R.months > 3 && game.rng.chance(0.1)) {
@@ -540,7 +677,7 @@ function aiForce(game, c) {
   return forceLaw(game, c).ok;
 }
 
-function lawAction(game, action) {
+function lawAction(game, action, arg) {
   const c = game.countries[game.player], R = c.reform;
   if (!R) return { ok: false, msg: 'No reform is under way.' };
   if (action === 'abandon') {
@@ -551,6 +688,8 @@ function lawAction(game, action) {
     return { ok: true, msg: 'The bill is withdrawn.' };
   }
   if (action === 'decree') return forceLaw(game, c);
+  if (action === 'promise') return lawPromise(game, c, arg);
+  if (action === 'deal') return lawDeal(game, c, arg);
   return { ok: false, msg: 'No such action.' };
 }
 
@@ -793,6 +932,9 @@ function tickPromises(game, c) {
       else if (debated) delete pr.until; // the pledged bill is before parliament: from now on a failed vote is no betrayal
       else if (pr.until != null) { if (game.month >= pr.until) breakPromise(game, c, pr); } // pledged, not yet brought forward
       else c.promises = c.promises.filter(x => x !== pr); // tried and failed: no betrayal
+    } else if (pr.pending && pr.lawBill != null) {
+      // A law's promise waits for its bill; one whose bill failed or was withdrawn lapses (settleLawPromises).
+      if (!c.reform || c.reform.cat + ':' + c.reform.opt !== pr.lawBill) c.promises = c.promises.filter(x => x !== pr);
     } else if (pr.pending) {
       // A budget's promise waits for its bill; one whose bill is gone lapses (settleBudgetPromises, budgetbill.js).
       if (!c.budgetBill || c.budgetBill.month !== pr.budget) c.promises = c.promises.filter(x => x !== pr);
