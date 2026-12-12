@@ -834,19 +834,21 @@ test('a movement takes to the streets before it can seize power; defeat, not war
 });
 
 test('money: central banks hit their target, printing inflates and erodes debt, wages lag', () => {
-  // One world, so the seed matters: across six seeds printing gives 9–43% inflation, and any change to the
-  // random sequence reshuffles which of them dips under the bar. 'money7' sits mid-range with and without the
-  // cabinet working through its departments and the economic pain of pain.js (central bank 1.9–2.1%, printing
-  // 33–34%). Across 8 seeds the central bank averages 1.5–4.0%, except one seed that a crisis takes to about
-  // 6% (once 'money3', with the foreign minister working through the embassies 'money6', which this test used;
-  // with persecution as months-long operations and event-proclaimed orders as bids, 'money7' became that seed, at
-  // 7%, through a crisis and a change of regime, so the test moved to 'money2': 2.0% on main and on that branch).
+  // Every nation of one world keeps a central bank, and the test reads the middle nation's inflation (the
+  // median of their averages over years 10–15). One nation's reading depends on its random path: a crisis or a
+  // change of regime can carry it to 6–7% (the test once moved from seed to seed as other changes reshuffled
+  // which one), but the middle of six is a property of the rule, not of one path.
   const r = run(`(() => { const g = createGame('money2', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
     // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
-    let cbSum = 0, cbN = 0;
-    for (let i = 0; i < 180; i++) { c.laws.monetary = 'centralBank'; tick(g); g.pending.length = 0; if (i >= 119 && (i + 1) % 12 === 0) { cbSum += inflationYoY(c); cbN++; } }
-    const cb = cbSum / cbN;
+    const sum = {}, n = {};
+    for (let i = 0; i < 180; i++) {
+      for (const k of g.countries) if (k.alive && k.laws) k.laws.monetary = 'centralBank';
+      tick(g); g.pending.length = 0;
+      if (i >= 119 && (i + 1) % 12 === 0) for (const k of g.countries) if (k.alive && k.econ) { sum[k.id] = (sum[k.id] || 0) + inflationYoY(k); n[k.id] = (n[k.id] || 0) + 1; }
+    }
+    const avgs = Object.keys(sum).filter(id => n[id] === 6).map(id => sum[id] / n[id]).sort((x, y) => x - y);
+    const cb = avgs.length % 2 ? avgs[(avgs.length - 1) / 2] : (avgs[avgs.length / 2 - 1] + avgs[avgs.length / 2]) / 2;
     // Switch to printing money and run a deficit.
     c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; c.treasury = -c.gdpNom * 0.8;
     const debt0 = -c.treasury / c.gdpNom, pl0 = c.econ.pl;
@@ -855,8 +857,9 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     let minWage = 2; for (let i = 0; i < 48; i++) { c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; tick(g); g.pending.length = 0; minWage = Math.min(minWage, c.econ.realWage); }
     const debt1 = -c.treasury / c.gdpNom, hot = inflationYoY(c);
     const h = deserializeGame(serializeGame(g));
-    return { cb, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
-  assert(r.cb > -0.02 && r.cb < 0.06, 'central bank inflation off target (average of years 10–15): ' + r.cb);
+    return { cb, avgs, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
+  assert(r.avgs.length >= 3, 'enough nations survive to read a middle one: ' + JSON.stringify(r.avgs));
+  assert(r.cb > -0.02 && r.cb < 0.06, 'central bank inflation off target (the middle nation, average of years 10–15): ' + r.cb + ' ' + JSON.stringify(r.avgs));
   assert(r.hot > 0.15 && r.priceRise > 1.5, "printing did not inflate: " + JSON.stringify(r));
   assert(r.debt1 < r.debt0, 'inflation should erode the debt ratio');
   assert(r.minWage < 0.97, 'real wages should lag rising prices');
