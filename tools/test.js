@@ -1586,6 +1586,49 @@ test('the price wedge for distance: far from the capital and off the railways, w
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
+test('the line fund pointed at a province: the ministries build the way there first, then go back to the best lines (13f step 2)', () => {
+  const r = run(`(() => {
+    const w = createGame('point1', { model: 'continents', size: 'large', countries: 8 });
+    ensureLines(w); for (const p of w.world.provinces) { p.rail = 0; p.port = 0; }
+    const n = w.countries.filter(x => x.alive).sort((a, b) => provincesOf(w, b.id).length - provincesOf(w, a.id).length)[0];
+    setPlayer(w, n.id); tick(w); w.pending.length = 0;
+    const E = n.econ, ps = provincesOf(w, n.id), cap = w.world.provinces[n.capital];
+    updateReach(w, n);
+    const far = ps.filter(p => isFinite(p._conn) && p.id !== n.capital).sort((a, b) => b._conn - a._conn)[0];
+    const capMsg = pointLines(w, cap.id).ok, foreign = pointLines(w, w.world.provinces.find(p => p.owner >= 0 && p.owner !== n.id).id).ok;
+    const res = pointLines(w, far.id);
+    const path = linePathTo(w, n, ps, far).map(h => h.p.id);
+    const wants0 = linePointWants(w, n, ps).length;
+    // Build fast: a full fund each month, every started line finished at once.
+    const started = [];
+    let rounds = 0;
+    while (E.linePoint != null && rounds++ < 200) {
+      E.lineFund = 1e12; E.lines = [];
+      // The way as it stands this month (it changes as lines open and make another way cheaper); once it is built
+      // the pointing ends and the same month the fund goes back to the best line anywhere.
+      const now = (linePathTo(w, n, ps, far) || []).map(h => h.p.id);
+      investLines(w, n);
+      for (const l of E.lines) { const p = w.world.provinces[l.prov]; started.push({ id: p.id, kind: l.kind, on: now.includes(p.id) || E.linePoint == null }); p[l.kind] = Math.min(INFRA.MAX, (p[l.kind] || 0) + 1); }
+      E.lines = [];
+      updateReach(w, n);
+    }
+    const onPath = started.every(s => s.on);
+    const finalPath = linePathTo(w, n, ps, far).map(h => h.p.id);
+    const built = finalPath.every(id => { const p = w.world.provinces[id]; return (p.rail || 0) >= INFRA.POINT_RAIL || (p.port || 0) >= INFRA.POINT_PORT; });
+    // Stopping: pointed again, then stopped.
+    const again = pointLines(w, ps.find(p => p !== cap && p !== far && isFinite(p._conn)).id).ok && E.linePoint != null;
+    const stop = pointLines(w, -1).ok && E.linePoint == null;
+    // Nothing pointed: the AI and the player's ministries choose as before.
+    return { capMsg, foreign, res, wants0, rounds, started: started.length, onPath, built, cleared: E.linePoint == null, again, stop, pathLen: path.length, bad: __sane(w) };
+  })()`);
+  assert(!r.capMsg && !r.foreign, 'the capital and foreign land cannot be pointed at');
+  assert(r.res.ok && r.wants0 > 0, 'pointing at a far province with no lines wants lines: ' + JSON.stringify(r));
+  assert(r.onPath, 'the ministries build only on the way while pointed: ' + JSON.stringify(r));
+  assert(r.built && r.cleared, 'once the way is built the pointing ends by itself: ' + JSON.stringify(r));
+  assert(r.again && r.stop, 'the player can point elsewhere and stop');
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
 test('refugees flee the fighting: home first, then abroad by the host\'s stance; the closed border kills, and they come home after the war', () => {
   const r = run(`(() => { const g = createGame('ref1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }

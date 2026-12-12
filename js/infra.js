@@ -24,6 +24,8 @@ const INFRA = {
   FUND_SHARE: 0.5,                                         // the share of infrastructure spending that builds lines
   UPKEEP: 0.03,                                            // a level's upkeep a year, as a share of what it cost to build
   DECAY: 0.04,                                             // the share of a neglected network's levels lost a year, fully unpaid
+  POINT_RAIL: 2,                                           // the line fund pointed at a province builds a main line all the way
+  POINT_PORT: 2,                                           // ... and a port at both ends of a sea passage on the way
   NAMES: { rail: ['no railway', 'a branch line', 'a main line', 'a trunk line'], port: ['no port', 'a harbor', 'a port', 'a great port'] },
 };
 
@@ -220,21 +222,104 @@ function investLines(game, c) {
   const provs = c._provs || game.world.provinces.filter(x => x.owner === c.id);
   // A few lines at a time: one, and one more for every ten provinces.
   if ((E.lines || []).filter(l => !l.paid).length >= 1 + Math.floor(provs.length / 10)) return;
+  // Pointed at a province: the way there first, whatever it pays; once it is built, the fund is free again.
+  let only = null;
+  if (E.linePoint != null) {
+    const want = linePointWants(game, c, provs);
+    if (want && !want.length) {
+      const t = game.world.provinces[E.linePoint];
+      if (c.id === game.player && t && t.owner === c.id) logNews(game, `The way to ${t.name} is built: a main line all the way from the capital. The ministries build where lines pay best again.`, 'econ', [c.id]);
+      E.linePoint = null;
+    } else if (!want) E.linePoint = null;
+    else {
+      const open = want.filter(w => !lineBlocked(game, c, w.p, w.kind));
+      if (open.length) only = open;
+    }
+  }
+  // With "let the ministries invest" off, the player's ministries build only where they are pointed.
+  if (!only && c.id === game.player && !E.autoInvest) return;
   let best = null, base = null, haulBase = null;
-  for (const p of provs) {
-    for (const kind of ['rail', 'port']) {
+  const cands = only || provs.flatMap(p => [{ p, kind: 'rail' }, { p, kind: 'port' }]);
+  for (const { p, kind } of cands) {
+    {
       if (lineBlocked(game, c, p, kind)) continue;
       // What it adds to output, the taxes it brings within the state's reach (the state's return), and the
       // carriage it saves the works of the provinces it brings nearer the market.
       if (!base && provs.some(q => provReach(q) < 1)) base = reachDists(game, c, provs);
       if (!haulBase && provs.some(q => q._carry > 0 && haulFactor(q) > 1)) haulBase = reachPaths(game, c, provs);
       const cost = lineCost(c, p, kind), roi = (lineGain(p, kind) + lineTaxGain(game, c, p, kind, 1, base) + (haulBase ? lineHaulGain(game, c, p, kind, 1, haulBase) : 0)) / cost;
-      if (roi > INFRA.MIN_ROI && (!best || roi > best.roi)) best = { p, kind, cost, roi };
+      if ((only || roi > INFRA.MIN_ROI) && (!best || roi > best.roi)) best = { p, kind, cost, roi };
     }
   }
   // It starts when the fund holds its first stage.
   if (!best || E.lineFund < best.cost / INFRA.MONTHS[best.kind]) return;
   startLine(game, c, best.p, best.kind, best.cost, 'state');
+}
+
+// The line fund pointed at a province (step 2: the budget pointed at a province or a line). The player names a
+// province; the ministries then build, first, the lines on the cheapest way there from the capital: a main
+// line (INFRA.POINT_RAIL) at both ends of every hop by land, a port (INFRA.POINT_PORT) at both ends of every sea
+// passage, and those in the province itself, even where they pay less than a factory would, until the way is
+// built. Only the line fund pays, so pointing it costs nothing more; what it builds there it does not build
+// where it would pay best. E.linePoint holds the province's id.
+function linePathTo(game, c, provs, target) {
+  const dist = reachPaths(game, c, provs), out = [];
+  let v = target, guard = provs.length + 2;
+  const own = new Set(provs.map(p => p.id));
+  while (v && guard-- > 0) {
+    const dv = dist.get(v.id);
+    if (!isFinite(dv)) return null;
+    if (dv <= 1e-9) { out.push({ p: v }); break; }
+    // The province this way came from: the neighbour (or, between ports, the port) whose cost plus the hop's is this one's.
+    let best = null, be = Infinity, sea = false;
+    for (const q of v.neighbors || []) {
+      const u = game.world.provinces[q];
+      if (!u || !own.has(u.id)) continue;
+      const e = Math.abs(dist.get(u.id) + hopCost(game, u, v) - dv);
+      if (e < be) { be = e; best = u; sea = false; }
+    }
+    if ((v.port || 0) > 0) for (const u of provs) {
+      if (u === v || !((u.port || 0) > 0)) continue;
+      const lvl = Math.min(u.port, v.port);
+      const e = Math.abs(dist.get(u.id) + REACH.SEA + Math.hypot(u.lx - v.lx, u.ly - v.ly) / hopUnit(game) / (2 + 2 * lvl) - dv);
+      if (e < be) { be = e; best = u; sea = true; }
+    }
+    if (!best || !(dist.get(best.id) < dv)) return null;
+    out.push({ p: v, sea });
+    v = best;
+  }
+  return out.reverse();
+}
+
+// The lines still wanted on the way to the province the fund is pointed at: [{ p, kind }].
+function linePointWants(game, c, provs) {
+  const E = c.econ, target = E.linePoint != null ? game.world.provinces[E.linePoint] : null;
+  if (!target || target.owner !== c.id) return null;
+  const path = linePathTo(game, c, provs, target);
+  if (!path) return [];
+  const want = [], seen = new Set();
+  const add = (p, kind, lvl) => { const k = p.id + kind; if (!seen.has(k) && lineLevel(p, kind) < lvl && !(kind === 'port' && !p.coastal)) { seen.add(k); want.push({ p, kind }); } };
+  for (let i = 0; i < path.length; i++) {
+    const h = path[i], prev = i > 0 ? path[i - 1].p : null;
+    if (h.sea && prev) { add(prev, 'port', INFRA.POINT_PORT); add(h.p, 'port', INFRA.POINT_PORT); }
+    else add(h.p, 'rail', INFRA.POINT_RAIL);
+  }
+  return want;
+}
+
+// The player points the line fund at a province (or, with no province, stops pointing it).
+function pointLines(game, provId) {
+  const c = game.countries[game.player], E = c.econ;
+  if (provId == null || provId < 0 || E.linePoint === +provId) { const was = E.linePoint; E.linePoint = null; return { ok: true, msg: was != null ? 'The ministries build where lines pay best again.' : 'The line fund was not pointed anywhere.' }; }
+  const p = game.world.provinces[+provId];
+  if (!p || p.owner !== c.id) return { ok: false, msg: 'Not our province.' };
+  if (p.id === c.capital) return { ok: false, msg: 'The capital is where every line starts.' };
+  const provs = (c._provs || game.world.provinces).filter(x => x.owner === c.id);
+  const path = linePathTo(game, c, provs, p);
+  if (!path) return { ok: false, msg: `There is no way to ${p.name} over our own land or by sea between our ports.` };
+  E.linePoint = p.id;
+  const n = linePointWants(game, c, provs).length;
+  return { ok: true, msg: n ? `The ministries will build the way to ${p.name} first: ${n} line${n > 1 ? 's' : ''} to go.` : `The way to ${p.name} is already built.` };
 }
 
 // The player orders a line: paid up front from the line fund, then the state investment fund, then the

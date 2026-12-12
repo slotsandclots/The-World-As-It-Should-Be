@@ -1722,6 +1722,18 @@ Object.assign(UI, {
       if (o.blocked) continue;
       h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''}${o.haulGain > 0 ? `, and ${fmtMoney(o.haulGain / 1e6)} a year less carriage for the works of the provinces it brings nearer the market` : ''} (${pct(o.roi)} a year on the cost).${k === 'rail' ? ' A railway also shortens the journeys of people moving to and from here.' : ''}">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}${o.haulGain > 0 ? ` · carriage −${fmtMoney(o.haulGain / 1e6)}/yr` : ''}</span></div>`;
     }
+    // The line fund pointed at a province (step 2): the way there is built first.
+    if (own && typeof linePointWants === 'function' && p.id !== c.capital) {
+      const E = c.econ, at = E.linePoint != null ? g.world.provinces[E.linePoint] : null;
+      const provs = (c._provs || g.world.provinces).filter(x => x.owner === c.id);
+      const tip = `The ministries build the lines on the cheapest way from the capital to here first (a main line at both ends of every hop by land, a port at both ends of a sea passage), even where they pay less than elsewhere, paid from the line fund as usual. Once the way is built, they go back to building where lines pay best.${E.autoInvest ? '' : ' This works even with "let the ministries invest" off.'}`;
+      if (at && at.id === p.id) {
+        const left = linePointWants(g, c, provs) || [];
+        h += `<div class="kv" title="${esc(tip)}"><span>🧭 Line fund</span><span><span class="good">pointed here</span>${left.length ? ` · ${left.length} line${left.length > 1 ? 's' : ''} to go: ${esc(left.slice(0, 4).map(w => `${w.kind === 'rail' ? 'railway' : 'port'} in ${w.p.name}`).join(', '))}${left.length > 4 ? '…' : ''}` : ''} <button class="micro" data-act="pointlines" data-prov="-1">Stop</button></span></div>`;
+      } else {
+        h += `<div style="margin:2px 0 4px"><button class="small" data-act="pointlines" data-prov="${p.id}" title="${esc(tip)}">🧭 Point the line fund here</button>${at ? ` <span class="muted">(now pointed at ${esc(at.name)})</span>` : ''}</div>`;
+      }
+    }
     // The way to the capital as people moving inside the country travel it (step 2: migration moves more
     // cheaply along lines): read from the state's reach paths (p._conn) and the migrants' rule (journeyEase).
     if (p.id !== c.capital && p._conn != null && isFinite(p._conn) && typeof journeyEase === 'function') {
