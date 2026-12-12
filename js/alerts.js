@@ -49,6 +49,7 @@ function gatherAlerts(game, c) {
   if (c.stability < 40) add('politics', c.stability < CRISIS_LEVEL ? 'bad' : 'warn', `Stability ${Math.round(c.stability)}${c.stability < CRISIS_LEVEL ? ': the regime can fall at any moment' : ''}`);
   if (c.legitimacy < 30) add('politics', 'warn', `Legitimacy ${Math.round(c.legitimacy)}`);
   if (c.regimeBid && typeof regimeBidLine === 'function') add('politics', c.regimeBid.stage === 'prepare' && bidOdds(game, c, c.regimeBid.to, c.regimeBid).chance < 0.4 ? 'bad' : 'warn', regimeBidLine(game, c));
+  if (c.removalOp && typeof removalOpLine === 'function') add('politics', 'bad', removalOpLine(game, c));
   for (const f of FACTION_KEYS) {
     const ld = c.igLeaders && c.igLeaders[f];
     if (c.factions[f] < 25) add('politics', ld && ld.stance === 'radical' ? 'bad' : 'warn', `${FACTIONS[f].name} loyalty ${Math.round(c.factions[f])}${ld && ld.stance === 'radical' ? ` under a radical leader (${ld.name})` : ''}`);

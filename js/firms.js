@@ -479,7 +479,7 @@ const FIRM_MONEY = {
   DEBT_YEARS: 2.5,      // banks lend up to this many years of profit
   PREMIUM: 0.02,        // a firm's loans cost the nation's rate plus this
   REPAY: 0.015,         // share of a firm's debt repaid each month, when it has the cash
-  HURDLE: 0.23,         // the return a firm wants on a new level (as the national pool's), times its appetite
+  HURDLE: 0.08,         // the owners' yearly return (after the going wage) a firm wants on a new level, as the national pool's, times its appetite
   CONC_CAP: 0.45,       // no firm buys or builds past this share of the nation's private industry and mining
   BUY_YEARS: 8,         // a small owner's level is bought for this many years of its owners' profit ...
   BUY_FLOOR: 0.5,       // ... but not less than this share of what it would cost to build
@@ -576,8 +576,8 @@ function firmQuarter(game, c, F) {
       let best = null, bs = 0;
       for (const o of opts) {
         if (!lines.has(o.t) || o.va <= 0) continue;
-        const score = o.roi * (f._byType[o.t] ? 1.15 : 1);
-        if (o.roi >= hurdle && score > bs) { bs = score; best = o; }
+        const score = o.ownRoi * (f._byType[o.t] ? 1.15 : 1);
+        if (o.ownRoi >= hurdle && score > bs) { bs = score; best = o; }
       }
       if (best) {
         const site = firmSite(game, c, f, best.t, best);

@@ -40,7 +40,7 @@ function classLife(game, c, t) {
   if (!E || !E.prices || !E.vec) return null;
   const provs = game.world.provinces.filter(p => p.owner === c.id && p.pops && (p.pops[t] || 0) >= 1);
   const F = E.fulfill || {}, P = E.prices;
-  let N = 0, inc = 0, wealth = 0, jobless = 0, slum = 0, rent = 0, tenants = 0, fb = 0, fe = 0, lux = 0, planned = 0;
+  let N = 0, inc = 0, wealth = 0, jobless = 0, slum = 0, rent = 0, tenants = 0, fb = 0, fe = 0, lux = 0, fin = 0, planned = 0;
   const buy = {}, want = {};
   for (const g of GOOD_KEYS) { buy[g] = 0; want[g] = 0; }
   const where = [];
@@ -54,9 +54,9 @@ function classLife(game, c, t) {
     if (typeof TENANTS !== 'undefined' && TENANTS[t]) { slum += (p.slum || 0) * n; rent += (p.rentExcess || 0) * TENANTS[t] * n; tenants += n; }
     const pl = p.plan && p.plan[t];
     if (pl) {
-      planned += n; fb += pl.fb * n; fe += pl.fe * n; lux += pl.luxM * n;
+      planned += n; fb += pl.fb * n; fe += pl.fe * n; lux += pl.luxM * n; fin += (pl.finM || 0) * n;
       for (const g of GOOD_KEYS) {
-        const q = pl.fb * E.vec.basic[g] + pl.fe * E.vec.everyday[g] + pl.luxM * E.vec.luxury[g];
+        const q = pl.fb * E.vec.basic[g] + pl.fe * E.vec.everyday[g] + pl.luxM * E.vec.luxury[g] + (pl.finM || 0) * E.vec.finery[g];
         const full = E.vec.basic[g] + E.vec.everyday[g];
         want[g] += full * n;
         buy[g] += q * (F[g] == null ? 1 : F[g]) * n;
@@ -78,7 +78,7 @@ function classLife(game, c, t) {
     sol: E.solType ? E.solType[t] || 0 : 0, expect: SOL_EXPECT[T.strata],
     jobless, joblessRate: t === 'peasants' ? 0 : jobless / N,
     slum: tenants > 0 ? slum / tenants : 0, rent: tenants > 0 ? rent / tenants : 0, tenant: tenants > 0,
-    tiers: planned > 0 ? { basic: fb / planned, everyday: fe / planned, luxury: lux / planned } : null,
+    tiers: planned > 0 ? { basic: fb / planned, everyday: fe / planned, luxury: lux / planned, finery: fin / planned } : null,
     goods, where: where.slice(0, 3),
     health: typeof healthCareOf === 'function' ? healthCareOf(c, t) : null,
   };
