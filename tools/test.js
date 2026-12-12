@@ -7590,16 +7590,20 @@ test('production methods (14j steps 1-2): hand or machine, owners retool where i
     const g = createGame('methods', { size: 'small', countries: 8 }); setPlayer(g, 0);
     const c = g.countries[1], d = g.countries[2];
     ensureResearch(c); c.research.done.push('assembly', 'mechFarming', 'deepMining');
+    const me = g.countries[0]; ensureResearch(me); me.research.done.push('assembly', 'mechFarming', 'deepMining');
     ensureResearch(d); d.research.done = d.research.done.filter(id => !['assembly', 'automation', 'mechFarming', 'deepMining'].includes(id));
     const jobsPerLevel = x => { let j = 0, l = 0; for (const p of provincesOf(g, x.id)) for (const b of p.buildings) { j += heads(jobsOf(b)) * b.level; l += b.level; } return j / Math.max(1, l); };
     const j0 = jobsPerLevel(c);
     let paid = 0, newsOk = true;
-    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; for (const r of c.econ.retools || []) paid += r._paid || 0; if (d.research.done.some(id => ['assembly', 'mechFarming', 'deepMining', 'automation'].includes(id))) d.research.done = d.research.done.filter(id => !['assembly', 'automation', 'mechFarming', 'deepMining'].includes(id)); }
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; for (const r of c.econ.retools || []) paid += r.paid || 0; if (d.research.done.some(id => ['assembly', 'mechFarming', 'deepMining', 'automation'].includes(id))) d.research.done = d.research.done.filter(id => !['assembly', 'automation', 'mechFarming', 'deepMining'].includes(id)); }
     const lv = x => { let m = 0, a = 0; for (const p of provincesOf(g, x.id)) for (const b of p.buildings) { a += b.level; if (b.m) m += b.level; } return m / Math.max(1, a); };
+    // The player hears of their own works retooling, and only of theirs.
+    const news = g.log.filter(l => /^Owners retool/.test(l.text));
+    newsOk = news.every(l => l.ids.length === 1 && l.ids[0] === 0) && (lv(me) > 0) === (news.length > 0);
     const saved = deserializeGame(serializeGame(g));
     const keep = provincesOf(g, c.id).every(p => p.buildings.every((b, i) => (saved.world.provinces[p.id].buildings[i].m || 0) === (b.m || 0)));
     const ind = nationalIndustry(g, c), sum = methodSummary(g, c, 'farm', ind.farm);
-    return { data, machines, flat, cShare: lv(c), dShare: lv(d), j0, j1: jobsPerLevel(c), paid, keep, sum: sum && sum.text };
+    return { data, machines, flat, cShare: lv(c), dShare: lv(d), j0, j1: jobsPerLevel(c), paid, keep, newsOk, meShare: lv(me), news: news.length, sum: sum && sum.text };
   })()`);
   assert(r.data, 'method 0 of every building is its recipe today');
   assert(r.machines, 'a machine method needs fewer hands, makes more and runs on tools, opened by a technology');
@@ -7608,6 +7612,7 @@ test('production methods (14j steps 1-2): hand or machine, owners retool where i
   assert(r.j1 < r.j0, 'machines need fewer hands per level: ' + r.j0 + ' -> ' + r.j1);
   assert(r.paid > 0, 'retooling is paid for, as construction');
   assert(r.keep, 'saves keep each works\' method');
+  assert(r.newsOk, 'the player hears when their own works retool: ' + r.meShare + ' / ' + r.news);
   assert(r.sum && /Tractors and reapers/.test(r.sum), 'the Economy screen says how works are run and why: ' + r.sum);
 });
 

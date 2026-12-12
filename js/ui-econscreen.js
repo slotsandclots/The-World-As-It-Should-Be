@@ -70,7 +70,7 @@ Object.assign(UI, {
       h += `<div class="gs-group"><div class="gs-group-title">${esc(kind)}</div><div class="es-tiles">`;
       for (const t of groups[kind]) {
         const def = BUILDINGS[t], o = ind[t], p = pros.find(x => x.t === t) || {};
-        const ins = typeof inputsOf === 'function' ? inputsOf(E, t) : def.in;
+        const ins = typeof industryInputs === 'function' ? industryInputs(E, t, o) : def.in;
         let short = null;
         for (const k in ins) if (E.fulfill[k] != null && (!short || E.fulfill[k] < E.fulfill[short])) short = k;
         const outG = Object.keys(def.out)[0], run = o.levels ? o.active : 0;

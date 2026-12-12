@@ -947,7 +947,7 @@ Object.assign(UI, {
     for (const t of BUILDING_KEYS) {
       const def = BUILDINGS[t], o = ind[t], p = pros.find(x => x.t === t);
       if (def.kind !== kind) { kind = def.kind; h += `<tr class="ind-cat"><td colspan="6" class="small muted">${kind}</td></tr>`; }
-      const insMap = typeof inputsOf === 'function' ? inputsOf(E, t) : def.in;
+      const insMap = typeof industryInputs === 'function' ? industryInputs(E, t, o) : def.in;
       const ins = Object.keys(insMap).map(x => GOODS[x].name).join(', ');
       const tip = `${def.name}: makes ${GOODS[Object.keys(def.out)[0]].name} from ${ins}${def.res ? ' · needs ' + RES_INFO[def.res].toLowerCase() : ''}${o.levels ? ` · ${o.stateLevels}/${o.levels} state-owned` : ''}`;
       const canNat = M.canNationalize && o.levels > o.stateLevels;

@@ -158,13 +158,15 @@ for (const t of BUILDING_KEYS) {
 }
 // The second choice (14j step 2): hand or machine. Factories, farms and mines can work with machines once a
 // technology opens them, in place of the flat output bonuses those technologies used to give: fewer hands,
-// more output, and tools and fuel bought to run the machines (out: output multiplied; mat: materials per unit
-// of output, below 1 where machines waste less of them, the hot blast and the rolling mill; jobs per level;
-// extra: tools and fuel per level, as coal where the recipe already burns coal).
+// more output, and tools and fuel bought to run the machines (out: output multiplied; mat: the coal and fuel a
+// factory burns per unit of output, below 1 because machine works waste less heat: the hot blast cut the coal
+// per ton of iron by two thirds, and better boilers and kilns followed; other materials go into the product
+// tonne for tonne, so they scale with output; jobs per level; extra: tools and fuel per level, as coal where
+// the recipe already burns coal).
 const METHOD_SPECS = {
   Industry: [
-    { id: 'line', name: 'Mechanized line', tech: 'assembly', out: 1.4, mat: 0.85, jobs: { workers: 520, clerks: 170, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
-    { id: 'auto', name: 'Automated plant', tech: 'automation', out: 1.9, mat: 0.75, jobs: { workers: 260, clerks: 200, capitalists: 30 }, extra: { tools: 3, fuel: 3 } },
+    { id: 'line', name: 'Mechanized line', tech: 'assembly', out: 1.4, mat: 0.8, jobs: { workers: 520, clerks: 170, capitalists: 30 }, extra: { tools: 1, fuel: 1 } },
+    { id: 'auto', name: 'Automated plant', tech: 'automation', out: 1.9, mat: 0.65, jobs: { workers: 260, clerks: 200, capitalists: 30 }, extra: { tools: 3, fuel: 3 } },
   ],
   Agriculture: [
     { id: 'machine', name: 'Tractors and reapers', tech: 'mechFarming', out: 1.3, jobs: { laborers: 420, clerks: 60, landowners: 50 }, extra: { tools: 0.75, fuel: 1 } },
@@ -183,7 +185,7 @@ for (const t of BUILDING_KEYS) {
     // Materials scale with output; tools and fuel run the machines (support goods are not materials), and
     // fertilizer and explosives (BOOST_GOODS, 14l) go by the field and the seam, not by the tonne, so machines
     // use as much of them as hand work and their boost multiplies the machines' larger output.
-    for (const g in d.in) ins[g] = (SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out * (sp.mat || 1);
+    for (const g in d.in) ins[g] = (SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out * (sp.mat && (g === 'coal' || g === 'fuel') ? sp.mat : 1);
     for (const g in sp.extra) {
       const k = g === 'fuel' && d.in.coal ? 'coal' : g, q = sp.extra[g] * (k !== g ? FUEL_SUB.RATIO : 1);
       ins[k] = (ins[k] || 0) + q;
@@ -200,6 +202,12 @@ const METHOD_BY_KEY = {};
 const FUEL_USERS = [];
 for (const t of BUILDING_KEYS) for (const m of BUILDINGS[t].methods) METHOD_BY_KEY[m.key] = m;
 listFuelUsers();
+// The goods a nation's works of a type buy, over the methods they run by (o: nationalIndustry's entry).
+function industryInputs(E, t, o) {
+  const ms = BUILDINGS[t].methods.filter(m => o && o.byMethod && o.byMethod[m.name]), set = {};
+  for (const m of ms.length ? ms : [BUILDINGS[t].methods[0]]) for (const g in inputsOf(E, m.key)) set[g] = 1;
+  return set;
+}
 // The recipe a building works by, and its jobs per level.
 function recipeOf(b) { const ms = BUILDINGS[b.t].methods; return ms[b.m] || ms[0]; }
 function jobsOf(b) { return recipeOf(b).jobs; }
@@ -1293,7 +1301,7 @@ function tickProduction(game, warmup) {
     E.construction = 0;
     for (const pr of E.projects) E.construction += pr.cost / ECON.BUILD_MONTHS;
     // Machines being installed (production methods, 14j) are construction too.
-    if (E.retools) for (const r of E.retools) E.construction += r._paid || 0;
+    if (E.retools) for (const r of E.retools) E.construction += rateOf(r.paid || 0);
     // Railways and ports under way are construction too (infra.js).
     if (E.lines && E.lines.length) E.construction += lineSpend(E);
     // Housing construction (society.js) is real construction too: a monthly rate, set
@@ -1341,9 +1349,15 @@ function tickProduction(game, warmup) {
         const own = gg => def.out[gg] ? 1 : effF[gg];
         const f = g === 'fuel' ? fs * own('fuel') + (1 - fs) * own('coal') : own(g);
         if (BOOST_GOODS[g]) boost += BOOST_GOODS[g] * f;
-        // Tools and fuel only help hand work on farms and in mines; machines stop without their fuel (14j), but
-        // tools are their spare parts: short of them, machines wear and break down more, they do not stand idle.
-        else if (SUPPORT_GOODS[g] && (bdef.kind !== 'Industry' || (def.i > 0 && g === 'tools')) && !(def.i > 0 && g === 'fuel')) inF *= 0.6 + 0.4 * f;
+        // A machine works' tools are its spare parts: the parts it cannot get leave machines broken, the parts
+        // it gets mend them (MACHINE_WEAR), and broken machines make nothing.
+        else if (def.i > 0 && g === 'tools') {
+          const w = b.wear || 0;
+          inF *= 1 - w;
+          if (!warmup) { const nw = clamp(w + perStep(MACHINE_WEAR.BREAK * (1 - f)) - perStep(MACHINE_WEAR.REPAIR * f * w), 0, 1); b.wear = nw > 1e-4 ? nw : undefined; }
+        }
+        // Tools and fuel only help hand work on farms and in mines; machines stop without their fuel (14j).
+        else if (SUPPORT_GOODS[g] && bdef.kind !== 'Industry' && !(def.i > 0 && g === 'fuel')) inF *= 0.6 + 0.4 * f;
         else inF = Math.min(inF, f);
       }
       b.inF = inF;
@@ -1351,7 +1365,12 @@ function tickProduction(game, warmup) {
       for (const g in def.out) { const q = def.out[g] * scale * inF * boost; b.outQ[g] = q; E.S[g] += q; }
       b.inQ = {};
       const ins = E._inMap[def.key] || def.in;
-      for (const g in ins) { const q = ins[g] * scale; b.inQ[g] = q; E.D[g] += q; }
+      for (const g in ins) {
+        const q = ins[g] * scale;
+        // What a works burns of its own make comes out of its own output, not out of the market.
+        if (def.out[g]) { const u = Math.min(q, b.outQ[g]); b.outQ[g] -= u; E.S[g] -= u; continue; }
+        b.inQ[g] = q; E.D[g] += q;
+      }
     }
     const peasants = p.pops.peasants;
     const pCap = typeof peasantLandCap === 'function' ? peasantLandCap(p, c) : 1e12;
@@ -2128,6 +2147,13 @@ function buildingProspects(game, c) {
 // What the owners' savings cannot pay, they borrow: banks lend for retooling up to LOAN of a month's output a
 // month (less in a banking crisis or when bank capital is thin), and the loan joins private debt (credit.js),
 // repaid with interest out of owners' profits like any other.
+// Machines wear (14j): the tools a machine works buys are its spare parts. Each month the share of them the
+// market cannot supply leaves machines broken (BREAK at none supplied), and the parts it gets mend the broken
+// (REPAIR of the broken a month at full supply). Broken machines make nothing; a works whose machines are
+// past SCRAP broken goes back to hand work, and its owners must pay to retool again.
+const MACHINE_WEAR = { BREAK: 0.05, REPAIR: 0.1, SCRAP: 0.9 };
+// The share of a works' machines broken in the long run at a share f of its spare parts supplied.
+function wearAt(f) { const b = MACHINE_WEAR.BREAK * (1 - f), r = MACHINE_WEAR.REPAIR * f; return b + r > 0 ? b / (b + r) : 0; }
 const RETOOL = { COST: 0.25, MONTHS: 6, GAIN: 0.1, PAYBACK: 8, PER_MONTH: 6, AT_ONCE: 20, SHARE: 0.5, LOAN: 0.01 };
 let _ALL_FILLED = null;
 function methodOpen(c, m) { return !m.tech || (typeof hasTech === 'function' && hasTech(c, m.tech)); }
@@ -2145,12 +2171,14 @@ function methodReturn(c, m) {
   const ins = inputsOf(E, m.key), kind = BUILDINGS[m.t].kind, fOf = g => m.out[g] ? 1 : Math.max(0.25, Math.min(1, f[g] ?? E.fulfill[g] ?? 1));
   for (const g in ins) cost += ins[g] * PC[g] / fOf(g);
   // How fully the works would run on what the market can supply, as tickProduction runs it: short of a
-  // material, or of the fuel that drives machines, it stands part idle; short of tools, it wears.
+  // material, or of the fuel that drives machines, it stands part idle; short of spare parts, its machines
+  // break down (as many as stay broken in the long run, wearAt).
   const fs = E._inMap && E._inMap[m.key] ? E.fuelMix : 1;
   for (const g in m.in) {
     if (BOOST_GOODS[g]) continue;
     const fg = g === 'fuel' ? fs * fOf('fuel') + (1 - fs) * fOf('coal') : fOf(g);
-    if (SUPPORT_GOODS[g] && (kind !== 'Industry' || (m.i > 0 && g === 'tools')) && !(m.i > 0 && g === 'fuel')) run *= 0.6 + 0.4 * fg;
+    if (m.i > 0 && g === 'tools') run *= 1 - wearAt(fg);
+    else if (SUPPORT_GOODS[g] && kind !== 'Industry' && !(m.i > 0 && g === 'fuel')) run *= 0.6 + 0.4 * fg;
     else run = Math.min(run, fg);
   }
   const va = (rev - cost) * run * (E.prod || 1), F = minWageFloor(c);
@@ -2184,6 +2212,13 @@ function adoptMethods(game, c) {
   for (const p of c._provs || provincesOf(game, c.id)) {
     if (p.occ != null) continue;
     for (const b of p.buildings) {
+      // Machines worn past repair: the works goes back to hand work (the hands it needs are hired again).
+      if (b.m > 0 && (b.wear || 0) > MACHINE_WEAR.SCRAP) {
+        const was = recipeOf(b).name;
+        b.m = 0; b.wear = undefined;
+        if (c.id === game.player) logNews(game, `The ${was.toLowerCase()} of the ${BUILDINGS[b.t].name} in ${p.name} lie broken for want of tools: the works is back to hand work.`, 'info', [c.id]);
+        continue;
+      }
       const to = E._bestM[b.t], cur = b.m || 0;
       if (to == null || to === cur || b.level < 1 || busy.has(p.id + ':' + b.t)) continue;
       const r = rets[b.t], gain = r[to] - (r[cur] == null ? 0 : r[cur]);
@@ -2208,10 +2243,10 @@ function adoptMethods(game, c) {
   for (const r of E.retools) if (r.left > 0) n[r.funder]++;
   const sh = smooth(RETOOL.SHARE), can = { private: Math.max(0, E.investPool) * sh, state: Math.max(0, E.statePool) * sh };
   for (const r of E.retools) {
-    r._paid = 0;
+    r.paid = 0;
     if (!(r.left > 0)) continue;
     const pay = Math.min(r.left, can[r.funder] / n[r.funder]);
-    r.left -= pay; r._paid = pay;
+    r.left -= pay; r.paid = pay;
     E[r.funder === 'state' ? 'statePool' : 'investPool'] -= pay;
   }
   // Private owners borrow what their savings could not pay this month (credit.js carries the debt).
@@ -2226,7 +2261,7 @@ function adoptMethods(game, c) {
     const want = E.retools.filter(r => r.funder === 'private' && r.left > 0);
     for (let i = 0; i < want.length && room > 0; i++) {
       const r = want[i], loan = Math.min(r.left, room / (want.length - i));
-      r.left -= loan; r._paid += loan; room -= loan; E.retoolLoan += loan;
+      r.left -= loan; r.paid += loan; room -= loan; E.retoolLoan += loan;
     }
     E.credit += E.retoolLoan;
     E.lending = (E.lending || 0) + E.retoolLoan;
@@ -2244,12 +2279,12 @@ function runRetools(game, c) {
     if (r.lv != null && b.level > r.lv) { const add = RETOOL.COST * constructionCost(c, b.t, r.funder === 'state') * (b.level - r.lv); r.left += add; r.cost += add; r.lv = b.level; }
     if (game.month < r.done || r.left > 1e-6) return true;
     const from = recipeOf(b);
-    b.m = r.m;
+    b.m = r.m; b.wear = undefined; // new machines
     // The works' smoothed value added starts from what the new method makes, so pay per head does not dip.
     const pv = E._pva, to0 = recipeOf(b);
     if (pv && pv[from.key] > 0 && pv[to0.key] > 0 && b.vaS != null) b.vaS *= pv[to0.key] / pv[from.key];
     const to = recipeOf(b), heads = j => Object.values(j).reduce((a, x) => a + x, 0);
-    if (c.id === game.player) told.push({ b, p, from, to, d: (heads(to.jobs) - heads(from.jobs)) * b.level * b.active });
+    if (c.id === game.player && from !== to) told.push({ b, p, from, to, d: (heads(to.jobs) - heads(from.jobs)) * b.level * b.active });
     return false;
   });
   if (told.length) {
@@ -2317,6 +2352,16 @@ function runConstruction(game, c) {
     // A new works is fitted with the method its owners paid for (pr.m); new levels of a works take its method.
     const nb = p.buildings.find(x => x.t === pr.t);
     if (nb && nb.level === 1 && pr.m) nb.m = pr.m;
+    else if (nb && nb.level > 1 && (nb.m || 0) !== (pr.m || 0)) {
+      // The works changed method while the level was building: a hand level joining a machine works is fitted
+      // with machines and pays the difference (as a retooling of that level), a level paid for with machines
+      // that joins a hand works gets the extra back.
+      const st = pr.funder !== 'private', pool = st ? 'statePool' : 'investPool', under = (E.retools || []).some(r => r.prov === p.id && r.t === pr.t);
+      if ((nb.m || 0) > 0 && !under) {
+        const add = RETOOL.COST * constructionCost(c, pr.t, st);
+        (E.retools = E.retools || []).push({ prov: p.id, t: pr.t, m: nb.m, lv: nb.level, cost: add, left: add, done: game.month, funder: st ? 'state' : 'private' });
+      } else if (!(nb.m > 0) && pr.m > 0) E[pool] += pr.cost * (1 - 1 / methodCostFactor(pr.m));
+    }
     // A level a named firm paid for is its own (firms.js).
     if (pr.firm != null && typeof firmBuilt === 'function') firmBuilt(game, c, p, pr);
     E.built++;

@@ -14,7 +14,7 @@ const TECHS = {
   automation: { name: 'Automation', cat: 'Industry', cost: 380, req: ['petrochem', 'electronics'], desc: 'Opens the automated plant: 90% more output than hand work with half the hands, running on more tools and fuel. Owners retool where it pays.', unlocks: 'Industry' },
   // Land
   mechFarming: { name: 'Mechanized Farming', cat: 'Land', cost: 120, req: [], desc: 'Opens tractors and reapers for farms, ranches and plantations: 30% more output with about half the hands, running on tools and fuel.', unlocks: 'Agriculture' },
-  deepMining: { name: 'Deep Mining', cat: 'Land', cost: 160, req: [], desc: 'Opens machine working for mines, wells, logging and fishing: 40% more output with about 40% fewer hands, running on tools and fuel.', unlocks: 'Extraction' },
+  deepMining: { name: 'Deep Mining', cat: 'Land', cost: 160, req: [], desc: 'Opens machine working for mines, wells, logging and fishing: 40% more output from the same seam, with about 20% fewer hands, running on tools and fuel.', unlocks: 'Extraction' },
   fertilizers: { name: 'Chemical Fertilizers', cat: 'Land', cost: 220, req: ['mechFarming'], desc: '+20% grain and fiber output.', prodB: { farm: 0.2, plantation: 0.2 } },
   highYield: { name: 'High-Yield Crops', cat: 'Land', cost: 340, req: ['fertilizers'], desc: '+20% agricultural output; peasants grow 25% more food.', prod: { Agriculture: 0.2 }, subsist: 0.25 },
   // Society
