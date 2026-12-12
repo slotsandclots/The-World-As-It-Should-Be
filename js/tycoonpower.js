@@ -148,9 +148,36 @@ function firmHaven(game, c, f) {
   return best;
 }
 
+// A haven that is no more: its savings went, with its land, to whoever took it (transferProvince, sim.js), and
+// the money held there went the same way. It is now held in the nation that has the old haven's capital; if that
+// is the firm's own nation, the money is home (out of the savings that came with the land); if no one holds
+// it, the money is lost.
+function firmHavenGone(game, c, f) {
+  if (!(f.abroad > 0) || f.haven == null) return;
+  const h = game.countries[f.haven];
+  if (h && h.alive && h.econ) return;
+  const cap = h && game.world && game.world.provinces[h.capital];
+  const heir = cap && cap.owner >= 0 ? game.countries[cap.owner] : null;
+  const was = h ? h.name : 'its haven';
+  if (heir && heir.alive && heir.econ && heir.id !== c.id) {
+    f.haven = heir.id;
+    firmLog(game, c, f, `${was} is no more: ${f.name}'s money there is now held in ${heir.name}.`, false);
+    return;
+  }
+  let back = 0;
+  if (heir && heir.id === c.id) {
+    back = Math.floor(Math.min(f.abroad, Math.max(0, c.econ.investPool || 0)));
+    if (back > 0) { c.econ.investPool -= back; f.cash += back; }
+  }
+  const lost = f.abroad - back;
+  f.abroad = 0; f.haven = null;
+  firmLog(game, c, f, `${was} is no more: ${back > 0 ? `${fmtMoney(back / 1e6)} of ${f.name}'s money there comes home with its land` : `${f.name}'s money there is lost`}${back > 0 && lost >= 1 ? `, ${fmtMoney(lost / 1e6)} is lost` : ''}.`, false);
+}
+
 // The firm's cash leaves through the nation's reserves for the haven, where it joins the savings.
 // Returns what left (raw money units).
 function firmFlight(game, c, f, share) {
+  firmHavenGone(game, c, f);
   const E = c.econ, h = firmHaven(game, c, f);
   if (!h || !(f.cash > 0) || !(E.reserves > 0)) return 0;
   const amt = Math.floor(Math.min(f.cash * share, E.reserves * TYCOON_POWER.FLIGHT_RES * 1e6));
@@ -244,6 +271,7 @@ function firmAnswerQuarter(game, c, F, rng) {
   if (!F.length) return;
   for (const f of F) {
     const op = f.ch.opL || 0;
+    firmHavenGone(game, c, f);
     // Strikes end when the time is up, or early when the owner thinks better of the leader.
     if (f.strike && (game.month >= f.strike.until || op > TYCOON_POWER.STRIKE_END)) {
       if (game.month < f.strike.until) firmLog(game, c, f, `${f.name} starts investing again.`, false);
