@@ -1321,17 +1321,19 @@ test('war bonds: at war the people lend their savings, by class, and get coupons
     const p4 = D.people; defaultOnDebt(g, c, 0.5); const cut = Math.abs(D.people - p4 * 0.5) < 1e-9 * (1 + p4);
     // The classes that lost their bonds hold it against the government (pain.js), and it fades.
     const pain = economicPain(c).parts, felt = Object.keys(pain).filter(f => pain[f].some(x => x.cause === 'warBonds' && x.v < 0));
+    // The group of the class that held the most bonds (which class that is depends on the nation's savings).
+    const topClass = Object.keys(D.peopleBy).sort((x, y) => D.peopleBy[y] - D.peopleBy[x])[0], topIg = BOND_LOSS_IG[topClass];
     const share0 = D.bondLoss ? D.bondLoss.share : 0; for (let i = 0; i < 24; i++) financeBudget(g, c);
     const faded = D.bondLoss ? D.bondLoss.share / share0 : 0;
     g.wars = g.wars.filter(w => w.id !== 997);
-    return { off0, off1, lent, fromSavings: sav1 < sav0, classes, byOk, matched, news, coupon, repaid, cut, felt, faded, bad: __sane(g) };
+    return { off0, off1, lent, fromSavings: sav1 < sav0, classes, byOk, matched, news, coupon, repaid, cut, felt, topIg, faded, bad: __sane(g) };
   })()`);
   assert(r.off0 === 0 && r.off1 > 0, 'only a nation at war sells war bonds: ' + [r.off0, r.off1]);
   assert(r.lent > 0 && r.fromSavings && r.classes >= 3, 'the people lend out of their savings, across the classes: ' + JSON.stringify(r));
   assert(r.byOk && r.matched, 'holdings by class add up, and every unit of debt is someone\'s asset');
   assert(r.news, 'the news reports the bond drive');
   assert(r.coupon && r.repaid && r.cut, 'coupons and repayment reach the holders, and a default writes their claim down: ' + JSON.stringify(r));
-  assert(r.felt.includes('workers') && r.felt.length >= 2, 'the groups whose classes bought the bonds resent the default: ' + r.felt);
+  assert(r.felt.includes(r.topIg) && r.felt.length >= 2, 'the groups whose classes bought the bonds resent the default (most of all ' + r.topIg + '): ' + r.felt);
   assert(r.faded > 0.35 && r.faded < 0.65, 'the grievance halves in about two years: ' + r.faded);
   assert(r.bad.length === 0, r.bad.join('; '));
 });
@@ -4817,7 +4819,8 @@ test('railways and ports: seeded, built by the player and the ministries, raisin
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
     const c = g.countries[0], E = c.econ, mine = g.world.provinces.filter(p => p.owner === c.id);
     const seeded = g.world.provinces.some(p => p.rail > 0) && g.world.provinces.some(p => p.port > 0) && g.world.provinces.every(p => !p.port || p.coastal);
-    const cap = g.world.provinces[c.capital];
+    // Read now: over the years below the nation may lose its capital, and the reseeding at the end goes by the owners of that day.
+    const cap = g.world.provinces[c.capital], capRail = cap.rail;
     // A province's railway and port raise its buildings' output, a port most for mines and factories.
     const plain = { rail: 0, port: 0 }, lined = { rail: 2, port: 1 };
     const fac = infraFactor(plain, BUILDINGS.steelMill) === 1 && infraFactor(lined, BUILDINGS.steelMill) > infraFactor(lined, BUILDINGS.farm) && infraFactor(lined, BUILDINGS.farm) > 1;
@@ -4841,7 +4844,7 @@ test('railways and ports: seeded, built by the player and the ministries, raisin
     delete g.linesSeeded; for (const x of g.world.provinces) { delete x.rail; delete x.port; }
     tick(g); g.pending.length = 0;
     const reseeded = g.linesSeeded && g.world.provinces.some(x => x.rail > 0);
-    return { seeded, capRail: cap.rail, fac, ok: o.ok, again: again.ok, noPort, spending, opened, dearer, aiBuilt, reseeded, bad: __sane(g) };
+    return { seeded, capRail, fac, ok: o.ok, again: again.ok, noPort, spending, opened, dearer, aiBuilt, reseeded, bad: __sane(g) };
   })()`);
   assert(r.seeded, 'nations start with railways and ports, ports only on coasts');
   assert(r.capRail > 0, 'the capital starts with a railway');
