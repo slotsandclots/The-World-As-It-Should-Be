@@ -223,6 +223,47 @@ function colorDistSq(a, b) {
   return dr * dr * 2.2 + dg * dg * 4.0 + db * db * 2.5;
 }
 
+// Each province's box on a raster of the flat map ([x0, y0, x1, y1) in pixels; x0 = -1 when it has no pixel).
+function provinceBoxes(pix, FW, FH, n) {
+  const bb = new Int32Array(n * 4);
+  for (let p = 0; p < n; p++) { bb[p * 4] = -1; bb[p * 4 + 1] = FH; bb[p * 4 + 2] = -1; bb[p * 4 + 3] = -1; }
+  for (let py = 0; py < FH; py++) {
+    let i = py * FW;
+    for (let px = 0; px < FW; px++, i++) {
+      const p = pix[i];
+      if (p < 0) continue;
+      const b = p * 4;
+      if (bb[b] < 0 || px < bb[b]) bb[b] = px;
+      if (py < bb[b + 1]) bb[b + 1] = py;
+      if (px + 1 > bb[b + 2]) bb[b + 2] = px + 1;
+      bb[b + 3] = py + 1;
+    }
+  }
+  return bb;
+}
+
+// Copy a painted raster to its canvas: only the boxes repainted, or all of it.
+function putPainted(ctx, img, rects) {
+  if (!rects) { ctx.putImageData(img, 0, 0); return; }
+  for (const r of rects) ctx.putImageData(img, 0, 0, r[0], r[1], r[2], r[3]);
+}
+
+// Join boxes ([x0, y0, x1, y1)) that overlap or touch, so no pixel is repainted twice.
+function mergeBoxes(list) {
+  const out = list.map(r => r.slice());
+  for (let again = true; again;) {
+    again = false;
+    for (let a = 0; a < out.length; a++) for (let b = out.length - 1; b > a; b--) {
+      const A = out[a], B = out[b];
+      if (A[0] <= B[2] && B[0] <= A[2] && A[1] <= B[3] && B[1] <= A[3]) {
+        A[0] = Math.min(A[0], B[0]); A[1] = Math.min(A[1], B[1]); A[2] = Math.max(A[2], B[2]); A[3] = Math.max(A[3], B[3]);
+        out.splice(b, 1); again = true;
+      }
+    }
+  }
+  return out;
+}
+
 // Draws the world as a painted map in 2D fallback mode, and supplies per-province
 // visual tables and curved label geometry to the WebGL 2 Map3D shader engine.
 class MapRenderer {
@@ -305,7 +346,7 @@ class MapRenderer {
   _rasterStart(x0, y0, sc, FW, FH, dpr) {
     const N = FW * FH;
     return {
-      x0, y0, sc, k: sc / this.S, dpr, FW, FH, sig: null,
+      x0, y0, sc, k: sc / this.S, dpr, FW, FH,
       pix: new Int32Array(N), shade: new Float32Array(N), hgt: new Float32Array(N),
       sea: new Uint8ClampedArray(N * 3), terr: new Uint8ClampedArray(N * 3), coast: null,
     };
@@ -604,8 +645,7 @@ class MapRenderer {
     }
     this._ensure2D();
     this._last = { game, opts };
-    this._paint(this.base, this.img, game, opts);
-    this.ctx.putImageData(this.img, 0, 0);
+    putPainted(this.ctx, this.img, this._paint(this.base, this.img, game, opts));
     if (this.dCanvas) {
       // Up to date: repaint the sharp layer with this month's colours. Otherwise rebuild it, unless a pan or zoom already will.
       if (this.detail && this.detail.key === this._detailKey()) this._paintDetail();
@@ -615,60 +655,161 @@ class MapRenderer {
   }
 
   // Paint one raster of the flat map (the whole map, or the zoomed detail window) into an ImageData.
-  _paint(F, img, game, opts) {
+  // After the first paint only what changed is repainted: each province's paint (its colour, occupier,
+  // owner, and whether it is the player's, the selected nation's or an enemy's) is remembered, and a new
+  // month repaints the boxes around the provinces whose paint changed, with the borders, the frontier glow
+  // and the province lines around them; a pixel outside those boxes would come out the same.
+  // Returns the boxes repainted ([x, y, w, h]), or null when the whole raster was painted.
+  _paint(F, img, game, opts, forceFull) {
     const mode = opts.mode || 'political';
     const selected = opts.selected == null ? -1 : opts.selected;
     const player = opts.player == null ? -1 : opts.player;
     const reliefK = this.reliefShade == null ? 1 : this.reliefShade;
     const { provinces } = this.world;
-    const { FW, FH, pix, shade, hgt, sea, coast, terr, k } = F;
-    const S = this.S, bx0 = F.x0 * S, by0 = F.y0 * S;
-    const data = img.data;
-    const owner = provinces.map(p => p.owner);
+    const { FW, FH, pix, k } = F;
+    const n = provinces.length;
     const PAPER = [238, 226, 200];
     const ccol = game.countries.map(c => mixRgb(this.countryColor(game, c, mode, player), PAPER, 0.30));
     const pmode = MAP_MODES[mode] && MAP_MODES[mode].province;
     const UNC = mixRgb(UNCLAIMED_RGB, PAPER, 0.22);
-    const pcol = provinces.map(pr => (unclaimedPaint(pr, mode) ? UNC : pmode ? mixRgb(pmode(pr, game), PAPER, 0.22) : (ccol[pr.owner] || UNC)));
     const tileMode = !!(MAP_MODES[mode] && MAP_MODES[mode].tile);
-    const occCol = provinces.map(pr => (pr.occ != null && game.countries[pr.occ] ? this.politicalColor(game, game.countries[pr.occ]) : null));
     const enemies = new Set();
     if (player >= 0) for (const w of warsOf(game, player)) for (const id of (w.a.includes(player) ? w.b : w.a)) enemies.add(id);
+
+    // Each province's paint, as eight numbers: its colour, its occupier's colour (or -1), its owner, and its flags.
+    const KS = 8, key = new Float64Array(n * KS), owner = new Int32Array(n);
+    for (let p = 0; p < n; p++) {
+      const pr = provinces[p], o = pr.owner, b = p * KS;
+      owner[p] = o;
+      if (!tileMode) {
+        const col = unclaimedPaint(pr, mode) ? UNC : pmode ? mixRgb(pmode(pr, game), PAPER, 0.22) : (ccol[o] || UNC);
+        key[b] = col[0]; key[b + 1] = col[1]; key[b + 2] = col[2];
+      }
+      const oc = pr.occ != null && game.countries[pr.occ] ? this.politicalColor(game, game.countries[pr.occ]) : null;
+      if (oc) { key[b + 3] = oc[0]; key[b + 4] = oc[1]; key[b + 5] = oc[2]; } else key[b + 3] = -1;
+      key[b + 6] = o;
+      key[b + 7] = o < 0 ? 0 : (o === selected ? 1 : 0) | (o === player ? 2 : 0) | (enemies.has(o) ? 4 : 0);
+    }
 
     // Nation borders: a two-pixel line on the whole map; widened (and softened at its edge) when zoomed.
     const borderW = k > 1 ? clamp(2 * k, 2, 3.2 * F.dpr) : 2;
     const ext = (borderW - 2) / 2;
-    const sig = owner.join(',');
-    if (F.sig !== sig) {
-      F.sig = sig;
-      const own = F.own = new Int32Array(FW * FH);
-      // -1 is sea; unclaimed land is -2, so a nation's edge where it meets unclaimed land is drawn as a frontier too.
-      for (let i = 0; i < own.length; i++) own[i] = pix[i] >= 0 ? (owner[pix[i]] >= 0 ? owner[pix[i]] : -2) : -1;
-      const nb = F.nb = new Uint8Array(FW * FH), landM = new Uint8Array(FW * FH);
-      for (let py = 0; py < FH; py++) for (let px = 0; px < FW; px++) {
-        const i = py * FW + px, o = own[i];
-        if (o === -1) continue;
-        landM[i] = 1;
-        if (px < FW - 1 && own[i + 1] !== -1 && own[i + 1] !== o) { nb[i] = 1; nb[i + 1] = 1; }
-        if (py < FH - 1 && own[i + FW] !== -1 && own[i + FW] !== o) { nb[i] = 1; nb[i + FW] = 1; }
+    const glowR = Math.max(8, this.S * 2.2), cap = Math.ceil(glowR * k);
+    const look = `${tileMode ? 1 : 0}|${reliefK}`;
+    let rects = null;
+    const prev = F.pkey;
+    if (!forceFull && prev && F.pimg === img && F.plook === look && prev.length === key.length) {
+      if (!F.bb) F.bb = provinceBoxes(pix, FW, FH, n);
+      // The provinces whose paint changed, and among them those that changed hands.
+      const bb = F.bb, colourBoxes = [], ownerBoxes = [];
+      for (let p = 0; p < n; p++) {
+        const b = p * KS;
+        let same = true;
+        for (let j = 0; j < KS; j++) if (key[b + j] !== prev[b + j]) { same = false; break; }
+        if (same || bb[p * 4] < 0) continue;
+        const box = [bb[p * 4], bb[p * 4 + 1], bb[p * 4 + 2], bb[p * 4 + 3]];
+        (key[b + 6] !== prev[b + 6] ? ownerBoxes : colourBoxes).push(box);
       }
-      F.glowR = Math.max(8, S * 2.2);
-      F.gd = chamferDist(FW, FH, nb, Math.ceil(F.glowR * k), landM);
+      const grow = (list, m) => list.map(r => [Math.max(0, r[0] - m), Math.max(0, r[1] - m), Math.min(FW, r[2] + m), Math.min(FH, r[3] + m)]);
+      const owned = mergeBoxes(ownerBoxes);
+      // Borders read the next pixel's owner and the frontier glow reaches `cap` pixels from a border: repaint that far.
+      rects = mergeBoxes(grow(colourBoxes, 2).concat(grow(owned, cap + 3)));
+      let area = 0;
+      for (const r of rects) area += (r[2] - r[0]) * (r[3] - r[1]);
+      if (area > FW * FH * 0.6) rects = null;
+      else if (owned.length) this._updateBorders(F, owner, owned, cap);
     }
-    const own = F.own, nb = F.nb, gd = F.gd, glowR = F.glowR;
+    if (!rects) {
+      // The whole raster: where owners changed, the owner of each pixel, the border pixels and the distance from a
+      // border; then every pixel.
+      let moved = !prev || !F.own || prev.length !== key.length;
+      for (let p = 0; p < n && !moved; p++) if (key[p * KS + 6] !== prev[p * KS + 6]) moved = true;
+      if (moved) this._updateBorders(F, owner, null, cap);
+      rects = [[0, 0, FW, FH]];
+      F.pkey = key; F.pimg = img; F.plook = look;
+      this._paintRect(F, img.data, key, rects[0], selected, player, reliefK, tileMode, ext, glowR);
+      return null;
+    }
+    F.pkey = key;
+    for (const r of rects) this._paintRect(F, img.data, key, r, selected, player, reliefK, tileMode, ext, glowR);
+    return rects.map(r => [r[0], r[1], r[2] - r[0], r[3] - r[1]]);
+  }
 
+  // The owner under each pixel (-1 sea, -2 unclaimed land), the pixels on a border between owners, and each land
+  // pixel's distance from a border (capped at `cap` pixels): for the whole raster, or only around the boxes given
+  // (the provinces that changed hands). The distance is worked out on a window `cap` pixels wider than the part
+  // rewritten, so every border that could reach a rewritten pixel is in it and the numbers match a whole pass.
+  _updateBorders(F, owner, boxes, cap) {
+    const { FW, FH, pix } = F;
+    if (!F.landM) {
+      F.landM = new Uint8Array(FW * FH);
+      for (let i = 0; i < pix.length; i++) F.landM[i] = pix[i] >= 0 ? 1 : 0;
+    }
+    if (!boxes || !F.own) {
+      F.own = new Int32Array(FW * FH);
+      F.nb = new Uint8Array(FW * FH);
+      boxes = [[0, 0, FW, FH]];
+    }
+    const own = F.own, nb = F.nb, landM = F.landM;
+    const whole = boxes.length === 1 && boxes[0][2] - boxes[0][0] === FW && boxes[0][3] - boxes[0][1] === FH;
+    for (const [x0, y0, x1, y1] of boxes) {
+      for (let py = y0; py < y1; py++) for (let px = x0; px < x1; px++) {
+        const i = py * FW + px, p = pix[i];
+        // -1 is sea; unclaimed land is -2, so a nation's edge where it meets unclaimed land is drawn as a frontier too.
+        own[i] = p >= 0 ? (owner[p] >= 0 ? owner[p] : -2) : -1;
+      }
+    }
+    for (const b of boxes) {
+      const x0 = Math.max(0, b[0] - 1), y0 = Math.max(0, b[1] - 1), x1 = Math.min(FW, b[2] + 1), y1 = Math.min(FH, b[3] + 1);
+      for (let py = y0; py < y1; py++) for (let px = x0; px < x1; px++) {
+        const i = py * FW + px, o = own[i];
+        let e = 0;
+        if (o !== -1) {
+          if (px > 0 && own[i - 1] !== -1 && own[i - 1] !== o) e = 1;
+          else if (px < FW - 1 && own[i + 1] !== -1 && own[i + 1] !== o) e = 1;
+          else if (py > 0 && own[i - FW] !== -1 && own[i - FW] !== o) e = 1;
+          else if (py < FH - 1 && own[i + FW] !== -1 && own[i + FW] !== o) e = 1;
+        }
+        nb[i] = e;
+      }
+    }
+    if (whole) { F.gd = chamferDist(FW, FH, nb, cap, landM); return; }
+    const gd = F.gd;
+    for (const b of boxes) {
+      // Rewritten: the box, one pixel for its borders, and `cap` for the glow. Worked out on `cap` + 1 more.
+      const r0 = Math.max(0, b[0] - 1 - cap), q0 = Math.max(0, b[1] - 1 - cap), r1 = Math.min(FW, b[2] + 1 + cap), q1 = Math.min(FH, b[3] + 1 + cap);
+      const wx0 = Math.max(0, r0 - cap - 1), wy0 = Math.max(0, q0 - cap - 1), wx1 = Math.min(FW, r1 + cap + 1), wy1 = Math.min(FH, q1 + cap + 1);
+      const ww = wx1 - wx0, wh = wy1 - wy0;
+      const snb = new Uint8Array(ww * wh), sl = new Uint8Array(ww * wh);
+      for (let y = 0; y < wh; y++) {
+        const src = (wy0 + y) * FW + wx0;
+        snb.set(nb.subarray(src, src + ww), y * ww);
+        sl.set(landM.subarray(src, src + ww), y * ww);
+      }
+      const d = chamferDist(ww, wh, snb, cap, sl);
+      for (let y = q0; y < q1; y++) {
+        const src = (y - wy0) * ww + (r0 - wx0);
+        gd.set(d.subarray(src, src + (r1 - r0)), y * FW + r0);
+      }
+    }
+  }
+
+  // Paint the pixels of one box [x0, y0, x1, y1) of a raster from the provinces' paint (`key`, see _paint).
+  _paintRect(F, data, key, rect, selected, player, reliefK, tileMode, ext, glowR) {
+    const { FW, FH, pix, shade, hgt, sea, coast, terr, k, own, nb, gd } = F;
+    const S = this.S, bx0 = F.x0 * S, by0 = F.y0 * S;
     const SEL = [255, 250, 232], PLY = [242, 188, 60], BORDER = [56, 40, 26];
-    for (let py = 0; py < FH; py++) {
-      for (let px = 0; px < FW; px++) {
+    const [x0, y0, x1, y1] = rect;
+    for (let py = y0; py < y1; py++) {
+      for (let px = x0; px < x1; px++) {
         const i = py * FW + px, o4 = i * 4, p = pix[i];
         if (p < 0) { data[o4] = sea[i * 3]; data[o4 + 1] = sea[i * 3 + 1]; data[o4 + 2] = sea[i * 3 + 2]; data[o4 + 3] = 255; continue; }
-        const o = own[i];
+        const o = own[i], kb = p * 8;
         const hh = hgt[i], t3 = i * 3;
         let r, g, b;
         if (tileMode) { r = terr[t3]; g = terr[t3 + 1]; b = terr[t3 + 2]; }
         else {
-          const col = pcol[p];
-          r = col[0]; g = col[1]; b = col[2];
+          r = key[kb]; g = key[kb + 1]; b = key[kb + 2];
           if (hh > 0.48) { const m = (hh - 0.48) * 0.42; r += (terr[t3] - r) * m; g += (terr[t3 + 1] - g) * m; b += (terr[t3 + 2] - b) * m; }
         }
         let s = 1 + (shade[i] - 1) * reliefK * 0.85;
@@ -686,9 +827,8 @@ class MapRenderer {
         }
         // Occupation and enemy hatching, anchored to the map so the stripes keep their place when zoomed.
         const hx = bx0 + px / k, hy = by0 + py / k;
-        const oc = occCol[p];
-        if (oc && (((hx - hy) % 10) + 10) % 10 < 4) { r = r * 0.25 + oc[0] * 0.75; g = g * 0.25 + oc[1] * 0.75; b = b * 0.25 + oc[2] * 0.75; }
-        else if (enemies.has(o) && (hx + hy) % 9 < 2) { r = r * 0.6 + 200 * 0.4; g *= 0.6; b *= 0.6; }
+        if (key[kb + 3] >= 0 && (((hx - hy) % 10) + 10) % 10 < 4) { r = r * 0.25 + key[kb + 3] * 0.75; g = g * 0.25 + key[kb + 4] * 0.75; b = b * 0.25 + key[kb + 5] * 0.75; }
+        else if ((key[kb + 7] & 4) && (hx + hy) % 9 < 2) { r = r * 0.6 + 200 * 0.4; g *= 0.6; b *= 0.6; }
         let ba = 0, bc = BORDER;
         if (nb[i]) {
           let o2 = -1;
@@ -808,8 +948,7 @@ class MapRenderer {
   _paintDetail() {
     const d = this.detail, last = this._last;
     if (!d || !last) return;
-    this._paint(d.F, d.img, last.game, last.opts);
-    this.dCtx.putImageData(d.img, 0, 0);
+    putPainted(this.dCtx, d.img, this._paint(d.F, d.img, last.game, last.opts));
   }
 
   // Curved quadratic-Bezier label spine along each nation's primary landmass (cached by border signature).

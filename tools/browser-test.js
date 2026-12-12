@@ -915,6 +915,18 @@ const { chromium } = require('playwright');
     m.updateState(App.game);
     const net = railNetwork(App.game);
     if (net.edges.length && !(m.railsMesh && m.railEdges === net.edges)) out.push('the 3D map does not lay the railway network the nations built');
+    // A new year's towns are built over several frames, the old ones shown meanwhile, into the same geometry as at once.
+    if (m.citiesMesh) {
+      const attrs = () => Object.entries(m.citiesMesh.geometry.attributes).map(([k, a]) => k + ':' + a.array.length + ':' + a.array.reduce((x, v, i) => (x + v * ((i % 97) + 1)) % 1e9, 0));
+      const old = m.citiesMesh;
+      m._startCityJob(App.game);
+      if (m.citiesMesh !== old) out.push('the old towns should stay on the map while the new ones are built');
+      let steps = 0;
+      while (m._cityJob && steps < 10000) { m._stepCityJob(); steps++; }
+      const sliced = attrs().join('|');
+      m.buildCitiesMesh(App.game);
+      if (sliced !== attrs().join('|')) out.push('the towns built over several frames differ from the towns built at once');
+    }
     const sb = document.getElementById('map-style');
     if (sb) {
       const s0 = m.styleMode; sb.click(); const s1 = m.styleMode; sb.click(); const s2 = m.styleMode; sb.click(); const s3 = m.styleMode;
@@ -927,6 +939,41 @@ const { chromium } = require('playwright');
     return out.join('; ') || 'ok';
   });
   if (map3d !== 'ok' && map3d !== 'no WebGL') errors.push('3D map: ' + map3d);
+  // The flat map repaints only what changed after a month: provinces that change hands, an occupation, another
+  // nation selected and another map mode come out pixel for pixel as a whole repaint would draw them.
+  {
+    const was3d = await page.evaluate(() => !!(App.map3d && App.map3d.active));
+    if (was3d) await page.click('#map-3d');
+    const flat = await page.evaluate(() => {
+      const R = App.renderer, g = App.game, provs = g.world.provinces, out = [];
+      const owners = provs.map(p => p.owner), occs = provs.map(p => p.occ), sel = UI.selected, mode = UI.mapMode;
+      const land = provs.filter(p => p.owner >= 0);
+      const same = (label, opts) => {
+        const a = R.img.data.slice();
+        R._paint(R.base, R.img, g, opts, true);
+        let diff = 0;
+        for (let i = 0; i < a.length; i++) if (a[i] !== R.img.data[i]) diff++;
+        if (diff) out.push(`${label}: ${diff} values differ from a whole repaint`);
+      };
+      App.redraw();
+      let partial = 0;
+      for (let m = 0; m < 4; m++) {
+        land[(m * 37) % land.length].owner = land[(m * 91 + 5) % land.length].owner;
+        if (m % 2) land[(m * 13) % land.length].occ = land[(m * 7) % land.length].owner;
+        UI.selected = m % 2 ? land[(m * 11) % land.length].owner : null;
+        if (m === 3) UI.mapMode = 'stability';
+        const opts = { mode: UI.mapMode, selected: UI.selected, player: g.player };
+        if (R._paint(R.base, R.img, g, opts)) partial++;
+        same('month ' + m, opts);
+      }
+      if (!partial) out.push('the flat map repainted everything every time');
+      provs.forEach((p, i) => { p.owner = owners[i]; p.occ = occs[i]; });
+      UI.selected = sel; UI.mapMode = mode; g.mapDirty = true; App.redraw();
+      return out.join('; ') || 'ok';
+    });
+    if (flat !== 'ok') errors.push('Flat map repaint: ' + flat);
+    if (was3d) await page.click('#map-3d');
+  }
   await page.mouse.move(500, 400);
   await page.mouse.wheel(0, -500);
   await page.click('#btn-menu'); await page.click('text=Save game');
