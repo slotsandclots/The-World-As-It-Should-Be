@@ -347,13 +347,13 @@ Object.assign(UI, {
           body += `<p class="good">The <b>${esc(winner.name)}</b> wins an outright majority. Legitimacy is renewed.</p>`;
           this.openModal({ art: sceneSVG('election', 'win' + g.month), kicker: 'The people have spoken', title: 'Election Victory', body, buttons: [{ label: 'Continue', cls: 'primary' }] });
         } else {
-          const chance = clamp(c.factions.military / 100 * 0.9 - 0.05, 0.05, 0.9);
+          const chance = refusalOdds(g, c);
           body += `<p>The <b>${esc(winner.name)}</b> has won. Will you accept the people's verdict?</p>
             <p class="small muted">If you concede, you keep guiding the nation under the new government. If you refuse, you need the army behind you (military loyalty ${Math.round(c.factions.military)}).</p>`;
           this.openModal({
             art: sceneSVG('election', 'loss' + g.month), kicker: 'The people have spoken', title: 'Election Defeat', body, buttons: [
               { label: 'Concede gracefully', cls: 'primary', fn: () => { const r = resolveElectionLoss(g, 'concede'); this.toast(r.msg, 'info'); } },
-              { label: `Refuse to step down (${pct(chance)} chance the army backs you)`, cls: 'danger', fn: () => { const r = resolveElectionLoss(g, 'refuse'); this.openModal({ title: r.ok ? 'The Republic Is Dead' : 'Coup Failed', body: `<p>${esc(r.msg)}</p>`, buttons: [{ label: 'Continue', cls: 'primary' }] }); } },
+              { label: `Refuse to step down (about ${pct(chance)} chance it sticks)`, cls: 'danger', fn: () => { const r = resolveElectionLoss(g, 'refuse'); this.openModal({ title: r.ok ? 'The Results Are Annulled' : 'Coup Failed', body: `<p>${esc(r.msg)}</p>`, buttons: [{ label: 'Continue', cls: 'primary' }] }); } },
             ],
           });
         }
@@ -643,7 +643,7 @@ Object.assign(UI, {
       }
       this.openModal({
         title: 'Remaking the State', wide: true, dismiss: true, body,
-        buttons: (B.stage === 'prepare' ? [{ label: 'Call it off', cls: 'danger', title: 'Those paid so far keep the money, and the officers resent being dropped', fn: () => { const r = callOffRegimeBid(g, c); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); } }] : []).concat([{ label: 'Close' }]),
+        buttons: (B.stage === 'prepare' && !B.carried ? [{ label: 'Call it off', cls: 'danger', title: 'Those paid so far keep the money, and the officers resent being dropped', fn: () => { const r = callOffRegimeBid(g, c); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); } }] : []).concat([{ label: 'Close' }]),
       });
       return;
     }

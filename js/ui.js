@@ -251,9 +251,10 @@ function tipHtml(key) {
       h += '<div class="small muted" style="margin-top:4px">Monthly basket cost per person</div>';
       h += `<div class="tt-row"><span>Basic needs</span><span>$${(E.cost.basic * 1000).toFixed(0)}</span></div>`;
       h += `<div class="tt-row"><span>Everyday goods</span><span>$${(E.cost.everyday * 1000).toFixed(0)}</span></div>`;
-      h += `<div class="tt-row"><span>Luxury tier</span><span>$${(E.cost.luxury * 1000).toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Comforts</span><span>$${(E.cost.luxury * 1000).toFixed(0)}</span></div>`;
+      if (E.cost.finery) h += `<div class="tt-row"><span>Finery</span><span>$${(E.cost.finery * 1000).toFixed(0)}</span></div>`;
       if (typeof healthCare === 'function') h += `<div class="tt-row"><span>Healthcare bonus</span><span class="good">+${(healthCare(c) * 6).toFixed(1)} SoL</span></div>`;
-      return h + '<div class="tt-note">Pops buy basic needs first, then everyday goods, then luxuries. Hover any social class in the Pops tab to see its exact affordability and price squeezes.</div>';
+      return h + '<div class="tt-note">Pops buy basic needs first, then everyday goods, then comforts (up to twice over), then finery. Hover any social class in the Pops tab to see its exact affordability and price squeezes.</div>';
     }
     default: {
       if (key && key.startsWith('faction:') && typeof factionLoyaltyParts === 'function') {
@@ -295,7 +296,7 @@ function tipHtml(key) {
         h += `<div class="tt-row"><span>Net income / person</span><span>$${(bd.inc * 1000).toFixed(0)}/mo</span></div>`;
         h += `<div class="tt-row"><span>Basic needs ($${(bd.costs.basic * 1000).toFixed(0)})</span><span class="${bd.afford.basic >= 0.99 ? 'good' : 'bad'}">${pct(bd.afford.basic)}</span></div>`;
         h += `<div class="tt-row"><span>Everyday goods ($${(bd.costs.everyday * 1000).toFixed(0)})</span><span class="${bd.afford.everyday >= 0.95 ? 'good' : bd.afford.everyday < 0.5 ? 'warn' : ''}">${pct(bd.afford.everyday)}</span></div>`;
-        h += `<div class="tt-row"><span>Luxury tier ($${(bd.costs.luxury * 1000).toFixed(0)})</span><span class="${bd.afford.luxury > 0.2 ? 'good' : 'muted'}">${pct(bd.afford.luxury)}</span></div>`;
+        h += `<div class="tt-row"><span>Comforts and finery ($${(bd.costs.luxury * 1000).toFixed(0)} + $${((bd.costs.finery || 0) * 1000).toFixed(0)})</span><span class="${bd.afford.luxury > 0.2 ? 'good' : 'muted'}">${pct(bd.afford.luxury)}</span></div>`;
         if (bd.healthBonus > 0.05) h += `<div class="tt-row"><span>Healthcare</span><span class="good">+${bd.healthBonus.toFixed(1)} SoL</span></div>`;
         if (t !== 'peasants' && bd.unempRate > 0.005) h += `<div class="tt-row"><span>Unemployed</span><span class="${bd.unempRate > 0.08 ? 'bad' : 'warn'}">${pct(bd.unempRate, 1)}</span></div>`;
         if (bd.squeeze.length) {
@@ -1208,11 +1209,12 @@ const UI = {
         const kind = REMOVAL_KINDS[ds.k].name, k = ds.k, pid = +ds.p, cu = +ds.cu;
         this.openModal({
           title: `${esc(kind)}?`, row: true,
-          body: `<p>${esc(kind)} ${fmtPopPlain(pv.n)} ${esc(cultureName(g, cu))} people from ${esc(g.world.provinces[pid].name)}? About ${fmtPopPlain(pv.dead)} would die.</p><p class="bad small">This cannot be undone.</p>`,
+          body: `<p>${esc(kind)} ${fmtPopPlain(pv.n)} ${esc(cultureName(g, cu))} people from ${esc(g.world.provinces[pid].name)}? About ${fmtPopPlain(pv.dead)} would die.</p><p class="small">${removalMen(pv.force)} would be put to it, paid ${fmtMoney(pv.pay)} a month; our hold on the province is ${Math.round(pv.force.control)}. At that pace it takes about ${pv.months} month${pv.months === 1 ? '' : 's'}, and the world will watch it happen. Some will flee ahead of them, some will hide, some may fight, and officers may refuse.</p><p class="bad small">What is done cannot be undone.</p>`,
           buttons: [{ label: 'Cancel' }, { label: esc(kind), cls: 'danger', fn: () => { const r = forcedRemoval(g, pc, k, pid, cu); this.toast(r.msg, 'bad'); App.afterAction(); } }],
         });
         return;
       }
+      case 'haltremoval': { const r = haltRemoval(g, this.player()); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'famrelief': { const r = setFamineRelief(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bankrescue': this.bankRescueDialog(); return;
