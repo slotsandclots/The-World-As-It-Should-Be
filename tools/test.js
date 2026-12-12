@@ -1511,6 +1511,47 @@ test('migration costs lives: more abroad, fleeing, in winter and among the poor;
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('migration moves more cheaply along railways: a shorter way home, more set out, fewer die and less is spent (13f step 2)', () => {
+  const r = run(`(() => { const g = createGame('railmig1', { size: 'medium', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces;
+    const own = k => P.filter(p => p.owner === k.id && p.pops);
+    const c = g.countries.filter(k => k.alive).sort((a, b) => own(b).length - own(a).length)[0];
+    const mine = own(c), cap = P[c.capital];
+    const far = mine.slice().sort((a, b) => Math.hypot(b.lx - cap.lx, b.ly - cap.ly) - Math.hypot(a.lx - cap.lx, a.ly - cap.ly))[0];
+    const setRail = (G, lvl) => { for (const p of G.world.provinces) if (p.owner === c.id) p.rail = lvl; };
+    const keep = mine.map(p => p.rail || 0);
+    setRail(g, 0); const bare = journeyWay(g, far, cap), lossBare = journeyLoss(g, far, cap, 'laborers').loss;
+    setRail(g, 3); const railed = journeyWay(g, far, cap), lossRail = journeyLoss(g, far, cap, 'laborers').loss;
+    mine.forEach((p, i) => { p.rail = keep[i]; });
+    // The same season of migration, in two copies of the world: no railways in the nation, and trunk lines everywhere.
+    // Its jobless and its poor provinces are made to move: the same people, the same openings.
+    const season = lvl => {
+      const G = deserializeGame(serializeGame(g)), k = G.countries[c.id];
+      setRail(G, lvl);
+      const ps = G.world.provinces.filter(p => p.owner === c.id && p.pops);
+      ps.forEach((p, i) => { p.sol = Object.fromEntries(Object.keys(p.sol).map(t => [t, i % 3 ? 70 : 5])); if (p.jobs && i % 3 === 0) for (const t of ['laborers', 'workers']) p.jobs[t] = (p.pops[t] || 0) * 0.7; else if (p.jobs) for (const t of ['laborers', 'workers']) p.jobs[t] = (p.pops[t] || 0) * 1.3; });
+      k._migMoved = 0; k._migDead = 0;
+      const w0 = ps.reduce((s, p) => s + ['laborers', 'workers', 'peasants'].reduce((a, t) => a + (p.wealth ? p.wealth[t] || 0 : 0) * (p.pops[t] || 0), 0), 0);
+      migrate(G);
+      const w1 = ps.reduce((s, p) => s + ['laborers', 'workers', 'peasants'].reduce((a, t) => a + (p.wealth ? p.wealth[t] || 0 : 0) * (p.pops[t] || 0), 0), 0);
+      return { moved: k._migMoved, dead: k._migDead, spent: w0 - w1, bad: __sane(G) };
+    };
+    const S0 = season(0), S3 = season(3);
+    return { bare, railed, straight: Math.hypot(far.lx - cap.lx, far.ly - cap.ly) / provinceSpacing(g), lossBare, lossRail,
+      easeBare: journeyEase(bare), easeRail: journeyEase(railed), spendBare: journeySpend(far, cap, bare), spendRail: journeySpend(far, cap, railed), S0, S3,
+      abroad: (() => { const a = P.find(p => p.owner >= 0 && p.owner !== c.id && p.pops); return Math.abs(journeyWay(g, far, a) - Math.hypot(far.lx - a.lx, far.ly - a.ly) / provinceSpacing(g)) < 1e-9; })() }; })()`);
+  assert(r.bare > r.railed * 2, 'trunk lines should cut the way from a far province to the capital to less than half: ' + JSON.stringify(r));
+  assert(r.bare >= r.straight * 0.9, 'without railways the way is at least about as long as the straight distance: ' + JSON.stringify(r));
+  assert(r.abroad, 'abroad, the way is the straight distance');
+  assert(r.lossRail < r.lossBare, 'fewer die on a journey by rail: ' + r.lossRail + ' vs ' + r.lossBare);
+  assert(r.easeRail >= r.easeBare && r.easeRail === 1, 'a railway puts no one off the journey: ' + JSON.stringify(r));
+  assert(r.spendRail < r.spendBare, 'movers spend less of their savings on a journey by rail');
+  assert(r.S3.moved > r.S0.moved, 'more set out when the nation is railed: ' + JSON.stringify([r.S0, r.S3]));
+  assert(r.S3.dead / r.S3.moved < r.S0.dead / r.S0.moved, 'a smaller share die on the way by rail: ' + JSON.stringify([r.S0, r.S3]));
+  assert(!r.S0.bad.length && !r.S3.bad.length, 'sane: ' + r.S0.bad.concat(r.S3.bad).join(', '));
+});
+
 test('refugees flee the fighting: home first, then abroad by the host\'s stance; the closed border kills, and they come home after the war', () => {
   const r = run(`(() => { const g = createGame('ref1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
