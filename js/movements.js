@@ -50,7 +50,7 @@ const MOVEMENTS = {
         const d = GOVS[c.gov].elections === 'free' ? schoolDemand(c) : null;
         if (d) { if (c.reform && c.reform.cat === 'schooling') c.reform = null; enactLaw(game, c, 'schooling', d); }
         else if (GOVS[c.gov].elections === 'free') c.policy.education = Math.max(c.policy.education, 6);
-        else changeGovernment(game, c, c.gov === 'absMonarchy' ? 'constMonarchy' : 'democracy', 'reform', { keepLeader: true });
+        else startCarriedBid(game, c, c.gov === 'absMonarchy' ? 'constMonarchy' : 'democracy', { months: 6, name: `The ${MOVEMENTS.liberal.name}, whose demand it is`, w: 0.3 });
       },
     },
   },
@@ -77,7 +77,7 @@ const MOVEMENTS = {
     name: 'Monarchist League', icon: '♛', gov: 'constMonarchy',
     desc: 'Landowners and traditionalists who want the crown back.',
     support: c => (['absMonarchy', 'constMonarchy'].includes(c.gov) ? 0 : (c.prevGov === 'absMonarchy' || c.prevGov === 'constMonarchy' ? 1 : 0.3)) * (share(c, 'landowners') * 8 + share(c, 'clergy') * 2 + share(c, 'peasants') * 0.15) * 100 * clamp((60 - c.stability) / 30, 0.2, 1.3),
-    demand: { text: 'Restore the monarchy', met: c => c.gov === 'absMonarchy' || c.gov === 'constMonarchy', enact: (game, c) => { changeGovernment(game, c, 'constMonarchy', 'reform', { keepLeader: true }); } },
+    demand: { text: 'Restore the monarchy', met: c => c.gov === 'absMonarchy' || c.gov === 'constMonarchy', enact: (game, c) => { startCarriedBid(game, c, 'constMonarchy', { months: 6, name: `The ${MOVEMENTS.monarchist.name}, whose demand it is`, w: 0.3 }); } },
   },
 };
 const MOVEMENT_KEYS = Object.keys(MOVEMENTS);

@@ -185,6 +185,12 @@ function ensureChanges(game) {
 }
 
 // The short form of an entry, for the outliner and the window's margin: "−4", "+14%", "+1.2 pts", "shortage".
+// The staples: the goods of the basic needs (NEEDS.basic, economy.js), food, clothes and fuel. No good has a
+// category of its own for them (GOODS' categories are Raw, Processed, Consumer, Industrial and Military).
+function isStapleGood(g) {
+  return typeof NEEDS !== 'undefined' && NEEDS.basic.some(n => n.goods.includes(g));
+}
+
 function changeShort(ms, a, d) {
   if (ms.state) return d > 0 ? 'shortage' : 'ended';
   if (ms.emig) return fmtPop(Math.abs(ms.people - (a.people || 0))) + (d > 0 ? ' out' : ' in');
@@ -248,8 +254,8 @@ function tickChanges(game) {
     entry.text = changeText(game, ms, a, entry);
     // A short form for the outliner and the window's margin: "−4", "+14%", "shortage".
     entry.short = changeShort(ms, a, d);
-    // Shortages and prices are dearer news when the good is food.
-    if (ms.cat === 'prices' && GOODS[ms.key.split(':')[1]] && GOODS[ms.key.split(':')[1]].cat === 'basic') entry.size *= 1.5;
+    // Shortages and prices are dearer news when the good is a staple (food, clothes, fuel).
+    if (ms.cat === 'prices' && isStapleGood(ms.key.split(':')[1])) entry.size *= 1.5;
     if (ms.state) entry.size = ms.v ? 3 : 1.5;
     // Rising prices hurt buyers: a rise is bad news, a fall good, unless the change is the end of a shortage.
     if (ms.ratio) entry.good = d < 0;

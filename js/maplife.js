@@ -1,8 +1,10 @@
 'use strict';
 // Life on the map (ROADMAP 14i, "The map comes alive"): the flat map shows the simulation moving,
 // in the paper atlas's ink. Everything drawn here is read from the simulation, never invented:
-//   - ships and goods trains carry the real trade flows (tradeflows.js), from seller to buyer,
-//     by sea where the sea is shorter, more of them on a busier lane;
+//   - ships, goods trains and road wagons are the real shipments of trade (freight.js): each lane's goods go
+//     the way freight.js works out (railways along the very tracks the map draws, roads between towns, the sea
+//     from port to port through the straits), one glyph for one ship's hold, train or convoy, leaving on the
+//     lane's schedule and taking the journey's real days of game time;
 //   - factory chimneys smoke while their works run (buildings' `active`), and go cold when they stand idle;
 //   - building sites rise where projects are under way (econ.projects), and a flag goes up when one opens;
 //   - columns of people walk where this season's migrants go (peoples.js migrate(), game._moves):
@@ -17,12 +19,12 @@
 // DOM-side: not a simulation file.
 
 const MAPLIFE = {
-  LANES: 26,        // trade lanes drawn (busiest first)
+  LANES: 26,        // trade lanes drawn (the most tons first; yours always)
+  VEHICLES: 240,    // shipments drawn at once, at most
+  PER_LANE: 4,      // shipments drawn on one lane (yours 8, zoomed out 2); a busier lane draws every k-th
   TREKS: 30,        // migrant columns drawn (largest first)
   WORKS: 40,        // industrial centres drawn (largest first)
   TREK_MIN: 300,    // people in a season's journey before it shows
-  SEA_COST: 0.32,   // a sea tile costs this much against a land tile when routing goods
-  PORT_COST: 2.5,   // and changing between land and sea (loading at a port) costs this
   ROUTE_BUDGET_MS: 6, // routing work per frame, so a new world never stalls a frame
   OPENING_MS: 3200, // how long the flag of a newly opened works flies
   FAR_ZS: 1.15,     // below this glyph scale the map counts as zoomed out
@@ -45,77 +47,36 @@ const LIFE_INK = [62, 44, 30];
 const LIFE_MINE = [150, 88, 18];
 const LIFE_LAYERS = { trade: 'Trade: ships and trains', industry: 'Industry: smoke and building sites', people: 'People: migrants and refugee camps', towns: 'Towns: houses and slums as cities grow', events: 'Events: strikes, elections, crashes, envoys', land: 'Land: bad harvests and famine' };
 
-// A small binary heap for routing.
-class LifeHeap {
-  constructor() { this.k = []; this.v = []; }
-  get size() { return this.k.length; }
-  push(key, val) {
-    const k = this.k, v = this.v; let i = k.length; k.push(key); v.push(val);
-    while (i > 0) { const p = (i - 1) >> 1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; }
-    k[i] = key; v[i] = val;
-  }
-  pop() {
-    const k = this.k, v = this.v, top = v[0], lk = k.pop(), lv = v.pop(), n = k.length;
-    if (n) {
-      let i = 0;
-      for (;;) {
-        let c = 2 * i + 1; if (c >= n) break;
-        if (c + 1 < n && k[c + 1] < k[c]) c++;
-        if (k[c] >= lk) break;
-        k[i] = k[c]; v[i] = v[c]; i = c;
-      }
-      k[i] = lk; v[i] = lv;
+// The way a lane's goods go, from freight.js's legs, as one course the glyphs move along: points [x, y, sea]
+// in tile units (x unwrapped across the Earth map's edge), the length along it, and each leg's place in it
+// and in the journey's days (scaled so the whole takes the lane's days). Null when there is no way to draw.
+function lifeCourse(game, lane) {
+  const legs = typeof freightLegs === 'function' ? freightLegs(game, lane) : null;
+  if (!legs || !legs.length) return null;
+  const pts = [], out = [];
+  let days = 0;
+  for (const leg of legs) days += leg.days;
+  const scale = days > 0 ? lane.days / days : 1;
+  let t = 0;
+  for (const leg of legs) {
+    const sea = leg.mode === 'sea' || leg.mode === 'port' ? 1 : 0;
+    const start = pts.length ? pts.length - 1 : 0;
+    for (let i = 0; i < leg.pts.length; i++) {
+      let [x, y] = leg.pts[i];
+      // A leg starts where the last ended; the first point is the same one (or the quay beside the town).
+      if (i === 0 && pts.length) { const q = pts[pts.length - 1]; if (Math.abs(q[0] - x) < 1e-6 && Math.abs(q[1] - y) < 1e-6) continue; }
+      // Keep the course continuous where a sea leg was unwrapped across the map's edge.
+      if (pts.length) { const W = game.world.W, px = pts[pts.length - 1][0]; while (x - px > W / 2) x -= W; while (px - x > W / 2) x += W; }
+      pts.push([x, y, sea]);
     }
-    return top;
+    out.push({ mode: leg.mode, i0: start, i1: pts.length - 1, t0: t, days: leg.days * scale, at: leg.at });
+    t += leg.days * scale;
   }
-}
-
-// The cheapest way for goods between two tiles: overland, by sea, or both (8-way, tile costs above).
-// Returns { pts: [[x, y, sea]], lens, total } in tile coordinates, or null.
-function lifeRoute(world, a, b) {
-  const { W, H, land } = world, N = W * H;
-  const dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1), done = new Uint8Array(N);
-  const heap = new LifeHeap();
-  dist[a] = 0; heap.push(0, a);
-  const bx = b % W, by = (b / W) | 0;
-  const SEA = MAPLIFE.SEA_COST, PORT = MAPLIFE.PORT_COST;
-  const h = t => Math.hypot((t % W) - bx, ((t / W) | 0) - by) * SEA;
-  const DX = [1, -1, 0, 0, 1, 1, -1, -1], DY = [0, 0, 1, -1, 1, -1, 1, -1];
-  while (heap.size) {
-    const t = heap.pop();
-    if (t === b) break;
-    if (done[t]) continue; // a stale entry: this tile was already settled
-    done[t] = 1;
-    const x = t % W, y = (t / W) | 0;
-    for (let k = 0; k < 8; k++) {
-      const nx = x + DX[k], ny = y + DY[k];
-      if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-      const u = ny * W + nx, step = k < 4 ? 1 : 1.4142;
-      let c = (land[u] ? 1 : SEA) * step;
-      if (land[u] !== land[t]) c += PORT;
-      const d = dist[t] + c;
-      if (d < dist[u]) { dist[u] = d; prev[u] = t; heap.push(d + h(u), u); }
-    }
-  }
-  if (prev[b] < 0 && a !== b) return null;
-  const raw = [];
-  for (let t = b; t >= 0; t = prev[t]) { raw.push([(t % W) + 0.5, ((t / W) | 0) + 0.5, land[t] ? 0 : 1]); if (t === a) break; }
-  raw.reverse();
-  // Thin out and round the tile steps into a smooth course (two Chaikin passes).
-  let pts = raw.filter((p, i) => i % 2 === 0 || i === raw.length - 1);
-  for (let pass = 0; pass < 2 && pts.length > 2; pass++) {
-    const out = [pts[0]];
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p = pts[i], q = pts[i + 1];
-      out.push([p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25, p[2]]);
-      out.push([p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75, q[2]]);
-    }
-    out.push(pts[pts.length - 1]);
-    pts = out;
-  }
+  if (pts.length < 2) return null;
   const lens = new Float32Array(pts.length);
   for (let i = 1; i < pts.length; i++) lens[i] = lens[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-  return { pts, lens, total: lens[pts.length - 1] || 0 };
+  for (const L of out) { L.d0 = lens[L.i0]; L.d1 = lens[L.i1]; }
+  return { pts, lens, total: lens[pts.length - 1] || 0, legs: out, days: t };
 }
 
 // Point, heading and whether it is at sea, at distance d along a route.
@@ -168,13 +129,20 @@ function lifeSnapshot(game) {
   works.sort((a, b) => (b.run + b.idle) - (a.run + a.idle));
   const keep = Math.max(8, Math.min(MAPLIFE.WORKS, Math.round(works.length * 0.22)));
   works.length = Math.min(works.length, keep);
-  // Trade lanes, both ways.
+  // Trade lanes: what freight.js says goes from each seller to each buyer this month, the most tons first,
+  // with what one shipment carries; the player's own lanes always.
   const lanes = [];
-  if (typeof tradePairs === 'function') {
-    const pairs = tradePairs(game, -1).filter(p => game.countries[p.a].alive && game.countries[p.b].alive).slice(0, MAPLIFE.LANES);
-    const vmax = pairs.length ? pairs[0].v : 1;
-    for (const p of pairs) lanes.push({ a: p.a, b: p.b, ab: p.ab, ba: p.ba, goodsAB: p.goodsAB, goodsBA: p.goodsBA, share: p.v / vmax });
+  const Fr = game._freight;
+  if (Fr && Fr.lanes && typeof freightShipment === 'function') {
+    const me = game.player;
+    const alive = L => game.countries[L.a] && game.countries[L.a].alive && game.countries[L.b] && game.countries[L.b].alive;
+    const top = Fr.lanes.filter(alive).slice(0, MAPLIFE.LANES);
+    const mine = Fr.lanes.filter(L => (L.a === me || L.b === me) && alive(L) && !top.includes(L)).slice(0, MAPLIFE.LANES);
+    const tmax = top.length ? top[0].t : 1;
+    for (const L of top.concat(mine)) lanes.push({ L, a: L.a, b: L.b, ship: freightShipment(game, L), share: L.t / tmax,
+      key: [L.a, L.b, L.mode, L.pa, L.pb].join(':') });
   }
+  const railSig = typeof railNetwork === 'function' ? railNetwork(game).sig : '';
   // This season's journeys.
   const treks = [];
   const mv = game._moves;
@@ -185,6 +153,14 @@ function lifeSnapshot(game) {
       const abroad = provs[m.from].owner !== provs[m.to].owner;
       treks.push(Object.assign({ abroad, since: mv.month }, m));
     }
+  }
+  // Columns driven by police and soldiers (removal.js): the deported and expelled on the road, and those who
+  // flee ahead of them, this month.
+  for (const c of game.countries) {
+    const op = c.alive && c.removalOp;
+    if (!op) continue;
+    if (op.last && op.last.to != null && op.last.n >= 1 && provs[op.last.to]) treks.unshift({ from: op.p, to: op.last.to, n: Math.max(op.last.n, MAPLIFE.TREK_MIN), dead: op.last.dead, fleeing: true, forced: op.kind, people: op.people, abroad: provs[op.last.to].owner !== c.id, since: game.month });
+    if (op.lastFled && op.lastFled.n >= 1 && provs[op.lastFled.to]) treks.unshift({ from: op.p, to: op.lastFled.to, n: Math.max(op.lastFled.n, MAPLIFE.TREK_MIN), dead: 0, fleeing: true, ahead: true, people: op.people, abroad: true, since: game.month });
   }
   // The land: bad harvests, hunger turning to famine, and camps where refugees shelter.
   const land = [];
@@ -205,7 +181,7 @@ function lifeSnapshot(game) {
     towns.sort((a, b) => b.urban - a.urban);
     towns.length = Math.min(towns.length, 80);
   }
-  return { game, month: game.month, week: game.week, sites, keys, works, lanes, treks, land, towns };
+  return { game, month: game.month, week: game.week, sites, keys, works, lanes, railSig, treks, land, towns };
 }
 
 // News as a vignette on the map: which glyph, its caption, and whether it is major (seen zoomed out, stays longer).
@@ -253,6 +229,35 @@ function lifePlaceOf(game, e, names) {
   if (best >= 0) return best;
   const c = game.countries[e.ids[0]];
   return c && c.alive && provs[c.capital] ? c.capital : -1;
+}
+
+function lifeOrdinal(n) { const m = n % 100, k = n % 10; return n + (m >= 11 && m <= 13 ? 'th' : k === 1 ? 'st' : k === 2 ? 'nd' : k === 3 ? 'rd' : 'th'); }
+
+// What one shipment is, carries, and where it is on its way: the hover over a ship, train or wagon.
+function lifeShipmentTip(g, vh) {
+  const C = id => g.countries[id], L = vh.L, sh = vh.ship, provs = g.world.provinces, Fr = g._freight;
+  const year = typeof freightYear === 'function' ? freightYear(g) : (g.startYear || 1950) + yearsOf(g.month);
+  const t = n => Math.round(n).toLocaleString('en-US');
+  const shipName = year < 1865 ? 'merchant sailing ship' : 'cargo steamer';
+  let what = vh.sea ? 'A ' + shipName : vh.road ? (year < 1915 ? 'A wagon train' : 'A lorry convoy') : 'A goods train';
+  // Overland to or from the port, a ship's cargo travels by train or by road.
+  const toPort = L.mode === 'sea' && !vh.sea ? (vh.age < (vh.r.legs.find(g => g.mode === 'port') || { t0: 0 }).t0 ? 'to' : 'from') : null;
+  if (toPort) what += ` (a ${shipName}'s cargo)`;
+  const cargo = sh.cargo.slice(0, 3).map(([gi, tons]) => `${t(tons)} t ${esc(GOODS[GOOD_KEYS[gi]].name.toLowerCase())}`).join(', ');
+  const pname = id => (provs[id] ? esc(provs[id].name) : '');
+  const left = Math.max(0, Math.ceil(vh.D - vh.age)), out = Math.floor(vh.age);
+  let where;
+  if (vh.leg === 'port') where = vh.at === L.pa ? `Loading at the port of ${pname(L.pa)}` : `Unloading at the port of ${pname(L.pb)}`;
+  else if (vh.leg === 'sea') where = `At sea from ${pname(L.pa)} to ${pname(L.pb)}`;
+  else where = (vh.road ? 'On the road' : 'On the railway') + (toPort === 'to' ? ` to the port of ${pname(L.pa)}` : toPort === 'from' ? ` from the port of ${pname(L.pb)}` : '');
+  where += `, ${out} day${out === 1 ? '' : 's'} out, ${left} day${left === 1 ? '' : 's'} to go.`;
+  const way = L.mode === 'sea'
+    ? `By sea, ${t(L.seaKm)} km${L.via && L.via.length ? ' through ' + L.via.slice(0, 3).map(esc).join(', ') : ''}${L.landKm > 1 ? `, and ${t(L.landKm)} km overland to and from the ports` : ''}`
+    : `Overland, ${t(L.km)} km${L.railKm > 1 ? ` (${t(L.railKm)} by rail)` : ''}`;
+  const perTon = L.perTon * ((Fr && Fr.level) || 1), share = sh.tons > 0 && vh.v > 0 ? perTon * sh.tons / (vh.v * 1e9) : 0;
+  const many = vh.stride > 1 ? `One of about ${Math.round(vh.under)} shipments under way on this lane (${sh.n} a month); every ${vh.stride === 2 ? 'other' : lifeOrdinal(vh.stride)} one is drawn.` : `${sh.n} shipment${sh.n === 1 ? '' : 's'} a month on this lane.`;
+  return `<b>${what}: ${esc(C(L.a).name)} → ${esc(C(L.b).name)}</b><br>${t(sh.tons)} t: ${cargo}${sh.cargo.length > 3 ? ' …' : ''}, worth ${fmtFlow(vh.v)}.<br>${where}<br>` +
+    `<span class="muted">${way}: ${Math.round(L.days)} days door to door. Carriage about $${perTon.toFixed(perTon < 10 ? 1 : 0)} a ton, ${Math.round(share * 100)}% of the cargo's worth (recorded, not yet in prices). ${many}</span>`;
 }
 
 const MapLife = {
@@ -378,7 +383,13 @@ const MapLife = {
   tick(t) {
     const dt = this.lastT ? Math.max(0, Math.min(MAPLIFE.MAX_FRAME_MS, t - this.lastT)) : 0;
     this.lastT = t;
-    this.clock += dt * this.rate();
+    const rate = this.rate();
+    this.clock += dt * rate;
+    // The shipments' calendar moves at the calendar's own pace (a day every DAY_MS at this speed).
+    if (rate > 0 && this._gd != null && typeof App !== 'undefined') {
+      const per = App.speed >= 5 ? (typeof MONTH_SKIP_MS !== 'undefined' ? MONTH_SKIP_MS / FREIGHT_MONTH_DAYS : 20) : (typeof DAY_MS !== 'undefined' ? DAY_MS[App.speed] : 165);
+      if (per > 0) this._gd += dt / per;
+    }
     return this.clock;
   },
 
@@ -440,24 +451,36 @@ const MapLife = {
     if (this.routeWorld !== game.world) { this.routeWorld = game.world; this.routes.clear(); }
   },
 
-  route(game, a, b) {
-    const key = a + ':' + b, r = this.routes.get(key);
+  // The course of a lane's shipments (lifeCourse), worked out a few a frame and kept while the lane, its ports,
+  // the railways and the two capitals stay as they are.
+  route(game, lane) {
+    const snap = this.snap, A = game.countries[lane.a], B = game.countries[lane.b];
+    const key = lane.key + ':' + (snap ? snap.railSig : '') + ':' + (A && A.capital) + ':' + (B && B.capital);
+    const r = this.routes.get(key);
     if (r !== undefined) return r;
-    if (!this.routeQueue.includes(key)) this.routeQueue.push(key);
+    if (!this.routeQueue.some(q => q.key === key)) this.routeQueue.push({ key, L: lane.L });
     return null;
   },
 
-  // Works out a few queued routes within the frame's budget.
+  // Works out a few queued courses within the frame's budget.
   routeSome(game) {
-    const start = performance.now(), provs = game.world.provinces, W = game.world.W;
+    const start = performance.now();
+    if (this.routes.size > 600) this.routes.clear();
     while (this.routeQueue.length && performance.now() - start < MAPLIFE.ROUTE_BUDGET_MS) {
-      const key = this.routeQueue.shift();
-      const [a, b] = key.split(':').map(Number), A = game.countries[a], B = game.countries[b];
-      const pa = A && provs[A.capital], pb = B && provs[B.capital];
-      if (!pa || !pb) { this.routes.set(key, false); continue; }
-      const r = lifeRoute(game.world, Math.floor(pa.ly) * W + Math.floor(pa.lx), Math.floor(pb.ly) * W + Math.floor(pb.lx));
-      this.routes.set(key, r && r.total > 2 ? r : false);
+      const q = this.routeQueue.shift();
+      let r = null;
+      try { r = lifeCourse(game, q.L); } catch (e) { r = null; }
+      this.routes.set(q.key, r && r.total > 0.5 ? r : false);
     }
+  },
+
+  // The game's calendar in days (an average month's days each month), moving smoothly between the calendar's days at the game's
+  // speed: what the shipments' timetables run by. Stands still while the game is paused.
+  gameDays(game) {
+    const cal = game.month * FREIGHT_MONTH_DAYS + Math.max(0, ((typeof App !== 'undefined' && App.day) || 1) - 1);
+    if (this._gdGame !== game || this._gd == null || Math.abs(this._gd - cal) > 3) { this._gd = cal; this._gdGame = game; }
+    this._gd = Math.max(cal, Math.min(cal + 1, this._gd));
+    return this._gd;
   },
 
   draw(now, live) {
@@ -554,67 +577,81 @@ const MapLife = {
     return [p.lx + 0.5 + Math.cos(ang) * rr, p.ly + 0.5 + Math.sin(ang) * rr * 0.8];
   },
 
-  // Every ship and goods train on the trade lanes at time T, in tile coordinates: the one list both maps draw
-  // (the flat map as ink, the tabletop as models). Cached per T, so a frame works it out once.
+  // Every shipment under way on the drawn lanes now, in tile coordinates: the one list both maps draw (the flat
+  // map as ink, the tabletop as models). Each lane sends its shipments on a steady timetable (freight.js: the
+  // month's tons over one ship's hold, train or convoy), each takes the journey's days of game time, and each
+  // keeps its number k as it goes, so a ship seen leaving port is the one that arrives. A busy lane draws every
+  // k-th of them (the hover says how many are under way). Cached per moment.
   vehicles(game, T) {
     const snap = this.snap;
     if (!snap || snap.game !== game) return [];
-    const key = T + ':' + this.far + ':' + this.me + ':' + this.routes.size;
+    const now = this.gameDays(game);
+    const key = now.toFixed(4) + ':' + this.far + ':' + this.me + ':' + this.routes.size;
     if (this._veh && this._vehSnap === snap && this._vehKey === key) return this._veh;
-    const out = [], me = this.me;
-    for (let li = 0; li < snap.lanes.length; li++) {
-      const L = snap.lanes[li];
+    const out = [], me = this.me, W = game.world.W;
+    for (let li = 0; li < snap.lanes.length && out.length < MAPLIFE.VEHICLES; li++) {
+      const lane = snap.lanes[li], L = lane.L;
       const mine = L.a === me || L.b === me;
       if (this.far && !mine && li >= MAPLIFE.FAR_LANES) continue;
-      const r = this.route(game, L.a, L.b);
-      if (!r) continue;
-      const tot = L.ab + L.ba;
-      for (const dir of [1, -1]) {
-        const v = dir > 0 ? L.ab : L.ba;
-        if (!(v > 0)) continue;
-        // More traffic on a busier lane: 1 to 5 each way.
-        const n = Math.max(1, Math.min(5, Math.round(1 + 4 * Math.sqrt(L.share * v / tot))));
-        const speed = 2.2; // tiles a second
-        for (let i = 0; i < n; i++) {
-          const ph = lifeHash(L.a * 31 + L.b, i * 7 + (dir > 0 ? 1 : 2));
-          const u = ((T * speed / r.total) + ph + i / n) % 1;
-          const d = (dir > 0 ? u : 1 - u) * r.total;
-          const s = lifeSample(r, d);
-          out.push({ x: s.x, y: s.y, hx: s.dx * dir, hy: s.dy * dir, sea: s.sea, r, d, dir, u, lane: L, mine,
-            fade: Math.min(1, u * 8, (1 - u) * 8), from: dir > 0 ? L.a : L.b, to: dir > 0 ? L.b : L.a, v,
-            goods: dir > 0 ? L.goodsAB : L.goodsBA });
-        }
+      const r = this.route(game, lane);
+      if (!r || !(r.days > 0)) continue;
+      const n = lane.ship.n, D = r.days, per = FREIGHT_MONTH_DAYS / n;
+      const under = n * D / FREIGHT_MONTH_DAYS;
+      const most = mine ? MAPLIFE.PER_LANE * 2 : this.far ? Math.max(1, MAPLIFE.PER_LANE >> 1) : MAPLIFE.PER_LANE;
+      const stride = Math.max(1, Math.ceil(under / most));
+      const ph = lifeHash(L.a * 31 + L.b, 3);
+      let k = Math.ceil((now - D) / per - ph);
+      k = Math.ceil(k / stride) * stride;
+      for (; (k + ph) * per <= now && out.length < MAPLIFE.VEHICLES; k += stride) {
+        const age = now - (k + ph) * per;
+        if (age < 0 || age >= D) continue;
+        let leg = r.legs[0];
+        for (const g of r.legs) if (age >= g.t0) leg = g;
+        const u = leg.days > 0 ? Math.min(1, (age - leg.t0) / leg.days) : 1;
+        const d = leg.d0 + (leg.d1 - leg.d0) * u;
+        const s = lifeSample(r, d);
+        const sea = leg.mode === 'sea' || leg.mode === 'port';
+        out.push({ x: ((s.x % W) + W) % W, y: s.y, hx: s.dx, hy: s.dy, sea, road: leg.mode === 'road', leg: leg.mode, at: leg.at,
+          r, d, dir: 1, u: age / D, lane, L, mine, k, age, D, stride, under,
+          fade: Math.min(1, age / Math.min(1.5, D * 0.1), (D - age) / Math.min(1.5, D * 0.1)),
+          from: L.a, to: L.b, v: L.v / n, ship: lane.ship });
       }
     }
     this._veh = out; this._vehSnap = snap; this._vehKey = key;
     return out;
   },
 
-  // Ships at sea and goods trains on land, along each lane, from seller to buyer. On the tabletop zoomed in,
-  // the models carry them and only their hover spots are kept here.
+  // The shipments on the trade lanes: ships at sea, goods trains on the railways, wagons on the roads, from seller
+  // to buyer, with a faint dotted line where the ships sail. On the tabletop zoomed in the models carry them
+  // and only their hover spots are kept here.
   drawLanes(ctx, game, snap, P, vis, T, zs, me, ink) {
-    const inkA = 1 - this.relief;
+    const inkA = 1 - this.relief, W = game.world.W;
     // Sea-lanes lie at sea level: on the tabletop they are projected flat, without the terrain's height.
     const v3 = this.in3d() ? App.map3d : null, PF = v3 ? (x, y) => v3.project(x, y, true) || [-1e5, -1e5] : P;
+    const wrap = x => ((x % W) + W) % W;
     if (inkA > 0.02) {
       for (let li = 0; li < snap.lanes.length; li++) {
-        const L = snap.lanes[li];
+        const lane = snap.lanes[li], L = lane.L;
         const mine = L.a === me || L.b === me;
         if (this.far && !mine && li >= MAPLIFE.FAR_LANES) continue;
-        const r = this.route(game, L.a, L.b);
+        if (L.mode !== 'sea') continue;
+        const r = this.route(game, lane);
         if (!r) continue;
         const col = mine ? LIFE_MINE : LIFE_INK;
         ctx.globalAlpha = (mine || me < 0 ? 1 : this.dim(-2)) * inkA;
         // A faint dotted sea-lane where ships sail, as an atlas marks its packet routes.
         ctx.setLineDash([1.2, 4.5]);
-        ctx.strokeStyle = ink(col, 0.14 + 0.16 * L.share);
+        ctx.strokeStyle = ink(col, 0.14 + 0.16 * lane.share);
         ctx.lineWidth = 1;
         ctx.beginPath();
-        let pen = false;
+        let pen = false, lx = 0;
         for (const pt of r.pts) {
           if (!pt[2]) { pen = false; continue; }
-          const q = PF(pt[0], pt[1]);
+          const x = wrap(pt[0]);
+          if (pen && Math.abs(x - lx) > W / 2) pen = false; // across the map's edge
+          const q = PF(x, pt[1]);
           if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true; }
+          lx = x;
         }
         ctx.stroke();
         ctx.setLineDash([]);
@@ -627,10 +664,23 @@ const MapLife = {
         const col = vh.mine ? LIFE_MINE : LIFE_INK, fade = vh.fade;
         ctx.globalAlpha = (vh.mine || me < 0 ? 1 : this.dim(-2)) * inkA;
         if (vh.sea) this.ship(ctx, q[0], q[1], vh.hx, 4.2 * zs, ink(col, 0.82 * fade), ink([244, 236, 216], 0.7 * fade));
+        else if (vh.road) this.wagon(ctx, q[0], q[1], Math.atan2(vh.hy, vh.hx), 3.2 * zs, ink(col, 0.85 * fade));
         else this.train(ctx, q[0], q[1], Math.atan2(vh.hy, vh.hx), 3.6 * zs, ink(col, 0.85 * fade));
       }
-      this.hits.push({ x: q[0], y: q[1], r: Math.max(6 * zs, this.relief * this.pxt * 0.5), kind: 'trade', from: vh.from, to: vh.to, v: vh.v, goods: vh.goods, sea: vh.sea });
+      this.hits.push({ x: q[0], y: q[1], r: Math.max(6 * zs, this.relief * this.pxt * 0.5), kind: 'trade', vh, from: vh.from, to: vh.to, v: vh.v, sea: vh.sea });
     }
+  },
+
+  // A road convoy: a covered wagon (a lorry, by its shape, in a modern year), along the heading.
+  wagon(ctx, x, y, ang, s, col) {
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(ang);
+    ctx.fillStyle = col; ctx.strokeStyle = col; ctx.lineWidth = Math.max(0.6, s * 0.16);
+    ctx.fillRect(-s * 1.1, -s * 0.45, s * 1.5, s * 0.9);
+    ctx.fillRect(s * 0.55, -s * 0.38, s * 0.55, s * 0.76);
+    ctx.fillStyle = 'rgba(244,236,216,0.85)';
+    ctx.fillRect(-s * 0.95, -s * 0.28, s * 1.2, s * 0.56);
+    ctx.restore();
   },
 
   // A small ink steamer, bow toward its heading (mirrored only: an atlas never tilts its ships).
@@ -671,11 +721,11 @@ const MapLife = {
   drawTreks(ctx, game, snap, P, vis, T, zs, ink) {
     const provs = game.world.provinces;
     // A season's moves walk for three months, then the column thins away.
-    const age = Math.max(0, game.month + ((App.day || 1) - 1) / 30 - (snap.treks.length ? snap.treks[0].since : game.month));
-    const life = Math.max(0, Math.min(1, 1.25 - age / 3));
-    if (life <= 0) return;
+    const now = game.month + ((App.day || 1) - 1) / 30;
     for (let ti = 0; ti < snap.treks.length; ti++) {
       const m = snap.treks[ti], A = provs[m.from], B = provs[m.to];
+      const life = Math.max(0, Math.min(1, 1.25 - Math.max(0, now - m.since) / 3));
+      if (life <= 0) continue;
       const mine = A.owner === this.me || B.owner === this.me;
       if (this.far && !mine && ti >= MAPLIFE.FAR_TREKS) continue;
       ctx.globalAlpha = mine ? 1 : this.dim(-2);
@@ -684,7 +734,7 @@ const MapLife = {
       if (len < 1) continue;
       const nx = -(by - ay) / len, ny = (bx - ax) / len, bend = (lifeHash(m.from, m.to) - 0.5) * len * 0.3;
       const cx = (ax + bx) / 2 + nx * bend, cy = (ay + by) / 2 + ny * bend;
-      const col = m.fleeing ? [128, 26, 20] : m.abroad ? [150, 70, 34] : LIFE_INK;
+      const col = m.forced ? [70, 22, 18] : m.fleeing ? [128, 26, 20] : m.abroad ? [150, 70, 34] : LIFE_INK;
       const n = Math.max(2, Math.min(7, Math.round(Math.log10(m.n) * 1.6 - 2)));
       const speed = 0.9 / len;
       for (let i = 0; i < n; i++) {
@@ -1118,12 +1168,7 @@ const MapLife = {
     const own = id => (C(id) ? C(id).name : 'unclaimed land');
     const bname = t => (BUILDINGS[t] && BUILDINGS[t].name) || t;
     const list = (o, f) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => f(k) + (n > 1 ? ' ×' + Math.round(n) : '')).join(', ');
-    if (h.kind === 'trade') {
-      const tot = Object.values(h.goods || {}).reduce((s, v) => s + v, 0) || 1;
-      const goods = Object.entries(h.goods || {}).sort((a, b) => b[1] - a[1]).slice(0, 3)
-        .map(([gi, v]) => `${esc(GOODS[GOOD_KEYS[gi]].name.toLowerCase())} ${Math.round(v / tot * 100)}%`).join(', ');
-      return `<b>${h.sea ? 'A ship' : 'A goods train'}: ${esc(C(h.from).name)} → ${esc(C(h.to).name)}</b><br>${esc(C(h.from).name)} sells ${esc(C(h.to).name)} ${fmtFlow(h.v)}/mo${goods ? ': ' + goods : ''}.<br><span class="muted">More ships on a busier lane. Trade map mode shows every partner.</span>`;
-    }
+    if (h.kind === 'trade' && h.vh) return lifeShipmentTip(g, h.vh);
     if (h.kind === 'works') {
       const w = h.w, p = provs[w.prov], share = w.run / (w.run + w.idle);
       const state = share > 0.85 ? 'working' : share > 0.15 ? `running at ${Math.round(share * 100)}%` : 'standing idle: no smoke';
@@ -1151,6 +1196,8 @@ const MapLife = {
     }
     if (h.kind === 'trek') {
       const m = h.m, A = provs[m.from], B = provs[m.to];
+      if (m.forced) return `<b>${esc(REMOVAL_KINDS[m.forced].noun)}: ${esc(A.name)} → ${esc(B.name)}</b><br>${fmtPopPlain(m.n)} ${esc(m.people)} people this month, driven by police and soldiers ${m.forced === 'deport' ? 'to a far province' : 'across the border'}.${m.dead >= 1 ? `<br><span class="bad">${fmtPopPlain(m.dead)} died on the way.</span>` : ''}`;
+      if (m.ahead) return `<b>Fleeing: ${esc(A.name)} → ${esc(B.name)}</b><br>${fmtPopPlain(m.n)} ${esc(m.people)} people this month, fleeing ahead of the soldiers to their own people.`;
       const why = m.fleeing ? 'fleeing occupation' : m.abroad ? `emigrating from ${esc(own(A.owner))} to ${esc(own(B.owner))}` : 'moving for work and better living';
       return `<b>On the move: ${esc(A.name)} → ${esc(B.name)}</b><br>${fmtPopPlain(m.n)} people this season, ${why}.${m.dead >= 1 ? `<br><span class="bad">${fmtPopPlain(m.dead)} died on the way.</span>` : ''}`;
     }

@@ -95,7 +95,69 @@ const { chromium } = require('playwright');
     if (!chg || chg.months < 10) errors.push('The Changes window should list the months\' reports: ' + JSON.stringify(chg));
     const ol = await page.evaluate(() => !!document.querySelector('#outliner [data-ol-sec="changes"]') || !latestChanges(App.game) || !latestChanges(App.game).items.length);
     if (!ol) errors.push('The outliner should show the month\'s changes');
+    // A change that belongs somewhere points to its province (step 3): a planted movement entry is placed where
+    // its people live, and a click shows that province in the left panel.
+    const pl = await page.evaluate(() => {
+      const g = App.game, c = UI.player(), P = UI.chgPlace(g, c, { key: 'mv:labor', d: 2 });
+      if (!P || g.world.provinces[P.prov].owner !== c.id) return 'no place for a movement: ' + JSON.stringify(P);
+      const P2 = UI.chgPlace(g, c, { key: 'approval', d: -3 });
+      if (P2) return 'approval should have no place';
+      const html = UI.chgEntryHtml({ key: 'mv:labor', d: 2, text: 'x', short: '+3', _latest: true });
+      return /data-act="chgplace"/.test(html) ? 'ok:' + P.prov : 'the entry has no place link';
+    });
+    if (!/^ok:/.test(pl)) errors.push('Changes should point to their province: ' + pl);
+    // A staple short or dearer ('short:grain', 'price:grain', the keys changes.js builds) points to a province in
+    // famine when there is one, else to the largest; clothes go to the largest even then; steel and falling
+    // prices have no place.
+    const st = await page.evaluate(() => {
+      const g = App.game, c = UI.player(), out = [];
+      const provs = g.world.provinces.filter(p => p.owner === c.id && p.pops && p.occ == null);
+      if (provs.length < 2) return 'skip';
+      if (!isStapleGood('grain') || !isStapleGood('clothes') || isStapleGood('steel')) out.push('isStapleGood should follow NEEDS.basic');
+      const saved = provs.map(p => [p, p.famine, p.hunger, p.harvest]);
+      provs.forEach(p => { p.famine = undefined; p.hunger = undefined; p.harvest = undefined; });
+      const largest = provs.reduce((b, p) => ((p.pop || 0) > (b.pop || 0) ? p : b), provs[0]);
+      const target = provs.find(p => p !== largest);
+      try {
+        for (const key of ['short:grain', 'price:grain']) {
+          const P = UI.chgPlace(g, c, { key, d: 1 });
+          if (!P || P.prov !== largest.id) out.push(key + ' with no hunger should point to the largest province: ' + JSON.stringify(P));
+        }
+        target.famine = { since: g.month, cause: 'test', dead: 0 };
+        for (const key of ['short:grain', 'price:grain']) {
+          const P = UI.chgPlace(g, c, { key, d: 1 });
+          if (!P || P.prov !== target.id || P.why !== 'in famine') out.push(key + ' should point to the province in famine: ' + JSON.stringify(P));
+        }
+        const html = UI.chgEntryHtml({ key: 'short:grain', d: 1, text: 'x', short: 'shortage', _latest: true });
+        if (!html.includes(`data-prov="${target.id}"`)) out.push('a planted grain shortage should link to the province in famine');
+        const Pc = UI.chgPlace(g, c, { key: 'short:clothes', d: 1 });
+        if (!Pc || Pc.prov !== largest.id) out.push('a clothes shortage should point to the largest province: ' + JSON.stringify(Pc));
+        if (UI.chgPlace(g, c, { key: 'price:steel', d: 1 })) out.push('steel is no staple and should have no place');
+        if (UI.chgPlace(g, c, { key: 'price:grain', d: -1 })) out.push('cheaper grain should have no place');
+      } finally { saved.forEach(([p, f, h, hv]) => { p.famine = f; p.hunger = h; p.harvest = hv; }); }
+      return out.length ? out.join('; ') : 'ok';
+    });
+    if (st !== 'ok' && st !== 'skip') errors.push('Staple changes should point to their province: ' + st);
+    else {
+      await page.evaluate(pid => UI.handleAct('chgplace', { prov: pid }), pl.slice(3));
+      const sel = await page.evaluate(() => UI.selProv);
+      if (String(sel) !== pl.slice(3)) errors.push('Clicking a change\'s place should select its province: ' + sel + ' vs ' + pl.slice(3));
+      await page.keyboard.press('Escape');
+    }
     await page.evaluate(() => { document.querySelectorAll('[data-ws-win-close]').forEach(b => b.click()); });
+    // The month in one line (step 4): under the date while the game runs fast, hidden when paused.
+    const ml = await page.evaluate(() => {
+      const E = UI.monthLineEntry(App.game);
+      App.speed = 3; UI.renderMonthLine();
+      const el = document.getElementById('month-line'), shown = !el.hidden, text = el.textContent;
+      // In the alert bar's flow, at its right end, so it covers neither the alerts nor the outliner.
+      const bar = document.getElementById('alertbar'), inBar = el.parentElement === bar && !bar.classList.contains('hidden');
+      App.speed = 0; UI.renderMonthLine();
+      return { has: !!E, shown, text, inBar, hiddenAfter: el.hidden, expect: E ? E.it.text : null };
+    });
+    if (ml.has && !ml.inBar) errors.push('The month line should show in the alert bar: ' + JSON.stringify(ml));
+    if (ml.has && (!ml.shown || !ml.text.includes(ml.expect))) errors.push('The month line should show the month\'s biggest change at speed: ' + JSON.stringify(ml));
+    if (!ml.hiddenAfter) errors.push('The month line should hide when the game is paused: ' + JSON.stringify(ml));
   }
   // ... and it can be opened again from the News tab.
   await openTab('news');
@@ -192,17 +254,17 @@ const { chromium } = require('playwright');
       m.setStyleMode('relief');
       m.goal.tx = p.lx; m.goal.tz = p.ly; m.goal.d = 40; m.cam = Object.assign({}, m.goal);
       for (let i = 0; i < 40; i++) step();
-      const near = { ships: n('ships'), trains: n('locos'), cars: n('cars'), smoke: m.smokeMesh.geometry.instanceCount, sites: n('scaffolds'),
+      const near = { ships: n('ships'), trains: n('locos'), cars: n('cars'), wagons: n('wagons'), smoke: m.smokeMesh.geometry.instanceCount, sites: n('scaffolds'),
         works: m.life.works.size, relief: MapLife.relief, vehicles: MapLife.vehicles(g, MapLife.time(performance.now())).length };
       near.kinds = [...new Set(MapLife.hits.map(h => h.kind))];
       // Paused, the ships and trains stand still however long the frames run.
       const speed = App.speed; App.speed = 0;
-      const pose = () => ['ships', 'locos'].map(k => Array.from(m.life[k].posArr.slice(0, 4 * n(k))).concat(Array.from(m.life[k].scArr.slice(0, n(k)))).map(v => v.toFixed(4)).join(',')).join('|');
+      const pose = () => ['ships', 'locos', 'wagons'].map(k => Array.from(m.life[k].posArr.slice(0, 4 * n(k))).concat(Array.from(m.life[k].scArr.slice(0, n(k)))).map(v => v.toFixed(4)).join(',')).join('|');
       step(); const pose0 = pose(); const w0 = performance.now(); while (performance.now() - w0 < 120) { /* wall time passes */ }
       step(); const still3d = pose() === pose0;
       App.speed = speed;
       MapLife.setLayer('trade', false); step();
-      const tradeOff = n('ships') + n('locos'); MapLife.setLayer('trade', true);
+      const tradeOff = n('ships') + n('locos') + n('wagons'); MapLife.setLayer('trade', true);
       MapLife.toggle(false); const offAll = step(); MapLife.toggle(true);
       m.setStyleMode('paper'); step();
       const paper = { relief: MapLife.relief, kinds: [...new Set(MapLife.hits.map(h => h.kind))] };
@@ -210,7 +272,7 @@ const { chromium } = require('playwright');
       return { near, tradeOff, offAll, paper, still3d, sites: Object.keys(snap.sites).length };
     });
     const nr = life3d.near;
-    if (!(nr.ships + nr.trains > 0) || nr.ships + nr.trains !== nr.vehicles) errors.push('The 3D map should carry every trade-lane ship and train: ' + JSON.stringify(nr));
+    if (!(nr.ships + nr.trains > 0) || nr.ships + nr.trains + nr.wagons !== nr.vehicles) errors.push('The 3D map should carry every shipment on the trade lanes (ships, trains, wagons): ' + JSON.stringify(nr));
     if (nr.cars !== nr.trains * 2) errors.push('Each 3D goods train should pull two wagons: ' + JSON.stringify(nr));
     if (!nr.works || !nr.smoke) errors.push('The 3D map should smoke at the industrial centres: ' + JSON.stringify(nr));
     if (life3d.sites && !nr.sites) errors.push('The 3D map should show building sites: ' + JSON.stringify(nr));
@@ -281,6 +343,9 @@ const { chromium } = require('playwright');
   await page.click('.ws-win .es-tile [data-act="tsgood"] >> nth=0'); await drain();
   if (!(await page.$('.ws-win .gs-drawer'))) errors.push('Clicking a good on the trade screen should show where it comes from and goes');
   await page.click('.ws-win [data-act="tstab"][data-k="partners"]'); await drain();
+  // How our goods travel (real freight): each lane's way, distance, days and carriage.
+  const freightRows = await page.$$eval('.ws-win .ts-freight tr', els => els.map(e => e.textContent));
+  if (!freightRows.length || freightRows.some(t => /undefined|NaN/.test(t))) errors.push('The trade screen\'s partners should say how our goods travel: ' + freightRows.slice(0, 3).join(' | '));
   await page.evaluate(() => { UI.ts = null; const w = Workspace.prefs.windows.find(x => x.tab === 'tradescreen'); if (w) Workspace.closeWindow(w.id); });
   // The people screen: the talk of the country, a household card for each class, the wants, the provinces.
   await openTab('pops');
@@ -370,7 +435,12 @@ const { chromium } = require('playwright');
     const el = document.querySelector('input[data-policy="tax"]');
     if (!el) return { err: 'no tax slider' };
     el.value = String(tax0 > 0.4 ? tax0 - 0.05 : tax0 + 0.05); el.dispatchEvent(new Event('input', { bubbles: true }));
-    tick(g); g.pending.length = 0; UI.tab = 'economy'; UI.renderTab();
+    // The month runs on the page here: the worker stands aside for it, or the AI's own choices in that month
+    // (a referendum) would reach it as the player's commands and give other answers there.
+    const host = typeof SimHost !== 'undefined' ? SimHost : null;
+    if (host) host.pause();
+    try { tick(g); } finally { if (host) host.resume(); }
+    g.pending.length = 0; UI.tab = 'economy'; UI.renderTab();
     const text = (document.querySelector('#tab-body') || {}).textContent || '';
     c.policy.tax = tax0; c.policyChoice = null; c.budgetDraft = null; UI.renderTab();
     return { text: (text.match(/What actually happened[^]*?doing/) || [''])[0] };
@@ -1217,6 +1287,28 @@ const { chromium } = require('playwright');
   await page.click('text=Generate world'); await page.evaluate(() => App.startAs(App.game.countries[0].id)); await drain();
   await page.evaluate(() => App.step(true)); await drain();
   if (!(await hiddenSoon())) errors.push('A new world started from the campaign still shows the campaign\'s card');
+
+  // Claiming unclaimed land (14f step 2): an unclaimed province's card offers expeditions, and one click sends one.
+  {
+    const r = await page.evaluate(() => {
+      UI.closeAllModals();
+      App.newWorld('colony-bt', { model: 'continents', countries: 12, unclaimed: 'much' });
+      const g = App.game, P = g.world.provinces;
+      let c = null, p = null;
+      for (const x of g.countries) { if (!x.alive || x.native) continue; const t = P.find(q => q.owner < 0 && !expeditionBlocked(g, x, q) && !expeditionPlan(g, x, q, 'light').tooMany); if (t) { c = x; p = t; break; } }
+      if (!c) return { none: true };
+      App.startAs(c.id); UI.closeAllModals();
+      MapSide.openProvince(p.id);
+      return { pid: p.id, buttons: document.querySelectorAll('#lpanel [data-act=expedition]').length };
+    });
+    if (r.none || r.buttons !== 2) errors.push('An unclaimed province in reach should offer a light and a strong expedition: ' + JSON.stringify(r));
+    else {
+      await page.click('#lpanel [data-act=expedition][data-size=light]'); await settle();
+      const sent = await page.evaluate(pid => { const c = App.game.countries[App.game.player]; return !!(c.colonies && c.colonies.exp.some(e => e.prov === pid)); }, r.pid);
+      if (!sent) errors.push('Clicking an expedition button should send one');
+    }
+    await drain();
+  }
 
   console.log(`3D map: ${map3d}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);

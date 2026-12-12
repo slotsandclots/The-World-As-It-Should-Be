@@ -621,7 +621,7 @@ const EVENTS = [
     speaker: (game, c, ctx) => charById(c, ctx.dis),
     text: (game, c, ctx) => { const d = charById(c, ctx.dis); return `${d ? d.name : 'The dissidents'} and the government's delegates have talked for months. They now propose a deal: legal opposition parties and elections within a year, in exchange for an end to the protests.`; },
     options: [
-      { label: 'Accept: begin a democratic transition', fx: { approval: 8, intelligentsia: 15 }, run: (game, c) => { changeGovernment(game, c, c.gov === 'absMonarchy' ? 'constMonarchy' : 'democracy', 'reform', { keepLeader: true }); return `The ${formalName(c)} is proclaimed.`; } },
+      { label: 'Accept: begin a democratic transition', fx: { approval: 8, intelligentsia: 15 }, run: (game, c) => { const to = c.gov === 'absMonarchy' ? 'constMonarchy' : 'democracy'; startCarriedBid(game, c, to, { months: 6, name: 'The government that agreed to it, and the crowds that asked', w: 0.35 }); return `A commission begins drafting the constitution of a ${GOVS[to].name}: in six months it goes to a vote, if the old order does not stop it.`; } },
       // A gesture: the liberal movement cools a little, and the dissident keeps the stage.
       { label: 'Offer token reforms', fx: { freedom: 5 }, run: (game, c) => { evMoveShift(c, 'liberal', 0, -6); return 'The liberal movement waits to see whether the reforms are real.'; } },
       // The opposition learns that talking gets nowhere: the liberal movement grows angrier and the dissident more popular.
@@ -682,7 +682,7 @@ const EVENTS = [
     options: [
       { label: 'Confirm the heir before the court', fx: { legitimacy: 6, military: -6, clergy: 4 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); if (c.heir) c.heir.loyalty = clamp(c.heir.loyalty + 15, 0, 100); } },
       { label: 'Name the general as successor', fx: { military: 12, legitimacy: -10, clergy: -8 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); const gen = (c.generals || []).slice().sort((a, b) => b.ambition - a.ambition)[0]; if (!gen) return ''; c.generals = c.generals.filter(x => x !== gen); gen.role = 'heir'; c.heir = gen; return `${gen.name} is proclaimed heir. The old dynasty's partisans seethe.`; } },
-      { label: 'Grant a constitution to secure the throne', fx: { intelligentsia: 12, legitimacy: 4 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); changeGovernment(game, c, 'constMonarchy', 'reform', { keepLeader: true }); return `The ${formalName(c)} is proclaimed: the crown is safe, its power shared.`; } },
+      { label: 'Grant a constitution to secure the throne', fx: { intelligentsia: 12, legitimacy: 4 }, run: (game, c) => { setFlag(game, 'succ:' + c.leader.id); startCarriedBid(game, c, 'constMonarchy', { months: 4, name: 'The crown, which grants it', w: 0.45 }); return 'The crown promises a constitution: in four months a charter is to be drafted and proclaimed, and the court that would lose by it has that long to stop it.'; } },
     ],
   },
   {
@@ -693,7 +693,7 @@ const EVENTS = [
     options: [
       { label: 'Lift the emergency and restore the constitution', ai: (game, c) => 0.6 + c.legitimacy / 80, fx: { legitimacy: 8, intelligentsia: 8, unrest: 4 }, run: (game, c) => { c.emergency = false; } },
       { label: 'Extend it another year', fx: { legitimacy: -6, freedom: -5 }, run: (game, c) => { scheduleEvent(game, 'exception', 12, {}); } },
-      { label: 'Suspend the constitution for good', ai: (game, c) => c.factions.military / 100 * (c.ideo.auth + 1) * 0.7 * (c.leader.ambition || 50) / 60, fx: { military: 8, intelligentsia: -20 }, run: (game, c) => { c.emergency = false; changeGovernment(game, c, c.ideo.econ < -0.3 ? 'communist' : c.ideo.econ > 0.3 ? 'fascist' : 'junta', 'coup', { keepLeader: true }); return `The republic is over. The ${formalName(c)} takes its place.`; } },
+      { label: 'Suspend the constitution for good', ai: (game, c) => c.factions.military / 100 * (c.ideo.auth + 1) * 0.7 * (c.leader.ambition || 50) / 60, fx: { military: 8, intelligentsia: -20 }, run: (game, c) => { c.emergency = false; const to = c.ideo.econ < -0.3 ? 'communist' : c.ideo.econ > 0.3 ? 'fascist' : 'junta'; startCarriedBid(game, c, to, { months: 2, kind: 'force', name: 'The officers and police already in the streets under the emergency', w: 0.35 }); return `The constitution is to be suspended for good: the officers and police have two months to make a ${GOVS[to].name} of the republic, against those who will resist.`; } },
     ],
   },
   {

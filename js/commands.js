@@ -17,13 +17,13 @@
 const SIM_COMMANDS = [
   // Policy, research and building.
   'setPolicy', 'resetPolicy', 'setMonetize', 'setAutoInvest', 'setAutoResearch', 'setResearch', 'queueResearch', 'unqueueResearch',
-  'orderBuilding', 'cancelProject', 'cancelQueued', 'moveQueued', 'setQueuedProvince', 'nationalizeSector', 'privatizeSector',
+  'orderBuilding', 'orderLine', 'cancelProject', 'cancelQueued', 'moveQueued', 'setQueuedProvince', 'nationalizeSector', 'privatizeSector',
   'toggleSectorSubsidy', 'toggleStockpile', 'toggleExportBan', 'releaseStockpile', 'setDesignation', 'setFamineRelief',
-  'setRefugeeAid', 'setRefugeeStance', 'setMobilized', 'setPosture', 'setBlocTariff', 'budgetAction',
+  'setRefugeeAid', 'setRefugeeStance', 'sendExpedition', 'withdrawGarrison', 'setMobilized', 'setPosture', 'setBlocTariff', 'budgetAction',
   // Actions of every kind.
   'performDomestic', 'performDiplo', 'performEmpire', 'performRegimeAction', 'attemptRegimeChange', 'callOffRegimeBid', 'characterAction',
   'coalitionAction', 'federalAction', 'figureAction', 'igAction', 'lawAction', 'movementAction', 'pressAction', 'separatismAction',
-  'appointMinister', 'dismissMinister', 'proposeLaw', 'holdReferendum', 'forcedRemoval', 'negotiatePeace', 'releaseNation',
+  'appointMinister', 'dismissMinister', 'proposeLaw', 'holdReferendum', 'forcedRemoval', 'haltRemoval', 'negotiatePeace', 'releaseNation',
   // Money and crises.
   'answerCurrencyRun', 'answerDebtCrisis', 'answerPaymentsCrisis', 'payInterestPrice', 'rescueBanks', 'playerDefault',
   // Blocs.

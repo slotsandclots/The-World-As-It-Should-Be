@@ -371,12 +371,13 @@ function popNeedsParts(game, c, popType) {
   const expected = SOL_EXPECT[def.strata] || 40;
   const Cb = (E.cost && E.cost.basic) || 0.01;
   const Ce = (E.cost && E.cost.everyday) || 0.01;
-  const Cl = (E.cost && E.cost.luxury) || 0.01;
+  const Cl = (E.cost && E.cost.luxury) || 0.01, Cf = (E.cost && E.cost.finery) || 0.01;
   const basicAff = clamp(inc / Math.max(1e-6, Cb), 0, 1);
   const rem1 = Math.max(0, inc - Cb);
   const everydayAff = clamp(rem1 / Math.max(1e-6, Ce), 0, 1);
   const rem2 = Math.max(0, rem1 - Ce);
-  const luxuryAff = clamp(rem2 * 0.65 / Math.max(1e-6, Cl), 0, 1);
+  // Comforts first, then finery (economy.js, topTiers); the same share of the top tier's living standard.
+  const top = topTiers(rem2, Cl, Cf), luxuryAff = topTierSol(top.luxM * Cl, top.finM * Cf, Cl, Cf);
   const hc = typeof healthCare === 'function' ? healthCare(c) * 6 : 0;
 
   // Find the dearest goods inside the basic & everyday baskets so the player sees *what* squeezes this class.
@@ -396,7 +397,7 @@ function popNeedsParts(game, c, popType) {
     key: popType, name: def.name, strata: def.strata, desc: def.desc,
     pop, sol, expected, gap: sol - expected,
     inc, unempRate: pop > 0 ? unemp / pop : 0,
-    costs: { basic: Cb, everyday: Ce, luxury: Cl },
+    costs: { basic: Cb, everyday: Ce, luxury: Cl, finery: Cf },
     afford: { basic: basicAff, everyday: everydayAff, luxury: luxuryAff },
     healthBonus: hc,
     squeeze,
