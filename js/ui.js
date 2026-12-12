@@ -210,7 +210,7 @@ function tipHtml(key) {
     }
     case 'confidence': {
       const E = c.econ;
-      return title('Business confidence', Math.round((E.conf || 1) * 100)) + tipParts(confidenceParts(c, App.game)) +
+      return title('Business confidence', Math.round((E.conf || 1) * 100)) + tipParts(confidenceParts(c)) +
         `<div class="tt-note">Confidence decides how much businesses borrow and build. Growth breeds optimism and more borrowing; defaults and banking crises breed fear. It moves a tenth of the way toward its target each month.</div>`;
     }
     case 'infamy':

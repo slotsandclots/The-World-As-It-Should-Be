@@ -105,7 +105,7 @@ function tickCredit(game, c) {
   const pg = E.profitPrev ? profit / E.profitPrev - 1 : 0;
   E.profitPrev = E.profitPrev == null ? profit : E.profitPrev + (profit - E.profitPrev) * smooth(0.15);
   const confT = clamp(1 + E.gap * 4 + pg * 1 - E.defaults * 40 - (E.bankCrisis > 0 ? 0.45 : 0) - (isAtWar(game, c.id) ? 0.15 : 0)
-    - Math.max(0, c.unrest - 40) * 0.008 + strikeConf(game, c) + rng.normal() * targetNoise(0.04), 0.3, 1.8);
+    - Math.max(0, c.unrest - 40) * 0.008 + rng.normal() * targetNoise(0.04), 0.3, 1.8);
   E.conf += (confT - E.conf) * smooth(0.1);
 }
 
@@ -168,14 +168,10 @@ function cyclePhase(c) {
 const CYCLE_NAMES = { steady: 'Steady', boom: 'Boom', peak: 'Overheating', recession: 'Recession', recovery: 'Recovery', expansion: 'Expansion', slowdown: 'Slowdown', crisis: 'Banking crisis' };
 
 // What moves confidence, for the breakdown.
-function confidenceParts(c, game) {
+function confidenceParts(c) {
   const E = ensureCredit(c);
   return [
     ['Economy above / below trend', E.gap * 4], ['Defaults', -E.defaults * 40], ['Banking crisis', E.bankCrisis > 0 ? -0.45 : 0], ['Unrest', -Math.max(0, c.unrest - 40) * 0.008],
-    ['Great firms on an investment strike', strikeConf(game, c)],
   ].map(([l, v]) => [l, v * 100]);
 }
-
-// The great firms that have stopped investing (tycoonpower.js) weigh on everyone's confidence.
-function strikeConf(game, c) { return game && typeof strikeConfidence === 'function' ? strikeConfidence(game, c) : 0; }
 

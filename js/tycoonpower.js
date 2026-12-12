@@ -4,7 +4,7 @@
 // A firm's owner does not wait for the player. When a bill it hates comes before the house, it threatens
 // in public (the deputies count the jobs at stake); if the bill passes anyway it carries the threat out or
 // is shown to have bluffed. A tycoon who thinks the government hostile stops building (an investment
-// strike, which business confidence reads), moves the firm's cash abroad (through the nation's foreign
+// strike: its works age while it builds and buys nothing), moves the firm's cash abroad (through the nation's foreign
 // reserves, to a named haven, as capital flight does) and brings it home when the climate turns. A tycoon
 // whose fortune is threatened and who thinks little of the leader pays a general: the money buys the
 // officers' favour away from the leader, and a general who no longer serves strikes by the rules of any
@@ -32,7 +32,6 @@ const TYCOON_POWER = {
   STRIKE_Q: 0.15,        // ... with this chance a quarter
   STRIKE_SELF_MONTHS: 12,
   STRIKE_END: -15,       // a strike ends early once the owner thinks better of the leader than this
-  STRIKE_CONF: 0.3,      // business confidence falls by this times the share of private industry on strike
   FLIGHT_HOSTILE: -30,   // an owner this hostile moves cash abroad (a fortune-seeker from -15)
   FLIGHT_Q: 0.2,         // ... with this chance a quarter
   FLIGHT_SHARE: 0.25,    // ... this share of the firm's cash
@@ -54,6 +53,8 @@ const TYCOON_POWER = {
   RESIST_MAX: 0.12,
   EXILE_PAY: 0.2,        // an exile spends this share of their money abroad a year on the opposition at home
   AI_Q: 0.25,
+  HONOUR: 12,            // most an honour adds to an owner's opinion ...
+  HONOUR_SCALE: 0.05,    // ... when what is spent on it is this share of the firm's yearly profit or more
   SEIZE_MONTHS: 3,       // administrators take this long to take over a seized firm ...
   SEIZE_FLIGHT: 0.6,     // ... while its owner moves this share of its cash abroad            // an AI government considers its firms with this chance a quarter
 };
@@ -133,18 +134,6 @@ function firmStrike(game, c, f, months, why) {
   if (!f.strike || f.strike.until < until) f.strike = { until, why };
   tpStat(game, 'firmStrikes');
 }
-
-// The share of the nation's private industry and mining on an investment strike (credit.js reads it
-// for business confidence).
-function strikeShare(game, c) {
-  if (!c.firms || !c.firms.length || !game) return 0;
-  let on = 0;
-  for (const f of c.firms) if (firmStriking(game, f)) on += f.levels || 0;
-  if (!on) return 0;
-  const K = firmConcentration(game, c);
-  return clamp(on / Math.max(1, K.priv), 0, 1);
-}
-function strikeConfidence(game, c) { return -TYCOON_POWER.STRIKE_CONF * strikeShare(game, c); }
 
 // Where a tycoon's money goes: the nation with the most reserves to spare that is not in trouble, as
 // capital flight goes (payments.js flee), unless it already has money in one.
@@ -262,7 +251,7 @@ function firmAnswerQuarter(game, c, F, rng) {
     }
     if (!f.strike && !f.board && op < TYCOON_POWER.STRIKE_HOSTILE && rng.chance(TYCOON_POWER.STRIKE_Q)) {
       firmStrike(game, c, f, TYCOON_POWER.STRIKE_SELF_MONTHS, 'a hostile government');
-      firmLog(game, c, f, `${f.ch.name} will not invest another penny while ${c.leader.name} governs: ${f.name}'s works are left to age.`, true);
+      firmLog(game, c, f, `${f.ch.name} will not invest another penny while ${c.leader ? c.leader.name : 'this government'} governs: ${f.name}'s works are left to age.`, true);
     }
     const flightAt = f.ch.bizGoal === 'fortune' ? TYCOON_POWER.STRIKE_END : TYCOON_POWER.FLIGHT_HOSTILE;
     if (op < flightAt && f.cash > 0 && rng.chance(TYCOON_POWER.FLIGHT_Q)) {
@@ -297,9 +286,10 @@ function tickExiles(game) {
     x.money -= amt;
     const g = plotGeneral(c);
     if (GOVS[c.gov].elections === 'free' && c.parties && c.parties.length > 1) {
+      // The opposition party nearest the exile's politics; the year's money buys one campaign push.
       const P = c.parties.filter(p => p.id !== c.rulingParty && p.id !== 'state');
-      const p = P.length ? P[0] : null;
-      if (p) p.boost += perStep(FIRM_POLITICS.BOOST) * Math.tanh(amt / firmGdpMoney(c) / FIRM_POLITICS.DONATE_SCALE);
+      const p = x.ideo ? P.slice().sort((a, b) => ideoDist(x.ideo, a) - ideoDist(x.ideo, b))[0] : P[0];
+      if (p) p.boost += FIRM_POLITICS.BOOST * Math.tanh(amt / firmGdpMoney(c) / FIRM_POLITICS.DONATE_SCALE);
       c.econ.investPool += amt;
     } else if (g) {
       favorsForGroup(game, c, 'military', amt / 1e6);
@@ -315,7 +305,7 @@ function tickExiles(game) {
 function tycoonExiled(game, c, f) {
   if (!(f.abroad > 0) || f.haven == null || f.board) return;
   const B = game.biz;
-  (B.exiles = B.exiles || []).push({ name: f.ch.name, from: c.id, haven: f.haven, money: f.abroad, firm: f.name, gov: c.gov });
+  (B.exiles = B.exiles || []).push({ name: f.ch.name, from: c.id, haven: f.haven, money: f.abroad, firm: f.name, gov: c.gov, ideo: f.ch.ideo ? { econ: f.ch.ideo.econ, auth: f.ch.ideo.auth } : null });
   if (B.exiles.length > 40) B.exiles.shift();
   tpStat(game, 'exiles');
 }
@@ -324,7 +314,9 @@ function tycoonExiled(game, c, f) {
 
 // Tycoons who would gain from the new order pay part of a bid's monthly cost; those who fear it pay the
 // resistance (the old order's backers and officials). Returns what the backers paid (in millions).
-function tycoonsFundBid(game, c, B, cost) {
+// With dry set, only says what the backers would pay, and nothing moves (the bid checks first whether the
+// treasury can pay the rest).
+function tycoonsFundBid(game, c, B, cost, dry) {
   if (typeof bidTycoons !== 'function' || !privateOwnersAllowed(c)) return 0;
   const T = bidTycoons(game, c, B.to);
   let paid = 0;
@@ -333,9 +325,10 @@ function tycoonsFundBid(game, c, B, cost) {
     if (!(f.cash > 0) || paid >= cap) continue;
     const amt = Math.floor(Math.min(f.cash * perStep(TYCOON_POWER.BID_PAY), cap - paid));
     if (amt <= 0) continue;
-    f.cash -= amt; paid += amt;
-    B.tyFor = (B.tyFor || 0) + amt;
+    paid += amt;
+    if (!dry) { f.cash -= amt; B.tyFor = (B.tyFor || 0) + amt; }
   }
+  if (dry) return paid / 1e6;
   let against = 0;
   for (const f of T.fear) {
     if (!(f.cash > 0)) continue;
@@ -363,6 +356,8 @@ function firmToState(game, c, f) {
     if (!Object.keys(b.own).length) delete b.own;
   }
   for (const b of c.barons || []) if (b.firm === f.id) delete b.firm;
+  // Its works under construction are the state's when they open.
+  for (const pr of c.econ.projects || []) if (pr.firm === f.id) { delete pr.firm; pr.funder = 'state'; }
   f.gone = true;
   c.firms = c.firms.filter(x => x !== f);
 }
@@ -378,12 +373,15 @@ const policeFor = c => c.laws && (c.laws.policing === 'secret' || c.laws.policin
 const FIRM_ACTIONS = registerActionTable('firm', {
   honour: {
     name: 'Honour the owner', money: 0.0001, wait: 12, targetKey: f => f.id,
-    desc: (game, c, f) => `A medal, a dinner at the palace, a word in public. ${f.ch.name} thinks better of us (cheap, once a year).`,
+    desc: (game, c, f) => `A medal, a dinner at the palace, a word in public. ${f.ch.name} thinks better of us, by how much was spent against what ${f.name} earns (once a year).`,
     check: (game, c, f) => f.board ? 'A board has no one to honour.' : null,
     run: (game, c, f) => {
-      spendInCapital(game, c, 0.0001, ['workers', 'clerks']); // the caterers, tailors and engravers
-      rememberDeed(game, f.ch, 'honoured', c.leader, 12);
-      return `${f.ch.name} is honoured.`;
+      // The caterers, tailors and engravers are paid; what it means to the owner depends on what was spent
+      // against what they earn: a banquet that flatters a workshop owner is nothing to a steel king.
+      const spent = spendInCapital(game, c, 0.0001, ['workers', 'clerks']) * 1e6;
+      const v = Math.round(TYCOON_POWER.HONOUR * Math.tanh(spent / Math.max(1, TYCOON_POWER.HONOUR_SCALE * Math.max(0, f.profitY || 0))));
+      if (v > 0) rememberDeed(game, f.ch, 'honoured', c.leader, v);
+      return `${f.ch.name} is honoured${v >= 6 ? ' and flattered' : v > 0 ? ', and politely grateful' : ', and unimpressed'}.`;
     },
     ai: (game, c, f) => ((f.ch.opL || 0) < -20 ? 1 : 0) * (GOVS[c.gov].base.business ? 1.5 : 0.6),
   },
@@ -422,7 +420,9 @@ const FIRM_ACTIONS = registerActionTable('firm', {
     check: (game, c, f) => f.board ? 'A board runs it: there is no owner to arrest.' : !policeFor(c) && GOVS[c.gov].elections === 'free' ? 'A civilian police answers to the courts: there is no case.' : null,
     run: (game, c, f) => {
       const old = f.ch;
+      // What the owner had moved abroad is theirs, and leaves with them: the board cannot bring it home.
       tycoonExiled(game, c, f);
+      f.abroad = 0; f.haven = null;
       f.plot = null; f.strike = null;
       f.ch = makeTycoon(game, c, { board: true, char: { traits: ['cautious'], ageRange: [48, 64] } });
       f.board = true;

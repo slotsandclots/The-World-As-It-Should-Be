@@ -259,7 +259,8 @@ function tickRegimeBid(game, c) {
     const cost = perStep(bidMonthlyCost(c, B.kind));
     // Tycoons who gain by it pay part of the cost from their firms' cash; those who fear it pay the
     // resistance (tycoonpower.js).
-    const tyc = typeof tycoonsFundBid === 'function' ? tycoonsFundBid(game, c, B, cost) : 0;
+    // What they would pay is worked out first; their money moves only once the treasury can pay the rest.
+    const tyc = typeof tycoonsFundBid === 'function' ? tycoonsFundBid(game, c, B, cost, true) : 0;
     if (c.treasury - (cost - tyc) < -(c.gdpNom || c.gdp)) {
       // Unpaid, the officers and drafters wait a while, then drift away: the bid collapses.
       B.unpaid = (B.unpaid || 0) + TIME.STEP_MONTHS;
@@ -270,6 +271,7 @@ function tickRegimeBid(game, c) {
       }
       return;
     }
+    if (typeof tycoonsFundBid === 'function') tycoonsFundBid(game, c, B, cost);
     adjustTreasury(game, c, -(cost - tyc));
     favorsForGroup(game, c, B.kind === 'force' ? 'military' : 'intelligentsia', cost);
     B.spent += cost;

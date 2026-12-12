@@ -621,7 +621,7 @@ function firmQuarter(game, c, F) {
   // 4. Mergers: a hungry firm with the cash buys a weak rival (in distress, losing money, or run by a board).
   for (const buyer of F) {
     if (buyer.cash == null || buyer.gone || firmAppetite(buyer) < 1.2 || buyer.cash <= 0 || firmStriking(game, buyer)) continue;
-    const prey = F.filter(x => x !== buyer && !x.gone && x.sector === buyer.sector && ((x.distress || 0) >= 2 || (x.profitY || 0) < 0 || (x.board && rng.chance(0.15))))
+    const prey = F.filter(x => x !== buyer && !x.gone && !x.seizure && x.sector === buyer.sector && ((x.distress || 0) >= 2 || (x.profitY || 0) < 0 || (x.board && rng.chance(0.15))))
       .filter(x => capOk(buyer, IS.by[x.id] || 0) && buyer.cash >= firmPrice(c, x));
     if (!prey.length) continue;
     const x = rng.pick(prey);
