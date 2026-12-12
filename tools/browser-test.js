@@ -552,6 +552,11 @@ const { chromium } = require('playwright');
   await openTab('pops');
   await page.click('#tab-body [data-act="peoplescreen"]'); await drain();
   if (!(await page.$('.ws-win .ps-voices li'))) errors.push('The people screen should tell the talk of the country');
+  // It opens on the families to follow (households.js): four of ours, each with a story.
+  const psFams = await page.$$eval('.ws-win .ps-fam', els => els.map(e => e.textContent));
+  if (psFams.length < 3 || psFams.some(t => /undefined|NaN/.test(t))) errors.push('The people screen should open on our families to follow: ' + psFams.length + ' ' + psFams.filter(t => /undefined|NaN/.test(t)).slice(0, 1).join(''));
+  if (!(await page.$('.ws-win .ps-fam .ps-story li'))) errors.push('Each family to follow should have a story');
+  await page.click('.ws-win [data-act="pstab"][data-k="families"]'); await drain();
   const psCards = await page.$$eval('.ws-win .ps-card', els => els.length);
   if (psCards < 4) errors.push('The people screen should show a household card for each class: ' + psCards);
   await page.click('.ws-win [data-act="pstab"][data-k="wants"]'); await drain();
