@@ -218,6 +218,63 @@ test('ruling houses: families live on their own stream, change nothing else, and
   console.log('    royal houses', r.royal, '; people tracked', r.people, '; births in ten years', r.births);
 });
 
+test('face pack: children take their faces from their parents, saves keep them, and the fashion follows the year', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('faces1', {}); setPlayer(g, 0); play(g, 240);
+    const K = g.kin, P = Object.values(K.people);
+    const dist = (a, b) => { let s = 0; for (let i = 0; i < FACE_GENE_KEYS.length; i++) s += Math.abs(parseInt(a[i], 36) - parseInt(b[i], 36)); return s / FACE_GENE_KEYS.length; };
+    let kids = 0, fromParents = 0, between = 0, cont = 0, dKin = 0, dAny = 0;
+    for (const p of P) {
+      const fa = K.people[p.father], mo = K.people[p.mother];
+      if (!fa || !mo || !p.face) continue;
+      kids++;
+      const c = p.face, a = faceOf(fa), b = faceOf(mo);
+      for (let i = 0; i < FACE_GENE_KEYS.length; i++) {
+        const k = FACE_GENE_KEYS[i], v = parseInt(c[i], 36), x = parseInt(a[i], 36), y = parseInt(b[i], 36);
+        if (FACE_DISCRETE[k]) { if (v === x || v === y) fromParents++; else fromParents += 0; }
+        else { cont++; if (v >= Math.min(x, y) - 2 && v <= Math.max(x, y) + 2) between++; }
+      }
+      dKin += Math.min(dist(c, a), dist(c, b));
+      const o = P[(p.id * 7919) % P.length]; dAny += dist(c, faceOf(o));
+    }
+    const discreteShare = fromParents / Math.max(1, kids * 4), contShare = between / Math.max(1, cont);
+    const h = deserializeGame(serializeGame(g));
+    const kept = P.every(p => faceOf(h.kin.people[p.id]) === faceOf(p));
+    // The same world gives the same faces; a face string decodes to every gene in 0..1.
+    const g2 = createGame('faces1', {}); setPlayer(g2, 0); play(g2, 240);
+    const same = P.every(p => g2.kin.people[p.id] && faceOf(g2.kin.people[p.id]) === faceOf(p));
+    const genes = faceGenes(faceOf(P[0])), okGenes = FACE_GENE_KEYS.every(k => genes[k] > 0 && genes[k] < 1);
+    return { kids, discreteShare, contShare, dKin: dKin / Math.max(1, kids), dAny: dAny / Math.max(1, kids), kept, same, okGenes };
+  })()`);
+  assert(r.kids > 20, 'too few children with both parents to judge: ' + r.kids);
+  assert(r.discreteShare > 0.9, 'a child should take each painted part from a parent: ' + r.discreteShare);
+  assert(r.contShare > 0.9, 'a child\'s proportions should lie between its parents\': ' + r.contShare);
+  assert(r.dKin < r.dAny * 0.75, 'children should look more like a parent than like a stranger: ' + JSON.stringify(r));
+  assert(r.kept && r.same && r.okGenes, 'faces should survive saves and be the same in the same world: ' + JSON.stringify(r));
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const fctx = vm.createContext({ console, Math, Map, Set, JSON, Object, Array, Number, String, parseInt });
+  for (const f of ['rng.js', 'portrait.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f), 'utf8'), fctx, { filename: f });
+  const fashion = vm.runInContext(`(() => {
+    const out = {};
+    for (const y of [1840, 1900, 1925, 1975]) {
+      const m = {}, f = {};
+      for (let i = 1; i < 400; i++) {
+        const g = { bald: 0.2, curl: 0.5 };
+        m[portraitHairFashion({ look: i * 7919 }, y, 40, false, g, 0.2, 'democracy').beard || 'none'] = 1;
+        f[portraitHairFashion({ look: i * 7919 }, y, 30, true, g, 0.2, 'democracy').style] = 1;
+      }
+      out[y] = { beards: Object.keys(m).sort(), women: Object.keys(f).sort() };
+    }
+    const bald = portraitHairFashion({ look: 5 }, 1900, 75, false, { bald: 0.95 }, 0.1, null).rec, keeps = portraitHairFashion({ look: 5 }, 1900, 75, false, { bald: 0.1 }, 0.1, null).rec;
+    return { out, bald, keeps };
+  })()`, fctx);
+  assert(fashion.out[1840].beards.includes('sideburns') && !fashion.out[1925].beards.includes('full'), 'beards should follow the fashion of the year: ' + JSON.stringify(fashion.out));
+  assert(fashion.out[1840].women.includes('ringlets') && fashion.out[1925].women.includes('bob') && !fashion.out[1840].women.includes('bob'), 'women\'s hair should follow the year: ' + JSON.stringify(fashion.out));
+  assert(fashion.bald > 0.9 && fashion.keeps === 0, 'baldness comes from the genes and age: ' + JSON.stringify(fashion));
+  console.log('    children', r.kids, '; parts from a parent', (r.discreteShare * 100).toFixed(0) + '%', '; distance to nearer parent', r.dKin.toFixed(1), 'vs stranger', r.dAny.toFixed(1));
+});
+
 test('named firms in politics (14b step 3): they lobby on bills with their own cash, pay parties, buy papers, and remember the fight', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
