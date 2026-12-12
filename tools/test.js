@@ -7967,13 +7967,15 @@ test('the railway map: one network for 2D and 3D, joining only railed provinces,
       leaderDies(g, C); out.succession = take('succession');
       const p = g.world.provinces[C.capital];
       chronicle(g, 'famine', [0], 0.5, { cause: 'drought', province: p.name }, [p.id]); out.famine = take('famine');
+      // Rebels who win a civil war record the regime they bring, not the one they replaced.
+      chronicle(g, 'regime', [0], 0.8, { how: 'civil war', to: C.gov }); out.civilRegime = take('regime');
       // Not the player's: no vignette.
       const other = g.chronicle.find(x => !x.a.includes(0));
       out.notOurs = other ? vignetteOf(g, other, 0) : null;
       out.armies = [Math.round(C.army), Math.round(foe.army)];
       return out;
     })()`);
-    for (const k of ['war', 'regime', 'succession', 'famine']) {
+    for (const k of ['war', 'regime', 'succession', 'famine', 'civilRegime']) {
       const v = r[k];
       assert(v && v.title && v.lines.length, k + ': a vignette with a title and lines: ' + JSON.stringify(v));
       const text = v.title + ' ' + v.lines.join(' ') + ' ' + v.kicker;

@@ -357,6 +357,23 @@ const { chromium } = require('playwright');
     await page.click('.vignette').catch(() => {});
     await page.waitForTimeout(600);
     if (await page.$('.vignette')) errors.push('A click should skip the vignette');
+    // Two moments in one month play one after the other, never two at once, even when the interface checks
+    // for news in the gap between them; and each closes.
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { const g = App.game, C = g.countries[g.player], p = g.world.provinces[C.capital];
+      chronicle(g, 'firstRailway', [C.id], 0.4, { prov: p.name }, [p.id]); chronicle(g, 'succession', [C.id], 0.4, { died: 'Old Ruler', age: 70, leader: C.leader.name, gov: C.gov }); UI.processPending(); });
+    let most = 0, seen = 0;
+    for (let k = 0; k < 4; k++) {
+      await page.waitForTimeout(250);
+      const n = await page.evaluate(() => document.querySelectorAll('.vignette:not(.off)').length);
+      most = Math.max(most, n); if (n) seen++;
+      await page.click('.vignette:not(.off)').catch(() => {});
+      for (let j = 0; j < 4; j++) { await page.evaluate(() => UI.processPending()); await page.waitForTimeout(60); }
+      most = Math.max(most, await page.evaluate(() => document.querySelectorAll('.vignette:not(.off)').length));
+    }
+    await page.waitForTimeout(800);
+    const left = await page.evaluate(() => document.querySelectorAll('.vignette').length);
+    if (most !== 1 || seen < 2 || left) errors.push(`Two moments should play one at a time and both close: at most ${most} at once, ${seen} seen, ${left} left over`);
   }
   // How our goods travel (real freight): each lane's way, distance, days and carriage.
   const freightRows = await page.$$eval('.ws-win .ts-freight tr', els => els.map(e => e.textContent));

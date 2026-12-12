@@ -13,7 +13,9 @@
 // assets/vignettes/<kind>.webp (assets/ART_BRIEF_SCENES.md); until then the event plates and the
 // drawn scenes stand in.
 
-const VIGNETTE = { MS: 6500, QUEUE: 3 };
+const VIGNETTE = { MS: 6500, QUEUE: 3, GAP_MS: 420 };
+// Moments that can come often at speed: at most one of a kind in this many months (game time).
+const VIGNETTE_COOLDOWN = { famine: RHYTHM.YEAR, colonized: RHYTHM.YEAR, civilWar: RHYTHM.YEAR };
 
 // The moments, by chronicle record type: which records are the player's, the scene beneath, and the words.
 const VIGNETTE_KINDS = ['war', 'worldWar', 'warEnd', 'regime', 'succession', 'civilWar', 'famine', 'firstRailway', 'colonized'];
@@ -67,7 +69,8 @@ function vignetteOf(g, r, pid) {
       const how = d.how || 'reform';
       v.scene = how === 'coup' ? 'army' : how === 'reform' ? 'parliament' : 'revolution';
       v.title = { coup: 'Coup d’État', revolution: 'Revolution', 'civil war': 'Victory in the Civil War', conquest: 'A Regime Imposed', reform: 'A New Constitution' }[how] || 'A New Regime';
-      v.lines.push(`The ${vgGov(d.from)} is no more. The ${vgGov(d.to)} is proclaimed.`);
+      // A civil war's victors record no regime they replaced.
+      v.lines.push(d.from ? `The ${vgGov(d.from)} is no more. The ${vgGov(d.to)} is proclaimed.` : `The ${vgGov(d.to || C.gov)} is proclaimed.`);
       if (C.leader) v.lines.push(`${typeof leaderLine === 'function' ? leaderLine(C) : C.leader.name} takes power in ${cap}.`);
       break;
     }
@@ -120,7 +123,7 @@ function vignetteOf(g, r, pid) {
 
 // The page's player: watches the chronicle after each step and plays the player's big moments in turn.
 const Vignettes = {
-  game: null, seen: null, from: 0, queue: [], playing: null, timer: 0,
+  game: null, seen: null, from: 0, queue: [], playing: null, timer: 0, nextTimer: 0, last: {},
 
   enabled() { return typeof Settings === 'undefined' || Settings.get('vignettes') !== false; },
 
@@ -133,7 +136,10 @@ const Vignettes = {
     // A new game has no chronicle until its first record.
     const recs = g.chronicle || [];
     if (this.game !== g) {
-      this.game = g; this.seen = new Set(recs.map(r => this.keyOf(r))); this.from = g.month; this.queue = [];
+      // Another game started or loaded: whatever was playing belongs to the old one.
+      this.queue = [];
+      this.close();
+      this.game = g; this.seen = new Set(recs.map(r => this.keyOf(r))); this.from = g.month; this.last = {};
       return;
     }
     const fresh = [];
@@ -152,14 +158,20 @@ const Vignettes = {
       if (!v) continue;
       // One moment of a kind at a time (a world war is also a war), and a short queue: the largest kept.
       if (this.queue.some(q => q.kind === v.kind) || (this.playing && this.playing.kind === v.kind && this.playing.m === r.m)) continue;
+      const cd = VIGNETTE_COOLDOWN[v.kind];
+      if (cd && this.last[v.kind] != null && r.m - this.last[v.kind] < cd) continue;
+      this.last[v.kind] = r.m;
       v.m = r.m; v.x = r.x;
       this.queue.push(v);
     }
     if (this.queue.length > VIGNETTE.QUEUE) this.queue = this.queue.sort((a, b) => (b.x || 0) - (a.x || 0)).slice(0, VIGNETTE.QUEUE);
-    if (!this.playing) this.next();
+    // One vignette at a time: none while one plays or the gap after one is running (close() starts the next).
+    if (!this.playing && !this.nextTimer) this.next();
   },
 
   next() {
+    this.nextTimer = 0;
+    if (this.playing) return;
     const v = this.queue.shift();
     if (!v) return;
     this.play(v);
@@ -198,7 +210,15 @@ const Vignettes = {
     document.body.appendChild(el);
     const done = () => this.close();
     el.addEventListener('click', done);
-    this._key = e => { if (this.playing) { e.stopPropagation(); e.preventDefault(); done(); } };
+    // A key ends the vignette and still does its work (Space pauses, the number keys set the speed, Ctrl+S
+    // saves), since the game runs on beneath it; Esc only ends it. Typing in a field is left alone.
+    this._key = e => {
+      if (!this.playing) return;
+      const t = e.target, tag = t && t.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); }
+      done();
+    };
     window.addEventListener('keydown', this._key, true);
     this.el = el;
     requestAnimationFrame(() => el.classList.add('on'));
@@ -207,11 +227,12 @@ const Vignettes = {
 
   close() {
     if (!this.playing) return;
-    clearTimeout(this.timer);
+    clearTimeout(this.timer); this.timer = 0;
     window.removeEventListener('keydown', this._key, true);
     const el = this.el;
     this.playing = null; this.el = null;
     if (el) { el.classList.remove('on'); el.classList.add('off'); setTimeout(() => el.remove(), 380); }
-    setTimeout(() => this.next(), 420);
+    clearTimeout(this.nextTimer);
+    this.nextTimer = setTimeout(() => this.next(), VIGNETTE.GAP_MS);
   },
 };
