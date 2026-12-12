@@ -316,6 +316,16 @@ const { chromium } = require('playwright');
       out.kinds = [...kinds]; out.tips = tips; out.at = out0; out.deadHome = deadHome; out.aliveHome = aliveHome;
       // Towns: a block more as the townspeople grow by a fifth.
       out.blocks = [lifeTownBlocks(MAPLIFE.TOWN_MIN * 2), lifeTownBlocks(MAPLIFE.TOWN_MIN * 2 * (1 + MAPLIFE.TOWN_STEP))];
+      // The people are blitted from a sprite sheet (lifefigures.js): made once for a zoom step, not again on the
+      // next frames, and thrown away when the zoom step changes.
+      // (Six seconds of life first, so every frame of every walk has been seen once.)
+      for (let i = 0; i < 60; i++) MapLife.draw(MapLife.clock + i * 100, true);
+      const made0 = LifeFigures.made, bucket0 = LifeFigures.bucket;
+      for (let i = 0; i < 60; i++) MapLife.draw(MapLife.clock + i * 100, true);
+      out.sheet = { n: LifeFigures.cache.size, remade: LifeFigures.made - made0 };
+      UI.view.z = 2; UI.applyView(); MapLife.draw(MapLife.clock, true);
+      out.sheet.rebucket = LifeFigures.bucket !== bucket0 && LifeFigures.cache.size < out.sheet.n + 200;
+      UI.view.z = 6; UI.applyView();
       MapLife.setLayer('unrest', false); MapLife.setLayer('soldiers', false); MapLife.draw(MapLife.clock, true);
       out.off = MapLife.hits.filter(h => /crowd|march|muster|expedition|burning/.test(h.kind)).length;
       MapLife.setLayer('unrest', true); MapLife.setLayer('soldiers', true);
@@ -324,6 +334,7 @@ const { chromium } = require('playwright');
       return out;
     });
     if (!unrest.crowds || !unrest.burning || !unrest.exp || !unrest.musters) errors.push('Life on the map should read crowds, burning villages, expeditions and recruits from the game: ' + JSON.stringify(unrest));
+    if (!(unrest.sheet.n > 5) || unrest.sheet.remade !== 0 || !unrest.sheet.rebucket) errors.push('The people of the map should be drawn from a sprite sheet kept per zoom step: ' + JSON.stringify(unrest.sheet));
     for (const k of ['crowd', 'burning', 'muster', 'expedition']) if (!unrest.kinds.includes(k)) errors.push(`Life on the map draws no ${k}: ` + unrest.kinds.join(',') + ' ' + JSON.stringify(unrest.at) + ' ' + JSON.stringify(unrest.musters));
     if (unrest.tips.some(t => !t || /undefined|NaN/.test(t))) errors.push('A life-on-the-map tooltip is empty or broken: ' + unrest.tips.join(' || '));
     if (!(unrest.blocks[1] - unrest.blocks[0] > 0.99 && unrest.blocks[1] - unrest.blocks[0] < 1.01)) errors.push('A town should gain a block of houses for every step of growth: ' + unrest.blocks);
@@ -1438,10 +1449,14 @@ const { chromium } = require('playwright');
     const side = await page.evaluate(id => {
       const lp = document.getElementById('lpanel');
       const r = { open: !lp.classList.contains('hidden'), tab: UI.tab, selected: UI.selected === id, actions: lp.querySelectorAll('[data-act="diplo"]').length, areaLeft: Workspace.mapArea().left };
+      // Its own changes (14h step 5): the card is there, and lists the changes its months hold.
+      const card = lp.querySelector('.lp-changes'), held = typeof changesOf === 'function' ? changesOf(App.game, id).reduce((t, m) => t + m.items.length, 0) : -1;
+      r.changes = !!card && card.querySelectorAll('.chg-item').length === held;
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       r.closed = lp.classList.contains('hidden') && UI.selected == null;
       return r;
     }, foreignAt[2]);
+    if (!side.changes) errors.push("Another nation's panel should show what changed in it lately, every change its reports hold: " + JSON.stringify(side));
     if (!side.open || side.tab !== 'economy' || !side.selected || !side.actions || side.areaLeft < 300 || !side.closed) errors.push('A click on another nation should open it in the panel on the left, keep the page on the right, shrink the windows\' area, and close with Escape: ' + JSON.stringify(side));
   }
   // A trouble of our own, made for the test and taken away after it: a failed harvest in our largest province.
