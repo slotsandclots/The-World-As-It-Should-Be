@@ -1679,7 +1679,7 @@ Object.assign(UI, {
     if (!G) return '';
     const fmtN = n => Math.round(n).toLocaleString('en-US');
     let h = `<h4 title="Soldiers of the army stationed here: they raise the state's control, fight the raids of the people who resist, and die of fever. Their supplies cost the treasury every month, more across the sea. While here they are not at home.">Colony</h4><div class="small">Claimed in ${gameDate(g, G.m)}. ${fmtN(G.killed)} of its people have been killed in the taking and holding of it, and ${fmtN(G.lost)} of ${own ? 'our' : 'the'} soldiers have died here.</div>`;
-    h += `<div class="small">Garrison: <b>${fmtN(G.men)}</b> soldiers${typeof garrisonHold === 'function' ? ` (${pct(garrisonHold(c, p))} of what holds it fully)` : ''}. Resistance: ${(() => { const r = resistanceOf(g, c, p, G) * COLONIZE.NATIVE_ARMS, f = G.men * soldierWeight(c); return r < f * 0.05 ? 'quiet' : r < f * 0.5 ? 'raids' : 'strong'; })()}.</div>`;
+    h += `<div class="small">Garrison: <b>${fmtN(G.men)}</b> soldiers${typeof garrisonHold === 'function' ? ` (${pct(garrisonHold(c, p))} of what holds it fully)` : ''}. Resistance: ${(() => { const r = resistanceOf(g, c, p, G) * nativeArms(g, p), f = G.men * soldierWeight(c); return r < f * 0.05 ? 'quiet' : r < f * 0.5 ? 'raids' : 'strong'; })()}.</div>`;
     if (own && G.men >= 1) h += `<div style="margin-top:4px"><button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="0.5" title="Half the men come home and rejoin the army there.">Bring half home</button> <button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="1" title="The men come home and rejoin the army there; the colony is held only by the administration.">Bring all home</button></div>`;
     return h;
   },

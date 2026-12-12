@@ -29,6 +29,7 @@
 const COLONIZE = {
   WARRIORS: 0.03,        // share of a people who take up arms against an expedition (the young men of the villages)
   NATIVE_ARMS: 0.12,     // a warrior's weight in a fight, against a soldier of technology 1 with his full arms
+  KIN_BASE: 0.78,        // a native state's soldier at its starting technology (0.2) and full arms: kin armed better than this fight harder
   SIZES: { light: 1.2, strong: 2.5 }, // the men sent, against the force that would just match the warriors
   MIN_MEN: 400,          // the smallest expedition worth the name
   ARMY_SHARE: 0.35,      // the most of the army that can be abroad at once
@@ -96,6 +97,13 @@ function soldierWeight(c) {
 
 // The warriors a province's people can put against an expedition, and their strength.
 function nativeWarriors(p, c) { return (p.pop || 0) * nativeShare(p, c) * COLONIZE.WARRIORS; }
+// A warrior's weight: what a people with no state has, or, where a native state of their kin exists, the arms
+// and technology of its army (a native state that modernizes arms its kin too; design rule 10 both ways).
+function nativeArms(game, p) {
+  let w = 0;
+  for (const k of kinStatesOf(game, p)) w = Math.max(w, soldierWeight(k));
+  return COLONIZE.NATIVE_ARMS * clamp(w / COLONIZE.KIN_BASE, 1, 4);
+}
 
 // The way there: overland from a province of ours next to it, or by sea from our nearest port.
 function expeditionRoute(game, c, p) {
@@ -130,8 +138,7 @@ function goodsCost(c, q) {
 function expeditionBlocked(game, c, p) {
   if (!p || p.owner >= 0) return p && p.owner === c.id ? 'Already ours.' : 'Not unclaimed land.';
   if (!c.alive) return 'No longer a nation.';
-  const C = coloniesOf(c);
-  if (C.exp.some(e => e.prov === p.id)) return 'Our expedition is already on its way.';
+  if (c.colonies && (c.colonies.exp || []).some(e => e.prov === p.id)) return 'Our expedition is already on its way.';
   if (!expeditionRoute(game, c, p)) return p.coastal ? 'No port of ours to sail from, and no land of ours beside it.' : 'No land of ours beside it, and it has no coast to land on.';
   return null;
 }
@@ -142,14 +149,14 @@ function expeditionPlan(game, c, p, size) {
   const K = COLONIZE, route = expeditionRoute(game, c, p);
   if (!route) return null;
   const warriors = nativeWarriors(p, c), w = soldierWeight(c);
-  const match = warriors * K.NATIVE_ARMS / Math.max(0.05, w);
+  const arms = nativeArms(game, p), match = warriors * arms / Math.max(0.05, w);
   const men = Math.round(Math.max(K.MIN_MEN, match * (K.SIZES[size] || K.SIZES.light)) / 50) * 50;
   const travel = Math.round(K.MONTHS[route.by] + K.MONTHS.per * route.d);
   const months = travel + K.MONTHS.landing;
   const goods = expeditionGoods(men, months, route);
   const cost = goodsCost(c, goods);
   const J = K.JOURNEY, journey = Math.min(J.max, J[route.by] * (1 + J.per * Math.max(0, route.d - 1)));
-  const odds = men * w / Math.max(1, warriors * K.NATIVE_ARMS);
+  const odds = men * w / Math.max(1, warriors * arms);
   const atHome = Math.max(0, (c.army || 0) - colonialMen(c));
   const rivals = game.countries.filter(o => o.alive && o.id !== c.id && o.colonies && (o.colonies.exp || []).some(e => e.prov === p.id)).map(o => o.id);
   return { size, route, men, travel, months, goods, cost, journey, warriors, odds, atHome, rivals, tooMany: men > atHome * K.ARMY_SHARE };
@@ -226,32 +233,52 @@ function kinStatesOf(game, p) {
 
 // One month of the expeditions underway and the garrisons held.
 function tickColonize(game) {
+  // Last month's purchases end first, so nothing is bought once the last expedition and garrison are gone.
+  for (const c of game.countries) if (c.econ && c.econ.colonySpend) { c.econ.colonySpend = 0; c.econ.colonyBuy = null; }
   let any = false;
   for (const c of game.countries) if (c.colonies && ((c.colonies.exp || []).length || Object.keys(c.colonies.gar || {}).length)) { any = true; break; }
   const open = hasUnclaimedLand(game);
   if (!any && !open) return;
   for (const c of game.countries) {
-    if (c.econ && c.econ.colonySpend) c.econ.colonySpend = 0;
     if (!c.colonies) continue;
     if (!c.alive) { c.colonies = null; continue; }
+    fitToArmy(c);
     runExpeditions(game, c);
     runGarrisons(game, c);
   }
   if (open) for (const c of game.countries) if (c.alive && c.id !== game.player) aiColonize(game, c);
 }
 
+// The men abroad are men of the army: when the army shrinks below them (a budget cut, demobilisation, war
+// losses), the expeditions and garrisons shrink with it, every one alike.
+function fitToArmy(c) {
+  const abroad = colonialMen(c), army = Math.max(0, c.army || 0);
+  if (abroad <= army || abroad <= 0) return;
+  const f = army / abroad, C = c.colonies;
+  for (const e of C.exp || []) e.men *= f;
+  for (const k in C.gar || {}) C.gar[k].men *= f;
+}
+
 function runExpeditions(game, c) {
   const K = COLONIZE, C = coloniesOf(c), P = game.world.provinces, mine = c.id === game.player;
-  let spend = 0;
+  const buy = {};
+  const add = (q, v) => { const sh = colonyGoodsShares(c, q); for (const g in sh) buy[g] = (buy[g] || 0) + v * sh[g]; };
   C.exp = C.exp.filter(e => {
     const p = P[e.prov];
     const keep = stepExpedition(e, p);
-    // The supplies are bought month by month; what is left of them when it ends is bought that month.
+    // The supplies are bought month by month, the expedition's own goods (ships only for a voyage); what is
+    // left of them when it ends is bought that month.
     const s = keep ? Math.min(e.spend || 0, e.cost - (e.spent || 0)) : Math.max(0, e.cost - (e.spent || 0));
-    e.spent = (e.spent || 0) + s; spend += s;
+    e.spent = (e.spent || 0) + s;
+    if (s > 0) add(expeditionGoods(e.men0, e.months, { by: e.by, d: e.d }), s);
     return keep;
   });
-  c.econ.colonySpend = spend + garrisonUpkeep(game, c);
+  const up = garrisonUpkeep(game, c);
+  if (up > 0) add(COLONIZE.SUPPLY, up);
+  let tot = 0;
+  for (const g in buy) tot += buy[g];
+  c.econ.colonyBuy = tot > 0 ? buy : null;
+  c.econ.colonySpend = tot;
   function stepExpedition(e, p) {
     if (e.left > 0) {
       e.left -= 1;
@@ -269,15 +296,15 @@ function runExpeditions(game, c) {
     }
     if (p.owner >= 0) return dispute(game, c, e, p);
     // The landing: a month of fighting.
-    const w = soldierWeight(c), force = e.men * w, resist = e.warriors * K.NATIVE_ARMS;
+    const w = soldierWeight(c), force = e.men * w, resist = e.warriors * nativeArms(game, p);
     const odds = force / Math.max(1, resist);
     const lost = Math.min(e.men * 0.3, e.men * K.BATTLE * clamp(1 / odds, 0, 4));
     const killed = Math.min(e.warriors * 0.5, e.warriors * K.KILL * clamp(odds, 0, 6));
     const civ = killed * K.CIVILIANS;
     e.men -= lost; e.lost += lost; soldiersDie(game, c, lost);
-    e.warriors -= killed; e.killed += killed;
-    const died = killPeople(p, killed + civ);
-    e.civilians += died - killed;
+    const died = killPeople(p, killed + civ), fell = Math.min(killed, died);
+    e.warriors -= fell; e.killed += fell;
+    e.civilians += died - fell;
     countKilled(game, died, false);
     e.landing -= 1;
     if (e.men < e.men0 * K.BROKEN) return broken(game, c, e, p);
@@ -367,11 +394,11 @@ function runGarrisons(game, c) {
     const sick = g.men * K.DISEASE * (1 + (p.rough || 0));
     g.men -= sick; g.lost += sick; soldiersDie(game, c, sick);
     // The resistance: raids on the garrison, and reprisals on the villages.
-    const resist = resistanceOf(game, c, p, g) * K.NATIVE_ARMS, force = Math.max(1, g.men * w);
+    const arms = nativeArms(game, p), resist = resistanceOf(game, c, p, g) * arms, force = Math.max(1, g.men * w);
     if (resist > force * 0.05) {
       const odds = force / Math.max(1, resist);
       const lost = Math.min(g.men * 0.2, g.men * K.RAID * clamp(1 / odds, 0, 4));
-      const killed = resist / K.NATIVE_ARMS * K.REPRISAL * clamp(odds, 0, 2);
+      const killed = resist / arms * K.REPRISAL * clamp(odds, 0, 2);
       g.men -= lost; g.lost += lost; soldiersDie(game, c, lost);
       const dead = killPeople(p, killed * (1 + K.CIVILIANS));
       countKilled(game, dead, true);
@@ -380,9 +407,10 @@ function runGarrisons(game, c) {
       g._month = (g._month || 0) + dead;
     }
     g.spirit = Math.min(1, g.spirit + K.RESIST.SPIRIT * (p.grievance || 0));
-    if (g.men < 1) g.men = 0;
+    // A garrison with no men left holds nothing.
+    if (g.men < 1) { delete C.gar[k]; continue; }
     // A season's toll makes the news.
-    if (game.month % 3 === 2 && g._month) {
+    if (game.month % (RHYTHM.YEAR / 4) === 2 && g._month) {
       if (g._month >= (mine ? 200 : K.NOTICE * 5)) logNews(game, `${c.name}'s soldiers in ${p.name} burned villages in reprisal for raids: ${fmtPopPlain(g._month)} of the ${peoplesOf(game, p)} killed this season.`, mine ? 'bad' : 'war', [c.id]);
       g._month = 0;
     }
@@ -399,7 +427,9 @@ function garrisonHold(c, p) {
 // Bring a garrison home (the player's command; AI governments trim theirs): the men rejoin the army at home.
 function withdrawGarrison(game, provId, share) {
   const c = game.countries[game.player];
-  return recallGarrison(game, c, +provId, share == null ? 1 : +share);
+  const f = share == null ? 1 : +share;
+  if (!c || !Number.isFinite(f) || f <= 0) return { ok: false, msg: 'Nothing to bring home.' };
+  return recallGarrison(game, c, +provId, Math.min(1, f));
 }
 function recallGarrison(game, c, pid, share) {
   const C = coloniesOf(c), g = C.gar[pid], p = game.world.provinces[pid];
@@ -419,10 +449,10 @@ function aiColonize(game, c) {
   if (C && C.gar) for (const k of Object.keys(C.gar)) {
     const g = C.gar[k], p = game.world.provinces[+k];
     if (!p || p.owner !== c.id) continue;
-    const need = resistanceOf(game, c, p, g) * COLONIZE.NATIVE_ARMS / Math.max(0.05, soldierWeight(c)) * 1.5;
+    const need = resistanceOf(game, c, p, g) * nativeArms(game, p) / Math.max(0.05, soldierWeight(c)) * 1.5;
     const hold = (p.pop || 0) * nativeShare(p, c) * COLONIZE.HOLD * 0.5;
     const keep = Math.max(need, hold, 100);
-    if (g.men > keep * 1.5 && game.month - g.m > 12) recallGarrison(game, c, +k, 1 - keep / g.men);
+    if (g.men > keep * 1.5 && game.month - g.m > RHYTHM.YEAR) recallGarrison(game, c, +k, 1 - keep / g.men);
   }
   if (C && C.exp && C.exp.length) return;
   if (isAtWar(game, c.id) || c.stability < 35) return;
@@ -451,15 +481,11 @@ function aiColonize(game, c) {
   launchExpedition(game, c, best.p, 'strong');
 }
 
-// The value shares of the goods expeditions and garrisons buy, at this nation's prices (economy.js buys
-// E.colonySpend by them). A voyage's ships are in the expedition's cost; the monthly purchase spreads it
-// over the supply basket and the ships alike.
-function colonyGoodsShares(c) {
-  const P = c.econ.prices, q = {};
-  for (const g in COLONIZE.SUPPLY) q[g] = (q[g] || 0) + COLONIZE.SUPPLY[g];
-  for (const g in COLONIZE.SHIPS) q[g] = (q[g] || 0) + COLONIZE.SHIPS[g] * 0.5;
+// The value shares of a bundle of goods at this nation's prices (what E.colonyBuy is split by).
+function colonyGoodsShares(c, q) {
+  const P = c.econ.prices, out = {};
   let tot = 0;
-  for (const g in q) { q[g] *= P[g] || GOODS[g].base; tot += q[g]; }
-  for (const g in q) q[g] /= tot || 1;
-  return q;
+  for (const g in q) { out[g] = q[g] * (P[g] || GOODS[g].base); tot += out[g]; }
+  for (const g in out) out[g] /= tot || 1;
+  return out;
 }

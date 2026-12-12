@@ -1323,7 +1323,7 @@ function tickProduction(game, warmup) {
     for (const g in STATE_WORKS) buy(g, G.infrastructure * STATE_WORKS[g] + E.construction * (BUILD_MATERIALS[g] || 0));
     if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g]);
     // Supplies for expeditions and colonial garrisons, already paid for (colonize.js): provisions, cloth, arms, fuel and ships.
-    if (E.colonySpend > 0 && typeof colonyGoodsShares === 'function') { const sh = colonyGoodsShares(c); for (const g in sh) buy(g, E.colonySpend * sh[g]); }
+    if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g]);
     if (!warmup && E.stockBuy && E.statePool > 1000) {
       E.stockPending = E.stockPending || {};
       E.stockpile = E.stockpile || {};
