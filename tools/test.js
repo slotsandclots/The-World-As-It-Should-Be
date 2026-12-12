@@ -256,6 +256,83 @@ test('named firms in politics (14b step 3): they lobby on bills with their own c
   console.log('    lobbying', (r.lobby * 100).toFixed(2) + '% of GDP-years, donations', (r.donate * 100).toFixed(2) + '%, papers bought', r.papers);
 });
 
+test('tycoons answer the government (14b step 4): threats, strikes, money abroad and home, paying generals, and the state\'s actions on firms', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('firms-ans', {}); play(g, 48);
+    const c = g.countries.find(x => x.alive && x.id !== g.player && x.firms.filter(f => !f.board && f.cash > 0 && f.jobs > 0).length >= 2 && privateOwnersAllowed(x) && x.laws.labor !== 'unions');
+    if (!c) return { none: true };
+    c.reform = null; ensureLaws(c);
+    proposeLaw(g, c, 'labor', 'unions');
+    const R = c.reform, before = firmSway(g, c, 'labor', 'unions');
+    // The owners who hate it threaten (on their own stream, so try for a while).
+    const rng = firmRng(g);
+    const haters = c.firms.filter(f => !f.board && f.jobs > 0 && firmLawView(c, f, 'labor', 'unions') <= -TYCOON_POWER.THREAT_VIEW);
+    if (!haters.length) return { nohaters: true };
+    for (let i = 0; i < 40 && !Object.keys(R.threats || {}).length; i++) firmThreats(g, c, c.firms, rng);
+    const threats = Object.keys(R.threats || {}).length, after = firmSway(g, c, 'labor', 'unions');
+    // When the bill passes, each threat is kept (a strike) or shown up as a bluff.
+    const kept0 = g.stats.firmThreatsKept || 0, bluff0 = g.stats.firmBluffs || 0;
+    enactLaw(g, c, 'labor', 'unions');
+    const resolved = (g.stats.firmThreatsKept || 0) - kept0 + (g.stats.firmBluffs || 0) - bluff0;
+    const striking = c.firms.filter(f => firmStriking(g, f)).length;
+    // A strike stops building: a striking firm starts nothing in a quarter.
+    const f = c.firms.find(x => !x.board && x.cash >= 0) || c.firms[0];
+    firmStrike(g, c, f, 24, 'a test');
+    f.cash = Math.max(f.cash, 1e12);
+    const proj0 = c.econ.projects.filter(p => p.firm === f.id).length, built0 = f.built || 0;
+    firmQuarter(g, c, [f]);
+    const strikeHolds = (f.built || 0) === built0 && c.econ.projects.filter(p => p.firm === f.id).length === proj0;
+    const conf = strikeConfidence(g, c);
+    // Money abroad goes through the reserves to the haven, and comes back the same way.
+    f.cash = 1e9; c.econ.reserves = Math.max(c.econ.reserves, 1e4);
+    const home0 = c.econ.reserves, out = firmFlight(g, c, f, 0.5), h = g.countries[f.haven];
+    const hres = h ? h.econ.reserves : 0, hpool = h ? h.econ.investPool : 0;
+    const flowed = out > 0 && Math.abs(home0 - c.econ.reserves - out / 1e6) < 1e-6 && f.abroad >= out;
+    const back = firmHome(g, c, f, 1);
+    const returned = back > 0 && h && Math.abs((hres - h.econ.reserves) - back / 1e6) < 1e-6 && Math.abs((hpool - h.econ.investPool) - back) < 1e-3;
+    // An owner who hates the government and fears for their fortune pays a general.
+    const p = c.firms.find(x => !x.board && !(x.ch.traits || []).includes('cautious'));
+    let plotted = false, favor0 = 0, favor1 = 0, gen = null;
+    if (p && (c.generals || []).length) {
+      for (const gl of c.generals) { gl.loyalty = 40; gl.ambition = 80; }
+      p.ch.opL = -90; p.cash = 1e10; p.plot = null;
+      gen = plotGeneral(c); favor0 = gen.favor || 0;
+      for (let i = 0; i < 200 && !p.plot; i++) firmPlotQuarter(g, c, p, rng);
+      plotted = !!p.plot; favor1 = gen.favor || 0;
+    }
+    // The state's actions: investigating stops the payments; seizing gives the works to the state.
+    const inv = p ? performAction(g, c, 'firm', 'investigate', p) : { ok: false };
+    const stopped = p && !p.plot;
+    const s = c.firms.find(x => x.levels > 0 && x !== f) || c.firms.find(x => x.levels > 0);
+    let st0 = 0, held = 0;
+    for (const pr of provsOfNation(g, c)) for (const b of pr.buildings) { st0 += b.stateLvl || 0; if (b.own && b.own[s.id]) held += b.own[s.id]; }
+    const seized = performAction(g, c, 'firm', 'seize', s);
+    // Administrators take months; then the works are the state's.
+    const pending = !!s.seizure && c.firms.includes(s);
+    s.seizure.at = g.month; firmSeizures(g, c);
+    let st1 = 0, left = 0;
+    for (const pr of provsOfNation(g, c)) for (const b of pr.buildings) { st1 += b.stateLvl || 0; if (b.own && b.own[s.id]) left++; }
+    const grudge = c.firms.some(x => (x.ch.mem || []).some(m => m.k === 'rivalSeized'));
+    // A save keeps the strike and the money abroad.
+    firmFlight(g, c, f, 0.5);
+    const hh = deserializeGame(serializeGame(g)), cc = hh.countries[c.id], ff = cc.firms.find(x => x.id === f.id);
+    const saved = ff && ff.strike && ff.strike.until === f.strike.until && ff.abroad === f.abroad && ff.haven === f.haven;
+    play(g, 120);
+    return { threats, before, after, resolved, striking, strikeHolds, conf, flowed, returned, plotted, favor0, favor1, inv: inv.ok, stopped, seized: seized.ok && pending, st0, st1, held, left, grudge, saved, sane: __sane(g) };
+  })()`);
+  assert(!r.none && !r.nohaters, 'no nation with firms to test: ' + JSON.stringify(r));
+  assert(r.threats > 0 && r.after < r.before, 'a firm that hates a bill threatens, and the threat lowers the bill\'s support: ' + JSON.stringify(r));
+  assert(r.resolved === r.threats, 'every threat is kept or called a bluff when the bill passes: ' + JSON.stringify(r));
+  assert(r.strikeHolds && r.conf < 0, 'a firm on strike builds nothing, and strikes weigh on business confidence: ' + JSON.stringify(r));
+  assert(r.flowed && r.returned, 'money moved abroad goes through the reserves to the haven and comes back the same way: ' + JSON.stringify(r));
+  assert(r.plotted && r.favor1 < r.favor0, 'a hostile, threatened owner pays a general, whose favour with the leader falls: ' + JSON.stringify(r));
+  assert(r.inv && r.stopped, 'an investigation stops the payments');
+  assert(r.seized && r.st1 - r.st0 === r.held && r.left === 0 && r.grudge, 'seizing a firm gives its works to the state and the other owners remember: ' + JSON.stringify(r));
+  assert(r.saved, 'a save keeps strikes and money abroad');
+  assert(r.sane.length === 0, 'the world stays sane: ' + r.sane.slice(0, 3).join(', '));
+});
+
 test('named firms: they own levels by name, keep their books, build and buy with their own money, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };

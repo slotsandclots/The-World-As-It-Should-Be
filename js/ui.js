@@ -210,7 +210,7 @@ function tipHtml(key) {
     }
     case 'confidence': {
       const E = c.econ;
-      return title('Business confidence', Math.round((E.conf || 1) * 100)) + tipParts(confidenceParts(c)) +
+      return title('Business confidence', Math.round((E.conf || 1) * 100)) + tipParts(confidenceParts(c, App.game)) +
         `<div class="tt-note">Confidence decides how much businesses borrow and build. Growth breeds optimism and more borrowing; defaults and banking crises breed fear. It moves a tenth of the way toward its target each month.</div>`;
     }
     case 'infamy':
@@ -1220,6 +1220,7 @@ const UI = {
         this.renderTab();
         return;
       }
+      case 'firmact': { const r = firmAction(g, ds.a, +ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'firmmap': {
         this.bizPick = +ds.id;
         this.selProv = +ds.prov;
