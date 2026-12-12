@@ -9,6 +9,10 @@
 // piano after 1945, synthesizers after 1975). GameMusic.describe() says in words what is playing
 // and why, so the music is never a mystery.
 //
+// Recorded tracks come first where they exist: assets/music/<era or any>/<mood>-*.mp3, listed in
+// js/music-tracks.js (tools/music-tracks.js writes it from the folder). The same mood and year choose the
+// track; the generated score plays only for a mood that has no recording yet (MusicDeck, below).
+//
 // It plays on the "music" channel of the game's mixer (js/audio.js, GameAudio): that mixer owns the
 // volume, the sliders and the mute. Where the mixer is not loaded, it makes its own quiet channel
 // and remembers an on/off switch (MUSIC_FALLBACK_KEY).
@@ -242,6 +246,74 @@ const MUSIC_KITS = {
   machine: { low: 'kick', snare: 'snare', time: 'hat', roll: 'kick' },
 };
 
+// ---- Recorded tracks ----
+// The folders a mood's recording is looked for in, in order: the era's own, "any" (one orchestral set for
+// every era), then the nearest other eras; then the same for the moods nearest it. No recording at all:
+// the generated score plays.
+// A mood with no recording borrows a neighbouring mood's before the generated score is used.
+const MUSIC_MOOD_NEAR = { calm: ['boom'], boom: ['calm'], hard: ['crisis', 'calm'], crisis: ['hard', 'war'], war: ['crisis'] };
+function musicTracksFor(tracks, eraKey, mood) {
+  if (!tracks) return [];
+  const i = MUSIC_ERAS.findIndex(e => e.key === eraKey);
+  for (const m of [mood].concat(MUSIC_MOOD_NEAR[mood] || [])) {
+    const at = k => (tracks[k] && tracks[k][m] && tracks[k][m].length ? tracks[k][m] : null);
+    let t = at(eraKey) || at('any');
+    for (let d = 1; !t && d < MUSIC_ERAS.length; d++) for (const j of [i - d, i + d]) if (!t && MUSIC_ERAS[j]) t = at(MUSIC_ERAS[j].key);
+    if (t) return t;
+  }
+  return [];
+}
+
+// Two <audio> elements, cross-faded. Plain elements, not Web Audio nodes, so files play from file:// too
+// (the README's double-click); their volume follows the mixer's master and music sliders and its mute.
+const MusicDeck = {
+  els: null, fade: [0, 0], target: [0, 0], cur: -1, src: null, mood: null, secs: 4, bad: {}, lastTick: 0, active: false,
+  tracks() { return typeof MUSIC_TRACKS !== 'undefined' ? MUSIC_TRACKS : null; },
+  level(M) {
+    const A = M.mixer(), st = A && A.state;
+    if (typeof document !== 'undefined' && document.hidden) return 0;
+    if (A) return st && !st.muted ? Math.max(0, Math.min(1, (st.master == null ? 1 : st.master) * (st.music == null ? 1 : st.music))) : 0;
+    return M.on ? 0.5 : 0;
+  },
+  // The elements are made in the first gesture, so later tracks may start without one.
+  prime() {
+    if (this.els || typeof Audio === 'undefined') return;
+    this.els = [new Audio(), new Audio()];
+    this.els.forEach(el => { el.preload = 'auto'; el.volume = 0; el.addEventListener('error', () => { if (el.dataset.src) this.bad[el.dataset.src] = true; }); });
+  },
+  // Called ten times a second. True while a recording carries the music (the generated score rests).
+  tick(M) {
+    const now = Date.now(), dt = Math.min(0.5, (now - (this.lastTick || now)) / 1000); this.lastTick = now;
+    const list = this.els ? musicTracksFor(this.tracks(), M.era.key, M.mood.key).filter(u => !this.bad[u]) : [];
+    const level = this.level(M), el = this.cur >= 0 ? this.els[this.cur] : null;
+    if (!list.length) { this.target = [0, 0]; this.mood = null; this.active = false; }
+    else {
+      this.active = true;
+      const over = !el || el.ended || this.bad[this.src] || (el.duration > 0 && el.currentTime > el.duration - 0.25);
+      if (level > 0 && (over || this.mood !== M.mood.key)) {
+        // A new track: another one than the last where the mood has several; a war cuts in fast.
+        const pool = list.length > 1 ? list.filter(u => u !== this.src) : list, src = pool[Math.floor(Math.random() * pool.length)];
+        const n = this.cur === 0 ? 1 : 0, next = this.els[n];
+        this.secs = !el ? 2 : M.mood.key === 'war' && this.mood !== 'war' ? 1 : over ? 0.5 : 4;
+        next.dataset.src = src; next.src = src; next.currentTime = 0;
+        this.fade[n] = 0; this.target = n === 0 ? [1, 0] : [0, 1];
+        this.cur = n; this.src = src; this.mood = M.mood.key;
+      }
+    }
+    if (!this.els) return false;
+    for (let i = 0; i < 2; i++) {
+      const e = this.els[i], step = dt / Math.max(0.1, this.secs);
+      this.fade[i] += Math.max(-step, Math.min(step, this.target[i] - this.fade[i]));
+      e.volume = Math.max(0, Math.min(1, this.fade[i] * level * 0.9));
+      const want = level > 0 && (this.target[i] > 0 || this.fade[i] > 0.001) && !!e.dataset.src && !this.bad[e.dataset.src] && !e.ended;
+      if (want && e.paused) { const r = e.play(); if (r && r.catch) r.catch(() => {}); }
+      else if (!want && !e.paused) e.pause();
+    }
+    return this.active;
+  },
+  stop() { if (this.els) this.els.forEach(e => e.pause()); this.active = false; this.mood = null; },
+};
+
 const GameMusic = {
   ctx: null, out: null, wet: null, on: true, playing: false, timer: null, poll: null,
   mood: { key: 'calm', why: 'no nation chosen yet' }, era: MUSIC_ERAS[3], year: 1950,
@@ -269,6 +341,7 @@ const GameMusic = {
     if (A ? st && (st.muted || !(st.music > 0)) : !this.on) return 'Music is off.';
     if (!this.playing) return 'Music starts with your first click.';
     const M = MUSIC_MOODS[this.mood.key];
+    if (MusicDeck.active) return `Playing ${M.name}, a recording (${this.year}): ${this.mood.why}.`;
     return `Playing ${M.name} on ${this.era.name} (${this.year}): ${this.mood.why}.`;
   },
 
@@ -331,6 +404,7 @@ const GameMusic = {
     this.out.gain.value = A ? 0.6 : 0.35;
     this.out.connect(A ? A.bus('music') : ctx.destination);
     this.dry = this.hall(ctx, this.out);
+    MusicDeck.prime();
     this.playing = true;
     this.readGame();
     this.mood = this.pending || this.mood; this.pending = null;
@@ -370,6 +444,7 @@ const GameMusic = {
   stop() {
     clearInterval(this.timer); clearInterval(this.poll);
     this.timer = this.poll = null; this.playing = false;
+    MusicDeck.stop();
     if (this.out) { try { this.out.disconnect(); } catch (e) { /* already gone */ } }
     this.out = null;
   },
@@ -428,6 +503,8 @@ const GameMusic = {
 
   schedule() {
     if (!this.ctx || !this.playing) return;
+    // A recording for this mood carries the music; the generated score plays only where there is none.
+    if (MusicDeck.tick(this)) return;
     if (!this.mixer() && !this.on) return;
     const ahead = this.ctx.currentTime + 0.35;
     // After a long stall (a hidden tab), do not try to catch up.

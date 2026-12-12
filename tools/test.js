@@ -8525,6 +8525,26 @@ test('music: the mood comes from the player\'s nation and the instruments from t
   assert(r.year === 1876, 'the year is the calendar\'s: ' + r.year);
 });
 
+test('music: a recording is chosen by era and mood, borrowed from a near era or mood, and the track list matches the folder', () => {
+  const r = run(`(() => {
+    const T = { any: { calm: ['any-calm'] }, brass: { war: ['brass-war'], calm: ['brass-calm'] }, modern: { hard: ['modern-hard'] } };
+    return {
+      own: musicTracksFor(T, 'brass', 'calm')[0], any: musicTracksFor(T, 'romantic', 'calm')[0],
+      nearEra: musicTracksFor(T, 'interwar', 'war')[0], nearMood: musicTracksFor(T, 'romantic', 'boom')[0],
+      crisis: musicTracksFor(T, 'midcentury', 'crisis')[0],
+      none: musicTracksFor({}, 'brass', 'war').length + musicTracksFor(null, 'brass', 'war').length + musicTracksFor({ any: { calm: ['x'] } }, 'brass', 'war').length,
+    };
+  })()`);
+  assert(r.own === 'brass-calm' && r.any === 'any-calm', 'the era\'s own track first, then the set for every era: ' + JSON.stringify(r));
+  assert(r.nearEra === 'brass-war', 'a mood with no track in its era borrows the nearest era\'s: ' + JSON.stringify(r));
+  assert(r.nearMood === 'any-calm' && r.crisis === 'modern-hard', 'a mood with no track at all borrows a neighbouring mood\'s: ' + JSON.stringify(r));
+  assert(r.none === 0, 'no recording: the generated score plays');
+  const { build } = require('./music-tracks');
+  const fs = require('fs'), path = require('path');
+  assert(fs.readFileSync(path.join(__dirname, '..', 'js', 'music-tracks.js'), 'utf8') === build().src, 'js/music-tracks.js is out of date: run node tools/music-tracks.js');
+  assert(/music-tracks\.js[\s\S]*js\/music\.js/.test(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8')), 'index.html loads the track list before music.js');
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

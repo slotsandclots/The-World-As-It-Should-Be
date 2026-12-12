@@ -240,7 +240,7 @@ The game saves to your browser's local storage (Menu → Save game).
 
 **Whose pay the budget is.** The sliders' card also shows each class's take-home income at once: what a tax takes, what welfare gives, and whose pay the state's budget is. A cut to the army is a cut in soldiers' pay; more for schools and hospitals is a raise for teachers, nurses and clerks.
 
-**Music that follows your country.** The score is generated as it plays (nothing recorded): calm in quiet times, bright and busy in a boom, thin and slow in a slump or a famine, tense when unrest rises or strikes and riots fill the news, and a march with drums when your nation is at war (a timpani roll marks the outbreak). Its instruments follow the calendar: strings, harp and flute before 1870, a brass band and piano to 1914, clarinet and piano between the wars, vibraphone and electric piano after 1945, synthesizers after 1975. Menu → Settings says what is playing and why ("Playing a march on a brass band and piano (1899): Velmora is at war with Ostrava."). It starts on your first click, as browsers require.
+**Music that follows your country.** The score is generated as it plays (nothing recorded): calm in quiet times, bright and busy in a boom, thin and slow in a slump or a famine, tense when unrest rises or strikes and riots fill the news, and a march with drums when your nation is at war (a timpani roll marks the outbreak). Its instruments follow the calendar: strings, harp and flute before 1870, a brass band and piano to 1914, clarinet and piano between the wars, vibraphone and electric piano after 1945, synthesizers after 1975. Menu → Settings says what is playing and why ("Playing a march on a brass band and piano (1899): Velmora is at war with Ostrava."). It starts on your first click, as browsers require. Where a recorded track exists for the mood and the year (`assets/music/`, see its README for how to add one), the game plays the recording instead and keeps the generated score for moods that have none.
 
 **Saves and settings.** As many save slots as you like, an autosave every January, one-click **Save & export (.json)** (Menu → Save game / export… or `Ctrl+S`), per-slot `.json` export, and drag-and-drop or file-picker save import (Menu → Load game / import…, or from the title screen). The title screen also offers to continue your latest game. Menu → Settings provides interface scaling (90%–120%), a colorblind-friendly Okabe–Ito map and UI palette, a high-contrast theme, reduced motion, big-moment vignettes on or off, and a keyboard/map controls guide.
 
@@ -333,6 +333,7 @@ The game saves to your browser's local storage (Menu → Save game).
 | `js/historybook.js` | Read-only generated History Book chronicle, era chapters, notable figures and Verdict of History |
 | `js/main.js` | Game clock, world previews and wiring |
 | `js/music.js` | Generated music (Web Audio): mood from the player's nation (war, famine, unrest and strikes, output rising or falling), instruments from the decade; plays on the mixer's music channel (`GameAudio`, js/audio.js) when loaded |
+| `js/music-tracks.js` | The list of recorded music tracks in `assets/music/`, written by `node tools/music-tracks.js` |
 | `js/perfhud.js` | The speed meter (`index.html?perf`): frames a second, 3D resolution and the cost of the simulation, refresh and labels |
 
 ## Tests and tools
