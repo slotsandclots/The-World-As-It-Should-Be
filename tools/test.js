@@ -177,6 +177,7 @@ test('save and load round-trip', () => {
   // Wave 3 landed together (December 14, 2026): the state a save used to leave out (the save-drift fix), royal
   // matches, know-how spreading along ties, merchant fleets (a fleet and its yards per nation), colonies' ledgers,
   // war aims and peace treaties took this world to 9.61e5.
+  // Buildings that wear out (issue 354) add each worn works' wear, and what its owners weigh when they mend.
   assert(r.size < 9.9e5, 'save is too large for local storage: ' + r.size);
 });
 
@@ -11118,6 +11119,89 @@ test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as 
   assert(r.litBefore >= 0.97 && r.fP < 0.9 && r.dark === 1 && r.after < r.before, 'when the stations cannot carry the load the homes go dark: ' + JSON.stringify(r));
   assert(r.news && r.report, 'the player hears of the blackouts, and the month\'s report says why: ' + JSON.stringify(r));
   assert(!r.bad.length, 'the world stays sane: ' + r.bad.join('; '));
+});
+
+test('buildings wear out (issue 354): owners mend what pays from real savings, the rest wears through and closes, and saves keep it', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('wear354', { size: 'small', countries: 8 }); setPlayer(g, 0); play(g, 24);
+    const A = g.countries.filter(c => c.alive);
+    // Two years on, buildings are worn and mended across the world, and the mending was paid for.
+    let mended = 0, worn = 0, levels = 0;
+    for (const c of A) mended += c.econ.repairY || 0;
+    for (const p of g.world.provinces) if (p.owner >= 0) for (const b of p.buildings) { levels += b.level; worn += b.worn || 0; }
+    // A controlled case: in a nation with private owners, two private works of three levels or more in one province.
+    const pick = b => b.level >= 3 && !(b.stateLvl > 0) && !b.own;
+    const c = A.find(x => ownersAllowed(x) && provincesOf(g, x.id).some(p => p.buildings.filter(pick).length >= 2));
+    const p = provincesOf(g, c.id).find(p => p.buildings.filter(pick).length >= 2), E = c.econ;
+    const [good, bad] = p.buildings.filter(pick);
+    E.subsidies = {}; E.newWait = { private: 0, state: 0 }; E.repairPaid = 0; p._repK = 0;
+    // Every other building of the nation as good as new, so only these two ask to be mended.
+    for (const q of provincesOf(g, c.id)) for (const b of q.buildings) { b.worn = undefined; b.wornS = undefined; }
+    // One earns a year all that mending it costs; the other earns its owners nothing.
+    const u = mendCost(c, p, good, false);
+    good.worn = 0.6; good.pf = u / 12; bad.worn = 0.6; bad.pf = 0;
+    E.investPool = 1e9;
+    const pool0 = E.investPool;
+    mendBuildings(g, c, false);
+    const paid = pool0 - E.investPool, cost = 0.6 * u;
+    const mend = { paid, cost, goodWorn: good.worn || 0, badWorn: bad.worn, repairPaid: E.repairPaid, repK: p._repK };
+    // A named firm pays for its own levels from its cash, and the nation's savings are not touched.
+    const f = { id: 'wear-test', cash: 1e8, debt: 0 };
+    c.firms = c.firms || []; c.firms.push(f);
+    good.own = { [f.id]: good.level }; good.worn = 0.5;
+    const poolF = E.investPool, costF = 0.5 * mendCost(c, p, good, false);
+    mendBuildings(g, c, false);
+    const firm = { cashPaid: 1e8 - f.cash, costF, poolMoved: poolF - E.investPool, worn: good.worn || 0 };
+    // ... and borrows from the savings what its cash cannot pay.
+    f.cash = 0; good.worn = 0.5;
+    const poolL = E.investPool;
+    mendBuildings(g, c, false);
+    firm.lent = poolL - E.investPool; firm.debt = f.debt;
+    c.firms = c.firms.filter(x => x !== f); delete good.own;
+    // The one that earns nothing is left to wear: worn through, a level closes and its hands go with it.
+    bad.worn = 0.995; const lv0 = bad.level, closed0 = g.stats.wornClosed || 0;
+    wearBuildings(g, c);
+    const close = { lv0, lv1: bad.level, closed: (g.stats.wornClosed || 0) - closed0, cap: bad.active <= wornCap(bad) + 1e-9, worn: bad.worn };
+    // A level closed for another reason (two years idle, a bankruptcy, a flood) is the most worn, and takes its wear
+    // with it: what is left never counts more wear than it has levels (the unfinished draft's NaN: a works worn past
+    // its levels bought a negative amount of its input).
+    const sh = { t: bad.t, level: 3, worn: 2.5, active: 1 };
+    sh.level--; shedWear(sh, 1);
+    const shed = { worn: sh.worn, cap: wornCap(sh) };
+    // Mending is construction next month: it buys materials and hires hands on the sites.
+    const rp = E.repairPaid;
+    const before = E.construction;
+    tickProduction(g, false);
+    const built = E.construction;
+    let other = 0; for (const pr of E.projects) other += pr.cost / ECON.BUILD_MONTHS; if (E.retools) for (const x of E.retools) other += rateOf(x.paid || 0); if (E.lines && E.lines.length) other += lineSpend(E); other += E.housingSpend || 0;
+    // Saves keep the wear; a save from before it loads with every building as good as new, and plays on.
+    bad.worn = 0.4; bad.wornS = undefined;
+    // Read through readSave (the compact save form), so the old save below is written the way older games wrote it.
+    const d = readSave(serializeGame(g));
+    const h = deserializeGame(serializeGame(g));
+    const kept = h.world.provinces[p.id].buildings.find(b => b.t === bad.t).worn;
+    for (const e of d.provEcon) { delete e.wo; delete e.ws; for (const b of e.b) { delete b.wo; delete b.ws; } }
+    for (const x of d.countries) if (x.econ) { delete x.econ.repairPaid; delete x.econ.repairY; delete x.econ.newWait; delete x.econ.wornClosed; }
+    const old = deserializeGame(JSON.stringify(d));
+    const fresh = old.world.provinces.every(q => q.buildings.every(b => !(b.worn > 0)));
+    play(old, 12);
+    let oldWorn = 0; for (const q of old.world.provinces) if (q.owner >= 0) for (const b of q.buildings) oldWorn += b.worn || 0;
+    return { mended, worn, levels, mend, firm, close, shed, rp, repairs: built - other, kept, fresh, oldWorn, bad: __sane(old) };
+  })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  assert(r.mended > 0, 'nations mend their buildings: ' + r.mended);
+  assert(r.worn > 0 && r.worn < r.levels * 0.05, 'buildings wear slowly, and most wear is mended: ' + r.worn + ' of ' + r.levels + ' levels');
+  assert(Math.abs(r.mend.paid - r.mend.cost) < r.mend.cost * 1e-9 && r.mend.goodWorn === 0, 'a works that pays is mended in full, paid from the owners\' savings: ' + JSON.stringify(r.mend));
+  assert(r.mend.badWorn === 0.6, 'a works that earns its owners nothing is not mended');
+  assert(Math.abs(r.mend.repairPaid - r.mend.paid) < 1e-6 && r.mend.repK > 0, 'what is paid is counted as the month\'s mending, on the province\'s building sites');
+  assert(Math.abs(r.firm.cashPaid - r.firm.costF) < r.firm.costF * 1e-9 && Math.abs(r.firm.poolMoved) < 1e-6 && r.firm.worn === 0, 'a named firm pays for its own levels from its cash: ' + JSON.stringify(r.firm));
+  assert(Math.abs(r.firm.lent - r.firm.costF) < r.firm.costF * 1e-9 && Math.abs(r.firm.debt - r.firm.costF) < r.firm.costF * 1e-9, 'a firm without cash borrows from the nation\'s savings: ' + JSON.stringify(r.firm));
+  assert(r.close.lv1 === r.close.lv0 - 1 && r.close.closed === 1 && r.close.cap, 'a level worn through closes, and a worn works runs only what stands: ' + JSON.stringify(r.close));
+  assert(r.shed.worn === 1.5 && Math.abs(r.shed.cap - 0.25) < 1e-9, 'a level that closes for another reason takes its wear with it: ' + JSON.stringify(r.shed));
+  assert(Math.abs(r.repairs - r.rp) < Math.max(1, r.rp * 1e-6), 'last month\'s mending is construction this month: ' + r.repairs + ' vs ' + r.rp);
+  assert(Math.abs(r.kept - 0.4) < 1e-4, 'saves keep the wear: ' + r.kept);
+  assert(r.fresh && r.oldWorn > 0, 'a save from before buildings wore out loads as good as new, and wears from there');
 });
 
 test('the railway map: one network for 2D and 3D, joining only railed provinces, over land and around the heights', () => {

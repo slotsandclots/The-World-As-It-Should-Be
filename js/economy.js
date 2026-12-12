@@ -683,6 +683,7 @@ function seedNewIndustries(game, c) {
         if (!b || b.level < 2) continue;
         const k = Math.min(conv, Math.floor(b.level / 3) || 1);
         b.level -= k; if (b.stateLvl) b.stateLvl = Math.min(b.stateLvl, b.level);
+        shedWear(b, k);
         addBuilding(p, t, k); conv -= k; n -= k;
       }
     }
@@ -1649,6 +1650,7 @@ function trimServices(game, c) {
       if (b.level <= 0) { bs.splice(i, 1); i--; if (i < -1) i = -1; continue; }
       b.level--; cut--;
       if (b.stateLvl) b.stateLvl = Math.min(b.stateLvl, b.level);
+      shedWear(b, 1);
       for (const k in def.jobs) { const m = Math.min(p.pops[k] || 0, def.jobs[k] * (b.staff == null ? 1 : b.staff)); p.pops[k] -= m; p.pops.peasants += m; }
     }
     for (const p of provs) p.buildings = p.buildings.filter(b => b.level > 0);
@@ -1898,6 +1900,8 @@ function tickProduction(game, warmup) {
     if (E.retools) for (const r of E.retools) E.construction += r.paid || 0;
     // Railways and ports under way are construction too (infra.js).
     if (E.lines && E.lines.length) E.construction += lineSpend(E);
+    // Last month's mending of worn buildings is construction too (WEAR): materials, and hands on the sites.
+    E.construction += rateOf(E.repairPaid || 0);
     // Housing construction (society.js) is real construction too: a monthly rate, set
     // by society each time it runs.
     E.construction += E.housingSpend || 0;
@@ -2259,6 +2263,9 @@ function tickAccounts(game, warmup) {
       }
       // The month's pay, for the services' people in politics (middleclass.js).
       b._wg = wages;
+      // What a working level earns beyond its wage bill, followed over months: what its owners weigh when they decide
+      // whether mending its wear pays (WEAR).
+      if (act > 0.01) b.pf = b.pf == null ? profit / act : b.pf + (profit / act - b.pf) * s01;
       let w = 0, heads = 0, lo = Infinity, loHeads = 0;
       const wj = def._wageJobs, fillP = p.fill;
       for (let wi = 0; wi < wj.length; wi++) {
@@ -2462,7 +2469,7 @@ function tickAccounts(game, warmup) {
     siteSum[c.id] = at; siteW[c.id] = 0; siteWByPop[c.id] = 0;
   }
   for (const p of provs) {
-    const k = (p._houseK || 0) * 0.5;
+    const k = ((p._houseK || 0) + (p._repK || 0)) * 0.5;
     if (k > 0) { siteAt[p.id] = (siteAt[p.id] || 0) + k; siteSum[p.owner] += k; }
     siteW[p.owner] += p.pops.laborers || 0; siteWByPop[p.owner] += p.pop;
   }
@@ -2573,12 +2580,14 @@ function tickAccounts(game, warmup) {
       else if (squeezed) b.active = Math.max(b.mw ? 0 : 0.3, b.active - perStep(0.02));
       else if (b.staff > 0.85 && (subOn || sq < 0.96) && b.active < holdCap) b.active = Math.min(holdCap, b.active + perStep(0.05));
       if (b.active > holdCap) b.active = Math.max(holdCap, b.active - perStep(0.03));
+      // A worn works runs only the part of it that still stands, and lays off the hands of the rest (WEAR).
+      if (b.worn > 0) b.active = Math.min(b.active, wornCap(b));
       // Months spent idle; a building idle for two years is closed.
       b.idle = b.active < 0.15 ? b.idle + TIME.STEP_MONTHS : 0;
     }
     if (!warmup) {
       p.buildings = p.buildings.filter(b => {
-        if (b.idle >= 24) { b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); b.idle = 0; b.active = 0.3; }
+        if (b.idle >= 24) { b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); b.idle = 0; b.active = 0.3; shedWear(b, 1); }
         return b.level > 0;
       });
     }
@@ -2667,12 +2676,16 @@ function tickAccounts(game, warmup) {
       if (typeof runLines === 'function') runLines(game, c);
       // The player's queued orders come before the ministries' own choices.
       if (E.queue && E.queue.length) runQueue(game, c);
+      // Buildings wear; owners mend what pays as well as a new works would, before they retool or build (WEAR).
+      wearBuildings(game, c);
       // Owners retool to the method that pays best (14j) before they look at new works.
       adoptMethods(game, c);
       invest(game, c, 'private');
       // The ministries build a railway or a port when it pays as well as a factory (infra.js), then factories.
       if ((c.id !== game.player || E.autoInvest || E.linePoint != null) && typeof investLines === 'function') investLines(game, c);
       if (c.id !== game.player || E.autoInvest) invest(game, c, 'state');
+      // What no new works wanted mends what still repays its cost with interest (WEAR).
+      mendBuildings(game, c, false);
       if (c.id !== game.player) aiEconLevers(game, c);
     }
     // Capital that finds no use at home looks abroad; what is lent leaves (payments.js).
@@ -3415,13 +3428,186 @@ function runRetools(game, c) {
   }
 }
 
+// ------------------------------------------------------------------ buildings wear out (QA issue #354)
+
+// Buildings wear out (the owner's decision, December 12, 2026; QA issue #354: savings left idle late in long games,
+// and overbuilt capacity that never closed). What wears in a level is its fabric: roofs and plant, wagons and boats,
+// pit props and fences, FABRIC of what a new level costs (the site, the cleared fields, the foundations and the sunk
+// shafts last). A building loses RATE of its levels' fabric a year: b.worn counts the levels' worth worn (b.wornS the
+// state's part of it), a works runs only the part of it that still stands (wornCap: the hands of the rest are laid
+// off), and a level worn through closes.
+// Mending is construction, bought like a new level (constructionCost with the works' method: steel, cement, timber
+// and tools, and laborers hired on the site): a level's worth of wear costs FABRIC of a new level. It is paid when it
+// pays: what the mended part earns a year (b.pf, its profit per working level; for the state, b.vaS, the value it adds)
+// must repay its cost with interest over the years the works has left if no one mends it (repayRate). The interest
+// is what the money would earn otherwise. With new works to pay for (mendBuildings' first pass, before retooling and
+// building), it is what a new works must earn (INVEST_BAR): owners mend first what pays as well as a new works would.
+// With what no new works wanted (the second pass), it is only what savings earn lent out, the real rate of interest.
+// So a works whose earnings cannot repay even that is left to wear out and close, overbuilt capacity shrinks until
+// what is left pays, and the idle savings of a built-up economy keep it running.
+// Private owners pay from their savings (E.investPool; a named firm its levels from its own cash, borrowing what it
+// lacks), the state from its investment fund for its own levels and for every level of a sector it subsidizes.
+// A month's mending takes at most SHARE of a fund; when that cannot pay for all of it, what pays best is mended first.
+// RATE and FABRIC are tuning values (real buildings lose 2 to 3% of their worth a year, machines far more: here a
+// machine works' tools are its spare parts already, MACHINE_WEAR).
+const WEAR = { RATE: 0.02, FABRIC: 0.4, SHARE: 0.5 };
+// The share of a works still standing.
+function wornCap(b) { return b.worn > 0 && b.level > 0 ? clamp(1 - b.worn / b.level, 0, 1) : 1; }
+// Levels that close for any reason (a bankruptcy, a flood, two years idle) are the most worn: they take up to a
+// level's worth of wear each with them, so what is left of a works is no more worn than it was.
+function shedWear(b, n) {
+  if (!(b.worn > 0)) return;
+  b.worn = Math.max(0, b.worn - n);
+  if (b.wornS > 0) b.wornS = Math.min(b.wornS, b.worn, b.stateLvl || 0);
+  if (!(b.worn > 1e-9)) b.worn = undefined;
+  if (!(b.wornS > 1e-9)) b.wornS = undefined;
+}
+// The yearly return that repays a sum with interest r over the given years.
+function repayRate(r, years) { return !(years > 0) ? Infinity : r > 1e-6 ? r / (1 - Math.exp(-r * years)) : 1 / years; }
+// What mending a level's worth of a building's wear costs: its owners' price of a new level of it, fabric only.
+// (memo: a map kept for one pass, since prices do not move within it.)
+function mendCost(c, p, b, isState, memo) {
+  const sez = p.designation === 'sez' && typeof DESIGNATIONS !== 'undefined' && DESIGNATIONS.sez ? DESIGNATIONS.sez.buildCost : 1;
+  const key = memo && b.t + (isState ? '|s|' : '|p|') + (b.m || 0);
+  let u = memo && memo.get(key);
+  if (u == null) { u = WEAR.FABRIC * constructionCost(c, b.t, isState) * methodCostFactor(b.m || 0); if (memo) memo.set(key, u); }
+  return u * sez;
+}
+// The private owners' and the state's parts of a building's wear (in levels' worth), and who pays for each.
+// (ownersOk, canSub: the nation's, ownersAllowed(c) and its model's canSubsidize, passed in by a pass over all its buildings.)
+function wornParts(c, b, ownersOk = ownersAllowed(c), canSub = econModelOf(c).canSubsidize) {
+  const E = c.econ, worn = b.worn || 0;
+  const sub = !!(canSub && E.subsidies && E.subsidies[b.t]);
+  if (!ownersOk || sub) return { priv: 0, state: worn, sub };
+  const s = Math.min(worn, b.wornS || 0);
+  return { priv: worn - s, state: s, sub };
+}
+
+// Each month: the wear of a month, the levels worn through closed, then the first mending (with new works to pay for).
+function wearBuildings(game, c) {
+  const E = c.econ, wear = perYear(WEAR.RATE), ownersOk = ownersAllowed(c);
+  const provs = c._provs || provincesOf(game, c.id);
+  let closed = 0;
+  const told = [];
+  for (const p of provs) {
+    p._repK = 0;
+    // What an enemy holds, no one mends; and it is not run down by its owners either.
+    if (p.occ != null) continue;
+    let gone = false;
+    for (const b of p.buildings) {
+      if (!(b.level > 0)) continue;
+      const sl = Math.min(b.stateLvl || 0, b.level);
+      b.worn = Math.min(b.level, (b.worn || 0) + wear * b.level);
+      if (sl > 0 && ownersOk) b.wornS = Math.min(sl, b.worn, (b.wornS || 0) + wear * sl);
+      else if (b.wornS) b.wornS = undefined;
+      // A level worn through closes: the state's when its part is worn through, else the private owners'.
+      while (b.level > 0 && b.worn >= 1 - 1e-9) {
+        const st = ownersOk ? (b.wornS || 0) >= 1 - 1e-9 || b.level - (b.stateLvl || 0) < 1 : (b.stateLvl || 0) >= b.level;
+        b.worn = Math.max(0, b.worn - 1);
+        if (st && b.wornS) b.wornS = Math.max(0, b.wornS - 1);
+        b.level--;
+        if (st) b.stateLvl = Math.max(0, (b.stateLvl || 0) - 1);
+        b.stateLvl = Math.min(b.stateLvl || 0, b.level);
+        if (b.wornS > b.worn) b.wornS = b.worn;
+        closed++;
+        if (c.id === game.player) told.push(`the ${BUILDINGS[b.t].name.toLowerCase()} in ${p.name}`);
+      }
+      if (!(b.level > 0)) gone = true;
+      else b.active = Math.min(b.active, wornCap(b));
+    }
+    if (gone) p.buildings = p.buildings.filter(b => b.level > 0);
+  }
+  if (closed) {
+    if (game.stats) game.stats.wornClosed = (game.stats.wornClosed || 0) + closed;
+    E.wornClosed = (E.wornClosed || 0) + closed;
+  }
+  if (told.length) {
+    const uniq = [...new Set(told)];
+    logNews(game, `Worn out and no longer worth mending, ${told.length > 1 ? `${told.length} levels close` : 'a level closes'}: ${uniq.slice(0, 3).join(', ')}${uniq.length > 3 ? ` and ${uniq.length - 3} more` : ''}.`, 'info', [c.id]);
+  }
+  E.repairPaid = 0;
+  mendBuildings(game, c, true);
+}
+
+// Mending what pays (first: against what a new works must earn; else against the real rate of interest).
+function mendBuildings(game, c, first) {
+  const E = c.econ;
+  const real = Math.max(0, (E.rate == null ? 0.04 : E.rate) - (E.piE ? moneyAnnual(E, E.piE) : 0));
+  // Before anything new is built, mending must earn what a new works must; after, what is left earns only interest,
+  // but what is being saved up for a new works the fund could not pay for yet is kept for it.
+  const rP = first ? INVEST_BAR.private : real, rS = first ? INVEST_BAR.state : real, wait = (!first && E.newWait) || {};
+  const want = { private: [], state: [] };
+  const ownersOk = ownersAllowed(c), canSub = econModelOf(c).canSubsidize, memo = new Map();
+  for (const p of c._provs || provincesOf(game, c.id)) {
+    if (p.occ != null) continue;
+    for (const b of p.buildings) {
+      if (!(b.worn > 1e-6) || !(b.level > 0)) continue;
+      const W = wornParts(c, b, ownersOk, canSub), years = (1 - b.worn / b.level) / WEAR.RATE;
+      if (W.priv > 1e-6 && b.pf > 0) {
+        const u = mendCost(c, p, b, false, memo), x = yearlyOf(b.pf) / u, bar = repayRate(rP, years);
+        if (x >= bar) want.private.push({ p, b, cost: W.priv * u, score: x / bar });
+      }
+      if (W.state > 1e-6 && (W.sub || b.vaS > 0)) {
+        // A works the state subsidizes is kept open whatever it earns.
+        const u = mendCost(c, p, b, true, memo), bar = repayRate(rS, years), x = W.sub ? bar * 100 : yearlyOf(b.vaS) / u;
+        if (x >= bar) want.state.push({ p, b, cost: W.state * u, score: x / bar, all: W.sub || !ownersOk });
+      }
+    }
+  }
+  const firms = {};
+  for (const f of c.firms || []) firms[f.id] = f;
+  for (const side of ['private', 'state']) {
+    const list = want[side];
+    if (!list.length) continue;
+    const pool = side === 'state' ? 'statePool' : 'investPool';
+    let room = Math.max(0, (E[pool] || 0) - (wait[side] || 0)) * smooth(WEAR.SHARE);
+    list.sort((x, y) => y.score - x.score);
+    for (const x of list) {
+      const { p, b, cost } = x;
+      let paid = 0;
+      // A named firm pays for its own levels from its cash, and borrows the rest from the nation's savings.
+      const owe = [];
+      if (side === 'private' && b.own) {
+        const pl = Math.max(1, b.level - (b.stateLvl || 0));
+        for (const k in b.own) {
+          const f = firms[k];
+          if (!f) continue;
+          const part = cost * Math.min(1, b.own[k] / pl), cash = Math.min(Math.max(0, f.cash || 0), part);
+          f.cash -= cash; paid += cash;
+          if (part > cash) owe.push([f, part - cash]);
+        }
+      }
+      const rest = cost - paid, pay = Math.min(rest, room);
+      room -= pay; E[pool] -= pay; paid += pay;
+      if (owe.length && rest > 0) for (const [f, o] of owe) f.debt = (f.debt || 0) + o * pay / rest;
+      if (!(paid > 0)) break;
+      const frac = Math.min(1, paid / cost);
+      if (side === 'private') b.worn -= (b.worn - Math.min(b.worn, b.wornS || 0)) * frac;
+      else if (x.all) { b.worn *= 1 - frac; if (b.wornS) b.wornS *= 1 - frac; }
+      else { const s = Math.min(b.worn, b.wornS || 0) * frac; b.worn -= s; b.wornS -= s; }
+      if (!(b.worn > 1e-9)) { b.worn = undefined; b.wornS = undefined; }
+      else if (!(b.wornS > 1e-9)) b.wornS = undefined;
+      E.repairPaid += paid; p._repK = (p._repK || 0) + rateOf(paid);
+      if (!(room > 0)) break;
+    }
+  }
+  if (!first) E.repairY = (E.repairY || 0) + (yearlyOf(rateOf(E.repairPaid)) - (E.repairY || 0)) * smooth(0.1);
+}
+
 function startProject(game, c, t, prov, cost, funder, m) {
   c.econ.projects.push(m ? { t, prov: prov.id, cost, done: game.month + ECON.BUILD_MONTHS, funder, m } : { t, prov: prov.id, cost, done: game.month + ECON.BUILD_MONTHS, funder });
 }
 
+// What a new works must earn a year on its cost: private owners on what is left to them after the going wage
+// (prospectOf's ownRoi), the state on the value it adds (roi). Mending worn buildings is weighed against the same bars.
+const INVEST_BAR = { private: 0.08, state: 0.06 };
 function invest(game, c, kind) {
   const E = c.econ;
   const pool = kind === 'private' ? 'investPool' : 'statePool';
+  // What is being saved up for a new works the fund cannot pay for yet: the savings left idle do not mend with it
+  // (WEAR, mendBuildings).
+  const wait = E.newWait || (E.newWait = { private: 0, state: 0 });
+  wait[kind] = 0;
   if (!(E[pool] > 0)) return;
   const matIdx = buildMatIndex(c), m = econModelOf(c);
   const minCost = MIN_BUILD_COST * matIdx * Math.min(1, m.indBuildMult || 1) * DESIGNATIONS.sez.buildCost;
@@ -3439,8 +3625,8 @@ function invest(game, c, kind) {
       const score = isPriv ? o.ownRoi : o.roi * Math.pow(o.scarcity, 1.5) * rw;
       if (score > bs) { bs = score; best = o; }
     }
-    if (!best || (isPriv ? best.ownRoi < 0.08 : best.roi < 0.06)) return;
-    if (E[pool] < best.cost) return;
+    if (!best || (isPriv ? best.ownRoi < INVEST_BAR.private : best.roi < INVEST_BAR.state)) return;
+    if (E[pool] < best.cost) { wait[kind] = best.cost; return; }
     E[pool] -= best.cost;
     startProject(game, c, best.t, best.prov, best.cost, kind, best.m);
     if (E[pool] < minCost) return;
@@ -3622,12 +3808,13 @@ function cancelProject(game, index) {
 function nationalIndustry(game, c) {
   const out = {};
   const planned = !ownersAllowed(c), hh = hoursHands(c);
-  for (const t of BUILDING_KEYS) out[t] = { t, levels: 0, stateLevels: 0, employed: 0, jobs: 0, va: 0, output: 0, active: 0, machine: 0, byMethod: {} };
+  for (const t of BUILDING_KEYS) out[t] = { t, levels: 0, stateLevels: 0, employed: 0, jobs: 0, va: 0, output: 0, active: 0, machine: 0, worn: 0, byMethod: {} };
   for (const p of game.world.provinces) {
     if (p.owner !== c.id) continue;
     for (const b of p.buildings) {
       const o = out[b.t], def = recipeOf(b);
       o.levels += b.level;
+      o.worn += b.worn || 0;
       if (b.m) o.machine += b.level;
       o.byMethod[def.name] = (o.byMethod[def.name] || 0) + b.level;
       o.stateLevels += planned ? b.level : Math.min(b.level, b.stateLvl || 0);

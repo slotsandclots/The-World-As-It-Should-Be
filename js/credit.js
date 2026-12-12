@@ -141,7 +141,7 @@ function bankruptcies(game, c, share) {
   let levels = all.reduce((s, b) => s + b.level, 0) * share, closed = 0;
   const hit = {};
   const close = (b, fid) => {
-    b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); levels--; closed++;
+    b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); if (typeof shedWear === 'function') shedWear(b, 1); levels--; closed++;
     if (fid == null || !b.own || !b.own[fid]) return;
     if (--b.own[fid] <= 0) delete b.own[fid];
     if (!Object.keys(b.own).length) delete b.own;
