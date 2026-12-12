@@ -1023,7 +1023,7 @@ function provinceJobs(c, p) {
   // state can call up (its people, as far as the state holds the registers there: control, step 2).
   const callable = c._draftShare != null && typeof provDraft === 'function' ? c.pop * c._draftShare : c.pop;
   // A province not yet weighed this month (gained mid-month, or just after a load) counts at the nation's average.
-  const here = c._draftShare != null && typeof provDraft === 'function' ? pop * (p._draft != null ? p._draft : c._draftShare) : pop;
+  const here = c._draftShare != null && typeof provDraft === 'function' ? pop * (ctlCurrent(p) ? p._draft : c._draftShare) : pop;
   J.soldiers += callable > 0 ? (c.armyWant != null ? c.armyWant : c.army) * here / callable : 0;
   return J;
 }
