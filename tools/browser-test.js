@@ -221,8 +221,67 @@ const { chromium } = require('playwright');
     if (life.tips.some(t => !t || /undefined|NaN/.test(t))) errors.push('A life-on-the-map tooltip is empty or broken: ' + life.tips.join(' || '));
     if (life.offHits) errors.push('Life on the map still draws when turned off');
     if (life.tradeOff) errors.push('Life on the map still draws trade with its layer turned off');
-    if (life.menu < 6) errors.push('The life-on-the-map menu should list everything and each layer: ' + life.menu);
+    if (life.menu < 9) errors.push('The life-on-the-map menu should list everything and each of its 8 layers: ' + life.menu);
     if (life.vig !== true) errors.push('A bank run in the player\'s nation should show as a vignette at its capital: ' + life.vig);
+    // Crowds where unrest runs high, recruits marching in to the depot, an expedition on its way and villages burning
+    // in reprisal, each read from the game's own state (planted here) and saying what it is when hovered; a town
+    // gains a block of houses as its townspeople grow.
+    const unrest = await page.evaluate(() => {
+      const g = App.game, c = g.countries[g.player], P = g.world.provinces, mine = P.filter(p => p.owner === c.id);
+      let out0 = null;
+      const saved = { unrest: c.unrest, colonies: c.colonies, mon: MapLife.mon, musters: MapLife.musters, z: Object.assign({}, UI.view) };
+      c.unrest = 70;
+      const gp = mine[0], free = P.find(p => p.owner < 0) || mine[mine.length - 1];
+      c.colonies = { exp: [{ prov: free.id, by: 'land', from: gp.id, men: 900, men0: 1000, left: 1, landing: 3, killed: 0, civilians: 0, lost: 0, m: g.month - 1 }],
+        gar: { [gp.id]: { men: 500, m: g.month - 10, people: [], spirit: 0.5, killed: 4000, lost: 50, _month: 1500 } } };
+      MapLife.snap = null; MapLife.snapKey = '';
+      MapLife.draw(MapLife.clock, true);
+      const prev = MapLife.mon.soldiers.slice(); prev[gp.id] -= 2000;
+      MapLife.musters = lifeMusters(g, prev);
+      // Soldiers who died abroad this month (c._warDead) are not drawn as men going home.
+      const before = MapLife.mon.soldiers.slice(); let lost = 0;
+      for (const p of mine) { const s0 = (p.pops.soldiers || 0) * 1.25; lost += s0 - (p.pops.soldiers || 0); before[p.id] = s0; }
+      const deadHome = lifeMusters(g, before, { [c.id]: lost }).filter(m => m.owner === c.id).length, aliveHome = lifeMusters(g, before, {}).filter(m => m.owner === c.id && m.men < 0).length;
+      UI.view.z = 6; UI.applyView();
+      out0 = { day: App.day, mon: MapLife.mon.month, month: g.month, far: MapLife.far };
+      const s = MapLife.snap, out = { crowds: s.crowds.filter(x => x.owner === c.id).length, burning: s.burning.length, exp: s.expeditions.length, musters: MapLife.musters.length };
+      // Everything drawn somewhere: hits gathered over the whole map at a close zoom, panned province by province.
+      const kinds = new Set(), tips = [];
+      const wrap = document.getElementById('map-wrap').getBoundingClientRect();
+      for (const p of [gp, free, P[c.capital]]) {
+        const mr = App.renderer.canvas.getBoundingClientRect();
+        UI.view.x += wrap.width / 2 - (mr.left - wrap.left + (p.lx + 0.5) * mr.width / g.world.W);
+        UI.view.y += wrap.height / 2 - (mr.top - wrap.top + (p.ly + 0.5) * mr.height / g.world.H);
+        UI.applyView(); MapLife.draw(MapLife.clock, true);
+        for (const h of MapLife.hits) if (!kinds.has(h.kind)) { kinds.add(h.kind); tips.push(MapLife.tipHtml(h)); }
+      }
+      out.kinds = [...kinds]; out.tips = tips; out.at = out0; out.deadHome = deadHome; out.aliveHome = aliveHome;
+      // Towns: a block more as the townspeople grow by a fifth.
+      out.blocks = [lifeTownBlocks(MAPLIFE.TOWN_MIN * 2), lifeTownBlocks(MAPLIFE.TOWN_MIN * 2 * (1 + MAPLIFE.TOWN_STEP))];
+      MapLife.setLayer('unrest', false); MapLife.setLayer('soldiers', false); MapLife.draw(MapLife.clock, true);
+      out.off = MapLife.hits.filter(h => /crowd|march|muster|expedition|burning/.test(h.kind)).length;
+      MapLife.setLayer('unrest', true); MapLife.setLayer('soldiers', true);
+      c.unrest = saved.unrest; c.colonies = saved.colonies; MapLife.musters = saved.musters;
+      UI.view = saved.z; UI.applyView(); MapLife.snap = null; MapLife.snapKey = '';
+      return out;
+    });
+    if (!unrest.crowds || !unrest.burning || !unrest.exp || !unrest.musters) errors.push('Life on the map should read crowds, burning villages, expeditions and recruits from the game: ' + JSON.stringify(unrest));
+    for (const k of ['crowd', 'burning', 'muster', 'expedition']) if (!unrest.kinds.includes(k)) errors.push(`Life on the map draws no ${k}: ` + unrest.kinds.join(',') + ' ' + JSON.stringify(unrest.at) + ' ' + JSON.stringify(unrest.musters));
+    if (unrest.tips.some(t => !t || /undefined|NaN/.test(t))) errors.push('A life-on-the-map tooltip is empty or broken: ' + unrest.tips.join(' || '));
+    if (!(unrest.blocks[1] - unrest.blocks[0] > 0.99 && unrest.blocks[1] - unrest.blocks[0] < 1.01)) errors.push('A town should gain a block of houses for every step of growth: ' + unrest.blocks);
+    if (unrest.off) errors.push('Crowds and soldiers still draw with their layers off');
+    if (unrest.deadHome || (!unrest.aliveHome && !(await page.evaluate(() => isAtWar(App.game, App.game.player))))) errors.push('Soldiers who died abroad should not be drawn as men going home (and men discharged should): ' + JSON.stringify([unrest.deadHome, unrest.aliveHome]));
+    // The windows: a decision taken is stamped as its dialog goes, and a law just passed is inked in on the politics screen.
+    const ink = await page.evaluate(async () => {
+      const back = UI.openModal({ title: 'A test decision', body: '<p>Choose.</p>', buttons: [{ cls: 'opt', label: '<div class="lbl">Yes</div>', fn: () => {} }, { cls: 'opt', label: '<div class="lbl">No</div>' }] });
+      back.querySelector('.modal-foot button').click();
+      const stamped = !!document.querySelector('.ink-ghost .ink-stamp') && !document.body.contains(back);
+      const chosen = !!document.querySelector('.ink-ghost .ink-chosen');
+      await new Promise(r => setTimeout(r, INKFX.STAMP_MS + 200));
+      return { stamped, chosen, gone: !document.querySelector('.ink-ghost') };
+    });
+    if (!ink.stamped || !ink.chosen) errors.push('A decision should be stamped as its dialog closes: ' + JSON.stringify(ink));
+    if (!ink.gone) errors.push('The stamped sheet should go away after a moment');
     // Life keeps the game's time: paused, nothing moves however long the frames run; at a speed it moves,
     // and faster at a faster speed.
     const pace = await page.evaluate(() => {
@@ -325,6 +384,20 @@ const { chromium } = require('playwright');
   await page.click('#tab-body [data-act="govscreen"]'); await drain();
   const gsLadders = await page.$$eval('.ws-win .gs-ladder', els => els.map(e => e.querySelectorAll('.gs-rung.cur').length));
   if (gsLadders.length !== await page.evaluate(() => LAW_KEYS.length) || gsLadders.some(n => n !== 1)) errors.push('The politics screen should show every law with exactly one option in force: ' + gsLadders.join(','));
+  {
+    const inked = await page.evaluate(async () => {
+      const g = App.game, c = g.countries[g.player];
+      InkFx.watch(g);
+      const cat = LAW_KEYS.find(k => Object.keys(LAW_CATS[k].opts).length > 1), was = c.laws[cat];
+      c.laws[cat] = Object.keys(LAW_CATS[cat].opts).find(o => o !== was);
+      UI.refresh();
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const el = document.querySelector(`.ws-win .gs-rung.cur.ink-fresh[data-cat="${cat}"]`);
+      c.laws[cat] = was; InkFx.watch(g); UI.refresh();
+      return !!el;
+    });
+    if (!inked) errors.push('A law just passed should be inked in on the politics screen');
+  }
   await page.click('.ws-win .gs-rung:not(.cur) >> nth=0'); await drain();
   if (!(await page.$('.ws-win .gs-drawer [data-act="propose"]'))) errors.push('Clicking an option on the politics screen should open it with a Propose button');
   // Social-reform laws (step 1): their own group, and weighing one says what it would cost.
@@ -523,10 +596,17 @@ const { chromium } = require('playwright');
     btn.click();
     const ok = !!c.reform; UI.tab = 'legislature'; UI.renderTab();
     const shown = /Bill under debate/.test((document.querySelector('#tab-body') || {}).textContent || '');
+    // In a parliament, the reform card shows each party's vote (and a promise beside a party against that would take one).
+    const free = GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham;
+    const votes = free ? lawVoters(App.game, c, c.reform.cat, c.reform.opt) : [];
+    const card = document.querySelector('#tab-body .law-voters');
+    const rows = card ? [...card.querySelectorAll('.kv')].filter(r => /seats/.test(r.textContent)).length : 0;
+    const promiseOk = !free || votes.every(v => v.yes || lawPromiseRefusal(App.game, c, v) || !lawPromiseTerm(App.game, c, v)) || !!(card && card.querySelector('[data-act="lawact"][data-a="promise"]'));
     lawAction(App.game, 'abandon'); UI.lawPick = null; UI.renderTab();
-    return { ok, shown };
+    return { ok, shown, free, parties: votes.length, rows, promiseOk };
   });
   if (!legReform.skip && (legReform.err || !legReform.ok || !legReform.shown)) errors.push('A reform could not be proposed from the Legislature: ' + JSON.stringify(legReform));
+  if (!legReform.skip && legReform.free && (legReform.rows !== legReform.parties || !legReform.promiseOk)) errors.push('The reform card should show each party\'s vote and the promises on offer: ' + JSON.stringify(legReform));
   // The minimum wage (4c, step 4): its reform card shows who the floor would lift, and the Economy tab shows the law in force.
   const minW = await page.evaluate(() => {
     const c = App.game.countries[App.game.player];
