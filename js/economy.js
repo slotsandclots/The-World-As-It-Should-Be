@@ -584,7 +584,7 @@ const ECON_MODELS = {
 function econModelOf(c) {
   const law = c && c.laws && c.laws.economy
     ? c.laws.economy
-    : (c && typeof LAW_PRESETS !== 'undefined' && LAW_PRESETS[c.gov] ? LAW_PRESETS[c.gov].economy : (c && c.gov === 'communist' ? 'planned' : 'interventionist'));
+    : (c && lawPresetOf(c) ? lawPresetOf(c).economy : (c && c.gov === 'communist' ? 'planned' : 'interventionist'));
   return ECON_MODELS[law] || ECON_MODELS.interventionist;
 }
 
@@ -1337,8 +1337,9 @@ function planCountryEconomy(game, c, rng) {
   const provs = provincesOf(game, c.id);
   const pop = c.pop;
   const prod = T * (0.85 + c.policy.infrastructure * 0.05);
-  // Estimate demand from a poor countryside and a better-paid urban share.
-  const rural = clamp(0.8 - 0.18 * T, 0.35, 0.8);
+  // Estimate demand from a poor countryside and a better-paid urban share (how rural: the era's, eras.js).
+  const SOC = eraOf(game).society;
+  const rural = clamp(SOC.rural.poorest - SOC.rural.perTech * T, SOC.rural.min, SOC.rural.max);
   const Cb = 0.123, Ce = 0.111;
   const baseCost = groups => groups.reduce((s, gr) => s + gr.q * gr.goods.reduce((a, g) => a + GOODS[g].base, 0) / gr.goods.length, 0);
   // The goods are planned as before the services (14m step 1); the services as people buy them with the goods,
@@ -1399,7 +1400,7 @@ function planCountryEconomy(game, c, rng) {
   }
   // Staff the buildings from the peasantry.
   for (const p of provs) {
-    p.lit = clamp(0.05 + 0.22 * T + rng.range(-0.05, 0.05), 0.03, 0.9);
+    p.lit = clamp(SOC.literacy.base + SOC.literacy.perTech * T + rng.range(-SOC.literacy.spread, SOC.literacy.spread), SOC.literacy.min, SOC.literacy.max);
     const J = provinceJobs(c, p);
     let need = JOB_KEYS.reduce((s, t) => s + J[t], 0);
     const scale = need > p.pop * 0.85 ? p.pop * 0.85 / need : 1;

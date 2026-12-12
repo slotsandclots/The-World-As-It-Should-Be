@@ -173,41 +173,17 @@ const LAW_CATS = {
 };
 const LAW_KEYS = Object.keys(LAW_CATS);
 
-const LAW_PRESETS = {
-  democracy: { head: 'elected', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'secular', labor: 'unions', minWage: 'low', economy: 'interventionist', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'centralBank', banking: 'regulated', citizenship: 'equal', migration: 'limited', pensions: 'state', unemployment: 'generous' },
-  constMonarchy: { head: 'monarch', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'tolerant', labor: 'unions', minWage: 'none', economy: 'laissezFaire', policing: 'civilian', conscription: 'selective', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'equal', migration: 'limited', pensions: 'contributory', unemployment: 'basic' },
-  absMonarchy: { head: 'autocrat', suffrage: 'property', press: 'licensed', assembly: 'restricted', church: 'state', labor: 'none', minWage: 'none', economy: 'agrarian', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'closed', pensions: 'none', unemployment: 'none' },
-  junta: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'banned', church: 'tolerant', labor: 'none', minWage: 'none', economy: 'stateCapitalism', policing: 'gendarmerie', conscription: 'universal', electoral: 'proportional', monetary: 'state', banking: 'regulated', citizenship: 'restricted', migration: 'closed', pensions: 'none', unemployment: 'none' },
-  communist: { head: 'autocrat', suffrage: 'none', press: 'state', assembly: 'banned', church: 'secular', labor: 'stateUnions', minWage: 'high', economy: 'planned', policing: 'secret', conscription: 'universal', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'equal', migration: 'closed', pensions: 'state', unemployment: 'basic' },
-  fascist: { head: 'autocrat', suffrage: 'none', press: 'state', assembly: 'banned', church: 'tolerant', labor: 'stateUnions', minWage: 'low', economy: 'corporatist', policing: 'secret', conscription: 'universal', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'persecution', migration: 'closed', pensions: 'contributory', unemployment: 'basic' },
-  theocracy: { head: 'autocrat', suffrage: 'property', press: 'licensed', assembly: 'restricted', church: 'state', labor: 'none', minWage: 'none', economy: 'agrarian', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'closed', pensions: 'none', unemployment: 'none' },
-  technocracy: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'restricted', church: 'secular', labor: 'stateUnions', minWage: 'low', economy: 'stateCapitalism', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'centralBank', banking: 'regulated', citizenship: 'equal', migration: 'open', pensions: 'contributory', unemployment: 'basic' },
-  oligarchy: { head: 'elected', suffrage: 'property', press: 'free', assembly: 'restricted', church: 'tolerant', labor: 'none', minWage: 'none', economy: 'laissezFaire', policing: 'civilian', conscription: 'volunteer', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'open', pensions: 'none', unemployment: 'none' },
-  councilRepublic: { head: 'elected', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'secular', labor: 'unions', minWage: 'high', economy: 'cooperative', policing: 'civilian', conscription: 'volunteer', electoral: 'proportional', monetary: 'state', banking: 'state', citizenship: 'equal', migration: 'limited', pensions: 'state', unemployment: 'generous' },
-  corporateState: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'banned', church: 'tolerant', labor: 'none', minWage: 'none', economy: 'corporatist', policing: 'gendarmerie', conscription: 'selective', electoral: 'proportional', monetary: 'centralBank', banking: 'unregulated', citizenship: 'restricted', migration: 'open', pensions: 'contributory', unemployment: 'none' },
-};
-
-// Price controls (4c step 7): planned economies fix every price, the war economies of the right the staples.
-for (const gv in LAW_PRESETS) LAW_PRESETS[gv].prices = gv === 'communist' ? 'all' : gv === 'fascist' ? 'staples' : 'free';
-// The competition law (tycoons, step 5): free combination where owners rule or no one minds them, antitrust
-// where voters or planners do, state cartels where the state organizes the trades.
-const COMPETITION_PRESETS = { democracy: 'antitrust', constMonarchy: 'free', absMonarchy: 'free', junta: 'free', communist: 'cartels', fascist: 'cartels', theocracy: 'free', technocracy: 'antitrust', oligarchy: 'free', councilRepublic: 'antitrust', corporateState: 'cartels' };
-for (const gv in LAW_PRESETS) LAW_PRESETS[gv].competition = COMPETITION_PRESETS[gv] || 'free';
-// Social reforms, step 2: health care and schooling by regime (democracies and council republics: a
-// public health service and secondary schools; communist states the same; absolute monarchies and
-// theocracies: private care and church schools; the rest in between).
-const SOCIAL_PRESETS2 = {
-  democracy: ['public', 'secondary'], constMonarchy: ['insurance', 'primary'], absMonarchy: ['private', 'church'], junta: ['private', 'primary'],
-  communist: ['public', 'secondary'], fascist: ['insurance', 'primary'], theocracy: ['private', 'church'], technocracy: ['insurance', 'secondary'],
-  oligarchy: ['private', 'primary'], councilRepublic: ['public', 'secondary'], corporateState: ['insurance', 'primary'],
-};
-for (const gv in LAW_PRESETS) { const p = SOCIAL_PRESETS2[gv] || ['insurance', 'primary']; LAW_PRESETS[gv].healthcare = p[0]; LAW_PRESETS[gv].schooling = p[1]; }
+// The laws each regime starts from, and counts as its own constitution afterwards, are the era's (eras.js,
+// lawPresets): game code reads a nation's through lawPresetOf(c). LAW_PRESETS is the 1950 era's table under
+// its old name, for the tools and tests that look a regime's laws up without a nation.
+const LAW_PRESETS = ERAS[LEGACY_ERA].lawPresets;
 
 const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'army', ...FACTION_KEYS];
 
 function ensureLaws(c) {
-  if (!c.laws) c.laws = Object.assign({}, LAW_PRESETS[c.gov]);
-  for (const k of LAW_KEYS) if (!c.laws[k]) c.laws[k] = LAW_PRESETS[c.gov][k];
+  const preset = lawPresetOf(c);
+  if (!c.laws) c.laws = Object.assign({}, preset);
+  for (const k of LAW_KEYS) if (!c.laws[k]) c.laws[k] = preset[k];
   if (c.reform === undefined) c.reform = null;
   return c.laws;
 }
@@ -217,7 +193,7 @@ function lawOpt(cat, key) { return LAW_CATS[cat].opts[key]; }
 // Net effect of the laws compared with the regime's traditional constitution.
 function lawFx(c) {
   ensureLaws(c);
-  const preset = LAW_PRESETS[c.gov], out = {};
+  const preset = lawPresetOf(c), out = {};
   for (const k of LAW_FX_KEYS) out[k] = 0;
   for (const cat of LAW_KEYS) {
     if (c.laws[cat] === preset[cat]) continue;
@@ -242,12 +218,13 @@ function repressionParts(c) {
   return [[lawOpt('policing', L.policing).name, REPRESSION.policing[L.policing] ?? 0.95], [lawOpt('assembly', L.assembly).name, REPRESSION.assembly[L.assembly] ?? 0.1]];
 }
 
-function presetLaws(gov) { return Object.assign({}, LAW_PRESETS[gov]); }
+// A regime's starting laws, in the era of the nation that takes them (c; without one, the 1950 era).
+function presetLaws(gov, c) { return Object.assign({}, eraOf(c).lawPresets[gov]); }
 
 // Hybrid regimes get a descriptive label.
 function constitutionLabel(c) {
   ensureLaws(c);
-  const g = GOVS[c.gov], L = c.laws, P = LAW_PRESETS[c.gov];
+  const g = GOVS[c.gov], L = c.laws, P = lawPresetOf(c);
   const pre = [];
   const free = g.elections === 'free';
   if (free && (L.press === 'state' || L.policing === 'secret' || L.assembly === 'banned')) pre.push('Competitive Authoritarian');
