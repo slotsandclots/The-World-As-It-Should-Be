@@ -176,7 +176,9 @@ const MIGRATION = {
   WINTER: 1.6,      // a journey in the winter months (December to February)
   POOR: 1.5,        // the destitute (living standards near 0) die at up to two and a half times the rate
   MAX: 0.12,        // never more than this share of one journey
-  SPEND: 0.25,      // share of their savings the survivors spend on the road
+  SPEND: 0.25,      // share of their savings the survivors spend on the road (a journey of WAY_FREE at home; abroad always)
+  WAY_FREE: 2,      // a journey at home up to this way (provinces of plain road) puts no one off (13f step 2)
+  WAY: 0.15,        // each province of road beyond it cuts those who set out by about this share (1 / (1 + WAY x the extra))
   DESKILL: 0.5,     // share of arriving workers who must start again as laborers
 };
 
@@ -200,14 +202,44 @@ function provinceSpacing(game) {
   return (game._provSpacing = n ? Math.max(1, s / n) : 1);
 }
 
+// The way between two provinces, in provinces of plain road (Railways and ports, 13f step 2: migration moves
+// more cheaply along lines). At home it is the cheapest path over the nation's own provinces, as the state's
+// reach measures it (reachPaths, infra.js): dearer over mountains, much shorter along railways (a line at both
+// ends cuts a hop to a third or less), with sea passages between its ports. Abroad, or with no way over its
+// own land and ports, it is the straight distance. ways (optional): a Map of paths by the province of origin,
+// kept for one season of journeys.
+function journeyWay(game, from, to, ways) {
+  const straight = Math.hypot(from.lx - to.lx, from.ly - to.ly) / provinceSpacing(game);
+  if (from === to || from.owner < 0 || from.owner !== to.owner || typeof reachPaths !== 'function') return straight;
+  let d = ways && ways.get(from.id);
+  if (!d) {
+    const c = game.countries[from.owner];
+    const provs = (c._provs || game.world.provinces).filter(p => p.owner === c.id);
+    d = reachPaths(game, { capital: from.id, id: c.id }, provs);
+    if (ways) ways.set(from.id, d);
+  }
+  const w = d.get(to.id);
+  return w != null && isFinite(w) ? w : straight;
+}
+
+// The share of those who would move who set out on a journey this long: a short way, or a railway, puts
+// no one off; a long road through the hills keeps the poor at home.
+function journeyEase(way) { return 1 / (1 + MIGRATION.WAY * Math.max(0, way - MIGRATION.WAY_FREE)); }
+
+// The share of their savings the survivors spend on the road: more on a long way, less by rail.
+function journeySpend(from, to, way) {
+  if (from.owner !== to.owner) return MIGRATION.SPEND;
+  return Math.min(0.5, MIGRATION.SPEND * (0.5 + 0.25 * way));
+}
+
 // Share of one journey's movers who die on the way, and whether they are fleeing.
-function journeyLoss(game, from, to, t) {
+function journeyLoss(game, from, to, t, ways) {
   const M = MIGRATION;
   const abroad = from.owner !== to.owner;
   let loss = abroad ? M.ABROAD : M.HOME;
   const neighbor = from.neighbors.includes(to.id);
   if (neighbor && typeof isSeaLink === 'function' && isSeaLink(game, from.id, to.id)) loss += M.SEA;
-  const d = Math.hypot(from.lx - to.lx, from.ly - to.ly) / provinceSpacing(game);
+  const d = journeyWay(game, from, to, ways);
   loss *= 1 + M.DIST * Math.max(0, d - 1);
   const fleeing = from.occ != null;
   if (fleeing) loss *= M.FLIGHT;
@@ -215,7 +247,7 @@ function journeyLoss(game, from, to, t) {
   if ([11, 0, 1].includes(game.month % 12)) loss *= M.WINTER;
   const sol = from.sol && from.sol[t] != null ? from.sol[t] : 40;
   loss *= 1 + M.POOR * clamp((40 - sol) / 40, 0, 1);
-  return { loss: Math.min(M.MAX, loss), fleeing };
+  return { loss: Math.min(M.MAX, loss), fleeing, way: d };
 }
 
 // People move toward work and safety every quarter, taking their culture with them.
@@ -223,6 +255,8 @@ function migrate(game) {
   const provs = game.world.provinces, MOVERS = ['peasants', 'laborers', 'workers'];
   // This season's journeys, province to province, for the map to draw (maplife.js). Transient: not saved.
   const moves = game._moves = { month: game.month, by: {} };
+  // This season's ways from each province people leave (journeyWay): along the roads, railways and sea lanes.
+  const ways = new Map();
   const add = (p, t, n, w) => {
     // Arrivals bring savings w each; the class's savings per head become the average.
     const old = p.pops[t] || 0;
@@ -232,13 +266,13 @@ function migrate(game) {
   const move = (from, to, t, n) => {
     if (n <= 1 || !from.pops[t]) return;
     n = Math.min(n, from.pops[t] * 0.05);
-    const { loss, fleeing } = journeyLoss(game, from, to, t);
+    const { loss, fleeing, way } = journeyLoss(game, from, to, t, ways);
     const dead = n * loss, arrive = n - dead;
     const w = from.wealth ? from.wealth[t] || 0 : 0;
     from.pops[t] -= n; from.pop -= n; to.pop += arrive;
     // The dead's savings stay behind with their families.
     if (from.wealth && from.pops[t] > 1) from.wealth[t] += w * dead / from.pops[t];
-    const carry = w * (1 - MIGRATION.SPEND);
+    const carry = w * (1 - journeySpend(from, to, way));
     if (t === 'workers') { const ds = arrive * MIGRATION.DESKILL; add(to, 'workers', arrive - ds, carry); add(to, 'laborers', ds, carry); }
     else add(to, t, arrive, carry);
     // Their culture and faith come with them.
@@ -268,7 +302,9 @@ function migrate(game) {
       const gap = avg - solOf(p);
       if (gap < 4) continue;
       const to = best[game.rng.int(0, best.length - 1)];
-      for (const t of MOVERS) if (!to.jobs || (to.jobs[t] || 0) > (to.pops[t] || 0) * 0.9 || t === 'peasants') move(p, to, t, (p.pops[t] || 0) * 0.006 * Math.min(1, gap / 20) * (p.occ != null ? 3 : 1));
+      // Fewer set out on a long road; a railway brings the cities within reach (13f step 2).
+      const ease = journeyEase(journeyWay(game, p, to, ways));
+      for (const t of MOVERS) if (!to.jobs || (to.jobs[t] || 0) > (to.pops[t] || 0) * 0.9 || t === 'peasants') move(p, to, t, (p.pops[t] || 0) * 0.006 * Math.min(1, gap / 20) * (p.occ != null ? 3 : ease));
     }
   }
   // The jobless look for work (4c, step 1): each quarter some of a province's jobless laborers, workers and clerks
@@ -284,10 +320,19 @@ function migrate(game) {
       for (const p of list) {
         const idle = joblessOf(p, t);
         if (idle < 1 || totVac < 1) continue;
-        const go = Math.min(idle * JOBLESS.MOVE, totVac);
+        // Each opening weighed by how easy the way there is (13f step 2): jobs along the railway draw more of
+        // the jobless, and fewer set out at all when every opening lies at the end of a long road.
+        let sv = 0, sw = 0;
+        const wt = open.map((q, i) => {
+          if (q === p || vac[i] < 1) return 0;
+          const e = vac[i] * journeyEase(journeyWay(game, p, q, ways));
+          sv += vac[i]; sw += e; return e;
+        });
+        if (!(sw > 0)) continue;
+        const go = Math.min(idle * JOBLESS.MOVE * sw / sv, totVac);
         for (let i = 0; i < open.length; i++) {
-          if (open[i] === p || vac[i] < 1) continue;
-          const n = Math.min(vac[i], go * vac[i] / totVac);
+          if (!(wt[i] > 0)) continue;
+          const n = Math.min(vac[i], go * wt[i] / sw);
           move(p, open[i], t, n);
           vac[i] -= n;
         }
