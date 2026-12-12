@@ -113,7 +113,7 @@ function buildHistoryBook(game, readerId, scope) {
   const byGdp = alive.slice().sort((a, b) => (b.gdp || 0) - (a.gdp || 0));
   const rankGdp = nation ? Math.max(1, byGdp.findIndex(x => x.id === nation.id) + 1) : 1;
 
-  const startYear = (game && game.startYear) || 1950;
+  const startYear = startYearOf(game);
   const monthsElapsed = (game && game.month) || 0;
   const currentYear = startYear + Math.floor(monthsElapsed / 12);
   const fullYears = Math.floor(monthsElapsed / 12);

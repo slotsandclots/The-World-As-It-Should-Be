@@ -555,17 +555,43 @@ const UI = {
     });
     setStyle(savedStyle);
 
+    // Three views share the map: the flat map in 2D, the 3D tabletop, and the globe (js/globe.js), which is
+    // drawn by the 3D map and only for worlds that go round a ball (Earth). `on` is the flat view the
+    // player keeps (2D or 3D); the globe, when asked for, shows in its place and gives it back when left.
     let on = true;
     try { on = localStorage.getItem('map3d') !== 'off'; } catch (e) { /* private window */ }
-    const set = v => {
-      App.map3d.setActive(v);
-      if (btn) { btn.textContent = v ? '2D' : '3D'; btn.title = v ? 'Flat map' : '3D map'; }
-      if (styleBtn) styleBtn.classList.toggle('hidden', !v);
-      try { localStorage.setItem('map3d', v ? 'on' : 'off'); } catch (e) { /* private window */ }
+    const globe = App.map3d.globe, globeBtn = $('#map-globe');
+    const sync = redraw => {
+      const g = !!(globe && globe.on);
+      if (App.map3d.active !== (on || g)) App.map3d.setActive(on || g);
+      // The 2D/3D button names the flat view a click goes to; from the globe, the one it was left for.
+      const to3d = g ? on : !on;
+      if (btn) { btn.textContent = to3d ? '3D' : '2D'; btn.title = to3d ? '3D map' : 'Flat map'; }
+      if (styleBtn) styleBtn.classList.toggle('hidden', !on || g);
+      if (globeBtn) {
+        globeBtn.classList.toggle('hidden', !globe);
+        globeBtn.classList.toggle('active', g);
+        globeBtn.setAttribute('aria-pressed', g ? 'true' : 'false');
+        globeBtn.disabled = !!globe && !globe.available && !!App.game;
+        globeBtn.title = g ? 'The globe is showing. Click for the flat map'
+          : globeBtn.disabled ? 'The globe shows Earth maps. Generated worlds keep the flat map for now'
+            : 'The globe: the world on a ball you can spin (drag to turn it, scroll to zoom)';
+      }
+      if (redraw === false) return;
       if (App.game) App.redraw(); else this.drawLabels();
     };
-    if (btn) btn.addEventListener('click', () => set(!App.map3d.active));
-    set(on);
+    const set = v => {
+      // Leaving the globe by this button goes to the flat view it names; otherwise it flips 2D and 3D.
+      if (globe && globe.on) globe.want(false); else on = v;
+      try { localStorage.setItem('map3d', on ? 'on' : 'off'); } catch (e) { /* private window */ }
+      sync();
+    };
+    if (btn) btn.addEventListener('click', () => set(!on));
+    if (globeBtn && globe) globeBtn.addEventListener('click', () => { globe.want(!globe.on); sync(); });
+    // A new world may or may not go on a ball: the globe tells the buttons when it comes or goes.
+    // The world's own redraw follows.
+    if (globe) globe.onChange = () => sync(false);
+    sync();
   },
 
   drawLabels() {

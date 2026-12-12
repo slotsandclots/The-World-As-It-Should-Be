@@ -320,6 +320,13 @@ h4::after { background: linear-gradient(90deg, rgba(140, 94, 23, 0.4), transpare
   font-size: 9px;
   letter-spacing: 0.05em;
 }
+#map-zoom #map-globe { padding: 0; color: #e0cda9; }
+#map-zoom #map-globe.active {
+  background: linear-gradient(180deg, #745530, #51391d);
+  border-color: #d8b468;
+  color: #fae3a4;
+}
+#map-zoom #map-globe:disabled { opacity: 0.45; cursor: default; }
 #map-zoom button.wv-btn {
   min-width: 31px;
   padding: 0;
