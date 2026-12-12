@@ -745,6 +745,28 @@ function buildRailCarGeometry() {
   return B.toGeometry(true);
 }
 
+// A covered goods wagon on the road, two horses ahead (+Z = travel direction): road freight where no railway runs.
+function buildRoadWagonGeometry() {
+  const B = createWorldModelBuilder(false);
+  B.setPose(0, 0, 0, 0, 1.0);
+  const M_WOOD = [0.12, 0.0], M_CLOTH = [0.05, 0.0], M_IRON = [0.55, 0.0];
+  for (const wz of [-0.22, 0.2]) {
+    B.addBox(-0.16, 0.0, wz, 0.04, 0.14, 0.14, M3D_PAL.TIMBER, M_WOOD, 0.4, 0.9);
+    B.addBox(0.16, 0.0, wz, 0.04, 0.14, 0.14, M3D_PAL.TIMBER, M_WOOD, 0.4, 0.9);
+  }
+  B.addBox(0, 0.08, 0, 0.30, 0.10, 0.66, M3D_PAL.TIMBER, M_WOOD, 0.5, 0.95);
+  // The canvas tilt over the load.
+  B.addBox(0, 0.18, 0, 0.32, 0.20, 0.62, M3D_PAL.CREAM, M_CLOTH, 0.7, 1.02);
+  B.addBox(0, 0.30, 0, 0.24, 0.05, 0.62, M3D_PAL.CREAM, M_CLOTH, 0.85, 1.05);
+  // Shaft and a pair of horses.
+  B.addBox(0, 0.06, 0.45, 0.04, 0.03, 0.26, M3D_PAL.IRON, M_IRON, 0.5, 0.9);
+  for (const hx of [-0.09, 0.09]) {
+    B.addBox(hx, 0.10, 0.66, 0.08, 0.11, 0.26, [0.36, 0.23, 0.14], M_WOOD, 0.5, 0.95);
+    B.addBox(hx, 0.17, 0.80, 0.06, 0.08, 0.09, [0.30, 0.19, 0.12], M_WOOD, 0.6, 0.95);
+  }
+  return B.toGeometry(true);
+}
+
 // Sculpted Victorian Ocean Steamship / Merchant Liner (+Z = bow/forward direction).
 function buildSteamshipGeometry() {
   const B = createWorldModelBuilder(false);
