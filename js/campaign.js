@@ -44,7 +44,7 @@ function renameNation(c, name, adj) {
 }
 
 function startCampaign() {
-  const game = createGame('velmora-1950', { model: 'continents', size: 'small', countries: 9 });
+  const game = createGame('velmora-1950', { model: 'continents', size: 'small', countries: 9, era: '1950' }); // the First Republic is a 1950 story, whatever the default start
   game.campaign = { id: 'firstRepublic', step: 0, stepStart: 0, cast: {}, nations: {}, tabsSeen: [], actions: {}, flags: {}, ended: false, ending: null, briefed: -1 };
   const cs = game.campaign;
   // Velmora: a mid-sized nation with several neighbors.

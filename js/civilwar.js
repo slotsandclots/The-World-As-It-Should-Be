@@ -533,7 +533,7 @@ function spawnSplitNation(game, parent, provIds, opts) {
     infamy: 0, revanchism: 0, wound: null, treaty: null, bled: 0,
     culture: opts.culture != null ? opts.culture : parent.culture,
     faith: opts.faith != null ? opts.faith : parent.faith,
-    laws: presetLaws(gov),
+    laws: presetLaws(gov, parent),
     research: { current: null, progress: 0, done: parent.research ? parent.research.done.slice() : [] },
     civilRebel: !!opts.civilRebel,
     civilParent: opts.civilRebel ? parent.id : null,
@@ -574,6 +574,7 @@ function spawnSplitNation(game, parent, provIds, opts) {
     if (rem.length) parent.capital = rem.slice().sort((a, b) => b.pop - a.pop)[0].id;
   }
 
+  if (parent.era) N.era = parent.era; // the era travels with the nation (eras.js)
   game.countries.push(N);
   const popShare = clamp(rebelPop / totalPop, 0.05, 0.85);
   seedSplitEcon(game, N, parent, popShare);
