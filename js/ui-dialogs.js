@@ -347,13 +347,14 @@ Object.assign(UI, {
           body += `<p class="good">The <b>${esc(winner.name)}</b> wins an outright majority. Legitimacy is renewed.</p>`;
           this.openModal({ art: sceneSVG('election', 'win' + g.month), kicker: 'The people have spoken', title: 'Election Victory', body, buttons: [{ label: 'Continue', cls: 'primary' }] });
         } else {
-          const chance = clamp(c.factions.military / 100 * 0.9 - 0.05, 0.05, 0.9);
+          const tgt = c.ideo.econ < -0.3 ? 'communist' : c.ideo.auth > 0.2 ? 'fascist' : 'junta';
+          const chance = bidOdds(g, c, tgt, { kind: 'force', leak: 0, leaks: 0, carried: { name: 'army', w: 0.6 * c.factions.military / 100 } }).chance;
           body += `<p>The <b>${esc(winner.name)}</b> has won. Will you accept the people's verdict?</p>
             <p class="small muted">If you concede, you keep guiding the nation under the new government. If you refuse, you need the army behind you (military loyalty ${Math.round(c.factions.military)}).</p>`;
           this.openModal({
             art: sceneSVG('election', 'loss' + g.month), kicker: 'The people have spoken', title: 'Election Defeat', body, buttons: [
               { label: 'Concede gracefully', cls: 'primary', fn: () => { const r = resolveElectionLoss(g, 'concede'); this.toast(r.msg, 'info'); } },
-              { label: `Refuse to step down (${pct(chance)} chance the army backs you)`, cls: 'danger', fn: () => { const r = resolveElectionLoss(g, 'refuse'); this.openModal({ title: r.ok ? 'The Republic Is Dead' : 'Coup Failed', body: `<p>${esc(r.msg)}</p>`, buttons: [{ label: 'Continue', cls: 'primary' }] }); } },
+              { label: `Refuse to step down (about ${pct(chance)} chance it sticks)`, cls: 'danger', fn: () => { const r = resolveElectionLoss(g, 'refuse'); this.openModal({ title: r.ok ? 'The Results Are Annulled' : 'Coup Failed', body: `<p>${esc(r.msg)}</p>`, buttons: [{ label: 'Continue', cls: 'primary' }] }); } },
             ],
           });
         }

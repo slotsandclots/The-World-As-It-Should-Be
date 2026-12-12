@@ -285,7 +285,7 @@ function strength(c) {
   const tech = c.econ ? c.econ.tech : c.tech;
   const gen = c.generals ? bestGeneral(c) : null;
   const command = (1 + (gen ? (gen.skills.mil - 5) * 0.03 : 0)) * (1 + (c.leader && c.leader.skills ? (c.leader.skills.mil - 5) * 0.01 : 0)) * (1 + (c.cabinet ? cabinetFx(c).strength : 0)) * (1 + techSum(c, 'strength')) * (c.coupProofMonths > 0 ? 0.92 : 1);
-  return (1 + (c.aiArmyBonus || 0)) * command * c.army / 1000 * (0.6 + 0.4 * Math.sqrt(tech)) * (0.55 + 0.45 * Math.min(1.2, arms)) * (0.7 + 0.3 * c.stability / 100) * (0.75 + 0.5 * c.factions.military / 100);
+  return (1 + (c.aiArmyBonus || 0)) * command * Math.max(0, c.army - (typeof removalDetached === 'function' ? removalDetached(c) : 0)) / 1000 * (0.6 + 0.4 * Math.sqrt(tech)) * (0.55 + 0.45 * Math.min(1.2, arms)) * (0.7 + 0.3 * c.stability / 100) * (0.75 + 0.5 * c.factions.military / 100);
 }
 
 function projectBudget(c) {
@@ -2331,18 +2331,15 @@ function resolveElectionLoss(game, choice) {
     adjust(c, { legitimacy: 5 });
     return { ok: true, msg: `Power passes peacefully to ${rulingPartyObj(c).name}. You continue to guide the nation through the new government of ${leaderLine(c)}.` };
   }
-  // Refuse to step down: a self-coup that needs the army.
-  const chance = clamp(c.factions.military / 100 * 0.9 - 0.05, 0.05, 0.9);
-  if (game.rng.chance(chance)) {
-    const target = c.ideo.econ < -0.3 ? 'communist' : c.ideo.auth > 0.2 ? 'fascist' : 'junta';
-    changeGovernment(game, c, target, 'reform', { keepLeader: true });
-    adjust(c, { freedom: -25, intelligentsia: -30, approval: -15, legitimacy: -15 });
-    return { ok: true, msg: `Tanks surround parliament. The results are annulled and the ${formalName(c)} is proclaimed.` };
-  }
-  setRulingParty(game, c, res.winner);
-  adjust(c, { stability: -15, legitimacy: -10 });
-  logNews(game, `In ${c.name}, the outgoing government's attempt to annul the election collapses as the army refuses to march.`, 'gov', [c.id]);
-  return { ok: false, msg: 'The army refuses to back you. You are forced out in disgrace and the winners take office.' };
+  // Refuse to step down: a self-coup carried out by the army over a month or two (regimebid.js). The results are
+  // annulled at once; whether it sticks is decided by the officers and police against those who resist. If it
+  // fails, the winners take office after all.
+  const target = c.ideo.econ < -0.3 ? 'communist' : c.ideo.auth > 0.2 ? 'fascist' : 'junta';
+  const r = startCarriedBid(game, c, target, { months: 2, kind: 'force', name: `The army, asked to keep us in office (military loyalty ${Math.round(c.factions.military)})`, w: 0.6 * c.factions.military / 100, onFail: { winner: res.winner } });
+  if (!r.ok) { setRulingParty(game, c, res.winner); return { ok: false, msg: 'There is no one to carry it out. The winners take office.' }; }
+  adjust(c, { freedom: -10, intelligentsia: -20, approval: -15, legitimacy: -10 });
+  logNews(game, `In ${c.name}, the outgoing government refuses to accept the election; soldiers take up positions around parliament.`, 'gov', [c.id]);
+  return { ok: true, msg: `Soldiers take up positions around parliament and the results are annulled. For two months the officers and the police must make the ${GOVS[target].name} stick (odds now ${Math.round(bidOdds(game, c, target, c.regimeBid).chance * 100)}%); if they fail, the winners take office after all.` };
 }
 
 function resolveAllyCall(game, item, accept) {

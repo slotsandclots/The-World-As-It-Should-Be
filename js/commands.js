@@ -23,7 +23,7 @@ const SIM_COMMANDS = [
   // Actions of every kind.
   'performDomestic', 'performDiplo', 'performEmpire', 'performRegimeAction', 'attemptRegimeChange', 'callOffRegimeBid', 'characterAction',
   'coalitionAction', 'federalAction', 'figureAction', 'igAction', 'lawAction', 'movementAction', 'pressAction', 'separatismAction',
-  'appointMinister', 'dismissMinister', 'proposeLaw', 'holdReferendum', 'forcedRemoval', 'negotiatePeace', 'releaseNation',
+  'appointMinister', 'dismissMinister', 'proposeLaw', 'holdReferendum', 'forcedRemoval', 'haltRemoval', 'negotiatePeace', 'releaseNation',
   // Money and crises.
   'answerCurrencyRun', 'answerDebtCrisis', 'answerPaymentsCrisis', 'payInterestPrice', 'rescueBanks', 'playerDefault',
   // Blocs.
