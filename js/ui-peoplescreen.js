@@ -130,6 +130,6 @@ Object.assign(UI, {
         <td class="num ${(p.slum || 0) > 0.06 ? 'bad' : ''}">${(p.slum || 0) > 0.005 ? pct(p.slum) : '—'}</td><td class="num ${un > 40 ? 'bad' : ''}">${un == null ? '' : un.toFixed(0)}</td>
         <td class="num ${io < -100 ? 'bad' : io > 100 ? 'good' : 'muted'}">${Math.abs(io) >= 100 ? (io > 0 ? '+' : '−') + fmtPop(Math.abs(io)) : '—'}</td><td>${now}</td></tr>`;
     }
-    return h + '</table><p class="small muted gs-legend">Click a province to see it on the map. Roads: people who arrived less those who left this season (the dead on the way not counted as arriving). Fewer set out on a long road, and railways shorten the way (see a province's railways).</p>';
+    return h + '</table><p class="small muted gs-legend">Click a province to see it on the map. Roads: people who arrived less those who left this season (the dead on the way not counted as arriving). Fewer set out on a long road, and railways shorten the way (open a province to see its way to the capital).</p>';
   },
 });
