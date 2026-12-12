@@ -1431,6 +1431,30 @@ const { chromium } = require('playwright');
     if (!/^(Playing .* on .*\(\d{4}\): .+\.|Music is off\.)$/.test(m.now)) errors.push('The settings should say what music plays and why: ' + m.now);
   }
 
+  // Recorded music: a track listed for the mood plays in place of the generated score, and Settings says so.
+  {
+    await page.mouse.click(5, 5);
+    const m = await page.evaluate(async () => {
+      // A second of quiet tone as a WAV, standing in for a recording.
+      const n = 8000, dv = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+      w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, 8000, true); dv.setUint32(28, 16000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.sin(i / 6) * 3000, true);
+      const u = new Uint8Array(dv.buffer); let b = ''; for (let i = 0; i < u.length; i++) b += String.fromCharCode(u[i]);
+      if (!GameMusic.playing) GameMusic.start();
+      const before = GameMusic.playing;
+      for (const k of Object.keys(MUSIC_MOODS)) (MUSIC_TRACKS.any || (MUSIC_TRACKS.any = {}))[k] = ['data:audio/wav;base64,' + btoa(b)];
+      await new Promise(r => setTimeout(r, 700));
+      const el = MusicDeck.els && MusicDeck.els[MusicDeck.cur], step = GameMusic.step;
+      await new Promise(r => setTimeout(r, 400));
+      const r = { before, active: MusicDeck.active, playing: !!el && !el.paused && el.volume > 0, rests: GameMusic.step === step, says: GameMusic.describe() };
+      delete MUSIC_TRACKS.any; await new Promise(r => setTimeout(r, 300));
+      r.back = !MusicDeck.active;
+      return r;
+    });
+    if (!m.before || !m.active || !m.playing || !m.rests || !/a recording/.test(m.says) || !m.back) errors.push('A recorded track should play in place of the generated score, and give way when it is gone: ' + JSON.stringify(m));
+  }
+
   console.log(`3D map: ${map3d}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
   if (HTTP) {
