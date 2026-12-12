@@ -5859,6 +5859,7 @@ test('separatist wars of secession: player can concede autonomy, let go, or figh
 test('expanded events and painted illustrations: every event maps to an existing plate, chains fire, and variety avoids early repeats', () => {
   const fs = require('fs'), path = require('path');
   const { run } = loadGame();
+  run(fs.readFileSync(path.join(__dirname, '..', 'js', 'art-manifest.js'), 'utf8'));
   run(fs.readFileSync(path.join(__dirname, '..', 'js', 'art.js'), 'utf8'));
   const r = run(`(() => {
     const ids = EVENTS.map(e => e.id);
@@ -7910,7 +7911,8 @@ test('the railway map: one network for 2D and 3D, joining only railed provinces,
 // ------------------------------------------------------------------ art slots and big moments
 {
   const fs = require('fs'), path = require('path'), vm = require('vm');
-  for (const f of ['art-manifest', 'art', 'vignettes']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+  const loaded = { 'art-manifest': 'ART_FILES', art: 'sceneSVG', vignettes: 'vignetteOf' };
+  for (const f of Object.keys(loaded)) if (run(`typeof ${loaded[f]}`) === 'undefined') vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
 
   test('art: the manifest lists exactly the painted pictures under assets/', () => {
     const M = require('./art-manifest.js');
