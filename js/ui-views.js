@@ -695,8 +695,11 @@ Object.assign(UI, {
       <div class="card"><h3>Skills</h3>${this.skillBars(L)}
       <p class="small" style="margin-top:8px">${fx.join(' · ') || '<span class="muted">An unremarkable administrator.</span>'}</p>
       <p class="small">Personal politics: <b>${ideologyText(L.ideo)}</b>.</p></div>`;
-    if (c.heir) h += this.personRow(c, c.heir, `<div class="small muted">Next in line to the throne. If the ${c.leader.female ? 'Queen' : 'King'} dies, ${c.heir.female ? 'she' : 'he'} takes the crown.</div>`);
-    if (c.monarch) h += this.personRow(c, c.monarch, `<div class="small muted">The crowned head of state reigns above politics and lends the government legitimacy.</div>`);
+    const crowned = c.regency && c.monarch ? c.monarch : c.leader;
+    if (c.regency && c.monarch) h += this.personRow(c, c.monarch, `<div class="small muted">A child of ${c.monarch.age} on the throne: ${esc(c.leader.name)} governs as regent until ${c.monarch.female ? 'she' : 'he'} comes of age at ${typeof HOUSE !== 'undefined' ? HOUSE.MAJORITY : 16}. Decrees in a child's name carry less weight.</div>`);
+    if (c.heir) h += this.personRow(c, c.heir, `<div class="small muted">First in line of the ruling house. If the ${crowned.female ? 'Queen' : 'King'} dies, ${c.heir.female ? 'she' : 'he'} takes the crown.</div>`);
+    else if (c.gov === 'absMonarchy' && App.game && App.game.kin) h += `<div class="card"><p class="small bad">No heir of the blood: if the ${crowned.female ? 'Queen' : 'King'} dies now, the strongest at court will fight over the throne.</p></div>`;
+    if (c.monarch && !c.regency) h += this.personRow(c, c.monarch, `<div class="small muted">The crowned head of state reigns above politics and lends the government legitimacy.</div>`);
 
     h += `<div class="card"><h3>Cabinet</h3><p class="small muted">Each minister's key skill drives their department. Loyal ministers bring their faction's goodwill (+4); disloyal ones (below 25) work at half effort. Hover their opinion to see why.</p>`;
     for (const post of POST_KEYS) {
