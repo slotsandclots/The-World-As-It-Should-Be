@@ -165,8 +165,10 @@ test('save and load round-trip', () => {
   // the approaches from abroad (14e step 4, more news in the capped log), the journal of goals (6.8e5) and the named firms (about 5% of a save),
   // then production methods (14j: each works' method, the works retooling and the player's retooling news, about 3%),
   // and the first batch of new goods (14l step 2: 30 goods instead of 16 in every nation's maps, 14 more kinds of building, 8.25e5),
-  // and the services (14m step 1: five more in every nation's maps and five more kinds of building, 8.7e5).
-  assert(r.size < 9e5, 'save is too large for local storage: ' + r.size);
+  // and the services (14m step 1: five more in every nation's maps and five more kinds of building, 8.7e5),
+  // and power and fuel (14j step 3: electric power in every nation's maps, three kinds of station, the works changing drives;
+  // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some).
+  assert(r.size < 9.3e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {

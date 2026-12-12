@@ -443,15 +443,19 @@ function addNewResources(game, P, h) {
 // the higher a province lies; drawn from its own stream, so the older resources stay where they were, and
 // filled in for saves made before it existed. Each unit is a site for one level of dam.
 function addWaterPower(game, P, h) {
-  if (!P.res || P.res.water != null) return;
+  if (!P.res || P.res.water != null || P._waterDrawn) return;
+  P._waterDrawn = true;
   const rng = makeRng(game.seed + '|res3|' + P.id);
-  P.res.water = rng.chance(clamp(0.05 + h * 0.9, 0.05, 0.75)) ? rng.int(1, Math.ceil(P.tiles / 6) + 1) : 0;
+  const w = rng.chance(clamp(0.05 + h * 0.9, 0.05, 0.75)) ? rng.int(1, Math.ceil(P.tiles / 6) + 1) : 0;
+  // Kept only where there is some, so saves stay small: a province without the key has none (and a save
+  // made before falling water is drawn again from the same stream, to the same answer).
+  if (w > 0) P.res.water = w;
 }
 
 // Saves made before a good existed: its prices, stocks and flows start at their defaults.
 function migrateGoods(game) {
   const { height, provOf, provinces } = game.world;
-  if (provinces.some(p => p.res && (p.res.stone == null || p.res.water == null))) {
+  if (provinces.some(p => p.res && (p.res.stone == null || (p.res.water == null && !p._waterDrawn)))) {
     const hsum = new Float32Array(provinces.length), cnt = new Float32Array(provinces.length);
     for (let t = 0; t < provOf.length; t++) { const p = provOf[t]; if (p >= 0) { hsum[p] += height[t]; cnt[p]++; } }
     for (const P of provinces) { const h = hsum[P.id] / Math.max(1, cnt[P.id]); addNewResources(game, P, h); addWaterPower(game, P, h); }
@@ -1453,7 +1457,7 @@ function planCountryEconomy(game, c, rng) {
   D.grain -= pop * rural * ECON.SUBSIST * Math.pow(T, 0.3);
 
   const cap = {};
-  for (const r of RES_KEYS) cap[r] = provs.reduce((s, p) => s + p.res[r], 0);
+  for (const r of RES_KEYS) cap[r] = provs.reduce((s, p) => s + (p.res[r] || 0), 0);
   let levels = {};
   for (let iter = 0; iter < 5; iter++) {
     const tot = Object.assign({}, D);
@@ -1513,7 +1517,7 @@ function deepenSeams(p) {
 function resourceFree(p, r) {
   let used = 0;
   for (const b of p.buildings) if (BUILDINGS[b.t].res === r) used += b.level;
-  return p.res[r] - used;
+  return (p.res[r] || 0) - used;
 }
 
 function addBuilding(p, t, n, isState) {
@@ -1613,7 +1617,8 @@ function tickProduction(game, warmup) {
     E.construction = 0;
     for (const pr of E.projects) E.construction += pr.cost / ECON.BUILD_MONTHS;
     // Machines being installed (production methods, 14j) are construction too.
-    if (E.retools) for (const r of E.retools) E.construction += rateOf(r.paid || 0);
+    // r.paid is kept as a monthly rate (adoptMethods), so a save read on another step length counts it the same.
+    if (E.retools) for (const r of E.retools) E.construction += r.paid || 0;
     // Railways and ports under way are construction too (infra.js).
     if (E.lines && E.lines.length) E.construction += lineSpend(E);
     // Housing construction (society.js) is real construction too: a monthly rate, set
@@ -2799,7 +2804,7 @@ function adoptMethods(game, c) {
     r.paid = 0;
     if (!(r.left > 0)) continue;
     const pay = Math.min(r.left, can[r.funder] / n[r.funder]);
-    r.left -= pay; r.paid = pay;
+    r.left -= pay; r.paid = rateOf(pay);
     E[r.funder === 'state' ? 'statePool' : 'investPool'] -= pay;
   }
   // Private owners borrow what their savings could not pay this month (credit.js carries the debt).
@@ -2814,7 +2819,7 @@ function adoptMethods(game, c) {
     const want = E.retools.filter(r => r.funder === 'private' && r.left > 0);
     for (let i = 0; i < want.length && room > 0; i++) {
       const r = want[i], loan = Math.min(r.left, room / (want.length - i));
-      r.left -= loan; r.paid += loan; room -= loan; E.retoolLoan += loan;
+      r.left -= loan; r.paid += rateOf(loan); room -= loan; E.retoolLoan += loan;
     }
     E.credit += E.retoolLoan;
     E.lending = (E.lending || 0) + E.retoolLoan;
