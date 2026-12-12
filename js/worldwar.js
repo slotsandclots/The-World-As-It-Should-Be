@@ -1,7 +1,7 @@
 'use strict';
 // World wars, and how wars grow into them.
 //
-// Great powers: the strongest quarter of the world (by army and economy).
+// Great powers: a quarter of the world's nations, earned from army, economy and sphere of influence (spheres.js).
 //
 // Wars grow while they are fought. Every month, nations outside a war weigh
 // joining it: allies whose friend is losing, pact members, neighbors with
@@ -24,13 +24,13 @@
 
 const ORDINALS = ['', 'First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'Seventh', 'Eighth'];
 
+// Great powers are earned each quarter from army, output and sphere (spheres.js); before the first quarter, and in
+// a save from before spheres, the old ranking by strength and output stands in.
 function greatPowers(game) {
+  const S = game.spheres;
+  if (S && S.gp) return S.gp.filter(id => { const c = game.countries[id]; return c && c.alive && c.overlord == null; });
   if (game._gp && game._gpMonth === game.month) return game._gp;
-  const alive = game.countries.filter(c => c.alive && c.overlord == null);
-  const n = Math.max(3, Math.round(alive.length / 4));
-  let ms = 0.001, mg = 0.001;
-  for (const c of alive) { ms = Math.max(ms, strength(c)); mg = Math.max(mg, c.gdp); }
-  game._gp = alive.map(c => [c.id, strength(c) / ms + c.gdp / mg]).sort((a, b) => b[1] - a[1]).slice(0, n).map(x => x[0]);
+  game._gp = legacyGreatPowers(game);
   game._gpMonth = game.month;
   return game._gp;
 }
@@ -132,6 +132,15 @@ function entryWish(game, war, c, side) {
     const tot = game.countries.filter(x => x.alive).reduce((s, x) => s + strength(x), 0) || 1;
     const share = sideStrength(game, theirs) / tot;
     if (share > 0.3 && theirs.every(t => relation(game, c.id, t) < 25)) { w += 0.012 * (share / 0.3) * (winningThem / 40); why = why || 'to stop one side from dominating the world'; }
+  }
+  // Spheres of influence (spheres.js): a nation stands by its patron and seldom fights it; a patron defends a
+  // nation in its sphere whose side is losing.
+  if (typeof spherePatron === 'function') {
+    const P = spherePatron(game, c.id);
+    if (P != null && mine.includes(P)) { w += SPHERE.ENTRY * (1 + losing / SPHERE.ENTRY_LOSING); why = why || `to stand by ${game.countries[P].name}, in whose sphere it lies`; }
+    const client = losing > 0 ? mine.find(m => spherePatron(game, m) === c.id) : null;
+    if (client != null) { w += SPHERE.ENTRY * (1 + losing / SPHERE.ENTRY_LOSING); why = why || `to defend ${game.countries[client].name}, a nation in its sphere`; }
+    if (P != null && theirs.includes(P)) w *= SPHERE.AGAINST;
   }
   w *= 1 - warWeariness(c);
   return w > 0 ? { w, why } : null;

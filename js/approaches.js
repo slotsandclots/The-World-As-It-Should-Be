@@ -121,7 +121,9 @@ const APPROACH_TARGETS = {
     if (c.lentAt != null && game.month - c.lentAt < APPROACH.LEND_GAP) return 0;
     if (!E || E.reserves == null || E.payCrisis || (c.debt && c.debt.crisis > 0) || E.reserves < reserveTarget(c) * 1.3 || apGdp(c) < apGdp(F) * 0.3) return 0;
     const rel = relation(game, F.id, c.id);
-    return rel < -15 ? 0 : (rel + 40) * Math.min(2, Math.sqrt(apGdp(c) / Math.max(1e-9, apGdp(F))));
+    // A nation in a power's sphere asks its patron first (spheres.js).
+    const stake = typeof sphereStake === 'function' ? sphereStake(game, c, F) : 0;
+    return rel < -15 ? 0 : (rel + 40) * Math.min(2, Math.sqrt(apGdp(c) / Math.max(1e-9, apGdp(F)))) * (1 + (SPHERE.LOAN_ASK - 1) * stake);
   },
   armsPlea: (game, F, c) => {
     const x = apEnemyOf(game, F);
@@ -202,7 +204,8 @@ EVENTS.push(
     },
     options: [
       { label: 'Lend at a friendly rate', fx: { business: -1 }, cond: (game, c) => apLoanAmount(c) > 0,
-        ai: (game, c, ctx) => 0.3 + Math.max(0, relation(game, c.id, ctx.from)) / 60 + (c.treasury > 0 ? 0.2 : 0),
+        // A patron lends to a nation in its sphere on friendly terms, to keep it there (spheres.js).
+        ai: (game, c, ctx) => 0.3 + Math.max(0, relation(game, c.id, ctx.from)) / 60 + (c.treasury > 0 ? 0.2 : 0) + (typeof sphereStake === 'function' ? SPHERE.LOAN_LEND * sphereStake(game, c, ctx.from) : 0),
         run: (game, c, ctx) => { const F = apFrom(game, ctx); if (!F) return ''; const a = apLend(game, c, F, APPROACH.RATE_FRIEND); addRel(game, c.id, F.id, 14); if (a > 0) chronicle(game, 'loan', [c.id, F.id], 0.4); return `We lend ${fmtMoney(a)}, to be repaid with ${Math.round(APPROACH.RATE_FRIEND * 100)}% over five years. Relations +14.`; } },
       { label: 'Lend, but at a hard price', fx: { business: 3 }, cond: (game, c) => apLoanAmount(c) > 0,
         ai: (game, c) => 0.4 + Math.max(0, c.ideo.econ) * 0.8,
