@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message + '\n' + e.stack));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); if (process.argv.includes('--http') && /\[worker\]/.test(m.text())) console.log(m.text()); });
-  let yearPaper = null;
+  let yearPaper = null, globe = 'not run';
   const checkYearPaper = async () => {
     if (yearPaper) return;
     yearPaper = await page.evaluate(() => { const m = document.querySelector('.backdrop .modal.paper'); return m ? m.textContent.slice(0, 200) : null; });
@@ -65,6 +65,64 @@ const { chromium } = require('playwright');
     await page.selectOption('#setup-model', 'earthCountries');
     await page.waitForTimeout(300);
     if (await page.isVisible('[data-setup-unclaimed=much]')) errors.push('Earth with real borders should not offer unclaimed land');
+    // The globe (13e step 1), on the Earth map previewed behind the title: off until its button is clicked; then
+    // the 3D map's camera, clicking and projection are the ball's (the paper look, a place under the camera in the
+    // middle of the view, the far side nowhere on screen), it turns, spins, zooms and goes round the world, and
+    // leaving it brings back the flat view as it was.
+    await page.waitForFunction(() => App.game && App.game.world.model === 'earthCountries', null, { timeout: 90000 }).catch(() => {});
+    globe = await page.evaluate(async () => {
+      if (!App.map3d) return 'no WebGL';
+      const m = App.map3d, g = m.globe, out = [], btn = document.getElementById('map-globe'), w = App.game.world;
+      const frames = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
+      if (!g || !g.available || btn.disabled || btn.classList.contains('hidden')) return 'the globe is not offered for an Earth map';
+      if (g.on) out.push('the globe should be off until asked for');
+      const was = m.active, flatCam = m.cam, flatD = m.goal.d;
+      btn.click();
+      if (!g.on || !m.active || !btn.classList.contains('active')) out.push('the globe button did not show the globe');
+      if (m.paperBlend() !== 1) out.push('the globe should keep the paper look');
+      if (MapLife.active()) out.push('life on the map is not on the globe yet and should not draw over it');
+      m.dirty = true; await frames(3);
+      if (m.gl.info.render.calls !== 3) out.push(`a globe frame should draw the wall, the land and the sea (${m.gl.info.render.calls} draw calls)`);
+      // Straight over a province's seat, zoomed right out.
+      const p = w.provinces.find(p => p.owner >= 0 && p.ly > w.H * 0.25 && p.ly < w.H * 0.6);
+      Object.assign(g.goal, { tx: p.lx + 0.5, tz: p.ly + 0.5, d: g.maxDist() }); g.clampGoal(); Object.assign(g.cam, g.goal); m.placeCamera(m.cam);
+      const r = m.canvas.getBoundingClientRect(), q = m.project(p.lx + 0.5, p.ly + 0.5);
+      if (!q || Math.hypot(q[0] - r.width / 2, q[1] - r.height / 2) > 1.5) out.push('the place under the camera should fall in the middle of the view: ' + JSON.stringify(q));
+      if (m.project(p.lx + 0.5 + w.W / 2, p.ly + 0.5) !== null || m.scaleAt(p.lx + 0.5 + w.W / 2, p.ly + 0.5) !== 0) out.push('the far side of the ball should have no place on screen');
+      if (!(m.scaleAt(p.lx + 0.5, p.ly + 0.5) > m.scaleAt(p.lx + 0.5 + w.W * 0.17, p.ly + 0.5))) out.push('cells should shrink toward the edge of the ball');
+      const hit = App.renderer.provinceAt(r.left + r.width / 2, r.top + r.height / 2);
+      if (hit !== sampleWarpProvince(w, m.seed, p.lx + 0.5, p.ly + 0.5) || hit < 0) out.push('clicking the middle of the ball should find the province under the camera: ' + hit);
+      if (App.renderer.provinceAt(r.left + 3, r.top + 3) !== -1) out.push('beside the ball there is no province');
+      // Zooming keeps the place under the cursor; turning by hand moves the view, and a release mid-turn spins on.
+      const cx = r.left + r.width * 0.56, cy = r.top + r.height * 0.44, d0 = m.goal.d;
+      const p0 = m.groundAt(cx, cy, Object.assign({}, m.goal));
+      m.zoomBy(0.7, cx, cy); m.zoomBy(0.7, cx, cy);
+      const p1 = m.groundAt(cx, cy, Object.assign({}, m.goal)); m.placeCamera(m.cam);
+      if (!(m.goal.d < d0)) out.push('zooming in did not bring the camera closer to the ball');
+      if (!p0 || !p1 || Math.hypot(g.around(p0.x, p1.x), p1.z - p0.z) > 0.05) out.push('zooming slid the ball under the cursor: ' + JSON.stringify([p0, p1]));
+      const tx0 = g.goal.tx, drag = g.dragStart({ clientX: cx, clientY: cy });
+      drag.moved = true;
+      g.dragMove(drag, { clientX: cx - 60, clientY: cy, timeStamp: 1000 });
+      g.dragMove(drag, { clientX: cx - 90, clientY: cy, timeStamp: 1040 });
+      if (!(g.around(tx0, g.goal.tx) > 0.5)) out.push('dragging the ball to the left should turn it toward the east');
+      g.dragEnd(drag, { timeStamp: 1050 });
+      if (!g.spin || !(g.spin.vx > 0)) out.push('a ball let go mid-turn should keep spinning');
+      const tx1 = g.goal.tx; await frames(4);
+      if (!(g.around(tx1, g.goal.tx) > 0)) out.push('the spin should carry the ball on');
+      g.spin = null;
+      g.goal.tx += w.W * 1.5; g.clampGoal();
+      if (!(g.goal.tx >= 0 && g.goal.tx < w.W)) out.push('going round the world should come back inside the map');
+      m.zoomButton('reset');
+      if (Math.abs(m.goal.d - g.maxDist()) > 1e-6) out.push('the reset button should show the whole ball');
+      // The 2D/3D button names the flat view it leaves the globe for; the globe button leaves it too.
+      const b3 = document.getElementById('map-3d');
+      if (b3.textContent !== (was ? '3D' : '2D')) out.push('from the globe the 2D/3D button should name the flat view it was left for: ' + b3.textContent);
+      btn.click();
+      if (g.on || m.active !== was || m.cam !== flatCam || m.goal.d !== flatD || btn.classList.contains('active')) out.push('leaving the globe did not bring back the flat view as it was');
+      if (MapLife.active() !== MapLife.on) out.push('life on the map should come back with the flat view');
+      return out.join('; ') || 'ok';
+    });
+    if (globe !== 'ok' && globe !== 'no WebGL') errors.push('Globe: ' + globe);
     await page.click('[data-setup-kind=generated]');
     await page.selectOption('#setup-model', 'continents');
     await page.click('[data-setup-unclaimed=much]');
@@ -1129,6 +1187,9 @@ const { chromium } = require('playwright');
     let hit = -1;
     for (let k = 0; k < 40 && hit < 0; k++) hit = App.renderer.provinceAt(r.left + r.width * (0.3 + (k % 8) * 0.06), r.top + r.height * (0.3 + Math.floor(k / 8) * 0.1));
     if (hit < 0) out.push('no province under the 3D map');
+    // The globe is for worlds that go round a ball: a generated world keeps the flat map, and its button says so.
+    const gb = document.getElementById('map-globe');
+    if (m.globe && (m.globe.available || m.globe.on || !gb.disabled || !/flat map/.test(gb.title))) out.push('a generated world should keep the flat map, with the globe button off');
     // The railways on the tabletop are the network the nations built (railnet.js), the same one the 2D map draws.
     m.updateState(App.game);
     const net = railNetwork(App.game);
@@ -1471,7 +1532,7 @@ const { chromium } = require('playwright');
     if (!/^(Playing .* on .*\(\d{4}\): .+\.|Music is off\.)$/.test(m.now)) errors.push('The settings should say what music plays and why: ' + m.now);
   }
 
-  console.log(`3D map: ${map3d}.`);
+  console.log(`3D map: ${map3d}. Globe: ${globe}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
   if (HTTP) {
     // The worker ran the game, and its game and the page's copy are the same at the end.
