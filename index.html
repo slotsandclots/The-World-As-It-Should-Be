@@ -52,7 +52,7 @@
       </div>
       <canvas id="map-detail"></canvas>
       <canvas id="labels"></canvas>
-      <div id="map-zoom"><button data-zoom="in" title="Zoom in (or scroll)">+</button><button data-zoom="out" title="Zoom out">−</button><button data-zoom="reset" title="Reset view">⤢</button><button id="map-style" class="hidden" title="Map style: Auto (Paper atlas zoomed out, 3D relief zoomed in)">Auto</button><button id="map-3d" title="Flat map">2D</button></div>
+      <div id="map-zoom"><button data-zoom="in" title="Zoom in (or scroll)">+</button><button data-zoom="out" title="Zoom out">−</button><button data-zoom="reset" title="Reset view">⤢</button><button id="map-style" class="hidden" title="Map style: Auto (Paper atlas zoomed out, 3D relief zoomed in)">Auto</button><button id="map-globe" class="hidden" title="The globe" aria-label="The globe" aria-pressed="false"><svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><circle cx="10" cy="10" r="7.6"/><ellipse cx="10" cy="10" rx="3.3" ry="7.6"/><path d="M2.4 10h15.2M3.6 6h12.8M3.6 14h12.8"/></svg></button><button id="map-3d" title="Flat map">2D</button></div>
       <div id="outliner" class="hidden" aria-label="Outliner"></div>
       <div id="map-tooltip" class="hidden"></div>
       <div id="map-modes"></div>
@@ -73,9 +73,11 @@
   <script src="js/rng.js"></script>
   <script src="js/format.js"></script>
   <script src="js/names.js"></script>
+  <script src="js/eras.js"></script>
   <script src="js/governments.js"></script>
   <script src="js/earth-data.js"></script>
   <script src="js/warvisuals.js"></script>
+  <script src="js/lifefigures.js"></script>
   <script src="js/maplife.js"></script>
   <script src="js/inkfx.js"></script>
   <script src="js/countries-data.js"></script>
@@ -144,6 +146,7 @@
   <script src="js/render.js"></script>
   <script src="js/map3d-shaders.js"></script>
   <script src="js/map3d-models.js"></script>
+  <script src="js/globe.js"></script>
   <script src="js/map3d.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/ui-views.js"></script>

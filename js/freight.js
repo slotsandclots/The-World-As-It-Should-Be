@@ -74,7 +74,7 @@ function freightEra(key, year) {
 // Days in an average month: the shipments' timetables run in days of the calendar (time.js counts in months).
 const FREIGHT_MONTH_DAYS = 365.25 / yearlyOf(1);
 
-function freightYear(game) { return (game.startYear || 1950) + yearsOf(game.month || 0); }
+function freightYear(game) { return startYearOf(game) + yearsOf(game.month || 0); }
 
 // Tons in one unit of each good (the economy counts goods in units worth their price in thousands of dollars).
 let _freightTons = null;

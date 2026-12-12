@@ -88,7 +88,7 @@ function parliamentHemicycleSVG(nation, res) {
 
 function constitutionMatrixHtml(nation, activeCat) {
   if (!nation || !nation.laws || typeof LAW_KEYS === 'undefined' || typeof LAW_CATS === 'undefined') return '';
-  const preset = typeof LAW_PRESETS !== 'undefined' && LAW_PRESETS[nation.gov] ? LAW_PRESETS[nation.gov] : {};
+  const preset = (typeof lawPresetOf === 'function' && lawPresetOf(nation)) || {};
   const SHORT_CAT = {
     head: 'Head of state', suffrage: 'Voting rights', press: 'Press freedom',
     assembly: 'Assembly', church: 'Church & state', labor: 'Labor rights', minWage: 'Minimum wage',

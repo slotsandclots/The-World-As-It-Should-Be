@@ -1540,6 +1540,47 @@ test('migration costs lives: more abroad, fleeing, in winter and among the poor;
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('migration moves more cheaply along railways: a shorter way home, more set out, fewer die and less is spent (13f step 2)', () => {
+  const r = run(`(() => { const g = createGame('railmig1', { size: 'medium', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces;
+    const own = k => P.filter(p => p.owner === k.id && p.pops);
+    const c = g.countries.filter(k => k.alive).sort((a, b) => own(b).length - own(a).length)[0];
+    const mine = own(c), cap = P[c.capital];
+    const far = mine.slice().sort((a, b) => Math.hypot(b.lx - cap.lx, b.ly - cap.ly) - Math.hypot(a.lx - cap.lx, a.ly - cap.ly))[0];
+    const setRail = (G, lvl) => { for (const p of G.world.provinces) if (p.owner === c.id) p.rail = lvl; };
+    const keep = mine.map(p => p.rail || 0);
+    setRail(g, 0); const bare = journeyWay(g, far, cap), lossBare = journeyLoss(g, far, cap, 'laborers').loss;
+    setRail(g, 3); const railed = journeyWay(g, far, cap), lossRail = journeyLoss(g, far, cap, 'laborers').loss;
+    mine.forEach((p, i) => { p.rail = keep[i]; });
+    // The same season of migration, in two copies of the world: no railways in the nation, and trunk lines everywhere.
+    // Its jobless and its poor provinces are made to move: the same people, the same openings.
+    const season = lvl => {
+      const G = deserializeGame(serializeGame(g)), k = G.countries[c.id];
+      setRail(G, lvl);
+      const ps = G.world.provinces.filter(p => p.owner === c.id && p.pops);
+      ps.forEach((p, i) => { p.sol = Object.fromEntries(Object.keys(p.sol).map(t => [t, i % 3 ? 70 : 5])); if (p.jobs && i % 3 === 0) for (const t of ['laborers', 'workers']) p.jobs[t] = (p.pops[t] || 0) * 0.7; else if (p.jobs) for (const t of ['laborers', 'workers']) p.jobs[t] = (p.pops[t] || 0) * 1.3; });
+      k._migMoved = 0; k._migDead = 0;
+      const w0 = ps.reduce((s, p) => s + ['laborers', 'workers', 'peasants'].reduce((a, t) => a + (p.wealth ? p.wealth[t] || 0 : 0) * (p.pops[t] || 0), 0), 0);
+      migrate(G);
+      const w1 = ps.reduce((s, p) => s + ['laborers', 'workers', 'peasants'].reduce((a, t) => a + (p.wealth ? p.wealth[t] || 0 : 0) * (p.pops[t] || 0), 0), 0);
+      return { moved: k._migMoved, dead: k._migDead, spent: w0 - w1, bad: __sane(G) };
+    };
+    const S0 = season(0), S3 = season(3);
+    return { bare, railed, straight: Math.hypot(far.lx - cap.lx, far.ly - cap.ly) / provinceSpacing(g), lossBare, lossRail,
+      easeBare: journeyEase(bare), easeRail: journeyEase(railed), spendBare: journeySpend(far, cap, bare), spendRail: journeySpend(far, cap, railed), S0, S3,
+      abroad: (() => { const a = P.find(p => p.owner >= 0 && p.owner !== c.id && p.pops); return Math.abs(journeyWay(g, far, a) - Math.hypot(far.lx - a.lx, far.ly - a.ly) / provinceSpacing(g)) < 1e-9; })() }; })()`);
+  assert(r.bare > r.railed * 2, 'trunk lines should cut the way from a far province to the capital to less than half: ' + JSON.stringify(r));
+  assert(r.bare >= r.straight * 0.9, 'without railways the way is at least about as long as the straight distance: ' + JSON.stringify(r));
+  assert(r.abroad, 'abroad, the way is the straight distance');
+  assert(r.lossRail < r.lossBare, 'fewer die on a journey by rail: ' + r.lossRail + ' vs ' + r.lossBare);
+  assert(r.easeRail >= r.easeBare && r.easeRail === 1, 'a railway puts no one off the journey: ' + JSON.stringify(r));
+  assert(r.spendRail < r.spendBare, 'movers spend less of their savings on a journey by rail');
+  assert(r.S3.moved > r.S0.moved, 'more set out when the nation is railed: ' + JSON.stringify([r.S0, r.S3]));
+  assert(r.S3.dead / r.S3.moved < r.S0.dead / r.S0.moved, 'a smaller share die on the way by rail: ' + JSON.stringify([r.S0, r.S3]));
+  assert(!r.S0.bad.length && !r.S3.bad.length, 'sane: ' + r.S0.bad.concat(r.S3.bad).join(', '));
+});
+
 test('refugees flee the fighting: home first, then abroad by the host\'s stance; the closed border kills, and they come home after the war', () => {
   const r = run(`(() => { const g = createGame('ref1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
@@ -8459,6 +8500,38 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
   assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
 });
 
+test("what changed in other nations: every living nation's report, kept apart from the player's and changing nothing (14h step 5)", () => {
+  const r = run(`(() => {
+    const play = off => {
+      const g = createGame('others1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+      const was = globalThis.tickOtherChanges;
+      if (off) globalThis.tickOtherChanges = () => {};
+      try { for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; } } finally { globalThis.tickOtherChanges = was; }
+      return g;
+    };
+    const g = play(false), h = play(true);
+    const strip = x => JSON.stringify(x, (k, v) => typeof v === 'function' ? undefined : v);
+    const others = g.countries.filter(o => o.alive && o.id !== g.player);
+    const reps = others.map(o => changesOf(g, o.id));
+    const items = reps.reduce((t, ms) => t + ms.reduce((a, m) => a + m.items.length, 0), 0);
+    const kept = reps.every(ms => ms.length <= CHANGES.OTHERS_KEEP && ms.every(m => m.items.length <= CHANGES.OTHERS_SHOW));
+    const latestFirst = reps.every(ms => ms.every((m, i) => i === 0 || ms[i - 1].m > m.m));
+    const withCauses = reps.some(ms => ms.some(m => m.items.some(it => it.causes && it.causes.length)));
+    const sample = (reps.find(ms => ms.some(m => m.items.length)) || [{ items: [] }]).find(m => m.items.length);
+    // The same world played without following the others: the same game and the same report for the player.
+    const same = strip(g.countries) === strip(h.countries) && strip(g.changes) === strip(h.changes);
+    // Not saved: a loaded game starts the others' reports again.
+    const L = deserializeGame(serializeGame(g));
+    return { n: others.length, offWorked: !h._changesOf, items, kept, latestFirst, withCauses, same, mine: changesOf(g, g.player).length, loaded: !L._changesOf, text: sample && sample.items[0].text };
+  })()`);
+  assert(r.items > 0, 'other nations have changes to report: ' + JSON.stringify(r));
+  assert(r.kept && r.latestFirst, 'each keeps a few months, the latest first: ' + JSON.stringify(r));
+  assert(r.withCauses, 'and says why: ' + JSON.stringify(r));
+  assert(r.offWorked && r.same, "following other nations changes nothing in the game or in the player's own report: " + JSON.stringify(r));
+  assert(r.mine > 0, "changesOf reads the player's own report too");
+  assert(r.loaded, 'the others\' reports are not saved');
+});
+
 test('what changed and why: monthly reports with causes, read-only on the game, anchors kept in saves', () => {
   const r = run(`(() => {
     const play = off => {
@@ -8792,6 +8865,105 @@ test('arms in stages: a save from before has its one arms good turned into the t
   assert(r.lv.armsFactory + r.lv.munitionsWorks + r.lv.gunFoundry === r.worksLv && r.lv.munitionsWorks > 0 && r.lv.gunFoundry > 0, 'the arms factories are split between the three works, none lost: ' + JSON.stringify(r));
   assert(r.made > 0, 'ammunition and guns are made after loading');
   assert(r.bad.length === 0, r.bad.join('; '));
+// The 1836 start, step 1 (ROADMAP 14d): a game reads its starting content from an era record.
+test('eras as data: the 1950 era is complete, a game reads its era, and the era travels in saves and with new nations', () => {
+  const { run: runEra } = loadGame();
+  const r = runEra(`(() => {
+    const out = { bad: [] };
+    // Every era names what the game needs, in the game's own words.
+    for (const key in ERAS) {
+      const E = ERAS[key];
+      if (E.key !== key || !Number.isFinite(E.startYear) || !E.priceLabel) out.bad.push(key + ': key, start year or price label');
+      for (const gv of GOV_ORDER) {
+        if (!(E.govWeights[gv] >= 0)) out.bad.push(key + ': no weight for ' + gv);
+        const P = E.lawPresets[gv];
+        if (!P) { out.bad.push(key + ': no laws for ' + gv); continue; }
+        for (const cat of LAW_KEYS) if (!LAW_CATS[cat].opts[P[cat]]) out.bad.push(key + ': ' + gv + ' has no valid ' + cat + ' law');
+      }
+      for (const gv in E.govWeights) if (!GOVS[gv]) out.bad.push(key + ': unknown government ' + gv);
+      for (const id of E.tech.known) if (!TECHS[id]) out.bad.push(key + ': unknown technology ' + id);
+      for (let i = 1; i < E.tech.lead.length; i++) if (!(E.tech.lead[i][0] < E.tech.lead[i - 1][0])) out.bad.push(key + ': technology leads must fall');
+      for (const g of E.goods.locked) if (!GOODS[g]) out.bad.push(key + ': unknown good ' + g);
+      const S = E.society;
+      for (const k of ['techLevel', 'regimeAge', 'approval', 'stability', 'unrest', 'treasury']) if (!(S[k] && S[k][0] <= S[k][1])) out.bad.push(key + ': society.' + k);
+    }
+    out.goods1950 = GOOD_KEYS.every(g => eraHasGood(ERAS['1950'], g));
+    out.alias = LAW_PRESETS === ERAS['1950'].lawPresets;
+
+    // The default is the 1950 era, and naming it changes nothing.
+    const opts = { size: 'small', countries: 8 };
+    const a = createGame('era-a', Object.assign({}, opts)), b = createGame('era-a', Object.assign({ era: '1950' }, opts)), b2 = createGame('era-a', Object.assign({ era: 1950 }, opts));
+    out.def = [a.era, a.startYear, gameDate(a, 0)].join('|');
+    const sig = g => JSON.stringify([g.countries, g.world.provinces.map(p => [p.owner, p.pops, p.lit, p.rail, p.port, p.buildings]), g.rng.getState()]);
+    out.same = sig(a) === sig(b) && sig(a) === sig(b2);
+    out.noMark = a.countries.every(c => !('era' in c));
+    const d = JSON.parse(serializeGame(a));
+    out.saved = d.era;
+    delete d.era; // a save from before eras existed
+    const old = deserializeGame(JSON.stringify(d));
+    out.oldSave = [old.era, old.startYear].join('|');
+    try { createGame('era-a', Object.assign({ era: '1066' }, opts)); out.unknown = 'made a world'; } catch (e) { out.unknown = String(e.message); }
+
+    // A second era, for this test only: an earlier year, one form of government, one technology known by
+    // all, poorer and less lettered societies, no railways, and other laws for the crown.
+    const T = JSON.parse(JSON.stringify(ERAS['1950']));
+    T.key = 'test'; T.startYear = 1836; T.priceLabel = '1836 = 100';
+    for (const gv in T.govWeights) T.govWeights[gv] = gv === 'absMonarchy' ? 1 : 0;
+    T.tech.known = ['massLiteracy']; T.tech.lead = [];
+    T.society.techLevel = [0.2, 0.5]; T.society.regimeAge = [600, 900]; T.society.literacy.max = 0.12;
+    T.lines.rail = { base: 0, perTech: 0, perInfra: 0, min: 0, max: 0, main: 0, capitalTech: 99 };
+    T.lawPresets.absMonarchy.suffrage = 'none'; T.lawPresets.democracy.suffrage = 'property';
+    ERAS.test = T;
+    const g = createGame('era-a', Object.assign({ era: 'test' }, opts));
+    setPlayer(g, 0);
+    const cs = g.countries;
+    out.t = {
+      era: g.era, date: gameDate(g, 0), label: eraOf(g).priceLabel,
+      govs: [...new Set(cs.map(c => c.gov))].join(),
+      marked: cs.every(c => c.era === 'test'),
+      techs: [...new Set(cs.map(c => c.research.done.join()))].join('/'),
+      maxTech: Math.max(...cs.map(c => c.tech)), minAge: Math.min(...cs.map(c => c.monthsInRegime)),
+      maxLit: Math.max(...g.world.provinces.filter(p => p.owner >= 0).map(p => p.lit)),
+      rails: g.world.provinces.reduce((s, p) => s + (p.rail || 0), 0), railsDefault: a.world.provinces.reduce((s, p) => s + (p.rail || 0), 0),
+      suffrage: [...new Set(cs.map(c => c.laws.suffrage))].join(),
+      // The laws are measured against the era's own constitution: a new nation's net effect is nothing.
+      lawFx: Math.max(...cs.map(c => Math.max(...Object.values(lawFx(c)).map(Math.abs)))),
+    };
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    out.t.sane = __saneEra(g);
+    out.t.dateAfter = gameDate(g, g.month);
+    const back = deserializeGame(serializeGame(g));
+    out.t.loaded = [back.era, back.startYear, back.countries.every(c => c.era === 'test')].join('|');
+    // A regime change takes the new regime's laws from the nation's era, and a nation that breaks away keeps the era.
+    const c = cs.filter(x => x.alive).sort((x, y) => y.provinceCount - x.provinceCount)[0];
+    changeGovernment(g, c, 'democracy', 'reform');
+    out.t.newRegime = c.laws.suffrage;
+    const mine = g.world.provinces.filter(p => p.owner === c.id && p.id !== c.capital).sort((x, y) => x.pop - y.pop);
+    const N = spawnSplitNation(g, c, [mine[0].id], {}).nation;
+    out.t.split = N ? [N.era, N.gov, N.laws.suffrage].join('|') : 'no nation';
+    delete ERAS.test;
+    return out;
+  })()`.replace('__saneEra(g)', "g.countries.filter(c => c.alive).every(c => Number.isFinite(c.gdp) && c.gdp > 0 && Number.isFinite(c.stability))"));
+  assert(!r.bad.length, 'era records: ' + r.bad.join('; '));
+  assert(r.goods1950, 'the 1950 era makes every good from the start');
+  assert(r.alias, 'LAW_PRESETS is the 1950 era\'s table');
+  assert(r.def === '1950|1950|Jan 1950', 'a game with no era named is a 1950 world: ' + r.def);
+  assert(r.same, 'naming the 1950 era gives the same world as naming none');
+  assert(r.noMark, '1950 nations carry no era mark (saves and fingerprints stay as they were)');
+  assert(r.saved === '1950' && r.oldSave === '1950|1950', 'a save names its era, and one from before eras is a 1950 world: ' + r.saved + ' ' + r.oldSave);
+  assert(/Unknown era/.test(r.unknown), 'an unknown era is refused: ' + r.unknown);
+  const t = r.t;
+  assert(t.era === 'test' && /1836$/.test(t.date) && /1837$/.test(t.dateAfter) && t.label === '1836 = 100', 'the era sets the year and the price label: ' + [t.era, t.date, t.dateAfter, t.label]);
+  assert(t.govs === 'absMonarchy', 'the era\'s government weights decide who rules at the start: ' + t.govs);
+  assert(t.marked, 'nations outside the 1950 era carry their era');
+  assert(t.techs === 'massLiteracy', 'every nation knows the era\'s technologies and no others: ' + t.techs);
+  assert(t.maxTech <= 0.5 && t.minAge >= 600 && t.maxLit <= 0.12, 'the era\'s societies: ' + [t.maxTech, t.minAge, t.maxLit]);
+  assert(t.rails === 0 && t.railsDefault > 0, 'the era decides the railways already laid: ' + t.rails + ' against ' + t.railsDefault);
+  assert(t.suffrage === 'none' && t.lawFx === 0, 'nations start from the era\'s laws and are measured against them: ' + t.suffrage + ' ' + t.lawFx);
+  assert(t.sane, 'a year in the test era runs clean');
+  assert(t.loaded === 'test|1836|true', 'the era travels in saves: ' + t.loaded);
+  assert(t.newRegime === 'property', 'a new regime takes its laws from the nation\'s era: ' + t.newRegime);
+  assert(/^test\|/.test(t.split) && t.split !== 'no nation', 'a nation that breaks away keeps the era: ' + t.split);
 });
 
 let failed = 0;
