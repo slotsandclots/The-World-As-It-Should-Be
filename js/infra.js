@@ -93,8 +93,8 @@ function lineBlocked(game, c, p, kind) {
 
 // What the interface shows for the next level: its name, cost, months, yearly gain and return.
 function lineOffer(game, c, p, kind) {
-  const cost = lineCost(c, p, kind), gain = lineGain(p, kind);
-  return { kind, level: lineLevel(p, kind), next: INFRA.NAMES[kind][Math.min(INFRA.MAX, lineLevel(p, kind) + 1)], cost, months: INFRA.MONTHS[kind], gain, roi: cost > 0 ? gain / cost : 0, blocked: lineBlocked(game, c, p, kind) };
+  const cost = lineCost(c, p, kind), gain = lineGain(p, kind), taxGain = lineTaxGain(game, c, p, kind);
+  return { kind, level: lineLevel(p, kind), next: INFRA.NAMES[kind][Math.min(INFRA.MAX, lineLevel(p, kind) + 1)], cost, months: INFRA.MONTHS[kind], gain, taxGain, roi: cost > 0 ? (gain + taxGain) / cost : 0, blocked: lineBlocked(game, c, p, kind) };
 }
 
 // A line is built in monthly stages. The player pays up front, as for a building; the ministries pay
@@ -165,7 +165,8 @@ function investLines(game, c) {
   for (const p of provs) {
     for (const kind of ['rail', 'port']) {
       if (lineBlocked(game, c, p, kind)) continue;
-      const cost = lineCost(c, p, kind), roi = lineGain(p, kind) / cost;
+      // What it adds to output, and the taxes it brings within the state's reach (the state's return).
+      const cost = lineCost(c, p, kind), roi = (lineGain(p, kind) + lineTaxGain(game, c, p, kind)) / cost;
       if (roi > INFRA.MIN_ROI && (!best || roi > best.roi)) best = { p, kind, cost, roi };
     }
   }
@@ -195,6 +196,114 @@ function orderLine(game, kind, provId) {
   L.spend = (cost - fromFund) / L.months;
   const next = INFRA.NAMES[kind][lineLevel(p, kind) + 1];
   return { ok: true, msg: `Work begins on ${next} in ${p.name} (${fmtMoney(cost / 1e6)}). Ready in ${INFRA.MONTHS[kind]} months.` };
+}
+
+// ------------------------------------------------------------------ the network and the reach of the state (step 2)
+//
+// A province's connection is the cost of the cheapest path from the capital over the nation's own
+// provinces: each hop costs its length (against the world's average hop), dearer over mountains, much
+// cheaper along railways (a line at one end carries half the way), and a sea passage between two of our ports costs a fixed
+// part plus a little for the distance. Far from the capital and off the lines, the state's reach thins:
+// less of what is owed in taxes is collected there (the people keep it), so a remote, unconnected
+// province pays less, and a railway to it brings it under the state's hand. Recomputed each month from
+// the lines and borders (not saved: p._conn, p._reach).
+const REACH = {
+  FREE: 2,      // the path cost (about two provinces over plain road) within which the state collects in full
+  PER: 0.06,    // the share of taxes lost per unit of path cost beyond that
+  FLOOR: 0.6,   // the least share collected, however remote (or cut off from the capital)
+  RAIL: 1.5,    // a hop costs 1 / (1 + RAIL x the railway levels at its two ends, averaged)
+  ROUGH: 1,     // a hop into mountains (rough 1) costs 1 + ROUGH times as much
+  SEA: 1.5,     // a passage between two of our ports costs this, plus the distance / (2 + 2 x the lesser port level)
+};
+
+// The world's average distance between neighbouring provinces (map units), the unit of a hop.
+function hopUnit(game) {
+  if (game._hopUnit) return game._hopUnit;
+  let d = 0, n = 0;
+  for (const p of game.world.provinces) for (const q of p.neighbors || []) {
+    const o = game.world.provinces[q];
+    if (o) { d += Math.hypot(p.lx - o.lx, p.ly - o.ly); n++; }
+  }
+  return (game._hopUnit = n ? d / n : 1);
+}
+
+// The cost of travelling between two neighbouring provinces, by road or along a railway.
+function hopCost(game, a, b) {
+  const len = Math.hypot(a.lx - b.lx, a.ly - b.ly) / hopUnit(game);
+  const rough = 1 + REACH.ROUGH * clamp(((a.rough || 0) + (b.rough || 0)) / 2, 0, 1);
+  const rail = ((a.rail || 0) + (b.rail || 0)) / 2; // a line at one end carries half the way
+  return len * rough / (1 + REACH.RAIL * rail);
+}
+
+// Each of a nation's provinces gets its path cost from the capital (p._conn) and the share of taxes the
+// state collects there (p._reach).
+function reachPaths(game, c, provs) {
+  let cap = game.world.provinces[c.capital];
+  if (!cap || cap.owner !== c.id) cap = provs.reduce((a, b) => (b.pop > a.pop ? b : a), provs[0]);
+  const dist = new Map(), done = new Set(), ports = provs.filter(p => (p.port || 0) > 0);
+  for (const p of provs) dist.set(p.id, Infinity);
+  dist.set(cap.id, 0);
+  // Dijkstra over the nation's own provinces (a few dozen: a plain scan for the nearest is enough).
+  for (let k = 0; k < provs.length; k++) {
+    let u = null, best = Infinity;
+    for (const p of provs) { const d = dist.get(p.id); if (!done.has(p.id) && d < best) { best = d; u = p; } }
+    if (!u) break;
+    done.add(u.id);
+    for (const q of u.neighbors || []) {
+      const v = game.world.provinces[q];
+      if (!v || v.owner !== c.id || done.has(v.id)) continue;
+      const nd = best + hopCost(game, u, v);
+      if (nd < dist.get(v.id)) dist.set(v.id, nd);
+    }
+    if ((u.port || 0) > 0) for (const v of ports) {
+      if (done.has(v.id)) continue;
+      const lvl = Math.min(u.port, v.port);
+      const nd = best + REACH.SEA + Math.hypot(u.lx - v.lx, u.ly - v.ly) / hopUnit(game) / (2 + 2 * lvl);
+      if (nd < dist.get(v.id)) dist.set(v.id, nd);
+    }
+  }
+  return dist;
+}
+function reachAt(d) { return isFinite(d) ? clamp(1 - REACH.PER * Math.max(0, d - REACH.FREE), REACH.FLOOR, 1) : REACH.FLOOR; }
+
+function updateReach(game, c) {
+  const provs = (c._provs || game.world.provinces).filter(p => p.owner === c.id);
+  if (!provs.length) return;
+  const dist = reachPaths(game, c, provs);
+  for (const p of provs) { const d = dist.get(p.id); p._conn = d; p._reach = reachAt(d); }
+  // Control of the provinces (control.js) reads the connection with its other causes and sets the share collected.
+  if (typeof updateControl === 'function') updateControl(game, c, provs);
+}
+
+// The taxes a year the next level here would bring in, by the reach it adds here and in the provinces
+// whose best way to the capital runs through it (what is owed there, p._taxOwed, from the economy).
+function lineTaxGain(game, c, p, kind) {
+  if (!game || !c || p.owner !== c.id) return 0;
+  const provs = (c._provs || game.world.provinces).filter(x => x.owner === c.id);
+  if (!provs.some(q => provReach(q) < 1)) return 0;
+  const was = p[kind] || 0;
+  p[kind] = was + 1;
+  const dist = reachPaths(game, c, provs);
+  p[kind] = was;
+  let g = 0;
+  const at = typeof reachWithDist === 'function' ? q => reachWithDist(c, q, dist.get(q.id)) : q => reachAt(dist.get(q.id));
+  for (const q of provs) { const dr = at(q) - provReach(q); if (dr > 0 && q._taxOwed > 0) g += dr * q._taxOwed; }
+  return yearlyOf(g);
+}
+
+// The share of taxes collected in a province (1 before the first month's reckoning).
+function provReach(p) { return p && p._reach != null ? p._reach : 1; }
+
+// A nation's reach at a glance: the share of the taxes owed that it collects (weighted by population),
+// and its least-reached province.
+function reachOf(game, c) {
+  let w = 0, r = 0, worst = null;
+  for (const p of c._provs || game.world.provinces.filter(x => x.owner === c.id)) {
+    const pr = provReach(p);
+    w += p.pop || 0; r += pr * (p.pop || 0);
+    if (!worst || pr < provReach(worst)) worst = p;
+  }
+  return { reach: w > 0 ? r / w : 1, worst };
 }
 
 // A nation's lines at a glance: railway and port levels, and the share of output in connected provinces.

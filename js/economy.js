@@ -27,6 +27,19 @@ const GOODS = {
   coal: { name: 'Coal', base: 25, cat: 'Raw' },
   iron: { name: 'Iron Ore', base: 30, cat: 'Raw' },
   oil: { name: 'Oil', base: 35, cat: 'Raw' },
+  // The first batch of new goods (ROADMAP 14l step 2): chains the economy lacked.
+  cotton: { name: 'Cotton', base: 22, cat: 'Raw' },
+  wool: { name: 'Wool', base: 24, cat: 'Raw' },
+  salt: { name: 'Salt', base: 18, cat: 'Raw' },
+  sulfur: { name: 'Sulfur', base: 30, cat: 'Raw' },
+  stone: { name: 'Stone', base: 15, cat: 'Raw' },
+  lumber: { name: 'Lumber', base: 32, cat: 'Processed' },
+  cloth: { name: 'Cloth', base: 45, cat: 'Processed' },
+  paper: { name: 'Paper', base: 45, cat: 'Processed' },
+  cement: { name: 'Cement', base: 35, cat: 'Processed' },
+  chemicals: { name: 'Chemicals', base: 60, cat: 'Industrial' },
+  fertilizer: { name: 'Fertilizer', base: 40, cat: 'Industrial' },
+  explosives: { name: 'Explosives', base: 70, cat: 'Industrial' },
   steel: { name: 'Steel', base: 50, cat: 'Industrial' },
   tools: { name: 'Tools', base: 50, cat: 'Industrial' },
   fuel: { name: 'Fuel', base: 40, cat: 'Industrial' },
@@ -34,6 +47,8 @@ const GOODS = {
   furniture: { name: 'Furniture', base: 45, cat: 'Consumer' },
   consumer: { name: 'Appliances', base: 70, cat: 'Consumer' },
   luxuries: { name: 'Luxuries', base: 90, cat: 'Consumer' },
+  cannedFood: { name: 'Canned Food', base: 45, cat: 'Consumer' },
+  fineClothes: { name: 'Fine Clothes', base: 80, cat: 'Consumer' },
   arms: { name: 'Arms', base: 60, cat: 'Military' },
 };
 const GOOD_KEYS = Object.keys(GOODS);
@@ -58,14 +73,18 @@ const WAGE_WEIGHT = { laborers: 1, workers: 1.1, clerks: 2.5 };
 
 const RES_INFO = {
   arable: 'Arable land', pasture: 'Pasture', forest: 'Forest', coal: 'Coal', iron: 'Iron', oil: 'Oil', fish: 'Fishing grounds',
+  salt: 'Salt deposits', sulfur: 'Sulfur deposits', stone: 'Quarry stone',
 };
 const RES_KEYS = Object.keys(RES_INFO);
 
 // Per-person monthly needs. Goods listed together substitute for each other.
+// Salt is a basic need (to eat and to keep food); canned food (meat and fish kept in tins), newspapers and
+// books (paper) are everyday goods; tailored clothes are worn by those who can afford them (14l step 2).
 const NEEDS = {
-  basic: [{ goods: ['grain'], q: 0.003 }, { goods: ['fish', 'meat'], q: 0.0006 }, { goods: ['clothes'], q: 0.0007 }, { goods: ['coal', 'fuel'], q: 0.0006 }],
-  everyday: [{ goods: ['fish', 'meat'], q: 0.0005 }, { goods: ['clothes'], q: 0.0005 }, { goods: ['furniture'], q: 0.0005 }, { goods: ['consumer'], q: 0.0005 }, { goods: ['fuel', 'coal'], q: 0.0005 }],
-  luxury: [{ goods: ['luxuries'], q: 0.002 }, { goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }],
+  basic: [{ goods: ['grain'], q: 0.003 }, { goods: ['fish', 'meat'], q: 0.0006 }, { goods: ['clothes'], q: 0.0007 }, { goods: ['coal', 'fuel'], q: 0.0006 }, { goods: ['salt'], q: 0.0002 }],
+  everyday: [{ goods: ['fish', 'meat'], q: 0.0005 }, { goods: ['clothes'], q: 0.0005 }, { goods: ['furniture'], q: 0.0005 }, { goods: ['consumer'], q: 0.0005 }, { goods: ['fuel', 'coal'], q: 0.0005 },
+    { goods: ['cannedFood'], q: 0.0003 }, { goods: ['paper'], q: 0.0002 }, { goods: ['fineClothes'], q: 0.0001 }],
+  luxury: [{ goods: ['luxuries'], q: 0.002 }, { goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }, { goods: ['fineClothes'], q: 0.0008 }, { goods: ['paper'], q: 0.0003 }],
 };
 
 const FARM_JOBS = { laborers: 900, clerks: 50, landowners: 50 };
@@ -75,25 +94,50 @@ const FACTORY_JOBS = { workers: 800, clerks: 170, capitalists: 30 };
 // Inputs listed in `support` only boost output (missing them slows a building
 // down); all other inputs are materials, and output stops without them.
 const BUILDINGS = {
-  farm: { name: 'Grain Farm', kind: 'Agriculture', res: 'arable', out: { grain: 45 }, in: { tools: 1.5 }, jobs: FARM_JOBS, cost: 18000 },
+  farm: { name: 'Grain Farm', kind: 'Agriculture', res: 'arable', out: { grain: 45 }, in: { tools: 1.5, fertilizer: 1.5 }, jobs: FARM_JOBS, cost: 18000 },
   ranch: { name: 'Ranch', kind: 'Agriculture', res: 'pasture', out: { meat: 30 }, in: { grain: 5 }, jobs: FARM_JOBS, cost: 18000 },
-  plantation: { name: 'Fiber Plantation', kind: 'Agriculture', res: 'arable', out: { fiber: 45 }, in: { tools: 1.5 }, jobs: FARM_JOBS, cost: 18000 },
+  plantation: { name: 'Fiber Plantation', kind: 'Agriculture', res: 'arable', out: { fiber: 45 }, in: { tools: 1.5, fertilizer: 1.5 }, jobs: FARM_JOBS, cost: 18000 },
   fishery: { name: 'Fishing Fleet', kind: 'Extraction', res: 'fish', out: { fish: 36 }, in: { fuel: 1 }, jobs: MINE_JOBS, cost: 21000 },
   logging: { name: 'Logging Camp', kind: 'Extraction', res: 'forest', out: { timber: 45 }, in: { tools: 1.5 }, jobs: MINE_JOBS, cost: 18000 },
-  coalMine: { name: 'Coal Mine', kind: 'Extraction', res: 'coal', out: { coal: 36 }, in: { tools: 2 }, jobs: MINE_JOBS, cost: 27000 },
-  ironMine: { name: 'Iron Mine', kind: 'Extraction', res: 'iron', out: { iron: 30 }, in: { tools: 2 }, jobs: MINE_JOBS, cost: 27000 },
+  coalMine: { name: 'Coal Mine', kind: 'Extraction', res: 'coal', out: { coal: 36 }, in: { tools: 2, explosives: 0.8 }, jobs: MINE_JOBS, cost: 27000 },
+  ironMine: { name: 'Iron Mine', kind: 'Extraction', res: 'iron', out: { iron: 30 }, in: { tools: 2, explosives: 0.8 }, jobs: MINE_JOBS, cost: 27000 },
   oilWell: { name: 'Oil Well', kind: 'Extraction', res: 'oil', out: { oil: 26 }, in: { tools: 2 }, jobs: MINE_JOBS, cost: 30000 },
   steelMill: { name: 'Steel Mill', kind: 'Industry', out: { steel: 36 }, in: { iron: 20, coal: 12 }, jobs: FACTORY_JOBS, cost: 45000 },
   toolWorks: { name: 'Tool Works', kind: 'Industry', out: { tools: 34 }, in: { steel: 12, timber: 8 }, jobs: FACTORY_JOBS, cost: 42000 },
   refinery: { name: 'Refinery', kind: 'Industry', out: { fuel: 42 }, in: { oil: 22 }, jobs: FACTORY_JOBS, cost: 45000 },
   textileMill: { name: 'Textile Mill', kind: 'Industry', out: { clothes: 35 }, in: { fiber: 25 }, jobs: FACTORY_JOBS, cost: 36000 },
-  furnitureWorks: { name: 'Furniture Works', kind: 'Industry', out: { furniture: 31 }, in: { timber: 25 }, jobs: FACTORY_JOBS, cost: 36000 },
+  furnitureWorks: { name: 'Furniture Works', kind: 'Industry', out: { furniture: 31 }, in: { lumber: 18 }, jobs: FACTORY_JOBS, cost: 36000 },
   applianceFactory: { name: 'Appliance Factory', kind: 'Industry', out: { consumer: 24 }, in: { steel: 8, fuel: 6 }, jobs: FACTORY_JOBS, cost: 48000 },
   luxuryWorkshop: { name: 'Luxury Workshop', kind: 'Industry', out: { luxuries: 14 }, in: { fiber: 6, timber: 6 }, jobs: FACTORY_JOBS, cost: 36000 },
   armsFactory: { name: 'Arms Factory', kind: 'Industry', out: { arms: 27 }, in: { steel: 14 }, jobs: FACTORY_JOBS, cost: 45000 },
+  // The first batch of new goods (ROADMAP 14l step 2).
+  cottonPlantation: { name: 'Cotton Plantation', kind: 'Agriculture', res: 'arable', out: { cotton: 42 }, in: { tools: 1.5, fertilizer: 1.5 }, jobs: FARM_JOBS, cost: 18000 },
+  sheepFarm: { name: 'Sheep Farm', kind: 'Agriculture', res: 'pasture', out: { wool: 34 }, in: { grain: 3 }, jobs: FARM_JOBS, cost: 16000 },
+  saltWorks: { name: 'Salt Works', kind: 'Extraction', res: 'salt', out: { salt: 45 }, in: { tools: 1.5 }, jobs: MINE_JOBS, cost: 20000 },
+  sulfurMine: { name: 'Sulfur Mine', kind: 'Extraction', res: 'sulfur', out: { sulfur: 30 }, in: { tools: 2, explosives: 0.8 }, jobs: MINE_JOBS, cost: 27000 },
+  quarry: { name: 'Quarry', kind: 'Extraction', res: 'stone', out: { stone: 55 }, in: { tools: 1.5, explosives: 0.8 }, jobs: MINE_JOBS, cost: 18000 },
+  sawmill: { name: 'Sawmill', kind: 'Industry', out: { lumber: 36 }, in: { timber: 26 }, jobs: FACTORY_JOBS, cost: 30000 },
+  cottonMill: { name: 'Cotton Mill', kind: 'Industry', out: { cloth: 30 }, in: { cotton: 22 }, jobs: FACTORY_JOBS, cost: 36000 },
+  tailor: { name: 'Clothing Works', kind: 'Industry', out: { fineClothes: 20 }, in: { cloth: 12, wool: 8 }, jobs: FACTORY_JOBS, cost: 36000 },
+  cannery: { name: 'Cannery', kind: 'Industry', out: { cannedFood: 26 }, in: { meat: 10, salt: 4, steel: 2 }, jobs: FACTORY_JOBS, cost: 38000 },
+  paperMill: { name: 'Paper Mill', kind: 'Industry', out: { paper: 28 }, in: { timber: 18, chemicals: 2 }, jobs: FACTORY_JOBS, cost: 40000 },
+  cementWorks: { name: 'Cement Works', kind: 'Industry', out: { cement: 34 }, in: { stone: 24, coal: 10 }, jobs: FACTORY_JOBS, cost: 40000 },
+  chemicalWorks: { name: 'Chemical Works', kind: 'Industry', out: { chemicals: 30 }, in: { salt: 12, sulfur: 8, coal: 8 }, jobs: FACTORY_JOBS, cost: 50000 },
+  fertilizerPlant: { name: 'Fertilizer Plant', kind: 'Industry', out: { fertilizer: 34 }, in: { chemicals: 10 }, jobs: FACTORY_JOBS, cost: 42000 },
+  explosivesWorks: { name: 'Explosives Works', kind: 'Industry', out: { explosives: 22 }, in: { chemicals: 14 }, jobs: FACTORY_JOBS, cost: 45000 },
 };
 const BUILDING_KEYS = Object.keys(BUILDINGS);
 const SUPPORT_GOODS = { tools: true, fuel: true };
+// Inputs that raise a building's yield without being needed (14l step 2): fertilizer on fields, explosives in
+// mines and quarries. At full supply output is this much higher; without them the building works as before.
+// Paid for only as delivered, like any input.
+const BOOST_GOODS = { fertilizer: 0.2, explosives: 0.15 };
+// What a building's boosts add to its output at the supply shares given (f: good -> share of demand met).
+function boostOf(ins, f) {
+  let k = 1;
+  for (const g in ins) if (BOOST_GOODS[g]) k += BOOST_GOODS[g] * (f ? f[g] : 1);
+  return k;
+}
 // Substitutes (4d; the owner's decision: the concrete way). Buildings that burn fuel can burn coal instead,
 // RATIO tonnes of coal for a unit of fuel: each nation's industry shifts its mix toward the cheaper and the
 // more available of the two (`econ.fuelMix`, smoothed at SPEED), so a nation short of oil burns more coal. Households
@@ -121,6 +165,15 @@ function fuelInputs(E) {
 function inputsOf(E, t) { return (E && E.inMap && E.inMap[t]) || BUILDINGS[t].in; }
 const PRODUCER_OF = {};
 for (const k of BUILDING_KEYS) PRODUCER_OF[Object.keys(BUILDINGS[k].out)[0]] = k;
+// A good's place in its chain, for the Market screen: what it is made from, and who uses it (14l).
+function goodChain(gk) {
+  const b = PRODUCER_OF[gk], def = b && BUILDINGS[b];
+  const from = def ? Object.keys(def.in).filter(g => !SUPPORT_GOODS[g] && !BOOST_GOODS[g]).map(g => GOODS[g].name) : [];
+  const usedBy = BUILDING_KEYS.filter(k => BUILDINGS[k].in[gk]).map(k => BUILDINGS[k].name);
+  const tiers = Object.keys(NEEDS).filter(t => NEEDS[t].some(gr => gr.goods.includes(gk)));
+  const state = (typeof STATE_WORKS !== 'undefined' && STATE_WORKS[gk]) || (typeof BUILD_MATERIALS !== 'undefined' && BUILD_MATERIALS[gk]);
+  return { from, res: def && def.res ? RES_INFO[def.res] : null, usedBy, tiers, state: !!state, boost: BOOST_GOODS[gk] || 0 };
+}
 const RES_USERS = {};
 for (const k of BUILDING_KEYS) { const r = BUILDINGS[k].res; if (r) (RES_USERS[r] = RES_USERS[r] || []).push(k); }
 
@@ -156,9 +209,119 @@ function initProvinceResources(game) {
       fish: P.coastal ? rng.int(2, Math.ceil(tiles / 5) + 2) : 0,
     };
   }
+  for (const P of provinces) addNewResources(game, P, hsum[P.id] / Math.max(1, cnt[P.id]));
+}
+
+// Resources added with the first batch of new goods (14l step 2), drawn from their own stream so the older
+// resources stay where they were; also fills them in for saves made before they existed.
+function addNewResources(game, P, h) {
+  if (!P.res || P.res.stone != null) return;
+  const rng = makeRng(game.seed + '|res2|' + P.id), tiles = P.tiles;
+  P.res.salt = rng.chance(P.coastal ? 0.5 : 0.2) ? rng.int(3, Math.ceil(tiles / 3) + 3) : 0; // sea salt on coasts, rock salt inland
+  P.res.sulfur = rng.chance(0.1 + h * 0.25) ? rng.int(3, Math.ceil(tiles / 3) + 2) : 0;
+  P.res.stone = Math.round(tiles * (0.06 + 0.14 * clamp(h, 0, 1)) * rng.range(0.5, 1.5));
+}
+
+// Saves made before a good existed: its prices, stocks and flows start at their defaults.
+function migrateGoods(game) {
+  const { height, provOf, provinces } = game.world;
+  if (provinces.some(p => p.res && p.res.stone == null)) {
+    const hsum = new Float32Array(provinces.length), cnt = new Float32Array(provinces.length);
+    for (let t = 0; t < provOf.length; t++) { const p = provOf[t]; if (p >= 0) { hsum[p] += height[t]; cnt[p]++; } }
+    for (const P of provinces) addNewResources(game, P, hsum[P.id] / Math.max(1, cnt[P.id]));
+  }
+  const PRICE = { prices: 1, pprod: 1, pFree: 1, fulfill: 2, fulfillS: 2 };
+  const fill = (o, key) => {
+    if (!o || typeof o !== 'object' || Array.isArray(o) || !('grain' in o) || !('steel' in o)) return;
+    for (const g of GOOD_KEYS) if (!(g in o)) o[g] = PRICE[key] === 1 ? GOODS[g].base : PRICE[key] === 2 ? 1 : 0;
+  };
+  const seed = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(NEW_GOODS[0] in c.econ.prices));
+  for (const c of game.countries) if (c.econ) for (const k in c.econ) fill(c.econ[k], k);
+  if (game.worldMarket) for (const k in game.worldMarket) fill(game.worldMarket[k], k);
+  for (const c of seed) seedNewIndustries(game, c);
+}
+
+// The goods of the first batch (14l step 2), and the buildings that make them.
+const NEW_GOODS = ['cotton', 'wool', 'salt', 'sulfur', 'stone', 'lumber', 'cloth', 'paper', 'cement', 'chemicals', 'fertilizer', 'explosives', 'cannedFood', 'fineClothes'];
+// A save made before the new goods: its people start to want them at once, so the industries that make them
+// are laid down as the world generator would have (issue 318: without them the new goods sit at the price
+// ceiling and the money spent chasing them drags the old industries into a slump). The demand is read from
+// the save's own markets: luxuries, appliances and clothes are bought only by pops, which gives how many
+// people buy at each tier; the state's works and the old buildings' new inputs (lumber, fertilizer,
+// explosives) are added; the chain is then followed back to the raw goods. Hands come from the peasantry.
+function seedNewIndustries(game, c) {
+  const E = c.econ, D = E.D || {}, S = E.S || {};
+  const provs = provincesOf(game, c.id).filter(p => p.pops && p.buildings);
+  if (!provs.length) return;
+  // People buying at each tier (from the single-good needs: luxuries, appliances, clothes).
+  const L = Math.max(0, (D.luxuries || 0) / 0.002);
+  const Ne = Math.max(0, ((D.consumer || 0) - 0.0015 * L) / 0.0005);
+  const Nb = Math.max(c.pop || 0, ((D.clothes || 0) - 0.0005 * Ne) / 0.0007);
+  const want = {};
+  for (const g of NEW_GOODS) want[g] = 0;
+  for (const [tier, n] of [['basic', Nb], ['everyday', Ne], ['luxury', L]]) for (const gr of NEEDS[tier]) for (const g of gr.goods) if (g in want) want[g] += gr.q * n / gr.goods.length;
+  const G = E.gov || {};
+  for (const g in STATE_WORKS) if (g in want) want[g] += ((G.infrastructure || 0) * STATE_WORKS[g] + (E.construction || 0) * (BUILD_MATERIALS[g] || 0)) / GOODS[g].base;
+  // Output per level as the save's own industries achieve it, by kind.
+  const lv = {};
+  for (const p of provs) for (const b of p.buildings) lv[b.t] = (lv[b.t] || 0) + b.level;
+  const kindProd = {};
+  for (const kind of ['Agriculture', 'Extraction', 'Industry']) {
+    let made = 0, cap = 0;
+    for (const t of BUILDING_KEYS) {
+      const def = BUILDINGS[t], g = Object.keys(def.out)[0];
+      if (def.kind !== kind || NEW_GOODS.includes(g) || g === 'grain' || !lv[t]) continue;
+      made += S[g] || 0; cap += lv[t] * def.out[g];
+    }
+    kindProd[kind] = cap > 0 ? clamp(made / cap, 0.3, 3) : 1;
+  }
+  const perLevel = t => { const def = BUILDINGS[t], g = Object.keys(def.out)[0]; return def.out[g] * kindProd[def.kind]; };
+  // The old buildings' new inputs.
+  for (const t in lv) { const def = BUILDINGS[t]; for (const g in def.in) if (g in want) want[g] += lv[t] * def.in[g] * kindProd[def.kind]; }
+  // Follow the chain back: the new buildings' own inputs among the new goods.
+  let levels = {};
+  for (let iter = 0; iter < 6; iter++) {
+    const tot = Object.assign({}, want), next = {};
+    for (const t in levels) { const def = BUILDINGS[t]; for (const g in def.in) if (g in tot) tot[g] += levels[t] * def.in[g] * kindProd[def.kind]; }
+    for (const g of NEW_GOODS) next[PRODUCER_OF[g]] = tot[g] / perLevel(PRODUCER_OF[g]);
+    levels = next;
+  }
+  // Lay them down where there is room and hands, staffed from the peasants. Where the land is all taken, some
+  // fiber plantations turn to cotton and some ranches to sheep (up to a third of each), with their hands.
+  const rng = makeRng(game.seed + '|seed14l|' + c.id);
+  const CONVERT = { cottonPlantation: 'plantation', sheepFarm: 'ranch' };
+  for (const g of NEW_GOODS) {
+    const t = PRODUCER_OF[g], def = BUILDINGS[t];
+    let n = Math.floor(levels[t] + rng());
+    const from = CONVERT[t];
+    if (from) {
+      let room = provs.reduce((s, p) => s + Math.max(0, resourceFree(p, def.res)), 0);
+      let conv = Math.min(Math.max(0, n - room), Math.floor((lv[from] || 0) / 3));
+      for (const p of provs) {
+        if (conv <= 0) break;
+        const b = p.buildings.find(x => x.t === from);
+        if (!b || b.level < 2) continue;
+        const k = Math.min(conv, Math.floor(b.level / 3) || 1);
+        b.level -= k; if (b.stateLvl) b.stateLvl = Math.min(b.stateLvl, b.level);
+        addBuilding(p, t, k); conv -= k; n -= k;
+      }
+    }
+    const hands = JOB_KEYS.reduce((s, k) => s + (def.jobs[k] || 0), 0);
+    while (n-- > 0) {
+      const pool = provs.filter(p => (p.pops.peasants || 0) > hands * 2 && (!def.res || resourceFree(p, def.res) > 0));
+      if (!pool.length) break;
+      const p = rng.weighted(pool, q => def.res ? resourceFree(q, def.res) * q.pops.peasants : q.pops.peasants);
+      addBuilding(p, t, 1);
+      for (const k in def.jobs) { const m = def.jobs[k] * 0.97; p.pops[k] = (p.pops[k] || 0) + m; p.pops.peasants -= m; }
+    }
+  }
 }
 
 const STOCKPILE_GOODS = ['grain', 'coal', 'iron', 'oil', 'steel', 'fuel', 'arms'];
+// What building costs in materials (14l step 2: cement and sawn lumber where timber and steel were all).
+// Shares of the money: the infrastructure line spends 60% on materials (the rest is wages), construction 50%.
+const STATE_WORKS = { steel: 0.2, cement: 0.12, lumber: 0.08, timber: 0.08, tools: 0.08, explosives: 0.04 };
+const BUILD_MATERIALS = { steel: 0.18, cement: 0.1, lumber: 0.1, timber: 0.04, tools: 0.08 };
 const MAX_SUBSIDIES = 3;
 const MAX_EXPORT_BANS = 3;
 
@@ -310,7 +473,7 @@ function productivity(game, c) {
 
 function constructionCost(c, t, isState) {
   const P = c.econ.prices, def = BUILDINGS[t], m = econModelOf(c);
-  const base = def.cost * (0.4 * P.steel / GOODS.steel.base + 0.4 * P.timber / GOODS.timber.base + 0.2 * P.tools / GOODS.tools.base);
+  const base = def.cost * (0.3 * P.steel / GOODS.steel.base + 0.2 * P.cement / GOODS.cement.base + 0.2 * P.lumber / GOODS.lumber.base + 0.1 * P.timber / GOODS.timber.base + 0.2 * P.tools / GOODS.tools.base);
   const indM = def.kind === 'Industry' ? m.indBuildMult : 1;
   const stM = isState ? m.stateBuildMult : 1;
   return base * indM * stM;
@@ -457,6 +620,17 @@ function socialLawOutlook(c, cat, opt) {
     return r1 > 0 ? `The jobless would draw <b>${Math.round(r1 * 100)}%</b> of what their class earns (now ${Math.round(r0 * 100)}%). At today's unemployment (${(u * 100).toFixed(1)}%) that is about <b>${cost.toFixed(2)}% of GDP</b>, paid from contributions that match its cost over the years: more in a slump, less in a boom.`
       : `The jobless would draw nothing (now ${Math.round(r0 * 100)}% of what their class earns) and live on relief and their savings.`;
   }
+  if (cat === 'healthcare') {
+    const fl = SCHOOLS_HEALTH.HEALTH_FLOOR[opt] || 0, h = c.policy.health || 0, C = SCHOOLS_HEALTH.HEALTH_COVER[opt];
+    const who = opt === 'private' ? `The care the budget buys would go mostly to those who can pay: the rich would get ${(C.upper / C.lower).toFixed(0)} times the care of the poor.`
+      : opt === 'insurance' ? `Those who pay in (wage and salary earners) and the better-off would be covered; peasants and the other poor would get less of the care.`
+      : 'Everyone would be cared for alike.';
+    return `${who} ${fl > 0 ? `A floor of <b>${fl.toFixed(1)}% of GDP</b> under health spending (now ${h.toFixed(1)}%)${h < fl - 0.05 ? `: <span class="bad">until it rises the service has less to give and the workers count it a promise broken</span>` : ''}.` : 'No floor under health spending.'}`;
+  }
+  if (cat === 'schooling') {
+    const S = SCHOOLS_HEALTH, fl = S.EDU_FLOOR[opt] || 0, e = c.policy.education || 0, lit = E.literacy || 0;
+    return `Literacy could reach at most <b>${Math.round(S.LIT_CAP[opt] * 100)}%</b> (now ${Math.round(lit * 100)}%), as far as the education budget carries it. ${fl > 0 ? `A floor of <b>${fl.toFixed(1)}% of GDP</b> under education (now ${e.toFixed(1)}%)${e < fl - 0.05 ? `: <span class="bad">until it rises fewer children are taught and the intelligentsia counts it a promise broken</span>` : ''}.` : 'No floor under education: the church teaches whom it chooses.'}`;
+  }
   return null;
 }
 
@@ -465,11 +639,63 @@ function pensionShortOf(c, policy) {
   const f = spendFloor(c, 'welfare'), w = ((policy || c.policy).welfare) || 0;
   return f > 0 ? clamp(1 - w / f, 0, 1) : 0;
 }
-// The least a spending line must be, in % of GDP, for what the laws promise to be paid in full.
+// The least a spending line must be, in % of GDP, for what the laws promise to be paid in full:
+// the pensions owed under welfare, the health service under health, the schools under education.
 function spendFloor(c, key) {
-  if (key !== 'welfare') return 0;
-  const E = c.econ;
-  return E && E.pensionFloor != null ? E.pensionFloor : 0;
+  if (key === 'welfare') { const E = c.econ; return E && E.pensionFloor != null ? E.pensionFloor : 0; }
+  const L = c.laws || {};
+  if (key === 'health') return SCHOOLS_HEALTH.HEALTH_FLOOR[L.healthcare] || 0;
+  if (key === 'education') return SCHOOLS_HEALTH.EDU_FLOOR[L.schooling] || 0;
+  return 0;
+}
+
+// Social-reform laws, step 2 (ROADMAP, "Social-reform laws"): health care and schooling. The law says
+// who is cared for and taught, and sets a floor (in % of GDP) under the health or education slider; the
+// slider pays for it. Below the floor the service is underfunded: under a health service there is
+// less care to go round, under compulsory schools fewer children learn to read, and those who won the law (the
+// workers for health care, the intelligentsia for the schools) count it a promise broken.
+const SCHOOLS_HEALTH = {
+  HEALTH_FLOOR: { private: 0, insurance: 1.2, public: 2.5 },
+  // How the care the health budget buys is shared among the strata (weights; the care is not created,
+  // only shared: the weights are scaled so that the people as a whole get what the budget buys). Under
+  // private care the poor go without and the rich buy more; insurance favours those who pay in (wage and
+  // salary earners, SOCIAL.CONTRIB) and the middle and upper classes; a public service shares it alike.
+  HEALTH_COVER: {
+    private: { lower: 0.5, middle: 1.3, upper: 2 },
+    insurance: { lower: 0.7, middle: 1.1, upper: 1.3, insured: 1.1 },
+    public: { lower: 1, middle: 1, upper: 1 },
+  },
+  EDU_FLOOR: { church: 0, primary: 2.5, secondary: 4 },
+  // The literacy the schools can reach (a ceiling on each province's target). The schools themselves are
+  // the education budget: it pays the teachers (clerks' wages) and lifts literacy (literacyTarget); the
+  // law sets how far schooling goes and a floor under what the budget must pay.
+  LIT_CAP: { church: 0.6, primary: 0.9, secondary: 0.98 },
+  SHORT: { health: { faction: 'workers', loyalty: 8, approval: 3 }, education: { faction: 'intelligentsia', loyalty: 10, approval: 2 } },
+};
+// The share of what a law promises that a spending line leaves unpaid (0 when it covers it).
+function socialShortOf(c, key, policy) {
+  if (key === 'welfare') return pensionShortOf(c, policy);
+  const f = spendFloor(c, key), v = ((policy || c.policy)[key]) || 0;
+  return f > 0 ? clamp(1 - v / f, 0, 1) : 0;
+}
+// How well a class is cared for: the health budget (healthCare) shared among the classes as the
+// health-care law shares it (below the law's floor there is simply less care to share).
+function healthWeight(L, t) {
+  const C = SCHOOLS_HEALTH.HEALTH_COVER[L] || SCHOOLS_HEALTH.HEALTH_COVER.insurance, st = POP_TYPES[t] ? POP_TYPES[t].strata : 'lower';
+  return L === 'insurance' && SOCIAL.CONTRIB[t] ? C.insured : C[st] != null ? C[st] : 1;
+}
+function healthCareOf(c, t) {
+  const L = (c.laws && c.laws.healthcare) || 'insurance', N = c.econ && c.econ.N;
+  let wn = 0, n = 0;
+  if (N) for (const k of POP_KEYS) { wn += (N[k] || 0) * healthWeight(L, k); n += N[k] || 0; }
+  const norm = n > 0 && wn > 0 ? n / wn : 1;
+  return clamp(healthCare(c) * healthWeight(L, t) * norm, 0, 1.5);
+}
+// The literacy target the schooling law allows: what the education budget and technology reach, under
+// the law's ceiling.
+function literacyTarget(c, base) {
+  const L = (c.laws && c.laws.schooling) || 'primary', S = SCHOOLS_HEALTH;
+  return clamp(base, 0, Math.min(0.98, S.LIT_CAP[L] != null ? S.LIT_CAP[L] : 0.98));
 }
 
 // 4c, step 1: the jobless stay jobless (ROADMAP, Milestone 4c). Laid-off laborers, workers and clerks are
@@ -559,7 +785,7 @@ function minWageOutlook(game, c, opt) {
 // and near nothing in a boom (tools/multiplier.js measures it).
 const PUBLIC_WORKS = {
   WAGE: 0.7,                                    // share of the line paid as wages
-  GOODS: { timber: 0.15, steel: 0.1, tools: 0.05 }, // the rest buys materials
+  GOODS: { timber: 0.05, lumber: 0.05, cement: 0.08, steel: 0.08, tools: 0.04 }, // the rest buys materials
   PAY: 0.9,                                     // a hand is paid this share of a laborer's income
   FRICTION: 0.02,                               // the jobless between jobs anyway (2% of a trade): the works do not hire them
   BUILD: 0.4,                                   // a point of GDP of works with hands adds this to the infrastructure built up
@@ -844,8 +1070,7 @@ function planCountryEconomy(game, c, rng) {
   const gdpM = pop * (rural * 0.11 + (1 - rural) * 0.6 * T);
   D.arms += gdpM * c.policy.military / 100 * 0.35 / GOODS.arms.base;
   D.fuel += gdpM * c.policy.military / 100 * 0.15 / GOODS.fuel.base;
-  D.steel += gdpM * c.policy.infrastructure / 100 * 0.3 / GOODS.steel.base;
-  D.timber += gdpM * c.policy.infrastructure / 100 * 0.2 / GOODS.timber.base;
+  for (const g in STATE_WORKS) D[g] += gdpM * c.policy.infrastructure / 100 * STATE_WORKS[g] / GOODS[g].base;
   D.grain -= pop * rural * ECON.SUBSIST * Math.pow(T, 0.3);
 
   const cap = {};
@@ -862,8 +1087,10 @@ function planCountryEconomy(game, c, rng) {
     levels = next;
   }
   // Raw producers are limited by land; farms and plantations share arable land.
-  const arableNeed = levels.farm + levels.plantation;
-  if (arableNeed > cap.arable * 0.85) { const k = cap.arable * 0.85 / arableNeed; levels.farm *= k; levels.plantation *= k; }
+  const arableNeed = levels.farm + levels.plantation + levels.cottonPlantation;
+  if (arableNeed > cap.arable * 0.85) { const k = cap.arable * 0.85 / arableNeed; levels.farm *= k; levels.plantation *= k; levels.cottonPlantation *= k; }
+  const pastureNeed = levels.ranch + levels.sheepFarm;
+  if (pastureNeed > cap.pasture * 0.85) { const k = cap.pasture * 0.85 / pastureNeed; levels.ranch *= k; levels.sheepFarm *= k; }
   for (const b of BUILDING_KEYS) {
     const def = BUILDINGS[b];
     let n = levels[b] * rng.range(0.75, 1.15);
@@ -920,9 +1147,37 @@ function tickEconomy(game, warmup) {
   tickAccounts(game, warmup);
 }
 
+// The provinces some nation owns. Unclaimed land (owner -1, ROADMAP 14f) lives outside the national economies:
+// its people farm for themselves and trade with no market until a nation claims it. The same array when every
+// province has an owner.
+function ownedProvinces(game) {
+  const P = game.world.provinces;
+  for (let i = 0; i < P.length; i++) if (P[i].owner < 0) return P.filter(p => p.owner >= 0);
+  return P;
+}
+
+// Unclaimed land's people (ROADMAP 14f) live off their own land, outside any market. What they eat is what
+// the land yields: food per head is the land's subsistence capacity (peasantLandCap: its arable land, pasture
+// and size, farmed without a state's techniques) against the people on it. Births and deaths follow as
+// anywhere (naturalGrowth) with no state's healthcare, and the living standard is a subsistence one that
+// falls as food per head does (UNCLAIMED_LIFE.SOL is a peasant's living with enough to eat, near what poor
+// peasants under a state have). Nothing is bought, sold or taxed there until a nation claims it.
+const UNCLAIMED_LIFE = { SOL: 9, NO_STATE: { policy: { health: 0 } } };
+function tickUnclaimed(game) {
+  for (const p of game.world.provinces) {
+    if (p.owner >= 0 || !p.pops) continue;
+    const load = typeof carryingLoadOf === 'function' ? carryingLoadOf(p, null) : 0;
+    const fb = clamp(peasantLandCap(p, null) / Math.max(1, p.pop), 0.4, 1);
+    const g = naturalGrowth(p, fb, UNCLAIMED_LIFE.NO_STATE, load).net;
+    for (const t of POP_KEYS) p.pops[t] *= 1 + g;
+    p.pop = POP_KEYS.reduce((a, t) => a + p.pops[t], 0);
+    if (p.sol) p.sol.peasants = UNCLAIMED_LIFE.SOL * fb;
+  }
+}
+
 // Monthly: what is produced, and what pops and the state want to buy (rates per month).
 function tickProduction(game, warmup) {
-  const provs = game.world.provinces;
+  const provs = ownedProvinces(game);
   const alive = game.countries.filter(c => c.alive);
 
   // Per-country setup: weights for substitutable needs, tier costs, government spending.
@@ -936,6 +1191,8 @@ function tickProduction(game, warmup) {
     const effF = effFs[c.id] = {};
     for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi]; effF[g] = fSrc ? (fSrc[g] ?? E.fulfill[g]) : E.fulfill[g]; }
     E.prod = productivity(game, c);
+    // The reach of the state over its provinces (infra.js): how much of the taxes owed is collected where.
+    if (typeof updateReach === 'function') updateReach(game, c);
     const mix = fuelMixTarget(E.prices, effF);
     E.fuelMix = E.fuelMix == null ? mix : E.fuelMix + (mix - E.fuelMix) * smooth(FUEL_SUB.SPEED);
     E.inMap = fuelInputs(E);
@@ -1003,17 +1260,18 @@ function tickProduction(game, warmup) {
       if (!warmup && E.inv) for (const g in def.out) cut = invCutOf(E, g);
       b.cut = cut;
       const scale = cut * b.level * b.active * b.staff * E.prod * techProd(c, b.t) * occFac * provProdFactor(p, def) * (typeof infraFactor === 'function' ? infraFactor(p, def) : 1) * (def.kind === 'Agriculture' ? harvFac * famFarm : famWork);
-      let inF = 1;
+      let inF = 1, boost = 1;
       const fs = E.inMap[b.t] ? E.fuelMix : 1;
       for (const g in def.in) {
         // A fuel-burning building's energy comes from its mix of fuel and coal.
         const f = g === 'fuel' ? fs * effF.fuel + (1 - fs) * effF.coal : effF[g];
-        if (SUPPORT_GOODS[g] && def.kind !== 'Industry') inF *= 0.6 + 0.4 * f;
+        if (BOOST_GOODS[g]) boost += BOOST_GOODS[g] * f;
+        else if (SUPPORT_GOODS[g] && def.kind !== 'Industry') inF *= 0.6 + 0.4 * f;
         else inF = Math.min(inF, f);
       }
       b.inF = inF;
       b.outQ = {};
-      for (const g in def.out) { const q = def.out[g] * scale * inF; b.outQ[g] = q; E.S[g] += q; }
+      for (const g in def.out) { const q = def.out[g] * scale * inF * boost; b.outQ[g] = q; E.S[g] += q; }
       b.inQ = {};
       const ins = E.inMap[b.t] || def.in;
       for (const g in ins) { const q = ins[g] * scale; b.inQ[g] = q; E.D[g] += q; }
@@ -1028,6 +1286,7 @@ function tickProduction(game, warmup) {
   if (!warmup) for (const c of alive) planInventories(c, c.econ._subQ, c.econ._relQ);
 
   // 2. Pop demand
+  for (const c of alive) { c.econ._dB = 0; c.econ._dE = 0; c.econ._dL = 0; }
   for (const p of provs) {
     const E = game.countries[p.owner].econ;
     p.plan = {};
@@ -1043,9 +1302,14 @@ function tickProduction(game, warmup) {
       rem = Math.max(0, rem - fe * Ce);
       const luxM = Math.max(0, rem * 0.65 / Cl);
       p.plan[t] = { fb, fe, luxM };
-      const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury;
-      for (const g of GOOD_KEYS) E.D[g] += N * (fb * vb[g] + fe * ve[g] + luxM * vl[g]);
+      // Demand is linear in the three tiers: sum the people at each tier here, spread over the goods below
+      // (one pass per nation instead of one per class and province: the cost of a good stays small).
+      E._dB += N * fb; E._dE += N * fe; E._dL += N * luxM;
     }
+  }
+  for (const c of alive) {
+    const E = c.econ, vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury, nb = E._dB, ne = E._dE, nl = E._dL;
+    for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi]; E.D[g] += nb * vb[g] + ne * ve[g] + nl * vl[g]; }
   }
 
   // 3. Government purchases & strategic stockpile accumulation
@@ -1056,9 +1320,7 @@ function tickProduction(game, warmup) {
     if (E.famineGrain > 0) { E.D.grain += E.famineGrain; E.famineGrain = 0; }
     buy('arms', G.military * 0.35 + G.police * 0.3);
     buy('fuel', G.military * 0.15);
-    buy('steel', G.infrastructure * 0.3 + E.construction * 0.25);
-    buy('timber', G.infrastructure * 0.2 + E.construction * 0.15);
-    buy('tools', G.infrastructure * 0.1 + E.construction * 0.1);
+    for (const g in STATE_WORKS) buy(g, G.infrastructure * STATE_WORKS[g] + E.construction * (BUILD_MATERIALS[g] || 0));
     if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g]);
     if (!warmup && E.stockBuy && E.statePool > 1000) {
       E.stockPending = E.stockPending || {};
@@ -1092,7 +1354,8 @@ function tickProduction(game, warmup) {
 
 // Monthly, after the week's market: incomes, wages, savings, jobs and the national statistics.
 function tickAccounts(game, warmup) {
-  const provs = game.world.provinces;
+  const provs = ownedProvinces(game);
+  if (!warmup && provs !== game.world.provinces) tickUnclaimed(game);
   const alive = game.countries.filter(c => c.alive);
   // 4. Markets clear every week (clearMarkets, its own system).
 
@@ -1119,8 +1382,8 @@ function tickAccounts(game, warmup) {
     for (let bi = 0; bi < BUILDING_KEYS.length; bi++) {
       const bt = BUILDING_KEYS[bi], def = BUILDINGS[bt];
       let pva = 0;
-      for (const g in def.out) pva += def.out[g] * P[g];
-      const ins = inputsOf(E, bt);
+      const ins = inputsOf(E, bt), bk = boostOf(ins, null);
+      for (const g in def.out) pva += def.out[g] * P[g] * bk;
       for (const g in ins) pva -= ins[g] * PC[g];
       pvaMap[bt] = pva;
     }
@@ -1142,7 +1405,7 @@ function tickAccounts(game, warmup) {
       for (const g in outQ) { const q = outQ[g]; rev += q * P[g]; cash += q * P[g] * (cf ? cf[g] ?? 1 : 1); rva += q * GOODS[g].base; }
       const burns = E.inMap && E.inMap[b.t];
       for (const g in inQ) {
-        const eff = Math.min(effF[g], SUPPORT_GOODS[g] || (burns && g === 'coal') ? 1 : inF);
+        const eff = Math.min(effF[g], SUPPORT_GOODS[g] || BOOST_GOODS[g] || (burns && g === 'coal') ? 1 : inF);
         const q = inQ[g];
         inCost += q * eff * PC[g];
         rva -= q * eff * GOODS[g].base;
@@ -1342,40 +1605,44 @@ function tickAccounts(game, warmup) {
     // Rents (society.js): tenants pay, owners receive last month's rents.
     let rentNew = 0;
     const ownersN = (p.pops.capitalists || 0) + (p.pops.landowners || 0);
-    const ownersOk = privateOwnersAllowed(c), cv = cVals[p.owner], taxFac = provTaxFactor(p);
+    const ownersOk = privateOwnersAllowed(c), cv = cVals[p.owner];
+    // The share of what is owed that the state collects here, from its control of the province (control.js:
+    // distance, administration, belonging, mood, status; a federation's states and a zone's light taxes);
+    // the people keep the rest.
+    const reach = typeof provReach === 'function' ? provReach(p) : 1;
+    let owed = 0; // the taxes owed here this month, collected or not (what a line to it would bring in, infra.js)
     if (p.rentIn && (!ownersOk || ownersN < 1)) E.stateProfitK += p.rentIn;
     for (let ti = 0; ti < POP_KEYS.length; ti++) {
       const t = POP_KEYS[ti];
       const N = p.pops[t];
       const plan = p.plan[t];
       const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0);
-      const st = POP_TYPES[t].strata, mult = incomeTaxMult(st, prog), tax = Math.min(TAX_MIX.MAX_RATE, pol.tax * mult);
-      if (grossT > 0) { E.taxGross += grossT * taxFac * (pol.tax > 0 ? tax / pol.tax : mult); E.taxBy[st] += grossT * taxFac; }
+      const st = POP_TYPES[t].strata, mult = incomeTaxMult(st, prog), tax = Math.min(TAX_MIX.MAX_RATE, pol.tax * mult) * reach;
+      if (grossT > 0) { E.taxGross += grossT * reach * (pol.tax > 0 ? tax / reach / pol.tax : mult); E.taxBy[st] += grossT * reach; owed += grossT * tax / reach; }
       let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;
       const rp = rentPaid(p, t, net); net -= rp; rentNew += rp;
       // The land and property tax: on landowners' income and every owner's rents.
       const rentsIn = (t === 'capitalists' || t === 'landowners') && p.rentIn && ownersN >= 1 && ownersOk ? p.rentIn * N / ownersN : 0;
       const landed = Math.max(0, (t === 'landowners' ? Math.max(0, grossT) : 0) + rentsIn);
-      if (landed > 0) { E.landGross += landed * taxFac; if (landT > 0) net -= landed * landT; }
+      if (landed > 0) { E.landGross += landed * reach; if (landT > 0) { net -= landed * landT * reach; owed += landed * landT; } }
       net += rentsIn;
       if ((t === 'capitalists' || t === 'landowners') && E.bondPC) net += E.bondPC * N;
       if (N < 1 || !plan) { p.inc[t] = 0; p.sol[t] = 0; continue; }
-      const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury;
+      if (cv.bHad == null) {
+        const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury;
+        let bh = 0, eh = 0, lh = 0;
+        for (let gi = 0; gi < GOOD_KEYS.length; gi++) { const g = GOOD_KEYS[gi], fp = F[g] * PC[g]; bh += vb[g] * fp; eh += ve[g] * fp; lh += vl[g] * fp; }
+        cv.bHad = bh; cv.eHad = eh; cv.lHad = lh;
+      }
       const fb = plan.fb, fe = plan.fe, luxM = plan.luxM;
       const bVal = cv.bVal, eVal = cv.eVal;
-      let spend = 0, bGot = 0, eGot = 0, lGot = 0;
-      for (let gi = 0; gi < GOOD_KEYS.length; gi++) {
-        const g = GOOD_KEYS[gi], fg = F[g], pg = PC[g];
-        const q = fb * vb[g] + fe * ve[g] + (luxM ? luxM * vl[g] : 0);
-        spend += q * fg * pg;
-        bGot += fb * vb[g] * fg * pg;
-        eGot += fe * ve[g] * fg * pg;
-        if (luxM) lGot += luxM * vl[g] * fg * pg;
-      }
+      // What each tier's basket costs as it was supplied (cv.bHad, eHad, lHad, summed once a nation).
+      const bGot = fb * cv.bHad, eGot = fe * cv.eHad, lGot = luxM ? luxM * cv.lHad : 0;
+      const spend = bGot + eGot + lGot;
       // Incomes and spending are monthly rates; what is saved over this step is an amount.
       // The excise is paid on what is bought: what is left to save and to spend next month falls.
-      E.exciseGross += spend * N * taxFac;
-      const incPC = exc > 0 ? net / N - spend * exc : net / N;
+      E.exciseGross += spend * N * reach; owed += spend * N * exc;
+      const incPC = exc > 0 ? net / N - spend * exc * reach : net / N;
       p.inc[t] = incPC;
       let saved = incPC - spend;
       if (saved > 0 && (t === 'capitalists' || t === 'landowners')) {
@@ -1389,9 +1656,10 @@ function tickAccounts(game, warmup) {
       const lux = Math.min(1, lGot / (E.cost.luxury * 3));
       p.fb = p.fb || {};
       p.fb[t] = fbA;
-      p.sol[t] = clamp(45 * fbA + 30 * feA + 25 * lux + healthCare(c) * 6 - 2, 0, 100);
+      p.sol[t] = clamp(45 * fbA + 30 * feA + 25 * lux + healthCareOf(c, t) * 6 - 2, 0, 100);
     }
     p.rentIn = rentNew;
+    p._taxOwed = owed;
   }
 
   // 6. Labor market, building activity, pop growth, literacy
@@ -1467,9 +1735,9 @@ function tickAccounts(game, warmup) {
       for (const t of POP_KEYS) {
         const fb = p.fb ? (p.fb[t] === undefined ? 1 : p.fb[t]) : 1;
         // The demographic transition: births fall with living standards, literacy, and land scarcity (society.js).
-        p.pops[t] *= 1 + (naturalGrowth(p, fb, c, load).net - war + popTechBase * fb);
+        p.pops[t] *= 1 + (naturalGrowth(p, fb, c, load, t).net - war + popTechBase * fb);
       }
-      const litT = clamp(0.05 + c.policy.education * 0.08 + c.econ.tech * 0.08 + techSum(c, 'literacy'), 0, 0.98);
+      const litT = literacyTarget(c, 0.05 + c.policy.education * 0.08 + c.econ.tech * 0.08 + techSum(c, 'literacy'));
       p.lit += (litT - p.lit) * 0.008;
     }
     p.pop = POP_KEYS.reduce((s, t) => s + p.pops[t], 0);
@@ -1748,9 +2016,10 @@ function buildingProspects(game, c) {
     const prov = def.res ? (resBest[def.res] || null) : bestAny;
     let rev = 0, cost = 0;
     // Investors read the stockrooms: where unsold goods pile up and output is cut, a new plant would sell less.
-    for (const g in def.out) rev += def.out[g] * PP[g] * invCutOf(E, g);
-    const ins = inputsOf(c.econ, t);
-    for (const g in ins) cost += ins[g] * P[g];
+    const ins = inputsOf(c.econ, t), bk = boostOf(ins, E.fulfill);
+    for (const g in def.out) rev += def.out[g] * PP[g] * invCutOf(E, g) * bk;
+    // A boost (fertilizer, explosives) is bought only as far as it can be had.
+    for (const g in ins) cost += ins[g] * P[g] * (BOOST_GOODS[g] ? (E.fulfill[g] ?? 1) : 1);
     const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
     const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1);
     const g0 = Object.keys(def.out)[0];

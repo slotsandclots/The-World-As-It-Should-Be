@@ -7,9 +7,14 @@
 //   - building sites rise where projects are under way (econ.projects), and a flag goes up when one opens;
 //   - columns of people walk where this season's migrants go (peoples.js migrate(), game._moves):
 //     ink for moves at home, rust for emigrants, dark red for people fleeing occupation.
-// Hovering any of them says what it is. Its own canvas under the labels; 2D map only (the 3D
-// tabletop has its own trains and ships). A button on the map's zoom bar turns it off; it holds
-// still under "reduced motion". DOM-side: not a simulation file.
+// Hovering any of them says what it is. Its own canvas under the labels. On the 3D tabletop the same
+// snapshot and routes drive the models (map3d.js updateLife: steamships, goods trains, smoking works,
+// building sites with cranes), and what has no model (migrants, news, envoys, the land) is drawn in ink
+// projected onto the board; zoomed out to the paper atlas everything is ink, as on the flat map.
+// A button on the map's zoom bar turns it off; it holds still under "reduced motion".
+// Life keeps the game's time, not the wall clock: while the game is paused everything on the map stands
+// still (ships at sea, trains, smoke, migrants, envoys, news), and it moves faster at a faster speed.
+// DOM-side: not a simulation file.
 
 const MAPLIFE = {
   LANES: 26,        // trade lanes drawn (busiest first)
@@ -30,6 +35,10 @@ const MAPLIFE = {
   TOWN_ZS: 1.4,     // towns' houses show from this zoom in
   ENVOY_MS: 7000,   // an envoy's ride between two capitals
   VIG_MS: 6500,     // how long a vignette stays (major news 9.5 s)
+  // How fast life moves at each game speed (1 slow .. 5 a month at a time), against normal speed (2).
+  // Gentler than the calendar's own steps, so the fastest speed reads as busy, not as a blur.
+  RATE: [0, 0.65, 1, 1.45, 2.1, 2.6],
+  MAX_FRAME_MS: 100, // after a stall (a hidden tab, a long step) life moves on at most this much
 };
 
 const LIFE_INK = [62, 44, 30];
@@ -251,7 +260,7 @@ const MapLife = {
   layers: { trade: true, industry: true, people: true, towns: true, events: true, land: true },
   envoys: [],
   vignettes: [], vigSeen: null, vigGame: null, far: false, me: -1, dim: () => 1,
-  routes: new Map(), routeWorld: null, routeQueue: [], openings: [], hits: [], t0: 0,
+  routes: new Map(), routeWorld: null, routeQueue: [], openings: [], hits: [], clock: 0, lastT: 0,
 
   init() {
     if (typeof document === 'undefined' || this.canvas) return;
@@ -273,7 +282,6 @@ const MapLife = {
     top.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3';
     labels.insertAdjacentElement('afterend', top);
     this.top = top; this.topCtx = top.getContext('2d');
-    this.t0 = performance.now();
     const bar = document.getElementById('map-zoom');
     if (bar && !document.getElementById('life-btn')) {
       const b = document.createElement('button');
@@ -316,6 +324,7 @@ const MapLife = {
     this.layers[k] = !!v;
     try { localStorage.setItem('mapLifeLayers', JSON.stringify(this.layers)); } catch (e) { /* private window */ }
     this.syncBtn();
+    this.redraw3d();
     this.kick();
   },
 
@@ -336,6 +345,7 @@ const MapLife = {
     this.on = v == null ? !this.on : !!v;
     try { localStorage.setItem('mapLife', this.on ? 'on' : 'off'); } catch (e) { /* private window */ }
     this.syncBtn();
+    this.redraw3d();
     this.kick();
   },
 
@@ -346,7 +356,49 @@ const MapLife = {
 
   active() {
     if (!this.on || typeof App === 'undefined' || !App.game || !App.renderer || !App.renderer.world) return false;
-    return !(App.map3d && App.map3d.active);
+    // The 3D map switched on but its world not built yet: nothing to draw over.
+    return !(App.map3d && App.map3d.active && !App.map3d.world);
+  },
+
+  // The 3D tabletop is showing: its frame loop draws this layer (frame3d), in step with its camera.
+  in3d() {
+    return typeof App !== 'undefined' && !!(App.map3d && App.map3d.active && App.map3d.world);
+  },
+
+  // How fast life moves now: 0 while the game stands still (paused, choosing a nation, a dialog
+  // holding the clock), otherwise by the game's speed.
+  rate() {
+    if (typeof App === 'undefined' || !App.game || !(App.speed > 0)) return 0;
+    if (typeof UI !== 'undefined' && (UI.choosing || UI.dragging || (UI.modalOpen && UI.modalOpen()))) return 0;
+    return MAPLIFE.RATE[Math.min(MAPLIFE.RATE.length - 1, App.speed)] || 0;
+  },
+
+  // Moves the life clock on by the time since the last frame, at the game's pace; returns it (ms).
+  // Called with a frame's timestamp; calling it twice in one frame moves nothing the second time.
+  tick(t) {
+    const dt = this.lastT ? Math.max(0, Math.min(MAPLIFE.MAX_FRAME_MS, t - this.lastT)) : 0;
+    this.lastT = t;
+    this.clock += dt * this.rate();
+    return this.clock;
+  },
+
+  // Called by the 3D map at the end of each of its frames.
+  frame3d(t) {
+    const live = this.active();
+    if (!live && this._blank) return;
+    // Under reduced motion nothing moves: draw again only when the view or the week changes.
+    if (live && this.reduced()) {
+      const c = App.map3d.cam, key = [c.tx, c.tz, c.d, c.tilt, App.map3d.styleMode, this.snapKey, App.game.log.length, JSON.stringify(this.layers)].join('|');
+      if (key === this._still && t - (this._stillAt || 0) < 2000) return;
+      this._still = key; this._stillAt = t;
+    }
+    this.draw(this.tick(t), live);
+    this._blank = !live;
+  },
+
+  // The 3D map draws its models anew only when it renders; it needs a render after a change here.
+  redraw3d() {
+    if (this.in3d()) App.map3d.dirty = true;
   },
 
   // Starts the frame loop if it is not running.
@@ -356,8 +408,11 @@ const MapLife = {
   },
 
   frame(t) {
+    // On the 3D tabletop its own frame loop draws this layer; look again later in case the flat map returns.
+    if (this.in3d()) { if (!this._wait) this._wait = setTimeout(() => { this._wait = 0; this.kick(); }, 500); return; }
     const live = this.active();
-    this.draw(t, live);
+    this.draw(this.tick(t), live);
+    this._blank = !live;
     // Keep moving while there is something to move; reduced motion draws once per change instead.
     // When off, in 3D or before a game starts, look again twice a second.
     if (live && !this.reduced() && !document.hidden) this.kick();
@@ -368,14 +423,17 @@ const MapLife = {
     const key = game.month + ':' + (game.week || 0) + ':' + (game._moves ? game._moves.month : -1);
     if (this.snap && this.snap.game === game && this.snapKey === key) return;
     const prev = this.snap && this.snap.game === game ? this.snap : null;
+    // A new or loaded game: flags and envoys of the last one would otherwise wait out its paused clock.
+    if (!prev) { this.openings = []; this.envoys = []; }
     this.snap = lifeSnapshot(game);
     this.snapKey = key;
+    this.redraw3d();
     // A project that is gone and was due is a works that just opened: raise its flag.
     if (prev && !this.reduced()) {
       for (const k of prev.keys) {
         if (this.snap.keys.has(k)) continue;
         const [cid, prov, , done] = k.split(':').map(Number);
-        if (done <= game.month && !this.openings.some(o => o.prov === prov)) this.openings.push({ prov, cid, born: performance.now() });
+        if (done <= game.month && !this.openings.some(o => o.prov === prov)) this.openings.push({ prov, cid, born: this.clock });
       }
       if (this.openings.length > 24) this.openings.splice(0, this.openings.length - 24);
     }
@@ -423,22 +481,35 @@ const MapLife = {
     if (game.world !== world) return;
     this.refresh(game);
     this.routeSome(game);
-    const mr = App.renderer.canvas.getBoundingClientRect();
-    const fx = mr.width / world.W, fy = mr.height / world.H;
-    const ox = mr.left - wr.left, oy = mr.top - wr.top;
-    const P = (x, y) => [ox + x * fx, oy + y * fy];
+    // Where a tile point falls on screen. The flat map is a straight scale; the 3D tabletop projects through its
+    // camera (behind the camera comes out far off screen, so nothing is drawn there).
+    const v3 = this.in3d() ? App.map3d : null;
+    let P, pxt;
+    if (v3) {
+      const paper = v3.paperBlend(), flat = paper > 0.98;
+      P = (x, y) => v3.project(x, y, flat) || [-1e5, -1e5];
+      pxt = v3.scaleAt(v3.cam.tx, v3.cam.tz) || 4;
+      // How far the 3D models have taken over from the ink (the models' own fade, MAP3D_TRAFFIC_VERT).
+      const k = Math.max(0, Math.min(1, (0.56 - paper) / 0.44));
+      this.relief = k * k * (3 - 2 * k);
+    } else {
+      const mr = App.renderer.canvas.getBoundingClientRect();
+      const fx = mr.width / world.W, fy = mr.height / world.H;
+      const ox = mr.left - wr.left, oy = mr.top - wr.top;
+      P = (x, y) => [ox + x * fx, oy + y * fy];
+      pxt = fx;
+      this.relief = 0;
+    }
+    this.pxt = pxt;
     const vis = (x, y, m) => x > -m && y > -m && x < wr.width + m && y < wr.height + m;
-    const T = this.reduced() ? 0 : (now - this.t0) / 1000;
+    // Zoomed in on the tabletop, the hover spots follow the models, which move only when the 3D map renders.
+    const T = this.time(v3 && this.relief > 0.5 && v3._lifeT != null ? v3._lifeT : now);
     // Glyph size follows the zoom, within reason; at the widest view things are small and few.
-    const zs = Math.max(0.75, Math.min(2.4, fx / 4.5));
+    const zs = Math.max(0.75, Math.min(2.4, pxt / 4.5));
     const me = UI && !UI.choosing ? game.player : -1;
     const spacing = typeof provinceSpacing === 'function' ? provinceSpacing(game) : 8;
-    const provs = world.provinces, snap = this.snap;
-    // Each province's glyphs sit a little away from its centre (capital stars and city rings are there).
-    const spot = (prov, slot) => {
-      const p = provs[prov], ang = lifeHash(prov, slot) * Math.PI * 2, rr = spacing * (0.22 + 0.1 * slot);
-      return [p.lx + 0.5 + Math.cos(ang) * rr, p.ly + 0.5 + Math.sin(ang) * rr * 0.8];
-    };
+    const snap = this.snap;
+    const spot = (prov, slot) => this.spotOf(game, prov, slot, spacing);
     const ink = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a.toFixed(3)})`;
 
     // Detail by zoom, your nation first: zoomed out, only the big flows and the major news show, and
@@ -451,11 +522,11 @@ const MapLife = {
     ctx.save();
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     if (L.land || L.people) this.drawLand(ctx, game, snap, P, vis, T, zs, ink, spacing);
-    if (L.towns && zs >= MAPLIFE.TOWN_ZS) this.drawTowns(ctx, game, snap, P, vis, zs, me, ink, spacing);
+    if (L.towns && zs >= MAPLIFE.TOWN_ZS && this.relief < 0.5) this.drawTowns(ctx, game, snap, P, vis, zs, me, ink, spacing);
     if (L.trade) this.drawLanes(ctx, game, snap, P, vis, T, zs, me, ink);
     if (L.people) this.drawTreks(ctx, game, snap, P, vis, T, zs, ink);
     if (L.industry) {
-      this.drawWorks(ctx, game, snap, P, vis, T, zs, me, ink, spot);
+      this.drawWorks(ctx, game, snap, P, vis, T, zs, me, ink, spot, v3);
       this.drawSites(ctx, game, snap, P, vis, T, zs, me, ink, spot);
       this.drawOpenings(ctx, game, P, vis, now, zs, ink, spot);
     }
@@ -469,29 +540,34 @@ const MapLife = {
     }
   },
 
-  // Ships at sea and goods trains on land, along each lane, from seller to buyer.
-  drawLanes(ctx, game, snap, P, vis, T, zs, me, ink) {
+  // The clock everything moves by, in seconds: the life clock (tick), held still under reduced motion.
+  // The 3D models use it too.
+  time(now) {
+    return this.reduced() ? 0 : now / 1000;
+  },
+
+  // Where a province's glyphs sit: a little away from its centre (capital stars and city rings are there),
+  // one slot for works, one for building sites, one for news. The same spot on the flat map and the tabletop.
+  spotOf(game, prov, slot, spacing) {
+    const p = game.world.provinces[prov], ang = lifeHash(prov, slot) * Math.PI * 2;
+    const rr = (spacing || (typeof provinceSpacing === 'function' ? provinceSpacing(game) : 8)) * (0.22 + 0.1 * slot);
+    return [p.lx + 0.5 + Math.cos(ang) * rr, p.ly + 0.5 + Math.sin(ang) * rr * 0.8];
+  },
+
+  // Every ship and goods train on the trade lanes at time T, in tile coordinates: the one list both maps draw
+  // (the flat map as ink, the tabletop as models). Cached per T, so a frame works it out once.
+  vehicles(game, T) {
+    const snap = this.snap;
+    if (!snap || snap.game !== game) return [];
+    const key = T + ':' + this.far + ':' + this.me + ':' + this.routes.size;
+    if (this._veh && this._vehSnap === snap && this._vehKey === key) return this._veh;
+    const out = [], me = this.me;
     for (let li = 0; li < snap.lanes.length; li++) {
       const L = snap.lanes[li];
       const mine = L.a === me || L.b === me;
       if (this.far && !mine && li >= MAPLIFE.FAR_LANES) continue;
       const r = this.route(game, L.a, L.b);
       if (!r) continue;
-      const col = mine ? LIFE_MINE : LIFE_INK;
-      ctx.globalAlpha = mine || me < 0 ? 1 : this.dim(-2);
-      // A faint dotted sea-lane where ships sail, as an atlas marks its packet routes.
-      ctx.setLineDash([1.2, 4.5]);
-      ctx.strokeStyle = ink(col, 0.14 + 0.16 * L.share);
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      let pen = false;
-      for (const pt of r.pts) {
-        if (!pt[2]) { pen = false; continue; }
-        const q = P(pt[0], pt[1]);
-        if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true; }
-      }
-      ctx.stroke();
-      ctx.setLineDash([]);
       const tot = L.ab + L.ba;
       for (const dir of [1, -1]) {
         const v = dir > 0 ? L.ab : L.ba;
@@ -504,17 +580,56 @@ const MapLife = {
           const u = ((T * speed / r.total) + ph + i / n) % 1;
           const d = (dir > 0 ? u : 1 - u) * r.total;
           const s = lifeSample(r, d);
-          const q = P(s.x, s.y);
-          if (!vis(q[0], q[1], 20)) continue;
-          // Fade in at the quay and out at arrival.
-          const fade = Math.min(1, u * 8, (1 - u) * 8);
-          const hx = s.dx * dir, hy = s.dy * dir;
-          if (s.sea) this.ship(ctx, q[0], q[1], hx, 4.2 * zs, ink(col, 0.82 * fade), ink([244, 236, 216], 0.7 * fade));
-          else this.train(ctx, q[0], q[1], Math.atan2(hy, hx), 3.6 * zs, ink(col, 0.85 * fade));
-          const from = dir > 0 ? L.a : L.b, to = dir > 0 ? L.b : L.a;
-          this.hits.push({ x: q[0], y: q[1], r: 6 * zs, kind: 'trade', from, to, v, goods: dir > 0 ? L.goodsAB : L.goodsBA, sea: s.sea });
+          out.push({ x: s.x, y: s.y, hx: s.dx * dir, hy: s.dy * dir, sea: s.sea, r, d, dir, u, lane: L, mine,
+            fade: Math.min(1, u * 8, (1 - u) * 8), from: dir > 0 ? L.a : L.b, to: dir > 0 ? L.b : L.a, v,
+            goods: dir > 0 ? L.goodsAB : L.goodsBA });
         }
       }
+    }
+    this._veh = out; this._vehSnap = snap; this._vehKey = key;
+    return out;
+  },
+
+  // Ships at sea and goods trains on land, along each lane, from seller to buyer. On the tabletop zoomed in,
+  // the models carry them and only their hover spots are kept here.
+  drawLanes(ctx, game, snap, P, vis, T, zs, me, ink) {
+    const inkA = 1 - this.relief;
+    // Sea-lanes lie at sea level: on the tabletop they are projected flat, without the terrain's height.
+    const v3 = this.in3d() ? App.map3d : null, PF = v3 ? (x, y) => v3.project(x, y, true) || [-1e5, -1e5] : P;
+    if (inkA > 0.02) {
+      for (let li = 0; li < snap.lanes.length; li++) {
+        const L = snap.lanes[li];
+        const mine = L.a === me || L.b === me;
+        if (this.far && !mine && li >= MAPLIFE.FAR_LANES) continue;
+        const r = this.route(game, L.a, L.b);
+        if (!r) continue;
+        const col = mine ? LIFE_MINE : LIFE_INK;
+        ctx.globalAlpha = (mine || me < 0 ? 1 : this.dim(-2)) * inkA;
+        // A faint dotted sea-lane where ships sail, as an atlas marks its packet routes.
+        ctx.setLineDash([1.2, 4.5]);
+        ctx.strokeStyle = ink(col, 0.14 + 0.16 * L.share);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        let pen = false;
+        for (const pt of r.pts) {
+          if (!pt[2]) { pen = false; continue; }
+          const q = PF(pt[0], pt[1]);
+          if (pen) ctx.lineTo(q[0], q[1]); else { ctx.moveTo(q[0], q[1]); pen = true; }
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    for (const vh of this.vehicles(game, T)) {
+      const q = P(vh.x, vh.y);
+      if (!vis(q[0], q[1], 20)) continue;
+      if (inkA > 0.02) {
+        const col = vh.mine ? LIFE_MINE : LIFE_INK, fade = vh.fade;
+        ctx.globalAlpha = (vh.mine || me < 0 ? 1 : this.dim(-2)) * inkA;
+        if (vh.sea) this.ship(ctx, q[0], q[1], vh.hx, 4.2 * zs, ink(col, 0.82 * fade), ink([244, 236, 216], 0.7 * fade));
+        else this.train(ctx, q[0], q[1], Math.atan2(vh.hy, vh.hx), 3.6 * zs, ink(col, 0.85 * fade));
+      }
+      this.hits.push({ x: q[0], y: q[1], r: Math.max(6 * zs, this.relief * this.pxt * 0.5), kind: 'trade', from: vh.from, to: vh.to, v: vh.v, goods: vh.goods, sea: vh.sea });
     }
   },
 
@@ -600,16 +715,20 @@ const MapLife = {
   },
 
   // Factory roofs with chimneys; smoke while the works run, none when they stand idle.
-  drawWorks(ctx, game, snap, P, vis, T, zs, me, ink, spot) {
+  // On the tabletop zoomed in, the works are models (a mill with its chimney, smoking by the same measure).
+  drawWorks(ctx, game, snap, P, vis, T, zs, me, ink, spot, v3) {
     const maxRun = snap.works.reduce((m, w) => Math.max(m, w.run + w.idle), 1);
+    const inkA = 1 - this.relief;
     for (const w of snap.works) {
-      const [tx, ty] = spot(w.prov, 1), q = P(tx, ty);
+      const model = v3 && v3.lifeWorksAt ? v3.lifeWorksAt(w.prov) : null, wa = model ? inkA : 1;
+      const [tx, ty] = model && this.relief > 0.5 ? model : spot(w.prov, 1), q = P(tx, ty);
       if (!vis(q[0], q[1], 40)) continue;
       const size = w.run + w.idle, s = (2.4 + 2.6 * Math.sqrt(size / maxRun)) * zs;
       // At the widest view, only the bigger works show.
       if (zs < 0.95 && size < maxRun * 0.3) continue;
+      if (wa <= 0.02) { this.hits.push({ x: q[0], y: q[1], r: Math.max(s * 1.4, this.pxt * 0.45), kind: 'works', w }); continue; }
       const col = w.owner === me ? LIFE_MINE : LIFE_INK;
-      ctx.globalAlpha = this.dim(w.owner);
+      ctx.globalAlpha = this.dim(w.owner) * wa;
       const share = w.run / size;
       // Smoke first, so the roofs sit over it.
       const puffs = Math.round(Math.min(9, 3 + w.run * 0.08) * share);
@@ -639,11 +758,14 @@ const MapLife = {
   drawSites(ctx, game, snap, P, vis, T, zs, me, ink, spot) {
     for (const k in snap.sites) {
       const st = snap.sites[k];
-      const [tx, ty] = spot(st.prov, 2), q = P(tx, ty);
+      const model = this.in3d() ? App.map3d.lifeSiteAt(st.prov) : null, at = this.relief > 0.5 ? model : null;
+      const [tx, ty] = at || spot(st.prov, 2), q = P(tx, ty);
       if (!vis(q[0], q[1], 30)) continue;
       if (this.far && st.owner !== me && st.n < 3) continue;
       const s = (2.6 + Math.min(2, Math.sqrt(st.n) * 0.5)) * zs, col = st.owner === me ? LIFE_MINE : LIFE_INK;
-      ctx.globalAlpha = this.dim(st.owner);
+      // On the tabletop zoomed in, a model of the site (walls rising, a crane swinging) stands here instead.
+      if (this.relief > 0.98 && at) { this.hits.push({ x: q[0], y: q[1], r: Math.max(s * 1.8, this.pxt * 0.5), kind: 'site', st }); continue; }
+      ctx.globalAlpha = this.dim(st.owner) * (model ? 1 - this.relief : 1);
       const [x, y] = q;
       ctx.strokeStyle = ink(col, 0.8); ctx.lineWidth = Math.max(0.7, s * 0.14);
       // The rising frame: walls fill up to the work done.
@@ -695,7 +817,7 @@ const MapLife = {
 
   // Bad harvests as a parched wash with a bent sheaf, famine as grey land with crows circling, refugee camps as tents.
   drawLand(ctx, game, snap, P, vis, T, zs, ink, spacing) {
-    const provs = game.world.provinces, fx = P(1, 0)[0] - P(0, 0)[0];
+    const provs = game.world.provinces, fx = this.pxt;
     for (const l of snap.land) {
       const p = provs[l.prov], q = P(p.lx + 0.5, p.ly + 0.5);
       const R = Math.max(10, spacing * 0.62 * fx);
@@ -992,6 +1114,8 @@ const MapLife = {
 
   tipHtml(h) {
     const g = App.game, provs = g.world.provinces, C = id => g.countries[id];
+    // A province's holder by name; land no nation holds (owner -1) has none.
+    const own = id => (C(id) ? C(id).name : 'unclaimed land');
     const bname = t => (BUILDINGS[t] && BUILDINGS[t].name) || t;
     const list = (o, f) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, n]) => f(k) + (n > 1 ? ' ×' + Math.round(n) : '')).join(', ');
     if (h.kind === 'trade') {
@@ -1003,31 +1127,31 @@ const MapLife = {
     if (h.kind === 'works') {
       const w = h.w, p = provs[w.prov], share = w.run / (w.run + w.idle);
       const state = share > 0.85 ? 'working' : share > 0.15 ? `running at ${Math.round(share * 100)}%` : 'standing idle: no smoke';
-      return `<b>Works in ${esc(p.name)}</b> <span class="muted">· ${esc(C(w.owner).name)}</span><br>${list(w.types, bname)}<br>${state}<br><span class="muted">Smoke means the works run; it stops when they lack inputs, buyers or money.</span>`;
+      return `<b>Works in ${esc(p.name)}</b> <span class="muted">· ${esc(own(w.owner))}</span><br>${list(w.types, bname)}<br>${state}<br><span class="muted">Smoke means the works run; it stops when they lack inputs, buyers or money.</span>`;
     }
     if (h.kind === 'site') {
       const st = h.st, p = provs[st.prov];
       const left = st.left <= 0 ? 'opens this month' : `first opens in ${st.left} month${st.left === 1 ? '' : 's'}`;
-      return `<b>Building in ${esc(p.name)}</b> <span class="muted">· ${esc(C(st.owner).name)}</span><br>${list(st.types, bname)}<br>${left}`;
+      return `<b>Building in ${esc(p.name)}</b> <span class="muted">· ${esc(own(st.owner))}</span><br>${list(st.types, bname)}<br>${left}`;
     }
     if (h.kind === 'envoy') return `<b>An envoy rides</b><br>${esc(h.v.text)}`;
     if (h.kind === 'town') {
       const t = h.t, p = provs[t.prov];
-      return `<b>${esc(p.name)}</b> <span class="muted">· ${esc(C(t.owner).name)}</span><br>${fmtPopPlain(t.urban)} townspeople${t.slum > 0.05 ? `, <span class="bad">${Math.round(t.slum * 100)}% in slums</span> (shacks at the edge)` : ''}.<br><span class="muted">More houses as the town grows.</span>`;
+      return `<b>${esc(p.name)}</b> <span class="muted">· ${esc(own(t.owner))}</span><br>${fmtPopPlain(t.urban)} townspeople${t.slum > 0.05 ? `, <span class="bad">${Math.round(t.slum * 100)}% in slums</span> (shacks at the edge)` : ''}.<br><span class="muted">More houses as the town grows.</span>`;
     }
     if (h.kind === 'news') return `<b>${esc(h.v.cap)}</b><br>${esc(h.v.text)}`;
     if (h.kind === 'land') {
       const l = h.l, p = provs[l.prov];
-      if (l.famine) return `<b>Famine in ${esc(p.name)}</b> <span class="muted">· ${esc(C(l.owner).name)}</span><br>The poor cannot get enough to eat${l.famine.dead >= 1 ? `: ${fmtPopPlain(l.famine.dead)} dead so far` : ''}.<br><span class="muted">The Hunger map mode shows where it is spreading.</span>`;
-      return `<b>Bad harvest in ${esc(p.name)}</b> <span class="muted">· ${esc(C(l.owner).name)}</span><br>The crop is down ${Math.round((l.harvest.loss || 0) * 100)}%${l.harvest.months ? ` for ${l.harvest.months} more month${l.harvest.months === 1 ? '' : 's'}` : ''}.`;
+      if (l.famine) return `<b>Famine in ${esc(p.name)}</b> <span class="muted">· ${esc(own(l.owner))}</span><br>The poor cannot get enough to eat${l.famine.dead >= 1 ? `: ${fmtPopPlain(l.famine.dead)} dead so far` : ''}.<br><span class="muted">The Hunger map mode shows where it is spreading.</span>`;
+      return `<b>Bad harvest in ${esc(p.name)}</b> <span class="muted">· ${esc(own(l.owner))}</span><br>The crop is down ${Math.round((l.harvest.loss || 0) * 100)}%${l.harvest.months ? ` for ${l.harvest.months} more month${l.harvest.months === 1 ? '' : 's'}` : ''}.`;
     }
     if (h.kind === 'camp') {
       const l = h.l, p = provs[l.prov];
-      return `<b>Refugees shelter in ${esc(p.name)}</b> <span class="muted">· ${esc(C(l.owner).name)}</span><br>${fmtPopPlain(l.refugees)} people who fled their homes.`;
+      return `<b>Refugees shelter in ${esc(p.name)}</b> <span class="muted">· ${esc(own(l.owner))}</span><br>${fmtPopPlain(l.refugees)} people who fled their homes.`;
     }
     if (h.kind === 'trek') {
       const m = h.m, A = provs[m.from], B = provs[m.to];
-      const why = m.fleeing ? 'fleeing occupation' : m.abroad ? `emigrating from ${esc(C(A.owner).name)} to ${esc(C(B.owner).name)}` : 'moving for work and better living';
+      const why = m.fleeing ? 'fleeing occupation' : m.abroad ? `emigrating from ${esc(own(A.owner))} to ${esc(own(B.owner))}` : 'moving for work and better living';
       return `<b>On the move: ${esc(A.name)} → ${esc(B.name)}</b><br>${fmtPopPlain(m.n)} people this season, ${why}.${m.dead >= 1 ? `<br><span class="bad">${fmtPopPlain(m.dead)} died on the way.</span>` : ''}`;
     }
     return '';

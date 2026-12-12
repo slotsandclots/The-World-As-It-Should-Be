@@ -346,7 +346,7 @@ Object.assign(UI, {
     if (!(c.barons || []).length) return h + '<p class="small muted">No major papers yet. They appear as literacy grows.</p></div>';
     c.barons.forEach((b, i) => {
       const att = b.attitude > 0.25 ? ['friendly', 'good'] : b.attitude < -0.25 ? ['hostile', 'bad'] : ['neutral', 'muted'];
-      h += `<div class="person"><div>${portraitSVG(b.ch, { size: 46, gov: c.gov })}</div><div class="pinfo"><div><b>${esc(b.paper)}</b></div><div class="small">${esc(b.ch.name)}, ${b.ch.age} · <span class="${att[1]}">${att[0]}</span> · ${ideologyText(b.slant)}</div>${bar('Readership', b.reach * 100, { color: '#8fb0dc', text: pct(b.reach) })}</div>
+      h += `<div class="person"><div>${portraitSVG(b.ch, { size: 46, gov: c.gov })}</div><div class="pinfo"><div><b>${esc(b.paper)}</b>${(() => { const f = typeof paperOwner === 'function' ? paperOwner(c, b) : null; return f ? ` <span class="small muted">owned by <a href="#" data-act="firm" data-id="${f.id}" data-open="1">${esc(f.name)}</a></span>` : ''; })()}</div><div class="small">${esc(b.ch.name)}, ${b.ch.age} · <span class="${att[1]}">${att[0]}</span> · ${ideologyText(b.slant)}</div>${bar('Readership', b.reach * 100, { color: '#8fb0dc', text: pct(b.reach) })}</div>
         <div class="pact">${pressActionList(g, c, b).map(({ a, reason }) => this.compactActionBtn(c, 'press', a, reason, `data-i="${i}"`)).join('')}</div></div>`;
     });
     return h + '</div>';
@@ -618,9 +618,10 @@ Object.assign(UI, {
       <div class="kv" data-tip="mandate"><span>Mandate</span><span>${mandateWord(mandateOf(g, c))}</span></div>
       ${c.overlord != null ? `<div class="kv"><span>Overlord</span><span class="warn">${esc(g.countries[c.overlord].name)} (${SUBJECT_TYPES[c.subjectType].name})</span></div>` : subjectsOf(g, c.id).length ? `<div class="kv"><span>Subjects</span><span>${subjectsOf(g, c.id).length}</span></div>` : ''}
       <div class="kv" data-tip="infamy"><span>Infamy</span><span class="${(c.infamy || 0) >= INFAMY.coalitionAt ? 'bad' : (c.infamy || 0) > 15 ? 'warn' : ''}">${Math.round(c.infamy || 0)}</span></div>
-      <div class="kv" title="Conquered land that has not yet been integrated (20 years): pays less tax, supplies fewer soldiers, and breeds unrest."><span>Non-core</span><span class="${(c.nonCoreShare || 0) > 0.2 ? 'warn' : ''}">${c.nonCoreCount || 0} (${pct(c.nonCoreShare || 0)})</span></div>
-      <div class="kv" data-tip="needs"><span>Living standard</span><span style="color:${statColor(c.econ.avgSol * 1.4)}">${c.econ.avgSol.toFixed(0)}</span></div>
-      <div class="kv"><span>Unemployment</span><span class="${c.econ.unemployment > 0.08 ? 'bad' : ''}">${pct(c.econ.unemployment, 1)}</span></div>
+      <div class="kv" title="Conquered land that has not yet been integrated (20 years): is held less firmly (less tax is collected there), supplies fewer soldiers, and breeds unrest."><span>Non-core</span><span class="${(c.nonCoreShare || 0) > 0.2 ? 'warn' : ''}">${c.nonCoreCount || 0} (${pct(c.nonCoreShare || 0)})</span></div>
+      ${typeof controlOf === 'function' ? (() => { const o = controlOf(g, c); return `<div class="kv" title="How firmly the state holds its provinces, on average by population (the Control map mode shows each). Weakest: ${o.worst ? esc(o.worst.name) + ' ' + Math.round(provControl(o.worst)) + '%' : 'none'}."><span>Control</span><span class="${o.control < 70 ? 'warn' : ''}">${Math.round(o.control)}%</span></div>`; })() : ''}
+      <div class="kv" data-tip="needs"><span>Living standard</span><span style="color:${statColor(c.econ.avgSol * 1.4)}">${c.econ.avgSol.toFixed(0)}${this.trendArrow(c, 'sol', c.econ.avgSol, { goodUp: true })}</span></div>
+      <div class="kv"><span>Unemployment</span><span class="${c.econ.unemployment > 0.08 ? 'bad' : ''}">${pct(c.econ.unemployment, 1)}${this.trendArrow(c, 'unemp', (c.econ.unemployment || 0) * 100, { kind: 'pts', goodUp: false })}</span></div>
       <div class="kv"><span>In power</span><span>${Math.floor((g.playerMonths || 0) / 12)}y ${(g.playerMonths || 0) % 12}m</span></div>
     </div>`;
     h += `<div class="card sparks">
@@ -785,7 +786,7 @@ Object.assign(UI, {
     } else if (gv.elections === 'sham') {
       h += `<p class="small">Single-list "elections" every ${gv.term / 12} years. Next: ${gameDate(g, c.nextElection)}</p>`;
     } else h += '<p class="small muted">No elections. Power rests on the loyalty of the regime\'s backers.</p>';
-    h += `<button class="gold" data-act="regime" style="width:100%;margin-top:6px">Change form of government…</button></div>`;
+    h += c.regimeBid ? `<button class="gold" data-act="regime" style="width:100%;margin-top:6px">${esc(regimeBidLine(g, c))}…</button></div>` : `<button class="gold" data-act="regime" style="width:100%;margin-top:6px">Change form of government…</button></div>`;
     h += this.regimeMechanicsHtml(c, g);
 
     h += this.lawsPointerHtml(c, g);
@@ -818,7 +819,7 @@ Object.assign(UI, {
       const polls = computePolls(c);
       h += `<div class="card"><h3>Parties & polls</h3>`;
       c.parties.forEach((p, i) => {
-        h += `<div class="party-row"><span class="dot" style="background:${p.color}"></span><span>${esc(p.name)}${p.id === c.rulingParty ? ' <span class="badge badge-gov">governing</span>' : ''}</span><span style="text-align:right">${pct(polls[i], 1)}</span></div>`;
+        h += `<div class="party-row"><span class="dot" style="background:${p.color}"></span><span>${esc(p.name)}${p.id === c.rulingParty ? ' <span class="badge badge-gov">governing</span>' : ''}</span><span style="text-align:right">${pct(polls[i], 1)}${this.trendArrow(c, 'poll:' + p.id, (polls[i] || 0) * 100, { kind: 'pts', goodUp: p.id === c.rulingParty ? true : null, min: 0.3 })}</span></div>`;
       });
       if (c.lastElection && !c.lastElection.sham) {
         h += `<h4>Last election · ${gameDate(g, c.lastElection.month)}</h4>${this.seatBar(c.lastElection, c)}`;
@@ -880,7 +881,7 @@ Object.assign(UI, {
       <div class="kv"><span>Per capita</span><span>$${(c.gdpPerCap * 1000).toFixed(0)}</span></div>
       <div class="kv" data-tip="growth"><span>Growth</span><span class="${c.growthAvg < 0 ? 'bad' : 'good'}">${fmtSigned(typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg * 100) : c.growthAvg * 1200)}%/yr</span></div>
       <div class="kv" data-tip="growth"><span>Productivity</span><span>${E.tech.toFixed(2)}×</span></div>
-      <div class="kv"><span>Unemployment</span><span class="${E.unemployment > 0.08 ? 'bad' : ''}">${pct(E.unemployment, 1)}</span></div>
+      <div class="kv"><span>Unemployment</span><span class="${E.unemployment > 0.08 ? 'bad' : ''}">${pct(E.unemployment, 1)}${this.trendArrow(c, 'unemp', (E.unemployment || 0) * 100, { kind: 'pts', goodUp: false })}</span></div>
       <div class="kv" data-tip="treasury"><span>Treasury</span><span class="${c.treasury < 0 ? 'bad' : ''}">${fmtMoney(c.treasury)}</span></div>
     </div>`;
     h += `<div class="card" id="budget-preview">${this.budgetHtml(c)}</div>`;
@@ -1052,7 +1053,7 @@ Object.assign(UI, {
       const tr = E.exports[gk] > E.imports[gk] ? `<span class="good">+${fmtQ(E.exports[gk])}</span>` : E.imports[gk] > 0.5 ? `<span class="warn">−${fmtQ(E.imports[gk])}</span>` : '';
       const f = E.fulfill[gk];
       // Prices are weekly: they slide between the market's updates.
-      h += `<tr data-tip="price:${gk}"><td>${G.name}</td><td style="color:${r > 1.4 ? 'var(--bad)' : r < 0.75 ? 'var(--good)' : 'inherit'}">${this.slideSpan('price:' + gk, r, pct)}</td><td class="muted">${this.slideSpan('world:' + gk, wr, pct)}</td>
+      h += `<tr data-tip="price:${gk}"><td>${G.name}</td><td style="color:${r > 1.4 ? 'var(--bad)' : r < 0.75 ? 'var(--good)' : 'inherit'}">${this.slideSpan('price:' + gk, r, pct)}${this.trendArrow(c, 'price:' + gk, E.prices[gk] > 0 ? Math.log(E.prices[gk]) : NaN, { kind: 'ratio', goodUp: false })}</td><td class="muted">${this.slideSpan('world:' + gk, wr, pct)}</td>
         <td>${fmtQ(E.S[gk])}</td><td>${fmtQ(E.D[gk])}</td><td>${tr}</td><td class="${f < 0.95 ? 'bad' : ''}">${pct(f)}</td></tr>`;
     }
     h += '</table><p class="small muted">Price 100% = base price. Hover any good for a breakdown of its price, trade and demand. Shortages ("Met" below 100%) ration goods for everyone.</p>';
@@ -1062,13 +1063,13 @@ Object.assign(UI, {
 
   viewPops(c, g) {
     const E = c.econ;
-    let h = this.peoplesHtml(c, g) + this.societyHtml(c, g) + `<div class="card">
-      ${bar('Average standard of living', E.avgSol, { why: 'needs' })}
+    let h = `<button class="gold" data-act="peoplescreen" style="width:100%;margin:0 0 8px" title="How each class lives, what they want, where they live and the talk of the country">Open the people screen</button>` + this.peoplesHtml(c, g) + this.societyHtml(c, g) + `<div class="card">
+      ${bar('Average standard of living', E.avgSol, { why: 'needs', text: Math.round(E.avgSol) + this.trendArrow(c, 'sol', E.avgSol, { goodUp: true }) })}
       ${bar('Contentment', 50 + E.contentment, { text: fmtSigned(E.contentment, 0), tip: 'Standard of living compared with what each class expects. Drives approval.' })}
       <div class="grid2" style="margin-top:6px">
         <div class="kv"><span>Population</span><span>${fmtPop(c.pop)}</span></div>
         <div class="kv"><span>Literacy</span><span>${pct(E.literacy)}</span></div>
-        <div class="kv"><span>Unemployment</span><span class="${E.unemployment > 0.08 ? 'bad' : ''}">${pct(E.unemployment, 1)}</span></div>
+        <div class="kv"><span>Unemployment</span><span class="${E.unemployment > 0.08 ? 'bad' : ''}">${pct(E.unemployment, 1)}${this.trendArrow(c, 'unemp', (E.unemployment || 0) * 100, { kind: 'pts', goodUp: false })}</span></div>
         <div class="kv"><span>Peasantry</span><span>${pct(E.popType.peasants / Math.max(1, c.pop))}</span></div>
       </div></div>`;
     h += `<div class="card"><h3>Social classes</h3><table class="list"><tr><th>Class</th><th>Pop</th><th>Share</th><th title="Standard of living (0-100)">SoL</th><th title="Net income per person per month">Income</th><th>Jobless</th></tr>`;
@@ -1078,8 +1079,8 @@ Object.assign(UI, {
       const exp = SOL_EXPECT[POP_TYPES[t].strata];
       const sol = E.solType[t];
       h += `<tr data-tip="pop:${t}"><td>${POP_TYPES[t].name}</td><td>${fmtPop(n)}</td><td>${pct(n / c.pop, 1)}</td>
-        <td style="color:${sol >= exp ? 'var(--good)' : sol < exp - 15 ? 'var(--bad)' : 'var(--warn)'}">${sol.toFixed(0)}</td>
-        <td>$${(E.incType[t] * 1000).toFixed(0)}</td><td>${t === 'peasants' ? '' : n > 0 ? pct(E.unempType[t] / n) : ''}</td></tr>`;
+        <td style="color:${sol >= exp ? 'var(--good)' : sol < exp - 15 ? 'var(--bad)' : 'var(--warn)'}">${sol.toFixed(0)}${this.trendArrow(c, 'sol:' + t, sol, { goodUp: true })}</td>
+        <td>${(v => v < 0 ? '−$' + -v : '$' + v)(Math.round(E.incType[t] * 1000))}</td><td>${t === 'peasants' ? '' : n > 0 ? pct(E.unempType[t] / n) + this.trendArrow(c, 'jobless:' + t, (E.unempType[t] || 0) / n * 100, { kind: 'pts', goodUp: false, min: 0.2 }) : ''}</td></tr>`;
     }
     h += `</table><p class="small muted">Green: living as well as the class expects (lower ${SOL_EXPECT.lower}, middle ${SOL_EXPECT.middle}, upper ${SOL_EXPECT.upper}). Hover any class for its basket affordability and price squeezes.</p></div>`;
     h += `<div class="card"><h3>By stratum</h3>${bar('Lower classes', E.strataSol.lower, { why: 'needs' })}${bar('Middle classes', E.strataSol.middle, { why: 'needs' })}${bar('Upper classes', E.strataSol.upper, { why: 'needs' })}</div>`;
@@ -1481,7 +1482,7 @@ Object.assign(UI, {
     if (!side && this.selProv != null && g.world.provinces[this.selProv] && g.world.provinces[this.selProv].owner === t.id) h += this.provinceCard(g.world.provinces[this.selProv], false);
     h += `<div class="card">${this.nationHeader(t)}${tCw ? (() => { const oppId = (tCw.a.includes(t.id) ? tCw.b : tCw.a)[0]; const opp = oppId != null ? g.countries[oppId] : null; const canSend = !tCw.a.includes(c.id) && !tCw.b.includes(c.id); return `<div class="alert warn small" style="margin-top:6px"><b>${esc(tCw.name)}:</b> fighting ${opp ? `<a href="#" data-act="select" data-id="${opp.id}">${esc(opp.name)}</a>` : 'rivals'} (war score ${fmtSigned(warScore(g, tCw, t.id), 0)}).${canSend ? ' You can send arms and funds below.' : ''}</div>`; })() : ''}${typeof kinNations === 'function' && g.families && kinNations(g, c, t) ? `<div class="small good" style="margin-top:4px">Kin: our peoples are both of the ${esc(g.families[g.cultures[c.culture].family].name)}.</div>` : ''}${(() => { const a = claimsOn(g, c, t.id), b = claimsOn(g, t, c.id); return a || b ? `<div class="alert warn small" style="margin-top:6px">${a ? `${a} province${a > 1 ? 's' : ''} of theirs are home to our people. ` : ''}${b ? `${b} of ours are home to theirs. ` : ''}Nationalists on both sides want borders redrawn.</div>` : ''; })()}</div>`;
     h += `<div class="card">${bar('Relations with us', (rel + 100) / 2, { text: Math.round(rel), color: rel < -30 ? 'var(--bad)' : rel > 30 ? 'var(--good)' : 'var(--warn)' })}
-      <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div></div>`;
+      <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div>${this.memoryHtml(g, c, t)}</div>`;
     const ratio = strength(c) / Math.max(0.01, strength(t));
     h += `<div class="card grid2">
       <div class="kv"><span>Population</span><span>${fmtPop(t.pop)}</span></div>
@@ -1510,6 +1511,18 @@ Object.assign(UI, {
     for (const { a, reason } of diploActionList(g, c, t)) h += this.actionBtn(c, 'diplo', a, reason, `data-target="${t.id}"`);
     for (const { a, reason } of empireActionList(g, c, t)) h += this.actionBtn(c, 'empire', a, reason, `data-target="${t.id}"`);
     return h + '</div></div>';
+  },
+
+  // What lies between us and them (diplomatic memory, chronicle.js): the acts still remembered, largest first.
+  memoryHtml(g, c, t) {
+    if (typeof memoryItems !== 'function') return '';
+    const items = memoryItems(g, c.id, t.id);
+    if (!items.length) return '';
+    const total = memoryRelation(g, c.id, t.id);
+    const who = it => it.by === c.id ? 'by us' : it.by === t.id ? 'by them' : '';
+    const li = items.slice(0, 5).map(it => `<span class="${it.pts < 0 ? 'bad' : 'good'}">${esc(it.label)}${who(it) ? ' ' + who(it) : ''} (${g.startYear + Math.floor(it.m / RHYTHM.YEAR)}): ${fmtSigned(it.pts, 0)}</span>`).join(' · ');
+    return `<div class="small" style="margin-top:6px" title="What our nations did to each other is remembered: it moves where relations settle, by at most ${DIPLO_MEMORY.CAP} points either way. Grudges and trust fade with the years; slights between governments fade twice as fast once either nation has a new leader.">
+      <b>Remembered</b> (${fmtSigned(total, 0)} to where relations settle): ${li}${items.length > 5 ? ` <span class="muted">and ${items.length - 5} more</span>` : ''}</div>`;
   },
 
   realmHtml(c, g) {
@@ -1590,11 +1603,12 @@ Object.assign(UI, {
 
   provinceCard(p, own) {
     const g = App.game, c = g.countries[p.owner];
+    if (!c) return this.unclaimedProvinceCard(p);
     const occ = occupationFactor(g, p);
     const status = [];
     if (p.id === c.capital) status.push('<span class="warn">★ capital</span>');
     if (occ > 0) status.push(`<span class="bad">occupied (${Math.round(occ * OCCUPATION_MONTHS)} months left)</span>`);
-    else if (p.core !== undefined && p.core !== p.owner) status.push(`<span class="warn">non-core: belongs to ${esc(g.countries[p.core].name)}</span>`);
+    else if (p.core !== undefined && p.core !== p.owner) status.push(p.core >= 0 && g.countries[p.core] ? `<span class="warn">non-core: belongs to ${esc(g.countries[p.core].name)}</span>` : '<span class="warn">newly settled land</span>');
     if (p.state != null && c.federal) status.push('<span class="muted">federal state</span>');
     const D = designationOf(p);
     if (D) status.push(`<span class="good">${D.name}</span>`);
@@ -1632,6 +1646,25 @@ Object.assign(UI, {
     return h + '</div>';
   },
 
+  // Land no nation holds yet (owner -1): who lives there, what lies in the ground, and the lie of the land.
+  unclaimedProvinceCard(p) {
+    const g = App.game;
+    if (typeof ensurePeoples === 'function') ensurePeoples(g);
+    const top = (o, name) => Object.entries(o || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${esc(name(g, +k).replace(/^the /, 'The '))} ${pct(v)}`).join(' · ');
+    const stateless = Object.keys(p.cult || {}).some(k => g.cultures[+k] && g.cultures[+k].homeland === -1);
+    const rough = p.rough || 0;
+    return `<div class="card prov-card prov-unclaimed"><div style="display:flex;justify-content:space-between;align-items:baseline"><h3>📍 ${esc(p.name)}</h3><button class="small" data-act="closeprov">✕</button></div>
+      <div class="small"><span class="swatch" style="background:rgb(${UNCLAIMED_RGB.join(',')})"></span> <b>Unclaimed land</b></div>
+      <div class="grid2 small" style="margin-top:6px">
+        <div class="kv"><span>Population</span><span>${fmtPop(p.pop)}</span></div>
+        <div class="kv"><span>Terrain</span><span>${rough > 0.55 ? 'Mountains' : rough > 0.3 ? 'Hills' : 'Lowlands'}${p.coastal ? ', coast' : ''}</span></div>
+      </div>
+      ${p.cult ? `<div class="small" style="margin-top:4px"><span class="muted">Peoples:</span> ${top(p.cult, cultureName) || 'none'}<br><span class="muted">Faiths:</span> ${top(p.rel, faithName) || 'none'}</div>` : ''}
+      <div class="small muted" style="margin-top:4px">Resources: ${Object.entries(p.res || {}).filter(([, v]) => v > 0).map(([k, v]) => `${RES_INFO[k]} ${v}`).join(', ') || 'none'}</div>
+      <div class="small" style="margin-top:6px">No nation holds this land yet, and nothing has been built here${stateless ? '. Its people have no state of their own anywhere' : ''}. Settling it, and what that means for the people already living here, comes later.</div>
+    </div>`;
+  },
+
   // Railways and ports (infra.js): the levels here, what is being built, and for our own provinces what
   // the next level costs, how long it takes and what it would add a year.
   linesHtml(g, c, p, own) {
@@ -1643,7 +1676,13 @@ Object.assign(UI, {
       if (!own || under) continue;
       const o = lineOffer(g, c, p, k);
       if (o.blocked) continue;
-      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr</span></div>`;
+      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''} (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}</span></div>`;
+    }
+    // Control of the province (control.js): its level, the share of taxes collected, and why.
+    if (typeof provControl === 'function' && p._control != null) {
+      const ctl = provControl(p), r = provReach(p), parts = controlWhyText(g, c, p);
+      const why = parts.length ? parts.map(x => esc(x.text) + (x.pts != null ? ` ${x.pts}` : '')).join(', ') : 'nothing holds it back: close to the capital, well run, its people belong and are calm';
+      h += `<div class="kv" title="How firmly the state holds this province, from five causes: the distance to the capital (railways and ports shorten it), the administration spread over the land, whether the people belong, the local mood, and the province's status. Below ${CONTROL.FULL}% the state collects less of the taxes owed (the people here keep the rest). The Control map mode shows it for every province."><span>🏛 Control</span><span class="${ctl < 60 ? 'bad' : ctl < CONTROL.FULL ? 'warn' : ''}">${Math.round(ctl)}% · ${pct(r)} of taxes collected</span></div><div class="small muted" style="margin:0 0 4px">${why.charAt(0).toUpperCase() + why.slice(1)}.</div>`;
     }
     return h + '</div>';
   },
