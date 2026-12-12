@@ -255,8 +255,11 @@ function makeParties(game, c) {
 // ------------------------------------------------------------------ economy & military
 
 function armyTarget(c) {
-  // Non-core land supplies half as many soldiers.
-  return c.pop * (1 - (c.nonCoreShare || 0) * 0.5) * (1 - (c.autonomousShare || 0) * 0.5) * c.policy.military * 0.004 * GOVS[c.gov].milMult * (1 + lawFx(c).army) * (c.mobilized ? 1.6 : 1);
+  // The men the state can call up: in each province as far as it holds the registers there (control,
+  // control.js, step 2), so unintegrated, autonomous, remote or restless land sends fewer. Before control
+  // is first worked out (a new nation), unintegrated and autonomous land sends half.
+  const men = c._draftShare != null ? c.pop * c._draftShare : c.pop * (1 - (c.nonCoreShare || 0) * 0.5) * (1 - (c.autonomousShare || 0) * 0.5);
+  return men * c.policy.military * 0.004 * GOVS[c.gov].milMult * (1 + lawFx(c).army) * (c.mobilized ? 1.6 : 1);
 }
 
 // Where the army's men come from, for the interface (read-only): serving, wanted, and the pools recruits
@@ -274,6 +277,7 @@ function manpowerTip(game, c) {
   const M = armyManpower(game, c);
   const short = M.want - M.army, toRecruit = M.want - M.serving;
   return `${fmtPopPlain(M.army)} men in the army and ${fmtPopPlain(M.serving)} enlisted; the state wants ${fmtPopPlain(M.want)} (the military budget, our population, the laws${M.mobilized ? ', and the mobilization' : ''}).` +
+    (c._draftShare != null && c._draftShare < 0.97 ? ` We can call up ${Math.round(c._draftShare * 100)}% of our men: where we hold a province weakly (see Control), fewer are on the registers and more evade the call.` : '') +
     (short > M.want * 0.03 ? ` The army reaches that strength over months, as recruits join and are trained${toRecruit > M.want * 0.03 ? `: ${fmtPopPlain(toRecruit)} are still to be found` : ''}.` : '') +
     `\nRecruits come first from the jobless laborers and workers (${fmtPopPlain(M.jobless)} now), then from the peasants` +
     (M.mobilized ? `, and under mobilization from working laborers and workers too: fewer hands in the fields, mines and factories.` : '. Under mobilization they are called up from the workforce too.') +
@@ -444,12 +448,16 @@ function tickCountry(game, c) {
   ];
   let unrestT = sumParts(unParts);
   // The interior minister decides how far the police budget goes (cabinetFx, characters.js).
-  const repress = clamp(p.police / 5 * repressionOf(c) * 0.5 * Math.max(0, 1 + CF.order), 0, 0.75);
-  if (repress > 0) unParts.push([`Repression (−${Math.round(repress * 100)}%: ${repressionParts(c).filter(x => x[1] > 0).map(x => x[0].toLowerCase()).join(', ')}${CF.order ? `, interior minister ${CF.order > 0 ? '+' : '−'}${Math.round(Math.abs(CF.order) * 100)}%` : ''})`, -unrestT * repress]);
+  // The police reach only as far as the state holds each province (control, control.js, step 2): the
+  // repression felt nation-wide is theirs where they reach, by the people there.
+  const repressFull = clamp(p.police / 5 * repressionOf(c) * 0.5 * Math.max(0, 1 + CF.order), 0, 0.75);
+  const bite = c._bite != null ? c._bite : 1, repress = repressFull * bite;
+  if (repress > 0) unParts.push([`Repression (−${Math.round(repress * 100)}%: ${repressionParts(c).filter(x => x[1] > 0).map(x => x[0].toLowerCase()).join(', ')}${CF.order ? `, interior minister ${CF.order > 0 ? '+' : '−'}${Math.round(Math.abs(CF.order) * 100)}%` : ''}${bite < 0.995 ? `, reaching ${Math.round(bite * 100)}% of the people` : ''})`, -unrestT * repress]);
   unrestT *= 1 - repress;
   c.unrest += (clamp(unrestT, 0, 100) - c.unrest) * 0.12;
-  // Where it comes from: the same parts spread over the provinces by where their causes lie (balance.js).
-  if (typeof tickProvinceUnrest === 'function') tickProvinceUnrest(game, c, unParts, 1 - repress, 0.12);
+  // Where it comes from: the same parts spread over the provinces by where their causes lie (balance.js);
+  // the police hold each down as far as they reach there.
+  if (typeof tickProvinceUnrest === 'function') tickProvinceUnrest(game, c, unParts, q => 1 - repressFull * (typeof provBite === 'function' ? provBite(q) : 1), 0.12);
 
   // --- Approval
   const apParts = [
@@ -1938,7 +1946,8 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
       const M = ensureMovements(c);
       const targets = MOVEMENT_KEYS.filter(k => M[k].support >= 3 && M[k].radicalism >= 40).sort((x, y) => M[y].support * M[y].radicalism - M[x].support * M[x].radicalism).slice(0, 2);
       const riots = targets.filter(k => suppressMovement(game, c, k));
-      adjust(c, { unrest: -8, workers: -4, approval: d ? -8 : -3, legitimacy: d ? -10 : 0 });
+      // The police calm only the land they hold (control, step 2).
+      adjust(c, { unrest: -8 * (c._bite != null ? c._bite : 1), workers: -4, approval: d ? -8 : -3, legitimacy: d ? -10 : 0 });
       if (!targets.length) { adjust(c, { freedom: -4, intelligentsia: -6 }); return 'Security forces round up agitators, but there is no organized movement to break.'; }
       return `Security forces break up the ${targets.map(k => MOVEMENTS[k].name).join(' and the ')}${riots.length ? `; the ${MOVEMENTS[riots[0]].name} answers with riots` : ''}.`;
     },

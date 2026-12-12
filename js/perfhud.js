@@ -58,7 +58,7 @@ const Perf = {
     this.time(UI, 'refresh', 'interface refresh');
     this.time(UI, 'drawLabels', 'map labels');
     if (App.renderer) this.time(App.renderer, 'render', '2D map redraw');
-    if (App.map3d) this.time(App.map3d, 'buildCitiesMesh', '3D towns rebuild');
+    if (App.map3d) { this.time(App.map3d, 'buildCitiesMesh', '3D towns build'); this.time(App.map3d, '_stepCityJob', '3D towns rebuild, a frame'); }
   },
 
   show() {
