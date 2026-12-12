@@ -228,6 +228,13 @@ function tipHtml(key) {
       if (gv.elections === 'free') h += `<div class="tt-row"><span>Next election</span><span>${Math.max(0, c.nextElection - g.month)} months</span></div>`;
       return h + '<div class="tt-note">Space pauses · 1–5 set the speed · N advances a month. The game autosaves every January.</div>';
     }
+    case 'services': {
+      if (typeof servicesSummary !== 'function') return '';
+      const S = servicesSummary(g, c);
+      let h = title('Services', pct(S.share) + ' of those at work');
+      for (const r of S.rows) h += `<div class="tt-row"><span>${esc(r.building)}</span><span>${fmtPop(r.hands)} at work · ${r.met < 0.95 ? `<span class="bad">${pct(r.met)} served</span>` : r.sold < 0.9 ? `<span class="warn">${pct(r.sold)} busy</span>` : 'all served'} · price ${pct(r.price)}</span></div>`;
+      return h + '<div class="tt-note">Shops, carriers, banks, doctors and servants work where the towns are, hire clerks and laborers, and sell only at home. People buy more of them as their incomes rise; farms, mines and factories hire carriers to move their goods.</div>';
+    }
     case 'growth': {
       if (typeof growthParts !== 'function') return '';
       const bd = growthParts(g, c);
@@ -281,11 +288,13 @@ function tipHtml(key) {
         h += `<div class="tt-row"><span>Trade openness / tariff</span><span>${pct(bd.tau)} / ${pct(bd.tariff)}</span></div>`;
         const ch = typeof goodChain === 'function' ? goodChain(gk) : null;
         if (ch) {
-          const made = ch.from.length ? ch.from.join(', ') : ch.res ? ch.res.toLowerCase() : 'the land';
+          const svc = ch.local && BUILDINGS[PRODUCER_OF[gk]];
+          const made = svc ? Object.keys(svc.jobs).filter(k => k !== 'capitalists').map(k => POP_TYPES[k].name.toLowerCase()).join(' and ') + "'s work" + (ch.from.length ? ', with ' + ch.from.join(', ').toLowerCase() : '') : ch.from.length ? ch.from.join(', ') : ch.res ? ch.res.toLowerCase() : 'the land';
           const uses = [...ch.usedBy, ...ch.tiers.map(t => `people (${t} needs)`), ...(ch.state ? ['construction'] : [])];
           h += `<div class="tt-row"><span>Made from</span><span>${esc(made)}</span></div>`;
           if (uses.length) h += `<div class="tt-row"><span>Used by</span><span>${esc(uses.join(', '))}</span></div>`;
           if (ch.boost) h += `<div class="tt-row"><span>Yield it adds</span><span>+${Math.round(ch.boost * 100)}% where supplied</span></div>`;
+          if (ch.local) h += `<div class="tt-row"><span>Trade</span><span>a service: done at home, never bought or sold abroad, never stocked</span></div>`;
         }
         return h + `<div class="tt-note">${bd.producer ? `Produced by ${esc(bd.producer)}. ` : ''}Prices rise weekly when demand exceeds supply and converge toward the world price according to trade openness.</div>`;
       }

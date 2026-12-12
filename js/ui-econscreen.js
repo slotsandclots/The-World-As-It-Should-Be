@@ -36,7 +36,7 @@ Object.assign(UI, {
       ${kpi('GDP', fmtMoney(c.gdp), '', H.rgdp, '#c9a45a')}${kpi('Growth', fmtSigned(typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg * 100) : c.growthAvg * 1200) + '%/yr', c.growthAvg < 0 ? 'bad' : 'good', null, null, 'growth')}
       ${kpi('Inflation', pct(infl, 1), infl > 0.08 || infl < -0.01 ? 'bad' : '', H.infl, '#e2705f')}${kpi('Unemployment', pct(E.unemployment, 1), E.unemployment > 0.08 ? 'bad' : '', H.unemp, '#e3a64e')}
       ${kpi('Treasury', fmtMoney(c.treasury), c.treasury < 0 ? 'bad' : '', H.treasury, '#7fae5a', 'treasury')}${kpi('Trade', fmtMoney(E.tradeBalance) + '/mo', E.tradeBalance < 0 ? 'bad' : 'good', H.tradeBalance, '#5b8cc8')}
-      </div><div class="small muted" style="margin-top:3px">$${(c.gdpPerCap * 1000).toFixed(0)} a person · debt ${debt > 0 ? pct(debt) + ' of GDP' : 'none'} · lines: up to the last 10 years</div></div>`;
+      </div><div class="small muted" style="margin-top:3px">$${(c.gdpPerCap * 1000).toFixed(0)} a person · debt ${debt > 0 ? pct(debt) + ' of GDP' : 'none'}${E.serviceShare != null ? ` · <span data-tip="services">${pct(E.serviceShare)} work in services</span>` : ''} · lines: up to the last 10 years</div></div>`;
     h += `<div class="gs-box es-budget small">${this.budgetHtml(c)}</div>`;
     h += `<div class="gs-box es-sliders"><div class="gs-sub">Taxes and spending</div>${this.policySlidersHtml(c, g)}<div id="budget-bill">${this.budgetBillHtml(c, g)}</div></div>`;
     h += `<div class="gs-box gs-pies">${this.donutHtml('es-rev', pieRevenue(g, c), { title: 'Revenue' })}${this.donutHtml('es-spend', pieSpending(g, c), { title: 'Spending' })}</div>`;

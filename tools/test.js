@@ -163,8 +163,9 @@ test('save and load round-trip', () => {
   // A tripwire for unexpected growth (saves live in IndexedDB; localStorage, ~5M characters, is the fallback).
   // A tripwire, raised from 650,000 as features added to the save: inventories (4c step 5, three small maps of goods per nation),
   // the approaches from abroad (14e step 4, more news in the capped log), the journal of goals (6.8e5) and the named firms (about 5% of a save),
-  // and the first batch of new goods (14l step 2: 30 goods instead of 16 in every nation's maps, 14 more kinds of building, 8.25e5).
-  assert(r.size < 8.6e5, 'save is too large for local storage: ' + r.size);
+  // and the first batch of new goods (14l step 2: 30 goods instead of 16 in every nation's maps, 14 more kinds of building, 8.25e5),
+  // and the services (14m step 1: five more in every nation's maps and five more kinds of building, 8.7e5).
+  assert(r.size < 9e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {
@@ -186,6 +187,60 @@ test('a save from before the new goods (14l) loads with their industries laid do
   for (const t of ['saltWorks', 'sawmill', 'cementWorks', 'chemicalWorks', 'cannery', 'tailor']) assert(r.lv[t] > 0, 'an old save should get its ' + t + ': ' + JSON.stringify(r.lv));
   assert(r.dear.length <= 2, 'the new goods should not sit at the price ceiling a year on: ' + r.dear.join(', '));
   assert(r.gdp > r.gdpSame * 0.9, 'an old save should not fall into a slump of its own: ' + r.gdp0 + ' → ' + r.gdp + ' (the same save with the new goods: ' + r.gdpSame + ')');
+});
+
+test('services (14m step 1): done at home by real hands, never traded or stocked, empty shops earn nothing', () => {
+  const r = run(`(() => {
+    const g = createGame('svc14m', { size: 'small' }); setPlayer(g, 0);
+    for (let i = 0; i < 60; i++) { tick(g); g.pending.length = 0; }
+    const A = g.countries.filter(c => c.alive && c.pop > 0);
+    let traded = 0, stocked = 0, levels = 0, staffed = 0, badPrice = 0;
+    for (const c of A) for (const k of SERVICE_GOODS) {
+      const E = c.econ;
+      traded += (E.exports[k] || 0) + (E.imports[k] || 0) + (E.blocEx[k] || 0) + (E.blocIm[k] || 0);
+      stocked += (E.inv && E.inv[k]) || 0;
+      if (!(E.prices[k] > 0 && isFinite(E.prices[k]))) badPrice++;
+    }
+    for (const p of g.world.provinces) for (const b of p.buildings || []) if (BUILDINGS[b.t].kind === 'Services') { levels += b.level; staffed += b.staff > 0.5 ? 1 : 0; }
+    const c = A[0], ban = toggleExportBan(g, c, 'retail');
+    // Shops nobody needs: a nation with twice the shops it can use is paid for half of what they could sell.
+    const E = c.econ, shopsBefore = E._invCf.retail;
+    const cap = provincesOf(g, c.id).find(p => p.buildings.some(b => b.t === 'shops'));
+    // Twice the shops the nation can use, with the hands to staff them (so they do serve: no customers come).
+    const sb = cap.buildings.find(b => b.t === 'shops'), add = Math.ceil(E.D.retail / (BUILDINGS.shops.out.retail * E.prod) * 2);
+    sb.level += add; for (const k in SHOP_JOBS) cap.pops[k] += SHOP_JOBS[k] * add;
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const S = servicesSummary(g, c);
+    return { traded, stocked, levels, staffed, badPrice, ban: ban.ok, shopsBefore, shopsAfter: E._invCf.retail, share: S.share, rows: S.rows.length, bad: __sane(g) };
+  })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  assert(r.traded === 0, 'services should never cross a border: ' + r.traded);
+  assert(r.stocked === 0, 'services should never be held in stock: ' + r.stocked);
+  assert(r.levels > 20 && r.staffed > 5, 'shops, carriers and the rest should stand and be staffed: ' + r.levels + ' levels');
+  assert(r.badPrice === 0, 'service prices should stay finite');
+  assert(!r.ban, 'a service cannot be banned from export');
+  assert(r.shopsAfter < r.shopsBefore * 0.8, 'empty shops should not be paid for customers they never had: ' + r.shopsBefore + ' → ' + r.shopsAfter);
+  assert(r.share > 0.01 && r.share < 0.6 && r.rows === 5, 'the share at work in services: ' + r.share);
+});
+
+test('a save from before the services (14m) loads with shops and carriers laid down and no slump', () => {
+  const r = run(`(() => {
+    const g = createGame('old14m', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const d = JSON.parse(serializeGame(g));
+    const same = deserializeGame(JSON.stringify(d));
+    for (let i = 0; i < 12; i++) { tick(same); same.pending.length = 0; }
+    const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of SERVICE_GOODS) delete o[k]; for (const k in o) strip(o[k]); } };
+    strip(d.countries); strip(d.worldMarket);
+    for (const e of d.provEcon) e.b = e.b.filter(b => BUILDINGS[b.t].kind !== 'Services');
+    const h = deserializeGame(JSON.stringify(d)), c = h.countries[0];
+    const lv = {}; for (const p of h.world.provinces) for (const b of p.buildings || []) if (BUILDINGS[b.t].kind === 'Services') lv[b.t] = (lv[b.t] || 0) + b.level;
+    for (let i = 0; i < 12; i++) { tick(h); h.pending.length = 0; }
+    const dear = SERVICE_GOODS.filter(k => c.econ.prices[k] > GOODS[k].base * 3);
+    return { lv, dear, gdp: c.gdp, gdpSame: same.countries[0].gdp, bad: __sane(h) }; })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  for (const t of ['shops', 'haulage']) assert(r.lv[t] > 0, 'an old save should get its ' + t + ': ' + JSON.stringify(r.lv));
+  assert(r.dear.length <= 1, 'the services should not sit at the price ceiling a year on: ' + r.dear.join(', '));
+  assert(r.gdp > r.gdpSame * 0.9, 'an old save should not fall into a slump: ' + r.gdp + ' vs ' + r.gdpSame);
 });
 
 test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
@@ -916,15 +971,18 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
     // Only provinces both games still hold: the two wars can go differently (a lost province takes its workers with it).
     const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
+    // The jobs a call-up leaves empty (where many are out of work, the call-up takes the jobless along with the hands at work,
+    // so the work done may hardly fall; but the posts of the men taken from the works stand empty until filled).
+    const empty = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.max(0, p.jobs.laborers - p.pops.laborers) + Math.max(0, p.jobs.workers - p.pops.workers), 0);
     const steps = [];
     for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
     const M = armyManpower(a, ca);
     M.mob = ca.mobilized;
-    return { gaps, army0, steps, workA: work(a), workB: work(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
+    return { gaps, army0, steps, workA: work(a), workB: work(b), emptyA: empty(a), emptyB: empty(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
   assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
   assert(r.steps[2].army > r.army0 && r.steps[2].want > r.steps[2].army, 'a build-up should take months: ' + JSON.stringify(r.steps));
-  assert(r.workA < r.workB * 0.995, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB]);
+  assert(r.workA < r.workB * 0.995 || r.emptyA > r.emptyB + r.workB * 0.005, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB, r.emptyA, r.emptyB]);
   assert(r.M.mob && r.M.want > 0 && r.M.serving > 0 && r.M.workforce > 0, 'the manpower summary: ' + JSON.stringify(r.M));
   assert(r.bad.length === 0, r.bad.join('; '));
 });
@@ -5316,7 +5374,7 @@ test('save/load preserves mid-month credit, harvests, sticky wages, clout, trade
   assert(r.provs > 0, '_provs restored on load');
   assert(r.cloutDiff < 1e-4, 'interestClout matches pre-save value on load: ' + r.cloutDiff);
   assert(r.harvest && r.harvest.months === 8 && r.harvest.cause === 'drought', 'active bad harvest preserved across save/load');
-  assert(r.wb0 == null || Math.abs(r.wb2 - r.wb0) < 1e-3, 'sticky-wage building state preserved across save/load');
+  assert(r.wb0 == null || Math.abs(r.wb2 - r.wb0) < 1e-5 * Math.max(1, Math.abs(r.wb0)), 'sticky-wage building state preserved across save/load');
   assert(r.uniqueIds && r.sharedLeader, 'shared character references deduplicated after JSON.parse');
   assert(r.flowsNow > 0, 'bilateral trade flows seeded immediately on load');
   assert(r.dsr < 5 && r.defaults < 0.015, 'mid-month weekly step after load does not trigger fake credit defaults: ' + JSON.stringify(r));

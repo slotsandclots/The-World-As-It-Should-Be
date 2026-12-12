@@ -84,7 +84,7 @@ Object.assign(UI, {
         const gk = GOOD_KEYS[gi], ex = T.goodsOut[gi] || 0, im = T.goodsIn[gi] || 0, f = E.fulfill[gk], top = goodPartners(g, c.id, gi).buy[0], banned = !!bans[gk];
         h += `<div class="es-tile${ts.gi === gi ? ' sel' : ''}"><div class="es-tile-head"><a href="#" data-act="tsgood" data-gi="${gi}">${esc(GOODS[gk].name)}</a><span class="${f < 0.95 ? 'bad' : 'muted'}">met ${pct(f)}</span></div>
           <div class="es-row"><span class="good">▲ ${tsAmt(ex) || '—'}</span><span class="warn">▼ ${tsAmt(im) || '—'}</span></div>
-          <div class="es-row small"><span class="muted">${top ? `from ${esc(g.countries[top[0]].name)} ${pct(top[2])}` : 'no supplier'}</span><button class="micro ${banned ? 'danger' : ''}" data-act="exban" data-g="${gk}" title="${banned ? 'Lift the export ban' : 'Ban exports to keep it at home (business −2)'}">${banned ? 'Lift ban' : 'Ban'}</button></div></div>`;
+          <div class="es-row small">${LOCAL_GOODS[gk] ? '<span class="muted">a service: done at home</span></div></div>' : `<span class="muted">${top ? `from ${esc(g.countries[top[0]].name)} ${pct(top[2])}` : 'no supplier'}</span><button class="micro ${banned ? 'danger' : ''}" data-act="exban" data-g="${gk}" title="${banned ? 'Lift the export ban' : 'Ban exports to keep it at home (business −2)'}">${banned ? 'Lift ban' : 'Ban'}</button></div></div>`}`;
       }
       h += '</div></div>';
     }
