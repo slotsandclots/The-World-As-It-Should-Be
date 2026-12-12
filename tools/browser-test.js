@@ -1443,6 +1443,26 @@ const { chromium } = require('playwright');
     await drain();
   }
 
+  // Music (14q): every era plays every mood, offline, without errors, silence or clipping; the settings say what plays.
+  {
+    const m = await page.evaluate(async () => {
+      const bad = [];
+      for (const era of MUSIC_ERAS) for (const mood of Object.keys(MUSIC_MOODS)) {
+        const buf = await GameMusic.render(era.key, [[mood, 6]], 22050), d = buf.getChannelData(0);
+        let s = 0, pk = 0, nan = 0;
+        for (let i = 0; i < d.length; i++) { const x = d[i]; if (!Number.isFinite(x)) nan++; else { s += x * x; pk = Math.max(pk, Math.abs(x)); } }
+        const rms = Math.sqrt(s / d.length);
+        if (nan || rms < 0.005 || pk >= 1) bad.push(`${era.key}/${mood}: rms ${rms.toFixed(4)} peak ${pk.toFixed(2)} nan ${nan}`);
+      }
+      UI.showSettingsModal();
+      const now = (document.querySelector('#set-music-now') || {}).textContent || '';
+      UI.closeAllModals();
+      return { bad, now };
+    });
+    if (m.bad.length) errors.push('Music should sound in every era and mood, below clipping: ' + m.bad.join('; '));
+    if (!/^(Playing .* on .*\(\d{4}\): .+\.|Music is off\.)$/.test(m.now)) errors.push('The settings should say what music plays and why: ' + m.now);
+  }
+
   console.log(`3D map: ${map3d}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
   if (HTTP) {
