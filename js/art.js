@@ -198,8 +198,8 @@ const EVENT_SCENES = {
   goalProposed: 'parliament', goalSlipping: 'press', goalMet: 'city', goalMissed: 'press',
 };
 
-// Painted oil-plate files under assets/events/<plate>.webp (with SVG fallback beneath).
-// Every key maps to an existing plate on disk so zero 404 errors can occur.
+// The painted plate each scene borrows until it has its own (assets/events/<scene>.webp; scenePlateSrc
+// below asks for the scene's own plate first). Only plates listed in js/art-manifest.js are requested.
 const SCENE_PLATES = {
   crowd: 'crowd', revolution: 'crowd', city: 'crowd',
   parliament: 'parliament', election: 'parliament', courtroom: 'parliament', university: 'parliament',
@@ -215,7 +215,8 @@ const SCENE_PLATES = {
 };
 
 // An illustrated banner: painted plate (assets/events/*.webp) with procedural SVG underneath as instant fallback.
-function sceneSVG(kind, seed) {
+// eventId (optional): the event the banner is for, whose own painting is shown where there is one.
+function sceneSVG(kind, seed, eventId) {
   const rng = makeRng(String(seed || kind));
   const W = 720, H = 200;
   const skyKey = { crowd: 'dusk', parliament: 'dawn', army: 'fire', factory: 'gold', city: 'night', storm: 'storm', temple: 'gold', palace: 'dusk', harbor: 'dawn', war: 'fire', election: 'dawn', peace: 'day', revolution: 'fire', bank: 'storm', harvest: 'gold', diplomacy: 'dawn', press: 'night', university: 'dawn', slums: 'storm', rail: 'gold', mine: 'dusk', courtroom: 'dawn', spy: 'night' }[kind] || 'dusk';
@@ -453,9 +454,94 @@ function sceneSVG(kind, seed) {
   g += fg;
   g += `<linearGradient id="${id}v" x1="0" y1="0" x2="0" y2="1"><stop offset=".8" stop-color="#121a26" stop-opacity="0"/><stop offset="1" stop-color="#121a26" stop-opacity=".9"/></linearGradient><rect width="${W}" height="${H}" fill="url(#${id}v)"/>`;
   const svg = `<svg class="scene scene-fb" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${g}</svg>`;
-  const plate = SCENE_PLATES[kind];
-  if (!plate) return svg;
-  return `<div class="scene-wrap">${svg}<img class="scene scene-img" src="assets/events/${plate}.webp" alt="" decoding="async" onload="this.classList.add('loaded')" onerror="this.remove()"></div>`;
+  const src = scenePlateSrc(kind, eventId);
+  if (!src) return svg;
+  return `<div class="scene-wrap">${svg}<img class="scene scene-img" src="${src}" alt="" decoding="async" onload="this.classList.add('loaded')" onerror="this.remove()"></div>`;
 }
 
 function sceneForEvent(id) { return EVENT_SCENES[id] || 'city'; }
+
+// ------------------------------------------------------------------ painted art on disk
+
+// The painted pictures that exist (js/art-manifest.js, made by tools/art-manifest.js from assets/), so the
+// game asks only for files that are there. A slot without its picture shows the drawn placeholder.
+const ART_HAVE = {};
+function artHas(kind, key) {
+  if (typeof ART_FILES === 'undefined' || !ART_FILES[kind]) return false;
+  if (!ART_HAVE[kind]) ART_HAVE[kind] = new Set(ART_FILES[kind]);
+  return ART_HAVE[kind].has(key);
+}
+function artPath(kind, key) { return artHas(kind, key) ? `${ART_DIRS[kind]}/${key}.webp` : null; }
+
+// The picture an event's banner shows, most particular first: the event's own painting
+// (assets/events/by-event/<id>.webp), the scene's own plate (assets/events/<scene>.webp), then the
+// plate the scene borrows today (SCENE_PLATES). Null: the drawn scene alone.
+function scenePlateSrc(kind, eventId) {
+  return (eventId && artPath('events', eventId)) || artPath('plates', kind) || (SCENE_PLATES[kind] && artPath('plates', SCENE_PLATES[kind])) || null;
+}
+
+// ------------------------------------------------------------------ goods and buildings
+
+// Drawn ink glyphs for every good (24 x 24, stroked): the placeholders until the painted icons
+// (assets/goods/<good>.webp) exist. Each shows the thing itself: a sheaf, a fish, a lump of coal.
+const GOOD_GLYPHS = {
+  grain: 'M12 21V9M12 9c-2-2-2-5 0-7 2 2 2 5 0 7M12 13c-3 0-5-2-5-5 3 0 5 2 5 5M12 13c3 0 5-2 5-5-3 0-5 2-5 5M12 17c-3 0-5-2-5-5 3 0 5 2 5 5M12 17c3 0 5-2 5-5-3 0-5 2-5 5',
+  fish: 'M3 12c3-4 8-5 12-3l5-3v12l-5-3c-4 2-9 1-12-3zM8 11h.01',
+  meat: 'M14 4a6 6 0 016 6c0 4-4 7-8 7l-3 3a2 2 0 11-3-1 2 2 0 11-1-3l3-3c0-5 2-9 6-9z',
+  fiber: 'M8 21c0-6 1-12 4-18M12 21V3M16 21c0-6-1-12-4-18M7 14h10',
+  timber: 'M4 9h12a2 2 0 010 4H4a2 2 0 010-4zM6 15h12a2 2 0 010 4H6a2 2 0 010-4zM16 11h.01M18 17h.01',
+  coal: 'M4 17l3-5 4 1 2-4 4 2 3 6-3 3H7zM9 14l2 2M14 12l1 3',
+  iron: 'M5 18l2-8 5-4 6 3 2 7-4 3H8zM9 11l3 3 4-2',
+  oil: 'M12 3c3 5 6 8 6 12a6 6 0 01-12 0c0-4 3-7 6-12zM9 15a3 3 0 003 3',
+  cotton: 'M12 21v-7M9 10a3 3 0 113-3 3 3 0 113 3 3 3 0 11-3 3 3 3 0 11-3-3z',
+  wool: 'M5 12a7 5 0 1014 0 7 5 0 10-14 0M7 9c3 2 7 2 10 0M7 15c3-2 7-2 10 0',
+  salt: 'M4 19h16l-5-10-3 3-2-4zM12 5h.01M9 4h.01M15 4h.01',
+  sulfur: 'M12 3l6 6-6 12-6-12zM6 9h12M12 3v18',
+  stone: 'M3 20h8v-6H3zM13 20h8v-6h-8zM8 14h8V8H8z',
+  lumber: 'M3 7h18v4H3zM3 13h18v4H3zM7 7v4M15 13v4',
+  cloth: 'M7 3h11v14H7M5 5a2 2 0 014 0v14a2 2 0 01-4 0zM18 17l2 4H9',
+  paper: 'M6 3h9l4 4v14H6zM15 3v4h4M9 11h7M9 15h7',
+  cement: 'M7 4h10l2 4v12H5V8zM5 8h14M9 13h6',
+  chemicals: 'M9 3h6M10 3v6L4.5 19a1.5 1.5 0 001.3 2h12.4a1.5 1.5 0 001.3-2L14 9V3M7 15h10',
+  fertilizer: 'M12 21v-9M12 12c0-4 3-6 7-6 0 4-3 6-7 6zM12 15c0-3-2-5-6-5 0 3 2 5 6 5zM5 21h14',
+  explosives: 'M8 9h8v12H8zM12 9V6c0-2 2-3 4-2M18 2v2M20 4h-2M8 13h8',
+  steel: 'M3 6h18M3 18h18M12 6v12M8 6v2M16 6v2M8 18v-2M16 18v-2',
+  tools: 'M14 4l6 6-3 3-6-6zM12 9l-8 8 3 3 8-8',
+  fuel: 'M6 6h10l3 3v12H6zM9 6V3h4v3M9 12l6 5M15 12l-6 5',
+  clothes: 'M8 4l4 2 4-2 5 4-3 3-2-1v11H8V10l-2 1-3-3z',
+  furniture: 'M7 3v18M7 12h10v9M7 16h10',
+  consumer: 'M4 7h16v12H4zM8 3l4 4 4-4M7 10h7v6H7zM17 11h.01M17 14h.01',
+  luxuries: 'M6 9l3-5h6l3 5-6 11zM6 9h12M10 4l2 5 2-5',
+  cannedFood: 'M6 6a6 2 0 0012 0 6 2 0 00-12 0v12a6 2 0 0012 0V6M6 11h12',
+  fineClothes: 'M8 3h8v11H8zM4 14h16M8 10h8',
+  arms: 'M3 17L16 4l2 2-3 3 3 3-2 2-3-3-6 6H4zM6 14l3 3',
+};
+// The roof over a building's glyph, by kind: a barn, a pithead frame, a works with a chimney.
+const BUILDING_ROOFS = {
+  Agriculture: 'M2 9l10-6 10 6',
+  Extraction: 'M4 9l8-6 8 6M12 3v4',
+  Industry: 'M2 9V5l5 3V5l5 3V5l5 3V2h3v7',
+};
+
+// A good's icon: its painted picture where there is one, otherwise the drawn glyph.
+function goodIcon(gk, size) {
+  size = size || 16;
+  const name = typeof GOODS !== 'undefined' && GOODS[gk] ? GOODS[gk].name : gk;
+  const src = artPath('goods', gk);
+  if (src) return `<img class="gicon" src="${src}" width="${size}" height="${size}" alt="" title="${esc(name)}" decoding="async">`;
+  const d = GOOD_GLYPHS[gk];
+  if (!d) return '';
+  return `<svg class="gicon ph" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><title>${esc(name)}</title><path d="${d}"/></svg>`;
+}
+
+// A building's icon: its painted picture, otherwise its roof over the glyph of what it makes.
+function buildingIcon(t, size) {
+  size = size || 18;
+  const def = typeof BUILDINGS !== 'undefined' && BUILDINGS[t];
+  if (!def) return '';
+  const src = artPath('buildings', t);
+  if (src) return `<img class="bicon" src="${src}" width="${size}" height="${size}" alt="" title="${esc(def.name)}" decoding="async">`;
+  const out = Object.keys(def.out)[0], d = GOOD_GLYPHS[out] || '';
+  return `<svg class="bicon ph" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><title>${esc(def.name)}</title>` +
+    `<path d="${BUILDING_ROOFS[def.kind] || BUILDING_ROOFS.Industry}" opacity=".7"/><g transform="translate(5.5 9.5) scale(.55)"><path d="${d}"/></g><path d="M2 22h20" opacity=".5"/></svg>`;
+}

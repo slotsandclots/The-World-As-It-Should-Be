@@ -84,7 +84,7 @@ Object.assign(UI, {
       const partnerBits = [];
       if (top) partnerBits.push(`<span title="Main supplier">${swatch(g.countries[top[0]])} ${esc(g.countries[top[0]].name)} <span class="muted">${pct(top[2])}</span></span>`);
       if (dn) partnerBits.push(`<span class="muted" title="Depends on us for ${pct(dn[2])} of its imports">→ ${esc(g.countries[dn[0]].name)} ${pct(dn[2])}${dep.length > 1 ? ` +${dep.length - 1}` : ''}</span>`);
-      rows += `<tr><td><a href="#" data-act="tradegood" data-gi="${gi}">${esc(GOODS[gk].name)}</a></td>
+      rows += `<tr><td><a href="#" data-act="tradegood" data-gi="${gi}">${goodIcon(gk, 14)} ${esc(GOODS[gk].name)}</a></td>
         <td class="${ex ? 'good' : 'muted'} num">${ex ? fmtV(ex) : '—'}</td>
         <td class="${im ? 'warn' : 'muted'} num">${im ? fmtV(im) : '—'}</td>
         <td class="small trade-partner">${partnerBits.length ? partnerBits.join('<br>') : '<span class="muted">—</span>'}</td>
