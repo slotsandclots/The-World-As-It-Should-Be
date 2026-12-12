@@ -15,8 +15,15 @@
 //                   colonial administration rules directly and holds tighter.
 // Step 1: taxes read it (the share collected, p._reach, read where pops pay in economy.js), in place of
 // the reach of the state, the nation-wide cut for unintegrated land, the 5% federal cut and the
-// designations' tax rates. What is not collected stays with the people there. Not saved: recomputed
-// each month (p._control, p._ctlWhy, p._ctlBase, p._reach).
+// designations' tax rates. What is not collected stays with the people there.
+// Step 2: soldiers and crackdowns read it. The state enlists men where it holds the registers (p._draft:
+// the share of a province's men it can call up, read by armyTarget in sim.js and by recruiting in
+// economy.js), in place of the halving for unintegrated and autonomous land; and its police bite where it
+// holds the province (p._bite, read by repression against unrest in sim.js and balance.js, and by the
+// crackdowns on movements and separatists). The administration is the officials actually at their posts
+// in each province (p.fill.officials, economy.js), so where too few have the schooling to staff it, it
+// is spread thinner. Not saved: recomputed each month (p._control, p._ctlWhy, p._ctlBase, p._reach,
+// p._draft, p._bite, c._draftShare, c._bite).
 const CONTROL = {
   FULL: 80,          // control at or above which the state collects its taxes in full
   FLOOR: 0.4,        // the least share of the taxes collected, however weak the hold
@@ -32,6 +39,7 @@ const CONTROL = {
   GRIEVANCE: 20,     // × its minorities' grievance (0–1)
   AUTONOMY_CAP: 65,  // local rulers govern an autonomous region: the centre holds it no tighter than this
   COLONIAL: 12,      // a colonial administration's direct rule adds this
+  GARRISON: 10,      // a garrison of one soldier for every hundred of the people adds this (colonize.js)
   OCCUPIED_CAP: 45,  // a province held by enemy soldiers
   FEDERAL: 0.95,     // in a federation the state governments keep 5% of the taxes, spent in their provinces
 };
@@ -70,8 +78,12 @@ function distancePoints(d) {
   return isFinite(d) ? Math.min(CONTROL.DIST_MAX, CONTROL.DIST * Math.max(0, d - REACH.FREE)) : CONTROL.DIST_MAX;
 }
 
+// How firmly the state holds a province at a level of control (0–1): full at CONTROL.FULL, falling in
+// step below it. The same hold collects the taxes, finds the men on the registers and lets the police
+// reach the people (step 2).
+function holdAt(ctl) { return clamp(ctl / CONTROL.FULL, 0, 1); }
 // The share of taxes collected at a level of control.
-function collectAt(ctl) { return clamp(ctl / CONTROL.FULL, CONTROL.FLOOR, 1); }
+function collectAt(ctl) { return Math.max(CONTROL.FLOOR, holdAt(ctl)); }
 
 // Control from its parts: the base (everything but distance) less distance, capped by status.
 function controlFrom(p, distPts) {
@@ -91,7 +103,7 @@ function updateControl(game, c, provs) {
   provs = provs || (c._provs || game.world.provinces).filter(p => p.owner === c.id);
   if (!provs.length) return;
   const ref = adminYardstick(game), cap = adminCapacity(c);
-  const adminPts = ref > 0 ? CONTROL.ADMIN_MAX * clamp(1 - cap / ref, 0, 1) : 0;
+  let draftPop = 0, bitePop = 0, pop = 0;
   const seats = c.federal ? federalSeatPaths(game, c, provs) : null;
   const seps = c.separatists || {};
   for (const p of provs) {
@@ -123,11 +135,18 @@ function updateControl(game, c, provs) {
     const moodU = CONTROL.UNREST * unrest, moodG = CONTROL.GRIEVANCE * (p.grievance || 0);
     if (moodU > 0.5) why.push(['unrest', moodU, Math.round(unrest)]);
     if (moodG > 0.5) why.push(['grievance', moodG, p.grievance]);
-    if (adminPts > 0.5) why.push(['admin', adminPts, cap / ref]);
+    // The administration where it is: the nation's, as far as the officials' posts here are filled
+    // (officials need higher education: a province without it staffs fewer, economy.js).
+    const staffed = p.fill && p.fill.officials != null ? clamp(p.fill.officials, 0, 1) : 1;
+    const adminPts = ref > 0 ? CONTROL.ADMIN_MAX * clamp(1 - cap * staffed / ref, 0, 1) : 0;
+    p._ctlStaffed = staffed;
+    if (adminPts > 0.5) why.push(['admin', adminPts, cap * staffed / ref, staffed]);
     if (distPts > 0.5) why.push(['distance', distPts, d]);
     // Status.
     let base = 100 - adminPts - belong - moodU - moodG, capAt = 100;
     if (p.designation === 'colonial') { base += CONTROL.COLONIAL; why.push(['colonial', -CONTROL.COLONIAL]); }
+    // Soldiers stationed there hold it (colonize.js): one for every hundred of its people holds it fully.
+    if (c.colonies && typeof garrisonHold === 'function') { const gh = garrisonHold(c, p); if (gh > 0.01) { base += CONTROL.GARRISON * gh; why.push(['garrison', -CONTROL.GARRISON * gh, Math.round(c.colonies.gar[p.id].men)]); } }
     if (p.designation === 'autonomous') capAt = CONTROL.AUTONOMY_CAP;
     if (p.occ != null && p.occ !== c.id) capAt = Math.min(capAt, CONTROL.OCCUPIED_CAP);
     p._ctlBase = base; p._ctlCap = capAt;
@@ -136,7 +155,23 @@ function updateControl(game, c, provs) {
     p._control = ctl;
     p._ctlWhy = why.sort((a, b) => b[1] - a[1]);
     p._reach = taxShareAt(c, p, ctl);
+    // Step 2: the men the state can enlist here and how far its police reach.
+    p._draft = p._bite = holdAt(ctl);
+    pop += p.pop || 0; draftPop += p._draft * (p.pop || 0); bitePop += p._bite * (p.pop || 0);
   }
+  c._draftShare = pop > 0 ? draftPop / pop : 1;
+  c._bite = pop > 0 ? bitePop / pop : 1;
+}
+
+// The share of a province's men the state can call up (1 where control is unknown).
+function provDraft(p) { return p && p._draft != null ? p._draft : 1; }
+// How far the state's police reach in a province (0–1).
+function provBite(p) { return p && p._bite != null ? p._bite : 1; }
+// How far a crackdown reaches over a set of provinces (a separatist region): their hold, by people.
+function biteOver(provs) {
+  let w = 0, s = 0;
+  for (const p of provs || []) { w += p.pop || 0; s += provBite(p) * (p.pop || 0); }
+  return w > 0 ? s / w : 1;
 }
 
 // What the reach would be with another path cost (for the ministries weighing a line, infra.js).
@@ -165,7 +200,7 @@ function controlWhyText(game, c, p) {
     const n = Math.round(x);
     let t = null;
     if (k === 'distance') t = isFinite(v) ? `${v.toFixed(1)} provinces of road from the ${p._ctlSeat ? "state's seat" : 'capital'}` : 'cut off from the capital';
-    else if (k === 'admin') t = `the administration spread thin (${Math.round(v * 100)}% of the world's middle nation per province)`;
+    else if (k === 'admin') t = `the administration spread thin (${Math.round(v * 100)}% of the world's middle nation per province${p._ctlStaffed != null && p._ctlStaffed < 0.95 ? `; ${Math.round(p._ctlStaffed * 100)}% of the officials' posts here filled` : ''})`;
     else if (k === 'conquest') t = v != null ? `conquered ${v} year${v === 1 ? '' : 's'} ago, not yet integrated` : 'not yet integrated';
     else if (k === 'separatism') t = `separatists, ${v}% support`;
     else if (k === 'culture') t = `${Math.round(v * 100)}% of another culture`;
@@ -173,6 +208,7 @@ function controlWhyText(game, c, p) {
     else if (k === 'unrest') t = `unrest ${v}`;
     else if (k === 'grievance') t = `minorities' grievance ${Math.round(v * 100)}`;
     else if (k === 'colonial') t = 'colonial administration rules directly';
+    else if (k === 'garrison') t = `a garrison of ${v.toLocaleString('en-US')} soldiers`;
     else if (k === 'autonomous') t = `autonomous region: local rulers govern (at most ${v}%)`;
     else if (k === 'occupied') t = `occupied (at most ${v}%)`;
     if (t) out.push({ text: t, pts: k === 'autonomous' || k === 'occupied' ? null : -n, key: k });

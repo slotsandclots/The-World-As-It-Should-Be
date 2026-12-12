@@ -29,6 +29,7 @@ const MAP3D = {
   PITCH_NEAR: 32,     // degrees above horizon zoomed in (Imperator / Victoria 3 diorama angle)
   TILT_RANGE: 24,     // right-/shift-drag tilt offset range
   MIN_DIST: 11,       // deep regional close-up for cities, forests, rivers & roads
+  CITY_SLICE_MS: 6,   // the yearly towns rebuild: milliseconds of it per frame
   EASE: 11,           // responsive camera smoothing
 };
 
@@ -180,6 +181,8 @@ class Map3D {
 
   setWorld(world) {
     this.world = world;
+    this._cityJob = null;
+    this._cityAgain = null;
     this._cityMills = null;
     this._ownerSig = null;
     this._citySig = null;
@@ -940,11 +943,45 @@ class Map3D {
   // Handcrafted multi-material 3D Victorian cities with urban plazas, domed capitols, Gothic cathedrals,
   // non-overlapping radial townhouse districts, smoking brick factories, coastal harbors, rural farmsteads/windmills,
   // and arched stone / iron-truss river bridges (all in a single batched GPU draw call).
+  // Built at once (a new world's first towns); a rebuild over the following frames is _startCityJob.
   buildCitiesMesh(game) {
-    this.disposeMesh('citiesMesh');
-    if (!this.world || !game || typeof createWorldModelBuilder !== 'function') return;
+    this._cityJob = null;
+    this._cityAgain = null;
+    const it = this._cityBuild(game);
+    while (!it.next().done) { /* every step at once */ }
+  }
 
-    const { W, H, provOf, provinces } = this.world;
+  // The yearly rebuild, while the towns are already standing: a few milliseconds a frame (_stepCityJob, from
+  // frameMap), the old towns shown until the new ones are ready, so the new year never freezes the map.
+  // A rebuild asked for while one is under way waits for it to finish (at the fastest speed a railway can change
+  // every month, faster than a rebuild takes, and restarting each time would never finish one).
+  _startCityJob(game) {
+    if (this._cityJob) { this._cityAgain = game; return; }
+    this._cityJob = { it: this._cityBuild(game) };
+    this.dirty = true;
+  }
+
+  _stepCityJob() {
+    const job = this._cityJob, t0 = performance.now();
+    while (performance.now() - t0 < MAP3D.CITY_SLICE_MS) {
+      if (job.it.next().done) {
+        if (this._cityJob !== job) return;
+        this._cityJob = null;
+        const again = this._cityAgain;
+        this._cityAgain = null;
+        if (again) this._startCityJob(again);
+        return;
+      }
+      if (this._cityJob !== job) return;
+    }
+  }
+
+  // The towns' geometry, a province at a time (a generator: each yield is a place to pause), swapped in at the end.
+  *_cityBuild(game) {
+    const world = this.world;
+    if (!world || !game || typeof createWorldModelBuilder !== 'function') { this.disposeMesh('citiesMesh'); return; }
+
+    const { W, H, provOf, provinces } = world;
     const caps = new Set();
     const greatPowers = new Set();
     const alive = game.countries.filter(c => c.alive);
@@ -1072,6 +1109,7 @@ class Map3D {
           stampFarmstead(B, cx, cy, cz, rotR, 0.42, p.id);
         }
       }
+      yield;
     }
 
     // Modeled 3D arched stone & riveted-iron truss bridges where roads/railways cross rivers!
@@ -1087,8 +1125,15 @@ class Map3D {
       stampBridge(B, br.x, by, br.z, br.yaw, br.span, true);
     }
 
+    // The arrays become the geometry's attributes one per step (on a large world each is a few hundred thousand points).
+    let geo = null;
     if (B.count > 0) {
-      const geo = B.toGeometry(false);
+      geo = new THREE.BufferGeometry();
+      for (const [name, arr] of B.attributeArrays()) { yield; geo.setAttribute(name, new THREE.Float32BufferAttribute(arr, 3)); }
+    }
+    if (this.world !== world) { if (geo) geo.dispose(); return; }
+    this.disposeMesh('citiesMesh');
+    if (geo) {
       const mat = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
         vertexShader: MAP3D_MODEL_VERT,
@@ -1106,6 +1151,7 @@ class Map3D {
     this._cityMills = new Map();
     for (const e of staticEmitters) if (e.prov != null) this._cityMills.set(e.prov, e);
     if (this.life) this.life.snap = null;
+    this.dirty = true;
   }
 
   // ------------------------------------------------------------------ life on the map (ROADMAP 14i step 6)
@@ -1377,7 +1423,9 @@ class Map3D {
     const citySig = `${Math.floor((game.month || 0) / 12)}|${game.countries.map(c => c.alive ? c.capital : -1).join(',')}`;
     if (this._citySig !== citySig) {
       this._citySig = citySig;
-      this.buildCitiesMesh(game);
+      // The first towns of a world at once; a new year's towns over the next frames, the old ones shown meanwhile.
+      if (this.citiesMesh && typeof requestAnimationFrame === 'function') this._startCityJob(game);
+      else this.buildCitiesMesh(game);
     }
 
     // Update seasonal atmosphere phase and subtle annual sun inclination shift.
@@ -1536,6 +1584,7 @@ class Map3D {
   }
 
   frameMap(t) {
+    if (this._cityJob) this._stepCityJob();
     const dt = Math.min(0.08, ((t - (this.last || t)) || 16) / 1000);
     this.last = t;
     // Smooth WASD / Arrow-key panning proportional to camera height.

@@ -249,7 +249,9 @@ function enactDemand(game, c, k) {
 function suppressMovement(game, c, k) {
   const m = c.movements[k];
   const backlash = m.radicalism > 60;
-  m.support *= 0.6;
+  // The police break up the movement where they reach (control, step 2): in land the state barely
+  // holds its people carry on.
+  m.support *= 1 - 0.4 * (c._bite != null ? c._bite : 1);
   m.angry = (m.angry || 0) + 15;
   if (m.leader && game.rng.chance(0.5)) m.leader = null;
   adjust(c, { freedom: -6, intelligentsia: -5, unrest: backlash ? 10 : -5 });

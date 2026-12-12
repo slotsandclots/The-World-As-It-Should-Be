@@ -57,6 +57,30 @@ function sampleRiverCarve(carve, x, z) {
 }
 
 // Detect exact road/rail-over-river crossings to place arched stone & iron truss bridges.
+// The river segments of a world, numbered in the rivers' order and listed by the one-tile grid cells their boxes
+// touch (cached: the rivers are drawn once per world, while the railways that cross them change).
+const RIVER_GRIDS = new WeakMap();
+function riverSegmentGrid(riverPaths) {
+  let G = RIVER_GRIDS.get(riverPaths);
+  if (G) return G;
+  const from = [], to = [], cells = new Map();
+  for (const rpts of riverPaths) for (let j = 0; j < rpts.length - 1; j++) {
+    const c = rpts[j], d = rpts[j + 1], s = from.length;
+    from.push(c); to.push(d);
+    for (let gy = Math.floor(Math.min(c[1], d[1])); gy <= Math.floor(Math.max(c[1], d[1])); gy++) {
+      for (let gx = Math.floor(Math.min(c[0], d[0])); gx <= Math.floor(Math.max(c[0], d[0])); gx++) {
+        const k = gx * 65536 + gy;
+        let list = cells.get(k);
+        if (!list) cells.set(k, list = []);
+        list.push(s);
+      }
+    }
+  }
+  G = { from, to, cells, seen: new Uint32Array(from.length), stamp: 0 };
+  RIVER_GRIDS.set(riverPaths, G);
+  return G;
+}
+
 function findRiverCrossings(roadEdges, riverPaths) {
   const bridges = [];
   if (!roadEdges || !riverPaths || !roadEdges.length || !riverPaths.length) return bridges;
@@ -72,23 +96,33 @@ function findRiverCrossings(roadEdges, riverPaths) {
     }
     return null;
   };
+  // The river segments by grid cell (one tile), so each road segment only tests the river segments near it;
+  // the candidates are taken in the rivers' own order, so the bridges are the same as testing every pair.
+  const G = riverSegmentGrid(riverPaths), seen = G.seen;
+  const cand = [];
   for (let ei = 0; ei < roadEdges.length; ei++) {
     const pts = roadEdges[ei].pts;
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i], b = pts[i + 1];
       const minX = Math.min(a[0], b[0]) - 0.5, maxX = Math.max(a[0], b[0]) + 0.5;
       const minZ = Math.min(a[1], b[1]) - 0.5, maxZ = Math.max(a[1], b[1]) + 0.5;
-      for (const rpts of riverPaths) {
-        for (let j = 0; j < rpts.length - 1; j++) {
-          const c = rpts[j], d = rpts[j + 1];
-          if (Math.max(c[0], d[0]) < minX || Math.min(c[0], d[0]) > maxX ||
-              Math.max(c[1], d[1]) < minZ || Math.min(c[1], d[1]) > maxZ) continue;
-          const hit = segHit(a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1]);
-          if (!hit) continue;
-          if (bridges.some(br => Math.hypot(br.x - hit.x, br.z - hit.z) < 1.2)) continue;
-          const rw = ((c[2] || 0.10) + (d[2] || 0.10)) * 0.5;
-          bridges.push({ x: hit.x, z: hit.z, yaw: hit.yaw, span: clamp(rw * 3.4, 0.48, 1.05), edgeIdx: ei });
-        }
+      cand.length = 0;
+      G.stamp++;
+      for (let gy = Math.floor(minZ); gy <= Math.floor(maxZ); gy++) for (let gx = Math.floor(minX); gx <= Math.floor(maxX); gx++) {
+        const list = G.cells.get(gx * 65536 + gy);
+        if (list) for (const s of list) if (seen[s] !== G.stamp) { seen[s] = G.stamp; cand.push(s); }
+      }
+      if (!cand.length) continue;
+      cand.sort((x, y) => x - y);
+      for (const s of cand) {
+        const c = G.from[s], d = G.to[s];
+        if (Math.max(c[0], d[0]) < minX || Math.min(c[0], d[0]) > maxX ||
+            Math.max(c[1], d[1]) < minZ || Math.min(c[1], d[1]) > maxZ) continue;
+        const hit = segHit(a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1]);
+        if (!hit) continue;
+        if (bridges.some(br => Math.hypot(br.x - hit.x, br.z - hit.z) < 1.2)) continue;
+        const rw = ((c[2] || 0.10) + (d[2] || 0.10)) * 0.5;
+        bridges.push({ x: hit.x, z: hit.z, yaw: hit.yaw, span: clamp(rw * 3.4, 0.48, 1.05), edgeIdx: ei });
       }
     }
   }
@@ -416,6 +450,12 @@ function createWorldModelBuilder(batched) {
       g.setAttribute('aMat', new THREE.Float32BufferAttribute(mat, 3));
       if (batched) g.setAttribute('aAnchor', new THREE.Float32BufferAttribute(anchor, 3));
       return g;
+    },
+    // The same attributes as toGeometry, as [name, array] pairs, for a geometry built a step at a time.
+    attributeArrays() {
+      const out = [['position', pos], ['normal', norm], ['aColor', col], ['aMat', mat]];
+      if (batched) out.push(['aAnchor', anchor]);
+      return out;
     },
     get count() { return pos.length / 3; },
   };
