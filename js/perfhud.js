@@ -72,7 +72,7 @@ const Perf = {
     ];
     if (m && m.active) {
       const info = m.gl.info.render;
-      lines.push(`3D  resolution x${m.gl.getPixelRatio()} (full x${m.fullPR})  ${(info.triangles / 1e6).toFixed(2)}M triangles  ${info.calls} draws`);
+      lines.push(`${m.globe && m.globe.on ? 'Globe' : '3D '} resolution x${m.gl.getPixelRatio()} (full x${m.fullPR})  ${(info.triangles / 1e6).toFixed(2)}M triangles  ${info.calls} draws`);
       if (m.gpuName) lines.push(`    ${m.gpuName.slice(0, 60)}`);
     } else lines.push('2D map');
     for (const [k, s] of Object.entries(this.stats)) {
