@@ -182,6 +182,7 @@ class Map3D {
   setWorld(world) {
     this.world = world;
     this._cityJob = null;
+    this._cityAgain = null;
     this._cityMills = null;
     this._ownerSig = null;
     this._citySig = null;
@@ -945,13 +946,17 @@ class Map3D {
   // Built at once (a new world's first towns); a rebuild over the following frames is _startCityJob.
   buildCitiesMesh(game) {
     this._cityJob = null;
+    this._cityAgain = null;
     const it = this._cityBuild(game);
     while (!it.next().done) { /* every step at once */ }
   }
 
   // The yearly rebuild, while the towns are already standing: a few milliseconds a frame (_stepCityJob, from
   // frameMap), the old towns shown until the new ones are ready, so the new year never freezes the map.
+  // A rebuild asked for while one is under way waits for it to finish (at the fastest speed a railway can change
+  // every month, faster than a rebuild takes, and restarting each time would never finish one).
   _startCityJob(game) {
+    if (this._cityJob) { this._cityAgain = game; return; }
     this._cityJob = { it: this._cityBuild(game) };
     this.dirty = true;
   }
@@ -959,7 +964,14 @@ class Map3D {
   _stepCityJob() {
     const job = this._cityJob, t0 = performance.now();
     while (performance.now() - t0 < MAP3D.CITY_SLICE_MS) {
-      if (job.it.next().done) { if (this._cityJob === job) this._cityJob = null; return; }
+      if (job.it.next().done) {
+        if (this._cityJob !== job) return;
+        this._cityJob = null;
+        const again = this._cityAgain;
+        this._cityAgain = null;
+        if (again) this._startCityJob(again);
+        return;
+      }
       if (this._cityJob !== job) return;
     }
   }

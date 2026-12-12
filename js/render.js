@@ -270,6 +270,8 @@ class MapRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    // A lost and restored canvas is blank: the next paint must cover all of it, not only what changed.
+    if (canvas.addEventListener) canvas.addEventListener('contextrestored', () => { if (this.base) this.base.pkey = null; });
     this.world = null;
     this._2dReady = false;
   }
@@ -722,7 +724,7 @@ class MapRenderer {
     if (!rects) {
       // The whole raster: where owners changed, the owner of each pixel, the border pixels and the distance from a
       // border; then every pixel.
-      let moved = !prev || !F.own || prev.length !== key.length;
+      let moved = forceFull || !prev || !F.own || prev.length !== key.length;
       for (let p = 0; p < n && !moved; p++) if (key[p * KS + 6] !== prev[p * KS + 6]) moved = true;
       if (moved) this._updateBorders(F, owner, null, cap);
       rects = [[0, 0, FW, FH]];
@@ -856,6 +858,7 @@ class MapRenderer {
   attachDetail(canvas, wrap) {
     this.dCanvas = canvas;
     this.dCtx = canvas.getContext('2d');
+    canvas.addEventListener('contextrestored', () => { if (this.detail) this.detail.F.pkey = null; });
     this.dWrap = wrap;
     this.dView = { z: 1, x: 0, y: 0 };
     this.detail = null;
