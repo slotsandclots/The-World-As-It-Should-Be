@@ -491,10 +491,17 @@ const { chromium } = require('playwright');
     btn.click();
     const ok = !!c.reform; UI.tab = 'legislature'; UI.renderTab();
     const shown = /Bill under debate/.test((document.querySelector('#tab-body') || {}).textContent || '');
+    // In a parliament, the reform card shows each party's vote (and a promise beside a party against that would take one).
+    const free = GOVS[c.gov].elections === 'free' && c.lastElection && !c.lastElection.sham;
+    const votes = free ? lawVoters(App.game, c, c.reform.cat, c.reform.opt) : [];
+    const card = document.querySelector('#tab-body .law-voters');
+    const rows = card ? [...card.querySelectorAll('.kv')].filter(r => /seats/.test(r.textContent)).length : 0;
+    const promiseOk = !free || votes.every(v => v.yes || lawPromiseRefusal(App.game, c, v) || !lawPromiseTerm(App.game, c, v)) || !!(card && card.querySelector('[data-act="lawact"][data-a="promise"]'));
     lawAction(App.game, 'abandon'); UI.lawPick = null; UI.renderTab();
-    return { ok, shown };
+    return { ok, shown, free, parties: votes.length, rows, promiseOk };
   });
   if (!legReform.skip && (legReform.err || !legReform.ok || !legReform.shown)) errors.push('A reform could not be proposed from the Legislature: ' + JSON.stringify(legReform));
+  if (!legReform.skip && legReform.free && (legReform.rows !== legReform.parties || !legReform.promiseOk)) errors.push('The reform card should show each party\'s vote and the promises on offer: ' + JSON.stringify(legReform));
   // The minimum wage (4c, step 4): its reform card shows who the floor would lift, and the Economy tab shows the law in force.
   const minW = await page.evaluate(() => {
     const c = App.game.countries[App.game.player];
