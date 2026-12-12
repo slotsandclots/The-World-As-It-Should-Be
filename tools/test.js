@@ -8403,12 +8403,15 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
       if (e && e.warriors != null) failed = q.owner < 0 && (g.chronicle || []).some(r => r.t === 'expedition' && r.d.prov === q.id && r.d.failed);
     }
     // AI nations claim land by the same rules.
-    for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
-    const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
-    // An army cut below the men abroad takes them from the expeditions and garrisons alike.
-    const big = g.countries.filter(x => x.alive && colonialMen(x) > 100).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
+    // An army cut below the men abroad takes them from the expeditions and garrisons alike: tried on the first nation
+    // with a hundred men abroad in these years (which nation, and when, follows this world's random path).
     let fits = null;
-    if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
+    for (let m = 0; m < 96; m++) {
+      tick(g); g.pending.length = 0;
+      const big = fits == null && g.countries.filter(x => x.alive && colonialMen(x) > 100).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
+      if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
+    }
+    const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
     return { quiet, ok: res.ok, msg: res.msg, again: again.ok, men: plan.men, lightMen: light.men, farWhy, weaker: str1 < str0, paid: tr0 - tr1, cost: plan.cost / 1e6,
       months, owned: p.owner === c.id, core: p.core === c.id, gar: !!gar, men, dead: g.stats.colonySoldiersDead || 0, ownWhy, readOnly, killed: rec ? rec.d.killed + rec.d.civilians : 0, fell, spend,
       news, ctlWhy, kept, home: strH > strG, wd: wd.ok, failed, aiClaims, stopped, fits, badOk: bad.ok, sane0, sane: __sane(g) };
@@ -8432,7 +8435,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
   assert(r.failed === true, 'an expedition too small for the people there is driven out');
   assert(r.aiClaims > 0, 'AI nations claim land too: ' + r.aiClaims);
   assert(r.stopped, 'no supplies are bought once nothing is abroad');
-  assert(r.fits === true, 'the men abroad never outnumber the army');
+  assert(r.fits === true, 'the men abroad never outnumber the army: ' + JSON.stringify([r.fits, r.aiClaims]));
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
 });
 
