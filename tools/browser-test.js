@@ -414,6 +414,8 @@ const { chromium } = require('playwright');
   await page.click('.ws-win [data-act="estab"][data-k="industry"]'); await drain();
   const esTiles = await page.$$eval('.ws-win .es-tile', els => els.length), nB = await page.evaluate(() => BUILDING_KEYS.length);
   if (esTiles !== nB) errors.push(`The economy screen should show a tile for each of the ${nB} kinds of building: ` + esTiles);
+  const esIcons = await page.$$eval('.ws-win .es-tile .bicon', els => els.length);
+  if (esIcons !== nB) errors.push(`Each building's tile should carry its icon: ${esIcons} of ${nB}`);
   await page.click('.ws-win [data-act="estab"][data-k="goods"]'); await drain();
   const esGoods = await page.$$eval('.ws-win .es-tile', els => els.length), nG = await page.evaluate(() => GOOD_KEYS.length);
   if (esGoods !== nG) errors.push(`The economy screen's Goods tab should show all ${nG} goods: ` + esGoods);
@@ -440,9 +442,39 @@ const { chromium } = require('playwright');
   await page.click('.ws-win [data-act="tstab"][data-k="goods"]'); await drain();
   const tsGoods = await page.$$eval('.ws-win .es-tile', els => els.length), nG2 = await page.evaluate(() => GOOD_KEYS.length);
   if (tsGoods !== nG2) errors.push(`The trade screen's Goods tab should show all ${nG2} goods: ` + tsGoods);
+  const tsIcons = await page.$$eval('.ws-win .es-tile .gicon', els => els.length);
+  if (tsIcons !== nG2) errors.push(`Each good's tile should carry its icon: ${tsIcons} of ${nG2}`);
   await page.click('.ws-win .es-tile [data-act="tsgood"] >> nth=0'); await drain();
   if (!(await page.$('.ws-win .gs-drawer'))) errors.push('Clicking a good on the trade screen should show where it comes from and goes');
   await page.click('.ws-win [data-act="tstab"][data-k="partners"]'); await drain();
+  // Big moments (js/vignettes.js): a record of the player's in the chronicle plays a vignette with the real
+  // words, over the game without stopping it (no dialog opens for it), and a click skips it.
+  {
+    await page.evaluate(() => { const g = App.game, C = g.countries[g.player], p = g.world.provinces[C.capital]; Vignettes.check(g); chronicle(g, 'famine', [C.id], 0.5, { cause: 'drought', province: p.name }, [p.id]); UI.processPending(); });
+    await page.waitForTimeout(300);
+    const vg = await page.evaluate(() => { const v = document.querySelector('.vignette'); return v ? { title: v.querySelector('.vg-title').textContent, lines: v.querySelectorAll('.vg-line').length, flag: !!v.querySelector('.vg-flag svg'), modal: UI.modalOpen() } : null; });
+    if (!vg || !/^Famine in /.test(vg.title) || vg.lines < 2 || !vg.flag || vg.modal) errors.push('A famine should play its vignette, named and with its numbers, without opening a dialog: ' + JSON.stringify(vg));
+    await page.click('.vignette').catch(() => {});
+    await page.waitForTimeout(600);
+    if (await page.$('.vignette')) errors.push('A click should skip the vignette');
+    // Two moments in one month play one after the other, never two at once, even when the interface checks
+    // for news in the gap between them; and each closes.
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { const g = App.game, C = g.countries[g.player], p = g.world.provinces[C.capital];
+      chronicle(g, 'firstRailway', [C.id], 0.4, { prov: p.name }, [p.id]); chronicle(g, 'succession', [C.id], 0.4, { died: 'Old Ruler', age: 70, leader: C.leader.name, gov: C.gov }); UI.processPending(); });
+    let most = 0, seen = 0;
+    for (let k = 0; k < 4; k++) {
+      await page.waitForTimeout(250);
+      const n = await page.evaluate(() => document.querySelectorAll('.vignette:not(.off)').length);
+      most = Math.max(most, n); if (n) seen++;
+      await page.click('.vignette:not(.off)').catch(() => {});
+      for (let j = 0; j < 4; j++) { await page.evaluate(() => UI.processPending()); await page.waitForTimeout(60); }
+      most = Math.max(most, await page.evaluate(() => document.querySelectorAll('.vignette:not(.off)').length));
+    }
+    await page.waitForTimeout(800);
+    const left = await page.evaluate(() => document.querySelectorAll('.vignette').length);
+    if (most !== 1 || seen < 2 || left) errors.push(`Two moments should play one at a time and both close: at most ${most} at once, ${seen} seen, ${left} left over`);
+  }
   // How our goods travel (real freight): each lane's way, distance, days and carriage.
   const freightRows = await page.$$eval('.ws-win .ts-freight tr', els => els.map(e => e.textContent));
   if (!freightRows.length || freightRows.some(t => /undefined|NaN/.test(t))) errors.push('The trade screen\'s partners should say how our goods travel: ' + freightRows.slice(0, 3).join(' | '));

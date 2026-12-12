@@ -49,7 +49,7 @@ Object.assign(UI, {
     if (!short.length) h += '<p class="small muted">Every good is in supply.</p>';
     for (const s of short.slice(0, 6)) {
       const b = L.builds.find(x => x.gi === s.gi), gk = GOOD_KEYS[s.gi];
-      h += `<div class="ts-short"><div class="es-row"><a href="#" data-act="tsgood" data-gi="${s.gi}"><b>${esc(GOODS[gk].name)}</b></a><span class="bad">${pct(s.met)} met</span></div>
+      h += `<div class="ts-short"><div class="es-row"><a href="#" data-act="tsgood" data-gi="${s.gi}">${goodIcon(gk, 15)} <b>${esc(GOODS[gk].name)}</b></a><span class="bad">${pct(s.met)} met</span></div>
         <span class="es-bar-track"><i class="hi" style="width:${(s.met * 100).toFixed(0)}%"></i></span>
         <div class="small muted">${s.causes.slice(0, 1).map(x => esc(x.text)).join('')}</div>${b ? `<button class="micro" data-act="build" data-t="${b.t}" ${b.why ? `disabled title="${esc(b.why)}"` : ''}>Build ${esc(BUILDINGS[b.t].name)}</button>` : ''}</div>`;
     }
@@ -82,7 +82,7 @@ Object.assign(UI, {
       h += `<div class="gs-group"><div class="gs-group-title">${esc(cat)}</div><div class="es-tiles goods">`;
       for (const gi of groups[cat]) {
         const gk = GOOD_KEYS[gi], ex = T.goodsOut[gi] || 0, im = T.goodsIn[gi] || 0, f = E.fulfill[gk], top = goodPartners(g, c.id, gi).buy[0], banned = !!bans[gk];
-        h += `<div class="es-tile${ts.gi === gi ? ' sel' : ''}"><div class="es-tile-head"><a href="#" data-act="tsgood" data-gi="${gi}">${esc(GOODS[gk].name)}</a><span class="${f < 0.95 ? 'bad' : 'muted'}">met ${pct(f)}</span></div>
+        h += `<div class="es-tile${ts.gi === gi ? ' sel' : ''}"><div class="es-tile-head"><a href="#" data-act="tsgood" data-gi="${gi}">${goodIcon(gk, 15)} ${esc(GOODS[gk].name)}</a><span class="${f < 0.95 ? 'bad' : 'muted'}">met ${pct(f)}</span></div>
           <div class="es-row"><span class="good">▲ ${tsAmt(ex) || '—'}</span><span class="warn">▼ ${tsAmt(im) || '—'}</span></div>
           <div class="es-row small"><span class="muted">${top ? `from ${esc(g.countries[top[0]].name)} ${pct(top[2])}` : 'no supplier'}</span><button class="micro ${banned ? 'danger' : ''}" data-act="exban" data-g="${gk}" title="${banned ? 'Lift the export ban' : 'Ban exports to keep it at home (business −2)'}">${banned ? 'Lift ban' : 'Ban'}</button></div></div>`;
       }
