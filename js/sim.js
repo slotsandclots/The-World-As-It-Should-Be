@@ -289,7 +289,10 @@ function strength(c) {
   const tech = c.econ ? c.econ.tech : c.tech;
   const gen = c.generals ? bestGeneral(c) : null;
   const command = (1 + (gen ? (gen.skills.mil - 5) * 0.03 : 0)) * (1 + (c.leader && c.leader.skills ? (c.leader.skills.mil - 5) * 0.01 : 0)) * (1 + (c.cabinet ? cabinetFx(c).strength : 0)) * (1 + techSum(c, 'strength')) * (c.coupProofMonths > 0 ? 0.92 : 1);
-  return (1 + (c.aiArmyBonus || 0)) * command * Math.max(0, c.army - (typeof removalDetached === 'function' ? removalDetached(c) : 0)) / 1000 * (0.6 + 0.4 * Math.sqrt(tech)) * (0.55 + 0.45 * Math.min(1.2, arms)) * (0.7 + 0.3 * c.stability / 100) * (0.75 + 0.5 * c.factions.military / 100);
+  // Only the men at home: those on expeditions and in colonial garrisons (colonize.js) and those sent on a
+  // deportation, expulsion or massacre (removal.js) are away.
+  const men = Math.max(0, (typeof colonialMen === 'function' && c.colonies ? c.army - colonialMen(c) : c.army) - (typeof removalDetached === 'function' ? removalDetached(c) : 0));
+  return (1 + (c.aiArmyBonus || 0)) * command * men / 1000 * (0.6 + 0.4 * Math.sqrt(tech)) * (0.55 + 0.45 * Math.min(1.2, arms)) * (0.7 + 0.3 * c.stability / 100) * (0.75 + 0.5 * c.factions.military / 100);
 }
 
 function projectBudget(c) {
@@ -1722,6 +1725,8 @@ const SYSTEMS = [
   { id: 'peoples', every: RHYTHM.MONTH, run: game => tickPeoples(game) },
   { id: 'famine', every: RHYTHM.MONTH, run(game) { if (typeof tickFamine === 'function') tickFamine(game); } },
   { id: 'removal', every: RHYTHM.MONTH, run(game) { if (typeof tickRemoval === 'function') tickRemoval(game); } },
+  // Expeditions to unclaimed land, and the garrisons that hold it (colonize.js); nothing without unclaimed land.
+  { id: 'colonize', every: RHYTHM.MONTH, run(game) { if (typeof tickColonize === 'function') tickColonize(game); } },
   { id: 'refugees', every: RHYTHM.MONTH, run(game) { if (typeof tickRefugees === 'function') tickRefugees(game); } },
   { id: 'society', every: RHYTHM.MONTH, run: game => tickSociety(game) },
   // Who trades with whom: accounting on this month's trade, read before any bloc membership changes (tradeflows.js).
