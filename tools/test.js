@@ -320,6 +320,88 @@ test('named firms in politics (14b step 3): they lobby on bills with their own c
   console.log('    lobbying', (r.lobby * 100).toFixed(2) + '% of GDP-years, donations', (r.donate * 100).toFixed(2) + '%, papers bought', r.papers);
 });
 
+test('trusts and the competition law (14b step 5): idle works raise the price through the market, the courts break a trust up, cartels bind small owners', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('firms-trust', {}); play(g, 36);
+    // An AI nation with private owners and a firm that sells 40% of a good at home (picked robustly: the largest share found).
+    let pick = null;
+    for (const c of g.countries) {
+      if (!c.alive || c.id === g.player || !privateOwnersAllowed(c) || !ownersAllowed(c)) continue;
+      for (const f of c.firms) for (const gk in f._out || {}) {
+        const t = PRODUCER_OF[gk];
+        if (!t || !trustLine(t) || BUILDINGS[t].kind === 'Services') continue;
+        const M = homeMarket(g, c, gk), s = firmHomeShare(c, f, gk, M);
+        if (s >= TRUST.SHARE && (!pick || s * M.k > pick.s * pick.M.k)) pick = { c, f, t, g: gk, M, s };
+      }
+    }
+    if (!pick) return { none: true };
+    const { c, f, t } = pick, gk = pick.g, cid = c.id, fid = f.id;
+    for (const x of c.firms) delete x.trust;
+    c.laws.competition = 'free'; c.reform = null;
+    // Two copies of the same world: in one the firm forms a trust and holds back a quarter of its works.
+    const base = deserializeGame(serializeGame(g));
+    formTrust(g, c, f, pick, false);
+    f.trust[t].hold = 0.25;
+    // No other trust forms in either copy meanwhile, and this one's owner holds to a quarter.
+    const keep = trustTarget, share = TRUST.SHARE;
+    trustTarget = () => 0.25; TRUST.SHARE = 2;
+    try { play(g, 9); play(base, 9); } finally { trustTarget = keep; TRUST.SHARE = share; }
+    const cb = base.countries[cid], fb = cb.firms.find(x => x.id === fid);
+    const T = f.trust && f.trust[t], hold = T ? T.hold : null;
+    const price = c.econ.prices[gk] / cb.econ.prices[gk], supply = c.econ.S[gk] / Math.max(1e-9, cb.econ.S[gk]);
+    let capped = true, idle = 0;
+    for (const p of provsOfNation(g, c)) for (const b of p.buildings) if (b.t === t && b.own && b.own[fid]) { idle += heldLevelsOf(c, b); if (b.active > trustCap(c, b) + 1e-9) capped = false; }
+    // Its trust survives a save.
+    const saved = deserializeGame(serializeGame(g)).countries[cid].firms.find(x => x.id === fid);
+    // Under the antitrust law: no merger that gives control of the trade, and the courts break the trust up.
+    c.laws.competition = 'antitrust';
+    const rival = c.firms.find(x => x !== f && (x._out[gk] || 0) > 0) || null;
+    const barred = rival ? mergerBarred(g, c, f, rival) : null;
+    const lv0 = c.firms.reduce((s, x) => s + x.levels, 0), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
+    c.treasury = Math.max(c.treasury, 1e6);
+    const sue = performAction(g, c, 'firm', 'breakup', f);
+    const suing = !!f.suit;
+    firmAccounts(g, c); trustQuarter(g, c, c.firms, firmRng(g));
+    const holdInCourt = f.trust && f.trust[t] ? f.trust[t].hold : 0;
+    f.suit.at = g.month;
+    // The month's fees go to the lawyers' savings: the firms' cash falls by exactly what the pool gains.
+    const pool0 = c.econ.investPool;
+    firmSuits(g, c);
+    const fees = c.econ.investPool - pool0;
+    const n1 = c.firms.length, lv1 = c.firms.reduce((s, x) => s + x.levels, 0), cash1 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt1 = c.firms.reduce((s, x) => s + (x.debt || 0), 0);
+    const grudge = (f.ch.mem || []).some(m => m.k === 'brokenUp');
+    // State cartels: the largest firm of a trade heads a syndicate whose quota idles the small owners' levels too.
+    c.laws.competition = 'cartels';
+    for (const x of c.firms) delete x.trust;
+    firmAccounts(g, c); trustQuarter(g, c, c.firms, firmRng(g));
+    const syn = c.firms.find(x => firmSyndicate(x)), ST = syn && Object.values(syn.trust).find(T => T.syn);
+    let smallHeld = null;
+    if (syn) {
+      const st = Object.keys(syn.trust).find(k => syn.trust[k].syn);
+      syn.trust[st].hold = 0.2;
+      for (const p of provsOfNation(g, c)) for (const b of p.buildings) if (b.t === st && privLevels(b) > 0 && !(b.own && b.own[syn.id])) { smallHeld = trustCap(c, b); break; }
+      // The state's seat on the board: ordered to full output, it holds nothing back.
+      c.treasury = Math.max(c.treasury, 1e6);
+      performAction(g, c, 'firm', 'fullOutput', syn);
+      firmAccounts(g, c); trustQuarter(g, c, c.firms, firmRng(g));
+    }
+    const ordered = syn ? Object.values(syn.trust || {}).filter(T => T.syn).every(T => T.hold <= 0.2 - TRUST.STEP_DOWN + 1e-9) : null;
+    return { s: pick.s, hold, price, supply, capped, idle, saved: !!(saved && saved.trust && saved.trust[t]), barred, rival: !!rival, sue: sue.ok, msg: sue.msg, suing, holdInCourt, fees,
+      n0, n1, lv0, lv1, cash: cash0 - fees - cash1, debt: debt0 - debt1, grudge, syn: !!syn, smallHeld, ordered, cost: c.econ.trustCost };
+  })()`);
+  assert(!r.none, 'no nation with a firm that controls a trade');
+  assert(r.hold > 0.2 && r.capped && r.idle > 0, 'a trust leaves part of its works idle, and they run no fuller than it allows: ' + JSON.stringify(r));
+  assert(r.supply < 1 && r.price > 1, 'the supply it holds back raises the price at home, against the same world without the trust: ' + JSON.stringify(r));
+  assert(r.saved, 'a trust survives a save');
+  assert(!r.rival || r.barred, 'under antitrust no merger may give a firm control of the trade: ' + JSON.stringify(r));
+  assert(r.sue && r.suing && r.holdInCourt < r.hold, 'the state sues, and before the courts the trust sets its works going again: ' + JSON.stringify(r));
+  assert(r.n1 > r.n0 && r.lv1 === r.lv0 && Math.abs(r.cash) < 2 && Math.abs(r.debt) < 2 && r.grudge, 'the court breaks the firm up: the same works, cash and debts under more names, and the owner remembers: ' + JSON.stringify(r));
+  if (r.syn) assert(r.smallHeld != null ? r.smallHeld < 1 : true, 'a syndicate\'s quota idles the small owners\' levels too: ' + JSON.stringify(r));
+  if (r.syn) assert(r.ordered, 'a syndicate ordered to full output sets its works going again: ' + JSON.stringify(r));
+  console.log('    trust holding 25% of its works: price ×' + r.price.toFixed(3) + ', supply ×' + r.supply.toFixed(3) + '; broken into ' + (r.n1 - r.n0 + 1) + ' firms');
+});
+
 test('tycoons answer the government (14b step 4): threats, strikes, money abroad and home, paying generals, and the state\'s actions on firms', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };

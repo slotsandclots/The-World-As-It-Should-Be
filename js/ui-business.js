@@ -89,7 +89,7 @@ Object.assign(UI, {
     if (typeof firmHasTrust !== 'function' || !firmHasTrust(f)) return '';
     const syn = typeof firmSyndicate === 'function' && firmSyndicate(f);
     const goods = Object.values(f.trust).map(T => GOODS[T.g].name.toLowerCase()).join(', ');
-    return ` <span class="tag ${f.suit ? 'warn' : 'bad'}" title="${syn ? 'Heads the syndicate' : 'Holds a trust'} in ${esc(goods)}${f.suit ? ': before the courts' : ''}">${syn ? 'SYNDICATE' : 'TRUST'}</span>`;
+    return ` <span class="badge" style="background:${f.suit ? '#8e6d1f' : '#8e2b23'}" title="${syn ? 'Heads the syndicate' : 'Holds a trust'} in ${esc(goods)}${f.suit ? ': before the courts' : ''}">${syn ? 'Syndicate' : 'Trust'}</span>`;
   },
 
   // The nation's trusts (step 5): who controls which trade, how much of its works it leaves idle, and what
