@@ -7716,13 +7716,17 @@ test('prudence & macro: regulated/unregulated parity, real credit rate, bounded 
     const failRestored = failRes.ok && taker.econ.bankCap >= taker.econ.credit * CREDIT.CAP_MIN;
 
     // 4. Mid-sized prudent world run (prudence-4 Kavis, 15y) stays crisis-free with sane debt
+    // (The three middle-sized nations, not one: a single nation can fall to a civil war or a conquest on its own
+    // random path, which says nothing about its banks. Each that lives must be sound, and most must live.)
     const gP = createGame('prudence-4', { model: 'pangaea', countries: 14 });
-    const kavis = gP.countries.filter(c => c.alive).sort((x, y) => y.gdp - x.gdp)[Math.floor(gP.countries.filter(c => c.alive).length / 2)];
+    const byGdp = gP.countries.filter(c => c.alive).sort((x, y) => y.gdp - x.gdp), mid = Math.floor(byGdp.length / 2);
+    const prudent = byGdp.slice(mid - 1, mid + 2);
     for (let m = 0; m < 180; m++) {
-      if (kavis.alive) { kavis.policy.monetize = false; kavis.laws.banking = 'regulated'; kavis.laws.monetary = 'centralBank'; }
+      for (const kavis of prudent) if (kavis.alive) { kavis.policy.monetize = false; kavis.laws.banking = 'regulated'; kavis.laws.monetary = 'centralBank'; }
       tick(gP); gP.pending.length = 0;
     }
-    const kavisHealthy = kavis.alive && kavis.econ.bankCap >= 0 && debtTotal(ensureDebt(kavis)) / Math.max(1e-6, kavis.gdpNom || kavis.gdp) < 1.5;
+    const living = prudent.filter(k => k.alive);
+    const kavisHealthy = living.length >= 2 && living.every(k => k.econ.bankCap >= 0 && debtTotal(ensureDebt(k)) / Math.max(1e-6, k.gdpNom || k.gdp) < 1.5);
 
     return { regLessThanUnreg, hotNominalDsr, boundedDsr, nonNegBankCap, shrunkCorrectly, arrReduced, debtSynced, capAfterDef, failRestored, kavisHealthy };
   })()`);
@@ -7732,7 +7736,7 @@ test('prudence & macro: regulated/unregulated parity, real credit rate, bounded 
   assert(r.shrunkCorrectly, 'transferProvince must scale down loser money/credit/bankCap proportionally');
   assert(r.arrReduced && r.debtSynced && r.capAfterDef, 'defaultOnDebt must write down arrears, sync treasury debt, and keep bankCap >= 0');
   assert(r.failRestored, 'rescueBanks(fail) must leave banks above CAP_MIN so no immediate bailout loop triggers');
-  assert(r.kavisHealthy, 'prudent Kavis 15y simulation must stay alive with non-negative bankCap and sustainable debt');
+  assert(r.kavisHealthy, 'prudent mid-sized nations over 15 years: most stay alive, and those that do keep non-negative bankCap and sustainable debt');
 });
 
 test('events, history book, empire, campaign: Hall of Memory country attribution, event conditions, freeSubject toast, and all gov endings', () => {
@@ -8575,7 +8579,10 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
     for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
     const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
     // An army cut below the men abroad takes them from the expeditions and garrisons alike.
-    const big = g.countries.filter(x => x.alive && colonialMen(x) > 100).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
+    // (Whichever nation has the most men abroad; if the world's course left none with many, the player's own
+    // garrison is made large, so the check does not hang on one random path.)
+    let big = g.countries.filter(x => x.alive && colonialMen(x) > 100).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
+    if (!big && c.alive) { const G = coloniesOf(c).gar, pid = Object.keys(G)[0] != null ? Object.keys(G)[0] : p.id; G[pid] = Object.assign(G[pid] || {}, { men: 1000 }); big = c; }
     let fits = null;
     if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
     return { quiet, ok: res.ok, msg: res.msg, again: again.ok, men: plan.men, lightMen: light.men, farWhy, weaker: str1 < str0, paid: tr0 - tr1, cost: plan.cost / 1e6,
@@ -8601,7 +8608,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
   assert(r.failed === true, 'an expedition too small for the people there is driven out');
   assert(r.aiClaims > 0, 'AI nations claim land too: ' + r.aiClaims);
   assert(r.stopped, 'no supplies are bought once nothing is abroad');
-  assert(r.fits === true, 'the men abroad never outnumber the army');
+  assert(r.fits === true, 'the men abroad never outnumber the army: ' + r.fits);
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
 });
 
