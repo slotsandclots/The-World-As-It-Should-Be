@@ -47,20 +47,21 @@ const GPCRISIS = {
   OPEN: 0.12,         // monthly chance of a demand, per unit of a great power's grievance and appetite
   PROTECT: 1.0,       // the stake a protector needs in the object (net of its stake in the challenger)
   SIDE: 0.8,          // the stake another great power needs to take a side (net of its stake in the other)
-  FACE: 0.5,
-  TIED: 0.4,          // each public stand makes a later climb-down this much dearer (audience costs)          // a conference that gives a side's demand away costs it this share of a back-down's shame
+  FACE: 0.5,          // a conference that gives a side's demand away costs it this share of a back-down's shame
+  TIED: 0.4,          // each public stand makes a later climb-down this much dearer (audience costs)
   STAGE_MONTHS: 3,    // months between the leaders' choices
   STAGES: 4,          // choices before the deadline (the last stage is the deadline itself)
   TRUCE: 5 * RHYTHM.YEAR, // a conference binds both sides to peace this long
   BACK_TRUCE: 3 * RHYTHM.YEAR, // a back-down: no war between the challenger and the object this long
   COOLDOWN: 8 * RHYTHM.YEAR,   // the same challenger and object again only after this long
+  REST: 3 * RHYTHM.YEAR,       // a player who let a grievance rest is not asked about it again for this long
   DEBT_YEARS: 8,      // a default is a grievance this long
   SETTLE: 0.03,       // a debt settlement: up to this share of the debtor's yearly GDP, paid over five years
   SETTLE_MONTHS: 5 * RHYTHM.YEAR,
   CEDE: 2,            // at most this many provinces change hands at a conference
   KEEP: 40,           // past crises kept
-  NOISE: 0.15,
-  BOIL: 85,           // a crisis this hot when the leaders choose is at its deadline        // how far a government's reading of the odds strays from the numbers
+  NOISE: 0.15,        // how far a government's reading of the odds strays from the numbers
+  BOIL: 85,           // a crisis this hot when the leaders choose is at its deadline
 };
 
 const GPCRISIS_CHOICES = {
@@ -233,7 +234,7 @@ function tickGreatCrises(game) {
     if (!cand.length) continue;
     const pick = cand.sort((x, y) => y.g.w - x.g.w)[0];
     const P = findProtector(game, C, pick.X, pick.g.cause);
-    if (!P || !crisisChance(game, demandChance(game, C, pick.X, P.G, pick.g))) continue;
+    if (!P || !crisisChance(game, perStepChance(demandChance(game, C, pick.X, P.G, pick.g)))) continue;
     openCrisis(game, C, pick.X, P.G, pick.g);
     if (activeCrises(game).length >= 2) return;
   }
@@ -255,11 +256,13 @@ function crisisCandidates(game, C) {
 // The player as a great power with a grievance: the same chance, put as a question (never decided for them).
 function offerPlayerDemand(game, C) {
   if (game.pending.some(p => p.type === 'powerCrisis')) return;
-  const cand = crisisCandidates(game, C);
+  // A grievance the player chose to let rest is not raised again for a while (c.crisisRested: { object id: month }).
+  const rested = C.crisisRested || {};
+  const cand = crisisCandidates(game, C).filter(x => !(rested[x.X.id] != null && game.month - rested[x.X.id] < GPCRISIS.REST));
   if (!cand.length) return;
   const pick = cand.sort((x, y) => y.g.w - x.g.w)[0];
   const P = findProtector(game, C, pick.X, pick.g.cause);
-  if (!P || !crisisChance(game, demandChance(game, C, pick.X, P.G, pick.g))) return;
+  if (!P || !crisisChance(game, perStepChance(demandChance(game, C, pick.X, P.G, pick.g)))) return;
   game.pending.push({ type: 'powerCrisis', role: 'demand', object: pick.X.id, protector: P.G.id, cause: pick.g.cause, why: pick.g.why, provs: pick.g.provs, protectorWhy: P.why });
 }
 
@@ -402,7 +405,7 @@ function tickCrisis(game, cr) {
     dh += (typeof pressStrength === 'function' ? pressStrength(L) : 0.5) * 2 + (L.movements && L.movements.nationalist ? (L.movements.nationalist.support || 0) / 15 : 0);
     if (cr.last && cr.last[L.id] === 'firm') dh += 4;
   }
-  cr.heat = clamp(cr.heat + dh, 0, 100);
+  cr.heat = clamp(cr.heat + perStep(dh), 0, 100);
   // A leader the player no longer plays chooses as any government; the player is asked again if the question
   // was lost (a save loaded mid-crisis keeps no pending questions), at most once a stage.
   for (const side of ['a', 'b']) {
@@ -575,7 +578,7 @@ function resolveCrisisChoice(game, item, choice) {
   if (!c || !c.alive) return '';
   if (item.role === 'demand') {
     const X = game.countries[item.object], D = game.countries[item.protector];
-    if (choice !== 'press') { return `We let the matter of ${X.name} rest.`; }
+    if (choice !== 'press') { (c.crisisRested = c.crisisRested || {})[X.id] = game.month; return `We let the matter of ${X.name} rest.`; }
     if (!X.alive || !D.alive || isAtWar(game, X.id) || crisisOf(game, X.id) || crisisOf(game, c.id)) return 'The moment has passed.';
     const g = crisisGrievance(game, c, X);
     if (!g) return 'The grievance is gone.';
