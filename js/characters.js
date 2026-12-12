@@ -496,7 +496,8 @@ function leaderDies(game, c) {
     }
   }
   logNews(game, `${title} ${old.name} of ${c.name} has died at age ${old.age}. ${note}`, 'gov', [c.id]);
-  if (typeof chronicle === 'function') chronicle(game, 'succession', [c.id], 0.4, { died: old.name, age: old.age, leader: c.leader.name, gov: c.gov });
+  const crowned = c.gov === 'absMonarchy' && c.regency && c.monarch ? c.monarch : c.leader;
+  if (typeof chronicle === 'function') chronicle(game, 'succession', [c.id], 0.4, Object.assign({ died: old.name, age: old.age, leader: crowned.name, gov: c.gov }, crowned !== c.leader ? { regent: c.leader.name } : {}));
   if (isPlayer(game, c)) notify(game, `${title} ${old.name} Has Died`, `Our leader has died at the age of ${old.age}. ${note}`, { charId: c.leader.id });
 }
 
