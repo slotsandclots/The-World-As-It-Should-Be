@@ -154,7 +154,9 @@ function tickMovements(game, c) {
   const repressive = c.policy.police > 3.5 || c.freedom < 30;
   for (const k of MOVEMENT_KEYS) {
     const def = MOVEMENTS[k], m = M[k];
-    const target = clamp(def.support(c) * (typeof ideaBoost === 'function' ? ideaBoost(c, k) : 1) * (typeof demagogueDraw === 'function' ? demagogueDraw(c, k) : 1), 0, 60);
+    // While its organizers are in prison their cells stay broken (crackdown.js): the movement cannot win back
+    // the members they held together until they are released.
+    const target = clamp(def.support(c) * (typeof ideaBoost === 'function' ? ideaBoost(c, k) : 1) * (typeof demagogueDraw === 'function' ? demagogueDraw(c, k) : 1) - (typeof jailedCells === 'function' ? jailedCells(c, k) : 0), 0, 60);
     m.support += (target - m.support) * 0.05;
     const met = def.demand.met(c);
     const ig = MOVEMENT_IG[k];
@@ -202,8 +204,9 @@ function tickMovements(game, c) {
     for (const k of MOVEMENT_KEYS) {
       const m = M[k];
       if (m.support > 15 && m.radicalism > 60 && game.rng.chance(0.05)) {
-        // A repressive government cracks down with the same action the player has (sim.js, DOMESTIC_ACTIONS): the most
-        // radical movements are broken, at its cost and no more than once a year.
+        // A repressive government cracks down with the same action the player has (sim.js, DOMESTIC_ACTIONS): the
+        // police are sent after the most radical movements for months (crackdown.js), at its cost and no more than
+        // once a year.
         if (repressionOf(c) >= 1.2 && game.rng.chance(0.6)) { if (typeof doDomestic === 'function') doDomestic(game, c, 'crackdown'); else suppressMovement(game, c, k); }
         else if (!MOVEMENTS[k].demand.met(c) && k !== 'liberal' && k !== 'monarchist') enactDemand(game, c, k);
       }
@@ -246,17 +249,10 @@ function enactDemand(game, c, k) {
   logNews(game, `${c.name} gives in to the ${def.name}: ${text.toLowerCase()}.`, 'gov', [c.id]);
 }
 
+// Send the police after one movement: an operation over months (crackdown.js), not a blow struck at once.
+// Returns { ok, msg }; nothing happens if the police are already engaged or there is no organization to break.
 function suppressMovement(game, c, k) {
-  const m = c.movements[k];
-  const backlash = m.radicalism > 60;
-  // The police break up the movement where they reach (control, step 2): in land the state barely
-  // holds its people carry on.
-  m.support *= 1 - 0.4 * (c._bite != null ? c._bite : 1);
-  m.angry = (m.angry || 0) + 15;
-  if (m.leader && game.rng.chance(0.5)) m.leader = null;
-  adjust(c, { freedom: -6, intelligentsia: -5, unrest: backlash ? 10 : -5 });
-  logNews(game, `${c.name} cracks down on the ${MOVEMENTS[k].name}.`, 'gov', [c.id]);
-  return backlash;
+  return startCrackdown(game, c, [k]);
 }
 
 const MOVEMENT_ACTIONS = registerActionTable('move', {
@@ -268,11 +264,11 @@ const MOVEMENT_ACTIONS = registerActionTable('move', {
     run(game, c, k) { enactDemand(game, c, k); return `We meet the ${MOVEMENTS[k].name}'s demand. Radicalism falls.`; },
   },
   suppress: {
-    name: 'Suppress', money: 0.001, wait: (game, c) => mandateWait(game, c, 12),
-    desc: 'Send police against the movement (0.1% of GDP): support falls, but anger grows, freedom and the intelligentsia suffer, and a radical one may riot. Every 12 months per movement.',
+    name: 'Suppress', wait: (game, c) => mandateWait(game, c, 12),
+    desc: (game, c, k) => 'Send the police after the movement where it organizes. Over months they arrest its organizers as far as the state holds each province; those arrested go to prison and their cells go quiet, but anger grows, freedom and the intelligentsia suffer, and a radical movement fights back. The police are paid by the month. Every 12 months per movement.' + (game && c && k && typeof crackdownPreviewText === 'function' && !crackdownWhyNot(game, c, [k]) ? crackdownPreviewText(game, c, [k]) : ''),
     targetKey: k => k,
-    check: () => null,
-    run(game, c, k) { const b = suppressMovement(game, c, k); return b ? 'The crackdown provokes riots.' : 'The movement is driven underground.'; },
+    check: (game, c, k) => (game && game.world ? crackdownWhyNot(game, c, [k]) : null),
+    run(game, c, k) { return suppressMovement(game, c, k); },
   },
   coopt: {
     name: 'Co-opt the leader', wait: (game, c) => mandateWait(game, c, 12),

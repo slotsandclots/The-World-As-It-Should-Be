@@ -375,6 +375,8 @@ function resolveUprising(game, c, uprising, choice) {
         c.igLeaders[uprising.ig] = makeIGLeader(game, c, uprising.ig);
         c.igLeaders[uprising.ig].stance = 'moderate';
       }
+      // The leader is held in prison by name (crackdown.js): to be released, or to die there a martyr.
+      if (typeof jailCharacter === 'function' && leader !== c.leader) { for (const p of c.parties || []) if (p.leader === leader) p.leader = null; jailCharacter(game, c, leader, uprising.movKey && MOVEMENTS[uprising.movKey] ? uprising.movKey : 'liberal', c.capital); }
       if (typeof rememberDeed === 'function' && c.leader) {
         for (const ch of courtOf(c)) {
           if (ch.faction === uprising.ig && ch !== c.leader) rememberDeed(game, ch, 'crushed', c.leader, -22);

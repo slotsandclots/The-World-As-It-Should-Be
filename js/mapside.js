@@ -26,6 +26,8 @@ const MS_KINDS = {
   inputs: { glyph: 'crate', name: 'Factories short' },
   regime: { glyph: 'flag', name: 'Remaking the state' },
   removal: { glyph: 'swords', name: 'Police and soldiers at work' },
+  crackdown: { glyph: 'swords', name: 'A crackdown' },
+  purge: { glyph: 'swords', name: 'A general strikes' },
 };
 // Where each movement organizes: the province with most of the classes it grows from (movements.js, MOVEMENTS.support).
 const MS_MOVEMENT_BASE = { labor: ['workers', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'], nationalist: ['soldiers', 'officials'], clerical: ['clergy'], monarchist: ['landowners'] };
@@ -98,6 +100,19 @@ function mapTroubles(game, c) {
     const p = game.world.provinces[RO.p];
     add(p, 'removal', 'bad', esc(removalOpLine(game, c)), `${removalMen(RO)} are at work here. ${fmtPopPlain(RO.dead)} dead so far; ${fmtPopPlain(RO.fled)} fled ahead of them${RO.hidden >= 100 ? `, ${fmtPopPlain(RO.hidden)} hide` : ''}${RO.refusals ? `; ${RO.refusals} officer${RO.refusals === 1 ? ' has' : 's have'} refused` : ''}. ${fmtMoney(RO.spent)} paid out.`,
       [`<button class="micro danger" data-act="haltremoval">Call it off</button>`]);
+  }
+
+  // A crackdown under way (crackdown.js), marked where the police last made arrests, or the movement's seat.
+  const CD = c.crackdown;
+  if (CD && typeof crackdownLine === 'function') {
+    const pid = CD.last && CD.last.p != null ? CD.last.p : CD.seat[CD.keys[0]], p = game.world.provinces[pid];
+    if (p && p.owner === c.id) add(p, 'crackdown', 'warn', esc(crackdownLine(game, c)), `${fmtPopPlain(CD.police)} police are at work, paid ${fmtMoney(CD.spent)} so far.${CD.last && CD.last.p === pid ? ` This month they arrested ${fmtPopPlain(CD.last.n)} here.` : ''}${CD.dead >= 1 ? ` ${fmtPopPlain(CD.dead)} killed in clashes.` : ''} Where our hold on a province is weak, the organizers stay out of reach.`,
+      [`<button class="micro danger" data-act="haltcrackdown">Call it off</button>`]);
+  }
+  // A general who struck first, marching on the capital.
+  if (c.counterBid && typeof counterBidLine === 'function') {
+    const cap = provs.find(p => p.id === c.capital) || provs[0];
+    add(cap, 'purge', 'bad', esc(counterBidLine(game, c)), `He got word that the security police were coming for him, and called out ${fmtPopPlain(c.counterBid.soldiers)} soldiers who follow him. It is decided within a month.`, []);
   }
 
   // Separatist regions (federal.js), marked on their largest province.

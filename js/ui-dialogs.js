@@ -51,7 +51,11 @@ Object.assign(UI, {
       : k === 'monarchist' ? ' The crown returns.' : k === 'clerical' ? ' Clergy +15, intelligentsia −10.' : '';
     const effects = {
       enact: `${esc(demand)}.${enactNote} Radicalism −40, support −30%.`,
-      suppress: `Police: ${fmtMoney(actionMoneyCost(c, MOVEMENT_ACTIONS.suppress, k))}. Support −40%, but they grow angrier. Freedom −6, intelligentsia −5. ${m.radicalism > 60 ? '<span class="bad">Radicalism is high: expect riots (unrest +10).</span>' : 'Unrest −5.'}`,
+      suppress: (() => {
+        if (crackdownWhyNot(g, c, [k])) return '';
+        const P = crackdownPreview(g, c, [k]), x = P.per[0];
+        return `${fmtPop(P.police)} police for about ${P.months} months at ${fmtMoney(P.pay)} a month, after ${fmtPop(x.goal)} of its ${fmtPop(x.organizers)} organizers; ${pct(x.hold)} of them are where our hold reaches.${P.short ? ' <span class="bad">Likely to fall short.</span>' : ''} Those arrested go to prison and their cells go quiet, but the movement grows angrier. Freedom and the intelligentsia suffer. ${m.radicalism > 60 ? '<span class="bad">Radicalism is high: they will fight the police and riot.</span>' : ''}`;
+      })(),
       coopt: m.leader ? `${pct(cooptChance(c, m))} chance ${esc(m.leader.name)} joins the government: radicalism −40%, support −15%, and a council salary of ${fmtMoney(COOPT_SALARY * (c.gdpNom || c.gdp))}. If they refuse, we can try again in a year.` : 'The movement has no leader to win over.',
     };
     const buttons = Object.entries(MOVEMENT_ACTIONS).map(([a, A]) => {
