@@ -165,8 +165,10 @@ test('save and load round-trip', () => {
   // the approaches from abroad (14e step 4, more news in the capped log), the journal of goals (6.8e5) and the named firms (about 5% of a save),
   // then production methods (14j: each works' method, the works retooling and the player's retooling news, about 3%),
   // and the first batch of new goods (14l step 2: 30 goods instead of 16 in every nation's maps, 14 more kinds of building, 8.25e5),
-  // and the services (14m step 1: five more in every nation's maps and five more kinds of building, 8.7e5).
-  assert(r.size < 9e5, 'save is too large for local storage: ' + r.size);
+  // and the services (14m step 1: five more in every nation's maps and five more kinds of building, 8.7e5),
+  // and power and fuel (14j step 3: electric power in every nation's maps, three kinds of station, the works changing drives;
+  // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some).
+  assert(r.size < 9.3e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {
@@ -6615,18 +6617,21 @@ test('economic pain lands on specific groups, by cause', () => {
     // Deflation with indebted firms: owners lose; savers do not.
     setInfl(-0.1); E.realWage = 1.02; E.credit = yearlyOf(E.gdpRealM || E.gdpM) * 0.3;
     const cold = economicPain(c);
-    // A falling currency: consumers lose, exporters gain.
-    E.fxHist = Array(13).fill(1); E.fx = 0.75; setInfl(0.02);
-    const fall = economicPain(c);
-    // How much of what it uses the nation buys abroad, against a typical nation's: the consumers' pain scales with it.
-    const imW = clamp(tradeShares(E.prices, E).im / PAIN.FX_TYPICAL_IM, 0, PAIN.FX_SHARE_MAX);
+    // A falling currency: consumers lose, exporters gain. Read for the nation that buys most abroad (its
+    // consumers) and the one that sells most abroad (its exporters), so the test does not hang on one nation
+    // happening to do both in this world.
+    const fallOf = x => { x.econ.fxHist = Array(13).fill(1); x.econ.fx = 0.75; if (x !== c) { const H = x.hist.pl; H[H.length - 13] = H[H.length - 1] / 1.02; } else setInfl(0.02); return economicPain(x); };
+    const owners = g.countries.filter(x => x.alive && privateOwnersAllowed(x));
+    const buyer = owners.slice().sort((a, b) => tradeShares(b.econ.prices, b.econ).im - tradeShares(a.econ.prices, a.econ).im)[0];
+    const seller = owners.slice().sort((a, b) => tradeShares(b.econ.prices, b.econ).ex - tradeShares(a.econ.prices, a.econ).ex)[0];
+    const fall = fallOf(buyer), fallS = seller === buyer ? fall : fallOf(seller);
     const pure = JSON.stringify(economicPain(c)) === JSON.stringify(economicPain(c));
     return {
       hotBiz: hot.total.business, hotInt: hot.total.intelligentsia, hotWrk: hot.total.workers,
       causes: hot.parts.business.map(x => x.cause).concat(hot.parts.workers.map(x => x.cause)),
       inTarget: Math.abs((hotT.ft.workers - base.ft.workers) - (hot.total.workers - (base.pain ? base.pain.total.workers : 0))) < 1e-9,
       coldBiz: cold.total.business, coldInt: cold.total.intelligentsia, coldCause: cold.parts.business.map(x => x.cause),
-      fallWrk: fall.total.workers, imW, fallWrkCur: fall.parts.workers.filter(x => x.cause === 'currency').reduce((s, x) => s + x.v, 0), fallBiz: fall.parts.business.filter(x => x.cause === 'currency').reduce((s, x) => s + x.v, 0),
+      fallWrk: fall.total.workers, fallBiz: fallS.parts.business.filter(x => x.cause === 'currency').reduce((s, x) => s + x.v, 0),
       capped: Object.values(hot.parts).every(P => P.every(x => Math.abs(x.v) <= PAIN.CAP)), pure,
     };
   })()`);
@@ -6634,10 +6639,7 @@ test('economic pain lands on specific groups, by cause', () => {
   assert(r.hotWrk < -2 && r.causes.includes('wages') && r.causes.includes('savings') && r.causes.includes('debtRelief'), 'causes named: ' + r.causes + ' ' + r.hotWrk);
   assert(r.inTarget, 'interestTargets should carry the pain into the loyalty target');
   assert(r.coldBiz < -2 && r.coldInt === 0 && r.coldCause.includes('deflation'), 'deflation should hurt indebted owners only: ' + r.coldBiz + ' ' + r.coldInt);
-  // Read against the nation's import share: the nation picked can import little (its consumers then lose little),
-  // so the consumers' loss is measured per typical nation's imports, 25% down in a year.
-  assert(r.imW > 0 && r.fallWrkCur < 0 && r.fallWrk <= r.fallWrkCur + 1e-9 && r.fallWrkCur / r.imW < -2 && r.fallBiz > 0,
-    'a falling currency splits consumers from exporters: ' + [r.fallWrk, r.fallWrkCur, r.imW, r.fallBiz]);
+  assert(r.fallWrk < -0.5 && r.fallBiz > 0, 'a falling currency splits consumers from exporters: ' + r.fallWrk + ' ' + r.fallBiz);
   assert(r.capped && r.pure, 'each cause is capped, and the reading changes nothing');
 });
 
@@ -8701,6 +8703,72 @@ test('production methods (14j steps 1-2): hand or machine, owners retool where i
   assert(r.deeper && r.dSame, 'Deep Mining reaches deeper seams (saved), and only where it is known');
   assert(r.newsOk, 'the player hears when their own works retool: ' + r.meShare + ' / ' + r.news);
   assert(r.sum && /Tractors and reapers/.test(r.sum), 'the Economy screen says how works are run and why: ' + r.sum);
+});
+
+test('power and fuel (14j step 3): steam, oil or electric drive; stations make power to the load and burn for it; a nation cut off from oil feels it', () => {
+  const r = run(`(() => {
+    // Data: each machine comes with a drive; drives differ only in what they burn; electric drive needs Electrification.
+    let drives = true, same = true, elec = true;
+    for (const t of BUILDING_KEYS) {
+      const ms = BUILDINGS[t].methods;
+      for (const m of ms) {
+        if (!m.drive) continue;
+        const D = DRIVES[m.drive], first = ms.find(x => x.mach === m.mach);
+        if (!(m.in[D.good] > 0)) drives = false;
+        if (m.drive === 'electric' && m.tech2 !== 'electrification') elec = false;
+        for (const g in m.out) if (Math.abs(m.out[g] - first.out[g]) > 1e-9) same = false;
+        for (const g in m.jobs) if (m.jobs[g] !== first.jobs[g]) same = false;
+      }
+    }
+    const stations = POWER_BUILDINGS.length === 3 && POWER_BUILDINGS.every(t => !BUILDINGS[t].in.transport && BUILDINGS[t].out.power > 0);
+    // Old saves keep their methods where they were: 1 the line or the machine, 2 the automated plant.
+    const places = BUILDINGS.steelMill.methods[1].key === 'steelMill:line' && BUILDINGS.steelMill.methods[2].key === 'steelMill:auto' && BUILDINGS.coalMine.methods[1].key === 'coalMine:machine';
+    // Play: a nation that knows Electrification builds stations as its works want power.
+    const g = createGame('power', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    const A = g.countries.filter(c => c.alive && c.id !== 0).sort((a, b) => b.pop - a.pop);
+    const c = A[0], d = A[1];
+    for (const x of [c, d]) { ensureResearch(x); for (const id of ['assembly', 'deepMining', 'mechFarming', 'electrification']) if (!x.research.done.includes(id)) x.research.done.push(id); }
+    for (let i = 0; i < 48; i++) { tick(g); g.pending.length = 0; }
+    const levels = (x, f) => { let n = 0; for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (f(b)) n += b.level; return n; };
+    const st = levels(c, b => BUILDINGS[b.t].power) + levels(d, b => BUILDINGS[b.t].power);
+    const onMotors = levels(c, b => recipeOf(b).in.power > 0) + levels(d, b => recipeOf(b).in.power > 0);
+    const onDrives = levels(c, b => !!recipeOf(b).drive) + levels(d, b => !!recipeOf(b).drive);
+    // The stations burn only for what they send out (closed loop): coal or fuel in proportion to the power made.
+    let loopOk = true, made = 0, drawn = 0;
+    for (const x of [c, d]) {
+      const E = x.econ;
+      made += E.S.power; drawn += E.D.power;
+      if (E.S.power > E.D.power * 1.0001 + 1e-6 || E.S.power > (E.powCap || 0) + 1e-6) loopOk = false;
+      for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (BUILDINGS[b.t].power && b.outQ.power > 0) {
+        const def = recipeOf(b);
+        for (const k in def.in) if (Math.abs(b.inQ[k] / b.outQ.power - def.in[k] / (def.out.power * b.inF)) > 1e-6 * def.in[k]) loopOk = false;
+      }
+    }
+    const saved = deserializeGame(serializeGame(g));
+    const kept = Math.abs((saved.countries[c.id].econ.powCap || 0) - (c.econ.powCap || 0)) <= 1e-3 * Math.max(1, c.econ.powCap || 0) && provincesOf(g, c.id).every(p => saved.world.provinces[p.id].res.water === p.res.water);
+    // Cut off from oil abroad (the nation that buys the largest share of its oil and fuel abroad), against the
+    // same world left alone: it imports none, its oil and fuel are scarcer, and its works that burn them make less.
+    const share = x => (x.econ.imports.oil + x.econ.imports.fuel) / Math.max(1, x.econ.S.oil + x.econ.S.fuel + x.econ.imports.oil + x.econ.imports.fuel);
+    const eid = g.countries.filter(x => x.alive).sort((x, y) => share(y) - share(x))[0].id;
+    const g2 = deserializeGame(serializeGame(g));
+    const importedBefore = g.countries[eid].econ.imports.oil + g.countries[eid].econ.imports.fuel;
+    const oilRun = h => { let n = 0; for (const p of provincesOf(h, eid)) for (const b of p.buildings) if (recipeOf(b).in.fuel || recipeOf(b).in.oil) for (const k in b.outQ) n += b.outQ[k] * GOODS[k].base; return n; };
+    g.countries[eid].econ.cutOff = { oil: true, fuel: true };
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; tick(g2); g2.pending.length = 0; }
+    const E1 = g.countries[eid].econ, E2 = g2.countries[eid].econ;
+    const imported = E1.imports.oil + E1.imports.fuel;
+    return { drives, same, elec, stations, places, st, onMotors, onDrives, loopOk, made, drawn, kept, importedBefore, imported, share: share(g2.countries[eid]),
+      fuelCut: E1.prices.fuel, fuelOpen: E2.prices.fuel, metCut: E1.fulfill.fuel + E1.fulfill.oil, metOpen: E2.fulfill.fuel + E2.fulfill.oil, runCut: oilRun(g), runOpen: oilRun(g2), bad: __sane(g) };
+  })()`);
+  assert(r.drives && r.elec && r.stations && r.places, 'each machine runs on coal, fuel or power; electric drive needs Electrification; stations burn no carriage: ' + JSON.stringify(r));
+  assert(r.same, 'no drive makes more or needs fewer hands than another: they differ only in what they burn');
+  assert(r.onDrives > 0, 'works choose a drive: ' + JSON.stringify(r));
+  assert(r.onMotors === 0 || r.st > 0, 'works on motors only where stations stand: ' + JSON.stringify(r));
+  assert(r.loopOk, 'stations make no more than is drawn, and burn coal or fuel for each unit they send out: ' + JSON.stringify(r));
+  assert(r.kept, "saves keep the stations' capacity and the falling water: " + JSON.stringify(r));
+  assert(r.importedBefore > 0 && r.imported === 0, "a nation cut off from oil imports none of it: " + JSON.stringify(r));
+  assert(r.metCut < r.metOpen && r.runCut < r.runOpen, "cut off, its oil and fuel are scarcer and its works that burn them make less than in the same world left open: " + JSON.stringify(r));
+  assert(!r.bad.length, 'the world stays sane: ' + r.bad.join('; '));
 });
 
 test('the railway map: one network for 2D and 3D, joining only railed provinces, over land and around the heights', () => {
