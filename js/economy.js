@@ -1368,10 +1368,19 @@ function planCountryEconomy(game, c, rng) {
 
   const cap = {};
   for (const r of RES_KEYS) cap[r] = provs.reduce((s, p) => s + p.res[r], 0);
+  // Far from the capital and off the railways, goods need more carriage (13f step 2): the carriers a nation
+  // starts with are sized for its provinces' ways to the market, weighed by where its people live.
+  let haul = 1;
+  if (typeof reachPaths === 'function' && typeof haulAt === 'function' && provs.length > 1) {
+    const d = reachPaths(game, c, provs);
+    let w = 0, h = 0;
+    for (const p of provs) { w += p.pop || 0; h += (p.pop || 0) * haulAt(d.get(p.id)); }
+    if (w > 0) haul = h / w;
+  }
   let levels = {};
   for (let iter = 0; iter < 5; iter++) {
     const tot = Object.assign({}, D);
-    for (const b in levels) for (const g in BUILDINGS[b].in) tot[g] += levels[b] * BUILDINGS[b].in[g] * prod;
+    for (const b in levels) for (const g in BUILDINGS[b].in) tot[g] += levels[b] * BUILDINGS[b].in[g] * prod * (g === 'transport' ? haul : 1);
     const next = {};
     for (const g of GOOD_KEYS) {
       const b = PRODUCER_OF[g];
