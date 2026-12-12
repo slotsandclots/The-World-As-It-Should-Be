@@ -1054,6 +1054,35 @@ function initEconomy(game) {
     tickEconomy(game, true);
     for (const c of game.countries) { recomputeCountry(game, c); c.budget = projectBudget(c); }
   }
+  for (const c of game.countries) if (c.alive && c.econ) seedConstructionPipeline(game, c);
+  // One more settling month with those works under way, so the starting output counts their building.
+  tickEconomy(game, true);
+  for (const c of game.countries) { recomputeCountry(game, c); c.budget = projectBudget(c); }
+}
+
+// The building sites a nation has at the start (issue 312). The warm-up runs no investment, so its owners
+// and its state end it holding some thirty months of savings, which in the first month all went into new
+// works at once: a wave of building sites that drove output up for six months and fell away as they
+// finished, a boom and a slump in every new world's first year. Instead the works under way at the start are
+// those the last six months' savings paid for, begun a month apart, so they finish a month apart and the
+// building trade starts at its usual pace. What the warm-up saved beyond that belongs to its pre-history.
+function seedConstructionPipeline(game, c) {
+  const E = c.econ;
+  const realRate = (E.rate == null ? 0.04 : E.rate) - (E.piE ? moneyAnnual(E, E.piE) : 0);
+  // A month's savings (the monthly flows that fill the two pools in play).
+  const privIn = ownersAllowed(c) ? (E.privateSavings + (E.coopSavings || 0)) * clamp(1 - (realRate - 0.02) * 4, 0.6, 1.3) : 0;
+  const stateIn = (E.gov && E.gov.investment) || 0;
+  let priv = 0, state = 0;
+  E.investPool = 0; E.statePool = 0;
+  for (let k = 1; k <= ECON.BUILD_MONTHS; k++) {
+    const n0 = E.projects.length;
+    E.investPool = priv + privIn; E.statePool = state + stateIn;
+    invest(game, c, 'private');
+    invest(game, c, 'state');
+    priv = E.investPool; state = E.statePool;
+    // The works of each month's savings are begun a month apart, so they are finished a month apart.
+    for (let j = n0; j < E.projects.length; j++) E.projects[j].done = game.month + k;
+  }
 }
 
 function planCountryEconomy(game, c, rng) {
@@ -1329,6 +1358,8 @@ function tickProduction(game, warmup) {
     buy('fuel', G.military * 0.15);
     for (const g in STATE_WORKS) buy(g, G.infrastructure * STATE_WORKS[g] + E.construction * (BUILD_MATERIALS[g] || 0));
     if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g]);
+    // Supplies for expeditions and colonial garrisons, already paid for (colonize.js): provisions, cloth, arms, fuel and ships.
+    if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g]);
     if (!warmup && E.stockBuy && E.statePool > 1000) {
       E.stockPending = E.stockPending || {};
       E.stockpile = E.stockpile || {};
@@ -1743,6 +1774,8 @@ function tickAccounts(game, warmup) {
         const fb = p.fb ? (p.fb[t] === undefined ? 1 : p.fb[t]) : 1;
         // The demographic transition: births fall with living standards, literacy, and land scarcity (society.js).
         p.pops[t] *= 1 + (naturalGrowth(p, fb, c, load, t).net - war + popTechBase * fb);
+        // A class emptied by the moves above can end a rounding error below zero (a new colony's few workers).
+        if (p.pops[t] < 0) p.pops[t] = 0;
       }
       const litT = literacyTarget(c, 0.05 + c.policy.education * 0.08 + c.econ.tech * 0.08 + techSum(c, 'literacy'));
       p.lit += (litT - p.lit) * 0.008;
