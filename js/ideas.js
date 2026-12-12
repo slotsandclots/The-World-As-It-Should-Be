@@ -53,8 +53,9 @@ function ensureFamilies(game) {
     const near = free.map(id => [id, (center(game.countries[id])[0] - center(game.countries[a])[0]) ** 2 + (center(game.countries[id])[1] - center(game.countries[a])[1]) ** 2]).sort((x, y) => x[1] - y[1]);
     const k = rng.chance(0.55) ? (rng.chance(0.4) ? 2 : 1) : 0;
     for (const [id] of near.slice(0, k)) { members.push(id); free.splice(free.indexOf(id), 1); }
-    const root = game.cultures[a].name.replace(/(ian|an|ic|i|ese|ish)$/, '');
-    fam.push({ id: fam.length, name: members.length > 1 ? `${rng.pick(prefixes)}${root}ic peoples` : game.cultures[a].name, members: members.map(id => game.countries[id].culture) });
+    const cuA = game.cultures[game.countries[a].culture];
+    const root = cuA.name.replace(/(ian|an|ic|i|ese|ish)$/, '');
+    fam.push({ id: fam.length, name: members.length > 1 ? `${rng.pick(prefixes)}${root}ic peoples` : cuA.name, members: members.map(id => game.countries[id].culture) });
   }
   game.families = fam;
   for (const f of fam) for (const cu of f.members) if (game.cultures[cu]) game.cultures[cu].family = f.id;
@@ -152,6 +153,8 @@ function tickIdeas(game) {
       c.ideo.econ = clamp(c.ideo.econ + (P[0] - c.ideo.econ) * s, -1, 1);
       c.ideo.auth = clamp(c.ideo.auth + (P[1] - c.ideo.auth) * s, -1, 1);
     }
+    // A creed foreign to the regime grows strong: welcome it, answer it or censor it (stirrings.js).
+    if (typeof stirIdeas === 'function') stirIdeas(game, c);
   }
 }
 

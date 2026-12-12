@@ -41,6 +41,14 @@ const BUDGET_BILL = {
 
 function budgetBand(k) { return k === 'taxProgression' ? BUDGET_BILL.BAND.prog : k === 'tax' || k === 'landTax' || k === 'excise' ? BUDGET_BILL.BAND.tax : k === 'tariff' ? BUDGET_BILL.BAND.tariff : BUDGET_BILL.BAND.spend; }
 
+// The top of the band for a line: the budget in force plus the band, or the floor a social-reform law sets
+// under it (welfare, health, education; spendFloor, economy.js) if that is higher. Paying what a law already
+// requires is not a new budget: it needs no vote, for the player and the AI alike.
+function budgetTop(c, law, k) {
+  const hi = law[k] + budgetBand(k), f = typeof spendFloor === 'function' ? spendFloor(c, k) : 0;
+  return f > hi ? f : hi;
+}
+
 // Does a change to this line need a vote? Not in a state of emergency, nor for the army in a war.
 function budgetNeedsVote(game, c, k) {
   if (!POLICY_LIMITS[k] || c.emergency) return false;
@@ -67,7 +75,7 @@ function noteBudgetLaw(game, c) { c.budgetLaw = budgetLawOf(game, c); return c.b
 // the policy moves only to the edge of the band. While a bill is before the house, the draft is frozen.
 function budgetSlider(game, c, k, v) {
   if (!budgetNeedsVote(game, c, k)) { if (c.budgetDraft) delete c.budgetDraft[k]; return v; }
-  const law = noteBudgetLaw(game, c).p, lo = law[k] - budgetBand(k), hi = law[k] + budgetBand(k);
+  const law = noteBudgetLaw(game, c).p, lo = law[k] - budgetBand(k), hi = budgetTop(c, law, k);
   const inBand = clamp(v, lo, hi);
   if (c.budgetBill) return inBand;
   if (Math.abs(inBand - v) < 1e-9) { if (c.budgetDraft) { delete c.budgetDraft[k]; if (!Object.keys(c.budgetDraft).length) c.budgetDraft = null; } return v; }
@@ -290,14 +298,14 @@ function aiBudgetBill(game, c, law, urgent) {
   const draft = {};
   for (const k in POLICY_LIMITS) {
     if (!budgetNeedsVote(game, c, k)) continue;
-    const v = c.policy[k] || 0, lo = law[k] - budgetBand(k), hi = law[k] + budgetBand(k);
+    const v = c.policy[k] || 0, lo = law[k] - budgetBand(k), hi = budgetTop(c, law, k);
     if (v < lo - 1e-9 || v > hi + 1e-9) { draft[k] = v; c.policy[k] = clamp(v, lo, hi); }
   }
   if (c.budgetBill) return; // the bill before the house stays as it was put
   // A government whose budget was refused lately asks for less: its draft goes only part of the way.
   if (c.budgetFailed != null && game.month - c.budgetFailed < BUDGET_BILL.AI_TRIM_MONTHS) {
     for (const k in draft) {
-      const t = law[k] + (draft[k] - law[k]) * BUDGET_BILL.AI_TRIM, lo = law[k] - budgetBand(k), hi = law[k] + budgetBand(k);
+      const t = law[k] + (draft[k] - law[k]) * BUDGET_BILL.AI_TRIM, lo = law[k] - budgetBand(k), hi = budgetTop(c, law, k);
       if (t >= lo - 1e-9 && t <= hi + 1e-9) { c.policy[k] = t; delete draft[k]; } else draft[k] = t;
     }
   }

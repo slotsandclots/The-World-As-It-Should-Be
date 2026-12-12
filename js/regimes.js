@@ -602,6 +602,8 @@ function tickRegimes(game, c) {
       if (isPlayer(game, c)) notify(game, 'Five-Year Plan Missed', `The ${def.name} reached only ${pctDone}% of its production target. Legitimacy −8, workers −6, unrest +6.`);
     }
   }
+  // A bid to remake the state, the player's or an AI government's, goes on month by month (regimebid.js).
+  if (typeof tickRegimeBid === 'function') tickRegimeBid(game, c);
   // AI nations use the exact same regime actions and plans.
   if (!isPlayer(game, c) && game.rng.chance(perStepChance(0.25))) {
     const cands = [];

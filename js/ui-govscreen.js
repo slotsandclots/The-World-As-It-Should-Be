@@ -11,7 +11,7 @@ const GS_GROUPS = [
   ['Power and the vote', ['head', 'suffrage', 'electoral']],
   ['Rights and order', ['press', 'assembly', 'policing', 'citizenship', 'church']],
   ['Economy and labor', ['economy', 'labor', 'minWage', 'monetary', 'banking', 'prices']],
-  ['Social reforms', ['pensions', 'unemployment']],
+  ['Social reforms', ['pensions', 'unemployment', 'healthcare', 'schooling']],
   ['Army and borders', ['conscription', 'migration']],
 ];
 
@@ -25,8 +25,10 @@ function socialLawOutlookHtml(c, cat, opt) {
 function spendFloorNote(c, k) {
   const f = typeof spendFloor === 'function' ? spendFloor(c, k) : 0;
   if (!(f > 0.05)) return '';
-  const short = c.policy[k] < f - 0.05;
-  return ` <span class="${short ? 'bad' : 'muted'}" data-floor="${k}">Floor set by law: ${f.toFixed(1)}% (the ${esc(LAW_CATS.pensions.opts[c.laws.pensions].name.toLowerCase())})${short ? `. Below it pensions are paid only ${Math.round(c.policy[k] / f * 100)}%, and the workers count it a promise broken` : ''}.</span>`;
+  const short = c.policy[k] < f - 0.05, cat = { welfare: 'pensions', health: 'healthcare', education: 'schooling' }[k];
+  if (!cat) return '';
+  const what = { welfare: `pensions are paid only ${Math.round(c.policy[k] / f * 100)}%, and the workers count it a promise broken`, health: 'the health service has less to give, and the workers count it a promise broken', education: 'fewer children are taught, and the intelligentsia counts it a promise broken' }[k];
+  return ` <span class="${short ? 'bad' : 'muted'}" data-floor="${k}">Floor set by law: ${f.toFixed(1)}% (the ${esc(LAW_CATS[cat].opts[c.laws[cat]].name.toLowerCase())})${short ? `. Below it ${what}` : ''}.</span>`;
 }
 
 // The option of a law closest to a position on the political compass: where a party stands on it.
@@ -109,7 +111,7 @@ Object.assign(UI, {
       h += this.donutHtml('gs-base', pieOf('The power base', 'share', Object.entries(gv.base).map(([f, w]) => ({ key: f, label: FACTIONS[f].name, value: w / bw, detail: `Weight in deciding bills; loyalty ${Math.round(c.factions[f])}.` })), 1), { title: gv.elections === 'free' ? 'Until the first election: the power base' : 'Who must agree' });
     }
     const R = c.reform;
-    h += R ? `<div class="small gs-bill">Before the house: <a href="#" data-act="gspick" data-cat="${R.cat}" data-opt="${R.opt}"><b>${esc(LAW_CATS[R.cat].opts[R.opt].name)}</b></a> · support <b class="${(R.support || 0) >= 0.5 ? 'good' : 'bad'}">${pct(R.support || 0)}</b> · ${Math.round(R.progress)}% through</div>`
+    h += R ? `<div class="small gs-bill">Before the house: <a href="#" data-act="gspick" data-cat="${R.cat}" data-opt="${R.opt}"><b>${esc(LAW_CATS[R.cat].opts[R.opt].name)}</b></a> · support <b class="${(R.support || 0) >= 0.5 ? 'good' : 'bad'}">${pct(R.support || 0)}</b> · ${Math.round(R.progress)}% through${this.gsLobbyNote(g, c)}</div>`
       : `<div class="small muted gs-bill">No law is before the house: one reform at a time.</div>`;
     h += '</div>';
     // The ruling party and where it stands on each law.

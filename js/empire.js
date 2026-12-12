@@ -190,7 +190,7 @@ function settleIndependence(game, war) {
 function releasableGroups(game, c) {
   const groups = {};
   for (const p of game.world.provinces) {
-    if (p.owner !== c.id || p.core === undefined || p.core === c.id || p.id === c.capital) continue;
+    if (p.owner !== c.id || p.core === undefined || p.core < 0 || p.core === c.id || p.id === c.capital) continue;
     (groups[p.core] = groups[p.core] || []).push(p);
   }
   return Object.entries(groups).map(([core, provs]) => ({ core: +core, provs, owner: game.countries[+core] }));
