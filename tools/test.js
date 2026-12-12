@@ -7488,19 +7488,23 @@ test('unclaimed land (14f step 1): the setting leaves land unclaimed, seeds nati
     const g = createGame('uc-1', { size: 'small', countries: 8, unclaimed: 'much' });
     setPlayer(g, 0);
     const P = g.world.provinces, free = P.filter(p => p.owner < 0), natives = g.countries.filter(c => c.native);
+    for (const p of free) p._pop0 = p.pop;
     const pop0 = free.reduce((s, p) => s + p.pop, 0);
+    const stillFree = free.every(p => p.owner === -1 && p.core === -1 && !p.buildings.length);
     for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
-    const pop1 = free.reduce((s, p) => s + p.pop, 0);
+    // Nations claim some of it now (step 2); the rest still lives off the land.
+    const left = free.filter(p => p.owner < 0);
+    const pop1 = left.reduce((s, p) => s + p.pop, 0), pop0l = left.reduce((s, p) => s + (p._pop0 || 0), 0);
     const back = deserializeGame(serializeGame(g));
     const stateless = g.cultures.filter(k => k.homeland === -1);
     return {
       same, realFree: real.provinces.filter(p => p.owner < 0).length,
       share: (free.length + natives.reduce((s, c) => s + P.filter(p => p.owner === c.id).length, 0)) / P.length, free: free.length,
       natives: natives.length, nativeGov: natives.every(c => c.gov === 'absMonarchy'), nativeTech: Math.max(...natives.map(c => c.tech)),
-      stillFree: free.every(p => p.owner === -1 && p.core === -1 && !p.buildings.length),
+      stillFree,
       peopled: free.every(p => p.cult && Object.keys(p.cult).length && p.rel), stateless: stateless.length,
-      grew: pop1 > pop0, sol: free.every(p => p.sol.peasants > 0),
-      saved: back.world.provinces.filter(p => p.owner < 0).length === free.length && back.countries.filter(c => c.native).length === natives.length,
+      grew: left.length > 0 && pop1 > pop0l, sol: left.every(p => p.sol.peasants > 0),
+      saved: back.world.provinces.filter(p => p.owner < 0).length === left.length && back.countries.filter(c => c.native).length === natives.length,
       sane: __sane(g),
     };
   })()`);
@@ -7513,6 +7517,95 @@ test('unclaimed land (14f step 1): the setting leaves land unclaimed, seeds nati
   assert(r.peopled && r.stateless > 0, 'unclaimed land has its own peoples, some with no state of their own');
   assert(r.grew && r.sol, 'the people there live off the land: they grow and have a subsistence living');
   assert(r.saved, 'a save keeps the unclaimed land and the native states');
+  assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
+});
+
+test('claiming unclaimed land (14f step 2): expeditions cost men, goods and money, take the land, kill its people, and garrisons hold it', () => {
+  const r = run(`(() => {
+    // A world with no unclaimed land: nothing happens.
+    const g0 = createGame('col-0', { size: 'small', countries: 6 }); setPlayer(g0, 0);
+    for (let m = 0; m < 6; m++) { tick(g0); g0.pending.length = 0; }
+    const quiet = g0.countries.every(c => !c.colonies) && !(g0.chronicle || []).some(r => r.t === 'colonized');
+    // Purchases left from a last expedition stop when nothing is left abroad.
+    g0.countries[0].econ.colonySpend = 5; g0.countries[0].econ.colonyBuy = { grain: 5 }; tick(g0); g0.pending.length = 0;
+    const stopped = !g0.countries[0].econ.colonySpend && !g0.countries[0].econ.colonyBuy;
+    const g = createGame('col-1', { size: 'small', countries: 8, unclaimed: 'much' }); setPlayer(g, 0);
+    for (let m = 0; m < 2; m++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces;
+    // The player: a nation that can reach unclaimed land.
+    let c = null, p = null;
+    for (const x of g.countries) { if (!x.alive || x.native) continue; const t = P.find(q => q.owner < 0 && !expeditionBlocked(g, x, q) && nativeShare(q, x) > 0.9 && !expeditionPlan(g, x, q, 'strong').tooMany); if (t) { c = x; p = t; break; } }
+    setPlayer(g, c.id);
+    // No AI expedition races ours there.
+    for (const o of g.countries) if (o.colonies) o.colonies.exp = o.colonies.exp.filter(e => e.prov !== p.id);
+    const plan = expeditionPlan(g, c, p, 'strong'), light = expeditionPlan(g, c, p, 'light');
+    // Drawing a card asks without changing the nation.
+    const had = c.colonies; c.colonies = undefined; expeditionBlocked(g, c, p); const readOnly = c.colonies === undefined; c.colonies = had;
+    // Out of reach: inland and not next to us (or, failing one, a coast while we have no port), and our own land.
+    let far = P.find(q => q.owner < 0 && !q.coastal && !q.neighbors.some(n => P[n].owner === c.id));
+    let ports = null;
+    if (!far) { far = P.find(q => q.owner < 0 && !q.neighbors.some(n => P[n].owner === c.id)); ports = P.filter(q => q.owner === c.id && q.port > 0).map(q => [q, q.port]); for (const [q] of ports) q.port = 0; }
+    const farWhy = far ? expeditionBlocked(g, c, far) : null, ownWhy = expeditionBlocked(g, c, P[c.capital]);
+    if (ports) for (const [q, l] of ports) q.port = l;
+    const str0 = strength(c), tr0 = c.treasury + c.econ.statePool / 1e6, army0 = c.army, pop0 = p.pop;
+    const res = sendExpedition(g, p.id, 'strong');
+    const again = sendExpedition(g, p.id, 'light');
+    const str1 = strength(c), tr1 = c.treasury + c.econ.statePool / 1e6;
+    let spend = 0, months = 0;
+    while (p.owner !== c.id && months < 24) { tick(g); g.pending.length = 0; months++; spend = Math.max(spend, c.econ.colonySpend || 0); }
+    const gar = c.colonies.gar[p.id], fell = pop0 - p.pop;
+    const rec = (g.chronicle || []).find(r => r.t === 'colonized' && r.d && r.d.prov === p.id && r.a[0] === c.id);
+    const news = g.log.filter(l => l.text.includes(p.name)).map(l => l.text);
+    tick(g); g.pending.length = 0;
+    const ctlWhy = (p._ctlWhy || []).map(x => x[0]);
+    const back = deserializeGame(serializeGame(g));
+    const kept = !!(back.countries[c.id].colonies && back.countries[c.id].colonies.gar[p.id]);
+    const men = gar ? gar.men : 0, strG = strength(c);
+    const bad = withdrawGarrison(g, p.id, NaN), sane0 = Number.isFinite(c.army) && !!c.colonies.gar[p.id];
+    const wd = withdrawGarrison(g, p.id, 1);
+    const strH = strength(c);
+    // A broken expedition: too few men against the people of another province.
+    const q = P.find(x => x.owner < 0 && !expeditionBlocked(g, c, x) && nativeShare(x, c) > 0.9);
+    let failed = null;
+    if (q) {
+      for (const o of g.countries) if (o.colonies) o.colonies.exp = o.colonies.exp.filter(e => e.prov !== q.id);
+      sendExpedition(g, q.id, 'light');
+      const e = c.colonies.exp.find(x => x.prov === q.id);
+      if (e) { e.left = 1; e.men = e.men0 = 50; }
+      for (let m = 0; m < 6 && c.colonies.exp.some(x => x.prov === q.id); m++) { tick(g); g.pending.length = 0; }
+      if (e && e.warriors != null) failed = q.owner < 0 && (g.chronicle || []).some(r => r.t === 'expedition' && r.d.prov === q.id && r.d.failed);
+    }
+    // AI nations claim land by the same rules.
+    for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
+    const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
+    // An army cut below the men abroad takes them from the expeditions and garrisons alike.
+    const big = g.countries.filter(x => x.alive && colonialMen(x) > 100).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
+    let fits = null;
+    if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
+    return { quiet, ok: res.ok, msg: res.msg, again: again.ok, men: plan.men, lightMen: light.men, farWhy, weaker: str1 < str0, paid: tr0 - tr1, cost: plan.cost / 1e6,
+      months, owned: p.owner === c.id, core: p.core === c.id, gar: !!gar, men, dead: g.stats.colonySoldiersDead || 0, ownWhy, readOnly, killed: rec ? rec.d.killed + rec.d.civilians : 0, fell, spend,
+      news, ctlWhy, kept, home: strH > strG, wd: wd.ok, failed, aiClaims, stopped, fits, badOk: bad.ok, sane0, sane: __sane(g) };
+  })()`);
+  assert(r.quiet, 'a world with no unclaimed land has no expeditions');
+  assert(r.ok && !r.again, 'the player sends one expedition to a province: ' + r.msg);
+  assert(r.men > r.lightMen && r.men >= 400, 'a strong column is larger than a light expedition: ' + r.men + ' / ' + r.lightMen);
+  assert(typeof r.farWhy === 'string' && r.ownWhy === 'Already ours.', 'land out of reach, and our own, cannot be claimed: ' + r.farWhy + ' / ' + r.ownWhy);
+  assert(r.readOnly, 'asking whether an expedition can go changes nothing');
+  assert(r.dead > 0, 'soldiers die on the way, in the landing and of fever: ' + r.dead);
+  assert(r.weaker, 'the men sent are not at home: the army at home is weaker');
+  assert(Math.abs(r.paid - r.cost) < r.cost * 0.01 + 1e-6, 'the supplies are paid for up front: ' + r.paid + ' / ' + r.cost);
+  assert(r.spend > 0, 'and bought from the markets as the expedition goes');
+  assert(r.owned && r.core && r.gar, 'the land is claimed and held by a garrison, after ' + r.months + ' months');
+  assert(r.killed > 0 && r.fell > 0, 'the people there fought and died: ' + r.killed + ' killed, ' + r.fell + ' fewer');
+  assert(r.news.some(t => /raises its flag/.test(t)) && r.news.some(t => /sends/.test(t)), 'the news tells it: ' + r.news.join(' | '));
+  assert(r.ctlWhy.includes('garrison'), 'the garrison raises control: ' + r.ctlWhy.join(','));
+  assert(r.kept, 'a save keeps the garrison');
+  assert(!r.badOk && r.sane0, 'a recall that is not a number changes nothing');
+  assert(r.wd && r.home, 'brought home, the men make the army at home stronger again');
+  assert(r.failed === true, 'an expedition too small for the people there is driven out');
+  assert(r.aiClaims > 0, 'AI nations claim land too: ' + r.aiClaims);
+  assert(r.stopped, 'no supplies are bought once nothing is abroad');
+  assert(r.fits === true, 'the men abroad never outnumber the army');
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
 });
 

@@ -1354,6 +1354,8 @@ function tickProduction(game, warmup) {
     buy('fuel', G.military * 0.15);
     for (const g in STATE_WORKS) buy(g, G.infrastructure * STATE_WORKS[g] + E.construction * (BUILD_MATERIALS[g] || 0));
     if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g]);
+    // Supplies for expeditions and colonial garrisons, already paid for (colonize.js): provisions, cloth, arms, fuel and ships.
+    if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g]);
     if (!warmup && E.stockBuy && E.statePool > 1000) {
       E.stockPending = E.stockPending || {};
       E.stockpile = E.stockpile || {};
@@ -1768,6 +1770,8 @@ function tickAccounts(game, warmup) {
         const fb = p.fb ? (p.fb[t] === undefined ? 1 : p.fb[t]) : 1;
         // The demographic transition: births fall with living standards, literacy, and land scarcity (society.js).
         p.pops[t] *= 1 + (naturalGrowth(p, fb, c, load, t).net - war + popTechBase * fb);
+        // A class emptied by the moves above can end a rounding error below zero (a new colony's few workers).
+        if (p.pops[t] < 0) p.pops[t] = 0;
       }
       const litT = literacyTarget(c, 0.05 + c.policy.education * 0.08 + c.econ.tech * 0.08 + techSum(c, 'literacy'));
       p.lit += (litT - p.lit) * 0.008;
