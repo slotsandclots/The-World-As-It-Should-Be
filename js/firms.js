@@ -582,7 +582,8 @@ function firmQuarter(game, c, F) {
         if (o.ownRoi >= hurdle && score > bs) { bs = score; best = o; }
       }
       if (best) {
-        const site = firmSite(game, c, f, best.t, best);
+        // A service goes where its customers are (the town the prospect was reckoned for), not at the firm's seat.
+        const site = BUILDINGS[best.t].kind === 'Services' ? best.prov || firmSite(game, c, f, best.t, best) : firmSite(game, c, f, best.t, best);
         // The level gets the method of the works there (or the best today); machines cost more (14j).
         const fm = site && typeof levelMethod === 'function' ? levelMethod(c, site, best.t) : 0;
         const cost = typeof methodCostFactor === 'function' ? best.cost / methodCostFactor(best.m || 0) * methodCostFactor(fm) : best.cost;
@@ -593,6 +594,8 @@ function firmQuarter(game, c, F) {
           c.econ.projects.push(fm ? { t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id, m: fm } : { t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id });
           f.built = (f.built || 0) + 1;
           IS.by[f.id] = (IS.by[f.id] || 0) + 1;
+          // The next firm sees the service already going up (as private investors do), so a town is not given ten banks at once.
+          if (BUILDINGS[best.t].kind === 'Services') opts[opts.indexOf(best)] = prospectOf(c, best.t, best.prov, best.going + 1);
         }
       }
     }

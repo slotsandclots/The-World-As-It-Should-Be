@@ -30,6 +30,12 @@ function shortageCauses(game, c, gi) {
   if (!E || !W) return out;
   const S = E.S[gk] || 0, D = E.D[gk] || 0, met = E.fulfill[gk];
   if (met >= SHORT_BELOW || D <= 0) return out;
+  // A service is done at home and never traded: it is short when there are too few hands and premises for its customers.
+  if (LOCAL_GOODS[gk]) {
+    const maker = BUILDING_KEYS.find(t => BUILDINGS[t].out[gk]), name = maker ? BUILDINGS[maker].name : GOODS[gk].name;
+    out.push({ key: 'localshort', text: `${name} at home serve only ${pct0(S / D)} of the custom there is. A service cannot be bought abroad: more premises and hands for them are the only remedy.` });
+    return out;
+  }
   const gp = goodPartners(game, c.id, gi);
   if (S < 0.05 * D) out.push({ key: 'noproducer', text: S <= 0 ? 'We produce none of it at home.' : `Home production covers only ${pct0(S / D)} of what we want.` });
   else if (S < D) out.push({ key: 'shortoutput', text: `Home production covers ${pct0(S / D)} of what we want.` });

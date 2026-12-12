@@ -85,7 +85,7 @@ function carryingCapacityOf(p, c) {
   const bs = p.buildings || [];
   for (let i = 0; i < bs.length; i++) {
     const def = typeof BUILDINGS !== 'undefined' ? BUILDINGS[bs[i].t] : null;
-    if (def && def.kind !== 'Agriculture') built += bs[i].level;
+    if (def && def.kind !== 'Agriculture' && def.kind !== 'Services') built += bs[i].level;
   }
   const indBonus = clamp(built / Math.max(8, p.tiles * 0.4), 0, 0.75);
   const tech = c && c.econ && c.econ.tech ? c.econ.tech : 1;

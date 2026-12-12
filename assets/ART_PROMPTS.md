@@ -193,6 +193,11 @@ Eleven exist today; the rest borrow one of them. A scene plate covers every even
 - `cannedFood` (Canned Food): a tin can of preserved food with a paper label (no words).
 - `fineClothes` (Fine Clothes): a tailored frock coat on a stand.
 - `arms` (Arms): a bolt-action rifle.
+- `retail` (Shops): a shop counter with brass scales and wrapped parcels.
+- `transport` (Carriage): a carter's loaded wagon with a draught horse.
+- `finance` (Banking): a banker's ledger with stacked coins and a cash box.
+- `medicine` (Doctors): a doctor's leather bag with a brown medicine bottle.
+- `domestic` (Domestic Service): a servant's brass call bell beside a folded apron.
 
 ## Buildings (assets/buildings/<building>.webp)
 
@@ -226,3 +231,8 @@ Eleven exist today; the rest borrow one of them. A scene plate covers every even
 - `chemicalWorks` (Chemical Works): a chemical works seen as a small vignette: a brick works with a chimney, making chemicals.
 - `fertilizerPlant` (Fertilizer Plant): a fertilizer plant seen as a small vignette: a brick works with a chimney, making fertilizer.
 - `explosivesWorks` (Explosives Works): a explosives works seen as a small vignette: a brick works with a chimney, making explosives.
+- `shops` (Shops): shops seen as a small vignette: a town street front with its people at work.
+- `haulage` (Carters and Hauliers): carters and hauliers seen as a small vignette: a town street front with its people at work.
+- `bank` (Banks): banks seen as a small vignette: a town street front with its people at work.
+- `practice` (Doctors' Practices): doctors' practices seen as a small vignette: a town street front with its people at work.
+- `servants` (Domestic Service): domestic service seen as a small vignette: a town street front with its people at work.

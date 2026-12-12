@@ -35,7 +35,7 @@ function provProdFactor(p, def) {
   const d = designationOf(p);
   if (!d) return 1;
   if (d.prod) return d.prod;
-  if (d.rawProd && def.kind !== 'Industry') return d.rawProd;
+  if (d.rawProd && def.kind !== 'Industry' && def.kind !== 'Services') return d.rawProd;
   return 1;
 }
 function sezCount(game, c) { return game.world.provinces.filter(p => p.owner === c.id && p.designation === 'sez').length; }
