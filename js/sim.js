@@ -2438,7 +2438,7 @@ function serializeGame(game) {
     owners: game.world.provinces.map(p => p.owner),
     provEcon: game.world.provinces.map(p => ({
       pops: p.pops, inc: p.inc, sol: p.sol, wealth: p.wealth, lit: p.lit, res: p.res,
-      b: p.buildings.map(b => ({ t: b.t, level: b.level, sl: b.stateLvl || undefined, active: b.active === 1 ? undefined : b.active, idle: b.idle || undefined, va: b.va, wb: b.wb, ow: b.own || undefined, m: b.m || undefined, wear: b.wear ? +b.wear.toFixed(4) : undefined })),
+      b: p.buildings.map(b => ({ t: b.t, level: b.level, sl: b.stateLvl || undefined, active: b.active === 1 || b.worn > 0 && b.active === wornCap(b) ? undefined : b.active, idle: b.idle || undefined, va: b.va, wb: b.wb, ow: b.own || undefined, m: b.m || undefined, wear: b.wear ? +b.wear.toFixed(4) : undefined, wo: b.worn ? +b.worn.toFixed(4) : undefined, ws: b.wornS ? +b.wornS.toFixed(4) : undefined })),
       conq: p.conquered || undefined, dp: p.deep || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
@@ -2480,6 +2480,11 @@ function deserializeGame(str) {
       delete b.sl;
       if (b.ow) b.own = b.ow;
       delete b.ow;
+      // Buildings that wear out (economy.js, WEAR): a save from before them has every building as good as new.
+      // A worn works runs at most the part of it still standing; a save leaves out a share running that is just that.
+      if (b.wo) { b.worn = b.wo; b.active = Math.min(b.active, wornCap(b)); }
+      if (b.ws) b.wornS = b.ws;
+      delete b.wo; delete b.ws;
       if (b.wb != null && b.va != null) { if (b.vaS == null) b.vaS = b.va; if (b.sq == null) b.sq = b.va > 0 ? b.wb / b.va : 0; }
       return b;
     });

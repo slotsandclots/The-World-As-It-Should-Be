@@ -100,7 +100,7 @@ function floodProvince(game, c) {
   const lost = Math.max(0, (p.housing || 0) * FLOOD.HOMES);
   if (p.housing != null) p.housing = Math.max(1, p.housing - lost);
   let closed = 0;
-  for (const b of p.buildings || []) if (b.level > 0 && game.rng.chance(FLOOD.CLOSE)) { b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); closed++; }
+  for (const b of p.buildings || []) if (b.level > 0 && game.rng.chance(FLOOD.CLOSE)) { b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); shedWear(b, 1); closed++; }
   return { prov: p.id, lost, homeless: lost, closed, cost: floodRebuildCost(c, lost) };
 }
 // What rebuilding the lost homes costs the treasury ($B): society.js's price of a home.

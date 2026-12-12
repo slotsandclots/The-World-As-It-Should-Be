@@ -118,7 +118,7 @@ function bankruptcies(game, c, share) {
   let levels = all.reduce((s, b) => s + b.level, 0) * share, closed = 0;
   for (const b of all) {
     if (levels < 0.5) break;
-    if (game.rng.chance(Math.min(1, levels))) { b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); levels--; closed++; }
+    if (game.rng.chance(Math.min(1, levels))) { b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); shedWear(b, 1); levels--; closed++; }
   }
   const wave = closed >= Math.max(4, all.length * 0.03);
   if (wave && isPlayer(game, c)) toastPlayer(game, `A wave of bankruptcies: ${closed} businesses close their doors.`, 'bad');
