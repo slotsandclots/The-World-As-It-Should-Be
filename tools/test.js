@@ -5646,7 +5646,19 @@ test('a snapshot gives the page a copy of the game that matches it and steps on 
     let setRefused = false;
     try { snapshotGame(A); } catch (e) { setRefused = /Set or Map/.test(e.message); }
     delete A.__set;
-    return { unchanged, same, ownProvs, views, stepsSame, inPlace, direct, setRefused };
+    // The private random streams (families, firms, regime bids, removals) travel too: a copy that opened its
+    // own long ago draws what the game draws, and a save made from the copy is the game's save.
+    const C = gameFromStatic(structuredClone(worldStatic(A)), structuredClone(snapshotGame(A)));
+    const names = ['_kinRng', '_firmRng', '_bidRng', '_removalRng'];
+    kinRng(C); firmRng(C); bidRng(C); removalRng(C);
+    for (let i = 0; i < 24; i++) { tick(A); A.pending.length = 0; }
+    kinRng(A).int(0, 9); firmRng(A).int(0, 9); bidChance(A, 0.5); removalChance(A, 0.5);
+    const stale = names.some(k => C[k].getState() !== A[k].getState());
+    applySnapshot(C, structuredClone(snapshotGame(A)));
+    const streams = names.every(k => C[k] && C[k].getState() === A[k].getState());
+    const saveSame = serializeGame(C) === serializeGame(A);
+    const draws = kinRng(C).int(0, 1e6) === kinRng(A).int(0, 1e6) && firmRng(C).int(0, 1e6) === firmRng(A).int(0, 1e6);
+    return { unchanged, same, ownProvs, views, stepsSame, inPlace, direct, setRefused, stale, streams, saveSame, draws };
   })()`);
   for (const k of Object.keys(r)) assert(r[k], k + ' failed: ' + JSON.stringify(r));
 });

@@ -27,6 +27,16 @@ const GAME_SKIP = { world: 1, rng: 1 };
 // Caches worked out from the world alone, the same on the page and in the worker: kept on the page when a
 // snapshot (from a worker that has not needed them yet) lacks them.
 const SNAPSHOT_KEEP = { _provSpacing: 1 };
+// The game's private random streams (families, firms, regime bids, removals: houses.js, firms.js, regimebid.js,
+// removal.js): hidden generators on the game object, which a copy of the game does not carry. A snapshot takes
+// their states along, as it does the main generator's, so the page's copy draws what the worker's game draws
+// (a command's answer on the page, a save made from the page).
+const GAME_STREAMS = ['_kinRng', '_firmRng', '_bidRng', '_removalRng'];
+function streamStates(game) {
+  const o = {};
+  for (const k of GAME_STREAMS) if (game[k]) o[k] = game[k].getState();
+  return o;
+}
 
 function isTypedArray(v) { return ArrayBuffer.isView(v) && !(v instanceof DataView); }
 // Sets and Maps by their tag, so a copy made in another realm (a test's structured clone) is still seen as one.
@@ -99,7 +109,7 @@ function snapshotGame(game, opts) {
   });
   // opts.extra: other objects to carry with the game, references into it kept (the page's command handles).
   const extra = opts && opts.extra ? copy(opts.extra, null, null) : undefined;
-  return { v: SNAPSHOT_VERSION, rng: game.rng.getState(), game: g, provs, holes, extra };
+  return { v: SNAPSHOT_VERSION, rng: game.rng.getState(), streams: streamStates(game), game: g, provs, holes, extra };
 }
 
 // Write a snapshot into a game in place. The target keeps its world and province objects.
@@ -118,6 +128,14 @@ function applySnapshot(target, snap) {
   for (const k in snap.game) target[k] = snap.game[k];
   if (!target.rng) target.rng = makeRng(0);
   target.rng.setState(snap.rng);
+  // The private streams: at the snapshot's state; one the snapshot's game has not opened yet is dropped here
+  // too, so that its first draw starts, as there, from the state the game holds (kin.rs, biz.rs, bidRs, removalRs).
+  for (const k of GAME_STREAMS) {
+    const st = snap.streams ? snap.streams[k] : undefined;
+    if (st === undefined) { if (target[k]) delete target[k]; continue; }
+    if (!target[k]) Object.defineProperty(target, k, { value: makeRng(0), writable: true, configurable: true, enumerable: false });
+    target[k].setState(st);
+  }
   // The provinces, in place.
   for (let i = 0; i < provinces.length; i++) {
     const p = provinces[i], s = snap.provs[i];
@@ -150,7 +168,7 @@ function gameFromStatic(ws, snap) {
 }
 
 // A hash of the game's whole state at full precision (every number, the caches, the provinces and
-// the random generator's state), to check that two copies of a game are the same: the page's copy
+// the random generators' states), to check that two copies of a game are the same: the page's copy
 // against the worker's game, or the worker against Node. Objects reached twice are written once.
 // opts.page: leave out what only the page keeps (the day each news line is shown on, SNAPSHOT_KEEP, and
 // mapDirty, which the page clears once it has redrawn the map), to
@@ -172,7 +190,7 @@ function gameStateHash(game, opts) {
   const state = {};
   for (const k of Object.keys(game).sort()) if (!GAME_SKIP[k] && !(page && (SNAPSHOT_KEEP[k] || k === 'mapDirty')) && typeof game[k] !== 'function') state[k] = game[k];
   if (page && state.log) state.log = state.log.map(l => { if (!l || l.d === undefined) return l; const o = Object.assign({}, l); delete o.d; return o; });
-  const json = JSON.stringify(walk({ state, rng: game.rng.getState(), provinces: game.world.provinces }));
+  const json = JSON.stringify(walk({ state, rng: game.rng.getState(), streams: streamStates(game), provinces: game.world.provinces }));
   let h1 = 0x811c9dc5, h2 = 0x01000193;
   for (let i = 0; i < json.length; i++) {
     const c = json.charCodeAt(i);
