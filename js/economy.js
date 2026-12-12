@@ -2310,8 +2310,9 @@ function buildingProspects(game, c) {
 // Machines wear (14j): the tools a machine works buys are its spare parts. Each month the share of them the
 // market cannot supply leaves machines broken (BREAK at none supplied), and the parts it gets mend the broken
 // (REPAIR of the broken a month at full supply). Broken machines make nothing; a works whose machines are
-// past SCRAP broken goes back to hand work, and its owners must pay to retool again.
-const MACHINE_WEAR = { BREAK: 0.05, REPAIR: 0.1, SCRAP: 0.9 };
+// past SCRAP broken goes back to hand work, and its owners must pay to retool again. Machines wear over
+// years, not months: faster rates (5% and 10%) made a tools shortage a boom and bust in output.
+const MACHINE_WEAR = { BREAK: 0.02, REPAIR: 0.04, SCRAP: 0.9 };
 // The share of a works' machines broken in the long run at a share f of its spare parts supplied.
 function wearAt(f) { const b = MACHINE_WEAR.BREAK * (1 - f), r = MACHINE_WEAR.REPAIR * f; return b + r > 0 ? b / (b + r) : 0; }
 const RETOOL = { COST: 0.25, MONTHS: 6, GAIN: 0.1, PAYBACK: 8, PER_MONTH: 6, AT_ONCE: 20, SHARE: 0.5, LOAN: 0.01 };
