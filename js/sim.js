@@ -2411,6 +2411,7 @@ function serializeGame(game) {
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
       rl: p.rail || undefined, po: p.port || undefined,
       hv: p.harvest || undefined, rf: p.refugees || undefined, hu: p.hunger || undefined, fa: p.famine || undefined, fe: p.famineEnd == null ? undefined : p.famineEnd, fs: p.famScar || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
+      sj: p.siteJ || undefined, sk: p.siteK || undefined,
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
@@ -2471,6 +2472,8 @@ function deserializeGame(str) {
     if (e.og != null) p.gross = { capitalists: e.og };
     else if (e.gr) p.gross = e.gr;
     if (e.ri) p.rentIn = e.ri;
+    if (e.sj) p.siteJ = e.sj;
+    if (e.sk) p.siteK = e.sk;
     p.pop = POP_KEYS.reduce((s, t) => s + p.pops[t], 0);
     if (p.housing != null && typeof urbanPop === 'function') {
       const o = urbanPop(p) / Math.max(1, p.housing);

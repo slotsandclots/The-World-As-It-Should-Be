@@ -6,7 +6,7 @@
 // household budget good by good and what it lacks, what the people want and how many want it, the
 // provinces as places people live, and the peoples and faiths. Read-only on the simulation.
 
-const PS_TIER_COLORS = { basic: '#c9a45a', everyday: '#7fae5a', luxury: '#b48ad0', saved: '#5b8cc8', borrowed: '#e2705f' };
+const PS_TIER_COLORS = { basic: '#c9a45a', everyday: '#7fae5a', luxury: '#b48ad0', finery: '#8e5fb0', saved: '#5b8cc8', borrowed: '#e2705f' };
 
 Object.assign(UI, {
   openPeopleScreen() {
@@ -63,12 +63,12 @@ Object.assign(UI, {
     for (const L of lives) {
       const mood = L.sol - L.expect, wants = classWants(g, c, L).filter(w => w.key !== 'shortage').slice(0, 2);
       // Where the month's pay goes, by basket.
-      const tierCost = { basic: 0, everyday: 0, luxury: 0 };
+      const tierCost = { basic: 0, everyday: 0, luxury: 0, finery: 0 };
       const tierOf = {};
-      for (const tier of ['basic', 'everyday', 'luxury']) for (const gr of NEEDS[tier]) for (const gk of gr.goods) if (!tierOf[gk]) tierOf[gk] = tier;
+      for (const tier of ['basic', 'everyday', 'luxury', 'finery']) for (const gr of NEEDS[tier]) for (const gk of gr.goods) if (!tierOf[gk]) tierOf[gk] = tier;
       if (L.tiers) for (const x of L.goods) {
         const F = E.fulfill && E.fulfill[x.key] != null ? E.fulfill[x.key] : 1;
-        for (const tier of ['basic', 'everyday', 'luxury']) tierCost[tier] += L.tiers[tier] * E.vec[tier][x.key] * E.prices[x.key] * F;
+        for (const tier of ['basic', 'everyday', 'luxury', 'finery']) tierCost[tier] += (L.tiers[tier] || 0) * E.vec[tier][x.key] * E.prices[x.key] * F;
       }
       const inc = Math.max(1e-9, L.inc), total = Math.max(inc, L.spend);
       const seg = (k, v, label) => v > 1e-6 ? `<i style="width:${(v / total * 100).toFixed(1)}%;background:${PS_TIER_COLORS[k]}" title="${esc(label)}: ${voiceMoney(v)} a head (${pct(v / inc)} of pay)"></i>` : '';
@@ -78,7 +78,7 @@ Object.assign(UI, {
         <div class="ps-card-head"><b>${esc(L.name)}</b><span class="muted">${fmtPop(L.N)} · ${pct(L.share, L.share < 0.1 ? 1 : 0)}</span></div>
         <div class="ps-mood" title="Living standard ${L.sol.toFixed(0)}; the class expects ${L.expect}"><span class="ps-mood-track"><i style="width:${Math.min(100, L.sol).toFixed(0)}%" class="${mood < -5 ? 'bad' : mood > 5 ? 'good' : ''}"></i><b style="left:${L.expect}%"></b></span><span class="${mood < -5 ? 'bad' : mood > 5 ? 'good' : 'muted'} small">${mood < -15 ? 'struggling' : mood < -5 ? 'getting by badly' : mood > 15 ? 'thriving' : mood > 5 ? 'comfortable' : 'getting by'}</span></div>
         <div class="small">${esc(voiceCap(voiceA(L.one)))} ${L.t === 'peasants' ? 'lives on a harvest worth' : 'takes home'} <b>${voiceMoney(L.inc)}</b> a month${L.saved > inc * 0.02 ? `, puts by <span class="good">${voiceMoney(L.saved)}</span>` : L.saved < -inc * 0.02 ? `, spends <span class="bad">${voiceMoney(-L.saved)}</span> more than that` : ''}; savings ${voiceMoney(L.wealth)} a head.</div>
-        <div class="ps-spend">${seg('basic', tierCost.basic, 'Basic needs: food, clothes, fuel')}${seg('everyday', tierCost.everyday, 'Everyday goods: more food and clothes, furniture, appliances, fuel')}${seg('luxury', tierCost.luxury, 'Luxuries and finer goods')}${seg(L.saved >= 0 ? 'saved' : 'borrowed', Math.abs(L.saved), L.saved >= 0 ? 'Saved' : 'Spent from savings')}</div>
+        <div class="ps-spend">${seg('basic', tierCost.basic, 'Basic needs: food, clothes, fuel')}${seg('everyday', tierCost.everyday, 'Everyday goods: more food and clothes, furniture, appliances, fuel')}${seg('luxury', tierCost.luxury, 'Comforts: appliances, furniture, good clothes, books')}${seg('finery', tierCost.finery, 'Finery: jewels, silver, fine tailoring, motor cars')}${seg(L.saved >= 0 ? 'saved' : 'borrowed', Math.abs(L.saved), L.saved >= 0 ? 'Saved' : 'Spent from savings')}</div>
         <div class="small ps-goods">${top.map(x => `<span title="${esc(x.name)}: ${pct(x.ratio)} of its usual price${x.met < 0.95 ? `, ${pct(x.met)} of demand met` : ''}" class="${x.ratio > 1.35 || x.met < 0.9 ? 'bad' : ''}">${esc(x.name)} ${voiceMoney(x.cost)}</span>`).join('')}</div>
         <div class="small muted">${L.joblessRate > 0.005 ? `<span class="${L.joblessRate > 0.08 ? 'bad' : 'warn'}">${fmtPop(L.jobless)} out of work</span> · ` : ''}${L.tenant && L.slum > 0.01 ? `<span class="${L.slum > 0.06 ? 'bad' : ''}">${pct(L.slum)} in slums</span> · ` : ''}most in ${homes}</div>
         ${wants.length ? `<div class="ps-wants">${wants.map(w => `<div class="small"><b>Want:</b> ${esc(w.text)} <span class="muted">${esc(w.why)}</span></div>`).join('')}</div>` : '<div class="small good ps-wants">Want for nothing they can name.</div>'}

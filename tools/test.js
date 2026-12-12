@@ -2759,6 +2759,8 @@ test('ambitions: a nation doing well is offered goals to reach for, a rung met o
     const c = g.countries[0];
     // Doing well: ambitions are among the candidates; in trouble they are not.
     c.stability = 70; c.unrest = 5; c.growthAvg = 0.02; c.econ.unemployment = 0.02;
+    // and prices steady (this world's own inflation depends on its path).
+    if (c.hist && c.hist.pl) c.hist.pl = c.hist.pl.map(() => 1);
     const thriving = journalThriving(g, c), good = journalCandidates(g, c).filter(k => NATION_GOALS[k].ambition);
     const st = c.stability; c.stability = 20; const bad = journalCandidates(g, c).filter(k => NATION_GOALS[k].ambition); c.stability = st;
     // A rung: literacy met opens the universities, which the goalMet choice offers to pledge at once.
@@ -7167,6 +7169,8 @@ test('population carrying capacity: land scarcity damps growth, caps peasant sub
     c.econ.exports.grain = 0; c.econ.blocEx.grain = 0;
     foe.econ.exports.grain = 500; foe.econ.exports.steel = 120;
     foe.econ.imports.coal = 80;
+    // Steel either side imports (on this world's path) would be netted against the steel exports taken over.
+    c.econ.imports.steel = 0; foe.econ.imports.steel = 0;
     const prevSteelEx = c.econ.exports.steel || 0;
     absorbTradeAccounts(c, foe);
 

@@ -267,7 +267,7 @@ function classIncomeWinners(game, c, from, to) {
     for (const t of POP_KEYS) {
       const N = p.pops[t] || 0;
       if (N < 1) continue;
-      gross[t] = (gross[t] || 0) + (p.gross[t] || 0) + ((E.govWagePC && E.govWagePC[t]) || 0) * N;
+      gross[t] = (gross[t] || 0) + (p.gross[t] || 0) + ((E.govWagePC && E.govWagePC[t]) || 0) * N + (t === 'laborers' ? p.siteK || 0 : 0);
       n[t] = (n[t] || 0) + N;
       inc[t] = (inc[t] || 0) + Math.max(0, (p.inc && p.inc[t]) || 0) * N;
       // The landed: landowners' income and owners' rents; what each class buys is about what it takes home.
@@ -306,14 +306,14 @@ function tariffWinners(game, c, from, to) {
   const PC = E.prices, F = E.fulfill, m = {};
   for (const g of GOOD_KEYS) m[g] = E.D[g] > 0 ? clamp((E.imports[g] || 0) / E.D[g], 0, 1) : 0;
   const cost = {}, inc = {}, n = {};
-  const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury;
+  const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury, vf = E.vec.finery;
   for (const p of provincesOf(game, c.id)) {
     if (!p.pops || !p.plan) continue;
     for (const t of POP_KEYS) {
       const N = p.pops[t] || 0, plan = p.plan[t];
       if (N < 1 || !plan) continue;
       let v = 0;
-      for (const g of GOOD_KEYS) if (m[g] > 0) v += (plan.fb * vb[g] + plan.fe * ve[g] + plan.luxM * vl[g]) * (F[g] == null ? 1 : F[g]) * PC[g] * m[g];
+      for (const g of GOOD_KEYS) if (m[g] > 0) v += (plan.fb * vb[g] + plan.fe * ve[g] + plan.luxM * vl[g] + (plan.finM || 0) * vf[g]) * (F[g] == null ? 1 : F[g]) * PC[g] * m[g];
       cost[t] = (cost[t] || 0) + v * dT * N;
       inc[t] = (inc[t] || 0) + Math.max(0, (p.inc && p.inc[t]) || 0) * N;
       n[t] = (n[t] || 0) + N;
