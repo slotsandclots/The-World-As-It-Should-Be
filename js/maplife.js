@@ -171,6 +171,14 @@ function lifeSnapshot(game) {
       treks.push(Object.assign({ abroad, since: mv.month }, m));
     }
   }
+  // Columns driven by police and soldiers (removal.js): the deported and expelled on the road, and those who
+  // flee ahead of them, this month.
+  for (const c of game.countries) {
+    const op = c.alive && c.removalOp;
+    if (!op) continue;
+    if (op.last && op.last.to != null && op.last.n >= 1 && provs[op.last.to]) treks.unshift({ from: op.p, to: op.last.to, n: Math.max(op.last.n, MAPLIFE.TREK_MIN), dead: op.last.dead, fleeing: true, forced: op.kind, people: op.people, abroad: provs[op.last.to].owner !== c.id, since: game.month });
+    if (op.lastFled && op.lastFled.n >= 1 && provs[op.lastFled.to]) treks.unshift({ from: op.p, to: op.lastFled.to, n: Math.max(op.lastFled.n, MAPLIFE.TREK_MIN), dead: 0, fleeing: true, ahead: true, people: op.people, abroad: true, since: game.month });
+  }
   // The land: bad harvests, hunger turning to famine, and camps where refugees shelter.
   const land = [];
   for (const p of provs) {
@@ -848,11 +856,11 @@ const MapLife = {
   drawTreks(ctx, game, snap, P, vis, T, zs, ink) {
     const provs = game.world.provinces;
     // A season's moves walk for three months, then the column thins away.
-    const age = Math.max(0, game.month + ((App.day || 1) - 1) / 30 - (snap.treks.length ? snap.treks[0].since : game.month));
-    const life = Math.max(0, Math.min(1, 1.25 - age / 3));
-    if (life <= 0) return;
+    const now = game.month + ((App.day || 1) - 1) / 30;
     for (let ti = 0; ti < snap.treks.length; ti++) {
       const m = snap.treks[ti], A = provs[m.from], B = provs[m.to];
+      const life = Math.max(0, Math.min(1, 1.25 - Math.max(0, now - m.since) / 3));
+      if (life <= 0) continue;
       const mine = A.owner === this.me || B.owner === this.me;
       if (this.far && !mine && ti >= MAPLIFE.FAR_TREKS) continue;
       ctx.globalAlpha = mine ? 1 : this.dim(-2);
@@ -861,7 +869,7 @@ const MapLife = {
       if (len < 1) continue;
       const nx = -(by - ay) / len, ny = (bx - ax) / len, bend = (lifeHash(m.from, m.to) - 0.5) * len * 0.3;
       const cx = (ax + bx) / 2 + nx * bend, cy = (ay + by) / 2 + ny * bend;
-      const col = m.fleeing ? [128, 26, 20] : m.abroad ? [150, 70, 34] : LIFE_INK;
+      const col = m.forced ? [70, 22, 18] : m.fleeing ? [128, 26, 20] : m.abroad ? [150, 70, 34] : LIFE_INK;
       const n = Math.max(2, Math.min(7, Math.round(Math.log10(m.n) * 1.6 - 2)));
       const speed = 0.9 / len;
       for (let i = 0; i < n; i++) {
@@ -1610,6 +1618,8 @@ const MapLife = {
     }
     if (h.kind === 'trek') {
       const m = h.m, A = provs[m.from], B = provs[m.to];
+      if (m.forced) return `<b>${esc(REMOVAL_KINDS[m.forced].noun)}: ${esc(A.name)} → ${esc(B.name)}</b><br>${fmtPopPlain(m.n)} ${esc(m.people)} people this month, driven by police and soldiers ${m.forced === 'deport' ? 'to a far province' : 'across the border'}.${m.dead >= 1 ? `<br><span class="bad">${fmtPopPlain(m.dead)} died on the way.</span>` : ''}`;
+      if (m.ahead) return `<b>Fleeing: ${esc(A.name)} → ${esc(B.name)}</b><br>${fmtPopPlain(m.n)} ${esc(m.people)} people this month, fleeing ahead of the soldiers to their own people.`;
       const why = m.fleeing ? 'fleeing occupation' : m.abroad ? `emigrating from ${esc(own(A.owner))} to ${esc(own(B.owner))}` : 'moving for work and better living';
       return `<b>On the move: ${esc(A.name)} → ${esc(B.name)}</b><br>${fmtPopPlain(m.n)} people this season, ${why}.${m.dead >= 1 ? `<br><span class="bad">${fmtPopPlain(m.dead)} died on the way.</span>` : ''}`;
     }
