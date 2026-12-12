@@ -337,10 +337,15 @@ EVENTS.push(
         ai: (game, c, ctx) => 0.4 + Math.max(0, relation(game, c.id, ctx.from)) / 60 + (c.treasury > 0 ? 0.3 : 0) + Math.max(0, -c.ideo.econ) * 0.3,
         run: (game, c, ctx) => {
           const F = apFrom(game, ctx); if (!F) return '';
+          // Relief goes only where there are hungry to feed: if the famine has passed by the time we answer,
+          // nothing is sent and nothing is spent, and the offer alone is remembered.
+          const hungry = apInFamine(game, F).filter(p => p.pops && ((p.pops.peasants || 0) + (p.pops.laborers || 0)) >= 1);
+          if (!hungry.length) { addRel(game, c.id, F.id, 4); return 'The famine has passed before our relief could leave; the money stays home. Relations +4 for the offer.'; }
           const world = apTransfer(game, c, F, APPROACH.AID * apGdp(c));
-          // The money reaches the hungry: their savings buy food in the stricken provinces.
-          const amt = world * apPl(F);
-          if (amt > 0) { adjustTreasury(game, F, -amt); spendAmong(apInFamine(game, F), amt, ['peasants', 'laborers']); }
+          // The money reaches the hungry: their savings buy food in the stricken provinces. Their government
+          // passes on what it received, and only what really landed leaves its treasury.
+          const spent = spendAmong(hungry, world * apPl(F), ['peasants', 'laborers']);
+          if (spent > 0) adjustTreasury(game, F, -spent);
           addRel(game, c.id, F.id, 15); chronicle(game, 'aid', [c.id, F.id], 0.6);
           return `Our relief reaches the stricken provinces. Relations +15.`;
         } },

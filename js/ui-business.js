@@ -74,9 +74,32 @@ Object.assign(UI, {
       }
     }
     h += this.firmPoliticsHtml(c, g, f);
+    h += this.firmStanceHtml(c, g, f);
     if (f.hist && f.hist.length) {
       h += `<div class="gs-sub" style="margin-top:6px">History</div>`;
       for (const x of f.hist.slice(-5).reverse()) h += `<div class="small"><span class="muted">${gameDate(g, Math.max(0, x.m))}</span> ${esc(x.text)}</div>`;
+    }
+    return h + '</div>';
+  },
+
+  // Toward the government (step 4): its threats, its strike, its money abroad, a general it pays (only
+  // in our own nation, where we are warned), and what we can do to it.
+  firmStanceHtml(c, g, f) {
+    const own = c.id === g.player;
+    const L = typeof firmStanceLines === 'function' ? firmStanceLines(g, c, f, own) : [];
+    let h = '';
+    if (L.length) {
+      h += `<div class="gs-sub" style="margin-top:6px">Toward the government</div>`;
+      for (const x of L) h += `<div class="small ${x.cls}">${esc(x.text)}</div>`;
+    }
+    if (!own || typeof listActions !== 'function') return h;
+    const A = listActions(g, c, 'firm', f).filter(x => x.reason !== 'hidden');
+    if (!A.length) return h;
+    h += `<div class="gs-sub" style="margin-top:6px">What we can do</div><div style="display:flex;flex-wrap:wrap;gap:4px">`;
+    for (const x of A) {
+      const cost = actionMoneyCost(c, x.a, f);
+      const tip = actionText(x.a.desc, g, c, f) + (cost ? ` Costs ${fmtMoney(cost)}.` : '') + (x.reason ? ` (${x.reason})` : '');
+      h += `<button class="small${x.a.id === 'seize' || x.a.id === 'arrest' ? ' danger' : ''}" data-act="firmact" data-a="${x.a.id}" data-id="${f.id}" title="${esc(tip)}"${x.reason ? ' disabled' : ''}>${esc(actionText(x.a.name, g, c, f))}</button>`;
     }
     return h + '</div>';
   },
@@ -85,8 +108,10 @@ Object.assign(UI, {
   firmPoliticsCell(c, f) {
     const R = c.reform, now = R && R.lobby && R.lobby.by ? R.lobby.by[f.id] || 0 : 0;
     const tot = (f.lobbied || 0) + (f.donated || 0), paper = typeof firmPaper === 'function' ? firmPaper(c, f) : null;
-    if (!tot && !paper) return '<span class="muted">·</span>';
-    return `${tot ? fmtMoney(tot / 1e6) : ''}${paper ? ` <span title="Owns ${esc(paper.paper)}">📰</span>` : ''}${now ? `<div class="${now > 0 ? 'good' : 'bad'}" title="Spent on the bill before the house">${now > 0 ? 'for' : 'against'} the bill</div>` : ''}`;
+    const g = App.game, strike = g && typeof firmStriking === 'function' && firmStriking(g, f);
+    const marks = `${strike ? ' <span class="bad" title="On an investment strike: builds and buys nothing">⛔</span>' : ''}${f.abroad > 0 ? ` <span class="warn" title="${esc(fmtMoney(f.abroad / 1e6))} moved abroad">✈</span>` : ''}${R && R.threats && R.threats[f.id] != null ? ' <span class="bad" title="Has threatened to stop investing if the bill passes">⚠</span>' : ''}`;
+    if (!tot && !paper) return marks || '<span class="muted">·</span>';
+    return `${marks}${tot ? fmtMoney(tot / 1e6) : ''}${paper ? ` <span title="Owns ${esc(paper.paper)}">📰</span>` : ''}${now ? `<div class="${now > 0 ? 'good' : 'bad'}" title="Spent on the bill before the house">${now > 0 ? 'for' : 'against'} the bill</div>` : ''}`;
   },
 
   // The firm card's "In politics" block: lobbying, party money, its paper, and the bill before the house.
@@ -120,6 +145,8 @@ Object.assign(UI, {
       const free = GOVS[c.gov].elections === 'free';
       h += `<div title="${free ? 'Lobbying of deputies and officials.' : 'With no free parliament, this is bribery: it raises corruption.'}">Firms have spent <b class="good">${fmtMoney((V.for || 0) / 1e6)}</b> for, <b class="bad">${fmtMoney((V.against || 0) / 1e6)}</b> against${free ? '' : ' in bribes'}: support <b class="${pts >= 0 ? 'good' : 'bad'}">${fmtSigned(pts, Math.abs(pts) < 1 ? 1 : 0)} points</b>${top ? ` <span class="muted">· most:</span> ${top}` : ''}</div>`;
     }
+    const TH = R && R.cat === cat && R.opt === opt && R.threats ? Object.keys(R.threats).map(id => c.firms.find(f => f.id === +id)).filter(Boolean) : [];
+    if (TH.length) h += `<div class="bad" title="Their owners say they will stop investing and move money abroad if it passes. Deputies and officials count the jobs at stake; an owner who has bluffed before counts for less.">⚠ Threaten to stop investing if it passes: ${TH.slice(0, 3).map(f => name({ f })).join(', ')}${TH.length > 3 ? ` +${TH.length - 3}` : ''}</div>`;
     return h + '</div>';
   },
 

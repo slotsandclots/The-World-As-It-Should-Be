@@ -118,6 +118,8 @@ function bidResistance(game, c, to, bid) {
   if (bidKind(c.gov, to) === 'consent' && old.base.military && !g.base.military) out.push({ name: `The officers, who lose their hold (loyalty ${Math.round(generalsLoyalty(c))})`, v: (1 - generalsLoyalty(c) / 100) * 0.25 });
   const T = bidTycoons(game, c, to);
   if (T.n && T.fear.length) out.push({ name: `Tycoons who fear it (${T.fear.length} of ${T.n}: ${T.fear.slice(0, 2).map(f => f.name).join(', ')})`, v: T.fear.length / T.n * 0.15 });
+  const tr = bid && typeof tycoonBidResistance === 'function' ? tycoonBidResistance(c, bid) : 0;
+  if (tr > 0) out.push({ name: `Money from tycoons who fear it (${fmtMoney(bid.tyAgainst / 1e6)})`, v: tr });
   if (bid && bid.leak > 0) out.push({ name: `Word has got out (${bid.leaks} leak${bid.leaks === 1 ? '' : 's'})`, v: bid.leak });
   return out;
 }
@@ -296,7 +298,11 @@ function tickRegimeBid(game, c) {
     }
     if (!isPlayer(game, c) && !B.carried && bidOdds(game, c, B.to, B).chance < REGIME_BID.AI_ABORT) { callOffRegimeBid(game, c, true); return; }
     const cost = perStep(bidMonthlyCost(c, B.kind));
-    if (c.treasury - cost < -(c.gdpNom || c.gdp)) {
+    // Tycoons who gain by it pay part of the cost from their firms' cash; those who fear it pay the
+    // resistance (tycoonpower.js).
+    // What they would pay is worked out first; their money moves only once the treasury can pay the rest.
+    const tyc = typeof tycoonsFundBid === 'function' ? tycoonsFundBid(game, c, B, cost, true) : 0;
+    if (c.treasury - (cost - tyc) < -(c.gdpNom || c.gdp)) {
       // Unpaid, the officers and drafters wait a while, then drift away: the bid collapses.
       B.unpaid = (B.unpaid || 0) + TIME.STEP_MONTHS;
       if (B.unpaid >= REGIME_BID.UNPAID_MAX) {
@@ -306,7 +312,8 @@ function tickRegimeBid(game, c) {
       }
       return;
     }
-    adjustTreasury(game, c, -cost);
+    if (typeof tycoonsFundBid === 'function') tycoonsFundBid(game, c, B, cost);
+    adjustTreasury(game, c, -(cost - tyc));
     favorsForGroup(game, c, B.kind === 'force' ? 'military' : 'intelligentsia', cost);
     B.spent += cost;
     B.progress += TIME.STEP_MONTHS;

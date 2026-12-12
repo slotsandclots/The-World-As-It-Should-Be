@@ -21,7 +21,8 @@
 // economy.js), in place of the halving for unintegrated and autonomous land; and its police bite where it
 // holds the province (p._bite, read by repression against unrest in sim.js and balance.js, and by the
 // crackdowns on movements and separatists). The administration is the officials actually at their posts
-// in each province (p.fill.officials, economy.js), so where too few have the schooling to staff it, it
+// in each province (p.pops.officials against the posts every province needs, OFFICIAL_POSTS in economy.js,
+// less the old and those barred from office), so where too few have the schooling or the right to staff it, it
 // is spread thinner. Not saved: recomputed each month (p._control, p._ctlWhy, p._ctlBase, p._reach,
 // p._draft, p._bite, c._draftShare, c._bite).
 const CONTROL = {
@@ -137,7 +138,13 @@ function updateControl(game, c, provs) {
     if (moodG > 0.5) why.push(['grievance', moodG, p.grievance]);
     // The administration where it is: the nation's, as far as the officials' posts here are filled
     // (officials need higher education: a province without it staffs fewer, economy.js).
-    const staffed = p.fill && p.fill.officials != null ? clamp(p.fill.officials, 0, 1) : 1;
+    // Measured against the posts any province needs (OFFICIAL_POSTS a head), not the extra posts the police
+    // budget opens: police money is already counted in the nation's capacity.
+    const posts = (p.pop || 0) * (typeof OFFICIAL_POSTS !== 'undefined' ? OFFICIAL_POSTS : 0.012);
+    // Those at work count as in economy.js: the old retire, and minorities barred from office (p.excl) do not serve.
+    const working = 1 - Math.max(0, (c.elderly || 0.06) - 0.06);
+    const serving = (p.pops && p.pops.officials || 0) * working * (p.excl ? 1 - p.excl : 1);
+    const staffed = p.pops && posts > 0 ? clamp(serving / posts, 0, 1) : 1;
     const adminPts = ref > 0 ? CONTROL.ADMIN_MAX * clamp(1 - cap * staffed / ref, 0, 1) : 0;
     p._ctlStaffed = staffed;
     if (adminPts > 0.5) why.push(['admin', adminPts, cap * staffed / ref, staffed]);
@@ -156,7 +163,9 @@ function updateControl(game, c, provs) {
     p._ctlWhy = why.sort((a, b) => b[1] - a[1]);
     p._reach = taxShareAt(c, p, ctl);
     // Step 2: the men the state can enlist here and how far its police reach.
-    p._draft = p._bite = holdAt(ctl);
+    // An enemy's soldiers hold an occupied province: its men answer their call-up, not ours, and our police are gone.
+    p._draft = p._bite = p.occ != null && p.occ !== c.id ? 0 : holdAt(ctl);
+    p._ctlOwner = c.id; // whose hold this is: a province that changes hands mid-month is not read at its old owner's
     pop += p.pop || 0; draftPop += p._draft * (p.pop || 0); bitePop += p._bite * (p.pop || 0);
   }
   c._draftShare = pop > 0 ? draftPop / pop : 1;
@@ -164,9 +173,10 @@ function updateControl(game, c, provs) {
 }
 
 // The share of a province's men the state can call up (1 where control is unknown).
-function provDraft(p) { return p && p._draft != null ? p._draft : 1; }
+function ctlCurrent(p) { return !!p && p._draft != null && p._ctlOwner === p.owner; }
+function provDraft(p) { return ctlCurrent(p) ? p._draft : 1; }
 // How far the state's police reach in a province (0–1).
-function provBite(p) { return p && p._bite != null ? p._bite : 1; }
+function provBite(p) { return ctlCurrent(p) ? p._bite : 1; }
 // How far a crackdown reaches over a set of provinces (a separatist region): their hold, by people.
 function biteOver(provs) {
   let w = 0, s = 0;
