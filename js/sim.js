@@ -2430,8 +2430,8 @@ function serializeGame(game) {
     owners: game.world.provinces.map(p => p.owner),
     provEcon: game.world.provinces.map(p => ({
       pops: p.pops, inc: p.inc, sol: p.sol, wealth: p.wealth, lit: p.lit, res: p.res,
-      b: p.buildings.map(b => ({ t: b.t, level: b.level, sl: b.stateLvl || undefined, active: b.active === 1 ? undefined : b.active, idle: b.idle || undefined, va: b.va, wb: b.wb, ow: b.own || undefined })),
-      conq: p.conquered || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
+      b: p.buildings.map(b => ({ t: b.t, level: b.level, sl: b.stateLvl || undefined, active: b.active === 1 ? undefined : b.active, idle: b.idle || undefined, va: b.va, wb: b.wb, ow: b.own || undefined, m: b.m || undefined, wear: b.wear ? +b.wear.toFixed(4) : undefined })),
+      conq: p.conquered || undefined, dp: p.deep || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
       rl: p.rail || undefined, po: p.port || undefined,
@@ -2476,6 +2476,7 @@ function deserializeGame(str) {
       return b;
     });
     p.conquered = e.conq || null;
+    if (e.dp) p.deep = e.dp;
     p.occ = e.occ == null ? undefined : e.occ;
     if (e.cu) p.cult = e.cu;
     if (e.ho != null) p.housing = e.ho;

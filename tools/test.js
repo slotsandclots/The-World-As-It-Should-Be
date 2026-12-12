@@ -163,6 +163,7 @@ test('save and load round-trip', () => {
   // A tripwire for unexpected growth (saves live in IndexedDB; localStorage, ~5M characters, is the fallback).
   // A tripwire, raised from 650,000 as features added to the save: inventories (4c step 5, three small maps of goods per nation),
   // the approaches from abroad (14e step 4, more news in the capped log), the journal of goals (6.8e5) and the named firms (about 5% of a save),
+  // then production methods (14j: each works' method, the works retooling and the player's retooling news, about 3%),
   // and the first batch of new goods (14l step 2: 30 goods instead of 16 in every nation's maps, 14 more kinds of building, 8.25e5).
   assert(r.size < 8.6e5, 'save is too large for local storage: ' + r.size);
 });
@@ -1289,6 +1290,8 @@ test('closed loop: state debt has real holders, lenders can refuse, default hits
     // Interest on foreign-held debt reaches the lender.
     const l = g.countries.find(x => x.alive && x.id !== c.id && ownersAllowed(x));
     D.foreign[l.id] = (D.foreign[l.id] || 0) + c.gdpNom * 0.1; c.treasury -= c.gdpNom * 0.1;
+    // Coupons abroad are paid in reserves: give the debtor some, so the test does not hang on its history having left it none.
+    c.econ.reserves = Math.max(c.econ.reserves || 0, c.gdpNom * 0.2);
     const lp0 = l.econ.investPool; payInterest(g, c, debtInterest(c)); const lenderPaid = l.econ.investPool > lp0;
     // No one will lend: the bills go unpaid and spending is cut.
     E.investPool = 0; E.money = 0; for (const x of g.countries) if (x.econ) { x.econ.investPool = 0; x.econ.statePool = 0; }
@@ -2902,6 +2905,14 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
       d.gov = 'democracy'; const p = rulingPartyObj(d); if (p) p.econ = econ; d.treasury = 0;
       const S = rescueScores(h, d); return S.length ? S[0].key : null; };
     out.left = lean(-0.9); out.right = lean(0.9);
+    // The same crisis in an AI nation's hands (the player is someone else): a government of the left and one of
+    // the right each make their own choice, through the AI's monthly decision.
+    const aiChoice = econ => { const h = deserializeGame(saved), d = h.countries[0];
+      h.player = h.countries.find(x => x.alive && x.id !== 0).id;
+      d.gov = 'democracy'; const p = rulingPartyObj(d); if (p) p.econ = econ; d.treasury = 0;
+      for (let i = 0; i < 200 && rescueOpen(d); i++) aiBankRescue(h, d);
+      return d.econ.rescue ? d.econ.rescue.choice : null; };
+    out.aiLeft = aiChoice(-0.9); out.aiRight = aiChoice(0.9);
     // In the world at large, AI nations face the choice and make it.
     // Four worlds, so that a world whose few crises happen to fall alike (or that has none) does not decide it:
     // banking crises in one small world over 40 years range from none to a dozen, and a run of worlds can
@@ -2924,7 +2935,11 @@ test('a banking crisis is a political choice: bail out, nationalize or let the b
   assert(r.nat.ok && r.nat.law === 'state' && r.nat.owners < 0.9 && r.nat.months < r.nat.m0 && r.nat.months > r.bail.months, 'nationalizing switches the law and costs the owners their stake: ' + JSON.stringify(r.nat));
   assert(r.fail.ok && r.fail.spent === 0 && r.fail.months === r.fail.m0 && r.fail.pc === 0 && r.fail.owners < 0.9, 'letting the banks fail costs nothing and keeps the full freeze: ' + JSON.stringify(r.fail));
   assert(r.left !== r.right, 'the left and the right should answer the same crisis differently: ' + r.left + ' / ' + r.right);
-  assert(Object.keys(r.chosen).length >= 2, 'AI nations should make more than one kind of choice over 40 years: ' + JSON.stringify(r.chosen));
+  // AI governments make more than one kind of choice: staged with the same crisis under a government of the
+  // left and of the right (how often each comes up in a few worlds depends on which governments the dice put in
+  // power when the crises come: four worlds once gave eleven bailouts and nothing else).
+  assert(r.aiLeft && r.aiRight && r.aiLeft === r.left && r.aiRight === r.right && r.aiLeft !== r.aiRight, 'AI governments of the left and the right should choose differently: ' + r.aiLeft + ' / ' + r.aiRight);
+  assert(Object.values(r.chosen).reduce((a, b) => a + b, 0) >= 3, 'AI nations should answer their banking crises over 40 years: ' + JSON.stringify(r.chosen));
   assert(r.bad.length === 0, 'the world stays sane: ' + r.bad.join('; '));
 });
 
@@ -5818,7 +5833,7 @@ test('the campaign can be completed', () => {
 });
 
 // Sound (ROADMAP 14r): what is heard is read from what life on the map draws and from the game, never invented.
-test('sound: every map sound has a source on screen, idle works are silent, zoomed out is quieter, mood reads real battles', () => {
+test('sound: every map sound has a source on screen, ships and works are silent, zoomed out is quieter, mood reads real battles', () => {
   const fs = require('fs'), path = require('path'), vm = require('vm');
   const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'audio.js'), 'utf8');
   const bad = src.split('\n').filter(l => /\b(g|game|App\.game|c)\.[a-zA-Z0-9_$.]+\s*(=[^=]|\+=|-=)/.test(l.replace(/\/\/.*$/, '').replace(/\b\w+\.gain\.value\s*=/g, '')));
@@ -5827,11 +5842,11 @@ test('sound: every map sound has a source on screen, idle works are silent, zoom
   vm.runInContext(src, ctx, { filename: 'audio.js' });
   const r = runLocal(`(() => {
     const view = { w: 1000, h: 600, pxt: 60, year: 1900 };
-    const works = (run, idle, x) => ({ kind: 'works', x, y: 300, w: { run, idle } });
-    const s1 = audioSceneOf([works(0, 4, 500)], view);
-    const s2 = audioSceneOf([works(4, 0, 500)], view);
-    const left = audioSceneOf([works(4, 0, 100)], view);
-    const far = audioSceneOf([works(4, 0, 500)], Object.assign({}, view, { pxt: 1 }));
+    const train = x => ({ kind: 'trade', x, y: 300, sea: false, vh: { leg: 'rail', fade: 1 } });
+    const s1 = audioSceneOf([{ kind: 'works', x: 500, y: 300, w: { run: 4, idle: 0 } }, { kind: 'site', x: 500, y: 300, st: { n: 2 } }], view);
+    const s2 = audioSceneOf([train(500)], view);
+    const left = audioSceneOf([train(100)], view);
+    const far = audioSceneOf([train(500)], Object.assign({}, view, { pxt: 1 }));
     const none = audioSceneOf([], view);
     const ships = audioSceneOf([{ kind: 'trade', x: 500, y: 300, sea: true, vh: { leg: 'sea', fade: 1 } }, { kind: 'trade', x: 520, y: 300, sea: true, vh: { leg: 'port', fade: 1 } }, { kind: 'trade', x: 400, y: 300, sea: false, vh: { leg: 'rail', fade: 1 } }], view);
     const modern = audioSceneOf([], Object.assign({}, view, { year: 1970 }));
@@ -5841,19 +5856,19 @@ test('sound: every map sound has a source on screen, idle works are silent, zoom
     g.wars = [{ a: [0], b: [1], battles: [{ m: g.month - 3, p: 0, deadA: 1, deadD: 1 }, { m: g.month, p: g.countries[1].capital, deadA: 900, deadD: 1200 }] }];
     const mood = audioMoodOf(g, 0);
     const after = JSON.stringify(g.countries.map(c => [c.unrest, c.gdp]));
-    return { idle: s1.beds.works.level, runs: s2.beds.works.level, pan: left.beds.works.pan, far: far.beds.works.level,
+    return { quietWorks: !Object.keys(s1.src).length && Object.values(s1.beds).every(b => b.level === 0), runs: s2.beds.train.level, pan: left.beds.train.pan, far: far.beds.train.level,
       none: Object.values(none.beds).every(b => b.level === 0) && !Object.keys(none.src).length,
-      sea: ships.beds.sea.level, port: (ships.src.port || []).length, train: (ships.src.train || []).length, steam: s1.steam, steamers: s1.steamers, modern: modern.steam,
+      quietSea: !ships.src.ship && !ships.src.port && !ships.beds.sea, train: (ships.src.train || []).length, steam: s1.steam, modern: modern.steam,
       battles: mood.battles.length, mine: mood.battles[0] && mood.battles[0].mine, same: before === after,
       calm: audioUnrestLevel(20), angry: audioUnrestLevel(90) };
   })()`);
-  assert(r.idle === 0, 'an idle works should be silent: ' + r.idle);
-  assert(r.runs > 0.3, 'a running works should be heard: ' + r.runs);
-  assert(r.pan < -0.5, 'a works on the left of the screen should be heard on the left: ' + r.pan);
+  assert(r.quietWorks, 'works and building sites should be silent (the owner found them too distracting)');
+  assert(r.runs > 0.3, 'a train on screen should be heard: ' + r.runs);
+  assert(r.pan < -0.5, 'a train on the left of the screen should be heard on the left: ' + r.pan);
   assert(r.far < r.runs * 0.5, 'zoomed out should be quieter: ' + r.far + ' vs ' + r.runs);
   assert(r.none, 'nothing on screen should make no sound');
-  assert(r.sea > 0 && r.port === 1 && r.train === 1, 'ships, a port and a train should each be heard: ' + JSON.stringify(r));
-  assert(r.steam && r.steamers && !r.modern, 'steam trains and steamers in 1900, diesel by 1970');
+  assert(r.quietSea && r.train === 1, 'ships and ports should be silent, a train heard: ' + JSON.stringify(r));
+  assert(r.steam && !r.modern, 'steam trains in 1900, diesel by 1970');
   assert(r.battles === 1 && r.mine, 'only this month\'s battles sound, the player\'s war marked: ' + r.battles);
   assert(r.same, 'reading the mood changed the game');
   assert(r.calm === 0 && r.angry === 1, 'unrest: a calm country is quiet, a furious one a full crowd');
@@ -8352,6 +8367,53 @@ test('what changed and why: monthly reports with causes, read-only on the game, 
   assert(r.withCauses >= r.items * 0.3, 'many changes name their causes: ' + JSON.stringify(r));
   assert(r.ordered && r.anchorsMove, 'the largest changes come first, each measured from an earlier month: ' + JSON.stringify(r));
   assert(r.kept && r.latest && r.delta, 'saves keep where each measure was last reported; the latest and the month\'s move are readable: ' + JSON.stringify(r));
+});
+
+test('production methods (14j steps 1-2): hand or machine, owners retool where it pays, and the laid-off are the jobless', () => {
+  const r = run(`(() => {
+    const heads = j => Object.values(j).reduce((a, x) => a + x, 0);
+    // Step 1: every building's first method is its recipe; machine methods need fewer hands and make more.
+    let data = true, machines = true;
+    for (const t of BUILDING_KEYS) {
+      const d = BUILDINGS[t], h = d.methods[0];
+      if (h.in !== d.in || h.out !== d.out || h.jobs !== d.jobs || h.key !== t) data = false;
+      for (const m of d.methods.slice(1)) {
+        const g0 = Object.keys(d.out)[0];
+        if (!(heads(m.jobs) / m.out[g0] < heads(h.jobs) / h.out[g0] && heads(m.jobs) <= heads(h.jobs) && m.out[g0] > h.out[g0] && TECHS[m.tech] && (m.in.tools || 0) > (h.in.tools || 0))) machines = false;
+      }
+    }
+    const flat = ['assembly', 'automation', 'mechFarming', 'deepMining'].every(id => !TECHS[id].prod && !TECHS[id].prodB);
+    // Step 2: a nation that has the technologies retools; one that has none does not.
+    const g = createGame('methods', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    const c = g.countries[1], d = g.countries[2];
+    ensureResearch(c); c.research.done.push('assembly', 'mechFarming', 'deepMining');
+    const me = g.countries[0]; ensureResearch(me); me.research.done.push('assembly', 'mechFarming', 'deepMining');
+    ensureResearch(d); d.research.done = d.research.done.filter(id => !['assembly', 'automation', 'mechFarming', 'deepMining'].includes(id));
+    const jobsPerLevel = x => { let j = 0, l = 0; for (const p of provincesOf(g, x.id)) for (const b of p.buildings) { j += heads(jobsOf(b)) * b.level; l += b.level; } return j / Math.max(1, l); };
+    const j0 = jobsPerLevel(c);
+    const seam = provincesOf(g, c.id).find(p => p.res.coal >= 2 || p.res.iron >= 2), seam0 = seam ? seam.res.coal + seam.res.iron : 0;
+    const dSeam = provincesOf(g, d.id).find(p => p.res.coal > 0 || p.res.iron > 0), dSeam0 = dSeam ? dSeam.res.coal + dSeam.res.iron : 0;
+    let paid = 0, newsOk = true;
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; for (const r of c.econ.retools || []) paid += r.paid || 0; if (d.research.done.some(id => ['assembly', 'mechFarming', 'deepMining', 'automation'].includes(id))) d.research.done = d.research.done.filter(id => !['assembly', 'automation', 'mechFarming', 'deepMining'].includes(id)); }
+    const lv = x => { let m = 0, a = 0; for (const p of provincesOf(g, x.id)) for (const b of p.buildings) { a += b.level; if (b.m) m += b.level; } return m / Math.max(1, a); };
+    // The player hears of their own works retooling, and only of theirs.
+    const news = g.log.filter(l => /^Owners retool/.test(l.text));
+    newsOk = news.every(l => l.ids.length === 1 && l.ids[0] === 0) && (lv(me) > 0) === (news.length > 0);
+    const saved = deserializeGame(serializeGame(g));
+    const keep = provincesOf(g, c.id).every(p => p.buildings.every((b, i) => (saved.world.provinces[p.id].buildings[i].m || 0) === (b.m || 0)));
+    const ind = nationalIndustry(g, c), sum = methodSummary(g, c, 'farm', ind.farm);
+    return { data, machines, flat, cShare: lv(c), dShare: lv(d), j0, j1: jobsPerLevel(c), paid, keep, newsOk, deeper: seam && seam.res.coal + seam.res.iron > seam0 && saved.world.provinces[seam.id].deep === 1, dSame: !dSeam || dSeam.res.coal + dSeam.res.iron === dSeam0, meShare: lv(me), news: news.length, sum: sum && sum.text };
+  })()`);
+  assert(r.data, 'method 0 of every building is its recipe today');
+  assert(r.machines, 'a machine method makes more with no more hands (fewer per unit made) and runs on tools, opened by a technology');
+  assert(r.flat, 'the four technologies that open machines no longer give flat output bonuses');
+  assert(r.cShare > 0.01 && r.dShare === 0, 'owners retool where the technology allows, and nowhere else: ' + JSON.stringify(r));
+  assert(r.j1 < r.j0, 'machines need fewer hands per level: ' + r.j0 + ' -> ' + r.j1);
+  assert(r.paid > 0, 'retooling is paid for, as construction');
+  assert(r.keep, 'saves keep each works\' method');
+  assert(r.deeper && r.dSame, 'Deep Mining reaches deeper seams (saved), and only where it is known');
+  assert(r.newsOk, 'the player hears when their own works retool: ' + r.meShare + ' / ' + r.news);
+  assert(r.sum && /Tractors and reapers/.test(r.sum), 'the Economy screen says how works are run and why: ' + r.sum);
 });
 
 test('the railway map: one network for 2D and 3D, joining only railed provinces, over land and around the heights', () => {

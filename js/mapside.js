@@ -142,11 +142,11 @@ function mapTroubles(game, c) {
     for (const s of shortGoods(game, c)) {
       const gk = GOOD_KEYS[s.gi];
       if (inputsShown >= MS_INPUTS.max || s.met >= MS_INPUTS.below || ALERT_STAPLES.includes(gk)) continue;
-      const use = p => p.buildings.reduce((n, b) => n + (BUILDINGS[b.t] && BUILDINGS[b.t].in && BUILDINGS[b.t].in[gk] ? b.level * BUILDINGS[b.t].in[gk] : 0), 0);
+      const use = p => p.buildings.reduce((n, b) => n + (BUILDINGS[b.t] && recipeOf(b).in[gk] ? b.level * recipeOf(b).in[gk] : 0), 0);
       const where = provs.filter(p => p.occ == null).map(p => [p, use(p)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1])[0];
       if (!where) continue;
       inputsShown++;
-      const p = where[0], users = p.buildings.filter(b => BUILDINGS[b.t] && BUILDINGS[b.t].in && BUILDINGS[b.t].in[gk]).sort((a, b) => b.level - a.level).slice(0, 3);
+      const p = where[0], users = p.buildings.filter(b => BUILDINGS[b.t] && recipeOf(b).in[gk]).sort((a, b) => b.level - a.level).slice(0, 3);
       const acts = [], b = L.builds.find(x => x.gi === s.gi), top = goodPartners(game, c.id, s.gi).buy[0];
       const btn = (attrs, label, whyNot) => `<button class="micro" ${attrs} ${whyNot ? `disabled title="${esc(whyNot)}"` : ''}>${label}</button>`;
       if (b) acts.push(btn(`data-act="build" data-t="${b.t}"`, `Build ${esc(BUILDINGS[b.t].name)}`, b.why));
