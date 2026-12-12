@@ -1471,7 +1471,10 @@ class LabelLayer {
     }
 
     // Trade sea-lanes or other pre-label overlays.
-    if (before) before(ctx, v3 ? (x, y) => P(x, y, true) || [-1e4, -1e4] : P, paper);
+    // A point the 3D camera cannot see comes out far off screen; one hidden behind the globe comes out as
+    // no number at all, so a line to it is not drawn (a canvas path skips a point that is not a number).
+    const hidden = v3 && v3.globe && v3.globe.on ? [NaN, NaN] : [-1e4, -1e4];
+    if (before) before(ctx, v3 ? (x, y) => P(x, y, true) || hidden : P, paper);
 
     // Railways and ports the nations have built (infra.js): the railway network (railnet.js), heavier for a
     // main or trunk line, and an anchor on each port's coast.
