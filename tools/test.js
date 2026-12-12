@@ -4782,26 +4782,43 @@ test('control of the provinces (13g step 2): soldiers, crackdowns and the offici
     const ctl = provControl(p), draft1 = provDraft(p), bite1 = provBite(p), share1 = c._draftShare, want1 = armyTarget(c);
     const jobs1 = provinceJobs(c, p).soldiers;
     // Separatists there: the police arrest fewer of them than where the state holds the land.
-    const weakBite = biteOver([p]), fullBite = biteOver(mine.filter(x => x.core === c.id && provControl(x) >= CONTROL.FULL));
+    const firm = mine.filter(x => x !== p && provControl(x) >= CONTROL.FULL), firmN = firm.length;
+    const weakBite = biteOver([p]), fullBite = biteOver(firm);
     p.core = core0; p.conquered = conq0; p.cult = cult0; updateReach(g, c);
     // The officials: where few posts are filled, the administration is spread thinner there.
-    const f0 = p.fill.officials; p.fill.officials = 0; updateReach(g, c);
+    const f0 = p.pops.officials; p.pops.officials = 0; updateReach(g, c);
     const unstaffed = provControl(p), unstaffedWhy = (p._ctlWhy || []).some(e => e[0] === 'admin');
-    p.fill.officials = f0; updateReach(g, c);
+    p.pops.officials = f0; updateReach(g, c);
+    // More police money opens more officials' posts, but does not count against the posts filled.
+    const pol0 = c.policy.police; c.policy.police = 8; p.pops.officials = p.pop * OFFICIAL_POSTS * 1.1;
+    updateReach(g, c); const policed = p._ctlStaffed, morePosts = provinceJobs(c, p).officials > p.pops.officials;
+    c.policy.police = pol0; p.pops.officials = f0; updateReach(g, c);
+    // An occupied province gives us no men and our police do not reach it.
+    // Minorities barred from office do not serve: the same posts, filled by those barred, leave it thinly run.
+    const ex0 = p.excl; p.pops.officials = p.pop * OFFICIAL_POSTS * 1.5; updateReach(g, c); const openStaffed = p._ctlStaffed;
+    p.excl = 0.9; updateReach(g, c); const barredStaffed = p._ctlStaffed, barredWhy = (p._ctlWhy || []).some(e => e[0] === 'admin');
+    p.excl = ex0; p.pops.officials = f0; updateReach(g, c);
+    // A province that changes hands is not read at its old owner's hold.
+    const own0 = p.owner; p.owner = (c.id + 1) % g.countries.length; const handed = provDraft(p) === 1 && !ctlCurrent(p); p.owner = own0;
+    p.occ = (c.id + 1) % g.countries.length; updateReach(g, c); const occDraft = provDraft(p), occBite = provBite(p); p.occ = undefined; updateReach(g, c);
     const staffed = provControl(p);
     // The movement crackdown bites only as far as the police reach.
     const M = ensureMovements(c), k = MOVEMENT_KEYS[0];
     M[k].support = 40; M[k].radicalism = 20; c._bite = 1; suppressMovement(g, c, k); const full = M[k].support;
     M[k].support = 40; c._bite = 0.5; suppressMovement(g, c, k); const half = M[k].support;
     updateReach(g, c);
-    return { draft0, bite0, share0, nbite0, want0, jobs0, ctl, draft1, bite1, share1, want1, jobs1, weakBite, fullBite, unstaffed, unstaffedWhy, staffed, full, half, K: CONTROL, bad: __sane(g) };
+    return { draft0, bite0, share0, nbite0, want0, jobs0, ctl, draft1, bite1, share1, want1, jobs1, weakBite, fullBite, firmN, policed, morePosts, openStaffed, barredStaffed, barredWhy, handed, occDraft, occBite, unstaffed, unstaffedWhy, staffed, full, half, K: CONTROL, bad: __sane(g) };
   })()`);
   assert(r.draft0 > 0.9 && r.bite0 > 0.9, 'a province held firmly gives its men and its police reach its people: ' + JSON.stringify(r));
   assert(r.draft1 < r.draft0 - 0.02 && Math.abs(r.draft1 - r.ctl / r.K.FULL) < 1e-9, 'a fresh conquest of another people gives fewer men, as far as control holds: ' + JSON.stringify(r));
   assert(r.bite1 < r.bite0 - 0.02, 'and the police reach fewer of its people');
   assert(r.share1 < r.share0 && r.want1 < r.want0, 'the nation can call up fewer men and wants a smaller army: ' + JSON.stringify(r));
   assert(r.jobs1 < r.jobs0, 'fewer recruits are sought in the weakly held province: ' + JSON.stringify(r));
-  assert(r.weakBite < r.fullBite, 'separatist arrests reach fewer where the hold is weak');
+  assert(r.firmN > 0 && r.weakBite < r.fullBite, 'separatist arrests reach fewer where the hold is weak: ' + JSON.stringify(r));
+  assert(r.morePosts && r.policed === 1, 'police money opens more posts, but a province with the posts it needs filled (and a little over, for the retired) counts as fully staffed: ' + JSON.stringify(r));
+  assert(r.openStaffed === 1 && r.barredStaffed < 0.3 && r.barredWhy, 'minorities barred from office leave the posts empty and the administration thin: ' + JSON.stringify(r));
+  assert(r.handed, "a province that changes hands is not read at its old owner's hold");
+  assert(r.occDraft === 0 && r.occBite === 0, 'an occupied province gives no men and the police do not reach it');
   assert(r.unstaffed < r.staffed && r.unstaffedWhy, 'a province whose officials posts stand empty is held less firmly, and says so: ' + JSON.stringify(r));
   assert(r.half > r.full, 'a crackdown where the police reach half the people leaves the movement stronger: ' + JSON.stringify(r));
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
