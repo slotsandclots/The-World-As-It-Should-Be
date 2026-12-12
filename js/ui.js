@@ -1334,7 +1334,7 @@ const UI = {
     if (this.mapMode === 'reach' && pr._control != null && typeof controlWhyText === 'function') {
       // The Control map mode: the province's control and its breakdown, any nation's (control.js).
       const parts = controlWhyText(g, c, pr).slice(0, 4).map(x => esc(x.text) + (x.pts != null ? ` <b>${x.pts}</b>` : '')).join('<br>');
-      rel += `<br>Control <b style="color:${statColor(pr._control)}">${Math.round(pr._control)}%</b> · ${pct(provReach(pr))} of taxes collected${parts ? `<br><span class="muted small">${parts}</span>` : ''}`;
+      rel += `<br>Control <b style="color:${statColor(pr._control)}">${Math.round(pr._control)}%</b> · ${pct(provReach(pr))} of taxes collected${pr._control < CONTROL.FULL - 0.5 && typeof provDraft === 'function' ? ` · ${pct(provDraft(pr))} of its men can be called up` : ''}${parts ? `<br><span class="muted small">${parts}</span>` : ''}`;
     }
     if (this.mapMode === 'wars') {
       const ws = warsOf(g, c.id);
