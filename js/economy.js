@@ -2173,7 +2173,7 @@ function tickAccounts(game, warmup) {
       adoptMethods(game, c);
       invest(game, c, 'private');
       // The ministries build a railway or a port when it pays as well as a factory (infra.js), then factories.
-      if ((c.id !== game.player || E.autoInvest) && typeof investLines === 'function') investLines(game, c);
+      if ((c.id !== game.player || E.autoInvest || E.linePoint != null) && typeof investLines === 'function') investLines(game, c);
       if (c.id !== game.player || E.autoInvest) invest(game, c, 'state');
       if (c.id !== game.player) aiEconLevers(game, c);
     }
