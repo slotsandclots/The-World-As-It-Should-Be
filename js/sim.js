@@ -14,7 +14,7 @@ const POLICY_LIMITS = {
   health: { min: 0, max: 10, step: 0.1, label: 'Healthcare', hint: 'Doctors and hospitals: fewer deaths and better living standards. Pays clerks as doctors and nurses.' },
   education: { min: 0, max: 10, step: 0.1, label: 'Education', hint: 'Growth and intelligentsia loyalty; makes the public more liberal.' },
   police: { min: 0, max: 8, step: 0.1, label: 'Police & security', hint: 'Suppresses unrest and props up stability, but erodes freedom.' },
-  infrastructure: { min: 0, max: 10, step: 0.1, label: 'Infrastructure', hint: 'Productivity of every building, and business loyalty. Buys steel, timber and tools.' },
+  infrastructure: { min: 0, max: 10, step: 0.1, label: 'Infrastructure', hint: 'Half builds and keeps up railways and ports; the rest keeps up the roads, which shorten every journey (the state\'s reach, carriage to market, migrants). Business loyalty. Buys steel, timber and tools.' },
   publicWorks: { min: 0, max: 5, step: 0.1, label: 'Public works', hint: 'Roads, drains and dams built by hand: hires the jobless where they are, at nine-tenths of a laborer\'s pay. With nobody out of work it only bids up wages and prices.' },
   investment: { min: 0, max: 12, step: 0.1, label: 'State investment', hint: 'Funds state construction of new buildings (see Industry below).' },
   tariff: { min: 0, max: 0.5, step: 0.01, label: 'Tariffs', hint: 'Tax on imports: revenue and protection for local producers, but dearer goods and less trade.' },

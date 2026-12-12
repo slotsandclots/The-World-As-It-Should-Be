@@ -361,6 +361,8 @@ const REACH = {
   RAIL: 1.5,    // a hop costs 1 / (1 + RAIL x the railway levels at its two ends, averaged)
   ROUGH: 1,     // a hop into mountains (rough 1) costs 1 + ROUGH times as much
   SEA: 1.5,     // a passage between two of our ports costs this, plus the distance / (2 + 2 x the lesser port level)
+  ROAD: 0.1,    // each point of the roads' budget (E.infraStock) above 3% of GDP makes a hop by road this much shorter
+  ROAD_RANGE: [0.7, 1.4], // the roads at their worst and best
 };
 
 // The world's average distance between neighbouring provinces (map units), the unit of a hop.
@@ -374,12 +376,25 @@ function hopUnit(game) {
   return (game._hopUnit = n ? d / n : 1);
 }
 
+// The quality of a nation's roads (step 2): the half of the infrastructure budget that does not go into the
+// line fund keeps up and improves its roads, built up and run down over years (E.infraStock, economy.js: the
+// slider and the public works that found hands, smoothed). At the usual budget (3% of GDP) a road is a road;
+// each point more makes every hop by road ROAD shorter, each point less ROAD longer (within ROAD_RANGE).
+// This replaces the slider's old flat bonus to every building's output: the roads now work through the
+// state's reach, carriage to market and the journeys of migrants.
+function roadQuality(game, p) {
+  const c = p && p.owner >= 0 ? game.countries[p.owner] : null;
+  const s = c && c.econ && c.econ.infraStock != null ? c.econ.infraStock : 3;
+  return clamp(1 + REACH.ROAD * (s - 3), REACH.ROAD_RANGE[0], REACH.ROAD_RANGE[1]);
+}
+
 // The cost of travelling between two neighbouring provinces, by road or along a railway.
 function hopCost(game, a, b) {
   const len = Math.hypot(a.lx - b.lx, a.ly - b.ly) / hopUnit(game);
   const rough = 1 + REACH.ROUGH * clamp(((a.rough || 0) + (b.rough || 0)) / 2, 0, 1);
   const rail = ((a.rail || 0) + (b.rail || 0)) / 2; // a line at one end carries half the way
-  return len * rough / (1 + REACH.RAIL * rail);
+  // Good roads shorten the way by road; along a railway they matter little.
+  return len * rough / (roadQuality(game, a) + REACH.RAIL * rail);
 }
 
 // Each of a nation's provinces gets its path cost from the capital (p._conn) and the share of taxes the

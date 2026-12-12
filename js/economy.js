@@ -660,13 +660,16 @@ function newCountryEcon(c) {
 function productivity(game, c) {
   const p = c.policy;
   const E = c.econ;
-  // Stocks, not sliders: infrastructure is built up (and decays) over years,
+  // Stocks, not sliders: infrastructure (the roads, roadQuality in infra.js) is built up (and decays) over years,
   // and disorder builds and fades with instability instead of tracking its
   // month-to-month noise.
   if (E.infraStock == null) E.infraStock = p.infrastructure;
   E.infraStock += (p.infrastructure + (p.publicWorks || 0) * PUBLIC_WORKS.BUILD * (E.pwFill || 0) - E.infraStock) * smooth(0.03);
   E.disorder = (E.disorder || 0) + (Math.max(0, 35 - c.stability) - (E.disorder || 0)) * smooth(0.08);
-  let prod = E.tech * (0.85 + E.infraStock * 0.05) * (c.id === game.player ? 1 : 1 + difficulty(game).aiProd);
+  // Infrastructure no longer raises every building's output alike (13f step 2): what the budget built works
+  // through the lines (infraFactor, where they stand) and the roads (roadQuality: every journey by road is
+  // shorter, so the state's reach, carriage to market and migration follow it).
+  let prod = E.tech * (c.id === game.player ? 1 : 1 + difficulty(game).aiProd);
   prod *= 1 - E.disorder * 0.006;
   if (isAtWar(game, c.id)) prod *= 0.96;
   if (c.mobilized) prod *= 0.9; // reservists leave the factories
@@ -1336,7 +1339,7 @@ function planCountryEconomy(game, c, rng) {
   const E = c.econ, T = E.tech;
   const provs = provincesOf(game, c.id);
   const pop = c.pop;
-  const prod = T * (0.85 + c.policy.infrastructure * 0.05);
+  const prod = T;
   // Estimate demand from a poor countryside and a better-paid urban share.
   const rural = clamp(0.8 - 0.18 * T, 0.35, 0.8);
   const Cb = 0.123, Ce = 0.111;

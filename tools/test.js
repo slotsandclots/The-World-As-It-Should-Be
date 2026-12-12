@@ -1629,6 +1629,24 @@ test('the line fund pointed at a province: the ministries build the way there fi
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
+test('the infrastructure budget works through roads and lines, not a flat bonus to every building (13f step 2)', () => {
+  const r = run(`(() => {
+    const w = createGame('roads1', { model: 'continents', size: 'large', countries: 8 });
+    tick(w); w.pending.length = 0;
+    const n = w.countries.filter(x => x.alive).sort((a, b) => provincesOf(w, b.id).length - provincesOf(w, a.id).length)[0], E = n.econ;
+    const ps = provincesOf(w, n.id);
+    const keep = E.infraStock;
+    const at = s => { E.infraStock = s; updateReach(w, n); return { prod: productivity(w, n), conn: ps.filter(p => isFinite(p._conn)).reduce((t, p) => t + p._conn, 0), reach: reachOf(w, n).reach, q: roadQuality(w, ps[0]) }; };
+    const lo = at(1), mid = at(3), hi = at(6);
+    E.infraStock = keep; updateReach(w, n);
+    return { lo, mid, hi };
+  })()`);
+  assert(Math.abs(r.lo.prod - r.hi.prod) < 1e-9 * r.mid.prod, 'the budget no longer raises every building alike: ' + JSON.stringify(r));
+  assert(r.mid.q === 1 && r.hi.q > 1 && r.lo.q < 1, 'roads are as they were at the usual budget, better above it, worse below: ' + JSON.stringify(r));
+  assert(r.hi.conn < r.mid.conn && r.mid.conn < r.lo.conn, 'better roads shorten the way from the capital: ' + JSON.stringify(r));
+  assert(r.hi.reach >= r.mid.reach && r.mid.reach >= r.lo.reach, 'and bring the far provinces within reach: ' + JSON.stringify(r));
+});
+
 test('refugees flee the fighting: home first, then abroad by the host\'s stance; the closed border kills, and they come home after the war', () => {
   const r = run(`(() => { const g = createGame('ref1', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
