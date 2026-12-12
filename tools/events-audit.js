@@ -84,6 +84,16 @@ function auditWorld(seed) {
       succession: (g, c) => { c.leader.age = 70; },
       enablingAct: (g, c) => { c.leader.demagogue = true; },
       breadShortage: (g, c) => { c.econ.prices.grain = GOODS.grain.base * 1.4; },
+      // The story breaks: denying it turns the independent papers against us, shutting them halves their
+      // readers. A 3-year-old world may have no independent paper, or only free states that cannot shut one
+      // without an emergency, so the audit gives the nation a paper (as tickPress, arena.js, founds them) and,
+      // in a free state, the emergency that lets it close one.
+      scandalBreaks: (g, c) => {
+        if (!pressStrength(c)) return;
+        c.barons = c.barons || [];
+        if (!c.barons.some(b => b.attitude < 0.3)) { const b = makeBaron(g, c); b.attitude = 0; c.barons.push(b); }
+        if (free(c)) c.emergency = true;
+      },
       languageSchools: (g, c) => {
         const ps = provincesOf(g, c.id).filter(p => p.id !== c.capital), o = g.countries.find(x => x.id !== c.id && x.culture != null && x.culture !== c.culture);
         if (ps.length && o) ps[0].culture = o.culture;
@@ -107,7 +117,18 @@ function auditWorld(seed) {
       armsPlea: (g, c) => stageWar(g, c, false),
       mediation: (g, c) => stageWar(g, c, true),
       commonThreat: (g, c) => { const os = otherNations(g, c).filter(o => !c.allies.includes(o.id)); return os.length >= 2 ? { from: os[0].id, threat: os[1].id } : null; },
-      famineAid: (g, c) => { const os = otherNations(g, c); return os.length ? { from: os[0].id } : null; },
+      // A neighbor in real famine (famine.js): a province of theirs, with peasants and laborers to feed, starving,
+      // so the relief's path (the money reaching the hungry's savings there) is exercised, not only the goodwill.
+      famineAid: (g, c) => {
+        for (const F of otherNations(g, c)) {
+          const p = provincesOf(g, F.id).find(q => q.pops && (q.pops.peasants || 0) + (q.pops.laborers || 0) >= 1);
+          if (!p) continue;
+          p.hunger = Math.max(p.hunger || 0, FAMINE.AT);
+          p.famine = { since: g.month, cause: 'drought', dead: 0 };
+          return { from: F.id };
+        }
+        return null;
+      },
       tributeDemand: (g, c) => { const os = otherNations(g, c); return os.length ? { from: os[0].id } : null; },
       // A nation researching what we already know asks for our know-how.
       knowHow: (g, c) => {
@@ -118,7 +139,12 @@ function auditWorld(seed) {
         return { from: F.id, tech };
       },
     };
-    const holds = (g, c, ev, extra) => { try { return !ev.cond || !!ev.cond(g, c, Object.assign(genericCtx(g, c), extra || {})); } catch (e) { return false; } };
+    // Events with no condition of their own whose answers act only where something exists (an independent
+    // paper to turn or shut): a nation counts as fitting only where it does; otherwise it is staged.
+    const FIT = {
+      scandalBreaks: (g, c) => (c.barons || []).some(b => b.attitude < 0.3) && (!free(c) || !!c.emergency),
+    };
+    const holds = (g, c, ev, extra) => { try { return (!ev.cond || !!ev.cond(g, c, Object.assign(genericCtx(g, c), extra || {}))) && (!FIT[ev.id] || !!FIT[ev.id](g, c)); } catch (e) { return false; } };
     // A nation the event could fire for (its condition holds), with its context; otherwise one where it
     // can be staged; otherwise the first nation.
     const pick = (g, ev) => {
@@ -154,8 +180,10 @@ function auditWorld(seed) {
         try { if (ev.setup) ctx = Object.assign(ctx, ev.setup(g, c, ctx), staged); } catch (e) { /* keep the generic context */ }
         let na = false;
         try { na = !!(o.cond && !o.cond(g, c, ctx)); } catch (e) { na = true; }
-        // The nation's provinces: homes, businesses, the classes' savings and local grievance are real quantities too.
-        const provs = () => plain(provincesOf(g, c.id).map(p => ({ h: p.housing, b: (p.buildings || []).map(b => b.level), w: p.wealth, g: p.grievance })));
+        // The nation's provinces: homes, businesses, the classes' savings and local grievance are real quantities too;
+        // and those of a nation that approached it (relief reaching its hungry, say).
+        const pids = [c.id].concat(ctx.from != null && ctx.from !== c.id ? [ctx.from] : []);
+        const provs = () => plain(pids.flatMap(id => provincesOf(g, id)).map(p => ({ h: p.housing, b: (p.buildings || []).map(b => b.level), w: p.wealth, g: p.grievance })));
         const before = JSON.parse(plain(c)), others = g.countries.map(o => plain(o.relations)), provs0 = provs();
         const sched = (g.scheduled || []).length, flags = plain(g.flags || {}), gov = c.gov;
         let error = null;

@@ -2704,12 +2704,41 @@ test('events audit: every event declares its kind, every option plays, and the s
   // The Inflation Spiral rebuilt from money (94 options): 70. The Economic Boom from the credit cycle (95): 73. The Religious Revival from the religious movement (96): 76. Scientific Breakthrough retired (94): 76.
   // With the world's approaches staged (an asker at war, in famine, afraid of a neighbor, strong enough to demand
   // tribute, wanting our know-how: December 2026), 287 of 288 answers changed something real; with the events
-  // added since (321 options), 316. The floor keeps a margin for answers with chance outcomes and new events.
-  assert(S.realShare >= 310 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 310 of 321)`);
-  for (const id of ['armsPlea', 'mediation', 'commonThreat', 'famineAid', 'tributeDemand', 'knowHow']) {
+  // added since (321 options), 316. With a real famine staged for the relief and an independent paper for the
+  // story that breaks (its denial and its shutdown act on the papers), 318 of 321: the floor keeps a margin of
+  // three for answers with chance outcomes and new events.
+  assert(S.realShare >= 315 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 315 of 321)`);
+  for (const id of ['armsPlea', 'mediation', 'commonThreat', 'famineAid', 'tributeDemand', 'knowHow', 'scandalBreaks']) {
     const r = rows.find(x => x.id === id);
-    assert(r && r.condHeld && r.opts.every(o => o.kind === 'real'), `the audit should stage the approach ${id} and see every answer change something real: ` + JSON.stringify(r && r.opts.map(o => [o.label, o.kind])));
+    assert(r && r.condHeld && r.opts.every(o => o.kind === 'real'), `the audit should stage ${id} and see every answer change something real: ` + JSON.stringify(r && r.opts.map(o => [o.label, o.kind])));
   }
+  // The relief is seen to reach the hungry (the asker's provinces), not only to win goodwill.
+  const relief = rows.find(x => x.id === 'famineAid').opts[0];
+  assert(relief.real.includes('provinces'), 'the staged famine should let the audit see the relief reach the stricken provinces: ' + JSON.stringify(relief.real));
+  const story = rows.find(x => x.id === 'scandalBreaks').opts;
+  assert(story[1].real.includes('barons') && story[2].real.includes('barons'), 'denying the story and shutting the papers should act on the papers: ' + JSON.stringify(story.map(o => o.real)));
+});
+
+test('famine relief: the money that leaves the giver reaches the hungry, and none is lost or made when the famine has passed', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('relief-t', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const c = g.countries[0], F = g.countries.find(o => o.alive && o.id !== c.id && !atWarWith(g, o.id, c.id));
+    const p = provincesOf(g, F.id).find(q => q.pops && (q.pops.peasants || 0) + (q.pops.laborers || 0) >= 1);
+    const wealth = () => provincesOf(g, F.id).reduce((s, q) => s + Object.entries(q.wealth || {}).reduce((a, [t, w]) => a + w * (q.pops[t] || 0), 0), 0);
+    const play = () => { const t0 = c.treasury, f0 = F.treasury, w0 = wealth(); resolveEvent(g, { id: 'famineAid', ctx: { from: F.id } }, 0); return { gave: t0 - c.treasury, fGot: F.treasury - f0, landed: (wealth() - w0) / 1e6 / apPl(F) }; };
+    p.famine = { since: g.month, cause: 'drought', dead: 0 };
+    const during = play();
+    p.famine = undefined;
+    for (const q of provincesOf(g, F.id)) q.famine = undefined;
+    const after = play();
+    return { during, after, pl: apPl(c) };
+  })()`);
+  assert(r.during.gave > 0, 'the giver pays for the relief: ' + JSON.stringify(r));
+  assert(Math.abs(r.during.fGot) < 1e-9, 'the stricken government passes on all it received, no more and no less: ' + JSON.stringify(r));
+  assert(Math.abs(r.during.landed - r.during.gave / r.pl) < 1e-6 * Math.max(1, r.during.gave), 'what the giver paid lands in the hungry\'s savings: ' + JSON.stringify(r));
+  assert(r.after.gave === 0 && r.after.fGot === 0 && Math.abs(r.after.landed) < 1e-12, 'with the famine over, no money moves: ' + JSON.stringify(r));
 });
 
 test('national goals journal: goals come from the numbers, pledges are kept or broken, and AI nations keep journals too', () => {
