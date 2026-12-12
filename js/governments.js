@@ -157,10 +157,7 @@ const GOVS = {
 };
 
 const GOV_ORDER = ['democracy', 'constMonarchy', 'oligarchy', 'councilRepublic', 'technocracy', 'absMonarchy', 'junta', 'communist', 'corporateState', 'fascist', 'theocracy'];
-const GOV_START_WEIGHTS = {
-  democracy: 2.8, constMonarchy: 1.8, oligarchy: 1.1, councilRepublic: 1.0, technocracy: 1.0,
-  absMonarchy: 1.7, junta: 1.3, communist: 1.3, corporateState: 0.9, fascist: 0.9, theocracy: 0.9,
-};
+// How likely each form is at the start of a game is the era's (eras.js, govWeights).
 
 const FACTIONS = {
   military: { name: 'Military', icon: '⚔', desc: 'Generals and officers. Want a large budget, discipline and victories.' },
