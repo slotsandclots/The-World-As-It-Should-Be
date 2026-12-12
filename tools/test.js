@@ -752,6 +752,9 @@ test('4c: the jobless stay jobless, go back to the land slowly and only where th
     const pa = pick(a), pb = pick(b), pm = pick(m), extra = pa.pops.workers * 0.06, mass = pa.pops.workers;
     // An ordinary layoff (6% of the province's workers) and a mass one (as many again as have work).
     pb.pops.workers += extra; pb.pop += extra; pm.pops.workers += mass; pm.pop += mass;
+    // No building-site hiring this month: the jobless take site jobs before peasants do, which would move the
+    // peasant count for a reason other than going back to the land.
+    for (const g of [a, b, m]) for (const p of g.world.provinces) p.siteJ = 0;
     const peas0 = [pa.pops.peasants, pb.pops.peasants, pm.pops.peasants], work0 = [pa.pops.workers, pb.pops.workers];
     tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; tick(m); m.pending.length = 0;
     const dPeas = (pb.pops.peasants - peas0[1]) - (pa.pops.peasants - peas0[0]);
@@ -835,6 +838,31 @@ test('4c step 2: public works hire the local jobless first, and with nobody out 
   assert(r.O.hired < 1 && r.O.multiplier < 0.2, 'with nobody out of work the works find no hands and the multiplier is near nothing: ' + JSON.stringify(r.O));
   assert(r.O0.hired > 0 && r.O0.multiplier > r.O.multiplier, 'with jobless the works hire and the multiplier is higher: ' + JSON.stringify(r.O0));
   assert(r.O2.hired >= r.O0.hired && r.O2.fill <= r.O0.fill + 1e-9, 'a bigger line hires more but finds hands for less of its money: ' + JSON.stringify([r.O0, r.O2]));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
+test('building sites: all construction wages are paid, where the works go up, to people who are there', () => {
+  const r = run(`(() => {
+    const g = createGame('sites1', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 18; i++) { tick(g); g.pending.length = 0; }
+    let worst = 0, lost = 0, checked = 0, built = 0, nearSite = 0;
+    for (const c of g.countries) {
+      if (!c.alive || !c.econ || !(c.econ.sitePot > 0)) continue;
+      const provs = g.world.provinces.filter(p => p.owner === c.id);
+      const paid = provs.reduce((s, p) => s + (p.siteK || 0), 0);
+      worst = Math.max(worst, Math.abs(paid - c.econ.sitePot) / c.econ.sitePot);
+      // Whoever is paid is there to be paid.
+      for (const p of provs) if (p.siteK > 0 && !((p.pops[siteClassOf(p)] || 0) >= 1)) lost += p.siteK;
+      // A province with a works going up gets more than its share of the rest.
+      for (const pr of c.econ.projects || []) { const p = g.world.provinces[pr.prov]; if (p && p.owner === c.id) { built++; if (p.siteK > 0 && p.siteJ > 0) nearSite++; } }
+      checked++;
+    }
+    return { worst, lost, checked, built, nearSite, bad: __sane(g) };
+  })()`);
+  assert(r.checked > 0, 'some nation builds');
+  assert(r.worst < 1e-6, 'the whole site wage bill is paid out: off by ' + r.worst);
+  assert(r.lost === 0, 'site wages paid to a class with nobody in the province: ' + r.lost);
+  assert(r.built === 0 || r.nearSite === r.built, 'every works going up has hands on its site: ' + JSON.stringify(r));
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
@@ -1771,6 +1799,8 @@ test('a lost war leaves a wound: revanchism, the stab-in-the-back myth, a demago
     const prov0 = L.provinceCount;
     applyPeaceTerms(g, W.id, L.id, { provinces: 2, reparations: true });
     endWar(g, war, 'peace');
+    // The provinces lost at the peace (counted now: the next two years may move the border again on this world's path).
+    const lostAtPeace = prov0 - L.provinceCount;
     const wound = L.wound, myth0 = wound ? wound.myth : 0, intact0 = wound && wound.armyIntact;
     const scheduled = (g.scheduled || []).some(e => e.id === 'stabInBack' && e.cid === L.id);
     const mil0 = L.factions.military;
@@ -1799,7 +1829,7 @@ test('a lost war leaves a wound: revanchism, the stab-in-the-back myth, a demago
     // The myth as a crisis for the AI: every option resolves.
     const ev2 = eventById('stabInBack'); const errs = [];
     for (let i = 0; i < ev2.options.length; i++) { try { resolveEventFor(g, L, ev2, i, {}); } catch (e) { errs.push(e.message); } }
-    return { lost: prov0 - L.provinceCount, wound: !!wound, myth: myth0, intact: intact0, scheduled, rev, parts, dem: !!dem, nat: !!(nat && nat.id), fascist, errs, mythArmy: mythOnArmy(Object.assign({}, L, { gov: 'democracy', wound: { myth: 0.5 } })) };
+    return { lost: lostAtPeace, wound: !!wound, myth: myth0, intact: intact0, scheduled, rev, parts, dem: !!dem, nat: !!(nat && nat.id), fascist, errs, mythArmy: mythOnArmy(Object.assign({}, L, { gov: 'democracy', wound: { myth: 0.5 } })) };
   })()`);
   assert(r.lost === 2 && r.wound, 'the loser should remember the defeat');
   assert(r.intact && r.myth > 0.3 && r.scheduled, `an undefeated army and a civilian peace should seed the myth (myth ${r.myth})`);
@@ -2420,12 +2450,16 @@ test('who wins, who loses: a reform shows each interest group what the law reall
     for (const cat of LAW_KEYS) for (const opt in LAW_CATS[cat].opts) {
       if (opt === c.laws[cat]) continue;
       const W = lawWinners(g, c, cat, opt);
-      // Pass the law in a copy of the game and compare what really happens.
+      // Pass the law in a copy of the game and compare what really happens. The stakes are read from a copy
+      // made the same way, since a save rounds the economy to six digits and economic pain reads it.
+      const g1 = deserializeGame(before), c1 = g1.countries[0];
+      for (const f of FACTION_KEYS) c1.factions[f] = c.factions[f];
+      const W1 = lawWinners(g1, c1, cat, opt);
       const g2 = deserializeGame(before), c2 = g2.countries[0];
       for (const f of FACTION_KEYS) c2.factions[f] = c.factions[f];
       enactLaw(g2, c2, cat, opt);
       const listed = new Set(W.groups.map(x => x.key));
-      for (const x of W.groups) { checked++; const d = Math.abs(x.after - c2.factions[x.key]); worst = Math.max(worst, d); if (d > 1e-9) matches = false; }
+      for (const x of W1.groups) { checked++; const d = Math.abs(x.after - c2.factions[x.key]); worst = Math.max(worst, d); if (d > 1e-9) matches = false; }
       for (const f of FACTION_KEYS) if (!listed.has(f) && Math.abs(c2.factions[f] - c.factions[f]) >= 0.05) missing = false;
       // The meter as the simulation computes it, with this nation's clout and the loyalties after the law.
       if (Math.abs(W.support - (meter(Object.assign({}, c, { factions: c2.factions })) - meter(c))) > 1e-6) supportOk = false;
@@ -2808,6 +2842,8 @@ test('ambitions: a nation doing well is offered goals to reach for, a rung met o
     const c = g.countries[0];
     // Doing well: ambitions are among the candidates; in trouble they are not.
     c.stability = 70; c.unrest = 5; c.growthAvg = 0.02; c.econ.unemployment = 0.02;
+    // and prices steady (this world's own inflation depends on its path).
+    if (c.hist && c.hist.pl) c.hist.pl = c.hist.pl.map(() => 1);
     const thriving = journalThriving(g, c), good = journalCandidates(g, c).filter(k => NATION_GOALS[k].ambition);
     const st = c.stability; c.stability = 20; const bad = journalCandidates(g, c).filter(k => NATION_GOALS[k].ambition); c.stability = st;
     // A rung: literacy met opens the universities, which the goalMet choice offers to pledge at once.
@@ -7258,6 +7294,8 @@ test('population carrying capacity: land scarcity damps growth, caps peasant sub
     c.econ.exports.grain = 0; c.econ.blocEx.grain = 0;
     foe.econ.exports.grain = 500; foe.econ.exports.steel = 120;
     foe.econ.imports.coal = 80;
+    // Steel either side imports (on this world's path) would be netted against the steel exports taken over.
+    c.econ.imports.steel = 0; foe.econ.imports.steel = 0;
     const prevSteelEx = c.econ.exports.steel || 0;
     absorbTradeAccounts(c, foe);
 
@@ -7692,7 +7730,9 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
     const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury);
     const room = deficitRoom; deficitRoom = () => 1;
     // Its laws held in place: the test is about the floors a law sets, not about whether the AI keeps the law.
-    for (let i = 0; i < 48; i++) { a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; tick(g); g.pending.length = 0; }
+    // Its debts paid off each month too: a debt crisis lets it cut below the floors (tested below), and whether one
+    // comes within four years depends on this world's path.
+    for (let i = 0; i < 48; i++) { a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.treasury = Math.max(0, a.treasury); if (a.debt) a.debt.crisis = 0; tick(g); g.pending.length = 0; }
     deficitRoom = room;
     const aiH = a.alive ? a.policy.health : 99, aiE = a.alive ? a.policy.education : 99;
     // Under the deficit rule, outside a debt crisis, cuts stop at the floors.

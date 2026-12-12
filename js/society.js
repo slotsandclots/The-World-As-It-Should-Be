@@ -36,6 +36,7 @@ function tickSociety(game) {
     const U = urbanPop(p);
     if (p.housing == null) p.housing = U * 1.08 + 1;
     p.housing = Math.max(1, p.housing * 0.9994); // wear and tear
+    p._houseK = 0;
     const o = U / p.housing;
     p.occupancy = o;
     p.rentExcess = clamp(0.2 * (o - 1) + 0.12 * Math.max(0, o - 1.15), 0, 0.3);
@@ -52,6 +53,7 @@ function tickSociety(game) {
         E[pool] -= afford * unitCost;
         E.housingBudget -= afford * unitCost;
         E.housingSpend = (E.housingSpend || 0) + rateOf(afford * unitCost);
+        p._houseK = rateOf(afford * unitCost); // where the houses go up: the building site's hands are hired here
         p.housing += afford;
       }
     }
