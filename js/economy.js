@@ -419,7 +419,7 @@ function seedServices(game, c) {
   const want = {};
   for (const g of SERVICE_GOODS) want[g] = 0;
   for (const [tier, n] of [['everyday', Ne], ['luxury', Lc], ['finery', Lf]]) for (const gr of NEEDS[tier]) for (const g of gr.goods) if (g in want) want[g] += gr.q * n / gr.goods.length;
-  for (const p of provs) for (const b of p.buildings) { const tr = BUILDINGS[b.t].in.transport; if (tr) want.transport += tr * b.level * (E.prod || 1); }
+  for (const p of provs) for (const b of p.buildings) { const tr = BUILDINGS[b.t].in.transport; if (tr) want.transport += tr * b.level * (E.prod || 1) * (typeof haulFactor === 'function' ? haulFactor(p) : 1); }
   const rng = makeRng(game.seed + '|seed14m|' + c.id);
   for (const g of SERVICE_GOODS) {
     const t = PRODUCER_OF[g], def = BUILDINGS[t];
@@ -1365,10 +1365,19 @@ function planCountryEconomy(game, c, rng) {
 
   const cap = {};
   for (const r of RES_KEYS) cap[r] = provs.reduce((s, p) => s + p.res[r], 0);
+  // Far from the capital and off the railways, goods need more carriage (13f step 2): the carriers a nation
+  // starts with are sized for its provinces' ways to the market, weighed by where its people live.
+  let haul = 1;
+  if (typeof reachPaths === 'function' && typeof haulAt === 'function' && provs.length > 1) {
+    const d = reachPaths(game, c, provs);
+    let w = 0, h = 0;
+    for (const p of provs) { w += p.pop || 0; h += (p.pop || 0) * haulAt(d.get(p.id)); }
+    if (w > 0) haul = h / w;
+  }
   let levels = {};
   for (let iter = 0; iter < 5; iter++) {
     const tot = Object.assign({}, D);
-    for (const b in levels) for (const g in BUILDINGS[b].in) tot[g] += levels[b] * BUILDINGS[b].in[g] * prod;
+    for (const b in levels) for (const g in BUILDINGS[b].in) tot[g] += levels[b] * BUILDINGS[b].in[g] * prod * (g === 'transport' ? haul : 1);
     const next = {};
     for (const g of GOOD_KEYS) {
       const b = PRODUCER_OF[g];
@@ -1555,6 +1564,9 @@ function tickProduction(game, warmup) {
     const occFac = 1 - 0.5 * occupationFactor(game, p);
     const harvFac = typeof harvestFactor === 'function' ? harvestFactor(p) : 1;
     const famWork = typeof famineFactor === 'function' ? famineFactor(p, false) : 1, famFarm = typeof famineFactor === 'function' ? famineFactor(p, true) : 1;
+    // Far from the market at the capital and off the railways, goods need more carriage (13f step 2, haulFactor).
+    const haul = typeof haulFactor === 'function' ? haulFactor(p) : 1;
+    let carry = 0;
     for (const b of p.buildings) {
       const bdef = BUILDINGS[b.t], def = recipeOf(b);
       let jw = 0, jf = 0;
@@ -1592,12 +1604,15 @@ function tickProduction(game, warmup) {
       b.inQ = {};
       const ins = E._inMap[def.key] || def.in;
       for (const g in ins) {
-        const q = ins[g] * scale;
+        let q = ins[g] * scale;
+        if (g === 'transport') { carry += q; q *= haul; }
         // What a works burns of its own make comes out of its own output, not out of the market.
         if (def.out[g]) { const u = Math.min(q, b.outQ[g]); b.outQ[g] -= u; E.S[g] -= u; continue; }
         b.inQ[g] = q; E.D[g] += q;
       }
     }
+    // The carriage its works buy a month at the recipe's rate: what a line nearer the market would save on.
+    p._carry = carry;
     const peasants = p.pops.peasants;
     const pCap = typeof peasantLandCap === 'function' ? peasantLandCap(p, c) : 1e12;
     const effPeasants = Number.isFinite(pCap) ? peasants / Math.hypot(1, peasants / pCap) : peasants;
@@ -2492,7 +2507,9 @@ function prospectOf(c, t, prov, going) {
     else rev += rec.out[g] * PP[g] * invCutOf(E, g) * bk * Math.sqrt(1 / Math.max(0.4, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
   }
   // What a works can do without (carriage; a service's own inputs) is not counted dearer when short.
-  for (const g in ins) cost += ins[g] * P[g] * (BOOST_GOODS[g] ? (E.fulfill[g] ?? 1) : SOFT_GOODS[g] || def.kind === 'Services' ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
+  // Far from the market, carriage costs more (13f step 2): investors see it in the province they weigh.
+  const haul = prov && typeof haulFactor === 'function' ? haulFactor(prov) : 1;
+  for (const g in ins) cost += ins[g] * P[g] * (g === 'transport' ? haul : 1) * (BOOST_GOODS[g] ? (E.fulfill[g] ?? 1) : SOFT_GOODS[g] || def.kind === 'Services' ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
   const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
   const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(rec.i);
   const g0 = Object.keys(def.out)[0];
