@@ -1450,7 +1450,7 @@ Object.assign(UI, {
     const side = typeof MapSide !== 'undefined' && MapSide.enabled();
     const t = !side && this.selected != null ? g.countries[this.selected] : null;
     if (!t || t.id === c.id) {
-      let h = (typeof diploWebCardHtml === 'function' ? diploWebCardHtml(g, c, { key: 'diplo', mode: 'focused', focusId: c.id }) : '') + this.realmHtml(c, g) + `<div class="alert info">Click a nation on the map (or below) to open relations with it${side ? ' in the panel on the left' : ''}.</div><table class="list"><tr><th>Nation</th><th>Gov</th><th>Relations</th><th></th></tr>`;
+      let h = (typeof diploWebCardHtml === 'function' ? diploWebCardHtml(g, c, { key: 'diplo', mode: 'focused', focusId: c.id }) : '') + this.realmHtml(c, g) + this.influenceHtml(g, c, c) + `<div class="alert info">Click a nation on the map (or below) to open relations with it${side ? ' in the panel on the left' : ''}.</div><table class="list"><tr><th>Nation</th><th>Gov</th><th>Relations</th><th></th></tr>`;
       const others = g.countries.filter(x => x.alive && x.id !== c.id).sort((a, b) => relation(g, c.id, b.id) - relation(g, c.id, a.id));
       for (const o of others) {
         const rel = relation(g, c.id, o.id);
@@ -1500,6 +1500,7 @@ Object.assign(UI, {
     </div>
     <div class="card small">Their public is ${ideologyText(t.ideo)}.</div>`;
     if (typeof diploWebCardHtml === 'function') h += diploWebCardHtml(g, c, { key: 'diplo-target', mode: 'focused', focusId: t.id });
+    h += this.influenceHtml(g, c, t);
     h += this.tradeWithHtml(c, g, t);
     if (t.overlord === c.id) {
       const T = SUBJECT_TYPES[t.subjectType];
@@ -1514,6 +1515,35 @@ Object.assign(UI, {
     for (const { a, reason } of diploActionList(g, c, t)) h += this.actionBtn(c, 'diplo', a, reason, `data-target="${t.id}"`);
     for (const { a, reason } of empireActionList(g, c, t)) h += this.actionBtn(c, 'empire', a, reason, `data-target="${t.id}"`);
     return h + '</div></div>';
+  },
+
+  // Spheres of influence (spheres.js): whose sphere a nation is in, the powers with a hold on it and the ties behind
+  // each, and the nations in its own sphere. With t = c, our own standing.
+  influenceHtml(g, c, t) {
+    if (typeof influencesOver !== 'function') return '';
+    const own = t.id === c.id, rec = sphereRecord(g, t.id), cl = sphereOf(g, t.id), gp = isGreatPower(g, t.id);
+    const yr = m => g.startYear + Math.floor(Math.max(0, m) / RHYTHM.YEAR);
+    const since = g.spheres && g.spheres.gpSince ? g.spheres.gpSince[t.id] : null;
+    let h = `<div class="card"><h3>Spheres of influence</h3><p class="small">`;
+    h += gp ? `<b style="color:var(--gold)">★ ${own ? 'We are' : 'A'} great power</b>${since != null ? ` since ${yr(since)}` : ''}. ` : '';
+    h += rec ? `${own ? 'We are' : 'They are'} in the sphere of <a href="#" data-act="select" data-id="${rec.by}">${esc(g.countries[rec.by].name)}</a>${rec.formal ? ` as its ${SUBJECT_TYPES[t.subjectType] ? SUBJECT_TYPES[t.subjectType].name.toLowerCase() : 'subject'}` : ` since ${yr(rec.since)}`}${rec.weak ? ' <span class="warn">(slipping away)</span>' : ''}.`
+      : `${own ? 'We are' : 'They are'} in no power's sphere.`;
+    h += '</p>';
+    if (cl.length) h += `<div class="small">In ${own ? 'our' : 'their'} sphere: ${cl.map(id => `<a href="#" data-act="select" data-id="${id}">${esc(g.countries[id].name)}</a>`).join(', ')}</div>`;
+    if (!rec || !rec.formal) {
+      const list = influencesOver(g, t.id);
+      if (list.length) {
+        h += `<table class="list small" style="margin-top:6px"><tr><th>Hold on ${own ? 'us' : 'them'}</th><th>Influence</th><th>Ties</th></tr>`;
+        for (const x of list.slice(0, 4)) h += `<tr class="click" data-act="select" data-id="${x.id}"><td>${swatch(g.countries[x.id])} ${esc(g.countries[x.id].name)}${x.id === c.id ? ' <span class="muted">(us)</span>' : ''}</td><td>${Math.round(x.inf.total)}</td><td class="muted">${esc(sphereBreakdownText(x.inf))}</td></tr>`;
+        h += '</table>';
+      }
+      if (!own) {
+        const mine = list.find(x => x.id === c.id);
+        if (!mine && c.gdp > t.gdp) h += `<div class="small muted">We hold no sway over them yet.</div>`;
+      }
+    }
+    h += `<p class="small muted">Influence comes from what a nation owes a power, how much of its trade goes there (and to the market it leads), alliances, pacts and treaties, how alike their governments are, kinship and what the two remember of each other, counted in full only from an economy well above its own. A power whose influence clearly leads holds the nation in its sphere: it leans toward its patron in war, takes in its ideas and asks it first for loans. Lending, trading, allying and helping build influence; wars and slights spend it.</p>`;
+    return h + '</div>';
   },
 
   // What lies between us and them (diplomatic memory, chronicle.js): the acts still remembered, largest first.
@@ -1934,7 +1964,7 @@ Object.assign(UI, {
   },
 
   worldHistoryHtml(c, g) {
-    let h = `<h4>Great powers</h4><p class="small muted">The strongest quarter of the world by army and economy. When three of them are drawn into one war, it becomes a world war.</p>`;
+    let h = `<h4>Great powers</h4><p class="small muted">A quarter of the world's nations, ranked each quarter by army, output and the output of the nations in their sphere of influence; a power keeps its rank until a challenger is clearly ahead. When three of them are drawn into one war, it becomes a world war.</p>`;
     h += greatPowers(g).map(id => { const x = g.countries[id]; return `<div class="kv click" data-act="select" data-id="${id}"><span>${swatch(x)} ${esc(x.name)}${id === c.id ? ' <span class="muted">(us)</span>' : ''}</span><span>${govBadge(x.gov)} ${strength(x).toFixed(0)}</span></div>`; }).join('');
     const WW = g.worldWars || [];
     if (WW.length) {

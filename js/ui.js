@@ -1010,6 +1010,8 @@ const UI = {
         <div class="lg-ticks"><span>${spec.ticks[0]}</span><span>${spec.ticks[1]}</span><span>${spec.ticks[2]}</span></div>
         <div class="lg-hover" id="lg-hover"></div>
         <div class="muted small">${spec.note}</div>`;
+    } else if (this.mapMode === 'spheres') {
+      lg.innerHTML = this.spheresLegendHtml(App.game);
     } else if (this.mapMode === 'wars') {
       lg.innerHTML = this.warsLegendHtml(App.game);
     } else if (this.mapMode === 'ownership' && App.game && this.ownershipLegendHtml) {
@@ -1030,6 +1032,20 @@ const UI = {
   },
 
   // The Wars map mode's legend: each war with its two sides in their colours; a side's name opens its leader.
+  // The Spheres map mode: each power with the nations in its sphere; great powers starred (spheres.js).
+  spheresLegendHtml(g) {
+    if (!g || typeof sphereOf !== 'function') return '';
+    const gp = greatPowers(g);
+    const powers = g.countries.filter(c => c.alive && (gp.includes(c.id) || sphereOf(g, c.id).length))
+      .sort((a, b) => (gp.includes(b.id) - gp.includes(a.id)) || sphereOf(g, b.id).length - sphereOf(g, a.id).length);
+    if (!powers.length) return '<span class="muted">No power holds a sphere yet.</span>';
+    const rgb = c => App.renderer && App.renderer.politicalColor ? App.renderer.politicalColor(g, c) : c.rgb;
+    return powers.map(c => {
+      const cl = sphereOf(g, c.id);
+      return `<div class="row"><span class="swatch" style="background:rgb(${rgb(c).join(',')})"></span>${gp.includes(c.id) ? '★ ' : ''}${esc(c.name)} <span class="muted small">${cl.length ? `· ${cl.length} in its sphere` : ''}</span></div>`;
+    }).join('') + '<div class="muted small">★ great power. A nation is in a power\'s sphere when that power\'s hold on it clearly leads: what it owes there, how much of its trade goes there, pacts, a kindred government, kinship and what the two remember. Deeper colour, a firmer hold; subjects deepest. Hover a nation for why.</div>';
+  },
+
   warsLegendHtml(g) {
     if (!g) return '';
     const W = warMapSides(g);
@@ -1386,6 +1402,15 @@ const UI = {
       // The Control map mode: the province's control and its breakdown, any nation's (control.js).
       const parts = controlWhyText(g, c, pr).slice(0, 4).map(x => esc(x.text) + (x.pts != null ? ` <b>${x.pts}</b>` : '')).join('<br>');
       rel += `<br>Control <b style="color:${statColor(pr._control)}">${Math.round(pr._control)}%</b> · ${pct(provReach(pr))} of taxes collected${pr._control < CONTROL.FULL - 0.5 && typeof provDraft === 'function' ? ` · ${pct(provDraft(pr))} of its men can be called up` : ''}${parts ? `<br><span class="muted small">${parts}</span>` : ''}`;
+    }
+    if (this.mapMode === 'spheres' && typeof sphereRecord === 'function') {
+      // The Spheres map mode: whose sphere the nation is in, and the ties behind the strongest influences on it.
+      const rec = sphereRecord(g, c.id), cl = sphereOf(g, c.id);
+      if (rec) rel += `<br>In the sphere of <b>${esc(g.countries[rec.by].name)}</b>${rec.formal ? ` (its ${SUBJECT_TYPES[c.subjectType] ? SUBJECT_TYPES[c.subjectType].name.toLowerCase() : 'subject'})` : rec.weak ? ' <span class="warn">(slipping away)</span>' : ''}`;
+      else rel += '<br><span class="muted">In no power\'s sphere</span>';
+      if (cl.length) rel += `<br>${isGreatPower(g, c.id) ? '★ Great power · ' : ''}${cl.length} in its sphere: ${cl.slice(0, 5).map(id => esc(g.countries[id].name)).join(', ')}${cl.length > 5 ? '…' : ''}`;
+      else if (isGreatPower(g, c.id)) rel += '<br>★ Great power';
+      if (!rec || !rec.formal) for (const x of influencesOver(g, c.id).slice(0, 2)) rel += `<br><span class="small">${esc(g.countries[x.id].name)} ${Math.round(x.inf.total)}: <span class="muted">${sphereBreakdownText(x.inf)}</span></span>`;
     }
     if (this.mapMode === 'wars') {
       const ws = warsOf(g, c.id);

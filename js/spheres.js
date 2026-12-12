@@ -356,3 +356,14 @@ function sphereStake(game, lender, borrower) {
   const L = sphereNation(game, lender), B = sphereNation(game, borrower);
   return L && B && spherePatron(game, B.id) === L.id ? 1 : 0;
 }
+
+// An influence's ties in words, largest first: "trade 21 (35% of its trade) · pacts 9 · ideas 7".
+function sphereBreakdownText(inf) {
+  const bits = SPHERE_PART_KEYS.filter(k => Math.abs(inf.parts[k]) >= 0.5).sort((x, y) => Math.abs(inf.parts[y]) - Math.abs(inf.parts[x])).map(k => {
+    const v = Math.round(inf.parts[k]);
+    const note = k === 'trade' ? ` (${Math.round(inf.tradeShare * 100)}% of its trade)` : k === 'debt' && inf.owed > 0 ? ` ($${inf.owed.toFixed(1)}B owed)` : '';
+    return `${SPHERE_PART_LABELS[k].toLowerCase()} ${v > 0 ? '+' : ''}${v}${note}`;
+  });
+  if (inf.size < 0.995) bits.push(`× ${inf.size.toFixed(2)} for the size of its economy against theirs`);
+  return bits.join(' · ') || 'no ties';
+}
