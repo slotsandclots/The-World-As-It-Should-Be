@@ -6176,6 +6176,7 @@ test('separatist wars of secession: player can concede autonomy, let go, or figh
 test('expanded events and painted illustrations: every event maps to an existing plate, chains fire, and variety avoids early repeats', () => {
   const fs = require('fs'), path = require('path');
   const { run } = loadGame();
+  run(fs.readFileSync(path.join(__dirname, '..', 'js', 'art-manifest.js'), 'utf8'));
   run(fs.readFileSync(path.join(__dirname, '..', 'js', 'art.js'), 'utf8'));
   const r = run(`(() => {
     const ids = EVENTS.map(e => e.id);
@@ -8382,6 +8383,146 @@ test('the railway map: one network for 2D and 3D, joining only railed provinces,
   assert(r.wet <= r.pts * 0.002, 'tracks keep to the land: ' + JSON.stringify(r));
   assert(r.wasHigh > 20 && r.nowHigh < r.wasHigh * 0.6, 'tracks go around the mountains a straight line would cross: ' + JSON.stringify(r));
   assert(r.same && r.dropped, 'the network follows the lines as they are, and is cached until they change: ' + JSON.stringify(r));
+});
+
+// ------------------------------------------------------------------ art slots and big moments
+{
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const loaded = { 'art-manifest': 'ART_FILES', art: 'sceneSVG', vignettes: 'vignetteOf' };
+  for (const f of Object.keys(loaded)) if (run(`typeof ${loaded[f]}`) === 'undefined') vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', f + '.js'), 'utf8'), ctx, { filename: f + '.js' });
+
+  test('art: the manifest lists exactly the painted pictures under assets/', () => {
+    const M = require('./art-manifest.js');
+    const want = M.render(M.scan()), have = fs.readFileSync(path.join(__dirname, '..', 'js', 'art-manifest.js'), 'utf8');
+    assert(want === have, 'js/art-manifest.js is out of date: run node tools/art-manifest.js');
+    const files = run('ART_FILES');
+    assert(files.plates.length >= 11, 'the eleven event plates are listed: ' + files.plates.length);
+  });
+
+  test('art: every event has a scene, and every banner asks only for pictures that exist', () => {
+    const r = run(`(() => {
+      const bad = [], asked = new Set();
+      for (const e of EVENTS) {
+        if (!EVENT_SCENES[e.id]) bad.push('no scene: ' + e.id);
+        const src = scenePlateSrc(sceneForEvent(e.id), e.id);
+        if (src) asked.add(src);
+        const html = sceneSVG(sceneForEvent(e.id), e.id + ':1', e.id);
+        if (!/<svg class="scene/.test(html)) bad.push('no drawn scene: ' + e.id);
+      }
+      const all = Object.keys(ART_FILES).flatMap(k => ART_FILES[k].map(f => ART_DIRS[k] + '/' + f + '.webp'));
+      for (const s of asked) if (!all.includes(s)) bad.push('asks for a missing file: ' + s);
+      // A painted picture for one event is used before its scene's plate.
+      ART_FILES.events.push('strike'); delete ART_HAVE.events;
+      const own = scenePlateSrc('crowd', 'strike');
+      ART_FILES.events.pop(); delete ART_HAVE.events;
+      return { bad, events: EVENTS.length, own, after: scenePlateSrc('crowd', 'strike') };
+    })()`);
+    assert(!r.bad.length, r.bad.slice(0, 5).join('; '));
+    assert(r.own === 'assets/events/by-event/strike.webp' && r.after === 'assets/events/crowd.webp', 'an event\'s own painting comes first: ' + JSON.stringify(r));
+  });
+
+  test('art: every good and building has an icon (drawn until painted)', () => {
+    const r = run(`(() => ({
+      goods: GOOD_KEYS.filter(k => !/<svg class="gicon ph"/.test(goodIcon(k))),
+      buildings: BUILDING_KEYS.filter(k => !/<svg class="bicon ph"/.test(buildingIcon(k))),
+      painted: (() => { ART_FILES.goods.push('grain'); delete ART_HAVE.goods; const h = goodIcon('grain', 20); ART_FILES.goods.pop(); delete ART_HAVE.goods; return h; })(),
+    }))()`);
+    assert(!r.goods.length, 'goods without a glyph: ' + r.goods.join(', '));
+    assert(!r.buildings.length, 'buildings without an icon: ' + r.buildings.join(', '));
+    assert(/<img class="gicon" src="assets\/goods\/grain\.webp"/.test(r.painted), 'a painted icon is used once it exists: ' + r.painted);
+  });
+
+  test('big moments: the chronicle\'s records make vignettes with the real numbers', () => {
+    const r = run(`(() => {
+      const g = createGame('vignette', { size: 'small', countries: 8 }); setPlayer(g, 0);
+      for (let i = 0; i < 3; i++) stepGame(g);
+      const C = g.countries[0], foe = g.countries.find(x => x.id !== 0 && x.alive);
+      const out = {};
+      const take = t => { const r = g.chronicle.filter(x => x.t === t && x.a.includes(0)).pop(); return r ? vignetteOf(g, r, 0) : null; };
+      declareWar(g, 0, foe.id); out.war = take('war');
+      changeGovernment(g, C, C.gov === 'democracy' ? 'junta' : 'democracy', 'revolution'); out.regime = take('regime');
+      leaderDies(g, C); out.succession = take('succession');
+      const p = g.world.provinces[C.capital];
+      chronicle(g, 'famine', [0], 0.5, { cause: 'drought', province: p.name }, [p.id]); out.famine = take('famine');
+      // Rebels who win a civil war record the regime they bring, not the one they replaced.
+      chronicle(g, 'regime', [0], 0.8, { how: 'civil war', to: C.gov }); out.civilRegime = take('regime');
+      // Not the player's: no vignette.
+      const other = g.chronicle.find(x => !x.a.includes(0));
+      out.notOurs = other ? vignetteOf(g, other, 0) : null;
+      out.armies = [Math.round(C.army), Math.round(foe.army)];
+      return out;
+    })()`);
+    for (const k of ['war', 'regime', 'succession', 'famine', 'civilRegime']) {
+      const v = r[k];
+      assert(v && v.title && v.lines.length, k + ': a vignette with a title and lines: ' + JSON.stringify(v));
+      const text = v.title + ' ' + v.lines.join(' ') + ' ' + v.kicker;
+      assert(!/undefined|NaN|null/.test(text), k + ': no missing values: ' + text);
+    }
+    assert(r.war.flags.length === 2 && /under arms/.test(r.war.lines[0]), 'war: both flags and both armies: ' + JSON.stringify(r.war));
+    assert(/people in/.test(r.famine.lines.join(' ')), 'famine: the province\'s people: ' + JSON.stringify(r.famine));
+    assert(r.notOurs === null, 'another nation\'s record makes no vignette');
+  });
+
+  test('big moments: a nation\'s first railway is recorded once, when it opens', () => {
+    const r = run(`(() => {
+      const g = createGame('rail1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+      ensureLines(g);
+      const C = g.countries[0], provs = g.world.provinces.filter(p => p.owner === 0);
+      for (const p of provs) p.rail = 0;
+      C.econ.lines = [];
+      startLine(g, C, provs[0], 'rail', 1, 'you'); startLine(g, C, provs[1] || provs[0], 'rail', 1, 'you');
+      C.econ.lines[0].left = 1; C.econ.lines[1].left = 2;
+      runLines(g, C); runLines(g, C);
+      const recs = g.chronicle.filter(x => x.t === 'firstRailway' && x.a[0] === 0);
+      return { n: recs.length, prov: recs[0] && recs[0].d.prov, first: provs[0].name, v: recs[0] ? vignetteOf(g, recs[0], 0) : null };
+    })()`);
+    assert(r.n === 1 && r.prov === r.first, 'one record, for the first line: ' + JSON.stringify(r));
+    assert(r.v && r.v.title === 'The First Railway', 'it makes a vignette: ' + JSON.stringify(r.v));
+  });
+}
+
+
+test('music: the mood comes from the player\'s nation and the instruments from the year', () => {
+  const vm = require('vm'), fs = require('fs'), path = require('path');
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'music.js'), 'utf8'), ctx, { filename: 'music.js' });
+  const r = run(`(() => {
+    const g = createGame('music1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    const c = g.countries[0], out = {};
+    c.unrest = 10; c.stability = 60; c.hist.rgdp = new Array(13).fill(100); c.econ.unemployment = 0.03;
+    out.calm = musicMood(g).key;
+    c.hist.rgdp[12] = 106; out.boom = musicMood(g);
+    c.hist.rgdp[12] = 95; out.slump = musicMood(g);
+    c.hist.rgdp[12] = 100; c.unrest = 70; out.unrest = musicMood(g);
+    c.unrest = 10; g.log.push({ m: g.month, text: 'A run on the banks', kind: 'crisis', ids: [0] }); out.strikes = musicMood(g);
+    g.log.pop();
+    const mine = g.world.provinces.filter(p => p.owner === 0);
+    mine[0].famine = { since: g.month, dead: 0 }; mine[1].famine = { since: g.month, dead: 0 }; out.famine = musicMood(g);
+    declareWar(g, 1, 0); out.war = musicMood(g);
+    const GW = Object.create(GameMusic); GW.mood = { key: 'calm', why: '' }; GW.pending = null; globalThis.App = { game: g }; GW.readGame(); out.warAtOnce = GW.mood.key;
+    out.noPlayer = musicMood(Object.assign({}, g, { player: -1 })).key;
+    const rng0 = g.rng.getState();
+    for (let i = 0; i < 5; i++) musicMood(g);
+    out.rngSame = rng0 === g.rng.getState();
+    // The two-reading hold: a mood other than war turns only when read twice; a war turns at once.
+    globalThis.App = { game: g }; const GM = Object.create(GameMusic); GM.mood = { key: 'calm', why: '' }; GM.pending = null;
+    g.wars.length = 0; for (const p of mine) p.famine = undefined; c.unrest = 70; GM.readGame(); out.hold1 = GM.mood.key; GM.readGame(); out.hold2 = GM.mood.key;
+    out.eras = [1836, 1880, 1930, 1950, 1990].map(y => musicEra(y).key);
+    g.startYear = 1836; g.month = 12 * 40; out.year = musicYear(g);
+    return out;
+  })()`);
+  assert(r.calm === 'calm', 'a quiet nation gets calm music: ' + r.calm);
+  assert(r.boom.key === 'boom' && /up 6%/.test(r.boom.why), 'rising output is a boom, and says by how much: ' + JSON.stringify(r.boom));
+  assert(r.slump.key === 'hard' && /down 5%/.test(r.slump.why), 'falling output is hard times: ' + JSON.stringify(r.slump));
+  assert(r.unrest.key === 'crisis' && /unrest at 70/.test(r.unrest.why), 'high unrest is a crisis: ' + JSON.stringify(r.unrest));
+  assert(r.strikes.key === 'crisis' && /A run on the banks/.test(r.strikes.why), 'a crisis in this month\'s news is a crisis, named by its own words: ' + JSON.stringify(r.strikes));
+  assert(r.famine.key === 'hard' && /famine in/.test(r.famine.why), 'famine in our provinces is hard times: ' + JSON.stringify(r.famine));
+  assert(r.war.key === 'war' && /at war with/.test(r.war.why), 'a war outweighs everything: ' + JSON.stringify(r.war));
+  assert(r.noPlayer === 'calm', 'the title screen is calm');
+  assert(r.warAtOnce === 'war', 'a war turns the music at once: ' + r.warAtOnce);
+  assert(r.hold1 === 'calm' && r.hold2 === 'crisis', 'other moods hold over two readings: ' + r.hold1 + ' ' + r.hold2);
+  assert(r.rngSame, 'reading the mood leaves the game\'s random numbers alone');
+  assert(r.eras.join() === 'romantic,brass,interwar,midcentury,modern', 'eras by year: ' + r.eras);
+  assert(r.year === 1876, 'the year is the calendar\'s: ' + r.year);
 });
 
 let failed = 0;
