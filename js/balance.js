@@ -192,7 +192,7 @@ function tickProvinceUnrest(game, c, parts, keep, rate) {
       if (!(mean > 1e-9)) w = null; // no province carries it: spread it evenly
     }
     for (let i = 0; i < provs.length; i++) {
-      const p = provs[i], x = v * keep * (w ? w[i] / mean : 1);
+      const p = provs[i], x = v * (typeof keep === 'function' ? keep(p) : keep) * (w ? w[i] / mean : 1);
       p._unrestT += x;
       if (x > 0.5) p._unrestWhy.push([label, x]);
     }

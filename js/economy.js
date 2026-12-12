@@ -1046,8 +1046,11 @@ function provinceJobs(c, p) {
   J.officials += pop * 0.012 * (1 + c.policy.police / 8);
   J.clergy += pop * (c.gov === 'theocracy' ? 0.03 : c.gov === 'communist' ? 0.003 : 0.01);
   J.clerks += pop * c.policy.education * 0.0012;
-  // The soldiers the state wants (Order item 15): recruited here by the province's share of the people.
-  J.soldiers += c.pop > 0 ? (c.armyWant != null ? c.armyWant : c.army) * pop / c.pop : 0;
+  // The soldiers the state wants (Order item 15): recruited here by the province's share of the men the
+  // state can call up (its people, as far as the state holds the registers there: control, step 2).
+  const callable = c._draftShare != null && typeof provDraft === 'function' ? c.pop * c._draftShare : c.pop;
+  const here = c._draftShare != null && typeof provDraft === 'function' ? pop * provDraft(p) : pop;
+  J.soldiers += callable > 0 ? (c.armyWant != null ? c.armyWant : c.army) * here / callable : 0;
   // The hands on building sites here (laborers): set each month from what is being built and paid (economy.js, step 4).
   J.laborers += p.siteJ || 0;
   return J;

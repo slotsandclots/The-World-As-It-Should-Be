@@ -4485,6 +4485,48 @@ test('control of the provinces (13g step 1): five causes, a breakdown, and taxes
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
+test('control of the provinces (13g step 2): soldiers, crackdowns and the officials at their posts read it', () => {
+  const r = run(`(() => {
+    const g = createGame('ctl2', { countries: 10 }); tick(g); g.pending.length = 0;
+    const c = g.countries.filter(x => x.alive).sort((a, b) => provincesOf(g, b.id).length - provincesOf(g, a.id).length)[0];
+    const mine = provincesOf(g, c.id);
+    const p = mine.filter(x => x.id !== c.capital).sort((a, b) => provControl(b) - provControl(a))[0];
+    updateReach(g, c);
+    const draft0 = provDraft(p), bite0 = provBite(p), share0 = c._draftShare, nbite0 = c._bite, want0 = armyTarget(c);
+    const jobs0 = provinceJobs(c, p).soldiers;
+    // A fresh conquest of another people: fewer of its men on the registers, the police reach fewer.
+    const core0 = p.core, conq0 = p.conquered, cult0 = p.cult;
+    p.core = (c.id + 1) % g.countries.length; p.conquered = { month: g.month, from: p.core };
+    p.cult = { [c.culture === 0 ? 1 : 0]: 1 };
+    updateReach(g, c);
+    const ctl = provControl(p), draft1 = provDraft(p), bite1 = provBite(p), share1 = c._draftShare, want1 = armyTarget(c);
+    const jobs1 = provinceJobs(c, p).soldiers;
+    // Separatists there: the police arrest fewer of them than where the state holds the land.
+    const weakBite = biteOver([p]), fullBite = biteOver(mine.filter(x => x.core === c.id && provControl(x) >= CONTROL.FULL));
+    p.core = core0; p.conquered = conq0; p.cult = cult0; updateReach(g, c);
+    // The officials: where few posts are filled, the administration is spread thinner there.
+    const f0 = p.fill.officials; p.fill.officials = 0; updateReach(g, c);
+    const unstaffed = provControl(p), unstaffedWhy = (p._ctlWhy || []).some(e => e[0] === 'admin');
+    p.fill.officials = f0; updateReach(g, c);
+    const staffed = provControl(p);
+    // The movement crackdown bites only as far as the police reach.
+    const M = ensureMovements(c), k = MOVEMENT_KEYS[0];
+    M[k].support = 40; M[k].radicalism = 20; c._bite = 1; suppressMovement(g, c, k); const full = M[k].support;
+    M[k].support = 40; c._bite = 0.5; suppressMovement(g, c, k); const half = M[k].support;
+    updateReach(g, c);
+    return { draft0, bite0, share0, nbite0, want0, jobs0, ctl, draft1, bite1, share1, want1, jobs1, weakBite, fullBite, unstaffed, unstaffedWhy, staffed, full, half, K: CONTROL, bad: __sane(g) };
+  })()`);
+  assert(r.draft0 > 0.9 && r.bite0 > 0.9, 'a province held firmly gives its men and its police reach its people: ' + JSON.stringify(r));
+  assert(r.draft1 < r.draft0 - 0.02 && Math.abs(r.draft1 - r.ctl / r.K.FULL) < 1e-9, 'a fresh conquest of another people gives fewer men, as far as control holds: ' + JSON.stringify(r));
+  assert(r.bite1 < r.bite0 - 0.02, 'and the police reach fewer of its people');
+  assert(r.share1 < r.share0 && r.want1 < r.want0, 'the nation can call up fewer men and wants a smaller army: ' + JSON.stringify(r));
+  assert(r.jobs1 < r.jobs0, 'fewer recruits are sought in the weakly held province: ' + JSON.stringify(r));
+  assert(r.weakBite < r.fullBite, 'separatist arrests reach fewer where the hold is weak');
+  assert(r.unstaffed < r.staffed && r.unstaffedWhy, 'a province whose officials posts stand empty is held less firmly, and says so: ' + JSON.stringify(r));
+  assert(r.half > r.full, 'a crackdown where the police reach half the people leaves the movement stronger: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
 test('the reach of the state: remote provinces off the lines collect less tax, railways bring them back', () => {
   const r = run(`(() => {
     const noLines = g => { ensureLines(g); for (const p of g.world.provinces) { p.rail = 0; p.port = 0; } return g; };
