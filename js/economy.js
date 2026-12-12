@@ -1016,8 +1016,11 @@ function provinceJobs(c, p) {
   J.officials += pop * 0.012 * (1 + c.policy.police / 8);
   J.clergy += pop * (c.gov === 'theocracy' ? 0.03 : c.gov === 'communist' ? 0.003 : 0.01);
   J.clerks += pop * c.policy.education * 0.0012;
-  // The soldiers the state wants (Order item 15): recruited here by the province's share of the people.
-  J.soldiers += c.pop > 0 ? (c.armyWant != null ? c.armyWant : c.army) * pop / c.pop : 0;
+  // The soldiers the state wants (Order item 15): recruited here by the province's share of the men the
+  // state can call up (its people, as far as the state holds the registers there: control, step 2).
+  const callable = c._draftShare != null && typeof provDraft === 'function' ? c.pop * c._draftShare : c.pop;
+  const here = c._draftShare != null && typeof provDraft === 'function' ? pop * provDraft(p) : pop;
+  J.soldiers += callable > 0 ? (c.armyWant != null ? c.armyWant : c.army) * here / callable : 0;
   return J;
 }
 
@@ -1046,6 +1049,35 @@ function initEconomy(game) {
   for (let i = 0; i < 30; i++) {
     tickEconomy(game, true);
     for (const c of game.countries) { recomputeCountry(game, c); c.budget = projectBudget(c); }
+  }
+  for (const c of game.countries) if (c.alive && c.econ) seedConstructionPipeline(game, c);
+  // One more settling month with those works under way, so the starting output counts their building.
+  tickEconomy(game, true);
+  for (const c of game.countries) { recomputeCountry(game, c); c.budget = projectBudget(c); }
+}
+
+// The building sites a nation has at the start (issue 312). The warm-up runs no investment, so its owners
+// and its state end it holding some thirty months of savings, which in the first month all went into new
+// works at once: a wave of building sites that drove output up for six months and fell away as they
+// finished, a boom and a slump in every new world's first year. Instead the works under way at the start are
+// those the last six months' savings paid for, begun a month apart, so they finish a month apart and the
+// building trade starts at its usual pace. What the warm-up saved beyond that belongs to its pre-history.
+function seedConstructionPipeline(game, c) {
+  const E = c.econ;
+  const realRate = (E.rate == null ? 0.04 : E.rate) - (E.piE ? moneyAnnual(E, E.piE) : 0);
+  // A month's savings (the monthly flows that fill the two pools in play).
+  const privIn = ownersAllowed(c) ? (E.privateSavings + (E.coopSavings || 0)) * clamp(1 - (realRate - 0.02) * 4, 0.6, 1.3) : 0;
+  const stateIn = (E.gov && E.gov.investment) || 0;
+  let priv = 0, state = 0;
+  E.investPool = 0; E.statePool = 0;
+  for (let k = 1; k <= ECON.BUILD_MONTHS; k++) {
+    const n0 = E.projects.length;
+    E.investPool = priv + privIn; E.statePool = state + stateIn;
+    invest(game, c, 'private');
+    invest(game, c, 'state');
+    priv = E.investPool; state = E.statePool;
+    // The works of each month's savings are begun a month apart, so they are finished a month apart.
+    for (let j = n0; j < E.projects.length; j++) E.projects[j].done = game.month + k;
   }
 }
 

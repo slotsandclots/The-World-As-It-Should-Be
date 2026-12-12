@@ -134,7 +134,7 @@ function rngGov(game) { return game.rng.weighted(GOV_ORDER, k => GOV_START_WEIGH
 const SEPARATISM_ACTIONS = registerActionTable('separatism', {
   autonomy: {
     name: 'Grant autonomy', wait: (game, c) => mandateWait(game, c, 24),
-    desc: 'Make every province of the region autonomous: the movement cools, but the region pays 30% less tax and sends half the soldiers. Every 24 months per region.',
+    desc: 'Make every province of the region autonomous: the movement cools, but local rulers govern it, so the state\'s control there is capped at 65%: it collects fewer taxes and enlists fewer soldiers. Every 24 months per region.',
     targetKey: r => r && r.key,
     check: (game, c, r) => (!r || !(c.separatists && c.separatists[r.key]) ? 'The movement is gone.' : null),
     run(game, c, r) {
@@ -146,14 +146,16 @@ const SEPARATISM_ACTIONS = registerActionTable('separatism', {
   },
   suppress: {
     name: 'Suppress', money: 0.001, wait: (game, c) => mandateWait(game, c, 12),
-    desc: 'Arrest the leaders (0.1% of GDP for the police): support falls, but their anger builds, freedom suffers and the intelligentsia objects. Every 12 months per region.',
+    desc: 'Arrest the leaders (0.1% of GDP for the police): support falls as far as the police reach there (the state\'s control of the region), but their anger builds, freedom suffers and the intelligentsia objects. Every 12 months per region.',
     targetKey: r => r && r.key,
     check: (game, c, r) => (!r || !(c.separatists && c.separatists[r.key]) ? 'The movement is gone.' : null),
     run(game, c, r) {
       const s = c.separatists[r.key], name = regionName(game, c, r);
-      s.support *= 0.75; s.angry = (s.angry || 0) + 15;
+      // The police arrest whom they can reach: as far as the state holds the region (control, step 2).
+      const bite = typeof biteOver === 'function' ? biteOver(r.provs) : 1;
+      s.support *= 1 - 0.25 * bite; s.angry = (s.angry || 0) + 15;
       adjust(c, { freedom: -5, intelligentsia: -4 });
-      return `Separatist leaders in ${name} are arrested.`;
+      return bite < 0.6 ? `The police reach only part of ${name}: some separatist leaders are arrested, the rest go to ground.` : `Separatist leaders in ${name} are arrested.`;
     },
   },
   referendum: {
