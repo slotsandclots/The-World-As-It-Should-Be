@@ -250,6 +250,8 @@ function resetNation(game, N, gov, patron) {
   if (N.econ) { N.econ.reserves = null; N.econ.avgBill = null; N.econ.fx = 1; N.econ.fxNom = 1; N.econ.importSqueeze = 0; N.econ.payCrisis = null; N.econ.parity = null; N.econ.attack = null; N.econ.defended = null; N.econ.fxCrisis = 0; N.econ.fxHist = null; N.econ.goldFlow = 0; N.econ.bankAbroad = 0; N.econ.stateFx = 0; N.econ.sqAvg = 0; N.econ.importWant = 0; N.econ.exportEarn = null; N.econ.tcPlan = null; N.econ.tcBankShare = null; N.econ.tcBank = 0; N.econ.tcUnpaidSince = null; N.econ.tcDefaulted = null; }
   if (N.econ && patron.econ) N.econ.tech = Math.max(N.econ.tech, patron.econ.tech * 0.85);
   N.research = N.research || { current: null, progress: 0, done: [] };
+  // Nor is any mending of its old works under way: what it paid the month it fell was never spent (economy.js, WEAR).
+  if (N.econ) { N.econ.repairPaid = 0; N.econ.newWait = null; }
 }
 
 function finishNation(game, N, patron) {
