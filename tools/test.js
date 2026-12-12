@@ -266,6 +266,10 @@ test('named firms: they own levels by name, keep their books, build and buy with
     const built = F.reduce((s, f) => s + (f.built || 0), 0), bought = F.reduce((s, f) => s + (f.boughtLv || 0), 0);
     const money = F.every(f => Number.isFinite(f.cash) && Number.isFinite(f.debt) && f.debt >= 0) && g.countries.every(c => !c.alive || (c.econ.investPool >= -1e-6));
     // Holdings never exceed a building's private levels, and every holding belongs to a firm of the province's nation.
+    // Land that changed hands this month keeps its old holdings until next month's firm step (or a load)
+    // tidies them with the nations' land lists counted again, so whether month 120 saw a conquest would
+    // decide the test: count the lists and tidy first, as the next month does.
+    refreshCores(g); refreshFirms(g);
     let over = 0, stray = 0;
     for (const p of g.world.provinces) for (const bd of p.buildings) if (bd.own) {
       let n = 0; for (const k in bd.own) { n += bd.own[k]; if (!g.countries[p.owner].firms.some(f => f.id === +k)) stray++; }
@@ -7632,7 +7636,10 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
     const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury);
     const room = deficitRoom; deficitRoom = () => 1;
     // Its laws held in place: the test is about the floors a law sets, not about whether the AI keeps the law.
-    for (let i = 0; i < 48; i++) { a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; tick(g); g.pending.length = 0; }
+    // Its debts paid off each month: with the deficit rule held off, the deficit piles up until lenders run
+    // out some forty months on and a debt crisis (which may cut below the floors) breaks at a month the random
+    // path decides; that is the cut checked below, not what this part measures.
+    for (let i = 0; i < 48; i++) { a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; if (a.treasury < 0) adjustTreasury(g, a, -a.treasury); tick(g); g.pending.length = 0; }
     deficitRoom = room;
     const aiH = a.alive ? a.policy.health : 99, aiE = a.alive ? a.policy.education : 99;
     // Under the deficit rule, outside a debt crisis, cuts stop at the floors.
