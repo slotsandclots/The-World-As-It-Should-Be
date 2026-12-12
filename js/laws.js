@@ -80,6 +80,16 @@ const LAW_CATS = {
       all: { name: 'All prices fixed', desc: 'The state fixes the price of every good at its usual level. Shortages show as queues rather than prices, and a black market sells what the queues cannot get.', fx: { workers: 3, business: -12, intelligentsia: -3 }, pos: [-0.9, 0.7] },
     },
   },
+  // Tycoons and named firms, step 5 (firms.js, TRUST): whether great firms may combine to control a trade. A firm
+  // that sells most of a good at home can hold part of its works back and sell dearer; this law decides whether it
+  // may, whether the courts can break it up, or whether the state organizes each trade into a syndicate itself.
+  competition: {
+    name: 'Competition', opts: {
+      free: { name: 'Free combination', desc: 'Firms may buy each other and combine as they please. A firm that controls a trade can form a trust, hold works idle and sell dearer; the courts hear no suit against it.', fx: { business: 6, workers: -4, intelligentsia: -2 }, pos: [0.8, -0.1] },
+      antitrust: { name: 'Antitrust law', desc: 'No new trust may form, and no firm may buy its way past 40% of a good sold at home. The government can sue a trust; after a year or two in court it is broken up into smaller firms.', fx: { business: -6, workers: 4, intelligentsia: 4 }, pos: [-0.2, -0.3] },
+      cartels: { name: 'State cartels', desc: 'Each trade is organized by law into one syndicate under its largest firm. Its quota binds the small owners too, so it holds back more and sells dearer; no court can break it up, but the government sits on its board and can order it to run at full output.', fx: { business: 3, military: 2, workers: -2, freedom: -3 }, pos: [0.35, 0.7] },
+    },
+  },
   policing: {
     name: 'Policing', opts: {
       civilian: { name: 'Civilian police', desc: 'Police answer to the courts.', fx: { freedom: 6, intelligentsia: 3, corruption: -3 }, pos: [0, -0.5] },
@@ -179,6 +189,10 @@ const LAW_PRESETS = {
 
 // Price controls (4c step 7): planned economies fix every price, the war economies of the right the staples.
 for (const gv in LAW_PRESETS) LAW_PRESETS[gv].prices = gv === 'communist' ? 'all' : gv === 'fascist' ? 'staples' : 'free';
+// The competition law (tycoons, step 5): free combination where owners rule or no one minds them, antitrust
+// where voters or planners do, state cartels where the state organizes the trades.
+const COMPETITION_PRESETS = { democracy: 'antitrust', constMonarchy: 'free', absMonarchy: 'free', junta: 'free', communist: 'cartels', fascist: 'cartels', theocracy: 'free', technocracy: 'antitrust', oligarchy: 'free', councilRepublic: 'antitrust', corporateState: 'cartels' };
+for (const gv in LAW_PRESETS) LAW_PRESETS[gv].competition = COMPETITION_PRESETS[gv] || 'free';
 // Social reforms, step 2: health care and schooling by regime (democracies and council republics: a
 // public health service and secondary schools; communist states the same; absolute monarchies and
 // theocracies: private care and church schools; the rest in between).
@@ -263,6 +277,8 @@ function lawPreference(c, cat, opt, f) {
   let v = (lawOpt(cat, opt).fx[f] || 0) - (lawOpt(cat, c.laws[cat]).fx[f] || 0);
   // Economic pain moves what a group wants from the money (pain.js): savers hurt by inflation want sound money.
   if (cat === 'monetary' && typeof painPull === 'function' && opt !== c.laws[cat]) v += painPull(c, opt, f) - painPull(c, c.laws[cat], f);
+  // What the trusts' dear goods cost the buyers moves what workers and the middle classes want of the competition law (firms.js).
+  if (cat === 'competition' && typeof trustPull === 'function' && opt !== c.laws[cat]) v += trustPull(c, opt, f) - trustPull(c, c.laws[cat], f);
   return v;
 }
 
@@ -703,9 +719,11 @@ function interestDemand(c, f) {
     const curBase = opts[curKey].fx[f] || 0;
     const isMon = cat === 'monetary' && hasPain;
     const curPain = isMon ? painPull(c, curKey, f) : 0;
+    const isComp = cat === 'competition' && typeof trustPull === 'function';
     for (const opt in opts) {
       let v = (opts[opt].fx[f] || 0) - curBase;
       if (isMon && opt !== curKey) v += painPull(c, opt, f) - curPain;
+      if (isComp && opt !== curKey) v += trustPull(c, opt, f) - trustPull(c, curKey, f);
       if (v > bv) { bv = v; best = { cat, opt }; }
     }
   }

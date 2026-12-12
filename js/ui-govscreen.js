@@ -10,7 +10,7 @@
 const GS_GROUPS = [
   ['Power and the vote', ['head', 'suffrage', 'electoral']],
   ['Rights and order', ['press', 'assembly', 'policing', 'citizenship', 'church']],
-  ['Economy and labor', ['economy', 'labor', 'minWage', 'monetary', 'banking', 'prices']],
+  ['Economy and labor', ['economy', 'labor', 'minWage', 'monetary', 'banking', 'prices', 'competition']],
   ['Social reforms', ['pensions', 'unemployment', 'healthcare', 'schooling']],
   ['Army and borders', ['conscription', 'migration']],
 ];
