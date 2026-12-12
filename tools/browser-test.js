@@ -243,6 +243,30 @@ const { chromium } = require('playwright');
     if (!pace.still) errors.push('Ships and trains should stand still while the game is paused: ' + JSON.stringify(pace));
     if (was3d) await page.click('#map-3d');
   }
+  // Sound (14r): the clicks so far have started it; what life on the map draws is what is heard (idle works
+  // silent), the world falls silent while paused, the mute is remembered, and Settings has the volumes.
+  {
+    const snd = await page.evaluate(async () => {
+      const A = GameAudio, out = { ctx: !!A.ctx, btn: !!document.getElementById('sound-btn'), music: !!A.bus('music') };
+      for (let i = 0; i < 5; i++) MapLife.draw(MapLife.clock, MapLife.active());
+      const sc = audioSceneOf(MapLife.hits, A.view());
+      out.kinds = Object.keys(sc.src);
+      out.works = MapLife.hits.filter(h => h.kind === 'works' && h.w.run > 0.05).length === (sc.src.works || []).length;
+      const wasMuted = A.state.muted;
+      A.setMuted(true); out.saved = JSON.parse(localStorage.getItem('twaisb-audio-v1')).muted === true; A.setMuted(wasMuted);
+      const speed = App.speed; App.setSpeed(2); out.runLive = A.isLive(); App.setSpeed(0); out.pausedLive = A.isLive(); App.setSpeed(speed);
+      UI.showSettingsModal();
+      out.sliders = [...document.querySelectorAll('[data-audio-vol]')].map(r => r.dataset.audioVol).join(',');
+      UI.closeAllModals();
+      return out;
+    });
+    if (!snd.ctx || !snd.btn || !snd.music) errors.push('Sound should start on the first click, with a mute button on the map and a music bus: ' + JSON.stringify(snd));
+    if (!snd.kinds.length) errors.push('Nothing on the map is heard: ' + JSON.stringify(snd));
+    if (!snd.works) errors.push('Every running works on screen, and only those, should be heard');
+    if (!snd.saved) errors.push('The mute should be remembered');
+    if (snd.pausedLive !== false || snd.runLive !== true) errors.push('The world should be heard while the game runs and fall silent while paused: ' + JSON.stringify(snd));
+    if (snd.sliders !== 'master,map,mood,ui,music') errors.push('Settings should have the sound volumes: ' + snd.sliders);
+  }
   // Life on the 3D tabletop: zoomed in, the same trade lanes drive the ships and goods trains, the same works
   // smoke and the same building sites rise, as instanced models; zoomed out to the paper atlas it is all ink.
   if (await page.evaluate(() => !!(App.map3d && App.map3d.active && App.map3d.life))) {
