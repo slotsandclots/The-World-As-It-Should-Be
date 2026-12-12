@@ -722,10 +722,8 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
   // 33–34%). Across 8 seeds the central bank averages 1.5–4.0%, except one seed that a crisis takes to about
   // 6% (once 'money3', with the foreign minister working through the embassies 'money6', which this test used;
   // with persecution as months-long operations and event-proclaimed orders as bids, 'money7' became that seed, at
-  // 7%, through a crisis and a change of regime, so the test moved to 'money2': 2.0% on main and on that branch;
-  // with law promises and deals, 'money2' became it, at 6.2%, while the other seven stayed at 1.8–4.0%, so the test
-  // moved to 'money3': 2.2% on main and 2.1% on that branch).
-  const r = run(`(() => { const g = createGame('money3', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+  // 7%, through a crisis and a change of regime, so the test moved to 'money2': 2.0% on main and on that branch).
+  const r = run(`(() => { const g = createGame('money2', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
     // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
     let cbSum = 0, cbN = 0;
