@@ -516,16 +516,15 @@ function refugeeAppeals(game, c) {
   return !(c.ideo && c.ideo.auth > 0.5 && nat > 15);
 }
 // Money, or goods: the player's choice, or what a donor's own market and purse point to. A country that sells
-// grain abroad or keeps a stockpile of it gives grain (its farmers are glad of the custom); one without the
-// foreign currency for a gift of money gives goods bought at home.
+// grain abroad gives grain (its farmers are glad of the custom); one without foreign currency to spare (less than
+// ten years of its largest gift) gives goods bought at home or drawn from its stockpile; the rest give money.
 function refugeeAidKind(game, d) {
   if (d.refAidKind === 'money' || d.refAidKind === 'goods') return d.refAidKind;
   const E = d.econ;
   if (!E) return 'money';
   const sells = (E.exports && E.exports.grain || 0) > (E.imports && E.imports.grain || 0) * 2 && (E.exports.grain || 0) > 0;
-  const held = (E.stockpile && E.stockpile.grain || 0) > 0;
-  const short = (E.reserves || 0) < (d.gdpNom || d.gdp || 0) * REFUGEE_AID.CAP;
-  return sells || held || short ? 'goods' : 'money';
+  const spare = (E.reserves || 0) >= 10 * (d.gdpNom || d.gdp || 0) * REFUGEE_AID.CAP;
+  return sells || !spare ? 'goods' : 'money';
 }
 function refugeeGives(game, d) {
   if (d.refGive != null) return !!d.refGive;
@@ -536,7 +535,9 @@ function refugeeGives(game, d) {
 function refugeeAidTermsFor(game, d, h, origin, refCult) {
   if (d.refTerms === false) return null;
   if (origin && d === origin) return 'home';
-  if (origin && origin.alive && (warBetween(game, d.id, origin.id) || relation(game, d.id, origin.id) < -30) && !warBetween(game, h.id, origin.id)) return 'condemn';
+  // Its enemies ask the host to condemn it, where the host is no friend of it and might (refugeeTermsAccepted).
+  if (origin && origin.alive && (warBetween(game, d.id, origin.id) || relation(game, d.id, origin.id) < -30) && !warBetween(game, h.id, origin.id)
+    && !(h.allies || []).includes(origin.id) && relation(game, h.id, origin.id) <= 30) return 'condemn';
   if (origin && origin.alive && ((d.allies || []).includes(origin.id) || relation(game, d.id, origin.id) > 50 || (refCult != null && d.culture === refCult))) return 'home';
   if (refugeeStance(game, d) === 'close') return 'open';
   return null;
