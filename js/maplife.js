@@ -668,6 +668,10 @@ const MapLife = {
     const T = this.time(v3 && this.relief > 0.5 && v3._lifeT != null ? v3._lifeT : now);
     // Glyph size follows the zoom, within reason; at the widest view things are small and few.
     const zs = Math.max(0.75, Math.min(2.4, pxt / 4.5));
+    // The people's sprites are made for this zoom step and pixel density (lifefigures.js).
+    const zstep = Math.round(Math.max(0.8, Math.min(2.4, zs)) * 4);
+    LifeFigures.use(zstep, dpr);
+    this.figZ = zstep / 4;
     const me = UI && !UI.choosing ? game.player : -1;
     const spacing = typeof provinceSpacing === 'function' ? provinceSpacing(game) : 8;
     const snap = this.snap;
@@ -888,25 +892,65 @@ const MapLife = {
         const q = P(x, y);
         if (!vis(q[0], q[1], 10)) continue;
         const fade = Math.min(1, u * 6, (1 - u) * 6) * life;
-        this.walker(ctx, q[0], q[1], 3 * zs, T * 7 + i, ink(col, 0.85 * fade), bx < ax);
+        const h = this.figH(7.5);
+        this.fig(ctx, lifeHash(m.from + i, m.to + 3) < 0.4 ? 'migrantW' : 'migrant', Math.floor(T * 5 + i * 1.3), q[0], q[1] + h * 0.3, h, col, bx < ax, 0.92 * fade);
         if (i === 0) this.hits.push({ x: q[0], y: q[1], r: 6 * zs, kind: 'trek', m });
       }
     }
   },
 
-  walker(ctx, x, y, s, step, col, left) {
-    const sw = Math.sin(step) * s * 0.45;
-    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(0.8, s * 0.32);
-    ctx.beginPath(); ctx.arc(x, y - s * 1.55, s * 0.36, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(x, y - s * 1.15); ctx.lineTo(x, y - s * 0.2);
-    ctx.moveTo(x, y - s * 0.2); ctx.lineTo(x + sw, y + s * 0.6);
-    ctx.moveTo(x, y - s * 0.2); ctx.lineTo(x - sw, y + s * 0.6);
-    ctx.stroke();
-    // A bundle on a stick over the shoulder.
-    const k = left ? -1 : 1;
-    ctx.beginPath(); ctx.moveTo(x, y - s * 0.95); ctx.lineTo(x - k * s * 0.7, y - s * 1.7); ctx.stroke();
-    ctx.beginPath(); ctx.arc(x - k * s * 0.8, y - s * 1.75, s * 0.3, 0, Math.PI * 2); ctx.fill();
+  // A figure's height in pixels at this zoom, from its height at the plain zoom (whole pixels: one sprite each).
+  figH(base) {
+    return Math.max(5, Math.round(base * (this.figZ || 1)));
+  },
+
+  // One of the people (lifefigures.js), feet at (x, y), h pixels tall, in a colour; a is its own strength
+  // on top of the layer's.
+  fig(ctx, pose, frame, x, y, h, rgb, left, a) {
+    if (a != null && a < 1) {
+      const g = ctx.globalAlpha;
+      ctx.globalAlpha = g * Math.max(0, a); LifeFigures.draw(ctx, pose, frame, x, y, h, rgb, left); ctx.globalAlpha = g;
+    } else LifeFigures.draw(ctx, pose, frame, x, y, h, rgb, left);
+  },
+
+  // A column on the march: ranks two abreast at the given places (head first), in step, a colour carried at
+  // its head and the road's dust behind it. dx is the way it faces across the screen.
+  column(ctx, at, h, rgb, T, ink, opts) {
+    if (!at.length) return;
+    const o = opts || {}, left = o.left, n = at.length;
+    const last = at[n - 1], dx = at[0][0] - last[0], dy = at[0][1] - last[1], len = Math.hypot(dx, dy);
+    // The second file walks beside the first, across the line of march (down the screen, so it overlaps properly).
+    let px = len > 0.5 ? -dy / len : 0, py = len > 0.5 ? dx / len : 1;
+    if (py < 0) { px = -px; py = -py; }
+    px *= h * 0.3; py = Math.max(h * 0.12, py * h * 0.3);
+    if (o.dust) {
+      const ux = len > 0.5 ? dx / len : (left ? -1 : 1), uy = len > 0.5 ? dy / len : 0;
+      for (let k = 0; k < 4; k++) {
+        const a = (T * 0.5 + k / 4) % 1;
+        ctx.beginPath(); ctx.arc(last[0] + px / 2 - ux * h * (0.5 + a * 1.6), last[1] + py / 2 - uy * h * (0.5 + a * 1.6) + h * (0.25 - a * 0.45), h * (0.16 + a * 0.34), 0, Math.PI * 2);
+        ctx.fillStyle = ink([168, 146, 112], 0.34 * (1 - a)); ctx.fill();
+      }
+    }
+    const step = Math.floor(T * 5), pose = o.pose || 'soldier';
+    for (let i = n - 1; i >= 0; i--) {
+      const q = at[i], f = o.stagger ? Math.floor(T * 5 + i * 1.3) : step;
+      this.fig(ctx, typeof pose === 'function' ? pose(i, 0) : pose, f, q[0], q[1] + h * 0.3, h, rgb, left, o.alpha);
+      this.fig(ctx, typeof pose === 'function' ? pose(i, 1) : pose, o.stagger ? f + 2 : step, q[0] + px, q[1] + py + h * 0.3, h, rgb, left, o.alpha);
+    }
+    if (o.colour) this.colour(ctx, at[0][0] + (left ? -1 : 1) * h * 0.3, at[0][1] + h * 0.3, h, rgb, left, T, ink);
+  },
+
+  // The colour carried at a column's head: a staff and its cloth streaming behind.
+  colour(ctx, x, y, h, rgb, left, T, ink) {
+    const k = left ? 1 : -1, top = y - h * 1.85, w = Math.sin(T * 4) * h * 0.06;
+    ctx.lineWidth = Math.max(1.6, h * 0.14); ctx.strokeStyle = ink([244, 236, 216], 0.9);
+    ctx.beginPath(); ctx.moveTo(x, y - h * 0.45); ctx.lineTo(x, top); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.quadraticCurveTo(x + k * h * 0.4, top - h * 0.08 + w, x + k * h * 0.8, top + h * 0.04 - w);
+    ctx.lineTo(x + k * h * 0.78, top + h * 0.5 - w); ctx.quadraticCurveTo(x + k * h * 0.4, top + h * 0.4 + w, x, top + h * 0.5); ctx.closePath();
+    ctx.lineWidth = Math.max(1.2, h * 0.1); ctx.stroke();
+    ctx.fillStyle = ink(rgb, 0.95); ctx.fill();
+    ctx.lineWidth = Math.max(0.8, h * 0.06); ctx.strokeStyle = ink(rgb, 1);
+    ctx.beginPath(); ctx.moveTo(x, y - h * 0.45); ctx.lineTo(x, top); ctx.stroke();
   },
 
   // Factory roofs with chimneys; smoke while the works run, none when they stand idle.
@@ -1152,32 +1196,10 @@ const MapLife = {
       ctx.stroke(); ctx.setLineDash([]);
       const [x, y] = pt(t), s = 4 * Math.max(1, Math.min(1.5, zs));
       if (!vis(x, y, 20)) continue;
-      this.rider(ctx, x, y, s, now / 90, ink(col, 0.95), dx < 0);
+      this.fig(ctx, 'rider', Math.floor(now / 110), x, y + s * 0.25, Math.round(s * 2.9), col, dx < 0, 0.97);
       this.hits.push({ x, y: y - s, r: s * 2.4, kind: 'envoy', v });
     }
     ctx.globalAlpha = 1;
-  },
-
-  rider(ctx, x, y, s, gait, col, left) {
-    ctx.save(); ctx.translate(x, y); if (left) ctx.scale(-1, 1);
-    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(0.8, s * 0.2);
-    const g = Math.sin(gait) * s * 0.35;
-    // Horse: body, neck and head, legs at the gallop.
-    ctx.beginPath(); ctx.ellipse(0, -s * 0.6, s * 0.9, s * 0.35, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(s * 0.7, -s * 0.8); ctx.lineTo(s * 1.15, -s * 1.4); ctx.lineTo(s * 1.45, -s * 1.25); ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(-s * 0.6, -s * 0.4); ctx.lineTo(-s * 0.75 - g, s * 0.25);
-    ctx.moveTo(-s * 0.4, -s * 0.4); ctx.lineTo(-s * 0.3 + g, s * 0.25);
-    ctx.moveTo(s * 0.45, -s * 0.4); ctx.lineTo(s * 0.35 + g, s * 0.25);
-    ctx.moveTo(s * 0.65, -s * 0.4); ctx.lineTo(s * 0.85 - g, s * 0.25);
-    ctx.moveTo(-s * 0.85, -s * 0.7); ctx.lineTo(-s * 1.25, -s * 0.4);
-    ctx.stroke();
-    // Rider with a dispatch pennant.
-    ctx.beginPath(); ctx.moveTo(0, -s * 0.9); ctx.lineTo(0, -s * 1.6); ctx.stroke();
-    ctx.beginPath(); ctx.arc(0, -s * 1.85, s * 0.25, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(-s * 0.2, -s * 1.5); ctx.lineTo(-s * 0.2, -s * 2.6); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-s * 0.2, -s * 2.6); ctx.lineTo(-s * 0.95, -s * 2.4 + Math.sin(gait * 0.7) * s * 0.1); ctx.lineTo(-s * 0.2, -s * 2.2); ctx.closePath(); ctx.fill();
-    ctx.restore();
   },
 
   // Zoomed in: a town's street plan, a block of houses more for every fifth more townspeople, the next block's
@@ -1248,37 +1270,24 @@ const MapLife = {
     ctx.globalAlpha = 1;
   },
 
-  // A soldier marching: shako, musket on the shoulder, legs in step.
-  marcher(ctx, x, y, s, step, col, left) {
-    const sw = Math.sin(step) * s * 0.4, k = left ? -1 : 1;
-    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(0.8, s * 0.3);
-    ctx.beginPath(); ctx.arc(x, y - s * 1.5, s * 0.32, 0, Math.PI * 2); ctx.fill();
-    ctx.fillRect(x - s * 0.28, y - s * 2.05, s * 0.56, s * 0.38);
-    ctx.beginPath();
-    ctx.moveTo(x, y - s * 1.15); ctx.lineTo(x, y - s * 0.2);
-    ctx.moveTo(x, y - s * 0.2); ctx.lineTo(x + sw, y + s * 0.6);
-    ctx.moveTo(x, y - s * 0.2); ctx.lineTo(x - sw, y + s * 0.6);
-    ctx.stroke();
-    ctx.lineWidth = Math.max(0.6, s * 0.18);
-    ctx.beginPath(); ctx.moveTo(x - k * s * 0.15, y - s * 0.75); ctx.lineTo(x - k * s * 0.55, y - s * 2.35); ctx.stroke();
-  },
-
   // Where the life of a season or month stands, in months of the game's calendar since it began.
   monthsSince(game, m) {
     return Math.max(0, game.month + Math.min(0.99, (((typeof App !== 'undefined' && App.day) || 1) - 1) / 30) - m);
   },
 
-  // Crowds where unrest runs high: people gathered in the town square with placards, more as it rises, others
-  // walking in to join them; past the level revolts start from, a riot, with fire and smoke. A movement in the
-  // streets this season marches round the capital's square behind its banner.
+  // Crowds where unrest runs high: a mass of people gathered in the town square, the back rows smaller and
+  // fainter with heads and placards above them, more as it rises, others walking in to join them; past the level
+  // revolts start from, a riot, with torches, fire and smoke behind the mass. A movement in the streets this
+  // season marches round the capital's square behind its banner.
   drawCrowds(ctx, game, snap, P, vis, T, zs, ink, spot) {
     for (const cr of snap.crowds) {
       const mine = cr.owner === this.me, riot = cr.unrest >= MAPLIFE.RIOT;
       if (this.far && !mine && !riot) continue;
       const [tx, ty] = spot(cr.prov, 0), q = P(tx, ty);
       if (!vis(q[0], q[1], 40)) continue;
-      ctx.globalAlpha = this.dim(cr.owner);
-      const s = 2.3 * Math.max(0.8, Math.min(2.2, zs));
+      const dim = this.dim(cr.owner);
+      ctx.globalAlpha = dim;
+      const s = 2.3 * Math.max(0.8, Math.min(2.2, zs)), h = this.figH(7);
       const n = Math.max(3, Math.min(14, Math.round((cr.unrest - MAPLIFE.CROWD_MIN) / 4 + 3 + Math.max(0, Math.log10(cr.urban + 1) - 5) * 2)));
       const col = riot ? LIFE_BLOOD : mine ? LIFE_MINE : LIFE_INK;
       if (riot) {
@@ -1292,27 +1301,28 @@ const MapLife = {
         ctx.beginPath(); ctx.moveTo(q[0] + s * 1.2, q[1] - s * 0.6); ctx.lineTo(q[0] + s * 1.2, q[1] - s * 2.2); ctx.lineTo(q[0] + s * 2.4, q[1] - s * 3.1); ctx.lineTo(q[0] + s * 3.6, q[1] - s * 2.2); ctx.lineTo(q[0] + s * 3.6, q[1] - s * 0.6); ctx.closePath(); ctx.fill(); ctx.stroke();
         this.flame(ctx, q[0] + s * 2.4, q[1] - s * 2.6, s * 1.1, T * 9 + cr.prov, ink);
       }
-      for (let i = 0; i < n; i++) {
-        const ang = lifeHash(cr.prov, i + 9) * Math.PI * 2, rr = Math.sqrt(lifeHash(i, cr.prov + 1)) * s * (1.4 + n * 0.16);
-        const x = q[0] + Math.cos(ang) * rr, y = q[1] + Math.sin(ang) * rr * 0.55, bob = Math.abs(Math.sin(T * 3 + i)) * s * 0.15;
-        this.person(ctx, x, y - bob, s * 0.85, ink(col, 0.9));
-        if (i % 3 === 0) {
-          const w = Math.sin(T * 4 + i) * 0.22;
-          ctx.save(); ctx.translate(x, y - s * 1.6 - bob); ctx.rotate(w);
-          ctx.strokeStyle = ink(col, 0.9); ctx.lineWidth = Math.max(0.6, s * 0.18);
-          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -s * 1.1); ctx.stroke();
-          if (riot && i % 2 === 0) this.flame(ctx, 0, -s * 1.2, s * 0.45, T * 11 + i, ink);
-          else { ctx.fillStyle = ink([246, 239, 222], 0.95); ctx.fillRect(-s * 0.55, -s * 1.8, s * 1.1, s * 0.7); ctx.strokeRect(-s * 0.55, -s * 1.8, s * 1.1, s * 0.7); }
-          ctx.restore();
+      // The mass: rows from the back to the front, shoulder to shoulder.
+      // (Zoomed out, where a figure is a few pixels, a thinner mass says the same.)
+      const m = this.far ? n + 2 : Math.round(n * 1.6) + 2, R = this.far ? 2 : m > 13 ? 4 : 3, per = Math.ceil(m / R);
+      for (let r = 0, i = 0; r < R; r++) {
+        const back = R - 1 - r, hr = Math.max(5, Math.round(h * (1 - back * 0.1))), cnt = Math.min(m - i, per + (r === 1 ? 1 : 0) - (r === 0 ? 1 : 0));
+        const y = q[1] + h * 0.3 + (r - (R - 1) / 2) * h * 0.24, gap = hr * 0.37;
+        for (let k = 0; k < cnt; k++, i++) {
+          const hsh = lifeHash(cr.prov + i * 3, i + 9), x = q[0] + (k - (cnt - 1) / 2 + (r % 2 ? 0.25 : -0.25)) * gap + (hsh - 0.5) * gap * 0.5;
+          const left = lifeHash(i, cr.prov + 2) < 0.5;
+          let pose, f = 0, lift = 0;
+          if (back > 0 && i % 3 === 1) { pose = riot && i % 2 ? 'torch' : 'placard'; f = Math.floor(T * (riot ? 8 : 2.2) + i * 1.7); }
+          else if (hsh < (riot ? 0.45 : 0.22)) { pose = 'fist'; f = Math.floor(T * 3 + i); lift = Math.abs(Math.sin(T * 3 + i)) * hr * 0.06; }
+          else pose = hsh < 0.6 ? 'man' : hsh < 0.86 ? 'woman' : 'gent';
+          this.fig(ctx, pose, f, x, y + (hsh - 0.5) * h * 0.1 - lift, hr, col, left, 1 - back * 0.17);
         }
       }
       // People walking in to join, more the higher it runs.
       const join = Math.min(3, Math.floor((cr.unrest - MAPLIFE.CROWD_MIN) / 12) + 1);
       for (let j = 0; j < join; j++) {
-        const ang = lifeHash(cr.prov, j + 50) * Math.PI * 2, u = (T * 0.12 + j / join) % 1, R = s * (9 - 6 * u);
-        const x = q[0] + Math.cos(ang) * R, y = q[1] + Math.sin(ang) * R * 0.55;
-        ctx.globalAlpha = this.dim(cr.owner) * Math.min(1, u * 5, (1 - u) * 5);
-        this.walker(ctx, x, y, s * 0.8, T * 7 + j, ink(col, 0.85), Math.cos(ang) > 0);
+        const ang = lifeHash(cr.prov, j + 50) * Math.PI * 2, u = (T * 0.12 + j / join) % 1, Rj = s * (9 - 6 * u);
+        const x = q[0] + Math.cos(ang) * Rj, y = q[1] + Math.sin(ang) * Rj * 0.55;
+        this.fig(ctx, j % 2 ? 'walkW' : 'walk', Math.floor(T * 5 + j * 1.3), x, y + h * 0.3, h, col, Math.cos(ang) > 0, Math.min(1, u * 5, (1 - u) * 5) * 0.95);
       }
       ctx.globalAlpha = 1;
       this.hits.push({ x: q[0], y: q[1] - s, r: s * (3 + n * 0.25), kind: 'crowd', cr });
@@ -1323,30 +1333,29 @@ const MapLife = {
       if (!vis(q[0], q[1], 50)) continue;
       ctx.globalAlpha = this.dim(mine ? this.me : -2);
       const s = 2.4 * Math.max(0.8, Math.min(2.2, zs)), R = s * 7, n = Math.max(5, Math.min(12, Math.round(mv.support / 3)));
-      const head = (T * 0.25 + mv.key.length) % (Math.PI * 2);
-      let hx = 0, hy = 0;
-      for (let i = n - 1; i >= 0; i--) {
-        const a = head - i * 0.22, x = q[0] + Math.cos(a) * R, y = q[1] + Math.sin(a) * R * 0.5;
-        this.walker(ctx, x, y, s * 0.8, T * 7 + i * 0.5, ink(LIFE_BLOOD, 0.9), -Math.sin(a) < 0);
-        if (i === 0) { hx = x; hy = y; }
+      const h = this.figH(7), head = (T * 0.25 + mv.key.length) % (Math.PI * 2);
+      // Ranks two abreast round the square, the far side drawn first; the two at the head carry the banner's poles.
+      const figs = this._marchFigs || (this._marchFigs = []);
+      figs.length = 0;
+      for (let i = 0; i < n; i++) for (let file = 0; file < 2; file++) {
+        const a = head - i * 0.2 - file * 0.03, Rf = R - file * h * 0.55;
+        figs.push({ x: q[0] + Math.cos(a) * Rf, y: q[1] + Math.sin(a) * Rf * 0.5, i, file, left: -Math.sin(a) < 0 });
       }
-      // The banner, carried at the head of the march.
-      const a1 = head - 0.22, bx = q[0] + Math.cos(a1) * R, by = q[1] + Math.sin(a1) * R * 0.5;
-      ctx.strokeStyle = ink(LIFE_BLOOD, 0.95); ctx.lineWidth = Math.max(0.7, s * 0.2);
-      ctx.beginPath(); ctx.moveTo(hx, hy - s * 0.8); ctx.lineTo(hx, hy - s * 3); ctx.moveTo(bx, by - s * 0.8); ctx.lineTo(bx, by - s * 3); ctx.stroke();
-      const wv = Math.sin(T * 3) * s * 0.2;
-      ctx.fillStyle = ink(LIFE_BLOOD, 0.85);
-      ctx.beginPath(); ctx.moveTo(hx, hy - s * 3); ctx.lineTo(bx, by - s * 3 + wv); ctx.lineTo(bx, by - s * 2.1 + wv); ctx.lineTo(hx, hy - s * 2.1); ctx.closePath(); ctx.fill();
+      figs.sort((a, b) => a.y - b.y);
+      let hx = 0, hy = 0, bx = 0, by = 0;
+      for (const g of figs) {
+        const lead = g.file === 0 && g.i < 2;
+        if (lead) { const px = g.x + (g.left ? -1 : 1) * h * 0.14, py = g.y + h * 0.3 - h * 1.66; if (g.i === 0) { hx = px; hy = py; } else { bx = px; by = py; } }
+        this.fig(ctx, lead ? 'banner' : (g.i * 2 + g.file) % 5 === 3 ? 'walkW' : 'walk', Math.floor(T * 5 + g.i * 0.5 + g.file * 2), g.x, g.y + h * 0.3, h, LIFE_BLOOD, g.left);
+      }
+      // The banner, stretched between its two poles at the head of the march.
+      const wv = Math.sin(T * 3) * h * 0.07;
+      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.quadraticCurveTo((hx + bx) / 2, (hy + by) / 2 + wv, bx, by); ctx.lineTo(bx, by + h * 0.55); ctx.quadraticCurveTo((hx + bx) / 2, (hy + by) / 2 + h * 0.55 + wv, hx, hy + h * 0.55); ctx.closePath();
+      ctx.strokeStyle = ink([244, 236, 216], 0.9); ctx.lineWidth = Math.max(1.2, h * 0.1); ctx.stroke();
+      ctx.fillStyle = ink(LIFE_BLOOD, 0.95); ctx.fill();
       ctx.globalAlpha = 1;
-      this.hits.push({ x: hx, y: hy - s, r: s * 4, kind: 'march', mv });
+      this.hits.push({ x: hx, y: hy + h * 1.66 - h * 0.3 - s, r: s * 4, kind: 'march', mv });
     }
-  },
-
-  // A person standing (the crowd glyph's figure).
-  person(ctx, x, y, s, col) {
-    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = Math.max(0.7, s * 0.3);
-    ctx.beginPath(); ctx.arc(x, y - s * 1.45, s * 0.34, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(x, y - s * 1.1); ctx.lineTo(x, y - s * 0.2); ctx.lineTo(x - s * 0.3, y + s * 0.6); ctx.moveTo(x, y - s * 0.2); ctx.lineTo(x + s * 0.3, y + s * 0.6); ctx.stroke();
   },
 
   // A flickering flame.
@@ -1358,13 +1367,14 @@ const MapLife = {
     ctx.beginPath(); ctx.moveTo(x - s * 0.22, y + s * 0.35); ctx.quadraticCurveTo(x - s * 0.3, y - s * 0.1, x + f * 0.6, y - s * 0.55); ctx.quadraticCurveTo(x + s * 0.3, y - s * 0.1, x + s * 0.22, y + s * 0.35); ctx.closePath(); ctx.fill();
   },
 
-  // Recruits marching in from the villages to the depot in the province's town, in step, over the month they
-  // enlisted; the men sent home walking back out to the fields.
+  // Recruits marching in from the villages to the depot in the province's town, two abreast and in step behind
+  // their colour, over the month they enlisted; the men sent home walking back out to the fields.
   drawMusters(ctx, game, P, vis, T, zs, ink, spacing, spot) {
     const list = this.musters || [], provs = game.world.provinces;
     if (!list.length || !this.mon) return;
     const u = this.monthsSince(game, this.mon.month);
     if (u >= 1) return;
+    const at = this._colAt || (this._colAt = []);
     for (const m of list) {
       const mine = m.owner === this.me;
       if (this.far && !mine) continue;
@@ -1374,19 +1384,28 @@ const MapLife = {
       const [ax, ay, bx, by] = recruits ? [ex, ey, dx, dy] : [dx, dy, ex, ey];
       const n = Math.max(2, Math.min(9, Math.round(Math.log10(Math.abs(m.men)) * 2.2 - 3.5)));
       const s = 2.6 * Math.max(0.8, Math.min(2.2, zs)), col = recruits ? (mine ? LIFE_MINE : LIFE_SOLDIER) : LIFE_INK;
-      const head = Math.min(1, u / 0.75), gap = 0.07, life = Math.min(1, (1 - u) * 6);
+      const h = this.figH(recruits ? 7.5 : 7);
+      // The ranks close up as the map zooms in: a column keeps its order, it does not string out along the road.
+      const qa = P(ax, ay), qb = P(bx, by), road = Math.hypot(qb[0] - qa[0], qb[1] - qa[1]) || 1;
+      const head = Math.min(1, u / 0.75), gap = Math.min(0.07, h * (recruits ? 0.5 : 0.9) / road), life = Math.min(1, (1 - u) * 6);
       ctx.globalAlpha = this.dim(m.owner) * life;
-      let hit = null;
+      const left = qb[0] < qa[0];
+      let hit = null, fallen = 0;
+      at.length = 0;
       for (let i = 0; i < n; i++) {
         const k = head - i * gap;
         if (k < 0) continue;
-        const kk = Math.min(1, k), x = ax + (bx - ax) * kk, y = ay + (by - ay) * kk, q = P(x, y);
+        const kk = Math.min(1, k), q = P(ax + (bx - ax) * kk, ay + (by - ay) * kk);
         if (!vis(q[0], q[1], 10)) continue;
-        // Arrived, the recruits fall in at the depot in a rank.
-        if (recruits) this.marcher(ctx, q[0] + (k >= 1 ? i * s * 0.95 : 0), q[1], s, k >= 1 ? 0 : T * 6, ink(col, 0.92), bx < ax);
-        else this.walker(ctx, q[0], q[1], s * 0.9, T * 7 + i, ink(col, 0.85), bx < ax);
         if (!hit) hit = q;
+        // Arrived, the recruits fall in at the depot in two ranks, at arms.
+        if (recruits && k >= 1) {
+          for (let file = 0; file < 2; file++) this.fig(ctx, 'atArms', 0, q[0] + (fallen + file * 0.45) * h * 0.42, q[1] + h * 0.3 + file * h * 0.26, h, col, left);
+          fallen++;
+        } else at.push(q);
       }
+      if (recruits) this.column(ctx, at, h, col, T, ink, { left, colour: !fallen, dust: true });
+      else for (let i = at.length - 1; i >= 0; i--) this.fig(ctx, i % 3 === 1 ? 'migrant' : 'walk', Math.floor(T * 5 + i * 1.3), at[i][0], at[i][1] + h * 0.3 + (lifeHash(m.prov, i) - 0.5) * h * 0.3, h, col, left, 0.92);
       ctx.globalAlpha = 1;
       if (hit) this.hits.push({ x: hit[0], y: hit[1] - s, r: s * 3, kind: 'muster', m });
     }
@@ -1394,41 +1413,47 @@ const MapLife = {
 
   // Expeditions on their way to claim land, by road or by sea, and the landing being fought.
   drawExpeditions(ctx, game, snap, P, vis, T, zs, ink, spot) {
-    const provs = game.world.provinces;
+    const provs = game.world.provinces, at = this._colAt || (this._colAt = []);
     for (const e of snap.expeditions) {
       const mine = e.cid === this.me;
       const A = provs[e.from], B = provs[e.prov];
-      const s = 2.6 * Math.max(0.8, Math.min(2.2, zs)), col = mine ? LIFE_MINE : LIFE_SOLDIER;
+      const s = 2.6 * Math.max(0.8, Math.min(2.2, zs)), col = mine ? LIFE_MINE : LIFE_SOLDIER, h = this.figH(7.5);
       ctx.globalAlpha = this.dim(mine ? this.me : -2);
       if (!e.landing) {
         const ax = A.lx + 0.5, ay = A.ly + 0.5, bx = B.lx + 0.5, by = B.ly + 0.5, len = Math.hypot(bx - ax, by - ay) || 1;
         const nx = -(by - ay) / len, ny = (bx - ax) / len, bend = (lifeHash(e.from, e.prov) - 0.5) * len * 0.25;
         const cx = (ax + bx) / 2 + nx * bend, cy = (ay + by) / 2 + ny * bend;
         const travel = e.prog < 1 ? (game.month - e.m) / Math.max(1e-6, e.prog) : 1;
-        const at = Math.min(0.98, e.prog + this.monthsSince(game, game.month) / Math.max(1, travel));
+        const at0 = Math.min(0.98, e.prog + this.monthsSince(game, game.month) / Math.max(1, travel));
         const pt = k => { const w = 1 - k; return [w * w * ax + 2 * w * k * cx + k * k * bx, w * w * ay + 2 * w * k * cy + k * k * by]; };
         // The way ahead, dotted.
         ctx.setLineDash([1.5, 4]); ctx.strokeStyle = ink(col, 0.45); ctx.lineWidth = 1.2;
         ctx.beginPath();
-        for (let i = 0; i <= 16; i++) { const q = P(...pt(at + (1 - at) * i / 16)); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+        for (let i = 0; i <= 16; i++) { const q = P(...pt(at0 + (1 - at0) * i / 16)); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
         ctx.stroke(); ctx.setLineDash([]);
-        const q = P(...pt(at)), q2 = P(...pt(Math.min(1, at + 0.02)));
+        const q = P(...pt(at0)), q2 = P(...pt(Math.min(1, at0 + 0.02)));
         if (!vis(q[0], q[1], 20)) continue;
         if (e.by === 'sea') this.ship(ctx, q[0], q[1], q2[0] - q[0], s * 1.15, ink(col, 0.95), true);
-        else for (let i = 0; i < 4; i++) { const k = Math.max(0, at - i * 0.025), r = P(...pt(k)); this.marcher(ctx, r[0], r[1], s, T * 6, ink(col, 0.92), bx < ax); }
+        else {
+          at.length = 0;
+          const qa = P(ax, ay), qb = P(bx, by), gap = Math.min(0.025, h * 0.5 / (Math.hypot(qb[0] - qa[0], qb[1] - qa[1]) || 1));
+          for (let i = 0; i < 4; i++) at.push(P(...pt(Math.max(0, at0 - i * gap))));
+          this.column(ctx, at, h, col, T, ink, { left: q2[0] < q[0], colour: true, dust: true });
+        }
         this.hits.push({ x: q[0], y: q[1] - s, r: s * 3.5, kind: 'expedition', e });
       } else {
-        // The landing: volleys of musket smoke where the soldiers and the people's warriors meet.
+        // The landing: volleys of musket smoke where the soldiers' firing line and the people's warriors meet.
         const [tx, ty] = spot(e.prov, 0.5), q = P(tx, ty);
         if (!vis(q[0], q[1], 30)) continue;
+        const fy = q[1] + s * 0.4 + h * 0.3;
+        for (let i = 3; i >= 0; i--) this.fig(ctx, 'aim', 0, q[0] - h * (1.5 + i * 0.42), fy + (i % 2) * h * 0.14, h, col, false);
+        for (let i = 3; i >= 0; i--) this.fig(ctx, 'warrior', Math.floor(T * 2.5 + i * 0.7), q[0] + h * (1.5 + i * 0.46), fy + (i % 2) * h * 0.16 - Math.abs(Math.sin(T * 5 + i)) * h * 0.04, h, LIFE_BLOOD, true);
         for (let i = 0; i < 6; i++) {
-          const a = (T * 0.5 + i / 6 + lifeHash(e.prov, i) * 0.3) % 1, sx = q[0] + (lifeHash(i, e.prov) - 0.5) * s * 7;
+          const a = (T * 0.5 + i / 6 + lifeHash(e.prov, i) * 0.3) % 1, sx = q[0] + (lifeHash(i, e.prov) - 0.5) * s * 5;
           ctx.beginPath(); ctx.arc(sx + a * s * 1.5, q[1] - s * 0.5 - a * s * 2, s * (0.3 + a * 0.8), 0, Math.PI * 2);
           ctx.fillStyle = ink([238, 232, 220], 0.85 * (1 - a)); ctx.fill();
           ctx.strokeStyle = ink(LIFE_INK, 0.3 * (1 - a)); ctx.lineWidth = 0.8; ctx.stroke();
         }
-        for (let i = 0; i < 3; i++) this.marcher(ctx, q[0] - s * (3.2 + i * 1.1), q[1] + s * 0.4, s, 0, ink(col, 0.92), false);
-        for (let i = 0; i < 3; i++) this.person(ctx, q[0] + s * (3.2 + i * 1.1), q[1] + s * 0.4 + Math.sin(T * 5 + i) * s * 0.1, s * 0.9, ink(LIFE_BLOOD, 0.9));
         this.hits.push({ x: q[0], y: q[1], r: s * 5, kind: 'expedition', e });
       }
     }
@@ -1458,7 +1483,8 @@ const MapLife = {
         this.flame(ctx, x + (lifeHash(b.prov, i + 3) - 0.5) * s * 0.6, y - s * 1.1, s * 0.95, T * 10 + i * 2, ink);
       }
       const col = mine ? LIFE_MINE : LIFE_SOLDIER;
-      for (let i = 0; i < 2; i++) this.marcher(ctx, q[0] - s * (huts * 1.2 + 1 + i * 1.1), q[1] + s * 0.6, s, 0, ink(col, 0.92), false);
+      const h = this.figH(7.5);
+      for (let i = 2; i >= 0; i--) this.fig(ctx, 'atArms', 0, q[0] - s * (huts * 1.2 + 1) - i * h * 0.44, q[1] + s * 0.6 + h * 0.3 + (i % 2) * h * 0.12, h, col, false);
       ctx.globalAlpha = 1;
       this.hits.push({ x: q[0], y: q[1] - s, r: s * (huts * 1.2 + 2), kind: 'burning', b });
     }
