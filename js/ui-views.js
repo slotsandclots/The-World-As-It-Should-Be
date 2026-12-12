@@ -599,8 +599,8 @@ Object.assign(UI, {
       <div class="kv" data-tip="infamy"><span>Infamy</span><span class="${(c.infamy || 0) >= INFAMY.coalitionAt ? 'bad' : (c.infamy || 0) > 15 ? 'warn' : ''}">${Math.round(c.infamy || 0)}</span></div>
       <div class="kv" title="Conquered land that has not yet been integrated (20 years): is held less firmly (less tax is collected there), supplies fewer soldiers, and breeds unrest."><span>Non-core</span><span class="${(c.nonCoreShare || 0) > 0.2 ? 'warn' : ''}">${c.nonCoreCount || 0} (${pct(c.nonCoreShare || 0)})</span></div>
       ${typeof controlOf === 'function' ? (() => { const o = controlOf(g, c); return `<div class="kv" title="How firmly the state holds its provinces, on average by population (the Control map mode shows each). Weakest: ${o.worst ? esc(o.worst.name) + ' ' + Math.round(provControl(o.worst)) + '%' : 'none'}."><span>Control</span><span class="${o.control < 70 ? 'warn' : ''}">${Math.round(o.control)}%</span></div>`; })() : ''}
-      <div class="kv" data-tip="needs"><span>Living standard</span><span style="color:${statColor(c.econ.avgSol * 1.4)}">${c.econ.avgSol.toFixed(0)}</span></div>
-      <div class="kv"><span>Unemployment</span><span class="${c.econ.unemployment > 0.08 ? 'bad' : ''}">${pct(c.econ.unemployment, 1)}</span></div>
+      <div class="kv" data-tip="needs"><span>Living standard</span><span style="color:${statColor(c.econ.avgSol * 1.4)}">${c.econ.avgSol.toFixed(0)}${this.trendArrow(c, 'sol', c.econ.avgSol, { goodUp: true })}</span></div>
+      <div class="kv"><span>Unemployment</span><span class="${c.econ.unemployment > 0.08 ? 'bad' : ''}">${pct(c.econ.unemployment, 1)}${this.trendArrow(c, 'unemp', (c.econ.unemployment || 0) * 100, { kind: 'pts', goodUp: false })}</span></div>
       <div class="kv"><span>In power</span><span>${Math.floor((g.playerMonths || 0) / 12)}y ${(g.playerMonths || 0) % 12}m</span></div>
     </div>`;
     h += `<div class="card sparks">
@@ -798,7 +798,7 @@ Object.assign(UI, {
       const polls = computePolls(c);
       h += `<div class="card"><h3>Parties & polls</h3>`;
       c.parties.forEach((p, i) => {
-        h += `<div class="party-row"><span class="dot" style="background:${p.color}"></span><span>${esc(p.name)}${p.id === c.rulingParty ? ' <span class="badge badge-gov">governing</span>' : ''}</span><span style="text-align:right">${pct(polls[i], 1)}</span></div>`;
+        h += `<div class="party-row"><span class="dot" style="background:${p.color}"></span><span>${esc(p.name)}${p.id === c.rulingParty ? ' <span class="badge badge-gov">governing</span>' : ''}</span><span style="text-align:right">${pct(polls[i], 1)}${this.trendArrow(c, 'poll:' + p.id, (polls[i] || 0) * 100, { kind: 'pts', goodUp: p.id === c.rulingParty ? true : null, min: 0.3 })}</span></div>`;
       });
       if (c.lastElection && !c.lastElection.sham) {
         h += `<h4>Last election · ${gameDate(g, c.lastElection.month)}</h4>${this.seatBar(c.lastElection, c)}`;
@@ -860,7 +860,7 @@ Object.assign(UI, {
       <div class="kv"><span>Per capita</span><span>$${(c.gdpPerCap * 1000).toFixed(0)}</span></div>
       <div class="kv" data-tip="growth"><span>Growth</span><span class="${c.growthAvg < 0 ? 'bad' : 'good'}">${fmtSigned(typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg * 100) : c.growthAvg * 1200)}%/yr</span></div>
       <div class="kv" data-tip="growth"><span>Productivity</span><span>${E.tech.toFixed(2)}×</span></div>
-      <div class="kv"><span>Unemployment</span><span class="${E.unemployment > 0.08 ? 'bad' : ''}">${pct(E.unemployment, 1)}</span></div>
+      <div class="kv"><span>Unemployment</span><span class="${E.unemployment > 0.08 ? 'bad' : ''}">${pct(E.unemployment, 1)}${this.trendArrow(c, 'unemp', (E.unemployment || 0) * 100, { kind: 'pts', goodUp: false })}</span></div>
       <div class="kv" data-tip="treasury"><span>Treasury</span><span class="${c.treasury < 0 ? 'bad' : ''}">${fmtMoney(c.treasury)}</span></div>
     </div>`;
     h += `<div class="card" id="budget-preview">${this.budgetHtml(c)}</div>`;
@@ -1032,7 +1032,7 @@ Object.assign(UI, {
       const tr = E.exports[gk] > E.imports[gk] ? `<span class="good">+${fmtQ(E.exports[gk])}</span>` : E.imports[gk] > 0.5 ? `<span class="warn">−${fmtQ(E.imports[gk])}</span>` : '';
       const f = E.fulfill[gk];
       // Prices are weekly: they slide between the market's updates.
-      h += `<tr data-tip="price:${gk}"><td>${G.name}</td><td style="color:${r > 1.4 ? 'var(--bad)' : r < 0.75 ? 'var(--good)' : 'inherit'}">${this.slideSpan('price:' + gk, r, pct)}</td><td class="muted">${this.slideSpan('world:' + gk, wr, pct)}</td>
+      h += `<tr data-tip="price:${gk}"><td>${G.name}</td><td style="color:${r > 1.4 ? 'var(--bad)' : r < 0.75 ? 'var(--good)' : 'inherit'}">${this.slideSpan('price:' + gk, r, pct)}${this.trendArrow(c, 'price:' + gk, E.prices[gk] > 0 ? Math.log(E.prices[gk]) : NaN, { kind: 'ratio', goodUp: false })}</td><td class="muted">${this.slideSpan('world:' + gk, wr, pct)}</td>
         <td>${fmtQ(E.S[gk])}</td><td>${fmtQ(E.D[gk])}</td><td>${tr}</td><td class="${f < 0.95 ? 'bad' : ''}">${pct(f)}</td></tr>`;
     }
     h += '</table><p class="small muted">Price 100% = base price. Hover any good for a breakdown of its price, trade and demand. Shortages ("Met" below 100%) ration goods for everyone.</p>';
@@ -1042,13 +1042,13 @@ Object.assign(UI, {
 
   viewPops(c, g) {
     const E = c.econ;
-    let h = this.peoplesHtml(c, g) + this.societyHtml(c, g) + `<div class="card">
-      ${bar('Average standard of living', E.avgSol, { why: 'needs' })}
+    let h = `<button class="gold" data-act="peoplescreen" style="width:100%;margin:0 0 8px" title="How each class lives, what they want, where they live and the talk of the country">Open the people screen</button>` + this.peoplesHtml(c, g) + this.societyHtml(c, g) + `<div class="card">
+      ${bar('Average standard of living', E.avgSol, { why: 'needs', text: Math.round(E.avgSol) + this.trendArrow(c, 'sol', E.avgSol, { goodUp: true }) })}
       ${bar('Contentment', 50 + E.contentment, { text: fmtSigned(E.contentment, 0), tip: 'Standard of living compared with what each class expects. Drives approval.' })}
       <div class="grid2" style="margin-top:6px">
         <div class="kv"><span>Population</span><span>${fmtPop(c.pop)}</span></div>
         <div class="kv"><span>Literacy</span><span>${pct(E.literacy)}</span></div>
-        <div class="kv"><span>Unemployment</span><span class="${E.unemployment > 0.08 ? 'bad' : ''}">${pct(E.unemployment, 1)}</span></div>
+        <div class="kv"><span>Unemployment</span><span class="${E.unemployment > 0.08 ? 'bad' : ''}">${pct(E.unemployment, 1)}${this.trendArrow(c, 'unemp', (E.unemployment || 0) * 100, { kind: 'pts', goodUp: false })}</span></div>
         <div class="kv"><span>Peasantry</span><span>${pct(E.popType.peasants / Math.max(1, c.pop))}</span></div>
       </div></div>`;
     h += `<div class="card"><h3>Social classes</h3><table class="list"><tr><th>Class</th><th>Pop</th><th>Share</th><th title="Standard of living (0-100)">SoL</th><th title="Net income per person per month">Income</th><th>Jobless</th></tr>`;
@@ -1058,8 +1058,8 @@ Object.assign(UI, {
       const exp = SOL_EXPECT[POP_TYPES[t].strata];
       const sol = E.solType[t];
       h += `<tr data-tip="pop:${t}"><td>${POP_TYPES[t].name}</td><td>${fmtPop(n)}</td><td>${pct(n / c.pop, 1)}</td>
-        <td style="color:${sol >= exp ? 'var(--good)' : sol < exp - 15 ? 'var(--bad)' : 'var(--warn)'}">${sol.toFixed(0)}</td>
-        <td>${(v => v < 0 ? '−$' + -v : '$' + v)(Math.round(E.incType[t] * 1000))}</td><td>${t === 'peasants' ? '' : n > 0 ? pct(E.unempType[t] / n) : ''}</td></tr>`;
+        <td style="color:${sol >= exp ? 'var(--good)' : sol < exp - 15 ? 'var(--bad)' : 'var(--warn)'}">${sol.toFixed(0)}${this.trendArrow(c, 'sol:' + t, sol, { goodUp: true })}</td>
+        <td>${(v => v < 0 ? '−$' + -v : '$' + v)(Math.round(E.incType[t] * 1000))}</td><td>${t === 'peasants' ? '' : n > 0 ? pct(E.unempType[t] / n) + this.trendArrow(c, 'jobless:' + t, (E.unempType[t] || 0) / n * 100, { kind: 'pts', goodUp: false, min: 0.2 }) : ''}</td></tr>`;
     }
     h += `</table><p class="small muted">Green: living as well as the class expects (lower ${SOL_EXPECT.lower}, middle ${SOL_EXPECT.middle}, upper ${SOL_EXPECT.upper}). Hover any class for its basket affordability and price squeezes.</p></div>`;
     h += `<div class="card"><h3>By stratum</h3>${bar('Lower classes', E.strataSol.lower, { why: 'needs' })}${bar('Middle classes', E.strataSol.middle, { why: 'needs' })}${bar('Upper classes', E.strataSol.upper, { why: 'needs' })}</div>`;

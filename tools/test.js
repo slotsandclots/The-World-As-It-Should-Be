@@ -3138,6 +3138,37 @@ test('AI governments weigh what a lasting spending rise in an event answer costs
   assert(r.exodusL[2] > r.exodusR[2] * 2, 'rural relief is the left\'s answer, not a debtor\'s: ' + S([r.exodusL, r.exodusR]));
 });
 
+test('AI governments weigh the newer economic events, the war hero and the arms profiteers by what they really cost and who would choose them', () => {
+  const r = run(`(() => {
+    const g = createGame('aiw6', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive), gdp = c.gdpNom || c.gdp;
+    const other = g.countries.find(x => x.alive && x.id !== c.id);
+    const weigh = (id, o, ctx) => { const ev = eventById(id), save = [c.ideo.econ, c.ideo.auth, c.gov, c.leader.traits, c.treasury, c.debt];
+      c.ideo.econ = o.econ || 0; c.ideo.auth = o.auth || 0; if (o.gov) c.gov = o.gov; c.leader.traits = o.traits || [];
+      c.treasury = (o.treasury != null ? o.treasury : 0.1) * gdp; c.debt = Object.assign({}, c.debt, { crisis: o.crisis || 0 });
+      const w = ev.options.map((x, i) => aiOptionWeight(g, c, ev, x, i, ctx || {}));
+      [c.ideo.econ, c.ideo.auth, c.gov, c.leader.traits, c.treasury, c.debt] = save; return w; };
+    const gen = c.generals[0] || null;
+    const hero = (amb, loy, traits) => { if (!gen) return null; const s = [gen.ambition, gen.loyalty]; gen.ambition = amb; gen.loyalty = loy;
+      const w = weigh('warHero', { econ: 0, auth: 0.3, gov: 'democracy', traits }, { gen: gen.id }); [gen.ambition, gen.loyalty] = s; return w; };
+    return {
+      fireL: weigh('tenementFire', { econ: -0.7, gov: 'democracy' }), fireR: weigh('tenementFire', { econ: 0.7, treasury: -1.2, crisis: 6 }),
+      cholA: weigh('choleraOutbreak', { econ: 0, auth: 0.9, gov: 'junta', traits: ['paranoid'] }), cholF: weigh('choleraOutbreak', { econ: 0.5, auth: -0.5, gov: 'democracy', traits: ['technocrat'] }),
+      heroLoyal: hero(30, 80, ['populist']), heroRisky: hero(85, 20, ['paranoid']),
+      armsH: weigh('armsProfiteers', { econ: -0.3, gov: 'junta', traits: ['honest'] }), armsC: weigh('armsProfiteers', { econ: 0.6, gov: 'democracy', traits: ['corrupt'] }),
+      dockR: weigh('dockCongestion', { econ: 0.8, gov: 'democracy' }), dockA: weigh('dockCongestion', { econ: -0.2, auth: 0.9, gov: 'junta', treasury: -1.2, crisis: 6 }),
+      shipsL: weigh('merchantFleetBoom', { econ: -0.7, gov: 'democracy' }), shipsR: weigh('merchantFleetBoom', { econ: 0.8, gov: 'democracy' }),
+      shipsM: weigh('merchantFleetBoom', { econ: 0, auth: 0.5, gov: 'junta', traits: ['militarist'] }),
+    };
+  })()`);
+  const S = JSON.stringify, top = w => w.indexOf(Math.max(...w));
+  assert(top(r.fireL) === 0 && top(r.fireR) === 2, 'the left with money rebuilds after a tenement fire, the right in a debt crisis leaves it to the landlords: ' + S([r.fireL, r.fireR]));
+  assert(r.cholA[1] > r.cholF[1] * 2 && r.cholF[2] > r.cholF[1], 'a paranoid junta cordons the fever wards, a free state pays for waterworks: ' + S([r.cholA, r.cholF]));
+  assert(r.heroLoyal && top(r.heroLoyal) === 0 && top(r.heroRisky) === 2, 'a populist parades a loyal hero, a paranoid ruler sends an ambitious, disloyal one to a desk: ' + S([r.heroLoyal, r.heroRisky]));
+  assert(top(r.armsH) === 0 && top(r.armsC) === 2, 'an honest ruler prosecutes the arms profiteers, a corrupt one hushes it up: ' + S([r.armsH, r.armsC]));
+  assert(r.dockR[1] > r.dockA[1] && r.dockA[2] > r.dockR[2], 'the market right hires day-laborers, a strapped junta charges foreign hulls: ' + S([r.dockR, r.dockA]));
+  assert(top(r.shipsR) === 2 && top(r.shipsM) === 1 && r.shipsL[2] < r.shipsR[2], 'the right lets merchant lines buy, a militarist junta builds gunboats: ' + S([r.shipsL, r.shipsR, r.shipsM]));
+});
+
 test('AI governments answer the rest of the newer events by their politics and their leader', () => {
   const r = run(`(() => {
     const g = createGame('aiw2', { size: 'small', countries: 8 }); const c = g.countries.find(x => x.alive);
@@ -5030,9 +5061,38 @@ test('events survive missing actors and aiOptionWeight passes event context', ()
   assert(r.wOk > 0 && r.wNo === 0, 'aiOptionWeight forwards ctx to option cond: ' + JSON.stringify(r));
 });
 
+// The people screen (voices.js): read from the simulation, changing nothing.
+test('the people screen reads the pops and changes nothing', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const a = createGame('voices1', { size: 'small', countries: 8 }); setPlayer(a, 0); play(a, 30);
+    const b = createGame('voices1', { size: 'small', countries: 8 }); setPlayer(b, 0); play(b, 30);
+    const out = { lines: 0, bad: [], sums: [], wants: 0 };
+    for (const c of a.countries.filter(x => x.alive)) {
+      const V = peopleVoices(a, c, 12);
+      out.lines += V.length;
+      for (const t of POP_KEYS) {
+        const L = classLife(a, c, t);
+        if (!L) continue;
+        const n = a.world.provinces.filter(p => p.owner === c.id && p.pops && p.pops[t] >= 1).reduce((s, p) => s + p.pops[t], 0);
+        if (Math.abs(L.N - n) > 1) out.sums.push(c.name + ' ' + t + ' ' + L.N + ' vs ' + n);
+        for (const w of classWants(a, c, L)) { out.wants++; if (/NaN|undefined|Infinity/.test(w.text + w.why)) out.bad.push(w.text + ' ' + w.why); }
+      }
+      for (const v of V) if (/NaN|undefined|Infinity/.test(v.text)) out.bad.push(v.text);
+    }
+    play(a, 6); play(b, 6);
+    out.same = JSON.stringify(serializeGame(a)) === JSON.stringify(serializeGame(b));
+    return out;
+  })()`);
+  assert(r.lines > 0 && r.wants > 0, 'the people screen should have something to tell: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'every line should read real numbers: ' + r.bad.slice(0, 3).join(' | '));
+  assert(!r.sums.length, 'each class counted once across its provinces: ' + r.sums.slice(0, 3).join(' | '));
+  assert(r.same, 'reading the people screen must not change the game');
+});
+
 test('interface files stay read-only so the simulation can move to a Web Worker', () => {
   const fs = require('fs'), path = require('path');
-  const files = ['js/ui.js', 'js/ui-views.js', 'js/ui-dialogs.js', 'js/ui-trade.js', 'js/ui-charts.js', 'js/ui-govscreen.js', 'js/ui-econscreen.js', 'js/ui-tradescreen.js', 'js/outliner.js'];
+  const files = ['js/ui.js', 'js/ui-views.js', 'js/ui-dialogs.js', 'js/ui-trade.js', 'js/ui-charts.js', 'js/ui-govscreen.js', 'js/ui-econscreen.js', 'js/ui-tradescreen.js', 'js/ui-peoplescreen.js', 'js/outliner.js'];
   const hits = [];
   for (const rel of files) {
     const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
