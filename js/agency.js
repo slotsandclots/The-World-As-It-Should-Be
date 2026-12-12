@@ -66,6 +66,13 @@ const MEMORY_KINDS = {
   lawWon: { text: 'Passed a law their firm lobbied for', half: 60 },
   lawLost: { text: 'Passed a law their firm fought', half: 120 },
   billBeaten: { text: 'Let a bill their firm fought fail', half: 60 },
+  honoured: { text: 'Honoured them', half: 36 },
+  contract: { text: 'Gave their firm a state contract', half: 60 },
+  investigated: { text: 'Had their firm investigated', half: 120 },
+  ownerArrested: { text: 'Arrested one of their fellow owners', half: 120 },
+  rivalNationalized: { text: 'Nationalized one of their fellow owners\' firms', half: 120 },
+  rivalSeized: { text: 'Seized a fellow owner\'s firm without payment', half: 240 },
+  putInPower: { text: 'Took power with their money', half: 120 },
 };
 const MEMORY_CAP = 8;
 

@@ -1236,6 +1236,7 @@ const UI = {
         this.renderTab();
         return;
       }
+      case 'firmact': { const r = firmAction(g, ds.a, +ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'firmmap': {
         this.bizPick = +ds.id;
         this.selProv = +ds.prov;

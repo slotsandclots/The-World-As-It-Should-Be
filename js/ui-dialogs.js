@@ -967,12 +967,14 @@ Object.assign(UI, {
         <label class="set-check"><input type="checkbox" id="set-hc" ${cur.highContrast ? 'checked' : ''}><div><b>High-contrast interface</b><span>Brightens text, strengthens panel borders, and adds clear keyboard focus outlines.</span></div></label>
         <label class="set-check"><input type="checkbox" id="set-rm" ${cur.reducedMotion ? 'checked' : ''}><div><b>Reduced motion</b><span>Disables interface transitions and animations. Also follows your system reduced-motion setting.</span></div></label>
       </div>
+      ${typeof GameAudio !== 'undefined' ? GameAudio.settingsHtml() : ''}
       <div class="set-group">
         <h4>Keyboard & map controls</h4>
         <div class="set-keys">
           <div><span>Pause / resume</span><span class="set-kbd"><kbd>Space</kbd></span></div>
           <div><span>Game speed</span><span class="set-kbd"><kbd>1</kbd>–<kbd>5</kbd></span></div>
           <div><span>Advance one month</span><span class="set-kbd"><kbd>N</kbd></span></div>
+          <div><span>Mute or unmute sound</span><span class="set-kbd"><kbd>M</kbd></span></div>
           <div><span>Save / export game</span><span class="set-kbd"><kbd>Ctrl</kbd>+<kbd>S</kbd></span></div>
           <div><span>Pan map</span><span class="set-kbd"><kbd>WASD</kbd> / <kbd>Arrows</kbd></span></div>
           <div><span>Tilt 3D map</span><span class="set-kbd"><kbd>Shift</kbd>+drag / Right-drag</span></div>
@@ -986,6 +988,7 @@ Object.assign(UI, {
           label: 'Reset defaults',
           fn: () => {
             if (typeof Settings !== 'undefined') Settings.reset();
+            if (typeof GameAudio !== 'undefined') GameAudio.reset();
             this.toast('Settings restored to defaults.', 'info');
             this.showSettingsModal();
           },
@@ -1007,6 +1010,7 @@ Object.assign(UI, {
         bindCheck('#set-cb', 'colorblind');
         bindCheck('#set-hc', 'highContrast');
         bindCheck('#set-rm', 'reducedMotion');
+        if (typeof GameAudio !== 'undefined') GameAudio.bindSettings(el);
       },
     });
   },
