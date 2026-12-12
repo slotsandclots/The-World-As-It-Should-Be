@@ -1611,7 +1611,7 @@ Object.assign(UI, {
     const status = [];
     if (p.id === c.capital) status.push('<span class="warn">★ capital</span>');
     if (occ > 0) status.push(`<span class="bad">occupied (${Math.round(occ * OCCUPATION_MONTHS)} months left)</span>`);
-    else if (p.core !== undefined && p.core !== p.owner) status.push(p.core >= 0 && g.countries[p.core] ? `<span class="warn">non-core: belongs to ${esc(g.countries[p.core].name)}</span>` : '<span class="warn">newly settled land</span>');
+    else if (p.core !== undefined && p.core !== p.owner) status.push(p.core >= 0 && g.countries[p.core] ? (g.countries[p.core].unborn ? `<span class="warn">non-core: the land of the ${esc(g.countries[p.core].adj)} people, who have no state yet</span>` : `<span class="warn">non-core: belongs to ${esc(g.countries[p.core].name)}</span>`) : '<span class="warn">newly settled land</span>');
     if (p.state != null && c.federal) status.push('<span class="muted">federal state</span>');
     if (c.colonies && c.colonies.gar && c.colonies.gar[p.id]) status.push(`<span class="warn">colony, claimed ${gameDate(g, c.colonies.gar[p.id].m)}</span>`);
     const D = designationOf(p);
@@ -1698,14 +1698,41 @@ Object.assign(UI, {
     return h;
   },
 
-  // A province claimed by expedition (colonize.js): its garrison, and what the taking of it cost.
+  // A province claimed by expedition (colonize.js): its garrison, what the taking of it cost, and the people
+  // already there (step 3): how many would fight and why, a rising if there is one, and the answers we have.
   colonyHtml(g, c, p, own) {
     const G = c && c.colonies && c.colonies.gar && c.colonies.gar[p.id];
     if (!G) return '';
     const fmtN = n => Math.round(n).toLocaleString('en-US');
-    let h = `<h4 title="Soldiers of the army stationed here: they raise the state's control, fight the raids of the people who resist, and die of fever. Their supplies cost the treasury every month, more across the sea. While here they are not at home.">Colony</h4><div class="small">Claimed in ${gameDate(g, G.m)}. ${fmtN(G.killed)} of its people have been killed in the taking and holding of it, and ${fmtN(G.lost)} of ${own ? 'our' : 'the'} soldiers have died here.</div>`;
-    h += `<div class="small">Garrison: <b>${fmtN(G.men)}</b> soldiers${typeof garrisonHold === 'function' ? ` (${pct(garrisonHold(c, p))} of what holds it fully)` : ''}. Resistance: ${(() => { const r = resistanceOf(g, c, p, G) * nativeArms(g, p), f = G.men * soldierWeight(c); return r < f * 0.05 ? 'quiet' : r < f * 0.5 ? 'raids' : 'strong'; })()}.</div>`;
-    if (own && G.men >= 1) h += `<div style="margin-top:4px"><button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="0.5" title="Half the men come home and rejoin the army there.">Bring half home</button> <button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="1" title="The men come home and rejoin the army there; the colony is held only by the administration.">Bring all home</button></div>`;
+    let h = `<h4 title="Soldiers of the army stationed here: they raise the state's control, fight the raids of the people who resist, and die of fever. Their supplies cost the treasury every month, more across the sea. While here they are not at home.">Colony</h4><div class="small">Claimed in ${gameDate(g, G.m)}. ${fmtN(G.killed)} of its people have been killed in the taking and holding of it${G.fled >= 1 ? `, ${fmtN(G.fled)} have fled` : ''}, and ${fmtN(G.lost)} of ${own ? 'our' : 'the'} soldiers have died here.</div>`;
+    if (typeof colonyState !== 'function') return h;
+    const S = colonyState(g, c, p, G), N = colonyStateOf(g, c, p, G), R = G.rising;
+    const people = S.cu != null ? cultureName(g, S.cu) : 'native';
+    const why = [`their grievance under ${own ? 'our' : 'its'} ${esc(((LAW_CATS.citizenship.opts[(c.laws || {}).citizenship] || {}).name || 'citizenship').toLowerCase())} law ${pct(Math.min(1, p.grievance || 0))}`];
+    if ((p.hunger || 0) > 0.05) why.push(`hunger ${pct(p.hunger)}`);
+    const sep = N && c.separatists && c.separatists['c' + N.id];
+    if (sep && sep.support > 1) why.push(`their separatists ${Math.round(sep.support)}% (radicalism ${Math.round(sep.radicalism)})`);
+    why.push(`their spirit ${pct(G.spirit)}`, `${own ? 'our' : 'its'} control ${Math.round(provControl(p))}`);
+    h += `<div class="small" style="margin-top:4px" title="A people's warriors are about ${pct(COLONIZE.WARRIORS)} of them. How many of those would fight now comes from ${why.join(', ')}.">${fmtN(S.natives)} ${esc(people)} people live here${N ? `, as subjects; the land is theirs, not ${own ? 'ours' : c.name + "'s"}: ${N.alive ? `their state is ${esc(N.name)}` : `if they took it back they would found ${esc(N.name)}`}` : ''}. ${R ? '' : `<b>${fmtN(S.warriors)}</b> would take up arms now.`}</div>`;
+    h += `<div class="small">Garrison: <b>${fmtN(G.men)}</b> soldiers${typeof garrisonHold === 'function' ? ` (${pct(garrisonHold(c, p))} of what holds it fully)` : ''} and ${fmtN(S.police)} police. `;
+    if (R) h += `<span class="bad"><b>Rising</b> since ${gameDate(g, R.m)}: ${fmtN(R.warriors)} under arms${R.joined >= 1 ? ` (${fmtN(R.joined)} joined as villages burned)` : ''}; ${fmtN(R.killed)} of them and ${fmtN(R.civilians)} villagers dead, ${fmtN(R.lost)} soldiers. The garrison and police stand at ${pct(S.force / Math.max(1, S.resist))} of their strength; they are driven out if that falls below ${pct(1 / COLONIZE.ODDS)}, or if they lose more than ${pct(1 - COLONIZE.BROKEN)} of their strength.</span></div>`;
+    else { const odds = S.force / Math.max(1, S.resist); h += `They would face ${S.resist < S.force * 0.05 ? 'no fight' : odds < 1 ? `<span class="bad">a rising they cannot hold (${odds.toFixed(1)} to 1)</span>` : odds < 1.5 ? `<span class="warn">a rising they could barely hold (${odds.toFixed(1)} to 1)</span>` : `raids (${odds.toFixed(1)} to 1)`}.</div>`; }
+    if (own) {
+      const answers = [];
+      const vil = villagersPerWarrior(c);
+      answers.push(`When the garrison answers raids, about ${vil.toFixed(1)} villagers die for every warrior under our citizenship law${(c.laws || {}).citizenship !== 'equal' ? '; under equal citizenship soldiers answer to the courts and far fewer would' : ''}.`);
+      if (R) answers.push('Granting equal citizenship or autonomy for the region ends the rising.');
+      h += `<div class="small muted" style="margin-top:4px">${answers.join(' ')} The citizenship law is in Politics; autonomy, colonial administration and the separatists are under Administration; forced removal is in the People window.</div>`;
+      const pl = reliefPlan(g, c, p);
+      const btns = [];
+      if (pl) {
+        const block = pl.coming ? 'A column is already on its way.' : pl.tooMany ? `It needs ${fmtN(pl.men)} men, more than we can spare from the ${fmtN(pl.atHome)} at home.` : '';
+        const tip = `${fmtN(pl.men)} soldiers of our army ${pl.route.by === 'sea' ? 'sail' : 'march'} from ${esc(g.world.provinces[pl.route.from].name)}: about ${pl.travel} month${pl.travel === 1 ? '' : 's'}, about ${pct(pl.journey)} die on the way. Supplies ${fmtMoney(pl.cost / 1e6)}, paid now and bought from our markets. Enough to hold at ${pct(COLONIZE.RELIEF, 0)} of the people's strength now.`;
+        btns.push(`<button class="small" data-act="reinforcegarrison" data-prov="${p.id}" title="${esc(block || tip)}"${block ? ' disabled' : ''}>Send ${fmtN(pl.men)} more soldiers</button>`);
+      }
+      if (G.men >= 1) btns.push(`<button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="0.5" title="Half the men come home and rejoin the army there.">Bring half home</button>`, `<button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="1" title="The men come home and rejoin the army there; the colony is held only by the administration and the police.">Bring all home</button>`);
+      if (btns.length) h += `<div style="margin-top:4px">${btns.join(' ')}</div>`;
+    }
     return h;
   },
 
@@ -1797,7 +1824,7 @@ Object.assign(UI, {
       h += `<tr class="click${x.id === c.id ? ' me' : ''}" data-act="select" data-id="${x.id}"><td>${swatch(x)} ${esc(x.name)}${isAtWar(g, x.id) ? ' ⚔' : ''}</td><td>${govBadge(x.gov)}</td><td>${fmtPop(x.pop)}</td><td>${fmtMoney(x.gdp)}</td><td>${strength(x).toFixed(0)}</td><td style="color:${statColor(x.stability)}">${Math.round(x.stability)}</td></tr>`;
     }
     h += '</table>';
-    const fallen = g.countries.filter(x => !x.alive);
+    const fallen = g.countries.filter(x => !x.alive && !x.unborn);
     if (fallen.length) h += `<h4>Fallen nations</h4><p class="small muted">${fallen.map(x => esc(x.name)).join(', ')}</p>`;
     const counts = {};
     for (const x of rows) counts[x.gov] = (counts[x.gov] || 0) + 1;

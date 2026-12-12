@@ -26,6 +26,7 @@ const MS_KINDS = {
   inputs: { glyph: 'crate', name: 'Factories short' },
   regime: { glyph: 'flag', name: 'Remaking the state' },
   removal: { glyph: 'swords', name: 'Police and soldiers at work' },
+  rising: { glyph: 'swords', name: 'A colony rises' },
 };
 // Where each movement organizes: the province with most of the classes it grows from (movements.js, MOVEMENTS.support).
 const MS_MOVEMENT_BASE = { labor: ['workers', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'], nationalist: ['soldiers', 'officials'], clerical: ['clergy'], monarchist: ['landowners'] };
@@ -98,6 +99,16 @@ function mapTroubles(game, c) {
     const p = game.world.provinces[RO.p];
     add(p, 'removal', 'bad', esc(removalOpLine(game, c)), `${removalMen(RO)} are at work here. ${fmtPopPlain(RO.dead)} dead so far; ${fmtPopPlain(RO.fled)} fled ahead of them${RO.hidden >= 100 ? `, ${fmtPopPlain(RO.hidden)} hide` : ''}${RO.refusals ? `; ${RO.refusals} officer${RO.refusals === 1 ? ' has' : 's have'} refused` : ''}. ${fmtMoney(RO.spent)} paid out.`,
       [`<button class="micro danger" data-act="haltremoval">Call it off</button>`]);
+  }
+
+  // Colonies (colonize.js): a people risen against the garrison, or strong enough to rise.
+  if (c.colonies && c.colonies.gar && typeof colonyState === 'function') for (const k in c.colonies.gar) {
+    const G = c.colonies.gar[k], p = game.world.provinces[+k];
+    if (!p || p.owner !== c.id) continue;
+    const S = colonyState(game, c, p, G), odds = S.force / Math.max(1, S.resist), who = S.cu != null ? esc(cultureName(game, S.cu)) : 'native';
+    const btn = [`<button class="micro" data-act="reinforcegarrison" data-prov="${p.id}">Send soldiers</button>`];
+    if (G.rising) add(p, 'rising', 'bad', `The ${who} of ${p.name} have risen`, `${fmtPopPlain(G.rising.warriors)} under arms against ${fmtPopPlain(G.men)} soldiers and ${fmtPopPlain(S.police)} police, since ${gameDate(game, G.rising.m)}. If the garrison is broken the land is theirs. Equal citizenship or autonomy ends it.`, btn);
+    else if (S.warriors >= COLONIZE.RISING_MIN && odds < 1.5) add(p, 'rising', 'warn', `The ${who} of ${p.name} could rise`, `${fmtPopPlain(S.warriors)} would take up arms now, against ${fmtPopPlain(G.men)} soldiers and ${fmtPopPlain(S.police)} police (${odds.toFixed(1)} to 1).`, btn);
   }
 
   // Separatist regions (federal.js), marked on their largest province.
