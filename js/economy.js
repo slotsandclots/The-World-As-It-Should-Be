@@ -1441,9 +1441,9 @@ function tickAccounts(game, warmup) {
       const def = BUILDINGS[b.t], act = b.level * b.active * (b.staff == null ? 1 : b.staff);
       if (!(act > 0.01)) continue;
       const labShare = def.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg;
-      poolW += Math.max(0, b.vaS || 0) * labShare * act; poolH += wageHeadsPerLevel(def, p.fill, b.staff) * act;
+      b._gw = Math.max(0, b.vaS || 0) * labShare * act; b._gh = wageHeadsPerLevel(def, p.fill, b.staff) * act;
+      poolW += b._gw; poolH += b._gh;
     }
-    const going = poolH > 0 ? poolW / poolH * (E.realWage || 1) : 0;
     for (const b of p.buildings) {
       const def = BUILDINGS[b.t];
       let rev = 0, cash = 0, inCost = 0, rva = 0;
@@ -1479,7 +1479,13 @@ function tickAccounts(game, warmup) {
       const own = Math.max(0, b.vaS || 0) * labShare * (E.realWage || 1);
       const wpl = wageHeadsPerLevel(def, p.fill, b.staff);
       cv.poolW += own * act; cv.poolH += wpl * act;
-      const wT = going > 0 && own > going * wpl ? going * wpl + (own - going * wpl) * LABOR_MARKET.RENT_SHARE : own;
+      // The going wage is what the province's other businesses pay (a rich mine alone in its province does not set
+      // its own going rate); where there are none, the nation's.
+      const oH = act > 0.01 && b._gh > 0 ? poolH - b._gh : poolH, oW = act > 0.01 && b._gh > 0 ? poolW - b._gw : poolW;
+      const going = oH > 1e-6 ? oW / oH * (E.realWage || 1) : E.wageW || 0;
+      // The hands' share of a rich business's rent rises and falls with what they can bargain (the labor law,
+      // the labor market and the labor movement: bargainParts).
+      const wT = going > 0 && own > going * wpl ? going * wpl + (own - going * wpl) * LABOR_MARKET.RENT_SHARE * cv.barg : own;
       if (!(b.wb >= 0)) b.wb = wT;
       b.wb += (wT - b.wb) * (wT > b.wb ? s015 : sFall);
       // The minimum wage (4c, step 4): the bill is lifted until the lowest-paid job earns the floor.
@@ -1601,7 +1607,9 @@ function tickAccounts(game, warmup) {
     // going wage in the nation's farms, mines and forests. The hands are taken on next month, from the
     // province's jobless and peasants, like any job.
     E.sitePot = (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0)) * rw;
-    E.sitePay = Math.max(1e-6, E.labPay > 0 ? E.labPay : (E.wageAvg || 0) > 0 ? E.wageAvg : 0.3 * (E.tech || 1));
+    // Where no laborer works a farm, mine or forest, the going wage per head of unskilled weight; failing that,
+    // what a peasant's plot gives (what a hand would give up to come).
+    E.sitePay = Math.max(1e-6, E.labPay > 0 ? E.labPay : E.wageW > 0 ? E.wageW : (E.incType && E.incType.peasants) || 0);
     E.siteHands = E.sitePot / E.sitePay;
     // The hands on public works: their work is output.
     const pwOut = (E.pwHired || 0) * (E.pwPay || 0);
@@ -1661,26 +1669,34 @@ function tickAccounts(game, warmup) {
     }
   }
   // The building sites: each province's share of the construction wages (above), from the works, railways and
-  // houses going up there; roads, upkeep and unspent public works pay are spread by population.
-  const siteAt = {}, siteLeft = {}, sitePop = {};
+  // houses going up there; roads, upkeep and unspent public works pay go where the laborers are (by population
+  // in a nation without any). All of it is paid: in a province with no laborers yet, the peasants who will be
+  // taken on are paid (p._siteTo). Sum of p.siteK over a nation = E.sitePot.
+  const siteAt = {}, siteSum = {}, siteW = {}, siteWByPop = {};
   for (const c of alive) {
     const E = c.econ;
     let at = 0;
     for (const pr of E.projects || []) { const k = pr.cost / ECON.BUILD_MONTHS * 0.5; siteAt[pr.prov] = (siteAt[pr.prov] || 0) + k; at += k; }
     for (const l of E.lines || []) if (l.extra && l.spend > 0) { const k = l.spend * 0.5; siteAt[l.prov] = (siteAt[l.prov] || 0) + k; at += k; }
-    siteLeft[c.id] = at;
+    siteSum[c.id] = at; siteW[c.id] = 0; siteWByPop[c.id] = 0;
   }
   for (const p of provs) {
     const k = (p._houseK || 0) * 0.5;
-    if (k > 0) { siteAt[p.id] = (siteAt[p.id] || 0) + k; siteLeft[p.owner] += k; }
-    sitePop[p.owner] = (sitePop[p.owner] || 0) + p.pop;
+    if (k > 0) { siteAt[p.id] = (siteAt[p.id] || 0) + k; siteSum[p.owner] += k; }
+    siteW[p.owner] += p.pops.laborers || 0; siteWByPop[p.owner] += p.pop;
   }
-  for (const c of alive) { const E = c.econ, rw = E.realWage || 1; siteLeft[c.id] = Math.max(0, E.sitePot / rw - siteLeft[c.id]); }
+  const siteLeft = {}, siteScale = {};
+  for (const c of alive) {
+    const E = c.econ, pot = E.sitePot / (E.realWage || 1), at = siteSum[c.id];
+    siteScale[c.id] = at > pot ? pot / at : 1;
+    siteLeft[c.id] = Math.max(0, pot - at);
+  }
   for (const p of provs) {
-    const E = game.countries[p.owner].econ, rw = E.realWage || 1;
-    const here = Math.min(E.sitePot / rw, (siteAt[p.id] || 0) + siteLeft[p.owner] * p.pop / Math.max(1, sitePop[p.owner]));
-    p.siteK = here * rw;
+    const E = game.countries[p.owner].econ, rw = E.realWage || 1, byLab = siteW[p.owner] >= 1;
+    const share = byLab ? (p.pops.laborers || 0) / siteW[p.owner] : p.pop / Math.max(1, siteWByPop[p.owner]);
+    p.siteK = ((siteAt[p.id] || 0) * siteScale[p.owner] + siteLeft[p.owner] * share) * rw;
     p.siteJ = p.siteK / E.sitePay;
+    p._siteTo = (p.pops.laborers || 0) >= 1 ? 'laborers' : (p.pops.peasants || 0) >= 1 ? 'peasants' : POP_KEYS.reduce((a, t) => p.pops[t] > p.pops[a] ? t : a, 'laborers');
   }
   // Pops: taxes, spending, savings, standard of living.
   for (const c of alive) {
@@ -1705,7 +1721,7 @@ function tickAccounts(game, warmup) {
       const t = POP_KEYS[ti];
       const N = p.pops[t];
       const plan = p.plan[t];
-      const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0) + (t === 'laborers' ? p.siteK || 0 : 0);
+      const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0) + (t === (p._siteTo || 'laborers') ? p.siteK || 0 : 0);
       const st = POP_TYPES[t].strata, mult = incomeTaxMult(st, prog), tax = Math.min(TAX_MIX.MAX_RATE, pol.tax * mult) * reach;
       if (grossT > 0) { E.taxGross += grossT * reach * (pol.tax > 0 ? tax / reach / pol.tax : mult); E.taxBy[st] += grossT * reach; owed += grossT * tax / reach; }
       let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;

@@ -251,9 +251,10 @@ function tipHtml(key) {
       h += '<div class="small muted" style="margin-top:4px">Monthly basket cost per person</div>';
       h += `<div class="tt-row"><span>Basic needs</span><span>$${(E.cost.basic * 1000).toFixed(0)}</span></div>`;
       h += `<div class="tt-row"><span>Everyday goods</span><span>$${(E.cost.everyday * 1000).toFixed(0)}</span></div>`;
-      h += `<div class="tt-row"><span>Luxury tier</span><span>$${(E.cost.luxury * 1000).toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Comforts</span><span>$${(E.cost.luxury * 1000).toFixed(0)}</span></div>`;
+      if (E.cost.finery) h += `<div class="tt-row"><span>Finery</span><span>$${(E.cost.finery * 1000).toFixed(0)}</span></div>`;
       if (typeof healthCare === 'function') h += `<div class="tt-row"><span>Healthcare bonus</span><span class="good">+${(healthCare(c) * 6).toFixed(1)} SoL</span></div>`;
-      return h + '<div class="tt-note">Pops buy basic needs first, then everyday goods, then luxuries. Hover any social class in the Pops tab to see its exact affordability and price squeezes.</div>';
+      return h + '<div class="tt-note">Pops buy basic needs first, then everyday goods, then comforts (up to twice over), then finery. Hover any social class in the Pops tab to see its exact affordability and price squeezes.</div>';
     }
     default: {
       if (key && key.startsWith('faction:') && typeof factionLoyaltyParts === 'function') {
@@ -295,7 +296,7 @@ function tipHtml(key) {
         h += `<div class="tt-row"><span>Net income / person</span><span>$${(bd.inc * 1000).toFixed(0)}/mo</span></div>`;
         h += `<div class="tt-row"><span>Basic needs ($${(bd.costs.basic * 1000).toFixed(0)})</span><span class="${bd.afford.basic >= 0.99 ? 'good' : 'bad'}">${pct(bd.afford.basic)}</span></div>`;
         h += `<div class="tt-row"><span>Everyday goods ($${(bd.costs.everyday * 1000).toFixed(0)})</span><span class="${bd.afford.everyday >= 0.95 ? 'good' : bd.afford.everyday < 0.5 ? 'warn' : ''}">${pct(bd.afford.everyday)}</span></div>`;
-        h += `<div class="tt-row"><span>Luxury tier ($${(bd.costs.luxury * 1000).toFixed(0)})</span><span class="${bd.afford.luxury > 0.2 ? 'good' : 'muted'}">${pct(bd.afford.luxury)}</span></div>`;
+        h += `<div class="tt-row"><span>Comforts and finery ($${(bd.costs.luxury * 1000).toFixed(0)} + $${((bd.costs.finery || 0) * 1000).toFixed(0)})</span><span class="${bd.afford.luxury > 0.2 ? 'good' : 'muted'}">${pct(bd.afford.luxury)}</span></div>`;
         if (bd.healthBonus > 0.05) h += `<div class="tt-row"><span>Healthcare</span><span class="good">+${bd.healthBonus.toFixed(1)} SoL</span></div>`;
         if (t !== 'peasants' && bd.unempRate > 0.005) h += `<div class="tt-row"><span>Unemployed</span><span class="${bd.unempRate > 0.08 ? 'bad' : 'warn'}">${pct(bd.unempRate, 1)}</span></div>`;
         if (bd.squeeze.length) {

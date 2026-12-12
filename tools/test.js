@@ -838,6 +838,31 @@ test('4c step 2: public works hire the local jobless first, and with nobody out 
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('building sites: all construction wages are paid, where the works go up, to people who are there', () => {
+  const r = run(`(() => {
+    const g = createGame('sites1', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 18; i++) { tick(g); g.pending.length = 0; }
+    let worst = 0, lost = 0, checked = 0, built = 0, nearSite = 0;
+    for (const c of g.countries) {
+      if (!c.alive || !c.econ || !(c.econ.sitePot > 0)) continue;
+      const provs = g.world.provinces.filter(p => p.owner === c.id);
+      const paid = provs.reduce((s, p) => s + (p.siteK || 0), 0);
+      worst = Math.max(worst, Math.abs(paid - c.econ.sitePot) / c.econ.sitePot);
+      // Whoever is paid is there to be paid.
+      for (const p of provs) if (p.siteK > 0 && !((p.pops[p._siteTo] || 0) >= 1)) lost += p.siteK;
+      // A province with a works going up gets more than its share of the rest.
+      for (const pr of c.econ.projects || []) { const p = g.world.provinces[pr.prov]; if (p && p.owner === c.id) { built++; if (p.siteK > 0 && p.siteJ > 0) nearSite++; } }
+      checked++;
+    }
+    return { worst, lost, checked, built, nearSite, bad: __sane(g) };
+  })()`);
+  assert(r.checked > 0, 'some nation builds');
+  assert(r.worst < 1e-6, 'the whole site wage bill is paid out: off by ' + r.worst);
+  assert(r.lost === 0, 'site wages paid to a class with nobody in the province: ' + r.lost);
+  assert(r.built === 0 || r.nearSite === r.built, 'every works going up has hands on its site: ' + JSON.stringify(r));
+  assert(r.bad.length === 0, r.bad.join('; '));
+});
+
 test('4c step 4: a minimum wage lifts the lowest-paid to a floor out of profits, and squeezed private owners lay off', () => {
   const r = run(`(() => {
     const mk = () => { const g = createGame('minw1', { size: 'small', countries: 6 }); setPlayer(g, 0); for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; } return g; };

@@ -267,7 +267,7 @@ function classIncomeWinners(game, c, from, to) {
     for (const t of POP_KEYS) {
       const N = p.pops[t] || 0;
       if (N < 1) continue;
-      gross[t] = (gross[t] || 0) + (p.gross[t] || 0) + ((E.govWagePC && E.govWagePC[t]) || 0) * N + (t === 'laborers' ? p.siteK || 0 : 0);
+      gross[t] = (gross[t] || 0) + (p.gross[t] || 0) + ((E.govWagePC && E.govWagePC[t]) || 0) * N + (t === (p._siteTo || 'laborers') ? p.siteK || 0 : 0);
       n[t] = (n[t] || 0) + N;
       inc[t] = (inc[t] || 0) + Math.max(0, (p.inc && p.inc[t]) || 0) * N;
       // The landed: landowners' income and owners' rents; what each class buys is about what it takes home.
