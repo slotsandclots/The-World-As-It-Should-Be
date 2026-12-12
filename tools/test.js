@@ -7674,7 +7674,9 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
     const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury);
     const room = deficitRoom; deficitRoom = () => 1;
     // Its laws held in place: the test is about the floors a law sets, not about whether the AI keeps the law.
-    for (let i = 0; i < 48; i++) { a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; tick(g); g.pending.length = 0; }
+    // Its debts paid off each month too: a debt crisis lets it cut below the floors (tested below), and whether one
+    // comes within four years depends on this world's path.
+    for (let i = 0; i < 48; i++) { a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.treasury = Math.max(0, a.treasury); if (a.debt) a.debt.crisis = 0; tick(g); g.pending.length = 0; }
     deficitRoom = room;
     const aiH = a.alive ? a.policy.health : 99, aiE = a.alive ? a.policy.education : 99;
     // Under the deficit rule, outside a debt crisis, cuts stop at the floors.
