@@ -432,8 +432,36 @@ function householdView(game, f) {
   };
 }
 
+// Saves hold the households in a compact form (a save is capped in size): each story line as [month, tone, text]
+// (tone 1 good, -1 bad, 0 neither), last month's class shares as a list in POP_KEYS order, and the measures to
+// three decimals. Rounding touches only the households' own baselines, never the world.
+const HOME_TONE = { good: 1, bad: -1 };
+const homeR3 = v => v == null ? v : Math.round(v * 1000) / 1000;
 function householdsForSave(game) {
   const H = game.households;
   if (!H) return null;
-  return Object.assign({}, H, { rs: game._homeRng ? game._homeRng.getState() : H.rs });
+  const list = H.list.map(f => {
+    const o = Object.assign({}, f);
+    o.lines = f.lines.map(l => [l.m, HOME_TONE[l.k] || 0, l.x]);
+    if (f.was) o.was = POP_KEYS.map(t => homeR3(f.was[t] || 0));
+    for (const k of ['j', 'sl', 'sol', 'fd']) if (o[k] != null) o[k] = homeR3(o[k]);
+    if (!o.wife) delete o.wife;
+    if (!o.kids.length) delete o.kids;
+    return o;
+  });
+  const nat = {};
+  for (const id in H.nat) nat[id] = { wd: Math.round(H.nat[id].wd || 0), r: homeR3(H.nat[id].r) };
+  return { rs: game._homeRng ? game._homeRng.getState() : H.rs, next: H.next, nat, list };
+}
+function householdsFromSave(d) {
+  if (!d) return null;
+  const list = (d.list || []).map(f => {
+    const o = Object.assign({}, f);
+    o.lines = (f.lines || []).map(l => Array.isArray(l) ? { m: l[0], k: l[1] > 0 ? 'good' : l[1] < 0 ? 'bad' : null, x: l[2] } : l);
+    if (Array.isArray(f.was)) { o.was = {}; POP_KEYS.forEach((t, i) => { if (t !== 'soldiers') o.was[t] = f.was[i] || 0; }); }
+    if (!o.wife) o.wife = null;
+    if (!o.kids) o.kids = [];
+    return o;
+  });
+  return { rs: d.rs, next: d.next || 1, nat: d.nat || {}, list };
 }
