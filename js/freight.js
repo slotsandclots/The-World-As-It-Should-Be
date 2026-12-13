@@ -1,5 +1,5 @@
 'use strict';
-// Real freight, step 1 (ROADMAP 14o, "Real freight: goods that travel"): lanes and distance, as accounting.
+// Real freight (ROADMAP 14o, "Real freight: goods that travel"): lanes and distance (step 1), and carriage that costs and takes time (step 2).
 //
 // Every bilateral trade flow (tradeflows.js) is given the way its goods physically go, from the seller's
 // market (its capital) to the buyer's: overland by railway where the lines are built (railnet.js, the same
@@ -9,17 +9,25 @@
 // Each lane gets its distance, its days on the way and its cost of carriage per ton, by the era's ships,
 // trains and roads; and the tons it carries, from what each good weighs for its value.
 //
-// Accounting only (step 1): nothing here is charged or delayed yet, the economy reads none of it, it draws
-// no random numbers, and fingerprints are unchanged (a test checks). Step 2 charges the carriage into prices
-// and holds goods in transit; until then the map's ships and trains (maplife.js) are these shipments,
-// sailing the lanes worked out here with what they carry.
+// Step 2 charges it (below, "carriage charged, paid and waited for"): the week's market (economy.js) asks freight
+// what carrying each pair's goods costs at the carriers' own prices; the buyer pays the world price plus that
+// carriage, buyers lean to the sellers whose goods land cheapest, carriage dearer than the goods leaves them unbought,
+// and every dollar of it is a carrier's income: the crews' and dockers' work bought as carriage, the coal, oil and
+// fodder burned bought on the carriers' markets, the rail tolls paid into the line funds, and what is carried by
+// foreign hands paid abroad in foreign currency. Goods bought abroad are in transit, the buyer's, for their days on
+// the way. The monthly lanes below (tickFreight) stay accounting for the map and the trade screen, and the map's
+// ships and trains (maplife.js) are those shipments, sailing the lanes worked out here with what they carry.
 //
 // game._freight = { m, year, level, lanes: [lane], straits: [{ id, name, v, t, share }], tot }   (monthly; tot.unrouted counts
-//   the value of flows with no way to go, which the economy still trades: step 2 will stop them)
+//   the value of flows with no way to go: since step 2 the market trades none, so it stays empty)
 //   lane = { a, b, mode: 'sea'|'rail'|'road', km, days, perTon, t, v, cost, goods: { gi: tons }, pa, pb, ch: [ids], via: [names],
 //            seaKm, landKm, railKm, roadKm }
-//   t tons a month, v value a month (billions, at world prices), cost carriage a month (billions).
-// Transient: rebuilt from the first month after a game is loaded. Routes over the world are cached per world.
+//   t tons a month, v value a month (billions, at world prices), cost carriage a month (billions, at the carriers'
+//   prices), perTon dollars a ton, carriers the nations that carry it.
+// Saved with each nation (econ): transit { good: units on the way }, carriage { paid, abroad, earned, toll, by },
+//   landed { good: [carriage a unit, share of the world price, main seller] }, freightD { good: carriers' purchases }.
+// game._freight is transient: rebuilt from the first month after a game is loaded. Routes over the world are cached
+// per world; the carriage between markets (freightRates) per game, by a signature of what it depends on.
 
 const FREIGHT = {
   // A generated map's scale comes from its people: the game settles a land tile as densely on a generated map as on
@@ -979,7 +987,7 @@ function freightWeigh(FX, gi, sellers, buyers, wp) {
   }
   for (const s of sellers) {
     let r = 0;
-    if (need > 0) { for (const b of buyers) if (b[1] > 0) r += b[1] * freightLandWeight(FX, s[0], b[0], tpu, wp); r /= need; } else r = 1;
+    if (need > 0) { for (const b of buyers) if (b[1] > 0) r += b[1] * freightLandWeight(FX, s[0], b[0], tpu, wp); r /= need; } else r = buyers.length ? 0 : 1;
     s[2] *= r;
     if (r > 0) exportable += s[1];
   }

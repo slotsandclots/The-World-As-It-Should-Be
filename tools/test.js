@@ -2957,7 +2957,7 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
   assert(r.gpBuy === 0 || Math.abs(r.shares - 1) < 1e-9, 'partner shares for a good sum to 1');
 });
 
-test('real freight (14o step 1): every flow gets a way, distance, days and carriage, and the economy is unchanged', () => {
+test('real freight (14o step 1): every flow gets a way, distance, days and carriage, and the monthly lanes change nothing', () => {
   const code = `(() => {
     const g = createGame('freight', { size: 'small', countries: 12, model: 'archipelago' }); setPlayer(g, 0);
     for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
@@ -2966,7 +2966,7 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
   const withFreight = run(code);
   const B = loadGame(); B.run('tickFreight = null;');
   const without = B.run(code);
-  assert(withFreight.digest === without.digest, 'the game must come out identical with and without the freight accounting');
+  assert(withFreight.digest === without.digest, 'the game must come out identical with and without the monthly lanes (the market charges carriage itself)');
   const r = run(`(() => {
     const g = createGame('freight', { size: 'small', countries: 12, model: 'archipelago' }); setPlayer(g, 0);
     for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
@@ -3004,6 +3004,66 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
   assert(!r.legsBad.length && r.legsOk > 0, 'the drawn way runs from market to market by the lane\'s mode: ' + r.legsBad.join('; '));
   assert(r.straits > 0 && r.shares, 'an archipelago\'s trade passes straits, each carrying a share of the world\'s trade: ' + r.straits);
   assert(r.share > 0 && r.share < 2 && r.days > 1 && r.days < 120, 'carriage and days are in a sane range: ' + [r.share, r.days]);
+});
+
+test('real freight (14o step 2): carriage is charged to the buyer, paid to real carriers, leans trade to nearer sellers, and goods wait in transit', () => {
+  const r = run(`(() => {
+    const g = createGame('freight2', { size: 'small', countries: 12, model: 'continents' }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const al = g.countries.filter(c => c.alive);
+    let paid = 0, abroad = 0, earned = 0, byOwn = 0, carriersBuy = 0, tolls = 0, net = 0, landedOk = 0, landedN = 0, transitV = 0, impV = 0, bad = [];
+    for (const c of al) {
+      const C = c.econ.carriage;
+      if (!C) continue;
+      paid += C.paid; abroad += C.abroad; earned += C.earned; tolls += C.toll; net += C.earned - C.abroad;
+      for (const [k, v] of C.by) if (k === c.id) byOwn += v;
+      if (c.econ.freightD) carriersBuy += c.econ.freightD.transport;
+      for (const gk of GOOD_KEYS) {
+        const im = c.econ.imports[gk] || 0, wp = g.worldMarket.prices[gk];
+        if (im > 0) { impV += im * wp; landedN++; const L = c.econ.landed && c.econ.landed[gk]; if (L && L[0] > 0 && L[1] > 0) landedOk++; }
+        if (c.econ.transit && c.econ.transit[gk] > 0) transitV += c.econ.transit[gk] * wp;
+      }
+    }
+    // Who sells to whom: the market's flows against the old even split of each pool (every buyer from every seller by
+    // its share of sales), carriage a ton at the same prices.
+    const R = freightRates(g), n = R.n, A = freightAllocOf(g);
+    const cost = (a, b) => { const r = R.pairs[a * n + b]; return r ? freightTonCost(g, r.parts) : null; };
+    let made = 0, madeT = 0, even = 0, evenT = 0;
+    const ex = {}, im = {};
+    for (const k in A) {
+      const [a, b, gi] = k.split(':').map(Number), q = A[k], t = q * freightTonsPerUnit(gi), f = cost(a, b);
+      if (f == null) { bad.push('no way ' + k); continue; }
+      made += t * f; madeT += t;
+      (ex[gi] = ex[gi] || {})[a] = (ex[gi][a] || 0) + q; (im[gi] = im[gi] || {})[b] = (im[gi][b] || 0) + q;
+    }
+    for (const gi in ex) {
+      const X = Object.values(ex[gi]).reduce((s, x) => s + x, 0);
+      for (const b in im[gi]) for (const a in ex[gi]) {
+        if (+a === +b) continue;
+        const q = im[gi][b] * ex[gi][a] / X, f = cost(+a, +b);
+        if (f == null) continue;
+        const t = q * freightTonsPerUnit(+gi); even += t * f; evenT += t;
+      }
+    }
+    // A buyer far from every seller wants nothing it cannot have carried; a seller no buyer can reach sells nothing.
+    const FX = { n: 2, ton: new Float64Array([-1, -1, -1, -1]), keep: new Float64Array(2) };
+    const cut = freightWeigh(FX, 0, [[0, 10, 1]], [[1, 5]], 20);
+    // Carriage dearer than the goods leaves less of them wanted than a short haul does.
+    const FY = { n: 3, ton: new Float64Array([-1, 0, 5, 0, -1, -1, 0, -1, -1]), keep: new Float64Array(3) };
+    freightWeigh(FY, GOOD_KEYS.indexOf('coal'), [[0, 10, 1]], [[1, 5], [2, 5]], GOODS.coal.base);
+    return { paid, abroad, earned, net, byOwn, carriersBuy, tolls, landedOk, landedN, transitV, impV, bad: bad.slice(0, 3), madeAvg: made / madeT, evenAvg: even / evenT,
+      cut: [cut.need, cut.exportable, FX.keep[1]], keepNear: FY.keep[1], keepFar: FY.keep[2], lanes: g._freight.lanes.length };
+  })()`);
+  assert(r.paid > 0 && r.earned > 0, 'carriage is paid and earned: ' + JSON.stringify(r));
+  assert(Math.abs(r.net) < 1e-9 + 1e-6 * r.paid, 'every dollar paid abroad for carriage is earned by a carrier abroad: ' + r.net);
+  assert(Math.abs(r.paid - r.abroad - r.byOwn) < 1e-6 * r.paid, 'what is not paid abroad is paid to our own carriers: ' + [r.paid, r.abroad, r.byOwn]);
+  assert(r.carriersBuy > 0, 'the carriers buy their crews’ work as carriage');
+  assert(!r.bad.length, 'every flow the market made has a way to go: ' + r.bad.join('; '));
+  assert(r.landedOk === r.landedN && r.landedN > 0, 'every import carries its freight into the price at home: ' + [r.landedOk, r.landedN]);
+  assert(r.transitV > 0 && r.transitV < r.impV * 4, 'goods bought abroad wait in transit, a few weeks of imports: ' + [r.transitV, r.impV]);
+  assert(r.madeAvg < r.evenAvg, 'buyers lean to sellers whose goods land cheaper: ' + [r.madeAvg, r.evenAvg]);
+  assert(r.cut[0] === 0 && r.cut[1] === 0 && r.cut[2] === 0, 'no way to go, no trade: ' + r.cut);
+  assert(r.keepNear === 1 && r.keepFar < 0.9, 'dear carriage leaves less wanted abroad, free carriage none: ' + [r.keepNear, r.keepFar]);
 });
 
 test('the Trade screen helpers name each shortage’s causes and change nothing', () => {
