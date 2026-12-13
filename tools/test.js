@@ -8540,10 +8540,14 @@ test('price controls (4c step 7): fixed prices hold in the shops, queues form, a
     for (let m = 0; m < 12; m++) { tick(g); g.pending.length = 0; }
     const c = g.countries.find(x => x.alive && GOOD_KEYS.some(k => x.econ.prices[k] > GOODS[k].base * 1.3));
     const k = GOOD_KEYS.find(k => c.econ.prices[k] > GOODS[k].base * 1.3), E = c.econ;
+    // No trust holds this good back in either world: under a fixed price a trust's hold no longer pays, so it would
+    // release its idle works and the controlled world would be better supplied than the copy (14b step 5).
+    const noTrust = (w, cc) => { for (const f of cc.firms || []) for (const t of Object.keys(f.trust || {})) if (f.trust[t].g === k) endTrust(w, cc, f, t); };
+    noTrust(g, c);
     // A copy of the same world without the controls, to compare against.
     const h = deserializeGame(serializeGame(g)), hc = h.countries[c.id];
     c.laws.prices = 'all';
-    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; tick(h); h.pending.length = 0; }
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; noTrust(g, c); tick(h); h.pending.length = 0; noTrust(h, hc); }
     const f0 = hc.econ.fulfill[k], d0 = hc.econ.D[k], d1 = E.D[k];
     const cap = priceCapOf(c, k), B = E.black && E.black[k], S = priceControlSummary(c);
     const shop = E.prices[k], free = E.pFree && E.pFree[k], f1 = E.fulfill[k];
