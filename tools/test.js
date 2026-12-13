@@ -1494,7 +1494,9 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const ca = a.countries[0], cb = b.countries[0];
     // Both at war with the same neighbor (mobilization lasts only in war); only one mobilizes.
     const n = getNeighbors(a, 0)[0]; declareWar(a, 0, n); declareWar(b, 0, n);
-    const army0 = ca.army; ca.mobilized = true; ca.policy.military = Math.min(30, ca.policy.military * 3);
+    // Both raise the same military budget, so the only difference is the call-up: more spending alone hires hands
+    // (the orders, their freight and carriers), which would hide the men the call-up takes out of work (as in #399).
+    const army0 = ca.army; ca.mobilized = true; ca.policy.military = cb.policy.military = Math.min(30, ca.policy.military * 3);
     // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
     // Only provinces both games still hold: the two wars can go differently (a lost province takes its workers with it).
     const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
