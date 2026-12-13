@@ -149,7 +149,7 @@ Object.assign(UI, {
     for (const M of K.matches || []) {
       if (!mine(M.pa) && !mine(M.pb)) continue;
       const a = K.people[M.pa], b = K.people[M.pb];
-      rows.push(`<div class="small">✉ ${M.st === 'asked' ? `An envoy of ${cn(M.a)} offers ${nm(a)} for ${nm(b)}${isFinite(M.due) ? `; the answer is due ${esc(gameDate(g, M.due))}` : '; the answer waits on us'}.` : `${nm(a)} and ${nm(b)} are betrothed; the wedding is set for ${esc(gameDate(g, M.due))}.`}</div>`);
+      rows.push(`<div class="small">✉ ${M.st === 'asked' ? `An envoy of ${cn(M.a)} offers ${nm(a)} for ${nm(b)}${M.wait == null ? `; the answer is due ${esc(gameDate(g, M.due))}` : '; the answer waits on us'}.` : `${nm(a)} and ${nm(b)} are betrothed; the wedding is set for ${esc(gameDate(g, M.due))}.`}</div>`);
     }
     if (h.status === 'reigning' && h.seat === c.id) {
       for (const B of g.countries) {

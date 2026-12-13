@@ -46,8 +46,19 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
     logNews = (game, text, kind, ids) => { if (/^(The (Queen|King) of .* has died|(Queen|King) .* has died at age)/.test(text)) crownDeaths++; keepNews(game, text, kind, ids); };
     const mon0 = g.countries.filter(c => c.alive && isMon(c)).length;
     let monMonths = 0, absMonths = 0, legA = 0, stabA = 0, legC = 0, stabC = 0, constMonths = 0, noHeir = 0, regencyMonths = 0, childCrown = 0;
+    // Royal marriages (step 3): relations between pairs of monarchies with a marriage standing and without, sampled yearly;
+    // alliances and wars between married pairs; claims that are a cause.
+    let relWed = 0, nWed = 0, relUnwed = 0, nUnwed = 0, allyWed = 0, allyUnwed = 0, causeYears = 0;
     for (let m = 0; m < ${YEARS} * 12; m++) {
       tick(g); g.pending.length = 0;
+      if (g.month % 12 === 0 && g.kin && typeof dynasticTies === 'function') {
+        const mons = g.countries.filter(c => c.alive && isMon(c));
+        for (let i = 0; i < mons.length; i++) for (let j = i + 1; j < mons.length; j++) {
+          const a = mons[i], b = mons[j], r = relation(g, a.id, b.id), al = a.allies.includes(b.id) ? 1 : 0;
+          if (dynasticTies(g, a.id, b.id).length) { relWed += r; nWed++; allyWed += al; } else { relUnwed += r; nUnwed++; allyUnwed += al; }
+        }
+        for (const a of g.countries) for (const b of g.countries) if (a.alive && b.alive && a !== b) { const x = dynasticClaim(g, a, b); if (x && x.cause) causeYears++; }
+      }
       for (const c of g.countries) {
         if (!c.alive || !isMon(c)) continue;
         monMonths++;
@@ -92,6 +103,14 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
       royalHouses: royal.length, reigningHouses: reigning.length,
       livingPerReigningHouse: reigning.length ? reigning.reduce((s, h) => s + living(h), 0) / reigning.length : null,
       records: R.length,
+      matchesProposed: (g.stats.matches || {}).proposed || 0, matchesRefused: (g.stats.matches || {}).refused || 0,
+      weddings: (g.stats.matches || {}).weddings || 0, alliancesByMarriage: (g.stats.matches || {}).allied || 0,
+      tiesBrokenByWar: (g.stats.matches || {}).ended_war || 0, annulled: (g.stats.matches || {}).ended_annulled || 0,
+      foreignHeirs: (g.stats.matches || {}).foreignHeirs || 0, crownsDenied: g.chronicle.filter(r => r.t === 'crownDenied').length,
+      claimCauseYears: causeYears,
+      relMarriedPairs: nWed ? relWed / nWed : null, relUnmarriedPairs: nUnwed ? relUnwed / nUnwed : null,
+      alliedMarriedPairs: nWed ? allyWed / nWed : null, alliedUnmarriedPairs: nUnwed ? allyUnwed / nUnwed : null,
+      marriedPairYears: nWed,
     }; })()`);
   worlds.push(w);
   console.log(`  ${w.seed}: monarchies ${w.monarchiesStart} -> ${w.monarchiesEnd}, ${w.monarchyYears.toFixed(0)} monarchy-years, deaths on the throne ${w.crownDeaths} (in the house ${w.inHouse}, no heir ${w.crises}, regencies ${w.regencies}), regime changes ${w.regimeChanges}`);

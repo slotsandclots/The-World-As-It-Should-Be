@@ -289,7 +289,7 @@ function acceptMatch(game, c, ctx, ally) {
   const M = matchOf(game, ctx);
   if (!M) return '';
   const F = game.countries[M.a];
-  M.st = 'betrothed'; M.due = game.month + MATCH.BETROTHAL;
+  M.st = 'betrothed'; M.due = game.month + MATCH.BETROTHAL; delete M.wait;
   const K = game.kin, a = K.people[M.pa], b = K.people[M.pb];
   houseRecord(game, kinHouse(game, a.house), 'betrothed', [a, b]);
   houseRecord(game, kinHouse(game, b.house), 'betrothed', [b, a]);
@@ -347,7 +347,7 @@ function answerMatch(game, M) {
   const ctx = { from: M.a, match: M.id, _setup: true };
   if (B.id === game.player) {
     if (game.pending.some(p => p.type === 'event' && (eventById(p.id) || {}).approach)) { M.due = game.month + 1; return; }
-    M.due = Infinity; // waits for the player's answer
+    M.wait = game.month; // waits for the player's answer (the envoy gives up after two years)
     presentEvent(game, B, ev, ctx);
     return;
   }
@@ -630,14 +630,15 @@ function tickMatches(game) {
     const ok = a && b && a.died == null && b.died == null && A && B && A.alive && B.alive && !atWarWith(game, A.id, B.id) &&
       kinHouse(game, a.house) === royalHouseOf(game, A) && kinHouse(game, b.house) === royalHouseOf(game, B);
     const free = p => { const s = kinPerson(game, p.spouse); return !s || s.died != null; };
-    if (!ok || !free(a) || !free(b)) {
+    const lapsed = M.wait != null && M.st === 'asked' && game.month - M.wait > 2 * RHYTHM.YEAR;
+    if (!ok || !free(a) || !free(b) || lapsed) {
       K.matches = K.matches.filter(x => x !== M);
       if (a && b) houseRecord(game, kinHouse(game, a.house), 'matchOff', [a, b]);
       if (M.st === 'asked' && B && B.id === game.player) for (let i = game.pending.length - 1; i >= 0; i--) { const P = game.pending[i]; if (P.type === 'event' && P.id === 'royalMatch' && P.ctx && P.ctx.match === M.id) game.pending.splice(i, 1); }
       if (game.player != null && (M.a === game.player || M.b === game.player) && a && b) toastPlayer(game, `The match of ${a.first} ${a.last} and ${b.first} ${b.last} is off.`, 'info');
       continue;
     }
-    if (game.month < M.due) continue;
+    if (game.month < M.due || M.wait != null) continue;
     if (M.st === 'asked') answerMatch(game, M);
     else if (M.st === 'betrothed') { K.matches = K.matches.filter(x => x !== M); wed(game, M); }
   }
