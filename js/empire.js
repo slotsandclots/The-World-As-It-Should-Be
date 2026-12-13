@@ -204,8 +204,12 @@ function releaseNation(game, fromId, coreId, opts) {
   if (!provs.length) return { ok: false, msg: 'There is no land to release.' };
   const reviving = !N.alive;
   if (reviving) resetNation(game, N, opts.gov || F.gov, F);
+  const unborn = reviving && N.unborn, moved = provs.reduce((s, p) => s + (p.pop || 0), 0), share = clamp(moved / Math.max(1, F.pop || moved), 0.01, 0.95);
   for (const p of provs) { p.conquered = null; transferProvince(game, p.id, coreId); p.conquered = null; }
   N.capital = provs.slice().sort((a, b) => b.pop - a.pop)[0].id;
+  // A people's state that never existed (colonize.js, a state in waiting) has no economy yet: it is seeded from
+  // its provinces and its share of the old owner's, as a state born in a civil war is (civilwar.js).
+  if (unborn && typeof seedSplitEcon === 'function') seedSplitEcon(game, N, F, share);
   if (reviving) { refreshAll(game); finishNation(game, N, F); }
   setRel(game, fromId, coreId, Math.max(relation(game, fromId, coreId), 40));
   F.infamy = Math.max(0, (F.infamy || 0) - provs.length * 2);
@@ -233,6 +237,12 @@ function resetNation(game, N, gov, patron) {
   N.cabinet = {}; N.generals = []; N.dissidents = []; N.heir = null; N.monarch = null;
   N.movements = null;
   N.wound = null; N.revanchism = 0; N.treaty = null; N.figures = null; N.bled = 0; N.extDebt = null; N.extDefaulted = null;
+  // Nothing of the dead state's own undertakings carries over (as changeGovernment clears them): its plan, a change
+  // of the state or a removal under way and their waits, its regency, reform, promise and the crown's standing,
+  // and its border stance toward refugees (regimes.js, regimebid.js, removal.js, houses.js, refugees.js).
+  N.fyp = null; N.fypResult = null; N.regimeBid = null; N.lastRegimeTry = null; N.removalAt = null; N.reform = null;
+  N.regency = null; N.coupProofMonths = 0; N.juntaPromise = gov === 'junta' ? 72 : null; N.crownPop = gov === 'constMonarchy' ? 60 : null;
+  delete N.refugeeStance; delete N.refugeeStanceUntil; delete N.refugeeStancePrev; delete N.refHome;
   // A reborn nation starts its payments afresh: reserves are re-seeded from its new economy (payments.js).
   if (N.econ) { N.econ.reserves = null; N.econ.avgBill = null; N.econ.fx = 1; N.econ.fxNom = 1; N.econ.importSqueeze = 0; N.econ.payCrisis = null; N.econ.parity = null; N.econ.attack = null; N.econ.defended = null; N.econ.fxCrisis = 0; N.econ.fxHist = null; N.econ.goldFlow = 0; N.econ.bankAbroad = 0; N.econ.stateFx = 0; N.econ.sqAvg = 0; N.econ.importWant = 0; N.econ.exportEarn = null; }
   if (N.econ && patron.econ) N.econ.tech = Math.max(N.econ.tech, patron.econ.tech * 0.85);
