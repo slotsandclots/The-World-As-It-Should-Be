@@ -198,6 +198,7 @@ Eleven exist today; the rest borrow one of them. A scene plate covers every even
 - `finance` (Banking): a banker's ledger with stacked coins and a cash box.
 - `medicine` (Doctors): a doctor's leather bag with a brown medicine bottle.
 - `domestic` (Domestic Service): a servant's brass call bell beside a folded apron.
+- `power` (Electric Power): a glass electric light bulb with a glowing carbon filament, a coil of copper wire beside it.
 
 ## Buildings (assets/buildings/<building>.webp)
 
@@ -236,3 +237,6 @@ Eleven exist today; the rest borrow one of them. A scene plate covers every even
 - `bank` (Banks): banks seen as a small vignette: a town street front with its people at work.
 - `practice` (Doctors' Practices): doctors' practices seen as a small vignette: a town street front with its people at work.
 - `servants` (Domestic Service): domestic service seen as a small vignette: a town street front with its people at work.
+- `powerStation` (Coal Power Station): a coal power station seen as a small vignette: a brick works with a chimney, making electric power.
+- `oilStation` (Oil Power Station): a oil power station seen as a small vignette: a brick works with a chimney, making electric power.
+- `hydroDam` (Hydroelectric Dam): a hydroelectric dam seen as a small vignette: a brick works with a chimney, making electric power.
