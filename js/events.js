@@ -676,7 +676,7 @@ const EVENTS = [
   },
   {
     id: 'succession', kind: 'expression', title: 'A Disputed Succession', weight: 2,
-    cond: (game, c) => c.gov === 'absMonarchy' && c.leader.age >= 66 && c.heir && (c.generals || []).length > 0 && !getFlag(game, 'succ:' + c.leader.id),
+    cond: (game, c) => c.gov === 'absMonarchy' && !c.regency && c.leader.age >= 66 && c.heir && (c.generals || []).length > 0 && !getFlag(game, 'succ:' + c.leader.id),
     speaker: (game, c) => c.heir,
     text: (game, c) => { const gen = (c.generals || []).slice().sort((a, b) => b.ambition - a.ambition)[0]; return `${c.leader.name} is ${c.leader.age} and failing. The court whispers that ${c.heir.name}, aged ${c.heir.age}, is not ready, and ${gen.name} lets it be known that the army would prefer a firmer hand.`; },
     options: [
@@ -767,7 +767,7 @@ function runScheduledEvents(game, c) {
 // CHANCE_BOOST: once a nation is quiet, chances to take (`chance: true`) weigh this much more in the draw.
 const EVENT_CADENCE = { BASE: 0.08, QUIET_AFTER: 3, RAMP: 0.03, MAX: 0.35, CHANCE_BOOST: 3 };
 // What the player is asked to decide (the pending items with a choice in them).
-const DECISION_TYPES = new Set(['event', 'election', 'movement', 'uprising', 'civilWarChoice', 'secession', 'deposed', 'allyCall', 'peaceOffer', 'blocInvite', 'payCrisis', 'debtCrisis', 'currencyRun', 'bankRescue', 'diploOffer']);
+const DECISION_TYPES = new Set(['event', 'election', 'movement', 'uprising', 'civilWarChoice', 'secession', 'deposed', 'allyCall', 'peaceOffer', 'blocInvite', 'payCrisis', 'debtCrisis', 'currencyRun', 'bankRescue', 'diploOffer', 'powerCrisis']);
 // Months since the player last had something to decide.
 function quietMonths(game) { return Math.max(0, game.month - (game.lastDecision != null ? game.lastDecision : 0)); }
 // The monthly chance of an everyday event after this many quiet months.
