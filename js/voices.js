@@ -215,7 +215,7 @@ function peopleVoices(game, c, max) {
     if (n('shop')) up.push(`${n('shop')} peasants bought a shop of their own`);
     if (n('land')) up.push(`${n('land')} peasants bought land`);
     if (n('works')) up.push(`${n('works')} artisans bought into a works`);
-    if (n('schooled')) up.push(`${n('schooled')} children of workers and laborers who learned to read took clerks' desks`);
+    if (n('schooled')) up.push(`${n('schooled')} children of workers, artisans and laborers who learned to read took clerks' desks`);
     if (n('ruined')) down.push(`${n('ruined')} owners ruined fell to a clerk's desk or a craft`);
     if (n('foreclosed')) down.push(`${n('foreclosed')} landowners lost their estates and went back to the land`);
     if (n('dismissed')) down.push(`${n('dismissed')} officials dismissed joined the clerks`);
