@@ -65,6 +65,7 @@ const MAP_MODES = {
   trade: { name: 'Trade', legend: '' },
   wars: { name: 'Wars', legend: '' },
   capital: { name: 'Capital', legend: '' },
+  spheres: { name: 'Spheres', legend: '' },
 };
 
 // Hunger map mode: famine dark red; else how near famine hunger has come, from the poor's food; blue where refugees shelter.
@@ -567,6 +568,15 @@ class MapRenderer {
         return pos.netRatio >= 0 ? mixRgb(neutral, [58, 172, 126], pos.netRatio) : mixRgb(neutral, [208, 72, 64], -pos.netRatio);
       }
       case 'wars': { const s = warMapSides(game).side.get(c.id); return s ? s.rgb : WAR_NEUTRAL; }
+      case 'spheres': {
+        // Each power in its own colour; the nations in its sphere in a wash of it, deeper the more it holds them (spheres.js).
+        const grey = [95, 98, 110];
+        if (typeof spherePatron !== 'function') return grey;
+        const rec = sphereRecord(game, c.id);
+        if (rec) return mixRgb(grey, this.politicalColor(game, game.countries[rec.by]), rec.formal ? 0.8 : 0.35 + 0.45 * clamp((rec.inf || 0) / 60, 0, 1));
+        if (isGreatPower(game, c.id) || sphereOf(game, c.id).length) return this.politicalColor(game, c);
+        return grey;
+      }
       case 'blocs': {
         const eb = economicBloc(game, c.id), mb = militaryBloc(game, c.id);
         if (eb) return eb.color;
