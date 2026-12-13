@@ -9,7 +9,8 @@
 //      input availability. Peasants produce subsistence grain.
 //   2. Pops decide what to buy with last month's income: basic needs first,
 //      then everyday goods, then luxuries. The rest is saved.
-//   3. The state buys arms, fuel and construction materials with its budget.
+//   3. The state buys small arms, ammunition and artillery for its arsenal (arsenal.js), fuel and
+//      construction materials with its budget.
 //   4. Each national market trades its surplus/shortage with the world market;
 //      prices move toward demand/supply, and scarce goods are rationed.
 //   5. Buildings pay wages and profits; the state pays its employees and welfare;
@@ -49,7 +50,11 @@ const GOODS = {
   luxuries: { name: 'Luxuries', base: 90, cat: 'Consumer' },
   cannedFood: { name: 'Canned Food', base: 45, cat: 'Consumer' },
   fineClothes: { name: 'Fine Clothes', base: 80, cat: 'Consumer' },
-  arms: { name: 'Arms', base: 60, cat: 'Military' },
+  // Arms in stages (ROADMAP 14l step 3): the one "arms" good is three. The state buys them into the army's
+  // arsenal (arsenal.js), where they are held, worn out, fired off and lost, and the army's strength reads them.
+  smallArms: { name: 'Small Arms', base: 60, cat: 'Military' },
+  ammunition: { name: 'Ammunition', base: 50, cat: 'Military' },
+  artillery: { name: 'Artillery', base: 130, cat: 'Military' },
   // Services (ROADMAP 14m step 1): work done for people where they are. They cannot be shipped abroad, so each
   // nation's market for them clears at home (local), and they cannot be stocked: an hour a shop stands empty is lost.
   retail: { name: 'Shops', base: 35, cat: 'Services', local: true },
@@ -215,7 +220,11 @@ const BUILDINGS = {
   furnitureWorks: { name: 'Furniture Works', kind: 'Industry', out: { furniture: 31 }, in: { lumber: 18 }, jobs: FACTORY_JOBS, cost: 36000 },
   applianceFactory: { name: 'Appliance Factory', kind: 'Industry', out: { consumer: 24 }, in: { steel: 8, fuel: 6 }, jobs: FACTORY_JOBS, cost: 48000 },
   luxuryWorkshop: { name: 'Luxury Workshop', kind: 'Industry', out: { luxuries: 14 }, in: { fiber: 6, timber: 6 }, jobs: FACTORY_JOBS, cost: 36000 },
-  armsFactory: { name: 'Arms Factory', kind: 'Industry', out: { arms: 27 }, in: { steel: 14 }, jobs: FACTORY_JOBS, cost: 45000 },
+  // Arms in stages (14l step 3): rifles, pistols and machine guns from steel and seasoned wood; cartridges and
+  // shells from explosives and steel; guns from a heavy works that casts and bores steel over coal fires.
+  armsFactory: { name: 'Small Arms Works', kind: 'Industry', out: { smallArms: 27 }, in: { steel: 12, lumber: 3 }, jobs: FACTORY_JOBS, cost: 45000 },
+  munitionsWorks: { name: 'Munitions Works', kind: 'Industry', out: { ammunition: 32 }, in: { explosives: 8, steel: 6 }, jobs: FACTORY_JOBS, cost: 45000 },
+  gunFoundry: { name: 'Gun Foundry', kind: 'Industry', out: { artillery: 15 }, in: { steel: 18, coal: 6 }, jobs: FACTORY_JOBS, cost: 60000 },
   // The first batch of new goods (ROADMAP 14l step 2).
   cottonPlantation: { name: 'Cotton Plantation', kind: 'Agriculture', res: 'arable', out: { cotton: 42 }, in: { tools: 1.5, fertilizer: 1.5 }, jobs: FARM_JOBS, cost: 18000 },
   sheepFarm: { name: 'Sheep Farm', kind: 'Agriculture', res: 'pasture', out: { wool: 34 }, in: { grain: 3 }, jobs: FARM_JOBS, cost: 16000 },
@@ -267,10 +276,14 @@ const SOFT_GOODS = { transport: 0.15 };
 // mines and quarries. At full supply output is this much higher; without them the building works as before.
 // Paid for only as delivered, like any input.
 const BOOST_GOODS = { fertilizer: 0.2, explosives: 0.15 };
+// Boosts work on the land and in the ground only: in a factory the same goods are materials (a munitions works
+// cannot fill a shell without explosives, 14l step 3). The boost a good gives a building of this kind, or 0.
+const BOOST_KINDS = { Agriculture: true, Extraction: true };
+function boostAt(kind, g) { return BOOST_KINDS[kind] ? BOOST_GOODS[g] || 0 : 0; }
 // What a building's boosts add to its output at the supply shares given (f: good -> share of demand met).
-function boostOf(ins, f) {
+function boostOf(ins, f, kind) {
   let k = 1;
-  for (const g in ins) if (BOOST_GOODS[g]) k += BOOST_GOODS[g] * (f ? f[g] : 1);
+  for (const g in ins) { const b = boostAt(kind, g); if (b) k += b * (f ? f[g] : 1); }
   return k;
 }
 // Substitutes (4d; the owner's decision: the concrete way). Buildings that burn fuel can burn coal instead,
@@ -346,7 +359,7 @@ function makeMethod(t, sp, drive, first) {
   // Materials scale with output; tools and fuel run the machines (support goods are not materials), and
   // fertilizer and explosives (BOOST_GOODS, 14l) go by the field and the seam, not by the tonne, so machines
   // use as much of them as hand work and their boost multiplies the machines' larger output.
-  for (const g in d.in) ins[g] = ((SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out * (sp.mat && (g === 'coal' || g === 'fuel') ? sp.mat : 1)) * (sp.inF && sp.inF[g] != null ? sp.inF[g] : 1);
+  for (const g in d.in) ins[g] = ((SUPPORT_GOODS[g] && d.kind !== 'Industry') || boostAt(d.kind, g) ? d.in[g] : d.in[g] * sp.out * (sp.mat && (g === 'coal' || g === 'fuel') ? sp.mat : 1)) * (sp.inF && sp.inF[g] != null ? sp.inF[g] : 1);
   for (const g in ins) if (!(ins[g] > 0)) delete ins[g];
   let flex = ins.fuel && !d.in.coal ? ins.fuel : 0;
   for (const g in sp.extra) {
@@ -441,7 +454,7 @@ for (const k of BUILDING_KEYS) { const g = Object.keys(BUILDINGS[k].out)[0]; if 
 // A good's place in its chain, for the Market screen: what it is made from, and who uses it (14l).
 function goodChain(gk) {
   const b = PRODUCER_OF[gk], def = b && BUILDINGS[b];
-  const from = def ? Object.keys(def.in).filter(g => !SUPPORT_GOODS[g] && !BOOST_GOODS[g] && !SOFT_GOODS[g]).map(g => GOODS[g].name) : [];
+  const from = def ? Object.keys(def.in).filter(g => !SUPPORT_GOODS[g] && !boostAt(def.kind, g) && !SOFT_GOODS[g]).map(g => GOODS[g].name) : [];
   const usedBy = BUILDING_KEYS.filter(k => BUILDINGS[k].in[gk]).map(k => BUILDINGS[k].name);
   const tiers = Object.keys(NEEDS).filter(t => NEEDS[t].some(gr => gr.goods.includes(gk)));
   const state = (typeof STATE_WORKS !== 'undefined' && STATE_WORKS[gk]) || (typeof BUILD_MATERIALS !== 'undefined' && BUILD_MATERIALS[gk]);
@@ -510,6 +523,8 @@ function addWaterPower(game, P, h) {
 
 // Saves made before a good existed: its prices, stocks and flows start at their defaults.
 function migrateGoods(game) {
+  // The one arms good split in three (arsenal.js), before the goods a save lacks are filled in.
+  migrateArms(game);
   const { height, provOf, provinces } = game.world;
   if (provinces.some(p => p.res && (p.res.stone == null || (p.res.water == null && !p._waterDrawn)))) {
     const hsum = new Float32Array(provinces.length), cnt = new Float32Array(provinces.length);
@@ -676,7 +691,8 @@ function seedNewIndustries(game, c) {
   }
 }
 
-const STOCKPILE_GOODS = ['grain', 'coal', 'iron', 'oil', 'steel', 'fuel', 'arms'];
+// Arms are not held here: the army's own stocks are its arsenal (arsenal.js).
+const STOCKPILE_GOODS = ['grain', 'coal', 'iron', 'oil', 'steel', 'fuel'];
 // What building costs in materials (14l step 2: cement and sawn lumber where timber and steel were all).
 // Shares of the money: the infrastructure line spends 60% on materials (the rest is wages), construction 50%.
 const STATE_WORKS = { steel: 0.2, cement: 0.12, lumber: 0.08, timber: 0.08, tools: 0.08, explosives: 0.04 };
@@ -685,6 +701,17 @@ const STATE_WORKS_SHARE = Object.values(STATE_WORKS).reduce((a, b) => a + b, 0);
 const BUILD_MATERIALS = { steel: 0.18, cement: 0.1, lumber: 0.1, timber: 0.04, tools: 0.08 };
 const MAX_SUBSIDIES = 3;
 const MAX_EXPORT_BANS = 3;
+// The export-ban slots a set of bans takes: bans on the arms goods (rifles, cartridges, guns; arsenal.js) count as
+// one, as the one arms good did, so a ban on arms exports (strict neutrality) leaves room for a famine's grain ban.
+function banSlots(bans) {
+  let n = 0, arms = false;
+  for (const k in bans || {}) {
+    if (!bans[k]) continue;
+    if (typeof ARMS_GOODS !== 'undefined' && ARMS_GOODS.includes(k)) arms = true;
+    else n++;
+  }
+  return n + (arms ? 1 : 0);
+}
 
 // Seven economic & ownership models tied to LAW_CATS.economy.
 // Every field acts directly on real jobs, wages, profits, investment, hiring or trade openness.
@@ -812,7 +839,7 @@ function newCountryEcon(c) {
     stockpile: {}, stockBuy: {}, stockRelease: {}, stockPending: {}, exportBans: {}, subsidies: {},
     popType: zeroPops(), solType: zeroPops(), incType: zeroPops(), unempType: zeroPops(),
     avgSol: 50, strataSol: { lower: 50, middle: 50, upper: 50 }, unemployment: 0, literacy: 0.3,
-    popIdeo: { econ: 0, auth: 0 }, contentment: 0, armsRatio: 1, tradeBalance: 0, built: 0,
+    popIdeo: { econ: 0, auth: 0 }, contentment: 0, tradeBalance: 0, built: 0,
   };
 }
 
@@ -1675,7 +1702,10 @@ function planCountryEconomy(game, c, rng) {
   addGroup(pop * rural, 0.11);
   addGroup(pop * (1 - rural), 0.5 * T);
   const gdpM = pop * (rural * 0.11 + (1 - rural) * 0.6 * T);
-  D.arms += gdpM * c.policy.military / 100 * 0.35 / GOODS.arms.base;
+  // The arsenal's upkeep, as the budget can keep it (arsenal.js), and the police's carbines and cartridges.
+  const armsPlan = arsenalPlan(c.army || armyTarget(c), gdpM * c.policy.military / 100 * ARSENAL.BUDGET, null);
+  for (const g of ARMS_GOODS) D[g] += armsPlan.use[g];
+  for (const g in ARSENAL.POLICE) D[g] += gdpM * c.policy.police / 100 * ARSENAL.POLICE_SHARE * ARSENAL.POLICE[g] / GOODS[g].base;
   D.fuel += gdpM * c.policy.military / 100 * 0.15 / GOODS.fuel.base;
   for (const g in STATE_WORKS) D[g] += gdpM * c.policy.infrastructure / 100 * STATE_WORKS[g] / GOODS[g].base;
   // The doctors the health budget hires (14m step 2, stateservices.js).
@@ -1929,7 +1959,7 @@ function tickProduction(game, warmup) {
         // A works never wants for what it makes itself: a coal mine fires its engines with its own coal.
         const own = gg => def.out[gg] ? 1 : effF[gg];
         const f = g === 'fuel' ? fs * own('fuel') + (1 - fs) * own('coal') : own(g);
-        if (BOOST_GOODS[g]) boost += BOOST_GOODS[g] * f;
+        if (boostAt(bdef.kind, g)) boost += boostAt(bdef.kind, g) * f;
         else if (SOFT_GOODS[g]) inF *= 1 - SOFT_GOODS[g] * (1 - f);
         // A machine works' tools are its spare parts: the parts it cannot get leave machines broken, the parts
         // it gets mend them (MACHINE_WEAR), and broken machines make nothing.
@@ -2005,8 +2035,12 @@ function tickProduction(game, warmup) {
     const buy = (g, k, line) => { if (line && !warmup) k = contractBuy(E, g, k, line); const q = k / P[g]; E.govQ[g] += q; E.D[g] += q; };
     // Grain bought last month for the starving (famine.js: relief, and the poor's savings spent on bread).
     if (E.famineGrain > 0) { E.D.grain += E.famineGrain; E.famineGrain = 0; }
-    buy('arms', G.military * 0.35, 'military');
-    buy('arms', G.police * 0.3, 'police');
+    // The army's orders for its arsenal (arsenal.js): what its men and guns lack and use up, as far as the arms
+    // share of the military budget pays for; what is delivered is paid for after the market (settleArsenal).
+    // The police buy carbines and cartridges with a share of their budget, as they always have.
+    const orders = armsOrders(game, c, warmup); // recorded as the army's contracts (contracts.js) there
+    for (const g of ARMS_GOODS) { E.govQ[g] += orders[g]; E.D[g] += orders[g]; }
+    for (const g in ARSENAL.POLICE) buy(g, G.police * ARSENAL.POLICE_SHARE * ARSENAL.POLICE[g], 'police');
     buy('fuel', G.military * 0.15, 'military');
     // The health budget buys the doctors' work from the practices (14m step 2, stateservices.js).
     if (G.health > 0) buy('medicine', G.health);
@@ -2103,7 +2137,7 @@ function tickAccounts(game, warmup) {
     for (const mk in METHOD_BY_KEY) {
       const def = METHOD_BY_KEY[mk];
       let pva = 0;
-      const ins = inputsOf(E, mk), bk = boostOf(ins, null);
+      const ins = inputsOf(E, mk), bk = boostOf(ins, null, BUILDINGS[def.t].kind);
       for (const g in def.out) pva += def.out[g] * P[g] * bk;
       for (const g in ins) pva -= ins[g] * PC[g];
       pvaMap[mk] = pva;
@@ -2146,7 +2180,7 @@ function tickAccounts(game, warmup) {
       for (const g in outQ) { const q = outQ[g], sv = cf && LOCAL_GOODS[g] ? cf[g] ?? 1 : 1; rev += q * P[g] * sv; cash += q * P[g] * (cf ? cf[g] ?? 1 : 1); rva += q * GOODS[g].base * sv; }
       const burns = E._inMap && E._inMap[def.key];
       for (const g in inQ) {
-        const eff = Math.min(effF[g], SUPPORT_GOODS[g] || BOOST_GOODS[g] || SOFT_GOODS[g] || bdef.kind === 'Services' || (burns && g === 'coal') ? 1 : inF);
+        const eff = Math.min(effF[g], SUPPORT_GOODS[g] || boostAt(bdef.kind, g) || SOFT_GOODS[g] || bdef.kind === 'Services' || (burns && g === 'coal') ? 1 : inF);
         const q = inQ[g];
         inCost += q * eff * PC[g];
         rva -= q * eff * GOODS[g].base;
@@ -2674,8 +2708,8 @@ function tickAccounts(game, warmup) {
     E.landBase = E.landGross / 1e6; E.exciseBase = E.exciseGross / 1e6;
     E.stateProfit = E.stateProfitK / 1e6;
     E.subsidyCost = (E.subsidyK || 0) / 1e6;
-    const desiredArms = (E.gov.military * 0.35 + E.gov.police * 0.3) / GOODS.arms.base;
-    E.armsRatio = desiredArms > 0 ? clamp(E.govQ.arms * E.fulfill.arms / desiredArms, 0, 1.5) : 1;
+    // The arms the market delivered go into the arsenal; the army's stocks wear and are fired off in practice.
+    settleArsenal(game, c, warmup);
     if (E._careP) careTallyEnd(c);
   }
 }
@@ -3029,7 +3063,7 @@ function prospectOf(c, t, prov, going, knownMat) {
   // market cannot supply count as dearer than their price: a tool works where steel is short pays less (14j).
   // A boost (fertilizer, explosives, 14l) adds output as far as it can be had, and is bought only so far.
   const fm = E.fulfillS || E.fulfill, ful = E.fulfill;
-  const ins = inputsOf(E, rec.key), bk = boostOf(ins, ful);
+  const ins = inputsOf(E, rec.key), bk = boostOf(ins, ful, def.kind);
   // A power station sells to the load there is and the load that waits for it (14j step 3): the power drawn
   // now and the power works would draw if they could fit motors (E.powWant), against what the stations
   // standing and going up can send out, and this one more. It burns only for what it would sell.
@@ -3061,7 +3095,7 @@ function prospectOf(c, t, prov, going, knownMat) {
   // Far from the market, carriage costs more (13f step 2): investors see it in the province they weigh.
   const haul = prov && typeof haulFactor === 'function' ? haulFactor(prov) : 1;
   const isSvc = def.kind === 'Services';
-  for (const g in ins) cost += ins[g] * P[g] * load * (g === 'transport' ? haul : 1) * (BOOST_GOODS[g] ? (ful[g] ?? 1) : SOFT_GOODS[g] || isSvc ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? ful[g] ?? 1)));
+  for (const g in ins) cost += ins[g] * P[g] * load * (g === 'transport' ? haul : 1) * (boostAt(def.kind, g) ? (ful[g] ?? 1) : SOFT_GOODS[g] || isSvc ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? ful[g] ?? 1)));
   const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
   const price = constructionCost(c, t, false, knownMat) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(rec.i);
   const g0 = def._g0;
@@ -3184,7 +3218,7 @@ function methodReturn(c, m, hope) {
   const inList = m._inList;
   for (let ii = 0; ii < inList.length; ii++) {
     const g = inList[ii][0];
-    if (BOOST_GOODS[g]) continue;
+    if (boostAt(kind, g)) continue;
     const fg = g === 'fuel' ? fs * fOf('fuel') + (1 - fs) * fOf('coal') : fOf(g);
     if (SOFT_GOODS[g]) run *= 1 - SOFT_GOODS[g] * (1 - fg);
     else if (m.i > 0 && g === 'tools') run *= 1 - wearAt(fg);
@@ -3605,12 +3639,13 @@ function ownershipSummary(game, c) {
   const priv = m.id === 'cooperative' ? 0 : nonState;
   const activeSubs = m.canSubsidize ? Object.keys((c.econ && c.econ.subsidies) || {}).filter(k => c.econ.subsidies[k]) : [];
   const activeBans = Object.keys((c.econ && c.econ.exportBans) || {}).filter(k => c.econ.exportBans[k]);
+  const banSlotsUsed = banSlots(c.econ && c.econ.exportBans);
   return {
     model: m, total, state, priv, coop,
     stateShare: total > 0 ? state / total : (m.id === 'planned' ? 1 : 0),
     privShare: total > 0 ? priv / total : 0,
     coopShare: total > 0 ? coop / total : 0,
-    activeSubs, activeBans,
+    activeSubs, activeBans, banSlotsUsed,
   };
 }
 
@@ -3722,8 +3757,7 @@ function toggleExportBan(game, c, goodKey) {
     delete E.exportBans[goodKey];
     return { ok: true, msg: `Lifted export ban on ${GOODS[goodKey].name}.` };
   }
-  const active = Object.keys(E.exportBans).filter(k => E.exportBans[k]);
-  if (active.length >= MAX_EXPORT_BANS) return { ok: false, msg: `At most ${MAX_EXPORT_BANS} export bans may be active at once.` };
+  if (banSlots(Object.assign({}, E.exportBans, { [goodKey]: true })) > MAX_EXPORT_BANS) return { ok: false, msg: `At most ${MAX_EXPORT_BANS} export bans may be active at once.` };
   E.exportBans[goodKey] = true;
   return { ok: true, msg: `Export ban placed on ${GOODS[goodKey].name}: domestic supply stays home, while exporters lose foreign sales.` };
 }
@@ -3736,16 +3770,14 @@ function aiEconLevers(game, c) {
   E.exportBans = E.exportBans || {};
   E.subsidies = E.subsidies || {};
   // Grain export ban in severe food shortages; lift once food is plentiful.
-  if (E.fulfill.grain < 0.78 && !E.exportBans.grain && Object.keys(E.exportBans).length < MAX_EXPORT_BANS) E.exportBans.grain = true;
+  if (E.fulfill.grain < 0.78 && !E.exportBans.grain && banSlots(E.exportBans) < MAX_EXPORT_BANS) E.exportBans.grain = true;
   else if (E.exportBans.grain && E.fulfill.grain > 0.94) delete E.exportBans.grain;
-  // Release grain or arms stockpiles in a crisis/war; accumulate when flush.
+  // Release the grain stockpile in a crisis; accumulate when flush.
   if ((E.stockpile.grain || 0) > 10 && E.fulfill.grain < 0.85) releaseStockpile(game, c, 'grain');
-  if ((E.stockpile.arms || 0) > 10 && isAtWar(game, c.id) && E.fulfill.arms < 0.85) releaseStockpile(game, c, 'arms');
   E.stockBuy.grain = E.statePool > 25000 && E.fulfill.grain > 0.95 && (E.stockpile.grain || 0) < (E.D.grain || 20) * 3;
-  E.stockBuy.arms = E.statePool > 25000 && (c.policy.military >= 3.5 || (c.revanchism || 0) > 0.2) && (E.stockpile.arms || 0) < (E.D.arms || 15) * 3;
-  // Wartime arms factory subsidy if economic model allows it.
-  if (m.canSubsidize && isAtWar(game, c.id) && !E.subsidies.armsFactory && Object.keys(E.subsidies).length < MAX_SUBSIDIES) E.subsidies.armsFactory = true;
-  else if (E.subsidies.armsFactory && !isAtWar(game, c.id)) delete E.subsidies.armsFactory;
+  // A wartime subsidy for the munitions works, where the economic model allows it: shells are what a war eats.
+  if (m.canSubsidize && isAtWar(game, c.id) && !E.subsidies.munitionsWorks && Object.keys(E.subsidies).length < MAX_SUBSIDIES) E.subsidies.munitionsWorks = true;
+  else if (E.subsidies.munitionsWorks && !isAtWar(game, c.id)) delete E.subsidies.munitionsWorks;
   if (!m.canSubsidize) E.subsidies = {};
 }
 

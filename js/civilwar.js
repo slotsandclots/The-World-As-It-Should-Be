@@ -443,6 +443,8 @@ function seedSplitEcon(game, N, parent, popShare) {
         if (amt > 0) { E.stockpile[gk] = amt; PE.stockpile[gk] = Math.max(0, PE.stockpile[gk] - amt); }
       }
     }
+    // The arsenals and depots go with the land they stand on (arsenal.js).
+    if (PE.arsenal) { E.arsenal = zeroArms(); for (const g of ARMS_GOODS) { E.arsenal[g] = PE.arsenal[g] * popShare; PE.arsenal[g] -= E.arsenal[g]; } }
     E.gdpM = Math.max(1, (PE.gdpM || 1) * popShare);
     E.prevGdpM = E.gdpM;
     E.gdpRealM = Math.max(1, (PE.gdpRealM || PE.gdpM || 1) * popShare);
@@ -727,6 +729,8 @@ function mergeSplitEcon(W, L) {
       if (isFinite(LE.stockpile[gk]) && LE.stockpile[gk] > 0) { WE.stockpile[gk] = (WE.stockpile[gk] || 0) + LE.stockpile[gk]; LE.stockpile[gk] = 0; }
     }
   }
+  // The beaten side's rifles, shells and guns pass to the winner (arsenal.js).
+  mergeArsenal(W, L);
   if (isFinite(L.treasury) && L.treasury > 0) { W.treasury += L.treasury; L.treasury = 0; }
   if (typeof absorbTradeAccounts === 'function') absorbTradeAccounts(W, L);
 }
@@ -857,9 +861,9 @@ function backCivilWar(game, backer, target, silent) {
     backer.treasury -= money;
     target.treasury += money;
   }
-  const armsBoost = Math.min(armyTarget(target) * 0.22, Math.max(2000, backer.army * 0.08));
-  target.army += armsBoost;
-  if (target.econ) target.econ.armsRatio = Math.min(1.2, (target.econ.armsRatio || 1) + 0.15);
+  // The arms are real: rifles, shells and guns out of the backer's own arsenal, worth as much again as the
+  // funds, as far as a quarter of what it holds (arsenal.js). They arm the men that side has; they bring no men.
+  const sent = sendArms(backer, target, money * 1e6 / ((backer.econ && backer.econ.pl) || 1));
 
   addRel(game, backer.id, target.id, 25);
   if (other && other.alive) addRel(game, backer.id, other.id, -35);
