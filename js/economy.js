@@ -3596,16 +3596,21 @@ function mendBuildings(game, c, first) {
       // A named firm pays for its own levels from its cash, and borrows the rest from the nation's savings.
       const owe = [];
       if (side === 'private' && b.own) {
-        const pl = Math.max(1, b.level - (b.stateLvl || 0));
+        // The firms' shares of the private levels. A level worn through this month has closed (wearBuildings) before
+        // its firm's count is trimmed (firms.js), so the firms may hold more levels than stand: share by what they
+        // hold, and never pay more between them than the mending costs.
+        let held = 0;
+        for (const k in b.own) held += Math.max(0, b.own[k] || 0);
+        const pl = Math.max(1, b.level - (b.stateLvl || 0), held);
         for (const k in b.own) {
           const f = firms[k];
           if (!f) continue;
-          const part = cost * Math.min(1, b.own[k] / pl), cash = Math.min(Math.max(0, f.cash || 0), part);
+          const part = Math.min(cost * Math.max(0, b.own[k] || 0) / pl, Math.max(0, cost - paid)), cash = Math.min(Math.max(0, f.cash || 0), part);
           f.cash -= cash; paid += cash;
           if (part > cash) owe.push([f, part - cash]);
         }
       }
-      const rest = cost - paid, pay = Math.min(rest, room);
+      const rest = Math.max(0, cost - paid), pay = Math.min(rest, room);
       room -= pay; E[pool] -= pay; paid += pay;
       if (owe.length && rest > 0) for (const [f, o] of owe) f.debt = (f.debt || 0) + o * pay / rest;
       if (!(paid > 0)) break;

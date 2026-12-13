@@ -10112,7 +10112,13 @@ test('price controls (4c step 7): fixed prices hold in the shops, queues form, a
     // A copy of the same world without the controls, to compare against.
     const h = deserializeGame(serializeGame(g)), hc = h.countries[c.id];
     c.laws.prices = 'all';
-    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; noTrust(g, c); tick(h); h.pending.length = 0; noTrust(h, hc); }
+    // No building wears in either world over the six months (issue 354): with every price fixed, owners' profits
+    // fall and they mend less, so fewer laborers go to the building sites, and the controlled world's own fishers
+    // or miners keep more hands than the copy's; that, not the fixed price, would decide which world is better served.
+    const rate0 = WEAR.RATE; WEAR.RATE = 0;
+    for (const w of [g, h]) for (const p of w.world.provinces) for (const b of p.buildings) { b.worn = undefined; b.wornS = undefined; }
+    try { for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; noTrust(g, c); tick(h); h.pending.length = 0; noTrust(h, hc); } }
+    finally { WEAR.RATE = rate0; }
     const f0 = hc.econ.fulfill[k], d0 = hc.econ.D[k], d1 = E.D[k];
     const cap = priceCapOf(c, k), B = E.black && E.black[k], S = priceControlSummary(c);
     const shop = E.prices[k], free = E.pFree && E.pFree[k], f1 = E.fulfill[k];
