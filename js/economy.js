@@ -136,8 +136,10 @@ const NEEDS = {
 // Power in the home (wave 2 brief 12). A home burns power only once it is wired to the mains, and homes are
 // wired street by street, as the stations have power to spare for them: at most WIRE of a nation's homes a
 // year (wireHomes). Until then they light their rooms with lamp oil and coal as before (the everyday basket's
-// fuel). With Electronics known, a wired home runs appliances too and draws APPLIANCES times what light alone
-// takes. The homes waiting for the wires are customers a new station would find (E.powWant, prospectOf).
+// fuel). With Electronics known, wired homes buy appliances (the wireless, the refrigerator, the washing
+// machine) and draw up to APPLIANCES times what light alone takes: they too come into homes over years, as the
+// stations have power to spare (E.homeAppl, the share of wired homes running them, at most WIRE a year).
+// The homes waiting for the wires or the power are customers a new station would find (E.powWant, prospectOf).
 const HOME_POWER = { WIRE: 0.05, APPLIANCES: 2.5, DARK: 0.9, LIT: 0.97 };
 // The share of a full home's power a nation's homes draw: the share wired, times what they run.
 function homePower(c) {
@@ -145,7 +147,7 @@ function homePower(c) {
   return w > 0 ? w * homeAppliances(c) : 0;
 }
 // What a wired home runs: light alone, or appliances too once Electronics is known.
-function homeAppliances(c) { return typeof hasTech === 'function' && hasTech(c, 'electronics') ? HOME_POWER.APPLIANCES : 1; }
+function homeAppliances(c) { return 1 + (HOME_POWER.APPLIANCES - 1) * ((c.econ && c.econ.homeAppl) || 0); }
 // The luxury basket as it was before comforts and finery were told apart: only to read old saves' markets.
 const OLD_LUXURY_NEEDS = [{ goods: ['luxuries'], q: 0.002 }, { goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }, { goods: ['fineClothes'], q: 0.0008 }, { goods: ['paper'], q: 0.0003 }];
 // What people spend beyond everyday needs (65% of what is left; the rest is saved) goes first on comforts, up
@@ -2744,15 +2746,24 @@ function wireHomes(game, c, spare) {
   const E = c.econ;
   blackouts(game, c);
   if (!(typeof hasTech === 'function' && hasTech(c, 'electrification'))) return 0;
-  const w = E.homeWired || 0, gr = NEEDS.luxury.find(x => x.grid);
-  // What every comfort-buying home would draw on the mains, and the share that may be wired this month.
-  const full = (E._dL || 0) * gr.q * homeAppliances(c);
-  if (!(full > 0) || w >= 1) return 0;
-  const room = Math.min(1 - w, perYear(HOME_POWER.WIRE));
-  const now = Math.max(0, Math.min(spare, (E.powCap || 0) - ((E.D && E.D.power) || 0)));
-  const add = Math.min(room, now / full);
-  if (add > 0) E.homeWired = Math.min(1, w + add);
-  return Math.max(0, Math.min(1 - w, HOME_POWER.WIRE) * full - Math.max(0, spare));
+  const w = E.homeWired || 0, a = E.homeAppl || 0, gr = NEEDS.luxury.find(x => x.grid);
+  // What every comfort-buying home would draw on the mains with light alone, and the power to spare now.
+  const light = (E._dL || 0) * gr.q;
+  if (!(light > 0)) return 0;
+  let now = Math.max(0, Math.min(spare, (E.powCap || 0) - ((E.D && E.D.power) || 0)));
+  // More homes wired, as far as the power allows: each draws light, and appliances where the wired homes have them.
+  const per = light * homeAppliances(c), room = Math.min(1 - w, perYear(HOME_POWER.WIRE));
+  const add = per > 0 ? Math.min(room, now / per) : 0;
+  if (add > 0) { E.homeWired = Math.min(1, w + add); now -= add * per; }
+  let wait = Math.max(0, Math.min(1 - w, HOME_POWER.WIRE) * per - Math.max(0, spare));
+  // Appliances in the wired homes, once Electronics is known: each such home draws APPLIANCES - 1 times more.
+  if (typeof hasTech === 'function' && hasTech(c, 'electronics') && a < 1 && E.homeWired > 0) {
+    const more = light * E.homeWired * (HOME_POWER.APPLIANCES - 1), roomA = Math.min(1 - a, perYear(HOME_POWER.WIRE));
+    const addA = more > 0 ? Math.min(roomA, now / more) : 0;
+    if (addA > 0) E.homeAppl = Math.min(1, a + addA);
+    wait += Math.max(0, Math.min(1 - a, HOME_POWER.WIRE) * more - Math.max(0, spare - add * per));
+  }
+  return wait;
 }
 // Blackouts: where the stations meet less than HOME_POWER.DARK of the load, homes, trams and works go dark by
 // turns. The player hears of it when it begins and when the lights come back, with the reason: the load has
