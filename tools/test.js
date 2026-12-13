@@ -10223,6 +10223,7 @@ test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as 
     const litBefore = x.econ.fulfill.power;
     const before = x.econ._powBy ? x.econ._powBy.homes * Math.min(1, x.econ.fulfill.power) : 0;
     for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (BUILDINGS[b.t].power) b.level = Math.max(0, Math.floor(b.level * 0.2));
+    if (x.econ.projects) x.econ.projects = x.econ.projects.filter(pr => !BUILDINGS[pr.t].power);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
     const after = x.econ._powBy ? x.econ._powBy.homes * Math.min(1, x.econ.fulfill.power) : 0;
     const news = g.log.some(l => /^Blackouts/.test(l.text));
