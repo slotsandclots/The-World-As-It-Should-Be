@@ -10354,13 +10354,16 @@ test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as 
     const c = A[0], d = A[1], none = A[A.length - 1];
     for (const x of [c, d]) { ensureResearch(x); for (const id of ['assembly', 'deepMining', 'electrification']) if (!x.research.done.includes(id)) x.research.done.push(id); }
     // Trams are laid only in towns: each month, wherever a province's tram lines grew, it must be a town then. (A
-    // town that later shrinks a little below the mark keeps the lines it has; nothing tears them up.)
+    // town that later shrinks a little below the mark keeps the lines it has; nothing tears them up. Nor does a
+    // refit to trams ordered while it was a town stop when it dips below the mark before the work is done.)
     const tramLv = p => p.buildings.reduce((s, b) => s + (b.t === 'haulage' && recipeOf(b).mach === 'tram' ? b.level : 0), 0);
+    const refitting = x => (x.econ.retools || []).filter(r => r.t === 'haulage' && BUILDINGS.haulage.methods[r.m] && BUILDINGS.haulage.methods[r.m].mach === 'tram').map(r => r.prov);
     let tramsAstray = 0;
     for (let i = 0; i < 60; i++) {
       const before = new Map(); for (const x of [c, d]) for (const p of provincesOf(g, x.id)) before.set(p.id, tramLv(p));
+      const ordered = new Set([...refitting(c), ...refitting(d)]);
       tick(g); g.pending.length = 0;
-      for (const x of [c, d]) for (const p of provincesOf(g, x.id)) if (tramLv(p) > (before.get(p.id) || 0) && !methodFits(BUILDINGS.haulage.methods.find(m => m.mach === 'tram'), p)) tramsAstray++;
+      for (const x of [c, d]) for (const p of provincesOf(g, x.id)) if (tramLv(p) > (before.get(p.id) || 0) && !ordered.has(p.id) && !methodFits(BUILDINGS.haulage.methods.find(m => m.mach === 'tram'), p)) tramsAstray++;
     }
     // Homes are wired only where the nation knows Electrification, and draw power only as far as they are wired.
     const wired = Math.max(c.econ.homeWired || 0, d.econ.homeWired || 0);
