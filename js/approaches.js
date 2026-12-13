@@ -435,12 +435,12 @@ function tickApproaches(game) {
       const ev = eventById(kind);
       const ctx = Object.assign(ev.setup(game, c, { from: F.id }), { from: F.id, _setup: true });
       if (!ev.cond(game, c, ctx)) continue;
+      // One approach to the player at a time: another waits its turn (the asker tries again later, uncounted).
+      if (c.id === game.player && game.pending.some(p => p.type === 'event' && (eventById(p.id) || {}).approach)) continue;
       F.approached[kind] = game.month;
       const st = (game.stats = game.stats || {}).approaches = game.stats.approaches || {};
       st[kind] = (st[kind] || 0) + 1;
       if (c.id === game.player) {
-        // One approach at a time: another waits its turn (the asker tries again later).
-        if (game.pending.some(p => p.type === 'event' && (eventById(p.id) || {}).approach)) { F.approached[kind] = null; continue; }
         presentEvent(game, c, ev, ctx);
       } else aiCrisis(game, c, ev, ctx);
     }

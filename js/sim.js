@@ -689,6 +689,10 @@ function changeGovernment(game, c, newGov, how, opts) {
   // A new regime that wants gold still needs the reserves to back it (payments.js); otherwise money stays as it was.
   if (oldLaws && oldLaws.monetary && oldLaws.monetary !== 'gold' && c.laws.monetary === 'gold' && typeof goldBlocked === 'function' && goldBlocked(game, c)) c.laws.monetary = oldLaws.monetary;
   c.reform = null;
+  // A budget bill dies with the government that put it (budgetbill.js): its promises lapse, and a vote lost under
+  // the old order does not count toward bringing down the new one.
+  if (c.budgetBill && typeof settleBudgetPromises === 'function') settleBudgetPromises(game, c, false);
+  c.budgetBill = null; c.budgetLostVote = null;
   if (g.party === 'multi' && GOVS[old].party === 'multi') {
     // keep the existing party system
   } else {
