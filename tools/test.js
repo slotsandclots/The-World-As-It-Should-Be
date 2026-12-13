@@ -910,23 +910,30 @@ test('failures land on named firms and real banks; too big to fail; scandals (14
     out.closedFirst = held(c, f) < h0 && held(c, f) >= Math.floor(h0 / 2);
     out.firmLogged = (f.closedLv || 0) > 0;
     // 2. Each answer to a great firm's failure moves real money and real ownership.
-    const answer = key => {
+    const answer = (key, cash) => {
       const k = deserializeGame(serializeGame(g)), kc = k.countries[c.id], kf = kc.firms.find(x => x.id === f.id);
-      kf.debt = Math.round(firmGdpMoney(kc) * 0.02); kf.cash = -Math.round(firmGdpMoney(kc) * 0.001); kf.distress = FIRM_MONEY.FAIL_Q;
+      kf.debt = Math.round(firmGdpMoney(kc) * 0.02); kf.cash = cash != null ? cash : -Math.round(firmGdpMoney(kc) * 0.001); kf.distress = FIRM_MONEY.FAIL_Q;
+      const cash0 = kf.cash;
       kf.rescue = { at: k.month, until: k.month + 3 };
       const t0 = kc.treasury, pool0 = kc.econ.investPool, st0 = (() => { let n = 0; for (const p of provincesOf(k, kc.id)) for (const b of p.buildings) n += b.stateLvl || 0; return n; })();
       const cap0 = kc.econ.bankCap, lv0 = (() => { let n = 0; for (const p of provincesOf(k, kc.id)) for (const b of p.buildings) if (b.own && b.own[kf.id]) n += b.own[kf.id]; return n; })();
-      const cost = firmRescueCost(kc, kf), debt = cost - Math.max(0, -kf.cash); // its loans and its share of the bank loans: to the savers
+      // Firm money is real (like the pool and the bank loans); the treasury pays it at the price level.
+      const pl = kc.econ.pl || 1, cost = firmRescueCost(kc, kf), debt = Math.max(0, kf.debt) + firmBankLoans(kc, kf); // to the savers
       const res = rescueFirm(k, kc, kf, key);
       const st1 = (() => { let n = 0; for (const p of provincesOf(k, kc.id)) for (const b of p.buildings) n += b.stateLvl || 0; return n; })();
-      return { ok: res.ok, paid: t0 - kc.treasury, cost: cost / 1e6, poolIn: kc.econ.investPool - pool0, debt, stateGain: st1 - st0, lv0, gone: !kc.firms.includes(kf), bankHit: cap0 - kc.econ.bankCap, bailout: kf.bailout, stats: k.stats };
+      return { ok: res.ok, paid: t0 - kc.treasury, cost: cost / 1e6 * pl, pl, cash0, cashLeft: kf.cash, poolIn: kc.econ.investPool - pool0, debt, stateGain: st1 - st0, lv0, gone: !kc.firms.includes(kf), bankHit: cap0 - kc.econ.bankCap, bailout: kf.bailout, stats: k.stats };
     };
     const B = answer('bailout'), N = answer('nationalize'), F = answer('fail');
+    // A firm that still has cash pays its creditors with it first, and nothing is lost or made: the savers get
+    // back what they lent, from the firm's cash and the treasury's money (at the price level).
+    const BC = answer('bailout', Math.round(firmGdpMoney(g.countries[c.id]) * 0.005));
+    out.bailoutCash = BC.ok && BC.cash0 > 0 && BC.cashLeft === 0 && Math.abs(BC.poolIn - BC.debt) < 1 && Math.abs(BC.paid * 1e6 / BC.pl + BC.cash0 - BC.poolIn) < 1;
+    out.detail = { BC: [BC.paid, BC.pl, BC.cash0, BC.cashLeft, BC.poolIn, BC.debt] };
     const base = g.stats;
     out.bailout = B.ok && Math.abs(B.paid - B.cost) < 1e-6 && Math.abs(B.poolIn - B.debt) < 1 && B.stateGain >= 1 && B.stateGain <= Math.floor(B.lv0 / 2) && !B.gone && B.bailout && B.stats.firmBailouts === (base.firmBailouts || 0) + 1;
     out.nationalize = N.ok && Math.abs(N.paid - N.cost) < 1e-6 && N.stateGain === N.lv0 && N.gone && N.stats.firmRescueNat === (base.firmRescueNat || 0) + 1;
     out.fail = F.ok && F.paid === 0 && F.gone && F.bankHit > 0 && F.stats.firmFails > (base.firmFails || 0) && F.stats.firmLetFail === (base.firmLetFail || 0) + 1;
-    out.detail = { B: [B.paid, B.cost, B.stateGain, B.lv0], N: [N.paid, N.cost, N.stateGain, N.lv0], F: [F.bankHit, F.gone] };
+    Object.assign(out.detail, { B: [B.paid, B.cost, B.stateGain, B.lv0], N: [N.paid, N.cost, N.stateGain, N.lv0], F: [F.bankHit, F.gone] });
     // 3. Too big to fail: the player gets the choice, an AI government makes it at once by its politics.
     const k = deserializeGame(serializeGame(g)), kc = k.countries[c.id], kf = kc.firms.find(x => x.id === f.id);
     kf.debt = Math.round(kc.econ.bankCap * (kc.econ.pl || 1) * 4); kf.distress = FIRM_MONEY.FAIL_Q; kf.cash = -1;
@@ -954,7 +961,7 @@ test('failures land on named firms and real banks; too big to fail; scandals (14
     sf.cash = 1e9; sf.bribes = 5e6; sf.board = false;
     const t0 = sc.treasury, n0 = s.stats.scandals || 0, text = exposeScandal(s, sc, sf, null);
     out.scandalParts = [!!text, sc.treasury - t0, sf.cash, sf.noCredit > s.month, scandalCase(s, sf), firmSecret(sf), (s.stats.scandals || 0) - n0];
-    out.scandal = !!text && Math.abs((sc.treasury - t0) - 5) < 1e-6 && sf.cash === 1e9 - 5e6 && sf.noCredit > s.month && scandalCase(s, sf) && firmSecret(sf) === 0 && s.stats.scandals === n0 + 1;
+    out.scandal = !!text && Math.abs((sc.treasury - t0) - 5 * (sc.econ.pl || 1)) < 1e-6 && sf.cash === 1e9 - 5e6 && sf.noCredit > s.month && scandalCase(s, sf) && firmSecret(sf) === 0 && s.stats.scandals === n0 + 1;
     // The firm's money comes from somewhere: a corrupt owner's skimming in a boom is the firm's cash becoming savings.
     sf.ch.traits = ['corrupt']; sc.econ.gap = 0.05; const cash1 = sf.cash, pool1 = sc.econ.investPool;
     firmScandalQuarter(s, sc, [sf], { chance: () => false });
@@ -966,6 +973,7 @@ test('failures land on named firms and real banks; too big to fail; scandals (14
   assert(r.closedFirst && r.firmLogged, 'a failing firm\'s works must close first in a wave, at most half of them: ' + JSON.stringify(r));
   assert(r.bailout, 'a bailout pays the creditors from the treasury and takes works for the state: ' + JSON.stringify(r.detail));
   assert(r.nationalize, 'nationalizing pays the creditors and takes every work: ' + JSON.stringify(r.detail));
+  assert(r.bailoutCash, 'a firm\'s own cash pays its creditors first, and the rescue neither loses nor makes money: ' + JSON.stringify(r.detail));
   assert(r.fail, 'letting it fail costs the treasury nothing and the banks lose: ' + JSON.stringify(r.detail));
   assert(r.tooBig && r.aiDecided, 'a firm whose loans would wipe out the banks is too big to fail, and an AI government decides at once: ' + JSON.stringify(r));
   assert(r.playerAsked && r.lapsed, 'the player is asked, and with no answer the firm fails when the banks stop waiting: ' + JSON.stringify(r));

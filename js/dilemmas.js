@@ -219,9 +219,10 @@ function firmRescueOpen(c, f) { return !!(c && f && !f.gone && f.rescue && priva
 // The firms waiting for the government's answer.
 function firmsAwaitingRescue(c) { return firmsOf(c).filter(f => firmRescueOpen(c, f)); }
 
-// What paying its creditors and covering its overdraft costs (raw money units, the firms' own).
-// Its own loans, its share of the nation's business loans (firmBankLoans), and its overdraft.
-function firmRescueCost(c, f) { return Math.max(0, f.debt || 0) + firmBankLoans(c, f) * ((c.econ && c.econ.pl) || 1) + Math.max(0, -(f.cash || 0)); }
+// What paying its creditors and covering its overdraft costs, in the firms' own money units (real, like the
+// investment pool and the banks' loans; times the price level for the treasury). Its own loans and its share
+// of the nation's business loans (firmBankLoans), less the cash it still has, or plus its overdraft.
+function firmRescueCost(c, f) { return Math.max(0, Math.max(0, f.debt || 0) + firmBankLoans(c, f) - (f.cash || 0)); }
 
 // How many works the state takes for a bailout: what it paid, at what a level of each costs to build.
 function bailoutStake(game, c, f, cost) {
@@ -234,7 +235,7 @@ function bailoutStake(game, c, f, cost) {
 // Each option as the government sees it before choosing. Read-only.
 function firmRescueOptions(game, c, f) {
   if (!firmRescueOpen(c, f)) return [];
-  const clout = interestClout(c), cost = firmRescueCost(c, f), Y = firmGdpMoney(c);
+  const clout = interestClout(c), costR = firmRescueCost(c, f), cost = costR * ((c.econ && c.econ.pl) || 1), Y = firmGdpMoney(c);
   const big = firmBigness(game, c, f), pv = firmFailPreview(game, c, f);
   const reaction = fx => {
     const after = Object.assign({}, c.factions), groups = [];
@@ -252,7 +253,7 @@ function firmRescueOptions(game, c, f) {
   const bailFx = {};
   for (const k in FIRM_RESCUE.BAIL_FX) bailFx[k] = Math.round(FIRM_RESCUE.BAIL_FX[k] * scale * 10) / 10;
   return [
-    Object.assign({ key: 'bailout', cost, stake: bailoutStake(game, c, f, cost), jobsLost: 0 }, reaction(bailFx)),
+    Object.assign({ key: 'bailout', cost, stake: bailoutStake(game, c, f, costR), jobsLost: 0 }, reaction(bailFx)),
     Object.assign({ key: 'nationalize', cost, stake: f.levels || 0, jobsLost: 0 }, reaction(FIRM_RESCUE.NAT_FX)),
     Object.assign({ key: 'fail', cost: 0, stake: 0, jobsLost: pv.jobs, bankLoss: pv.loss, crisis: pv.crisis }, reaction({})),
   ].map(o => Object.assign(o, FIRM_RESCUE.OPTS[o.key], { costShare: o.cost / Y, big, preview: pv }));
@@ -263,7 +264,7 @@ function openFirmRescue(game, c, f) {
   f.rescue = { at: game.month, until: game.month + FIRM_FAIL.WAIT };
   if (game.stats) game.stats.firmTooBig = (game.stats.firmTooBig || 0) + 1;
   const pv = firmFailPreview(game, c, f);
-  logNews(game, `${c.name}: ${f.name} cannot pay its banks. With ${fmtPop(f.jobs || 0)} jobs and ${fmtMoney((Math.max(0, f.debt || 0) + firmBankLoans(c, f) * (c.econ.pl || 1)) / 1e6)} of loans at stake, the government must decide whether to save it.`, 'econ', [c.id]);
+  logNews(game, `${c.name}: ${f.name} cannot pay its banks. With ${fmtPop(f.jobs || 0)} jobs and ${fmtMoney((Math.max(0, f.debt || 0) + firmBankLoans(c, f)) * (c.econ.pl || 1) / 1e6)} of loans at stake, the government must decide whether to save it.`, 'econ', [c.id]);
   if (isPlayer(game, c)) {
     if (!game.pending.some(p => p.type === 'firmRescue' && p.firm === f.id)) game.pending.push({ type: 'firmRescue', firm: f.id });
   } else aiFirmRescue(game, c, f, pv);
@@ -284,14 +285,16 @@ function rescueFirm(game, c, f, key, late) {
   } else {
     // The treasury pays the firm's creditors (the savers who lent it) and covers its overdraft.
     // Its bank loans are repaid too: the banks have the money back to lend (the savers' deposits).
-    const cost = firmRescueCost(c, f), bankLoans = firmBankLoans(c, f), debt = Math.max(0, f.debt || 0) + bankLoans * (E.pl || 1);
+    // What cash the firm still has pays first; the treasury pays the rest (real units, times the price level).
+    const bankLoans = firmBankLoans(c, f), owed = Math.max(0, f.debt || 0) + bankLoans;
+    const costR = firmRescueCost(c, f), cost = costR * (E.pl || 1);
     adjustTreasury(game, c, -cost / 1e6);
     E.credit = Math.max(0, E.credit - bankLoans);
-    E.investPool += debt;
-    f.debt = 0; f.cash = 0; f.distress = 0;
+    E.investPool += owed;
+    f.cash = Math.max(0, (f.cash || 0) - owed); f.debt = 0; f.distress = 0;
     if (key === 'bailout') {
       // The state takes works worth what it paid, the firm's least profitable first.
-      let n = bailoutStake(game, c, f, cost), took = 0;
+      let n = bailoutStake(game, c, f, costR), took = 0;
       const held = [];
       for (const p of provsOfNation(game, c)) for (const b of p.buildings) if (b.own && b.own[f.id]) held.push(b);
       held.sort((a, b) => (a._op || 0) / Math.max(1, privLevels(a)) - (b._op || 0) / Math.max(1, privLevels(b)));
