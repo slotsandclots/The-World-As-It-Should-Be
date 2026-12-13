@@ -230,7 +230,8 @@ test('compact saves: maps come back under the names they were saved with, whatev
     //    than today's. Its maps come back with the goods it had, and the old-save step lays the rest down.
     { const o = JSON.parse(s), drop = new Set(NEW_GOODS), idx = o.keys.g.map((k, i) => drop.has(k) ? -1 : i).filter(i => i >= 0);
       o.keys.g = idx.map(i => o.keys.g[i]); lists(o, m => { m.$g = idx.map(i => m.$g[i]); });
-      for (const e of o.provEcon) { if (e.res) { delete e.res.salt; delete e.res.sulfur; delete e.res.stone; } e.b = e.b.filter(b => !NEW_GOODS.includes(Object.keys(BUILDINGS[b.t].out)[0])); }
+      // (A raw save holds each building as a list of values: buildingFromSave reads one.)
+      for (const e of o.provEcon) { if (e.res) { delete e.res.salt; delete e.res.sulfur; delete e.res.stone; } e.b = e.b.map(buildingFromSave).filter(b => !NEW_GOODS.includes(Object.keys(BUILDINGS[b.t].out)[0])); }
       const h = deserializeGame(JSON.stringify(o));
       out.fewer = Object.assign({ grain: h.worldMarket.prices.grain === d.worldMarket.prices.grain && h.countries[0].econ.S.steel === d.countries[0].econ.S.steel, salt: h.worldMarket.prices.salt === GOODS.salt.base }, fine(h)); }
     // 2. Written with the goods in another order: values follow their names, not their places.
