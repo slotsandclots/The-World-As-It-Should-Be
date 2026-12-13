@@ -179,6 +179,7 @@ function createGame(seed, opts) {
   initRelations(game);
   if (typeof ensureHouses === 'function') ensureHouses(game);
   if (typeof ensureFirms === 'function') ensureFirms(game);
+  if (typeof foundHouseholds === 'function') foundHouseholds(game);
   logNews(game, `The world enters a new era. ${game.countries.length} nations vie for their place in history.`, 'info');
   return game;
 }
@@ -693,6 +694,10 @@ function changeGovernment(game, c, newGov, how, opts) {
   // A new regime that wants gold still needs the reserves to back it (payments.js); otherwise money stays as it was.
   if (oldLaws && oldLaws.monetary && oldLaws.monetary !== 'gold' && c.laws.monetary === 'gold' && typeof goldBlocked === 'function' && goldBlocked(game, c)) c.laws.monetary = oldLaws.monetary;
   c.reform = null;
+  // A budget bill dies with the government that put it (budgetbill.js): its promises lapse, and a vote lost under
+  // the old order does not count toward bringing down the new one.
+  if (c.budgetBill && typeof settleBudgetPromises === 'function') settleBudgetPromises(game, c, false);
+  c.budgetBill = null; c.budgetLostVote = null;
   if (g.party === 'multi' && GOVS[old].party === 'multi') {
     // keep the existing party system
   } else {
@@ -1779,6 +1784,9 @@ const SYSTEMS = [
   { id: 'firms', every: RHYTHM.MONTH, run(game) { if (typeof tickFirms === 'function') tickFirms(game); } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
+  // Families to follow (households.js): the month read into a few named households' lives. Their own random
+  // stream; nothing outside game.households changes.
+  { id: 'households', every: RHYTHM.MONTH, run(game) { if (typeof tickHouseholds === 'function') tickHouseholds(game); } },
   // What changed this month and why, for the player (changes.js); reads only, after everything else.
   { id: 'changes', every: RHYTHM.MONTH, run(game) { if (typeof tickChanges === 'function') tickChanges(game); } },
 ];
@@ -2462,6 +2470,7 @@ function serializeGame(game) {
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined,
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
+    households: typeof householdsForSave === 'function' ? householdsForSave(game) : null,
     biz: game.biz || null,
     bidRs: game.bidRs == null ? undefined : game.bidRs,
     removalRs: game.removalRs == null ? undefined : game.removalRs,
@@ -2561,6 +2570,7 @@ function deserializeGame(str) {
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
     chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [], linesSeeded: d.linesSeeded || undefined, freightKm: d.freightKm || undefined, changes: typeof changesFromSave === 'function' ? changesFromSave(d.changes) : null,
     kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
+    households: typeof householdsFromSave === 'function' ? householdsFromSave(d.households) : null,
     biz: d.biz || null,
   };
   if (d.bidRs != null) game.bidRs = d.bidRs;
