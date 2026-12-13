@@ -3068,7 +3068,8 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
       if (!(sh.n >= 1 && sh.tons <= sh.cap + 1e-6 && Math.abs(sh.tons * sh.n - L.t) < 1e-6 * L.t)) bad.push('shipment ' + L.a + '>' + L.b);
     }
     // The drawn way runs from the seller's market to the buyer's, by the lane's own mode, for the busiest lanes.
-    for (const L of Fr.lanes.slice(0, 12)) {
+    const landKm = legs => legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0);
+    for (const L of Fr.lanes.slice(0, 12).concat(Fr.lanes.filter(x => x.mode !== 'sea').slice(0, 6))) {
       const legs = freightLegs(g, L), A = provs[freightHub(g, g.countries[L.a])], Bp = provs[freightHub(g, g.countries[L.b])];
       if (!legs || !legs.length) { legsBad.push('none ' + L.a + '>' + L.b); continue; }
       const p0 = legs[0].pts[0], last = legs[legs.length - 1], p1 = last.pts[last.pts.length - 1];
@@ -3076,6 +3077,8 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
       const modes = legs.map(x => x.mode);
       if (!near(p0, A) || !near(p1, Bp)) legsBad.push('ends ' + L.a + '>' + L.b);
       else if ((L.mode === 'sea') !== modes.includes('sea')) legsBad.push('mode ' + L.a + '>' + L.b + ' ' + modes);
+      // The drawn legs by road and rail cover the lane's whole overland distance, not only the stretch to the quay.
+      else if (landKm(legs) < 0.98 * (L.mode === 'sea' ? L.landKm : L.km) || (L.mode !== 'sea' && landKm(legs) > 1.02 * L.km)) legsBad.push('km ' + L.a + '>' + L.b + ' ' + L.mode + ' ' + Math.round(landKm(legs)) + ' of ' + Math.round(L.mode === 'sea' ? L.landKm : L.km));
       else legsOk++;
     }
     return { lanes: Fr.lanes.length, bad: bad.slice(0, 5), flowT, laneT, unroutedT: Fr.tot.unroutedT, sea, land, legsOk, legsBad, straits: Fr.straits.length, shares: Fr.straits.every(s => s.share > 0 && s.share <= 1 + 1e-9),
@@ -3089,6 +3092,27 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
   assert(!r.legsBad.length && r.legsOk > 0, 'the drawn way runs from market to market by the lane\'s mode: ' + r.legsBad.join('; '));
   assert(r.straits > 0 && r.shares, 'an archipelago\'s trade passes straits, each carrying a share of the world\'s trade: ' + r.straits);
   assert(r.share > 0 && r.share < 2 && r.days > 1 && r.days < 120, 'carriage and days are in a sane range: ' + [r.share, r.days]);
+});
+
+test('real freight: on a continent the drawn way follows the lane overland, by rail and road (regression: #396 flattened the links)', () => {
+  const r = run(`(() => {
+    const g = createGame('freight-land', { size: 'small', countries: 12, model: 'pangaea' }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const landKm = legs => legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0);
+    let checked = 0; const bad = [];
+    for (const L of g._freight.lanes) {
+      const want = L.mode === 'sea' ? L.landKm : L.km;
+      if (!(want > 50)) continue;
+      const legs = freightLegs(g, L);
+      if (!legs) { bad.push('none ' + L.a + '>' + L.b); continue; }
+      const got = landKm(legs);
+      if (got < 0.98 * want || (L.mode !== 'sea' && got > 1.02 * want)) bad.push(L.mode + ' ' + L.a + '>' + L.b + ' drawn ' + Math.round(got) + ' of ' + Math.round(want) + ' km');
+      if (++checked >= 20) break;
+    }
+    return { checked, bad: bad.slice(0, 5) };
+  })()`);
+  assert(r.checked > 0, 'a continent should have lanes with an overland stretch');
+  assert(!r.bad.length, 'the drawn legs cover the overland distance: ' + r.bad.join('; '));
 });
 
 test('the Trade screen helpers name each shortage’s causes and change nothing', () => {

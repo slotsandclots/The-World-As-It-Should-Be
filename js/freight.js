@@ -696,9 +696,12 @@ function freightLegs(game, lane) {
   const chain = (tree, to) => { const out = []; for (let u = to; u >= 0; u = tree.prev[u]) { out.push(u); if (u === tree.from) break; } return out.reverse(); };
   const overland = (ids, legs) => {
     for (let i = 1; i < ids.length; i++) {
-      const u = ids[i - 1], v = ids[i], link = (adj[u] || []).find(x => x[0] === v);
-      if (!link) continue;
-      const rail = !!link[2];
+      // Each province's links are a flat list: neighbour, km, rail (1) or road (0), in threes.
+      const u = ids[i - 1], v = ids[i], L = adj[u] || [];
+      let j = 0;
+      while (j < L.length && L[j] !== v) j += 3;
+      if (j >= L.length) continue;
+      const link = [v, L[j + 1], L[j + 2]], rail = !!link[2];
       let pts = rail ? trackOf(u, v) : null;
       if (!pts) { const t = typeof railTrack === 'function' ? railTrack(game.world, u, v) : null; pts = t ? t.pts : [[provs[u].lx + 0.5, provs[u].ly + 0.5], [provs[v].lx + 0.5, provs[v].ly + 0.5]]; }
       const mode = rail ? 'rail' : 'road', km = link[1];
