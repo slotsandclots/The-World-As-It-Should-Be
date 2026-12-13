@@ -247,6 +247,12 @@ test('a loaded game goes on exactly as the game played through', () => {
   }
   assert(r.out.some(o => o.wars > 0), 'one of the worlds should have had a war: ' + JSON.stringify(r.out.map(o => o.wars)));
   assert(r.gap < 0.01, 'a game loaded from a normal save should stay within 1% of the live game a year on: ' + (r.gap * 100).toFixed(3) + '%');
+
+  // Arms in stages (14l step 3) adds three arms goods for one to every nation's maps and each army's arsenal.
+
+  // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full),
+  // and the wants that last (15d step 5: each class's want in each province and the nations' latest acts, about 3e4 here).
+  assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
 });
 
 // Maps over every good or class of pops are saved as lists ({$g}/{$p}) under the names the save was written with
