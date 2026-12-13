@@ -142,6 +142,9 @@ function tickIdeas(game) {
     for (const n of getNeighbors(game, c.id)) add(game.countries[n], 1);
     for (const t of c.trade || []) if (game.countries[t] && game.countries[t].alive) add(game.countries[t], 0.5);
     for (const b of blocsOf(game, c.id)) for (const m of b.members) if (m !== c.id && game.countries[m].alive) add(game.countries[m], 0.4);
+    // The power whose sphere we are in: its regime's example, its newspapers and its schools reach us (spheres.js).
+    const patron = typeof spherePatron === 'function' ? spherePatron(game, c.id) : null;
+    if (patron != null) add(game.countries[patron], SPHERE.IDEA_W);
     const press = typeof pressStrength === 'function' ? 0.6 + pressStrength(c) * 0.6 : 1;
     for (const k of CURRENT_KEYS) {
       // The memory of defeat breeds fascism at home (revanchism.js).

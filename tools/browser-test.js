@@ -1695,8 +1695,9 @@ const { chromium } = require('playwright');
   {
     await page.mouse.click(5, 5);
     const m = await page.evaluate(async () => {
-      // A second of quiet tone as a WAV, standing in for a recording.
-      const n = 8000, dv = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+      // Three seconds of quiet tone as a WAV, standing in for a recording. It must outlast the check (about 1.4 s):
+      // a track near its end hands over to the deck's other player, and the one read at 700 ms is then fading out.
+      const n = 24000, dv = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
       w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
       dv.setUint32(24, 8000, true); dv.setUint32(28, 16000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
       for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.sin(i / 6) * 3000, true);
