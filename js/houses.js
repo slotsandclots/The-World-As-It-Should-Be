@@ -724,12 +724,14 @@ function yearlyBirthChance(age) {
 
 function tickHouses(game, c) {
   const K = ensureHouses(game);
-  // Once a year, political families of nations that no longer exist are forgotten.
-  if (game.month % RHYTHM.YEAR === 0 && c.id === firstAliveId(game)) {
-    for (const sid in K.bySeat) if (!(game.countries[sid] || {}).alive) for (const hid of K.bySeat[sid].slice()) { const h = K.houses[hid]; if (h && h.kind === 'political') forgetHouse(game, h); }
+  const rng = kinRng(game), Y = YR(), yearly = game.month % RHYTHM.YEAR === 0;
+  if (c.id === firstAliveId(game)) for (const sid in K.bySeat) if (!(game.countries[sid] || {}).alive) {
+    for (const hid of K.bySeat[sid].slice()) {
+      const h = K.houses[hid];
+      if (h) housesOfDeadSeat(game, h, rng, yearly);
+    }
   }
   syncNation(game, c);
-  const rng = kinRng(game), Y = YR(), yearly = game.month % RHYTHM.YEAR === 0;
   const isP = game.player === c.id;
   for (const hid of (K.bySeat[c.id] || []).slice()) {
     const h = K.houses[hid];
@@ -796,6 +798,20 @@ function tickHouses(game, c) {
   tickRegency(game, c);
   syncHeir(game, c);
   K.rs = rng.getState();
+}
+
+// The houses of a nation that no longer exists (annexed, conquered, reunited after a civil war): nobody holds its
+// offices any more, so its members leave them; a reigning royal house falls and lives on in exile, growing old and
+// dying (it can be called back if the nation is restored, crownClaimant); once a year its political families are
+// forgotten.
+function housesOfDeadSeat(game, h, rng, yearly) {
+  const K = game.kin;
+  for (const pid of h.members) { const p = K.people[pid]; if (p && p.charId != null) { delete K.byChar[p.charId]; p.charId = null; } }
+  if (h.kind !== 'royal') { if (yearly) forgetHouse(game, h); return; }
+  if (h.status === 'extinct') return;
+  if (h.status === 'reigning') { h.status = 'deposed'; houseRecord(game, h, 'fall', []); }
+  for (const p of livingMembers(game, h)) if (rng.chance(kinDeathChance(game, p))) { p.died = game.month; p.cause = null; }
+  if (!livingMembers(game, h).length) { h.status = 'extinct'; houseRecord(game, h, 'extinct', []); }
 }
 
 // A political family long out of office is forgotten: its records go, so saves stay small. Royal houses
