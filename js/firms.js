@@ -19,11 +19,18 @@
 // tycoons their own ids. What a firm wants from the state (its agenda) is worked out from what it owns,
 // and shown in the Business window and when a law is weighed; it does not lobby yet (step 3).
 //
+// Step 5 (see "trusts" below): a firm that sells most of a good at home can form a trust, leave part of its
+// works idle and sell what it still makes dearer, through the market itself; the competition law (laws.js)
+// decides whether it may, and the government can sue to break it up (tycoonpower.js).
+//
 // firm: { id, name, founded (month), seat (province id), sector ('Industry'|'Extraction'|'Agriculture'),
 //         core (its main building type), color, ch (the tycoon), board (true when a board runs it),
 //         profit, profitY (smoothed yearly rate), jobs, levels, cash, debt, distress (quarters), built, boughtLv,
 //         merged; not saved, counted each month: _out { good: units },
 //         _share { good: 0..1 of the nation's output }, _byType { building type: levels },
+//         trust { building type: { g (the good), since, hold (share of its works there left idle), want, sh
+//         (its share of the good sold at home), lift (what that adds to the price), syn (a syndicate by law),
+//         full (ordered to full output until) } }, suit { at, since, fees } (tycoonpower.js);
 //         hist: [{ m, text }] }; the tycoon's opinion of the leader is ch.opL
 // game.biz: { next (firm id), nextChar (tycoon character id), rs (the stream's state) }
 
@@ -70,6 +77,8 @@ const FIRM_LAW_PREFS = {
   economy: { w: 1, opts: { laissezFaire: 1, interventionist: 0.2, agrarian: 0.1, corporatist: 0.3, stateCapitalism: -0.5, cooperative: -1, planned: -1 },
     why: 'Their ownership is at stake' },
   labor: { w: 0.7, opts: { none: 1, stateUnions: 0.1, unions: -1 }, why: 'Wages are a large part of their costs' },
+  hours: { w: 0.6, opts: { unlimited: 1, ten: 0.2, eight: -1 }, why: 'A shorter day needs more hands for the same output' },
+  childLabor: { w: 0.3, opts: { allowed: 0.8, restricted: 0, banned: -0.6 }, why: 'Children are their cheapest hands' },
   banking: { w: 0.3, opts: { unregulated: 0.8, regulated: 0, state: -0.8 }, why: 'They borrow to build' },
   monetary: { w: 0.2, opts: { gold: 0.5, centralBank: 0.5, state: -0.6 }, why: 'They want sound money' },
   migration: { w: 0.3, opts: { open: 0.8, limited: 0, closed: -0.5 }, why: 'They want hands for their works' },
@@ -79,6 +88,8 @@ const ESTATE_LAW_PREFS = {
   economy: { w: 1, opts: { agrarian: 1, laissezFaire: 0.5, interventionist: 0, corporatist: 0.2, stateCapitalism: -0.4, cooperative: -1, planned: -1 },
     why: 'Their land is at stake' },
   labor: { w: 0.5, opts: { none: 1, stateUnions: 0.2, unions: -0.8 }, why: 'They hire day labor at harvest' },
+  hours: { w: 0.4, opts: { unlimited: 1, ten: 0.2, eight: -0.8 }, why: 'The harvest does not keep hours' },
+  childLabor: { w: 0.3, opts: { allowed: 0.8, restricted: 0, banned: -0.6 }, why: 'Children work their fields' },
   migration: { w: 0.2, opts: { open: 0.4, limited: 0.2, closed: 0 }, why: 'Seasonal hands' },
 };
 
@@ -312,7 +323,8 @@ function firmAccounts(game, c, keepProfit) {
   const F = firmsOf(c);
   const kept = keepProfit ? F.map(f => [f.profit, f.profitY, f.jobs]) : null;
   const byId = {}, lost = {};
-  for (const f of F) { byId[f.id] = f; f.profit = 0; f.jobs = 0; f.levels = 0; f._out = {}; f._byType = {}; }
+  let trusts = false;
+  for (const f of F) { byId[f.id] = f; f.profit = 0; f.jobs = 0; f.levels = 0; f._out = {}; f._byType = {}; f._idle = null; if (f.trust) trusts = true; }
   for (const p of provsOfNation(game, c)) for (const b of p.buildings) {
     if (!b.own) continue;
     const outQ = b.outQ;
@@ -320,14 +332,28 @@ function firmAccounts(game, c, keepProfit) {
     let held = 0, stray = false;
     for (const k in b.own) { held += b.own[k]; if (!byId[k]) stray = true; }
     if (stray || held > b.level - (b.stateLvl || 0)) { tidyBuilding(b, byId, lost); if (!b.own) continue; }
-    const priv = privLevels(b), jobs = (typeof jobsOf === 'function' ? Object.values(jobsOf(b)).reduce((a, x) => a + x, 0) : FIRM_JOBS[b.t]) * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
+    const priv = privLevels(b), jobs = (typeof jobsOf === 'function' ? levelHeads(jobsOf(b), hoursHands(c)) : FIRM_JOBS[b.t]) * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
+    // Levels a trust leaves idle earn nothing, employ no one and make nothing (step 5): the building's profit,
+    // jobs and output belong to the levels that run.
+    const idle = trusts ? heldLevelsOf(c, b) : 0;
+    const run = Math.max(1e-9, b.level - idle), privRun = Math.max(1e-9, priv - idle);
     for (const k in b.own) {
       const f = byId[k], lv = b.own[k];
       f.levels += lv;
       f._byType[b.t] = (f._byType[b.t] || 0) + lv;
-      if (priv > 0) f.profit += op * lv / priv;
-      f.jobs += jobs * lv;
-      if (outQ) for (const g in outQ) f._out[g] = (f._out[g] || 0) + outQ[g] * lv / Math.max(1, b.level);
+      if (!(idle > 0)) {
+        if (priv > 0) f.profit += op * lv / priv;
+        f.jobs += jobs * lv;
+        if (outQ) for (const g in outQ) f._out[g] = (f._out[g] || 0) + outQ[g] * lv / Math.max(1, b.level);
+        continue;
+      }
+      const w = lv * (1 - holdOnOwner(c, b, +k));
+      if (priv > 0) f.profit += op * w / privRun;
+      f.jobs += jobs * b.level * w / run;
+      if (outQ) for (const g in outQ) {
+        f._out[g] = (f._out[g] || 0) + outQ[g] * w / run;
+        (f._idle || (f._idle = {}))[g] = (f._idle[g] || 0) + outQ[g] * (lv - w) / run;
+      }
     }
   }
   for (const k in lost) {
@@ -337,6 +363,7 @@ function firmAccounts(game, c, keepProfit) {
   if (kept) F.forEach((f, i) => { f.profit = kept[i][0]; f.profitY = kept[i][1]; if (kept[i][2] != null) f.jobs = kept[i][2]; });
   const k = smooth(0.15);
   c._firmShareM = null;
+  trustPrefs(c);
   for (const f of F) {
     if (kept) continue;
     const y = yearlyOf(f.profit);
@@ -357,14 +384,14 @@ function firmShares(game, c) {
 
 // ------------------------------------------------------------------ agenda and opinion
 
-function firmLawPrefs(f) { return f.sector === 'Agriculture' ? ESTATE_LAW_PREFS : FIRM_LAW_PREFS; }
+function firmLawPrefs(f) { return f._prefs || (f.sector === 'Agriculture' ? ESTATE_LAW_PREFS : FIRM_LAW_PREFS); }
 
 // How much a law category matters to this firm, 0..1: ownership always; labor laws by how much of its
 // work is wage labor; migration by how many laborers it hires.
 function firmStake(f, cat) {
   const P = firmLawPrefs(f)[cat];
   if (!P) return 0;
-  if (cat === 'labor' || cat === 'migration') {
+  if (cat === 'labor' || cat === 'migration' || cat === 'hours' || cat === 'childLabor') {
     let wageJobs = 0, all = 0;
     for (const t in f._byType || {}) { const J = BUILDINGS[t].jobs; for (const j in J) { all += J[j] * f._byType[t]; if (j === 'workers' || j === 'laborers') wageJobs += J[j] * f._byType[t]; } }
     return P.w * (all > 0 ? wageJobs / all : 0.8);
@@ -564,6 +591,7 @@ function firmQuarter(game, c, F) {
   if (!privateOwnersAllowed(c) || !ownersAllowed(c)) return;
   const IS = firmIndShares(game, c);
   const capOk = (f, add) => f.sector === 'Agriculture' || IS.priv <= 0 || ((IS.by[f.id] || 0) + add) / IS.priv <= FIRM_MONEY.CONC_CAP;
+  const antitrust = competitionLaw(c) === 'antitrust';
   let opts = null;
   for (const f of F.slice().sort(() => rng() - 0.5)) {
     if (f.cash == null || f.founded === game.month) continue; // a firm acts from its first full month
@@ -578,6 +606,8 @@ function firmQuarter(game, c, F) {
       let best = null, bs = 0;
       for (const o of opts) {
         if (!lines.has(o.t) || o.va <= 0) continue;
+        // A trust that leaves works idle to keep its good dear builds no more of them (step 5).
+        if (f.trust && f.trust[o.t] && f.trust[o.t].hold > 0) continue;
         const score = o.ownRoi * (f._byType[o.t] ? 1.15 : 1);
         if (o.ownRoi >= hurdle && score > bs) { bs = score; best = o; }
       }
@@ -606,6 +636,8 @@ function firmQuarter(game, c, F) {
         if (bought >= FIRM_MONEY.BUY_PER_Q) break;
         for (const b of p.buildings) {
           if (bought >= FIRM_MONEY.BUY_PER_Q || !f._byType[b.t] || !capOk(f, 1)) continue;
+          // Antitrust (step 5): no firm may buy its way further into a trade it already controls.
+          if (antitrust && trustBars(game, c, f, b.t, 0)) continue;
           const free = privLevels(b) - heldLevels(b);
           if (free < 1) continue;
           const perLevel = Math.max(0, (b._op || 0) / Math.max(1, privLevels(b)));
@@ -627,12 +659,17 @@ function firmQuarter(game, c, F) {
   for (const buyer of F) {
     if (buyer.cash == null || buyer.gone || firmAppetite(buyer) < 1.2 || buyer.cash <= 0 || firmStriking(game, buyer)) continue;
     const prey = F.filter(x => x !== buyer && !x.gone && !x.seizure && x.sector === buyer.sector && ((x.distress || 0) >= 2 || (x.profitY || 0) < 0 || (x.board && rng.chance(0.15))))
-      .filter(x => capOk(buyer, IS.by[x.id] || 0) && buyer.cash >= firmPrice(c, x));
+      .filter(x => capOk(buyer, IS.by[x.id] || 0) && buyer.cash >= firmPrice(c, x))
+      // Antitrust (step 5): the courts refuse a merger that would give the buyer control of a trade.
+      .filter(x => !antitrust || !mergerBarred(game, c, buyer, x));
     if (!prey.length) continue;
     const x = rng.pick(prey);
     mergeFirms(game, c, buyer, x, firmPrice(c, x));
     IS.by[buyer.id] = (IS.by[buyer.id] || 0) + (IS.by[x.id] || 0);
   }
+  // 4b. The road to a trust (step 5): where combination is allowed, a hungry owner buys a healthy rival in
+  // its own trade when together they would control it, paying over the odds for a firm that was not for sale.
+  if (!antitrust) trustMergers(game, c, F, rng, capOk, IS);
   // 5. Failure: a firm in distress too long, that no one bought, goes under.
   for (const f of F) if (!f.gone && (f.distress || 0) >= FIRM_MONEY.FAIL_Q) failFirm(game, c, f);
   c.firms = c.firms.filter(f => !f.gone);
@@ -649,6 +686,8 @@ function mergeFirms(game, c, buyer, x, price) {
   }
   // Its newspaper goes with it, unless the buyer already owns one (then the paper is sold on: free again).
   for (const b of c.barons || []) if (b.firm === x.id) { if (firmPaper(c, buyer)) delete b.firm; else b.firm = buyer.id; }
+  // A trust it held goes with its works (step 5).
+  if (x.trust) for (const t in x.trust) if (!(buyer.trust && buyer.trust[t])) (buyer.trust = buyer.trust || {})[t] = x.trust[t];
   x.gone = true;
   buyer.merged = (buyer.merged || 0) + 1;
   if (typeof rememberDeed === 'function') rememberDeed(game, x.ch, 'boughtOut', buyer.ch, -20);
@@ -692,6 +731,7 @@ function tickFirms(game) {
     if (!c.alive) { if (c.firms && c.firms.length) { firmsOfDeadNation(game, c); c.firms = []; } continue; }
     if (!c.firms) c.firms = [];
     firmAccounts(game, c);
+    trustIdle(game, c);
     // A firm with nothing left is wound up.
     c.firms = c.firms.filter(f => {
       if (f.levels > 0 || game.month - f.founded < 2 || c.econ.projects.some(pr => pr.firm === f.id)) return true;
@@ -713,6 +753,10 @@ function tickFirms(game) {
       }
     }
     if (quarter) { firmQuarter(game, c, c.firms); maybeFoundFirm(game, c); }
+    // Trusts (step 5): who controls a trade, who forms a trust, and how much of its works each holds back.
+    if (quarter && c.firms.length) trustQuarter(game, c, c.firms, rng);
+    trustMonth(game, c);
+    if (c.firms.length && typeof firmSuits === 'function') firmSuits(game, c);
     // Answering the government (step 4, tycoonpower.js): strikes, money abroad and home, paying generals.
     if (quarter && c.firms.length) firmAnswerQuarter(game, c, c.firms, rng);
     if (c.firms.length) firmSeizures(game, c);
@@ -733,6 +777,334 @@ function tickFirms(game) {
 function refreshFirms(game) {
   if (!game.biz) return;
   for (const c of game.countries) if (c.alive && c.firms) firmAccounts(game, c, true);
+}
+
+// ------------------------------------------------------------------ trusts (step 5): market power through the market
+
+// A firm that sells most of a good at home can raise its price the only real way there is: it leaves some
+// of its works idle. Supply falls, the market's own price rule does the rest (economy.js clearMarkets), its
+// hands are laid off, its customers pay (households in their baskets, other works in their inputs), and
+// what the levels still running earn lands in its books. Nothing is added to a price or a profit by rule.
+//
+// Whether it pays is the owner's own sum, from the firm's books and the market's numbers: the dearer price
+// on what it still sells against the sales it gives up. The market's price follows supply at home less the
+// more the nation trades (E.tau, a bloc's shared market), and imports fill part of the gap (or exports stay
+// home), so a trust in an open market gains little; a firm with fat margins loses more by idling than it
+// gains. Forming a trust is an owner's act (their appetite), not a threshold crossed: most great firms sell
+// 40% of something from their founding. The competition law (laws.js) decides the rest: free combination
+// lets them; antitrust forms none, blocks purchases past 40% of a trade and lets the government sue to break
+// one up (tycoonpower.js); state cartels make the largest firm of each trade the head of a syndicate whose
+// quota binds the small owners too, on whose board the state sits.
+const TRUST = {
+  SHARE: 0.4,          // a firm that sells this share of a good at home controls the trade: it can form a trust
+  LOSE: 0.3,           // ... and a trust below this has lost its grip
+  FORM_Q: 0.07,        // a quarter's chance that an owner who could, and would gain by it, forms one (times appetite cubed: timid 1%, hungry 12%+)
+  PAYS: 0.03,          // ... when holding back at least this share of its works would pay
+  HOLD_MAX: 0.3,       // no owner leaves more than this share of the works idle, whatever the sum says
+  STEP_UP: 0.05,       // works idled a quarter, at most (a share of its works in the line)
+  STEP_DOWN: 0.1,      // ... and set going again
+  MERGE_Q: 0.25,       // a quarter's chance a hungry owner who could buy control of its trade does
+  MERGE_RIVAL: 0.08,   // ... the rival has to sell at least this share of the good
+  PREMIUM: 1.25,       // ... and is paid this much over its price: it was not for sale
+  SUIT_MONTHS: 12,     // an antitrust suit takes a year ...
+  SUIT_DELAY: 12,      // ... and up to a year more, by what the firm can pay its lawyers
+  SUIT_SCALE: 0.001,   // ... cash of this share of yearly GDP buys three quarters of the delay
+  SUIT_FEES: 0.03,     // ... and it pays this share of its cash a month to them while the suit lasts
+  SPLIT_SHARE: 0.35,   // a trust is broken into firms that each sell no more than about this share (two or three)
+  ORDER_MONTHS: 24,    // a syndicate ordered to full output runs full for this long
+  PULL: 4,             // most the trusts' cost moves what workers and the middle classes want of the competition law
+  PULL_AT: 0.004,      // ... when buyers pay this share of GDP more for the trusts' goods
+};
+
+function competitionLaw(c) { return (c.laws && c.laws.competition) || 'free'; }
+// The trades that can be combined: industry, mining and services. Farming's estates are houses among many
+// small holders and the peasants' own grain; they form no trusts (first pass).
+function trustLine(t) { const d = BUILDINGS[t]; return !!d && d.kind !== 'Agriculture'; }
+function firmHasTrust(f) { if (f.trust) for (const t in f.trust) return true; return false; }
+function nationHasTrust(c) { for (const f of firmsOf(c)) if (firmHasTrust(f)) return true; return false; }
+function buildingGood(t) { return Object.keys(BUILDINGS[t].out)[0]; }
+
+// The levels of a building left idle: a trust's own levels, by its hold; under a syndicate (state cartels)
+// every private level of the line, the small owners' too.
+function heldLevelsOf(c, b) {
+  const F = c.firms;
+  if (!F || !F.length) return 0;
+  let held = 0;
+  for (let i = 0; i < F.length; i++) {
+    const T = F[i].trust && F[i].trust[b.t];
+    if (!T || !(T.hold > 0)) continue;
+    if (T.syn) return T.hold * privLevels(b);
+    if (b.own && b.own[F[i].id]) held += T.hold * b.own[F[i].id];
+  }
+  return held;
+}
+// How full a building can run with those levels idle (economy.js keeps b.active under it).
+function trustCap(c, b) {
+  const h = heldLevelsOf(c, b);
+  return h > 0 ? Math.max(0, 1 - h / Math.max(1, b.level)) : 1;
+}
+// The share of one owner's levels in a building left idle: the syndicate's quota on everyone, or the firm's own hold.
+function holdOnOwner(c, b, fid) {
+  let own = 0;
+  for (const f of firmsOf(c)) {
+    const T = f.trust && f.trust[b.t];
+    if (!T || !(T.hold > 0)) continue;
+    if (T.syn) return T.hold;
+    if (f.id === fid) own = T.hold;
+  }
+  return own;
+}
+
+// The home market of a good, as the market left it: what is sold at home, the share of output sent abroad,
+// and how far a unit kept off the market moves the home price (the market's elasticity, less the weight of
+// the world's and a bloc's price in the home price, less what imports make up or exports held back replace).
+function homeMarket(game, c, g) {
+  const E = c.econ, S = (E.S && E.S[g]) || 0, D = (E.D && E.D[g]) || 0, ex = (E.exports && E.exports[g]) || 0, im = (E.imports && E.imports[g]) || 0;
+  let own = 1, leak = 0;
+  if (!LOCAL_GOODS[g]) {
+    const b = typeof economicBloc === 'function' ? economicBloc(game, c.id) : null;
+    const tb = b ? BLOC_TYPES[b.type].openness * 0.6 : 0;
+    own = Math.max(0, 1 - Math.min(E.tau || 0, 0.9 - tb) - tb);
+    leak = D > S * 1.02 ? clamp(im / (D - S), 0, 1) : S > D * 1.02 ? clamp(ex / (S - D), 0, 1) : clamp(E.tau || 0, 0, 1);
+  }
+  return { S, D, A: Math.max(1e-9, S - ex + im), exShare: S > 0 ? clamp(ex / S, 0, 1) : 0, k: ECON.ELASTICITY * own * (1 - leak), idle: (c._idleQ && c._idleQ[g]) || 0 };
+}
+
+// A firm's share of a good sold at home, with all its works running (what it holds back counted in).
+function firmHomeShare(c, f, g, M) {
+  const q = ((f._out && f._out[g]) || 0) + ((f._idle && f._idle[g]) || 0);
+  return q > 0 ? clamp(q * (1 - M.exShare) / (M.A + M.idle), 0, 1) : 0;
+}
+// The whole private line's share of the good sold at home (a syndicate sets all of it).
+function lineHomeShare(game, c, t, g, M) {
+  let q = 0;
+  for (const p of provsOfNation(game, c)) for (const b of p.buildings) {
+    if (b.t !== t || !b.outQ) continue;
+    q += (b.outQ[g] || 0) * privLevels(b) / Math.max(1e-9, b.level - heldLevelsOf(c, b));
+  }
+  return clamp(q * (1 - M.exShare) / (M.A + M.idle), 0, 1);
+}
+
+// The firm's books on one line this month: what its running levels take in, and what their owners keep.
+function firmLineBooks(game, c, f, t) {
+  const E = c.econ;
+  let rev = 0, op = 0;
+  for (const p of provsOfNation(game, c)) for (const b of p.buildings) {
+    if (b.t !== t || !b.own || !b.own[f.id] || !b.outQ) continue;
+    const idle = heldLevelsOf(c, b), w = b.own[f.id] * (1 - holdOnOwner(c, b, f.id));
+    for (const g in b.outQ) rev += b.outQ[g] * ((E.pprod && E.pprod[g]) || E.prices[g]) * w / Math.max(1e-9, b.level - idle);
+    op += (b._op || 0) * w / Math.max(1e-9, privLevels(b) - idle);
+  }
+  return { rev, op };
+}
+
+// How much of its works a trust would leave idle, by the owner's own sum. Holding back the share h of its
+// output takes h x (its share s of the home market) off the market and lifts the price by about k x s x h;
+// on the (1 - h) it still sells it earns that much more, and on the h it gives up it loses its margin m
+// (the owners' profit on each sale). What it keeps is greatest at h = 1/2 - m / (2 k s): nothing where
+// margins are fat, the market open or its share small.
+function trustTarget(game, c, f, t, x, syn) {
+  const g = x.g, M = x.M, E = c.econ;
+  const B = firmLineBooks(game, c, f, t);
+  if (!(B.rev > 0)) return 0;
+  const m = clamp(B.op / B.rev, 0, 1);
+  const ks = M.k * (syn ? lineHomeShare(game, c, t, g, M) : x.s);
+  if (!(ks > 1e-6)) return 0;
+  let h = 0.5 - m / (2 * ks);
+  // Price ceilings (4c step 7): where the price stands at its ceiling, holding back sells nothing dearer.
+  const cap = typeof priceCapOf === 'function' ? priceCapOf(c, g) : 0;
+  if (cap > 0) { const room = E.pFree && E.pFree[g] != null ? 0 : Math.log(cap / Math.max(1e-9, E.prices[g])); h = Math.min(h, room > 0 ? room / ks : 0); }
+  return clamp(h, 0, TRUST.HOLD_MAX);
+}
+
+function trustStat(game, k, law) {
+  const S = game.stats;
+  if (!S) return;
+  S[k] = (S[k] || 0) + 1;
+  if (law) { const L = S.trustsByLaw || (S.trustsByLaw = {}); L[law] = (L[law] || 0) + 1; }
+}
+
+function formTrust(game, c, f, x, syn) {
+  (f.trust = f.trust || {})[x.t] = { g: x.g, since: game.month, hold: 0, want: 0, sh: +x.s.toFixed(3) };
+  if (syn) f.trust[x.t].syn = true;
+  const good = GOODS[x.g].name.toLowerCase();
+  trustStat(game, 'trustsFormed', competitionLaw(c));
+  firmLog(game, c, f, syn
+    ? `By the cartel law ${f.name} heads the ${good} syndicate: every private works in the trade runs to its quota.`
+    : `${f.ch.name}'s ${f.name} sells ${pct0(x.s)} of the ${good} bought in ${c.name} and forms a trust: it can leave works idle to sell dearer.`, true);
+  if (isPlayer(game, c)) notify(game, syn ? 'A Syndicate Is Formed' : 'A Trust Forms', syn
+    ? `Under the cartel law the ${good} trade is now one syndicate, headed by ${f.name} (${f.ch.name}), which sells ${pct0(x.s)} of the ${good} bought in ${c.name}. Its quota binds the small owners too. If it leaves works idle to keep the price up, the hands there are laid off and everyone who buys ${good} pays. We sit on its board: we can order it to full output (Business page).`
+    : `${f.ch.name}'s ${f.name} sells ${pct0(x.s)} of the ${good} bought in ${c.name}, and has combined its works into a trust. Where it pays, it will leave works idle to sell the rest dearer: the hands there are laid off, and everyone who buys ${good} pays. ${competitionLaw(c) === 'antitrust' ? 'Under the antitrust law we can sue to break it up (Business page).' : 'The law allows it. An antitrust law would let the courts break it up; we can also nationalize the firm or fix the price of what it makes.'}`);
+}
+
+function endTrust(game, c, f, t, why) {
+  const T = f.trust && f.trust[t];
+  if (!T) return;
+  delete f.trust[t];
+  if (!firmHasTrust(f)) delete f.trust;
+  if (why) { trustStat(game, 'trustsLost'); firmLog(game, c, f, `${f.name} ${why}.`, true); }
+}
+
+// Each quarter: who controls which trade, which trusts have lost their grip, who forms one, and how much
+// of its works each trust leaves idle (a few points at a time, toward what its owner's sum says).
+function trustQuarter(game, c, F, rng) {
+  const law = competitionLaw(c), can = privateOwnersAllowed(c) && ownersAllowed(c);
+  const cand = [];
+  if (can) for (const f of F) {
+    if (f.gone) continue;
+    for (const g in f._out || {}) {
+      const t = PRODUCER_OF[g];
+      if (!t || !trustLine(t) || !(f._byType && f._byType[t])) continue;
+      const M = homeMarket(game, c, g);
+      cand.push({ f, t, g, M, s: firmHomeShare(c, f, g, M) });
+    }
+  }
+  const of = (f, t) => cand.find(x => x.f === f && x.t === t) || null;
+  // Under state cartels each trade has one syndicate, under the firm that sells the most of it.
+  const lead = {};
+  if (law === 'cartels') for (const x of cand) if (x.s >= TRUST.SHARE && !x.f.seizure && (!lead[x.t] || x.s > lead[x.t].s)) lead[x.t] = x;
+  for (const f of F) if (f.trust) for (const t of Object.keys(f.trust)) {
+    const x = of(f, t), T = f.trust[t], good = GOODS[T.g].name.toLowerCase();
+    if (!can) { endTrust(game, c, f, t, null); continue; }
+    if (!x || x.s < TRUST.LOSE) { endTrust(game, c, f, t, `has lost its grip on the ${good} trade: its trust is no more`); continue; }
+    if (T.syn && lead[t] !== x) delete T.syn;
+    else if (!T.syn && lead[t] === x) { T.syn = true; firmLog(game, c, f, `By the cartel law ${f.name}'s trust becomes the ${good} syndicate: its quota now binds the small owners too.`, true); }
+  }
+  for (const x of cand) {
+    const f = x.f;
+    if ((f.trust && f.trust[x.t]) || x.s < TRUST.SHARE || f.seizure || f.suit || law === 'antitrust') continue;
+    if (law === 'cartels') { if (lead[x.t] === x) formTrust(game, c, f, x, true); continue; }
+    if (trustTarget(game, c, f, x.t, x, false) < TRUST.PAYS) continue;
+    if (rng.chance(clamp(TRUST.FORM_Q * Math.pow(firmAppetite(f), 3), 0.005, 0.5))) formTrust(game, c, f, x, false);
+  }
+  for (const f of F) if (f.trust) for (const t in f.trust) {
+    const T = f.trust[t], x = of(f, t);
+    if (!x) continue;
+    T.sh = +x.s.toFixed(3);
+    // Before the courts, or ordered to full output by the state's seat on its board, it holds nothing back.
+    const want = f.suit || f.seizure || (T.full && game.month < T.full) ? 0 : trustTarget(game, c, f, t, x, !!T.syn);
+    if (T.full && game.month >= T.full) delete T.full;
+    T.want = +want.toFixed(3);
+    T.hold = +(want > T.hold ? Math.min(want, T.hold + TRUST.STEP_UP) : Math.max(want, T.hold - TRUST.STEP_DOWN)).toFixed(3);
+  }
+  trustPrefs(c);
+}
+
+// Would buying more of a trade give this firm control of it (the antitrust law's test)? `add` is a share
+// of the good sold at home that would come with the purchase.
+function trustBars(game, c, f, t, add) {
+  if (!trustLine(t)) return false;
+  const g = buildingGood(t);
+  return firmHomeShare(c, f, g, homeMarket(game, c, g)) + add >= TRUST.SHARE;
+}
+function mergerBarred(game, c, buyer, x) {
+  for (const g in x._out || {}) {
+    const t = PRODUCER_OF[g];
+    if (!t || !trustLine(t)) continue;
+    const sx = firmHomeShare(c, x, g, homeMarket(game, c, g));
+    if (sx > 0.005 && trustBars(game, c, buyer, t, sx)) return true;
+  }
+  return false;
+}
+
+// A hungry owner buys a healthy rival in its own trade when together they would control it.
+function trustMergers(game, c, F, rng, capOk, IS) {
+  for (const buyer of F) {
+    if (buyer.cash == null || buyer.gone || !(buyer.cash >= 0) || buyer.seizure || buyer.suit || firmAppetite(buyer) < 1.2 || firmStriking(game, buyer)) continue;
+    let best = null;
+    for (const x of F) {
+      if (x === buyer || x.gone || x.seizure || x.suit || x.cash == null || x.founded === game.month || (!x.board && x.ch.bizGoal === 'empire') || (x.levels || 0) >= (buyer.levels || 0)) continue;
+      for (const g in x._out || {}) {
+        const t = PRODUCER_OF[g];
+        if (!t || !trustLine(t) || !(buyer._out && buyer._out[g] > 0)) continue;
+        const M = homeMarket(game, c, g), sx = firmHomeShare(c, x, g, M), sb = firmHomeShare(c, buyer, g, M);
+        if (sx < TRUST.MERGE_RIVAL || sb + sx < TRUST.SHARE) continue;
+        const price = Math.round(firmPrice(c, x) * TRUST.PREMIUM);
+        // The banks lend toward it, against the two firms' profits together (a takeover on credit), out of the savings.
+        const room = Math.max(0, FIRM_MONEY.DEBT_YEARS * Math.max(0, (buyer.profitY || 0) + (x.profitY || 0)) - (buyer.debt || 0) - (x.debt || 0));
+        const loan = Math.max(0, price - buyer.cash);
+        if (loan > Math.min(room, Math.max(0, c.econ.investPool || 0)) || !capOk(buyer, IS.by[x.id] || 0)) continue;
+        if (!best || sb + sx > best.s) best = { x, g, s: sb + sx, price, loan };
+      }
+    }
+    if (!best || !rng.chance(TRUST.MERGE_Q)) continue;
+    if (best.loan > 0) { buyer.debt += best.loan; buyer.cash += best.loan; c.econ.investPool -= best.loan; }
+    mergeFirms(game, c, buyer, best.x, best.price);
+    IS.by[buyer.id] = (IS.by[buyer.id] || 0) + (IS.by[best.x.id] || 0);
+    firmLog(game, c, buyer, `With ${best.x.name}'s works ${buyer.name} sells ${pct0(best.s)} of the ${GOODS[best.g].name.toLowerCase()} bought in ${c.name}.`, true);
+    trustStat(game, 'trustMergers');
+  }
+}
+
+// What the nation's trusts hold off the market this month, by good (units): what their idle levels would
+// have made, at the rate the running levels make it.
+function trustIdle(game, c) {
+  c._idleQ = null;
+  if (!nationHasTrust(c)) return null;
+  const idleQ = {};
+  for (const p of provsOfNation(game, c)) for (const b of p.buildings) {
+    if (!b.outQ) continue;
+    const idle = heldLevelsOf(c, b);
+    if (!(idle > 0)) continue;
+    for (const g in b.outQ) idleQ[g] = (idleQ[g] || 0) + b.outQ[g] * idle / Math.max(1e-9, b.level - idle);
+  }
+  return c._idleQ = idleQ;
+}
+
+// Each month: what the trusts hold off the market, what that adds to each price by the market's own rule,
+// and what it costs the nation's buyers (a share of GDP), which the workers and the middle classes feel.
+function trustMonth(game, c) {
+  const E = c.econ;
+  if (!E) return;
+  const idleQ = trustIdle(game, c);
+  if (!idleQ) { if (E.trustCost) delete E.trustCost; return; }
+  let cost = 0;
+  const lift = {};
+  for (const g in idleQ) {
+    const M = homeMarket(game, c, g);
+    lift[g] = Math.pow((M.A + idleQ[g] * (1 - M.exShare)) / M.A, M.k) - 1;
+    cost += lift[g] / (1 + lift[g]) * (E.prices[g] || 0) * M.A;
+  }
+  for (const f of firmsOf(c)) if (f.trust) for (const t in f.trust) f.trust[t].lift = +((lift[f.trust[t].g] || 0)).toFixed(4);
+  E.trustCost = +(cost / Math.max(1, perYear(firmGdpMoney(c)))).toFixed(5);
+}
+
+// What the trusts' dear goods cost the buyers moves what the workers and the middle classes want of the
+// competition law (laws.js lawPreference, as economic pain moves what savers want of the money).
+function trustPull(c, opt, f) {
+  if (f !== 'workers' && f !== 'intelligentsia') return 0;
+  const cost = (c.econ && c.econ.trustCost) || 0;
+  if (!(cost > 0)) return 0;
+  const v = TRUST.PULL * Math.min(1, cost / TRUST.PULL_AT);
+  // Only the antitrust law promises them cheaper goods: it is worth up to PULL to them over either of the others.
+  return opt === 'antitrust' ? v : 0;
+}
+
+// What each firm wants of the competition law, from where it stands: a trust wants to be left alone (a
+// syndicate's head is content with the cartel law too); a firm whose works buy what another firm's trust
+// makes wants it broken up; the rest would rather the courts kept out of business.
+const TRUST_PREFS = {
+  trust: { w: 0.8, opts: { free: 1, cartels: 0.6, antitrust: -1 }, why: 'Its trust is at stake' },
+  buyer: { w: 0.5, opts: { free: -0.6, cartels: -0.4, antitrust: 0.8 }, why: 'It buys from a trust' },
+  other: { w: 0.25, opts: { free: 0.4, cartels: 0, antitrust: -0.4 }, why: 'They want the courts kept out of business' },
+};
+function trustPrefs(c) {
+  const F = firmsOf(c), made = {};
+  for (const f of F) if (f.trust) for (const t in f.trust) made[f.trust[t].g] = f.id;
+  for (const f of F) {
+    let k = 'other';
+    if (firmHasTrust(f)) k = 'trust';
+    else if (f.sector !== 'Agriculture') for (const t in f._byType || {}) { const ins = BUILDINGS[t].in; for (const g in ins) if (made[g] != null && made[g] !== f.id) k = 'buyer'; }
+    else { f._prefs = null; continue; }
+    f._prefs = Object.assign({}, FIRM_LAW_PREFS, { competition: TRUST_PREFS[k] });
+  }
+}
+
+// The nation's trusts, for the interface: firm, good, its share, what it holds back and what that adds to the price.
+function trustList(c) {
+  const out = [];
+  for (const f of firmsOf(c)) if (f.trust) for (const t in f.trust) out.push({ f, t, T: f.trust[t] });
+  return out.sort((a, b) => (b.T.hold || 0) * (b.T.sh || 0) - (a.T.hold || 0) * (a.T.sh || 0));
 }
 
 // ------------------------------------------------------------------ money in politics (step 3)

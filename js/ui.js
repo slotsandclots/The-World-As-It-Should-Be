@@ -260,7 +260,12 @@ function tipHtml(key) {
       h += `<div class="tt-row"><span>Everyday goods</span><span>$${(E.cost.everyday * 1000).toFixed(0)}</span></div>`;
       h += `<div class="tt-row"><span>Comforts</span><span>$${(E.cost.luxury * 1000).toFixed(0)}</span></div>`;
       if (E.cost.finery) h += `<div class="tt-row"><span>Finery</span><span>$${(E.cost.finery * 1000).toFixed(0)}</span></div>`;
-      if (typeof healthCare === 'function') h += `<div class="tt-row"><span>Healthcare bonus</span><span class="good">+${(healthCare(c) * 6).toFixed(1)} SoL</span></div>`;
+      if (typeof healthCareOf === 'function') {
+        // The care the doctors give (14m step 2): the visits the state and the people paid for, and what it adds.
+        let n = 0, s = 0; for (const t of POP_KEYS) { const N = (E.N && E.N[t]) || 0; n += N; s += N * healthCareOf(c, t); }
+        const H = typeof healthWorkersOf === 'function' ? healthWorkersOf(g, c) : null;
+        h += `<div class="tt-row"><span>Doctors' care${H ? ` (${H.per1000.toFixed(1)} health workers a 1,000; the state pays ${Math.round(H.stateShare * 100)}%)` : ''}</span><span class="good">+${(n > 0 ? s / n * 6 : 0).toFixed(1)} SoL</span></div>`;
+      }
       return h + '<div class="tt-note">Pops buy basic needs first, then everyday goods, then comforts (up to twice over), then finery. Hover any social class in the Pops tab to see its exact affordability and price squeezes.</div>';
     }
     default: {
@@ -296,6 +301,15 @@ function tipHtml(key) {
           if (uses.length) h += `<div class="tt-row"><span>Used by</span><span>${esc(uses.join(', '))}</span></div>`;
           if (ch.boost) h += `<div class="tt-row"><span>Yield it adds</span><span>+${Math.round(ch.boost * 100)}% where supplied</span></div>`;
           if (ch.local) h += `<div class="tt-row"><span>Trade</span><span>a service: done at home, never bought or sold abroad, never stocked</span></div>`;
+        }
+        // Who draws the power (wave 2 brief 12): works on motors, trams, homes on the mains, electric railways.
+        const PB = gk === 'power' && c.econ && c.econ._powBy;
+        if (PB) {
+          const tot = PB.works + PB.trams + PB.homes + PB.rail;
+          const row = (n, v) => v > 0 ? `<div class="tt-row"><span>· ${n}</span><span>${fmtQ(v)} (${pct(v / Math.max(1e-9, tot))})</span></div>` : '';
+          h += `<div class="tt-row"><span>Drawn by</span><span>${fmtQ(tot)} a month</span></div>` + row('works on motors', PB.works) + row('trams', PB.trams) + row(`homes on the mains (${pct(c.econ.homeWired || 0)} wired)`, PB.homes) + row('electric railways', PB.rail);
+          h += `<div class="tt-row"><span>Stations could send out</span><span class="${(c.econ.powCap || 0) < tot ? 'bad' : ''}">${fmtQ(c.econ.powCap || 0)}</span></div>`;
+          if (c.econ.dark) h += `<div class="tt-row"><span>Blackouts</span><span class="bad">the stations cannot carry the load: homes, trams and works go dark by turns</span></div>`;
         }
         return h + `<div class="tt-note">${bd.producer ? `Produced by ${esc(bd.producer)}. ` : ''}Prices rise weekly when demand exceeds supply and converge toward the world price according to trade openness.</div>`;
       }
