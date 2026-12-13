@@ -1040,8 +1040,8 @@ function freightWeigh(FX, gi, sellers, buyers, wp) {
 // to the cheaper landed pairs (weights as above) while every buyer gets what it bought (and every seller sells
 // about what it sold); then each buyer pays its carriage.
 function freightPool(FX, g, gi, sel, buy, wp, bloc) {
-  const ns = sel.length, nb = buy.length;
-  if (!ns || !nb) return;
+  const ns = sel.length, nb = buy.length, sold = new Float64Array(ns);
+  if (!ns || !nb) return sold;
   const n = FX.n, tpu = freightTonsPerUnit(gi) / 1000, tonsU = freightTonsPerUnit(gi);
   wp = Math.max(1e-9, wp);
   const K = new Float64Array(ns * nb), a = new Float64Array(ns).fill(1), bb = new Float64Array(nb);
@@ -1061,7 +1061,7 @@ function freightPool(FX, g, gi, sel, buy, wp, bloc) {
       const i = sel[x][0], r = FX.R.pairs[i * n + j];
       if (!r) continue;
       FX.alloc.push(i, j, gi, q);
-      got += q; land += q * FX.ton[i * n + j] * tpu;
+      sold[x] += q; got += q; land += q * FX.ton[i * n + j] * tpu;
       FX.dayW[j] += q * r.days; FX.dayQ[j] += q;
       if (q > FX.mainQ[j] && !bloc) { FX.mainQ[j] = q; FX.main[j] = i; }
       // Paid to each carrier for its part, at its prices; its crews bought as carriage, its fuel and fodder as goods.
@@ -1079,6 +1079,7 @@ function freightPool(FX, g, gi, sel, buy, wp, bloc) {
     }
     if (got > 0) { if (bloc) FX.Lb[j] = land / got; else FX.L[j] = land / got; }
   }
+  return sold;
 }
 
 // The week's pools for one good: each bloc's trade (res[id].exB / imB) and the world market's (what is left).
@@ -1087,7 +1088,12 @@ function freightAllocate(FX, g, gi, alive, res, blocs, wp) {
   for (const b of blocs) {
     const sel = [], buy = [];
     for (const id of b.members) { const r = res[id]; if (!r) continue; if (r.exB > 0) sel.push([id, r.exB]); if (r.imB > 0) buy.push([id, r.imB]); }
-    freightPool(FX, g, gi, sel, buy, (b.prices && b.prices[g]) || wp, true);
+    const sold = freightPool(FX, g, gi, sel, buy, (b.prices && b.prices[g]) || wp, true);
+    // Each seller has sold what its buyers took away (the split balances buyers exactly, sellers to a few millionths).
+    for (let x = 0; x < sel.length; x++) {
+      const id = sel[x][0], E = FX.game.countries[id].econ, d = sold[x] - sel[x][1];
+      res[id].exB = sold[x]; E.blocEx[g] = sold[x]; E.exports[g] += d;
+    }
   }
   const sel = [], buy = [];
   for (const c of alive) {
@@ -1096,7 +1102,8 @@ function freightAllocate(FX, g, gi, alive, res, blocs, wp) {
     if (ex > 1e-9) sel.push([c.id, ex]);
     if (im > 1e-9) buy.push([c.id, im]);
   }
-  freightPool(FX, g, gi, sel, buy, wp, false);
+  const sold = freightPool(FX, g, gi, sel, buy, wp, false);
+  for (let x = 0; x < sel.length; x++) FX.game.countries[sel[x][0]].econ.exports[g] += sold[x] - sel[x][1];
 }
 
 // Goods on the way: what a buyer bought this week goes into its goods in transit (E.transit, owned by it) and arrives
