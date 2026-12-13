@@ -2179,7 +2179,10 @@ test('notable figures come from the pops, publish works, and inventors speed res
     const c = g.countries[1]; c.revanchism = 0.6; c.warExhaustion = 0;
     const w = makeFigure(g, c, 'writer'); w.ideo = { econ: 0.4, auth: 0.8 }; w.renown = 60; c.figures.push(w);
     const shock0 = c.ideaShock.fascism || 0;
-    let grievance = 0; for (let i = 0; i < 20; i++) { publish(g, c, w); if (w.works[w.works.length - 1].theme === 'grievance') grievance++; }
+    // Sixty books, so the count does not hang on a few draws (the nation's slump or claims also earn their themes a share).
+    let grievance = 0; const themes = {};
+    for (let i = 0; i < 60; i++) { publish(g, c, w); const t = w.works[w.works.length - 1].theme; themes[t] = (themes[t] || 0) + 1; if (t === 'grievance') grievance++; }
+    const topTheme = Object.keys(themes).sort((a, b) => themes[b] - themes[a])[0];
     // An inventor in the field being researched adds research points.
     const P = g.countries[0]; ensureResearch(P); P.research.current = TECH_KEYS.find(id => techAvailable(P, id));
     P.figures = P.figures.filter(f => f.kind !== 'inventor');
@@ -2192,12 +2195,12 @@ test('notable figures come from the pops, publish works, and inventors speed res
     const pat = figureAction(g, wr.id, 'patronize'); const ban = figureAction(g, wr.id, 'ban');
     // Generals gain renown in battle.
     const gen = bestGeneral(P); const before = gen.renown || 0, wonBefore = gen.won || 0; for (let i = 0; i < 20; i++) battleFought(g, P.id, 1, true);
-    return { n: all.length, kinds: kinds.size, grievance, shock: (c.ideaShock.fascism || 0) - shock0, r0, r1, pat: pat.ok, ban: ban.ok, banned: !!wr.banned, genGain: (gen.renown || 0) - before, won: (gen.won || 0) - wonBefore,
+    return { n: all.length, kinds: kinds.size, grievance, topTheme, shock: (c.ideaShock.fascism || 0) - shock0, r0, r1, pat: pat.ok, ban: ban.ok, banned: !!wr.banned, genGain: (gen.renown || 0) - before, won: (gen.won || 0) - wonBefore,
       named: all.every(f => f.name && f.renown >= 0 && f.renown <= 100), hall: (g.hall || []).length >= 0, top: figuresOfTheAge(g, 5).length };
   })()`);
   assert(r.n > 0 && r.kinds >= 2, `figures: ${r.n} of ${r.kinds} kinds`);
   assert(r.named, 'figures need names and bounded renown');
-  assert(r.grievance >= 10, `a nationalist writer in a defeated nation should write grievance books (${r.grievance}/20)`);
+  assert(r.grievance >= 24 && r.topTheme === 'grievance', `a nationalist writer in a defeated nation should write grievance books above all (${r.grievance}/60, most: ${r.topTheme})`);
   assert(r.shock > 0.01, 'grievance literature should feed the fascist current');
   assert(r.r1 > r.r0 * 1.1, `a famous inventor should speed research (${r.r0.toFixed(2)} -> ${r.r1.toFixed(2)})`);
   assert(r.pat && r.ban && r.banned, 'patronage and bans should work under a licensed press');
@@ -8596,9 +8599,11 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
       for (let m = 0; m < 6 && c.colonies.exp.some(x => x.prov === q.id); m++) { tick(g); g.pending.length = 0; }
       if (e && e.warriors != null) failed = q.owner < 0 && (g.chronicle || []).some(r => r.t === 'expedition' && r.d.prov === q.id && r.d.failed);
     }
-    // AI nations claim land by the same rules.
-    for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
-    const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
+    // AI nations claim land by the same rules. A government weighs it only now and then, so on some worlds' paths the
+    // first claim comes later: watch for up to sixteen years.
+    const aiClaimsNow = () => (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
+    for (let m = 0; m < 192 && (m < 96 || !aiClaimsNow()); m++) { tick(g); g.pending.length = 0; }
+    const aiClaims = aiClaimsNow();
     // An army cut below the men abroad takes them from the expeditions and garrisons alike.
     // (Whoever has the most men abroad: which nations are still colonizing by now depends on the world's history.)
     const big = g.countries.filter(x => x.alive && colonialMen(x) > 0).sort((a, b) => colonialMen(b) - colonialMen(a))[0];

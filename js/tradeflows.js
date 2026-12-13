@@ -46,11 +46,11 @@ function tickTradeFlows(game) {
   const wex = new Array(na), expIdx = new Array(na);
   // Since real freight's step 2 the market itself says who sold to whom (freight.js, the cheaper landed seller
   // first): those are the flows. The shares below are only for a market cleared without freight.
-  const made = typeof freightAllocOf === 'function' ? freightAllocOf(game) : null;
+  const made = typeof freightAllocList === 'function' ? freightAllocList(game) : null;
   if (made) {
-    for (const k in made) {
-      const i1 = k.indexOf(':'), i2 = k.indexOf(':', i1 + 1), gi = +k.slice(i2 + 1), g = GOOD_KEYS[gi], q = made[k];
-      add(+k.slice(0, i1), +k.slice(i1 + 1, i2), gi, q, q * (W.prices[g] || GOODS[g].base) / 1e6);
+    for (let i = 0; i < made.length; i += 4) {
+      const gi = made[i + 2], g = GOOD_KEYS[gi], q = made[i + 3];
+      add(made[i], made[i + 1], gi, q, q * (W.prices[g] || GOODS[g].base) / 1e6);
     }
   }
   for (let gi = 0; gi < GOOD_KEYS.length && !made; gi++) {
