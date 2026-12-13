@@ -1587,6 +1587,8 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     // The call-up's mark on the workforce is read after five months: after three it was about half a percent,
     // the size of the difference two wars that go differently make to who is in work.
     for (let i = 0; i < 2; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; }
+    // Read here, at five months in both worlds, before anything below plays either world on.
+    const workA = work(a), workB = work(b);
     const M = armyManpower(a, ca);
     M.mob = ca.mobilized;
     // Men who join at once (events: militias folded in, ships' crews) come out of the people, and the army grows by them alone.
@@ -1600,7 +1602,7 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     cd.policy.military /= 3;
     const down = [];
     for (let i = 0; i < 4; i++) { tick(a); a.pending.length = 0; down.push({ army: cd.army, men: cd.econ.N.soldiers, want: cd.armyWant }); }
-    return { gaps, army0, steps, workA: work(a), workB: work(b), M, enl, down, bad: __sane(a).concat(__sane(b)) }; })()`);
+    return { gaps, army0, steps, workA, workB, M, enl, down, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
   assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
   assert(r.steps[2].army > r.army0 && r.steps[2].want > r.steps[2].army, 'a build-up should take months: ' + JSON.stringify(r.steps));
