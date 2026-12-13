@@ -112,7 +112,7 @@ function livedKin(game) {
     if (p.owner == null || p.owner < 0 || !p.cult || !p.pop) continue;
     for (const cu in p.cult) {
       const k = game.cultures && game.cultures[cu], h = k ? k.homeland : null;
-      if (h == null || h === p.owner) continue;
+      if (h == null || h < 0 || h === p.owner) continue;
       const m = out[h] || (out[h] = {});
       m[p.owner] = (m[p.owner] || 0) + p.pop * p.cult[cu];
     }
@@ -123,7 +123,10 @@ function livedSeen(game, c, L, kin) {
   L.seenAt = game.month;
   const w = {};
   for (const id of getNeighbors(game, c.id)) w[id] = 1;
-  const abroad = kin[c.culture != null ? c.culture : c.id];
+  // kin is keyed by the homeland (a nation), not by the culture: a people's state born later (colonize.js) has an id
+  // of its own, and its culture's homeland points to it.
+  const K = c.culture != null && game.cultures ? game.cultures[c.culture] : null;
+  const abroad = kin[K && K.homeland != null && K.homeland >= 0 ? K.homeland : c.id];
   if (abroad) for (const id in abroad) { const o = game.countries[id]; if (o && o.alive && o !== c) w[id] = (w[id] || 0) + Math.min(2, abroad[id] / Math.max(1, c.pop * LIVED.KIN)); }
   for (const t of POP_KEYS) {
     let s = 0, n = 0;
