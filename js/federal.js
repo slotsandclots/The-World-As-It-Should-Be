@@ -14,15 +14,15 @@ const DESIGNATIONS = registerActionTable('designation', {
     run(game, c, p) { p.designation = 'sez'; return `${p.name} becomes a special economic zone.`; },
   },
   autonomous: {
-    name: 'Autonomous Region', short: 'Autonomy', wait: (game, c) => mandateWait(game, c, 24), separatism: 0.3, soldiers: 0.5,
-    desc: 'Local self-rule: separatism falls by 70%, but local rulers govern, so the centre\'s control there is at most 65% (it collects about three quarters of the taxes), and the region sends half the soldiers. Every 24 months per province.',
+    name: 'Autonomous Region', short: 'Autonomy', wait: (game, c) => mandateWait(game, c, 24),
+    desc: 'Local self-rule: its own rulers govern the province, so none of it is left ungoverned: the separatists lose the ground that distance, a thin administration and foreign rule give them, and weak control there breeds no unrest. But the centre\'s control is at most 65%: it collects about four fifths of the taxes, enlists as many of the men and its police reach as many of the people. Every 24 months per province.',
     targetKey: p => p && p.id,
     check: (game, c, p) => (!p || p.owner !== c.id ? 'Not our province.' : p.designation === 'autonomous' ? 'Current designation.' : null),
     run(game, c, p) { p.designation = 'autonomous'; return `${p.name} becomes an autonomous region.`; },
   },
   colonial: {
-    name: 'Colonial Administration', short: 'Colony', wait: (game, c) => mandateWait(game, c, 24), rawProd: 1.25, separatism: 1.8, onlyNonCore: true,
-    desc: 'Extraction above all: farms, mines and wells produce 25% more and the state rules directly (control +12, so more of the taxes are collected), but separatism nearly doubles. Every 24 months per province.',
+    name: 'Colonial Administration', short: 'Colony', wait: (game, c) => mandateWait(game, c, 24), rawProd: 1.25, onlyNonCore: true,
+    desc: 'Extraction above all: farms, mines and wells produce 25% more and the state rules directly (control +12). Its people who are not of our culture become subjects, not citizens: barred from office and from the vote, whatever our citizenship law says. Their grievance rises, and with it unrest and support for the separatists; and with the offices closed to them, only our own people there fill the posts, so the administration is thin where few of ours live (which can cost more control than direct rule adds). Every 24 months per province.',
     targetKey: p => p && p.id,
     check: (game, c, p) => (!p || p.owner !== c.id ? 'Not our province.' : p.designation === 'colonial' ? 'Current designation.' : p.core === c.id ? 'Only conquered land can be run as a colony.' : null),
     run(game, c, p) { p.designation = 'colonial'; return `${p.name} becomes a colonial administration.`; },
@@ -74,46 +74,59 @@ function regionName(game, c, r) {
   return capital.name;
 }
 
+// What a region's support for independence is heading to, and why: { target, parts: [[label, points]] }.
+// Its ground is control (control.js, step 3): the share of the region nobody governs, from the distance to
+// the capital (or the state's seat), an administration spread thin, a conquest not yet integrated and a
+// people of another culture or faith. A movement grows where the state is absent; where the state holds a
+// region in full it has only the people's own reasons (poverty, grievance, a homeland across the border,
+// an unpopular government). This takes the place of the fixed level for conquered land that fell with the
+// years, the fixed level for a federal state, and the designations' multipliers: an autonomous region is
+// governed by its own rulers, so it has no ungoverned ground, and a colonial administration holds its
+// subjects more tightly while it makes them subjects (their grievance, peoples.js).
+function separatistWhy(game, c, r) {
+  let pop = 0, sol = 0, gr = 0;
+  for (const p of r.provs) { pop += p.pop; sol += provinceSol(p) * p.pop; gr += (p.grievance || 0) * p.pop; }
+  if (pop <= 0) return null;
+  sol /= pop; gr /= pop;
+  const ground = typeof sepGroundOver === 'function' ? sepGroundOver(r.provs) : 0;
+  const parts = [[`Weak control: ${Math.round(ground * 100)}% of the region is ungoverned`, ground * CONTROL.SEP_GROUND]];
+  if (r.core != null && game.countries[r.core].alive && getNeighbors(game, c.id).includes(r.core)) parts.push(['A homeland next door', 12]);
+  parts.push(['Poverty', Math.max(0, 32 - sol) * 0.8], [c.approval >= 50 ? 'A popular government' : 'An unpopular government', -(c.approval - 50) * 0.2], ["Minorities' grievance", gr * 40]);
+  const ml = c.movements && c.movements.minority;
+  if (ml) parts.push(['The minority movement', ml.support * ml.radicalism / 100 * 0.6]);
+  let t = parts.reduce((a, x) => a + x[1], 0);
+  // In a federation the states govern themselves in much: half of every cause is answered at home.
+  if (c.federal) { parts.push(['A federation: the states govern themselves', -t * 0.5]); t *= 0.5; }
+  return { target: t, parts, ground };
+}
+
+// The same in a sentence, largest causes first ("Why: weak control: 22% of the region is ungoverned +33, poverty +6").
+function separatistWhyText(game, c, r) {
+  const w = separatistWhy(game, c, r);
+  if (!w) return '';
+  const parts = w.parts.filter(x => Math.abs(x[1]) >= 1).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 4);
+  return parts.length ? `Why: ${parts.map(x => `${x[0].charAt(0).toLowerCase() + x[0].slice(1)} ${x[1] > 0 ? '+' : '−'}${Math.round(Math.abs(x[1]))}`).join(', ')}; it is heading for ${Math.round(clamp(w.target, 0, 95))}%.` : `It is heading for ${Math.round(clamp(w.target, 0, 95))}%.`;
+}
+
 function tickSeparatism(game, c) {
   c.separatists = c.separatists || {};
   const regions = separatistRegions(game, c);
   const keys = new Set(regions.map(r => r.key));
   for (const k in c.separatists) if (!keys.has(k)) delete c.separatists[k];
-  let pressure = 0;
-  for (const p of c._provs || []) p._sepPressure = 0;
   for (const r of regions) {
     const s = c.separatists[r.key] = c.separatists[r.key] || { support: 10, radicalism: 20, leaderId: null };
-    let pop = 0, sol = 0, occ = 0, mult = 0;
-    for (const p of r.provs) {
-      pop += p.pop; sol += provinceSol(p) * p.pop; occ += occupationFactor(game, p) * p.pop;
-      const d = designationOf(p);
-      mult += (d && d.separatism !== undefined ? d.separatism : 1) * p.pop;
-    }
-    if (pop <= 0) continue;
-    sol /= pop; occ /= pop; mult /= pop;
-    const ageFrac = r.core != null ? Math.min(1, ...r.provs.map(p => (p.conquered ? (game.month - p.conquered.month) / INTEGRATION_MONTHS : 0.5))) : 1;
-    let t = r.core != null ? 35 + occ * 30 - ageFrac * 25 : 8;
-    if (r.core != null && game.countries[r.core].alive && getNeighbors(game, c.id).includes(r.core)) t += 12; // a homeland next door
-    t += Math.max(0, 32 - sol) * 0.8;
-    t -= (c.approval - 50) * 0.2;
-    t += r.provs.reduce((s, p) => s + (p.grievance || 0) * p.pop, 0) / Math.max(1, pop) * 40;
-    const ml = c.movements && c.movements.minority;
-    if (ml) t += ml.support * ml.radicalism / 100 * 0.6;
-    if (c.federal) t *= 0.5;
-    t *= mult;
-    s.support += (clamp(t, 0, 95) - s.support) * 0.04;
+    const w = separatistWhy(game, c, r);
+    if (!w) continue;
+    s.support += (clamp(w.target, 0, 95) - s.support) * 0.04;
     const repressive = c.policy.police > 3.5 || c.freedom < 30;
     s.radicalism += (clamp(s.support * 0.9 + (repressive ? 12 : 0) + (s.angry || 0), 0, 100) - s.radicalism) * 0.04;
     s.angry = (s.angry || 0) * 0.95;
-    pressure += s.support * s.radicalism / 100 * (pop / Math.max(1, c.pop)) * 0.5;
-    for (const p of r.provs) p._sepPressure = s.support * s.radicalism / 100; // where it lies (balance.js, unrest per province)
     // Secession: the government can concede autonomy, let them go, or fight a war of secession.
     if (s.support > 55 && s.radicalism > 65 && game.rng.chance(0.015)) {
       if (typeof triggerSecession === 'function') triggerSecession(game, c, r);
       else secede(game, c, r);
     }
   }
-  c.separatistPressure = pressure;
 }
 
 function secede(game, c, r) {
@@ -134,7 +147,7 @@ function rngGov(game) { const W = eraOf(game).govWeights; return game.rng.weight
 const SEPARATISM_ACTIONS = registerActionTable('separatism', {
   autonomy: {
     name: 'Grant autonomy', wait: (game, c) => mandateWait(game, c, 24),
-    desc: 'Make every province of the region autonomous: the movement cools, but local rulers govern it, so the state\'s control there is capped at 65%: it collects fewer taxes and enlists fewer soldiers. Every 24 months per region.',
+    desc: 'Make every province of the region autonomous: its own rulers govern it, so none of it is left ungoverned and the movement loses that ground (and cools at once); but the state\'s control there is capped at 65%: it collects fewer taxes and enlists fewer soldiers. Every 24 months per region.',
     targetKey: r => r && r.key,
     check: (game, c, r) => (!r || !(c.separatists && c.separatists[r.key]) ? 'The movement is gone.' : null),
     run(game, c, r) {
@@ -208,7 +221,8 @@ function aiSeparatists(game, c) {
 
 // AI governments designate provinces by the player's rules (DESIGNATIONS: the same costs and waits). A closed or
 // authoritarian government puts quiet conquered land (its separatists under 30% support) under colonial
-// administration: more extraction and taxes, at the price of separatism that nearly doubles.
+// administration: more extraction under direct rule, at the price of a people made subjects (their grievance,
+// unrest and separatism: peoples.js, citizenshipIn).
 const AI_DESIGNATE = { CONSIDER: 0.02, QUIET: 30, AUTH: 0.3 };
 
 function aiDesignations(game, c) {
