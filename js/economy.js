@@ -496,7 +496,8 @@ function migrateGoods(game) {
   for (const c of game.countries) if (c.econ) for (const k in c.econ) fill(c.econ[k], k);
   if (game.worldMarket) for (const k in game.worldMarket) fill(game.worldMarket[k], k);
   for (const c of seed) seedNewIndustries(game, c);
-  for (const c of seedSvc) seedServices(game, c);
+  // A save older than the new goods too has no canned food or fine clothes in its markets to read the tiers from.
+  for (const c of seedSvc) seedServices(game, c, seed.includes(c));
   for (const c of seedPow) seedPower(game, c);
 }
 
@@ -522,17 +523,23 @@ function seedPower(game, c) {
 // A save made before the services (14m step 1): its people start to want them at once, so the shops, carriers,
 // banks, practices and servants are laid down where the townspeople are, as many as last month's demand would
 // keep busy, with hands from the province's jobless and its peasants (as seedNewIndustries does for goods).
-function seedServices(game, c) {
+function seedServices(game, c, beforeNewGoods) {
   const E = c.econ, D = E.D || {};
   const provs = provincesOf(game, c.id).filter(p => p.pops && p.buildings);
   if (!provs.length) return;
   // People buying at each tier, from goods only people buy: canned food (everyday), luxuries and fine clothes
   // (comforts and finery, two goods for two tiers).
   const q = (tier, g) => NEEDS[tier].reduce((s, gr) => s + (gr.goods.length === 1 && gr.goods[0] === g ? gr.q : 0), 0);
-  const Ne = Math.max(0, (D.cannedFood || 0) / q('everyday', 'cannedFood'));
+  let Ne = Math.max(0, (D.cannedFood || 0) / q('everyday', 'cannedFood'));
   const x = D.luxuries || 0, y = Math.max(0, (D.fineClothes || 0) - q('everyday', 'fineClothes') * Ne);
   const a1 = q('luxury', 'luxuries'), b1 = q('finery', 'luxuries'), a2 = q('luxury', 'fineClothes'), b2 = q('finery', 'fineClothes'), det = a1 * b2 - b1 * a2;
-  const Lc = Math.max(0, (x * b2 - b1 * y) / det), Lf = Math.max(0, (a1 * y - a2 * x) / det);
+  let Lc = Math.max(0, (x * b2 - b1 * y) / det), Lf = Math.max(0, (a1 * y - a2 * x) / det);
+  // A save from before the new goods (issue 318) bought neither, so the tiers are read as seedNewIndustries reads
+  // them: luxuries and appliances in the old single luxury basket, which is the comforts' place today.
+  if (beforeNewGoods) {
+    Lc = Math.max(0, (D.luxuries || 0) / OLD_LUXURY_NEEDS[0].q); Lf = 0;
+    Ne = Math.max(0, ((D.consumer || 0) - OLD_LUXURY_NEEDS[1].q * Lc) / q('everyday', 'consumer'));
+  }
   const want = {};
   for (const g of SERVICE_GOODS) want[g] = 0;
   for (const [tier, n] of [['everyday', Ne], ['luxury', Lc], ['finery', Lf]]) for (const gr of NEEDS[tier]) for (const g of gr.goods) if (g in want) want[g] += gr.q * n / gr.goods.length;
