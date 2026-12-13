@@ -1270,6 +1270,7 @@ const UI = {
       case 'famrelief': { const r = setFamineRelief(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bankrescue': this.bankRescueDialog(); return;
+      case 'firmrescue': this.firmRescueDialog(+ds.id); return;
       case 'currencyrun': this.currencyRunDialog(); return;
       case 'debtcrisis': this.debtCrisisDialog(); return;
       case 'paycrisis': this.payCrisisDialog(); return;

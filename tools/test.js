@@ -560,6 +560,8 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
       for (const f of c.firms) for (const gk in f._out || {}) {
         const t = PRODUCER_OF[gk];
         if (!t || !trustLine(t) || BUILDINGS[t].kind === 'Services') continue;
+        const runA = provsOfNation(g, c).reduce((a, p) => { for (const b of p.buildings) if (b.t === t && b.own && b.own[f.id]) { a[0] += b.own[f.id] * b.active; a[1] += b.own[f.id]; } return a; }, [0, 0]);
+        if (!(runA[1] > 0 && runA[0] / runA[1] > 0.9)) continue;
         const M = homeMarket(g, c, gk), s = firmHomeShare(c, f, gk, M);
         if (s >= TRUST.SHARE && (!pick || s * M.k > pick.s * pick.M.k)) pick = { c, f, t, g: gk, M, s };
       }
@@ -819,6 +821,87 @@ test('named firms: they own levels by name, keep their books, build and buy with
   assert(r.kept && r.heldSame, 'a save should keep the firms, their holdings and their random stream: ' + JSON.stringify(r));
   assert(r.agenda && r.planned > 0, 'firms should want things, and oppose a planned economy: ' + JSON.stringify(r));
   console.log('    firms', r.firms, '; levels built', r.built, '; bought', r.bought, '; their share of the first nation\'s private industry', (r.share * 100).toFixed(0) + '%');
+});
+
+test('failures land on named firms and real banks; too big to fail; scandals (14b step 6)', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('firms-fail', {}); play(g, 36);
+    const held = (c, f) => { let n = 0; for (const p of provincesOf(g, c.id)) for (const b of p.buildings) if (b.own && b.own[f.id]) n += b.own[f.id]; return n; };
+    const stateLv = c => { let n = 0; for (const p of provincesOf(g, c.id)) for (const b of p.buildings) n += b.stateLvl || 0; return n; };
+    const c = g.countries.find(x => x.alive && x.id !== g.player && privateOwnersAllowed(x) && ownersAllowed(x) && x.firms.filter(f => f.levels >= 4 && f.sector !== 'Agriculture').length >= 2);
+    if (!c) return { none: true };
+    const out = {};
+    // 1. A wave of bankruptcies closes a failing firm's works first, and names it.
+    const f = c.firms.filter(x => x.levels >= 4 && x.sector !== 'Agriculture').sort((a, b) => b.levels - a.levels)[0];
+    f.distress = 3; f.cash = -1;
+    const h0 = held(c, f), news0 = g.log.length;
+    bankruptcies(g, c, 2 / Math.max(1, c._provs.reduce((s, p) => s + p.buildings.reduce((t, b) => t + b.level, 0), 0)));
+    out.closedFirst = held(c, f) < h0 && held(c, f) >= Math.floor(h0 / 2);
+    out.firmLogged = (f.closedLv || 0) > 0;
+    // 2. Each answer to a great firm's failure moves real money and real ownership.
+    const answer = key => {
+      const k = deserializeGame(serializeGame(g)), kc = k.countries[c.id], kf = kc.firms.find(x => x.id === f.id);
+      kf.debt = Math.round(firmGdpMoney(kc) * 0.02); kf.cash = -Math.round(firmGdpMoney(kc) * 0.001); kf.distress = FIRM_MONEY.FAIL_Q;
+      kf.rescue = { at: k.month, until: k.month + 3 };
+      const t0 = kc.treasury, pool0 = kc.econ.investPool, st0 = (() => { let n = 0; for (const p of provincesOf(k, kc.id)) for (const b of p.buildings) n += b.stateLvl || 0; return n; })();
+      const cap0 = kc.econ.bankCap, lv0 = (() => { let n = 0; for (const p of provincesOf(k, kc.id)) for (const b of p.buildings) if (b.own && b.own[kf.id]) n += b.own[kf.id]; return n; })();
+      const cost = firmRescueCost(kc, kf), debt = cost - Math.max(0, -kf.cash); // its loans and its share of the bank loans: to the savers
+      const res = rescueFirm(k, kc, kf, key);
+      const st1 = (() => { let n = 0; for (const p of provincesOf(k, kc.id)) for (const b of p.buildings) n += b.stateLvl || 0; return n; })();
+      return { ok: res.ok, paid: t0 - kc.treasury, cost: cost / 1e6, poolIn: kc.econ.investPool - pool0, debt, stateGain: st1 - st0, lv0, gone: !kc.firms.includes(kf), bankHit: cap0 - kc.econ.bankCap, bailout: kf.bailout, stats: k.stats };
+    };
+    const B = answer('bailout'), N = answer('nationalize'), F = answer('fail');
+    const base = g.stats;
+    out.bailout = B.ok && Math.abs(B.paid - B.cost) < 1e-6 && Math.abs(B.poolIn - B.debt) < 1 && B.stateGain >= 1 && B.stateGain <= Math.floor(B.lv0 / 2) && !B.gone && B.bailout && B.stats.firmBailouts === (base.firmBailouts || 0) + 1;
+    out.nationalize = N.ok && Math.abs(N.paid - N.cost) < 1e-6 && N.stateGain === N.lv0 && N.gone && N.stats.firmRescueNat === (base.firmRescueNat || 0) + 1;
+    out.fail = F.ok && F.paid === 0 && F.gone && F.bankHit > 0 && F.stats.firmFails > (base.firmFails || 0) && F.stats.firmLetFail === (base.firmLetFail || 0) + 1;
+    out.detail = { B: [B.paid, B.cost, B.stateGain, B.lv0], N: [N.paid, N.cost, N.stateGain, N.lv0], F: [F.bankHit, F.gone] };
+    // 3. Too big to fail: the player gets the choice, an AI government makes it at once by its politics.
+    const k = deserializeGame(serializeGame(g)), kc = k.countries[c.id], kf = kc.firms.find(x => x.id === f.id);
+    kf.debt = Math.round(kc.econ.bankCap * (kc.econ.pl || 1) * 4); kf.distress = FIRM_MONEY.FAIL_Q; kf.cash = -1;
+    out.tooBig = firmTooBig(k, kc, kf);
+    openFirmRescue(k, kc, kf);
+    const dec = st => (st.firmBailouts || 0) + (st.firmRescueNat || 0) + (st.firmLetFail || 0);
+    out.aiDecided = !kf.rescue && dec(k.stats) === dec(g.stats) + 1;
+    const p = deserializeGame(serializeGame(g)), pc = p.countries[c.id], pf = pc.firms.find(x => x.id === f.id);
+    setPlayer(p, pc.id); p.pending.length = 0;
+    pf.debt = Math.round(pc.econ.bankCap * (pc.econ.pl || 1) * 4); pf.distress = FIRM_MONEY.FAIL_Q; pf.cash = -1;
+    openFirmRescue(p, pc, pf);
+    out.playerAsked = !!pf.rescue && p.pending.some(x => x.type === 'firmRescue' && x.firm === pf.id) && firmRescueOptions(p, pc, pf).length === 3;
+    // Unanswered, the banks call in the loans when the wait is over.
+    p.month = pf.rescue.until; firmQuarter(p, pc, pc.firms);
+    out.lapsed = !pc.firms.includes(pf);
+    // 4. A run on unprotected banks shuts real bank counters.
+    const q = deserializeGame(serializeGame(g)), qc = q.countries[c.id];
+    const banks = () => { let n = 0; for (const pp of provincesOf(q, qc.id)) for (const b of pp.buildings) if (b.t === 'bank') n += b.level; return n; };
+    const bk0 = banks();
+    bankingCrisis(q, qc, 'unregulated');
+    out.counters = [bk0, banks()];
+    out.countersShut = bk0 < 4 || (banks() < bk0 && banks() >= Math.floor(bk0 * 0.7));
+    // 5. A scandal: bribes that came out are fined into the treasury; the banks shut the firm out; the courts have a case.
+    const s = deserializeGame(serializeGame(g)), sc = s.countries[c.id], sf = sc.firms.find(x => x.id === f.id);
+    sf.cash = 1e9; sf.bribes = 5e6; sf.board = false;
+    const t0 = sc.treasury, n0 = s.stats.scandals || 0, text = exposeScandal(s, sc, sf, null);
+    out.scandalParts = [!!text, sc.treasury - t0, sf.cash, sf.noCredit > s.month, scandalCase(s, sf), firmSecret(sf), (s.stats.scandals || 0) - n0];
+    out.scandal = !!text && Math.abs((sc.treasury - t0) - 5) < 1e-6 && sf.cash === 1e9 - 5e6 && sf.noCredit > s.month && scandalCase(s, sf) && firmSecret(sf) === 0 && s.stats.scandals === n0 + 1;
+    // The firm's money comes from somewhere: a corrupt owner's skimming in a boom is the firm's cash becoming savings.
+    sf.ch.traits = ['corrupt']; sc.econ.gap = 0.05; const cash1 = sf.cash, pool1 = sc.econ.investPool;
+    firmScandalQuarter(s, sc, [sf], { chance: () => false });
+    out.skim = sf.skimmed > 0 && Math.abs((cash1 - sf.cash) - (sc.econ.investPool - pool1)) < 1;
+    out.sane = __sane(g).length === 0 && __sane(p).length === 0;
+    return out;
+  })()`);
+  if (r.none) { console.log('    (no nation with two sizeable firms in this world)'); return; }
+  assert(r.closedFirst && r.firmLogged, 'a failing firm\'s works must close first in a wave, at most half of them: ' + JSON.stringify(r));
+  assert(r.bailout, 'a bailout pays the creditors from the treasury and takes works for the state: ' + JSON.stringify(r.detail));
+  assert(r.nationalize, 'nationalizing pays the creditors and takes every work: ' + JSON.stringify(r.detail));
+  assert(r.fail, 'letting it fail costs the treasury nothing and the banks lose: ' + JSON.stringify(r.detail));
+  assert(r.tooBig && r.aiDecided, 'a firm whose loans would wipe out the banks is too big to fail, and an AI government decides at once: ' + JSON.stringify(r));
+  assert(r.playerAsked && r.lapsed, 'the player is asked, and with no answer the firm fails when the banks stop waiting: ' + JSON.stringify(r));
+  assert(r.countersShut, 'a bank run closes real bank counters: ' + JSON.stringify(r.counters));
+  assert(r.scandal && r.skim, 'a scandal fines the firm into the treasury, shuts it out of credit and gives the courts a case: ' + JSON.stringify(r));
+  assert(r.sane, 'the worlds stay sane');
 });
 
 test('every event option resolves without errors', () => {
@@ -1170,8 +1253,11 @@ test('movements are radical wings of interest groups; support is a meter', () =>
   const r = run(`(() => { const g = createGame('wing1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
     const m = c.movements.labor; m.support = 20; m.radicalism = 70; m.leader = null;
-    tick(g); g.pending.length = 0;
-    const shared = c.movements.labor.leader && c.movements.labor.leader === c.igLeaders.workers && c.igLeaders.workers.stance === 'radical';
+    // A group's leader retires now and then (1 in 200 a month, laws.js) after the movements' month, and the wing
+    // takes the new one the next month: so allow up to three months, whatever this world's dice.
+    const isShared = () => c.movements.labor.leader && c.movements.labor.leader === c.igLeaders.workers && c.igLeaders.workers.stance === 'radical';
+    for (let i = 0; i < 3; i++) { m.support = Math.max(m.support, 20); m.radicalism = Math.max(m.radicalism, 70); tick(g); g.pending.length = 0; if (isShared()) break; }
+    const shared = isShared();
     const drag = radicalWingPressure(c, 'workers') > 0;
     const sup = c.support >= 0 && c.support <= 100 && c._why.support.parts.length === 3;
     const unique = new Set(allCharacters(c).map(x => x.id)).size === allCharacters(c).length;
