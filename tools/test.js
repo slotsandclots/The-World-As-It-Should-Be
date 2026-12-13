@@ -254,6 +254,21 @@ test('a save from before the services (14m) loads with shops and carriers laid d
   assert(r.gdp > r.gdpSame * 0.9, 'an old save should not fall into a slump: ' + r.gdp + ' vs ' + r.gdpSame);
 });
 
+test('a save from before both the new goods and the services gets its shops and doctors too (issue 318)', () => {
+  const r = run(`(() => {
+    const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const d = JSON.parse(serializeGame(g));
+    const gone = new Set(SERVICE_GOODS.concat(NEW_GOODS)), made = new Set([...gone].map(k => PRODUCER_OF[k]));
+    const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of gone) delete o[k]; for (const k in o) strip(o[k]); } };
+    strip(d.countries); strip(d.worldMarket);
+    for (const e of d.provEcon) e.b = e.b.filter(b => !made.has(b.t));
+    const h = deserializeGame(JSON.stringify(d));
+    const lv = {}; for (const p of h.world.provinces) for (const b of p.buildings || []) if (BUILDINGS[b.t].kind === 'Services') lv[b.t] = (lv[b.t] || 0) + b.level;
+    return { lv, bad: __sane(h) }; })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  for (const t of ['shops', 'practice', 'haulage']) assert(r.lv[t] > 0, 'a save older than the new goods should get its ' + t + ' too: ' + JSON.stringify(r.lv));
+});
+
 test('ruling houses: families live on their own stream, keep their own records, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
