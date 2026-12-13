@@ -12148,6 +12148,7 @@ test('spheres of influence: influence from debts, trade and ties; spheres and gr
   assert(r.gp2 === r.n2, 'a running world keeps the same number of great powers: ' + [r.gp2, r.n2]);
   assert(r.ratio.out <= 1 + 1e-9 && r.ratio.in >= 1 - 1e-9, 'the great-power ambition measures against the ranking that seats great powers: ' + JSON.stringify(r.ratio));
   assert(!r.bad.length, r.bad.join('; '));
+});
 
 // What they have lived through (lived.js; "People with lives of their own", step 4).
 test('what they have lived through: learned expectations and leanings, switched off by LIVED.ON', () => {
