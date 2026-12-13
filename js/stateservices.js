@@ -145,7 +145,7 @@ function officialsAt(c, p) {
   if (p._offPosts == null || p._offOwner !== p.owner) {
     // Not yet hired this month (a province just gained, or before the first month): the officials who live here.
     const working = 1 - Math.max(0, ((c && c.elderly) || 0.06) - 0.06);
-    const serving = ((p.pops && p.pops.officials) || 0) * working * (p.excl ? 1 - p.excl : 1);
+    const serving = ((p.pops && p.pops.officials) || 0) * working * (typeof deskBarred === 'function' ? 1 - deskBarred(c, p, 'officials') : 1);
     return { posts: null, serving, need, staffed: need > 0 ? clamp(serving / need, 0, 1) : 1 };
   }
   const serving = p._offServing || 0;

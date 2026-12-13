@@ -269,6 +269,12 @@ function peopleVoices(game, c, max) {
     else if (SP.union >= 500) add('trades', 0.4 + (low ? 1 - low.rel : 0), `${voiceN(SP.union)} clerks of the shops, carriers, banks and registries belong to the clerks' union.${low ? ` The ${low.T.clerks} earn ${voicePct(1 - low.rel)} less than a clerk's going pay.` : ''}`, low && low.rel < 0.7 ? 'bad' : null);
     else if (low) add('trades', 0.4 + 1 - low.rel, `The ${low.T.clerks} earn ${voicePct(1 - low.rel)} less than a clerk's going pay, and have no union to speak for them.`, 'bad');
   }
+  // Who holds the desks (classmix.js): the minorities' share of the clerks and officials against their share of the people.
+  if ((c._minority || 0) > 0.05 && typeof classMinorityShare === 'function') {
+    const clk = classMinorityShare(game, c, 'clerks'), off = classMinorityShare(game, c, 'officials');
+    const barred = typeof citizenshipIn === 'function' && CITIZENSHIP[c.laws && c.laws.citizenship] && CITIZENSHIP[c.laws.citizenship].exclude > 0;
+    if (clk != null && off != null && Math.min(clk, off) < c._minority * 0.7) add('peoples', 0.5 + (c._minority - Math.min(clk, off)) * 4, `Minorities are ${voicePct(c._minority)} of our people but hold ${voicePct(clk)} of the clerks' desks and ${voicePct(off)} of the officials'${barred ? ': the citizenship law keeps them out, and the desks go to our own people' : ''}.`, barred ? 'bad' : null);
+  }
   // Minorities and grievance.
   if ((c._grievance || 0) > 0.06 && (c._minority || 0) > 0.05) add('peoples', c._grievance * 6, `${voicePct(c._minority)} of our people belong to minorities, and many of them feel wronged by the laws (grievance ${Math.round(c._grievance * 100)}).`, 'bad');
 

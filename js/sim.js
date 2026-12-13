@@ -2944,7 +2944,6 @@ function deserializeGame(str) {
         const m = 1 - (p.cult[c.culture] || 0), f = p.rel ? 1 - (p.rel[c.faith] || 0) : 0;
         const poor = clamp((40 - provinceSol(p)) / 30, 0, 1);
         p.grievance = (m * L.grievance + f * R.grievance) * (0.6 + poor * 0.8);
-        p.excl = m * L.exclude;
         p.voteExcl = m * L.voteExclude;
         c._minority += m * p.pop; c._grievance += p.grievance * p.pop;
       }

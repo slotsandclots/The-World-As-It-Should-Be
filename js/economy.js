@@ -1936,7 +1936,8 @@ function tickProduction(game, warmup) {
     const fill = {};
     // Retirees don't work: an aging society has fewer hands (society.js).
     const working = 1 - Math.max(0, (c.elderly || 0.06) - 0.06);
-    for (const t of POP_KEYS) fill[t] = J[t] > 0 ? Math.min(1, p.pops[t] * working * ((t === 'clerks' || t === 'officials') && p.excl ? 1 - p.excl : 1) / J[t]) : 1;
+    // Clerks and officials whom the citizenship law bars hold no desk (deskBarred, classmix.js: by the class's own peoples).
+    for (const t of POP_KEYS) fill[t] = J[t] > 0 ? Math.min(1, p.pops[t] * working * ((t === 'clerks' || t === 'officials') && typeof deskBarred === 'function' ? 1 - deskBarred(c, p, t) : 1) / J[t]) : 1;
     p.fill = fill;
     // The officials at the administration's posts here (14m step 2, stateservices.js).
     if (typeof officialsServingAt === 'function') { p._offPosts = adminPostsAt(c, p) || 0; p._offOwner = p.owner; p._offServing = officialsServingAt(p); E._offServing = (E._offServing || 0) + p._offServing; }

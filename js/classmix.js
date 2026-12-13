@@ -7,7 +7,7 @@
 // are "others", spread like the province's own remainder. A province of one people and one faith keeps no
 // table at all: every class there holds the province's mix.
 //
-//   p.cm = { cu: table, fa: table }
+//   p.cm = { cu: table, fa: table, n: { clerks, officials } }   (n: the desk classes' heads at the last fitting)
 //   table = { k: [id, ...], s: { class: [share of each named one ..., share of the others] } }
 //
 // The province's mix stays the sum of its classes: every system that moves people (migration, removal,
@@ -18,6 +18,15 @@
 // another) and takes the totals from the province, so a class whose mix the month has moved keeps its
 // difference while the province's peoples come and go around it.
 //
+// What sets the classes apart (the readers, one at a time). The first: who gets the clerks' and officials'
+// desks. Under a citizenship law that bars minorities from office (and in a colony, citizenshipIn), the barred
+// among the clerks and officials hold no desk (deskBarred, read by the month's production and the officials'
+// posts, in place of one exclusion figure for the whole province). Like the jobless of any trade they leave it
+// over the years (JOBLESS.SKILL_MONTHS); careers end; the class grows or shrinks with the month's hiring and
+// laying off. The desks that open go to the people the law lets in, drawn from the working classes as they
+// stand. So discrimination changes who holds which jobs: the desks become the ruling people's, and the
+// minorities pushed out of them are found, after the fitting, on the land and the work sites.
+//
 // classMixOf(p, t, 'cult' | 'rel') reads one class's mix for any other code (the families, households.js).
 
 const CLASS_MIX = {
@@ -25,6 +34,10 @@ const CLASS_MIX = {
   FAITHS: 3,        // faiths named in each class's mix
   RAKE: 4,          // passes of fitting the classes to the province's totals, each month
   DIGITS: 1e5,      // shares in a save are kept to five places
+  DESKS: ['clerks', 'officials'], // the classes whose desks a citizenship law can close
+  CAREER_YEARS: 30, // a desk falls vacant when a career ends, after about this long on average
+  POOL: ['peasants', 'laborers', 'workers'], // whom new clerks and officials are drawn from
+  POOL_RATE: 0.02,  // at most this share of those among them whom the law lets in take a desk in a month
 };
 
 const CLASS_MIX_DIMS = { cult: 'cu', rel: 'fa' };
@@ -137,8 +150,89 @@ function classMixRake(tab, shares, pops) {
   }
 }
 
+// The share of each column of the culture table (the named peoples, then the others) barred from the desks:
+// none of the nation's own people, the law's exclusion of every other. The others hold the nation's people
+// only where it is not among the named few.
+function classMixBar(tab, p, c, ex) {
+  const bar = tab.k.map(k => k === c.culture ? 0 : ex);
+  const rest = classMixRest(p.cult, tab.k);
+  const mineOut = !tab.k.includes(c.culture) && rest > 0 ? clamp(((p.cult && p.cult[c.culture]) || 0) / rest, 0, 1) : 0;
+  bar.push(ex * (1 - mineOut));
+  return bar;
+}
+
+// The share of a class's heads in a province that the citizenship law bars from its desks (clerks and
+// officials; nobody in the other classes): those of its people who are not the nation's own, as far as the law
+// shuts them out. Read by the month's production (economy.js, the clerks' and officials' fill) and the
+// officials at their posts (stateservices.js). c: the nation that holds the province.
+function deskBarred(c, p, t) {
+  if (!c || !p.cult || (t !== 'clerks' && t !== 'officials') || typeof citizenshipIn !== 'function') return 0;
+  const ex = citizenshipIn(c, p).exclude;
+  if (!(ex > 0)) return 0;
+  const tab = p.cm && p.cm.cu, row = tab && tab.s[t];
+  if (!row) return clamp((1 - (p.cult[c.culture] || 0)) * ex, 0, 1);
+  const bar = classMixBar(tab, p, c, ex);
+  let b = 0;
+  for (let j = 0; j < bar.length; j++) b += (row[j] || 0) * bar[j];
+  return clamp(b, 0, 1);
+}
+
+// Who gets the desks this month, in a province of more than one people. Only each desk class's mix changes
+// here: how many clerks and officials there are is the economy's (hiring and laying off, economy.js).
+function classMixDesks(p, c, tab) {
+  const n = tab.k.length + 1;
+  const ex = typeof citizenshipIn === 'function' ? citizenshipIn(c, p).exclude : 0;
+  const bar = classMixBar(tab, p, c, ex);
+  // The candidates: the working classes, by heads, as far as the law lets each people in.
+  const cand = new Array(n).fill(0);
+  let pool = 0;
+  for (const s of CLASS_MIX.POOL) {
+    const h = Math.max(0, p.pops[s] || 0), row = tab.s[s];
+    for (let j = 0; j < n; j++) { const v = h * row[j] * (1 - bar[j]); cand[j] += v; pool += v; }
+  }
+  const career = smooth(perYear(1 / CLASS_MIX.CAREER_YEARS)), quit = smooth(1 / JOBLESS.SKILL_MONTHS);
+  const prev = p.cm.n || {}, now = {};
+  for (const t of CLASS_MIX.DESKS) {
+    const N = Math.max(0, p.pops[t] || 0), row = tab.s[t];
+    now[t] = N;
+    if (!(N >= 1) || !row) continue;
+    const was = prev[t] > 0 ? prev[t] : N;
+    // Last month's heads by people. Leaving: careers that end, and the barred, who hold no desk, giving up the trade.
+    const H = row.map(x => x * was);
+    const out = H.map((h, j) => h * Math.min(1, career + bar[j] * quit));
+    // A class that shrank let go of the barred still in it first (they are its jobless), then of anyone.
+    const shrink = Math.max(0, was - N);
+    if (shrink > 0) {
+      const stay = H.map((h, j) => h - out[j]);
+      const bs = stay.map((s, j) => s * bar[j]);
+      const B = bs.reduce((a, b) => a + b, 0), a = Math.min(shrink, B);
+      if (B > 0) for (let j = 0; j < n; j++) { out[j] += bs[j] * a / B; stay[j] -= bs[j] * a / B; }
+      const S = stay.reduce((x, y) => x + y, 0), rest = shrink - a;
+      if (rest > 0 && S > 0) for (let j = 0; j < n; j++) out[j] += stay[j] * Math.min(1, rest / S);
+    }
+    let gone = 0, kept = 0;
+    for (let j = 0; j < n; j++) { gone += out[j]; kept += H[j] - out[j]; }
+    // The desks to fill: the month's heads less those who stay. Those the law lets in take them, as far as there
+    // are any among the working classes; the rest stay with those who would have left (or, for new desks, the
+    // class as it stands).
+    const open = Math.max(0, N - kept);
+    const fill = pool > 0 ? Math.min(open, pool * smooth(CLASS_MIX.POOL_RATE)) : 0;
+    let short = open - fill;
+    const heads = new Array(n);
+    const back = gone > 0 ? Math.min(1, short / gone) : 0;
+    short -= back * gone;
+    let sum = 0;
+    for (let j = 0; j < n; j++) {
+      heads[j] = Math.max(0, H[j] - out[j] + out[j] * back + (pool > 0 ? fill * cand[j] / pool : 0) + Math.max(0, short) * row[j]);
+      sum += heads[j];
+    }
+    if (sum > 0) for (let j = 0; j < n; j++) row[j] = heads[j] / sum;
+  }
+  p.cm.n = now;
+}
+
 // Once a month, after the month's moves: every province's classes fitted to its mix of peoples and faiths, and
-// nothing else changed (no class's mix is read yet).
+// the desks given out first where the province holds more than one people.
 function tickClassMix(game) {
   for (const p of game.world.provinces) {
     if (!p.pops || !p.cult) continue;
@@ -149,6 +243,8 @@ function tickClassMix(game) {
     if (!cm.cu) delete cm.cu;
     if (!cm.fa) delete cm.fa;
     p.cm = cm;
+    if (cm.cu && p.owner >= 0 && game.countries[p.owner]) classMixDesks(p, game.countries[p.owner], cm.cu);
+    else if (cm.n) delete cm.n;
     if (cm.cu) classMixRake(cm.cu, p.cult, p.pops);
     if (cm.fa) classMixRake(cm.fa, p.rel, p.pops);
   }
@@ -168,6 +264,7 @@ function classMixForSave(p) {
     return { k: T.k.slice(), s };
   };
   const o = { cu: tab(cm.cu), fa: tab(cm.fa) };
+  if (cm.n) { o.n = {}; for (const t in cm.n) o.n[t] = Math.round(cm.n[t] * 10) / 10; }
   return o;
 }
 
