@@ -516,7 +516,10 @@ Object.assign(UI, {
       else barg = line(`At today's pay the floor would be $${(O.floor * 1000).toFixed(0)} a month, ${pct(O.share)} of the average wage in businesses ($${(O.avg * 1000).toFixed(0)}). Where a business's lowest-paid job earns less, its bill is lifted out of profits. Private businesses that cannot pay it from what they make lay off and in time close; state plants pay what they can and keep running.`,
         O.lifted > 0 ? `<span class="good">${pct(O.lifted / Math.max(1, O.low))} would earn more</span>, ${pct(O.extra, 1)} of output in extra pay${O.squeezed > 0 ? `; <span class="bad">${hands(O.squeezed)} work in businesses that would lay off</span>` : ''}` : 'no job pays below it today');
     }
-    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}${this.firmsOnLawHtml ? this.firmsOnLawHtml(c, cat, opt) : ''}</div>`;
+    // The services' people (middleclass.js): what the law does to their takings and pay, and which group they sway.
+    const svc = typeof svcLawStakes === 'function' ? svcLawStakes(c, cat, opt).slice(0, 4) : [];
+    const svcH = svc.length ? `<div class="small" style="margin-top:3px" title="From this month's books of the shops, carriers, banks, doctors' practices and servants' registries. Each group weighs the change in its members' income by their share of its clout.">🛒 <b>Shops and offices:</b> ${svc.map(x => `${esc(x.who)} (${fmtPopPlain(x.n)}${x.f ? `, with the ${esc(FACTIONS[x.f].name.toLowerCase())}` : ''}) <span class="${x.d > 0 ? 'good' : 'bad'}">${x.role === 'owners' ? 'takings' : 'pay'} ${fmtSigned(x.d * 100, 0)}%</span>`).join('; ')}</div>` : '';
+    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}${svcH}${this.firmsOnLawHtml ? this.firmsOnLawHtml(c, cat, opt) : ''}</div>`;
   },
 
   // ------------------------------------------------------------------ ledger
@@ -1639,7 +1642,7 @@ Object.assign(UI, {
         ${typeof carryingCapacityOf === 'function' ? (() => { const cap = carryingCapacityOf(p, c), l = cap > 0 && Number.isFinite(cap) ? p.pop / cap : 0; return `<div class="kv" title="Sustainable province capacity from arable land, pasture, fisheries, territory, industry, and farm tech"><span>Carrying capacity</span><span class="${l > 0.9 ? 'bad' : l > 0.75 ? 'warn' : ''}">${fmtPop(cap)} <small class="muted">(${pct(l)})</small></span></div>`; })() : ''}
         <div class="kv"><span>Living standard</span><span>${provinceSol(p).toFixed(0)}</span></div>
         <div class="kv" title="The nation's unrest, as this province's own causes raise or lower it. Main causes here: ${esc((p._unrestWhy || []).map(x => x[0].toLowerCase()).join(', ') || 'none')}"><span>Unrest</span><span style="color:${statColor(provinceUnrest(g, p), true)}">${Math.round(provinceUnrest(g, p))} <small class="muted">(×${(p.unrestRel == null ? 1 : p.unrestRel).toFixed(2)} the nation)</small></span></div>
-        <div class="kv"><span>Literacy</span><span>${pct(p.lit)}</span></div>
+        <div class="kv"${p.sch && p.sch.q != null ? ` title="${esc(`Children of school age taught here: ${pct(p.sch.q)} (state schools ${pct(p.sch.qs || 0)}, church schools ${pct(p.sch.qc || 0)}, private schools ${pct(p.sch.qv || 0)}). Literacy follows them as they grow up.`)}"` : ''}><span>Literacy</span><span>${pct(p.lit)}${p.sch && p.sch.q != null ? ` <span class="muted">· ${pct(p.sch.q)} of children taught</span>` : ''}</span></div>
         <div class="kv"><span>Factory workforce</span><span>${pct(provinceIndustry(p))}</span></div>
       </div>
       ${typeof provinceEconHtml === 'function' ? provinceEconHtml(p) : ''}
@@ -1804,6 +1807,11 @@ Object.assign(UI, {
       h += `<div class="kv" title="Every railway and port level costs ${pct(INFRA.UPKEEP)} of its building cost a year to keep up, paid from the line fund (half the infrastructure budget) before new lines are started. When the fund cannot pay, the network decays: the least useful lines lose a level first."><span>🔧 Upkeep of our lines</span><span class="${sh > 0.05 ? 'warn' : ''}">${fmtMoney(U.yearly / 1e6)}/yr${sh > 0.05 ? ` · ${pct(sh)} unpaid: lines are decaying` : ' · paid'}</span></div>`;
     }
     if ((p.rail || 0) > 0 && typeof elecOffer === 'function') h += this.elecLineHtml(g, c, p, own);
+    // The officials and doctors here (14m step 2, stateservices.js).
+    if (own && typeof officialsAt === 'function' && p.pops) {
+      const A = officialsAt(c, p), dr = healthWorkersAt(p);
+      h += `<div class="kv" title="Officials at their posts here, hired by what the administration and the police pay, against what the province needs to be run (a seat and more for each head). Control reads it. Doctors, nurses and orderlies work in the province's practices, paid by the health budget and by the people they treat."><span>Officials · doctors and nurses</span><span class="${A.staffed < 0.8 ? 'bad' : ''}">${fmtPop(A.serving)} of ${fmtPop(A.need)} · ${dr >= 1 ? fmtPop(dr) : 'none'}</span></div>`;
+    }
     // Control of the province (control.js): its level, the share of taxes collected, and why.
     if (typeof provControl === 'function' && p._control != null) {
       const ctl = provControl(p), r = provReach(p), parts = controlWhyText(g, c, p);

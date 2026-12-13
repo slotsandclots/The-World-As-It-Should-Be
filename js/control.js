@@ -5,9 +5,9 @@
 // measures, with a "see why" breakdown. Five causes of equal standing, none the main one:
 //   distance        the path from the capital over our own land (or from a federal state's seat),
 //                   cut by railways and ports (p._conn, infra.js);
-//   administration  what the state spends on running itself and its police, made to go further by
-//                   the interior minister and by literate clerks, spread over the provinces it covers,
-//                   against the world's middle nation;
+//   administration  the officials at their posts in the province (hired by what the administration and
+//                   the police pay, 14m step 2, stateservices.js) against what it needs to be run, made to
+//                   go further by the interior minister;
 //   belonging       a conquest still being integrated (less as the years pass), people of another
 //                   culture or faith, a separatist movement;
 //   mood            the province's unrest and its minorities' grievance;
@@ -21,9 +21,9 @@
 // economy.js), in place of the halving for unintegrated and autonomous land; and its police bite where it
 // holds the province (p._bite, read by repression against unrest in sim.js and balance.js, and by the
 // crackdowns on movements and separatists). The administration is the officials actually at their posts
-// in each province (p.pops.officials against the posts every province needs, OFFICIAL_POSTS in economy.js,
-// less the old and those barred from office), so where too few have the schooling or the right to staff it, it
-// is spread thinner.
+// in each province, against what the province needs (officialsAt, stateservices.js: the posts the
+// administration's pay buys, filled by the province's officials less the old and those barred from office),
+// so where the pay, the schooling or the right to serve falls short, it is run thinly.
 // Step 3: unrest, stability and separatism read it. What the state does not hold of a province, nobody
 // governs: taxes go unpaid, the courts and the police do not come, and whoever is strongest on the spot
 // decides. That ungoverned share (p._unheld, the nation's by its people in c._unheld) is a cause of unrest
@@ -39,7 +39,7 @@ const CONTROL = {
   FLOOR: 0.4,        // the least share of the taxes collected, however weak the hold
   DIST: 6,           // points lost per unit of path cost beyond REACH.FREE
   DIST_MAX: 40,      // the most distance can cost (and what a province cut off from the capital loses)
-  ADMIN_MAX: 15,     // what an administration spread far thinner than the world's middle nation's costs
+  ADMIN_MAX: 15,     // what a province with none of the officials it needs at their posts loses
   NONCORE: 8,        // a conquest not yet integrated, for as long as it is
   CONQUEST: 6,       // more for a fresh conquest, fading over the 20 years of integration
   CULTURE: 8,        // × the share of the people not of the nation's culture
@@ -59,23 +59,6 @@ const CONTROL = {
   // The map's marks: a province whose control stands this far below its level of the last year is slipping.
   SLIP: 5, SLIP_FAST: 10, TREND_MONTHS: 12,
 };
-
-// The world's middle administration per province, once a month (the yardstick for the spread).
-function adminCapacity(c) {
-  const n = (c._provs || []).length;
-  if (!n) return 0;
-  const spend = (ADMIN_COST + ((c.policy && c.policy.police) || 0)) / 100 * (c.gdp || 0); // real output: comparable across currencies and inflation
-  const minister = c.cabinet && typeof cabinetFx === 'function' ? cabinetFx(c).order || 0 : 0;
-  const lit = (c.econ && c.econ.literacy != null) ? c.econ.literacy : 0.5;
-  return spend * Math.max(0.2, 1 + minister) * (0.5 + lit) / n;
-}
-function adminYardstick(game) {
-  if (game._adminRef && game._adminRef.month === game.month) return game._adminRef.v;
-  const xs = game.countries.filter(c => c.alive && (c._provs || []).length).map(adminCapacity).sort((a, b) => a - b);
-  const v = xs.length ? xs[Math.floor(xs.length / 2)] : 1;
-  game._adminRef = { month: game.month, v };
-  return v;
-}
 
 // Path costs from each federal state's seat (its most populous province) over the state's own land.
 function federalSeatPaths(game, c, provs) {
@@ -118,7 +101,8 @@ function taxShareAt(c, p, ctl) {
 function updateControl(game, c, provs) {
   provs = provs || (c._provs || game.world.provinces).filter(p => p.owner === c.id);
   if (!provs.length) return;
-  const ref = adminYardstick(game), cap = adminCapacity(c);
+  // The interior minister makes the officials go further.
+  const minister = Math.max(0.2, 1 + (c.cabinet && typeof cabinetFx === 'function' ? cabinetFx(c).order || 0 : 0));
   let draftPop = 0, bitePop = 0, unheldPop = 0, pop = 0;
   const seats = c.federal ? federalSeatPaths(game, c, provs) : null;
   const seps = c.separatists || {};
@@ -151,18 +135,14 @@ function updateControl(game, c, provs) {
     const moodU = CONTROL.UNREST * unrest, moodG = CONTROL.GRIEVANCE * (p.grievance || 0);
     if (moodU > 0.5) why.push(['unrest', moodU, Math.round(unrest)]);
     if (moodG > 0.5) why.push(['grievance', moodG, p.grievance]);
-    // The administration where it is: the nation's, as far as the officials' posts here are filled
-    // (officials need higher education: a province without it staffs fewer, economy.js).
-    // Measured against the posts any province needs (OFFICIAL_POSTS a head), not the extra posts the police
-    // budget opens: police money is already counted in the nation's capacity.
-    const posts = (p.pop || 0) * (typeof OFFICIAL_POSTS !== 'undefined' ? OFFICIAL_POSTS : 0.012);
-    // Those at work count as in economy.js: the old retire, and minorities barred from office (p.excl) do not serve.
-    const working = 1 - Math.max(0, (c.elderly || 0.06) - 0.06);
-    const serving = (p.pops && p.pops.officials || 0) * working * (p.excl ? 1 - p.excl : 1);
-    const staffed = p.pops && posts > 0 ? clamp(serving / posts, 0, 1) : 1;
-    const adminPts = ref > 0 ? CONTROL.ADMIN_MAX * clamp(1 - cap * staffed / ref, 0, 1) : 0;
-    p._ctlStaffed = staffed;
-    if (adminPts > 0.5) why.push(['admin', adminPts, cap * staffed / ref, staffed]);
+    // The administration where it is (14m step 2): the officials at their posts here, hired by what the
+    // administration and the police pay them (stateservices.js), against what the province needs to be run
+    // (a seat and more for each head), made to go further by the interior minister. Where too few have the
+    // schooling, the right to serve or the pay, it is run thinly.
+    const A = officialsAt(c, p);
+    const adminPts = CONTROL.ADMIN_MAX * clamp(1 - A.staffed * minister, 0, 1);
+    p._ctlStaffed = A.staffed;
+    if (adminPts > 0.5) why.push(['admin', adminPts, A.serving, A.need]);
     if (distPts > 0.5) why.push(['distance', distPts, d]);
     // Status.
     let base = 100 - adminPts - belong - moodU - moodG, capAt = 100;
@@ -283,11 +263,11 @@ function controlOf(game, c) {
 // The breakdown in words, largest first ("4.3 provinces of road from the capital −10").
 function controlWhyText(game, c, p) {
   const out = [];
-  for (const [k, x, v] of p._ctlWhy || []) {
+  for (const [k, x, v, x2] of p._ctlWhy || []) {
     const n = Math.round(x);
     let t = null;
     if (k === 'distance') t = isFinite(v) ? `${v.toFixed(1)} provinces of road from the ${p._ctlSeat ? "state's seat" : 'capital'}` : 'cut off from the capital';
-    else if (k === 'admin') t = `the administration spread thin (${Math.round(v * 100)}% of the world's middle nation per province${p._ctlStaffed != null && p._ctlStaffed < 0.95 ? `; ${Math.round(p._ctlStaffed * 100)}% of the officials' posts here filled` : ''})`;
+    else if (k === 'admin') t = `run thinly: ${fmtPopPlain(Math.round(v))} officials at their posts of the ${fmtPopPlain(Math.round(x2))} it needs`;
     else if (k === 'conquest') t = v != null ? `conquered ${v} year${v === 1 ? '' : 's'} ago, not yet integrated` : 'not yet integrated';
     else if (k === 'separatism') t = `separatists, ${v}% support`;
     else if (k === 'culture') t = `${Math.round(v * 100)}% of another culture`;

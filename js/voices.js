@@ -139,7 +139,7 @@ function classWants(game, c, L) {
     if (cap0 > 0 && n / cap0 > VOICE.LAND) add('land', n / cap0 - VOICE.LAND + 0.2, 'Land of their own', `Where most of them live the peasants already number ${voicePct(n / cap0)} of what the land can feed; sons inherit smaller plots, or leave for the towns.`);
   }
   if (L.health != null && L.health < 0.2 && healthCare(c) > 0.1) {
-    add('care', 0.5, 'A doctor', `Under ${LAW_CATS.healthcare.opts[c.laws.healthcare || 'insurance'].name.toLowerCase()} little of the care the health budget buys reaches them.`);
+    add('care', 0.5, 'A doctor', `Under ${LAW_CATS.healthcare.opts[c.laws.healthcare || 'insurance'].name.toLowerCase()} little of the doctors' time the health budget buys reaches them, and they cannot pay a doctor themselves.`);
   }
   // The law their movement demands, if it speaks for this class and has a following.
   for (const k in VOICE_MOVEMENT_CLASSES) {
@@ -237,7 +237,7 @@ function peopleVoices(game, c, max) {
   }
   if (lives.peasants && lives.capitalists && lives.peasants.health != null && lives.capitalists.health > 0.05) {
     const r = lives.peasants.health / lives.capitalists.health;
-    if (r < 0.5) add('laws', 0.6, `Under ${LAW_CATS.healthcare.opts[L0.healthcare || 'insurance'].name.toLowerCase()} a peasant gets ${voicePct(r)} of the medical care a capitalist does.`, 'bad');
+    if (r < 0.5) add('laws', 0.6, `Under ${LAW_CATS.healthcare.opts[L0.healthcare || 'insurance'].name.toLowerCase()} a peasant gets ${voicePct(r)} of the medical care a capitalist does, counting the doctors each pays for.`, 'bad');
   }
   // Births and deaths, a year.
   let births = 0, deaths = 0, pop = 0;
@@ -258,6 +258,16 @@ function peopleVoices(game, c, max) {
     const m = c.movements[k], def = typeof MOVEMENTS !== 'undefined' && MOVEMENTS[k];
     if (!def || m.support < 8) continue;
     add('movements', m.support / 15 + m.radicalism / 100, `The ${def.name.toLowerCase()} has ${voicePct(m.support / 100)} of the people behind it${m.leader ? `, led by ${m.leader.name}` : ''}. It demands: ${voiceDemand(def, c).toLowerCase()}.`, m.radicalism > 60 ? 'bad' : null);
+  }
+  // The shops and offices in politics (middleclass.js): the small owners, the clerks' union and its strikes.
+  const SP = typeof svcPeopleSummary === 'function' ? svcPeopleSummary(c) : null;
+  if (SP) {
+    const shop = SP.rows.find(r => r.k === 'retail');
+    if (shop && shop.owners >= 200) add('trades', 0.35 + SP.cloutShare * 4, `${voiceN(shop.owners)} shopkeepers keep the country's shops; one takes home ${voiceMoney(shop.ownerPay)} a month, ${(shop.ownerPay / SP.refClerk).toFixed(1)} times a clerk's going pay. With the doctors and the clerks they carry ${voicePct(SP.cloutShare)} of the weight in politics.`, null);
+    const low = SP.rows.filter(r => r.T.union && r.clerks >= 500 && r.rel < 0.85).sort((a, b) => a.rel - b.rel)[0];
+    if (SP.strike) add('trades', 2, `The ${SP.strike.t ? SVC_POL.TRADES[SP.strike.t].clerks : 'clerks'} are on strike for ${voicePct(SP.strike.claim)} more pay: ${voicePct(SP.strike.s)} of the ${BUILDINGS[PRODUCER_OF[SP.strike.t]].name.toLowerCase()} stand shut, their takings and wages lost for the month.`, 'bad');
+    else if (SP.union >= 500) add('trades', 0.4 + (low ? 1 - low.rel : 0), `${voiceN(SP.union)} clerks of the shops, carriers, banks and registries belong to the clerks' union.${low ? ` The ${low.T.clerks} earn ${voicePct(1 - low.rel)} less than a clerk's going pay.` : ''}`, low && low.rel < 0.7 ? 'bad' : null);
+    else if (low) add('trades', 0.4 + 1 - low.rel, `The ${low.T.clerks} earn ${voicePct(1 - low.rel)} less than a clerk's going pay, and have no union to speak for them.`, 'bad');
   }
   // Minorities and grievance.
   if ((c._grievance || 0) > 0.06 && (c._minority || 0) > 0.05) add('peoples', c._grievance * 6, `${voicePct(c._minority)} of our people belong to minorities, and many of them feel wronged by the laws (grievance ${Math.round(c._grievance * 100)}).`, 'bad');
