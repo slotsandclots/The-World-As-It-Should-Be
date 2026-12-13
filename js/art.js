@@ -176,7 +176,7 @@ const EVENT_SCENES = {
   assassination: 'city', spy: 'spy',
   boom: 'factory', inflation: 'bank', crash: 'bank', bankCrisis: 'bank', debtCrisis: 'bank', payCrisis: 'bank', currencyRun: 'bank',
   harvest: 'harvest', famine: 'harvest', drought: 'harvest', disaster: 'storm', revival: 'temple',
-  royalWedding: 'palace', heirTrouble: 'palace', succession: 'palace',
+  royalWedding: 'palace', royalMatch: 'palace', heirTrouble: 'palace', succession: 'palace',
   summit: 'diplomacy', treaty: 'diplomacy', alliance: 'diplomacy',
   // Expanded events (events-more.js)
   tenementFire: 'slums', choleraOutbreak: 'slums', ruralExodus: 'harvest', housingSpeculation: 'city', publicHospital: 'university',
