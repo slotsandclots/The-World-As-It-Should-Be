@@ -12182,7 +12182,7 @@ test('what they have lived through: learned expectations and leanings, switched 
       // Saves carry the memories; a save from before them loads and learns from then on.
       const s = deserializeGame(serializeGame(b));
       out.saved = s.countries[0].lived && Math.abs(classExpect(s.countries[0], t) - classExpect(d, t)) < 1e-3;
-      const old = JSON.parse(serializeGame(b));
+      const old = readSave(serializeGame(b));
       for (const x of old.countries) delete x.lived;
       const o = deserializeGame(JSON.stringify(old));
       out.oldNone = o.countries.every(x => x.lived == null);
