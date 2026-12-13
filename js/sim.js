@@ -1054,6 +1054,8 @@ function eliminateCountry(game, id, by) {
   c.alive = false;
   for (const p of game.world.provinces) if (p.occ === id) p.occ = undefined; // its armies are gone
   if (typeof absorbTradeAccounts === 'function') absorbTradeAccounts(by != null ? game.countries[by] : null, c);
+  // Its merchant ships in port are taken by the conqueror (fleets.js).
+  if (typeof fleetAbsorb === 'function') fleetAbsorb(by != null ? game.countries[by] : null, c);
   c.overlord = null; c.subjectType = null; c.integration = null;
   for (const s of game.countries) if (s.overlord === id) { s.overlord = null; s.subjectType = null; s.integration = null; }
   for (const w of game.wars) { w.a = w.a.filter(x => x !== id); w.b = w.b.filter(x => x !== id); }
@@ -1861,6 +1863,8 @@ const SYSTEMS = [
   { id: 'embargoes', every: RHYTHM.MONTH, run(game) { if (typeof tickEmbargoes === 'function') tickEmbargoes(game); } },
   // Know-how from abroad, along the machines bought, the skilled workers arriving and the students sent (techspread.js).
   { id: 'techspread', every: RHYTHM.MONTH, run(game) { if (typeof tickTechSpread === 'function') tickTechSpread(game); } },
+  // Merchant fleets (fleets.js): ships worn out, seized by blockaders, built in the yards and paid for; owners paid out.
+  { id: 'fleets', every: RHYTHM.MONTH, run(game) { if (typeof tickFleets === 'function') tickFleets(game); } },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
   // The end date: the final chapter of the history book, once (the game plays on).
@@ -2637,7 +2641,7 @@ function serializeGame(game, opts) {
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
     embargoes: game.embargoes || undefined, blockades: game.blockades || undefined,
     ideas: game.ideas || undefined, endYear: game.endYear || undefined, endReached: game.endReached == null ? undefined : game.endReached,
-    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined, spheres: game.spheres || undefined,
+    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined, fleetsSince: game.fleetsSince == null ? undefined : game.fleetsSince, fleetsOn: game.fleetsOn == null ? undefined : game.fleetsOn, spheres: game.spheres || undefined,
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
     households: typeof householdsForSave === 'function' ? householdsForSave(game) : null,
@@ -2835,7 +2839,7 @@ function deserializeGame(str) {
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
-    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [], linesSeeded: d.linesSeeded || undefined, freightKm: d.freightKm || undefined, spheres: d.spheres || undefined, changes: typeof changesFromSave === 'function' ? changesFromSave(d.changes) : null,
+    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [], linesSeeded: d.linesSeeded || undefined, freightKm: d.freightKm || undefined, fleetsSince: d.fleetsSince == null ? undefined : d.fleetsSince, fleetsOn: d.fleetsOn == null ? undefined : d.fleetsOn, spheres: d.spheres || undefined, changes: typeof changesFromSave === 'function' ? changesFromSave(d.changes) : null,
     kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
     households: typeof householdsFromSave === 'function' ? householdsFromSave(d.households) : null,
     biz: d.biz || null,
