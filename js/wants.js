@@ -491,28 +491,29 @@ function wantGrant(game, c, ctx) {
   if (!p || !POP_TYPES[t] || p.owner !== c.id) return '';
   const name = POP_TYPES[t].name.toLowerCase();
   const x = wantPetitionOf(game, ctx), W = ensureWants(game);
-  if (x && x.w) x.w.g = game.month;
   W.st.pet.granted++;
   if (W.st.pet.by && W.st.pet.by[ctx.k]) W.st.pet.by[ctx.k].g++;
+  // What was really given (real): only that puts a want met afterwards down to the state (wantEnded).
+  let real = false, text = '';
   switch (ctx.k) {
     // Public works hire the jobless where they are (economy.js), in this province as in every other.
-    case 'work': { const d = journalPolicy(c, 'publicWorks', WANT_DOORS.WORKS); return d > 0 ? `Public works rise by ${d.toFixed(1)}% of GDP: roads and drains are dug by the jobless where they live, in ${p.name} among them.` : 'Public works are already at their limit.'; }
-    case 'bread': { const paid = wantRelief(game, c, p, t); return paid > 0 ? `Relief for the ${name} of ${p.name}: what their pay does not buy of bread, clothes and fuel, for ${WANT_DOORS.RELIEF_MONTHS} months.` : 'There is no one left to feed.'; }
-    case 'roof': { const homes = urbanPop(p) * Math.max(0.01, p.slum || 0) * 0.4; evSpendHousing(c, p, homes); return `The state builds homes in ${p.name} for about ${fmtPopPlain(homes)} people.`; }
+    case 'work': { const d = journalPolicy(c, 'publicWorks', WANT_DOORS.WORKS); real = d > 0; text = real ? `Public works rise by ${d.toFixed(1)}% of GDP: roads and drains are dug by the jobless where they live, in ${p.name} among them.` : 'Public works are already at their limit.'; break; }
+    case 'bread': { const paid = wantRelief(game, c, p, t); real = paid > 0; text = real ? `Relief for the ${name} of ${p.name}: what their pay does not buy of bread, clothes and fuel, for ${WANT_DOORS.RELIEF_MONTHS} months.` : 'There is no one left to feed.'; break; }
+    case 'roof': { const homes = urbanPop(p) * Math.max(0.01, p.slum || 0) * 0.4; evSpendHousing(c, p, homes); real = homes > 0; text = `The state builds homes in ${p.name} for about ${fmtPopPlain(homes)} people.`; break; }
     case 'land': {
       (W.go = W.go || []).push({ c: c.id, p: p.id, t });
       stSpend(game, c, [p], WANT_DOORS.RELIEF * 0.3, [t]);
-      return `The state pays the passage of ${name} from ${p.name} to land with room; they set out with the season.`;
+      real = true; text = `The state pays the passage of ${name} from ${p.name} to land with room; they set out with the season.`; break;
     }
-    case 'school': { const d = journalPolicy(c, 'education', 0.5); return `Education rises by ${d.toFixed(1)}% of GDP: more teachers and schoolrooms.`; }
+    case 'school': { const d = journalPolicy(c, 'education', 0.5); real = d > 0; text = real ? `Education rises by ${d.toFixed(1)}% of GDP: more teachers and schoolrooms.` : 'Education is already at its limit.'; break; }
     case 'vote': case 'tongue': {
       const a = wantLawAsked(c, ctx.k);
-      if (!a) return '';
-      const r = proposeLaw(game, c, a.cat, a.opt);
-      return r && r.ok ? `A bill for ${LAW_CATS[a.cat].opts[a.opt].name.toLowerCase()} is put forward.` : '';
+      const r = a ? proposeLaw(game, c, a.cat, a.opt) : null;
+      real = !!(r && r.ok); text = real ? `A bill for ${LAW_CATS[a.cat].opts[a.opt].name.toLowerCase()} is put forward.` : ''; break;
     }
   }
-  return '';
+  if (real && x && x.w) x.w.g = game.month;
+  return text;
 }
 // Relief for the hungry: the shortfall of their basic basket for RELIEF_MONTHS months, paid from the treasury into
 // their savings (which the month's budget draws on, economy.js), at most RELIEF_MAX of the nation's output.
