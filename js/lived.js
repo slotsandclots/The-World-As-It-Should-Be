@@ -61,7 +61,7 @@ const LIVED_IG_CLASSES = { workers: ['workers', 'laborers'], business: ['capital
 const LIVED_OWNERS = ['capitalists', 'landowners'];
 
 function livedOn(c) { return LIVED.ON && !!(c && c.lived); }
-function livedHalf(years) { return Math.pow(0.5, 1 / (years * 12)); }
+function livedHalf(years) { return Math.pow(0.5, 1 / (years * RHYTHM.YEAR)); } // per month
 
 // What a class expects of life (a living standard, 0–100).
 function classExpect(c, t) {
