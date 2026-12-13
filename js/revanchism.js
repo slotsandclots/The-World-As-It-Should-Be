@@ -21,7 +21,7 @@ function woundOf(c) {
   return c.wound;
 }
 
-const HUMILIATION = { capitulation: 0.35, province: 0.06, reparations: 0.15, regime: 0.35, subjugate: 0.4, disarm: 0.2, conference: 0.1 };
+const HUMILIATION = { capitulation: 0.35, province: 0.06, reparations: 0.15, regime: 0.35, subjugate: 0.4, disarm: 0.2, conference: 0.1, ports: 0.08, dmz: 0.12 };
 
 // Called whenever a nation signs a losing peace (sim.js, worldwar.js).
 function recordDefeat(game, loserId, victorIds, how, terms, war) {
@@ -32,7 +32,8 @@ function recordDefeat(game, loserId, victorIds, how, terms, war) {
   W.since = game.month;
   W.by = [...new Set(victorIds.concat(W.by))].filter(id => id !== loserId).slice(0, 5);
   let h = how === 'capitulation' ? HUMILIATION.capitulation : how === 'conference' ? HUMILIATION.conference : 0;
-  h += (terms.provinces || 0) * HUMILIATION.province + (terms.reparations ? HUMILIATION.reparations : 0) + (terms.regime ? HUMILIATION.regime : 0) + (terms.subjugate ? HUMILIATION.subjugate : 0) + (terms.disarm ? HUMILIATION.disarm : 0);
+  h += (terms.provinces || 0) * HUMILIATION.province + (terms.reparations ? HUMILIATION.reparations : 0) + (terms.regime ? HUMILIATION.regime : 0) + (terms.subjugate ? HUMILIATION.subjugate : 0) + (terms.disarm ? HUMILIATION.disarm : 0)
+    + (terms.ports ? HUMILIATION.ports : 0) + (terms.dmz ? HUMILIATION.dmz : 0);
   W.humiliation = clamp(W.humiliation + h, 0, 1);
   if (war) W.dead = clamp(W.dead + ((war.dead && war.dead[loserId]) || 0) / Math.max(1, L.pop), 0, 0.2);
   // Was the army beaten in the field, or did it come home undefeated?
@@ -62,6 +63,8 @@ function lostShare(game, c) {
 function reparationsBurden(game, c) {
   let r = 0;
   for (const x of game.reparations || []) if (x.from === c.id) r += typeof yearlyOf === 'function' ? yearlyOf(x.amount) : x.amount * 12;
+  // Reparations delivered in goods weigh as much as those paid in money (treaties.js).
+  if (typeof kindBurden === 'function') r += kindBurden(game, c);
   return r / Math.max(1e-6, c.gdp);
 }
 
@@ -82,6 +85,7 @@ function tickRevanchism(game, c) {
     ['Reparations we pay', Math.min(0.15, reparationsBurden(game, c) * 4)],
     ['Our war dead', w.since >= 0 ? Math.min(0.1, w.dead * 8) : 0],
     ['Disarmed by treaty', treatyActive(game, c) ? 0.08 : 0],
+    ['Open ports and a demilitarized border', typeof treatyGrievance === 'function' ? treatyGrievance(game, c) : 0],
   ];
   const core = sumParts(base);
   const parts = base.concat([
@@ -195,6 +199,19 @@ function demagogueDraw(c, k) {
 
 // ------------------------------------------------------------------ treaties
 
+// The chance a month that a defeated nation defies the terms the victors (ids `by`) set it: bold where the memory
+// of defeat runs high (three times under a demagogue, fascists or a junta), only when the victors look beatable
+// (weakened, or matched by partners of its own). Read by disarmament clauses here and peace treaties (treaties.js).
+function defianceChance(game, c, by) {
+  const bold = (c.revanchism || 0) * (c.leader.demagogue || ['fascist', 'junta'].includes(c.gov) ? 3 : 1);
+  if (!(bold > 0)) return 0;
+  const victors = by.map(id => game.countries[id]).filter(o => o && o.alive);
+  const bloc = militaryBloc(game, c.id);
+  const ours = strength(c) + (bloc ? bloc.members.filter(m => m !== c.id && !by.includes(m)).reduce((s, m) => s + strength(game.countries[m]) * 0.5, 0) : 0);
+  const fear = victors.reduce((s, o) => s + strength(o), 0) / Math.max(1, ours);
+  return bold * 0.012 / Math.max(1, fear / 1.5) ** 2;
+}
+
 // Disarmament clauses cap military spending; revanchist governments may tear them up.
 function tickTreaty(game, c) {
   const T = c.treaty;
@@ -203,12 +220,7 @@ function tickTreaty(game, c) {
   if (c.policy.military <= T.milCap + 0.05) return;
   if (!isPlayer(game, c)) {
     // They tear it up only when the victors look beatable: weakened, divided, or matched by partners of our own.
-    const bold = (c.revanchism || 0) * (c.leader.demagogue || ['fascist', 'junta'].includes(c.gov) ? 3 : 1);
-    const victors = T.by.map(id => game.countries[id]).filter(o => o && o.alive);
-    const bloc = militaryBloc(game, c.id);
-    const ours = strength(c) + (bloc ? bloc.members.filter(m => m !== c.id && !T.by.includes(m)).reduce((s, m) => s + strength(game.countries[m]) * 0.5, 0) : 0);
-    const fear = victors.reduce((s, o) => s + strength(o), 0) / Math.max(1, ours);
-    if (!game.rng.chance(bold * 0.012 / Math.max(1, fear / 1.5) ** 2)) { c.policy.military = T.milCap; return; }
+    if (!game.rng.chance(defianceChance(game, c, T.by))) { c.policy.military = T.milCap; return; }
   }
   T.broken = game.month;
   addInfamy(game, c.id, 5);

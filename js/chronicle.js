@@ -9,7 +9,10 @@
 // naming the people's kin state), worldWar (every nation in it), peaceConference (the victors and losers),
 // succession (a ruler's death and who follows), blocFounded, blocJoin (all members), blocLeave (the one who
 // left or was expelled, and the members), refugees (a flight across a border taken in) and borderClosed (turned back).
-// treatyBroken (a disarmament limit torn up: the one who rearms and those who set it).
+// treatyBroken (a disarmament limit torn up: the one who rearms and those who set it; or a peace treaty's terms
+// repudiated or defaulted on: the loser, then the victor; d: { treaty, id, cl }; treaties.js).
+// peaceTerms (a peace treaty with terms: the victor, then the loser; d: { treaty, id, how, cl }), treatyKept (the
+// loser, then the victor), forgiven (the victor, then the loser) (treaties.js).
 // colonized, expedition, claimDispute (claiming land, colonize.js), colonyRising (a colony's people against its
 // garrison: d.won when they took the land back), forcedLabor (a year's dead on a colony's works under bound or forced
 // labour, naming the people's state when it lives).
@@ -70,12 +73,14 @@ const RECORD_MEMORY = {
   // (a grievance against the winners), a protector that abandoned its client, and the sides powers took.
   ceded: -0.8, backDown: -0.5, abandoned: -0.8, stoodBy: 0.6, stoodAgainst: -0.4,
   marriage: 1, marriageBroken: -0.6, crownDenied: -0.8,
+  // Peace treaties (treaties.js): terms dictated (the victor first), carried out (the loser first), forgiven.
+  peaceTerms: -0.5, treatyKept: 0.4, forgiven: 0.6,
 };
 // The nation a group record is about: the one who joined or left a bloc, or tore up a treaty (null: all alike).
 function recordPrincipal(r) {
   if (r.t === 'blocJoin') return r.d && r.d.joined != null ? r.d.joined : null;
   if (r.t === 'blocLeave') return r.d && r.d.left != null ? r.d.left : null;
-  if (r.t === 'treatyBroken' || r.t === 'embargo') return r.a[0];
+  if (r.t === 'treatyBroken' || r.t === 'embargo' || r.t === 'peaceTerms' || r.t === 'treatyKept' || r.t === 'forgiven') return r.a[0];
   if (r.t === 'ceded' || r.t === 'backDown' || r.t === 'abandoned' || r.t === 'stoodBy' || r.t === 'stoodAgainst') return r.a[0];
   return null;
 }
@@ -130,6 +135,9 @@ const DIPLO_MEMORY_KINDS = {
   receivership: [-0.8, 15, false],
   // A state loan defaulted on (loanterms.js; the defaulter first), weighed as a default on bonds.
   loanDefault: [-0.4, 10, true],
+  // Peace treaties (treaties.js): the terms a victor dictated, remembered by the people as long as a war; a treaty
+  // carried out to the end, and reparations forgiven, remembered by the governments.
+  peaceTerms: [-0.6, 20, false], treatyKept: [0.6, 10, true], forgiven: [1, 10, true],
 };
 const DIPLO_MEMORY_LABELS = {
   war: 'the war', capitulation: 'a capitulation', annexation: 'a conquest', removal: 'the expulsion of their kin', civilWar: 'sides taken in a civil war',
@@ -143,9 +151,10 @@ const DIPLO_MEMORY_LABELS = {
   marriage: 'a royal marriage', marriageBroken: 'a royal marriage broken', crownDenied: 'a crown denied to their blood',
   receivership: 'their customs taken for a debt',
   loanDefault: 'a state loan defaulted on',
+  peaceTerms: 'a peace dictated', treatyKept: 'a treaty carried out', forgiven: 'reparations forgiven',
 };
 function memoryPrincipal(r) {
-function memoryPrincipal(r) {
+  if (r.t === 'default' || r.t === 'loanDefault' || r.t === 'crownDenied' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated', 'ceded', 'backDown', 'abandoned', 'stoodBy', 'stoodAgainst', 'refugeeAid', 'aidRefused', 'aidBroken', 'receivership', 'peaceTerms', 'treatyKept', 'forgiven'].includes(r.t)) return r.a[0];
   return recordPrincipal(r);
 }
 // Leader changes, as the diplomatic memory reads them: each nation keeps the months its leader changed
