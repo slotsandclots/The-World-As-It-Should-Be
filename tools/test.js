@@ -10599,7 +10599,8 @@ test('embargoes, trade agreements and blockades cut real supplies pair by pair (
     alive.sort((x, y) => ports(y) - ports(x));
     const strong = alive[0], weak = alive.slice(1).find(c => ports(c) > 0) || alive[1];
     declareWar(h, strong.id, weak.id);
-    strong.econ.govQ.arms *= 20;
+    // Far stronger at sea: twenty times the guns and shells (arsenal.js) for its ships.
+    { const A = arsenalOf(strong); A.artillery *= 20; A.ammunition *= 20; }
     tickBlockades(h);
     const blk = (h.blockades || []).find(b => b.on === weak.id);
     for (let m = 0; m < 3; m++) { tick(h); h.pending.length = 0; }
