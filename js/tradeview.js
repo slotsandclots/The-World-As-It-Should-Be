@@ -31,6 +31,10 @@ function shortageCauses(game, c, gi) {
   const S = E.S[gk] || 0, D = E.D[gk] || 0, met = E.fulfill[gk];
   if (met >= SHORT_BELOW || D <= 0) return out;
   // A service is done at home and never traded: it is short when there are too few hands and premises for its customers.
+  if (gk === 'power') {
+    out.push({ key: 'localshort', text: `Our power stations and dams send out only ${pct0(S / D)} of the power our works draw: works on motors stand part idle. Power cannot be bought abroad: more stations, or the coal and fuel oil for those we have, are the only remedy.` });
+    return out;
+  }
   if (LOCAL_GOODS[gk]) {
     const maker = BUILDING_KEYS.find(t => BUILDINGS[t].out[gk]), name = maker ? BUILDINGS[maker].name : GOODS[gk].name;
     out.push({ key: 'localshort', text: `${name} at home serve only ${pct0(S / D)} of the custom there is. A service cannot be bought abroad: more premises and hands for them are the only remedy.` });

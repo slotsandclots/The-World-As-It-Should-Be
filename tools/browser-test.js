@@ -572,13 +572,25 @@ const { chromium } = require('playwright');
     if (st !== 'close') errors.push('Choosing to close the border should set the stance: ' + st);
     await page.click('#tab-body [data-act="refstance"][data-s="auto"]'); await drain();
   }
-  // Refugee aid: appeal and give, each with three choices; choosing one sets it, and it can be put back.
-  if ((await page.$$('#tab-body [data-act="refaid"]')).length !== 6) errors.push('The Peoples card should offer the refugee aid choices (appeal, give)');
+  // Refugee aid: appeal, terms on the aid we get, give, money or goods (three choices each) and terms on the aid
+  // we give (two); choosing one sets it, and it can be put back.
+  const aidBtns = await page.$$eval('#tab-body [data-act="refaid"]', els => els.reduce((o, e) => { o[e.dataset.k] = (o[e.dataset.k] || 0) + 1; return o; }, {}));
+  if (aidBtns.refAppeal !== 3 || aidBtns.refGive !== 3 || aidBtns.refTermsOk !== 3 || aidBtns.refAidKind !== 3 || aidBtns.refTerms !== 2) errors.push('The Peoples card should offer the refugee aid choices (appeal, terms we take, give, money or goods, terms we ask): ' + JSON.stringify(aidBtns));
   else {
     await page.click('#tab-body [data-act="refaid"][data-k="refAppeal"][data-v="0"]'); await drain();
     const ap = await page.evaluate(() => App.game.countries[App.game.player].refAppeal);
     if (ap !== false) errors.push('Choosing never to appeal for refugee aid should set it: ' + ap);
     await page.click('#tab-body [data-act="refaid"][data-k="refAppeal"][data-v="auto"]'); await drain();
+    await page.click('#tab-body [data-act="refaid"][data-k="refAidKind"][data-v="goods"]'); await drain();
+    const kind = await page.evaluate(() => App.game.countries[App.game.player].refAidKind);
+    if (kind !== 'goods') errors.push('Choosing to give grain and clothing should set it: ' + kind);
+    await page.click('#tab-body [data-act="refaid"][data-k="refAidKind"][data-v="auto"]'); await drain();
+    await page.click('#tab-body [data-act="refaid"][data-k="refTerms"][data-v="0"]'); await drain();
+    const strings = await page.evaluate(() => App.game.countries[App.game.player].refTerms);
+    if (strings !== false) errors.push('Choosing to give without strings should set it: ' + strings);
+    await page.click('#tab-body [data-act="refaid"][data-k="refTerms"][data-v="auto"]'); await drain();
+    const back = await page.evaluate(() => { const c = App.game.countries[App.game.player]; return [c.refAppeal, c.refAidKind, c.refTerms]; });
+    if (back.some(v => v != null)) errors.push('The refugee aid choices should go back to "by our politics": ' + JSON.stringify(back));
   }
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
   await openTab('economy');
@@ -1523,6 +1535,38 @@ const { chromium } = require('playwright');
       await page.click('#lpanel [data-act=expedition][data-size=light]'); await settle();
       const sent = await page.evaluate(pid => { const c = App.game.countries[App.game.player]; return !!(c.colonies && c.colonies.exp.some(e => e.prov === pid)); }, r.pid);
       if (!sent) errors.push('Clicking an expedition button should send one');
+    }
+    await drain();
+  }
+
+  // The people already there (14f step 3): a colony's card shows its people, whose land it is, a rising, and a
+  // button that sends a relief column; the map side panel marks the rising.
+  {
+    const r = await page.evaluate(() => {
+      const g = App.game, c = g.countries[g.player], P = g.world.provinces;
+      const p = P.find(q => q.owner < 0 && !expeditionBlocked(g, c, q)) || null;
+      if (!p) return { none: true };
+      // Claimed as an expedition would claim it (claimed, colonize.js), without waiting for the landing.
+      const e = { prov: p.id, men: 3000, men0: 3000, killed: 0, civilians: 0, lost: 0, warriors: 1 };
+      claimed(g, c, e, p);
+      const G = c.colonies.gar[p.id];
+      startRising(g, c, p, G, colonyState(g, c, p, G), colonyStateOf(g, c, p, G) || g.countries[p.core]);
+      g.mapDirty = true; App.afterAction();
+      MapSide.openProvince(p.id);
+      const card = document.querySelector('#lpanel') ? document.querySelector('#lpanel').textContent : '';
+      return { pid: p.id, people: /people live here/.test(card), rising: /Rising/.test(card), relief: document.querySelectorAll('#lpanel [data-act=reinforcegarrison]').length, marked: mapTroubles(g, c).some(t => t.kind === 'rising' && t.prov === p.id) };
+    });
+    if (r.none) errors.push('No unclaimed province in reach for the colony card check');
+    else {
+      if (!r.people || !r.rising) errors.push('A colony\'s card should show its people and a rising: ' + JSON.stringify(r));
+      if (!r.marked) errors.push('The map side panel should mark a colony that has risen');
+      if (r.relief) {
+        const before = await page.evaluate(() => (App.game.countries[App.game.player].colonies.exp || []).length);
+        const why = await page.evaluate(pid => { const g = App.game, c = g.countries[g.player], pl = reliefPlan(g, c, g.world.provinces[pid]); const f = pl && queueFunding(g, c, pl.cost); return !pl ? 'no plan' : pl.coming ? 'coming' : pl.tooMany ? 'too many' : !f.ok ? 'money' : null; }, r.pid);
+        const clicked = await page.evaluate(() => { const b = document.querySelector('#lpanel [data-act=reinforcegarrison]:not([disabled])'); if (b) { b.scrollIntoView(); b.click(); } return !!b; }); await settle();
+        const after = await page.evaluate(() => (App.game.countries[App.game.player].colonies.exp || []).length);
+        if (!why && after <= before) errors.push('Sending soldiers to a colony should start a relief column: ' + JSON.stringify({ clicked, before, after }));
+      } else errors.push('A colony\'s card should offer to send soldiers');
     }
     await drain();
   }
