@@ -17,7 +17,7 @@
 const SIM_COMMANDS = [
   // Policy, research and building.
   'setPolicy', 'resetPolicy', 'setMonetize', 'setAutoInvest', 'setAutoResearch', 'setResearch', 'queueResearch', 'unqueueResearch',
-  'orderBuilding', 'orderLine', 'cancelProject', 'cancelQueued', 'moveQueued', 'setQueuedProvince', 'nationalizeSector', 'privatizeSector',
+  'orderBuilding', 'orderLine', 'pointLines', 'cancelProject', 'cancelQueued', 'moveQueued', 'setQueuedProvince', 'nationalizeSector', 'privatizeSector',
   'toggleSectorSubsidy', 'toggleStockpile', 'toggleExportBan', 'releaseStockpile', 'setDesignation', 'setFamineRelief',
   'setRefugeeAid', 'setRefugeeStance', 'sendExpedition', 'withdrawGarrison', 'setMobilized', 'setPosture', 'setBlocTariff', 'budgetAction',
   // Actions of every kind.

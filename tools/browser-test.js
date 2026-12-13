@@ -562,6 +562,11 @@ const { chromium } = require('playwright');
   await openTab('pops');
   await page.click('#tab-body [data-act="peoplescreen"]'); await drain();
   if (!(await page.$('.ws-win .ps-voices li'))) errors.push('The people screen should tell the talk of the country');
+  // It opens on the families to follow (households.js): four of ours, each with a story.
+  const psFams = await page.$$eval('.ws-win .ps-fam', els => els.map(e => e.textContent));
+  if (psFams.length < 3 || psFams.some(t => /undefined|NaN/.test(t))) errors.push('The people screen should open on our families to follow: ' + psFams.length + ' ' + psFams.filter(t => /undefined|NaN/.test(t)).slice(0, 1).join(''));
+  if (!(await page.$('.ws-win .ps-fam .ps-story li'))) errors.push('Each family to follow should have a story');
+  await page.click('.ws-win [data-act="pstab"][data-k="families"]'); await drain();
   const psCards = await page.$$eval('.ws-win .ps-card', els => els.length);
   if (psCards < 4) errors.push('The people screen should show a household card for each class: ' + psCards);
   await page.click('.ws-win [data-act="pstab"][data-k="wants"]'); await drain();
@@ -1501,6 +1506,39 @@ const { chromium } = require('playwright');
     if (!own.open || !own.troubles) errors.push('Opening a troubled province of our own should list its troubles in the panel on the left: ' + JSON.stringify(own));
   } else if (mark.marker) errors.push('The trouble marker on our largest province was not drawn on the map');
   await page.evaluate(p => { const pr = App.game.world.provinces[p]; pr.harvest = pr._testHarvest; delete pr._testHarvest; MapSide.close(); MapSide.refresh(); }, mark.prov);
+  // Control of the provinces on the map (13g): a province of ours held well below its level of the last year gets a
+  // trouble marker that says what has grown, its card switches to the Control map, and the Control map marks every
+  // weakly held province with what holds it back most. Made for the test and put back after it.
+  const slip = await page.evaluate(() => {
+    const g = App.game, p = g.world.provinces.filter(x => x.owner === g.player && x.id !== g.countries[g.player].capital && x._control != null).sort((a, b) => b.pop - a.pop)[0];
+    if (!p) return { skip: true };
+    p._testCtl = { _control: p._control, _ctlWas: p._ctlWas, _ctlWhy: p._ctlWhy, _ctlWasWhy: p._ctlWasWhy, _ctlWasOwner: p._ctlWasOwner, mode: UI.mapMode, manual: UI.mapModeManual };
+    p._control = 55; p._ctlWas = 70; p._ctlWasOwner = p.owner; p._ctlWhy = [['unrest', 12, 80], ['distance', 8, 3.3]]; p._ctlWasWhy = { unrest: 2, distance: 8 };
+    MapSide.refresh();
+    const t = MapSide.troubles.find(x => x.prov === p.id && x.kind === 'control');
+    const r = { prov: p.id, marker: !!t, text: t ? t.text : '', before: UI.mapMode };
+    if (t) MapSide.openPop(p.id);
+    return r;
+  });
+  if (!slip.skip) {
+    if (!slip.marker || !/unrest has risen/.test(slip.text) || !/down from 70%/.test(slip.text)) errors.push('A province whose control is slipping should get a trouble marker that says what has grown: ' + JSON.stringify(slip));
+    else {
+      await page.click('#ms-pop [data-ms="mode"]');
+      const ctlMap = await page.evaluate(id => {
+        MapSide.refresh();
+        const m = MapSide.causeMarks.find(x => x.prov === id);
+        return { mode: UI.mapMode, mark: m ? m.cause : null, slipping: !!m && m.fall >= CONTROL.SLIP, own: !!m && m.own, legend: /mark for what holds it back/.test(MAP_MODES.reach.legend) };
+      }, slip.prov);
+      if (ctlMap.mode !== 'reach' || ctlMap.mark !== 'unrest' || !ctlMap.slipping || !ctlMap.own || !ctlMap.legend) errors.push('The card of a slipping province should open the Control map, which marks it with its main cause: ' + JSON.stringify(ctlMap));
+    }
+    await page.evaluate(id => {
+      const p = App.game.world.provinces[id], k = p._testCtl;
+      delete p._testCtl;
+      UI.mapMode = k.mode; UI.mapModeManual = k.manual; delete k.mode; delete k.manual;
+      Object.assign(p, k);
+      MapSide.closePop(); MapSide.refresh(); App.redraw(); if (UI.renderMapModes) UI.renderMapModes();
+    }, slip.prov);
+  }
   await drain();
   const impOk = await page.evaluate(async () => {
     const bad = await App.importSaveText('not json');
@@ -1547,6 +1585,30 @@ const { chromium } = require('playwright');
       if (!sent) errors.push('Clicking an expedition button should send one');
     }
     await drain();
+  }
+
+  // Power in homes, trams and railways (wave 2 brief 12): the province panel shows the trains and offers to
+  // electrify a main line; the power good's tooltip lists who draws it; a blackout is a want of the people.
+  {
+    const r = await page.evaluate(() => {
+      UI.closeAllModals();
+      const g = App.game, c = g.countries[g.player], E = c.econ;
+      ensureResearch(c); if (!c.research.done.includes('electrification')) c.research.done.push('electrification');
+      const p = provincesOf(g, c.id).filter(x => railCarried({ rail: 2, buildings: x.buildings }) > 0)[0];
+      if (!p) return { none: true };
+      const was = { rail: p.rail, elec: p.elec, wired: E.homeWired, by: E._powBy, fP: E.fulfill.power, fund: E.lineFund };
+      p.rail = Math.max(2, p.rail || 0); p.elec = 0; E.lineFund = 1e12;
+      MapSide.openProvince(p.id);
+      const panel = document.querySelector('#lpanel') ? document.querySelector('#lpanel').textContent : '';
+      E.homeWired = 0.3; E._powBy = { homes: 10, works: 20, trams: 5, rail: 2 }; E.fulfill.power = 0.5;
+      const tip = tipHtml('price:power');
+      const wants = POP_KEYS.map(t => classLife(g, c, t)).filter(Boolean).flatMap(L => classWants(g, c, L)).map(w => w.text);
+      p.rail = was.rail; p.elec = was.elec; E.homeWired = was.wired; E._powBy = was.by; E.fulfill.power = was.fP; E.lineFund = was.fund;
+      MapSide.close && MapSide.close();
+      return { trains: /Trains/.test(panel), offer: /Electrify the line/.test(panel), tip: /Drawn by/.test(tip) && /homes on the mains/.test(tip), want: wants.includes('Power that stays on') };
+    });
+    console.log('Power in homes, trams and railways: ' + JSON.stringify(r));
+    if (r.none || !(r.trains && r.offer && r.tip && r.want)) errors.push('Power in homes, trams and railways should show in the province panel, the power tooltip and the people\'s wants: ' + JSON.stringify(r));
   }
 
   // The people already there (14f step 3): a colony's card shows its people, whose land it is, a rising, and a
