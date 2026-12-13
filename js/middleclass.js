@@ -280,7 +280,7 @@ function svcDividend(id) { const M = ECON_MODELS[id]; return M ? M.workerProfitS
 // The price a service would sell at under a price-control law, against what it sells at now (clearMarkets).
 function svcPriceUnder(c, g, opt) {
   const E = c.econ, now = E.prices[g] || GOODS[g].base, free = (E.pFree && E.pFree[g]) || now;
-  const cap = priceCapOf(Object.assign({}, c, { laws: Object.assign({}, c.laws, { prices: opt }) }), g);
+  const cap = priceCapOf({ laws: { prices: opt } }, g); // (it reads only the price law)
   if (!(cap > 0) || free <= cap) return free / now;
   const bm = blackShare(c, free / cap - 1);
   return (cap * (1 - bm) + free * (1 + PRICE_CTRL.BM_PREMIUM) * bm) / now;
@@ -336,6 +336,19 @@ function svcIncomeChange(c, S, k, role, cat, opt, ctx) {
 function svcLawPull(c, cat, opt, f) {
   const S = c.svcPol;
   if (!S || !S.share || !SVC_LAW_CATS[cat] || !c.laws || opt === c.laws[cat]) return 0;
+  // Remembered for the month's reading: it depends only on that reading, the law today and the option.
+  // (Kept off the saved state: a property that is not enumerated.)
+  let memo = S._pull;
+  if (!memo) { memo = {}; Object.defineProperty(S, '_pull', { value: memo, enumerable: false, configurable: true }); }
+  const cur = c.laws[cat];
+  let M = memo[cat];
+  if (!M || M.cur !== cur) M = memo[cat] = { cur, v: {} };
+  const row = M.v[opt] || (M.v[opt] = {});
+  const hit = row[f];
+  if (hit !== undefined) return hit;
+  return (row[f] = svcLawPullNow(c, S, cat, opt, f));
+}
+function svcLawPullNow(c, S, cat, opt, f) {
   let v = 0, ctx;
   for (const key in S.share) {
     const w = S.share[key][f];

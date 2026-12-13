@@ -247,7 +247,10 @@ test('services in politics (14m step 3): shopkeepers, professionals and clerks w
       // The owners leave the business group's flat 40 a head and come back by income and the jobs they give.
       const on = interestCloutRaw(c), keep = svcCloutAdjust; svcCloutAdjust = () => null; const off = interestCloutRaw(c); svcCloutAdjust = keep;
       let owners = 0, back = 0; for (const k in (on.blocs || {})) { const B = on.blocs[k]; if (B.role === 'owners') { owners += B.n * SVC_POL.OWNER_W; back += B.f.business || 0; } }
-      out.ownersOut += owners; out.ownersBack += back + (off.t.business - on.t.business);
+      out.ownersOut += owners; out.ownersBack += back;
+      // What business loses is the owners' flat weight less what comes back to it (owners and clerks who earn like it).
+      let bizBack = 0; for (const k in (on.blocs || {})) bizBack += on.blocs[k].f.business || 0;
+      out.identity = Math.max(out.identity || 0, Math.abs((off.t.business - on.t.business) - (owners - bizBack)) / Math.max(1, off.t.business));
       // A planned economy takes the owners' shops: a group holding shopkeepers likes it less for it.
       if (c.laws.economy !== 'planned' && on.blocs && on.blocs['retail:owners'] && c.svcPol.t.retail.P > 0)
         out.planned.push([svcIncomeChange(c, c.svcPol, 'retail', 'owners', 'economy', 'planned'), lawPreference(c, 'economy', 'planned', 'intelligentsia') - ((LAW_CATS.economy.opts.planned.fx.intelligentsia || 0) - (LAW_CATS.economy.opts[c.laws.economy].fx.intelligentsia || 0)), svcLawPull(c, 'economy', 'planned', 'intelligentsia')]);
@@ -276,7 +279,8 @@ test('services in politics (14m step 3): shopkeepers, professionals and clerks w
   assert(r.bad.length === 0, r.bad.join('; '));
   assert(r.read === r.nations, 'every nation, the AI\'s too, reads its shops and offices each month: ' + r.read + '/' + r.nations);
   assert(r.sumBad === 0, 'clout should still be shares that sum to one');
-  assert(r.ownersOut > 0 && r.ownersBack < r.ownersOut, 'the services\' owners should no longer weigh as industrialists: ' + [r.ownersOut, r.ownersBack]);
+  assert(r.ownersOut > 0 && r.ownersBack < r.ownersOut * 0.8, 'the services\' owners should no longer weigh as industrialists: ' + [r.ownersOut, r.ownersBack]);
+  assert(r.identity < 1e-9, 'business loses exactly the owners\' flat weight less what its income brings back: ' + r.identity);
   assert(r.planned.length > 0 && r.planned.every(x => x[0] === -1 && Math.abs(x[1] - x[2]) < 1e-9), 'a planned economy takes the shopkeepers\' takings, and the groups holding them weigh it in their preference: ' + JSON.stringify(r.planned));
   assert(r.strikeCut != null && r.strikeCut < 0.65 && r.strikeCut > 0.35, 'a strike by half the bank clerks should shut about half the banks for the month: ' + r.strikeCut);
   assert(r.svcWages[1] < r.svcWages[0] * 0.75, 'the struck banks\' hands should go unpaid for the month: ' + r.svcWages);
