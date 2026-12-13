@@ -819,10 +819,11 @@ function declareWar(game, aId, bId, opts) {
   war.startProv[aId] = A.provinceCount; war.startProv[bId] = B.provinceCount;
   war.armyStart = { [aId]: A.army, [bId]: B.army }; war.dead = {};
   if (opts.coalition) war.coalition = true;
+  if (opts.aim) war.aim = opts.aim; // what the war is for (waraims.js), followed at the peace
   game.wars.push(war);
   game.mapDirty = true;
   game.stats.wars++;
-  chronicle(game, 'war', [aId, bId], clamp((A.army + B.army) / Math.max(1, A.pop + B.pop) * 20, 0.1, 1), { war: war.id, coalition: !!opts.coalition });
+  chronicle(game, 'war', [aId, bId], clamp((A.army + B.army) / Math.max(1, A.pop + B.pop) * 20, 0.1, 1), Object.assign({ war: war.id, coalition: !!opts.coalition }, war.aim ? { aim: war.aim.kind } : {}));
   // Wars of aggression make a nation infamous, unless the target was itself a menace.
   if (!opts.coalition && (B.infamy || 0) < INFAMY.coalitionAt) addInfamy(game, aId, INFAMY.war);
   setRel(game, aId, bId, -100);
@@ -833,7 +834,9 @@ function declareWar(game, aId, bId, opts) {
   if (A.gov === 'fascist') adjust(A, { approval: 4 });
   adjust(B, { approval: 5, stability: 3 });
   logNews(game, `WAR! ${formalName(A)} declares war on ${formalName(B)}.`, 'war', [aId, bId]);
-  if (bId === game.player) notify(game, 'War Declared on Us!', `${formalName(A)} under ${leaderLine(A)} has declared war on us. Raise military spending and look to our allies.`);
+  const aimLine = war.aim && typeof warAimNews === 'function' ? warAimNews(game, war) : null;
+  if (aimLine) { logNews(game, aimLine, 'war', [aId, bId]); (game.stats.warAims = game.stats.warAims || {})[war.aim.kind] = (game.stats.warAims[war.aim.kind] || 0) + 1; }
+  if (bId === game.player) notify(game, 'War Declared on Us!', `${formalName(A)} under ${leaderLine(A)} has declared war on us.${aimLine ? ' ' + aimLine : ''} Raise military spending and look to our allies.`);
 
   for (const allyId of B.allies.slice()) {
     const ally = game.countries[allyId];
@@ -1092,7 +1095,7 @@ function tickWars(game) {
           makeSubject(game, W, Lo, 'puppet', 'conquest');
           if (game.countries[Lo].overlord === W) { absorbSubject(game, Lo, false); logNews(game, `${game.countries[W].name} unifies its people by force: ${game.countries[Lo].name} is annexed.`, 'war', [W, Lo]); }
         } else if (!war.independence && Math.abs(sa) > 55 && weak && rng.chance(0.5)) applyPeaceTerms(game, W, Lo, { subjugate: true });
-        else if (!war.independence && Math.abs(sa) > 30) applyPeaceTerms(game, W, Lo, { provinces: 1, reparations: Math.abs(sa) > 55 });
+        else if (!war.independence && Math.abs(sa) > 30) applyPeaceTerms(game, W, Lo, typeof aimTerms === 'function' ? aimTerms(game, war, W, Lo, { provinces: 1, reparations: Math.abs(sa) > 55 }, sa) : { provinces: 1, reparations: Math.abs(sa) > 55 });
         endWar(game, war, 'peace');
       }
     } else {
@@ -1102,7 +1105,9 @@ function tickWars(game) {
       if (game.month - war.offered > 12 && ((enemyEx > 50 && rng.chance(perStepChance(0.08))) || (theirScore > 35 && rng.chance(perStepChance(0.06))))) {
         war.offered = game.month;
         // A winning enemy dictates terms; a beaten or exhausted one asks for white peace.
-        const terms = theirScore > 25 ? { provinces: theirScore > 55 ? 2 : 1, reparations: theirScore > 45 } : {};
+        let terms = theirScore > 25 ? { provinces: theirScore > 55 ? 2 : 1, reparations: theirScore > 45 } : {};
+        // They ask for what they went to war for (waraims.js).
+        if (theirScore > 25 && typeof aimTerms === 'function') terms = aimTerms(game, war, enemyLeader, game.player, terms, theirScore);
         game.pending.push({ type: 'peaceOffer', warId: war.id, from: enemyLeader, terms });
       }
     }
@@ -1134,7 +1139,8 @@ function applyPeaceTerms(game, winnerId, loserId, terms) {
   if (peaceTermsCost(terms) > 0 && typeof recordDefeat === 'function') recordDefeat(game, loserId, [winnerId], 'peace', terms, warBetween(game, winnerId, loserId));
   let taken = 0;
   for (let i = 0; i < (terms.provinces || 0) && L.alive; i++) {
-    const t = pickFrontProvince(game, [winnerId], [loserId]);
+    // The province the war was fought for first, where the winner holds or borders it (waraims.js).
+    const t = (terms.prefer && typeof aimProvince === 'function' && aimProvince(game, winnerId, loserId, terms.prefer)) || pickFrontProvince(game, [winnerId], [loserId]);
     if (!t) break;
     transferProvince(game, t[0], winnerId);
     addInfamy(game, winnerId, INFAMY.peaceProvince);
@@ -1324,7 +1330,6 @@ function tickDiplomacy(game) {
   for (const c of alive) {
     if (c.id === game.player || !c.alive || c.overlord != null || isAtWar(game, c.id) || c.stability < 35 || c.monthsInRegime < 6) continue;
     if (warAct && actionWait(game, c, warAct, null, { scope: 'diplo' }) > 0) continue;
-    const g = GOVS[c.gov];
     for (const n of getNeighbors(game, c.id)) {
       const rel = relation(game, c.id, n);
       const claims = claimsOn(game, c, n);
@@ -1335,13 +1340,11 @@ function tickDiplomacy(game) {
       const theirs = strength(target) + target.allies.reduce((s, x) => s + (game.countries[x].alive ? strength(game.countries[x]) * 0.5 : 0), 0);
       const ratio = (strength(c) + ap.partners) / (theirs + 0.001);
       if (ratio < ap.need) continue;
-      // Nationalists want their people home: claims make war far more likely.
-      const p = g.aggression * leaderAggression(c) * 0.012 * Math.min(2, Math.max(0.15, ratio - 1)) * Math.max(0.3, -rel / 50) * (1 + Math.min(3, claims) * 0.8) * (claims && c.laws && c.laws.citizenship === 'persecution' ? 1.5 : 1) * ap.mult;
-      if (rng.chance(p)) {
+      // Why they would go to war: named reasons from what they need and who pushes at home (waraims.js).
+      const will = warWill(game, c, target, ratio, ap);
+      if (rng.chance(will.p)) {
         if (warAct) recordActionWait(game, c, warAct, null, { scope: 'diplo' });
-        declareWar(game, c.id, n);
-        if (ap.revenge > 0.1) logNews(game, `${c.name} goes to war to avenge its defeat by ${game.countries[n].name}.`, 'war', [c.id, n]);
-        else if (claims) logNews(game, `${c.name} vows to bring its people in ${game.countries[n].name} home.`, 'war', [c.id, n]);
+        declareWar(game, c.id, n, { aim: will.aim });
         break;
       }
     }
