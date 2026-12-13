@@ -694,7 +694,7 @@ function changeGovernment(game, c, newGov, how, opts) {
   // Coups and reforms keep society's institutions; revolutions remake them.
   const oldLaws = c.laws;
   c.laws = presetLaws(newGov, c);
-  if (oldLaws && how !== 'revolution') for (const k of ['church', 'economy', 'labor', 'electoral', 'monetary', 'banking', 'migration', 'prices']) if (oldLaws[k]) c.laws[k] = oldLaws[k];
+  if (oldLaws && how !== 'revolution') for (const k of ['church', 'economy', 'labor', 'electoral', 'monetary', 'banking', 'migration', 'prices', 'competition']) if (oldLaws[k]) c.laws[k] = oldLaws[k];
   // A new regime that wants gold still needs the reserves to back it (payments.js); otherwise money stays as it was.
   if (oldLaws && oldLaws.monetary && oldLaws.monetary !== 'gold' && c.laws.monetary === 'gold' && typeof goldBlocked === 'function' && goldBlocked(game, c)) c.laws.monetary = oldLaws.monetary;
   c.reform = null;

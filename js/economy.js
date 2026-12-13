@@ -2494,10 +2494,14 @@ function tickAccounts(game, warmup) {
       // Where nearly all of what is taken is wages by nature (servants, labShare), wages squeeze only beyond that usual share.
       const ls = BUILDINGS[b.t].labShare, sq = ls ? (b.sq || 0) * ECON.LABOR_SHARE / ls : (b.sq || 0);
       const squeezed = !allState && !subOn && M.layoffSq < 90 && sq > M.layoffSq;
+      // A trust holds part of its works back to sell dearer (firms.js, trustCap): those levels stand idle, their
+      // hands laid off over the months, and the works here run no fuller than what the trust leaves working.
+      const holdCap = allState || typeof trustCap !== 'function' ? 1 : trustCap(c, b);
       if (b.pva <= 0 && !subOn) b.active = Math.max(0, b.active - perStep(0.1));
       // A building squeezed by the minimum wage lets its hands go to the last, and closes a level at a time.
       else if (squeezed) b.active = Math.max(b.mw ? 0 : 0.3, b.active - perStep(0.02));
-      else if (b.staff > 0.85 && (subOn || sq < 0.96)) b.active = Math.min(1, b.active + perStep(0.05));
+      else if (b.staff > 0.85 && (subOn || sq < 0.96) && b.active < holdCap) b.active = Math.min(holdCap, b.active + perStep(0.05));
+      if (b.active > holdCap) b.active = Math.max(holdCap, b.active - perStep(0.03));
       // Months spent idle; a building idle for two years is closed.
       b.idle = b.active < 0.15 ? b.idle + TIME.STEP_MONTHS : 0;
     }

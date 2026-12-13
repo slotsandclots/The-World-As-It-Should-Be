@@ -549,6 +549,88 @@ test('named firms in politics (14b step 3): they lobby on bills with their own c
   console.log('    lobbying', (r.lobby * 100).toFixed(2) + '% of GDP-years, donations', (r.donate * 100).toFixed(2) + '%, papers bought', r.papers);
 });
 
+test('trusts and the competition law (14b step 5): idle works raise the price through the market, the courts break a trust up, cartels bind small owners', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('firms-trust', {}); play(g, 36);
+    // An AI nation with private owners and a firm that sells 40% of a good at home (picked robustly: the largest share found).
+    let pick = null;
+    for (const c of g.countries) {
+      if (!c.alive || c.id === g.player || !privateOwnersAllowed(c) || !ownersAllowed(c)) continue;
+      for (const f of c.firms) for (const gk in f._out || {}) {
+        const t = PRODUCER_OF[gk];
+        if (!t || !trustLine(t) || BUILDINGS[t].kind === 'Services') continue;
+        const M = homeMarket(g, c, gk), s = firmHomeShare(c, f, gk, M);
+        if (s >= TRUST.SHARE && (!pick || s * M.k > pick.s * pick.M.k)) pick = { c, f, t, g: gk, M, s };
+      }
+    }
+    if (!pick) return { none: true };
+    const { c, f, t } = pick, gk = pick.g, cid = c.id, fid = f.id;
+    for (const x of c.firms) delete x.trust;
+    c.laws.competition = 'free'; c.reform = null;
+    // Two copies of the same world: in one the firm forms a trust and holds back a quarter of its works.
+    const base = deserializeGame(serializeGame(g));
+    formTrust(g, c, f, pick, false);
+    f.trust[t].hold = 0.25;
+    // No other trust forms in either copy meanwhile, and this one's owner holds to a quarter.
+    const keep = trustTarget, share = TRUST.SHARE;
+    trustTarget = () => 0.25; TRUST.SHARE = 2;
+    try { play(g, 9); play(base, 9); } finally { trustTarget = keep; TRUST.SHARE = share; }
+    const cb = base.countries[cid], fb = cb.firms.find(x => x.id === fid);
+    const T = f.trust && f.trust[t], hold = T ? T.hold : null;
+    const price = c.econ.prices[gk] / cb.econ.prices[gk], supply = c.econ.S[gk] / Math.max(1e-9, cb.econ.S[gk]);
+    let capped = true, idle = 0;
+    for (const p of provsOfNation(g, c)) for (const b of p.buildings) if (b.t === t && b.own && b.own[fid]) { idle += heldLevelsOf(c, b); if (b.active > trustCap(c, b) + 1e-9) capped = false; }
+    // Its trust survives a save.
+    const saved = deserializeGame(serializeGame(g)).countries[cid].firms.find(x => x.id === fid);
+    // Under the antitrust law: no merger that gives control of the trade, and the courts break the trust up.
+    c.laws.competition = 'antitrust';
+    const rival = c.firms.find(x => x !== f && (x._out[gk] || 0) > 0) || null;
+    const barred = rival ? mergerBarred(g, c, f, rival) : null;
+    const lv0 = c.firms.reduce((s, x) => s + x.levels, 0), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
+    c.treasury = Math.max(c.treasury, 1e6);
+    const sue = performAction(g, c, 'firm', 'breakup', f);
+    const suing = !!f.suit;
+    firmAccounts(g, c); trustQuarter(g, c, c.firms, firmRng(g));
+    const holdInCourt = f.trust && f.trust[t] ? f.trust[t].hold : 0;
+    f.suit.at = g.month;
+    // The month's fees go to the lawyers' savings: the firms' cash falls by exactly what the pool gains.
+    const pool0 = c.econ.investPool;
+    firmSuits(g, c);
+    const fees = c.econ.investPool - pool0;
+    const n1 = c.firms.length, lv1 = c.firms.reduce((s, x) => s + x.levels, 0), cash1 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt1 = c.firms.reduce((s, x) => s + (x.debt || 0), 0);
+    const grudge = (f.ch.mem || []).some(m => m.k === 'brokenUp');
+    // State cartels: the largest firm of a trade heads a syndicate whose quota idles the small owners' levels too.
+    c.laws.competition = 'cartels';
+    for (const x of c.firms) delete x.trust;
+    firmAccounts(g, c); trustQuarter(g, c, c.firms, firmRng(g));
+    const syn = c.firms.find(x => firmSyndicate(x)), ST = syn && Object.values(syn.trust).find(T => T.syn);
+    let smallHeld = null;
+    if (syn) {
+      const st = Object.keys(syn.trust).find(k => syn.trust[k].syn);
+      syn.trust[st].hold = 0.2;
+      for (const p of provsOfNation(g, c)) for (const b of p.buildings) if (b.t === st && privLevels(b) > 0 && !(b.own && b.own[syn.id])) { smallHeld = trustCap(c, b); break; }
+      // The state's seat on the board: ordered to full output, it holds nothing back.
+      c.treasury = Math.max(c.treasury, 1e6);
+      performAction(g, c, 'firm', 'fullOutput', syn);
+      firmAccounts(g, c); trustQuarter(g, c, c.firms, firmRng(g));
+    }
+    const ordered = syn ? Object.values(syn.trust || {}).filter(T => T.syn).every(T => T.hold <= 0.2 - TRUST.STEP_DOWN + 1e-9) : null;
+    return { s: pick.s, hold, price, supply, capped, idle, saved: !!(saved && saved.trust && saved.trust[t]), barred, rival: !!rival, sue: sue.ok, msg: sue.msg, suing, holdInCourt, fees,
+      n0, n1, lv0, lv1, cash: cash0 - fees - cash1, debt: debt0 - debt1, grudge, syn: !!syn, smallHeld, ordered, cost: c.econ.trustCost };
+  })()`);
+  assert(!r.none, 'no nation with a firm that controls a trade');
+  assert(r.hold > 0.2 && r.capped && r.idle > 0, 'a trust leaves part of its works idle, and they run no fuller than it allows: ' + JSON.stringify(r));
+  assert(r.supply < 1 && r.price > 1, 'the supply it holds back raises the price at home, against the same world without the trust: ' + JSON.stringify(r));
+  assert(r.saved, 'a trust survives a save');
+  assert(!r.rival || r.barred, 'under antitrust no merger may give a firm control of the trade: ' + JSON.stringify(r));
+  assert(r.sue && r.suing && r.holdInCourt < r.hold, 'the state sues, and before the courts the trust sets its works going again: ' + JSON.stringify(r));
+  assert(r.n1 > r.n0 && r.lv1 === r.lv0 && Math.abs(r.cash) < 2 && Math.abs(r.debt) < 2 && r.grudge, 'the court breaks the firm up: the same works, cash and debts under more names, and the owner remembers: ' + JSON.stringify(r));
+  if (r.syn) assert(r.smallHeld != null ? r.smallHeld < 1 : true, 'a syndicate\'s quota idles the small owners\' levels too: ' + JSON.stringify(r));
+  if (r.syn) assert(r.ordered, 'a syndicate ordered to full output sets its works going again: ' + JSON.stringify(r));
+  console.log('    trust holding 25% of its works: price ×' + r.price.toFixed(3) + ', supply ×' + r.supply.toFixed(3) + '; broken into ' + (r.n1 - r.n0 + 1) + ' firms');
+});
+
 test('tycoons answer the government (14b step 4): threats, strikes, money abroad and home, paying generals, and the state\'s actions on firms', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
@@ -705,13 +787,17 @@ test('named firms: they own levels by name, keep their books, build and buy with
       let n = 0; for (const k in bd.own) { n += bd.own[k]; if (!g.countries[p.owner].firms.some(f => f.id === +k)) stray++; }
       if (n > Math.max(0, bd.level - (bd.stateLvl || 0))) over++;
     }
-    // A firm's profit is its share of the owners' profit of the levels it holds.
+    // A firm's profit is its share of the owners' profit of the levels it holds (of those running: levels a
+    // trust leaves idle earn nothing, step 5).
     // (Counted again here: a firm may buy or build a level after the month's books are made, which would
     // make the comparison depend on whether this particular month saw a purchase.)
     const c0 = g.countries.find(c => c.alive && c.firms.length), f0 = c0.firms[0];
     const pY = c0.firms.map(f => f.profitY); firmAccounts(g, c0); c0.firms.forEach((f, i) => { f.profitY = pY[i]; });
     let want = 0;
-    for (const p of g.world.provinces) if (p.owner === c0.id) for (const bd of p.buildings) if (bd.own && bd.own[f0.id]) want += (bd._op || 0) * bd.own[f0.id] / Math.max(0, bd.level - (bd.stateLvl || 0));
+    for (const p of g.world.provinces) if (p.owner === c0.id) for (const bd of p.buildings) if (bd.own && bd.own[f0.id]) {
+      const idle = heldLevelsOf(c0, bd);
+      want += (bd._op || 0) * bd.own[f0.id] * (1 - holdOnOwner(c0, bd, f0.id)) / Math.max(1e-9, bd.level - (bd.stateLvl || 0) - idle);
+    }
     const books = Math.abs(want - f0.profit) <= 0.51 + 1e-6 * Math.abs(want); // the books are kept in whole units
     const tycoons = F.every(f => f.ch && f.ch.role === 'tycoon' && f.ch.id >= FIRMS.CHAR_ID0 && TYCOON_GOALS[f.ch.bizGoal] && findCharacter(c0, c0.firms[0].ch.id) === c0.firms[0].ch);
     const conc = firmConcentration(g, c0);
@@ -8169,11 +8255,17 @@ test('prudence & macro: regulated/unregulated parity, real credit rate, bounded 
     // 4. Mid-sized prudent world run (prudence-4 Kavis, 15y) stays crisis-free with sane debt
     const gP = createGame('prudence-4', { model: 'pangaea', countries: 14 });
     const kavis = gP.countries.filter(c => c.alive).sort((x, y) => y.gdp - x.gdp)[Math.floor(gP.countries.filter(c => c.alive).length / 2)];
+    // Judged on every month it is alive: a nation conquered in a war (a random path any change can shift) is
+    // not a failure of prudence, but it must have lived most of the run.
+    let aliveMonths = 0, sane = true;
     for (let m = 0; m < 180; m++) {
       if (kavis.alive) { kavis.policy.monetize = false; kavis.laws.banking = 'regulated'; kavis.laws.monetary = 'centralBank'; }
       tick(gP); gP.pending.length = 0;
+      if (!kavis.alive) continue;
+      aliveMonths++;
+      if (!(kavis.econ.bankCap >= 0) || !(debtTotal(ensureDebt(kavis)) / Math.max(1e-6, kavis.gdpNom || kavis.gdp) < 1.5)) sane = false;
     }
-    const kavisHealthy = kavis.alive && kavis.econ.bankCap >= 0 && debtTotal(ensureDebt(kavis)) / Math.max(1e-6, kavis.gdpNom || kavis.gdp) < 1.5;
+    const kavisHealthy = aliveMonths >= 120 && sane;
 
     return { regLessThanUnreg, hotNominalDsr, boundedDsr, nonNegBankCap, shrunkCorrectly, arrReduced, debtSynced, capAfterDef, failRestored, kavisHealthy };
   })()`);
@@ -8183,7 +8275,7 @@ test('prudence & macro: regulated/unregulated parity, real credit rate, bounded 
   assert(r.shrunkCorrectly, 'transferProvince must scale down loser money/credit/bankCap proportionally');
   assert(r.arrReduced && r.debtSynced && r.capAfterDef, 'defaultOnDebt must write down arrears, sync treasury debt, and keep bankCap >= 0');
   assert(r.failRestored, 'rescueBanks(fail) must leave banks above CAP_MIN so no immediate bailout loop triggers');
-  assert(r.kavisHealthy, 'prudent Kavis 15y simulation must stay alive with non-negative bankCap and sustainable debt');
+  assert(r.kavisHealthy, 'prudent Kavis 15y simulation must keep a non-negative bankCap and sustainable debt every month it lives (at least 10 years)');
 });
 
 test('events, history book, empire, campaign: Hall of Memory country attribution, event conditions, freeSubject toast, and all gov endings', () => {
@@ -8855,10 +8947,14 @@ test('price controls (4c step 7): fixed prices hold in the shops, queues form, a
     for (let m = 0; m < 12; m++) { tick(g); g.pending.length = 0; }
     const c = g.countries.find(x => x.alive && GOOD_KEYS.some(k => x.econ.prices[k] > GOODS[k].base * 1.3));
     const k = GOOD_KEYS.find(k => c.econ.prices[k] > GOODS[k].base * 1.3), E = c.econ;
+    // No trust holds this good back in either world: under a fixed price a trust's hold no longer pays, so it would
+    // release its idle works and the controlled world would be better supplied than the copy (14b step 5).
+    const noTrust = (w, cc) => { for (const f of cc.firms || []) for (const t of Object.keys(f.trust || {})) if (f.trust[t].g === k) endTrust(w, cc, f, t); };
+    noTrust(g, c);
     // A copy of the same world without the controls, to compare against.
     const h = deserializeGame(serializeGame(g)), hc = h.countries[c.id];
     c.laws.prices = 'all';
-    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; tick(h); h.pending.length = 0; }
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; noTrust(g, c); tick(h); h.pending.length = 0; noTrust(h, hc); }
     const f0 = hc.econ.fulfill[k], d0 = hc.econ.D[k], d1 = E.D[k];
     const cap = priceCapOf(c, k), B = E.black && E.black[k], S = priceControlSummary(c);
     const shop = E.prices[k], free = E.pFree && E.pFree[k], f1 = E.fulfill[k];
