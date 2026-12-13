@@ -63,8 +63,8 @@ function changeCauses(before, after, sign, fmt, goodUp) {
 
 const chgPts = d => fmtSigned(d, Math.abs(d) < 10 ? 1 : 0);
 const chgRatio = d => Math.round(Math.abs(Math.exp(d) - 1) * 100) + '%';
-// A price's causes are changes in logs: supply (negated, so a fall pushes the price up), demand, the world price, freight.
-function chgPriceCause(d, k) { return k === 'Supply' ? `supply ${d > 0 ? 'down' : 'up'} ${chgRatio(-d)}` : `${k.toLowerCase()} ${d > 0 ? 'up' : 'down'} ${chgRatio(d)}`; }
+// A price's causes are changes in logs: supply (negated, so a fall pushes the price up), demand, the world price, freight, and trade cut-offs.
+function chgPriceCause(d, k) { if (k === 'Cut off abroad') return d > 0 ? `cut off abroad: an embargo, a war or a blockade keeps ${chgRatio(-d).replace('%', '')}% of our imports out` : 'imports open again after an embargo, a war or a blockade'; return k === 'Supply' ? `supply ${d > 0 ? 'down' : 'up'} ${chgRatio(-d)}` : `${k.toLowerCase()} ${d > 0 ? 'up' : 'down'} ${chgRatio(d)}`; }
 // A class's living standard: its income, the cost of what it buys (negated logs) and the share out of work (negated).
 function chgSolCause(d, k) {
   if (k === 'Income') return `income ${d > 0 ? 'up' : 'down'} ${chgRatio(d)}`;
@@ -162,6 +162,9 @@ function changeMeasures(game, c, C) {
       if (!(p > 0)) continue;
       const parts = { 'Supply': -Math.log(Math.max(1e-9, (E.S && E.S[g]) || 1e-9)), 'Demand': Math.log(Math.max(1e-9, (E.D && E.D[g]) || 1e-9)) };
       if (WM && WM.prices && WM.prices[g] > 0) parts['World price'] = Math.log(WM.prices[g]);
+      // Embargoes, the enemies we cannot buy from and blockades (embargo.js): the share of what the open world would
+      // sell us that they keep out, as a log like the others (a rise pushes the price up).
+      if (!LOCAL_GOODS[g]) parts['Cut off abroad'] = -Math.log(1 - Math.min(0.99, (E._cut && E._cut[g]) || 0));
       // Carriage on what we import of it (freight.js, 14o step 2): dearer freight, a dearer good at home.
       parts['Freight'] = Math.log(1 + ((E.imports && E.imports[g] > 0 && E.landed && E.landed[g] && E.landed[g][1]) || 0));
       out.push({ key: 'price:' + g, cat: 'prices', label: `${GOODS[g].name}`, v: Math.log(p), thr: Math.log(1.12), goodUp: null, fmt: () => '$' + (p < 10 ? p.toFixed(2) : Math.round(p)), parts, causeFmt: chgPriceCause, causeSelf: true, tab: 'market', ratio: true });

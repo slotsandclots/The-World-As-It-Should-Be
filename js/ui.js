@@ -1356,6 +1356,13 @@ const UI = {
         App.afterAction();
         return;
       }
+      case 'tradeact': {
+        const r = performTradeAction(g, ds.id, +ds.target, ds.g);
+        this.track('trade:' + ds.id, r.ok);
+        this.toast(r.msg, r.ok ? 'good' : 'bad');
+        App.afterAction();
+        return;
+      }
       case 'diplo': {
         if (ds.id === 'war') { this.confirmWar(+ds.target); return; }
         if (ds.id === 'peace') { const w = warBetween(g, g.player, +ds.target); if (w) this.showPeaceModal(w.id); return; }

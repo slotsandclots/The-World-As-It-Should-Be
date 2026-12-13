@@ -1082,10 +1082,42 @@ function freightPool(FX, g, gi, sel, buy, wp, bloc) {
   return sold;
 }
 
+// Book carriage, carrier demands and transit days for pairs already decided pair-by-pair (wars, embargoes, blockades,
+// trade agreements: embargo.js), so bilateral cuts are preserved in freight and tradeflows.
+function freightBookPairs(FX, gi, pairs, bloc) {
+  if (!pairs || !pairs.length) return;
+  const n = FX.n, tpu = freightTonsPerUnit(gi) / 1000, tonsU = freightTonsPerUnit(gi), G = FX.game;
+  const got = new Float64Array(n), land = new Float64Array(n);
+  for (let idx = 0; idx < pairs.length; idx++) {
+    const i = pairs[idx][0], j = pairs[idx][1], q = pairs[idx][2];
+    if (!(q > 1e-9)) continue;
+    const r = FX.R.pairs[i * n + j];
+    if (!r) continue;
+    FX.alloc.push(i, j, gi, q);
+    got[j] += q; land[j] += q * FX.ton[i * n + j] * tpu;
+    FX.dayW[j] += q * r.days; FX.dayQ[j] += q;
+    if (q > FX.mainQ[j] && !bloc) { FX.mainQ[j] = q; FX.main[j] = i; }
+    const tons = q * tonsU, parts = r.parts;
+    for (let pi = 0; pi < parts.length; pi++) {
+      const P = parts[pi], k = P[0], crew = P[1], coal = P[2], fuel = P[3], grain = P[4], toll = P[5];
+      const ix = FX.ixs[k] || freightPriceIx(G.countries[k]);
+      const v = tons * (crew * FREIGHT.CREW_DAY * ix[0] + coal * FREIGHT.PER_TON.coal * ix[1] + fuel * FREIGHT.PER_TON.fuel * ix[2] + grain * FREIGHT.PER_TON.grain * ix[3] + toll * ix[4]);
+      FX.paid[j] += v; FX.pay[j * n + k] += v;
+      if (k !== j) { FX.abroad[j] += v; FX.earned[k] += v; }
+      FX.dT[k] += tons * crew * FREIGHT.CREW_DAY / 1000 / GOODS.transport.base;
+      FX.dCoal[k] += tons * coal; FX.dFuel[k] += tons * fuel; FX.dGrain[k] += tons * grain;
+      FX.toll[k] += tons * toll * ix[4];
+    }
+  }
+  for (let j = 0; j < n; j++) if (got[j] > 0) { if (bloc) FX.Lb[j] = land[j] / got[j]; else FX.L[j] = land[j] / got[j]; }
+}
+
 // The week's pools for one good: each bloc's trade (res[id].exB / imB) and the world market's (what is left).
-function freightAllocate(FX, g, gi, alive, res, blocs, wp) {
+function freightAllocate(FX, g, gi, alive, res, blocs, wp, worldPairs, blocPairs) {
   for (const c of alive) { FX.L[c.id] = 0; FX.Lb[c.id] = 0; FX.dayW[c.id] = 0; FX.dayQ[c.id] = 0; FX.main[c.id] = -1; FX.mainQ[c.id] = 0; }
-  for (const b of blocs) {
+  for (let bi = 0; bi < blocs.length; bi++) {
+    const b = blocs[bi];
+    if (blocPairs && blocPairs[bi]) { freightBookPairs(FX, gi, blocPairs[bi], true); continue; }
     const sel = [], buy = [];
     for (const id of b.members) { const r = res[id]; if (!r) continue; if (r.exB > 0) sel.push([id, r.exB]); if (r.imB > 0) buy.push([id, r.imB]); }
     const sold = freightPool(FX, g, gi, sel, buy, (b.prices && b.prices[g]) || wp, true);
@@ -1095,6 +1127,7 @@ function freightAllocate(FX, g, gi, alive, res, blocs, wp) {
       res[id].exB = sold[x]; E.blocEx[g] = sold[x]; E.exports[g] += d;
     }
   }
+  if (worldPairs) { freightBookPairs(FX, gi, worldPairs, false); return; }
   const sel = [], buy = [];
   for (const c of alive) {
     const E = c.econ, r = res[c.id];
