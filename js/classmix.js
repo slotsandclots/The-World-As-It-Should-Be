@@ -146,6 +146,8 @@ function classMixRake(tab, shares, pops) {
         sum += row[j];
       }
       if (sum > 0) for (let j = 0; j < n; j++) row[j] /= sum;
+      // A class held only by peoples the province no longer has: it takes the province's mix.
+      else for (let j = 0; j < n; j++) row[j] = target[j];
     }
   }
 }
