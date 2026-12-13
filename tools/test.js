@@ -12171,7 +12171,7 @@ test('wants that last: each class keeps its foremost want, and people try the do
     // peasants to the radical wing, which remembers the cause and the place.
     const c = g.countries[1], p = provincesOf(g, c.id).find(q => (q.pops.peasants || 0) > 1000);
     c.laws.assembly = 'banned'; c.emigBan = g.month + 120;
-    W.p[p.id] = { peasants: { k: 'bread', s: g.month - 60 } };
+    W.p[p.id] = { peasants: { k: 'bread', s: g.month - 60, w: 1 } };
     const m = ensureMovements(c).agrarian, anger0 = m.angry || 0, sup0 = m.support;
     const keepMove = wantMoveTo; wantMoveTo = () => null;
     try { wantsOnTheRoad(g, () => {}, new Map()); } finally { wantMoveTo = keepMove; }
@@ -12183,14 +12183,14 @@ test('wants that last: each class keeps its foremost want, and people try the do
     const dq = provincesOf(g, d.id).find(x => (x.pops.workers || 0) > 1000);
     d.laws.assembly = 'protected'; d.laws.labor = 'unions'; d.econ.unionMembers = 0.1;
     for (const x of provincesOf(g, d.id)) delete W.p[x.id];
-    W.p[dq.id] = { workers: { k: 'work', s: g.month - 40 } };
+    W.p[dq.id] = { workers: { k: 'work', s: g.month - 40, w: 1 } };
     wantNation(g, d.id).pet = null;
-    const um0 = unionMembers(d), tr0 = d.treasury;
+    const um0 = unionMembers(d), pw0 = d.policy.publicWorks || 0;
     const keepPick = wantAiAnswer; const asked = [];
     wantAiAnswer = (game, cc, ev, ctx) => { asked.push(ev.id); resolveEventFor(game, cc, ev, 0, ctx); return 0; };
     try { wantsOnTheRoad(g, () => {}, new Map()); } finally { wantAiAnswer = keepPick; }
     out.union = unionMembers(d) > um0;
-    out.petition = asked.includes('peoplesPetition') && W.p[dq.id].workers.g === g.month && d.treasury < tr0;
+    out.petition = asked.includes('peoplesPetition') && W.p[dq.id].workers.g === g.month && d.policy.publicWorks > pw0;
     // Saves and snapshots carry the record and its stream.
     W.rs = wantRng(g).getState();
     const g2 = deserializeGame(serializeGame(g));
@@ -12205,7 +12205,7 @@ test('wants that last: each class keeps its foremost want, and people try the do
   assert(r.screen >= 1 && r.text, 'the people screen reads them in words');
   assert(r.radical, 'with every lawful door shut, an old want goes to the radical wing with its cause and place: ' + JSON.stringify(r.rdbg));
   assert(r.union, 'where unions are free, wage earners wanting work join one');
-  assert(r.petition, 'a petition granted is answered with a real thing: ' + JSON.stringify(r));
+  assert(r.petition, 'a petition for work granted raises public works, which hire the jobless where they are: ' + JSON.stringify(r));
   assert(r.saved && r.goesOn && r.snap, 'saves and snapshots carry the wants: ' + [r.saved, r.goesOn, r.snap]);
 });
 

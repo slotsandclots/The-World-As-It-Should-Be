@@ -17,7 +17,7 @@
 // presses hardest. Rules are keyed by POP_TYPES (strata), TENANTS and UI_PAID, so a new class just works.
 //
 // game.wants = { v, rs (the stream's state), p: { provId: { class: want } }, n: { nationId: nation }, st: stats }
-// want:   { k (kind), s (month it became the foremost), d (last door tried), dm (its month), g (month the state
+// want:   { k (kind), s (month it became the foremost), w (its weight now: how hard it presses), d (last door tried), dm (its month), g (month the state
 //           granted a petition for it), r (month a petition was refused), pm (month of the last petition) }
 // nation: { pet (month of the last petition), sk (month of the last strike), acts: [[month, prov, class, kind,
 //           door, people]] (the newest last), y (doors this year), ly (last year's) }
@@ -106,11 +106,11 @@ function recordWants(game) {
         continue;
       }
       const keep = cur && ws.find(x => x.k === cur.k);
-      if (keep && keep.w >= ws[0].w * WANT.KEEP) continue;
+      if (keep && keep.w >= ws[0].w * WANT.KEEP) { cur.w = Math.round(keep.w * 100) / 100; continue; }
       // Met (gone from the list), or pushed aside by a heavier one, which starts its own count.
       if (cur && !keep) wantEnded(game, cur);
       if (!P) P = W.p[p.id] = {};
-      P[t] = { k: ws[0].k, s: game.month };
+      P[t] = { k: ws[0].k, s: game.month, w: Math.round(ws[0].w * 100) / 100 };
     }
     if (P && !Object.keys(P).length) delete W.p[p.id];
   }
@@ -193,11 +193,15 @@ const WANT_DOORS = {
   STRIKE_AGE: 12,     // months unmet before they strike
   STRIKE_GAP: 36,     // months between two strikes the people's wants call in one nation
   EMIG: 0.003,        // share of the class who emigrate in a season, at full urgency, through a fully open border
+  SEVERE: 0.6,        // a want this heavy (a fifth of the jobless, the basic basket 15% short, a slum share of 15%)
+                      // moves people with all its weight; a lighter one in proportion
   RADICAL_AGE: 36,    // months unmet, every lawful door shut, before they join the radical wing
+  RADICAL_W: 0.4,     // ... and only a want at least this heavy (bread 10% short, 7% jobless, 10% in slums)
   JOIN: 0.02,         // share of the class who join it in a season
   ANGER: 400,         // the radical wing's anger for each share of the nation's people who join it (at most ANGER_MAX a season)
   ANGER_MAX: 4,
   SUPPORT_MAX: 2,     // the most support points the radical wing gains in a season from them
+  SIGN: 0.1,          // share of the class who sign a petition
   RESETTLE: 0.03,     // share of a province's peasants a granted resettlement moves to land with room
   WORKS: 0.3,         // points of GDP public works rise by for a petition for work granted
   RELIEF_MONTHS: 6,   // months of the basic basket's shortfall a petition for bread granted pays into their savings
@@ -233,7 +237,7 @@ function wantRng(game) {
 // An act on the record: the want remembers its last door, the nation its acts and the year's count.
 function wantAct(game, c, p, t, w, door, n) {
   const W = ensureWants(game), N = wantNation(game, c.id);
-  if (w.d !== door || game.month - (w.dm || 0) >= 12) {
+  if ((w.d !== door || game.month - (w.dm || 0) >= 12) && n >= 50) {
     N.acts.push([game.month, p.id, t, w.k, door, Math.round(n)]);
     if (N.acts.length > WANT.ACTS) N.acts.splice(0, N.acts.length - WANT.ACTS);
   }
@@ -322,7 +326,7 @@ function wantsOnTheRoad(game, move, ways) {
     const c = game.countries[p.owner];
     if (!c || !c.alive || !c.econ) continue;
     for (const t in P) {
-      const w = P[t], age = wantAge(game, w), u = wantUrgency(age), n = p.pops[t] || 0;
+      const w = P[t], age = wantAge(game, w), sev = clamp((w.w || 0) / D.SEVERE, 0, 1), u = wantUrgency(age) * sev, n = p.pops[t] || 0;
       if (u <= 0 || n < 100) continue;
       let lawful = false;
       // 1. Move to where it can be had at home.
@@ -355,14 +359,14 @@ function wantsOnTheRoad(game, move, ways) {
       if (wantPetitionOpen(game, c, w)) {
         lawful = true;
         if (age >= D.PET_AGE && (w.pm == null || game.month - w.pm >= D.PET_AGAIN) && wantPetitionFits(game, c, w.k)) {
-          const v = n * age, b = pet[c.id];
+          const v = n * age * sev, b = pet[c.id];
           if (!b || v > b.v) pet[c.id] = { v, p, t, w };
         }
       }
       // 4. Strike.
       if (wantStrikeOpen(c, t, w.k)) {
         lawful = true;
-        if (age >= D.STRIKE_AGE) { const v = n * age, b = strike[c.id]; if (!b || v > b.v) strike[c.id] = { v, p, t, w }; }
+        if (age >= D.STRIKE_AGE && sev >= 0.5) { const v = n * age * sev, b = strike[c.id]; if (!b || v > b.v) strike[c.id] = { v, p, t, w }; }
       }
       // 5. Emigrate.
       if (UI_PAID[t] || WANT_LAND[t]) {
@@ -374,9 +378,9 @@ function wantsOnTheRoad(game, move, ways) {
         }
       }
       // 6. Every lawful door shut and the want old: the radical wing.
-      if (!lawful && age >= D.RADICAL_AGE) {
+      if (!lawful && age >= D.RADICAL_AGE && (w.w || 0) >= D.RADICAL_W) {
         const mk = wantMovement(t, w.k), key = c.id + ':' + mk, r = radical[key] || (radical[key] = { c, mk, n: 0, top: null, tn: 0 });
-        const join = n * D.JOIN;
+        const join = n * D.JOIN * u;
         r.n += join;
         if (join > r.tn) { r.tn = join; r.top = { p, t, w }; }
         wantAct(game, c, p, t, w, 'radical', join);
@@ -456,7 +460,7 @@ function wantPetition(game, c, x) {
   N.pet = game.month; x.w.pm = game.month; W.st.pet.asked++;
   const by = W.st.pet.by || (W.st.pet.by = {}), b = by[x.w.k] || (by[x.w.k] = { a: 0, g: 0, met: 0 });
   b.a++;
-  wantAct(game, c, x.p, x.t, x.w, 'petition', x.p.pops[x.t] || 0);
+  wantAct(game, c, x.p, x.t, x.w, 'petition', (x.p.pops[x.t] || 0) * WANT_DOORS.SIGN);
   if (isPlayer(game, c)) presentEvent(game, c, ev, ctx);
   else wantAiAnswer(game, c, ev, ctx);
 }
