@@ -24,7 +24,7 @@ Object.assign(UI, {
     h += `<div class="kv small"><span>Named firms</span><b>${F.length}</b></div>
       <div class="kv small" title="Private levels of industry and mining held by named firms, against those held by small owners."><span>Their share of private industry and mining</span><b>${pct(K.industry)}</b></div>
       <div class="kv small" title="Private farmland held by the landed estates."><span>The estates' share of private farmland</span><b>${pct(K.land)}</b></div>
-      <div class="kv small"><span>Jobs in their works</span><b>${fmtPop(jobs)}</b></div></div>`;
+      <div class="kv small"><span>Jobs in their works</span><b>${fmtPop(jobs)}</b></div>${this.contractSummaryHtml(c)}</div>`;
     const pick = this.bizPick != null ? F.find(f => f.id === this.bizPick) : null;
     if (pick) h += this.firmCardHtml(c, g, pick);
     h += this.trustsHtml(c, g);
@@ -76,6 +76,7 @@ Object.assign(UI, {
         h += `<div class="kv small" title="${esc(a.why)}"><span>${a.met ? '✓' : a.worst ? '✗' : '·'} ${label}</span><span class="${a.met ? 'good' : a.worst ? 'bad' : 'muted'}">${a.met ? 'has it' : a.worst ? 'the law today is against it' : 'wants it'}</span></div>`;
       }
     }
+    h += this.firmContractsHtml(c, g, f);
     h += this.firmPoliticsHtml(c, g, f);
     h += this.firmStanceHtml(c, g, f);
     if (f.hist && f.hist.length) {
@@ -158,12 +159,49 @@ Object.assign(UI, {
     return h + '</div>';
   },
 
+  // What the state buys from the nation's firms, for the Business page's head.
+  contractSummaryHtml(c) {
+    if (typeof contractTotals !== 'function') return '';
+    const T = contractTotals(c);
+    if (!T.firms) return '';
+    const Y = firmGdpMoney(c);
+    return `<div class="kv small" title="The state's purchases (arms, fuel, the materials of the lines, the state's building and public works, the colonies' supplies) made in the named firms' works, a year. The rest comes from small owners, the state's own works and abroad."><span>State contracts to the firms</span><b>${fmtMoney(T.yearly / 1e6)} a year <span class="muted">(${pct(T.yearly / Y, 2)} of GDP${T.military > 0 ? `, ${fmtMoney(T.military / 1e6)} for the army` : ''})</span></b></div>${T.deals ? `<div class="kv small" title="Contracts signed above the market price. The state's books show what it paid; who was paid to sign them is for an investigation to find."><span>Orders bought above market</span><b class="bad">${T.deals}</b></div>` : ''}`;
+  },
+
+  // A firm's contracts with the state: by budget line, what it sells and for how much, and any premium.
+  firmContractsHtml(c, g, f) {
+    if (!f.ctr || typeof firmSalesM !== 'function') return '';
+    const sales = firmSalesM(c, f), P = c.econ.prices, D = c.ctrDeals || [];
+    const fmtQ = q => q >= 10000 ? (q / 1000).toFixed(0) + 'k' : q >= 1000 ? (q / 1000).toFixed(1) + 'k' : q >= 10 ? q.toFixed(0) : q.toFixed(1);
+    let h = `<div class="gs-sub" style="margin-top:6px">State contracts <span class="muted small">(it weighs every budget bill by them)</span></div>`;
+    for (const L of Object.keys(f.ctr).sort((a, b) => f.ctr[b].v - f.ctr[a].v)) {
+      const row = f.ctr[L], d = D.find(x => x.f === f.id && x.L === L);
+      const goods = Object.keys(row.g).sort((a, b) => row.g[b] - row.g[a]).map(gk => `${fmtQ(row.g[gk] / Math.max(1e-9, P[gk]))} ${esc(GOODS[gk].name.toLowerCase())}`).join(', ');
+      h += `<div class="kv small" title="${esc(goods)} a month for ${esc(CONTRACT_LINES[L].name)}${sales > 0 ? `: ${pct0(row.v / sales)} of its sales` : ''}."><span>For ${esc(CONTRACT_LINES[L].name)} <span class="muted">· ${goods}</span></span><span>${fmtMoney(yearlyOf(row.v) / 1e6)} a year${sales > 0 ? ` <span class="muted">(${pct0(row.v / sales)} of sales)</span>` : ''}${d ? ` <b class="bad" title="Signed at ${pct0(d.prem)} over the market price until ${gameDate(g, d.until)}: the line's money buys that much less, and the difference goes to the firm. Someone at the ministry was paid to sign.">+${pct0(d.prem)} over market</b>` : ''}</span></div>`;
+    }
+    if (f.ctrPrem > 0) h += `<div class="small muted">All told it has been paid ${fmtMoney(f.ctrPrem / 1e6)} above the market on state orders.</div>`;
+    return h;
+  },
+
+  // The firms' lobbying on the budget bill before the house, for the bill's card (ui-views.js).
+  budgetLobbyHtml(c, g) {
+    const B = c.budgetBill;
+    if (!B || !B.lobby || typeof budgetLobbyRows !== 'function') return '';
+    const rows = budgetLobbyRows(c, B);
+    if (!rows.length) return '';
+    const sw = budgetFirmSway(g, c, budgetDraftPolicy(c, B.to)) * 100, free = GOVS[c.gov].elections === 'free';
+    const row = r => `<div class="kv small"><span>${this.firmSwatch(r.f)} <a href="#" data-act="firm" data-id="${r.f.id}" data-open="1">${esc(r.f.name)}</a>${r.line ? ` <span class="muted">over ${esc(budgetLineName(r.line))}</span>` : ''}</span><span class="${r.spent > 0 ? 'good' : 'bad'}">${fmtMoney(Math.abs(r.spent) / 1e6)} ${r.spent > 0 ? 'for' : 'against'}</span></div>`;
+    return `<div class="small" style="margin-top:4px" title="${free ? 'Lobbying of deputies.' : 'With no free parliament, this is bribery: it raises corruption.'} Each firm weighs the bill by what it does to its profit: its state contracts on each spending line, the taxes its owner pays, the tariff on what it makes and buys.">🏭 <b>Firms</b> have spent <b class="good">${fmtMoney((B.lobby.for || 0) / 1e6)}</b> for, <b class="bad">${fmtMoney((B.lobby.against || 0) / 1e6)}</b> against${free ? '' : ' in bribes'}: support <b class="${sw >= 0 ? 'good' : 'bad'}">${fmtSigned(sw, Math.abs(sw) < 1 ? 1 : 0)} points</b></div>${rows.slice(0, 5).map(row).join('')}`;
+  },
+
   // The firms' political spending, compact, for the firms table.
   firmPoliticsCell(c, f) {
     const R = c.reform, now = R && R.lobby && R.lobby.by ? R.lobby.by[f.id] || 0 : 0;
     const tot = (f.lobbied || 0) + (f.donated || 0), paper = typeof firmPaper === 'function' ? firmPaper(c, f) : null;
     const g = App.game, strike = g && typeof firmStriking === 'function' && firmStriking(g, f);
-    const marks = `${strike ? ' <span class="bad" title="On an investment strike: builds and buys nothing">⛔</span>' : ''}${f.abroad > 0 ? ` <span class="warn" title="${esc(fmtMoney(f.abroad / 1e6))} moved abroad">✈</span>` : ''}${R && R.threats && R.threats[f.id] != null ? ' <span class="bad" title="Has threatened to stop investing if the bill passes">⚠</span>' : ''}`;
+    const ctr = f.ctr ? Object.values(f.ctr).reduce((a, x) => a + x.v, 0) : 0;
+    const bb = c.budgetBill && c.budgetBill.lobby && c.budgetBill.lobby.by ? c.budgetBill.lobby.by[f.id] || 0 : 0;
+    const marks = `${ctr > 0 ? ` <span title="State contracts: ${esc(fmtMoney(yearlyOf(ctr) / 1e6))} a year of the state's purchases come from its works">🏛</span>` : ''}${bb ? ` <span class="${bb > 0 ? 'good' : 'bad'}" title="Lobbying ${bb > 0 ? 'for' : 'against'} the budget before the house">${bb > 0 ? '＋' : '－'}budget</span>` : ''}${strike ? ' <span class="bad" title="On an investment strike: builds and buys nothing">⛔</span>' : ''}${f.abroad > 0 ? ` <span class="warn" title="${esc(fmtMoney(f.abroad / 1e6))} moved abroad">✈</span>` : ''}${R && R.threats && R.threats[f.id] != null ? ' <span class="bad" title="Has threatened to stop investing if the bill passes">⚠</span>' : ''}`;
     if (!tot && !paper) return marks || '<span class="muted">·</span>';
     return `${marks}${tot ? fmtMoney(tot / 1e6) : ''}${paper ? ` <span title="Owns ${esc(paper.paper)}">📰</span>` : ''}${now ? `<div class="${now > 0 ? 'good' : 'bad'}" title="Spent on the bill before the house">${now > 0 ? 'for' : 'against'} the bill</div>` : ''}`;
   },
@@ -173,8 +211,10 @@ Object.assign(UI, {
     const R = c.reform, now = R && R.lobby && R.lobby.by ? R.lobby.by[f.id] || 0 : 0;
     const paper = typeof firmPaper === 'function' ? firmPaper(c, f) : null;
     const party = f.party != null ? (c.parties || []).find(p => p.id === f.party) : null;
-    if (!f.lobbied && !f.donated && !paper && !now) return '';
+    const B = c.budgetBill, bb = B && B.lobby && B.lobby.by ? B.lobby.by[f.id] || 0 : 0;
+    if (!f.lobbied && !f.donated && !paper && !now && !bb) return '';
     let h = `<div class="gs-sub" style="margin-top:6px">In politics</div>`;
+    if (bb) { const line = B.lobby.line && B.lobby.line[f.id]; h += `<div class="kv small" title="What it has spent for or against the budget bill while it has been before the house, and the line that moves its profit most."><span>On the budget bill${line ? ` (${esc(budgetLineName(line))})` : ''}</span><b class="${bb > 0 ? 'good' : 'bad'}">${fmtMoney(Math.abs(bb) / 1e6)} ${bb > 0 ? 'for' : 'against'}</b></div>`; }
     if (now && R) h += `<div class="kv small" title="What it has spent for or against the bill while it has been before the house."><span>On the bill: <a href="#" data-act="lawpick" data-cat="${R.cat}" data-opt="${R.opt}">${esc(LAW_CATS[R.cat].opts[R.opt].name)}</a></span><b class="${now > 0 ? 'good' : 'bad'}">${fmtMoney(Math.abs(now) / 1e6)} ${now > 0 ? 'for' : 'against'}</b></div>`;
     if (f.lobbied) h += `<div class="kv small" title="All it has spent lobbying for and against bills.${GOVS[c.gov].elections === 'free' ? '' : ' Here that is bribery, and it raises corruption.'}"><span>Spent lobbying</span><b>${fmtMoney(f.lobbied / 1e6)}</b></div>`;
     if (f.donated) h += `<div class="kv small" title="All it has given to parties before elections."><span>Given to parties</span><span><b>${fmtMoney(f.donated / 1e6)}</b>${party ? ` · last to <span class="swatch" style="background:${party.color}"></span>${esc(party.name)}` : ''}</span></div>`;

@@ -360,6 +360,8 @@ function priceParts(game, c, gk) {
     fulfill, govQ, tau: E.tau || 0,
     tariff: typeof effectiveTariff === 'function' ? effectiveTariff(game, c) : (c.policy.tariff || 0),
     producer, pressure,
+    // The carriage on our imports of it (real freight, 14o step 2): its share of the world price, and where most comes from.
+    freight: E.landed && E.landed[gk] && E.imports && E.imports[gk] > 0 ? { share: E.landed[gk][1], from: E.landed[gk][2] >= 0 && game.countries[E.landed[gk][2]] ? game.countries[E.landed[gk][2]].name : null } : null,
   };
 }
 

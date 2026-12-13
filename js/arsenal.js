@@ -127,6 +127,15 @@ function armsOrders(game, c, warmup) {
   order('ammunition', A.ammunition, N.ammo, Math.max(U.ammunition, K.PRACTICE * N.ammo));
   order('artillery', A.artillery, N.gunCap, U.artillery);
   order('ammunition', A.ammunition + q.ammunition, N.ammo * K.DEEP, 0);
+  // Each order is a contract on the army's line (contracts.js): recorded for the firms that fill it, and where a
+  // contract was bought, its premium comes out of the money before it reaches the market (and is spent all the same).
+  let graft = 0;
+  if (!warmup && typeof contractBuy === 'function') for (const g of ARMS_GOODS) {
+    if (!(q[g] > 0)) continue;
+    const k = q[g] * P[g], k2 = contractBuy(E, g, k, 'military');
+    graft += k - k2; q[g] = k2 / P[g];
+  }
+  E._armsGraft = graft;
   E._armsOrder = q;
   return q;
 }
@@ -140,6 +149,7 @@ function settleArsenal(game, c, warmup) {
     got[g] = (q[g] || 0) * (E.fulfill[g] == null ? 1 : E.fulfill[g]);
     spent += got[g] * E.prices[g];
   }
+  spent += E._armsGraft || 0;
   const budget = armsBudget(c), U = arsenalUse(A, arsenalNeeds(c.army || 0, A));
   for (const g of ARMS_GOODS) A[g] = Math.max(0, A[g] - perStep(U[g]) + perStep(got[g]));
   E._armsGot = got;
