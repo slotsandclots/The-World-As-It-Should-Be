@@ -516,6 +516,19 @@ const { chromium } = require('playwright');
   await page.click('.ws-win .es-tile [data-act="tsgood"] >> nth=0'); await drain();
   if (!(await page.$('.ws-win .gs-drawer'))) errors.push('Clicking a good on the trade screen should show where it comes from and goes');
   await page.click('.ws-win [data-act="tstab"][data-k="partners"]'); await drain();
+  // Our merchant fleet (14o step 3): the box is on the Partners tab, and where we have a port the state line can
+  // commission a ship, which goes on the stocks.
+  {
+    const box = await page.evaluate(() => [...document.querySelectorAll('.ws-win .gs-box .gs-sub')].some(e => e.textContent === 'Our merchant fleet'));
+    if (!box) errors.push('The trade screen\'s Partners tab should show our merchant fleet');
+    const btn = await page.$('.ws-win [data-act="ordership"]');
+    if (btn) {
+      const before = await page.evaluate(() => App.game.countries[App.game.player].econ.fleet.yard.length);
+      await btn.click(); await drain(); await settle();
+      const after = await page.evaluate(() => App.game.countries[App.game.player].econ.fleet.yard.length);
+      if (!(after > before) && !(await page.evaluate(() => /slipways are full|cannot pay/.test(document.body.textContent)))) errors.push('Commissioning a ship should lay one down: ' + [before, after]);
+    }
+  }
   // Big moments (js/vignettes.js): a record of the player's in the chronicle plays a vignette with the real
   // words, over the game without stopping it (no dialog opens for it), and a click skips it.
   {

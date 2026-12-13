@@ -54,7 +54,7 @@ const FLEET = {
   PREMIUM_E: 3,     // the charter premium: the hire rises as (world load / TARGET) to this power...
   PREMIUM_MAX: 5,   // ...up to this many times the hire
   OWN_PULL: 0.25,   // when the hire runs above itself, a port nation's owners build toward this share of its own trade per unit of premium
-  SLIPS: 0.5,       // ships of the era's hold on the stocks at once, per port level
+  SLIPS: 1.5,       // ships of the era's hold on the stocks at once, per port level (fewer left ships short for years: see ROADMAP)
   DEPOSIT: 0.25,    // owners lay a ship down only with this share of her cost in the fund
   RESERVE_MONTHS: 12, // the fund keeps this many months of the hire for what it owes; the rest goes to the owners
   PAYOUT: 0.1,      // a month, of what the fund holds beyond that

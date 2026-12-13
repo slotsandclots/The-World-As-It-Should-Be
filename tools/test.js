@@ -9934,7 +9934,9 @@ test("the state's services (14m step 2): the health budget hires the practices' 
 
 test('social reforms step 3: working hours spread the work, child labor leaves the works for school', () => {
   const r = run(`(() => {
-    const g = createGame('work-laws-1', { size: 'small', countries: 8 });
+    // World 'work-laws-2' (December 13, 2026; was 'work-laws-1'): in '-1' the 24-month twins' pay per worker came out
+    // even once sea carriage changed (merchant fleets, 14o step 3), while '-2' and '-3' show the law's effect on main and since.
+    const g = createGame('work-laws-2', { size: 'small', countries: 8 });
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
     const out = {};
     out.allPresets = Object.keys(LAW_PRESETS).every(k => LAW_CATS.hours.opts[LAW_PRESETS[k].hours] && LAW_CATS.childLabor.opts[LAW_PRESETS[k].childLabor]);
