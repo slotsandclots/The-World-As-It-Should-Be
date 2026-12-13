@@ -5214,7 +5214,9 @@ test('railway upkeep: paid first from the line fund; a network left unpaid decay
     E.lineFund = yearly * 10; E.lineShort = 0; E.lineDecay = 0;
     const steps = 24;
     for (let m = 0; m < steps; m++) keepUpLines(g, c);
-    const kept = levels() === l0, spent = Math.abs((yearly * 10 - E.lineFund) - steps * perYear(yearly)) < yearly * 0.01;
+    // After the upkeep the fund also pays the trains' coal and power (power reaches the railways, wave 2 brief 12).
+    let trains = 0; for (const [, , qc, qp] of trainNeeds(g, c)) trains += perStep(qc * E.prices.coal + qp * (E.prices.power || GOODS.power.base));
+    const kept = levels() === l0, spent = Math.abs((yearly * 10 - E.lineFund) - steps * (perYear(yearly) + trains)) < yearly * 0.01;
     const shown = E.lineUpkeep && Math.abs(E.lineUpkeep.yearly - yearly) < yearly * 1e-6 && E.lineUpkeep.paid === 1;
     // Nothing to pay with for ten years: the network loses DECAY of its levels a year once neglect has set in
     // (about half a year, the smoothing of E.lineShort).
