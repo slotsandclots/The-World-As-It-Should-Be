@@ -4,7 +4,7 @@
 // The world's history as data the simulation can ask about, not only sentences it can print. Each record
 // is written where the thing happens, next to its news line:
 //   { t: type, a: [actor nation ids], p: [province ids], m: month, x: magnitude (0–1, how big), d: { details } }
-// Types so far: firstRailway (a nation's first railway opens; infra.js), war, warEnd, capitulation, regime, civilWar, secession, bankCrisis, default, leftGold, law,
+// Types so far: firstRailway (a nation's first railway opens; infra.js), war, warEnd, capitulation, regime, civilWar, secession, bankCrisis, firmFailed, firmRescued (14b step 6), default, leftGold, law,
 // election, alliance, allianceBroken, annexation, famine, removal (a deportation, expulsion or massacre,
 // naming the people's kin state), worldWar (every nation in it), peaceConference (the victors and losers),
 // succession (a ruler's death and who follows), blocFounded, blocJoin (all members), blocLeave (the one who
@@ -13,6 +13,7 @@
 // colonized, expedition, claimDispute (claiming land, colonize.js), colonyRising (a colony's people against its
 // garrison: d.won when they took the land back), forcedLabor (a year's dead on a colony's works under bound or forced
 // labour, naming the people's state when it lives).
+// embargo (a good cut off: the embargoer, then its target; d: { g, dir }; embargo.js).
 // Great-power crises (greatcrises.js): powerCrisis (the sides when it opens), crisisConference (everyone at it),
 // ceded (the taker and the giver), backDown (the one who yielded and the winners), abandoned (the protector
 // and its client), stoodBy / stoodAgainst (a power and the leader it backed or opposed).
@@ -61,6 +62,8 @@ const RECORD_MEMORY = {
   colonyRising: -0.8,
   // A year of a colony's people worked to death (colonize.js, step 4).
   forcedLabor: -0.8,
+  // An embargo (embargo.js): the nation that cut a good off, and its target.
+  embargo: -0.6,
   // Great-power crises (greatcrises.js): land ceded at a conference or under pressure, a power that backed down
   // (a grievance against the winners), a protector that abandoned its client, and the sides powers took.
   ceded: -0.8, backDown: -0.5, abandoned: -0.8, stoodBy: 0.6, stoodAgainst: -0.4,
@@ -69,7 +72,7 @@ const RECORD_MEMORY = {
 function recordPrincipal(r) {
   if (r.t === 'blocJoin') return r.d && r.d.joined != null ? r.d.joined : null;
   if (r.t === 'blocLeave') return r.d && r.d.left != null ? r.d.left : null;
-  if (r.t === 'treatyBroken') return r.a[0];
+  if (r.t === 'treatyBroken' || r.t === 'embargo') return r.a[0];
   if (r.t === 'ceded' || r.t === 'backDown' || r.t === 'abandoned' || r.t === 'stoodBy' || r.t === 'stoodAgainst') return r.a[0];
   return null;
 }
@@ -110,6 +113,8 @@ const DIPLO_MEMORY_KINDS = {
   // Acts of diplomacy (approaches.js, sim.js): each names the nation that acted first.
   denounced: [-0.6, 4, true], rebelsCaught: [-1, 10, true], refusedCall: [-1, 10, true], tributePaid: [-0.8, 12, false],
   aid: [1, 10, false], loan: [1, 6, true], armsSent: [1, 8, true], mediated: [1, 8, true],
+  // A good cut off by embargo (embargo.js): a government's act, remembered for some years.
+  embargo: [-0.7, 6, true],
   // Great-power crises (greatcrises.js), each naming first the nation that acted.
   ceded: [-0.8, 25, false], backDown: [-0.5, 10, true], abandoned: [-1, 12, true], stoodBy: [0.6, 8, true], stoodAgainst: [-0.4, 8, true],
   // Refugee aid (refugees.js): a gift for the refugees a host shelters (the donor first), terms on aid refused or
@@ -122,7 +127,7 @@ const DIPLO_MEMORY_LABELS = {
   borderClosed: 'refugees turned back', treatyBroken: 'a broken treaty', alliance: 'an alliance', blocJoin: 'a bloc joined together',
   refugees: 'refugees sheltered', denounced: 'a public denunciation', rebelsCaught: 'rebels funded', refusedCall: 'a call to arms refused',
   tributePaid: 'tribute extorted', aid: 'famine relief', loan: 'a loan in hard times', armsSent: 'arms in wartime', mediated: 'a peace brokered',
-  colonized: 'the land of their kin taken', claimDispute: 'a race for the same land', colonyRising: 'a rising of their people put down', forcedLabor: 'their people worked to death',
+  colonized: 'the land of their kin taken', claimDispute: 'a race for the same land', colonyRising: 'a rising of their people put down', forcedLabor: 'their people worked to death', embargo: 'an embargo',
   ceded: 'land taken in a crisis', backDown: 'a humiliation in a crisis', abandoned: 'abandoned in a crisis', stoodBy: 'stood by them in a crisis', stoodAgainst: 'stood against them in a crisis',
   refugeeAid: 'aid for the refugees they shelter', aidRefused: 'the terms of their aid refused', aidBroken: 'a promise for aid broken',
 };

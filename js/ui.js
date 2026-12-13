@@ -220,7 +220,7 @@ function tipHtml(key) {
       for (const w of warsOf(g, c.id)) { const sc = warScore(g, w, c.id); h += `<div class="tt-row"><span>${esc(w.name)}</span><span class="${sc >= 0 ? 'good' : 'bad'}">${fmtSigned(sc, 0)}</span></div>`; }
       return h + '<div class="tt-note">War score: positive means we are winning. See the Military tab.</div>';
     }
-    case 'emergency': return title('State of emergency', '') + '<div class="tt-note">Freedom is suspended: unrest is easier to contain, but legitimacy suffers every month it lasts.</div>';
+    case 'emergency': return title('State of emergency', '') + (typeof emergencyLine === 'function' && c.emergencyOp ? `<div class="tt-row"><span>${esc(emergencyLine(App.game, c))}</span></div>` : '') + '<div class="tt-note">Freedom is suspended and police and soldiers are on the streets, paid every month: unrest is easier to contain, but legitimacy suffers every month it lasts, and the soldiers are missing from the army.</div>';
     case 'date': {
       const gv = GOVS[c.gov];
       let h = title(gameDate(g), '');
@@ -289,6 +289,7 @@ function tipHtml(key) {
         if (bd.imports > 0.5) h += `<div class="tt-row"><span>Imports</span><span class="warn">−${fmtQ(bd.imports)}</span></div>`;
         if (bd.govQ > 0.5) h += `<div class="tt-row"><span>State purchases</span><span>${fmtQ(bd.govQ)}</span></div>`;
         h += `<div class="tt-row"><span>World price</span><span>${pct(bd.worldRatio)}</span></div>`;
+        if (bd.freight) h += `<div class="tt-row"><span>Freight${bd.freight.from ? ' from ' + esc(bd.freight.from) : ''}</span><span class="warn">+${pct(bd.freight.share)} of the world price</span></div>`;
         h += `<div class="tt-row"><span>Demand met</span><span class="${bd.fulfill < 0.95 ? 'bad' : 'good'}">${pct(bd.fulfill)}</span></div>`;
         h += `<div class="tt-row"><span>Trade openness / tariff</span><span>${pct(bd.tau)} / ${pct(bd.tariff)}</span></div>`;
         const ch = typeof goodChain === 'function' ? goodChain(gk) : null;
@@ -1267,9 +1268,12 @@ const UI = {
         return;
       }
       case 'haltremoval': { const r = haltRemoval(g, this.player()); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
+      case 'haltcrackdown': { const r = haltCrackdown(g); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
+      case 'haltpurge': { const r = haltPurge(g); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'famrelief': { const r = setFamineRelief(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bankrescue': this.bankRescueDialog(); return;
+      case 'firmrescue': this.firmRescueDialog(+ds.id); return;
       case 'currencyrun': this.currencyRunDialog(); return;
       case 'debtcrisis': this.debtCrisisDialog(); return;
       case 'paycrisis': this.payCrisisDialog(); return;
@@ -1352,6 +1356,13 @@ const UI = {
         else if (ds.a === 'expel') r = playerExpel(g, +ds.bloc, +ds.target);
         this.track('bloc:' + ds.a, r && r.ok);
         if (r) this.toast(r.msg, r.ok ? 'good' : 'bad');
+        App.afterAction();
+        return;
+      }
+      case 'tradeact': {
+        const r = performTradeAction(g, ds.id, +ds.target, ds.g);
+        this.track('trade:' + ds.id, r.ok);
+        this.toast(r.msg, r.ok ? 'good' : 'bad');
         App.afterAction();
         return;
       }

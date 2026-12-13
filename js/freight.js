@@ -1,5 +1,5 @@
 'use strict';
-// Real freight, step 1 (ROADMAP 14o, "Real freight: goods that travel"): lanes and distance, as accounting.
+// Real freight (ROADMAP 14o, "Real freight: goods that travel"): lanes and distance (step 1), and carriage that costs and takes time (step 2).
 //
 // Every bilateral trade flow (tradeflows.js) is given the way its goods physically go, from the seller's
 // market (its capital) to the buyer's: overland by railway where the lines are built (railnet.js, the same
@@ -9,17 +9,25 @@
 // Each lane gets its distance, its days on the way and its cost of carriage per ton, by the era's ships,
 // trains and roads; and the tons it carries, from what each good weighs for its value.
 //
-// Accounting only (step 1): nothing here is charged or delayed yet, the economy reads none of it, it draws
-// no random numbers, and fingerprints are unchanged (a test checks). Step 2 charges the carriage into prices
-// and holds goods in transit; until then the map's ships and trains (maplife.js) are these shipments,
-// sailing the lanes worked out here with what they carry.
+// Step 2 charges it (below, "carriage charged, paid and waited for"): the week's market (economy.js) asks freight
+// what carrying each pair's goods costs at the carriers' own prices; the buyer pays the world price plus that
+// carriage, buyers lean to the sellers whose goods land cheapest, carriage dearer than the goods leaves them unbought,
+// and every dollar of it is a carrier's income: the crews' and dockers' work bought as carriage, the coal, oil and
+// fodder burned bought on the carriers' markets, the rail tolls paid into the line funds, and what is carried by
+// foreign hands paid abroad in foreign currency. Goods bought abroad are in transit, the buyer's, for their days on
+// the way. The monthly lanes below (tickFreight) stay accounting for the map and the trade screen, and the map's
+// ships and trains (maplife.js) are those shipments, sailing the lanes worked out here with what they carry.
 //
 // game._freight = { m, year, level, lanes: [lane], straits: [{ id, name, v, t, share }], tot }   (monthly; tot.unrouted counts
-//   the value of flows with no way to go, which the economy still trades: step 2 will stop them)
+//   the value of flows with no way to go: since step 2 the market trades none, so it stays empty)
 //   lane = { a, b, mode: 'sea'|'rail'|'road', km, days, perTon, t, v, cost, goods: { gi: tons }, pa, pb, ch: [ids], via: [names],
 //            seaKm, landKm, railKm, roadKm }
-//   t tons a month, v value a month (billions, at world prices), cost carriage a month (billions).
-// Transient: rebuilt from the first month after a game is loaded. Routes over the world are cached per world.
+//   t tons a month, v value a month (billions, at world prices), cost carriage a month (billions, at the carriers'
+//   prices), perTon dollars a ton, carriers the nations that carry it.
+// Saved with each nation (econ): transit { good: units on the way }, carriage { paid, abroad, earned, toll, by },
+//   landed { good: [carriage a unit, share of the world price, main seller] }, freightD { good: carriers' purchases }.
+// game._freight is transient: rebuilt from the first month after a game is loaded. Routes over the world are cached
+// per world; the carriage between markets (freightRates) per game, by a signature of what it depends on.
 
 const FREIGHT = {
   // A generated map's scale comes from its people: the game settles a land tile as densely on a generated map as on
@@ -39,15 +47,35 @@ const FREIGHT = {
   SEA_KMD:   [160,   300,   380,   450,   560],
   RAIL_KMD:  [200,   300,   350,   400,   500],
   ROAD_KMD:  [25,    30,    60,    250,   450],
-  SEA_RATE:  [0.005, 0.0025, 0.0013, 0.0008, 0.0006],
-  RAIL_RATE: [0.04,  0.02,  0.012, 0.009, 0.006],
-  ROAD_RATE: [0.20,  0.18,  0.12,  0.04,  0.03],
   HOLD:      [400,   2000,  5000,  9000,  20000],
   TRAIN:     [150,   300,   600,   1200,  2500],
   CONVOY:    [40,    40,    60,    150,   300],
-  // Loading or unloading at a port, by its level (1 a harbor, 2 a port, 3 a great port): days and dollars a ton.
+  // What carriage costs is what it uses (step 2): no rate by calendar year. A ship, a goods train and a road convoy
+  // each have a crew (CREW_*, men aboard: a brig's dozen hands, a steamer's stokers, a lorry convoy's drivers) and
+  // burn so many tons a day under way (BURN_*): coal in the steamers' and locomotives' furnaces, oil once motor ships,
+  // diesels and lorries take over (OIL_*, the share burned as oil), and the horses' fodder, grain, on the road before
+  // the lorry (sailing ships burn nothing). A ton-kilometre needs crew / (load x kilometres a day) men's days and
+  // burn / (load x kilometres a day) tons of fuel, so bigger and faster ships carry more cheaply, as they did.
+  CREW_SEA:  [12,    30,    45,    40,    22],
+  CREW_RAIL: [3,     4,     4,     3,     2],
+  CREW_ROAD: [12,    12,    14,    20,    15],
+  BURN_SEA:  [0,     25,    50,    35,    40],
+  BURN_RAIL: [3,     8,     14,    12,    10],
+  BURN_ROAD: [0.5,   0.5,   0.6,   3,     4.5],
+  OIL_SEA:   [0,     0,     0.1,   0.8,   1],
+  OIL_RAIL:  [0,     0,     0,     0.3,   0.8],
+  OIL_ROAD:  [0,     0,     0.1,   0.9,   1],
+  // A carrier's day: one man's wages, his keep and the wear of his share of the hull, the wagon or the train, in
+  // dollars at base prices. It is bought as carriage (the 'transport' service) from the carrier's own nation, whose
+  // carters and hauliers (and dockers and crews) employ the men and buy the tools and stores (economy.js).
+  CREW_DAY: 40,
+  // The railway's toll: the wear of rails, sleepers and signals a ton-kilometre makes, in dollars at base prices of
+  // steel, paid into the line fund of the nation whose line it runs on (infra.js), which relays and extends its lines.
+  RAIL_TOLL: 0.004,
+  // Loading or unloading at a port, by its level (1 a harbor, 2 a port, 3 a great port): days, and dollars a ton of
+  // the dockers' work (carriage bought from the port's nation).
   PORT_DAYS: [0, 4, 3, 2],
-  PORT_FEE:  [0, 3, 2, 1.2],
+  PORT_FEE:  [0, 1.5, 1, 0.6],
   // What a ton of each good is worth at its base price, in dollars (about 1950): bulky goods weigh more for their value.
   PER_TON: { grain: 70, fish: 300, meat: 600, fiber: 400, timber: 35, coal: 15, iron: 12, oil: 20, cotton: 700, wool: 1200,
     salt: 15, sulfur: 25, stone: 5, lumber: 60, cloth: 2000, paper: 200, cement: 25, chemicals: 150, fertilizer: 50,
@@ -460,6 +488,13 @@ function freightLinks(game, F) {
   return F.links;
 }
 
+// The link from province u to v in freightLinks' flat lists ([v, km, rail, v, km, rail, ...]): [v, km, rail], or null.
+function freightLinkOf(adj, u, v) {
+  const list = adj[u];
+  if (list) for (let i = 0; i < list.length; i += 3) if (list[i] === v) return [v, list[i + 1], list[i + 2]];
+  return null;
+}
+
 // From one province, the cheapest way overland to every province: { cost (dollars a ton at base), days, km, railKm, prev, mode }.
 function freightLandTree(game, F, from, era, knownLinks) {
   const provs = game.world.provinces, n = provs.length;
@@ -492,13 +527,28 @@ function freightLandTree(game, F, from, era, knownLinks) {
   return { from, cost, days, km, rkm, prev, viaRail };
 }
 
-// The era's carriage this year.
+// The era's carriage this year: speeds and loads from the tables, and for each way (sea, rail, road) what a
+// ton-kilometre uses: crew (men's days), coal, oil (fuel) and fodder (grain) in tons, and the rail toll in dollars.
+// Its rate (seaRate, railRate, roadRate: dollars a ton-kilometre at base prices) is what those cost at base prices;
+// routes are chosen by it, and the carriage is charged at the carriers' own prices (freightPairCost).
 function freightEraNow(year) {
-  return {
+  const e = {
     seaKmd: freightEra('SEA_KMD', year), railKmd: freightEra('RAIL_KMD', year), roadKmd: freightEra('ROAD_KMD', year),
-    seaRate: freightEra('SEA_RATE', year), railRate: freightEra('RAIL_RATE', year), roadRate: freightEra('ROAD_RATE', year),
     hold: freightEra('HOLD', year), train: freightEra('TRAIN', year), convoy: freightEra('CONVOY', year),
   };
+  const use = (crew, burn, oil, load, kmd, fodder) => {
+    const tkm = Math.max(1, load * kmd), b = burn / tkm, o = oil;
+    return { crew: crew / tkm, coal: fodder ? 0 : b * (1 - o), fuel: b * o, grain: fodder ? b * (1 - o) : 0 };
+  };
+  e.use = {
+    sea: use(freightEra('CREW_SEA', year), freightEra('BURN_SEA', year), freightEra('OIL_SEA', year), e.hold, e.seaKmd, false),
+    rail: use(freightEra('CREW_RAIL', year), freightEra('BURN_RAIL', year), freightEra('OIL_RAIL', year), e.train, e.railKmd, false),
+    road: use(freightEra('CREW_ROAD', year), freightEra('BURN_ROAD', year), freightEra('OIL_ROAD', year), e.convoy, e.roadKmd, true),
+  };
+  e.use.rail.toll = FREIGHT.RAIL_TOLL;
+  const rate = u => u.crew * FREIGHT.CREW_DAY + u.coal * FREIGHT.PER_TON.coal + u.fuel * FREIGHT.PER_TON.fuel + u.grain * FREIGHT.PER_TON.grain + (u.toll || 0);
+  e.seaRate = rate(e.use.sea); e.railRate = rate(e.use.rail); e.roadRate = rate(e.use.road);
+  return e;
 }
 
 // A nation's market: its capital (regional markets, 14n, will give it several).
@@ -581,10 +631,10 @@ function freightPorts(game, F, tree) {
 function tickFreight(game) {
   const T = game._flowAvg;
   if (!T || !game.world || !game.world.land) return;
-  const F = freightWorld(game), year = freightYear(game), era = freightEraNow(year), level = freightPriceLevel(game);
-  const canalKey = freightCanalKey(F, year);
-  if (F.seaKey !== canalKey) { F.sea.clear(); F.seaKey = canalKey; }
-  const links = freightLinks(game, F);
+  // The routes are the market's own (freightRates): the ways, days and carriers the week's carriage was charged on.
+  const R = freightRates(game);
+  if (!R) return;
+  const F = freightWorld(game), year = R.year, era = R.era, n = R.n, level = 1;
   // Each direction of each pair: tons, value and the goods carried.
   const pairs = new Map();
   for (const k in T) {
@@ -598,42 +648,28 @@ function tickFreight(game) {
     if (!P) { P = { a, b, t: 0, v: 0, goods: {} }; pairs.set(pk, P); }
     P.t += tons; P.v += e[1]; P.goods[gi] = (P.goods[gi] || 0) + tons;
   }
-  const trees = new Map(), ports = new Map();
-  const treeOf = id => {
-    if (trees.has(id)) return trees.get(id);
-    const c = game.countries[id], h = c && c.alive ? freightHub(game, c) : -1;
-    const t = h >= 0 ? freightLandTree(game, F, h, era, links) : null;
-    trees.set(id, t);
-    return t;
-  };
-  const portsOf = tree => { if (!ports.has(tree.from)) ports.set(tree.from, freightPorts(game, F, tree)); return ports.get(tree.from); };
   // Nations that share a border (read here, not from the game's neighbour cache, which this must not fill).
   const near = new Set(), provs = game.world.provinces;
-  for (const p of provs) if (p.owner >= 0) for (const q of p.neighbors || []) { const o = provs[q] && provs[q].owner; if (o >= 0 && o !== p.owner) near.add(p.owner * 4096 + o); }
-  const lanes = [], byStrait = new Map(), routeCache = new Map();
-  const tot = { t: 0, v: 0, cost: 0, tkm: 0, sea: 0, rail: 0, road: 0, days: 0, near: 0, unrouted: 0, unroutedT: 0, unroutedPairs: 0 };
+  for (const p of provs) if (p.owner >= 0) for (const q of p.neighbors || []) { const o = provs[q] && provs[q].owner; if (o >= 0 && o !== p.owner) near.add(p.owner + ':' + o); }
+  // Nations in one economic bloc trade inside it first (economy.js).
+  const bloc = new Map();
+  for (const b of game.blocs || []) if (BLOC_TYPES[b.type] && BLOC_TYPES[b.type].economic) for (const m of b.members) bloc.set(m, b.id);
+  const lanes = [], byStrait = new Map();
+  const tot = { t: 0, v: 0, cost: 0, tkm: 0, sea: 0, rail: 0, road: 0, days: 0, near: 0, bloc: 0, unrouted: 0, unroutedT: 0, unroutedPairs: 0 };
   for (const P of pairs.values()) {
-    const lo = P.a < P.b ? P.a : P.b, hi = P.a < P.b ? P.b : P.a, rk = lo * 4096 + hi;
-    let r = routeCache.get(rk);
-    if (r === undefined) {
-      const A = treeOf(lo), B = treeOf(hi);
-      r = A && B ? freightRoute(game, F, A, B, B.from, era, year, portsOf, canalKey) : null;
-      routeCache.set(rk, r);
-    }
-    if (r && P.a !== lo) {
-      // Routes are worked out once per pair, from the lower id's side, and reversed for the return direction. Where
-      // two ways by sea are equally long, the reversed one may name different straits than a route from this seller
-      // would (the strait shares and the drawn ships only; the economy never reads freight).
-      r = { mode: r.mode, km: r.km, days: r.days, perTon: r.perTon, pa: r.pb, pb: r.pa, ch: r.ch.length > 1 ? r.ch.slice().reverse() : r.ch, seaKm: r.seaKm, landKm: r.landKm, railKm: r.railKm, roadKm: r.roadKm };
-    }
-    // A flow with no way to go (no land route and no port either side reaches) is counted, not drawn.
+    const r = P.a < n && P.b < n ? R.pairs[P.a * n + P.b] : null;
+    // A flow with no way to go (no land route and no port either side reaches) is counted, not drawn; since step 2
+    // the market trades none (freightWeigh), so only a flow from before a way was lost can be left.
     if (!r) { tot.unrouted += P.v; tot.unroutedT += P.t; tot.unroutedPairs++; continue; }
-    const cost = (P.t * r.perTon * level) / 1e9;
-    const lane = Object.assign({ a: P.a, b: P.b, t: P.t, v: P.v, cost, goods: P.goods }, r);
+    // Carriage at the carriers' own prices this month, as the market charges it; and who earns it.
+    const perTon = freightTonCost(game, r.parts), cost = (P.t * perTon) / 1e9;
+    const lane = { a: P.a, b: P.b, t: P.t, v: P.v, cost, goods: P.goods, mode: r.mode, km: r.km, days: r.days, perTon, pa: r.pa, pb: r.pb,
+      ch: r.ch, seaKm: r.seaKm, landKm: r.landKm, railKm: r.railKm, roadKm: r.roadKm, carriers: r.parts.map(x => x[0]) };
     lane.via = [];
     lanes.push(lane);
     tot.t += P.t; tot.v += P.v; tot.cost += cost; tot.tkm += P.t * r.km; tot[r.mode] += P.v; tot.days += P.v * r.days;
-    if (near.has(P.a * 4096 + P.b)) tot.near += P.v;
+    if (near.has(P.a + ':' + P.b)) tot.near += P.v;
+    if (bloc.has(P.a) && bloc.get(P.a) === bloc.get(P.b)) tot.bloc += P.v;
     // By name: two stretches of narrow water may be one strait (the Bosporus and its approaches).
     if (r.ch.length) {
       const named = new Set();
@@ -698,12 +734,9 @@ function freightLegs(game, lane) {
   const chain = (tree, to) => { const out = []; for (let u = to; u >= 0; u = tree.prev[u]) { out.push(u); if (u === tree.from) break; } return out.reverse(); };
   const overland = (ids, legs) => {
     for (let i = 1; i < ids.length; i++) {
-      // Each province's links are a flat list: neighbour, km, rail (1) or road (0), in threes.
-      const u = ids[i - 1], v = ids[i], L = adj[u] || [];
-      let j = 0;
-      while (j < L.length && L[j] !== v) j += 3;
-      if (j >= L.length) continue;
-      const link = [v, L[j + 1], L[j + 2]], rail = !!link[2];
+      const u = ids[i - 1], v = ids[i], link = freightLinkOf(adj, u, v);
+      if (!link) continue;
+      const rail = !!link[2];
       let pts = rail ? trackOf(u, v) : null;
       if (!pts) { const t = typeof railTrack === 'function' ? railTrack(game.world, u, v) : null; pts = t ? t.pts : [[provs[u].lx + 0.5, provs[u].ly + 0.5], [provs[v].lx + 0.5, provs[v].ly + 0.5]]; }
       const mode = rail ? 'rail' : 'road', km = link[1];
@@ -835,4 +868,330 @@ function freightOf(game, id) {
   if (r.v > 0) r.days /= r.v;
   r.straits = [...by.entries()].map(([name, v]) => ({ name, share: r.v > 0 ? v / r.v : 0 })).sort((a, b) => b.share - a.share);
   return r;
+}
+
+// ------------------------------------------------------------------ step 2: carriage charged, paid and waited for
+// What carrying a ton from each nation's market to each other's uses, and whose carriers do it. For every ordered pair
+// (seller a, buyer b): the way (freightRoute), its days, and its parts by carrier, [nation, crew (men's days), coal,
+// oil (fuel), fodder (grain) in tons, rail toll in dollars at base], a ton:
+//  - overland, each stretch is carried by the nation whose province it runs into (transit earns its carriage);
+//  - at sea, the hull is the two port nations' own, in proportion to their ports (sum of port levels): until merchant
+//    fleets (step 3), a nation's shipping is its ports' and the hands that work them; each port's dockers are its own.
+// A pure function of the game's state (owners, capitals, ports, railways, the year), kept by its signature so it
+// never depends on what was worked out before: a save, the page's copy and the game get the same.
+const _freightRates = new WeakMap();
+function freightSig(game) {
+  let h1 = 0, h2 = 7;
+  for (const p of game.world.provinces) { h1 = (h1 * 31 + p.owner + 2) | 0; h2 = (h2 * 17 + (p.port || 0) * 5 + (p.owner >= 0 ? 1 : 0)) | 0; }
+  // Each market (its capital, or its biggest province while the capital is lost).
+  for (const c of game.countries) h1 = (h1 * 31 + (c.alive ? freightHub(game, c) + 3 : 1)) | 0;
+  const net = typeof railNetwork === 'function' ? railNetwork(game) : null;
+  return Math.floor(freightYear(game)) + '|' + game.countries.length + '|' + h1 + '|' + h2 + '|' + (net ? net.sig : '');
+}
+
+function freightRates(game) {
+  if (!game.world || !game.world.land) return null;
+  const sig = freightSig(game);
+  const old = _freightRates.get(game);
+  if (old && old.sig === sig) return old;
+  // The era's ships, trains and wagons by the calendar year: the ways are worked out again each new year, and
+  // whenever a border, a capital, a port or a railway changes.
+  const F = freightWorld(game), year = Math.floor(freightYear(game)), era = freightEraNow(year);
+  const provs = game.world.provinces, n = game.countries.length;
+  const canalKey = freightCanalKey(F, year), links = freightLinks(game, F);
+  if (F.seaKey !== canalKey) { F.sea.clear(); F.seaKey = canalKey; }
+  const trees = new Array(n).fill(null), ids = [];
+  for (const c of game.countries) {
+    if (!c.alive) continue;
+    const h = freightHub(game, c);
+    if (h < 0) continue;
+    trees[c.id] = freightLandTree(game, F, h, era, links); ids.push(c.id);
+  }
+  const ports = new Map();
+  const portsOf = tree => { if (!ports.has(tree.from)) ports.set(tree.from, freightPorts(game, F, tree)); return ports.get(tree.from); };
+  const portCap = new Float64Array(n);
+  for (const p of provs) if (p.owner >= 0 && p.port > 0 && p.owner < n) portCap[p.owner] += p.port;
+  const pairs = new Array(n * n).fill(null), chains = new Map();
+  for (const a of ids) for (const b of ids) {
+    if (a === b) continue;
+    const r = freightRoute(game, F, trees[a], trees[b], trees[b].from, era, year, portsOf, canalKey);
+    if (!r) continue;
+    r.parts = freightParts(game, F, era, trees[a], trees[b], r, portCap, chains);
+    pairs[a * n + b] = r;
+  }
+  const R = { sig, n, year, era, pairs };
+  _freightRates.set(game, R);
+  return R;
+}
+
+// Whose carriers do the work on a route, and what it uses a ton (see above). [[nation, crew, coal, fuel, grain, toll], ...]
+function freightParts(game, F, era, A, B, r, portCap, chains) {
+  const provs = game.world.provinces, out = new Map(), { adj } = freightLinks(game, F);
+  const add = (k, km, u, crew) => {
+    if (!(k >= 0)) return;
+    let e = out.get(k);
+    if (!e) out.set(k, e = [0, 0, 0, 0, 0]);
+    e[0] += km * u.crew + (crew || 0); e[1] += km * u.coal; e[2] += km * u.fuel; e[3] += km * u.grain; e[4] += km * (u.toll || 0);
+  };
+  // Overland from a tree's market to a province: each stretch carried by the nation of the province it runs into.
+  // The stretches of one way, [nation, km, rail], are worked out once for all the pairs that use it.
+  const land = (T, to) => {
+    const key = T.from + ':' + to;
+    let legs = chains && chains.get(key);
+    if (!legs) {
+      legs = [];
+      for (let v = to; v >= 0 && v !== T.from;) {
+        const u = T.prev[v];
+        if (u < 0) break;
+        const link = freightLinkOf(adj, u, v);
+        if (link) legs.push([provs[v].owner >= 0 ? provs[v].owner : provs[u].owner, link[1], link[2]]);
+        v = u;
+      }
+      if (chains) chains.set(key, legs);
+    }
+    for (const [k, km, rail] of legs) add(k, km, rail ? era.use.rail : era.use.road);
+  };
+  if (r.mode !== 'sea') land(A, B.from);
+  else {
+    land(A, r.pa); land(B, r.pb);
+    const oa = provs[r.pa].owner, ob = provs[r.pb].owner;
+    add(oa, 0, era.use.sea, FREIGHT.PORT_FEE[provs[r.pa].port || 1] / FREIGHT.CREW_DAY);
+    add(ob, 0, era.use.sea, FREIGHT.PORT_FEE[provs[r.pb].port || 1] / FREIGHT.CREW_DAY);
+    const ca = oa >= 0 ? portCap[oa] : 0, cb = ob >= 0 ? portCap[ob] : 0, wa = ca + cb > 0 ? ca / (ca + cb) : 0.5;
+    if (oa === ob) add(oa, r.seaKm, era.use.sea);
+    else { add(oa, r.seaKm * wa, era.use.sea); add(ob, r.seaKm * (1 - wa), era.use.sea); }
+  }
+  return [...out.entries()].map(([k, e]) => [k, e[0], e[1], e[2], e[3], e[4]]).sort((x, y) => x[0] - y[0]);
+}
+
+// A carrier nation's price of each thing carriage uses, against its base: its carriage (crews' work), coal, oil,
+// fodder and steel (the rails' wear).
+function freightPriceIx(c) {
+  const P = c && c.econ && c.econ.prices, ix = g => (P && P[g] > 0 ? P[g] / GOODS[g].base : 1);
+  return [ix('transport'), ix('coal'), ix('fuel'), ix('grain'), ix('steel')];
+}
+// Dollars a ton for a route's parts, at the carriers' own prices.
+function freightTonCost(game, parts, ixs) {
+  let v = 0;
+  for (const [k, crew, coal, fuel, grain, toll] of parts) {
+    const ix = (ixs && ixs[k]) || freightPriceIx(game.countries[k]);
+    v += crew * FREIGHT.CREW_DAY * ix[0] + coal * FREIGHT.PER_TON.coal * ix[1] + fuel * FREIGHT.PER_TON.fuel * ix[2] + grain * FREIGHT.PER_TON.grain * ix[3] + toll * ix[4];
+  }
+  return v;
+}
+
+// The week's market (economy.js, clearMarkets) asks freight four things, each a small hook there:
+//  freightBegin: the carriage a ton between every pair of markets this week, at the carriers' prices.
+//  freightWeigh: for one good, how much each buyer still wants abroad once carriage is added to the price (a landed
+//    price (1 + s) times the world's is bought (1 + s)^(-1/ECON.ELASTICITY) as much, the market's own price rule
+//    turned round), and how near each seller is to the buyers (sellers far from every buyer sell less when the world
+//    is offered more than it wants; buyers favour the cheaper landed seller as they favour the cheaper currency,
+//    by (1 + s)^-ECON.EXPORT_PRICE). No way at all, no trade: flows with no route are not traded.
+//  freightAllocate: who sells to whom (the cheaper landed seller first, every seller's sales and every buyer's
+//    purchases kept), the carriage each buyer pays on it, by carrier, and the days its goods are on the way.
+//  freightClose: carriage paid abroad leaves the buyer's foreign currency for the carrier's (payments.js), the
+//    carriers' crews and dockers are bought as carriage (the 'transport' service) and their coal, oil and fodder on
+//    their own markets next month (E.freightD), and the rail tolls go into the line funds (infra.js).
+const FREIGHT_IPF = 8; // passes to balance who sells to whom
+function freightBegin(game, alive) {
+  if (FREIGHT.OFF) return null;
+  const R = freightRates(game);
+  if (!R) return null;
+  const n = R.n, ixs = new Array(n);
+  for (const c of alive) if (c.id < n) ixs[c.id] = freightPriceIx(c);
+  const ton = new Float64Array(n * n).fill(-1);
+  for (let i = 0; i < n * n; i++) { const r = R.pairs[i]; if (r) ton[i] = freightTonCost(game, r.parts, ixs); }
+  const z = () => new Float64Array(n);
+  return { game, R, n, ixs, ton, keep: z(), L: z(), Lb: z(), dayW: z(), dayQ: z(), main: new Int32Array(n).fill(-1), mainQ: z(),
+    paid: z(), abroad: z(), earned: z(), toll: z(), pay: new Float64Array(n * n),
+    dT: z(), dCoal: z(), dFuel: z(), dGrain: z(), alloc: [] };
+}
+
+// A buyer's lean to a seller whose goods land at (1 + s) times the world price: (1 + s)^-ECON.EXPORT_PRICE.
+function freightLean(s) { const u = 1 + s; return ECON.EXPORT_PRICE === 2 ? 1 / (u * u) : Math.pow(u, -ECON.EXPORT_PRICE); }
+function freightLandWeight(FX, i, j, tpu, wp) {
+  const t = FX.ton[i * FX.n + j];
+  return t < 0 ? 0 : freightLean(t * tpu / wp);
+}
+
+// sellers: [[id, goods to spare, price advantage]] (advantage scaled here by nearness); buyers: [[id, wanted]] (scaled
+// here by what carriage leaves wanted). Returns { need, exportable } over the sellers some buyer can be reached from.
+function freightWeigh(FX, gi, sellers, buyers, wp) {
+  const tpu = freightTonsPerUnit(gi) / 1000, n = FX.n;
+  wp = Math.max(1e-9, wp);
+  let need = 0, exportable = 0;
+  for (const b of buyers) {
+    const j = b[0];
+    let w = 0, wl = 0;
+    for (const s of sellers) { const t = FX.ton[s[0] * n + j]; if (t < 0) continue; const f = t * tpu, k = freightLean(f / wp); w += s[1] * k; wl += s[1] * k * f; }
+    const keep = w > 0 ? Math.pow(1 + wl / w / wp, -1 / ECON.ELASTICITY) : (sellers.length ? 0 : 1);
+    FX.keep[j] = keep; b[1] *= keep; need += b[1];
+  }
+  for (const s of sellers) {
+    let r = 0;
+    if (need > 0) { for (const b of buyers) if (b[1] > 0) r += b[1] * freightLandWeight(FX, s[0], b[0], tpu, wp); r /= need; } else r = buyers.length ? 0 : 1;
+    s[2] *= r;
+    if (r > 0) exportable += s[1];
+  }
+  return { need, exportable };
+}
+
+// Who sells to whom in one pool (the world market, or a bloc): sel [[id, sold]], buy [[id, bought]]. The flows lean
+// to the cheaper landed pairs (weights as above) while every buyer gets what it bought (and every seller sells
+// about what it sold); then each buyer pays its carriage.
+function freightPool(FX, g, gi, sel, buy, wp, bloc) {
+  const ns = sel.length, nb = buy.length, sold = new Float64Array(ns);
+  if (!ns || !nb) return sold;
+  const n = FX.n, tpu = freightTonsPerUnit(gi) / 1000, tonsU = freightTonsPerUnit(gi);
+  wp = Math.max(1e-9, wp);
+  const K = new Float64Array(ns * nb), a = new Float64Array(ns).fill(1), bb = new Float64Array(nb);
+  for (let x = 0; x < ns; x++) for (let y = 0; y < nb; y++) K[x * nb + y] = freightLandWeight(FX, sel[x][0], buy[y][0], tpu, wp);
+  for (let it = 0; it < FREIGHT_IPF; it++) {
+    for (let y = 0; y < nb; y++) { let s = 0; for (let x = 0; x < ns; x++) s += a[x] * K[x * nb + y]; bb[y] = s > 0 ? buy[y][1] / s : 0; }
+    if (it === FREIGHT_IPF - 1) break; // end on the buyers: each is charged for what it bought
+    for (let x = 0; x < ns; x++) { let s = 0; for (let y = 0; y < nb; y++) s += bb[y] * K[x * nb + y]; a[x] = s > 0 ? sel[x][1] / s : 0; }
+  }
+  const G = FX.game;
+  for (let y = 0; y < nb; y++) {
+    const j = buy[y][0];
+    let got = 0, land = 0;
+    for (let x = 0; x < ns; x++) {
+      const q = a[x] * K[x * nb + y] * bb[y];
+      if (!(q > 1e-9)) continue;
+      const i = sel[x][0], r = FX.R.pairs[i * n + j];
+      if (!r) continue;
+      FX.alloc.push(i, j, gi, q);
+      sold[x] += q; got += q; land += q * FX.ton[i * n + j] * tpu;
+      FX.dayW[j] += q * r.days; FX.dayQ[j] += q;
+      if (q > FX.mainQ[j] && !bloc) { FX.mainQ[j] = q; FX.main[j] = i; }
+      // Paid to each carrier for its part, at its prices; its crews bought as carriage, its fuel and fodder as goods.
+      const tons = q * tonsU, parts = r.parts;
+      for (let pi = 0; pi < parts.length; pi++) {
+        const P = parts[pi], k = P[0], crew = P[1], coal = P[2], fuel = P[3], grain = P[4], toll = P[5];
+        const ix = FX.ixs[k] || freightPriceIx(G.countries[k]);
+        const v = tons * (crew * FREIGHT.CREW_DAY * ix[0] + coal * FREIGHT.PER_TON.coal * ix[1] + fuel * FREIGHT.PER_TON.fuel * ix[2] + grain * FREIGHT.PER_TON.grain * ix[3] + toll * ix[4]);
+        FX.paid[j] += v; FX.pay[j * n + k] += v;
+        if (k !== j) { FX.abroad[j] += v; FX.earned[k] += v; }
+        FX.dT[k] += tons * crew * FREIGHT.CREW_DAY / 1000 / GOODS.transport.base;
+        FX.dCoal[k] += tons * coal; FX.dFuel[k] += tons * fuel; FX.dGrain[k] += tons * grain;
+        FX.toll[k] += tons * toll * ix[4];
+      }
+    }
+    if (got > 0) { if (bloc) FX.Lb[j] = land / got; else FX.L[j] = land / got; }
+  }
+  return sold;
+}
+
+// Book carriage, carrier demands and transit days for pairs already decided pair-by-pair (wars, embargoes, blockades,
+// trade agreements: embargo.js), so bilateral cuts are preserved in freight and tradeflows.
+function freightBookPairs(FX, gi, pairs, bloc) {
+  if (!pairs || !pairs.length) return;
+  const n = FX.n, tpu = freightTonsPerUnit(gi) / 1000, tonsU = freightTonsPerUnit(gi), G = FX.game;
+  const got = new Float64Array(n), land = new Float64Array(n);
+  for (let idx = 0; idx < pairs.length; idx++) {
+    const i = pairs[idx][0], j = pairs[idx][1], q = pairs[idx][2];
+    if (!(q > 1e-9)) continue;
+    const r = FX.R.pairs[i * n + j];
+    if (!r) continue;
+    FX.alloc.push(i, j, gi, q);
+    got[j] += q; land[j] += q * FX.ton[i * n + j] * tpu;
+    FX.dayW[j] += q * r.days; FX.dayQ[j] += q;
+    if (q > FX.mainQ[j] && !bloc) { FX.mainQ[j] = q; FX.main[j] = i; }
+    const tons = q * tonsU, parts = r.parts;
+    for (let pi = 0; pi < parts.length; pi++) {
+      const P = parts[pi], k = P[0], crew = P[1], coal = P[2], fuel = P[3], grain = P[4], toll = P[5];
+      const ix = FX.ixs[k] || freightPriceIx(G.countries[k]);
+      const v = tons * (crew * FREIGHT.CREW_DAY * ix[0] + coal * FREIGHT.PER_TON.coal * ix[1] + fuel * FREIGHT.PER_TON.fuel * ix[2] + grain * FREIGHT.PER_TON.grain * ix[3] + toll * ix[4]);
+      FX.paid[j] += v; FX.pay[j * n + k] += v;
+      if (k !== j) { FX.abroad[j] += v; FX.earned[k] += v; }
+      FX.dT[k] += tons * crew * FREIGHT.CREW_DAY / 1000 / GOODS.transport.base;
+      FX.dCoal[k] += tons * coal; FX.dFuel[k] += tons * fuel; FX.dGrain[k] += tons * grain;
+      FX.toll[k] += tons * toll * ix[4];
+    }
+  }
+  for (let j = 0; j < n; j++) if (got[j] > 0) { if (bloc) FX.Lb[j] = land[j] / got[j]; else FX.L[j] = land[j] / got[j]; }
+}
+
+// The week's pools for one good: each bloc's trade (res[id].exB / imB) and the world market's (what is left).
+function freightAllocate(FX, g, gi, alive, res, blocs, wp, worldPairs, blocPairs) {
+  for (const c of alive) { FX.L[c.id] = 0; FX.Lb[c.id] = 0; FX.dayW[c.id] = 0; FX.dayQ[c.id] = 0; FX.main[c.id] = -1; FX.mainQ[c.id] = 0; }
+  for (let bi = 0; bi < blocs.length; bi++) {
+    const b = blocs[bi];
+    if (blocPairs && blocPairs[bi]) { freightBookPairs(FX, gi, blocPairs[bi], true); continue; }
+    const sel = [], buy = [];
+    for (const id of b.members) { const r = res[id]; if (!r) continue; if (r.exB > 0) sel.push([id, r.exB]); if (r.imB > 0) buy.push([id, r.imB]); }
+    const sold = freightPool(FX, g, gi, sel, buy, (b.prices && b.prices[g]) || wp, true);
+    // Each seller has sold what its buyers took away (the split balances buyers exactly, sellers to a few millionths).
+    for (let x = 0; x < sel.length; x++) {
+      const id = sel[x][0], E = FX.game.countries[id].econ, d = sold[x] - sel[x][1];
+      res[id].exB = sold[x]; E.blocEx[g] = sold[x]; E.exports[g] += d;
+    }
+  }
+  if (worldPairs) { freightBookPairs(FX, gi, worldPairs, false); return; }
+  const sel = [], buy = [];
+  for (const c of alive) {
+    const E = c.econ, r = res[c.id];
+    const ex = (E.exports[g] || 0) - r.exB, im = (E.imports[g] || 0) - r.imB;
+    if (ex > 1e-9) sel.push([c.id, ex]);
+    if (im > 1e-9) buy.push([c.id, im]);
+  }
+  const sold = freightPool(FX, g, gi, sel, buy, wp, false);
+  for (let x = 0; x < sel.length; x++) FX.game.countries[sel[x][0]].econ.exports[g] += sold[x] - sel[x][1];
+}
+
+// Goods on the way: what a buyer bought this week goes into its goods in transit (E.transit, owned by it) and arrives
+// after the days of its lanes. Returns this week's arrivals as a monthly rate. A nation with no stock in transit yet
+// (a new game, an old save) starts with its lanes already full, as they would have been.
+function freightArrive(FX, c, g, bought) {
+  const E = c.econ, T = E.transit || (E.transit = {}), j = c.id;
+  const days = FX && j != null && FX.dayQ[j] > 0 ? FX.dayW[j] / FX.dayQ[j] : 0;
+  const stepDays = FREIGHT_MONTH_DAYS * TIME.STEP_MONTHS;
+  if (T[g] == null) T[g] = bought * days / FREIGHT_MONTH_DAYS;
+  T[g] += perStep(bought);
+  const out = days > stepDays ? T[g] * stepDays / days : T[g];
+  T[g] -= out;
+  if (T[g] < 1e-9) T[g] = 0;
+  return rateOf(out);
+}
+
+// After the week's trade balance is struck: carriage settles between nations and the carriers' purchases are booked.
+function freightClose(FX, game, alive) {
+  _freightAllocs.set(game, { m: game.month, w: game.week || 0, list: FX.alloc });
+  const n = FX.n;
+  for (const c of alive) {
+    const id = c.id, E = c.econ;
+    if (id >= n) continue;
+    // Billions a month, as the trade balance (carriage is a service bought and sold abroad).
+    E.tradeBalance += (FX.earned[id] - FX.abroad[id]) / 1e9;
+    // Next month the carriers buy these (economy.js, tickProduction): the crews' and dockers' carriage, and the coal,
+    // oil and fodder burned (units a month).
+    E.freightD = { transport: FX.dT[id], coal: FX.dCoal[id] / freightTonsPerUnit(GOOD_KEYS.indexOf('coal')),
+      fuel: FX.dFuel[id] / freightTonsPerUnit(GOOD_KEYS.indexOf('fuel')), grain: FX.dGrain[id] / freightTonsPerUnit(GOOD_KEYS.indexOf('grain')) };
+    // The rails' tolls go to the line fund that keeps them (thousands of dollars, like the budget).
+    if (FX.toll[id] > 0) E.lineFund = (E.lineFund || 0) + perStep(FX.toll[id] / 1000);
+    const by = [];
+    for (let k = 0; k < n; k++) { const v = FX.pay[id * n + k]; if (v > 0) by.push([k, v / 1e9]); }
+    by.sort((x, y) => y[1] - x[1]);
+    E.carriage = { paid: FX.paid[id] / 1e9, abroad: FX.abroad[id] / 1e9, earned: FX.earned[id] / 1e9, toll: FX.toll[id] / 1e9, by: by.slice(0, 6) };
+  }
+}
+// What carriage adds to a buyer's price of a good this week (price units a unit: its world lanes, and its bloc's
+// added to the bloc price), noted for the price's breakdown (E.landed[g] = [carriage a unit, share of the world
+// price, the nation most of it comes from]).
+function freightLanded(FX, c, g, wp) {
+  const E = c.econ, j = c.id, L = FX.L[j] || 0, Lb = FX.Lb[j] || 0;
+  if (L > 0 || Lb > 0) (E.landed || (E.landed = {}))[g] = [L || Lb, wp > 0 ? (L || Lb) / wp : 0, FX.main[j]];
+  else if (E.landed && E.landed[g]) delete E.landed[g];
+  return [L, Lb];
+}
+const _freightAllocs = new WeakMap();
+// The week's flows as the market made them: a flat list [seller, buyer, good index, units a month, ...], or null
+// before the first market; freightAllocOf gives them as { "seller:buyer:good": units a month }.
+function freightAllocList(game) { const A = _freightAllocs.get(game); return A ? A.list : null; }
+function freightAllocOf(game) {
+  const L = freightAllocList(game);
+  if (!L) return null;
+  const out = {};
+  for (let i = 0; i < L.length; i += 4) { const k = L[i] + ':' + L[i + 1] + ':' + L[i + 2]; out[k] = (out[k] || 0) + L[i + 3]; }
+  return out;
 }

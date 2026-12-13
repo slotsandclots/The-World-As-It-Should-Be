@@ -178,6 +178,8 @@ Object.assign(UI, {
     let h = `<div class="card"><h3>${icon('ledger', 16)} Credit and the business cycle</h3>
       <p class="small muted" style="margin-top:0"><b>${esc(LAW_CATS.banking.opts[law].name)}</b>: ${BANKING_INFO[law]} Businesses borrow to build when confidence is high and money is cheap; new capacity arrives later, often after demand has peaked, and debts that outrun profits end in bankruptcies.</p>`;
     if (E.rescue && E.rescue.then) h += this.sinceChoiceHtml(c, g, E.rescue, `We chose to ${RESCUE_OPTS[E.rescue.choice].name.toLowerCase()}`);
+    // A firm too big to fail that is failing (14b step 6): the government's decision waits here too.
+    if (typeof firmsAwaitingRescue === 'function') for (const f of firmsAwaitingRescue(c)) h += `<div class="alert bad"><b>${esc(f.name)} is failing:</b> it cannot pay its banks, and it is too big to let go without a decision. <button class="danger" data-act="firmrescue" data-id="${f.id}" style="margin-left:6px">Decide: bail it out, nationalize it or let it fail</button></div>`;
     if (E.bankCrisis > 0) {
       const R = E.rescue && E.rescue.at === E.lastCrisis ? E.rescue : null;
       h += `<div class="alert bad"><b>Banking crisis:</b> lending is frozen for about ${Math.ceil(E.bankCrisis)} more months. ${rescueOpen(c) ? '<button class="danger" data-act="bankrescue" style="margin-left:6px">Decide: bail out, nationalize or let them fail</button>' : R ? `In ${gameDate(g, R.month)} the government chose to <b>${esc(RESCUE_OPTS[R.choice].name.toLowerCase())}</b>.` : ''}</div>`;
@@ -514,7 +516,10 @@ Object.assign(UI, {
       else barg = line(`At today's pay the floor would be $${(O.floor * 1000).toFixed(0)} a month, ${pct(O.share)} of the average wage in businesses ($${(O.avg * 1000).toFixed(0)}). Where a business's lowest-paid job earns less, its bill is lifted out of profits. Private businesses that cannot pay it from what they make lay off and in time close; state plants pay what they can and keep running.`,
         O.lifted > 0 ? `<span class="good">${pct(O.lifted / Math.max(1, O.low))} would earn more</span>, ${pct(O.extra, 1)} of output in extra pay${O.squeezed > 0 ? `; <span class="bad">${hands(O.squeezed)} work in businesses that would lay off</span>` : ''}` : 'no job pays below it today');
     }
-    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}${this.firmsOnLawHtml ? this.firmsOnLawHtml(c, cat, opt) : ''}</div>`;
+    // The services' people (middleclass.js): what the law does to their takings and pay, and which group they sway.
+    const svc = typeof svcLawStakes === 'function' ? svcLawStakes(c, cat, opt).slice(0, 4) : [];
+    const svcH = svc.length ? `<div class="small" style="margin-top:3px" title="From this month's books of the shops, carriers, banks, doctors' practices and servants' registries. Each group weighs the change in its members' income by their share of its clout.">🛒 <b>Shops and offices:</b> ${svc.map(x => `${esc(x.who)} (${fmtPopPlain(x.n)}${x.f ? `, with the ${esc(FACTIONS[x.f].name.toLowerCase())}` : ''}) <span class="${x.d > 0 ? 'good' : 'bad'}">${x.role === 'owners' ? 'takings' : 'pay'} ${fmtSigned(x.d * 100, 0)}%</span>`).join('; ')}</div>` : '';
+    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}${svcH}${this.firmsOnLawHtml ? this.firmsOnLawHtml(c, cat, opt) : ''}</div>`;
   },
 
   // ------------------------------------------------------------------ ledger
@@ -755,6 +760,23 @@ Object.assign(UI, {
         ${ch.role === 'dissident' ? bar('Following', ch.popularity, { invert: true, tip: 'A popular dissident fuels unrest and may lead a revolution.' }) : ''}
         <div class="pact-row">${charActionList(g, c, ch, acts).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: charBtnCls(a.id) })).join('')}</div></div></div>`;
     }
+    return h + '</div>' + this.prisonsHtml(c, g);
+  },
+
+  // Political prisoners (crackdown.js): the named ones, and the many held for each movement.
+  prisonsHtml(c, g) {
+    const named = c.prisoners || [], held = typeof jailTotal === 'function' ? jailTotal(c) : 0;
+    if (!named.length && held < 1) return '';
+    const per = Object.keys(c.jail || {}).filter(k => c.jail[k].n >= 1).map(k => `${fmtPop(c.jail[k].n)} of the ${esc(MOVEMENTS[k] ? MOVEMENTS[k].name : k)}`);
+    let h = `<div class="card" data-card="prisons"><h3>Political prisoners</h3><p class="small muted">${held >= 1 ? `${fmtPop(held)} people are held for their politics (${per.join(', ')}). They are fed at the state's cost; while they are held their cells stay broken and their movement stays angry. Sentences run about two years; some die inside. ` : ''}A new order that is freer, or that is the prisoners' own, opens the prisons.</p>`;
+    for (const ch of named) {
+      const J = ch.jail || {}, yrs = Math.floor((g.month - (J.since || g.month)) / RHYTHM.YEAR), mos = (g.month - (J.since || g.month)) % RHYTHM.YEAR;
+      const what = J.k === 'officers' ? 'Officer' : MOVEMENTS[J.k] ? `Of the ${MOVEMENTS[J.k].name}` : 'Dissident';
+      h += `<div class="person rich"><div class="person-top"><div class="pp">${portraitSVG(ch, { size: 50, gov: c.gov })}</div><div class="phead">
+        <div class="ptitle">Prisoner · ${esc(what)}</div><div><b>${esc(ch.name)}</b>, ${ch.age}</div>
+        <div class="small muted">Held ${yrs ? `${yrs} year${yrs === 1 ? '' : 's'} ` : ''}${mos} month${mos === 1 ? '' : 's'}${J.p != null && g.world.provinces[J.p] ? `, taken in ${esc(g.world.provinces[J.p].name)}` : ''}</div></div></div>
+        <div class="pact-row">${charActionList(g, c, ch, ['release']).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: 'small' })).join('')}</div></div>`;
+    }
     return h + '</div>';
   },
 
@@ -848,7 +870,16 @@ Object.assign(UI, {
     h += this.woundHtml(c, g);
     h += this.movementsHtml(c);
     h += this.regionsHtml(c, g);
-    h += `<div class="card"><h3>Domestic actions</h3><p class="small muted">Each action costs what it costs and can be repeated only after a wait, shown on its button; our mandate shortens or stretches the waits.</p><div class="actions">`;
+    h += `<div class="card"><h3>Domestic actions</h3><p class="small muted">Each action costs what it costs and can be repeated only after a wait, shown on its button; our mandate shortens or stretches the waits. A crackdown, a purge and a state of emergency are carried out by paid men over months.</p>`;
+    if (typeof crackdownLine === 'function') {
+      const ops = [];
+      if (c.crackdown) ops.push(`<div class="small bad" style="margin:4px 0"><b>${esc(crackdownLine(g, c))}.</b> ${fmtPop(c.crackdown.police)} police at work, ${fmtMoney(c.crackdown.spent)} paid so far${c.crackdown.dead >= 1 ? `; ${fmtPop(c.crackdown.dead)} killed in clashes` : ''}. <button class="micro danger" data-act="haltcrackdown">Call it off</button></div>`);
+      if (c.purge) ops.push(`<div class="small bad" style="margin:4px 0"><b>${esc(purgeLine(g, c))}.</b> <button class="micro danger" data-act="haltpurge">Call it off</button></div>`);
+      if (c.counterBid) ops.push(`<div class="small bad" style="margin:4px 0"><b>${esc(counterBidLine(g, c))}.</b></div>`);
+      if (c.emergency && c.emergencyOp) ops.push(`<div class="small warn" style="margin:4px 0"><b>${esc(emergencyLine(g, c))}.</b> ${fmtMoney(c.emergencyOp.spent)} paid so far.</div>`);
+      h += ops.join('');
+    }
+    h += '<div class="actions">';
     for (const { a, reason } of domesticActionList(g, c)) h += this.actionBtn(c, 'dom', a, reason);
     h += '</div></div>';
     h += this.piesCard(c, g, 'Who holds power', [['clout', 'clout'], ['seats', 'seats', { half: true }]]);
@@ -1039,11 +1070,20 @@ Object.assign(UI, {
     const me = tradeOf(g, c.id), them = tradeOf(g, t.id);
     const out = me.to[t.id] || { v: 0, goods: {} }, inn = me.from[t.id] || { v: 0, goods: {} };
     const top = gs => goodsShares(gs) || '—';
-    if (!out.v && !inn.v) return `<div class="card small"><h3>Trade</h3><p class="muted">We do not trade with ${esc(t.name)}${t.trade.includes(c.id) ? '' : ': there is no trade agreement, and neither of us sells what the other buys on the world market'}.</p></div>`;
+    const held = typeof embargoesBy === 'function' ? embargoesBy(g, c.id).filter(e => e.on === t.id) : [];
+    if (!out.v && !inn.v) return `<div class="card small"><h3>Trade</h3><p class="muted">We do not trade with ${esc(t.name)}${atWarWith(g, c.id, t.id) ? ': we are at war' : held.length ? ': our embargo stops it' : t.trade.includes(c.id) ? '' : ': there is no trade agreement, and neither of us sells what the other buys on the world market'}.</p>${held.map(e => `<div class="es-row"><span>Our embargo: ${esc(GOODS[e.g].name.toLowerCase())}</span><span>${this.embargoBtns(c, g, t, e.g)}</span></div>`).join('')}</div>`;
     // Goods where one side relies on the other for a large share of its imports.
     const dep = (who, from) => Object.entries(from.goods).map(([k, v]) => [k, v / Math.max(1e-9, who.goodsIn[k] || 0)]).filter(x => x[1] >= 0.25).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, s]) => `${pct(s)} of ${esc(GOODS[GOOD_KEYS[k]].name.toLowerCase())}`).join(', ');
     const ours = dep(me, inn), theirs = dep(them, out);
-    return `<div class="card"><h3>Trade with ${esc(t.name)}</h3>
+    // Embargoes between us (embargo.js): what they cut off from us, and the goods we sell them, each with its buttons.
+    let emb = '';
+    if (typeof embargoesBy === 'function') {
+      const against = embargoesOn(g, c.id).filter(e => e.by === t.id);
+      if (against.length) emb += `<p class="small bad" style="margin:4px 0 0">They embargo ${against.map(e => esc(GOODS[e.g].name.toLowerCase())).join(', ')} to us.</p>`;
+      const gks = [...new Set(Object.entries(out.goods).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => GOOD_KEYS[k]).concat(embargoesBy(g, c.id).filter(e => e.on === t.id).map(e => e.g)))];
+      if (gks.length && !atWarWith(g, c.id, t.id)) emb += `<div class="small" style="margin-top:6px"><b>Embargo what we sell them</b>${gks.map(gk => `<div class="es-row"><span>${goodIcon(gk, 13)} ${esc(GOODS[gk].name)}${out.goods[GOOD_KEYS.indexOf(gk)] ? ` <span class="muted">${fmtFlow(out.goods[GOOD_KEYS.indexOf(gk)])}/mo</span>` : ''}</span><span>${this.embargoBtns(c, g, t, gk)}</span></div>`).join('')}</div>`;
+    }
+    return `<div class="card"><h3>Trade with ${esc(t.name)}</h3>${emb}
       <div class="kv small"><span>We sell them</span><span>${fmtFlow(out.v)}/mo · ${pct(out.v / Math.max(1e-9, me.out))} of our exports</span></div>
       <div class="small muted" style="margin:-2px 0 4px">${top(out.goods)}</div>
       <div class="kv small"><span>We buy from them</span><span>${fmtFlow(inn.v)}/mo · ${pct(inn.v / Math.max(1e-9, me.in))} of our imports</span></div>
@@ -1153,7 +1193,7 @@ Object.assign(UI, {
     const K = budgetForceCosts(g, c);
     const forceTip = `Legitimacy −${K.legit.toFixed(0)}, stability −${K.stab.toFixed(0)}${K.groups.length ? '; loyalty lost: ' + K.groups.map(x => `${x.name} −${x.drop.toFixed(0)}`).join(', ') : ''}. Forcing costs less with a strong mandate.`;
     return `${head} <span class="muted">· before ${house} for ${B.months} month${B.months === 1 ? '' : 's'}: ${lines}.</span>
-      <div class="small muted">Support ${sup}; ${eta}.${notice}</div>${voters}
+      <div class="small muted">Support ${sup}; ${eta}.${notice}</div>${voters}${typeof this.budgetLobbyHtml === 'function' ? this.budgetLobbyHtml(c, g) : ''}
       <div style="margin-top:6px"><button class="small" data-act="budgetact" data-a="force" title="${esc(forceTip)}">${K.decree ? 'Decree the budget' : 'Force the budget through'}</button> <button class="small" data-act="budgetact" data-a="withdraw">Withdraw the bill</button></div>
       <div class="small muted">Forcing: ${esc(forceTip)}</div></div>`;
   },

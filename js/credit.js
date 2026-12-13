@@ -73,7 +73,10 @@ function tickCredit(game, c) {
   const profit = perStep(ownerProfit(c));
   E.dsr = profit > 1e-6 ? clamp((interest + principal) / profit, 0, 5) : 5;
   // Borrowed money is spent building; repayments come out of what owners could invest.
-  if (ownersAllowed(c)) E.investPool = Math.max(0, E.investPool + E.lending - principal - interest * 0.4);
+  // Named firms carry the share of these loans that falls on their works (14b step 6): they pay it out of
+  // their own cash, so the small owners' savings carry only the rest (firms.js, firmsServiceCredit).
+  const firmsPay = ownersAllowed(c) && typeof firmsServiceCredit === 'function' ? firmsServiceCredit(game, c, principal + interest * 0.4) : 0;
+  if (ownersAllowed(c)) E.investPool = Math.max(0, E.investPool + E.lending - principal - interest * 0.4 + firmsPay);
   else E.statePool = Math.max(0, (E.statePool || 0) + E.lending - principal - interest * 0.4);
 
   // 3. Defaults: when debts outrun profits, firms go under, closing real buildings.
@@ -109,20 +112,101 @@ function tickCredit(game, c) {
   E.conf += (confT - E.conf) * smooth(0.1);
 }
 
-// Close capacity, the least profitable buildings first.
+// Whose level closes when one level of a building goes: among the private owners, by what each holds
+// there (a named firm's id, or null for the small owners) when rng is given, else the small owners'
+// while they hold one, then the largest firm's; the state's only when no private level is left (null).
+function levelOwnerFirm(b, rng) {
+  const priv = b.level - (b.stateLvl || 0);
+  if (priv < 1 || !b.own) return null;
+  let held = 0, big = null;
+  for (const k in b.own) { held += b.own[k]; if (big == null || b.own[k] > b.own[big]) big = k; }
+  if (rng) {
+    let r = rng() * priv;
+    for (const k in b.own) { r -= b.own[k]; if (r < 0) return k; }
+    return priv - held >= 1 ? null : big;
+  }
+  return priv - held < 1 ? big : null;
+}
+
+// Close capacity. The firms behind the bad loans are named where they can be (14b step 6): the levels of
+// named firms whose own books are failing (failingFirms, firms.js) close first, each firm's least
+// profitable works first and never more than half of what it holds in one wave; then the least
+// profitable levels of the nation, as before. A level that closes is the small owners' while they hold
+// one there, else a named firm's (the largest holder), else the state's, so every closure has an owner.
 function bankruptcies(game, c, share) {
   const all = [];
   for (const p of c._provs || []) for (const b of p.buildings) if (b.level > 0) all.push(b);
   if (!all.length) return;
   all.sort((a, b) => (a.pva || 0) / Math.max(1, BUILDINGS[a.t].cost) - (b.pva || 0) / Math.max(1, BUILDINGS[b.t].cost));
   let levels = all.reduce((s, b) => s + b.level, 0) * share, closed = 0;
+  const hit = {};
+  const close = (b, fid) => {
+    b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); levels--; closed++;
+    if (fid == null || !b.own || !b.own[fid]) return;
+    if (--b.own[fid] <= 0) delete b.own[fid];
+    if (!Object.keys(b.own).length) delete b.own;
+    const h = hit[fid] || (hit[fid] = { lv: 0, jobs: 0 });
+    h.lv++; h.jobs += typeof FIRM_JOBS !== 'undefined' ? FIRM_JOBS[b.t] || 0 : 0;
+  };
+  // 1. Firms whose own books are failing: their works go first.
+  const failing = typeof failingFirms === 'function' ? failingFirms(c) : [];
+  for (const f of failing) {
+    let room = 0;
+    for (const b of all) if (b.own && b.own[f.id]) room += b.own[f.id];
+    room = Math.floor(room / 2);
+    for (const b of all) {
+      if (levels < 0.5 || room < 1) break;
+      if (!(b.level > 0) || !b.own || !b.own[f.id]) continue;
+      if (game.rng.chance(Math.min(1, levels))) { close(b, f.id); room--; }
+    }
+  }
+  // 2. The rest: the least profitable levels of the nation.
   for (const b of all) {
     if (levels < 0.5) break;
-    if (game.rng.chance(Math.min(1, levels))) { b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); levels--; closed++; }
+    if (!(b.level > 0) || !game.rng.chance(Math.min(1, levels))) continue;
+    close(b, levelOwnerFirm(b, game.rng));
   }
+  const named = typeof firmsHitByClosures === 'function' ? firmsHitByClosures(game, c, hit) : '';
   const wave = closed >= Math.max(4, all.length * 0.03);
-  if (wave && isPlayer(game, c)) toastPlayer(game, `A wave of bankruptcies: ${closed} businesses close their doors.`, 'bad');
-  if (wave) logNews(game, `Bankruptcies sweep ${c.name}: ${closed} businesses fail.`, 'econ', [c.id]);
+  if (wave && isPlayer(game, c)) toastPlayer(game, `A wave of bankruptcies: ${closed} businesses close their doors${named ? `, among them ${named}` : ''}.`, 'bad');
+  if (wave) logNews(game, `Bankruptcies sweep ${c.name}: ${closed} businesses fail${named ? `, among them ${named}` : ''}.`, 'econ', [c.id]);
+}
+
+// Bank failures close real bank counters (14b step 6, the services' banking gap): the Banks service's
+// levels (economy.js) shut, the weakest first, and their clerks, porters and partners lose their places;
+// a named firm that held them loses them. share is the share of the nation's counters that go.
+const BANK_SHUT = {
+  RUN: 0.25,                                   // a run on unprotected banks: a quarter of the counters close
+  INSURED: 0.06,                               // insured banks the state recapitalizes: only the weakest merge away
+  LET_FAIL: { unregulated: 0.2, regulated: 0.12 }, // more when the government lets the failing banks go under
+  CALL: 0.15,                                  // the share of each named firm's loans the banks call in when lending stops
+};
+function closeBankCounters(game, c, share, why) {
+  const banks = [];
+  for (const p of c._provs || []) for (const b of p.buildings) if (b.t === 'bank' && b.level > 0) banks.push(b);
+  const total = banks.reduce((s, b) => s + b.level, 0);
+  let n = Math.round(total * share);
+  if (n < 1) return 0;
+  banks.sort((a, b) => (a.pva || 0) / a.level - (b.pva || 0) / b.level);
+  let shut = 0, lost = {};
+  while (n > 0) {
+    let any = false;
+    for (const b of banks) {
+      if (n <= 0) break;
+      if (!(b.level > 0)) continue;
+      const fid = levelOwnerFirm(b);
+      b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level);
+      if (fid != null) { if (--b.own[fid] <= 0) delete b.own[fid]; if (!Object.keys(b.own).length) delete b.own; lost[fid] = (lost[fid] || 0) + 1; }
+      n--; shut++; any = true;
+    }
+    if (!any) break;
+  }
+  const E = c.econ, jobs = shut * Object.values(BUILDINGS.bank.jobs).reduce((a, x) => a + x, 0);
+  E.bankShut = (E.bankShut || 0) + shut;
+  if (game.stats) game.stats.bankCountersShut = (game.stats.bankCountersShut || 0) + shut;
+  const names = Object.keys(lost).map(id => { const f = firmsOf(c).find(x => x.id === +id); return f ? `${f.name} (${lost[id]})` : null; }).filter(Boolean);
+  logNews(game, `${c.name}: ${shut} bank counter${shut === 1 ? '' : 's'} close their doors ${why}; ${fmtPop(jobs)} clerks and staff lose their places${names.length ? `. Among them: ${names.join(', ')}` : ''}.`, 'econ', [c.id]);
+  return shut;
 }
 
 function bankingCrisis(game, c, law) {
@@ -151,6 +235,11 @@ function bankingCrisis(game, c, law) {
     logNews(game, `Banking crisis in ${c.name}: the state spends ${fmtMoney(cost)} rescuing the banks.`, 'crisis', [c.id]);
     if (isPlayer(game, c)) notify(game, 'Banking Crisis', `Bad loans have wiped out the banks' capital. Deposits are insured, so the treasury has paid to keep them open, but lending will stay frozen for a while. You must choose: bail out the banks, nationalize them, or let them fail.`);
   }
+  // Lending stops: the banks call in part of every named firm's loans, and a firm that cannot pay is in
+  // distress (firms.js), the first step to failing.
+  if (typeof firmsLoansCalled === 'function') firmsLoansCalled(game, c, BANK_SHUT.CALL);
+  // The failed banks are real counters: a run closes a quarter of them, insured banks only the weakest.
+  closeBankCounters(game, c, law === 'unregulated' ? BANK_SHUT.RUN : BANK_SHUT.INSURED, law === 'unregulated' ? 'in the run' : 'as the weakest banks are merged away');
   // The crisis is a political choice (dilemmas.js): the player gets the dialog, AI governments decide by their politics.
   offerRescue(game, c);
 }
