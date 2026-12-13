@@ -1549,6 +1549,38 @@ const { chromium } = require('playwright');
     await drain();
   }
 
+  // The people already there (14f step 3): a colony's card shows its people, whose land it is, a rising, and a
+  // button that sends a relief column; the map side panel marks the rising.
+  {
+    const r = await page.evaluate(() => {
+      const g = App.game, c = g.countries[g.player], P = g.world.provinces;
+      const p = P.find(q => q.owner < 0 && !expeditionBlocked(g, c, q)) || null;
+      if (!p) return { none: true };
+      // Claimed as an expedition would claim it (claimed, colonize.js), without waiting for the landing.
+      const e = { prov: p.id, men: 3000, men0: 3000, killed: 0, civilians: 0, lost: 0, warriors: 1 };
+      claimed(g, c, e, p);
+      const G = c.colonies.gar[p.id];
+      startRising(g, c, p, G, colonyState(g, c, p, G), colonyStateOf(g, c, p, G) || g.countries[p.core]);
+      g.mapDirty = true; App.afterAction();
+      MapSide.openProvince(p.id);
+      const card = document.querySelector('#lpanel') ? document.querySelector('#lpanel').textContent : '';
+      return { pid: p.id, people: /people live here/.test(card), rising: /Rising/.test(card), relief: document.querySelectorAll('#lpanel [data-act=reinforcegarrison]').length, marked: mapTroubles(g, c).some(t => t.kind === 'rising' && t.prov === p.id) };
+    });
+    if (r.none) errors.push('No unclaimed province in reach for the colony card check');
+    else {
+      if (!r.people || !r.rising) errors.push('A colony\'s card should show its people and a rising: ' + JSON.stringify(r));
+      if (!r.marked) errors.push('The map side panel should mark a colony that has risen');
+      if (r.relief) {
+        const before = await page.evaluate(() => (App.game.countries[App.game.player].colonies.exp || []).length);
+        const why = await page.evaluate(pid => { const g = App.game, c = g.countries[g.player], pl = reliefPlan(g, c, g.world.provinces[pid]); const f = pl && queueFunding(g, c, pl.cost); return !pl ? 'no plan' : pl.coming ? 'coming' : pl.tooMany ? 'too many' : !f.ok ? 'money' : null; }, r.pid);
+        const clicked = await page.evaluate(() => { const b = document.querySelector('#lpanel [data-act=reinforcegarrison]:not([disabled])'); if (b) { b.scrollIntoView(); b.click(); } return !!b; }); await settle();
+        const after = await page.evaluate(() => (App.game.countries[App.game.player].colonies.exp || []).length);
+        if (!why && after <= before) errors.push('Sending soldiers to a colony should start a relief column: ' + JSON.stringify({ clicked, before, after }));
+      } else errors.push('A colony\'s card should offer to send soldiers');
+    }
+    await drain();
+  }
+
   // Music (14q): every era plays every mood, offline, without errors, silence or clipping; the settings say what plays.
   {
     const m = await page.evaluate(async () => {
