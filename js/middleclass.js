@@ -152,7 +152,8 @@ function svcCloutAdjust(c, t) {
     }
     if (r.cl > 0) {
       t.intelligentsia = Math.max(0, t.intelligentsia - r.cl * SVC_POL.CLERK_W);
-      const W = svcWeight(S, r.Wc, r.cl), mem = Math.min(r.cl, U[k] || 0);
+      // A clerk weighs as every clerk does (a factory's too); only whether they earn like the owners moves them.
+      const W = { w: SVC_POL.CLERK_W, biz: svcWeight(S, r.Wc, r.cl).biz }, mem = Math.min(r.cl, U[k] || 0);
       // Union members weigh with the workers (the official union of a state-union law, half); the rest are
       // professionals with the middle classes, or with business if they earn like it.
       const inUnion = mem * W.w * (law === 'stateUnions' ? CLERK_UNION.STATE_W : 1), rest = (r.cl - mem) * W.w * S.org;
@@ -284,9 +285,18 @@ function svcPriceUnder(c, g, opt) {
   return (cap * (1 - bm) + free * (1 + PRICE_CTRL.BM_PREMIUM) * bm) / now;
 }
 
+// What a law change does to the services as a whole, worked out once for all their blocs: the ratio of
+// bargained pay (labor) and each service's price against today's (prices).
+function svcLawCtx(c, cat, opt) {
+  if (cat === 'labor') return { pay: bargainParts(c, opt).target / bargainParts(c).target };
+  if (cat === 'prices') { const o = {}; for (const k of SVC_TRADE_KEYS) o[k] = svcPriceUnder(c, k, opt) - svcPriceUnder(c, k, c.laws.prices); return o; }
+  return null;
+}
+
 // The change in a bloc's income (a fraction of it) if the law in `cat` moved to `opt`, from this month's books.
-function svcIncomeChange(c, S, k, role, cat, opt) {
+function svcIncomeChange(c, S, k, role, cat, opt, ctx) {
   const r = S.t[k], cur = c.laws[cat];
+  if (ctx === undefined) ctx = svcLawCtx(c, cat, opt);
   if (!r || opt === cur) return 0;
   const P = Math.max(r.P, 0.05 * r.rev, 1e-9), Wc = Math.max(r.Wc, 1e-9), W = Math.max(r.W, 1e-9);
   if (cat === 'economy') {
@@ -297,15 +307,15 @@ function svcIncomeChange(c, S, k, role, cat, opt) {
   }
   if (cat === 'prices') {
     if (role !== 'owners') return 0;
-    return r.rev * (svcPriceUnder(c, k, opt) - svcPriceUnder(c, k, cur)) / P;
+    return r.rev * ctx[k] / P;
   }
   if (cat === 'minWage') {
     const d = (r.lift[opt] || 0) - (r.lift[cur] || 0);
     return role === 'owners' ? -d / P : d / W;
   }
   if (cat === 'labor') {
-    const a = bargainParts(c).target, b = bargainParts(c, opt).target, dW = r.W * (b / a - 1);
-    return role === 'owners' ? -dW / P : b / a - 1;
+    const dW = r.W * (ctx.pay - 1);
+    return role === 'owners' ? -dW / P : ctx.pay - 1;
   }
   return 0;
 }
@@ -315,12 +325,13 @@ function svcIncomeChange(c, S, k, role, cat, opt) {
 function svcLawPull(c, cat, opt, f) {
   const S = c.svcPol;
   if (!S || !S.share || !SVC_LAW_CATS[cat] || !c.laws || opt === c.laws[cat]) return 0;
-  let v = 0;
+  let v = 0, ctx;
   for (const key in S.share) {
     const w = S.share[key][f];
     if (!(w > 0)) continue;
-    const [k, role] = key.split(':');
-    v += w * clamp(svcIncomeChange(c, S, k, role, cat, opt), -1, 1) * 100 * SVC_POL.PREF;
+    if (ctx === undefined) ctx = svcLawCtx(c, cat, opt);
+    const i = key.indexOf(':');
+    v += w * clamp(svcIncomeChange(c, S, key.slice(0, i), key.slice(i + 1), cat, opt, ctx), -1, 1) * 100 * SVC_POL.PREF;
   }
   return clamp(v, -SVC_POL.PREF_MAX, SVC_POL.PREF_MAX);
 }
@@ -329,10 +340,11 @@ function svcLawPull(c, cat, opt, f) {
 function svcLawStakes(c, cat, opt) {
   const S = c.svcPol, out = [];
   if (!S || !S.t || !SVC_LAW_CATS[cat] || !c.laws || opt === c.laws[cat]) return out;
+  const ctx = svcLawCtx(c, cat, opt);
   for (const k of SVC_TRADE_KEYS) for (const role of ['owners', 'clerks']) {
     const r = S.t[k], n = r && (role === 'owners' ? r.o : r.cl);
     if (!(n >= 100)) continue;
-    const d = clamp(svcIncomeChange(c, S, k, role, cat, opt), -1, 1);
+    const d = clamp(svcIncomeChange(c, S, k, role, cat, opt, ctx), -1, 1);
     if (Math.abs(d) < 0.005) continue;
     const share = S.share && S.share[k + ':' + role] || {}, f = Object.keys(share).sort((a, b) => share[b] - share[a])[0];
     out.push({ trade: k, role, who: SVC_POL.TRADES[k][role], n, d, f: f || null });
