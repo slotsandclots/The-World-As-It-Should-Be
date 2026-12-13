@@ -39,9 +39,11 @@ const LAW_CATS = {
   },
   church: {
     name: 'Church and state', opts: {
-      secular: { name: 'Secular state', desc: 'Religion is a private matter.', fx: { clergy: -12, intelligentsia: 5, minorities: 4 }, pos: [-0.3, -0.3] },
-      tolerant: { name: 'Freedom of worship', desc: 'All faiths are tolerated.', fx: {}, pos: [0, 0] },
-      state: { name: 'State church', desc: 'One faith, funded and favored by the state. With restricted or persecuting citizenship, believers of other faiths are hounded, and some leave for a country of their own faith.', fx: { clergy: 12, intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
+      // The clergy's view of these laws comes from what they do to the church's tithes, grants and schools
+      // (faith.js churchPull), not from fixed points.
+      secular: { name: 'Secular state', desc: 'Religion is a private matter. The church lives on what the devout give (about 1.2% of their income). Where the state runs schools, it takes over the church\'s schoolrooms over about two years.', fx: { intelligentsia: 5, minorities: 4 }, pos: [-0.3, -0.3] },
+      tolerant: { name: 'Freedom of worship', desc: 'All faiths are tolerated. Believers give to their church as they choose (about 2% of their income); it keeps the schools it can pay for.', fx: {}, pos: [0, 0] },
+      state: { name: 'State church', desc: 'One faith, funded and favored by the state, which collects a church tax of 3.5% of believers\' income for it. With restricted or persecuting citizenship, believers of other faiths are hounded, and some leave for a country of their own faith; the church\'s schools take only children of its faith.', fx: { intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
     },
   },
   labor: {
@@ -78,6 +80,16 @@ const LAW_CATS = {
       free: { name: 'Free prices', desc: 'The market sets every price.', fx: { business: 3 }, pos: [0.5, -0.1] },
       staples: { name: 'Fixed prices for staples', desc: 'Bread, clothing and fuel may not sell above their usual price. Cheap when there is enough, queues and a black market when there is not, and less reason to make more.', fx: { workers: 5, business: -5 }, pos: [-0.4, 0.3] },
       all: { name: 'All prices fixed', desc: 'The state fixes the price of every good at its usual level. Shortages show as queues rather than prices, and a black market sells what the queues cannot get.', fx: { workers: 3, business: -12, intelligentsia: -3 }, pos: [-0.9, 0.7] },
+    },
+  },
+  // Tycoons and named firms, step 5 (firms.js, TRUST): whether great firms may combine to control a trade. A firm
+  // that sells most of a good at home can hold part of its works back and sell dearer; this law decides whether it
+  // may, whether the courts can break it up, or whether the state organizes each trade into a syndicate itself.
+  competition: {
+    name: 'Competition', opts: {
+      free: { name: 'Free combination', desc: 'Firms may buy each other and combine as they please. A firm that controls a trade can form a trust, hold works idle and sell dearer; the courts hear no suit against it.', fx: { business: 5, workers: -3 }, pos: [0.8, -0.1] },
+      antitrust: { name: 'Antitrust law', desc: 'No new trust may form, and no firm may buy its way past 40% of a good sold at home. The government can sue a trust; after a year or two in court it is broken up into smaller firms.', fx: { business: -5, workers: 3, intelligentsia: 2 }, pos: [-0.2, -0.3] },
+      cartels: { name: 'State cartels', desc: 'Each trade is organized by law into one syndicate under its largest firm. Its quota binds the small owners too, so it holds back more and sells dearer; no court can break it up, but the government sits on its board and can order it to run at full output.', fx: { business: 3, military: 2, workers: -2, freedom: -3 }, pos: [0.35, 0.7] },
     },
   },
   policing: {
@@ -148,9 +160,9 @@ const LAW_CATS = {
   },
   schooling: {
     name: 'Schooling', opts: {
-      church: { name: 'Church and private schools', desc: 'The church and private schools teach whom they choose. Literacy can reach at most 60%, whatever the budget. No floor under education.', fx: { clergy: 4, intelligentsia: -4 }, pos: [0.3, 0.5] },
-      primary: { name: 'Compulsory primary school', desc: 'Every child must be taught to read: literacy can reach 90%. A floor of 2.5% of GDP under education, which pays the teachers.', fx: {}, pos: [0, 0] },
-      secondary: { name: 'Universal secondary school', desc: 'Every child goes on to secondary school. Literacy can reach 98%. A floor of 4% of GDP under education; below it the intelligentsia counts it a promise broken.', fx: { intelligentsia: 4, clergy: -3 }, pos: [-0.3, -0.3] },
+      church: { name: 'Church and private schools', desc: 'The state runs no schools: unless the state is secular, it pays the church for each child its schools teach, and the church teaches the children of its own faith. Attendance is not compulsory. Literacy can reach at most 60%. No floor under education.', fx: { intelligentsia: -4 }, pos: [0.3, 0.5] },
+      primary: { name: 'Compulsory primary school', desc: 'Every child must be taught to read, in the state\'s schools where the church or a private school does not take them: literacy can reach 90%. A floor of 2.5% of GDP under education, which pays the teachers and builds the schoolrooms.', fx: {}, pos: [0, 0] },
+      secondary: { name: 'Universal secondary school', desc: 'Every child goes on to secondary school. Literacy can reach 98%. A floor of 4% of GDP under education; below it the intelligentsia counts it a promise broken.', fx: { intelligentsia: 4 }, pos: [-0.3, -0.3] },
     },
   },
   // Social reforms, step 3: the length of the working day and which children may work (economy.js,
@@ -265,11 +277,27 @@ function lawPreference(c, cat, opt, f) {
   let v = (lawOpt(cat, opt).fx[f] || 0) - (lawOpt(cat, c.laws[cat]).fx[f] || 0);
   // Economic pain moves what a group wants from the money (pain.js): savers hurt by inflation want sound money.
   if (cat === 'monetary' && typeof painPull === 'function' && opt !== c.laws[cat]) v += painPull(c, opt, f) - painPull(c, c.laws[cat], f);
+  // What the trusts' dear goods cost the buyers moves what workers and the middle classes want of the competition law (firms.js).
+  if (cat === 'competition' && typeof trustPull === 'function' && opt !== c.laws[cat]) v += trustPull(c, opt, f) - trustPull(c, c.laws[cat], f);
+  // What the law does to the takings and pay of the group's shopkeepers, professionals and clerks (middleclass.js).
+  if (typeof svcLawPull === 'function') v += svcLawPull(c, cat, opt, f);
+  // The church's purse and schools move what the clergy want of the church and schooling laws (faith.js).
+  if (typeof churchPull === 'function') v += churchPull(c, cat, opt, f);
   return v;
 }
 
 // Interest-group clout, from the classes that make them up.
 function interestClout(c) {
+  const t = interestCloutRaw(c).t;
+  if (c.igLeaders) for (const k in t) if (c.igLeaders[k]) t[k] *= 0.8 + c.igLeaders[k].skills.cha / 25;
+  if (typeof suppressedCloutFactor === 'function') for (const k in t) t[k] *= suppressedCloutFactor(c, k);
+  const s = Object.values(t).reduce((a, b) => a + b, 0) || 1;
+  for (const k in t) t[k] /= s;
+  return t;
+}
+// The groups' weight before their leaders and any suppression, and the services' people among them
+// (blocs: middleclass.js, 14m step 3: shopkeepers, professionals and clerks weighed by their numbers and income).
+function interestCloutRaw(c) {
   const t = { military: 0, workers: 0, business: 0, clergy: 0, intelligentsia: 0, minorities: 0 };
   for (const p of c._provs || []) {
     const P = p.pops || {};
@@ -282,11 +310,8 @@ function interestClout(c) {
   }
   // The named firms' works: the jobs they can give or take away (firms.js).
   if (typeof firmCloutJobs === 'function') t.business += firmCloutJobs(c);
-  if (c.igLeaders) for (const k in t) if (c.igLeaders[k]) t[k] *= 0.8 + c.igLeaders[k].skills.cha / 25;
-  if (typeof suppressedCloutFactor === 'function') for (const k in t) t[k] *= suppressedCloutFactor(c, k);
-  const s = Object.values(t).reduce((a, b) => a + b, 0) || 1;
-  for (const k in t) t[k] /= s;
-  return t;
+  const blocs = typeof svcCloutAdjust === 'function' ? svcCloutAdjust(c, t) : null;
+  return { t, blocs };
 }
 
 // Share of the decision-makers who back the change, 0..1.
@@ -701,16 +726,21 @@ function lawAction(game, action, arg) {
 // What each interest group most wants changed.
 function interestDemand(c, f) {
   ensureLaws(c);
-  const laws = c.laws, hasPain = typeof painPull === 'function';
+  const laws = c.laws, hasPain = typeof painPull === 'function', hasSvc = typeof svcLawPull === 'function' && !!(c.svcPol && c.svcPol.share);
   let best = null, bv = 3;
   for (let ci = 0; ci < LAW_KEYS.length; ci++) {
     const cat = LAW_KEYS[ci], opts = LAW_CATS[cat].opts, curKey = laws[cat];
     const curBase = opts[curKey].fx[f] || 0;
     const isMon = cat === 'monetary' && hasPain;
     const curPain = isMon ? painPull(c, curKey, f) : 0;
+    const isComp = cat === 'competition' && typeof trustPull === 'function';
+    const isSvc = hasSvc && SVC_LAW_CATS[cat];
     for (const opt in opts) {
       let v = (opts[opt].fx[f] || 0) - curBase;
       if (isMon && opt !== curKey) v += painPull(c, opt, f) - curPain;
+      if (isComp && opt !== curKey) v += trustPull(c, opt, f) - trustPull(c, curKey, f);
+      if (isSvc && opt !== curKey) v += svcLawPull(c, cat, opt, f);
+      if (f === 'clergy' && (cat === 'church' || cat === 'schooling') && typeof churchPull === 'function') v += churchPull(c, cat, opt, f);
       if (v > bv) { bv = v; best = { cat, opt }; }
     }
   }

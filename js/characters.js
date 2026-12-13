@@ -293,6 +293,7 @@ function allCharacters(c) {
   for (const p of c.parties) if (p.leader) out.push(p.leader);
   if (c.heir) out.push(c.heir);
   if (c.monarch) out.push(c.monarch);
+  for (const ch of c.prisoners || []) out.push(ch);
   if (c.movements) for (const k in c.movements) if (c.movements[k].leader) out.push(c.movements[k].leader);
   if (c.igLeaders) for (const k in c.igLeaders) out.push(c.igLeaders[k]);
   if (c.barons) for (const b of c.barons) out.push(b.ch);
@@ -536,19 +537,35 @@ const CHAR_ACTIONS = registerActionTable('char', {
   },
   arrest: {
     name: 'Arrest',
-    desc: 'Lock them up. Removes the threat, but freedom and intelligentsia loyalty fall, and unrest may spike.',
+    desc: 'Lock them up: they are held in prison by name, and can be released later. Freedom and intelligentsia loyalty fall, and unrest may spike. A general who gets word before the police reach him may strike first with the units that follow him.',
     roles: ['dissident', 'general'],
     targetKey: ch => ch && ch.id,
-    check: () => null,
+    check: (game, c, ch) => (ch && ch.role === 'general' && c.counterBid && c.counterBid.general === ch.id ? 'He is with his troops, marching on the capital.' : null),
     run(game, c, ch) {
       if (typeof onCharacterAction === 'function') onCharacterAction(game, c, ch, 'arrest');
       const isFree = GOVS[c.gov].elections === 'free';
-      if (ch.role === 'general') { c.generals = c.generals.filter(g => g !== ch); c.generals.push(makeGeneral(game, c)); adjust(c, { military: -8 }); }
-      else c.dissidents = c.dissidents.filter(d => d !== ch);
+      let struck = null;
+      if (ch.role === 'general') {
+        // He may strike first (crackdown.js); if he is taken, his units are broken up and a new man is named.
+        const r = arrestGeneralNow(game, c, ch);
+        if (!r.ok) return r;
+        if (r.struck) struck = r.msg;
+        else c.generals.push(makeGeneral(game, c));
+        adjust(c, { military: -8 });
+      } else { c.dissidents = c.dissidents.filter(d => d !== ch); jailCharacter(game, c, ch, 'liberal', c.capital); }
       adjust(c, { freedom: isFree ? -12 : -5, intelligentsia: -10, legitimacy: isFree ? -12 : -3, unrest: ch.popularity > 30 ? 8 : -4 });
+      if (struck) return struck;
       logNews(game, `${c.name}: ${ch.name} is arrested.`, 'gov', [c.id]);
       return `${ch.name} is arrested.${ch.popularity > 30 ? ' Their followers take to the streets.' : ''}`;
     },
+  },
+  release: {
+    name: 'Release',
+    desc: 'Let them out of prison. A movement\'s man goes back to it, and leads it if it has no leader; the movement cools a little. An officer goes home.',
+    roles: ['prisoner'],
+    targetKey: ch => ch && ch.id,
+    check: () => null,
+    run(game, c, ch) { return doReleasePrisoner(game, c, ch); },
   },
   smear: {
     name: 'Smear',
@@ -618,6 +635,8 @@ function roleTitle(c, ch) {
   if (ch.role === 'heir') return ch.female ? 'Crown Princess' : 'Crown Prince';
   if (ch.role === 'monarch') return ch.female ? 'Queen' : 'King';
   if (ch.role === 'dissident') return 'Dissident';
+  if (ch.role === 'prisoner') return 'Political prisoner';
+  if (ch.role === 'retired') return 'Retired';
   if (ch.role === 'tycoon') return typeof tycoonTitle === 'function' ? tycoonTitle(c, ch) : 'Tycoon';
   if (ch.role === 'baron') return `Owner of ${ch.paper || 'a newspaper'}`;
   if (ch.role === 'igLeader') return `Leader of the ${FACTIONS[ch.ig] ? FACTIONS[ch.ig].name : 'group'} (${ch.stance})`;

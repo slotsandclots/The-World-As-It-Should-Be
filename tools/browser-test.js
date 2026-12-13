@@ -547,6 +547,16 @@ const { chromium } = require('playwright');
   // How our goods travel (real freight): each lane's way, distance, days and carriage.
   const freightRows = await page.$$eval('.ws-win .ts-freight tr', els => els.map(e => e.textContent));
   if (!freightRows.length || freightRows.some(t => /undefined|NaN/.test(t))) errors.push('The trade screen\'s partners should say how our goods travel: ' + freightRows.slice(0, 3).join(' | '));
+  // Embargoes (embargo.js): one declared from the interface shows on the trade screen with its Lift button.
+  {
+    const r = await page.evaluate(() => { const g = App.game, t = g.countries.find(c => c.alive && c.id !== g.player && !atWarWith(g, g.player, c.id)); return t ? performTradeAction(g, 'embargo', t.id, 'steel') : null; });
+    await page.evaluate(() => App.afterAction()); await drain();
+    await page.click('.ws-win [data-act="tstab"][data-k="overview"]').catch(() => {}); await drain();
+    const box = await page.$eval('.ws-win [data-card="ts-embargo"]', e => ({ text: e.textContent, lift: !!e.querySelector('[data-act="tradeact"][data-id="lift"]') })).catch(() => null);
+    if (!r || !r.ok || !box || !box.lift || /undefined|NaN/.test(box.text)) errors.push('An embargo should show on the trade screen with its Lift button: ' + JSON.stringify({ r, box }));
+    await page.click('.ws-win [data-card="ts-embargo"] [data-act="tradeact"][data-id="lift"]').catch(() => {}); await drain();
+    if (await page.evaluate(() => (App.game.embargoes || []).some(e => e.by === App.game.player))) errors.push('Lift should end our embargo');
+  }
   await page.evaluate(() => { UI.ts = null; const w = Workspace.prefs.windows.find(x => x.tab === 'tradescreen'); if (w) Workspace.closeWindow(w.id); });
   // The people screen: the talk of the country, a household card for each class, the wants, the provinces.
   await openTab('pops');
@@ -567,6 +577,10 @@ const { chromium } = require('playwright');
   await page.click('.ws-win .ps-places tr.click >> nth=0'); await drain();
   if (await page.evaluate(() => UI.selProv) == null) errors.push('Clicking a province on the people screen should select it');
   await page.click('.ws-win [data-act="pstab"][data-k="peoples"]'); await drain();
+  // The church and the schools (faith.js): who teaches the children, and the church's books.
+  await page.click('.ws-win [data-act="pstab"][data-k="schools"]'); await drain();
+  const schoolText = await page.$eval('.ws-win .gs-right', e => e.textContent).catch(() => '');
+  if (!/Who teaches the children/.test(schoolText) || !/Tithes/.test(schoolText) || /undefined|NaN/.test(schoolText)) errors.push('The people screen\'s church and schools tab should show who teaches the children and the church\'s tithes: ' + schoolText.slice(0, 200));
   await page.evaluate(() => { UI.ps = null; UI.selProv = null; if (typeof MapSide !== 'undefined') MapSide.close(); const w = Workspace.prefs.windows.find(x => x.tab === 'peoplescreen'); if (w) Workspace.closeWindow(w.id); });
   // Refugees: the Peoples card shows the border buttons, and choosing one sets the player's stance.
   await openTab('pops');
