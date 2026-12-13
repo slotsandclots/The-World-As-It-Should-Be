@@ -307,6 +307,24 @@ test('ruling houses of a nation that is annexed fall into exile and leave office
   assert(r.inOffice === 0, 'nobody holds office in a nation that no longer exists: ' + JSON.stringify(r));
 });
 
+test('a budget bill dies with the government that put it: a coup does not pass the old parliament\'s bill', () => {
+  const r = run(`(() => {
+    const g = createGame('gb1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    if (c.gov !== 'democracy') changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
+    for (let i = 0; i < 14; i++) { tick(g); g.pending.length = 0; }
+    c.policy.welfare = budgetSlider(g, c, 'welfare', c.policy.welfare + 3);
+    budgetAction(g, 'propose');
+    const S = c.budgetBill && budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to)), against = S && S.voters.find(x => !x.yes);
+    if (against) budgetAction(g, 'promise', against.id);
+    const put = !!c.budgetBill;
+    c.budgetLostVote = g.month;
+    changeGovernment(g, c, 'junta', 'coup', {});
+    return { put, bill: c.budgetBill, lost: c.budgetLostVote, pending: (c.promises || []).filter(p => p.pending).length };
+  })()`);
+  assert(r.put, 'set-up: the democracy puts a budget bill');
+  assert(r.bill == null && r.lost == null && r.pending === 0, 'the coup should end the bill, its promises and the lost vote: ' + JSON.stringify(r));
+});
+
 test('ruling houses: families live on their own stream, keep their own records, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
