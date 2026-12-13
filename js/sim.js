@@ -1859,6 +1859,8 @@ const SYSTEMS = [
   { id: 'matches', every: RHYTHM.MONTH, run(game) { if (typeof tickMatches === 'function') tickMatches(game); } },
   // Blockades by the side stronger at sea, the AI's embargoes declared and lifted (embargo.js); the markets read them.
   { id: 'embargoes', every: RHYTHM.MONTH, run(game) { if (typeof tickEmbargoes === 'function') tickEmbargoes(game); } },
+  // Know-how from abroad, along the machines bought, the skilled workers arriving and the students sent (techspread.js).
+  { id: 'techspread', every: RHYTHM.MONTH, run(game) { if (typeof tickTechSpread === 'function') tickTechSpread(game); } },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
   // The end date: the final chapter of the history book, once (the game plays on).

@@ -292,7 +292,8 @@ test('services (14m step 1): done at home by real hands, never traded or stocked
     let traded = 0, stocked = 0, levels = 0, staffed = 0, badPrice = 0;
     for (const c of A) for (const k of SERVICE_GOODS) {
       const E = c.econ;
-      traded += (E.exports[k] || 0) + (E.imports[k] || 0) + (E.blocEx[k] || 0) + (E.blocIm[k] || 0);
+      // A nation born since the last market (a secession) has no bloc trade yet.
+      traded += (E.exports[k] || 0) + (E.imports[k] || 0) + ((E.blocEx && E.blocEx[k]) || 0) + ((E.blocIm && E.blocIm[k]) || 0);
       stocked += (E.inv && E.inv[k]) || 0;
       if (!(E.prices[k] > 0 && isFinite(E.prices[k]))) badPrice++;
     }
@@ -948,7 +949,9 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     c.laws.competition = 'antitrust';
     const rival = c.firms.find(x => x !== f && (x._out[gk] || 0) > 0) || null;
     const barred = rival ? mergerBarred(g, c, f, rival) : null;
-    const lv0 = c.firms.reduce((s, x) => s + x.levels, 0), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
+    // Levels counted from the works themselves (a firm's own tally is last month's).
+    const heldLv = () => { let s = 0; for (const p of provsOfNation(g, c)) for (const b of p.buildings) for (const k in b.own || {}) if (c.firms.some(x => x.id === +k)) s += b.own[k]; return s; };
+    const lv0 = heldLv(), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
     c.treasury = Math.max(c.treasury, 1e6);
     const sue = performAction(g, c, 'firm', 'breakup', f);
     const suing = !!f.suit;
@@ -959,7 +962,7 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     const pool0 = c.econ.investPool;
     firmSuits(g, c);
     const fees = c.econ.investPool - pool0;
-    const n1 = c.firms.length, lv1 = c.firms.reduce((s, x) => s + x.levels, 0), cash1 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt1 = c.firms.reduce((s, x) => s + (x.debt || 0), 0);
+    const n1 = c.firms.length, lv1 = heldLv(), cash1 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt1 = c.firms.reduce((s, x) => s + (x.debt || 0), 0);
     const grudge = (f.ch.mem || []).some(m => m.k === 'brokenUp');
     // State cartels: the largest firm of a trade heads a syndicate whose quota idles the small owners' levels too.
     c.laws.competition = 'cartels';
@@ -6274,6 +6277,81 @@ test('automatic research: the queue comes first, then the academy chooses; with 
   assert(r.idle == null, 'with the academy turned off, research waits for the player');
   assert(r.waits, 'a queued project waits for its prerequisites: ' + JSON.stringify(r));
   assert(r.len === r.max, 'the queue is short: ' + JSON.stringify(r));
+});
+
+test('technology spreads only along real ties: machines bought, skilled migrants and students abroad, never as a catch-up bonus', () => {
+  const r = run(`(() => {
+    const g = createGame('spread1', { size: 'small', countries: 8 });
+    tick(g); g.pending.length = 0;
+    const c = g.countries[0], o = g.countries[1], R = spreadState(c);
+    // o knows Assembly Lines, nobody else does; we are working on something else.
+    for (const x of g.countries) { ensureResearch(x).done = x === o ? ['assembly'] : []; x.research.current = null; x.research.secret = null; }
+    R.current = 'civilService'; R.learn = {}; R.from = {}; R.mig = {}; R.migY = {}; R.alumni = {}; R.abroad = [];
+    while (g.month % 12 === 0 || g.month % 12 === SPREAD.STUDY_MONTH) g.month++;
+    const key = o.id + ':' + c.id + ':' + GOOD_KEYS.indexOf('tools');
+    const toolsUse = (c.econ.D.tools || 0) * g.worldMarket.prices.tools / 1e6;
+    // No ties: nothing is learned, however far behind we are.
+    g._flows = { m: g.month, map: {} };
+    tickTechSpread(g);
+    const none = R.learn.assembly || 0;
+    // Machines: a fifth of the tools our works use come from o.
+    g._flows = { m: g.month, map: { [key]: [1, toolsUse * 0.2] } };
+    tickTechSpread(g);
+    const mach = R.learn.assembly || 0, machFrom = Object.keys(R.from.assembly || {});
+    // The same machines, with o keeping the technology for its own firms: nothing.
+    o.research.secret = { tech: 'assembly', until: g.month + 60 };
+    R.learn = {}; R.from = {};
+    tickTechSpread(g);
+    const secret = R.learn.assembly || 0;
+    o.research.secret = null;
+    // Skilled workers from o: counted as they cross, and they teach from the next year.
+    g._flows = { m: g.month, map: {} };
+    spreadMigrants(g, c.id, o.id, spreadBase(c).workers * 0.01);
+    R.migY = R.mig; R.mig = {}; R.learn = {}; R.from = {};
+    tickTechSpread(g);
+    const mig = R.learn.assembly || 0, migFrom = Object.keys(R.from.assembly || {});
+    // Students: sent in September to the nation that knows more, fees paid to its treasury, home four years later.
+    R.migY = {}; R.learn = {}; R.from = {};
+    o.uni = Math.max(o.uni || 0, (c.uni || 0) + 0.05); c.sec = Math.max(c.sec || 0, 0.3); c.policy.education = 4;
+    setRel(g, c.id, o.id, 20);
+    for (const x of g.countries) if (x !== c && x !== o) x.alive = false;
+    while (g.month % 12 !== SPREAD.STUDY_MONTH) g.month++;
+    const tC = c.treasury, tO = o.treasury;
+    tickTechSpread(g);
+    const sent = R.abroad.slice(), paidOut = tC - c.treasury, paidIn = o.treasury - tO;
+    g.month = sent.length ? sent[0].back : g.month;
+    tickTechSpread(g);
+    const alumni = R.alumni[o.id] ? { n: R.alumni[o.id].n, k: R.alumni[o.id].k.slice() } : null;
+    R.learn = {}; R.from = {};
+    while (g.month % 12 === 0 || g.month % 12 === SPREAD.STUDY_MONTH) g.month++;
+    tickTechSpread(g);
+    const stud = R.learn.assembly || 0;
+    // Our academy takes up the bank when it turns to the technology.
+    R.current = 'assembly'; R.progress = 0; R.learn.assembly = 100;
+    spreadIntoResearch(c);
+    const into = R.progress;
+    // A bank that covers the cost: our works adopt it without the academy.
+    R.current = 'civilService'; R.learn.assembly = TECHS.assembly.cost; R.from.assembly = { ['m:' + o.id]: TECHS.assembly.cost * 0.7, ['s:' + o.id]: TECHS.assembly.cost * 0.3 };
+    g._flows = { m: g.month, map: {} };
+    tickTechSpread(g);
+    const adopted = hasTech(c, 'assembly'), origin = c.research.origin.assembly, news = g.log.slice(-5).map(n => n.text).join(' | ');
+    // Saved with the game.
+    const g2 = deserializeGame(serializeGame(g)), c2 = g2.countries[0];
+    return { none, mach, machFrom, secret, mig, migFrom, sent, paidOut, paidIn, alumni, stud, into, adopted, origin, news, oid: o.id,
+      saved: !!(c2.research.origin && c2.research.origin.assembly && c2.research.alumni && c2.research.alumni[o.id]) };
+  })()`);
+  assert(r.none === 0, 'no ties, no know-how: ' + r.none);
+  assert(r.mach > 0 && r.machFrom.includes('m:' + r.oid), 'machines bought from a nation that knows it teach it: ' + JSON.stringify(r));
+  assert(r.secret === 0, 'a technology kept secret travels in no machines: ' + r.secret);
+  assert(r.mig > 0 && r.migFrom.includes('p:' + r.oid), 'skilled migrants teach it: ' + JSON.stringify(r));
+  assert(r.sent.length === 1 && r.sent[0].at === r.oid && r.sent[0].n >= 10, 'students go to the nation that knows more: ' + JSON.stringify(r.sent));
+  assert(r.paidOut > 0 && r.paidIn > 0, 'their fees and keep go from our treasury to the host: ' + r.paidOut + ' ' + r.paidIn);
+  assert(r.alumni && r.alumni.n > 0 && r.alumni.k.includes('assembly'), 'they come home knowing what their hosts knew: ' + JSON.stringify(r.alumni));
+  assert(r.stud > 0, 'and teach it: ' + r.stud);
+  assert(r.into >= 100, 'the academy takes up the bank: ' + r.into);
+  assert(r.adopted && r.origin && r.origin.own < 0.01 && r.origin.by[0][0] === r.oid && r.origin.by[0][1] === 'm', 'a full bank is adopted, and where it came from is kept: ' + JSON.stringify(r.origin));
+  assert(/adopts Assembly Lines, learned from the machines it buys from/.test(r.news), 'the news says where it came from: ' + r.news);
+  assert(r.saved, 'the ties and origins are saved');
 });
 
 test('war visuals, military summary, and seasons: fronts, arrows, pockets, counters, and read-only safety', () => {
