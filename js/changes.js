@@ -115,6 +115,14 @@ function changeMeasures(game, c, C) {
     for (const t of POP_KEYS) if (t !== 'peasants' && N[t] > 0) uParts[`${POP_TYPES[t].name} out of work`] = (U[t] || 0) / N[t] * 100;
     out.push({ key: 'unemp', cat: 'economy', label: 'Unemployment', v: (E.unemployment || 0) * 100, thr: 1, goodUp: false, fmt: v => v.toFixed(1) + '%', parts: uParts, causeFmt: d => fmtSigned(d, 1) + ' pts', tab: 'pops' });
 
+    // The children taught, by who runs their schools; the church's income, by where it comes from (faith.js).
+    const S = E.school, ch = c.church;
+    if (S && S.kids > 0) out.push({ key: 'schools', cat: 'people', label: 'Children taught', v: (S.q || 0) * 100, thr: 4, goodUp: true, fmt: v => Math.round(v) + '% of those of school age',
+      parts: { 'State schools': S.st / S.kids * 100, 'Church schools': S.ch / S.kids * 100, 'Private schools': S.pv / S.kids * 100 }, causeFmt: d => fmtSigned(d, 0) + ' pts', tab: 'pops' });
+    const gdpM = E.gdpM || 0;
+    if (ch && ch.init && gdpM > 0) out.push({ key: 'church', cat: 'politics', label: 'The church\'s income', v: ch.inc / gdpM * 100, thr: 0.25, goodUp: null, fmt: v => v.toFixed(2) + '% of GDP',
+      parts: { 'Tithes': ch.tithe / gdpM * 100, 'The state\'s grants for its schools': (ch.aid + ch.grant) / gdpM * 100 }, causeFmt: d => fmtSigned(d, 2) + ' pts of GDP', tab: 'pops' });
+
     // Growth over the last year, and prices over the last year.
     const H = c.hist || {}, rg = H.rgdp;
     if (rg && rg.length > 13 && rg[rg.length - 13] > 0) {

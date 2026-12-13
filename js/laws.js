@@ -39,9 +39,11 @@ const LAW_CATS = {
   },
   church: {
     name: 'Church and state', opts: {
-      secular: { name: 'Secular state', desc: 'Religion is a private matter.', fx: { clergy: -12, intelligentsia: 5, minorities: 4 }, pos: [-0.3, -0.3] },
-      tolerant: { name: 'Freedom of worship', desc: 'All faiths are tolerated.', fx: {}, pos: [0, 0] },
-      state: { name: 'State church', desc: 'One faith, funded and favored by the state. With restricted or persecuting citizenship, believers of other faiths are hounded, and some leave for a country of their own faith.', fx: { clergy: 12, intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
+      // The clergy's view of these laws comes from what they do to the church's tithes, grants and schools
+      // (faith.js churchPull), not from fixed points.
+      secular: { name: 'Secular state', desc: 'Religion is a private matter. The church lives on what the devout give (about 0.8% of their income). Where the state runs schools, it takes over the church\'s schoolrooms over about two years.', fx: { intelligentsia: 5, minorities: 4 }, pos: [-0.3, -0.3] },
+      tolerant: { name: 'Freedom of worship', desc: 'All faiths are tolerated. Believers give to their church as they choose (about 1.2% of their income); it keeps the schools it can pay for.', fx: {}, pos: [0, 0] },
+      state: { name: 'State church', desc: 'One faith, funded and favored by the state, which collects a church tax of 2.5% of believers\' income for it. With restricted or persecuting citizenship, believers of other faiths are hounded, and some leave for a country of their own faith; the church\'s schools take only children of its faith.', fx: { intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
     },
   },
   labor: {
@@ -148,9 +150,9 @@ const LAW_CATS = {
   },
   schooling: {
     name: 'Schooling', opts: {
-      church: { name: 'Church and private schools', desc: 'The church and private schools teach whom they choose. Literacy can reach at most 60%, whatever the budget. No floor under education.', fx: { clergy: 4, intelligentsia: -4 }, pos: [0.3, 0.5] },
-      primary: { name: 'Compulsory primary school', desc: 'Every child must be taught to read: literacy can reach 90%. A floor of 2.5% of GDP under education, which pays the teachers.', fx: {}, pos: [0, 0] },
-      secondary: { name: 'Universal secondary school', desc: 'Every child goes on to secondary school. Literacy can reach 98%. A floor of 4% of GDP under education; below it the intelligentsia counts it a promise broken.', fx: { intelligentsia: 4, clergy: -3 }, pos: [-0.3, -0.3] },
+      church: { name: 'Church and private schools', desc: 'The state runs no schools: unless the state is secular, it pays the church for each child its schools teach, and the church teaches the children of its own faith. Attendance is not compulsory. Literacy can reach at most 60%. No floor under education.', fx: { intelligentsia: -4 }, pos: [0.3, 0.5] },
+      primary: { name: 'Compulsory primary school', desc: 'Every child must be taught to read, in the state\'s schools where the church or a private school does not take them: literacy can reach 90%. A floor of 2.5% of GDP under education, which pays the teachers and builds the schoolrooms.', fx: {}, pos: [0, 0] },
+      secondary: { name: 'Universal secondary school', desc: 'Every child goes on to secondary school. Literacy can reach 98%. A floor of 4% of GDP under education; below it the intelligentsia counts it a promise broken.', fx: { intelligentsia: 4 }, pos: [-0.3, -0.3] },
     },
   },
   conscription: {
@@ -244,6 +246,8 @@ function lawPreference(c, cat, opt, f) {
   let v = (lawOpt(cat, opt).fx[f] || 0) - (lawOpt(cat, c.laws[cat]).fx[f] || 0);
   // Economic pain moves what a group wants from the money (pain.js): savers hurt by inflation want sound money.
   if (cat === 'monetary' && typeof painPull === 'function' && opt !== c.laws[cat]) v += painPull(c, opt, f) - painPull(c, c.laws[cat], f);
+  // The church's purse and schools move what the clergy want of the church and schooling laws (faith.js).
+  if (typeof churchPull === 'function') v += churchPull(c, cat, opt, f);
   return v;
 }
 
@@ -687,6 +691,7 @@ function interestDemand(c, f) {
     for (const opt in opts) {
       let v = (opts[opt].fx[f] || 0) - curBase;
       if (isMon && opt !== curKey) v += painPull(c, opt, f) - curPain;
+      if (f === 'clergy' && (cat === 'church' || cat === 'schooling') && typeof churchPull === 'function') v += churchPull(c, cat, opt, f);
       if (v > bv) { bv = v; best = { cat, opt }; }
     }
   }

@@ -9213,6 +9213,70 @@ test('eras as data: the 1950 era is complete, a game reads its era, and the era 
   assert(/^test\|/.test(t.split) && t.split !== 'no nation', 'a nation that breaks away keeps the era: ' + t.split);
 });
 
+test('the church and the schools: tithes, schoolrooms by who runs them, literacy from the children taught, secularizing', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const g = createGame('faith-1', { size: 'small', countries: 6 }); setPlayer(g, 0);
+    for (let i = 0; i < 14; i++) { tick(g); g.pending.length = 0; }
+    const A = g.countries.filter(c => c.alive && c.church && c.econ.school);
+    const every = A.length === g.countries.filter(c => c.alive).length;
+    // Every province has its rooms by owner and a share of its children taught.
+    const provsOk = g.world.provinces.filter(p => p.owner >= 0).every(p => p.sch && p.sch.q >= 0 && p.sch.q <= 1 && p.sch.s >= 0 && p.sch.c >= 0 && p.sch.v >= 0);
+    // The church's books balance: what came in is what went out plus what it kept.
+    const c = A.find(x => (x.laws.church !== 'secular')) || A[0], ch = c.church;
+    const cash0 = ch.cash; tick(g); g.pending.length = 0;
+    const books = Math.abs(cash0 + ch.tithe + ch.aid + ch.grant - ch.run - ch.build - ch.stip - ch.cash) <= 1e-6 * Math.max(1, cash0 + ch.tithe);
+    // Tithes come out of believers' income at the church law's rate: a state church takes more than a secular state's.
+    const rate = Object.keys(CHURCH.TITHE).map(k => CHURCH.TITHE[k]);
+    // Literacy reads the schools: a province without schoolrooms teaches nobody, and its literacy target is what people learn at home.
+    const p = provincesOf(g, c.id)[0];
+    const keep = JSON.stringify(p.sch);
+    const withSchools = literacyTarget(c, schoolLiteracy(c, p));
+    p.sch.q = 0; const none = literacyTarget(c, schoolLiteracy(c, p)), home = SCHOOLS.HOME + SCHOOLS.HOME_TECH * c.econ.tech;
+    p.sch = JSON.parse(keep);
+    // The clergy want a state church and church schools, and dread a secular state: from the church's purse.
+    const prefState = lawPreference(c, 'church', 'state', 'clergy'), prefSec = lawPreference(c, 'church', 'secular', 'clergy');
+    const noPoints = !LAW_CATS.church.opts.state.fx.clergy && !LAW_CATS.church.opts.secular.fx.clergy;
+    // Secularizing: a secular state with schools of its own takes the church's rooms over months.
+    const d = A.find(x => x.church.share > 0.05 && x.laws.church !== 'secular' && x.id !== c.id) || A.find(x => x.laws.church !== 'secular' && x.econ.school.seats.c > 1) || c;
+    const wasMode = d.church.mode || null;
+    d.laws.church = 'secular'; if (d.laws.schooling === 'church') d.laws.schooling = 'primary'; d.flags.clericalSchools = false;
+    const seats0 = d.econ.school.seats.c, state0 = d.econ.school.seats.s, inc0 = d.church.tithe;
+    const sch = d.laws.schooling;
+    for (let i = 0; i < 24; i++) { d.laws.church = 'secular'; d.laws.schooling = sch; d.flags.clericalSchools = false; tick(g); g.pending.length = 0; }
+    const seats1 = d.econ.school.seats.c, state1 = d.econ.school.seats.s;
+    const news = g.log.some(l => /takes over the church's schools/.test(l.text || l));
+    // Handing the schools to the church: state rooms pass to it, and the state pays it for the children it teaches.
+    const e = A.find(x => x.id !== d.id && x.alive && x.econ.school.seats.s > 1) || A.find(x => x.alive);
+    e.laws.church = 'state'; e.laws.schooling = 'church';
+    const es0 = e.econ.school.seats.s;
+    for (let i = 0; i < 12; i++) { e.laws.church = 'state'; e.laws.schooling = 'church'; tick(g); g.pending.length = 0; }
+    const handed = e.econ.school.seats.s < es0 * 0.8 && e.church.aid + e.church.grant > 0;
+    // Church schools take only children of the faith.
+    const wantOthers = (() => { const q = provincesOf(g, e.id)[0]; const rel = q.rel; q.rel = { [(e.faith + 1) % Math.max(2, g.faiths.length)]: 1 }; q.sch.c = 0; q.sch.s = 0; tick(g); g.pending.length = 0; const v = q.sch.c / Math.max(1, q.pop * schoolKidsShare(q)); q.rel = rel; return v; })();
+    // Mass Literacy: more children per teacher.
+    const pup0 = pupilsPerTeacher(c); const R = c.research; const had = R.done.includes('massLiteracy');
+    if (!had) R.done.push('massLiteracy');
+    const pup1 = pupilsPerTeacher(c);
+    // Saves keep the rooms and the church.
+    const h = deserializeGame(serializeGame(g));
+    const saved = h.world.provinces.every((q, i) => JSON.stringify(q.sch || null) === JSON.stringify(g.world.provinces[i].sch ? JSON.parse(JSON.stringify(g.world.provinces[i].sch, saveReplacer)) : null)) && !!h.countries[c.id].church && h.countries[c.id].church.init === 1;
+    tick(h);
+    return { every, provsOk, books, rate, withSchools, none, home, cur: c.laws.church, prefState, prefSec, noPoints, seats0, seats1, state0, state1, news, wasMode, handed, wantOthers, pup0, pup1, had, saved, loadedOk: h.countries.every(x => !x.alive || x.church.init) };
+  })()`);
+  assert(r.every && r.provsOk, 'every nation has a church and schools, every province its rooms and children taught');
+  assert(r.books, 'the church\'s books balance: tithes and grants in, schools, building and stipends out, the rest kept');
+  assert(r.rate[0] > r.rate[1] && r.rate[1] > r.rate[2] || CHURCH.TITHE.state > CHURCH.TITHE.tolerant && CHURCH.TITHE.tolerant > CHURCH.TITHE.secular, 'a state church takes more than freedom of worship, which takes more than a secular state');
+  assert(Math.abs(r.none - r.home) < 1e-9 && r.withSchools >= r.none, 'without schoolrooms only what people learn at home: ' + [r.none, r.home, r.withSchools]);
+  assert(r.noPoints && (r.prefState > 0 || r.cur === 'state') && r.prefSec < r.prefState, 'the clergy want a state church and dread a secular one, from the church\'s purse, not fixed points: ' + [r.prefState, r.prefSec]);
+  assert(r.seats1 < r.seats0 * 0.6 && r.state1 > r.state0, 'a secular state takes the church\'s schoolrooms over months: church ' + [r.seats0, r.seats1] + ' state ' + [r.state0, r.state1]);
+  assert(r.news || r.wasMode === 'toState', 'the takeover is in the news');
+  assert(r.handed, 'a state that leaves the schools to the church hands it its rooms and pays it for the children it teaches');
+  assert(r.wantOthers < 0.01, 'church schools are built only for children of the faith: ' + r.wantOthers);
+  assert(r.had || r.pup1 > r.pup0 * 1.2, 'Mass Literacy lets a teacher teach more children: ' + [r.pup0, r.pup1]);
+  assert(r.saved && r.loadedOk, 'saves keep the schoolrooms and the church, and a loaded game runs on');
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

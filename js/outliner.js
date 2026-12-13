@@ -261,11 +261,13 @@ function factionLoyaltyParts(game, c, f) {
     add('Regime tradition', g.clergyBonus);
     add('Civil liberties', -(c.freedom - 50) * 0.12);
     add('Traditionalist public', c.ideo.auth * 10);
-    if (c.flags && c.flags.clericalSchools) add('Clerical schools', 10);
+    const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { purse: 0, schools: c.flags && c.flags.clericalSchools ? 10 : 0 };
+    add('The church\'s income against recent years', CL.purse);
+    add(`The church's schools (${Math.round(((c.church && c.church.share) || 0) * 100)}% of pupils)`, CL.schools);
     add('Clergy living standard', ((E.solType && E.solType.clergy) || 50) * 0.12 - 6);
   } else if (f === 'intelligentsia') {
     add('Base', 28);
-    if (c.flags && c.flags.clericalSchools) add('Clerical schools', -6);
+    { const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { intel: c.flags && c.flags.clericalSchools ? -6 : 0 }; add('Schools in the church\'s charge', CL.intel); }
     add('Civil liberties', c.freedom * 0.35);
     add(`Education spending (${p.education.toFixed(1)}% GDP)`, (p.education - 4) * 3);
     add(`Policing (${p.police.toFixed(1)}% GDP)`, -p.police * 2.5);
