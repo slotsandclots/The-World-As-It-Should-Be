@@ -397,7 +397,19 @@ function firmShares(game, c) {
 
 // ------------------------------------------------------------------ agenda and opinion
 
-function firmLawPrefs(f) { return f._prefs || (f.sector === 'Agriculture' ? ESTATE_LAW_PREFS : FIRM_LAW_PREFS); }
+function firmLawPrefs(f) {
+  const P = f._prefs || (f.sector === 'Agriculture' ? ESTATE_LAW_PREFS : FIRM_LAW_PREFS);
+  // --- Chartered companies (colonize.js, ROADMAP 14f step 4): a company that runs a colony wants the citizenship
+  // law that lets it bind or force the colonized to work for it.
+  if (!(f.charter && f.charter.length)) return P;
+  if (P === ESTATE_LAW_PREFS) return CHARTER_ESTATE_PREFS;
+  if (P === FIRM_LAW_PREFS) return CHARTER_FIRM_PREFS;
+  return Object.assign({}, P, { citizenship: CHARTER_LAW_PREF });
+}
+const CHARTER_LAW_PREF = { w: 0.8, opts: { persecution: 1, restricted: 0.6, equal: -1 }, why: 'Its colony\'s labour depends on it' };
+const CHARTER_FIRM_PREFS = Object.assign({}, FIRM_LAW_PREFS, { citizenship: CHARTER_LAW_PREF });
+const CHARTER_ESTATE_PREFS = Object.assign({}, ESTATE_LAW_PREFS, { citizenship: CHARTER_LAW_PREF });
+// --- end chartered companies
 
 // How much a law category matters to this firm, 0..1: ownership always; labor laws by how much of its
 // work is wage labor; migration by how many laborers it hires.
@@ -926,7 +938,8 @@ function tickFirms(game) {
     trustIdle(game, c);
     // A firm with nothing left is wound up.
     c.firms = c.firms.filter(f => {
-      if (f.levels > 0 || game.month - f.founded < 2 || c.econ.projects.some(pr => pr.firm === f.id)) return true;
+      // A chartered company keeps its colony while it has works going up or none yet (colonize.js, 14f step 4).
+      if (f.levels > 0 || game.month - f.founded < 2 || c.econ.projects.some(pr => pr.firm === f.id) || (f.charter && f.charter.length)) return true;
       // Its cash goes back to its owners' savings; what it still owed is lost to its banks.
       if (f.cash > 0) c.econ.investPool += f.cash;
       logNews(game, `${c.name}: ${f.name} is wound up: it owns nothing any more.`, 'econ', [c.id]);

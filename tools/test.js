@@ -10326,6 +10326,99 @@ test('the people already there (14f step 3): a minority of the claimant on land 
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
 });
 
+test('colonies that pay (14f step 4): works, labour regimes and their dead, profit sent home, settlers who take land, chartered companies', () => {
+  const r = run(`(() => {
+    const g = createGame('col-4', { size: 'small', countries: 8, unclaimed: 'much' }); setPlayer(g, 0);
+    for (let m = 0; m < 2; m++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces;
+    let c = null, p = null;
+    for (const x of g.countries) { if (!x.alive || x.native) continue; const t = P.find(q => q.owner < 0 && (q.res.arable || 0) >= 2 && !expeditionBlocked(g, x, q) && !expeditionPlan(g, x, q, 'strong').tooMany); if (t) { c = x; p = t; break; } }
+    setPlayer(g, c.id);
+    for (const o of g.countries) if (o.colonies) o.colonies.exp = o.colonies.exp.filter(e => e.prov !== p.id);
+    sendExpedition(g, p.id, 'strong');
+    for (let m = 0; m < 24 && p.owner !== c.id; m++) { tick(g); g.pending.length = 0; }
+    const G = c.colonies.gar[p.id];
+    const owned = p.owner === c.id && !!G;
+    // The player's colony starts held for its yield, with wage labour.
+    tick(g); g.pending.length = 0;
+    const start = { kind: G.kind, labor: G.labor };
+    // Its works: a plantation laid out, worked by the colonized, its goods sold into our market.
+    if (!p.buildings.some(b => b.t === 'plantation')) addBuilding(p, 'plantation', 2, false);
+    for (const b of p.buildings) { b.own = undefined; }
+    p.pops.laborers = Math.max(p.pops.laborers || 0, 5000);
+    // No owners live there: the profit goes home.
+    p.pops.capitalists = 0; p.pops.landowners = 0;
+    ensureLaws(c); c.laws.citizenship = 'equal';
+    const refusedBound = !colonyPolicy(g, p.id, 'labor', 'bound').ok;
+    for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+    const wageTaken = G.led.taken, yield0 = G.led.y, remit0 = g.stats.colonyRemit || 0;
+    // Plantation labour, once the law allows it: the hands' pay withheld, and the dead.
+    c.laws.citizenship = 'restricted';
+    const bound = colonyPolicy(g, p.id, 'labor', 'bound'), refusedForced = !colonyPolicy(g, p.id, 'labor', 'forced').ok;
+    const taken0 = g.stats.colonyTaken || 0;
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    const taken = (g.stats.colonyTaken || 0) - taken0, deadBound = (G.dead || {}).bound || 0;
+    // Forced labour under a law of persecution: as many as the garrison can guard.
+    c.laws.citizenship = 'persecution';
+    const forced = colonyPolicy(g, p.id, 'labor', 'forced');
+    G.men = Math.max(G.men, 500);
+    for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+    const T = colonyTerms(g, c, p), deadForced = (G.dead || {}).forced || 0;
+    // The law changed back: the regime follows it.
+    c.laws.citizenship = 'equal';
+    const follows = colonyLabor(c, G) === 'wages';
+    // Settlers: the home country's peasants come and take land; the people there are pushed off it.
+    const share0 = p.cult[c.culture] || 0;
+    const kind = colonyPolicy(g, p.id, 'kind', 'settle');
+    for (let m = 0; m < 36 && !(G.settlers > 0 && G.pushed > 0); m++) { tick(g); g.pending.length = 0; }
+    const settled = { settlers: G.settlers || 0, pushed: G.pushed || 0, share: (p.cult[c.culture] || 0) - share0 };
+    // They are the nation's own people: the province they leave loses its own culture's people only, and they bring its faith.
+    const src = homeCrowding(g, c, true).p;
+    const cnt = (q, k) => q.pop * (q.cult[k] || 0) / Object.values(q.cult).reduce((x, y) => x + y, 0);
+    const others = q => Object.keys(src.cult).filter(k => k != c.culture).reduce((x, k) => x + cnt(q, k), 0);
+    const pop0 = src ? src.pop : 0, own0 = src ? cnt(src, c.culture) : 0, oth0 = src ? others(src) : 0;
+    if (src) settleColony(g, c, p, G);
+    const leavers = src ? { left: pop0 - src.pop, own: own0 - cnt(src, c.culture), others: oth0 - others(src), faith: Object.keys(src.rel).every(k => p.rel[k] > 0) } : null;
+    // A chartered company: founded with the investors' money, it pays the garrison and keeps the colony's works.
+    c.laws.citizenship = 'restricted';
+    c.econ.investPool += charterCapital(g, c, p, G) * 2;
+    const tr0 = c.treasury;
+    const charter = colonyPolicy(g, p.id, 'charter');
+    const f = firmById(g, G.co);
+    const company = !!f && (f.charter || []).includes(p.id) && G.labor === 'bound';
+    const lobby = !!f && firmLawPrefs(f).citizenship && firmLawView(c, f, 'citizenship', 'equal') < 0;
+    const playerLabor = !colonyPolicy(g, p.id, 'labor', 'wages').ok;
+    for (let m = 0; m < 3; m++) { tick(g); g.pending.length = 0; }
+    const paid = G.coPaid || 0;
+    const back = deserializeGame(serializeGame(g)), BG = back.countries[c.id].colonies.gar[p.id];
+    const saved = BG.co === G.co && BG.kind === 'settle' && BG.dead && BG.dead.bound > 0 && (back.countries[c.id].firms || []).some(x => x.id === G.co && (x.charter || []).includes(p.id));
+    const revoke = colonyPolicy(g, p.id, 'revoke');
+    const revoked = G.co == null && !(f.charter || []).length && (f.ch.mem || []).some(x => x.k === 'charterRevoked');
+    const news = g.log.filter(l => l.text.includes(p.name)).map(l => l.text);
+    return { owned, start, refusedBound, wageTaken, yield0, remit: (g.stats.colonyRemit || 0) - remit0, bound: bound.ok, refusedForced, taken, deadBound, forced: forced.ok, T: { forced: T.forced, bound: T.bound, cut: T.cut }, deadForced, follows,
+      kind: kind.ok, settled, leavers, yrDead: G.yrDead > 0 && Math.abs((BG.yrDead || 0) - G.yrDead) < 1e-5 * G.yrDead, charter: charter.ok, msg: charter.msg, company, lobby, playerLabor, paid, saved, revoke: revoke.ok, revoked, news, sane: __sane(g) };
+  })()`);
+  assert(r.owned, 'the land is claimed and garrisoned');
+  assert(r.start.kind === 'extract' && r.start.labor === 'wages', 'the player\'s colony starts held for its yield, with wage labour: ' + JSON.stringify(r.start));
+  assert(r.refusedBound, 'plantation labour needs a citizenship law that allows it');
+  assert(r.yield0 > 0 && r.wageTaken === 0, 'its works yield goods, and wage labour withholds nothing: ' + r.yield0 + ' / ' + r.wageTaken);
+  assert(r.remit > 0, 'with no owners living there, the profit goes home');
+  assert(r.bound && r.refusedForced, 'restricted citizenship allows plantation labour, not forced labour');
+  assert(r.taken > 0 && r.deadBound > 0, 'plantation labour withholds the hands\' pay and kills: ' + r.taken + ' / ' + r.deadBound);
+  assert(r.forced && r.T.forced > 0 && r.T.cut > 0 && r.deadForced > 0, 'forced labour under persecution, as far as the garrison can guard, and its dead: ' + JSON.stringify(r.T) + ' ' + r.deadForced);
+  assert(r.follows, 'the regime follows the law back to wages');
+  assert(r.kind && r.settled.settlers > 0 && r.settled.pushed > 0 && r.settled.share > 0, 'settlers come, take land and push the people off it: ' + JSON.stringify(r.settled));
+  assert(r.leavers && r.leavers.left >= 1 && Math.abs(r.leavers.own - r.leavers.left) < 1e-6 * r.leavers.left + 1e-6 && Math.abs(r.leavers.others) < 1e-6 * r.leavers.left + 1e-6 && r.leavers.faith,
+    'the settlers are the nation\'s own people, taken out of its culture at home, and bring their province\'s faith: ' + JSON.stringify(r.leavers));
+  assert(r.charter && r.company && r.playerLabor, 'a chartered company takes the colony and sets its labour: ' + r.msg);
+  assert(r.lobby, 'the company wants the citizenship law that keeps its hands cheap');
+  assert(r.paid > 0, 'the company pays for the garrison');
+  assert(r.saved && r.yrDead, 'a save keeps the colony\'s choices, its dead (the year\'s toll too) and its company');
+  assert(r.revoke && r.revoked, 'the state takes it back, and the company\'s owner remembers');
+  assert(r.news.some(t => /gives .* to run at its own cost/.test(t)), 'the news tells it');
+  assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
+});
+
 test('great-power crises (16b): a crisis arises from kin and debts, sides follow stakes, each ending does what it should', () => {
   const r = run(`(() => {
     const out = {};
