@@ -263,6 +263,9 @@ test('services in politics (14m step 3): shopkeepers, professionals and clerks w
     // A strike: the struck share of the banks stands shut for a month, their pay lost, and is settled with a raise.
     const c = A.find(x => x.svcPol && x.svcPol.t.finance.cl > 50 && x.laws.labor === 'unions') || A.find(x => x.svcPol && x.svcPol.t.finance.cl > 50);
     if (c) {
+      // Each nation's list of its provinces is rebuilt on load and once a month; a province lost in a battle since
+      // leaves the live list stale until then, so it is brought up to date before the two are compared.
+      refreshCores(g);
       const json = serializeGame(g), g2 = deserializeGame(json);
       const c2 = g2.countries[c.id];
       out.saved = JSON.stringify(c2.svcPol) === JSON.stringify(JSON.parse(JSON.stringify(c.svcPol, saveReplacer))) && Math.abs(interestClout(c2).intelligentsia - interestClout(c).intelligentsia) < 1e-4;
@@ -10187,8 +10190,10 @@ test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as 
     const darkHomes = (none.econ.homeWired || 0) === 0 && !(none.econ.vec.luxury.power > 0);
     const capOk = [c, d].every(x => x.econ.S.power <= x.econ.D.power * 1.0001 + 1e-6);
     // Trams only in towns.
+    // Trams are laid only in towns (methodFits, when a works chooses its method); a town that has shrunk a little
+    // since keeps its lines, so only a works well below a town's share of townspeople counts as astray.
     let trams = 0, tramsAstray = 0;
-    for (const x of [c, d]) for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (b.t === 'haulage' && recipeOf(b).mach === 'tram') { trams += b.level; if (!methodFits(recipeOf(b), p) && b.level > 0) tramsAstray++; }
+    for (const x of [c, d]) for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (b.t === 'haulage' && recipeOf(b).mach === 'tram') { trams += b.level; if (b.level > 0 && urbanPop(p) / Math.max(1, p.pop) < recipeOf(b).town * 0.9) tramsAstray++; }
     // Electrified rail: blocked without the tech or a main line; once electrified, its trains draw power, not coal.
     const p0 = provincesOf(g, c.id).filter(p => p.rail >= 2 && railCarried(p) > 0)[0] || provincesOf(g, c.id).filter(p => railCarried(p) > 0)[0];
     const blockedNone = !!lineBlocked(g, none, provincesOf(g, none.id)[0], 'elec');
