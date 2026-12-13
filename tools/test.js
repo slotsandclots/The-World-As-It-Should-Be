@@ -321,7 +321,8 @@ test('ruling houses step 2: the crown passes to the next in line of the house, a
     leaderDies(g, c);
     const sonKing = personOfChar(g, c.leader) === son && c.leader.age === 30 && !c.regency;
     const recorded = houseRecordsOf(g, { t: 'succession', h: h.id }).some(x => x.who[0] === son.id && x.who[1] === R.id);
-    const dead = R.died === g.month && !c.leader.name.includes(king.name);
+    // (by the person, not the name: a son may carry his father's name with a numeral)
+    const dead = R.died === g.month && personOfChar(g, c.leader) !== R && c.leader !== king;
     // His half-sister (the old king's daughter) or his own child is heir now, from the house.
     const next = c.heir ? personOfChar(g, c.heir) : null;
     const heirFromHouse = !!next && next.house === h.id;
