@@ -678,11 +678,20 @@ function firmBuilt(game, c, p, pr) {
   (b.own = b.own || {})[f.id] = (b.own[f.id] || 0) + 1;
 }
 
+// A nation that no longer exists: its firms' cash is its owners' savings, so it goes where the nation's own
+// savings went (transferProvince): to whoever now holds its old capital. What they owed is lost to their banks.
+function firmsOfDeadNation(game, c) {
+  const cap = game.world.provinces[c.capital], heir = cap && cap.owner >= 0 ? game.countries[cap.owner] : null;
+  if (!heir || !heir.alive || !heir.econ) return;
+  const cash = c.firms.reduce((s, f) => s + Math.max(0, f.cash || 0), 0);
+  if (cash > 0) heir.econ.investPool = (heir.econ.investPool || 0) + cash;
+}
+
 function tickFirms(game) {
   const B = ensureFirms(game), rng = firmRng(game);
   const yearly = game.month % RHYTHM.YEAR === 0, quarter = game.month % 3 === 0;
   for (const c of game.countries) {
-    if (!c.alive) { if (c.firms && c.firms.length) c.firms = []; continue; }
+    if (!c.alive) { if (c.firms && c.firms.length) { firmsOfDeadNation(game, c); c.firms = []; } continue; }
     if (!c.firms) c.firms = [];
     firmAccounts(game, c);
     // A firm with nothing left is wound up.

@@ -511,7 +511,8 @@ function migrateGoods(game) {
   for (const c of game.countries) if (c.econ) for (const k in c.econ) fill(c.econ[k], k);
   if (game.worldMarket) for (const k in game.worldMarket) fill(game.worldMarket[k], k);
   for (const c of seed) seedNewIndustries(game, c);
-  for (const c of seedSvc) seedServices(game, c);
+  // A save older than the new goods too has no canned food or fine clothes in its markets to read the tiers from.
+  for (const c of seedSvc) seedServices(game, c, seed.includes(c));
   for (const c of seedPow) seedPower(game, c);
 }
 
@@ -537,21 +538,27 @@ function seedPower(game, c) {
 // A save made before the services (14m step 1): its people start to want them at once, so the shops, carriers,
 // banks, practices and servants are laid down where the townspeople are, as many as last month's demand would
 // keep busy, with hands from the province's jobless and its peasants (as seedNewIndustries does for goods).
-function seedServices(game, c) {
+function seedServices(game, c, beforeNewGoods) {
   const E = c.econ, D = E.D || {};
   const provs = provincesOf(game, c.id).filter(p => p.pops && p.buildings);
   if (!provs.length) return;
   // People buying at each tier, from goods only people buy: canned food (everyday), luxuries and fine clothes
   // (comforts and finery, two goods for two tiers).
   const q = (tier, g) => NEEDS[tier].reduce((s, gr) => s + (gr.goods.length === 1 && gr.goods[0] === g ? gr.q : 0), 0);
-  const Ne = Math.max(0, (D.cannedFood || 0) / q('everyday', 'cannedFood'));
+  let Ne = Math.max(0, (D.cannedFood || 0) / q('everyday', 'cannedFood'));
   const x = D.luxuries || 0, y = Math.max(0, (D.fineClothes || 0) - q('everyday', 'fineClothes') * Ne);
   const a1 = q('luxury', 'luxuries'), b1 = q('finery', 'luxuries'), a2 = q('luxury', 'fineClothes'), b2 = q('finery', 'fineClothes'), det = a1 * b2 - b1 * a2;
-  const Lc = Math.max(0, (x * b2 - b1 * y) / det), Lf = Math.max(0, (a1 * y - a2 * x) / det);
+  let Lc = Math.max(0, (x * b2 - b1 * y) / det), Lf = Math.max(0, (a1 * y - a2 * x) / det);
+  // A save from before the new goods (issue 318) bought neither, so the tiers are read as seedNewIndustries reads
+  // them: luxuries and appliances in the old single luxury basket, which is the comforts' place today.
+  if (beforeNewGoods) {
+    Lc = Math.max(0, (D.luxuries || 0) / OLD_LUXURY_NEEDS[0].q); Lf = 0;
+    Ne = Math.max(0, ((D.consumer || 0) - OLD_LUXURY_NEEDS[1].q * Lc) / q('everyday', 'consumer'));
+  }
   const want = {};
   for (const g of SERVICE_GOODS) want[g] = 0;
   for (const [tier, n] of [['everyday', Ne], ['luxury', Lc], ['finery', Lf]]) for (const gr of NEEDS[tier]) for (const g of gr.goods) if (g in want) want[g] += gr.q * n / gr.goods.length;
-  for (const p of provs) for (const b of p.buildings) { const tr = BUILDINGS[b.t].in.transport; if (tr) want.transport += tr * b.level * (E.prod || 1); }
+  for (const p of provs) for (const b of p.buildings) { const tr = BUILDINGS[b.t].in.transport; if (tr) want.transport += tr * b.level * (E.prod || 1) * (typeof haulFactor === 'function' ? haulFactor(p) : 1); }
   const rng = makeRng(game.seed + '|seed14m|' + c.id);
   for (const g of SERVICE_GOODS) {
     const t = PRODUCER_OF[g], def = BUILDINGS[t];
@@ -1507,10 +1514,19 @@ function planCountryEconomy(game, c, rng) {
 
   const cap = {};
   for (const r of RES_KEYS) cap[r] = provs.reduce((s, p) => s + (p.res[r] || 0), 0);
+  // Far from the capital and off the railways, goods need more carriage (13f step 2): the carriers a nation
+  // starts with are sized for its provinces' ways to the market, weighed by where its people live.
+  let haul = 1;
+  if (typeof reachPaths === 'function' && typeof haulAt === 'function' && provs.length > 1) {
+    const d = reachPaths(game, c, provs);
+    let w = 0, h = 0;
+    for (const p of provs) { w += p.pop || 0; h += (p.pop || 0) * haulAt(d.get(p.id)); }
+    if (w > 0) haul = h / w;
+  }
   let levels = {};
   for (let iter = 0; iter < 5; iter++) {
     const tot = Object.assign({}, D);
-    for (const b in levels) for (const g in BUILDINGS[b].in) tot[g] += levels[b] * BUILDINGS[b].in[g] * prod;
+    for (const b in levels) for (const g in BUILDINGS[b].in) tot[g] += levels[b] * BUILDINGS[b].in[g] * prod * (g === 'transport' ? haul : 1);
     const next = {};
     for (const g of GOOD_KEYS) {
       const b = PRODUCER_OF[g];
@@ -1710,6 +1726,9 @@ function tickProduction(game, warmup) {
     const occFac = 1 - 0.5 * occupationFactor(game, p);
     const harvFac = typeof harvestFactor === 'function' ? harvestFactor(p) : 1;
     const famWork = typeof famineFactor === 'function' ? famineFactor(p, false) : 1, famFarm = typeof famineFactor === 'function' ? famineFactor(p, true) : 1;
+    // Far from the market at the capital and off the railways, goods need more carriage (13f step 2, haulFactor).
+    const haul = typeof haulFactor === 'function' ? haulFactor(p) : 1;
+    let carry = 0;
     for (const b of p.buildings) {
       const bdef = BUILDINGS[b.t], def = recipeOf(b);
       let jw = 0, jf = 0;
@@ -1748,12 +1767,15 @@ function tickProduction(game, warmup) {
       b.inQ = {};
       const ins = E._inMap[def.key] || def.in;
       for (const g in ins) {
-        const q = ins[g] * scale;
+        let q = ins[g] * scale;
+        if (g === 'transport') { carry += q; q *= haul; }
         // What a works burns of its own make comes out of its own output, not out of the market.
         if (def.out[g]) { const u = Math.min(q, b.outQ[g]); b.outQ[g] -= u; E.S[g] -= u; continue; }
         b.inQ[g] = q; E.D[g] += q;
       }
     }
+    // The carriage its works buy a month at the recipe's rate: what a line nearer the market would save on.
+    p._carry = carry;
     const peasants = p.pops.peasants;
     const pCap = typeof peasantLandCap === 'function' ? peasantLandCap(p, c) : 1e12;
     const effPeasants = Number.isFinite(pCap) ? peasants / Math.hypot(1, peasants / pCap) : peasants;
@@ -2355,7 +2377,7 @@ function tickAccounts(game, warmup) {
       adoptMethods(game, c);
       invest(game, c, 'private');
       // The ministries build a railway or a port when it pays as well as a factory (infra.js), then factories.
-      if ((c.id !== game.player || E.autoInvest) && typeof investLines === 'function') investLines(game, c);
+      if ((c.id !== game.player || E.autoInvest || E.linePoint != null) && typeof investLines === 'function') investLines(game, c);
       if (c.id !== game.player || E.autoInvest) invest(game, c, 'state');
       if (c.id !== game.player) aiEconLevers(game, c);
     }
@@ -2739,8 +2761,10 @@ function prospectOf(c, t, prov, going, knownMat) {
     else rev += q * PP[g] * invCutOf(E, g) * bk * Math.sqrt(1 / Math.max(0.4, Math.min(1, fm[g] ?? ful[g] ?? 1)));
   }
   // What a works can do without (carriage; a service's own inputs) is not counted dearer when short.
+  // Far from the market, carriage costs more (13f step 2): investors see it in the province they weigh.
+  const haul = prov && typeof haulFactor === 'function' ? haulFactor(prov) : 1;
   const isSvc = def.kind === 'Services';
-  for (const g in ins) cost += ins[g] * P[g] * load * (boostAt(def.kind, g) ? (ful[g] ?? 1) : SOFT_GOODS[g] || isSvc ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? ful[g] ?? 1)));
+  for (const g in ins) cost += ins[g] * P[g] * load * (g === 'transport' ? haul : 1) * (boostAt(def.kind, g) ? (ful[g] ?? 1) : SOFT_GOODS[g] || isSvc ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? ful[g] ?? 1)));
   const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
   const price = constructionCost(c, t, false, knownMat) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(rec.i);
   const g0 = def._g0;
