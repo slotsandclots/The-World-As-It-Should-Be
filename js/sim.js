@@ -1862,6 +1862,8 @@ const SYSTEMS = [
   { id: 'colonize', every: RHYTHM.MONTH, run(game) { if (typeof tickColonize === 'function') tickColonize(game); } },
   { id: 'refugees', every: RHYTHM.MONTH, run(game) { if (typeof tickRefugees === 'function') tickRefugees(game); } },
   { id: 'society', every: RHYTHM.MONTH, run: game => tickSociety(game) },
+  // Ages per province: births grow up, the working age grows old, the old die (ages.js).
+  { id: 'ages', every: RHYTHM.MONTH, run(game) { if (typeof tickAges === 'function') tickAges(game); } },
   // The churches' money and the schools: who pays for which schoolrooms, who is taught (faith.js).
   { id: 'faith', every: RHYTHM.MONTH, run(game) { if (typeof tickFaith === 'function') tickFaith(game); } },
   // Who trades with whom: accounting on this month's trade, read before any bloc membership changes (tradeflows.js).
@@ -2677,6 +2679,7 @@ function serializeGame(game, opts) {
       gv: p.grievance == null ? undefined : p.grievance, ex: p.excl == null ? undefined : [p.excl, p.voteExcl || 0],
       // The control held over the last year and its causes (control.js), which the map's "slipping" marks read.
       cw: p._ctlWas == null ? undefined : [p._ctlWas, p._ctlWasOwner, p._ctlWasWhy || null],
+      ag: typeof agesForSave === 'function' ? agesForSave(p) : undefined,
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
@@ -2843,6 +2846,8 @@ function deserializeGame(str) {
     if (e.cw) { p._ctlWas = e.cw[0]; p._ctlWasOwner = e.cw[1]; if (e.cw[2]) p._ctlWasWhy = e.cw[2]; }
     if (e.gv != null) p.grievance = e.gv;
     if (e.ex) { p.excl = e.ex[0]; p.voteExcl = e.ex[1]; }
+    // Ages per province (ages.js); an older save has none, and its provinces start from the nation's old.
+    if (e.ag && typeof agesFromSave === 'function') agesFromSave(p, e.ag);
     if (p.housing != null && typeof urbanPop === 'function') {
       const o = urbanPop(p) / Math.max(1, p.housing);
       p.occupancy = o;
