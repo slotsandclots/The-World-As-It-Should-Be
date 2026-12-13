@@ -711,13 +711,14 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     c.laws.competition = 'antitrust';
     const rival = c.firms.find(x => x !== f && (x._out[gk] || 0) > 0) || null;
     const barred = rival ? mergerBarred(g, c, f, rival) : null;
-    const lv0 = c.firms.reduce((s, x) => s + x.levels, 0), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
     c.treasury = Math.max(c.treasury, 1e6);
     const sue = performAction(g, c, 'firm', 'breakup', f);
     const suing = !!f.suit;
     firmAccounts(g, c); trustQuarter(g, c, c.firms, firmRng(g));
     const holdInCourt = f.trust && f.trust[t] ? f.trust[t].hold : 0;
     f.suit.at = g.month;
+    // Counted just before the ruling: the month's accounts can hand a firm a level its works just finished.
+    const lv0 = c.firms.reduce((s, x) => s + x.levels, 0), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
     // The month's fees go to the lawyers' savings: the firms' cash falls by exactly what the pool gains.
     const pool0 = c.econ.investPool;
     firmSuits(g, c);
