@@ -137,6 +137,14 @@ function voterIdeo(game, c) {
   };
 }
 
+// The charisma the crown shows the public: a monarch still a child (houses.js) has no public manner yet,
+// and counts as an ordinary one until they come of age.
+function crownCharisma(c) {
+  const m = c.monarch;
+  if (!m || !m.skills) return 5;
+  return m.age < (typeof HOUSE !== 'undefined' ? HOUSE.MAJORITY : 16) ? 5 : m.skills.cha;
+}
+
 // Regime-specific dynamic legitimacy terms feeding tickCountry's legT and UI breakdowns.
 function regimeLegitimacyParts(game, c) {
   const parts = [];
@@ -159,8 +167,11 @@ function regimeLegitimacyParts(game, c) {
     if (secDrag < -0.2) parts.push(['Secularization from literacy', secDrag]);
   } else if (c.gov === 'constMonarchy' && c.monarch) {
     const pop = c.crownPop == null ? 60 : c.crownPop;
-    const crownTerm = clamp((c.monarch.skills.cha - 5) * 2.2 + (pop - 55) * 0.22, -10, 12);
+    const crownTerm = clamp((crownCharisma(c) - 5) * 2.2 + (pop - 55) * 0.22, -10, 12);
     parts.push(['Crown popularity', crownTerm]);
+  } else if (c.gov === 'absMonarchy') {
+    // The succession (houses.js): a child on the throne, a throne with no heir.
+    if (typeof crownLegitimacyParts === 'function') for (const p of crownLegitimacyParts(game, c)) parts.push(p);
   } else if (c.gov === 'fascist') {
     const warBonus = typeof isAtWar === 'function' && isAtWar(game, c.id) ? (c.warMomentum || 0) * 10 : 0;
     const cult = clamp(((c.leader && c.leader.skills ? c.leader.skills.cha : 5) - 5) * 2 + ((c.leader && c.leader.renown) || 0) * 0.12 + warBonus, -12, 14);
@@ -370,7 +381,7 @@ const REGIME_ACTIONS = registerActionTable('regime', {
     desc: 'The monarch tours the provinces (0.06% of GDP). Raises Crown popularity (+10) and legitimacy (+4).',
     check: (game, c) => (c.gov !== 'constMonarchy' || !c.monarch ? 'hidden' : null),
     run(game, c) {
-      const bonus = c.monarch && c.monarch.skills ? Math.round((c.monarch.skills.cha - 5) * 0.6) : 0;
+      const bonus = c.monarch && c.monarch.skills ? Math.round((crownCharisma(c) - 5) * 0.6) : 0;
       c.crownPop = clamp((c.crownPop == null ? 60 : c.crownPop) + 10 + bonus, 10, 100);
       adjust(c, { legitimacy: 4 + Math.max(0, bonus), approval: 2 });
       return `${c.monarch.name} is warmly received across the realm. Crown popularity rises.`;
@@ -581,7 +592,7 @@ function tickRegimes(game, c) {
   if (c.coupProofMonths > 0) c.coupProofMonths = Math.max(0, countdown(c.coupProofMonths));
   // Constitutional monarchy: Crown popularity drifts with the monarch's charisma and national stability.
   if (c.gov === 'constMonarchy' && c.monarch) {
-    const target = clamp(52 + (c.monarch.skills.cha - 5) * 4 + (c.stability - 50) * 0.25, 15, 95);
+    const target = clamp(52 + (crownCharisma(c) - 5) * 4 + (c.stability - 50) * 0.25, 15, 95);
     c.crownPop = (c.crownPop == null ? target : c.crownPop) + (target - (c.crownPop == null ? target : c.crownPop)) * smooth(0.04);
   }
   // Evaluate active Five-Year Plan at its deadline.
