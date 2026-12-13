@@ -2024,6 +2024,8 @@ function tickProduction(game, warmup) {
     // [freight hook, 14o step 2] The carriers' purchases for last month's trade (freight.js): the crews' and dockers'
     // carriage, and the coal, oil and fodder their ships, trains and wagons burned, paid out of the carriage.
     if (E.freightD) for (const g in E.freightD) E.D[g] += E.freightD[g] || 0;
+    // [fleet hook, 14o step 3] The shipyards' purchases for the ships on the stocks (fleets.js), paid from the owners' fund.
+    if (E.yardBuy) for (const g in E.yardBuy) if (E.yardBuy[g] > 0) E.D[g] += E.yardBuy[g] / P[g];
     if (!warmup && E.stockBuy && E.statePool > 1000) {
       E.stockPending = E.stockPending || {};
       E.stockpile = E.stockpile || {};
@@ -2321,7 +2323,7 @@ function tickAccounts(game, warmup) {
     // province's share is paid to the laborers there and hires hands: as many as the money pays at a laborer's
     // going wage in the nation's farms, mines and forests. The hands are taken on next month, from the
     // province's jobless and peasants, like any job.
-    E.sitePot = (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0)) * rw + (SP.site || 0); // schoolrooms built and kept (faith.js)
+    E.sitePot = (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0) + (E.yardWage || 0)) * rw + (SP.site || 0); // schoolrooms built and kept (faith.js)
     // Where no laborer works a farm, mine or forest, the going wage per head of unskilled weight; failing that,
     // what a peasant's plot gives (what a hand would give up to come).
     E.sitePay = Math.max(1e-6, E.labPay > 0 ? E.labPay : E.wageW > 0 ? E.wageW : (E.incType && E.incType.peasants) || 0);
@@ -2329,8 +2331,9 @@ function tickAccounts(game, warmup) {
     // The hands on public works: their work is output.
     const pwOut = (E.pwHired || 0) * (E.pwPay || 0);
     // (The care the health budget buys is counted where it is given: the practices' output, 14m step 2.)
-    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
-    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
+    // (The shipwrights' wages, fleets.js, are building-site work like construction's.)
+    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + (E.yardWage || 0) + pwOut;
+    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + (E.yardWage || 0) + pwOut;
     // Pensions owed by law come first (social-reform laws, step 1); what is left is relief for the poor.
     // Welfare below what the pensions cost pays them only in part.
     const PO = pensionOwed(c);
