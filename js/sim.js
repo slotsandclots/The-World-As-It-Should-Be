@@ -1917,6 +1917,8 @@ const SYSTEMS = [
   { id: 'firms', every: RHYTHM.MONTH, run(game) { if (typeof tickFirms === 'function') tickFirms(game); } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
+  // Who holds which class (classmix.js): each class's own mix of peoples and faiths, fitted to the province's.
+  { id: 'classmix', every: RHYTHM.MONTH, run(game) { if (typeof tickClassMix === 'function') tickClassMix(game); } },
   // Families to follow (households.js): the month read into a few named households' lives. Their own random
   // stream; nothing outside game.households changes.
   { id: 'households', every: RHYTHM.MONTH, run(game) { if (typeof tickHouseholds === 'function') tickHouseholds(game); } },
@@ -2677,6 +2679,8 @@ function serializeGame(game, opts) {
       gv: p.grievance == null ? undefined : p.grievance, ex: p.excl == null ? undefined : [p.excl, p.voteExcl || 0],
       // The control held over the last year and its causes (control.js), which the map's "slipping" marks read.
       cw: p._ctlWas == null ? undefined : [p._ctlWas, p._ctlWasOwner, p._ctlWasWhy || null],
+
+      cm: typeof classMixForSave === 'function' ? classMixForSave(p) : undefined,
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
@@ -2813,6 +2817,7 @@ function deserializeGame(str) {
     if (e.un != null) p.uni = e.un;
     if (e.se != null) p.sec = e.se;
     if (e.re) p.rel = e.re;
+    if (typeof classMixFromSave === 'function') classMixFromSave(p, e.cm);
     p.core = e.core === undefined ? p.owner : e.core;
     p.designation = e.des || null;
     p.state = e.st == null ? null : e.st;

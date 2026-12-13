@@ -12148,6 +12148,61 @@ test('spheres of influence: influence from debts, trade and ties; spheres and gr
   assert(r.gp2 === r.n2, 'a running world keeps the same number of great powers: ' + [r.gp2, r.n2]);
   assert(r.ratio.out <= 1 + 1e-9 && r.ratio.in >= 1 - 1e-9, 'the great-power ambition measures against the ranking that seats great powers: ' + JSON.stringify(r.ratio));
   assert(!r.bad.length, r.bad.join('; '));
+
+// Who holds which class (classmix.js; "People with lives of their own", step 1).
+test('who holds which class: each class keeps its own mix of peoples and faiths, summing to the province', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('classmix1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    play(g, 36);
+    const out = { tables: 0, mixed: 0, worst: 0, bad: [] };
+    // The province's mix is the sum of its classes', head for head.
+    const sums = p => {
+      let tot = 0; for (const t of POP_KEYS) tot += p.pops[t] || 0;
+      const o = { cult: {}, rel: {} };
+      for (const dim of ['cult', 'rel']) for (const t of POP_KEYS) { const m = classMixOf(p, t, dim); for (const k in m) o[dim][k] = (o[dim][k] || 0) + m[k] * (p.pops[t] || 0) / tot; }
+      return o;
+    };
+    for (const p of g.world.provinces) {
+      if (!p.pops || !p.cult) continue;
+      if (Object.keys(p.cult).length > 1) out.mixed++;
+      if (!p.cm) continue;
+      out.tables++;
+      const S = sums(p);
+      for (const dim of ['cult', 'rel']) for (const k in p[dim]) out.worst = Math.max(out.worst, Math.abs((S[dim][k] || 0) - p[dim][k]));
+      for (const tab of [p.cm.cu, p.cm.fa]) if (tab) {
+        if (tab.k.length > CLASS_MIX.CULTS) out.bad.push('too many named');
+        for (const t in tab.s) { const sum = tab.s[t].reduce((a, b) => a + b, 0); if (!(Math.abs(sum - 1) < 1e-9) || tab.s[t].some(x => !(x >= 0))) out.bad.push(p.name + ' ' + t + ' ' + tab.s[t]); }
+      }
+    }
+    // A province of one people and one faith keeps no table: every class reads the province's mix.
+    const pure = g.world.provinces.find(p => p.pops && p.cult && Object.keys(p.cult).length === 1 && p.rel && Object.keys(p.rel).length === 1);
+    out.pure = !pure || (!pure.cm && classMixOf(pure, 'clerks', 'cult') === pure.cult);
+    // A people that arrives and joins the largest few is given its share of every class.
+    const p = g.world.provinces.find(q => q.cm && q.cm.cu);
+    const newcomer = g.cultures.length - 1;
+    p.cult[newcomer] = 0.5; p.cult = normShares(p.cult);
+    tickClassMix(g);
+    out.arrived = p.cm.cu.k.includes(newcomer) && nationClassMix(g, g.countries[p.owner], 'peasants', 'cult').length > 1 && Math.abs(classMixOf(p, 'workers', 'cult')[newcomer] - p.cult[newcomer]) < 1e-6;
+    // A save carries the tables; a save from before them loads and makes them from the province's mix.
+    const d = JSON.parse(serializeGame(g));
+    const back = deserializeGame(JSON.stringify(d));
+    const bp = back.world.provinces[p.id];
+    out.saved = !!(bp.cm && bp.cm.cu && bp.cm.cu.k.join() === p.cm.cu.k.join() && Math.abs(bp.cm.cu.s.clerks[0] - p.cm.cu.s.clerks[0]) < 1e-4);
+    for (const e of d.provEcon) delete e.cm;
+    const old = deserializeGame(JSON.stringify(d));
+    out.oldNone = old.world.provinces.every(q => !q.cm);
+    play(old, 1);
+    out.oldMade = old.world.provinces.filter(q => q.cm).length > 0 && __sane(old).length === 0;
+    // A snapshot carries them to the page.
+    const snap = structuredClone(snapshotGame(g));
+    out.snap = !!(snap.provs[p.id].cm && snap.provs[p.id].cm.cu.k.join() === p.cm.cu.k.join());
+    return out;
+  })()`);
+  assert(r.mixed > 0 && r.tables > 0, 'some provinces hold more than one people: ' + JSON.stringify(r));
+  assert(r.worst < 1e-9, 'the classes sum to the province mix: worst ' + r.worst);
+  assert(r.bad.length === 0, r.bad.slice(0, 5).join('; '));
+  for (const k of ['pure', 'arrived', 'saved', 'oldNone', 'oldMade', 'snap']) assert(r[k], 'class mix: ' + k + ' ' + JSON.stringify(r));
 });
 
 let failed = 0;
