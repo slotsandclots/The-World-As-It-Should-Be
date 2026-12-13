@@ -1553,6 +1553,7 @@ Object.assign(UI, {
     h += `<div class="card">${this.nationHeader(t)}${tCw ? (() => { const oppId = (tCw.a.includes(t.id) ? tCw.b : tCw.a)[0]; const opp = oppId != null ? g.countries[oppId] : null; const canSend = !tCw.a.includes(c.id) && !tCw.b.includes(c.id); return `<div class="alert warn small" style="margin-top:6px"><b>${esc(tCw.name)}:</b> fighting ${opp ? `<a href="#" data-act="select" data-id="${opp.id}">${esc(opp.name)}</a>` : 'rivals'} (war score ${fmtSigned(warScore(g, tCw, t.id), 0)}).${canSend ? ' You can send arms and funds below.' : ''}</div>`; })() : ''}${typeof kinNations === 'function' && g.families && kinNations(g, c, t) ? `<div class="small good" style="margin-top:4px">Kin: our peoples are both of the ${esc(g.families[g.cultures[c.culture].family].name)}.</div>` : ''}${(() => { const a = claimsOn(g, c, t.id), b = claimsOn(g, t, c.id); return a || b ? `<div class="alert warn small" style="margin-top:6px">${a ? `${a} province${a > 1 ? 's' : ''} of theirs are home to our people. ` : ''}${b ? `${b} of ours are home to theirs. ` : ''}Nationalists on both sides want borders redrawn.</div>` : ''; })()}${(() => { const cr = typeof crisisOf === 'function' ? crisisOf(g, t.id) : null; if (!cr) return ''; const b = crisisBrief(g, cr); return `<div class="alert warn small" style="margin-top:6px"><b>Crisis over ${esc(b.object)}:</b> ${esc(b.claimant)} (with ${b.a.length - 1} other${b.a.length === 2 ? '' : 's'}) against ${esc(b.protector)} (with ${b.b.length - 2} other${b.b.length === 3 ? '' : 's'}). Temperature ${b.heat} of 100, stage ${b.stage} of ${b.stages}.</div>`; })()}</div>`;
     h += `<div class="card">${bar('Relations with us', (rel + 100) / 2, { text: Math.round(rel), color: rel < -30 ? 'var(--bad)' : rel > 30 ? 'var(--good)' : 'var(--warn)' })}
       <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div>${this.dynastyLineHtml ? this.dynastyLineHtml(g, c, t) : ''}${this.memoryHtml(g, c, t)}${this.pairLoansHtml(g, c, t)}</div>`;
+    h += this.warReasonsHtml(g, c, t);
     const ratio = strength(c) / Math.max(0.01, strength(t));
     h += `<div class="card grid2">
       <div class="kv"><span>Population</span><span>${fmtPop(t.pop)}</span></div>
@@ -1582,6 +1583,28 @@ Object.assign(UI, {
     for (const { a, reason } of diploActionList(g, c, t)) h += this.actionBtn(c, 'diplo', a, reason, `data-target="${t.id}"`);
     for (const { a, reason } of empireActionList(g, c, t)) h += this.actionBtn(c, 'empire', a, reason, `data-target="${t.id}"`);
     return h + '</div></div>';
+  },
+
+  // Why they would go to war with us, as our embassy reports it (waraims.js): each reason with what it weighs,
+  // the reasons holding them back, and what stops them today.
+  warReasonsHtml(g, c, t) {
+    if (typeof warReasonsAgainst !== 'function' || atWarWith(g, c.id, t.id)) return '';
+    const W = warReasonsAgainst(g, t, c);
+    if (!W) return '';
+    const R = W.reasons;
+    const real = R.pro.filter(x => !WAR_PUSHERS[x.k]), push = R.pro.filter(x => WAR_PUSHERS[x.k]);
+    if (!real.length && !push.length && !W.held.length) return '';
+    const line = (x, cls) => `<div class="kv small"><span class="${cls}">${esc(x.label.charAt(0).toUpperCase() + x.label.slice(1))}</span><span class="${cls}">${cls === 'good' ? '−' + Math.round(x.w * 100) + '%' : '+' + x.w.toFixed(2)}</span></div>`;
+    const yearly = 1 - Math.pow(1 - Math.min(0.99, W.p), RHYTHM.YEAR);
+    const aim = W.aim && WAR_AIM_KINDS[W.aim.kind] ? WAR_AIM_KINDS[W.aim.kind].name : '';
+    let h = `<div class="card"><h3>Why ${esc(t.name)} might go to war with us</h3>
+      <p class="small muted" style="margin:2px 0 6px">What our embassy reports: their reasons for a war on us, who pushes for it at home, and what holds them back. Bad blood between our governments (relations ${Math.round(R.rel)}) multiplies the reasons by ${R.hostility.toFixed(1)}.</p>`;
+    if (real.length) h += `<div class="small"><b>What they would want from us</b></div>` + real.map(x => line(x, 'bad')).join('');
+    if (push.length) h += `<div class="small" style="margin-top:4px"><b>Who pushes at home</b></div>` + push.map(x => line(x, 'warn')).join('');
+    if (R.con.length) h += `<div class="small" style="margin-top:4px"><b>What holds them back</b></div>` + R.con.map(x => line(x, 'good')).join('');
+    h += W.held.length ? `<div class="small muted" style="margin-top:6px">They will not attack us now: ${esc(W.held.join('; '))}.</div>`
+      : `<div class="small ${yearly > 0.1 ? 'bad' : 'warn'}" style="margin-top:6px">Nothing stops them now: about a ${Math.max(1, Math.round(yearly * 100))}% chance of war within a year${aim ? `, and their aim would be: ${esc(aim.toLowerCase())}` : ''}.</div>`;
+    return h + '</div>';
   },
 
   // Spheres of influence (spheres.js): whose sphere a nation is in, the powers with a hold on it and the ties behind

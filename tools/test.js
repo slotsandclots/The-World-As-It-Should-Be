@@ -11446,6 +11446,145 @@ test('the 1900 start: crowns and property franchises, real countries on Earth, n
   assert(/^absMonarchy none secret persecution/.test(E.RU) && /^constMonarchy property/.test(E.JP) && /^junta none/.test(E.MX) && /^democracy universal \w+ restricted/.test(E.US) && /^constMonarchy universal/.test(E.DE), 'Earth\'s real countries start as they stood in 1900: ' + JSON.stringify(E));
 });
 
+test('war aims: AI wars come from named reasons that other systems measure, carry their aim and shape the peace', () => {
+  const r = run(`(() => {
+    const g = createGame('aims-1', { size: 'small', countries: 8 });
+    for (let m = 0; m < 4; m++) { tick(g); g.pending.length = 0; }
+    // Two neighbours, neither the player, the first with a province of the second on its border.
+    let a = null, b = null, border = null;
+    for (const x of g.countries) {
+      if (!x.alive || x.id === g.player || a) continue;
+      for (const n of getNeighbors(g, x.id)) {
+        const y = g.countries[n];
+        if (!y.alive || y.id === g.player) continue;
+        const p = g.world.provinces.find(q => q.owner === y.id && q.neighbors.some(k => g.world.provinces[k].owner === x.id));
+        if (p) { a = x; b = y; border = p; break; }
+      }
+    }
+    a.allies = a.allies.filter(id => id !== b.id); b.allies = b.allies.filter(id => id !== a.id);
+    a.claims = []; a.extDebt = {}; b.extDebt = {}; a.leader.demagogue = false; a.gov = 'fascist';
+    if (a.movements && a.movements.nationalist) a.movements.nationalist.support = 0;
+    g.chronicle = [];
+    const ks = R => R.pro.map(x => x.k);
+    const base = warReasons(g, a, b);
+    const p0 = warWill(g, a, b, 2).p;
+    // Kin and claims.
+    a.claims = [border.id];
+    const withClaim = warReasons(g, a, b), claimAim = warAimOf(g, a, b, withClaim);
+    const p1 = warWill(g, a, b, 2).p;
+    a.claims = [];
+    // A good we cannot get that they have to spare, and then ban.
+    const gk = 'coal';
+    a.econ.fulfill[gk] = 0.3; a.econ.D[gk] = Math.max(a.econ.D[gk] || 0, 1e6); b.econ.S[gk] = (b.econ.D[gk] || 0) + 1e6;
+    const good = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    b.econ.exportBans = b.econ.exportBans || {}; b.econ.exportBans[gk] = true;
+    const banned = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    delete b.econ.exportBans[gk];
+    // Their embargo on selling it to us (embargo.js) counts once it is in force, and even when they have none to spare.
+    const em = declareEmbargo(g, b, a, gk, 'sell');
+    const emPending = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    g.month += 1;
+    const embargoed = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    const spareS = b.econ.S[gk]; b.econ.S[gk] = b.econ.D[gk] || 0;
+    const emNoSpare = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    g.embargoes = g.embargoes.filter(e => e !== em);
+    const noSpare = warReasons(g, a, b).pro.find(x => x.k === 'good');
+    b.econ.S[gk] = spareS; g.month -= 1;
+    a.econ.fulfill[gk] = 1;
+    // A debt they defaulted on.
+    b.extDebt[a.id] = a.gdp * 0.05; b.extDefaulted = g.month;
+    const debt = warReasons(g, a, b).pro.find(x => x.k === 'debt');
+    const debtAim = warAimOf(g, a, b, warReasons(g, a, b));
+    b.extDebt = {}; b.extDefaulted = null;
+    // Who pushes at home: a demagogue.
+    a.leader.demagogue = true; const dem = ks(warReasons(g, a, b)).includes('demagogue'); a.leader.demagogue = false;
+    // Reasons against: trade with them and free voters.
+    const gi = GOOD_KEYS.indexOf('grain');
+    g._flowAvg = g._flowAvg || {}; g._flowAvg[a.id + ':' + b.id + ':' + gi] = [1, monthlyOf(a.gdp) * 0.05];
+    const trade = warReasons(g, a, b).con.find(x => x.k === 'trade');
+    const pTrade = warWill(g, a, b, 2).p;
+    delete g._flowAvg[a.id + ':' + b.id + ':' + gi];
+    a.gov = 'democracy'; const voters = warReasons(g, a, b).con.some(x => x.k === 'voters'); a.gov = 'fascist';
+    // Systems still being built are read behind guards: a dynastic claim, a client drifting to a rival.
+    // A dynastic claim in the royal marriages' shape counts only when it is a cause: a passed-over line, not blood
+    // married into a house that still reigns.
+    // The real functions, where those systems are merged, are put back afterwards (a function declared in a script
+    // cannot be deleted from the global object, so a stub would stay for every later test).
+    const realFn = {}; for (const k of ['dynasticClaim', 'influenceOf', 'influencesOver', 'spherePatron']) realFn[k] = typeof globalThis[k] === 'function' ? globalThis[k] : null;
+    const restoreFn = k => { if (realFn[k]) globalThis[k] = realFn[k]; else delete globalThis[k]; };
+    globalThis.dynasticClaim = () => ({ strength: 0.8, cause: true, reigning: false, why: 'our queen is the last of their old line' });
+    const crown = warReasons(g, a, b).pro.find(x => x.k === 'crown');
+    globalThis.dynasticClaim = () => ({ strength: 1, cause: false, reigning: true, why: 'our prince stands first in their blood' });
+    const kinOnly = warReasons(g, a, b).pro.some(x => x.k === 'crown');
+    restoreFn('dynasticClaim');
+    // The arms lobby: the named firms that live on the army's orders (contracts.js), not their bare output.
+    const keepLobby = armsLobby;
+    armsLobby = () => ({ firms: [{ f: { name: 'Testworks Arsenal' }, share: 0.4, jobs: 800 }], jobs: 320, orders: 1, ofGdp: 0.005 });
+    const arms = warReasons(g, a, b).pro.find(x => x.k === 'arms');
+    armsLobby = () => ({ firms: [], jobs: 0, orders: 0, ofGdp: 0 });
+    const noLobby = warReasons(g, a, b).pro.some(x => x.k === 'arms');
+    armsLobby = keepLobby;
+    globalThis.influenceOf = (game, p, c) => ({ total: p === a.id ? 30 : 5 });
+    const third = g.countries.find(x => x.alive && x.id !== a.id && x.id !== b.id).id;
+    globalThis.influencesOver = () => [{ id: a.id, inf: 30 }, { id: third, inf: 28 }];
+    globalThis.spherePatron = (game, id) => id === b.id ? a.id : null;
+    const client = warReasons(g, a, b).pro.find(x => x.k === 'client');
+    // A nation in a third power's sphere is no client of ours, however much influence we hold there.
+    globalThis.spherePatron = (game, id) => id === b.id ? third : null;
+    const notOurs = warReasons(g, a, b).pro.some(x => x.k === 'client');
+    restoreFn('influenceOf'); restoreFn('influencesOver'); restoreFn('spherePatron');
+    globalThis.dynasticClaim = () => { throw new Error('not yet'); };
+    const safe = warReasons(g, a, b).pro.every(x => x.k !== 'crown');
+    restoreFn('dynasticClaim');
+    // The AI's decision uses the will, and the war carries the aim into the news and the record.
+    a.claims = [border.id];
+    const keep = warWill;
+    warWill = (game, x, y, ratio, ap) => Object.assign(keep(game, x, y, ratio, ap), { p: x === a && y === b ? 1 : 0 });
+    for (const w of g.wars.slice()) if (w.a.includes(a.id) || w.b.includes(a.id) || w.a.includes(b.id) || w.b.includes(b.id)) endWar(g, w, 'peace');
+    delete g.truces[truceKey(a.id, b.id)];
+    a.stability = 70; a.monthsInRegime = 24; a.overlord = null; b.overlord = null; a.army = b.army * 6 + 50000; a.actionWaits = {};
+    if (a.waits) a.waits = {};
+    setRel(g, a.id, b.id, -90);
+    tickDiplomacy(g);
+    warWill = keep;
+    const war = g.wars.find(w => w.a[0] === a.id && w.b.includes(b.id));
+    const news = g.log.slice(-40).map(n => n.text).find(t => /bring its people/.test(t) && t.includes(a.name));
+    const rec = (g.chronicle || []).find(x => x.t === 'war' && x.d && x.d.aim);
+    // The peace follows the aim: the claimed province first.
+    const terms = war ? aimTerms(g, war, a.id, b.id, { provinces: 1, reparations: false }, 40) : null;
+    const before = border.owner;
+    if (terms) applyPeaceTerms(g, a.id, b.id, terms);
+    const took = border.owner === a.id;
+    const debtTerms = war ? aimTerms(g, Object.assign({}, war, { aim: { kind: 'debt', by: a.id, on: b.id } }), a.id, b.id, { provinces: 1, reparations: false }, 40) : null;
+    const crownTerms = war ? aimTerms(g, Object.assign({}, war, { aim: { kind: 'crown', by: a.id, on: b.id } }), a.id, b.id, { provinces: 1 }, 60) : null;
+    const defender = war ? aimTerms(g, war, b.id, a.id, { provinces: 1 }, 40) : null;
+    return { base: ks(base), p0, p1, claim: ks(withClaim).includes('claims'), claimAim, good: good && [good.good, good.w], banned: banned && banned.w, debt: !!debt, debtAim: debtAim.kind, dem, trade: !!trade, pTrade,
+      voters, crown: crown && [crown.w, crown.label], kinOnly, arms: arms && [arms.w, arms.label], noLobby, client: client && client.w, notOurs, safe,
+      emPending: emPending && emPending.w, embargoed: embargoed && [embargoed.w, embargoed.label], emNoSpare: emNoSpare && [emNoSpare.w, emNoSpare.label], noSpare: !!noSpare, war: !!war, aim: war && war.aim, news: !!news, rec: rec && rec.d.aim, stat: g.stats.warAims, terms, before, took, debtTerms, crownTerms, defender, border: border.id };
+  })()`);
+  const J = JSON.stringify(r);
+  assert(r.claim && r.claimAim.kind === 'claims' && r.claimAim.prov === r.border, 'our people across the border are a reason, and the aim names the province: ' + J);
+  assert(r.p1 > r.p0 * 1.5, 'a claim makes war more likely: ' + J);
+  assert(r.good && r.good[0] === 'coal' && r.good[1] > 0 && r.banned > r.good[1], 'a good we cannot get is a reason, more so when they ban its export: ' + J);
+  assert(r.debt && r.debtAim === 'debt', 'a defaulted debt is a reason and an aim: ' + J);
+  assert(r.dem, 'a demagogue in power pushes: ' + J);
+  assert(r.trade && r.pTrade < r.p0, 'the trade a war would end holds them back: ' + J);
+  assert(r.voters, 'free voters hold a government back: ' + J);
+  assert(r.embargoed && r.embargoed[0] > r.emPending && /they embargo it/.test(r.embargoed[1]), 'their embargo, once in force, makes a good we lack a stronger reason, named: ' + J);
+  assert(r.emPending === r.good[1], 'an embargo not yet in force changes nothing: ' + J);
+  assert(r.emNoSpare && /they embargo it/.test(r.emNoSpare[1]) && !/to spare/.test(r.emNoSpare[1]) && !r.noSpare, 'an embargoed good counts even when they have none to spare, and only then: ' + J);
+  assert(r.crown && r.crown[0] > 0 && /last of their old line/.test(r.crown[1]) && !r.kinOnly, 'a dynastic claim counts when it is a cause, not for blood married into a reigning house: ' + J);
+  assert(r.arms && r.arms[0] > 0 && /Testworks Arsenal/.test(r.arms[1]) && !r.noLobby, 'the arms lobby is the firms living on the army\'s orders: ' + J);
+  assert(r.client > 0, 'spheres are read when they exist: ' + J);
+  assert(!r.notOurs, 'a nation in a third power\'s sphere is no client of ours: ' + J);
+  assert(r.safe, 'a missing or failing reader counts as nothing: ' + J);
+  assert(r.war && r.aim && r.aim.kind === 'claims' && r.news && r.rec === 'claims' && r.stat.claims >= 1, 'the AI declares war with its aim, named in the news and the record: ' + J);
+  assert(r.terms && r.terms.prefer && r.terms.prefer[0] === r.border && r.took, 'the peace hands over the province the war was for: ' + J);
+  assert(r.debtTerms.reparations && !r.debtTerms.provinces, 'a war for a debt asks reparations: ' + J);
+  assert(r.crownTerms.subjugate, 'a war for a crown, won well, makes them a subject: ' + J);
+  assert(!r.defender.prefer && !r.defender.aim, 'a defender who wins asks as before: ' + J);
+});
+
 test('embargoes, trade agreements and blockades cut real supplies pair by pair (17 step 4)', () => {
   const r = run(`(() => {
     // The pair-by-pair sharing gives the pool's own answer when nothing restricts it, and respects cuts and quotas.
