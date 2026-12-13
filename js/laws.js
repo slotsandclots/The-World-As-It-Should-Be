@@ -41,9 +41,9 @@ const LAW_CATS = {
     name: 'Church and state', opts: {
       // The clergy's view of these laws comes from what they do to the church's tithes, grants and schools
       // (faith.js churchPull), not from fixed points.
-      secular: { name: 'Secular state', desc: 'Religion is a private matter. The church lives on what the devout give (about 0.8% of their income). Where the state runs schools, it takes over the church\'s schoolrooms over about two years.', fx: { intelligentsia: 5, minorities: 4 }, pos: [-0.3, -0.3] },
-      tolerant: { name: 'Freedom of worship', desc: 'All faiths are tolerated. Believers give to their church as they choose (about 1.2% of their income); it keeps the schools it can pay for.', fx: {}, pos: [0, 0] },
-      state: { name: 'State church', desc: 'One faith, funded and favored by the state, which collects a church tax of 2.5% of believers\' income for it. With restricted or persecuting citizenship, believers of other faiths are hounded, and some leave for a country of their own faith; the church\'s schools take only children of its faith.', fx: { intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
+      secular: { name: 'Secular state', desc: 'Religion is a private matter. The church lives on what the devout give (about 1.2% of their income). Where the state runs schools, it takes over the church\'s schoolrooms over about two years.', fx: { intelligentsia: 5, minorities: 4 }, pos: [-0.3, -0.3] },
+      tolerant: { name: 'Freedom of worship', desc: 'All faiths are tolerated. Believers give to their church as they choose (about 2% of their income); it keeps the schools it can pay for.', fx: {}, pos: [0, 0] },
+      state: { name: 'State church', desc: 'One faith, funded and favored by the state, which collects a church tax of 3.5% of believers\' income for it. With restricted or persecuting citizenship, believers of other faiths are hounded, and some leave for a country of their own faith; the church\'s schools take only children of its faith.', fx: { intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
     },
   },
   labor: {

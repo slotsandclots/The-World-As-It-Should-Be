@@ -2031,8 +2031,8 @@ function tickAccounts(game, warmup) {
     E.siteHands = E.sitePot / E.sitePay;
     // The hands on public works: their work is output.
     const pwOut = (E.pwHired || 0) * (E.pwPay || 0);
-    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut + (SP.out || 0);
-    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut + (SP.out || 0);
+    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
+    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
     // Pensions owed by law come first (social-reform laws, step 1); what is left is relief for the poor.
     // Welfare below what the pensions cost pays them only in part.
     const PO = pensionOwed(c);

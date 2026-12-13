@@ -33,8 +33,8 @@
 
 const CHURCH = {
   // The share of believers' income that reaches the church, by the church law.
-  TITHE: { state: 0.025, tolerant: 0.012, secular: 0.008 },
-  SCHOOL_SHARE: 0.35,   // of its tithes, what the church puts into its own schools
+  TITHE: { state: 0.035, tolerant: 0.02, secular: 0.012 },
+  SCHOOL_SHARE: 0.25,   // of its tithes, what the church puts into its own schools
   RESERVE: 6,           // months of spending it keeps in hand
   CLERGY_TEACH: 0.6,    // of the church's teachers, the share who are clergy; the rest are lay clerks it hires
   PURSE_MONTHS: 60,     // the clergy judge the church's income against what it had over about five years
@@ -318,7 +318,8 @@ function tickSchools(game, c, provs) {
   // What the church has lost lately (its income and its schools against the last few years): the religious
   // movement's grievance (movements.js).
   const lostInc = ch.incAvg > 0 && ch.inc > 0 ? Math.max(0, -Math.log(ch.inc / ch.incAvg)) : 0;
-  ch.hurt = clamp(lostInc + Math.max(0, ch.shareAvg - ch.share) * 2, 0, 1);
+  // (Small swings of a few percent are the tithes following incomes, not a loss.)
+  ch.hurt = clamp(Math.max(0, lostInc - 0.1) + Math.max(0, ch.shareAvg - ch.share - 0.02) * 2, 0, 1);
 
   // 9. The money paid out, for the month's wages (economy.js): the state's teachers and staff are paid from the
   // budget; the church's priests and teachers and the private schools' teachers from their own money; upkeep and
@@ -334,8 +335,8 @@ function tickSchools(game, c, provs) {
       clerks: cTeach * (1 - CT) + Math.min(vSpent, vTeach),
       clergy: cTeach * CT + stip,
       site: (sRun - stateTeach) + sBuild + (cRun - cTeach) + cBuild + vSite,
-      // Spending out of the church's and families' own money: output of the nation (its GDP); the state's part is
-      // already the education budget.
+      // Spending out of the church's and families' own money (the state's part is the education budget). Not
+      // counted in GDP: every budget line is set as a share of GDP, and counting it would lift them all.
       out: Math.max(0, cRun + cBuild + stip - aid - grant) + vSpent,
     },
   };

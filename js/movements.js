@@ -63,7 +63,7 @@ const MOVEMENTS = {
   clerical: {
     name: 'Religious Revival', icon: '☩', gov: 'theocracy',
     desc: 'The devout, led by the clergy, demanding a place for faith in public life.',
-    support: c => (share(c, 'clergy') * 4 + share(c, 'peasants') * 0.4) * 100 * clamp((55 - c.factions.clergy) / 30 + Math.max(0, c.ideo.auth) * 0.5 + (typeof churchHurt === 'function' ? churchHurt(c) : 0), 0, 1.4), // the church's lost income and schools rouse the devout (faith.js)
+    support: c => (share(c, 'clergy') * 4 + share(c, 'peasants') * 0.4) * 100 * clamp((55 - c.factions.clergy) / 30 + Math.max(0, c.ideo.auth) * 0.5 + (typeof churchHurt === 'function' ? churchHurt(c) * 0.6 : 0), 0, 1.4), // the church's lost income and schools rouse the devout (faith.js)
     // Where the schooling law already leaves the schools to the church, the demand is met. Meeting it hands the
     // state's schools to the church over months, with the state's grant for each child it teaches (faith.js).
     demand: { text: 'Give the clergy charge of the schools', met: c => !!c.flags.clericalSchools || (c.laws && c.laws.schooling === 'church'), enact: c => { c.flags.clericalSchools = true; } },
