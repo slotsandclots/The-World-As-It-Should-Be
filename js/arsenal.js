@@ -263,6 +263,22 @@ function migrateArms(game) {
   if (game.worldMarket) for (const k in game.worldMarket) move(game.worldMarket[k], k === 'prices' ? 'prices' : k);
   for (const b of game.blocs || []) if (b.prices) move(b.prices, 'prices');
   if (game.priceHist && game.priceHist.arms) { for (const g of ARMS_GOODS) if (!game.priceHist[g]) game.priceHist[g] = game.priceHist.arms.map(v => typeof v === 'number' ? v / 60 * GOODS[g].base : v); delete game.priceHist.arms; }
+  // Embargoes on arms (embargo.js) become embargoes on each of the three, standing since the same month; the trade
+  // they stopped is shared out among them.
+  if (game.embargoes && game.embargoes.some(e => e.g === 'arms')) {
+    const out = [];
+    for (const e of game.embargoes) {
+      if (e.g !== 'arms') { out.push(e); continue; }
+      for (const g of ARMS_GOODS) if (!game.embargoes.some(x => x.by === e.by && x.on === e.on && x.g === g && x.dir === e.dir)) out.push(Object.assign({}, e, { g, v0: +((e.v0 || 0) / ARMS_GOODS.length).toPrecision(4) }));
+    }
+    game.embargoes = out;
+  }
+  // A trust in the arms trade (firms.js) sells what its works now make: the arms factories' rifles.
+  for (const c of game.countries) for (const f of c.firms || []) if (f.trust) for (const t in f.trust) {
+    if (f.trust[t].g !== 'arms') continue;
+    const made = BUILDINGS[t] && BUILDINGS[t].out ? ARMS_GOODS.find(g => BUILDINGS[t].out[g]) : null;
+    f.trust[t].g = made || 'smallArms';
+  }
   for (const c of old) {
     if (!c.alive) continue;
     const E = c.econ, plan = arsenalPlan(c.army || 0, armsBudget(c), null);

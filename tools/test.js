@@ -10846,7 +10846,22 @@ test('arms in stages: a save from before has its one arms good turned into the t
     for (const c of d.countries) if (c.econ) { for (const k in c.econ) back(c.econ[k]); delete c.econ.arsenal; c.econ.armsRatio = 0.8; c.econ.stockpile = Object.assign(c.econ.stockpile || {}, { arms: 50 }); }
     for (const k in d.worldMarket) back(d.worldMarket[k]);
     for (const e of d.provEcon) for (const b of e.b) if (b.t === 'munitionsWorks' || b.t === 'gunFoundry' || b.t === 'armsFactory') { b.t = 'armsFactory'; worksLv += b.level; }
+    // An arms embargo long standing between two AI nations, an arms export ban beside a coal ban, and a trust in arms.
+    const ai = d.countries.filter(c => c.alive && c.id !== d.player && c.econ).map(c => c.id);
+    d.embargoes = [{ by: ai[0], on: ai[1], g: 'arms', dir: 'sell', m: d.month - 120, v0: 0.3, bloc: null }];
+    const banner = d.countries[ai[2]];
+    banner.econ.exportBans = { arms: true, coal: true }; banner.econ.banSince = { arms: d.month - 3, coal: d.month - 3 };
+    const firm = d.countries.map(c => (c.firms || [])[0]).find(f => f);
+    if (firm) firm.trust = { armsFactory: { g: 'arms', since: d.month - 6, hold: 0, want: 0, sh: 0.5 } };
     const L = deserializeGame(JSON.stringify(d));
+    const emb = L.embargoes.map(e => e.g).sort();
+    const B = L.countries[ai[2]];
+    const bans = { slots: banSlots(B.econ.exportBans), arms: ARMS_GOODS.every(k => B.econ.exportBans[k] && B.econ.banSince[k] != null) };
+    B.econ.fulfill.grain = 0.5; aiEconLevers(L, B);
+    bans.grain = !!B.econ.exportBans.grain;
+    bans.fourth = toggleExportBan(L, B, 'iron').ok;
+    const trustG = firm ? L.countries.map(c => (c.firms || []).find(f => f.id === firm.id)).find(f => f).trust.armsFactory.g : null;
+    const lift = doTradeAction(L, L.countries[ai[0]], 'lift', L.countries[ai[1]], 'ammunition');
     const lv = { armsFactory: 0, munitionsWorks: 0, gunFoundry: 0 };
     for (const p of L.world.provinces) for (const b of p.buildings) if (b.t in lv) lv[b.t] += b.level;
     const out = { worksLv, lv, noArms: L.countries.every(c => !c.econ || (!('arms' in c.econ.prices) && !('armsRatio' in c.econ) && !(c.econ.stockpile && 'arms' in c.econ.stockpile))),
@@ -10854,9 +10869,14 @@ test('arms in stages: a save from before has its one arms good turned into the t
     for (let m = 0; m < 6; m++) { tick(L); L.pending.length = 0; }
     out.bad = __sane(L);
     out.made = L.countries.filter(c => c.alive).reduce((s, c) => s + c.econ.S.ammunition + c.econ.S.artillery, 0);
+    Object.assign(out, { emb, bans, trustG, lift: lift.ok, left: L.embargoes.map(e => e.g).sort(), strategic: ARMS_GOODS.every(k => EMBARGO.STRATEGIC[k]) && !('arms' in EMBARGO.STRATEGIC) });
     return out;
   })()`);
   assert(r.noArms && r.arsenal && r.prices, 'the old arms good, ratio and stockpile are gone and every nation has an arsenal and prices: ' + JSON.stringify(r));
+  assert(r.emb.join() === 'ammunition,artillery,smallArms' && r.lift && !r.left.includes('ammunition') && !r.left.includes('arms'), 'an old arms embargo becomes one on each arms good, which can be lifted: ' + JSON.stringify(r));
+  assert(r.strategic, 'the AI weighs embargoes on each arms good, not the old one');
+  assert(r.bans.arms && r.bans.slots === 2 && r.bans.grain && !r.bans.fourth, 'an old arms export ban bans the three, which take one slot of the three, so a famine grain ban still fits and a fourth does not: ' + JSON.stringify(r.bans));
+  assert(r.trustG === 'smallArms', 'a trust in arms (on a firm the save has) sells rifles: ' + r.trustG);
   assert(r.lv.armsFactory + r.lv.munitionsWorks + r.lv.gunFoundry === r.worksLv && r.lv.munitionsWorks > 0 && r.lv.gunFoundry > 0, 'the arms factories are split between the three works, none lost: ' + JSON.stringify(r));
   assert(r.made > 0, 'ammunition and guns are made after loading');
   assert(r.bad.length === 0, r.bad.join('; '));

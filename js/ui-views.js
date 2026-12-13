@@ -972,7 +972,7 @@ Object.assign(UI, {
         <div class="kv"><span>State-owned</span><span><b>${O.state}</b> (${stPct}%)</span></div>
         <div class="kv"><span>${otherLbl}</span><span><b>${otherCount}</b> (${otherPct}%)</span></div>
         <div class="kv"><span>Subsidies</span><span>${O.activeSubs.length}/${MAX_SUBSIDIES}</span></div>
-        <div class="kv"><span>Export bans</span><span>${O.activeBans.length}/${MAX_EXPORT_BANS}</span></div>
+        <div class="kv"><span>Export bans</span><span>${O.banSlotsUsed}/${MAX_EXPORT_BANS}</span></div>
       </div>
       ${O.activeSubs.length ? `<div class="small muted" style="margin-top:4px">Subsidized: ${O.activeSubs.map(k => esc(BUILDINGS[k].name)).join(', ')}</div>` : ''}
       ${O.activeBans.length ? `<div class="small muted" style="margin-top:2px">Export bans: ${O.activeBans.map(k => esc(GOODS[k].name)).join(', ')}</div>` : ''}</div>`;

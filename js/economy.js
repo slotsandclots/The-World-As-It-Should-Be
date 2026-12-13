@@ -701,6 +701,17 @@ const STATE_WORKS_SHARE = Object.values(STATE_WORKS).reduce((a, b) => a + b, 0);
 const BUILD_MATERIALS = { steel: 0.18, cement: 0.1, lumber: 0.1, timber: 0.04, tools: 0.08 };
 const MAX_SUBSIDIES = 3;
 const MAX_EXPORT_BANS = 3;
+// The export-ban slots a set of bans takes: bans on the arms goods (rifles, cartridges, guns; arsenal.js) count as
+// one, as the one arms good did, so a ban on arms exports (strict neutrality) leaves room for a famine's grain ban.
+function banSlots(bans) {
+  let n = 0, arms = false;
+  for (const k in bans || {}) {
+    if (!bans[k]) continue;
+    if (typeof ARMS_GOODS !== 'undefined' && ARMS_GOODS.includes(k)) arms = true;
+    else n++;
+  }
+  return n + (arms ? 1 : 0);
+}
 
 // Seven economic & ownership models tied to LAW_CATS.economy.
 // Every field acts directly on real jobs, wages, profits, investment, hiring or trade openness.
@@ -3625,12 +3636,13 @@ function ownershipSummary(game, c) {
   const priv = m.id === 'cooperative' ? 0 : nonState;
   const activeSubs = m.canSubsidize ? Object.keys((c.econ && c.econ.subsidies) || {}).filter(k => c.econ.subsidies[k]) : [];
   const activeBans = Object.keys((c.econ && c.econ.exportBans) || {}).filter(k => c.econ.exportBans[k]);
+  const banSlotsUsed = banSlots(c.econ && c.econ.exportBans);
   return {
     model: m, total, state, priv, coop,
     stateShare: total > 0 ? state / total : (m.id === 'planned' ? 1 : 0),
     privShare: total > 0 ? priv / total : 0,
     coopShare: total > 0 ? coop / total : 0,
-    activeSubs, activeBans,
+    activeSubs, activeBans, banSlotsUsed,
   };
 }
 
@@ -3742,8 +3754,7 @@ function toggleExportBan(game, c, goodKey) {
     delete E.exportBans[goodKey];
     return { ok: true, msg: `Lifted export ban on ${GOODS[goodKey].name}.` };
   }
-  const active = Object.keys(E.exportBans).filter(k => E.exportBans[k]);
-  if (active.length >= MAX_EXPORT_BANS) return { ok: false, msg: `At most ${MAX_EXPORT_BANS} export bans may be active at once.` };
+  if (banSlots(Object.assign({}, E.exportBans, { [goodKey]: true })) > MAX_EXPORT_BANS) return { ok: false, msg: `At most ${MAX_EXPORT_BANS} export bans may be active at once.` };
   E.exportBans[goodKey] = true;
   return { ok: true, msg: `Export ban placed on ${GOODS[goodKey].name}: domestic supply stays home, while exporters lose foreign sales.` };
 }
@@ -3756,7 +3767,7 @@ function aiEconLevers(game, c) {
   E.exportBans = E.exportBans || {};
   E.subsidies = E.subsidies || {};
   // Grain export ban in severe food shortages; lift once food is plentiful.
-  if (E.fulfill.grain < 0.78 && !E.exportBans.grain && Object.keys(E.exportBans).length < MAX_EXPORT_BANS) E.exportBans.grain = true;
+  if (E.fulfill.grain < 0.78 && !E.exportBans.grain && banSlots(E.exportBans) < MAX_EXPORT_BANS) E.exportBans.grain = true;
   else if (E.exportBans.grain && E.fulfill.grain > 0.94) delete E.exportBans.grain;
   // Release the grain stockpile in a crisis; accumulate when flush.
   if ((E.stockpile.grain || 0) > 10 && E.fulfill.grain < 0.85) releaseStockpile(game, c, 'grain');

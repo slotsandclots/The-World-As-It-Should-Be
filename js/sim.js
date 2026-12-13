@@ -355,7 +355,7 @@ function interestTargets(game, c, policy, fx) {
   const atWar = fx ? fx.atWar : isAtWar(game, c.id);
   const growthA = yearlyOf(c.growthAvg) * 100; // annualized %
   const workersTech = fx && fx.workersTech != null ? fx.workersTech : techSum(c, 'workers');
-  const banCount = E && E.exportBans ? Object.keys(E.exportBans).filter(k => E.exportBans[k]).length : 0;
+  const banCount = E && E.exportBans ? banSlots(E.exportBans) : 0;
   const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
   const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { purse: 0, schools: c.flags.clericalSchools ? 10 : 0, intel: c.flags.clericalSchools ? -6 : 0 };
   const ft = {

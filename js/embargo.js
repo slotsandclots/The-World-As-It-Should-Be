@@ -47,7 +47,7 @@ const EMBARGO = {
   BLOCKADE_HOLD: 1.05, // ... and keeps it up while it still outweighs it by this much
   BLOCKADE_MAX: 0.9, // runners always get some through
   // Goods a government thinks worth denying a rival: fuel for its works, metal and arms for its army, its bread.
-  STRATEGIC: { oil: 1, fuel: 1, coal: 1, steel: 1, iron: 1, arms: 1, explosives: 1, chemicals: 1, tools: 1, grain: 1 },
+  STRATEGIC: { oil: 1, fuel: 1, coal: 1, steel: 1, iron: 1, smallArms: 1, ammunition: 1, artillery: 1, explosives: 1, chemicals: 1, tools: 1, grain: 1 },
 };
 
 function embargoList(game) { return game.embargoes || (game.embargoes = []); }
