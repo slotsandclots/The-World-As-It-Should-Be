@@ -36,16 +36,16 @@ Names are the file names to use under `assets/portraits/historical/`. Note: the 
 
 | Layer | Files | Status & Notes |
 |---|---|---|
-| Adult heads | `heads/m4`–`m10` ✅, `heads/f4`–`f9` ✅, `heads/f10` (pending) | Varied bone structure, noses, brows, eye shapes; bald base, fair neutral skin |
-| Young heads | `heads/m_young2` ✅, `heads/m_young1`, `heads/f_young1`–`2` (pending) | Ages 12–17: softer, rounder, no stubble |
-| Child heads | `heads/m_child1`–`2`, `heads/f_child1`–`2` (pending) | Ages 4–11 (automatically replaces the cameo silhouette once registered in `heads.child`) |
+| Adult heads | `heads/m4`–`m10` ✅, `heads/f4`–`f10` ✅ | 10 male + 10 female adult heads across varied bone structures and ages; bald base, fair neutral skin |
+| Young heads | `heads/m_young1`–`2` ✅, `heads/f_young1` ✅, `heads/f_young2` (optional) | Ages 12–17: softer, rounder, no stubble |
+| Child heads | `heads/m_child1`–`2` ✅, `heads/f_child1`–`2` ✅ | Ages 4–11 (replaces the cameo silhouette for children ages 4–11; cameo kept for ages 0–3) |
 | Aging overlays | `aging/mature` ✅, `aging/elder` ✅, `aging/venerable` ✅ | Modular high-pass wrinkle overlays composited progressively from age 46–85+ |
 | Eye iris layer | `eyes/iris` ✅ | Modular iris overlay tinted by `PORTRAIT_EYE_PALETTE` + `cultureLooks` + `genes` |
 | Hair, men | `hair/m_crop` ✅, `hair/m_receding` ✅; `m_pomade`, `m_curls`, `m_tied`, `m_coils` (pending) | Neutral mid grey-brown; `m_receding` age 42+ |
 | Hair, women | `hair/f_bob_back` ✅ (1918+); `f_ringlets`, `f_braid`, `f_bun`, `f_coils`, `f_loose` (pending) | Neutral mid grey-brown; Belle Époque updos & buns for 1900 start, bob from 1918+ |
 | Beards | `beards/sideburns` ✅, `beards/chin` ✅, `beards/goatee` ✅, `beards/stubble` ✅ | Mutton-chop sideburns, imperial goatee & chin curtain weighted higher in 1900–1929 |
-| Outfits, 1900 / early era | `outfits/frockcoat`, `outfits/court_dress`, `outfits/uniform_1836`, `outfits/f_gown_1836`, `outfits/clergy_1836`, `outfits/peasant` (pending) | High starched collars, cravats, gold epaulettes, Edwardian/Victorian gowns (`outfitsEarly` for `< 1930`) |
-| Outfits, children | `outfits/child_sailor`, `outfits/child_dress` (pending) | Classic 1900 sailor tunic & lace collar dress for child heads |
+| Outfits, 1900 / early era | `outfits/frockcoat` ✅, `outfits/court_dress` ✅, `outfits/uniform_1836` ✅, `outfits/f_gown_1836` ✅, `outfits/clergy_1836` ✅; `outfits/peasant` (pending) | High starched collars, cravats, gold epaulettes, Edwardian/Victorian gowns (`outfitsEarly` for `< 1930`) |
+| Outfits, children | `outfits/child_dress` ✅; `outfits/child_sailor` (pending) | Classic 1900 sailor tunic & lace collar dress for child heads |
 
 Prompt pattern for a base bust: *"Exact edit of the reference portrait bust. Keep the exact same head position, scale, skull silhouette, three-quarter angle facing right, ear placement, eye coordinates, neck, shoulders, plain dark grey crew-neck top, neutral even studio lighting, flat pure #00FF00 green background, and painted 2.5D stylized-realistic graphic-novel brushwork. Change ONLY the facial features: [description of the face, age, sex], bald head, fair neutral light skin tone matching the reference."* For an edit: *"Exact edit of the reference portrait bust, change only [the outfit / the hair / add a beard] to [description], keep the head, pose, framing, light and #00FF00 background identical."*
 

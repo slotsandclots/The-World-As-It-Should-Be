@@ -129,20 +129,29 @@ PORTRAIT_PACKS.register('historical', {
       { id: 'f5', file: 'heads/f5.webp', tints: _FAIR_TINTS_F, eyeShift: [0, 1] },
       { id: 'f6', file: 'heads/f6.webp', tints: _FAIR_TINTS_F, eyeShift: [-1, 0] },
       { id: 'f7', file: 'heads/f7.webp', tints: _FAIR_TINTS_F, eyeShift: [0, 1] },
-      { id: 'f8', file: 'heads/f8.webp', tints: _FAIR_TINTS_F, eyeShift: [-1, 1] },
-      { id: 'f9', file: 'heads/f9.webp', tints: _FAIR_TINTS_F, eyeShift: [0, 1] },
+      { id: 'f8',  file: 'heads/f8.webp',  tints: _FAIR_TINTS_F, eyeShift: [-1, 1] },
+      { id: 'f9',  file: 'heads/f9.webp',  tints: _FAIR_TINTS_F, eyeShift: [0, 1] },
+      { id: 'f10', file: 'heads/f10.webp', tints: _FAIR_TINTS_F, eyeShift: [1, 1] },
     ],
     young: {
       male: [
+        { id: 'm_young1', file: 'heads/m_young1.webp', tints: _FAIR_TINTS_M, eyeShift: [-3, 0] },
         { id: 'm_young2', file: 'heads/m_young2.webp', tints: _FAIR_TINTS_M, eyeShift: [0, 0] },
       ],
       female: [
-        { id: 'f6_young', file: 'heads/f6.webp', tints: _FAIR_TINTS_F, eyeShift: [-1, 0] },
+        { id: 'f_young1', file: 'heads/f_young1.webp', tints: _FAIR_TINTS_F, eyeShift: [1, 1] },
+        { id: 'f6_young', file: 'heads/f6.webp',       tints: _FAIR_TINTS_F, eyeShift: [-1, 0] },
       ],
     },
     child: {
-      male: [],
-      female: [],
+      male: [
+        { id: 'm_child1', file: 'heads/m_child1.webp', tints: _FAIR_TINTS_M, eyeShift: [-1, 2] },
+        { id: 'm_child2', file: 'heads/m_child2.webp', tints: _FAIR_TINTS_M, eyeShift: [1, -1] },
+      ],
+      female: [
+        { id: 'f_child1', file: 'heads/f_child1.webp', tints: _FAIR_TINTS_F, eyeShift: [-1, 2] },
+        { id: 'f_child2', file: 'heads/f_child2.webp', tints: _FAIR_TINTS_F, eyeShift: [0, 0] },
+      ],
     },
   },
   outfits: {
@@ -154,10 +163,21 @@ PORTRAIT_PACKS.register('historical', {
     writer: 'outfits/writer.webp',
     clergy: 'outfits/clergy.webp',
     worker: 'outfits/worker.webp',
+    frockcoat: 'outfits/frockcoat.webp',
+    court_dress: 'outfits/court_dress.webp',
+    uniform_1836: 'outfits/uniform_1836.webp',
+    f_gown_1836: 'outfits/f_gown_1836.webp',
+    clergy_1836: 'outfits/clergy_1836.webp',
+    child_dress: 'outfits/child_dress.webp',
   },
-  // Period outfit overrides used automatically for early starts (1900 Belle Epoque / 1836, year < 1930)
-  // whenever those layers are registered via PORTRAIT_PACKS.extend.
-  outfitsEarly: {},
+  // Period outfit overrides used automatically for early starts (1900 Belle Epoque / 1836, year < 1930).
+  outfitsEarly: {
+    suit: 'frockcoat',
+    monarch: 'court_dress',
+    general: 'uniform_1836',
+    f_stateswoman: 'f_gown_1836',
+    clergy: 'clergy_1836',
+  },
   hair: {
     male: [
       { id: 'swept',      front: 'hair/swept.webp',      back: null },
