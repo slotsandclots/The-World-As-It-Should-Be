@@ -39,9 +39,11 @@ const LAW_CATS = {
   },
   church: {
     name: 'Church and state', opts: {
-      secular: { name: 'Secular state', desc: 'Religion is a private matter.', fx: { clergy: -12, intelligentsia: 5, minorities: 4 }, pos: [-0.3, -0.3] },
-      tolerant: { name: 'Freedom of worship', desc: 'All faiths are tolerated.', fx: {}, pos: [0, 0] },
-      state: { name: 'State church', desc: 'One faith, funded and favored by the state. With restricted or persecuting citizenship, believers of other faiths are hounded, and some leave for a country of their own faith.', fx: { clergy: 12, intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
+      // The clergy's view of these laws comes from what they do to the church's tithes, grants and schools
+      // (faith.js churchPull), not from fixed points.
+      secular: { name: 'Secular state', desc: 'Religion is a private matter. The church lives on what the devout give (about 1.2% of their income). Where the state runs schools, it takes over the church\'s schoolrooms over about two years.', fx: { intelligentsia: 5, minorities: 4 }, pos: [-0.3, -0.3] },
+      tolerant: { name: 'Freedom of worship', desc: 'All faiths are tolerated. Believers give to their church as they choose (about 2% of their income); it keeps the schools it can pay for.', fx: {}, pos: [0, 0] },
+      state: { name: 'State church', desc: 'One faith, funded and favored by the state, which collects a church tax of 3.5% of believers\' income for it. With restricted or persecuting citizenship, believers of other faiths are hounded, and some leave for a country of their own faith; the church\'s schools take only children of its faith.', fx: { intelligentsia: -6, legitimacy: 4, minorities: -8 }, pos: [0.3, 0.6] },
     },
   },
   labor: {
@@ -148,9 +150,26 @@ const LAW_CATS = {
   },
   schooling: {
     name: 'Schooling', opts: {
-      church: { name: 'Church and private schools', desc: 'The church and private schools teach whom they choose. Literacy can reach at most 60%, whatever the budget. No floor under education.', fx: { clergy: 4, intelligentsia: -4 }, pos: [0.3, 0.5] },
-      primary: { name: 'Compulsory primary school', desc: 'Every child must be taught to read: literacy can reach 90%. A floor of 2.5% of GDP under education, which pays the teachers.', fx: {}, pos: [0, 0] },
-      secondary: { name: 'Universal secondary school', desc: 'Every child goes on to secondary school. Literacy can reach 98%. A floor of 4% of GDP under education; below it the intelligentsia counts it a promise broken.', fx: { intelligentsia: 4, clergy: -3 }, pos: [-0.3, -0.3] },
+      church: { name: 'Church and private schools', desc: 'The state runs no schools: unless the state is secular, it pays the church for each child its schools teach, and the church teaches the children of its own faith. Attendance is not compulsory. Literacy can reach at most 60%. No floor under education.', fx: { intelligentsia: -4 }, pos: [0.3, 0.5] },
+      primary: { name: 'Compulsory primary school', desc: 'Every child must be taught to read, in the state\'s schools where the church or a private school does not take them: literacy can reach 90%. A floor of 2.5% of GDP under education, which pays the teachers and builds the schoolrooms.', fx: {}, pos: [0, 0] },
+      secondary: { name: 'Universal secondary school', desc: 'Every child goes on to secondary school. Literacy can reach 98%. A floor of 4% of GDP under education; below it the intelligentsia counts it a promise broken.', fx: { intelligentsia: 4 }, pos: [-0.3, -0.3] },
+    },
+  },
+  // Social reforms, step 3: the length of the working day and which children may work (economy.js,
+  // WORK_HOURS, CHILD_LABOR, workRules). Neither law pays or costs anything by itself: they change the hours a
+  // hand works and the hands there are, and output, jobs, pay and schooling follow from that.
+  hours: {
+    name: 'Working hours', opts: {
+      unlimited: { name: 'No limit on the day', desc: 'Employers set the day: twelve hours in the mines, works, shops and estates. The tired last hours make little, but the works need the fewest hands, and those at work have little of the day to themselves.', fx: { business: 4, workers: -5 }, pos: [0.7, 0.1] },
+      ten: { name: 'Ten-hour day', desc: 'No hand works more than ten hours a day. The works need about one hand in fourteen more than on a twelve-hour day for the same output.', fx: {}, pos: [0.1, 0] },
+      eight: { name: 'Eight-hour day', desc: 'No hand works more than eight hours a day. The works need about a sixth more hands than on a ten-hour day: work for the jobless and the peasants where there are any, short-handed works where there are not. The same pay is shared among more hands, and each has two more hours of the day.', fx: { workers: 6, business: -5, approval: 1 }, pos: [-0.6, -0.1] },
+    },
+  },
+  childLabor: {
+    name: 'Child labor', opts: {
+      allowed: { name: 'Child labor allowed', desc: 'The children of laborers and workers work from the age of nine, for half a grown hand\'s pay. Their wage feeds the household; the years at work are lost to school.', fx: { business: 3, intelligentsia: -3, workers: -2 }, pos: [0.6, 0.2] },
+      restricted: { name: 'Child labor restricted', desc: 'No child under twelve may work for wages. The younger children of laborers and workers can go to school where there is one; from twelve they work.', fx: {}, pos: [0.1, 0.1] },
+      banned: { name: 'Child labor banned', desc: 'No child under fourteen may work for wages. The works must find grown hands, the households lose the child\'s wage, and every child can stay at school where there is one.', fx: { intelligentsia: 4, workers: 2, business: -3 }, pos: [-0.4, -0.2] },
     },
   },
   conscription: {
@@ -168,12 +187,16 @@ const LAW_KEYS = Object.keys(LAW_CATS);
 // its old name, for the tools and tests that look a regime's laws up without a nation.
 const LAW_PRESETS = ERAS[LEGACY_ERA].lawPresets;
 
+// A save from before these laws keeps the day and the children its works were staffed for (the standard the
+// places in the buildings are counted on), not its regime's preset: no nation wakes up short of hands.
+const LAW_OLD_SAVE = { hours: 'ten', childLabor: 'restricted' };
+
 const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'army', ...FACTION_KEYS];
 
 function ensureLaws(c) {
   const preset = lawPresetOf(c);
   if (!c.laws) c.laws = Object.assign({}, preset);
-  for (const k of LAW_KEYS) if (!c.laws[k]) c.laws[k] = preset[k];
+  for (const k of LAW_KEYS) if (!c.laws[k]) c.laws[k] = LAW_OLD_SAVE[k] || preset[k];
   if (c.reform === undefined) c.reform = null;
   return c.laws;
 }
@@ -244,6 +267,8 @@ function lawPreference(c, cat, opt, f) {
   let v = (lawOpt(cat, opt).fx[f] || 0) - (lawOpt(cat, c.laws[cat]).fx[f] || 0);
   // Economic pain moves what a group wants from the money (pain.js): savers hurt by inflation want sound money.
   if (cat === 'monetary' && typeof painPull === 'function' && opt !== c.laws[cat]) v += painPull(c, opt, f) - painPull(c, c.laws[cat], f);
+  // The church's purse and schools move what the clergy want of the church and schooling laws (faith.js).
+  if (typeof churchPull === 'function') v += churchPull(c, cat, opt, f);
   return v;
 }
 
@@ -690,6 +715,7 @@ function interestDemand(c, f) {
     for (const opt in opts) {
       let v = (opts[opt].fx[f] || 0) - curBase;
       if (isMon && opt !== curKey) v += painPull(c, opt, f) - curPain;
+      if (f === 'clergy' && (cat === 'church' || cat === 'schooling') && typeof churchPull === 'function') v += churchPull(c, cat, opt, f);
       if (v > bv) { bv = v; best = { cat, opt }; }
     }
   }
