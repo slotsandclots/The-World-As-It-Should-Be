@@ -32,7 +32,7 @@ const AGES = {
   CHILD_YEARS: 15,       // children grow up into the working age at fifteen
   TURN_OLD: 1 / 48,      // the share of the working age turning sixty-five in a year, where the people do not grow
   TOP: 20,               // where they have grown, the top of the band is thinner: by e^(-TOP × the past growth a year)
-  PAST_YEARS: 25,        // the past growth that shaped the band: the people's natural growth, over about 25 years
+  PAST_MONTHS: 300,      // the past growth that shaped the band: the people's natural growth, over about 25 years
   OLD_LIFE: [5.5, 16],   // years the old live on, on average: at development 0 and 1 (developmentOf, society.js)
   KID_DEATH: 2,          // a child's share of the remaining deaths, per head, against a grown person's
   HOLE_YEARS: 25,        // the war's hole in a province's men closes over about a generation
@@ -78,7 +78,7 @@ function ageProvince(p, c) {
   const k1 = Math.max(0, k + B - grow - kD), o1 = Math.max(0, o + turn - oldD), w1 = Math.max(1e-6, w + grow - turn - wD);
   const sum = k1 + o1 + w1;
   A.k = k1 / sum; A.o = o1 / sum;
-  A.g += (yearlyOf(G.birth - G.death) - A.g) / lagMonths(AGES.PAST_YEARS * 12);
+  A.g += (yearlyOf(G.birth - G.death) - A.g) / lagMonths(AGES.PAST_MONTHS);
   if (A.h > 0) { A.h *= decay(1 - monthlyOf(1 / AGES.HOLE_YEARS)); if (A.h < 1) A.h = 0; }
 }
 
