@@ -1539,6 +1539,30 @@ const { chromium } = require('playwright');
     await drain();
   }
 
+  // Power in homes, trams and railways (wave 2 brief 12): the province panel shows the trains and offers to
+  // electrify a main line; the power good's tooltip lists who draws it; a blackout is a want of the people.
+  {
+    const r = await page.evaluate(() => {
+      UI.closeAllModals();
+      const g = App.game, c = g.countries[g.player], E = c.econ;
+      ensureResearch(c); if (!c.research.done.includes('electrification')) c.research.done.push('electrification');
+      const p = provincesOf(g, c.id).filter(x => railCarried({ rail: 2, buildings: x.buildings }) > 0)[0];
+      if (!p) return { none: true };
+      const was = { rail: p.rail, elec: p.elec, wired: E.homeWired, by: E._powBy, fP: E.fulfill.power, fund: E.lineFund };
+      p.rail = Math.max(2, p.rail || 0); p.elec = 0; E.lineFund = 1e12;
+      MapSide.openProvince(p.id);
+      const panel = document.querySelector('#lpanel') ? document.querySelector('#lpanel').textContent : '';
+      E.homeWired = 0.3; E._powBy = { homes: 10, works: 20, trams: 5, rail: 2 }; E.fulfill.power = 0.5;
+      const tip = tipHtml('price:power');
+      const wants = POP_KEYS.map(t => classLife(g, c, t)).filter(Boolean).flatMap(L => classWants(g, c, L)).map(w => w.text);
+      p.rail = was.rail; p.elec = was.elec; E.homeWired = was.wired; E._powBy = was.by; E.fulfill.power = was.fP; E.lineFund = was.fund;
+      MapSide.close && MapSide.close();
+      return { trains: /Trains/.test(panel), offer: /Electrify the line/.test(panel), tip: /Drawn by/.test(tip) && /homes on the mains/.test(tip), want: wants.includes('Power that stays on') };
+    });
+    console.log('Power in homes, trams and railways: ' + JSON.stringify(r));
+    if (r.none || !(r.trains && r.offer && r.tip && r.want)) errors.push('Power in homes, trams and railways should show in the province panel, the power tooltip and the people\'s wants: ' + JSON.stringify(r));
+  }
+
   // Music (14q): every era plays every mood, offline, without errors, silence or clipping; the settings say what plays.
   {
     const m = await page.evaluate(async () => {
