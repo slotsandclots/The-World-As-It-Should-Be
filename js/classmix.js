@@ -271,8 +271,15 @@ function classMixForSave(p) {
 // A saved province's tables back; a save from before them has none, and its first month makes them from the
 // province's mix.
 function classMixFromSave(p, e) {
-  if (e && (e.cu || e.fa)) p.cm = e;
-  else delete p.cm;
+  if (e && (e.cu || e.fa)) {
+    // Shares rounded to five places no longer sum to one: each row is made whole again.
+    for (const T of [e.cu, e.fa]) if (T && T.s) for (const t in T.s) {
+      const row = T.s[t].map(x => x > 0 ? x : 0);
+      const sum = row.reduce((a, b) => a + b, 0);
+      T.s[t] = sum > 0 ? row.map(x => x / sum) : row;
+    }
+    p.cm = e;
+  } else delete p.cm;
 }
 
 // ------------------------------------------------------------------ for the screens
