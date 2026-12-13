@@ -168,6 +168,7 @@ const GOOD_SUBJECTS = {
   retail: 'a shop counter with brass scales and wrapped parcels', transport: 'a carter\'s loaded wagon with a draught horse',
   finance: 'a banker\'s ledger with stacked coins and a cash box', medicine: 'a doctor\'s leather bag with a brown medicine bottle',
   domestic: 'a servant\'s brass call bell beside a folded apron',
+  power: 'a glass electric light bulb with a glowing carbon filament, a coil of copper wire beside it',
 };
 
 function buildingSubject(def, goods) {
