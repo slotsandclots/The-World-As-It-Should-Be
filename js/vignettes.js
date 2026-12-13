@@ -81,6 +81,7 @@ function vignetteOf(g, r, pid) {
       v.title = crown ? `The Crowning of ${d.leader}` : `${d.leader} Takes Office`;
       v.lines.push(`${d.died} has died at the age of ${d.age}.`);
       v.lines.push(crown ? `${d.leader} is crowned in ${cap}.` : `${d.leader} now leads ${C.name}.`);
+      if (d.regent) v.lines.push(`The new monarch is a child: ${d.regent} governs as regent.`);
       break;
     }
     case 'civilWar': {
