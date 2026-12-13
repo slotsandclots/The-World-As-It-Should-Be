@@ -74,7 +74,7 @@ function noteBudgetLaw(game, c) { c.budgetLaw = budgetLawOf(game, c); return c.b
 // The player's slider: within the band it acts at once; beyond it the wish is drafted for a bill, and
 // the policy moves only to the edge of the band. While a bill is before the house, the draft is frozen.
 function budgetSlider(game, c, k, v) {
-  if (!budgetNeedsVote(game, c, k)) { if (c.budgetDraft) delete c.budgetDraft[k]; return v; }
+  if (!budgetNeedsVote(game, c, k)) { if (c.budgetDraft) { delete c.budgetDraft[k]; if (!Object.keys(c.budgetDraft).length) c.budgetDraft = null; } return v; }
   const law = noteBudgetLaw(game, c).p, lo = law[k] - budgetBand(k), hi = budgetTop(c, law, k);
   const inBand = clamp(v, lo, hi);
   if (c.budgetBill) return inBand;
