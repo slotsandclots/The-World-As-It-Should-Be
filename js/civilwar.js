@@ -327,6 +327,8 @@ function resolveUprising(game, c, uprising, choice) {
     if (m) { m.radicalism = 25; m.support *= 0.55; m.leader = null; m.streets = null; }
     c.rebelPatron = null;
     logNews(game, `Facing the ${uprising.name}, the government of ${c.name} steps down to avert civil war.`, 'gov', [c.id]);
+    // The leader now governs: the interest group he led finds another (as when the rising is crushed or splits).
+    if (leader && c.igLeaders && c.igLeaders[uprising.ig] === leader) c.igLeaders[uprising.ig] = makeIGLeader(game, c, uprising.ig);
     changeGovernment(game, c, uprising.gov, 'revolution', leader ? { leader } : {});
     return { ok: true, outcome: 'stepdown', msg: `The government steps down. The ${formalName(c)} is proclaimed.` };
   }
@@ -417,6 +419,7 @@ function resolveUprising(game, c, uprising, choice) {
   if (m) { m.radicalism = 25; m.support *= 0.55; m.leader = null; m.streets = null; }
   c.rebelPatron = null;
   logNews(game, `The crackdown in ${c.name} collapses and the ${uprising.name} seizes the capital!`, 'gov', [c.id]);
+  if (leader && c.igLeaders && c.igLeaders[uprising.ig] === leader) c.igLeaders[uprising.ig] = makeIGLeader(game, c, uprising.ig);
   changeGovernment(game, c, uprising.gov, 'revolution', leader ? { leader } : {});
   return { ok: true, outcome: 'overthrown', msg: `The crackdown collapses! The ${uprising.name} seizes power.` };
 }

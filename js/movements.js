@@ -171,7 +171,7 @@ function tickMovements(game, c) {
     m.radicalism += (radT - m.radicalism) * 0.04;
     m.angry = (m.angry || 0) * 0.95;
     // A growing movement is led by its interest group's leader.
-    if (m.support > 8 && !m.leader && ig && c.igLeaders && c.igLeaders[ig]) {
+    if (m.support > 8 && !m.leader && ig && c.igLeaders && c.igLeaders[ig] && c.igLeaders[ig] !== c.leader) {
       m.leader = c.igLeaders[ig];
       m.leader.movement = k;
       if (isPlayer(game, c) && m.support > 10) toastPlayer(game, `${m.leader.name}, leader of the ${FACTIONS[ig].name.toLowerCase()}, now heads a ${def.name}.`, 'info');
