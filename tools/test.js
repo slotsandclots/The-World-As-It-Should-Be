@@ -7854,6 +7854,7 @@ test('invariants: every kind of rule can fail (a corrupted world is caught)', ()
     for (let i = 0; i < 18; i++) { tick(g); g.pending.length = 0; }
     const alive = g.countries.filter(c => c.alive), c = alive[0], o = alive[1], p = provincesOf(g, c.id)[0];
     const fish = GOOD_KEYS[0];
+    let out_pc = false;
     const rules = checkInvariants(g);
     // Each case corrupts one thing and returns the function that puts it back exactly as it was.
     const set = (obj, key, value) => { const old = obj[key]; obj[key] = value; return () => { obj[key] = old; }; };
@@ -7872,16 +7873,24 @@ test('invariants: every kind of rule can fail (a corrupted world is caught)', ()
       'the capital belongs to its nation': () => set(g.world.provinces[o.capital], 'owner', c.id),
       'world prices stay in their band': () => set(g.worldMarket.prices, fish, 1e9),
     };
+    // A province holding more than one people (classmix.js).
+    const pc = g.world.provinces.find(q => q.cm && q.cm.cu);
+    if (pc) {
+      cases['class mixes are shares'] = () => set(pc.cm.cu.s, 'clerks', pc.cm.cu.s.clerks.map(x => x * 2));
+      cases['classes sum to the province mix'] = () => { const k = pc.cm.cu.k[1]; return set(pc, 'cult', normShares(Object.assign({}, pc.cult, { [k]: pc.cult[k] + 0.3 }))); };
+    }
+    out_pc = !!pc;
     const missed = [];
     for (const rule in cases) {
       const undo = cases[rule]();
       if (!checkInvariants(g).some(b => b.split(':')[0] === rule)) missed.push(rule);
       undo();
     }
-    return { missed, cleanAtStart: rules, cleanAtEnd: checkInvariants(g) };
+    return { missed, cleanAtStart: rules, cleanAtEnd: checkInvariants(g), pc: out_pc };
   })()`);
   assert(!r.cleanAtStart.length, 'the uncorrupted world already breaks rules: ' + r.cleanAtStart.join(', '));
   assert(!r.missed.length, 'corruption that no rule noticed: ' + r.missed.join(', '));
+  assert(r.pc, 'the world holds a province of more than one people, to corrupt its class mixes');
   assert(!r.cleanAtEnd.length, 'undoing the corruption did not restore a clean world: ' + r.cleanAtEnd.join('; '));
 });
 
