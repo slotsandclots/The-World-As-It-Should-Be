@@ -3013,8 +3013,11 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
     return { g, digest: JSON.stringify({ w: g.worldMarket.prices, c: g.countries.map(c => [c.alive, c.treasury, c.gdp, c.stability, c.unrest, c.econ.prices, c.econ.exports, c.econ.imports, c.econ.reserves == null ? null : c.econ.reserves]), m: g.month, rng: g.rng.getState() }) };
   })()`;
-  const withFlows = run(code);
-  const B = loadGame(); B.run('tickTradeFlows = null;');
+  // The flows themselves change nothing; since embargoes (embargo.js) the AI reads them to choose its embargoes and
+  // trade agreements, so both worlds leave those choices out to compare the accounting alone.
+  const A = loadGame(); A.run('dealAppeal = null; aiEmbargoes = function () {};');
+  const withFlows = A.run(code);
+  const B = loadGame(); B.run('tickTradeFlows = null; dealAppeal = null; aiEmbargoes = function () {};');
   assert(B.run('typeof tickTradeFlows') !== 'function', 'the control world must run without the trade flows');
   const without = B.run(code);
   assert(withFlows.digest === without.digest, 'the economy must come out identical with and without the trade flows');
