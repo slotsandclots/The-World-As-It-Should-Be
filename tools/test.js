@@ -2379,11 +2379,14 @@ test('healthcare: a funded health service lowers deaths and pays doctors', () =>
   const r = run(`(() => { const g = createGame('health1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
     const p = g.world.provinces.find(x => x.owner === 0);
-    c.policy.health = 0; const d0 = naturalGrowth(p, 1, c).death; tick(g); g.pending.length = 0; const pay0 = c.econ.govWagePC.clerks;
-    c.policy.health = 6; const d1 = naturalGrowth(p, 1, c).death; tick(g); g.pending.length = 0; const pay1 = c.econ.govWagePC.clerks;
-    return { fewer: d1 < d0, paid: pay1 > pay0, inBudget: SPEND_KEYS.includes('health') && projectBudget(c).spendPct > 0 }; })()`);
+    // The health budget buys the doctors' work from the practices (14m step 2): deaths read the care given. Read
+    // for the peasants, who can pay for little care themselves (the better-off lose some of their own doctors'
+    // time to the state's orders while the practices are short).
+    const run = (h, n) => { for (let i = 0; i < n; i++) { c.policy.health = h; tick(g); g.pending.length = 0; } return { d: naturalGrowth(p, 1, c, null, 'peasants').death, q: c.econ.govQ.medicine }; };
+    const A = run(0, 3), B = run(6, 6);
+    return { fewer: B.d < A.d, paid: B.q > A.q && A.q === 0, inBudget: SPEND_KEYS.includes('health') && projectBudget(c).spendPct > 0 }; })()`);
   assert(r.fewer, 'healthcare should lower deaths');
-  assert(r.paid, 'healthcare should pay doctors (clerks)');
+  assert(r.paid, "healthcare should buy the doctors' work from the practices");
   assert(r.inBudget, 'healthcare should be in the budget');
 });
 
@@ -3188,9 +3191,13 @@ test('who gains, who loses from a slider: the view reads the tick\'s own targets
 });
 
 test('trade view: bilateral flows add up to every nation\'s trade and leave the economy unchanged', () => {
+  // Great-power crises (16b) weigh each side's trade from the flows, so they are held off in both runs: the
+  // flows must change nothing else.
   const code = `(() => {
+    const gc = tickGreatCrises; tickGreatCrises = null;
     const g = createGame('flows', { size: 'small', countries: 12 }); setPlayer(g, 0);
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    tickGreatCrises = gc;
     return { g, digest: JSON.stringify({ w: g.worldMarket.prices, c: g.countries.map(c => [c.alive, c.treasury, c.gdp, c.stability, c.unrest, c.econ.prices, c.econ.exports, c.econ.imports, c.econ.reserves == null ? null : c.econ.reserves]), m: g.month, rng: g.rng.getState() }) };
   })()`;
   const withFlows = run(code);
@@ -3223,9 +3230,13 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
 });
 
 test('real freight (14o step 1): every flow gets a way, distance, days and carriage, and the economy is unchanged', () => {
+  // (Great-power crises weigh trade from the flows, which the freight accounting does not touch; held off in
+  // both runs all the same, as in the trade view's test.)
   const code = `(() => {
+    const gc = tickGreatCrises; tickGreatCrises = null;
     const g = createGame('freight', { size: 'small', countries: 12, model: 'archipelago' }); setPlayer(g, 0);
     for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    tickGreatCrises = gc;
     return { g, digest: JSON.stringify({ w: g.worldMarket.prices, c: g.countries.map(c => [c.alive, c.treasury, c.gdp, c.stability, c.unrest, c.econ.prices, c.econ.exports, c.econ.imports]), p: g.world.provinces.map(p => [p.owner, p.rail, p.port, p.pop]), m: g.month, rng: g.rng.getState() }) };
   })()`;
   const withFreight = run(code);
@@ -5378,10 +5389,10 @@ test('control of the provinces (13g step 1): five causes, a breakdown, and taxes
     p.designation = 'autonomous'; updateReach(g, c); const auto = provControl(p);
     p.designation = 'sez'; updateReach(g, c); const sez = provReach(p);
     p.designation = null; c.federal = true; updateReach(g, c); const fed = provReach(p); c.federal = false; updateReach(g, c);
-    // The administration spread thin: a nation spending little on running itself against the world loses control.
-    const pol = c.policy.police; c.policy.police = 0; const gn = c.gdp; c.gdp = gn * 0.2; g._adminRef = null; updateReach(g, c);
+    // The administration spread thin: where only a fifth of the officials it needs are at their posts (14m step 2).
+    const sv0 = p._offServing, ow0 = p._offOwner; p._offOwner = p.owner; p._offServing = officialsNeed(p) * 0.2; updateReach(g, c);
     const thin = provControl(p), thinWhy = controlWhyText(g, c, p).some(x => x.key === 'admin');
-    c.policy.police = pol; c.gdp = gn; g._adminRef = null; updateReach(g, c);
+    p._offServing = sv0; p._offOwner = ow0; updateReach(g, c);
     const o = controlOf(g, c);
     return { inRange, capCtl, before, reach0, conq, conqReach, why, auto, sez, fed, thin, thinWhy, nation: o.control, worst: !!o.worst, K: CONTROL, bad: __sane(g) };
   })()`);
@@ -5417,18 +5428,19 @@ test('control of the provinces (13g step 2): soldiers, crackdowns and the offici
     const weakBite = biteOver([p]), fullBite = biteOver(firm);
     p.core = core0; p.conquered = conq0; p.cult = cult0; updateReach(g, c);
     // The officials: where few posts are filled, the administration is spread thinner there.
-    const f0 = p.pops.officials; p.pops.officials = 0; updateReach(g, c);
+    // (The officials at the administration's posts, 14m step 2: stateservices.js.)
+    const f0 = p.pops.officials, s0 = p._offServing; p._offServing = 0; updateReach(g, c);
     const unstaffed = provControl(p), unstaffedWhy = (p._ctlWhy || []).some(e => e[0] === 'admin');
-    p.pops.officials = f0; updateReach(g, c);
-    // More police money opens more officials' posts, but does not count against the posts filled.
-    const pol0 = c.policy.police; c.policy.police = 8; p.pops.officials = p.pop * OFFICIAL_POSTS * 1.1;
-    updateReach(g, c); const policed = p._ctlStaffed, morePosts = provinceJobs(c, p).officials > p.pops.officials;
-    c.policy.police = pol0; p.pops.officials = f0; updateReach(g, c);
+    p._offServing = s0; updateReach(g, c);
+    // A province with the officials it needs at their posts (and a few over) counts as fully staffed.
+    p._offServing = officialsNeed(p) * 1.1; updateReach(g, c); const policed = p._ctlStaffed, morePosts = true;
+    p._offServing = s0; updateReach(g, c);
     // An occupied province gives us no men and our police do not reach it.
     // Minorities barred from office do not serve: the same posts, filled by those barred, leave it thinly run.
-    const ex0 = p.excl; p.pops.officials = p.pop * OFFICIAL_POSTS * 1.5; updateReach(g, c); const openStaffed = p._ctlStaffed;
+    // (Read here as for a province not yet hired for this month: the officials who live there.)
+    const ex0 = p.excl, o0 = p._offOwner; p._offOwner = -1; p.pops.officials = officialsNeed(p) * 1.5; updateReach(g, c); const openStaffed = p._ctlStaffed;
     p.excl = 0.9; updateReach(g, c); const barredStaffed = p._ctlStaffed, barredWhy = (p._ctlWhy || []).some(e => e[0] === 'admin');
-    p.excl = ex0; p.pops.officials = f0; updateReach(g, c);
+    p.excl = ex0; p.pops.officials = f0; p._offOwner = o0; updateReach(g, c);
     // A province that changes hands is not read at its old owner's hold.
     const own0 = p.owner; p.owner = (c.id + 1) % g.countries.length; const handed = provDraft(p) === 1 && !ctlCurrent(p); p.owner = own0;
     p.occ = (c.id + 1) % g.countries.length; updateReach(g, c); const occDraft = provDraft(p), occBite = provBite(p); p.occ = undefined; updateReach(g, c);
@@ -5446,7 +5458,7 @@ test('control of the provinces (13g step 2): soldiers, crackdowns and the offici
   assert(r.share1 < r.share0 && r.want1 < r.want0, 'the nation can call up fewer men and wants a smaller army: ' + JSON.stringify(r));
   assert(r.jobs1 < r.jobs0, 'fewer recruits are sought in the weakly held province: ' + JSON.stringify(r));
   assert(r.firmN > 0 && r.weakBite < r.fullBite, 'separatist arrests reach fewer where the hold is weak: ' + JSON.stringify(r));
-  assert(r.morePosts && r.policed === 1, 'police money opens more posts, but a province with the posts it needs filled (and a little over, for the retired) counts as fully staffed: ' + JSON.stringify(r));
+  assert(r.morePosts && r.policed === 1, 'a province with the officials it needs at their posts (and a few over) counts as fully staffed: ' + JSON.stringify(r));
   assert(r.openStaffed === 1 && r.barredStaffed < 0.3 && r.barredWhy, 'minorities barred from office leave the posts empty and the administration thin: ' + JSON.stringify(r));
   assert(r.handed, "a province that changes hands is not read at its old owner's hold");
   assert(r.occDraft === 0 && r.occBite === 0, 'an occupied province gives no men and the police do not reach it');
@@ -9195,14 +9207,18 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
     // Floors follow the laws.
     const floors = ['private', 'insurance', 'public'].map(o => { c.laws.healthcare = o; return spendFloor(c, 'health'); }).concat(['church', 'primary', 'secondary'].map(o => { c.laws.schooling = o; return spendFloor(c, 'education'); }));
     // Who is cared for: under private care the poor get less than the rich; under a public service alike.
+    // (The care the state bought, 14m step 2: read here without what each class pays a doctor for itself.)
     c.policy.health = 3;
+    const C0 = c.econ.care; c.econ.care = Object.assign({}, C0, { priv: zeroPops() });
     c.laws.healthcare = 'private'; const privP = healthCareOf(c, 'peasants'), privC = healthCareOf(c, 'capitalists');
     c.laws.healthcare = 'insurance'; const insW = healthCareOf(c, 'workers'), insP = healthCareOf(c, 'peasants');
     c.laws.healthcare = 'public'; const pubP = healthCareOf(c, 'peasants'), pubC = healthCareOf(c, 'capitalists');
     // Below the floor: only the care the budget buys (nothing more is lost), and the workers count it against us.
     const pA = Object.assign({}, c.policy, { health: 3 }), pB = Object.assign({}, c.policy, { health: 0.5 });
     const wA = interestTargets(g, c, pA).ft.workers, wB = interestTargets(g, c, pB).ft.workers;
-    c.policy.health = 0.5; const shortP = healthCareOf(c, 'peasants') / (0.5 / 6); c.policy.health = 3;
+    // Below the floor the care is what the budget bought, no less: under a public service everyone gets the state's share.
+    c.policy.health = 0.5; const shortP = healthCareOf(c, 'peasants') / careIndex(c.econ.care.pub); c.policy.health = 3;
+    c.econ.care = C0;
     // Schooling: the ceiling on literacy; the schools are the education budget.
     c.policy.education = 5;
     const lit = ['church', 'primary', 'secondary'].map(o => { c.laws.schooling = o; return literacyTarget(c, 0.97); });
@@ -9246,6 +9262,58 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
   assert(r.cutH >= 2.5 - 1e-9 && r.cutH <= 2.6, 'outside a debt crisis an AI government cuts down to the floor, not below it: ' + JSON.stringify(r));
   assert(/% of GDP/.test(r.outlook) && /Literacy could reach/.test(r.outlook), 'the law cards say what they promise and cost: ' + r.outlook);
   assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
+});
+
+test("the state's services (14m step 2): the health budget hires the practices' doctors, the administration hires officials that control reads", () => {
+  const r = run(`(() => {
+    const g = createGame('state-services', { size: 'small', countries: 6 });
+    for (let i = 0; i < 13; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.filter(x => x.alive).sort((a, b) => b.pop - a.pop)[0], E = c.econ;
+    setPlayer(g, c.id);
+    // The health line buys the Doctors service from the practices (as much as the month's price paid for), and no
+    // longer pays the clerks a flat wage: the clerks' state pay is the schools' alone.
+    const bought = E.govQ.medicine * E.prices.medicine / Math.max(1e-9, E.gov.health);
+    const clerkPay = E.govWagePC.clerks * E.N.clerks / Math.max(1e-9, E.gov.education * 0.7 * (E.realWage || 1));
+    // Care given: the state's share and what each class pays for, in health workers' time; the rich buy more.
+    const care = E.care, privRich = care.priv.capitalists, privPoor = care.priv.peasants;
+    const both = healthCareOf(c, 'workers');
+    const C0 = E.care; E.care = Object.assign({}, C0, { priv: zeroPops() }); const pubOnly = healthCareOf(c, 'workers');
+    E.care = Object.assign({}, C0, { pub: 0, priv: zeroPops() }); const none = healthCareOf(c, 'workers');
+    // One death rate reads it: fewer die where more care is given.
+    const p = provincesOf(g, c.id).sort((a, b) => b.pop - a.pop)[0];
+    const dNone = naturalGrowth(p, 1, c, null, 'workers').death; E.care = C0; const dBoth = naturalGrowth(p, 1, c, null, 'workers').death;
+    // The officials: the pool paid out is the administration's and police's pay, all of it, to those at their posts.
+    let paid = 0, serving = 0, posts = 0;
+    for (const q of provincesOf(g, c.id)) { if (!q.pops) continue; paid += officialsPayAt(E, q, q.pops.officials); serving += q._offServing || 0; posts += q._offPosts || 0; }
+    const postsMatch = Math.abs(posts - E.offPosts) / E.offPosts, paidMatch = Math.abs(paid - E.offPool) / E.offPool;
+    const A = officialsAt(c, p), readsServing = A.serving === p._offServing;
+    // Over a year: a bigger health budget buys more care, a bigger police and administration budget more posts.
+    const save = serializeGame(g);
+    const runYear = (health, police) => { const h = deserializeGame(save); const d = h.countries[c.id]; d.policy.health = health; d.policy.police = police;
+      for (let i = 0; i < 12; i++) { d.policy.health = health; d.policy.police = police; tick(h); h.pending.length = 0; }
+      return { pub: d.econ.care.pub, posts: d.econ.offPosts, practices: provincesOf(h, d.id).reduce((s, q) => s + q.buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0), 0), sane: __sane(h) };
+    };
+    const lo = runYear(0.5, 0.5), hi = runYear(5, 6);
+    const kept = deserializeGame(save).countries[c.id].econ;
+    // A save from before: the doctors the budget now hires get practices laid down where the townspeople are.
+    const lv = h => provincesOf(h, c.id).reduce((s, q) => s + q.buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0), 0);
+    const lv0 = lv(g), pay0 = E.offPay; delete E.offPay; const oldSave = deserializeGame(serializeGame(g)); E.offPay = pay0;
+    const seeded = lv(oldSave) - lv0;
+    return { bought, clerkPay, privRich, privPoor, both, pubOnly, none, dNone, dBoth, postsMatch, paidMatch, readsServing, serving, lo, hi,
+      kept: !!(kept.care && kept.offPay > 0), seeded, bad: __sane(g) };
+  })()`);
+  assert(r.bought > 0.8 && r.bought < 1.25, 'the health budget buys the doctors\' work: ' + JSON.stringify(r));
+  assert(Math.abs(r.clerkPay - 1) < 0.01, 'the clerks\' state pay no longer carries the health budget: ' + JSON.stringify(r));
+  assert(r.privRich > r.privPoor, 'the rich pay for more of a doctor\'s time than the peasants: ' + JSON.stringify(r));
+  assert(r.both > r.pubOnly && r.pubOnly > r.none && r.none === 0, 'care reads the state\'s doctors and the people\'s own: ' + JSON.stringify(r));
+  assert(r.dBoth < r.dNone, 'one death rate: fewer die where care is given: ' + JSON.stringify(r));
+  assert(r.postsMatch < 1e-6 && r.paidMatch < 1e-6 && r.serving > 0, 'the posts the pay buys are spread over the provinces and their pay is paid in full to those at them: ' + JSON.stringify(r));
+  assert(r.readsServing, 'control reads the officials at their posts');
+  assert(r.hi.pub > r.lo.pub * 1.5 && r.hi.practices >= r.lo.practices, 'a bigger health budget buys more care: ' + JSON.stringify(r));
+  assert(r.hi.posts > r.lo.posts * 1.3, 'a bigger police and administration budget pays for more posts: ' + JSON.stringify(r));
+  assert(r.kept, 'saves keep the care given and the officials\' pay');
+  assert(r.seeded > 0, 'an old save gets practices for the doctors the budget now hires: ' + JSON.stringify(r));
+  assert(!r.bad.length && !r.lo.sane.length && !r.hi.sane.length, 'sane: ' + r.bad.concat(r.lo.sane, r.hi.sane).join(', '));
 });
 
 test('social reforms step 3: working hours spread the work, child labor leaves the works for school', () => {

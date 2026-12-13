@@ -378,7 +378,8 @@ function popNeedsParts(game, c, popType) {
   const rem2 = Math.max(0, rem1 - Ce);
   // Comforts first, then finery (economy.js, topTiers); the same share of the top tier's living standard.
   const top = topTiers(rem2, Cl, Cf), luxuryAff = topTierSol(top.luxM * Cl, top.finM * Cf, Cl, Cf);
-  const hc = typeof healthCare === 'function' ? healthCare(c) * 6 : 0;
+  // The doctors' care this class gets (14m step 2: what the state buys, shared by the law, and its own).
+  const hc = typeof healthCareOf === 'function' ? healthCareOf(c, popType) * 6 : typeof healthCare === 'function' ? healthCare(c) * 6 : 0;
 
   // Find the dearest goods inside the basic & everyday baskets so the player sees *what* squeezes this class.
   const basketGoods = new Set();

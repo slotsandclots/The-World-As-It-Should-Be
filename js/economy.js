@@ -530,6 +530,8 @@ function migrateGoods(game) {
   // A save older than the new goods too has no canned food or fine clothes in its markets to read the tiers from.
   for (const c of seedSvc) seedServices(game, c, seed.includes(c));
   for (const c of seedPow) seedPower(game, c);
+  // Saves made before the health budget hired the practices' doctors (14m step 2, stateservices.js).
+  if (typeof seedPublicCare === 'function') for (const c of game.countries) if (c.alive && c.econ && c.econ.gov && c.econ.offPay == null) seedPublicCare(game, c);
 }
 
 // A save made before electric power (14j step 3): its automated plants ran on fuel and now run on motors, so
@@ -1080,6 +1082,9 @@ function healthCareOf(c, t) {
   let wn = 0, n = 0;
   if (N) for (const k of POP_KEYS) { wn += (N[k] || 0) * healthWeight(L, k); n += N[k] || 0; }
   const norm = n > 0 && wn > 0 ? n / wn : 1;
+  // The care actually given (14m step 2): the doctors the state hired, shared by the law, and the class's own.
+  const given = typeof careOfClass === 'function' ? careOfClass(c, t, healthWeight(L, t) * norm) : null;
+  if (given != null) return given;
   return clamp(healthCare(c) * healthWeight(L, t) * norm, 0, 1.5);
 }
 // The care a class buys from doctors' practices (14m step 1), on the health budget's scale: what it pays them as
@@ -1542,7 +1547,10 @@ function provinceJobs(c, p) {
     }
   }
   const pop = p.pop;
-  J.officials += pop * OFFICIAL_POSTS * (1 + c.policy.police / 8);
+  // The administration's posts: as many as its pay hires, spread as the provinces need them (14m step 2,
+  // stateservices.js); before the first budget (world generation), as many as a province needs and the police add.
+  const posts = typeof adminPostsAt === 'function' ? adminPostsAt(c, p) : null;
+  J.officials += posts != null ? posts : pop * OFFICIAL_POSTS * (1 + c.policy.police / 8);
   J.clergy += pop * (c.gov === 'theocracy' ? 0.03 : c.gov === 'communist' ? 0.003 : 0.01);
   J.clerks += pop * c.policy.education * 0.0012;
   // The soldiers the state wants (Order item 15): recruited here by the province's share of the men the
@@ -1668,6 +1676,8 @@ function planCountryEconomy(game, c, rng) {
   D.arms += gdpM * c.policy.military / 100 * 0.35 / GOODS.arms.base;
   D.fuel += gdpM * c.policy.military / 100 * 0.15 / GOODS.fuel.base;
   for (const g in STATE_WORKS) D[g] += gdpM * c.policy.infrastructure / 100 * STATE_WORKS[g] / GOODS[g].base;
+  // The doctors the health budget hires (14m step 2, stateservices.js).
+  D.medicine += gdpM * (c.policy.health || 0) / 100 / GOODS.medicine.base;
   D.grain -= pop * rural * ECON.SUBSIST * Math.pow(T, 0.3);
 
   const cap = {};
@@ -1871,6 +1881,8 @@ function tickProduction(game, warmup) {
     for (const t of POP_KEYS) E.N[t] += p.pops[t];
     if (!p.deep && typeof hasTech === 'function' && hasTech(c, 'deepMining')) deepenSeams(p);
   }
+  // The officials the administration's pay hires, and where they are posted (14m step 2, stateservices.js).
+  if (typeof planOfficials === 'function') planOfficials(game, alive, provs);
 
   // 1. Production
   // Power stations and dams run to the load (14j step 3): they are worked out after every other works has
@@ -1887,6 +1899,8 @@ function tickProduction(game, warmup) {
     const working = 1 - Math.max(0, (c.elderly || 0.06) - 0.06);
     for (const t of POP_KEYS) fill[t] = J[t] > 0 ? Math.min(1, p.pops[t] * working * ((t === 'clerks' || t === 'officials') && p.excl ? 1 - p.excl : 1) / J[t]) : 1;
     p.fill = fill;
+    // The officials at the administration's posts here (14m step 2, stateservices.js).
+    if (typeof officialsServingAt === 'function') { p._offPosts = adminPostsAt(c, p) || 0; p._offOwner = p.owner; p._offServing = officialsServingAt(p); E._offServing = (E._offServing || 0) + p._offServing; }
     const occFac = 1 - 0.5 * occupationFactor(game, p);
     const harvFac = typeof harvestFactor === 'function' ? harvestFactor(p) : 1;
     const famWork = typeof famineFactor === 'function' ? famineFactor(p, false) : 1, famFarm = typeof famineFactor === 'function' ? famineFactor(p, true) : 1;
@@ -1986,6 +2000,8 @@ function tickProduction(game, warmup) {
     if (E.famineGrain > 0) { E.D.grain += E.famineGrain; E.famineGrain = 0; }
     buy('arms', G.military * 0.35 + G.police * 0.3);
     buy('fuel', G.military * 0.15);
+    // The health budget buys the doctors' work from the practices (14m step 2, stateservices.js).
+    if (G.health > 0) buy('medicine', G.health);
     // The railways' locomotives burn coal, or draw power where the line is electrified, and the wiring of lines
     // buys steel, tools and cement (infra.js railBuys, wave 2 brief 12): paid out of the line fund, so out of the
     // infrastructure budget's purchases, which buy that much less of their usual materials.
@@ -2279,7 +2295,8 @@ function tickAccounts(game, warmup) {
     E.govWagePC = {
       officials: N.officials > 0 ? (G.admin * (1 - theo) + G.police * 0.7) / N.officials * rw : 0,
       soldiers: N.soldiers > 0 ? G.military * 0.5 / N.soldiers * rw : 0,
-      clerks: N.clerks > 0 ? (G.education * 0.7 + (G.health || 0) * 0.7) / N.clerks * rw : 0,
+      // The health budget pays its doctors through the practices it buys from (14m step 2), not here.
+      clerks: N.clerks > 0 ? G.education * 0.7 / N.clerks * rw : 0,
       clergy: N.clergy > 0 ? (G.education * 0.3 + G.admin * theo) / N.clergy * rw : 0,
       // Laborers' state pay is paid where the work is: on the building sites (below, p.siteK).
       laborers: 0,
@@ -2296,8 +2313,9 @@ function tickAccounts(game, warmup) {
     E.siteHands = E.sitePot / E.sitePay;
     // The hands on public works: their work is output.
     const pwOut = (E.pwHired || 0) * (E.pwPay || 0);
-    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
-    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
+    // (The care the health budget buys is counted where it is given: the practices' output, 14m step 2.)
+    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
+    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
     // Pensions owed by law come first (social-reform laws, step 1); what is left is relief for the poor.
     // Welfare below what the pensions cost pays them only in part.
     const PO = pensionOwed(c);
@@ -2403,7 +2421,9 @@ function tickAccounts(game, warmup) {
       const t = POP_KEYS[ti];
       const N = p.pops[t];
       const plan = p.plan[t];
-      const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0) + (p.siteK > 0 && t === siteClassOf(p) ? p.siteK : 0);
+      // Officials are paid at their posts (14m step 2, stateservices.js); the other classes' state pay per head.
+      const statePay = t === 'officials' && typeof officialsPayAt === 'function' ? officialsPayAt(E, p, N) : (E.govWagePC[t] || 0) * N;
+      const grossT = p.gross[t] + statePay + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0) + (p.siteK > 0 && t === siteClassOf(p) ? p.siteK : 0);
       const st = POP_TYPES[t].strata, mult = incomeTaxMult(st, prog), tax = Math.min(TAX_MIX.MAX_RATE, pol.tax * mult) * reach;
       if (grossT > 0) { E.taxGross += grossT * reach * (pol.tax > 0 ? tax / reach / pol.tax : mult); E.taxBy[st] += grossT * reach; owed += grossT * tax / reach; }
       let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;
@@ -2571,8 +2591,11 @@ function tickAccounts(game, warmup) {
   }
 
   // 8. National statistics
+  // The care the people bought for themselves (14m step 2, stateservices.js).
+  if (typeof careTallyStart === 'function') for (const c of alive) careTallyStart(c.econ);
   for (const p of provs) {
     const E = game.countries[p.owner].econ;
+    if (E._careP) careTallyAt(E, p);
     for (const t of POP_KEYS) {
       const N = p.pops[t];
       E.popType[t] += N;
@@ -2627,6 +2650,7 @@ function tickAccounts(game, warmup) {
     E.subsidyCost = (E.subsidyK || 0) / 1e6;
     const desiredArms = (E.gov.military * 0.35 + E.gov.police * 0.3) / GOODS.arms.base;
     E.armsRatio = desiredArms > 0 ? clamp(E.govQ.arms * E.fulfill.arms / desiredArms, 0, 1.5) : 1;
+    if (E._careP) careTallyEnd(c);
   }
 }
 

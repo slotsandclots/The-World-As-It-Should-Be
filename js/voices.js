@@ -139,7 +139,7 @@ function classWants(game, c, L) {
     if (cap0 > 0 && n / cap0 > VOICE.LAND) add('land', n / cap0 - VOICE.LAND + 0.2, 'Land of their own', `Where most of them live the peasants already number ${voicePct(n / cap0)} of what the land can feed; sons inherit smaller plots, or leave for the towns.`);
   }
   if (L.health != null && L.health < 0.2 && healthCare(c) > 0.1) {
-    add('care', 0.5, 'A doctor', `Under ${LAW_CATS.healthcare.opts[c.laws.healthcare || 'insurance'].name.toLowerCase()} little of the care the health budget buys reaches them.`);
+    add('care', 0.5, 'A doctor', `Under ${LAW_CATS.healthcare.opts[c.laws.healthcare || 'insurance'].name.toLowerCase()} little of the doctors' time the health budget buys reaches them, and they cannot pay a doctor themselves.`);
   }
   // The law their movement demands, if it speaks for this class and has a following.
   for (const k in VOICE_MOVEMENT_CLASSES) {
@@ -237,7 +237,7 @@ function peopleVoices(game, c, max) {
   }
   if (lives.peasants && lives.capitalists && lives.peasants.health != null && lives.capitalists.health > 0.05) {
     const r = lives.peasants.health / lives.capitalists.health;
-    if (r < 0.5) add('laws', 0.6, `Under ${LAW_CATS.healthcare.opts[L0.healthcare || 'insurance'].name.toLowerCase()} a peasant gets ${voicePct(r)} of the medical care a capitalist does.`, 'bad');
+    if (r < 0.5) add('laws', 0.6, `Under ${LAW_CATS.healthcare.opts[L0.healthcare || 'insurance'].name.toLowerCase()} a peasant gets ${voicePct(r)} of the medical care a capitalist does, counting the doctors each pays for.`, 'bad');
   }
   // Births and deaths, a year.
   let births = 0, deaths = 0, pop = 0;
