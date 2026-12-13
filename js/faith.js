@@ -39,9 +39,9 @@ const CHURCH = {
   CLERGY_TEACH: 0.6,    // of the church's teachers, the share who are clergy; the rest are lay clerks it hires
   PURSE_MONTHS: 60,     // the clergy judge the church's income against what it had over about five years
   LOY_PURSE: 12,        // loyalty points for the church's income doubling (or halving) against that
-  LOY_SCHOOLS: 14,      // loyalty points for the church teaching every child rather than none ...
-  SCHOOLS_NORM: 0.3,    // ... counted from this share of the nation's pupils
-  INTEL_SCHOOLS: 8,     // the intelligentsia's loss of loyalty as the church's share runs above that
+  // The clergy's loyalty rises as the church's share of the nation's pupils runs above SCHOOLS_NORM, up to
+  // LOY_SCHOOLS where it teaches SCHOOLS_FULL of them; the intelligentsia's falls the same way, by INTEL_SCHOOLS.
+  LOY_SCHOOLS: 10, SCHOOLS_NORM: 0.3, SCHOOLS_FULL: 0.9, INTEL_SCHOOLS: 6,
 };
 
 const SCHOOLS = {
@@ -349,7 +349,8 @@ function churchLoyalty(c) {
   if (!ch || !ch.init) return { purse: 0, schools: c.flags && c.flags.clericalSchools ? 10 : 0, intel: c.flags && c.flags.clericalSchools ? -6 : 0 };
   const C = CHURCH;
   const purse = ch.incAvg > 0 && ch.inc > 0 ? C.LOY_PURSE * clamp(Math.log(ch.inc / ch.incAvg), -0.7, 0.7) : 0;
-  return { purse, schools: C.LOY_SCHOOLS * (ch.share - C.SCHOOLS_NORM), intel: -C.INTEL_SCHOOLS * Math.max(0, ch.share - C.SCHOOLS_NORM) };
+  const held = clamp((ch.share - C.SCHOOLS_NORM) / (C.SCHOOLS_FULL - C.SCHOOLS_NORM), 0, 1);
+  return { purse, schools: C.LOY_SCHOOLS * held, intel: -C.INTEL_SCHOOLS * held };
 }
 
 // The religious movement's grievance: the church's lost income and schools (movements.js).
@@ -378,7 +379,8 @@ function churchPull(c, cat, opt, f) {
   const shareNew = runsNew ? clamp((E.school.ch + E.school.st) / taught, 0, 1)
     : runsNow ? clamp(ch.share * (ch.tithe * C.SCHOOL_SHARE) / Math.max(1e-9, ch.run || 1e-9), 0, ch.share)
     : lawsNew.church === 'secular' && lawsNew.schooling !== 'church' ? 0 : ch.share;
-  return C.LOY_PURSE * clamp(Math.log(incNew / incNow), -1, 1) + C.LOY_SCHOOLS * (shareNew - ch.share);
+  const held = v => clamp((v - C.SCHOOLS_NORM) / (C.SCHOOLS_FULL - C.SCHOOLS_NORM), 0, 1);
+  return C.LOY_PURSE * clamp(Math.log(incNew / incNow), -1, 1) + C.LOY_SCHOOLS * (held(shareNew) - held(ch.share));
 }
 
 // The literacy breakdown of a province or a nation, by who runs the schools (screens).
