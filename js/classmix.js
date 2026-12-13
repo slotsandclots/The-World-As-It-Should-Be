@@ -190,7 +190,7 @@ function classMixDesks(p, c, tab) {
     const h = Math.max(0, p.pops[s] || 0), row = tab.s[s];
     for (let j = 0; j < n; j++) { const v = h * row[j] * (1 - bar[j]); cand[j] += v; pool += v; }
   }
-  const career = smooth(perYear(1 / CLASS_MIX.CAREER_YEARS)), quit = smooth(1 / JOBLESS.SKILL_MONTHS);
+  const career = smooth(monthlyOf(1 / CLASS_MIX.CAREER_YEARS)), quit = smooth(1 / JOBLESS.SKILL_MONTHS);
   const prev = p.cm.n || {}, now = {};
   for (const t of CLASS_MIX.DESKS) {
     const N = Math.max(0, p.pops[t] || 0), row = tab.s[t];
