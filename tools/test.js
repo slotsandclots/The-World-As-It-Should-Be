@@ -1079,6 +1079,9 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
     const steps = [];
     for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
+    // The call-up's mark on the workforce is read after five months: after three it was about half a percent,
+    // the size of the difference two wars that go differently make to who is in work.
+    for (let i = 0; i < 2; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; }
     const M = armyManpower(a, ca);
     M.mob = ca.mobilized;
     return { gaps, army0, steps, workA: work(a), workB: work(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
