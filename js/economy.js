@@ -1561,6 +1561,8 @@ function tickProduction(game, warmup) {
       let jw = 0, jf = 0;
       for (const t in def.jobs) { const tt = mapOwnerJob(c, t); jw += def.jobs[t]; jf += def.jobs[t] * fill[tt]; }
       b.staff = jw ? jf / jw : 1;
+      // A clerks' strike (middleclass.js, 14m step 3): the struck share of a service's counters stand shut this month.
+      if (bdef.kind === 'Services' && c.clerkUnion && c.clerkUnion.strike) b.staff *= 1 - clerkStrikeCut(c, b);
       // Firms sitting on too much stock cut production and hours (4c step 5, settleInventories).
       let cut = 1;
       if (!warmup && E.inv) for (const g in def.out) cut = invCutOf(E, g);
@@ -1798,6 +1800,8 @@ function tickAccounts(game, warmup) {
         E.subsidyK += shortfall;
         profit = Math.min(0, vaC);
       }
+      // The month's pay, for the services' people in politics (middleclass.js).
+      b._wg = wages;
       let w = 0, heads = 0, lo = Infinity, loHeads = 0;
       for (const t in def.jobs) if (WAGE_WEIGHT[t]) {
         const h = def.jobs[t] * p.fill[t];

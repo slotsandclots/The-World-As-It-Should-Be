@@ -244,11 +244,23 @@ function lawPreference(c, cat, opt, f) {
   let v = (lawOpt(cat, opt).fx[f] || 0) - (lawOpt(cat, c.laws[cat]).fx[f] || 0);
   // Economic pain moves what a group wants from the money (pain.js): savers hurt by inflation want sound money.
   if (cat === 'monetary' && typeof painPull === 'function' && opt !== c.laws[cat]) v += painPull(c, opt, f) - painPull(c, c.laws[cat], f);
+  // What the law does to the takings and pay of the group's shopkeepers, professionals and clerks (middleclass.js).
+  if (typeof svcLawPull === 'function') v += svcLawPull(c, cat, opt, f);
   return v;
 }
 
 // Interest-group clout, from the classes that make them up.
 function interestClout(c) {
+  const t = interestCloutRaw(c).t;
+  if (c.igLeaders) for (const k in t) if (c.igLeaders[k]) t[k] *= 0.8 + c.igLeaders[k].skills.cha / 25;
+  if (typeof suppressedCloutFactor === 'function') for (const k in t) t[k] *= suppressedCloutFactor(c, k);
+  const s = Object.values(t).reduce((a, b) => a + b, 0) || 1;
+  for (const k in t) t[k] /= s;
+  return t;
+}
+// The groups' weight before their leaders and any suppression, and the services' people among them
+// (blocs: middleclass.js, 14m step 3: shopkeepers, professionals and clerks weighed by their numbers and income).
+function interestCloutRaw(c) {
   const t = { military: 0, workers: 0, business: 0, clergy: 0, intelligentsia: 0, minorities: 0 };
   for (const p of c._provs || []) {
     const P = p.pops || {};
@@ -261,11 +273,8 @@ function interestClout(c) {
   }
   // The named firms' works: the jobs they can give or take away (firms.js).
   if (typeof firmCloutJobs === 'function') t.business += firmCloutJobs(c);
-  if (c.igLeaders) for (const k in t) if (c.igLeaders[k]) t[k] *= 0.8 + c.igLeaders[k].skills.cha / 25;
-  if (typeof suppressedCloutFactor === 'function') for (const k in t) t[k] *= suppressedCloutFactor(c, k);
-  const s = Object.values(t).reduce((a, b) => a + b, 0) || 1;
-  for (const k in t) t[k] /= s;
-  return t;
+  const blocs = typeof svcCloutAdjust === 'function' ? svcCloutAdjust(c, t) : null;
+  return { t, blocs };
 }
 
 // Share of the decision-makers who back the change, 0..1.
@@ -677,16 +686,18 @@ function lawAction(game, action, arg) {
 // What each interest group most wants changed.
 function interestDemand(c, f) {
   ensureLaws(c);
-  const laws = c.laws, hasPain = typeof painPull === 'function';
+  const laws = c.laws, hasPain = typeof painPull === 'function', hasSvc = typeof svcLawPull === 'function' && !!(c.svcPol && c.svcPol.share);
   let best = null, bv = 3;
   for (let ci = 0; ci < LAW_KEYS.length; ci++) {
     const cat = LAW_KEYS[ci], opts = LAW_CATS[cat].opts, curKey = laws[cat];
     const curBase = opts[curKey].fx[f] || 0;
     const isMon = cat === 'monetary' && hasPain;
     const curPain = isMon ? painPull(c, curKey, f) : 0;
+    const isSvc = hasSvc && SVC_LAW_CATS[cat];
     for (const opt in opts) {
       let v = (opts[opt].fx[f] || 0) - curBase;
       if (isMon && opt !== curKey) v += painPull(c, opt, f) - curPain;
+      if (isSvc && opt !== curKey) v += svcLawPull(c, cat, opt, f);
       if (v > bv) { bv = v; best = { cat, opt }; }
     }
   }
