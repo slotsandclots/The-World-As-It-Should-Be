@@ -928,7 +928,7 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
   // median of their averages over years 10–15). One nation's reading depends on its random path: a crisis or a
   // change of regime can carry it to 6–7% (the test once moved from seed to seed as other changes reshuffled
   // which one), but the middle of six is a property of the rule, not of one path.
-  const r = run(`(() => { const g = createGame('money2', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+  const r = run(`(() => { const g = createGame('money2', { size: 'small', countries: 6 }); setPlayer(g, 0);
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
     // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
     const sum = {}, n = {};
@@ -939,7 +939,10 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     }
     const avgs = Object.keys(sum).filter(id => n[id] === 6).map(id => sum[id] / n[id]).sort((x, y) => x - y);
     const cb = avgs.length % 2 ? avgs[(avgs.length - 1) / 2] : (avgs[avgs.length / 2 - 1] + avgs[avgs.length / 2]) / 2;
-    // Switch to printing money and run a deficit.
+    // Switch to printing money and run a deficit, in the biggest nation still standing (the first may have been
+    // conquered on this world's path), played so that no AI policy undoes the printing.
+    const c = g.countries.filter(k => k.alive).sort((x, y) => y.pop - x.pop || x.id - y.id)[0];
+    setPlayer(g, c.id);
     c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; c.treasury = -c.gdpNom * 0.8;
     const debt0 = -c.treasury / c.gdpNom, pl0 = c.econ.pl;
     // Keep printing for the same reason: a regime that falls during the inflation brings its own monetary law
@@ -947,7 +950,7 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     let minWage = 2; for (let i = 0; i < 48; i++) { c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; tick(g); g.pending.length = 0; minWage = Math.min(minWage, c.econ.realWage); }
     const debt1 = -c.treasury / c.gdpNom, hot = inflationYoY(c);
     const h = deserializeGame(serializeGame(g));
-    return { cb, avgs, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
+    return { cb, avgs, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[c.id].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
   assert(r.avgs.length >= 3, 'enough nations survive to read a middle one: ' + JSON.stringify(r.avgs));
   assert(r.cb > -0.02 && r.cb < 0.06, 'central bank inflation off target (the middle nation, average of years 10–15): ' + r.cb + ' ' + JSON.stringify(r.avgs));
   assert(r.hot > 0.15 && r.priceRise > 1.5, "printing did not inflate: " + JSON.stringify(r));
@@ -3276,8 +3279,11 @@ test('events audit: every event declares its kind, every option plays, and the s
   // tribute, wanting our know-how: December 2026), 287 of 288 answers changed something real; with the events
   // added since (321 options), 316. With a real famine staged for the relief and an independent paper for the
   // story that breaks (its denial and its shutdown act on the papers), 318 of 321: the floor keeps a margin of
-  // three for answers with chance outcomes and new events.
-  assert(S.realShare >= 315 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 315 of 321)`);
+  // three for answers with chance outcomes and new events. Two answers that change nothing by design ("Ride it" after
+  // a boom, and turning spies into double agents, whose trick is found out only one time in four) had been counted
+  // real by incidental differences in the audit's copies (316 on main in December 2026); once real freight charged
+  // carriage (14o step 2) they read flat, as they are: 314, and the floor keeps the margin below it.
+  assert(S.realShare >= 312 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 312 of 321)`);
   for (const id of ['armsPlea', 'mediation', 'commonThreat', 'famineAid', 'tributeDemand', 'knowHow', 'scandalBreaks']) {
     const r = rows.find(x => x.id === id);
     assert(r && r.condHeld && r.opts.every(o => o.kind === 'real'), `the audit should stage ${id} and see every answer change something real: ` + JSON.stringify(r && r.opts.map(o => [o.label, o.kind])));

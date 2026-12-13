@@ -850,15 +850,16 @@ function freightOf(game, id) {
 //  - overland, each stretch is carried by the nation whose province it runs into (transit earns its carriage);
 //  - at sea, the hull is the two port nations' own, in proportion to their ports (sum of port levels): until merchant
 //    fleets (step 3), a nation's shipping is its ports' and the hands that work them; each port's dockers are its own.
-// A pure function of the game's state (owners, capitals, ports, railways, the month), kept by its signature so it
+// A pure function of the game's state (owners, capitals, ports, railways, the year), kept by its signature so it
 // never depends on what was worked out before: a save, the page's copy and the game get the same.
 const _freightRates = new WeakMap();
 function freightSig(game) {
   let h1 = 0, h2 = 7;
   for (const p of game.world.provinces) { h1 = (h1 * 31 + p.owner + 2) | 0; h2 = (h2 * 17 + (p.port || 0) * 5 + (p.owner >= 0 ? 1 : 0)) | 0; }
-  for (const c of game.countries) h1 = (h1 * 31 + (c.alive ? c.capital + 3 : 1)) | 0;
+  // Each market (its capital, or its biggest province while the capital is lost).
+  for (const c of game.countries) h1 = (h1 * 31 + (c.alive ? freightHub(game, c) + 3 : 1)) | 0;
   const net = typeof railNetwork === 'function' ? railNetwork(game) : null;
-  return game.month + '|' + game.countries.length + '|' + h1 + '|' + h2 + '|' + (net ? net.sig : '');
+  return Math.floor(freightYear(game)) + '|' + game.countries.length + '|' + h1 + '|' + h2 + '|' + (net ? net.sig : '');
 }
 
 function freightRates(game) {
@@ -866,7 +867,9 @@ function freightRates(game) {
   const sig = freightSig(game);
   const old = _freightRates.get(game);
   if (old && old.sig === sig) return old;
-  const F = freightWorld(game), year = freightYear(game), era = freightEraNow(year);
+  // The era's ships, trains and wagons by the calendar year: the ways are worked out again each new year, and
+  // whenever a border, a capital, a port or a railway changes.
+  const F = freightWorld(game), year = Math.floor(freightYear(game)), era = freightEraNow(year);
   const provs = game.world.provinces, n = game.countries.length;
   const trees = new Array(n).fill(null), ids = [];
   for (const c of game.countries) {
