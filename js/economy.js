@@ -2609,6 +2609,8 @@ function tickAccounts(game, warmup) {
       if (c.id !== game.player || E.autoInvest) invest(game, c, 'state');
       if (c.id !== game.player) aiEconLevers(game, c);
     }
+    // Savings beyond the owners' working balance are lent to the state for public works.
+    if (!warmup) sellWorksBonds(game, c);
     // Capital that finds no use at home looks abroad; what is lent leaves (payments.js).
     E.capitalOffer = Math.max(0, E.investPool) * smooth(0.005);
     if (typeof tickPayments !== 'function') E.investPool *= decay(0.995);
@@ -3349,6 +3351,45 @@ function startProject(game, c, t, prov, cost, funder, m) {
   c.econ.projects.push(m ? { t, prov: prov.id, cost, done: game.month + ECON.BUILD_MONTHS, funder, m } : { t, prov: prov.id, cost, done: game.month + ECON.BUILD_MONTHS, funder });
 }
 
+// Savings that find no use (QA issue #354). Owners keep a working balance of IDLE_SAVINGS.FROM of a year's output
+// in their investment pool; past it the savings look for a use, fully so by TO:
+// - owners take works that pay less (their bar falls from BAR to BAR_LOW), as a glut of savings lowers the return
+//   capital can ask (privateBarOf, used by invest);
+// - the state sells public-works bonds to its savers, BOND_TAKE of the excess a month, while its debt stays under
+//   DEBT_CAP of a year's output and it is neither in a debt crisis nor in default, and builds with the money
+//   (sellWorksBonds). The savers are paid the state's yield like any other bondholders (fiscal.js).
+// Measured on 8 worlds x 80 years: lending abroad more freely, owners spending their surplus, a bar that follows the
+// real interest rate and lifting the twelve-works-a-month limit each left as much idle or more, or cut growth.
+const IDLE_SAVINGS = { FROM: 0.10, TO: 0.30, BAR: 0.08, BAR_LOW: 0.04, BOND_TAKE: 0.01, DEBT_CAP: 0.6, DEBT_STEP: 0.05 };
+// The owners' pool against a year's output, both in real terms (as the balance report measures it).
+function idleSavingsShare(c) {
+  const E = c.econ;
+  return Math.max(0, E.investPool || 0) / (E.pl || 1) / Math.max(1, (c.gdp || 0) * 1e6);
+}
+function idleSavingsGlut(c) {
+  return clamp((idleSavingsShare(c) - IDLE_SAVINGS.FROM) / (IDLE_SAVINGS.TO - IDLE_SAVINGS.FROM), 0, 1);
+}
+// The return owners ask of a new works.
+function privateBarOf(c) {
+  return IDLE_SAVINGS.BAR - (IDLE_SAVINGS.BAR - IDLE_SAVINGS.BAR_LOW) * idleSavingsGlut(c);
+}
+// Public-works bonds: the state borrows its savers' excess and puts it in its building fund. Returns $B borrowed.
+function sellWorksBonds(game, c) {
+  const E = c.econ, D = c.debt;
+  if (!ownersAllowed(c) || !D || D.crisis > 0 || D.defaulted > 0 || typeof borrowFrom !== 'function') return 0;
+  const excess = Math.max(0, E.investPool || 0) - IDLE_SAVINGS.FROM * Math.max(1, (c.gdp || 0) * 1e6) * (E.pl || 1);
+  if (!(excess > 0)) return 0;
+  const Y = Math.max(1e-6, c.gdpNom || c.gdp), room = Math.max(0, IDLE_SAVINGS.DEBT_CAP * Y - Math.max(0, -(c.treasury || 0)));
+  const amt = Math.min(room * smooth(IDLE_SAVINGS.DEBT_STEP), toMoney(c, excess * smooth(IDLE_SAVINGS.BOND_TAKE)));
+  if (!(amt > 1e-6)) return 0;
+  const before = E.investPool;
+  borrowFrom(game, c, 'savers', amt);
+  // The debt is the state's (debtTotal stays equal to what the treasury owes); the money goes to its works.
+  c.treasury = (c.treasury || 0) - amt;
+  E.statePool += before - E.investPool;
+  return amt;
+}
+
 function invest(game, c, kind) {
   const E = c.econ;
   const pool = kind === 'private' ? 'investPool' : 'statePool';
@@ -3369,7 +3410,7 @@ function invest(game, c, kind) {
       const score = isPriv ? o.ownRoi : o.roi * Math.pow(o.scarcity, 1.5) * rw;
       if (score > bs) { bs = score; best = o; }
     }
-    if (!best || (isPriv ? best.ownRoi < 0.08 : best.roi < 0.06)) return;
+    if (!best || (isPriv ? best.ownRoi < privateBarOf(c) : best.roi < 0.06)) return;
     if (E[pool] < best.cost) return;
     E[pool] -= best.cost;
     startProject(game, c, best.t, best.prov, best.cost, kind, best.m);
