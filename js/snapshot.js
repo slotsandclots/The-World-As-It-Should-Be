@@ -35,7 +35,7 @@ const MONTH_CACHES = { _gp: 1, _gpMonth: 1, _jgp: 1, _jgpMonth: 1, _jx: 1, _jxMo
 // firms.js, regimebid.js, removal.js, greatcrises.js, households.js): hidden generators on the game object, which a copy of the game does not carry. A snapshot takes
 // their states along, as it does the main generator's, so the page's copy draws what the worker's game draws
 // (a command's answer on the page, a save made from the page).
-const GAME_STREAMS = ['_kinRng', '_firmRng', '_bidRng', '_removalRng', '_crisisRng', '_homeRng'];
+const GAME_STREAMS = ['_kinRng', '_firmRng', '_bidRng', '_removalRng', '_crisisRng', '_homeRng', '_crackRng'];
 function streamStates(game) {
   const o = {};
   for (const k of GAME_STREAMS) if (game[k]) o[k] = game[k].getState();

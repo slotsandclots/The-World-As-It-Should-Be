@@ -63,8 +63,8 @@ function changeCauses(before, after, sign, fmt, goodUp) {
 
 const chgPts = d => fmtSigned(d, Math.abs(d) < 10 ? 1 : 0);
 const chgRatio = d => Math.round(Math.abs(Math.exp(d) - 1) * 100) + '%';
-// A price's causes are changes in logs: supply (negated, so a fall pushes the price up), demand, the world price.
-function chgPriceCause(d, k) { return k === 'Supply' ? `supply ${d > 0 ? 'down' : 'up'} ${chgRatio(-d)}` : `${k.toLowerCase()} ${d > 0 ? 'up' : 'down'} ${chgRatio(d)}`; }
+// A price's causes are changes in logs: supply (negated, so a fall pushes the price up), demand, the world price, freight, and trade cut-offs.
+function chgPriceCause(d, k) { if (k === 'Cut off abroad') return d > 0 ? `cut off abroad: an embargo, a war or a blockade keeps ${chgRatio(-d).replace('%', '')}% of our imports out` : 'imports open again after an embargo, a war or a blockade'; return k === 'Supply' ? `supply ${d > 0 ? 'down' : 'up'} ${chgRatio(-d)}` : `${k.toLowerCase()} ${d > 0 ? 'up' : 'down'} ${chgRatio(d)}`; }
 // A class's living standard: its income, the cost of what it buys (negated logs) and the share out of work (negated).
 function chgSolCause(d, k) {
   if (k === 'Income') return `income ${d > 0 ? 'up' : 'down'} ${chgRatio(d)}`;
@@ -115,6 +115,14 @@ function changeMeasures(game, c, C) {
     for (const t of POP_KEYS) if (t !== 'peasants' && N[t] > 0) uParts[`${POP_TYPES[t].name} out of work`] = (U[t] || 0) / N[t] * 100;
     out.push({ key: 'unemp', cat: 'economy', label: 'Unemployment', v: (E.unemployment || 0) * 100, thr: 1, goodUp: false, fmt: v => v.toFixed(1) + '%', parts: uParts, causeFmt: d => fmtSigned(d, 1) + ' pts', tab: 'pops' });
 
+    // The children taught, by who runs their schools; the church's income, by where it comes from (faith.js).
+    const S = E.school, ch = c.church;
+    if (S && S.kids > 0) out.push({ key: 'schools', cat: 'people', label: 'Children taught', v: (S.q || 0) * 100, thr: 4, goodUp: true, fmt: v => Math.round(v) + '% of those of school age',
+      parts: { 'State schools': S.st / S.kids * 100, 'Church schools': S.ch / S.kids * 100, 'Private schools': S.pv / S.kids * 100 }, causeFmt: d => fmtSigned(d, 0) + ' pts', tab: 'pops' });
+    const gdpM = E.gdpM || 0;
+    if (ch && ch.init && gdpM > 0) out.push({ key: 'church', cat: 'politics', label: 'The church\'s income', v: ch.inc / gdpM * 100, thr: 0.25, goodUp: null, fmt: v => v.toFixed(2) + '% of GDP',
+      parts: { 'Tithes': ch.tithe / gdpM * 100, 'The state\'s grants for its schools': (ch.aid + ch.grant) / gdpM * 100 }, causeFmt: d => fmtSigned(d, 2) + ' pts of GDP', tab: 'pops' });
+
     // Growth over the last year, and prices over the last year.
     const H = c.hist || {}, rg = H.rgdp;
     if (rg && rg.length > 13 && rg[rg.length - 13] > 0) {
@@ -154,6 +162,11 @@ function changeMeasures(game, c, C) {
       if (!(p > 0)) continue;
       const parts = { 'Supply': -Math.log(Math.max(1e-9, (E.S && E.S[g]) || 1e-9)), 'Demand': Math.log(Math.max(1e-9, (E.D && E.D[g]) || 1e-9)) };
       if (WM && WM.prices && WM.prices[g] > 0) parts['World price'] = Math.log(WM.prices[g]);
+      // Embargoes, the enemies we cannot buy from and blockades (embargo.js): the share of what the open world would
+      // sell us that they keep out, as a log like the others (a rise pushes the price up).
+      if (!LOCAL_GOODS[g]) parts['Cut off abroad'] = -Math.log(1 - Math.min(0.99, (E._cut && E._cut[g]) || 0));
+      // Carriage on what we import of it (freight.js, 14o step 2): dearer freight, a dearer good at home.
+      parts['Freight'] = Math.log(1 + ((E.imports && E.imports[g] > 0 && E.landed && E.landed[g] && E.landed[g][1]) || 0));
       out.push({ key: 'price:' + g, cat: 'prices', label: `${GOODS[g].name}`, v: Math.log(p), thr: Math.log(1.12), goodUp: null, fmt: () => '$' + (p < 10 ? p.toFixed(2) : Math.round(p)), parts, causeFmt: chgPriceCause, causeSelf: true, tab: 'market', ratio: true });
       // A shortage is news the month it begins and the month it ends.
       const f = E.fulfill && E.fulfill[g] != null ? E.fulfill[g] : 1;

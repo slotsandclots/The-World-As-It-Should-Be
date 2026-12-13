@@ -35,8 +35,35 @@ Object.assign(UI, {
     const M = Math.max(0.05, ...O.parts.map(([, v]) => Math.abs(v)));
     h += `<div class="gs-box"><div class="gs-sub">What sets our openness (${pct(O.tau)})</div><div class="ts-div">${O.parts.map(([l, v]) => `<div class="ts-div-row"><span class="es-bar-lbl" title="${esc(l)}">${esc(l)}</span><span class="ts-div-track"><i class="${v < 0 ? 'neg' : 'pos'}" style="${v < 0 ? 'right:50%' : 'left:50%'};width:${(Math.abs(v) / M * 50).toFixed(1)}%"></i></span><span class="es-bar-val ${v < 0 ? 'bad' : 'good'}">${v > 0 ? '+' : '−'}${Math.round(Math.abs(v) * 100)}</span></div>`).join('')}</div>
       ${O.worldWar ? `<p class="small warn" style="margin:4px 0 0">Shipping is disrupted by the ${esc(O.worldWar.name)}.</p>` : ''}</div>`;
+    h += this.tsEmbargoHtml(c, g);
     h += `<div class="gs-box">${this.donutHtml('ts-partners', pieTrade(g, c), { title: 'Trade by partner' })}</div>`;
     return h + '</div>';
+  },
+
+  // Embargo, ask-the-bloc and lift buttons for one good and one nation (embargo.js), greyed with the reason.
+  embargoBtns(c, g, t, gk) {
+    if (typeof tradeActionList !== 'function' || !t || !t.alive || t.id === c.id) return '';
+    const label = { embargo: 'Embargo', askBloc: 'Ask bloc', lift: 'Lift' };
+    return tradeActionList(g, c, t, gk).map(({ a, reason }) => `<button class="micro ${a.id === 'embargo' ? 'danger' : ''}" data-act="tradeact" data-id="${a.id}" data-target="${t.id}" data-g="${gk}" ${reason ? 'disabled' : ''} title="${esc(actionText(a.desc, g, c, { t, g: gk }) + (reason ? ' (' + reason + ')' : ''))}">${label[a.id] || esc(a.name)}</button>`).join(' ');
+  },
+
+  // What we embargo, what is embargoed against us and the price it costs us, and the blockades we hold or suffer.
+  tsEmbargoHtml(c, g) {
+    if (typeof embargoView !== 'function') return '';
+    const V = embargoView(g, c), W = g.worldMarket, nm = id => g.countries[id] ? `${swatch(g.countries[id])} ${esc(g.countries[id].name)}` : '?';
+    const year = m => g.startYear + Math.floor(m / RHYTHM.YEAR), good = gk => `${goodIcon(gk, 13)} ${esc(GOODS[gk].name)}`;
+    let h = `<div class="gs-box" data-card="ts-embargo"><div class="gs-sub">Embargoes and blockades</div>`;
+    if (!V.mine.length && !V.theirs.length && !V.blockades.length) return h + `<p class="small muted">None. To cut a rival off from a good it buys from us, use Embargo beside it on the Goods tab (who depends on us) or on its Diplomacy card.</p></div>`;
+    for (const e of V.mine) h += `<div class="es-row small"><span>${good(e.g)} ${e.dir === 'buy' ? 'from' : 'to'} ${nm(e.on)}${e.bloc != null ? ` <span class="muted">(with ${esc(g.countries[e.bloc] ? g.countries[e.bloc].name : '?')})</span>` : ''}</span><span>${e.dir === 'sell' && e.v0 > 0 ? `<span class="warn" title="What our merchants sold them a month when it began: that market is closed to them">−${fmtFlow(e.v0)}/mo</span> ` : ''}${this.embargoBtns(c, g, g.countries[e.on], e.g)}</span></div>`;
+    for (const e of V.theirs) {
+      const ratio = W && W.prices[e.g] > 0 ? c.econ.prices[e.g] / W.prices[e.g] : 1;
+      h += `<div class="es-row small" title="Since ${year(e.m)}. Our buyers lack ${pct(e.gap)} of what the open world would sell us; the price at home is ${ratio.toFixed(2)}× the world's."><span class="bad">${good(e.g)} cut off by ${nm(e.by)}</span><span>${e.gap > 0.01 ? `${pct(e.gap)} short · ` : ''}price ${ratio.toFixed(2)}× world</span></div>`;
+    }
+    for (const b of V.blockades) {
+      if (b.on === c.id) h += `<p class="small bad" style="margin:3px 0 0">${b.by.map(nm).join(', ')} blockade our ports: ${Math.round(b.t * 100)}% of our sea trade is stopped${b.land.length ? `; overland we still reach ${b.land.slice(0, 4).map(nm).join(', ')}${b.land.length > 4 ? '…' : ''}` : ' and no land route is open'}.</p>`;
+      else h += `<p class="small good" style="margin:3px 0 0">We blockade ${nm(b.on)}: ${Math.round(b.t * 100)}% of its sea trade stopped${b.via && b.via.length ? `, at ${esc(b.via.join(', '))}` : ''}.</p>`;
+    }
+    return h + `<p class="small muted gs-legend">An embargo stops our merchants selling them the good; they buy it elsewhere at a higher price or go without. A blockade is held at war by the side stronger at sea (harbours and the arms it takes delivery of).</p></div>`;
   },
 
   tsOverviewHtml(c, g, T) {
@@ -74,7 +101,7 @@ Object.assign(UI, {
       h += `<div class="gs-drawer"><div class="law-drawer-head"><span><b>${esc(GOODS[gk].name)}</b>: where it comes from and goes</span><a href="#" data-act="tsgood" data-gi="">Close ✕</a></div>
         ${charts ? `<div class="gs-pies">${charts}</div>` : '<p class="small muted">We have not traded it yet.</p>'}
         ${causes.length ? `<p class="small warn" style="margin:4px 0 0">Short (${pct(E.fulfill[gk])} met): ${causes.map(x => esc(x.text)).join(' ')}</p>` : ''}
-        ${dep.length ? `<p class="small" style="margin:4px 0 0"><b>Who depends on us:</b> ${dep.slice(0, 6).map(([id, , s]) => `${swatch(g.countries[id])} ${esc(g.countries[id].name)} ${pct(s)}`).join(', ')}</p>` : ''}</div>`;
+        ${dep.length ? `<div class="small" style="margin:4px 0 0"><b>Who depends on us:</b> ${dep.slice(0, 6).map(([id, , s]) => `<div class="es-row"><span>${swatch(g.countries[id])} ${esc(g.countries[id].name)} ${pct(s)} of their imports</span><span>${LOCAL_GOODS[gk] ? '' : this.embargoBtns(c, g, g.countries[id], gk)}</span></div>`).join('')}</div>` : ''}</div>`;
     }
     const groups = {};
     GOOD_KEYS.forEach((gk, gi) => (groups[GOODS[gk].cat] = groups[GOODS[gk].cat] || []).push(gi));
@@ -99,31 +126,41 @@ Object.assign(UI, {
     let h = `<div class="ts-fly-head small muted"><span>◀ we buy from them</span><span>we sell to them ▶</span></div><div class="ts-fly">`;
     for (const r of rows) {
       const t = g.countries[r.id], agree = c.trade.includes(r.id), rel = Math.round((c.relations && c.relations[r.id]) || 0);
+      const emb = typeof embargoesBy === 'function' ? embargoesBy(g, c.id).filter(e => e.on === r.id).length + embargoesOn(g, c.id).filter(e => e.by === r.id).length : 0;
       const theirs = tradeOf(g, r.id), dep = theirs.in > 0 ? r.out / theirs.in : 0;
       h += `<div class="ts-fly-row partner" title="${esc(`${t.name}: relations ${rel}${agree ? ', trade agreement' : ''}; we are ${pct(dep)} of their imports, they are ${pct(r.inn / Math.max(1e-9, T.in))} of ours`)}">
         <span class="es-bar-val warn">${tsAmt(r.inn)}</span><span class="ts-fly-l"><i style="width:${(r.inn / M * 100).toFixed(1)}%"></i></span>
-        <span class="ts-fly-lbl" data-act="select" data-id="${r.id}">${swatch(t)} ${esc(t.name)}${agree ? ' <span class="st-pill" title="Trade agreement">TA</span>' : ''}</span>
+        <span class="ts-fly-lbl" data-act="select" data-id="${r.id}">${swatch(t)} ${esc(t.name)}${agree ? ' <span class="st-pill" title="Trade agreement: each side halves its tariff on the other\'s goods">TA</span>' : ''}${emb ? ` <span class="st-pill bad" title="${emb} embargo${emb > 1 ? 'es' : ''} between us (see Embargoes and blockades)">EMB</span>` : ''}</span>
         <span class="ts-fly-r"><i style="width:${(r.out / M * 100).toFixed(1)}%"></i></span><span class="es-bar-val good" style="text-align:left">${tsAmt(r.out)}</span></div>`;
     }
-    return h + `</div><p class="small muted gs-legend">A month at world prices (12-month averages). TA: a trade agreement. Hover a partner for relations and how much each side depends on the other; click a name to open it.</p>` + this.tsFreightHtml(c, g);
+    return h + `</div><p class="small muted gs-legend">A month at world prices (12-month averages). TA: a trade agreement. EMB: an embargo between us. Hover a partner for relations and how much each side depends on the other; click a name to open it.</p>` + this.tsFreightHtml(c, g);
   },
 
   // How our goods travel (real freight, 14o): each lane's way, distance, days and carriage, and the straits we pass.
   tsFreightHtml(c, g) {
     if (typeof freightOf !== 'function') return '';
-    const F = freightOf(g, c.id), provs = g.world.provinces, level = (g._freight && g._freight.level) || 1;
-    if (!F.out.length && !F.in.length) return '';
+    const F = freightOf(g, c.id), provs = g.world.provinces, E = c.econ, C = E.carriage;
+    if (!F.out.length && !F.in.length && !C) return '';
     const n = x => Math.round(x).toLocaleString('en-US');
     const way = L => L.mode === 'sea' ? `sea, ${esc(provs[L.pa].name)} → ${esc(provs[L.pb].name)}` : L.mode === 'rail' ? 'railway' : 'road';
     const row = (L, other) => {
-      const t = g.countries[other], perTon = L.perTon * level, share = L.v > 0 ? L.cost / L.v : 0;
-      return `<tr title="${esc(`${n(L.t)} tons a month; ${L.via && L.via.length ? 'through ' + L.via.join(', ') : 'no strait on the way'}`)}"><td>${swatch(t)} ${esc(t.name)}</td><td>${way(L)}</td><td class="num">${n(L.km)} km</td><td class="num">${Math.round(L.days)} d</td><td class="num">$${perTon.toFixed(perTon < 10 ? 1 : 0)}/t · ${Math.round(share * 100)}%</td></tr>`;
+      const t = g.countries[other], perTon = L.perTon, share = L.v > 0 ? L.cost / L.v : 0;
+      const by = (L.carriers || []).map(k => k === c.id ? 'ours' : g.countries[k] ? g.countries[k].name : '?').join(', ');
+      return `<tr title="${esc(`${n(L.t)} tons a month; ${L.via && L.via.length ? 'through ' + L.via.join(', ') : 'no strait on the way'}${by ? '; carried by ' + by : ''}`)}"><td>${swatch(t)} ${esc(t.name)}</td><td>${way(L)}</td><td class="num">${n(L.km)} km</td><td class="num">${Math.round(L.days)} d</td><td class="num">$${perTon.toFixed(perTon < 10 ? 1 : 0)}/t · ${Math.round(share * 100)}%</td></tr>`;
     };
     const table = (title, list, key) => list.length ? `<div class="gs-sub" style="margin-top:6px">${title}</div><table class="small ts-freight" style="width:100%;border-collapse:collapse"><tbody>${list.slice(0, 6).map(L => row(L, L[key])).join('')}</tbody></table>` : '';
     const st = F.straits.filter(s => s.share >= 0.02).slice(0, 5);
+    // What we pay for carriage on our imports and to whom, what our carriers earn abroad, and what is on the way to us.
+    let paid = '';
+    if (C && (C.paid > 0 || C.earned > 0)) {
+      const who = (C.by || []).filter(([, v]) => v > 0).slice(0, 4).map(([k, v]) => `${k === c.id ? 'our own carriers' : esc((g.countries[k] || {}).name || '?')} ${pct(C.paid > 0 ? v / C.paid : 0)}`).join(', ');
+      let atSea = 0;
+      for (const gk in E.transit || {}) atSea += (E.transit[gk] || 0) * ((g.worldMarket && g.worldMarket.prices[gk]) || GOODS[gk].base) / 1e6;
+      paid = `<p class="small" style="margin:2px 0 4px">We pay about ${fmtFlow(C.paid)} a month to carry our imports home${who ? ` (${who})` : ''}; ${fmtFlow(C.abroad)} of it goes abroad in foreign currency.${C.earned > 0 ? ` Our carriers earn ${fmtFlow(C.earned)} a month carrying others' goods.` : ''}${C.toll > 0 ? ` Rail tolls bring our line fund ${fmtFlow(C.toll)} a month.` : ''}${atSea > 0 ? ` Goods worth ${fmtFlow(atSea)} are on the way to us now.` : ''}</p>`;
+    }
     return `<div class="gs-box" style="margin-top:8px"><div class="gs-sub">How our goods travel</div>
-      <p class="small" style="margin:2px 0 4px">Carriage on our trade is about ${fmtFlow(F.cost)} a month, ${Math.round(F.v > 0 ? F.cost / F.v * 100 : 0)}% of what it carries, and the average consignment is ${Math.round(F.days)} days on the way.${st.length ? ` Our trade passes ${st.map(s => `${esc(s.name)} (${pct(s.share)})`).join(', ')}.` : ''}</p>
+      <p class="small" style="margin:2px 0 4px">Carriage on our trade is about ${fmtFlow(F.cost)} a month, ${Math.round(F.v > 0 ? F.cost / F.v * 100 : 0)}% of what it carries, and the average consignment is ${Math.round(F.days)} days on the way.${st.length ? ` Our trade passes ${st.map(s => `${esc(s.name)} (${pct(s.share)})`).join(', ')}.` : ''}</p>${paid}
       ${table('Our exports go', F.out, 'b')}${table('Our imports come', F.in, 'a')}
-      <p class="small muted gs-legend">Each lane goes the cheapest way for a ton: by railway, by road, or by sea between the ports each side reaches; the ships and trains on the map are these shipments. Carriage is a dollar cost a ton and its share of the goods' worth. It is recorded but not yet charged: prices do not include it yet.</p></div>`;
+      <p class="small muted gs-legend">Each lane goes the cheapest way for a ton: by railway, by road, or by sea between the ports each side reaches; the ships and trains on the map are these shipments. The buyer pays the carriage on top of the goods: its crews' and dockers' work, the coal, oil or fodder burned, and on railways the line's toll, each at the prices of the nation that carries it (at sea, the two ends' shipping by their ports). Far goods cost more at home, so buyers lean to nearer sellers. Hover a lane for who carries it.</p></div>`;
   },
 });
