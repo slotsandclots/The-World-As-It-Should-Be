@@ -296,6 +296,15 @@ function tipHtml(key) {
           if (ch.boost) h += `<div class="tt-row"><span>Yield it adds</span><span>+${Math.round(ch.boost * 100)}% where supplied</span></div>`;
           if (ch.local) h += `<div class="tt-row"><span>Trade</span><span>a service: done at home, never bought or sold abroad, never stocked</span></div>`;
         }
+        // Who draws the power (wave 2 brief 12): works on motors, trams, homes on the mains, electric railways.
+        const PB = gk === 'power' && c.econ && c.econ._powBy;
+        if (PB) {
+          const tot = PB.works + PB.trams + PB.homes + PB.rail;
+          const row = (n, v) => v > 0 ? `<div class="tt-row"><span>· ${n}</span><span>${fmtQ(v)} (${pct(v / Math.max(1e-9, tot))})</span></div>` : '';
+          h += `<div class="tt-row"><span>Drawn by</span><span>${fmtQ(tot)} a month</span></div>` + row('works on motors', PB.works) + row('trams', PB.trams) + row(`homes on the mains (${pct(c.econ.homeWired || 0)} wired)`, PB.homes) + row('electric railways', PB.rail);
+          h += `<div class="tt-row"><span>Stations could send out</span><span class="${(c.econ.powCap || 0) < tot ? 'bad' : ''}">${fmtQ(c.econ.powCap || 0)}</span></div>`;
+          if (c.econ.dark) h += `<div class="tt-row"><span>Blackouts</span><span class="bad">the stations cannot carry the load: homes, trams and works go dark by turns</span></div>`;
+        }
         return h + `<div class="tt-note">${bd.producer ? `Produced by ${esc(bd.producer)}. ` : ''}Prices rise weekly when demand exceeds supply and converge toward the world price according to trade openness.</div>`;
       }
       if (key && key.startsWith('pop:') && typeof popNeedsParts === 'function') {

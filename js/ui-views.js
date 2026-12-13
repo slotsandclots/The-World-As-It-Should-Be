@@ -1718,6 +1718,18 @@ Object.assign(UI, {
     return h;
   },
 
+  // The trains here (wave 2 brief 12): steam or electric, what they burn, and the offer to electrify the line.
+  elecLineHtml(g, c, p, own) {
+    const fmtQ = x => x >= 1000 ? (x / 1000).toFixed(1) + 'k' : x >= 10 ? x.toFixed(0) : x.toFixed(1);
+    const q = railCarried(p), under = (c.econ.lines || []).find(l => l.prov === p.id && l.kind === 'elec'), run = p.railRun == null ? 1 : p.railRun;
+    const burn = p.elec ? `${fmtQ(q * RAIL_RUN.POWER)} power a month` : `${fmtQ(q * RAIL_RUN.COAL)} coal a month`;
+    let h = `<div class="kv" title="The railway carries ${pct(Math.min(1, p.rail * RAIL_RUN.SHARE))} of the goods the farms, mines and works here make. Steam locomotives burn coal for it; on an electrified line electric locomotives draw power from the stations instead, about two fifths of the coal's work. The line fund pays for it after the upkeep. Trains short of coal or power, or unpaid, run less, and the line raises output here only as far as they run."><span>🚆 Trains</span><span class="${run < 0.95 ? 'warn' : ''}">${p.elec ? 'electric' : 'steam'} · ${burn}${run < 0.999 ? ` · ${pct(run)} running` : ''}${under ? ` <span class="warn">· electrifying, ${lineMonthsLeft(under)} months left</span>` : ''}</span></div>`;
+    if (!own || under || p.elec) return h;
+    const o = elecOffer(g, c, p);
+    if (o.blocked) return h;
+    return h + `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="elec" data-prov="${p.id}" title="Overhead wires, substations and electric locomotives: steel, machinery and cement, paid from the line fund, then the state investment fund, then the treasury. The trains then draw power from the stations in place of coal, saving about ${fmtMoney(o.gain / 1e6)} a year at today's prices (${pct(o.roi)} a year on the cost). The stations must have the power to spare.">Electrify the line · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">saves ${fmtMoney(o.gain / 1e6)}/yr</span></div>`;
+  },
+
   // Railways and ports (infra.js): the levels here, what is being built, and for our own provinces what
   // the next level costs, how long it takes and what it would add a year.
   linesHtml(g, c, p, own) {
@@ -1742,6 +1754,7 @@ Object.assign(UI, {
       const U = c.econ.lineUpkeep, sh = c.econ.lineShort || 0;
       h += `<div class="kv" title="Every railway and port level costs ${pct(INFRA.UPKEEP)} of its building cost a year to keep up, paid from the line fund (half the infrastructure budget) before new lines are started. When the fund cannot pay, the network decays: the least useful lines lose a level first."><span>🔧 Upkeep of our lines</span><span class="${sh > 0.05 ? 'warn' : ''}">${fmtMoney(U.yearly / 1e6)}/yr${sh > 0.05 ? ` · ${pct(sh)} unpaid: lines are decaying` : ' · paid'}</span></div>`;
     }
+    if ((p.rail || 0) > 0 && typeof elecOffer === 'function') h += this.elecLineHtml(g, c, p, own);
     // Control of the province (control.js): its level, the share of taxes collected, and why.
     if (typeof provControl === 'function' && p._control != null) {
       const ctl = provControl(p), r = provReach(p), parts = controlWhyText(g, c, p);
