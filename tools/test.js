@@ -12199,7 +12199,7 @@ test('artisans: a save made before them loads, with the hand works\' hands made 
   const r = run(`(() => {
     const g = createGame('art2', { size: 'small', countries: 8 }); setPlayer(g, 0);
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
-    const d = JSON.parse(serializeGame(g));
+    const d = readSave(serializeGame(g));
     let pop0 = 0;
     for (const e of d.provEcon) {
       if (!e.pops) continue;
