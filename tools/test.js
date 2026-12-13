@@ -176,6 +176,44 @@ test('save and load round-trip', () => {
   assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
 });
 
+test('a loaded game goes on exactly as the game played through', () => {
+  // A save loses nothing the next months read: a game loaded from an exact save (every number as it is) steps on
+  // to the same game, number for number, for two years: from a save at the end of a month and from one made
+  // mid-month, in a world with wars. A normal save rounds its numbers to six digits (for size): its game goes on
+  // very nearly as the live one (before this, they drifted 1 to 4% apart within a year, up to 38% late in a game).
+  const r = run(`(() => {
+    const canon = v => { if (!v || typeof v !== 'object') return v; if (Array.isArray(v)) return v.map(canon); const o = {}; for (const k of Object.keys(v).sort()) o[k] = canon(v[k]); return o; };
+    const state = g => JSON.stringify(canon(JSON.parse(serializeGame(g, { exact: true }))));
+    const firstDiff = (a, b) => { const A = JSON.parse(a), B = JSON.parse(b), d = []; const w = (x, y, p) => { if (d.length > 4 || x === y) return; if (typeof x !== 'object' || typeof y !== 'object' || !x || !y) { d.push(p + ': ' + JSON.stringify(x) + ' vs ' + JSON.stringify(y)); return; } for (const k of new Set([...Object.keys(x), ...Object.keys(y)])) w(x[k], y[k], p + '.' + k); }; w(A, B, ''); return d.join('; '); };
+    const out = [];
+    for (const [seed, weeks] of [['exact-a', 0], ['e4', 1]]) {
+      const L = createGame(seed, { size: 'small' }); setPlayer(L, 0);
+      for (let i = 0; i < 24; i++) { tick(L); L.pending.length = 0; }
+      for (let i = 0; i < weeks; i++) stepGame(L);
+      const B = copyGame(L), R = deserializeGame(serializeGame(L)), R2 = deserializeGame(serializeGame(L));
+      let diverged = null;
+      for (let m = 1; m <= 24 && !diverged; m++) {
+        for (const g of [L, B]) { for (let w = 0; w < 4; w++) stepGame(g); g.pending.length = 0; }
+        if (m <= 12) for (const g of [R, R2]) { for (let w = 0; w < 4; w++) stepGame(g); g.pending.length = 0; }
+        if (m % 3 === 0) { const a = state(L), b = state(B); if (a !== b) diverged = 'month +' + m + ': ' + firstDiff(a, b); }
+      }
+      out.push({ seed, weeks, diverged, wars: L.stats.wars, twins: state(R) === state(R2) });
+    }
+    // The normal save, a year on, against the live game.
+    const L = createGame('exact-b', { size: 'small' }); setPlayer(L, 0);
+    for (let i = 0; i < 24; i++) { tick(L); L.pending.length = 0; }
+    const R = deserializeGame(serializeGame(L));
+    for (let i = 0; i < 12; i++) for (const g of [L, R]) { tick(g); g.pending.length = 0; }
+    const gap = Math.max(...L.countries.filter(c => c.alive && c.gdp > 0).map(c => Math.abs(R.countries[c.id].gdp / c.gdp - 1)));
+    return { out, gap }; })()`);
+  for (const o of r.out) {
+    assert(!o.diverged, `${o.seed} (saved ${o.weeks} weeks into a month): the loaded game parted from the live one at ${o.diverged}`);
+    assert(o.twins, `${o.seed}: two games loaded from one save should stay the same`);
+  }
+  assert(r.out.some(o => o.wars > 0), 'one of the worlds should have had a war: ' + JSON.stringify(r.out.map(o => o.wars)));
+  assert(r.gap < 0.01, 'a game loaded from a normal save should stay within 1% of the live game a year on: ' + (r.gap * 100).toFixed(3) + '%');
+});
+
 // Maps over every good or class of pops are saved as lists ({$g}/{$p}) under the names the save was written with
 // (keys.g, keys.p). A save written when the game had other goods must come back with its own goods by name and be
 // migrated as before, never with "$g" left where the goods should be.
@@ -193,7 +231,8 @@ test('compact saves: maps come back under the names they were saved with, whatev
     //    than today's. Its maps come back with the goods it had, and the old-save step lays the rest down.
     { const o = JSON.parse(s), drop = new Set(NEW_GOODS), idx = o.keys.g.map((k, i) => drop.has(k) ? -1 : i).filter(i => i >= 0);
       o.keys.g = idx.map(i => o.keys.g[i]); lists(o, m => { m.$g = idx.map(i => m.$g[i]); });
-      for (const e of o.provEcon) { if (e.res) { delete e.res.salt; delete e.res.sulfur; delete e.res.stone; } e.b = e.b.filter(b => !NEW_GOODS.includes(Object.keys(BUILDINGS[b.t].out)[0])); }
+      // (A raw save holds each building as a list of values: buildingFromSave reads one.)
+      for (const e of o.provEcon) { if (e.res) { delete e.res.salt; delete e.res.sulfur; delete e.res.stone; } e.b = e.b.map(buildingFromSave).filter(b => !NEW_GOODS.includes(Object.keys(BUILDINGS[b.t].out)[0])); }
       const h = deserializeGame(JSON.stringify(o));
       out.fewer = Object.assign({ grain: h.worldMarket.prices.grain === d.worldMarket.prices.grain && h.countries[0].econ.S.steel === d.countries[0].econ.S.steel, salt: h.worldMarket.prices.salt === GOODS.salt.base }, fine(h)); }
     // 2. Written with the goods in another order: values follow their names, not their places.
@@ -230,11 +269,14 @@ test('a save from before the new goods (14l) loads with their industries laid do
     const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of NEW_GOODS) delete o[k]; for (const k in o) strip(o[k]); } };
     strip(d.countries); strip(d.worldMarket);
     for (const e of d.provEcon) { if (e.res) { delete e.res.salt; delete e.res.sulfur; delete e.res.stone; } e.b = e.b.filter(b => !NEW_GOODS.includes(Object.keys(BUILDINGS[b.t].out)[0])); }
-    const h = deserializeGame(JSON.stringify(d)), c = h.countries[0], gdp0 = c.gdp;
+    // The whole world's output, not one nation's: a war that goes the other way in the stripped copy moves land and
+    // output between nations (one nation lost 3 of 8 provinces this way), which is chance, not an old save's slump.
+    const world = G => G.countries.reduce((s, c) => s + (c.gdp || 0), 0);
+    const h = deserializeGame(JSON.stringify(d)), gdp0 = world(h);
     const lv = {}; for (const p of h.world.provinces) for (const b of p.buildings || []) lv[b.t] = (lv[b.t] || 0) + b.level;
     for (let i = 0; i < 12; i++) { tick(h); h.pending.length = 0; }
     const dear = NEW_GOODS.filter(k => h.worldMarket.prices[k] > GOODS[k].base * 2);
-    return { lv, dear, gdp0, gdp: c.gdp, gdpSame: same.countries[0].gdp, bad: __sane(h) }; })()`);
+    return { lv, dear, gdp0, gdp: world(h), gdpSame: world(same), bad: __sane(h) }; })()`);
   assert(r.bad.length === 0, r.bad.join('; '));
   for (const t of ['saltWorks', 'sawmill', 'cementWorks', 'chemicalWorks', 'cannery', 'tailor']) assert(r.lv[t] > 0, 'an old save should get its ' + t + ': ' + JSON.stringify(r.lv));
   assert(r.dear.length <= 2, 'the new goods should not sit at the price ceiling a year on: ' + r.dear.join(', '));

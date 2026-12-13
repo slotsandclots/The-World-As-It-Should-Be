@@ -532,9 +532,15 @@ function migrateGoods(game) {
     for (const P of provinces) { const h = hsum[P.id] / Math.max(1, cnt[P.id]); addNewResources(game, P, h); addWaterPower(game, P, h); }
   }
   const PRICE = { prices: 1, pprod: 1, pFree: 1, fulfill: 2, fulfillS: 2 };
+  // Only goods the save did not know (none in its world prices) are filled in. Other maps are filled one good at a
+  // time, the first time it is needed (goods in transit start with their lanes full, the usual unsold share starts
+  // at the first month's, goods landed and the state's pending purchases as they come): a good missing there is not
+  // yet begun, and a 0 put in for it would change what its first use does, so a loaded game would not go on as the
+  // one played through.
+  const known = new Set(Object.keys((game.worldMarket && game.worldMarket.prices) || {}));
   const fill = (o, key) => {
     if (!o || typeof o !== 'object' || Array.isArray(o) || !('grain' in o) || !('steel' in o)) return;
-    for (const g of GOOD_KEYS) if (!(g in o)) o[g] = PRICE[key] === 1 ? GOODS[g].base : PRICE[key] === 2 ? 1 : 0;
+    for (const g of GOOD_KEYS) if (!(g in o) && !known.has(g)) o[g] = PRICE[key] === 1 ? GOODS[g].base : PRICE[key] === 2 ? 1 : 0;
   };
   const seed = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(NEW_GOODS[0] in c.econ.prices));
   const seedSvc = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(SERVICE_GOODS[0] in c.econ.prices));
