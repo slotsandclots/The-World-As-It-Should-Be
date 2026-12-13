@@ -868,7 +868,7 @@ function failFirm(game, c, f) {
     const losing = (b._op || 0) <= 0;
     for (let i = 0; i < lv; i++) {
       if (losing && b.level > (b.stateLvl || 0)) {
-        b.level--; closed++; jobsLost += FIRM_JOBS[b.t];
+        b.level--; if (typeof shedWear === 'function') shedWear(b, 1); closed++; jobsLost += FIRM_JOBS[b.t];
         continue;
       }
       jobsKept += FIRM_JOBS[b.t];
