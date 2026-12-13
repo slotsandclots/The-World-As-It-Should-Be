@@ -137,17 +137,6 @@ function tickAges(game) {
   }
 }
 
-// The bands of a nation, summed over its provinces (for the screens): people in each, the old's share, the hole.
-function agesOfNation(game, c) {
-  let k = 0, o = 0, n = 0, h = 0;
-  for (const p of game.world.provinces) {
-    if (p.owner !== c.id || !p.pops || !(p.pop > 0)) continue;
-    const A = p.age || ageSeed(p, c);
-    k += A.k * p.pop; o += A.o * p.pop; n += p.pop; h += A.h || 0;
-  }
-  return { kids: k, old: o, work: Math.max(0, n - k - o), people: n, hole: h };
-}
-
 // Saves: a province's bands, compact (an older save has none, and its provinces are seeded from c.elderly).
 function agesForSave(p) { return p.age ? [p.age.k, p.age.o, p.age.h || 0, p.age.g || 0, p.age.f == null ? 1 : p.age.f] : undefined; }
 function agesFromSave(p, a) { if (Array.isArray(a) && a.length >= 2) p.age = { k: a[0], o: a[1], h: a[2] || 0, g: a[3] || 0, f: a[4] == null ? 1 : a[4] }; }
