@@ -370,6 +370,7 @@ function firmBudgetLobby(game, c, F) {
     if (V.v > 0) L.for += amt; else L.against += amt;
     L.by[f.id] = (L.by[f.id] || 0) + (V.v > 0 ? amt : -amt);
     L.line[f.id] = topBudgetLine(V.parts);
+    (L.view || (L.view = {}))[f.id] = Math.round(V.v * 1000) / 1000;
     spent += amt;
   }
   if (!spent) return;
@@ -411,8 +412,9 @@ function budgetLobbyEnds(game, c, B, passed) {
     const s = B.lobby.by[f.id];
     if (!s) continue;
     const won = passed ? s > 0 : s < 0;
-    // How much it minded: what it spent against a year of its profit.
-    const v = Math.round((won ? 0.6 : -1) * CONTRACTS.MEM * Math.min(1, Math.abs(s) / Math.max(1, Math.abs(f.profitY || 0)) * 4));
+    // How much it minded: what the budget did to its profit, as for a law (firmsBillEnds).
+    const view = B.lobby.view && B.lobby.view[f.id] != null ? B.lobby.view[f.id] : CONTRACTS.LOBBY_MIN;
+    const v = Math.round((won ? 0.6 : -1) * CONTRACTS.MEM * Math.min(1, Math.abs(view) * 2));
     if (v && (passed || won) && typeof rememberDeed === 'function') rememberDeed(game, f.ch, !won ? 'budgetLost' : passed ? 'budgetWon' : 'budgetBeaten', c.leader, v);
     const line = B.lobby.line && B.lobby.line[f.id];
     firmLog(game, c, f, `${f.name} ${won ? 'wins' : 'loses'} its fight over the budget${line ? ` (${budgetLineName(line)})` : ''}: it spent ${fmtMoney(Math.abs(s) / 1e6)}.`, false);

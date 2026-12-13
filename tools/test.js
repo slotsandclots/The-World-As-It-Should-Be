@@ -560,7 +560,7 @@ test('state contracts and budget lobbying (14b): the state buys from named firms
   assert(r.closedGraft, 'a bribed premium is taken from the line money and reaches the firm and the official, every unit: ' + JSON.stringify(r));
   assert(r.view > 0 && r.forIt && r.closedLobby, 'a firm lobbies for a budget that raises its contracts, and the money reaches savings: ' + JSON.stringify(r));
   assert(r.sway > 0 && r.sup1 > r.sup0 - 1e-9 && r.other === 0, 'lobbying for the budget raises its support, and only that bill\'s: ' + JSON.stringify(r));
-  assert(r.remembers, 'a tycoon whose budget passed remembers it');
+  assert(r.remembers, 'a tycoon whose budget passed remembers it: ' + JSON.stringify(r));
   assert(r.deals > 0 && r.prem > 0 && r.lobby > 0, 'over seven years firms strike bribed contracts and lobby on budgets: ' + JSON.stringify(r));
   console.log('    deals struck', r.deals, '; premiums', (r.prem * 100).toFixed(3) + '% of GDP-years; budget lobbying', (r.lobby * 100).toFixed(3) + '%; budgets fought', r.vs ? r.vs.n + ' (side with more money won ' + r.vs.won + ')' : 0);
 });
