@@ -165,12 +165,14 @@ function provinceLowerSol(p) {
 const UNREST_WHERE = {
   'Poverty of the lower classes': (game, c, p) => Math.max(0, 30 - provinceLowerSol(p)),
   // The jobless are where the wage earners are, until labor is regional (4c).
-  'Unemployment': (game, c, p) => p.pop > 0 ? ((p.pops.workers || 0) + (p.pops.laborers || 0)) / p.pop : 0,
+  'Unemployment': (game, c, p) => p.pop > 0 ? ((p.pops.workers || 0) + (p.pops.laborers || 0) + (p.pops.artisans || 0)) / p.pop : 0,
   'Occupied land': (game, c, p) => occupationFactor(game, p),
   // What the state does not hold of a province (control.js, step 3): the unrest of ungoverned land lies there.
   [UNHELD_LABEL]: (game, c, p) => (typeof provUnheld === 'function' ? provUnheld(p) : 0),
   'Special economic zones': (game, c, p) => (p.designation === 'sez' ? 1 : 0),
   'Minority grievances': (game, c, p) => p.grievance || 0,
+  // Artisans put out of work by the machines break frames where the machines stand (artisans.js).
+  'Machine-breaking': (game, c, p) => p._frames || 0,
   'Slums': (game, c, p) => (p.slum || 0) * (p.pop > 0 && typeof urbanPop === 'function' ? urbanPop(p) / p.pop : 0),
   // Movements and dissidents organize in the towns.
   'Political movements': (game, c, p) => 0.5 + (p.pop > 0 && typeof urbanPop === 'function' ? urbanPop(p) / p.pop : 0),

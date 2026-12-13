@@ -383,7 +383,7 @@ function budgetDeal(game, c, partyId) {
 // nation's if none): public works and contracts, so half goes in wages to the laborers and workers there
 // and half to the owners who take the contracts. A power-base group's favors go to its own people.
 const DEAL_CLASSES = {
-  military: ['soldiers', 'officials'], workers: ['workers', 'laborers'], business: ['capitalists'],
+  military: ['soldiers', 'officials'], workers: ['workers', 'artisans', 'laborers'], business: ['capitalists'],
   clergy: ['clergy'], intelligentsia: ['clerks'], minorities: ['peasants', 'laborers', 'workers'],
 };
 // A deal's money leaves the treasury only as far as it reached people (spendAmong lands nothing where

@@ -187,7 +187,7 @@ const CAMPAIGN_STEPS = [
   {
     chapter: 'II. The Treasury Is Empty', title: 'Who Lives in Velmora',
     brief: [
-      ['mara', 'Numbers on a budget are people in the street. Open the Pops tab. Velmora is home to peasants, laborers, workers, clerks, officials, clergy, soldiers, capitalists and landowners.'],
+      ['mara', 'Numbers on a budget are people in the street. Open the Pops tab. Velmora is home to peasants, laborers, workers, artisans, clerks, officials, clergy, soldiers, capitalists and landowners.'],
       ['mara', 'Each class has an income and a standard of living. When people live worse than they expect, they turn against us, and poverty pushes them toward radicals. Keep an eye on the lower classes especially.'],
     ],
     objective: 'Open the Pops tab.',

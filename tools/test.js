@@ -12148,6 +12148,71 @@ test('spheres of influence: influence from debts, trade and ties; spheres and gr
   assert(r.gp2 === r.n2, 'a running world keeps the same number of great powers: ' + [r.gp2, r.n2]);
   assert(r.ratio.out <= 1 + 1e-9 && r.ratio.in >= 1 - 1e-9, 'the great-power ambition measures against the ranking that seats great powers: ' + JSON.stringify(r.ratio));
   assert(!r.bad.length, r.bad.join('; '));
+
+// Artisans (artisans.js; "People with lives of their own", step 2).
+test('artisans: the hand works\' skilled hands, put out of work by machines, who fall to the factories and break frames', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('art1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    const out = {};
+    // The hand works keep artisans; the machines need none, and owners reckon machines as before.
+    const tw = BUILDINGS.textileMill.methods;
+    out.hand = tw[0].jobs.artisans > 0 && tw.slice(1).every(m => !m.jobs.artisans);
+    const line = tw.find(m => m.mach === 'line');
+    out.labF = Math.abs(line.labF - (700 * 1.1 + 170 * 2.5) / (800 * 1.1 + 170 * 2.5) / 1.4) < 1e-9;
+    let N = 0, places = 0;
+    for (const p of g.world.provinces) if (p.pops) { N += p.pops.artisans || 0; places += (p.jobs && p.jobs.artisans) || 0; }
+    out.start = [N, places];
+    // A nation's works go over to machines at once: its artisans lose their places.
+    const c = g.countries.filter(x => x.alive).sort((a, b) => b.pop - a.pop)[0];
+    const provs = provincesOf(g, c.id);
+    const art0 = provs.reduce((s, p) => s + p.pops.artisans, 0), wk0 = provs.reduce((s, p) => s + p.pops.workers, 0);
+    for (const p of provs) for (const b of p.buildings) if (BUILDINGS[b.t].kind === 'Industry' && !BUILDINGS[b.t].power && BUILDINGS[b.t].methods[1]) b.m = 1;
+    play(g, 2);
+    out.frames = c._frames || 0;
+    out.part = (c._why.unrest.parts.find(x => x[0] === 'Machine-breaking') || [0, 0])[1];
+    out.summary = artisanSummary(g, c);
+    out.voice = peopleVoices(g, c, 30).some(v => v.kind === 'machines');
+    play(g, 24);
+    out.art1 = provs.filter(p => p.owner === c.id).reduce((s, p) => s + p.pops.artisans, 0);
+    out.wk1 = provs.filter(p => p.owner === c.id).reduce((s, p) => s + p.pops.workers, 0);
+    out.art0 = art0; out.wk0 = wk0;
+    out.sane = __sane(g);
+    return out;
+  })()`);
+  assert(r.hand, 'hand works keep artisans and machine methods none');
+  assert(r.labF, 'machines are reckoned against the hand work\'s wage bill as before the artisans');
+  assert(r.start[0] > 0.5 * r.start[1] && r.start[0] < 1.2 * r.start[1], 'a new world fills the hand works\' artisans\' places: ' + r.start);
+  assert(r.frames > 0 && r.part > 0, 'artisans put out of work by machines break frames: ' + [r.frames, r.part]);
+  assert(r.summary.displaced > 0 && r.summary.machShare > 0.5, 'the summary counts the artisans the machines put out: ' + JSON.stringify(r.summary));
+  assert(r.voice, 'the people screen tells of it');
+  assert(r.art1 < r.art0 * 0.6 && r.wk1 > r.wk0, 'the artisans fall to the factories: artisans ' + [r.art0, r.art1] + ', workers ' + [r.wk0, r.wk1]);
+  assert(!r.sane.length, 'the world stays sane: ' + r.sane.slice(0, 3));
+});
+
+test('artisans: a save made before them loads, with the hand works\' hands made artisans', () => {
+  const r = run(`(() => {
+    const g = createGame('art2', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const d = JSON.parse(serializeGame(g));
+    let pop0 = 0;
+    for (const e of d.provEcon) {
+      if (!e.pops) continue;
+      e.pops.workers += e.pops.artisans || 0;
+      for (const k of ['pops', 'inc', 'sol', 'wealth']) if (e[k]) delete e[k].artisans;
+      if (e.gr) delete e.gr.artisans;
+      for (const t in e.pops) pop0 += e.pops[t];
+    }
+    for (const c of d.countries) if (c.econ) for (const k of ['popType', 'solType', 'incType', 'unempType', 'N']) if (c.econ[k]) delete c.econ[k].artisans;
+    const h = deserializeGame(JSON.stringify(d));
+    let pop1 = 0, art = 0, bad = 0;
+    for (const p of h.world.provinces) if (p.pops) { for (const t of POP_KEYS) { pop1 += p.pops[t]; if (!(p.pops[t] >= 0) || !Number.isFinite(p.wealth[t])) bad++; } art += p.pops.artisans; }
+    for (let i = 0; i < 3; i++) { tick(h); h.pending.length = 0; }
+    return { pop0, pop1, art, bad, sane: __sane(h) };
+  })()`);
+  assert(Math.abs(r.pop1 - r.pop0) < r.pop0 * 1e-6, 'no one is lost: ' + [r.pop0, r.pop1]);
+  assert(r.art > 0 && !r.bad, 'the old save gets its artisans: ' + [r.art, r.bad]);
+  assert(!r.sane.length, 'and plays on: ' + r.sane.slice(0, 3));
 });
 
 let failed = 0;

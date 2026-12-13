@@ -78,6 +78,10 @@ const POP_TYPES = {
   peasants: { name: 'Peasants', econ: -0.1, auth: 0.3, strata: 'lower', desc: 'Subsistence farmers. The labor reserve every other class is recruited from.' },
   laborers: { name: 'Laborers', econ: -0.5, auth: 0.1, strata: 'lower', desc: 'Work farms, mines, forests and construction sites.' },
   workers: { name: 'Workers', econ: -0.6, auth: 0.0, strata: 'lower', desc: 'Staff the factories.' },
+  // Artisans (ROADMAP 15d step 2): the skilled hands of the works that run by hand (weavers, smiths, cobblers,
+  // joiners in their own small shops). Paid above a factory hand, counted with the lower strata for votes, taxes
+  // and what they expect of life. Machines put them out of work: they fall to the factories, or leave.
+  artisans: { name: 'Artisans', econ: -0.2, auth: 0.2, strata: 'lower', desc: 'Weavers, smiths and cobblers working by hand in their own shops: the skilled hands of the hand works. Machines put them out of work.' },
   soldiers: { name: 'Soldiers', econ: 0.2, auth: 0.6, strata: 'lower', desc: 'Paid from the military budget. Their number follows army size.' },
   clerks: { name: 'Clerks', econ: 0.1, auth: -0.4, strata: 'middle', literate: true, desc: 'Managers, teachers and white-collar staff. Need literacy.' },
   officials: { name: 'Officials', econ: 0.2, auth: 0.3, strata: 'middle', literate: true, desc: 'Run the state. Paid from administration and police budgets.' },
@@ -89,7 +93,7 @@ const POP_KEYS = Object.keys(POP_TYPES);
 const JOB_KEYS = POP_KEYS.filter(k => k !== 'peasants');
 const STRATA_WEIGHT = { lower: 1, middle: 2.5, upper: 8 };
 const SOL_EXPECT = { lower: 30, middle: 50, upper: 70 };
-const WAGE_WEIGHT = { laborers: 1, workers: 1.1, clerks: 2.5 };
+const WAGE_WEIGHT = { laborers: 1, workers: 1.1, artisans: 1.3, clerks: 2.5 };
 // The labor market (economy.js, wages): a building whose own takings would pay (value added times labor's share)
 // more than its province's going wage for its trades pays that wage plus this share of the difference; the rest
 // is its owners' rent. One that takes in less pays what it takes in, as before (its hands have nowhere to go).
@@ -185,7 +189,8 @@ function topTierSol(lGot, fGot, Cl, Cf) {
 
 const FARM_JOBS = { laborers: 900, clerks: 50, landowners: 50 };
 const MINE_JOBS = { laborers: 900, clerks: 70, capitalists: 30 };
-const FACTORY_JOBS = { workers: 800, clerks: 170, capitalists: 30 };
+// A works by hand (method 0) keeps skilled artisans beside its hands; machines (METHOD_SPECS) need none of them.
+const FACTORY_JOBS = { artisans: 300, workers: 500, clerks: 170, capitalists: 30 };
 // Services (14m step 1): shop assistants, bank clerks and doctors are clerks; porters, carters, nurses, guards and
 // servants are laborers (a jobless factory hand takes a laborer's job first, JOBLESS.FILL).
 const SHOP_JOBS = { clerks: 300, laborers: 650, capitalists: 50 };
@@ -351,6 +356,10 @@ const NO_ELECTRIC = { fishery: true, logging: true };
 const METHOD_NAMES = { fishery: { machine: 'Steam trawlers', 'machine:oil': 'Motor trawlers' }, logging: { machine: 'Steam logging', 'machine:oil': 'Mechanized logging' },
   oilWell: { machine: 'Rotary drilling (steam)', 'machine:oil': 'Rotary drilling (oil engines)', 'machine:electric': 'Rotary drilling (electric)' } };
 function wageHeads(jobs) { let w = 0; for (const t in jobs) if (WAGE_WEIGHT[t]) w += jobs[t] * WAGE_WEIGHT[t]; return w; }
+// The hand work's weighted heads as owners reckon machines against them: its artisans at a factory hand's
+// weight, so their better pay (a larger share of the same wage bill) does not by itself make machines dearer
+// or cheaper to run than before there were artisans (labF below).
+function handWageHeads(jobs) { let w = 0; for (const t in jobs) if (WAGE_WEIGHT[t]) w += jobs[t] * (t === 'artisans' ? WAGE_WEIGHT.workers : WAGE_WEIGHT[t]); return w; }
 // A machine method of a building, with one drive (or none: tractors). The first drive of each machine keeps
 // the machine's key ("type:id", as saves made before the drives know it); the others are "type:id:drive".
 function makeMethod(t, sp, drive, first) {
@@ -375,7 +384,7 @@ function makeMethod(t, sp, drive, first) {
   const id = first || !drive ? sp.id : sp.id + ':' + drive, named = METHOD_NAMES[t] && METHOD_NAMES[t][id];
   d.methods.push({ id, key: t + ':' + id, t, i: d.methods.length, mach: sp.id, drive: drive || null, in: ins, out, jobs, tech: sp.tech, tech2: (D && D.tech) || null, flex, town: sp.town || 0,
     name: named || (!D || sp.drives.length < 2 ? sp.name : sp.name + ' (' + D.label + ')'),
-    labF: wageHeads(jobs) / wageHeads(h.jobs) / sp.out });
+    labF: wageHeads(jobs) / handWageHeads(h.jobs) / sp.out });
 }
 const drivesOf = (t, sp) => (sp.drives || [null]).filter(dr => !(dr === 'electric' && NO_ELECTRIC[t]));
 for (const t of BUILDING_KEYS) {
@@ -965,7 +974,7 @@ function updateBargain(c) {
 // Unemployment insurance (4c): the replacement rate of lost income. Set by the
 // unemployment insurance law (social-reform laws, step 1); paid on top of the welfare
 // budget out of its own contributions, so it rises in a slump on its own (an automatic stabilizer).
-const UI_PAID = { laborers: 1, workers: 1, clerks: 1 };
+const UI_PAID = { laborers: 1, workers: 1, artisans: 1, clerks: 1 };
 function uiRate(c) {
   const l = c.laws && c.laws.unemployment;
   return SOCIAL.UI[l] != null ? SOCIAL.UI[l] : 0;
@@ -980,7 +989,7 @@ function uiRate(c) {
 const SOCIAL = {
   UI: { none: 0, basic: 0.3, generous: 0.6 },   // unemployment insurance: share of lost income replaced
   PENSION: { none: 0, contributory: 0.4, state: 0.6 }, // pension: share of income (own class's, or the average's)
-  CONTRIB: { laborers: 1, workers: 1, clerks: 1, officials: 1, soldiers: 1 }, // who pays in under a contributory pension
+  CONTRIB: { laborers: 1, workers: 1, artisans: 1, clerks: 1, officials: 1, soldiers: 1 }, // who pays in under a contributory pension
   SHORT_LOYALTY: 15,  // workers' loyalty target lost when pensions owed go wholly unpaid (in proportion below)
   SHORT_APPROVAL: 5,  // approval lost the same way
   RELIEF_NORM: 0.18,  // the share of a regime's usual welfare that went to pensions before they were law
@@ -1199,7 +1208,7 @@ const CHILD_LABOR = {
   YEARS: { allowed: 5, restricted: 2, banned: 0 }, // year-groups under fourteen at work
   STANDARD: 'restricted',                          // BUILDINGS' jobs are counted with these at work
   HAND: 0.5,                                       // a child's work and pay, against a grown hand's
-  TRADES: { laborers: 1, workers: 1 },             // whose children work for wages
+  TRADES: { laborers: 1, workers: 1, artisans: 1 }, // whose children work for wages (an artisan's are apprenticed)
   SCHOOL_YEARS: 8,                                 // from six to thirteen
 };
 function childYears(c, opt) { const y = CHILD_LABOR.YEARS[opt || lawNow(c, 'childLabor')]; return y != null ? y : CHILD_LABOR.YEARS[CHILD_LABOR.STANDARD]; }
@@ -1219,7 +1228,7 @@ function childSchooling(c, p, opt) {
 // length of the day for every wage trade, and for laborers and workers the hands their children bring.
 function workRules(c, p) {
   const hh = hoursHands(c), yg = yearGroupOf(p, c), ch = childHands(c, yg);
-  return { hh, yg, laborers: hh / ch, workers: hh / ch, clerks: hh };
+  return { hh, yg, laborers: hh / ch, workers: hh / ch, artisans: hh / ch, clerks: hh };
 }
 // What a working-hours or child-labor law would do at today's numbers (read-only; the law's card, the labor
 // movement's demand and the AI read it): the grown hands the works would need more (or fewer), those out of
@@ -1262,7 +1271,10 @@ const JOBLESS = {
   ROOM_FULL: 0.45,    // peasants at or below this share of what the land can carry leave full room
   DESPAIR: [0.1, 0.3, 4], // from 10% to 30% of a trade out of work, they go back to the land up to 4 times as fast, room or not
   SKILL_MONTHS: 48,   // jobless workers and clerks lose their trade and become laborers over about four years
-  FILL: { laborers: ['workers', 'clerks'], workers: ['laborers'], soldiers: ['laborers', 'workers'] }, // who among the jobless takes these jobs first
+  // who among the jobless takes these jobs first: an artisan put out of work by machines takes a factory hand's place
+  // (15d step 2), a jobless hand learns a craft where a shop needs one
+  FILL: { laborers: ['workers', 'artisans', 'clerks'], workers: ['artisans', 'laborers'], artisans: ['workers'], soldiers: ['laborers', 'workers'] },
+  SLIDE: { artisans: 'workers' }, // the long-term jobless of these trades fall to this one (others: laborers)
   RECRUIT: 0.06,      // share of the soldiers still wanted who enlist in a month (the pace the army used to grow at; Order item 15)
   CALLUP: 0.1,        // under mobilization, share of the soldiers still wanted called up from the workforce in a month,
   DRAFT: 0.03,        // ... at most this share of the province's working laborers and workers
@@ -1537,7 +1549,7 @@ function publicWorksPay(E) {
 // The jobless of a nation for the interface (read-only): by class, where most are, and how many a year
 // go back to the land or lose their trade at today's numbers.
 function joblessSummary(game, c) {
-  const by = { laborers: 0, workers: 0, clerks: 0 }, N = { laborers: 0, workers: 0, clerks: 0 };
+  const by = { laborers: 0, workers: 0, artisans: 0, clerks: 0 }, N = { laborers: 0, workers: 0, artisans: 0, clerks: 0 };
   let worst = null, back = 0, slide = 0, total = 0;
   for (const p of game.world.provinces) {
     if (p.owner !== c.id || !p.pops || !p.jobs) continue;
@@ -1772,7 +1784,7 @@ function planCountryEconomy(game, c, rng) {
     const scale = need > p.pop * 0.85 ? p.pop * 0.85 / need : 1;
     for (const t of JOB_KEYS) { p.pops[t] = J[t] * scale * 0.97; }
     p.pops.peasants = Math.max(0, p.pop - JOB_KEYS.reduce((s, t) => s + p.pops[t], 0));
-    const est = { peasants: 0.08, laborers: 0.5, workers: 0.5, soldiers: 0.4, clerks: 1.2, officials: 0.8, clergy: 0.6, capitalists: 6, landowners: 5 };
+    const est = { peasants: 0.08, laborers: 0.5, workers: 0.5, artisans: 0.6, soldiers: 0.4, clerks: 1.2, officials: 0.8, clergy: 0.6, capitalists: 6, landowners: 5 };
     for (const t of POP_KEYS) { p.inc[t] = est[t] * (t === 'peasants' ? 1 : T); p.wealth[t] = p.inc[t] * 2; }
   }
 }
@@ -2406,9 +2418,9 @@ function tickAccounts(game, warmup) {
     // The floor in % of GDP, followed over a few months so the slider's mark does not jitter.
     const floorNow = E.gdpNew > 0 ? PO.total / E.gdpNew * 100 : 0;
     E.pensionFloor = E.pensionFloor == null ? floorNow : E.pensionFloor + (floorNow - E.pensionFloor) * smooth(1 / 6);
-    const ww = N.peasants * 1.5 + N.laborers + N.workers;
+    const ww = N.peasants * 1.5 + N.laborers + N.workers + (N.artisans || 0);
     E.welfarePC = {};
-    for (const t of POP_KEYS) E.welfarePC[t] = (PO.perHead[t] || 0) * paidF + (ww > 0 ? relief * (t === 'peasants' ? 1.5 : t === 'laborers' || t === 'workers' ? 1 : 0) / ww : 0);
+    for (const t of POP_KEYS) E.welfarePC[t] = (PO.perHead[t] || 0) * paidF + (ww > 0 ? relief * (t === 'peasants' ? 1.5 : t === 'laborers' || t === 'workers' || t === 'artisans' ? 1 : 0) / ww : 0);
     // Unemployment benefits: last month's jobless times a share of what their class earns.
     const rr = uiRate(c);
     let ui = 0;
@@ -2588,14 +2600,14 @@ function tickAccounts(game, warmup) {
       if (N < want) {
         // Officials need higher education; clerks need literacy; agrarian estates throttle factory hiring.
         const lit = (POP_TYPES[t].literate ? 0.15 + 0.85 * p.lit : 1) * (t === 'officials' ? clamp(0.4 + (p.uni || 0) * 4, 0.4, 1.2) : t === 'clerks' ? clamp(0.6 + (p.sec == null ? 0.22 : p.sec) * 2, 0.6, 1.25) : 1);
-        const hireMult = t === 'workers' ? M.indHireMult : 1;
+        const hireMult = t === 'workers' || t === 'artisans' ? M.indHireMult : 1;
         // The province's own jobless are hired first (a jobless worker takes a laborer's job, a jobless laborer a factory job).
         let gap = want - N, idleLeft = 0;
         const from = JOBLESS.FILL[t];
         if (from) for (const s of from) {
           const idle = p.pops[s] - J[s];
           if (idle <= 0 || gap <= 0) continue;
-          const h = Math.min(idle, gap) * smooth(t === 'soldiers' ? JOBLESS.RECRUIT : JOBLESS.FILL_RATE) * (t === 'workers' ? hireMult : 1);
+          const h = Math.min(idle, gap) * smooth(t === 'soldiers' ? JOBLESS.RECRUIT : JOBLESS.FILL_RATE) * (t === 'workers' || t === 'artisans' ? hireMult : 1);
           // Those on public works (p._pw) have work: they are not among the jobless who come before the peasants.
           p.pops[s] -= h; p.pops[t] += h; gap -= h; idleLeft += Math.max(0, idle - h - ((p._pw && p._pw[s]) || 0));
         }
@@ -2623,7 +2635,7 @@ function tickAccounts(game, warmup) {
           const idle = Math.max(0, N - want - ((p._pw && p._pw[t]) || 0)), despair = clamp((idle / N - JOBLESS.DESPAIR[0]) / (JOBLESS.DESPAIR[1] - JOBLESS.DESPAIR[0]), 0, 1);
           const back = idle * smooth((room + despair * JOBLESS.DESPAIR[2]) / JOBLESS.LAND_MONTHS);
           const slide = t !== 'laborers' ? idle * smooth(1 / JOBLESS.SKILL_MONTHS) : 0;
-          p.pops[t] -= back + slide; p.pops.peasants += back; p.pops.laborers += slide;
+          p.pops[t] -= back + slide; p.pops.peasants += back; p.pops[JOBLESS.SLIDE[t] || 'laborers'] += slide;
         } else {
           const fire = (N - want) * (t === 'soldiers' ? 0.3 : 0.06);
           p.pops[t] -= fire; p.pops.peasants += fire;

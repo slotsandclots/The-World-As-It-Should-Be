@@ -43,7 +43,7 @@ const MS_CAUSE_NAME = { distance: 'far from the capital', admin: 'the administra
 // Our own provinces whose control is slipping worth a marker: the worst few.
 const MS_CONTROL = { max: 4 };
 // Where each movement organizes: the province with most of the classes it grows from (movements.js, MOVEMENTS.support).
-const MS_MOVEMENT_BASE = { labor: ['workers', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'], nationalist: ['soldiers', 'officials'], clerical: ['clergy'], monarchist: ['landowners'] };
+const MS_MOVEMENT_BASE = { labor: ['workers', 'artisans', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'], nationalist: ['soldiers', 'officials'], clerical: ['clergy'], monarchist: ['landowners'] };
 // Factory inputs worth a marker: under this share of demand met, the worst few.
 const MS_INPUTS = { below: 0.6, max: 2 };
 const MS_COLORS = { bad: '#a3301d', warn: '#b8730f' };

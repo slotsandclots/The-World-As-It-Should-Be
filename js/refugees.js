@@ -34,7 +34,7 @@ const REFUGEES = {
   KIN_FAITH: 0.3,      // under 'only our kin', the share of refugees of our faith (but not our culture) let in
   CLOSED_INFAMY: 0.25, // infamy a month for a country turning many refugees away at its border
   PERSECUTED: 0.03,    // share of a persecuted minority's people who flee abroad in a year (a law of persecution)
-  CLASSES: ['peasants', 'laborers', 'workers', 'clerks'],
+  CLASSES: ['peasants', 'laborers', 'workers', 'artisans', 'clerks'],
 };
 
 const REFUGEE_STANCES = {

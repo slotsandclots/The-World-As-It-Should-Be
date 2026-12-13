@@ -518,7 +518,7 @@ function tickCountry(game, c) {
     ['Low approval', Math.max(0, 55 - c.approval) * 1.4], ['Public opinion vs. the regime', mismatch * 14], ['War exhaustion', c.warExhaustion * 0.2],
     ['Recession', Math.max(0, -growthA) * 2], ['Unemployment', E.unemployment * 40], ['Poverty of the lower classes', Math.max(0, 30 - E.strataSol.lower) * 0.5],
     ['Cabinet', CF.unrest], ['Dissidents', dissidentPressure(c)], ['Political movements', movementPressure(c)], ['Occupied land', occupiedShare(game, c) * 45],
-    [UNHELD_LABEL, (c._unheld || 0) * CONTROL.DISORDER], ['Special economic zones', (c.sezCount || 0) * 1.5], ['Minority grievances', (c._grievance || 0) * 30], ['Slums', (c.slumShare || 0) * 40], ['Laws', LF.unrest], ['Temporary effects', M.unrest || 0],
+    [UNHELD_LABEL, (c._unheld || 0) * CONTROL.DISORDER], ['Special economic zones', (c.sezCount || 0) * 1.5], ['Minority grievances', (c._grievance || 0) * 30], ['Machine-breaking', typeof framesUnrest === 'function' ? framesUnrest(c) : 0], ['Slums', (c.slumShare || 0) * 40], ['Laws', LF.unrest], ['Temporary effects', M.unrest || 0],
   ];
   let unrestT = sumParts(unParts);
   // The interior minister decides how far the police budget goes (cabinetFx, characters.js).
@@ -1862,6 +1862,8 @@ const SYSTEMS = [
   { id: 'colonize', every: RHYTHM.MONTH, run(game) { if (typeof tickColonize === 'function') tickColonize(game); } },
   { id: 'refugees', every: RHYTHM.MONTH, run(game) { if (typeof tickRefugees === 'function') tickRefugees(game); } },
   { id: 'society', every: RHYTHM.MONTH, run: game => tickSociety(game) },
+  // Artisans put out of work by the machines, and the frames they break (artisans.js, 15d step 2).
+  { id: 'artisans', every: RHYTHM.MONTH, run(game) { if (typeof tickArtisans === 'function') tickArtisans(game); } },
   // The churches' money and the schools: who pays for which schoolrooms, who is taught (faith.js).
   { id: 'faith', every: RHYTHM.MONTH, run(game) { if (typeof tickFaith === 'function') tickFaith(game); } },
   // Who trades with whom: accounting on this month's trade, read before any bloc membership changes (tradeflows.js).
@@ -2787,6 +2789,7 @@ function deserializeGame(str) {
   const d = readSave(str);
   if (d.v !== SAVE_VERSION) throw new Error('This save comes from an older version of the game and cannot be loaded.');
   const world = generateWorld(d.seed, d.opts);
+  let preArtisans = false;
   world.provinces.forEach((p, i) => {
     const e = d.provEcon[i];
     p.owner = d.owners[i];
@@ -2836,6 +2839,9 @@ function deserializeGame(str) {
     if (e.ri) p.rentIn = e.ri;
     if (e.sj) p.siteJ = e.sj;
     if (e.sk) p.siteK = e.sk;
+    // A save made before the artisans (15d step 2) gets them from the hand works' hands (artisans.js); the people
+    // only change class, so the saved count stands.
+    if (typeof migrateArtisansProvince === 'function' && migrateArtisansProvince(p)) preArtisans = true;
     p.pop = e.pp != null ? e.pp : POP_KEYS.reduce((s, t) => s + p.pops[t], 0);
     if (e.sJ) p._schJ = { clerks: e.sJ[0], clergy: e.sJ[1] };
     if (e.of) { p._offPosts = e.of[0]; p._offServing = e.of[1]; p._offOwner = e.of[2]; }
@@ -2911,6 +2917,8 @@ function deserializeGame(str) {
   // people die or move), so counting them again here would give a loaded game other numbers than the live one.
   game.neighborCache = {};
   for (const c of game.countries) if (!(c.pop != null && c.tiles != null && c.provinceCount != null && c.gdp != null && c.gdpPerCap != null)) recomputeCountry(game, c);
+  // The artisans' place in each nation's tallies, in a save made before them (artisans.js); such a save is counted again.
+  if (preArtisans && typeof migrateArtisansNations === 'function') { migrateArtisansNations(game); refreshAll(game); }
   for (const c of game.countries) { c._provs = []; c._minority = 0; c._grievance = 0; }
   if (d.tallies) for (const id in d.tallies) { const c = game.countries[id], o = d.tallies[id]; if (c) for (const k in o) c['_' + k] = o[k]; }
   // Saves made before a policy line existed (public works, the tax mix) get its default, not NaN.

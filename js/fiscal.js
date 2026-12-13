@@ -465,7 +465,7 @@ function debtHolders(game, c) {
 }
 
 // Which interest group speaks for each class that bought war bonds.
-const BOND_LOSS_IG = { workers: 'workers', laborers: 'workers', peasants: 'workers', clerks: 'intelligentsia', officials: 'intelligentsia', soldiers: 'military', clergy: 'clergy', capitalists: 'business', landowners: 'business' };
+const BOND_LOSS_IG = { workers: 'workers', artisans: 'workers', laborers: 'workers', peasants: 'workers', clerks: 'intelligentsia', officials: 'intelligentsia', soldiers: 'military', clergy: 'clergy', capitalists: 'business', landowners: 'business' };
 // A default on war bonds is remembered: the grievance halves about every two years.
 const BOND_LOSS_FADE = 0.972;
 

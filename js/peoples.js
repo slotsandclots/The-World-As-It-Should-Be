@@ -262,7 +262,7 @@ function journeyLoss(game, from, to, t, ways) {
 
 // People move toward work and safety every quarter, taking their culture with them.
 function migrate(game) {
-  const provs = game.world.provinces, MOVERS = ['peasants', 'laborers', 'workers'];
+  const provs = game.world.provinces, MOVERS = ['peasants', 'laborers', 'workers', 'artisans'];
   // This season's journeys, province to province, for the map to draw (maplife.js). Transient: not saved.
   const moves = game._moves = { month: game.month, by: {} };
   // This season's ways from each province people leave (journeyWay): along the roads, railways and sea lanes.
@@ -284,6 +284,8 @@ function migrate(game) {
     if (from.wealth && from.pops[t] > 1) from.wealth[t] += w * dead / from.pops[t];
     const carry = w * (1 - journeySpend(from, to, way));
     if (t === 'workers') { const ds = arrive * MIGRATION.DESKILL; add(to, 'workers', arrive - ds, carry); add(to, 'laborers', ds, carry); }
+    // Artisans (15d step 2) keep their craft where a shop wants one; elsewhere they take a factory hand's place.
+    else if (t === 'artisans' && !(to.jobs && (to.jobs.artisans || 0) > (to.pops.artisans || 0))) add(to, 'workers', arrive, carry);
     else add(to, t, arrive, carry);
     // Their culture and faith come with them.
     const cw = arrive / Math.max(1, to.pop);
@@ -326,7 +328,7 @@ function migrate(game) {
   for (const id in byOwner) {
     const list = byOwner[id];
     if (list.length < 2 || typeof JOBLESS === 'undefined') continue;
-    for (const t of ['laborers', 'workers', 'clerks']) {
+    for (const t of ['laborers', 'workers', 'artisans', 'clerks']) {
       const open = list.filter(q => q.jobs && q.occ == null && (q.jobs[t] || 0) > (q.pops[t] || 0));
       if (!open.length) continue;
       const vac = open.map(q => q.jobs[t] - q.pops[t]);

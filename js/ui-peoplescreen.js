@@ -215,7 +215,7 @@ Object.assign(UI, {
     let h = `<table class="list small ps-places"><tr><th>Province</th><th class="num">People</th><th class="num" title="Living in the towns">Towns</th><th class="num" title="Living standard of all who live there">Living</th><th class="num">Jobless</th><th class="num">Slums</th><th class="num" title="Unrest">Unrest</th><th class="num" title="Moving in and out this season">Roads</th><th>What is happening</th></tr>`;
     for (const p of provs) {
       const sol = provinceSol(p), U = urbanPop(p);
-      let idle = 0; for (const t of ['laborers', 'workers', 'clerks']) idle += joblessOf(p, t);
+      let idle = 0; for (const t of ['laborers', 'workers', 'artisans', 'clerks']) idle += joblessOf(p, t);
       const un = typeof provinceUnrest === 'function' ? provinceUnrest(g, p) : null;
       const now = p.famine ? '<span class="bad">famine</span>' : p.harvest ? `<span class="bad">${esc(p.harvest.cause)}</span>` : (p.hunger || 0) > 0.3 ? '<span class="warn">hunger</span>' : p.occ != null ? '<span class="bad">occupied</span>' : p.refugees && Object.keys(p.refugees).length ? '<span class="warn">refugees</span>' : '';
       const io = (inN[p.id] || 0) - (outN[p.id] || 0);

@@ -40,8 +40,8 @@ const CIVIL = {
 
 // Which interest group, movement and pop classes stand behind each revolutionary regime.
 const REBEL_MAP = {
-  communist:       { ig: 'workers',        movement: 'labor',       prefix: 'Revolutionary', classes: { workers: 2.2, laborers: 1.6, peasants: 0.35 } },
-  councilRepublic: { ig: 'workers',        movement: 'labor',       prefix: 'Council',       classes: { workers: 2.4, laborers: 1.8, clerks: 0.8 } },
+  communist:       { ig: 'workers',        movement: 'labor',       prefix: 'Revolutionary', classes: { workers: 2.2, artisans: 1.8, laborers: 1.6, peasants: 0.35 } },
+  councilRepublic: { ig: 'workers',        movement: 'labor',       prefix: 'Council',       classes: { workers: 2.4, artisans: 2, laborers: 1.8, clerks: 0.8 } },
   democracy:       { ig: 'intelligentsia', movement: 'liberal',     prefix: 'Free',          classes: { clerks: 2.2, capitalists: 1.4, workers: 0.7, officials: 0.5 } },
   technocracy:     { ig: 'intelligentsia', movement: 'liberal',     prefix: 'Directorate',   classes: { officials: 2.2, clerks: 2.0, capitalists: 1.0 } },
   oligarchy:       { ig: 'business',       movement: 'liberal',     prefix: 'Merchant',      classes: { capitalists: 2.8, landowners: 1.8, clerks: 0.9 } },
