@@ -97,8 +97,9 @@ function fightFronts(game, war) {
       // The dead are counted: they are mourned, and remembered (revanchism.js).
       war.dead = war.dead || {};
       let deadA = 0, deadD = 0;
-      for (const id of side) { const x = game.countries[id], d = x.army * lossA; deadA += d; war.dead[id] = (war.dead[id] || 0) + d; x.army *= 1 - lossA; buryTheDead(game, x, d); }
-      for (const id of other) { const x = game.countries[id], d = x.army * lossD; deadD += d; war.dead[id] = (war.dead[id] || 0) + d; x.army *= 1 - lossD; buryTheDead(game, x, d); }
+      // Each army fires its ammunition and loses the rifles and guns of its fallen (arsenal.js), before the men are counted out.
+      for (const id of side) { const x = game.countries[id], d = x.army * lossA; deadA += d; war.dead[id] = (war.dead[id] || 0) + d; arsenalBattle(x, lossA, win); x.army *= 1 - lossA; buryTheDead(game, x, d); }
+      for (const id of other) { const x = game.countries[id], d = x.army * lossD; deadD += d; war.dead[id] = (war.dead[id] || 0) + d; arsenalBattle(x, lossD, !win); x.army *= 1 - lossD; buryTheDead(game, x, d); }
       recordBattle(game, war, { p: p.id, at: s.from, df: defId, side: key, win, deadA, deadD });
       game.mapDirty = true;
       if (typeof battleFought === 'function') battleFought(game, win ? s.from : defId, win ? defId : s.from, win);

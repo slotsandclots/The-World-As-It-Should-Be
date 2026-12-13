@@ -39,7 +39,9 @@ function pieSpending(game, c) {
   const B = projectBudget(c); // as the economy stands now, so the lines and the total agree
   const gN = c.gdpNom || c.gdp, p = c.policy, pay = B.payFrac != null ? B.payFrac : 1;
   const line = pctGdp => perYear(gN * pctGdp / 100) * pay;
-  const rows = SPEND_KEYS.map(k => ({ key: k, label: POLICY_LIMITS[k].label, value: annualize(line(p[k] || 0)), detail: `${(p[k] || 0).toFixed(1)}% of GDP${pay < 1 ? `, of which ${Math.round(pay * 100)}% is paid` : ''}.` }));
+  // The arms money the arsenal did not need, or the market could not deliver, stays in the treasury (arsenal.js).
+  const armsKept = annualize(B.armsUnspent || 0);
+  const rows = SPEND_KEYS.map(k => ({ key: k, label: POLICY_LIMITS[k].label, value: annualize(line(p[k] || 0)) - (k === 'military' ? armsKept : 0), detail: `${(p[k] || 0).toFixed(1)}% of GDP${pay < 1 ? `, of which ${Math.round(pay * 100)}% is paid` : ''}${k === 'military' && armsKept > 0 ? `, less ${fmtMoney(armsKept)} a year of arms money not spent` : ''}.` }));
   rows.push({ key: 'admin', label: 'Running the state', value: annualize(line(ADMIN_COST)), detail: `${ADMIN_COST}% of GDP, whatever the policy.` });
   rows.push({ key: 'ui', label: 'Unemployment benefits', value: annualize(B.ui || 0), detail: 'Paid to the jobless on top of the budget.' });
   rows.push({ key: 'subsidies', label: 'Industrial subsidies', value: annualize(B.subsidies || 0), detail: 'Wage shortfalls covered for subsidized sectors.' });
@@ -122,7 +124,7 @@ function pieSpendingByCause(game, c) {
   const gN = c.gdpNom || c.gdp, p = c.policy, pay = B.payFrac != null ? B.payFrac : 1;
   const line = pctGdp => annualize(perYear(gN * pctGdp / 100) * pay);
   const rows = [
-    { key: 'military', label: 'Military', value: line(p.military || 0), detail: `Military spending (${(p.military || 0).toFixed(1)}% of GDP). Directly lifts the military's loyalty.` },
+    { key: 'military', label: 'Military', value: line(p.military || 0) - annualize(B.armsUnspent || 0), detail: `Military spending (${(p.military || 0).toFixed(1)}% of GDP). Directly lifts the military's loyalty.` },
     { key: 'workers', label: 'Workers & poor', value: line((p.welfare || 0) + (p.health || 0) + (p.publicWorks || 0)) + annualize(B.ui || 0), detail: `Welfare (${(p.welfare || 0).toFixed(1)}%), healthcare (${(p.health || 0).toFixed(1)}%), public works (${(p.publicWorks || 0).toFixed(1)}%) and unemployment benefits. Supports workers and lower-class living standards.` },
     { key: 'business', label: 'Business & industry', value: line((p.infrastructure || 0) + (p.investment || 0)) + annualize(B.subsidies || 0), detail: `Infrastructure (${(p.infrastructure || 0).toFixed(1)}%), state investment (${(p.investment || 0).toFixed(1)}%), and industrial subsidies. Boosts productivity, construction, and protected sectors.` },
     { key: 'intelligentsia', label: 'Intelligentsia', value: line(p.education || 0), detail: `Education (${(p.education || 0).toFixed(1)}% of GDP). Lifts literacy, research and the intelligentsia.` },
