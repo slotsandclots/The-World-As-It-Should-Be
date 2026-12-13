@@ -2114,11 +2114,14 @@ test('healthcare: a funded health service lowers deaths and pays doctors', () =>
   const r = run(`(() => { const g = createGame('health1', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
     const p = g.world.provinces.find(x => x.owner === 0);
-    c.policy.health = 0; const d0 = naturalGrowth(p, 1, c).death; tick(g); g.pending.length = 0; const pay0 = c.econ.govWagePC.clerks;
-    c.policy.health = 6; const d1 = naturalGrowth(p, 1, c).death; tick(g); g.pending.length = 0; const pay1 = c.econ.govWagePC.clerks;
-    return { fewer: d1 < d0, paid: pay1 > pay0, inBudget: SPEND_KEYS.includes('health') && projectBudget(c).spendPct > 0 }; })()`);
+    // The health budget buys the doctors' work from the practices (14m step 2): deaths read the care given. Read
+    // for the peasants, who can pay for little care themselves (the better-off lose some of their own doctors'
+    // time to the state's orders while the practices are short).
+    const run = (h, n) => { for (let i = 0; i < n; i++) { c.policy.health = h; tick(g); g.pending.length = 0; } return { d: naturalGrowth(p, 1, c, null, 'peasants').death, q: c.econ.govQ.medicine }; };
+    const A = run(0, 3), B = run(6, 6);
+    return { fewer: B.d < A.d, paid: B.q > A.q && A.q === 0, inBudget: SPEND_KEYS.includes('health') && projectBudget(c).spendPct > 0 }; })()`);
   assert(r.fewer, 'healthcare should lower deaths');
-  assert(r.paid, 'healthcare should pay doctors (clerks)');
+  assert(r.paid, "healthcare should buy the doctors' work from the practices");
   assert(r.inBudget, 'healthcare should be in the budget');
 });
 
@@ -2923,9 +2926,13 @@ test('who gains, who loses from a slider: the view reads the tick\'s own targets
 });
 
 test('trade view: bilateral flows add up to every nation\'s trade and leave the economy unchanged', () => {
+  // Great-power crises (16b) weigh each side's trade from the flows, so they are held off in both runs: the
+  // flows must change nothing else.
   const code = `(() => {
+    const gc = tickGreatCrises; tickGreatCrises = null;
     const g = createGame('flows', { size: 'small', countries: 12 }); setPlayer(g, 0);
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    tickGreatCrises = gc;
     return { g, digest: JSON.stringify({ w: g.worldMarket.prices, c: g.countries.map(c => [c.alive, c.treasury, c.gdp, c.stability, c.unrest, c.econ.prices, c.econ.exports, c.econ.imports, c.econ.reserves == null ? null : c.econ.reserves]), m: g.month, rng: g.rng.getState() }) };
   })()`;
   const withFlows = run(code);
@@ -2958,9 +2965,13 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
 });
 
 test('real freight (14o step 1): every flow gets a way, distance, days and carriage, and the economy is unchanged', () => {
+  // (Great-power crises weigh trade from the flows, which the freight accounting does not touch; held off in
+  // both runs all the same, as in the trade view's test.)
   const code = `(() => {
+    const gc = tickGreatCrises; tickGreatCrises = null;
     const g = createGame('freight', { size: 'small', countries: 12, model: 'archipelago' }); setPlayer(g, 0);
     for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
+    tickGreatCrises = gc;
     return { g, digest: JSON.stringify({ w: g.worldMarket.prices, c: g.countries.map(c => [c.alive, c.treasury, c.gdp, c.stability, c.unrest, c.econ.prices, c.econ.exports, c.econ.imports]), p: g.world.provinces.map(p => [p.owner, p.rail, p.port, p.pop]), m: g.month, rng: g.rng.getState() }) };
   })()`;
   const withFreight = run(code);

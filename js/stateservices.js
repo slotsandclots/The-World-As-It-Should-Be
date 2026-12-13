@@ -28,8 +28,8 @@ const CARE = {
   // thousand people: the practices' hands times the share of their visits that went to them), read on a curve
   // that flattens: SCALE is where care reaches 63% of the most it can do (MAX, on the old health-budget scale
   // where a typical 2% of GDP gave 0.33). Set so the world's average care is about where the flat budget had it.
-  SCALE: 27,
-  MAX: 1.5,
+  SCALE: 14,
+  MAX: 0.8,
 };
 const OFFICIALS = {
   PAY: 2.8,       // an official's pay against the nation's output per head (about what a clerk earns)
