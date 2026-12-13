@@ -30,7 +30,7 @@ const SNAPSHOT_KEEP = { _provSpacing: 1 };
 // This month's worked-out answers (the great powers, a nation's standing against them, the world's exports of a
 // good): the page's screens work them out again whenever they are shown, the worker only when its own step asks,
 // so the two can hold them for different months while the game itself is the same. Not part of the page's hash.
-const MONTH_CACHES = { _gp: 1, _gpMonth: 1, _jgp: 1, _jgpMonth: 1, _jx: 1, _jxMonth: 1 };
+const MONTH_CACHES = { _gp: 1, _gpMonth: 1, _jgp: 1, _jgpMonth: 1, _jgpS: 1, _jx: 1, _jxMonth: 1 };
 // The game's private random streams (families, firms, regime bids, removals, great-power crises, households: houses.js,
 // firms.js, regimebid.js, removal.js, greatcrises.js, households.js): hidden generators on the game object, which a copy of the game does not carry. A snapshot takes
 // their states along, as it does the main generator's, so the page's copy draws what the worker's game draws
