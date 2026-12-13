@@ -172,7 +172,8 @@ test('save and load round-trip', () => {
   // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full).
   // Schools, services in politics, freight and embargoes took it to 1.01e6; maps over every good or class of pops are
   // now saved as lists of values without the names (saveReplacer), 8.9e5.
-  // Arms in stages (14l step 3) adds three arms goods for one to every nation's maps and each army's arsenal.
+  // Arms in stages (14l step 3) adds three arms goods for one to every nation's maps and each army's arsenal. Spheres of influence add about 2,000 characters (who is in whose
+  // sphere, and the table of trade between pairs), and loans with conditions a few fields on each loan.
   assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
 });
 
@@ -1793,13 +1794,15 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
     // Only provinces both games still hold: the two wars can go differently (a lost province takes its workers with it).
     const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
+    // All laborers and workers, in work or not: a call-up takes them out of the workforce, where the jobs then pull in the jobless.
+    const all = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops).reduce((s, p) => s + p.pops.laborers + p.pops.workers, 0);
     const steps = [];
     for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
     // The call-up's mark on the workforce is read after five months: after three it was about half a percent,
     // the size of the difference two wars that go differently make to who is in work.
     for (let i = 0; i < 2; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; }
     // Read here, at five months in both worlds, before anything below plays either world on.
-    const workA = work(a), workB = work(b);
+    const workA = work(a), workB = work(b), allA = all(a), allB = all(b);
     const M = armyManpower(a, ca);
     M.mob = ca.mobilized;
     // Men who join at once (events: militias folded in, ships' crews) come out of the people, and the army grows by them alone.
@@ -1813,11 +1816,13 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     cd.policy.military /= 3;
     const down = [];
     for (let i = 0; i < 4; i++) { tick(a); a.pending.length = 0; down.push({ army: cd.army, men: cd.econ.N.soldiers, want: cd.armyWant }); }
-    return { gaps, army0, steps, workA, workB, M, enl, down, bad: __sane(a).concat(__sane(b)) }; })()`);
+    return { gaps, army0, steps, workA, workB, allA, allB, M, enl, down, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
   assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
   assert(r.steps[2].army > r.army0 && r.steps[2].want > r.steps[2].army, 'a build-up should take months: ' + JSON.stringify(r.steps));
-  assert(r.workA < r.workB * 0.995, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB]);
+  // Fewer at work than without the call-up (how many fewer depends on how many jobless are left to fill the jobs), and
+  // clearly fewer laborers and workers in all.
+  assert(r.workA < r.workB && r.allA < r.allB * 0.98, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB, r.allA, r.allB]);
   assert(r.M.mob && r.M.want > 0 && r.M.serving > 0 && r.M.workforce > 0, 'the manpower summary: ' + JSON.stringify(r.M));
   assert(r.enl.got > r.enl.want * 0.5 && Math.abs(r.enl.army - r.enl.got) < 1 && Math.abs(r.enl.men - r.enl.got) < 1 && Math.abs(r.enl.people) < 1,
     'men enlisted at once should come from the people, and the army grow by them alone: ' + JSON.stringify(r.enl));
@@ -9598,6 +9603,76 @@ test('deeper diplomacy step 1: the player asks AI nations, who answer by their a
   assert(r.claim && r.asks.borderClaim === 1, 'pressing a claim gets an answer: ' + JSON.stringify(r));
 });
 
+test('loans with conditions: customs pledged, an open door, goods from the lender\'s works, a budget ceiling; default and receivership', () => {
+  const r = run(`(() => {
+    const g = createGame('loanterms-1', { size: 'small', countries: 8 });
+    setPlayer(g, 0);
+    for (let m = 0; m < 8; m++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive && c.id !== 0).sort((x, y) => (y.gdpNom || y.gdp) - (x.gdpNom || x.gdp));
+    const L = alive[0], B = alive[alive.length - 1], P = g.countries[0];
+    const ready = () => { L.econ.reserves = reserveTarget(L) * 6; L.econ.payCrisis = null; L.debt.crisis = 0; L.lentAt = null; setRel(g, L.id, B.id, 30); };
+    const accept = (term, X) => { ready(); X = X || B; const ev = eventById('loanTerms'); resolveEventFor(g, X, ev, 0, { from: L.id, term, amt: apLoanAmount(L), rate: term === 'customs' ? LOAN_TERMS.RATE_SECURED : LOAN_TERMS.RATE, _setup: true }); return (g.reparations || []).filter(x => x.loan && x.from === X.id && x.to === L.id && x.term === term).pop(); };
+    // Customs pledged: a loan with the term, a tie in the lender's influence.
+    B.econ.tariffRev = Math.max(B.econ.tariffRev || 0, 0.01);
+    const cu = accept('customs');
+    const tie = loanTermsTie(g, L, B), infTerms = influenceOf(g, L, B).parts.terms;
+    // A year with no foreign currency to pay: arrears, then a default, then the lender's answer (customs, as pledged).
+    let defaulted = false, rx = null;
+    for (let m = 0; m < 14 && !defaulted; m++) { g.month++; B.econ.reserves = 0; B.econ.stateFx = 0; tickReparations(g); defaulted = cu.def != null || cu.rx != null; }
+    const banned = APPROACH_TARGETS.loanPlea(g, B, L) === 0;
+    if (cu.def != null) resolveEventFor(g, L, eventById('loanDefault'), 1, { from: B.id, loan: cu.id, _setup: true });
+    rx = cu.rx;
+    // The receivership takes the customs duties: the lender's foreign currency grows, the balance falls.
+    B.econ.reserves = 50; B.econ.tariffRev = 0.02; const fxL0 = L.econ.stateFx || 0, rx0 = cu.rx;
+    tickReparations(g);
+    const collected = (L.econ.stateFx || 0) - fxL0, rxFell = cu.rx < rx0;
+    // The open door: the borrower waives its whole tariff on the lender's goods.
+    B.policy.tariff = 0.2;
+    const op = accept('open');
+    const X = tradeAccess(g), door = X && X.deal.get(B.id + ':' + L.id);
+    // Tied: half paid in goods the lender's works make, ordered over a year.
+    const C = alive[alive.length - 2];
+    const lTax0 = L.treasury;
+    const ti = (() => { ready(); setRel(g, L.id, C.id, 30); return makeLoan(g, L, C, LOAN_TERMS.RATE, 'tied') > 0 ? (g.reparations || []).filter(x => x.loan && x.from === C.id && x.term === 'tied').pop() : null; })();
+    const tiedLeft0 = ti && ti.tied && ti.tied.left;
+    tickLoanTerms(g);
+    const ordered = !!(L.econ.loanBuy && Object.keys(L.econ.loanBuy).length), shipped = !!(C.econ.aidIn && Object.keys(C.econ.aidIn).length);
+    for (let m = 0; m < 12; m++) tickLoanTerms(g);
+    const tiedDone = ti && !ti.tied;
+    // A budget ceiling: AI governments keep to it through the lenders' rule; a year over it calls the loan in.
+    const D = alive[1];
+    D.budget = Object.assign({}, D.budget || {}, { net: -perYear(0.08 * (D.gdpNom || D.gdp)) });
+    const au = (() => { ready(); setRel(g, L.id, D.id, 30); makeLoan(g, L, D, LOAN_TERMS.RATE, 'austerity'); return (g.reparations || []).filter(x => x.loan && x.from === D.id && x.term === 'austerity').pop(); })();
+    tickLoanTerms(g);
+    const capped = D.loanCap === LOAN_TERMS.CEILING && deficitRoom(D, 'stimulus') <= LOAN_TERMS.CEILING;
+    for (let m = 0; m < 12; m++) { D.budget.net = -perYear(0.08 * (D.gdpNom || D.gdp)); tickLoanTerms(g); }
+    const called = !!au.called && au.months === 0 && au.arr > 0;
+    // The player asked: an AI lender's conditions come as a dialog, and accepting borrows.
+    P.econ.tariffRev = Math.max(P.econ.tariffRev || 0, 0.01); ready();
+    offerLoanTerms(g, L, P, 'customs', false);
+    const item = g.pending.find(p => p.type === 'event' && p.id === 'loanTerms');
+    const n0 = g.reparations.length;
+    if (item) resolveEvent(g, item, 0);
+    const playerLoan = g.reparations.slice(n0).find(x => x.loan && x.from === 0 && x.term === 'customs');
+    // The player can throw off the conditions: the loan falls due at once.
+    const rep = playerLoan ? performDiplo(g, 'repudiateTerms', L.id) : null;
+    const saved = deserializeGame(serializeGame(g));
+    const sig = R => JSON.stringify((R || []).map(x => [x.id, x.from, x.to, x.term || null, Math.round(x.months), !!x.tied, x.rx != null, !!x.called, x.arrSince == null ? null : x.arrSince]));
+    const kept = sig(saved.reparations) === sig(g.reparations);
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    return { term: cu && cu.term, tie, infTerms, defaulted, banned, rx, collected, rxFell, door, op: !!op, tiedLeft0, ordered, shipped, tiedDone, lPaid: lTax0 > L.treasury, capped, called,
+      dialog: !!item, playerLoan: !!playerLoan, repudiated: !!(playerLoan && playerLoan.called), repMsg: rep && rep.msg, kept, sane: __sane(g) };
+  })()`);
+  assert(r.term === 'customs' && r.tie > 0 && r.infTerms > 0, 'a customs-pledged loan is a tie in the lender\'s influence: ' + JSON.stringify(r));
+  assert(r.defaulted && r.banned, 'a year of arrears is a default, and the defaulter cannot borrow from that lender: ' + JSON.stringify(r));
+  assert(r.rx > 0 && r.collected > 0 && r.rxFell, 'pledged customs are taken over and their duties paid to the lender: ' + JSON.stringify(r));
+  assert(r.op && r.door === 1, 'an open door waives the borrower\'s whole tariff on the lender\'s goods: ' + JSON.stringify(r));
+  assert(r.tiedLeft0 > 0 && r.ordered && r.shipped && r.tiedDone, 'a tied loan orders goods from the lender\'s works and ships them over a year: ' + JSON.stringify(r));
+  assert(r.capped && r.called, 'a budget ceiling caps the deficit the AI allows itself, and a year over it calls the loan: ' + JSON.stringify(r));
+  assert(r.dialog && r.playerLoan && r.repudiated, 'the player decides on conditions in a dialog and can repudiate them: ' + JSON.stringify(r));
+  assert(r.kept && !r.sane.length, 'loans and their conditions are saved, and the world stays sane: ' + JSON.stringify(r));
+});
+
 test('deeper diplomacy step 2: relations remember what nations did, and the memory fades', () => {
   const r = run(`(() => {
     const g = createGame('mem-1', { size: 'small', countries: 8 });
@@ -11143,19 +11218,19 @@ test('the 1900 start: crowns and property franchises, real countries on Earth, n
 test('embargoes, trade agreements and blockades cut real supplies pair by pair (17 step 4)', () => {
   const r = run(`(() => {
     // The pair-by-pair sharing gives the pool's own answer when nothing restricts it, and respects cuts and quotas.
-    const X0 = { all: new Map(), good: {}, block: new Map(), deal: new Set() };
+    const X0 = { all: new Map(), good: {}, block: new Map(), deal: new Map() };
     const S = [[1, 10, 1], [2, 30, 1]], B = [[3, 20, 0], [4, 10, 0]];
     const A0 = tradeAllocate(X0, 'oil', S, B, false);
     const pooled = exportShares(S.map(x => x.slice()), 30);
     const same = Math.abs(A0.sold.get(1) / 10 - pooled[1]) < 1e-9 && Math.abs(A0.sold.get(2) / 30 - pooled[2]) < 1e-9 && Math.abs(A0.got.get(3) - 20) < 1e-9;
-    const X1 = { all: new Map(), good: { oil: new Map([[3, new Map([[2, 0]])]]) }, block: new Map(), deal: new Set() };
+    const X1 = { all: new Map(), good: { oil: new Map([[3, new Map([[2, 0]])]]) }, block: new Map(), deal: new Map() };
     const A1 = tradeAllocate(X1, 'oil', S, B, false);
     const cut = !A1.pairs.some(([s, b]) => s === 2 && b === 3) && A1.got.get(3) <= 10 + 1e-9 && Math.abs(A1.got.get(4) - 10) < 1e-9;
-    const X2 = { all: new Map(), good: {}, block: new Map([[3, { leak: 0.25, land: new Set([1]) }]]), deal: new Set() };
+    const X2 = { all: new Map(), good: {}, block: new Map([[3, { leak: 0.25, land: new Set([1]) }]]), deal: new Map() };
     const A2 = tradeAllocate(X2, 'oil', S, B, false);
     const bySea = A2.pairs.filter(([s, b]) => b === 3 && s === 2).reduce((t, x) => t + x[2], 0), byLand = A2.pairs.filter(([s, b]) => b === 3 && s === 1).reduce((t, x) => t + x[2], 0);
     const quota = bySea <= 0.25 * 20 + 1e-9 && byLand > 0;
-    const X3 = { all: new Map(), good: {}, block: new Map(), deal: new Set(['3:1']) };
+    const X3 = { all: new Map(), good: {}, block: new Map(), deal: new Map([['3:1', EMBARGO.DEAL_CUT]]) };
     const A3 = tradeAllocate(X3, 'oil', [[1, 30, 1], [2, 30, 1]], [[3, 20, 0.4], [4, 20, 0.4]], true);
     const leans = A3.pairs.filter(([s, b]) => b === 3 && s === 1)[0][2] > A3.pairs.filter(([s, b]) => b === 3 && s === 2)[0][2] && A3.deal.get(3) > 0;
 
