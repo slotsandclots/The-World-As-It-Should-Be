@@ -140,6 +140,9 @@ function auditWorld(seed) {
         return { from: F.id, prov: p.id };
       },
       tributeDemand: (g, c) => { const os = otherNations(g, c); return os.length ? { from: os[0].id } : null; },
+      // A friend with no treaty with us yet: whether one is friendly enough after three years depends on the
+      // world's history, so the audit names one, and the answers act on the two nations' trade.
+      tradeTreaty: (g, c) => { const F = otherNations(g, c).find(o => !c.trade.includes(o.id) && o.trade.length < 6); return F ? { from: F.id } : null; },
       // A nation researching what we already know asks for our know-how.
       knowHow: (g, c) => {
         const tech = c.research && c.research.done && c.research.done[0];
