@@ -30,7 +30,7 @@ const SIM_COMMANDS = [
   'playerApply', 'playerExpel', 'playerFederate', 'playerFoundBloc', 'playerInvite', 'playerLeave', 'playerLeaveGold',
   // The player's prompts and their answers.
   'takePending', 'resolveEvent', 'resolvePeaceOffer', 'resolveAllyCall', 'resolveBlocInvite', 'resolveCivilWarChoice',
-  'resolveCoalitionChoice', 'resolveDiploOffer', 'resolveElectionLoss', 'resolveSecession', 'resolveUprising',
+  'resolveCoalitionChoice', 'resolveCrisisChoice', 'resolveDiploOffer', 'resolveElectionLoss', 'resolveSecession', 'resolveUprising',
   // The nation played, and the campaign's bookkeeping.
   'setPlayer', 'leaveNation', 'continueRegime', 'campaignBriefed', 'campaignMarkDeposed', 'campaignMarkEnding', 'campaignSeeTab',
   'campaignTrack', 'campaignUpdate',
