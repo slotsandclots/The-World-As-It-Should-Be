@@ -10857,9 +10857,11 @@ test('embargoes, trade agreements and blockades cut real supplies pair by pair (
     const leans = A3.pairs.filter(([s, b]) => b === 3 && s === 1)[0][2] > A3.pairs.filter(([s, b]) => b === 3 && s === 2)[0][2] && A3.deal.get(3) > 0;
 
     // In a running world: the nation that sells most of a good to someone who leans on it embargoes it.
-    const g = createGame('embargo-test', { size: 'small', countries: 10 });
+    let g = createGame('embargo-test', { size: 'small', countries: 10 });
     setPlayer(g, 0);
     for (let m = 0; m < 30; m++) { tick(g); g.pending.length = 0; }
+    // Two reloaded twins, the embargo in one: a live game and its reloaded copy can drift apart on their own.
+    g = deserializeGame(serializeGame(g));
     let best = null;
     for (const t of g.countries) if (t.alive && t.id !== 0 && !isAtWar(g, t.id)) for (const k of ['oil', 'fuel', 'coal', 'steel', 'tools', 'grain', 'clothes', 'chemicals', 'iron', 'timber']) {
       const top = goodPartners(g, t.id, GOOD_KEYS.indexOf(k)).buy[0];
