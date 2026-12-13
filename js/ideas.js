@@ -126,6 +126,8 @@ const CURRENT_OF_GOV = {};
 for (const k of CURRENT_KEYS) for (const gv of CURRENTS[k].govs) CURRENT_OF_GOV[gv] = k;
 
 function tickIdeas(game) {
+  // Ideas not yet born in this era (below): where the conditions hold, one is born.
+  if (game.ideas) tickRegimeIdeas(game);
   const alive = game.countries.filter(c => c.alive);
   for (const c of alive) {
     c.currents = c.currents || {}; c.ideaShock = c.ideaShock || {};
@@ -175,4 +177,164 @@ function ideaBoost(c, movementKey) {
   if (!c.currents) return 1;
   for (const k of CURRENT_KEYS) if (CURRENTS[k].movement === movementKey) return 1 + c.currents[k];
   return 1;
+}
+
+// ------------------------------------------------------------------ ideas not yet born (eras)
+
+// A world that starts before the 20th century's new regimes (the 1900 start, eras.js regimesLater) holds them back
+// until their ideas exist. An idea is born in one nation, once the people who would carry it are there and the
+// conditions that bred it in history have held for a year; it then travels as the current it belongs to
+// (CURRENTS) along borders, trade and blocs, and once a regime of its kind stands, by that regime's example. A
+// nation can only turn to a regime whose idea has reached it; until then the movement or plot that would have
+// brought it asks for the nearest thing its time knows (REGIME_STAND_IN).
+//
+// game.ideas = { key: { born: month | null, where: nation id, ripe: { id: months }, first: { id, month } | null } }
+const REGIME_IDEAS = {
+  communism: {
+    name: 'communism', current: 'socialism',
+    born: 'a party of professional revolutionaries, to seize the state in the workers\' name',
+    // Where a large labor movement is kept from free unions or free elections and has turned radical.
+    test: c => {
+      const m = c.movements && c.movements.labor, L = c.laws || {};
+      const shut = L.labor !== 'unions' || GOVS[c.gov].elections !== 'free';
+      return !!(m && shut && m.support >= IDEA_BIRTH.COMMUNISM.SUPPORT && m.radicalism >= IDEA_BIRTH.COMMUNISM.RADICAL && (c.econ && c.econ.literacy || 0) >= IDEA_BIRTH.COMMUNISM.LIT);
+    },
+    why: 'it is born where a large labor movement, kept from free unions or free elections, turns radical',
+  },
+  fascism: {
+    name: 'fascism', current: 'fascism',
+    born: 'a mass movement of veterans and patriots, to fuse party, state and army under one leader',
+    // Where a war has left a wound (a lost war, or the dead of a long one), a lettered people has hard times,
+    // and a nationalist movement has grown.
+    test: c => {
+      const F = IDEA_BIRTH.FASCISM, E = c.econ || {}, m = c.movements && c.movements.nationalist;
+      const wound = Math.max(c.revanchism || 0, (c.warExhaustion || 0) / 100 * F.EXHAUST);
+      const hard = (E.unemployment || 0) >= F.UNEMP || (c.growthAvg || 0) < 0;
+      return !!(m && m.support >= F.SUPPORT && wound >= F.WOUND && hard && (E.literacy || 0) >= F.LIT);
+    },
+    why: 'it is born where a war has left a wound, times are hard, and a nationalist movement has grown among a people who read',
+  },
+  technocracy: {
+    name: 'rule by experts', current: null,
+    born: 'engineers and economists, to plan the state by science in place of party contests',
+    // Where graduates are a real class, almost everyone reads, and the economy is in a slump.
+    test: c => (c.uni || 0) >= IDEA_BIRTH.TECHNO.UNI && (c.econ && c.econ.literacy || 0) >= IDEA_BIRTH.TECHNO.LIT && ((c.growthAvg || 0) < 0 || (c.econ && c.econ.unemployment || 0) >= IDEA_BIRTH.TECHNO.UNEMP),
+    // It has no current of its own: it reaches a nation that has the graduates to staff it.
+    reached: c => (c.uni || 0) >= IDEA_BIRTH.TECHNO.UNI * IDEA_BIRTH.TECHNO.REACH,
+    why: 'it is born where graduates are numerous, nearly everyone reads, and the economy is in a slump',
+  },
+};
+// The thresholds. SUPPORT in % of the people, LIT and UNI shares of the people, UNEMP a share of the workforce;
+// MONTHS the conditions must hold; REACH the current (0-1) at which an idea has reached a nation.
+const IDEA_BIRTH = {
+  MONTHS: 12, REACH: 0.03, HOME_SHOCK: 0.5, NEAR_SHOCK: 0.15,
+  COMMUNISM: { SUPPORT: 12, RADICAL: 55, LIT: 0.2 },
+  FASCISM: { SUPPORT: 8, WOUND: 0.2, EXHAUST: 0.6, UNEMP: 0.08, LIT: 0.35 },
+  TECHNO: { UNI: 0.05, LIT: 0.75, UNEMP: 0.1, REACH: 0.6 },
+};
+// What a movement or a plot asks for while the regime it would have wanted is not yet thought of: before
+// communism, the labor movement fights for the vote and a republic; before fascism, the nationalists want a
+// strongman; the corporate and technocratic states' backers want the propertied in charge.
+const REGIME_STAND_IN = { communist: 'democracy', councilRepublic: 'democracy', fascist: 'junta', corporateState: 'oligarchy', technocracy: 'oligarchy' };
+
+function ensureRegimeIdeas(game) {
+  if (game.ideas) return game.ideas;
+  const later = eraOf(game).regimesLater;
+  if (!later) return null;
+  game.ideas = {};
+  for (const gv in later) if (!game.ideas[later[gv]]) game.ideas[later[gv]] = { born: null, where: null, ripe: {}, first: null };
+  return game.ideas;
+}
+
+// The idea a regime waits for in this game, or null (every regime of a 1950 world, and those not held back).
+function regimeIdeaKey(game, gov) {
+  if (!game || !game.ideas) return null;
+  const later = eraOf(game).regimesLater;
+  const k = later && later[gov];
+  return k && game.ideas[k] ? k : null;
+}
+
+// Whether a regime's idea has been born anywhere in the world.
+function regimeIdeaBorn(game, gov) {
+  const k = regimeIdeaKey(game, gov);
+  return !k || game.ideas[k].born != null;
+}
+
+// Whether a nation can turn to a regime: its idea is born and has reached the nation.
+function regimeReached(game, c, gov) {
+  const k = regimeIdeaKey(game, gov);
+  if (!k) return true;
+  const I = game.ideas[k], D = REGIME_IDEAS[k];
+  if (I.born == null) return false;
+  if (I.where === c.id) return true;
+  // A nation already under a regime of the idea holds it.
+  const later = eraOf(game).regimesLater;
+  if (later[c.gov] === k) return true;
+  if (D.reached) return D.reached(c);
+  return ((c.currents && c.currents[D.current]) || 0) >= IDEA_BIRTH.REACH;
+}
+
+// The regime a nation's movement or plot asks for: the one it wants if it can have it, otherwise the nearest its
+// time knows.
+function regimeFor(game, c, gov) {
+  let g = gov, n = 0;
+  while (g && !regimeReached(game, c, g) && REGIME_STAND_IN[g] && n++ < 4) g = REGIME_STAND_IN[g];
+  return g;
+}
+
+// Why a nation cannot turn to a regime yet, for the interface; null when it can.
+function regimeNotYet(game, c, gov) {
+  const k = regimeIdeaKey(game, gov);
+  if (!k || regimeReached(game, c, gov)) return null;
+  const I = game.ideas[k], D = REGIME_IDEAS[k];
+  if (I.born == null) return `No one has yet thought of ${D.name}: ${D.why}.`;
+  const home = game.countries[I.where];
+  return `The idea of ${D.name}${home ? `, born in ${home.name},` : ''} has not reached us yet${D.current ? ': it travels along borders, trade and alliances, and with the example of the states that hold it' : ': it needs more university graduates here to carry it'}.`;
+}
+
+// Monthly, in a world that holds ideas back: where the conditions for an unborn idea have held for a year, it is
+// born there. The nation where they have held longest goes first; no random draw.
+function tickRegimeIdeas(game) {
+  if (!game.ideas) return;
+  for (const k in game.ideas) {
+    const I = game.ideas[k], D = REGIME_IDEAS[k];
+    if (I.born != null || !D) continue;
+    let best = null;
+    for (const c of game.countries) {
+      if (!c.alive || !c.econ) { delete I.ripe[c.id]; continue; }
+      if (D.test(c)) I.ripe[c.id] = (I.ripe[c.id] || 0) + TIME.STEP_MONTHS;
+      else delete I.ripe[c.id];
+      if (I.ripe[c.id] >= IDEA_BIRTH.MONTHS && (!best || I.ripe[c.id] > I.ripe[best.id])) best = c;
+    }
+    if (best) ideaBorn(game, k, best);
+  }
+}
+
+function ideaBorn(game, k, c) {
+  const I = game.ideas[k], D = REGIME_IDEAS[k];
+  I.born = game.month; I.where = c.id; I.ripe = {};
+  // The idea's first writings stir its own nation, and its neighbors a little.
+  if (D.current) {
+    c.ideaShock = c.ideaShock || {};
+    c.ideaShock[D.current] = (c.ideaShock[D.current] || 0) + IDEA_BIRTH.HOME_SHOCK;
+    for (const n of getNeighbors(game, c.id)) {
+      const t = game.countries[n];
+      if (!t.alive) continue;
+      t.ideaShock = t.ideaShock || {};
+      t.ideaShock[D.current] = (t.ideaShock[D.current] || 0) + IDEA_BIRTH.NEAR_SHOCK;
+    }
+  }
+  logNews(game, `A new idea is born in ${c.name}: ${D.name}, ${D.born}.`, 'gov', [c.id]);
+  if (typeof chronicle === 'function') chronicle(game, 'idea', [c.id], 0.5, { idea: k });
+  if (game.player >= 0) toastPlayer(game, `A new idea is born in ${c.name}: ${D.name}.`, 'info');
+}
+
+// The first state of a new idea (changeGovernment).
+function regimeIdeaFirst(game, c, gov) {
+  const k = regimeIdeaKey(game, gov);
+  if (!k) return;
+  const I = game.ideas[k];
+  if (I.first || I.born == null) return;
+  I.first = { id: c.id, month: game.month, gov };
+  logNews(game, `${c.name} becomes the first ${GOVS[gov].name.toLowerCase()} in history.`, 'gov', [c.id]);
 }

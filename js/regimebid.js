@@ -138,6 +138,9 @@ function bidMonthlyCost(c, kind) { return REGIME_BID.PAY[kind] * (c.gdpNom || c.
 
 function regimeBidWhyNot(game, c, to) {
   if (to === c.gov || !GOVS[to]) return 'hidden';
+  // A regime whose idea has not been born, or has not reached us (ideas.js, the 1900 start).
+  const notYet = regimeNotYet(game, c, to);
+  if (notYet) return notYet;
   if (c.regimeBid) return 'A change of the state is already under way.';
   if (c.stability < 30) return 'Stability must be at least 30.';
   if (c.lastRegimeTry != null && game.month - c.lastRegimeTry < REGIME_GAP) return 'The last attempt to remake the state was less than five years ago.';
@@ -166,7 +169,7 @@ function startRegimeBid(game, c, to) {
 // opts: { months, name (who carries it), w (their weight), kind ('force' | 'consent'), onFail ({ winner }) }.
 function startCarriedBid(game, c, to, opts) {
   opts = opts || {};
-  if (!GOVS[to] || to === c.gov) return { ok: false, msg: 'Not available.' };
+  if (!GOVS[to] || to === c.gov || !regimeReached(game, c, to)) return { ok: false, msg: 'Not available.' };
   if (c.regimeBid && c.regimeBid.to === to && c.regimeBid.stage === 'prepare') return { ok: true, msg: 'Already under way.', bid: c.regimeBid };
   if (c.regimeBid) {
     // Overtaken: a bid in preparation is dropped (its own onFail still applies), a consolidation is cut short.
@@ -436,7 +439,7 @@ function aiRegimeBid(game, c) {
   const now = ideoDist(c.ideo, GOVS[c.gov]);
   let best = null, bv = 0;
   for (const k of GOV_ORDER) {
-    if (k === c.gov) continue;
+    if (k === c.gov || !regimeReached(game, c, k)) continue;
     const gain = now - ideoDist(c.ideo, GOVS[k]);
     if (gain < REGIME_BID.AI_GAP) continue;
     const odds = bidOdds(game, c, k).chance;

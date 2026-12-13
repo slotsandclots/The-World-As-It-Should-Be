@@ -1,6 +1,6 @@
 // Balance report: run many AI-only worlds and summarize what happens.
 // Usage:
-//   node tools/balance-report.js [--seeds 6] [--years 40] [--out file.json] [--compare file.json] [--unclaimed none|some|much]
+//   node tools/balance-report.js [--seeds 6] [--years 40] [--out file.json] [--compare file.json] [--unclaimed none|some|much] [--era 1900]
 // The design philosophy (ROADMAP.md) asks for every layer to be measured
 // across many seeds before the next goes on top; this is that measurement.
 const fs = require('fs');
@@ -9,6 +9,8 @@ const { run } = require('./load').loadGame();
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const SEEDS = +opt('seeds', 6), YEARS = +opt('years', 40), FROM = +opt('from', 0), UNCLAIMED = opt('unclaimed', 'none');
+// The start (eras.js); the default start when not named, so a report without it is as before.
+const ERA = opt('era', null);
 const MODELS = ['continents', 'pangaea', 'archipelago'];
 
 const worlds = [];
@@ -16,7 +18,7 @@ const t0 = Date.now();
 for (let i = FROM; i < FROM + SEEDS; i++) {
   const seed = 'bal-' + i, model = MODELS[i % MODELS.length];
   const w = run(`(() => {
-    const g = createGame(${JSON.stringify(seed)}, { model: ${JSON.stringify(model)}, countries: 14${UNCLAIMED !== 'none' ? `, unclaimed: ${JSON.stringify(UNCLAIMED)}` : ''} });
+    const g = createGame(${JSON.stringify(seed)}, { model: ${JSON.stringify(model)}, countries: 14${UNCLAIMED !== 'none' ? `, unclaimed: ${JSON.stringify(UNCLAIMED)}` : ''}${ERA ? `, era: ${JSON.stringify(ERA)}` : ''} });
     // Count events from every news item, not just the 600 the game keeps.
     const FULL = [], keepNews = logNews;
     logNews = (game, text, kind, ids) => { FULL.push({ m: game.month, text, kind: kind || 'info', ids: ids || [] }); keepNews(game, text, kind, ids); };

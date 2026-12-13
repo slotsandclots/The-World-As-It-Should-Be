@@ -88,10 +88,16 @@ const MOVEMENT_KEYS = Object.keys(MOVEMENTS);
 // while the regime is weak (stability below STABILITY).
 const UPRISING = { support: 22, radicalism: 72, stability: 45, warn: 24 };
 function movementWarned(game, m) { return m.streets != null && game.month - m.streets >= 2 && game.month - m.streets <= UPRISING.warn; }
+// The regime a movement would bring: its own, or before its idea has reached the nation (ideas.js, the 1900
+// start) the nearest thing its time knows: the labor movement fights for the vote, the nationalists for a strongman.
+function movementGov(game, c, k) {
+  const g = MOVEMENTS[k].gov;
+  return g && game && game.ideas ? regimeFor(game, c, g) : g;
+}
 // Can this movement overthrow the regime right now, if it rises?
 function movementCanSeize(game, c, k) {
-  const def = MOVEMENTS[k], m = c.movements && c.movements[k];
-  return !!(m && def.gov && def.gov !== c.gov && c.stability < UPRISING.stability && movementWarned(game, m));
+  const gov = movementGov(game, c, k), m = c.movements && c.movements[k];
+  return !!(m && gov && gov !== c.gov && c.stability < UPRISING.stability && movementWarned(game, m));
 }
 // Chance a rising movement acts in a given month.
 function uprisingChance(m) { return m.support < UPRISING.support || m.radicalism < UPRISING.radicalism ? 0 : 0.02 + (m.radicalism - UPRISING.radicalism) * 0.002; }
@@ -193,11 +199,11 @@ function tickMovements(game, c) {
     if (movementCanSeize(game, c, k)) {
       logNews(game, `The ${def.name} rises up in ${c.name}!`, 'gov', [c.id]);
       if (typeof triggerUprising === 'function') {
-        triggerUprising(game, c, { gov: def.gov, movement: k, ig: MOVEMENT_IG[k] || undefined, leader: m.leader, source: 'movement' });
+        triggerUprising(game, c, { gov: movementGov(game, c, k), movement: k, ig: MOVEMENT_IG[k] || undefined, leader: m.leader, source: 'movement' });
       } else {
         const leader = m.leader;
         m.radicalism = 30; m.support *= 0.6; m.leader = null; m.streets = null;
-        changeGovernment(game, c, def.gov, 'revolution', leader ? { leader } : {});
+        changeGovernment(game, c, movementGov(game, c, k), 'revolution', leader ? { leader } : {});
       }
     } else {
       adjust(c, { unrest: 20, stability: -6 });
@@ -239,10 +245,10 @@ function movementPressure(c) {
   return p;
 }
 
-function movementRevolutionWeight(c, gov) {
+function movementRevolutionWeight(c, gov, game) {
   if (!c.movements) return 0;
   let w = 0;
-  for (const k of MOVEMENT_KEYS) if (MOVEMENTS[k].gov === gov) { const m = c.movements[k]; w += m.support * m.radicalism / 100 * 2; }
+  for (const k of MOVEMENT_KEYS) if (movementGov(game, c, k) === gov) { const m = c.movements[k]; w += m.support * m.radicalism / 100 * 2; }
   return w;
 }
 

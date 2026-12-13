@@ -36,14 +36,14 @@ Object.assign(UI, {
     const g = App.game, c = this.player(), k = it.key;
     const def = MOVEMENTS[k], m = ensureMovements(c)[k];
     const demand = demandText(c, k);
-    const topples = def.gov && def.gov !== c.gov;
+    const wants = movementGov(g, c, k), topples = wants && wants !== c.gov;
     const weak = c.stability < UPRISING.stability;
     const row = (l, v) => `<div class="kv"><span>${l}</span><span>${v}</span></div>`;
     let body = `<p>${m.leader ? `<b>${esc(m.leader.name)}</b> leads` : 'There are'} mass strikes and demonstrations across ${esc(c.name)}. Their demand: <b>${esc(demand)}</b>.</p>` +
       row('Support', `${pct(m.support / 100)} of the population`) +
       row('Radicalism', `${Math.round(m.radicalism)} <span class="muted">(they act above ${UPRISING.radicalism})</span>`) +
       row('Stability', `<span class="${weak ? 'bad' : 'good'}">${Math.round(c.stability)}</span> <span class="muted">(they can seize power below ${UPRISING.stability})</span>`) +
-      (topples ? row('They want', `a ${esc(GOVS[def.gov].name)}`) : '');
+      (topples ? row('They want', `a ${esc(GOVS[wants].name)}`) : '');
     if (!topples) body += `<div class="alert warn" style="margin-top:10px">They don't seek to overthrow the ${esc(GOVS[c.gov].name)}, but every wave of strikes raises unrest and lowers stability.</div>`;
     else if (weak) body += `<div class="alert bad" style="margin-top:10px">This is the warning. For the next two years, if radicalism climbs back above ${UPRISING.radicalism} while stability is below ${UPRISING.stability}, they can rise up and take power: about ${pct(uprisingChance({ support: Math.max(m.support, UPRISING.support), radicalism: 80 }))} a month at radicalism 80.</div>`;
     else body += `<div class="alert warn" style="margin-top:10px">While stability stays at ${UPRISING.stability} or above they can strike but not take power. If it falls below ${UPRISING.stability} in the next two years and radicalism climbs back above ${UPRISING.radicalism}, they can rise up.</div>`;
@@ -453,6 +453,11 @@ Object.assign(UI, {
         });
         break;
       }
+      // The end date (sim.js checkEndDate): the history book opens as the final chapter; the game plays on.
+      case 'endDate':
+        App.setSpeed(0);
+        this.showHistoryBookModal('nation', { final: it.year });
+        break;
       case 'gameover':
         App.setSpeed(0);
         this.openModal({
@@ -793,6 +798,8 @@ Object.assign(UI, {
       size: MAP_SIZES[saved.size] ? saved.size : 'medium',
       unclaimed: UNCLAIMED_LAND[saved.unclaimed] ? saved.unclaimed : 'none',
       difficulty: DIFFICULTY[saved.difficulty] ? saved.difficulty : 'normal',
+      era: ERAS[saved.era] ? saved.era : DEFAULT_ERA,
+      end: saved.end === 'none' ? 'none' : 'year',
       // The shape last picked in each kind, so switching between Generated and Earth comes back to it.
       last: Object.assign({ generated: 'continents', earth: 'earth' }, saved.last || {}, { [worldKind(model)]: model }),
     };
@@ -818,6 +825,11 @@ Object.assign(UI, {
           <div class="form-row"><label title="Land no nation holds at the start: native peoples and small native states, room to settle">Unclaimed</label>${seg('setup-unclaimed', UNCLAIMED_ORDER.map(k => [k, UNCLAIMED_LAND[k].name]), ch.unclaimed)}</div>
           <p class="small muted setup-desc" id="setup-unclaimed-desc">${esc(UNCLAIMED_LAND[ch.unclaimed].desc)}</p>
         </div>
+      </div>
+      <div class="setup-group"><div class="setup-group-h">The start</div>
+        <div class="form-row"><label>Year</label>${seg('setup-era', ERA_ORDER.map(k => [k, String(ERAS[k].startYear)]), ch.era)}</div>
+        <p class="small muted setup-desc" id="setup-era-desc">${esc(ERAS[ch.era].desc || '')}</p>
+        <div class="form-row"><label title="At the end date the history book opens as the final chapter with its verdict; you may keep playing">Ends</label>${seg('setup-end', [['year', '<span id="setup-end-year">' + (ERAS[ch.era].endYear || '') + '</span>'], ['none', 'Never']], ch.end)}</div>
       </div>
       <div class="setup-group"><div class="setup-group-h">The challenge</div>
         <div class="form-row"><label>Difficulty</label><select id="setup-diff">${DIFFICULTY_ORDER.map(k => `<option value="${k}" ${k === ch.difficulty ? 'selected' : ''}>${DIFFICULTY[k].name}</option>`).join('')}</select></div>
@@ -861,6 +873,17 @@ Object.assign(UI, {
       $('#setup-unclaimed-desc').textContent = UNCLAIMED_LAND[b.dataset.setupUnclaimed].desc;
       preview();
     }));
+    el.querySelectorAll('[data-setup-era]').forEach(b => b.addEventListener('click', () => {
+      el.querySelectorAll('[data-setup-era]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+      const E = ERAS[b.dataset.setupEra];
+      $('#setup-era-desc').textContent = E.desc || '';
+      $('#setup-end-year').textContent = E.endYear || '';
+      preview();
+    }));
+    el.querySelectorAll('[data-setup-end]').forEach(b => b.addEventListener('click', () => {
+      el.querySelectorAll('[data-setup-end]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
+      preview();
+    }));
     el.querySelectorAll('[data-setup-size]').forEach(b => b.addEventListener('click', () => {
       el.querySelectorAll('[data-setup-size]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
       preview();
@@ -891,8 +914,13 @@ Object.assign(UI, {
       const o = { model: el.querySelector('#setup-model').value, size: el.querySelector('[data-setup-size].on').dataset.setupSize, countries: +el.querySelector('#setup-n').value, difficulty: el.querySelector('#setup-diff').value };
       // Unclaimed land joins the options only when asked for, so a default world's options are unchanged.
       const un = el.querySelector('[data-setup-unclaimed].on'), unK = un ? un.dataset.setupUnclaimed : 'none';
-      this.rememberSetup(Object.assign({}, o, { unclaimed: unK }), el.setupLast);
+      // The start and the end date join the options only when they differ from the default, likewise.
+      const era = (el.querySelector('[data-setup-era].on') || {}).dataset, end = (el.querySelector('[data-setup-end].on') || {}).dataset;
+      const eraK = era && ERAS[era.setupEra] ? era.setupEra : DEFAULT_ERA, endK = end && end.setupEnd === 'none' ? 'none' : 'year';
+      this.rememberSetup(Object.assign({}, o, { unclaimed: unK, era: eraK, end: endK }), el.setupLast);
       if (unK !== 'none' && !WORLD_MODELS[o.model].realCountries) o.unclaimed = unK;
+      if (eraK !== DEFAULT_ERA) o.era = eraK;
+      if (endK === 'none') o.end = 'none';
       return o;
     };
     let el = null;
@@ -1186,17 +1214,20 @@ Object.assign(UI, {
     return h;
   },
 
-  showHistoryBookModal(scope) {
+  showHistoryBookModal(scope, opts) {
     const g = App.game;
     if (!g || typeof buildHistoryBook !== 'function') return;
+    opts = opts || {};
     let curScope = scope === 'world' ? 'world' : 'nation';
     const book = buildHistoryBook(g, g.player, curScope);
+    // At the end date the book opens by itself as the final chapter, and the player may keep playing.
+    const final = opts.final ? `<div class="alert info hb-final"><b>The year ${esc(opts.final)} has come: the final chapter.</b> The century you were given is over, and history gives its verdict below. You may keep playing; the world goes on.</div>` : '';
     this.openModal({
-      title: `The History Book · ${esc(book.summary.startYear)}–${esc(book.summary.currentYear)}`,
+      title: opts.final ? `The Final Chapter · ${esc(book.summary.startYear)}–${esc(book.summary.currentYear)}` : `The History Book · ${esc(book.summary.startYear)}–${esc(book.summary.currentYear)}`,
       cls: 'hbook',
       dismiss: true,
-      body: `<div id="hb-content">${this.historyBookBodyHtml(book)}</div>`,
-      buttons: [{ label: 'Close', cls: 'primary' }],
+      body: `${final}<div id="hb-content">${this.historyBookBodyHtml(book)}</div>`,
+      buttons: opts.final ? [{ label: 'Keep playing', cls: 'primary' }, { label: 'Start a new world', fn: () => { this.showSetup(false); } }] : [{ label: 'Close', cls: 'primary' }],
       onOpen: el => {
         el.addEventListener('click', e => {
           const tab = e.target.closest('[data-hb-scope]');
