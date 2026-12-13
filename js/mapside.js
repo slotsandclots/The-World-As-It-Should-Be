@@ -32,6 +32,7 @@ const MS_KINDS = {
   regime: { glyph: 'flag', name: 'Remaking the state' },
   removal: { glyph: 'swords', name: 'Police and soldiers at work' },
   control: { glyph: 'slip', name: 'Control slipping' },
+  rising: { glyph: 'swords', name: 'A colony rises' },
 };
 // The mark for each cause of weak control (control.js, controlMainCause), on the Control map.
 const MS_CAUSE_GLYPH = { distance: 'road', admin: 'quill', conquest: 'chain', separatism: 'flag', culture: 'people', faith: 'people', unrest: 'flame', grievance: 'flame', autonomous: 'crown', occupied: 'swords' };
@@ -121,6 +122,16 @@ function mapTroubles(game, c) {
         [`<button class="micro" data-ms="mode" data-mode="reach" title="The Control map: every province by how firmly it is held, with a mark for what holds it back">Control map</button>`,
           wincard('economy', '[data-policy="police"]', 'Police budget', 'The police and administration budget, in a window')]);
     }
+  }
+
+  // Colonies (colonize.js): a people risen against the garrison, or strong enough to rise.
+  if (c.colonies && c.colonies.gar && typeof colonyState === 'function') for (const k in c.colonies.gar) {
+    const G = c.colonies.gar[k], p = game.world.provinces[+k];
+    if (!p || p.owner !== c.id) continue;
+    const S = colonyState(game, c, p, G), odds = S.force / Math.max(1, S.resist), who = S.cu != null ? esc(cultureName(game, S.cu)) : 'native';
+    const btn = [`<button class="micro" data-act="reinforcegarrison" data-prov="${p.id}">Send soldiers</button>`];
+    if (G.rising) add(p, 'rising', 'bad', `The ${who} of ${p.name} have risen`, `${fmtPopPlain(G.rising.warriors)} under arms against ${fmtPopPlain(G.men)} soldiers and ${fmtPopPlain(S.police)} police, since ${gameDate(game, G.rising.m)}. If the garrison is broken the land is theirs. Equal citizenship or autonomy ends it.`, btn);
+    else if (S.warriors >= COLONIZE.RISING_MIN && odds < 1.5) add(p, 'rising', 'warn', `The ${who} of ${p.name} could rise`, `${fmtPopPlain(S.warriors)} would take up arms now, against ${fmtPopPlain(G.men)} soldiers and ${fmtPopPlain(S.police)} police (${odds.toFixed(1)} to 1).`, btn);
   }
 
   // Separatist regions (federal.js), marked on their largest province.
