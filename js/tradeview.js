@@ -46,6 +46,12 @@ function shortageCauses(game, c, gi) {
   const wD = W.D[gk] || 0, wS = W.S[gk] || 0;
   if (wD > wS * 1.02) out.push({ key: 'worldshort', text: `The whole world is short of it: demand is ${pct0(wD / Math.max(1e-9, wS))} of supply, so nobody has much to sell.` });
   else if (!gp.buy.length && S < D) out.push({ key: 'nosellers', text: 'No nation we can reach has any to sell us.' });
+  // Cut off abroad (embargo.js): embargoes against us, the enemies we cannot buy from, a blockade of our ports.
+  const cut = (E._cut && E._cut[gk]) || 0;
+  if (cut > 0.02 && typeof cutOffCauses === 'function') {
+    const C = cutOffCauses(game, c, gk);
+    if (C.length) out.push({ key: C[0].kind === 'blockade' ? 'blockade' : C[0].kind === 'embargo' ? 'embargo' : 'enemy', text: `Cut off abroad: we can buy only ${pct0(1 - cut)} of what the open world would sell us. ${C.map(x => x.text).join(' ')}` });
+  }
   if ((E.importSqueeze || 0) > 0.05) out.push({ key: 'currency', text: `Our weak currency or empty foreign reserves cut our imports by ${pct0(E.importSqueeze)} (see Economy, reserves).` });
   if (E.tau < 0.3 && S < D) {
     const why = [];

@@ -8,6 +8,11 @@
 //     separatist regions, enemy occupation and shortages of the staples show as markers on the provinces where
 //     they happen. A click opens a small card there, with what can be done about it (the actions themselves,
 //     or the window that holds the control).
+//  3. Marks on the Control map (ROADMAP 13g): in the Control map mode every province held below the level
+//     at which taxes are collected in full carries a small mark for the biggest thing holding it back (the
+//     road to the capital, a thin administration, a conquest, a people who do not belong, separatists, the
+//     mood, its status), ringed in red where control is slipping; a click on the province opens it. Where one
+//     of our own provinces is slipping, a trouble marker says so in every map mode, with what has grown.
 // Nothing here changes the game state except through the same actions the pages use (UI.handleAct).
 
 const MS_PANEL_W = 380;
@@ -26,8 +31,16 @@ const MS_KINDS = {
   inputs: { glyph: 'crate', name: 'Factories short' },
   regime: { glyph: 'flag', name: 'Remaking the state' },
   removal: { glyph: 'swords', name: 'Police and soldiers at work' },
+  crackdown: { glyph: 'swords', name: 'A crackdown' },
+  purge: { glyph: 'swords', name: 'A general strikes' },
+  control: { glyph: 'slip', name: 'Control slipping' },
   rising: { glyph: 'swords', name: 'A colony rises' },
 };
+// The mark for each cause of weak control (control.js, controlMainCause), on the Control map.
+const MS_CAUSE_GLYPH = { distance: 'road', admin: 'quill', conquest: 'chain', separatism: 'flag', culture: 'people', faith: 'people', unrest: 'flame', grievance: 'flame', autonomous: 'crown', occupied: 'swords' };
+const MS_CAUSE_NAME = { distance: 'far from the capital', admin: 'the administration spread thin', conquest: 'a conquest not yet integrated', separatism: 'separatists', culture: 'a people of another culture', faith: 'a people of another faith', unrest: 'unrest', grievance: "its minorities' grievance", autonomous: 'autonomous: local rulers govern', occupied: 'occupied by the enemy' };
+// Our own provinces whose control is slipping worth a marker: the worst few.
+const MS_CONTROL = { max: 4 };
 // Where each movement organizes: the province with most of the classes it grows from (movements.js, MOVEMENTS.support).
 const MS_MOVEMENT_BASE = { labor: ['workers', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'], nationalist: ['soldiers', 'officials'], clerical: ['clergy'], monarchist: ['landowners'] };
 // Factory inputs worth a marker: under this share of demand met, the worst few.
@@ -101,6 +114,30 @@ function mapTroubles(game, c) {
       [`<button class="micro danger" data-act="haltremoval">Call it off</button>`]);
   }
 
+  // A crackdown under way (crackdown.js), marked where the police last made arrests, or the movement's seat.
+  const CD = c.crackdown;
+  if (CD && typeof crackdownLine === 'function') {
+    const pid = CD.last && CD.last.p != null ? CD.last.p : CD.seat[CD.keys[0]], p = game.world.provinces[pid];
+    if (p && p.owner === c.id) add(p, 'crackdown', 'warn', esc(crackdownLine(game, c)), `${fmtPopPlain(CD.police)} police are at work, paid ${fmtMoney(CD.spent)} so far.${CD.last && CD.last.p === pid ? ` This month they arrested ${fmtPopPlain(CD.last.n)} here.` : ''}${CD.dead >= 1 ? ` ${fmtPopPlain(CD.dead)} killed in clashes.` : ''} Where our hold on a province is weak, the organizers stay out of reach.`,
+      [`<button class="micro danger" data-act="haltcrackdown">Call it off</button>`]);
+  }
+  // A general who struck first, marching on the capital.
+  if (c.counterBid && typeof counterBidLine === 'function') {
+    const cap = provs.find(p => p.id === c.capital) || provs[0];
+    add(cap, 'purge', 'bad', esc(counterBidLine(game, c)), `He got word that the security police were coming for him, and called out ${fmtPopPlain(c.counterBid.soldiers)} soldiers who follow him. It is decided within a month.`, []);
+  }
+
+  // Control slipping (control.js): a province held well below its level of the last year, with what has grown.
+  if (typeof controlFall === 'function') {
+    const slipping = provs.filter(p => (p.occ == null || p.occ === c.id) && controlFall(p) >= CONTROL.SLIP).sort((a, b) => controlFall(b) - controlFall(a)).slice(0, MS_CONTROL.max);
+    for (const p of slipping) {
+      const ctl = provControl(p), fall = controlFall(p), grown = controlFallText(p, 3);
+      add(p, 'control', fall >= CONTROL.SLIP_FAST || ctl < 50 ? 'bad' : 'warn', `Control is slipping in ${p.name}`,
+        `We hold it at ${Math.round(ctl)}%, down from ${Math.round(p._ctlWas)}% over the last year${grown.length ? `: ${esc(grown.join(', '))}` : ''}. ${ctl < CONTROL.FULL ? `We collect ${pct(provReach(p))} of its taxes, can call up ${pct(provDraft(p))} of its men, and our police reach ${pct(provBite(p))} of its people; what we do not hold is ungoverned, which breeds unrest and gives separatists their ground.` : 'It is still held in full.'}`,
+        [`<button class="micro" data-ms="mode" data-mode="reach" title="The Control map: every province by how firmly it is held, with a mark for what holds it back">Control map</button>`,
+          wincard('economy', '[data-policy="police"]', 'Police budget', 'The police and administration budget, in a window')]);
+    }
+  }
   // Colonies (colonize.js): a people risen against the garrison, or strong enough to rise.
   if (c.colonies && c.colonies.gar && typeof colonyState === 'function') for (const k in c.colonies.gar) {
     const G = c.colonies.gar[k], p = game.world.provinces[+k];
@@ -116,7 +153,7 @@ function mapTroubles(game, c) {
     const s = (c.separatists || {})[r.key];
     if (!s || s.support <= 45) continue;
     const big = r.provs.slice().sort((a, b) => b.pop - a.pop)[0];
-    add(big, 'separatists', s.support > 55 && s.radicalism > 65 ? 'bad' : 'warn', `Separatists in ${regionName(game, c, r)}`, `${Math.round(s.support)}% want independence, radicalism ${Math.round(s.radicalism)}, across ${r.provs.length} province${r.provs.length > 1 ? 's' : ''}. Above 55% and 65 the region may break away.`,
+    add(big, 'separatists', s.support > 55 && s.radicalism > 65 ? 'bad' : 'warn', `Separatists in ${regionName(game, c, r)}`, `${Math.round(s.support)}% want independence, radicalism ${Math.round(s.radicalism)}, across ${r.provs.length} province${r.provs.length > 1 ? 's' : ''}. Above 55% and 65 the region may break away.${typeof separatistWhyText === 'function' ? ` ${esc(separatistWhyText(game, c, r))}` : ''}`,
       separatismActionList(game, c, r).map(({ a, reason }) => UI.compactActionBtn(c, 'separatism', a, reason, `data-key="${r.key}"`, { cls: 'micro', showCost: false })));
   }
 
@@ -174,6 +211,19 @@ function mapTroubles(game, c) {
   return out;
 }
 
+// The Control map's marks (control.js): every province held below the level at which taxes are collected in
+// full, any nation's, with the biggest thing holding it back and how far it has slipped over the last year.
+function controlMarks(game) {
+  const out = [];
+  if (!game || typeof controlMainCause !== 'function') return out;
+  for (const p of game.world.provinces) {
+    if (p.owner < 0 || p._control == null || p._control >= CONTROL.FULL - 0.5) continue;
+    const cause = controlMainCause(p);
+    if (cause) out.push({ prov: p.id, cause, fall: controlFall(p), own: p.owner === game.player });
+  }
+  return out;
+}
+
 // The troubles grouped into one marker per province, worst first.
 function mapTroubleMarkers(list) {
   const by = new Map();
@@ -219,6 +269,33 @@ function msDrawGlyph(ctx, glyph, r, color) {
     ctx.lineWidth = Math.max(1.2, r * 0.13);
     ctx.strokeRect(-r * 0.52, -r * 0.46, r * 1.04, r * 0.92);
     ctx.beginPath(); ctx.moveTo(-r * 0.52, -r * 0.46); ctx.lineTo(r * 0.52, r * 0.46); ctx.moveTo(-r * 0.52, r * 0.46); ctx.lineTo(r * 0.52, -r * 0.46); ctx.stroke();
+  } else if (glyph === 'slip') {
+    // A hand losing its hold: an arrow falling away from a bar.
+    ctx.beginPath(); ctx.moveTo(-r * 0.56, -r * 0.56); ctx.lineTo(r * 0.56, -r * 0.56); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, -r * 0.3); ctx.lineTo(0, r * 0.5); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-r * 0.36, r * 0.2); ctx.lineTo(0, r * 0.62); ctx.lineTo(r * 0.36, r * 0.2); ctx.stroke();
+  } else if (glyph === 'road') {
+    // A road running to the horizon.
+    ctx.beginPath(); ctx.moveTo(-r * 0.56, r * 0.62); ctx.lineTo(-r * 0.12, -r * 0.62); ctx.moveTo(r * 0.56, r * 0.62); ctx.lineTo(r * 0.12, -r * 0.62); ctx.stroke();
+    ctx.lineWidth = Math.max(1, r * 0.1);
+    for (const y of [0.38, -0.02, -0.36]) { ctx.beginPath(); ctx.moveTo(0, r * y); ctx.lineTo(0, r * (y - 0.16)); ctx.stroke(); }
+  } else if (glyph === 'quill') {
+    // A clerk's pen.
+    ctx.beginPath(); ctx.moveTo(-r * 0.58, r * 0.62); ctx.lineTo(r * 0.1, -r * 0.06); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(r * 0.02, r * 0.02); ctx.quadraticCurveTo(r * 0.1, -r * 0.56, r * 0.62, -r * 0.66); ctx.quadraticCurveTo(r * 0.56, -r * 0.1, r * 0.02, r * 0.02); ctx.fill();
+  } else if (glyph === 'chain') {
+    // Two links.
+    ctx.lineWidth = Math.max(1.2, r * 0.15);
+    ctx.beginPath(); ctx.ellipse(-r * 0.24, 0, r * 0.36, r * 0.24, -0.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(r * 0.24, 0, r * 0.36, r * 0.24, -0.5, 0, Math.PI * 2); ctx.stroke();
+  } else if (glyph === 'people') {
+    // Two figures.
+    for (const [x, k] of [[-0.26, 1], [0.3, 0.86]]) {
+      ctx.beginPath(); ctx.arc(r * x, -r * 0.34 * k, r * 0.19 * k, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(r * (x - 0.3 * k), r * 0.6); ctx.quadraticCurveTo(r * x, -r * 0.3 * k, r * (x + 0.3 * k), r * 0.6); ctx.closePath(); ctx.fill();
+    }
+  } else if (glyph === 'crown') {
+    ctx.beginPath(); ctx.moveTo(-r * 0.6, r * 0.46); ctx.lineTo(-r * 0.6, -r * 0.36); ctx.lineTo(-r * 0.28, 0); ctx.lineTo(0, -r * 0.56); ctx.lineTo(r * 0.28, 0); ctx.lineTo(r * 0.6, -r * 0.36); ctx.lineTo(r * 0.6, r * 0.46); ctx.closePath(); ctx.fill();
   } else if (glyph === 'bowl') {
     ctx.beginPath(); ctx.moveTo(-r * 0.62, -r * 0.08); ctx.lineTo(r * 0.62, -r * 0.08); ctx.arc(0, -r * 0.08, r * 0.62, 0, Math.PI); ctx.closePath(); ctx.fill();
     ctx.beginPath(); ctx.moveTo(-r * 0.26, r * 0.62); ctx.lineTo(r * 0.26, r * 0.62); ctx.stroke();
@@ -230,6 +307,7 @@ const MapSide = {
   troubles: [],     // mapTroubles for the player, refreshed with the pages
   markers: [],      // grouped by province
   hits: [],         // screen positions of the markers drawn last
+  causeMarks: [],   // the Control map's marks: [{ prov, cause, fall, own }] (every nation's weakly held provinces)
   pop: null,        // the province whose trouble card is open
   side: null,       // what the left panel shows: { nation, prov } (ids or null)
 
@@ -310,6 +388,7 @@ const MapSide = {
   ownAct(ds) {
     if (ds.ms === 'close') this.close();
     else if (ds.ms === 'closepop') this.closePop();
+    else if (ds.ms === 'mode' && MAP_MODES[ds.mode]) { UI.mapMode = ds.mode; UI.mapModeManual = true; App.redraw(); if (UI.renderMapModes) UI.renderMapModes(); if (UI.drawLabels) UI.drawLabels(); }
     else if (ds.ms === 'prov') { const p = App.game.world.provinces[+ds.prov]; this.closePop(); if (p) this.openProvince(p.id); }
   },
 
@@ -384,6 +463,7 @@ const MapSide = {
     const g = App.game, c = g && !UI.choosing && g.player >= 0 ? g.countries[g.player] : null;
     try { this.troubles = c ? mapTroubles(g, c) : []; } catch (err) { this.troubles = []; console.error(err); }
     this.markers = mapTroubleMarkers(this.troubles);
+    try { this.causeMarks = g && !UI.choosing ? controlMarks(g) : []; } catch (err) { this.causeMarks = []; console.error(err); }
     if (this.pop != null && !this.markers.some(m => m.prov === this.pop)) this.closePop();
   },
 
@@ -434,7 +514,8 @@ const MapSide = {
   draw() {
     this.hits = [];
     const L = UI.labels, g = App.game;
-    if (!L || !g || UI.choosing || !this.markers.length || !L.r || !L.r.world) { this.placePop(); return; }
+    const marks = UI.mapMode === 'reach' ? this.causeMarks : [];
+    if (!L || !g || UI.choosing || (!this.markers.length && !marks.length) || !L.r || !L.r.world) { this.placePop(); return; }
     const r = L.r, wr = L.wrap.getBoundingClientRect();
     const v3 = r.view3d && r.view3d.active ? r.view3d : null;
     const mr = r.canvas.getBoundingClientRect();
@@ -443,6 +524,22 @@ const MapSide = {
     const ctx = L.ctx, dpr = window.devicePixelRatio || 1;
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // The Control map's marks, under the trouble markers: a small disc at the province's centre with the glyph
+    // of what holds it back most, ringed in red where control is slipping. Other nations' show once the map is
+    // close enough for their provinces to hold one. A click there is a click on the province.
+    const px = v3 ? null : Math.min(fx, fy);
+    for (const m of marks) {
+      const p = g.world.provinces[m.prov];
+      if (!p || (!m.own && px != null && px * Math.sqrt(p.tiles ? p.tiles.length : 400) < 34)) continue;
+      const q = P(p.lx + 0.5, p.ly + 0.5);
+      if (!q || q[0] < -20 || q[1] < -20 || q[0] > wr.width + 20 || q[1] > wr.height + 20) continue;
+      const r2 = m.own ? 8.5 : 7, x = q[0], y = q[1] + (m.own ? 0 : 0), slip = m.fall >= CONTROL.SLIP;
+      ctx.fillStyle = 'rgba(246, 236, 210, 0.92)';
+      ctx.beginPath(); ctx.arc(x, y, r2, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = slip ? 2 : 1; ctx.strokeStyle = slip ? MS_COLORS.bad : '#3a2614';
+      ctx.beginPath(); ctx.arc(x, y, r2, 0, Math.PI * 2); ctx.stroke();
+      ctx.save(); ctx.translate(x, y); msDrawGlyph(ctx, MS_CAUSE_GLYPH[m.cause] || 'slip', r2 * 0.92, slip ? MS_COLORS.bad : '#3a2614'); ctx.restore();
+    }
     const R = 12.5;
     for (const m of this.markers) {
       const p = g.world.provinces[m.prov];

@@ -208,8 +208,10 @@ function stPoorest(game, c, n) {
 function stSpend(game, c, provs, share, classes) {
   const amt = share * stGdp(c);
   if (!(amt > 0) || !provs.length) return 0;
-  adjustTreasury(game, c, -amt);
-  return spendAmong(provs, amt, classes);
+  // Only what reaches someone leaves the treasury (as with relief, dealPaid in budgetbill.js).
+  const paid = spendAmong(provs, amt, classes);
+  adjustTreasury(game, c, -paid);
+  return paid;
 }
 // Move a figure from one nation to another (an inventor who leaves for good, an exile who stays abroad).
 function stMoveFigure(game, from, to, f) {

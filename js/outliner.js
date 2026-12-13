@@ -261,16 +261,19 @@ function factionLoyaltyParts(game, c, f) {
     add('Regime tradition', g.clergyBonus);
     add('Civil liberties', -(c.freedom - 50) * 0.12);
     add('Traditionalist public', c.ideo.auth * 10);
-    if (c.flags && c.flags.clericalSchools) add('Clerical schools', 10);
+    const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { purse: 0, schools: c.flags && c.flags.clericalSchools ? 10 : 0 };
+    add('The church\'s income against recent years', CL.purse);
+    add(`The church's schools (${Math.round(((c.church && c.church.share) || 0) * 100)}% of pupils)`, CL.schools);
     add('Clergy living standard', ((E.solType && E.solType.clergy) || 50) * 0.12 - 6);
   } else if (f === 'intelligentsia') {
     add('Base', 28);
-    if (c.flags && c.flags.clericalSchools) add('Clerical schools', -6);
+    { const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { intel: c.flags && c.flags.clericalSchools ? -6 : 0 }; add('Schools handed to the church', CL.intel); }
     add('Civil liberties', c.freedom * 0.35);
     add(`Education spending (${p.education.toFixed(1)}% GDP)`, (p.education - 4) * 3);
     add(`Policing (${p.police.toFixed(1)}% GDP)`, -p.police * 2.5);
     if (c.emergency) add('State of emergency', -15);
     add('Middle-class living standard', (E.strataSol.middle - 65) * 0.2);
+    if (typeof svcTaxPull === 'function') add('Taxes on shopkeepers, professionals and clerks', svcTaxPull(c, p, 'intelligentsia'));
     if (typeof socialShortOf === 'function') add('Schools promised, unfunded', -socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty);
   } else if (f === 'minorities') {
     add('Base', 52);
@@ -357,6 +360,8 @@ function priceParts(game, c, gk) {
     fulfill, govQ, tau: E.tau || 0,
     tariff: typeof effectiveTariff === 'function' ? effectiveTariff(game, c) : (c.policy.tariff || 0),
     producer, pressure,
+    // The carriage on our imports of it (real freight, 14o step 2): its share of the world price, and where most comes from.
+    freight: E.landed && E.landed[gk] && E.imports && E.imports[gk] > 0 ? { share: E.landed[gk][1], from: E.landed[gk][2] >= 0 && game.countries[E.landed[gk][2]] ? game.countries[E.landed[gk][2]].name : null } : null,
   };
 }
 
@@ -378,7 +383,8 @@ function popNeedsParts(game, c, popType) {
   const rem2 = Math.max(0, rem1 - Ce);
   // Comforts first, then finery (economy.js, topTiers); the same share of the top tier's living standard.
   const top = topTiers(rem2, Cl, Cf), luxuryAff = topTierSol(top.luxM * Cl, top.finM * Cf, Cl, Cf);
-  const hc = typeof healthCare === 'function' ? healthCare(c) * 6 : 0;
+  // The doctors' care this class gets (14m step 2: what the state buys, shared by the law, and its own).
+  const hc = typeof healthCareOf === 'function' ? healthCareOf(c, popType) * 6 : typeof healthCare === 'function' ? healthCare(c) * 6 : 0;
 
   // Find the dearest goods inside the basic & everyday baskets so the player sees *what* squeezes this class.
   const basketGoods = new Set();

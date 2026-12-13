@@ -96,9 +96,24 @@ function siteClassOf(p) {
   const P = p.pops || {};
   return (P.laborers || 0) >= 1 ? 'laborers' : (P.peasants || 0) >= 1 ? 'peasants' : POP_KEYS.reduce((a, t) => (P[t] || 0) > (P[a] || 0) ? t : a, 'laborers');
 }
-function wageHeadsPerLevel(def, fill, staff) {
+// hh: the hands a place needs under the nation's working hours (hoursHands; 1 on the standard day).
+function wageHeadsPerLevel(def, fill, staff, hh) {
+  const k = hh || 1;
+  if (!fill && def._wageHeads != null) {
+    const st = staff == null ? 1 : staff;
+    return (st > 0.01 ? def._wageHeads / st : def._wageHeads) * k;
+  }
   let w = 0;
-  for (const t in def.jobs) if (WAGE_WEIGHT[t]) w += def.jobs[t] * WAGE_WEIGHT[t] * (fill && fill[t] != null ? fill[t] : 1);
+  const wj = def._wageJobs;
+  if (wj) {
+    for (let i = 0; i < wj.length; i++) {
+      const t = wj[i][0];
+      w += wj[i][1] * wj[i][2] * (fill && fill[t] != null ? fill[t] : 1);
+    }
+  } else {
+    for (const t in def.jobs) if (WAGE_WEIGHT[t]) w += def.jobs[t] * WAGE_WEIGHT[t] * (fill && fill[t] != null ? fill[t] : 1);
+  }
+  w *= k;
   const st = staff == null ? 1 : staff;
   return st > 0.01 ? w / st : w;
 }
@@ -124,12 +139,30 @@ const NEEDS = {
   // books, a watch). Bought up to COMFORTS.BASKETS times over before any finery. With them come more shopping,
   // a doctor when needed, fares, a bank account and a maid of all work (14m step 1).
   luxury: [{ goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }, { goods: ['fineClothes'], q: 0.0008 }, { goods: ['paper'], q: 0.0003 }, { goods: ['luxuries'], q: 0.0003 },
-    { goods: ['retail'], q: 0.0012 }, { goods: ['domestic'], q: 0.001 }, { goods: ['finance'], q: 0.0003 }, { goods: ['medicine'], q: 0.0005 }, { goods: ['transport'], q: 0.0004 }],
+    { goods: ['retail'], q: 0.0012 }, { goods: ['domestic'], q: 0.001 }, { goods: ['finance'], q: 0.0003 }, { goods: ['medicine'], q: 0.0005 }, { goods: ['transport'], q: 0.0004 },
+    // Electric light, and later the wireless, the refrigerator and the washing machine (power in the home, wave 2
+    // brief 12): bought only in the homes on the mains (`grid`: scaled by homePower, the share of homes wired).
+    { goods: ['power'], q: 0.0003, grid: true }],
   // Finery: what only the well-off buy, with what is left beyond a comfortable home (jewels, silver, fine
   // wines and tailoring, the motor car and the grand piano; a household of servants and a banker).
   finery: [{ goods: ['luxuries'], q: 0.002 }, { goods: ['fineClothes'], q: 0.0006 }, { goods: ['consumer'], q: 0.0008 }, { goods: ['furniture'], q: 0.0006 },
     { goods: ['domestic'], q: 0.0015 }, { goods: ['finance'], q: 0.0003 }],
 };
+// Power in the home (wave 2 brief 12). A home burns power only once it is wired to the mains, and homes are
+// wired street by street, as the stations have power to spare for them: at most WIRE of a nation's homes a
+// year (wireHomes). Until then they light their rooms with lamp oil and coal as before (the everyday basket's
+// fuel). With Electronics known, wired homes buy appliances (the wireless, the refrigerator, the washing
+// machine) and draw up to APPLIANCES times what light alone takes: they too come into homes over years, as the
+// stations have power to spare (E.homeAppl, the share of wired homes running them, at most WIRE a year).
+// The homes waiting for the wires or the power are customers a new station would find (E.powWant, prospectOf).
+const HOME_POWER = { WIRE: 0.05, APPLIANCES: 2.5, DARK: 0.9, LIT: 0.97 };
+// The share of a full home's power a nation's homes draw: the share wired, times what they run.
+function homePower(c) {
+  const w = (c.econ && c.econ.homeWired) || 0;
+  return w > 0 ? w * homeAppliances(c) : 0;
+}
+// What a wired home runs: light alone, or appliances too once Electronics is known.
+function homeAppliances(c) { return 1 + (HOME_POWER.APPLIANCES - 1) * ((c.econ && c.econ.homeAppl) || 0); }
 // The luxury basket as it was before comforts and finery were told apart: only to read old saves' markets.
 const OLD_LUXURY_NEEDS = [{ goods: ['luxuries'], q: 0.002 }, { goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }, { goods: ['fineClothes'], q: 0.0008 }, { goods: ['paper'], q: 0.0003 }];
 // What people spend beyond everyday needs (65% of what is left; the rest is saved) goes first on comforts, up
@@ -203,7 +236,7 @@ const BUILDINGS = {
   // doctors keep books, and doctors dispense medicines; servants are boarded by the households they serve,
   // which keep almost nothing of what they are paid (labShare).
   shops: { name: 'Shops', kind: 'Services', out: { retail: 22 }, in: { paper: 0.5, fuel: 0.7 }, jobs: SHOP_JOBS, cost: 28000 },
-  haulage: { name: 'Carters and Hauliers', kind: 'Services', out: { transport: 26 }, in: { grain: 3.5, tools: 0.8, fuel: 1.2 }, jobs: HAULAGE_JOBS, cost: 24000 },
+  haulage: { name: 'Carters and Hauliers', kind: 'Services', out: { transport: 26 }, in: { grain: 3.5, tools: 0.8, fuel: 1.2 }, jobs: HAULAGE_JOBS, cost: 24000, how: 'Carts and horses' },
   bank: { name: 'Banks', kind: 'Services', out: { finance: 20 }, in: { paper: 1.4 }, jobs: BANK_JOBS, cost: 50000 },
   practice: { name: 'Doctors\' Practices', kind: 'Services', out: { medicine: 16 }, in: { chemicals: 2, paper: 0.4 }, jobs: PRACTICE_JOBS, cost: 36000 },
   servants: { name: 'Domestic Service', kind: 'Services', out: { domestic: 22 }, in: { grain: 2.2, fuel: 0.7 }, jobs: SERVANT_JOBS, cost: 4000, labShare: 0.95 },
@@ -291,6 +324,15 @@ const METHOD_SPECS = {
     { id: 'machine', name: 'Machine working', tech: 'deepMining', out: 1.4, jobs: null, extra: { tools: 1 }, energy: 1, drives: ['steam', 'oil', 'electric'] },
   ],
 };
+// A building's own machines in place of its kind's (METHOD_SPECS shape). Electric trams (wave 2 brief 12): the
+// carriers' second method where the towns have power, open with Electrification. A tram carries half as much
+// again as the carts and horses it replaces, with fewer hands per fare; it eats no oats (inF: the hand
+// recipe's inputs it keeps, by share: the lorries for goods stay) and draws power from the stations for its motors.
+// Trams run only in towns (`town`: the least share of a province's people living in its towns, urbanPop): in the
+// countryside the carriers keep their carts.
+const METHOD_OWN = {
+  haulage: [{ id: 'tram', name: 'Electric trams', tech: 'electrification', town: 0.33, out: 1.5, inF: { grain: 0, fuel: 0.5 }, jobs: { laborers: 480, clerks: 150, capitalists: 30 }, extra: { tools: 0.6 }, energy: 1, drives: ['electric'] }],
+};
 // Boats at sea and camps in the woods are not on the wires.
 const NO_ELECTRIC = { fishery: true, logging: true };
 const METHOD_NAMES = { fishery: { machine: 'Steam trawlers', 'machine:oil': 'Motor trawlers' }, logging: { machine: 'Steam logging', 'machine:oil': 'Mechanized logging' },
@@ -304,7 +346,8 @@ function makeMethod(t, sp, drive, first) {
   // Materials scale with output; tools and fuel run the machines (support goods are not materials), and
   // fertilizer and explosives (BOOST_GOODS, 14l) go by the field and the seam, not by the tonne, so machines
   // use as much of them as hand work and their boost multiplies the machines' larger output.
-  for (const g in d.in) ins[g] = (SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out * (sp.mat && (g === 'coal' || g === 'fuel') ? sp.mat : 1);
+  for (const g in d.in) ins[g] = ((SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out * (sp.mat && (g === 'coal' || g === 'fuel') ? sp.mat : 1)) * (sp.inF && sp.inF[g] != null ? sp.inF[g] : 1);
+  for (const g in ins) if (!(ins[g] > 0)) delete ins[g];
   let flex = ins.fuel && !d.in.coal ? ins.fuel : 0;
   for (const g in sp.extra) {
     ins[g] = (ins[g] || 0) + sp.extra[g];
@@ -317,13 +360,13 @@ function makeMethod(t, sp, drive, first) {
   if (sp.jobs) for (const j in sp.jobs) jobs[mapJobKind(d, j)] = sp.jobs[j];
   else Object.assign(jobs, d.jobs);
   const id = first || !drive ? sp.id : sp.id + ':' + drive, named = METHOD_NAMES[t] && METHOD_NAMES[t][id];
-  d.methods.push({ id, key: t + ':' + id, t, i: d.methods.length, mach: sp.id, drive: drive || null, in: ins, out, jobs, tech: sp.tech, tech2: (D && D.tech) || null, flex,
+  d.methods.push({ id, key: t + ':' + id, t, i: d.methods.length, mach: sp.id, drive: drive || null, in: ins, out, jobs, tech: sp.tech, tech2: (D && D.tech) || null, flex, town: sp.town || 0,
     name: named || (!D || sp.drives.length < 2 ? sp.name : sp.name + ' (' + D.label + ')'),
     labF: wageHeads(jobs) / wageHeads(h.jobs) / sp.out });
 }
 const drivesOf = (t, sp) => (sp.drives || [null]).filter(dr => !(dr === 'electric' && NO_ELECTRIC[t]));
 for (const t of BUILDING_KEYS) {
-  const d = BUILDINGS[t], specs = d.power ? [] : METHOD_SPECS[d.kind] || [];
+  const d = BUILDINGS[t], specs = d.power ? [] : METHOD_OWN[t] || METHOD_SPECS[d.kind] || [];
   // Each machine's first drive first (the places saves know: 1 the line or the machine, 2 the automated plant),
   // then the other drives.
   for (const sp of specs) makeMethod(t, sp, drivesOf(t, sp)[0], true);
@@ -333,7 +376,20 @@ for (const t of BUILDING_KEYS) {
 function mapJobKind(d, j) { return (j === 'capitalists' || j === 'landowners') ? (d.jobs.landowners ? 'landowners' : 'capitalists') : j; }
 const METHOD_BY_KEY = {};
 const FUEL_USERS = [];
-for (const t of BUILDING_KEYS) for (const m of BUILDINGS[t].methods) METHOD_BY_KEY[m.key] = m;
+let MIN_BUILD_COST = Infinity;
+for (const t of BUILDING_KEYS) {
+  const bd = BUILDINGS[t];
+  bd._g0 = Object.keys(bd.out)[0];
+  if (bd.cost < MIN_BUILD_COST) MIN_BUILD_COST = bd.cost;
+  for (const m of bd.methods) {
+    METHOD_BY_KEY[m.key] = m;
+    m._outList = Object.entries(m.out);
+    m._inList = Object.entries(m.in);
+    m._jobsList = Object.entries(m.jobs);
+    m._wageJobs = m._jobsList.filter(e => WAGE_WEIGHT[e[0]]).map(e => [e[0], e[1], WAGE_WEIGHT[e[0]]]);
+    m._wageHeads = wageHeads(m.jobs);
+  }
+}
 listFuelUsers();
 // The goods a nation's works of a type buy, over the methods they run by (o: nationalIndustry's entry).
 function industryInputs(E, t, o) {
@@ -471,8 +527,11 @@ function migrateGoods(game) {
   for (const c of game.countries) if (c.econ) for (const k in c.econ) fill(c.econ[k], k);
   if (game.worldMarket) for (const k in game.worldMarket) fill(game.worldMarket[k], k);
   for (const c of seed) seedNewIndustries(game, c);
-  for (const c of seedSvc) seedServices(game, c);
+  // A save older than the new goods too has no canned food or fine clothes in its markets to read the tiers from.
+  for (const c of seedSvc) seedServices(game, c, seed.includes(c));
   for (const c of seedPow) seedPower(game, c);
+  // Saves made before the health budget hired the practices' doctors (14m step 2, stateservices.js).
+  if (typeof seedPublicCare === 'function') for (const c of game.countries) if (c.alive && c.econ && c.econ.gov && c.econ.offPay == null) seedPublicCare(game, c);
 }
 
 // A save made before electric power (14j step 3): its automated plants ran on fuel and now run on motors, so
@@ -497,21 +556,27 @@ function seedPower(game, c) {
 // A save made before the services (14m step 1): its people start to want them at once, so the shops, carriers,
 // banks, practices and servants are laid down where the townspeople are, as many as last month's demand would
 // keep busy, with hands from the province's jobless and its peasants (as seedNewIndustries does for goods).
-function seedServices(game, c) {
+function seedServices(game, c, beforeNewGoods) {
   const E = c.econ, D = E.D || {};
   const provs = provincesOf(game, c.id).filter(p => p.pops && p.buildings);
   if (!provs.length) return;
   // People buying at each tier, from goods only people buy: canned food (everyday), luxuries and fine clothes
   // (comforts and finery, two goods for two tiers).
   const q = (tier, g) => NEEDS[tier].reduce((s, gr) => s + (gr.goods.length === 1 && gr.goods[0] === g ? gr.q : 0), 0);
-  const Ne = Math.max(0, (D.cannedFood || 0) / q('everyday', 'cannedFood'));
+  let Ne = Math.max(0, (D.cannedFood || 0) / q('everyday', 'cannedFood'));
   const x = D.luxuries || 0, y = Math.max(0, (D.fineClothes || 0) - q('everyday', 'fineClothes') * Ne);
   const a1 = q('luxury', 'luxuries'), b1 = q('finery', 'luxuries'), a2 = q('luxury', 'fineClothes'), b2 = q('finery', 'fineClothes'), det = a1 * b2 - b1 * a2;
-  const Lc = Math.max(0, (x * b2 - b1 * y) / det), Lf = Math.max(0, (a1 * y - a2 * x) / det);
+  let Lc = Math.max(0, (x * b2 - b1 * y) / det), Lf = Math.max(0, (a1 * y - a2 * x) / det);
+  // A save from before the new goods (issue 318) bought neither, so the tiers are read as seedNewIndustries reads
+  // them: luxuries and appliances in the old single luxury basket, which is the comforts' place today.
+  if (beforeNewGoods) {
+    Lc = Math.max(0, (D.luxuries || 0) / OLD_LUXURY_NEEDS[0].q); Lf = 0;
+    Ne = Math.max(0, ((D.consumer || 0) - OLD_LUXURY_NEEDS[1].q * Lc) / q('everyday', 'consumer'));
+  }
   const want = {};
   for (const g of SERVICE_GOODS) want[g] = 0;
   for (const [tier, n] of [['everyday', Ne], ['luxury', Lc], ['finery', Lf]]) for (const gr of NEEDS[tier]) for (const g of gr.goods) if (g in want) want[g] += gr.q * n / gr.goods.length;
-  for (const p of provs) for (const b of p.buildings) { const tr = BUILDINGS[b.t].in.transport; if (tr) want.transport += tr * b.level * (E.prod || 1); }
+  for (const p of provs) for (const b of p.buildings) { const tr = BUILDINGS[b.t].in.transport; if (tr) want.transport += tr * b.level * (E.prod || 1) * (typeof haulFactor === 'function' ? haulFactor(p) : 1); }
   const rng = makeRng(game.seed + '|seed14m|' + c.id);
   for (const g of SERVICE_GOODS) {
     const t = PRODUCER_OF[g], def = BUILDINGS[t];
@@ -615,6 +680,8 @@ const STOCKPILE_GOODS = ['grain', 'coal', 'iron', 'oil', 'steel', 'fuel', 'arms'
 // What building costs in materials (14l step 2: cement and sawn lumber where timber and steel were all).
 // Shares of the money: the infrastructure line spends 60% on materials (the rest is wages), construction 50%.
 const STATE_WORKS = { steel: 0.2, cement: 0.12, lumber: 0.08, timber: 0.08, tools: 0.08, explosives: 0.04 };
+// The share of the infrastructure budget that buys materials (the rest is pay).
+const STATE_WORKS_SHARE = Object.values(STATE_WORKS).reduce((a, b) => a + b, 0);
 const BUILD_MATERIALS = { steel: 0.18, cement: 0.1, lumber: 0.1, timber: 0.04, tools: 0.08 };
 const MAX_SUBSIDIES = 3;
 const MAX_EXPORT_BANS = 3;
@@ -765,9 +832,14 @@ function productivity(game, c) {
   return Math.max(0.05, prod);
 }
 
-function constructionCost(c, t, isState) {
-  const P = c.econ.prices, def = BUILDINGS[t], m = econModelOf(c);
-  const base = def.cost * (0.3 * P.steel / GOODS.steel.base + 0.2 * P.cement / GOODS.cement.base + 0.2 * P.lumber / GOODS.lumber.base + 0.1 * P.timber / GOODS.timber.base + 0.2 * P.tools / GOODS.tools.base);
+function buildMatIndex(c) {
+  const P = c.econ.prices;
+  return 0.3 * P.steel / GOODS.steel.base + 0.2 * P.cement / GOODS.cement.base + 0.2 * P.lumber / GOODS.lumber.base + 0.1 * P.timber / GOODS.timber.base + 0.2 * P.tools / GOODS.tools.base;
+}
+
+function constructionCost(c, t, isState, knownMat) {
+  const def = BUILDINGS[t], m = econModelOf(c);
+  const base = def.cost * (knownMat != null ? knownMat : buildMatIndex(c));
   const indM = def.kind === 'Industry' ? m.indBuildMult : 1;
   const stM = isState ? m.stateBuildMult : 1;
   return base * indM * stM;
@@ -921,6 +993,33 @@ function socialLawOutlook(c, cat, opt) {
       : 'Everyone would be cared for alike.';
     return `${who} ${fl > 0 ? `A floor of <b>${fl.toFixed(1)}% of GDP</b> under health spending (now ${h.toFixed(1)}%)${h < fl - 0.05 ? `: <span class="bad">until it rises the service has less to give and the workers count it a promise broken</span>` : ''}.` : 'No floor under health spending.'}`;
   }
+  if (cat === 'hours') {
+    const O = workLawOutlook(c, cat, opt), n = v => fmtPop(Math.abs(v)), free = hoursFree(c, opt) - hoursFree(c);
+    if (Math.abs(O.ratio - 1) < 1e-9) return null;
+    let t = `A hand would work <b>${O.day} hours</b> a day (now ${O.dayNow}). `;
+    if (O.extra > 0) {
+      t += `The tired hours make the least, so a day's work would make ${Math.round((1 - O.yield) * 100)}% less, and the works would need <b>${n(O.extra)} more hands</b> (+${Math.round((O.ratio - 1) * 100)}%) for the same output. ${n(O.idle)} are out of work today`;
+      t += O.short > 0 ? `, and with every peasant drawn in <span class="bad">${n(O.short)} could not be found: the works would run short-handed and make about ${(O.lost * 100).toFixed(1)}% less of the nation's output</span>.` : O.extra > O.idle ? '; the rest would come from the land, as fast as peasants can be hired.' : ': enough to fill them.';
+      t += ` The day's pay holds at first, so the works pay more for the same goods; then the same pay is shared among more hands. Each hand at work would have <b>${free} more hours</b> of the day.`;
+    } else {
+      t += `A longer day would make ${Math.round((O.yield - 1) * 100)}% more a hand, though the last hours make little, and the works would need <span class="bad">${n(O.extra)} fewer hands</span> (${Math.round((O.ratio - 1) * 100)}%): they would be out of work until other work is found. Each hand at work would lose <b>${-free} hours</b> of the day.`;
+    }
+    return t;
+  }
+  if (cat === 'childLabor') {
+    const O = workLawOutlook(c, cat, opt), n = v => fmtPop(Math.abs(v));
+    const from = { allowed: 'from the age of nine', restricted: 'from the age of twelve', banned: 'only from fourteen' };
+    if (!O.kids) return null;
+    let t = `Children would work ${from[opt]} (now ${from[lawNow(c, 'childLabor')] || from.restricted}). `;
+    if (O.kids > 0) {
+      t += `About <b>${n(O.kids)} children</b> of laborers and workers would leave the mines, works and estates, and the works would need ${n(O.extra)} more grown hands (a child does half a grown hand's work; ${n(O.idle)} are out of work today)`;
+      t += O.short > 0 ? `, <span class="bad">${n(O.short)} of whom could not be found</span>. ` : '. ';
+      t += `Their households would lose the children's wages, about <b>${(O.payLost * 100).toFixed(1)}%</b> of their pay. The children would lose ${Math.round(O.lostThen * 100)}% of their school years to work (now ${Math.round(O.lostNow * 100)}%): where the schools teach them, more will read as they grow up.`;
+    } else {
+      t += `About <b>${n(O.kids)} more children</b> of laborers and workers would go to work, for half a grown hand's pay: their households would earn about ${(-O.payLost * 100).toFixed(1)}% more, and the works would need <span class="bad">${n(O.extra)} fewer grown hands</span>. The children would lose ${Math.round(O.lostThen * 100)}% of their school years to work (now ${Math.round(O.lostNow * 100)}%), and fewer will learn to read.`;
+    }
+    return t;
+  }
   if (cat === 'schooling') {
     const S = SCHOOLS_HEALTH, fl = S.EDU_FLOOR[opt] || 0, e = c.policy.education || 0, lit = E.literacy || 0;
     return `Literacy could reach at most <b>${Math.round(S.LIT_CAP[opt] * 100)}%</b> (now ${Math.round(lit * 100)}%), as far as the education budget carries it. ${fl > 0 ? `A floor of <b>${fl.toFixed(1)}% of GDP</b> under education (now ${e.toFixed(1)}%)${e < fl - 0.05 ? `: <span class="bad">until it rises fewer children are taught and the intelligentsia counts it a promise broken</span>` : ''}.` : 'No floor under education: the church teaches whom it chooses.'}`;
@@ -983,6 +1082,9 @@ function healthCareOf(c, t) {
   let wn = 0, n = 0;
   if (N) for (const k of POP_KEYS) { wn += (N[k] || 0) * healthWeight(L, k); n += N[k] || 0; }
   const norm = n > 0 && wn > 0 ? n / wn : 1;
+  // The care actually given (14m step 2): the doctors the state hired, shared by the law, and the class's own.
+  const given = typeof careOfClass === 'function' ? careOfClass(c, t, healthWeight(L, t) * norm) : null;
+  if (given != null) return given;
   return clamp(healthCare(c) * healthWeight(L, t) * norm, 0, 1.5);
 }
 // The care a class buys from doctors' practices (14m step 1), on the health budget's scale: what it pays them as
@@ -996,16 +1098,129 @@ function servicesSummary(game, c) {
     const def = BUILDINGS[b.t];
     if (def.kind !== 'Services') continue;
     const r = rows[Object.keys(def.out)[0]];
-    r.levels += b.level; r.hands += b.level * b.active * (b.staff == null ? 1 : b.staff) * 1000;
+    r.levels += b.level; r.hands += b.level * b.active * (b.staff == null ? 1 : b.staff) * levelHeads(recipeOf(b).jobs, hoursHands(c));
   }
   return { share: E.serviceShare || 0, hands: E.serviceJobs || 0, rows: SERVICE_GOODS.map(g => rows[g]) };
 }
-// The literacy target the schooling law allows: what the education budget and technology reach, under
+// The literacy target the schooling law allows: what the schools teach (faith.js, schoolLiteracy), under
 // the law's ceiling.
-function literacyTarget(c, base) {
+// p: the province, whose children at work are not at school (the child labor law, childSchooling).
+function literacyTarget(c, base, p) {
   const L = (c.laws && c.laws.schooling) || 'primary', S = SCHOOLS_HEALTH;
-  return clamp(base, 0, Math.min(0.98, S.LIT_CAP[L] != null ? S.LIT_CAP[L] : 0.98));
+  return clamp(base * (p ? childSchooling(c, p) : 1), 0, Math.min(0.98, S.LIT_CAP[L] != null ? S.LIT_CAP[L] : 0.98));
 }
+
+// Social-reform laws, step 3 (ROADMAP, "Social-reform laws"): working hours and child labor. Nothing here is
+// a bonus: both laws only change how many hours a hand works and which hands may work, and everything else
+// follows from the places in the works (BUILDINGS' jobs), the people there are to fill them and the pay the
+// works take in.
+//
+// Working hours (the hours law): the length of the day in the mines, works, shops and estates. The tired
+// hours of a long day make less than the fresh ones (WORK_HOURS.YIELD), so a hand makes less in a shorter day,
+// but not in proportion. The places in the buildings are counted on the ten-hour day (STANDARD); on a shorter
+// day the same works need more hands to make the same goods (hoursHands), on a longer one fewer. Those hands
+// are hired from the jobless and the peasants like any others (4c step 1): where they are found, the work is
+// spread over more people; where they are not, the works run short-handed and make less. The same wage bill
+// is shared among more hands, so pay per hand falls, except that the day's pay holds when the law changes and
+// falls back only as fast as wages can (wageFall). The hands at work gain the hours themselves: each free
+// hour of the day counts in their living standard (SOL).
+const WORK_HOURS = {
+  DAY: { unlimited: 12, ten: 10, eight: 8 }, // hours a hand works a day under each option of the law
+  STANDARD: 'ten',                            // BUILDINGS' jobs are counted on this day
+  // What a hand makes in each hour of the day, against a fresh hour: the first eight in full, the ninth and
+  // tenth two thirds, the eleventh and twelfth a third (output hardly grows past sixty hours a week).
+  YIELD: [[8, 1], [10, 0.65], [12, 0.35]],
+  SOL: 2,                                     // living-standard points per free hour of the day a hand at work gains
+};
+// The law in force (a nation not yet given its laws at world generation has its regime's; a save from before
+// the law has the standard the works were counted on, laws.js LAW_OLD_SAVE).
+function lawNow(c, cat) {
+  const L = c && c.laws;
+  if (L) return L[cat] || (typeof LAW_OLD_SAVE !== 'undefined' && LAW_OLD_SAVE[cat]) || null;
+  return c && c.gov && typeof lawPresetOf === 'function' && lawPresetOf(c) ? lawPresetOf(c)[cat] : null;
+}
+// What a hand makes in a day of h hours, in fresh hours.
+function dayYield(h) {
+  let out = 0, from = 0;
+  for (const [to, y] of WORK_HOURS.YIELD) { if (h <= from) break; out += (Math.min(h, to) - from) * y; from = to; }
+  return out;
+}
+function hoursDay(c, opt) { return WORK_HOURS.DAY[opt || lawNow(c, 'hours')] || WORK_HOURS.DAY[WORK_HOURS.STANDARD]; }
+// Hands needed per place in the works (the wage trades: laborers, workers, clerks), against the standard day.
+function hoursHands(c, opt) { return dayYield(WORK_HOURS.DAY[WORK_HOURS.STANDARD]) / dayYield(hoursDay(c, opt)); }
+// Free hours of the day a hand at work has more (or fewer) than on the standard day.
+function hoursFree(c, opt) { return WORK_HOURS.DAY[WORK_HOURS.STANDARD] - hoursDay(c, opt); }
+
+// Child labor (the childLabor law): which children of the laborers and workers may work. The children are
+// counted from the births: one year-group of children is a province's births in a year (yearGroupOf, from
+// naturalGrowth), and the law says how many year-groups under fourteen are at work (from nine where it is
+// allowed, from twelve where it is restricted, none where it is banned). A child does half a grown hand's
+// work and earns half its pay (HAND). The places in the works are counted with the under-twelves at school
+// (STANDARD); where younger children work, every head of the wage classes brings a little more than one
+// hand, and where none may, a little less (childHands): the works need more grown hands, hired from the
+// jobless and the peasants, and the same pay is shared among households whose children no longer earn. A
+// child at work is not at school: the school years lost to work (of SCHOOL_YEARS) are lost to the literacy
+// the education budget's schools would have taught the children of those classes (childSchooling), so a ban
+// raises literacy only as fast as children grow up (the province's literacy follows over years).
+const CHILD_LABOR = {
+  YEARS: { allowed: 5, restricted: 2, banned: 0 }, // year-groups under fourteen at work
+  STANDARD: 'restricted',                          // BUILDINGS' jobs are counted with these at work
+  HAND: 0.5,                                       // a child's work and pay, against a grown hand's
+  TRADES: { laborers: 1, workers: 1 },             // whose children work for wages
+  SCHOOL_YEARS: 8,                                 // from six to thirteen
+};
+function childYears(c, opt) { const y = CHILD_LABOR.YEARS[opt || lawNow(c, 'childLabor')]; return y != null ? y : CHILD_LABOR.YEARS[CHILD_LABOR.STANDARD]; }
+// One year-group of children as a share of a province's people: its births in a year.
+function yearGroupOf(p, c) { return typeof naturalGrowth === 'function' ? yearlyOf(naturalGrowth(p, 1, c).birth) : 0; }
+// The hands a head of the laboring classes brings to the works, against the standard (yg: yearGroupOf).
+function childHands(c, yg, opt) { return 1 + yg * CHILD_LABOR.HAND * (childYears(c, opt) - CHILD_LABOR.YEARS[CHILD_LABOR.STANDARD]); }
+// The share of a province's children whose school years are not lost to work (1 where none works).
+function childSchooling(c, p, opt) {
+  const lost = childYears(c, opt) / CHILD_LABOR.SCHOOL_YEARS;
+  if (!(lost > 0) || !p.pops || !(p.pop > 0)) return 1;
+  let w = 0;
+  for (const t in CHILD_LABOR.TRADES) w += p.pops[t] || 0;
+  return 1 - lost * Math.min(1, w / p.pop);
+}
+// Heads of each trade a place in a province's works needs (set each month with production, p._hn): the
+// length of the day for every wage trade, and for laborers and workers the hands their children bring.
+function workRules(c, p) {
+  const hh = hoursHands(c), yg = yearGroupOf(p, c), ch = childHands(c, yg);
+  return { hh, yg, laborers: hh / ch, workers: hh / ch, clerks: hh };
+}
+// What a working-hours or child-labor law would do at today's numbers (read-only; the law's card, the labor
+// movement's demand and the AI read it): the grown hands the works would need more (or fewer), those out of
+// work today, the peasants who could be drawn in, the hands that could not be found and the share of the
+// nation's output they make, the children who would leave (or enter) the works, and what the households of
+// laborers and workers would lose of their pay.
+function workLawOutlook(c, cat, opt) {
+  const E = c.econ;
+  if (!E || !E.popType || (cat !== 'hours' && cat !== 'childLabor')) return null;
+  const heads = E.workHeads || 0, N = E.popType, U = E.unempType || {};
+  let idle = 0, wageN = 0;
+  for (const t in WAGE_WEIGHT) idle += U[t] || 0;
+  for (const t in CHILD_LABOR.TRADES) wageN += N[t] || 0;
+  const out = { cat, opt, heads, idle, peasants: N.peasants || 0, extra: 0, kids: 0, payLost: 0, ratio: 1 };
+  if (cat === 'hours') {
+    out.ratio = hoursHands(c, opt) / hoursHands(c);
+    out.extra = heads * (out.ratio - 1);
+    out.day = hoursDay(c, opt); out.dayNow = hoursDay(c);
+    out.yield = dayYield(out.day) / dayYield(out.dayNow);
+  } else {
+    const dy = childYears(c) - childYears(c, opt);
+    out.kids = (E.kidsYear || 0) * dy;            // children leaving the works (negative: entering them)
+    out.extra = out.kids * CHILD_LABOR.HAND;      // the grown hands that must take their places
+    out.payLost = wageN > 0 ? out.extra / wageN : 0;
+    out.lostNow = childYears(c) / CHILD_LABOR.SCHOOL_YEARS; out.lostThen = childYears(c, opt) / CHILD_LABOR.SCHOOL_YEARS;
+  }
+  out.short = Math.max(0, out.extra - idle - out.peasants);
+  // The works' share of the nation's output, from the pay they give (wages are about LABOR_SHARE of what they make).
+  const works = E.gdpM > 0 ? clamp((E.wageBillM || 0) / ECON.LABOR_SHARE / E.gdpM, 0, 1) : 0.5;
+  out.lost = heads + out.extra > 0 ? out.short / (heads + out.extra) * works : 0;
+  return out;
+}
+// Heads at work in a level of a building at full staffing, under a nation's hours (for counts on screen).
+function levelHeads(jobs, hh) { let n = 0; for (const t in jobs) n += jobs[t] * (WAGE_WEIGHT[t] ? hh : 1); return n; }
 
 // 4c, step 1: the jobless stay jobless (ROADMAP, Milestone 4c). Laid-off laborers, workers and clerks are
 // not sent back to the land at once: they stay unemployed in their class and province.
@@ -1049,11 +1264,12 @@ function minWageShare(c, opt) { return MIN_WAGE[opt || (c.laws && c.laws.minWage
 function minWageFloor(c, opt) { const E = c.econ; return E && E.wageAvg > 0 ? minWageShare(c, opt) * E.wageAvg : 0; }
 // The wage bill per working level a building must pay for its lowest-paid job to earn the floor F. Each job's
 // pay per head is the bill × staff × its weight / the building's weighted heads (tickAccounts).
-function minWageBill(F, def, fill, staff) {
+// hh: the hands a place needs under the nation's working hours (hoursHands).
+function minWageBill(F, def, fill, staff, hh) {
   if (!(F > 0) || !(staff > 0.01)) return 0;
   let w = 0, lo = Infinity;
   for (const t in def.jobs) if (WAGE_WEIGHT[t]) { w += def.jobs[t] * WAGE_WEIGHT[t] * fill[t]; lo = Math.min(lo, WAGE_WEIGHT[t]); }
-  return w > 0 ? F * w / (staff * lo) : 0;
+  return w > 0 ? F * w * (hh || 1) / (staff * lo) : 0;
 }
 // What a minimum wage would do today (read-only; the reform card and the Economy tab show it). opt: the option
 // to judge (default: the nation's own). Returns the floor, the lowest-paid hands (low), those it lifts, those in
@@ -1062,7 +1278,7 @@ function minWageBill(F, def, fill, staff) {
 function minWageOutlook(game, c, opt) {
   const E = c.econ, F = minWageFloor(c, opt), out = { floor: F, share: minWageShare(c, opt), avg: E ? E.wageAvg || 0 : 0, low: 0, lifted: 0, short: 0, extra: 0, squeezed: 0 };
   if (!E || !(F > 0)) return out;
-  const ownersOk = ownersAllowed(c), M = econModelOf(c);
+  const ownersOk = ownersAllowed(c), M = econModelOf(c), hh = hoursHands(c);
   for (const p of game.world.provinces) {
     if (p.owner !== c.id || !p.fill) continue;
     for (const b of p.buildings) {
@@ -1070,9 +1286,9 @@ function minWageOutlook(game, c, opt) {
       let lo = Infinity, lt = null;
       for (const t in def.jobs) if (WAGE_WEIGHT[t] && WAGE_WEIGHT[t] < lo) { lo = WAGE_WEIGHT[t]; lt = t; }
       if (!lt) continue;
-      const heads = def.jobs[lt] * b.level * b.active * (p.fill[lt] == null ? 1 : p.fill[lt]);
+      const heads = def.jobs[lt] * hh * b.level * b.active * (p.fill[lt] == null ? 1 : p.fill[lt]);
       out.low += heads;
-      const need = minWageBill(F, def, p.fill, st), wb = b.wb || 0;
+      const need = minWageBill(F, def, p.fill, st, hh), wb = b.wb || 0;
       if (!(need > wb)) continue;
       const act = b.level * b.active * st, vaA = act > 0.01 && b.vaS > 0 ? b.vaS : 0;
       const gain = vaA > 0 ? Math.max(0, Math.min(vaA, need) - Math.min(vaA, wb)) : 0;
@@ -1321,17 +1537,24 @@ function mapOwnerJob(c, t) {
 const OFFICIAL_POSTS = 0.012;
 function provinceJobs(c, p) {
   const J = zeroPops();
+  // The heads each place needs under the working-hours and child-labor laws (workRules).
+  const R = p._hn = workRules(c, p);
   for (const b of p.buildings) {
     const jobs = jobsOf(b);
     for (const t in jobs) {
       const tt = mapOwnerJob(c, t);
-      J[tt] += jobs[t] * b.level * b.active;
+      J[tt] += jobs[t] * b.level * b.active * (R[t] || 1);
     }
   }
   const pop = p.pop;
-  J.officials += pop * OFFICIAL_POSTS * (1 + c.policy.police / 8);
+  // The administration's posts: as many as its pay hires, spread as the provinces need them (14m step 2,
+  // stateservices.js); before the first budget (world generation), as many as a province needs and the police add.
+  const posts = typeof adminPostsAt === 'function' ? adminPostsAt(c, p) : null;
+  J.officials += posts != null ? posts : pop * OFFICIAL_POSTS * (1 + c.policy.police / 8);
   J.clergy += pop * (c.gov === 'theocracy' ? 0.03 : c.gov === 'communist' ? 0.003 : 0.01);
-  J.clerks += pop * c.policy.education * 0.0012;
+  // Teachers and school staff: the posts the state's, the church's and private schools pay for (faith.js).
+  const sj = typeof schoolPosts === 'function' ? schoolPosts(c, p) : { clerks: pop * c.policy.education * 0.0012, clergy: 0 };
+  J.clerks += sj.clerks; J.clergy += sj.clergy;
   // The soldiers the state wants (Order item 15): recruited here by the province's share of the men the
   // state can call up (its people, as far as the state holds the registers there: control, step 2).
   const callable = c._draftShare != null && typeof provDraft === 'function' ? c.pop * c._draftShare : c.pop;
@@ -1436,9 +1659,10 @@ function planCountryEconomy(game, c, rng) {
   const baseCost = groups => groups.reduce((s, gr) => s + gr.q * gr.goods.reduce((a, g) => a + GOODS[g].base, 0) / gr.goods.length, 0);
   // The goods are planned as before the services (14m step 1); the services as people buy them with the goods,
   // so the dearer baskets with them in are reached later and bought less of.
-  const svcOnly = groups => groups.filter(gr => LOCAL_GOODS[gr.goods[0]]), goodsOnly = groups => groups.filter(gr => !LOCAL_GOODS[gr.goods[0]]);
+  // No home is on the mains at the start (power in the home, wave 2 brief 12): its group is left out.
+  const svcOnly = groups => groups.filter(gr => LOCAL_GOODS[gr.goods[0]] && !gr.grid), goodsOnly = groups => groups.filter(gr => !LOCAL_GOODS[gr.goods[0]]);
   const Cl = baseCost(goodsOnly(NEEDS.luxury)), Cf = baseCost(goodsOnly(NEEDS.finery));
-  const CeS = Ce + baseCost(svcOnly(NEEDS.everyday)), ClS = baseCost(NEEDS.luxury), CfS = baseCost(NEEDS.finery);
+  const CeS = Ce + baseCost(svcOnly(NEEDS.everyday)), ClS = baseCost(NEEDS.luxury.filter(gr => !gr.grid)), CfS = baseCost(NEEDS.finery);
   const D = zeroGoods();
   const addTier = (groups, mult) => { for (const gr of groups) for (const g of gr.goods) D[g] += gr.q * mult / gr.goods.length; };
   const addGroup = (n, inc) => {
@@ -1454,14 +1678,25 @@ function planCountryEconomy(game, c, rng) {
   D.arms += gdpM * c.policy.military / 100 * 0.35 / GOODS.arms.base;
   D.fuel += gdpM * c.policy.military / 100 * 0.15 / GOODS.fuel.base;
   for (const g in STATE_WORKS) D[g] += gdpM * c.policy.infrastructure / 100 * STATE_WORKS[g] / GOODS[g].base;
+  // The doctors the health budget hires (14m step 2, stateservices.js).
+  D.medicine += gdpM * (c.policy.health || 0) / 100 / GOODS.medicine.base;
   D.grain -= pop * rural * ECON.SUBSIST * Math.pow(T, 0.3);
 
   const cap = {};
   for (const r of RES_KEYS) cap[r] = provs.reduce((s, p) => s + (p.res[r] || 0), 0);
+  // Far from the capital and off the railways, goods need more carriage (13f step 2): the carriers a nation
+  // starts with are sized for its provinces' ways to the market, weighed by where its people live.
+  let haul = 1;
+  if (typeof reachPaths === 'function' && typeof haulAt === 'function' && provs.length > 1) {
+    const d = reachPaths(game, c, provs);
+    let w = 0, h = 0;
+    for (const p of provs) { w += p.pop || 0; h += (p.pop || 0) * haulAt(d.get(p.id)); }
+    if (w > 0) haul = h / w;
+  }
   let levels = {};
   for (let iter = 0; iter < 5; iter++) {
     const tot = Object.assign({}, D);
-    for (const b in levels) for (const g in BUILDINGS[b].in) tot[g] += levels[b] * BUILDINGS[b].in[g] * prod;
+    for (const b in levels) for (const g in BUILDINGS[b].in) tot[g] += levels[b] * BUILDINGS[b].in[g] * prod * (g === 'transport' ? haul : 1);
     const next = {};
     for (const g of GOOD_KEYS) {
       const b = PRODUCER_OF[g];
@@ -1579,7 +1814,7 @@ function tickProduction(game, warmup) {
   for (const c of alive) {
     const E = c.econ;
     E.S = zeroGoods(); E.D = zeroGoods(); E.govQ = zeroGoods();
-    E._subQ = 0; E._relQ = {}; E._powCap = 0;
+    E._subQ = 0; E._relQ = {}; E._powCap = 0; E._powCap0 = 0; E._tramPow = 0;
     if (warmup) E._invNet = null;
     const fSrc = E.fulfillS;
     const effF = effFs[c.id] = {};
@@ -1592,17 +1827,22 @@ function tickProduction(game, warmup) {
     E._inMap = fuelInputs(E);
     if (E.inMap) delete E.inMap; // kept by saves before production methods
     E.N = zeroPops();
+    E.kidsYear = 0; // one year-group of the laborers' and workers' children (the child labor law)
     E.tau = computeTradeOpenness(game, c);
     if (!warmup) updateTariffAnswer(game, c);
     E.tauX = computeTradeOpenness(game, c, true);
     E.vec = {}; E.cost = {};
+    // Power in the home is bought only in the homes on the mains (wave 2 brief 12, homePower).
+    const hp = homePower(c);
     for (const tier in NEEDS) {
       const v = zeroGoods();
       let cost = 0;
       for (const gr of NEEDS[tier]) {
+        const gq = gr.grid ? gr.q * hp : gr.q;
+        if (!(gq > 0)) continue;
         const ws = gr.goods.map(g => 1 / (E.prices[g] * E.prices[g]));
         const wt = ws.reduce((a, b) => a + b, 0);
-        gr.goods.forEach((g, i) => { const q = gr.q * ws[i] / wt; v[g] += q; cost += q * E.prices[g]; });
+        gr.goods.forEach((g, i) => { const q = gq * ws[i] / wt; v[g] += q; cost += q * E.prices[g]; });
       }
       E.vec[tier] = v; E.cost[tier] = cost;
     }
@@ -1643,6 +1883,8 @@ function tickProduction(game, warmup) {
     for (const t of POP_KEYS) E.N[t] += p.pops[t];
     if (!p.deep && typeof hasTech === 'function' && hasTech(c, 'deepMining')) deepenSeams(p);
   }
+  // The officials the administration's pay hires, and where they are posted (14m step 2, stateservices.js).
+  if (typeof planOfficials === 'function') planOfficials(game, alive, provs);
 
   // 1. Production
   // Power stations and dams run to the load (14j step 3): they are worked out after every other works has
@@ -1653,19 +1895,27 @@ function tickProduction(game, warmup) {
     const effF = effFs[p.owner];
     const J = provinceJobs(c, p);
     p.jobs = J;
+    for (const t in CHILD_LABOR.TRADES) E.kidsYear += (p.pops[t] || 0) * p._hn.yg;
     const fill = {};
     // Retirees don't work: an aging society has fewer hands (society.js).
     const working = 1 - Math.max(0, (c.elderly || 0.06) - 0.06);
     for (const t of POP_KEYS) fill[t] = J[t] > 0 ? Math.min(1, p.pops[t] * working * ((t === 'clerks' || t === 'officials') && p.excl ? 1 - p.excl : 1) / J[t]) : 1;
     p.fill = fill;
+    // The officials at the administration's posts here (14m step 2, stateservices.js).
+    if (typeof officialsServingAt === 'function') { p._offPosts = adminPostsAt(c, p) || 0; p._offOwner = p.owner; p._offServing = officialsServingAt(p); E._offServing = (E._offServing || 0) + p._offServing; }
     const occFac = 1 - 0.5 * occupationFactor(game, p);
     const harvFac = typeof harvestFactor === 'function' ? harvestFactor(p) : 1;
     const famWork = typeof famineFactor === 'function' ? famineFactor(p, false) : 1, famFarm = typeof famineFactor === 'function' ? famineFactor(p, true) : 1;
+    // Far from the market at the capital and off the railways, goods need more carriage (13f step 2, haulFactor).
+    const haul = typeof haulFactor === 'function' ? haulFactor(p) : 1;
+    let carry = 0;
     for (const b of p.buildings) {
       const bdef = BUILDINGS[b.t], def = recipeOf(b);
       let jw = 0, jf = 0;
-      for (const t in def.jobs) { const tt = mapOwnerJob(c, t); jw += def.jobs[t]; jf += def.jobs[t] * fill[tt]; }
+      for (const t in def.jobs) { const tt = mapOwnerJob(c, t), n = def.jobs[t] * (p._hn[t] || 1); jw += n; jf += n * fill[tt]; }
       b.staff = jw ? jf / jw : 1;
+      // A clerks' strike (middleclass.js, 14m step 3): the struck share of a service's counters stand shut this month.
+      if (bdef.kind === 'Services' && c.clerkUnion && c.clerkUnion.strike) b.staff *= 1 - clerkStrikeCut(c, b);
       // Firms sitting on too much stock cut production and hours (4c step 5, settleInventories).
       let cut = 1;
       if (!warmup && E.inv) for (const g in def.out) cut = invCutOf(E, g);
@@ -1693,36 +1943,29 @@ function tickProduction(game, warmup) {
         else inF = Math.min(inF, f);
       }
       b.inF = inF;
-      if (bdef.power) { const full = def.out.power * scale * inF * boost; E._powCap += full; stations.push([E, b, def, scale, full]); continue; }
+      if (bdef.power) { const full = def.out.power * scale * inF * boost; E._powCap += full; E._powCap0 += def.out.power * scale * boost; stations.push([E, b, def, scale, full]); continue; }
+      // The trams' draw, for the power good's buyers (wave 2 brief 12).
+      if (def.in.power && bdef.kind === 'Services') E._tramPow += def.in.power * scale;
       b.outQ = {};
       for (const g in def.out) { const q = def.out[g] * scale * inF * boost; b.outQ[g] = q; E.S[g] += q; }
       b.inQ = {};
       const ins = E._inMap[def.key] || def.in;
       for (const g in ins) {
-        const q = ins[g] * scale;
+        let q = ins[g] * scale;
+        if (g === 'transport') { carry += q; q *= haul; }
         // What a works burns of its own make comes out of its own output, not out of the market.
         if (def.out[g]) { const u = Math.min(q, b.outQ[g]); b.outQ[g] -= u; E.S[g] -= u; continue; }
         b.inQ[g] = q; E.D[g] += q;
       }
     }
+    // The carriage its works buy a month at the recipe's rate: what a line nearer the market would save on.
+    p._carry = carry;
     const peasants = p.pops.peasants;
     const pCap = typeof peasantLandCap === 'function' ? peasantLandCap(p, c) : 1e12;
     const effPeasants = Number.isFinite(pCap) ? peasants / Math.hypot(1, peasants / pCap) : peasants;
     p.subsist = effPeasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac * famFarm;
     E.S.grain += p.subsist;
     E._subQ += p.subsist;
-  }
-  // The stations meet the load as far as they can (b.load: the share of what each could make that is drawn),
-  // and burn coal or fuel only for what they send out. A nation's stations share the load alike.
-  for (const c of alive) if (c.econ._powCap > 0 || c.econ.powCap) c.econ.powCap = c.econ._powCap;
-  for (let i = 0; i < stations.length; i++) {
-    const [E, b, def, scale, full] = stations[i];
-    const lf = E._powCap > 0 ? Math.min(1, E.D.power / E._powCap) : 0;
-    b.load = lf;
-    b.outQ = { power: full * lf }; E.S.power += full * lf;
-    b.inQ = {};
-    const ins = E._inMap[def.key] || def.in;
-    for (const g in ins) { const q = ins[g] * scale * lf; b.inQ[g] = q; E.D[g] += q; }
   }
   if (!warmup) for (const c of alive) planInventories(c, c.econ._subQ, c.econ._relQ);
 
@@ -1756,17 +1999,31 @@ function tickProduction(game, warmup) {
   // 3. Government purchases & strategic stockpile accumulation
   for (const c of alive) {
     const E = c.econ, P = E.prices, G = E.gov;
-    const buy = (g, k) => { const q = k / P[g]; E.govQ[g] += q; E.D[g] += q; };
+    // State contracts (contracts.js): each purchase is recorded by the budget line it comes out of, and a
+    // bribed contract's premium is taken from the line's money before it reaches the market.
+    const buy = (g, k, line) => { if (line && !warmup) k = contractBuy(E, g, k, line); const q = k / P[g]; E.govQ[g] += q; E.D[g] += q; };
     // Grain bought last month for the starving (famine.js: relief, and the poor's savings spent on bread).
     if (E.famineGrain > 0) { E.D.grain += E.famineGrain; E.famineGrain = 0; }
-    buy('arms', G.military * 0.35 + G.police * 0.3);
-    buy('fuel', G.military * 0.15);
-    for (const g in STATE_WORKS) buy(g, G.infrastructure * STATE_WORKS[g] + E.construction * (BUILD_MATERIALS[g] || 0));
-    if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g]);
+    buy('arms', G.military * 0.35, 'military');
+    buy('arms', G.police * 0.3, 'police');
+    buy('fuel', G.military * 0.15, 'military');
+    // The health budget buys the doctors' work from the practices (14m step 2, stateservices.js).
+    if (G.health > 0) buy('medicine', G.health);
+    // The railways' locomotives burn coal, or draw power where the line is electrified, and the wiring of lines
+    // buys steel, tools and cement (infra.js railBuys, wave 2 brief 12): paid out of the line fund, so out of the
+    // infrastructure budget's purchases, which buy that much less of their usual materials.
+    const rb = typeof railBuys === 'function' ? railBuys(E, G.infrastructure * STATE_WORKS_SHARE) : null;
+    const infraK = G.infrastructure * (1 - (rb ? rb.k / Math.max(1e-9, G.infrastructure * STATE_WORKS_SHARE) : 0));
+    if (rb) for (const g in rb.goods) buy(g, rb.goods[g], 'infrastructure');
+    for (const g in STATE_WORKS) { buy(g, infraK * STATE_WORKS[g], 'infrastructure'); buy(g, E.construction * (BUILD_MATERIALS[g] || 0), 'construction'); }
+    if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g], 'publicWorks');
     // Supplies for expeditions and colonial garrisons, already paid for (colonize.js): provisions, cloth, arms, fuel and ships.
-    if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g]);
+    if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g], 'colony');
     // Goods for refugees abroad and their carriage, already paid for by the treasury (refugees.js: aid in kind).
     if (E.aidBuy) { for (const g in E.aidBuy) if (E.aidBuy[g] > 0) buy(g, E.aidBuy[g]); E.aidBuy = null; }
+    // [freight hook, 14o step 2] The carriers' purchases for last month's trade (freight.js): the crews' and dockers'
+    // carriage, and the coal, oil and fodder their ships, trains and wagons burned, paid out of the carriage.
+    if (E.freightD) for (const g in E.freightD) E.D[g] += E.freightD[g] || 0;
     if (!warmup && E.stockBuy && E.statePool > 1000) {
       E.stockPending = E.stockPending || {};
       E.stockpile = E.stockpile || {};
@@ -1795,6 +2052,24 @@ function tickProduction(game, warmup) {
     }
   }
 
+  // 4. Power. The stations meet the load as far as they can (b.load: the share of what each could make that is
+  // drawn), once every buyer has said what it draws: works and trams, homes on the mains, electric railways
+  // (wave 2 brief 12). They burn coal or fuel only for what they send out. A nation's stations share the load alike.
+  for (const c of alive) {
+    const E = c.econ;
+    if (E._powCap > 0 || E.powCap) E.powCap = E._powCap;
+    const homes = E._dL * E.vec.luxury.power + E._dF * E.vec.finery.power, rail = E.govQ.power;
+    E._powBy = E.D.power > 0 ? { homes, trams: E._tramPow, rail, works: Math.max(0, E.D.power - homes - E._tramPow - rail) } : null;
+  }
+  for (let i = 0; i < stations.length; i++) {
+    const [E, b, def, scale, full] = stations[i];
+    const lf = E._powCap > 0 ? Math.min(1, E.D.power / E._powCap) : 0;
+    b.load = lf;
+    b.outQ = { power: full * lf }; E.S.power += full * lf;
+    b.inQ = {};
+    const ins = E._inMap[def.key] || def.in;
+    for (const g in ins) { const q = ins[g] * scale * lf; b.inQ[g] = q; E.D[g] += q; }
+  }
 }
 
 // Monthly, after the week's market: incomes, wages, savings, jobs and the national statistics.
@@ -1835,7 +2110,12 @@ function tickAccounts(game, warmup) {
     const model = econModelOf(c);
     if (!model.canSubsidize && E.subsidies && Object.keys(E.subsidies).length) E.subsidies = {};
     E._pva = pvaMap;
-    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)), barg: (E._barg = updateBargain(c)),
+    // Working hours (social-reform laws, step 3): the hands a place needs. When the law changes the length of
+    // the day, the day's pay holds: each building's wage bill moves with the hands it now needs, and falls
+    // back (or catches up) only as fast as wages do.
+    const hh = hoursHands(c), hhShift = E.hoursHands > 0 && Math.abs(hh - E.hoursHands) > 1e-9 ? hh / E.hoursHands : 0;
+    E.hoursHands = hh;
+    cVals[c.id] = { bVal: bValC, eVal: eValC, pva: pvaMap, ownersOk: ownersAllowed(c), model, sFall: smooth(wageFall(c)), barg: (E._barg = updateBargain(c)), hh, hhShift, free: hoursFree(c) * WORK_HOURS.SOL,
       mwF: minWageFloor(c), wageSum: 0, headSum: 0, labWage: 0, labHeads: 0, poolW: 0, poolH: 0, mwLow: 0, mwLifted: 0, mwShort: 0, mwExtra: 0 };
   }
   for (const p of provs) {
@@ -1846,15 +2126,18 @@ function tickAccounts(game, warmup) {
     // The going wage here (per head weighted by skill): what this province's businesses would pay together,
     // as their takings last month stood. Hands move to better pay within reach, so each business pays near it.
     let poolW = 0, poolH = 0;
-    for (const b of p.buildings) {
-      const def = recipeOf(b), act = b.level * b.active * (b.staff == null ? 1 : b.staff);
-      if (!(act > 0.01)) continue;
+    const bs = p.buildings, wpls = new Float64Array(bs.length);
+    for (let bi = 0; bi < bs.length; bi++) {
+      const b = bs[bi], def = recipeOf(b), act = b.level * b.active * (b.staff == null ? 1 : b.staff);
+      if (!(act > 0.01)) { wpls[bi] = -1; continue; }
       const labShare = (BUILDINGS[b.t].labShare || (BUILDINGS[b.t].kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg)) * def.labF;
-      b._gw = Math.max(0, b.vaS || 0) * labShare * act; b._gh = wageHeadsPerLevel(def, p.fill, b.staff) * act;
+      const wpl0 = wageHeadsPerLevel(def, p.fill, b.staff, cv.hh);
+      wpls[bi] = wpl0;
+      b._gw = Math.max(0, b.vaS || 0) * labShare * act; b._gh = wpl0 * act;
       poolW += b._gw; poolH += b._gh;
     }
-    for (const b of p.buildings) {
-      const bdef = BUILDINGS[b.t], def = recipeOf(b);
+    for (let bi = 0; bi < bs.length; bi++) {
+      const b = bs[bi], bdef = BUILDINGS[b.t], def = recipeOf(b);
       let rev = 0, cash = 0, inCost = 0, rva = 0;
       const outQ = b.outQ, inQ = b.inQ, inF = b.inF, cf = !warmup && E._invNet ? E._invCf : null;
       // Output counts in GDP whether sold or stocked; the firm is paid only for what it sells (inventories).
@@ -1880,7 +2163,7 @@ function tickAccounts(game, warmup) {
       // with value added (over months) but falls more slowly still, more slowly where unions bargain.
       const act = b.level * b.active * (b.staff == null ? 1 : b.staff);
       // The hands at work in services (14m step 1).
-      if (bdef.kind === 'Services') E._svcHeads = (E._svcHeads || 0) + act * 1000;
+      if (bdef.kind === 'Services') E._svcHeads = (E._svcHeads || 0) + act * levelHeads(def.jobs, cv.hh);
       const vaA = act > 0.01 ? vaC / act : 0;
       if (act > 0.01) b.vaS = b.vaS == null ? vaA : b.vaS + (vaA - b.vaS) * s01;
       const labShare = (bdef.labShare || (bdef.kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg)) * def.labF;
@@ -1889,7 +2172,7 @@ function tickAccounts(game, warmup) {
       // rich mine or a field of scarce land makes beyond it is its owner's rent, not its hands' pay. Where it
       // takes in less, its hands have no better job to go to (the jobs are taken) and take what it can pay.
       const own = Math.max(0, b.vaS || 0) * labShare * (E.realWage || 1);
-      const wpl = wageHeadsPerLevel(def, p.fill, b.staff);
+      const wpl = wpls[bi] >= 0 ? wpls[bi] : wageHeadsPerLevel(def, p.fill, b.staff, cv.hh);
       cv.poolW += own * act; cv.poolH += wpl * act;
       // The going wage is what the province's other businesses pay (a rich mine alone in its province does not set
       // its own going rate); where there are none, the nation's.
@@ -1899,9 +2182,10 @@ function tickAccounts(game, warmup) {
       // the labor market and the labor movement: bargainParts).
       const wT = going > 0 && own > going * wpl ? going * wpl + (own - going * wpl) * LABOR_MARKET.RENT_SHARE * cv.barg : own;
       if (!(b.wb >= 0)) b.wb = wT;
+      else if (cv.hhShift) b.wb *= cv.hhShift;
       b.wb += (wT - b.wb) * (wT > b.wb ? s015 : sFall);
       // The minimum wage (4c, step 4): the bill is lifted until the lowest-paid job earns the floor.
-      const wbMin = cv.mwF > 0 ? minWageBill(cv.mwF, def, p.fill, b.staff == null ? 1 : b.staff) : 0;
+      const wbMin = cv.mwF > 0 ? minWageBill(cv.mwF, def, p.fill, b.staff == null ? 1 : b.staff, cv.hh) : 0;
       const wbPaid = Math.max(b.wb, wbMin);
       b.mw = wbMin > b.wb;
       b.sq = vaA > 0 ? wbPaid / vaA : (wbPaid > 0 ? 2 : 0);
@@ -1918,15 +2202,21 @@ function tickAccounts(game, warmup) {
         E.subsidyK += shortfall;
         profit = Math.min(0, vaC);
       }
+      // The month's pay, for the services' people in politics (middleclass.js).
+      b._wg = wages;
       let w = 0, heads = 0, lo = Infinity, loHeads = 0;
-      for (const t in def.jobs) if (WAGE_WEIGHT[t]) {
-        const h = def.jobs[t] * p.fill[t];
-        w += h * WAGE_WEIGHT[t]; heads += h;
-        if (WAGE_WEIGHT[t] < lo) { lo = WAGE_WEIGHT[t]; loHeads = h; }
+      const wj = def._wageJobs, fillP = p.fill;
+      for (let wi = 0; wi < wj.length; wi++) {
+        const t = wj[wi][0], ww = wj[wi][2], h = wj[wi][1] * fillP[t];
+        w += h * ww; heads += h * cv.hh;
+        if (ww < lo) { lo = ww; loHeads = h * cv.hh; }
       }
-      if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += wages * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
+      if (w > 0) for (let wi = 0; wi < wj.length; wi++) {
+        const t = wj[wi][0];
+        gross[t] += wages * wj[wi][1] * wj[wi][2] * fillP[t] / w;
+      }
       // What a laborer earns in the nation's farms, mines and forests: the going rate on its building sites.
-      if (w > 0 && def.jobs.laborers) { const lh = def.jobs.laborers * p.fill.laborers; cv.labWage += wages * lh / w; cv.labHeads += lh * b.level * b.active; }
+      if (w > 0 && def.jobs.laborers) { const lh = def.jobs.laborers * fillP.laborers; cv.labWage += wages * lh / w; cv.labHeads += lh * cv.hh * b.level * b.active; }
       // The average wage per head in buildings (the minimum wage is set from it) and the low-paid it lifts.
       const lvlA = b.level * b.active;
       cv.wageSum += wages; cv.headSum += heads * lvlA; cv.mwLow += loHeads * lvlA;
@@ -1943,7 +2233,10 @@ function tickAccounts(game, warmup) {
         if (M.id === 'cooperative') {
           if (remP > 0) {
             const divShare = M.workerProfitShare;
-            if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += remP * divShare * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
+            if (w > 0) for (let wi = 0; wi < wj.length; wi++) {
+              const t = wj[wi][0];
+              gross[t] += remP * divShare * wj[wi][1] * wj[wi][2] * fillP[t] / w;
+            }
             E.coopSavings += remP * (1 - divShare);
             E.coopProfitK += remP;
           } else {
@@ -1953,7 +2246,10 @@ function tickAccounts(game, warmup) {
           const stStake = remP > 0 && (bdef.kind === 'Industry' || bdef.kind === 'Extraction' || M.id === 'corporatist') ? M.stateStake : 0;
           const wkStake = remP > 0 ? M.workerProfitShare : 0;
           if (stStake > 0) E.stateProfitK += remP * stStake;
-          if (wkStake > 0 && w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += remP * wkStake * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
+          if (wkStake > 0 && w > 0) for (let wi = 0; wi < wj.length; wi++) {
+            const t = wj[wi][0];
+            gross[t] += remP * wkStake * wj[wi][1] * wj[wi][2] * fillP[t] / w;
+          }
           const ownP = remP * (1 - stStake - wkStake);
           gross[owner] += ownP;
           b._op = ownP;
@@ -1975,6 +2271,8 @@ function tickAccounts(game, warmup) {
     // Pay per weighted head (a laborer counts 1, a clerk 2.5) at the provinces' going wages: what owners weigh against machines (14j).
     if (cv.poolH > 0) { const a = cv.poolW / cv.poolH; E.wageW = E.wageW > 0 ? E.wageW + (a - E.wageW) * sAvg : a; }
     if (cv.labHeads > 0) { const a = cv.labWage / cv.labHeads; E.labPay = E.labPay > 0 ? E.labPay + (a - E.labPay) * sAvg : a; }
+    // The hands at work in the buildings' wage trades and their pay (the working-hours and child-labor cards).
+    E.workHeads = cv.headSum; E.wageBillM = cv.wageSum;
     E.minWage = cv.mwF > 0 ? { floor: cv.mwF, lifted: cv.mwLow > 0 ? cv.mwLifted / cv.mwLow : 0, short: cv.mwLow > 0 ? cv.mwShort / cv.mwLow : 0, extra: E.gdpNew > 0 ? cv.mwExtra / E.gdpNew : 0 } : null;
   }
   // Public works (4c, step 2) hire the jobless of each province, in proportion to how many there are.
@@ -2006,11 +2304,15 @@ function tickAccounts(game, warmup) {
     const theo = c.gov === 'theocracy' ? 0.3 : 0;
     // State salaries are fixed in currency too: inflation erodes them until they catch up.
     const rw = E.realWage || 1;
+    const SP = typeof schoolPay === 'function' ? schoolPay(c) : { budget: G.education * 0.7, clerks: 0, clergy: G.education * 0.3, site: 0, out: 0 };
     E.govWagePC = {
       officials: N.officials > 0 ? (G.admin * (1 - theo) + G.police * 0.7) / N.officials * rw : 0,
       soldiers: N.soldiers > 0 ? G.military * 0.5 / N.soldiers * rw : 0,
-      clerks: N.clerks > 0 ? (G.education * 0.7 + (G.health || 0) * 0.7) / N.clerks * rw : 0,
-      clergy: N.clergy > 0 ? (G.education * 0.3 + G.admin * theo) / N.clergy * rw : 0,
+      // Schools (faith.js): the education budget's teachers and staff; the church's and private schools' teachers
+      // and the church's priests are paid from their own money (not fixed in currency like state pay).
+      // The health budget pays its doctors through the practices it buys from (14m step 2), not here.
+      clerks: N.clerks > 0 ? (SP.budget * rw + SP.clerks) / N.clerks : 0,
+      clergy: N.clergy > 0 ? (SP.clergy + G.admin * theo * rw) / N.clergy : 0,
       // Laborers' state pay is paid where the work is: on the building sites (below, p.siteK).
       laborers: 0,
     };
@@ -2019,15 +2321,16 @@ function tickAccounts(game, warmup) {
     // province's share is paid to the laborers there and hires hands: as many as the money pays at a laborer's
     // going wage in the nation's farms, mines and forests. The hands are taken on next month, from the
     // province's jobless and peasants, like any job.
-    E.sitePot = (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0)) * rw;
+    E.sitePot = (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0)) * rw + (SP.site || 0); // schoolrooms built and kept (faith.js)
     // Where no laborer works a farm, mine or forest, the going wage per head of unskilled weight; failing that,
     // what a peasant's plot gives (what a hand would give up to come).
     E.sitePay = Math.max(1e-6, E.labPay > 0 ? E.labPay : E.wageW > 0 ? E.wageW : (E.incType && E.incType.peasants) || 0);
     E.siteHands = E.sitePot / E.sitePay;
     // The hands on public works: their work is output.
     const pwOut = (E.pwHired || 0) * (E.pwPay || 0);
-    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
-    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + (G.health || 0) + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
+    // (The care the health budget buys is counted where it is given: the practices' output, 14m step 2.)
+    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
+    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
     // Pensions owed by law come first (social-reform laws, step 1); what is left is relief for the poor.
     // Welfare below what the pensions cost pays them only in part.
     const PO = pensionOwed(c);
@@ -2133,11 +2436,15 @@ function tickAccounts(game, warmup) {
       const t = POP_KEYS[ti];
       const N = p.pops[t];
       const plan = p.plan[t];
-      const grossT = p.gross[t] + (E.govWagePC[t] || 0) * N + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0) + (p.siteK > 0 && t === siteClassOf(p) ? p.siteK : 0);
+      // Officials are paid at their posts (14m step 2, stateservices.js); the other classes' state pay per head.
+      const statePay = t === 'officials' && typeof officialsPayAt === 'function' ? officialsPayAt(E, p, N) : (E.govWagePC[t] || 0) * N;
+      const grossT = p.gross[t] + statePay + (p._pw && p._pw[t] ? p._pw[t] * E.pwPay : 0) + (p.siteK > 0 && t === siteClassOf(p) ? p.siteK : 0);
       const st = POP_TYPES[t].strata, mult = incomeTaxMult(st, prog), tax = Math.min(TAX_MIX.MAX_RATE, pol.tax * mult) * reach;
       if (grossT > 0) { E.taxGross += grossT * reach * (pol.tax > 0 ? tax / reach / pol.tax : mult); E.taxBy[st] += grossT * reach; owed += grossT * tax / reach; }
       let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;
       const rp = rentPaid(p, t, net); net -= rp; rentNew += rp;
+      // Tithes to the church and private school fees (faith.js).
+      if (!warmup && typeof faithDues === 'function') net -= faithDues(c, p, t, net, N);
       // The land and property tax: on landowners' income and every owner's rents.
       const rentsIn = (t === 'capitalists' || t === 'landowners') && p.rentIn && ownersN >= 1 && ownersOk ? p.rentIn * N / ownersN : 0;
       const landed = Math.max(0, (t === 'landowners' ? Math.max(0, grossT) : 0) + rentsIn);
@@ -2173,7 +2480,10 @@ function tickAccounts(game, warmup) {
       const lux = topTierSol(lGot, fGot, E.cost.luxury, E.cost.finery);
       p.fb = p.fb || {};
       p.fb[t] = fbA;
-      p.sol[t] = clamp(45 * fbA + 30 * feA + 25 * lux + healthCareOf(c, t) * 6 - 2, 0, 100);
+      // The hours of the day a hand at work has to itself (working hours, social-reform laws step 3): those
+      // with work in the wage trades gain or lose the free hours the law's day leaves, against the standard day.
+      const free = cv.free && WAGE_WEIGHT[t] && p.jobs ? cv.free * Math.min(1, (p.jobs[t] || 0) / N) : 0;
+      p.sol[t] = clamp(45 * fbA + 30 * feA + 25 * lux + healthCareOf(c, t) * 6 - 2 + free, 0, 100);
     }
     p.rentIn = rentNew;
     p._taxOwed = owed;
@@ -2190,10 +2500,14 @@ function tickAccounts(game, warmup) {
       // Where nearly all of what is taken is wages by nature (servants, labShare), wages squeeze only beyond that usual share.
       const ls = BUILDINGS[b.t].labShare, sq = ls ? (b.sq || 0) * ECON.LABOR_SHARE / ls : (b.sq || 0);
       const squeezed = !allState && !subOn && M.layoffSq < 90 && sq > M.layoffSq;
+      // A trust holds part of its works back to sell dearer (firms.js, trustCap): those levels stand idle, their
+      // hands laid off over the months, and the works here run no fuller than what the trust leaves working.
+      const holdCap = allState || typeof trustCap !== 'function' ? 1 : trustCap(c, b);
       if (b.pva <= 0 && !subOn) b.active = Math.max(0, b.active - perStep(0.1));
       // A building squeezed by the minimum wage lets its hands go to the last, and closes a level at a time.
       else if (squeezed) b.active = Math.max(b.mw ? 0 : 0.3, b.active - perStep(0.02));
-      else if (b.staff > 0.85 && (subOn || sq < 0.96)) b.active = Math.min(1, b.active + perStep(0.05));
+      else if (b.staff > 0.85 && (subOn || sq < 0.96) && b.active < holdCap) b.active = Math.min(holdCap, b.active + perStep(0.05));
+      if (b.active > holdCap) b.active = Math.max(holdCap, b.active - perStep(0.03));
       // Months spent idle; a building idle for two years is closed.
       b.idle = b.active < 0.15 ? b.idle + TIME.STEP_MONTHS : 0;
     }
@@ -2262,8 +2576,11 @@ function tickAccounts(game, warmup) {
         // A class emptied by the moves above can end a rounding error below zero (a new colony's few workers).
         if (p.pops[t] < 0) p.pops[t] = 0;
       }
-      const litT = literacyTarget(c, 0.05 + c.policy.education * 0.08 + c.econ.tech * 0.08 + techSum(c, 'literacy'));
-      p.lit += (litT - p.lit) * 0.008;
+      // Literacy from the children the schools teach, as they grow up (faith.js); the old budget formula only
+      // until a province's schools are counted.
+      const schooled = p.sch && p.sch.q != null && typeof schoolLiteracy === 'function';
+      const litT = literacyTarget(c, schooled ? schoolLiteracy(c, p) : 0.05 + c.policy.education * 0.08 + c.econ.tech * 0.08 + techSum(c, 'literacy'), p);
+      p.lit += (litT - p.lit) * (schooled ? 1 / SCHOOLS.LIT_MONTHS : 0.008);
     }
     p.pop = POP_KEYS.reduce((s, t) => s + p.pops[t], 0);
   }
@@ -2288,7 +2605,7 @@ function tickAccounts(game, warmup) {
       adoptMethods(game, c);
       invest(game, c, 'private');
       // The ministries build a railway or a port when it pays as well as a factory (infra.js), then factories.
-      if ((c.id !== game.player || E.autoInvest) && typeof investLines === 'function') investLines(game, c);
+      if ((c.id !== game.player || E.autoInvest || E.linePoint != null) && typeof investLines === 'function') investLines(game, c);
       if (c.id !== game.player || E.autoInvest) invest(game, c, 'state');
       if (c.id !== game.player) aiEconLevers(game, c);
     }
@@ -2298,8 +2615,11 @@ function tickAccounts(game, warmup) {
   }
 
   // 8. National statistics
+  // The care the people bought for themselves (14m step 2, stateservices.js).
+  if (typeof careTallyStart === 'function') for (const c of alive) careTallyStart(c.econ);
   for (const p of provs) {
     const E = game.countries[p.owner].econ;
+    if (E._careP) careTallyAt(E, p);
     for (const t of POP_KEYS) {
       const N = p.pops[t];
       E.popType[t] += N;
@@ -2354,6 +2674,7 @@ function tickAccounts(game, warmup) {
     E.subsidyCost = (E.subsidyK || 0) / 1e6;
     const desiredArms = (E.gov.military * 0.35 + E.gov.police * 0.3) / GOODS.arms.base;
     E.armsRatio = desiredArms > 0 ? clamp(E.govQ.arms * E.fulfill.arms / desiredArms, 0, 1.5) : 1;
+    if (E._careP) careTallyEnd(c);
   }
 }
 
@@ -2379,98 +2700,179 @@ function clearMarkets(game, alive) {
   // Economic blocs: each is a shared market that clears before the world market.
   const blocs = (game.blocs || []).filter(b => BLOC_TYPES[b.type].economic);
   const blocOf = {};
-  for (const b of blocs) { b.prices = b.prices || {}; for (const m of b.members) blocOf[m] = b; }
+  const blocMembers = new Array(blocs.length);
+  for (let bi = 0; bi < blocs.length; bi++) {
+    const b = blocs[bi];
+    b.prices = b.prices || {};
+    for (const m of b.members) blocOf[m] = b;
+    blocMembers[bi] = b.members.map(id => game.countries[id]).filter(c => c.alive);
+  }
   for (const c of game.countries) {
     if (!c.alive && c.econ) {
       for (const k of ['exports', 'imports', 'blocEx', 'blocIm']) if (c.econ[k]) for (const g of GOOD_KEYS) c.econ[k][g] = 0;
       c.econ.tradeBalance = 0;
     }
   }
-  for (const c of alive) { c.econ.tariffK = 0; c.econ.wantK = 0; c.econ.blocEx = c.econ.blocEx || zeroGoods(); c.econ.blocIm = c.econ.blocIm || zeroGoods(); }
-  for (const g of GOOD_KEYS) {
+  const hasFxW = typeof fxWeights === 'function';
+  const nc = game.countries.length;
+  const fxWE = new Float64Array(nc), fxWI = new Float64Array(nc), fxExpPow = new Float64Array(nc);
+  const tariffOf = new Float64Array(nc), fxPOf = new Float64Array(nc), sqKeep = new Float64Array(nc);
+  const pSpeed = smooth(ECON.PRICE_SPEED), pKeep = 1 - pSpeed, s03 = smooth(0.3);
+  for (const c of alive) {
+    const E = c.econ, id = c.id;
+    E.tariffK = 0; E.wantK = 0; E.blocEx = E.blocEx || zeroGoods(); E.blocIm = E.blocIm || zeroGoods(); E._cut = null;
+    const fw = hasFxW ? fxWeights(c) : [1, 1];
+    fxWE[id] = fw[0]; fxWI[id] = fw[1];
+    fxExpPow[id] = Math.pow(fw[0], ECON.EXPORT_PRICE);
+    tariffOf[id] = effectiveTariff(game, c);
+    fxPOf[id] = Math.sqrt(E.fxRel || E.fx || 1);
+    sqKeep[id] = 1 - (E.importSqueeze || 0);
+  }
+  // [embargo.js hook] Who may not (or would rather) trade with whom: wars, embargoes, blockades, trade agreements.
+  const X = typeof tradeAccess === 'function' ? tradeAccess(game) : null;
+  // [freight hook, 14o step 2] Carriage between every pair of markets this week, at the carriers' prices (freight.js).
+  const FX = typeof freightBegin === 'function' ? freightBegin(game, alive) : null;
+  const accRArr = new Float64Array(nc), dealShArr = new Float64Array(nc);
+  for (let gi = 0; gi < GOOD_KEYS.length; gi++) {
+    const g = GOOD_KEYS[gi];
     const base = GOODS[g].base;
     // Services clear at home (14m step 1): no trade, the price set by what is offered and wanted here.
-    if (LOCAL_GOODS[g]) { clearLocalGood(game, alive, g, W); continue; }
-    const res = {}; // remaining surplus/shortage after bloc trade
-    for (const c of alive) res[c.id] = { S: c.econ.S[g], D: c.econ.D[g], exB: 0, imB: 0 };
-    // Goods a nation cannot buy abroad, in a bloc or outside it (E.cutOff: an embargo or a blockade). Nothing in
-    // play sets it yet (diplomacy's embargoes will); the power-and-fuel probe cuts a nation off from oil with it.
-    const open = c => (c.econ.cutOff && c.econ.cutOff[g] ? 0 : 1);
-    for (const b of blocs) {
-      const ms = b.members.map(id => game.countries[id]).filter(c => c.alive);
+    if (LOCAL_GOODS[g]) { clearLocalGood(game, alive, g, W, pSpeed, pKeep, s03); continue; }
+    const res = new Array(nc); // remaining surplus/shortage after bloc trade
+    for (const c of alive) res[c.id] = { S: c.econ.S[g], D: c.econ.D[g], exB: 0, imB: 0, imBWant: 0 };
+    const blocPairs = X ? new Array(blocs.length).fill(null) : null;
+    // Goods a nation cannot buy abroad at all, in a bloc or outside it (E.cutOff, the whole-good form: the
+    // power-and-fuel probe uses it). Embargoes, wars and blockades between named nations go pair by pair (embargo.js).
+    for (let bi = 0; bi < blocs.length; bi++) {
+      const b = blocs[bi], ms = blocMembers[bi];
       const tb = BLOC_TYPES[b.type].openness;
       let ex = 0, need = 0, SS = 0, DD = 0;
       // The exchange rate shifts trade inside a bloc too (payments.js). Export bans keep supply home.
-      const fw = c => (typeof fxWeights === 'function' ? fxWeights(c) : [1, 1]);
       for (const c of ms) {
-        const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
+        const id = c.id, r = res[id], wE = fxWE[id], wI = fxWI[id], banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
+        const op = c.econ.cutOff && c.econ.cutOff[g] ? 0 : 1;
         SS += r.S; DD += r.D;
         if (r.S > r.D) { if (!banned) ex += (r.S - r.D) * Math.min(1, tb * wE); }
-        else need += (r.D - r.S) * Math.min(1, tb * wI) * (1 - (c.econ.importSqueeze || 0)) * open(c);
+        else need += (r.D - r.S) * Math.min(1, tb * wI) * sqKeep[id] * op;
       }
       const traded = Math.min(ex, need);
       const rE = ex > 0 ? traded / ex : 0, rI = need > 0 ? traded / need : 0;
+      // [embargo.js hook] Wars, embargoes or blockades among the members: the bloc's goods shared out pair by pair.
+      let A = null;
+      if (X && accessTouches(X, g, b.members)) {
+        const sel = [], buy = [];
+        for (const c of ms) {
+          const id = c.id, r = res[id], banned = !!(c.econ.exportBans && c.econ.exportBans[g]), op = c.econ.cutOff && c.econ.cutOff[g] ? 0 : 1;
+          if (r.S > r.D) { if (!banned) sel.push([id, (r.S - r.D) * Math.min(1, tb * fxWE[id]), 1]); }
+          else if (r.D > r.S) buy.push([id, (r.D - r.S) * Math.min(1, tb * fxWI[id]) * sqKeep[id] * op, 0]);
+        }
+        A = tradeAllocate(X, g, sel, buy, false, FX, gi, (b.prices && b.prices[g]) || base);
+        notePairs(game, 'bloc', gi, A.pairs);
+        blocPairs[bi] = A.pairs;
+      }
       const bpT = base * clamp(Math.pow((DD + 1e-6) / (SS + 1e-6), ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
-      b.prices[g] = (b.prices[g] || base) * (1 - smooth(ECON.PRICE_SPEED)) + bpT * smooth(ECON.PRICE_SPEED);
+      b.prices[g] = (b.prices[g] || base) * pKeep + bpT * pSpeed;
       for (const c of ms) {
-        const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
+        const id = c.id, r = res[id], wE = fxWE[id], wI = fxWI[id], banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
+        const op = c.econ.cutOff && c.econ.cutOff[g] ? 0 : 1;
+        if (A) {
+          const nd = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * op : 0, q = A.got.get(id) || 0, sq = sqKeep[id];
+          r.exB = A.sold.get(id) || 0; r.imB = q; r.imBWant = nd * sq > 0 ? q / sq : 0;
+          continue;
+        }
         r.exB = !banned && r.S > r.D ? (r.S - r.D) * Math.min(1, tb * wE) * rE : 0;
-        r.imB = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * (1 - (c.econ.importSqueeze || 0)) * open(c) : 0;
+        r.imB = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * sqKeep[id] * op : 0;
         // What it would have bought from the bloc had it the foreign currency (payments.js caps imports by it).
-        r.imBWant = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * open(c) : 0;
+        r.imBWant = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * op : 0;
       }
     }
     let exportable = 0, need = 0, SS = 0, DD = 0;
-    const sellers = [];
+    const sellers = [], buyers = [];
     for (const c of alive) {
-      const E = c.econ, r = res[c.id], banned = !!(E.exportBans && E.exportBans[g]);
+      const E = c.econ, id = c.id, r = res[id], banned = !!(E.exportBans && E.exportBans[g]);
       const S = r.S - r.exB, D = r.D - r.imB;
       SS += E.S[g]; DD += E.D[g];
       // A nation out of foreign currency can only buy what it can pay for (payments.js).
-      const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
+      const wE = fxWE[id], wI = fxWI[id], op = E.cutOff && E.cutOff[g] ? 0 : 1;
       // A strong currency buys more abroad, but never more than the nation lacks.
-      if (S > D) { if (!banned) { const cap = (S - D) * Math.min(1, (E.tauX ?? E.tau) * wE); exportable += cap; sellers.push([c.id, cap, Math.pow(wE, ECON.EXPORT_PRICE)]); } }
-      else need += (D - S) * Math.min(1, E.tau * wI) * (1 - (E.importSqueeze || 0)) * open(c);
+      if (S > D) { if (!banned) { const cap = (S - D) * Math.min(1, (E.tauX ?? E.tau) * wE); exportable += cap; sellers.push([id, cap, fxExpPow[id]]); } }
+      else { const w = (D - S) * Math.min(1, E.tau * wI) * sqKeep[id] * op; need += w; buyers.push([id, w]); }
     }
-    const traded = Math.min(exportable, need);
+    // [freight hook, 14o step 2] Carriage on the price leaves less wanted abroad, and sellers far from every buyer
+    // sell less; no way at all, no trade (freight.js, freightWeigh).
+    if (FX) ({ need, exportable } = freightWeigh(FX, gi, sellers, buyers, W.prices[g] || base));
+    let traded = Math.min(exportable, need);
     const rI = need > 0 ? traded / need : 0;
     // Who sells, when the world wants less than is offered: buyers go first to the cheaper seller, a nation whose
     // currency is weak, as far as it has goods to spare (the arrears trap, direction 1: exports answer prices).
-    const sold = exportShares(sellers, traded);
+    // [embargo.js hook] Where wars, embargoes, blockades or agreements touch the good, buyer by buyer instead.
+    let A = null, sold;
+    if (X && accessTouches(X, g)) {
+      const buy = buyers.map(b => [b[0], b[1], tariffOf[b[0]]]);
+      A = tradeAllocate(X, g, sellers, buy, true, FX, gi, W.prices[g] || base);
+      notePairs(game, 'world', gi, A.pairs);
+      sold = {};
+      traded = 0;
+      for (const s of sellers) sold[s[0]] = s[1] > 0 ? (A.sold.get(s[0]) || 0) / s[1] : 0;
+      for (const q of A.got.values()) traded += q;
+    } else sold = exportShares(sellers, traded);
     const wpT = base * clamp(Math.pow((DD + 1e-6) / (SS + 1e-6), ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
-    const wp = W.prices[g] = (W.prices[g] || base) * (1 - smooth(ECON.PRICE_SPEED)) + wpT * smooth(ECON.PRICE_SPEED);
+    const wp = W.prices[g] = (W.prices[g] || base) * pKeep + wpT * pSpeed;
     W.S[g] = SS; W.D[g] = DD; W.traded[g] = traded;
     for (const c of alive) {
-      const E = c.econ, r = res[c.id], S = E.S[g], D = E.D[g], banned = !!(E.exportBans && E.exportBans[g]);
+      const E = c.econ, id = c.id, r = res[id], banned = !!(E.exportBans && E.exportBans[g]);
       const S2 = r.S - r.exB, D2 = r.D - r.imB;
-      const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
-      const ex = !banned && S2 > D2 ? (S2 - D2) * Math.min(1, (E.tauX ?? E.tau) * wE) * (sold[c.id] || 0) : 0;
-      const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * (1 - (E.importSqueeze || 0)) * open(c) : 0;
+      const wE = fxWE[id], wI = fxWI[id], op = E.cutOff && E.cutOff[g] ? 0 : 1;
+      const ex = !banned && S2 > D2 ? (S2 - D2) * Math.min(1, (E.tauX ?? E.tau) * wE) * (sold[id] || 0) : 0;
+      const kp = FX ? FX.keep[id] : 1;
+      // [embargo.js hook] This buyer's own share of its want (rIb) when the pool was shared out pair by pair, and
+      // how much of what the open world would have sold it the cuts leave (accR: its price leans on its own scarcity).
+      let rIb = rI, accR = 1, dealSh = 0;
+      if (A && D2 > S2) {
+        const nd = (D2 - S2) * Math.min(1, E.tau * wI) * sqKeep[id] * op * kp, q = A.got.get(id) || 0;
+        rIb = nd > 0 ? q / nd : rI * (A.reach.get(id) == null ? 1 : A.reach.get(id));
+        accR = rI > 0 ? clamp(rIb / rI, 0, 1) : 1;
+        dealSh = q > 0 ? (A.deal.get(id) || 0) / q : 0;
+        if (accR < 0.995 && (X.all.has(id) || X.block.has(id) || (X.good[g] && X.good[g].has(id)))) (E._cut || (E._cut = {}))[g] = +(1 - accR).toFixed(4);
+      }
+      accRArr[id] = accR; dealShArr[id] = dealSh;
+      const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rIb * sqKeep[id] * op * kp : 0;
       // The imports it wants, before the foreign-currency cap (payments.js).
-      E.wantK += ((D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * open(c) : 0) + (r.imBWant || 0)) * wp;
-      const avail = S - r.exB - ex + r.imB + im;
+      E.wantK += ((D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rIb * op * kp : 0) + (r.imBWant || 0)) * wp;
       E.exports[g] = ex + r.exB; E.imports[g] = im + r.imB;
       E.blocEx[g] = r.exB; E.blocIm[g] = r.imB;
+    }
+    // [freight hook, 14o step 2] Who sells to whom, the carriage each buyer pays, the days its goods travel.
+    if (FX) freightAllocate(FX, g, gi, alive, res, blocs, wp, A ? A.pairs : null, blocPairs);
+    for (const c of alive) {
+      const E = c.econ, id = c.id, r = res[id], S = E.S[g], D = E.D[g], op = E.cutOff && E.cutOff[g] ? 0 : 1;
+      const ex = E.exports[g] - r.exB, im = E.imports[g] - r.imB;
+      const accR = accRArr[id], dealSh = dealShArr[id];
+      // Goods bought abroad arrive after their days on the way; until then they are in transit (freight.js).
+      const avail = S - r.exB - ex + (FX ? freightArrive(FX, c, g, im + r.imB) : r.imB + im);
       E.fulfill[g] = D > 0 ? Math.min(1, avail / D) : 1;
       // Firms hold a few months of inputs in stock, so a short month dents output gradually.
       E.fulfillS = E.fulfillS || {};
-      E.fulfillS[g] = E.fulfillS[g] == null ? E.fulfill[g] : E.fulfillS[g] + (E.fulfill[g] - E.fulfillS[g]) * smooth(0.3);
+      E.fulfillS[g] = E.fulfillS[g] == null ? E.fulfill[g] : E.fulfillS[g] + (E.fulfill[g] - E.fulfillS[g]) * s03;
       let localT;
       if (D <= 0 && S <= 0) localT = base;
       else if (avail <= 0) localT = base * ECON.PRICE_MAX;
       else localT = base * clamp(Math.pow((D + 1e-6) / avail, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
-      const tariff = effectiveTariff(game, c);
+      // A trade agreement halves the tariff on what comes from the partner (embargo.js).
+      const tariff = dealSh > 0 ? tariffOf[id] * (1 - EMBARGO.DEAL_CUT * dealSh) : tariffOf[id];
       // Imports cost more at home when the currency is weak, though only part of the fall reaches prices (payments.js).
-      const fxP = Math.sqrt(E.fxRel || E.fx || 1);
-      const wpEff = wp * (im > 0 ? 1 + tariff : 1) / fxP;
-      const b = blocOf[c.id];
+      const fxP = fxPOf[id];
+      // [freight hook, 14o step 2] The buyer pays the world (or bloc) price plus the carriage on its lanes.
+      const [Lw, Lb] = FX ? freightLanded(FX, c, g, wp) : [0, 0];
+      const wpEff = (wp + Lw) * (im > 0 ? 1 + tariff : 1) / fxP;
+      const b = blocOf[id];
       // A nation cut off from a good abroad pays what its own scarcity makes it worth, not the world's price.
-      const tb = b && open(c) ? BLOC_TYPES[b.type].openness * 0.6 : 0;
-      const tw = open(c) ? Math.min(E.tau, 0.9 - tb) : 0;
-      const target = Math.exp((1 - tw - tb) * Math.log(localT) + tw * Math.log(wpEff) + (b ? tb * Math.log(b.prices[g]) : 0));
+      const tb = b && op ? BLOC_TYPES[b.type].openness * 0.6 : 0;
+      const tw = op ? Math.min(E.tau, 0.9 - tb) * accR : 0;
+      const target = Math.exp((1 - tw - tb) * Math.log(localT) + tw * Math.log(wpEff) + (b ? tb * Math.log(b.prices[g] + Lb) : 0));
       // Price controls (4c step 7): the free price is followed underneath; above the fixed price, the shops sell at
       // the fixed price and the black market at the free one plus its premium.
-      const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * (1 - smooth(ECON.PRICE_SPEED)) + target * smooth(ECON.PRICE_SPEED);
+      const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * pKeep + target * pSpeed;
       const cap = priceCapOf(c, g);
       if (cap > 0 && pf > cap) {
         const bm = blackShare(c, pf / cap - 1), pb = pf * (1 + PRICE_CTRL.BM_PREMIUM);
@@ -2497,10 +2899,13 @@ function clearMarkets(game, alive) {
     E.tradeBalance = tb / 1e6;
     E.importWant = E.wantK / 1e6;
   }
+  // [freight hook, 14o step 2] Carriage settles: paid abroad, earned, the carriers' purchases booked (freight.js).
+  if (FX) freightClose(FX, game, alive);
 }
 
 // A good that is not traded abroad (the services, 14m step 1): each nation's market clears on its own.
-function clearLocalGood(game, alive, g, W) {
+function clearLocalGood(game, alive, g, W, pSpeed, pKeep, s03) {
+  if (pSpeed == null) { pSpeed = smooth(ECON.PRICE_SPEED); pKeep = 1 - pSpeed; s03 = smooth(0.3); }
   const base = GOODS[g].base;
   let SS = 0, DD = 0, ps = 0, pw = 0;
   for (const c of alive) {
@@ -2509,14 +2914,14 @@ function clearLocalGood(game, alive, g, W) {
     E.exports[g] = 0; E.imports[g] = 0; E.blocEx[g] = 0; E.blocIm[g] = 0;
     E.fulfill[g] = D > 0 ? Math.min(1, S / D) : 1;
     E.fulfillS = E.fulfillS || {};
-    E.fulfillS[g] = E.fulfillS[g] == null ? E.fulfill[g] : E.fulfillS[g] + (E.fulfill[g] - E.fulfillS[g]) * smooth(0.3);
+    E.fulfillS[g] = E.fulfillS[g] == null ? E.fulfill[g] : E.fulfillS[g] + (E.fulfill[g] - E.fulfillS[g]) * s03;
     // Power is made to the load, so what is offered is what the stations could send out (E.powCap): stations
     // standing part idle sell cheaper, and a load beyond them makes power dear.
     // Works that would fit motors if a station could supply them (E.powWant) bid for it too: where they wait
     // and no station stands, power is worth a great deal to whoever builds one.
     const Sp = g === 'power' && E.powCap > S ? E.powCap : S, Dp = g === 'power' ? D + (E.powWant || 0) : D;
     const target = Dp <= 0 && Sp <= 0 ? base : Sp <= 0 ? base * ECON.PRICE_MAX : base * clamp(Math.pow((Dp + 1e-6) / Sp, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
-    const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * (1 - smooth(ECON.PRICE_SPEED)) + target * smooth(ECON.PRICE_SPEED);
+    const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * pKeep + target * pSpeed;
     const cap = priceCapOf(c, g);
     if (cap > 0 && pf > cap) {
       const bm = blackShare(c, pf / cap - 1), pb = pf * (1 + PRICE_CTRL.BM_PREMIUM);
@@ -2566,7 +2971,7 @@ function absorbTradeAccounts(to, from) {
 // ------------------------------------------------------------------ investment
 
 function buildingProspects(game, c) {
-  const E = c.econ, P = E.prices, PP = E.pprod, prod = E.prod;
+  const E = c.econ;
   const provs = c._provs || provincesOf(game, c.id);
   let bestAny = null, bestAnyW = -1, bestTown = null, bestTownW = -1;
   const resBest = {}, resBestW = {};
@@ -2580,8 +2985,18 @@ function buildingProspects(game, c) {
     const tw = (p.pop - p.pops.peasants) * link;
     if (tw > bestTownW && p.pops.peasants > 1500) { bestTownW = tw; bestTown = p; }
     if (p.res) {
+      let used = null;
       for (const r in p.res) {
-        if ((resBestW[r] == null || w > resBestW[r]) && resourceFree(p, r) > 0) {
+        if (resBestW[r] != null && w <= resBestW[r]) continue;
+        if (!used) {
+          used = {};
+          const bs = p.buildings;
+          for (let bi = 0; bi < bs.length; bi++) {
+            const br = BUILDINGS[bs[bi].t].res;
+            if (br) used[br] = (used[br] || 0) + bs[bi].level;
+          }
+        }
+        if ((p.res[r] || 0) - (used[r] || 0) > 0) {
           resBestW[r] = w; resBest[r] = p;
         }
       }
@@ -2591,16 +3006,17 @@ function buildingProspects(game, c) {
   // Services under construction (14m step 1): a bank going up will take customers too.
   const building = {};
   for (const pr of E.projects) if (BUILDINGS[pr.t].kind === 'Services') building[pr.t] = (building[pr.t] || 0) + 1;
+  const matIdx = buildMatIndex(c);
   for (let i = 0; i < BUILDING_KEYS.length; i++) {
     const t = BUILDING_KEYS[i], def = BUILDINGS[t];
-    out[i] = prospectOf(c, t, def.res ? (resBest[def.res] || null) : def.kind === 'Services' ? (bestTown || bestAny) : bestAny, building[t] || 0);
+    out[i] = prospectOf(c, t, def.res ? (resBest[def.res] || null) : def.kind === 'Services' ? (bestTown || bestAny) : bestAny, building[t] || 0, matIdx);
   }
   return out;
 }
 
 // What one more level of a building would earn its owners where investors would put it (buildingProspects; `going`:
 // how many of its kind are already going up, which a service counts against its customers).
-function prospectOf(c, t, prov, going) {
+function prospectOf(c, t, prov, going, knownMat) {
   const E = c.econ, P = E.prices, PP = E.pprod, prod = E.prod, def = BUILDINGS[t];
   let rev = 0, cost = 0;
   // A new works is fitted with the best method its owners can use (14j); a new level of a works already
@@ -2609,8 +3025,8 @@ function prospectOf(c, t, prov, going) {
   // Orders that go unfilled draw investors (the price is expected to hold, and buyers queue), and inputs the
   // market cannot supply count as dearer than their price: a tool works where steel is short pays less (14j).
   // A boost (fertilizer, explosives, 14l) adds output as far as it can be had, and is bought only so far.
-  const fm = E.fulfillS || E.fulfill;
-  const ins = inputsOf(E, rec.key), bk = boostOf(ins, E.fulfill);
+  const fm = E.fulfillS || E.fulfill, ful = E.fulfill;
+  const ins = inputsOf(E, rec.key), bk = boostOf(ins, ful);
   // A power station sells to the load there is and the load that waits for it (14j step 3): the power drawn
   // now and the power works would draw if they could fit motors (E.powWant), against what the stations
   // standing and going up can send out, and this one more. It burns only for what it would sell.
@@ -2625,24 +3041,29 @@ function prospectOf(c, t, prov, going) {
     powP = GOODS.power.base * clamp(Math.pow((want + 1e-6) / Math.max(1e-9, cap), ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
     if (cp > 0) powP = Math.min(powP, cp);
   }
-  for (const g in rec.out) {
-    if (def.power) rev += rec.out[g] * powP * load;
+  const outList = rec._outList;
+  for (let oi = 0; oi < outList.length; oi++) {
+    const g = outList[oi][0], q = outList[oi][1];
+    if (def.power) rev += q * powP * load;
     // A service sells only to the customers there are: where shops stand half empty, a new one would too; and it
     // counts the shops already going up and its own counter, so a town short of banks does not get ten at once.
     else if (LOCAL_GOODS[g]) {
-      const more = (going + 1) * rec.out[g] * prod;
-      rev += rec.out[g] * PP[g] * bk * Math.min(E._invCf && E._invCf[g] != null ? E._invCf[g] : 1, E.D[g] > 0 ? E.D[g] / Math.max(1e-9, E.S[g] + more) : 0);
+      const more = (going + 1) * q * prod;
+      rev += q * PP[g] * bk * Math.min(E._invCf && E._invCf[g] != null ? E._invCf[g] : 1, E.D[g] > 0 ? E.D[g] / Math.max(1e-9, E.S[g] + more) : 0);
     }
     // Investors read the stockrooms: where unsold goods pile up and output is cut, a new plant would sell less.
-    else rev += rec.out[g] * PP[g] * invCutOf(E, g) * bk * Math.sqrt(1 / Math.max(0.4, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
+    else rev += q * PP[g] * invCutOf(E, g) * bk * Math.sqrt(1 / Math.max(0.4, Math.min(1, fm[g] ?? ful[g] ?? 1)));
   }
   // What a works can do without (carriage; a service's own inputs) is not counted dearer when short.
-  for (const g in ins) cost += ins[g] * P[g] * load * (BOOST_GOODS[g] ? (E.fulfill[g] ?? 1) : SOFT_GOODS[g] || def.kind === 'Services' ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
+  // Far from the market, carriage costs more (13f step 2): investors see it in the province they weigh.
+  const haul = prov && typeof haulFactor === 'function' ? haulFactor(prov) : 1;
+  const isSvc = def.kind === 'Services';
+  for (const g in ins) cost += ins[g] * P[g] * load * (g === 'transport' ? haul : 1) * (BOOST_GOODS[g] ? (ful[g] ?? 1) : SOFT_GOODS[g] || isSvc ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? ful[g] ?? 1)));
   const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
-  const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(rec.i);
-  const g0 = Object.keys(def.out)[0];
+  const price = constructionCost(c, t, false, knownMat) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(rec.i);
+  const g0 = def._g0;
   // What the owners keep: value added less the going wage of the hands it would hire (the labor market).
-  const wageBill = E.wageW > 0 ? E.wageW * wageHeadsPerLevel(rec, null, 1) : va * (def.labShare || ECON.LABOR_SHARE);
+  const wageBill = E.wageW > 0 ? E.wageW * rec._wageHeads * hoursHands(c) : va * (def.labShare || ECON.LABOR_SHARE);
   const own = va - wageBill;
   return { t, m: rec.i, prov, va, cost: price, roi: yearlyOf(va) / price, ownRoi: yearlyOf(own) / price, scarcity: P[g0] / GOODS[g0].base, going, reason: prov ? null : def.res ? `No free ${RES_INFO[def.res].toLowerCase()}` : 'No province' };
 }
@@ -2686,6 +3107,54 @@ function powerSpare(game, c) {
   }
   return s;
 }
+// Homes wired to the mains (wave 2 brief 12): once Electrification is known, the electricity companies wire a
+// nation's homes street by street, at most HOME_POWER.WIRE of them a year, and only as far as the stations
+// standing have power to spare for them after the works (spare: what powerSpare leaves once the works fitting
+// motors this month are counted). E.homeWired is the share wired; a wired home stays wired, and when the
+// stations cannot carry the load it goes dark with the rest (the market rations power, clearLocalGood).
+// Returns the power the homes waiting to be wired within the year would draw beyond what the stations standing
+// and going up could give them: customers for a new station (E.powWant). Also tells the player of blackouts.
+function wireHomes(game, c, spare) {
+  const E = c.econ;
+  blackouts(game, c);
+  if (!(typeof hasTech === 'function' && hasTech(c, 'electrification'))) return 0;
+  const w = E.homeWired || 0, a = E.homeAppl || 0, gr = NEEDS.luxury.find(x => x.grid);
+  // What every comfort-buying home would draw on the mains with light alone, and the power to spare now.
+  const light = (E._dL || 0) * gr.q;
+  if (!(light > 0)) return 0;
+  let now = Math.max(0, Math.min(spare, (E.powCap || 0) - ((E.D && E.D.power) || 0)));
+  // More homes wired, as far as the power allows: each draws light, and appliances where the wired homes have them.
+  const per = light * homeAppliances(c), room = Math.min(1 - w, perYear(HOME_POWER.WIRE));
+  const add = per > 0 ? Math.min(room, now / per) : 0;
+  if (add > 0) { E.homeWired = Math.min(1, w + add); now -= add * per; }
+  let wait = Math.max(0, Math.min(1 - w, HOME_POWER.WIRE) * per - Math.max(0, spare));
+  // Appliances in the wired homes, once Electronics is known: each such home draws APPLIANCES - 1 times more.
+  if (typeof hasTech === 'function' && hasTech(c, 'electronics') && a < 1 && E.homeWired > 0) {
+    const more = light * E.homeWired * (HOME_POWER.APPLIANCES - 1), roomA = Math.min(1 - a, perYear(HOME_POWER.WIRE));
+    const addA = more > 0 ? Math.min(roomA, now / more) : 0;
+    if (addA > 0) E.homeAppl = Math.min(1, a + addA);
+    wait += Math.max(0, Math.min(1 - a, HOME_POWER.WIRE) * more - Math.max(0, spare - add * per));
+  }
+  return wait;
+}
+// Blackouts: where the stations meet less than HOME_POWER.DARK of the load, homes, trams and works go dark by
+// turns. The player hears of it when it begins and when the lights come back, with the reason: the load has
+// outgrown the stations, or the stations lack the coal or oil to run (an embargo, a strike, a war).
+function blackouts(game, c) {
+  const E = c.econ, f = E.fulfill && E.fulfill.power != null ? E.fulfill.power : 1;
+  if (!(E.D && E.D.power > 0) || !(E.homeWired > 0 || E.dark)) return;
+  if (!E.dark && f < HOME_POWER.DARK) {
+    E.dark = 1;
+    if (c.id === game.player) {
+      const fuelShort = E._powCap0 > 0 && E._powCap < E._powCap0 * 0.95;
+      const why = fuelShort ? `the stations lack the ${(E.fulfill.coal ?? 1) <= (E.fulfill.fuel ?? 1) ? 'coal' : 'fuel oil'} to run` : 'the load has outgrown the stations';
+      logNews(game, `Blackouts: the power stations meet only ${Math.round(f * 100)}% of the load, and ${why}. Homes, trams and works go dark by turns.`, 'econ', [c.id]);
+    }
+  } else if (E.dark && f > HOME_POWER.LIT) {
+    E.dark = 0;
+    if (c.id === game.player) logNews(game, 'The lights are back on: the power stations meet the load again.', 'econ', [c.id]);
+  }
+}
 // The owners' return a month per level of a works at full staff, working by method m: what it sells for, less
 // what it buys (each input dearer the less of it the market can supply: owners do not fit machines that would
 // stand idle for want of tools or fuel), less the hands it needs at the nation's pay per head (or the minimum
@@ -2697,30 +3166,34 @@ function powerSpare(game, c) {
 function methodReturn(c, m, hope) {
   const E = c.econ, PP = E.pprod, PC = E.prices;
   if (!PP || !PC || !E.fulfill) return null;
-  const f = E.fulfillS || E.fulfill;
+  const f = E.fulfillS || E.fulfill, ful = E.fulfill;
   let rev = 0, cost = 0, run = 1;
-  for (const g in m.out) rev += m.out[g] * PP[g];
+  const outList = m._outList;
+  for (let oi = 0; oi < outList.length; oi++) rev += outList[oi][1] * PP[outList[oi][0]];
   const noPower = !(E.powCap > 0);
-  const ins = inputsOf(E, m.key), kind = BUILDINGS[m.t].kind, fOf = g => m.out[g] ? 1 : g === 'power' && noPower ? (hope ? 1 : 0.25) : Math.max(0.25, Math.min(1, f[g] ?? E.fulfill[g] ?? 1));
+  const ins = inputsOf(E, m.key), kind = BUILDINGS[m.t].kind;
+  const fOf = g => m.out[g] ? 1 : g === 'power' && noPower ? (hope ? 1 : 0.25) : Math.max(0.25, Math.min(1, f[g] ?? ful[g] ?? 1));
   for (const g in ins) cost += ins[g] * PC[g] / fOf(g);
   // How fully the works would run on what the market can supply, as tickProduction runs it: short of a
   // material, or of the fuel that drives machines, it stands part idle; short of spare parts, its machines
   // break down (as many as stay broken in the long run, wearAt).
   const fs = fuelShare(E, m);
-  for (const g in m.in) {
+  const inList = m._inList;
+  for (let ii = 0; ii < inList.length; ii++) {
+    const g = inList[ii][0];
     if (BOOST_GOODS[g]) continue;
     const fg = g === 'fuel' ? fs * fOf('fuel') + (1 - fs) * fOf('coal') : fOf(g);
     if (SOFT_GOODS[g]) run *= 1 - SOFT_GOODS[g] * (1 - fg);
     else if (m.i > 0 && g === 'tools') run *= 1 - wearAt(fg);
     else if (SUPPORT_GOODS[g] && kind !== 'Industry' && !(m.i > 0 && g === 'fuel')) run *= 0.6 + 0.4 * fg;
-    else run = Math.min(run, fg);
+    else if (fg < run) run = fg;
   }
   const va = (rev - cost) * run * (E.prod || 1), F = minWageFloor(c);
   if (!_ALL_FILLED) { _ALL_FILLED = {}; for (const t of POP_KEYS) _ALL_FILLED[t] = 1; }
   let wages;
-  if (E.wageW > 0) wages = E.wageW * wageHeads(m.jobs);
-  else { const M = econModelOf(c); wages = Math.max(0, va) * (BUILDINGS[m.t].kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE) * m.labF; }
-  return va - Math.max(wages, F > 0 ? minWageBill(F, m, _ALL_FILLED, 1) : 0);
+  if (E.wageW > 0) wages = E.wageW * m._wageHeads * hoursHands(c);
+  else { const M = econModelOf(c); wages = Math.max(0, va) * (kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE) * m.labF; }
+  return va - Math.max(wages, F > 0 ? minWageBill(F, m, _ALL_FILLED, 1, hoursHands(c)) : 0);
 }
 // The method owners would choose for each building type today, and every method's return. E._bestM is the
 // method a new works is fitted with; E._bestAny the best of all a works could retool to, electric drive
@@ -2729,15 +3202,18 @@ function methodReturn(c, m, hope) {
 function bestMethods(game, c) {
   const E = c.econ, best = {}, any = {}, non = {}, rets = {};
   const spare = powerSpare(game, c) > 0;
-  for (const t of BUILDING_KEYS) {
-    const ms = BUILDINGS[t].methods;
+  for (let bi0 = 0; bi0 < BUILDING_KEYS.length; bi0++) {
+    const t = BUILDING_KEYS[bi0], ms = BUILDINGS[t].methods;
     if (ms.length < 2) continue;
     let bi = 0, br = -Infinity, ni = 0, nr = -Infinity;
-    const r = rets[t] = ms.map(m => methodReturn(c, m, true));
+    const r = rets[t] = new Array(ms.length);
     for (let i = 0; i < ms.length; i++) {
-      if (r[i] == null || !methodOpen(c, ms[i])) continue;
-      if (r[i] > br) { br = r[i]; bi = i; }
-      if (!ms[i].in.power && r[i] > nr) { nr = r[i]; ni = i; }
+      if (i > 0 && !methodOpen(c, ms[i])) continue;
+      const ri = methodReturn(c, ms[i], true);
+      r[i] = ri;
+      if (ri == null) continue;
+      if (ri > br) { br = ri; bi = i; }
+      if (!ms[i].in.power && ri > nr) { nr = ri; ni = i; }
     }
     any[t] = bi; non[t] = ni;
     best[t] = ms[bi].in.power && !spare ? ni : bi;
@@ -2753,6 +3229,7 @@ function adoptMethods(game, c) {
   const ownersOk = ownersAllowed(c);
   const busy = new Set((E.retools || []).map(r => r.prov + ':' + r.t));
   const prod = E.prod || 1;
+  const matIdx = buildMatIndex(c);
   for (const p of c._provs || provincesOf(game, c.id)) {
     if (p.occ != null) continue;
     for (const b of p.buildings) {
@@ -2767,17 +3244,19 @@ function adoptMethods(game, c) {
       if (E._bestAny[b.t] == null || b.level < 1 || busy.has(p.id + ':' + b.t)) continue;
       const r = rets[b.t];
       // A works on motors where no station stands earns what it earns standing idle, not what it hopes for.
-      const rc = from.in.power && !(E.powCap > 0) ? methodReturn(c, from) : r[cur];
+      const rc = from.in.power && !(E.powCap > 0) ? methodReturn(c, from) : (r[cur] != null ? r[cur] : methodReturn(c, from, true));
       const state = !ownersOk || (b.stateLvl || 0) * 2 >= b.level;
       const mk = to => {
         if (to == null || to === cur) return null;
         const gain = r[to] - (rc == null ? 0 : rc);
         if (!(gain > 0) || gain < Math.abs(rc || 0) * RETOOL.GAIN) return null;
-        const k = retoolRate(from, ms[to]), cost = k * constructionCost(c, b.t, state) * b.level;
+        const k = retoolRate(from, ms[to]), cost = k * constructionCost(c, b.t, state, matIdx) * b.level;
         if (cost > yearlyOf(gain * b.level) * RETOOL.PAYBACK) return null;
         return { p, b, to, k, cost, pool: state ? 'statePool' : 'investPool', score: gain * b.level / cost };
       };
-      const o = mk(E._bestAny[b.t]);
+      let o = mk(E._bestAny[b.t]);
+      // Trams only in towns: in the countryside the best the carriers can do without them (wave 2 brief 12).
+      if (o && !methodFits(ms[o.to], p)) o = methodFits(ms[E._bestN[b.t]], p) ? mk(E._bestN[b.t]) : null;
       if (!o) continue;
       // Fitting motors needs a station with the power to spare: where there is none the owners take the best
       // they can have without the wires (o.alt), and are counted among the customers a new station would find.
@@ -2802,6 +3281,9 @@ function adoptMethods(game, c) {
     E.retools.push(r);
     started++;
   }
+  // Homes are wired to the mains as the stations have power to spare (wave 2 brief 12); the homes waiting for
+  // the wires are customers a new station would find too.
+  want += wireHomes(game, c, spare) + (E.elecWait || 0);
   // The power works would draw if a station could give it (investors read it, prospectOf).
   if (want > 0 || E.powWant) E.powWant = want;
   // This month's payments, shared among the works under way that each fund pays for.
@@ -2849,7 +3331,7 @@ function runRetools(game, c) {
     // The works' smoothed value added starts from what the new method makes, so pay per head does not dip.
     const pv = E._pva, to0 = recipeOf(b);
     if (pv && pv[from.key] > 0 && pv[to0.key] > 0 && b.vaS != null) b.vaS *= pv[to0.key] / pv[from.key];
-    const to = recipeOf(b), heads = j => Object.values(j).reduce((a, x) => a + x, 0);
+    const to = recipeOf(b), hh = hoursHands(c), heads = j => levelHeads(j, hh);
     if (c.id === game.player && from !== to) told.push({ b, p, from, to, d: (heads(to.jobs) - heads(from.jobs)) * b.level * b.active });
     return false;
   });
@@ -2871,6 +3353,9 @@ function invest(game, c, kind) {
   const E = c.econ;
   const pool = kind === 'private' ? 'investPool' : 'statePool';
   if (!(E[pool] > 0)) return;
+  const matIdx = buildMatIndex(c), m = econModelOf(c);
+  const minCost = MIN_BUILD_COST * matIdx * Math.min(1, m.indBuildMult || 1) * DESIGNATIONS.sez.buildCost;
+  if (E[pool] < minCost) return;
   const isPriv = kind === 'private';
   let opts = null;
   for (let tries = 0; tries < 12; tries++) {
@@ -2888,10 +3373,11 @@ function invest(game, c, kind) {
     if (E[pool] < best.cost) return;
     E[pool] -= best.cost;
     startProject(game, c, best.t, best.prov, best.cost, kind, best.m);
+    if (E[pool] < minCost) return;
     // A station just ordered will carry part of the load the next one counted on: look at them all again.
     if ((BUILDINGS[best.t].res && pendingFor(c, best)) || BUILDINGS[best.t].power) opts = null;
     // A service just ordered changes what the next one would sell (14m step 1): look at that one again.
-    else if (BUILDINGS[best.t].kind === 'Services') opts[opts.indexOf(best)] = prospectOf(c, best.t, best.prov, best.going + 1);
+    else if (BUILDINGS[best.t].kind === 'Services') opts[opts.indexOf(best)] = prospectOf(c, best.t, best.prov, best.going + 1, matIdx);
   }
 }
 
@@ -2963,8 +3449,13 @@ function projectCost(game, c, t, prov) {
 // can use today; machines cost RETOOL.COST more than hand work, on every path that builds.
 function levelMethod(c, prov, t) {
   const there = prov && prov.buildings && prov.buildings.find(x => x.t === t);
-  return there ? there.m || 0 : (c.econ._bestM && c.econ._bestM[t]) || 0;
+  if (there) return there.m || 0;
+  const m = (c.econ._bestM && c.econ._bestM[t]) || 0;
+  // A method for towns only (trams) is not fitted in the countryside: the best without the wires there.
+  return prov && !methodFits(BUILDINGS[t].methods[m], prov) ? (c.econ._bestN && c.econ._bestN[t]) || 0 : m;
 }
+// Whether a method can be worked in a province: trams need a town (wave 2 brief 12, METHOD_OWN).
+function methodFits(m, p) { return !m || !m.town || !p || !p.pop || (typeof urbanPop === 'function' ? urbanPop(p) / p.pop : 1) >= m.town; }
 function methodCostFactor(m) { return m > 0 ? 1 + RETOOL.COST : 1; }
 
 // Where a queued order would be built now: the province the player chose, else the ministries' choice.
@@ -3060,7 +3551,7 @@ function cancelProject(game, index) {
 // Aggregate buildings across a nation for display.
 function nationalIndustry(game, c) {
   const out = {};
-  const planned = !ownersAllowed(c);
+  const planned = !ownersAllowed(c), hh = hoursHands(c);
   for (const t of BUILDING_KEYS) out[t] = { t, levels: 0, stateLevels: 0, employed: 0, jobs: 0, va: 0, output: 0, active: 0, machine: 0, byMethod: {} };
   for (const p of game.world.provinces) {
     if (p.owner !== c.id) continue;
@@ -3070,7 +3561,7 @@ function nationalIndustry(game, c) {
       if (b.m) o.machine += b.level;
       o.byMethod[def.name] = (o.byMethod[def.name] || 0) + b.level;
       o.stateLevels += planned ? b.level : Math.min(b.level, b.stateLvl || 0);
-      const jobs = Object.values(def.jobs).reduce((a, x) => a + x, 0) * b.level;
+      const jobs = levelHeads(def.jobs, hh) * b.level;
       o.jobs += jobs;
       o.employed += jobs * b.active * (b.staff === undefined ? 1 : b.staff);
       o.va += b.va * b.level;
@@ -3091,7 +3582,7 @@ function methodSummary(game, c, t, o) {
   if (o && o.levels) lines.push('Run by: ' + Object.keys(o.byMethod).map(n => `${n} ${Math.round(o.byMethod[n] / o.levels * 100)}%`).join(', ') + '.');
   const rets = E._pva ? ms.map(m => methodReturn(c, m)) : null;
   for (let i = 0; i < ms.length; i++) {
-    const m = ms[i], open = methodOpen(c, m), heads = Object.values(m.jobs).reduce((a, x) => a + x, 0);
+    const m = ms[i], open = methodOpen(c, m), heads = Math.round(levelHeads(m.jobs, hoursHands(c)));
     lines.push(`${m.name}: ${heads} hands a level${i ? `, ${Math.round((m.out[Object.keys(m.out)[0]] / ms[0].out[Object.keys(ms[0].out)[0]] - 1) * 100)}% more output` : ''}${open ? (rets && rets[i] != null ? `, owners earn ${fmtFlow(rets[i] / 1e6)} a level a month` : '') : ` (needs ${typeof TECHS !== 'undefined' && TECHS[m.tech] ? TECHS[m.tech].name : m.tech})`}.`);
   }
   const best = E._bestM && E._bestM[t];

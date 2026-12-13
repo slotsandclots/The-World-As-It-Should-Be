@@ -178,6 +178,8 @@ Object.assign(UI, {
     let h = `<div class="card"><h3>${icon('ledger', 16)} Credit and the business cycle</h3>
       <p class="small muted" style="margin-top:0"><b>${esc(LAW_CATS.banking.opts[law].name)}</b>: ${BANKING_INFO[law]} Businesses borrow to build when confidence is high and money is cheap; new capacity arrives later, often after demand has peaked, and debts that outrun profits end in bankruptcies.</p>`;
     if (E.rescue && E.rescue.then) h += this.sinceChoiceHtml(c, g, E.rescue, `We chose to ${RESCUE_OPTS[E.rescue.choice].name.toLowerCase()}`);
+    // A firm too big to fail that is failing (14b step 6): the government's decision waits here too.
+    if (typeof firmsAwaitingRescue === 'function') for (const f of firmsAwaitingRescue(c)) h += `<div class="alert bad"><b>${esc(f.name)} is failing:</b> it cannot pay its banks, and it is too big to let go without a decision. <button class="danger" data-act="firmrescue" data-id="${f.id}" style="margin-left:6px">Decide: bail it out, nationalize it or let it fail</button></div>`;
     if (E.bankCrisis > 0) {
       const R = E.rescue && E.rescue.at === E.lastCrisis ? E.rescue : null;
       h += `<div class="alert bad"><b>Banking crisis:</b> lending is frozen for about ${Math.ceil(E.bankCrisis)} more months. ${rescueOpen(c) ? '<button class="danger" data-act="bankrescue" style="margin-left:6px">Decide: bail out, nationalize or let them fail</button>' : R ? `In ${gameDate(g, R.month)} the government chose to <b>${esc(RESCUE_OPTS[R.choice].name.toLowerCase())}</b>.` : ''}</div>`;
@@ -514,7 +516,10 @@ Object.assign(UI, {
       else barg = line(`At today's pay the floor would be $${(O.floor * 1000).toFixed(0)} a month, ${pct(O.share)} of the average wage in businesses ($${(O.avg * 1000).toFixed(0)}). Where a business's lowest-paid job earns less, its bill is lifted out of profits. Private businesses that cannot pay it from what they make lay off and in time close; state plants pay what they can and keep running.`,
         O.lifted > 0 ? `<span class="good">${pct(O.lifted / Math.max(1, O.low))} would earn more</span>, ${pct(O.extra, 1)} of output in extra pay${O.squeezed > 0 ? `; <span class="bad">${hands(O.squeezed)} work in businesses that would lay off</span>` : ''}` : 'no job pays below it today');
     }
-    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}${this.firmsOnLawHtml ? this.firmsOnLawHtml(c, cat, opt) : ''}</div>`;
+    // The services' people (middleclass.js): what the law does to their takings and pay, and which group they sway.
+    const svc = typeof svcLawStakes === 'function' ? svcLawStakes(c, cat, opt).slice(0, 4) : [];
+    const svcH = svc.length ? `<div class="small" style="margin-top:3px" title="From this month's books of the shops, carriers, banks, doctors' practices and servants' registries. Each group weighs the change in its members' income by their share of its clout.">🛒 <b>Shops and offices:</b> ${svc.map(x => `${esc(x.who)} (${fmtPopPlain(x.n)}${x.f ? `, with the ${esc(FACTIONS[x.f].name.toLowerCase())}` : ''}) <span class="${x.d > 0 ? 'good' : 'bad'}">${x.role === 'owners' ? 'takings' : 'pay'} ${fmtSigned(x.d * 100, 0)}%</span>`).join('; ')}</div>` : '';
+    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}${svcH}${this.firmsOnLawHtml ? this.firmsOnLawHtml(c, cat, opt) : ''}</div>`;
   },
 
   // ------------------------------------------------------------------ ledger
@@ -755,6 +760,23 @@ Object.assign(UI, {
         ${ch.role === 'dissident' ? bar('Following', ch.popularity, { invert: true, tip: 'A popular dissident fuels unrest and may lead a revolution.' }) : ''}
         <div class="pact-row">${charActionList(g, c, ch, acts).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: charBtnCls(a.id) })).join('')}</div></div></div>`;
     }
+    return h + '</div>' + this.prisonsHtml(c, g);
+  },
+
+  // Political prisoners (crackdown.js): the named ones, and the many held for each movement.
+  prisonsHtml(c, g) {
+    const named = c.prisoners || [], held = typeof jailTotal === 'function' ? jailTotal(c) : 0;
+    if (!named.length && held < 1) return '';
+    const per = Object.keys(c.jail || {}).filter(k => c.jail[k].n >= 1).map(k => `${fmtPop(c.jail[k].n)} of the ${esc(MOVEMENTS[k] ? MOVEMENTS[k].name : k)}`);
+    let h = `<div class="card" data-card="prisons"><h3>Political prisoners</h3><p class="small muted">${held >= 1 ? `${fmtPop(held)} people are held for their politics (${per.join(', ')}). They are fed at the state's cost; while they are held their cells stay broken and their movement stays angry. Sentences run about two years; some die inside. ` : ''}A new order that is freer, or that is the prisoners' own, opens the prisons.</p>`;
+    for (const ch of named) {
+      const J = ch.jail || {}, yrs = Math.floor((g.month - (J.since || g.month)) / RHYTHM.YEAR), mos = (g.month - (J.since || g.month)) % RHYTHM.YEAR;
+      const what = J.k === 'officers' ? 'Officer' : MOVEMENTS[J.k] ? `Of the ${MOVEMENTS[J.k].name}` : 'Dissident';
+      h += `<div class="person rich"><div class="person-top"><div class="pp">${portraitSVG(ch, { size: 50, gov: c.gov })}</div><div class="phead">
+        <div class="ptitle">Prisoner · ${esc(what)}</div><div><b>${esc(ch.name)}</b>, ${ch.age}</div>
+        <div class="small muted">Held ${yrs ? `${yrs} year${yrs === 1 ? '' : 's'} ` : ''}${mos} month${mos === 1 ? '' : 's'}${J.p != null && g.world.provinces[J.p] ? `, taken in ${esc(g.world.provinces[J.p].name)}` : ''}</div></div></div>
+        <div class="pact-row">${charActionList(g, c, ch, ['release']).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: 'small' })).join('')}</div></div>`;
+    }
     return h + '</div>';
   },
 
@@ -848,7 +870,16 @@ Object.assign(UI, {
     h += this.woundHtml(c, g);
     h += this.movementsHtml(c);
     h += this.regionsHtml(c, g);
-    h += `<div class="card"><h3>Domestic actions</h3><p class="small muted">Each action costs what it costs and can be repeated only after a wait, shown on its button; our mandate shortens or stretches the waits.</p><div class="actions">`;
+    h += `<div class="card"><h3>Domestic actions</h3><p class="small muted">Each action costs what it costs and can be repeated only after a wait, shown on its button; our mandate shortens or stretches the waits. A crackdown, a purge and a state of emergency are carried out by paid men over months.</p>`;
+    if (typeof crackdownLine === 'function') {
+      const ops = [];
+      if (c.crackdown) ops.push(`<div class="small bad" style="margin:4px 0"><b>${esc(crackdownLine(g, c))}.</b> ${fmtPop(c.crackdown.police)} police at work, ${fmtMoney(c.crackdown.spent)} paid so far${c.crackdown.dead >= 1 ? `; ${fmtPop(c.crackdown.dead)} killed in clashes` : ''}. <button class="micro danger" data-act="haltcrackdown">Call it off</button></div>`);
+      if (c.purge) ops.push(`<div class="small bad" style="margin:4px 0"><b>${esc(purgeLine(g, c))}.</b> <button class="micro danger" data-act="haltpurge">Call it off</button></div>`);
+      if (c.counterBid) ops.push(`<div class="small bad" style="margin:4px 0"><b>${esc(counterBidLine(g, c))}.</b></div>`);
+      if (c.emergency && c.emergencyOp) ops.push(`<div class="small warn" style="margin:4px 0"><b>${esc(emergencyLine(g, c))}.</b> ${fmtMoney(c.emergencyOp.spent)} paid so far.</div>`);
+      h += ops.join('');
+    }
+    h += '<div class="actions">';
     for (const { a, reason } of domesticActionList(g, c)) h += this.actionBtn(c, 'dom', a, reason);
     h += '</div></div>';
     h += this.piesCard(c, g, 'Who holds power', [['clout', 'clout'], ['seats', 'seats', { half: true }]]);
@@ -1039,11 +1070,20 @@ Object.assign(UI, {
     const me = tradeOf(g, c.id), them = tradeOf(g, t.id);
     const out = me.to[t.id] || { v: 0, goods: {} }, inn = me.from[t.id] || { v: 0, goods: {} };
     const top = gs => goodsShares(gs) || '—';
-    if (!out.v && !inn.v) return `<div class="card small"><h3>Trade</h3><p class="muted">We do not trade with ${esc(t.name)}${t.trade.includes(c.id) ? '' : ': there is no trade agreement, and neither of us sells what the other buys on the world market'}.</p></div>`;
+    const held = typeof embargoesBy === 'function' ? embargoesBy(g, c.id).filter(e => e.on === t.id) : [];
+    if (!out.v && !inn.v) return `<div class="card small"><h3>Trade</h3><p class="muted">We do not trade with ${esc(t.name)}${atWarWith(g, c.id, t.id) ? ': we are at war' : held.length ? ': our embargo stops it' : t.trade.includes(c.id) ? '' : ': there is no trade agreement, and neither of us sells what the other buys on the world market'}.</p>${held.map(e => `<div class="es-row"><span>Our embargo: ${esc(GOODS[e.g].name.toLowerCase())}</span><span>${this.embargoBtns(c, g, t, e.g)}</span></div>`).join('')}</div>`;
     // Goods where one side relies on the other for a large share of its imports.
     const dep = (who, from) => Object.entries(from.goods).map(([k, v]) => [k, v / Math.max(1e-9, who.goodsIn[k] || 0)]).filter(x => x[1] >= 0.25).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, s]) => `${pct(s)} of ${esc(GOODS[GOOD_KEYS[k]].name.toLowerCase())}`).join(', ');
     const ours = dep(me, inn), theirs = dep(them, out);
-    return `<div class="card"><h3>Trade with ${esc(t.name)}</h3>
+    // Embargoes between us (embargo.js): what they cut off from us, and the goods we sell them, each with its buttons.
+    let emb = '';
+    if (typeof embargoesBy === 'function') {
+      const against = embargoesOn(g, c.id).filter(e => e.by === t.id);
+      if (against.length) emb += `<p class="small bad" style="margin:4px 0 0">They embargo ${against.map(e => esc(GOODS[e.g].name.toLowerCase())).join(', ')} to us.</p>`;
+      const gks = [...new Set(Object.entries(out.goods).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => GOOD_KEYS[k]).concat(embargoesBy(g, c.id).filter(e => e.on === t.id).map(e => e.g)))];
+      if (gks.length && !atWarWith(g, c.id, t.id)) emb += `<div class="small" style="margin-top:6px"><b>Embargo what we sell them</b>${gks.map(gk => `<div class="es-row"><span>${goodIcon(gk, 13)} ${esc(GOODS[gk].name)}${out.goods[GOOD_KEYS.indexOf(gk)] ? ` <span class="muted">${fmtFlow(out.goods[GOOD_KEYS.indexOf(gk)])}/mo</span>` : ''}</span><span>${this.embargoBtns(c, g, t, gk)}</span></div>`).join('')}</div>`;
+    }
+    return `<div class="card"><h3>Trade with ${esc(t.name)}</h3>${emb}
       <div class="kv small"><span>We sell them</span><span>${fmtFlow(out.v)}/mo · ${pct(out.v / Math.max(1e-9, me.out))} of our exports</span></div>
       <div class="small muted" style="margin:-2px 0 4px">${top(out.goods)}</div>
       <div class="kv small"><span>We buy from them</span><span>${fmtFlow(inn.v)}/mo · ${pct(inn.v / Math.max(1e-9, me.in))} of our imports</span></div>
@@ -1153,7 +1193,7 @@ Object.assign(UI, {
     const K = budgetForceCosts(g, c);
     const forceTip = `Legitimacy −${K.legit.toFixed(0)}, stability −${K.stab.toFixed(0)}${K.groups.length ? '; loyalty lost: ' + K.groups.map(x => `${x.name} −${x.drop.toFixed(0)}`).join(', ') : ''}. Forcing costs less with a strong mandate.`;
     return `${head} <span class="muted">· before ${house} for ${B.months} month${B.months === 1 ? '' : 's'}: ${lines}.</span>
-      <div class="small muted">Support ${sup}; ${eta}.${notice}</div>${voters}
+      <div class="small muted">Support ${sup}; ${eta}.${notice}</div>${voters}${typeof this.budgetLobbyHtml === 'function' ? this.budgetLobbyHtml(c, g) : ''}
       <div style="margin-top:6px"><button class="small" data-act="budgetact" data-a="force" title="${esc(forceTip)}">${K.decree ? 'Decree the budget' : 'Force the budget through'}</button> <button class="small" data-act="budgetact" data-a="withdraw">Withdraw the bill</button></div>
       <div class="small muted">Forcing: ${esc(forceTip)}</div></div>`;
   },
@@ -1637,7 +1677,7 @@ Object.assign(UI, {
         ${typeof carryingCapacityOf === 'function' ? (() => { const cap = carryingCapacityOf(p, c), l = cap > 0 && Number.isFinite(cap) ? p.pop / cap : 0; return `<div class="kv" title="Sustainable province capacity from arable land, pasture, fisheries, territory, industry, and farm tech"><span>Carrying capacity</span><span class="${l > 0.9 ? 'bad' : l > 0.75 ? 'warn' : ''}">${fmtPop(cap)} <small class="muted">(${pct(l)})</small></span></div>`; })() : ''}
         <div class="kv"><span>Living standard</span><span>${provinceSol(p).toFixed(0)}</span></div>
         <div class="kv" title="The nation's unrest, as this province's own causes raise or lower it. Main causes here: ${esc((p._unrestWhy || []).map(x => x[0].toLowerCase()).join(', ') || 'none')}"><span>Unrest</span><span style="color:${statColor(provinceUnrest(g, p), true)}">${Math.round(provinceUnrest(g, p))} <small class="muted">(×${(p.unrestRel == null ? 1 : p.unrestRel).toFixed(2)} the nation)</small></span></div>
-        <div class="kv"><span>Literacy</span><span>${pct(p.lit)}</span></div>
+        <div class="kv"${p.sch && p.sch.q != null ? ` title="${esc(`Children of school age taught here: ${pct(p.sch.q)} (state schools ${pct(p.sch.qs || 0)}, church schools ${pct(p.sch.qc || 0)}, private schools ${pct(p.sch.qv || 0)}). Literacy follows them as they grow up.`)}"` : ''}><span>Literacy</span><span>${pct(p.lit)}${p.sch && p.sch.q != null ? ` <span class="muted">· ${pct(p.sch.q)} of children taught</span>` : ''}</span></div>
         <div class="kv"><span>Factory workforce</span><span>${pct(provinceIndustry(p))}</span></div>
       </div>
       ${typeof provinceEconHtml === 'function' ? provinceEconHtml(p) : ''}
@@ -1748,6 +1788,18 @@ Object.assign(UI, {
     return h;
   },
 
+  // The trains here (wave 2 brief 12): steam or electric, what they burn, and the offer to electrify the line.
+  elecLineHtml(g, c, p, own) {
+    const fmtQ = x => x >= 1000 ? (x / 1000).toFixed(1) + 'k' : x >= 10 ? x.toFixed(0) : x.toFixed(1);
+    const q = railCarried(p), under = (c.econ.lines || []).find(l => l.prov === p.id && l.kind === 'elec'), run = p.railRun == null ? 1 : p.railRun;
+    const burn = p.elec ? `${fmtQ(q * RAIL_RUN.POWER)} power a month` : `${fmtQ(q * RAIL_RUN.COAL)} coal a month`;
+    let h = `<div class="kv" title="The railway carries ${pct(Math.min(1, p.rail * RAIL_RUN.SHARE))} of the goods the farms, mines and works here make. Steam locomotives burn coal for it; on an electrified line electric locomotives draw power from the stations instead, about two fifths of the coal's work. The line fund pays for it after the upkeep. Trains short of coal or power, or unpaid, run less, and the line raises output here only as far as they run."><span>🚆 Trains</span><span class="${run < 0.95 ? 'warn' : ''}">${p.elec ? 'electric' : 'steam'} · ${burn}${run < 0.999 ? ` · ${pct(run)} running` : ''}${under ? ` <span class="warn">· electrifying, ${lineMonthsLeft(under)} months left</span>` : ''}</span></div>`;
+    if (!own || under || p.elec) return h;
+    const o = elecOffer(g, c, p);
+    if (o.blocked) return h;
+    return h + `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="elec" data-prov="${p.id}" title="Overhead wires, substations and electric locomotives: steel, machinery and cement, paid from the line fund, then the state investment fund, then the treasury. The trains then draw power from the stations in place of coal, saving about ${fmtMoney(o.gain / 1e6)} a year at today's prices (${pct(o.roi)} a year on the cost). The stations must have the power to spare.">Electrify the line · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">saves ${fmtMoney(o.gain / 1e6)}/yr</span></div>`;
+  },
+
   // Railways and ports (infra.js): the levels here, what is being built, and for our own provinces what
   // the next level costs, how long it takes and what it would add a year.
   linesHtml(g, c, p, own) {
@@ -1759,7 +1811,19 @@ Object.assign(UI, {
       if (!own || under) continue;
       const o = lineOffer(g, c, p, k);
       if (o.blocked) continue;
-      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''} (${pct(o.roi)} a year on the cost).${k === 'rail' ? ' A railway also shortens the journeys of people moving to and from here.' : ''}">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}</span></div>`;
+      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''}${o.haulGain > 0 ? `, and ${fmtMoney(o.haulGain / 1e6)} a year less carriage for the works of the provinces it brings nearer the market` : ''} (${pct(o.roi)} a year on the cost).${k === 'rail' ? ' A railway also shortens the journeys of people moving to and from here.' : ''}">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}${o.haulGain > 0 ? ` · carriage −${fmtMoney(o.haulGain / 1e6)}/yr` : ''}</span></div>`;
+    }
+    // The line fund pointed at a province (step 2): the way there is built first.
+    if (own && typeof linePointWants === 'function' && p.id !== c.capital) {
+      const E = c.econ, at = E.linePoint != null ? g.world.provinces[E.linePoint] : null;
+      const provs = (c._provs || g.world.provinces).filter(x => x.owner === c.id);
+      const tip = `The ministries build the lines on the cheapest way from the capital to here first (a main line at both ends of every hop by land, a port at both ends of a sea passage), even where they pay less than elsewhere, paid from the line fund as usual. Once the way is built, they go back to building where lines pay best.${E.autoInvest ? '' : ' This works even with "let the ministries invest" off.'}`;
+      if (at && at.id === p.id) {
+        const left = linePointWants(g, c, provs) || [];
+        h += `<div class="kv" title="${esc(tip)}"><span>🧭 Line fund</span><span><span class="good">pointed here</span>${left.length ? ` · ${left.length} line${left.length > 1 ? 's' : ''} to go: ${esc(left.slice(0, 4).map(w => `${w.kind === 'rail' ? 'railway' : 'port'} in ${w.p.name}`).join(', '))}${left.length > 4 ? '…' : ''}` : ''} <button class="micro" data-act="pointlines" data-prov="-1">Stop</button></span></div>`;
+      } else {
+        h += `<div style="margin:2px 0 4px"><button class="small" data-act="pointlines" data-prov="${p.id}" title="${esc(tip)}">🧭 Point the line fund here</button>${at ? ` <span class="muted">(now pointed at ${esc(at.name)})</span>` : ''}</div>`;
+      }
     }
     // The way to the capital as people moving inside the country travel it (step 2: migration moves more
     // cheaply along lines): read from the state's reach paths (p._conn) and the migrants' rule (journeyEase).
@@ -1767,16 +1831,27 @@ Object.assign(UI, {
       const way = p._conn, e = journeyEase(way), sp = journeySpend(p, p, way);
       h += `<div class="kv" title="People who move inside the country (the jobless looking for work, the poor leaving for better places) travel the cheapest way over its roads, railways and the sea lanes between its ports. Up to ${MIGRATION.WAY_FREE} provinces of plain road puts no one off; beyond that, fewer of those who want to leave set out, more die on the road, and they spend more of their savings on the way. A railway at both ends of a hop cuts it to a third or less, so railways draw the jobless toward the jobs along them. Measured here to the capital."><span>🚶 The way to the capital</span><span class="${e < 0.8 ? 'warn' : ''}">${way.toFixed(1)} provinces of road · ${e >= 0.999 ? 'an easy journey' : `${pct(e)} of would-be movers set out`} · ${pct(sp)} of savings spent</span></div>`;
     }
+    // The price wedge for distance (step 2): far from the market at the capital, goods need more carriage.
+    if (p.id !== c.capital && p._conn != null && typeof haulFactor === 'function') {
+      const hf = haulFactor(p), carry = (p._carry || 0) * (hf - 1) * ((c.econ.prices && c.econ.prices.transport) || 0);
+      h += `<div class="kv" title="The national market sits at the capital. The farms, mines and works here send their goods there by carrier over the same way: within ${HAUL.FREE} provinces of plain road (much farther along a railway) carriage costs what it does anywhere; beyond, each province of road adds ${pct(HAUL.PER)} to the carriage they buy, up to ${HAUL.MAX} times (and that for a province with no way to the capital over our own land or by sea). The extra carriage is paid to carriers and leaves the owners and workers here less of what their goods fetch; investors weigh it before they build here. A railway here or on the way to the capital cuts it."><span>🚚 Carriage to market</span><span class="${hf > 1.5 ? 'warn' : ''}">${hf <= 1.001 ? 'at the usual rate' : `${hf.toFixed(2)}× the usual${carry > 0 ? ` · ${fmtMoney(yearlyOf(carry) / 1e6)}/yr more` : ''}`}</span></div>`;
+    }
     // The upkeep of the nation's lines (step 2): paid first from the line fund; unpaid, lines decay.
     if (own && c.econ.lineUpkeep && c.econ.lineUpkeep.yearly > 0) {
       const U = c.econ.lineUpkeep, sh = c.econ.lineShort || 0;
       h += `<div class="kv" title="Every railway and port level costs ${pct(INFRA.UPKEEP)} of its building cost a year to keep up, paid from the line fund (half the infrastructure budget) before new lines are started. When the fund cannot pay, the network decays: the least useful lines lose a level first."><span>🔧 Upkeep of our lines</span><span class="${sh > 0.05 ? 'warn' : ''}">${fmtMoney(U.yearly / 1e6)}/yr${sh > 0.05 ? ` · ${pct(sh)} unpaid: lines are decaying` : ' · paid'}</span></div>`;
     }
+    if ((p.rail || 0) > 0 && typeof elecOffer === 'function') h += this.elecLineHtml(g, c, p, own);
+    // The officials and doctors here (14m step 2, stateservices.js).
+    if (own && typeof officialsAt === 'function' && p.pops) {
+      const A = officialsAt(c, p), dr = healthWorkersAt(p);
+      h += `<div class="kv" title="Officials at their posts here, hired by what the administration and the police pay, against what the province needs to be run (a seat and more for each head). Control reads it. Doctors, nurses and orderlies work in the province's practices, paid by the health budget and by the people they treat."><span>Officials · doctors and nurses</span><span class="${A.staffed < 0.8 ? 'bad' : ''}">${fmtPop(A.serving)} of ${fmtPop(A.need)} · ${dr >= 1 ? fmtPop(dr) : 'none'}</span></div>`;
+    }
     // Control of the province (control.js): its level, the share of taxes collected, and why.
     if (typeof provControl === 'function' && p._control != null) {
       const ctl = provControl(p), r = provReach(p), parts = controlWhyText(g, c, p);
       const why = parts.length ? parts.map(x => esc(x.text) + (x.pts != null ? ` ${x.pts}` : '')).join(', ') : 'nothing holds it back: close to the capital, well run, its people belong and are calm';
-      h += `<div class="kv" title="How firmly the state holds this province, from five causes: the distance to the capital (railways and ports shorten it), the administration spread over the land, whether the people belong, the local mood, and the province's status. Below ${CONTROL.FULL}% the state collects less of the taxes owed (the people here keep the rest), finds fewer of its men on the registers to enlist, and its police reach fewer of the people when they crack down. Railways and ports, the police and administration budget, and officials schooled to staff the posts here raise it. The Control map mode shows it for every province."><span>🏛 Control</span><span class="${ctl < 60 ? 'bad' : ctl < CONTROL.FULL ? 'warn' : ''}">${Math.round(ctl)}% · ${pct(r)} of taxes collected</span></div>${ctl < CONTROL.FULL - 0.5 ? `<div class="small muted" style="margin:0 0 2px">Of its men, ${pct(provDraft(p))} can be called up; the police reach ${pct(provBite(p))} of its people.</div>` : ''}<div class="small muted" style="margin:0 0 4px">${why.charAt(0).toUpperCase() + why.slice(1)}.</div>`;
+      h += `<div class="kv" title="How firmly the state holds this province, from five causes: the distance to the capital (railways and ports shorten it), the administration spread over the land, whether the people belong, the local mood, and the province's status. Below ${CONTROL.FULL}% the state collects less of the taxes owed (the people here keep the rest), finds fewer of its men on the registers to enlist, and its police reach fewer of the people when they crack down; the share it does not hold is ungoverned, which breeds unrest, unsteadies the government and gives separatists their ground (an autonomous region is governed by its own rulers, so none of it is). Railways and ports, the police and administration budget, and officials schooled to staff the posts here raise it. The Control map mode shows it for every province."><span>🏛 Control</span><span class="${ctl < 60 ? 'bad' : ctl < CONTROL.FULL ? 'warn' : ''}">${Math.round(ctl)}% · ${pct(r)} of taxes collected</span></div>${ctl < CONTROL.FULL - 0.5 ? `<div class="small muted" style="margin:0 0 2px">Of its men, ${pct(provDraft(p))} can be called up; the police reach ${pct(provBite(p))} of its people.</div>` : ''}<div class="small muted" style="margin:0 0 4px">${why.charAt(0).toUpperCase() + why.slice(1)}.</div>`;
     }
     return h + '</div>';
   },
@@ -1784,14 +1859,14 @@ Object.assign(UI, {
   regionsHtml(c, g) {
     const regions = separatistRegions(g, c);
     let h = `<div class="card"><h3>Regions and separatism</h3>`;
-    h += `<p class="small muted">Conquered land not yet integrated, and the states of a federation, can grow separatist movements. Above 55% support and 65 radicalism, a region may break away.</p>`;
+    h += `<p class="small muted">Conquered land not yet integrated, and the states of a federation, can grow separatist movements. A movement grows where the state does not govern: on the share of the region we do not hold (see Control: distance, a thin administration, a people who do not belong), and on the people's own reasons (poverty, grievance, a homeland next door). Above 55% support and 65 radicalism, a region may break away.</p>`;
     if (!regions.length) h += '<p class="small muted">No separatist regions.</p>';
     for (const r of regions) {
       const s = (c.separatists || {})[r.key];
       if (!s) continue;
       const pop = r.provs.reduce((a, p) => a + p.pop, 0);
       h += `<div class="person"><div class="pinfo"><b>${esc(regionName(g, c, r))}</b> <span class="small muted">${r.provs.length} province${r.provs.length > 1 ? 's' : ''} · ${fmtPop(pop)}${r.provs.every(p => p.designation === 'autonomous') ? ' · autonomous' : ''}</span>
-        ${bar('Support for independence', s.support, { invert: true })}${bar('Radicalism', s.radicalism, { invert: true })}</div>
+        ${bar('Support for independence', s.support, { invert: true })}${bar('Radicalism', s.radicalism, { invert: true })}${typeof separatistWhyText === 'function' ? `<div class="small muted">${esc(separatistWhyText(g, c, r))}</div>` : ''}</div>
         <div class="pact">${separatismActionList(g, c, r).map(({ a, reason }) => this.compactActionBtn(c, 'separatism', a, reason, `data-key="${r.key}"`, { cls: 'small', showCost: false })).join('')}</div></div>`;
     }
     const fa = c.federal ? 'centralize' : 'federalize';
