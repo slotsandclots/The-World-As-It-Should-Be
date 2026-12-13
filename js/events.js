@@ -768,7 +768,7 @@ function runScheduledEvents(game, c) {
 // CHANCE_BOOST: once a nation is quiet, chances to take (`chance: true`) weigh this much more in the draw.
 const EVENT_CADENCE = { BASE: 0.08, QUIET_AFTER: 3, RAMP: 0.03, MAX: 0.35, CHANCE_BOOST: 3 };
 // What the player is asked to decide (the pending items with a choice in them).
-const DECISION_TYPES = new Set(['event', 'election', 'movement', 'uprising', 'civilWarChoice', 'secession', 'deposed', 'allyCall', 'peaceOffer', 'blocInvite', 'payCrisis', 'debtCrisis', 'currencyRun', 'bankRescue', 'diploOffer']);
+const DECISION_TYPES = new Set(['event', 'election', 'movement', 'uprising', 'civilWarChoice', 'secession', 'deposed', 'allyCall', 'peaceOffer', 'blocInvite', 'payCrisis', 'debtCrisis', 'currencyRun', 'bankRescue', 'diploOffer', 'powerCrisis']);
 // Months since the player last had something to decide.
 function quietMonths(game) { return Math.max(0, game.month - (game.lastDecision != null ? game.lastDecision : 0)); }
 // The monthly chance of an everyday event after this many quiet months.
