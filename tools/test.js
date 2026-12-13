@@ -1021,8 +1021,11 @@ test('movements are radical wings of interest groups; support is a meter', () =>
   const r = run(`(() => { const g = createGame('wing1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
     const m = c.movements.labor; m.support = 20; m.radicalism = 70; m.leader = null;
-    tick(g); g.pending.length = 0;
-    const shared = c.movements.labor.leader && c.movements.labor.leader === c.igLeaders.workers && c.igLeaders.workers.stance === 'radical';
+    // A group's leader retires now and then (1 in 200 a month, laws.js) after the movements' month, and the wing
+    // takes the new one the next month: so allow up to three months, whatever this world's dice.
+    const isShared = () => c.movements.labor.leader && c.movements.labor.leader === c.igLeaders.workers && c.igLeaders.workers.stance === 'radical';
+    for (let i = 0; i < 3; i++) { m.support = Math.max(m.support, 20); m.radicalism = Math.max(m.radicalism, 70); tick(g); g.pending.length = 0; if (isShared()) break; }
+    const shared = isShared();
     const drag = radicalWingPressure(c, 'workers') > 0;
     const sup = c.support >= 0 && c.support <= 100 && c._why.support.parts.length === 3;
     const unique = new Set(allCharacters(c).map(x => x.id)).size === allCharacters(c).length;
