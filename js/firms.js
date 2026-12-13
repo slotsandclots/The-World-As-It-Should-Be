@@ -806,7 +806,7 @@ function firmBigness(game, c, f) {
   return {
     jobs: jobs > 0 ? (f.jobs || 0) / jobs : 0,
     banks: banks > 0 ? fbanks / banks : 0,
-    loans: E.bankCap > 0 ? (Math.max(0, f.debt || 0) / (E.pl || 1) + firmBankLoans(c, f)) * firmBankLoss(c) / E.bankCap : 0,
+    loans: E.bankCap > 0 ? (Math.max(0, f.debt || 0) + firmBankLoans(c, f)) * firmBankLoss(c) / E.bankCap : 0,
   };
 }
 function firmBankLoss(c) { return FIRM_FAIL.BANK_LOSS[(c.laws && c.laws.banking) || 'regulated'] || 0.55; }
@@ -825,10 +825,11 @@ function firmFailPreview(game, c, f) {
     if ((b._op || 0) <= 0) { close += lv; jobs += lv * FIRM_JOBS[b.t]; } else keep += lv;
   }
   const E = c.econ || {}, bankLoans = firmBankLoans(c, f);
-  const debt = Math.max(0, (f.debt || 0) - Math.max(0, f.cash || 0)), loss = (debt / (E.pl || 1) + bankLoans) * firmBankLoss(c);
+  // The firm's debt, its cash and the banks' loans and capital are all in the same (real) units.
+  const debt = Math.max(0, (f.debt || 0) - Math.max(0, f.cash || 0)), loss = (debt + bankLoans) * firmBankLoss(c);
   // Whether the loss would take the banks below their minimum and into a crisis (credit.js).
   const crisis = E.bankCap != null && !(E.bankCrisis > 0) && E.bankCap - loss < (E.credit || 0) * CREDIT.CAP_MIN;
-  return { close, jobs, keep, debt: debt + bankLoans * (E.pl || 1), loss, crisis };
+  return { close, jobs, keep, debt: (debt + bankLoans) * (E.pl || 1), loss, crisis }; // debt: in today's money, to show
 }
 
 // A failed firm. What cash it has left pays its creditors; the works that lose money close (their
@@ -868,9 +869,9 @@ function failFirm(game, c, f) {
   E.investPool += proceeds;
   debt = Math.max(0, debt - proceeds);
   if (bankLoans > 0) E.credit = Math.max(0, E.credit - bankLoans);
-  const hit = (debt / (E.pl || 1) + bankLoans) * firmBankLoss(c);
+  const hit = (debt + bankLoans) * firmBankLoss(c);
   if (hit > 0 && E.bankCap != null) E.bankCap = Math.max(0, E.bankCap - hit);
-  debt += bankLoans * (E.pl || 1);
+  debt = (debt + bankLoans) * (E.pl || 1); // what was lost, in today's money (the news and the stats)
   f.debt = 0;
   f.gone = true;
   c.firms = (c.firms || []).filter(x => !x.gone);
