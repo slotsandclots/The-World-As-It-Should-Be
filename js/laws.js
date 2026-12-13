@@ -153,6 +153,23 @@ const LAW_CATS = {
       secondary: { name: 'Universal secondary school', desc: 'Every child goes on to secondary school. Literacy can reach 98%. A floor of 4% of GDP under education; below it the intelligentsia counts it a promise broken.', fx: { intelligentsia: 4, clergy: -3 }, pos: [-0.3, -0.3] },
     },
   },
+  // Social reforms, step 3: the length of the working day and which children may work (economy.js,
+  // WORK_HOURS, CHILD_LABOR, workRules). Neither law pays or costs anything by itself: they change the hours a
+  // hand works and the hands there are, and output, jobs, pay and schooling follow from that.
+  hours: {
+    name: 'Working hours', opts: {
+      unlimited: { name: 'No limit on the day', desc: 'Employers set the day: twelve hours in the mines, works, shops and estates. The tired last hours make little, but the works need the fewest hands, and those at work have little of the day to themselves.', fx: { business: 4, workers: -5 }, pos: [0.7, 0.1] },
+      ten: { name: 'Ten-hour day', desc: 'No hand works more than ten hours a day. The works need about one hand in fourteen more than on a twelve-hour day for the same output.', fx: {}, pos: [0.1, 0] },
+      eight: { name: 'Eight-hour day', desc: 'No hand works more than eight hours a day. The works need about a sixth more hands than on a ten-hour day: work for the jobless and the peasants where there are any, short-handed works where there are not. The same pay is shared among more hands, and each has two more hours of the day.', fx: { workers: 6, business: -5, approval: 1 }, pos: [-0.6, -0.1] },
+    },
+  },
+  childLabor: {
+    name: 'Child labor', opts: {
+      allowed: { name: 'Child labor allowed', desc: 'The children of laborers and workers work from the age of nine, for half a grown hand\'s pay. Their wage feeds the household; the years at work are lost to school.', fx: { business: 3, intelligentsia: -3, workers: -2 }, pos: [0.6, 0.2] },
+      restricted: { name: 'Child labor restricted', desc: 'No child under twelve may work for wages. The younger children of laborers and workers can go to school where there is one; from twelve they work.', fx: {}, pos: [0.1, 0.1] },
+      banned: { name: 'Child labor banned', desc: 'No child under fourteen may work for wages. The works must find grown hands, the households lose the child\'s wage, and every child can stay at school where there is one.', fx: { intelligentsia: 4, workers: 2, business: -3 }, pos: [-0.4, -0.2] },
+    },
+  },
   conscription: {
     name: 'Conscription', opts: {
       volunteer: { name: 'Volunteer army', desc: 'A small professional force.', fx: { army: -0.2, military: -4, approval: 2 }, pos: [0.2, -0.4] },
@@ -168,12 +185,16 @@ const LAW_KEYS = Object.keys(LAW_CATS);
 // its old name, for the tools and tests that look a regime's laws up without a nation.
 const LAW_PRESETS = ERAS[LEGACY_ERA].lawPresets;
 
+// A save from before these laws keeps the day and the children its works were staffed for (the standard the
+// places in the buildings are counted on), not its regime's preset: no nation wakes up short of hands.
+const LAW_OLD_SAVE = { hours: 'ten', childLabor: 'restricted' };
+
 const LAW_FX_KEYS = ['freedom', 'unrest', 'approval', 'stability', 'legitimacy', 'corruption', 'growth', 'army', ...FACTION_KEYS];
 
 function ensureLaws(c) {
   const preset = lawPresetOf(c);
   if (!c.laws) c.laws = Object.assign({}, preset);
-  for (const k of LAW_KEYS) if (!c.laws[k]) c.laws[k] = preset[k];
+  for (const k of LAW_KEYS) if (!c.laws[k]) c.laws[k] = LAW_OLD_SAVE[k] || preset[k];
   if (c.reform === undefined) c.reform = null;
   return c.laws;
 }

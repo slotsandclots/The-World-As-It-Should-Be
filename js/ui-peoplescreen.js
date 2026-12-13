@@ -35,11 +35,27 @@ Object.assign(UI, {
       ${kv('Living standard', `${(E.avgSol || 0).toFixed(0)} <span class="muted small">· contentment ${fmtSigned(E.contentment || 0, 0)}</span>`, (E.contentment || 0) < -5 ? 'bad' : (E.contentment || 0) > 5 ? 'good' : '', 'How well the people live, against what each class expects')}
       ${kv('Out of work', pct(E.unemployment || 0, 1), (E.unemployment || 0) > 0.08 ? 'bad' : '')}
       ${kv('Can read', pct(E.literacy || 0))}
-      ${c.elderly != null ? kv('Old', pct(c.elderly), '', 'Too old to work') : ''}</div>`;
+      ${c.elderly != null ? kv('Old', pct(c.elderly), '', 'Too old to work') : ''}${this.psStateServicesHtml(c, g, kv)}</div>`;
     const V = typeof peopleVoices === 'function' ? peopleVoices(g, c, 12) : [];
     h += `<div class="gs-box"><div class="gs-sub">Talk of the country</div>${V.length ? `<ul class="ps-voices">${V.map(v => `<li class="${v.tone || ''}${v.prov != null ? ' click' : ''}"${v.prov != null ? ` data-act="psprov" data-prov="${v.prov}" title="Show ${esc(g.world.provinces[v.prov].name)}"` : ''}>${esc(v.text)}</li>`).join('')}</ul>` : '<p class="small muted">The country is quiet.</p>'}</div>`;
     h += this.psLatelyHtml(c, g);
     return h + '</div>';
+  },
+
+  // The doctors and the officials (14m step 2): who cares for the people, and who governs them where they live.
+  psStateServicesHtml(c, g, kv) {
+    let h = '';
+    if (typeof healthWorkersOf === 'function') {
+      const H = healthWorkersOf(g, c);
+      h += kv('Doctors and nurses', `${H.per1000.toFixed(1)} a 1,000 <span class="muted small">· the state pays for ${pct(H.stateShare)} of the care</span>`, '',
+        `${fmtPop(H.hands)} doctors, nurses and orderlies work in the practices, giving ${H.visits.toFixed(2)} visits a 1,000 people a month. The health budget buys their work (${pct(1 - H.stateShare)} is paid for by the people themselves). Care given lowers the death rate: the state's as the health-care law shares it, and what each class can pay for.`);
+    }
+    if (typeof officialsOfNation === 'function') {
+      const O = officialsOfNation(g, c);
+      h += kv('Officials at their posts', `${O.per1000.toFixed(1)} a 1,000 <span class="muted small">· ${pct(O.staffed)} of what the provinces need</span>`, O.staffed < 0.8 ? 'bad' : '',
+        `${fmtPop(O.serving)} officials serve in the provinces, of the ${fmtPop(O.need)} they need to be run (a seat in each and more for each head). The administration and the police pay for ${fmtPop(O.posts)} posts at an official's pay (${voiceMoney(O.pay)} a month, about what a clerk earns). Where too few serve, the state's hold on the province weakens.`);
+    }
+    return h;
   },
 
   // What changed for the people in the last months: the people's and prices' entries of the report

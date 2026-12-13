@@ -260,7 +260,12 @@ function tipHtml(key) {
       h += `<div class="tt-row"><span>Everyday goods</span><span>$${(E.cost.everyday * 1000).toFixed(0)}</span></div>`;
       h += `<div class="tt-row"><span>Comforts</span><span>$${(E.cost.luxury * 1000).toFixed(0)}</span></div>`;
       if (E.cost.finery) h += `<div class="tt-row"><span>Finery</span><span>$${(E.cost.finery * 1000).toFixed(0)}</span></div>`;
-      if (typeof healthCare === 'function') h += `<div class="tt-row"><span>Healthcare bonus</span><span class="good">+${(healthCare(c) * 6).toFixed(1)} SoL</span></div>`;
+      if (typeof healthCareOf === 'function') {
+        // The care the doctors give (14m step 2): the visits the state and the people paid for, and what it adds.
+        let n = 0, s = 0; for (const t of POP_KEYS) { const N = (E.N && E.N[t]) || 0; n += N; s += N * healthCareOf(c, t); }
+        const H = typeof healthWorkersOf === 'function' ? healthWorkersOf(g, c) : null;
+        h += `<div class="tt-row"><span>Doctors' care${H ? ` (${H.per1000.toFixed(1)} health workers a 1,000; the state pays ${Math.round(H.stateShare * 100)}%)` : ''}</span><span class="good">+${(n > 0 ? s / n * 6 : 0).toFixed(1)} SoL</span></div>`;
+      }
       return h + '<div class="tt-note">Pops buy basic needs first, then everyday goods, then comforts (up to twice over), then finery. Hover any social class in the Pops tab to see its exact affordability and price squeezes.</div>';
     }
     default: {
