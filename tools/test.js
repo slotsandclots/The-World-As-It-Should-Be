@@ -10601,11 +10601,15 @@ test('war aims: AI wars come from named reasons that other systems measure, carr
     // Systems still being built are read behind guards: a dynastic claim, a client drifting to a rival.
     // A dynastic claim in the royal marriages' shape counts only when it is a cause: a passed-over line, not blood
     // married into a house that still reigns.
+    // The real functions, where those systems are merged, are put back afterwards (a function declared in a script
+    // cannot be deleted from the global object, so a stub would stay for every later test).
+    const realFn = {}; for (const k of ['dynasticClaim', 'influenceOf', 'influencesOver', 'spherePatron']) realFn[k] = typeof globalThis[k] === 'function' ? globalThis[k] : null;
+    const restoreFn = k => { if (realFn[k]) globalThis[k] = realFn[k]; else delete globalThis[k]; };
     globalThis.dynasticClaim = () => ({ strength: 0.8, cause: true, reigning: false, why: 'our queen is the last of their old line' });
     const crown = warReasons(g, a, b).pro.find(x => x.k === 'crown');
     globalThis.dynasticClaim = () => ({ strength: 1, cause: false, reigning: true, why: 'our prince stands first in their blood' });
     const kinOnly = warReasons(g, a, b).pro.some(x => x.k === 'crown');
-    delete globalThis.dynasticClaim;
+    restoreFn('dynasticClaim');
     // The arms lobby: the named firms that live on the army's orders (contracts.js), not their bare output.
     const keepLobby = armsLobby;
     armsLobby = () => ({ firms: [{ f: { name: 'Testworks Arsenal' }, share: 0.4, jobs: 800 }], jobs: 320, orders: 1, ofGdp: 0.005 });
@@ -10616,11 +10620,15 @@ test('war aims: AI wars come from named reasons that other systems measure, carr
     globalThis.influenceOf = (game, p, c) => ({ total: p === a.id ? 30 : 5 });
     const third = g.countries.find(x => x.alive && x.id !== a.id && x.id !== b.id).id;
     globalThis.influencesOver = () => [{ id: a.id, inf: 30 }, { id: third, inf: 28 }];
+    globalThis.spherePatron = (game, id) => id === b.id ? a.id : null;
     const client = warReasons(g, a, b).pro.find(x => x.k === 'client');
-    delete globalThis.influenceOf; delete globalThis.influencesOver;
+    // A nation in a third power's sphere is no client of ours, however much influence we hold there.
+    globalThis.spherePatron = (game, id) => id === b.id ? third : null;
+    const notOurs = warReasons(g, a, b).pro.some(x => x.k === 'client');
+    restoreFn('influenceOf'); restoreFn('influencesOver'); restoreFn('spherePatron');
     globalThis.dynasticClaim = () => { throw new Error('not yet'); };
     const safe = warReasons(g, a, b).pro.every(x => x.k !== 'crown');
-    delete globalThis.dynasticClaim;
+    restoreFn('dynasticClaim');
     // The AI's decision uses the will, and the war carries the aim into the news and the record.
     a.claims = [border.id];
     const keep = warWill;
@@ -10644,7 +10652,7 @@ test('war aims: AI wars come from named reasons that other systems measure, carr
     const crownTerms = war ? aimTerms(g, Object.assign({}, war, { aim: { kind: 'crown', by: a.id, on: b.id } }), a.id, b.id, { provinces: 1 }, 60) : null;
     const defender = war ? aimTerms(g, war, b.id, a.id, { provinces: 1 }, 40) : null;
     return { base: ks(base), p0, p1, claim: ks(withClaim).includes('claims'), claimAim, good: good && [good.good, good.w], banned: banned && banned.w, debt: !!debt, debtAim: debtAim.kind, dem, trade: !!trade, pTrade,
-      voters, crown: crown && [crown.w, crown.label], kinOnly, arms: arms && [arms.w, arms.label], noLobby, client: client && client.w, safe,
+      voters, crown: crown && [crown.w, crown.label], kinOnly, arms: arms && [arms.w, arms.label], noLobby, client: client && client.w, notOurs, safe,
       emPending: emPending && emPending.w, embargoed: embargoed && [embargoed.w, embargoed.label], emNoSpare: emNoSpare && [emNoSpare.w, emNoSpare.label], noSpare: !!noSpare, war: !!war, aim: war && war.aim, news: !!news, rec: rec && rec.d.aim, stat: g.stats.warAims, terms, before, took, debtTerms, crownTerms, defender, border: border.id };
   })()`);
   const J = JSON.stringify(r);
@@ -10661,6 +10669,7 @@ test('war aims: AI wars come from named reasons that other systems measure, carr
   assert(r.crown && r.crown[0] > 0 && /last of their old line/.test(r.crown[1]) && !r.kinOnly, 'a dynastic claim counts when it is a cause, not for blood married into a reigning house: ' + J);
   assert(r.arms && r.arms[0] > 0 && /Testworks Arsenal/.test(r.arms[1]) && !r.noLobby, 'the arms lobby is the firms living on the army\'s orders: ' + J);
   assert(r.client > 0, 'spheres are read when they exist: ' + J);
+  assert(!r.notOurs, 'a nation in a third power\'s sphere is no client of ours: ' + J);
   assert(r.safe, 'a missing or failing reader counts as nothing: ' + J);
   assert(r.war && r.aim && r.aim.kind === 'claims' && r.news && r.rec === 'claims' && r.stat.claims >= 1, 'the AI declares war with its aim, named in the news and the record: ' + J);
   assert(r.terms && r.terms.prefer && r.terms.prefer[0] === r.border && r.took, 'the peace hands over the province the war was for: ' + J);

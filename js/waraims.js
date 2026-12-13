@@ -189,7 +189,12 @@ function warReasons(game, a, b, ap) {
     label: dcl && typeof dcl.why === 'string' && dcl.why ? `our ruling house claims their throne: ${dcl.why}` : 'our ruling house has a claim to their throne' });
   // A client slipping out of our sphere (spheres of influence: influenceOf runs about 0-80, a sphere needs 20 and
   // a lead of 10 over the next power), when it exists: our influence still counts, and a rival's is closing in.
-  if (typeof influenceOf === 'function') {
+  // Only a nation in our sphere can slip out of it (spherePatron, where it exists): influence alone is not a
+  // sphere, and a nation in a third power's sphere is no client of ours. A reader that fails counts as not ours
+  // (not through waCall, whose 0 on failure is also a nation's id).
+  let ours = true;
+  if (typeof spherePatron === 'function') { try { ours = spherePatron(game, b.id) === a.id; } catch (e) { ours = false; } }
+  if (ours && typeof influenceOf === 'function') {
     const mine = waNum(waCall(influenceOf, game, a.id, b.id));
     if (mine >= 20) {
       let rival = null, theirs = 0;
