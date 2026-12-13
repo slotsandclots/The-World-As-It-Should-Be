@@ -208,6 +208,20 @@ function peopleVoices(game, c, max) {
   const AS = typeof artisanSummary === 'function' ? artisanSummary(game, c) : null;
   if (AS && AS.displaced > 200 && AS.worst) add('machines', Math.min(2.5, 0.8 + AS.displaced / Math.max(1, c.pop) * 400), `Machines have put ${voiceN(AS.displaced)} artisans out of work, most of them in ${AS.worst.name}; weavers and smiths break the frames that took their trade${AS.unrest >= 0.5 ? ` (unrest +${Math.round(AS.unrest)})` : ''}. The rest look for a factory hand's place, or leave.`, 'bad', AS.worst.id);
   else if (AS && AS.N > 1000 && AS.machShare > 0.05) add('machines', 0.4 + AS.machShare, `${voicePct(AS.machShare)} of our works run with machines now; ${voiceN(AS.N)} artisans still work by hand in their own shops, ${voicePct(AS.share)} of our people.`, null);
+  // Up and down the ladder last year (ladder.js, 15d step 2): who bought a place, who was schooled for one, who fell.
+  const LY = typeof ladderYear === 'function' ? ladderYear(c) : null;
+  if (LY) {
+    const up = [], down = [], n = k => LY[k] >= 10 ? voiceN(LY[k]) : null;
+    if (n('shop')) up.push(`${n('shop')} peasants bought a shop of their own`);
+    if (n('land')) up.push(`${n('land')} peasants bought land`);
+    if (n('works')) up.push(`${n('works')} artisans bought into a works`);
+    if (n('schooled')) up.push(`${n('schooled')} children of workers and laborers who learned to read took clerks' desks`);
+    if (n('ruined')) down.push(`${n('ruined')} owners ruined fell to a clerk's desk or a craft`);
+    if (n('foreclosed')) down.push(`${n('foreclosed')} landowners lost their estates and went back to the land`);
+    if (n('dismissed')) down.push(`${n('dismissed')} officials dismissed joined the clerks`);
+    const all = up.concat(down);
+    if (all.length) add('ladder', 0.5 + Math.min(1, ((LY.shop || 0) + (LY.schooled || 0) + (LY.ruined || 0)) / Math.max(1, c.pop) * 2000), `Last year ${voiceList(all)}.`, up.length >= down.length ? 'good' : null);
+  }
   // Housing and slums.
   const slums = provs.filter(p => (p.slum || 0) > 0.05).sort((a, b) => (b.slum || 0) * urbanPop(b) - (a.slum || 0) * urbanPop(a));
   for (const p of slums.slice(0, 2)) add('homes', p.slum * 3, `In ${p.name} ${voicePct(p.slum)} of the townsfolk live in slums, ${(p.occupancy || 1).toFixed(2)} households to every home; landlords take ${voicePct(p.rentExcess || 0)} above the usual rent.`, 'bad', p.id);

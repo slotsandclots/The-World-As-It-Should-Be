@@ -2614,6 +2614,9 @@ function tickAccounts(game, warmup) {
         // Newcomers from the land take only the openings the town's own jobless cannot fill (14m step 1: the shops
         // and carriers hire the laid-off factory hands before the peasants' sons).
         if (t !== 'soldiers') gap = Math.max(0, gap - idleLeft);
+        // The ladder (15d step 2, ladder.js): those who can pay for a place, or were schooled for a desk, take it
+        // before the peasants' sons are hired.
+        if (!warmup && gap > 0 && typeof ladderRise === 'function') gap -= ladderRise(game, c, p, t, gap);
         const hire = Math.min(p.pops.peasants * 0.05, gap * (t === 'soldiers' ? smooth(JOBLESS.RECRUIT) : 0.25)) * lit * hireMult;
         p.pops.peasants -= hire; p.pops[t] += hire; gap -= hire;
         // Mobilization calls up men from the factories and work sites too (Order item 15): fewer hands at home.
@@ -2638,7 +2641,9 @@ function tickAccounts(game, warmup) {
           p.pops[t] -= back + slide; p.pops.peasants += back; p.pops[JOBLESS.SLIDE[t] || 'laborers'] += slide;
         } else {
           const fire = (N - want) * (t === 'soldiers' ? 0.3 : 0.06);
-          p.pops[t] -= fire; p.pops.peasants += fire;
+          // The ruined owner, the foreclosed landowner and the dismissed official fall a rung, not to the land
+          // (the ladder, ladder.js); the rest go back to the land.
+          if (warmup || typeof ladderFall !== 'function' || !ladderFall(game, c, p, t, fire)) { p.pops[t] -= fire; p.pops.peasants += fire; }
           if (t === 'soldiers') c.econ.discharged = (c.econ.discharged || 0) + fire;
         }
       }

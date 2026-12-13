@@ -12215,6 +12215,57 @@ test('artisans: a save made before them loads, with the hand works\' hands made 
   assert(!r.sane.length, 'and plays on: ' + r.sane.slice(0, 3));
 });
 
+// The ladder between classes (ladder.js; "People with lives of their own", step 2).
+test('the ladder: people climb and fall between classes with their savings, for real causes', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('lad1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    play(g, 2);
+    const c = g.countries[0], p = provincesOf(g, c.id).sort((a, b) => b.pop - a.pop)[0];
+    const money = () => POP_KEYS.reduce((s, t) => s + (p.pops[t] || 0) * (p.wealth[t] || 0), 0);
+    const heads = () => POP_KEYS.reduce((s, t) => s + (p.pops[t] || 0), 0);
+    const out = {};
+    // Savers buy shops: none when the peasants have nothing put by, some when a few of them have.
+    p.wealth.peasants = 0;
+    out.none = ladderRise(g, c, p, 'artisans', 1000);
+    p.wealth.peasants = p.inc.artisans * 6; p.pops.peasants = Math.max(p.pops.peasants, 1e5);
+    let m0 = money(), h0 = heads(), a0 = p.pops.artisans;
+    out.shop = ladderRise(g, c, p, 'artisans', 1000);
+    out.shopKept = Math.abs(money() - m0) < m0 * 1e-9 && Math.abs(heads() - h0) < 1e-6 && Math.abs(p.pops.artisans - a0 - out.shop) < 1e-6;
+    out.capped = ladderRise(g, c, p, 'artisans', 10) <= 5 + 1e-9;
+    // Schooled children of the laboring classes take desks, more where more of them read.
+    p.lit = 0.1; const lo = ladderRise(g, c, p, 'clerks', 1e7);
+    p.lit = 0.8; m0 = money(); const hi = ladderRise(g, c, p, 'clerks', 1e7);
+    out.schooled = [lo, hi]; out.schooledKept = Math.abs(money() - m0) < m0 * 1e-9;
+    // A ruined owner falls to a desk or a craft keeping a quarter of their savings; the rest stays with the owners.
+    p.pops.capitalists = Math.max(p.pops.capitalists, 100);
+    const w0 = p.wealth.capitalists, cl0 = p.pops.clerks, ar0 = p.pops.artisans;
+    m0 = money();
+    out.fell = ladderFall(g, c, p, 'capitalists', 10);
+    out.ruined = [p.pops.clerks - cl0, p.pops.artisans - ar0, p.wealth.capitalists > w0];
+    out.ruinKept = Math.abs(money() - m0) < m0 * 1e-9;
+    // A dismissed official joins the clerks; a soldier sent home is not the ladder's.
+    out.dismissed = ladderFall(g, c, p, 'officials', 5);
+    out.soldier = ladderFall(g, c, p, 'soldiers', 5);
+    // Over years the nations count the year's flows, and the people screen tells of them.
+    c.ladder = null;
+    play(g, 30);
+    out.year = ladderYear(c);
+    out.voice = peopleVoices(g, c, 40).some(v => v.kind === 'ladder');
+    out.sane = __sane(g);
+    return out;
+  })()`);
+  assert(r.none === 0, 'no savings, no shop: ' + r.none);
+  assert(r.shop > 0 && r.shopKept, 'peasants with savings buy shops, carrying their savings and nobody lost: ' + [r.shop, r.shopKept]);
+  assert(r.capped, 'they take no more than half the open places');
+  assert(r.schooled[1] > r.schooled[0] && r.schooled[0] > 0 && r.schooledKept, 'schooled children take desks, more as more read: ' + r.schooled);
+  assert(r.fell && r.ruined[0] > 0 && r.ruined[1] > 0 && r.ruined[2] && r.ruinKept, 'a ruined owner falls to a desk or a craft with a share of their savings: ' + r.ruined);
+  assert(r.dismissed && !r.soldier, "dismissed officials join the clerks; soldiers are not the ladder's");
+  assert(r.year && Object.keys(r.year).length >= 2, "the year's flows are counted: " + JSON.stringify(r.year));
+  assert(r.voice, 'the people screen tells of the ladder');
+  assert(!r.sane.length, 'the world stays sane: ' + r.sane.slice(0, 3));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
