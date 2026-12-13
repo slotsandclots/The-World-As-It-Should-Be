@@ -700,7 +700,18 @@ test('ruling houses step 3: AI houses make matches on their own, and the player 
     }
     // Accepting a match sealed with a defensive alliance writes one 'alliance' record and one news line that
     // says so, in the words structured history counts (' sign a defensive alliance.' or the betrothal's line).
-    const G = g.countries.find(c => c.id !== 0 && c !== F && !P.allies.includes(c.id) && royalHouseOf(g, c) && livingMembers(g, royalHouseOf(g, c)).some(p => matchEligible(g, p)));
+    let G = g.countries.find(c => c.id !== 0 && c !== F && !P.allies.includes(c.id) && royalHouseOf(g, c) && livingMembers(g, royalHouseOf(g, c)).some(p => matchEligible(g, p)));
+    // A world with no such crown left (the seed's luck): make one, with a child of age to marry.
+    if (!G) {
+      G = g.countries.find(c => c.alive && c.id !== 0 && c !== F && !P.allies.includes(c.id) && !isAtWar(g, c.id));
+      if (G && !royalHouseOf(g, G)) { changeGovernment(g, G, 'absMonarchy', 'coup'); play(g, 1); }
+      const hG = G && royalHouseOf(g, G), R = hG && personOfChar(g, crownedChar(G));
+      if (R && !livingMembers(g, hG).some(p => matchEligible(g, p))) {
+        const s = kinPerson(g, R.spouse) || makeSpouse(g, R, R.born);
+        birth(g, hG, R.female ? s : R, R.female ? R : s, g.month - 20 * RHYTHM.YEAR, true);
+      }
+      if (G && (P.allies.includes(G.id) || !royalHouseOf(g, G))) G = null;
+    }
     let allied = null;
     if (G) {
       const a = livingMembers(g, royalHouseOf(g, G)).find(p => matchEligible(g, p));
