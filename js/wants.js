@@ -485,7 +485,11 @@ function wantPetitionPick(game, c) {
 // money for the hungry, homes built there, peasants resettled at the state's cost where there is land, the
 // education budget raised, or the bill for the law they ask put before the government.
 function wantGrant(game, c, ctx) {
-  const p = game.world.provinces[ctx.prov], t = ctx.t, name = POP_TYPES[t].name.toLowerCase();
+  const p = ctx && ctx.prov != null ? game.world.provinces[ctx.prov] : null, t = ctx && ctx.t;
+  // A petition with no want behind it (an event played without one), or from a province no longer ours by the
+  // time the answer comes, has nothing to grant.
+  if (!p || !POP_TYPES[t] || p.owner !== c.id) return '';
+  const name = POP_TYPES[t].name.toLowerCase();
   const x = wantPetitionOf(game, ctx), W = ensureWants(game);
   if (x && x.w) x.w.g = game.month;
   W.st.pet.granted++;
@@ -520,6 +524,7 @@ function wantRelief(game, c, p, t) {
   return share > 0 ? stSpend(game, c, [p], share, [t]) : 0;
 }
 function wantRefuse(game, c, ctx) {
+  if (!ctx || !POP_TYPES[ctx.t] || !WANT_NAMES[ctx.k]) return '';
   const x = wantPetitionOf(game, ctx), W = ensureWants(game);
   if (x && x.w) x.w.r = game.month;
   W.st.pet.refused++;
@@ -541,7 +546,9 @@ EVENTS.push({
     return !!(x && x.p.owner === c.id && WANT_ASK[ctx.k] && wantPetitionFits(game, c, ctx.k));
   },
   text: (game, c, ctx) => {
-    const x = wantPetitionOf(game, ctx), p = x.p, w = x.w, n = p.pops[ctx.t] || 0;
+    const x = wantPetitionOf(game, ctx);
+    if (!x || !POP_TYPES[ctx.t] || !WANT_NAMES[ctx.k]) return 'The people have sent the government a petition with thousands of names.';
+    const p = x.p, w = x.w, n = p.pops[ctx.t] || 0;
     const yrs = w ? yearsOf(wantAge(game, w)) : 1;
     return `The ${POP_TYPES[ctx.t].name.toLowerCase()} of ${p.name} (${fmtPopPlain(n)} of them) have sent a petition with thousands of names. For ${yrs >= 2 ? Math.floor(yrs) + ' years' : 'more than a year'} they have wanted ${WANT_NAMES[ctx.k].toLowerCase()}, and they ask the government for ${WANT_ASK[ctx.k]}.`;
   },
