@@ -8535,9 +8535,14 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
       for (let m = 0; m < 6 && c.colonies.exp.some(x => x.prov === q.id); m++) { tick(g); g.pending.length = 0; }
       if (e && e.warriors != null) failed = q.owner < 0 && (g.chronicle || []).some(r => r.t === 'expedition' && r.d.prov === q.id && r.d.failed);
     }
-    // AI nations claim land by the same rules.
-    for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
-    const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
+    // AI nations claim land by the same rules. When a government considers an expedition is a matter of chance
+    // (4% a year each), so eight years may pass without one in a given world: then, for up to seven more, every
+    // government at peace considers it each month, by the same plans, scores and money as ever.
+    const aiClaimsNow = () => (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
+    const yearly = COLONIZE.AI_YEARLY;
+    for (let m = 0; m < 180 && (m < 96 || !aiClaimsNow()); m++) { if (m === 96) COLONIZE.AI_YEARLY = 12; tick(g); g.pending.length = 0; }
+    COLONIZE.AI_YEARLY = yearly;
+    const aiClaims = aiClaimsNow();
     // An army cut below the men abroad takes them from the expeditions and garrisons alike.
     // (Whoever has the most men abroad: which nations are still colonizing by now depends on the world's history.)
     const big = g.countries.filter(x => x.alive && colonialMen(x) > 0).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
@@ -8588,6 +8593,10 @@ test('great-power crises (16b): a crisis arises from kin and debts, sides follow
       for (const p of xp) p.cult = { [C.culture]: 0.7, [X.culture]: 0.3 };
       C.claims = xp.map(p => p.id);
       for (const o of [C, D, G, X]) for (const q of [C, D, G, X]) if (o !== q) setRel(g, o.id, q.id, 0);
+      // A contest worth having whatever the world's random path: the challenger no stronger than the protector and
+      // the object together, and every army armed as its arsenal plan wants (arms in stages), so men decide.
+      C.army = Math.min(C.army, (D.army + X.army) * 1.2);
+      for (const o of [C, D, G, X]) { const A = o.econ.arsenal, k = o.army / 1000; A.smallArms = k * ARSENAL.RIFLES; A.artillery = k * ARSENAL.GUNS; A.ammunition = arsenalNeeds(o.army, A).ammo; }
       return { g, C, D, G, X, xp };
     };
     // 1. Causes: the kin claim is a grievance; persecution makes it worse; a default owed to C is one too.
@@ -8614,9 +8623,13 @@ test('great-power crises (16b): a crisis arises from kin and debts, sides follow
       out.memory = memoryRelation(g, G.id, C.id) > memC && memoryRelation(g, G.id, D.id) < memD;
       // The same rules for AI choices: a much stronger side stands firm at the deadline, a much weaker one does not.
       { cr.end = null;
-        cr.final = true; const army = (c, k) => { c.army *= k; };
+        cr.final = true; const army = (c, k) => { c.army *= k; for (const q of ARMS_GOODS) c.econ.arsenal[q] *= k; }; // men and their arms
         army(C, 20); for (const id of cr.b) army(g.countries[id], 0.05);
+        // Strength is the question here, so trade is held out of it (in some worlds C trades mostly with D, and
+        // that alone would make a conference worth more to it than any war).
+        const trade = crisisTrade(g); g._crisisTrade = { m: g.month, pair: new Map(), tot: trade.tot };
         const vA = crisisValues(g, cr, C.id), vB = crisisValues(g, cr, D.id);
+        g._crisisTrade = trade;
         out.strongFirm = vA.firm > vA.back && vA.firm > vA.confer; out.weakNotFirm = vB.firm < Math.max(vB.confer, vB.back);
         army(C, 1 / 20); for (const id of cr.b) army(g.countries[id], 20);
         // Weak, a conference would give it nothing: it counts the face that costs, which a strong challenger does not.
@@ -8923,7 +8936,9 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
     const importedBefore = g.countries[eid].econ.imports.oil + g.countries[eid].econ.imports.fuel;
     const oilRun = h => { let n = 0; for (const p of provincesOf(h, eid)) for (const b of p.buildings) if (recipeOf(b).in.fuel || recipeOf(b).in.oil) for (const k in b.outQ) n += b.outQ[k] * GOODS[k].base; return n; };
     g.countries[eid].econ.cutOff = { oil: true, fuel: true };
-    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; tick(g2); g2.pending.length = 0; }
+    // A season, not a year: the largest importer buys only a few percent of its oil abroad, and over a year the two
+    // worlds drift apart for other reasons as much as for the embargo.
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; tick(g2); g2.pending.length = 0; }
     const E1 = g.countries[eid].econ, E2 = g2.countries[eid].econ;
     const imported = E1.imports.oil + E1.imports.fuel;
     return { drives, same, elec, stations, places, st, onMotors, onDrives, loopOk, made, drawn, kept, importedBefore, imported, share: share(g2.countries[eid]),

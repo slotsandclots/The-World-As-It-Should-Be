@@ -794,7 +794,11 @@ EVENTS.push(
     cond: (game, c) => !isAtWar(game, c.id) && !!evActiveExternalWar(game, c),
     setup: (game, c) => {
       const w = evActiveExternalWar(game, c);
-      return w ? { buyer: w.a[0], foe: w.b[0], warName: w.name } : {};
+      if (!w) return {};
+      // The hold's load: a twentieth of the buyer's reserve of shells and cartridges (arsenal.js), at least a few.
+      const B = game.countries[w.a[0]];
+      const shells = B && B.army > 0 && typeof arsenalNeeds === 'function' ? Math.max(5, arsenalNeeds(B.army, arsenalOf(B)).ammo * 0.05) : 5;
+      return { buyer: w.a[0], foe: w.b[0], warName: w.name, shells };
     },
     text: (game, c, ctx) => {
       const buyer = ctx.buyer != null ? game.countries[ctx.buyer] : null;
@@ -804,13 +808,17 @@ EVENTS.push(
     options: [
       { label: 'Impound the shells for our own arsenals', fx: { military: 4 },
         run: (game, c, ctx) => {
-          c.army *= 1.03;
+          // The crates go into our magazines (arsenal.js): shells, not men.
+          if (typeof arsenalOf === 'function' && c.econ) arsenalOf(c).ammunition += ctx.shells || 0;
           if (ctx.buyer != null && game.countries[ctx.buyer]) addRel(game, c.id, ctx.buyer, -16);
           if (ctx.foe != null && game.countries[ctx.foe]) addRel(game, c.id, ctx.foe, 10);
           return 'Our garrisons gain fresh munitions; the buyer protests our seizure.';
         } },
       { label: 'Let the vessel coal and sail quietly', fx: { money: 0.002 },
         run: (game, c, ctx) => {
+          // The shells reach the buyer's magazines.
+          const B = ctx.buyer != null ? game.countries[ctx.buyer] : null;
+          if (B && B.alive && B.econ && typeof arsenalOf === 'function') arsenalOf(B).ammunition += ctx.shells || 0;
           if (ctx.buyer != null && game.countries[ctx.buyer]) addRel(game, c.id, ctx.buyer, 12);
           if (ctx.foe != null && game.countries[ctx.foe]) addRel(game, c.id, ctx.foe, -12);
           return 'The freighter slips out on the night tide.';
