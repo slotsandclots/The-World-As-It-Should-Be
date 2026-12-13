@@ -102,7 +102,7 @@ test('structured history: records written beside the news agree with it, survive
     const pairs = { war: [n('war') + n('civilWar') + n('secession'), g.stats.wars - wars0], regime: [n('regime'), g.stats.regimeChanges - reg0], capitulation: [n('capitulation'), cnt(/ capitulates in the /)],
       warEnd: [n('warEnd'), cnt(/^The .* has ended [(]/)], default: [n('default'), cnt(/ defaults on its debt: /)], leftGold: [n('leftGold'), cnt(/ leaves the gold standard; /)],
       bankCrisis: [n('bankCrisis'), cnt(/^Bank run in |^Banking crisis in .*: the state spends/)],
-      law: [n('law'), cnt(/ adopts a new law: /)], election: [n('election'), cnt(/ election: .* wins /)], alliance: [n('alliance'), cnt(/ sign a defensive alliance[.]/)],
+      law: [n('law'), cnt(/ adopts a new law: /)], election: [n('election'), cnt(/ election: .* wins /)], alliance: [n('alliance'), cnt(/ sign a defensive alliance[.]| seal a royal betrothal with a defensive alliance[.]/)],
       allianceBroken: [n('allianceBroken'), cnt(/ breaks off its alliance with /)], annexation: [n('annexation'), cnt(/ has ceased to exist, annexed by /)] };
     // Absorbing a subject is one event and one record, weighed as an absorption, not a conquest.
     const ga = createGame('chron2', { size: 'small', countries: 6 }); const O = ga.countries[0], S = ga.countries[1];
@@ -636,6 +636,26 @@ test('ruling houses step 3: AI houses make matches on their own, and the player 
       dialog = !!item && item.text.length > 40;
       if (item) { resolveEvent(g, item, 0); dialog = dialog && M.st === 'betrothed'; }
     }
+    // Accepting a match sealed with a defensive alliance writes one 'alliance' record and one news line that
+    // says so, in the words structured history counts (' sign a defensive alliance.' or the betrothal's line).
+    const G = g.countries.find(c => c.id !== 0 && c !== F && !P.allies.includes(c.id) && royalHouseOf(g, c) && livingMembers(g, royalHouseOf(g, c)).some(p => matchEligible(g, p)));
+    let allied = null;
+    if (G) {
+      const a = livingMembers(g, royalHouseOf(g, G)).find(p => matchEligible(g, p));
+      const b = birth(g, hP, RP.female ? sp : RP, RP.female ? RP : sp, g.month - 21 * RHYTHM.YEAR, !a.female);
+      setRel(g, 0, G.id, 40); setRel(g, G.id, 0, 40);
+      const M = proposeMatchFor(g, G, P, a, b); M.due = g.month; g.pending.length = 0; tickMatches(g);
+      const item = g.pending.find(p => p.type === 'event' && p.id === 'royalMatch' && p.ctx && p.ctx.match === M.id);
+      const rec0 = chronicleOf(g, { t: 'alliance' }).length;
+      const keep = logNews, lines = []; logNews = function (game, text) { lines.push(text); return keep.apply(this, arguments); };
+      try { if (item) resolveEvent(g, item, 1); } finally { logNews = keep; }
+      const recs = chronicleOf(g, { t: 'alliance' }).slice(rec0);
+      const news = lines.filter(x => / sign a defensive alliance[.]| seal a royal betrothal with a defensive alliance[.]/.test(x));
+      allied = { item: !!item, st: M.st, ally: !!M.ally, allies: P.allies.includes(G.id) && G.allies.includes(0), recs: recs.length,
+        between: recs.length === 1 && recs[0].a.includes(0) && recs[0].a.includes(G.id), news: news.length,
+        named: news.length === 1 && news[0].includes(P.name) && news[0].includes(G.name) };
+    }
+    const alliance = !!allied && allied.item && allied.st === 'betrothed' && allied.ally && allied.allies && allied.recs === 1 && allied.between && allied.news === 1 && allied.named;
     // A consort married abroad is rolled for death once a month, by their own house, also once their home
     // nation is gone and that house lives on in exile (not by the court they live at as well).
     const K = g.kin;
@@ -654,11 +674,12 @@ test('ruling houses step 3: AI houses make matches on their own, and the player 
       } finally { kinDeathChance = orig; }
       exiled = !home.alive && kinHouse(g, mover.house).status === 'deposed' && mover.court != null && rolls.every(n => n === 1);
     }
-    return { ai1, sentences, player, dialog, exiled, rolls, st };
+    return { ai1, sentences, player, dialog, alliance, allied, exiled, rolls, st };
   })()`);
-  for (const k of ['ai1', 'sentences', 'player', 'dialog', 'exiled']) assert(r[k], k + ' failed: ' + JSON.stringify(r));
+  for (const k of ['ai1', 'sentences', 'player', 'dialog', 'alliance', 'exiled']) assert(r[k], k + ' failed: ' + JSON.stringify(r));
   console.log('    matches in 12 years with five monarchies:', JSON.stringify(r.st));
   console.log('    a consort\'s death rolls a month, before and after their home nation is annexed:', JSON.stringify(r.rolls));
+  console.log('    a match accepted with an alliance (records, news lines):', r.allied.recs, r.allied.news);
 });
 
 test('named firms in politics (14b step 3): they lobby on bills with their own cash, pay parties, buy papers, and remember the fight', () => {
