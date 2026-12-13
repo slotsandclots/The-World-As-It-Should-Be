@@ -73,8 +73,9 @@ Object.assign(UI, {
     let heir = S.heir;
     if (!heir && h && h.kind === 'royal') { const line = lineOfSuccession(g, h, c, 1); heir = line[0] ? personFace(g, c, line[0]) : null; }
     const tip = ch => `${ch.name}, ${ch.age}${(ch.traits || []).length ? ' · ' + ch.traits.map(t => TRAITS[t] ? TRAITS[t].name : t).join(', ') : ''}`;
-    const rulerTitle = c.gov === 'constMonarchy' ? (S.ruler.female ? 'Queen' : 'King') : leaderTitle(c);
-    return `<button id="tb-ruler" class="tb-ruler" title="${esc(rulerTitle + ' ' + tip(S.ruler))}${h ? esc(' · House of ' + h.name + ': open the House page') : ''}">${portraitSVG(S.ruler, { size: 40, gov: c.gov })}${heir ? `<span class="tb-heir" title="${esc('Heir: ' + tip(heir))}">${portraitSVG(heir, { size: 24, gov: c.gov })}</span>` : ''}</button>`;
+    const rulerTitle = S.kind === 'royal' ? (S.ruler.female ? 'Queen' : 'King') : leaderTitle(c);
+    if (S.regent) heir = S.regent;
+    return `<button id="tb-ruler" class="tb-ruler" title="${esc(rulerTitle + ' ' + tip(S.ruler))}${h ? esc(' · House of ' + h.name + ': open the House page') : ''}">${portraitSVG(S.ruler, { size: 40, gov: c.gov })}${heir ? `<span class="tb-heir" title="${esc((S.regent ? 'Regent: ' : 'Heir: ') + tip(heir))}">${portraitSVG(heir, { size: 24, gov: c.gov })}</span>` : ''}</button>`;
   },
 
   viewHouse(c, g) {
@@ -88,7 +89,8 @@ Object.assign(UI, {
     const living = livingMembers(g, h);
     let out = `<div class="card house-head"><div class="hh-arms">${armsSVG(h.arms, 46)}</div><div><h3>${h.kind === 'royal' ? 'The House of ' : 'The '}${esc(h.name)}${h.kind === 'political' ? ' family' : ''}</h3>
       <div class="small">${esc(status)} · ${h.kind === 'royal' ? 'royal house' : 'political family'} · ${living.length} living member${living.length === 1 ? '' : 's'}${h.founder != null && kinPerson(g, h.founder) ? ` · since ${esc(kinPerson(g, h.founder).first)} ${esc(kinPerson(g, h.founder).last)} (born ${houseYear(g, kinPerson(g, h.founder).born)})` : ''}</div>
-      <div class="small muted">Families marry, have children, age and die. From the next steps the heir will come from the family, matches will be made abroad, and succession will be a law.</div></div></div>`;
+      <div class="small muted">Families marry, have children, age and die, and the crown passes to the next in line by blood. From the next steps matches will be made abroad and succession will be a law.</div></div></div>`;
+    if (h.status === 'reigning' && S.regent) out += `<div class="card"><h3>A regency</h3><p class="small">${esc(S.ruler.name)} is ${S.ruler.age}, too young to rule: ${esc(S.regent.name)} governs as regent until the ${S.ruler.female ? 'Queen' : 'King'} comes of age at ${HOUSE.MAJORITY}. While a child reigns the government's mandate is weaker and the crown's legitimacy lower.</p></div>`;
     if (houses.length > 1) {
       out += `<div class="house-tabs">${houses.slice().sort((a, b) => (b === reign) - (a === reign) || (a.kind === 'royal' ? 0 : 1) - (b.kind === 'royal' ? 0 : 1) || b.lastInOffice - a.lastInOffice).map(x =>
         `<button class="chip${x === h ? ' active' : ''}" data-house="${x.id}">${armsSVG(x.arms, 14)} ${esc(x.name)}${x.kind === 'political' ? ' family' : ''}</button>`).join('')}</div>`;
@@ -101,14 +103,14 @@ Object.assign(UI, {
         const f = personFace(g, c, p);
         return `<li>${portraitSVG(f, { size: 34, gov: c.gov })}<div><b>${esc(f.name)}</b>, ${f.age} <span class="muted">${esc(kinLabel(g, anchor, p))}</span>${i === 0 && S.heir && p.charId === S.heir.id ? ' <span class="trait">Heir</span>' : ''}<div>${this.traitChips(f)}</div></div></li>`;
       }).join('') + '</ol>' : '<p class="muted">No one stands in line: the next succession will be disputed.</p>'}
-      <div class="small muted">Shown by blood, sons before daughters. The crown still passes as before in this version.</div></div>`;
+      <div class="small muted">${successionRule(c) === 'primogeniture' ? 'By blood, the eldest child first, whatever their sex' : 'By blood, sons before daughters, the elder first'}: the ruler's children and their lines, then the ruler's brothers and sisters and theirs. The first in line takes the crown when the monarch dies.</div></div>`;
     }
     // Members
     const members = living.filter(p => !p.distant).sort((a, b) => (b.charId != null) - (a.charId != null) || a.born - b.born);
     out += `<div class="card"><h3>Members</h3><div class="house-members">${members.map(p => {
       const f = personFace(g, c, p);
       const sp = kinPerson(g, p.spouse);
-      const role = p.charId != null ? (S.ruler && p.charId === S.ruler.id ? (h.kind === 'royal' ? (p.female ? 'Queen' : 'King') : leaderTitle(c)) : S.heir && p.charId === S.heir.id ? (p.female ? 'Crown Princess' : 'Crown Prince') : S.pm && p.charId === S.pm.id ? leaderTitle(c) : '') : '';
+      const role = p.charId != null ? (S.ruler && p.charId === S.ruler.id ? (h.kind === 'royal' ? (p.female ? 'Queen' : 'King') + (S.regent ? ' (a regent governs)' : '') : leaderTitle(c)) : S.heir && p.charId === S.heir.id ? (p.female ? 'Crown Princess' : 'Crown Prince') : S.pm && p.charId === S.pm.id ? leaderTitle(c) : '') : '';
       const health = p.health < 35 ? 'in failing health' : p.traits.includes('sickly') ? 'frail' : '';
       return `<div class="person house-person">${portraitSVG(f, { size: 46, gov: h.kind === 'royal' ? c.gov : null })}<div class="pinfo"><div><b>${esc(f.name)}</b>, ${f.age}${role ? ` · <span style="color:var(--gold)">${esc(role)}</span>` : ''}</div>
         <div class="small muted">${esc(kinLabel(g, anchor, p))}${sp && sp.died == null ? ` · married to ${esc(sp.first)} ${esc(sp.last)}` : sp ? ' · widowed' : ''}${health ? ' · ' + health : ''}</div>
@@ -117,8 +119,8 @@ Object.assign(UI, {
     // The tree
     out += `<div class="card"><h3>Family tree <span class="house-zoom"><button class="chip" data-hzoom="-1" title="Zoom out">−</button><button class="chip" data-hzoom="1" title="Zoom in">+</button></span></h3>${this.houseTreeHtml(g, c, h, anchor)}</div>`;
     // The house's own chronicle
-    const log = g.kin.log.filter(e => e.h === h.id).slice(-12).reverse();
-    if (log.length) out += `<div class="card"><h3>Family news</h3>${log.map(e => `<div class="small"><span class="muted">${esc(gameDate(g, e.m))}</span> ${esc(e.text)}</div>`).join('')}</div>`;
+    const log = houseRecordsOf(g, { h: h.id }).slice(-12).reverse();
+    if (log.length) out += `<div class="card"><h3>Family news</h3>${log.map(e => `<div class="small"><span class="muted">${esc(gameDate(g, e.m))}</span> ${esc(houseRecordText(g, e))}</div>`).join('')}</div>`;
     return out;
   },
 
