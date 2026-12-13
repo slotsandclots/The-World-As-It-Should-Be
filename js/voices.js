@@ -32,6 +32,8 @@ function voiceMoney(v) { const d = Math.round(v * 1000); return d < 0 ? '−$' +
 function voiceN(n) { return n >= 1e6 ? (n / 1e6).toFixed(1) + ' million' : n >= 1e4 ? Math.round(n / 1e3) + ' thousand' : (n >= 100 ? Math.round(n / 10) * 10 : Math.round(n)).toLocaleString('en-US'); }
 function voiceA(w) { return (/^[aeiou]/i.test(w) ? 'an ' : 'a ') + w; }
 function voicePct(v) { return Math.round(v * 100) + '%'; }
+// A share to a tenth of a point below 10%, where whole points would round a few to none.
+function voicePct1(v) { return v < 0.1 ? (Math.round(v * 1000) / 10) + '%' : voicePct(v); }
 
 // One class's life across the nation: how many, what they take home and buy, what they lack, where they
 // live. Sums each province's own numbers (p.pops, p.inc, p.plan, p.wealth, p.jobs, p.slum, p.rentExcess).
@@ -273,7 +275,7 @@ function peopleVoices(game, c, max) {
   if ((c._minority || 0) > 0.05 && typeof classMinorityShare === 'function') {
     const clk = classMinorityShare(game, c, 'clerks'), off = classMinorityShare(game, c, 'officials');
     const barred = typeof citizenshipIn === 'function' && CITIZENSHIP[c.laws && c.laws.citizenship] && CITIZENSHIP[c.laws.citizenship].exclude > 0;
-    if (clk != null && off != null && Math.min(clk, off) < c._minority * 0.7) add('peoples', 0.5 + (c._minority - Math.min(clk, off)) * 4, `Minorities are ${voicePct(c._minority)} of our people but hold ${voicePct(clk)} of the clerks' desks and ${voicePct(off)} of the officials'${barred ? ': the citizenship law keeps them out, and the desks go to our own people' : ''}.`, barred ? 'bad' : null);
+    if (clk != null && off != null && Math.min(clk, off) < c._minority * 0.7) add('peoples', 0.5 + (c._minority - Math.min(clk, off)) * 4, `Minorities are ${voicePct(c._minority)} of our people but hold ${voicePct1(clk)} of the clerks' desks and ${voicePct1(off)} of the officials'${barred ? ': the citizenship law keeps them out, and the desks go to our own people' : ''}.`, barred ? 'bad' : null);
   }
   // Minorities and grievance.
   if ((c._grievance || 0) > 0.06 && (c._minority || 0) > 0.05) add('peoples', c._grievance * 6, `${voicePct(c._minority)} of our people belong to minorities, and many of them feel wronged by the laws (grievance ${Math.round(c._grievance * 100)}).`, 'bad');
