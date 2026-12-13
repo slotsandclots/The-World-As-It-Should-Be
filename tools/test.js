@@ -175,10 +175,54 @@ test('save and load round-trip', () => {
   assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
 });
 
+// Maps over every good or class of pops are saved as lists ({$g}/{$p}) under the names the save was written with
+// (keys.g, keys.p). A save written when the game had other goods must come back with its own goods by name and be
+// migrated as before, never with "$g" left where the goods should be.
+test('compact saves: maps come back under the names they were saved with, whatever the goods are today', () => {
+  const r = run(`(() => { const g = createGame('compact1', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const s = serializeGame(g), raw = JSON.parse(s), d = readSave(s);
+    const stray = o => { let n = 0; const walk = v => { if (v && typeof v === 'object') { if (!Array.isArray(v) && ('$g' in v || '$p' in v)) n++; for (const k in v) walk(v[k]); } }; walk(o); return n; };
+    const out = { compact: s.includes('"$g"') && s.includes('"$p"'), keys: JSON.stringify(raw.keys) === JSON.stringify({ g: GOOD_KEYS, p: POP_KEYS }),
+      read: stray(d) === 0 && !('keys' in d) && Object.keys(d.worldMarket.prices).join() === GOOD_KEYS.join() && Object.keys(d.provEcon[0].pops).join() === POP_KEYS.join() };
+    // Each list in the raw save, with the names it stands for.
+    const lists = (o, f) => { if (o && typeof o === 'object') { if (!Array.isArray(o) && Array.isArray(o.$g) && Object.keys(o).length === 1) f(o); for (const k in o) lists(o[k], f); } };
+    const fine = h => { for (let i = 0; i < 3; i++) { tick(h); h.pending.length = 0; } const c = h.countries[0];
+      return { stray: stray(h.countries) + stray(h.worldMarket), goods: GOOD_KEYS.every(k => k in h.worldMarket.prices && k in c.econ.prices && isFinite(c.econ.prices[k])) && !('$g' in c.econ.prices), treasury: c.treasury, bad: __sane(h) }; };
+    // 1. Written when the game had none of the first batch of new goods (14l): the save's list of goods is shorter
+    //    than today's. Its maps come back with the goods it had, and the old-save step lays the rest down.
+    { const o = JSON.parse(s), drop = new Set(NEW_GOODS), idx = o.keys.g.map((k, i) => drop.has(k) ? -1 : i).filter(i => i >= 0);
+      o.keys.g = idx.map(i => o.keys.g[i]); lists(o, m => { m.$g = idx.map(i => m.$g[i]); });
+      for (const e of o.provEcon) { if (e.res) { delete e.res.salt; delete e.res.sulfur; delete e.res.stone; } e.b = e.b.filter(b => !NEW_GOODS.includes(Object.keys(BUILDINGS[b.t].out)[0])); }
+      const h = deserializeGame(JSON.stringify(o));
+      out.fewer = Object.assign({ grain: h.worldMarket.prices.grain === d.worldMarket.prices.grain && h.countries[0].econ.S.steel === d.countries[0].econ.S.steel, salt: h.worldMarket.prices.salt === GOODS.salt.base }, fine(h)); }
+    // 2. Written with the goods in another order: values follow their names, not their places.
+    { const o = JSON.parse(s), i = o.keys.g.indexOf('grain'), j = o.keys.g.indexOf('steel');
+      const sw = a => { const t = a[i]; a[i] = a[j]; a[j] = t; };
+      sw(o.keys.g); lists(o, m => sw(m.$g));
+      const h = deserializeGame(JSON.stringify(o)), base = deserializeGame(s);
+      out.order = GOOD_KEYS.every(k => h.worldMarket.prices[k] === base.worldMarket.prices[k] && h.countries[0].econ.S[k] === base.countries[0].econ.S[k]); }
+    // 3. A list one value short of its names is a damaged save: the load stops, and says so.
+    { const o = JSON.parse(s); o.worldMarket.prices.$g.pop();
+      try { deserializeGame(JSON.stringify(o)); out.damaged = 'loaded'; } catch (e) { out.damaged = String(e.message); } }
+    // 4. Written by the compact form before it carried its names (today's lists), and a save from before the compact form.
+    { const o = JSON.parse(s); delete o.keys; out.noKeys = fine(deserializeGame(JSON.stringify(o))); }
+    out.named = fine(deserializeGame(JSON.stringify(d)));
+    return out; })()`);
+  assert(r.compact && r.keys, 'a save keeps its maps as lists and the names they stand for');
+  assert(r.read, 'readSave gives every map back under its names, and nothing of the compact form');
+  assert(r.fewer.grain && r.fewer.salt, 'a save with fewer goods than the game keeps its own by name and gets the rest: ' + JSON.stringify(r.fewer));
+  for (const [k, x] of [['fewer', r.fewer], ['noKeys', r.noKeys], ['named', r.named]]) {
+    assert(x.stray === 0 && x.goods && isFinite(x.treasury) && x.treasury != null, k + ': every map is under its names after loading and the books add up: ' + JSON.stringify(x));
+    assert(x.bad.length === 0, k + ': ' + x.bad.join('; '));
+  }
+  assert(r.order, 'values follow the names they were saved under, not their places in the list');
+  assert(/damaged/.test(r.damaged), 'a list that does not fit its names stops the load: ' + r.damaged);
+});
+
 test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {
   const r = run(`(() => { const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
     // Make the save look like one from before the first batch: no new goods, resources or buildings.
-    const d = JSON.parse(serializeGame(g), saveReviver);
+    const d = readSave(serializeGame(g));
     // The same save with the new goods kept, played on as the yardstick (the world may have a slump of its own).
     const same = deserializeGame(JSON.stringify(d));
     for (let i = 0; i < 12; i++) { tick(same); same.pending.length = 0; }
@@ -295,7 +339,7 @@ test('services in politics (14m step 3): shopkeepers, professionals and clerks w
 test('a save from before the services (14m) loads with shops and carriers laid down and no slump', () => {
   const r = run(`(() => {
     const g = createGame('old14m', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
-    const d = JSON.parse(serializeGame(g), saveReviver);
+    const d = readSave(serializeGame(g));
     const same = deserializeGame(JSON.stringify(d));
     for (let i = 0; i < 12; i++) { tick(same); same.pending.length = 0; }
     const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of SERVICE_GOODS) delete o[k]; for (const k in o) strip(o[k]); } };
@@ -315,7 +359,7 @@ test('a save from before the services (14m) loads with shops and carriers laid d
 test('a save from before both the new goods and the services gets its shops and doctors too (issue 318)', () => {
   const r = run(`(() => {
     const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
-    const d = JSON.parse(serializeGame(g), saveReviver);
+    const d = readSave(serializeGame(g));
     const gone = new Set(SERVICE_GOODS.concat(NEW_GOODS)), made = new Set([...gone].map(k => PRODUCER_OF[k]));
     const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of gone) delete o[k]; for (const k in o) strip(o[k]); } };
     strip(d.countries); strip(d.worldMarket);
@@ -421,7 +465,7 @@ test('ruling houses: families live on their own stream, keep their own records, 
     const sameAfter = h.kin.rs === g.kin.rs && kinRng(h).getState() === kinRng(g).getState() && Object.values(h.kin.people).every(p => Array.isArray(p.children) && 'spouse' in p);
     play(h, 24);
     // A save from before step 2 (sentences in kin.log) loads, its lines kept as notes.
-    const old = JSON.parse(serializeGame(g), saveReviver); old.kin.log = [{ m: 3, h: H[0].id, text: 'An old line.' }]; delete old.kin.records;
+    const old = readSave(serializeGame(g)); old.kin.log = [{ m: 3, h: H[0].id, text: 'An old line.' }]; delete old.kin.records;
     const o = deserializeGame(JSON.stringify(old));
     const oldSave = o.kin.records.length === 1 && houseRecordText(o, o.kin.records[0]) === 'An old line.';
     return { housed, badAge, births, texts, capped, kept, sameAfter, oldSave, royal: H.filter(x => x.kind === 'royal').length, people: P.length }; })()`);
@@ -2422,7 +2466,7 @@ test('refugee aid: a save keeps gifts under way and their terms, and an old save
     tickRefugeeAid(g);
     const h = deserializeGame(serializeGame(g)), H2 = h.countries[H.id];
     const P = (H2.refPledges || [])[0];
-    const old = JSON.parse(serializeGame(g), saveReviver);
+    const old = readSave(serializeGame(g));
     for (const c of old.countries) { delete c.refPledges; delete c.refHome; delete c.refAidKind; delete c.refTerms; delete c.refTermsOk; if (c.econ) { delete c.econ.aidIn; delete c.econ.aidBuy; } }
     const o = deserializeGame(JSON.stringify(old));
     for (let i = 0; i < 2; i++) { tick(o); o.pending.length = 0; }
@@ -9701,7 +9745,7 @@ test('great-power crises (16b): a crisis arises from kin and debts, sides follow
       }
       // Saves keep the crisis and its random stream; a save from before crises loads with none.
       const sv = deserializeGame(serializeGame(g)); out.saved = sv.crises.length === 1 && sv.crises[0].a.join() === cr.a.join() && sv.crisisRs === g.crisisRs;
-      const old = JSON.parse(serializeGame(g), saveReviver); delete old.crises; delete old.crisisRs; delete old.nextCrisisId; out.oldSave = deserializeGame(JSON.stringify(old)).crises.length === 0;
+      const old = readSave(serializeGame(g)); delete old.crises; delete old.crisisRs; delete old.nextCrisisId; out.oldSave = deserializeGame(JSON.stringify(old)).crises.length === 0;
     }
     // 4. Endings. A conference settles by strength: the stronger challenger takes the land where its people live, and five years of truce bind the sides.
     { const { g, C, D, X, xp } = base(); D.allies.push(X.id); X.allies.push(D.id);
@@ -10499,7 +10543,7 @@ test('eras as data: the 1950 era is complete, a game reads its era, and the era 
     const sig = g => JSON.stringify([g.countries, g.world.provinces.map(p => [p.owner, p.pops, p.lit, p.rail, p.port, p.buildings]), g.rng.getState()]);
     out.same = sig(a) === sig(b) && sig(a) === sig(b2);
     out.noMark = a.countries.every(c => !('era' in c));
-    const d = JSON.parse(serializeGame(a), saveReviver);
+    const d = readSave(serializeGame(a));
     out.saved = d.era;
     delete d.era; // a save from before eras existed
     const old = deserializeGame(JSON.stringify(d));
@@ -10703,7 +10747,7 @@ test('the church and the schools: tithes, schoolrooms by who runs them, literacy
 test('families to follow: named households read from the pops, on their own stream, changing nothing', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
-    const state = g => { const d = JSON.parse(serializeGame(g), saveReviver); delete d.households; return JSON.stringify(d); };
+    const state = g => { const d = readSave(serializeGame(g)); delete d.households; return JSON.stringify(d); };
     const a = createGame('homes1', { size: 'small', countries: 8 }); setPlayer(a, 0);
     const out = { start: householdsOf(a, a.countries[0]).length };
     play(a, 240);

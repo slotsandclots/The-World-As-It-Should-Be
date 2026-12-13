@@ -2485,7 +2485,7 @@ const SAVE_VERSION = 3;
 
 function serializeGame(game) {
   return JSON.stringify({
-    v: SAVE_VERSION, seed: game.seed, opts: game.opts, month: game.month, week: game.week == null ? null : game.week, startYear: game.startYear, era: game.era,
+    v: SAVE_VERSION, keys: { g: GOOD_KEYS, p: POP_KEYS }, seed: game.seed, opts: game.opts, month: game.month, week: game.week == null ? null : game.week, startYear: game.startYear, era: game.era,
     countries: game.countries, wars: game.wars, log: game.log.slice(-300), player: game.player,
     nextWarId: game.nextWarId, truces: game.truces, rng: game.rng.getState(),
     owners: game.world.provinces.map(p => p.owner),
@@ -2522,7 +2522,10 @@ function serializeGame(game) {
 // Saves skip transient caches (keys starting with _) and trim float noise. A map over every good, or over
 // every class of pops, in the usual order (prices, supply, demand, imports, a province's pops...) is saved as a
 // list of its values, {"$g": [...]} or {"$p": [...]}, without repeating the names: a nation keeps dozens of these,
-// and the names were an eighth of a save. saveReviver rebuilds them, the same keys in the same order.
+// and the names were an eighth of a save. The save carries the two lists of names it was written with (keys.g,
+// keys.p), and readSave rebuilds the maps from those, not from today's lists: a save written before a good or a
+// class of pops was added, removed or renamed comes back with the goods it had, by name, and the old-save steps
+// in deserializeGame then fill in the rest as they always have.
 function saveReplacer(k, v) {
   if (k.charCodeAt(0) === 95) return undefined;
   if (typeof v === 'number') return !Number.isInteger(v) && isFinite(v) ? +v.toPrecision(6) : v;
@@ -2536,25 +2539,60 @@ function saveReplacer(k, v) {
 // GOOD_KEYS or POP_KEYS where the object's keys are exactly those, in that order, with a value for each.
 function saveMapKeys(v) {
   const ks = Object.keys(v), n = ks.length;
-  const L = n === GOOD_KEYS.length ? GOOD_KEYS : n === POP_KEYS.length ? POP_KEYS : null;
-  if (!L) return null;
-  for (let i = 0; i < n; i++) if (ks[i] !== L[i] || v[ks[i]] === undefined || typeof v[ks[i]] === 'function') return null;
-  return L;
+  const fits = L => {
+    if (n !== L.length) return false;
+    for (let i = 0; i < n; i++) if (ks[i] !== L[i] || v[ks[i]] === undefined || typeof v[ks[i]] === 'function') return false;
+    return true;
+  };
+  return fits(GOOD_KEYS) ? GOOD_KEYS : fits(POP_KEYS) ? POP_KEYS : null;
 }
 
+// A save's text as an object with every map back under its names. Every code that reads a raw save (loading,
+// tests, tools) goes through here. A save from before the compact form has no keys and no lists, and passes
+// through unchanged; a list whose length differs from the names it was saved with is a broken save, not a
+// different game, and stops the load rather than leaving "$g" where the goods should be.
+function readSave(str) {
+  const d = JSON.parse(str);
+  const ks = d && d.keys && typeof d.keys === 'object' ? d.keys : null;
+  const G = ks && Array.isArray(ks.g) ? ks.g : GOOD_KEYS, P = ks && Array.isArray(ks.p) ? ks.p : POP_KEYS;
+  const revive = v => {
+    if (!v || typeof v !== 'object') return v;
+    if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) v[i] = revive(v[i]); return v; }
+    const vk = Object.keys(v);
+    if (vk.length === 1 && (vk[0] === '$g' || vk[0] === '$p') && Array.isArray(v[vk[0]])) {
+      const L = vk[0] === '$g' ? G : P, a = v[vk[0]];
+      if (a.length !== L.length) throw new Error('This save is damaged: a list of ' + a.length + ' values where its ' + L.length + ' ' + (L === G ? 'goods' : 'classes of people') + ' should be.');
+      const o = {};
+      for (let i = 0; i < L.length; i++) o[L[i]] = revive(a[i]);
+      return o;
+    }
+    for (const k of vk) v[k] = revive(v[k]);
+    return v;
+  };
+  revive(d);
+  if (ks) delete d.keys;
+  return d;
+}
+
+// The same for JSON.parse(text, saveReviver), kept for code that reads a save this game has just written: it
+// can only use today's lists, so it refuses a list of another length instead of guessing. readSave is the way to
+// read any other save.
 function saveReviver(k, v) {
   if (v && typeof v === 'object' && !Array.isArray(v)) {
-    const L = Array.isArray(v.$g) ? GOOD_KEYS : Array.isArray(v.$p) ? POP_KEYS : null;
-    if (L) {
-      const a = L === GOOD_KEYS ? v.$g : v.$p;
-      if (a.length === L.length && Object.keys(v).length === 1) { const o = {}; for (let i = 0; i < L.length; i++) o[L[i]] = a[i]; return o; }
+    const vk = Object.keys(v);
+    if (vk.length === 1 && (vk[0] === '$g' || vk[0] === '$p') && Array.isArray(v[vk[0]])) {
+      const L = vk[0] === '$g' ? GOOD_KEYS : POP_KEYS, a = v[vk[0]];
+      if (a.length !== L.length) throw new Error('This save was written with other goods or classes of people: read it with readSave.');
+      const o = {};
+      for (let i = 0; i < L.length; i++) o[L[i]] = a[i];
+      return o;
     }
   }
   return v;
 }
 
 function deserializeGame(str) {
-  const d = JSON.parse(str, saveReviver);
+  const d = readSave(str);
   if (d.v !== SAVE_VERSION) throw new Error('This save comes from an older version of the game and cannot be loaded.');
   const world = generateWorld(d.seed, d.opts);
   world.provinces.forEach((p, i) => {
