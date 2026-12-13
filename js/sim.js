@@ -87,7 +87,7 @@ function clampPolicy(p) {
 function formalName(c) { return federalFormal(c, GOVS[c.gov].formal(c.name, c.provinceCount)); }
 
 function leaderTitle(c) {
-  if (c.gov === 'absMonarchy') return c.leader.female ? 'Queen' : 'King';
+  if (c.gov === 'absMonarchy') return c.regency && c.monarch ? 'Regent' : c.leader.female ? 'Queen' : 'King';
   return GOVS[c.gov].title;
 }
 function leaderLine(c) { return `${leaderTitle(c)} ${c.leader.name}`; }
@@ -701,8 +701,11 @@ function changeGovernment(game, c, newGov, how, opts) {
     // Revolutions are led by dissidents where there are any.
     const dis = how === 'revolution' && (c.dissidents || []).length ? c.dissidents.slice().sort((a, b) => b.popularity - a.popularity)[0] : null;
     if (dis) { c.dissidents = c.dissidents.filter(d => d !== dis); dis.role = 'leader'; c.leader = dis; }
-    else c.leader = makeLeader(game, c);
-  }
+    // A crown proclaimed with no one to seize it goes to the house that wore it (houses.js): the
+    // constitutional monarch, or the head of a deposed house within living memory.
+    else c.leader = (newGov === 'absMonarchy' && typeof crownedLeader === 'function' && crownedLeader(game, c)) || makeLeader(game, c);
+  } else if (newGov === 'absMonarchy' && c.monarch && typeof crownedLeader === 'function') c.leader = crownedLeader(game, c) || c.leader;
+  c.regency = null;
   if (newGov === 'absMonarchy') c.dynasty = c.leader.last;
   if (!opts.keepLeader) c.cabinet = {};
   for (const gen of c.generals || []) gen.loyalty = clamp(gen.loyalty + (g.base.military ? 15 : -5), 0, 100);
