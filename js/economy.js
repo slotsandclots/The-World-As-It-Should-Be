@@ -2759,7 +2759,7 @@ function wireHomes(game, c, spare) {
 // outgrown the stations, or the stations lack the coal or oil to run (an embargo, a strike, a war).
 function blackouts(game, c) {
   const E = c.econ, f = E.fulfill && E.fulfill.power != null ? E.fulfill.power : 1;
-  if (!(E.D && E.D.power > 0) || !(E.homeWired > 0.02 || E.dark)) return;
+  if (!(E.D && E.D.power > 0) || !(E.homeWired > 0 || E.dark)) return;
   if (!E.dark && f < HOME_POWER.DARK) {
     E.dark = 1;
     if (c.id === game.player) {

@@ -8935,6 +8935,91 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
   assert(!r.bad.length, 'the world stays sane: ' + r.bad.join('; '));
 });
 
+test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as stations allow, trams in towns, electrified lines draw power, blackouts land on the people', () => {
+  const r = run(`(() => {
+    // Data: the carriers' electric trams eat no oats and draw power, and run only in towns.
+    const tram = BUILDINGS.haulage.methods.find(m => m.mach === 'tram');
+    const data = !!tram && tram.drive === 'electric' && tram.tech2 === 'electrification' && !tram.in.grain && tram.in.power > 0 && tram.town > 0 && NEEDS.luxury.some(gr => gr.grid && gr.goods[0] === 'power');
+    const g = createGame('homes-power', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    const A = g.countries.filter(c => c.alive && c.id !== 0).sort((a, b) => b.pop - a.pop);
+    const c = A[0], d = A[1], none = A[A.length - 1];
+    for (const x of [c, d]) { ensureResearch(x); for (const id of ['assembly', 'deepMining', 'electrification']) if (!x.research.done.includes(id)) x.research.done.push(id); }
+    for (let i = 0; i < 60; i++) { tick(g); g.pending.length = 0; }
+    // Homes are wired only where the nation knows Electrification, and draw power only as far as they are wired.
+    const wired = Math.max(c.econ.homeWired || 0, d.econ.homeWired || 0);
+    const homes = (c.econ._powBy ? c.econ._powBy.homes : 0) + (d.econ._powBy ? d.econ._powBy.homes : 0);
+    const darkHomes = (none.econ.homeWired || 0) === 0 && !(none.econ.vec.luxury.power > 0);
+    const capOk = [c, d].every(x => x.econ.S.power <= x.econ.D.power * 1.0001 + 1e-6);
+    // Trams only in towns.
+    let trams = 0, tramsAstray = 0;
+    for (const x of [c, d]) for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (b.t === 'haulage' && recipeOf(b).mach === 'tram') { trams += b.level; if (!methodFits(recipeOf(b), p) && b.level > 0) tramsAstray++; }
+    // Electrified rail: blocked without the tech or a main line; once electrified, its trains draw power, not coal.
+    const p0 = provincesOf(g, c.id).filter(p => p.rail >= 2 && railCarried(p) > 0)[0] || provincesOf(g, c.id).filter(p => railCarried(p) > 0)[0];
+    const blockedNone = !!lineBlocked(g, none, provincesOf(g, none.id)[0], 'elec');
+    let steam = null, electric = null, offer = null;
+    if (p0) {
+      if (p0.rail < 2) p0.rail = 2;
+      const was = p0.elec || 0; p0.elec = 0;
+      offer = elecOffer(g, c, p0);
+      steam = trainNeeds(g, c).find(x => x[0] === p0).slice(1); p0.elec = 1;
+      electric = trainNeeds(g, c).find(x => x[0] === p0).slice(1); p0.elec = was;
+    }
+    // What the railways buy comes out of the infrastructure budget's materials, never more.
+    const rb = railBuys({ railBuy: { coal: 100, power: 50 }, elecK: 1000, prices: c.econ.prices }, 5000);
+    const rbSum = rb ? Object.values(rb.goods).reduce((a, b) => a + b, 0) : 0;
+    // The ministries electrify a line that pays: coal dear, power cheap and to spare, the fund full.
+    const q = provincesOf(g, d.id).filter(p => p.rail >= 2 && !p.elec && railCarried(p) > 0)[0];
+    let started = null;
+    if (q) {
+      const E = d.econ, keep = { coal: E.prices.coal, power: E.prices.power, fund: E.lineFund, cap: E.powCap, lines: (E.lines || []).slice() };
+      E.lines = (E.lines || []).filter(l => l.kind !== 'elec'); for (const p of provincesOf(g, d.id)) if (p !== q) p._noElec = p.elec, p.elec = p.elec || (p.rail >= 2 ? 1 : 0);
+      E.prices.coal = GOODS.coal.base * 6; E.prices.power = GOODS.power.base * 0.5; E.lineFund = 1e9; E.powCap = (E.D.power || 0) + 1e6;
+      investElectric(g, d);
+      started = (E.lines || []).some(l => l.kind === 'elec' && l.prov === q.id);
+      for (const p of provincesOf(g, d.id)) if (p !== q) { p.elec = p._noElec; delete p._noElec; }
+      E.prices.coal = keep.coal; E.prices.power = keep.power; E.lineFund = keep.fund; E.powCap = keep.cap; E.lines = keep.lines;
+    }
+    // Saves keep the wiring and the electrified lines.
+    if (p0) p0.elec = 1;
+    const saved = deserializeGame(serializeGame(g));
+    const kept = Math.abs((saved.countries[c.id].econ.homeWired || 0) - (c.econ.homeWired || 0)) < 1e-4 && (!p0 || saved.world.provinces[p0.id].elec === 1);
+    // A blackout: the stations of the more wired nation lose most of their plant; the homes get less power, the
+    // player hears of it, and the month's report says why.
+    const x = (c.econ.homeWired || 0) >= (d.econ.homeWired || 0) ? c : d;
+    setPlayer(g, x.id);
+    // First the lights are on: stations enough for three times the load, in the capital.
+    const cap = g.world.provinces[x.capital], def = BUILDINGS.powerStation;
+    addBuilding(cap, 'powerStation', Math.ceil(3 * (x.econ.D.power || 1) / (def.out.power * (x.econ.prod || 1))));
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const litBefore = x.econ.fulfill.power;
+    const before = x.econ._powBy ? x.econ._powBy.homes * Math.min(1, x.econ.fulfill.power) : 0;
+    for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (BUILDINGS[b.t].power) b.level = Math.max(0, Math.floor(b.level * 0.2));
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const after = x.econ._powBy ? x.econ._powBy.homes * Math.min(1, x.econ.fulfill.power) : 0;
+    const news = g.log.some(l => /^Blackouts/.test(l.text));
+    const report = (g.changes ? g.changes.months : []).some(m => m.items.some(it => it.key === 'short:power' && /^Blackouts/.test(it.text)));
+    const items = (g.changes ? g.changes.months : []).flatMap(m => m.items.filter(it => /power|Power/.test(it.key + it.text)).map(it => m.m + ' ' + it.key + ' ' + it.text));
+    return { litBefore, items, data, wired, homes, darkHomes, capOk, trams, tramsAstray, p0: !!p0, blockedNone, steam, electric, offer: offer && { blocked: offer.blocked, cost: offer.cost }, rb: rb && rb.k, rbSum,
+      q: !!q, started, kept, fP: x.econ.fulfill.power, dark: x.econ.dark, before, after, news, report, bad: __sane(g) };
+  })()`);
+  assert(r.data, 'the carriers can run electric trams, open with Electrification, without oats, on power, in towns; homes want power on the mains: ' + JSON.stringify(r));
+  assert(r.wired > 0 && r.homes > 0, 'homes are wired and draw power where the nation knows Electrification: ' + JSON.stringify(r));
+  assert(r.darkHomes, 'no home draws power where the nation cannot make it: ' + JSON.stringify(r));
+  assert(r.capOk, 'the stations send out no more than is drawn: ' + JSON.stringify(r));
+  assert(r.tramsAstray === 0, 'trams run only in towns: ' + JSON.stringify(r));
+  assert(r.blockedNone, 'a nation without Electrification cannot electrify a line: ' + JSON.stringify(r));
+  if (r.p0) {
+    assert(r.steam[1] > 0 && r.steam[2] === 0 && r.electric[1] === 0 && r.electric[2] > 0, 'steam trains burn coal; electric trains draw power instead: ' + JSON.stringify(r));
+    assert(!r.offer.blocked && r.offer.cost > 0, 'a main line can be electrified, at a cost: ' + JSON.stringify(r));
+  }
+  assert(r.rb <= 5000 + 1e-6 && Math.abs(r.rbSum - r.rb) < 1e-6, "the railways' purchases come out of the infrastructure budget's materials and no more: " + JSON.stringify(r));
+  if (r.q) assert(r.started, 'the ministries electrify a line where the coal it saves pays: ' + JSON.stringify(r));
+  assert(r.kept, 'saves keep the wiring and the electrified lines: ' + JSON.stringify(r));
+  assert(r.litBefore >= 0.97 && r.fP < 0.9 && r.dark === 1 && r.after < r.before, 'when the stations cannot carry the load the homes go dark: ' + JSON.stringify(r));
+  assert(r.news && r.report, 'the player hears of the blackouts, and the month\'s report says why: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'the world stays sane: ' + r.bad.join('; '));
+});
+
 test('the railway map: one network for 2D and 3D, joining only railed provinces, over land and around the heights', () => {
   const r = run(`(() => {
     const g = createGame('railmap', { model: 'continents', size: 'medium' }), w = g.world, P = w.provinces;
