@@ -10186,15 +10186,23 @@ test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as 
     const A = g.countries.filter(c => c.alive && c.id !== 0).sort((a, b) => b.pop - a.pop);
     const c = A[0], d = A[1], none = A[A.length - 1];
     for (const x of [c, d]) { ensureResearch(x); for (const id of ['assembly', 'deepMining', 'electrification']) if (!x.research.done.includes(id)) x.research.done.push(id); }
-    for (let i = 0; i < 60; i++) { tick(g); g.pending.length = 0; }
+    // Trams are laid only in towns: each month, wherever a province's tram lines grew, it must be a town then. (A
+    // town that later shrinks a little below the mark keeps the lines it has; nothing tears them up.)
+    const tramLv = p => p.buildings.reduce((s, b) => s + (b.t === 'haulage' && recipeOf(b).mach === 'tram' ? b.level : 0), 0);
+    let tramsAstray = 0;
+    for (let i = 0; i < 60; i++) {
+      const before = new Map(); for (const x of [c, d]) for (const p of provincesOf(g, x.id)) before.set(p.id, tramLv(p));
+      tick(g); g.pending.length = 0;
+      for (const x of [c, d]) for (const p of provincesOf(g, x.id)) if (tramLv(p) > (before.get(p.id) || 0) && !methodFits(BUILDINGS.haulage.methods.find(m => m.mach === 'tram'), p)) tramsAstray++;
+    }
     // Homes are wired only where the nation knows Electrification, and draw power only as far as they are wired.
     const wired = Math.max(c.econ.homeWired || 0, d.econ.homeWired || 0);
     const homes = (c.econ._powBy ? c.econ._powBy.homes : 0) + (d.econ._powBy ? d.econ._powBy.homes : 0);
     const darkHomes = (none.econ.homeWired || 0) === 0 && !(none.econ.vec.luxury.power > 0);
     const capOk = [c, d].every(x => x.econ.S.power <= x.econ.D.power * 1.0001 + 1e-6);
     // Trams only in towns.
-    let trams = 0, tramsAstray = 0;
-    for (const x of [c, d]) for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (b.t === 'haulage' && recipeOf(b).mach === 'tram') { trams += b.level; if (!methodFits(recipeOf(b), p) && b.level > 0) tramsAstray++; }
+    let trams = 0;
+    for (const x of [c, d]) for (const p of provincesOf(g, x.id)) trams += tramLv(p);
     // Electrified rail: blocked without the tech or a main line; once electrified, its trains draw power, not coal.
     const p0 = provincesOf(g, c.id).filter(p => p.rail >= 2 && railCarried(p) > 0)[0] || provincesOf(g, c.id).filter(p => railCarried(p) > 0)[0];
     const blockedNone = !!lineBlocked(g, none, provincesOf(g, none.id)[0], 'elec');
@@ -10248,7 +10256,7 @@ test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as 
   assert(r.wired > 0 && r.homes > 0, 'homes are wired and draw power where the nation knows Electrification: ' + JSON.stringify(r));
   assert(r.darkHomes, 'no home draws power where the nation cannot make it: ' + JSON.stringify(r));
   assert(r.capOk, 'the stations send out no more than is drawn: ' + JSON.stringify(r));
-  assert(r.tramsAstray === 0, 'trams run only in towns: ' + JSON.stringify(r));
+  assert(r.tramsAstray === 0, 'trams are laid only in towns: ' + JSON.stringify(r));
   assert(r.blockedNone, 'a nation without Electrification cannot electrify a line: ' + JSON.stringify(r));
   if (r.p0) {
     assert(r.steam[1] > 0 && r.steam[2] === 0 && r.electric[1] === 0 && r.electric[2] > 0, 'steam trains burn coal; electric trains draw power instead: ' + JSON.stringify(r));
