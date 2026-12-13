@@ -1490,7 +1490,8 @@ test('4c: sticky wages, unemployment insurance and the AI fiscal stance', () => 
     c.laws.unemployment = 'generous'; const rrU = uiRate(c); c.laws.unemployment = 'none'; const rrN = uiRate(c); c.laws.unemployment = 'basic';
     // Make people jobless: benefits flow and the fund runs a deficit.
     for (const p of c._provs) for (const bb of p.buildings) bb.active = 0.3;
-    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    // The insurance law held in place: a coup in these months (this world's random path) would reset it to the new regime's.
+    for (let i = 0; i < 3; i++) { c.laws.unemployment = 'basic'; tick(g); g.pending.length = 0; }
     const ui = E.uiShare, avg = E.uiAvg, bud = projectBudget(c);
     // AI stances: a left government spends in a slump, an indebted right one cuts.
     const a = g.countries[1]; a.econ.gap = -0.08; a.econ.bankCrisis = 0; a.treasury = 0;
@@ -8824,7 +8825,8 @@ test('social-reform laws, step 1: pensions and unemployment insurance set floors
     // Unemployment insurance follows its law.
     const rates = ['none', 'basic', 'generous'].map(o => { c.laws.unemployment = o; return uiRate(c); });
     // The labor movement's ladder: the lower law first, pensions on a tie, welfare once both are at the top.
-    const ladder = []; c.laws.healthcare = 'public';
+    // The working day and the children come first on the ladder (step 3): at their top rungs here.
+    const ladder = []; c.laws.healthcare = 'public'; c.laws.hours = 'eight'; c.laws.childLabor = 'banned';
     for (const [p, u] of [['none', 'none'], ['contributory', 'none'], ['contributory', 'basic'], ['state', 'generous']]) { c.laws.pensions = p; c.laws.unemployment = u; const d = laborDemand(c); ladder.push(d ? d.cat + ':' + d.opt : 'welfare'); }
     c.laws.pensions = 'contributory'; c.laws.unemployment = 'basic'; c.reform = null; c.policy.welfare = 3;
     const txt = demandText(c, 'labor'); enactDemand(g, c, 'labor'); const after = c.laws.pensions + '/' + c.laws.unemployment;
@@ -8951,15 +8953,17 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
     }
     // AI nations claim land by the same rules: governments that consider it every month (so the test does not
     // hang on one world's random path), with the same limits of peace, money and men.
+    // An army cut below the men abroad takes them from the expeditions and garrisons alike: tried on the first nation
+    // with a hundred men abroad in these years (which nation, and when, follows this world's random path).
     const ay = COLONIZE.AI_YEARLY; COLONIZE.AI_YEARLY = 12;
-    for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
+    let fits = null;
+    for (let m = 0; m < 96; m++) {
+      tick(g); g.pending.length = 0;
+      const big = fits == null && g.countries.filter(x => x.alive && colonialMen(x) > 100).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
+      if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
+    }
     COLONIZE.AI_YEARLY = ay;
     const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
-    // An army cut below the men abroad takes them from the expeditions and garrisons alike.
-    // (Whoever has the most men abroad: which nations are still colonizing by now depends on the world's history.)
-    const big = g.countries.filter(x => x.alive && colonialMen(x) > 0).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
-    let fits = null;
-    if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
     return { quiet, ok: res.ok, msg: res.msg, again: again.ok, men: plan.men, lightMen: light.men, farWhy, weaker: str1 < str0, paid: tr0 - tr1, cost: plan.cost / 1e6,
       months, owned, core, gar: !!gar, men, dead: g.stats.colonySoldiersDead || 0, ownWhy, readOnly, killed: rec ? rec.d.killed + rec.d.civilians : 0, fell, spend,
       news, ctlWhy, kept, home: strH > strG, wd: wd.ok, failed, aiClaims, stopped, fits, badOk: bad.ok, sane0, sane: __sane(g) };
@@ -8983,7 +8987,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
   assert(r.failed === true, 'an expedition too small for the people there is driven out');
   assert(r.aiClaims > 0, 'AI nations claim land too: ' + r.aiClaims);
   assert(r.stopped, 'no supplies are bought once nothing is abroad');
-  assert(r.fits === true, 'the men abroad never outnumber the army');
+  assert(r.fits === true, 'the men abroad never outnumber the army: ' + JSON.stringify([r.fits, r.aiClaims]));
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
 });
 
@@ -9211,7 +9215,7 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
     c.laws.schooling = 'secondary'; const sdTop = schoolDemand(c);
     c.flags.clericalSchools = true; c.laws.schooling = 'church'; enactLaw(g, c, 'schooling', 'primary'); const flagCleared = !c.flags.clericalSchools;
     // The labor movement asks for health care once pensions and insurance are at the top.
-    c.laws.pensions = 'state'; c.laws.unemployment = 'generous'; c.laws.healthcare = 'private'; const ld = laborDemand(c);
+    c.laws.pensions = 'state'; c.laws.unemployment = 'generous'; c.laws.healthcare = 'private'; c.laws.hours = 'eight'; c.laws.childLabor = 'banned'; const ld = laborDemand(c);
     // An AI government lifts health and education to the floors its laws set.
     // With lenders willing (the deficit rule held off), so the floor-keeping is what is measured.
     const a = g.countries[1]; a.laws.healthcare = 'public'; a.laws.schooling = 'secondary'; a.policy.health = 0.3; a.policy.education = 1; a.treasury = Math.abs(a.treasury);
@@ -9242,6 +9246,103 @@ test('social-reform laws, step 2: health care and schooling set floors, who is c
   assert(r.cutH >= 2.5 - 1e-9 && r.cutH <= 2.6, 'outside a debt crisis an AI government cuts down to the floor, not below it: ' + JSON.stringify(r));
   assert(/% of GDP/.test(r.outlook) && /Literacy could reach/.test(r.outlook), 'the law cards say what they promise and cost: ' + r.outlook);
   assert(r.kept && !r.bad.length, 'saves keep the laws, and the world stays sane: ' + JSON.stringify(r));
+});
+
+test('social reforms step 3: working hours spread the work, child labor leaves the works for school', () => {
+  const r = run(`(() => {
+    const g = createGame('work-laws-1', { size: 'small', countries: 8 });
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const out = {};
+    out.allPresets = Object.keys(LAW_PRESETS).every(k => LAW_CATS.hours.opts[LAW_PRESETS[k].hours] && LAW_CATS.childLabor.opts[LAW_PRESETS[k].childLabor]);
+    out.presets = LAW_PRESETS.democracy.hours + '/' + LAW_PRESETS.democracy.childLabor + ' ' + LAW_PRESETS.absMonarchy.hours + '/' + LAW_PRESETS.absMonarchy.childLabor;
+    // A save from before the laws: the day and the children the works were staffed for, whatever the regime.
+    const old = { gov: 'democracy', laws: { head: 'elected' } }; ensureLaws(old); out.old = old.laws.hours + '/' + old.laws.childLabor + '/' + old.laws.pensions;
+    // The day: tired hours make less, so a shorter day needs more hands, but not in proportion.
+    out.yield = [8, 10, 12].map(dayYield);
+    const any = g.countries.find(c => c.alive);
+    out.hands = ['unlimited', 'ten', 'eight'].map(o => hoursHands(any, o));
+    out.free = ['unlimited', 'ten', 'eight'].map(o => hoursFree(any, o));
+    // A nation with factories and peasants to hire, picked by what it has, not by its place in the list.
+    const withWorks = c => c.alive && provincesOf(g, c.id).some(p => p.buildings.some(b => jobsOf(b).workers) && p.pops.workers > 100);
+    const c = g.countries.filter(withWorks).sort((a, b) => b.econ.popType.workers - a.econ.popType.workers)[0];
+    const prov = provincesOf(g, c.id).filter(p => p.pops.workers > 100).sort((a, b) => b.pops.workers - a.pops.workers)[0];
+    // The places in the works need more heads on a shorter day and with the children at school.
+    const J = (h, k) => { c.laws.hours = h; c.laws.childLabor = k; return provinceJobs(c, prov); };
+    const jTen = J('ten', 'restricted'), jEight = J('eight', 'restricted'), jLong = J('unlimited', 'restricted'), jBan = J('ten', 'banned'), jKids = J('ten', 'allowed');
+    out.jobs = [jEight.workers / jTen.workers, jLong.workers / jTen.workers, (jEight.capitalists + jEight.landowners + jEight.officials) / (jTen.capitalists + jTen.landowners + jTen.officials), jBan.workers / jTen.workers, jKids.workers / jTen.workers, jBan.clerks / jTen.clerks];
+    out.yg = yearGroupOf(prov, c);
+    out.childHands = ['allowed', 'restricted', 'banned'].map(o => childHands(c, out.yg, o));
+    out.schooling = ['allowed', 'restricted', 'banned'].map(o => childSchooling(c, prov, o));
+    // The same world played three ways, every nation held at one option: the law is the only difference.
+    const save = serializeGame(g);
+    const play = (cat, o, months, tweak) => {
+      const w = deserializeGame(save);
+      const hold = () => { for (const x of w.countries) if (x.alive) { ensureLaws(x); x.laws.hours = 'ten'; x.laws.childLabor = 'restricted'; x.laws[cat] = o; if (x.reform && (x.reform.cat === 'hours' || x.reform.cat === 'childLabor')) x.reform = null; } };
+      // The world as it stands under the standard day first, so the change of law is the month's only news.
+      hold(); if (tweak) tweak();
+      for (let i = 0; i < months; i++) { hold(); tick(w); w.pending.length = 0; }
+      const A = w.countries.filter(x => x.alive), sum = f => A.reduce((s, x) => s + f(x), 0);
+      let wb = 0, lv = 0, lit = 0, pop = 0, staffed = 0, places = 0;
+      for (const p of w.world.provinces) { if (p.owner < 0) continue; lit += p.lit * p.pop; pop += p.pop; for (const b of p.buildings) { wb += (b.wb || 0) * b.level; lv += b.level; staffed += b.level * b.active * (b.staff == null ? 1 : b.staff); places += b.level * b.active; } }
+      const N = t => sum(x => x.econ.popType[t]);
+      return { heads: sum(x => x.econ.workHeads), wb: wb / lv, lit: lit / pop, staff: staffed / places, peasants: N('peasants'), wage: N('workers') + N('laborers') + N('clerks'),
+        incW: sum(x => x.econ.incType.workers * x.econ.popType.workers) / N('workers'), solW: sum(x => x.econ.solType.workers * x.econ.popType.workers) / N('workers'),
+        jobless: sum(x => x.econ.unempType.workers + x.econ.unempType.laborers + x.econ.unempType.clerks), kids: sum(x => x.econ.kidsYear), bad: __sane(w), hh: A[0].econ.hoursHands, game: w };
+    };
+    const base1 = play('hours', 'ten', 1), eight1 = play('hours', 'eight', 1), long1 = play('hours', 'unlimited', 1);
+    out.payHolds = [eight1.wb / base1.wb, long1.wb / base1.wb];
+    const base = play('hours', 'ten', 24), eight = play('hours', 'eight', 24), long = play('hours', 'unlimited', 24);
+    out.spread = [eight.heads / base.heads, long.heads / base.heads, eight.peasants / base.peasants, long.peasants / base.peasants, eight.incW / base.incW, long.incW / base.incW, eight.staff, base.staff];
+    // The free hours themselves: the same month with and without them counted.
+    const sol0 = WORK_HOURS.SOL; WORK_HOURS.SOL = 0; const noTime = play('hours', 'eight', 1); WORK_HOURS.SOL = sol0;
+    out.time = eight1.solW - noTime.solW;
+    // Children: banned against allowed, the same world.
+    // Within months the works hire grown hands for the children; over years more children learn to read.
+    const kids6 = play('childLabor', 'allowed', 6), none6 = play('childLabor', 'banned', 6);
+    const kids = play('childLabor', 'allowed', 36), none = play('childLabor', 'banned', 36);
+    out.kids = [kids.kids, none6.wage / kids6.wage, none6.peasants / kids6.peasants, none.lit - kids.lit];
+    out.saved = eight.hh === hoursHands({ laws: { hours: 'eight' } }) && deserializeGame(serializeGame(eight.game)).countries.find(x => x.alive).econ.hoursHands === eight.hh;
+    // The labor movement asks for the day first, then the children, then its other laws.
+    const ladder = [];
+    for (const [h, k, pn] of [['unlimited', 'allowed', 'none'], ['ten', 'allowed', 'none'], ['ten', 'restricted', 'none'], ['ten', 'restricted', 'contributory'], ['eight', 'banned', 'state']]) {
+      c.laws.hours = h; c.laws.childLabor = k; c.laws.pensions = pn; c.laws.unemployment = pn === 'state' ? 'generous' : pn === 'contributory' ? 'basic' : 'none'; c.laws.healthcare = pn === 'state' ? 'public' : pn === 'contributory' ? 'insurance' : 'private';
+      const d = laborDemand(c); ladder.push(d ? d.cat + ':' + d.opt : 'welfare');
+    }
+    out.ladder = ladder;
+    c.laws.hours = 'ten'; c.laws.childLabor = 'allowed'; c.laws.pensions = 'none'; c.laws.unemployment = 'none'; c.laws.healthcare = 'private'; c.reform = null;
+    out.cost = laborDemandCost(c); out.demand = demandText(c, 'labor'); enactDemand(g, c, 'labor'); out.after = c.laws.childLabor;
+    // Business resists: a firm that hires wage hands is against the shorter day and the ban, and the cards say what would happen.
+    c.laws.hours = 'ten'; c.laws.childLabor = 'restricted';
+    const f = (c.firms || []).find(x => !x.board && x.sector !== 'Agriculture' && firmStake(x, 'hours') > 0.1);
+    out.firm = f ? [firmLawView(c, f, 'hours', 'eight'), firmLawView(c, f, 'hours', 'unlimited'), firmLawView(c, f, 'childLabor', 'banned')] : null;
+    out.fx = [lawPreference(c, 'hours', 'eight', 'workers'), lawPreference(c, 'hours', 'eight', 'business'), lawPreference(c, 'childLabor', 'banned', 'business')];
+    out.support = ['unlimited', 'eight'].map(o => lawSupport(g, c, 'hours', o)).concat(['allowed', 'banned'].map(o => lawSupport(g, c, 'childLabor', o)));
+    out.cards = [socialLawOutlook(c, 'hours', 'eight'), socialLawOutlook(c, 'hours', 'unlimited'), socialLawOutlook(c, 'childLabor', 'banned'), socialLawOutlook(c, 'childLabor', 'allowed'), socialLawOutlook(c, 'hours', 'ten')];
+    const O = workLawOutlook(c, 'hours', 'eight'); out.outlook = [O.extra / O.heads, O.short >= 0 && O.lost >= 0 && O.lost < 1];
+    out.bad = base.bad.concat(eight.bad, long.bad, kids.bad, none.bad);
+    return out;
+  })()`);
+  assert(r.allPresets && r.presets === 'eight/banned unlimited/allowed', 'presets by regime: ' + JSON.stringify(r.presets));
+  assert(r.old === 'ten/restricted/state', 'an old save keeps the day its works were staffed for, and its regime\'s other laws: ' + r.old);
+  assert(r.yield[0] === 8 && Math.abs(r.yield[1] - 9.3) < 1e-9 && Math.abs(r.yield[2] - 10) < 1e-9, 'the tired hours make less: ' + r.yield);
+  assert(r.hands[1] === 1 && Math.abs(r.hands[2] - 9.3 / 8) < 1e-9 && Math.abs(r.hands[0] - 0.93) < 1e-9 && r.free.join() === '-2,0,2', 'hands needed and free hours follow the day: ' + JSON.stringify(r));
+  assert(Math.abs(r.jobs[0] - 9.3 / 8) < 1e-9 && Math.abs(r.jobs[1] - 0.93) < 1e-9 && Math.abs(r.jobs[2] - 1) < 1e-9, 'the works need more hands on a shorter day, the owners and officials are no more: ' + r.jobs);
+  assert(r.yg > 0.004 && r.yg < 0.04 && r.childHands[0] > 1 && r.childHands[1] === 1 && r.childHands[2] < 1 && Math.abs(r.childHands[0] - (1 + r.yg * 1.5)) < 1e-9, 'the children are counted from the births, half a hand each: ' + JSON.stringify([r.yg, r.childHands]));
+  assert(r.jobs[3] > 1.004 && r.jobs[4] < 0.996 && Math.abs(r.jobs[5] - 1) < 1e-9, 'with the children out the works need more grown hands; the clerks\' children were never there: ' + r.jobs);
+  assert(r.schooling[0] < r.schooling[1] && r.schooling[1] < 1 && r.schooling[2] === 1, 'school years lost to work: ' + r.schooling);
+  assert(r.payHolds[0] > 1.08 && r.payHolds[0] < 9.3 / 8 + 0.01 && r.payHolds[1] < 0.97, 'the day\'s pay holds when the law changes: ' + r.payHolds);
+  assert(r.spread[0] > 1.06 && r.spread[1] < 0.97 && r.spread[2] < r.spread[3], 'a shorter day spreads the work over more hands, drawn from the land: ' + r.spread);
+  assert(r.spread[4] < 0.97 && r.spread[5] > r.spread[4], 'the same pay shared among more hands: ' + r.spread);
+  assert(r.time > 2 && r.time <= 4 + 1e-9, 'the free hours count in the living standard of those at work: ' + r.time);
+  assert(r.kids[0] > 0 && r.kids[1] > 1.002 && r.kids[2] < 1 && r.kids[3] > 0.001, 'with the children at school the works hire grown hands and more children learn to read: ' + r.kids);
+  assert(r.saved, 'the nation remembers the day its pay was set for, in saves too');
+  assert(r.ladder.join() === 'hours:ten,childLabor:restricted,pensions:contributory,hours:eight,welfare', 'the labor movement\'s ladder: ' + r.ladder);
+  assert(r.cost >= 0 && Number.isFinite(r.cost) && /child labor restricted/.test(r.demand) && r.after === 'restricted', 'its demand is the next rung and meeting it enacts it: ' + JSON.stringify([r.cost, r.demand, r.after]));
+  assert(!r.firm || (r.firm[0] < 0 && r.firm[1] > 0 && r.firm[2] < 0), 'firms that hire hands are against the shorter day and the ban: ' + r.firm);
+  assert(r.fx[0] > 0 && r.fx[1] < 0 && r.fx[2] < 0 && r.support.every(x => x >= 0 && x <= 1), 'workers for, business against, and support is counted like any law\'s: ' + JSON.stringify([r.fx, r.support]));
+  assert(/8 hours/.test(r.cards[0]) && /more hands/.test(r.cards[0]) && /fewer hands/.test(r.cards[1]) && /children/.test(r.cards[2]) && /school years/.test(r.cards[2]) && /more children/.test(r.cards[3]) && r.cards[4] === null, 'the cards say what the laws would do: ' + JSON.stringify(r.cards));
+  assert(Math.abs(r.outlook[0] - (9.3 / 8 - 1)) < 1e-9 && r.outlook[1], 'the outlook counts the hands: ' + r.outlook);
+  assert(!r.bad.length, 'the worlds stay sane: ' + JSON.stringify(r.bad));
 });
 
 test("what changed in other nations: every living nation's report, kept apart from the player's and changing nothing (14h step 5)", () => {
@@ -9400,18 +9501,20 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
     // same world left alone: it imports none, its oil and fuel are scarcer, and its works that burn them make less.
     const share = x => (x.econ.imports.oil + x.econ.imports.fuel) / Math.max(1, x.econ.S.oil + x.econ.S.fuel + x.econ.imports.oil + x.econ.imports.fuel);
     const eid = g.countries.filter(x => x.alive).sort((x, y) => share(y) - share(x))[0].id;
-    const g2 = deserializeGame(serializeGame(g));
+    // Both worlds are loaded from the same save: a live game and its reloaded copy drift a few per cent apart
+    // within a year (on main too), which would swamp a cut of a few per cent of the nation's oil and fuel.
+    const g1 = deserializeGame(serializeGame(g)), g2 = deserializeGame(serializeGame(g));
     const importedBefore = g.countries[eid].econ.imports.oil + g.countries[eid].econ.imports.fuel;
     const oilRun = h => { let n = 0; for (const p of provincesOf(h, eid)) for (const b of p.buildings) if (recipeOf(b).in.fuel || recipeOf(b).in.oil) for (const k in b.outQ) n += b.outQ[k] * GOODS[k].base; return n; };
-    g.countries[eid].econ.cutOff = { oil: true, fuel: true };
+    g1.countries[eid].econ.cutOff = { oil: true, fuel: true };
     // What those works make over the year, month by month (a nation that buys little of its oil abroad loses
     // little, and one month's output alone can swing either way with the rest of the two worlds' paths).
     let runCut = 0, runOpen = 0;
-    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; tick(g2); g2.pending.length = 0; runCut += oilRun(g); runOpen += oilRun(g2); }
-    const E1 = g.countries[eid].econ, E2 = g2.countries[eid].econ;
+    for (let i = 0; i < 12; i++) { tick(g1); g1.pending.length = 0; tick(g2); g2.pending.length = 0; runCut += oilRun(g1); runOpen += oilRun(g2); }
+    const E1 = g1.countries[eid].econ, E2 = g2.countries[eid].econ;
     const imported = E1.imports.oil + E1.imports.fuel;
     return { drives, same, elec, stations, places, st, onMotors, onDrives, loopOk, made, drawn, kept, importedBefore, imported, share: share(g2.countries[eid]),
-      fuelCut: E1.prices.fuel, fuelOpen: E2.prices.fuel, metCut: E1.fulfill.fuel + E1.fulfill.oil, metOpen: E2.fulfill.fuel + E2.fulfill.oil, runCut, runOpen, bad: __sane(g) };
+      fuelCut: E1.prices.fuel, fuelOpen: E2.prices.fuel, metCut: E1.fulfill.fuel + E1.fulfill.oil, metOpen: E2.fulfill.fuel + E2.fulfill.oil, runCut, runOpen, bad: __sane(g1) };
   })()`);
   assert(r.drives && r.elec && r.stations && r.places, 'each machine runs on coal, fuel or power; electric drive needs Electrification; stations burn no carriage: ' + JSON.stringify(r));
   assert(r.same, 'no drive makes more or needs fewer hands than another: they differ only in what they burn');
