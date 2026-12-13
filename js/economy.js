@@ -97,8 +97,20 @@ function siteClassOf(p) {
   return (P.laborers || 0) >= 1 ? 'laborers' : (P.peasants || 0) >= 1 ? 'peasants' : POP_KEYS.reduce((a, t) => (P[t] || 0) > (P[a] || 0) ? t : a, 'laborers');
 }
 function wageHeadsPerLevel(def, fill, staff) {
+  if (!fill && def._wageHeads != null) {
+    const st = staff == null ? 1 : staff;
+    return st > 0.01 ? def._wageHeads / st : def._wageHeads;
+  }
   let w = 0;
-  for (const t in def.jobs) if (WAGE_WEIGHT[t]) w += def.jobs[t] * WAGE_WEIGHT[t] * (fill && fill[t] != null ? fill[t] : 1);
+  const wj = def._wageJobs;
+  if (wj) {
+    for (let i = 0; i < wj.length; i++) {
+      const t = wj[i][0];
+      w += wj[i][1] * wj[i][2] * (fill && fill[t] != null ? fill[t] : 1);
+    }
+  } else {
+    for (const t in def.jobs) if (WAGE_WEIGHT[t]) w += def.jobs[t] * WAGE_WEIGHT[t] * (fill && fill[t] != null ? fill[t] : 1);
+  }
   const st = staff == null ? 1 : staff;
   return st > 0.01 ? w / st : w;
 }
@@ -333,7 +345,20 @@ for (const t of BUILDING_KEYS) {
 function mapJobKind(d, j) { return (j === 'capitalists' || j === 'landowners') ? (d.jobs.landowners ? 'landowners' : 'capitalists') : j; }
 const METHOD_BY_KEY = {};
 const FUEL_USERS = [];
-for (const t of BUILDING_KEYS) for (const m of BUILDINGS[t].methods) METHOD_BY_KEY[m.key] = m;
+let MIN_BUILD_COST = Infinity;
+for (const t of BUILDING_KEYS) {
+  const bd = BUILDINGS[t];
+  bd._g0 = Object.keys(bd.out)[0];
+  if (bd.cost < MIN_BUILD_COST) MIN_BUILD_COST = bd.cost;
+  for (const m of bd.methods) {
+    METHOD_BY_KEY[m.key] = m;
+    m._outList = Object.entries(m.out);
+    m._inList = Object.entries(m.in);
+    m._jobsList = Object.entries(m.jobs);
+    m._wageJobs = m._jobsList.filter(e => WAGE_WEIGHT[e[0]]).map(e => [e[0], e[1], WAGE_WEIGHT[e[0]]]);
+    m._wageHeads = wageHeads(m.jobs);
+  }
+}
 listFuelUsers();
 // The goods a nation's works of a type buy, over the methods they run by (o: nationalIndustry's entry).
 function industryInputs(E, t, o) {
@@ -765,9 +790,14 @@ function productivity(game, c) {
   return Math.max(0.05, prod);
 }
 
-function constructionCost(c, t, isState) {
-  const P = c.econ.prices, def = BUILDINGS[t], m = econModelOf(c);
-  const base = def.cost * (0.3 * P.steel / GOODS.steel.base + 0.2 * P.cement / GOODS.cement.base + 0.2 * P.lumber / GOODS.lumber.base + 0.1 * P.timber / GOODS.timber.base + 0.2 * P.tools / GOODS.tools.base);
+function buildMatIndex(c) {
+  const P = c.econ.prices;
+  return 0.3 * P.steel / GOODS.steel.base + 0.2 * P.cement / GOODS.cement.base + 0.2 * P.lumber / GOODS.lumber.base + 0.1 * P.timber / GOODS.timber.base + 0.2 * P.tools / GOODS.tools.base;
+}
+
+function constructionCost(c, t, isState, knownMat) {
+  const def = BUILDINGS[t], m = econModelOf(c);
+  const base = def.cost * (knownMat != null ? knownMat : buildMatIndex(c));
   const indM = def.kind === 'Industry' ? m.indBuildMult : 1;
   const stM = isState ? m.stateBuildMult : 1;
   return base * indM * stM;
@@ -1861,15 +1891,18 @@ function tickAccounts(game, warmup) {
     // The going wage here (per head weighted by skill): what this province's businesses would pay together,
     // as their takings last month stood. Hands move to better pay within reach, so each business pays near it.
     let poolW = 0, poolH = 0;
-    for (const b of p.buildings) {
-      const def = recipeOf(b), act = b.level * b.active * (b.staff == null ? 1 : b.staff);
-      if (!(act > 0.01)) continue;
+    const bs = p.buildings, wpls = new Float64Array(bs.length);
+    for (let bi = 0; bi < bs.length; bi++) {
+      const b = bs[bi], def = recipeOf(b), act = b.level * b.active * (b.staff == null ? 1 : b.staff);
+      if (!(act > 0.01)) { wpls[bi] = -1; continue; }
       const labShare = (BUILDINGS[b.t].labShare || (BUILDINGS[b.t].kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE * cv.barg)) * def.labF;
-      b._gw = Math.max(0, b.vaS || 0) * labShare * act; b._gh = wageHeadsPerLevel(def, p.fill, b.staff) * act;
+      const wpl0 = wageHeadsPerLevel(def, p.fill, b.staff);
+      wpls[bi] = wpl0;
+      b._gw = Math.max(0, b.vaS || 0) * labShare * act; b._gh = wpl0 * act;
       poolW += b._gw; poolH += b._gh;
     }
-    for (const b of p.buildings) {
-      const bdef = BUILDINGS[b.t], def = recipeOf(b);
+    for (let bi = 0; bi < bs.length; bi++) {
+      const b = bs[bi], bdef = BUILDINGS[b.t], def = recipeOf(b);
       let rev = 0, cash = 0, inCost = 0, rva = 0;
       const outQ = b.outQ, inQ = b.inQ, inF = b.inF, cf = !warmup && E._invNet ? E._invCf : null;
       // Output counts in GDP whether sold or stocked; the firm is paid only for what it sells (inventories).
@@ -1904,7 +1937,7 @@ function tickAccounts(game, warmup) {
       // rich mine or a field of scarce land makes beyond it is its owner's rent, not its hands' pay. Where it
       // takes in less, its hands have no better job to go to (the jobs are taken) and take what it can pay.
       const own = Math.max(0, b.vaS || 0) * labShare * (E.realWage || 1);
-      const wpl = wageHeadsPerLevel(def, p.fill, b.staff);
+      const wpl = wpls[bi] >= 0 ? wpls[bi] : wageHeadsPerLevel(def, p.fill, b.staff);
       cv.poolW += own * act; cv.poolH += wpl * act;
       // The going wage is what the province's other businesses pay (a rich mine alone in its province does not set
       // its own going rate); where there are none, the nation's.
@@ -1934,14 +1967,18 @@ function tickAccounts(game, warmup) {
         profit = Math.min(0, vaC);
       }
       let w = 0, heads = 0, lo = Infinity, loHeads = 0;
-      for (const t in def.jobs) if (WAGE_WEIGHT[t]) {
-        const h = def.jobs[t] * p.fill[t];
-        w += h * WAGE_WEIGHT[t]; heads += h;
-        if (WAGE_WEIGHT[t] < lo) { lo = WAGE_WEIGHT[t]; loHeads = h; }
+      const wj = def._wageJobs, fillP = p.fill;
+      for (let wi = 0; wi < wj.length; wi++) {
+        const t = wj[wi][0], ww = wj[wi][2], h = wj[wi][1] * fillP[t];
+        w += h * ww; heads += h;
+        if (ww < lo) { lo = ww; loHeads = h; }
       }
-      if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += wages * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
+      if (w > 0) for (let wi = 0; wi < wj.length; wi++) {
+        const t = wj[wi][0];
+        gross[t] += wages * wj[wi][1] * wj[wi][2] * fillP[t] / w;
+      }
       // What a laborer earns in the nation's farms, mines and forests: the going rate on its building sites.
-      if (w > 0 && def.jobs.laborers) { const lh = def.jobs.laborers * p.fill.laborers; cv.labWage += wages * lh / w; cv.labHeads += lh * b.level * b.active; }
+      if (w > 0 && def.jobs.laborers) { const lh = def.jobs.laborers * fillP.laborers; cv.labWage += wages * lh / w; cv.labHeads += lh * b.level * b.active; }
       // The average wage per head in buildings (the minimum wage is set from it) and the low-paid it lifts.
       const lvlA = b.level * b.active;
       cv.wageSum += wages; cv.headSum += heads * lvlA; cv.mwLow += loHeads * lvlA;
@@ -1958,7 +1995,10 @@ function tickAccounts(game, warmup) {
         if (M.id === 'cooperative') {
           if (remP > 0) {
             const divShare = M.workerProfitShare;
-            if (w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += remP * divShare * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
+            if (w > 0) for (let wi = 0; wi < wj.length; wi++) {
+              const t = wj[wi][0];
+              gross[t] += remP * divShare * wj[wi][1] * wj[wi][2] * fillP[t] / w;
+            }
             E.coopSavings += remP * (1 - divShare);
             E.coopProfitK += remP;
           } else {
@@ -1968,7 +2008,10 @@ function tickAccounts(game, warmup) {
           const stStake = remP > 0 && (bdef.kind === 'Industry' || bdef.kind === 'Extraction' || M.id === 'corporatist') ? M.stateStake : 0;
           const wkStake = remP > 0 ? M.workerProfitShare : 0;
           if (stStake > 0) E.stateProfitK += remP * stStake;
-          if (wkStake > 0 && w > 0) for (const t in def.jobs) if (WAGE_WEIGHT[t]) gross[t] += remP * wkStake * def.jobs[t] * WAGE_WEIGHT[t] * p.fill[t] / w;
+          if (wkStake > 0 && w > 0) for (let wi = 0; wi < wj.length; wi++) {
+            const t = wj[wi][0];
+            gross[t] += remP * wkStake * wj[wi][1] * wj[wi][2] * fillP[t] / w;
+          }
           const ownP = remP * (1 - stStake - wkStake);
           gross[owner] += ownP;
           b._op = ownP;
@@ -2394,58 +2437,79 @@ function clearMarkets(game, alive) {
   // Economic blocs: each is a shared market that clears before the world market.
   const blocs = (game.blocs || []).filter(b => BLOC_TYPES[b.type].economic);
   const blocOf = {};
-  for (const b of blocs) { b.prices = b.prices || {}; for (const m of b.members) blocOf[m] = b; }
+  const blocMembers = new Array(blocs.length);
+  for (let bi = 0; bi < blocs.length; bi++) {
+    const b = blocs[bi];
+    b.prices = b.prices || {};
+    for (const m of b.members) blocOf[m] = b;
+    blocMembers[bi] = b.members.map(id => game.countries[id]).filter(c => c.alive);
+  }
   for (const c of game.countries) {
     if (!c.alive && c.econ) {
       for (const k of ['exports', 'imports', 'blocEx', 'blocIm']) if (c.econ[k]) for (const g of GOOD_KEYS) c.econ[k][g] = 0;
       c.econ.tradeBalance = 0;
     }
   }
-  for (const c of alive) { c.econ.tariffK = 0; c.econ.wantK = 0; c.econ.blocEx = c.econ.blocEx || zeroGoods(); c.econ.blocIm = c.econ.blocIm || zeroGoods(); }
-  for (const g of GOOD_KEYS) {
+  const hasFxW = typeof fxWeights === 'function';
+  const nc = game.countries.length;
+  const fxWE = new Float64Array(nc), fxWI = new Float64Array(nc), fxExpPow = new Float64Array(nc);
+  const tariffOf = new Float64Array(nc), fxPOf = new Float64Array(nc), sqKeep = new Float64Array(nc);
+  const pSpeed = smooth(ECON.PRICE_SPEED), pKeep = 1 - pSpeed, s03 = smooth(0.3);
+  for (const c of alive) {
+    const E = c.econ, id = c.id;
+    E.tariffK = 0; E.wantK = 0; E.blocEx = E.blocEx || zeroGoods(); E.blocIm = E.blocIm || zeroGoods();
+    const fw = hasFxW ? fxWeights(c) : [1, 1];
+    fxWE[id] = fw[0]; fxWI[id] = fw[1];
+    fxExpPow[id] = Math.pow(fw[0], ECON.EXPORT_PRICE);
+    tariffOf[id] = effectiveTariff(game, c);
+    fxPOf[id] = Math.sqrt(E.fxRel || E.fx || 1);
+    sqKeep[id] = 1 - (E.importSqueeze || 0);
+  }
+  for (let gi = 0; gi < GOOD_KEYS.length; gi++) {
+    const g = GOOD_KEYS[gi];
     const base = GOODS[g].base;
     // Services clear at home (14m step 1): no trade, the price set by what is offered and wanted here.
-    if (LOCAL_GOODS[g]) { clearLocalGood(game, alive, g, W); continue; }
-    const res = {}; // remaining surplus/shortage after bloc trade
-    for (const c of alive) res[c.id] = { S: c.econ.S[g], D: c.econ.D[g], exB: 0, imB: 0 };
+    if (LOCAL_GOODS[g]) { clearLocalGood(game, alive, g, W, pSpeed, pKeep, s03); continue; }
+    const res = new Array(nc); // remaining surplus/shortage after bloc trade
+    for (const c of alive) res[c.id] = { S: c.econ.S[g], D: c.econ.D[g], exB: 0, imB: 0, imBWant: 0 };
     // Goods a nation cannot buy abroad, in a bloc or outside it (E.cutOff: an embargo or a blockade). Nothing in
     // play sets it yet (diplomacy's embargoes will); the power-and-fuel probe cuts a nation off from oil with it.
-    const open = c => (c.econ.cutOff && c.econ.cutOff[g] ? 0 : 1);
-    for (const b of blocs) {
-      const ms = b.members.map(id => game.countries[id]).filter(c => c.alive);
+    for (let bi = 0; bi < blocs.length; bi++) {
+      const b = blocs[bi], ms = blocMembers[bi];
       const tb = BLOC_TYPES[b.type].openness;
       let ex = 0, need = 0, SS = 0, DD = 0;
       // The exchange rate shifts trade inside a bloc too (payments.js). Export bans keep supply home.
-      const fw = c => (typeof fxWeights === 'function' ? fxWeights(c) : [1, 1]);
       for (const c of ms) {
-        const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
+        const id = c.id, r = res[id], wE = fxWE[id], wI = fxWI[id], banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
+        const op = c.econ.cutOff && c.econ.cutOff[g] ? 0 : 1;
         SS += r.S; DD += r.D;
         if (r.S > r.D) { if (!banned) ex += (r.S - r.D) * Math.min(1, tb * wE); }
-        else need += (r.D - r.S) * Math.min(1, tb * wI) * (1 - (c.econ.importSqueeze || 0)) * open(c);
+        else need += (r.D - r.S) * Math.min(1, tb * wI) * sqKeep[id] * op;
       }
       const traded = Math.min(ex, need);
       const rE = ex > 0 ? traded / ex : 0, rI = need > 0 ? traded / need : 0;
       const bpT = base * clamp(Math.pow((DD + 1e-6) / (SS + 1e-6), ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
-      b.prices[g] = (b.prices[g] || base) * (1 - smooth(ECON.PRICE_SPEED)) + bpT * smooth(ECON.PRICE_SPEED);
+      b.prices[g] = (b.prices[g] || base) * pKeep + bpT * pSpeed;
       for (const c of ms) {
-        const r = res[c.id], [wE, wI] = fw(c), banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
+        const id = c.id, r = res[id], wE = fxWE[id], wI = fxWI[id], banned = !!(c.econ.exportBans && c.econ.exportBans[g]);
+        const op = c.econ.cutOff && c.econ.cutOff[g] ? 0 : 1;
         r.exB = !banned && r.S > r.D ? (r.S - r.D) * Math.min(1, tb * wE) * rE : 0;
-        r.imB = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * (1 - (c.econ.importSqueeze || 0)) * open(c) : 0;
+        r.imB = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * sqKeep[id] * op : 0;
         // What it would have bought from the bloc had it the foreign currency (payments.js caps imports by it).
-        r.imBWant = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * open(c) : 0;
+        r.imBWant = r.D > r.S ? (r.D - r.S) * Math.min(1, tb * wI) * rI * op : 0;
       }
     }
     let exportable = 0, need = 0, SS = 0, DD = 0;
     const sellers = [];
     for (const c of alive) {
-      const E = c.econ, r = res[c.id], banned = !!(E.exportBans && E.exportBans[g]);
+      const E = c.econ, id = c.id, r = res[id], banned = !!(E.exportBans && E.exportBans[g]);
       const S = r.S - r.exB, D = r.D - r.imB;
       SS += E.S[g]; DD += E.D[g];
       // A nation out of foreign currency can only buy what it can pay for (payments.js).
-      const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
+      const wE = fxWE[id], wI = fxWI[id], op = E.cutOff && E.cutOff[g] ? 0 : 1;
       // A strong currency buys more abroad, but never more than the nation lacks.
-      if (S > D) { if (!banned) { const cap = (S - D) * Math.min(1, (E.tauX ?? E.tau) * wE); exportable += cap; sellers.push([c.id, cap, Math.pow(wE, ECON.EXPORT_PRICE)]); } }
-      else need += (D - S) * Math.min(1, E.tau * wI) * (1 - (E.importSqueeze || 0)) * open(c);
+      if (S > D) { if (!banned) { const cap = (S - D) * Math.min(1, (E.tauX ?? E.tau) * wE); exportable += cap; sellers.push([id, cap, fxExpPow[id]]); } }
+      else need += (D - S) * Math.min(1, E.tau * wI) * sqKeep[id] * op;
     }
     const traded = Math.min(exportable, need);
     const rI = need > 0 ? traded / need : 0;
@@ -2453,39 +2517,39 @@ function clearMarkets(game, alive) {
     // currency is weak, as far as it has goods to spare (the arrears trap, direction 1: exports answer prices).
     const sold = exportShares(sellers, traded);
     const wpT = base * clamp(Math.pow((DD + 1e-6) / (SS + 1e-6), ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
-    const wp = W.prices[g] = (W.prices[g] || base) * (1 - smooth(ECON.PRICE_SPEED)) + wpT * smooth(ECON.PRICE_SPEED);
+    const wp = W.prices[g] = (W.prices[g] || base) * pKeep + wpT * pSpeed;
     W.S[g] = SS; W.D[g] = DD; W.traded[g] = traded;
     for (const c of alive) {
-      const E = c.econ, r = res[c.id], S = E.S[g], D = E.D[g], banned = !!(E.exportBans && E.exportBans[g]);
+      const E = c.econ, id = c.id, r = res[id], S = E.S[g], D = E.D[g], banned = !!(E.exportBans && E.exportBans[g]);
       const S2 = r.S - r.exB, D2 = r.D - r.imB;
-      const [wE, wI] = typeof fxWeights === 'function' ? fxWeights(c) : [1, 1];
-      const ex = !banned && S2 > D2 ? (S2 - D2) * Math.min(1, (E.tauX ?? E.tau) * wE) * (sold[c.id] || 0) : 0;
-      const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * (1 - (E.importSqueeze || 0)) * open(c) : 0;
+      const wE = fxWE[id], wI = fxWI[id], op = E.cutOff && E.cutOff[g] ? 0 : 1;
+      const ex = !banned && S2 > D2 ? (S2 - D2) * Math.min(1, (E.tauX ?? E.tau) * wE) * (sold[id] || 0) : 0;
+      const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * sqKeep[id] * op : 0;
       // The imports it wants, before the foreign-currency cap (payments.js).
-      E.wantK += ((D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * open(c) : 0) + (r.imBWant || 0)) * wp;
+      E.wantK += ((D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * op : 0) + (r.imBWant || 0)) * wp;
       const avail = S - r.exB - ex + r.imB + im;
       E.exports[g] = ex + r.exB; E.imports[g] = im + r.imB;
       E.blocEx[g] = r.exB; E.blocIm[g] = r.imB;
       E.fulfill[g] = D > 0 ? Math.min(1, avail / D) : 1;
       // Firms hold a few months of inputs in stock, so a short month dents output gradually.
       E.fulfillS = E.fulfillS || {};
-      E.fulfillS[g] = E.fulfillS[g] == null ? E.fulfill[g] : E.fulfillS[g] + (E.fulfill[g] - E.fulfillS[g]) * smooth(0.3);
+      E.fulfillS[g] = E.fulfillS[g] == null ? E.fulfill[g] : E.fulfillS[g] + (E.fulfill[g] - E.fulfillS[g]) * s03;
       let localT;
       if (D <= 0 && S <= 0) localT = base;
       else if (avail <= 0) localT = base * ECON.PRICE_MAX;
       else localT = base * clamp(Math.pow((D + 1e-6) / avail, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
-      const tariff = effectiveTariff(game, c);
+      const tariff = tariffOf[id];
       // Imports cost more at home when the currency is weak, though only part of the fall reaches prices (payments.js).
-      const fxP = Math.sqrt(E.fxRel || E.fx || 1);
+      const fxP = fxPOf[id];
       const wpEff = wp * (im > 0 ? 1 + tariff : 1) / fxP;
-      const b = blocOf[c.id];
+      const b = blocOf[id];
       // A nation cut off from a good abroad pays what its own scarcity makes it worth, not the world's price.
-      const tb = b && open(c) ? BLOC_TYPES[b.type].openness * 0.6 : 0;
-      const tw = open(c) ? Math.min(E.tau, 0.9 - tb) : 0;
+      const tb = b && op ? BLOC_TYPES[b.type].openness * 0.6 : 0;
+      const tw = op ? Math.min(E.tau, 0.9 - tb) : 0;
       const target = Math.exp((1 - tw - tb) * Math.log(localT) + tw * Math.log(wpEff) + (b ? tb * Math.log(b.prices[g]) : 0));
       // Price controls (4c step 7): the free price is followed underneath; above the fixed price, the shops sell at
       // the fixed price and the black market at the free one plus its premium.
-      const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * (1 - smooth(ECON.PRICE_SPEED)) + target * smooth(ECON.PRICE_SPEED);
+      const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * pKeep + target * pSpeed;
       const cap = priceCapOf(c, g);
       if (cap > 0 && pf > cap) {
         const bm = blackShare(c, pf / cap - 1), pb = pf * (1 + PRICE_CTRL.BM_PREMIUM);
@@ -2515,7 +2579,8 @@ function clearMarkets(game, alive) {
 }
 
 // A good that is not traded abroad (the services, 14m step 1): each nation's market clears on its own.
-function clearLocalGood(game, alive, g, W) {
+function clearLocalGood(game, alive, g, W, pSpeed, pKeep, s03) {
+  if (pSpeed == null) { pSpeed = smooth(ECON.PRICE_SPEED); pKeep = 1 - pSpeed; s03 = smooth(0.3); }
   const base = GOODS[g].base;
   let SS = 0, DD = 0, ps = 0, pw = 0;
   for (const c of alive) {
@@ -2524,14 +2589,14 @@ function clearLocalGood(game, alive, g, W) {
     E.exports[g] = 0; E.imports[g] = 0; E.blocEx[g] = 0; E.blocIm[g] = 0;
     E.fulfill[g] = D > 0 ? Math.min(1, S / D) : 1;
     E.fulfillS = E.fulfillS || {};
-    E.fulfillS[g] = E.fulfillS[g] == null ? E.fulfill[g] : E.fulfillS[g] + (E.fulfill[g] - E.fulfillS[g]) * smooth(0.3);
+    E.fulfillS[g] = E.fulfillS[g] == null ? E.fulfill[g] : E.fulfillS[g] + (E.fulfill[g] - E.fulfillS[g]) * s03;
     // Power is made to the load, so what is offered is what the stations could send out (E.powCap): stations
     // standing part idle sell cheaper, and a load beyond them makes power dear.
     // Works that would fit motors if a station could supply them (E.powWant) bid for it too: where they wait
     // and no station stands, power is worth a great deal to whoever builds one.
     const Sp = g === 'power' && E.powCap > S ? E.powCap : S, Dp = g === 'power' ? D + (E.powWant || 0) : D;
     const target = Dp <= 0 && Sp <= 0 ? base : Sp <= 0 ? base * ECON.PRICE_MAX : base * clamp(Math.pow((Dp + 1e-6) / Sp, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
-    const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * (1 - smooth(ECON.PRICE_SPEED)) + target * smooth(ECON.PRICE_SPEED);
+    const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * pKeep + target * pSpeed;
     const cap = priceCapOf(c, g);
     if (cap > 0 && pf > cap) {
       const bm = blackShare(c, pf / cap - 1), pb = pf * (1 + PRICE_CTRL.BM_PREMIUM);
@@ -2581,7 +2646,7 @@ function absorbTradeAccounts(to, from) {
 // ------------------------------------------------------------------ investment
 
 function buildingProspects(game, c) {
-  const E = c.econ, P = E.prices, PP = E.pprod, prod = E.prod;
+  const E = c.econ;
   const provs = c._provs || provincesOf(game, c.id);
   let bestAny = null, bestAnyW = -1, bestTown = null, bestTownW = -1;
   const resBest = {}, resBestW = {};
@@ -2595,8 +2660,18 @@ function buildingProspects(game, c) {
     const tw = (p.pop - p.pops.peasants) * link;
     if (tw > bestTownW && p.pops.peasants > 1500) { bestTownW = tw; bestTown = p; }
     if (p.res) {
+      let used = null;
       for (const r in p.res) {
-        if ((resBestW[r] == null || w > resBestW[r]) && resourceFree(p, r) > 0) {
+        if (resBestW[r] != null && w <= resBestW[r]) continue;
+        if (!used) {
+          used = {};
+          const bs = p.buildings;
+          for (let bi = 0; bi < bs.length; bi++) {
+            const br = BUILDINGS[bs[bi].t].res;
+            if (br) used[br] = (used[br] || 0) + bs[bi].level;
+          }
+        }
+        if ((p.res[r] || 0) - (used[r] || 0) > 0) {
           resBestW[r] = w; resBest[r] = p;
         }
       }
@@ -2606,16 +2681,17 @@ function buildingProspects(game, c) {
   // Services under construction (14m step 1): a bank going up will take customers too.
   const building = {};
   for (const pr of E.projects) if (BUILDINGS[pr.t].kind === 'Services') building[pr.t] = (building[pr.t] || 0) + 1;
+  const matIdx = buildMatIndex(c);
   for (let i = 0; i < BUILDING_KEYS.length; i++) {
     const t = BUILDING_KEYS[i], def = BUILDINGS[t];
-    out[i] = prospectOf(c, t, def.res ? (resBest[def.res] || null) : def.kind === 'Services' ? (bestTown || bestAny) : bestAny, building[t] || 0);
+    out[i] = prospectOf(c, t, def.res ? (resBest[def.res] || null) : def.kind === 'Services' ? (bestTown || bestAny) : bestAny, building[t] || 0, matIdx);
   }
   return out;
 }
 
 // What one more level of a building would earn its owners where investors would put it (buildingProspects; `going`:
 // how many of its kind are already going up, which a service counts against its customers).
-function prospectOf(c, t, prov, going) {
+function prospectOf(c, t, prov, going, knownMat) {
   const E = c.econ, P = E.prices, PP = E.pprod, prod = E.prod, def = BUILDINGS[t];
   let rev = 0, cost = 0;
   // A new works is fitted with the best method its owners can use (14j); a new level of a works already
@@ -2624,8 +2700,8 @@ function prospectOf(c, t, prov, going) {
   // Orders that go unfilled draw investors (the price is expected to hold, and buyers queue), and inputs the
   // market cannot supply count as dearer than their price: a tool works where steel is short pays less (14j).
   // A boost (fertilizer, explosives, 14l) adds output as far as it can be had, and is bought only so far.
-  const fm = E.fulfillS || E.fulfill;
-  const ins = inputsOf(E, rec.key), bk = boostOf(ins, E.fulfill);
+  const fm = E.fulfillS || E.fulfill, ful = E.fulfill;
+  const ins = inputsOf(E, rec.key), bk = boostOf(ins, ful);
   // A power station sells to the load there is and the load that waits for it (14j step 3): the power drawn
   // now and the power works would draw if they could fit motors (E.powWant), against what the stations
   // standing and going up can send out, and this one more. It burns only for what it would sell.
@@ -2640,26 +2716,29 @@ function prospectOf(c, t, prov, going) {
     powP = GOODS.power.base * clamp(Math.pow((want + 1e-6) / Math.max(1e-9, cap), ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
     if (cp > 0) powP = Math.min(powP, cp);
   }
-  for (const g in rec.out) {
-    if (def.power) rev += rec.out[g] * powP * load;
+  const outList = rec._outList;
+  for (let oi = 0; oi < outList.length; oi++) {
+    const g = outList[oi][0], q = outList[oi][1];
+    if (def.power) rev += q * powP * load;
     // A service sells only to the customers there are: where shops stand half empty, a new one would too; and it
     // counts the shops already going up and its own counter, so a town short of banks does not get ten at once.
     else if (LOCAL_GOODS[g]) {
-      const more = (going + 1) * rec.out[g] * prod;
-      rev += rec.out[g] * PP[g] * bk * Math.min(E._invCf && E._invCf[g] != null ? E._invCf[g] : 1, E.D[g] > 0 ? E.D[g] / Math.max(1e-9, E.S[g] + more) : 0);
+      const more = (going + 1) * q * prod;
+      rev += q * PP[g] * bk * Math.min(E._invCf && E._invCf[g] != null ? E._invCf[g] : 1, E.D[g] > 0 ? E.D[g] / Math.max(1e-9, E.S[g] + more) : 0);
     }
     // Investors read the stockrooms: where unsold goods pile up and output is cut, a new plant would sell less.
-    else rev += rec.out[g] * PP[g] * invCutOf(E, g) * bk * Math.sqrt(1 / Math.max(0.4, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
+    else rev += q * PP[g] * invCutOf(E, g) * bk * Math.sqrt(1 / Math.max(0.4, Math.min(1, fm[g] ?? ful[g] ?? 1)));
   }
   // What a works can do without (carriage; a service's own inputs) is not counted dearer when short.
   // Far from the market, carriage costs more (13f step 2): investors see it in the province they weigh.
   const haul = prov && typeof haulFactor === 'function' ? haulFactor(prov) : 1;
-  for (const g in ins) cost += ins[g] * P[g] * load * (g === 'transport' ? haul : 1) * (BOOST_GOODS[g] ? (E.fulfill[g] ?? 1) : SOFT_GOODS[g] || def.kind === 'Services' ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? E.fulfill[g] ?? 1)));
+  const isSvc = def.kind === 'Services';
+  for (const g in ins) cost += ins[g] * P[g] * load * (g === 'transport' ? haul : 1) * (BOOST_GOODS[g] ? (ful[g] ?? 1) : SOFT_GOODS[g] || isSvc ? 1 : 1 / Math.max(0.25, Math.min(1, fm[g] ?? ful[g] ?? 1)));
   const va = (rev - cost) * prod * (prov && typeof infraFactor === 'function' ? infraFactor(prov, def) : 1);
-  const price = constructionCost(c, t) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(rec.i);
-  const g0 = Object.keys(def.out)[0];
+  const price = constructionCost(c, t, false, knownMat) * (prov && prov.designation === 'sez' ? DESIGNATIONS.sez.buildCost : 1) * methodCostFactor(rec.i);
+  const g0 = def._g0;
   // What the owners keep: value added less the going wage of the hands it would hire (the labor market).
-  const wageBill = E.wageW > 0 ? E.wageW * wageHeadsPerLevel(rec, null, 1) : va * (def.labShare || ECON.LABOR_SHARE);
+  const wageBill = E.wageW > 0 ? E.wageW * rec._wageHeads : va * (def.labShare || ECON.LABOR_SHARE);
   const own = va - wageBill;
   return { t, m: rec.i, prov, va, cost: price, roi: yearlyOf(va) / price, ownRoi: yearlyOf(own) / price, scarcity: P[g0] / GOODS[g0].base, going, reason: prov ? null : def.res ? `No free ${RES_INFO[def.res].toLowerCase()}` : 'No province' };
 }
@@ -2714,29 +2793,33 @@ function powerSpare(game, c) {
 function methodReturn(c, m, hope) {
   const E = c.econ, PP = E.pprod, PC = E.prices;
   if (!PP || !PC || !E.fulfill) return null;
-  const f = E.fulfillS || E.fulfill;
+  const f = E.fulfillS || E.fulfill, ful = E.fulfill;
   let rev = 0, cost = 0, run = 1;
-  for (const g in m.out) rev += m.out[g] * PP[g];
+  const outList = m._outList;
+  for (let oi = 0; oi < outList.length; oi++) rev += outList[oi][1] * PP[outList[oi][0]];
   const noPower = !(E.powCap > 0);
-  const ins = inputsOf(E, m.key), kind = BUILDINGS[m.t].kind, fOf = g => m.out[g] ? 1 : g === 'power' && noPower ? (hope ? 1 : 0.25) : Math.max(0.25, Math.min(1, f[g] ?? E.fulfill[g] ?? 1));
+  const ins = inputsOf(E, m.key), kind = BUILDINGS[m.t].kind;
+  const fOf = g => m.out[g] ? 1 : g === 'power' && noPower ? (hope ? 1 : 0.25) : Math.max(0.25, Math.min(1, f[g] ?? ful[g] ?? 1));
   for (const g in ins) cost += ins[g] * PC[g] / fOf(g);
   // How fully the works would run on what the market can supply, as tickProduction runs it: short of a
   // material, or of the fuel that drives machines, it stands part idle; short of spare parts, its machines
   // break down (as many as stay broken in the long run, wearAt).
   const fs = fuelShare(E, m);
-  for (const g in m.in) {
+  const inList = m._inList;
+  for (let ii = 0; ii < inList.length; ii++) {
+    const g = inList[ii][0];
     if (BOOST_GOODS[g]) continue;
     const fg = g === 'fuel' ? fs * fOf('fuel') + (1 - fs) * fOf('coal') : fOf(g);
     if (SOFT_GOODS[g]) run *= 1 - SOFT_GOODS[g] * (1 - fg);
     else if (m.i > 0 && g === 'tools') run *= 1 - wearAt(fg);
     else if (SUPPORT_GOODS[g] && kind !== 'Industry' && !(m.i > 0 && g === 'fuel')) run *= 0.6 + 0.4 * fg;
-    else run = Math.min(run, fg);
+    else if (fg < run) run = fg;
   }
   const va = (rev - cost) * run * (E.prod || 1), F = minWageFloor(c);
   if (!_ALL_FILLED) { _ALL_FILLED = {}; for (const t of POP_KEYS) _ALL_FILLED[t] = 1; }
   let wages;
-  if (E.wageW > 0) wages = E.wageW * wageHeads(m.jobs);
-  else { const M = econModelOf(c); wages = Math.max(0, va) * (BUILDINGS[m.t].kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE) * m.labF; }
+  if (E.wageW > 0) wages = E.wageW * m._wageHeads;
+  else { const M = econModelOf(c); wages = Math.max(0, va) * (kind === 'Agriculture' ? M.agriLaborShare : ECON.LABOR_SHARE) * m.labF; }
   return va - Math.max(wages, F > 0 ? minWageBill(F, m, _ALL_FILLED, 1) : 0);
 }
 // The method owners would choose for each building type today, and every method's return. E._bestM is the
@@ -2746,15 +2829,18 @@ function methodReturn(c, m, hope) {
 function bestMethods(game, c) {
   const E = c.econ, best = {}, any = {}, non = {}, rets = {};
   const spare = powerSpare(game, c) > 0;
-  for (const t of BUILDING_KEYS) {
-    const ms = BUILDINGS[t].methods;
+  for (let bi0 = 0; bi0 < BUILDING_KEYS.length; bi0++) {
+    const t = BUILDING_KEYS[bi0], ms = BUILDINGS[t].methods;
     if (ms.length < 2) continue;
     let bi = 0, br = -Infinity, ni = 0, nr = -Infinity;
-    const r = rets[t] = ms.map(m => methodReturn(c, m, true));
+    const r = rets[t] = new Array(ms.length);
     for (let i = 0; i < ms.length; i++) {
-      if (r[i] == null || !methodOpen(c, ms[i])) continue;
-      if (r[i] > br) { br = r[i]; bi = i; }
-      if (!ms[i].in.power && r[i] > nr) { nr = r[i]; ni = i; }
+      if (i > 0 && !methodOpen(c, ms[i])) continue;
+      const ri = methodReturn(c, ms[i], true);
+      r[i] = ri;
+      if (ri == null) continue;
+      if (ri > br) { br = ri; bi = i; }
+      if (!ms[i].in.power && ri > nr) { nr = ri; ni = i; }
     }
     any[t] = bi; non[t] = ni;
     best[t] = ms[bi].in.power && !spare ? ni : bi;
@@ -2770,6 +2856,7 @@ function adoptMethods(game, c) {
   const ownersOk = ownersAllowed(c);
   const busy = new Set((E.retools || []).map(r => r.prov + ':' + r.t));
   const prod = E.prod || 1;
+  const matIdx = buildMatIndex(c);
   for (const p of c._provs || provincesOf(game, c.id)) {
     if (p.occ != null) continue;
     for (const b of p.buildings) {
@@ -2784,13 +2871,13 @@ function adoptMethods(game, c) {
       if (E._bestAny[b.t] == null || b.level < 1 || busy.has(p.id + ':' + b.t)) continue;
       const r = rets[b.t];
       // A works on motors where no station stands earns what it earns standing idle, not what it hopes for.
-      const rc = from.in.power && !(E.powCap > 0) ? methodReturn(c, from) : r[cur];
+      const rc = from.in.power && !(E.powCap > 0) ? methodReturn(c, from) : (r[cur] != null ? r[cur] : methodReturn(c, from, true));
       const state = !ownersOk || (b.stateLvl || 0) * 2 >= b.level;
       const mk = to => {
         if (to == null || to === cur) return null;
         const gain = r[to] - (rc == null ? 0 : rc);
         if (!(gain > 0) || gain < Math.abs(rc || 0) * RETOOL.GAIN) return null;
-        const k = retoolRate(from, ms[to]), cost = k * constructionCost(c, b.t, state) * b.level;
+        const k = retoolRate(from, ms[to]), cost = k * constructionCost(c, b.t, state, matIdx) * b.level;
         if (cost > yearlyOf(gain * b.level) * RETOOL.PAYBACK) return null;
         return { p, b, to, k, cost, pool: state ? 'statePool' : 'investPool', score: gain * b.level / cost };
       };
@@ -2888,6 +2975,9 @@ function invest(game, c, kind) {
   const E = c.econ;
   const pool = kind === 'private' ? 'investPool' : 'statePool';
   if (!(E[pool] > 0)) return;
+  const matIdx = buildMatIndex(c), m = econModelOf(c);
+  const minCost = MIN_BUILD_COST * matIdx * Math.min(1, m.indBuildMult || 1) * DESIGNATIONS.sez.buildCost;
+  if (E[pool] < minCost) return;
   const isPriv = kind === 'private';
   let opts = null;
   for (let tries = 0; tries < 12; tries++) {
@@ -2905,10 +2995,11 @@ function invest(game, c, kind) {
     if (E[pool] < best.cost) return;
     E[pool] -= best.cost;
     startProject(game, c, best.t, best.prov, best.cost, kind, best.m);
+    if (E[pool] < minCost) return;
     // A station just ordered will carry part of the load the next one counted on: look at them all again.
     if ((BUILDINGS[best.t].res && pendingFor(c, best)) || BUILDINGS[best.t].power) opts = null;
     // A service just ordered changes what the next one would sell (14m step 1): look at that one again.
-    else if (BUILDINGS[best.t].kind === 'Services') opts[opts.indexOf(best)] = prospectOf(c, best.t, best.prov, best.going + 1);
+    else if (BUILDINGS[best.t].kind === 'Services') opts[opts.indexOf(best)] = prospectOf(c, best.t, best.prov, best.going + 1, matIdx);
   }
 }
 
