@@ -1143,8 +1143,20 @@ test('4c: the jobless stay jobless, go back to the land slowly and only where th
     // No building-site hiring this month: the jobless take site jobs before peasants do, which would move the
     // peasant count for a reason other than going back to the land.
     for (const g of [a, b, m]) for (const p of g.world.provinces) p.siteJ = 0;
+    // No openings for workers or laborers in the province either, for the month. Where the unlaid-off world has a
+    // factory opening, it fills it from its idle laborers and peasants (JOBLESS.FILL), while the laid-off world fills
+    // it from its own jobless, who stay workers: the comparison would then count that hiring as laid-off workers
+    // leaving. And a jobless worker takes a laborer's opening before anything else, which would empty the workers'
+    // ranks for a reason other than going back to the land. Both trades' jobs are held at the hands already there.
+    const held = new Set([pa, pb, pm]), jobsOf0 = provinceJobs;
+    provinceJobs = (c, p) => {
+      const J = jobsOf0(c, p);
+      if (held.has(p)) for (const t of ['workers', 'laborers']) J[t] = Math.min(J[t], p.pops[t]);
+      return J;
+    };
     const peas0 = [pa.pops.peasants, pb.pops.peasants, pm.pops.peasants], work0 = [pa.pops.workers, pb.pops.workers];
-    tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; tick(m); m.pending.length = 0;
+    try { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; tick(m); m.pending.length = 0; }
+    finally { provinceJobs = jobsOf0; }
     const dPeas = (pb.pops.peasants - peas0[1]) - (pa.pops.peasants - peas0[0]);
     const dPeasMass = (pm.pops.peasants - peas0[2]) - (pa.pops.peasants - peas0[0]);
     const dWork = (pb.pops.workers - work0[1]) - (pa.pops.workers - work0[0]);
@@ -1751,6 +1763,83 @@ test('migration moves more cheaply along railways: a shorter way home, more set 
   assert(r.S3.moved > r.S0.moved, 'more set out when the nation is railed: ' + JSON.stringify([r.S0, r.S3]));
   assert(r.S3.dead / r.S3.moved < r.S0.dead / r.S0.moved, 'a smaller share die on the way by rail: ' + JSON.stringify([r.S0, r.S3]));
   assert(!r.S0.bad.length && !r.S3.bad.length, 'sane: ' + r.S0.bad.concat(r.S3.bad).join(', '));
+});
+
+test('the price wedge for distance: far from the capital and off the railways, works buy more carriage; railways cut it and the ministries count it (13f step 2)', () => {
+  const r = run(`(() => {
+    const w = createGame('haul1', { model: 'continents', size: 'large', countries: 8 });
+    ensureLines(w); for (const p of w.world.provinces) { p.rail = 0; p.port = 0; }
+    tick(w); w.pending.length = 0;
+    const n = w.countries.filter(x => x.alive).sort((a, b) => provincesOf(w, b.id).length - provincesOf(w, a.id).length)[0];
+    const ps = provincesOf(w, n.id), cap = w.world.provinces[n.capital];
+    updateReach(w, n);
+    const far = ps.filter(p => isFinite(p._conn) && p.buildings && p.buildings.some(b => b.level > 0 && BUILDINGS[b.t].in.transport)).sort((a, b) => b._conn - a._conn)[0];
+    const hFar = haulFactor(far), hCap = haulFactor(cap);
+    // One month's production, the far province's carriage bought against its recipe's rate.
+    tick(w); w.pending.length = 0;
+    const bought = far.buildings.reduce((s, b) => s + ((b.inQ && b.inQ.transport) || 0), 0), recipe = far._carry;
+    // Investors see it: the same works is worth less to build far away than by the capital.
+    const t = far.buildings.find(b => b.level > 0 && BUILDINGS[b.t].in.transport).t;
+    const keep = far._conn; far._conn = 0; const near = prospectOf(n, t, far, 0); far._conn = keep; const there = prospectOf(n, t, far, 0);
+    const vaOf = x => x && typeof x === 'object' ? (x.va != null ? x.va : x.roi) : x;
+    // A railway toward it: the ministries count the carriage it saves.
+    const offers = ps.map(p => lineOffer(w, n, p, 'rail')).filter(o => !o.blocked);
+    const haulGain = Math.max(...offers.map(o => o.haulGain || 0));
+    // Railed everywhere, no province pays the wedge beyond its own port-less isolation.
+    for (const p of ps) p.rail = 3; updateReach(w, n);
+    const railed = haulFactor(far);
+    return { hFar, hCap, bought, recipe, near: vaOf(near), there: vaOf(there), haulGain, railed, conn: far._conn, bad: __sane(w) };
+  })()`);
+  assert(r.hCap === 1, 'the capital pays no wedge');
+  assert(r.hFar > 1.2, 'a far province without railways buys more carriage: ' + JSON.stringify(r));
+  assert(r.recipe > 0 && Math.abs(r.bought / r.recipe - r.hFar) < 0.02 * r.hFar, 'its works buy the recipe\'s carriage times the wedge: ' + JSON.stringify(r));
+  assert(r.there < r.near, 'investors see the extra carriage in the province they weigh: ' + JSON.stringify(r));
+  assert(r.haulGain > 0, 'a railway toward the far provinces saves carriage, and the ministries count it: ' + JSON.stringify(r));
+  assert(r.railed < r.hFar, 'railways cut the wedge: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
+test('the line fund pointed at a province: the ministries build the way there first, then go back to the best lines (13f step 2)', () => {
+  const r = run(`(() => {
+    const w = createGame('point1', { model: 'continents', size: 'large', countries: 8 });
+    ensureLines(w); for (const p of w.world.provinces) { p.rail = 0; p.port = 0; }
+    const n = w.countries.filter(x => x.alive).sort((a, b) => provincesOf(w, b.id).length - provincesOf(w, a.id).length)[0];
+    setPlayer(w, n.id); tick(w); w.pending.length = 0;
+    const E = n.econ, ps = provincesOf(w, n.id), cap = w.world.provinces[n.capital];
+    updateReach(w, n);
+    const far = ps.filter(p => isFinite(p._conn) && p.id !== n.capital).sort((a, b) => b._conn - a._conn)[0];
+    const capMsg = pointLines(w, cap.id).ok, foreign = pointLines(w, w.world.provinces.find(p => p.owner >= 0 && p.owner !== n.id).id).ok;
+    const res = pointLines(w, far.id);
+    const path = linePathTo(w, n, ps, far).map(h => h.p.id);
+    const wants0 = linePointWants(w, n, ps).length;
+    // Build fast: a full fund each month, every started line finished at once.
+    const started = [];
+    let rounds = 0;
+    while (E.linePoint != null && rounds++ < 200) {
+      E.lineFund = 1e12; E.lines = [];
+      // The way as it stands this month (it changes as lines open and make another way cheaper); once it is built
+      // the pointing ends and the same month the fund goes back to the best line anywhere.
+      const now = (linePathTo(w, n, ps, far) || []).map(h => h.p.id);
+      investLines(w, n);
+      for (const l of E.lines) { const p = w.world.provinces[l.prov]; started.push({ id: p.id, kind: l.kind, on: now.includes(p.id) || E.linePoint == null }); p[l.kind] = Math.min(INFRA.MAX, (p[l.kind] || 0) + 1); }
+      E.lines = [];
+      updateReach(w, n);
+    }
+    const onPath = started.every(s => s.on);
+    const finalPath = linePathTo(w, n, ps, far).map(h => h.p.id);
+    const built = finalPath.every(id => { const p = w.world.provinces[id]; return (p.rail || 0) >= INFRA.POINT_RAIL || (p.port || 0) >= INFRA.POINT_PORT; });
+    // Stopping: pointed again, then stopped.
+    const again = pointLines(w, ps.find(p => p !== cap && p !== far && isFinite(p._conn)).id).ok && E.linePoint != null;
+    const stop = pointLines(w, -1).ok && E.linePoint == null;
+    // Nothing pointed: the AI and the player's ministries choose as before.
+    return { capMsg, foreign, res, wants0, rounds, started: started.length, onPath, built, cleared: E.linePoint == null, again, stop, pathLen: path.length, bad: __sane(w) };
+  })()`);
+  assert(!r.capMsg && !r.foreign, 'the capital and foreign land cannot be pointed at');
+  assert(r.res.ok && r.wants0 > 0, 'pointing at a far province with no lines wants lines: ' + JSON.stringify(r));
+  assert(r.onPath, 'the ministries build only on the way while pointed: ' + JSON.stringify(r));
+  assert(r.built && r.cleared, 'once the way is built the pointing ends by itself: ' + JSON.stringify(r));
+  assert(r.again && r.stop, 'the player can point elsewhere and stop');
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
 test('refugees flee the fighting: home first, then abroad by the host\'s stance; the closed border kills, and they come home after the war', () => {
@@ -5441,11 +5530,14 @@ test('railway upkeep: paid first from the line fund; a network left unpaid decay
         const lvl = p[kind] || 0;
         if (!lvl || linePending(n, p, kind)) continue;
         const est = lineTaxGain(w, n, p, kind, -1);
+        const haul0 = ps.map(q => haulFactor(q));
         p[kind] = lvl - 1; updateReach(w, n);
         const lost = taxDiff(before, -1), out = lineGain(p, kind);
+        // The carriage the works of every province would buy more of, their way to the market lengthened (13f step 2).
+        const carried = yearlyOf(ps.reduce((s, q, i) => s + Math.max(0, haulFactor(q) - haul0[i]) * (q._carry || 0), 0) * N.prices.transport);
         p[kind] = lvl; updateReach(w, n);
         worstErr = Math.max(worstErr, Math.abs(est - lost) / Math.max(1, lost, est));
-        cands.push({ id: p.id, kind, lvl, tax: lost, v: (out + lost) / levelUpkeep(n, p, kind, lvl) });
+        cands.push({ id: p.id, kind, lvl, tax: lost, v: (out + lost + carried) / levelUpkeep(n, p, kind, lvl) });
       }
       // Building: the same reckoning one level up, where it can still go up.
       for (const p of ps.slice(0, 8)) for (const kind of ['rail', 'port']) {
@@ -9235,11 +9327,14 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
     const importedBefore = g.countries[eid].econ.imports.oil + g.countries[eid].econ.imports.fuel;
     const oilRun = h => { let n = 0; for (const p of provincesOf(h, eid)) for (const b of p.buildings) if (recipeOf(b).in.fuel || recipeOf(b).in.oil) for (const k in b.outQ) n += b.outQ[k] * GOODS[k].base; return n; };
     g.countries[eid].econ.cutOff = { oil: true, fuel: true };
-    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; tick(g2); g2.pending.length = 0; }
+    // What those works make over the year, month by month (a nation that buys little of its oil abroad loses
+    // little, and one month's output alone can swing either way with the rest of the two worlds' paths).
+    let runCut = 0, runOpen = 0;
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; tick(g2); g2.pending.length = 0; runCut += oilRun(g); runOpen += oilRun(g2); }
     const E1 = g.countries[eid].econ, E2 = g2.countries[eid].econ;
     const imported = E1.imports.oil + E1.imports.fuel;
     return { drives, same, elec, stations, places, st, onMotors, onDrives, loopOk, made, drawn, kept, importedBefore, imported, share: share(g2.countries[eid]),
-      fuelCut: E1.prices.fuel, fuelOpen: E2.prices.fuel, metCut: E1.fulfill.fuel + E1.fulfill.oil, metOpen: E2.fulfill.fuel + E2.fulfill.oil, runCut: oilRun(g), runOpen: oilRun(g2), bad: __sane(g) };
+      fuelCut: E1.prices.fuel, fuelOpen: E2.prices.fuel, metCut: E1.fulfill.fuel + E1.fulfill.oil, metOpen: E2.fulfill.fuel + E2.fulfill.oil, runCut, runOpen, bad: __sane(g) };
   })()`);
   assert(r.drives && r.elec && r.stations && r.places, 'each machine runs on coal, fuel or power; electric drive needs Electrification; stations burn no carriage: ' + JSON.stringify(r));
   assert(r.same, 'no drive makes more or needs fewer hands than another: they differ only in what they burn');
@@ -9248,7 +9343,7 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
   assert(r.loopOk, 'stations make no more than is drawn, and burn coal or fuel for each unit they send out: ' + JSON.stringify(r));
   assert(r.kept, "saves keep the stations' capacity and the falling water: " + JSON.stringify(r));
   assert(r.importedBefore > 0 && r.imported === 0, "a nation cut off from oil imports none of it: " + JSON.stringify(r));
-  assert(r.metCut < r.metOpen && r.runCut < r.runOpen, "cut off, its oil and fuel are scarcer and its works that burn them make less than in the same world left open: " + JSON.stringify(r));
+  assert(r.metCut < r.metOpen && r.runCut < r.runOpen, "cut off, its oil and fuel are scarcer and its works that burn them make less over the year than in the same world left open: " + JSON.stringify(r));
   assert(!r.bad.length, 'the world stays sane: ' + r.bad.join('; '));
 });
 
