@@ -247,7 +247,7 @@ function loanDefaulted(game, r, A, B) {
   (game.stats = game.stats || {}).loanDefaults = (game.stats.loanDefaults || 0) + 1;
   addRel(game, A.id, B.id, -25);
   (A.loanBan = A.loanBan || {})[B.id] = game.month;
-  if (typeof chronicle === 'function') chronicle(game, 'default', [A.id, B.id], 0.6, { loan: r.id });
+  if (typeof chronicle === 'function') chronicle(game, 'loanDefault', [A.id, B.id], 0.6, { loan: r.id });
   logNews(game, `${A.name} defaults on the loan it owes ${B.name} (${fmtMoney(loanOwedW(game, r) * ltPl(A))}).`, 'econ', [A.id, B.id]);
   if (A.id === game.player) notify(game, 'We Default on a Loan', `For a year we could not find the foreign currency for the loan ${formalName(B)} made us. We are in default: ${B.name} lends us nothing for ten years, and decides now what to do about it${r.term === 'customs' ? ': our customs were pledged to it' : ''}.`);
   const ev = eventById('loanDefault'), ctx = { from: A.id, loan: r.id, _setup: true };
