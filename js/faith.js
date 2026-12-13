@@ -122,8 +122,10 @@ function faithDues(c, p, t, net, N) {
 // laborers who build and keep them. Before the first month of schools, the old split of the education budget.
 function schoolPay(c) {
   const E = c.econ, S = E && E.school;
-  if (S && S.pay) return S.pay;
   const ed = (E && E.gov && E.gov.education) || 0;
+  // The budget's part follows this month's education money at once: what the schools' grants, upkeep and new rooms
+  // took last month is set aside, and the rest pays the teachers and staff.
+  if (S && S.pay) return Object.assign({}, S.pay, { budget: Math.max(0, ed - S.stateOther) });
   return { budget: ed * 0.7, clerks: 0, clergy: ed * 0.3, site: 0, out: 0 };
 }
 
@@ -332,7 +334,7 @@ function tickSchools(game, c, provs) {
     kids: kidsN, taught, q: kidsN > 0 ? taught / kidsN : 0, st: tS, ch: tC, pv: tV,
     seats: { s: provs.reduce((a, p) => a + p.sch.s, 0), c: provs.reduce((a, p) => a + p.sch.c, 0), v: provs.reduce((a, p) => a + p.sch.v, 0) },
     teachers: postsK + postsG, clergyTeach: postsG, pupils: pup, wage: tw, run, built: sBuild + cBuild + vBuild,
-    stateRun: sRun, stateBuild: sBuild, eduClerks, fees: vSpent, moved,
+    stateRun: sRun, stateBuild: sBuild, eduClerks, fees: vSpent, moved, stateOther: aid + grant + (sRun - stateTeach) + sBuild,
     pay: {
       budget: eduClerks,
       clerks: cTeach * (1 - CT) + Math.min(vSpent, vTeach),
