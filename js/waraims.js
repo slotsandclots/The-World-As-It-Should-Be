@@ -34,9 +34,9 @@
 
 const WAR_AIMS = {
   BASE: 0.012,          // the old formula's scale, per month
-  CALM: 0.45,           // what a war with no reason but bad blood is worth, against 1 before
+  CALM: 0.65,           // what a war with no reason but bad blood is worth, against 1 before
   CLAIM: 0.8, CLAIM_CAP: 3, PERSECUTION: 1.5,
-  REVENGE: 3,
+  REVENGE: 4, REVENGE_AIM: 0.4, // revanchism 0.1 and more makes revenge the aim, as the old news had it
   GRIEVANCE: 0.7,       // at the memory cap (DIPLO_MEMORY.CAP points)
   GOOD: 1.6, GOOD_CAP: 1.2, GOOD_SHORT: 0.9, GOOD_WEIGHT: 25, CUT_OFF: 2,
   DEBT: 10, DEBT_CAP: 0.9, DEFAULT_YEARS: 10,
@@ -247,7 +247,9 @@ function warReasons(game, a, b, ap) {
 
 // The aim the war would carry: the largest reason that wants something of the target.
 function warAimOf(game, a, b, R) {
-  const top = R.pro.find(p => !WAR_PUSHERS[p.k]);
+  // A nation that lost a war to them fights to undo it first, even where the land it lost is also home to its people.
+  const rev = R.pro.find(p => p.k === 'revenge' && p.w >= WAR_AIMS.REVENGE_AIM);
+  const top = rev || R.pro.find(p => !WAR_PUSHERS[p.k]);
   const pushed = R.pro.find(p => WAR_PUSHERS[p.k]);
   const k = top ? top.k : 'conquest';
   const aim = { kind: k, by: a.id, on: b.id };
