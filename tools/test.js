@@ -697,8 +697,10 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     const cb = base.countries[cid], fb = cb.firms.find(x => x.id === fid);
     const T = f.trust && f.trust[t], hold = T ? T.hold : null;
     const price = c.econ.prices[gk] / cb.econ.prices[gk], supply = c.econ.S[gk] / Math.max(1e-9, cb.econ.S[gk]);
+    // The economy brings a building down to its cap a month at a time: a stake the trust buys in the last month
+    // lowers the cap after that month's hiring, and the works come down to it the next month.
     let capped = true, idle = 0;
-    for (const p of provsOfNation(g, c)) for (const b of p.buildings) if (b.t === t && b.own && b.own[fid]) { idle += heldLevelsOf(c, b); if (b.active > trustCap(c, b) + 1e-9) capped = false; }
+    for (const p of provsOfNation(g, c)) for (const b of p.buildings) if (b.t === t && b.own && b.own[fid]) { idle += heldLevelsOf(c, b); if (b.active > trustCap(c, b) + perStep(0.03) + 1e-9) capped = false; }
     // Its trust survives a save.
     const saved = deserializeGame(serializeGame(g)).countries[cid].firms.find(x => x.id === fid);
     // Under the antitrust law: no merger that gives control of the trade, and the courts break the trust up.
