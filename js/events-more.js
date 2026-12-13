@@ -252,7 +252,7 @@ EVENTS.push(
         cond: (game, c) => (c.policy.education || 0) <= POLICY_LIMITS.education.max - 0.6,
         run: (game, c) => { evBumpPolicy(c, 'education', 0.6); if (c.research && c.research.current) c.research.progress += 12 * TECH_COST_SCALE; return 'Engineers and scholars flock to the new polytechnic.'; } },
       { label: 'Direct the bequest to military barracks and medicine', fx: { military: 5, intelligentsia: -3 },
-        run: (game, c) => { c.army *= 1.03; for (const g of c.generals || []) g.favor = (g.favor || 0) + 6; return 'The army gains a modern field-hospital corps.'; } },
+        run: (game, c) => { enlistMen(game, c, c.army * 0.03); for (const g of c.generals || []) g.favor = (g.favor || 0) + 6; return 'The army gains a modern field-hospital corps, its orderlies and stretcher-bearers enlisted from the towns and villages.'; } },
     ],
   },
 
@@ -943,7 +943,7 @@ EVENTS.push(
         run: (game, c) => { for (const g of c.generals || []) g.favor = (g.favor || 0) - 14; evBumpPolicy(c, 'police', 0.6); return 'The street cadres swell into a rival security force; generals darken.'; } },
       { label: 'Fold the militias into regular army regiments', fx: { money: -0.003, military: 3 },
         ai: (game, c) => 0.5 + (c.treasury > 0 ? 0.2 : 0) + (evTrait(c, 'cautious') ? 0.4 : 0),
-        run: (game, c) => { c.army *= 1.04; for (const g of c.generals || []) g.favor = (g.favor || 0) + 4; return 'Uniform discipline absorbs the brawlers and expands the ranks.'; } },
+        run: (game, c) => { enlistMen(game, c, c.army * 0.04); for (const g of c.generals || []) g.favor = (g.favor || 0) + 4; return 'Uniform discipline absorbs the brawlers and expands the ranks.'; } },
     ],
   },
   {
@@ -1096,7 +1096,7 @@ EVENTS.push(
       { label: 'Commission ironclad gunboats and naval auxiliaries', fx: { money: -0.004, military: 5 },
         ai: (game, c) => Math.max(0.05, 0.2 + (evTrait(c, 'militarist') ? 0.7 : 0) + 0.4 * (GOVS[c.gov].base.military || 0)
           + (isAtWar(game, c.id) ? 0.5 : 0) + Math.min(0.5, (c.revanchism || 0)) - evStrapped(c) * 0.5),
-        run: (game, c) => { c.army *= 1.03; for (const g of c.generals || []) g.favor = (g.favor || 0) + 5; return 'New warships slide down the ways to cheering crowds.'; } },
+        run: (game, c) => { enlistMen(game, c, c.army * 0.03); for (const g of c.generals || []) g.favor = (g.favor || 0) + 5; return 'New warships slide down the ways to cheering crowds, crewed by men signed on from the ports and the land.'; } },
       { label: 'Let private merchant lines take the slipways', fx: { business: 5 },
         ai: (game, c) => 0.3 + Math.max(0, c.ideo.econ) * 1.2 + 0.3 * (GOVS[c.gov].base.business || 0) + evStrapped(c) * 0.3,
         run: (game, c) => { evShiftWealth(game, c, ['capitalists'], 0.25); return 'Merchant hulls multiply across our trade lanes.'; } },
