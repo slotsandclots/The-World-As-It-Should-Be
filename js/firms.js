@@ -914,6 +914,9 @@ function tickFirms(game) {
     if (!c.alive) { if (c.firms && c.firms.length) { firmsOfDeadNation(game, c); c.firms = []; } continue; }
     if (!c.firms) c.firms = [];
     firmAccounts(game, c);
+    // State contracts (contracts.js): the month's state purchases split among the firms that make the goods,
+    // last month's bribed premiums paid, deals struck and ended.
+    if (typeof tickContracts === 'function') tickContracts(game, c, rng);
     trustIdle(game, c);
     // A firm with nothing left is wound up.
     c.firms = c.firms.filter(f => {
@@ -949,6 +952,8 @@ function tickFirms(game) {
     if (privateOwnersAllowed(c) && ownersAllowed(c) && c.firms.length) {
       freeOrphanPapers(c);
       firmLobby(game, c, c.firms);
+      // ... and on the budget bill before the house (contracts.js).
+      if (typeof firmBudgetLobby === 'function') firmBudgetLobby(game, c, c.firms);
       firmThreats(game, c, c.firms, rng);
       firmDonate(game, c, c.firms);
       if (quarter) firmBuyPaper(game, c, c.firms, rng);
