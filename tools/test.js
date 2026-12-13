@@ -169,8 +169,11 @@ test('save and load round-trip', () => {
   // and power and fuel (14j step 3: electric power in every nation's maps, three kinds of station, the works changing drives;
   // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some),
   // and the families to follow (15d step 7: four households a nation with their stories, in a compact form, about
-  // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full).
-  assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
+  // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full),
+  // and the rest of the second wave of interconnected systems (December 13: embargoes, freight costs, state contracts,
+  // failures, trusts, the services in politics, schools and the church, crackdowns; main stood at 1.011e6 after them),
+  // and spheres of influence (about 2,000 characters: who is in whose sphere, and the table of trade between pairs).
+  assert(r.size < 1.05e6, 'save is too large for local storage: ' + r.size);
 });
 
 test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {
@@ -10220,13 +10223,17 @@ test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as 
     const litBefore = x.econ.fulfill.power;
     const before = x.econ._powBy ? x.econ._powBy.homes * Math.min(1, x.econ.fulfill.power) : 0;
     for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (BUILDINGS[b.t].power) b.level = Math.max(0, Math.floor(b.level * 0.2));
-    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    // Read the month after the loss: the owners answer the dear power by building stations, which can be lit again
+    // within two months (how soon follows this world's random path).
+    tick(g); g.pending.length = 0;
     const after = x.econ._powBy ? x.econ._powBy.homes * Math.min(1, x.econ.fulfill.power) : 0;
+    const fP = x.econ.fulfill.power, dark = x.econ.dark;
+    for (let i = 0; i < 2; i++) { tick(g); g.pending.length = 0; }
     const news = g.log.some(l => /^Blackouts/.test(l.text));
     const report = (g.changes ? g.changes.months : []).some(m => m.items.some(it => it.key === 'short:power' && /^Blackouts/.test(it.text)));
     const items = (g.changes ? g.changes.months : []).flatMap(m => m.items.filter(it => /power|Power/.test(it.key + it.text)).map(it => m.m + ' ' + it.key + ' ' + it.text));
     return { litBefore, items, data, wired, homes, darkHomes, capOk, trams, tramsAstray, p0: !!p0, blockedNone, steam, electric, offer: offer && { blocked: offer.blocked, cost: offer.cost }, rb: rb && rb.k, rbSum,
-      q: !!q, started, kept, fP: x.econ.fulfill.power, dark: x.econ.dark, before, after, news, report, bad: __sane(g) };
+      q: !!q, started, kept, fP, dark, before, after, news, report, bad: __sane(g) };
   })()`);
   assert(r.data, 'the carriers can run electric trams, open with Electrification, without oats, on power, in towns; homes want power on the mains: ' + JSON.stringify(r));
   assert(r.wired > 0 && r.homes > 0, 'homes are wired and draw power where the nation knows Electrification: ' + JSON.stringify(r));
