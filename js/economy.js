@@ -1827,6 +1827,7 @@ function tickProduction(game, warmup) {
     E._inMap = fuelInputs(E);
     if (E.inMap) delete E.inMap; // kept by saves before production methods
     E.N = zeroPops();
+    E.discharged = 0; // soldiers sent home this month (tickAccounts), who leave the army at once (sim.js)
     E.kidsYear = 0; // one year-group of the laborers' and workers' children (the child labor law)
     E.tau = computeTradeOpenness(game, c);
     if (!warmup) updateTariffAnswer(game, c);
@@ -2581,6 +2582,7 @@ function tickAccounts(game, warmup) {
         } else {
           const fire = (N - want) * (t === 'soldiers' ? 0.3 : 0.06);
           p.pops[t] -= fire; p.pops.peasants += fire;
+          if (t === 'soldiers') c.econ.discharged = (c.econ.discharged || 0) + fire;
         }
       }
     }
