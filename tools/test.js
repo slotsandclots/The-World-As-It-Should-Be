@@ -3584,10 +3584,12 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
   })()`;
   // The flows are accounting for everything but what reads who trades with whom: spheres of influence (spheres.js)
   // and, since embargoes (embargo.js), the AI's choice of embargoes and trade agreements. Both worlds hold those
-  // still, to compare the accounting alone.
-  const A = loadGame(); A.run('refreshSpheres = null; dealAppeal = null; aiEmbargoes = function () {};');
+  // still, to compare the accounting alone. So is a peace treaty's reading of the trade between victor and loser
+  // (treaties.js: whether to open the ports, and what the open ports cost the loser).
+  const hold = 'refreshSpheres = null; dealAppeal = null; aiEmbargoes = function () {}; treatyTradeTo = function () { return 1; };';
+  const A = loadGame(); A.run(hold);
   const withFlows = A.run(code);
-  const B = loadGame(); B.run('tickTradeFlows = null; refreshSpheres = null; dealAppeal = null; aiEmbargoes = function () {};');
+  const B = loadGame(); B.run('tickTradeFlows = null; ' + hold);
   assert(B.run('typeof tickTradeFlows') !== 'function', 'the control world must run without the trade flows');
   const without = B.run(code);
   assert(withFlows.digest === without.digest, 'the economy must come out identical with and without the trade flows (spheres and embargo choices held still)');
