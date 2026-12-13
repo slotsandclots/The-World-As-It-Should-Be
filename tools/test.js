@@ -6602,7 +6602,7 @@ test('expanded events and painted illustrations: every event maps to an existing
   for (const [id, v] of Object.entries(r.govChecks)) assert(v.ok && v.changed, `regime event ${id} failed: ` + JSON.stringify(v));
 });
 
-test('modular 2.5D portrait packs: registry, assets on disk, aging, roles, and extensibility', () => {
+test('modular 2.5D portrait packs: registry, assets on disk, aging, eye colors, roles, era hooks, and extensibility', () => {
   const fs = require('fs'), path = require('path'), vm = require('vm');
   const { ctx, run: runLocal } = loadGame();
   ctx.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -6612,32 +6612,72 @@ test('modular 2.5D portrait packs: registry, assets on disk, aging, roles, and e
     const pack = PORTRAIT_PACKS.get('historical');
     const files = [];
     for (const h of pack.heads.male.concat(pack.heads.female)) files.push(pack.basePath + '/' + h.file);
+    if (pack.heads.young) {
+      for (const h of (pack.heads.young.male || []).concat(pack.heads.young.female || [])) files.push(pack.basePath + '/' + h.file);
+    }
+    if (pack.heads.child) {
+      for (const h of (pack.heads.child.male || []).concat(pack.heads.child.female || [])) files.push(pack.basePath + '/' + h.file);
+    }
     for (const k of Object.keys(pack.outfits)) files.push(pack.basePath + '/' + pack.outfits[k]);
     for (const hr of pack.hair.male.concat(pack.hair.female)) {
       if (hr.front) files.push(pack.basePath + '/' + hr.front);
       if (hr.back) files.push(pack.basePath + '/' + hr.back);
     }
     for (const bd of pack.beards) files.push(pack.basePath + '/' + bd.file);
+    for (const ag of (pack.aging || [])) files.push(pack.basePath + '/' + ag.file);
+    if (pack.eyes && pack.eyes.file) files.push(pack.basePath + '/' + pack.eyes.file);
 
     const young = portraitResolveSpec({ id: 1, look: 104729, age: 30, female: false, role: 'leader' }, { gov: 'democracy' });
+    const mature = portraitResolveSpec({ id: 1, look: 104729, age: 52, female: false, role: 'leader' }, { gov: 'democracy' });
     const elder = portraitResolveSpec({ id: 1, look: 104729, age: 72, female: false, role: 'leader' }, { gov: 'democracy' });
+    const venerable = portraitResolveSpec({ id: 1, look: 104729, age: 82, female: false, role: 'leader' }, { gov: 'democracy' });
+    const teen = portraitResolveSpec({ id: 9, look: 555, age: 15, female: false, role: 'heir' }, { gov: 'absMonarchy' });
     const monarch = portraitResolveSpec({ id: 1, look: 104729, age: 62, female: false, role: 'leader' }, { gov: 'absMonarchy' });
     const queen = portraitResolveSpec({ id: 2, look: 2048, age: 48, female: true, role: 'monarch' }, { gov: 'constMonarchy' });
     const writer = portraitResolveSpec({ id: 3, look: 777, age: 39, female: false, role: 'figure', kind: 'writer' }, { gov: 'democracy' });
     const general = portraitResolveSpec({ id: 4, look: 888, age: 54, female: false, role: 'general' }, { gov: 'democracy' });
     const stressed = portraitResolveSpec({ id: 4, look: 888, age: 54, female: false, role: 'general', loyalty: 15 }, { gov: 'democracy' });
+    const custom = portraitResolveSpec({ id: 11, look: 314, age: 35, female: false, role: 'leader' }, { gov: 'democracy', eyeColor: 'green', beard: 'sideburns', hair: 'm_crop' });
 
-    // Verify zero-code extensibility via PORTRAIT_PACKS.extend and .register
+    // Era gating: in 1900, female hairstyles with minYear: 1918 (bobs) are excluded.
+    let bobIn1900 = false;
+    for (let i = 1; i <= 40; i++) {
+      const sp = portraitResolveSpec({ id: 200 + i, look: i * 97, age: 30, female: true, role: 'leader' }, { gov: 'democracy', year: 1900 });
+      if (sp.hairBack && sp.hairBack.includes('bob')) bobIn1900 = true;
+    }
+
+    // Verify zero-code extensibility via PORTRAIT_PACKS.extend (adult, child, early outfits) and .register
     const beforeHeads = pack.heads.male.length;
-    PORTRAIT_PACKS.extend('historical', { heads: { male: [{ id: 'm_extra', file: 'heads/m1.webp', tints: [null] }] } });
+    PORTRAIT_PACKS.extend('historical', {
+      heads: {
+        male: [{ id: 'm_extra', file: 'heads/m1.webp', tints: [null] }],
+        child: { male: [{ id: 'm_child_test', file: 'heads/m_young2.webp', tints: [null] }] },
+      },
+      outfits: { frockcoat_test: 'outfits/suit.webp' },
+      outfitsEarly: { suit: 'frockcoat_test' },
+    });
     const afterHeads = pack.heads.male.length;
+    const childHasHead = portraitHasChildHead({ id: 50, age: 7, female: false });
+    const infantHasHead = portraitHasChildHead({ id: 51, age: 2, female: false });
+    const earlySpec = portraitResolveSpec({ id: 52, look: 123, age: 40, female: false, role: 'leader' }, { gov: 'democracy', year: 1900 });
     PORTRAIT_PACKS.register('fantasy_test', Object.assign({}, pack, { basePath: 'assets/portraits/fantasy' }));
     const fantSpec = portraitResolveSpec({ id: 5, look: 42, age: 40, female: false, role: 'leader' }, { pack: 'fantasy_test' });
 
     return {
       files,
-      sameHeadOnAge: young.headFile === elder.headFile,
+      maleCount: beforeHeads,
+      femaleCount: pack.heads.female.length,
+      beardCount: pack.beards.length,
+      agingCount: pack.aging.length,
+      sameHeadOnAge: young.headFile === elder.headFile && young.headFile === mature.headFile && young.headFile === venerable.headFile,
       hairGraysWithAge: young.hairHex !== elder.hairHex,
+      agingSteps: !young.agingFile && mature.agingFile === 'aging/mature.webp' && elder.agingFile === 'aging/elder.webp' && venerable.agingFile === 'aging/venerable.webp',
+      teenYouthHead: teen.headFile === 'heads/m_young2.webp' && !teen.agingFile && !teen.beardFile,
+      eyeModular: custom.eyeFile === 'eyes/iris.webp' && custom.eyeId === 'green' && custom.beardFile === 'beards/sideburns.webp' && custom.hairFront === 'hair/m_crop.webp',
+      bobIn1900,
+      childHasHead,
+      infantHasHead,
+      earlyOutfitUsed: earlySpec.key.includes('|frockcoat_test|'),
       monarchOutfit: monarch.outfitFile,
       monarchCrowned: monarch.crowned,
       queenOutfit: queen.outfitFile,
@@ -6651,8 +6691,16 @@ test('modular 2.5D portrait packs: registry, assets on disk, aging, roles, and e
 
   const missing = info.files.filter(rel => !fs.existsSync(path.join(__dirname, '..', rel)));
   assert(!missing.length, 'Missing portrait layer assets: ' + missing.join(', '));
+  assert(info.maleCount >= 10 && info.femaleCount >= 9, 'Historical pack should have expanded male and female adult heads');
+  assert(info.beardCount >= 6 && info.agingCount >= 3, 'Historical pack should include expanded beard and aging layers');
   assert(info.sameHeadOnAge, 'Character should keep the same base head while aging');
   assert(info.hairGraysWithAge, 'Hair tint should silver as character ages from 30 to 72');
+  assert(info.agingSteps, 'Aging overlays should progress cleanly from none (30) to mature (52), elder (72), and venerable (82)');
+  assert(info.teenYouthHead, 'Adolescent characters should use youth head with no aging or beard');
+  assert(info.eyeModular, 'Modular overrides for eyeColor, beard, and hair should resolve cleanly');
+  assert(!info.bobIn1900, '1920s bob hairstyles should not appear in 1900');
+  assert(info.childHasHead && !info.infantHasHead, 'Child heads should replace cameo for ages 4-11 once registered, keeping cameo for infants');
+  assert(info.earlyOutfitUsed, 'Early-era outfits should activate automatically for 1900 start when registered');
   assert(info.monarchOutfit.includes('monarch.webp') && info.monarchCrowned, 'Absolute monarch should wear royal regalia and crown');
   assert(info.queenOutfit.includes('f_monarch.webp'), 'Female monarch should wear tailored f_monarch regalia');
   assert(info.writerOutfit.includes('writer.webp'), 'Notable writer should wear writer attire');

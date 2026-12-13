@@ -33,6 +33,19 @@ const PORTRAIT_HAIR_PALETTE = [
   '#232024', '#38251a', '#523421', '#6e4527', '#8c4422', '#b38947', '#302924',
 ];
 
+// Natural eye iris colours ordered dark to light so cultureLooks weights darker peoples naturally toward
+// dark brown / chestnut / amber and lighter peoples across blue / green / hazel / grey / brown.
+const PORTRAIT_EYE_PALETTE = [
+  { id: 'dark_brown', hex: '#2e1b10' },
+  { id: 'chestnut',   hex: '#5c351a' },
+  { id: 'amber',      hex: '#9a6e28' },
+  { id: 'hazel',      hex: '#7c7634' },
+  { id: 'green',      hex: '#3f7f52' },
+  { id: 'grey',       hex: '#6f8794' },
+  { id: 'steel_blue', hex: '#487da8' },
+  { id: 'blue',       hex: '#5c98c9' },
+];
+
 const PORTRAIT_PACKS = (function () {
   const registry = {};
   let activeId = 'historical';
@@ -48,13 +61,29 @@ const PORTRAIT_PACKS = (function () {
     if (patch.heads) {
       if (patch.heads.male) pack.heads.male = pack.heads.male.concat(patch.heads.male);
       if (patch.heads.female) pack.heads.female = pack.heads.female.concat(patch.heads.female);
+      if (patch.heads.young) {
+        pack.heads.young = pack.heads.young || { male: [], female: [] };
+        if (patch.heads.young.male) pack.heads.young.male = pack.heads.young.male.concat(patch.heads.young.male);
+        if (patch.heads.young.female) pack.heads.young.female = pack.heads.young.female.concat(patch.heads.young.female);
+      }
+      if (patch.heads.child) {
+        pack.heads.child = pack.heads.child || { male: [], female: [] };
+        if (patch.heads.child.male) pack.heads.child.male = pack.heads.child.male.concat(patch.heads.child.male);
+        if (patch.heads.child.female) pack.heads.child.female = pack.heads.child.female.concat(patch.heads.child.female);
+      }
     }
     if (patch.outfits) Object.assign(pack.outfits, patch.outfits);
+    if (patch.outfitsEarly) {
+      pack.outfitsEarly = pack.outfitsEarly || {};
+      Object.assign(pack.outfitsEarly, patch.outfitsEarly);
+    }
     if (patch.hair) {
       if (patch.hair.male) pack.hair.male = pack.hair.male.concat(patch.hair.male);
       if (patch.hair.female) pack.hair.female = pack.hair.female.concat(patch.hair.female);
     }
     if (patch.beards) pack.beards = pack.beards.concat(patch.beards);
+    if (patch.aging) pack.aging = (pack.aging || []).concat(patch.aging);
+    if (patch.eyes) pack.eyes = Object.assign({}, pack.eyes || {}, patch.eyes);
     if (patch.lights) Object.assign(pack.lights, patch.lights);
     return pack;
   }
@@ -73,20 +102,48 @@ const PORTRAIT_PACKS = (function () {
   return { register, extend, get, getActive, setActive, list };
 })();
 
-// Register the default Historical (19th-century Arcane 2.5D) modular pack.
+const _FAIR_TINTS_M = [null, { mul: '#f2dccb' }, { mul: '#dfb89b' }];
+const _FAIR_TINTS_F = [null, { mul: '#f5e1d2' }, { mul: '#e0bc9e' }];
+
+// Register the default Historical (turn-of-the-century 1900 through mid-century 2.5D) modular pack.
 PORTRAIT_PACKS.register('historical', {
   basePath: 'assets/portraits/historical',
   heads: {
     male: [
-      { id: 'm1', file: 'heads/m1.webp', tints: [null, { mul: '#f2dccb' }, { mul: '#dfb89b' }] },
-      { id: 'm2', file: 'heads/m2.webp', tints: [null, { mul: '#d8b6a2' }, { mul: '#f2e0d4' }] },
-      { id: 'm3', file: 'heads/m3.webp', tints: [null, { mul: '#f4e3d2' }, { mul: '#dfc2a4' }] },
+      { id: 'm1',  file: 'heads/m1.webp',  tints: _FAIR_TINTS_M, eyeShift: [1, -1] },
+      { id: 'm2',  file: 'heads/m2.webp',  tints: [null, { mul: '#d8b6a2' }, { mul: '#f2e0d4' }], eyeShift: [0, -1] },
+      { id: 'm3',  file: 'heads/m3.webp',  tints: [null, { mul: '#f4e3d2' }, { mul: '#dfc2a4' }], eyeShift: [1, -1] },
+      { id: 'm4',  file: 'heads/m4.webp',  tints: _FAIR_TINTS_M, eyeShift: [0, 0] },
+      { id: 'm5',  file: 'heads/m5.webp',  tints: _FAIR_TINTS_M, eyeShift: [0, 0] },
+      { id: 'm6',  file: 'heads/m6.webp',  tints: _FAIR_TINTS_M, eyeShift: [0, 0] },
+      { id: 'm7',  file: 'heads/m7.webp',  tints: _FAIR_TINTS_M, eyeShift: [1, 0] },
+      { id: 'm8',  file: 'heads/m8.webp',  tints: _FAIR_TINTS_M, eyeShift: [0, 0] },
+      { id: 'm9',  file: 'heads/m9.webp',  tints: _FAIR_TINTS_M, eyeShift: [-1, -1] },
+      { id: 'm10', file: 'heads/m10.webp', tints: _FAIR_TINTS_M, eyeShift: [0, 0] },
     ],
     female: [
-      { id: 'f1', file: 'heads/f1.webp', tints: [null, { mul: '#f5e1d2' }, { mul: '#e0bc9e' }] },
-      { id: 'f2', file: 'heads/f2.webp', tints: [null, { mul: '#dcb9a6' }, { mul: '#f4e2d6' }] },
-      { id: 'f3', file: 'heads/f3.webp', tints: [null, { mul: '#f4e4d6' }, { mul: '#e2c5a8' }] },
+      { id: 'f1', file: 'heads/f1.webp', tints: _FAIR_TINTS_F, eyeShift: [0, 1] },
+      { id: 'f2', file: 'heads/f2.webp', tints: [null, { mul: '#dcb9a6' }, { mul: '#f4e2d6' }], eyeShift: [1, 1] },
+      { id: 'f3', file: 'heads/f3.webp', tints: [null, { mul: '#f4e4d6' }, { mul: '#e2c5a8' }], eyeShift: [1, 1] },
+      { id: 'f4', file: 'heads/f4.webp', tints: _FAIR_TINTS_F, eyeShift: [0, 1] },
+      { id: 'f5', file: 'heads/f5.webp', tints: _FAIR_TINTS_F, eyeShift: [0, 1] },
+      { id: 'f6', file: 'heads/f6.webp', tints: _FAIR_TINTS_F, eyeShift: [-1, 0] },
+      { id: 'f7', file: 'heads/f7.webp', tints: _FAIR_TINTS_F, eyeShift: [0, 1] },
+      { id: 'f8', file: 'heads/f8.webp', tints: _FAIR_TINTS_F, eyeShift: [-1, 1] },
+      { id: 'f9', file: 'heads/f9.webp', tints: _FAIR_TINTS_F, eyeShift: [0, 1] },
     ],
+    young: {
+      male: [
+        { id: 'm_young2', file: 'heads/m_young2.webp', tints: _FAIR_TINTS_M, eyeShift: [0, 0] },
+      ],
+      female: [
+        { id: 'f6_young', file: 'heads/f6.webp', tints: _FAIR_TINTS_F, eyeShift: [-1, 0] },
+      ],
+    },
+    child: {
+      male: [],
+      female: [],
+    },
   },
   outfits: {
     general: 'outfits/general.webp',
@@ -98,46 +155,78 @@ PORTRAIT_PACKS.register('historical', {
     clergy: 'outfits/clergy.webp',
     worker: 'outfits/worker.webp',
   },
+  // Period outfit overrides used automatically for early starts (1900 Belle Epoque / 1836, year < 1930)
+  // whenever those layers are registered via PORTRAIT_PACKS.extend.
+  outfitsEarly: {},
   hair: {
     male: [
-      { id: 'swept', front: 'hair/swept.webp', back: null },
-      { id: 'parted', front: 'hair/parted.webp', back: null },
-      { id: 'waves', front: 'hair/waves.webp', back: null },
+      { id: 'swept',      front: 'hair/swept.webp',      back: null },
+      { id: 'parted',     front: 'hair/parted.webp',     back: null },
+      { id: 'waves',      front: 'hair/waves.webp',      back: null },
+      { id: 'm_crop',     front: 'hair/m_crop.webp',     back: null },
+      { id: 'm_receding', front: 'hair/m_receding.webp', back: null, minAge: 42 },
     ],
     female: [
-      { id: 'long_waves', front: 'hair/waves.webp', back: 'hair/long_back.webp' },
-      { id: 'long_swept', front: 'hair/swept.webp', back: 'hair/long_back.webp' },
-      { id: 'short_waves', front: 'hair/waves.webp', back: null },
+      { id: 'long_waves',  front: 'hair/waves.webp',  back: 'hair/long_back.webp' },
+      { id: 'long_swept',  front: 'hair/swept.webp',  back: 'hair/long_back.webp' },
+      { id: 'short_waves', front: 'hair/waves.webp',  back: null },
       { id: 'crop_parted', front: 'hair/parted.webp', back: null },
+      { id: 'bob_waves',   front: 'hair/waves.webp',  back: 'hair/f_bob_back.webp', minYear: 1918 },
+      { id: 'bob_swept',   front: 'hair/swept.webp',  back: 'hair/f_bob_back.webp', minYear: 1918 },
     ],
   },
   beards: [
-    { id: 'mustache', file: 'beards/mustache.webp' },
-    { id: 'full', file: 'beards/full.webp' },
+    { id: 'mustache',  file: 'beards/mustache.webp',  weight: 1.4, earlyWeight: 1.8 },
+    { id: 'full',      file: 'beards/full.webp',      weight: 1.0, earlyWeight: 1.4, minAge: 28 },
+    { id: 'sideburns', file: 'beards/sideburns.webp', weight: 0.7, earlyWeight: 2.0, minAge: 26 },
+    { id: 'goatee',    file: 'beards/goatee.webp',    weight: 0.9, earlyWeight: 1.6, minAge: 24 },
+    { id: 'chin',      file: 'beards/chin.webp',      weight: 0.6, earlyWeight: 1.3, minAge: 30 },
+    { id: 'stubble',   file: 'beards/stubble.webp',   weight: 0.9, earlyWeight: 0.5, maxAge: 62 },
   ],
+  aging: [
+    { id: 'mature',    minAge: 46, maxAge: 59, file: 'aging/mature.webp',    minAlpha: 0.42, maxAlpha: 0.85 },
+    { id: 'elder',     minAge: 60, maxAge: 74, file: 'aging/elder.webp',     minAlpha: 0.62, maxAlpha: 0.92 },
+    { id: 'venerable', minAge: 75, maxAge: 95, file: 'aging/venerable.webp', minAlpha: 0.78, maxAlpha: 1.00 },
+  ],
+  eyes: {
+    file: 'eyes/iris.webp',
+    alpha: 0.64,
+  },
   lights: PORTRAIT_LIGHTS,
 });
 
 // ------------------------------------------------------------------ deterministic spec resolver
 
-function outfitKeyFor(ch, gov) {
+// Optional hook set by the UI (ui-house.js) returning the current game year so outfits and hairstyles
+// follow the era (1900 Belle Epoque / 1836 vs mid-century 1930+) without touching every call site.
+let portraitYearOf = null;
+
+function outfitKeyFor(ch, gov, year, pack) {
   const female = !!ch.female;
+  const age = ch.age != null ? ch.age : 40;
+  if (age < 12 && pack && pack.outfits) {
+    const ck = female ? 'child_dress' : 'child_sailor';
+    if (pack.outfits[ck]) return ck;
+  }
+  let baseKey;
   if (ch.role === 'monarch' || ch.role === 'heir' || (ch.role === 'leader' && gov === 'absMonarchy')) {
-    return female ? 'f_monarch' : 'monarch';
+    baseKey = female ? 'f_monarch' : 'monarch';
+  } else if (ch.role === 'general' || (ch.role === 'leader' && (gov === 'junta' || gov === 'fascist')) || ch.faction === 'military') {
+    baseKey = 'general';
+  } else if ((ch.role === 'leader' && gov === 'theocracy') || ch.faction === 'clergy') {
+    baseKey = 'clergy';
+  } else if ((ch.role === 'leader' && (gov === 'communist' || gov === 'councilRepublic')) || ch.faction === 'workers') {
+    baseKey = 'worker';
+  } else if ((ch.role === 'leader' && gov === 'technocracy') || ch.kind === 'writer' || ch.kind === 'thinker' || ch.kind === 'inventor' || ch.faction === 'intelligentsia') {
+    baseKey = 'writer';
+  } else {
+    baseKey = female ? 'f_stateswoman' : 'suit';
   }
-  if (ch.role === 'general' || (ch.role === 'leader' && (gov === 'junta' || gov === 'fascist')) || ch.faction === 'military') {
-    return 'general';
+  // Early-era (1900 start / 19th-century) period outfits when registered in the pack.
+  if (year != null && year < 1930 && pack && pack.outfitsEarly && pack.outfitsEarly[baseKey]) {
+    return pack.outfitsEarly[baseKey];
   }
-  if ((ch.role === 'leader' && gov === 'theocracy') || ch.faction === 'clergy') {
-    return 'clergy';
-  }
-  if ((ch.role === 'leader' && (gov === 'communist' || gov === 'councilRepublic')) || ch.faction === 'workers') {
-    return 'worker';
-  }
-  if ((ch.role === 'leader' && gov === 'technocracy') || ch.kind === 'writer' || ch.kind === 'thinker' || ch.kind === 'inventor' || ch.faction === 'intelligentsia') {
-    return 'writer';
-  }
-  return female ? 'f_stateswoman' : 'suit';
+  return baseKey;
 }
 
 function lightKeyFor(ch, gov, stressed) {
@@ -156,10 +245,10 @@ function lightKeyFor(ch, gov, stressed) {
 
 // ------------------------------------------------------------------ looks by people (more variety)
 
-// Each people (culture) has its own range of skin tones and hair colours, drawn once from the world seed and
-// the culture's id: peoples look different from one another, and within a people faces still vary. Tones run
-// from fair to dark brown. The interface tells the portraits which people a character belongs to
-// (portraitCultureOf, set from ui.js); without one a portrait is drawn as before.
+// Each people (culture) has its own range of skin tones, hair colours and eye colours, drawn once from
+// the world seed and the culture's id: peoples look different from one another, and within a people faces
+// still vary. Tones run from fair to dark brown. The interface tells the portraits which people a character
+// belongs to (portraitCultureOf, set from ui-house.js); without one a portrait is drawn as before.
 let portraitCultureOf = null;
 const _cultureLooks = new Map();
 function cultureLooks(key) {
@@ -185,15 +274,42 @@ function hairForLooks(L, u, v) {
   const k = Math.pow(u, 0.5 + L.hairDark * 2.5);       // a dark people pushes the draw towards 0
   return PORTRAIT_HAIR_BY_SHADE[Math.min(PORTRAIT_HAIR_BY_SHADE.length - 1, Math.floor(k * PORTRAIT_HAIR_BY_SHADE.length))];
 }
+// Eye colour: darker peoples draw mostly brown/chestnut/amber; lighter peoples span brown, hazel, green, grey and blue.
+function eyeColorForLooks(L, u) {
+  const darkBias = L ? clamp(0.35 + L.tone * 2.2 + L.hairDark * 0.7, 0.35, 3.2) : 1.05;
+  const k = Math.pow(clamp(u, 0, 0.9999), darkBias);
+  return PORTRAIT_EYE_PALETTE[Math.min(PORTRAIT_EYE_PALETTE.length - 1, Math.floor(k * PORTRAIT_EYE_PALETTE.length))];
+}
+function resolveEyeOverride(val) {
+  if (!val) return null;
+  if (typeof val === 'string' && val[0] === '#') return { id: val, hex: val };
+  return PORTRAIT_EYE_PALETTE.find(e => e.id === val) || null;
+}
+
+function resolveAgingLayer(pack, age) {
+  if (!pack.aging || !pack.aging.length || age < 46) return null;
+  for (let i = pack.aging.length - 1; i >= 0; i--) {
+    const a = pack.aging[i];
+    if (age >= a.minAge) {
+      const span = Math.max(1, (a.maxAge || a.minAge + 14) - a.minAge);
+      const t = clamp((age - a.minAge) / span, 0, 1);
+      const alpha = +((a.minAlpha != null ? a.minAlpha : 0.5) + t * ((a.maxAlpha != null ? a.maxAlpha : 0.9) - (a.minAlpha != null ? a.minAlpha : 0.5))).toFixed(2);
+      return { id: a.id, file: a.file, alpha };
+    }
+  }
+  return null;
+}
 
 function portraitResolveSpec(ch, opts) {
   opts = opts || {};
   const packId = opts.pack || ch.pack || PORTRAIT_PACKS.getActive();
   const pack = PORTRAIT_PACKS.get(packId);
   const gov = opts.gov || null;
+  const year = opts.year != null ? opts.year : (portraitYearOf ? portraitYearOf(ch) : null);
+  const earlyEra = year != null && year < 1930;
   const rng = makeRng((ch.look || ch.id || 1) ^ 0x5f3759df);
   const female = !!ch.female;
-  const age = ch.age || 40;
+  const age = ch.age != null ? ch.age : 40;
   const traits = ch.traits || [];
   const stressed = (ch.loyalty != null && ch.loyalty < 30) || ch.stance === 'radical'
     || traits.includes('paranoid') || traits.includes('cruel');
@@ -202,10 +318,17 @@ function portraitResolveSpec(ch, opts) {
   // head, the skin tint and the hair colour. The draws are still made, so the rest of the face is unchanged.
   const G = ch.genes || null;
   const gpick = (u, n) => (G ? Math.min(n - 1, Math.floor(u * n)) : null);
-  const headPool = female ? pack.heads.female : pack.heads.male;
+  const sexKey = female ? 'female' : 'male';
+  const childHeads = pack.heads.child && pack.heads.child[sexKey] && pack.heads.child[sexKey].length ? pack.heads.child[sexKey] : null;
+  const youngHeads = pack.heads.young && pack.heads.young[sexKey] && pack.heads.young[sexKey].length ? pack.heads.young[sexKey] : null;
+  const isChildHead = age < 12 && !!childHeads;
+  const isYoungHead = !isChildHead && age >= 12 && age < 18 && !!youngHeads;
+  const headPool = isChildHead ? childHeads : (isYoungHead ? youngHeads : pack.heads[sexKey]);
+
   let hi = rng.int(0, headPool.length - 1);
   if (G) hi = gpick(G.head, headPool.length);
-  const headEntry = headPool[hi];
+  const headOverride = opts.head || ch.head;
+  const headEntry = (headOverride && headPool.find(h => h.id === headOverride)) || headPool[hi];
   let skinTint = null;
   if (headEntry.tints && headEntry.tints.length) {
     let ti = rng.int(0, headEntry.tints.length - 1);
@@ -230,27 +353,67 @@ function portraitResolveSpec(ch, opts) {
   const grayness = clamp((age - 44) / 32, 0, 1) * rng.range(0.55, 0.95);
   const hairHex = grayness > 0.10 ? mixHex(baseHairHex, '#dedbd3', grayness) : baseHairHex;
 
-  const hairPool = female ? pack.hair.female : pack.hair.male;
-  const child = age < 16;
-  const bald = !female && age > 55 && rng.chance(0.24);
-  const hairEntry = bald ? null : hairPool[rng.int(0, hairPool.length - 1)];
+  // Modular eye colour (inherited via genes when present, weighted by cultureLooks, overridable via opts/ch).
+  const eyeOver = resolveEyeOverride(opts.eyeColor || ch.eyeColor);
+  const eyeStream = makeRng((ch.look || ch.id || 1) ^ 0x3c6ef372);
+  const uEye = G ? (G.eye != null ? G.eye : clamp(G.hair * 0.6 + G.skin * 0.4 + (eyeStream() - 0.5) * 0.25, 0, 0.9999)) : eyeStream();
+  const eyeEntry = eyeOver || eyeColorForLooks(L, uEye);
 
-  let beardEntry = null;
-  if (!female && pack.beards && pack.beards.length) {
-    const roll = rng.range(0, 1);
-    if (roll < (age > 36 ? 0.30 : 0.18)) beardEntry = pack.beards[1] || pack.beards[0];
-    else if (roll < 0.56) beardEntry = pack.beards[0];
-    if (age < 19) beardEntry = null;
+  const rawHairPool = pack.hair[sexKey] || [];
+  const hairPool = rawHairPool.filter(h =>
+    (h.minAge == null || age >= h.minAge) &&
+    (h.maxAge == null || age <= h.maxAge) &&
+    (year == null || ((h.minYear == null || year >= h.minYear) && (h.maxYear == null || year <= h.maxYear)))
+  );
+  const effHairPool = hairPool.length ? hairPool : rawHairPool;
+  const child = age < 16;
+  const bald = !female && age > 55 && rng.chance(0.22);
+  const hairOverride = opts.hair || ch.hair;
+  let hairEntry = null;
+  if (hairOverride === 'bald' || hairOverride === 'none') {
+    hairEntry = null;
+  } else if (hairOverride) {
+    hairEntry = rawHairPool.find(h => h.id === hairOverride) || effHairPool[0] || null;
+  } else if (!bald && effHairPool.length) {
+    // Mature men (age 50+) have a natural chance to transition to receding hair as they age.
+    const receding = !female && age >= 50 ? effHairPool.find(h => h.id === 'm_receding') : null;
+    const basePick = effHairPool[rng.int(0, effHairPool.length - 1)];
+    hairEntry = (receding && makeRng((ch.look || ch.id || 1) ^ 0x7f4a7c15)() < clamp((age - 46) / 65, 0, 0.42))
+      ? receding : basePick;
   }
 
-  const outfitKey = outfitKeyFor(ch, gov);
+  let beardEntry = null;
+  const beardOverride = opts.beard || ch.beard;
+  if (beardOverride === 'none') {
+    beardEntry = null;
+  } else if (beardOverride && pack.beards) {
+    beardEntry = pack.beards.find(b => b.id === beardOverride) || null;
+  } else if (!female && age >= 19 && pack.beards && pack.beards.length) {
+    const roll = rng.range(0, 1);
+    const beardChance = (age > 36 ? 0.58 : 0.44) + (earlyEra ? 0.14 : 0);
+    if (roll < beardChance) {
+      const avail = pack.beards.filter(b => (b.minAge == null || age >= b.minAge) && (b.maxAge == null || age <= b.maxAge));
+      const pool = avail.length ? avail : pack.beards;
+      const br = makeRng((ch.look || ch.id || 1) ^ 0x9e3779b9);
+      let totalW = 0;
+      for (const b of pool) totalW += (earlyEra && b.earlyWeight != null ? b.earlyWeight : (b.weight != null ? b.weight : 1));
+      let pickW = br() * totalW;
+      for (const b of pool) {
+        pickW -= (earlyEra && b.earlyWeight != null ? b.earlyWeight : (b.weight != null ? b.weight : 1));
+        if (pickW <= 0) { beardEntry = b; break; }
+      }
+      if (!beardEntry) beardEntry = pool[0];
+    }
+  }
+
+  const outfitKey = opts.outfit || ch.outfit || outfitKeyFor(ch, gov, year, pack);
   const outfitFile = pack.outfits[outfitKey] || pack.outfits.suit;
 
   const glassesChance = (ch.kind === 'writer' || ch.kind === 'thinker' || ch.kind === 'inventor' || gov === 'technocracy' ? 0.44 : 0.16)
     + (age > 54 ? 0.18 : 0);
   let eyewear = null;
   if (rng.chance(glassesChance)) eyewear = rng.chance(0.55) ? 'wire' : 'tortoise';
-  else if (!female && (ch.role === 'general' || gov === 'absMonarchy' || gov === 'oligarchy' || gov === 'corporateState') && rng.chance(0.16)) eyewear = 'monocle';
+  else if (!female && (ch.role === 'general' || gov === 'absMonarchy' || gov === 'oligarchy' || gov === 'corporateState') && rng.chance(earlyEra ? 0.24 : 0.16)) eyewear = 'monocle';
 
   if (child) eyewear = eyewear === 'monocle' ? null : (age < 8 ? null : eyewear);
   const scar = !child && (ch.role === 'general' || traits.includes('warHero') || traits.includes('cruel')) && rng.chance(0.32);
@@ -264,13 +427,19 @@ function portraitResolveSpec(ch, opts) {
   const childScale = child ? +(0.7 + clamp(age, 0, 15) / 15 * 0.22).toFixed(2) : 1;
   const lightKey = lightKeyFor(ch, gov, stressed);
 
-  // Quantize age band & hair color slightly so cache keys stay compact while still aging visibly.
-  const ageBand = child ? 15 : Math.floor(clamp(age, 20, 85) / 5) * 5;
+  // Quantize age band & aging overlay so cache keys stay compact while still aging visibly.
+  const ageBand = child ? (age < 12 ? 8 : 15) : Math.floor(clamp(age, 20, 85) / 5) * 5;
+  const agingLayer = (!child && !isYoungHead) ? resolveAgingLayer(pack, ageBand) : null;
+  const eyeFile = pack.eyes && pack.eyes.file ? pack.eyes.file : null;
+  const eyeAlpha = pack.eyes && pack.eyes.alpha != null ? pack.eyes.alpha : 0.64;
+  const eyeShift = headEntry.eyeShift || [0, 0];
+
   const key = [
     packId, headEntry.id, skinTint ? skinTint.mul : '0', outfitKey,
     hairEntry ? hairEntry.id : 'bald', hairHex,
-    beardEntry ? beardEntry.id : '0', eyewear || '0',
-    scar ? 's' : '0', crowned ? 'cr' : '0', lightKey, ageBand,
+    beardEntry ? beardEntry.id : '0', eyeEntry ? eyeEntry.id : '0',
+    agingLayer ? (agingLayer.id + ':' + agingLayer.alpha) : '0',
+    eyewear || '0', scar ? 's' : '0', crowned ? 'cr' : '0', lightKey, ageBand,
     flip ? 'f' : '0', faceW, faceH, childScale,
   ].join('|');
 
@@ -282,6 +451,8 @@ function portraitResolveSpec(ch, opts) {
     hairBack: hairEntry ? hairEntry.back : null,
     hairHex,
     beardFile: beardEntry ? beardEntry.file : null,
+    eyeFile, eyeHex: eyeEntry ? eyeEntry.hex : null, eyeId: eyeEntry ? eyeEntry.id : null, eyeAlpha, eyeShift,
+    agingFile: agingLayer ? agingLayer.file : null, agingAlpha: agingLayer ? agingLayer.alpha : 0,
     eyewear, scar, crowned, flip, faceW, faceH, childScale,
     light: pack.lights[lightKey] || PORTRAIT_LIGHTS.piltover,
     ageBand,
@@ -311,9 +482,10 @@ function loadLayerImage(src) {
   return prom;
 }
 
-function drawTintedLayer(ctx, img, mulHex) {
+function drawTintedLayer(ctx, img, mulHex, dx, dy) {
   if (!img) return;
-  if (!mulHex) { ctx.drawImage(img, 0, 0, PORTRAIT_CANVAS_W, PORTRAIT_CANVAS_H); return; }
+  const ox = dx || 0, oy = dy || 0;
+  if (!mulHex) { ctx.drawImage(img, ox, oy, PORTRAIT_CANVAS_W, PORTRAIT_CANVAS_H); return; }
   if (!_scratchCan) {
     _scratchCan = document.createElement('canvas');
     _scratchCan.width = PORTRAIT_CANVAS_W;
@@ -329,7 +501,7 @@ function drawTintedLayer(ctx, img, mulHex) {
   sctx.globalCompositeOperation = 'destination-in';
   sctx.drawImage(img, 0, 0, PORTRAIT_CANVAS_W, PORTRAIT_CANVAS_H);
   sctx.globalCompositeOperation = 'source-over';
-  ctx.drawImage(_scratchCan, 0, 0);
+  ctx.drawImage(_scratchCan, ox, oy);
 }
 
 // Perspective-matched 3/4 accessories anchored to the canonical 270x360 head coordinates
@@ -468,6 +640,19 @@ function paintCompositeOnto(targetCan, spec, loaded) {
   headOn();
   if (loaded.hairBack) drawTintedLayer(cctx, loaded.hairBack, spec.hairHex);
   drawTintedLayer(cctx, loaded.head, spec.skinTint ? spec.skinTint.mul : null);
+  if (loaded.eyes && spec.eyeHex) {
+    cctx.save();
+    cctx.globalAlpha = spec.eyeAlpha != null ? spec.eyeAlpha : 0.64;
+    const sh = spec.eyeShift || [0, 0];
+    drawTintedLayer(cctx, loaded.eyes, spec.eyeHex, sh[0], sh[1]);
+    cctx.restore();
+  }
+  if (loaded.aging && spec.agingAlpha > 0) {
+    cctx.save();
+    cctx.globalAlpha = spec.agingAlpha;
+    cctx.drawImage(loaded.aging, 0, 0, W, H);
+    cctx.restore();
+  }
   cctx.restore();
   if (loaded.outfit) cctx.drawImage(loaded.outfit, 0, 0, W, H);
   headOn();
@@ -586,10 +771,12 @@ function hydratePortraitSpec(spec) {
     loadLayerImage(spec.hairFront ? base + spec.hairFront : null),
     loadLayerImage(spec.hairBack ? base + spec.hairBack : null),
     loadLayerImage(spec.beardFile ? base + spec.beardFile : null),
-  ]).then(([head, outfit, hairFront, hairBack, beard]) => {
+    loadLayerImage(spec.eyeFile ? base + spec.eyeFile : null),
+    loadLayerImage(spec.agingFile ? base + spec.agingFile : null),
+  ]).then(([head, outfit, hairFront, hairBack, beard, eyes, aging]) => {
     _pendingSpecs.delete(key);
     if (!head) return; // Missing asset: keep procedural SVG fallback visible.
-    const loaded = { head, outfit, hairFront, hairBack, beard };
+    const loaded = { head, outfit, hairFront, hairBack, beard, eyes, aging };
     let dataUrl = null;
     if (!_toDataUrlBlocked) {
       try {
@@ -793,6 +980,13 @@ function portraitFallbackSVG(ch, opts) {
 // Young children are shown as a cut-paper silhouette in a cameo, as families of the age had them made,
 // until there are painted layers for children: the painted heads are adult faces.
 const PORTRAIT_CHILD_AGE = 12;
+const PORTRAIT_INFANT_AGE = 4;
+function portraitHasChildHead(ch, opts) {
+  if (!ch || ch.age == null || ch.age < PORTRAIT_INFANT_AGE) return false;
+  const pack = PORTRAIT_PACKS.get((opts && opts.pack) || ch.pack || PORTRAIT_PACKS.getActive());
+  const sex = ch.female ? 'female' : 'male';
+  return !!(pack && pack.heads && pack.heads.child && pack.heads.child[sex] && pack.heads.child[sex].length);
+}
 function portraitChildSVG(ch, size) {
   const h = Math.round(size * 1.2), f = !!ch.female, a = clamp(ch.age || 0, 0, 11);
   const s = 0.82 + a / 11 * 0.18; // the figure grows with age
@@ -812,7 +1006,7 @@ function portraitSVG(ch, opts) {
   opts = opts || {};
   const size = opts.size || 72;
   const h = Math.round(size * 1.2);
-  if (ch && ch.age != null && ch.age < PORTRAIT_CHILD_AGE) {
+  if (ch && ch.age != null && ch.age < PORTRAIT_CHILD_AGE && !portraitHasChildHead(ch, opts)) {
     return `<span class="portrait-wrap" style="width:${size}px;height:${h}px" data-pname="${esc(ch.name || '')}" title="${esc((ch.name || '') + ', ' + ch.age)}">${portraitChildSVG(ch, size)}</span>`;
   }
   const svg = portraitFallbackSVG(ch, opts);

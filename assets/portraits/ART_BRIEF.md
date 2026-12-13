@@ -7,7 +7,7 @@ into layers with `tools/extract-portrait-layer.py` and registered in `PORTRAIT_P
 ## The style (match the existing pack)
 
 - Painted 2.5D, stylised realism: soft painterly shading, crisp clean edges, slightly angular faces, a light
-  graphic-novel finish. Three-quarter view, the face turned towards the viewer's left, eyes to the viewer.
+  graphic-novel finish. Three-quarter view, the face turned towards the viewer's **right** (ear on the viewer's left), eyes to the viewer.
 - Head and shoulders only, centred, the chin at about 45% of the height, shoulders cut at the bottom edge.
 - Neutral even studio light. The game adds the coloured key and rim light, the backdrop and the frame, so
   none of those are painted.
@@ -22,38 +22,33 @@ Every layer is cut from a full image on a flat chroma-key background by comparin
    background (`#00FF00`), 1080 × 1440 or any 3:4 size (the tool resizes to 270 × 360). Cut with
    `extract-portrait-layer.py head`.
 2. **Edits** of that same base image (the same head, pose, framing and light; only the one thing changed):
-   an outfit, a hairstyle, a beard, long back hair. Cut with the `outfit`, `hair`, `beard` or `back` modes,
+   an outfit, a hairstyle, a beard, long back hair, aging lines. Cut with the `outfit`, `hair`, `beard`, `back` or `aging` modes,
    which subtract the base. An edit that moves the head even a little will not cut cleanly, so generate edits
    as image edits (inpainting) of the base, not as new images.
 3. **Hair and beards are painted in a neutral mid grey-brown**, as `hair/waves.webp` is: the game tints them.
 4. **Heads are painted with fair, neutral skin**: the game tints skin by the character's people, from fair to
-   dark brown. (Two of today's heads have their own darker skin; new heads should not.)
+   dark brown. (Two of today's original heads have their own darker skin; new heads should not.)
 5. Outfits are painted in full colour; they are not tinted.
 
-## What to generate
+## What to generate (and current status)
 
-Names are the file names to use under `assets/portraits/historical/`.
+Names are the file names to use under `assets/portraits/historical/`. Note: the game starts in **1900** (Belle Époque / Edwardian era transitioning into mid-century), so early-era outfits (`outfitsEarly`, active before 1930) should fit turn-of-the-century 1900–1925 as well as 19th-century starts.
 
-| Layer | Files | Notes |
+| Layer | Files | Status & Notes |
 |---|---|---|
-| Adult heads | `heads/m4`–`m10`, `heads/f4`–`f10` | Varied bone structure, noses, brows, eye shapes, ages 25–70; bald base, fair neutral skin |
-| Young heads | `heads/m_young1`–`2`, `heads/f_young1`–`2` | Ages 12–17: softer, rounder, no stubble |
-| Child heads | `heads/m_child1`, `heads/f_child1` | Ages 4–10 (replaces the cameo silhouette for children) |
-| Hair, men | `hair/m_*` (6 more) | Short crop, side part with pomade, curls, long tied back (1830s–40s), receding, tight coils |
-| Hair, women | `hair/f_*` (6 more) | Centre part with ringlets (1830s–40s), braided crown, bun, tight coils, short bob (1920s on), long loose |
-| Beards | `beards/sideburns`, `beards/chin`, `beards/goatee`, `beards/stubble` | Mutton-chop sideburns for the 1800s |
-| Outfits, 1836 era | `outfits/frockcoat`, `outfits/court_dress`, `outfits/uniform_1836`, `outfits/f_gown_1836`, `outfits/clergy_1836`, `outfits/peasant` | High collars, cravats, epaulettes, empire and Victorian lines |
-| Outfits, children | `outfits/child_sailor`, `outfits/child_dress` | For the child heads |
+| Adult heads | `heads/m4`–`m10` ✅, `heads/f4`–`f9` ✅, `heads/f10` (pending) | Varied bone structure, noses, brows, eye shapes; bald base, fair neutral skin |
+| Young heads | `heads/m_young2` ✅, `heads/m_young1`, `heads/f_young1`–`2` (pending) | Ages 12–17: softer, rounder, no stubble |
+| Child heads | `heads/m_child1`–`2`, `heads/f_child1`–`2` (pending) | Ages 4–11 (automatically replaces the cameo silhouette once registered in `heads.child`) |
+| Aging overlays | `aging/mature` ✅, `aging/elder` ✅, `aging/venerable` ✅ | Modular high-pass wrinkle overlays composited progressively from age 46–85+ |
+| Eye iris layer | `eyes/iris` ✅ | Modular iris overlay tinted by `PORTRAIT_EYE_PALETTE` + `cultureLooks` + `genes` |
+| Hair, men | `hair/m_crop` ✅, `hair/m_receding` ✅; `m_pomade`, `m_curls`, `m_tied`, `m_coils` (pending) | Neutral mid grey-brown; `m_receding` age 42+ |
+| Hair, women | `hair/f_bob_back` ✅ (1918+); `f_ringlets`, `f_braid`, `f_bun`, `f_coils`, `f_loose` (pending) | Neutral mid grey-brown; Belle Époque updos & buns for 1900 start, bob from 1918+ |
+| Beards | `beards/sideburns` ✅, `beards/chin` ✅, `beards/goatee` ✅, `beards/stubble` ✅ | Mutton-chop sideburns, imperial goatee & chin curtain weighted higher in 1900–1929 |
+| Outfits, 1900 / early era | `outfits/frockcoat`, `outfits/court_dress`, `outfits/uniform_1836`, `outfits/f_gown_1836`, `outfits/clergy_1836`, `outfits/peasant` (pending) | High starched collars, cravats, gold epaulettes, Edwardian/Victorian gowns (`outfitsEarly` for `< 1930`) |
+| Outfits, children | `outfits/child_sailor`, `outfits/child_dress` (pending) | Classic 1900 sailor tunic & lace collar dress for child heads |
 
-Prompt pattern for a base bust: *"Painted stylised-realistic 2.5D portrait bust, three-quarter view facing
-left, [description of the face, age, sex], bald head, plain dark grey crew-neck top, neutral even studio
-light, fair neutral skin, flat pure green #00FF00 background, head and shoulders centred, same style as the
-reference images."* For an edit: *"Same image, change only [the outfit / the hair / add a beard] to
-[description], keep the head, pose, framing, light and background identical."*
+Prompt pattern for a base bust: *"Exact edit of the reference portrait bust. Keep the exact same head position, scale, skull silhouette, three-quarter angle facing right, ear placement, eye coordinates, neck, shoulders, plain dark grey crew-neck top, neutral even studio lighting, flat pure #00FF00 green background, and painted 2.5D stylized-realistic graphic-novel brushwork. Change ONLY the facial features: [description of the face, age, sex], bald head, fair neutral light skin tone matching the reference."* For an edit: *"Exact edit of the reference portrait bust, change only [the outfit / the hair / add a beard] to [description], keep the head, pose, framing, light and #00FF00 background identical."*
 
-## After generating
+## After generating remaining layers
 
-Put the images in the project's shared files under `portraits-src/` (base busts and their edits named so the
-pairs are clear, for example `m4_base.png`, `m4_hair_curls.png`). A session then cuts them, adds them to
-`PORTRAIT_PACKS`, makes outfits depend on the era as well as the regime, and replaces the child cameo with the
-child heads where they exist.
+Cut the remaining images with `tools/extract-portrait-layer.py`, drop the `.webp` files under `assets/portraits/historical/`, and register them in `PORTRAIT_PACKS` (`js/portrait.js`) under `heads.female`, `heads.young`, `heads.child`, `outfits`, `outfitsEarly`, and `hair`. The compositor, age-band selection, child-cameo replacement, and 1900-era outfit/hair gating are already wired and tested.
