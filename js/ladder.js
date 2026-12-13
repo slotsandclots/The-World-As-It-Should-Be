@@ -57,7 +57,7 @@ function ladderMove(p, from, to, n, carry) {
 
 // The nation's counts for the year, by flow (kept a year; the people screen reads last year's).
 function ladderCount(game, c, k, n) {
-  const y = Math.floor(game.month / 12);
+  const y = Math.floor(yearsOf(game.month));
   const L = c.ladder || (c.ladder = { y, cur: {}, last: null });
   if (L.y !== y) { L.last = L.cur; L.cur = {}; L.y = y; }
   L.cur[k] = (L.cur[k] || 0) + n;
