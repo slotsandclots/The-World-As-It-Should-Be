@@ -325,8 +325,10 @@ function manpowerTip(game, c) {
     ` The fallen leave the people for good.`;
 }
 
+// An army's strength: the men actually serving at home, by what they hold (arsenal.js: the share of them
+// with a rifle, their ammunition, the guns behind them), their nation's technology, command and morale.
 function strength(c) {
-  const arms = c.econ ? c.econ.armsRatio : 1;
+  const arms = armsFactor(c);
   const tech = c.econ ? c.econ.tech : c.tech;
   const gen = c.generals ? bestGeneral(c) : null;
   const command = (1 + (gen ? (gen.skills.mil - 5) * 0.03 : 0)) * (1 + (c.leader && c.leader.skills ? (c.leader.skills.mil - 5) * 0.01 : 0)) * (1 + (c.cabinet ? cabinetFx(c).strength : 0)) * (1 + techSum(c, 'strength')) * (c.coupProofMonths > 0 ? 0.92 : 1);
@@ -334,7 +336,7 @@ function strength(c) {
   // deportation, expulsion or massacre (removal.js) and those enforcing a state of emergency or standing
   // around a marked general's barracks (crackdown.js) are away.
   const men = Math.max(0, (typeof colonialMen === 'function' && c.colonies ? c.army - colonialMen(c) : c.army) - (typeof removalDetached === 'function' ? removalDetached(c) : 0) - (typeof crackdownDetached === 'function' ? crackdownDetached(c) : 0));
-  return (1 + (c.aiArmyBonus || 0)) * command * men / 1000 * (0.6 + 0.4 * Math.sqrt(tech)) * (0.55 + 0.45 * Math.min(1.2, arms)) * (0.7 + 0.3 * c.stability / 100) * (0.75 + 0.5 * c.factions.military / 100);
+  return (1 + (c.aiArmyBonus || 0)) * command * men / 1000 * (0.6 + 0.4 * Math.sqrt(tech)) * arms * (0.7 + 0.3 * c.stability / 100) * (0.75 + 0.5 * c.factions.military / 100);
 }
 
 function projectBudget(c) {
@@ -363,10 +365,12 @@ function projectBudget(c) {
   const subsidies = E && E.subsidyCost ? perStep(E.subsidyCost) * pl : 0;
   // The state can only spend what it can fund (fiscal.js): in a debt crisis, payFrac < 1.
   const payFrac = c.debt && c.debt.payFrac != null ? c.debt.payFrac : 1;
-  const spend = perYear(gN * spendPct / 100) * payFrac + ui + subsidies;
+  // The arms money the arsenal did not need, or the market could not deliver, is not spent (arsenal.js).
+  const armsUnspent = E && E.armsUnspent ? perStep(E.armsUnspent) * pl : 0;
+  const spend = perYear(gN * spendPct / 100) * payFrac + ui + subsidies - armsUnspent;
   // Interest is paid to whoever holds the debt, at the yield lenders demand.
   const interest = c.treasury < 0 ? debtInterest(c) : 0;
-  return { revenue, taxes, incomeTax, landTaxRev, exciseRev, tariffs, stateProfit, spend, ui, subsidies, interest, uiContrib, payFrac, net: revenue + uiContrib - spend - interest, spendPct };
+  return { revenue, taxes, incomeTax, landTaxRev, exciseRev, tariffs, stateProfit, spend, ui, subsidies, armsUnspent, interest, uiContrib, payFrac, net: revenue + uiContrib - spend - interest, spendPct };
 }
 
 // The interest groups' loyalty targets (each group's loyalty drifts toward its target
@@ -383,7 +387,7 @@ function interestTargets(game, c, policy, fx) {
   const atWar = fx ? fx.atWar : isAtWar(game, c.id);
   const growthA = yearlyOf(c.growthAvg) * 100; // annualized %
   const workersTech = fx && fx.workersTech != null ? fx.workersTech : techSum(c, 'workers');
-  const banCount = E && E.exportBans ? Object.keys(E.exportBans).filter(k => E.exportBans[k]).length : 0;
+  const banCount = E && E.exportBans ? banSlots(E.exportBans) : 0;
   const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
   const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { purse: 0, schools: c.flags.clericalSchools ? 10 : 0, intel: c.flags.clericalSchools ? -6 : 0 };
   const ft = {
