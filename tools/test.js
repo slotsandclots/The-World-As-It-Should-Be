@@ -590,7 +590,10 @@ test('ruling houses step 3: royal marriages across borders, with dowries, a reme
     g.month += 5 * Y; const held = Math.abs(memoryLeft(g, rec, A, B) - rec.x) < 1e-9; g.month -= 5 * Y;
     // Children are born once, into the house of the court they live at.
     son.fert = 1.3; girl.fert = 1.3; son.health = 100; girl.health = 100;
-    let n = 0; while (!son.children.some(id => girl.children.includes(id)) && n < 48) { play(g, 1); n++; }
+    // A child is all but certain this month (the odds themselves are the houses' business, not this test's).
+    const ybc = yearlyBirthChance; yearlyBirthChance = () => 12;
+    let n = 0; while (!son.children.some(id => girl.children.includes(id)) && n < 12) { son.health = 100; girl.health = 100; play(g, 1); n++; }
+    yearlyBirthChance = ybc;
     const kids = son.children.filter(id => girl.children.includes(id)).map(id => K.people[id]);
     const born = kids.length > 0 && kids.every(k => k.house === host.house) && son.children.length === new Set(son.children).size && girl.children.length === kids.length;
     // The children carry the blood of the other house: our nation holds a claim on their crown.
@@ -649,6 +652,14 @@ test('ruling houses step 3: AI houses make matches on their own, and the player 
     const ai = g.countries.filter(x => x.alive && x.id !== 0);
     for (const c of ai.slice(0, 5)) changeGovernment(g, c, c.id % 2 ? 'absMonarchy' : 'constMonarchy', 'coup');
     for (const a of ai.slice(0, 5)) for (const b of ai.slice(0, 5)) if (a !== b) setRel(g, a.id, b.id, 50);
+    // Each crown has a daughter coming of age, so the test does not rest on a seed that bore only sons.
+    play(g, 1);
+    for (const c of ai.slice(0, 5)) {
+      const h = royalHouseOf(g, c), R = h && personOfChar(g, crownedChar(c));
+      if (!R) continue;
+      const sp = kinPerson(g, R.spouse) || makeSpouse(g, R, R.born);
+      birth(g, h, R.female ? sp : R, R.female ? R : sp, g.month - 17 * RHYTHM.YEAR, true);
+    }
     play(g, 12 * 12);
     const st = g.stats.matches || {};
     const ai1 = (st.proposed || 0) > 0 && (st.weddings || 0) + g.kin.matches.filter(M => M.st === 'betrothed').length > 0;
