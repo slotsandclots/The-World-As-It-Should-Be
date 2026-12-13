@@ -254,6 +254,94 @@ test('a save from before the services (14m) loads with shops and carriers laid d
   assert(r.gdp > r.gdpSame * 0.9, 'an old save should not fall into a slump: ' + r.gdp + ' vs ' + r.gdpSame);
 });
 
+test('a save from before both the new goods and the services gets its shops and doctors too (issue 318)', () => {
+  const r = run(`(() => {
+    const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const d = JSON.parse(serializeGame(g));
+    const gone = new Set(SERVICE_GOODS.concat(NEW_GOODS)), made = new Set([...gone].map(k => PRODUCER_OF[k]));
+    const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of gone) delete o[k]; for (const k in o) strip(o[k]); } };
+    strip(d.countries); strip(d.worldMarket);
+    for (const e of d.provEcon) e.b = e.b.filter(b => !made.has(b.t));
+    const h = deserializeGame(JSON.stringify(d));
+    const lv = {}; for (const p of h.world.provinces) for (const b of p.buildings || []) if (BUILDINGS[b.t].kind === 'Services') lv[b.t] = (lv[b.t] || 0) + b.level;
+    return { lv, bad: __sane(h) }; })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  for (const t of ['shops', 'practice', 'haulage']) assert(r.lv[t] > 0, 'a save older than the new goods should get its ' + t + ' too: ' + JSON.stringify(r.lv));
+});
+
+test('a nation restored after annexation starts afresh: no plan, change of state or waits from its dead predecessor', () => {
+  const r = run(`(() => {
+    const g = createGame('rv1', { size: 'small', countries: 8 }); setPlayer(g, 0); leaveNation(g);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const X = g.countries.find(c => c.alive && c.id !== 0 && c.provinceCount >= 3), Y = g.countries.find(c => c.alive && c.id !== X.id && c.id !== 0);
+    X.laws.economy = 'planned';
+    const fyp = startFiveYearPlan(g, X, Object.keys(FIVE_YEAR_PLANS)[0]);
+    X.stability = 60; X.lastRegimeTry = null;
+    const bid = startRegimeBid(g, X, GOV_ORDER.find(k => k !== X.gov));
+    X.removalAt = g.month; X.regency = { months: 3 }; X.refHome = { 1: g.month + 12 };
+    for (const p of g.world.provinces.filter(p => p.owner === X.id)) transferProvince(g, p.id, Y.id);
+    const res = releaseNation(g, Y.id, X.id, { gov: 'communist' });
+    return { started: fyp.ok && bid.ok, ok: res.ok, alive: X.alive, left: ['fyp', 'fypResult', 'regimeBid', 'lastRegimeTry', 'removalAt', 'regency', 'refHome'].filter(k => X[k] != null) };
+  })()`);
+  assert(r.started && r.ok && r.alive, 'set-up: the plan and the bid start and the nation is restored: ' + JSON.stringify(r));
+  assert(!r.left.length, 'the restored nation should not inherit ' + r.left.join(', '));
+});
+
+test('ruling houses of a nation that is annexed fall into exile and leave office; its political families are forgotten', () => {
+  const r = run(`(() => {
+    let g, si = 0; do { g = createGame('hd' + (si++), { size: 'small', countries: 8 }); } while (!g.countries.some(c => c.gov === 'absMonarchy') && si < 40); setPlayer(g, 0); leaveNation(g);
+    tick(g); g.pending.length = 0;
+    const pol = g.countries.find(c => c.alive && c.gov !== 'absMonarchy' && c.gov !== 'constMonarchy'), roy = g.countries.find(c => c.alive && c.gov === 'absMonarchy');
+    const annex = c => { const to = g.countries.find(o => o.alive && o.id !== c.id); for (const p of g.world.provinces.filter(p => p.owner === c.id)) transferProvince(g, p.id, to.id); };
+    const K = g.kin, housesOf = id => (K.bySeat[id] || []).map(h => K.houses[h]).filter(Boolean);
+    const had = { pol: housesOf(pol.id).length, roy: housesOf(roy.id).filter(h => h.kind === 'royal' && h.status === 'reigning').length };
+    annex(pol); annex(roy);
+    for (let i = 0; i < 26; i++) { tick(g); g.pending.length = 0; }
+    const royal = housesOf(roy.id).filter(h => h.kind === 'royal');
+    return { had, alive: [pol.alive, roy.alive], polLeft: housesOf(pol.id).filter(h => h.kind === 'political').length,
+      royal: royal.map(h => h.status), inOffice: [pol.id, roy.id].flatMap(id => housesOf(id)).flatMap(h => h.members).filter(id => K.people[id] && K.people[id].charId != null).length };
+  })()`);
+  assert(r.had.pol > 0 && r.had.roy > 0 && !r.alive[0] && !r.alive[1], 'set-up: both nations had houses and are gone: ' + JSON.stringify(r));
+  assert(r.polLeft === 0, 'the political families of a dead nation are forgotten within the year: ' + JSON.stringify(r));
+  assert(r.royal.length && r.royal.every(s => s !== 'reigning'), 'a royal house cannot reign in a nation that no longer exists: ' + JSON.stringify(r));
+  assert(r.inOffice === 0, 'nobody holds office in a nation that no longer exists: ' + JSON.stringify(r));
+});
+
+test('a budget bill dies with the government that put it: a coup does not pass the old parliament\'s bill', () => {
+  const r = run(`(() => {
+    const g = createGame('gb1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    if (c.gov !== 'democracy') changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
+    for (let i = 0; i < 14; i++) { tick(g); g.pending.length = 0; }
+    c.policy.welfare = budgetSlider(g, c, 'welfare', c.policy.welfare + 3);
+    budgetAction(g, 'propose');
+    const S = c.budgetBill && budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to)), against = S && S.voters.find(x => !x.yes);
+    if (against) budgetAction(g, 'promise', against.id);
+    const put = !!c.budgetBill;
+    c.budgetLostVote = g.month;
+    changeGovernment(g, c, 'junta', 'coup', {});
+    return { put, bill: c.budgetBill, lost: c.budgetLostVote, pending: (c.promises || []).filter(p => p.pending).length };
+  })()`);
+  assert(r.put, 'set-up: the democracy puts a budget bill');
+  assert(r.bill == null && r.lost == null && r.pending === 0, 'the coup should end the bill, its promises and the lost vote: ' + JSON.stringify(r));
+});
+
+test('named firms of an annexed nation: their cash goes with the land to the new owners\' savings, not into thin air', () => {
+  const r = run(`(() => {
+    const g = createGame('fd', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const v = g.countries.filter(c => c.alive && c.id !== 0 && (c.firms || []).some(f => f.cash > 0)).sort((a, b) => a.provinceCount - b.provinceCount)[0];
+    if (!v) return { none: true };
+    const T = g.countries.find(c => c.alive && c.id !== v.id && c.id !== 0);
+    const cash = v.firms.reduce((s, f) => s + Math.max(0, f.cash || 0), 0);
+    for (const p of g.world.provinces.filter(p => p.owner === v.id)) transferProvince(g, p.id, T.id);
+    const pool0 = T.econ.investPool;
+    tickFirms(g);
+    return { alive: v.alive, firms: v.firms.length, cash, gain: T.econ.investPool - pool0 };
+  })()`);
+  assert(!r.none && !r.alive && r.firms === 0 && r.cash > 0, 'set-up: a nation with firm cash is annexed: ' + JSON.stringify(r));
+  assert(r.gain >= r.cash * 0.999, 'the firms\' cash should reach the new owners\' savings: ' + JSON.stringify(r));
+});
+
 test('ruling houses: families live on their own stream, keep their own records, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
@@ -3068,7 +3156,8 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
       if (!(sh.n >= 1 && sh.tons <= sh.cap + 1e-6 && Math.abs(sh.tons * sh.n - L.t) < 1e-6 * L.t)) bad.push('shipment ' + L.a + '>' + L.b);
     }
     // The drawn way runs from the seller's market to the buyer's, by the lane's own mode, for the busiest lanes.
-    for (const L of Fr.lanes.slice(0, 12)) {
+    const landKm = legs => legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0);
+    for (const L of Fr.lanes.slice(0, 12).concat(Fr.lanes.filter(x => x.mode !== 'sea').slice(0, 6))) {
       const legs = freightLegs(g, L), A = provs[freightHub(g, g.countries[L.a])], Bp = provs[freightHub(g, g.countries[L.b])];
       if (!legs || !legs.length) { legsBad.push('none ' + L.a + '>' + L.b); continue; }
       const p0 = legs[0].pts[0], last = legs[legs.length - 1], p1 = last.pts[last.pts.length - 1];
@@ -3076,6 +3165,8 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
       const modes = legs.map(x => x.mode);
       if (!near(p0, A) || !near(p1, Bp)) legsBad.push('ends ' + L.a + '>' + L.b);
       else if ((L.mode === 'sea') !== modes.includes('sea')) legsBad.push('mode ' + L.a + '>' + L.b + ' ' + modes);
+      // The drawn legs by road and rail cover the lane's whole overland distance, not only the stretch to the quay.
+      else if (landKm(legs) < 0.98 * (L.mode === 'sea' ? L.landKm : L.km) || (L.mode !== 'sea' && landKm(legs) > 1.02 * L.km)) legsBad.push('km ' + L.a + '>' + L.b + ' ' + L.mode + ' ' + Math.round(landKm(legs)) + ' of ' + Math.round(L.mode === 'sea' ? L.landKm : L.km));
       else legsOk++;
     }
     return { lanes: Fr.lanes.length, bad: bad.slice(0, 5), flowT, laneT, unroutedT: Fr.tot.unroutedT, sea, land, legsOk, legsBad, straits: Fr.straits.length, shares: Fr.straits.every(s => s.share > 0 && s.share <= 1 + 1e-9),
@@ -3089,6 +3180,27 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
   assert(!r.legsBad.length && r.legsOk > 0, 'the drawn way runs from market to market by the lane\'s mode: ' + r.legsBad.join('; '));
   assert(r.straits > 0 && r.shares, 'an archipelago\'s trade passes straits, each carrying a share of the world\'s trade: ' + r.straits);
   assert(r.share > 0 && r.share < 2 && r.days > 1 && r.days < 120, 'carriage and days are in a sane range: ' + [r.share, r.days]);
+});
+
+test('real freight: on a continent the drawn way follows the lane overland, by rail and road (regression: #396 flattened the links)', () => {
+  const r = run(`(() => {
+    const g = createGame('freight-land', { size: 'small', countries: 12, model: 'pangaea' }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const landKm = legs => legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0);
+    let checked = 0; const bad = [];
+    for (const L of g._freight.lanes) {
+      const want = L.mode === 'sea' ? L.landKm : L.km;
+      if (!(want > 50)) continue;
+      const legs = freightLegs(g, L);
+      if (!legs) { bad.push('none ' + L.a + '>' + L.b); continue; }
+      const got = landKm(legs);
+      if (got < 0.98 * want || (L.mode !== 'sea' && got > 1.02 * want)) bad.push(L.mode + ' ' + L.a + '>' + L.b + ' drawn ' + Math.round(got) + ' of ' + Math.round(want) + ' km');
+      if (++checked >= 20) break;
+    }
+    return { checked, bad: bad.slice(0, 5) };
+  })()`);
+  assert(r.checked > 0, 'a continent should have lanes with an overland stretch');
+  assert(!r.bad.length, 'the drawn legs cover the overland distance: ' + r.bad.join('; '));
 });
 
 test('the Trade screen helpers name each shortage’s causes and change nothing', () => {
