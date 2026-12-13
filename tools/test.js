@@ -11929,10 +11929,11 @@ test('ages per province: births grow up, the old are counted where they live, a 
     // Saves carry them; an older save without them starts from the nation's old.
     const g2 = deserializeGame(serializeGame(g)), q = g2.world.provinces[p0.id];
     out.saved = Math.abs(q.age.o - p0.age.o) < 1e-5 && Math.abs(q.age.h - p0.age.h) < Math.max(1, p0.age.h * 1e-5);
-    const d = JSON.parse(serializeGame(g)); for (const e of d.provEcon) delete e.ag;
+    const d = readSave(serializeGame(g)); for (const e of d.provEcon) delete e.ag;
     const g3 = deserializeGame(JSON.stringify(d)); play(g3, 1);
     const c3 = g3.countries[0], q3 = g3.world.provinces[p0.id];
-    out.old = q3.age && Math.abs(q3.age.o - c.elderly) < 0.005 && !q3.age.h;
+    // It starts with no hole of its own (a war fought in its first month may already leave a small one).
+    out.old = q3.age && Math.abs(q3.age.o - c.elderly) < 0.005 && (q3.age.h || 0) < p0.age.h * 0.05;
     out.sane = __sane(g3).concat(__sane(g));
     return out;
   })()`);
