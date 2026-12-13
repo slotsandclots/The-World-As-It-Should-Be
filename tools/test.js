@@ -9167,15 +9167,17 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
     // same world left alone: it imports none, its oil and fuel are scarcer, and its works that burn them make less.
     const share = x => (x.econ.imports.oil + x.econ.imports.fuel) / Math.max(1, x.econ.S.oil + x.econ.S.fuel + x.econ.imports.oil + x.econ.imports.fuel);
     const eid = g.countries.filter(x => x.alive).sort((x, y) => share(y) - share(x))[0].id;
-    const g2 = deserializeGame(serializeGame(g));
+    // Both worlds are loaded from the same save: a live game and its reloaded copy drift a few per cent apart
+    // within a year (on main too), which would swamp a cut of a few per cent of the nation's oil and fuel.
+    const g1 = deserializeGame(serializeGame(g)), g2 = deserializeGame(serializeGame(g));
     const importedBefore = g.countries[eid].econ.imports.oil + g.countries[eid].econ.imports.fuel;
     const oilRun = h => { let n = 0; for (const p of provincesOf(h, eid)) for (const b of p.buildings) if (recipeOf(b).in.fuel || recipeOf(b).in.oil) for (const k in b.outQ) n += b.outQ[k] * GOODS[k].base; return n; };
-    g.countries[eid].econ.cutOff = { oil: true, fuel: true };
-    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; tick(g2); g2.pending.length = 0; }
-    const E1 = g.countries[eid].econ, E2 = g2.countries[eid].econ;
+    g1.countries[eid].econ.cutOff = { oil: true, fuel: true };
+    for (let i = 0; i < 12; i++) { tick(g1); g1.pending.length = 0; tick(g2); g2.pending.length = 0; }
+    const E1 = g1.countries[eid].econ, E2 = g2.countries[eid].econ;
     const imported = E1.imports.oil + E1.imports.fuel;
     return { drives, same, elec, stations, places, st, onMotors, onDrives, loopOk, made, drawn, kept, importedBefore, imported, share: share(g2.countries[eid]),
-      fuelCut: E1.prices.fuel, fuelOpen: E2.prices.fuel, metCut: E1.fulfill.fuel + E1.fulfill.oil, metOpen: E2.fulfill.fuel + E2.fulfill.oil, runCut: oilRun(g), runOpen: oilRun(g2), bad: __sane(g) };
+      fuelCut: E1.prices.fuel, fuelOpen: E2.prices.fuel, metCut: E1.fulfill.fuel + E1.fulfill.oil, metOpen: E2.fulfill.fuel + E2.fulfill.oil, runCut: oilRun(g1), runOpen: oilRun(g2), bad: __sane(g1) };
   })()`);
   assert(r.drives && r.elec && r.stations && r.places, 'each machine runs on coal, fuel or power; electric drive needs Electrification; stations burn no carriage: ' + JSON.stringify(r));
   assert(r.same, 'no drive makes more or needs fewer hands than another: they differ only in what they burn');
