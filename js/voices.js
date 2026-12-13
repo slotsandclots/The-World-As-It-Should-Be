@@ -239,6 +239,15 @@ function peopleVoices(game, c, max) {
     const r = lives.peasants.health / lives.capitalists.health;
     if (r < 0.5) add('laws', 0.6, `Under ${LAW_CATS.healthcare.opts[L0.healthcare || 'insurance'].name.toLowerCase()} a peasant gets ${voicePct(r)} of the medical care a capitalist does, counting the doctors each pays for.`, 'bad');
   }
+  // Young and old (ages.js): the men the wars took, the births they cost, the oldest and youngest provinces.
+  const AV = agesView(game, c);
+  if (AV) {
+    const holes = provs.map(p => ({ p, v: agesView(game, c, p) })).filter(x => x.v && x.v.holeShare > 0.02).sort((a, b) => b.v.hole - a.v.hole);
+    for (const x of holes.slice(0, 2)) add('ages', 0.8 + x.v.holeShare * 8, `The wars took ${voiceN(x.v.hole)} men of working age from ${x.p.name}: one man in ${Math.max(2, Math.round(1 / x.v.holeShare))} is missing there.${x.v.birthsLost > 0.02 ? ` Fewer marry, and ${voicePct(x.v.birthsLost)} fewer children are born.` : ''}`, 'bad', x.p.id);
+    if (AV.away > 1000 && AV.birthsLost > 0.03) add('ages', 0.9 + AV.birthsLost * 4, `${voiceN(AV.away)} of our men are away with the army. Weddings wait for the peace: ${voicePct(AV.birthsLost)} fewer children are born.`, 'bad');
+    const byOld = provs.filter(p => p.age && p.pop > 20000).sort((a, b) => b.age.o - a.age.o);
+    if (byOld.length > 2 && byOld[0].age.o - byOld[byOld.length - 1].age.o > 0.03) add('ages', 0.3, `${byOld[0].name} is the oldest province, one in ${Math.round(1 / byOld[0].age.o)} past sixty-five; in ${byOld[byOld.length - 1].name}, the youngest, ${voicePct(byOld[byOld.length - 1].age.k)} are children.`, null, byOld[0].id);
+  }
   // Births and deaths, a year.
   let births = 0, deaths = 0, pop = 0;
   for (const p of provs) {
@@ -295,3 +304,27 @@ function voiceWhoFeels(lives, g) {
 // A movement's demand in words (a string, or worked out from the nation).
 function voiceDemand(def, c) { const T = def.demand && def.demand.text; return typeof T === 'function' ? T(c) : String(T || ''); }
 function voiceList(a) { return a.length <= 1 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
+
+// The ages of a nation, or of one of its provinces (ages.js): people in each band, the war's hole in the men of
+// working age and its share of them, the soldiers away while the nation fights, and the share of the births
+// their absence costs. Read-only.
+function agesView(game, c, p) {
+  if (typeof AGES === 'undefined') return null;
+  const provs = p ? [p] : game.world.provinces.filter(q => q.owner === c.id && q.pops && q.pop > 0);
+  const war = typeof isAtWar === 'function' && isAtWar(game, c.id);
+  let kids = 0, work = 0, old = 0, hole = 0, away = 0, bornW = 0, bornF = 0, n = 0;
+  for (const q of provs) {
+    if (!q.age || !(q.pop > 0)) continue;
+    const A = q.age;
+    kids += A.k * q.pop; old += A.o * q.pop; work += Math.max(0, 1 - A.k - A.o) * q.pop; n += q.pop;
+    hole += A.h || 0;
+    if (war) away += ((q.pops && q.pops.soldiers) || 0) * AGES.AWAY;
+    // The births a province has, weighted by its children (a stand-in for its birth rate).
+    const f = A.f == null ? 1 : A.f;
+    bornW += A.k * q.pop; bornF += A.k * q.pop * f;
+  }
+  if (!(n > 0)) return null;
+  const men = work / 2;
+  return { people: n, kids, work, old, kidsShare: kids / n, workShare: work / n, oldShare: old / n, hole, away,
+    holeShare: hole / Math.max(1, men + hole), birthsLost: bornW > 0 ? 1 - bornF / bornW : 0 };
+}

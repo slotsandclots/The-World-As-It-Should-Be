@@ -3069,8 +3069,10 @@ test('aging dilutes relief, inequality is measured, minorities organize', () => 
     for (let i = 0; i < 13; i++) { tick(g); g.pending.length = 0; }
     const gini = c.gini > 0.05 && c.gini < 0.95;
     c.laws.pensions = 'state'; c.policy.welfare = 10;
-    c.elderly = 0.06; tick(g); g.pending.length = 0; const reliefYoung = c.econ.welfarePC.workers - c.econ.welfarePC.clerks;
-    c.elderly = 0.2; tick(g); g.pending.length = 0; const reliefOld = c.econ.welfarePC.workers - c.econ.welfarePC.clerks;
+    // The old are counted in the provinces' ages (ages.js): set them there, and the classes' shares follow.
+    const setOld = v => { for (const p of g.world.provinces) if (p.owner === 0 && p.age) p.age.o = v; c.elderly = v; c.oldBy = null; };
+    setOld(0.06); tick(g); g.pending.length = 0; const reliefYoung = c.econ.welfarePC.workers - c.econ.welfarePC.clerks;
+    setOld(0.2); tick(g); g.pending.length = 0; const reliefOld = c.econ.welfarePC.workers - c.econ.welfarePC.clerks;
     // An excluded, aggrieved minority builds a movement.
     c.laws.citizenship = 'persecution';
     for (const p of g.world.provinces) if (p.owner === 0) p.cult = { [c.culture]: 0.5, [g.countries[1].culture]: 0.5 };
@@ -11883,6 +11885,67 @@ test('the church and the schools: tithes, schoolrooms by who runs them, literacy
   assert(r.wantOthers < 0.01, 'church schools are built only for children of the faith: ' + r.wantOthers);
   assert(r.had || r.pup1 > r.pup0 * 1.2, 'Mass Literacy lets a teacher teach more children: ' + [r.pup0, r.pup1]);
   assert(r.saved && r.loadedOk, 'saves keep the schoolrooms and the church, and a loaded game runs on');
+});
+
+// Ages per province (ages.js; "People with lives of their own", step 3).
+test('ages per province: births grow up, the old are counted where they live, a war leaves a hole in the men', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('ages1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    play(g, 24);
+    const c = g.countries[0], mine = g.world.provinces.filter(p => p.owner === 0 && p.pops && p.pop > 0);
+    const out = { bad: [] };
+    for (const p of g.world.provinces) if (p.pops && p.pop > 0) {
+      const A = p.age;
+      if (!A || !(A.k > 0.05 && A.k < 0.6 && A.o > 0.01 && A.o < 0.4 && A.k + A.o < 0.95 && A.f > 0 && A.f <= 1 && isFinite(A.g))) out.bad.push(p.name + ' ' + JSON.stringify(A));
+    }
+    // The nation's old are the sum of its provinces'.
+    const sum = mine.reduce((s, p) => s + p.age.o * p.pop, 0) / mine.reduce((s, p) => s + p.pop, 0);
+    out.summed = Math.abs(sum - c.elderly) < 1e-9 && Math.abs(c.elderly - 0.06) < 0.02;
+    // Births come in as children and grow up: a province emptied of children fills again.
+    const p0 = mine[0], k0 = p0.age.k; p0.age.k = 0.05;
+    play(g, 12); out.refill = p0.age.k > 0.05 + 0.01;
+    p0.age.k = k0;
+    // An older province has fewer hands at work and buries more; pensions follow the old really there.
+    out.working = workingShareOf({ age: { k: 0.3, o: 0.15 } }, c) < workingShareOf({ age: { k: 0.3, o: 0.06 } }, c);
+    const d0 = naturalGrowth(p0, 1, c).death, oSave = p0.age.o; p0.age.o = oSave + 0.1;
+    out.deaths = naturalGrowth(p0, 1, c).death > d0; p0.age.o = oSave;
+    c.laws.pensions = 'state';
+    const pen0 = pensionOwed(c).total; for (const t of POP_KEYS) c.oldBy[t] *= 2;
+    out.pensions = pensionOwed(c).total > pen0 * 1.9;
+    // A war's dead come out of the working-age men: a hole that cuts the births for years.
+    const work0 = 1 - p0.age.k - p0.age.o, b0 = naturalGrowth(p0, 1, c).birth;
+    const n = c.pop * 0.04;
+    buryTheDead(g, c, n);
+    const holes = mine.reduce((s, p) => s + (p.age.h || 0), 0);
+    out.hole = Math.abs(holes - n) < n * 0.02 && 1 - p0.age.k - p0.age.o < work0;
+    play(g, 1);
+    out.fewerBirths = p0.age.f < 0.97 && naturalGrowth(p0, 1, c).birth < b0;
+    const h1 = p0.age.h; play(g, 60); out.fades = p0.age.h < h1 * 0.9 && p0.age.h > h1 * 0.6;
+    // The people screen reads them.
+    const V = agesView(g, c);
+    out.view = V && V.hole > 0 && V.holeShare > 0.02 && Math.abs(V.kidsShare + V.workShare + V.oldShare - 1) < 1e-9;
+    out.voice = peopleVoices(g, c, 40).some(v => v.kind === 'ages' && /wars took/.test(v.text));
+    // Saves carry them; an older save without them starts from the nation's old.
+    const g2 = deserializeGame(serializeGame(g)), q = g2.world.provinces[p0.id];
+    out.saved = Math.abs(q.age.o - p0.age.o) < 1e-5 && Math.abs(q.age.h - p0.age.h) < Math.max(1, p0.age.h * 1e-5);
+    const d = JSON.parse(serializeGame(g)); for (const e of d.provEcon) delete e.ag;
+    const g3 = deserializeGame(JSON.stringify(d)); play(g3, 1);
+    const c3 = g3.countries[0], q3 = g3.world.provinces[p0.id];
+    out.old = q3.age && Math.abs(q3.age.o - c.elderly) < 0.005 && !q3.age.h;
+    out.sane = __sane(g3).concat(__sane(g));
+    return out;
+  })()`);
+  assert(!r.bad.length, 'every province holds three sensible bands: ' + r.bad.slice(0, 3).join(' | '));
+  assert(r.summed, 'the nation\'s old are the sum of its provinces\' and start where c.elderly stood');
+  assert(r.refill, 'births come in as children');
+  assert(r.working && r.deaths && r.pensions, 'the old are read where they live: ' + [r.working, r.deaths, r.pensions]);
+  assert(r.hole, 'a war\'s dead leave a hole in the working-age men of the provinces');
+  assert(r.fewerBirths, 'the hole cuts the births');
+  assert(r.fades, 'the hole fades over a generation, not at once');
+  assert(r.view && r.voice, 'the people screen shows the ages and the hole: ' + [r.view, r.voice]);
+  assert(r.saved && r.old, 'saves carry the ages; an older save starts from the nation\'s old: ' + [r.saved, r.old]);
+  assert(!r.sane.length, r.sane.join('; '));
 });
 
 // Families to follow (households.js; "People with lives of their own", step 7).

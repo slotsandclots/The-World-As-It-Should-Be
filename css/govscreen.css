@@ -144,6 +144,21 @@
 .ps-spend i { display: block; height: 100%; }
 .ps-goods { display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .ps-wants { border-top: 1px dashed var(--line-soft); padding-top: 3px; margin-top: 1px; }
+/* The age pyramid (ages.js): men left, women right; the men the wars took drawn hollow. */
+.ps-pyr { display: flex; flex-direction: column; gap: 2px; margin: 3px 0; }
+.ps-pyr-row { display: grid; grid-template-columns: 1fr 92px 1fr; align-items: center; gap: 4px; }
+.ps-pyr-m, .ps-pyr-f { display: flex; height: 12px; }
+.ps-pyr-m { flex-direction: row-reverse; }
+.ps-pyr-m i { background: #5d9ad4; display: block; height: 100%; }
+.ps-pyr-f i { background: #c98a8a; display: block; height: 100%; }
+.ps-pyr-m s { display: block; height: 100%; border: 1px dashed var(--bad); border-right: 0; box-sizing: border-box; }
+.ps-pyr-lab { text-align: center; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.ps-pyr-lab b { margin-left: 4px; color: var(--text); font-weight: 600; }
+.ps-pyr-key { display: flex; justify-content: space-between; }
+.ps-ages-sel { max-width: 420px; margin-bottom: 6px; }
+.ps-agebar { display: inline-flex; width: 54px; height: 8px; border-radius: 2px; overflow: hidden; background: var(--panel3); vertical-align: middle; }
+.ps-agebar i { display: block; height: 100%; }
+.ps-agebar i.k { background: #7fae5a; } .ps-agebar i.w { background: #5d9ad4; } .ps-agebar i.o { background: #c9a45a; }
 .ps-wantlist { display: flex; flex-direction: column; gap: 6px; }
 .ps-want-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 3px; }
 .ps-want-head b { flex: 1; }

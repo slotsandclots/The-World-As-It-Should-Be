@@ -90,7 +90,12 @@ function teacherWage(E) {
   return Math.max(1e-6, w);
 }
 function pupilsPerTeacher(c) { return SCHOOLS.PUPILS * (1 + (typeof techSum === 'function' ? techSum(c, 'pupils') : 0)); }
-function schoolKidsShare(p) { return SCHOOLS.KIDS * (1 - SCHOOLS.KIDS_DEV * (typeof developmentOf === 'function' ? developmentOf(p) : 0)); }
+// The children of school age (six to thirteen) are those the province's ages hold (ages.js): eight of the fifteen
+// year-groups of its children, so a war's missing births leave empty seats a few years on.
+function schoolKidsShare(p) {
+  if (p.age && typeof AGES !== 'undefined') return p.age.k * CHILD_LABOR.SCHOOL_YEARS / AGES.CHILD_YEARS;
+  return SCHOOLS.KIDS * (1 - SCHOOLS.KIDS_DEV * (typeof developmentOf === 'function' ? developmentOf(p) : 0));
+}
 // The share of a province's people of the nation's faith (all of them before peoples are set up).
 function believersOf(p, c) { return p.rel && c.faith != null ? (p.rel[c.faith] || 0) : 1; }
 // How well the poor eat: families short of food keep their children at work.
