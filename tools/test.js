@@ -8685,7 +8685,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
     const str1 = strength(c), tr1 = c.treasury + c.econ.statePool / 1e6;
     let spend = 0, months = 0;
     while (p.owner !== c.id && months < 24) { tick(g); g.pending.length = 0; months++; spend = Math.max(spend, c.econ.colonySpend || 0); }
-    const gar = c.colonies.gar[p.id], fell = pop0 - p.pop;
+    const gar = c.colonies.gar[p.id], fell = pop0 - p.pop, owned = p.owner === c.id, core = p.core >= 0 && p.core !== c.id;
     const rec = (g.chronicle || []).find(r => r.t === 'colonized' && r.d && r.d.prov === p.id && r.a[0] === c.id);
     const news = g.log.filter(l => l.text.includes(p.name)).map(l => l.text);
     tick(g); g.pending.length = 0;
@@ -8707,8 +8707,11 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
       for (let m = 0; m < 6 && c.colonies.exp.some(x => x.prov === q.id); m++) { tick(g); g.pending.length = 0; }
       if (e && e.warriors != null) failed = q.owner < 0 && (g.chronicle || []).some(r => r.t === 'expedition' && r.d.prov === q.id && r.d.failed);
     }
-    // AI nations claim land by the same rules.
+    // AI nations claim land by the same rules: governments that consider it every month (so the test does not
+    // hang on one world's random path), with the same limits of peace, money and men.
+    const ay = COLONIZE.AI_YEARLY; COLONIZE.AI_YEARLY = 12;
     for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
+    COLONIZE.AI_YEARLY = ay;
     const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
     // An army cut below the men abroad takes them from the expeditions and garrisons alike.
     // (Whoever has the most men abroad: which nations are still colonizing by now depends on the world's history.)
@@ -8716,7 +8719,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
     let fits = null;
     if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
     return { quiet, ok: res.ok, msg: res.msg, again: again.ok, men: plan.men, lightMen: light.men, farWhy, weaker: str1 < str0, paid: tr0 - tr1, cost: plan.cost / 1e6,
-      months, owned: p.owner === c.id, core: p.core === c.id, gar: !!gar, men, dead: g.stats.colonySoldiersDead || 0, ownWhy, readOnly, killed: rec ? rec.d.killed + rec.d.civilians : 0, fell, spend,
+      months, owned, core, gar: !!gar, men, dead: g.stats.colonySoldiersDead || 0, ownWhy, readOnly, killed: rec ? rec.d.killed + rec.d.civilians : 0, fell, spend,
       news, ctlWhy, kept, home: strH > strG, wd: wd.ok, failed, aiClaims, stopped, fits, badOk: bad.ok, sane0, sane: __sane(g) };
   })()`);
   assert(r.quiet, 'a world with no unclaimed land has no expeditions');
@@ -8728,7 +8731,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
   assert(r.weaker, 'the men sent are not at home: the army at home is weaker');
   assert(Math.abs(r.paid - r.cost) < r.cost * 0.01 + 1e-6, 'the supplies are paid for up front: ' + r.paid + ' / ' + r.cost);
   assert(r.spend > 0, 'and bought from the markets as the expedition goes');
-  assert(r.owned && r.core && r.gar, 'the land is claimed and held by a garrison, after ' + r.months + ' months');
+  assert(r.owned && r.core && r.gar, 'the land is claimed and held by a garrison, and stays its people\'s land (step 3), after ' + r.months + ' months');
   assert(r.killed > 0 && r.fell > 0, 'the people there fought and died: ' + r.killed + ' killed, ' + r.fell + ' fewer');
   assert(r.news.some(t => /raises its flag/.test(t)) && r.news.some(t => /sends/.test(t)), 'the news tells it: ' + r.news.join(' | '));
   assert(r.ctlWhy.includes('garrison'), 'the garrison raises control: ' + r.ctlWhy.join(','));
@@ -8739,6 +8742,70 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
   assert(r.aiClaims > 0, 'AI nations claim land too: ' + r.aiClaims);
   assert(r.stopped, 'no supplies are bought once nothing is abroad');
   assert(r.fits === true, 'the men abroad never outnumber the army');
+  assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
+});
+
+test('the people already there (14f step 3): a minority of the claimant on land of their own, who rise, take it back and found a state', () => {
+  const r = run(`(() => {
+    const g = createGame('col-3', { size: 'small', countries: 8, unclaimed: 'much' }); setPlayer(g, 0);
+    for (let m = 0; m < 2; m++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces;
+    // A nation that can reach land of a people with no state anywhere.
+    const stateless = q => Object.keys(q.cult || {}).some(k => g.cultures[+k].homeland === -1 && q.cult[k] > 0.9);
+    let c = null, p = null;
+    for (const x of g.countries) { if (!x.alive || x.native) continue; const t = P.find(q => q.owner < 0 && stateless(q) && !expeditionBlocked(g, x, q) && !expeditionPlan(g, x, q, 'strong').tooMany); if (t) { c = x; p = t; break; } }
+    setPlayer(g, c.id);
+    for (const o of g.countries) if (o.colonies) o.colonies.exp = o.colonies.exp.filter(e => e.prov !== p.id);
+    const n0 = g.countries.length, cu = +Object.keys(p.cult).find(k => g.cultures[+k].homeland === -1);
+    const will = peopleWill(g, p, c);
+    sendExpedition(g, p.id, 'strong');
+    for (let m = 0; m < 24 && p.owner !== c.id; m++) { tick(g); g.pending.length = 0; }
+    const N = g.countries[p.core];
+    const waiting = { owned: p.owner === c.id, theirs: p.core !== c.id, unborn: !!(N && N.unborn && !N.alive), added: g.countries.length - n0, home: g.cultures[cu].homeland === p.core, culture: !!N && N.culture === cu, holds: !!N && !g.world.provinces.some(q => q.owner === N.id) };
+    tick(g); g.pending.length = 0;
+    // They are a minority of the claimant, with a grievance and a separatist region of their own.
+    const minority = c._minority > 0 && p.grievance > 0, region = separatistRegions(g, c).some(x => x.key === 'c' + p.core);
+    const back = deserializeGame(serializeGame(g)), saved = !!(back.countries[p.core] && back.countries[p.core].unborn && back.world.provinces[p.id].core === p.core);
+    const G = c.colonies.gar[p.id];
+    // More soldiers: a relief column of the army at home, with its supplies paid, joins the garrison.
+    const men0 = G.men, tr0 = c.treasury + c.econ.statePool / 1e6;
+    G.spirit = 1; p.grievance = 1;
+    const plan = reliefPlan(g, c, p), sent = reinforceGarrison(g, p.id), twice = reinforceGarrison(g, p.id);
+    const paid = tr0 - (c.treasury + c.econ.statePool / 1e6);
+    for (let m = 0; m < 12 && c.colonies.exp.some(e => e.prov === p.id); m++) { tick(g); g.pending.length = 0; }
+    const joined = c.colonies.gar[p.id] && c.colonies.gar[p.id].men > men0 * 0.9 + plan.men * 0.5;
+    // A rising is ended by the law: equal citizenship granted while they fight.
+    ensureLaws(c); c.laws.citizenship = 'restricted';
+    const G2 = c.colonies.gar[p.id];
+    startRising(g, c, p, G2, colonyState(g, c, p, G2), g.countries[p.core]);
+    const rising = !!G2.rising;
+    c.laws.citizenship = 'equal';
+    tick(g); g.pending.length = 0;
+    const settled = !c.colonies.gar[p.id].rising && (g.stats.colonyRisingsSettled || 0) >= 1;
+    // The garrison goes home and the law turns against them: they rise and take the land back.
+    c.laws.citizenship = 'persecution';
+    withdrawGarrison(g, p.id, 1);
+    c.colonies.gar[p.id].spirit = 1;
+    for (let m = 0; m < 36 && p.owner === c.id; m++) { tick(g); g.pending.length = 0; }
+    const M = g.countries[p.core];
+    const rec = (g.chronicle || []).find(x => x.t === 'colonyRising' && x.d.prov === p.id && x.d.won);
+    const news = g.log.filter(l => l.text.includes(p.name)).map(l => l.text);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    return { will, waiting, minority, region, saved, sent: sent.ok, msg: sent.msg, twice: twice.ok, paid, cost: plan.cost / 1e6, joined, rising, settled,
+      theirs: p.owner === M.id, born: M.alive && !M.unborn && M.native, rec: !!rec, gone: !c.colonies.gar[p.id], news, alive: M.alive, sane: __sane(g) };
+  })()`);
+  assert(r.will >= 0.6 && r.will <= 1.6, 'how many turn out comes from the people\'s condition: ' + r.will);
+  assert(r.waiting.owned && r.waiting.theirs, 'the land is claimed, but it is not the claimant\'s core');
+  assert(r.waiting.unborn && r.waiting.added === 1 && r.waiting.home && r.waiting.culture && r.waiting.holds, 'a people with no state get a state in waiting that holds nothing: ' + JSON.stringify(r.waiting));
+  assert(r.minority && r.region, 'they are a minority with a grievance, and a separatist region');
+  assert(r.saved, 'a save keeps the state in waiting and whose land it is');
+  assert(r.sent && !r.twice, 'a relief column sets out, once: ' + r.msg);
+  assert(Math.abs(r.paid - r.cost) < r.cost * 0.01 + 1e-6, 'its supplies are paid for: ' + r.paid + ' / ' + r.cost);
+  assert(r.joined, 'and its men join the garrison');
+  assert(r.rising && r.settled, 'equal citizenship granted during a rising ends it');
+  assert(r.theirs && r.born && r.rec && r.gone, 'with no garrison and a law of persecution they rise, take the land back and found their state: ' + r.news.slice(-3).join(' | '));
+  assert(r.news.some(t => /rise against/.test(t)) && r.news.some(t => /found a state of their own/.test(t)), 'the news tells it');
+  assert(r.alive, 'the new state lives on under the same rules');
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
 });
 
