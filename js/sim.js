@@ -2456,7 +2456,7 @@ function serializeGame(game) {
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
-    embargoes: game.embargoes && game.embargoes.length ? game.embargoes : undefined, blockades: game.blockades && game.blockades.length ? game.blockades : undefined,
+    embargoes: game.embargoes || undefined, blockades: game.blockades || undefined,
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined,
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,

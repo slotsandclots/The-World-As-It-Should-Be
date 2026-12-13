@@ -9213,6 +9213,73 @@ test('eras as data: the 1950 era is complete, a game reads its era, and the era 
   assert(/^test\|/.test(t.split) && t.split !== 'no nation', 'a nation that breaks away keeps the era: ' + t.split);
 });
 
+test('embargoes, trade agreements and blockades cut real supplies pair by pair (17 step 4)', () => {
+  const r = run(`(() => {
+    // The pair-by-pair sharing gives the pool's own answer when nothing restricts it, and respects cuts and quotas.
+    const X0 = { all: new Map(), good: {}, block: new Map(), deal: new Set() };
+    const S = [[1, 10, 1], [2, 30, 1]], B = [[3, 20, 0], [4, 10, 0]];
+    const A0 = tradeAllocate(X0, 'oil', S, B, false);
+    const pooled = exportShares(S.map(x => x.slice()), 30);
+    const same = Math.abs(A0.sold.get(1) / 10 - pooled[1]) < 1e-9 && Math.abs(A0.sold.get(2) / 30 - pooled[2]) < 1e-9 && Math.abs(A0.got.get(3) - 20) < 1e-9;
+    const X1 = { all: new Map(), good: { oil: new Map([[3, new Map([[2, 0]])]]) }, block: new Map(), deal: new Set() };
+    const A1 = tradeAllocate(X1, 'oil', S, B, false);
+    const cut = !A1.pairs.some(([s, b]) => s === 2 && b === 3) && A1.got.get(3) <= 10 + 1e-9 && Math.abs(A1.got.get(4) - 10) < 1e-9;
+    const X2 = { all: new Map(), good: {}, block: new Map([[3, { leak: 0.25, land: new Set([1]) }]]), deal: new Set() };
+    const A2 = tradeAllocate(X2, 'oil', S, B, false);
+    const bySea = A2.pairs.filter(([s, b]) => b === 3 && s === 2).reduce((t, x) => t + x[2], 0), byLand = A2.pairs.filter(([s, b]) => b === 3 && s === 1).reduce((t, x) => t + x[2], 0);
+    const quota = bySea <= 0.25 * 20 + 1e-9 && byLand > 0;
+    const X3 = { all: new Map(), good: {}, block: new Map(), deal: new Set(['3:1']) };
+    const A3 = tradeAllocate(X3, 'oil', [[1, 30, 1], [2, 30, 1]], [[3, 20, 0.4], [4, 20, 0.4]], true);
+    const leans = A3.pairs.filter(([s, b]) => b === 3 && s === 1)[0][2] > A3.pairs.filter(([s, b]) => b === 3 && s === 2)[0][2] && A3.deal.get(3) > 0;
+
+    // In a running world: the nation that sells most of a good to someone who leans on it embargoes it.
+    const g = createGame('embargo-test', { size: 'small', countries: 10 });
+    setPlayer(g, 0);
+    for (let m = 0; m < 30; m++) { tick(g); g.pending.length = 0; }
+    let best = null;
+    for (const t of g.countries) if (t.alive && t.id !== 0 && !isAtWar(g, t.id)) for (const k of ['oil', 'fuel', 'coal', 'steel', 'tools', 'grain', 'clothes', 'chemicals', 'iron', 'timber']) {
+      const top = goodPartners(g, t.id, GOOD_KEYS.indexOf(k)).buy[0];
+      if (top && top[0] !== t.id && !atWarWith(g, top[0], t.id) && (!best || top[1] > best.v)) best = { t: t.id, s: top[0], g: k, v: top[1] };
+    }
+    const g2 = deserializeGame(serializeGame(g));
+    const E = declareEmbargo(g, g.countries[best.s], g.countries[best.t], best.g, 'sell');
+    for (let m = 0; m < 8; m++) { tick(g); g.pending.length = 0; tick(g2); g2.pending.length = 0; }
+    const flow = (h, a, b) => { const e = h._flows.map[a + ':' + b + ':' + GOOD_KEYS.indexOf(best.g)]; return e ? e[0] : 0; };
+    const T1 = g.countries[best.t].econ, T2 = g2.countries[best.t].econ;
+    const kept = deserializeGame(serializeGame(g)).embargoes.length === g.embargoes.length;
+    const remembered = memoryItems(g, best.s, best.t).some(x => x.t === 'embargo');
+    const cause = shortageCauses(g, g.countries[best.t], GOOD_KEYS.indexOf(best.g)).map(x => x.key);
+
+    // At war: no trade between enemies, and the side far stronger at sea blockades the other.
+    const h = createGame('blockade-test', { size: 'small', countries: 10 });
+    for (let m = 0; m < 24; m++) { tick(h); h.pending.length = 0; }
+    const alive = h.countries.filter(c => c.alive && !isAtWar(h, c.id) && c.overlord == null);
+    const ports = c => provincesOf(h, c.id).reduce((t, p) => t + (p.port || 0), 0);
+    alive.sort((x, y) => ports(y) - ports(x));
+    const strong = alive[0], weak = alive.slice(1).find(c => ports(c) > 0) || alive[1];
+    declareWar(h, strong.id, weak.id);
+    strong.econ.govQ.arms *= 20;
+    tickBlockades(h);
+    const blk = (h.blockades || []).find(b => b.on === weak.id);
+    for (let m = 0; m < 3; m++) { tick(h); h.pending.length = 0; }
+    let enemyTrade = 0;
+    for (const k in h._flows.map) { const [a, b] = k.split(':').map(Number); if ((a === strong.id && b === weak.id) || (a === weak.id && b === strong.id)) enemyTrade += h._flows.map[k][0]; }
+    return { same, cut, quota, leans, best, starts: E.m === g.month - 8 + 1 || E.m > 0, fromIt: flow(g, best.s, best.t), fromItOpen: flow(g2, best.s, best.t),
+      imp: T1.imports[best.g], impOpen: T2.imports[best.g], price: T1.prices[best.g], priceOpen: T2.prices[best.g], kept, remembered, cause, blk: !!blk, blkT: blk ? blk.t : 0,
+      enemyTrade, bad: __sane(g).concat(__sane(h)) };
+  })()`);
+  assert(r.same, 'unrestricted, the pair-by-pair sharing gives the pool its own answer: ' + JSON.stringify(r));
+  assert(r.cut, 'an embargoed pair trades nothing, and the target buys only what others can sell it: ' + JSON.stringify(r));
+  assert(r.quota, 'a blockaded buyer gets no more than the runners\' share by sea, and overland goods still arrive: ' + JSON.stringify(r));
+  assert(r.leans, 'a trade agreement draws buyers to the partner\'s sellers: ' + JSON.stringify(r));
+  assert(r.fromItOpen > 0 && r.fromIt === 0, 'an embargo stops the good between the two: ' + JSON.stringify(r));
+  assert(r.price >= r.priceOpen * 0.98 || r.imp < r.impOpen, 'the target buys less of it or pays more than in the same world left open: ' + JSON.stringify(r));
+  assert(r.kept && r.remembered, 'embargoes travel in saves and are remembered by the target: ' + JSON.stringify(r));
+  assert(r.blk && r.blkT > 0, 'the side far stronger at sea blockades its enemy: ' + JSON.stringify(r));
+  assert(r.enemyTrade === 0, 'nations at war do not trade with each other: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'the worlds stay sane: ' + r.bad.join('; '));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
