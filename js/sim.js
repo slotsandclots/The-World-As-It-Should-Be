@@ -1758,6 +1758,8 @@ const SYSTEMS = [
   { id: 'civilwars', every: RHYTHM.MONTH, run(game) { if (typeof tickCivilWars === 'function') tickCivilWars(game); } },
   { id: 'reparations', every: RHYTHM.MONTH, run: game => tickReparations(game) },
   { id: 'diplomacy', every: RHYTHM.MONTH, run: game => tickDiplomacy(game) },
+  // Great-power crises over a third nation: demands, sides, conferences, back-downs and wars (greatcrises.js).
+  { id: 'gpcrises', every: RHYTHM.MONTH, run(game) { if (typeof tickGreatCrises === 'function') tickGreatCrises(game); } },
   // Other nations ask for loans, arms, mediation, relief and alliances, or press claims (approaches.js).
   { id: 'approaches', every: RHYTHM.MONTH, run(game) { if (typeof tickApproaches === 'function') tickApproaches(game); } },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
@@ -2456,6 +2458,8 @@ function serializeGame(game) {
     biz: game.biz || null,
     bidRs: game.bidRs == null ? undefined : game.bidRs,
     removalRs: game.removalRs == null ? undefined : game.removalRs,
+    crises: game.crises && game.crises.length ? game.crises : undefined, nextCrisisId: game.nextCrisisId || undefined,
+    crisisRs: game.crisisRs == null ? undefined : game.crisisRs,
   }, saveReplacer);
 }
 
@@ -2554,6 +2558,10 @@ function deserializeGame(str) {
   };
   if (d.bidRs != null) game.bidRs = d.bidRs;
   if (d.removalRs != null) game.removalRs = d.removalRs;
+  // Great-power crises (greatcrises.js); a save from before them has none.
+  game.crises = d.crises || [];
+  if (d.nextCrisisId != null) game.nextCrisisId = d.nextCrisisId;
+  if (d.crisisRs != null) game.crisisRs = d.crisisRs;
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
   // Goods and resources added since the save was made (14l).
