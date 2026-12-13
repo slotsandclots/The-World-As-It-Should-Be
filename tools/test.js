@@ -12198,7 +12198,7 @@ test('who holds which class: each class keeps its own mix of peoples and faiths,
     tickClassMix(g);
     out.arrived = p.cm.cu.k.includes(newcomer) && nationClassMix(g, g.countries[p.owner], 'peasants', 'cult').length > 1 && Math.abs(classMixOf(p, 'workers', 'cult')[newcomer] - p.cult[newcomer]) < 1e-6;
     // A save carries the tables; a save from before them loads and makes them from the province's mix.
-    const d = JSON.parse(serializeGame(g));
+    const d = readSave(serializeGame(g));
     const back = deserializeGame(JSON.stringify(d));
     const bp = back.world.provinces[p.id];
     out.saved = !!(bp.cm && bp.cm.cu && bp.cm.cu.k.join() === p.cm.cu.k.join() && Math.abs(bp.cm.cu.s.clerks[0] - p.cm.cu.s.clerks[0]) < 1e-4);
