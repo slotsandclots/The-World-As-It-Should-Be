@@ -194,7 +194,7 @@ function livedLeanings(game, c, L) {
   const keep = decay(livedHalf(LIVED.LEAN_FADE_YEARS));
   for (const t in L.shift) { L.shift[t][0] *= keep; L.shift[t][1] *= keep; }
   // While a new game settles (or an older save is first read), nothing is learned yet.
-  if (game.month - L.since < LIVED.WARMUP) { L.hum = (c.wound && c.wound.humiliation) || 0; L.cd = null; if (c.igSuppressed) for (const ig in c.igSuppressed) L.sup[ig] = c.igSuppressed[ig] || 0; livedLeanCache(L); return; }
+  if (game.month - L.since < LIVED.WARMUP) { L.hum = (c.wound && c.wound.humiliation) || 0; L.cd = c.crackdown && c.crackdown.keys ? { start: c.crackdown.start, done: Object.assign({}, c.crackdown.done) } : null; if (c.igSuppressed) for (const ig in c.igSuppressed) L.sup[ig] = c.igSuppressed[ig] || 0; livedLeanCache(L); return; }
 
   // A slump with no relief: the jobless and the poor to the left and wanting a strong hand; the middle for order.
   const growthA = yearlyOf(c.growthAvg || 0) * 100;
