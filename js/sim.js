@@ -1915,6 +1915,8 @@ const SYSTEMS = [
   // Named firms (firms.js), once the month's closures, bankruptcies and conquests are done: their books from the
   // month's production, their money, and each quarter what they build, buy and whether they fail.
   { id: 'firms', every: RHYTHM.MONTH, run(game) { if (typeof tickFirms === 'function') tickFirms(game); } },
+  // Wants that last (wants.js): each class's foremost want in each province and how long it has gone unmet.
+  { id: 'wants', every: RHYTHM.MONTH, run(game) { if (typeof tickWants === 'function') tickWants(game); } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
   // Families to follow (households.js): the month read into a few named households' lives. Their own random
@@ -2689,6 +2691,7 @@ function serializeGame(game, opts) {
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
     households: typeof householdsForSave === 'function' ? householdsForSave(game) : null,
+    wants: game.wants || undefined,
     biz: game.biz || null,
     bidRs: game.bidRs == null ? undefined : game.bidRs,
     removalRs: game.removalRs == null ? undefined : game.removalRs,
@@ -2888,6 +2891,7 @@ function deserializeGame(str) {
     households: typeof householdsFromSave === 'function' ? householdsFromSave(d.households) : null,
     biz: d.biz || null,
   };
+  if (d.wants) game.wants = d.wants;
   if (d.bidRs != null) game.bidRs = d.bidRs;
   if (d.embargoes) game.embargoes = d.embargoes;
   // The ideas this era holds back (ideas.js), and the end date (a save from before end dates has none).
