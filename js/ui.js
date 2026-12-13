@@ -1310,6 +1310,7 @@ const UI = {
       case 'appoint': this.showAppointModal(ds.post); return;
       case 'move': { const r = movementAction(g, ds.k, ds.a); this.track('move:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'researchauto': setAutoResearch(g); this.renderTab(); return;
+      case 'studyabroad': setStudyAbroad(g); this.renderTab(); return;
       case 'queueresearch': { const r = queueResearch(g, ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); this.renderTab(); return; }
       case 'unqueueresearch': { const r = unqueueResearch(g, ds.id); this.toast(r.msg, 'info'); this.renderTab(); return; }
       case 'research': { const r = setResearch(g, ds.id); this.track('research:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }

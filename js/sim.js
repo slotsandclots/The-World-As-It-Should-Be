@@ -1786,6 +1786,8 @@ const SYSTEMS = [
   { id: 'approaches', every: RHYTHM.MONTH, run(game) { if (typeof tickApproaches === 'function') tickApproaches(game); } },
   // Blockades by the side stronger at sea, the AI's embargoes declared and lifted (embargo.js); the markets read them.
   { id: 'embargoes', every: RHYTHM.MONTH, run(game) { if (typeof tickEmbargoes === 'function') tickEmbargoes(game); } },
+  // Know-how from abroad, along the machines bought, the skilled workers arriving and the students sent (techspread.js).
+  { id: 'techspread', every: RHYTHM.MONTH, run(game) { if (typeof tickTechSpread === 'function') tickTechSpread(game); } },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
   // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders,
