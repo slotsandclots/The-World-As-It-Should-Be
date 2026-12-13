@@ -1733,6 +1733,11 @@ Object.assign(UI, {
       const U = c.econ.lineUpkeep, sh = c.econ.lineShort || 0;
       h += `<div class="kv" title="Every railway and port level costs ${pct(INFRA.UPKEEP)} of its building cost a year to keep up, paid from the line fund (half the infrastructure budget) before new lines are started. When the fund cannot pay, the network decays: the least useful lines lose a level first."><span>🔧 Upkeep of our lines</span><span class="${sh > 0.05 ? 'warn' : ''}">${fmtMoney(U.yearly / 1e6)}/yr${sh > 0.05 ? ` · ${pct(sh)} unpaid: lines are decaying` : ' · paid'}</span></div>`;
     }
+    // The officials and doctors here (14m step 2, stateservices.js).
+    if (own && typeof officialsAt === 'function' && p.pops) {
+      const A = officialsAt(c, p), dr = healthWorkersAt(p);
+      h += `<div class="kv" title="Officials at their posts here, hired by what the administration and the police pay, against what the province needs to be run (a seat and more for each head). Control reads it. Doctors, nurses and orderlies work in the province's practices, paid by the health budget and by the people they treat."><span>Officials · doctors and nurses</span><span class="${A.staffed < 0.8 ? 'bad' : ''}">${fmtPop(A.serving)} of ${fmtPop(A.need)} · ${dr >= 1 ? fmtPop(dr) : 'none'}</span></div>`;
+    }
     // Control of the province (control.js): its level, the share of taxes collected, and why.
     if (typeof provControl === 'function' && p._control != null) {
       const ctl = provControl(p), r = provReach(p), parts = controlWhyText(g, c, p);
