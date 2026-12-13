@@ -20,8 +20,8 @@ Object.assign(UI, {
   viewPeopleScreen(c, g) {
     const ps = this.ps || (this.ps = { tab: 'folk' });
     const t = (k, label) => `<button class="${ps.tab === k ? 'active' : ''}" data-act="pstab" data-k="${k}">${label}</button>`;
-    const right = ps.tab === 'wants' ? this.psWantsHtml(c, g) : ps.tab === 'places' ? this.psPlacesHtml(c, g) : ps.tab === 'peoples' ? this.peoplesHtml(c, g) + this.societyHtml(c, g) : ps.tab === 'families' ? this.psFamiliesHtml(c, g) : this.psFolkHtml(c, g);
-    return `<div class="gs ps">${this.psLeftHtml(c, g)}<div class="gs-right"><div class="gs-tabs">${t('folk', 'Families')}${t('families', 'Households')}${t('wants', 'What they want')}${t('places', 'Where they live')}${t('peoples', 'Peoples and faiths')}</div>${right}</div></div>`;
+    const right = ps.tab === 'wants' ? this.psWantsHtml(c, g) : ps.tab === 'places' ? this.psPlacesHtml(c, g) : ps.tab === 'peoples' ? this.peoplesHtml(c, g) + this.societyHtml(c, g) : ps.tab === 'schools' ? this.psSchoolsHtml(c, g) : ps.tab === 'families' ? this.psFamiliesHtml(c, g) : this.psFolkHtml(c, g);
+    return `<div class="gs ps">${this.psLeftHtml(c, g)}<div class="gs-right"><div class="gs-tabs">${t('folk', 'Families')}${t('families', 'Households')}${t('wants', 'What they want')}${t('places', 'Where they live')}${t('peoples', 'Peoples and faiths')}${t('schools', 'Church and schools')}</div>${right}</div></div>`;
   },
 
   psLeftHtml(c, g) {
@@ -34,12 +34,52 @@ Object.assign(UI, {
       ${kv('In the towns', pct(c.urbanShare || 0) + ((c.slumShare || 0) > 0.005 ? ` <span class="${(c.slumShare || 0) > 0.03 ? 'bad' : 'muted'} small">· ${pct(c.slumShare, 1)} of all in slums</span>` : ''))}
       ${kv('Living standard', `${(E.avgSol || 0).toFixed(0)} <span class="muted small">· contentment ${fmtSigned(E.contentment || 0, 0)}</span>`, (E.contentment || 0) < -5 ? 'bad' : (E.contentment || 0) > 5 ? 'good' : '', 'How well the people live, against what each class expects')}
       ${kv('Out of work', pct(E.unemployment || 0, 1), (E.unemployment || 0) > 0.08 ? 'bad' : '')}
-      ${kv('Can read', pct(E.literacy || 0))}
+      ${kv('Can read', pct(E.literacy || 0), '', E.school ? `Children of school age taught: ${pct(E.school.q || 0)} (state schools ${pct((E.school.st || 0) / Math.max(1, E.school.kids))}, church schools ${pct((E.school.ch || 0) / Math.max(1, E.school.kids))}, private schools ${pct((E.school.pv || 0) / Math.max(1, E.school.kids))}). Literacy follows them as they grow up.` : '')}
       ${c.elderly != null ? kv('Old', pct(c.elderly), '', 'Too old to work') : ''}${this.psStateServicesHtml(c, g, kv)}</div>`;
     const V = typeof peopleVoices === 'function' ? peopleVoices(g, c, 12) : [];
     h += `<div class="gs-box"><div class="gs-sub">Talk of the country</div>${V.length ? `<ul class="ps-voices">${V.map(v => `<li class="${v.tone || ''}${v.prov != null ? ' click' : ''}"${v.prov != null ? ` data-act="psprov" data-prov="${v.prov}" title="Show ${esc(g.world.provinces[v.prov].name)}"` : ''}>${esc(v.text)}</li>`).join('')}</ul>` : '<p class="small muted">The country is quiet.</p>'}</div>`;
     h += this.psLatelyHtml(c, g);
     return h + '</div>';
+  },
+
+  // The church and the schools (faith.js): who teaches the children and who pays; the church's money.
+  psSchoolsHtml(c, g) {
+    const E = c.econ, S = E.school, ch = c.church;
+    if (!S || !ch) return '<div class="card"><p class="small muted">The schools are counted at the end of the first month.</p></div>';
+    const kv = (k, v, cls, tip) => `<div class="kv"${tip ? ` title="${esc(tip)}"` : ''}><span>${k}</span><span class="${cls || ''}">${v}</span></div>`;
+    const kids = Math.max(1, S.kids), money = v => fmtMoney(v) + ' a month';
+    const L = c.laws || {}, runs = churchRunsSchools(c), stRuns = stateRunsSchools(c);
+    const faith = typeof faithName === 'function' ? faithName(g, c.faith) : 'the faith';
+    const who = runs ? `The church runs the nation's schools, paid by the state for each child it teaches.` : stRuns ? `The state runs schools for every child the church and private schools do not take.` : `The state runs no schools of its own: the church teaches from its own money and the well-off pay for private schools.`;
+    const moved = S.moved || 0;
+    let h = `<div class="card"><h3>${icon('pops', 14)} Who teaches the children</h3>
+      <p class="small">${esc(who)} ${L.church === 'secular' && stRuns && ch && S.seats.c > 1 ? '<span class="bad">The secular state is taking over the church\'s schoolrooms.</span>' : ''}${moved > 1 ? '<span class="muted">State schoolrooms are being handed to the church.</span>' : ''}</p>
+      ${kv('Children of school age', fmtPop(S.kids))}
+      ${kv('Taught', pct(S.q || 0), (S.q || 0) < 0.5 ? 'bad' : '', 'Children in a seat with a teacher, out of all of school age. Literacy follows them as they grow up.')}
+      ${kv('In state schools', `${pct(S.st / kids)} <span class="muted small">· ${fmtPop(S.seats.s)} seats</span>`)}
+      ${kv('In church schools', `${pct(S.ch / kids)} <span class="muted small">· ${fmtPop(S.seats.c)} seats, children of ${esc(faith)} only</span>`)}
+      ${kv('In private schools', `${pct(S.pv / kids)} <span class="muted small">· ${fmtPop(S.seats.v)} seats, paid by the families</span>`)}
+      ${kv('Teachers and school staff', fmtPop(S.teachers) + (S.clergyTeach > 1 ? ` <span class="muted small">· ${fmtPop(S.clergyTeach)} of them clergy</span>` : ''), '', `A teacher takes ${Math.round(S.pupils)} children and is paid a clerk's going wage (${fmtMoney(S.wage)} a month).`)}
+      ${kv('Education budget to teachers and staff', money(S.eduClerks))}
+      ${S.built > 0 ? kv('New schoolrooms going up', money(S.built)) : ''}
+      ${S.fees > 0 ? kv('School fees paid by families', money(S.fees)) : ''}</div>`;
+    const CL = churchLoyalty(c);
+    h += `<div class="card"><h3>The church of ${esc(faith)}</h3>
+      <p class="small">${esc(LAW_CATS.church.opts[L.church].name)}: ${L.church === 'state' ? 'the state collects a church tax for it' : L.church === 'secular' ? 'nothing is collected for it; it lives on what the devout give' : 'believers give as they choose'} (${pct(CHURCH.TITHE[L.church] || 0, 1)} of believers' income).</p>
+      ${kv('Tithes', money(ch.tithe))}
+      ${ch.aid + ch.grant > 0 ? kv('The state\'s grants for its schools', money(ch.aid + ch.grant)) : ''}
+      ${kv('Priests\' stipends', money(ch.stip))}
+      ${kv('Running its schools', money(ch.run || 0))}
+      ${ch.build > 0 ? kv('Building schoolrooms', money(ch.build)) : ''}
+      ${kv('In hand', fmtMoney(ch.cash))}
+      ${kv('Its share of the pupils', pct(ch.share || 0))}
+      ${kv('Income against recent years', fmtSigned(((ch.inc || 0) / Math.max(1e-9, ch.incAvg || ch.inc || 1) - 1) * 100, 0) + '%', (ch.inc || 0) < (ch.incAvg || 0) * 0.9 ? 'bad' : '')}
+      ${kv('What it means to the clergy', fmtSigned(CL.purse + CL.schools, 0) + ' loyalty', CL.purse + CL.schools < -2 ? 'bad' : CL.purse + CL.schools > 2 ? 'good' : '', 'From the church\'s income against the last five years and its share of the schools')}
+      ${(ch.hurt || 0) > 0.05 ? '<p class="small bad">The church has lost income or schools lately: the devout are stirring.</p>' : ''}</div>`;
+    // The provinces where the fewest children are taught.
+    const ps = provincesOf(g, c.id).filter(p => p.sch && p.sch.q != null && p.pop > 0).sort((a, b) => a.sch.q - b.sch.q).slice(0, 5);
+    if (ps.length) h += `<div class="card"><h3>Where the fewest are taught</h3>${ps.map(p => { const bel = believersOf(p, c); return `<div class="kv click" data-act="psprov" data-prov="${p.id}"><span>${esc(p.name)}</span><span>${pct(p.sch.q)} taught${runs && bel < 0.7 ? ` <span class="bad small">· ${pct(1 - bel)} not of ${esc(faith)}, shut out of church schools</span>` : ''}</span></div>`; }).join('')}</div>`;
+    return h;
   },
 
   // The doctors and the officials (14m step 2): who cares for the people, and who governs them where they live.

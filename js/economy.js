@@ -1102,7 +1102,7 @@ function servicesSummary(game, c) {
   }
   return { share: E.serviceShare || 0, hands: E.serviceJobs || 0, rows: SERVICE_GOODS.map(g => rows[g]) };
 }
-// The literacy target the schooling law allows: what the education budget and technology reach, under
+// The literacy target the schooling law allows: what the schools teach (faith.js, schoolLiteracy), under
 // the law's ceiling.
 // p: the province, whose children at work are not at school (the child labor law, childSchooling).
 function literacyTarget(c, base, p) {
@@ -1552,7 +1552,9 @@ function provinceJobs(c, p) {
   const posts = typeof adminPostsAt === 'function' ? adminPostsAt(c, p) : null;
   J.officials += posts != null ? posts : pop * OFFICIAL_POSTS * (1 + c.policy.police / 8);
   J.clergy += pop * (c.gov === 'theocracy' ? 0.03 : c.gov === 'communist' ? 0.003 : 0.01);
-  J.clerks += pop * c.policy.education * 0.0012;
+  // Teachers and school staff: the posts the state's, the church's and private schools pay for (faith.js).
+  const sj = typeof schoolPosts === 'function' ? schoolPosts(c, p) : { clerks: pop * c.policy.education * 0.0012, clergy: 0 };
+  J.clerks += sj.clerks; J.clergy += sj.clergy;
   // The soldiers the state wants (Order item 15): recruited here by the province's share of the men the
   // state can call up (its people, as far as the state holds the registers there: control, step 2).
   const callable = c._draftShare != null && typeof provDraft === 'function' ? c.pop * c._draftShare : c.pop;
@@ -2292,12 +2294,15 @@ function tickAccounts(game, warmup) {
     const theo = c.gov === 'theocracy' ? 0.3 : 0;
     // State salaries are fixed in currency too: inflation erodes them until they catch up.
     const rw = E.realWage || 1;
+    const SP = typeof schoolPay === 'function' ? schoolPay(c) : { budget: G.education * 0.7, clerks: 0, clergy: G.education * 0.3, site: 0, out: 0 };
     E.govWagePC = {
       officials: N.officials > 0 ? (G.admin * (1 - theo) + G.police * 0.7) / N.officials * rw : 0,
       soldiers: N.soldiers > 0 ? G.military * 0.5 / N.soldiers * rw : 0,
+      // Schools (faith.js): the education budget's teachers and staff; the church's and private schools' teachers
+      // and the church's priests are paid from their own money (not fixed in currency like state pay).
       // The health budget pays its doctors through the practices it buys from (14m step 2), not here.
-      clerks: N.clerks > 0 ? G.education * 0.7 / N.clerks * rw : 0,
-      clergy: N.clergy > 0 ? (G.education * 0.3 + G.admin * theo) / N.clergy * rw : 0,
+      clerks: N.clerks > 0 ? (SP.budget * rw + SP.clerks) / N.clerks : 0,
+      clergy: N.clergy > 0 ? (SP.clergy + G.admin * theo * rw) / N.clergy : 0,
       // Laborers' state pay is paid where the work is: on the building sites (below, p.siteK).
       laborers: 0,
     };
@@ -2306,7 +2311,7 @@ function tickAccounts(game, warmup) {
     // province's share is paid to the laborers there and hires hands: as many as the money pays at a laborer's
     // going wage in the nation's farms, mines and forests. The hands are taken on next month, from the
     // province's jobless and peasants, like any job.
-    E.sitePot = (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0)) * rw;
+    E.sitePot = (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0)) * rw + (SP.site || 0); // schoolrooms built and kept (faith.js)
     // Where no laborer works a farm, mine or forest, the going wage per head of unskilled weight; failing that,
     // what a peasant's plot gives (what a hand would give up to come).
     E.sitePay = Math.max(1e-6, E.labPay > 0 ? E.labPay : E.wageW > 0 ? E.wageW : (E.incType && E.incType.peasants) || 0);
@@ -2428,6 +2433,8 @@ function tickAccounts(game, warmup) {
       if (grossT > 0) { E.taxGross += grossT * reach * (pol.tax > 0 ? tax / reach / pol.tax : mult); E.taxBy[st] += grossT * reach; owed += grossT * tax / reach; }
       let net = (grossT > 0 ? grossT * (1 - tax) : grossT) + (E.welfarePC[t] || 0) * N;
       const rp = rentPaid(p, t, net); net -= rp; rentNew += rp;
+      // Tithes to the church and private school fees (faith.js).
+      if (!warmup && typeof faithDues === 'function') net -= faithDues(c, p, t, net, N);
       // The land and property tax: on landowners' income and every owner's rents.
       const rentsIn = (t === 'capitalists' || t === 'landowners') && p.rentIn && ownersN >= 1 && ownersOk ? p.rentIn * N / ownersN : 0;
       const landed = Math.max(0, (t === 'landowners' ? Math.max(0, grossT) : 0) + rentsIn);
@@ -2555,8 +2562,11 @@ function tickAccounts(game, warmup) {
         // A class emptied by the moves above can end a rounding error below zero (a new colony's few workers).
         if (p.pops[t] < 0) p.pops[t] = 0;
       }
-      const litT = literacyTarget(c, 0.05 + c.policy.education * 0.08 + c.econ.tech * 0.08 + techSum(c, 'literacy'), p);
-      p.lit += (litT - p.lit) * 0.008;
+      // Literacy from the children the schools teach, as they grow up (faith.js); the old budget formula only
+      // until a province's schools are counted.
+      const schooled = p.sch && p.sch.q != null && typeof schoolLiteracy === 'function';
+      const litT = literacyTarget(c, schooled ? schoolLiteracy(c, p) : 0.05 + c.policy.education * 0.08 + c.econ.tech * 0.08 + techSum(c, 'literacy'), p);
+      p.lit += (litT - p.lit) * (schooled ? 1 / SCHOOLS.LIT_MONTHS : 0.008);
     }
     p.pop = POP_KEYS.reduce((s, t) => s + p.pops[t], 0);
   }

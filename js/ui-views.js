@@ -1637,7 +1637,7 @@ Object.assign(UI, {
         ${typeof carryingCapacityOf === 'function' ? (() => { const cap = carryingCapacityOf(p, c), l = cap > 0 && Number.isFinite(cap) ? p.pop / cap : 0; return `<div class="kv" title="Sustainable province capacity from arable land, pasture, fisheries, territory, industry, and farm tech"><span>Carrying capacity</span><span class="${l > 0.9 ? 'bad' : l > 0.75 ? 'warn' : ''}">${fmtPop(cap)} <small class="muted">(${pct(l)})</small></span></div>`; })() : ''}
         <div class="kv"><span>Living standard</span><span>${provinceSol(p).toFixed(0)}</span></div>
         <div class="kv" title="The nation's unrest, as this province's own causes raise or lower it. Main causes here: ${esc((p._unrestWhy || []).map(x => x[0].toLowerCase()).join(', ') || 'none')}"><span>Unrest</span><span style="color:${statColor(provinceUnrest(g, p), true)}">${Math.round(provinceUnrest(g, p))} <small class="muted">(×${(p.unrestRel == null ? 1 : p.unrestRel).toFixed(2)} the nation)</small></span></div>
-        <div class="kv"><span>Literacy</span><span>${pct(p.lit)}</span></div>
+        <div class="kv"${p.sch && p.sch.q != null ? ` title="${esc(`Children of school age taught here: ${pct(p.sch.q)} (state schools ${pct(p.sch.qs || 0)}, church schools ${pct(p.sch.qc || 0)}, private schools ${pct(p.sch.qv || 0)}). Literacy follows them as they grow up.`)}"` : ''}><span>Literacy</span><span>${pct(p.lit)}${p.sch && p.sch.q != null ? ` <span class="muted">· ${pct(p.sch.q)} of children taught</span>` : ''}</span></div>
         <div class="kv"><span>Factory workforce</span><span>${pct(provinceIndustry(p))}</span></div>
       </div>
       ${typeof provinceEconHtml === 'function' ? provinceEconHtml(p) : ''}

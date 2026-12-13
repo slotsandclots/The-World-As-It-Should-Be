@@ -352,12 +352,14 @@ function interestTargets(game, c, policy, fx) {
   const workersTech = fx && fx.workersTech != null ? fx.workersTech : techSum(c, 'workers');
   const banCount = E && E.exportBans ? Object.keys(E.exportBans).filter(k => E.exportBans[k]).length : 0;
   const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
+  const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { purse: 0, schools: c.flags.clericalSchools ? 10 : 0, intel: c.flags.clericalSchools ? -6 : 0 };
   const ft = {
     military: 32 + p.military * 4.5 * Math.max(0, 1 + (CF.officers || 0)) + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
     workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5 - (taxFelt(p, 'lower') - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40 - pensionShortOf(c, p) * SOCIAL.SHORT_LOYALTY - socialShortOf(c, 'health', p) * SCHOOLS_HEALTH.SHORT.health.loyalty,
     business: 46 + g.econ * 12 - banCount * 2 - (taxFelt(p, 'upper') - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
-    clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + (c.flags.clericalSchools ? 10 : 0),
-    intelligentsia: 28 - (c.flags.clericalSchools ? 6 : 0) + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2 - socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty,
+    // The church's purse and its share of the schools (faith.js).
+    clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + CL.purse + CL.schools,
+    intelligentsia: 28 + CL.intel + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2 - socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty,
   };
   // Minorities judge the state by their grievances (peoples.js).
   ft.minorities = 52 - (c._grievance || 0) * 250 - Math.max(0, 40 - (E.strataSol.lower || 40)) * 0.3;
@@ -1749,6 +1751,8 @@ const SYSTEMS = [
   { id: 'colonize', every: RHYTHM.MONTH, run(game) { if (typeof tickColonize === 'function') tickColonize(game); } },
   { id: 'refugees', every: RHYTHM.MONTH, run(game) { if (typeof tickRefugees === 'function') tickRefugees(game); } },
   { id: 'society', every: RHYTHM.MONTH, run: game => tickSociety(game) },
+  // The churches' money and the schools: who pays for which schoolrooms, who is taught (faith.js).
+  { id: 'faith', every: RHYTHM.MONTH, run(game) { if (typeof tickFaith === 'function') tickFaith(game); } },
   // Who trades with whom: accounting on this month's trade, read before any bloc membership changes (tradeflows.js).
   { id: 'tradeflows', every: RHYTHM.WEEK, run(game) { if (typeof tickTradeFlows === 'function') tickTradeFlows(game); } },
   // The way each flow's goods travel, its distance, days and carriage: accounting on the trade flows (freight.js).
@@ -2463,6 +2467,7 @@ function serializeGame(game) {
       el: p.elec || undefined, rr: p.railRun == null ? undefined : p.railRun,
       hv: p.harvest || undefined, rf: p.refugees || undefined, hu: p.hunger || undefined, fa: p.famine || undefined, fe: p.famineEnd == null ? undefined : p.famineEnd, fs: p.famScar || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
       sj: p.siteJ || undefined, sk: p.siteK || undefined,
+      sc: p.sch || undefined,
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
@@ -2519,6 +2524,8 @@ function deserializeGame(str) {
     // Railways and ports (infra.js); a save from before them gets them seeded once (ensureLines).
     p.rail = e.rl || 0;
     p.port = e.po || 0;
+    // Schoolrooms by who runs them (faith.js); a save from before them gets them laid down in its first month.
+    if (e.sc) p.sch = e.sc;
     // Electrified lines and trains short of coal or power (wave 2 brief 12).
     if (e.el) p.elec = e.el;
     if (e.rr != null) p.railRun = e.rr;
