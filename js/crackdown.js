@@ -447,7 +447,7 @@ function tickCrackdownOp(game, c) {
     m.angry = (m.angry || 0) + B.angry * f;
     // The leader, where the movement has its seat: taken with the share of its organizers taken there this month.
     const seat = cells.find(x => x.p.id === op.seat[k]);
-    if (m.leader && seat && seat.took > 0 && crackChance(game, Math.min(1, seat.took / Math.max(1, org[seat.p.id])))) {
+    if (m.leader && m.leader !== c.leader && seat && seat.took > 0 && crackChance(game, Math.min(1, seat.took / Math.max(1, org[seat.p.id])))) {
       const ch = jailMovementLeader(game, c, k, seat.p.id);
       op.leaders++; crackStat(game, 'crackdowns', 'leaders');
       logNews(game, `${c.name}: ${ch.name}, who led the ${MOVEMENTS[k].name}, is arrested in ${seat.p.name}.`, 'gov', [c.id]);
