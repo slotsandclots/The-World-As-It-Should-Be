@@ -353,6 +353,8 @@ class Globe {
     if (dt < 0.016) return;
     const vx = (b.tx - a.tx) / dt, vz = (b.tz - a.tz) / dt;
     if (Math.hypot(vx, vz) < GLOBE.SPIN_MIN) return;
+    // With reduced motion the globe stops where it is let go, as the map's own motion does.
+    if (typeof Settings !== 'undefined' && Settings.isReducedMotion && Settings.isReducedMotion()) return;
     this.spin = { vx, vz };
   }
 

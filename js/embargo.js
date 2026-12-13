@@ -357,7 +357,7 @@ function declareEmbargo(game, c, t, g, dir, asker) {
   logNews(game, dir === 'sell'
     ? `${c.name} embargoes ${name} to ${t.name}${asker != null ? `, joining ${game.countries[asker].name}` : ''}: its merchants may no longer sell it there.`
     : `${c.name} stops buying ${name} from ${t.name}${asker != null ? `, joining ${game.countries[asker].name}` : ''}.`, 'diplo', [c.id, t.id]);
-  if (t.id === game.player) notify(game, 'Embargo', `${formalName(c)} ${dir === 'sell' ? `will no longer sell us ${name}` : `will no longer buy our ${name}`}${v0 > 0 ? ` (about ${fmtMoney(v0)} of trade a month)` : ''}. ${dir === 'sell' ? 'Our buyers must find it elsewhere, at a higher price, or go without.' : 'Our producers must find other buyers.'} We will remember this.`);
+  if (t.id === game.player) notify(game, 'Embargo', `${formalName(c)} ${dir === 'sell' ? `will no longer sell us ${name}` : `will no longer buy our ${name}`}${v0 > 0 ? ` (about ${fmtFlow(v0)} of trade a month)` : ''}. ${dir === 'sell' ? 'Our buyers must find it elsewhere, at a higher price, or go without.' : 'Our producers must find other buyers.'} We will remember this.`);
   return e;
 }
 function liftEmbargo(game, c, t, g, dir) {
@@ -398,7 +398,7 @@ const TRADE_ACTIONS = registerActionTable('trade', [
     },
     run(game, c, x) {
       const e = declareEmbargo(game, c, x.t, x.g, 'sell');
-      return `Our ${GOODS[x.g].name.toLowerCase()} will no longer reach ${x.t.name}${e.v0 > 0 ? ` (about ${fmtMoney(e.v0)} of trade a month)` : ''}.`;
+      return `Our ${GOODS[x.g].name.toLowerCase()} will no longer reach ${x.t.name}${e.v0 > 0 ? ` (about ${fmtFlow(e.v0)} of trade a month)` : ''}.`;
     },
   },
   {

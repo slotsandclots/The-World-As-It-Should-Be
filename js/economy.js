@@ -2849,7 +2849,9 @@ function clearMarkets(game, alive) {
       const ex = E.exports[g] - r.exB, im = E.imports[g] - r.imB;
       const accR = accRArr[id], dealSh = dealShArr[id];
       // Goods bought abroad arrive after their days on the way; until then they are in transit (freight.js).
-      const avail = S - r.exB - ex + (FX ? freightArrive(FX, c, g, im + r.imB) : r.imB + im);
+      // Selling all it makes leaves nothing (S - exports can round to -1e-17; against a near-zero demand that was
+      // a fulfillment of -6e13).
+      const avail = Math.max(0, S - r.exB - ex + (FX ? freightArrive(FX, c, g, im + r.imB) : r.imB + im));
       E.fulfill[g] = D > 0 ? Math.min(1, avail / D) : 1;
       // Firms hold a few months of inputs in stock, so a short month dents output gradually.
       E.fulfillS = E.fulfillS || {};
@@ -3142,7 +3144,9 @@ function wireHomes(game, c, spare) {
 // outgrown the stations, or the stations lack the coal or oil to run (an embargo, a strike, a war).
 function blackouts(game, c) {
   const E = c.econ, f = E.fulfill && E.fulfill.power != null ? E.fulfill.power : 1;
-  if (!(E.D && E.D.power > 0) || !(E.homeWired > 0 || E.dark)) return;
+  // No load at all (the works shut, the homes unwired): nothing can be dark, so a blackout cannot linger.
+  if (!(E.D && E.D.power > 0)) { E.dark = 0; return; }
+  if (!(E.homeWired > 0 || E.dark)) return;
   if (!E.dark && f < HOME_POWER.DARK) {
     E.dark = 1;
     if (c.id === game.player) {
