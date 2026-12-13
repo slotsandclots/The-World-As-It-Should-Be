@@ -167,8 +167,10 @@ test('save and load round-trip', () => {
   // and the first batch of new goods (14l step 2: 30 goods instead of 16 in every nation's maps, 14 more kinds of building, 8.25e5),
   // and the services (14m step 1: five more in every nation's maps and five more kinds of building, 8.7e5),
   // and power and fuel (14j step 3: electric power in every nation's maps, three kinds of station, the works changing drives;
-  // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some).
-  assert(r.size < 9.3e5, 'save is too large for local storage: ' + r.size);
+  // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some),
+  // and the families to follow (15d step 7: four households a nation with their stories, in a compact form, about
+  // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full).
+  assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {
@@ -1144,8 +1146,20 @@ test('4c: the jobless stay jobless, go back to the land slowly and only where th
     // No building-site hiring this month: the jobless take site jobs before peasants do, which would move the
     // peasant count for a reason other than going back to the land.
     for (const g of [a, b, m]) for (const p of g.world.provinces) p.siteJ = 0;
+    // No openings for workers or laborers in the province either, for the month. Where the unlaid-off world has a
+    // factory opening, it fills it from its idle laborers and peasants (JOBLESS.FILL), while the laid-off world fills
+    // it from its own jobless, who stay workers: the comparison would then count that hiring as laid-off workers
+    // leaving. And a jobless worker takes a laborer's opening before anything else, which would empty the workers'
+    // ranks for a reason other than going back to the land. Both trades' jobs are held at the hands already there.
+    const held = new Set([pa, pb, pm]), jobsOf0 = provinceJobs;
+    provinceJobs = (c, p) => {
+      const J = jobsOf0(c, p);
+      if (held.has(p)) for (const t of ['workers', 'laborers']) J[t] = Math.min(J[t], p.pops[t]);
+      return J;
+    };
     const peas0 = [pa.pops.peasants, pb.pops.peasants, pm.pops.peasants], work0 = [pa.pops.workers, pb.pops.workers];
-    tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; tick(m); m.pending.length = 0;
+    try { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; tick(m); m.pending.length = 0; }
+    finally { provinceJobs = jobsOf0; }
     const dPeas = (pb.pops.peasants - peas0[1]) - (pa.pops.peasants - peas0[0]);
     const dPeasMass = (pm.pops.peasants - peas0[2]) - (pa.pops.peasants - peas0[0]);
     const dWork = (pb.pops.workers - work0[1]) - (pa.pops.workers - work0[0]);
@@ -1752,6 +1766,83 @@ test('migration moves more cheaply along railways: a shorter way home, more set 
   assert(r.S3.moved > r.S0.moved, 'more set out when the nation is railed: ' + JSON.stringify([r.S0, r.S3]));
   assert(r.S3.dead / r.S3.moved < r.S0.dead / r.S0.moved, 'a smaller share die on the way by rail: ' + JSON.stringify([r.S0, r.S3]));
   assert(!r.S0.bad.length && !r.S3.bad.length, 'sane: ' + r.S0.bad.concat(r.S3.bad).join(', '));
+});
+
+test('the price wedge for distance: far from the capital and off the railways, works buy more carriage; railways cut it and the ministries count it (13f step 2)', () => {
+  const r = run(`(() => {
+    const w = createGame('haul1', { model: 'continents', size: 'large', countries: 8 });
+    ensureLines(w); for (const p of w.world.provinces) { p.rail = 0; p.port = 0; }
+    tick(w); w.pending.length = 0;
+    const n = w.countries.filter(x => x.alive).sort((a, b) => provincesOf(w, b.id).length - provincesOf(w, a.id).length)[0];
+    const ps = provincesOf(w, n.id), cap = w.world.provinces[n.capital];
+    updateReach(w, n);
+    const far = ps.filter(p => isFinite(p._conn) && p.buildings && p.buildings.some(b => b.level > 0 && BUILDINGS[b.t].in.transport)).sort((a, b) => b._conn - a._conn)[0];
+    const hFar = haulFactor(far), hCap = haulFactor(cap);
+    // One month's production, the far province's carriage bought against its recipe's rate.
+    tick(w); w.pending.length = 0;
+    const bought = far.buildings.reduce((s, b) => s + ((b.inQ && b.inQ.transport) || 0), 0), recipe = far._carry;
+    // Investors see it: the same works is worth less to build far away than by the capital.
+    const t = far.buildings.find(b => b.level > 0 && BUILDINGS[b.t].in.transport).t;
+    const keep = far._conn; far._conn = 0; const near = prospectOf(n, t, far, 0); far._conn = keep; const there = prospectOf(n, t, far, 0);
+    const vaOf = x => x && typeof x === 'object' ? (x.va != null ? x.va : x.roi) : x;
+    // A railway toward it: the ministries count the carriage it saves.
+    const offers = ps.map(p => lineOffer(w, n, p, 'rail')).filter(o => !o.blocked);
+    const haulGain = Math.max(...offers.map(o => o.haulGain || 0));
+    // Railed everywhere, no province pays the wedge beyond its own port-less isolation.
+    for (const p of ps) p.rail = 3; updateReach(w, n);
+    const railed = haulFactor(far);
+    return { hFar, hCap, bought, recipe, near: vaOf(near), there: vaOf(there), haulGain, railed, conn: far._conn, bad: __sane(w) };
+  })()`);
+  assert(r.hCap === 1, 'the capital pays no wedge');
+  assert(r.hFar > 1.2, 'a far province without railways buys more carriage: ' + JSON.stringify(r));
+  assert(r.recipe > 0 && Math.abs(r.bought / r.recipe - r.hFar) < 0.02 * r.hFar, 'its works buy the recipe\'s carriage times the wedge: ' + JSON.stringify(r));
+  assert(r.there < r.near, 'investors see the extra carriage in the province they weigh: ' + JSON.stringify(r));
+  assert(r.haulGain > 0, 'a railway toward the far provinces saves carriage, and the ministries count it: ' + JSON.stringify(r));
+  assert(r.railed < r.hFar, 'railways cut the wedge: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
+test('the line fund pointed at a province: the ministries build the way there first, then go back to the best lines (13f step 2)', () => {
+  const r = run(`(() => {
+    const w = createGame('point1', { model: 'continents', size: 'large', countries: 8 });
+    ensureLines(w); for (const p of w.world.provinces) { p.rail = 0; p.port = 0; }
+    const n = w.countries.filter(x => x.alive).sort((a, b) => provincesOf(w, b.id).length - provincesOf(w, a.id).length)[0];
+    setPlayer(w, n.id); tick(w); w.pending.length = 0;
+    const E = n.econ, ps = provincesOf(w, n.id), cap = w.world.provinces[n.capital];
+    updateReach(w, n);
+    const far = ps.filter(p => isFinite(p._conn) && p.id !== n.capital).sort((a, b) => b._conn - a._conn)[0];
+    const capMsg = pointLines(w, cap.id).ok, foreign = pointLines(w, w.world.provinces.find(p => p.owner >= 0 && p.owner !== n.id).id).ok;
+    const res = pointLines(w, far.id);
+    const path = linePathTo(w, n, ps, far).map(h => h.p.id);
+    const wants0 = linePointWants(w, n, ps).length;
+    // Build fast: a full fund each month, every started line finished at once.
+    const started = [];
+    let rounds = 0;
+    while (E.linePoint != null && rounds++ < 200) {
+      E.lineFund = 1e12; E.lines = [];
+      // The way as it stands this month (it changes as lines open and make another way cheaper); once it is built
+      // the pointing ends and the same month the fund goes back to the best line anywhere.
+      const now = (linePathTo(w, n, ps, far) || []).map(h => h.p.id);
+      investLines(w, n);
+      for (const l of E.lines) { const p = w.world.provinces[l.prov]; started.push({ id: p.id, kind: l.kind, on: now.includes(p.id) || E.linePoint == null }); p[l.kind] = Math.min(INFRA.MAX, (p[l.kind] || 0) + 1); }
+      E.lines = [];
+      updateReach(w, n);
+    }
+    const onPath = started.every(s => s.on);
+    const finalPath = linePathTo(w, n, ps, far).map(h => h.p.id);
+    const built = finalPath.every(id => { const p = w.world.provinces[id]; return (p.rail || 0) >= INFRA.POINT_RAIL || (p.port || 0) >= INFRA.POINT_PORT; });
+    // Stopping: pointed again, then stopped.
+    const again = pointLines(w, ps.find(p => p !== cap && p !== far && isFinite(p._conn)).id).ok && E.linePoint != null;
+    const stop = pointLines(w, -1).ok && E.linePoint == null;
+    // Nothing pointed: the AI and the player's ministries choose as before.
+    return { capMsg, foreign, res, wants0, rounds, started: started.length, onPath, built, cleared: E.linePoint == null, again, stop, pathLen: path.length, bad: __sane(w) };
+  })()`);
+  assert(!r.capMsg && !r.foreign, 'the capital and foreign land cannot be pointed at');
+  assert(r.res.ok && r.wants0 > 0, 'pointing at a far province with no lines wants lines: ' + JSON.stringify(r));
+  assert(r.onPath, 'the ministries build only on the way while pointed: ' + JSON.stringify(r));
+  assert(r.built && r.cleared, 'once the way is built the pointing ends by itself: ' + JSON.stringify(r));
+  assert(r.again && r.stop, 'the player can point elsewhere and stop');
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
 test('refugees flee the fighting: home first, then abroad by the host\'s stance; the closed border kills, and they come home after the war', () => {
@@ -5432,6 +5523,81 @@ test('control of the provinces (13g step 2): soldiers, crackdowns and the offici
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
+test('control of the provinces (13g step 3): unrest, stability and separatism read it', () => {
+  const r = run(`(() => {
+    const g = createGame('ctl3', { countries: 10 }); for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.filter(x => x.alive).sort((a, b) => provincesOf(g, b.id).length - provincesOf(g, a.id).length)[0];
+    c.federal = false;
+    const mine = provincesOf(g, c.id);
+    for (const q of mine) { q.designation = null; if (q.core !== c.id) { q.core = c.id; q.conquered = null; } }
+    const p = mine.filter(x => x.id !== c.capital).sort((a, b) => b.pop - a.pop)[0];
+    const part = (k, re) => (c._why[k].parts.find(x => re.test(x[0])) || [null, 0])[1];
+    const old = k => c._why[k].parts.some(x => x[0] === 'Unintegrated conquests' || x[0] === 'Separatism');
+    updateReach(g, c); c.separatists = {}; tickCountry(g, c);
+    const held0 = c._unheld, pu0 = provUnheld(p), unrest0 = part('unrest', /held weakly/), stab0 = part('stability', /held weakly/), rel0 = p.unrestRel;
+    const oldTerms = old('unrest') || old('stability') || old('legitimacy');
+    // A fresh conquest of another people, restless: part of it is ungoverned.
+    const core0 = p.core, cult0 = p.cult, rel = p.unrestRel;
+    const foe = g.countries.find(x => x.alive && x.id !== c.id);
+    p.core = foe.id; p.conquered = { month: g.month, from: foe.id }; p.cult = { [foe.culture]: 1 };
+    tickPeoples(g); updateReach(g, c);
+    const ctl = provControl(p), pu1 = provUnheld(p), held1 = c._unheld, ground1 = p._sepGround;
+    for (let i = 0; i < 6; i++) { updateReach(g, c); tickCountry(g, c); }
+    const unrest1 = part('unrest', /held weakly/), stab1 = part('stability', /held weakly/), heldT = c._unheld, rel1 = p.unrestRel, where1 = UNREST_WHERE[UNHELD_LABEL](g, c, p) > 0 && provincesOf(g, c.id).every(q => q === p || UNREST_WHERE[UNHELD_LABEL](g, c, q) <= UNREST_WHERE[UNHELD_LABEL](g, c, p) + 1e-9);
+    // The share the nation does not hold is its provinces' by their people.
+    let w = 0, sum = 0; for (const q of provincesOf(g, c.id)) { w += q.pop; sum += provUnheld(q) * q.pop; }
+    const adds = Math.abs(sum / w - c._unheld) < 1e-9;
+    // Separatism: the region's ground is its ungoverned share; its own rulers leave none; a firm hold leaves none.
+    updateReach(g, c);
+    const reg = () => separatistRegions(g, c).find(x => x.provs.includes(p));
+    const w1 = separatistWhy(g, c, reg()), text1 = separatistWhyText(g, c, reg());
+    c.separatists = {}; tickSeparatism(g, c); const sup1 = c.separatists[reg().key].support;
+    p.designation = 'autonomous'; updateReach(g, c);
+    const wAuto = separatistWhy(g, c, reg()), autoUnheld = provUnheld(p), autoCtl = provControl(p);
+    p.designation = null; updateReach(g, c);
+    // The same conquest held firmly (a garrisoned, well-run province of our own people): no ground.
+    const cultKeep = p.cult; p.cult = cult0; p.conquered = { month: g.month - INTEGRATION_MONTHS + 1, from: foe.id };
+    const ur = p.unrestRel; p.unrestRel = 0; tickPeoples(g); updateReach(g, c);
+    const wFirm = separatistWhy(g, c, reg()), firmCtl = provControl(p) + (p._ctlWhy.find(e => e[0] === 'distance') || [0, 0])[1];
+    p.cult = cultKeep; p.conquered = { month: g.month, from: foe.id }; p.unrestRel = ur; tickPeoples(g); updateReach(g, c);
+    // A colonial administration makes its people subjects: barred from office and the vote, their grievance deeper.
+    const law0 = c.laws.citizenship; c.laws.citizenship = 'equal'; tickPeoples(g); updateReach(g, c);
+    const gEq = p.grievance, exEq = p.excl, wEq = separatistWhy(g, c, reg());
+    p.designation = 'colonial'; tickPeoples(g); updateReach(g, c);
+    const gCol = p.grievance, exCol = p.excl, voteCol = p.voteExcl, wCol = separatistWhy(g, c, reg());
+    c.laws.citizenship = 'persecution'; tickPeoples(g); const exPers = p.excl;
+    c.laws.citizenship = law0; p.designation = null; tickPeoples(g); updateReach(g, c);
+    // In a federation half of every cause is answered at home.
+    const wUni = separatistWhy(g, c, reg()); c.federal = true; const wFed = separatistWhy(g, c, reg()); c.federal = false;
+    // The map's marks: control that falls stands below its level of the last year, and says what has grown.
+    const was = p._ctlWas, fall0 = controlFall(p);
+    c.unrest = 90; p.unrestRel = 1.1; updateReach(g, c);
+    const fall1 = controlFall(p), grown = controlFallWhy(p).map(x => x[0]), grownText = controlFallText(p, 2);
+    // Nothing of the old shortcuts is left on the designations.
+    const mult = DESIGNATION_KEYS.filter(k => DESIGNATIONS[k].separatism !== undefined || DESIGNATIONS[k].soldiers !== undefined);
+    return { heldT, held0, pu0, unrest0, stab0, oldTerms, ctl, pu1, held1, ground1, unrest1, stab1, rel0, rel1, where1, adds, w1, text1, sup1, wAuto, autoUnheld, autoCtl, wFirm, firmCtl, gEq, gCol, exEq, exCol, voteCol, exPers, wEq, wCol, wUni, wFed, fall0, fall1, grown, grownText, mult, K: CONTROL, sepPressure: c.separatistPressure, bad: __sane(g) };
+  })()`);
+  const pt = (w, re) => (w.parts.find(x => re.test(x[0])) || [null, 0])[1];
+  assert(!r.oldTerms && r.sepPressure === undefined, 'the nation-wide terms for unintegrated conquests and separatism are gone from unrest, legitimacy and stability');
+  assert(Math.abs(r.unrest0 - r.held0 * r.K.DISORDER) < 1e-9 && Math.abs(r.stab0 + r.held0 * r.K.UNSTEADY) < 1e-9, 'unrest and stability read the share of the people the state does not hold: ' + JSON.stringify([r.pu0, r.held0, r.unrest0, r.stab0]));
+  assert(r.ctl < r.K.FULL && r.pu1 > 0.02 && r.pu1 > r.pu0 && r.held1 > r.held0, 'a fresh conquest of another people is partly ungoverned: ' + JSON.stringify([r.ctl, r.pu1, r.held1]));
+  assert(r.adds, "the nation's ungoverned share is its provinces', by their people");
+  assert(r.unrest1 > r.unrest0 && r.stab1 < r.stab0 && Math.abs(r.unrest1 - r.heldT * r.K.DISORDER) < 1e-9, 'unrest rises and the government sits less steadily by the share it does not hold: ' + JSON.stringify([r.unrest0, r.unrest1, r.stab0, r.stab1]));
+  assert(r.rel1 > r.rel0 && r.where1, 'the unrest of ungoverned land lies in the province that is weakly held (it carries the most of that part): ' + JSON.stringify([r.rel0, r.rel1, r.where1]));
+  assert(r.w1.ground > 0.01 && Math.abs(pt(r.w1, /Weak control/) - r.w1.ground * r.K.SEP_GROUND) < 1e-9 && /weak control/.test(r.text1), 'a separatist movement grows on the ungoverned share of its region, and says so: ' + JSON.stringify(r.w1) + r.text1);
+  assert(r.sup1 > 10, 'its support climbs toward the target: ' + r.sup1);
+  assert(r.wAuto.ground === 0 && r.autoUnheld === 0 && r.wAuto.target < r.w1.target - 5 && r.autoCtl <= r.K.AUTONOMY_CAP, 'an autonomous region is governed by its own rulers: no ungoverned ground, a cooler movement, though the centre holds less: ' + JSON.stringify([r.wAuto, r.autoCtl]));
+  assert(r.firmCtl < r.K.FULL || r.wFirm.ground === 0, 'a conquest held in full gives the separatists no ground: ' + JSON.stringify([r.firmCtl, r.wFirm]));
+  assert(r.wFirm.ground < r.w1.ground, 'a conquest of our own people, long held and calm, gives less ground than a fresh one of another people: ' + JSON.stringify([r.wFirm.ground, r.w1.ground]));
+  assert(r.exEq === 0 && r.exCol > 0.5 && r.voteCol > 0.9 && r.gCol > r.gEq * 2, 'a colonial administration makes its people subjects, whatever the law at home: ' + JSON.stringify([r.exEq, r.exCol, r.voteCol, r.gEq, r.gCol]));
+  assert(r.exPers > r.exCol, 'a harsher law at home still applies in the colony');
+  assert(pt(r.wCol, /grievance/) > pt(r.wEq, /grievance/) + 5 && r.wCol.ground <= r.wEq.ground, 'their grievance feeds the separatists, while direct rule holds the land tighter: ' + JSON.stringify([r.wEq, r.wCol]));
+  assert(Math.abs(r.wFed.target - r.wUni.target * 0.5) < 1e-6, 'a federation answers half of every cause at home: ' + JSON.stringify([r.wUni.target, r.wFed.target]));
+  assert(r.fall1 >= r.K.SLIP && r.grown[0] === 'unrest' && /unrest has risen/.test(r.grownText[0]), 'control that falls stands below its level of the last year and names what has grown: ' + JSON.stringify([r.fall1, r.grown, r.grownText]));
+  assert(!r.mult.length, 'no designation carries a separatism multiplier or a soldier rate: ' + r.mult.join(', '));
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
 test('the reach of the state: remote provinces off the lines collect less tax, railways bring them back', () => {
   const r = run(`(() => {
     const noLines = g => { ensureLines(g); for (const p of g.world.provinces) { p.rail = 0; p.port = 0; } return g; };
@@ -5508,11 +5674,14 @@ test('railway upkeep: paid first from the line fund; a network left unpaid decay
         const lvl = p[kind] || 0;
         if (!lvl || linePending(n, p, kind)) continue;
         const est = lineTaxGain(w, n, p, kind, -1);
+        const haul0 = ps.map(q => haulFactor(q));
         p[kind] = lvl - 1; updateReach(w, n);
         const lost = taxDiff(before, -1), out = lineGain(p, kind);
+        // The carriage the works of every province would buy more of, their way to the market lengthened (13f step 2).
+        const carried = yearlyOf(ps.reduce((s, q, i) => s + Math.max(0, haulFactor(q) - haul0[i]) * (q._carry || 0), 0) * N.prices.transport);
         p[kind] = lvl; updateReach(w, n);
         worstErr = Math.max(worstErr, Math.abs(est - lost) / Math.max(1, lost, est));
-        cands.push({ id: p.id, kind, lvl, tax: lost, v: (out + lost) / levelUpkeep(n, p, kind, lvl) });
+        cands.push({ id: p.id, kind, lvl, tax: lost, v: (out + lost + carried) / levelUpkeep(n, p, kind, lvl) });
       }
       // Building: the same reckoning one level up, where it can still go up.
       for (const p of ps.slice(0, 8)) for (const kind of ['rail', 'port']) {
@@ -9302,11 +9471,14 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
     const importedBefore = g.countries[eid].econ.imports.oil + g.countries[eid].econ.imports.fuel;
     const oilRun = h => { let n = 0; for (const p of provincesOf(h, eid)) for (const b of p.buildings) if (recipeOf(b).in.fuel || recipeOf(b).in.oil) for (const k in b.outQ) n += b.outQ[k] * GOODS[k].base; return n; };
     g.countries[eid].econ.cutOff = { oil: true, fuel: true };
-    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; tick(g2); g2.pending.length = 0; }
+    // What those works make over the year, month by month (a nation that buys little of its oil abroad loses
+    // little, and one month's output alone can swing either way with the rest of the two worlds' paths).
+    let runCut = 0, runOpen = 0;
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; tick(g2); g2.pending.length = 0; runCut += oilRun(g); runOpen += oilRun(g2); }
     const E1 = g.countries[eid].econ, E2 = g2.countries[eid].econ;
     const imported = E1.imports.oil + E1.imports.fuel;
     return { drives, same, elec, stations, places, st, onMotors, onDrives, loopOk, made, drawn, kept, importedBefore, imported, share: share(g2.countries[eid]),
-      fuelCut: E1.prices.fuel, fuelOpen: E2.prices.fuel, metCut: E1.fulfill.fuel + E1.fulfill.oil, metOpen: E2.fulfill.fuel + E2.fulfill.oil, runCut: oilRun(g), runOpen: oilRun(g2), bad: __sane(g) };
+      fuelCut: E1.prices.fuel, fuelOpen: E2.prices.fuel, metCut: E1.fulfill.fuel + E1.fulfill.oil, metOpen: E2.fulfill.fuel + E2.fulfill.oil, runCut, runOpen, bad: __sane(g) };
   })()`);
   assert(r.drives && r.elec && r.stations && r.places, 'each machine runs on coal, fuel or power; electric drive needs Electrification; stations burn no carriage: ' + JSON.stringify(r));
   assert(r.same, 'no drive makes more or needs fewer hands than another: they differ only in what they burn');
@@ -9315,7 +9487,7 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
   assert(r.loopOk, 'stations make no more than is drawn, and burn coal or fuel for each unit they send out: ' + JSON.stringify(r));
   assert(r.kept, "saves keep the stations' capacity and the falling water: " + JSON.stringify(r));
   assert(r.importedBefore > 0 && r.imported === 0, "a nation cut off from oil imports none of it: " + JSON.stringify(r));
-  assert(r.metCut < r.metOpen && r.runCut < r.runOpen, "cut off, its oil and fuel are scarcer and its works that burn them make less than in the same world left open: " + JSON.stringify(r));
+  assert(r.metCut < r.metOpen && r.runCut < r.runOpen, "cut off, its oil and fuel are scarcer and its works that burn them make less over the year than in the same world left open: " + JSON.stringify(r));
   assert(!r.bad.length, 'the world stays sane: ' + r.bad.join('; '));
 });
 
@@ -9496,6 +9668,26 @@ test('music: the mood comes from the player\'s nation and the instruments from t
   assert(r.year === 1876, 'the year is the calendar\'s: ' + r.year);
 });
 
+test('music: a recording is chosen by era and mood, borrowed from a near era or mood, and the track list matches the folder', () => {
+  const r = run(`(() => {
+    const T = { any: { calm: ['any-calm'] }, brass: { war: ['brass-war'], calm: ['brass-calm'] }, modern: { hard: ['modern-hard'] } };
+    return {
+      own: musicTracksFor(T, 'brass', 'calm')[0], any: musicTracksFor(T, 'romantic', 'calm')[0],
+      nearEra: musicTracksFor(T, 'interwar', 'war')[0], nearMood: musicTracksFor(T, 'romantic', 'boom')[0],
+      crisis: musicTracksFor(T, 'midcentury', 'crisis')[0],
+      none: musicTracksFor({}, 'brass', 'war').length + musicTracksFor(null, 'brass', 'war').length + musicTracksFor({ any: { calm: ['x'] } }, 'brass', 'war').length,
+    };
+  })()`);
+  assert(r.own === 'brass-calm' && r.any === 'any-calm', 'the era\'s own track first, then the set for every era: ' + JSON.stringify(r));
+  assert(r.nearEra === 'brass-war', 'a mood with no track in its era borrows the nearest era\'s: ' + JSON.stringify(r));
+  assert(r.nearMood === 'any-calm' && r.crisis === 'modern-hard', 'a mood with no track at all borrows a neighbouring mood\'s: ' + JSON.stringify(r));
+  assert(r.none === 0, 'no recording: the generated score plays');
+  const { build } = require('./music-tracks');
+  const fs = require('fs'), path = require('path');
+  assert(fs.readFileSync(path.join(__dirname, '..', 'js', 'music-tracks.js'), 'utf8') === build().src, 'js/music-tracks.js is out of date: run node tools/music-tracks.js');
+  assert(/music-tracks\.js[\s\S]*js\/music\.js/.test(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8')), 'index.html loads the track list before music.js');
+});
+
 // The 1836 start, step 1 (ROADMAP 14d): a game reads its starting content from an era record.
 test('eras as data: the 1950 era is complete, a game reads its era, and the era travels in saves and with new nations', () => {
   const { run: runEra } = loadGame();
@@ -9595,6 +9787,98 @@ test('eras as data: the 1950 era is complete, a game reads its era, and the era 
   assert(t.loaded === 'test|1836|true', 'the era travels in saves: ' + t.loaded);
   assert(t.newRegime === 'property', 'a new regime takes its laws from the nation\'s era: ' + t.newRegime);
   assert(/^test\|/.test(t.split) && t.split !== 'no nation', 'a nation that breaks away keeps the era: ' + t.split);
+});
+
+// Families to follow (households.js; "People with lives of their own", step 7).
+test('families to follow: named households read from the pops, on their own stream, changing nothing', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const state = g => { const d = JSON.parse(serializeGame(g)); delete d.households; return JSON.stringify(d); };
+    const a = createGame('homes1', { size: 'small', countries: 8 }); setPlayer(a, 0);
+    const out = { start: householdsOf(a, a.countries[0]).length };
+    play(a, 240);
+    // The same world with the households switched off plays the same.
+    const keep = [tickHouseholds, foundHouseholds];
+    let b;
+    try { tickHouseholds = () => {}; foundHouseholds = () => {}; b = createGame('homes1', { size: 'small', countries: 8 }); setPlayer(b, 0); play(b, 240); }
+    finally { tickHouseholds = keep[0]; foundHouseholds = keep[1]; }
+    out.same = state(a) === state(b) && a.rng.getState() === b.rng.getState();
+    const H = a.households, live = H.list.filter(f => !f.gone);
+    out.bad = []; out.lines = 0; out.kinds = new Set();
+    for (const f of H.list) {
+      const v = householdView(a, f), p = a.world.provinces[f.prov];
+      out.lines += f.lines.length;
+      if (f.lines.length > HOUSEHOLD.LINES) out.bad.push('too many lines');
+      for (const l of f.lines) { if (/NaN|undefined|Infinity|null/.test(l.x)) out.bad.push(l.x); out.kinds.add(l.x.replace(/[A-Z][a-zöé]+|[0-9]+/g, '_').slice(0, 14)); }
+      if (/NaN|undefined/.test(JSON.stringify(v))) out.bad.push('view of ' + f.name);
+      if (!f.gone && (!p || p.owner !== f.nation || !(a.cultures[f.cu]) || !(a.faiths[f.fa]) || !POP_TYPES[f.t] || f.t === 'soldiers')) out.bad.push('placed wrongly: ' + f.name);
+    }
+    out.kinds = out.kinds.size;
+    out.perNation = a.countries.filter(c => c.alive).map(c => householdsOf(a, c).filter(f => !f.gone).length);
+    out.live = live.length;
+    // Reading again changes nothing in the world; a save carries them and the stream.
+    const before = state(a), rng0 = a.rng.getState();
+    tickHouseholds(a); tickHouseholds(a);
+    out.readOnly = state(a) === before && a.rng.getState() === rng0;
+    const c2 = deserializeGame(serializeGame(a));
+    out.saved = c2.households.list.length === a.households.list.length && homeRng(c2).getState() === a.households.rs;
+    play(c2, 12); out.goesOn = c2.households.list.length > 0;
+    const snap = structuredClone(snapshotGame(a));
+    out.snap = snap.streams._homeRng === a._homeRng.getState() && snap.game.households.list.length === a.households.list.length;
+    return out;
+  })()`);
+  assert(r.start >= 3, 'a new game starts with families to follow: ' + r.start);
+  assert(r.same, 'the world plays the same with the households or without them');
+  assert(!r.bad.length, 'every household is placed and told from real things: ' + r.bad.slice(0, 3).join(' | '));
+  assert(r.perNation.every(n => n >= 3) && r.live <= r.perNation.length * 8, 'every nation keeps its households, and they do not pile up: ' + r.perNation);
+  assert(r.lines > r.live * 3 && r.kinds >= 8, 'twenty years give them stories of many kinds: ' + r.lines + ' lines, ' + r.kinds + ' kinds');
+  assert(r.readOnly, 'reading the month into the households changes nothing else');
+  assert(r.saved && r.goesOn && r.snap, 'saves and snapshots carry the households and their stream: ' + [r.saved, r.goesOn, r.snap]);
+});
+
+test('families to follow: war, famine, removal and a new flag reach the household they would reach', () => {
+  const r = run(`(() => {
+    const g = createGame('homes2', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const H = g.households, out = {};
+    const told = (f, re) => f.lines.some(l => re.test(l.x));
+    const mine = id => H.list.filter(f => !f.gone && f.nation === id);
+    // A son with the army, and the whole army killed this month.
+    const c = g.countries[0], f = mine(0)[0];
+    f.kids = [{ n: 'Testson', f: 0, b: g.month - 20 * 12, s: 1 }];
+    c._warDead = (H.nat[0].wd || 0) + c.econ.popType.soldiers * 1e6;
+    tickHouseholds(g);
+    out.war = !f.kids.some(k => k.n === 'Testson') && told(f, /Testson, 20, was killed in the war/);
+    // A famine that kills nearly everyone in the province.
+    const f2 = mine(0).find(x => POP_TYPES[x.t].strata !== 'upper' && x !== f) || f, p2 = g.world.provinces[f2.prov];
+    p2.famine = { since: g.month, cause: 'drought', dead: 0 }; tickHouseholds(g);
+    out.hungry = told(f2, /Famine in/) && householdView(g, f2).hungry;
+    p2.famine.dead = p2.pop * 1e6; tickHouseholds(g);
+    out.famine = !!f2.gone && told(f2, /died in the famine/);
+    p2.famine = undefined;
+    // A massacre of their people where they live.
+    const f3 = mine(1)[0], c3 = g.countries[1];
+    c3.removalOp = { kind: 'massacre', p: f3.prov, cu: f3.cu, people: 'Test', last: { month: g.month, n: 1e12, dead: 1e12, to: null } };
+    tickHouseholds(g);
+    out.massacre = !!f3.gone && told(f3, /are killed with the other Test people/);
+    // A deportation carries them to the province the batch went to.
+    const f4 = mine(1).find(x => !x.gone), to = g.world.provinces.find(p => p.owner === 1 && p.pops && p.id !== f4.prov);
+    if (to) {
+      c3.removalOp = { kind: 'deport', p: f4.prov, cu: f4.cu, people: 'Test', last: { month: g.month, n: 1e12, dead: 0, to: to.id } };
+      tickHouseholds(g);
+      out.deported = f4.prov === to.id && told(f4, /Deported/);
+    } else out.deported = true;
+    c3.removalOp = null;
+    // Their province passes to another nation.
+    const f5 = mine(2)[0], p5 = g.world.provinces[f5.prov];
+    p5.owner = 3; tickHouseholds(g);
+    out.flag = f5.nation === 3 && told(f5, /live under a new flag/);
+    // The nation that lost households is given new ones.
+    out.refilled = mine(0).length >= 3 && mine(1).length >= 3;
+    out.text = H.list.every(x => x.lines.every(l => !/NaN|undefined/.test(l.x)));
+    return out;
+  })()`);
+  for (const k of ['war', 'hungry', 'famine', 'massacre', 'deported', 'flag', 'refilled', 'text']) assert(r[k], 'households: ' + k + ' ' + JSON.stringify(r));
 });
 
 let failed = 0;

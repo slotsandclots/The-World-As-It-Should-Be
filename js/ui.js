@@ -1212,6 +1212,7 @@ const UI = {
       // The people screen (ui-peoplescreen.js): open it, switch its tab, show a province it names.
       case 'peoplescreen': this.openPeopleScreen(); return;
       case 'pstab': this.ps = Object.assign(this.ps || {}, { tab: ds.k }); Workspace.renderWindows(); return;
+      case 'psfam': this.ps = Object.assign(this.ps || {}, { fam: this.ps && this.ps.fam === +ds.id ? null : +ds.id }); Workspace.renderWindows(); return;
       case 'psprov': {
         const p = +ds.prov;
         this.selProv = p;
@@ -1318,6 +1319,7 @@ const UI = {
       case 'expedition': { const r = sendExpedition(g, +ds.prov, ds.size); this.track('expedition:' + ds.size, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'reinforcegarrison': { const r = reinforceGarrison(g, +ds.prov); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'recallgarrison': { const r = withdrawGarrison(g, +ds.prov, +ds.share); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'pointlines': { const r = pointLines(g, ds.prov === '' || ds.prov == null ? -1 : +ds.prov); this.track('pointlines', r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'buildline': { const r = orderLine(g, ds.kind, +ds.prov); this.track('buildline:' + ds.kind, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'designate': { const r = setDesignation(g, +ds.prov, ds.key || null); this.track('designate:' + (ds.key || 'none'), r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'closeprov': this.selProv = null; this.renderTab(); return;
@@ -1388,6 +1390,9 @@ const UI = {
       // The Control map mode: the province's control and its breakdown, any nation's (control.js).
       const parts = controlWhyText(g, c, pr).slice(0, 4).map(x => esc(x.text) + (x.pts != null ? ` <b>${x.pts}</b>` : '')).join('<br>');
       rel += `<br>Control <b style="color:${statColor(pr._control)}">${Math.round(pr._control)}%</b> · ${pct(provReach(pr))} of taxes collected${pr._control < CONTROL.FULL - 0.5 && typeof provDraft === 'function' ? ` · ${pct(provDraft(pr))} of its men can be called up` : ''}${parts ? `<br><span class="muted small">${parts}</span>` : ''}`;
+      // Slipping: how far below its level of the last year, and what has grown (the red-ringed marks).
+      const fall = typeof controlFall === 'function' ? controlFall(pr) : 0;
+      if (fall >= CONTROL.SLIP) { const grown = controlFallText(pr, 2); rel += `<br><span class="bad">Slipping: down ${Math.round(fall)} from the last year</span>${grown.length ? `<span class="muted small">: ${esc(grown.join(', '))}</span>` : ''}`; }
     }
     if (this.mapMode === 'wars') {
       const ws = warsOf(g, c.id);
