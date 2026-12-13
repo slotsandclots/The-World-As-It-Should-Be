@@ -273,6 +273,7 @@ function factionLoyaltyParts(game, c, f) {
     add(`Policing (${p.police.toFixed(1)}% GDP)`, -p.police * 2.5);
     if (c.emergency) add('State of emergency', -15);
     add('Middle-class living standard', (E.strataSol.middle - 65) * 0.2);
+    if (typeof svcTaxPull === 'function') add('Taxes on shopkeepers, professionals and clerks', svcTaxPull(c, p, 'intelligentsia'));
     if (typeof socialShortOf === 'function') add('Schools promised, unfunded', -socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty);
   } else if (f === 'minorities') {
     add('Base', 52);

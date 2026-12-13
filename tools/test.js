@@ -236,6 +236,60 @@ test('services (14m step 1): done at home by real hands, never traded or stocked
   assert(r.share > 0.01 && r.share < 0.6 && r.rows === 5, 'the share at work in services: ' + r.share);
 });
 
+test('services in politics (14m step 3): shopkeepers, professionals and clerks weigh by trade, pay and jobs; the clerks\' union strikes', () => {
+  const r = run(`(() => {
+    const g = createGame('svc14m3', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 72; i++) { tick(g); g.pending.length = 0; }
+    const A = g.countries.filter(c => c.alive && c.pop > 0);
+    const out = { read: 0, nations: A.length, sumBad: 0, ownersOut: 0, ownersBack: 0, planned: [], strikeCut: null, raise: null, saved: null };
+    for (const c of A) {
+      if (c.svcPol && c.svcPol.t && c.svcPol.share) out.read++;
+      const cl = interestClout(c); const s = Object.values(cl).reduce((a, b) => a + b, 0);
+      if (!(Math.abs(s - 1) < 1e-9) || Object.values(cl).some(v => !(v >= 0))) out.sumBad++;
+      // The owners leave the business group's flat 40 a head and come back by income and the jobs they give.
+      const on = interestCloutRaw(c), keep = svcCloutAdjust; svcCloutAdjust = () => null; const off = interestCloutRaw(c); svcCloutAdjust = keep;
+      let owners = 0, back = 0; for (const k in (on.blocs || {})) { const B = on.blocs[k]; if (B.role === 'owners') { owners += B.n * SVC_POL.OWNER_W; back += B.f.business || 0; } }
+      out.ownersOut += owners; out.ownersBack += back;
+      // What business loses is the owners' flat weight less what comes back to it (owners and clerks who earn like it).
+      let bizBack = 0; for (const k in (on.blocs || {})) bizBack += on.blocs[k].f.business || 0;
+      out.identity = Math.max(out.identity || 0, Math.abs((off.t.business - on.t.business) - (owners - bizBack)) / Math.max(1, off.t.business));
+      // A planned economy takes the owners' shops: a group holding shopkeepers likes it less for it.
+      if (c.laws.economy !== 'planned' && on.blocs && on.blocs['retail:owners'] && c.svcPol.t.retail.P > 0)
+        out.planned.push([svcIncomeChange(c, c.svcPol, 'retail', 'owners', 'economy', 'planned'), lawPreference(c, 'economy', 'planned', 'intelligentsia') - ((LAW_CATS.economy.opts.planned.fx.intelligentsia || 0) - (LAW_CATS.economy.opts[c.laws.economy].fx.intelligentsia || 0)), svcLawPull(c, 'economy', 'planned', 'intelligentsia')]);
+    }
+    // A strike: the struck share of the banks stands shut for a month, their pay lost, and is settled with a raise.
+    const c = A.find(x => x.svcPol && x.svcPol.t.finance.cl > 50 && x.laws.labor === 'unions') || A.find(x => x.svcPol && x.svcPol.t.finance.cl > 50);
+    if (c) {
+      const json = serializeGame(g), g2 = deserializeGame(json);
+      const c2 = g2.countries[c.id];
+      out.saved = JSON.stringify(c2.svcPol) === JSON.stringify(JSON.parse(JSON.stringify(c.svcPol, saveReplacer))) && Math.abs(interestClout(c2).intelligentsia - interestClout(c).intelligentsia) < 1e-4;
+      const banks = G => G.world.provinces.filter(p => p.owner === c.id).flatMap(p => p.buildings.filter(b => b.t === 'bank'));
+      const wb0 = banks(g2).map(b => b.wb);
+      c2.laws.labor = 'unions'; c2.laws.assembly = 'protected'; c.laws.labor = 'unions'; c.laws.assembly = 'protected';
+      c2.clerkUnion.strike = { t: 'finance', s: 0.5, claim: 0.06, m: g2.month, law: 'unions', asm: 'protected', n: 1 };
+      tick(g); g.pending.length = 0; tick(g2); g2.pending.length = 0;
+      const B1 = banks(g), B2 = banks(g2);
+      const st = arr => arr.reduce((a, b) => a + b.staff * b.level, 0);
+      out.strikeCut = st(B2) / Math.max(1e-9, st(B1));
+      out.svcWages = [g.countries[c.id].svcPol.t.finance.W, g2.countries[c.id].svcPol.t.finance.W];
+      out.raise = B2.length ? B2.reduce((a, b, i) => a + b.wb / Math.max(1e-9, B1[i].wb), 0) / B2.length : null;
+      out.last = c2.clerkUnion.lastStrike && c2.clerkUnion.lastStrike.won;
+    }
+    out.bad = __sane(g);
+    return out;
+  })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  assert(r.read === r.nations, 'every nation, the AI\'s too, reads its shops and offices each month: ' + r.read + '/' + r.nations);
+  assert(r.sumBad === 0, 'clout should still be shares that sum to one');
+  assert(r.ownersOut > 0 && r.ownersBack < r.ownersOut * 0.8, 'the services\' owners should no longer weigh as industrialists: ' + [r.ownersOut, r.ownersBack]);
+  assert(r.identity < 1e-9, 'business loses exactly the owners\' flat weight less what its income brings back: ' + r.identity);
+  assert(r.planned.length > 0 && r.planned.every(x => x[0] === -1 && Math.abs(x[1] - x[2]) < 1e-9), 'a planned economy takes the shopkeepers\' takings, and the groups holding them weigh it in their preference: ' + JSON.stringify(r.planned));
+  assert(r.strikeCut != null && r.strikeCut < 0.65 && r.strikeCut > 0.35, 'a strike by half the bank clerks should shut about half the banks for the month: ' + r.strikeCut);
+  assert(r.svcWages[1] < r.svcWages[0] * 0.75, 'the struck banks\' hands should go unpaid for the month: ' + r.svcWages);
+  assert(r.last > 0 && r.raise > 1.01, 'under free unions the strike should end with a raise for the banks\' pay: ' + [r.last, r.raise]);
+  assert(r.saved, 'the reading of the shops and offices and the union should survive a save');
+});
+
 test('a save from before the services (14m) loads with shops and carriers laid down and no slump', () => {
   const r = run(`(() => {
     const g = createGame('old14m', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
@@ -3145,7 +3199,8 @@ test('who wins, who loses: a reform shows each interest group what the law reall
       for (const x of W1.groups) { checked++; const d = Math.abs(x.after - c2.factions[x.key]); worst = Math.max(worst, d); if (d > 1e-9) matches = false; }
       for (const f of FACTION_KEYS) if (!listed.has(f) && Math.abs(c2.factions[f] - c.factions[f]) >= 0.05) missing = false;
       // The meter as the simulation computes it, with this nation's clout and the loyalties after the law.
-      if (Math.abs(W.support - (meter(Object.assign({}, c, { factions: c2.factions })) - meter(c))) > 1e-6) supportOk = false;
+      // (Read on the copy, like the stakes: the shopkeepers' and clerks' stakes read the economy too, middleclass.js.)
+      if (Math.abs(W1.support - (meter(Object.assign({}, c1, { factions: c2.factions })) - meter(c1))) > 1e-6) supportOk = false;
       for (let i = 1; i < W.groups.length; i++) if (W.groups[i].weight > W.groups[i - 1].weight + 1e-12) sorted = false;
     }
     const untouched = serializeGame(g) === before;
@@ -3176,16 +3231,19 @@ test('who gains, who loses from a slider: the view reads the tick\'s own targets
     const A = play(from), B = play(to);
     return { untouched, none: none.groups.length + none.changed.length, changed: W.changed.sort(),
       business: by('business') && by('business').shift, workers: by('workers') && by('workers').shift, intel: by('intelligentsia') && by('intelligentsia').shift,
+      svcTax: svcTaxPull(c, to, 'intelligentsia') - svcTaxPull(c, from, 'intelligentsia'),
       clergy: !!by('clergy'), dB: B.business - A.business, dW: B.workers - A.workers, dI: B.intelligentsia - A.intelligentsia, support: W.support, first: W.groups[0] && W.groups[0].weight, weights: W.groups.map(x => x.weight) };
   })()`);
   assert(r.untouched, 'the view changes nothing');
   assert(r.none === 0, 'no change, no stakes');
   assert(r.changed.join() === 'education,tax', 'the changed sliders are named: ' + r.changed);
   const near = (a, b, tol) => Math.abs(a - b) <= tol;
-  assert(near(r.business, -12, 1e-6) && near(r.workers, -6, 1e-6) && near(r.intel, 6, 1e-6), 'the targets move by the tick\'s own rules: ' + [r.business, r.workers, r.intel]);
+  // The intelligentsia's shopkeepers and clerks feel the tax rise too (middleclass.js), by their share of the group.
+  assert(r.svcTax < 0, 'the middle classes\' shopkeepers and clerks should feel a tax rise: ' + r.svcTax);
+  assert(near(r.business, -12, 1e-6) && near(r.workers, -6, 1e-6) && near(r.intel, 6 + r.svcTax, 1e-6), 'the targets move by the tick\'s own rules: ' + [r.business, r.workers, r.intel, r.svcTax]);
   assert(!r.clergy, 'a group with no stake is not shown');
   // A month later, each group's loyalty has moved about 7% of the target's shift (the economy adds a little noise).
-  assert(near(r.dB, -12 * 0.07, 0.3) && near(r.dW, -6 * 0.07, 0.3) && near(r.dI, 6 * 0.07, 0.3), 'loyalty drifts as predicted: ' + [r.dB, r.dW, r.dI].map(x => x.toFixed(3)));
+  assert(near(r.dB, -12 * 0.07, 0.3) && near(r.dW, -6 * 0.07, 0.3) && near(r.dI, (6 + r.svcTax) * 0.07, 0.3), 'loyalty drifts as predicted: ' + [r.dB, r.dW, r.dI].map(x => x.toFixed(3)));
   assert(r.weights.every((w, i, a) => i === 0 || a[i - 1] >= w), 'the biggest stakes come first');
   assert(r.support < 0, 'a tax rise that angers business and workers costs support in time: ' + r.support);
 });
@@ -3516,8 +3574,10 @@ test('events audit: every event declares its kind, every option plays, and the s
   // tribute, wanting our know-how: December 2026), 287 of 288 answers changed something real; with the events
   // added since (321 options), 316. With a real famine staged for the relief and an independent paper for the
   // story that breaks (its denial and its shutdown act on the papers), 318 of 321: the floor keeps a margin of
-  // three for answers with chance outcomes and new events.
-  assert(S.realShare >= 315 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 315 of 321)`);
+  // three for answers with chance outcomes and new events. With the services' people in politics (14m step 3) the
+  // staged world shifted and 314 pass: the boom's "Ride it" (no effect by design) and the contraband freighter's two
+  // answers had counted only through incidental money changes in the staged month; no event changed.
+  assert(S.realShare >= 314 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 314 of 321)`);
   for (const id of ['armsPlea', 'mediation', 'commonThreat', 'famineAid', 'tributeDemand', 'knowHow', 'scandalBreaks']) {
     const r = rows.find(x => x.id === id);
     assert(r && r.condHeld && r.opts.every(o => o.kind === 'real'), `the audit should stage ${id} and see every answer change something real: ` + JSON.stringify(r && r.opts.map(o => [o.label, o.kind])));

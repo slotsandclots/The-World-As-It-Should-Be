@@ -361,6 +361,8 @@ function interestTargets(game, c, policy, fx) {
     clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + CL.purse + CL.schools,
     intelligentsia: 28 + CL.intel + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2 - socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty,
   };
+  // The taxes its shopkeepers, professionals and clerks pay, by their share of the group (middleclass.js).
+  if (typeof svcTaxPull === 'function') ft.intelligentsia += svcTaxPull(c, p, 'intelligentsia');
   // Minorities judge the state by their grievances (peoples.js).
   ft.minorities = 52 - (c._grievance || 0) * 250 - Math.max(0, 40 - (E.strataSol.lower || 40)) * 0.3;
   // Interest groups also judge the state by how their own people live, and by whether their demands are met.
