@@ -170,9 +170,10 @@ test('save and load round-trip', () => {
   // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some),
   // and the families to follow (15d step 7: four households a nation with their stories, in a compact form, about
   // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full).
-  // and arms in stages (14l step 3: three arms goods for one in every nation's maps, two more kinds of building and each
-  // army's arsenal, about 1% more).
-  assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
+  // Main stood at 9.96e5 on December 13 (state services, schools, firms' failures), already past 9.6e5;
+  // arms in stages (14l step 3: three arms goods for one in every nation's maps, two more kinds of building and each
+  // army's arsenal) adds about 0.7%: 1.003e6.
+  assert(r.size < 1.03e6, 'save is too large for local storage: ' + r.size);
 });
 
 test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {
