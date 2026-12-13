@@ -546,7 +546,7 @@ function firmAppetite(f) {
     + (has('ambitious') ? 0.3 : 0) - (has('cautious') ? 0.3 : 0) + (has('cunning') ? 0.1 : 0) - (f.board ? 0.2 : 0);
   return clamp(a, 0.5, 1.7);
 }
-function firmHurdle(f) { return FIRM_MONEY.HURDLE * clamp(1.25 - 0.25 * firmAppetite(f), 0.8, 1.2); }
+function firmHurdle(f, c) { const base = c && typeof privateInvestBar === 'function' ? privateInvestBar(c) : FIRM_MONEY.HURDLE; return base * clamp(1.25 - 0.25 * firmAppetite(f), 0.8, 1.2); }
 function firmRate(c) { return ((c.econ && c.econ.rate) || 0.04) + FIRM_MONEY.PREMIUM; }
 // The yearly interest on its loans.
 function firmInterestY(c, f) { return (f.debt || 0) * firmRate(c); }
@@ -627,7 +627,7 @@ function firmQuarter(game, c, F) {
   let opts = null;
   for (const f of F.slice().sort(() => rng() - 0.5)) {
     if (f.cash == null || f.founded === game.month) continue; // a firm acts from its first full month
-    const app = firmAppetite(f), hurdle = firmHurdle(f);
+    const app = firmAppetite(f), hurdle = firmHurdle(f, c);
     // An investment strike (tycoonpower.js): it keeps its cash and builds and buys nothing.
     const striking = firmStriking(game, f);
     // 1. Build: in its own lines and the lines that feed them, where the return clears its hurdle.

@@ -98,6 +98,9 @@ function auditWorld(seed) {
         const ps = provincesOf(g, c.id).filter(p => p.id !== c.capital), o = g.countries.find(x => x.id !== c.id && x.culture != null && x.culture !== c.culture);
         if (ps.length && o) ps[0].culture = o.culture;
       },
+      // Contraband freighter needs an active external war between two other nations; whether one is under way on
+      // month 36 of a 3-year-old world depends on its history, so stage one as armsPlea and mediation do.
+      contrabandShip: (g, c) => { stageWar(g, c, false); },
     };
     // The world's approaches (approaches.js) come from a nation in need: one at war, one that fears a
     // neighbor, one in famine, one strong enough to demand tribute. A 3-year-old world seldom has the

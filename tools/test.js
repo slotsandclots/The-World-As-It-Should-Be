@@ -11204,6 +11204,47 @@ test('buildings wear out (issue 354): owners mend what pays from real savings, t
   assert(r.fresh && r.oldWorn > 0, 'a save from before buildings wore out loads as good as new, and wears from there');
 });
 
+test('idle savings (issue 354): throughput scales with GDP, private bar follows cost of capital, and excess pool pays out to spending', () => {
+  const r = run(`(() => {
+    const g = createGame('idle354', { size: 'small', countries: 8 });
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && ownersAllowed(x) && privateOwnersAllowed(x));
+    const E = c.econ;
+    // 1. Private hurdle follows real rate + risk and falls as idle savings pile up.
+    E.rate = 0.06; E.piE = perYear(0.02); E.conf = 1; E.bankCrisis = 0; E.investPool = 0;
+    const barCalm = privateInvestBar(c);
+    E.conf = 0.5; E.bankCrisis = 6;
+    const barStress = privateInvestBar(c);
+    E.conf = 1; E.bankCrisis = 0;
+    const y = yearlyOf(E.gdpM || 1e7);
+    E.investPool = y * 0.20;
+    const barGlut = privateInvestBar(c);
+    // 2. Idle pool factor rises above BUFFER and reaches 1 past BUFFER + SPAN.
+    E.investPool = y * 0.02; const fLow = idlePoolFactor(E);
+    E.investPool = y * 0.30; const fHigh = idlePoolFactor(E);
+    // 3. Large economies can build more than 12 levels/month when savings and profitable prospects exist.
+    E.gdpM = 1e7; // ~120M/yr -> maxTries = 40
+    E.investPool = 1e9;
+    const n0 = E.projects.length;
+    invest(g, c, 'private');
+    const built = E.projects.length - n0;
+    // 4. Excess pool pays a dividend to owners and lowers reinvestment without breaking sanity.
+    E.investPool = yearlyOf(E.gdpM) * 0.30;
+    const pool0 = E.investPool;
+    tickProduction(g, false);
+    tickAccounts(g, false);
+    const divPC = E._poolDivPC || 0;
+    const poolDrop = pool0 - E.investPool;
+    return { barCalm, barStress, barGlut, fLow, fHigh, built, divPC, poolDrop, bad: __sane(g) };
+  })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  assert(r.barStress > r.barCalm, 'risk/crisis raises private hurdle: ' + r.barStress + ' vs ' + r.barCalm);
+  assert(r.barGlut < r.barCalm, 'idle savings glut lowers private hurdle: ' + r.barGlut + ' vs ' + r.barCalm);
+  assert(r.fLow === 0 && r.fHigh === 1, 'idlePoolFactor ramps from 0 below buffer to 1 at glut: ' + r.fLow + ', ' + r.fHigh);
+  assert(r.built > 12, 'large economy builds more than the old 12-level/month cap: ' + r.built);
+  assert(r.divPC > 0 && r.poolDrop > 0, 'excess idle pool pays a real dividend to owners: ' + JSON.stringify({ divPC: r.divPC, poolDrop: r.poolDrop }));
+});
+
 test('the railway map: one network for 2D and 3D, joining only railed provinces, over land and around the heights', () => {
   const r = run(`(() => {
     const g = createGame('railmap', { model: 'continents', size: 'medium' }), w = g.world, P = w.provinces;

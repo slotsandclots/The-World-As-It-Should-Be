@@ -173,9 +173,18 @@ const OLD_LUXURY_NEEDS = [{ goods: ['luxuries'], q: 0.002 }, { goods: ['consumer
 // What people spend beyond everyday needs (65% of what is left; the rest is saved) goes first on comforts, up
 // to this many baskets of them, and only then on finery: a clerk buys a radio before a diamond.
 const COMFORTS = { SPEND: 0.65, BASKETS: 2 };
+// When private or cooperative savings sit idle beyond a working buffer (BUFFER of a year's GDP), owners spend
+// more of their surplus on luxuries and services, draw a dividend from the excess pool, and cut reinvestment;
+// cooperatives pay a higher dividend to their workers instead of hoarding into the pool.
+const IDLE_POOL = { BUFFER: 0.08, SPAN: 0.16, MAX_SPEND: 0.90, MIN_REINV: 0.25, DIV_RATE: 0.025 };
+function idlePoolFactor(E) {
+  const y = yearlyOf(E.gdpM || 0);
+  if (!(y > 0) || !(E.investPool > 0)) return 0;
+  return clamp((E.investPool / y - IDLE_POOL.BUFFER) / IDLE_POOL.SPAN, 0, 1);
+}
 // Baskets of comforts (luxM) and of finery (finM) a person buys with `rem` left after everyday needs.
-function topTiers(rem, Cl, Cf) {
-  const spend = Math.max(0, rem) * COMFORTS.SPEND, comf = Math.min(spend, COMFORTS.BASKETS * Cl);
+function topTiers(rem, Cl, Cf, sp = COMFORTS.SPEND) {
+  const spend = Math.max(0, rem) * sp, comf = Math.min(spend, COMFORTS.BASKETS * Cl);
   return { luxM: comf / Math.max(1e-9, Cl), finM: (spend - comf) / Math.max(1e-9, Cf) };
 }
 // The standard of living the top tiers give (0-1): comforts in full make most of it, a basket of finery the rest.
@@ -1900,8 +1909,8 @@ function tickProduction(game, warmup) {
     if (E.retools) for (const r of E.retools) E.construction += r.paid || 0;
     // Railways and ports under way are construction too (infra.js).
     if (E.lines && E.lines.length) E.construction += lineSpend(E);
-    // Last month's mending of worn buildings is construction too (WEAR): materials, and hands on the sites.
-    E.construction += rateOf(E.repairPaid || 0);
+    // Last month's mending of worn buildings is construction too (WEAR): kept as a monthly rate, as r.paid is.
+    E.construction += E.repairPaid || 0;
     // Housing construction (society.js) is real construction too: a monthly rate, set
     // by society each time it runs.
     E.construction += E.housingSpend || 0;
@@ -2019,9 +2028,9 @@ function tickProduction(game, warmup) {
   if (!warmup) for (const c of alive) planInventories(c, c.econ._subQ, c.econ._relQ);
 
   // 2. Pop demand
-  for (const c of alive) { c.econ._dB = 0; c.econ._dE = 0; c.econ._dL = 0; c.econ._dF = 0; }
+  for (const c of alive) { c.econ._dB = 0; c.econ._dE = 0; c.econ._dL = 0; c.econ._dF = 0; c.econ._idleF = !warmup && ownersAllowed(c) ? idlePoolFactor(c.econ) : 0; }
   for (const p of provs) {
-    const E = game.countries[p.owner].econ;
+    const c = game.countries[p.owner], E = c.econ, ownSp = privateOwnersAllowed(c) && E._idleF > 0 ? COMFORTS.SPEND + (IDLE_POOL.MAX_SPEND - COMFORTS.SPEND) * E._idleF : COMFORTS.SPEND;
     p.plan = {};
     for (const t of POP_KEYS) {
       const N = p.pops[t];
@@ -2033,7 +2042,7 @@ function tickProduction(game, warmup) {
       let rem = Math.max(0, B - fb * Cb);
       const fe = clamp(rem / Ce, 0, 1);
       rem = Math.max(0, rem - fe * Ce);
-      const { luxM, finM } = topTiers(rem, Cl, Cf);
+      const { luxM, finM } = topTiers(rem, Cl, Cf, t === 'capitalists' || t === 'landowners' ? ownSp : COMFORTS.SPEND);
       p.plan[t] = { fb, fe, luxM, finM };
       // Demand is linear in the four tiers: sum the people at each tier here, spread over the goods below
       // (one pass per nation instead of one per class and province: the cost of a good stays small).
@@ -2299,7 +2308,7 @@ function tickAccounts(game, warmup) {
         const remP = profit * nonStateFrac;
         if (M.id === 'cooperative') {
           if (remP > 0) {
-            const divShare = M.workerProfitShare;
+            const divShare = M.workerProfitShare + (0.95 - M.workerProfitShare) * (E._idleF || 0);
             if (w > 0) for (let wi = 0; wi < wj.length; wi++) {
               const t = wj[wi][0];
               gross[t] += remP * divShare * wj[wi][1] * wj[wi][2] * fillP[t] / w;
@@ -2433,6 +2442,23 @@ function tickAccounts(game, warmup) {
       E.bondPC = 0;
       if (ownersAllowed(c) && E.bondIncome > 0) E.coopSavings += E.bondIncome;
     }
+    // Excess savings sitting idle in the investment pool are paid out as dividends to owners (or to cooperative
+    // workers and clerks), so they are spent on luxuries and services instead of piling up forever.
+    E._poolDivPC = 0; E._coopDivPC = 0;
+    if (!warmup && ownersAllowed(c) && (E.investPool || 0) > 0) {
+      const buf = yearlyOf(E.gdpM || 0) * IDLE_POOL.BUFFER;
+      const excess = Math.max(0, E.investPool - buf);
+      if (excess > 0) {
+        const pay = excess * smooth(IDLE_POOL.DIV_RATE);
+        if (ownN > 0 && privateOwnersAllowed(c)) {
+          E.investPool -= pay;
+          E._poolDivPC = rateOf(pay) / ownN;
+        } else if (econModelOf(c).id === 'cooperative') {
+          const wN = (N.workers || 0) + (N.clerks || 0) + (N.laborers || 0);
+          if (wN > 0) { E.investPool -= pay; E._coopDivPC = rateOf(pay) / wN; }
+        }
+      }
+    }
     E.uiShare = E.budgetBase > 0 ? Math.min(0.05, ui / E.budgetBase) : 0;
     E.uiRate = rr;
     // Contributions match the long-run cost: a deficit in slumps, a surplus in booms.
@@ -2522,7 +2548,8 @@ function tickAccounts(game, warmup) {
       const landed = Math.max(0, (t === 'landowners' ? Math.max(0, grossT) : 0) + rentsIn);
       if (landed > 0) { E.landGross += landed * reach; if (landT > 0) { net -= landed * landT * reach; owed += landed * landT; } }
       net += rentsIn;
-      if ((t === 'capitalists' || t === 'landowners') && E.bondPC) net += E.bondPC * N;
+      if ((t === 'capitalists' || t === 'landowners') && (E.bondPC || E._poolDivPC)) net += ((E.bondPC || 0) + (E._poolDivPC || 0)) * N;
+      if ((t === 'workers' || t === 'clerks' || t === 'laborers') && E._coopDivPC) net += E._coopDivPC * N;
       if (N < 1 || !plan) { p.inc[t] = 0; p.sol[t] = 0; continue; }
       if (cv.bHad == null) {
         const vb = E.vec.basic, ve = E.vec.everyday, vl = E.vec.luxury, vf = E.vec.finery;
@@ -2543,7 +2570,8 @@ function tickAccounts(game, warmup) {
       let saved = incPC - spend;
       if (saved > 0 && (t === 'capitalists' || t === 'landowners')) {
         const baseReinv = cv.model.reinvShare || 0.6;
-        const reinv = c.gov === 'corporateState' ? Math.max(baseReinv, 0.7) : baseReinv;
+        const modelReinv = c.gov === 'corporateState' ? Math.max(baseReinv, 0.7) : baseReinv;
+        const reinv = modelReinv * (1 - (1 - IDLE_POOL.MIN_REINV) * (E._idleF || 0));
         E.privateSavings += saved * reinv * N;
         saved *= 1 - reinv;
       }
@@ -3535,7 +3563,7 @@ function mendBuildings(game, c, first) {
   const real = Math.max(0, (E.rate == null ? 0.04 : E.rate) - (E.piE ? moneyAnnual(E, E.piE) : 0));
   // Before anything new is built, mending must earn what a new works must; after, what is left earns only interest,
   // but what is being saved up for a new works the fund could not pay for yet is kept for it.
-  const rP = first ? INVEST_BAR.private : real, rS = first ? INVEST_BAR.state : real, wait = (!first && E.newWait) || {};
+  const rP = first ? privateInvestBar(c) : real, rS = first ? INVEST_BAR.state : real, wait = (!first && E.newWait) || {};
   const want = { private: [], state: [] };
   const ownersOk = ownersAllowed(c), canSub = econModelOf(c).canSubsidize, memo = new Map();
   for (const p of c._provs || provincesOf(game, c.id)) {
@@ -3587,11 +3615,11 @@ function mendBuildings(game, c, first) {
       else { const s = Math.min(b.worn, b.wornS || 0) * frac; b.worn -= s; b.wornS -= s; }
       if (!(b.worn > 1e-9)) { b.worn = undefined; b.wornS = undefined; }
       else if (!(b.wornS > 1e-9)) b.wornS = undefined;
-      E.repairPaid += paid; p._repK = (p._repK || 0) + rateOf(paid);
+      E.repairPaid += rateOf(paid); p._repK = (p._repK || 0) + rateOf(paid);
       if (!(room > 0)) break;
     }
   }
-  if (!first) E.repairY = (E.repairY || 0) + (yearlyOf(rateOf(E.repairPaid)) - (E.repairY || 0)) * smooth(0.1);
+  if (!first) E.repairY = (E.repairY || 0) + (yearlyOf(E.repairPaid) - (E.repairY || 0)) * smooth(0.1);
 }
 
 function startProject(game, c, t, prov, cost, funder, m) {
@@ -3600,7 +3628,17 @@ function startProject(game, c, t, prov, cost, funder, m) {
 
 // What a new works must earn a year on its cost: private owners on what is left to them after the going wage
 // (prospectOf's ownRoi), the state on the value it adds (roi). Mending worn buildings is weighed against the same bars.
+// The private bar follows the real cost of capital (real interest rate plus business risk), falling as idle savings pile up.
 const INVEST_BAR = { private: 0.08, state: 0.06 };
+function privateInvestBar(c) {
+  const E = c.econ;
+  const real = (E.rate == null ? 0.04 : E.rate) - (E.piE ? moneyAnnual(E, E.piE) : 0);
+  const risk = 0.04 + 0.04 * Math.max(0, 1 - (E.conf == null ? 1 : E.conf)) + (E.bankCrisis > 0 ? 0.04 : 0);
+  const y = yearlyOf(E.gdpM || 0);
+  const poolRatio = y > 0 ? Math.max(0, E.investPool || 0) / y : 0;
+  const glut = 0.08 * clamp((poolRatio - 0.03) / 0.15, 0, 1);
+  return clamp(real + risk - glut, 0.005, 0.16);
+}
 function invest(game, c, kind) {
   const E = c.econ;
   const pool = kind === 'private' ? 'investPool' : 'statePool';
@@ -3613,21 +3651,28 @@ function invest(game, c, kind) {
   const minCost = MIN_BUILD_COST * matIdx * Math.min(1, m.indBuildMult || 1) * DESIGNATIONS.sez.buildCost;
   if (E[pool] < minCost) return;
   const isPriv = kind === 'private';
+  const privBar = isPriv ? privateInvestBar(c) : INVEST_BAR.state;
+  // Monthly building throughput scales with the size of the economy instead of freezing at 12 levels/month as GDP grows 10x.
+  const maxTries = clamp(Math.ceil(yearlyOf(E.gdpM || 0) / 3e6), 12, 80);
+  const perType = Math.max(4, Math.ceil(maxTries / 5));
+  const built = {};
   let opts = null;
-  for (let tries = 0; tries < 12; tries++) {
+  for (let tries = 0; tries < maxTries; tries++) {
     if (!opts) opts = buildingProspects(game, c);
     let best = null, bs = 0;
     for (let i = 0; i < opts.length; i++) {
       const o = opts[i];
       if (!o.prov || o.prov.pops.peasants <= 1500 || o.va <= 0 || pendingFor(c, o)) continue;
+      if (!BUILDINGS[o.t].power && (built[o.t] || 0) >= perType) continue;
       // Private capital chases owner returns; the state builds what is scarce (and follows active plans).
       const rw = !isPriv && typeof regimeInvestWeight === 'function' ? regimeInvestWeight(game, c, o.t) : 1;
       const score = isPriv ? o.ownRoi : o.roi * Math.pow(o.scarcity, 1.5) * rw;
       if (score > bs) { bs = score; best = o; }
     }
-    if (!best || (isPriv ? best.ownRoi < INVEST_BAR.private : best.roi < INVEST_BAR.state)) return;
+    if (!best || (isPriv ? best.ownRoi < privBar : best.roi < INVEST_BAR.state)) return;
     if (E[pool] < best.cost) { wait[kind] = best.cost; return; }
     E[pool] -= best.cost;
+    built[best.t] = (built[best.t] || 0) + 1;
     startProject(game, c, best.t, best.prov, best.cost, kind, best.m);
     if (E[pool] < minCost) return;
     // A station just ordered will carry part of the load the next one counted on: look at them all again.
