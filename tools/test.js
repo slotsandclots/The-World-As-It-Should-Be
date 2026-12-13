@@ -5186,7 +5186,7 @@ test('control of the provinces (13g step 3): unrest, stability and separatism re
     tickPeoples(g); updateReach(g, c);
     const ctl = provControl(p), pu1 = provUnheld(p), held1 = c._unheld, ground1 = p._sepGround;
     for (let i = 0; i < 6; i++) { updateReach(g, c); tickCountry(g, c); }
-    const unrest1 = part('unrest', /held weakly/), stab1 = part('stability', /held weakly/), heldT = c._unheld, rel1 = p.unrestRel, where1 = (p._unrestWhy || []).some(x => /held weakly/.test(x[0]));
+    const unrest1 = part('unrest', /held weakly/), stab1 = part('stability', /held weakly/), heldT = c._unheld, rel1 = p.unrestRel, where1 = UNREST_WHERE[UNHELD_LABEL](g, c, p) > 0 && provincesOf(g, c.id).every(q => q === p || UNREST_WHERE[UNHELD_LABEL](g, c, q) <= UNREST_WHERE[UNHELD_LABEL](g, c, p) + 1e-9);
     // The share the nation does not hold is its provinces' by their people.
     let w = 0, sum = 0; for (const q of provincesOf(g, c.id)) { w += q.pop; sum += provUnheld(q) * q.pop; }
     const adds = Math.abs(sum / w - c._unheld) < 1e-9;
@@ -5211,14 +5211,14 @@ test('control of the provinces (13g step 3): unrest, stability and separatism re
     c.laws.citizenship = 'persecution'; tickPeoples(g); const exPers = p.excl;
     c.laws.citizenship = law0; p.designation = null; tickPeoples(g); updateReach(g, c);
     // In a federation half of every cause is answered at home.
-    c.federal = true; const wFed = separatistWhy(g, c, reg()); c.federal = false;
+    const wUni = separatistWhy(g, c, reg()); c.federal = true; const wFed = separatistWhy(g, c, reg()); c.federal = false;
     // The map's marks: control that falls stands below its level of the last year, and says what has grown.
     const was = p._ctlWas, fall0 = controlFall(p);
     c.unrest = 90; p.unrestRel = 1.1; updateReach(g, c);
     const fall1 = controlFall(p), grown = controlFallWhy(p).map(x => x[0]), grownText = controlFallText(p, 2);
     // Nothing of the old shortcuts is left on the designations.
     const mult = DESIGNATION_KEYS.filter(k => DESIGNATIONS[k].separatism !== undefined || DESIGNATIONS[k].soldiers !== undefined);
-    return { heldT, held0, pu0, unrest0, stab0, oldTerms, ctl, pu1, held1, ground1, unrest1, stab1, rel0, rel1, where1, adds, w1, text1, sup1, wAuto, autoUnheld, autoCtl, wFirm, firmCtl, gEq, gCol, exEq, exCol, voteCol, exPers, wEq, wCol, wFed, fall0, fall1, grown, grownText, mult, K: CONTROL, sepPressure: c.separatistPressure, bad: __sane(g) };
+    return { heldT, held0, pu0, unrest0, stab0, oldTerms, ctl, pu1, held1, ground1, unrest1, stab1, rel0, rel1, where1, adds, w1, text1, sup1, wAuto, autoUnheld, autoCtl, wFirm, firmCtl, gEq, gCol, exEq, exCol, voteCol, exPers, wEq, wCol, wUni, wFed, fall0, fall1, grown, grownText, mult, K: CONTROL, sepPressure: c.separatistPressure, bad: __sane(g) };
   })()`);
   const pt = (w, re) => (w.parts.find(x => re.test(x[0])) || [null, 0])[1];
   assert(!r.oldTerms && r.sepPressure === undefined, 'the nation-wide terms for unintegrated conquests and separatism are gone from unrest, legitimacy and stability');
@@ -5226,7 +5226,7 @@ test('control of the provinces (13g step 3): unrest, stability and separatism re
   assert(r.ctl < r.K.FULL && r.pu1 > 0.02 && r.pu1 > r.pu0 && r.held1 > r.held0, 'a fresh conquest of another people is partly ungoverned: ' + JSON.stringify([r.ctl, r.pu1, r.held1]));
   assert(r.adds, "the nation's ungoverned share is its provinces', by their people");
   assert(r.unrest1 > r.unrest0 && r.stab1 < r.stab0 && Math.abs(r.unrest1 - r.heldT * r.K.DISORDER) < 1e-9, 'unrest rises and the government sits less steadily by the share it does not hold: ' + JSON.stringify([r.unrest0, r.unrest1, r.stab0, r.stab1]));
-  assert(r.rel1 > r.rel0 && r.where1, 'the unrest of ungoverned land lies in the province that is weakly held: ' + JSON.stringify([r.rel0, r.rel1, r.where1]));
+  assert(r.rel1 > r.rel0 && r.where1, 'the unrest of ungoverned land lies in the province that is weakly held (it carries the most of that part): ' + JSON.stringify([r.rel0, r.rel1, r.where1]));
   assert(r.w1.ground > 0.01 && Math.abs(pt(r.w1, /Weak control/) - r.w1.ground * r.K.SEP_GROUND) < 1e-9 && /weak control/.test(r.text1), 'a separatist movement grows on the ungoverned share of its region, and says so: ' + JSON.stringify(r.w1) + r.text1);
   assert(r.sup1 > 10, 'its support climbs toward the target: ' + r.sup1);
   assert(r.wAuto.ground === 0 && r.autoUnheld === 0 && r.wAuto.target < r.w1.target - 5 && r.autoCtl <= r.K.AUTONOMY_CAP, 'an autonomous region is governed by its own rulers: no ungoverned ground, a cooler movement, though the centre holds less: ' + JSON.stringify([r.wAuto, r.autoCtl]));
@@ -5235,7 +5235,7 @@ test('control of the provinces (13g step 3): unrest, stability and separatism re
   assert(r.exEq === 0 && r.exCol > 0.5 && r.voteCol > 0.9 && r.gCol > r.gEq * 2, 'a colonial administration makes its people subjects, whatever the law at home: ' + JSON.stringify([r.exEq, r.exCol, r.voteCol, r.gEq, r.gCol]));
   assert(r.exPers > r.exCol, 'a harsher law at home still applies in the colony');
   assert(pt(r.wCol, /grievance/) > pt(r.wEq, /grievance/) + 5 && r.wCol.ground <= r.wEq.ground, 'their grievance feeds the separatists, while direct rule holds the land tighter: ' + JSON.stringify([r.wEq, r.wCol]));
-  assert(Math.abs(r.wFed.target - r.wEq.target * 0.5) < 1e-6, 'a federation answers half of every cause at home');
+  assert(Math.abs(r.wFed.target - r.wUni.target * 0.5) < 1e-6, 'a federation answers half of every cause at home: ' + JSON.stringify([r.wUni.target, r.wFed.target]));
   assert(r.fall1 >= r.K.SLIP && r.grown[0] === 'unrest' && /unrest has risen/.test(r.grownText[0]), 'control that falls stands below its level of the last year and names what has grown: ' + JSON.stringify([r.fall1, r.grown, r.grownText]));
   assert(!r.mult.length, 'no designation carries a separatism multiplier or a soldier rate: ' + r.mult.join(', '));
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
