@@ -8884,6 +8884,72 @@ test('eras as data: the 1950 era is complete, a game reads its era, and the era 
   assert(/^test\|/.test(t.split) && t.split !== 'no nation', 'a nation that breaks away keeps the era: ' + t.split);
 });
 
+test('spheres of influence: influence from debts, trade and ties; spheres and great powers earned; clients lean to their patron', () => {
+  const r = run(`(() => {
+    const g = createGame('sph', { size: 'small', countries: 12 });
+    for (let i = 0; i < 4; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive && c.overlord == null).sort((a, b) => b.gdp - a.gdp);
+    const P = alive[0], C = alive[alive.length - 1], R = alive[1];
+    const before = influenceOf(g, P.id, C.id);
+    // A debt: what C owes P counts, read from the loans payments.js records.
+    C.extDebt = C.extDebt || {}; C.extDebt[P.id] = (C.extDebt[P.id] || 0) + C.gdp * 0.2;
+    const debt = influenceOf(g, P, C, sphereCtx(g, true)).parts.debt;
+    // Trade: most of C's trade with P.
+    const S = sphereState(g); S.tv = {}; S.tv[spherePairKey(C.id, P.id)] = 1; S.tv[spherePairKey(C.id, R.id)] = 0.2;
+    // An alliance, and the same government.
+    if (!C.allies.includes(P.id)) { C.allies.push(P.id); P.allies.push(C.id); }
+    C.gov = P.gov;
+    const inf = influenceOf(g, P, C, sphereCtx(g, true));
+    let sum = 0; for (const k of SPHERE_PART_KEYS) sum += inf.parts[k];
+    const sizeOk = influenceOf(g, C, P, sphereCtx(g, true)).total === 0;
+    // The quarterly refresh puts C in P's sphere and earns the great powers.
+    const n = Math.max(3, Math.round(alive.length / 4));
+    S.accN = 0; refreshSpheres(g);
+    const patron = spherePatron(g, C.id), inSphere = sphereOf(g, P.id).includes(C.id);
+    const gp = greatPowers(g);
+    // Incumbency: a great power that falls just below the line keeps its rank.
+    const held = earnGreatPowers(g, S.of, gp);
+    // A war: C wants to stand by P, and hardly wants to fight it.
+    const T = alive.find(x => x.id !== P.id && x.id !== C.id && !C.allies.includes(x.id) && !atWarWith(g, x.id, P.id));
+    for (const x of g.countries) if (x.id !== C.id && x.id !== P.id) { x.allies = x.allies.filter(a => a !== C.id); }
+    g.blocs = [];
+    const war = declareWar(g, T.id, P.id);
+    const withP = entryWish(g, war, C, 'b');
+    C.allies = C.allies.filter(a => a !== P.id); P.allies = P.allies.filter(a => a !== C.id);
+    const withPnoAlly = entryWish(g, war, C, 'b');
+    // The patron defends its client when the client's side is losing.
+    endWar(g, war, 'white');
+    g.truces = {};
+    const w2 = declareWar(g, T.id, C.id);
+    for (const p of g.world.provinces) if (p.owner === C.id && p.id !== C.capital) p.occ = T.id;
+    const defend = entryWish(g, w2, P, 'b');
+    // Loans: a client asks its patron first.
+    const stake = sphereStake(g, P, C);
+    // Saves carry the spheres.
+    const h = deserializeGame(serializeGame(g));
+    const saved = h.spheres && h.spheres.of && h.spheres.of[C.id] && h.spheres.of[C.id].by === P.id && JSON.stringify(h.spheres.gp) === JSON.stringify(g.spheres.gp);
+    // A few years of a world run clean, with the trade table filled from real flows.
+    const g2 = createGame('sph2', { size: 'small', countries: 12 });
+    for (let i = 0; i < 36; i++) { tick(g2); g2.pending.length = 0; }
+    const tv = Object.keys(g2.spheres.tv).length, gp2 = greatPowers(g2).length, n2 = Math.max(3, Math.round(g2.countries.filter(c => c.alive && c.overlord == null).length / 4));
+    const any = g2.countries.some(c => c.alive && influencesOver(g2, c.id).length);
+    return { before: before.total, debt, sum: +sum.toFixed(6), raw: +inf.raw.toFixed(6), total: inf.total, size: inf.size, sizeOk, patron, P: P.id, inSphere, gpN: gp.length, n, held: held.length,
+      withP: withP && withP.w, why: withP && withP.why, withPnoAlly: withPnoAlly && withPnoAlly.w, defend: defend && defend.why, stake, saved, tv, gp2, n2, any, bad: __sane(g2) };
+  })()`);
+  assert(r.debt > 20, 'a debt of a fifth of the output to one power gives it a strong hold: ' + r.debt);
+  assert(r.sum === r.raw && r.total > r.before, 'influence is the sum of its parts: ' + [r.sum, r.raw, r.total, r.before]);
+  assert(r.sizeOk, 'a smaller nation has no influence over a larger one');
+  assert(r.patron === r.P && r.inSphere, 'a nation held by debt, trade, alliance and a kindred government is in that power\'s sphere');
+  assert(r.gpN === r.n && r.held === r.n, 'great powers are as many as before (a quarter, at least three): ' + [r.gpN, r.n, r.held]);
+  assert(r.withP > 0 && r.withPnoAlly > 0, 'a client wants to stand by its patron in a war, even without an alliance: ' + [r.withP, r.withPnoAlly]);
+  assert(r.defend && /sphere/.test(r.defend), 'a patron comes to the defence of a client that is losing: ' + r.defend);
+  assert(r.stake === 1, "a client is the patron's stake when it asks for a loan");
+  assert(r.saved, 'spheres and great powers travel in saves');
+  assert(r.tv > 0 && r.any, 'the trade table fills from the real weekly flows, and influence follows');
+  assert(r.gp2 === r.n2, 'a running world keeps the same number of great powers: ' + [r.gp2, r.n2]);
+  assert(!r.bad.length, r.bad.join('; '));
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);
