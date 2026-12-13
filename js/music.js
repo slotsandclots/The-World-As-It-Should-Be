@@ -45,7 +45,8 @@ const MUSIC_MOODS = {
 };
 
 function musicYear(game) {
-  if (!game || !Number.isFinite(game.startYear)) return 1950;
+  // With no game yet, the year a new game would start in (eras.js).
+  if (!game || !Number.isFinite(game.startYear)) return ERAS[DEFAULT_ERA].startYear;
   return game.startYear + Math.floor(yearsOf(game.month || 0));
 }
 
@@ -316,7 +317,7 @@ const MusicDeck = {
 
 const GameMusic = {
   ctx: null, out: null, wet: null, on: true, playing: false, timer: null, poll: null,
-  mood: { key: 'calm', why: 'no nation chosen yet' }, era: MUSIC_ERAS[3], year: 1950,
+  mood: { key: 'calm', why: 'no nation chosen yet' }, era: musicEra(ERAS[DEFAULT_ERA].startYear), year: ERAS[DEFAULT_ERA].startYear,
   pending: null, pendingSeen: 0,
   // Score state.
   step: 0, nextTime: 0, phrase: null, bar: 0, phrasesPlayed: 0,

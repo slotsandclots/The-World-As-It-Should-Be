@@ -228,6 +228,13 @@ function tipHtml(key) {
       if (gv.elections === 'free') h += `<div class="tt-row"><span>Next election</span><span>${Math.max(0, c.nextElection - g.month)} months</span></div>`;
       return h + '<div class="tt-note">Space pauses · 1–5 set the speed · N advances a month. The game autosaves every January.</div>';
     }
+    case 'services': {
+      if (typeof servicesSummary !== 'function') return '';
+      const S = servicesSummary(g, c);
+      let h = title('Services', pct(S.share) + ' of those at work');
+      for (const r of S.rows) h += `<div class="tt-row"><span>${esc(r.building)}</span><span>${fmtPop(r.hands)} at work · ${r.met < 0.95 ? `<span class="bad">${pct(r.met)} served</span>` : r.sold < 0.9 ? `<span class="warn">${pct(r.sold)} busy</span>` : 'all served'} · price ${pct(r.price)}</span></div>`;
+      return h + '<div class="tt-note">Shops, carriers, banks, doctors and servants work where the towns are, hire clerks and laborers, and sell only at home. People buy more of them as their incomes rise; farms, mines and factories hire carriers to move their goods.</div>';
+    }
     case 'growth': {
       if (typeof growthParts !== 'function') return '';
       const bd = growthParts(g, c);
@@ -281,11 +288,13 @@ function tipHtml(key) {
         h += `<div class="tt-row"><span>Trade openness / tariff</span><span>${pct(bd.tau)} / ${pct(bd.tariff)}</span></div>`;
         const ch = typeof goodChain === 'function' ? goodChain(gk) : null;
         if (ch) {
-          const made = ch.from.length ? ch.from.join(', ') : ch.res ? ch.res.toLowerCase() : 'the land';
+          const svc = ch.local && !BUILDINGS[PRODUCER_OF[gk]].power && BUILDINGS[PRODUCER_OF[gk]];
+          const made = svc ? Object.keys(svc.jobs).filter(k => k !== 'capitalists').map(k => POP_TYPES[k].name.toLowerCase()).join(' and ') + "'s work" + (ch.from.length ? ', with ' + ch.from.join(', ').toLowerCase() : '') : ch.from.length ? ch.from.join(', ') : ch.res ? ch.res.toLowerCase() : 'the land';
           const uses = [...ch.usedBy, ...ch.tiers.map(t => `people (${t} needs)`), ...(ch.state ? ['construction'] : [])];
           h += `<div class="tt-row"><span>Made from</span><span>${esc(made)}</span></div>`;
           if (uses.length) h += `<div class="tt-row"><span>Used by</span><span>${esc(uses.join(', '))}</span></div>`;
           if (ch.boost) h += `<div class="tt-row"><span>Yield it adds</span><span>+${Math.round(ch.boost * 100)}% where supplied</span></div>`;
+          if (ch.local) h += `<div class="tt-row"><span>Trade</span><span>a service: done at home, never bought or sold abroad, never stocked</span></div>`;
         }
         return h + `<div class="tt-note">${bd.producer ? `Produced by ${esc(bd.producer)}. ` : ''}Prices rise weekly when demand exceeds supply and converge toward the world price according to trade openness.</div>`;
       }
@@ -546,17 +555,43 @@ const UI = {
     });
     setStyle(savedStyle);
 
+    // Three views share the map: the flat map in 2D, the 3D tabletop, and the globe (js/globe.js), which is
+    // drawn by the 3D map and only for worlds that go round a ball (Earth). `on` is the flat view the
+    // player keeps (2D or 3D); the globe, when asked for, shows in its place and gives it back when left.
     let on = true;
     try { on = localStorage.getItem('map3d') !== 'off'; } catch (e) { /* private window */ }
-    const set = v => {
-      App.map3d.setActive(v);
-      if (btn) { btn.textContent = v ? '2D' : '3D'; btn.title = v ? 'Flat map' : '3D map'; }
-      if (styleBtn) styleBtn.classList.toggle('hidden', !v);
-      try { localStorage.setItem('map3d', v ? 'on' : 'off'); } catch (e) { /* private window */ }
+    const globe = App.map3d.globe, globeBtn = $('#map-globe');
+    const sync = redraw => {
+      const g = !!(globe && globe.on);
+      if (App.map3d.active !== (on || g)) App.map3d.setActive(on || g);
+      // The 2D/3D button names the flat view a click goes to; from the globe, the one it was left for.
+      const to3d = g ? on : !on;
+      if (btn) { btn.textContent = to3d ? '3D' : '2D'; btn.title = to3d ? '3D map' : 'Flat map'; }
+      if (styleBtn) styleBtn.classList.toggle('hidden', !on || g);
+      if (globeBtn) {
+        globeBtn.classList.toggle('hidden', !globe);
+        globeBtn.classList.toggle('active', g);
+        globeBtn.setAttribute('aria-pressed', g ? 'true' : 'false');
+        globeBtn.disabled = !!globe && !globe.available && !!App.game;
+        globeBtn.title = g ? 'The globe is showing. Click for the flat map'
+          : globeBtn.disabled ? 'The globe shows Earth maps. Generated worlds keep the flat map for now'
+            : 'The globe: the world on a ball you can spin (drag to turn it, scroll to zoom)';
+      }
+      if (redraw === false) return;
       if (App.game) App.redraw(); else this.drawLabels();
     };
-    if (btn) btn.addEventListener('click', () => set(!App.map3d.active));
-    set(on);
+    const set = v => {
+      // Leaving the globe by this button goes to the flat view it names; otherwise it flips 2D and 3D.
+      if (globe && globe.on) globe.want(false); else on = v;
+      try { localStorage.setItem('map3d', on ? 'on' : 'off'); } catch (e) { /* private window */ }
+      sync();
+    };
+    if (btn) btn.addEventListener('click', () => set(!on));
+    if (globeBtn && globe) globeBtn.addEventListener('click', () => { globe.want(!globe.on); sync(); });
+    // A new world may or may not go on a ball: the globe tells the buttons when it comes or goes.
+    // The world's own redraw follows.
+    if (globe) globe.onChange = () => sync(false);
+    sync();
   },
 
   drawLabels() {
@@ -1203,7 +1238,7 @@ const UI = {
       case 'posture': { const r = setPosture(g, +ds.war, ds.p); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'mobilize': { const r = setMobilized(g, this.player(), ds.on === '1'); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'default': { const pc = this.player(); const r = pc.debt && pc.debt.crisis > 0 ? answerDebtCrisis(g, pc, 'default') : playerDefault(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
-      case 'refaid': { const r = setRefugeeAid(g, this.player(), ds.k, ds.v === 'auto' ? null : ds.v === '1'); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
+      case 'refaid': { const r = setRefugeeAid(g, this.player(), ds.k, ds.v === 'auto' ? null : ds.k === 'refAidKind' ? ds.v : ds.v === '1'); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'refstance': { const r = setRefugeeStance(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'removal': {
         const pc = this.player(), pv = removalPreview(g, pc, ds.k, g.world.provinces[+ds.p], +ds.cu);
@@ -1280,6 +1315,7 @@ const UI = {
       case 'release': this.showReleaseModal(+ds.core); return;
       case 'coalition': { const r = coalitionAction(g, ds.p, ds.a); this.track('coalition:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'expedition': { const r = sendExpedition(g, +ds.prov, ds.size); this.track('expedition:' + ds.size, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'reinforcegarrison': { const r = reinforceGarrison(g, +ds.prov); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'recallgarrison': { const r = withdrawGarrison(g, +ds.prov, +ds.share); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'buildline': { const r = orderLine(g, ds.kind, +ds.prov); this.track('buildline:' + ds.kind, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'designate': { const r = setDesignation(g, +ds.prov, ds.key || null); this.track('designate:' + (ds.key || 'none'), r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
@@ -1469,6 +1505,8 @@ const UI = {
 
   processPending() {
     const g = App.game;
+    // The player's big moments, from the chronicle (js/vignettes.js): they play over whatever comes next.
+    if (g && typeof Vignettes !== 'undefined') Vignettes.check(g);
     if (!g || this.modalOpen()) return;
     const { toasts, next } = takePending(g);
     for (const t of toasts) this.toast(t.text, t.kind);

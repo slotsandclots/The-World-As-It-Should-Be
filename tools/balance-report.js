@@ -30,10 +30,52 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
     const startPrices = {}; const priceSeries = {}; const infl = [], rates = [], creditGdp = [], conf = [];
     const revSamples = [], figCount = [], famousCount = [];
     let metV = 0, wantV = 0, tradeV = 0, outV = 0, squeezed = 0, squeezeOf = 0, squeezedHalf = 0, sqSpell = {}, sqLongest = 0;
+    // Design rule 10 (ROADMAP.md): industry and technology make nations different. Once a year each
+    // nation gets an industrial score: the share of its workforce (everyone employed in buildings, plus
+    // the subsistence peasants) working in factories (kind 'Industry'), plus half the share of
+    // technologies it knows. The thirds are split at year 30 (or the last year of a shorter run).
+    const D10_YEAR = Math.min(30, ${YEARS});
+    const d10Jobs = b => { const def = BUILDINGS[b.t]; const j = typeof jobsOf === 'function' ? jobsOf(b) : def.jobs; return typeof j === 'number' ? j : Object.values(j || {}).reduce((a, x) => a + x, 0); };
+    const d10Score = () => {
+      const fac = {}, all = {}, mach = {}, facLv = {};
+      for (const p of g.world.provinces) {
+        if (p.owner == null) continue;
+        for (const b of p.buildings) {
+          const def = BUILDINGS[b.t]; if (!def) continue;
+          const emp = d10Jobs(b) * b.level * b.active * (b.staff == null ? 1 : b.staff);
+          all[p.owner] = (all[p.owner] || 0) + emp;
+          if (def.kind === 'Industry') { fac[p.owner] = (fac[p.owner] || 0) + emp; facLv[p.owner] = (facLv[p.owner] || 0) + b.level; if ((b.m || 0) > 0) mach[p.owner] = (mach[p.owner] || 0) + b.level; }
+        }
+      }
+      const out = {};
+      for (const c of g.countries) {
+        if (!c.alive) continue;
+        const work = (all[c.id] || 0) + ((c.econ.N && c.econ.N.peasants) || 0);
+        const facShare = (fac[c.id] || 0) / Math.max(1, work), techShare = ((c.research && c.research.done.length) || 0) / Math.max(1, TECH_KEYS.length);
+        out[c.id] = { score: facShare + 0.5 * techShare, facShare, techShare, facLv: facLv[c.id] || 0, mach: mach[c.id] || 0 };
+      }
+      return out;
+    };
+    const d10Thirds = sc => { const ids = Object.keys(sc).map(Number).sort((x, y) => sc[y].score - sc[x].score); const n3 = Math.max(1, Math.floor(ids.length / 3)); return { top: ids.slice(0, n3), bot: ids.slice(ids.length - n3) }; };
+    let d10Now = d10Thirds(d10Score()), d10Years = 0, d10 = null;
+    let d10Pc = {}, d10PcN = {};
+    const d10Wars = {}, d10WarEnds = [];
     for (let m = 0; m < months; m++) {
       tick(g); g.pending.length = 0;
       for (const w of g.wars) if (warStart[w.id] == null) warStart[w.id] = g.month;
       for (const id in warStart) if (warStart[id] >= 0 && !g.wars.some(w => w.id === +id)) { warLen.push(g.month - warStart[id]); warStart[id] = -1; }
+      // Rule 10, wars: the leaders of each side when the war began; at its end the side that held more of
+      // the other's provinces (war.gainsA / gainsB, the verdict endWar announces) is the winner.
+      for (const w of g.wars) if (!d10Wars[w.id] && !w.civil && !w.secession && !w.independence && w.a.length && w.b.length) { const A = g.countries[w.a[0]], B = g.countries[w.b[0]]; d10Wars[w.id] = { w, a: A.id, b: B.id, popRatio: Math.max(A.pop, B.pop) / Math.max(1, Math.min(A.pop, B.pop)) }; }
+      for (const id in d10Wars) {
+        const r = d10Wars[id]; if (r.done || g.wars.includes(r.w)) continue;
+        r.done = true;
+        const top = new Set(d10Now.top), bot = new Set(d10Now.bot);
+        const ind = top.has(r.a) && bot.has(r.b) ? 'a' : top.has(r.b) && bot.has(r.a) ? 'b' : null;
+        if (!ind) continue;
+        const win = r.w.gainsA > r.w.gainsB ? 'a' : r.w.gainsB > r.w.gainsA ? 'b' : null;
+        d10WarEnds.push({ decided: !!win, indWon: win === ind, similar: r.popRatio <= 2 });
+      }
       if (g.month % 12 === 0) for (const c of g.countries) if (c.alive && c.migYear && c.pop > 0) migrants += c.migYear.in / c.pop;
       for (const c of g.countries) {
         if (!c.alive) continue;
@@ -48,9 +90,38 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
         mwOn.push(c.econ.minWage ? 1 : 0); if (c.econ.minWage) mwLift.push(c.econ.minWage.lifted);
         // Annual totals of real output, as statistics offices measure them; years with a war or a regime change are flagged.
         const a = accY[c.id] || (accY[c.id] = { y: 0, pop: 0, war: false, gov: c.gov });
+        d10Pc[c.id] = (d10Pc[c.id] || 0) + (c.econ.gdpRealM || c.econ.gdpM) * 1000 / Math.max(1, c.pop); d10PcN[c.id] = (d10PcN[c.id] || 0) + 1;
         a.y += c.econ.gdpRealM || c.econ.gdpM; a.pop += c.pop; if (isAtWar(g, c.id)) a.war = true; if (c.gov !== a.gov) a.reg = true;
         if (g.month % 12 === 0) { revSamples.push(c.revanchism || 0); figCount.push((c.figures || []).length); famousCount.push((c.figures || []).filter(f => f.renown >= 50).length); }
         if (g.month % 12 === 0) { (yearGdp[c.id] = yearGdp[c.id] || []).push({ gdp: a.y, pc: a.y / Math.max(1, a.pop), prov: c.provinceCount, calm: !a.war && !a.reg }); accY[c.id] = { y: 0, pop: 0, war: false, gov: c.gov }; if (g.month > 60) { infl.push(inflationYoY(c)); rates.push(c.econ.rate || 0); creditGdp.push((c.econ.credit || 0) / Math.max(1, (c.econ.gdpRealM || c.econ.gdpM) * 12)); conf.push(c.econ.conf || 1); } }
+      }
+      if (g.month % 12 === 0) {
+        // Rule 10, once a year: new thirds, and at year 30 the measurements.
+        d10Years++;
+        const sc = d10Score();
+        d10Now = d10Thirds(sc);
+        if (d10Years === D10_YEAR) {
+          const alive = g.countries.filter(c => c.alive);
+          // Army strength per soldier: strength(c) (sim.js; the army's fighting power from arms, technology,
+          // generals, command, stability and the officers' loyalty, over army / 1000) × 1000 / army.
+          const row = c => ({ pc: d10Pc[c.id] / Math.max(1, d10PcN[c.id]), sps: c.army > 0 ? strength(c) * 1000 / c.army : null });
+          const avgOf = (ids, k) => { const v = ids.map(id => row(g.countries[id])[k]).filter(x => x != null && isFinite(x)); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
+          const machOf = ids => { let m = 0, l = 0; for (const id of ids) { m += sc[id].mach; l += sc[id].facLv; } return l > 0 ? m / l : 0; };
+          // Spearman rank correlation of the industrial score with the great-power score (greatPowers in
+          // worldwar.js: strength and GDP, each against the strongest) and with GDP.
+          const rank = v => { const o = v.map((x, i) => [x, i]).sort((p, q) => p[0] - q[0]), r = []; for (let i = 0; i < o.length;) { let j = i; while (j + 1 < o.length && o[j + 1][0] === o[i][0]) j++; for (let k = i; k <= j; k++) r[o[k][1]] = (i + j) / 2; i = j + 1; } return r; };
+          const pearson = (x, y) => { const n = x.length; if (n < 3) return 0; const mx = x.reduce((a, b) => a + b, 0) / n, my = y.reduce((a, b) => a + b, 0) / n; let a = 0, bx = 0, by = 0; for (let i = 0; i < n; i++) { a += (x[i] - mx) * (y[i] - my); bx += (x[i] - mx) ** 2; by += (y[i] - my) ** 2; } return bx > 0 && by > 0 ? a / Math.sqrt(bx * by) : 0; };
+          const spearman = (x, y) => pearson(rank(x), rank(y));
+          let ms = 0.001, mg = 0.001; for (const c of alive) { ms = Math.max(ms, strength(c)); mg = Math.max(mg, c.gdp); }
+          const S = alive.map(c => sc[c.id].score);
+          d10 = { year: d10Years, n: alive.length,
+            indPc: avgOf(d10Now.top, 'pc'), agrPc: avgOf(d10Now.bot, 'pc'), indSps: avgOf(d10Now.top, 'sps'), agrSps: avgOf(d10Now.bot, 'sps'),
+            indScore: d10Now.top.reduce((t, id) => t + sc[id].score, 0) / d10Now.top.length, agrScore: d10Now.bot.reduce((t, id) => t + sc[id].score, 0) / d10Now.bot.length,
+            indFac: d10Now.top.reduce((t, id) => t + sc[id].facShare, 0) / d10Now.top.length, agrFac: d10Now.bot.reduce((t, id) => t + sc[id].facShare, 0) / d10Now.bot.length,
+            machAll: machOf(alive.map(c => c.id)), machInd: machOf(d10Now.top), machAgr: machOf(d10Now.bot),
+            rhoGp: spearman(S, alive.map(c => strength(c) / ms + c.gdp / mg)), rhoGdp: spearman(S, alive.map(c => c.gdp)) };
+        }
+        d10Pc = {}; d10PcN = {};
       }
       if (g.worldMarket && g.worldMarket.prices) for (const k in GOODS) { const p = g.worldMarket.prices[k]; if (p != null) (priceSeries[k] = priceSeries[k] || []).push(p / GOODS[k].base); }
     }
@@ -95,6 +166,7 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
     const electionLines = L.filter(n => n.kind === 'election' && /election:/.test(n.text));
     return {
       seed: ${JSON.stringify(seed)}, model: ${JSON.stringify(model)}, msPerMonth: +ms.toFixed(1),
+      refAid: g.stats.refAid || null,
       regimeChanges: g.stats.regimeChanges, regimeBids: (g.stats.regimeBids || {}).started || 0, regimeBidsWon: (g.stats.regimeBids || {}).won || 0, regimeBidsFled: Math.round((g.stats.regimeBids || {}).fled || 0), regimeBidsCarried: (g.stats.regimeBids || {}).carried || 0, removalOps: (g.stats.removals || {}).started || 0, removalDead: Math.round((g.stats.removals || {}).dead || 0), removalFled: Math.round((g.stats.removals || {}).fled || 0), removalRefused: (g.stats.removals || {}).refused || 0, wars: g.stats.wars, budgetsPassed: g.stats.budgetsPassed || 0, budgetsFailed: g.stats.budgetsFailed || 0, budgetsForced: g.stats.budgetsForced || 0, budgetDeals: g.stats.budgetDeals || 0, budgetPromises: g.stats.budgetPromises || 0, lawPromises: g.stats.lawPromises || 0, lawDeals: g.stats.lawDeals || 0, budgetFalls: g.stats.budgetFalls || 0, snapElections: g.stats.snapElections || 0, snapWon: g.stats.snapWon || 0, snapLost: g.stats.snapLost || 0, warMonthsMean: +mean(warLen).toFixed(1),
       capitulations: count(/capitulates/), negotiatedPeace: count(/negotiated peace/),
       elections: electionLines.length, hung: electionLines.filter(n => /short of a majority/.test(n.text)).length,
@@ -110,7 +182,10 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
       inflation: +(mean(infl) * 100).toFixed(2), inflationSd: +(sd(infl) * 100).toFixed(2), hyperinflation: infl.filter(x => x > 0.5).length, deflationShare: +(infl.filter(x => x < 0).length / Math.max(1, infl.length)).toFixed(3), rate: +(mean(rates) * 100).toFixed(2),
       unifications: count(/ unite: /), uni: +(mean(alive.map(c => c.uni || 0)) * 100).toFixed(1),
       currentMax: +mean(alive.map(c => Math.max(...Object.values(c.currents || { a: 0 })))).toFixed(3),
-      gini: +mean(alive.map(c => c.gini || 0)).toFixed(3), pensionShare: +(mean(alive.map(c => c.econ.pensionShare || 0)) * 100).toFixed(1), welfare: +mean(alive.map(c => c.policy.welfare || 0)).toFixed(2), pensionLaw: +mean(alive.map(c => ['none', 'contributory', 'state'].indexOf((c.laws && c.laws.pensions) || 'none'))).toFixed(2), uiLaw: +mean(alive.map(c => ['none', 'basic', 'generous'].indexOf((c.laws && c.laws.unemployment) || 'none'))).toFixed(2), literacy: +(mean(alive.map(c => c.econ.literacy || 0)) * 100).toFixed(1), healthSpend: +mean(alive.map(c => c.policy.health || 0)).toFixed(2), eduSpend: +mean(alive.map(c => c.policy.education || 0)).toFixed(2), healthLaw: +mean(alive.map(c => ['private', 'insurance', 'public'].indexOf((c.laws && c.laws.healthcare) || 'private'))).toFixed(2), schoolLaw: +mean(alive.map(c => ['church', 'primary', 'secondary'].indexOf((c.laws && c.laws.schooling) || 'church'))).toFixed(2),
+      gini: +mean(alive.map(c => c.gini || 0)).toFixed(3),
+      // Services (14m step 1): the share of those at work who work in services, overall and in the richest and poorest thirds by output per head.
+      ...(() => { const r = alive.filter(c => c.pop > 0).map(c => [c.econ.gdpRealM / c.pop, c.econ.serviceShare || 0]).sort((a, b) => b[0] - a[0]), n = Math.max(1, Math.floor(r.length / 3));
+        return { svcShare: +(mean(r.map(x => x[1])) * 100).toFixed(2), svcRich: +(mean(r.slice(0, n).map(x => x[1])) * 100).toFixed(2), svcPoor: +(mean(r.slice(-n).map(x => x[1])) * 100).toFixed(2) }; })(), pensionShare: +(mean(alive.map(c => c.econ.pensionShare || 0)) * 100).toFixed(1), welfare: +mean(alive.map(c => c.policy.welfare || 0)).toFixed(2), pensionLaw: +mean(alive.map(c => ['none', 'contributory', 'state'].indexOf((c.laws && c.laws.pensions) || 'none'))).toFixed(2), uiLaw: +mean(alive.map(c => ['none', 'basic', 'generous'].indexOf((c.laws && c.laws.unemployment) || 'none'))).toFixed(2), literacy: +(mean(alive.map(c => c.econ.literacy || 0)) * 100).toFixed(1), healthSpend: +mean(alive.map(c => c.policy.health || 0)).toFixed(2), eduSpend: +mean(alive.map(c => c.policy.education || 0)).toFixed(2), healthLaw: +mean(alive.map(c => ['private', 'insurance', 'public'].indexOf((c.laws && c.laws.healthcare) || 'private'))).toFixed(2), schoolLaw: +mean(alive.map(c => ['church', 'primary', 'secondary'].indexOf((c.laws && c.laws.schooling) || 'church'))).toFixed(2),
       minorityLeague: count(/Minority Rights League/),
       urbanShare: +(mean(alive.map(c => c.urbanShare || 0)) * 100).toFixed(1), slumShare: +(mean(alive.map(c => c.slumShare || 0)) * 100).toFixed(2),
       rentBurden: +(mean(alive.map(c => c.rentBurden || 0)) * 100).toFixed(2), elderly: +(mean(alive.map(c => c.elderly || 0)) * 100).toFixed(1),
@@ -133,11 +208,20 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
       uprisingsCrushed: count(/ crushes the .* uprising/), uprisingsNegotiated: count(/ negotiates with the /),
       civilWars: count(/^CIVIL WAR in /), civilReunifications: count(/ wins the .* Civil War and reunites /),
       civilSplits: count(/ ends in a lasting split:/), secessionWars: count(/^WAR OF SECESSION!/),
+      d10, d10Wars: { n: d10WarEnds.length, decided: d10WarEnds.filter(x => x.decided).length, indWon: d10WarEnds.filter(x => x.decided && x.indWon).length,
+        similarDecided: d10WarEnds.filter(x => x.decided && x.similar).length, similarIndWon: d10WarEnds.filter(x => x.decided && x.similar && x.indWon).length },
+      // Great-power crises (16b): how many, how they ended, and the governments that fell after backing down.
+      ...(() => { const S = g.stats.gpCrises || {}, ch = g.chronicle || [];
+        const falls = ch.filter(r => r.t === 'backDown').filter(b => ch.some(r => r.t === 'regime' && r.a[0] === b.a[0] && r.m > b.m && r.m <= b.m + 24)).length;
+        return { gpCrises: S.opened || 0, gpCrisisKin: S.kin || 0, gpCrisisDebt: S.debt || 0, gpConferences: S.conference || 0, gpBackDowns: (S.backDownA || 0) + (S.backDownB || 0), gpYielded: S.yielded || 0, gpCrisisWars: S.war || 0, gpBackDownFalls: falls }; })(),
       // Claiming unclaimed land (14f step 2): how much was settled, what it cost the soldiers and the people there.
       ...(() => { const C = (g.chronicle || []).filter(r => (r.t === 'colonized' && r.a.length === 1) || r.t === 'expedition'); const ok = C.filter(r => r.t === 'colonized');
         return { unclaimedSettled: free0 ? +((free0 - g.world.provinces.filter(p => p.owner < 0).length) / free0 * 100).toFixed(1) : 0, colonyClaims: ok.length, colonyFailed: C.length - ok.length,
           colonyKilled: Math.round((g.stats.colonyTakeKilled || 0) + (g.stats.colonyHeldKilled || 0)), colonyHeldKilled: Math.round(g.stats.colonyHeldKilled || 0),
-          colonySoldiersLost: Math.round(g.stats.colonySoldiersDead || 0), colonyDisputes: (g.chronicle || []).filter(r => r.t === 'claimDispute').length }; })(),
+          colonySoldiersLost: Math.round(g.stats.colonySoldiersDead || 0), colonyDisputes: (g.chronicle || []).filter(r => r.t === 'claimDispute').length,
+          // The people already there (14f step 3): risings, land taken back, states founded, those who fled.
+          colonyRisings: g.stats.colonyRisings || 0, colonyRisingsCrushed: g.stats.colonyRisingsCrushed || 0, colonyRisingsSettled: g.stats.colonyRisingsSettled || 0, colonyLost: g.stats.colonyLost || 0,
+          peopleStates: g.stats.peopleStates || 0, colonyFled: Math.round(g.stats.colonyFled || 0), colonyRisingKilled: Math.round(g.stats.colonyRisingKilled || 0), colonyReliefs: g.stats.colonyReliefs || 0 }; })(),
     };
   })()`);
   worlds.push(w);
@@ -146,17 +230,19 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
 
 const NUM = ['regimeChanges', 'regimeBids', 'regimeBidsWon', 'regimeBidsFled', 'regimeBidsCarried', 'removalOps', 'removalDead', 'removalFled', 'removalRefused', 'wars', 'warMonthsMean', 'capitulations', 'negotiatedPeace', 'elections', 'hung', 'lawsAdopted', 'referendums', 'survivors',
   'unclaimedSettled', 'colonyClaims', 'colonyFailed', 'colonyKilled', 'colonyHeldKilled', 'colonySoldiersLost', 'colonyDisputes',
+  'colonyRisings', 'colonyRisingsCrushed', 'colonyRisingsSettled', 'colonyLost', 'peopleStates', 'colonyFled', 'colonyRisingKilled', 'colonyReliefs',
   'uprisingsCrushed', 'uprisingsNegotiated', 'civilWars', 'civilReunifications', 'civilSplits', 'secessionWars',
-  'growthMean', 'growthSd', 'growthTotalSd', 'calmFalling', 'recessionShare', 'depressions', 'priceCV', 'priceRange', 'sol', 'inequality', 'unemployment', 'unemploymentMax', 'minWageOn', 'minWageLifted', 'inflation', 'inflationSd', 'deflationShare', 'hyperinflation', 'rate', 'creditGdp', 'confidence', 'bankingCrises', 'bankBailouts', 'bankNationalized', 'bankLetFail', 'pricesPaid', 'promisesBroken', 'billsForced', 'budgetsPassed', 'budgetsFailed', 'budgetsForced', 'budgetDeals', 'budgetPromises', 'lawPromises', 'lawDeals', 'budgetFalls', 'snapElections', 'snapWon', 'snapLost', 'bankruptcyWaves', 'sovDefaults', 'debtCuts', 'debtPrinting', 'debtCrises', 'stateDebt', 'unifications', 'uni', 'currentMax', 'gini', 'pensionShare', 'welfare', 'pensionLaw', 'uiLaw', 'literacy', 'healthSpend', 'eduSpend', 'healthLaw', 'schoolLaw', 'minorityLeague', 'urbanShare', 'slumShare', 'rentBurden', 'elderly', 'popGrowth', 'minorityStart', 'minorityEnd', 'grievance', 'immigration', 'claimWars', 'claimsHeld', 'stability', 'crisisShare', 'worldWars', 'worldWarMonths', 'joinedLate', 'separatePeace', 'revengeWars', 'demagogues', 'stabInBack', 'mythSeeded', 'demagoguesInPower', 'enablingActs', 'treatiesBroken', 'axisPacts', 'revanchismMean', 'revanchismHigh', 'payCrises', 'goldAttacks', 'parityHeld', 'leftGold', 'fxCrises', 'foreignDefaults', 'squeezedShare', 'squeezedHalf', 'squeezeSpell', 'demandMet', 'tradeShare', 'extDebt', 'figures', 'famous', 'worksPublished', 'msPerMonth'];
+  'growthMean', 'growthSd', 'growthTotalSd', 'calmFalling', 'recessionShare', 'depressions', 'priceCV', 'priceRange', 'sol', 'inequality', 'unemployment', 'unemploymentMax', 'minWageOn', 'minWageLifted', 'inflation', 'inflationSd', 'deflationShare', 'hyperinflation', 'rate', 'creditGdp', 'confidence', 'bankingCrises', 'bankBailouts', 'bankNationalized', 'bankLetFail', 'pricesPaid', 'promisesBroken', 'billsForced', 'budgetsPassed', 'budgetsFailed', 'budgetsForced', 'budgetDeals', 'budgetPromises', 'lawPromises', 'lawDeals', 'budgetFalls', 'snapElections', 'snapWon', 'snapLost', 'bankruptcyWaves', 'sovDefaults', 'debtCuts', 'debtPrinting', 'debtCrises', 'stateDebt', 'unifications', 'uni', 'currentMax', 'gini', 'pensionShare', 'welfare', 'pensionLaw', 'uiLaw', 'literacy', 'healthSpend', 'eduSpend', 'healthLaw', 'schoolLaw', 'minorityLeague', 'urbanShare', 'slumShare', 'rentBurden', 'elderly', 'popGrowth', 'minorityStart', 'minorityEnd', 'grievance', 'immigration', 'claimWars', 'claimsHeld', 'gpCrises', 'gpCrisisKin', 'gpCrisisDebt', 'gpConferences', 'gpBackDowns', 'gpYielded', 'gpCrisisWars', 'gpBackDownFalls', 'stability', 'crisisShare', 'worldWars', 'worldWarMonths', 'joinedLate', 'separatePeace', 'revengeWars', 'demagogues', 'stabInBack', 'mythSeeded', 'demagoguesInPower', 'enablingActs', 'treatiesBroken', 'axisPacts', 'revanchismMean', 'revanchismHigh', 'payCrises', 'goldAttacks', 'parityHeld', 'leftGold', 'fxCrises', 'foreignDefaults', 'squeezedShare', 'squeezedHalf', 'squeezeSpell', 'demandMet', 'tradeShare', 'extDebt', 'figures', 'famous', 'worksPublished', 'msPerMonth'];
 const LABEL = {
   regimeChanges: 'Regime changes / world', regimeBids: 'Bids to remake the state / world', regimeBidsWon: 'Bids that succeeded / world', regimeBidsFled: 'People who left after a bid / world', regimeBidsCarried: 'Bids started by events, movements, refusals / world', removalOps: 'Deportation, expulsion, massacre operations / world', removalDead: 'Dead in those operations / world', removalFled: 'Fled ahead of them / world', removalRefused: 'Operations the officers refused / world', wars: 'Wars / world', warMonthsMean: 'War length (months)', capitulations: 'Capitulations', negotiatedPeace: 'Negotiated peaces',
   unclaimedSettled: 'Unclaimed land settled, %', colonyClaims: 'Provinces claimed / world', colonyFailed: 'Expeditions driven out / world', colonyKilled: 'People killed taking land / world', colonyHeldKilled: '... of them holding it after / world', colonySoldiersLost: 'Soldiers dead taking and holding it', colonyDisputes: 'Claim disputes / world',
+  colonyRisings: 'Colony risings / world', colonyRisingsCrushed: '... broken by the garrison', colonyRisingsSettled: '... ended by citizenship or autonomy', colonyLost: 'Colonies taken back by their people / world', peopleStates: 'States founded by colonized peoples / world', colonyFled: 'People who fled colonies / world', colonyRisingKilled: 'Killed in colony risings / world', colonyReliefs: 'Relief columns sent / world',
   uprisingsCrushed: 'Uprisings crushed / world', uprisingsNegotiated: 'Uprisings negotiated / world', civilWars: 'Civil wars / world', civilReunifications: 'Civil war reunifications / world', civilSplits: 'Civil war lasting splits / world', secessionWars: 'Wars of secession / world',
   elections: 'Free elections', hung: 'Hung parliaments', lawsAdopted: 'Laws adopted', referendums: 'Referendum news', survivors: 'Nations surviving (of 14)',
   growthMean: 'GDP per person growth, mean %/yr', growthSd: 'GDP per person growth, std dev (pp)', growthTotalSd: 'Total GDP growth std dev, incl. borders', calmFalling: 'Calm years with falling GDP/person (target <0.2)', recessionShare: 'Share of nation-years with falling GDP/person', depressions: 'Depressions (GDP/person >10% below peak)',
   priceCV: 'World price volatility (CV)', priceRange: 'World price max/min ratio', sol: 'Living standard (end)', inequality: 'Upper/lower living standard',
-  inflation: 'Inflation, mean %/yr', inflationSd: 'Inflation, std dev (pp)', deflationShare: 'Share of nation-years with deflation', hyperinflation: 'Nation-years above 50% inflation', rate: 'Interest rate, mean %', creditGdp: 'Private debt, % of GDP', confidence: 'Business confidence, mean', bankingCrises: 'Banking crises / world', bankBailouts: 'Banks bailed out / world', bankNationalized: 'Banks nationalized / world', bankLetFail: 'Banks left to fail / world', pricesPaid: 'Interest groups\' prices paid / world', promisesBroken: 'Promises broken / world', billsForced: 'Bills forced through / world', budgetsPassed: 'Budgets passed / world', budgetsFailed: 'Budgets voted down / world', budgetsForced: 'Budgets forced through / world', budgetDeals: 'Parties won over for a budget / world', budgetPromises: 'Won over by a promise for a budget / world', lawPromises: 'Won over by a promise for a law reform / world', lawDeals: 'Won over with money for a law reform / world', budgetFalls: 'Governments fallen over a budget / world', snapElections: 'Early elections called by AI governments / world', snapWon: 'Early elections won with a majority / world', snapLost: 'Early elections that cost the majority / world', bankruptcyWaves: 'Bankruptcy waves / world', sovDefaults: 'Sovereign defaults / world', debtCuts: 'Debt crises answered with cuts / world', debtPrinting: 'Debt crises answered by printing / world', debtCrises: 'Sovereign debt crises / world', stateDebt: 'State debt, % of GDP (end)', unifications: 'Peaceful unifications / world', uni: 'University-educated, % (end)', currentMax: 'Strongest idea from abroad, mean (0-1)', gini: 'Income inequality (Gini)', pensionShare: 'Pensions, % of welfare (end)', welfare: 'Welfare spending, % of GDP (end)', pensionLaw: 'Pensions law rung, 0-2 (end)', uiLaw: 'Unemployment insurance rung, 0-2 (end)', literacy: 'Literacy, % (end)', healthSpend: 'Health spending, % of GDP (end)', eduSpend: 'Education spending, % of GDP (end)', healthLaw: 'Health care law rung, 0-2 (end)', schoolLaw: 'Schooling law rung, 0-2 (end)', minorityLeague: 'Minority Rights League news', urbanShare: 'City dwellers, % of people (end)', slumShare: 'In slums, % of people (end)', rentBurden: 'Excess rent, % of urban income', elderly: 'Elderly, % of people (end)', popGrowth: 'World population growth, %/yr',
-  minorityStart: 'Minorities, % of people (start)', minorityEnd: 'Minorities, % of people (end)', grievance: 'Minority grievance (x100)', immigration: 'Immigration, % of pop per year', claimWars: 'Wars to bring our people home', worldWars: 'World wars / world', worldWarMonths: 'World war length (months, if any)', joinedLate: 'Nations joining wars in progress', separatePeace: 'Separate peaces', revengeWars: 'Wars of revenge', demagogues: 'Demagogues rising', stabInBack: 'Stab-in-the-back crises', mythSeeded: 'Defeats with an undefeated army', demagoguesInPower: 'Demagogues coming to power', enablingActs: 'Enabling acts passed', treatiesBroken: 'Disarmament treaties broken', axisPacts: 'Revisionist pacts founded', revanchismMean: 'Revanchism, mean (0-1)', revanchismHigh: 'Share of nation-years revanchism > 0.4', payCrises: 'Balance-of-payments crises / world', goldAttacks: 'Attacks on gold parities / world', parityHeld: 'Gold parities defended / world', leftGold: 'Nations leaving gold / world', fxCrises: 'Currency crises (floating) / world', foreignDefaults: 'Defaults on foreign debt / world', squeezedShare: 'Share of nation-months with imports cut >10%', squeezedHalf: 'Share of nation-months with imports cut by half+', demandMet: 'Goods wanted that were had, % (at world prices)', tradeShare: 'Imports, % of output', squeezeSpell: 'Longest spell of imports cut by half+ (months)', extDebt: 'Foreign debt, % of GDP (end)', figures: 'Notable figures per nation', famous: 'Famous figures (renown 50+) / nation', worksPublished: 'Works published (in the news) / world', claimsHeld: 'Provinces claimed by nationalists (end)', unemployment: 'Unemployment, mean %', unemploymentMax: 'Unemployment, worst %', minWageOn: 'Share of nation-months with a minimum wage', minWageLifted: 'Low-paid lifted by the minimum wage, % (where one)', stability: 'Stability, mean', crisisShare: 'Share of nation-months in crisis', msPerMonth: 'Speed (ms/month)',
+  inflation: 'Inflation, mean %/yr', inflationSd: 'Inflation, std dev (pp)', deflationShare: 'Share of nation-years with deflation', hyperinflation: 'Nation-years above 50% inflation', rate: 'Interest rate, mean %', creditGdp: 'Private debt, % of GDP', confidence: 'Business confidence, mean', bankingCrises: 'Banking crises / world', bankBailouts: 'Banks bailed out / world', bankNationalized: 'Banks nationalized / world', bankLetFail: 'Banks left to fail / world', pricesPaid: 'Interest groups\' prices paid / world', promisesBroken: 'Promises broken / world', billsForced: 'Bills forced through / world', budgetsPassed: 'Budgets passed / world', budgetsFailed: 'Budgets voted down / world', budgetsForced: 'Budgets forced through / world', budgetDeals: 'Parties won over for a budget / world', budgetPromises: 'Won over by a promise for a budget / world', lawPromises: 'Won over by a promise for a law reform / world', lawDeals: 'Won over with money for a law reform / world', budgetFalls: 'Governments fallen over a budget / world', snapElections: 'Early elections called by AI governments / world', snapWon: 'Early elections won with a majority / world', snapLost: 'Early elections that cost the majority / world', bankruptcyWaves: 'Bankruptcy waves / world', sovDefaults: 'Sovereign defaults / world', debtCuts: 'Debt crises answered with cuts / world', debtPrinting: 'Debt crises answered by printing / world', debtCrises: 'Sovereign debt crises / world', stateDebt: 'State debt, % of GDP (end)', unifications: 'Peaceful unifications / world', uni: 'University-educated, % (end)', currentMax: 'Strongest idea from abroad, mean (0-1)', gini: 'Income inequality (Gini)', svcShare: 'Working in services, % (end)', svcRich: 'Working in services, richest third, %', svcPoor: 'Working in services, poorest third, %', pensionShare: 'Pensions, % of welfare (end)', welfare: 'Welfare spending, % of GDP (end)', pensionLaw: 'Pensions law rung, 0-2 (end)', uiLaw: 'Unemployment insurance rung, 0-2 (end)', literacy: 'Literacy, % (end)', healthSpend: 'Health spending, % of GDP (end)', eduSpend: 'Education spending, % of GDP (end)', healthLaw: 'Health care law rung, 0-2 (end)', schoolLaw: 'Schooling law rung, 0-2 (end)', minorityLeague: 'Minority Rights League news', urbanShare: 'City dwellers, % of people (end)', slumShare: 'In slums, % of people (end)', rentBurden: 'Excess rent, % of urban income', elderly: 'Elderly, % of people (end)', popGrowth: 'World population growth, %/yr',
+  minorityStart: 'Minorities, % of people (start)', minorityEnd: 'Minorities, % of people (end)', grievance: 'Minority grievance (x100)', immigration: 'Immigration, % of pop per year', claimWars: 'Wars to bring our people home', worldWars: 'World wars / world', worldWarMonths: 'World war length (months, if any)', joinedLate: 'Nations joining wars in progress', separatePeace: 'Separate peaces', revengeWars: 'Wars of revenge', demagogues: 'Demagogues rising', stabInBack: 'Stab-in-the-back crises', mythSeeded: 'Defeats with an undefeated army', demagoguesInPower: 'Demagogues coming to power', enablingActs: 'Enabling acts passed', treatiesBroken: 'Disarmament treaties broken', axisPacts: 'Revisionist pacts founded', revanchismMean: 'Revanchism, mean (0-1)', revanchismHigh: 'Share of nation-years revanchism > 0.4', payCrises: 'Balance-of-payments crises / world', goldAttacks: 'Attacks on gold parities / world', parityHeld: 'Gold parities defended / world', leftGold: 'Nations leaving gold / world', fxCrises: 'Currency crises (floating) / world', foreignDefaults: 'Defaults on foreign debt / world', squeezedShare: 'Share of nation-months with imports cut >10%', squeezedHalf: 'Share of nation-months with imports cut by half+', demandMet: 'Goods wanted that were had, % (at world prices)', tradeShare: 'Imports, % of output', squeezeSpell: 'Longest spell of imports cut by half+ (months)', extDebt: 'Foreign debt, % of GDP (end)', figures: 'Notable figures per nation', famous: 'Famous figures (renown 50+) / nation', worksPublished: 'Works published (in the news) / world', claimsHeld: 'Provinces claimed by nationalists (end)', gpCrises: 'Great-power crises / world', gpCrisisKin: '... over kin across a border', gpCrisisDebt: '... over a default', gpConferences: '... settled at a conference', gpBackDowns: '... ended by a side backing down', gpYielded: '... ended by the object giving way', gpCrisisWars: '... ended in war', gpBackDownFalls: 'Regime changes within 2 years of backing down', unemployment: 'Unemployment, mean %', unemploymentMax: 'Unemployment, worst %', minWageOn: 'Share of nation-months with a minimum wage', minWageLifted: 'Low-paid lifted by the minimum wage, % (where one)', stability: 'Stability, mean', crisisShare: 'Share of nation-months in crisis', msPerMonth: 'Speed (ms/month)',
 };
 const avg = k => worlds.reduce((s, w) => s + w[k], 0) / worlds.length;
 const summary = {};
@@ -185,6 +271,33 @@ for (const [k, v] of Object.entries(crises).sort((a, b) => b[1] - a[1])) console
 const recs = {};
 for (const w of worlds) for (const k in w.records || {}) recs[k] = (recs[k] || 0) + w.records[k] / worlds.length;
 if (Object.keys(recs).length) console.log('\n  History records per world: ' + Object.entries(recs).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(' · '));
+// Design rule 10 (ROADMAP.md): industrial against agrarian thirds, pooled across worlds (each world's
+// thirds averaged, then the ratio of the averages). Old baselines lack summary.rule10; the compare skips it then.
+{
+  const ws = worlds.filter(w => w.d10);
+  const m = k => { const v = ws.map(w => w.d10[k]).filter(x => x != null && isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const r3 = x => x == null ? null : +x.toFixed(3);
+  const W = worlds.reduce((o, w) => { for (const k in w.d10Wars || {}) o[k] = (o[k] || 0) + w.d10Wars[k]; return o; }, {});
+  const R = {
+    year: ws.length ? ws[0].d10.year : null, worlds: ws.length,
+    indPc: r3(m('indPc')), agrPc: r3(m('agrPc')), pcRatio: m('indPc') && m('agrPc') ? r3(m('indPc') / m('agrPc')) : null,
+    indSps: r3(m('indSps')), agrSps: r3(m('agrSps')), spsRatio: m('indSps') && m('agrSps') ? r3(m('indSps') / m('agrSps')) : null,
+    indScore: r3(m('indScore')), agrScore: r3(m('agrScore')), indFac: r3(m('indFac')), agrFac: r3(m('agrFac')),
+    warsInd: W.n || 0, warsDecided: W.decided || 0, warsIndWon: W.indWon || 0, warsSimilarDecided: W.similarDecided || 0, warsSimilarIndWon: W.similarIndWon || 0,
+    rhoGp: r3(m('rhoGp')), rhoGdp: r3(m('rhoGdp')), machAll: r3(m('machAll')), machInd: r3(m('machInd')), machAgr: r3(m('machAgr')),
+  };
+  summary.rule10 = R;
+  const B = base && base.summary && base.summary.rule10 ? base.summary.rule10 : null;
+  const was = k => B && B[k] != null ? `   (baseline ${B[k]})` : '';
+  const pct = x => x == null ? '-' : (x * 100).toFixed(1) + '%';
+  console.log(`\n  Rule 10, industry and technology (year ${R.year}, most against least industrial third of each world, ${R.worlds} worlds):`);
+  console.log(`    Industrial score (factory share + tech/2)   ${R.indScore} vs ${R.agrScore}   (factory share of workforce ${pct(R.indFac)} vs ${pct(R.agrFac)})`);
+  console.log(`    Real output per 1,000 people / month        ${R.indPc} vs ${R.agrPc}   ratio ${R.pcRatio} (target >= 2)${was('pcRatio')}`);
+  console.log(`    Army strength per soldier                   ${R.indSps} vs ${R.agrSps}   ratio ${R.spsRatio} (target about 1.5)${was('spsRatio')}`);
+  console.log(`    Wars industrial vs agrarian third, won by the industrial side: ${R.warsIndWon} / ${R.warsDecided} decided (of ${R.warsInd}); similar population (within 2x): ${R.warsSimilarIndWon} / ${R.warsSimilarDecided}${B ? `   (baseline ${B.warsIndWon} / ${B.warsDecided})` : ''}`);
+  console.log(`    Rank correlation of industry with great-power score ${R.rhoGp}, with GDP ${R.rhoGdp}${was('rhoGp')}`);
+  console.log(`    Factory levels on a machine method          ${pct(R.machAll)} (industrial third ${pct(R.machInd)}, agrarian ${pct(R.machAgr)})`);
+}
 const bad = worlds.reduce((s, w) => s + w.sane, 0);
 if (bad) console.log(`\n  WARNING: ${bad} sanity problems found.`);
 const out = opt('out');

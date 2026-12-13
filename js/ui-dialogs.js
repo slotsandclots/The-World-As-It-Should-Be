@@ -161,6 +161,75 @@ Object.assign(UI, {
     });
   },
 
+  // A great-power crisis (greatcrises.js): pressing a claim, the nation the demand is made on, a power asked
+  // to take a side, or a side's leader choosing at a stage. The sides and each power's stake are shown.
+  showPowerCrisis(it, done) {
+    const g = App.game, c = this.player();
+    if (!c || !c.alive) { this.processPending(); return; }
+    const name = id => esc(g.countries[id].name);
+    const stakeList = side => side.map(s => `<li><b>${esc(s.name)}</b>${s.why.length ? `: ${s.why.map(esc).join('; ')}` : ''}</li>`).join('');
+    const sides = b => `<div class="small"><b>With ${esc(b.claimant)}:</b><ul>${stakeList(b.a)}</ul><b>With ${esc(b.object)}:</b><ul>${stakeList(b.b)}</ul></div>`;
+    const opt = (title, note, fn, cls) => ({ cls: cls || 'opt', label: `<div class="lbl">${title}</div><div class="small muted">${note}</div>`, fn });
+    if (it.role === 'demand') {
+      const X = g.countries[it.object], D = g.countries[it.protector];
+      if (!X || !X.alive || !D || !D.alive) { this.processPending(); return; }
+      const what = it.cause === 'kin' ? `the provinces where our people live (${(it.provs || []).map(pid => esc(g.world.provinces[pid].name)).join(', ')})` : 'the money it owes us';
+      this.openModal({
+        art: sceneSVG('diplomacy', 'gpd' + g.month), kicker: `Great-power crisis · ${gameDate(g)}`, title: `Press Our Claim on ${esc(X.name)}?`,
+        body: `<p>Our nationalists and our ministers say the time has come to demand ${what} from ${esc(formalName(X))}: ${it.why.map(esc).join(' and ')}.</p><p>${esc(D.name)} would stand behind ${esc(X.name)} (${(it.protectorWhy || []).map(esc).join('; ') || 'its interests are at stake'}). The other powers would take sides. It can end in a conference, in one side backing down, or in war.</p>`,
+        buttons: [
+          opt('Make the demand', 'Open a crisis. Backing down later will cost legitimacy at home, more under a free press.', () => done(resolveCrisisChoice(g, it, 'press')), 'opt'),
+          opt('Let it rest', 'Nothing happens; the grievance remains.', () => done(resolveCrisisChoice(g, it, 'rest'))),
+        ],
+      });
+      return;
+    }
+    const cr = crisisById(g, it.crisis);
+    if (!cr || cr.end != null) { this.processPending(); return; }
+    const b = crisisBrief(g, cr);
+    const head = `<p>${esc(b.claimant)} demands ${b.demand ? `the provinces of ${esc(b.object)} where its people live (${b.demand.map(esc).join(', ')})` : `that ${esc(b.object)} pay what it owes`}: ${b.why.map(esc).join(' and ')}. ${esc(b.protector)} stands behind ${esc(b.object)}.</p>${sides(b)}<p class="small muted">If it came to war now, ${esc(b.claimant)}'s side would have about a ${pct(b.oddsA)} chance. Temperature ${b.heat} of 100 · stage ${b.stage} of ${b.stages}${b.mediator ? ` · ${esc(b.mediator)} offers to mediate` : ''}.</p>`;
+    const kicker = `Crisis over ${esc(b.object)} · ${gameDate(g)}`;
+    if (it.role === 'object') {
+      this.openModal({
+        art: sceneSVG('diplomacy', 'gpo' + g.month), kicker, title: 'The Powers Quarrel Over Us', body: head,
+        buttons: [
+          opt(`Stand firm and trust ${esc(b.protector)}`, 'Our protector leads our side; it may still back down and leave us to give way alone.', () => done(resolveCrisisChoice(g, it, 'firm')), 'opt'),
+          opt('Give way now', 'Meet the demand to keep the peace. A humiliation at home.', () => done(resolveCrisisChoice(g, it, 'yield'))),
+        ],
+      });
+      return;
+    }
+    if (it.role === 'side') {
+      const lead = crisisLeader(cr, it.side);
+      this.openModal({
+        art: sceneSVG('diplomacy', 'gps' + g.month), kicker, title: `${name(lead)} Asks for Our Support`,
+        body: `${head}<p>Our stake: ${(it.why || []).map(esc).join('; ')}.</p>`,
+        buttons: [
+          it.side === 'a' ? opt(`Stand with ${esc(b.claimant)}`, 'If it comes to war, we fight at its side.', () => done(resolveCrisisChoice(g, it, 'a')))
+            : opt(`Stand with ${esc(b.object)} and ${esc(b.protector)}`, 'If it comes to war, we fight at their side.', () => done(resolveCrisisChoice(g, it, 'b'))),
+          opt('Stay out of it', `${name(lead)} asked us: relations with it suffer, and it remembers.`, () => done(resolveCrisisChoice(g, it, 'out'))),
+        ],
+      });
+      return;
+    }
+    if (it.role === 'lead') {
+      const v = crisisValues(g, cr, c.id);
+      const best = ['firm', 'confer', 'back'].sort((x, y) => v[y] - v[x])[0];
+      const fin = cr.final;
+      this.openModal({
+        art: sceneSVG(fin ? 'war' : 'diplomacy', 'gpl' + cr.id + ':' + cr.stage), kicker, title: fin ? 'The Deadline: War or Peace' : 'The Crisis Deepens',
+        body: `${head}<p class="small muted">Our ministers weigh it: our stake ${v.parts.stake.toFixed(1)}, our side's chance in a war ${pct(v.parts.win)}, appetite ${v.parts.hawk.toFixed(1)}, what a war would cost us ${v.parts.dove.toFixed(1)}. They lean to: <b>${GPCRISIS_CHOICES[best].name.toLowerCase()}</b>.</p>`,
+        buttons: [
+          opt(GPCRISIS_CHOICES.firm.name, fin ? (cr.claimant === c.id ? 'We go to war if they do not give way.' : 'We fight if they attack.') : 'Raise the stakes; the other side may give way.', () => done(resolveCrisisChoice(g, it, 'firm')), fin ? 'danger' : 'opt'),
+          opt(GPCRISIS_CHOICES.confer.name, `If both sides agree, a conference settles it by the balance of strength, and binds us to five years of peace.${v.parts.face > 0.05 ? ' As things stand it would go against us, and cost us face at home, though less than backing down.' : ''}`, () => done(resolveCrisisChoice(g, it, 'confer'))),
+          opt(GPCRISIS_CHOICES.back.name, `Give way. Costs legitimacy at home${pressStrength(c) > 0.6 ? ' (our free press will make much of it)' : ''}${v.parts.tied > 1 ? `, all the more after we stood firm ${((cr.stands || {})[c.id]) === 1 ? 'once' : `${(cr.stands || {})[c.id]} times`} in public` : ''}, angers the officers and the nationalists, and is remembered.`, () => done(resolveCrisisChoice(g, it, 'back'))),
+        ],
+      });
+      return;
+    }
+    this.processPending();
+  },
+
   withPortrait(charId, html) {
     const g = App.game;
     if (!charId || !g) return html;
@@ -311,7 +380,7 @@ Object.assign(UI, {
       case 'event': {
         const ev = eventById(it.id);
         this.openModal({
-          art: sceneSVG(sceneForEvent(it.id), it.id + ':' + g.month), kicker: ev.approach && it.ctx && g.countries[it.ctx.from] ? `From abroad · ${esc(g.countries[it.ctx.from].name)} · ${gameDate(g)}` : `${esc(c.name)} · ${gameDate(g)}`,
+          art: sceneSVG(sceneForEvent(it.id), it.id + ':' + g.month, it.id), kicker: ev.approach && it.ctx && g.countries[it.ctx.from] ? `From abroad · ${esc(g.countries[it.ctx.from].name)} · ${gameDate(g)}` : `${esc(c.name)} · ${gameDate(g)}`,
           title: esc(ev.title), body: this.withPortrait(it.charId, `<p>${esc(it.text)}</p>`),
           buttons: eventOptions(g, c, it).map(({ o, i }) => ({
             label: `<div class="lbl">${esc(o.label)}</div><div>${describeEffects(o.fx)}</div>`, cls: 'opt',
@@ -404,6 +473,7 @@ Object.assign(UI, {
         });
         break;
       }
+      case 'powerCrisis': this.showPowerCrisis(it, done); break;
       case 'peaceOffer': {
         const from = g.countries[it.from];
         const war = g.wars.find(w => w.id === it.warId);
@@ -966,6 +1036,7 @@ Object.assign(UI, {
         <label class="set-check"><input type="checkbox" id="set-cb" ${cur.colorblind ? 'checked' : ''}><div><b>Colorblind-friendly palette</b><span>Uses Okabe–Ito vermilion, cream, and blue on map ramps (Stability, Living Standard, Relations) and semantic status numbers.</span></div></label>
         <label class="set-check"><input type="checkbox" id="set-hc" ${cur.highContrast ? 'checked' : ''}><div><b>High-contrast interface</b><span>Brightens text, strengthens panel borders, and adds clear keyboard focus outlines.</span></div></label>
         <label class="set-check"><input type="checkbox" id="set-rm" ${cur.reducedMotion ? 'checked' : ''}><div><b>Reduced motion</b><span>Disables interface transitions and animations. Also follows your system reduced-motion setting.</span></div></label>
+        <label class="set-check"><input type="checkbox" id="set-vg" ${cur.vignettes !== false ? 'checked' : ''}><div><b>Big moments</b><span>A few seconds of painted vignette when war is declared, a ruler is crowned, a revolution comes, famine strikes or the first railway opens. The game runs on beneath it; a click skips it.</span></div></label>
       </div>
       ${typeof GameAudio !== 'undefined' ? GameAudio.settingsHtml() : ''}
       <div class="set-group">
@@ -1015,6 +1086,7 @@ Object.assign(UI, {
         bindCheck('#set-cb', 'colorblind');
         bindCheck('#set-hc', 'highContrast');
         bindCheck('#set-rm', 'reducedMotion');
+        bindCheck('#set-vg', 'vignettes');
         const mus = el.querySelector('#set-music');
         if (mus) mus.addEventListener('change', () => { GameMusic.setOn(mus.checked); const now = el.querySelector('#set-music-now'); if (now) now.textContent = GameMusic.describe(); });
         if (typeof GameAudio !== 'undefined') GameAudio.bindSettings(el);

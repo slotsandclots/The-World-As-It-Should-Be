@@ -107,13 +107,13 @@ function buildHistoryBook(game, readerId, scope) {
   const mode = scope === 'world' ? 'world' : 'nation';
   const countries = (game && game.countries) || [];
   const alive = countries.filter(x => x && x.alive);
-  const fallen = countries.filter(x => x && !x.alive);
+  const fallen = countries.filter(x => x && !x.alive && !x.unborn);
   const pid = readerId != null && countries[readerId] ? readerId : (game && game.player >= 0 ? game.player : 0);
   const nation = countries[pid] || alive[0] || countries[0];
   const byGdp = alive.slice().sort((a, b) => (b.gdp || 0) - (a.gdp || 0));
   const rankGdp = nation ? Math.max(1, byGdp.findIndex(x => x.id === nation.id) + 1) : 1;
 
-  const startYear = (game && game.startYear) || 1950;
+  const startYear = startYearOf(game);
   const monthsElapsed = (game && game.month) || 0;
   const currentYear = startYear + Math.floor(monthsElapsed / 12);
   const fullYears = Math.floor(monthsElapsed / 12);

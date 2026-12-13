@@ -36,7 +36,7 @@ Object.assign(UI, {
       ${kpi('GDP', fmtMoney(c.gdp), '', H.rgdp, '#c9a45a')}${kpi('Growth', fmtSigned(typeof yearlyOf === 'function' ? yearlyOf(c.growthAvg * 100) : c.growthAvg * 1200) + '%/yr', c.growthAvg < 0 ? 'bad' : 'good', null, null, 'growth')}
       ${kpi('Inflation', pct(infl, 1), infl > 0.08 || infl < -0.01 ? 'bad' : '', H.infl, '#e2705f')}${kpi('Unemployment', pct(E.unemployment, 1), E.unemployment > 0.08 ? 'bad' : '', H.unemp, '#e3a64e')}
       ${kpi('Treasury', fmtMoney(c.treasury), c.treasury < 0 ? 'bad' : '', H.treasury, '#7fae5a', 'treasury')}${kpi('Trade', fmtMoney(E.tradeBalance) + '/mo', E.tradeBalance < 0 ? 'bad' : 'good', H.tradeBalance, '#5b8cc8')}
-      </div><div class="small muted" style="margin-top:3px">$${(c.gdpPerCap * 1000).toFixed(0)} a person · debt ${debt > 0 ? pct(debt) + ' of GDP' : 'none'} · lines: up to the last 10 years</div></div>`;
+      </div><div class="small muted" style="margin-top:3px">$${(c.gdpPerCap * 1000).toFixed(0)} a person · debt ${debt > 0 ? pct(debt) + ' of GDP' : 'none'}${E.serviceShare != null ? ` · <span data-tip="services">${pct(E.serviceShare)} work in services</span>` : ''} · lines: up to the last 10 years</div></div>`;
     h += `<div class="gs-box es-budget small">${this.budgetHtml(c)}</div>`;
     h += `<div class="gs-box es-sliders"><div class="gs-sub">Taxes and spending</div>${this.policySlidersHtml(c, g)}<div id="budget-bill">${this.budgetBillHtml(c, g)}</div></div>`;
     h += `<div class="gs-box gs-pies">${this.donutHtml('es-rev', pieRevenue(g, c), { title: 'Revenue' })}${this.donutHtml('es-spend', pieSpending(g, c), { title: 'Spending' })}</div>`;
@@ -70,16 +70,18 @@ Object.assign(UI, {
       h += `<div class="gs-group"><div class="gs-group-title">${esc(kind)}</div><div class="es-tiles">`;
       for (const t of groups[kind]) {
         const def = BUILDINGS[t], o = ind[t], p = pros.find(x => x.t === t) || {};
-        const ins = typeof inputsOf === 'function' ? inputsOf(E, t) : def.in;
+        const ins = typeof industryInputs === 'function' ? industryInputs(E, t, o) : def.in;
         let short = null;
         for (const k in ins) if (E.fulfill[k] != null && (!short || E.fulfill[k] < E.fulfill[short])) short = k;
         const outG = Object.keys(def.out)[0], run = o.levels ? o.active : 0;
-        h += `<div class="es-tile${o.levels ? '' : ' empty'}" title="${esc(`${def.name}: makes ${GOODS[outG].name} from ${Object.keys(ins).map(x => GOODS[x].name).join(', ') || 'nothing bought'}${def.res ? ' · needs ' + RES_INFO[def.res].toLowerCase() : ''}`)}">
-          <div class="es-tile-head"><span>${esc(def.name)}</span><span class="es-lvl">${o.levels || '—'}${o.stateLevels ? ` <span class="st-pill">${o.stateLevels}st</span>` : ''}${subs[t] ? ' <span class="st-pill" title="Subsidized">sub</span>' : ''}</span></div>
+        const ms = typeof methodSummary === 'function' ? methodSummary(g, c, t, o) : null;
+        h += `<div class="es-tile${o.levels ? '' : ' empty'}" title="${esc(`${def.name}: makes ${GOODS[outG].name} from ${Object.keys(ins).map(x => GOODS[x].name).join(', ') || 'nothing bought'}${def.res ? ' · needs ' + RES_INFO[def.res].toLowerCase() : ''}${ms ? '\n' + ms.text : ''}${def.power ? `\nStations run to the load: our works draw ${E.powCap > 0 ? pct(Math.min(1, (E.D.power || 0) / E.powCap)) : 'none'} of what our stations and dams could send out${E.powWant > 0 ? ', and more works would fit motors if there were power to spare' : ''}. Power cannot be bought abroad.` : ''}`)}">
+          <div class="es-tile-head"><span>${buildingIcon(t, 16)} ${esc(def.name)}</span><span class="es-lvl">${o.levels || '—'}${o.stateLevels ? ` <span class="st-pill">${o.stateLevels}st</span>` : ''}${subs[t] ? ' <span class="st-pill" title="Subsidized">sub</span>' : ''}</span></div>
           <div class="es-run"><i style="width:${Math.round(run * 100)}%" class="${run < 0.7 ? 'low' : ''}"></i></div>
           <div class="es-row"><span>Runs ${o.levels ? pct(run) : '—'}</span><span class="${o.va < 0 ? 'bad' : ''}" title="Value added per level, a month">VA/lvl ${o.levels ? fmtMoney(o.va / 1e6) : '—'}</span></div>
           <div class="es-row"><span>${short ? `<span class="${E.fulfill[short] < 0.85 ? 'bad' : 'muted'}" title="The input we are shortest of: share of demand met">${esc(GOODS[short].name)} ${pct(E.fulfill[short])}</span>` : '<span class="muted">no inputs</span>'}</span>
             <span class="${p.roi < 0.1 ? 'bad' : p.roi > 0.3 ? 'good' : ''}" title="Expected yearly return on a new level">${p.prov ? 'ROI ' + pct(p.roi) : ''}</span></div>
+          ${ms && (ms.machine > 0 || ms.busy) ? `<div class="es-row"><span title="Share of levels run by machine methods">Machines ${pct(ms.machine)}</span><span class="muted">${ms.busy ? ms.busy + ' retooling' : ''}</span></div>` : ''}
           <button class="micro" data-act="build" data-t="${t}" ${p.prov ? '' : 'disabled'} title="${esc(p.prov ? 'Build in ' + p.prov.name : p.reason || 'No room')}">Build +${fmtMoney((p.cost || 0) / 1e6)}</button></div>`;
       }
       h += '</div></div>';

@@ -26,6 +26,7 @@ const MS_KINDS = {
   inputs: { glyph: 'crate', name: 'Factories short' },
   regime: { glyph: 'flag', name: 'Remaking the state' },
   removal: { glyph: 'swords', name: 'Police and soldiers at work' },
+  rising: { glyph: 'swords', name: 'A colony rises' },
 };
 // Where each movement organizes: the province with most of the classes it grows from (movements.js, MOVEMENTS.support).
 const MS_MOVEMENT_BASE = { labor: ['workers', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'], nationalist: ['soldiers', 'officials'], clerical: ['clergy'], monarchist: ['landowners'] };
@@ -100,6 +101,16 @@ function mapTroubles(game, c) {
       [`<button class="micro danger" data-act="haltremoval">Call it off</button>`]);
   }
 
+  // Colonies (colonize.js): a people risen against the garrison, or strong enough to rise.
+  if (c.colonies && c.colonies.gar && typeof colonyState === 'function') for (const k in c.colonies.gar) {
+    const G = c.colonies.gar[k], p = game.world.provinces[+k];
+    if (!p || p.owner !== c.id) continue;
+    const S = colonyState(game, c, p, G), odds = S.force / Math.max(1, S.resist), who = S.cu != null ? esc(cultureName(game, S.cu)) : 'native';
+    const btn = [`<button class="micro" data-act="reinforcegarrison" data-prov="${p.id}">Send soldiers</button>`];
+    if (G.rising) add(p, 'rising', 'bad', `The ${who} of ${p.name} have risen`, `${fmtPopPlain(G.rising.warriors)} under arms against ${fmtPopPlain(G.men)} soldiers and ${fmtPopPlain(S.police)} police, since ${gameDate(game, G.rising.m)}. If the garrison is broken the land is theirs. Equal citizenship or autonomy ends it.`, btn);
+    else if (S.warriors >= COLONIZE.RISING_MIN && odds < 1.5) add(p, 'rising', 'warn', `The ${who} of ${p.name} could rise`, `${fmtPopPlain(S.warriors)} would take up arms now, against ${fmtPopPlain(G.men)} soldiers and ${fmtPopPlain(S.police)} police (${odds.toFixed(1)} to 1).`, btn);
+  }
+
   // Separatist regions (federal.js), marked on their largest province.
   if (typeof separatistRegions === 'function') for (const r of separatistRegions(game, c)) {
     const s = (c.separatists || {})[r.key];
@@ -142,11 +153,11 @@ function mapTroubles(game, c) {
     for (const s of shortGoods(game, c)) {
       const gk = GOOD_KEYS[s.gi];
       if (inputsShown >= MS_INPUTS.max || s.met >= MS_INPUTS.below || ALERT_STAPLES.includes(gk)) continue;
-      const use = p => p.buildings.reduce((n, b) => n + (BUILDINGS[b.t] && BUILDINGS[b.t].in && BUILDINGS[b.t].in[gk] ? b.level * BUILDINGS[b.t].in[gk] : 0), 0);
+      const use = p => p.buildings.reduce((n, b) => n + (BUILDINGS[b.t] && recipeOf(b).in[gk] ? b.level * recipeOf(b).in[gk] : 0), 0);
       const where = provs.filter(p => p.occ == null).map(p => [p, use(p)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1])[0];
       if (!where) continue;
       inputsShown++;
-      const p = where[0], users = p.buildings.filter(b => BUILDINGS[b.t] && BUILDINGS[b.t].in && BUILDINGS[b.t].in[gk]).sort((a, b) => b.level - a.level).slice(0, 3);
+      const p = where[0], users = p.buildings.filter(b => BUILDINGS[b.t] && recipeOf(b).in[gk]).sort((a, b) => b.level - a.level).slice(0, 3);
       const acts = [], b = L.builds.find(x => x.gi === s.gi), top = goodPartners(game, c.id, s.gi).buy[0];
       const btn = (attrs, label, whyNot) => `<button class="micro" ${attrs} ${whyNot ? `disabled title="${esc(whyNot)}"` : ''}>${label}</button>`;
       if (b) acts.push(btn(`data-act="build" data-t="${b.t}"`, `Build ${esc(BUILDINGS[b.t].name)}`, b.why));
@@ -356,7 +367,7 @@ const MapSide = {
       const here = this.troubles.filter(x => x.prov === p.id);
       if (here.length) h += `<div class="card lp-troubles"><h3>Trouble here</h3>${here.map(x => this.troubleHtml(x)).join('')}</div>`;
     }
-    if (t && t.id !== g.player) h += UI.nationDetailHtml(c, g, t, true);
+    if (t && t.id !== g.player) h += UI.nationDetailHtml(c, g, t, true) + (UI.nationChangesHtml ? UI.nationChangesHtml(g, t) : '');
     else if (t && !p) h += `<div class="card">${UI.nationHeader(t)}</div>`;
     body.innerHTML = h;
     body.scrollTop = st;

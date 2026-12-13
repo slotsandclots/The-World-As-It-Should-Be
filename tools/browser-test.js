@@ -11,7 +11,7 @@ const { chromium } = require('playwright');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message + '\n' + e.stack));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); if (process.argv.includes('--http') && /\[worker\]/.test(m.text())) console.log(m.text()); });
-  let yearPaper = null;
+  let yearPaper = null, globe = 'not run';
   const checkYearPaper = async () => {
     if (yearPaper) return;
     yearPaper = await page.evaluate(() => { const m = document.querySelector('.backdrop .modal.paper'); return m ? m.textContent.slice(0, 200) : null; });
@@ -65,6 +65,64 @@ const { chromium } = require('playwright');
     await page.selectOption('#setup-model', 'earthCountries');
     await page.waitForTimeout(300);
     if (await page.isVisible('[data-setup-unclaimed=much]')) errors.push('Earth with real borders should not offer unclaimed land');
+    // The globe (13e step 1), on the Earth map previewed behind the title: off until its button is clicked; then
+    // the 3D map's camera, clicking and projection are the ball's (the paper look, a place under the camera in the
+    // middle of the view, the far side nowhere on screen), it turns, spins, zooms and goes round the world, and
+    // leaving it brings back the flat view as it was.
+    await page.waitForFunction(() => App.game && App.game.world.model === 'earthCountries', null, { timeout: 90000 }).catch(() => {});
+    globe = await page.evaluate(async () => {
+      if (!App.map3d) return 'no WebGL';
+      const m = App.map3d, g = m.globe, out = [], btn = document.getElementById('map-globe'), w = App.game.world;
+      const frames = n => new Promise(r => { const f = () => (n-- > 0 ? requestAnimationFrame(f) : r()); f(); });
+      if (!g || !g.available || btn.disabled || btn.classList.contains('hidden')) return 'the globe is not offered for an Earth map';
+      if (g.on) out.push('the globe should be off until asked for');
+      const was = m.active, flatCam = m.cam, flatD = m.goal.d;
+      btn.click();
+      if (!g.on || !m.active || !btn.classList.contains('active')) out.push('the globe button did not show the globe');
+      if (m.paperBlend() !== 1) out.push('the globe should keep the paper look');
+      if (MapLife.active()) out.push('life on the map is not on the globe yet and should not draw over it');
+      m.dirty = true; await frames(3);
+      if (m.gl.info.render.calls !== 3) out.push(`a globe frame should draw the wall, the land and the sea (${m.gl.info.render.calls} draw calls)`);
+      // Straight over a province's seat, zoomed right out.
+      const p = w.provinces.find(p => p.owner >= 0 && p.ly > w.H * 0.25 && p.ly < w.H * 0.6);
+      Object.assign(g.goal, { tx: p.lx + 0.5, tz: p.ly + 0.5, d: g.maxDist() }); g.clampGoal(); Object.assign(g.cam, g.goal); m.placeCamera(m.cam);
+      const r = m.canvas.getBoundingClientRect(), q = m.project(p.lx + 0.5, p.ly + 0.5);
+      if (!q || Math.hypot(q[0] - r.width / 2, q[1] - r.height / 2) > 1.5) out.push('the place under the camera should fall in the middle of the view: ' + JSON.stringify(q));
+      if (m.project(p.lx + 0.5 + w.W / 2, p.ly + 0.5) !== null || m.scaleAt(p.lx + 0.5 + w.W / 2, p.ly + 0.5) !== 0) out.push('the far side of the ball should have no place on screen');
+      if (!(m.scaleAt(p.lx + 0.5, p.ly + 0.5) > m.scaleAt(p.lx + 0.5 + w.W * 0.17, p.ly + 0.5))) out.push('cells should shrink toward the edge of the ball');
+      const hit = App.renderer.provinceAt(r.left + r.width / 2, r.top + r.height / 2);
+      if (hit !== sampleWarpProvince(w, m.seed, p.lx + 0.5, p.ly + 0.5) || hit < 0) out.push('clicking the middle of the ball should find the province under the camera: ' + hit);
+      if (App.renderer.provinceAt(r.left + 3, r.top + 3) !== -1) out.push('beside the ball there is no province');
+      // Zooming keeps the place under the cursor; turning by hand moves the view, and a release mid-turn spins on.
+      const cx = r.left + r.width * 0.56, cy = r.top + r.height * 0.44, d0 = m.goal.d;
+      const p0 = m.groundAt(cx, cy, Object.assign({}, m.goal));
+      m.zoomBy(0.7, cx, cy); m.zoomBy(0.7, cx, cy);
+      const p1 = m.groundAt(cx, cy, Object.assign({}, m.goal)); m.placeCamera(m.cam);
+      if (!(m.goal.d < d0)) out.push('zooming in did not bring the camera closer to the ball');
+      if (!p0 || !p1 || Math.hypot(g.around(p0.x, p1.x), p1.z - p0.z) > 0.05) out.push('zooming slid the ball under the cursor: ' + JSON.stringify([p0, p1]));
+      const tx0 = g.goal.tx, drag = g.dragStart({ clientX: cx, clientY: cy });
+      drag.moved = true;
+      g.dragMove(drag, { clientX: cx - 60, clientY: cy, timeStamp: 1000 });
+      g.dragMove(drag, { clientX: cx - 90, clientY: cy, timeStamp: 1040 });
+      if (!(g.around(tx0, g.goal.tx) > 0.5)) out.push('dragging the ball to the left should turn it toward the east');
+      g.dragEnd(drag, { timeStamp: 1050 });
+      if (!g.spin || !(g.spin.vx > 0)) out.push('a ball let go mid-turn should keep spinning');
+      const tx1 = g.goal.tx; await frames(4);
+      if (!(g.around(tx1, g.goal.tx) > 0)) out.push('the spin should carry the ball on');
+      g.spin = null;
+      g.goal.tx += w.W * 1.5; g.clampGoal();
+      if (!(g.goal.tx >= 0 && g.goal.tx < w.W)) out.push('going round the world should come back inside the map');
+      m.zoomButton('reset');
+      if (Math.abs(m.goal.d - g.maxDist()) > 1e-6) out.push('the reset button should show the whole ball');
+      // The 2D/3D button names the flat view it leaves the globe for; the globe button leaves it too.
+      const b3 = document.getElementById('map-3d');
+      if (b3.textContent !== (was ? '3D' : '2D')) out.push('from the globe the 2D/3D button should name the flat view it was left for: ' + b3.textContent);
+      btn.click();
+      if (g.on || m.active !== was || m.cam !== flatCam || m.goal.d !== flatD || btn.classList.contains('active')) out.push('leaving the globe did not bring back the flat view as it was');
+      if (MapLife.active() !== MapLife.on) out.push('life on the map should come back with the flat view');
+      return out.join('; ') || 'ok';
+    });
+    if (globe !== 'ok' && globe !== 'no WebGL') errors.push('Globe: ' + globe);
     await page.click('[data-setup-kind=generated]');
     await page.selectOption('#setup-model', 'continents');
     await page.click('[data-setup-unclaimed=much]');
@@ -258,6 +316,16 @@ const { chromium } = require('playwright');
       out.kinds = [...kinds]; out.tips = tips; out.at = out0; out.deadHome = deadHome; out.aliveHome = aliveHome;
       // Towns: a block more as the townspeople grow by a fifth.
       out.blocks = [lifeTownBlocks(MAPLIFE.TOWN_MIN * 2), lifeTownBlocks(MAPLIFE.TOWN_MIN * 2 * (1 + MAPLIFE.TOWN_STEP))];
+      // The people are blitted from a sprite sheet (lifefigures.js): made once for a zoom step, not again on the
+      // next frames, and thrown away when the zoom step changes.
+      // (Six seconds of life first, so every frame of every walk has been seen once.)
+      for (let i = 0; i < 60; i++) MapLife.draw(MapLife.clock + i * 100, true);
+      const made0 = LifeFigures.made, bucket0 = LifeFigures.bucket;
+      for (let i = 0; i < 60; i++) MapLife.draw(MapLife.clock + i * 100, true);
+      out.sheet = { n: LifeFigures.cache.size, remade: LifeFigures.made - made0 };
+      UI.view.z = 2; UI.applyView(); MapLife.draw(MapLife.clock, true);
+      out.sheet.rebucket = LifeFigures.bucket !== bucket0 && LifeFigures.cache.size < out.sheet.n + 200;
+      UI.view.z = 6; UI.applyView();
       MapLife.setLayer('unrest', false); MapLife.setLayer('soldiers', false); MapLife.draw(MapLife.clock, true);
       out.off = MapLife.hits.filter(h => /crowd|march|muster|expedition|burning/.test(h.kind)).length;
       MapLife.setLayer('unrest', true); MapLife.setLayer('soldiers', true);
@@ -266,6 +334,7 @@ const { chromium } = require('playwright');
       return out;
     });
     if (!unrest.crowds || !unrest.burning || !unrest.exp || !unrest.musters) errors.push('Life on the map should read crowds, burning villages, expeditions and recruits from the game: ' + JSON.stringify(unrest));
+    if (!(unrest.sheet.n > 5) || unrest.sheet.remade !== 0 || !unrest.sheet.rebucket) errors.push('The people of the map should be drawn from a sprite sheet kept per zoom step: ' + JSON.stringify(unrest.sheet));
     for (const k of ['crowd', 'burning', 'muster', 'expedition']) if (!unrest.kinds.includes(k)) errors.push(`Life on the map draws no ${k}: ` + unrest.kinds.join(',') + ' ' + JSON.stringify(unrest.at) + ' ' + JSON.stringify(unrest.musters));
     if (unrest.tips.some(t => !t || /undefined|NaN/.test(t))) errors.push('A life-on-the-map tooltip is empty or broken: ' + unrest.tips.join(' || '));
     if (!(unrest.blocks[1] - unrest.blocks[0] > 0.99 && unrest.blocks[1] - unrest.blocks[0] < 1.01)) errors.push('A town should gain a block of houses for every step of growth: ' + unrest.blocks);
@@ -302,15 +371,15 @@ const { chromium } = require('playwright');
     if (!pace.still) errors.push('Ships and trains should stand still while the game is paused: ' + JSON.stringify(pace));
     if (was3d) await page.click('#map-3d');
   }
-  // Sound (14r): the clicks so far have started it; what life on the map draws is what is heard (idle works
-  // silent), the world falls silent while paused, the mute is remembered, and Settings has the volumes.
+  // Sound (14r): the clicks so far have started it; what life on the map draws is what is heard (but never
+  // ships, ports, works or building sites: the owner found them too distracting), the world falls silent while paused, the mute is remembered, and Settings has the volumes.
   {
     const snd = await page.evaluate(async () => {
       const A = GameAudio, out = { ctx: !!A.ctx && A.ctx.state === 'running', btn: !!document.getElementById('sound-btn'), music: !!A.bus('music') };
       for (let i = 0; i < 5; i++) MapLife.draw(MapLife.clock, MapLife.active());
       const sc = audioSceneOf(MapLife.hits, A.view());
       out.kinds = Object.keys(sc.src);
-      out.works = MapLife.hits.filter(h => h.kind === 'works' && h.w.run > 0.05).length === (sc.src.works || []).length;
+      out.trains = MapLife.hits.some(h => h.kind === 'trade' && !h.sea && h.vh && h.vh.leg !== 'port' && h.vh.leg !== 'sea') === !!((sc.src.train || []).length + (sc.src.wagon || []).length);
       const wasMuted = A.state.muted;
       A.setMuted(true); out.saved = JSON.parse(localStorage.getItem('twaisb-audio-v1')).muted === true; A.setMuted(wasMuted); await A.ctx.resume();
       const speed = App.speed; App.setSpeed(2); out.runLive = A.isLive(); App.setSpeed(0); out.pausedLive = A.isLive();
@@ -323,8 +392,8 @@ const { chromium } = require('playwright');
       return out;
     });
     if (!snd.ctx || !snd.btn || !snd.music) errors.push('Sound should start (running) on the first click, with a mute button on the map and a music bus: ' + JSON.stringify(snd));
-    if (!snd.kinds.length) errors.push('Nothing on the map is heard: ' + JSON.stringify(snd));
-    if (!snd.works) errors.push('Every running works on screen, and only those, should be heard');
+    if (snd.kinds.some(k => ['works', 'site', 'ship', 'port'].includes(k))) errors.push('Ships, ports, works and building sites should be silent: ' + snd.kinds.join(','));
+    if (!snd.trains) errors.push('Trains and wagons on screen, and only those, should be heard: ' + JSON.stringify(snd));
     if (!snd.saved) errors.push('The mute should be remembered');
     if (snd.pausedLive !== false || snd.runLive !== true || !(snd.pausedGain < 0.02)) errors.push('The world should be heard while the game runs and fall silent while paused: ' + JSON.stringify(snd));
     if (snd.sliders !== 'master,map,mood,ui,music') errors.push('Settings should have the sound volumes: ' + snd.sliders);
@@ -414,6 +483,8 @@ const { chromium } = require('playwright');
   await page.click('.ws-win [data-act="estab"][data-k="industry"]'); await drain();
   const esTiles = await page.$$eval('.ws-win .es-tile', els => els.length), nB = await page.evaluate(() => BUILDING_KEYS.length);
   if (esTiles !== nB) errors.push(`The economy screen should show a tile for each of the ${nB} kinds of building: ` + esTiles);
+  const esIcons = await page.$$eval('.ws-win .es-tile .bicon', els => els.length);
+  if (esIcons !== nB) errors.push(`Each building's tile should carry its icon: ${esIcons} of ${nB}`);
   await page.click('.ws-win [data-act="estab"][data-k="goods"]'); await drain();
   const esGoods = await page.$$eval('.ws-win .es-tile', els => els.length), nG = await page.evaluate(() => GOOD_KEYS.length);
   if (esGoods !== nG) errors.push(`The economy screen's Goods tab should show all ${nG} goods: ` + esGoods);
@@ -440,9 +511,39 @@ const { chromium } = require('playwright');
   await page.click('.ws-win [data-act="tstab"][data-k="goods"]'); await drain();
   const tsGoods = await page.$$eval('.ws-win .es-tile', els => els.length), nG2 = await page.evaluate(() => GOOD_KEYS.length);
   if (tsGoods !== nG2) errors.push(`The trade screen's Goods tab should show all ${nG2} goods: ` + tsGoods);
+  const tsIcons = await page.$$eval('.ws-win .es-tile .gicon', els => els.length);
+  if (tsIcons !== nG2) errors.push(`Each good's tile should carry its icon: ${tsIcons} of ${nG2}`);
   await page.click('.ws-win .es-tile [data-act="tsgood"] >> nth=0'); await drain();
   if (!(await page.$('.ws-win .gs-drawer'))) errors.push('Clicking a good on the trade screen should show where it comes from and goes');
   await page.click('.ws-win [data-act="tstab"][data-k="partners"]'); await drain();
+  // Big moments (js/vignettes.js): a record of the player's in the chronicle plays a vignette with the real
+  // words, over the game without stopping it (no dialog opens for it), and a click skips it.
+  {
+    await page.evaluate(() => { const g = App.game, C = g.countries[g.player], p = g.world.provinces[C.capital]; Vignettes.check(g); chronicle(g, 'famine', [C.id], 0.5, { cause: 'drought', province: p.name }, [p.id]); UI.processPending(); });
+    await page.waitForTimeout(300);
+    const vg = await page.evaluate(() => { const v = document.querySelector('.vignette'); return v ? { title: v.querySelector('.vg-title').textContent, lines: v.querySelectorAll('.vg-line').length, flag: !!v.querySelector('.vg-flag svg'), modal: UI.modalOpen() } : null; });
+    if (!vg || !/^Famine in /.test(vg.title) || vg.lines < 2 || !vg.flag || vg.modal) errors.push('A famine should play its vignette, named and with its numbers, without opening a dialog: ' + JSON.stringify(vg));
+    await page.click('.vignette').catch(() => {});
+    await page.waitForTimeout(600);
+    if (await page.$('.vignette')) errors.push('A click should skip the vignette');
+    // Two moments in one month play one after the other, never two at once, even when the interface checks
+    // for news in the gap between them; and each closes.
+    await page.waitForTimeout(500);
+    await page.evaluate(() => { const g = App.game, C = g.countries[g.player], p = g.world.provinces[C.capital];
+      chronicle(g, 'firstRailway', [C.id], 0.4, { prov: p.name }, [p.id]); chronicle(g, 'succession', [C.id], 0.4, { died: 'Old Ruler', age: 70, leader: C.leader.name, gov: C.gov }); UI.processPending(); });
+    let most = 0, seen = 0;
+    for (let k = 0; k < 4; k++) {
+      await page.waitForTimeout(250);
+      const n = await page.evaluate(() => document.querySelectorAll('.vignette:not(.off)').length);
+      most = Math.max(most, n); if (n) seen++;
+      await page.click('.vignette:not(.off)').catch(() => {});
+      for (let j = 0; j < 4; j++) { await page.evaluate(() => UI.processPending()); await page.waitForTimeout(60); }
+      most = Math.max(most, await page.evaluate(() => document.querySelectorAll('.vignette:not(.off)').length));
+    }
+    await page.waitForTimeout(800);
+    const left = await page.evaluate(() => document.querySelectorAll('.vignette').length);
+    if (most !== 1 || seen < 2 || left) errors.push(`Two moments should play one at a time and both close: at most ${most} at once, ${seen} seen, ${left} left over`);
+  }
   // How our goods travel (real freight): each lane's way, distance, days and carriage.
   const freightRows = await page.$$eval('.ws-win .ts-freight tr', els => els.map(e => e.textContent));
   if (!freightRows.length || freightRows.some(t => /undefined|NaN/.test(t))) errors.push('The trade screen\'s partners should say how our goods travel: ' + freightRows.slice(0, 3).join(' | '));
@@ -471,13 +572,25 @@ const { chromium } = require('playwright');
     if (st !== 'close') errors.push('Choosing to close the border should set the stance: ' + st);
     await page.click('#tab-body [data-act="refstance"][data-s="auto"]'); await drain();
   }
-  // Refugee aid: appeal and give, each with three choices; choosing one sets it, and it can be put back.
-  if ((await page.$$('#tab-body [data-act="refaid"]')).length !== 6) errors.push('The Peoples card should offer the refugee aid choices (appeal, give)');
+  // Refugee aid: appeal, terms on the aid we get, give, money or goods (three choices each) and terms on the aid
+  // we give (two); choosing one sets it, and it can be put back.
+  const aidBtns = await page.$$eval('#tab-body [data-act="refaid"]', els => els.reduce((o, e) => { o[e.dataset.k] = (o[e.dataset.k] || 0) + 1; return o; }, {}));
+  if (aidBtns.refAppeal !== 3 || aidBtns.refGive !== 3 || aidBtns.refTermsOk !== 3 || aidBtns.refAidKind !== 3 || aidBtns.refTerms !== 2) errors.push('The Peoples card should offer the refugee aid choices (appeal, terms we take, give, money or goods, terms we ask): ' + JSON.stringify(aidBtns));
   else {
     await page.click('#tab-body [data-act="refaid"][data-k="refAppeal"][data-v="0"]'); await drain();
     const ap = await page.evaluate(() => App.game.countries[App.game.player].refAppeal);
     if (ap !== false) errors.push('Choosing never to appeal for refugee aid should set it: ' + ap);
     await page.click('#tab-body [data-act="refaid"][data-k="refAppeal"][data-v="auto"]'); await drain();
+    await page.click('#tab-body [data-act="refaid"][data-k="refAidKind"][data-v="goods"]'); await drain();
+    const kind = await page.evaluate(() => App.game.countries[App.game.player].refAidKind);
+    if (kind !== 'goods') errors.push('Choosing to give grain and clothing should set it: ' + kind);
+    await page.click('#tab-body [data-act="refaid"][data-k="refAidKind"][data-v="auto"]'); await drain();
+    await page.click('#tab-body [data-act="refaid"][data-k="refTerms"][data-v="0"]'); await drain();
+    const strings = await page.evaluate(() => App.game.countries[App.game.player].refTerms);
+    if (strings !== false) errors.push('Choosing to give without strings should set it: ' + strings);
+    await page.click('#tab-body [data-act="refaid"][data-k="refTerms"][data-v="auto"]'); await drain();
+    const back = await page.evaluate(() => { const c = App.game.countries[App.game.player]; return [c.refAppeal, c.refAidKind, c.refTerms]; });
+    if (back.some(v => v != null)) errors.push('The refugee aid choices should go back to "by our politics": ' + JSON.stringify(back));
   }
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
   await openTab('economy');
@@ -833,7 +946,9 @@ const { chromium } = require('playwright');
   await page.selectOption('#trade-good', '-1');
   const seg = await page.evaluate(() => {
     const wr = document.querySelector('#map-wrap').getBoundingClientRect();
+    // Every point on a trade line where the map is under the cursor (a news marker can sit on one line).
     const pick = () => {
+      const pts = [];
       for (const s of (UI._tradeSegs || [])) {
         for (const t of [0.5, 0.35, 0.65, 0.25, 0.75]) {
           const lx = (1 - t) * (1 - t) * s.x1 + 2 * (1 - t) * t * s.cx + t * t * s.x2;
@@ -841,17 +956,23 @@ const { chromium } = require('playwright');
           // Not where life on the map has a ship, works or site drawn: its hover comes first there.
           if (lx > 20 && lx < wr.width - 20 && ly > 48 && ly < wr.height - 48 && !(typeof MapLife !== 'undefined' && MapLife.active() && MapLife.hitAt(lx, ly))) {
             const el = document.elementFromPoint(wr.left + lx, wr.top + ly);
-            if (el && (el.id === 'map3d' || el.id === 'map')) return { x: wr.left + lx, y: wr.top + ly };
+            if (el && (el.id === 'map3d' || el.id === 'map')) { pts.push({ x: wr.left + lx, y: wr.top + ly }); break; }
           }
         }
+        if (pts.length >= 8) break;
       }
-      return null;
+      return pts;
     };
-    let pt = pick();
-    if (!pt && App.map3d && App.map3d.active) { App.map3d.resetView(true); App.map3d.placeCamera(App.map3d.cam); UI.drawLabels(); pt = pick(); }
-    return pt;
+    let pts = pick();
+    if (!pts.length && App.map3d && App.map3d.active) { App.map3d.resetView(true); App.map3d.placeCamera(App.map3d.cam); UI.drawLabels(); pts = pick(); }
+    return pts;
   });
-  if (seg) { await page.mouse.move(seg.x, seg.y); const tipText = await page.textContent('#map-tooltip'); if (!/Trade:/.test(tipText)) errors.push('Hovering a trade line shows no trade tooltip: ' + tipText.slice(0, 80)); }
+  if (seg && seg.length) {
+    // The first of up to eight lines whose hover is not taken by a news marker or a label on top of it.
+    let tipText = '';
+    for (const pt of seg) { await page.mouse.move(pt.x, pt.y); tipText = await page.textContent('#map-tooltip'); if (/Trade:/.test(tipText)) break; }
+    if (!/Trade:/.test(tipText)) errors.push('Hovering a trade line shows no trade tooltip: ' + tipText.slice(0, 80));
+  }
   else errors.push('The trade map mode drew no trade lines.');
   // A world war thins the sea lanes and the legend says why: drawn with the world's wars as they
   // are (with a stand-in world war if none rages), then with none raging, and put back.
@@ -1089,6 +1210,9 @@ const { chromium } = require('playwright');
     let hit = -1;
     for (let k = 0; k < 40 && hit < 0; k++) hit = App.renderer.provinceAt(r.left + r.width * (0.3 + (k % 8) * 0.06), r.top + r.height * (0.3 + Math.floor(k / 8) * 0.1));
     if (hit < 0) out.push('no province under the 3D map');
+    // The globe is for worlds that go round a ball: a generated world keeps the flat map, and its button says so.
+    const gb = document.getElementById('map-globe');
+    if (m.globe && (m.globe.available || m.globe.on || !gb.disabled || !/flat map/.test(gb.title))) out.push('a generated world should keep the flat map, with the globe button off');
     // The railways on the tabletop are the network the nations built (railnet.js), the same one the 2D map draws.
     m.updateState(App.game);
     const net = railNetwork(App.game);
@@ -1337,10 +1461,14 @@ const { chromium } = require('playwright');
     const side = await page.evaluate(id => {
       const lp = document.getElementById('lpanel');
       const r = { open: !lp.classList.contains('hidden'), tab: UI.tab, selected: UI.selected === id, actions: lp.querySelectorAll('[data-act="diplo"]').length, areaLeft: Workspace.mapArea().left };
+      // Its own changes (14h step 5): the card is there, and lists the changes its months hold.
+      const card = lp.querySelector('.lp-changes'), held = typeof changesOf === 'function' ? changesOf(App.game, id).reduce((t, m) => t + m.items.length, 0) : -1;
+      r.changes = !!card && card.querySelectorAll('.chg-item').length === held;
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       r.closed = lp.classList.contains('hidden') && UI.selected == null;
       return r;
     }, foreignAt[2]);
+    if (!side.changes) errors.push("Another nation's panel should show what changed in it lately, every change its reports hold: " + JSON.stringify(side));
     if (!side.open || side.tab !== 'economy' || !side.selected || !side.actions || side.areaLeft < 300 || !side.closed) errors.push('A click on another nation should open it in the panel on the left, keep the page on the right, shrink the windows\' area, and close with Escape: ' + JSON.stringify(side));
   }
   // A trouble of our own, made for the test and taken away after it: a failed harvest in our largest province.
@@ -1411,6 +1539,38 @@ const { chromium } = require('playwright');
     await drain();
   }
 
+  // The people already there (14f step 3): a colony's card shows its people, whose land it is, a rising, and a
+  // button that sends a relief column; the map side panel marks the rising.
+  {
+    const r = await page.evaluate(() => {
+      const g = App.game, c = g.countries[g.player], P = g.world.provinces;
+      const p = P.find(q => q.owner < 0 && !expeditionBlocked(g, c, q)) || null;
+      if (!p) return { none: true };
+      // Claimed as an expedition would claim it (claimed, colonize.js), without waiting for the landing.
+      const e = { prov: p.id, men: 3000, men0: 3000, killed: 0, civilians: 0, lost: 0, warriors: 1 };
+      claimed(g, c, e, p);
+      const G = c.colonies.gar[p.id];
+      startRising(g, c, p, G, colonyState(g, c, p, G), colonyStateOf(g, c, p, G) || g.countries[p.core]);
+      g.mapDirty = true; App.afterAction();
+      MapSide.openProvince(p.id);
+      const card = document.querySelector('#lpanel') ? document.querySelector('#lpanel').textContent : '';
+      return { pid: p.id, people: /people live here/.test(card), rising: /Rising/.test(card), relief: document.querySelectorAll('#lpanel [data-act=reinforcegarrison]').length, marked: mapTroubles(g, c).some(t => t.kind === 'rising' && t.prov === p.id) };
+    });
+    if (r.none) errors.push('No unclaimed province in reach for the colony card check');
+    else {
+      if (!r.people || !r.rising) errors.push('A colony\'s card should show its people and a rising: ' + JSON.stringify(r));
+      if (!r.marked) errors.push('The map side panel should mark a colony that has risen');
+      if (r.relief) {
+        const before = await page.evaluate(() => (App.game.countries[App.game.player].colonies.exp || []).length);
+        const why = await page.evaluate(pid => { const g = App.game, c = g.countries[g.player], pl = reliefPlan(g, c, g.world.provinces[pid]); const f = pl && queueFunding(g, c, pl.cost); return !pl ? 'no plan' : pl.coming ? 'coming' : pl.tooMany ? 'too many' : !f.ok ? 'money' : null; }, r.pid);
+        const clicked = await page.evaluate(() => { const b = document.querySelector('#lpanel [data-act=reinforcegarrison]:not([disabled])'); if (b) { b.scrollIntoView(); b.click(); } return !!b; }); await settle();
+        const after = await page.evaluate(() => (App.game.countries[App.game.player].colonies.exp || []).length);
+        if (!why && after <= before) errors.push('Sending soldiers to a colony should start a relief column: ' + JSON.stringify({ clicked, before, after }));
+      } else errors.push('A colony\'s card should offer to send soldiers');
+    }
+    await drain();
+  }
+
   // Music (14q): every era plays every mood, offline, without errors, silence or clipping; the settings say what plays.
   {
     const m = await page.evaluate(async () => {
@@ -1455,7 +1615,7 @@ const { chromium } = require('playwright');
     if (!m.before || !m.active || !m.playing || !m.rests || !/a recording/.test(m.says) || !m.back) errors.push('A recorded track should play in place of the generated score, and give way when it is gone: ' + JSON.stringify(m));
   }
 
-  console.log(`3D map: ${map3d}.`);
+  console.log(`3D map: ${map3d}. Globe: ${globe}.`);
   console.log(`Visited ${tabs.length} tabs and ${modes.length} map modes; campaign objective: ${objective.trim()}`);
   if (HTTP) {
     // The worker ran the game, and its game and the page's copy are the same at the end.

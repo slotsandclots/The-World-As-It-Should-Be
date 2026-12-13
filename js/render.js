@@ -1088,9 +1088,9 @@ function terrainRgb(h) {
 
 const RESOURCE_COLORS = {
   arable: [214, 196, 82], pasture: [140, 200, 110], forest: [40, 120, 60], coal: [70, 70, 78], iron: [178, 90, 60], oil: [120, 60, 150], fish: [70, 150, 210],
-  salt: [235, 235, 225], sulfur: [220, 210, 40], stone: [160, 150, 140],
+  salt: [235, 235, 225], sulfur: [220, 210, 40], stone: [160, 150, 140], water: [60, 110, 200],
 };
-const RESOURCE_TYPICAL = { arable: 22, pasture: 8, forest: 12, coal: 24, iron: 20, oil: 30, fish: 16, salt: 14, sulfur: 14, stone: 20 };
+const RESOURCE_TYPICAL = { arable: 22, pasture: 8, forest: 12, coal: 24, iron: 20, oil: 30, fish: 16, salt: 14, sulfur: 14, stone: 20, water: 4 };
 function resourceColor(p) {
   if (!p.res) return [120, 120, 120];
   let best = null, bv = 0;
@@ -1471,7 +1471,10 @@ class LabelLayer {
     }
 
     // Trade sea-lanes or other pre-label overlays.
-    if (before) before(ctx, v3 ? (x, y) => P(x, y, true) || [-1e4, -1e4] : P, paper);
+    // A point the 3D camera cannot see comes out far off screen; one hidden behind the globe comes out as
+    // no number at all, so a line to it is not drawn (a canvas path skips a point that is not a number).
+    const hidden = v3 && v3.globe && v3.globe.on ? [NaN, NaN] : [-1e4, -1e4];
+    if (before) before(ctx, v3 ? (x, y) => P(x, y, true) || hidden : P, paper);
 
     // Railways and ports the nations have built (infra.js): the railway network (railnet.js), heavier for a
     // main or trunk line, and an anchor on each port's coast.

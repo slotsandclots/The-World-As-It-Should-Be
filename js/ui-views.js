@@ -55,22 +55,31 @@ Object.assign(UI, {
     return h;
   },
 
-  // Aid for refugees (refugees.js, tickRefugeeAid): the last appeal, what came and from whom, what we gave,
-  // and for the player the two choices (appeal, give). Reads the game; the buttons call setRefugeeAid.
+  // Aid for refugees (refugees.js, tickRefugeeAid): the last appeal, what came and from whom (money or goods, with
+  // what terms), what was refused, gifts under way, what we gave, and for the player the choices (appeal, give,
+  // in money or goods, with or without terms, and our answer to others' terms). The buttons call setRefugeeAid.
   refugeeAidHtml(c, g) {
-    const A = c.refAid, G = c.refAidGiven, R = REFUGEE_AID, mine = c.id === g.player;
+    const A = c.refAid, G = c.refAidGiven, R = REFUGEE_AID, T = REFUGEE_AID_TERMS, mine = c.id === g.player;
     const name = id => g.countries[id] ? esc(g.countries[id].name) : 'a lost nation';
+    const how = (k, t) => `${k === 'goods' ? ' in grain and clothing' : ''}${t ? ` (terms: ${esc(T[t].name.toLowerCase())})` : ''}`;
     let h = '';
     if (A && g.month - A.month < 24) {
-      const who = (A.donors || []).map(([id, a]) => `${name(id)} ${fmtMoney(a)}`).join(', ');
-      h += `<p class="small" style="margin:4px 0">${A.got > 0 ? `<b>Aid from abroad</b> (${gameDate(g, A.month)}): ${fmtMoney(A.got)} of the ${fmtMoney(A.need)} a year the refugees' keep costs${who ? `, from ${who}` : ''}. It went to the refugees themselves, and while others pay ${pct(c.refAidCover || 0)} of their keep the native-born resent them ${pct(R.RESENT * (c.refAidCover || 0))} less.` : `<b>Our appeal for aid</b> (${gameDate(g, A.month)}) went unanswered.`}</p>`;
+      const who = (A.donors || []).map(([id, a, k, t]) => `${name(id)} ${fmtMoney(a)}${how(k, t)}`).join('; ');
+      h += `<p class="small" style="margin:4px 0">${A.got > 0 ? `<b>Aid from abroad</b> (${gameDate(g, A.month)}): ${fmtMoney(A.got)} of the ${fmtMoney(A.need)} a year the refugees' keep costs${who ? `, from ${who}` : ''}. It went to the refugees themselves (goods as their rations, shipped over the year), and while others pay ${pct(c.refAidCover || 0)} of their keep the native-born resent them ${pct(R.RESENT * (c.refAidCover || 0))} less.` : `<b>Our appeal for aid</b> (${gameDate(g, A.month)}) brought nothing.`}${(A.refused || []).length ? ` Turned down: ${A.refused.map(([id, t]) => `${name(id)} (terms: ${esc(T[t].name.toLowerCase())})`).join(', ')}.` : ''}</p>`;
     }
-    if (G && g.month - G.month < 24) h += `<p class="small" style="margin:4px 0">${mine ? 'We' : 'They'} sent ${fmtMoney(G.amt)} to ${name(G.to)} for its refugees (${gameDate(g, G.month)}).</p>`;
+    const under = (c.refPledges || []).filter(P => P.left > 0);
+    if (under.length) h += `<p class="small" style="margin:4px 0">Under way: ${under.map(P => `${name(P.d)}, ${fmtMoney(P.amt)} a year${P.k === 'goods' ? ' in grain and clothing' : ''}${P.t ? ` while ${mine ? 'we' : 'they'} keep the terms (${esc(T[P.t].name.toLowerCase())})` : ''}, ${Math.round(P.left)} more months`).join('; ')}. Break the terms and it stops, and the donor remembers.</p>`;
+    if (G && g.month - G.month < 24) h += `<p class="small" style="margin:4px 0">${mine ? 'We' : 'They'} sent ${fmtMoney(G.amt)}${G.kind === 'goods' ? ' in grain and clothing' : ''} to ${name(G.to)} for its refugees (${gameDate(g, G.month)})${G.terms ? `, on condition that it ${esc(T[G.terms].short)}` : ''}.</p>`;
     if (!mine) return h;
-    const appeals = refugeeAppeals(g, c), gives = refugeeGives(g, c);
-    const b = (key, v, label, tip) => `<button class="${c[key] === v || (v === null && c[key] == null) ? 'primary' : ''}" data-act="refaid" data-k="${key}" data-v="${v === null ? 'auto' : v ? 1 : 0}" title="${esc(tip)}">${label}</button>`;
-    h += `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>Appeal for aid:</b> ${b('refAppeal', true, 'Appeal', `Once a year, when refugees are over ${pct(R.AT, 1)} of our people, ask the world for ${pct(R.KEEP)} of a basic food basket a year for each of them. Countries at peace with us and on fair terms answer by their means, their politics and their quarrel with the country the refugees fled.`)} ${b('refAppeal', false, 'Never', 'Never ask: we carry the refugees alone.')} ${b('refAppeal', null, 'By our politics', 'As other countries do: appeal, unless a strongman government with strong nationalists is too proud to.')} <span class="muted">now: ${appeals ? 'we appeal' : 'we do not'}</span></div>`;
-    h += `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>Answer others' appeals:</b> ${b('refGive', true, 'Give', `Give our share when a friendly country appeals for help with its refugees: at most ${pct(R.CAP, 1)} of our output a year, from the treasury and our foreign reserves. The host remembers it.`)} ${b('refGive', false, 'Refuse', 'Give nothing.')} ${b('refGive', null, 'By our purse', 'As other countries do: give unless in a debt crisis or short of foreign currency.')} <span class="muted">now: ${gives ? 'we give' : 'we refuse'}</span></div>`;
+    const appeals = refugeeAppeals(g, c), gives = refugeeGives(g, c), kind = refugeeAidKind(g, c);
+    const row = (label, inner, now) => `<div class="small" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:4px"><b>${label}</b> ${inner} <span class="muted">now: ${now}</span></div>`;
+    const btn = (key, v, on, label, tip) => `<button class="${on ? 'primary' : ''}" data-act="refaid" data-k="${key}" data-v="${v}" title="${esc(tip)}">${label}</button>`;
+    const b = (key, v, label, tip) => btn(key, v === null ? 'auto' : v ? 1 : 0, c[key] === v || (v === null && c[key] == null), label, tip);
+    h += row('Appeal for aid:', `${b('refAppeal', true, 'Appeal', `Once a year, when refugees are over ${pct(R.AT, 1)} of our people, ask the world for ${pct(R.KEEP)} of a basic food basket a year for each of them. Countries at peace with us and on fair terms answer by their means, their politics and their quarrel with the country the refugees fled.`)} ${b('refAppeal', false, 'Never', 'Never ask: we carry the refugees alone.')} ${b('refAppeal', null, 'By our politics', 'As other countries do: appeal, unless a strongman government with strong nationalists is too proud to.')}`, appeals ? 'we appeal' : 'we do not');
+    h += row('Terms on the aid we get:', `${b('refTermsOk', true, 'Accept', `Take what donors ask in return: ${Object.values(T).map(t => t.name.toLowerCase() + ' (' + t.desc + ')').join(' ')} Breaking the terms stops the aid, and the donor remembers.`)} ${b('refTermsOk', false, 'Refuse', 'Take only aid without strings. A donor whose terms we refuse sends nothing and takes it amiss.')} ${b('refTermsOk', null, 'By our interests', 'As other countries do: keep the border open if it is open already or the gift is large and the nationalists weak; send them home unless we are short of hands; condemn the country they fled unless it is our friend or our better in arms.')}`, c.refTermsOk === true ? 'we accept' : c.refTermsOk === false ? 'we refuse' : 'weighed each time');
+    h += row("Answer others' appeals:", `${b('refGive', true, 'Give', `Give our share when a friendly country appeals for help with its refugees: at most ${pct(R.CAP, 1)} of our output a year. The host remembers it.`)} ${b('refGive', false, 'Refuse', 'Give nothing.')} ${b('refGive', null, 'By our purse', 'As other countries do: give unless in a debt crisis, or short of foreign currency with no grain to spare.')}`, gives ? 'we give' : 'we refuse');
+    h += row('We give:', `${btn('refAidKind', 'money', c.refAidKind === 'money', 'Money', 'From the treasury and our foreign reserves, to the host and into the refugees\' hands: they buy their bread from the host\'s farmers.')} ${btn('refAidKind', 'goods', c.refAidKind === 'goods', 'Grain and clothing', `Real goods, from our grain stockpile first and the rest bought on our own market with the treasury (our farmers, weavers and carters are paid, and our prices feel it), shipped month by month for a year. No foreign currency needed. They reach the host's market as the refugees' rations: the camps eat without bidding up the host's bread.`)} ${btn('refAidKind', 'auto', c.refAidKind == null, 'By our market', 'As other countries do: grain if we sell grain abroad, or have too little foreign currency to spare (less than ten years of our largest gift); otherwise money.')}`, kind === 'goods' ? 'grain and clothing' : 'money');
+    h += row('Terms on the aid we give:', `${b('refTerms', false, 'No strings', 'Give without asking anything in return.')} ${b('refTerms', null, 'As our interests point', 'Ask the host for what serves us: to condemn the country the refugees fled, if it is our enemy and no friend of the host; to send them home, if it is our friend or they are our kin; to keep its border open, if our own is shut. A host may refuse, and then gets nothing.')}`, c.refTerms === false ? 'no strings' : 'as our interests point');
     return h;
   },
 
@@ -324,7 +333,7 @@ Object.assign(UI, {
       <div class="grid2">
         <div class="kv" data-tip="inflation"><span>Inflation</span><span class="${inf > 0.08 ? 'bad' : inf < -0.01 ? 'warn' : ''}">${fmtSigned(inf * 100)}%/yr</span></div>
         <div class="kv" data-tip="inflation"><span>Expected</span><span>${fmtSigned(moneyAnnual(E, E.piE) * 100)}%/yr</span></div>
-        <div class="kv"><span>Price level</span><span>${this.slideSpan('pl', E.pl * 100, v => v.toFixed(0))} <small class="muted">(1950 = 100)</small></span></div>
+        <div class="kv"><span>Price level</span><span>${this.slideSpan('pl', E.pl * 100, v => v.toFixed(0))} <small class="muted">(${esc(eraOf(g).priceLabel)})</small></span></div>
         <div class="kv"><span>Interest rate</span><span>${this.slideSpan('rate', E.rate * 100, v => v.toFixed(1) + '%')}</span></div>
         <div class="kv"><span>Money growth</span><span>${fmtSigned(moneyAnnual(E, E.moneyGrowth) * 100)}%/yr</span></div>
         <div class="kv" title="Nominal wages relative to prices: below 100, pay is lagging behind prices"><span>Real wages</span><span class="${E.realWage < 0.98 ? 'bad' : E.realWage > 1.02 ? 'good' : ''}">${Math.round(E.realWage * 100)}</span></div>
@@ -443,7 +452,7 @@ Object.assign(UI, {
 
   lawsHtml(c, g) {
     ensureLaws(c);
-    const gv = GOVS[c.gov], P = LAW_PRESETS[c.gov], R = c.reform;
+    const gv = GOVS[c.gov], P = lawPresetOf(c), R = c.reform;
     const label = constitutionLabel(c);
     let h = `<div class="card"><h3>${icon('politics', 16)} The Constitution</h3><p class="small" style="margin-top:0">${label !== gv.name ? `Our laws make us a <b>${esc(label)}</b>. ` : ''}${gv.elections === 'free' ? 'Bills need a majority in parliament.' : 'Reforms need the backing of the regime\'s power base.'} A bill costs no political capital, only support, and takes months; opponents grow restless while it is debated. Laws that break with the regime's tradition (◇) carry their full effects.</p>`;
     h += this.mandateHtml(c, g);
@@ -566,7 +575,7 @@ Object.assign(UI, {
         const pts = monthly(arr);
         const now = g.worldMarket && g.worldMarket.prices[k] || GOODS[k].base;
         const rel = now / GOODS[k].base - 1;
-        h += `<div><div class="kv" style="border:0"><span>${GOODS[k].name}</span><span class="${rel > 0.15 ? 'bad' : rel < -0.15 ? 'good' : ''}">${now.toFixed(1)} <small>${fmtSigned(rel * 100, 0)}%</small></span></div>${lineChart([{ pts, color: rel > 0.15 ? '#e2705f' : rel < -0.15 ? '#7fc98f' : '#d8b66a', label: GOODS[k].name }, { pts: pts.length ? [[pts[0][0], GOODS[k].base], [pts[pts.length - 1][0], GOODS[k].base]] : [], color: '#ffffff55', label: 'Base', dash: true, width: 1 }], { h: 120, mini: true, fmt: v => v.toFixed(0) }).replace(/<div class="chart-legend">.*<\/div>$/, '')}</div>`;
+        h += `<div><div class="kv" style="border:0"><span>${goodIcon(k, 14)} ${esc(GOODS[k].name)}</span><span class="${rel > 0.15 ? 'bad' : rel < -0.15 ? 'good' : ''}">${now.toFixed(1)} <small>${fmtSigned(rel * 100, 0)}%</small></span></div>${lineChart([{ pts, color: rel > 0.15 ? '#e2705f' : rel < -0.15 ? '#7fc98f' : '#d8b66a', label: GOODS[k].name }, { pts: pts.length ? [[pts[0][0], GOODS[k].base], [pts[pts.length - 1][0], GOODS[k].base]] : [], color: '#ffffff55', label: 'Base', dash: true, width: 1 }], { h: 120, mini: true, fmt: v => v.toFixed(0) }).replace(/<div class="chart-legend">.*<\/div>$/, '')}</div>`;
       }
       h += '</div><p class="small muted">Prices rise when goods are scarce and fall when they are plentiful: between a quarter and four times the base price.</p></div>';
     }
@@ -695,8 +704,11 @@ Object.assign(UI, {
       <div class="card"><h3>Skills</h3>${this.skillBars(L)}
       <p class="small" style="margin-top:8px">${fx.join(' · ') || '<span class="muted">An unremarkable administrator.</span>'}</p>
       <p class="small">Personal politics: <b>${ideologyText(L.ideo)}</b>.</p></div>`;
-    if (c.heir) h += this.personRow(c, c.heir, `<div class="small muted">Next in line to the throne. If the ${c.leader.female ? 'Queen' : 'King'} dies, ${c.heir.female ? 'she' : 'he'} takes the crown.</div>`);
-    if (c.monarch) h += this.personRow(c, c.monarch, `<div class="small muted">The crowned head of state reigns above politics and lends the government legitimacy.</div>`);
+    const crowned = c.regency && c.monarch ? c.monarch : c.leader;
+    if (c.regency && c.monarch) h += this.personRow(c, c.monarch, `<div class="small muted">A child of ${c.monarch.age} on the throne: ${esc(c.leader.name)} governs as regent until ${c.monarch.female ? 'she' : 'he'} comes of age at ${typeof HOUSE !== 'undefined' ? HOUSE.MAJORITY : 16}. Decrees in a child's name carry less weight.</div>`);
+    if (c.heir) h += this.personRow(c, c.heir, `<div class="small muted">First in line of the ruling house. If the ${crowned.female ? 'Queen' : 'King'} dies, ${c.heir.female ? 'she' : 'he'} takes the crown.</div>`);
+    else if (c.gov === 'absMonarchy' && App.game && App.game.kin) h += `<div class="card"><p class="small bad">No heir of the blood: if the ${crowned.female ? 'Queen' : 'King'} dies now, the strongest at court will fight over the throne.</p></div>`;
+    if (c.monarch && !c.regency) h += this.personRow(c, c.monarch, `<div class="small muted">The crowned head of state reigns above politics and lends the government legitimacy.</div>`);
 
     h += `<div class="card"><h3>Cabinet</h3><p class="small muted">Each minister's key skill drives their department. Loyal ministers bring their faction's goodwill (+4); disloyal ones (below 25) work at half effort. Hover their opinion to see why.</p>`;
     for (const post of POST_KEYS) {
@@ -942,7 +954,7 @@ Object.assign(UI, {
     for (const gk of STOCKPILE_GOODS) {
       const held = stock[gk] || 0, dem = Math.max(1, E.D[gk] || 1), mos = held / dem;
       const buying = !!buy[gk];
-      rows += `<tr><td>${esc(GOODS[gk].name)}</td><td class="num">${held >= 1 ? `${held.toFixed(0)} <span class="muted">(${mos.toFixed(1)}m)</span>` : '<span class="muted">0</span>'}</td>
+      rows += `<tr><td>${goodIcon(gk, 14)} ${esc(GOODS[gk].name)}</td><td class="num">${held >= 1 ? `${held.toFixed(0)} <span class="muted">(${mos.toFixed(1)}m)</span>` : '<span class="muted">0</span>'}</td>
         <td class="num ${E.fulfill[gk] < 0.85 ? 'bad' : ''}">${pct(E.fulfill[gk])}</td>
         <td class="trade-act"><button class="micro ${buying ? 'active' : ''}" data-act="stockbuy" data-g="${gk}" title="Buy from the state investment fund up to 6 months of demand">${buying ? 'Buying ✓' : 'Stockpile'}</button>
         <button class="micro" data-act="stockrel" data-g="${gk}" ${held < 0.5 ? 'disabled' : ''} title="Release half of the reserve directly into domestic supply next month">Release</button></td></tr>`;
@@ -971,7 +983,7 @@ Object.assign(UI, {
     for (const t of BUILDING_KEYS) {
       const def = BUILDINGS[t], o = ind[t], p = pros.find(x => x.t === t);
       if (def.kind !== kind) { kind = def.kind; h += `<tr class="ind-cat"><td colspan="6" class="small muted">${kind}</td></tr>`; }
-      const insMap = typeof inputsOf === 'function' ? inputsOf(E, t) : def.in;
+      const insMap = typeof industryInputs === 'function' ? industryInputs(E, t, o) : def.in;
       const ins = Object.keys(insMap).map(x => GOODS[x].name).join(', ');
       const tip = `${def.name}: makes ${GOODS[Object.keys(def.out)[0]].name} from ${ins}${def.res ? ' · needs ' + RES_INFO[def.res].toLowerCase() : ''}${o.levels ? ` · ${o.stateLevels}/${o.levels} state-owned` : ''}`;
       const canNat = M.canNationalize && o.levels > o.stateLevels;
@@ -1483,7 +1495,7 @@ Object.assign(UI, {
     if (tSubs.length) status.push(`<span class="muted">Overlord of ${tSubs.map(x => esc(x.name)).join(', ')}</span>`);
     let h = side ? '' : `<button data-act="select" data-id="-1" class="small" style="margin-bottom:8px">← All nations</button>`;
     if (!side && this.selProv != null && g.world.provinces[this.selProv] && g.world.provinces[this.selProv].owner === t.id) h += this.provinceCard(g.world.provinces[this.selProv], false);
-    h += `<div class="card">${this.nationHeader(t)}${tCw ? (() => { const oppId = (tCw.a.includes(t.id) ? tCw.b : tCw.a)[0]; const opp = oppId != null ? g.countries[oppId] : null; const canSend = !tCw.a.includes(c.id) && !tCw.b.includes(c.id); return `<div class="alert warn small" style="margin-top:6px"><b>${esc(tCw.name)}:</b> fighting ${opp ? `<a href="#" data-act="select" data-id="${opp.id}">${esc(opp.name)}</a>` : 'rivals'} (war score ${fmtSigned(warScore(g, tCw, t.id), 0)}).${canSend ? ' You can send arms and funds below.' : ''}</div>`; })() : ''}${typeof kinNations === 'function' && g.families && kinNations(g, c, t) ? `<div class="small good" style="margin-top:4px">Kin: our peoples are both of the ${esc(g.families[g.cultures[c.culture].family].name)}.</div>` : ''}${(() => { const a = claimsOn(g, c, t.id), b = claimsOn(g, t, c.id); return a || b ? `<div class="alert warn small" style="margin-top:6px">${a ? `${a} province${a > 1 ? 's' : ''} of theirs are home to our people. ` : ''}${b ? `${b} of ours are home to theirs. ` : ''}Nationalists on both sides want borders redrawn.</div>` : ''; })()}</div>`;
+    h += `<div class="card">${this.nationHeader(t)}${tCw ? (() => { const oppId = (tCw.a.includes(t.id) ? tCw.b : tCw.a)[0]; const opp = oppId != null ? g.countries[oppId] : null; const canSend = !tCw.a.includes(c.id) && !tCw.b.includes(c.id); return `<div class="alert warn small" style="margin-top:6px"><b>${esc(tCw.name)}:</b> fighting ${opp ? `<a href="#" data-act="select" data-id="${opp.id}">${esc(opp.name)}</a>` : 'rivals'} (war score ${fmtSigned(warScore(g, tCw, t.id), 0)}).${canSend ? ' You can send arms and funds below.' : ''}</div>`; })() : ''}${typeof kinNations === 'function' && g.families && kinNations(g, c, t) ? `<div class="small good" style="margin-top:4px">Kin: our peoples are both of the ${esc(g.families[g.cultures[c.culture].family].name)}.</div>` : ''}${(() => { const a = claimsOn(g, c, t.id), b = claimsOn(g, t, c.id); return a || b ? `<div class="alert warn small" style="margin-top:6px">${a ? `${a} province${a > 1 ? 's' : ''} of theirs are home to our people. ` : ''}${b ? `${b} of ours are home to theirs. ` : ''}Nationalists on both sides want borders redrawn.</div>` : ''; })()}${(() => { const cr = typeof crisisOf === 'function' ? crisisOf(g, t.id) : null; if (!cr) return ''; const b = crisisBrief(g, cr); return `<div class="alert warn small" style="margin-top:6px"><b>Crisis over ${esc(b.object)}:</b> ${esc(b.claimant)} (with ${b.a.length - 1} other${b.a.length === 2 ? '' : 's'}) against ${esc(b.protector)} (with ${b.b.length - 2} other${b.b.length === 3 ? '' : 's'}). Temperature ${b.heat} of 100, stage ${b.stage} of ${b.stages}.</div>`; })()}</div>`;
     h += `<div class="card">${bar('Relations with us', (rel + 100) / 2, { text: Math.round(rel), color: rel < -30 ? 'var(--bad)' : rel > 30 ? 'var(--good)' : 'var(--warn)' })}
       <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div>${this.memoryHtml(g, c, t)}</div>`;
     const ratio = strength(c) / Math.max(0.01, strength(t));
@@ -1611,7 +1623,7 @@ Object.assign(UI, {
     const status = [];
     if (p.id === c.capital) status.push('<span class="warn">★ capital</span>');
     if (occ > 0) status.push(`<span class="bad">occupied (${Math.round(occ * OCCUPATION_MONTHS)} months left)</span>`);
-    else if (p.core !== undefined && p.core !== p.owner) status.push(p.core >= 0 && g.countries[p.core] ? `<span class="warn">non-core: belongs to ${esc(g.countries[p.core].name)}</span>` : '<span class="warn">newly settled land</span>');
+    else if (p.core !== undefined && p.core !== p.owner) status.push(p.core >= 0 && g.countries[p.core] ? (g.countries[p.core].unborn ? `<span class="warn">non-core: the land of the ${esc(g.countries[p.core].adj)} people, who have no state yet</span>` : `<span class="warn">non-core: belongs to ${esc(g.countries[p.core].name)}</span>`) : '<span class="warn">newly settled land</span>');
     if (p.state != null && c.federal) status.push('<span class="muted">federal state</span>');
     if (c.colonies && c.colonies.gar && c.colonies.gar[p.id]) status.push(`<span class="warn">colony, claimed ${gameDate(g, c.colonies.gar[p.id].m)}</span>`);
     const D = designationOf(p);
@@ -1698,14 +1710,41 @@ Object.assign(UI, {
     return h;
   },
 
-  // A province claimed by expedition (colonize.js): its garrison, and what the taking of it cost.
+  // A province claimed by expedition (colonize.js): its garrison, what the taking of it cost, and the people
+  // already there (step 3): how many would fight and why, a rising if there is one, and the answers we have.
   colonyHtml(g, c, p, own) {
     const G = c && c.colonies && c.colonies.gar && c.colonies.gar[p.id];
     if (!G) return '';
     const fmtN = n => Math.round(n).toLocaleString('en-US');
-    let h = `<h4 title="Soldiers of the army stationed here: they raise the state's control, fight the raids of the people who resist, and die of fever. Their supplies cost the treasury every month, more across the sea. While here they are not at home.">Colony</h4><div class="small">Claimed in ${gameDate(g, G.m)}. ${fmtN(G.killed)} of its people have been killed in the taking and holding of it, and ${fmtN(G.lost)} of ${own ? 'our' : 'the'} soldiers have died here.</div>`;
-    h += `<div class="small">Garrison: <b>${fmtN(G.men)}</b> soldiers${typeof garrisonHold === 'function' ? ` (${pct(garrisonHold(c, p))} of what holds it fully)` : ''}. Resistance: ${(() => { const r = resistanceOf(g, c, p, G) * nativeArms(g, p), f = G.men * soldierWeight(c); return r < f * 0.05 ? 'quiet' : r < f * 0.5 ? 'raids' : 'strong'; })()}.</div>`;
-    if (own && G.men >= 1) h += `<div style="margin-top:4px"><button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="0.5" title="Half the men come home and rejoin the army there.">Bring half home</button> <button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="1" title="The men come home and rejoin the army there; the colony is held only by the administration.">Bring all home</button></div>`;
+    let h = `<h4 title="Soldiers of the army stationed here: they raise the state's control, fight the raids of the people who resist, and die of fever. Their supplies cost the treasury every month, more across the sea. While here they are not at home.">Colony</h4><div class="small">Claimed in ${gameDate(g, G.m)}. ${fmtN(G.killed)} of its people have been killed in the taking and holding of it${G.fled >= 1 ? `, ${fmtN(G.fled)} have fled` : ''}, and ${fmtN(G.lost)} of ${own ? 'our' : 'the'} soldiers have died here.</div>`;
+    if (typeof colonyState !== 'function') return h;
+    const S = colonyState(g, c, p, G), N = colonyStateOf(g, c, p, G), R = G.rising;
+    const people = S.cu != null ? cultureName(g, S.cu) : 'native';
+    const why = [`their grievance under ${own ? 'our' : 'its'} ${esc(((LAW_CATS.citizenship.opts[(c.laws || {}).citizenship] || {}).name || 'citizenship').toLowerCase())} law ${pct(Math.min(1, p.grievance || 0))}`];
+    if ((p.hunger || 0) > 0.05) why.push(`hunger ${pct(p.hunger)}`);
+    const sep = N && c.separatists && c.separatists['c' + N.id];
+    if (sep && sep.support > 1) why.push(`their separatists ${Math.round(sep.support)}% (radicalism ${Math.round(sep.radicalism)})`);
+    why.push(`their spirit ${pct(G.spirit)}`, `${own ? 'our' : 'its'} control ${Math.round(provControl(p))}`);
+    h += `<div class="small" style="margin-top:4px" title="A people's warriors are about ${pct(COLONIZE.WARRIORS)} of them. How many of those would fight now comes from ${why.join(', ')}.">${fmtN(S.natives)} ${esc(people)} people live here${N ? `, as subjects; the land is theirs, not ${own ? 'ours' : c.name + "'s"}: ${N.alive ? `their state is ${esc(N.name)}` : `if they took it back they would found ${esc(N.name)}`}` : ''}. ${R ? '' : `<b>${fmtN(S.warriors)}</b> would take up arms now.`}</div>`;
+    h += `<div class="small">Garrison: <b>${fmtN(G.men)}</b> soldiers${typeof garrisonHold === 'function' ? ` (${pct(garrisonHold(c, p))} of what holds it fully)` : ''} and ${fmtN(S.police)} police. `;
+    if (R) h += `<span class="bad"><b>Rising</b> since ${gameDate(g, R.m)}: ${fmtN(R.warriors)} under arms${R.joined >= 1 ? ` (${fmtN(R.joined)} joined as villages burned)` : ''}; ${fmtN(R.killed)} of them and ${fmtN(R.civilians)} villagers dead, ${fmtN(R.lost)} soldiers. The garrison and police stand at ${pct(S.force / Math.max(1, S.resist))} of their strength; they are driven out if that falls below ${pct(1 / COLONIZE.ODDS)}, or if they lose more than ${pct(1 - COLONIZE.BROKEN)} of their strength.</span></div>`;
+    else { const odds = S.force / Math.max(1, S.resist); h += `They would face ${S.resist < S.force * 0.05 ? 'no fight' : odds < 1 ? `<span class="bad">a rising they cannot hold (${odds.toFixed(1)} to 1)</span>` : odds < 1.5 ? `<span class="warn">a rising they could barely hold (${odds.toFixed(1)} to 1)</span>` : `raids (${odds.toFixed(1)} to 1)`}.</div>`; }
+    if (own) {
+      const answers = [];
+      const vil = villagersPerWarrior(c);
+      answers.push(`When the garrison answers raids, about ${vil.toFixed(1)} villagers die for every warrior under our citizenship law${(c.laws || {}).citizenship !== 'equal' ? '; under equal citizenship soldiers answer to the courts and far fewer would' : ''}.`);
+      if (R) answers.push('Granting equal citizenship or autonomy for the region ends the rising.');
+      h += `<div class="small muted" style="margin-top:4px">${answers.join(' ')} The citizenship law is in Politics; autonomy, colonial administration and the separatists are under Administration; forced removal is in the People window.</div>`;
+      const pl = reliefPlan(g, c, p);
+      const btns = [];
+      if (pl) {
+        const block = pl.coming ? 'A column is already on its way.' : pl.tooMany ? `It needs ${fmtN(pl.men)} men, more than we can spare from the ${fmtN(pl.atHome)} at home.` : '';
+        const tip = `${fmtN(pl.men)} soldiers of our army ${pl.route.by === 'sea' ? 'sail' : 'march'} from ${esc(g.world.provinces[pl.route.from].name)}: about ${pl.travel} month${pl.travel === 1 ? '' : 's'}, about ${pct(pl.journey)} die on the way. Supplies ${fmtMoney(pl.cost / 1e6)}, paid now and bought from our markets. Enough to hold at ${pct(COLONIZE.RELIEF, 0)} of the people's strength now.`;
+        btns.push(`<button class="small" data-act="reinforcegarrison" data-prov="${p.id}" title="${esc(block || tip)}"${block ? ' disabled' : ''}>Send ${fmtN(pl.men)} more soldiers</button>`);
+      }
+      if (G.men >= 1) btns.push(`<button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="0.5" title="Half the men come home and rejoin the army there.">Bring half home</button>`, `<button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="1" title="The men come home and rejoin the army there; the colony is held only by the administration and the police.">Bring all home</button>`);
+      if (btns.length) h += `<div style="margin-top:4px">${btns.join(' ')}</div>`;
+    }
     return h;
   },
 
@@ -1720,7 +1759,13 @@ Object.assign(UI, {
       if (!own || under) continue;
       const o = lineOffer(g, c, p, k);
       if (o.blocked) continue;
-      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''} (${pct(o.roi)} a year on the cost).">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}</span></div>`;
+      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''} (${pct(o.roi)} a year on the cost).${k === 'rail' ? ' A railway also shortens the journeys of people moving to and from here.' : ''}">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}</span></div>`;
+    }
+    // The way to the capital as people moving inside the country travel it (step 2: migration moves more
+    // cheaply along lines): read from the state's reach paths (p._conn) and the migrants' rule (journeyEase).
+    if (p.id !== c.capital && p._conn != null && isFinite(p._conn) && typeof journeyEase === 'function') {
+      const way = p._conn, e = journeyEase(way), sp = journeySpend(p, p, way);
+      h += `<div class="kv" title="People who move inside the country (the jobless looking for work, the poor leaving for better places) travel the cheapest way over its roads, railways and the sea lanes between its ports. Up to ${MIGRATION.WAY_FREE} provinces of plain road puts no one off; beyond that, fewer of those who want to leave set out, more die on the road, and they spend more of their savings on the way. A railway at both ends of a hop cuts it to a third or less, so railways draw the jobless toward the jobs along them. Measured here to the capital."><span>🚶 The way to the capital</span><span class="${e < 0.8 ? 'warn' : ''}">${way.toFixed(1)} provinces of road · ${e >= 0.999 ? 'an easy journey' : `${pct(e)} of would-be movers set out`} · ${pct(sp)} of savings spent</span></div>`;
     }
     // The upkeep of the nation's lines (step 2): paid first from the line fund; unpaid, lines decay.
     if (own && c.econ.lineUpkeep && c.econ.lineUpkeep.yearly > 0) {
@@ -1797,7 +1842,7 @@ Object.assign(UI, {
       h += `<tr class="click${x.id === c.id ? ' me' : ''}" data-act="select" data-id="${x.id}"><td>${swatch(x)} ${esc(x.name)}${isAtWar(g, x.id) ? ' ⚔' : ''}</td><td>${govBadge(x.gov)}</td><td>${fmtPop(x.pop)}</td><td>${fmtMoney(x.gdp)}</td><td>${strength(x).toFixed(0)}</td><td style="color:${statColor(x.stability)}">${Math.round(x.stability)}</td></tr>`;
     }
     h += '</table>';
-    const fallen = g.countries.filter(x => !x.alive);
+    const fallen = g.countries.filter(x => !x.alive && !x.unborn);
     if (fallen.length) h += `<h4>Fallen nations</h4><p class="small muted">${fallen.map(x => esc(x.name)).join(', ')}</p>`;
     const counts = {};
     for (const x of rows) counts[x.gov] = (counts[x.gov] || 0) + 1;

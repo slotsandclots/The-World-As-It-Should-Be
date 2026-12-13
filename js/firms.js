@@ -320,7 +320,7 @@ function firmAccounts(game, c, keepProfit) {
     let held = 0, stray = false;
     for (const k in b.own) { held += b.own[k]; if (!byId[k]) stray = true; }
     if (stray || held > b.level - (b.stateLvl || 0)) { tidyBuilding(b, byId, lost); if (!b.own) continue; }
-    const priv = privLevels(b), jobs = FIRM_JOBS[b.t] * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
+    const priv = privLevels(b), jobs = (typeof jobsOf === 'function' ? Object.values(jobsOf(b)).reduce((a, x) => a + x, 0) : FIRM_JOBS[b.t]) * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
     for (const k in b.own) {
       const f = byId[k], lv = b.own[k];
       f.levels += lv;
@@ -582,15 +582,20 @@ function firmQuarter(game, c, F) {
         if (o.ownRoi >= hurdle && score > bs) { bs = score; best = o; }
       }
       if (best) {
-        const site = firmSite(game, c, f, best.t, best);
-        const cost = best.cost;
+        // A service goes where its customers are (the town the prospect was reckoned for), not at the firm's seat.
+        const site = BUILDINGS[best.t].kind === 'Services' ? best.prov || firmSite(game, c, f, best.t, best) : firmSite(game, c, f, best.t, best);
+        // The level gets the method of the works there (or the best today); machines cost more (14j).
+        const fm = site && typeof levelMethod === 'function' ? levelMethod(c, site, best.t) : 0;
+        const cost = typeof methodCostFactor === 'function' ? best.cost / methodCostFactor(best.m || 0) * methodCostFactor(fm) : best.cost;
         const canBorrow = app >= 1.2 && f.debt + cost <= FIRM_MONEY.DEBT_YEARS * Math.max(0, f.profitY || 0) && (E.investPool || 0) >= cost;
         if (site && (f.cash >= cost || (canBorrow && f.cash >= 0))) {
           if (f.cash < cost) { const loan = cost - Math.max(0, f.cash); f.debt += loan; f.cash += loan; E.investPool -= loan; }
           f.cash -= cost;
-          c.econ.projects.push({ t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id });
+          c.econ.projects.push(fm ? { t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id, m: fm } : { t: best.t, prov: site.id, cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id });
           f.built = (f.built || 0) + 1;
           IS.by[f.id] = (IS.by[f.id] || 0) + 1;
+          // The next firm sees the service already going up (as private investors do), so a town is not given ten banks at once.
+          if (BUILDINGS[best.t].kind === 'Services') opts[opts.indexOf(best)] = prospectOf(c, best.t, best.prov, best.going + 1);
         }
       }
     }
@@ -671,11 +676,20 @@ function firmBuilt(game, c, p, pr) {
   (b.own = b.own || {})[f.id] = (b.own[f.id] || 0) + 1;
 }
 
+// A nation that no longer exists: its firms' cash is its owners' savings, so it goes where the nation's own
+// savings went (transferProvince): to whoever now holds its old capital. What they owed is lost to their banks.
+function firmsOfDeadNation(game, c) {
+  const cap = game.world.provinces[c.capital], heir = cap && cap.owner >= 0 ? game.countries[cap.owner] : null;
+  if (!heir || !heir.alive || !heir.econ) return;
+  const cash = c.firms.reduce((s, f) => s + Math.max(0, f.cash || 0), 0);
+  if (cash > 0) heir.econ.investPool = (heir.econ.investPool || 0) + cash;
+}
+
 function tickFirms(game) {
   const B = ensureFirms(game), rng = firmRng(game);
   const yearly = game.month % RHYTHM.YEAR === 0, quarter = game.month % 3 === 0;
   for (const c of game.countries) {
-    if (!c.alive) { if (c.firms && c.firms.length) c.firms = []; continue; }
+    if (!c.alive) { if (c.firms && c.firms.length) { firmsOfDeadNation(game, c); c.firms = []; } continue; }
     if (!c.firms) c.firms = [];
     firmAccounts(game, c);
     // A firm with nothing left is wound up.
