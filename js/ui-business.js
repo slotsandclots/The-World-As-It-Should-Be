@@ -17,7 +17,7 @@ Object.assign(UI, {
   viewBusiness(c, g) {
     const F = firmsOf(c), K = firmConcentration(g, c), model = econModelOf(c);
     let h = `<div class="card"><h3>Business</h3>
-      <p class="small muted">The great firms of ${esc(c.name)} and the people who own them. A firm holds part of the private industry and land; the rest belongs to small owners. Each firm keeps part of its profit, borrows from the banks, builds in its own lines, buys out small owners and weak rivals, and can go bankrupt, on its owner's judgment, not yours. They spend money on politics too: they lobby for and against the bill before the house, pay the party they favour before an election, and buy newspapers.${GOVS[c.gov].elections === 'free' ? '' : ' Where no free parliament decides, their lobbying is bribery and feeds corruption.'}</p>`;
+      <p class="small muted">The great firms of ${esc(c.name)} and the people who own them. A firm holds part of the private industry and land; the rest belongs to small owners. Each firm keeps part of its profit, borrows from the banks, builds in its own lines, buys out small owners and weak rivals, and can go bankrupt, on its owner's judgment, not yours. They spend money on politics too: they lobby for and against the bill before the house, pay the party they favour before an election, and buy newspapers. A firm that sells most of a good at home can form a trust and leave works idle to sell dearer; the competition law decides whether it may.${GOVS[c.gov].elections === 'free' ? '' : ' Where no free parliament decides, their lobbying is bribery and feeds corruption.'}</p>`;
     if (!model.privateOwners) h += `<p class="small warn">Under ${esc(model.name.toLowerCase())} the firms own nothing that earns: ${model.id === 'planned' ? 'the state runs every enterprise' : 'the workers own the enterprises'}. Their owners wait for better days.</p>`;
     if (!F.length) return h + `<p class="small muted">No great firms. Small owners hold all of the private industry.</p></div>`;
     const jobs = F.reduce((s, f) => s + f.jobs, 0);
@@ -27,10 +27,11 @@ Object.assign(UI, {
       <div class="kv small"><span>Jobs in their works</span><b>${fmtPop(jobs)}</b></div></div>`;
     const pick = this.bizPick != null ? F.find(f => f.id === this.bizPick) : null;
     if (pick) h += this.firmCardHtml(c, g, pick);
+    h += this.trustsHtml(c, g);
     h += `<div class="card"><h4 style="margin-top:0">The firms</h4><table class="list small biz-table"><tr><th></th><th>Firm</th><th>Owner</th><th title="Levels of buildings it owns">Works</th><th>Jobs</th><th title="Its share of the owners' profit, a year">Profit</th><th title="Cash in hand, and what it owes its banks">Cash · debt</th><th title="What its owner thinks of ${esc(c.leader.name)}">Opinion</th><th title="Money spent lobbying and given to parties, all told">Politics</th></tr>`;
     for (const f of F.slice().sort((a, b) => (b.profitY || 0) - (a.profitY || 0))) {
       const op = Math.round(f.ch.opL || 0);
-      h += `<tr class="click${pick === f ? ' sel' : ''}" data-act="firm" data-id="${f.id}"><td>${this.firmSwatch(f)}</td><td><b>${esc(f.name)}</b><div class="muted">${esc(BUILDINGS[f.core].name)}${f.board ? ' · run by a board' : ''}</div></td>
+      h += `<tr class="click${pick === f ? ' sel' : ''}" data-act="firm" data-id="${f.id}"><td>${this.firmSwatch(f)}</td><td><b>${esc(f.name)}</b>${this.trustTag(f)}<div class="muted">${esc(BUILDINGS[f.core].name)}${f.board ? ' · run by a board' : ''}</div></td>
         <td>${esc(f.ch.name)}<div class="muted">${f.ch.age} · ${TYCOON_GOALS[f.ch.bizGoal] ? TYCOON_GOALS[f.ch.bizGoal].icon + ' ' + esc(TYCOON_GOALS[f.ch.bizGoal].name.toLowerCase()) : ''}</div></td>
         <td>${f.levels}</td><td>${fmtPop(f.jobs)}</td><td class="${f.profitY < 0 ? 'bad' : ''}">${fmtMoney((f.profitY || 0) / 1e6)}</td><td>${fmtMoney((f.cash || 0) / 1e6)}${f.debt > 0 ? ` · <span class="${(f.distress || 0) >= 2 ? 'bad' : 'warn'}">${fmtMoney(f.debt / 1e6)}</span>` : ''}</td><td class="${op > 5 ? 'good' : op < -5 ? 'bad' : ''}">${fmtSigned(op, 0)}</td><td>${this.firmPoliticsCell(c, f)}</td></tr>`;
     }
@@ -53,9 +54,11 @@ Object.assign(UI, {
       <div class="kv small" title="Its share of the owners' profit from the levels it holds, a year (smoothed). It still reaches the capitalist and landowner pops of the provinces, as before."><span>Profit</span><b>${fmtMoney((f.profitY || 0) / 1e6)} a year</b></div>
       <div class="kv small" title="${esc(ch.name)}'s stake, valued at ${FIRMS.VALUE_YEARS} years of the firm's profit."><span>${esc(ch.board ? 'The firm\'s worth' : ch.last + '\'s fortune')}</span><b>${fmtMoney(firmValue(f) / 1e6)}</b></div>
       <div class="kv small"><span>Jobs</span><b>${fmtPop(f.jobs)}</b></div>
-      <div class="kv small" title="Retained earnings in hand, and loans from the banks at ${pct(firmRate(c), 1)} a year. A firm that cannot pay its interest out of profit, with no cash left, is in distress; after ${FIRM_MONEY.FAIL_Q} such quarters it goes bankrupt unless a rival buys it."><span>Cash · debt</span><span>${fmtMoney((f.cash || 0) / 1e6)} · ${fmtMoney((f.debt || 0) / 1e6)}${(f.distress || 0) > 0 ? ` <span class="bad">· in distress (${f.distress} quarter${f.distress > 1 ? 's' : ''})</span>` : ''}</span></div>
+      <div class="kv small" title="Retained earnings in hand, and loans from the banks at ${pct(firmRate(c), 1)} a year. A firm that cannot pay its interest out of profit, with no cash left, is in distress; after ${FIRM_MONEY.FAIL_Q} such quarters it goes bankrupt unless a rival buys it, or, if it is too big to let fail, the government decides."><span>Cash · debt</span><span>${fmtMoney((f.cash || 0) / 1e6)} · ${fmtMoney((f.debt || 0) / 1e6)}${(f.distress || 0) > 0 ? ` <span class="bad">· in distress (${f.distress} quarter${f.distress > 1 ? 's' : ''})</span>` : ''}</span></div>
+      ${typeof firmBankLoans === 'function' && firmBankLoans(c, f) > 0 ? `<div class="kv small" title="The nation's business loans were lent against what its owners' works earn; this firm carries its share (its share of their profit). Their interest and repayments come out of its cash before its owner takes anything. If it fails, they go bad and the banks bear the loss."><span>Bank loans on its works</span><span>${fmtMoney(firmBankLoans(c, f) * (c.econ.pl || 1) / 1e6)} · ${fmtMoney(yearlyOf(f.dueM || 0) / 1e6)} a year to service</span></div>` : ''}
       <div class="kv small" title="How hungry its owner is: their goal and traits. A hungry firm builds at a lower return, borrows, buys out small owners and swallows weak rivals."><span>Appetite</span><span>${firmAppetite(f) >= 1.3 ? 'voracious' : firmAppetite(f) >= 1.1 ? 'hungry' : firmAppetite(f) >= 0.85 ? 'steady' : 'cautious'} · built ${f.built || 0}, bought ${f.boughtLv || 0} level${(f.boughtLv || 0) === 1 ? '' : 's'}${f.merged ? `, ${f.merged} rival${f.merged > 1 ? 's' : ''}` : ''}</span></div>
       ${this.firmGoodsText(f, 3) ? `<div class="kv small"><span>Makes</span><span>${this.firmGoodsText(f, 3)} made at home</span></div>` : ''}`;
+    h += this.firmTrustHtml(c, g, f);
     // Its works, by province.
     const works = [];
     for (const p of provsOfNation(g, c)) for (const b of p.buildings) if (b.own && b.own[f.id]) works.push({ p, b, n: b.own[f.id] });
@@ -82,6 +85,56 @@ Object.assign(UI, {
     return h + '</div>';
   },
 
+  // A mark beside a firm that holds a trust (step 5).
+  trustTag(f) {
+    if (typeof firmHasTrust !== 'function' || !firmHasTrust(f)) return '';
+    const syn = typeof firmSyndicate === 'function' && firmSyndicate(f);
+    const goods = Object.values(f.trust).map(T => GOODS[T.g].name.toLowerCase()).join(', ');
+    return ` <span class="badge" style="background:${f.suit ? '#8e6d1f' : '#8e2b23'}" title="${syn ? 'Heads the syndicate' : 'Holds a trust'} in ${esc(goods)}${f.suit ? ': before the courts' : ''}">${syn ? 'Syndicate' : 'Trust'}</span>`;
+  },
+
+  // The nation's trusts (step 5): who controls which trade, how much of its works it leaves idle, and what
+  // that adds to the price by the market's own rule. All read from the firms' books and the market.
+  trustsHtml(c, g) {
+    if (typeof trustList !== 'function') return '';
+    const L = trustList(c), law = competitionLaw(c), opt = LAW_CATS.competition.opts[law];
+    let h = `<div class="card"><h4 style="margin-top:0">Trusts</h4>
+      <div class="kv small" title="${esc(opt.desc)}"><span>The competition law</span><span><a href="#" data-act="lawpick" data-cat="competition" data-opt="">${esc(opt.name)}</a></span></div>`;
+    if (!L.length) return h + `<p class="small muted">No firm has combined a trade into a trust${law === 'antitrust' ? ': the law forbids it' : ''}. A firm that sells 40% of a good at home can, where the law allows and where leaving works idle would pay it.</p></div>`;
+    const cost = (c.econ && c.econ.trustCost) || 0;
+    h += `<div class="kv small" title="What the nation's buyers pay more for the trusts' goods than they would with every works running, as a share of GDP. Workers and the middle classes feel it, and want an antitrust law the more."><span>What the trusts cost the buyers</span><b class="${cost > 0.002 ? 'bad' : ''}">${pct(cost, 2)} of GDP</b></div>
+      <table class="list small"><tr><th>Good</th><th>Firm</th><th title="Its share of the good sold at home, with all its works running">Share</th><th title="The share of ${law === 'cartels' ? 'the trade\'s private works (a syndicate\'s quota binds the small owners too)' : 'its works in the trade'} left idle to keep the price up. Their hands are laid off.">Works idle</th><th title="What the supply held back adds to the price at home, by the market's own rule">Price</th></tr>`;
+    for (const x of L) {
+      const T = x.T, f = x.f, p = c.econ.prices[T.g] / GOODS[T.g].base;
+      h += `<tr class="click" data-act="firm" data-id="${f.id}" data-open="1"><td>${esc(GOODS[T.g].name)}</td><td>${this.firmSwatch(f)} ${esc(f.name)}${T.syn ? ' <span class="muted">(syndicate)</span>' : ''}${f.suit ? ' <span class="warn">(in court)</span>' : ''}</td><td>${pct0(T.sh || 0)}</td><td class="${T.hold > 0.02 ? 'bad' : 'muted'}">${T.hold > 0 ? pct0(T.hold) : 'none'}</td><td title="The price stands at ${pct0(p)} of its usual level.">${T.lift > 0.002 ? `<span class="bad">+${pct(T.lift, 1)}</span>` : '<span class="muted">·</span>'}</td></tr>`;
+    }
+    return h + `</table><p class="small muted">${law === 'antitrust' ? 'Under the antitrust law we can sue a trust; the court breaks it up after a year or two (open the firm).' : law === 'cartels' ? 'We sit on each syndicate\'s board and can order it to full output (open the firm). No court can break a syndicate up.' : 'The law allows them. An antitrust law would let the courts break them up; a firm can also be nationalized, or the price of its good fixed.'}</p></div>`;
+  },
+
+  // A firm's trusts, on its card: the trade, its share, what it holds back and why, and what the buyers pay.
+  firmTrustHtml(c, g, f) {
+    if (typeof firmHasTrust !== 'function') return '';
+    let h = '';
+    // Its share of each good sold at home (not only made at home): what makes a trust possible.
+    const rows = [];
+    for (const gk in f._out || {}) {
+      const t = PRODUCER_OF[gk];
+      if (!t || !trustLine(t)) continue;
+      const s = firmHomeShare(c, f, gk, homeMarket(g, c, gk));
+      if (s >= 0.2) rows.push(`${pct0(s)} of the ${esc(GOODS[gk].name.toLowerCase())}`);
+    }
+    if (rows.length && !firmHasTrust(f)) h += `<div class="kv small" title="Its share of each good sold in ${esc(c.name)}, imports counted in. At ${pct0(TRUST.SHARE)} a firm controls the trade and can form a trust, where the law allows and where leaving works idle would pay."><span>Sells at home</span><span>${rows.join(', ')}</span></div>`;
+    if (!firmHasTrust(f)) return h;
+    h += `<div class="gs-sub" style="margin-top:6px">Its trust${Object.keys(f.trust).length > 1 ? 's' : ''}</div>`;
+    for (const t in f.trust) {
+      const T = f.trust[t], good = GOODS[T.g].name.toLowerCase();
+      const why = f.suit ? 'Before the courts, it holds nothing back.' : T.full && g.month < T.full ? `Ordered to full output until ${gameDate(g, T.full)}.` : T.hold > 0 ? `It leaves ${pct0(T.hold)} of ${T.syn ? 'the trade\'s private works' : 'its works there'} idle: by its owner's sum, the dearer price on what it still sells is worth more than the sales given up.` : 'It runs all its works: by its owner\'s sum, idle works would lose more in sales than the dearer price would bring (fat margins, an open market, or a price ceiling).';
+      h += `<div class="kv small" title="${esc(why)}"><span>${T.syn ? 'Heads the syndicate in' : 'Controls'} <b>${esc(good)}</b> since ${gameDate(g, Math.max(0, T.since))}</span><span>${pct0(T.sh || 0)} of what is sold at home</span></div>
+        <div class="kv small" title="${esc(why)}"><span>Works left idle</span><span class="${T.hold > 0.02 ? 'bad' : 'muted'}">${T.hold > 0 ? pct0(T.hold) : 'none'}${T.want > T.hold + 0.005 ? ` (heading for ${pct0(T.want)})` : ''}${T.lift > 0.002 ? ` · the price of ${esc(good)} is <b>${pct(T.lift, 1)}</b> dearer for it` : ''}</span></div>`;
+    }
+    return h;
+  },
+
   // Toward the government (step 4): its threats, its strike, its money abroad, a general it pays (only
   // in our own nation, where we are warned), and what we can do to it.
   firmStanceHtml(c, g, f) {
@@ -92,6 +145,7 @@ Object.assign(UI, {
       h += `<div class="gs-sub" style="margin-top:6px">Toward the government</div>`;
       for (const x of L) h += `<div class="small ${x.cls}">${esc(x.text)}</div>`;
     }
+    if (own && typeof firmRescueOpen === 'function' && firmRescueOpen(c, f)) h += `<div style="margin:4px 0"><button class="danger small" data-act="firmrescue" data-id="${f.id}">Decide: bail it out, nationalize it or let it fail</button></div>`;
     if (!own || typeof listActions !== 'function') return h;
     const A = listActions(g, c, 'firm', f).filter(x => x.reason !== 'hidden');
     if (!A.length) return h;
@@ -99,7 +153,7 @@ Object.assign(UI, {
     for (const x of A) {
       const cost = actionMoneyCost(c, x.a, f);
       const tip = actionText(x.a.desc, g, c, f) + (cost ? ` Costs ${fmtMoney(cost)}.` : '') + (x.reason ? ` (${x.reason})` : '');
-      h += `<button class="small${x.a.id === 'seize' || x.a.id === 'arrest' ? ' danger' : ''}" data-act="firmact" data-a="${x.a.id}" data-id="${f.id}" title="${esc(tip)}"${x.reason ? ' disabled' : ''}>${esc(actionText(x.a.name, g, c, f))}</button>`;
+      h += `<button class="small${x.a.id === 'seize' || x.a.id === 'arrest' || x.a.id === 'breakup' ? ' danger' : ''}" data-act="firmact" data-a="${x.a.id}" data-id="${f.id}" title="${esc(tip)}"${x.reason ? ' disabled' : ''}>${esc(actionText(x.a.name, g, c, f))}</button>`;
     }
     return h + '</div>';
   },

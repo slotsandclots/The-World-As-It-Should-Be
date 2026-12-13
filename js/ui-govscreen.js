@@ -10,8 +10,8 @@
 const GS_GROUPS = [
   ['Power and the vote', ['head', 'suffrage', 'electoral']],
   ['Rights and order', ['press', 'assembly', 'policing', 'citizenship', 'church']],
-  ['Economy and labor', ['economy', 'labor', 'minWage', 'monetary', 'banking', 'prices']],
-  ['Social reforms', ['pensions', 'unemployment', 'healthcare', 'schooling']],
+  ['Economy and labor', ['economy', 'labor', 'minWage', 'monetary', 'banking', 'prices', 'competition']],
+  ['Social reforms', ['pensions', 'unemployment', 'healthcare', 'schooling', 'hours', 'childLabor']],
   ['Army and borders', ['conscription', 'migration']],
 ];
 
@@ -179,13 +179,17 @@ Object.assign(UI, {
   },
 
   gsGroupsHtml(c, g) {
-    const gv = GOVS[c.gov], clout = interestClout(c);
+    const gv = GOVS[c.gov], clout = interestClout(c), svc = typeof svcMembersByGroup === 'function' ? svcMembersByGroup(c) : {};
     let h = `<table class="list small gs-groups"><tr><th>Group</th><th>Clout</th><th>Loyalty</th><th>Leader</th><th>Wants</th></tr>`;
     for (const f of FACTION_KEYS.slice().sort((a, b) => clout[b] - clout[a])) {
       const F = FACTIONS[f], ld = c.igLeaders && c.igLeaders[f], dem = interestDemand(c, f), L = Math.round(c.factions[f]);
       h += `<tr><td>${F.icon} ${gv.base[f] ? '★ ' : ''}${esc(F.name)}</td><td>${pct(clout[f])}</td><td class="${L >= 50 ? 'good' : L < 30 ? 'bad' : ''}">${L}</td><td>${ld ? `${esc(ld.name)} <span class="${ld.stance === 'radical' ? 'bad' : 'muted'}">(${ld.stance})</span>` : '<span class="muted">none</span>'}</td>
         <td>${dem ? `<a href="#" data-act="gspick" data-cat="${dem.cat}" data-opt="${dem.opt}">${esc(LAW_CATS[dem.cat].opts[dem.opt].name)}</a>` : '<span class="muted">content with the laws</span>'}</td></tr>`;
+      // Its members from the shops and offices, by trade (middleclass.js): heads, and their share of the group's weight.
+      const M = (svc[f] || []).filter(x => x.n >= 50);
+      if (M.length) h += `<tr class="gs-members"><td></td><td colspan="4" class="muted" title="People of the services in this group, read from this month's books: how many, and their share of the group's clout (by their numbers, their income against a clerk's going pay, the jobs they give and how freely they can organize).">From the shops and offices: ${M.slice(0, 5).map(x => `${esc(x.who)} ${fmtPopPlain(x.n)} <span class="small">(${pct(x.clout, 1)})</span>`).join(', ')}</td></tr>`;
     }
-    return h + `</table><p class="small muted">★ the regime's power base. Hear a group's price and act on its leader from the Politics page.</p>`;
+    const U = c.clerkUnion, S = U && U.strike;
+    return h + `</table>${U && U.members >= 100 ? `<p class="small">⚒ <b>The clerks' union:</b> ${fmtPopPlain(U.members)} clerks of the shops, carriers, banks and registries${c.laws.labor === 'stateUnions' ? ', enrolled in the official union' : ''}, counted with the workers and in the labor movement.${S ? ` <span class="bad">On strike: the ${esc(SVC_POL.TRADES[S.t].clerks)}, ${pct(S.s)} of the counters shut this month.</span>` : ''}</p>` : ''}<p class="small muted">★ the regime's power base. Hear a group's price and act on its leader from the Politics page.</p>`;
   },
 });
