@@ -1717,6 +1717,7 @@ Object.assign(UI, {
     h += `<div class="small">Garrison: <b>${fmtN(G.men)}</b> soldiers${typeof garrisonHold === 'function' ? ` (${pct(garrisonHold(c, p))} of what holds it fully)` : ''} and ${fmtN(S.police)} police. `;
     if (R) h += `<span class="bad"><b>Rising</b> since ${gameDate(g, R.m)}: ${fmtN(R.warriors)} under arms${R.joined >= 1 ? ` (${fmtN(R.joined)} joined as villages burned)` : ''}; ${fmtN(R.killed)} of them and ${fmtN(R.civilians)} villagers dead, ${fmtN(R.lost)} soldiers. The garrison and police stand at ${pct(S.force / Math.max(1, S.resist))} of their strength; they are driven out if that falls below ${pct(1 / COLONIZE.ODDS)}, or if they lose more than ${pct(1 - COLONIZE.BROKEN)} of their strength.</span></div>`;
     else { const odds = S.force / Math.max(1, S.resist); h += `They would face ${S.resist < S.force * 0.05 ? 'no fight' : odds < 1 ? `<span class="bad">a rising they cannot hold (${odds.toFixed(1)} to 1)</span>` : odds < 1.5 ? `<span class="warn">a rising they could barely hold (${odds.toFixed(1)} to 1)</span>` : `raids (${odds.toFixed(1)} to 1)`}.</div>`; }
+    h += this.colonyPaysHtml(g, c, p, G, own);
     if (own) {
       const answers = [];
       const vil = villagersPerWarrior(c);
@@ -1733,6 +1734,53 @@ Object.assign(UI, {
       if (G.men >= 1) btns.push(`<button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="0.5" title="Half the men come home and rejoin the army there.">Bring half home</button>`, `<button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="1" title="The men come home and rejoin the army there; the colony is held only by the administration and the police.">Bring all home</button>`);
       if (btns.length) h += `<div style="margin-top:4px">${btns.join(' ')}</div>`;
     }
+    return h;
+  },
+
+  // What a colony yields and who pays for it (colonize.js, 14f step 4): its goods, its profit sent home, the pay
+  // withheld from its hands, its taxes, the garrison's cost and who pays it, the dead of its labour, its settlers;
+  // for our own, the choices: settlers or extraction, the labour regime, a chartered company.
+  colonyPaysHtml(g, c, p, G, own) {
+    if (typeof COLONY_PAY === 'undefined') return '';
+    const fmtN = n => Math.round(n || 0).toLocaleString('en-US'), L = G.led || {}, yr = x => fmtMoney(yearlyOf(x || 0) / 1e6);
+    const co = G.co != null && typeof firmById === 'function' ? firmById(g, G.co) : null;
+    const key = colonyLabor(c, G), LB = COLONY_PAY.LABOR[key];
+    const we = own ? 'we' : c.name, our = own ? 'our' : 'its';
+    let h = `<h4 title="A colony's works sell into ${our} market like any province's: what they make supplies ${our} works at home. What its works earn their owners goes to the owners who live there, and the rest home. Its garrison is paid by the treasury, or by the company that runs it.">What it yields and who pays</h4>`;
+    const rows = [];
+    rows.push(`Its works make <b>${yr(L.y)}</b> of goods a year${L.ship > 0 ? `, ${yr(L.ship)} of it spent on the ships' coal and stores that carry them home` : ''}.`);
+    if (L.own > 0) rows.push(`${yr(L.own)} a year of profit goes home to ${co ? esc(co.name) + ' and other owners' : 'owners'} in ${esc(c.name)}.`);
+    if (L.taken > 0) rows.push(`<span class="warn">${yr(L.taken)} a year of the hands' pay is withheld under ${esc(LB.name.toLowerCase())}, and kept by the owners.</span>`);
+    rows.push(`Taxes collected here: ${yr(L.tax)} a year. The garrison's supplies and pay: ${yr(L.cost)} a year, paid by ${co ? `<b>${esc(co.name)}</b>` : 'the treasury'}.`);
+    h += `<div class="small">${rows.join(' ')}</div>`;
+    const D = G.dead || {}, folk = colonyFolk(p, G);
+    const hands = colonyHands(p, G);
+    let lab = `Labour: <b>${esc(LB.name)}</b>${co ? ` (set by ${esc(co.name)})` : ''}. ${fmtN(hands)} of the colonized work in its farms, mines and works.`;
+    if (key === 'forced' && G._t) lab += ` The garrison can guard ${pct(G._t.forced)} of them; the rest work bound.`;
+    if ((D.bound || 0) + (D.forced || 0) >= 1) lab += ` <span class="bad">${fmtN((D.bound || 0) + (D.forced || 0))} have died of the work${D.forced >= 1 ? `: ${fmtN(D.forced)} under forced labour` : ''}${D.bound >= 1 ? `${D.forced >= 1 ? ',' : ':'} ${fmtN(D.bound)} under plantation labour` : ''}; ${fmtN(G.deadY)} in the last year.</span>`;
+    h += `<div class="small" style="margin-top:4px">${lab}</div>`;
+    const set = [];
+    set.push(G.kind === 'settle' ? `A <b>settler colony</b>: ${fmtN(G.settlers)} of ${our} people have come to farm here` : `Held for <b>what it yields</b>: no settlers are sent${G.settlers >= 1 ? ` (${fmtN(G.settlers)} came while it was open to them)` : ''}`);
+    if (G.pushed >= 1) set.push(`<span class="warn">${fmtN(G.pushed)} of the ${esc(peoplesOf(g, p))} have been pushed off their land for them</span>`);
+    h += `<div class="small">${set.join('; ')}. ${pct(folk.share)} of the people here are the colonized.</div>`;
+    if (!own) return h;
+    const btns = [];
+    const kindBtn = (v, label, tip) => `<button class="small${G.kind === v ? ' active' : ''}" data-act="colonypolicy" data-prov="${p.id}" data-what="kind" data-val="${v}" title="${esc(tip)}"${G.kind === v ? ' disabled' : ''}>${label}</button>`;
+    btns.push(kindBtn('settle', 'Send settlers', 'Our land-hungry peasants leave the most crowded province at home, pay their passage and take land here. The land is the people\'s: for every settler family about one native family is pushed off it, to their own land next door if any is left, else into the colony\'s landless laborers. Land taken makes more of them ready to fight.'));
+    btns.push(kindBtn('extract', 'Hold it for its yield', 'No settlers are sent: the colony is held for what its works make.'));
+    h += `<div style="margin-top:4px">${btns.join(' ')}</div>`;
+    if (!co) {
+      const lb = COLONY_PAY.LABOR_KEYS.map(k => {
+        const X = COLONY_PAY.LABOR[k], ok = laborAllowed(c, k), on = colonyLabor(c, G) === k;
+        const tip = X.desc + (ok ? '' : ` Our citizenship law does not allow it (it needs ${X.laws.map(l => LAW_CATS.citizenship.opts[l].name.toLowerCase()).join(' or ')}).`);
+        return `<button class="small${on ? ' active' : ''}" data-act="colonypolicy" data-prov="${p.id}" data-what="labor" data-val="${k}" title="${esc(tip)}"${on || !ok ? ' disabled' : ''}>${esc(X.name)}</button>`;
+      });
+      h += `<div style="margin-top:4px">${lb.join(' ')}</div>`;
+      const why = charterBlocked(g, c, p, G);
+      const f = why ? null : charterFirm(g, c, p, G);
+      const tip = why || `${f === 'new' ? `Investors at home subscribe ${fmtMoney(charterCapital(g, c, p, G) / 1e6)} to found a company` : `${f.name} takes it`}. The company pays the garrison's supplies and pay, builds the colony's works with its own money and keeps their profit, and sets its labour: the harshest our law allows. It will lobby to keep the law that way. We can take the colony back at any time; its owner will remember.`;
+      h += `<div style="margin-top:4px"><button class="small" data-act="colonypolicy" data-prov="${p.id}" data-what="charter" title="${esc(tip)}"${why ? ' disabled' : ''}>Give it to a chartered company</button></div>`;
+    } else h += `<div style="margin-top:4px"><button class="small" data-act="colonypolicy" data-prov="${p.id}" data-what="revoke" title="The state takes the colony back: the treasury pays its garrison again and we set its labour. The works the company built stay its own. ${esc(co.ch ? co.ch.name : 'Its owner')} will remember.">Take it back from ${esc(co.name)}</button></div>`;
     return h;
   },
 

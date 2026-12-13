@@ -956,7 +956,7 @@ const COLONY_PAY = {
   // given is taken from the people there: DISPLACE native families pushed off for every settler family, × the share
   // of the land already farmed (at least a quarter: the land a people hunts, herds and gathers on is theirs too),
   // × the natives' share of the farmers; at most PUSH_MAX of the native peasants a month.
-  SETTLE: { RATE: 0.001, MIN: 0.25, SOURCE: 0.004, CROWD: 0.7, DISPLACE: 1, PUSH_MAX: 0.01, NOTICE: 2000 },
+  SETTLE: { RATE: 0.001, MIN: 0.25, SOURCE: 0.004, FIRST: 0.005, CROWD: 0.7, DISPLACE: 1, PUSH_MAX: 0.01, NOTICE: 2000 },
   // How much the people's wrongs add to the share who would fight: the share of them pushed off their land,
   // and the share of them killed by the work in the last year, × these.
   WRONG: { LAND: 1, DEAD: 5 },
@@ -1214,6 +1214,14 @@ function settleColony(game, c, p, g) {
   const push = clamp((src.k - S.CROWD) / (1 - S.CROWD), 0, 1);
   let n = Math.min((p.pop || 0) * S.RATE * (S.MIN + (1 - S.MIN) * push), (q.pops.peasants || 0) * S.SOURCE);
   if (!(n >= 1)) return;
+  // The first of them wait at home for a passage until there are enough to make a settlement of their own
+  // (FIRST of the colony's people), and sail together.
+  if ((p.cult && p.cult[c.culture] || 0) < S.FIRST) {
+    g.waiting = (g.waiting || 0) + n;
+    if (g.waiting < (p.pop || 0) * S.FIRST) return;
+    n = Math.min(g.waiting, (q.pops.peasants || 0) * S.SOURCE * 6);
+    g.waiting = 0;
+  } else if (g.waiting) g.waiting = 0;
   // They leave with their savings, less the passage; some die on the way (as migrants do: peoples.js).
   const M = MIGRATION, d = g.sea ? colonySeaWay(game, c, p, g) : 1;
   const loss = Math.min(M.MAX, (M.HOME + (g.sea ? M.SEA : 0)) * (1 + M.DIST * Math.max(0, d - 1)));

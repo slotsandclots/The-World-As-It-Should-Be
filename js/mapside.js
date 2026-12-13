@@ -27,6 +27,7 @@ const MS_KINDS = {
   regime: { glyph: 'flag', name: 'Remaking the state' },
   removal: { glyph: 'swords', name: 'Police and soldiers at work' },
   rising: { glyph: 'swords', name: 'A colony rises' },
+  colonyLabor: { glyph: 'crate', name: 'Worked to death' },
 };
 // Where each movement organizes: the province with most of the classes it grows from (movements.js, MOVEMENTS.support).
 const MS_MOVEMENT_BASE = { labor: ['workers', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'], nationalist: ['soldiers', 'officials'], clerical: ['clergy'], monarchist: ['landowners'] };
@@ -109,6 +110,11 @@ function mapTroubles(game, c) {
     const btn = [`<button class="micro" data-act="reinforcegarrison" data-prov="${p.id}">Send soldiers</button>`];
     if (G.rising) add(p, 'rising', 'bad', `The ${who} of ${p.name} have risen`, `${fmtPopPlain(G.rising.warriors)} under arms against ${fmtPopPlain(G.men)} soldiers and ${fmtPopPlain(S.police)} police, since ${gameDate(game, G.rising.m)}. If the garrison is broken the land is theirs. Equal citizenship or autonomy ends it.`, btn);
     else if (S.warriors >= COLONIZE.RISING_MIN && odds < 1.5) add(p, 'rising', 'warn', `The ${who} of ${p.name} could rise`, `${fmtPopPlain(S.warriors)} would take up arms now, against ${fmtPopPlain(G.men)} soldiers and ${fmtPopPlain(S.police)} police (${odds.toFixed(1)} to 1).`, btn);
+    // The dead of a colony's labour (14f step 4): a year's toll on its works under plantation or forced labour.
+    if (typeof COLONY_PAY !== 'undefined' && G.deadY >= 100) {
+      const co = G.co != null && typeof firmById === 'function' ? firmById(game, G.co) : null;
+      add(p, 'colonyLabor', 'bad', `${fmtPopPlain(G.deadY)} worked to death in ${p.name}`, `In the last year, under ${esc(COLONY_PAY.LABOR[colonyLabor(c, G)].name.toLowerCase())}${co ? ` on the works of ${esc(co.name)}` : ''}. The colony's card sets its labour${co ? ' or takes it back from the company' : ''}.`, []);
+    }
   }
 
   // Separatist regions (federal.js), marked on their largest province.
