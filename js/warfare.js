@@ -90,7 +90,9 @@ function fightFronts(game, war) {
       // Generals who have learned their trade in battle command better (figures.js).
       const cmdA = typeof commandBonus === 'function' ? commandBonus(lead, 'attack') : 0, cmdD = typeof commandBonus === 'function' ? commandBonus(def, 'defense') : 0;
       const atk = mA / sectors.length * supply * P.attack * (1 + cmdA);
-      const dfn = mD / defSectors * terrain * home * dP.defense * (1 + techSum(def, 'defense')) * (1 + cmdD);
+      // A border demilitarized by treaty holds no troops: the army needs months to march in (treaties.js).
+      const dmz = typeof dmzDefense === 'function' ? dmzDefense(game, war, p.id, defId) : 1;
+      const dfn = mD / defSectors * terrain * home * dP.defense * (1 + techSum(def, 'defense')) * (1 + cmdD) * dmz;
       const odds = atk / (atk + dfn);
       const win = rng.chance(clamp(odds * 0.9, 0.04, 0.85));
       const lossA = 0.006 * P.losses * (win ? 0.8 : 1.3), lossD = 0.006 * dP.losses * (win ? 1.3 : 0.8);

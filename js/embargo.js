@@ -141,9 +141,11 @@ function tickBlockades(game) {
 
 // ------------------------------------------------------------------ the pair table the market reads
 // X = { all: Map(buyer → Map(seller → 0)) for every good (war), good: { g: Map(buyer → Map(seller → 0)) },
-//       block: Map(id → { leak, land: Set }), deal: Set('a:b'), why (for the interface) }; null when nothing applies.
+//       block: Map(id → { leak, land: Set }), deal: Set('buyer:seller'), cut: Map('buyer:seller' → the share of the
+//       buyer's tariff waived, where it is not a trade agreement's DEAL_CUT), why (for the interface) }; null when
+//       nothing applies.
 function tradeAccess(game) {
-  const all = new Map(), good = {}, block = new Map(), deal = new Set();
+  const all = new Map(), good = {}, block = new Map(), deal = new Set(), waive = new Map();
   const cut = (M, b, s) => { let m = M.get(b); if (!m) M.set(b, m = new Map()); m.set(s, 0); };
   const alive = id => game.countries[id] && game.countries[id].alive;
   for (const w of game.wars || []) {
@@ -168,8 +170,15 @@ function tradeAccess(game) {
     if (!c.alive || !c.trade) continue;
     for (const o of c.trade) if (alive(o)) deal.add(c.id + ':' + o);
   }
+  // Open ports under a peace treaty (treaties.js): the loser waives its whole tariff on the victor's goods.
+  if (typeof treatyTariffCuts === 'function') for (const [b, s, k] of treatyTariffCuts(game)) {
+    if (!alive(b) || !alive(s)) continue;
+    const key = b + ':' + s;
+    deal.add(key);
+    waive.set(key, Math.max(k, waive.has(key) ? waive.get(key) : 0));
+  }
   if (!all.size && !Object.keys(good).length && !block.size && !deal.size) return null;
-  return { all, good, block, deal };
+  return { all, good, block, deal, cut: waive };
 }
 // Can seller s sell good g to buyer b? 0 or 1 (wars and embargoes).
 function accessOf(X, s, b, g) {
@@ -178,6 +187,14 @@ function accessOf(X, s, b, g) {
   const G = X.good[g], m2 = G && G.get(b);
   if (m2 && m2.has(s)) return 0;
   return 1;
+}
+// The share of buyer b's tariff waived on seller s's goods: a trade agreement's DEAL_CUT, a treaty's open ports (all
+// of it), or 0.
+function dealCutOf(X, b, s) {
+  const key = b + ':' + s;
+  if (!X.deal.has(key)) return 0;
+  const k = X.cut && X.cut.get(key);
+  return k != null ? Math.max(k, EMBARGO.DEAL_CUT) : EMBARGO.DEAL_CUT;
 }
 // Does anything restrict or favour good g in this pool?
 function accessTouches(X, g, ids) {
@@ -196,7 +213,8 @@ function accessTouches(X, g, ids) {
 // has, shared in proportion; the next pass sends what was not met to the others. A blockaded buyer gets at most the
 // blockade runners' share of its want by sea; a blockaded seller sells at most that share of its goods by sea.
 // Unrestricted, this gives the pool's own answer: every buyer its share, every seller by its advantage.
-// Returns { sold: Map(id → q), got: Map(id → q), deal: Map(id → q bought from partners), pairs: [[s, b, q]],
+// Returns { sold: Map(id → q), got: Map(id → q), deal: Map(id → q bought from partners, weighed by the share of the
+//           tariff waived on it), pairs: [[s, b, q]],
 //           reach: Map(buyer → share of the pool's goods it could reach) }.
 function tradeAllocate(X, g, sellers, buyers, tariffs, FX, gi, wp) {
   const ns = sellers.length, nb = buyers.length;
@@ -219,7 +237,8 @@ function tradeAllocate(X, g, sellers, buyers, tariffs, FX, gi, wp) {
       const Bs = X.block.get(s);
       const bySea = (Bb && !Bb.land.has(s) ? 1 : 0) | (Bs && !Bs.land.has(b) ? 2 : 0);
       sea[i * nb + j] = bySea;
-      const pref = tariffs && t > 0 && X.deal.has(b + ':' + s) ? (1 + t) / (1 + t * (1 - EMBARGO.DEAL_CUT)) : 1;
+      const dc = tariffs && t > 0 ? dealCutOf(X, b, s) : 0;
+      const pref = dc > 0 ? (1 + t) / (1 + t * (1 - dc)) : 1;
       const fw = FX ? freightLandWeight(FX, s, b, fTpu, fWp) : 1;
       wt[i * nb + j] = sellers[i][2] * pref * fw;
       r += sellers[i][1] * (bySea ? Math.min(1, (Bb && bySea & 1 ? Bb.leak : 1) * (Bs && bySea & 2 ? Bs.leak : 1)) : 1);
@@ -281,7 +300,7 @@ function tradeAllocate(X, g, sellers, buyers, tariffs, FX, gi, wp) {
     if (!(q > 0)) continue;
     const s = sellers[i][0], b = buyers[j][0];
     sold.set(s, sold.get(s) + q); got.set(b, got.get(b) + q);
-    if (tariffs && X.deal.has(b + ':' + s)) dealQ.set(b, dealQ.get(b) + q);
+    if (tariffs) { const dc = dealCutOf(X, b, s); if (dc > 0) dealQ.set(b, dealQ.get(b) + q * dc); }
     pairs.push([s, b, q]);
   }
   return { sold, got, deal: dealQ, pairs, reach };
@@ -394,6 +413,8 @@ const TRADE_ACTIONS = registerActionTable('trade', [
       if (!x || !x.t || !GOODS[x.g] || LOCAL_GOODS[x.g] || x.t.id === c.id || !x.t.alive) return 'hidden';
       if (findEmbargo(game, c.id, x.t.id, x.g, 'sell')) return 'hidden';
       if (atWarWith(game, c.id, x.t.id)) return 'We are at war: no trade passes between us at all.';
+      const tr = typeof treatyClause === 'function' ? treatyClause(game, x.t.id, c.id, 'ports') : null;
+      if (tr) return `The ${treatyTitle(game, tr.T)} opens our ports to their goods: we may not embargo them.`;
       return null;
     },
     run(game, c, x) {

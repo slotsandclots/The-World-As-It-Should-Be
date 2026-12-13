@@ -1314,6 +1314,7 @@ const UI = {
       case 'unqueueresearch': { const r = unqueueResearch(g, ds.id); this.toast(r.msg, 'info'); this.renderTab(); return; }
       case 'research': { const r = setResearch(g, ds.id); this.track('research:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'peace': this.showPeaceModal(+ds.war); return;
+      case 'treaty': { const r = treatyAction(g, +ds.id, ds.a); this.track('treaty:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'warscreen': this.showWarScreen(+ds.war, ds.past === '1'); return;
       case 'dismiss': { const r = dismissMinister(g, ds.post); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'char': { const r = characterAction(g, ds.a, +ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }

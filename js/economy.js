@@ -2858,8 +2858,9 @@ function clearMarkets(game, alive) {
       if (D <= 0 && S <= 0) localT = base;
       else if (avail <= 0) localT = base * ECON.PRICE_MAX;
       else localT = base * clamp(Math.pow((D + 1e-6) / avail, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
-      // A trade agreement halves the tariff on what comes from the partner (embargo.js).
-      const tariff = dealSh > 0 ? tariffOf[id] * (1 - EMBARGO.DEAL_CUT * dealSh) : tariffOf[id];
+      // A trade agreement halves the tariff on what comes from the partner, a treaty's open ports waive it (embargo.js:
+      // dealSh is the share of this good's imports bought from such partners, weighed by the share of tariff waived).
+      const tariff = dealSh > 0 ? tariffOf[id] * (1 - dealSh) : tariffOf[id];
       // Imports cost more at home when the currency is weak, though only part of the fall reaches prices (payments.js).
       const fxP = fxPOf[id];
       // [freight hook, 14o step 2] The buyer pays the world (or bloc) price plus the carriage on its lanes.

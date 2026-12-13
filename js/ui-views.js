@@ -1502,7 +1502,7 @@ Object.assign(UI, {
     const side = typeof MapSide !== 'undefined' && MapSide.enabled();
     const t = !side && this.selected != null ? g.countries[this.selected] : null;
     if (!t || t.id === c.id) {
-      let h = (typeof diploWebCardHtml === 'function' ? diploWebCardHtml(g, c, { key: 'diplo', mode: 'focused', focusId: c.id }) : '') + this.realmHtml(c, g) + `<div class="alert info">Click a nation on the map (or below) to open relations with it${side ? ' in the panel on the left' : ''}.</div><table class="list"><tr><th>Nation</th><th>Gov</th><th>Relations</th><th></th></tr>`;
+      let h = (typeof diploWebCardHtml === 'function' ? diploWebCardHtml(g, c, { key: 'diplo', mode: 'focused', focusId: c.id }) : '') + this.realmHtml(c, g) + this.treatiesHtml(g, c, null) + `<div class="alert info">Click a nation on the map (or below) to open relations with it${side ? ' in the panel on the left' : ''}.</div><table class="list"><tr><th>Nation</th><th>Gov</th><th>Relations</th><th></th></tr>`;
       const others = g.countries.filter(x => x.alive && x.id !== c.id).sort((a, b) => relation(g, c.id, b.id) - relation(g, c.id, a.id));
       for (const o of others) {
         const rel = relation(g, c.id, o.id);
@@ -1538,6 +1538,7 @@ Object.assign(UI, {
     h += `<div class="card">${this.nationHeader(t)}${tCw ? (() => { const oppId = (tCw.a.includes(t.id) ? tCw.b : tCw.a)[0]; const opp = oppId != null ? g.countries[oppId] : null; const canSend = !tCw.a.includes(c.id) && !tCw.b.includes(c.id); return `<div class="alert warn small" style="margin-top:6px"><b>${esc(tCw.name)}:</b> fighting ${opp ? `<a href="#" data-act="select" data-id="${opp.id}">${esc(opp.name)}</a>` : 'rivals'} (war score ${fmtSigned(warScore(g, tCw, t.id), 0)}).${canSend ? ' You can send arms and funds below.' : ''}</div>`; })() : ''}${typeof kinNations === 'function' && g.families && kinNations(g, c, t) ? `<div class="small good" style="margin-top:4px">Kin: our peoples are both of the ${esc(g.families[g.cultures[c.culture].family].name)}.</div>` : ''}${(() => { const a = claimsOn(g, c, t.id), b = claimsOn(g, t, c.id); return a || b ? `<div class="alert warn small" style="margin-top:6px">${a ? `${a} province${a > 1 ? 's' : ''} of theirs are home to our people. ` : ''}${b ? `${b} of ours are home to theirs. ` : ''}Nationalists on both sides want borders redrawn.</div>` : ''; })()}${(() => { const cr = typeof crisisOf === 'function' ? crisisOf(g, t.id) : null; if (!cr) return ''; const b = crisisBrief(g, cr); return `<div class="alert warn small" style="margin-top:6px"><b>Crisis over ${esc(b.object)}:</b> ${esc(b.claimant)} (with ${b.a.length - 1} other${b.a.length === 2 ? '' : 's'}) against ${esc(b.protector)} (with ${b.b.length - 2} other${b.b.length === 3 ? '' : 's'}). Temperature ${b.heat} of 100, stage ${b.stage} of ${b.stages}.</div>`; })()}</div>`;
     h += `<div class="card">${bar('Relations with us', (rel + 100) / 2, { text: Math.round(rel), color: rel < -30 ? 'var(--bad)' : rel > 30 ? 'var(--good)' : 'var(--warn)' })}
       <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div>${this.memoryHtml(g, c, t)}</div>`;
+    h += this.treatiesHtml(g, c, t);
     const ratio = strength(c) / Math.max(0.01, strength(t));
     h += `<div class="card grid2">
       <div class="kv"><span>Population</span><span>${fmtPop(t.pop)}</span></div>
@@ -1566,6 +1567,43 @@ Object.assign(UI, {
     for (const { a, reason } of diploActionList(g, c, t)) h += this.actionBtn(c, 'diplo', a, reason, `data-target="${t.id}"`);
     for (const { a, reason } of empireActionList(g, c, t)) h += this.actionBtn(c, 'empire', a, reason, `data-target="${t.id}"`);
     return h + '</div></div>';
+  },
+
+  // Peace treaties (treaties.js): ours with one nation (t), or every treaty in force that binds us or that we set
+  // (t null). Each clause with how it stands: what is paid, delivered or short, how long it runs, and the buttons
+  // to repudiate a treaty that binds us or forgive what a loser still owes us.
+  treatiesHtml(g, c, t) {
+    if (typeof treatiesInForce !== 'function') return '';
+    const list = t ? treatiesBetween(g, c.id, t.id).filter(T => T.end == null || g.month - T.end < 10 * RHYTHM.YEAR) : treatiesInForce(g).filter(T => (T.by === c.id || T.on === c.id) && T.cl.some(cl => clauseOpen(g, cl)));
+    if (!list.length) return '';
+    const yrs = m => { const y = Math.max(0, m - g.month) / RHYTHM.YEAR; return y >= 1 ? `${Math.round(y)} year${Math.round(y) === 1 ? '' : 's'}` : `${Math.max(1, Math.round(m - g.month))} months`; };
+    const state = cl => cl.x ? `<span class="bad">${cl.def ? 'in default' : 'torn up'} ${gameDate(g, cl.x)}</span>` : cl.done ? '<span class="muted">done</span>' : cl.until != null ? `${yrs(cl.until)} left` : '';
+    let h = `<div class="card"><h3>${t ? 'Treaties between us' : 'Peace treaties in force'}</h3>`;
+    for (const T of list.slice().reverse()) {
+      const W = g.countries[T.by], L = g.countries[T.on], weBound = T.on === c.id;
+      const head = `<b>${esc(treatyTitle(g, T))}</b> <span class="small muted">${T.how === 'capitulation' ? 'capitulation' : T.how === 'conference' ? 'peace conference' : 'peace'}${T.war ? ' · ' + esc(T.war) : ''}</span>`;
+      const who = weBound ? `We are bound by it, to ${esc(W.name)}.` : T.by === c.id ? `${esc(L.name)} is bound by it, to us.` : `${esc(L.name)} is bound to ${esc(W.name)}.`;
+      const end = T.end != null ? (T.kept ? ' <span class="good">Carried out.</span>' : T.voided ? ' <span class="bad">Voided by war.</span>' : T.forgiven ? ' <span class="good">Forgiven.</span>' : T.broken ? ' <span class="bad">Broken.</span>' : ' <span class="muted">Ended.</span>') : '';
+      h += `<div style="margin:6px 0 8px">${head}<div class="small">${who}${end}</div>`;
+      for (const cl of T.cl) {
+        let what = '';
+        if (cl.k === 'cede') what = cl.p.map(id => esc(g.world.provinces[id] ? g.world.provinces[id].name : '?')).join(', ');
+        else if (cl.k === 'money') { const r = (g.reparations || []).find(x => x.tr === T.id); what = `${fmtMoney(cl.a)}/mo${r && r.due ? ` · ${pct(Math.min(1, (r.got || 0) / Math.max(1e-9, r.due)))} of it found abroad` : ''}`; }
+        else if (cl.k === 'goods') what = `${goodIcon(cl.g, 13)} ${fmtPop(cl.q)} ${esc(GOODS[cl.g].name.toLowerCase())} a month · ${fmtPop(cl.sent)} delivered${cl.short > cl.q * 0.05 ? `, <span class="warn">${fmtPop(cl.short)} short</span>` : ''}`;
+        else if (cl.k === 'ports') what = `${esc(W.name)}'s goods enter ${esc(L.name)} free of duty`;
+        else if (cl.k === 'dmz') what = `${cl.p.length} province${cl.p.length > 1 ? 's' : ''}: ${cl.p.slice(0, 4).map(id => esc(g.world.provinces[id] ? g.world.provinces[id].name : '?')).join(', ')}${cl.p.length > 4 ? '…' : ''} <span class="muted">(defended at half strength when war comes, until troops march in)</span>`;
+        else if (cl.k === 'disarm') what = `military spending at most ${cl.cap}% of GDP`;
+        else if (cl.k === 'regime') what = `a ${esc(GOVS[cl.gov] ? GOVS[cl.gov].name : cl.gov)} imposed`;
+        else if (cl.k === 'subject') what = esc(SUBJECT_TYPES[cl.type] ? SUBJECT_TYPES[cl.type].name.toLowerCase() : 'subject');
+        h += `<div class="kv small"><span>${TREATY_CLAUSE_NAMES[cl.k] || cl.k}: ${what}</span><span>${state(cl)}</span></div>`;
+      }
+      if (T.end == null && treatyHasBurdens(g, T)) {
+        if (weBound) h += `<button class="small" data-act="treaty" data-a="repudiate" data-id="${T.id}" title="Stop paying, put duties back on their goods and march troops into the border. Infamy +${TREATY.BREAK_INFAMY}, relations −${TREATY.BREAK_REL}, and they remember it.">Repudiate the treaty</button>`;
+        else if (T.by === c.id && T.cl.some(cl => (cl.k === 'money' || cl.k === 'goods') && clauseOpen(g, cl))) h += `<button class="small" data-act="treaty" data-a="forgive" data-id="${T.id}" title="End the reparations they still owe us. Relations +${TREATY.FORGIVE_REL}, and they remember it.">Forgive the reparations</button>`;
+      }
+      h += '</div>';
+    }
+    return h + `<p class="small muted" style="margin:0">A loser tears up a treaty when the victors look too weak to make it keep its word, more readily the more it costs; a treaty carried out to the end builds trust. A war between the two voids it.</p></div>`;
   },
 
   // What lies between us and them (diplomatic memory, chronicle.js): the acts still remembered, largest first.

@@ -288,20 +288,24 @@ function peaceConference(game, war) {
     if (!L.alive) continue;
     const big = isGreatPower(game, id) || war[loseSide][0] === id;
     let taken = 0;
+    const ceded = [];
     // Occupied land where the victor's people live (or that was once theirs) changes hands.
     for (const p of game.world.provinces.filter(q => q.owner === id && q.occ != null && winners.includes(q.occ) && q.id !== L.capital)) {
       const v = game.countries[p.occ];
-      if (p.core === v.id || (v.claims || []).includes(p.id) || (score > 50 && taken < 2 && game.rng.chance(0.3))) { transferProvince(game, p.id, v.id); taken++; if (!L.alive) break; }
+      if (p.core === v.id || (v.claims || []).includes(p.id) || (score > 50 && taken < 2 && game.rng.chance(0.3))) { transferProvince(game, p.id, v.id); taken++; ceded.push(p.id); if (!L.alive) break; }
     }
     if (!L.alive) continue;
     // Self-determination: peoples the loser had conquered are set free.
     let freed = 0;
     // New states take the victors' system: the leading victor's, if free, or a republic.
     if (score > 30) for (const g of releasableGroups(game, L).slice(0, 2)) { if (g.provs.length && g.owner) { releaseNation(game, id, g.core, { gov: GOVS[L0.gov].elections === 'free' ? L0.gov : 'democracy' }); freed++; } }
-    const terms = { provinces: taken, reparations: big && score > 25, disarm: big && score > 25, regime: false };
+    // A great power that lost is also kept from coming back: its border with the victors demilitarized (treaties.js).
+    const terms = { provinces: taken, reparations: big && score > 25, disarm: big && score > 25, regime: false, dmz: big && score > 25 };
+    let rep = null;
     if (terms.reparations) {
       game.reparations = game.reparations || [];
-      game.reparations.push({ from: id, to: lead, months: 120, amount: monthlyOf(L.gdp * 0.035) });
+      rep = { from: id, to: lead, months: 120, amount: monthlyOf(L.gdp * 0.035) };
+      game.reparations.push(rep);
     }
     if (terms.disarm) L.treaty = { until: game.month + 180, milCap: 1.5, by: winners.slice(0, 5), since: game.month };
     // A beaten aggressor regime is replaced by the victors' system, and always after a second world war lost.
@@ -309,12 +313,15 @@ function peaceConference(game, war) {
     if (big && aggressorLost && (score > 60 || repeat >= 1) && ['fascist', 'junta', 'communist', 'absMonarchy', 'corporateState'].includes(L.gov) && L0.gov !== L.gov) { changeGovernment(game, L, GOVS[L0.gov].elections === 'free' ? L0.gov : 'democracy', 'conquest'); terms.regime = true; }
     recordDefeat(game, id, winners, 'conference', terms, war);
     woundOf(L).worldDefeats = repeat + 1;
+    const written = typeof signTreaty === 'function' ? signTreaty(game, war, lead, id, 'conference', terms, ceded, rep, { with: winners, name: treaty }) : [];
+    const dmz = written.some(w => /demilitarized/.test(w));
     const bits = [], we = [];
     const say = (they, us) => { bits.push(they); we.push(us); };
     if (taken) say(`cedes ${taken} province${taken > 1 ? 's' : ''}`, `cede ${taken} province${taken > 1 ? 's' : ''}`);
     if (freed) say(`frees ${freed} conquered ${freed > 1 ? 'peoples' : 'people'}`, `free ${freed} conquered ${freed > 1 ? 'peoples' : 'people'}`);
     if (terms.reparations) say('pays reparations for ten years', 'pay reparations for ten years');
     if (terms.disarm) say('is disarmed for fifteen years', `may spend no more than ${L.treaty.milCap}% of GDP on the military for fifteen years`);
+    if (dmz) say('demilitarizes its border with the victors', 'keep no troops on our border with the victors');
     if (terms.regime) say(`becomes a ${GOVS[L.gov].name}`, `become a ${GOVS[L.gov].name}`);
     lines.push(`${L.name} ${bits.length ? bits.join(', ') : 'signs'}`);
     if (id === game.player) notify(game, `The ${treaty}`, `The ${war.name} is over, and we have lost it. At the peace conference the victors dictated their terms: we ${we.length ? we.join(', ') : 'sign what is put before us'}. The nation will not forget.`);

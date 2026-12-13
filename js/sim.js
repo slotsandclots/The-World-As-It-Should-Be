@@ -1002,6 +1002,9 @@ function eliminateCountry(game, id, by) {
   if (id === game.player) game.pending.push({ type: 'gameover', reason: `${formalName(c)} has been conquered by ${formalName(game.countries[by])}. Your nation is no more.` });
 }
 
+// The war score a capitulation counts as when the victor writes its terms (treaties.js draftTreaty).
+const CAPITULATION_SCORE = 75;
+
 function capitulate(game, war, loserId, takerId) {
   if (war.civil && !war.civilSettled && (loserId === war.civil.parent || loserId === war.civil.rebel) && typeof reuniteCivilWar === 'function') {
     reuniteCivilWar(game, war, loserId);
@@ -1016,11 +1019,27 @@ function capitulate(game, war, loserId, takerId) {
   const enemies = side === 'a' ? war.b : war.a;
   if (typeof recordDefeat === 'function') recordDefeat(game, loserId, enemies, 'capitulation', { provinces: 2 }, war);
   // Tribute: the victor takes what it occupies, up to three provinces.
+  const ceded = [];
   for (let i = 0; i < 3; i++) {
     const t = pickFrontProvince(game, [takerId], [loserId]);
     if (!t || !loser.alive) break;
     transferProvince(game, t[0], takerId);
     addInfamy(game, takerId, INFAMY.province);
+    ceded.push(t[0]);
+  }
+  // The capitulation is written down as a treaty: the victor dictates reparations and the clauses its needs call for
+  // (treaties.js; the same for the player's ministers as for any government).
+  let written = [];
+  if (typeof signTreaty === 'function' && (ceded.length || loser.alive)) {
+    const terms = loser.alive && typeof draftTreaty === 'function' && !war.civil && !war.secession && !war.independence ? draftTreaty(game, war, takerId, loserId, { provinces: ceded.length, reparations: true }, CAPITULATION_SCORE) : {};
+    let rep = null;
+    if (terms.reparations && loser.alive) {
+      rep = { from: loserId, to: takerId, months: 60, amount: monthlyOf(loser.gdp * 0.03) };
+      (game.reparations = game.reparations || []).push(rep);
+      addInfamy(game, takerId, INFAMY.reparations);
+      written.push('reparations for five years');
+    }
+    written = written.concat(signTreaty(game, war, takerId, loserId, 'capitulation', terms, ceded, rep));
   }
   war[side] = war[side].filter(x => x !== loserId);
   if (war.world) (war.fallen = war.fallen || {})[loserId] = side; // still answers to the peace conference
@@ -1031,8 +1050,8 @@ function capitulate(game, war, loserId, takerId) {
   for (const e of enemies) { game.truces[truceKey(loserId, e)] = game.month + 60; setRel(game, loserId, e, -60); }
   adjust(loser, { stability: -10, approval: -10 });
   chronicle(game, 'capitulation', [loserId, takerId], 0.7, { war: war.id });
-  logNews(game, `${loser.name} capitulates in the ${war.name} and cedes territory to ${game.countries[takerId].name}.`, 'war', [loserId, takerId]);
-  if (loserId === game.player && loser.alive) notify(game, 'We Have Capitulated', `With our capital in enemy hands, we were forced to sign a humiliating peace in the ${war.name}, ceding more territory.`);
+  logNews(game, `${loser.name} capitulates in the ${war.name} and cedes territory to ${game.countries[takerId].name}${written.length ? ': ' + written.join(', ') : ''}.`, 'war', [loserId, takerId]);
+  if (loserId === game.player && loser.alive) notify(game, 'We Have Capitulated', `With our capital in enemy hands, we were forced to sign a humiliating peace in the ${war.name}, ceding more territory${written.length ? '. The treaty also writes in ' + written.join(', ') : ''}. Its terms are on the Diplomacy page.`);
   if (enemies.includes(game.player)) toastPlayer(game, `${loser.name} capitulates! We gain territory.`, 'good');
   if (!war[side].length) endWar(game, war, 'victory');
 }
@@ -1120,6 +1139,8 @@ function tickWars(game) {
         war.offered = game.month;
         // A winning enemy dictates terms; a beaten or exhausted one asks for white peace.
         const terms = theirScore > 25 ? { provinces: theirScore > 55 ? 2 : 1, reparations: theirScore > 45 } : {};
+        // ... with the clauses its own needs call for, written into the offer we weigh (treaties.js).
+        if (theirScore > 25 && typeof draftTreaty === 'function') Object.assign(terms, draftTreaty(game, war, enemyLeader, game.player, terms, theirScore));
         game.pending.push({ type: 'peaceOffer', warId: war.id, from: enemyLeader, terms });
       }
     }
@@ -1134,9 +1155,9 @@ function warScore(game, war, id) {
   return clamp(occupationScore(game, war, id) + gains * 1.5 + ex * 0.4, -100, 100);
 }
 
-const PEACE_COST = { province: 12, reparations: 15, regime: 40, subjugate: 45 };
+const PEACE_COST = { province: 12, reparations: 15, regime: 40, subjugate: 45, ports: 10, dmz: 10 };
 
-function peaceTermsCost(t) { return (t.provinces || 0) * PEACE_COST.province + (t.reparations ? PEACE_COST.reparations : 0) + (t.regime ? PEACE_COST.regime : 0) + (t.subjugate ? PEACE_COST.subjugate : 0); }
+function peaceTermsCost(t) { return (t.provinces || 0) * PEACE_COST.province + (t.reparations ? PEACE_COST.reparations : 0) + (t.regime ? PEACE_COST.regime : 0) + (t.subjugate ? PEACE_COST.subjugate : 0) + (t.ports ? PEACE_COST.ports : 0) + (t.dmz ? PEACE_COST.dmz : 0); }
 
 function peaceChance(game, war, id, terms) {
   const mine = war.a.includes(id) ? 'a' : 'b';
@@ -1147,20 +1168,27 @@ function peaceChance(game, war, id, terms) {
 function applyPeaceTerms(game, winnerId, loserId, terms) {
   const W = game.countries[winnerId], L = game.countries[loserId];
   const out = [];
+  const war = warBetween(game, winnerId, loserId);
+  // An AI victor writes in the clauses its own needs call for; the player chooses its own (treaties.js).
+  if (winnerId !== game.player && !terms.drafted && peaceTermsCost(terms) > 0 && typeof draftTreaty === 'function') terms = draftTreaty(game, war, winnerId, loserId, terms);
   // The loser remembers (revanchism.js).
-  if (peaceTermsCost(terms) > 0 && typeof recordDefeat === 'function') recordDefeat(game, loserId, [winnerId], 'peace', terms, warBetween(game, winnerId, loserId));
+  if (peaceTermsCost(terms) > 0 && typeof recordDefeat === 'function') recordDefeat(game, loserId, [winnerId], 'peace', terms, war);
   let taken = 0;
+  const ceded = [];
   for (let i = 0; i < (terms.provinces || 0) && L.alive; i++) {
     const t = pickFrontProvince(game, [winnerId], [loserId]);
     if (!t) break;
     transferProvince(game, t[0], winnerId);
     addInfamy(game, winnerId, INFAMY.peaceProvince);
+    ceded.push(t[0]);
     taken++;
   }
   if (taken) out.push(`${taken} province${taken > 1 ? 's' : ''} ceded`);
+  let rep = null;
   if (terms.reparations && L.alive) {
     game.reparations = game.reparations || [];
-    game.reparations.push({ from: loserId, to: winnerId, months: 60, amount: monthlyOf(L.gdp * 0.03) });
+    rep = { from: loserId, to: winnerId, months: 60, amount: monthlyOf(L.gdp * 0.03) };
+    game.reparations.push(rep);
     out.push('reparations for five years');
     addInfamy(game, winnerId, INFAMY.reparations);
   }
@@ -1174,6 +1202,8 @@ function applyPeaceTerms(game, winnerId, loserId, terms) {
     out.push(`they become our ${terms.regime ? 'puppet' : 'vassal'}`);
     addInfamy(game, winnerId, 8);
   }
+  // The peace is written down as a treaty, with the clauses only treaties carry (treaties.js).
+  if (typeof signTreaty === 'function') for (const w of signTreaty(game, war, winnerId, loserId, 'peace', terms, ceded, rep)) out.push(w);
   return out.join(', ');
 }
 
@@ -1245,7 +1275,12 @@ function tickReparations(game) {
     // Reparations are paid abroad, in foreign currency the loser has to earn (payments.js).
     // They are the state's obligation: paid from its own foreign currency and what its treasury can buy at home
     // (payments.js); what it cannot find in foreign currency, the victor does not get. The victor's state receives it.
-    if (A.econ && B.econ && A.econ.reserves != null && B.econ.reserves != null) { const fx = statePaysFx(A, due / (A.econ.pl || 1)); B.econ.stateFx = (B.econ.stateFx || 0) + fx; }
+    if (A.econ && B.econ && A.econ.reserves != null && B.econ.reserves != null) {
+      const fx = statePaysFx(A, due / (A.econ.pl || 1));
+      B.econ.stateFx = (B.econ.stateFx || 0) + fx;
+      // A treaty's reparations keep their account: what fell due and what was found abroad (treaties.js).
+      if (r.tr != null) { r.due = (r.due || 0) + due / (A.econ.pl || 1); r.got = (r.got || 0) + fx; }
+    }
     r.months = countdown(r.months);
     return true;
   });
@@ -1779,6 +1814,8 @@ const SYSTEMS = [
   { id: 'federal', every: RHYTHM.MONTH, run: game => tickFederal(game) },
   { id: 'civilwars', every: RHYTHM.MONTH, run(game) { if (typeof tickCivilWars === 'function') tickCivilWars(game); } },
   { id: 'reparations', every: RHYTHM.MONTH, run: game => tickReparations(game) },
+  // Peace treaties: deliveries in kind, defaults, clauses that run out, treaties kept or torn up (treaties.js).
+  { id: 'treaties', every: RHYTHM.MONTH, run(game) { if (typeof tickTreaties === 'function') tickTreaties(game); } },
   { id: 'diplomacy', every: RHYTHM.MONTH, run: game => tickDiplomacy(game) },
   // Great-power crises over a third nation: demands, sides, conferences, back-downs and wars (greatcrises.js).
   { id: 'gpcrises', every: RHYTHM.MONTH, run(game) { if (typeof tickGreatCrises === 'function') tickGreatCrises(game); } },
@@ -2469,6 +2506,7 @@ function serializeGame(game) {
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
     embargoes: game.embargoes || undefined, blockades: game.blockades || undefined,
+    treaties: game.treaties && game.treaties.length ? game.treaties : undefined, nextTreatyId: game.nextTreatyId || undefined,
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined,
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
@@ -2584,6 +2622,8 @@ function deserializeGame(str) {
   };
   if (d.bidRs != null) game.bidRs = d.bidRs;
   if (d.embargoes) game.embargoes = d.embargoes;
+  if (d.treaties) game.treaties = d.treaties;
+  if (d.nextTreatyId) game.nextTreatyId = d.nextTreatyId;
   if (d.blockades) game.blockades = d.blockades;
   if (d.removalRs != null) game.removalRs = d.removalRs;
   if (d.crackRs != null) game.crackRs = d.crackRs;
