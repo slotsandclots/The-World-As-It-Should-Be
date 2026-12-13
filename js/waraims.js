@@ -12,14 +12,17 @@
 //     grievance   what they did to us, still remembered (chronicle.js, memoryRelation)
 //     good        a good we lack that they hold, or that they withhold from us: our unmet demand
 //                 (E.fulfill), what it weighs in our economy, their surplus (E.S - E.D), their export
-//                 bans and, once embargoes exist, their embargo against us (E.cutOff[g].by)
+//                 bans and their embargo on selling it to us (embargo.js, findEmbargo), which counts
+//                 even when they have none to spare
 //     debt        what they owe our lenders and stopped paying (payments.js: extDebt, a default)
 //     market      our manufactures shut out by their tariff (tradeflows.js, policy.tariff)
-//     crown       our house's claim to their throne (houses: dynasticClaim, when it exists)
+//     crown       our house's claim to their throne, when the claim is a cause (a passed-over line, not
+//                 a marriage into a house that still reigns: royal marriages, dynasticClaim, when it exists)
 //     client      a client slipping out of our sphere to a rival's (spheres: influenceOf, when it exists)
 //   Who pushes at home:
 //     officers    the army's weight in the nation (interestClout: soldiers in the pops), more where it rules
-//     arms        the named firms that make arms (firms.js, their output of military goods)
+//     arms        the named firms that live on the army's orders (contracts.js, armsLobby: their orders
+//                 as a share of GDP); without contracts, the firms' output of military goods
 //     nationalists the nationalist movement's support, and a demagogue in power (movements.js, revanchism.js)
 //   Against:
 //     trade       the trade with them a war would end (tradeflows.js)
@@ -43,7 +46,7 @@ const WAR_AIMS = {
   MARKET: 0.5, MARKET_TARIFF: 0.25,
   CROWN: 0.9, CLIENT: 0.8,
   OFFICERS: 1.6, OFFICERS_CAP: 0.45, OFFICERS_RULE: 1.6,
-  ARMS: 40, ARMS_CAP: 0.35,
+  ARMS: 40, ARMS_CAP: 0.35,   // a year of the army's orders to the arms lobby (or their output), as a share of GDP
   NATIONALISTS: 0.9, NATIONALISTS_CAP: 0.6, DEMAGOGUE: 0.4,
   TRADE: 8, TRADE_CAP: 0.6,
   OWED: 4, OWED_CAP: 0.4,
@@ -112,12 +115,13 @@ function waGoodReason(game, a, b) {
     const weight = clamp(D * price / 1e6 / gdpM * WAR_AIMS.GOOD_WEIGHT, 0, 1); // what the good is to our economy
     const spare = Math.max(0, (EB.S[g] || 0) - (EB.D[g] || 0));
     const banned = !!(EB.exportBans && EB.exportBans[g]);
-    const cut = EA.cutOff && EA.cutOff[g];
-    const embargo = !!(cut && typeof cut === 'object' && Array.isArray(cut.by) && cut.by.includes(b.id));
+    // Their embargo on selling it to us, once it is in force (as cutOffCauses counts it).
+    const em = typeof findEmbargo === 'function' ? findEmbargo(game, b.id, a.id, g, 'sell') : null;
+    const embargo = !!(em && em.m <= game.month);
     const fit = clamp(spare / Math.max(1e-9, missing), 0, 1);
     if (!(fit > 0.05) && !embargo) continue;
     const w = Math.min(WAR_AIMS.GOOD_CAP, (1 - met) * weight * Math.max(fit, embargo ? 0.5 : 0) * WAR_AIMS.GOOD * (banned || embargo ? WAR_AIMS.CUT_OFF : 1));
-    if (w > 0.02 && (!best || w > best.w)) best = { g, w, met, embargo, banned };
+    if (w > 0.02 && (!best || w > best.w)) best = { g, w, met, embargo, banned, spare: fit > 0.05 };
   }
   return best;
 }
@@ -157,7 +161,7 @@ function warReasons(game, a, b, ap) {
   if (gr) {
     const p = waProvinceMaking(game, b, gr.g);
     pro.push({ k: 'good', w: gr.w, good: gr.g, prov: p ? p.id : undefined,
-      label: `we go without ${Math.round((1 - gr.met) * 100)}% of the ${GOODS[gr.g].name.toLowerCase()} we need${gr.embargo ? ', and they embargo it' : gr.banned ? ', and they ban its export' : ''}; they have it to spare${p ? ` in ${p.name}` : ''}` });
+      label: `we go without ${Math.round((1 - gr.met) * 100)}% of the ${GOODS[gr.g].name.toLowerCase()} we need${gr.embargo ? ', and they embargo it' : gr.banned ? ', and they ban its export' : ''}${gr.spare ? `; they have it to spare${p ? ` in ${p.name}` : ''}` : p ? `; they make it in ${p.name}` : ''}` });
   }
   // What they owe our lenders, and stopped paying.
   const owed = (b.extDebt && b.extDebt[a.id]) || 0;
@@ -177,9 +181,12 @@ function warReasons(game, a, b, ap) {
     const w = clamp((tariff - W.MARKET_TARIFF) * 2, 0, 1) * clamp(yearlyOf(manu) / Math.max(1e-6, a.gdp) * 10, 0, 1) * W.MARKET;
     if (w > 0.02) pro.push({ k: 'market', w, label: `their ${Math.round(tariff * 100)}% tariff shuts out the manufactures we sell abroad` });
   }
-  // Our house's claim to their crown (ruling houses, when it exists).
-  const dc = waNum(waCall(typeof dynasticClaim === 'function' ? dynasticClaim : null, game, a.id, b.id));
-  if (dc > 0) pro.push({ k: 'crown', w: clamp(dc, 0, 1) * W.CROWN, label: 'our ruling house has a claim to their throne' });
+  // Our house's claim to their crown (royal marriages, when it exists). A claim that answers whether it is a cause
+  // counts only when it is one: blood married into a house that still reigns is kinship, not a reason for war.
+  const dcl = waCall(typeof dynasticClaim === 'function' ? dynasticClaim : null, game, a.id, b.id);
+  const dc = dcl && typeof dcl === 'object' && 'cause' in dcl ? (dcl.cause ? +dcl.strength || 0 : 0) : waNum(dcl);
+  if (dc > 0) pro.push({ k: 'crown', w: clamp(dc, 0, 1) * W.CROWN,
+    label: dcl && typeof dcl.why === 'string' && dcl.why ? `our ruling house claims their throne: ${dcl.why}` : 'our ruling house has a claim to their throne' });
   // A client slipping out of our sphere (spheres of influence: influenceOf runs about 0-80, a sphere needs 20 and
   // a lead of 10 over the next power), when it exists: our influence still counts, and a rival's is closing in.
   if (typeof influenceOf === 'function') {
@@ -206,7 +213,14 @@ function warReasons(game, a, b, ap) {
     const w = Math.min(W.OFFICERS_CAP * (rules ? W.OFFICERS_RULE : 1), mil * W.OFFICERS * (rules ? W.OFFICERS_RULE : 1));
     if (w > 0.02) pro.push({ k: 'officers', w, label: `the officers${rules ? ', who rule,' : ''} want a war (the army holds ${Math.round(mil * 100)}% of the nation's clout)` });
   }
-  if (a.firms && a.firms.length) {
+  // The arms lobby: the named firms that live on the army's orders (contracts.js). Without contracts, the firms
+  // that make arms, by their output.
+  const L = typeof armsLobby === 'function' ? waCall(armsLobby, game, a) : null;
+  if (L && Array.isArray(L.firms)) {
+    const names = L.firms.slice().sort((x, y) => (y.share || 0) - (x.share || 0)).map(r => r.f && r.f.name).filter(Boolean);
+    const w = Math.min(W.ARMS_CAP, (isFinite(L.ofGdp) ? L.ofGdp : 0) * W.ARMS);
+    if (w > 0.02 && names.length) pro.push({ k: 'arms', w, label: names.length === 1 ? `${names[0]}, which lives on the army's orders, lobbies for war` : `${names.slice(0, 2).join(' and ')}${names.length > 2 ? ' and others' : ''}, who live on the army's orders, lobby for war` });
+  } else if (a.firms && a.firms.length) {
     let v = 0, names = [];
     const Wp = game.worldMarket && game.worldMarket.prices;
     for (const f of a.firms) {
