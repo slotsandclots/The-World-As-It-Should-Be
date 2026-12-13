@@ -3,8 +3,8 @@
 // the same rule as life on the map (maplife.js): nothing is decorative.
 //   - The map: what life on the map draws on screen now (MapLife.hits) is what you hear. Goods trains (steam,
 //     then diesel) and their whistles on real railway legs; wagons
-//     on the roads; footsteps of this season's migrants; crows over famine land and wind over parched fields;
-//     the murmur of the big towns zoomed in; an envoy's horse. Each is placed left or right where it is on
+//     on the roads; crows over famine land and wind over parched fields; the murmur of the big towns zoomed in.
+//     Each is placed left or right where it is on
 //     screen, nearer the middle is louder, and everything fades as you zoom out. Ships, ports, the sea, works
 //     and building sites are drawn but not heard: the owner found them far too distracting (December 12, 2026).
 //   - News where it happens: a strike's crowd, a riot, a drum when war is declared, bells for an election or a
@@ -35,7 +35,7 @@ const AUDIO = {
   // Sound beds: how much of a kind on screen makes it full (sum of each source's loudness).
   BED_FULL: { train: 1.6, town: 2, wind: 1.5 },
   // Short sounds per second at full loudness, for each kind of source.
-  RATE: { train: 0.07, wagon: 0.5, trek: 0.45, famine: 0.4, envoy: 0.7 },
+  RATE: { train: 0.07, wagon: 0.5, famine: 0.4 },
   DIESEL: 1955,       // goods trains chuff under steam until this year, then hum
   BATTLE_RATE: 0.3,   // gun reports a second for each battle fought this month
   GRAIN_GAIN: 2.2,    // short sounds against the beds
@@ -75,14 +75,12 @@ function audioSceneOf(hits, view) {
         add(vh.road ? 'wagon' : 'train', s.x, s.y, (vh.mine ? 1 : 0.8) * (vh.fade == null ? 1 : audioClamp(vh.fade)), { mine: !!vh.mine });
         break;
       }
-      case 'trek': add('trek', s.x, s.y, Math.min(1, 0.25 + ((s.m && s.m.n) || 0) / 6000)); break;
       case 'land':
         if (s.l && s.l.famine) add('famine', s.x, s.y, 1);
         else if (s.l && s.l.harvest) add('dry', s.x, s.y, 0.7);
         break;
       case 'town': add('town', s.x, s.y, Math.min(1, ((s.t && s.t.urban) || 0) / 1.5e6) * (1 + Math.min(1, ((s.t && s.t.slum) || 0) * 2) * 0.3)); break;
       case 'news': if (s.v) add('news', s.x, s.y, 1, { v: s.v }); break;
-      case 'envoy': if (s.v) add('envoy', s.x, s.y, 0.8, { v: s.v }); break;
       default: break;
     }
   }
@@ -481,22 +479,15 @@ const GameAudio = {
         }
         return;
       }
-      case 'wagon': case 'envoy': {
+      case 'wagon': {
         const out = this.voice('map', s.pan, s.g * 0.3, 1.6);
         if (!out) return;
-        const n = kind === 'envoy' ? 6 : 4;
-        for (let i = 0; i < n; i++) {
+        for (let i = 0; i < 4; i++) {
           const ti = t + i * 0.21 + (i % 2) * 0.05;
           this.burst(out, ti, 'bandpass', 950, 3, 0.002, 0.04, 0.6);
           this.tone(out, ti, 'sine', 300, 180, 0.002, 0.05, 0.25);
         }
-        if (kind === 'wagon') this.burst(out, t, 'lowpass', 260, 0.7, 0.2, 0.9, 0.35, true);
-        return;
-      }
-      case 'trek': {
-        const out = this.voice('map', s.pan, s.g * 0.3, 2.2);
-        if (!out) return;
-        for (let i = 0; i < 7; i++) this.burst(out, t + i * 0.27 + Math.random() * 0.06, 'lowpass', 600, 0.8, 0.003, 0.07, 0.4);
+        this.burst(out, t, 'lowpass', 260, 0.7, 0.2, 0.9, 0.35, true);
         return;
       }
       case 'famine': {
@@ -649,7 +640,7 @@ const GameAudio = {
         <h4>Sound</h4>
         <label class="set-check"><input type="checkbox" id="set-mute" ${s.muted ? 'checked' : ''}><div><b>Mute all sound</b><span>Also the speaker button on the map, or the M key. Remembered between games.</span></div></label>
         ${row('master', 'Master')}
-        ${row('map', 'The map', 'What is on screen: trains, wagons, migrants, famine land, big towns. Silent while paused.')}
+        ${row('map', 'The map', 'What is on screen: trains, wagons, famine land, big towns. Silent while paused.')}
         ${row('mood', 'The country', 'News where it happens, guns from real battles, a restless crowd as unrest rises.')}
         ${row('ui', 'Interface', 'Paper and ink: buttons, pages, windows, decisions stamped.')}
         ${row('music', 'Music')}

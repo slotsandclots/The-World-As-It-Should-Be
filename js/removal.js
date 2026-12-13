@@ -153,7 +153,7 @@ function takePeople(p, cu, n, carry) {
 //  - the men: officers can refuse (more as their loyalty falls, most for a massacre), and after REFUSALS
 //    refusals the operation falls apart;
 //  - the world sees it as it happens: the bill (infamy, legitimacy, the kin state's anger, the minorities'
-//    grievance) falls month by month on what was done, and the columns walk on the map (maplife.js).
+//    grievance) falls month by month on what was done.
 // The draws come from the operation's own random stream ("|removal"), so a world without one keeps its course.
 const REMOVAL_OP = {
   PACE: { deport: 2, expel: 3, massacre: 4 }, // people a month each man on it takes, at full control
