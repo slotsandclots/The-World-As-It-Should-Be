@@ -1756,11 +1756,11 @@ Object.assign(UI, {
     const D = G.dead || {}, folk = colonyFolk(p, G);
     const hands = colonyHands(p, G);
     let lab = `Labour: <b>${esc(LB.name)}</b>${co ? ` (set by ${esc(co.name)})` : ''}. ${fmtN(hands)} of the colonized work in its farms, mines and works.`;
-    if (key === 'forced' && G._t) lab += ` The garrison can guard ${pct(G._t.forced)} of them; the rest work bound.`;
+    if (key === 'forced' && G._t) lab += G._t.forced >= 0.995 ? ' The garrison guards them all.' : ` The garrison can guard ${pct(G._t.forced)} of them; the rest work bound.`;
     if ((D.bound || 0) + (D.forced || 0) >= 1) lab += ` <span class="bad">${fmtN((D.bound || 0) + (D.forced || 0))} have died of the work${D.forced >= 1 ? `: ${fmtN(D.forced)} under forced labour` : ''}${D.bound >= 1 ? `${D.forced >= 1 ? ',' : ':'} ${fmtN(D.bound)} under plantation labour` : ''}; ${fmtN(G.deadY)} in the last year.</span>`;
     h += `<div class="small" style="margin-top:4px">${lab}</div>`;
     const set = [];
-    set.push(G.kind === 'settle' ? `A <b>settler colony</b>: ${fmtN(G.settlers)} of ${our} people have come to farm here` : `Held for <b>what it yields</b>: no settlers are sent${G.settlers >= 1 ? ` (${fmtN(G.settlers)} came while it was open to them)` : ''}`);
+    set.push(G.kind === 'settle' ? `A <b>settler colony</b>: ${fmtN(G.settlers)} of ${our} people have come to farm here${G.waiting >= 1 ? `, and ${fmtN(G.waiting)} wait at home for the first passage` : ''}` : `Held for <b>what it yields</b>: no settlers are sent${G.settlers >= 1 ? ` (${fmtN(G.settlers)} came while it was open to them)` : ''}`);
     if (G.pushed >= 1) set.push(`<span class="warn">${fmtN(G.pushed)} of the ${esc(peoplesOf(g, p))} have been pushed off their land for them</span>`);
     h += `<div class="small">${set.join('; ')}. ${pct(folk.share)} of the people here are the colonized.</div>`;
     if (!own) return h;
@@ -1768,14 +1768,14 @@ Object.assign(UI, {
     const kindBtn = (v, label, tip) => `<button class="small${G.kind === v ? ' active' : ''}" data-act="colonypolicy" data-prov="${p.id}" data-what="kind" data-val="${v}" title="${esc(tip)}"${G.kind === v ? ' disabled' : ''}>${label}</button>`;
     btns.push(kindBtn('settle', 'Send settlers', 'Our land-hungry peasants leave the most crowded province at home, pay their passage and take land here. The land is the people\'s: for every settler family about one native family is pushed off it, to their own land next door if any is left, else into the colony\'s landless laborers. Land taken makes more of them ready to fight.'));
     btns.push(kindBtn('extract', 'Hold it for its yield', 'No settlers are sent: the colony is held for what its works make.'));
-    h += `<div style="margin-top:4px">${btns.join(' ')}</div>`;
+    h += `<div style="margin-top:4px"><span class="small muted">Its land:</span> ${btns.join(' ')}</div>`;
     if (!co) {
       const lb = COLONY_PAY.LABOR_KEYS.map(k => {
         const X = COLONY_PAY.LABOR[k], ok = laborAllowed(c, k), on = colonyLabor(c, G) === k;
         const tip = X.desc + (ok ? '' : ` Our citizenship law does not allow it (it needs ${X.laws.map(l => LAW_CATS.citizenship.opts[l].name.toLowerCase()).join(' or ')}).`);
         return `<button class="small${on ? ' active' : ''}" data-act="colonypolicy" data-prov="${p.id}" data-what="labor" data-val="${k}" title="${esc(tip)}"${on || !ok ? ' disabled' : ''}>${esc(X.name)}</button>`;
       });
-      h += `<div style="margin-top:4px">${lb.join(' ')}</div>`;
+      h += `<div style="margin-top:4px"><span class="small muted">Its labour:</span> ${lb.join(' ')}</div>`;
       const why = charterBlocked(g, c, p, G);
       const f = why ? null : charterFirm(g, c, p, G);
       const tip = why || `${f === 'new' ? `Investors at home subscribe ${fmtMoney(charterCapital(g, c, p, G) / 1e6)} to found a company` : `${f.name} takes it`}. The company pays the garrison's supplies and pay, builds the colony's works with its own money and keeps their profit, and sets its labour: the harshest our law allows. It will lobby to keep the law that way. We can take the colony back at any time; its owner will remember.`;
