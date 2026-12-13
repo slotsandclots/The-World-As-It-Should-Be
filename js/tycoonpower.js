@@ -465,7 +465,7 @@ const FIRM_ACTIONS = registerActionTable('firm', {
       return `${old.name} is under arrest.`;
     },
     // A scandal (step 6) gives any government a case, and an owner caught is a cheap one to arrest.
-    ai: (game, c, f) => ((f.plot ? 1 : 0) * (policeFor(c) ? 1.5 : 0) * (c.ideo.auth > 0.2 ? 1.5 : 0.5)) + (scandalCase(game, f) ? 0.25 : 0),
+    ai: (game, c, f) => ((f.plot ? 1 : 0) * (policeFor(c) ? 1.5 : 0) * (c.ideo.auth > 0.2 ? 1.5 : 0.5)) + (scandalCase(game, f) ? 0.15 : 0),
   },
   nationalize: {
     name: 'Nationalize with compensation', wait: 24,
@@ -582,8 +582,8 @@ function firmStanceLines(game, c, f, own) {
 // officials took the bribes loses legitimacy, and workers resent a rescue paid out to the owners.
 const SCANDAL = {
   SKIM: 0.02,       // a corrupt owner in a boom quietly takes this share of the firm's cash a quarter
-  BASE: 0.004,      // a quarter's chance a secret as large as a year's profit comes out without a press ...
-  PRESS: 0.03,      // ... plus this under a free press whose independent papers reach half the readers
+  BASE: 0.0015,     // a quarter's chance a secret as large as a year's profit comes out without a press ...
+  PRESS: 0.012,     // ... plus this under a free press whose independent papers reach half the readers
   MIN: 0.02,        // a secret smaller than this share of the firm's yearly profit is nobody's story ...
   MIN_GDP: 0.00002, // ... nor one smaller than this share of the nation's yearly output
   BUST: 2,          // a slump, a banking crisis or the firm's own distress multiplies it by this

@@ -263,7 +263,7 @@ function openFirmRescue(game, c, f) {
   f.rescue = { at: game.month, until: game.month + FIRM_FAIL.WAIT };
   if (game.stats) game.stats.firmTooBig = (game.stats.firmTooBig || 0) + 1;
   const pv = firmFailPreview(game, c, f);
-  logNews(game, `${c.name}: ${f.name} cannot pay its banks. With ${fmtPop(f.jobs || 0)} jobs and ${fmtMoney(Math.max(0, f.debt || 0) / 1e6)} of loans at stake, the government must decide whether to save it.`, 'econ', [c.id]);
+  logNews(game, `${c.name}: ${f.name} cannot pay its banks. With ${fmtPop(f.jobs || 0)} jobs and ${fmtMoney((Math.max(0, f.debt || 0) + firmBankLoans(c, f) * (c.econ.pl || 1)) / 1e6)} of loans at stake, the government must decide whether to save it.`, 'econ', [c.id]);
   if (isPlayer(game, c)) {
     if (!game.pending.some(p => p.type === 'firmRescue' && p.firm === f.id)) game.pending.push({ type: 'firmRescue', firm: f.id });
   } else aiFirmRescue(game, c, f, pv);

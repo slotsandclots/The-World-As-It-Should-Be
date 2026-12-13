@@ -313,9 +313,8 @@ function firmAccounts(game, c, keepProfit) {
   const kept = keepProfit ? F.map(f => [f.profit, f.profitY, f.jobs]) : null;
   const byId = {}, lost = {};
   for (const f of F) { byId[f.id] = f; f.profit = 0; f.jobs = 0; f.levels = 0; f._out = {}; f._byType = {}; }
-  let privLv = 0;
+  let ownG = 0;
   for (const p of provsOfNation(game, c)) for (const b of p.buildings) {
-    privLv += privLevels(b);
     if (!b.own) continue;
     const outQ = b.outQ;
     // Only a building whose holdings no longer fit (closures, conquest) needs tidying.
@@ -337,9 +336,14 @@ function firmAccounts(game, c, keepProfit) {
     if (f && o) firmLog(game, o, f, `${f.name} loses ${lost[k]} level${lost[k] > 1 ? 's' : ''} of its works in land ${c.name} now holds.`, o.id === game.player);
   }
   if (kept) F.forEach((f, i) => { f.profit = kept[i][0]; f.profitY = kept[i][1]; if (kept[i][2] != null) f.jobs = kept[i][2]; });
-  // The private levels of the nation, for each firm's share of its business loans (step 6).
-  c._privLv = privLv;
-  if (!kept) for (const f of F) { f.dueM = Math.round(f.dueAcc || 0); f.dueAcc = 0; }
+  // What the nation's private owners earn (a year, smoothed as each firm's profit is), for each firm's share
+  // of its business loans (step 6); kept on the nation, since it is a running average.
+  if (!kept) {
+    for (const p of provsOfNation(game, c)) if (p.gross) ownG += (p.gross.capitalists || 0) + (p.gross.landowners || 0);
+    const y = yearlyOf(ownG);
+    c.econ.ownersY = Math.round(c.econ.ownersY == null ? y : c.econ.ownersY + (y - c.econ.ownersY) * smooth(0.15));
+    for (const f of F) { f.dueM = Math.round(f.dueAcc || 0); f.dueAcc = 0; }
+  }
   const k = smooth(0.15);
   c._firmShareM = null;
   for (const f of F) {
@@ -702,11 +706,12 @@ function failingFirms(c) {
   return c.firms.filter(f => !f.seizure && firmWeakness(c, f) > 0).sort((a, b) => firmWeakness(c, b) - firmWeakness(c, a));
 }
 
-// The nation's business loans (credit.js E.credit) were taken to build and keep the private works, so a
-// firm carries the share of them that falls on the works it holds: their interest and repayments come out
-// of its cash (firmsServiceCredit, weekly from credit.js), its owners keep for them first (firmsRetain),
-// and when it fails, they go bad with it (failFirm).
-function firmLoanShare(c, f) { return c._privLv > 0 ? Math.min(1, (f.levels || 0) / c._privLv) : 0; }
+// The nation's business loans (credit.js E.credit) were lent to its private owners against what their
+// works earn, so a firm carries its share of them: its share of the private owners' profit over the last
+// year or so. Their interest and repayments come out of its cash (firmsServiceCredit, weekly from
+// credit.js), its owners keep for them first (firmsRetain), and when it fails they go bad with it
+// (failFirm). A firm whose profit falls faster than the nation's in a slump finds them heavier.
+function firmLoanShare(c, f) { const Y = c.econ && c.econ.ownersY; return Y > 0 ? clamp(Math.max(0, f.profitY || 0) / Y, 0, 1) : 0; }
 function firmBankLoans(c, f) { return Math.max(0, (c.econ && c.econ.credit) || 0) * firmLoanShare(c, f); }
 function firmsServiceCredit(game, c, service) {
   if (!c.firms || !c.firms.length || !privateOwnersAllowed(c) || !(service > 0)) return 0;

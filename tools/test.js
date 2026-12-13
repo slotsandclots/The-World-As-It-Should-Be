@@ -529,7 +529,7 @@ test('failures land on named firms and real banks; too big to fail; scandals (14
       kf.rescue = { at: k.month, until: k.month + 3 };
       const t0 = kc.treasury, pool0 = kc.econ.investPool, st0 = (() => { let n = 0; for (const p of provincesOf(k, kc.id)) for (const b of p.buildings) n += b.stateLvl || 0; return n; })();
       const cap0 = kc.econ.bankCap, lv0 = (() => { let n = 0; for (const p of provincesOf(k, kc.id)) for (const b of p.buildings) if (b.own && b.own[kf.id]) n += b.own[kf.id]; return n; })();
-      const cost = firmRescueCost(kc, kf), debt = kf.debt;
+      const cost = firmRescueCost(kc, kf), debt = cost - Math.max(0, -kf.cash); // its loans and its share of the bank loans: to the savers
       const res = rescueFirm(k, kc, kf, key);
       const st1 = (() => { let n = 0; for (const p of provincesOf(k, kc.id)) for (const b of p.buildings) n += b.stateLvl || 0; return n; })();
       return { ok: res.ok, paid: t0 - kc.treasury, cost: cost / 1e6, poolIn: kc.econ.investPool - pool0, debt, stateGain: st1 - st0, lv0, gone: !kc.firms.includes(kf), bankHit: cap0 - kc.econ.bankCap, bailout: kf.bailout, stats: k.stats };
