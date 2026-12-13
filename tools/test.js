@@ -325,6 +325,23 @@ test('a budget bill dies with the government that put it: a coup does not pass t
   assert(r.bill == null && r.lost == null && r.pending === 0, 'the coup should end the bill, its promises and the lost vote: ' + JSON.stringify(r));
 });
 
+test('named firms of an annexed nation: their cash goes with the land to the new owners\' savings, not into thin air', () => {
+  const r = run(`(() => {
+    const g = createGame('fd', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const v = g.countries.filter(c => c.alive && c.id !== 0 && (c.firms || []).some(f => f.cash > 0)).sort((a, b) => a.provinceCount - b.provinceCount)[0];
+    if (!v) return { none: true };
+    const T = g.countries.find(c => c.alive && c.id !== v.id && c.id !== 0);
+    const cash = v.firms.reduce((s, f) => s + Math.max(0, f.cash || 0), 0);
+    for (const p of g.world.provinces.filter(p => p.owner === v.id)) transferProvince(g, p.id, T.id);
+    const pool0 = T.econ.investPool;
+    tickFirms(g);
+    return { alive: v.alive, firms: v.firms.length, cash, gain: T.econ.investPool - pool0 };
+  })()`);
+  assert(!r.none && !r.alive && r.firms === 0 && r.cash > 0, 'set-up: a nation with firm cash is annexed: ' + JSON.stringify(r));
+  assert(r.gain >= r.cash * 0.999, 'the firms\' cash should reach the new owners\' savings: ' + JSON.stringify(r));
+});
+
 test('ruling houses: families live on their own stream, keep their own records, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
