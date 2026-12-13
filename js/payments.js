@@ -30,6 +30,12 @@
 // default hits the lending banks' capital, so it can bring on a banking crisis
 // at home (credit.js).
 //
+// Trade credit (step 3 of "every import is paid for by whoever buys it"): the only way to import before paying.
+// Exporters and their banks sell on credit to buyers abroad who are short of foreign currency, out of their own
+// savings and their nation's spare reserves. Each loan is recorded with its lender, its banks' part and its rate
+// (c.tradeCredit), repaid with interest over about half a year out of the buyers' money at home and the nation's
+// foreign currency; buyers who stop paying default, and the suppliers (and their banks) take the loss.
+//
 // Still to come: pegs to another currency, lending with conditions.
 //
 // c.econ.reserves (billions, world money) · c.econ.fx (0.3-1.6) · c.extDebt = { lenderId: billions }
@@ -64,6 +70,185 @@ const PAY = {
 };
 function onGold(c) { return !!(c.laws && c.laws.monetary === 'gold'); }
 
+// Trade credit (see the header). c.tradeCredit = { lenderId: { owed, bank, rate } } (billions, world money; bank is
+// the part the lender's banks carry; rate yearly). E.tcPlan = { lenderId: billions } is the credit the suppliers will
+// grant on next week's imports, E.tcBankShare their banks' part of it, E.tcOwn what the buyers could pay that week
+// from their own means, E.tcRate the rate agreed. The lender keeps E.tcBank (its banks' claims) and E.tcLost.
+const TRADE_CREDIT = {
+  FINANCE: 0.5,     // share of what an exporter sells in a step that it and its banks will sell on credit
+  LENT_MONTHS: 3,   // an exporter's credit outstanding: at most this many months of its export earnings
+  LINE_MONTHS: 3,   // a buyer's credit outstanding: at most this many months of its export earnings (what repays it)
+  KEEP: 0.5,        // suppliers lend only the foreign currency they hold beyond this share of their reserve target
+  OWNER_LEND: 0.5,  // share of their capital at hand a month the exporting owners will tie up in credit to buyers
+  BANK: 0.8,        // share of the credit the exporters' banks carry when they are healthy (bankHealth 1)
+  TERM: 6,          // months over which trade credit is repaid
+  DEFAULT: 6,       // months of instalments left unpaid before the buyers default
+  LOSS: 0.5,        // share of the credit the suppliers lose in a default
+  MEMORY: 24,       // months after a default in which no supplier sells to the nation's buyers on credit
+};
+function tcOwedOf(c) { let d = 0; for (const k in c.tradeCredit || {}) d += c.tradeCredit[k].owed; return d; }
+function tcLentOf(game, L) { let a = 0; for (const o of game.countries) if (o.alive && o.tradeCredit && o.tradeCredit[L.id]) a += o.tradeCredit[L.id].owed; return a; }
+// Interest and instalments due on trade credit, a monthly rate (counted before imports, as all debt service is).
+function tcServiceM(c) { let s = 0; for (const k in c.tradeCredit || {}) { const t = c.tradeCredit[k]; s += t.owed * (monthlyOf(t.rate) + 1 / TRADE_CREDIT.TERM); } return s; }
+function tcPlanned(c) { let t = 0; const p = c.econ && c.econ.tcPlan; for (const k in p || {}) t += p[k]; return t; }
+// Where the exporters' money is kept: the owners' capital, or the state's fund where there are no private owners.
+function tcPoolKey(c) { return ownersAllowed(c) ? 'investPool' : 'statePool'; }
+
+// The suppliers and their banks lose a share of a claim (a default, or a buyer nation that is gone).
+function tcLoss(game, c, k, share, why) {
+  const t = c.tradeCredit[k], L = game.countries[k], loss = t.owed * share, bankLoss = t.bank * share;
+  if (L && L.alive && L.econ) {
+    L.econ.tcBank = Math.max(0, (L.econ.tcBank || 0) - bankLoss);
+    if (bankLoss > 0 && L.econ.bankCap != null) L.econ.bankCap = Math.max(0, L.econ.bankCap - bankLoss * 1e6);
+    L.econ.tcLost = (L.econ.tcLost || 0) + loss;
+    if (isPlayer(game, L) && loss > L.gdp * 0.001) notify(game, 'Our Exporters Lose Abroad', `${why}: our exporters lose $${loss.toFixed(2)}B they sold on credit${bankLoss > 0 ? `, $${bankLoss.toFixed(2)}B of it carried by our banks` : ''}.`);
+  }
+  t.owed -= loss; t.bank -= bankLoss;
+  if (!(t.owed > 1e-9)) delete c.tradeCredit[k];
+  return loss;
+}
+
+// Each step the buyers pay interest and an instalment on what they bought on credit: out of their money at home and the
+// nation's foreign currency, as for any private debt abroad (payAtHome). What they cannot pay is left unpaid; half a
+// year of it is a default.
+function serviceTradeCredit(game, c) {
+  const E = c.econ, T = c.tradeCredit;
+  E.tcPaid = 0;
+  if (!T) return;
+  let due = 0, unpaid = 0;
+  for (const k in T) {
+    const t = T[k], L = game.countries[k];
+    if (!L || !L.alive || !L.econ) { delete T[k]; continue; }
+    const interest = t.owed * perYear(t.rate), principal = Math.min(t.owed, perStep(t.owed / TRADE_CREDIT.TERM));
+    const owe = interest + principal;
+    const paid = payAtHome(c, Math.min(owe, Math.max(0, E.reserves)));
+    E.reserves -= paid; L.econ.reserves += paid;
+    // Interest first, as income for the lenders; then the instalment, the banks' part back to the banks.
+    const pi = Math.min(paid, interest), pp = paid - pi;
+    L.econ[tcPoolKey(L)] += pi * 1e6;
+    if (pp > 0) {
+      const bankPart = t.owed > 0 ? pp * t.bank / t.owed : 0;
+      t.bank -= bankPart; t.owed -= pp;
+      L.econ.tcBank = Math.max(0, (L.econ.tcBank || 0) - bankPart);
+      L.econ[tcPoolKey(L)] += (pp - bankPart) * 1e6;
+    }
+    E.tcPaid += paid; due += owe; unpaid += owe - paid;
+    if (!(t.owed > 1e-9)) delete T[k];
+  }
+  if (unpaid > due * 0.01 + 1e-9) { if (E.tcUnpaidSince == null) E.tcUnpaidSince = game.month; }
+  else E.tcUnpaidSince = null;
+  if (E.tcUnpaidSince != null && game.month - E.tcUnpaidSince >= TRADE_CREDIT.DEFAULT) tradeCreditDefault(game, c);
+  if (c.tradeCredit && !Object.keys(c.tradeCredit).length) c.tradeCredit = null;
+}
+
+// Buyers who have not paid their suppliers for half a year default: the suppliers lose LOSS of the credit, their banks
+// their part of it, and no one sells to the nation's buyers on credit for a while. The state is not involved.
+function tradeCreditDefault(game, c) {
+  const E = c.econ, ids = Object.keys(c.tradeCredit || {}).map(Number);
+  let total = 0;
+  for (const k of ids) total += tcLoss(game, c, k, TRADE_CREDIT.LOSS, `Buyers in ${c.name} default on what they bought on credit`);
+  E.tcUnpaidSince = null; E.tcDefaulted = game.month;
+  E.tcDefaults = (E.tcDefaults || 0) + 1;
+  if (c.tradeCredit && !Object.keys(c.tradeCredit).length) c.tradeCredit = null;
+  if (total > 0) logNews(game, `Importers in ${c.name} default on $${total.toFixed(1)}B of suppliers' credit; the exporters abroad and their banks take the loss.`, 'econ', [c.id, ...ids]);
+  if (isPlayer(game, c) && total > 0) notify(game, 'Our Importers Default', `Our importers could not pay their suppliers abroad for half a year, because we earned too little foreign currency. They default on $${total.toFixed(1)}B of trade credit, and no supplier abroad will sell to us on credit for two years. This is their default, not the state's: our bonds and our standing are untouched.`);
+}
+
+// The suppliers lend what they granted, as far as the imports bought this week needed it: the buyers' own means pay
+// first, the rest is credit. Foreign currency moves from the lender to the buyer (who pays for the goods with it), out of
+// the exporters' savings and their banks; the buyers owe it at the rate agreed when it was granted.
+function drawTradeCredit(game, c, billM) {
+  const E = c.econ, plan = E.tcPlan;
+  E.tcDrawn = 0;
+  if (!plan) return;
+  const total = tcPlanned(c);
+  const drawn = clamp(perStep(billM) - Math.max(0, E.tcOwn || 0), 0, total);
+  if (drawn > 0 && total > 0) for (const k in plan) {
+    const L = game.countries[k];
+    if (!L || !L.alive || !L.econ || L.id === c.id) continue;
+    const LE = L.econ, want = drawn * plan[k] / total;
+    // The banks' part leaves the nation's reserves as bank credit; the exporters' part also leaves their savings.
+    const bf = clamp(E.tcBankShare && E.tcBankShare[k] != null ? E.tcBankShare[k] : 0, 0, 1);
+    const pool = Math.max(0, LE[tcPoolKey(L)]) / 1e6;
+    let x = Math.min(want, Math.max(0, LE.reserves));
+    if (bf < 1) x = Math.min(x, pool / (1 - bf));
+    if (!(x > 1e-12)) continue;
+    const bankPart = x * bf;
+    LE.reserves -= x; LE[tcPoolKey(L)] -= (x - bankPart) * 1e6;
+    LE.tcBank = (LE.tcBank || 0) + bankPart;
+    E.reserves += x;
+    // The buyers at home have the goods and owe the money; as with foreign capital, it lands in their funds and
+    // leaves them again as they repay.
+    E[tcPoolKey(c)] += x * 1e6;
+    c.tradeCredit = c.tradeCredit || {};
+    const t = c.tradeCredit[k] || (c.tradeCredit[k] = { owed: 0, bank: 0, rate: E.tcRate || 0 });
+    t.rate = (t.rate * t.owed + (E.tcRate || 0) * x) / (t.owed + x);
+    t.owed += x; t.bank += bankPart;
+    E.tcDrawn += x;
+  }
+  E.tcPlan = null; E.tcBankShare = null;
+}
+
+// Who will sell on credit next week, and to whom. The suppliers are the world's exporters: each offers credit on part
+// of what it sells, as far as its owners' savings, its banks and its foreign currency to spare allow. Buyers ask for the
+// part of the imports they want that their own means do not cover, as far as their export earnings can repay it and as
+// long as they are paying their debts abroad (the causes the lenders abroad read: unpaid interest, a currency in crisis,
+// a recent default; a state's own debt crisis does not stop suppliers selling to private buyers). The rate is the
+// market rate the nation pays abroad. ownStep and wantStep: each buyer's own means and wants this step (the import cap).
+function planTradeCredit(game, alive, ownStep, wantStep) {
+  const TC = TRADE_CREDIT, supply = {}, bankShare = {}, lent = {};
+  let totalSupply = 0;
+  for (const c of alive) for (const k in c.tradeCredit || {}) lent[k] = (lent[k] || 0) + c.tradeCredit[k].owed;
+  for (const L of alive) {
+    const E = L.econ, exM = Math.max(0, E.exportEarn || 0);
+    let s = 0;
+    if (exM > 0) {
+      const room = TC.LENT_MONTHS * exM - (lent[L.id] || 0);
+      const spare = Math.max(0, E.reserves - reserveTarget(L) * TC.KEEP);
+      const bf = clamp(bankHealth(L), 0, 1) * TC.BANK;
+      const pool = Math.max(0, E[tcPoolKey(L)]) / 1e6 * smooth(TC.OWNER_LEND);
+      s = Math.max(0, Math.min(perStep(exM) * TC.FINANCE, room, spare, pool / (1 - bf)));
+      bankShare[L.id] = bf;
+    }
+    supply[L.id] = s; totalSupply += s;
+  }
+  const ask = {};
+  for (const c of alive) {
+    const E = c.econ;
+    E.tcPlan = null; E.tcBankShare = null; E.tcOwn = ownStep[c.id];
+    const gap = (wantStep[c.id] || 0) - Math.max(0, ownStep[c.id] || 0);
+    if (!(gap > 1e-9) || !(totalSupply > 0)) continue;
+    const trusted = !(E.tcDefaulted != null && game.month - E.tcDefaulted < TC.MEMORY) && E.tcUnpaidSince == null &&
+      !(c.extDefaulted != null && game.month - c.extDefaulted < PAY.DEFAULT_MEMORY) && !(E.fxCrisis > 0) &&
+      !(E.unpaidSince != null && game.month - E.unpaidSince >= 3);
+    if (!trusted) continue;
+    const room = TC.LINE_MONTHS * Math.max(0, E.exportEarn || 0) - tcOwedOf(c);
+    // Buyers buy less on credit when the rate is high.
+    const a = Math.max(0, Math.min(gap, room)) * clamp(1 - (extRate(c, game) - PAY.BASE_RATE - 0.02) * PAY.RATE_CUT, 0.2, 1);
+    if (a > 1e-9) ask[c.id] = a;
+  }
+  // Each buyer's credit is spread over the suppliers not at war with it, by what they offer; a supplier asked for more
+  // than it offers grants each buyer its share of what it has.
+  const load = {}, part = {};
+  for (const id in ask) {
+    const b = +id, from = alive.filter(L => L.id !== b && supply[L.id] > 0 && !atWarWith(game, L.id, b));
+    let s = 0; for (const L of from) s += supply[L.id];
+    if (!(s > 0)) continue;
+    const k = Math.min(1, s / ask[id]);
+    part[id] = {};
+    for (const L of from) { const x = ask[id] * k * supply[L.id] / s; part[id][L.id] = x; load[L.id] = (load[L.id] || 0) + x; }
+  }
+  for (const id in part) {
+    const E = game.countries[id].econ, plan = {}, bs = {};
+    let tot = 0;
+    for (const lid in part[id]) {
+      const x = part[id][lid] * (load[lid] > supply[lid] ? supply[lid] / load[lid] : 1);
+      if (x > 1e-12) { plan[lid] = x; bs[lid] = bankShare[lid] || 0; tot += x; }
+    }
+    if (tot > 0) { E.tcPlan = plan; E.tcBankShare = bs; E.tcRate = extRate(game.countries[id], game); }
+  }
+}
+
 // The exchange rate: a currency falls as reserves run short and rises as they pile up.
 // A weak currency makes imports dearer, so the nation buys less abroad; a strong one
 // buys more. Exporters earn more at home when it is weak (economy.js), so export
@@ -91,7 +276,7 @@ function extRateParts(game, c) {
   const E = c.econ, G = Math.max(0.01, c.gdp);
   return [
     ['Base rate', PAY.BASE_RATE + 0.02],
-    ['Debt abroad', extDebtOf(c) / G * 0.2],
+    ['Debt abroad', (extDebtOf(c) + tcOwedOf(c)) / G * 0.2],
     ['At war', game && isAtWar(game, c.id) ? 0.02 : 0],
     ['Reserves short', E.reserves != null && reservePosition(c) < 0 ? Math.min(0.06, -reservePosition(c) / G * 0.3) : 0],
   ];
@@ -156,6 +341,8 @@ function bankHealth(c) {
 function tickPayments(game) {
   // A nation that no longer exists pays no one: its lenders lose what it owed them.
   for (const o of game.countries) if (!o.alive && o.extDebt) o.extDebt = null;
+  // ... and its suppliers lose what its buyers owed them on credit.
+  for (const o of game.countries) if (!o.alive && o.tradeCredit) { for (const k of Object.keys(o.tradeCredit)) tcLoss(game, o, +k, 1, `${o.name} is gone`); o.tradeCredit = null; }
   const alive = game.countries.filter(c => c.alive && c.econ);
   const bill = {};
   // 1. Trade settles in reserves; interest on foreign debt is paid to the lenders.
@@ -167,6 +354,8 @@ function tickPayments(game) {
     E.res0 = nationFx(c);
     // The trade balance is a monthly rate; this step's share of it settles in reserves.
     E.reserves += perStep(E.tradeBalance || 0);
+    // Imports bought on suppliers' credit are paid by the suppliers, and owed to them (trade credit, above).
+    drawTradeCredit(game, c, bill[c.id]);
     // Export earnings (a monthly rate, smoothed): what pays for imports and repays lenders abroad.
     const exM = Math.max(0, (E.tradeBalance || 0) + bill[c.id]);
     E.exportEarn = E.exportEarn == null ? exM : E.exportEarn + (exM - E.exportEarn) * smooth(0.1);
@@ -187,6 +376,8 @@ function tickPayments(game) {
     if (E.interestUnpaid > 1e-9) { if (E.unpaidSince == null) E.unpaidSince = game.month; }
     else E.unpaidSince = null;
     if (E.unpaidSince != null && game.month - E.unpaidSince >= PAY.PRIVATE_DEFAULT) privateDefault(game, c);
+    // Interest and instalments on trade credit: the buyers' own, like any private debt abroad.
+    serviceTradeCredit(game, c);
     // Loans are paid down over time, out of reserves when there are any; the banks' share goes back to the banks.
     const debt0 = extDebtOf(c);
     if (debt0 > 0 && E.reserves > 0) {
@@ -257,6 +448,10 @@ function tickPayments(game) {
   let wplN = 0, wplD = 0;
   for (const c of alive) { wplN += (c.econ.pl || 1) * c.gdp; wplD += c.gdp; }
   const wpl = wplD > 0 ? wplN / wplD : 1;
+  // Suppliers abroad decide what they will sell on credit next week, against what each buyer can pay for itself.
+  const ownStep = {}, wantStep = {};
+  for (const c of alive) { ownStep[c.id] = ownMeansStep(c, bill[c.id]); wantStep[c.id] = perStep(c.econ.importWant || 0); }
+  planTradeCredit(game, alive, ownStep, wantStep);
   for (const c of alive) {
     const E = c.econ, target = reserveTarget(c);
     const debt = extDebtOf(c);
@@ -275,13 +470,11 @@ function tickPayments(game) {
     // can buy abroad only what its foreign currency covers: its reserves and this month's export earnings,
     // after its debt service. A shortfall left by this week's settlement (reserves just below zero) is paid
     // back first. What it wants beyond that is simply not bought: rationing, not unpaid bills.
-    const exportsM = Math.max(0, (E.tradeBalance || 0) + bill[c.id]);
-    const serviceM = monthlyOf(extDebtOf(c) * (E.rateAbroad || 0)) + extDebtOf(c) * PAY.REPAY;
-    // (Export earnings are counted in full; the state's own arrears are its own.)
-    // Reserves are drawn down over about RESERVE_DRAW months, not spent in a week, so a buffer is left for debts.
-    const availStep = (E.reserves > 0 ? E.reserves * Math.min(1, TIME.STEP_MONTHS / PAY.RESERVE_DRAW) : E.reserves) + perStep(exportsM) - perStep(serviceM);
-    const wantStep = perStep(E.importWant || 0);
-    const sq = wantStep > 1e-9 ? 1 - clamp(availStep / wantStep, 0, 1) : 0;
+    // Beyond that, only what suppliers abroad will sell on credit (trade credit, planned above).
+    const own = ownMeansStep(c, bill[c.id]), want = wantStep[c.id];
+    if (E.tcPlan) E.tcOwn = own;
+    const availStep = own + tcPlanned(c);
+    const sq = want > 1e-9 ? 1 - clamp(availStep / want, 0, 1) : 0;
     E.importSqueeze = sq < 0.005 ? 0 : sq;
     E.fxShort = (E.importWant || 0) * E.importSqueeze;
     // The squeeze as it is felt over months (a week's export earnings come and go): what the currency, the
@@ -304,6 +497,16 @@ function tickPayments(game) {
   for (const c of alive) { lf += Math.log(c.econ.fx || 1) * c.gdp; wsum += c.gdp; }
   const wfx = wsum > 0 ? Math.exp(lf / wsum) : 1;
   for (const c of alive) c.econ.fxRel = clamp((c.econ.fx || 1) / wfx, PAY.FX_MIN, PAY.FX_MAX);
+}
+
+// What a nation can pay for abroad this step from its own means: its reserves (drawn down over about RESERVE_DRAW
+// months, not spent in a week, so a buffer is left for debts) and this month's export earnings (counted in full), after
+// its debt service abroad, trade credit included. The state's own arrears are its own.
+function ownMeansStep(c, billM) {
+  const E = c.econ;
+  const exportsM = Math.max(0, (E.tradeBalance || 0) + billM);
+  const serviceM = monthlyOf(extDebtOf(c) * (E.rateAbroad || 0)) + extDebtOf(c) * PAY.REPAY + tcServiceM(c);
+  return (E.reserves > 0 ? E.reserves * Math.min(1, TIME.STEP_MONTHS / PAY.RESERVE_DRAW) : E.reserves) + perStep(exportsM) - perStep(serviceM);
 }
 
 // The world's stock of foreign currency grows with the world economy (the owner's decision, December 2026: as in
