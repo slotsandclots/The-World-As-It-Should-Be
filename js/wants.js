@@ -411,7 +411,11 @@ function wantStrike(game, c, x) {
   if (N.sk != null && game.month - N.sk < WANT_DOORS.STRIKE_GAP) return;
   const ev = eventById('strike');
   if (!ev) return;
-  if (isPlayer(game, c)) { if (game.pending.some(q => q.type === 'event')) return; presentEvent(game, c, ev, {}); }
+  if (isPlayer(game, c)) {
+    if (game.campaign && !game.campaign.ended && game.campaign.step < 7) return; // not while the campaign teaches the basics
+    if (game.pending.some(q => q.type === 'event')) return;
+    presentEvent(game, c, ev, {});
+  }
   else wantAiAnswer(game, c, ev, {});
   N.sk = game.month;
   wantAct(game, c, x.p, x.t, x.w, 'strike', x.p.pops[x.t] || 0);
