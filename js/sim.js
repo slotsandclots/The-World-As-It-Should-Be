@@ -2482,8 +2482,79 @@ function resolveDiploOffer(game, item, accept) {
 // ------------------------------------------------------------------ save / load
 
 const SAVE_VERSION = 3;
+// A building in a save: a list of its values in the order of SAVE_BUILDING, the last ones left off when they are
+// the defaults (vaS the same as va, pva not yet worked out, active 1, the rest 0). readSave turns it back into the
+// object form older saves used ({ t, level, va, wb, vs, pv, active, idle, sl, ow, m, wear }), which loading reads.
+// The smoothed value added (vaS) and profit (pva) are saved because next month's wages and closures read them.
+const SAVE_BUILDING = ['t', 'level', 'va', 'wb', 'vs', 'pv', 'active', 'idle', 'sl', 'ow', 'm', 'wear'];
+function buildingForSave(b) {
+  const a = [b.t, b.level, b.va == null ? null : b.va, b.wb == null ? null : b.wb, b.vaS == null || b.vaS === b.va ? null : b.vaS, b.pva == null ? null : b.pva,
+    b.active == null ? 1 : b.active, b.idle || 0, b.stateLvl || 0, b.own || 0, b.m || 0, b.wear || 0];
+  const dflt = [null, null, null, null, null, null, 1, 0, 0, 0, 0, 0];
+  let n = a.length;
+  while (n > 2 && a[n - 1] === dflt[n - 1]) n--;
+  a.length = n;
+  return a;
+}
+function buildingFromSave(a) {
+  if (!Array.isArray(a)) return a;
+  const b = {};
+  for (let i = 0; i < SAVE_BUILDING.length; i++) {
+    const v = a[i];
+    if (v == null || (i >= 7 && v === 0)) continue;
+    b[SAVE_BUILDING[i]] = v;
+  }
+  return b;
+}
 
-function serializeGame(game) {
+// The trade flows' moving average (game._flowAvg, tradeflows.js), which the AI's trade agreements, the great
+// powers' quarrels and the freight lanes read: a flat list of [from, to, good, quantity, value] in the table's
+// own order, so a loaded game sums them in the same order as the one played through.
+function flowsForSave(game) {
+  const T = game._flowAvg;
+  if (!T) return undefined;
+  const out = [];
+  for (const k in T) { const i1 = k.indexOf(':'), i2 = k.indexOf(':', i1 + 1); out.push(+k.slice(0, i1), +k.slice(i1 + 1, i2), +k.slice(i2 + 1), T[k][0], T[k][1]); }
+  return out;
+}
+function flowsFromSave(a) {
+  const T = {};
+  for (let i = 0; i + 4 < a.length; i += 5) T[a[i] + ':' + a[i + 1] + ':' + a[i + 2]] = [a[i + 3], a[i + 4]];
+  return T;
+}
+
+// A nation's list of its provinces (c._provs) is counted again once a month (refreshCores, balance.js): a province
+// taken since is still on its old owner's list until then, and the month's systems read the list as it is. The
+// lists that differ from today's owners are saved as province ids, so a loaded game reads the same lists.
+function provsHeldForSave(game) {
+  const out = {}, now = {};
+  for (const p of game.world.provinces) if (p.owner >= 0) (now[p.owner] || (now[p.owner] = [])).push(p.id);
+  for (const c of game.countries) {
+    if (!c._provs) continue;
+    const ids = c._provs.map(p => p.id), cur = now[c.id] || [];
+    if (ids.length !== cur.length || ids.some((x, i) => x !== cur[i])) out[c.id] = ids;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+// A nation's running tallies, added to through the year or the quarter and read when it ends (migration, the dead
+// on the roads and at closed borders, the war dead, the year's refugees): kept on the nation as _keys (left out of the news and screens'
+// copies), and saved here so that a game loaded mid-year closes its year on the same counts.
+const SAVE_TALLIES = ['_migIn', '_migOut', '_migDead', '_migFledDead', '_migMoved', '_wallDead', '_wallKilled', '_warDead', '_qDead', '_qFled', '_ref'];
+function talliesForSave(game) {
+  const out = {};
+  for (const c of game.countries) {
+    let o = null;
+    for (const k of SAVE_TALLIES) if (c[k]) (o || (o = {}))[k.slice(1)] = c[k];
+    if (o) out[c.id] = o;
+  }
+  return out;
+}
+
+// opts.exact: every number as it is, not rounded to six digits. A normal save rounds (it is about a fifth smaller), so a
+// game loaded from it goes on very nearly, not exactly, as the one played through; an exact save loads to the
+// same game, number for number (copyGame, and the tests that compare a game with its copy).
+function serializeGame(game, opts) {
   return JSON.stringify({
     v: SAVE_VERSION, keys: { g: GOOD_KEYS, p: POP_KEYS }, seed: game.seed, opts: game.opts, month: game.month, week: game.week == null ? null : game.week, startYear: game.startYear, era: game.era,
     countries: game.countries, wars: game.wars, log: game.log.slice(-300), player: game.player,
@@ -2491,15 +2562,24 @@ function serializeGame(game) {
     owners: game.world.provinces.map(p => p.owner),
     provEcon: game.world.provinces.map(p => ({
       pops: p.pops, inc: p.inc, sol: p.sol, wealth: p.wealth, lit: p.lit, res: p.res,
-      b: p.buildings.map(b => ({ t: b.t, level: b.level, sl: b.stateLvl || undefined, active: b.active === 1 ? undefined : b.active, idle: b.idle || undefined, va: b.va, wb: b.wb, ow: b.own || undefined, m: b.m || undefined, wear: b.wear ? +b.wear.toFixed(4) : undefined })),
+      b: p.buildings.map(buildingForSave),
       conq: p.conquered || undefined, dp: p.deep || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
       rl: p.rail || undefined, po: p.port || undefined,
       el: p.elec || undefined, rr: p.railRun == null ? undefined : p.railRun,
-      hv: p.harvest || undefined, rf: p.refugees || undefined, hu: p.hunger || undefined, fa: p.famine || undefined, fe: p.famineEnd == null ? undefined : p.famineEnd, fs: p.famScar || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
+      hv: p.harvest || undefined, rf: p.refugees || undefined, hu: p.hunger || undefined, fa: p.famine || undefined, fe: p.famineEnd == null ? undefined : p.famineEnd, fs: p.famScar || undefined, ur: p.unrestRel == null ? undefined : p.unrestRel, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
       sj: p.siteJ || undefined, sk: p.siteK || undefined,
       sc: p.sch || undefined,
+      // What last month left for this one to read (a loaded game must go on exactly as the one played through):
+      // the people counted as they moved (p.pop is kept by adding and taking away, not summed again), the posts the
+      // schools and the officials gave, the houses going up, and the grievances, exclusion and rents worked out then.
+      pp: p.pop, sJ: p._schJ ? [p._schJ.clerks, p._schJ.clergy] : undefined,
+      of: p._offPosts == null ? undefined : [p._offPosts, p._offServing || 0, p._offOwner],
+      hk: p._houseK || undefined, rx: p.rentExcess || undefined,
+      gv: p.grievance == null ? undefined : p.grievance, ex: p.excl == null ? undefined : [p.excl, p.voteExcl || 0],
+      // The control held over the last year and its causes (control.js), which the map's "slipping" marks read.
+      cw: p._ctlWas == null ? undefined : [p._ctlWas, p._ctlWasOwner, p._ctlWasWhy || null],
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
@@ -2516,7 +2596,13 @@ function serializeGame(game) {
     crackRs: game.crackRs == null ? undefined : game.crackRs,
     crises: game.crises && game.crises.length ? game.crises : undefined, nextCrisisId: game.nextCrisisId || undefined,
     crisisRs: game.crisisRs == null ? undefined : game.crisisRs,
-  }, saveReplacer);
+    tallies: talliesForSave(game), flows: flowsForSave(game), provsHeld: provsHeldForSave(game),
+  }, opts && opts.exact ? saveReplacerExact : saveReplacer);
+}
+
+// A copy of a game that goes on exactly as the game itself (an exact save, loaded).
+function copyGame(game) {
+  return deserializeGame(serializeGame(game, { exact: true }));
 }
 
 // Saves skip transient caches (keys starting with _) and trim float noise. A map over every good, or over
@@ -2526,6 +2612,10 @@ function serializeGame(game) {
 // keys.p), and readSave rebuilds the maps from those, not from today's lists: a save written before a good or a
 // class of pops was added, removed or renamed comes back with the goods it had, by name, and the old-save steps
 // in deserializeGame then fill in the rest as they always have.
+function saveReplacerExact(k, v) {
+  if (typeof v === 'number') return k.charCodeAt(0) === 95 ? undefined : v;
+  return saveReplacer(k, v);
+}
 function saveReplacer(k, v) {
   if (k.charCodeAt(0) === 95) return undefined;
   if (typeof v === 'number') return !Number.isInteger(v) && isFinite(v) ? +v.toPrecision(6) : v;
@@ -2571,6 +2661,7 @@ function readSave(str) {
   };
   revive(d);
   if (ks) delete d.keys;
+  if (Array.isArray(d.provEcon)) for (const e of d.provEcon) if (e && Array.isArray(e.b)) e.b = e.b.map(buildingFromSave);
   return d;
 }
 
@@ -2588,6 +2679,8 @@ function saveReviver(k, v) {
       return o;
     }
   }
+  // A province's buildings, saved as lists of values (buildingForSave).
+  if (k === 'b' && Array.isArray(v) && v.length && Array.isArray(v[0]) && typeof v[0][0] === 'string') return v.map(buildingFromSave);
   return v;
 }
 
@@ -2606,6 +2699,10 @@ function deserializeGame(str) {
       delete b.sl;
       if (b.ow) b.own = b.ow;
       delete b.ow;
+      if (b.vs != null) b.vaS = b.vs;
+      delete b.vs;
+      if (b.pv != null) b.pva = b.pv;
+      delete b.pv;
       if (b.wb != null && b.va != null) { if (b.vaS == null) b.vaS = b.va; if (b.sq == null) b.sq = b.va > 0 ? b.wb / b.va : 0; }
       return b;
     });
@@ -2640,11 +2737,18 @@ function deserializeGame(str) {
     if (e.ri) p.rentIn = e.ri;
     if (e.sj) p.siteJ = e.sj;
     if (e.sk) p.siteK = e.sk;
-    p.pop = POP_KEYS.reduce((s, t) => s + p.pops[t], 0);
+    p.pop = e.pp != null ? e.pp : POP_KEYS.reduce((s, t) => s + p.pops[t], 0);
+    if (e.sJ) p._schJ = { clerks: e.sJ[0], clergy: e.sJ[1] };
+    if (e.of) { p._offPosts = e.of[0]; p._offServing = e.of[1]; p._offOwner = e.of[2]; }
+    if (e.hk) p._houseK = e.hk;
+    if (e.cw) { p._ctlWas = e.cw[0]; p._ctlWasOwner = e.cw[1]; if (e.cw[2]) p._ctlWasWhy = e.cw[2]; }
+    if (e.gv != null) p.grievance = e.gv;
+    if (e.ex) { p.excl = e.ex[0]; p.voteExcl = e.ex[1]; }
     if (p.housing != null && typeof urbanPop === 'function') {
       const o = urbanPop(p) / Math.max(1, p.housing);
       p.occupancy = o;
-      p.rentExcess = clamp(0.2 * (o - 1) + 0.12 * Math.max(0, o - 1.15), 0, 0.3);
+      // The rents worked out last month (society.js); a save from before they were kept works them out again.
+      p.rentExcess = e.pp != null ? e.rx || 0 : clamp(0.2 * (o - 1) + 0.12 * Math.max(0, o - 1.15), 0, 0.3);
       p.slum = o > 1 ? 1 - 1 / o : 0;
     }
   });
@@ -2698,20 +2802,29 @@ function deserializeGame(str) {
   if (d.week != null) game.week = d.week;
   // Goods and resources added since the save was made (14l).
   if (typeof migrateGoods === 'function') migrateGoods(game);
-  refreshAll(game);
+  // A nation's people, land and output as saved: they are counted again at set points of the month (and moved as
+  // people die or move), so counting them again here would give a loaded game other numbers than the live one.
+  game.neighborCache = {};
+  for (const c of game.countries) if (!(c.pop != null && c.tiles != null && c.provinceCount != null && c.gdp != null && c.gdpPerCap != null)) recomputeCountry(game, c);
   for (const c of game.countries) { c._provs = []; c._minority = 0; c._grievance = 0; }
+  if (d.tallies) for (const id in d.tallies) { const c = game.countries[id], o = d.tallies[id]; if (c) for (const k in o) c['_' + k] = o[k]; }
   // Saves made before a policy line existed (public works, the tax mix) get its default, not NaN.
   for (const c of game.countries) if (c.policy) clampPolicy(c.policy);
   for (const p of world.provinces) if (p.owner >= 0 && game.countries[p.owner]) game.countries[p.owner]._provs.push(p);
+  if (d.provsHeld) for (const id in d.provsHeld) if (game.countries[id]) game.countries[id]._provs = d.provsHeld[id].map(i => world.provinces[i]).filter(Boolean);
   // The named firms' transient books (what they make, their lines), counted again (firms.js).
   if (typeof refreshFirms === 'function') refreshFirms(game);
   for (const c of game.countries) {
-    const nc = nonCore(c); c.nonCoreCount = nc.n; c.nonCoreShare = nc.share;
+    // The shares as worked out last month are saved with the nation; a save from before them works them out here.
+    const saved = c.nonCoreShare != null && c.autonomousShare != null;
+    if (!saved) { const nc = nonCore(c); c.nonCoreCount = nc.n; c.nonCoreShare = nc.share; }
     let auto = 0, sez = 0;
     for (const p of c._provs) {
       if (p.designation === 'autonomous') auto += p.pop;
       if (p.designation === 'sez') sez++;
       if (p.cult && typeof CITIZENSHIP !== 'undefined') {
+        // Saved as worked out last month (peoples.js); a save from before they were kept works them out again here.
+        if (p.grievance != null && p.excl != null) { const m = 1 - (p.cult[c.culture] || 0); c._minority += m * p.pop; c._grievance += p.grievance * p.pop; continue; }
         const laws = c.laws || {};
         const L = typeof citizenshipIn === 'function' ? citizenshipIn(c, p) : CITIZENSHIP[laws.citizenship] || CITIZENSHIP.equal, R = CHURCH_MINORITY[laws.church] || CHURCH_MINORITY.tolerant;
         const m = 1 - (p.cult[c.culture] || 0), f = p.rel ? 1 - (p.rel[c.faith] || 0) : 0;
@@ -2722,10 +2835,13 @@ function deserializeGame(str) {
         c._minority += m * p.pop; c._grievance += p.grievance * p.pop;
       }
     }
-    c.autonomousShare = c.pop > 0 ? auto / c.pop : 0; c.sezCount = sez;
+    if (!saved) { c.autonomousShare = c.pop > 0 ? auto / c.pop : 0; c.sezCount = sez; }
     if (c.pop > 0) { c._minority /= c.pop; c._grievance /= c.pop; }
   }
-  if (game.month > 0 && typeof tickTradeFlows === 'function') tickTradeFlows(game);
+  // The trade flows: the average as saved, and this month's worked out again from the saved trade (an older save
+  // starts its average again from this month's).
+  if (Array.isArray(d.flows)) game._flowAvg = flowsFromSave(d.flows);
+  if (game.month > 0 && typeof tickTradeFlows === 'function') tickTradeFlows(game, !!game._flowAvg);
   if (game.month > 0 && typeof tickFreight === 'function') tickFreight(game);
   return game;
 }

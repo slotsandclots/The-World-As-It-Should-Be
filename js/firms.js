@@ -321,7 +321,7 @@ function tidyBuilding(b, byId, lost) {
 // A firm's books for the month, summed from its holdings in one pass over the nation's buildings.
 function firmAccounts(game, c, keepProfit) {
   const F = firmsOf(c);
-  const kept = keepProfit ? F.map(f => [f.profit, f.profitY, f.jobs]) : null;
+  const kept = keepProfit ? F.map(f => [f.profit, f.profitY, f.jobs, f.levels]) : null, loading = keepProfit === 'load';
   const byId = {}, lost = {};
   let trusts = false, ownG = 0;
   for (const f of F) { byId[f.id] = f; f.profit = 0; f.jobs = 0; f.levels = 0; f._out = {}; f._byType = {}; f._idle = null; if (f.trust) trusts = true; }
@@ -331,7 +331,9 @@ function firmAccounts(game, c, keepProfit) {
     // Only a building whose holdings no longer fit (closures, conquest) needs tidying.
     let held = 0, stray = false;
     for (const k in b.own) { held += b.own[k]; if (!byId[k]) stray = true; }
-    if (stray || held > b.level - (b.stateLvl || 0)) { tidyBuilding(b, byId, lost); if (!b.own) continue; }
+    // A game just loaded (keepProfit 'load') only counts its books again: the holdings are tidied, and the loss
+    // told, at the month's own accounts, as in the game played through.
+    if (!loading && (stray || held > b.level - (b.stateLvl || 0))) { tidyBuilding(b, byId, lost); if (!b.own) continue; }
     const priv = privLevels(b), jobs = (typeof jobsOf === 'function' ? levelHeads(jobsOf(b), hoursHands(c)) : FIRM_JOBS[b.t]) * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
     // Levels a trust leaves idle earn nothing, employ no one and make nothing (step 5): the building's profit,
     // jobs and output belong to the levels that run.
@@ -339,6 +341,7 @@ function firmAccounts(game, c, keepProfit) {
     const run = Math.max(1e-9, b.level - idle), privRun = Math.max(1e-9, priv - idle);
     for (const k in b.own) {
       const f = byId[k], lv = b.own[k];
+      if (!f) continue;
       f.levels += lv;
       f._byType[b.t] = (f._byType[b.t] || 0) + lv;
       if (!(idle > 0)) {
@@ -360,7 +363,7 @@ function firmAccounts(game, c, keepProfit) {
     const f = firmById(game, +k), o = f && firmNation(game, f);
     if (f && o) firmLog(game, o, f, `${f.name} loses ${lost[k]} level${lost[k] > 1 ? 's' : ''} of its works in land ${c.name} now holds.`, o.id === game.player);
   }
-  if (kept) F.forEach((f, i) => { f.profit = kept[i][0]; f.profitY = kept[i][1]; if (kept[i][2] != null) f.jobs = kept[i][2]; });
+  if (kept) F.forEach((f, i) => { f.profit = kept[i][0]; f.profitY = kept[i][1]; if (kept[i][2] != null) f.jobs = kept[i][2]; if (loading && kept[i][3] != null) f.levels = kept[i][3]; });
   // What the nation's private owners earn (a year, smoothed as each firm's profit is), for each firm's share
   // of its business loans (step 6); kept on the nation, since it is a running average.
   if (!kept) {
@@ -934,8 +937,8 @@ function tickFirms(game) {
       if (quarter) {
         const t = tycoonOpinionTarget(game, c, f);
         // The first reading after a tycoon appears is taken whole (makeCharacter starts everyone at 0).
-        f.ch.opL = Math.round((f.ch._opSet ? f.ch.opL + (t - f.ch.opL) * 0.3 : t) * 10) / 10;
-        f.ch._opSet = true;
+        f.ch.opL = Math.round((f.ch.opSet ? f.ch.opL + (t - f.ch.opL) * 0.3 : t) * 10) / 10;
+        f.ch.opSet = 1; // saved: after the first quarter the opinion moves toward its target (a loaded game must not jump it there)
       }
     }
     if (quarter) { firmQuarter(game, c, c.firms); maybeFoundFirm(game, c); }
@@ -966,7 +969,7 @@ function tickFirms(game) {
 // After loading a save: the books' transient parts (what each firm makes, its lines) are counted again.
 function refreshFirms(game) {
   if (!game.biz) return;
-  for (const c of game.countries) if (c.alive && c.firms) firmAccounts(game, c, true);
+  for (const c of game.countries) if (c.alive && c.firms) firmAccounts(game, c, 'load');
 }
 
 // ------------------------------------------------------------------ trusts (step 5): market power through the market
