@@ -287,6 +287,26 @@ test('a nation restored after annexation starts afresh: no plan, change of state
   assert(!r.left.length, 'the restored nation should not inherit ' + r.left.join(', '));
 });
 
+test('ruling houses of a nation that is annexed fall into exile and leave office; its political families are forgotten', () => {
+  const r = run(`(() => {
+    let g, si = 0; do { g = createGame('hd' + (si++), { size: 'small', countries: 8 }); } while (!g.countries.some(c => c.gov === 'absMonarchy') && si < 40); setPlayer(g, 0); leaveNation(g);
+    tick(g); g.pending.length = 0;
+    const pol = g.countries.find(c => c.alive && c.gov !== 'absMonarchy' && c.gov !== 'constMonarchy'), roy = g.countries.find(c => c.alive && c.gov === 'absMonarchy');
+    const annex = c => { const to = g.countries.find(o => o.alive && o.id !== c.id); for (const p of g.world.provinces.filter(p => p.owner === c.id)) transferProvince(g, p.id, to.id); };
+    const K = g.kin, housesOf = id => (K.bySeat[id] || []).map(h => K.houses[h]).filter(Boolean);
+    const had = { pol: housesOf(pol.id).length, roy: housesOf(roy.id).filter(h => h.kind === 'royal' && h.status === 'reigning').length };
+    annex(pol); annex(roy);
+    for (let i = 0; i < 26; i++) { tick(g); g.pending.length = 0; }
+    const royal = housesOf(roy.id).filter(h => h.kind === 'royal');
+    return { had, alive: [pol.alive, roy.alive], polLeft: housesOf(pol.id).filter(h => h.kind === 'political').length,
+      royal: royal.map(h => h.status), inOffice: [pol.id, roy.id].flatMap(id => housesOf(id)).flatMap(h => h.members).filter(id => K.people[id] && K.people[id].charId != null).length };
+  })()`);
+  assert(r.had.pol > 0 && r.had.roy > 0 && !r.alive[0] && !r.alive[1], 'set-up: both nations had houses and are gone: ' + JSON.stringify(r));
+  assert(r.polLeft === 0, 'the political families of a dead nation are forgotten within the year: ' + JSON.stringify(r));
+  assert(r.royal.length && r.royal.every(s => s !== 'reigning'), 'a royal house cannot reign in a nation that no longer exists: ' + JSON.stringify(r));
+  assert(r.inOffice === 0, 'nobody holds office in a nation that no longer exists: ' + JSON.stringify(r));
+});
+
 test('ruling houses: families live on their own stream, keep their own records, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
