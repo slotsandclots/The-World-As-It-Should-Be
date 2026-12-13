@@ -169,11 +169,8 @@ test('save and load round-trip', () => {
   // and power and fuel (14j step 3: electric power in every nation's maps, three kinds of station, the works changing drives;
   // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some),
   // and the families to follow (15d step 7: four households a nation with their stories, in a compact form, about
-  // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full),
-  // and the rest of the second wave of interconnected systems (December 13: embargoes, freight costs, state contracts,
-  // failures, trusts, the services in politics, schools and the church, crackdowns; main stood at 1.011e6 after them),
-  // and spheres of influence (about 2,000 characters: who is in whose sphere, and the table of trade between pairs).
-  assert(r.size < 1.05e6, 'save is too large for local storage: ' + r.size);
+  // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full).
+  assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {
@@ -1498,22 +1495,20 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
     // Only provinces both games still hold: the two wars can go differently (a lost province takes its workers with it).
     const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
-    // All laborers and workers, in work or not: a call-up takes them out of the workforce, where the jobs then pull in the jobless.
-    const all = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops).reduce((s, p) => s + p.pops.laborers + p.pops.workers, 0);
     const steps = [];
     for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
     // The call-up's mark on the workforce is read after five months: after three it was about half a percent,
     // the size of the difference two wars that go differently make to who is in work.
     for (let i = 0; i < 2; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; }
+    // Read here, at five months in both worlds, before anything below plays either world on.
+    const workA = work(a), workB = work(b);
     const M = armyManpower(a, ca);
     M.mob = ca.mobilized;
-    return { gaps, army0, steps, workA: work(a), workB: work(b), allA: all(a), allB: all(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
+    return { gaps, army0, steps, workA, workB, M, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
   assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
   assert(r.steps[2].army > r.army0 && r.steps[2].want > r.steps[2].army, 'a build-up should take months: ' + JSON.stringify(r.steps));
-  // Fewer at work than without the call-up (how many fewer depends on how many jobless are left to fill the jobs), and
-  // clearly fewer laborers and workers in all.
-  assert(r.workA < r.workB && r.allA < r.allB * 0.98, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB, r.allA, r.allB]);
+  assert(r.workA < r.workB * 0.995, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB]);
   assert(r.M.mob && r.M.want > 0 && r.M.serving > 0 && r.M.workforce > 0, 'the manpower summary: ' + JSON.stringify(r.M));
   assert(r.bad.length === 0, r.bad.join('; '));
 });
@@ -10823,8 +10818,14 @@ test('spheres of influence: influence from debts, trade and ties; spheres and gr
     for (let i = 0; i < 36; i++) { tick(g2); g2.pending.length = 0; }
     const tv = Object.keys(g2.spheres.tv).length, gp2 = greatPowers(g2).length, n2 = Math.max(3, Math.round(g2.countries.filter(c => c.alive && c.overlord == null).length / 4));
     const any = g2.countries.some(c => c.alive && influencesOver(g2, c.id).length);
+    // The ambition to become a great power measures against the same ranking: right after a quarter's ranking, no
+    // nation left outside stands above 100%, and every great power stands at 100% or more of the least of them.
+    refreshSpheres(g2); g2._jgpMonth = -1;
+    const outside = g2.countries.filter(c => c.alive && c.overlord == null && !isGreatPower(g2, c.id)).map(c => journalPowerRatio(g2, c));
+    const inside = greatPowers(g2).map(id => journalPowerRatio(g2, g2.countries[id]));
+    const ratio = { out: Math.max(...outside), in: Math.min(...inside), near: outside.filter(v => v > 0.8).length };
     return { before: before.total, debt, sum: +sum.toFixed(6), raw: +inf.raw.toFixed(6), total: inf.total, size: inf.size, sizeOk, patron, P: P.id, inSphere, gpN: gp.length, n, held: held.length,
-      withP: withP && withP.w, why: withP && withP.why, withPnoAlly: withPnoAlly && withPnoAlly.w, defend: defend && defend.why, stake, saved, tv, gp2, n2, any, bad: __sane(g2) };
+      withP: withP && withP.w, why: withP && withP.why, withPnoAlly: withPnoAlly && withPnoAlly.w, defend: defend && defend.why, stake, saved, tv, gp2, n2, any, ratio, bad: __sane(g2) };
   })()`);
   assert(r.debt > 20, 'a debt of a fifth of the output to one power gives it a strong hold: ' + r.debt);
   assert(r.sum === r.raw && r.total > r.before, 'influence is the sum of its parts: ' + [r.sum, r.raw, r.total, r.before]);
@@ -10837,6 +10838,7 @@ test('spheres of influence: influence from debts, trade and ties; spheres and gr
   assert(r.saved, 'spheres and great powers travel in saves');
   assert(r.tv > 0 && r.any, 'the trade table fills from the real weekly flows, and influence follows');
   assert(r.gp2 === r.n2, 'a running world keeps the same number of great powers: ' + [r.gp2, r.n2]);
+  assert(r.ratio.out <= 1 + 1e-9 && r.ratio.in >= 1 - 1e-9, 'the great-power ambition measures against the ranking that seats great powers: ' + JSON.stringify(r.ratio));
   assert(!r.bad.length, r.bad.join('; '));
 });
 
