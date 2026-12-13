@@ -429,6 +429,8 @@ function householdView(game, f) {
     inc: p && p.inc && !f.gone ? p.inc[f.t] || 0 : null, wealth: p && p.wealth && !f.gone ? p.wealth[f.t] || 0 : null,
     sol: p && p.sol && !f.gone ? p.sol[f.t] || 0 : null, expect: SOL_EXPECT[T.strata],
     since: f.since, gone: f.gone || null, lines: f.lines,
+    // Their class's foremost want where they live, how long it has gone unmet, and what their class did (wants.js).
+    want: !f.gone && typeof wantForHousehold === 'function' ? wantForHousehold(game, f.prov, f.t) : null,
   };
 }
 
