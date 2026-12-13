@@ -705,7 +705,6 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     c.laws.competition = 'antitrust';
     const rival = c.firms.find(x => x !== f && (x._out[gk] || 0) > 0) || null;
     const barred = rival ? mergerBarred(g, c, f, rival) : null;
-    const lv0 = c.firms.reduce((s, x) => s + x.levels, 0), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
     c.treasury = Math.max(c.treasury, 1e6);
     const sue = performAction(g, c, 'firm', 'breakup', f);
     const suing = !!f.suit;
@@ -714,6 +713,8 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     f.suit.at = g.month;
     // The month's fees go to the lawyers' savings: the firms' cash falls by exactly what the pool gains.
     const pool0 = c.econ.investPool;
+    // The books just before the ruling (the quarter's accounts above may have recounted a firm's levels).
+    const lv0 = c.firms.reduce((s, x) => s + x.levels, 0), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
     firmSuits(g, c);
     const fees = c.econ.investPool - pool0;
     const n1 = c.firms.length, lv1 = c.firms.reduce((s, x) => s + x.levels, 0), cash1 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt1 = c.firms.reduce((s, x) => s + (x.debt || 0), 0);
