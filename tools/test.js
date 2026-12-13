@@ -2931,7 +2931,8 @@ test('who wins, who loses: a reform shows each interest group what the law reall
       for (const x of W1.groups) { checked++; const d = Math.abs(x.after - c2.factions[x.key]); worst = Math.max(worst, d); if (d > 1e-9) matches = false; }
       for (const f of FACTION_KEYS) if (!listed.has(f) && Math.abs(c2.factions[f] - c.factions[f]) >= 0.05) missing = false;
       // The meter as the simulation computes it, with this nation's clout and the loyalties after the law.
-      if (Math.abs(W.support - (meter(Object.assign({}, c, { factions: c2.factions })) - meter(c))) > 1e-6) supportOk = false;
+      // (Read on the copy, like the stakes: the shopkeepers' and clerks' stakes read the economy too, middleclass.js.)
+      if (Math.abs(W1.support - (meter(Object.assign({}, c1, { factions: c2.factions })) - meter(c1))) > 1e-6) supportOk = false;
       for (let i = 1; i < W.groups.length; i++) if (W.groups[i].weight > W.groups[i - 1].weight + 1e-12) sorted = false;
     }
     const untouched = serializeGame(g) === before;
