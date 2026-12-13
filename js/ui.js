@@ -260,7 +260,12 @@ function tipHtml(key) {
       h += `<div class="tt-row"><span>Everyday goods</span><span>$${(E.cost.everyday * 1000).toFixed(0)}</span></div>`;
       h += `<div class="tt-row"><span>Comforts</span><span>$${(E.cost.luxury * 1000).toFixed(0)}</span></div>`;
       if (E.cost.finery) h += `<div class="tt-row"><span>Finery</span><span>$${(E.cost.finery * 1000).toFixed(0)}</span></div>`;
-      if (typeof healthCare === 'function') h += `<div class="tt-row"><span>Healthcare bonus</span><span class="good">+${(healthCare(c) * 6).toFixed(1)} SoL</span></div>`;
+      if (typeof healthCareOf === 'function') {
+        // The care the doctors give (14m step 2): the visits the state and the people paid for, and what it adds.
+        let n = 0, s = 0; for (const t of POP_KEYS) { const N = (E.N && E.N[t]) || 0; n += N; s += N * healthCareOf(c, t); }
+        const H = typeof healthWorkersOf === 'function' ? healthWorkersOf(g, c) : null;
+        h += `<div class="tt-row"><span>Doctors' care${H ? ` (${H.per1000.toFixed(1)} health workers a 1,000; the state pays ${Math.round(H.stateShare * 100)}%)` : ''}</span><span class="good">+${(n > 0 ? s / n * 6 : 0).toFixed(1)} SoL</span></div>`;
+      }
       return h + '<div class="tt-note">Pops buy basic needs first, then everyday goods, then comforts (up to twice over), then finery. Hover any social class in the Pops tab to see its exact affordability and price squeezes.</div>';
     }
     default: {
@@ -284,6 +289,7 @@ function tipHtml(key) {
         if (bd.imports > 0.5) h += `<div class="tt-row"><span>Imports</span><span class="warn">−${fmtQ(bd.imports)}</span></div>`;
         if (bd.govQ > 0.5) h += `<div class="tt-row"><span>State purchases</span><span>${fmtQ(bd.govQ)}</span></div>`;
         h += `<div class="tt-row"><span>World price</span><span>${pct(bd.worldRatio)}</span></div>`;
+        if (bd.freight) h += `<div class="tt-row"><span>Freight${bd.freight.from ? ' from ' + esc(bd.freight.from) : ''}</span><span class="warn">+${pct(bd.freight.share)} of the world price</span></div>`;
         h += `<div class="tt-row"><span>Demand met</span><span class="${bd.fulfill < 0.95 ? 'bad' : 'good'}">${pct(bd.fulfill)}</span></div>`;
         h += `<div class="tt-row"><span>Trade openness / tariff</span><span>${pct(bd.tau)} / ${pct(bd.tariff)}</span></div>`;
         const ch = typeof goodChain === 'function' ? goodChain(gk) : null;
@@ -295,6 +301,15 @@ function tipHtml(key) {
           if (uses.length) h += `<div class="tt-row"><span>Used by</span><span>${esc(uses.join(', '))}</span></div>`;
           if (ch.boost) h += `<div class="tt-row"><span>Yield it adds</span><span>+${Math.round(ch.boost * 100)}% where supplied</span></div>`;
           if (ch.local) h += `<div class="tt-row"><span>Trade</span><span>a service: done at home, never bought or sold abroad, never stocked</span></div>`;
+        }
+        // Who draws the power (wave 2 brief 12): works on motors, trams, homes on the mains, electric railways.
+        const PB = gk === 'power' && c.econ && c.econ._powBy;
+        if (PB) {
+          const tot = PB.works + PB.trams + PB.homes + PB.rail;
+          const row = (n, v) => v > 0 ? `<div class="tt-row"><span>· ${n}</span><span>${fmtQ(v)} (${pct(v / Math.max(1e-9, tot))})</span></div>` : '';
+          h += `<div class="tt-row"><span>Drawn by</span><span>${fmtQ(tot)} a month</span></div>` + row('works on motors', PB.works) + row('trams', PB.trams) + row(`homes on the mains (${pct(c.econ.homeWired || 0)} wired)`, PB.homes) + row('electric railways', PB.rail);
+          h += `<div class="tt-row"><span>Stations could send out</span><span class="${(c.econ.powCap || 0) < tot ? 'bad' : ''}">${fmtQ(c.econ.powCap || 0)}</span></div>`;
+          if (c.econ.dark) h += `<div class="tt-row"><span>Blackouts</span><span class="bad">the stations cannot carry the load: homes, trams and works go dark by turns</span></div>`;
         }
         return h + `<div class="tt-note">${bd.producer ? `Produced by ${esc(bd.producer)}. ` : ''}Prices rise weekly when demand exceeds supply and converge toward the world price according to trade openness.</div>`;
       }
@@ -1211,6 +1226,7 @@ const UI = {
       // The people screen (ui-peoplescreen.js): open it, switch its tab, show a province it names.
       case 'peoplescreen': this.openPeopleScreen(); return;
       case 'pstab': this.ps = Object.assign(this.ps || {}, { tab: ds.k }); Workspace.renderWindows(); return;
+      case 'psfam': this.ps = Object.assign(this.ps || {}, { fam: this.ps && this.ps.fam === +ds.id ? null : +ds.id }); Workspace.renderWindows(); return;
       case 'psprov': {
         const p = +ds.prov;
         this.selProv = p;
@@ -1257,6 +1273,7 @@ const UI = {
       case 'famrelief': { const r = setFamineRelief(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bankrescue': this.bankRescueDialog(); return;
+      case 'firmrescue': this.firmRescueDialog(+ds.id); return;
       case 'currencyrun': this.currencyRunDialog(); return;
       case 'debtcrisis': this.debtCrisisDialog(); return;
       case 'paycrisis': this.payCrisisDialog(); return;
@@ -1319,6 +1336,7 @@ const UI = {
       case 'expedition': { const r = sendExpedition(g, +ds.prov, ds.size); this.track('expedition:' + ds.size, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'reinforcegarrison': { const r = reinforceGarrison(g, +ds.prov); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'recallgarrison': { const r = withdrawGarrison(g, +ds.prov, +ds.share); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'pointlines': { const r = pointLines(g, ds.prov === '' || ds.prov == null ? -1 : +ds.prov); this.track('pointlines', r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'buildline': { const r = orderLine(g, ds.kind, +ds.prov); this.track('buildline:' + ds.kind, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'designate': { const r = setDesignation(g, +ds.prov, ds.key || null); this.track('designate:' + (ds.key || 'none'), r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'closeprov': this.selProv = null; this.renderTab(); return;
@@ -1337,6 +1355,13 @@ const UI = {
         else if (ds.a === 'expel') r = playerExpel(g, +ds.bloc, +ds.target);
         this.track('bloc:' + ds.a, r && r.ok);
         if (r) this.toast(r.msg, r.ok ? 'good' : 'bad');
+        App.afterAction();
+        return;
+      }
+      case 'tradeact': {
+        const r = performTradeAction(g, ds.id, +ds.target, ds.g);
+        this.track('trade:' + ds.id, r.ok);
+        this.toast(r.msg, r.ok ? 'good' : 'bad');
         App.afterAction();
         return;
       }
@@ -1389,6 +1414,9 @@ const UI = {
       // The Control map mode: the province's control and its breakdown, any nation's (control.js).
       const parts = controlWhyText(g, c, pr).slice(0, 4).map(x => esc(x.text) + (x.pts != null ? ` <b>${x.pts}</b>` : '')).join('<br>');
       rel += `<br>Control <b style="color:${statColor(pr._control)}">${Math.round(pr._control)}%</b> · ${pct(provReach(pr))} of taxes collected${pr._control < CONTROL.FULL - 0.5 && typeof provDraft === 'function' ? ` · ${pct(provDraft(pr))} of its men can be called up` : ''}${parts ? `<br><span class="muted small">${parts}</span>` : ''}`;
+      // Slipping: how far below its level of the last year, and what has grown (the red-ringed marks).
+      const fall = typeof controlFall === 'function' ? controlFall(pr) : 0;
+      if (fall >= CONTROL.SLIP) { const grown = controlFallText(pr, 2); rel += `<br><span class="bad">Slipping: down ${Math.round(fall)} from the last year</span>${grown.length ? `<span class="muted small">: ${esc(grown.join(', '))}</span>` : ''}`; }
     }
     if (this.mapMode === 'wars') {
       const ws = warsOf(g, c.id);
