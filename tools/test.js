@@ -4890,6 +4890,31 @@ test('a crackdown is carried out by paid police over months, province by provinc
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
+test('a crackdown stalls only while the police go unpaid: a month of pay starts the count again', () => {
+  const r = run(`(() => {
+    const g = createGame('crack-unpaid', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 2; i++) { tick(g); g.pending.length = 0; }
+    const X = g.countries.find(c => c.alive && c.id !== g.player && GOVS[c.gov].elections !== 'free');
+    const M = ensureMovements(X); for (const k of MOVEMENT_KEYS) { M[k].support = 25; M[k].radicalism = 80; }
+    startCrackdown(g, X, crackdownTargets(X));
+    if (!X.crackdown) return { started: false };
+    const seen = [];
+    // Unpaid, paid, unpaid, paid, unpaid, paid: never more than one unpaid month in a row.
+    for (let i = 0; i < 6 && X.crackdown; i++) {
+      const broke = i % 2 === 0, t0 = X.treasury;
+      if (broke) X.treasury = -100 * X.gdp;
+      tickCrackdownOp(g, X);
+      if (broke) X.treasury = t0;
+      seen.push(X.crackdown ? X.crackdown.unpaid : 'ended ' + X.crackdowns[X.crackdowns.length - 1].why);
+    }
+    return { started: true, seen, line: X.crackdown ? crackdownLine(g, X) : '' };
+  })()`);
+  assert(r.started, 'a crackdown should start');
+  assert(!r.seen.some(v => typeof v === 'string' && v.includes('unpaid')), 'months unpaid one at a time should not end the crackdown: ' + JSON.stringify(r.seen));
+  assert(r.seen.every((v, i) => typeof v !== 'number' || v === (i % 2 === 0 ? 1 : 0)), 'a paid month should clear the unpaid count: ' + JSON.stringify(r.seen));
+  assert(!/unpaid/.test(r.line), 'after a paid month the alert should not say the police are unpaid: ' + r.line);
+});
+
 test('a purge moves against the doubtful generals a month at a time, and one who gets word may strike first', () => {
   const r = run(`(() => {
     const g = createGame('purge-op', { size: 'small', countries: 8 }); setPlayer(g, 0);

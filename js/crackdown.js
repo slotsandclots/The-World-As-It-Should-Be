@@ -400,6 +400,7 @@ function tickCrackdownOp(game, c) {
     if (op.unpaid >= K.UNPAID_MAX) return endCrackdown(game, c, 'unpaid');
     return;
   }
+  op.unpaid = 0; // paid again: only months unpaid in a row break the operation (as for an emergency)
   op.spent += crackPay(game, c, pay, ['officials']);
   const left = k => Math.max(0, op.goal[k] - op.done[k]);
   const goalLeft = op.keys.reduce((s, k) => s + left(k), 0);
