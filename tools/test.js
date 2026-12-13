@@ -8630,6 +8630,7 @@ test('the people already there (14f step 3): a minority of the claimant on land 
   assert(r.news.some(t => /rise against/.test(t)) && r.news.some(t => /found a state of their own/.test(t)), 'the news tells it');
   assert(r.alive, 'the new state lives on under the same rules');
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
+});
 
 test('great-power crises (16b): a crisis arises from kin and debts, sides follow stakes, each ending does what it should', () => {
   const r = run(`(() => {
