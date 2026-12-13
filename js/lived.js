@@ -34,7 +34,7 @@
 // new class is remembered as soon as it exists. No random draws.
 
 const LIVED = {
-  ON: false,
+  ON: true,
   // Expectations.
   RISE_YEARS: 2,        // half-life in which the best a class has known catches up with a better life (a boom has to last to be known)
   FADE_YEARS: 20,       // half-life in which it fades toward the life it has (a generation ages out; step 3)
