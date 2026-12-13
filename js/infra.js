@@ -34,14 +34,15 @@ const INFRA = {
 // burns about two and a half times the coal a station needs for the same work (DRIVES in economy.js compare a
 // works' own engines, which are better than a locomotive's). The line fund pays for the coal and the power
 // after the upkeep and before new lines (keepUpLines); the trains the fund cannot pay for, or that the market
-// cannot supply with coal or power, do not run, and a line raises its province's output only as far as its
-// trains run (p.railRun, infraFactor). The coal and power are bought out of the infrastructure budget's
+// cannot supply with coal or power, run less: the railways have first call on what coal there is (the goods
+// trains that matter most run; the rest wait), so a share f of their coal supplied runs 1 - SOFT * (1 - f) of
+// the traffic. A line raises its province's output only as far as its trains run (p.railRun, infraFactor). The coal and power are bought out of the infrastructure budget's
 // purchases (railBuys), which buy that much less of their usual materials.
 // Electrifying a line (p.elec 1) is a project like a level: open with Electrification on a main line or better
 // (ELEC_MIN), it costs ELEC_COST of a level of the line per level, bought as steel, electrical machinery (tools)
 // and cement (ELEC_GOODS), and the ministries build it where the fuel it saves pays it back as well as a new
 // line would (INFRA.MIN_ROI). The AI's ministries and the player's follow the same rule.
-const RAIL_RUN = { SHARE: 0.25, COAL: 0.005, POWER: 0.002, ELEC_COST: 0.4, ELEC_MIN: 2, ELEC_MONTHS: 12, ELEC_GOODS: { steel: 0.5, tools: 0.3, cement: 0.2 } };
+const RAIL_RUN = { SOFT: 0.5, SHARE: 0.25, COAL: 0.005, POWER: 0.002, ELEC_COST: 0.4, ELEC_MIN: 2, ELEC_MONTHS: 12, ELEC_GOODS: { steel: 0.5, tools: 0.3, cement: 0.2 } };
 INFRA.MONTHS.elec = RAIL_RUN.ELEC_MONTHS;
 INFRA.NAMES.elec = ['steam traction', 'electric traction'];
 
@@ -302,7 +303,8 @@ function payTrains(game, c) {
   const share = owe > 0 ? paid / owe : 1;
   E.railNeed = coal + power > 0 ? { coal, power } : null;
   E.railBuy = coal + power > 0 ? { coal: coal * share, power: power * share } : null;
-  const runC = Math.min(share, f.coal ?? 1), runP = Math.min(share, f.power ?? 1);
+  const soft = x => 1 - RAIL_RUN.SOFT * (1 - Math.min(1, x ?? 1));
+  const runC = Math.min(share, soft(f.coal)), runP = Math.min(share, soft(f.power));
   for (const p of c._provs || game.world.provinces.filter(x => x.owner === c.id)) {
     const run = !(p.rail > 0) ? 1 : p.elec ? runP : runC;
     if (run < 0.999) p.railRun = run; else if (p.railRun != null) delete p.railRun;

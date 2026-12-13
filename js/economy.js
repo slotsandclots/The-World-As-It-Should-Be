@@ -314,7 +314,7 @@ const METHOD_SPECS = {
 // Trams run only in towns (`town`: the least share of a province's people living in its towns, urbanPop): in the
 // countryside the carriers keep their carts.
 const METHOD_OWN = {
-  haulage: [{ id: 'tram', name: 'Electric trams', tech: 'electrification', town: 0.33, out: 1.5, inF: { grain: 0, fuel: 0.5 }, jobs: { laborers: 480, clerks: 150, capitalists: 30 }, extra: { tools: 0.6 }, energy: 1.5, drives: ['electric'] }],
+  haulage: [{ id: 'tram', name: 'Electric trams', tech: 'electrification', town: 0.33, out: 1.5, inF: { grain: 0, fuel: 0.5 }, jobs: { laborers: 480, clerks: 150, capitalists: 30 }, extra: { tools: 0.6 }, energy: 1, drives: ['electric'] }],
 };
 // Boats at sea and camps in the woods are not on the wires.
 const NO_ELECTRIC = { fishery: true, logging: true };
@@ -1746,18 +1746,6 @@ function tickProduction(game, warmup) {
     p.subsist = effPeasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac * famFarm;
     E.S.grain += p.subsist;
     E._subQ += p.subsist;
-  }
-  // The stations meet the load as far as they can (b.load: the share of what each could make that is drawn),
-  // and burn coal or fuel only for what they send out. A nation's stations share the load alike.
-  for (const c of alive) if (c.econ._powCap > 0 || c.econ.powCap) c.econ.powCap = c.econ._powCap;
-  for (let i = 0; i < stations.length; i++) {
-    const [E, b, def, scale, full] = stations[i];
-    const lf = E._powCap > 0 ? Math.min(1, E.D.power / E._powCap) : 0;
-    b.load = lf;
-    b.outQ = { power: full * lf }; E.S.power += full * lf;
-    b.inQ = {};
-    const ins = E._inMap[def.key] || def.in;
-    for (const g in ins) { const q = ins[g] * scale * lf; b.inQ[g] = q; E.D[g] += q; }
   }
   if (!warmup) for (const c of alive) planInventories(c, c.econ._subQ, c.econ._relQ);
 
