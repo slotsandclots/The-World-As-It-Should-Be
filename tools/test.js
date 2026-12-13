@@ -170,13 +170,59 @@ test('save and load round-trip', () => {
   // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some),
   // and the families to follow (15d step 7: four households a nation with their stories, in a compact form, about
   // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full).
+  // Schools, services in politics, freight and embargoes took it to 1.01e6; maps over every good or class of pops are
+  // now saved as lists of values without the names (saveReplacer), 8.9e5.
   assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
+});
+
+// Maps over every good or class of pops are saved as lists ({$g}/{$p}) under the names the save was written with
+// (keys.g, keys.p). A save written when the game had other goods must come back with its own goods by name and be
+// migrated as before, never with "$g" left where the goods should be.
+test('compact saves: maps come back under the names they were saved with, whatever the goods are today', () => {
+  const r = run(`(() => { const g = createGame('compact1', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const s = serializeGame(g), raw = JSON.parse(s), d = readSave(s);
+    const stray = o => { let n = 0; const walk = v => { if (v && typeof v === 'object') { if (!Array.isArray(v) && ('$g' in v || '$p' in v)) n++; for (const k in v) walk(v[k]); } }; walk(o); return n; };
+    const out = { compact: s.includes('"$g"') && s.includes('"$p"'), keys: JSON.stringify(raw.keys) === JSON.stringify({ g: GOOD_KEYS, p: POP_KEYS }),
+      read: stray(d) === 0 && !('keys' in d) && Object.keys(d.worldMarket.prices).join() === GOOD_KEYS.join() && Object.keys(d.provEcon[0].pops).join() === POP_KEYS.join() };
+    // Each list in the raw save, with the names it stands for.
+    const lists = (o, f) => { if (o && typeof o === 'object') { if (!Array.isArray(o) && Array.isArray(o.$g) && Object.keys(o).length === 1) f(o); for (const k in o) lists(o[k], f); } };
+    const fine = h => { for (let i = 0; i < 3; i++) { tick(h); h.pending.length = 0; } const c = h.countries[0];
+      return { stray: stray(h.countries) + stray(h.worldMarket), goods: GOOD_KEYS.every(k => k in h.worldMarket.prices && k in c.econ.prices && isFinite(c.econ.prices[k])) && !('$g' in c.econ.prices), treasury: c.treasury, bad: __sane(h) }; };
+    // 1. Written when the game had none of the first batch of new goods (14l): the save's list of goods is shorter
+    //    than today's. Its maps come back with the goods it had, and the old-save step lays the rest down.
+    { const o = JSON.parse(s), drop = new Set(NEW_GOODS), idx = o.keys.g.map((k, i) => drop.has(k) ? -1 : i).filter(i => i >= 0);
+      o.keys.g = idx.map(i => o.keys.g[i]); lists(o, m => { m.$g = idx.map(i => m.$g[i]); });
+      for (const e of o.provEcon) { if (e.res) { delete e.res.salt; delete e.res.sulfur; delete e.res.stone; } e.b = e.b.filter(b => !NEW_GOODS.includes(Object.keys(BUILDINGS[b.t].out)[0])); }
+      const h = deserializeGame(JSON.stringify(o));
+      out.fewer = Object.assign({ grain: h.worldMarket.prices.grain === d.worldMarket.prices.grain && h.countries[0].econ.S.steel === d.countries[0].econ.S.steel, salt: h.worldMarket.prices.salt === GOODS.salt.base }, fine(h)); }
+    // 2. Written with the goods in another order: values follow their names, not their places.
+    { const o = JSON.parse(s), i = o.keys.g.indexOf('grain'), j = o.keys.g.indexOf('steel');
+      const sw = a => { const t = a[i]; a[i] = a[j]; a[j] = t; };
+      sw(o.keys.g); lists(o, m => sw(m.$g));
+      const h = deserializeGame(JSON.stringify(o)), base = deserializeGame(s);
+      out.order = GOOD_KEYS.every(k => h.worldMarket.prices[k] === base.worldMarket.prices[k] && h.countries[0].econ.S[k] === base.countries[0].econ.S[k]); }
+    // 3. A list one value short of its names is a damaged save: the load stops, and says so.
+    { const o = JSON.parse(s); o.worldMarket.prices.$g.pop();
+      try { deserializeGame(JSON.stringify(o)); out.damaged = 'loaded'; } catch (e) { out.damaged = String(e.message); } }
+    // 4. Written by the compact form before it carried its names (today's lists), and a save from before the compact form.
+    { const o = JSON.parse(s); delete o.keys; out.noKeys = fine(deserializeGame(JSON.stringify(o))); }
+    out.named = fine(deserializeGame(JSON.stringify(d)));
+    return out; })()`);
+  assert(r.compact && r.keys, 'a save keeps its maps as lists and the names they stand for');
+  assert(r.read, 'readSave gives every map back under its names, and nothing of the compact form');
+  assert(r.fewer.grain && r.fewer.salt, 'a save with fewer goods than the game keeps its own by name and gets the rest: ' + JSON.stringify(r.fewer));
+  for (const [k, x] of [['fewer', r.fewer], ['noKeys', r.noKeys], ['named', r.named]]) {
+    assert(x.stray === 0 && x.goods && isFinite(x.treasury) && x.treasury != null, k + ': every map is under its names after loading and the books add up: ' + JSON.stringify(x));
+    assert(x.bad.length === 0, k + ': ' + x.bad.join('; '));
+  }
+  assert(r.order, 'values follow the names they were saved under, not their places in the list');
+  assert(/damaged/.test(r.damaged), 'a list that does not fit its names stops the load: ' + r.damaged);
 });
 
 test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {
   const r = run(`(() => { const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
     // Make the save look like one from before the first batch: no new goods, resources or buildings.
-    const d = JSON.parse(serializeGame(g));
+    const d = readSave(serializeGame(g));
     // The same save with the new goods kept, played on as the yardstick (the world may have a slump of its own).
     const same = deserializeGame(JSON.stringify(d));
     for (let i = 0; i < 12; i++) { tick(same); same.pending.length = 0; }
@@ -293,7 +339,7 @@ test('services in politics (14m step 3): shopkeepers, professionals and clerks w
 test('a save from before the services (14m) loads with shops and carriers laid down and no slump', () => {
   const r = run(`(() => {
     const g = createGame('old14m', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
-    const d = JSON.parse(serializeGame(g));
+    const d = readSave(serializeGame(g));
     const same = deserializeGame(JSON.stringify(d));
     for (let i = 0; i < 12; i++) { tick(same); same.pending.length = 0; }
     const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of SERVICE_GOODS) delete o[k]; for (const k in o) strip(o[k]); } };
@@ -313,7 +359,7 @@ test('a save from before the services (14m) loads with shops and carriers laid d
 test('a save from before both the new goods and the services gets its shops and doctors too (issue 318)', () => {
   const r = run(`(() => {
     const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
-    const d = JSON.parse(serializeGame(g));
+    const d = readSave(serializeGame(g));
     const gone = new Set(SERVICE_GOODS.concat(NEW_GOODS)), made = new Set([...gone].map(k => PRODUCER_OF[k]));
     const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of gone) delete o[k]; for (const k in o) strip(o[k]); } };
     strip(d.countries); strip(d.worldMarket);
@@ -419,7 +465,7 @@ test('ruling houses: families live on their own stream, keep their own records, 
     const sameAfter = h.kin.rs === g.kin.rs && kinRng(h).getState() === kinRng(g).getState() && Object.values(h.kin.people).every(p => Array.isArray(p.children) && 'spouse' in p);
     play(h, 24);
     // A save from before step 2 (sentences in kin.log) loads, its lines kept as notes.
-    const old = JSON.parse(serializeGame(g)); old.kin.log = [{ m: 3, h: H[0].id, text: 'An old line.' }]; delete old.kin.records;
+    const old = readSave(serializeGame(g)); old.kin.log = [{ m: 3, h: H[0].id, text: 'An old line.' }]; delete old.kin.records;
     const o = deserializeGame(JSON.stringify(old));
     const oldSave = o.kin.records.length === 1 && houseRecordText(o, o.kin.records[0]) === 'An old line.';
     return { housed, badAge, births, texts, capped, kept, sameAfter, oldSave, royal: H.filter(x => x.kind === 'royal').length, people: P.length }; })()`);
@@ -1499,7 +1545,9 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const ca = a.countries[0], cb = b.countries[0];
     // Both at war with the same neighbor (mobilization lasts only in war); only one mobilizes.
     const n = getNeighbors(a, 0)[0]; declareWar(a, 0, n); declareWar(b, 0, n);
-    const army0 = ca.army; ca.mobilized = true; ca.policy.military = Math.min(30, ca.policy.military * 3);
+    // Both raise the same military budget, so the only difference is the call-up: more spending alone hires hands
+    // (the orders, their freight and carriers), which would hide the men the call-up takes out of work.
+    const army0 = ca.army; ca.mobilized = true; ca.policy.military = cb.policy.military = Math.min(30, ca.policy.military * 3);
     // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
     // Only provinces both games still hold: the two wars can go differently (a lost province takes its workers with it).
     const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
@@ -1508,14 +1556,31 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     // The call-up's mark on the workforce is read after five months: after three it was about half a percent,
     // the size of the difference two wars that go differently make to who is in work.
     for (let i = 0; i < 2; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; }
+    // Read here, at five months in both worlds, before anything below plays either world on.
+    const workA = work(a), workB = work(b);
     const M = armyManpower(a, ca);
     M.mob = ca.mobilized;
-    return { gaps, army0, steps, workA: work(a), workB: work(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
+    // Men who join at once (events: militias folded in, ships' crews) come out of the people, and the army grows by them alone.
+    const cc = b.countries.find(c => c.alive && c.id !== 0 && c.army > 1000);
+    const people = g => g.world.provinces.reduce((s, p) => s + p.pop, 0), soldiersIn = c => b.world.provinces.filter(p => p.owner === c.id).reduce((s, p) => s + p.pops.soldiers, 0);
+    const e0 = { army: cc.army, men: soldiersIn(cc), people: people(b) };
+    const got = enlistMen(b, cc, cc.army * 0.04);
+    const enl = { got, army: cc.army - e0.army, men: soldiersIn(cc) - e0.men, people: people(b) - e0.people, want: e0.army * 0.04 };
+    // Standing down: a budget cut to a third sends men home, and they leave the army as they go.
+    const cd = a.countries.find(c => c.alive && c.id !== 0 && c.id !== n && c.army > 1000 && !isAtWar(a, c.id));
+    cd.policy.military /= 3;
+    const down = [];
+    for (let i = 0; i < 4; i++) { tick(a); a.pending.length = 0; down.push({ army: cd.army, men: cd.econ.N.soldiers, want: cd.armyWant }); }
+    return { gaps, army0, steps, workA, workB, M, enl, down, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
   assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
   assert(r.steps[2].army > r.army0 && r.steps[2].want > r.steps[2].army, 'a build-up should take months: ' + JSON.stringify(r.steps));
   assert(r.workA < r.workB * 0.995, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB]);
   assert(r.M.mob && r.M.want > 0 && r.M.serving > 0 && r.M.workforce > 0, 'the manpower summary: ' + JSON.stringify(r.M));
+  assert(r.enl.got > r.enl.want * 0.5 && Math.abs(r.enl.army - r.enl.got) < 1 && Math.abs(r.enl.men - r.enl.got) < 1 && Math.abs(r.enl.people) < 1,
+    'men enlisted at once should come from the people, and the army grow by them alone: ' + JSON.stringify(r.enl));
+  assert(r.down[3].army < r.down[0].army * 0.85 && r.down.every(s => s.army <= s.men * 1.001),
+    'men sent home should leave the army as they go, not stay on its rolls: ' + JSON.stringify(r.down));
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
@@ -2411,7 +2476,7 @@ test('refugee aid: a save keeps gifts under way and their terms, and an old save
     tickRefugeeAid(g);
     const h = deserializeGame(serializeGame(g)), H2 = h.countries[H.id];
     const P = (H2.refPledges || [])[0];
-    const old = JSON.parse(serializeGame(g));
+    const old = readSave(serializeGame(g));
     for (const c of old.countries) { delete c.refPledges; delete c.refHome; delete c.refAidKind; delete c.refTerms; delete c.refTermsOk; if (c.econ) { delete c.econ.aidIn; delete c.econ.aidBuy; } }
     const o = deserializeGame(JSON.stringify(old));
     for (let i = 0; i < 2; i++) { tick(o); o.pending.length = 0; }
@@ -3507,7 +3572,7 @@ test('who gains, who loses from a slider: the view reads the tick\'s own targets
   assert(r.support < 0, 'a tax rise that angers business and workers costs support in time: ' + r.support);
 });
 
-test('trade view: bilateral flows add up to every nation\'s trade and leave the economy unchanged', () => {
+test('trade view: bilateral flows add up to every nation\'s trade and leave the economy unchanged but for spheres of influence', () => {
   // Great-power crises (16b) weigh each side's trade from the flows, so they are held off in both runs: the
   // flows must change nothing else.
   const code = `(() => {
@@ -3517,14 +3582,15 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
     tickGreatCrises = gc;
     return { g, digest: JSON.stringify({ w: g.worldMarket.prices, c: g.countries.map(c => [c.alive, c.treasury, c.gdp, c.stability, c.unrest, c.econ.prices, c.econ.exports, c.econ.imports, c.econ.reserves == null ? null : c.econ.reserves]), m: g.month, rng: g.rng.getState() }) };
   })()`;
-  // The flows themselves change nothing; since embargoes (embargo.js) the AI reads them to choose its embargoes and
-  // trade agreements, so both worlds leave those choices out to compare the accounting alone.
-  const A = loadGame(); A.run('dealAppeal = null; aiEmbargoes = function () {};');
+  // The flows are accounting for everything but what reads who trades with whom: spheres of influence (spheres.js)
+  // and, since embargoes (embargo.js), the AI's choice of embargoes and trade agreements. Both worlds hold those
+  // still, to compare the accounting alone.
+  const A = loadGame(); A.run('refreshSpheres = null; dealAppeal = null; aiEmbargoes = function () {};');
   const withFlows = A.run(code);
-  const B = loadGame(); B.run('tickTradeFlows = null; dealAppeal = null; aiEmbargoes = function () {};');
+  const B = loadGame(); B.run('tickTradeFlows = null; refreshSpheres = null; dealAppeal = null; aiEmbargoes = function () {};');
   assert(B.run('typeof tickTradeFlows') !== 'function', 'the control world must run without the trade flows');
   const without = B.run(code);
-  assert(withFlows.digest === without.digest, 'the economy must come out identical with and without the trade flows');
+  assert(withFlows.digest === without.digest, 'the economy must come out identical with and without the trade flows (spheres and embargo choices held still)');
   const r = run(`(() => {
     const g = createGame('flows', { size: 'small', countries: 12 }); setPlayer(g, 0);
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
@@ -9690,7 +9756,7 @@ test('great-power crises (16b): a crisis arises from kin and debts, sides follow
       }
       // Saves keep the crisis and its random stream; a save from before crises loads with none.
       const sv = deserializeGame(serializeGame(g)); out.saved = sv.crises.length === 1 && sv.crises[0].a.join() === cr.a.join() && sv.crisisRs === g.crisisRs;
-      const old = JSON.parse(serializeGame(g)); delete old.crises; delete old.crisisRs; delete old.nextCrisisId; out.oldSave = deserializeGame(JSON.stringify(old)).crises.length === 0;
+      const old = readSave(serializeGame(g)); delete old.crises; delete old.crisisRs; delete old.nextCrisisId; out.oldSave = deserializeGame(JSON.stringify(old)).crises.length === 0;
     }
     // 4. Endings. A conference settles by strength: the stronger challenger takes the land where its people live, and five years of truce bind the sides.
     { const { g, C, D, X, xp } = base(); D.allies.push(X.id); X.allies.push(D.id);
@@ -10134,10 +10200,12 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
     }
     const saved = deserializeGame(serializeGame(g));
     const kept = Math.abs((saved.countries[c.id].econ.powCap || 0) - (c.econ.powCap || 0)) <= 1e-3 * Math.max(1, c.econ.powCap || 0) && provincesOf(g, c.id).every(p => saved.world.provinces[p.id].res.water === p.res.water);
-    // Cut off from oil abroad (the nation that buys the largest share of its oil and fuel abroad), against the
-    // same world left alone: it imports none, its oil and fuel are scarcer, and its works that burn them make less.
+    // Cut off from oil abroad (the nation that buys the most oil and fuel abroad), against the same world left
+    // alone: it imports none, its oil and fuel are scarcer, and its works that burn them make less. The world is
+    // short of oil and little of it is traded, so the nation with the largest share bought abroad is often a small
+    // one buying a few barrels, whose loss is smaller than the two worlds' drift; the largest buyer loses the most.
     const share = x => (x.econ.imports.oil + x.econ.imports.fuel) / Math.max(1, x.econ.S.oil + x.econ.S.fuel + x.econ.imports.oil + x.econ.imports.fuel);
-    const eid = g.countries.filter(x => x.alive).sort((x, y) => share(y) - share(x))[0].id;
+    const eid = g.countries.filter(x => x.alive).sort((x, y) => (y.econ.imports.oil + y.econ.imports.fuel) - (x.econ.imports.oil + x.econ.imports.fuel))[0].id;
     // Both worlds are loaded from the same save: a live game and its reloaded copy drift a few per cent apart
     // within a year (on main too), which would swamp a cut of a few per cent of the nation's oil and fuel.
     const g1 = deserializeGame(serializeGame(g)), g2 = deserializeGame(serializeGame(g));
@@ -10173,15 +10241,23 @@ test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as 
     const A = g.countries.filter(c => c.alive && c.id !== 0).sort((a, b) => b.pop - a.pop);
     const c = A[0], d = A[1], none = A[A.length - 1];
     for (const x of [c, d]) { ensureResearch(x); for (const id of ['assembly', 'deepMining', 'electrification']) if (!x.research.done.includes(id)) x.research.done.push(id); }
-    for (let i = 0; i < 60; i++) { tick(g); g.pending.length = 0; }
+    // Trams are laid only in towns: each month, wherever a province's tram lines grew, it must be a town then. (A
+    // town that later shrinks a little below the mark keeps the lines it has; nothing tears them up.)
+    const tramLv = p => p.buildings.reduce((s, b) => s + (b.t === 'haulage' && recipeOf(b).mach === 'tram' ? b.level : 0), 0);
+    let tramsAstray = 0;
+    for (let i = 0; i < 60; i++) {
+      const before = new Map(); for (const x of [c, d]) for (const p of provincesOf(g, x.id)) before.set(p.id, tramLv(p));
+      tick(g); g.pending.length = 0;
+      for (const x of [c, d]) for (const p of provincesOf(g, x.id)) if (tramLv(p) > (before.get(p.id) || 0) && !methodFits(BUILDINGS.haulage.methods.find(m => m.mach === 'tram'), p)) tramsAstray++;
+    }
     // Homes are wired only where the nation knows Electrification, and draw power only as far as they are wired.
     const wired = Math.max(c.econ.homeWired || 0, d.econ.homeWired || 0);
     const homes = (c.econ._powBy ? c.econ._powBy.homes : 0) + (d.econ._powBy ? d.econ._powBy.homes : 0);
     const darkHomes = (none.econ.homeWired || 0) === 0 && !(none.econ.vec.luxury.power > 0);
     const capOk = [c, d].every(x => x.econ.S.power <= x.econ.D.power * 1.0001 + 1e-6);
     // Trams only in towns.
-    let trams = 0, tramsAstray = 0;
-    for (const x of [c, d]) for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (b.t === 'haulage' && recipeOf(b).mach === 'tram') { trams += b.level; if (!methodFits(recipeOf(b), p) && b.level > 0) tramsAstray++; }
+    let trams = 0;
+    for (const x of [c, d]) for (const p of provincesOf(g, x.id)) trams += tramLv(p);
     // Electrified rail: blocked without the tech or a main line; once electrified, its trains draw power, not coal.
     const p0 = provincesOf(g, c.id).filter(p => p.rail >= 2 && railCarried(p) > 0)[0] || provincesOf(g, c.id).filter(p => railCarried(p) > 0)[0];
     const blockedNone = !!lineBlocked(g, none, provincesOf(g, none.id)[0], 'elec');
@@ -10223,20 +10299,23 @@ test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as 
     const litBefore = x.econ.fulfill.power;
     const before = x.econ._powBy ? x.econ._powBy.homes * Math.min(1, x.econ.fulfill.power) : 0;
     for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (BUILDINGS[b.t].power) b.level = Math.max(0, Math.floor(b.level * 0.2));
-    if (x.econ.projects) x.econ.projects = x.econ.projects.filter(pr => !BUILDINGS[pr.t].power);
-    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    // Read the month after the loss: the owners answer the dear power by building stations, which can be lit again
+    // within two months (how soon follows this world's random path).
+    tick(g); g.pending.length = 0;
     const after = x.econ._powBy ? x.econ._powBy.homes * Math.min(1, x.econ.fulfill.power) : 0;
+    const fP = x.econ.fulfill.power, dark = x.econ.dark;
+    for (let i = 0; i < 2; i++) { tick(g); g.pending.length = 0; }
     const news = g.log.some(l => /^Blackouts/.test(l.text));
     const report = (g.changes ? g.changes.months : []).some(m => m.items.some(it => it.key === 'short:power' && /^Blackouts/.test(it.text)));
     const items = (g.changes ? g.changes.months : []).flatMap(m => m.items.filter(it => /power|Power/.test(it.key + it.text)).map(it => m.m + ' ' + it.key + ' ' + it.text));
     return { litBefore, items, data, wired, homes, darkHomes, capOk, trams, tramsAstray, p0: !!p0, blockedNone, steam, electric, offer: offer && { blocked: offer.blocked, cost: offer.cost }, rb: rb && rb.k, rbSum,
-      q: !!q, started, kept, fP: x.econ.fulfill.power, dark: x.econ.dark, before, after, news, report, bad: __sane(g) };
+      q: !!q, started, kept, fP, dark, before, after, news, report, bad: __sane(g) };
   })()`);
   assert(r.data, 'the carriers can run electric trams, open with Electrification, without oats, on power, in towns; homes want power on the mains: ' + JSON.stringify(r));
   assert(r.wired > 0 && r.homes > 0, 'homes are wired and draw power where the nation knows Electrification: ' + JSON.stringify(r));
   assert(r.darkHomes, 'no home draws power where the nation cannot make it: ' + JSON.stringify(r));
   assert(r.capOk, 'the stations send out no more than is drawn: ' + JSON.stringify(r));
-  assert(r.tramsAstray === 0, 'trams run only in towns: ' + JSON.stringify(r));
+  assert(r.tramsAstray === 0, 'trams are laid only in towns: ' + JSON.stringify(r));
   assert(r.blockedNone, 'a nation without Electrification cannot electrify a line: ' + JSON.stringify(r));
   if (r.p0) {
     assert(r.steam[1] > 0 && r.steam[2] === 0 && r.electric[1] === 0 && r.electric[2] > 0, 'steam trains burn coal; electric trains draw power instead: ' + JSON.stringify(r));
@@ -10479,7 +10558,7 @@ test('eras as data: the 1950 era is complete, a game reads its era, and the era 
     const sig = g => JSON.stringify([g.countries, g.world.provinces.map(p => [p.owner, p.pops, p.lit, p.rail, p.port, p.buildings]), g.rng.getState()]);
     out.same = sig(a) === sig(b) && sig(a) === sig(b2);
     out.noMark = a.countries.every(c => !('era' in c));
-    const d = JSON.parse(serializeGame(a));
+    const d = readSave(serializeGame(a));
     out.saved = d.era;
     delete d.era; // a save from before eras existed
     const old = deserializeGame(JSON.stringify(d));
@@ -10683,7 +10762,7 @@ test('the church and the schools: tithes, schoolrooms by who runs them, literacy
 test('families to follow: named households read from the pops, on their own stream, changing nothing', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
-    const state = g => { const d = JSON.parse(serializeGame(g)); delete d.households; return JSON.stringify(d); };
+    const state = g => { const d = readSave(serializeGame(g)); delete d.households; return JSON.stringify(d); };
     const a = createGame('homes1', { size: 'small', countries: 8 }); setPlayer(a, 0);
     const out = { start: householdsOf(a, a.countries[0]).length };
     play(a, 240);
@@ -10769,6 +10848,79 @@ test('families to follow: war, famine, removal and a new flag reach the househol
     return out;
   })()`);
   for (const k of ['war', 'hungry', 'famine', 'massacre', 'deported', 'flag', 'refilled', 'text']) assert(r[k], 'households: ' + k + ' ' + JSON.stringify(r));
+});
+
+test('spheres of influence: influence from debts, trade and ties; spheres and great powers earned; clients lean to their patron', () => {
+  const r = run(`(() => {
+    const g = createGame('sph', { size: 'small', countries: 12 });
+    for (let i = 0; i < 4; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive && c.overlord == null).sort((a, b) => b.gdp - a.gdp);
+    const P = alive[0], C = alive[alive.length - 1], R = alive[1];
+    const before = influenceOf(g, P.id, C.id);
+    // A debt: what C owes P counts, read from the loans payments.js records.
+    C.extDebt = C.extDebt || {}; C.extDebt[P.id] = (C.extDebt[P.id] || 0) + C.gdp * 0.2;
+    const debt = influenceOf(g, P, C, sphereCtx(g, true)).parts.debt;
+    // Trade: most of C's trade with P.
+    const S = sphereState(g); S.tv = {}; S.tv[spherePairKey(C.id, P.id)] = 1; S.tv[spherePairKey(C.id, R.id)] = 0.2;
+    // An alliance, and the same government.
+    if (!C.allies.includes(P.id)) { C.allies.push(P.id); P.allies.push(C.id); }
+    C.gov = P.gov;
+    const inf = influenceOf(g, P, C, sphereCtx(g, true));
+    let sum = 0; for (const k of SPHERE_PART_KEYS) sum += inf.parts[k];
+    const sizeOk = influenceOf(g, C, P, sphereCtx(g, true)).total === 0;
+    // The quarterly refresh puts C in P's sphere and earns the great powers.
+    const n = Math.max(3, Math.round(alive.length / 4));
+    S.accN = 0; refreshSpheres(g);
+    const patron = spherePatron(g, C.id), inSphere = sphereOf(g, P.id).includes(C.id);
+    const gp = greatPowers(g);
+    // Incumbency: a great power that falls just below the line keeps its rank.
+    const held = earnGreatPowers(g, S.of, gp);
+    // A war: C wants to stand by P, and hardly wants to fight it.
+    const T = alive.find(x => x.id !== P.id && x.id !== C.id && !C.allies.includes(x.id) && !atWarWith(g, x.id, P.id));
+    for (const x of g.countries) if (x.id !== C.id && x.id !== P.id) { x.allies = x.allies.filter(a => a !== C.id); }
+    g.blocs = [];
+    const war = declareWar(g, T.id, P.id);
+    const withP = entryWish(g, war, C, 'b');
+    C.allies = C.allies.filter(a => a !== P.id); P.allies = P.allies.filter(a => a !== C.id);
+    const withPnoAlly = entryWish(g, war, C, 'b');
+    // The patron defends its client when the client's side is losing.
+    endWar(g, war, 'white');
+    g.truces = {};
+    const w2 = declareWar(g, T.id, C.id);
+    for (const p of g.world.provinces) if (p.owner === C.id && p.id !== C.capital) p.occ = T.id;
+    const defend = entryWish(g, w2, P, 'b');
+    // Loans: a client asks its patron first.
+    const stake = sphereStake(g, P, C);
+    // Saves carry the spheres.
+    const h = deserializeGame(serializeGame(g));
+    const saved = h.spheres && h.spheres.of && h.spheres.of[C.id] && h.spheres.of[C.id].by === P.id && JSON.stringify(h.spheres.gp) === JSON.stringify(g.spheres.gp);
+    // A few years of a world run clean, with the trade table filled from real flows.
+    const g2 = createGame('sph2', { size: 'small', countries: 12 });
+    for (let i = 0; i < 36; i++) { tick(g2); g2.pending.length = 0; }
+    const tv = Object.keys(g2.spheres.tv).length, gp2 = greatPowers(g2).length, n2 = Math.max(3, Math.round(g2.countries.filter(c => c.alive && c.overlord == null).length / 4));
+    const any = g2.countries.some(c => c.alive && influencesOver(g2, c.id).length);
+    // The ambition to become a great power measures against the same ranking: right after a quarter's ranking, no
+    // nation left outside stands above 100%, and every great power stands at 100% or more of the least of them.
+    refreshSpheres(g2); g2._jgpMonth = -1;
+    const outside = g2.countries.filter(c => c.alive && c.overlord == null && !isGreatPower(g2, c.id)).map(c => journalPowerRatio(g2, c));
+    const inside = greatPowers(g2).map(id => journalPowerRatio(g2, g2.countries[id]));
+    const ratio = { out: Math.max(...outside), in: Math.min(...inside), near: outside.filter(v => v > 0.8).length };
+    return { before: before.total, debt, sum: +sum.toFixed(6), raw: +inf.raw.toFixed(6), total: inf.total, size: inf.size, sizeOk, patron, P: P.id, inSphere, gpN: gp.length, n, held: held.length,
+      withP: withP && withP.w, why: withP && withP.why, withPnoAlly: withPnoAlly && withPnoAlly.w, defend: defend && defend.why, stake, saved, tv, gp2, n2, any, ratio, bad: __sane(g2) };
+  })()`);
+  assert(r.debt > 20, 'a debt of a fifth of the output to one power gives it a strong hold: ' + r.debt);
+  assert(r.sum === r.raw && r.total > r.before, 'influence is the sum of its parts: ' + [r.sum, r.raw, r.total, r.before]);
+  assert(r.sizeOk, 'a smaller nation has no influence over a larger one');
+  assert(r.patron === r.P && r.inSphere, 'a nation held by debt, trade, alliance and a kindred government is in that power\'s sphere');
+  assert(r.gpN === r.n && r.held === r.n, 'great powers are as many as before (a quarter, at least three): ' + [r.gpN, r.n, r.held]);
+  assert(r.withP > 0 && r.withPnoAlly > 0, 'a client wants to stand by its patron in a war, even without an alliance: ' + [r.withP, r.withPnoAlly]);
+  assert(r.defend && /sphere/.test(r.defend), 'a patron comes to the defence of a client that is losing: ' + r.defend);
+  assert(r.stake === 1, "a client is the patron's stake when it asks for a loan");
+  assert(r.saved, 'spheres and great powers travel in saves');
+  assert(r.tv > 0 && r.any, 'the trade table fills from the real weekly flows, and influence follows');
+  assert(r.gp2 === r.n2, 'a running world keeps the same number of great powers: ' + [r.gp2, r.n2]);
+  assert(r.ratio.out <= 1 + 1e-9 && r.ratio.in >= 1 - 1e-9, 'the great-power ambition measures against the ranking that seats great powers: ' + JSON.stringify(r.ratio));
+  assert(!r.bad.length, r.bad.join('; '));
 });
 
 let failed = 0;

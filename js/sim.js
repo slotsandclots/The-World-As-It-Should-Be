@@ -281,6 +281,38 @@ function armyManpower(game, c) {
     workforce: (N.laborers || 0) + (N.workers || 0), mobilized: !!c.mobilized };
 }
 
+// Men who join the army at once (an event folds militias into the regiments, a bequest raises barracks, new
+// ships need crews): they come out of the provinces' people, the jobless laborers and workers first and then the
+// peasants, as the recruiting in economy.js takes them, and the army grows only by the men who were found.
+// No province gives more than a twentieth of its peasants. Returns the men enlisted.
+function enlistMen(game, c, n) {
+  if (!(n > 0) || !c || !c.alive) return 0;
+  const ps = game.world.provinces.filter(p => p.owner === c.id && p.pops);
+  const N = c.econ && c.econ.N;
+  const idle = (p, t) => typeof joblessOf === 'function' ? joblessOf(p, t) : 0;
+  // Each pool: the men a province can give from each class. The jobless first, shared out by how many each
+  // province has, then the peasants the same way.
+  const pools = [p => ({ laborers: idle(p, 'laborers'), workers: idle(p, 'workers') }), p => ({ peasants: p.pops.peasants * 0.05 })];
+  let left = n;
+  for (const pool of pools) {
+    if (left <= 0) break;
+    const avail = ps.map(pool), total = avail.reduce((s, a) => s + Object.values(a).reduce((x, y) => x + y, 0), 0);
+    if (!(total > 0)) continue;
+    const share = Math.min(1, left / total);
+    ps.forEach((p, i) => {
+      for (const t in avail[i]) {
+        const k = Math.min(avail[i][t] * share, p.pops[t]);
+        if (!(k > 0)) continue;
+        p.pops[t] -= k; p.pops.soldiers += k; left -= k;
+        if (N) { N[t] -= k; N.soldiers = (N.soldiers || 0) + k; }
+      }
+    });
+  }
+  const got = n - Math.max(0, left);
+  c.army += got;
+  return got;
+}
+
 // The Army row's explanation: the men serving against those wanted, and where recruits come from.
 function manpowerTip(game, c) {
   const M = armyManpower(game, c);
@@ -528,7 +560,12 @@ function tickCountry(game, c) {
   // jobless first, then the peasants, and under mobilization working laborers and workers too), and the
   // army follows the soldiers really serving, so a build-up is only as fast as the men come in.
   c.armyWant = armyTarget(c);
-  const men = c.econ && c.econ.N && c.econ.N.soldiers > 0 ? c.econ.N.soldiers : c.army;
+  let men = c.econ && c.econ.N && c.econ.N.soldiers > 0 ? c.econ.N.soldiers : c.army;
+  // Soldiers the state sent home this month (standing down after a war, a budget cut, a new regime; economy.js)
+  // are out of the army at once: it loses them as far as it counted them, and does not go on carrying men who
+  // are back on the land.
+  const sent = (c.econ && c.econ.discharged) || 0;
+  if (sent > 0 && men > sent) { c.army = Math.max(Math.min(c.army, men - sent), c.army - sent); men -= sent; }
   // The army grows toward what the state wants at the pace it always has, while recruits enlist at the same pace
   // (economy.js, JOBLESS.RECRUIT); where the men are not there (too few peasants, no call-up) it cannot outgrow
   // them, and an army larger than its enlisted men (a split in a civil war, foreign volunteers) dwindles to them.
@@ -1761,6 +1798,8 @@ const SYSTEMS = [
   { id: 'faith', every: RHYTHM.MONTH, run(game) { if (typeof tickFaith === 'function') tickFaith(game); } },
   // Who trades with whom: accounting on this month's trade, read before any bloc membership changes (tradeflows.js).
   { id: 'tradeflows', every: RHYTHM.WEEK, run(game) { if (typeof tickTradeFlows === 'function') tickTradeFlows(game); } },
+  // Each week's trade folded into the table of who trades with whom that spheres of influence read (spheres.js).
+  { id: 'sphereTrade', every: RHYTHM.WEEK, run(game) { if (typeof tickSphereTrade === 'function') tickSphereTrade(game); } },
   // The way each flow's goods travel, its distance, days and carriage: accounting on the trade flows (freight.js).
   { id: 'freight', every: RHYTHM.MONTH, run(game) { if (typeof tickFreight === 'function') tickFreight(game); } },
   { id: 'universities', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickUniversities(game, c); } },
@@ -1776,6 +1815,8 @@ const SYSTEMS = [
   { id: 'subjects', every: RHYTHM.MONTH, run: game => tickSubjects(game) },
   { id: 'empire', every: RHYTHM.MONTH, run: game => aiEmpire(game) },
   { id: 'blocs', every: RHYTHM.MONTH, run: game => tickBlocs(game) },
+  // Each quarter: spheres of influence from debts, trade, pacts, ideas, kinship and memory, and the great powers they help earn (spheres.js).
+  { id: 'spheres', every: 3 * RHYTHM.MONTH, run(game) { if (typeof refreshSpheres === 'function') refreshSpheres(game); } },
   { id: 'federal', every: RHYTHM.MONTH, run: game => tickFederal(game) },
   { id: 'civilwars', every: RHYTHM.MONTH, run(game) { if (typeof tickCivilWars === 'function') tickCivilWars(game); } },
   { id: 'reparations', every: RHYTHM.MONTH, run: game => tickReparations(game) },
@@ -2448,7 +2489,7 @@ const SAVE_VERSION = 3;
 
 function serializeGame(game) {
   return JSON.stringify({
-    v: SAVE_VERSION, seed: game.seed, opts: game.opts, month: game.month, week: game.week == null ? null : game.week, startYear: game.startYear, era: game.era,
+    v: SAVE_VERSION, keys: { g: GOOD_KEYS, p: POP_KEYS }, seed: game.seed, opts: game.opts, month: game.month, week: game.week == null ? null : game.week, startYear: game.startYear, era: game.era,
     countries: game.countries, wars: game.wars, log: game.log.slice(-300), player: game.player,
     nextWarId: game.nextWarId, truces: game.truces, rng: game.rng.getState(),
     owners: game.world.provinces.map(p => p.owner),
@@ -2469,7 +2510,7 @@ function serializeGame(game) {
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
     embargoes: game.embargoes || undefined, blockades: game.blockades || undefined,
-    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined,
+    chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined, spheres: game.spheres || undefined,
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
     households: typeof householdsForSave === 'function' ? householdsForSave(game) : null,
@@ -2482,14 +2523,80 @@ function serializeGame(game) {
   }, saveReplacer);
 }
 
-// Saves skip transient caches (keys starting with _) and trim float noise.
+// Saves skip transient caches (keys starting with _) and trim float noise. A map over every good, or over
+// every class of pops, in the usual order (prices, supply, demand, imports, a province's pops...) is saved as a
+// list of its values, {"$g": [...]} or {"$p": [...]}, without repeating the names: a nation keeps dozens of these,
+// and the names were an eighth of a save. The save carries the two lists of names it was written with (keys.g,
+// keys.p), and readSave rebuilds the maps from those, not from today's lists: a save written before a good or a
+// class of pops was added, removed or renamed comes back with the goods it had, by name, and the old-save steps
+// in deserializeGame then fill in the rest as they always have.
 function saveReplacer(k, v) {
   if (k.charCodeAt(0) === 95) return undefined;
-  return typeof v === 'number' && !Number.isInteger(v) && isFinite(v) ? +v.toPrecision(6) : v;
+  if (typeof v === 'number') return !Number.isInteger(v) && isFinite(v) ? +v.toPrecision(6) : v;
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const ks = saveMapKeys(v);
+    if (ks) return ks === GOOD_KEYS ? { $g: ks.map(x => v[x]) } : { $p: ks.map(x => v[x]) };
+  }
+  return v;
+}
+
+// GOOD_KEYS or POP_KEYS where the object's keys are exactly those, in that order, with a value for each.
+function saveMapKeys(v) {
+  const ks = Object.keys(v), n = ks.length;
+  const fits = L => {
+    if (n !== L.length) return false;
+    for (let i = 0; i < n; i++) if (ks[i] !== L[i] || v[ks[i]] === undefined || typeof v[ks[i]] === 'function') return false;
+    return true;
+  };
+  return fits(GOOD_KEYS) ? GOOD_KEYS : fits(POP_KEYS) ? POP_KEYS : null;
+}
+
+// A save's text as an object with every map back under its names. Every code that reads a raw save (loading,
+// tests, tools) goes through here. A save from before the compact form has no keys and no lists, and passes
+// through unchanged; a list whose length differs from the names it was saved with is a broken save, not a
+// different game, and stops the load rather than leaving "$g" where the goods should be.
+function readSave(str) {
+  const d = JSON.parse(str);
+  const ks = d && d.keys && typeof d.keys === 'object' ? d.keys : null;
+  const G = ks && Array.isArray(ks.g) ? ks.g : GOOD_KEYS, P = ks && Array.isArray(ks.p) ? ks.p : POP_KEYS;
+  const revive = v => {
+    if (!v || typeof v !== 'object') return v;
+    if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) v[i] = revive(v[i]); return v; }
+    const vk = Object.keys(v);
+    if (vk.length === 1 && (vk[0] === '$g' || vk[0] === '$p') && Array.isArray(v[vk[0]])) {
+      const L = vk[0] === '$g' ? G : P, a = v[vk[0]];
+      if (a.length !== L.length) throw new Error('This save is damaged: a list of ' + a.length + ' values where its ' + L.length + ' ' + (L === G ? 'goods' : 'classes of people') + ' should be.');
+      const o = {};
+      for (let i = 0; i < L.length; i++) o[L[i]] = revive(a[i]);
+      return o;
+    }
+    for (const k of vk) v[k] = revive(v[k]);
+    return v;
+  };
+  revive(d);
+  if (ks) delete d.keys;
+  return d;
+}
+
+// The same for JSON.parse(text, saveReviver), kept for code that reads a save this game has just written: it
+// can only use today's lists, so it refuses a list of another length instead of guessing. readSave is the way to
+// read any other save.
+function saveReviver(k, v) {
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const vk = Object.keys(v);
+    if (vk.length === 1 && (vk[0] === '$g' || vk[0] === '$p') && Array.isArray(v[vk[0]])) {
+      const L = vk[0] === '$g' ? GOOD_KEYS : POP_KEYS, a = v[vk[0]];
+      if (a.length !== L.length) throw new Error('This save was written with other goods or classes of people: read it with readSave.');
+      const o = {};
+      for (let i = 0; i < L.length; i++) o[L[i]] = a[i];
+      return o;
+    }
+  }
+  return v;
 }
 
 function deserializeGame(str) {
-  const d = JSON.parse(str);
+  const d = readSave(str);
   if (d.v !== SAVE_VERSION) throw new Error('This save comes from an older version of the game and cannot be loaded.');
   const world = generateWorld(d.seed, d.opts);
   world.provinces.forEach((p, i) => {
@@ -2577,7 +2684,7 @@ function deserializeGame(str) {
     playerMonths: d.playerMonths, worldMarket: d.worldMarket, cultures: d.cultures || null, faiths: d.faiths || null, families: d.families || null, nextCharId: d.nextCharId || 1,
     flags: d.flags || {}, scheduled: d.scheduled || [], campaign: d.campaign || null, reparations: d.reparations || [],
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
-    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [], linesSeeded: d.linesSeeded || undefined, freightKm: d.freightKm || undefined, changes: typeof changesFromSave === 'function' ? changesFromSave(d.changes) : null,
+    chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [], linesSeeded: d.linesSeeded || undefined, freightKm: d.freightKm || undefined, spheres: d.spheres || undefined, changes: typeof changesFromSave === 'function' ? changesFromSave(d.changes) : null,
     kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
     households: typeof householdsFromSave === 'function' ? householdsFromSave(d.households) : null,
     biz: d.biz || null,
