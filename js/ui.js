@@ -288,7 +288,7 @@ function tipHtml(key) {
         h += `<div class="tt-row"><span>Trade openness / tariff</span><span>${pct(bd.tau)} / ${pct(bd.tariff)}</span></div>`;
         const ch = typeof goodChain === 'function' ? goodChain(gk) : null;
         if (ch) {
-          const svc = ch.local && BUILDINGS[PRODUCER_OF[gk]];
+          const svc = ch.local && !BUILDINGS[PRODUCER_OF[gk]].power && BUILDINGS[PRODUCER_OF[gk]];
           const made = svc ? Object.keys(svc.jobs).filter(k => k !== 'capitalists').map(k => POP_TYPES[k].name.toLowerCase()).join(' and ') + "'s work" + (ch.from.length ? ', with ' + ch.from.join(', ').toLowerCase() : '') : ch.from.length ? ch.from.join(', ') : ch.res ? ch.res.toLowerCase() : 'the land';
           const uses = [...ch.usedBy, ...ch.tiers.map(t => `people (${t} needs)`), ...(ch.state ? ['construction'] : [])];
           h += `<div class="tt-row"><span>Made from</span><span>${esc(made)}</span></div>`;
@@ -1238,7 +1238,7 @@ const UI = {
       case 'posture': { const r = setPosture(g, +ds.war, ds.p); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'mobilize': { const r = setMobilized(g, this.player(), ds.on === '1'); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'default': { const pc = this.player(); const r = pc.debt && pc.debt.crisis > 0 ? answerDebtCrisis(g, pc, 'default') : playerDefault(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
-      case 'refaid': { const r = setRefugeeAid(g, this.player(), ds.k, ds.v === 'auto' ? null : ds.v === '1'); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
+      case 'refaid': { const r = setRefugeeAid(g, this.player(), ds.k, ds.v === 'auto' ? null : ds.k === 'refAidKind' ? ds.v : ds.v === '1'); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'refstance': { const r = setRefugeeStance(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'removal': {
         const pc = this.player(), pv = removalPreview(g, pc, ds.k, g.world.provinces[+ds.p], +ds.cu);
@@ -1315,6 +1315,7 @@ const UI = {
       case 'release': this.showReleaseModal(+ds.core); return;
       case 'coalition': { const r = coalitionAction(g, ds.p, ds.a); this.track('coalition:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'expedition': { const r = sendExpedition(g, +ds.prov, ds.size); this.track('expedition:' + ds.size, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'reinforcegarrison': { const r = reinforceGarrison(g, +ds.prov); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'recallgarrison': { const r = withdrawGarrison(g, +ds.prov, +ds.share); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'buildline': { const r = orderLine(g, ds.kind, +ds.prov); this.track('buildline:' + ds.kind, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'designate': { const r = setDesignation(g, +ds.prov, ds.key || null); this.track('designate:' + (ds.key || 'none'), r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }

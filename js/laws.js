@@ -611,6 +611,9 @@ function mandateParts(game, c) {
   // National goals pledged and met, or missed (journal.js), fading.
   const jm = typeof journalMandate === 'function' ? journalMandate(game, c) : 0;
   if (Math.abs(jm) >= 0.01) parts.push([jm > 0 ? 'A national goal met' : 'A national goal missed', jm]);
+  // A child on the throne: the regent's decrees carry less weight (houses.js).
+  const rm = typeof regencyMandate === 'function' ? regencyMandate(game, c) : 0;
+  if (rm) parts.push(['A regency: the monarch is a child', rm]);
   return parts;
 }
 

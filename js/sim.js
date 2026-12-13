@@ -87,7 +87,7 @@ function clampPolicy(p) {
 function formalName(c) { return federalFormal(c, GOVS[c.gov].formal(c.name, c.provinceCount)); }
 
 function leaderTitle(c) {
-  if (c.gov === 'absMonarchy') return c.leader.female ? 'Queen' : 'King';
+  if (c.gov === 'absMonarchy') return c.regency && c.monarch ? 'Regent' : c.leader.female ? 'Queen' : 'King';
   return GOVS[c.gov].title;
 }
 function leaderLine(c) { return `${leaderTitle(c)} ${c.leader.name}`; }
@@ -701,8 +701,11 @@ function changeGovernment(game, c, newGov, how, opts) {
     // Revolutions are led by dissidents where there are any.
     const dis = how === 'revolution' && (c.dissidents || []).length ? c.dissidents.slice().sort((a, b) => b.popularity - a.popularity)[0] : null;
     if (dis) { c.dissidents = c.dissidents.filter(d => d !== dis); dis.role = 'leader'; c.leader = dis; }
-    else c.leader = makeLeader(game, c);
-  }
+    // A crown proclaimed with no one to seize it goes to the house that wore it (houses.js): the
+    // constitutional monarch, or the head of a deposed house within living memory.
+    else c.leader = (newGov === 'absMonarchy' && typeof crownedLeader === 'function' && crownedLeader(game, c)) || makeLeader(game, c);
+  } else if (newGov === 'absMonarchy' && c.monarch && typeof crownedLeader === 'function') c.leader = crownedLeader(game, c) || c.leader;
+  c.regency = null;
   if (newGov === 'absMonarchy') c.dynasty = c.leader.last;
   if (!opts.keepLeader) c.cabinet = {};
   for (const gen of c.generals || []) gen.loyalty = clamp(gen.loyalty + (g.base.military ? 15 : -5), 0, 100);
@@ -1758,6 +1761,8 @@ const SYSTEMS = [
   { id: 'civilwars', every: RHYTHM.MONTH, run(game) { if (typeof tickCivilWars === 'function') tickCivilWars(game); } },
   { id: 'reparations', every: RHYTHM.MONTH, run: game => tickReparations(game) },
   { id: 'diplomacy', every: RHYTHM.MONTH, run: game => tickDiplomacy(game) },
+  // Great-power crises over a third nation: demands, sides, conferences, back-downs and wars (greatcrises.js).
+  { id: 'gpcrises', every: RHYTHM.MONTH, run(game) { if (typeof tickGreatCrises === 'function') tickGreatCrises(game); } },
   // Other nations ask for loans, arms, mediation, relief and alliances, or press claims (approaches.js).
   { id: 'approaches', every: RHYTHM.MONTH, run(game) { if (typeof tickApproaches === 'function') tickApproaches(game); } },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
@@ -2456,6 +2461,8 @@ function serializeGame(game) {
     biz: game.biz || null,
     bidRs: game.bidRs == null ? undefined : game.bidRs,
     removalRs: game.removalRs == null ? undefined : game.removalRs,
+    crises: game.crises && game.crises.length ? game.crises : undefined, nextCrisisId: game.nextCrisisId || undefined,
+    crisisRs: game.crisisRs == null ? undefined : game.crisisRs,
   }, saveReplacer);
 }
 
@@ -2554,6 +2561,10 @@ function deserializeGame(str) {
   };
   if (d.bidRs != null) game.bidRs = d.bidRs;
   if (d.removalRs != null) game.removalRs = d.removalRs;
+  // Great-power crises (greatcrises.js); a save from before them has none.
+  game.crises = d.crises || [];
+  if (d.nextCrisisId != null) game.nextCrisisId = d.nextCrisisId;
+  if (d.crisisRs != null) game.crisisRs = d.crisisRs;
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;
   // Goods and resources added since the save was made (14l).

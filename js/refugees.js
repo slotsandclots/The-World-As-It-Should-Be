@@ -316,14 +316,17 @@ function refugeesReturn(game, contested) {
     if (!p.refugees) continue;
     for (const k in p.refugees) {
       const rec = p.refugees[k], home = provs[parseInt(k, 10)], nat = rec[1];
-      rec[0] -= rec[0] * perYear(R.SETTLE);
+      // War refugees whose host promised a donor to send them home (refugee aid with terms) may not settle,
+      // and go home faster once their province is at peace.
+      const sent = !rec[2] && p.owner >= 0 && refugeesSentHome(game, game.countries[p.owner], nat);
+      if (!sent) rec[0] -= rec[0] * perYear(R.SETTLE);
       // The persecuted (flag 1) stay away while the persecution lasts; the expelled (flag 2) go home only if
       // their province has passed to their kin state.
       const hounded = rec[2] === 1 ? home.owner >= 0 && game.countries[home.owner].laws && game.countries[home.owner].laws.citizenship === 'persecution'
         : rec[2] === 2 ? home.owner !== nat
         : rec[2] === 3 ? home.owner >= 0 && faithHounds(game.countries[home.owner]) && game.countries[home.owner].faith !== rec[3] : false;
       if (!hounded && !contested[home.id] && home.occ == null && home.owner >= 0 && home.pops && p.owner >= 0) {
-        const n = rec[0] * perYear(home.owner === nat ? R.HOME : R.LOST);
+        const n = rec[0] * perYear(home.owner === nat ? R.HOME * (sent ? REFUGEE_AID.HOME : 1) : R.LOST);
         // They come out of the shelter's ordinary classes, in proportion, and go home to their trades.
         const tot = R.CLASSES.reduce((s, t) => s + (p.pops[t] || 0), 0);
         if (n > 1 && tot > n * 4) {
@@ -424,6 +427,8 @@ function tickRefugees(game) {
     }
     c._ref = null;
   }
+  // Gifts under way (in kind, or with terms) arrive month by month; the yearly appeal follows.
+  tickRefugeePledges(game);
   if (game.month % 12 === 0) tickRefugeeAid(game);
 }
 
@@ -454,6 +459,7 @@ function refugeeNews(game, flows) {
   }
 }
 
+
 // Populations in motion, next step: an aid appeal for refugees. Once a year a country sheltering many
 // refugees (REFUGEE_AID.AT of its people) may appeal to the world for help with their keep: a share of a
 // basic food basket a year for every refugee. Countries at peace with it and on fair terms answer, each by
@@ -466,33 +472,250 @@ function refugeeNews(game, flows) {
 // Donors earn the host's goodwill (relations). The player chooses whether to appeal and whether to give on
 // the Peoples card; AI countries appeal unless proud strongmen with strong nationalists, and give unless in
 // a debt crisis or short of foreign currency.
+//
+// Aid in kind and with conditions (the step after). A donor may send goods instead of money: grain and
+// clothing (REFUGEE_AID_KIND.GOODS), drawn first from its strategic stockpile and the rest bought on its own
+// market with its treasury, with the carriage bought from its own carriers, shipped month by month for a
+// year. The goods leave the donor's market (its grain dearer, its farmers and carters paid; no foreign
+// currency is needed, so a country short of it can still give) and come onto the host's market as the
+// refugees' own rations, which they eat or trade for the rest of what they need: the camps are fed without
+// bidding up the host's bread, and the host's farmers feel the cheaper grain. A donor may also attach terms
+// that serve its own interests (REFUGEE_AID_TERMS): keep the border open to them (a donor whose own door is
+// shut), send them home when the fighting ends (the country they fled, its friends and their kin), or
+// condemn the country they fled (its enemies). The host accepts or refuses by its own interests (the player
+// chooses on the Peoples card). Aid with terms comes month by month and stops if the terms are broken; a
+// refusal costs the gift and some goodwill, a broken promise more, and both are remembered (chronicle.js).
 const REFUGEE_AID = {
   AT: 0.015,   // refugees as a share of the host's people before it appeals
   KEEP: 0.3,   // share of a basic food basket a year asked for each refugee
   CAP: 0.002,  // most a donor gives in a year, as a share of its output
   RESENT: 0.5, // share of the native-born's resentment lifted when the whole keep is paid from abroad
   REL: 6,      // relations a donor gains with the host for a gift of a tenth or more of what it asked
+  REFUSED: 3,  // relations a donor loses with a host that refuses its terms
+  BROKEN: 10,  // ... with a host that breaks them
+  CONDEMN: 25, // relations a host loses with the country the refugees fled when it condemns it (as a denunciation)
+  HOME: 2,     // how much faster refugees go home once their province is at peace, when the host agreed to send them
 };
+const REFUGEE_AID_KIND = {
+  GOODS: { grain: 0.85, clothes: 0.15 }, // what a gift in kind is made of, by value at the donor's prices
+  CARRIAGE: 0.1, // carriage bought from the donor's carriers, as a share of the goods' value
+  MONTHS: 12,    // a gift in kind, or one with terms, is delivered over this many months
+};
+const REFUGEE_AID_TERMS = {
+  open: { name: 'Keep the border open', short: 'keep its border open to the refugees',
+    desc: 'The border stays open to every refugee for as long as the aid comes. Asked by donors whose own door is shut, who would rather the refugees stay where they are.' },
+  home: { name: 'Send them home', short: 'send the refugees home once the fighting there ends',
+    desc: 'The refugees from the country they fled may not settle, and are sent home twice as fast once their province is at peace. Asked by the country they fled, its friends, and their kin.' },
+  condemn: { name: 'Condemn the country they fled', short: 'condemn the country the refugees fled',
+    desc: 'A public condemnation of the country the refugees fled, which it remembers as a denunciation. Asked by its enemies.' },
+};
+
 function refugeeAppeals(game, c) {
   if (c.refAppeal != null) return !!c.refAppeal;
   const nat = c.movements && c.movements.nationalist ? c.movements.nationalist.support : 0;
   return !(c.ideo && c.ideo.auth > 0.5 && nat > 15);
 }
+// Money, or goods: the player's choice, or what a donor's own market and purse point to. A country that sells
+// grain abroad gives grain (its farmers are glad of the custom); one without foreign currency to spare (less than
+// ten years of its largest gift) gives goods bought at home or drawn from its stockpile; the rest give money.
+function refugeeAidKind(game, d) {
+  if (d.refAidKind === 'money' || d.refAidKind === 'goods') return d.refAidKind;
+  const E = d.econ;
+  if (!E) return 'money';
+  const sells = (E.exports && E.exports.grain || 0) > (E.imports && E.imports.grain || 0) * 2 && (E.exports.grain || 0) > 0;
+  const spare = (E.reserves || 0) >= 10 * (d.gdpNom || d.gdp || 0) * REFUGEE_AID.CAP;
+  return sells || !spare ? 'goods' : 'money';
+}
 function refugeeGives(game, d) {
   if (d.refGive != null) return !!d.refGive;
-  return !(d.debt && d.debt.crisis > 0) && ((d.econ && d.econ.reserves) || 0) > 0;
+  if (d.debt && d.debt.crisis > 0) return false;
+  return ((d.econ && d.econ.reserves) || 0) > 0 || refugeeAidKind(game, d) === 'goods';
 }
+// The terms a donor attaches, from its own interests (or none, if the player gives without strings).
+function refugeeAidTermsFor(game, d, h, origin, refCult) {
+  if (d.refTerms === false) return null;
+  if (origin && d === origin) return 'home';
+  // Its enemies ask the host to condemn it, where the host is no friend of it and might (refugeeTermsAccepted).
+  if (origin && origin.alive && (warBetween(game, d.id, origin.id) || relation(game, d.id, origin.id) < -30) && !warBetween(game, h.id, origin.id)
+    && !(h.allies || []).includes(origin.id) && relation(game, h.id, origin.id) <= 30) return 'condemn';
+  if (origin && origin.alive && ((d.allies || []).includes(origin.id) || relation(game, d.id, origin.id) > 50 || (refCult != null && d.culture === refCult))) return 'home';
+  if (refugeeStance(game, d) === 'close') return 'open';
+  return null;
+}
+// Whether a host takes the terms: the player's choice, or its own interests weighed against all that is offered
+// on them (share: of what it asked).
+function refugeeTermsAccepted(game, h, d, terms, share, origin) {
+  if (h.refTermsOk != null) return !!h.refTermsOk;
+  const nat = h.movements && h.movements.nationalist ? h.movements.nationalist.support : 0, auth = (h.ideo && h.ideo.auth) || 0;
+  if (terms === 'open') {
+    // A border closed for good (the player's own choice) is not traded for aid.
+    if (h.refugeeStance && h.refugeeStanceUntil == null && h.refugeeStance !== 'admit') return false;
+    if (refugeeStance(game, h) === 'admit') return true;
+    return share >= 0.1 && !(auth > 0.4 && nat > 10) && (h.refShare || 0) < REFUGEES.BURDEN * 2;
+  }
+  if (terms === 'home') {
+    // A liberal government short of hands keeps them; anyone else is glad to see them go home.
+    const u = (h.econ && h.econ.unemployment) || 0;
+    return !(u < 0.02 && auth < 0);
+  }
+  if (terms === 'condemn') {
+    if (!origin || !origin.alive) return false;
+    if ((h.allies || []).includes(origin.id) || relation(game, h.id, origin.id) > 30) return false;
+    // Not a country it fears: one with an army twice its own.
+    return !((origin.army || 0) > 2 * Math.max(1, h.army || 0));
+  }
+  return false;
+}
+// Whether the host still keeps the terms it took.
+function refugeeTermsKept(game, h, P) {
+  if (P.t === 'open') return refugeeStance(game, h) === 'admit';
+  if (P.t === 'condemn') return !(h.allies || []).includes(P.o);
+  return true;
+}
+// Has this host agreed to send home the refugees of this nation (refugeesReturn)?
+function refugeesSentHome(game, h, nat) { return !!(h && h.refHome && h.refHome[nat] > game.month); }
+
 // What a host asks for in a year, in billions.
 function refugeeAidNeed(c) { return yearlyOf((c.refHosted || 0) * ((c.econ && c.econ.cost && c.econ.cost.basic) || 0.12)) * REFUGEE_AID.KEEP / 1e6; }
 // Share of the refugees' keep paid from abroad in the last year (0-1), which softens the resentment.
 function refugeeAidCover(c) { return c.refAidCover || 0; }
 function setRefugeeAid(game, c, key, v) {
-  if (key !== 'refAppeal' && key !== 'refGive') return { ok: false, msg: 'Unknown choice.' };
+  if (key === 'refAidKind') {
+    c.refAidKind = v === 'money' || v === 'goods' ? v : null;
+    return { ok: true, msg: c.refAidKind === 'goods' ? 'Our refugee aid goes as grain and clothing, bought at home.' : c.refAidKind === 'money' ? 'Our refugee aid goes as money, from the treasury and our foreign reserves.' : 'Our refugee aid goes as our market and purse point.' };
+  }
+  if (key !== 'refAppeal' && key !== 'refGive' && key !== 'refTerms' && key !== 'refTermsOk') return { ok: false, msg: 'Unknown choice.' };
+  // Strings on our own gifts: none, or as our interests point (never forced on).
+  if (key === 'refTerms') { c.refTerms = v === false ? false : null; return { ok: true, msg: c.refTerms === false ? 'We give without strings.' : 'We attach terms to our aid as our interests point.' }; }
   c[key] = v == null ? null : !!v;
   const what = key === 'refAppeal' ? (v == null ? 'We appeal for refugee aid as our politics point' : v ? 'We will appeal for aid when we shelter many refugees' : 'We will not ask the world for refugee aid')
-    : (v == null ? 'We answer refugee appeals as our politics and purse point' : v ? 'We will answer appeals for refugee aid' : 'We will refuse appeals for refugee aid');
+    : key === 'refGive' ? (v == null ? 'We answer refugee appeals as our politics and purse point' : v ? 'We will answer appeals for refugee aid' : 'We will refuse appeals for refugee aid')
+    : (v == null ? 'We weigh the terms on aid as our interests point' : v ? 'We will take the terms donors attach to their aid' : 'We will refuse aid that comes with terms');
   return { ok: true, msg: what + '.' };
 }
+
+// Where a host's refugees from abroad are ([province, people] with laborers to hold their savings), how many,
+// and from which nations.
+function refugeePlaces(game, h) {
+  let N = 0;
+  const places = [], from = {}, cult = {};
+  for (const p of game.world.provinces) {
+    if (p.owner !== h.id || !p.refugees) continue;
+    let n = 0;
+    for (const k in p.refugees) {
+      const rec = p.refugees[k];
+      if (rec[1] === h.id) continue;
+      n += rec[0]; from[rec[1]] = (from[rec[1]] || 0) + rec[0];
+      if (rec[3] != null) cult[rec[3]] = (cult[rec[3]] || 0) + rec[0];
+    }
+    if (n > 0 && (p.pops.laborers || 0) >= 1) { places.push([p, n]); N += n; }
+  }
+  return { places, N, from, cult };
+}
+// Money (in game units, not billions) into the refugees' hands, shared by where they are.
+function refugeesReceive(places, N, money) {
+  if (!(money > 0) || !(N > 0)) return;
+  for (const [p, n] of places) { p.wealth = p.wealth || {}; p.wealth.laborers = (p.wealth.laborers || 0) + money * (n / N) / p.pops.laborers; }
+}
+function refugeeAidStats(game) {
+  return (game.stats.refAid = game.stats.refAid || { appeals: 0, money: 0, goods: 0, grain: 0, offered: {}, accepted: {}, refused: 0, broken: 0, stopped: 0 });
+}
+
+// One month of a gift delivered (a pledge in kind or with terms): money from the treasury and reserves, or
+// goods from the donor's stockpile and market shipped to the host's, and their worth into the refugees' hands.
+// Returns what it cost the donor this month, in billions.
+function deliverRefugeeAid(game, h, P, where) {
+  const d = game.countries[P.d], K = REFUGEE_AID_KIND;
+  P.left = countdown(P.left);
+  if (!d || !d.alive || !d.econ || !h.alive || !h.econ || warBetween(game, d.id, h.id)) { P.left = 0; return 0; }
+  const v = perYear(P.amt);
+  const W = where || refugeePlaces(game, h);
+  if (P.k === 'money') {
+    const amt = Math.min(v, Math.max(0, d.econ.reserves || 0));
+    if (!(amt > 0)) return 0;
+    adjustTreasury(game, d, -amt);
+    d.econ.reserves -= amt; h.econ.reserves += amt;
+    refugeesReceive(W.places, W.N, amt * 1e6);
+    P.paid = (P.paid || 0) + amt;
+    refugeeAidStats(game).money += amt;
+    return amt;
+  }
+  // Goods: each good's share of this month's gift, from the stockpile first, the rest bought at home.
+  const DE = d.econ, HE = h.econ;
+  let cost = 0, worth = 0;
+  for (const g in K.GOODS) {
+    const pd = (DE.prices && DE.prices[g]) || GOODS[g].base, ph = (HE.prices && HE.prices[g]) || GOODS[g].base;
+    const q = v * 1e6 * K.GOODS[g] / pd;
+    const held = (DE.stockpile && DE.stockpile[g]) || 0, fromStock = Math.min(held, q);
+    if (fromStock > 0) DE.stockpile[g] = held - fromStock;
+    const bought = (q - fromStock) * pd;
+    if (bought > 0) { DE.aidBuy = DE.aidBuy || {}; DE.aidBuy[g] = (DE.aidBuy[g] || 0) + rateOf(bought); }
+    cost += bought;
+    // Shipped: on the host's market next month as the refugees' rations, worth what they fetch there.
+    HE.aidIn = HE.aidIn || {}; HE.aidIn[g] = (HE.aidIn[g] || 0) + rateOf(q);
+    worth += q * ph;
+    if (g === 'grain') { P.grain = (P.grain || 0) + q; refugeeAidStats(game).grain += q; }
+  }
+  // The carriage, paid to the donor's own carters and shippers.
+  const carry = v * 1e6 * K.CARRIAGE;
+  DE.aidBuy = DE.aidBuy || {}; DE.aidBuy.transport = (DE.aidBuy.transport || 0) + rateOf(carry);
+  cost += carry;
+  adjustTreasury(game, d, -cost / 1e6);
+  refugeesReceive(W.places, W.N, worth);
+  P.paid = (P.paid || 0) + cost / 1e6;
+  refugeeAidStats(game).goods += cost / 1e6;
+  return cost / 1e6;
+}
+
+// Monthly: the gifts under way. A gift whose terms the host has broken stops, and the donor remembers.
+function tickRefugeePledges(game) {
+  for (const h of game.countries) {
+    if (!h.refPledges || !h.refPledges.length) continue;
+    if (!h.alive) { h.refPledges = []; continue; }
+    const W = refugeePlaces(game, h);
+    for (const P of h.refPledges) {
+      if (!(P.left > 0)) continue;
+      const d = game.countries[P.d];
+      if (P.t && d && d.alive && !refugeeTermsKept(game, h, P)) { refugeeTermsBroken(game, h, d, P); continue; }
+      // Nobody left to feed: the gift stops (the donor keeps the rest).
+      if (!(W.N > 0)) { P.left = 0; refugeeAidStats(game).stopped++; continue; }
+      deliverRefugeeAid(game, h, P, W);
+    }
+    h.refPledges = h.refPledges.filter(P => P.left > 0);
+  }
+  for (const c of game.countries) if (c.refHome) {
+    for (const k in c.refHome) if (!(c.refHome[k] > game.month)) delete c.refHome[k];
+    if (!Object.keys(c.refHome).length) delete c.refHome;
+  }
+}
+
+// The terms of a gift taken: the border held open, the refugees bound for home, or the country they fled condemned.
+function refugeeTermsTaken(game, h, d, terms, origin) {
+  const until = game.month + REFUGEE_AID_KIND.MONTHS;
+  if (terms === 'open') {
+    if (h.refugeeStanceUntil == null) h.refugeeStancePrev = h.refugeeStance || null;
+    h.refugeeStance = 'admit';
+    h.refugeeStanceUntil = Math.max(h.refugeeStanceUntil || 0, until);
+  } else if (terms === 'home' && origin) {
+    h.refHome = h.refHome || {};
+    h.refHome[origin.id] = Math.max(h.refHome[origin.id] || 0, until);
+  } else if (terms === 'condemn' && origin) {
+    addRel(game, h.id, origin.id, -REFUGEE_AID.CONDEMN);
+    if (typeof chronicle === 'function') chronicle(game, 'denounced', [h.id, origin.id], 0.5);
+    logNews(game, `${h.name} condemns ${origin.name} for the refugees it shelters, at the urging of ${d.name}.`, 'info', [h.id, origin.id, d.id]);
+  }
+}
+function refugeeTermsBroken(game, h, d, P) {
+  P.left = 0;
+  addRel(game, d.id, h.id, -REFUGEE_AID.BROKEN);
+  if (typeof chronicle === 'function') chronicle(game, 'aidBroken', [h.id, d.id], 0.5, { terms: P.t });
+  refugeeAidStats(game).broken++;
+  const T = REFUGEE_AID_TERMS[P.t];
+  logNews(game, `${d.name} stops its aid for the refugees in ${h.name}: ${h.name} promised to ${T.short} and did not.`, isPlayer(game, h) || isPlayer(game, d) ? 'bad' : 'info', [d.id, h.id]);
+  if (isPlayer(game, h)) notify(game, 'Aid Withdrawn', `We promised ${d.name} to ${T.short}, and broke our word. Its aid for the refugees stops, and ${d.name} will remember it.`);
+  if (isPlayer(game, d)) notify(game, 'Our Aid Stopped', `${h.name} promised to ${T.short} in return for our aid, and broke its word. We have stopped what was still to come.`);
+}
+
 function tickRefugeeAid(game) {
   const R = REFUGEE_AID, alive = game.countries.filter(o => o.alive && o.econ);
   for (const c of game.countries) c.refAidCover = 0;
@@ -500,47 +723,99 @@ function tickRefugeeAid(game) {
     if ((h.refShare || 0) < R.AT || !refugeeAppeals(game, h)) continue;
     const need = refugeeAidNeed(h);
     if (!(need > 0)) continue;
-    // Where the refugees are, and the country most of them fled.
-    let N = 0;
-    const places = [], from = {};
-    for (const p of game.world.provinces) {
-      if (p.owner !== h.id || !p.refugees) continue;
-      let n = 0;
-      for (const k in p.refugees) { const rec = p.refugees[k]; if (rec[1] !== h.id) { n += rec[0]; from[rec[1]] = (from[rec[1]] || 0) + rec[0]; } }
-      if (n > 0 && (p.pops.laborers || 0) >= 1) { places.push([p, n]); N += n; }
-    }
-    let origin = null, most = 0;
-    for (const id in from) if (from[id] > most && game.countries[id]) { most = from[id]; origin = game.countries[id]; }
+    // Where the refugees are, the country most of them fled, and their people.
+    const W = refugeePlaces(game, h);
+    let origin = null, most = 0, refCult = null, mc = 0;
+    for (const id in W.from) if (W.from[id] > most && game.countries[id]) { most = W.from[id]; origin = game.countries[id]; }
+    for (const k in W.cult) if (W.cult[k] > mc) { mc = W.cult[k]; refCult = k; }
+    if (refCult == null && origin) refCult = origin.culture;
+    const S = refugeeAidStats(game);
+    S.appeals++;
     const donors = [];
-    let W = 0;
+    let Wt = 0;
     for (const d of alive) {
-      if (d === h || d === origin || (d.refShare || 0) >= R.AT || warBetween(game, d.id, h.id) || !refugeeGives(game, d)) continue;
+      if (d === h || (d.refShare || 0) >= R.AT || warBetween(game, d.id, h.id) || !refugeeGives(game, d)) continue;
+      // The country they fled gives only to bring its people home, and only once its own wars are over.
+      if (d === origin && (refugeeAidTermsFor(game, d, h, origin, refCult) !== 'home' || (typeof isAtWar === 'function' && isAtWar(game, d.id)))) continue;
       const rel = relation(game, d.id, h.id);
       if (rel < 0) continue;
-      const foe = origin && origin.alive && (warBetween(game, d.id, origin.id) || relation(game, d.id, origin.id) < -30);
+      const foe = origin && origin.alive && d !== origin && (warBetween(game, d.id, origin.id) || relation(game, d.id, origin.id) < -30);
       const w = d.gdp * clamp((rel + 20) / 100, 0, 1) * (1 - 0.5 * Math.max(0, (d.ideo && d.ideo.auth) || 0)) * (foe ? 1.5 : 1);
-      if (w > 0) { donors.push([d, w]); W += w; }
+      if (w > 0) { donors.push([d, w]); Wt += w; }
+    }
+    // What each donor offers, and on what terms.
+    const offers = [], onTerms = {};
+    for (const [d, w] of donors) {
+      const kind = refugeeAidKind(game, d);
+      // Never past its cap; a gift of money never past the foreign currency it holds (it is paid in world money).
+      let amt = Math.min(need * w / Wt, (d.gdpNom || d.gdp) * R.CAP);
+      if (kind === 'money') amt = Math.min(amt, Math.max(0, d.econ.reserves || 0));
+      if (!(amt > 0)) continue;
+      const terms = refugeeAidTermsFor(game, d, h, origin, refCult);
+      offers.push([d, amt, kind, terms]);
+      if (terms) { onTerms[terms] = (onTerms[terms] || 0) + amt; S.offered[terms] = (S.offered[terms] || 0) + 1; }
+    }
+    // The host weighs each kind of terms once, against all that is offered on them, and takes or refuses them.
+    const ok = {};
+    for (const t in onTerms) {
+      ok[t] = refugeeTermsAccepted(game, h, null, t, onTerms[t] / need, origin);
+      if (ok[t]) refugeeTermsTaken(game, h, offers.find(o => o[3] === t)[0], t, origin);
     }
     let got = 0;
-    const gave = [];
-    for (const [d, w] of donors) {
-      // Never past its cap, nor past the foreign currency it holds (a gift abroad is paid in world money).
-      const amt = Math.min(need * w / W, (d.gdpNom || d.gdp) * R.CAP, Math.max(0, d.econ.reserves || 0));
-      if (!(amt > 0)) continue;
-      adjustTreasury(game, d, -amt);
-      d.econ.reserves -= amt; h.econ.reserves += amt;
-      got += amt; gave.push([d, amt]);
-      if (amt > need * 0.1) addRel(game, d.id, h.id, R.REL);
-      d.refAidGiven = { month: game.month, to: h.id, amt };
+    const gave = [], refused = [];
+    for (const [d, amt, kind, terms] of offers) {
+      if (terms && !ok[terms]) {
+        // Refused: no gift, and the donor takes it amiss.
+        refused.push([d, terms]); S.refused++;
+        addRel(game, d.id, h.id, -R.REFUSED);
+        if (typeof chronicle === 'function') chronicle(game, 'aidRefused', [h.id, d.id], 0.3, { terms });
+        continue;
+      }
+      if (terms) S.accepted[terms] = (S.accepted[terms] || 0) + 1;
+      if (kind === 'money' && !terms) {
+        // A gift of money without strings arrives at once, as before.
+        adjustTreasury(game, d, -amt);
+        d.econ.reserves -= amt; h.econ.reserves += amt;
+        refugeesReceive(W.places, W.N, amt * 1e6);
+        S.money += amt;
+      } else {
+        // In kind, or with terms: delivered month by month for a year, this month first.
+        const P = { d: d.id, k: kind, amt, left: REFUGEE_AID_KIND.MONTHS, t: terms || null, o: origin ? origin.id : null, m: game.month };
+        (h.refPledges = h.refPledges || []).push(P);
+        deliverRefugeeAid(game, h, P, W);
+      }
+      got += amt; gave.push([d, amt, kind, terms || null]);
+      if (amt > need * 0.1) {
+        addRel(game, d.id, h.id, R.REL);
+        if (typeof chronicle === 'function') chronicle(game, 'refugeeAid', [d.id, h.id], clamp(amt / need, 0.1, 1) * 0.5, { kind, terms: terms || null });
+      }
+      d.refAidGiven = { month: game.month, to: h.id, amt, kind, terms: terms || null };
     }
-    // The money reaches the refugees: the laborers' savings in the provinces that shelter them.
-    if (got > 0 && N > 0) for (const [p, n] of places) { p.wealth = p.wealth || {}; p.wealth.laborers = (p.wealth.laborers || 0) + got * 1e6 * (n / N) / p.pops.laborers; }
+    if (h.refPledges) h.refPledges = h.refPledges.filter(P => P.left > 0);
     gave.sort((a, b) => b[1] - a[1]);
     h.refAidCover = clamp(got / need, 0, 1);
-    h.refAid = { month: game.month, need, got, donors: gave.slice(0, 4).map(([d, a]) => [d.id, a]), origin: origin ? origin.id : null };
-    const names = gave.slice(0, 3).map(([d]) => d.name).join(', ') + (gave.length > 3 ? ' and others' : '');
-    if (got > 0) logNews(game, `${h.name} appeals for help with the ${fmtPopPlain(h.refHosted)} refugees it shelters; ${names} send $${got.toFixed(2)}B.`, 'info', [h.id, ...gave.slice(0, 3).map(([d]) => d.id)]);
-    if (isPlayer(game, h)) notify(game, 'Aid for the Refugees', got > 0 ? `We appealed for help with the refugees we shelter. ${names} sent $${got.toFixed(2)}B of the $${need.toFixed(2)}B a year their keep costs. It reaches the refugees' hands, and the native-born resent them less while others pay.` : 'We appealed for help with the refugees we shelter, but no one answered.');
-    for (const [d, amt] of gave) if (isPlayer(game, d)) notify(game, 'Refugee Aid Sent', `${h.name} appealed for help with the ${fmtPopPlain(h.refHosted)} refugees it shelters${origin ? ` from ${origin.name}` : ''}. We sent $${amt.toFixed(2)}B from the treasury and our foreign reserves, and ${h.name} will remember it. We can refuse such appeals on the Peoples tab.`);
+    h.refAid = { month: game.month, need, got, donors: gave.slice(0, 4).map(([d, a, k, t]) => [d.id, a, k, t]), refused: refused.slice(0, 4).map(([d, t]) => [d.id, t]), origin: origin ? origin.id : null };
+    refugeeAidNews(game, h, need, got, gave, refused, origin);
   }
+}
+
+function refugeeAidNews(game, h, need, got, gave, refused, origin) {
+  const names = gave.slice(0, 3).map(([d]) => d.name).join(', ') + (gave.length > 3 ? ' and others' : '');
+  const inKind = gave.filter(([, , k]) => k === 'goods').map(([d]) => d.name);
+  const kindNote = !inKind.length ? '' : inKind.length === gave.length ? ', in grain and clothing shipped over the year'
+    : ` (${inKind.slice(0, 2).join(' and ')}${inKind.length > 2 ? ' and others' : ''} in grain and clothing, shipped over the year)`;
+  // The terms in the host's voice ("its border") or the player's ("our border").
+  const say = (t, ours) => ours ? REFUGEE_AID_TERMS[t].short.replace(' its ', ' our ') : REFUGEE_AID_TERMS[t].short;
+  const termsOf = ours => gave.filter(([, , , t]) => t).map(([d, , , t]) => `${d.name}'s terms: to ${say(t, ours)}`);
+  const refusedOf = ours => refused.map(([d, t]) => `${d.name}, which asked ${ours ? 'us' : 'it'} to ${say(t, ours)}`);
+  if (got > 0) logNews(game, `${h.name} appeals for help with the ${fmtPopPlain(h.refHosted)} refugees it shelters; ${names} ${gave.length > 1 ? 'send' : 'sends'} $${got.toFixed(2)}B${kindNote}.${termsOf(false).length ? ' It accepted ' + termsOf(false).slice(0, 2).join('; and ') + '.' : ''}`, 'info', [h.id, ...gave.slice(0, 3).map(([d]) => d.id)]);
+  if (refused.length) logNews(game, `${h.name} turns down aid for its refugees from ${refusedOf(false).slice(0, 2).join(', and from ')}.`, 'info', [h.id, ...refused.slice(0, 2).map(([d]) => d.id)]);
+  if (isPlayer(game, h)) {
+    let t = got > 0 ? `We appealed for help with the refugees we shelter. ${names} pledged $${got.toFixed(2)}B of the $${need.toFixed(2)}B a year their keep costs${kindNote}. It reaches the refugees' hands, and the native-born resent them less while others pay.` : 'We appealed for help with the refugees we shelter, but no aid came.';
+    if (termsOf(true).length) t += ` We accepted ${termsOf(true).join('; and ')}. If we break them, the aid stops and they will remember it.`;
+    if (refused.length) t += ` We turned down the aid of ${refusedOf(true).join('; and of ')}.`;
+    notify(game, 'Aid for the Refugees', t + ' Our answer to terms is on the Peoples tab.');
+  }
+  for (const [d, amt, k, tt] of gave) if (isPlayer(game, d)) notify(game, 'Refugee Aid Sent', `${h.name} appealed for help with the ${fmtPopPlain(h.refHosted)} refugees it shelters${origin ? ` from ${origin.name}` : ''}. We pledged $${amt.toFixed(2)}B${k === 'goods' ? ' in grain and clothing, from our stockpile and bought at home with the treasury, shipped month by month for a year' : tt ? ', paid month by month for a year from the treasury and our foreign reserves' : ' from the treasury and our foreign reserves'}${tt ? `, on condition that it ${say(tt, false)}` : ''}, and ${h.name} will remember it. We can change how we give on the Peoples tab.`);
+  for (const [d, tt] of refused) if (isPlayer(game, d)) notify(game, 'Our Aid Refused', `${h.name} appealed for help with its refugees but would not ${say(tt, false)}, as we asked. We sent nothing. We can give without strings on the Peoples tab.`);
 }
