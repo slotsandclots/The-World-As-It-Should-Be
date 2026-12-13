@@ -240,7 +240,7 @@ function factionLoyaltyParts(game, c, f) {
     add('Economic system of regime', -g.econ * 12);
     if (p.police > 3) add(`Heavy policing (${p.police.toFixed(1)}% GDP)`, -Math.max(0, p.police - 3) * 3);
     add('Economic growth', growthA);
-    add('Lower-class living standard', (E.strataSol.lower - 35) * 0.4);
+    add('Lower-class living standard', (E.strataSol.lower - (strataExpect(c, 'lower') + 5)) * 0.4);
     add('Unemployment', -E.unemployment * 40);
     // Pensions the law promises and the welfare budget does not pay (social-reform laws; interestTargets counts it).
     if (typeof pensionShortOf === 'function') add('Pensions owed and unpaid', -pensionShortOf(c, p) * SOCIAL.SHORT_LOYALTY);
@@ -254,7 +254,7 @@ function factionLoyaltyParts(game, c, f) {
     add(`Infrastructure (${p.infrastructure.toFixed(1)}% GDP)`, (p.infrastructure - 3) * 2);
     add('Corruption', -c.corruption * 0.1);
     add('Economic growth', growthA * 2);
-    add('Upper-class living standard', (E.strataSol.upper - 75) * 0.3);
+    add('Upper-class living standard', (E.strataSol.upper - (strataExpect(c, 'upper') + 5)) * 0.3);
     add(`Tariffs (${Math.round(p.tariff * 100)}%)`, -p.tariff * 10);
   } else if (f === 'clergy') {
     add('Base', 48);
@@ -273,7 +273,7 @@ function factionLoyaltyParts(game, c, f) {
     add(`Education spending (${p.education.toFixed(1)}% GDP)`, (p.education - 4) * 3);
     add(`Policing (${p.police.toFixed(1)}% GDP)`, -p.police * 2.5);
     if (c.emergency) add('State of emergency', -15);
-    add('Middle-class living standard', (E.strataSol.middle - 65) * 0.2);
+    add('Middle-class living standard', (E.strataSol.middle - (strataExpect(c, 'middle') + 15)) * 0.2);
     if (typeof svcTaxPull === 'function') add('Taxes on shopkeepers, professionals and clerks', svcTaxPull(c, p, 'intelligentsia'));
     if (typeof socialShortOf === 'function') add('Schools promised, unfunded', -socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty);
   } else if (f === 'minorities') {
@@ -286,6 +286,9 @@ function factionLoyaltyParts(game, c, f) {
     const pain = economicPain(c);
     for (const xp of (pain.parts[f] || [])) add(xp.label, xp.v);
   }
+  // How far the group's people have moved toward or away from the regime since they started (lived.js).
+  const lived = typeof livedLoyalty === 'function' ? livedLoyalty(c) : null;
+  if (lived && lived[f]) add('What its people have lived through', lived[f]);
   const dem = interestDemand(c, f);
   const unmet = dem ? -Math.min(6, lawPreference(c, dem.cat, dem.opt, f) * 0.35) : 0;
   if (dem) add(`Unmet demand (${LAW_CATS[dem.cat].opts[dem.opt].name})`, unmet);

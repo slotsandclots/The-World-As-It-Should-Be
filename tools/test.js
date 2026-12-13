@@ -12170,6 +12170,9 @@ test('what they have lived through: learned expectations and leanings, switched 
       out.moved = live.some(x => POP_KEYS.some(t => Math.abs(classShift(x, t)[0]) + Math.abs(classShift(x, t)[1]) > 0.02));
       out.loyal = live.every(x => { const v = livedLoyalty(x); return v && FACTION_KEYS.every(f => Number.isFinite(v[f] || 0)); });
       out.view = JSON.stringify(livedView(b.countries[0], 'workers'));
+      // The interest groups' loyalty breakdown (outliner.js) still sums to the simulation's target.
+      out.parts = 0;
+      for (const x of live) { const IT = interestTargets(b, x); for (const f of FACTION_KEYS) out.parts = Math.max(out.parts, Math.abs(factionLoyaltyParts(b, x, f).target - IT.target[f])); }
       // A boom that ends: the best they have known stays above what they have, so they expect more than before.
       const d = live[0], L = d.lived, t = 'workers', e0 = classExpect(d, t);
       L.known[t] = d.econ.solType[t] + 30;
@@ -12194,6 +12197,7 @@ test('what they have lived through: learned expectations and leanings, switched 
   assert(r.boom, 'a boom that ends leaves a class expecting more');
   assert(r.saved && r.oldNone && r.oldOn, 'saves carry the memories, and an older save loads and starts remembering');
   assert(r.sane, 'the world stays sane');
+  assert(r.parts < 1e-6, 'the loyalty breakdown matches interestTargets with learned expectations and leanings: ' + r.parts);
   assert(!/NaN|undefined/.test(r.view), 'the people screen reads it: ' + r.view);
 });
 
