@@ -2,7 +2,8 @@
 // The people screen: the population as people, not only numbers (the owner asked for a dedicated screen
 // with "little tidbits like what's happening in the country, what people desire"). Left: the people at a
 // glance, the talk of the country (voices.js: each line one quantity of the simulation, told in words) and
-// what has lately changed for them (the people's entries of the changes report). Right: each class's
+// what has lately changed for them (the people's entries of the changes report). Right: a few named families
+// to follow through the years (households.js), each class's
 // household budget good by good and what it lacks, what the people want and how many want it, the
 // provinces as places people live, and the peoples and faiths. Read-only on the simulation.
 
@@ -17,10 +18,10 @@ Object.assign(UI, {
   },
 
   viewPeopleScreen(c, g) {
-    const ps = this.ps || (this.ps = { tab: 'families' });
+    const ps = this.ps || (this.ps = { tab: 'folk' });
     const t = (k, label) => `<button class="${ps.tab === k ? 'active' : ''}" data-act="pstab" data-k="${k}">${label}</button>`;
-    const right = ps.tab === 'wants' ? this.psWantsHtml(c, g) : ps.tab === 'places' ? this.psPlacesHtml(c, g) : ps.tab === 'peoples' ? this.peoplesHtml(c, g) + this.societyHtml(c, g) : this.psFamiliesHtml(c, g);
-    return `<div class="gs ps">${this.psLeftHtml(c, g)}<div class="gs-right"><div class="gs-tabs">${t('families', 'Households')}${t('wants', 'What they want')}${t('places', 'Where they live')}${t('peoples', 'Peoples and faiths')}</div>${right}</div></div>`;
+    const right = ps.tab === 'wants' ? this.psWantsHtml(c, g) : ps.tab === 'places' ? this.psPlacesHtml(c, g) : ps.tab === 'peoples' ? this.peoplesHtml(c, g) + this.societyHtml(c, g) : ps.tab === 'families' ? this.psFamiliesHtml(c, g) : this.psFolkHtml(c, g);
+    return `<div class="gs ps">${this.psLeftHtml(c, g)}<div class="gs-right"><div class="gs-tabs">${t('folk', 'Families')}${t('families', 'Households')}${t('wants', 'What they want')}${t('places', 'Where they live')}${t('peoples', 'Peoples and faiths')}</div>${right}</div></div>`;
   },
 
   psLeftHtml(c, g) {
@@ -53,6 +54,43 @@ Object.assign(UI, {
     }
     if (!rows.length) return '';
     return `<div class="gs-box"><div class="gs-sub">Lately</div>${rows.map(r => `<div class="ps-lately small"><span class="muted">${esc(gameDate(g, r.m))}</span> <span class="${r.it.good === true ? 'good' : r.it.good === false ? 'bad' : ''}">${esc(r.it.text)}</span>${r.it.causes && r.it.causes.length ? ` <span class="muted">(${esc(r.it.causes.map(x => x[0].toLowerCase()).join(', '))})</span>` : ''}</div>`).join('')}</div>`;
+  },
+
+  // Families to follow (households.js): a few named households, each a sample of its class in its province.
+  // Who they are, how they live now, and their story, the newest line first.
+  psFolkHtml(c, g) {
+    const list = typeof householdsOf === 'function' ? householdsOf(g, c) : [];
+    if (!list.length) return '<p class="small muted">No families to follow yet: their stories begin with the first month.</p>';
+    const ps = this.ps || {}, open = ps.fam;
+    const person = x => `${esc(x.name)}, ${x.age}`;
+    let h = '<div class="ps-fams">';
+    for (const f of list) {
+      const v = householdView(g, f), all = open === v.id, lines = v.lines.slice().reverse(), shown = all ? lines : lines.slice(0, 6);
+      const kids = v.kids.filter(k => !k.ward), wards = v.kids.filter(k => k.ward);
+      const tell = k => `${person(k)}${k.serving ? ' <span class="warn">(with the army)</span>' : ''}`;
+      const chips = [];
+      if (v.gone) chips.push(`<span class="ps-chip bad">their story ended in ${esc(gameDate(g, v.gone.m))}</span>`);
+      else {
+        if (v.head.serving) chips.push('<span class="ps-chip warn">the head is with the army</span>');
+        if (v.idle != null) chips.push(`<span class="ps-chip bad">out of work ${v.idle < 2 ? 'this month' : v.idle + ' months'}</span>`);
+        if (v.hungry) chips.push('<span class="ps-chip bad">famine</span>');
+        if (v.occupied) chips.push('<span class="ps-chip bad">under occupation</span>');
+        if (v.slum) chips.push('<span class="ps-chip bad">in a slum</span>');
+        chips.push(`<span class="ps-chip">${v.reads ? 'can read' : 'no one reads'}</span>`);
+      }
+      const mood = v.sol == null ? 0 : v.sol - v.expect;
+      h += `<div class="gs-box ps-fam${v.gone ? ' gone' : ''}" data-fam="${v.id}">
+        <div class="ps-card-head"><b>${esc(v.title)}</b><span class="muted small">${esc(v.trade)} · <span class="click" data-act="psprov" data-prov="${v.prov}" title="Show ${esc(v.provName)}">${esc(v.provName)}</span></span></div>
+        <div class="small muted">${esc(v.people)}${v.faith ? ', of ' + esc(v.faith) : ''} · followed since ${esc(gameDate(g, v.since))}</div>
+        ${v.gone ? '' : `<div class="small"><b>${person(v.head)}</b>${v.spouse ? ` and ${v.head.female ? 'her husband' : 'his wife'} ${person(v.spouse)}` : ''}.${kids.length ? ` Children: ${kids.map(tell).join('; ')}.` : ''}${wards.length ? ` ${v.head.female ? 'Her' : 'His'} younger brothers and sisters at home: ${wards.map(tell).join('; ')}.` : ''}</div>
+        <div class="small">${v.idle != null ? `<span class="bad">${esc(v.head.name)} has no wage.</span> ` : ''}${esc(voiceCap(voiceA(VOICE_ONE[v.t] || v.className.toLowerCase())))} ${v.idle != null ? 'in work ' : ''}in ${esc(v.provName)} ${v.t === 'peasants' ? 'lives on a harvest worth' : 'takes home'} <b>${voiceMoney(v.inc)}</b> a month, with ${voiceMoney(v.wealth)} saved; <span class="${mood < -5 ? 'bad' : mood > 5 ? 'good' : 'muted'}" title="Living standard ${v.sol.toFixed(0)}; the class expects ${v.expect}">${mood < -15 ? 'struggling' : mood < -5 ? 'getting by badly' : mood > 15 ? 'thriving' : mood > 5 ? 'comfortable' : 'getting by'}</span>.</div>`}
+        <div class="ps-chips">${chips.join('')}</div>
+        <ul class="ps-voices ps-story">${shown.map(l => `<li class="${l.k || ''}"><span class="muted">${esc(gameDate(g, l.m))}</span> ${esc(l.x)}</li>`).join('')}</ul>
+        ${lines.length > 6 ? `<button class="small ps-more" data-act="psfam" data-id="${v.id}">${all ? 'Show less' : `Their whole story (${lines.length} entries)`}</button>` : ''}
+      </div>`;
+    }
+    h += '</div>';
+    return h + '<p class="small muted gs-legend">Each family is a sample of its class in its province, not a person the game simulates: what happens to it is drawn from what happened to that class there this month, by the real shares (those laid off, those who left the land, those who took to the roads, the war\'s dead, the famine\'s dead, the children who learned to read), and births and deaths come at the province\'s own rates. Following them changes nothing in the world.</p>';
   },
 
   // One card per class: who they are, what a head of them takes home and where it goes, what they lack.
