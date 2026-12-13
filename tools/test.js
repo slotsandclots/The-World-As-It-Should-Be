@@ -636,10 +636,29 @@ test('ruling houses step 3: AI houses make matches on their own, and the player 
       dialog = !!item && item.text.length > 40;
       if (item) { resolveEvent(g, item, 0); dialog = dialog && M.st === 'betrothed'; }
     }
-    return { ai1, sentences, player, dialog, st };
+    // A consort married abroad is rolled for death once a month, by their own house, also once their home
+    // nation is gone and that house lives on in exile (not by the court they live at as well).
+    const K = g.kin;
+    const tie = K.ties.find(t => { const m = K.people[t.mover]; return m && m.died == null && (g.countries[kinHouse(g, m.house).seat] || {}).alive; });
+    let exiled = false, rolls = null;
+    if (tie) {
+      const mover = K.people[tie.mover], home = g.countries[kinHouse(g, mover.house).seat], hostSeat = kinHouse(g, mover.court).seat;
+      const orig = kinDeathChance; let calls = 0;
+      kinDeathChance = (game, p) => { if (p === mover) calls++; return orig(game, p); };
+      const month = () => { calls = 0; mover.health = 100; play(g, 1); return calls; };
+      try {
+        const before = month();
+        const to = g.countries.find(c => c.alive && c.id !== home.id && c.id !== hostSeat) || g.countries[0];
+        for (const p of g.world.provinces) if (p.owner === home.id) transferProvince(g, p.id, to.id);
+        rolls = [before, month(), month()];
+      } finally { kinDeathChance = orig; }
+      exiled = !home.alive && kinHouse(g, mover.house).status === 'deposed' && mover.court != null && rolls.every(n => n === 1);
+    }
+    return { ai1, sentences, player, dialog, exiled, rolls, st };
   })()`);
-  for (const k of ['ai1', 'sentences', 'player', 'dialog']) assert(r[k], k + ' failed: ' + JSON.stringify(r));
+  for (const k of ['ai1', 'sentences', 'player', 'dialog', 'exiled']) assert(r[k], k + ' failed: ' + JSON.stringify(r));
   console.log('    matches in 12 years with five monarchies:', JSON.stringify(r.st));
+  console.log('    a consort\'s death rolls a month, before and after their home nation is annexed:', JSON.stringify(r.rolls));
 });
 
 test('named firms in politics (14b step 3): they lobby on bills with their own cash, pay parties, buy papers, and remember the fight', () => {

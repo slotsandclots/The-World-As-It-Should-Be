@@ -744,8 +744,10 @@ function tickHouses(game, c) {
     for (const p of all) if (p.distant && p.charId == null && rng.chance(kinDeathChance(game, p))) { p.died = game.month; p.cause = null; }
     // Spouses from outside live with them: they age, die and bear children too.
     const people = living.slice();
-    // A spouse from another reigning house is simulated by their own house (matches.js), not here as well.
-    const ownHouse = s => { const x = kinHouse(game, s.house); return !!x && (game.countries[x.seat] || {}).alive; };
+    // A spouse from another house is simulated by their own house (matches.js), not here as well: by its own
+    // tick while its seat stands, and, for a royal house in exile, by housesOfDeadSeat. Only a political house
+    // whose nation is gone (forgotten, never rolled) leaves its consort to the court they live at.
+    const ownHouse = s => { const x = kinHouse(game, s.house); return !!x && (x.kind === 'royal' || !!(game.countries[x.seat] || {}).alive); };
     for (const p of living) { const s = kinPerson(game, p.spouse); if (s && s.died == null && s.house !== h.id && !ownHouse(s)) people.push(s); }
     // Those nearest the throne wait for a match abroad before marrying at home (matches.js).
     const near = h.kind === 'royal' && h.status === 'reigning' && typeof throneOrder === 'function' ? throneOrder(game, h) : null;
