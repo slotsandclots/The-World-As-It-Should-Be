@@ -281,7 +281,7 @@ function spreadStudents(game, c, studyTurn) {
   const edu = clamp((c.policy.education || 0) / SPREAD.STUDY_EDU, 0, 2);
   const n = Math.round(c.pop * (c.sec || 0) * SPREAD.STUDY_RATE * edu);
   if (n < 10) return;
-  R.abroad.push({ at: h.id, n, back: game.month + SPREAD.STUDY_YEARS * 12 });
+  R.abroad.push({ at: h.id, n, back: game.month + SPREAD.STUDY_YEARS * RHYTHM.YEAR });
   apTransfer(game, c, h, n * spreadStudyCost(h) / apPl(h) * apPl(c));
 }
 
