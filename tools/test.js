@@ -9672,6 +9672,13 @@ test('colonies that pay (14f step 4): works, labour regimes and their dead, prof
     const kind = colonyPolicy(g, p.id, 'kind', 'settle');
     for (let m = 0; m < 36 && !(G.settlers > 0 && G.pushed > 0); m++) { tick(g); g.pending.length = 0; }
     const settled = { settlers: G.settlers || 0, pushed: G.pushed || 0, share: (p.cult[c.culture] || 0) - share0 };
+    // They are the nation's own people: the province they leave loses its own culture's people only, and they bring its faith.
+    const src = homeCrowding(g, c, true).p;
+    const cnt = (q, k) => q.pop * (q.cult[k] || 0) / Object.values(q.cult).reduce((x, y) => x + y, 0);
+    const others = q => Object.keys(src.cult).filter(k => k != c.culture).reduce((x, k) => x + cnt(q, k), 0);
+    const pop0 = src ? src.pop : 0, own0 = src ? cnt(src, c.culture) : 0, oth0 = src ? others(src) : 0;
+    if (src) settleColony(g, c, p, G);
+    const leavers = src ? { left: pop0 - src.pop, own: own0 - cnt(src, c.culture), others: oth0 - others(src), faith: Object.keys(src.rel).every(k => p.rel[k] > 0) } : null;
     // A chartered company: founded with the investors' money, it pays the garrison and keeps the colony's works.
     c.laws.citizenship = 'restricted';
     c.econ.investPool += charterCapital(g, c, p, G) * 2;
@@ -9689,7 +9696,7 @@ test('colonies that pay (14f step 4): works, labour regimes and their dead, prof
     const revoked = G.co == null && !(f.charter || []).length && (f.ch.mem || []).some(x => x.k === 'charterRevoked');
     const news = g.log.filter(l => l.text.includes(p.name)).map(l => l.text);
     return { owned, start, refusedBound, wageTaken, yield0, remit: (g.stats.colonyRemit || 0) - remit0, bound: bound.ok, refusedForced, taken, deadBound, forced: forced.ok, T: { forced: T.forced, bound: T.bound, cut: T.cut }, deadForced, follows,
-      kind: kind.ok, settled, charter: charter.ok, msg: charter.msg, company, lobby, playerLabor, paid, saved, revoke: revoke.ok, revoked, news, sane: __sane(g) };
+      kind: kind.ok, settled, leavers, yrDead: G.yrDead > 0 && Math.abs((BG.yrDead || 0) - G.yrDead) < 1e-5 * G.yrDead, charter: charter.ok, msg: charter.msg, company, lobby, playerLabor, paid, saved, revoke: revoke.ok, revoked, news, sane: __sane(g) };
   })()`);
   assert(r.owned, 'the land is claimed and garrisoned');
   assert(r.start.kind === 'extract' && r.start.labor === 'wages', 'the player\'s colony starts held for its yield, with wage labour: ' + JSON.stringify(r.start));
@@ -9701,10 +9708,12 @@ test('colonies that pay (14f step 4): works, labour regimes and their dead, prof
   assert(r.forced && r.T.forced > 0 && r.T.cut > 0 && r.deadForced > 0, 'forced labour under persecution, as far as the garrison can guard, and its dead: ' + JSON.stringify(r.T) + ' ' + r.deadForced);
   assert(r.follows, 'the regime follows the law back to wages');
   assert(r.kind && r.settled.settlers > 0 && r.settled.pushed > 0 && r.settled.share > 0, 'settlers come, take land and push the people off it: ' + JSON.stringify(r.settled));
+  assert(r.leavers && r.leavers.left >= 1 && Math.abs(r.leavers.own - r.leavers.left) < 1e-6 * r.leavers.left + 1e-6 && Math.abs(r.leavers.others) < 1e-6 * r.leavers.left + 1e-6 && r.leavers.faith,
+    'the settlers are the nation\'s own people, taken out of its culture at home, and bring their province\'s faith: ' + JSON.stringify(r.leavers));
   assert(r.charter && r.company && r.playerLabor, 'a chartered company takes the colony and sets its labour: ' + r.msg);
   assert(r.lobby, 'the company wants the citizenship law that keeps its hands cheap');
   assert(r.paid > 0, 'the company pays for the garrison');
-  assert(r.saved, 'a save keeps the colony\'s choices, its dead and its company');
+  assert(r.saved && r.yrDead, 'a save keeps the colony\'s choices, its dead (the year\'s toll too) and its company');
   assert(r.revoke && r.revoked, 'the state takes it back, and the company\'s owner remembers');
   assert(r.news.some(t => /gives .* to run at its own cost/.test(t)), 'the news tells it');
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));

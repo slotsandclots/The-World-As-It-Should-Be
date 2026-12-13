@@ -952,11 +952,14 @@ const COLONY_PAY = {
   // (a province-spacing), and the longest voyage counted.
   SHIP: { fuel: 0.006, timber: 0.003, D_MAX: 20 },
   // Settlers: at most this share of the colony's people arrive a month (with the home land crowded), at least
-  // MIN of it when it is not; at most SOURCE of the source province's peasants leave in a month. The land they are
+  // MIN of it when it is not; at most SOURCE of the source province's peasants leave in a month. They are the nation's
+  // own people, from the most crowded home province where its culture is at least OWN of the people, and only its
+  // own peasants among them leave. The first wait until there are FIRST of the colony's people, at most FIRST_MONTHS
+  // months of SOURCE, and sail together. The land they are
   // given is taken from the people there: DISPLACE native families pushed off for every settler family, × the share
   // of the land already farmed (at least a quarter: the land a people hunts, herds and gathers on is theirs too),
   // × the natives' share of the farmers; at most PUSH_MAX of the native peasants a month.
-  SETTLE: { RATE: 0.001, MIN: 0.25, SOURCE: 0.004, FIRST: 0.005, CROWD: 0.7, DISPLACE: 1, PUSH_MAX: 0.01, NOTICE: 2000 },
+  SETTLE: { RATE: 0.001, MIN: 0.25, SOURCE: 0.004, FIRST: 0.005, FIRST_MONTHS: 6, OWN: 0.5, CROWD: 0.7, DISPLACE: 1, PUSH_MAX: 0.01, NOTICE: 2000 },
   // How much the people's wrongs add to the share who would fight: the share of them pushed off their land,
   // and the share of them killed by the work in the last year, × these.
   WRONG: { LAND: 1, DEAD: 5 },
@@ -1113,7 +1116,7 @@ function runColonies(game, c) {
   if (!C || !C.gar) return;
   const keys = Object.keys(C.gar);
   if (!keys.length) return;
-  const mine = c.id === game.player, quarter = game.month % 3 === 0, yearEnd = game.month % RHYTHM.YEAR === RHYTHM.YEAR - 1;
+  const mine = c.id === game.player, quarter = game.month % (RHYTHM.YEAR / 4) === 0, yearEnd = game.month % RHYTHM.YEAR === RHYTHM.YEAR - 1;
   for (const k of keys) {
     const g = C.gar[k], p = P[+k];
     if (!p || p.owner !== c.id || !p.pops) continue;
@@ -1128,17 +1131,22 @@ function runColonies(game, c) {
       const D = g.dead || (g.dead = { bound: 0, forced: 0 });
       D.forced += df; D.bound += db;
       g.deadY = (g.deadY || 0) * (1 - smooth(1 / RHYTHM.YEAR)) + died;
-      g._yr = (g._yr || 0) + died;
+      g.yrDead = (g.yrDead || 0) + died;
       g.killed = (g.killed || 0) + died;
       if (game.stats) { game.stats.colonyLaborForced = (game.stats.colonyLaborForced || 0) + df; game.stats.colonyLaborBound = (game.stats.colonyLaborBound || 0) + db; }
     } else if (g.deadY) g.deadY *= 1 - smooth(1 / RHYTHM.YEAR);
     if (g.kind === 'settle') settleColony(game, c, p, g);
+    // The year's land taken by settlers is told.
+    if (yearEnd && g.yrPushed) {
+      if (g.yrPushed >= (mine ? 200 : COLONY_PAY.SETTLE.NOTICE * 5)) logNews(game, `Settlers from ${c.name} took the land of ${fmtPopPlain(g.yrPushed)} of the ${peoplesOf(game, p)} in ${p.name} this year.`, mine ? 'info' : 'diplo', [c.id]);
+      g.yrPushed = 0;
+    }
     // The year's toll is told and recorded (the chronicle remembers it for their state).
-    if (yearEnd && g._yr >= 100) {
+    if (yearEnd && g.yrDead >= 100) {
       const people = peoplesOf(game, p), N = colonyStateOf(game, c, p, g), regime = L[t.key].name.toLowerCase();
-      if (g._yr >= (mine ? 50 : COLONIZE.NOTICE)) logNews(game, `${fmtPopPlain(g._yr)} of the ${people} died this year in ${c.name}'s ${regime} in ${p.name}${g.co != null && firmById(game, g.co) ? `, on the works of ${firmById(game, g.co).name}` : ''}.`, mine ? 'bad' : 'war', [c.id]);
-      chronicle(game, 'forcedLabor', N && N.alive ? [c.id, N.id] : [c.id], clamp(g._yr / Math.max(1, p.pop) * 20, 0.05, 1), { prov: p.id, dead: Math.round(g._yr), regime: t.key, firm: g.co != null ? g.co : undefined }, [p.id]);
-      g._yr = 0;
+      if (g.yrDead >= (mine ? 50 : COLONIZE.NOTICE)) logNews(game, `${fmtPopPlain(g.yrDead)} of the ${people} died this year in ${c.name}'s ${regime} in ${p.name}${g.co != null && firmById(game, g.co) ? `, on the works of ${firmById(game, g.co).name}` : ''}.`, mine ? 'bad' : 'war', [c.id]);
+      chronicle(game, 'forcedLabor', N && N.alive ? [c.id, N.id] : [c.id], clamp(g.yrDead / Math.max(1, p.pop) * 20, 0.05, 1), { prov: p.id, dead: Math.round(g.yrDead), regime: t.key, firm: g.co != null ? g.co : undefined }, [p.id]);
+      g.yrDead = 0;
     }
     if (g.co != null) runCharter(game, c, p, g, quarter);
     colonyLedger(game, c, p, g, t);
@@ -1182,7 +1190,7 @@ function colonyChoices(game, c, p, g) {
 // not much better; extraction elsewhere.
 function aiColonyKind(game, c, p, g) {
   const room = peasantLandCap(p, c) / Math.max(1, p.pops.peasants || 1);
-  const better = room * homeCrowding(game, c).k;
+  const better = room * homeCrowding(game, c, true).k;
   return better > (harshestLabor(c) !== 'wages' ? 2 : 1.2) ? 'settle' : 'extract';
 }
 // A government that answers to no one, or leans authoritarian, takes the harshest labour the law allows; a free one
@@ -1193,12 +1201,14 @@ function aiColonyLabor(c) {
   return laborAllowed(c, 'bound') && ((c.ideo && c.ideo.econ) || 0) > 0.2 ? 'bound' : 'wages';
 }
 
-// The most crowded home province (not a colony): its peasants against the land that would feed them (k).
-function homeCrowding(game, c) {
+// The most crowded home province (not a colony): its peasants against the land that would feed them (k). With own,
+// only provinces where the nation's own people are at least SETTLE.OWN of the people (where its settlers come from).
+function homeCrowding(game, c, own) {
   const G = (c.colonies && c.colonies.gar) || {};
   let best = null, bk = 0;
   for (const q of (c._provs && c._provs.length ? c._provs : provincesOf(game, c.id))) {
     if (q.owner !== c.id || G[q.id] || !q.pops || (q.pops.peasants || 0) < 5000) continue;
+    if (own && ((q.cult && q.cult[c.culture]) || 0) < COLONY_PAY.SETTLE.OWN) continue;
     const k = q.pops.peasants / peasantLandCap(q, c);
     if (k > bk) { bk = k; best = q; }
   }
@@ -1206,27 +1216,36 @@ function homeCrowding(game, c) {
 }
 
 // A month of settlers: the home country's land-hungry peasants come, pay their passage, take land, and push the
-// people there off it.
+// people there off it. They are the nation's own people (its culture), and bring the faith of the province they left.
 function settleColony(game, c, p, g) {
-  const S = COLONY_PAY.SETTLE, src = homeCrowding(game, c);
-  const q = src.p;
-  if (!q || c.culture == null) return;
+  const S = COLONY_PAY.SETTLE;
+  if (c.culture == null) return;
+  const src = homeCrowding(game, c, true), q = src.p;
+  if (!q) return;
+  const own = (q.pops.peasants || 0) * ((q.cult && q.cult[c.culture]) || 0);
   const push = clamp((src.k - S.CROWD) / (1 - S.CROWD), 0, 1);
-  let n = Math.min((p.pop || 0) * S.RATE * (S.MIN + (1 - S.MIN) * push), (q.pops.peasants || 0) * S.SOURCE);
+  let n = Math.min((p.pop || 0) * S.RATE * (S.MIN + (1 - S.MIN) * push), (q.pops.peasants || 0) * S.SOURCE, own);
   if (!(n >= 1)) return;
   // The first of them wait at home for a passage until there are enough to make a settlement of their own
   // (FIRST of the colony's people), and sail together.
   if ((p.cult && p.cult[c.culture] || 0) < S.FIRST) {
     g.waiting = (g.waiting || 0) + n;
     if (g.waiting < (p.pop || 0) * S.FIRST) return;
-    n = Math.min(g.waiting, (q.pops.peasants || 0) * S.SOURCE * 6);
+    n = Math.min(g.waiting, (q.pops.peasants || 0) * S.SOURCE * S.FIRST_MONTHS, own);
     g.waiting = 0;
   } else if (g.waiting) g.waiting = 0;
   // They leave with their savings, less the passage; some die on the way (as migrants do: peoples.js).
   const M = MIGRATION, d = g.sea ? colonySeaWay(game, c, p, g) : 1;
   const loss = Math.min(M.MAX, (M.HOME + (g.sea ? M.SEA : 0)) * (1 + M.DIST * Math.max(0, d - 1)));
   const w = q.wealth ? q.wealth.peasants || 0 : 0;
+  // They are the nation's own people: the province they left keeps its others.
+  const qb = q.pop;
   q.pops.peasants -= n; q.pop -= n;
+  if (q.cult && q.pop > 0) {
+    let T = 0;
+    for (const k in q.cult) T += q.cult[k];
+    if (T > 0) { for (const k in q.cult) q.cult[k] = q.cult[k] / T * qb / q.pop; q.cult[c.culture] = Math.max(0, (q.cult[c.culture] || 0) - n / q.pop); q.cult = normShares(q.cult); }
+  }
   const dead = n * loss, arrive = n - dead;
   const carry = w * (1 - (g.sea ? M.SPEND * 2 : M.SPEND));
   arriveWith(p, 'peasants', arrive, carry);
@@ -1236,6 +1255,8 @@ function settleColony(game, c, p, g) {
   const before = p.pop;
   p.pop += arrive;
   if (p.cult) { for (const k in p.cult) p.cult[k] = p.cult[k] * before / p.pop; p.cult[c.culture] = (p.cult[c.culture] || 0) + arrive / p.pop; p.cult = normShares(p.cult); }
+  // Their faith is the faith of the province they left (the province keeps its mix: they carry it).
+  if (p.rel && q.rel) { for (const k in p.rel) p.rel[k] = p.rel[k] * before / p.pop; for (const k in q.rel) p.rel[k] = (p.rel[k] || 0) + q.rel[k] * arrive / p.pop; p.rel = normShares(p.rel); }
   g.settlers = (g.settlers || 0) + arrive;
   if (game.stats) { game.stats.colonySettlers = (game.stats.colonySettlers || 0) + arrive; game.stats.colonySettlerDead = (game.stats.colonySettlerDead || 0) + dead; }
   // The land they are given is the people's: the native families on it are pushed off, to their own land next
@@ -1249,12 +1270,8 @@ function settleColony(game, c, p, g) {
   const left = Math.max(0, pushed - fled);
   if (left > 0) { const x = Math.min(left, p.pops.peasants || 0); p.pops.peasants -= x; p.pops.laborers = (p.pops.laborers || 0) + x; }
   g.pushed = (g.pushed || 0) + pushed;
-  g._pushed = (g._pushed || 0) + pushed;
+  g.yrPushed = (g.yrPushed || 0) + pushed;
   if (game.stats) game.stats.colonyPushed = (game.stats.colonyPushed || 0) + pushed;
-  if (game.month % RHYTHM.YEAR === RHYTHM.YEAR - 1 && g._pushed >= (c.id === game.player ? 200 : S.NOTICE * 5)) {
-    logNews(game, `Settlers from ${c.name} took the land of ${fmtPopPlain(g._pushed)} of the ${peoplesOf(game, p)} in ${p.name} this year.`, c.id === game.player ? 'info' : 'diplo', [c.id]);
-    g._pushed = 0;
-  } else if (game.month % RHYTHM.YEAR === RHYTHM.YEAR - 1) g._pushed = 0;
 }
 
 // ------------------------------------------------------------------ chartered companies
