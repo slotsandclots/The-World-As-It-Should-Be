@@ -120,6 +120,16 @@ const CITIZENSHIP = {
   restricted: { exclude: 0.7, voteExclude: 1, grievance: 0.55, assimilate: 0.0003 },
   persecution: { exclude: 0.95, voteExclude: 1, grievance: 1, assimilate: 0.003 },
 };
+// How the people of a province who are not of the nation's culture stand, by its citizenship law. Under a
+// colonial administration (federal.js) they are subjects, not citizens: barred from office and from the vote
+// at least as a restricted citizenship bars them, whatever the law says at home. Their grievance, and the
+// unrest and separatism that follow from it, are what colonial rule costs (in place of a fixed multiplier
+// on separatism); with the offices closed to them, the administration there is staffed by the few who are
+// of the ruling people (control.js).
+function citizenshipIn(c, p) {
+  const L = CITIZENSHIP[c.laws && c.laws.citizenship] || CITIZENSHIP.equal;
+  return p.designation === 'colonial' && L.exclude < CITIZENSHIP.restricted.exclude ? CITIZENSHIP.restricted : L;
+}
 const CHURCH_MINORITY = { secular: { grievance: 0.08, convert: 0.0003 }, tolerant: { grievance: 0.18, convert: 0.0004 }, state: { grievance: 0.55, convert: 0.0018 } };
 
 // Monthly: assimilation, grievance, migration.
@@ -131,7 +141,7 @@ function tickPeoples(game) {
     if (p.owner < 0 || !p.cult) continue;
     const c = game.countries[p.owner];
     ensureLaws(c);
-    const L = CITIZENSHIP[c.laws.citizenship] || CITIZENSHIP.equal, R = CHURCH_MINORITY[c.laws.church] || CHURCH_MINORITY.tolerant;
+    const L = citizenshipIn(c, p), R = CHURCH_MINORITY[c.laws.church] || CHURCH_MINORITY.tolerant;
     const mine = c.culture, myFaith = c.faith;
     const m = 1 - (p.cult[mine] || 0), f = 1 - (p.rel[myFaith] || 0);
     // Assimilation and conversion: faster with schooling and in cities.

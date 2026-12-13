@@ -236,8 +236,9 @@ function interestPrices(game, c, f) {
 // scales with the welfare slider (its pensions and relief do; unemployment benefits do not, so a
 // welfare change in a slump is shown slightly larger than it is). Read-only.
 // Who the state's spending lines pay (economy.js, E.govWagePC): a share of each line goes to wages of a class.
-// Keep in step with economy.js.
-const STATE_PAY = { military: { soldiers: 0.5 }, police: { officials: 0.7 }, education: { clerks: 0.7, clergy: 0.3 }, health: { clerks: 0.7 }, infrastructure: { laborers: 0.4 }, publicWorks: { laborers: 0.7 } };
+// Keep in step with economy.js. Health pays through the practices it buys from (14m step 2): doctors are clerks,
+// nurses and orderlies laborers.
+const STATE_PAY = { military: { soldiers: 0.5 }, police: { officials: 0.7 }, education: { clerks: 0.7, clergy: 0.3 }, health: { clerks: 0.45, laborers: 0.25 }, infrastructure: { laborers: 0.4 }, publicWorks: { laborers: 0.7 } };
 
 // State pay per class (monthly, all of the class together) that a change of the spending sliders adds or takes away
 // at once: a cut in the army's budget is a cut in soldiers' pay, in schools and hospitals the clerks', and so on.
