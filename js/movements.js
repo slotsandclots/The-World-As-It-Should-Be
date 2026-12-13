@@ -63,8 +63,9 @@ const MOVEMENTS = {
   clerical: {
     name: 'Religious Revival', icon: '☩', gov: 'theocracy',
     desc: 'The devout, led by the clergy, demanding a place for faith in public life.',
-    support: c => (share(c, 'clergy') * 4 + share(c, 'peasants') * 0.4) * 100 * clamp((55 - c.factions.clergy) / 30 + Math.max(0, c.ideo.auth) * 0.5, 0, 1.4),
-    // Where the schooling law already leaves the schools to the church, the demand is met.
+    support: c => (share(c, 'clergy') * 4 + share(c, 'peasants') * 0.4) * 100 * clamp((55 - c.factions.clergy) / 30 + Math.max(0, c.ideo.auth) * 0.5 + (typeof churchHurt === 'function' ? churchHurt(c) * 0.6 : 0), 0, 1.4), // the church's lost income and schools rouse the devout (faith.js)
+    // Where the schooling law already leaves the schools to the church, the demand is met. Meeting it hands the
+    // state's schools to the church over months, with the state's grant for each child it teaches (faith.js).
     demand: { text: 'Give the clergy charge of the schools', met: c => !!c.flags.clericalSchools || (c.laws && c.laws.schooling === 'church'), enact: c => { c.flags.clericalSchools = true; } },
   },
   minority: {
@@ -106,9 +107,9 @@ function radicalWingPressure(c, f) {
 
 function share(c, t) { return c.econ && c.pop > 0 ? c.econ.popType[t] / c.pop : 0; }
 
-// The labor movement's demand: the next rung of the lowest of its social laws (pensions, then insurance,
-// then health care on a tie), or null once all are at the top.
-const LABOR_LADDER = { pensions: ['none', 'contributory', 'state'], unemployment: ['none', 'basic', 'generous'], healthcare: ['private', 'insurance', 'public'] };
+// The labor movement's demand: the next rung of the lowest of its social laws (the working day first, then
+// the children out of the works, pensions, insurance, health care on a tie), or null once all are at the top.
+const LABOR_LADDER = { hours: ['unlimited', 'ten', 'eight'], childLabor: ['allowed', 'restricted', 'banned'], pensions: ['none', 'contributory', 'state'], unemployment: ['none', 'basic', 'generous'], healthcare: ['private', 'insurance', 'public'] };
 function laborDemand(c) {
   let best = null;
   for (const cat in LABOR_LADDER) {
@@ -123,6 +124,8 @@ function laborDemandCost(c) {
   const d = laborDemand(c), E = c.econ;
   if (!d) return Math.max(0, 12 - ((c.policy && c.policy.welfare) || 0));
   if (d.cat === 'healthcare') return Math.max(0, (SCHOOLS_HEALTH.HEALTH_FLOOR[d.opt] || 0) - ((c.policy && c.policy.health) || 0));
+  // A shorter day or the children out of the works: the output of the hands that cannot be found (workLawOutlook).
+  if (d.cat === 'hours' || d.cat === 'childLabor') { const O = workLawOutlook(c, d.cat, d.opt); return O ? O.lost * 100 : 0; }
   if (d.cat === 'unemployment') {
     const rr = SOCIAL.UI[d.opt] - SOCIAL.UI[(c.laws && c.laws.unemployment) || 'none'];
     return E && E.uiShare && uiRate(c) > 0 ? E.uiShare * 100 * rr / uiRate(c) : rr * ((E && E.unemployment) || 0.03) * 60;
