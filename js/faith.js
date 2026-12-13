@@ -40,7 +40,10 @@ const CHURCH = {
   PURSE_MONTHS: 60,     // the clergy judge the church's income against what it had over about five years
   LOY_PURSE: 12,        // loyalty points for the church's income doubling (or halving) against that
   // The clergy's loyalty rises as the church's share of the nation's pupils runs above SCHOOLS_NORM, up to
-  // LOY_SCHOOLS where it teaches SCHOOLS_FULL of them; the intelligentsia's falls the same way, by INTEL_SCHOOLS.
+  // LOY_SCHOOLS where it teaches SCHOOLS_FULL of them. The intelligentsia hold it against a government that hands
+  // the state's schools to the clergy (INTEL_SCHOOLS); what the church built and pays for itself does not anger
+  // them. (Tried: the intelligentsia's loyalty falling with the church's share of the pupils; regime changes rose
+  // by 2.5 standard errors over 24 worlds, where the church already teaches a large share in many nations.)
   LOY_SCHOOLS: 10, SCHOOLS_NORM: 0.3, SCHOOLS_FULL: 0.9, INTEL_SCHOOLS: 6,
 };
 
@@ -350,7 +353,7 @@ function churchLoyalty(c) {
   const C = CHURCH;
   const purse = ch.incAvg > 0 && ch.inc > 0 ? C.LOY_PURSE * clamp(Math.log(ch.inc / ch.incAvg), -0.7, 0.7) : 0;
   const held = clamp((ch.share - C.SCHOOLS_NORM) / (C.SCHOOLS_FULL - C.SCHOOLS_NORM), 0, 1);
-  return { purse, schools: C.LOY_SCHOOLS * held, intel: -C.INTEL_SCHOOLS * held };
+  return { purse, schools: C.LOY_SCHOOLS * held, intel: c.flags && c.flags.clericalSchools ? -C.INTEL_SCHOOLS : 0 };
 }
 
 // The religious movement's grievance: the church's lost income and schools (movements.js).

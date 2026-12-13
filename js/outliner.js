@@ -267,7 +267,7 @@ function factionLoyaltyParts(game, c, f) {
     add('Clergy living standard', ((E.solType && E.solType.clergy) || 50) * 0.12 - 6);
   } else if (f === 'intelligentsia') {
     add('Base', 28);
-    { const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { intel: c.flags && c.flags.clericalSchools ? -6 : 0 }; add('Schools in the church\'s charge', CL.intel); }
+    { const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { intel: c.flags && c.flags.clericalSchools ? -6 : 0 }; add('Schools handed to the church', CL.intel); }
     add('Civil liberties', c.freedom * 0.35);
     add(`Education spending (${p.education.toFixed(1)}% GDP)`, (p.education - 4) * 3);
     add(`Policing (${p.police.toFixed(1)}% GDP)`, -p.police * 2.5);
