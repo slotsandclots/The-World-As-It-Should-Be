@@ -10,6 +10,8 @@
 // succession (a ruler's death and who follows), blocFounded, blocJoin (all members), blocLeave (the one who
 // left or was expelled, and the members), refugees (a flight across a border taken in) and borderClosed (turned back).
 // treatyBroken (a disarmament limit torn up: the one who rearms and those who set it).
+// colonized, expedition, claimDispute (claiming land, colonize.js), colonyRising (a colony's people against its
+// garrison: d.won when they took the land back).
 // Great-power crises (greatcrises.js): powerCrisis (the sides when it opens), crisisConference (everyone at it),
 // ceded (the taker and the giver), backDown (the one who yielded and the winners), abandoned (the protector
 // and its client), stoodBy / stoodAgainst (a power and the leader it backed or opposed).
@@ -58,6 +60,8 @@ const RECORD_MEMORY = {
   // (a grievance against the winners), a protector that abandoned its client, and the sides powers took.
   ceded: -0.8, backDown: -0.5, abandoned: -0.8, stoodBy: 0.6, stoodAgainst: -0.4,
   marriage: 1, marriageBroken: -0.6, crownDenied: -0.8,
+  // A colony's people risen against the garrison (colonize.js, step 3), naming their state when it lives.
+  colonyRising: -0.8,
 };
 // The nation a group record is about: the one who joined or left a bloc, or tore up a treaty (null: all alike).
 function recordPrincipal(r) {
@@ -100,7 +104,7 @@ const DIPLO_MEMORY_KINDS = {
   allianceBroken: [-0.6, 8, true], blocLeave: [-0.5, 8, true], borderClosed: [-0.6, 6, true], treatyBroken: [-0.8, 10, true],
   alliance: [1, 10, true], blocJoin: [0.5, 10, true], refugees: [0.3, 8, false],
   // Land claimed where a native state's people live (colonize.js) is remembered as a conquest; a race for land less.
-  colonized: [-1, 30, false], claimDispute: [-0.5, 8, true],
+  colonized: [-1, 30, false], claimDispute: [-0.5, 8, true], colonyRising: [-0.8, 25, false],
   // Acts of diplomacy (approaches.js, sim.js): each names the nation that acted first.
   denounced: [-0.6, 4, true], rebelsCaught: [-1, 10, true], refusedCall: [-1, 10, true], tributePaid: [-0.8, 12, false],
   aid: [1, 10, false], loan: [1, 6, true], armsSent: [1, 8, true], mediated: [1, 8, true],
@@ -119,7 +123,7 @@ const DIPLO_MEMORY_LABELS = {
   borderClosed: 'refugees turned back', treatyBroken: 'a broken treaty', alliance: 'an alliance', blocJoin: 'a bloc joined together',
   refugees: 'refugees sheltered', denounced: 'a public denunciation', rebelsCaught: 'rebels funded', refusedCall: 'a call to arms refused',
   tributePaid: 'tribute extorted', aid: 'famine relief', loan: 'a loan in hard times', armsSent: 'arms in wartime', mediated: 'a peace brokered',
-  colonized: 'the land of their kin taken', claimDispute: 'a race for the same land',
+  colonized: 'the land of their kin taken', claimDispute: 'a race for the same land', colonyRising: 'a rising of their people put down',
   ceded: 'land taken in a crisis', backDown: 'a humiliation in a crisis', abandoned: 'abandoned in a crisis', stoodBy: 'stood by them in a crisis', stoodAgainst: 'stood against them in a crisis',
   refugeeAid: 'aid for the refugees they shelter', aidRefused: 'the terms of their aid refused', aidBroken: 'a promise for aid broken',
   marriage: 'a royal marriage', marriageBroken: 'a royal marriage broken', crownDenied: 'a crown denied to their blood',
