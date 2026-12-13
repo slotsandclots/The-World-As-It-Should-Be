@@ -204,8 +204,12 @@ function releaseNation(game, fromId, coreId, opts) {
   if (!provs.length) return { ok: false, msg: 'There is no land to release.' };
   const reviving = !N.alive;
   if (reviving) resetNation(game, N, opts.gov || F.gov, F);
+  const unborn = reviving && N.unborn, moved = provs.reduce((s, p) => s + (p.pop || 0), 0), share = clamp(moved / Math.max(1, F.pop || moved), 0.01, 0.95);
   for (const p of provs) { p.conquered = null; transferProvince(game, p.id, coreId); p.conquered = null; }
   N.capital = provs.slice().sort((a, b) => b.pop - a.pop)[0].id;
+  // A people's state that never existed (colonize.js, a state in waiting) has no economy yet: it is seeded from
+  // its provinces and its share of the old owner's, as a state born in a civil war is (civilwar.js).
+  if (unborn && typeof seedSplitEcon === 'function') seedSplitEcon(game, N, F, share);
   if (reviving) { refreshAll(game); finishNation(game, N, F); }
   setRel(game, fromId, coreId, Math.max(relation(game, fromId, coreId), 40));
   F.infamy = Math.max(0, (F.infamy || 0) - provs.length * 2);
