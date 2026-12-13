@@ -179,6 +179,7 @@ function createGame(seed, opts) {
   initRelations(game);
   if (typeof ensureHouses === 'function') ensureHouses(game);
   if (typeof ensureFirms === 'function') ensureFirms(game);
+  if (typeof foundHouseholds === 'function') foundHouseholds(game);
   logNews(game, `The world enters a new era. ${game.countries.length} nations vie for their place in history.`, 'info');
   return game;
 }
@@ -450,12 +451,16 @@ function tickCountry(game, c) {
 
   // --- Unrest. Each target is a sum of labelled parts, kept in c._why so the
   // interface can explain every number.
+  // Where the state does not hold its provinces (control.js, step 3: distance, an administration spread
+  // thin, a people who do not belong, a separatist movement), nobody governs that share of the people: it is
+  // a cause of unrest here and of unsteadiness below, in place of the old nation-wide terms for unintegrated
+  // conquests and separatism.
   const mismatch = ideoDist(c.ideo, g);
   const unParts = [
     ['Low approval', Math.max(0, 55 - c.approval) * 1.4], ['Public opinion vs. the regime', mismatch * 14], ['War exhaustion', c.warExhaustion * 0.2],
     ['Recession', Math.max(0, -growthA) * 2], ['Unemployment', E.unemployment * 40], ['Poverty of the lower classes', Math.max(0, 30 - E.strataSol.lower) * 0.5],
     ['Cabinet', CF.unrest], ['Dissidents', dissidentPressure(c)], ['Political movements', movementPressure(c)], ['Occupied land', occupiedShare(game, c) * 45],
-    ['Unintegrated conquests', (c.nonCoreShare || 0) * 18], ['Separatism', c.separatistPressure || 0], ['Special economic zones', (c.sezCount || 0) * 1.5], ['Minority grievances', (c._grievance || 0) * 30], ['Slums', (c.slumShare || 0) * 40], ['Laws', LF.unrest], ['Temporary effects', M.unrest || 0],
+    [UNHELD_LABEL, (c._unheld || 0) * CONTROL.DISORDER], ['Special economic zones', (c.sezCount || 0) * 1.5], ['Minority grievances', (c._grievance || 0) * 30], ['Slums', (c.slumShare || 0) * 40], ['Laws', LF.unrest], ['Temporary effects', M.unrest || 0],
   ];
   let unrestT = sumParts(unParts);
   // The interior minister decides how far the police budget goes (cabinetFx, characters.js).
@@ -490,7 +495,7 @@ function tickCountry(game, c) {
   const legParts = [
     ['Regime baseline', g.legitimacy], ['Laws', LF.legitimacy || 0],
     ['State of emergency', c.emergency ? -20 : 0], ['Temporary effects', M.legitimacy || 0],
-    ['Regime fatigue', -fatigue], ['Unintegrated conquests', -(c.nonCoreShare || 0) * 15],
+    ['Regime fatigue', -fatigue],
     ['Stab-in-the-back myth', typeof mythOnLegitimacy === 'function' ? mythOnLegitimacy(c) : 0],
     ...regLeg.parts,
   ];
@@ -505,8 +510,8 @@ function tickCountry(game, c) {
   c.support = clamp((0.38 * (aw * c.approval + (1 - aw) * baseLoy) + 0.2 * clout) / 0.58, 0, 100);
   const stParts = [
     ['Baseline', 8], [`Support: public approval (weight ${Math.round(aw * 100)}%)`, 0.38 * aw * c.approval], [`Support: the power base (weight ${Math.round((1 - aw) * 100)}%)`, 0.38 * (1 - aw) * baseLoy],
-    ['Support: interest groups, by clout', 0.2 * clout], ['Legitimacy', 0.25 * c.legitimacy], ['Unrest', -0.4 * c.unrest], ['Police', p.police * 1.2 * repressionOf(c)],
-    ['War exhaustion', -c.warExhaustion * 0.1], ['Leader\'s traits', T.stability || 0], ['Cabinet', CF.stability], ['Laws', LF.stability], ['Temporary effects', M.stability || 0], ['Unintegrated conquests', -Math.min(25, (c.nonCoreCount || 0) * 0.6)],
+    ['Support: interest groups, by clout', 0.2 * clout], ['Legitimacy', 0.25 * c.legitimacy], ['Unrest', -0.4 * c.unrest], [bite < 0.995 ? `Police (reaching ${Math.round(bite * 100)}% of the people)` : 'Police', p.police * 1.2 * repressionOf(c) * bite],
+    ['War exhaustion', -c.warExhaustion * 0.1], ['Leader\'s traits', T.stability || 0], ['Cabinet', CF.stability], ['Laws', LF.stability], ['Temporary effects', M.stability || 0], [UNHELD_LABEL, -(c._unheld || 0) * CONTROL.UNSTEADY],
   ];
   const stT = sumParts(stParts);
   c.stability = clamp(c.stability + (clamp(stT, 0, 100) - c.stability) * 0.08 + rng.normal() * 1.1, 0, 100);
@@ -689,6 +694,10 @@ function changeGovernment(game, c, newGov, how, opts) {
   // A new regime that wants gold still needs the reserves to back it (payments.js); otherwise money stays as it was.
   if (oldLaws && oldLaws.monetary && oldLaws.monetary !== 'gold' && c.laws.monetary === 'gold' && typeof goldBlocked === 'function' && goldBlocked(game, c)) c.laws.monetary = oldLaws.monetary;
   c.reform = null;
+  // A budget bill dies with the government that put it (budgetbill.js): its promises lapse, and a vote lost under
+  // the old order does not count toward bringing down the new one.
+  if (c.budgetBill && typeof settleBudgetPromises === 'function') settleBudgetPromises(game, c, false);
+  c.budgetBill = null; c.budgetLostVote = null;
   if (g.party === 'multi' && GOVS[old].party === 'multi') {
     // keep the existing party system
   } else {
@@ -1775,6 +1784,9 @@ const SYSTEMS = [
   { id: 'firms', every: RHYTHM.MONTH, run(game) { if (typeof tickFirms === 'function') tickFirms(game); } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
+  // Families to follow (households.js): the month read into a few named households' lives. Their own random
+  // stream; nothing outside game.households changes.
+  { id: 'households', every: RHYTHM.MONTH, run(game) { if (typeof tickHouseholds === 'function') tickHouseholds(game); } },
   // What changed this month and why, for the player (changes.js); reads only, after everything else.
   { id: 'changes', every: RHYTHM.MONTH, run(game) { if (typeof tickChanges === 'function') tickChanges(game); } },
 ];
@@ -2448,6 +2460,7 @@ function serializeGame(game) {
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
       rl: p.rail || undefined, po: p.port || undefined,
+      el: p.elec || undefined, rr: p.railRun == null ? undefined : p.railRun,
       hv: p.harvest || undefined, rf: p.refugees || undefined, hu: p.hunger || undefined, fa: p.famine || undefined, fe: p.famineEnd == null ? undefined : p.famineEnd, fs: p.famScar || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
       sj: p.siteJ || undefined, sk: p.siteK || undefined,
     })),
@@ -2458,6 +2471,7 @@ function serializeGame(game) {
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined,
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
+    households: typeof householdsForSave === 'function' ? householdsForSave(game) : null,
     biz: game.biz || null,
     bidRs: game.bidRs == null ? undefined : game.bidRs,
     removalRs: game.removalRs == null ? undefined : game.removalRs,
@@ -2505,6 +2519,9 @@ function deserializeGame(str) {
     // Railways and ports (infra.js); a save from before them gets them seeded once (ensureLines).
     p.rail = e.rl || 0;
     p.port = e.po || 0;
+    // Electrified lines and trains short of coal or power (wave 2 brief 12).
+    if (e.el) p.elec = e.el;
+    if (e.rr != null) p.railRun = e.rr;
     if (e.rf) p.refugees = e.rf;
     if (e.hu) p.hunger = e.hu;
     if (e.fa) p.famine = e.fa;
@@ -2557,6 +2574,7 @@ function deserializeGame(str) {
     blocs: d.blocs || [], nextBlocId: d.nextBlocId || 1, priceHist: d.priceHist || {},
     chronicle: d.chronicle || [], hall: d.hall || [], worldWars: d.worldWars || [], worldWarCount: d.worldWarCount || 0, fxRatio0: d.fxRatio0 == null ? null : d.fxRatio0, worldMoneyAdded: d.worldMoneyAdded || 0, pastWars: d.pastWars || [], linesSeeded: d.linesSeeded || undefined, freightKm: d.freightKm || undefined, changes: typeof changesFromSave === 'function' ? changesFromSave(d.changes) : null,
     kin: typeof kinFromSave === 'function' ? kinFromSave(d.kin) : null,
+    households: typeof householdsFromSave === 'function' ? householdsFromSave(d.households) : null,
     biz: d.biz || null,
   };
   if (d.bidRs != null) game.bidRs = d.bidRs;
@@ -2584,7 +2602,7 @@ function deserializeGame(str) {
       if (p.designation === 'sez') sez++;
       if (p.cult && typeof CITIZENSHIP !== 'undefined') {
         const laws = c.laws || {};
-        const L = CITIZENSHIP[laws.citizenship] || CITIZENSHIP.equal, R = CHURCH_MINORITY[laws.church] || CHURCH_MINORITY.tolerant;
+        const L = typeof citizenshipIn === 'function' ? citizenshipIn(c, p) : CITIZENSHIP[laws.citizenship] || CITIZENSHIP.equal, R = CHURCH_MINORITY[laws.church] || CHURCH_MINORITY.tolerant;
         const m = 1 - (p.cult[c.culture] || 0), f = p.rel ? 1 - (p.rel[c.faith] || 0) : 0;
         const poor = clamp((40 - provinceSol(p)) / 30, 0, 1);
         p.grievance = (m * L.grievance + f * R.grievance) * (0.6 + poor * 0.8);
