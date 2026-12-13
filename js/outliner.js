@@ -273,6 +273,7 @@ function factionLoyaltyParts(game, c, f) {
     add(`Policing (${p.police.toFixed(1)}% GDP)`, -p.police * 2.5);
     if (c.emergency) add('State of emergency', -15);
     add('Middle-class living standard', (E.strataSol.middle - 65) * 0.2);
+    if (typeof svcTaxPull === 'function') add('Taxes on shopkeepers, professionals and clerks', svcTaxPull(c, p, 'intelligentsia'));
     if (typeof socialShortOf === 'function') add('Schools promised, unfunded', -socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty);
   } else if (f === 'minorities') {
     add('Base', 52);
@@ -359,6 +360,8 @@ function priceParts(game, c, gk) {
     fulfill, govQ, tau: E.tau || 0,
     tariff: typeof effectiveTariff === 'function' ? effectiveTariff(game, c) : (c.policy.tariff || 0),
     producer, pressure,
+    // The carriage on our imports of it (real freight, 14o step 2): its share of the world price, and where most comes from.
+    freight: E.landed && E.landed[gk] && E.imports && E.imports[gk] > 0 ? { share: E.landed[gk][1], from: E.landed[gk][2] >= 0 && game.countries[E.landed[gk][2]] ? game.countries[E.landed[gk][2]].name : null } : null,
   };
 }
 

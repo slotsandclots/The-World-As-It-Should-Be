@@ -198,13 +198,15 @@ function accessTouches(X, g, ids) {
 // Unrestricted, this gives the pool's own answer: every buyer its share, every seller by its advantage.
 // Returns { sold: Map(id → q), got: Map(id → q), deal: Map(id → q bought from partners), pairs: [[s, b, q]],
 //           reach: Map(buyer → share of the pool's goods it could reach) }.
-function tradeAllocate(X, g, sellers, buyers, tariffs) {
+function tradeAllocate(X, g, sellers, buyers, tariffs, FX, gi, wp) {
   const ns = sellers.length, nb = buyers.length;
   const remCap = sellers.map(s => s[1]), remNeed = buyers.map(b => b[1]);
   const flow = new Float64Array(ns * nb), seaB = buyers.map(b => (X.block.get(b[0]) || { leak: 1 }).leak * b[1]);
   const seaS = sellers.map(s => (X.block.get(s[0]) || { leak: 1 }).leak * s[1]);
-  // Pair weights that do not change between passes: reachable or not, by sea past a blockade or not, the tariff saved.
+  // Pair weights that do not change between passes: reachable or not, by sea past a blockade or not, the tariff saved,
+  // and (with real freight) the route's landed cost weight.
   const wt = new Float64Array(ns * nb), sea = new Uint8Array(ns * nb), reach = new Map();
+  const fTpu = FX ? freightTonsPerUnit(gi) / 1000 : 0, fWp = FX ? Math.max(1e-9, wp || GOODS[g].base) : 1;
   let capAll = 0;
   for (const s of sellers) capAll += s[1];
   for (let j = 0; j < nb; j++) {
@@ -213,11 +215,13 @@ function tradeAllocate(X, g, sellers, buyers, tariffs) {
     for (let i = 0; i < ns; i++) {
       const s = sellers[i][0];
       if (s === b || !accessOf(X, s, b, g)) continue;
+      if (FX && FX.ton[s * FX.n + b] < 0) continue;
       const Bs = X.block.get(s);
       const bySea = (Bb && !Bb.land.has(s) ? 1 : 0) | (Bs && !Bs.land.has(b) ? 2 : 0);
       sea[i * nb + j] = bySea;
       const pref = tariffs && t > 0 && X.deal.has(b + ':' + s) ? (1 + t) / (1 + t * (1 - EMBARGO.DEAL_CUT)) : 1;
-      wt[i * nb + j] = sellers[i][2] * pref;
+      const fw = FX ? freightLandWeight(FX, s, b, fTpu, fWp) : 1;
+      wt[i * nb + j] = sellers[i][2] * pref * fw;
       r += sellers[i][1] * (bySea ? Math.min(1, (Bb && bySea & 1 ? Bb.leak : 1) * (Bs && bySea & 2 ? Bs.leak : 1)) : 1);
     }
     reach.set(b, capAll > 0 ? r / capAll : 1);

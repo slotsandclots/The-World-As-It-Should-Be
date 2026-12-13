@@ -178,6 +178,8 @@ Object.assign(UI, {
     let h = `<div class="card"><h3>${icon('ledger', 16)} Credit and the business cycle</h3>
       <p class="small muted" style="margin-top:0"><b>${esc(LAW_CATS.banking.opts[law].name)}</b>: ${BANKING_INFO[law]} Businesses borrow to build when confidence is high and money is cheap; new capacity arrives later, often after demand has peaked, and debts that outrun profits end in bankruptcies.</p>`;
     if (E.rescue && E.rescue.then) h += this.sinceChoiceHtml(c, g, E.rescue, `We chose to ${RESCUE_OPTS[E.rescue.choice].name.toLowerCase()}`);
+    // A firm too big to fail that is failing (14b step 6): the government's decision waits here too.
+    if (typeof firmsAwaitingRescue === 'function') for (const f of firmsAwaitingRescue(c)) h += `<div class="alert bad"><b>${esc(f.name)} is failing:</b> it cannot pay its banks, and it is too big to let go without a decision. <button class="danger" data-act="firmrescue" data-id="${f.id}" style="margin-left:6px">Decide: bail it out, nationalize it or let it fail</button></div>`;
     if (E.bankCrisis > 0) {
       const R = E.rescue && E.rescue.at === E.lastCrisis ? E.rescue : null;
       h += `<div class="alert bad"><b>Banking crisis:</b> lending is frozen for about ${Math.ceil(E.bankCrisis)} more months. ${rescueOpen(c) ? '<button class="danger" data-act="bankrescue" style="margin-left:6px">Decide: bail out, nationalize or let them fail</button>' : R ? `In ${gameDate(g, R.month)} the government chose to <b>${esc(RESCUE_OPTS[R.choice].name.toLowerCase())}</b>.` : ''}</div>`;
@@ -514,7 +516,10 @@ Object.assign(UI, {
       else barg = line(`At today's pay the floor would be $${(O.floor * 1000).toFixed(0)} a month, ${pct(O.share)} of the average wage in businesses ($${(O.avg * 1000).toFixed(0)}). Where a business's lowest-paid job earns less, its bill is lifted out of profits. Private businesses that cannot pay it from what they make lay off and in time close; state plants pay what they can and keep running.`,
         O.lifted > 0 ? `<span class="good">${pct(O.lifted / Math.max(1, O.low))} would earn more</span>, ${pct(O.extra, 1)} of output in extra pay${O.squeezed > 0 ? `; <span class="bad">${hands(O.squeezed)} work in businesses that would lay off</span>` : ''}` : 'no job pays below it today');
     }
-    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}${this.firmsOnLawHtml ? this.firmsOnLawHtml(c, cat, opt) : ''}</div>`;
+    // The services' people (middleclass.js): what the law does to their takings and pay, and which group they sway.
+    const svc = typeof svcLawStakes === 'function' ? svcLawStakes(c, cat, opt).slice(0, 4) : [];
+    const svcH = svc.length ? `<div class="small" style="margin-top:3px" title="From this month's books of the shops, carriers, banks, doctors' practices and servants' registries. Each group weighs the change in its members' income by their share of its clout.">🛒 <b>Shops and offices:</b> ${svc.map(x => `${esc(x.who)} (${fmtPopPlain(x.n)}${x.f ? `, with the ${esc(FACTIONS[x.f].name.toLowerCase())}` : ''}) <span class="${x.d > 0 ? 'good' : 'bad'}">${x.role === 'owners' ? 'takings' : 'pay'} ${fmtSigned(x.d * 100, 0)}%</span>`).join('; ')}</div>` : '';
+    return `<div class="winners" style="margin-top:6px;padding-top:4px;border-top:1px dashed var(--line-soft)"><div class="small"><b>Who gains, who loses</b> <span class="muted" title="The change in the support meter the day the law passes, through the power base and the interest groups weighted by clout.">· support at once ${sgn(W.support)}</span></div>${gain.map(row).join('')}${lose.map(row).join('')}${barg}${svcH}${this.firmsOnLawHtml ? this.firmsOnLawHtml(c, cat, opt) : ''}</div>`;
   },
 
   // ------------------------------------------------------------------ ledger
@@ -1162,7 +1167,7 @@ Object.assign(UI, {
     const K = budgetForceCosts(g, c);
     const forceTip = `Legitimacy −${K.legit.toFixed(0)}, stability −${K.stab.toFixed(0)}${K.groups.length ? '; loyalty lost: ' + K.groups.map(x => `${x.name} −${x.drop.toFixed(0)}`).join(', ') : ''}. Forcing costs less with a strong mandate.`;
     return `${head} <span class="muted">· before ${house} for ${B.months} month${B.months === 1 ? '' : 's'}: ${lines}.</span>
-      <div class="small muted">Support ${sup}; ${eta}.${notice}</div>${voters}
+      <div class="small muted">Support ${sup}; ${eta}.${notice}</div>${voters}${typeof this.budgetLobbyHtml === 'function' ? this.budgetLobbyHtml(c, g) : ''}
       <div style="margin-top:6px"><button class="small" data-act="budgetact" data-a="force" title="${esc(forceTip)}">${K.decree ? 'Decree the budget' : 'Force the budget through'}</button> <button class="small" data-act="budgetact" data-a="withdraw">Withdraw the bill</button></div>
       <div class="small muted">Forcing: ${esc(forceTip)}</div></div>`;
   },

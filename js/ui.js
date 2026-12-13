@@ -289,6 +289,7 @@ function tipHtml(key) {
         if (bd.imports > 0.5) h += `<div class="tt-row"><span>Imports</span><span class="warn">−${fmtQ(bd.imports)}</span></div>`;
         if (bd.govQ > 0.5) h += `<div class="tt-row"><span>State purchases</span><span>${fmtQ(bd.govQ)}</span></div>`;
         h += `<div class="tt-row"><span>World price</span><span>${pct(bd.worldRatio)}</span></div>`;
+        if (bd.freight) h += `<div class="tt-row"><span>Freight${bd.freight.from ? ' from ' + esc(bd.freight.from) : ''}</span><span class="warn">+${pct(bd.freight.share)} of the world price</span></div>`;
         h += `<div class="tt-row"><span>Demand met</span><span class="${bd.fulfill < 0.95 ? 'bad' : 'good'}">${pct(bd.fulfill)}</span></div>`;
         h += `<div class="tt-row"><span>Trade openness / tariff</span><span>${pct(bd.tau)} / ${pct(bd.tariff)}</span></div>`;
         const ch = typeof goodChain === 'function' ? goodChain(gk) : null;
@@ -1270,6 +1271,7 @@ const UI = {
       case 'famrelief': { const r = setFamineRelief(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bankrescue': this.bankRescueDialog(); return;
+      case 'firmrescue': this.firmRescueDialog(+ds.id); return;
       case 'currencyrun': this.currencyRunDialog(); return;
       case 'debtcrisis': this.debtCrisisDialog(); return;
       case 'paycrisis': this.payCrisisDialog(); return;
