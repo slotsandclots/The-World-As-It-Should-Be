@@ -124,12 +124,28 @@ const NEEDS = {
   // books, a watch). Bought up to COMFORTS.BASKETS times over before any finery. With them come more shopping,
   // a doctor when needed, fares, a bank account and a maid of all work (14m step 1).
   luxury: [{ goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }, { goods: ['fineClothes'], q: 0.0008 }, { goods: ['paper'], q: 0.0003 }, { goods: ['luxuries'], q: 0.0003 },
-    { goods: ['retail'], q: 0.0012 }, { goods: ['domestic'], q: 0.001 }, { goods: ['finance'], q: 0.0003 }, { goods: ['medicine'], q: 0.0005 }, { goods: ['transport'], q: 0.0004 }],
+    { goods: ['retail'], q: 0.0012 }, { goods: ['domestic'], q: 0.001 }, { goods: ['finance'], q: 0.0003 }, { goods: ['medicine'], q: 0.0005 }, { goods: ['transport'], q: 0.0004 },
+    // Electric light, and later the wireless, the refrigerator and the washing machine (power in the home, wave 2
+    // brief 12): bought only in the homes on the mains (`grid`: scaled by homePower, the share of homes wired).
+    { goods: ['power'], q: 0.0003, grid: true }],
   // Finery: what only the well-off buy, with what is left beyond a comfortable home (jewels, silver, fine
   // wines and tailoring, the motor car and the grand piano; a household of servants and a banker).
   finery: [{ goods: ['luxuries'], q: 0.002 }, { goods: ['fineClothes'], q: 0.0006 }, { goods: ['consumer'], q: 0.0008 }, { goods: ['furniture'], q: 0.0006 },
     { goods: ['domestic'], q: 0.0015 }, { goods: ['finance'], q: 0.0003 }],
 };
+// Power in the home (wave 2 brief 12). A home burns power only once it is wired to the mains, and homes are
+// wired street by street, as the stations have power to spare for them: at most WIRE of a nation's homes a
+// year (wireHomes). Until then they light their rooms with lamp oil and coal as before (the everyday basket's
+// fuel). With Electronics known, a wired home runs appliances too and draws APPLIANCES times what light alone
+// takes. The homes waiting for the wires are customers a new station would find (E.powWant, prospectOf).
+const HOME_POWER = { WIRE: 0.05, APPLIANCES: 2.5, DARK: 0.9, LIT: 0.97 };
+// The share of a full home's power a nation's homes draw: the share wired, times what they run.
+function homePower(c) {
+  const w = (c.econ && c.econ.homeWired) || 0;
+  return w > 0 ? w * homeAppliances(c) : 0;
+}
+// What a wired home runs: light alone, or appliances too once Electronics is known.
+function homeAppliances(c) { return typeof hasTech === 'function' && hasTech(c, 'electronics') ? HOME_POWER.APPLIANCES : 1; }
 // The luxury basket as it was before comforts and finery were told apart: only to read old saves' markets.
 const OLD_LUXURY_NEEDS = [{ goods: ['luxuries'], q: 0.002 }, { goods: ['consumer'], q: 0.0015 }, { goods: ['furniture'], q: 0.001 }, { goods: ['fineClothes'], q: 0.0008 }, { goods: ['paper'], q: 0.0003 }];
 // What people spend beyond everyday needs (65% of what is left; the rest is saved) goes first on comforts, up
@@ -203,7 +219,7 @@ const BUILDINGS = {
   // doctors keep books, and doctors dispense medicines; servants are boarded by the households they serve,
   // which keep almost nothing of what they are paid (labShare).
   shops: { name: 'Shops', kind: 'Services', out: { retail: 22 }, in: { paper: 0.5, fuel: 0.7 }, jobs: SHOP_JOBS, cost: 28000 },
-  haulage: { name: 'Carters and Hauliers', kind: 'Services', out: { transport: 26 }, in: { grain: 3.5, tools: 0.8, fuel: 1.2 }, jobs: HAULAGE_JOBS, cost: 24000 },
+  haulage: { name: 'Carters and Hauliers', kind: 'Services', out: { transport: 26 }, in: { grain: 3.5, tools: 0.8, fuel: 1.2 }, jobs: HAULAGE_JOBS, cost: 24000, how: 'Carts and horses' },
   bank: { name: 'Banks', kind: 'Services', out: { finance: 20 }, in: { paper: 1.4 }, jobs: BANK_JOBS, cost: 50000 },
   practice: { name: 'Doctors\' Practices', kind: 'Services', out: { medicine: 16 }, in: { chemicals: 2, paper: 0.4 }, jobs: PRACTICE_JOBS, cost: 36000 },
   servants: { name: 'Domestic Service', kind: 'Services', out: { domestic: 22 }, in: { grain: 2.2, fuel: 0.7 }, jobs: SERVANT_JOBS, cost: 4000, labShare: 0.95 },
@@ -291,6 +307,15 @@ const METHOD_SPECS = {
     { id: 'machine', name: 'Machine working', tech: 'deepMining', out: 1.4, jobs: null, extra: { tools: 1 }, energy: 1, drives: ['steam', 'oil', 'electric'] },
   ],
 };
+// A building's own machines in place of its kind's (METHOD_SPECS shape). Electric trams (wave 2 brief 12): the
+// carriers' second method where the towns have power, open with Electrification. A tram carries half as much
+// again as the carts and horses it replaces, with fewer hands per fare; it eats no oats (inF: the hand
+// recipe's inputs it keeps, by share: the lorries for goods stay) and draws power from the stations for its motors.
+// Trams run only in towns (`town`: the least share of a province's people living in its towns, urbanPop): in the
+// countryside the carriers keep their carts.
+const METHOD_OWN = {
+  haulage: [{ id: 'tram', name: 'Electric trams', tech: 'electrification', town: 0.33, out: 1.5, inF: { grain: 0, fuel: 0.5 }, jobs: { laborers: 480, clerks: 150, capitalists: 30 }, extra: { tools: 0.6 }, energy: 1.5, drives: ['electric'] }],
+};
 // Boats at sea and camps in the woods are not on the wires.
 const NO_ELECTRIC = { fishery: true, logging: true };
 const METHOD_NAMES = { fishery: { machine: 'Steam trawlers', 'machine:oil': 'Motor trawlers' }, logging: { machine: 'Steam logging', 'machine:oil': 'Mechanized logging' },
@@ -304,7 +329,8 @@ function makeMethod(t, sp, drive, first) {
   // Materials scale with output; tools and fuel run the machines (support goods are not materials), and
   // fertilizer and explosives (BOOST_GOODS, 14l) go by the field and the seam, not by the tonne, so machines
   // use as much of them as hand work and their boost multiplies the machines' larger output.
-  for (const g in d.in) ins[g] = (SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out * (sp.mat && (g === 'coal' || g === 'fuel') ? sp.mat : 1);
+  for (const g in d.in) ins[g] = ((SUPPORT_GOODS[g] && d.kind !== 'Industry') || BOOST_GOODS[g] ? d.in[g] : d.in[g] * sp.out * (sp.mat && (g === 'coal' || g === 'fuel') ? sp.mat : 1)) * (sp.inF && sp.inF[g] != null ? sp.inF[g] : 1);
+  for (const g in ins) if (!(ins[g] > 0)) delete ins[g];
   let flex = ins.fuel && !d.in.coal ? ins.fuel : 0;
   for (const g in sp.extra) {
     ins[g] = (ins[g] || 0) + sp.extra[g];
@@ -317,13 +343,13 @@ function makeMethod(t, sp, drive, first) {
   if (sp.jobs) for (const j in sp.jobs) jobs[mapJobKind(d, j)] = sp.jobs[j];
   else Object.assign(jobs, d.jobs);
   const id = first || !drive ? sp.id : sp.id + ':' + drive, named = METHOD_NAMES[t] && METHOD_NAMES[t][id];
-  d.methods.push({ id, key: t + ':' + id, t, i: d.methods.length, mach: sp.id, drive: drive || null, in: ins, out, jobs, tech: sp.tech, tech2: (D && D.tech) || null, flex,
+  d.methods.push({ id, key: t + ':' + id, t, i: d.methods.length, mach: sp.id, drive: drive || null, in: ins, out, jobs, tech: sp.tech, tech2: (D && D.tech) || null, flex, town: sp.town || 0,
     name: named || (!D || sp.drives.length < 2 ? sp.name : sp.name + ' (' + D.label + ')'),
     labF: wageHeads(jobs) / wageHeads(h.jobs) / sp.out });
 }
 const drivesOf = (t, sp) => (sp.drives || [null]).filter(dr => !(dr === 'electric' && NO_ELECTRIC[t]));
 for (const t of BUILDING_KEYS) {
-  const d = BUILDINGS[t], specs = d.power ? [] : METHOD_SPECS[d.kind] || [];
+  const d = BUILDINGS[t], specs = d.power ? [] : METHOD_OWN[t] || METHOD_SPECS[d.kind] || [];
   // Each machine's first drive first (the places saves know: 1 the line or the machine, 2 the automated plant),
   // then the other drives.
   for (const sp of specs) makeMethod(t, sp, drivesOf(t, sp)[0], true);
@@ -615,6 +641,8 @@ const STOCKPILE_GOODS = ['grain', 'coal', 'iron', 'oil', 'steel', 'fuel', 'arms'
 // What building costs in materials (14l step 2: cement and sawn lumber where timber and steel were all).
 // Shares of the money: the infrastructure line spends 60% on materials (the rest is wages), construction 50%.
 const STATE_WORKS = { steel: 0.2, cement: 0.12, lumber: 0.08, timber: 0.08, tools: 0.08, explosives: 0.04 };
+// The share of the infrastructure budget that buys materials (the rest is pay).
+const STATE_WORKS_SHARE = Object.values(STATE_WORKS).reduce((a, b) => a + b, 0);
 const BUILD_MATERIALS = { steel: 0.18, cement: 0.1, lumber: 0.1, timber: 0.04, tools: 0.08 };
 const MAX_SUBSIDIES = 3;
 const MAX_EXPORT_BANS = 3;
@@ -1436,9 +1464,10 @@ function planCountryEconomy(game, c, rng) {
   const baseCost = groups => groups.reduce((s, gr) => s + gr.q * gr.goods.reduce((a, g) => a + GOODS[g].base, 0) / gr.goods.length, 0);
   // The goods are planned as before the services (14m step 1); the services as people buy them with the goods,
   // so the dearer baskets with them in are reached later and bought less of.
-  const svcOnly = groups => groups.filter(gr => LOCAL_GOODS[gr.goods[0]]), goodsOnly = groups => groups.filter(gr => !LOCAL_GOODS[gr.goods[0]]);
+  // No home is on the mains at the start (power in the home, wave 2 brief 12): its group is left out.
+  const svcOnly = groups => groups.filter(gr => LOCAL_GOODS[gr.goods[0]] && !gr.grid), goodsOnly = groups => groups.filter(gr => !LOCAL_GOODS[gr.goods[0]]);
   const Cl = baseCost(goodsOnly(NEEDS.luxury)), Cf = baseCost(goodsOnly(NEEDS.finery));
-  const CeS = Ce + baseCost(svcOnly(NEEDS.everyday)), ClS = baseCost(NEEDS.luxury), CfS = baseCost(NEEDS.finery);
+  const CeS = Ce + baseCost(svcOnly(NEEDS.everyday)), ClS = baseCost(NEEDS.luxury.filter(gr => !gr.grid)), CfS = baseCost(NEEDS.finery);
   const D = zeroGoods();
   const addTier = (groups, mult) => { for (const gr of groups) for (const g of gr.goods) D[g] += gr.q * mult / gr.goods.length; };
   const addGroup = (n, inc) => {
@@ -1579,7 +1608,7 @@ function tickProduction(game, warmup) {
   for (const c of alive) {
     const E = c.econ;
     E.S = zeroGoods(); E.D = zeroGoods(); E.govQ = zeroGoods();
-    E._subQ = 0; E._relQ = {}; E._powCap = 0;
+    E._subQ = 0; E._relQ = {}; E._powCap = 0; E._powCap0 = 0; E._tramPow = 0;
     if (warmup) E._invNet = null;
     const fSrc = E.fulfillS;
     const effF = effFs[c.id] = {};
@@ -1596,13 +1625,17 @@ function tickProduction(game, warmup) {
     if (!warmup) updateTariffAnswer(game, c);
     E.tauX = computeTradeOpenness(game, c, true);
     E.vec = {}; E.cost = {};
+    // Power in the home is bought only in the homes on the mains (wave 2 brief 12, homePower).
+    const hp = homePower(c);
     for (const tier in NEEDS) {
       const v = zeroGoods();
       let cost = 0;
       for (const gr of NEEDS[tier]) {
+        const gq = gr.grid ? gr.q * hp : gr.q;
+        if (!(gq > 0)) continue;
         const ws = gr.goods.map(g => 1 / (E.prices[g] * E.prices[g]));
         const wt = ws.reduce((a, b) => a + b, 0);
-        gr.goods.forEach((g, i) => { const q = gr.q * ws[i] / wt; v[g] += q; cost += q * E.prices[g]; });
+        gr.goods.forEach((g, i) => { const q = gq * ws[i] / wt; v[g] += q; cost += q * E.prices[g]; });
       }
       E.vec[tier] = v; E.cost[tier] = cost;
     }
@@ -1687,7 +1720,9 @@ function tickProduction(game, warmup) {
         else inF = Math.min(inF, f);
       }
       b.inF = inF;
-      if (bdef.power) { const full = def.out.power * scale * inF * boost; E._powCap += full; stations.push([E, b, def, scale, full]); continue; }
+      if (bdef.power) { const full = def.out.power * scale * inF * boost; E._powCap += full; E._powCap0 += def.out.power * scale * boost; stations.push([E, b, def, scale, full]); continue; }
+      // The trams' draw, for the power good's buyers (wave 2 brief 12).
+      if (def.in.power && bdef.kind === 'Services') E._tramPow += def.in.power * scale;
       b.outQ = {};
       for (const g in def.out) { const q = def.out[g] * scale * inF * boost; b.outQ[g] = q; E.S[g] += q; }
       b.inQ = {};
@@ -1705,18 +1740,6 @@ function tickProduction(game, warmup) {
     p.subsist = effPeasants * ECON.SUBSIST * Math.pow(E.tech, 0.3) * (c.stability < 35 ? 0.9 : 1) * (1 + techSum(c, 'subsist')) * harvFac * famFarm;
     E.S.grain += p.subsist;
     E._subQ += p.subsist;
-  }
-  // The stations meet the load as far as they can (b.load: the share of what each could make that is drawn),
-  // and burn coal or fuel only for what they send out. A nation's stations share the load alike.
-  for (const c of alive) if (c.econ._powCap > 0 || c.econ.powCap) c.econ.powCap = c.econ._powCap;
-  for (let i = 0; i < stations.length; i++) {
-    const [E, b, def, scale, full] = stations[i];
-    const lf = E._powCap > 0 ? Math.min(1, E.D.power / E._powCap) : 0;
-    b.load = lf;
-    b.outQ = { power: full * lf }; E.S.power += full * lf;
-    b.inQ = {};
-    const ins = E._inMap[def.key] || def.in;
-    for (const g in ins) { const q = ins[g] * scale * lf; b.inQ[g] = q; E.D[g] += q; }
   }
   if (!warmup) for (const c of alive) planInventories(c, c.econ._subQ, c.econ._relQ);
 
@@ -1755,7 +1778,13 @@ function tickProduction(game, warmup) {
     if (E.famineGrain > 0) { E.D.grain += E.famineGrain; E.famineGrain = 0; }
     buy('arms', G.military * 0.35 + G.police * 0.3);
     buy('fuel', G.military * 0.15);
-    for (const g in STATE_WORKS) buy(g, G.infrastructure * STATE_WORKS[g] + E.construction * (BUILD_MATERIALS[g] || 0));
+    // The railways' locomotives burn coal, or draw power where the line is electrified, and the wiring of lines
+    // buys steel, tools and cement (infra.js railBuys, wave 2 brief 12): paid out of the line fund, so out of the
+    // infrastructure budget's purchases, which buy that much less of their usual materials.
+    const rb = typeof railBuys === 'function' ? railBuys(E, G.infrastructure * STATE_WORKS_SHARE) : null;
+    const infraK = G.infrastructure * (1 - (rb ? rb.k / Math.max(1e-9, G.infrastructure * STATE_WORKS_SHARE) : 0));
+    if (rb) for (const g in rb.goods) buy(g, rb.goods[g]);
+    for (const g in STATE_WORKS) buy(g, infraK * STATE_WORKS[g] + E.construction * (BUILD_MATERIALS[g] || 0));
     if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g]);
     // Supplies for expeditions and colonial garrisons, already paid for (colonize.js): provisions, cloth, arms, fuel and ships.
     if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g]);
@@ -1787,6 +1816,24 @@ function tickProduction(game, warmup) {
     }
   }
 
+  // 4. Power. The stations meet the load as far as they can (b.load: the share of what each could make that is
+  // drawn), once every buyer has said what it draws: works and trams, homes on the mains, electric railways
+  // (wave 2 brief 12). They burn coal or fuel only for what they send out. A nation's stations share the load alike.
+  for (const c of alive) {
+    const E = c.econ;
+    if (E._powCap > 0 || E.powCap) E.powCap = E._powCap;
+    const homes = E._dL * E.vec.luxury.power + E._dF * E.vec.finery.power, rail = E.govQ.power;
+    E._powBy = E.D.power > 0 ? { homes, trams: E._tramPow, rail, works: Math.max(0, E.D.power - homes - E._tramPow - rail) } : null;
+  }
+  for (let i = 0; i < stations.length; i++) {
+    const [E, b, def, scale, full] = stations[i];
+    const lf = E._powCap > 0 ? Math.min(1, E.D.power / E._powCap) : 0;
+    b.load = lf;
+    b.outQ = { power: full * lf }; E.S.power += full * lf;
+    b.inQ = {};
+    const ins = E._inMap[def.key] || def.in;
+    for (const g in ins) { const q = ins[g] * scale * lf; b.inQ[g] = q; E.D[g] += q; }
+  }
 }
 
 // Monthly, after the week's market: incomes, wages, savings, jobs and the national statistics.
@@ -2678,6 +2725,45 @@ function powerSpare(game, c) {
   }
   return s;
 }
+// Homes wired to the mains (wave 2 brief 12): once Electrification is known, the electricity companies wire a
+// nation's homes street by street, at most HOME_POWER.WIRE of them a year, and only as far as the stations
+// standing have power to spare for them after the works (spare: what powerSpare leaves once the works fitting
+// motors this month are counted). E.homeWired is the share wired; a wired home stays wired, and when the
+// stations cannot carry the load it goes dark with the rest (the market rations power, clearLocalGood).
+// Returns the power the homes waiting to be wired within the year would draw beyond what the stations standing
+// and going up could give them: customers for a new station (E.powWant). Also tells the player of blackouts.
+function wireHomes(game, c, spare) {
+  const E = c.econ;
+  blackouts(game, c);
+  if (!(typeof hasTech === 'function' && hasTech(c, 'electrification'))) return 0;
+  const w = E.homeWired || 0, gr = NEEDS.luxury.find(x => x.grid);
+  // What every comfort-buying home would draw on the mains, and the share that may be wired this month.
+  const full = (E._dL || 0) * gr.q * homeAppliances(c);
+  if (!(full > 0) || w >= 1) return 0;
+  const room = Math.min(1 - w, perYear(HOME_POWER.WIRE));
+  const now = Math.max(0, Math.min(spare, (E.powCap || 0) - ((E.D && E.D.power) || 0)));
+  const add = Math.min(room, now / full);
+  if (add > 0) E.homeWired = Math.min(1, w + add);
+  return Math.max(0, Math.min(1 - w, HOME_POWER.WIRE) * full - Math.max(0, spare));
+}
+// Blackouts: where the stations meet less than HOME_POWER.DARK of the load, homes, trams and works go dark by
+// turns. The player hears of it when it begins and when the lights come back, with the reason: the load has
+// outgrown the stations, or the stations lack the coal or oil to run (an embargo, a strike, a war).
+function blackouts(game, c) {
+  const E = c.econ, f = E.fulfill && E.fulfill.power != null ? E.fulfill.power : 1;
+  if (!(E.D && E.D.power > 0) || !(E.homeWired > 0.02 || E.dark)) return;
+  if (!E.dark && f < HOME_POWER.DARK) {
+    E.dark = 1;
+    if (c.id === game.player) {
+      const fuelShort = E._powCap0 > 0 && E._powCap < E._powCap0 * 0.95;
+      const why = fuelShort ? `the stations lack the ${(E.fulfill.coal ?? 1) <= (E.fulfill.fuel ?? 1) ? 'coal' : 'fuel oil'} to run` : 'the load has outgrown the stations';
+      logNews(game, `Blackouts: the power stations meet only ${Math.round(f * 100)}% of the load, and ${why}. Homes, trams and works go dark by turns.`, 'econ', [c.id]);
+    }
+  } else if (E.dark && f > HOME_POWER.LIT) {
+    E.dark = 0;
+    if (c.id === game.player) logNews(game, 'The lights are back on: the power stations meet the load again.', 'econ', [c.id]);
+  }
+}
 // The owners' return a month per level of a works at full staff, working by method m: what it sells for, less
 // what it buys (each input dearer the less of it the market can supply: owners do not fit machines that would
 // stand idle for want of tools or fuel), less the hands it needs at the nation's pay per head (or the minimum
@@ -2769,7 +2855,9 @@ function adoptMethods(game, c) {
         if (cost > yearlyOf(gain * b.level) * RETOOL.PAYBACK) return null;
         return { p, b, to, k, cost, pool: state ? 'statePool' : 'investPool', score: gain * b.level / cost };
       };
-      const o = mk(E._bestAny[b.t]);
+      let o = mk(E._bestAny[b.t]);
+      // Trams only in towns: in the countryside the best the carriers can do without them (wave 2 brief 12).
+      if (o && !methodFits(ms[o.to], p)) o = methodFits(ms[E._bestN[b.t]], p) ? mk(E._bestN[b.t]) : null;
       if (!o) continue;
       // Fitting motors needs a station with the power to spare: where there is none the owners take the best
       // they can have without the wires (o.alt), and are counted among the customers a new station would find.
@@ -2794,6 +2882,9 @@ function adoptMethods(game, c) {
     E.retools.push(r);
     started++;
   }
+  // Homes are wired to the mains as the stations have power to spare (wave 2 brief 12); the homes waiting for
+  // the wires are customers a new station would find too.
+  want += wireHomes(game, c, spare) + (E.elecWait || 0);
   // The power works would draw if a station could give it (investors read it, prospectOf).
   if (want > 0 || E.powWant) E.powWant = want;
   // This month's payments, shared among the works under way that each fund pays for.
@@ -2955,8 +3046,13 @@ function projectCost(game, c, t, prov) {
 // can use today; machines cost RETOOL.COST more than hand work, on every path that builds.
 function levelMethod(c, prov, t) {
   const there = prov && prov.buildings && prov.buildings.find(x => x.t === t);
-  return there ? there.m || 0 : (c.econ._bestM && c.econ._bestM[t]) || 0;
+  if (there) return there.m || 0;
+  const m = (c.econ._bestM && c.econ._bestM[t]) || 0;
+  // A method for towns only (trams) is not fitted in the countryside: the best without the wires there.
+  return prov && !methodFits(BUILDINGS[t].methods[m], prov) ? (c.econ._bestN && c.econ._bestN[t]) || 0 : m;
 }
+// Whether a method can be worked in a province: trams need a town (wave 2 brief 12, METHOD_OWN).
+function methodFits(m, p) { return !m || !m.town || !p || !p.pop || (typeof urbanPop === 'function' ? urbanPop(p) / p.pop : 1) >= m.town; }
 function methodCostFactor(m) { return m > 0 ? 1 + RETOOL.COST : 1; }
 
 // Where a queued order would be built now: the province the player chose, else the ministries' choice.
