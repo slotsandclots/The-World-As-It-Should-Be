@@ -77,6 +77,8 @@ const FIRM_LAW_PREFS = {
   economy: { w: 1, opts: { laissezFaire: 1, interventionist: 0.2, agrarian: 0.1, corporatist: 0.3, stateCapitalism: -0.5, cooperative: -1, planned: -1 },
     why: 'Their ownership is at stake' },
   labor: { w: 0.7, opts: { none: 1, stateUnions: 0.1, unions: -1 }, why: 'Wages are a large part of their costs' },
+  hours: { w: 0.6, opts: { unlimited: 1, ten: 0.2, eight: -1 }, why: 'A shorter day needs more hands for the same output' },
+  childLabor: { w: 0.3, opts: { allowed: 0.8, restricted: 0, banned: -0.6 }, why: 'Children are their cheapest hands' },
   banking: { w: 0.3, opts: { unregulated: 0.8, regulated: 0, state: -0.8 }, why: 'They borrow to build' },
   monetary: { w: 0.2, opts: { gold: 0.5, centralBank: 0.5, state: -0.6 }, why: 'They want sound money' },
   migration: { w: 0.3, opts: { open: 0.8, limited: 0, closed: -0.5 }, why: 'They want hands for their works' },
@@ -86,6 +88,8 @@ const ESTATE_LAW_PREFS = {
   economy: { w: 1, opts: { agrarian: 1, laissezFaire: 0.5, interventionist: 0, corporatist: 0.2, stateCapitalism: -0.4, cooperative: -1, planned: -1 },
     why: 'Their land is at stake' },
   labor: { w: 0.5, opts: { none: 1, stateUnions: 0.2, unions: -0.8 }, why: 'They hire day labor at harvest' },
+  hours: { w: 0.4, opts: { unlimited: 1, ten: 0.2, eight: -0.8 }, why: 'The harvest does not keep hours' },
+  childLabor: { w: 0.3, opts: { allowed: 0.8, restricted: 0, banned: -0.6 }, why: 'Children work their fields' },
   migration: { w: 0.2, opts: { open: 0.4, limited: 0.2, closed: 0 }, why: 'Seasonal hands' },
 };
 
@@ -328,7 +332,7 @@ function firmAccounts(game, c, keepProfit) {
     let held = 0, stray = false;
     for (const k in b.own) { held += b.own[k]; if (!byId[k]) stray = true; }
     if (stray || held > b.level - (b.stateLvl || 0)) { tidyBuilding(b, byId, lost); if (!b.own) continue; }
-    const priv = privLevels(b), jobs = (typeof jobsOf === 'function' ? Object.values(jobsOf(b)).reduce((a, x) => a + x, 0) : FIRM_JOBS[b.t]) * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
+    const priv = privLevels(b), jobs = (typeof jobsOf === 'function' ? levelHeads(jobsOf(b), hoursHands(c)) : FIRM_JOBS[b.t]) * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
     // Levels a trust leaves idle earn nothing, employ no one and make nothing (step 5): the building's profit,
     // jobs and output belong to the levels that run.
     const idle = trusts ? heldLevelsOf(c, b) : 0;
@@ -387,7 +391,7 @@ function firmLawPrefs(f) { return f._prefs || (f.sector === 'Agriculture' ? ESTA
 function firmStake(f, cat) {
   const P = firmLawPrefs(f)[cat];
   if (!P) return 0;
-  if (cat === 'labor' || cat === 'migration') {
+  if (cat === 'labor' || cat === 'migration' || cat === 'hours' || cat === 'childLabor') {
     let wageJobs = 0, all = 0;
     for (const t in f._byType || {}) { const J = BUILDINGS[t].jobs; for (const j in J) { all += J[j] * f._byType[t]; if (j === 'workers' || j === 'laborers') wageJobs += J[j] * f._byType[t]; } }
     return P.w * (all > 0 ? wageJobs / all : 0.8);
@@ -711,11 +715,20 @@ function firmBuilt(game, c, p, pr) {
   (b.own = b.own || {})[f.id] = (b.own[f.id] || 0) + 1;
 }
 
+// A nation that no longer exists: its firms' cash is its owners' savings, so it goes where the nation's own
+// savings went (transferProvince): to whoever now holds its old capital. What they owed is lost to their banks.
+function firmsOfDeadNation(game, c) {
+  const cap = game.world.provinces[c.capital], heir = cap && cap.owner >= 0 ? game.countries[cap.owner] : null;
+  if (!heir || !heir.alive || !heir.econ) return;
+  const cash = c.firms.reduce((s, f) => s + Math.max(0, f.cash || 0), 0);
+  if (cash > 0) heir.econ.investPool = (heir.econ.investPool || 0) + cash;
+}
+
 function tickFirms(game) {
   const B = ensureFirms(game), rng = firmRng(game);
   const yearly = game.month % RHYTHM.YEAR === 0, quarter = game.month % 3 === 0;
   for (const c of game.countries) {
-    if (!c.alive) { if (c.firms && c.firms.length) c.firms = []; continue; }
+    if (!c.alive) { if (c.firms && c.firms.length) { firmsOfDeadNation(game, c); c.firms = []; } continue; }
     if (!c.firms) c.firms = [];
     firmAccounts(game, c);
     trustIdle(game, c);

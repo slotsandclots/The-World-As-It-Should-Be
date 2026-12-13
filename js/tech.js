@@ -22,7 +22,7 @@ const TECHS = {
   fertilizers: { name: 'Chemical Fertilizers', cat: 'Land', cost: 220, req: ['mechFarming'], desc: '+20% grain and fiber output.', prodB: { farm: 0.2, plantation: 0.2 } },
   highYield: { name: 'High-Yield Crops', cat: 'Land', cost: 340, req: ['fertilizers'], desc: '+20% agricultural output; peasants grow 25% more food.', prod: { Agriculture: 0.2 }, subsist: 0.25 },
   // Society
-  massLiteracy: { name: 'Mass Literacy', cat: 'Society', cost: 120, req: [], desc: 'Literacy rises 10 points higher.', literacy: 0.1 },
+  massLiteracy: { name: 'Mass Literacy', cat: 'Society', cost: 120, req: [], desc: 'Graded classes and cheap primers: a teacher teaches 30% more children, so the same schools and money teach more of them.', pupils: 0.3 },
   publicHealth: { name: 'Public Health', cat: 'Society', cost: 160, req: [], desc: 'Faster population growth and fewer deaths from hunger.', popGrowth: 0.0004 },
   broadcasting: { name: 'Broadcasting', cat: 'Society', cost: 220, req: ['massLiteracy'], desc: '+2 approval; propaganda is 50% more effective.', approval: 2 },
   socialInsurance: { name: 'Social Insurance', cat: 'Society', cost: 280, req: ['publicHealth'], desc: '+6 worker loyalty and +2 approval.', workers: 6, approval: 2 },
