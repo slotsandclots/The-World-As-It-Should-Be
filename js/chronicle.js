@@ -117,6 +117,8 @@ const DIPLO_MEMORY_KINDS = {
   // Refugee aid (refugees.js): a gift for the refugees a host shelters (the donor first), terms on aid refused or
   // broken (the host first).
   refugeeAid: [1, 8, true], aidRefused: [-0.4, 4, true], aidBroken: [-0.8, 8, true],
+  // A defaulted loan's customs taken over by the lender (loanterms.js; the lender first): a humiliation that lasts.
+  receivership: [-0.8, 15, false],
 };
 const DIPLO_MEMORY_LABELS = {
   war: 'the war', capitulation: 'a capitulation', annexation: 'a conquest', removal: 'the expulsion of their kin', civilWar: 'sides taken in a civil war',
@@ -127,9 +129,10 @@ const DIPLO_MEMORY_LABELS = {
   colonized: 'the land of their kin taken', claimDispute: 'a race for the same land', colonyRising: 'a rising of their people put down', embargo: 'an embargo',
   ceded: 'land taken in a crisis', backDown: 'a humiliation in a crisis', abandoned: 'abandoned in a crisis', stoodBy: 'stood by them in a crisis', stoodAgainst: 'stood against them in a crisis',
   refugeeAid: 'aid for the refugees they shelter', aidRefused: 'the terms of their aid refused', aidBroken: 'a promise for aid broken',
+  receivership: 'their customs taken for a debt',
 };
 function memoryPrincipal(r) {
-  if (r.t === 'default' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated', 'ceded', 'backDown', 'abandoned', 'stoodBy', 'stoodAgainst', 'refugeeAid', 'aidRefused', 'aidBroken'].includes(r.t)) return r.a[0];
+  if (r.t === 'default' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated', 'ceded', 'backDown', 'abandoned', 'stoodBy', 'stoodAgainst', 'refugeeAid', 'aidRefused', 'aidBroken', 'receivership'].includes(r.t)) return r.a[0];
   return recordPrincipal(r);
 }
 // Leader changes, as the diplomatic memory reads them: each nation keeps the months its leader changed

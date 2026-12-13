@@ -374,7 +374,9 @@ function calmMonth(D) {
 // The deficit lenders will tolerate, as a share of GDP: more in a slump stimulus, less as trust fades.
 function deficitRoom(c, stance) {
   const T = c.debt ? c.debt.trust : 1;
-  return (stance === 'stimulus' ? 0.06 : 0.04) * clamp(T - 0.1, 0, 1);
+  const room = (stance === 'stimulus' ? 0.06 : 0.04) * clamp(T - 0.1, 0, 1);
+  // A loan's budget condition (loanterms.js) is a ceiling of its own.
+  return c.loanCap != null ? Math.min(room, c.loanCap) : room;
 }
 
 // Default: holders take a haircut. Savers lose wealth, banks lose capital

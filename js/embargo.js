@@ -141,9 +141,11 @@ function tickBlockades(game) {
 
 // ------------------------------------------------------------------ the pair table the market reads
 // X = { all: Map(buyer → Map(seller → 0)) for every good (war), good: { g: Map(buyer → Map(seller → 0)) },
-//       block: Map(id → { leak, land: Set }), deal: Set('a:b'), why (for the interface) }; null when nothing applies.
+//       block: Map(id → { leak, land: Set }), deal: Map('buyer:seller' → the share of the buyer's tariff waived),
+//       why (for the interface) }; null when nothing applies. A trade agreement waives half each way (DEAL_CUT); a loan's
+//       open door waives the borrower's whole tariff on its lender's goods (loanterms.js).
 function tradeAccess(game) {
-  const all = new Map(), good = {}, block = new Map(), deal = new Set();
+  const all = new Map(), good = {}, block = new Map(), deal = new Map();
   const cut = (M, b, s) => { let m = M.get(b); if (!m) M.set(b, m = new Map()); m.set(s, 0); };
   const alive = id => game.countries[id] && game.countries[id].alive;
   for (const w of game.wars || []) {
@@ -166,8 +168,9 @@ function tradeAccess(game) {
   }
   for (const c of game.countries) {
     if (!c.alive || !c.trade) continue;
-    for (const o of c.trade) if (alive(o)) deal.add(c.id + ':' + o);
+    for (const o of c.trade) if (alive(o)) deal.set(c.id + ':' + o, EMBARGO.DEAL_CUT);
   }
+  if (typeof openDoorPairs === 'function') for (const k of openDoorPairs(game)) deal.set(k, 1);
   if (!all.size && !Object.keys(good).length && !block.size && !deal.size) return null;
   return { all, good, block, deal };
 }
@@ -196,7 +199,7 @@ function accessTouches(X, g, ids) {
 // has, shared in proportion; the next pass sends what was not met to the others. A blockaded buyer gets at most the
 // blockade runners' share of its want by sea; a blockaded seller sells at most that share of its goods by sea.
 // Unrestricted, this gives the pool's own answer: every buyer its share, every seller by its advantage.
-// Returns { sold: Map(id → q), got: Map(id → q), deal: Map(id → q bought from partners), pairs: [[s, b, q]],
+// Returns { sold: Map(id → q), got: Map(id → q), deal: Map(id → q bought from partners, each times its tariff waived), pairs: [[s, b, q]],
 //           reach: Map(buyer → share of the pool's goods it could reach) }.
 function tradeAllocate(X, g, sellers, buyers, tariffs, FX, gi, wp) {
   const ns = sellers.length, nb = buyers.length;
@@ -219,7 +222,7 @@ function tradeAllocate(X, g, sellers, buyers, tariffs, FX, gi, wp) {
       const Bs = X.block.get(s);
       const bySea = (Bb && !Bb.land.has(s) ? 1 : 0) | (Bs && !Bs.land.has(b) ? 2 : 0);
       sea[i * nb + j] = bySea;
-      const pref = tariffs && t > 0 && X.deal.has(b + ':' + s) ? (1 + t) / (1 + t * (1 - EMBARGO.DEAL_CUT)) : 1;
+      const cut = tariffs && t > 0 ? X.deal.get(b + ':' + s) || 0 : 0, pref = cut > 0 ? (1 + t) / (1 + t * (1 - cut)) : 1;
       const fw = FX ? freightLandWeight(FX, s, b, fTpu, fWp) : 1;
       wt[i * nb + j] = sellers[i][2] * pref * fw;
       r += sellers[i][1] * (bySea ? Math.min(1, (Bb && bySea & 1 ? Bb.leak : 1) * (Bs && bySea & 2 ? Bs.leak : 1)) : 1);
@@ -281,7 +284,7 @@ function tradeAllocate(X, g, sellers, buyers, tariffs, FX, gi, wp) {
     if (!(q > 0)) continue;
     const s = sellers[i][0], b = buyers[j][0];
     sold.set(s, sold.get(s) + q); got.set(b, got.get(b) + q);
-    if (tariffs && X.deal.has(b + ':' + s)) dealQ.set(b, dealQ.get(b) + q);
+    if (tariffs) { const cut = X.deal.get(b + ':' + s); if (cut > 0) dealQ.set(b, dealQ.get(b) + q * cut); }
     pairs.push([s, b, q]);
   }
   return { sold, got, deal: dealQ, pairs, reach };

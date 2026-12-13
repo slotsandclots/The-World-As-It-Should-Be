@@ -2021,6 +2021,8 @@ function tickProduction(game, warmup) {
     if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g], 'colony');
     // Goods for refugees abroad and their carriage, already paid for by the treasury (refugees.js: aid in kind).
     if (E.aidBuy) { for (const g in E.aidBuy) if (E.aidBuy[g] > 0) buy(g, E.aidBuy[g]); E.aidBuy = null; }
+    // Goods for a tied loan abroad, ordered from our works and paid by the treasury (loanterms.js): state contracts.
+    if (E.loanBuy) { for (const g in E.loanBuy) if (E.loanBuy[g] > 0) buy(g, E.loanBuy[g], 'loans'); E.loanBuy = null; }
     // [freight hook, 14o step 2] The carriers' purchases for last month's trade (freight.js): the crews' and dockers'
     // carriage, and the coal, oil and fodder their ships, trains and wagons burned, paid out of the carriage.
     if (E.freightD) for (const g in E.freightD) E.D[g] += E.freightD[g] || 0;
@@ -2859,7 +2861,7 @@ function clearMarkets(game, alive) {
       else if (avail <= 0) localT = base * ECON.PRICE_MAX;
       else localT = base * clamp(Math.pow((D + 1e-6) / avail, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
       // A trade agreement halves the tariff on what comes from the partner (embargo.js).
-      const tariff = dealSh > 0 ? tariffOf[id] * (1 - EMBARGO.DEAL_CUT * dealSh) : tariffOf[id];
+      const tariff = dealSh > 0 ? tariffOf[id] * (1 - dealSh) : tariffOf[id];
       // Imports cost more at home when the currency is weak, though only part of the fall reaches prices (payments.js).
       const fxP = fxPOf[id];
       // [freight hook, 14o step 2] The buyer pays the world (or bloc) price plus the carriage on its lanes.

@@ -1235,7 +1235,10 @@ function tickReparations(game) {
   if (!game.reparations) return;
   game.reparations = game.reparations.filter(r => {
     const A = game.countries[r.from], B = game.countries[r.to];
-    if (!A.alive || !B.alive || r.months <= 0) return false;
+    if (!A.alive || !B.alive) return false;
+    // State loans (approaches.js) are paid, fall into arrears and are defaulted on by their own rules (loanterms.js).
+    if (r.loan && typeof payLoan === 'function') { const keep = payLoan(game, r, A, B); if (keep != null) return keep; }
+    if (r.months <= 0) return false;
     // r.amount is a month's payment.
     const due = perStep(r.amount);
     // Paid with next month's budget, so each side's lenders see it (fiscal.js, payments.js).
@@ -1783,6 +1786,8 @@ const SYSTEMS = [
   { id: 'federal', every: RHYTHM.MONTH, run: game => tickFederal(game) },
   { id: 'civilwars', every: RHYTHM.MONTH, run(game) { if (typeof tickCivilWars === 'function') tickCivilWars(game); } },
   { id: 'reparations', every: RHYTHM.MONTH, run: game => tickReparations(game) },
+  // Loans' conditions: goods shipped for tied loans, budget ceilings, repudiations, bailouts offered (loanterms.js).
+  { id: 'loanterms', every: RHYTHM.MONTH, run(game) { if (typeof tickLoanTerms === 'function') tickLoanTerms(game); } },
   { id: 'diplomacy', every: RHYTHM.MONTH, run: game => tickDiplomacy(game) },
   // Great-power crises over a third nation: demands, sides, conferences, back-downs and wars (greatcrises.js).
   { id: 'gpcrises', every: RHYTHM.MONTH, run(game) { if (typeof tickGreatCrises === 'function') tickGreatCrises(game); } },
