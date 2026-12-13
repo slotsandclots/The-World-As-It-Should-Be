@@ -154,8 +154,11 @@ function initCharacters(game, c, keep) {
     c.dissidents = (keep.dissidents && c.dissidents) || [];
     while (c.dissidents.length < (game.rng.chance(0.5) ? 2 : 1)) c.dissidents.push(makeOpposition(game, c, null));
   } else c.dissidents = [];
-  c.heir = c.gov === 'absMonarchy' ? (c.heir && keep.heir ? c.heir : makeCharacter(game, c, { role: 'heir', young: true, surname: c.dynasty || c.leader.last, traitCount: 1 })) : null;
-  c.monarch = c.gov === 'constMonarchy' ? (c.monarch || makeCharacter(game, c, { role: 'monarch', ageRange: [30, 70], traitCount: 1, ideo: { econ: 0.2, auth: 0.2 } })) : null;
+  // The heir of an absolute monarchy is the first in line of the ruling house (houses.js, syncHeir), set
+  // when the houses next look at the nation; a constitutional crown stays with the house that wore it.
+  c.heir = c.gov === 'absMonarchy' ? (c.heir && keep.heir ? c.heir : typeof syncHeir === 'function' ? null : makeCharacter(game, c, { role: 'heir', young: true, surname: c.dynasty || c.leader.last, traitCount: 1 })) : null;
+  if (c.gov === 'constMonarchy') c.monarch = c.monarch || (typeof crownedMonarch === 'function' && crownedMonarch(game, c)) || makeCharacter(game, c, { role: 'monarch', ageRange: [30, 70], traitCount: 1, ideo: { econ: 0.2, auth: 0.2 } });
+  else if (!(c.gov === 'absMonarchy' && c.regency)) c.monarch = null;
   for (const post of POST_KEYS) if (!c.cabinet[post]) aiAppoint(game, c, post);
 }
 
@@ -298,8 +301,15 @@ function allCharacters(c) {
   return [...new Set(out)];
 }
 
+// Monthly. Children under five and the frail (sickly) die more often, the robust less: only members of a
+// house (houses.js) are that young or carry those two traits, so everyone else's odds are as they were.
+const CHILD_DEATH = 0.0008; // under five: about one child in twenty (1950)
 function deathChance(ch) {
-  return 0.0003 + (ch.age > 55 ? Math.pow(ch.age - 55, 2) * 0.00004 : 0) + Math.max(0, 50 - ch.health) * 0.0002;
+  let d = 0.0003 + (ch.age > 55 ? Math.pow(ch.age - 55, 2) * 0.00004 : 0) + Math.max(0, 50 - ch.health) * 0.0002;
+  if (ch.age < 5) d += CHILD_DEATH;
+  if (ch.traits && ch.traits.includes('sickly')) d *= 2.2;
+  if (ch.traits && ch.traits.includes('robust')) d *= 0.6;
+  return d;
 }
 
 function subordinateLoyaltyTarget(c, ch) {
@@ -342,13 +352,11 @@ function tickCharacters(game, c) {
     logNews(game, `Tragedy in ${c.name}: the heir, ${c.heir.name}, has died.`, 'gov', [c.id]);
     if (typeof houseCharDied === 'function') houseCharDied(game, c.heir);
     adjust(c, { stability: -5 });
-    c.heir = makeCharacter(game, c, { role: 'heir', young: true, surname: c.dynasty || c.leader.last, traitCount: 1 });
+    // The next in line of the house is heir now (houses.js); with no one left the throne has no heir.
+    if (game.kin && typeof syncHeir === 'function') { c.heir = null; syncHeir(game, c); }
+    else c.heir = makeCharacter(game, c, { role: 'heir', young: true, surname: c.dynasty || c.leader.last, traitCount: 1 });
   }
-  if (c.monarch && rng.chance(deathChance(c.monarch))) {
-    if (typeof houseCharDied === 'function') houseCharDied(game, c.monarch);
-    logNews(game, `The ${c.monarch.female ? 'Queen' : 'King'} of ${c.name}, ${c.monarch.name}, has died. A new monarch is crowned.`, 'gov', [c.id]);
-    c.monarch = makeCharacter(game, c, { role: 'monarch', ageRange: [20, 50], traitCount: 1, surname: c.monarch.last });
-  }
+  if (c.monarch && rng.chance(deathChance(c.monarch))) monarchDies(game, c);
   for (const p of c.parties) {
     if (p.id === c.rulingParty) { p.leader = null; continue; }
     if (!p.leader || rng.chance(deathChance(p.leader)) || p.leader.age > 78) p.leader = makeOpposition(game, c, p);
@@ -398,12 +406,35 @@ function generalCoup(game, c, general) {
   changeGovernment(game, c, target, 'coup', { leader: general });
 }
 
+// The crowned head who does not govern dies: a constitutional monarch, or the child for whom a regent
+// governs. The crown passes to the next in line of the house (houses.js).
+function monarchDies(game, c) {
+  const old = c.monarch, oldKin = typeof houseCharDied === 'function' ? houseCharDied(game, old) : null;
+  const crown = old.female ? 'Queen' : 'King';
+  const note = game.kin && typeof crownPasses === 'function' ? crownPasses(game, c, old, oldKin) : null;
+  if (!note) {
+    logNews(game, `The ${crown} of ${c.name}, ${old.name}, has died. A new monarch is crowned.`, 'gov', [c.id]);
+    c.monarch = makeCharacter(game, c, { role: 'monarch', ageRange: [20, 50], traitCount: 1, surname: old.last });
+    return;
+  }
+  const now = c.monarch || c.leader;
+  logNews(game, `The ${crown} of ${c.name}, ${old.name}, has died at ${old.age}. ${note}`, 'gov', [c.id]);
+  if (typeof chronicle === 'function') chronicle(game, 'succession', [c.id], 0.3, { died: old.name, age: old.age, leader: now.name, gov: c.gov, crown: true });
+  if (isPlayer(game, c)) notify(game, `${crown} ${old.name} Has Died`, `Our ${crown} has died at the age of ${old.age}. ${note}`, { charId: now.id });
+}
+
 function leaderDies(game, c) {
   const old = c.leader;
-  if (typeof houseCharDied === 'function') houseCharDied(game, old);
+  // A regent who dies is replaced: the child on the throne still reigns (houses.js).
+  if (c.gov === 'absMonarchy' && c.regency && c.monarch && typeof regentDies === 'function') { regentDies(game, c); return; }
+  const oldKin = typeof houseCharDied === 'function' ? houseCharDied(game, old) : null;
   const title = leaderTitle(c);
-  let note;
-  if (c.gov === 'absMonarchy' && c.heir) {
+  // The crown passes to the next in line of the house (houses.js); with no one of the blood left, the
+  // strongest at court takes the throne below and a new dynasty begins.
+  let note = c.gov === 'absMonarchy' && game.kin && typeof crownPasses === 'function' ? crownPasses(game, c, old, oldKin) : null;
+  if (note) {
+    // the crown has passed within the house
+  } else if (c.gov === 'absMonarchy' && c.heir) {
     const heir = c.heir;
     heir.role = 'leader';
     c.leader = heir;
@@ -460,9 +491,14 @@ function leaderDies(game, c) {
     } else c.leader = makeLeader(game, c);
     adjust(c, { stability: -15 });
     note = `A succession struggle ends with ${c.leader.name} in charge.`;
+    if (c.gov === 'absMonarchy') {
+      note = `${old.name} leaves no heir of the blood. A succession struggle ends with ${c.leader.name} on the throne, and the House of ${c.dynasty || old.last} reigns no more.`;
+      c.dynasty = c.leader.last; c.leader.since = game.month;
+    }
   }
   logNews(game, `${title} ${old.name} of ${c.name} has died at age ${old.age}. ${note}`, 'gov', [c.id]);
-  if (typeof chronicle === 'function') chronicle(game, 'succession', [c.id], 0.4, { died: old.name, age: old.age, leader: c.leader.name, gov: c.gov });
+  const crowned = c.gov === 'absMonarchy' && c.regency && c.monarch ? c.monarch : c.leader;
+  if (typeof chronicle === 'function') chronicle(game, 'succession', [c.id], 0.4, Object.assign({ died: old.name, age: old.age, leader: crowned.name, gov: c.gov }, crowned !== c.leader ? { regent: c.leader.name } : {}));
   if (isPlayer(game, c)) notify(game, `${title} ${old.name} Has Died`, `Our leader has died at the age of ${old.age}. ${note}`, { charId: c.leader.id });
 }
 
