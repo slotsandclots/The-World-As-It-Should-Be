@@ -1999,11 +1999,14 @@ function tickProduction(game, warmup) {
   // 3. Government purchases & strategic stockpile accumulation
   for (const c of alive) {
     const E = c.econ, P = E.prices, G = E.gov;
-    const buy = (g, k) => { const q = k / P[g]; E.govQ[g] += q; E.D[g] += q; };
+    // State contracts (contracts.js): each purchase is recorded by the budget line it comes out of, and a
+    // bribed contract's premium is taken from the line's money before it reaches the market.
+    const buy = (g, k, line) => { if (line && !warmup) k = contractBuy(E, g, k, line); const q = k / P[g]; E.govQ[g] += q; E.D[g] += q; };
     // Grain bought last month for the starving (famine.js: relief, and the poor's savings spent on bread).
     if (E.famineGrain > 0) { E.D.grain += E.famineGrain; E.famineGrain = 0; }
-    buy('arms', G.military * 0.35 + G.police * 0.3);
-    buy('fuel', G.military * 0.15);
+    buy('arms', G.military * 0.35, 'military');
+    buy('arms', G.police * 0.3, 'police');
+    buy('fuel', G.military * 0.15, 'military');
     // The health budget buys the doctors' work from the practices (14m step 2, stateservices.js).
     if (G.health > 0) buy('medicine', G.health);
     // The railways' locomotives burn coal, or draw power where the line is electrified, and the wiring of lines
@@ -2011,11 +2014,11 @@ function tickProduction(game, warmup) {
     // infrastructure budget's purchases, which buy that much less of their usual materials.
     const rb = typeof railBuys === 'function' ? railBuys(E, G.infrastructure * STATE_WORKS_SHARE) : null;
     const infraK = G.infrastructure * (1 - (rb ? rb.k / Math.max(1e-9, G.infrastructure * STATE_WORKS_SHARE) : 0));
-    if (rb) for (const g in rb.goods) buy(g, rb.goods[g]);
-    for (const g in STATE_WORKS) buy(g, infraK * STATE_WORKS[g] + E.construction * (BUILD_MATERIALS[g] || 0));
-    if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g]);
+    if (rb) for (const g in rb.goods) buy(g, rb.goods[g], 'infrastructure');
+    for (const g in STATE_WORKS) { buy(g, infraK * STATE_WORKS[g], 'infrastructure'); buy(g, E.construction * (BUILD_MATERIALS[g] || 0), 'construction'); }
+    if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g], 'publicWorks');
     // Supplies for expeditions and colonial garrisons, already paid for (colonize.js): provisions, cloth, arms, fuel and ships.
-    if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g]);
+    if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g], 'colony');
     // Goods for refugees abroad and their carriage, already paid for by the treasury (refugees.js: aid in kind).
     if (E.aidBuy) { for (const g in E.aidBuy) if (E.aidBuy[g] > 0) buy(g, E.aidBuy[g]); E.aidBuy = null; }
     // [freight hook, 14o step 2] The carriers' purchases for last month's trade (freight.js): the crews' and dockers'

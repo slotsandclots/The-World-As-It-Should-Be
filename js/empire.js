@@ -241,6 +241,9 @@ function resetNation(game, N, gov, patron) {
   // of the state or a removal under way and their waits, its regency, reform, promise and the crown's standing,
   // and its border stance toward refugees (regimes.js, regimebid.js, removal.js, houses.js, refugees.js).
   N.fyp = null; N.fypResult = null; N.regimeBid = null; N.lastRegimeTry = null; N.removalAt = null; N.reform = null;
+  // Nor its budget: a bill put before the old state fell, its draft and votes (budgetbill.js), and the contracts its
+  // ministers signed (contracts.js).
+  N.budgetBill = null; N.budgetDraft = null; N.budgetLaw = null; N.budgetLostVote = null; N.budgetFailed = null; N.ctrDeals = null;
   N.regency = null; N.coupProofMonths = 0; N.juntaPromise = gov === 'junta' ? 72 : null; N.crownPop = gov === 'constMonarchy' ? 60 : null;
   delete N.refugeeStance; delete N.refugeeStanceUntil; delete N.refugeeStancePrev; delete N.refHome;
   // A reborn nation starts its payments afresh: reserves are re-seeded from its new economy (payments.js).
