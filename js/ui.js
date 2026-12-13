@@ -1216,6 +1216,7 @@ const UI = {
       // The people screen (ui-peoplescreen.js): open it, switch its tab, show a province it names.
       case 'peoplescreen': this.openPeopleScreen(); return;
       case 'pstab': this.ps = Object.assign(this.ps || {}, { tab: ds.k }); Workspace.renderWindows(); return;
+      case 'psfam': this.ps = Object.assign(this.ps || {}, { fam: this.ps && this.ps.fam === +ds.id ? null : +ds.id }); Workspace.renderWindows(); return;
       case 'psprov': {
         const p = +ds.prov;
         this.selProv = p;
