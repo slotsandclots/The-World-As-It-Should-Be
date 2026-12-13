@@ -54,7 +54,7 @@ const COLONIZE = {
   ARMY_SHARE: 0.35,      // the most of the army that can be abroad at once
   // Goods for one man and month (provisions, uniforms and tents, powder and shot, fuel), and for one man and
   // stretch of sea (a ship's timber and coal), in units of the goods, bought at the nation's prices.
-  SUPPLY: { grain: 0.02, cloth: 0.003, arms: 0.006, fuel: 0.002 },
+  SUPPLY: { grain: 0.02, cloth: 0.003, smallArms: 0.002, ammunition: 0.005, fuel: 0.002 },
   SHIPS: { timber: 0.01, fuel: 0.012 },
   UPKEEP: { land: 0.25, sea: 0.5 },   // a garrison's supplies a month beyond the army's own, as a share of SUPPLY
   MONTHS: { land: 1, sea: 2, per: 0.5, landing: 3 }, // the journey: a base, plus months per province-spacing; then the landing
@@ -125,9 +125,8 @@ function nativeShare(p, c) {
 
 // A soldier's weight in a fight: the nation's technology and arms, as in its army's strength (sim.js).
 function soldierWeight(c) {
-  const arms = c.econ ? c.econ.armsRatio : 1;
   const tech = c.econ ? c.econ.tech : c.tech;
-  return (0.6 + 0.4 * Math.sqrt(Math.max(0, tech || 0))) * (0.55 + 0.45 * Math.min(1.2, arms == null ? 1 : arms));
+  return (0.6 + 0.4 * Math.sqrt(Math.max(0, tech || 0))) * armsFactor(c);
 }
 
 // The warriors a province's people can put against an expedition, and their strength.
