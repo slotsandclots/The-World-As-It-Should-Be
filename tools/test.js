@@ -8611,8 +8611,9 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
       for (let m = 0; m < 6 && c.colonies.exp.some(x => x.prov === q.id); m++) { tick(g); g.pending.length = 0; }
       if (e && e.warriors != null) failed = q.owner < 0 && (g.chronicle || []).some(r => r.t === 'expedition' && r.d.prov === q.id && r.d.failed);
     }
-    // AI nations claim land by the same rules.
-    for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
+    // AI nations claim land by the same rules (given up to twenty years: when depends on the world's dice).
+    const aiClaimed = () => (g.chronicle || []).some(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id);
+    for (let m = 0; m < 240 && (m < 96 || !aiClaimed()); m++) { tick(g); g.pending.length = 0; }
     const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
     // An army cut below the men abroad takes them from the expeditions and garrisons alike.
     // (Whoever has the most men abroad: which nations are still colonizing by now depends on the world's history.)

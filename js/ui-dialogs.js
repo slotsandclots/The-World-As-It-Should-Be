@@ -591,10 +591,10 @@ Object.assign(UI, {
       else what = `No public money. ${pv.close ? `<b>${pv.close}</b> of its works lose money and close: <b>${fmtPop(pv.jobs)}</b> jobs go.` : 'Its works all earn their keep.'} The banks sell the rest to rivals or small owners and lose <b>${fmtMoney(pv.debt / 1e6)}</b>${pv.crisis ? ', <b class="bad">more than their capital can bear: a banking crisis will follow</b>' : ''}.`;
       return `<div class="lbl">${esc(o.name)}</div><div class="small">${what}</div><div class="small">${groups(o)} <span class="muted">· support ${sgn(o.support)}</span></div>`;
     };
-    const why = [B.jobs >= FIRM_FAIL.BIG_JOBS ? `${pct(B.jobs)} of the jobs outside farming` : null, B.banks >= FIRM_FAIL.BIG_BANKS ? `${pct(B.banks)} of the bank counters` : null, B.loans >= FIRM_FAIL.BIG_LOANS ? `loans worth ${pct(Math.min(1, B.loans))} of the banks' capital` : null].filter(Boolean).join(', ');
+    const why = [B.jobs >= FIRM_FAIL.BIG_JOBS ? `${pct(B.jobs)} of the jobs outside farming` : null, B.banks >= FIRM_FAIL.BIG_BANKS ? `${pct(B.banks)} of the bank counters` : null, B.loans >= FIRM_FAIL.BIG_LOANS ? `loans worth ${pct(Math.min(1, B.loans))} of the banks' capital` : null].filter(Boolean).join(', ') || `${pct(B.jobs)} of the jobs outside farming`;
     this.openModal({
       art: sceneSVG('city', 'firm' + g.month), kicker: `${esc(c.name)} · ${gameDate(g)}`, title: `${esc(f.name)} Is Failing`,
-      body: `<p>${esc(f.ch.name)}'s ${esc(f.name)} cannot pay its banks: ${fmtMoney((Math.max(0, f.debt || 0) + firmBankLoans(c, f) * (c.econ.pl || 1)) / 1e6)} of loans, ${fmtPop(f.jobs || 0)} jobs. It holds ${why}: too big to let go without a decision. Every answer costs someone.</p>
+      body: `<p>${esc(f.ch.name)}'s ${esc(f.name.replace(/^the /, ''))} cannot pay its banks: ${fmtMoney((Math.max(0, f.debt || 0) + firmBankLoans(c, f) * (c.econ.pl || 1)) / 1e6)} of loans, ${fmtPop(f.jobs || 0)} jobs. It holds ${why}: too big to let go without a decision. Every answer costs someone.</p>
         <p class="small muted">The banks wait until ${gameDate(g, f.rescue.until)}; with no answer, the firm fails. AI governments face the same choice for their own great firms and decide by their politics.</p>`,
       buttons: opts.map(o => ({ cls: 'opt', label: line(o),
         fn: () => { const res = playerRescueFirm(g, f.id, o.key); if (!res.ok) this.toast(res.msg, 'bad'); this.track('firmrescue:' + o.key, res.ok); App.afterAction(); } }))
