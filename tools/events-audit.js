@@ -116,6 +116,9 @@ function auditWorld(seed) {
     const STAGE_CTX = {
       armsPlea: (g, c) => stageWar(g, c, false),
       mediation: (g, c) => stageWar(g, c, true),
+      // A war between two other nations, for a freighter carrying one side's shells to put into our port: whether
+      // one is going in a 3-year-old world is chance, so the audit starts it where none is.
+      contrabandShip: (g, c) => { const x = stageWar(g, c, false); return x ? { buyer: x.from, foe: x.enemy } : null; },
       commonThreat: (g, c) => { const os = otherNations(g, c).filter(o => !c.allies.includes(o.id)); return os.length >= 2 ? { from: os[0].id, threat: os[1].id } : null; },
       // A neighbor in real famine (famine.js): a province of theirs, with peasants and laborers to feed, starving,
       // so the relief's path (the money reaching the hungry's savings there) is exercised, not only the goodwill.

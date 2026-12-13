@@ -167,8 +167,10 @@ test('save and load round-trip', () => {
   // and the first batch of new goods (14l step 2: 30 goods instead of 16 in every nation's maps, 14 more kinds of building, 8.25e5),
   // and the services (14m step 1: five more in every nation's maps and five more kinds of building, 8.7e5),
   // and power and fuel (14j step 3: electric power in every nation's maps, three kinds of station, the works changing drives;
-  // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some).
-  assert(r.size < 9.3e5, 'save is too large for local storage: ' + r.size);
+  // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some),
+  // and the families to follow (15d step 7: four households a nation with their stories, in a compact form, about
+  // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full).
+  assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {
@@ -252,6 +254,94 @@ test('a save from before the services (14m) loads with shops and carriers laid d
   for (const t of ['shops', 'haulage']) assert(r.lv[t] > 0, 'an old save should get its ' + t + ': ' + JSON.stringify(r.lv));
   assert(r.dear.length <= 1, 'the services should not sit at the price ceiling a year on: ' + r.dear.join(', '));
   assert(r.gdp > r.gdpSame * 0.9, 'an old save should not fall into a slump: ' + r.gdp + ' vs ' + r.gdpSame);
+});
+
+test('a save from before both the new goods and the services gets its shops and doctors too (issue 318)', () => {
+  const r = run(`(() => {
+    const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const d = JSON.parse(serializeGame(g));
+    const gone = new Set(SERVICE_GOODS.concat(NEW_GOODS)), made = new Set([...gone].map(k => PRODUCER_OF[k]));
+    const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of gone) delete o[k]; for (const k in o) strip(o[k]); } };
+    strip(d.countries); strip(d.worldMarket);
+    for (const e of d.provEcon) e.b = e.b.filter(b => !made.has(b.t));
+    const h = deserializeGame(JSON.stringify(d));
+    const lv = {}; for (const p of h.world.provinces) for (const b of p.buildings || []) if (BUILDINGS[b.t].kind === 'Services') lv[b.t] = (lv[b.t] || 0) + b.level;
+    return { lv, bad: __sane(h) }; })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  for (const t of ['shops', 'practice', 'haulage']) assert(r.lv[t] > 0, 'a save older than the new goods should get its ' + t + ' too: ' + JSON.stringify(r.lv));
+});
+
+test('a nation restored after annexation starts afresh: no plan, change of state or waits from its dead predecessor', () => {
+  const r = run(`(() => {
+    const g = createGame('rv1', { size: 'small', countries: 8 }); setPlayer(g, 0); leaveNation(g);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const X = g.countries.find(c => c.alive && c.id !== 0 && c.provinceCount >= 3), Y = g.countries.find(c => c.alive && c.id !== X.id && c.id !== 0);
+    X.laws.economy = 'planned';
+    const fyp = startFiveYearPlan(g, X, Object.keys(FIVE_YEAR_PLANS)[0]);
+    X.stability = 60; X.lastRegimeTry = null;
+    const bid = startRegimeBid(g, X, GOV_ORDER.find(k => k !== X.gov));
+    X.removalAt = g.month; X.regency = { months: 3 }; X.refHome = { 1: g.month + 12 };
+    for (const p of g.world.provinces.filter(p => p.owner === X.id)) transferProvince(g, p.id, Y.id);
+    const res = releaseNation(g, Y.id, X.id, { gov: 'communist' });
+    return { started: fyp.ok && bid.ok, ok: res.ok, alive: X.alive, left: ['fyp', 'fypResult', 'regimeBid', 'lastRegimeTry', 'removalAt', 'regency', 'refHome'].filter(k => X[k] != null) };
+  })()`);
+  assert(r.started && r.ok && r.alive, 'set-up: the plan and the bid start and the nation is restored: ' + JSON.stringify(r));
+  assert(!r.left.length, 'the restored nation should not inherit ' + r.left.join(', '));
+});
+
+test('ruling houses of a nation that is annexed fall into exile and leave office; its political families are forgotten', () => {
+  const r = run(`(() => {
+    let g, si = 0; do { g = createGame('hd' + (si++), { size: 'small', countries: 8 }); } while (!g.countries.some(c => c.gov === 'absMonarchy') && si < 40); setPlayer(g, 0); leaveNation(g);
+    tick(g); g.pending.length = 0;
+    const pol = g.countries.find(c => c.alive && c.gov !== 'absMonarchy' && c.gov !== 'constMonarchy'), roy = g.countries.find(c => c.alive && c.gov === 'absMonarchy');
+    const annex = c => { const to = g.countries.find(o => o.alive && o.id !== c.id); for (const p of g.world.provinces.filter(p => p.owner === c.id)) transferProvince(g, p.id, to.id); };
+    const K = g.kin, housesOf = id => (K.bySeat[id] || []).map(h => K.houses[h]).filter(Boolean);
+    const had = { pol: housesOf(pol.id).length, roy: housesOf(roy.id).filter(h => h.kind === 'royal' && h.status === 'reigning').length };
+    annex(pol); annex(roy);
+    for (let i = 0; i < 26; i++) { tick(g); g.pending.length = 0; }
+    const royal = housesOf(roy.id).filter(h => h.kind === 'royal');
+    return { had, alive: [pol.alive, roy.alive], polLeft: housesOf(pol.id).filter(h => h.kind === 'political').length,
+      royal: royal.map(h => h.status), inOffice: [pol.id, roy.id].flatMap(id => housesOf(id)).flatMap(h => h.members).filter(id => K.people[id] && K.people[id].charId != null).length };
+  })()`);
+  assert(r.had.pol > 0 && r.had.roy > 0 && !r.alive[0] && !r.alive[1], 'set-up: both nations had houses and are gone: ' + JSON.stringify(r));
+  assert(r.polLeft === 0, 'the political families of a dead nation are forgotten within the year: ' + JSON.stringify(r));
+  assert(r.royal.length && r.royal.every(s => s !== 'reigning'), 'a royal house cannot reign in a nation that no longer exists: ' + JSON.stringify(r));
+  assert(r.inOffice === 0, 'nobody holds office in a nation that no longer exists: ' + JSON.stringify(r));
+});
+
+test('a budget bill dies with the government that put it: a coup does not pass the old parliament\'s bill', () => {
+  const r = run(`(() => {
+    const g = createGame('gb1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    if (c.gov !== 'democracy') changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
+    for (let i = 0; i < 14; i++) { tick(g); g.pending.length = 0; }
+    c.policy.welfare = budgetSlider(g, c, 'welfare', c.policy.welfare + 3);
+    budgetAction(g, 'propose');
+    const S = c.budgetBill && budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to)), against = S && S.voters.find(x => !x.yes);
+    if (against) budgetAction(g, 'promise', against.id);
+    const put = !!c.budgetBill;
+    c.budgetLostVote = g.month;
+    changeGovernment(g, c, 'junta', 'coup', {});
+    return { put, bill: c.budgetBill, lost: c.budgetLostVote, pending: (c.promises || []).filter(p => p.pending).length };
+  })()`);
+  assert(r.put, 'set-up: the democracy puts a budget bill');
+  assert(r.bill == null && r.lost == null && r.pending === 0, 'the coup should end the bill, its promises and the lost vote: ' + JSON.stringify(r));
+});
+
+test('named firms of an annexed nation: their cash goes with the land to the new owners\' savings, not into thin air', () => {
+  const r = run(`(() => {
+    const g = createGame('fd', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const v = g.countries.filter(c => c.alive && c.id !== 0 && (c.firms || []).some(f => f.cash > 0)).sort((a, b) => a.provinceCount - b.provinceCount)[0];
+    if (!v) return { none: true };
+    const T = g.countries.find(c => c.alive && c.id !== v.id && c.id !== 0);
+    const cash = v.firms.reduce((s, f) => s + Math.max(0, f.cash || 0), 0);
+    for (const p of g.world.provinces.filter(p => p.owner === v.id)) transferProvince(g, p.id, T.id);
+    const pool0 = T.econ.investPool;
+    tickFirms(g);
+    return { alive: v.alive, firms: v.firms.length, cash, gain: T.econ.investPool - pool0 };
+  })()`);
+  assert(!r.none && !r.alive && r.firms === 0 && r.cash > 0, 'set-up: a nation with firm cash is annexed: ' + JSON.stringify(r));
+  assert(r.gain >= r.cash * 0.999, 'the firms\' cash should reach the new owners\' savings: ' + JSON.stringify(r));
 });
 
 test('ruling houses: families live on their own stream, keep their own records, and survive saves', () => {
@@ -1053,8 +1143,20 @@ test('4c: the jobless stay jobless, go back to the land slowly and only where th
     // No building-site hiring this month: the jobless take site jobs before peasants do, which would move the
     // peasant count for a reason other than going back to the land.
     for (const g of [a, b, m]) for (const p of g.world.provinces) p.siteJ = 0;
+    // No openings for workers or laborers in the province either, for the month. Where the unlaid-off world has a
+    // factory opening, it fills it from its idle laborers and peasants (JOBLESS.FILL), while the laid-off world fills
+    // it from its own jobless, who stay workers: the comparison would then count that hiring as laid-off workers
+    // leaving. And a jobless worker takes a laborer's opening before anything else, which would empty the workers'
+    // ranks for a reason other than going back to the land. Both trades' jobs are held at the hands already there.
+    const held = new Set([pa, pb, pm]), jobsOf0 = provinceJobs;
+    provinceJobs = (c, p) => {
+      const J = jobsOf0(c, p);
+      if (held.has(p)) for (const t of ['workers', 'laborers']) J[t] = Math.min(J[t], p.pops[t]);
+      return J;
+    };
     const peas0 = [pa.pops.peasants, pb.pops.peasants, pm.pops.peasants], work0 = [pa.pops.workers, pb.pops.workers];
-    tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; tick(m); m.pending.length = 0;
+    try { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; tick(m); m.pending.length = 0; }
+    finally { provinceJobs = jobsOf0; }
     const dPeas = (pb.pops.peasants - peas0[1]) - (pa.pops.peasants - peas0[0]);
     const dPeasMass = (pm.pops.peasants - peas0[2]) - (pa.pops.peasants - peas0[0]);
     const dWork = (pb.pops.workers - work0[1]) - (pa.pops.workers - work0[0]);
@@ -1662,6 +1764,83 @@ test('migration moves more cheaply along railways: a shorter way home, more set 
   assert(r.S3.moved > r.S0.moved, 'more set out when the nation is railed: ' + JSON.stringify([r.S0, r.S3]));
   assert(r.S3.dead / r.S3.moved < r.S0.dead / r.S0.moved, 'a smaller share die on the way by rail: ' + JSON.stringify([r.S0, r.S3]));
   assert(!r.S0.bad.length && !r.S3.bad.length, 'sane: ' + r.S0.bad.concat(r.S3.bad).join(', '));
+});
+
+test('the price wedge for distance: far from the capital and off the railways, works buy more carriage; railways cut it and the ministries count it (13f step 2)', () => {
+  const r = run(`(() => {
+    const w = createGame('haul1', { model: 'continents', size: 'large', countries: 8 });
+    ensureLines(w); for (const p of w.world.provinces) { p.rail = 0; p.port = 0; }
+    tick(w); w.pending.length = 0;
+    const n = w.countries.filter(x => x.alive).sort((a, b) => provincesOf(w, b.id).length - provincesOf(w, a.id).length)[0];
+    const ps = provincesOf(w, n.id), cap = w.world.provinces[n.capital];
+    updateReach(w, n);
+    const far = ps.filter(p => isFinite(p._conn) && p.buildings && p.buildings.some(b => b.level > 0 && BUILDINGS[b.t].in.transport)).sort((a, b) => b._conn - a._conn)[0];
+    const hFar = haulFactor(far), hCap = haulFactor(cap);
+    // One month's production, the far province's carriage bought against its recipe's rate.
+    tick(w); w.pending.length = 0;
+    const bought = far.buildings.reduce((s, b) => s + ((b.inQ && b.inQ.transport) || 0), 0), recipe = far._carry;
+    // Investors see it: the same works is worth less to build far away than by the capital.
+    const t = far.buildings.find(b => b.level > 0 && BUILDINGS[b.t].in.transport).t;
+    const keep = far._conn; far._conn = 0; const near = prospectOf(n, t, far, 0); far._conn = keep; const there = prospectOf(n, t, far, 0);
+    const vaOf = x => x && typeof x === 'object' ? (x.va != null ? x.va : x.roi) : x;
+    // A railway toward it: the ministries count the carriage it saves.
+    const offers = ps.map(p => lineOffer(w, n, p, 'rail')).filter(o => !o.blocked);
+    const haulGain = Math.max(...offers.map(o => o.haulGain || 0));
+    // Railed everywhere, no province pays the wedge beyond its own port-less isolation.
+    for (const p of ps) p.rail = 3; updateReach(w, n);
+    const railed = haulFactor(far);
+    return { hFar, hCap, bought, recipe, near: vaOf(near), there: vaOf(there), haulGain, railed, conn: far._conn, bad: __sane(w) };
+  })()`);
+  assert(r.hCap === 1, 'the capital pays no wedge');
+  assert(r.hFar > 1.2, 'a far province without railways buys more carriage: ' + JSON.stringify(r));
+  assert(r.recipe > 0 && Math.abs(r.bought / r.recipe - r.hFar) < 0.02 * r.hFar, 'its works buy the recipe\'s carriage times the wedge: ' + JSON.stringify(r));
+  assert(r.there < r.near, 'investors see the extra carriage in the province they weigh: ' + JSON.stringify(r));
+  assert(r.haulGain > 0, 'a railway toward the far provinces saves carriage, and the ministries count it: ' + JSON.stringify(r));
+  assert(r.railed < r.hFar, 'railways cut the wedge: ' + JSON.stringify(r));
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
+test('the line fund pointed at a province: the ministries build the way there first, then go back to the best lines (13f step 2)', () => {
+  const r = run(`(() => {
+    const w = createGame('point1', { model: 'continents', size: 'large', countries: 8 });
+    ensureLines(w); for (const p of w.world.provinces) { p.rail = 0; p.port = 0; }
+    const n = w.countries.filter(x => x.alive).sort((a, b) => provincesOf(w, b.id).length - provincesOf(w, a.id).length)[0];
+    setPlayer(w, n.id); tick(w); w.pending.length = 0;
+    const E = n.econ, ps = provincesOf(w, n.id), cap = w.world.provinces[n.capital];
+    updateReach(w, n);
+    const far = ps.filter(p => isFinite(p._conn) && p.id !== n.capital).sort((a, b) => b._conn - a._conn)[0];
+    const capMsg = pointLines(w, cap.id).ok, foreign = pointLines(w, w.world.provinces.find(p => p.owner >= 0 && p.owner !== n.id).id).ok;
+    const res = pointLines(w, far.id);
+    const path = linePathTo(w, n, ps, far).map(h => h.p.id);
+    const wants0 = linePointWants(w, n, ps).length;
+    // Build fast: a full fund each month, every started line finished at once.
+    const started = [];
+    let rounds = 0;
+    while (E.linePoint != null && rounds++ < 200) {
+      E.lineFund = 1e12; E.lines = [];
+      // The way as it stands this month (it changes as lines open and make another way cheaper); once it is built
+      // the pointing ends and the same month the fund goes back to the best line anywhere.
+      const now = (linePathTo(w, n, ps, far) || []).map(h => h.p.id);
+      investLines(w, n);
+      for (const l of E.lines) { const p = w.world.provinces[l.prov]; started.push({ id: p.id, kind: l.kind, on: now.includes(p.id) || E.linePoint == null }); p[l.kind] = Math.min(INFRA.MAX, (p[l.kind] || 0) + 1); }
+      E.lines = [];
+      updateReach(w, n);
+    }
+    const onPath = started.every(s => s.on);
+    const finalPath = linePathTo(w, n, ps, far).map(h => h.p.id);
+    const built = finalPath.every(id => { const p = w.world.provinces[id]; return (p.rail || 0) >= INFRA.POINT_RAIL || (p.port || 0) >= INFRA.POINT_PORT; });
+    // Stopping: pointed again, then stopped.
+    const again = pointLines(w, ps.find(p => p !== cap && p !== far && isFinite(p._conn)).id).ok && E.linePoint != null;
+    const stop = pointLines(w, -1).ok && E.linePoint == null;
+    // Nothing pointed: the AI and the player's ministries choose as before.
+    return { capMsg, foreign, res, wants0, rounds, started: started.length, onPath, built, cleared: E.linePoint == null, again, stop, pathLen: path.length, bad: __sane(w) };
+  })()`);
+  assert(!r.capMsg && !r.foreign, 'the capital and foreign land cannot be pointed at');
+  assert(r.res.ok && r.wants0 > 0, 'pointing at a far province with no lines wants lines: ' + JSON.stringify(r));
+  assert(r.onPath, 'the ministries build only on the way while pointed: ' + JSON.stringify(r));
+  assert(r.built && r.cleared, 'once the way is built the pointing ends by itself: ' + JSON.stringify(r));
+  assert(r.again && r.stop, 'the player can point elsewhere and stop');
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
 test('refugees flee the fighting: home first, then abroad by the host\'s stance; the closed border kills, and they come home after the war', () => {
@@ -3069,7 +3248,8 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
       if (!(sh.n >= 1 && sh.tons <= sh.cap + 1e-6 && Math.abs(sh.tons * sh.n - L.t) < 1e-6 * L.t)) bad.push('shipment ' + L.a + '>' + L.b);
     }
     // The drawn way runs from the seller's market to the buyer's, by the lane's own mode, for the busiest lanes.
-    for (const L of Fr.lanes.slice(0, 12)) {
+    const landKm = legs => legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0);
+    for (const L of Fr.lanes.slice(0, 12).concat(Fr.lanes.filter(x => x.mode !== 'sea').slice(0, 6))) {
       const legs = freightLegs(g, L), A = provs[freightHub(g, g.countries[L.a])], Bp = provs[freightHub(g, g.countries[L.b])];
       if (!legs || !legs.length) { legsBad.push('none ' + L.a + '>' + L.b); continue; }
       const p0 = legs[0].pts[0], last = legs[legs.length - 1], p1 = last.pts[last.pts.length - 1];
@@ -3077,6 +3257,8 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
       const modes = legs.map(x => x.mode);
       if (!near(p0, A) || !near(p1, Bp)) legsBad.push('ends ' + L.a + '>' + L.b);
       else if ((L.mode === 'sea') !== modes.includes('sea')) legsBad.push('mode ' + L.a + '>' + L.b + ' ' + modes);
+      // The drawn legs by road and rail cover the lane's whole overland distance, not only the stretch to the quay.
+      else if (landKm(legs) < 0.98 * (L.mode === 'sea' ? L.landKm : L.km) || (L.mode !== 'sea' && landKm(legs) > 1.02 * L.km)) legsBad.push('km ' + L.a + '>' + L.b + ' ' + L.mode + ' ' + Math.round(landKm(legs)) + ' of ' + Math.round(L.mode === 'sea' ? L.landKm : L.km));
       else legsOk++;
     }
     return { lanes: Fr.lanes.length, bad: bad.slice(0, 5), flowT, laneT, unroutedT: Fr.tot.unroutedT, sea, land, legsOk, legsBad, straits: Fr.straits.length, shares: Fr.straits.every(s => s.share > 0 && s.share <= 1 + 1e-9),
@@ -3090,6 +3272,27 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
   assert(!r.legsBad.length && r.legsOk > 0, 'the drawn way runs from market to market by the lane\'s mode: ' + r.legsBad.join('; '));
   assert(r.straits > 0 && r.shares, 'an archipelago\'s trade passes straits, each carrying a share of the world\'s trade: ' + r.straits);
   assert(r.share > 0 && r.share < 2 && r.days > 1 && r.days < 120, 'carriage and days are in a sane range: ' + [r.share, r.days]);
+});
+
+test('real freight: on a continent the drawn way follows the lane overland, by rail and road (regression: #396 flattened the links)', () => {
+  const r = run(`(() => {
+    const g = createGame('freight-land', { size: 'small', countries: 12, model: 'pangaea' }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const landKm = legs => legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0);
+    let checked = 0; const bad = [];
+    for (const L of g._freight.lanes) {
+      const want = L.mode === 'sea' ? L.landKm : L.km;
+      if (!(want > 50)) continue;
+      const legs = freightLegs(g, L);
+      if (!legs) { bad.push('none ' + L.a + '>' + L.b); continue; }
+      const got = landKm(legs);
+      if (got < 0.98 * want || (L.mode !== 'sea' && got > 1.02 * want)) bad.push(L.mode + ' ' + L.a + '>' + L.b + ' drawn ' + Math.round(got) + ' of ' + Math.round(want) + ' km');
+      if (++checked >= 20) break;
+    }
+    return { checked, bad: bad.slice(0, 5) };
+  })()`);
+  assert(r.checked > 0, 'a continent should have lanes with an overland stretch');
+  assert(!r.bad.length, 'the drawn legs cover the overland distance: ' + r.bad.join('; '));
 });
 
 test('the Trade screen helpers name each shortage’s causes and change nothing', () => {
@@ -5252,6 +5455,81 @@ test('control of the provinces (13g step 2): soldiers, crackdowns and the offici
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
+test('control of the provinces (13g step 3): unrest, stability and separatism read it', () => {
+  const r = run(`(() => {
+    const g = createGame('ctl3', { countries: 10 }); for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.filter(x => x.alive).sort((a, b) => provincesOf(g, b.id).length - provincesOf(g, a.id).length)[0];
+    c.federal = false;
+    const mine = provincesOf(g, c.id);
+    for (const q of mine) { q.designation = null; if (q.core !== c.id) { q.core = c.id; q.conquered = null; } }
+    const p = mine.filter(x => x.id !== c.capital).sort((a, b) => b.pop - a.pop)[0];
+    const part = (k, re) => (c._why[k].parts.find(x => re.test(x[0])) || [null, 0])[1];
+    const old = k => c._why[k].parts.some(x => x[0] === 'Unintegrated conquests' || x[0] === 'Separatism');
+    updateReach(g, c); c.separatists = {}; tickCountry(g, c);
+    const held0 = c._unheld, pu0 = provUnheld(p), unrest0 = part('unrest', /held weakly/), stab0 = part('stability', /held weakly/), rel0 = p.unrestRel;
+    const oldTerms = old('unrest') || old('stability') || old('legitimacy');
+    // A fresh conquest of another people, restless: part of it is ungoverned.
+    const core0 = p.core, cult0 = p.cult, rel = p.unrestRel;
+    const foe = g.countries.find(x => x.alive && x.id !== c.id);
+    p.core = foe.id; p.conquered = { month: g.month, from: foe.id }; p.cult = { [foe.culture]: 1 };
+    tickPeoples(g); updateReach(g, c);
+    const ctl = provControl(p), pu1 = provUnheld(p), held1 = c._unheld, ground1 = p._sepGround;
+    for (let i = 0; i < 6; i++) { updateReach(g, c); tickCountry(g, c); }
+    const unrest1 = part('unrest', /held weakly/), stab1 = part('stability', /held weakly/), heldT = c._unheld, rel1 = p.unrestRel, where1 = UNREST_WHERE[UNHELD_LABEL](g, c, p) > 0 && provincesOf(g, c.id).every(q => q === p || UNREST_WHERE[UNHELD_LABEL](g, c, q) <= UNREST_WHERE[UNHELD_LABEL](g, c, p) + 1e-9);
+    // The share the nation does not hold is its provinces' by their people.
+    let w = 0, sum = 0; for (const q of provincesOf(g, c.id)) { w += q.pop; sum += provUnheld(q) * q.pop; }
+    const adds = Math.abs(sum / w - c._unheld) < 1e-9;
+    // Separatism: the region's ground is its ungoverned share; its own rulers leave none; a firm hold leaves none.
+    updateReach(g, c);
+    const reg = () => separatistRegions(g, c).find(x => x.provs.includes(p));
+    const w1 = separatistWhy(g, c, reg()), text1 = separatistWhyText(g, c, reg());
+    c.separatists = {}; tickSeparatism(g, c); const sup1 = c.separatists[reg().key].support;
+    p.designation = 'autonomous'; updateReach(g, c);
+    const wAuto = separatistWhy(g, c, reg()), autoUnheld = provUnheld(p), autoCtl = provControl(p);
+    p.designation = null; updateReach(g, c);
+    // The same conquest held firmly (a garrisoned, well-run province of our own people): no ground.
+    const cultKeep = p.cult; p.cult = cult0; p.conquered = { month: g.month - INTEGRATION_MONTHS + 1, from: foe.id };
+    const ur = p.unrestRel; p.unrestRel = 0; tickPeoples(g); updateReach(g, c);
+    const wFirm = separatistWhy(g, c, reg()), firmCtl = provControl(p) + (p._ctlWhy.find(e => e[0] === 'distance') || [0, 0])[1];
+    p.cult = cultKeep; p.conquered = { month: g.month, from: foe.id }; p.unrestRel = ur; tickPeoples(g); updateReach(g, c);
+    // A colonial administration makes its people subjects: barred from office and the vote, their grievance deeper.
+    const law0 = c.laws.citizenship; c.laws.citizenship = 'equal'; tickPeoples(g); updateReach(g, c);
+    const gEq = p.grievance, exEq = p.excl, wEq = separatistWhy(g, c, reg());
+    p.designation = 'colonial'; tickPeoples(g); updateReach(g, c);
+    const gCol = p.grievance, exCol = p.excl, voteCol = p.voteExcl, wCol = separatistWhy(g, c, reg());
+    c.laws.citizenship = 'persecution'; tickPeoples(g); const exPers = p.excl;
+    c.laws.citizenship = law0; p.designation = null; tickPeoples(g); updateReach(g, c);
+    // In a federation half of every cause is answered at home.
+    const wUni = separatistWhy(g, c, reg()); c.federal = true; const wFed = separatistWhy(g, c, reg()); c.federal = false;
+    // The map's marks: control that falls stands below its level of the last year, and says what has grown.
+    const was = p._ctlWas, fall0 = controlFall(p);
+    c.unrest = 90; p.unrestRel = 1.1; updateReach(g, c);
+    const fall1 = controlFall(p), grown = controlFallWhy(p).map(x => x[0]), grownText = controlFallText(p, 2);
+    // Nothing of the old shortcuts is left on the designations.
+    const mult = DESIGNATION_KEYS.filter(k => DESIGNATIONS[k].separatism !== undefined || DESIGNATIONS[k].soldiers !== undefined);
+    return { heldT, held0, pu0, unrest0, stab0, oldTerms, ctl, pu1, held1, ground1, unrest1, stab1, rel0, rel1, where1, adds, w1, text1, sup1, wAuto, autoUnheld, autoCtl, wFirm, firmCtl, gEq, gCol, exEq, exCol, voteCol, exPers, wEq, wCol, wUni, wFed, fall0, fall1, grown, grownText, mult, K: CONTROL, sepPressure: c.separatistPressure, bad: __sane(g) };
+  })()`);
+  const pt = (w, re) => (w.parts.find(x => re.test(x[0])) || [null, 0])[1];
+  assert(!r.oldTerms && r.sepPressure === undefined, 'the nation-wide terms for unintegrated conquests and separatism are gone from unrest, legitimacy and stability');
+  assert(Math.abs(r.unrest0 - r.held0 * r.K.DISORDER) < 1e-9 && Math.abs(r.stab0 + r.held0 * r.K.UNSTEADY) < 1e-9, 'unrest and stability read the share of the people the state does not hold: ' + JSON.stringify([r.pu0, r.held0, r.unrest0, r.stab0]));
+  assert(r.ctl < r.K.FULL && r.pu1 > 0.02 && r.pu1 > r.pu0 && r.held1 > r.held0, 'a fresh conquest of another people is partly ungoverned: ' + JSON.stringify([r.ctl, r.pu1, r.held1]));
+  assert(r.adds, "the nation's ungoverned share is its provinces', by their people");
+  assert(r.unrest1 > r.unrest0 && r.stab1 < r.stab0 && Math.abs(r.unrest1 - r.heldT * r.K.DISORDER) < 1e-9, 'unrest rises and the government sits less steadily by the share it does not hold: ' + JSON.stringify([r.unrest0, r.unrest1, r.stab0, r.stab1]));
+  assert(r.rel1 > r.rel0 && r.where1, 'the unrest of ungoverned land lies in the province that is weakly held (it carries the most of that part): ' + JSON.stringify([r.rel0, r.rel1, r.where1]));
+  assert(r.w1.ground > 0.01 && Math.abs(pt(r.w1, /Weak control/) - r.w1.ground * r.K.SEP_GROUND) < 1e-9 && /weak control/.test(r.text1), 'a separatist movement grows on the ungoverned share of its region, and says so: ' + JSON.stringify(r.w1) + r.text1);
+  assert(r.sup1 > 10, 'its support climbs toward the target: ' + r.sup1);
+  assert(r.wAuto.ground === 0 && r.autoUnheld === 0 && r.wAuto.target < r.w1.target - 5 && r.autoCtl <= r.K.AUTONOMY_CAP, 'an autonomous region is governed by its own rulers: no ungoverned ground, a cooler movement, though the centre holds less: ' + JSON.stringify([r.wAuto, r.autoCtl]));
+  assert(r.firmCtl < r.K.FULL || r.wFirm.ground === 0, 'a conquest held in full gives the separatists no ground: ' + JSON.stringify([r.firmCtl, r.wFirm]));
+  assert(r.wFirm.ground < r.w1.ground, 'a conquest of our own people, long held and calm, gives less ground than a fresh one of another people: ' + JSON.stringify([r.wFirm.ground, r.w1.ground]));
+  assert(r.exEq === 0 && r.exCol > 0.5 && r.voteCol > 0.9 && r.gCol > r.gEq * 2, 'a colonial administration makes its people subjects, whatever the law at home: ' + JSON.stringify([r.exEq, r.exCol, r.voteCol, r.gEq, r.gCol]));
+  assert(r.exPers > r.exCol, 'a harsher law at home still applies in the colony');
+  assert(pt(r.wCol, /grievance/) > pt(r.wEq, /grievance/) + 5 && r.wCol.ground <= r.wEq.ground, 'their grievance feeds the separatists, while direct rule holds the land tighter: ' + JSON.stringify([r.wEq, r.wCol]));
+  assert(Math.abs(r.wFed.target - r.wUni.target * 0.5) < 1e-6, 'a federation answers half of every cause at home: ' + JSON.stringify([r.wUni.target, r.wFed.target]));
+  assert(r.fall1 >= r.K.SLIP && r.grown[0] === 'unrest' && /unrest has risen/.test(r.grownText[0]), 'control that falls stands below its level of the last year and names what has grown: ' + JSON.stringify([r.fall1, r.grown, r.grownText]));
+  assert(!r.mult.length, 'no designation carries a separatism multiplier or a soldier rate: ' + r.mult.join(', '));
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
 test('the reach of the state: remote provinces off the lines collect less tax, railways bring them back', () => {
   const r = run(`(() => {
     const noLines = g => { ensureLines(g); for (const p of g.world.provinces) { p.rail = 0; p.port = 0; } return g; };
@@ -5300,7 +5578,9 @@ test('railway upkeep: paid first from the line fund; a network left unpaid decay
     E.lineFund = yearly * 10; E.lineShort = 0; E.lineDecay = 0;
     const steps = 24;
     for (let m = 0; m < steps; m++) keepUpLines(g, c);
-    const kept = levels() === l0, spent = Math.abs((yearly * 10 - E.lineFund) - steps * perYear(yearly)) < yearly * 0.01;
+    // After the upkeep the fund also pays the trains' coal and power (power reaches the railways, wave 2 brief 12).
+    let trains = 0; for (const [, , qc, qp] of trainNeeds(g, c)) trains += perStep(qc * E.prices.coal + qp * (E.prices.power || GOODS.power.base));
+    const kept = levels() === l0, spent = Math.abs((yearly * 10 - E.lineFund) - steps * (perYear(yearly) + trains)) < yearly * 0.01;
     const shown = E.lineUpkeep && Math.abs(E.lineUpkeep.yearly - yearly) < yearly * 1e-6 && E.lineUpkeep.paid === 1;
     // Nothing to pay with for ten years: the network loses DECAY of its levels a year once neglect has set in
     // (about half a year, the smoothing of E.lineShort).
@@ -5328,11 +5608,14 @@ test('railway upkeep: paid first from the line fund; a network left unpaid decay
         const lvl = p[kind] || 0;
         if (!lvl || linePending(n, p, kind)) continue;
         const est = lineTaxGain(w, n, p, kind, -1);
+        const haul0 = ps.map(q => haulFactor(q));
         p[kind] = lvl - 1; updateReach(w, n);
         const lost = taxDiff(before, -1), out = lineGain(p, kind);
+        // The carriage the works of every province would buy more of, their way to the market lengthened (13f step 2).
+        const carried = yearlyOf(ps.reduce((s, q, i) => s + Math.max(0, haulFactor(q) - haul0[i]) * (q._carry || 0), 0) * N.prices.transport);
         p[kind] = lvl; updateReach(w, n);
         worstErr = Math.max(worstErr, Math.abs(est - lost) / Math.max(1, lost, est));
-        cands.push({ id: p.id, kind, lvl, tax: lost, v: (out + lost) / levelUpkeep(n, p, kind, lvl) });
+        cands.push({ id: p.id, kind, lvl, tax: lost, v: (out + lost + carried) / levelUpkeep(n, p, kind, lvl) });
       }
       // Building: the same reckoning one level up, where it can still go up.
       for (const p of ps.slice(0, 8)) for (const kind of ['rail', 'port']) {
@@ -6603,7 +6886,7 @@ test('expanded events and painted illustrations: every event maps to an existing
   for (const [id, v] of Object.entries(r.govChecks)) assert(v.ok && v.changed, `regime event ${id} failed: ` + JSON.stringify(v));
 });
 
-test('modular 2.5D portrait packs: registry, assets on disk, aging, roles, and extensibility', () => {
+test('modular 2.5D portrait packs: registry, assets on disk, aging, eye colors, roles, era hooks, and extensibility', () => {
   const fs = require('fs'), path = require('path'), vm = require('vm');
   const { ctx, run: runLocal } = loadGame();
   ctx.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -6613,32 +6896,73 @@ test('modular 2.5D portrait packs: registry, assets on disk, aging, roles, and e
     const pack = PORTRAIT_PACKS.get('historical');
     const files = [];
     for (const h of pack.heads.male.concat(pack.heads.female)) files.push(pack.basePath + '/' + h.file);
+    if (pack.heads.young) {
+      for (const h of (pack.heads.young.male || []).concat(pack.heads.young.female || [])) files.push(pack.basePath + '/' + h.file);
+    }
+    if (pack.heads.child) {
+      for (const h of (pack.heads.child.male || []).concat(pack.heads.child.female || [])) files.push(pack.basePath + '/' + h.file);
+    }
     for (const k of Object.keys(pack.outfits)) files.push(pack.basePath + '/' + pack.outfits[k]);
     for (const hr of pack.hair.male.concat(pack.hair.female)) {
       if (hr.front) files.push(pack.basePath + '/' + hr.front);
       if (hr.back) files.push(pack.basePath + '/' + hr.back);
     }
     for (const bd of pack.beards) files.push(pack.basePath + '/' + bd.file);
+    for (const ag of (pack.aging || [])) files.push(pack.basePath + '/' + ag.file);
+    if (pack.eyes && pack.eyes.file) files.push(pack.basePath + '/' + pack.eyes.file);
 
     const young = portraitResolveSpec({ id: 1, look: 104729, age: 30, female: false, role: 'leader' }, { gov: 'democracy' });
+    const mature = portraitResolveSpec({ id: 1, look: 104729, age: 52, female: false, role: 'leader' }, { gov: 'democracy' });
     const elder = portraitResolveSpec({ id: 1, look: 104729, age: 72, female: false, role: 'leader' }, { gov: 'democracy' });
+    const venerable = portraitResolveSpec({ id: 1, look: 104729, age: 82, female: false, role: 'leader' }, { gov: 'democracy' });
+    const teen = portraitResolveSpec({ id: 9, look: 555, age: 15, female: false, role: 'heir' }, { gov: 'absMonarchy' });
     const monarch = portraitResolveSpec({ id: 1, look: 104729, age: 62, female: false, role: 'leader' }, { gov: 'absMonarchy' });
     const queen = portraitResolveSpec({ id: 2, look: 2048, age: 48, female: true, role: 'monarch' }, { gov: 'constMonarchy' });
     const writer = portraitResolveSpec({ id: 3, look: 777, age: 39, female: false, role: 'figure', kind: 'writer' }, { gov: 'democracy' });
     const general = portraitResolveSpec({ id: 4, look: 888, age: 54, female: false, role: 'general' }, { gov: 'democracy' });
     const stressed = portraitResolveSpec({ id: 4, look: 888, age: 54, female: false, role: 'general', loyalty: 15 }, { gov: 'democracy' });
+    const custom = portraitResolveSpec({ id: 11, look: 314, age: 35, female: false, role: 'leader' }, { gov: 'democracy', eyeColor: 'green', beard: 'sideburns', hair: 'm_crop' });
+
+    // Era gating: in 1900, female hairstyles with minYear: 1918 (bobs) are excluded, and early outfits apply.
+    let bobIn1900 = false;
+    for (let i = 1; i <= 40; i++) {
+      const sp = portraitResolveSpec({ id: 200 + i, look: i * 97, age: 30, female: true, role: 'leader' }, { gov: 'democracy', year: 1900 });
+      if (sp.hairBack && sp.hairBack.includes('bob')) bobIn1900 = true;
+    }
+    const childBoy = portraitResolveSpec({ id: 50, look: 77, age: 7, female: false }, { year: 1900 });
+    const childGirl = portraitResolveSpec({ id: 51, look: 88, age: 7, female: true }, { year: 1900 });
+    const earlySpec = portraitResolveSpec({ id: 52, look: 123, age: 40, female: false, role: 'leader' }, { gov: 'democracy', year: 1900 });
+    const childHasHead = portraitHasChildHead({ id: 50, age: 7, female: false });
+    const infantHasHead = portraitHasChildHead({ id: 51, age: 2, female: false });
 
     // Verify zero-code extensibility via PORTRAIT_PACKS.extend and .register
     const beforeHeads = pack.heads.male.length;
-    PORTRAIT_PACKS.extend('historical', { heads: { male: [{ id: 'm_extra', file: 'heads/m1.webp', tints: [null] }] } });
+    PORTRAIT_PACKS.extend('historical', {
+      heads: { male: [{ id: 'm_extra', file: 'heads/m1.webp', tints: [null] }] },
+    });
     const afterHeads = pack.heads.male.length;
     PORTRAIT_PACKS.register('fantasy_test', Object.assign({}, pack, { basePath: 'assets/portraits/fantasy' }));
     const fantSpec = portraitResolveSpec({ id: 5, look: 42, age: 40, female: false, role: 'leader' }, { pack: 'fantasy_test' });
 
     return {
       files,
-      sameHeadOnAge: young.headFile === elder.headFile,
+      maleCount: beforeHeads,
+      femaleCount: pack.heads.female.length,
+      childMaleCount: pack.heads.child.male.length,
+      childFemaleCount: pack.heads.child.female.length,
+      beardCount: pack.beards.length,
+      agingCount: pack.aging.length,
+      sameHeadOnAge: young.headFile === elder.headFile && young.headFile === mature.headFile && young.headFile === venerable.headFile,
       hairGraysWithAge: young.hairHex !== elder.hairHex,
+      agingSteps: !young.agingFile && mature.agingFile === 'aging/mature.webp' && elder.agingFile === 'aging/elder.webp' && venerable.agingFile === 'aging/venerable.webp',
+      teenYouthHead: teen.headFile.includes('_young') && !teen.agingFile && !teen.beardFile,
+      childBoyHead: childBoy.headFile.includes('m_child') && !childBoy.agingFile && !childBoy.beardFile,
+      childGirlHead: childGirl.headFile.includes('f_child') && childGirl.outfitFile.includes('child_dress.webp'),
+      eyeModular: custom.eyeFile === 'eyes/iris.webp' && custom.eyeId === 'green' && custom.beardFile === 'beards/sideburns.webp' && custom.hairFront === 'hair/m_crop.webp',
+      bobIn1900,
+      childHasHead,
+      infantHasHead,
+      earlyOutfitUsed: earlySpec.outfitFile.includes('frockcoat.webp'),
       monarchOutfit: monarch.outfitFile,
       monarchCrowned: monarch.crowned,
       queenOutfit: queen.outfitFile,
@@ -6652,8 +6976,18 @@ test('modular 2.5D portrait packs: registry, assets on disk, aging, roles, and e
 
   const missing = info.files.filter(rel => !fs.existsSync(path.join(__dirname, '..', rel)));
   assert(!missing.length, 'Missing portrait layer assets: ' + missing.join(', '));
+  assert(info.maleCount >= 10 && info.femaleCount >= 10, 'Historical pack should have 10+ male and 10+ female adult heads');
+  assert(info.childMaleCount >= 2 && info.childFemaleCount >= 2, 'Historical pack should have 2+ male and 2+ female child heads');
+  assert(info.beardCount >= 6 && info.agingCount >= 3, 'Historical pack should include expanded beard and aging layers');
   assert(info.sameHeadOnAge, 'Character should keep the same base head while aging');
   assert(info.hairGraysWithAge, 'Hair tint should silver as character ages from 30 to 72');
+  assert(info.agingSteps, 'Aging overlays should progress cleanly from none (30) to mature (52), elder (72), and venerable (82)');
+  assert(info.teenYouthHead, 'Adolescent characters should use youth head with no aging or beard');
+  assert(info.childBoyHead && info.childGirlHead, 'Children ages 4-11 should use painted child heads and child dress');
+  assert(info.eyeModular, 'Modular overrides for eyeColor, beard, and hair should resolve cleanly');
+  assert(!info.bobIn1900, '1920s bob hairstyles should not appear in 1900');
+  assert(info.childHasHead && !info.infantHasHead, 'Child heads should replace cameo for ages 4-11, keeping cameo for infants');
+  assert(info.earlyOutfitUsed, 'Early-era frockcoat outfit should activate automatically for 1900 start');
   assert(info.monarchOutfit.includes('monarch.webp') && info.monarchCrowned, 'Absolute monarch should wear royal regalia and crown');
   assert(info.queenOutfit.includes('f_monarch.webp'), 'Female monarch should wear tailored f_monarch regalia');
   assert(info.writerOutfit.includes('writer.webp'), 'Notable writer should wear writer attire');
@@ -9173,11 +9507,14 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
     const importedBefore = g.countries[eid].econ.imports.oil + g.countries[eid].econ.imports.fuel;
     const oilRun = h => { let n = 0; for (const p of provincesOf(h, eid)) for (const b of p.buildings) if (recipeOf(b).in.fuel || recipeOf(b).in.oil) for (const k in b.outQ) n += b.outQ[k] * GOODS[k].base; return n; };
     g1.countries[eid].econ.cutOff = { oil: true, fuel: true };
-    for (let i = 0; i < 12; i++) { tick(g1); g1.pending.length = 0; tick(g2); g2.pending.length = 0; }
+    // What those works make over the year, month by month (a nation that buys little of its oil abroad loses
+    // little, and one month's output alone can swing either way with the rest of the two worlds' paths).
+    let runCut = 0, runOpen = 0;
+    for (let i = 0; i < 12; i++) { tick(g1); g1.pending.length = 0; tick(g2); g2.pending.length = 0; runCut += oilRun(g1); runOpen += oilRun(g2); }
     const E1 = g1.countries[eid].econ, E2 = g2.countries[eid].econ;
     const imported = E1.imports.oil + E1.imports.fuel;
     return { drives, same, elec, stations, places, st, onMotors, onDrives, loopOk, made, drawn, kept, importedBefore, imported, share: share(g2.countries[eid]),
-      fuelCut: E1.prices.fuel, fuelOpen: E2.prices.fuel, metCut: E1.fulfill.fuel + E1.fulfill.oil, metOpen: E2.fulfill.fuel + E2.fulfill.oil, runCut: oilRun(g1), runOpen: oilRun(g2), bad: __sane(g1) };
+      fuelCut: E1.prices.fuel, fuelOpen: E2.prices.fuel, metCut: E1.fulfill.fuel + E1.fulfill.oil, metOpen: E2.fulfill.fuel + E2.fulfill.oil, runCut, runOpen, bad: __sane(g1) };
   })()`);
   assert(r.drives && r.elec && r.stations && r.places, 'each machine runs on coal, fuel or power; electric drive needs Electrification; stations burn no carriage: ' + JSON.stringify(r));
   assert(r.same, 'no drive makes more or needs fewer hands than another: they differ only in what they burn');
@@ -9186,7 +9523,92 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
   assert(r.loopOk, 'stations make no more than is drawn, and burn coal or fuel for each unit they send out: ' + JSON.stringify(r));
   assert(r.kept, "saves keep the stations' capacity and the falling water: " + JSON.stringify(r));
   assert(r.importedBefore > 0 && r.imported === 0, "a nation cut off from oil imports none of it: " + JSON.stringify(r));
-  assert(r.metCut < r.metOpen && r.runCut < r.runOpen, "cut off, its oil and fuel are scarcer and its works that burn them make less than in the same world left open: " + JSON.stringify(r));
+  assert(r.metCut < r.metOpen && r.runCut < r.runOpen, "cut off, its oil and fuel are scarcer and its works that burn them make less over the year than in the same world left open: " + JSON.stringify(r));
+  assert(!r.bad.length, 'the world stays sane: ' + r.bad.join('; '));
+});
+
+test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as stations allow, trams in towns, electrified lines draw power, blackouts land on the people', () => {
+  const r = run(`(() => {
+    // Data: the carriers' electric trams eat no oats and draw power, and run only in towns.
+    const tram = BUILDINGS.haulage.methods.find(m => m.mach === 'tram');
+    const data = !!tram && tram.drive === 'electric' && tram.tech2 === 'electrification' && !tram.in.grain && tram.in.power > 0 && tram.town > 0 && NEEDS.luxury.some(gr => gr.grid && gr.goods[0] === 'power');
+    const g = createGame('homes-power', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    const A = g.countries.filter(c => c.alive && c.id !== 0).sort((a, b) => b.pop - a.pop);
+    const c = A[0], d = A[1], none = A[A.length - 1];
+    for (const x of [c, d]) { ensureResearch(x); for (const id of ['assembly', 'deepMining', 'electrification']) if (!x.research.done.includes(id)) x.research.done.push(id); }
+    for (let i = 0; i < 60; i++) { tick(g); g.pending.length = 0; }
+    // Homes are wired only where the nation knows Electrification, and draw power only as far as they are wired.
+    const wired = Math.max(c.econ.homeWired || 0, d.econ.homeWired || 0);
+    const homes = (c.econ._powBy ? c.econ._powBy.homes : 0) + (d.econ._powBy ? d.econ._powBy.homes : 0);
+    const darkHomes = (none.econ.homeWired || 0) === 0 && !(none.econ.vec.luxury.power > 0);
+    const capOk = [c, d].every(x => x.econ.S.power <= x.econ.D.power * 1.0001 + 1e-6);
+    // Trams only in towns.
+    let trams = 0, tramsAstray = 0;
+    for (const x of [c, d]) for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (b.t === 'haulage' && recipeOf(b).mach === 'tram') { trams += b.level; if (!methodFits(recipeOf(b), p) && b.level > 0) tramsAstray++; }
+    // Electrified rail: blocked without the tech or a main line; once electrified, its trains draw power, not coal.
+    const p0 = provincesOf(g, c.id).filter(p => p.rail >= 2 && railCarried(p) > 0)[0] || provincesOf(g, c.id).filter(p => railCarried(p) > 0)[0];
+    const blockedNone = !!lineBlocked(g, none, provincesOf(g, none.id)[0], 'elec');
+    let steam = null, electric = null, offer = null;
+    if (p0) {
+      if (p0.rail < 2) p0.rail = 2;
+      const was = p0.elec || 0; p0.elec = 0;
+      offer = elecOffer(g, c, p0);
+      steam = trainNeeds(g, c).find(x => x[0] === p0).slice(1); p0.elec = 1;
+      electric = trainNeeds(g, c).find(x => x[0] === p0).slice(1); p0.elec = was;
+    }
+    // What the railways buy comes out of the infrastructure budget's materials, never more.
+    const rb = railBuys({ railBuy: { coal: 100, power: 50 }, elecK: 1000, prices: c.econ.prices }, 5000);
+    const rbSum = rb ? Object.values(rb.goods).reduce((a, b) => a + b, 0) : 0;
+    // The ministries electrify a line that pays: coal dear, power cheap and to spare, the fund full.
+    const q = provincesOf(g, d.id).filter(p => p.rail >= 2 && !p.elec && railCarried(p) > 0)[0];
+    let started = null;
+    if (q) {
+      const E = d.econ, keep = { coal: E.prices.coal, power: E.prices.power, fund: E.lineFund, cap: E.powCap, lines: (E.lines || []).slice() };
+      E.lines = (E.lines || []).filter(l => l.kind !== 'elec'); for (const p of provincesOf(g, d.id)) if (p !== q) p._noElec = p.elec, p.elec = p.elec || (p.rail >= 2 ? 1 : 0);
+      E.prices.coal = GOODS.coal.base * 6; E.prices.power = GOODS.power.base * 0.5; E.lineFund = 1e9; E.powCap = (E.D.power || 0) + 1e6;
+      investElectric(g, d);
+      started = (E.lines || []).some(l => l.kind === 'elec' && l.prov === q.id);
+      for (const p of provincesOf(g, d.id)) if (p !== q) { p.elec = p._noElec; delete p._noElec; }
+      E.prices.coal = keep.coal; E.prices.power = keep.power; E.lineFund = keep.fund; E.powCap = keep.cap; E.lines = keep.lines;
+    }
+    // Saves keep the wiring and the electrified lines.
+    if (p0) p0.elec = 1;
+    const saved = deserializeGame(serializeGame(g));
+    const kept = Math.abs((saved.countries[c.id].econ.homeWired || 0) - (c.econ.homeWired || 0)) < 1e-4 && (!p0 || saved.world.provinces[p0.id].elec === 1);
+    // A blackout: the stations of the more wired nation lose most of their plant; the homes get less power, the
+    // player hears of it, and the month's report says why.
+    const x = (c.econ.homeWired || 0) >= (d.econ.homeWired || 0) ? c : d;
+    setPlayer(g, x.id);
+    // First the lights are on: stations enough for three times the load, in the capital.
+    const cap = g.world.provinces[x.capital], def = BUILDINGS.powerStation;
+    addBuilding(cap, 'powerStation', Math.ceil(3 * (x.econ.D.power || 1) / (def.out.power * (x.econ.prod || 1))));
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const litBefore = x.econ.fulfill.power;
+    const before = x.econ._powBy ? x.econ._powBy.homes * Math.min(1, x.econ.fulfill.power) : 0;
+    for (const p of provincesOf(g, x.id)) for (const b of p.buildings) if (BUILDINGS[b.t].power) b.level = Math.max(0, Math.floor(b.level * 0.2));
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const after = x.econ._powBy ? x.econ._powBy.homes * Math.min(1, x.econ.fulfill.power) : 0;
+    const news = g.log.some(l => /^Blackouts/.test(l.text));
+    const report = (g.changes ? g.changes.months : []).some(m => m.items.some(it => it.key === 'short:power' && /^Blackouts/.test(it.text)));
+    const items = (g.changes ? g.changes.months : []).flatMap(m => m.items.filter(it => /power|Power/.test(it.key + it.text)).map(it => m.m + ' ' + it.key + ' ' + it.text));
+    return { litBefore, items, data, wired, homes, darkHomes, capOk, trams, tramsAstray, p0: !!p0, blockedNone, steam, electric, offer: offer && { blocked: offer.blocked, cost: offer.cost }, rb: rb && rb.k, rbSum,
+      q: !!q, started, kept, fP: x.econ.fulfill.power, dark: x.econ.dark, before, after, news, report, bad: __sane(g) };
+  })()`);
+  assert(r.data, 'the carriers can run electric trams, open with Electrification, without oats, on power, in towns; homes want power on the mains: ' + JSON.stringify(r));
+  assert(r.wired > 0 && r.homes > 0, 'homes are wired and draw power where the nation knows Electrification: ' + JSON.stringify(r));
+  assert(r.darkHomes, 'no home draws power where the nation cannot make it: ' + JSON.stringify(r));
+  assert(r.capOk, 'the stations send out no more than is drawn: ' + JSON.stringify(r));
+  assert(r.tramsAstray === 0, 'trams run only in towns: ' + JSON.stringify(r));
+  assert(r.blockedNone, 'a nation without Electrification cannot electrify a line: ' + JSON.stringify(r));
+  if (r.p0) {
+    assert(r.steam[1] > 0 && r.steam[2] === 0 && r.electric[1] === 0 && r.electric[2] > 0, 'steam trains burn coal; electric trains draw power instead: ' + JSON.stringify(r));
+    assert(!r.offer.blocked && r.offer.cost > 0, 'a main line can be electrified, at a cost: ' + JSON.stringify(r));
+  }
+  assert(r.rb <= 5000 + 1e-6 && Math.abs(r.rbSum - r.rb) < 1e-6, "the railways' purchases come out of the infrastructure budget's materials and no more: " + JSON.stringify(r));
+  if (r.q) assert(r.started, 'the ministries electrify a line where the coal it saves pays: ' + JSON.stringify(r));
+  assert(r.kept, 'saves keep the wiring and the electrified lines: ' + JSON.stringify(r));
+  assert(r.litBefore >= 0.97 && r.fP < 0.9 && r.dark === 1 && r.after < r.before, 'when the stations cannot carry the load the homes go dark: ' + JSON.stringify(r));
+  assert(r.news && r.report, 'the player hears of the blackouts, and the month\'s report says why: ' + JSON.stringify(r));
   assert(!r.bad.length, 'the world stays sane: ' + r.bad.join('; '));
 });
 
@@ -9367,6 +9789,26 @@ test('music: the mood comes from the player\'s nation and the instruments from t
   assert(r.year === 1876, 'the year is the calendar\'s: ' + r.year);
 });
 
+test('music: a recording is chosen by era and mood, borrowed from a near era or mood, and the track list matches the folder', () => {
+  const r = run(`(() => {
+    const T = { any: { calm: ['any-calm'] }, brass: { war: ['brass-war'], calm: ['brass-calm'] }, modern: { hard: ['modern-hard'] } };
+    return {
+      own: musicTracksFor(T, 'brass', 'calm')[0], any: musicTracksFor(T, 'romantic', 'calm')[0],
+      nearEra: musicTracksFor(T, 'interwar', 'war')[0], nearMood: musicTracksFor(T, 'romantic', 'boom')[0],
+      crisis: musicTracksFor(T, 'midcentury', 'crisis')[0],
+      none: musicTracksFor({}, 'brass', 'war').length + musicTracksFor(null, 'brass', 'war').length + musicTracksFor({ any: { calm: ['x'] } }, 'brass', 'war').length,
+    };
+  })()`);
+  assert(r.own === 'brass-calm' && r.any === 'any-calm', 'the era\'s own track first, then the set for every era: ' + JSON.stringify(r));
+  assert(r.nearEra === 'brass-war', 'a mood with no track in its era borrows the nearest era\'s: ' + JSON.stringify(r));
+  assert(r.nearMood === 'any-calm' && r.crisis === 'modern-hard', 'a mood with no track at all borrows a neighbouring mood\'s: ' + JSON.stringify(r));
+  assert(r.none === 0, 'no recording: the generated score plays');
+  const { build } = require('./music-tracks');
+  const fs = require('fs'), path = require('path');
+  assert(fs.readFileSync(path.join(__dirname, '..', 'js', 'music-tracks.js'), 'utf8') === build().src, 'js/music-tracks.js is out of date: run node tools/music-tracks.js');
+  assert(/music-tracks\.js[\s\S]*js\/music\.js/.test(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8')), 'index.html loads the track list before music.js');
+});
+
 // The 1836 start, step 1 (ROADMAP 14d): a game reads its starting content from an era record.
 test('eras as data: the 1950 era is complete, a game reads its era, and the era travels in saves and with new nations', () => {
   const { run: runEra } = loadGame();
@@ -9466,6 +9908,98 @@ test('eras as data: the 1950 era is complete, a game reads its era, and the era 
   assert(t.loaded === 'test|1836|true', 'the era travels in saves: ' + t.loaded);
   assert(t.newRegime === 'property', 'a new regime takes its laws from the nation\'s era: ' + t.newRegime);
   assert(/^test\|/.test(t.split) && t.split !== 'no nation', 'a nation that breaks away keeps the era: ' + t.split);
+});
+
+// Families to follow (households.js; "People with lives of their own", step 7).
+test('families to follow: named households read from the pops, on their own stream, changing nothing', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const state = g => { const d = JSON.parse(serializeGame(g)); delete d.households; return JSON.stringify(d); };
+    const a = createGame('homes1', { size: 'small', countries: 8 }); setPlayer(a, 0);
+    const out = { start: householdsOf(a, a.countries[0]).length };
+    play(a, 240);
+    // The same world with the households switched off plays the same.
+    const keep = [tickHouseholds, foundHouseholds];
+    let b;
+    try { tickHouseholds = () => {}; foundHouseholds = () => {}; b = createGame('homes1', { size: 'small', countries: 8 }); setPlayer(b, 0); play(b, 240); }
+    finally { tickHouseholds = keep[0]; foundHouseholds = keep[1]; }
+    out.same = state(a) === state(b) && a.rng.getState() === b.rng.getState();
+    const H = a.households, live = H.list.filter(f => !f.gone);
+    out.bad = []; out.lines = 0; out.kinds = new Set();
+    for (const f of H.list) {
+      const v = householdView(a, f), p = a.world.provinces[f.prov];
+      out.lines += f.lines.length;
+      if (f.lines.length > HOUSEHOLD.LINES) out.bad.push('too many lines');
+      for (const l of f.lines) { if (/NaN|undefined|Infinity|null/.test(l.x)) out.bad.push(l.x); out.kinds.add(l.x.replace(/[A-Z][a-zöé]+|[0-9]+/g, '_').slice(0, 14)); }
+      if (/NaN|undefined/.test(JSON.stringify(v))) out.bad.push('view of ' + f.name);
+      if (!f.gone && (!p || p.owner !== f.nation || !(a.cultures[f.cu]) || !(a.faiths[f.fa]) || !POP_TYPES[f.t] || f.t === 'soldiers')) out.bad.push('placed wrongly: ' + f.name);
+    }
+    out.kinds = out.kinds.size;
+    out.perNation = a.countries.filter(c => c.alive).map(c => householdsOf(a, c).filter(f => !f.gone).length);
+    out.live = live.length;
+    // Reading again changes nothing in the world; a save carries them and the stream.
+    const before = state(a), rng0 = a.rng.getState();
+    tickHouseholds(a); tickHouseholds(a);
+    out.readOnly = state(a) === before && a.rng.getState() === rng0;
+    const c2 = deserializeGame(serializeGame(a));
+    out.saved = c2.households.list.length === a.households.list.length && homeRng(c2).getState() === a.households.rs;
+    play(c2, 12); out.goesOn = c2.households.list.length > 0;
+    const snap = structuredClone(snapshotGame(a));
+    out.snap = snap.streams._homeRng === a._homeRng.getState() && snap.game.households.list.length === a.households.list.length;
+    return out;
+  })()`);
+  assert(r.start >= 3, 'a new game starts with families to follow: ' + r.start);
+  assert(r.same, 'the world plays the same with the households or without them');
+  assert(!r.bad.length, 'every household is placed and told from real things: ' + r.bad.slice(0, 3).join(' | '));
+  assert(r.perNation.every(n => n >= 3) && r.live <= r.perNation.length * 8, 'every nation keeps its households, and they do not pile up: ' + r.perNation);
+  assert(r.lines > r.live * 3 && r.kinds >= 8, 'twenty years give them stories of many kinds: ' + r.lines + ' lines, ' + r.kinds + ' kinds');
+  assert(r.readOnly, 'reading the month into the households changes nothing else');
+  assert(r.saved && r.goesOn && r.snap, 'saves and snapshots carry the households and their stream: ' + [r.saved, r.goesOn, r.snap]);
+});
+
+test('families to follow: war, famine, removal and a new flag reach the household they would reach', () => {
+  const r = run(`(() => {
+    const g = createGame('homes2', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const H = g.households, out = {};
+    const told = (f, re) => f.lines.some(l => re.test(l.x));
+    const mine = id => H.list.filter(f => !f.gone && f.nation === id);
+    // A son with the army, and the whole army killed this month.
+    const c = g.countries[0], f = mine(0)[0];
+    f.kids = [{ n: 'Testson', f: 0, b: g.month - 20 * 12, s: 1 }];
+    c._warDead = (H.nat[0].wd || 0) + c.econ.popType.soldiers * 1e6;
+    tickHouseholds(g);
+    out.war = !f.kids.some(k => k.n === 'Testson') && told(f, /Testson, 20, was killed in the war/);
+    // A famine that kills nearly everyone in the province.
+    const f2 = mine(0).find(x => POP_TYPES[x.t].strata !== 'upper' && x !== f) || f, p2 = g.world.provinces[f2.prov];
+    p2.famine = { since: g.month, cause: 'drought', dead: 0 }; tickHouseholds(g);
+    out.hungry = told(f2, /Famine in/) && householdView(g, f2).hungry;
+    p2.famine.dead = p2.pop * 1e6; tickHouseholds(g);
+    out.famine = !!f2.gone && told(f2, /died in the famine/);
+    p2.famine = undefined;
+    // A massacre of their people where they live.
+    const f3 = mine(1)[0], c3 = g.countries[1];
+    c3.removalOp = { kind: 'massacre', p: f3.prov, cu: f3.cu, people: 'Test', last: { month: g.month, n: 1e12, dead: 1e12, to: null } };
+    tickHouseholds(g);
+    out.massacre = !!f3.gone && told(f3, /are killed with the other Test people/);
+    // A deportation carries them to the province the batch went to.
+    const f4 = mine(1).find(x => !x.gone), to = g.world.provinces.find(p => p.owner === 1 && p.pops && p.id !== f4.prov);
+    if (to) {
+      c3.removalOp = { kind: 'deport', p: f4.prov, cu: f4.cu, people: 'Test', last: { month: g.month, n: 1e12, dead: 0, to: to.id } };
+      tickHouseholds(g);
+      out.deported = f4.prov === to.id && told(f4, /Deported/);
+    } else out.deported = true;
+    c3.removalOp = null;
+    // Their province passes to another nation.
+    const f5 = mine(2)[0], p5 = g.world.provinces[f5.prov];
+    p5.owner = 3; tickHouseholds(g);
+    out.flag = f5.nation === 3 && told(f5, /live under a new flag/);
+    // The nation that lost households is given new ones.
+    out.refilled = mine(0).length >= 3 && mine(1).length >= 3;
+    out.text = H.list.every(x => x.lines.every(l => !/NaN|undefined/.test(l.x)));
+    return out;
+  })()`);
+  for (const k of ['war', 'hungry', 'famine', 'massacre', 'deported', 'flag', 'refilled', 'text']) assert(r[k], 'households: ' + k + ' ' + JSON.stringify(r));
 });
 
 let failed = 0;

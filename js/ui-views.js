@@ -1748,6 +1748,18 @@ Object.assign(UI, {
     return h;
   },
 
+  // The trains here (wave 2 brief 12): steam or electric, what they burn, and the offer to electrify the line.
+  elecLineHtml(g, c, p, own) {
+    const fmtQ = x => x >= 1000 ? (x / 1000).toFixed(1) + 'k' : x >= 10 ? x.toFixed(0) : x.toFixed(1);
+    const q = railCarried(p), under = (c.econ.lines || []).find(l => l.prov === p.id && l.kind === 'elec'), run = p.railRun == null ? 1 : p.railRun;
+    const burn = p.elec ? `${fmtQ(q * RAIL_RUN.POWER)} power a month` : `${fmtQ(q * RAIL_RUN.COAL)} coal a month`;
+    let h = `<div class="kv" title="The railway carries ${pct(Math.min(1, p.rail * RAIL_RUN.SHARE))} of the goods the farms, mines and works here make. Steam locomotives burn coal for it; on an electrified line electric locomotives draw power from the stations instead, about two fifths of the coal's work. The line fund pays for it after the upkeep. Trains short of coal or power, or unpaid, run less, and the line raises output here only as far as they run."><span>🚆 Trains</span><span class="${run < 0.95 ? 'warn' : ''}">${p.elec ? 'electric' : 'steam'} · ${burn}${run < 0.999 ? ` · ${pct(run)} running` : ''}${under ? ` <span class="warn">· electrifying, ${lineMonthsLeft(under)} months left</span>` : ''}</span></div>`;
+    if (!own || under || p.elec) return h;
+    const o = elecOffer(g, c, p);
+    if (o.blocked) return h;
+    return h + `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="elec" data-prov="${p.id}" title="Overhead wires, substations and electric locomotives: steel, machinery and cement, paid from the line fund, then the state investment fund, then the treasury. The trains then draw power from the stations in place of coal, saving about ${fmtMoney(o.gain / 1e6)} a year at today's prices (${pct(o.roi)} a year on the cost). The stations must have the power to spare.">Electrify the line · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">saves ${fmtMoney(o.gain / 1e6)}/yr</span></div>`;
+  },
+
   // Railways and ports (infra.js): the levels here, what is being built, and for our own provinces what
   // the next level costs, how long it takes and what it would add a year.
   linesHtml(g, c, p, own) {
@@ -1759,7 +1771,19 @@ Object.assign(UI, {
       if (!own || under) continue;
       const o = lineOffer(g, c, p, k);
       if (o.blocked) continue;
-      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''} (${pct(o.roi)} a year on the cost).${k === 'rail' ? ' A railway also shortens the journeys of people moving to and from here.' : ''}">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}</span></div>`;
+      h += `<div style="margin:2px 0 4px"><button class="small" data-act="buildline" data-kind="${k}" data-prov="${p.id}" title="Paid from the infrastructure budget's line fund, then the state investment fund, then the treasury. About ${fmtMoney(o.gain / 1e6)} more output a year at today's buildings${o.taxGain > 0 ? `, and ${fmtMoney(o.taxGain / 1e6)} more taxes a year as it brings this and farther provinces within the state's reach` : ''}${o.haulGain > 0 ? `, and ${fmtMoney(o.haulGain / 1e6)} a year less carriage for the works of the provinces it brings nearer the market` : ''} (${pct(o.roi)} a year on the cost).${k === 'rail' ? ' A railway also shortens the journeys of people moving to and from here.' : ''}">Build ${esc(o.next)} · ${fmtMoney(o.cost / 1e6)} · ${o.months} months</button> <span class="muted">+${fmtMoney(o.gain / 1e6)}/yr${o.taxGain > 0 ? ` · taxes +${fmtMoney(o.taxGain / 1e6)}/yr` : ''}${o.haulGain > 0 ? ` · carriage −${fmtMoney(o.haulGain / 1e6)}/yr` : ''}</span></div>`;
+    }
+    // The line fund pointed at a province (step 2): the way there is built first.
+    if (own && typeof linePointWants === 'function' && p.id !== c.capital) {
+      const E = c.econ, at = E.linePoint != null ? g.world.provinces[E.linePoint] : null;
+      const provs = (c._provs || g.world.provinces).filter(x => x.owner === c.id);
+      const tip = `The ministries build the lines on the cheapest way from the capital to here first (a main line at both ends of every hop by land, a port at both ends of a sea passage), even where they pay less than elsewhere, paid from the line fund as usual. Once the way is built, they go back to building where lines pay best.${E.autoInvest ? '' : ' This works even with "let the ministries invest" off.'}`;
+      if (at && at.id === p.id) {
+        const left = linePointWants(g, c, provs) || [];
+        h += `<div class="kv" title="${esc(tip)}"><span>🧭 Line fund</span><span><span class="good">pointed here</span>${left.length ? ` · ${left.length} line${left.length > 1 ? 's' : ''} to go: ${esc(left.slice(0, 4).map(w => `${w.kind === 'rail' ? 'railway' : 'port'} in ${w.p.name}`).join(', '))}${left.length > 4 ? '…' : ''}` : ''} <button class="micro" data-act="pointlines" data-prov="-1">Stop</button></span></div>`;
+      } else {
+        h += `<div style="margin:2px 0 4px"><button class="small" data-act="pointlines" data-prov="${p.id}" title="${esc(tip)}">🧭 Point the line fund here</button>${at ? ` <span class="muted">(now pointed at ${esc(at.name)})</span>` : ''}</div>`;
+      }
     }
     // The way to the capital as people moving inside the country travel it (step 2: migration moves more
     // cheaply along lines): read from the state's reach paths (p._conn) and the migrants' rule (journeyEase).
@@ -1767,16 +1791,22 @@ Object.assign(UI, {
       const way = p._conn, e = journeyEase(way), sp = journeySpend(p, p, way);
       h += `<div class="kv" title="People who move inside the country (the jobless looking for work, the poor leaving for better places) travel the cheapest way over its roads, railways and the sea lanes between its ports. Up to ${MIGRATION.WAY_FREE} provinces of plain road puts no one off; beyond that, fewer of those who want to leave set out, more die on the road, and they spend more of their savings on the way. A railway at both ends of a hop cuts it to a third or less, so railways draw the jobless toward the jobs along them. Measured here to the capital."><span>🚶 The way to the capital</span><span class="${e < 0.8 ? 'warn' : ''}">${way.toFixed(1)} provinces of road · ${e >= 0.999 ? 'an easy journey' : `${pct(e)} of would-be movers set out`} · ${pct(sp)} of savings spent</span></div>`;
     }
+    // The price wedge for distance (step 2): far from the market at the capital, goods need more carriage.
+    if (p.id !== c.capital && p._conn != null && typeof haulFactor === 'function') {
+      const hf = haulFactor(p), carry = (p._carry || 0) * (hf - 1) * ((c.econ.prices && c.econ.prices.transport) || 0);
+      h += `<div class="kv" title="The national market sits at the capital. The farms, mines and works here send their goods there by carrier over the same way: within ${HAUL.FREE} provinces of plain road (much farther along a railway) carriage costs what it does anywhere; beyond, each province of road adds ${pct(HAUL.PER)} to the carriage they buy, up to ${HAUL.MAX} times (and that for a province with no way to the capital over our own land or by sea). The extra carriage is paid to carriers and leaves the owners and workers here less of what their goods fetch; investors weigh it before they build here. A railway here or on the way to the capital cuts it."><span>🚚 Carriage to market</span><span class="${hf > 1.5 ? 'warn' : ''}">${hf <= 1.001 ? 'at the usual rate' : `${hf.toFixed(2)}× the usual${carry > 0 ? ` · ${fmtMoney(yearlyOf(carry) / 1e6)}/yr more` : ''}`}</span></div>`;
+    }
     // The upkeep of the nation's lines (step 2): paid first from the line fund; unpaid, lines decay.
     if (own && c.econ.lineUpkeep && c.econ.lineUpkeep.yearly > 0) {
       const U = c.econ.lineUpkeep, sh = c.econ.lineShort || 0;
       h += `<div class="kv" title="Every railway and port level costs ${pct(INFRA.UPKEEP)} of its building cost a year to keep up, paid from the line fund (half the infrastructure budget) before new lines are started. When the fund cannot pay, the network decays: the least useful lines lose a level first."><span>🔧 Upkeep of our lines</span><span class="${sh > 0.05 ? 'warn' : ''}">${fmtMoney(U.yearly / 1e6)}/yr${sh > 0.05 ? ` · ${pct(sh)} unpaid: lines are decaying` : ' · paid'}</span></div>`;
     }
+    if ((p.rail || 0) > 0 && typeof elecOffer === 'function') h += this.elecLineHtml(g, c, p, own);
     // Control of the province (control.js): its level, the share of taxes collected, and why.
     if (typeof provControl === 'function' && p._control != null) {
       const ctl = provControl(p), r = provReach(p), parts = controlWhyText(g, c, p);
       const why = parts.length ? parts.map(x => esc(x.text) + (x.pts != null ? ` ${x.pts}` : '')).join(', ') : 'nothing holds it back: close to the capital, well run, its people belong and are calm';
-      h += `<div class="kv" title="How firmly the state holds this province, from five causes: the distance to the capital (railways and ports shorten it), the administration spread over the land, whether the people belong, the local mood, and the province's status. Below ${CONTROL.FULL}% the state collects less of the taxes owed (the people here keep the rest), finds fewer of its men on the registers to enlist, and its police reach fewer of the people when they crack down. Railways and ports, the police and administration budget, and officials schooled to staff the posts here raise it. The Control map mode shows it for every province."><span>🏛 Control</span><span class="${ctl < 60 ? 'bad' : ctl < CONTROL.FULL ? 'warn' : ''}">${Math.round(ctl)}% · ${pct(r)} of taxes collected</span></div>${ctl < CONTROL.FULL - 0.5 ? `<div class="small muted" style="margin:0 0 2px">Of its men, ${pct(provDraft(p))} can be called up; the police reach ${pct(provBite(p))} of its people.</div>` : ''}<div class="small muted" style="margin:0 0 4px">${why.charAt(0).toUpperCase() + why.slice(1)}.</div>`;
+      h += `<div class="kv" title="How firmly the state holds this province, from five causes: the distance to the capital (railways and ports shorten it), the administration spread over the land, whether the people belong, the local mood, and the province's status. Below ${CONTROL.FULL}% the state collects less of the taxes owed (the people here keep the rest), finds fewer of its men on the registers to enlist, and its police reach fewer of the people when they crack down; the share it does not hold is ungoverned, which breeds unrest, unsteadies the government and gives separatists their ground (an autonomous region is governed by its own rulers, so none of it is). Railways and ports, the police and administration budget, and officials schooled to staff the posts here raise it. The Control map mode shows it for every province."><span>🏛 Control</span><span class="${ctl < 60 ? 'bad' : ctl < CONTROL.FULL ? 'warn' : ''}">${Math.round(ctl)}% · ${pct(r)} of taxes collected</span></div>${ctl < CONTROL.FULL - 0.5 ? `<div class="small muted" style="margin:0 0 2px">Of its men, ${pct(provDraft(p))} can be called up; the police reach ${pct(provBite(p))} of its people.</div>` : ''}<div class="small muted" style="margin:0 0 4px">${why.charAt(0).toUpperCase() + why.slice(1)}.</div>`;
     }
     return h + '</div>';
   },
@@ -1784,14 +1814,14 @@ Object.assign(UI, {
   regionsHtml(c, g) {
     const regions = separatistRegions(g, c);
     let h = `<div class="card"><h3>Regions and separatism</h3>`;
-    h += `<p class="small muted">Conquered land not yet integrated, and the states of a federation, can grow separatist movements. Above 55% support and 65 radicalism, a region may break away.</p>`;
+    h += `<p class="small muted">Conquered land not yet integrated, and the states of a federation, can grow separatist movements. A movement grows where the state does not govern: on the share of the region we do not hold (see Control: distance, a thin administration, a people who do not belong), and on the people's own reasons (poverty, grievance, a homeland next door). Above 55% support and 65 radicalism, a region may break away.</p>`;
     if (!regions.length) h += '<p class="small muted">No separatist regions.</p>';
     for (const r of regions) {
       const s = (c.separatists || {})[r.key];
       if (!s) continue;
       const pop = r.provs.reduce((a, p) => a + p.pop, 0);
       h += `<div class="person"><div class="pinfo"><b>${esc(regionName(g, c, r))}</b> <span class="small muted">${r.provs.length} province${r.provs.length > 1 ? 's' : ''} · ${fmtPop(pop)}${r.provs.every(p => p.designation === 'autonomous') ? ' · autonomous' : ''}</span>
-        ${bar('Support for independence', s.support, { invert: true })}${bar('Radicalism', s.radicalism, { invert: true })}</div>
+        ${bar('Support for independence', s.support, { invert: true })}${bar('Radicalism', s.radicalism, { invert: true })}${typeof separatistWhyText === 'function' ? `<div class="small muted">${esc(separatistWhyText(g, c, r))}</div>` : ''}</div>
         <div class="pact">${separatismActionList(g, c, r).map(({ a, reason }) => this.compactActionBtn(c, 'separatism', a, reason, `data-key="${r.key}"`, { cls: 'small', showCost: false })).join('')}</div></div>`;
     }
     const fa = c.federal ? 'centralize' : 'federalize';
