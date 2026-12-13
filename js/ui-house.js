@@ -35,6 +35,10 @@ portraitCultureOf = function (ch) {
   }
   return P.map.get(ch.id) || null;
 };
+portraitYearOf = function () {
+  const g = typeof App !== 'undefined' ? App.game : null;
+  return g ? startYearOf(g) + Math.floor(g.month / RHYTHM.YEAR) : null;
+};
 
 function armsSVG(arms, size) {
   if (!arms) return '';
