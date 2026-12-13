@@ -10966,8 +10966,14 @@ test('spheres of influence: influence from debts, trade and ties; spheres and gr
     for (let i = 0; i < 36; i++) { tick(g2); g2.pending.length = 0; }
     const tv = Object.keys(g2.spheres.tv).length, gp2 = greatPowers(g2).length, n2 = Math.max(3, Math.round(g2.countries.filter(c => c.alive && c.overlord == null).length / 4));
     const any = g2.countries.some(c => c.alive && influencesOver(g2, c.id).length);
+    // The ambition to become a great power measures against the same ranking: right after a quarter's ranking, no
+    // nation left outside stands above 100%, and every great power stands at 100% or more of the least of them.
+    refreshSpheres(g2); g2._jgpMonth = -1;
+    const outside = g2.countries.filter(c => c.alive && c.overlord == null && !isGreatPower(g2, c.id)).map(c => journalPowerRatio(g2, c));
+    const inside = greatPowers(g2).map(id => journalPowerRatio(g2, g2.countries[id]));
+    const ratio = { out: Math.max(...outside), in: Math.min(...inside), near: outside.filter(v => v > 0.8).length };
     return { before: before.total, debt, sum: +sum.toFixed(6), raw: +inf.raw.toFixed(6), total: inf.total, size: inf.size, sizeOk, patron, P: P.id, inSphere, gpN: gp.length, n, held: held.length,
-      withP: withP && withP.w, why: withP && withP.why, withPnoAlly: withPnoAlly && withPnoAlly.w, defend: defend && defend.why, stake, saved, tv, gp2, n2, any, bad: __sane(g2) };
+      withP: withP && withP.w, why: withP && withP.why, withPnoAlly: withPnoAlly && withPnoAlly.w, defend: defend && defend.why, stake, saved, tv, gp2, n2, any, ratio, bad: __sane(g2) };
   })()`);
   assert(r.debt > 20, 'a debt of a fifth of the output to one power gives it a strong hold: ' + r.debt);
   assert(r.sum === r.raw && r.total > r.before, 'influence is the sum of its parts: ' + [r.sum, r.raw, r.total, r.before]);
@@ -10980,6 +10986,7 @@ test('spheres of influence: influence from debts, trade and ties; spheres and gr
   assert(r.saved, 'spheres and great powers travel in saves');
   assert(r.tv > 0 && r.any, 'the trade table fills from the real weekly flows, and influence follows');
   assert(r.gp2 === r.n2, 'a running world keeps the same number of great powers: ' + [r.gp2, r.n2]);
+  assert(r.ratio.out <= 1 + 1e-9 && r.ratio.in >= 1 - 1e-9, 'the great-power ambition measures against the ranking that seats great powers: ' + JSON.stringify(r.ratio));
   assert(!r.bad.length, r.bad.join('; '));
 });
 
