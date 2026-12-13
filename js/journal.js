@@ -74,16 +74,34 @@ function journalPickRival(game, c) {
   }
   return best;
 }
-// Strength and output against the weakest great power (1 = among them; worldwar.js ranks them the same way).
+// Army, output and sphere against what it takes to become a great power (1 = the next ranking would seat it).
+// Great powers are earned each quarter (spheres.js earnGreatPowers): army strength, output and half the output of
+// the sphere, each against the largest, and a great power keeps its rank until a challenger's score is above its
+// own / SPHERE.GP_KEEP. So a nation outside is measured against the score of the least of them / GP_KEEP, and a
+// great power against the score of the least of them. Before the first quarter's spheres (and in old saves until then) the ranking is
+// the old one (legacyGreatPowers): strength and output, against the least of the great powers.
 function journalPowerRatio(game, c) {
   if (game._jgpMonth === game.month && game._jgp && game._jgp[c.id] != null) return game._jgp[c.id];
-  const gp = greatPowers(game), alive = game.countries.filter(o => o.alive && o.overlord == null);
-  let ms = 0.001, mg = 0.001;
-  for (const o of alive) { ms = Math.max(ms, strength(o)); mg = Math.max(mg, o.gdp); }
-  const score = o => strength(o) / ms + o.gdp / mg;
-  const last = gp.length ? score(game.countries[gp[gp.length - 1]]) : 1;
-  if (game._jgpMonth !== game.month) { game._jgp = {}; game._jgpMonth = game.month; }
-  return (game._jgp[c.id] = c.alive ? score(c) / Math.max(1e-6, last) : 0);
+  if (game._jgpMonth !== game.month) { game._jgp = {}; game._jgpMonth = game.month; game._jgpS = null; }
+  if (!c.alive) return (game._jgp[c.id] = 0);
+  let J = game._jgpS;
+  if (!J) {
+    const gp = greatPowers(game), alive = game.countries.filter(o => o.alive && o.overlord == null);
+    let ms = 0.001, mg = 0.001;
+    for (const o of alive) { ms = Math.max(ms, strength(o)); mg = Math.max(mg, o.gdp); }
+    const score = {};
+    const earned = !!(game.spheres && game.spheres.gp && typeof greatPowerScores === 'function');
+    if (earned) for (const s of greatPowerScores(game, game.spheres.of)) score[s.id] = s.score;
+    let least = Infinity;
+    for (const id of gp) least = Math.min(least, score[id] != null ? score[id] : strength(game.countries[id]) / ms + game.countries[id].gdp / mg);
+    if (!(least < Infinity)) least = 1;
+    const isGp = {}; for (const id of gp) isGp[id] = 1;
+    J = game._jgpS = { score, ms, mg, isGp, least, keep: earned ? SPHERE.GP_KEEP : 1 };
+  }
+  // A subject has no place in the ranking: its own strength and output alone.
+  const sc = J.score[c.id] != null ? J.score[c.id] : strength(c) / J.ms + c.gdp / J.mg;
+  const bar = J.isGp[c.id] ? J.least : J.least / J.keep;
+  return (game._jgp[c.id] = sc / Math.max(1e-6, bar));
 }
 // Whether the nation has an open goal of this kind (other systems lean toward an ambition taken up).
 function journalWants(c, kind) { return !!(c.journal && c.journal.active.some(e => e.kind === kind)); }
@@ -244,8 +262,8 @@ const NATION_GOALS = {
     met: (game, c) => isGreatPower(game, c.id),
     when: (game, c) => (journalThriving(game, c) || (journalReached(c, ['rival']) && journalSteady(game, c))) && !isGreatPower(game, c.id) && journalPowerRatio(game, c) >= 0.6,
     target: () => 1.0,
-    fmt: v => Math.round(v * 100) + '%', measure: 'Strength and output, against the least of the great powers',
-    why: (game, c, s) => `Measured by the strength of our army and the size of our economy, we stand at ${Math.round(s * 100)}% of the least of the great powers. The world's capitals do not yet ask what we think.`,
+    fmt: v => Math.round(v * 100) + '%', measure: 'Army, output and sphere, against what it takes to displace the least of the great powers',
+    why: (game, c, s) => `Measured by the strength of our army, the size of our economy and the nations in our sphere, we stand at ${Math.round(s * 100)}% of what it takes to displace the least of the great powers. The world's capitals do not yet ask what we think.`,
     push: { label: 'raise military spending', run: (game, c) => `Military spending rises by ${journalPolicy(c, 'military', 1).toFixed(1)}% of GDP.` },
   },
   bloc: {
