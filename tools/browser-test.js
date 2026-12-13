@@ -572,13 +572,25 @@ const { chromium } = require('playwright');
     if (st !== 'close') errors.push('Choosing to close the border should set the stance: ' + st);
     await page.click('#tab-body [data-act="refstance"][data-s="auto"]'); await drain();
   }
-  // Refugee aid: appeal and give, each with three choices; choosing one sets it, and it can be put back.
-  if ((await page.$$('#tab-body [data-act="refaid"]')).length !== 6) errors.push('The Peoples card should offer the refugee aid choices (appeal, give)');
+  // Refugee aid: appeal, terms on the aid we get, give, money or goods (three choices each) and terms on the aid
+  // we give (two); choosing one sets it, and it can be put back.
+  const aidBtns = await page.$$eval('#tab-body [data-act="refaid"]', els => els.reduce((o, e) => { o[e.dataset.k] = (o[e.dataset.k] || 0) + 1; return o; }, {}));
+  if (aidBtns.refAppeal !== 3 || aidBtns.refGive !== 3 || aidBtns.refTermsOk !== 3 || aidBtns.refAidKind !== 3 || aidBtns.refTerms !== 2) errors.push('The Peoples card should offer the refugee aid choices (appeal, terms we take, give, money or goods, terms we ask): ' + JSON.stringify(aidBtns));
   else {
     await page.click('#tab-body [data-act="refaid"][data-k="refAppeal"][data-v="0"]'); await drain();
     const ap = await page.evaluate(() => App.game.countries[App.game.player].refAppeal);
     if (ap !== false) errors.push('Choosing never to appeal for refugee aid should set it: ' + ap);
     await page.click('#tab-body [data-act="refaid"][data-k="refAppeal"][data-v="auto"]'); await drain();
+    await page.click('#tab-body [data-act="refaid"][data-k="refAidKind"][data-v="goods"]'); await drain();
+    const kind = await page.evaluate(() => App.game.countries[App.game.player].refAidKind);
+    if (kind !== 'goods') errors.push('Choosing to give grain and clothing should set it: ' + kind);
+    await page.click('#tab-body [data-act="refaid"][data-k="refAidKind"][data-v="auto"]'); await drain();
+    await page.click('#tab-body [data-act="refaid"][data-k="refTerms"][data-v="0"]'); await drain();
+    const strings = await page.evaluate(() => App.game.countries[App.game.player].refTerms);
+    if (strings !== false) errors.push('Choosing to give without strings should set it: ' + strings);
+    await page.click('#tab-body [data-act="refaid"][data-k="refTerms"][data-v="auto"]'); await drain();
+    const back = await page.evaluate(() => { const c = App.game.countries[App.game.player]; return [c.refAppeal, c.refAidKind, c.refTerms]; });
+    if (back.some(v => v != null)) errors.push('The refugee aid choices should go back to "by our politics": ' + JSON.stringify(back));
   }
   // Who gains, who loses: moving the tax slider shows the interest groups' stakes, and the sliders can be put back.
   await openTab('economy');

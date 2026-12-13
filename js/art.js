@@ -521,6 +521,8 @@ const GOOD_GLYPHS = {
   finance: 'M4 9a8 3 0 0016 0 8 3 0 00-16 0v4a8 3 0 0016 0V9M4 13v4a8 3 0 0016 0v-4',
   medicine: 'M9 3h6v4H9zM7 7h10v14H7zM12 11v6M9 14h6',
   domestic: 'M12 3v2M6 17a6 6 0 0112 0zM4 17h16M10 20a2 2 0 004 0',
+  // Electric power (14j step 3): a lightning bolt.
+  power: 'M13 2L5 13h6l-2 9 8-12h-6z',
 };
 // The roof over a building's glyph, by kind: a barn, a pithead frame, a works with a chimney.
 const BUILDING_ROOFS = {
