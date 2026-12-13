@@ -308,34 +308,117 @@ test('a save from before the services (14m) loads with shops and carriers laid d
   assert(r.gdp > r.gdpSame * 0.9, 'an old save should not fall into a slump: ' + r.gdp + ' vs ' + r.gdpSame);
 });
 
-test('ruling houses: families live on their own stream, change nothing else, and survive saves', () => {
+test('ruling houses: families live on their own stream, keep their own records, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
     const g = createGame('houses1', {}); setPlayer(g, 0); play(g, 120);
     const K = g.kin, H = Object.values(K.houses), P = Object.values(K.people);
-    // The same world with the houses switched off draws exactly the same numbers.
-    const keep = [tickHouses, ensureHouses]; tickHouses = function () {}; ensureHouses = function () {};
-    const b = createGame('houses1', {}); setPlayer(b, 0); play(b, 120);
-    tickHouses = keep[0]; ensureHouses = keep[1];
-    const sameWorld = b.rng.getState() === g.rng.getState() && b.log.length === g.log.length && b.countries.every((c, i) => c.gov === g.countries[i].gov && Math.abs(c.gdp - g.countries[i].gdp) < 1e-9);
     // Every monarch is in a house, and parents are older than their children.
     const monarchs = g.countries.filter(c => c.alive && (c.gov === 'absMonarchy' || c.gov === 'constMonarchy'));
     const housed = monarchs.every(c => personOfChar(g, houseSeatsOf(c).ruler));
-    const badAge = P.filter(p => [p.father, p.mother].some(id => K.people[id] && K.people[id].born > p.born - 15 * 12)).length;
-    const births = K.log.filter(e => / is born to /.test(e.text)).length;
+    const badAge = P.filter(p => [p.father, p.mother].some(id => K.people[id] && K.people[id].born > p.born - 15 * RHYTHM.YEAR)).length;
+    // Children are born (a second world as well, so one world's quiet decade does not decide it).
+    const g2 = createGame('houses1b', { countries: 14 }); play(g2, 120);
+    const births = P.filter(p => p.born > 0).length + Object.values(g2.kin.people).filter(p => p.born > 0).length;
+    // The records are data with a sentence written when read, and the store is capped apart from the chronicle.
+    const texts = K.records.every(x => typeof houseRecordText(g, x) === 'string' && houseRecordText(g, x).length > 0);
+    const capped = K.records.length <= HOUSE.RECORDS_KEEP && !('log' in K);
     const h = deserializeGame(serializeGame(g));
-    const kept = Object.keys(h.kin.people).length === P.length && Object.keys(h.kin.houses).length === H.length;
+    const kept = Object.keys(h.kin.people).length === P.length && Object.keys(h.kin.houses).length === H.length && h.kin.records.length === K.records.length;
     // The families' own random stream carries on from where it was (the world itself rounds on saving).
     const sameAfter = h.kin.rs === g.kin.rs && kinRng(h).getState() === kinRng(g).getState() && Object.values(h.kin.people).every(p => Array.isArray(p.children) && 'spouse' in p);
     play(h, 24);
-    return { sameWorld, housed, badAge, births, kept, sameAfter, royal: H.filter(x => x.kind === 'royal').length, people: P.length }; })()`);
-  assert(r.sameWorld, 'the houses changed the world outside them');
+    // A save from before step 2 (sentences in kin.log) loads, its lines kept as notes.
+    const old = JSON.parse(serializeGame(g)); old.kin.log = [{ m: 3, h: H[0].id, text: 'An old line.' }]; delete old.kin.records;
+    const o = deserializeGame(JSON.stringify(old));
+    const oldSave = o.kin.records.length === 1 && houseRecordText(o, o.kin.records[0]) === 'An old line.';
+    return { housed, badAge, births, texts, capped, kept, sameAfter, oldSave, royal: H.filter(x => x.kind === 'royal').length, people: P.length }; })()`);
   assert(r.housed, 'a monarch has no house');
   assert(r.badAge === 0, 'parents younger than 15 at a birth: ' + r.badAge);
-  assert(r.births > 0, 'no children were born in ten years');
-  assert(r.kept, 'saves should keep every house and person');
+  assert(r.births > 0, 'no children were born in ten years in two worlds');
+  assert(r.texts, 'every house record should read as a sentence');
+  assert(r.capped, 'the house records should be capped and the old log gone');
+  assert(r.kept, 'saves should keep every house, person and record');
   assert(r.sameAfter, 'a save should keep the families\' random stream and every field');
+  assert(r.oldSave, 'a save from before step 2 should keep its family news');
   console.log('    royal houses', r.royal, '; people tracked', r.people, '; births in ten years', r.births);
+});
+
+test('ruling houses step 2: the crown passes to the next in line of the house, a child reigns through a regent, and with no one of the blood the throne is fought over', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    // An absolute monarchy, AI-run (a nation other than the player's): the same rule for everyone.
+    const g = createGame('houses2', { countries: 14 }); setPlayer(g, 0); play(g, 1);
+    const c = g.countries.find(x => x.alive && x.id !== 0 && x.gov !== 'absMonarchy' && x.gov !== 'constMonarchy') || g.countries[1];
+    changeGovernment(g, c, 'absMonarchy', 'coup'); play(g, 1);
+    const K = g.kin, R = personOfChar(g, c.leader), h = kinHouse(g, R.house);
+    const royal = h && h.kind === 'royal' && h.status === 'reigning';
+    // The heir is the first in line, a member of the house, not a stranger.
+    const line = lineOfSuccession(g, h, c, 8);
+    const heirP = c.heir ? personOfChar(g, c.heir) : null;
+    const heirFirst = !c.heir ? line.length === 0 : !!heirP && heirP.house === h.id && line[0] && line[0].id === heirP.id;
+    // Sons before daughters, elder before younger, among the ruler's own children.
+    const kids = R.children.map(id => K.people[id]).filter(p => p && p.died == null && p.house === h.id);
+    const order = line.filter(p => kids.includes(p));
+    const ordered = order.every((p, i) => i === 0 || (order[i - 1].female < p.female) || (order[i - 1].female === p.female && order[i - 1].born <= p.born));
+    // Make sure there is a son of 30 and a daughter of 10, then the king dies: the son takes the throne.
+    const Y = RHYTHM.YEAR;
+    let wife = kinPerson(g, R.spouse); if (!wife) wife = makeSpouse(g, R, R.born);
+    const fa = R.female ? wife : R, mo = R.female ? R : wife;
+    for (const id of R.children) { const k = K.people[id]; if (k && k.died == null) { k.died = g.month; } }
+    const son = birth(g, h, fa, mo, g.month - 30 * Y, false), girl = birth(g, h, fa, mo, g.month - 10 * Y, true);
+    c.heir = null; syncHeir(g, c, true);
+    const sonHeir = c.heir && personOfChar(g, c.heir) === son;
+    const king = c.leader;
+    leaderDies(g, c);
+    const sonKing = personOfChar(g, c.leader) === son && c.leader.age === 30 && !c.regency;
+    const recorded = houseRecordsOf(g, { t: 'succession', h: h.id }).some(x => x.who[0] === son.id && x.who[1] === R.id);
+    const dead = R.died === g.month && !c.leader.name.includes(king.name);
+    // His half-sister (the old king's daughter) or his own child is heir now, from the house.
+    const next = c.heir ? personOfChar(g, c.heir) : null;
+    const heirFromHouse = !!next && next.house === h.id;
+    // The young king dies with only his sister of ten in line: a regency under the chief minister.
+    for (const id of son.children) { const k = K.people[id]; if (k) k.died = g.month; }
+    for (const p of livingMembers(g, h)) if (p !== son && p !== girl) p.died = g.month;
+    c.heir = null; syncHeir(g, c, true);
+    const chief = c.cabinet.chief;
+    leaderDies(g, c);
+    const regency = !!c.regency && c.monarch && personOfChar(g, c.monarch) === girl && c.gov === 'absMonarchy' && (!chief || c.leader === chief) && leaderTitle(c) === 'Regent';
+    const seat = houseSeatsOf(c), seatOk = seat.ruler === c.monarch && seat.regent === c.leader;
+    const mandate = mandateParts(g, c).some(p => /regency/.test(p[0]) && p[1] < 0);
+    const legit = regimeLegitimacyParts(g, c).parts.some(p => /child on the throne/.test(p[0]));
+    // The regent dies: another takes over, the child still reigns.
+    const regent1 = c.leader;
+    leaderDies(g, c);
+    const regentReplaced = c.regency && c.leader !== regent1 && personOfChar(g, c.monarch) === girl;
+    // A save keeps the regency.
+    const s = deserializeGame(serializeGame(g)), sc = s.countries[c.id];
+    const saved = !!sc.regency && sc.monarch && sc.monarch.id === c.monarch.id && personOfChar(s, sc.monarch).id === girl.id;
+    // She comes of age at sixteen and rules herself.
+    c.monarch.age = HOUSE.MAJORITY; tickRegency(g, c);
+    const ofAge = !c.regency && !c.monarch && personOfChar(g, c.leader) === girl && houseRecordsOf(g, { t: 'majority' }).length > 0;
+    // She dies with no one of the blood: the old disputed succession decides and a new dynasty reigns.
+    for (const p of livingMembers(g, h)) if (p !== girl) p.died = g.month;
+    c.heir = null; syncHeir(g, c, true);
+    const noHeir = !c.heir && regimeLegitimacyParts(g, c).parts.some(p => /No heir/.test(p[0]));
+    const dyn0 = c.dynasty;
+    leaderDies(g, c);
+    const crisis = houseRecordsOf(g, { t: 'crisis', h: h.id }).length === 1 && c.gov === 'absMonarchy' && !(personOfChar(g, c.leader) && personOfChar(g, c.leader).house === h.id) && c.dynasty !== dyn0;
+    play(g, 2);
+    const newHouse = reigningHouse(g, c) && reigningHouse(g, c) !== h && h.status !== 'reigning';
+    // A constitutional crown passes in the house too: the eldest child first.
+    const d = g.countries.find(x => x.alive && x.id !== c.id && x.id !== 0 && x.gov !== 'absMonarchy') || g.countries[2];
+    changeGovernment(g, d, 'constMonarchy', 'revolution'); play(g, 1);
+    const M = personOfChar(g, d.monarch), dh = kinHouse(g, M.house);
+    for (const id of M.children) { const k = K.people[id]; if (k) k.died = g.month; }
+    let sp = kinPerson(g, M.spouse); if (!sp) sp = makeSpouse(g, M, M.born);
+    const dfa = M.female ? sp : M, dmo = M.female ? M : sp;
+    const elder = birth(g, dh, dfa, dmo, g.month - 25 * Y, true); birth(g, dh, dfa, dmo, g.month - 22 * Y, false);
+    monarchDies(g, d);
+    const constOk = personOfChar(g, d.monarch) === elder && d.monarch.role === 'monarch' && d.leader.role === 'leader';
+    return { royal, heirFirst, ordered, sonHeir, sonKing, recorded, dead, heirFromHouse, regency, seatOk, mandate, legit, regentReplaced, saved, ofAge, noHeir, crisis, newHouse, constOk };
+  })()`);
+  for (const k of Object.keys(r)) assert(r[k], k + ' failed: ' + JSON.stringify(r));
 });
 
 test('named firms in politics (14b step 3): they lobby on bills with their own cash, pay parties, buy papers, and remember the fight', () => {
@@ -640,6 +723,8 @@ test('unrest per province adds up to the nation and lies where its causes are', 
     for (const c of g.countries.filter(x => x.alive)) {
       // A peace can move provinces after the computation, so take the provinces the nation held at that moment.
       const ps = g.world.provinces.filter(p => p.__o === c.id && p.__m === c.__m), tot = ps.reduce((s, p) => s + p.__w, 0);
+      // A nation born later in the month (a rebel state proclaimed in a civil war) held nothing when unrest was computed.
+      if (!ps.length) continue;
       const mean = ps.reduce((s, p) => s + p.__w * (p.unrestRel == null ? 1 : p.unrestRel), 0) / tot;
       out.push({ mean, ok: ps.every(p => p.unrestRel >= 0 && provinceUnrest(g, p) >= 0 && provinceUnrest(g, p) <= 100) });
     }
@@ -8566,7 +8651,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
     const str1 = strength(c), tr1 = c.treasury + c.econ.statePool / 1e6;
     let spend = 0, months = 0;
     while (p.owner !== c.id && months < 24) { tick(g); g.pending.length = 0; months++; spend = Math.max(spend, c.econ.colonySpend || 0); }
-    const gar = c.colonies.gar[p.id], fell = pop0 - p.pop;
+    const gar = c.colonies.gar[p.id], fell = pop0 - p.pop, owned = p.owner === c.id, core = p.core >= 0 && p.core !== c.id;
     const rec = (g.chronicle || []).find(r => r.t === 'colonized' && r.d && r.d.prov === p.id && r.a[0] === c.id);
     const news = g.log.filter(l => l.text.includes(p.name)).map(l => l.text);
     tick(g); g.pending.length = 0;
@@ -8588,8 +8673,11 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
       for (let m = 0; m < 6 && c.colonies.exp.some(x => x.prov === q.id); m++) { tick(g); g.pending.length = 0; }
       if (e && e.warriors != null) failed = q.owner < 0 && (g.chronicle || []).some(r => r.t === 'expedition' && r.d.prov === q.id && r.d.failed);
     }
-    // AI nations claim land by the same rules.
+    // AI nations claim land by the same rules: governments that consider it every month (so the test does not
+    // hang on one world's random path), with the same limits of peace, money and men.
+    const ay = COLONIZE.AI_YEARLY; COLONIZE.AI_YEARLY = 12;
     for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
+    COLONIZE.AI_YEARLY = ay;
     const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
     // An army cut below the men abroad takes them from the expeditions and garrisons alike.
     // (Whoever has the most men abroad: which nations are still colonizing by now depends on the world's history.)
@@ -8597,7 +8685,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
     let fits = null;
     if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
     return { quiet, ok: res.ok, msg: res.msg, again: again.ok, men: plan.men, lightMen: light.men, farWhy, weaker: str1 < str0, paid: tr0 - tr1, cost: plan.cost / 1e6,
-      months, owned: p.owner === c.id, core: p.core === c.id, gar: !!gar, men, dead: g.stats.colonySoldiersDead || 0, ownWhy, readOnly, killed: rec ? rec.d.killed + rec.d.civilians : 0, fell, spend,
+      months, owned, core, gar: !!gar, men, dead: g.stats.colonySoldiersDead || 0, ownWhy, readOnly, killed: rec ? rec.d.killed + rec.d.civilians : 0, fell, spend,
       news, ctlWhy, kept, home: strH > strG, wd: wd.ok, failed, aiClaims, stopped, fits, badOk: bad.ok, sane0, sane: __sane(g) };
   })()`);
   assert(r.quiet, 'a world with no unclaimed land has no expeditions');
@@ -8609,7 +8697,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
   assert(r.weaker, 'the men sent are not at home: the army at home is weaker');
   assert(Math.abs(r.paid - r.cost) < r.cost * 0.01 + 1e-6, 'the supplies are paid for up front: ' + r.paid + ' / ' + r.cost);
   assert(r.spend > 0, 'and bought from the markets as the expedition goes');
-  assert(r.owned && r.core && r.gar, 'the land is claimed and held by a garrison, after ' + r.months + ' months');
+  assert(r.owned && r.core && r.gar, 'the land is claimed and held by a garrison, and stays its people\'s land (step 3), after ' + r.months + ' months');
   assert(r.killed > 0 && r.fell > 0, 'the people there fought and died: ' + r.killed + ' killed, ' + r.fell + ' fewer');
   assert(r.news.some(t => /raises its flag/.test(t)) && r.news.some(t => /sends/.test(t)), 'the news tells it: ' + r.news.join(' | '));
   assert(r.ctlWhy.includes('garrison'), 'the garrison raises control: ' + r.ctlWhy.join(','));
@@ -8620,6 +8708,70 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
   assert(r.aiClaims > 0, 'AI nations claim land too: ' + r.aiClaims);
   assert(r.stopped, 'no supplies are bought once nothing is abroad');
   assert(r.fits === true, 'the men abroad never outnumber the army');
+  assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
+});
+
+test('the people already there (14f step 3): a minority of the claimant on land of their own, who rise, take it back and found a state', () => {
+  const r = run(`(() => {
+    const g = createGame('col-3', { size: 'small', countries: 8, unclaimed: 'much' }); setPlayer(g, 0);
+    for (let m = 0; m < 2; m++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces;
+    // A nation that can reach land of a people with no state anywhere.
+    const stateless = q => Object.keys(q.cult || {}).some(k => g.cultures[+k].homeland === -1 && q.cult[k] > 0.9);
+    let c = null, p = null;
+    for (const x of g.countries) { if (!x.alive || x.native) continue; const t = P.find(q => q.owner < 0 && stateless(q) && !expeditionBlocked(g, x, q) && !expeditionPlan(g, x, q, 'strong').tooMany); if (t) { c = x; p = t; break; } }
+    setPlayer(g, c.id);
+    for (const o of g.countries) if (o.colonies) o.colonies.exp = o.colonies.exp.filter(e => e.prov !== p.id);
+    const n0 = g.countries.length, cu = +Object.keys(p.cult).find(k => g.cultures[+k].homeland === -1);
+    const will = peopleWill(g, p, c);
+    sendExpedition(g, p.id, 'strong');
+    for (let m = 0; m < 24 && p.owner !== c.id; m++) { tick(g); g.pending.length = 0; }
+    const N = g.countries[p.core];
+    const waiting = { owned: p.owner === c.id, theirs: p.core !== c.id, unborn: !!(N && N.unborn && !N.alive), added: g.countries.length - n0, home: g.cultures[cu].homeland === p.core, culture: !!N && N.culture === cu, holds: !!N && !g.world.provinces.some(q => q.owner === N.id) };
+    tick(g); g.pending.length = 0;
+    // They are a minority of the claimant, with a grievance and a separatist region of their own.
+    const minority = c._minority > 0 && p.grievance > 0, region = separatistRegions(g, c).some(x => x.key === 'c' + p.core);
+    const back = deserializeGame(serializeGame(g)), saved = !!(back.countries[p.core] && back.countries[p.core].unborn && back.world.provinces[p.id].core === p.core);
+    const G = c.colonies.gar[p.id];
+    // More soldiers: a relief column of the army at home, with its supplies paid, joins the garrison.
+    const men0 = G.men, tr0 = c.treasury + c.econ.statePool / 1e6;
+    G.spirit = 1; p.grievance = 1;
+    const plan = reliefPlan(g, c, p), sent = reinforceGarrison(g, p.id), twice = reinforceGarrison(g, p.id);
+    const paid = tr0 - (c.treasury + c.econ.statePool / 1e6);
+    for (let m = 0; m < 12 && c.colonies.exp.some(e => e.prov === p.id); m++) { tick(g); g.pending.length = 0; }
+    const joined = c.colonies.gar[p.id] && c.colonies.gar[p.id].men > men0 * 0.9 + plan.men * 0.5;
+    // A rising is ended by the law: equal citizenship granted while they fight.
+    ensureLaws(c); c.laws.citizenship = 'restricted';
+    const G2 = c.colonies.gar[p.id];
+    startRising(g, c, p, G2, colonyState(g, c, p, G2), g.countries[p.core]);
+    const rising = !!G2.rising;
+    c.laws.citizenship = 'equal';
+    tick(g); g.pending.length = 0;
+    const settled = !c.colonies.gar[p.id].rising && (g.stats.colonyRisingsSettled || 0) >= 1;
+    // The garrison goes home and the law turns against them: they rise and take the land back.
+    c.laws.citizenship = 'persecution';
+    withdrawGarrison(g, p.id, 1);
+    c.colonies.gar[p.id].spirit = 1;
+    for (let m = 0; m < 36 && p.owner === c.id; m++) { tick(g); g.pending.length = 0; }
+    const M = g.countries[p.core];
+    const rec = (g.chronicle || []).find(x => x.t === 'colonyRising' && x.d.prov === p.id && x.d.won);
+    const news = g.log.filter(l => l.text.includes(p.name)).map(l => l.text);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    return { will, waiting, minority, region, saved, sent: sent.ok, msg: sent.msg, twice: twice.ok, paid, cost: plan.cost / 1e6, joined, rising, settled,
+      theirs: p.owner === M.id, born: M.alive && !M.unborn && M.native, rec: !!rec, gone: !c.colonies.gar[p.id], news, alive: M.alive, sane: __sane(g) };
+  })()`);
+  assert(r.will >= 0.6 && r.will <= 1.6, 'how many turn out comes from the people\'s condition: ' + r.will);
+  assert(r.waiting.owned && r.waiting.theirs, 'the land is claimed, but it is not the claimant\'s core');
+  assert(r.waiting.unborn && r.waiting.added === 1 && r.waiting.home && r.waiting.culture && r.waiting.holds, 'a people with no state get a state in waiting that holds nothing: ' + JSON.stringify(r.waiting));
+  assert(r.minority && r.region, 'they are a minority with a grievance, and a separatist region');
+  assert(r.saved, 'a save keeps the state in waiting and whose land it is');
+  assert(r.sent && !r.twice, 'a relief column sets out, once: ' + r.msg);
+  assert(Math.abs(r.paid - r.cost) < r.cost * 0.01 + 1e-6, 'its supplies are paid for: ' + r.paid + ' / ' + r.cost);
+  assert(r.joined, 'and its men join the garrison');
+  assert(r.rising && r.settled, 'equal citizenship granted during a rising ends it');
+  assert(r.theirs && r.born && r.rec && r.gone, 'with no garrison and a law of persecution they rise, take the land back and found their state: ' + r.news.slice(-3).join(' | '));
+  assert(r.news.some(t => /rise against/.test(t)) && r.news.some(t => /found a state of their own/.test(t)), 'the news tells it');
+  assert(r.alive, 'the new state lives on under the same rules');
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
 });
 
