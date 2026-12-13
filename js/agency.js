@@ -73,6 +73,7 @@ const MEMORY_KINDS = {
   rivalNationalized: { text: 'Nationalized one of their fellow owners\' firms', half: 120 },
   rivalSeized: { text: 'Seized a fellow owner\'s firm without payment', half: 240 },
   putInPower: { text: 'Took power with their money', half: 120 },
+  bailedOut: { text: 'Saved their firm with public money', half: 120 },
 };
 const MEMORY_CAP = 8;
 

@@ -92,6 +92,7 @@ Object.assign(UI, {
       h += `<div class="gs-sub" style="margin-top:6px">Toward the government</div>`;
       for (const x of L) h += `<div class="small ${x.cls}">${esc(x.text)}</div>`;
     }
+    if (own && typeof firmRescueOpen === 'function' && firmRescueOpen(c, f)) h += `<div style="margin:4px 0"><button class="danger small" data-act="firmrescue" data-id="${f.id}">Decide: bail it out, nationalize it or let it fail</button></div>`;
     if (!own || typeof listActions !== 'function') return h;
     const A = listActions(g, c, 'firm', f).filter(x => x.reason !== 'hidden');
     if (!A.length) return h;

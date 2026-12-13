@@ -438,6 +438,8 @@ const FIRM_ACTIONS = registerActionTable('firm', {
         f.plot = null;
       }
       if (f.abroad > 0) found.push(`${fmtMoney(f.abroad / 1e6)} held abroad`);
+      // A secret it keeps (step 6) comes out: the bribes, the rescue paid out, the owner's skimming.
+      if (firmSecret(f) > 0) { const kind = SCANDAL_KINDS[f.bailPaid >= (f.bribes || 0) && f.bailPaid >= (f.skimmed || 0) ? 'bailout' : (f.bribes || 0) >= (f.skimmed || 0) ? 'bribes' : 'fraud']; if (exposeScandal(game, c, f, null, 'investigation')) found.push(kind); }
       return found.length ? `The investigation finds ${found.join(' and ')}. The payments stop.` : 'The investigation finds nothing.';
     },
     ai: (game, c, f) => (f.plot ? 1.2 : 0) * (policeFor(c) ? 1 : 0.5),
@@ -445,7 +447,7 @@ const FIRM_ACTIONS = registerActionTable('firm', {
   arrest: {
     name: 'Arrest the owner', wait: 24, targetKey: f => f.id,
     desc: (game, c, f) => `${f.ch.name} is taken from the office. A board takes over ${f.name}. Every other owner takes note; a free state's legitimacy suffers.`,
-    check: (game, c, f) => f.board ? 'A board runs it: there is no owner to arrest.' : !policeFor(c) && GOVS[c.gov].elections === 'free' ? 'A civilian police answers to the courts: there is no case.' : null,
+    check: (game, c, f) => f.board ? 'A board runs it: there is no owner to arrest.' : !policeFor(c) && GOVS[c.gov].elections === 'free' && !scandalCase(game, f) ? 'A civilian police answers to the courts: there is no case.' : null,
     run: (game, c, f) => {
       const old = f.ch;
       // What the owner had moved abroad is theirs, and leaves with them: the board cannot bring it home.
@@ -462,7 +464,8 @@ const FIRM_ACTIONS = registerActionTable('firm', {
       tpStat(game, 'ownersArrested');
       return `${old.name} is under arrest.`;
     },
-    ai: (game, c, f) => (f.plot ? 1 : 0) * (policeFor(c) ? 1.5 : 0) * (c.ideo.auth > 0.2 ? 1.5 : 0.5),
+    // A scandal (step 6) gives any government a case, and an owner caught is a cheap one to arrest.
+    ai: (game, c, f) => ((f.plot ? 1 : 0) * (policeFor(c) ? 1.5 : 0) * (c.ideo.auth > 0.2 ? 1.5 : 0.5)) + (scandalCase(game, f) ? 0.25 : 0),
   },
   nationalize: {
     name: 'Nationalize with compensation', wait: 24,
@@ -556,5 +559,94 @@ function firmStanceLines(game, c, f, own) {
   if (f.abroad > 0) { const h = game.countries[f.haven]; out.push({ cls: 'warn', text: `${fmtMoney(f.abroad / 1e6)} moved abroad${h ? ' to ' + h.name : ''}` }); }
   if (f.plot && own) { const g = (c.generals || []).find(x => x.id === f.plot.gen); out.push({ cls: 'bad', text: `Paying ${g ? 'General ' + g.name + "'s" : 'the'} officers (${fmtMoney(f.plot.spent / 1e6)} so far)` }); }
   if (f.kept) out.push({ cls: 'muted', text: `Has carried out ${f.kept} threat${f.kept === 1 ? '' : 's'}` });
+  // Failure, rescue and scandal (step 6).
+  if (f.rescue) out.push({ cls: 'bad', text: `Cannot pay its banks: the government must decide by ${gameDate(game, f.rescue.until)} whether to save it, or it fails` });
+  if (f.bailout) out.push({ cls: 'warn', text: `Bailed out in ${gameDate(game, f.bailout.m)} for ${fmtMoney(f.bailout.cost / 1e6)}; the state took ${f.bailout.stake} of its works` });
+  if (f.scandal) out.push({ cls: scandalCase(game, f) ? 'bad' : 'muted', text: `Scandal in ${gameDate(game, f.scandal.m)}: ${SCANDAL_KINDS[f.scandal.kind]} (${fmtMoney(f.scandal.amount / 1e6)}), fined ${fmtMoney(f.scandal.fine / 1e6)}${scandalCase(game, f) ? '; the courts have a case against its owner' : ''}` });
+  if (f.noCredit > game.month) out.push({ cls: 'warn', text: `Its banks lend it nothing until ${gameDate(game, f.noCredit)}` });
+  if (f.closedLv) out.push({ cls: 'muted', text: `Has closed ${f.closedLv} of its works in slumps` });
   return out;
+}
+
+// ------------------------------------------------------------------ scandals (step 6)
+
+// A scandal is a secret that really happened coming out: bribes a firm paid officials where no free
+// parliament decides (firmLobby), money paid out to its owners in the years after the taxpayers rescued
+// it (firmMonthMoney), or what a corrupt owner quietly took out of the firm in a boom (below: the firm's
+// cash becomes their savings). Each quarter a secret may come out, the more readily the larger it is
+// against what the firm earns, under a free press with papers the firm does not own, and in a slump or
+// when the firm is in trouble (busts bring frauds out); an investigation finds it at once. When it comes
+// out: the courts fine the firm what it hid (out of its cash, to the treasury), its banks lend it nothing
+// for two years, the courts have a case against its owner (an arrest is possible even under a civilian
+// police), and the politics land where the money went: the party it paid loses ground, a regime whose
+// officials took the bribes loses legitimacy, and workers resent a rescue paid out to the owners.
+const SCANDAL = {
+  SKIM: 0.02,       // a corrupt owner in a boom quietly takes this share of the firm's cash a quarter
+  BASE: 0.004,      // a quarter's chance a secret as large as a year's profit comes out without a press ...
+  PRESS: 0.03,      // ... plus this under a free press whose independent papers reach half the readers
+  MIN: 0.02,        // a secret smaller than this share of the firm's yearly profit is nobody's story ...
+  MIN_GDP: 0.00002, // ... nor one smaller than this share of the nation's yearly output
+  BUST: 2,          // a slump, a banking crisis or the firm's own distress multiplies it by this
+  MAX_Q: 0.5,
+  FINE: 1,          // the fine: this much of what it hid, as far as its cash goes
+  NO_CREDIT: 24,    // months its banks lend it nothing
+  CASE: 24,         // months a scandal gives the courts a case against its owner
+  FULL: 0.001,      // a secret of this share of yearly GDP is a full-sized scandal for politics
+  PARTY: 0.1,       // the boost the party it paid loses, at full size
+  LEGIT: 4,         // legitimacy lost where officials took the bribes, at full size
+  WORKERS: 3,       // workers' loyalty lost over a rescue paid out to the owners, at full size
+};
+const SCANDAL_KINDS = { bribes: 'bribes paid to officials', bailout: 'paying its owners out of a rescue', fraud: 'an owner taking money out of the firm' };
+
+function firmSecret(f) { return (f.bribes || 0) + (f.bailPaid || 0) + (f.skimmed || 0); }
+// The courts have a case against the owner for a while after a scandal.
+function scandalCase(game, f) { return !!(f && f.scandal && game.month - f.scandal.m < SCANDAL.CASE); }
+
+function firmScandalQuarter(game, c, F, rng) {
+  const E = c.econ, press = typeof pressStrength === 'function' ? pressStrength(c) : 0;
+  const boom = (E.gap || 0) > 0.02, bust = (E.gap || 0) < -0.03 || E.bankCrisis > 0;
+  for (const f of F) {
+    if (f.gone || f.seizure) continue;
+    if (boom && !f.board && (f.ch.traits || []).includes('corrupt') && f.cash > 0) {
+      const k = Math.round(f.cash * SCANDAL.SKIM);
+      f.cash -= k; E.investPool += k; f.skimmed = (f.skimmed || 0) + k;
+    }
+    const S = firmSecret(f), P = Math.max(1, Math.abs(f.profitY || 0));
+    if (!(S > 0) || S < SCANDAL.MIN * P || S < SCANDAL.MIN_GDP * firmGdpMoney(c)) continue;
+    const size = Math.min(1, S / P);
+    const papers = (c.barons || []).filter(b => b.firm !== f.id).sort((a, b) => b.reach - a.reach);
+    const reach = papers.reduce((s, b) => s + b.reach, 0);
+    const p = (SCANDAL.BASE + SCANDAL.PRESS * press * Math.min(1, reach * 2)) * size * (bust || f.distress > 0 ? SCANDAL.BUST : 1);
+    if (rng.chance(Math.min(SCANDAL.MAX_Q, p))) exposeScandal(game, c, f, press > 0 ? papers[0] || null : null);
+  }
+}
+
+// The secret comes out. by: 'investigation' when the state's own inspectors found it.
+function exposeScandal(game, c, f, paper, by) {
+  const S = firmSecret(f);
+  if (!(S > 0)) return null;
+  const Y = firmGdpMoney(c), free = GOVS[c.gov].elections === 'free';
+  const kind = f.bailPaid >= (f.bribes || 0) && f.bailPaid >= (f.skimmed || 0) ? 'bailout' : (f.bribes || 0) >= (f.skimmed || 0) ? 'bribes' : 'fraud';
+  const fine = Math.round(Math.min(Math.max(0, f.cash || 0), S * SCANDAL.FINE));
+  if (fine > 0) { f.cash -= fine; adjustTreasury(game, c, fine / 1e6); }
+  f.noCredit = game.month + SCANDAL.NO_CREDIT;
+  f.scandal = { m: game.month, kind, amount: S, fine };
+  f.bribes = 0; f.bailPaid = 0; f.skimmed = 0;
+  const w = Math.min(1, S / Y / SCANDAL.FULL);
+  if (kind === 'bribes' && !free) adjust(c, { legitimacy: -SCANDAL.LEGIT * w });
+  if (kind === 'bailout') adjust(c, { workers: -SCANDAL.WORKERS * w });
+  let party = null;
+  if (free && f.party) { party = (c.parties || []).find(x => x.id === f.party) || null; if (party) party.boost -= SCANDAL.PARTY * w; }
+  tpStat(game, 'scandals');
+  tpStat(game, 'scandal_' + kind);
+  const money = fmtMoney(S / 1e6);
+  const what = kind === 'bailout' ? `paid its owners ${money} out of a firm the taxpayers rescued`
+    : kind === 'bribes' ? `paid officials ${money} in bribes`
+    : `was quietly milked of ${money} by ${f.ch.name}`;
+  const who = by === 'investigation' ? 'The state\'s inspectors find' : paper ? `${paper.paper} reveals` : 'The courts find';
+  const text = `Scandal in ${c.name}: ${who} that ${f.name} ${what}. It is fined ${fmtMoney(fine / 1e6)} and its banks will lend it nothing for two years${party ? `; the ${party.name}, which it paid, is tarnished` : ''}.`;
+  logNews(game, text, 'econ', [c.id]);
+  firmLog(game, c, f, `Scandal: ${f.name} ${what}; fined ${fmtMoney(fine / 1e6)}.`, false);
+  if (isPlayer(game, c)) toastPlayer(game, `${f.name} is caught: it ${what}. The courts have a case against ${f.ch.name} if we want an arrest.`, 'bad');
+  return text;
 }

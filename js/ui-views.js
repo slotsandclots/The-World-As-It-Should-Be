@@ -169,6 +169,8 @@ Object.assign(UI, {
     let h = `<div class="card"><h3>${icon('ledger', 16)} Credit and the business cycle</h3>
       <p class="small muted" style="margin-top:0"><b>${esc(LAW_CATS.banking.opts[law].name)}</b>: ${BANKING_INFO[law]} Businesses borrow to build when confidence is high and money is cheap; new capacity arrives later, often after demand has peaked, and debts that outrun profits end in bankruptcies.</p>`;
     if (E.rescue && E.rescue.then) h += this.sinceChoiceHtml(c, g, E.rescue, `We chose to ${RESCUE_OPTS[E.rescue.choice].name.toLowerCase()}`);
+    // A firm too big to fail that is failing (14b step 6): the government's decision waits here too.
+    if (typeof firmsAwaitingRescue === 'function') for (const f of firmsAwaitingRescue(c)) h += `<div class="alert bad"><b>${esc(f.name)} is failing:</b> it cannot pay its banks, and it is too big to let go without a decision. <button class="danger" data-act="firmrescue" data-id="${f.id}" style="margin-left:6px">Decide: bail it out, nationalize it or let it fail</button></div>`;
     if (E.bankCrisis > 0) {
       const R = E.rescue && E.rescue.at === E.lastCrisis ? E.rescue : null;
       h += `<div class="alert bad"><b>Banking crisis:</b> lending is frozen for about ${Math.ceil(E.bankCrisis)} more months. ${rescueOpen(c) ? '<button class="danger" data-act="bankrescue" style="margin-left:6px">Decide: bail out, nationalize or let them fail</button>' : R ? `In ${gameDate(g, R.month)} the government chose to <b>${esc(RESCUE_OPTS[R.choice].name.toLowerCase())}</b>.` : ''}</div>`;

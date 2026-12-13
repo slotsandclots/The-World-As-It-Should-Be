@@ -25,7 +25,7 @@ const SIM_COMMANDS = [
   'coalitionAction', 'federalAction', 'figureAction', 'firmAction', 'igAction', 'lawAction', 'movementAction', 'pressAction', 'separatismAction',
   'appointMinister', 'dismissMinister', 'proposeLaw', 'holdReferendum', 'forcedRemoval', 'haltRemoval', 'negotiatePeace', 'releaseNation',
   // Money and crises.
-  'answerCurrencyRun', 'answerDebtCrisis', 'answerPaymentsCrisis', 'payInterestPrice', 'rescueBanks', 'playerDefault',
+  'answerCurrencyRun', 'answerDebtCrisis', 'answerPaymentsCrisis', 'payInterestPrice', 'rescueBanks', 'playerRescueFirm', 'playerDefault',
   // Blocs.
   'playerApply', 'playerExpel', 'playerFederate', 'playerFoundBloc', 'playerInvite', 'playerLeave', 'playerLeaveGold',
   // The player's prompts and their answers.

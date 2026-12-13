@@ -313,7 +313,9 @@ function firmAccounts(game, c, keepProfit) {
   const kept = keepProfit ? F.map(f => [f.profit, f.profitY, f.jobs]) : null;
   const byId = {}, lost = {};
   for (const f of F) { byId[f.id] = f; f.profit = 0; f.jobs = 0; f.levels = 0; f._out = {}; f._byType = {}; }
+  let privLv = 0;
   for (const p of provsOfNation(game, c)) for (const b of p.buildings) {
+    privLv += privLevels(b);
     if (!b.own) continue;
     const outQ = b.outQ;
     // Only a building whose holdings no longer fit (closures, conquest) needs tidying.
@@ -335,6 +337,9 @@ function firmAccounts(game, c, keepProfit) {
     if (f && o) firmLog(game, o, f, `${f.name} loses ${lost[k]} level${lost[k] > 1 ? 's' : ''} of its works in land ${c.name} now holds.`, o.id === game.player);
   }
   if (kept) F.forEach((f, i) => { f.profit = kept[i][0]; f.profitY = kept[i][1]; if (kept[i][2] != null) f.jobs = kept[i][2]; });
+  // The private levels of the nation, for each firm's share of its business loans (step 6).
+  c._privLv = privLv;
+  if (!kept) for (const f of F) { f.dueM = Math.round(f.dueAcc || 0); f.dueAcc = 0; }
   const k = smooth(0.15);
   c._firmShareM = null;
   for (const f of F) {
@@ -520,7 +525,9 @@ function firmsRetain(game, c, inflow) {
   let room = inflow * FIRM_MONEY.POOL_TAKE, kept = 0;
   for (const f of c.firms) {
     if (f.cash == null) { f.cash = 0; f.debt = 0; f.distress = 0; }
-    const keep = Math.min(room, Math.max(0, f.profit || 0) * (FIRM_MONEY.RETAIN[f.ch.bizGoal] || 0.3));
+    // What its share of the nation's business loans costs comes first (step 6), then its owner's share.
+    const pr = Math.max(0, f.profit || 0), due = Math.min(pr, Math.max(0, f.dueM || 0));
+    const keep = Math.min(room, due + (pr - due) * (FIRM_MONEY.RETAIN[f.ch.bizGoal] || 0.3));
     room -= keep; kept += keep; f.cash += keep;
   }
   return kept;
@@ -538,7 +545,12 @@ function firmMonthMoney(game, c, F) {
       f.cash -= repay; f.debt -= repay; E.investPool += repay;
     }
     const cap = FIRM_MONEY.CASH_YEARS * Math.max(0, f.profitY || 0);
-    if (f.cash > cap) { const out = (f.cash - cap) * smooth(FIRM_MONEY.PAYOUT); f.cash -= out; E.investPool += out; }
+    if (f.cash > cap) {
+      const out = (f.cash - cap) * smooth(FIRM_MONEY.PAYOUT);
+      f.cash -= out; E.investPool += out;
+      // Paying its owners out of a firm the taxpayers rescued is a scandal waiting to happen (14b step 6).
+      if (f.bailout && game.month - f.bailout.m < FIRM_FAIL.BAIL_WATCH) f.bailPaid = (f.bailPaid || 0) + out;
+    }
     f.cash = Math.round(f.cash); f.debt = Math.round(f.debt);
   }
 }
@@ -587,7 +599,7 @@ function firmQuarter(game, c, F) {
         // The level gets the method of the works there (or the best today); machines cost more (14j).
         const fm = site && typeof levelMethod === 'function' ? levelMethod(c, site, best.t) : 0;
         const cost = typeof methodCostFactor === 'function' ? best.cost / methodCostFactor(best.m || 0) * methodCostFactor(fm) : best.cost;
-        const canBorrow = app >= 1.2 && f.debt + cost <= FIRM_MONEY.DEBT_YEARS * Math.max(0, f.profitY || 0) && (E.investPool || 0) >= cost;
+        const canBorrow = app >= 1.2 && !(f.noCredit > game.month) && f.debt + cost <= FIRM_MONEY.DEBT_YEARS * Math.max(0, f.profitY || 0) && (E.investPool || 0) >= cost;
         if (site && (f.cash >= cost || (canBorrow && f.cash >= 0))) {
           if (f.cash < cost) { const loan = cost - Math.max(0, f.cash); f.debt += loan; f.cash += loan; E.investPool -= loan; }
           f.cash -= cost;
@@ -620,7 +632,7 @@ function firmQuarter(game, c, F) {
       if (bought) f.boughtLv = (f.boughtLv || 0) + bought;
     }
     // 3. Distress: interest it cannot pay out of profit, with no cash left.
-    const weak = f.cash < 0 && firmInterestY(c, f) > Math.max(0, f.profitY || 0);
+    const weak = f.cash < 0 && firmInterestY(c, f) + yearlyOf(f.dueM || 0) > Math.max(0, f.profitY || 0);
     f.distress = weak ? (f.distress || 0) + 1 : Math.max(0, (f.distress || 0) - 1);
   }
   // 4. Mergers: a hungry firm with the cash buys a weak rival (in distress, losing money, or run by a board).
@@ -633,8 +645,15 @@ function firmQuarter(game, c, F) {
     mergeFirms(game, c, buyer, x, firmPrice(c, x));
     IS.by[buyer.id] = (IS.by[buyer.id] || 0) + (IS.by[x.id] || 0);
   }
-  // 5. Failure: a firm in distress too long, that no one bought, goes under.
-  for (const f of F) if (!f.gone && (f.distress || 0) >= FIRM_MONEY.FAIL_Q) failFirm(game, c, f);
+  // 5. Failure: a firm in distress too long, that no one bought, goes under, unless it is too big to fail:
+  // then the government chooses (dilemmas.js, firm rescue) and the banks wait a few months for the answer.
+  for (const f of F) {
+    if (f.gone) continue;
+    if (f.rescue) { if (game.month >= f.rescue.until) rescueFirm(game, c, f, 'fail', true); continue; }
+    if ((f.distress || 0) < FIRM_MONEY.FAIL_Q) continue;
+    if (firmTooBig(game, c, f)) openFirmRescue(game, c, f);
+    else failFirm(game, c, f);
+  }
   c.firms = c.firms.filter(f => !f.gone);
 }
 
@@ -656,15 +675,175 @@ function mergeFirms(game, c, buyer, x, price) {
   if (c.id === game.player) toastPlayer(game, `${buyer.ch.name}'s ${buyer.name} swallows ${x.name}.`, 'info');
 }
 
-// A failed firm: its banks lose what it owed (the savers' money that built its works is gone), and its
-// works pass to small owners; its owner is ruined. The works themselves keep running.
+// ------------------------------------------------------------------ failure (step 6)
+
+// What a failure does, and what makes a firm too big to let fail (14b step 6).
+const FIRM_FAIL = {
+  FIRE_SALE: 0.25,   // the banks sell a failed firm's sound works to a rival for this share of what a level costs to build
+  BANK_LOSS: { unregulated: 0.8, regulated: 0.55, state: 0.55 }, // share of an unpaid loan the banks' capital bears (as defaults, credit.js)
+  BIG_JOBS: 0.06,    // too big to fail: this share of the nation's jobs outside farming ...
+  BIG_BANKS: 0.3,    // ... or of its bank counters ...
+  BIG_LOANS: 0.5,    // ... or loans whose loss would take this share of the banks' capital
+  WAIT: 3,           // months the banks wait for the government's answer
+  BAIL_WATCH: 60,    // months after a bailout in which paying the owners out is a secret that can come out
+};
+
+// How weak a firm's own books are: quarters in distress, losses, an overdraft it cannot carry.
+function firmWeakness(c, f) {
+  if (f.gone || f.cash == null) return 0;
+  let w = f.distress || 0;
+  if ((f.profitY || 0) < 0) w += 1;
+  if (f.cash < 0 && firmInterestY(c, f) + yearlyOf(f.dueM || 0) > Math.max(0, f.profitY || 0)) w += 1;
+  return w;
+}
+// The firms whose own books are failing, weakest first: their works close first in a wave of bankruptcies.
+function failingFirms(c) {
+  if (!c.firms || !c.firms.length || !privateOwnersAllowed(c)) return [];
+  return c.firms.filter(f => !f.seizure && firmWeakness(c, f) > 0).sort((a, b) => firmWeakness(c, b) - firmWeakness(c, a));
+}
+
+// The nation's business loans (credit.js E.credit) were taken to build and keep the private works, so a
+// firm carries the share of them that falls on the works it holds: their interest and repayments come out
+// of its cash (firmsServiceCredit, weekly from credit.js), its owners keep for them first (firmsRetain),
+// and when it fails, they go bad with it (failFirm).
+function firmLoanShare(c, f) { return c._privLv > 0 ? Math.min(1, (f.levels || 0) / c._privLv) : 0; }
+function firmBankLoans(c, f) { return Math.max(0, (c.econ && c.econ.credit) || 0) * firmLoanShare(c, f); }
+function firmsServiceCredit(game, c, service) {
+  if (!c.firms || !c.firms.length || !privateOwnersAllowed(c) || !(service > 0)) return 0;
+  let paid = 0;
+  for (const f of c.firms) {
+    if (f.cash == null || f.gone) continue;
+    const due = service * firmLoanShare(c, f);
+    f.cash -= due; f.dueAcc = (f.dueAcc || 0) + due; paid += due;
+  }
+  return paid;
+}
+
+// A banking crisis (credit.js): the banks call in share of every firm's loans. What its cash covers is
+// repaid (to the savers who lent it); a firm that cannot meet the call is in distress.
+function firmsLoansCalled(game, c, share) {
+  if (!privateOwnersAllowed(c)) return;
+  for (const f of firmsOf(c)) {
+    if (!(f.debt > 0) || f.cash == null) continue;
+    const call = Math.round(f.debt * share), pay = Math.min(Math.max(0, f.cash), call);
+    f.cash -= pay; f.debt -= pay; c.econ.investPool += pay;
+    if (pay < call) { f.distress = (f.distress || 0) + 1; firmLog(game, c, f, `${f.name} cannot meet its banks' call for ${fmtMoney(call / 1e6)}.`, false); }
+  }
+}
+
+// The named firms whose works a wave of bankruptcies closed (credit.js): their books and history, and a
+// few names for the news. hit: { firmId: { lv, jobs } }.
+function firmsHitByClosures(game, c, hit) {
+  const rows = [];
+  for (const id in hit) {
+    const f = firmsOf(c).find(x => x.id === +id);
+    if (!f) continue;
+    const h = hit[id];
+    f.closedLv = (f.closedLv || 0) + h.lv;
+    firmLog(game, c, f, `${f.name} closes ${h.lv} of its works in the slump: ${fmtPop(h.jobs)} jobs lost.`, false);
+    if (game.stats) { game.stats.firmClosedLv = (game.stats.firmClosedLv || 0) + h.lv; game.stats.firmClosedJobs = (game.stats.firmClosedJobs || 0) + h.jobs; }
+    rows.push({ f, h });
+  }
+  rows.sort((a, b) => b.h.jobs - a.h.jobs);
+  return rows.slice(0, 3).map(r => `${r.f.name} (${r.h.lv} works, ${fmtPop(r.h.jobs)} jobs)`).join(', ');
+}
+
+// How large a firm is in its nation: its share of the jobs outside farming, of the bank counters, and
+// what its loans are against the banks' capital. Read-only.
+function firmBigness(game, c, f) {
+  let jobs = 0, banks = 0, fbanks = 0;
+  for (const p of provsOfNation(game, c)) for (const b of p.buildings) {
+    if (!(b.level > 0) || BUILDINGS[b.t].kind === 'Agriculture') continue;
+    jobs += FIRM_JOBS[b.t] * b.level * (b.active == null ? 1 : b.active);
+    if (b.t === 'bank') { banks += b.level; if (b.own && b.own[f.id]) fbanks += b.own[f.id]; }
+  }
+  const E = c.econ || {};
+  return {
+    jobs: jobs > 0 ? (f.jobs || 0) / jobs : 0,
+    banks: banks > 0 ? fbanks / banks : 0,
+    loans: E.bankCap > 0 ? (Math.max(0, f.debt || 0) / (E.pl || 1) + firmBankLoans(c, f)) * firmBankLoss(c) / E.bankCap : 0,
+  };
+}
+function firmBankLoss(c) { return FIRM_FAIL.BANK_LOSS[(c.laws && c.laws.banking) || 'regulated'] || 0.55; }
+function firmTooBig(game, c, f) {
+  if (!privateOwnersAllowed(c)) return false;
+  const B = firmBigness(game, c, f);
+  return B.jobs >= FIRM_FAIL.BIG_JOBS || B.banks >= FIRM_FAIL.BIG_BANKS || B.loans >= FIRM_FAIL.BIG_LOANS;
+}
+
+// What letting a firm fail would do, before it is done (for the dilemma and the AI's choice): the works
+// that lose money close, the rest are sold or pass on; the banks lose what it still owes.
+function firmFailPreview(game, c, f) {
+  let close = 0, jobs = 0, keep = 0;
+  for (const p of provsOfNation(game, c)) for (const b of p.buildings) if (b.own && b.own[f.id]) {
+    const lv = b.own[f.id];
+    if ((b._op || 0) <= 0) { close += lv; jobs += lv * FIRM_JOBS[b.t]; } else keep += lv;
+  }
+  const E = c.econ || {}, bankLoans = firmBankLoans(c, f);
+  const debt = Math.max(0, (f.debt || 0) - Math.max(0, f.cash || 0)), loss = (debt / (E.pl || 1) + bankLoans) * firmBankLoss(c);
+  // Whether the loss would take the banks below their minimum and into a crisis (credit.js).
+  const crisis = E.bankCap != null && !(E.bankCrisis > 0) && E.bankCap - loss < (E.credit || 0) * CREDIT.CAP_MIN;
+  return { close, jobs, keep, debt: debt + bankLoans * (E.pl || 1), loss, crisis };
+}
+
+// A failed firm. What cash it has left pays its creditors; the works that lose money close (their
+// workers laid off); the banks sell the sound works to a rival of the same trade at a fire-sale price
+// (the money repays the creditors), or they pass to small owners and keep running; what is still owed is
+// lost, and the banks' capital bears it (so a great firm's fall can tip its banks into a crisis); the
+// owner is ruined. Every unit goes to someone: repaid loans and sale money to the savers who lent.
 function failFirm(game, c, f) {
-  for (const p of provsOfNation(game, c)) for (const b of p.buildings) if (b.own && b.own[f.id]) { delete b.own[f.id]; if (!Object.keys(b.own).length) delete b.own; }
-  const lost = Math.max(0, f.debt || 0);
+  const E = c.econ;
+  // Its share of the nation's business loans goes bad with it (taken before its works are disposed of).
+  const bankLoans = firmBankLoans(c, f);
+  let debt = Math.max(0, f.debt || 0);
+  if (f.cash > 0) { const pay = Math.min(f.cash, debt); debt -= pay; E.investPool += f.cash; f.cash = 0; }
+  const rivals = firmsOf(c).filter(x => x !== f && !x.gone && !x.seizure && x.sector === f.sector && x.cash > 0 && !firmStriking(game, x));
+  let closed = 0, jobsLost = 0, sold = 0, passed = 0, jobsKept = 0, proceeds = 0;
+  const buyers = {};
+  for (const p of provsOfNation(game, c)) for (const b of p.buildings) {
+    if (!b.own || !b.own[f.id]) continue;
+    const lv = b.own[f.id];
+    delete b.own[f.id];
+    const losing = (b._op || 0) <= 0;
+    for (let i = 0; i < lv; i++) {
+      if (losing && b.level > (b.stateLvl || 0)) {
+        b.level--; closed++; jobsLost += FIRM_JOBS[b.t];
+        continue;
+      }
+      jobsKept += FIRM_JOBS[b.t];
+      const price = Math.round(FIRM_FAIL.FIRE_SALE * constructionCost(c, b.t));
+      const r = rivals.filter(x => x.cash >= price).sort((x, y) => y.cash - x.cash)[0];
+      if (r) { r.cash -= price; proceeds += price; b.own[r.id] = (b.own[r.id] || 0) + 1; buyers[r.id] = (buyers[r.id] || 0) + 1; sold++; }
+      else passed++;
+    }
+    if (!Object.keys(b.own).length) delete b.own;
+  }
+  // The sale money repays the creditors (the savers); what is left of the debt is lost, and the banks'
+  // capital takes the loss as it takes any bad loan.
+  E.investPool += proceeds;
+  debt = Math.max(0, debt - proceeds);
+  if (bankLoans > 0) E.credit = Math.max(0, E.credit - bankLoans);
+  const hit = (debt / (E.pl || 1) + bankLoans) * firmBankLoss(c);
+  if (hit > 0 && E.bankCap != null) E.bankCap = Math.max(0, E.bankCap - hit);
+  debt += bankLoans * (E.pl || 1);
+  f.debt = 0;
   f.gone = true;
-  const jobs = fmtPop(f.jobs || 0);
-  logNews(game, `${c.name}: ${f.name} goes bankrupt, owing ${fmtMoney(lost / 1e6)}. Its ${jobs} jobs pass to new owners; ${f.ch.name} is ruined.`, 'econ', [c.id]);
-  if (c.id === game.player) toastPlayer(game, `${f.name} has gone bankrupt. Its works pass to small owners.`, 'bad');
+  c.firms = (c.firms || []).filter(x => !x.gone);
+  const S = game.stats;
+  if (S) {
+    S.firmFails = (S.firmFails || 0) + 1;
+    S.firmFailJobs = (S.firmFailJobs || 0) + jobsLost;
+    S.firmFailLoss = (S.firmFailLoss || 0) + debt / firmGdpMoney(c);
+  }
+  for (const id in buyers) { const r = firmsOf(c).find(x => x.id === +id); if (r) firmLog(game, c, r, `${r.name} buys ${buyers[id]} of the failed ${f.name}'s works from its banks.`, false); }
+  const bn = Object.keys(buyers).map(id => { const r = firmsOf(c).find(x => x.id === +id); return r ? r.name : null; }).filter(Boolean);
+  const parts = [];
+  if (closed) parts.push(`${closed} of its works close and ${fmtPop(jobsLost)} lose their jobs`);
+  if (sold) parts.push(`${sold} are sold cheaply to ${bn.join(' and ')}`);
+  if (passed) parts.push(`${passed} pass to small owners`);
+  logNews(game, `${c.name}: ${f.name} goes bankrupt, owing ${fmtMoney(debt / 1e6)} its banks will never see${parts.length ? `. ${parts.join('; ')}` : ''}. ${f.ch.name} is ruined.`, 'econ', [c.id]);
+  if (c.id === game.player) toastPlayer(game, `${f.name} has gone bankrupt${jobsLost ? `: ${fmtPop(jobsLost)} jobs lost` : ''}.`, 'bad');
+  if (typeof chronicle === 'function') chronicle(game, 'firmFailed', [c.id], 0.3, { firm: f.name, jobs: Math.round(jobsLost), kept: Math.round(jobsKept) });
 }
 
 // A finished project paid for by a firm belongs to it.
@@ -706,6 +885,8 @@ function tickFirms(game) {
     if (quarter) { firmQuarter(game, c, c.firms); maybeFoundFirm(game, c); }
     // Answering the government (step 4, tycoonpower.js): strikes, money abroad and home, paying generals.
     if (quarter && c.firms.length) firmAnswerQuarter(game, c, c.firms, rng);
+    // Scandals (step 6): secrets that really happened, coming out.
+    if (quarter && c.firms.length && privateOwnersAllowed(c)) firmScandalQuarter(game, c, c.firms, rng);
     if (c.firms.length) firmSeizures(game, c);
     // Money in politics (step 3): the bill before the house, the coming election, the papers.
     if (privateOwnersAllowed(c) && ownersAllowed(c) && c.firms.length) {
@@ -776,6 +957,8 @@ function firmLobby(game, c, F) {
     if (amt <= 0) continue;
     f.cash -= amt;
     f.lobbied = (f.lobbied || 0) + amt;
+    // Where no free parliament decides, it is bribery: a secret that can come out (14b step 6, scandals).
+    if (!free) f.bribes = (f.bribes || 0) + amt;
     if (v > 0) L.for += amt; else L.against += amt;
     L.by[f.id] = (L.by[f.id] || 0) + (v > 0 ? amt : -amt);
     spent += amt;
