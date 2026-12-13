@@ -1486,7 +1486,10 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const a = mk(), b = mk();
     // So does a nation whose state was remade in the last year: the new regime wants fewer soldiers, they are
     // discharged at once, and the army dwindles to them over the months that follow.
-    const gaps = a.countries.filter(c => c.alive && c.army > 1000 && c.pop > pop18[c.id] * 0.95 && !(c.prevGov && c.monthsInRegime < 12)).map(c => (c.army - c.econ.N.soldiers) / c.army);
+    // And one standing down after a lost war or a budget cut: it wants fewer men than it has, and the army
+    // dwindles to them the same way.
+    const gaps = a.countries.filter(c => c.alive && c.army > 1000 && c.pop > pop18[c.id] * 0.95 && !(c.prevGov && c.monthsInRegime < 12)
+      && !(c.armyWant != null && c.armyWant < c.army * 0.95)).map(c => (c.army - c.econ.N.soldiers) / c.army);
     // A sudden build-up: the army grows only as the men come in.
     const ca = a.countries[0], cb = b.countries[0];
     // Both at war with the same neighbor (mobilization lasts only in war); only one mobilizes.
