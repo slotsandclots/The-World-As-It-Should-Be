@@ -254,6 +254,94 @@ test('a save from before the services (14m) loads with shops and carriers laid d
   assert(r.gdp > r.gdpSame * 0.9, 'an old save should not fall into a slump: ' + r.gdp + ' vs ' + r.gdpSame);
 });
 
+test('a save from before both the new goods and the services gets its shops and doctors too (issue 318)', () => {
+  const r = run(`(() => {
+    const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const d = JSON.parse(serializeGame(g));
+    const gone = new Set(SERVICE_GOODS.concat(NEW_GOODS)), made = new Set([...gone].map(k => PRODUCER_OF[k]));
+    const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of gone) delete o[k]; for (const k in o) strip(o[k]); } };
+    strip(d.countries); strip(d.worldMarket);
+    for (const e of d.provEcon) e.b = e.b.filter(b => !made.has(b.t));
+    const h = deserializeGame(JSON.stringify(d));
+    const lv = {}; for (const p of h.world.provinces) for (const b of p.buildings || []) if (BUILDINGS[b.t].kind === 'Services') lv[b.t] = (lv[b.t] || 0) + b.level;
+    return { lv, bad: __sane(h) }; })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  for (const t of ['shops', 'practice', 'haulage']) assert(r.lv[t] > 0, 'a save older than the new goods should get its ' + t + ' too: ' + JSON.stringify(r.lv));
+});
+
+test('a nation restored after annexation starts afresh: no plan, change of state or waits from its dead predecessor', () => {
+  const r = run(`(() => {
+    const g = createGame('rv1', { size: 'small', countries: 8 }); setPlayer(g, 0); leaveNation(g);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const X = g.countries.find(c => c.alive && c.id !== 0 && c.provinceCount >= 3), Y = g.countries.find(c => c.alive && c.id !== X.id && c.id !== 0);
+    X.laws.economy = 'planned';
+    const fyp = startFiveYearPlan(g, X, Object.keys(FIVE_YEAR_PLANS)[0]);
+    X.stability = 60; X.lastRegimeTry = null;
+    const bid = startRegimeBid(g, X, GOV_ORDER.find(k => k !== X.gov));
+    X.removalAt = g.month; X.regency = { months: 3 }; X.refHome = { 1: g.month + 12 };
+    for (const p of g.world.provinces.filter(p => p.owner === X.id)) transferProvince(g, p.id, Y.id);
+    const res = releaseNation(g, Y.id, X.id, { gov: 'communist' });
+    return { started: fyp.ok && bid.ok, ok: res.ok, alive: X.alive, left: ['fyp', 'fypResult', 'regimeBid', 'lastRegimeTry', 'removalAt', 'regency', 'refHome'].filter(k => X[k] != null) };
+  })()`);
+  assert(r.started && r.ok && r.alive, 'set-up: the plan and the bid start and the nation is restored: ' + JSON.stringify(r));
+  assert(!r.left.length, 'the restored nation should not inherit ' + r.left.join(', '));
+});
+
+test('ruling houses of a nation that is annexed fall into exile and leave office; its political families are forgotten', () => {
+  const r = run(`(() => {
+    let g, si = 0; do { g = createGame('hd' + (si++), { size: 'small', countries: 8 }); } while (!g.countries.some(c => c.gov === 'absMonarchy') && si < 40); setPlayer(g, 0); leaveNation(g);
+    tick(g); g.pending.length = 0;
+    const pol = g.countries.find(c => c.alive && c.gov !== 'absMonarchy' && c.gov !== 'constMonarchy'), roy = g.countries.find(c => c.alive && c.gov === 'absMonarchy');
+    const annex = c => { const to = g.countries.find(o => o.alive && o.id !== c.id); for (const p of g.world.provinces.filter(p => p.owner === c.id)) transferProvince(g, p.id, to.id); };
+    const K = g.kin, housesOf = id => (K.bySeat[id] || []).map(h => K.houses[h]).filter(Boolean);
+    const had = { pol: housesOf(pol.id).length, roy: housesOf(roy.id).filter(h => h.kind === 'royal' && h.status === 'reigning').length };
+    annex(pol); annex(roy);
+    for (let i = 0; i < 26; i++) { tick(g); g.pending.length = 0; }
+    const royal = housesOf(roy.id).filter(h => h.kind === 'royal');
+    return { had, alive: [pol.alive, roy.alive], polLeft: housesOf(pol.id).filter(h => h.kind === 'political').length,
+      royal: royal.map(h => h.status), inOffice: [pol.id, roy.id].flatMap(id => housesOf(id)).flatMap(h => h.members).filter(id => K.people[id] && K.people[id].charId != null).length };
+  })()`);
+  assert(r.had.pol > 0 && r.had.roy > 0 && !r.alive[0] && !r.alive[1], 'set-up: both nations had houses and are gone: ' + JSON.stringify(r));
+  assert(r.polLeft === 0, 'the political families of a dead nation are forgotten within the year: ' + JSON.stringify(r));
+  assert(r.royal.length && r.royal.every(s => s !== 'reigning'), 'a royal house cannot reign in a nation that no longer exists: ' + JSON.stringify(r));
+  assert(r.inOffice === 0, 'nobody holds office in a nation that no longer exists: ' + JSON.stringify(r));
+});
+
+test('a budget bill dies with the government that put it: a coup does not pass the old parliament\'s bill', () => {
+  const r = run(`(() => {
+    const g = createGame('gb1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    if (c.gov !== 'democracy') changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
+    for (let i = 0; i < 14; i++) { tick(g); g.pending.length = 0; }
+    c.policy.welfare = budgetSlider(g, c, 'welfare', c.policy.welfare + 3);
+    budgetAction(g, 'propose');
+    const S = c.budgetBill && budgetSupport(g, c, budgetDraftPolicy(c, c.budgetBill.to)), against = S && S.voters.find(x => !x.yes);
+    if (against) budgetAction(g, 'promise', against.id);
+    const put = !!c.budgetBill;
+    c.budgetLostVote = g.month;
+    changeGovernment(g, c, 'junta', 'coup', {});
+    return { put, bill: c.budgetBill, lost: c.budgetLostVote, pending: (c.promises || []).filter(p => p.pending).length };
+  })()`);
+  assert(r.put, 'set-up: the democracy puts a budget bill');
+  assert(r.bill == null && r.lost == null && r.pending === 0, 'the coup should end the bill, its promises and the lost vote: ' + JSON.stringify(r));
+});
+
+test('named firms of an annexed nation: their cash goes with the land to the new owners\' savings, not into thin air', () => {
+  const r = run(`(() => {
+    const g = createGame('fd', { size: 'small', countries: 12 }); setPlayer(g, 0);
+    for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
+    const v = g.countries.filter(c => c.alive && c.id !== 0 && (c.firms || []).some(f => f.cash > 0)).sort((a, b) => a.provinceCount - b.provinceCount)[0];
+    if (!v) return { none: true };
+    const T = g.countries.find(c => c.alive && c.id !== v.id && c.id !== 0);
+    const cash = v.firms.reduce((s, f) => s + Math.max(0, f.cash || 0), 0);
+    for (const p of g.world.provinces.filter(p => p.owner === v.id)) transferProvince(g, p.id, T.id);
+    const pool0 = T.econ.investPool;
+    tickFirms(g);
+    return { alive: v.alive, firms: v.firms.length, cash, gain: T.econ.investPool - pool0 };
+  })()`);
+  assert(!r.none && !r.alive && r.firms === 0 && r.cash > 0, 'set-up: a nation with firm cash is annexed: ' + JSON.stringify(r));
+  assert(r.gain >= r.cash * 0.999, 'the firms\' cash should reach the new owners\' savings: ' + JSON.stringify(r));
+});
+
 test('ruling houses: families live on their own stream, keep their own records, and survive saves', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
@@ -3068,7 +3156,8 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
       if (!(sh.n >= 1 && sh.tons <= sh.cap + 1e-6 && Math.abs(sh.tons * sh.n - L.t) < 1e-6 * L.t)) bad.push('shipment ' + L.a + '>' + L.b);
     }
     // The drawn way runs from the seller's market to the buyer's, by the lane's own mode, for the busiest lanes.
-    for (const L of Fr.lanes.slice(0, 12)) {
+    const landKm = legs => legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0);
+    for (const L of Fr.lanes.slice(0, 12).concat(Fr.lanes.filter(x => x.mode !== 'sea').slice(0, 6))) {
       const legs = freightLegs(g, L), A = provs[freightHub(g, g.countries[L.a])], Bp = provs[freightHub(g, g.countries[L.b])];
       if (!legs || !legs.length) { legsBad.push('none ' + L.a + '>' + L.b); continue; }
       const p0 = legs[0].pts[0], last = legs[legs.length - 1], p1 = last.pts[last.pts.length - 1];
@@ -3076,6 +3165,8 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
       const modes = legs.map(x => x.mode);
       if (!near(p0, A) || !near(p1, Bp)) legsBad.push('ends ' + L.a + '>' + L.b);
       else if ((L.mode === 'sea') !== modes.includes('sea')) legsBad.push('mode ' + L.a + '>' + L.b + ' ' + modes);
+      // The drawn legs by road and rail cover the lane's whole overland distance, not only the stretch to the quay.
+      else if (landKm(legs) < 0.98 * (L.mode === 'sea' ? L.landKm : L.km) || (L.mode !== 'sea' && landKm(legs) > 1.02 * L.km)) legsBad.push('km ' + L.a + '>' + L.b + ' ' + L.mode + ' ' + Math.round(landKm(legs)) + ' of ' + Math.round(L.mode === 'sea' ? L.landKm : L.km));
       else legsOk++;
     }
     return { lanes: Fr.lanes.length, bad: bad.slice(0, 5), flowT, laneT, unroutedT: Fr.tot.unroutedT, sea, land, legsOk, legsBad, straits: Fr.straits.length, shares: Fr.straits.every(s => s.share > 0 && s.share <= 1 + 1e-9),
@@ -3089,6 +3180,27 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
   assert(!r.legsBad.length && r.legsOk > 0, 'the drawn way runs from market to market by the lane\'s mode: ' + r.legsBad.join('; '));
   assert(r.straits > 0 && r.shares, 'an archipelago\'s trade passes straits, each carrying a share of the world\'s trade: ' + r.straits);
   assert(r.share > 0 && r.share < 2 && r.days > 1 && r.days < 120, 'carriage and days are in a sane range: ' + [r.share, r.days]);
+});
+
+test('real freight: on a continent the drawn way follows the lane overland, by rail and road (regression: #396 flattened the links)', () => {
+  const r = run(`(() => {
+    const g = createGame('freight-land', { size: 'small', countries: 12, model: 'pangaea' }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const landKm = legs => legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0);
+    let checked = 0; const bad = [];
+    for (const L of g._freight.lanes) {
+      const want = L.mode === 'sea' ? L.landKm : L.km;
+      if (!(want > 50)) continue;
+      const legs = freightLegs(g, L);
+      if (!legs) { bad.push('none ' + L.a + '>' + L.b); continue; }
+      const got = landKm(legs);
+      if (got < 0.98 * want || (L.mode !== 'sea' && got > 1.02 * want)) bad.push(L.mode + ' ' + L.a + '>' + L.b + ' drawn ' + Math.round(got) + ' of ' + Math.round(want) + ' km');
+      if (++checked >= 20) break;
+    }
+    return { checked, bad: bad.slice(0, 5) };
+  })()`);
+  assert(r.checked > 0, 'a continent should have lanes with an overland stretch');
+  assert(!r.bad.length, 'the drawn legs cover the overland distance: ' + r.bad.join('; '));
 });
 
 test('the Trade screen helpers name each shortage’s causes and change nothing', () => {
@@ -6602,7 +6714,7 @@ test('expanded events and painted illustrations: every event maps to an existing
   for (const [id, v] of Object.entries(r.govChecks)) assert(v.ok && v.changed, `regime event ${id} failed: ` + JSON.stringify(v));
 });
 
-test('modular 2.5D portrait packs: registry, assets on disk, aging, roles, and extensibility', () => {
+test('modular 2.5D portrait packs: registry, assets on disk, aging, eye colors, roles, era hooks, and extensibility', () => {
   const fs = require('fs'), path = require('path'), vm = require('vm');
   const { ctx, run: runLocal } = loadGame();
   ctx.esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -6612,32 +6724,73 @@ test('modular 2.5D portrait packs: registry, assets on disk, aging, roles, and e
     const pack = PORTRAIT_PACKS.get('historical');
     const files = [];
     for (const h of pack.heads.male.concat(pack.heads.female)) files.push(pack.basePath + '/' + h.file);
+    if (pack.heads.young) {
+      for (const h of (pack.heads.young.male || []).concat(pack.heads.young.female || [])) files.push(pack.basePath + '/' + h.file);
+    }
+    if (pack.heads.child) {
+      for (const h of (pack.heads.child.male || []).concat(pack.heads.child.female || [])) files.push(pack.basePath + '/' + h.file);
+    }
     for (const k of Object.keys(pack.outfits)) files.push(pack.basePath + '/' + pack.outfits[k]);
     for (const hr of pack.hair.male.concat(pack.hair.female)) {
       if (hr.front) files.push(pack.basePath + '/' + hr.front);
       if (hr.back) files.push(pack.basePath + '/' + hr.back);
     }
     for (const bd of pack.beards) files.push(pack.basePath + '/' + bd.file);
+    for (const ag of (pack.aging || [])) files.push(pack.basePath + '/' + ag.file);
+    if (pack.eyes && pack.eyes.file) files.push(pack.basePath + '/' + pack.eyes.file);
 
     const young = portraitResolveSpec({ id: 1, look: 104729, age: 30, female: false, role: 'leader' }, { gov: 'democracy' });
+    const mature = portraitResolveSpec({ id: 1, look: 104729, age: 52, female: false, role: 'leader' }, { gov: 'democracy' });
     const elder = portraitResolveSpec({ id: 1, look: 104729, age: 72, female: false, role: 'leader' }, { gov: 'democracy' });
+    const venerable = portraitResolveSpec({ id: 1, look: 104729, age: 82, female: false, role: 'leader' }, { gov: 'democracy' });
+    const teen = portraitResolveSpec({ id: 9, look: 555, age: 15, female: false, role: 'heir' }, { gov: 'absMonarchy' });
     const monarch = portraitResolveSpec({ id: 1, look: 104729, age: 62, female: false, role: 'leader' }, { gov: 'absMonarchy' });
     const queen = portraitResolveSpec({ id: 2, look: 2048, age: 48, female: true, role: 'monarch' }, { gov: 'constMonarchy' });
     const writer = portraitResolveSpec({ id: 3, look: 777, age: 39, female: false, role: 'figure', kind: 'writer' }, { gov: 'democracy' });
     const general = portraitResolveSpec({ id: 4, look: 888, age: 54, female: false, role: 'general' }, { gov: 'democracy' });
     const stressed = portraitResolveSpec({ id: 4, look: 888, age: 54, female: false, role: 'general', loyalty: 15 }, { gov: 'democracy' });
+    const custom = portraitResolveSpec({ id: 11, look: 314, age: 35, female: false, role: 'leader' }, { gov: 'democracy', eyeColor: 'green', beard: 'sideburns', hair: 'm_crop' });
+
+    // Era gating: in 1900, female hairstyles with minYear: 1918 (bobs) are excluded, and early outfits apply.
+    let bobIn1900 = false;
+    for (let i = 1; i <= 40; i++) {
+      const sp = portraitResolveSpec({ id: 200 + i, look: i * 97, age: 30, female: true, role: 'leader' }, { gov: 'democracy', year: 1900 });
+      if (sp.hairBack && sp.hairBack.includes('bob')) bobIn1900 = true;
+    }
+    const childBoy = portraitResolveSpec({ id: 50, look: 77, age: 7, female: false }, { year: 1900 });
+    const childGirl = portraitResolveSpec({ id: 51, look: 88, age: 7, female: true }, { year: 1900 });
+    const earlySpec = portraitResolveSpec({ id: 52, look: 123, age: 40, female: false, role: 'leader' }, { gov: 'democracy', year: 1900 });
+    const childHasHead = portraitHasChildHead({ id: 50, age: 7, female: false });
+    const infantHasHead = portraitHasChildHead({ id: 51, age: 2, female: false });
 
     // Verify zero-code extensibility via PORTRAIT_PACKS.extend and .register
     const beforeHeads = pack.heads.male.length;
-    PORTRAIT_PACKS.extend('historical', { heads: { male: [{ id: 'm_extra', file: 'heads/m1.webp', tints: [null] }] } });
+    PORTRAIT_PACKS.extend('historical', {
+      heads: { male: [{ id: 'm_extra', file: 'heads/m1.webp', tints: [null] }] },
+    });
     const afterHeads = pack.heads.male.length;
     PORTRAIT_PACKS.register('fantasy_test', Object.assign({}, pack, { basePath: 'assets/portraits/fantasy' }));
     const fantSpec = portraitResolveSpec({ id: 5, look: 42, age: 40, female: false, role: 'leader' }, { pack: 'fantasy_test' });
 
     return {
       files,
-      sameHeadOnAge: young.headFile === elder.headFile,
+      maleCount: beforeHeads,
+      femaleCount: pack.heads.female.length,
+      childMaleCount: pack.heads.child.male.length,
+      childFemaleCount: pack.heads.child.female.length,
+      beardCount: pack.beards.length,
+      agingCount: pack.aging.length,
+      sameHeadOnAge: young.headFile === elder.headFile && young.headFile === mature.headFile && young.headFile === venerable.headFile,
       hairGraysWithAge: young.hairHex !== elder.hairHex,
+      agingSteps: !young.agingFile && mature.agingFile === 'aging/mature.webp' && elder.agingFile === 'aging/elder.webp' && venerable.agingFile === 'aging/venerable.webp',
+      teenYouthHead: teen.headFile.includes('_young') && !teen.agingFile && !teen.beardFile,
+      childBoyHead: childBoy.headFile.includes('m_child') && !childBoy.agingFile && !childBoy.beardFile,
+      childGirlHead: childGirl.headFile.includes('f_child') && childGirl.outfitFile.includes('child_dress.webp'),
+      eyeModular: custom.eyeFile === 'eyes/iris.webp' && custom.eyeId === 'green' && custom.beardFile === 'beards/sideburns.webp' && custom.hairFront === 'hair/m_crop.webp',
+      bobIn1900,
+      childHasHead,
+      infantHasHead,
+      earlyOutfitUsed: earlySpec.outfitFile.includes('frockcoat.webp'),
       monarchOutfit: monarch.outfitFile,
       monarchCrowned: monarch.crowned,
       queenOutfit: queen.outfitFile,
@@ -6651,8 +6804,18 @@ test('modular 2.5D portrait packs: registry, assets on disk, aging, roles, and e
 
   const missing = info.files.filter(rel => !fs.existsSync(path.join(__dirname, '..', rel)));
   assert(!missing.length, 'Missing portrait layer assets: ' + missing.join(', '));
+  assert(info.maleCount >= 10 && info.femaleCount >= 10, 'Historical pack should have 10+ male and 10+ female adult heads');
+  assert(info.childMaleCount >= 2 && info.childFemaleCount >= 2, 'Historical pack should have 2+ male and 2+ female child heads');
+  assert(info.beardCount >= 6 && info.agingCount >= 3, 'Historical pack should include expanded beard and aging layers');
   assert(info.sameHeadOnAge, 'Character should keep the same base head while aging');
   assert(info.hairGraysWithAge, 'Hair tint should silver as character ages from 30 to 72');
+  assert(info.agingSteps, 'Aging overlays should progress cleanly from none (30) to mature (52), elder (72), and venerable (82)');
+  assert(info.teenYouthHead, 'Adolescent characters should use youth head with no aging or beard');
+  assert(info.childBoyHead && info.childGirlHead, 'Children ages 4-11 should use painted child heads and child dress');
+  assert(info.eyeModular, 'Modular overrides for eyeColor, beard, and hair should resolve cleanly');
+  assert(!info.bobIn1900, '1920s bob hairstyles should not appear in 1900');
+  assert(info.childHasHead && !info.infantHasHead, 'Child heads should replace cameo for ages 4-11, keeping cameo for infants');
+  assert(info.earlyOutfitUsed, 'Early-era frockcoat outfit should activate automatically for 1900 start');
   assert(info.monarchOutfit.includes('monarch.webp') && info.monarchCrowned, 'Absolute monarch should wear royal regalia and crown');
   assert(info.queenOutfit.includes('f_monarch.webp'), 'Female monarch should wear tailored f_monarch regalia');
   assert(info.writerOutfit.includes('writer.webp'), 'Notable writer should wear writer attire');
@@ -8593,7 +8756,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
     const str1 = strength(c), tr1 = c.treasury + c.econ.statePool / 1e6;
     let spend = 0, months = 0;
     while (p.owner !== c.id && months < 24) { tick(g); g.pending.length = 0; months++; spend = Math.max(spend, c.econ.colonySpend || 0); }
-    const gar = c.colonies.gar[p.id], fell = pop0 - p.pop;
+    const gar = c.colonies.gar[p.id], fell = pop0 - p.pop, owned = p.owner === c.id, core = p.core >= 0 && p.core !== c.id;
     const rec = (g.chronicle || []).find(r => r.t === 'colonized' && r.d && r.d.prov === p.id && r.a[0] === c.id);
     const news = g.log.filter(l => l.text.includes(p.name)).map(l => l.text);
     tick(g); g.pending.length = 0;
@@ -8615,8 +8778,11 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
       for (let m = 0; m < 6 && c.colonies.exp.some(x => x.prov === q.id); m++) { tick(g); g.pending.length = 0; }
       if (e && e.warriors != null) failed = q.owner < 0 && (g.chronicle || []).some(r => r.t === 'expedition' && r.d.prov === q.id && r.d.failed);
     }
-    // AI nations claim land by the same rules.
+    // AI nations claim land by the same rules: governments that consider it every month (so the test does not
+    // hang on one world's random path), with the same limits of peace, money and men.
+    const ay = COLONIZE.AI_YEARLY; COLONIZE.AI_YEARLY = 12;
     for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
+    COLONIZE.AI_YEARLY = ay;
     const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
     // An army cut below the men abroad takes them from the expeditions and garrisons alike.
     // (Whoever has the most men abroad: which nations are still colonizing by now depends on the world's history.)
@@ -8624,7 +8790,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
     let fits = null;
     if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
     return { quiet, ok: res.ok, msg: res.msg, again: again.ok, men: plan.men, lightMen: light.men, farWhy, weaker: str1 < str0, paid: tr0 - tr1, cost: plan.cost / 1e6,
-      months, owned: p.owner === c.id, core: p.core === c.id, gar: !!gar, men, dead: g.stats.colonySoldiersDead || 0, ownWhy, readOnly, killed: rec ? rec.d.killed + rec.d.civilians : 0, fell, spend,
+      months, owned, core, gar: !!gar, men, dead: g.stats.colonySoldiersDead || 0, ownWhy, readOnly, killed: rec ? rec.d.killed + rec.d.civilians : 0, fell, spend,
       news, ctlWhy, kept, home: strH > strG, wd: wd.ok, failed, aiClaims, stopped, fits, badOk: bad.ok, sane0, sane: __sane(g) };
   })()`);
   assert(r.quiet, 'a world with no unclaimed land has no expeditions');
@@ -8636,7 +8802,7 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
   assert(r.weaker, 'the men sent are not at home: the army at home is weaker');
   assert(Math.abs(r.paid - r.cost) < r.cost * 0.01 + 1e-6, 'the supplies are paid for up front: ' + r.paid + ' / ' + r.cost);
   assert(r.spend > 0, 'and bought from the markets as the expedition goes');
-  assert(r.owned && r.core && r.gar, 'the land is claimed and held by a garrison, after ' + r.months + ' months');
+  assert(r.owned && r.core && r.gar, 'the land is claimed and held by a garrison, and stays its people\'s land (step 3), after ' + r.months + ' months');
   assert(r.killed > 0 && r.fell > 0, 'the people there fought and died: ' + r.killed + ' killed, ' + r.fell + ' fewer');
   assert(r.news.some(t => /raises its flag/.test(t)) && r.news.some(t => /sends/.test(t)), 'the news tells it: ' + r.news.join(' | '));
   assert(r.ctlWhy.includes('garrison'), 'the garrison raises control: ' + r.ctlWhy.join(','));
@@ -8647,6 +8813,70 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
   assert(r.aiClaims > 0, 'AI nations claim land too: ' + r.aiClaims);
   assert(r.stopped, 'no supplies are bought once nothing is abroad');
   assert(r.fits === true, 'the men abroad never outnumber the army');
+  assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
+});
+
+test('the people already there (14f step 3): a minority of the claimant on land of their own, who rise, take it back and found a state', () => {
+  const r = run(`(() => {
+    const g = createGame('col-3', { size: 'small', countries: 8, unclaimed: 'much' }); setPlayer(g, 0);
+    for (let m = 0; m < 2; m++) { tick(g); g.pending.length = 0; }
+    const P = g.world.provinces;
+    // A nation that can reach land of a people with no state anywhere.
+    const stateless = q => Object.keys(q.cult || {}).some(k => g.cultures[+k].homeland === -1 && q.cult[k] > 0.9);
+    let c = null, p = null;
+    for (const x of g.countries) { if (!x.alive || x.native) continue; const t = P.find(q => q.owner < 0 && stateless(q) && !expeditionBlocked(g, x, q) && !expeditionPlan(g, x, q, 'strong').tooMany); if (t) { c = x; p = t; break; } }
+    setPlayer(g, c.id);
+    for (const o of g.countries) if (o.colonies) o.colonies.exp = o.colonies.exp.filter(e => e.prov !== p.id);
+    const n0 = g.countries.length, cu = +Object.keys(p.cult).find(k => g.cultures[+k].homeland === -1);
+    const will = peopleWill(g, p, c);
+    sendExpedition(g, p.id, 'strong');
+    for (let m = 0; m < 24 && p.owner !== c.id; m++) { tick(g); g.pending.length = 0; }
+    const N = g.countries[p.core];
+    const waiting = { owned: p.owner === c.id, theirs: p.core !== c.id, unborn: !!(N && N.unborn && !N.alive), added: g.countries.length - n0, home: g.cultures[cu].homeland === p.core, culture: !!N && N.culture === cu, holds: !!N && !g.world.provinces.some(q => q.owner === N.id) };
+    tick(g); g.pending.length = 0;
+    // They are a minority of the claimant, with a grievance and a separatist region of their own.
+    const minority = c._minority > 0 && p.grievance > 0, region = separatistRegions(g, c).some(x => x.key === 'c' + p.core);
+    const back = deserializeGame(serializeGame(g)), saved = !!(back.countries[p.core] && back.countries[p.core].unborn && back.world.provinces[p.id].core === p.core);
+    const G = c.colonies.gar[p.id];
+    // More soldiers: a relief column of the army at home, with its supplies paid, joins the garrison.
+    const men0 = G.men, tr0 = c.treasury + c.econ.statePool / 1e6;
+    G.spirit = 1; p.grievance = 1;
+    const plan = reliefPlan(g, c, p), sent = reinforceGarrison(g, p.id), twice = reinforceGarrison(g, p.id);
+    const paid = tr0 - (c.treasury + c.econ.statePool / 1e6);
+    for (let m = 0; m < 12 && c.colonies.exp.some(e => e.prov === p.id); m++) { tick(g); g.pending.length = 0; }
+    const joined = c.colonies.gar[p.id] && c.colonies.gar[p.id].men > men0 * 0.9 + plan.men * 0.5;
+    // A rising is ended by the law: equal citizenship granted while they fight.
+    ensureLaws(c); c.laws.citizenship = 'restricted';
+    const G2 = c.colonies.gar[p.id];
+    startRising(g, c, p, G2, colonyState(g, c, p, G2), g.countries[p.core]);
+    const rising = !!G2.rising;
+    c.laws.citizenship = 'equal';
+    tick(g); g.pending.length = 0;
+    const settled = !c.colonies.gar[p.id].rising && (g.stats.colonyRisingsSettled || 0) >= 1;
+    // The garrison goes home and the law turns against them: they rise and take the land back.
+    c.laws.citizenship = 'persecution';
+    withdrawGarrison(g, p.id, 1);
+    c.colonies.gar[p.id].spirit = 1;
+    for (let m = 0; m < 36 && p.owner === c.id; m++) { tick(g); g.pending.length = 0; }
+    const M = g.countries[p.core];
+    const rec = (g.chronicle || []).find(x => x.t === 'colonyRising' && x.d.prov === p.id && x.d.won);
+    const news = g.log.filter(l => l.text.includes(p.name)).map(l => l.text);
+    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; }
+    return { will, waiting, minority, region, saved, sent: sent.ok, msg: sent.msg, twice: twice.ok, paid, cost: plan.cost / 1e6, joined, rising, settled,
+      theirs: p.owner === M.id, born: M.alive && !M.unborn && M.native, rec: !!rec, gone: !c.colonies.gar[p.id], news, alive: M.alive, sane: __sane(g) };
+  })()`);
+  assert(r.will >= 0.6 && r.will <= 1.6, 'how many turn out comes from the people\'s condition: ' + r.will);
+  assert(r.waiting.owned && r.waiting.theirs, 'the land is claimed, but it is not the claimant\'s core');
+  assert(r.waiting.unborn && r.waiting.added === 1 && r.waiting.home && r.waiting.culture && r.waiting.holds, 'a people with no state get a state in waiting that holds nothing: ' + JSON.stringify(r.waiting));
+  assert(r.minority && r.region, 'they are a minority with a grievance, and a separatist region');
+  assert(r.saved, 'a save keeps the state in waiting and whose land it is');
+  assert(r.sent && !r.twice, 'a relief column sets out, once: ' + r.msg);
+  assert(Math.abs(r.paid - r.cost) < r.cost * 0.01 + 1e-6, 'its supplies are paid for: ' + r.paid + ' / ' + r.cost);
+  assert(r.joined, 'and its men join the garrison');
+  assert(r.rising && r.settled, 'equal citizenship granted during a rising ends it');
+  assert(r.theirs && r.born && r.rec && r.gone, 'with no garrison and a law of persecution they rise, take the land back and found their state: ' + r.news.slice(-3).join(' | '));
+  assert(r.news.some(t => /rise against/.test(t)) && r.news.some(t => /found a state of their own/.test(t)), 'the news tells it');
+  assert(r.alive, 'the new state lives on under the same rules');
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
 });
 
@@ -9195,6 +9425,26 @@ test('music: the mood comes from the player\'s nation and the instruments from t
   assert(r.rngSame, 'reading the mood leaves the game\'s random numbers alone');
   assert(r.eras.join() === 'romantic,brass,interwar,midcentury,modern', 'eras by year: ' + r.eras);
   assert(r.year === 1876, 'the year is the calendar\'s: ' + r.year);
+});
+
+test('music: a recording is chosen by era and mood, borrowed from a near era or mood, and the track list matches the folder', () => {
+  const r = run(`(() => {
+    const T = { any: { calm: ['any-calm'] }, brass: { war: ['brass-war'], calm: ['brass-calm'] }, modern: { hard: ['modern-hard'] } };
+    return {
+      own: musicTracksFor(T, 'brass', 'calm')[0], any: musicTracksFor(T, 'romantic', 'calm')[0],
+      nearEra: musicTracksFor(T, 'interwar', 'war')[0], nearMood: musicTracksFor(T, 'romantic', 'boom')[0],
+      crisis: musicTracksFor(T, 'midcentury', 'crisis')[0],
+      none: musicTracksFor({}, 'brass', 'war').length + musicTracksFor(null, 'brass', 'war').length + musicTracksFor({ any: { calm: ['x'] } }, 'brass', 'war').length,
+    };
+  })()`);
+  assert(r.own === 'brass-calm' && r.any === 'any-calm', 'the era\'s own track first, then the set for every era: ' + JSON.stringify(r));
+  assert(r.nearEra === 'brass-war', 'a mood with no track in its era borrows the nearest era\'s: ' + JSON.stringify(r));
+  assert(r.nearMood === 'any-calm' && r.crisis === 'modern-hard', 'a mood with no track at all borrows a neighbouring mood\'s: ' + JSON.stringify(r));
+  assert(r.none === 0, 'no recording: the generated score plays');
+  const { build } = require('./music-tracks');
+  const fs = require('fs'), path = require('path');
+  assert(fs.readFileSync(path.join(__dirname, '..', 'js', 'music-tracks.js'), 'utf8') === build().src, 'js/music-tracks.js is out of date: run node tools/music-tracks.js');
+  assert(/music-tracks\.js[\s\S]*js\/music\.js/.test(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8')), 'index.html loads the track list before music.js');
 });
 
 // The 1836 start, step 1 (ROADMAP 14d): a game reads its starting content from an era record.

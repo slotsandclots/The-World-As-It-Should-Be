@@ -1539,6 +1539,38 @@ const { chromium } = require('playwright');
     await drain();
   }
 
+  // The people already there (14f step 3): a colony's card shows its people, whose land it is, a rising, and a
+  // button that sends a relief column; the map side panel marks the rising.
+  {
+    const r = await page.evaluate(() => {
+      const g = App.game, c = g.countries[g.player], P = g.world.provinces;
+      const p = P.find(q => q.owner < 0 && !expeditionBlocked(g, c, q)) || null;
+      if (!p) return { none: true };
+      // Claimed as an expedition would claim it (claimed, colonize.js), without waiting for the landing.
+      const e = { prov: p.id, men: 3000, men0: 3000, killed: 0, civilians: 0, lost: 0, warriors: 1 };
+      claimed(g, c, e, p);
+      const G = c.colonies.gar[p.id];
+      startRising(g, c, p, G, colonyState(g, c, p, G), colonyStateOf(g, c, p, G) || g.countries[p.core]);
+      g.mapDirty = true; App.afterAction();
+      MapSide.openProvince(p.id);
+      const card = document.querySelector('#lpanel') ? document.querySelector('#lpanel').textContent : '';
+      return { pid: p.id, people: /people live here/.test(card), rising: /Rising/.test(card), relief: document.querySelectorAll('#lpanel [data-act=reinforcegarrison]').length, marked: mapTroubles(g, c).some(t => t.kind === 'rising' && t.prov === p.id) };
+    });
+    if (r.none) errors.push('No unclaimed province in reach for the colony card check');
+    else {
+      if (!r.people || !r.rising) errors.push('A colony\'s card should show its people and a rising: ' + JSON.stringify(r));
+      if (!r.marked) errors.push('The map side panel should mark a colony that has risen');
+      if (r.relief) {
+        const before = await page.evaluate(() => (App.game.countries[App.game.player].colonies.exp || []).length);
+        const why = await page.evaluate(pid => { const g = App.game, c = g.countries[g.player], pl = reliefPlan(g, c, g.world.provinces[pid]); const f = pl && queueFunding(g, c, pl.cost); return !pl ? 'no plan' : pl.coming ? 'coming' : pl.tooMany ? 'too many' : !f.ok ? 'money' : null; }, r.pid);
+        const clicked = await page.evaluate(() => { const b = document.querySelector('#lpanel [data-act=reinforcegarrison]:not([disabled])'); if (b) { b.scrollIntoView(); b.click(); } return !!b; }); await settle();
+        const after = await page.evaluate(() => (App.game.countries[App.game.player].colonies.exp || []).length);
+        if (!why && after <= before) errors.push('Sending soldiers to a colony should start a relief column: ' + JSON.stringify({ clicked, before, after }));
+      } else errors.push('A colony\'s card should offer to send soldiers');
+    }
+    await drain();
+  }
+
   // Music (14q): every era plays every mood, offline, without errors, silence or clipping; the settings say what plays.
   {
     const m = await page.evaluate(async () => {
@@ -1557,6 +1589,30 @@ const { chromium } = require('playwright');
     });
     if (m.bad.length) errors.push('Music should sound in every era and mood, below clipping: ' + m.bad.join('; '));
     if (!/^(Playing .* on .*\(\d{4}\): .+\.|Music is off\.)$/.test(m.now)) errors.push('The settings should say what music plays and why: ' + m.now);
+  }
+
+  // Recorded music: a track listed for the mood plays in place of the generated score, and Settings says so.
+  {
+    await page.mouse.click(5, 5);
+    const m = await page.evaluate(async () => {
+      // A second of quiet tone as a WAV, standing in for a recording.
+      const n = 8000, dv = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+      w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, 8000, true); dv.setUint32(28, 16000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.sin(i / 6) * 3000, true);
+      const u = new Uint8Array(dv.buffer); let b = ''; for (let i = 0; i < u.length; i++) b += String.fromCharCode(u[i]);
+      if (!GameMusic.playing) GameMusic.start();
+      const before = GameMusic.playing;
+      for (const k of Object.keys(MUSIC_MOODS)) (MUSIC_TRACKS.any || (MUSIC_TRACKS.any = {}))[k] = ['data:audio/wav;base64,' + btoa(b)];
+      await new Promise(r => setTimeout(r, 700));
+      const el = MusicDeck.els && MusicDeck.els[MusicDeck.cur], step = GameMusic.step;
+      await new Promise(r => setTimeout(r, 400));
+      const r = { before, active: MusicDeck.active, playing: !!el && !el.paused && el.volume > 0, rests: GameMusic.step === step, says: GameMusic.describe() };
+      delete MUSIC_TRACKS.any; await new Promise(r => setTimeout(r, 300));
+      r.back = !MusicDeck.active;
+      return r;
+    });
+    if (!m.before || !m.active || !m.playing || !m.rests || !/a recording/.test(m.says) || !m.back) errors.push('A recorded track should play in place of the generated score, and give way when it is gone: ' + JSON.stringify(m));
   }
 
   console.log(`3D map: ${map3d}. Globe: ${globe}.`);

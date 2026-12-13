@@ -516,7 +516,7 @@ EVENTS.push(
       const e = findGoal(c, ctx.uid), G = jGoal(ctx);
       if (!e) return `We have met our goal: "${G.title}".`;
       const N = goalNames(game, e.kind, e.arg), nx = journalNextOpen(game, c, e.kind).map(k => goalNames(game, k).title);
-      return `We have met our ${G.ambition ? 'ambition' : 'goal'} "${N.title}": ${N.measure.toLowerCase()} is ${G.fmt(G.value(game, c, e))}, from ${G.fmt(e.start)} when we set out${e.end != null ? `, ${Math.max(0, Math.round((e.until - e.end) / 12 * 10) / 10)} years ahead of the deadline` : ''}. ${e.pledged ? 'The pledge is kept: legitimacy, the mandate and the ' + FACTIONS[G.group].name.toLowerCase() + ' all gain.' : 'The goal was never pledged, so the credit is modest.'}${nx.length ? ` The way is open to the next: ${nx.join(', ').toLowerCase()}.` : ''} How shall we mark it?`;
+      return `We have met our ${G.ambition ? 'ambition' : 'goal'} "${N.title}": ${N.measure.toLowerCase()} is ${G.fmt(G.value(game, c, e))}, from ${G.fmt(e.start)} when we set out${e.end != null ? `, ${Math.max(0, Math.round(yearsOf(e.until - e.end) * 10) / 10)} years ahead of the deadline` : ''}. ${e.pledged ? 'The pledge is kept: legitimacy, the mandate and the ' + FACTIONS[G.group].name.toLowerCase() + ' all gain.' : 'The goal was never pledged, so the credit is modest.'}${nx.length ? ` The way is open to the next: ${nx.join(', ').toLowerCase()}.` : ''} How shall we mark it?`;
     },
     options: [
       { label: 'Hold a celebration in the capital', ai: (game, c) => 0.4 + (c.treasury > 0 ? 0.4 : 0) + Math.max(0, (50 - c.approval) / 60),
