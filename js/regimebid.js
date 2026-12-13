@@ -285,7 +285,72 @@ function bidMove(game, c) {
   return false;
 }
 
+// ------------------------------------------------------------------ the counter-bid (step 4)
+// A general the government has moved against (a purge, an arrest: crackdown.js) may strike first. His is a bid
+// for power too, made against the government instead of by it. It is carried by his own command, the officers'
+// disaffection and the other generals marked for arrest, who have nothing left to lose; the secret police who
+// watch the barracks and a regime that keeps its army in check stand against it. He calls out the units that
+// follow him (missing from the government's army meanwhile) and a month later the move is made: he takes
+// power (generalCoup, characters.js), or he is crushed, his units are broken up and he goes to prison.
+const COUNTER_BID = { MONTHS: 1, BASE: 0.25, SKILL: 0.05, ALLY: 0.08, SECRET: 0.05, PROOF: 0.7, MIN: 0.1, MAX: 0.85, UNITS: 0.06 };
+
+function counterBidOdds(game, c, B) {
+  const K = COUNTER_BID, g = (c.generals || []).find(x => x.id === B.general);
+  const carriers = [], resistance = [];
+  if (g) carriers.push({ name: `General ${g.name}'s own command (military skill ${g.skills.mil})`, v: K.BASE + (g.skills.mil - 5) * K.SKILL });
+  carriers.push({ name: `The officers' disaffection (the military's loyalty is ${Math.round(c.factions.military)})`, v: (50 - c.factions.military) / 100 });
+  if (B.allies > 0) carriers.push({ name: `${B.allies} other general${B.allies === 1 ? '' : 's'} marked for arrest, with nothing left to lose`, v: B.allies * K.ALLY });
+  if (c.laws && c.laws.policing === 'secret') resistance.push({ name: 'The secret police, who watch the barracks', v: K.SECRET });
+  let chance = carriers.reduce((s, x) => s + x.v, 0) - resistance.reduce((s, x) => s + x.v, 0);
+  if (c.coupProofMonths > 0) { resistance.push({ name: 'The army is kept in check by rival commands', v: chance * (1 - K.PROOF) }); chance *= K.PROOF; }
+  return { carriers, resistance, chance: clamp(chance, K.MIN, K.MAX) };
+}
+
+// opts: { why ('purge' | 'arrest'), allies (other marked generals still at large) }.
+function startCounterBid(game, c, g, opts) {
+  opts = opts || {};
+  if (c.counterBid || !(c.generals || []).includes(g)) return { ok: false, msg: 'Not available.' };
+  const B = c.counterBid = { general: g.id, name: g.name, start: game.month, progress: 0, need: COUNTER_BID.MONTHS, why: opts.why || 'purge', allies: opts.allies || 0, soldiers: (c.army || 0) * COUNTER_BID.UNITS };
+  bidStat(game, 'counter');
+  const O = counterBidOdds(game, c, B);
+  logNews(game, `${c.name}: General ${g.name}, warned that he is to be arrested, calls out the units that follow him and marches on the capital.`, isPlayer(game, c) ? 'crisis' : 'gov', [c.id]);
+  if (isPlayer(game, c)) notify(game, 'A General Strikes First', `General ${g.name} got word that the security police were coming for him. He has called out the units that follow him (${fmtPopPlain(B.soldiers)} soldiers, lost to our army meanwhile) and is marching on the capital. Within a month it is decided: his chance of taking power is ${Math.round(O.chance * 100)}%.`, { charId: g.id });
+  return { ok: true, bid: B };
+}
+
+// Returns true if the general took power.
+function tickCounterBid(game, c) {
+  const B = c.counterBid, K = COUNTER_BID, g = (c.generals || []).find(x => x.id === B.general);
+  if (!g) { c.counterBid = null; return false; } // dead or gone before the move
+  B.progress += TIME.STEP_MONTHS;
+  if (B.progress < B.need) return false;
+  const O = counterBidOdds(game, c, B);
+  c.counterBid = null;
+  if (bidChance(game, O.chance)) {
+    bidStat(game, 'counterWon');
+    c.purge = null;
+    generalCoup(game, c, g);
+    return true;
+  }
+  // Crushed: his units are broken up and he is taken.
+  bidStat(game, 'counterCrushed');
+  c.generals = c.generals.filter(x => x !== g);
+  c.army *= 1 - K.UNITS;
+  if (c.purge) c.purge.cut = (c.purge.cut || 0) + K.UNITS;
+  if (typeof jailCharacter === 'function') jailCharacter(game, c, g, 'officers', c.capital);
+  adjust(c, { stability: -3 });
+  logNews(game, `A coup attempt by General ${g.name} in ${c.name} is crushed; his units are broken up and he is taken to prison.`, 'gov', [c.id]);
+  if (isPlayer(game, c)) notify(game, 'The General Is Crushed', `General ${g.name}'s march on the capital fails (his chance was ${Math.round(O.chance * 100)}%). The units that followed him are broken up, and he is in prison.`);
+  return false;
+}
+
+function counterBidLine(game, c) {
+  const B = c.counterBid;
+  return B ? `General ${B.name} marches on the capital: his chance of taking power is ${Math.round(counterBidOdds(game, c, B).chance * 100)}%` : '';
+}
+
 function tickRegimeBid(game, c) {
+  if (c.counterBid) tickCounterBid(game, c);
   const B = c.regimeBid;
   if (!B) { if (!isPlayer(game, c)) aiRegimeBid(game, c); return; }
   if (B.stage === 'prepare') {

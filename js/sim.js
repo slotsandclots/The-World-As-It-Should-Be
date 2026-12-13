@@ -298,9 +298,10 @@ function strength(c) {
   const tech = c.econ ? c.econ.tech : c.tech;
   const gen = c.generals ? bestGeneral(c) : null;
   const command = (1 + (gen ? (gen.skills.mil - 5) * 0.03 : 0)) * (1 + (c.leader && c.leader.skills ? (c.leader.skills.mil - 5) * 0.01 : 0)) * (1 + (c.cabinet ? cabinetFx(c).strength : 0)) * (1 + techSum(c, 'strength')) * (c.coupProofMonths > 0 ? 0.92 : 1);
-  // Only the men at home: those on expeditions and in colonial garrisons (colonize.js) and those sent on a
-  // deportation, expulsion or massacre (removal.js) are away.
-  const men = Math.max(0, (typeof colonialMen === 'function' && c.colonies ? c.army - colonialMen(c) : c.army) - (typeof removalDetached === 'function' ? removalDetached(c) : 0));
+  // Only the men at home: those on expeditions and in colonial garrisons (colonize.js), those sent on a
+  // deportation, expulsion or massacre (removal.js) and those enforcing a state of emergency or standing
+  // around a marked general's barracks (crackdown.js) are away.
+  const men = Math.max(0, (typeof colonialMen === 'function' && c.colonies ? c.army - colonialMen(c) : c.army) - (typeof removalDetached === 'function' ? removalDetached(c) : 0) - (typeof crackdownDetached === 'function' ? crackdownDetached(c) : 0));
   return (1 + (c.aiArmyBonus || 0)) * command * men / 1000 * (0.6 + 0.4 * Math.sqrt(tech)) * (0.55 + 0.45 * Math.min(1.2, arms)) * (0.7 + 0.3 * c.stability / 100) * (0.75 + 0.5 * c.factions.military / 100);
 }
 
@@ -696,7 +697,7 @@ function changeGovernment(game, c, newGov, how, opts) {
   // Coups and reforms keep society's institutions; revolutions remake them.
   const oldLaws = c.laws;
   c.laws = presetLaws(newGov, c);
-  if (oldLaws && how !== 'revolution') for (const k of ['church', 'economy', 'labor', 'electoral', 'monetary', 'banking', 'migration', 'prices']) if (oldLaws[k]) c.laws[k] = oldLaws[k];
+  if (oldLaws && how !== 'revolution') for (const k of ['church', 'economy', 'labor', 'electoral', 'monetary', 'banking', 'migration', 'prices', 'competition']) if (oldLaws[k]) c.laws[k] = oldLaws[k];
   // A new regime that wants gold still needs the reserves to back it (payments.js); otherwise money stays as it was.
   if (oldLaws && oldLaws.monetary && oldLaws.monetary !== 'gold' && c.laws.monetary === 'gold' && typeof goldBlocked === 'function' && goldBlocked(game, c)) c.laws.monetary = oldLaws.monetary;
   c.reform = null;
@@ -1327,7 +1328,8 @@ function tickDiplomacy(game) {
     // The foreign minister's embassies get treaties signed (cabinetFx, characters.js);
     // AI nations pay the same diplomatic costs and obey the same cooldowns (rule 6).
     const emb = c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1;
-    if (!c.trade.includes(o.id) && rel > 30 && !checkAction(game, c, tradeAct, o, { scope: 'diplo' }) && rng.chance(0.05 * emb)) {
+    // Agreements are signed where both sides sell the other a real share of their exports (embargo.js, dealAppeal).
+    if (!c.trade.includes(o.id) && rel > 30 && !checkAction(game, c, tradeAct, o, { scope: 'diplo' }) && rng.chance(0.05 * emb * (typeof dealAppeal === 'function' ? dealAppeal(game, c.id, o.id) : 1))) {
       payCost(c, tradeAct, o); recordActionWait(game, c, tradeAct, o, { scope: 'diplo' });
       c.trade.push(o.id); o.trade.push(c.id);
     }
@@ -1653,7 +1655,7 @@ function aiProtests(game, c) {
   m.radicalism = clamp(m.radicalism + 15, 0, 100);
   m.angry = (m.angry || 0) + 8;
   adjust(c, { unrest: 12 });
-  if (repressionOf(c) >= 1.2 && m.radicalism > 50) { suppressMovement(game, c, k); return `, and the police break up the ${MOVEMENTS[k].name}'s marches`; }
+  if (repressionOf(c) >= 1.2 && m.radicalism > 50 && suppressMovement(game, c, k).ok) return `, and the police are sent after the ${MOVEMENTS[k].name}`;
   return `, swelling the ${MOVEMENTS[k].name}`;
 }
 
@@ -1751,6 +1753,8 @@ const SYSTEMS = [
   { id: 'peoples', every: RHYTHM.MONTH, run: game => tickPeoples(game) },
   { id: 'famine', every: RHYTHM.MONTH, run(game) { if (typeof tickFamine === 'function') tickFamine(game); } },
   { id: 'removal', every: RHYTHM.MONTH, run(game) { if (typeof tickRemoval === 'function') tickRemoval(game); } },
+  // Crackdowns, purges, states of emergency and the prisons (crackdown.js).
+  { id: 'crackdown', every: RHYTHM.MONTH, run(game) { if (typeof tickCrackdowns === 'function') tickCrackdowns(game); } },
   // Expeditions to unclaimed land, and the garrisons that hold it (colonize.js); nothing without unclaimed land.
   { id: 'colonize', every: RHYTHM.MONTH, run(game) { if (typeof tickColonize === 'function') tickColonize(game); } },
   { id: 'refugees', every: RHYTHM.MONTH, run(game) { if (typeof tickRefugees === 'function') tickRefugees(game); } },
@@ -1784,6 +1788,8 @@ const SYSTEMS = [
   { id: 'approaches', every: RHYTHM.MONTH, run(game) { if (typeof tickApproaches === 'function') tickApproaches(game); } },
   // Royal houses offer, answer and hold marriages across borders (matches.js), on the families' own stream.
   { id: 'matches', every: RHYTHM.MONTH, run(game) { if (typeof tickMatches === 'function') tickMatches(game); } },
+  // Blockades by the side stronger at sea, the AI's embargoes declared and lifted (embargo.js); the markets read them.
+  { id: 'embargoes', every: RHYTHM.MONTH, run(game) { if (typeof tickEmbargoes === 'function') tickEmbargoes(game); } },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
   // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders,
@@ -1980,19 +1986,12 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
     },
   },
   {
-    id: 'crackdown', name: 'Crack Down on Dissent', money: 0.001, wait: 12, log: true,
-    desc: 'The police break up the most radical movements (up to two): they shrink, lose their leaders and nurse a grudge, and a very radical one riots. Freedom and the intelligentsia suffer; far costlier in a free society. Once a year.',
-    check: () => null,
-    run(game, c) {
-      const d = free(c);
-      const M = ensureMovements(c);
-      const targets = MOVEMENT_KEYS.filter(k => M[k].support >= 3 && M[k].radicalism >= 40).sort((x, y) => M[y].support * M[y].radicalism - M[x].support * M[x].radicalism).slice(0, 2);
-      const riots = targets.filter(k => suppressMovement(game, c, k));
-      // The police calm only the land they hold (control, step 2).
-      adjust(c, { unrest: -8 * (c._bite != null ? c._bite : 1), workers: -4, approval: d ? -8 : -3, legitimacy: d ? -10 : 0 });
-      if (!targets.length) { adjust(c, { freedom: -4, intelligentsia: -6 }); return 'Security forces round up agitators, but there is no organized movement to break.'; }
-      return `Security forces break up the ${targets.map(k => MOVEMENTS[k].name).join(' and the ')}${riots.length ? `; the ${MOVEMENTS[riots[0]].name} answers with riots` : ''}.`;
-    },
+    // An operation, not a decree (crackdown.js): a third of the police, paid by the month, arrest the organizers
+    // province by province as far as the state's hold reaches.
+    id: 'crackdown', name: 'Crack Down on Dissent', wait: 12, log: true,
+    desc: (game, c) => 'Send the police after the most radical movements (up to two), where they organize. Over months they arrest the organizers, as far as the state holds each province; those arrested go to prison, their cells go quiet, and the movement nurses a grudge for as long as they are held. A radical movement fights back. Freedom and the intelligentsia suffer; far costlier in a free society. The police are paid by the month. Once a year.' + (game && c && !c.crackdown && typeof crackdownPreviewText === 'function' ? crackdownPreviewText(game, c, crackdownTargets(c)) : ''),
+    check: (game, c) => crackdownWhyNot(game, c, crackdownTargets(c)),
+    run(game, c) { return startCrackdown(game, c, crackdownTargets(c)); },
   },
   {
     id: 'reforms', name: 'Liberalizing Reforms', wait: 12, log: true,
@@ -2003,6 +2002,8 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
       const r = proposeLaw(game, c, d.cat, d.opt);
       const L = c.movements && c.movements.liberal;
       if (L) L.radicalism = clamp(L.radicalism - 8, 0, 100);
+      // The political prisoners of the liberal movement go home (crackdown.js).
+      if (typeof amnesty === 'function') amnesty(game, c, ['liberal']);
       adjust(c, { intelligentsia: 4 });
       return r.ok ? `A bill for ${d.what} goes forward, and political prisoners are released.` : r.msg;
     },
@@ -2048,18 +2049,9 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
   },
   {
     id: 'purge', name: 'Purge the Officer Corps', wait: 24, log: true,
-    desc: 'The generals whose loyalty is doubtful (under 50) are dismissed and replaced by handpicked men; their units are broken up (the army shrinks 6% for each, at most 20%), the officer corps is shaken and their friends at court remember. Once in two years.',
-    check: (game, c) => (free(c) ? 'Not possible in a free society.' : null),
-    run(game, c) {
-      const out = (c.generals || []).filter(g => g.loyalty < 50);
-      if (!out.length) { adjust(c, { military: -3 }); return 'The officers are vetted; none is found wanting, and the corps resents the suspicion.'; }
-      c.generals = c.generals.filter(g => !out.includes(g));
-      for (const g of out) if (typeof onDismissed === 'function') onDismissed(game, c, g);
-      while (c.generals.length < 3) { const g = makeGeneral(game, c); g.loyalty = Math.max(g.loyalty, 70); g.favor = (g.favor || 0) + 10; c.generals.push(g); }
-      c.army *= 1 - Math.min(0.2, 0.06 * out.length);
-      adjust(c, { stability: -4, military: -4 });
-      return `General${out.length > 1 ? 's' : ''} ${listNames(out.map(g => g.name))} ${out.length > 1 ? 'are' : 'is'} dismissed, imprisoned or worse; loyal officers take their place.`;
-    },
+    desc: (game, c) => 'Order the security police to arrest the generals whose loyalty is doubtful (under 50), one a month. Any of them who gets word of it first may strike with the units that follow him, or flee abroad. Those taken go to prison, their units are broken up (the army shrinks 6% for each, at most 20%), handpicked men replace them, and the officer corps is shaken. Once in two years.' + (game && c && typeof purgePreviewText === 'function' ? purgePreviewText(game, c) : ''),
+    check: (game, c) => purgeWhyNot(game, c),
+    run(game, c) { return startPurge(game, c); },
   },
   {
     id: 'campaign', name: 'Election Campaign', money: 0.003, wait: 6, log: true,
@@ -2085,15 +2077,15 @@ const DOMESTIC_ACTIONS = registerActionTable('dom', [
   },
   {
     id: 'emergency', name: 'Declare State of Emergency', wait: 0, log: true,
-    desc: 'Suspend elections indefinitely. Unrest −15 now, but freedom, legitimacy and intelligentsia loyalty fall while it lasts.',
+    desc: (game, c) => 'Suspend elections indefinitely and put police and soldiers on the streets: one man for every 170 people, paid every month it lasts, the soldiers missing from the army. The streets calm over three months (unrest up to −15) as far as the men cover the country; freedom, legitimacy and the intelligentsia\'s loyalty fall while it lasts. With too few men, or officers who will not send theirs, it lapses.' + (game && c && typeof emergencyPreviewText === 'function' ? emergencyPreviewText(game, c) : ''),
     check: (game, c) => (!free(c) || c.emergency ? 'hidden' : null),
-    run(game, c) { c.emergency = true; adjust(c, { unrest: -15, intelligentsia: -15, legitimacy: -10 }); return 'Emergency powers are invoked. Elections are suspended.'; },
+    run(game, c) { return declareEmergency(game, c); },
   },
   {
     id: 'endEmergency', name: 'End State of Emergency', wait: 0, log: true,
-    desc: 'Restore normal constitutional rule. Elections will be held within three months.',
+    desc: 'Restore normal constitutional rule and send the men back to their barracks. Elections will be held within three months.',
     check: (game, c) => (c.emergency ? null : 'hidden'),
-    run(game, c) { c.emergency = false; c.nextElection = game.month + 3; adjust(c, { legitimacy: 5 }); return 'Emergency powers are lifted. Elections are scheduled.'; },
+    run(game, c) { return liftEmergency(game, c); },
   },
 ]);
 
@@ -2230,11 +2222,12 @@ const DIPLO_ACTIONS = registerActionTable('diplo', [
   },
   {
     id: 'trade', name: 'Propose Trade Agreement', money: 0.0005, wait: (game, c) => mandateWait(game, c, 12),
-    desc: 'Send a trade delegation (0.05% of GDP): boosts growth for both nations. Needs relations of 20 or more; once a year per partner.',
+    desc: 'Send a trade delegation (0.05% of GDP). Each side halves its tariff on the other\'s goods, so their buyers turn to each other\'s sellers and pay less for what they buy from each other; the treasuries give up that part of their tariff income. Needs relations of 20 or more; once a year per partner.',
     targetKey: t => t && t.id,
     check: (game, c, t) => (c.trade.includes(t.id) || atWarWith(game, c.id, t.id) ? 'hidden' : relation(game, c.id, t.id) < 20 ? 'Relations too low (need 20).' : null),
     run(game, c, t) {
-      const p = clamp((relation(game, c.id, t.id) - 10) / 40 * (c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1), 0.1, 0.95);
+      // They weigh it as AI nations weigh their own: by what each side sells the other (embargo.js, dealAppeal).
+      const p = clamp((relation(game, c.id, t.id) - 10) / 40 * (c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1) * Math.sqrt(typeof dealAppeal === 'function' ? dealAppeal(game, c.id, t.id) : 1), 0.1, 0.95);
       if (!game.rng.chance(p)) { addRel(game, c.id, t.id, -3); return `${t.name} declines our trade proposal.`; }
       c.trade.push(t.id); t.trade.push(c.id); addRel(game, c.id, t.id, 8);
       logNews(game, `${c.name} and ${t.name} sign a trade agreement.`, 'diplo', [c.id, t.id]);
@@ -2479,6 +2472,7 @@ function serializeGame(game) {
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
+    embargoes: game.embargoes || undefined, blockades: game.blockades || undefined,
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined,
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
@@ -2486,6 +2480,7 @@ function serializeGame(game) {
     biz: game.biz || null,
     bidRs: game.bidRs == null ? undefined : game.bidRs,
     removalRs: game.removalRs == null ? undefined : game.removalRs,
+    crackRs: game.crackRs == null ? undefined : game.crackRs,
     crises: game.crises && game.crises.length ? game.crises : undefined, nextCrisisId: game.nextCrisisId || undefined,
     crisisRs: game.crisisRs == null ? undefined : game.crisisRs,
   }, saveReplacer);
@@ -2569,6 +2564,7 @@ function deserializeGame(str) {
     if (c.cabinet) for (const k of POST_KEYS) if (c.cabinet[k]) c.cabinet[k] = canon(c.cabinet[k]);
     if (c.generals) c.generals = c.generals.map(canon);
     if (c.dissidents) c.dissidents = c.dissidents.map(canon);
+    if (c.prisoners) c.prisoners = c.prisoners.map(canon);
     if (c.heir) c.heir = canon(c.heir);
     if (c.monarch) c.monarch = canon(c.monarch);
     for (const p of c.parties || []) if (p.leader) p.leader = canon(p.leader);
@@ -2591,7 +2587,10 @@ function deserializeGame(str) {
     biz: d.biz || null,
   };
   if (d.bidRs != null) game.bidRs = d.bidRs;
+  if (d.embargoes) game.embargoes = d.embargoes;
+  if (d.blockades) game.blockades = d.blockades;
   if (d.removalRs != null) game.removalRs = d.removalRs;
+  if (d.crackRs != null) game.crackRs = d.crackRs;
   // Great-power crises (greatcrises.js); a save from before them has none.
   game.crises = d.crises || [];
   if (d.nextCrisisId != null) game.nextCrisisId = d.nextCrisisId;

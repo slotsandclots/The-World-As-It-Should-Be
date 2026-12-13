@@ -547,6 +547,16 @@ const { chromium } = require('playwright');
   // How our goods travel (real freight): each lane's way, distance, days and carriage.
   const freightRows = await page.$$eval('.ws-win .ts-freight tr', els => els.map(e => e.textContent));
   if (!freightRows.length || freightRows.some(t => /undefined|NaN/.test(t))) errors.push('The trade screen\'s partners should say how our goods travel: ' + freightRows.slice(0, 3).join(' | '));
+  // Embargoes (embargo.js): one declared from the interface shows on the trade screen with its Lift button.
+  {
+    const r = await page.evaluate(() => { const g = App.game, t = g.countries.find(c => c.alive && c.id !== g.player && !atWarWith(g, g.player, c.id)); return t ? performTradeAction(g, 'embargo', t.id, 'steel') : null; });
+    await page.evaluate(() => App.afterAction()); await drain();
+    await page.click('.ws-win [data-act="tstab"][data-k="overview"]').catch(() => {}); await drain();
+    const box = await page.$eval('.ws-win [data-card="ts-embargo"]', e => ({ text: e.textContent, lift: !!e.querySelector('[data-act="tradeact"][data-id="lift"]') })).catch(() => null);
+    if (!r || !r.ok || !box || !box.lift || /undefined|NaN/.test(box.text)) errors.push('An embargo should show on the trade screen with its Lift button: ' + JSON.stringify({ r, box }));
+    await page.click('.ws-win [data-card="ts-embargo"] [data-act="tradeact"][data-id="lift"]').catch(() => {}); await drain();
+    if (await page.evaluate(() => (App.game.embargoes || []).some(e => e.by === App.game.player))) errors.push('Lift should end our embargo');
+  }
   await page.evaluate(() => { UI.ts = null; const w = Workspace.prefs.windows.find(x => x.tab === 'tradescreen'); if (w) Workspace.closeWindow(w.id); });
   // The people screen: the talk of the country, a household card for each class, the wants, the provinces.
   await openTab('pops');

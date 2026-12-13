@@ -334,7 +334,7 @@ const EVENTS = [
       // elections wait, and in ten months parliament asks whether to lift it). Elsewhere the police grow.
       { label: 'Declare martial law', fx: { unrest: -12, military: 5, intelligentsia: -6 },
         run: (game, c) => {
-          if (GOVS[c.gov].elections === 'free' && !c.emergency) { c.emergency = true; scheduleEvent(game, 'exception', 10, {}); return 'A state of emergency is declared. Elections are postponed.'; }
+          if (GOVS[c.gov].elections === 'free' && !c.emergency) { declareEmergency(game, c, { bill: false, relief: false }); scheduleEvent(game, 'exception', 10, {}); return 'A state of emergency is declared. Elections are postponed.'; }
           c.policy.police = clamp((c.policy.police || 0) + 1, POLICY_LIMITS.police.min, POLICY_LIMITS.police.max);
           return 'Police and security spending rises by 1% of GDP.';
         } },
@@ -458,10 +458,11 @@ const EVENTS = [
         cond: (game, c) => !MOVEMENTS.labor.demand.met(c),
         ai: (game, c) => 0.6 - c.ideo.econ * 0.6 - Math.max(0, -c.treasury / Math.max(1e-6, c.gdpNom || c.gdp)) * 0.5 - laborDemandCost(c) * DEMAND_COST_AI,
         run: (game, c) => { const t = demandText(c, 'labor'); enactDemand(game, c, 'labor'); return `We meet the movement's demand: ${t.toLowerCase()}. Its radicals lose their argument, for now.`; } },
-      // A crackdown (suppressMovement): the movement shrinks but its anger builds, and a radical one riots.
+      // A ban, enforced by a crackdown (suppressMovement, crackdown.js): the police are sent after the organizers for
+      // months, and the movement is angered at once by the ban itself.
       { label: 'Ban the agitators', fx: {},
         ai: (game, c) => 0.4 + Math.max(0, c.ideo.auth) * 1.2 + Math.max(0, c.ideo.econ) * 0.5 + (repressionOf(c) >= 1 ? 0.3 : 0),
-        run: (game, c) => suppressMovement(game, c, 'labor') ? 'The ban provokes riots in the industrial districts.' : 'The councils are broken up and the movement goes underground, angrier than before.' },
+        run: (game, c) => banMovement(game, c, 'labor', 'The councils are banned and the police are sent after their organizers', 'The councils are banned, but the police are busy elsewhere: the ban stays on paper for now') },
     ],
   },
   {
@@ -483,7 +484,7 @@ const EVENTS = [
         run: (game, c) => { enactDemand(game, c, 'nationalist'); return `We meet the movement's demand: ${demandText(c, 'nationalist').toLowerCase()}.`; } },
       { label: 'Ban paramilitary groups', fx: {},
         ai: (game, c) => 0.5 - Math.max(0, c.ideo.auth) * 0.6 + (GOVS[c.gov].elections === 'free' ? 0.3 : 0),
-        run: (game, c) => suppressMovement(game, c, 'nationalist') ? 'The ban provokes street battles with the police.' : 'The paramilitary groups are disbanded, and their members nurse a grudge.' },
+        run: (game, c) => banMovement(game, c, 'nationalist', 'The paramilitary groups are banned and the police are sent after their leaders', 'The paramilitary groups are banned, but the police are busy elsewhere: the ban stays on paper for now') },
     ],
   },
   // ---------------------------------------------------- character-driven events
@@ -767,7 +768,7 @@ function runScheduledEvents(game, c) {
 // CHANCE_BOOST: once a nation is quiet, chances to take (`chance: true`) weigh this much more in the draw.
 const EVENT_CADENCE = { BASE: 0.08, QUIET_AFTER: 3, RAMP: 0.03, MAX: 0.35, CHANCE_BOOST: 3 };
 // What the player is asked to decide (the pending items with a choice in them).
-const DECISION_TYPES = new Set(['event', 'election', 'movement', 'uprising', 'civilWarChoice', 'secession', 'deposed', 'allyCall', 'peaceOffer', 'blocInvite', 'payCrisis', 'debtCrisis', 'currencyRun', 'bankRescue', 'diploOffer', 'powerCrisis']);
+const DECISION_TYPES = new Set(['event', 'election', 'movement', 'uprising', 'civilWarChoice', 'secession', 'deposed', 'allyCall', 'peaceOffer', 'blocInvite', 'payCrisis', 'debtCrisis', 'currencyRun', 'bankRescue', 'firmRescue', 'diploOffer', 'powerCrisis']);
 // Months since the player last had something to decide.
 function quietMonths(game) { return Math.max(0, game.month - (game.lastDecision != null ? game.lastDecision : 0)); }
 // The monthly chance of an everyday event after this many quiet months.

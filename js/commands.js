@@ -21,11 +21,11 @@ const SIM_COMMANDS = [
   'toggleSectorSubsidy', 'toggleStockpile', 'toggleExportBan', 'releaseStockpile', 'setDesignation', 'setFamineRelief',
   'setRefugeeAid', 'setRefugeeStance', 'sendExpedition', 'withdrawGarrison', 'setMobilized', 'setPosture', 'setBlocTariff', 'budgetAction',
   // Actions of every kind.
-  'performDomestic', 'performDiplo', 'performEmpire', 'performRegimeAction', 'attemptRegimeChange', 'callOffRegimeBid', 'characterAction',
+  'performDomestic', 'performDiplo', 'performTradeAction', 'performEmpire', 'performRegimeAction', 'attemptRegimeChange', 'callOffRegimeBid', 'characterAction',
   'coalitionAction', 'federalAction', 'figureAction', 'firmAction', 'proposeMatch', 'igAction', 'lawAction', 'movementAction', 'pressAction', 'separatismAction',
-  'appointMinister', 'dismissMinister', 'proposeLaw', 'holdReferendum', 'forcedRemoval', 'haltRemoval', 'negotiatePeace', 'releaseNation',
+  'appointMinister', 'dismissMinister', 'proposeLaw', 'holdReferendum', 'forcedRemoval', 'haltRemoval', 'haltCrackdown', 'haltPurge', 'releasePrisoner', 'negotiatePeace', 'releaseNation',
   // Money and crises.
-  'answerCurrencyRun', 'answerDebtCrisis', 'answerPaymentsCrisis', 'payInterestPrice', 'rescueBanks', 'playerDefault',
+  'answerCurrencyRun', 'answerDebtCrisis', 'answerPaymentsCrisis', 'payInterestPrice', 'rescueBanks', 'playerRescueFirm', 'playerDefault',
   // Blocs.
   'playerApply', 'playerExpel', 'playerFederate', 'playerFoundBloc', 'playerInvite', 'playerLeave', 'playerLeaveGold',
   // The player's prompts and their answers.
