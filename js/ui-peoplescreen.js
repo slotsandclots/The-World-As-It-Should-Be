@@ -133,7 +133,7 @@ Object.assign(UI, {
         if (v.occupied) chips.push('<span class="ps-chip bad">under occupation</span>');
         if (v.slum) chips.push('<span class="ps-chip bad">in a slum</span>');
         chips.push(`<span class="ps-chip">${v.reads ? 'can read' : 'no one reads'}</span>`);
-        if (v.want && v.want.months >= 6) chips.push(`<span class="ps-chip ${v.want.months >= 36 ? 'bad' : 'warn'}" title="What their class in ${esc(v.provName)} wants most, unmet for ${(v.want.months / 12).toFixed(1)} years${v.want.doorText ? `; lately some of them ${esc(v.want.doorText)}` : ''}">want ${esc(v.want.name.toLowerCase())}${v.want.months >= 12 ? `, ${Math.floor(v.want.months / 12)} yr` : ''}${v.want.doorText ? ` · ${esc(v.want.doorText)}` : ''}</span>`);
+        if (v.want && v.want.months >= 6) chips.push(`<span class="ps-chip ${v.want.months >= 36 ? 'bad' : 'warn'}" title="What their class in ${esc(v.provName)} wants most, unmet for ${yearsOf(v.want.months).toFixed(1)} years${v.want.doorText ? `; lately some of them ${esc(v.want.doorText)}` : ''}">want ${esc(v.want.name.toLowerCase())}${v.want.months >= 12 ? `, ${Math.floor(yearsOf(v.want.months))} yr` : ''}${v.want.doorText ? ` · ${esc(v.want.doorText)}` : ''}</span>`);
       }
       const mood = v.sol == null ? 0 : v.sol - v.expect;
       h += `<div class="gs-box ps-fam${v.gone ? ' gone' : ''}" data-fam="${v.id}">
@@ -187,7 +187,7 @@ Object.assign(UI, {
   // unmet, and what people did about them; then the latest of those acts.
   psLastingHtml(c, g) {
     if (typeof classWantsLasting !== 'function' || !g.wants) return '';
-    const yrs = m => m < 12 ? `${Math.max(1, Math.round(m))} month${Math.round(m) === 1 ? '' : 's'}` : `${(m / 12).toFixed(m < 36 ? 1 : 0)} years`;
+    const yrs = m => m < 12 ? `${Math.max(1, Math.round(m))} month${Math.round(m) === 1 ? '' : 's'}` : `${yearsOf(m).toFixed(m < 36 ? 1 : 0)} years`;
     const DID = typeof WANT_DOOR_WORDS !== 'undefined' ? WANT_DOOR_WORDS : {};
     let rows = '';
     for (const t of POP_KEYS) {
