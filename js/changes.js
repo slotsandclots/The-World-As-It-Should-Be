@@ -157,6 +157,15 @@ function changeMeasures(game, c, C) {
       out.push({ key: 'price:' + g, cat: 'prices', label: `${GOODS[g].name}`, v: Math.log(p), thr: Math.log(1.12), goodUp: null, fmt: () => '$' + (p < 10 ? p.toFixed(2) : Math.round(p)), parts, causeFmt: chgPriceCause, causeSelf: true, tab: 'market', ratio: true });
       // A shortage is news the month it begins and the month it ends.
       const f = E.fulfill && E.fulfill[g] != null ? E.fulfill[g] : 1;
+      // Power short is a blackout (wave 2 brief 12): its causes are who draws more (homes, works, trams, railways)
+      // and the stations sending out less.
+      if (g === 'power' && E._powBy) {
+        const B = E._powBy, lg = x => Math.log(Math.max(1e-6, x || 0)), bp = { 'Supply': -lg(E.S && E.S.power) };
+        for (const [k, n] of [['homes', 'Homes on the mains'], ['works', 'Works on motors'], ['trams', 'Trams'], ['rail', 'Electric railways']]) if (B[k] > 0) bp[n] = lg(B[k]);
+        out.push({ key: 'short:' + g, cat: 'prices', label: GOODS[g].name, v: f < 0.9 ? 1 : 0, thr: 1, state: true, blackout: true, goodUp: false, fulfill: f, tab: 'market', parts: bp,
+          causeFmt: (d, k) => k === 'Supply' ? `the stations send out ${chgRatio(-d)} less` : `${k.toLowerCase()} draw ${chgRatio(d)} more`, causeSelf: true });
+        continue;
+      }
       out.push({ key: 'short:' + g, cat: 'prices', label: GOODS[g].name, v: f < 0.9 ? 1 : 0, thr: 1, state: true, goodUp: false, fulfill: f, tab: 'market', parts, causeFmt: chgPriceCause, causeSelf: true });
     }
 
@@ -209,6 +218,7 @@ function changeText(game, ms, a, entry) {
   const up = entry.d > 0, since = game.month - a.m > 1 ? ` since ${gameDate(game, a.m)}` : '';
   if (ms.state) {
     const pf = Math.round((ms.fulfill || 0) * 100);
+    if (ms.blackout) return up ? `Blackouts: the power stations meet only ${pf}% of the load; homes, trams and works go dark by turns.` : 'The lights are back on: the power stations meet the load again.';
     return up ? `Shortage of ${ms.label.toLowerCase()}: only ${pf}% of what people want to buy can be had.` : `The ${ms.label.toLowerCase()} shortage is over.`;
   }
   if (ms.emig) {
