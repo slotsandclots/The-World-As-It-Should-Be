@@ -46,8 +46,13 @@ function tickTradeFlows(game) {
     const g = GOOD_KEYS[gi];
     const wp = W.prices[g] || GOODS[g].base;
     const wpScale = wp / 1e6;
+    // Where the market shared a pool out pair by pair (wars, embargoes, blockades, agreements: embargo.js), its own
+    // pairs are who traded with whom; the proportional split below is only for pools it cleared whole.
+    const PP = typeof tradePairsNow === 'function' ? tradePairsNow(game, gi) : null;
+    if (PP && PP.bloc) for (const [s, b, q] of PP.bloc) add(s, b, gi, q, q * wpScale);
     // Bloc partners first: blocs trade internally before the world market.
     for (let bi = 0; bi < blocs.length; bi++) {
+      if (PP && PP.bloc && blocs[bi].members.some(id => PP.bloc.some(x => x[0] === id || x[1] === id))) continue;
       const members = blocs[bi].members;
       const ms = [];
       let X = 0;
@@ -67,6 +72,7 @@ function tickTradeFlows(game) {
       }
     }
     // The world market: what is left of each nation's trade.
+    if (PP && PP.world) { for (const [s, b, q] of PP.world) add(s, b, gi, q, q * wpScale); continue; }
     let X = 0, expLen = 0;
     for (let i = 0; i < na; i++) {
       const E = alive[i].econ;

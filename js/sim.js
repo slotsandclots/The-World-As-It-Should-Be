@@ -1309,7 +1309,8 @@ function tickDiplomacy(game) {
     // The foreign minister's embassies get treaties signed (cabinetFx, characters.js);
     // AI nations pay the same diplomatic costs and obey the same cooldowns (rule 6).
     const emb = c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1;
-    if (!c.trade.includes(o.id) && rel > 30 && !checkAction(game, c, tradeAct, o, { scope: 'diplo' }) && rng.chance(0.05 * emb)) {
+    // Agreements are signed where both sides sell the other a real share of their exports (embargo.js, dealAppeal).
+    if (!c.trade.includes(o.id) && rel > 30 && !checkAction(game, c, tradeAct, o, { scope: 'diplo' }) && rng.chance(0.05 * emb * (typeof dealAppeal === 'function' ? dealAppeal(game, c.id, o.id) : 1))) {
       payCost(c, tradeAct, o); recordActionWait(game, c, tradeAct, o, { scope: 'diplo' });
       c.trade.push(o.id); o.trade.push(c.id);
     }
@@ -1760,6 +1761,8 @@ const SYSTEMS = [
   { id: 'diplomacy', every: RHYTHM.MONTH, run: game => tickDiplomacy(game) },
   // Other nations ask for loans, arms, mediation, relief and alliances, or press claims (approaches.js).
   { id: 'approaches', every: RHYTHM.MONTH, run(game) { if (typeof tickApproaches === 'function') tickApproaches(game); } },
+  // Blockades by the side stronger at sea, the AI's embargoes declared and lifted (embargo.js); the markets read them.
+  { id: 'embargoes', every: RHYTHM.MONTH, run(game) { if (typeof tickEmbargoes === 'function') tickEmbargoes(game); } },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
   // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders,
@@ -2203,11 +2206,12 @@ const DIPLO_ACTIONS = registerActionTable('diplo', [
   },
   {
     id: 'trade', name: 'Propose Trade Agreement', money: 0.0005, wait: (game, c) => mandateWait(game, c, 12),
-    desc: 'Send a trade delegation (0.05% of GDP): boosts growth for both nations. Needs relations of 20 or more; once a year per partner.',
+    desc: 'Send a trade delegation (0.05% of GDP). Each side halves its tariff on the other\'s goods, so their buyers turn to each other\'s sellers and pay less for what they buy from each other; the treasuries give up that part of their tariff income. Needs relations of 20 or more; once a year per partner.',
     targetKey: t => t && t.id,
     check: (game, c, t) => (c.trade.includes(t.id) || atWarWith(game, c.id, t.id) ? 'hidden' : relation(game, c.id, t.id) < 20 ? 'Relations too low (need 20).' : null),
     run(game, c, t) {
-      const p = clamp((relation(game, c.id, t.id) - 10) / 40 * (c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1), 0.1, 0.95);
+      // They weigh it as AI nations weigh their own: by what each side sells the other (embargo.js, dealAppeal).
+      const p = clamp((relation(game, c.id, t.id) - 10) / 40 * (c.cabinet ? clamp(1 + cabinetFx(c).embassy, 0.3, 1.7) : 1) * Math.sqrt(typeof dealAppeal === 'function' ? dealAppeal(game, c.id, t.id) : 1), 0.1, 0.95);
       if (!game.rng.chance(p)) { addRel(game, c.id, t.id, -3); return `${t.name} declines our trade proposal.`; }
       c.trade.push(t.id); t.trade.push(c.id); addRel(game, c.id, t.id, 8);
       logNews(game, `${c.name} and ${t.name} sign a trade agreement.`, 'diplo', [c.id, t.id]);
@@ -2450,6 +2454,7 @@ function serializeGame(game) {
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
+    embargoes: game.embargoes && game.embargoes.length ? game.embargoes : undefined, blockades: game.blockades && game.blockades.length ? game.blockades : undefined,
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined,
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
@@ -2553,6 +2558,8 @@ function deserializeGame(str) {
     biz: d.biz || null,
   };
   if (d.bidRs != null) game.bidRs = d.bidRs;
+  if (d.embargoes) game.embargoes = d.embargoes;
+  if (d.blockades) game.blockades = d.blockades;
   if (d.removalRs != null) game.removalRs = d.removalRs;
   game.rng.setState(d.rng);
   if (d.week != null) game.week = d.week;

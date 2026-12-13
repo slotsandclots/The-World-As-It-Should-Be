@@ -1027,11 +1027,20 @@ Object.assign(UI, {
     const me = tradeOf(g, c.id), them = tradeOf(g, t.id);
     const out = me.to[t.id] || { v: 0, goods: {} }, inn = me.from[t.id] || { v: 0, goods: {} };
     const top = gs => goodsShares(gs) || '—';
-    if (!out.v && !inn.v) return `<div class="card small"><h3>Trade</h3><p class="muted">We do not trade with ${esc(t.name)}${t.trade.includes(c.id) ? '' : ': there is no trade agreement, and neither of us sells what the other buys on the world market'}.</p></div>`;
+    const held = typeof embargoesBy === 'function' ? embargoesBy(g, c.id).filter(e => e.on === t.id) : [];
+    if (!out.v && !inn.v) return `<div class="card small"><h3>Trade</h3><p class="muted">We do not trade with ${esc(t.name)}${atWarWith(g, c.id, t.id) ? ': we are at war' : held.length ? ': our embargo stops it' : t.trade.includes(c.id) ? '' : ': there is no trade agreement, and neither of us sells what the other buys on the world market'}.</p>${held.map(e => `<div class="es-row"><span>Our embargo: ${esc(GOODS[e.g].name.toLowerCase())}</span><span>${this.embargoBtns(c, g, t, e.g)}</span></div>`).join('')}</div>`;
     // Goods where one side relies on the other for a large share of its imports.
     const dep = (who, from) => Object.entries(from.goods).map(([k, v]) => [k, v / Math.max(1e-9, who.goodsIn[k] || 0)]).filter(x => x[1] >= 0.25).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, s]) => `${pct(s)} of ${esc(GOODS[GOOD_KEYS[k]].name.toLowerCase())}`).join(', ');
     const ours = dep(me, inn), theirs = dep(them, out);
-    return `<div class="card"><h3>Trade with ${esc(t.name)}</h3>
+    // Embargoes between us (embargo.js): what they cut off from us, and the goods we sell them, each with its buttons.
+    let emb = '';
+    if (typeof embargoesBy === 'function') {
+      const against = embargoesOn(g, c.id).filter(e => e.by === t.id);
+      if (against.length) emb += `<p class="small bad" style="margin:4px 0 0">They embargo ${against.map(e => esc(GOODS[e.g].name.toLowerCase())).join(', ')} to us.</p>`;
+      const gks = [...new Set(Object.entries(out.goods).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k]) => GOOD_KEYS[k]).concat(embargoesBy(g, c.id).filter(e => e.on === t.id).map(e => e.g)))];
+      if (gks.length && !atWarWith(g, c.id, t.id)) emb += `<div class="small" style="margin-top:6px"><b>Embargo what we sell them</b>${gks.map(gk => `<div class="es-row"><span>${goodIcon(gk, 13)} ${esc(GOODS[gk].name)}${out.goods[GOOD_KEYS.indexOf(gk)] ? ` <span class="muted">${fmtFlow(out.goods[GOOD_KEYS.indexOf(gk)])}/mo</span>` : ''}</span><span>${this.embargoBtns(c, g, t, gk)}</span></div>`).join('')}</div>`;
+    }
+    return `<div class="card"><h3>Trade with ${esc(t.name)}</h3>${emb}
       <div class="kv small"><span>We sell them</span><span>${fmtFlow(out.v)}/mo · ${pct(out.v / Math.max(1e-9, me.out))} of our exports</span></div>
       <div class="small muted" style="margin:-2px 0 4px">${top(out.goods)}</div>
       <div class="kv small"><span>We buy from them</span><span>${fmtFlow(inn.v)}/mo · ${pct(inn.v / Math.max(1e-9, me.in))} of our imports</span></div>

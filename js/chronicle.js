@@ -10,6 +10,7 @@
 // succession (a ruler's death and who follows), blocFounded, blocJoin (all members), blocLeave (the one who
 // left or was expelled, and the members), refugees (a flight across a border taken in) and borderClosed (turned back).
 // treatyBroken (a disarmament limit torn up: the one who rearms and those who set it).
+// embargo (a good cut off: the embargoer, then its target; d: { g, dir }; embargo.js).
 // Refugee records are written with the refugees' news, at most every six months for a flow.
 // Readers: `chronicleOf` filters the records; `memoryBetween` weighs what two nations did to each other by
 // size, age and kind (grievance or goodwill) (for the diplomatic memory of AI ambitions, item 20); the balance report counts them. The
@@ -49,12 +50,14 @@ const RECORD_MEMORY = {
   alliance: 1, blocJoin: 0.5, refugees: 0.3, blocLeave: -0.5, borderClosed: -0.6, treatyBroken: -0.8,
   // Land claimed where a native state's people live (colonize.js), and two nations racing for one province.
   colonized: -1, claimDispute: -0.5,
+  // An embargo (embargo.js): the nation that cut a good off, and its target.
+  embargo: -0.6,
 };
 // The nation a group record is about: the one who joined or left a bloc, or tore up a treaty (null: all alike).
 function recordPrincipal(r) {
   if (r.t === 'blocJoin') return r.d && r.d.joined != null ? r.d.joined : null;
   if (r.t === 'blocLeave') return r.d && r.d.left != null ? r.d.left : null;
-  if (r.t === 'treatyBroken') return r.a[0];
+  if (r.t === 'treatyBroken' || r.t === 'embargo') return r.a[0];
   return null;
 }
 function memoryBetween(game, a, b) {
@@ -94,6 +97,8 @@ const DIPLO_MEMORY_KINDS = {
   // Acts of diplomacy (approaches.js, sim.js): each names the nation that acted first.
   denounced: [-0.6, 4, true], rebelsCaught: [-1, 10, true], refusedCall: [-1, 10, true], tributePaid: [-0.8, 12, false],
   aid: [1, 10, false], loan: [1, 6, true], armsSent: [1, 8, true], mediated: [1, 8, true],
+  // A good cut off by embargo (embargo.js): a government's act, remembered for some years.
+  embargo: [-0.7, 6, true],
 };
 const DIPLO_MEMORY_LABELS = {
   war: 'the war', capitulation: 'a capitulation', annexation: 'a conquest', removal: 'the expulsion of their kin', civilWar: 'sides taken in a civil war',
@@ -101,7 +106,7 @@ const DIPLO_MEMORY_LABELS = {
   borderClosed: 'refugees turned back', treatyBroken: 'a broken treaty', alliance: 'an alliance', blocJoin: 'a bloc joined together',
   refugees: 'refugees sheltered', denounced: 'a public denunciation', rebelsCaught: 'rebels funded', refusedCall: 'a call to arms refused',
   tributePaid: 'tribute extorted', aid: 'famine relief', loan: 'a loan in hard times', armsSent: 'arms in wartime', mediated: 'a peace brokered',
-  colonized: 'the land of their kin taken', claimDispute: 'a race for the same land',
+  colonized: 'the land of their kin taken', claimDispute: 'a race for the same land', embargo: 'an embargo',
 };
 function memoryPrincipal(r) {
   if (r.t === 'default' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated'].includes(r.t)) return r.a[0];
