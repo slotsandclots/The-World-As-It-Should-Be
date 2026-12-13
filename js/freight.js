@@ -621,7 +621,9 @@ function tickFreight(game) {
       routeCache.set(rk, r);
     }
     if (r && P.a !== lo) {
-      // Routes are symmetric: reverse the port ends and strait order for the return direction.
+      // Routes are worked out once per pair, from the lower id's side, and reversed for the return direction. Where
+      // two ways by sea are equally long, the reversed one may name different straits than a route from this seller
+      // would (the strait shares and the drawn ships only; the economy never reads freight).
       r = { mode: r.mode, km: r.km, days: r.days, perTon: r.perTon, pa: r.pb, pb: r.pa, ch: r.ch.length > 1 ? r.ch.slice().reverse() : r.ch, seaKm: r.seaKm, landKm: r.landKm, railKm: r.railKm, roadKm: r.roadKm };
     }
     // A flow with no way to go (no land route and no port either side reaches) is counted, not drawn.

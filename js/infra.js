@@ -384,7 +384,8 @@ function reachDists(game, c, provs) {
 function lineTaxGain(game, c, p, kind, step, base, knownUnreached) {
   step = step || 1;
   if (!game || !c || p.owner !== c.id) return 0;
-  const provs = c._provs || game.world.provinces.filter(x => x.owner === c.id);
+  // c._provs is refreshed once a month: a province lost since then is no longer ours to cross or tax.
+  const provs = (c._provs || game.world.provinces).filter(x => x.owner === c.id);
   if (step > 0 && !knownUnreached && !provs.some(q => provReach(q) < 1)) return 0;
   base = base || reachDists(game, c, provs);
   const was = p[kind] || 0;
