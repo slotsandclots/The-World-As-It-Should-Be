@@ -2021,6 +2021,9 @@ function tickProduction(game, warmup) {
     if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g], 'colony');
     // Goods for refugees abroad and their carriage, already paid for by the treasury (refugees.js: aid in kind).
     if (E.aidBuy) { for (const g in E.aidBuy) if (E.aidBuy[g] > 0) buy(g, E.aidBuy[g]); E.aidBuy = null; }
+    // [freight hook, 14o step 2] The carriers' purchases for last month's trade (freight.js): the crews' and dockers'
+    // carriage, and the coal, oil and fodder their ships, trains and wagons burned, paid out of the carriage.
+    if (E.freightD) for (const g in E.freightD) E.D[g] += E.freightD[g] || 0;
     if (!warmup && E.stockBuy && E.statePool > 1000) {
       E.stockPending = E.stockPending || {};
       E.stockpile = E.stockpile || {};
@@ -2725,6 +2728,8 @@ function clearMarkets(game, alive) {
     fxPOf[id] = Math.sqrt(E.fxRel || E.fx || 1);
     sqKeep[id] = 1 - (E.importSqueeze || 0);
   }
+  // [freight hook, 14o step 2] Carriage between every pair of markets this week, at the carriers' prices (freight.js).
+  const FX = typeof freightBegin === 'function' ? freightBegin(game, alive) : null;
   for (let gi = 0; gi < GOOD_KEYS.length; gi++) {
     const g = GOOD_KEYS[gi];
     const base = GOODS[g].base;
@@ -2760,7 +2765,7 @@ function clearMarkets(game, alive) {
       }
     }
     let exportable = 0, need = 0, SS = 0, DD = 0;
-    const sellers = [];
+    const sellers = [], buyers = [];
     for (const c of alive) {
       const E = c.econ, id = c.id, r = res[id], banned = !!(E.exportBans && E.exportBans[g]);
       const S = r.S - r.exB, D = r.D - r.imB;
@@ -2769,8 +2774,11 @@ function clearMarkets(game, alive) {
       const wE = fxWE[id], wI = fxWI[id], op = E.cutOff && E.cutOff[g] ? 0 : 1;
       // A strong currency buys more abroad, but never more than the nation lacks.
       if (S > D) { if (!banned) { const cap = (S - D) * Math.min(1, (E.tauX ?? E.tau) * wE); exportable += cap; sellers.push([id, cap, fxExpPow[id]]); } }
-      else need += (D - S) * Math.min(1, E.tau * wI) * sqKeep[id] * op;
+      else { const w = (D - S) * Math.min(1, E.tau * wI) * sqKeep[id] * op; need += w; buyers.push([id, w]); }
     }
+    // [freight hook, 14o step 2] Carriage on the price leaves less wanted abroad, and sellers far from every buyer
+    // sell less; no way at all, no trade (freight.js, freightWeigh).
+    if (FX) ({ need, exportable } = freightWeigh(FX, gi, sellers, buyers, W.prices[g] || base));
     const traded = Math.min(exportable, need);
     const rI = need > 0 ? traded / need : 0;
     // Who sells, when the world wants less than is offered: buyers go first to the cheaper seller, a nation whose
@@ -2784,12 +2792,20 @@ function clearMarkets(game, alive) {
       const S2 = r.S - r.exB, D2 = r.D - r.imB;
       const wE = fxWE[id], wI = fxWI[id], op = E.cutOff && E.cutOff[g] ? 0 : 1;
       const ex = !banned && S2 > D2 ? (S2 - D2) * Math.min(1, (E.tauX ?? E.tau) * wE) * (sold[id] || 0) : 0;
-      const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * sqKeep[id] * op : 0;
+      const kp = FX ? FX.keep[id] : 1;
+      const im = D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * sqKeep[id] * op * kp : 0;
       // The imports it wants, before the foreign-currency cap (payments.js).
-      E.wantK += ((D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * op : 0) + (r.imBWant || 0)) * wp;
-      const avail = S - r.exB - ex + r.imB + im;
+      E.wantK += ((D2 > S2 ? (D2 - S2) * Math.min(1, E.tau * wI) * rI * op * kp : 0) + (r.imBWant || 0)) * wp;
       E.exports[g] = ex + r.exB; E.imports[g] = im + r.imB;
       E.blocEx[g] = r.exB; E.blocIm[g] = r.imB;
+    }
+    // [freight hook, 14o step 2] Who sells to whom, the carriage each buyer pays, the days its goods travel.
+    if (FX) freightAllocate(FX, g, gi, alive, res, blocs, wp);
+    for (const c of alive) {
+      const E = c.econ, id = c.id, r = res[id], S = E.S[g], D = E.D[g], op = E.cutOff && E.cutOff[g] ? 0 : 1;
+      const ex = E.exports[g] - r.exB, im = E.imports[g] - r.imB;
+      // Goods bought abroad arrive after their days on the way; until then they are in transit (freight.js).
+      const avail = S - r.exB - ex + (FX ? freightArrive(FX, c, g, im + r.imB) : r.imB + im);
       E.fulfill[g] = D > 0 ? Math.min(1, avail / D) : 1;
       // Firms hold a few months of inputs in stock, so a short month dents output gradually.
       E.fulfillS = E.fulfillS || {};
@@ -2801,12 +2817,14 @@ function clearMarkets(game, alive) {
       const tariff = tariffOf[id];
       // Imports cost more at home when the currency is weak, though only part of the fall reaches prices (payments.js).
       const fxP = fxPOf[id];
-      const wpEff = wp * (im > 0 ? 1 + tariff : 1) / fxP;
+      // [freight hook, 14o step 2] The buyer pays the world (or bloc) price plus the carriage on its lanes.
+      const [Lw, Lb] = FX ? freightLanded(FX, c, g, wp) : [0, 0];
+      const wpEff = (wp + Lw) * (im > 0 ? 1 + tariff : 1) / fxP;
       const b = blocOf[id];
       // A nation cut off from a good abroad pays what its own scarcity makes it worth, not the world's price.
       const tb = b && op ? BLOC_TYPES[b.type].openness * 0.6 : 0;
       const tw = op ? Math.min(E.tau, 0.9 - tb) : 0;
-      const target = Math.exp((1 - tw - tb) * Math.log(localT) + tw * Math.log(wpEff) + (b ? tb * Math.log(b.prices[g]) : 0));
+      const target = Math.exp((1 - tw - tb) * Math.log(localT) + tw * Math.log(wpEff) + (b ? tb * Math.log(b.prices[g] + Lb) : 0));
       // Price controls (4c step 7): the free price is followed underneath; above the fixed price, the shops sell at
       // the fixed price and the black market at the free one plus its premium.
       const pf = ((E.pFree && E.pFree[g]) || E.prices[g]) * pKeep + target * pSpeed;
@@ -2836,6 +2854,8 @@ function clearMarkets(game, alive) {
     E.tradeBalance = tb / 1e6;
     E.importWant = E.wantK / 1e6;
   }
+  // [freight hook, 14o step 2] Carriage settles: paid abroad, earned, the carriers' purchases booked (freight.js).
+  if (FX) freightClose(FX, game, alive);
 }
 
 // A good that is not traded abroad (the services, 14m step 1): each nation's market clears on its own.

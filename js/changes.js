@@ -63,7 +63,7 @@ function changeCauses(before, after, sign, fmt, goodUp) {
 
 const chgPts = d => fmtSigned(d, Math.abs(d) < 10 ? 1 : 0);
 const chgRatio = d => Math.round(Math.abs(Math.exp(d) - 1) * 100) + '%';
-// A price's causes are changes in logs: supply (negated, so a fall pushes the price up), demand, the world price.
+// A price's causes are changes in logs: supply (negated, so a fall pushes the price up), demand, the world price, freight.
 function chgPriceCause(d, k) { return k === 'Supply' ? `supply ${d > 0 ? 'down' : 'up'} ${chgRatio(-d)}` : `${k.toLowerCase()} ${d > 0 ? 'up' : 'down'} ${chgRatio(d)}`; }
 // A class's living standard: its income, the cost of what it buys (negated logs) and the share out of work (negated).
 function chgSolCause(d, k) {
@@ -162,6 +162,8 @@ function changeMeasures(game, c, C) {
       if (!(p > 0)) continue;
       const parts = { 'Supply': -Math.log(Math.max(1e-9, (E.S && E.S[g]) || 1e-9)), 'Demand': Math.log(Math.max(1e-9, (E.D && E.D[g]) || 1e-9)) };
       if (WM && WM.prices && WM.prices[g] > 0) parts['World price'] = Math.log(WM.prices[g]);
+      // Carriage on what we import of it (freight.js, 14o step 2): dearer freight, a dearer good at home.
+      parts['Freight'] = Math.log(1 + ((E.imports && E.imports[g] > 0 && E.landed && E.landed[g] && E.landed[g][1]) || 0));
       out.push({ key: 'price:' + g, cat: 'prices', label: `${GOODS[g].name}`, v: Math.log(p), thr: Math.log(1.12), goodUp: null, fmt: () => '$' + (p < 10 ? p.toFixed(2) : Math.round(p)), parts, causeFmt: chgPriceCause, causeSelf: true, tab: 'market', ratio: true });
       // A shortage is news the month it begins and the month it ends.
       const f = E.fulfill && E.fulfill[g] != null ? E.fulfill[g] : 1;

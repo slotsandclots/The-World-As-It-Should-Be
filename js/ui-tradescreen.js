@@ -111,19 +111,28 @@ Object.assign(UI, {
   // How our goods travel (real freight, 14o): each lane's way, distance, days and carriage, and the straits we pass.
   tsFreightHtml(c, g) {
     if (typeof freightOf !== 'function') return '';
-    const F = freightOf(g, c.id), provs = g.world.provinces, level = (g._freight && g._freight.level) || 1;
-    if (!F.out.length && !F.in.length) return '';
+    const F = freightOf(g, c.id), provs = g.world.provinces, E = c.econ, C = E.carriage;
+    if (!F.out.length && !F.in.length && !C) return '';
     const n = x => Math.round(x).toLocaleString('en-US');
     const way = L => L.mode === 'sea' ? `sea, ${esc(provs[L.pa].name)} → ${esc(provs[L.pb].name)}` : L.mode === 'rail' ? 'railway' : 'road';
     const row = (L, other) => {
-      const t = g.countries[other], perTon = L.perTon * level, share = L.v > 0 ? L.cost / L.v : 0;
-      return `<tr title="${esc(`${n(L.t)} tons a month; ${L.via && L.via.length ? 'through ' + L.via.join(', ') : 'no strait on the way'}`)}"><td>${swatch(t)} ${esc(t.name)}</td><td>${way(L)}</td><td class="num">${n(L.km)} km</td><td class="num">${Math.round(L.days)} d</td><td class="num">$${perTon.toFixed(perTon < 10 ? 1 : 0)}/t · ${Math.round(share * 100)}%</td></tr>`;
+      const t = g.countries[other], perTon = L.perTon, share = L.v > 0 ? L.cost / L.v : 0;
+      const by = (L.carriers || []).map(k => k === c.id ? 'ours' : g.countries[k] ? g.countries[k].name : '?').join(', ');
+      return `<tr title="${esc(`${n(L.t)} tons a month; ${L.via && L.via.length ? 'through ' + L.via.join(', ') : 'no strait on the way'}${by ? '; carried by ' + by : ''}`)}"><td>${swatch(t)} ${esc(t.name)}</td><td>${way(L)}</td><td class="num">${n(L.km)} km</td><td class="num">${Math.round(L.days)} d</td><td class="num">$${perTon.toFixed(perTon < 10 ? 1 : 0)}/t · ${Math.round(share * 100)}%</td></tr>`;
     };
     const table = (title, list, key) => list.length ? `<div class="gs-sub" style="margin-top:6px">${title}</div><table class="small ts-freight" style="width:100%;border-collapse:collapse"><tbody>${list.slice(0, 6).map(L => row(L, L[key])).join('')}</tbody></table>` : '';
     const st = F.straits.filter(s => s.share >= 0.02).slice(0, 5);
+    // What we pay for carriage on our imports and to whom, what our carriers earn abroad, and what is on the way to us.
+    let paid = '';
+    if (C && (C.paid > 0 || C.earned > 0)) {
+      const who = (C.by || []).filter(([, v]) => v > 0).slice(0, 4).map(([k, v]) => `${k === c.id ? 'our own carriers' : esc((g.countries[k] || {}).name || '?')} ${pct(C.paid > 0 ? v / C.paid : 0)}`).join(', ');
+      let atSea = 0;
+      for (const gk in E.transit || {}) atSea += (E.transit[gk] || 0) * ((g.worldMarket && g.worldMarket.prices[gk]) || GOODS[gk].base) / 1e6;
+      paid = `<p class="small" style="margin:2px 0 4px">We pay about ${fmtFlow(C.paid)} a month to carry our imports home${who ? ` (${who})` : ''}; ${fmtFlow(C.abroad)} of it goes abroad in foreign currency.${C.earned > 0 ? ` Our carriers earn ${fmtFlow(C.earned)} a month carrying others' goods.` : ''}${C.toll > 0 ? ` Rail tolls bring our line fund ${fmtFlow(C.toll)} a month.` : ''}${atSea > 0 ? ` Goods worth ${fmtFlow(atSea)} are on the way to us now.` : ''}</p>`;
+    }
     return `<div class="gs-box" style="margin-top:8px"><div class="gs-sub">How our goods travel</div>
-      <p class="small" style="margin:2px 0 4px">Carriage on our trade is about ${fmtFlow(F.cost)} a month, ${Math.round(F.v > 0 ? F.cost / F.v * 100 : 0)}% of what it carries, and the average consignment is ${Math.round(F.days)} days on the way.${st.length ? ` Our trade passes ${st.map(s => `${esc(s.name)} (${pct(s.share)})`).join(', ')}.` : ''}</p>
+      <p class="small" style="margin:2px 0 4px">Carriage on our trade is about ${fmtFlow(F.cost)} a month, ${Math.round(F.v > 0 ? F.cost / F.v * 100 : 0)}% of what it carries, and the average consignment is ${Math.round(F.days)} days on the way.${st.length ? ` Our trade passes ${st.map(s => `${esc(s.name)} (${pct(s.share)})`).join(', ')}.` : ''}</p>${paid}
       ${table('Our exports go', F.out, 'b')}${table('Our imports come', F.in, 'a')}
-      <p class="small muted gs-legend">Each lane goes the cheapest way for a ton: by railway, by road, or by sea between the ports each side reaches; the ships and trains on the map are these shipments. Carriage is a dollar cost a ton and its share of the goods' worth. It is recorded but not yet charged: prices do not include it yet.</p></div>`;
+      <p class="small muted gs-legend">Each lane goes the cheapest way for a ton: by railway, by road, or by sea between the ports each side reaches; the ships and trains on the map are these shipments. The buyer pays the carriage on top of the goods: its crews' and dockers' work, the coal, oil or fodder burned, and on railways the line's toll, each at the prices of the nation that carries it (at sea, the two ends' shipping by their ports). Far goods cost more at home, so buyers lean to nearer sellers. Hover a lane for who carries it.</p></div>`;
   },
 });

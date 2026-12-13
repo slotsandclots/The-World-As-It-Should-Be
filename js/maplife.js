@@ -366,7 +366,7 @@ function lifeShipmentTip(g, vh) {
   const perTon = L.perTon * ((Fr && Fr.level) || 1), share = sh.tons > 0 && vh.v > 0 ? perTon * sh.tons / (vh.v * 1e9) : 0;
   const many = vh.stride > 1 ? `One of about ${Math.round(vh.under)} shipments under way on this lane (${sh.n} a month); every ${vh.stride === 2 ? 'other' : lifeOrdinal(vh.stride)} one is drawn.` : `${sh.n} shipment${sh.n === 1 ? '' : 's'} a month on this lane.`;
   return `<b>${what}: ${esc(C(L.a).name)} → ${esc(C(L.b).name)}</b><br>${t(sh.tons)} t: ${cargo}${sh.cargo.length > 3 ? ' …' : ''}, worth ${fmtFlow(vh.v)}.<br>${where}<br>` +
-    `<span class="muted">${way}: ${Math.round(L.days)} days door to door. Carriage about $${perTon.toFixed(perTon < 10 ? 1 : 0)} a ton, ${Math.round(share * 100)}% of the cargo's worth (recorded, not yet in prices). ${many}</span>`;
+    `<span class="muted">${way}: ${Math.round(L.days)} days door to door. Carriage about $${perTon.toFixed(perTon < 10 ? 1 : 0)} a ton, ${Math.round(share * 100)}% of the cargo's worth, paid by the buyer to its carriers. ${many}</span>`;
 }
 
 const MapLife = {

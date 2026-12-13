@@ -1399,7 +1399,7 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
   // median of their averages over years 10–15). One nation's reading depends on its random path: a crisis or a
   // change of regime can carry it to 6–7% (the test once moved from seed to seed as other changes reshuffled
   // which one), but the middle of six is a property of the rule, not of one path.
-  const r = run(`(() => { const g = createGame('money2', { size: 'small', countries: 6 }); setPlayer(g, 0); const c = g.countries[0];
+  const r = run(`(() => { const g = createGame('money2', { size: 'small', countries: 6 }); setPlayer(g, 0);
     // Keep the central bank: a revolution can replace the monetary law, and then this would not test a central bank.
     // A target is met on average: one year's reading can be a slump's deflation, so take each year's from 10 to 15.
     const sum = {}, n = {};
@@ -1410,7 +1410,10 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     }
     const avgs = Object.keys(sum).filter(id => n[id] === 6).map(id => sum[id] / n[id]).sort((x, y) => x - y);
     const cb = avgs.length % 2 ? avgs[(avgs.length - 1) / 2] : (avgs[avgs.length / 2 - 1] + avgs[avgs.length / 2]) / 2;
-    // Switch to printing money and run a deficit.
+    // Switch to printing money and run a deficit, in the biggest nation still standing (the first may have been
+    // conquered on this world's path), played so that no AI policy undoes the printing.
+    const c = g.countries.filter(k => k.alive).sort((x, y) => y.pop - x.pop || x.id - y.id)[0];
+    setPlayer(g, c.id);
     c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; c.treasury = -c.gdpNom * 0.8;
     const debt0 = -c.treasury / c.gdpNom, pl0 = c.econ.pl;
     // Keep printing for the same reason: a regime that falls during the inflation brings its own monetary law
@@ -1418,7 +1421,7 @@ test('money: central banks hit their target, printing inflates and erodes debt, 
     let minWage = 2; for (let i = 0; i < 48; i++) { c.laws.monetary = 'state'; c.policy.moneyGrowth = 30; c.policy.monetize = true; tick(g); g.pending.length = 0; minWage = Math.min(minWage, c.econ.realWage); }
     const debt1 = -c.treasury / c.gdpNom, hot = inflationYoY(c);
     const h = deserializeGame(serializeGame(g));
-    return { cb, avgs, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[0].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
+    return { cb, avgs, hot, priceRise: c.econ.pl / pl0, debt0, debt1, minWage, kept: Math.abs(h.countries[c.id].econ.pl - c.econ.pl) < 1e-3 * c.econ.pl, bad: __sane(g) }; })()`);
   assert(r.avgs.length >= 3, 'enough nations survive to read a middle one: ' + JSON.stringify(r.avgs));
   assert(r.cb > -0.02 && r.cb < 0.06, 'central bank inflation off target (the middle nation, average of years 10–15): ' + r.cb + ' ' + JSON.stringify(r.avgs));
   assert(r.hot > 0.15 && r.priceRise > 1.5, "printing did not inflate: " + JSON.stringify(r));
@@ -2743,7 +2746,10 @@ test('notable figures come from the pops, publish works, and inventors speed res
     const c = g.countries[1]; c.revanchism = 0.6; c.warExhaustion = 0;
     const w = makeFigure(g, c, 'writer'); w.ideo = { econ: 0.4, auth: 0.8 }; w.renown = 60; c.figures.push(w);
     const shock0 = c.ideaShock.fascism || 0;
-    let grievance = 0; for (let i = 0; i < 20; i++) { publish(g, c, w); if (w.works[w.works.length - 1].theme === 'grievance') grievance++; }
+    // Sixty books, so the count does not hang on a few draws (the nation's slump or claims also earn their themes a share).
+    let grievance = 0; const themes = {};
+    for (let i = 0; i < 60; i++) { publish(g, c, w); const t = w.works[w.works.length - 1].theme; themes[t] = (themes[t] || 0) + 1; if (t === 'grievance') grievance++; }
+    const topTheme = Object.keys(themes).sort((a, b) => themes[b] - themes[a])[0];
     // An inventor in the field being researched adds research points.
     const P = g.countries[0]; ensureResearch(P); P.research.current = TECH_KEYS.find(id => techAvailable(P, id));
     P.figures = P.figures.filter(f => f.kind !== 'inventor');
@@ -2756,12 +2762,12 @@ test('notable figures come from the pops, publish works, and inventors speed res
     const pat = figureAction(g, wr.id, 'patronize'); const ban = figureAction(g, wr.id, 'ban');
     // Generals gain renown in battle.
     const gen = bestGeneral(P); const before = gen.renown || 0, wonBefore = gen.won || 0; for (let i = 0; i < 20; i++) battleFought(g, P.id, 1, true);
-    return { n: all.length, kinds: kinds.size, grievance, shock: (c.ideaShock.fascism || 0) - shock0, r0, r1, pat: pat.ok, ban: ban.ok, banned: !!wr.banned, genGain: (gen.renown || 0) - before, won: (gen.won || 0) - wonBefore,
+    return { n: all.length, kinds: kinds.size, grievance, topTheme, shock: (c.ideaShock.fascism || 0) - shock0, r0, r1, pat: pat.ok, ban: ban.ok, banned: !!wr.banned, genGain: (gen.renown || 0) - before, won: (gen.won || 0) - wonBefore,
       named: all.every(f => f.name && f.renown >= 0 && f.renown <= 100), hall: (g.hall || []).length >= 0, top: figuresOfTheAge(g, 5).length };
   })()`);
   assert(r.n > 0 && r.kinds >= 2, `figures: ${r.n} of ${r.kinds} kinds`);
   assert(r.named, 'figures need names and bounded renown');
-  assert(r.grievance >= 10, `a nationalist writer in a defeated nation should write grievance books (${r.grievance}/20)`);
+  assert(r.grievance >= 24 && r.topTheme === 'grievance', `a nationalist writer in a defeated nation should write grievance books above all (${r.grievance}/60, most: ${r.topTheme})`);
   assert(r.shock > 0.01, 'grievance literature should feed the fascist current');
   assert(r.r1 > r.r0 * 1.1, `a famous inventor should speed research (${r.r0.toFixed(2)} -> ${r.r1.toFixed(2)})`);
   assert(r.pat && r.ban && r.banned, 'patronage and bans should work under a licensed press');
@@ -3532,7 +3538,7 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
   assert(r.gpBuy === 0 || Math.abs(r.shares - 1) < 1e-9, 'partner shares for a good sum to 1');
 });
 
-test('real freight (14o step 1): every flow gets a way, distance, days and carriage, and the economy is unchanged', () => {
+test('real freight (14o step 1): every flow gets a way, distance, days and carriage, and the monthly lanes change nothing', () => {
   // (Great-power crises weigh trade from the flows, which the freight accounting does not touch; held off in
   // both runs all the same, as in the trade view's test.)
   const code = `(() => {
@@ -3545,7 +3551,7 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
   const withFreight = run(code);
   const B = loadGame(); B.run('tickFreight = null;');
   const without = B.run(code);
-  assert(withFreight.digest === without.digest, 'the game must come out identical with and without the freight accounting');
+  assert(withFreight.digest === without.digest, 'the game must come out identical with and without the monthly lanes (the market charges carriage itself)');
   const r = run(`(() => {
     const g = createGame('freight', { size: 'small', countries: 12, model: 'archipelago' }); setPlayer(g, 0);
     for (let i = 0; i < 30; i++) { tick(g); g.pending.length = 0; }
@@ -3586,6 +3592,66 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
   assert(!r.legsBad.length && r.legsOk > 0, 'the drawn way runs from market to market by the lane\'s mode: ' + r.legsBad.join('; '));
   assert(r.straits > 0 && r.shares, 'an archipelago\'s trade passes straits, each carrying a share of the world\'s trade: ' + r.straits);
   assert(r.share > 0 && r.share < 2 && r.days > 1 && r.days < 120, 'carriage and days are in a sane range: ' + [r.share, r.days]);
+});
+
+test('real freight (14o step 2): carriage is charged to the buyer, paid to real carriers, leans trade to nearer sellers, and goods wait in transit', () => {
+  const r = run(`(() => {
+    const g = createGame('freight2', { size: 'small', countries: 12, model: 'continents' }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const al = g.countries.filter(c => c.alive);
+    let paid = 0, abroad = 0, earned = 0, byOwn = 0, carriersBuy = 0, tolls = 0, net = 0, landedOk = 0, landedN = 0, transitV = 0, impV = 0, bad = [];
+    for (const c of al) {
+      const C = c.econ.carriage;
+      if (!C) continue;
+      paid += C.paid; abroad += C.abroad; earned += C.earned; tolls += C.toll; net += C.earned - C.abroad;
+      for (const [k, v] of C.by) if (k === c.id) byOwn += v;
+      if (c.econ.freightD) carriersBuy += c.econ.freightD.transport;
+      for (const gk of GOOD_KEYS) {
+        const im = c.econ.imports[gk] || 0, wp = g.worldMarket.prices[gk];
+        if (im > 0) { impV += im * wp; landedN++; const L = c.econ.landed && c.econ.landed[gk]; if (L && L[0] > 0 && L[1] > 0) landedOk++; }
+        if (c.econ.transit && c.econ.transit[gk] > 0) transitV += c.econ.transit[gk] * wp;
+      }
+    }
+    // Who sells to whom: the market's flows against the old even split of each pool (every buyer from every seller by
+    // its share of sales), carriage a ton at the same prices.
+    const R = freightRates(g), n = R.n, A = freightAllocOf(g);
+    const cost = (a, b) => { const r = R.pairs[a * n + b]; return r ? freightTonCost(g, r.parts) : null; };
+    let made = 0, madeT = 0, even = 0, evenT = 0;
+    const ex = {}, im = {};
+    for (const k in A) {
+      const [a, b, gi] = k.split(':').map(Number), q = A[k], t = q * freightTonsPerUnit(gi), f = cost(a, b);
+      if (f == null) { bad.push('no way ' + k); continue; }
+      made += t * f; madeT += t;
+      (ex[gi] = ex[gi] || {})[a] = (ex[gi][a] || 0) + q; (im[gi] = im[gi] || {})[b] = (im[gi][b] || 0) + q;
+    }
+    for (const gi in ex) {
+      const X = Object.values(ex[gi]).reduce((s, x) => s + x, 0);
+      for (const b in im[gi]) for (const a in ex[gi]) {
+        if (+a === +b) continue;
+        const q = im[gi][b] * ex[gi][a] / X, f = cost(+a, +b);
+        if (f == null) continue;
+        const t = q * freightTonsPerUnit(+gi); even += t * f; evenT += t;
+      }
+    }
+    // A buyer far from every seller wants nothing it cannot have carried; a seller no buyer can reach sells nothing.
+    const FX = { n: 2, ton: new Float64Array([-1, -1, -1, -1]), keep: new Float64Array(2) };
+    const cut = freightWeigh(FX, 0, [[0, 10, 1]], [[1, 5]], 20);
+    // Carriage dearer than the goods leaves less of them wanted than a short haul does.
+    const FY = { n: 3, ton: new Float64Array([-1, 0, 5, 0, -1, -1, 0, -1, -1]), keep: new Float64Array(3) };
+    freightWeigh(FY, GOOD_KEYS.indexOf('coal'), [[0, 10, 1]], [[1, 5], [2, 5]], GOODS.coal.base);
+    return { paid, abroad, earned, net, byOwn, carriersBuy, tolls, landedOk, landedN, transitV, impV, bad: bad.slice(0, 3), madeAvg: made / madeT, evenAvg: even / evenT,
+      cut: [cut.need, cut.exportable, FX.keep[1]], keepNear: FY.keep[1], keepFar: FY.keep[2], lanes: g._freight.lanes.length };
+  })()`);
+  assert(r.paid > 0 && r.earned > 0, 'carriage is paid and earned: ' + JSON.stringify(r));
+  assert(Math.abs(r.net) < 1e-9 + 1e-6 * r.paid, 'every dollar paid abroad for carriage is earned by a carrier abroad: ' + r.net);
+  assert(Math.abs(r.paid - r.abroad - r.byOwn) < 1e-6 * r.paid, 'what is not paid abroad is paid to our own carriers: ' + [r.paid, r.abroad, r.byOwn]);
+  assert(r.carriersBuy > 0, 'the carriers buy their crews’ work as carriage');
+  assert(!r.bad.length, 'every flow the market made has a way to go: ' + r.bad.join('; '));
+  assert(r.landedOk === r.landedN && r.landedN > 0, 'every import carries its freight into the price at home: ' + [r.landedOk, r.landedN]);
+  assert(r.transitV > 0 && r.transitV < r.impV * 4, 'goods bought abroad wait in transit, a few weeks of imports: ' + [r.transitV, r.impV]);
+  assert(r.madeAvg < r.evenAvg, 'buyers lean to sellers whose goods land cheaper: ' + [r.madeAvg, r.evenAvg]);
+  assert(r.cut[0] === 0 && r.cut[1] === 0 && r.cut[2] === 0, 'no way to go, no trade: ' + r.cut);
+  assert(r.keepNear === 1 && r.keepFar < 0.9, 'dear carriage leaves less wanted abroad, free carriage none: ' + [r.keepNear, r.keepFar]);
 });
 
 test('real freight: on a continent the drawn way follows the lane overland, by rail and road (regression: #396 flattened the links)', () => {
@@ -3821,7 +3887,8 @@ test('events audit: every event declares its kind, every option plays, and the s
   // story that breaks (its denial and its shutdown act on the papers), 318 of 321: the floor keeps a margin of
   // three for answers with chance outcomes and new events. With the services' people in politics (14m step 3) the
   // staged world shifted and 314 pass: the boom's "Ride it" (no effect by design) and the contraband freighter's two
-  // answers had counted only through incidental money changes in the staged month; no event changed.
+  // answers had counted only through incidental money changes in the staged month; no event changed. Real freight's
+  // carriage (14o step 2) leaves it at 314.
   assert(S.realShare >= 314 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 314 of 321)`);
   for (const id of ['armsPlea', 'mediation', 'commonThreat', 'famineAid', 'tributeDemand', 'knowHow', 'scandalBreaks']) {
     const r = rows.find(x => x.id === id);
