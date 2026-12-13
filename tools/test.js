@@ -1777,7 +1777,8 @@ test('refugee aid: a host sheltering many refugees appeals, and the world pays p
     g.wars.length = 0;
     const alive = g.countries.filter(c => c.alive);
     const H = alive[1], O = alive[2], D = alive[3], P = alive[0];
-    for (const o of alive) { o.refAppeal = null; o.refGive = null; o.refShare = 0; o.econ.reserves = Math.max(o.econ.reserves, o.gdp * 0.05); if (o.debt) o.debt.crisis = 0; for (const x of alive) if (x !== o) setRel(g, o.id, x.id, 30); }
+    // Gifts of money without strings (aid in kind and with terms have tests of their own).
+    for (const o of alive) { o.refAppeal = null; o.refGive = null; o.refAidKind = 'money'; o.refTerms = false; o.refShare = 0; o.econ.reserves = Math.max(o.econ.reserves, o.gdp * 0.05); if (o.debt) o.debt.crisis = 0; for (const x of alive) if (x !== o) setRel(g, o.id, x.id, 30); }
     // Refugees from O sheltered in one of H's provinces: 5% of H's people.
     const p = g.world.provinces.find(q => q.owner === H.id && (q.pops.laborers || 0) > 10);
     const n = H.pop * 0.05;
@@ -1810,6 +1811,128 @@ test('refugee aid: a host sheltering many refugees appeals, and the world pays p
   assert(!r.pGave, 'a country that refuses appeals should give nothing');
   assert(r.noAppeal, 'a host that does not appeal should get nothing');
   assert(r.news, 'the appeal should make the news');
+});
+
+// A world with a host sheltering refugees from O, one donor D answering, and everyone else silent.
+const AID_SETUP = `
+    const g = createGame('aid2', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    g.wars.length = 0;
+    const alive = g.countries.filter(c => c.alive);
+    const H = alive[1], O = alive[2], D = alive.find(c => c !== H && c !== O && c.id !== g.player && c.culture !== O.culture) || alive[3];
+    for (const c of [H, O, D]) c.allies = (c.allies || []).filter(id => id !== H.id && id !== O.id && id !== D.id);
+    for (const o of alive) { o.refAppeal = null; o.refGive = false; o.refAidKind = null; o.refTerms = false; o.refTermsOk = null; o.refShare = 0; o.econ.reserves = Math.max(o.econ.reserves, o.gdp * 0.05); if (o.debt) o.debt.crisis = 0; for (const x of alive) if (x !== o) setRel(g, o.id, x.id, 30); }
+    D.refGive = true;
+    const p = g.world.provinces.find(q => q.owner === H.id && (q.pops.laborers || 0) > 10);
+    const home = g.world.provinces.find(q => q.owner === O.id && (q.pops.laborers || 0) > 10);
+    const n = H.pop * 0.05;
+    p.refugees = { [home.id]: [n, O.id] };
+    H.refHosted = n; H.refShare = 0.05;
+`;
+
+test('refugee aid in kind: grain and clothing leave the donor\'s stockpile and market and reach the camps', () => {
+  const r = run(`(() => {${AID_SETUP}
+    D.refAidKind = 'goods';
+    D.econ.stockpile = D.econ.stockpile || {}; D.econ.stockpile.grain = 5;
+    const tD = D.treasury, resD = D.econ.reserves, resH = H.econ.reserves, w0 = p.wealth.laborers;
+    D.econ.aidBuy = null; H.econ.aidIn = null;
+    tickRefugeeAid(g);
+    const A = H.refAid, P = (H.refPledges || [])[0], left0 = P ? P.left : null;
+    const buy = Object.assign({}, D.econ.aidBuy), got = Object.assign({}, H.econ.aidIn);
+    // Next month's market: the donor buys the grain, the host's market gets it.
+    tickProduction(g, false);
+    const govGrain = D.econ.govQ.grain, relQ = H.econ._relQ.grain || 0, relCl = H.econ._relQ.clothes || 0;
+    const firstBought = buy.grain / D.econ.prices.grain;
+    // The rest of the year, month by month.
+    let months = 1;
+    for (let i = 0; i < 20 && H.refPledges && H.refPledges.length; i++) { tickRefugeePledges(g); months++; }
+    return { got: A.got, kind: A.donors[0] && A.donors[0][2], pledge: !!P, left: left0,
+      stock: D.econ.stockpile.grain, buyGrain: buy.grain || 0, buyClothes: buy.clothes || 0, buyCarry: buy.transport || 0,
+      inGrain: got.grain || 0, inClothes: got.clothes || 0, govGrain, firstBought, relQ, relCl,
+      dPaid: D.treasury < tD, resD: D.econ.reserves === resD, resH: H.econ.reserves === resH,
+      wealth: p.wealth.laborers > w0, months, paid: P ? P.paid : 0, amt: P ? P.amt : 0,
+      news: g.log.slice(-40).some(l => /in grain and clothing/.test(l.text)), sane: __sane(g) };
+  })()`);
+  assert(r.got > 0 && r.kind === 'goods' && r.pledge, `the donor should pledge goods (${r.got}, ${r.kind})`);
+  assert(r.left === 11, `the first month should be delivered at once, eleven to come (${r.left})`);
+  assert(r.stock === 0, `the grain should come from the donor's stockpile first (${r.stock} left)`);
+  assert(r.buyGrain > 0 && r.buyClothes > 0 && r.buyCarry > 0, 'the rest should be bought on the donor\'s market, with the carriage');
+  assert(r.govGrain >= r.firstBought * 0.99, `the grain bought should be demand on the donor's market (${r.govGrain} vs ${r.firstBought})`);
+  assert(r.inGrain > 0 && r.inClothes > 0 && r.relQ >= r.inGrain * 0.99 && r.relCl > 0, 'the goods should arrive on the host\'s market, made by no firm there');
+  assert(r.dPaid && r.resD && r.resH, 'goods are paid from the donor\'s treasury in its own money: no foreign reserves move');
+  assert(r.wealth, 'the goods should reach the refugees as their rations');
+  assert(r.months === 12 && Math.abs(r.paid - r.amt) < r.amt * 0.5, `the gift should be shipped over a year (${r.months} months, ${r.paid} of ${r.amt})`);
+  assert(r.news, 'the news should say the aid came as goods');
+  assert(r.sane.length === 0, r.sane.join(', '));
+});
+
+test('refugee aid with terms: accepted terms bind the host, broken terms stop the aid, refused terms cost the gift', () => {
+  const r = run(`(() => {${AID_SETUP}
+    const out = {};
+    // 1. A donor whose own door is shut asks the host to keep its border open; the host takes it.
+    D.refTerms = null; D.refAidKind = 'money'; setRefugeeStance(g, D, 'close');
+    H.refTermsOk = true; H.refugeeStance = 'kin'; H.refugeeStanceUntil = g.month + 3;
+    tickRefugeeAid(g);
+    const P = (H.refPledges || [])[0];
+    out.terms = P && P.t; out.admit = refugeeStance(g, H) === 'admit';
+    // Breaking it (closing the border) stops the aid, and the donor remembers.
+    const rel0 = relation(g, D.id, H.id);
+    setRefugeeStance(g, H, 'close');
+    tickRefugeePledges(g);
+    out.stopped = !(H.refPledges || []).length; out.relBroken = relation(g, D.id, H.id) < rel0 - 5;
+    out.broken = chronicleOf(g, { t: 'aidBroken' }).some(x => x.a[0] === H.id && x.a[1] === D.id);
+    // 2. Refused: no gift, and some goodwill lost.
+    setRefugeeStance(g, H, 'auto'); H.refTermsOk = false; H.refPledges = [];
+    const tD = D.treasury, rel1 = relation(g, D.id, H.id);
+    tickRefugeeAid(g);
+    out.refusedGot = H.refAid.got; out.refusedList = (H.refAid.refused || []).some(([id, t]) => id === D.id && t === 'open');
+    out.refusedPaid = D.treasury < tD - 1e-9; out.relRefused = relation(g, D.id, H.id) < rel1;
+    out.refusedRec = chronicleOf(g, { t: 'aidRefused' }).length > 0;
+    // 3. The country they fled offers aid to send them home; taken, they stop settling and go home faster.
+    D.refGive = false; O.refGive = true; O.refTerms = null; O.refAidKind = 'money'; H.refTermsOk = null;
+    H.econ.unemployment = 0.05;
+    tickRefugeeAid(g);
+    out.homeTerms = (H.refPledges || []).some(x => x.d === O.id && x.t === 'home'); out.sent = refugeesSentHome(g, H, O.id);
+    const rec = p.refugees[home.id], n0 = rec[0] = 2000;
+    refugeesReturn(g, {}); const goneSent = n0 - (p.refugees[home.id] ? p.refugees[home.id][0] : 0);
+    delete H.refHome; p.refugees[home.id] = [n0, O.id];
+    refugeesReturn(g, {}); const goneFree = n0 - (p.refugees[home.id] ? p.refugees[home.id][0] : 0);
+    out.goneSent = goneSent; out.goneFree = goneFree;
+    // 4. An enemy of the country they fled asks the host to condemn it.
+    O.refGive = false; D.refGive = true; H.refPledges = [];
+    setRel(g, D.id, O.id, -60); setRel(g, H.id, O.id, 10); O.army = 1; H.army = Math.max(H.army, 1000);
+    const relHO = relation(g, H.id, O.id);
+    tickRefugeeAid(g);
+    out.condemn = (H.refPledges || []).some(x => x.d === D.id && x.t === 'condemn');
+    out.relHO = relation(g, H.id, O.id) < relHO - 20;
+    out.denounced = chronicleOf(g, { t: 'denounced' }).some(x => x.a[0] === H.id && x.a[1] === O.id);
+    out.sane = __sane(g);
+    return out;
+  })()`);
+  assert(r.terms === 'open' && r.admit, `a donor with a shut door should ask the host to keep its border open, and the host taking it should admit (${r.terms}, ${r.admit})`);
+  assert(r.stopped && r.relBroken && r.broken, 'closing the border against the terms should stop the aid and be remembered');
+  assert(r.refusedGot === 0 && r.refusedList && !r.refusedPaid, 'a host that refuses the terms should get nothing, and the donor pay nothing');
+  assert(r.relRefused && r.refusedRec, 'a refusal should cost some goodwill and be remembered');
+  assert(r.homeTerms && r.sent, 'the country the refugees fled should offer aid to send them home, and the host take it');
+  assert(r.goneSent > r.goneFree * 1.3, `refugees bound for home should go home faster and not settle (${r.goneSent} vs ${r.goneFree})`);
+  assert(r.condemn && r.relHO && r.denounced, 'an enemy of the country they fled should ask for a condemnation, and the host making it should pay in relations with it');
+  assert(r.sane.length === 0, r.sane.join(', '));
+});
+
+test('refugee aid: a save keeps gifts under way and their terms, and an old save without them loads', () => {
+  const r = run(`(() => {${AID_SETUP}
+    D.refAidKind = 'goods'; D.refTerms = null; setRefugeeStance(g, D, 'close'); H.refTermsOk = true;
+    tickRefugeeAid(g);
+    const h = deserializeGame(serializeGame(g)), H2 = h.countries[H.id];
+    const P = (H2.refPledges || [])[0];
+    const old = JSON.parse(serializeGame(g));
+    for (const c of old.countries) { delete c.refPledges; delete c.refHome; delete c.refAidKind; delete c.refTerms; delete c.refTermsOk; if (c.econ) { delete c.econ.aidIn; delete c.econ.aidBuy; } }
+    const o = deserializeGame(JSON.stringify(old));
+    for (let i = 0; i < 2; i++) { tick(o); o.pending.length = 0; }
+    return { kept: !!P && P.k === 'goods' && P.t === 'open' && P.left === 11, aidIn: !!(H2.econ.aidIn && H2.econ.aidIn.grain > 0), oldOk: __sane(o).length === 0 };
+  })()`);
+  assert(r.kept && r.aidIn, 'a save should keep the gift under way, its terms and the goods in transit');
+  assert(r.oldOk, 'a save from before aid in kind should load and run');
 });
 
 test('famine: hunger builds into mass death and flight; relief costs the treasury or the owners; it ends and is remembered', () => {
@@ -5869,13 +5992,13 @@ test('a snapshot gives the page a copy of the game that matches it and steps on 
     let setRefused = false;
     try { snapshotGame(A); } catch (e) { setRefused = /Set or Map/.test(e.message); }
     delete A.__set;
-    // The private random streams (families, firms, regime bids, removals) travel too: a copy that opened its
+    // The private random streams (families, firms, regime bids, removals, crises) travel too: a copy that opened its
     // own long ago draws what the game draws, and a save made from the copy is the game's save.
     const C = gameFromStatic(structuredClone(worldStatic(A)), structuredClone(snapshotGame(A)));
-    const names = ['_kinRng', '_firmRng', '_bidRng', '_removalRng'];
-    kinRng(C); firmRng(C); bidRng(C); removalRng(C);
+    const names = ['_kinRng', '_firmRng', '_bidRng', '_removalRng', '_crisisRng'];
+    kinRng(C); firmRng(C); bidRng(C); removalRng(C); crisisRng(C);
     for (let i = 0; i < 24; i++) { tick(A); A.pending.length = 0; }
-    kinRng(A).int(0, 9); firmRng(A).int(0, 9); bidChance(A, 0.5); removalChance(A, 0.5);
+    kinRng(A).int(0, 9); firmRng(A).int(0, 9); bidChance(A, 0.5); removalChance(A, 0.5); crisisChance(A, 0.5);
     const stale = names.some(k => C[k].getState() !== A[k].getState());
     applySnapshot(C, structuredClone(snapshotGame(A)));
     const streams = names.every(k => C[k] && C[k].getState() === A[k].getState());
@@ -8503,7 +8626,8 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
     for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
     const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
     // An army cut below the men abroad takes them from the expeditions and garrisons alike.
-    const big = g.countries.filter(x => x.alive && colonialMen(x) > 100).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
+    // (Whoever has the most men abroad: which nations are still colonizing by now depends on the world's history.)
+    const big = g.countries.filter(x => x.alive && colonialMen(x) > 0).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
     let fits = null;
     if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
     return { quiet, ok: res.ok, msg: res.msg, again: again.ok, men: plan.men, lightMen: light.men, farWhy, weaker: str1 < str0, paid: tr0 - tr1, cost: plan.cost / 1e6,
@@ -8531,6 +8655,138 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
   assert(r.stopped, 'no supplies are bought once nothing is abroad');
   assert(r.fits === true, 'the men abroad never outnumber the army');
   assert(!r.sane.length, 'sane: ' + r.sane.slice(0, 3).join(', '));
+});
+
+test('great-power crises (16b): a crisis arises from kin and debts, sides follow stakes, each ending does what it should', () => {
+  const r = run(`(() => {
+    const out = {};
+    // A world with economies and trade running, then a stage set by hand: two great powers and a smaller nation.
+    const base = () => {
+      const g = createGame('gpc1', { size: 'small', countries: 10 }); ensurePeoples(g); tickPeoples(g);
+      for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+      g.wars = []; g.truces = {}; g.crises = []; g.player = -1;
+      for (const c of g.countries) { if (!c.alive) continue; c.allies = []; c.overlord = null; c.stability = 60; c.monthsInRegime = 24; }
+      g.blocs = [];
+      g._gp = null;
+      const gp = greatPowers(g), C = g.countries[gp[0]], D = g.countries[gp[1]], G = g.countries[gp[2]];
+      const X = g.countries.find(o => o.alive && !gp.includes(o.id) && provincesOf(g, o.id).length >= 3);
+      // C's people live in two of X's provinces (a nationalist claim).
+      const xp = provincesOf(g, X.id).filter(p => p.id !== X.capital).slice(0, 2);
+      for (const p of xp) p.cult = { [C.culture]: 0.7, [X.culture]: 0.3 };
+      C.claims = xp.map(p => p.id);
+      for (const o of [C, D, G, X]) for (const q of [C, D, G, X]) if (o !== q) setRel(g, o.id, q.id, 0);
+      return { g, C, D, G, X, xp };
+    };
+    // 1. Causes: the kin claim is a grievance; persecution makes it worse; a default owed to C is one too.
+    { const { g, C, X, xp } = base();
+      const k = crisisGrievance(g, C, X); out.kin = k && k.cause; out.kinProvs = k && k.provs.length === xp.length;
+      X.laws.citizenship = 'persecution'; out.persecutedMore = crisisGrievance(g, C, X).w > k.w;
+      C.claims = []; out.none = crisisGrievance(g, C, X) === null;
+      chronicle(g, 'default', [X.id, C.id], 0.5, { haircut: 0.5 }); const d = crisisGrievance(g, C, X); out.debt = d && d.cause; }
+    // 2. No crisis without a protector: nobody stands behind X.
+    { const { g, C, X } = base(); out.noProtector = findProtector(g, C, X, 'kin') === null; }
+    // 3. Sides follow stakes: D allied to X protects it; G allied to C stands with C; a lender of X sides by the cause.
+    { const { g, C, D, G, X } = base();
+      D.allies.push(X.id); X.allies.push(D.id); G.allies.push(C.id); C.allies.push(G.id);
+      const P = findProtector(g, C, X, 'kin'); out.protector = P && P.G.id === D.id;
+      X.extDebt = X.extDebt || {}; X.extDebt[G.id] = X.gdp * 0.05;
+      out.lenderKin = crisisStakes(g, G, C, X, D, 'kin').b.why.some(w => /owes it/.test(w));
+      out.lenderDebt = crisisStakes(g, G, C, X, D, 'debt').a.why.some(w => /owes it/.test(w));
+      delete X.extDebt[G.id];
+      const memC = memoryRelation(g, G.id, C.id), memD = memoryRelation(g, G.id, D.id);
+      const cr = openCrisis(g, C, X, D, crisisGrievance(g, C, X));
+      out.opened = !!cr && g.crises.length === 1; out.sideA = cr.a.includes(G.id); out.sideB = cr.b.includes(D.id) && cr.b.includes(X.id);
+      out.stakeWhy = cr.stakes[G.id] && cr.stakes[G.id].why.some(w => /allied to/.test(w));
+      out.records = ['powerCrisis', 'stoodBy', 'stoodAgainst'].every(t => chronicleOf(g, { t }).length > 0);
+      out.memory = memoryRelation(g, G.id, C.id) > memC && memoryRelation(g, G.id, D.id) < memD;
+      // The same rules for AI choices: a much stronger side stands firm at the deadline, a much weaker one does not.
+      { cr.end = null;
+        cr.final = true; const army = (c, k) => { c.army *= k; };
+        army(C, 20); for (const id of cr.b) army(g.countries[id], 0.05);
+        const vA = crisisValues(g, cr, C.id), vB = crisisValues(g, cr, D.id);
+        out.strongFirm = vA.firm > vA.back && vA.firm > vA.confer; out.weakNotFirm = vB.firm < Math.max(vB.confer, vB.back);
+        army(C, 1 / 20); for (const id of cr.b) army(g.countries[id], 20);
+        // Weak, a conference would give it nothing: it counts the face that costs, which a strong challenger does not.
+        army(C, 0.05); out.emptyConfDear = crisisValues(g, cr, C.id).parts.face > 0 && crisisFace(g, cr, 'a') === 1; army(C, 20);
+        // Having stood firm twice in public, backing down costs it more.
+        const b0 = crisisValues(g, cr, C.id).back; cr.stands = { [C.id]: 2 }; out.tiedHands = crisisValues(g, cr, C.id).back < b0; cr.stands = {};
+      }
+      // Saves keep the crisis and its random stream; a save from before crises loads with none.
+      const sv = deserializeGame(serializeGame(g)); out.saved = sv.crises.length === 1 && sv.crises[0].a.join() === cr.a.join() && sv.crisisRs === g.crisisRs;
+      const old = JSON.parse(serializeGame(g)); delete old.crises; delete old.crisisRs; delete old.nextCrisisId; out.oldSave = deserializeGame(JSON.stringify(old)).crises.length === 0;
+    }
+    // 4. Endings. A conference settles by strength: the stronger challenger takes the land where its people live, and five years of truce bind the sides.
+    { const { g, C, D, X, xp } = base(); D.allies.push(X.id); X.allies.push(D.id);
+      const cr = openCrisis(g, C, X, D, crisisGrievance(g, C, X)); C.army *= 20;
+      // Weaker, it would get autonomy for its people, and weaker still nothing.
+      out.autonomy = crisisTerms(g, cr, 0.5).kind; out.nothing = crisisTerms(g, cr, 0.2).kind;
+      const legD = D.legitimacy, legC = C.legitimacy;
+      cr.end = null; cr.choice = { [C.id]: 'confer', [D.id]: 'confer' }; cr.next = g.month; cr.final = false; settleStage(g, cr);
+      // The protector gave its client's land away: it loses face at home, less than in a back-down, and no back-down is recorded.
+      out.confFace = D.legitimacy < legD && C.legitimacy >= legC && chronicleOf(g, { t: 'backDown' }).length === 0;
+      out.conf = cr.outcome; out.confCede = cr.terms.kind === 'cede' && xp.every(p => p.owner === C.id);
+      out.confTruce = hasTruce(g, C.id, D.id) && hasTruce(g, C.id, X.id); out.cededRec = chronicleOf(g, { t: 'ceded' }).length === 1;
+    }
+    // A back-down by the protector: it is humiliated and remembered as having abandoned its client, who gives way alone.
+    { const { g, C, D, X, xp } = base(); D.allies.push(X.id); X.allies.push(D.id);
+      const cr = openCrisis(g, C, X, D, crisisGrievance(g, C, X)); cr.end = null;
+      const leg = D.legitimacy;
+      cr.choice = { [C.id]: 'firm', [D.id]: 'back' }; cr.next = g.month; settleStage(g, cr);
+      out.backB = cr.outcome === 'backDown' && cr.by === D.id; out.backBLeg = D.legitimacy < leg; out.backBWound = D.wound && D.wound.by.includes(C.id);
+      out.backBLand = xp.some(p => p.owner === C.id) || cr.terms.kind === 'autonomy';
+      out.abandoned = chronicleOf(g, { t: 'abandoned' }).length === 1 && memoryRelation(g, D.id, X.id) < 0; }
+    // A back-down by the challenger: the demand is dropped, a free press makes it dearer, and it may not attack the object for a while.
+    { const run1 = press => { const { g, C, D, X, xp } = base(); D.allies.push(X.id); X.allies.push(D.id); C.laws.press = press;
+        const cr = openCrisis(g, C, X, D, crisisGrievance(g, C, X)); cr.end = null; C.legitimacy = 60;
+        cr.choice = { [C.id]: 'back', [D.id]: 'firm' }; cr.next = g.month; settleStage(g, cr);
+        return { ok: cr.outcome === 'backDown' && cr.by === C.id && xp.every(p => p.owner === X.id) && hasTruce(g, C.id, X.id), lost: 60 - C.legitimacy }; };
+      const free = run1('free'), banned = run1('banned');
+      out.backA = free.ok; out.pressCost = free.lost > banned.lost && banned.lost > 0; }
+    // War: the challenger declares war on the object and the powers that took sides are in it from the start.
+    { const { g, C, D, G, X } = base(); D.allies.push(X.id); X.allies.push(D.id); G.allies.push(C.id); C.allies.push(G.id);
+      const cr = openCrisis(g, C, X, D, crisisGrievance(g, C, X)); cr.end = null;
+      cr.choice = { [C.id]: 'firm', [D.id]: 'firm' }; cr.final = true; cr.next = g.month; settleStage(g, cr);
+      const w = g.wars.find(x => x.id === cr.war);
+      out.war = cr.outcome === 'war' && !!w && w.a.includes(C.id) && w.a.includes(G.id) && w.b.includes(X.id) && w.b.includes(D.id) && w.crisis === cr.id; }
+    // The player: as the protector they are asked at each stage, and the stage waits for their answer.
+    { const { g, C, D, X } = base(); D.allies.push(X.id); X.allies.push(D.id); g.player = D.id;
+      const cr = openCrisis(g, C, X, D, crisisGrievance(g, C, X)); cr.end = null;
+      out.asked = g.pending.some(p => p.type === 'powerCrisis' && p.role === 'lead' && p.crisis === cr.id);
+      g.month = cr.next; tickCrisis(g, cr); out.waits = cr.end == null && cr.stage === 0;
+      const item = g.pending.find(p => p.type === 'powerCrisis' && p.role === 'lead');
+      cr.choice[C.id] = 'confer'; cr.heat = 80; resolveCrisisChoice(g, item, 'confer'); out.playerConf = cr.outcome === 'conference'; }
+    // The player as a challenger who lets the grievance rest is not asked about it again for a while.
+    { const { g, C, D, X } = base(); D.allies.push(X.id); X.allies.push(D.id); g.player = C.id;
+      // A bold challenger, so that it would be asked often.
+      C.revanchism = 0.6; C.army = Math.max(C.army, (X.army + D.army) * 3);
+      const asks = () => { let n = 0; for (let i = 0; i < 60; i++) { g.pending.length = 0; offerPlayerDemand(g, C); n += g.pending.some(p => p.type === 'powerCrisis' && p.object === X.id) ? 1 : 0; } return n; };
+      out.restBefore = asks();
+      resolveCrisisChoice(g, { type: 'powerCrisis', role: 'demand', object: X.id, protector: D.id, cause: 'kin' }, 'rest');
+      out.restQuiet = asks() === 0;
+      g.month += GPCRISIS.REST; out.restAgain = asks() > 0; }
+    return out;
+  })()`);
+  assert(r.kin === 'kin' && r.kinProvs, 'kin across the border is a grievance: ' + JSON.stringify(r));
+  assert(r.persecutedMore, 'persecution makes the kin grievance weigh more');
+  assert(r.none, 'no claim, no default: no grievance');
+  assert(r.debt === 'debt', 'a default owed to a great power is a grievance');
+  assert(r.noProtector, 'with no power behind the smaller nation, there is no crisis');
+  assert(r.protector, 'an ally of the smaller nation stands behind it');
+  assert(r.lenderKin && r.lenderDebt, 'a lender wants its debtor whole in a kin dispute, and paid in a debt dispute');
+  assert(r.opened && r.sideA && r.sideB && r.stakeWhy, 'sides follow alliances, with the reasons kept: ' + JSON.stringify(r));
+  assert(r.records && r.memory, 'the sides taken are in the chronicle and diplomatic memory reads them');
+  assert(r.strongFirm && r.weakNotFirm, 'a much stronger side stands firm at the deadline, a much weaker one does not');
+  assert(r.saved && r.oldSave, 'saves keep crises; old saves load with none');
+  assert(r.restBefore > 0 && r.restQuiet && r.restAgain, 'a grievance the player lets rest is not raised again until the quiet years are over: ' + JSON.stringify(r));
+  assert(r.conf === 'conference' && r.confCede && r.confTruce && r.cededRec, 'a conference gives the stronger challenger the land where its people live and binds the sides to peace: ' + JSON.stringify(r));
+  assert(r.autonomy === 'autonomy' && r.nothing === 'none', 'weaker, autonomy; weaker still, nothing');
+  assert(r.confFace, 'a conference that gives a side little costs it face at home, though no back-down is recorded: ' + JSON.stringify(r));
+  assert(r.tiedHands, 'standing firm in public makes a later back-down dearer: ' + JSON.stringify(r));
+  assert(r.emptyConfDear, 'a weak challenger counts the face a conference that gives it nothing would cost: ' + JSON.stringify(r));
+  assert(r.backB && r.backBLeg && r.backBWound && r.backBLand && r.abandoned, 'a protector that backs down pays for it and its client gives way: ' + JSON.stringify(r));
+  assert(r.backA && r.pressCost, 'a challenger that backs down drops its demand, and a free press makes it dearer: ' + JSON.stringify(r));
+  assert(r.war, 'war: both coalitions formed from the start');
+  assert(r.asked && r.waits && r.playerConf, 'the player leads their side: asked, waited for, and their choice counts');
 });
 
 test('social-reform laws, step 2: health care and schooling set floors, who is cared for and how far literacy can reach', () => {
