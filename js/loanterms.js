@@ -225,7 +225,6 @@ function payLoan(game, r, A, B) {
   }
   if (r.rx != null) {
     r.rx = Math.max(0, r.rx - paid);
-    if (EA) EA.customsTaken = (EA.customsTaken || 0) + paid;
     if (r.rx <= 1e-6) {
       logNews(game, `The ${B.adj || B.name} agents hand back the customs houses of ${A.name}: the debt is paid.`, 'diplo', [A.id, B.id]);
       if (A.id === game.player) toastPlayer(game, `Our customs are ours again: ${B.name}'s receivership has collected what we owed.`, 'good');
@@ -399,7 +398,7 @@ function loanLine(game, r, side) {
   const owed = loanOwedW(game, r) * ltPl(side === 'owe' ? A : B);
   const bits = [];
   if (r.rx != null) bits.push(`receivership over ${side === 'owe' ? 'our' : 'their'} customs`);
-  else if (r.term) bits.push(LOAN_TERM_NAMES[r.term]);
+  else if (r.term) bits.push(side === 'owed' && r.term === 'open' ? 'our goods enter duty-free' : side === 'owed' && r.term === 'tied' ? 'half paid in our goods' : LOAN_TERM_NAMES[r.term]);
   if (r.tied && r.tied.left > 0) bits.push(`${fmtMoney(r.tied.left)} of goods still to ship`);
   if (r.term === 'austerity' && r.breach > 0) bits.push(`${Math.round(r.breach)} of ${LOAN_TERMS.BREACH_MONTHS} months over the ceiling`);
   if (r.arr > 0) bits.push(`in arrears ${fmtMoney(r.arr * ltPl(A))}${r.arrSince != null ? ` for ${game.month - r.arrSince} months` : ''}`);

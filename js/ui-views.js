@@ -325,7 +325,7 @@ Object.assign(UI, {
     return `<div style="margin-top:6px"><div class="small"><b>Loans between states</b></div>
       ${owe.map(x => row(x, 'owe')).join('')}${owed.map(x => row(x, 'owed')).join('')}
       ${rx.length ? `<div class="alert bad small">${rx.map(x => `${esc(x.who)}'s agents hold our customs: every month's duties go to them until ${fmtMoney(x.owed)} is paid.`).join(' ')}</div>` : ''}
-      ${c.loanCap != null ? `<div class="small ${typeof ltDeficit === 'function' && ltDeficit(c) > c.loanCap + LOAN_TERMS.SLACK ? 'bad' : 'muted'}">A loan's condition holds our budget deficit under ${pct0(c.loanCap)} of output (now ${typeof ltDeficit === 'function' ? (ltDeficit(c) * 100).toFixed(1) : '?'}%). A year over it and the loan falls due.</div>` : ''}</div>`;
+      ${c.loanCap != null ? `<div class="small ${typeof ltDeficit === 'function' && ltDeficit(c) > c.loanCap + LOAN_TERMS.SLACK ? 'bad' : 'muted'}">A loan's condition holds our budget deficit under ${pct0(c.loanCap)} of output (${typeof ltDeficit === 'function' && ltDeficit(c) > 0 ? `now ${(ltDeficit(c) * 100).toFixed(1)}%` : 'the budget is in surplus now'}). A year over it and the loan falls due.</div>` : ''}</div>`;
   },
 
   sinceChoiceHtml(c, g, rec, what) {
