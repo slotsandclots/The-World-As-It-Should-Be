@@ -23,8 +23,17 @@
 // crackdowns on movements and separatists). The administration is the officials actually at their posts
 // in each province (p.pops.officials against the posts every province needs, OFFICIAL_POSTS in economy.js,
 // less the old and those barred from office), so where too few have the schooling or the right to staff it, it
-// is spread thinner. Not saved: recomputed each month (p._control, p._ctlWhy, p._ctlBase, p._reach,
-// p._draft, p._bite, c._draftShare, c._bite).
+// is spread thinner.
+// Step 3: unrest, stability and separatism read it. What the state does not hold of a province, nobody
+// governs: taxes go unpaid, the courts and the police do not come, and whoever is strongest on the spot
+// decides. That ungoverned share (p._unheld, the nation's by its people in c._unheld) is a cause of unrest
+// and of the regime's unsteadiness (sim.js), in place of the nation-wide terms for unintegrated conquests and
+// separatism; and it is the ground a separatist movement grows on (p._sepGround, read by tickSeparatism in
+// federal.js), in place of the fixed level for conquered land and the designations' multipliers. An
+// autonomous region is governed, by its own rulers: nothing there is ungoverned, which is why the movement
+// cools. Not saved: recomputed each month (p._control, p._ctlWhy, p._ctlBase, p._reach, p._draft, p._bite,
+// p._unheld, p._sepGround, c._draftShare, c._bite, c._unheld); p._ctlWas, the level it has held over the
+// last year, is only for the map's marks.
 const CONTROL = {
   FULL: 80,          // control at or above which the state collects its taxes in full
   FLOOR: 0.4,        // the least share of the taxes collected, however weak the hold
@@ -43,6 +52,12 @@ const CONTROL = {
   GARRISON: 10,      // a garrison of one soldier for every hundred of the people adds this (colonize.js)
   OCCUPIED_CAP: 45,  // a province held by enemy soldiers
   FEDERAL: 0.95,     // in a federation the state governments keep 5% of the taxes, spent in their provinces
+  // Step 3: what the ungoverned share of the people (0–1) does.
+  DISORDER: 220,     // unrest: points of the nation's unrest target if none of its people were held
+  UNSTEADY: 90,      // stability: points off the target if none of its people were held
+  SEP_GROUND: 450,   // separatism: points of a region's support target if none of it were held
+  // The map's marks: a province whose control stands this far below its level of the last year is slipping.
+  SLIP: 5, SLIP_FAST: 10, TREND_MONTHS: 12,
 };
 
 // The world's middle administration per province, once a month (the yardstick for the spread).
@@ -104,7 +119,7 @@ function updateControl(game, c, provs) {
   provs = provs || (c._provs || game.world.provinces).filter(p => p.owner === c.id);
   if (!provs.length) return;
   const ref = adminYardstick(game), cap = adminCapacity(c);
-  let draftPop = 0, bitePop = 0, pop = 0;
+  let draftPop = 0, bitePop = 0, unheldPop = 0, pop = 0;
   const seats = c.federal ? federalSeatPaths(game, c, provs) : null;
   const seps = c.separatists || {};
   for (const p of provs) {
@@ -115,17 +130,17 @@ function updateControl(game, c, provs) {
     p._ctlDist = d;
     const distPts = distancePoints(d);
     // Belonging.
-    let belong = 0;
+    let belong = 0, sepPts = 0;
     if (p.core !== undefined && p.core !== c.id) {
       const age = p.conquered ? game.month - p.conquered.month : INTEGRATION_MONTHS / 2;
       const fresh = CONTROL.CONQUEST * clamp(1 - age / INTEGRATION_MONTHS, 0, 1);
       belong += CONTROL.NONCORE + fresh;
       why.push(['conquest', CONTROL.NONCORE + fresh, p.conquered ? Math.max(0, Math.round(age / RHYTHM.YEAR)) : null]);
       const key = 'c' + p.core, s = seps[key];
-      if (s && s.support > 0) { const x = CONTROL.SEPARATISM * clamp(s.support / 100, 0, 1); belong += x; why.push(['separatism', x, Math.round(s.support)]); }
+      if (s && s.support > 0) { const x = CONTROL.SEPARATISM * clamp(s.support / 100, 0, 1); belong += x; sepPts = x; why.push(['separatism', x, Math.round(s.support)]); }
     } else if (c.federal && p.state != null) {
       const s = seps['s' + p.state];
-      if (s && s.support > 0) { const x = CONTROL.SEPARATISM * clamp(s.support / 100, 0, 1); belong += x; why.push(['separatism', x, Math.round(s.support)]); }
+      if (s && s.support > 0) { const x = CONTROL.SEPARATISM * clamp(s.support / 100, 0, 1); belong += x; sepPts = x; why.push(['separatism', x, Math.round(s.support)]); }
     }
     const foreign = p.cult && c.culture != null ? 1 - (p.cult[c.culture] || 0) : 0;
     if (foreign > 0.02) { const x = CONTROL.CULTURE * foreign; belong += x; why.push(['culture', x, foreign]); }
@@ -166,10 +181,72 @@ function updateControl(game, c, provs) {
     // An enemy's soldiers hold an occupied province: its men answer their call-up, not ours, and our police are gone.
     p._draft = p._bite = p.occ != null && p.occ !== c.id ? 0 : holdAt(ctl);
     p._ctlOwner = c.id; // whose hold this is: a province that changes hands mid-month is not read at its old owner's
-    pop += p.pop || 0; draftPop += p._draft * (p.pop || 0); bitePop += p._bite * (p.pop || 0);
+    // Step 3: the share of the province nobody governs: what the state does not hold of it, before the caps
+    // of status. An enemy's occupation is its own cause of unrest (sim.js), and an autonomous region is
+    // governed by its own rulers, so nothing there is ungoverned. Unrest reads it without the province's own
+    // unrest (not a cause of itself).
+    const selfRuled = p.designation === 'autonomous';
+    const firm = base - distPts;
+    p._unheld = selfRuled ? 0 : 1 - holdAt(firm + moodU);
+    // The ground a separatist movement finds: where the state is absent for lasting reasons (the road, the
+    // administration, a conquest, a people of another culture or faith, its status). Not the movement's own
+    // weight (not a cause of itself), not the minorities' grievance (a cause of separatism in its own right,
+    // federal.js) and not the province's unrest: separatists raise unrest through the ungoverned share above,
+    // and unrest feeding their ground back would make each the other's cause.
+    p._sepGround = selfRuled ? 0 : 1 - holdAt(firm + sepPts + moodG + moodU);
+    // The level it has held over the last year and what each cause cost then, for the map's marks (not read
+    // by the simulation): where control slips, the marks say which causes have grown.
+    p._ctlCapLoss = Math.max(0, clamp(base - distPts, 0, 100) - capAt);
+    const same = p._ctlWasOwner === c.id && p._ctlWas != null && p._ctlWasWhy, k = smooth(1 / CONTROL.TREND_MONTHS);
+    const now = controlCosts(p), wasWhy = {};
+    for (const key in now) wasWhy[key] = same ? (p._ctlWasWhy[key] || 0) + (now[key] - (p._ctlWasWhy[key] || 0)) * k : now[key];
+    if (same) for (const key in p._ctlWasWhy) if (!(key in now)) { const v = p._ctlWasWhy[key] * (1 - k); if (Math.abs(v) > 0.05) wasWhy[key] = v; }
+    p._ctlWas = same ? p._ctlWas + (ctl - p._ctlWas) * k : ctl;
+    p._ctlWasWhy = wasWhy;
+    p._ctlWasOwner = c.id;
+    pop += p.pop || 0; draftPop += p._draft * (p.pop || 0); bitePop += p._bite * (p.pop || 0); unheldPop += p._unheld * (p.pop || 0);
   }
   c._draftShare = pop > 0 ? draftPop / pop : 1;
   c._bite = pop > 0 ? bitePop / pop : 1;
+  c._unheld = pop > 0 ? unheldPop / pop : 0;
+}
+
+// The share of a province nobody governs (0–1), as unrest and stability read it; 0 where control is unknown.
+function provUnheld(p) { return ctlCurrent(p) && p._unheld != null ? p._unheld : 0; }
+// The ground a separatist movement finds in a set of provinces (a region): their ungoverned share, by people.
+function sepGroundOver(provs) {
+  let w = 0, s = 0;
+  for (const p of provs || []) { w += p.pop || 0; s += (ctlCurrent(p) && p._sepGround != null ? p._sepGround : 0) * (p.pop || 0); }
+  return w > 0 ? s / w : 0;
+}
+// What each cause costs a province's control now, in points by cause (a garrison or a colonial administration
+// counts below zero; a status that caps the level counts what the cap takes).
+function controlCosts(p) {
+  const o = {};
+  for (const e of p._ctlWhy || []) o[e[0]] = (o[e[0]] || 0) + (e[0] === 'autonomous' || e[0] === 'occupied' ? p._ctlCapLoss || 0 : e[1]);
+  return o;
+}
+// How far a province's control stands below the level it has held over the last year (points; 0 if not falling).
+function controlFall(p) { return p && p._control != null && p._ctlWas != null && p._ctlWasOwner === p.owner ? Math.max(0, p._ctlWas - p._control) : 0; }
+// Why it is falling: the causes that cost more now than over the last year, largest first: [[cause, points more]].
+function controlFallWhy(p) {
+  if (!p || !p._ctlWasWhy || p._ctlWasOwner !== p.owner) return [];
+  const now = controlCosts(p), out = [];
+  for (const key of new Set([...Object.keys(now), ...Object.keys(p._ctlWasWhy)])) {
+    const d = (now[key] || 0) - (p._ctlWasWhy[key] || 0);
+    if (d >= 1) out.push([key, d]);
+  }
+  return out.sort((a, b) => b[1] - a[1]);
+}
+// A cause of weak control in a few words, as something that has grown ("unrest has risen").
+const CONTROL_GROWN = {
+  distance: 'the road to the capital has grown longer', admin: 'the administration has thinned', conquest: 'it was conquered',
+  separatism: 'the separatists have gained', culture: 'more of its people are of another culture', faith: 'more of its people are of another faith',
+  unrest: 'unrest has risen', grievance: "its minorities' grievance has deepened", colonial: 'its colonial administration has ended',
+  garrison: 'its garrison has shrunk', autonomous: 'it was made autonomous', occupied: 'the enemy occupies it',
+};
+function controlFallText(p, n) {
+  return controlFallWhy(p).slice(0, n || 3).map(([key, d]) => `${CONTROL_GROWN[key] || key} (−${Math.round(d)})`);
 }
 
 // The share of a province's men the state can call up (1 where control is unknown).

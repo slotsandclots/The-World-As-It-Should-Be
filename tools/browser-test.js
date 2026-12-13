@@ -552,6 +552,11 @@ const { chromium } = require('playwright');
   await openTab('pops');
   await page.click('#tab-body [data-act="peoplescreen"]'); await drain();
   if (!(await page.$('.ws-win .ps-voices li'))) errors.push('The people screen should tell the talk of the country');
+  // It opens on the families to follow (households.js): four of ours, each with a story.
+  const psFams = await page.$$eval('.ws-win .ps-fam', els => els.map(e => e.textContent));
+  if (psFams.length < 3 || psFams.some(t => /undefined|NaN/.test(t))) errors.push('The people screen should open on our families to follow: ' + psFams.length + ' ' + psFams.filter(t => /undefined|NaN/.test(t)).slice(0, 1).join(''));
+  if (!(await page.$('.ws-win .ps-fam .ps-story li'))) errors.push('Each family to follow should have a story');
+  await page.click('.ws-win [data-act="pstab"][data-k="families"]'); await drain();
   const psCards = await page.$$eval('.ws-win .ps-card', els => els.length);
   if (psCards < 4) errors.push('The people screen should show a household card for each class: ' + psCards);
   await page.click('.ws-win [data-act="pstab"][data-k="wants"]'); await drain();
@@ -1491,6 +1496,39 @@ const { chromium } = require('playwright');
     if (!own.open || !own.troubles) errors.push('Opening a troubled province of our own should list its troubles in the panel on the left: ' + JSON.stringify(own));
   } else if (mark.marker) errors.push('The trouble marker on our largest province was not drawn on the map');
   await page.evaluate(p => { const pr = App.game.world.provinces[p]; pr.harvest = pr._testHarvest; delete pr._testHarvest; MapSide.close(); MapSide.refresh(); }, mark.prov);
+  // Control of the provinces on the map (13g): a province of ours held well below its level of the last year gets a
+  // trouble marker that says what has grown, its card switches to the Control map, and the Control map marks every
+  // weakly held province with what holds it back most. Made for the test and put back after it.
+  const slip = await page.evaluate(() => {
+    const g = App.game, p = g.world.provinces.filter(x => x.owner === g.player && x.id !== g.countries[g.player].capital && x._control != null).sort((a, b) => b.pop - a.pop)[0];
+    if (!p) return { skip: true };
+    p._testCtl = { _control: p._control, _ctlWas: p._ctlWas, _ctlWhy: p._ctlWhy, _ctlWasWhy: p._ctlWasWhy, _ctlWasOwner: p._ctlWasOwner, mode: UI.mapMode, manual: UI.mapModeManual };
+    p._control = 55; p._ctlWas = 70; p._ctlWasOwner = p.owner; p._ctlWhy = [['unrest', 12, 80], ['distance', 8, 3.3]]; p._ctlWasWhy = { unrest: 2, distance: 8 };
+    MapSide.refresh();
+    const t = MapSide.troubles.find(x => x.prov === p.id && x.kind === 'control');
+    const r = { prov: p.id, marker: !!t, text: t ? t.text : '', before: UI.mapMode };
+    if (t) MapSide.openPop(p.id);
+    return r;
+  });
+  if (!slip.skip) {
+    if (!slip.marker || !/unrest has risen/.test(slip.text) || !/down from 70%/.test(slip.text)) errors.push('A province whose control is slipping should get a trouble marker that says what has grown: ' + JSON.stringify(slip));
+    else {
+      await page.click('#ms-pop [data-ms="mode"]');
+      const ctlMap = await page.evaluate(id => {
+        MapSide.refresh();
+        const m = MapSide.causeMarks.find(x => x.prov === id);
+        return { mode: UI.mapMode, mark: m ? m.cause : null, slipping: !!m && m.fall >= CONTROL.SLIP, own: !!m && m.own, legend: /mark for what holds it back/.test(MAP_MODES.reach.legend) };
+      }, slip.prov);
+      if (ctlMap.mode !== 'reach' || ctlMap.mark !== 'unrest' || !ctlMap.slipping || !ctlMap.own || !ctlMap.legend) errors.push('The card of a slipping province should open the Control map, which marks it with its main cause: ' + JSON.stringify(ctlMap));
+    }
+    await page.evaluate(id => {
+      const p = App.game.world.provinces[id], k = p._testCtl;
+      delete p._testCtl;
+      UI.mapMode = k.mode; UI.mapModeManual = k.manual; delete k.mode; delete k.manual;
+      Object.assign(p, k);
+      MapSide.closePop(); MapSide.refresh(); App.redraw(); if (UI.renderMapModes) UI.renderMapModes();
+    }, slip.prov);
+  }
   await drain();
   const impOk = await page.evaluate(async () => {
     const bad = await App.importSaveText('not json');
@@ -1613,6 +1651,30 @@ const { chromium } = require('playwright');
     });
     if (m.bad.length) errors.push('Music should sound in every era and mood, below clipping: ' + m.bad.join('; '));
     if (!/^(Playing .* on .*\(\d{4}\): .+\.|Music is off\.)$/.test(m.now)) errors.push('The settings should say what music plays and why: ' + m.now);
+  }
+
+  // Recorded music: a track listed for the mood plays in place of the generated score, and Settings says so.
+  {
+    await page.mouse.click(5, 5);
+    const m = await page.evaluate(async () => {
+      // A second of quiet tone as a WAV, standing in for a recording.
+      const n = 8000, dv = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+      w(0, 'RIFF'); dv.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+      dv.setUint32(24, 8000, true); dv.setUint32(28, 16000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.sin(i / 6) * 3000, true);
+      const u = new Uint8Array(dv.buffer); let b = ''; for (let i = 0; i < u.length; i++) b += String.fromCharCode(u[i]);
+      if (!GameMusic.playing) GameMusic.start();
+      const before = GameMusic.playing;
+      for (const k of Object.keys(MUSIC_MOODS)) (MUSIC_TRACKS.any || (MUSIC_TRACKS.any = {}))[k] = ['data:audio/wav;base64,' + btoa(b)];
+      await new Promise(r => setTimeout(r, 700));
+      const el = MusicDeck.els && MusicDeck.els[MusicDeck.cur], step = GameMusic.step;
+      await new Promise(r => setTimeout(r, 400));
+      const r = { before, active: MusicDeck.active, playing: !!el && !el.paused && el.volume > 0, rests: GameMusic.step === step, says: GameMusic.describe() };
+      delete MUSIC_TRACKS.any; await new Promise(r => setTimeout(r, 300));
+      r.back = !MusicDeck.active;
+      return r;
+    });
+    if (!m.before || !m.active || !m.playing || !m.rests || !/a recording/.test(m.says) || !m.back) errors.push('A recorded track should play in place of the generated score, and give way when it is gone: ' + JSON.stringify(m));
   }
 
   console.log(`3D map: ${map3d}. Globe: ${globe}.`);

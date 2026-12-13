@@ -16,6 +16,7 @@
     "multiplier": "node tools/multiplier.js",
     "events-audit": "node tools/events-audit.js",
     "density": "node tools/density.js",
+    "music-tracks": "node tools/music-tracks.js",
     "invariants": "node tools/invariants.js",
     "debug:nightly": "node tools/nightly-debug.js"
   },

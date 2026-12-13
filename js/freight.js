@@ -309,8 +309,8 @@ function freightCoarse(F) {
 
 // From one coastal province's port, the way over water to every other coastal province's port:
 // Map(prov -> { km, ch: [strait ids crossed] }). Dijkstra over the water, cached per world and canals open.
-function freightSeaFrom(F, srcProv, year) {
-  const key = freightCanalKey(F, year);
+function freightSeaFrom(F, srcProv, year, knownKey) {
+  const key = knownKey != null ? knownKey : freightCanalKey(F, year);
   if (F.seaKey !== key) { F.sea.clear(); F.seaKey = key; }
   let R = F.sea.get(srcProv);
   if (R) return R;
@@ -341,8 +341,9 @@ function freightSeaFrom(F, srcProv, year) {
     }
   }
   // Canals join bodies of water: then every port may be reached.
+  const hasCanals = extra.size > 0;
   let left = 0;
-  if (extra.size) for (const v of G.portsIn.values()) left += v;
+  if (hasCanals) for (const v of G.portsIn.values()) left += v;
   else left = G.portsIn.get(F.comp[F.portTile[srcProv]]) || 0;
   // Step lengths by row and direction, worked out once per world.
   if (!G.steps) {
@@ -352,8 +353,9 @@ function freightSeaFrom(F, srcProv, year) {
       G.steps[y * 9 + (dy + 1) * 3 + dx + 1] = Math.hypot(dx * (kmX[y] + kmX[ny]) / 2, dy * kmY);
     }
   }
-  const steps = G.steps, hasEx = new Uint8Array(n);
-  for (const k of extra.keys()) hasEx[k] = 1;
+  const steps = G.steps;
+  let hasEx = null;
+  if (hasCanals) { hasEx = new Uint8Array(n); for (const k of extra.keys()) hasEx[k] = 1; }
   const heap = new FreightHeap();
   dist[s] = 0; heap.push(0, s);
   while (heap.size && left > 0) {
@@ -365,20 +367,22 @@ function freightSeaFrom(F, srcProv, year) {
     for (let dy = -1; dy <= 1; dy++) {
       const ny = y + dy;
       if (ny < 0 || ny >= cH) continue;
+      const nyW = ny * cW, rowDy = row + (dy + 1) * 3 + 1;
       for (let dx = -1; dx <= 1; dx++) {
         if (!dx && !dy) continue;
         let nx = x + dx;
         if (nx < 0 || nx >= cW) { if (!earth) continue; nx = (nx + cW) % cW; }
-        const u = ny * cW + nx;
+        const u = nyW + nx;
         if (!wet[u] || done[u]) continue;
         // Water touching water at a corner is a strait (Bab-el-Mandeb, the Bosporus are one diagonal tile on Earth):
         // the map's seas are joined the same way.
-        const nd = d0 + steps[row + (dy + 1) * 3 + dx + 1];
+        const nd = d0 + steps[rowDy + dx];
         if (nd < dist[u]) { dist[u] = nd; prev[u] = t; heap.push(nd, u); }
       }
     }
-    if (hasEx[t]) for (const [u, km] of extra.get(t)) { const nd = d0 + km; if (!done[u] && nd < dist[u]) { dist[u] = nd; prev[u] = t; heap.push(nd, u); } }
+    if (hasEx && hasEx[t]) for (const [u, km] of extra.get(t)) { const nd = d0 + km; if (!done[u] && nd < dist[u]) { dist[u] = nd; prev[u] = t; heap.push(nd, u); } }
   }
+  const hasCanalAt = canalAt.size > 0;
   for (const p of F.world.provinces) {
     if (F.portTile[p.id] < 0 || p.id === srcProv) continue;
     const t = cellOf(F.portTile[p.id]);
@@ -386,7 +390,7 @@ function freightSeaFrom(F, srcProv, year) {
     const ch = [];
     for (let u = t; u >= 0 && u !== s; u = prev[u]) {
       const v = prev[u];
-      const id = v >= 0 && canalAt.has(u + ':' + v) ? canalAt.get(u + ':' + v) : G.strait[u];
+      const id = hasCanalAt && v >= 0 && canalAt.has(u + ':' + v) ? canalAt.get(u + ':' + v) : G.strait[u];
       if (id >= 0 && !ch.includes(id)) ch.push(id);
     }
     R.set(p.id, { km: dist[t], ch });
@@ -447,8 +451,8 @@ function freightLinks(game, F) {
       const o = provs[q];
       if (!o || (typeof isSeaLink === 'function' && isSeaLink(game, p.id, q))) continue;
       const rk = railKm.get(p.id + ':' + q);
-      if (rk != null) list.push([q, rk, 1]);
-      else list.push([q, roadKm(p, o) * (1 + FREIGHT.ROUGH * Math.max(0, Math.min(1, ((p.rough || 0) + (o.rough || 0)) / 2))), 0]);
+      if (rk != null) list.push(q, rk, 1);
+      else list.push(q, roadKm(p, o) * (1 + FREIGHT.ROUGH * Math.max(0, Math.min(1, ((p.rough || 0) + (o.rough || 0)) / 2))), 0);
     }
     adj[p.id] = list;
   }
@@ -457,24 +461,30 @@ function freightLinks(game, F) {
 }
 
 // From one province, the cheapest way overland to every province: { cost (dollars a ton at base), days, km, railKm, prev, mode }.
-function freightLandTree(game, F, from, era) {
+function freightLandTree(game, F, from, era, knownLinks) {
   const provs = game.world.provinces, n = provs.length;
-  const { adj } = freightLinks(game, F);
+  const { adj } = knownLinks || freightLinks(game, F);
   const cost = new Float64Array(n).fill(Infinity), days = new Float64Array(n), km = new Float64Array(n), rkm = new Float64Array(n);
   const prev = new Int32Array(n).fill(-1), viaRail = new Uint8Array(n), done = new Uint8Array(n);
   const heap = new FreightHeap();
+  const railRate = era.railRate, roadRate = era.roadRate, railKmd = era.railKmd, roadKmd = era.roadKmd;
   cost[from] = 0; heap.push(0, from);
   while (heap.size) {
     const u = heap.pop();
     if (done[u]) continue;
     done[u] = 1;
-    for (const [v, k, rail] of adj[u] || []) {
+    const list = adj[u];
+    if (!list) continue;
+    const cu = cost[u], du = days[u], ku = km[u], rku = rkm[u];
+    for (let i = 0; i < list.length; i += 3) {
+      const v = list[i];
       if (done[v]) continue;
-      const c = cost[u] + k * (rail ? era.railRate : era.roadRate);
+      const k = list[i + 1], rail = list[i + 2];
+      const c = cu + k * (rail ? railRate : roadRate);
       if (c < cost[v]) {
         cost[v] = c; prev[v] = u; viaRail[v] = rail;
-        days[v] = days[u] + k / (rail ? era.railKmd : era.roadKmd);
-        km[v] = km[u] + k; rkm[v] = rkm[u] + (rail ? k : 0);
+        days[v] = du + k / (rail ? railKmd : roadKmd);
+        km[v] = ku + k; rkm[v] = rku + (rail ? k : 0);
         heap.push(c, v);
       }
     }
@@ -512,7 +522,7 @@ function freightPriceLevel(game) {
 
 // The cheapest way for a ton from province `ha` (tree A) to province `hb` (tree B): overland, or by sea between
 // the ports each end reaches cheapest. Returns a lane's route fields, or null.
-function freightRoute(game, F, A, B, hb, era, year, portsOf) {
+function freightRoute(game, F, A, B, hb, era, year, portsOf, canalKey) {
   const provs = game.world.provinces;
   let best = null;
   if (isFinite(A.cost[hb])) {
@@ -520,19 +530,27 @@ function freightRoute(game, F, A, B, hb, era, year, portsOf) {
     best = { mode: railKm >= km / 2 ? 'rail' : 'road', km, days: A.days[hb], perTon: A.cost[hb], pa: -1, pb: -1, ch: [], seaKm: 0, landKm: km, railKm, roadKm: km - railKm };
   }
   const PA = portsOf(A), PB = portsOf(B);
-  for (const pa of PA) for (const pb of PB) {
-    if (pa === pb) continue;
-    // Overland to and from the ports alone already dearer than the best way found: no need to look at the sea.
-    if (best && A.cost[pa] + B.cost[pb] + FREIGHT.PORT_FEE[provs[pa].port] + FREIGHT.PORT_FEE[provs[pb].port] >= best.perTon) continue;
-    // Always from the seller's port, whatever is cached already, so the result never depends on what was worked out before.
-    const s = freightSeaFrom(F, pa, year).get(pb);
-    if (!s) continue;
-    const la = provs[pa].port, lb = provs[pb].port;
-    const perTon = A.cost[pa] + B.cost[pb] + FREIGHT.PORT_FEE[la] + FREIGHT.PORT_FEE[lb] + s.km * era.seaRate;
-    if (best && perTon >= best.perTon) continue;
-    const landKm = A.km[pa] + B.km[pb], railKm = A.rkm[pa] + B.rkm[pb];
-    best = { mode: 'sea', km: landKm + s.km, days: A.days[pa] + B.days[pb] + FREIGHT.PORT_DAYS[la] + FREIGHT.PORT_DAYS[lb] + s.km / era.seaKmd,
-      perTon, pa, pb, ch: s.ch, seaKm: s.km, landKm, railKm, roadKm: landKm - railKm };
+  const key = canalKey != null ? canalKey : freightCanalKey(F, year);
+  for (let i = 0; i < PA.length; i++) {
+    const pa = PA[i], la = provs[pa].port, costA = A.cost[pa] + FREIGHT.PORT_FEE[la];
+    if (best && costA >= best.perTon) continue;
+    let seaMap = null;
+    for (let j = 0; j < PB.length; j++) {
+      const pb = PB[j];
+      if (pa === pb) continue;
+      const lb = provs[pb].port, landFee = costA + B.cost[pb] + FREIGHT.PORT_FEE[lb];
+      // Overland to and from the ports alone already dearer than the best way found: no need to look at the sea.
+      if (best && landFee >= best.perTon) continue;
+      // Always from the seller's port, whatever is cached already, so the result never depends on what was worked out before.
+      if (!seaMap) seaMap = freightSeaFrom(F, pa, year, key);
+      const s = seaMap.get(pb);
+      if (!s) continue;
+      const perTon = landFee + s.km * era.seaRate;
+      if (best && perTon >= best.perTon) continue;
+      const landKm = A.km[pa] + B.km[pb], railKm = A.rkm[pa] + B.rkm[pb];
+      best = { mode: 'sea', km: landKm + s.km, days: A.days[pa] + B.days[pb] + FREIGHT.PORT_DAYS[la] + FREIGHT.PORT_DAYS[lb] + s.km / era.seaKmd,
+        perTon, pa, pb, ch: s.ch, seaKm: s.km, landKm, railKm, roadKm: landKm - railKm };
+    }
   }
   return best;
 }
@@ -564,6 +582,9 @@ function tickFreight(game) {
   const T = game._flowAvg;
   if (!T || !game.world || !game.world.land) return;
   const F = freightWorld(game), year = freightYear(game), era = freightEraNow(year), level = freightPriceLevel(game);
+  const canalKey = freightCanalKey(F, year);
+  if (F.seaKey !== canalKey) { F.sea.clear(); F.seaKey = canalKey; }
+  const links = freightLinks(game, F);
   // Each direction of each pair: tons, value and the goods carried.
   const pairs = new Map();
   for (const k in T) {
@@ -572,7 +593,7 @@ function tickFreight(game) {
     const a = +k.slice(0, i1), b = +k.slice(i1 + 1, i2), gi = +k.slice(i2 + 1);
     const tons = e[0] * freightTonsPerUnit(gi);
     if (!(tons > 0)) continue;
-    const pk = a + ':' + b;
+    const pk = a * 4096 + b;
     let P = pairs.get(pk);
     if (!P) { P = { a, b, t: 0, v: 0, goods: {} }; pairs.set(pk, P); }
     P.t += tons; P.v += e[1]; P.goods[gi] = (P.goods[gi] || 0) + tons;
@@ -581,19 +602,30 @@ function tickFreight(game) {
   const treeOf = id => {
     if (trees.has(id)) return trees.get(id);
     const c = game.countries[id], h = c && c.alive ? freightHub(game, c) : -1;
-    const t = h >= 0 ? freightLandTree(game, F, h, era) : null;
+    const t = h >= 0 ? freightLandTree(game, F, h, era, links) : null;
     trees.set(id, t);
     return t;
   };
   const portsOf = tree => { if (!ports.has(tree.from)) ports.set(tree.from, freightPorts(game, F, tree)); return ports.get(tree.from); };
   // Nations that share a border (read here, not from the game's neighbour cache, which this must not fill).
   const near = new Set(), provs = game.world.provinces;
-  for (const p of provs) if (p.owner >= 0) for (const q of p.neighbors || []) { const o = provs[q] && provs[q].owner; if (o >= 0 && o !== p.owner) near.add(p.owner + ':' + o); }
-  const lanes = [], byStrait = new Map();
+  for (const p of provs) if (p.owner >= 0) for (const q of p.neighbors || []) { const o = provs[q] && provs[q].owner; if (o >= 0 && o !== p.owner) near.add(p.owner * 4096 + o); }
+  const lanes = [], byStrait = new Map(), routeCache = new Map();
   const tot = { t: 0, v: 0, cost: 0, tkm: 0, sea: 0, rail: 0, road: 0, days: 0, near: 0, unrouted: 0, unroutedT: 0, unroutedPairs: 0 };
   for (const P of pairs.values()) {
-    const A = treeOf(P.a), B = treeOf(P.b);
-    const r = A && B ? freightRoute(game, F, A, B, B.from, era, year, portsOf) : null;
+    const lo = P.a < P.b ? P.a : P.b, hi = P.a < P.b ? P.b : P.a, rk = lo * 4096 + hi;
+    let r = routeCache.get(rk);
+    if (r === undefined) {
+      const A = treeOf(lo), B = treeOf(hi);
+      r = A && B ? freightRoute(game, F, A, B, B.from, era, year, portsOf, canalKey) : null;
+      routeCache.set(rk, r);
+    }
+    if (r && P.a !== lo) {
+      // Routes are worked out once per pair, from the lower id's side, and reversed for the return direction. Where
+      // two ways by sea are equally long, the reversed one may name different straits than a route from this seller
+      // would (the strait shares and the drawn ships only; the economy never reads freight).
+      r = { mode: r.mode, km: r.km, days: r.days, perTon: r.perTon, pa: r.pb, pb: r.pa, ch: r.ch.length > 1 ? r.ch.slice().reverse() : r.ch, seaKm: r.seaKm, landKm: r.landKm, railKm: r.railKm, roadKm: r.roadKm };
+    }
     // A flow with no way to go (no land route and no port either side reaches) is counted, not drawn.
     if (!r) { tot.unrouted += P.v; tot.unroutedT += P.t; tot.unroutedPairs++; continue; }
     const cost = (P.t * r.perTon * level) / 1e9;
@@ -601,16 +633,18 @@ function tickFreight(game) {
     lane.via = [];
     lanes.push(lane);
     tot.t += P.t; tot.v += P.v; tot.cost += cost; tot.tkm += P.t * r.km; tot[r.mode] += P.v; tot.days += P.v * r.days;
-    if (near.has(P.a + ':' + P.b)) tot.near += P.v;
+    if (near.has(P.a * 4096 + P.b)) tot.near += P.v;
     // By name: two stretches of narrow water may be one strait (the Bosporus and its approaches).
-    const named = new Set();
-    for (const id of r.ch) {
-      const S = F.straits[id], name = freightStraitName(game, F, S);
-      if (named.has(name)) continue;
-      named.add(name); lane.via.push(name);
-      let s = byStrait.get(name);
-      if (!s) { s = { id, name, canal: !!S.canal, x: S.x, y: S.y, v: 0, t: 0 }; byStrait.set(name, s); }
-      s.v += P.v; s.t += P.t;
+    if (r.ch.length) {
+      const named = new Set();
+      for (const id of r.ch) {
+        const S = F.straits[id], name = freightStraitName(game, F, S);
+        if (named.has(name)) continue;
+        named.add(name); lane.via.push(name);
+        let s = byStrait.get(name);
+        if (!s) { s = { id, name, canal: !!S.canal, x: S.x, y: S.y, v: 0, t: 0 }; byStrait.set(name, s); }
+        s.v += P.v; s.t += P.t;
+      }
     }
   }
   lanes.sort((x, y) => y.t - x.t || x.a - y.a || x.b - y.b);
@@ -664,9 +698,12 @@ function freightLegs(game, lane) {
   const chain = (tree, to) => { const out = []; for (let u = to; u >= 0; u = tree.prev[u]) { out.push(u); if (u === tree.from) break; } return out.reverse(); };
   const overland = (ids, legs) => {
     for (let i = 1; i < ids.length; i++) {
-      const u = ids[i - 1], v = ids[i], link = (adj[u] || []).find(x => x[0] === v);
-      if (!link) continue;
-      const rail = !!link[2];
+      // Each province's links are a flat list: neighbour, km, rail (1) or road (0), in threes.
+      const u = ids[i - 1], v = ids[i], L = adj[u] || [];
+      let j = 0;
+      while (j < L.length && L[j] !== v) j += 3;
+      if (j >= L.length) continue;
+      const link = [v, L[j + 1], L[j + 2]], rail = !!link[2];
       let pts = rail ? trackOf(u, v) : null;
       if (!pts) { const t = typeof railTrack === 'function' ? railTrack(game.world, u, v) : null; pts = t ? t.pts : [[provs[u].lx + 0.5, provs[u].ly + 0.5], [provs[v].lx + 0.5, provs[v].ly + 0.5]]; }
       const mode = rail ? 'rail' : 'road', km = link[1];
