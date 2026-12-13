@@ -3198,8 +3198,11 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
     return { g, digest: JSON.stringify({ w: g.worldMarket.prices, c: g.countries.map(c => [c.alive, c.treasury, c.gdp, c.stability, c.unrest, c.econ.prices, c.econ.exports, c.econ.imports, c.econ.reserves == null ? null : c.econ.reserves]), m: g.month, rng: g.rng.getState() }) };
   })()`;
-  const withFlows = run(code);
-  const B = loadGame(); B.run('tickTradeFlows = null;');
+  // Great-power crises (16b) read the flows on purpose (trade between the sides holds a government back), so
+  // both worlds run without them: whether a crisis opens in this world in three years depends on its path.
+  const A = loadGame(); A.run('tickGreatCrises = null;');
+  const withFlows = A.run(code);
+  const B = loadGame(); B.run('tickGreatCrises = null; tickTradeFlows = null;');
   assert(B.run('typeof tickTradeFlows') !== 'function', 'the control world must run without the trade flows');
   const without = B.run(code);
   assert(withFlows.digest === without.digest, 'the economy must come out identical with and without the trade flows');
