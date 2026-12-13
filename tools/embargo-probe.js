@@ -6,7 +6,7 @@
 // importer by its biggest coal supplier; each is compared with the same world left open for `span` years: real
 // output, the good's price and how much of it is to be had, and what the works that burn it make.
 // Part 2, blockades at war: `wars` AI worlds over `war-years`; every war, whether a side was blockaded, how tight,
-// and how the blockaded nations' wars ended against the others', with their fuel, grain and arms supply.
+// and how the blockaded nations' wars ended against the others', with their fuel, grain and ammunition supply.
 const { loadGame } = require('./load');
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? +args[i + 1] : d; };
@@ -67,7 +67,7 @@ for (let i = 0; i < WARS; i++) {
     const wars = {}, caps = [];
     const cap0 = capitulate;
     capitulate = function (game, war, id, taker) { caps.push([war.id, id]); return cap0.apply(this, arguments); };
-    const metOf = c => ['fuel', 'grain', 'arms'].reduce((s, k) => s + c.econ.fulfill[k], 0) / 3;
+    const metOf = c => ['fuel', 'grain', 'ammunition'].reduce((s, k) => s + c.econ.fulfill[k], 0) / 3;
     const before = {}, during = [], beforeL = [];
     for (let m = 0; m < ${WAR_YEARS} * 12; m++) {
       for (const c of g.countries) if (c.alive && c.econ && !isAtWar(g, c.id)) before[c.id] = metOf(c);

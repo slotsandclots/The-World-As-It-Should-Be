@@ -13,7 +13,7 @@ const TECHS = {
   // Electric drive (14j step 3): the same machines on motors, drawing power that stations and dams make.
   electrification: { name: 'Electrification', cat: 'Industry', cost: 120, req: [], desc: 'Opens electric drive for mechanized lines, mines and wells: motors on power bought from coal and oil power stations and from dams, in place of each works\' own engines. A station gets twice the work from a tonne of coal. Investors build stations where works would buy the power.', unlocks: 'Industry' },
   petrochem: { name: 'Petrochemicals', cat: 'Industry', cost: 200, req: ['assembly'], desc: '+25% refinery output, +10% appliance output.', prodB: { refinery: 0.25, applianceFactory: 0.1 } },
-  electronics: { name: 'Electronics', cat: 'Industry', cost: 300, req: ['assembly'], desc: '+30% appliance output, +10% arms output.', prodB: { applianceFactory: 0.3, armsFactory: 0.1 } },
+  electronics: { name: 'Electronics', cat: 'Industry', cost: 300, req: ['assembly'], desc: '+30% appliance output, +10% small arms output.', prodB: { applianceFactory: 0.3, armsFactory: 0.1 } },
   // Automation needs Electrification first (the plant runs on motors), so it costs that much less: the road to it is as long as before.
   automation: { name: 'Automation', cat: 'Industry', cost: 260, req: ['petrochem', 'electronics', 'electrification'], desc: 'Opens the automated plant: 90% more output than hand work with half the hands, running on more tools and on electric power. Owners retool where it pays and the stations have power to spare.', unlocks: 'Industry' },
   // Land
