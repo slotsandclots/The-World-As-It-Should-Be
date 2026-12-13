@@ -1007,15 +1007,19 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
     // Only provinces both games still hold: the two wars can go differently (a lost province takes its workers with it).
     const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
+    // All laborers and workers, in work or not: a call-up takes them out of the workforce, where the jobs then pull in the jobless.
+    const all = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops).reduce((s, p) => s + p.pops.laborers + p.pops.workers, 0);
     const steps = [];
     for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
     const M = armyManpower(a, ca);
     M.mob = ca.mobilized;
-    return { gaps, army0, steps, workA: work(a), workB: work(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
+    return { gaps, army0, steps, workA: work(a), workB: work(b), allA: all(a), allB: all(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
   assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
   assert(r.steps[2].army > r.army0 && r.steps[2].want > r.steps[2].army, 'a build-up should take months: ' + JSON.stringify(r.steps));
-  assert(r.workA < r.workB * 0.995, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB]);
+  // Fewer at work than without the call-up (how many fewer depends on how many jobless are left to fill the jobs), and
+  // clearly fewer laborers and workers in all.
+  assert(r.workA < r.workB && r.allA < r.allB * 0.98, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB, r.allA, r.allB]);
   assert(r.M.mob && r.M.want > 0 && r.M.serving > 0 && r.M.workforce > 0, 'the manpower summary: ' + JSON.stringify(r.M));
   assert(r.bad.length === 0, r.bad.join('; '));
 });
@@ -2797,17 +2801,20 @@ test('who gains, who loses from a slider: the view reads the tick\'s own targets
   assert(r.support < 0, 'a tax rise that angers business and workers costs support in time: ' + r.support);
 });
 
-test('trade view: bilateral flows add up to every nation\'s trade and leave the economy unchanged', () => {
+test('trade view: bilateral flows add up to every nation\'s trade and leave the economy unchanged but for spheres of influence', () => {
   const code = `(() => {
     const g = createGame('flows', { size: 'small', countries: 12 }); setPlayer(g, 0);
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
     return { g, digest: JSON.stringify({ w: g.worldMarket.prices, c: g.countries.map(c => [c.alive, c.treasury, c.gdp, c.stability, c.unrest, c.econ.prices, c.econ.exports, c.econ.imports, c.econ.reserves == null ? null : c.econ.reserves]), m: g.month, rng: g.rng.getState() }) };
   })()`;
-  const withFlows = run(code);
-  const B = loadGame(); B.run('tickTradeFlows = null;');
+  // The flows are accounting for everything but spheres of influence, which read who trades with whom (spheres.js):
+  // with the spheres held still, the economy comes out the same with and without them.
+  const A = loadGame(); A.run('refreshSpheres = null;');
+  const withFlows = A.run(code);
+  const B = loadGame(); B.run('tickTradeFlows = null; refreshSpheres = null;');
   assert(B.run('typeof tickTradeFlows') !== 'function', 'the control world must run without the trade flows');
   const without = B.run(code);
-  assert(withFlows.digest === without.digest, 'the economy must come out identical with and without the trade flows');
+  assert(withFlows.digest === without.digest, 'the economy must come out identical with and without the trade flows (spheres held still)');
   const r = run(`(() => {
     const g = createGame('flows', { size: 'small', countries: 12 }); setPlayer(g, 0);
     for (let i = 0; i < 36; i++) { tick(g); g.pending.length = 0; }
@@ -8404,9 +8411,11 @@ test('claiming unclaimed land (14f step 2): expeditions cost men, goods and mone
     for (let m = 0; m < 96; m++) { tick(g); g.pending.length = 0; }
     const aiClaims = (g.chronicle || []).filter(r => r.t === 'colonized' && r.a.length === 1 && r.a[0] !== c.id).length;
     // An army cut below the men abroad takes them from the expeditions and garrisons alike.
-    const big = g.countries.filter(x => x.alive && colonialMen(x) > 100).sort((a, b) => colonialMen(b) - colonialMen(a))[0];
+    // (A nation with men abroad at the end if there is one, else one sent abroad here: whether any are still abroad
+    // after eight years depends on the world's path.)
+    const big = g.countries.filter(x => x.alive && colonialMen(x) > 0).sort((a, b) => colonialMen(b) - colonialMen(a))[0] || { army: 0, colonies: { exp: [{ men: 600 }], gar: { 0: { men: 400 } } } };
     let fits = null;
-    if (big) { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
+    { big.army = colonialMen(big) * 0.5; fitToArmy(big); fits = colonialMen(big) <= big.army * 1.0001; }
     return { quiet, ok: res.ok, msg: res.msg, again: again.ok, men: plan.men, lightMen: light.men, farWhy, weaker: str1 < str0, paid: tr0 - tr1, cost: plan.cost / 1e6,
       months, owned: p.owner === c.id, core: p.core === c.id, gar: !!gar, men, dead: g.stats.colonySoldiersDead || 0, ownWhy, readOnly, killed: rec ? rec.d.killed + rec.d.civilians : 0, fell, spend,
       news, ctlWhy, kept, home: strH > strG, wd: wd.ok, failed, aiClaims, stopped, fits, badOk: bad.ok, sane0, sane: __sane(g) };

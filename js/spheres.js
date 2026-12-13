@@ -280,6 +280,7 @@ function refreshSpheres(game) {
   for (const k in S.gpSince) if (!gp.includes(+k)) delete S.gpSince[k];
   for (const id of gp) if (S.gpSince[id] == null) S.gpSince[id] = first && heldBefore.includes(id) ? 0 : game.month;
   S.of = of; S.gp = gp; S.m = game.month; S.first = false;
+  game._gpMonth = -1; // the month's cached list (worldwar.js greatPowers) is read afresh
 }
 
 // News of a nation entering or leaving a sphere: where a great power or the player is concerned.

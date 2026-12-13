@@ -27,10 +27,9 @@ const ORDINALS = ['', 'First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth', 'S
 // Great powers are earned each quarter from army, output and sphere (spheres.js); before the first quarter, and in
 // a save from before spheres, the old ranking by strength and output stands in.
 function greatPowers(game) {
-  const S = game.spheres;
-  if (S && S.gp) return S.gp.filter(id => { const c = game.countries[id]; return c && c.alive && c.overlord == null; });
   if (game._gp && game._gpMonth === game.month) return game._gp;
-  game._gp = legacyGreatPowers(game);
+  const S = game.spheres;
+  game._gp = S && S.gp ? S.gp.filter(id => { const c = game.countries[id]; return c && c.alive && c.overlord == null; }) : legacyGreatPowers(game);
   game._gpMonth = game.month;
   return game._gp;
 }
