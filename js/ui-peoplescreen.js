@@ -14,10 +14,10 @@ const PS_TIER_COLORS = { basic: '#c9a45a', everyday: '#7fae5a', luxury: '#b48ad0
 function psLivedHtml(g, L) {
   const V = L.lived;
   if (!V) return '';
-  const year = m => g.startYear + Math.floor(m / RHYTHM.YEAR);
+  const year = m => startYearOf(g) + Math.floor(m / RHYTHM.YEAR);
   const why = [];
-  if (V.known != null) why.push(`the best they have known is ${V.known.toFixed(0)}`);
-  if (V.seen != null && V.seen > (V.known || 0) + 1) why.push(`their neighbours and kin abroad live on ${V.seen.toFixed(0)}`);
+  if (V.gain != null && Math.abs(V.gain) >= 1) why.push(`the best they have known and seen has ${V.gain > 0 ? 'risen' : 'fallen'} ${Math.abs(V.gain).toFixed(0)} points since ${year(V.since)}`);
+  if (V.abroad != null && V.abroad >= 1) why.push(`their neighbours and kin abroad live ${V.abroad.toFixed(0)} points better`);
   const d = V.expect - V.norm;
   const exp = `Expect ${V.expect.toFixed(0)}${Math.abs(d) >= 1 ? ` <span class="muted">(${d > 0 ? 'up' : 'down'} from ${V.norm})</span>` : ''}`;
   const lean = V.lean ? `; since they started, ${esc(V.lean)}` : '';

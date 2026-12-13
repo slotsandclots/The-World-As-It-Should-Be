@@ -334,8 +334,12 @@ function livedView(c, t) {
   if (Math.abs(s[0]) >= 0.05) lean.push(s[0] < 0 ? 'further left' : 'further right');
   if (Math.abs(s[1]) >= 0.05) lean.push(s[1] > 0 ? 'more for authority' : 'more for liberty');
   const marks = L.marks.filter(m => m.who === 'all' || (m.who || '').split(',').includes(t) || (m.who === 'lower' && T.strata === 'lower')).slice(-2);
+  const known = L.known[t] == null ? null : L.known[t], seen = L.seen[t] == null ? null : L.seen[t];
+  const ref = known == null ? null : known + (seen != null ? LIVED.SEEN * livedReads(c, t) * Math.max(0, seen - known) : 0);
   return {
-    expect: classExpect(c, t), norm, known: L.known[t] == null ? null : L.known[t], seen: L.seen[t] == null ? null : L.seen[t],
+    expect: classExpect(c, t), norm, known, seen, since: L.since + LIVED.WARMUP,
+    // How far what they have known and seen has moved since they were first remembered; how much better abroad is.
+    gain: ref != null && L.base[t] != null ? ref - L.base[t] : null, abroad: known != null && seen != null ? seen - known : null,
     shift: s, lean: lean.join(' and '), marks,
   };
 }
