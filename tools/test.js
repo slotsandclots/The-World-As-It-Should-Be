@@ -178,7 +178,7 @@ test('save and load round-trip', () => {
 test('a save from before the new goods (14l) loads with their industries laid down and no slump', () => {
   const r = run(`(() => { const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
     // Make the save look like one from before the first batch: no new goods, resources or buildings.
-    const d = JSON.parse(serializeGame(g));
+    const d = JSON.parse(serializeGame(g), saveReviver);
     // The same save with the new goods kept, played on as the yardstick (the world may have a slump of its own).
     const same = deserializeGame(JSON.stringify(d));
     for (let i = 0; i < 12; i++) { tick(same); same.pending.length = 0; }
@@ -295,7 +295,7 @@ test('services in politics (14m step 3): shopkeepers, professionals and clerks w
 test('a save from before the services (14m) loads with shops and carriers laid down and no slump', () => {
   const r = run(`(() => {
     const g = createGame('old14m', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
-    const d = JSON.parse(serializeGame(g));
+    const d = JSON.parse(serializeGame(g), saveReviver);
     const same = deserializeGame(JSON.stringify(d));
     for (let i = 0; i < 12; i++) { tick(same); same.pending.length = 0; }
     const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of SERVICE_GOODS) delete o[k]; for (const k in o) strip(o[k]); } };
@@ -315,7 +315,7 @@ test('a save from before the services (14m) loads with shops and carriers laid d
 test('a save from before both the new goods and the services gets its shops and doctors too (issue 318)', () => {
   const r = run(`(() => {
     const g = createGame('old14l', { size: 'small', countries: 8 }); setPlayer(g, 0); for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
-    const d = JSON.parse(serializeGame(g));
+    const d = JSON.parse(serializeGame(g), saveReviver);
     const gone = new Set(SERVICE_GOODS.concat(NEW_GOODS)), made = new Set([...gone].map(k => PRODUCER_OF[k]));
     const strip = o => { if (o && typeof o === 'object') { if (!Array.isArray(o) && 'grain' in o && 'steel' in o) for (const k of gone) delete o[k]; for (const k in o) strip(o[k]); } };
     strip(d.countries); strip(d.worldMarket);
@@ -421,7 +421,7 @@ test('ruling houses: families live on their own stream, keep their own records, 
     const sameAfter = h.kin.rs === g.kin.rs && kinRng(h).getState() === kinRng(g).getState() && Object.values(h.kin.people).every(p => Array.isArray(p.children) && 'spouse' in p);
     play(h, 24);
     // A save from before step 2 (sentences in kin.log) loads, its lines kept as notes.
-    const old = JSON.parse(serializeGame(g)); old.kin.log = [{ m: 3, h: H[0].id, text: 'An old line.' }]; delete old.kin.records;
+    const old = JSON.parse(serializeGame(g), saveReviver); old.kin.log = [{ m: 3, h: H[0].id, text: 'An old line.' }]; delete old.kin.records;
     const o = deserializeGame(JSON.stringify(old));
     const oldSave = o.kin.records.length === 1 && houseRecordText(o, o.kin.records[0]) === 'An old line.';
     return { housed, badAge, births, texts, capped, kept, sameAfter, oldSave, royal: H.filter(x => x.kind === 'royal').length, people: P.length }; })()`);
@@ -2422,7 +2422,7 @@ test('refugee aid: a save keeps gifts under way and their terms, and an old save
     tickRefugeeAid(g);
     const h = deserializeGame(serializeGame(g)), H2 = h.countries[H.id];
     const P = (H2.refPledges || [])[0];
-    const old = JSON.parse(serializeGame(g));
+    const old = JSON.parse(serializeGame(g), saveReviver);
     for (const c of old.countries) { delete c.refPledges; delete c.refHome; delete c.refAidKind; delete c.refTerms; delete c.refTermsOk; if (c.econ) { delete c.econ.aidIn; delete c.econ.aidBuy; } }
     const o = deserializeGame(JSON.stringify(old));
     for (let i = 0; i < 2; i++) { tick(o); o.pending.length = 0; }
@@ -9701,7 +9701,7 @@ test('great-power crises (16b): a crisis arises from kin and debts, sides follow
       }
       // Saves keep the crisis and its random stream; a save from before crises loads with none.
       const sv = deserializeGame(serializeGame(g)); out.saved = sv.crises.length === 1 && sv.crises[0].a.join() === cr.a.join() && sv.crisisRs === g.crisisRs;
-      const old = JSON.parse(serializeGame(g)); delete old.crises; delete old.crisisRs; delete old.nextCrisisId; out.oldSave = deserializeGame(JSON.stringify(old)).crises.length === 0;
+      const old = JSON.parse(serializeGame(g), saveReviver); delete old.crises; delete old.crisisRs; delete old.nextCrisisId; out.oldSave = deserializeGame(JSON.stringify(old)).crises.length === 0;
     }
     // 4. Endings. A conference settles by strength: the stronger challenger takes the land where its people live, and five years of truce bind the sides.
     { const { g, C, D, X, xp } = base(); D.allies.push(X.id); X.allies.push(D.id);
@@ -10499,7 +10499,7 @@ test('eras as data: the 1950 era is complete, a game reads its era, and the era 
     const sig = g => JSON.stringify([g.countries, g.world.provinces.map(p => [p.owner, p.pops, p.lit, p.rail, p.port, p.buildings]), g.rng.getState()]);
     out.same = sig(a) === sig(b) && sig(a) === sig(b2);
     out.noMark = a.countries.every(c => !('era' in c));
-    const d = JSON.parse(serializeGame(a));
+    const d = JSON.parse(serializeGame(a), saveReviver);
     out.saved = d.era;
     delete d.era; // a save from before eras existed
     const old = deserializeGame(JSON.stringify(d));
@@ -10703,7 +10703,7 @@ test('the church and the schools: tithes, schoolrooms by who runs them, literacy
 test('families to follow: named households read from the pops, on their own stream, changing nothing', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
-    const state = g => { const d = JSON.parse(serializeGame(g)); delete d.households; return JSON.stringify(d); };
+    const state = g => { const d = JSON.parse(serializeGame(g), saveReviver); delete d.households; return JSON.stringify(d); };
     const a = createGame('homes1', { size: 'small', countries: 8 }); setPlayer(a, 0);
     const out = { start: householdsOf(a, a.countries[0]).length };
     play(a, 240);
