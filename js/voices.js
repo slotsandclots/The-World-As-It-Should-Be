@@ -275,7 +275,9 @@ function peopleVoices(game, c, max) {
   if ((c._minority || 0) > 0.05 && typeof classMinorityShare === 'function') {
     const clk = classMinorityShare(game, c, 'clerks'), off = classMinorityShare(game, c, 'officials');
     const barred = typeof citizenshipIn === 'function' && CITIZENSHIP[c.laws && c.laws.citizenship] && CITIZENSHIP[c.laws.citizenship].exclude > 0;
-    if (clk != null && off != null && Math.min(clk, off) < c._minority * 0.7) add('peoples', 0.5 + (c._minority - Math.min(clk, off)) * 4, `Minorities are ${voicePct(c._minority)} of our people but hold ${voicePct1(clk)} of the clerks' desks and ${voicePct1(off)} of the officials'${barred ? ': the citizenship law keeps them out, and the desks go to our own people' : ''}.`, barred ? 'bad' : null);
+    // Colonial rule bars its subjects from office whatever the law at home says (citizenshipIn).
+    const colonial = !barred && typeof citizenshipIn === 'function' && game.world.provinces.some(p => p.owner === c.id && p.designation === 'colonial' && citizenshipIn(c, p).exclude > 0);
+    if (clk != null && off != null && Math.min(clk, off) < c._minority * 0.7) add('peoples', 0.5 + (c._minority - Math.min(clk, off)) * 4, `Minorities are ${voicePct(c._minority)} of our people but hold ${voicePct1(clk)} of the clerks' desks and ${voicePct1(off)} of the officials'${barred ? ': the citizenship law keeps them out, and the desks go to our own people' : colonial ? ': colonial rule keeps our subjects in the colonies out of office' : ''}.`, barred || colonial ? 'bad' : null);
   }
   // Minorities and grievance.
   if ((c._grievance || 0) > 0.06 && (c._minority || 0) > 0.05) add('peoples', c._grievance * 6, `${voicePct(c._minority)} of our people belong to minorities, and many of them feel wronged by the laws (grievance ${Math.round(c._grievance * 100)}).`, 'bad');
