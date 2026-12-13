@@ -1389,6 +1389,9 @@ const UI = {
       // The Control map mode: the province's control and its breakdown, any nation's (control.js).
       const parts = controlWhyText(g, c, pr).slice(0, 4).map(x => esc(x.text) + (x.pts != null ? ` <b>${x.pts}</b>` : '')).join('<br>');
       rel += `<br>Control <b style="color:${statColor(pr._control)}">${Math.round(pr._control)}%</b> · ${pct(provReach(pr))} of taxes collected${pr._control < CONTROL.FULL - 0.5 && typeof provDraft === 'function' ? ` · ${pct(provDraft(pr))} of its men can be called up` : ''}${parts ? `<br><span class="muted small">${parts}</span>` : ''}`;
+      // Slipping: how far below its level of the last year, and what has grown (the red-ringed marks).
+      const fall = typeof controlFall === 'function' ? controlFall(pr) : 0;
+      if (fall >= CONTROL.SLIP) { const grown = controlFallText(pr, 2); rel += `<br><span class="bad">Slipping: down ${Math.round(fall)} from the last year</span>${grown.length ? `<span class="muted small">: ${esc(grown.join(', '))}</span>` : ''}`; }
     }
     if (this.mapMode === 'wars') {
       const ws = warsOf(g, c.id);
