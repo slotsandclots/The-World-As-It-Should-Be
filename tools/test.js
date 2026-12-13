@@ -669,6 +669,8 @@ test('unrest per province adds up to the nation and lies where its causes are', 
     for (const c of g.countries.filter(x => x.alive)) {
       // A peace can move provinces after the computation, so take the provinces the nation held at that moment.
       const ps = g.world.provinces.filter(p => p.__o === c.id && p.__m === c.__m), tot = ps.reduce((s, p) => s + p.__w, 0);
+      // A nation born later in the month (a rebel state proclaimed in a civil war) held nothing when unrest was computed.
+      if (!ps.length) continue;
       const mean = ps.reduce((s, p) => s + p.__w * (p.unrestRel == null ? 1 : p.unrestRel), 0) / tot;
       out.push({ mean, ok: ps.every(p => p.unrestRel >= 0 && provinceUnrest(g, p) >= 0 && provinceUnrest(g, p) <= 100) });
     }
