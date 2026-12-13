@@ -281,6 +281,38 @@ function armyManpower(game, c) {
     workforce: (N.laborers || 0) + (N.workers || 0), mobilized: !!c.mobilized };
 }
 
+// Men who join the army at once (an event folds militias into the regiments, a bequest raises barracks, new
+// ships need crews): they come out of the provinces' people, the jobless laborers and workers first and then the
+// peasants, as the recruiting in economy.js takes them, and the army grows only by the men who were found.
+// No province gives more than a twentieth of its peasants. Returns the men enlisted.
+function enlistMen(game, c, n) {
+  if (!(n > 0) || !c || !c.alive) return 0;
+  const ps = game.world.provinces.filter(p => p.owner === c.id && p.pops);
+  const N = c.econ && c.econ.N;
+  const idle = (p, t) => typeof joblessOf === 'function' ? joblessOf(p, t) : 0;
+  // Each pool: the men a province can give from each class. The jobless first, shared out by how many each
+  // province has, then the peasants the same way.
+  const pools = [p => ({ laborers: idle(p, 'laborers'), workers: idle(p, 'workers') }), p => ({ peasants: p.pops.peasants * 0.05 })];
+  let left = n;
+  for (const pool of pools) {
+    if (left <= 0) break;
+    const avail = ps.map(pool), total = avail.reduce((s, a) => s + Object.values(a).reduce((x, y) => x + y, 0), 0);
+    if (!(total > 0)) continue;
+    const share = Math.min(1, left / total);
+    ps.forEach((p, i) => {
+      for (const t in avail[i]) {
+        const k = Math.min(avail[i][t] * share, p.pops[t]);
+        if (!(k > 0)) continue;
+        p.pops[t] -= k; p.pops.soldiers += k; left -= k;
+        if (N) { N[t] -= k; N.soldiers = (N.soldiers || 0) + k; }
+      }
+    });
+  }
+  const got = n - Math.max(0, left);
+  c.army += got;
+  return got;
+}
+
 // The Army row's explanation: the men serving against those wanted, and where recruits come from.
 function manpowerTip(game, c) {
   const M = armyManpower(game, c);
@@ -528,7 +560,12 @@ function tickCountry(game, c) {
   // jobless first, then the peasants, and under mobilization working laborers and workers too), and the
   // army follows the soldiers really serving, so a build-up is only as fast as the men come in.
   c.armyWant = armyTarget(c);
-  const men = c.econ && c.econ.N && c.econ.N.soldiers > 0 ? c.econ.N.soldiers : c.army;
+  let men = c.econ && c.econ.N && c.econ.N.soldiers > 0 ? c.econ.N.soldiers : c.army;
+  // Soldiers the state sent home this month (standing down after a war, a budget cut, a new regime; economy.js)
+  // are out of the army at once: it loses them as far as it counted them, and does not go on carrying men who
+  // are back on the land.
+  const sent = (c.econ && c.econ.discharged) || 0;
+  if (sent > 0 && men > sent) { c.army = Math.max(Math.min(c.army, men - sent), c.army - sent); men -= sent; }
   // The army grows toward what the state wants at the pace it always has, while recruits enlist at the same pace
   // (economy.js, JOBLESS.RECRUIT); where the men are not there (too few peasants, no call-up) it cannot outgrow
   // them, and an army larger than its enlisted men (a split in a civil war, foreign volunteers) dwindles to them.
@@ -2482,14 +2519,42 @@ function serializeGame(game) {
   }, saveReplacer);
 }
 
-// Saves skip transient caches (keys starting with _) and trim float noise.
+// Saves skip transient caches (keys starting with _) and trim float noise. A map over every good, or over
+// every class of pops, in the usual order (prices, supply, demand, imports, a province's pops...) is saved as a
+// list of its values, {"$g": [...]} or {"$p": [...]}, without repeating the names: a nation keeps dozens of these,
+// and the names were an eighth of a save. saveReviver rebuilds them, the same keys in the same order.
 function saveReplacer(k, v) {
   if (k.charCodeAt(0) === 95) return undefined;
-  return typeof v === 'number' && !Number.isInteger(v) && isFinite(v) ? +v.toPrecision(6) : v;
+  if (typeof v === 'number') return !Number.isInteger(v) && isFinite(v) ? +v.toPrecision(6) : v;
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const ks = saveMapKeys(v);
+    if (ks) return ks === GOOD_KEYS ? { $g: ks.map(x => v[x]) } : { $p: ks.map(x => v[x]) };
+  }
+  return v;
+}
+
+// GOOD_KEYS or POP_KEYS where the object's keys are exactly those, in that order, with a value for each.
+function saveMapKeys(v) {
+  const ks = Object.keys(v), n = ks.length;
+  const L = n === GOOD_KEYS.length ? GOOD_KEYS : n === POP_KEYS.length ? POP_KEYS : null;
+  if (!L) return null;
+  for (let i = 0; i < n; i++) if (ks[i] !== L[i] || v[ks[i]] === undefined || typeof v[ks[i]] === 'function') return null;
+  return L;
+}
+
+function saveReviver(k, v) {
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const L = Array.isArray(v.$g) ? GOOD_KEYS : Array.isArray(v.$p) ? POP_KEYS : null;
+    if (L) {
+      const a = L === GOOD_KEYS ? v.$g : v.$p;
+      if (a.length === L.length && Object.keys(v).length === 1) { const o = {}; for (let i = 0; i < L.length; i++) o[L[i]] = a[i]; return o; }
+    }
+  }
+  return v;
 }
 
 function deserializeGame(str) {
-  const d = JSON.parse(str);
+  const d = JSON.parse(str, saveReviver);
   if (d.v !== SAVE_VERSION) throw new Error('This save comes from an older version of the game and cannot be loaded.');
   const world = generateWorld(d.seed, d.opts);
   world.provinces.forEach((p, i) => {

@@ -170,6 +170,8 @@ test('save and load round-trip', () => {
   // main stood at 8.9e5 before it, 9.0e5 after; falling water is saved only where there is some),
   // and the families to follow (15d step 7: four households a nation with their stories, in a compact form, about
   // 2.5e4 here, 9.25e5 in all; about 5e4 after twenty years, when their stories are full).
+  // Schools, services in politics, freight and embargoes took it to 1.01e6; maps over every good or class of pops are
+  // now saved as lists of values without the names (saveReplacer), 8.9e5.
   assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
 });
 
@@ -1491,7 +1493,9 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const ca = a.countries[0], cb = b.countries[0];
     // Both at war with the same neighbor (mobilization lasts only in war); only one mobilizes.
     const n = getNeighbors(a, 0)[0]; declareWar(a, 0, n); declareWar(b, 0, n);
-    const army0 = ca.army; ca.mobilized = true; ca.policy.military = Math.min(30, ca.policy.military * 3);
+    // Both raise the same military budget, so the only difference is the call-up: more spending alone hires hands
+    // (the orders, their freight and carriers), which would hide the men the call-up takes out of work.
+    const army0 = ca.army; ca.mobilized = true; ca.policy.military = cb.policy.military = Math.min(30, ca.policy.military * 3);
     // Laborers and workers in work (the jobless apart): the jobless join first in any case, so only a call-up shrinks this.
     // Only provinces both games still hold: the two wars can go differently (a lost province takes its workers with it).
     const work = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops && p.jobs).reduce((s, p) => s + Math.min(p.pops.laborers, p.jobs.laborers) + Math.min(p.pops.workers, p.jobs.workers), 0);
@@ -1502,12 +1506,27 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     for (let i = 0; i < 2; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; }
     const M = armyManpower(a, ca);
     M.mob = ca.mobilized;
-    return { gaps, army0, steps, workA: work(a), workB: work(b), M, bad: __sane(a).concat(__sane(b)) }; })()`);
+    // Men who join at once (events: militias folded in, ships' crews) come out of the people, and the army grows by them alone.
+    const cc = b.countries.find(c => c.alive && c.id !== 0 && c.army > 1000);
+    const people = g => g.world.provinces.reduce((s, p) => s + p.pop, 0), soldiersIn = c => b.world.provinces.filter(p => p.owner === c.id).reduce((s, p) => s + p.pops.soldiers, 0);
+    const e0 = { army: cc.army, men: soldiersIn(cc), people: people(b) };
+    const got = enlistMen(b, cc, cc.army * 0.04);
+    const enl = { got, army: cc.army - e0.army, men: soldiersIn(cc) - e0.men, people: people(b) - e0.people, want: e0.army * 0.04 };
+    // Standing down: a budget cut to a third sends men home, and they leave the army as they go.
+    const cd = a.countries.find(c => c.alive && c.id !== 0 && c.id !== n && c.army > 1000 && !isAtWar(a, c.id));
+    cd.policy.military /= 3;
+    const down = [];
+    for (let i = 0; i < 4; i++) { tick(a); a.pending.length = 0; down.push({ army: cd.army, men: cd.econ.N.soldiers, want: cd.armyWant }); }
+    return { gaps, army0, steps, workA: work(a), workB: work(b), M, enl, down, bad: __sane(a).concat(__sane(b)) }; })()`);
   assert(r.gaps.length > 0 && Math.max(...r.gaps) < 0.05, 'no army should be larger than the soldiers serving: ' + r.gaps.map(x => x.toFixed(3)));
   assert(r.steps.every(s => s.army <= Math.max(r.army0, s.men) * 1.001), 'the army should grow no faster than the men who join: ' + JSON.stringify(r.steps));
   assert(r.steps[2].army > r.army0 && r.steps[2].want > r.steps[2].army, 'a build-up should take months: ' + JSON.stringify(r.steps));
   assert(r.workA < r.workB * 0.995, 'mobilization should call up working laborers and workers: ' + [r.workA, r.workB]);
   assert(r.M.mob && r.M.want > 0 && r.M.serving > 0 && r.M.workforce > 0, 'the manpower summary: ' + JSON.stringify(r.M));
+  assert(r.enl.got > r.enl.want * 0.5 && Math.abs(r.enl.army - r.enl.got) < 1 && Math.abs(r.enl.men - r.enl.got) < 1 && Math.abs(r.enl.people) < 1,
+    'men enlisted at once should come from the people, and the army grow by them alone: ' + JSON.stringify(r.enl));
+  assert(r.down[3].army < r.down[0].army * 0.85 && r.down.every(s => s.army <= s.men * 1.001),
+    'men sent home should leave the army as they go, not stay on its rolls: ' + JSON.stringify(r.down));
   assert(r.bad.length === 0, r.bad.join('; '));
 });
 
@@ -10126,10 +10145,12 @@ test('power and fuel (14j step 3): steam, oil or electric drive; stations make p
     }
     const saved = deserializeGame(serializeGame(g));
     const kept = Math.abs((saved.countries[c.id].econ.powCap || 0) - (c.econ.powCap || 0)) <= 1e-3 * Math.max(1, c.econ.powCap || 0) && provincesOf(g, c.id).every(p => saved.world.provinces[p.id].res.water === p.res.water);
-    // Cut off from oil abroad (the nation that buys the largest share of its oil and fuel abroad), against the
-    // same world left alone: it imports none, its oil and fuel are scarcer, and its works that burn them make less.
+    // Cut off from oil abroad (the nation that buys the most oil and fuel abroad), against the same world left
+    // alone: it imports none, its oil and fuel are scarcer, and its works that burn them make less. The world is
+    // short of oil and little of it is traded, so the nation with the largest share bought abroad is often a small
+    // one buying a few barrels, whose loss is smaller than the two worlds' drift; the largest buyer loses the most.
     const share = x => (x.econ.imports.oil + x.econ.imports.fuel) / Math.max(1, x.econ.S.oil + x.econ.S.fuel + x.econ.imports.oil + x.econ.imports.fuel);
-    const eid = g.countries.filter(x => x.alive).sort((x, y) => share(y) - share(x))[0].id;
+    const eid = g.countries.filter(x => x.alive).sort((x, y) => (y.econ.imports.oil + y.econ.imports.fuel) - (x.econ.imports.oil + x.econ.imports.fuel))[0].id;
     // Both worlds are loaded from the same save: a live game and its reloaded copy drift a few per cent apart
     // within a year (on main too), which would swamp a cut of a few per cent of the nation's oil and fuel.
     const g1 = deserializeGame(serializeGame(g)), g2 = deserializeGame(serializeGame(g));
