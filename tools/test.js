@@ -10839,7 +10839,8 @@ test('arms in stages: a save from before has its one arms good turned into the t
   const r = run(`(() => {
     const g = createGame('arsenal-old', { model: 'continents', countries: 12 });
     for (let m = 0; m < 4; m++) { tick(g); g.pending.length = 0; }
-    const d = JSON.parse(serializeGame(g));
+    // Read the save with every goods map under its names (readSave, where the compact save form exists).
+    const d = typeof readSave === 'function' ? readSave(serializeGame(g)) : JSON.parse(serializeGame(g));
     // Make it look like a save from before: one arms good, no arsenals, arms factories only.
     const back = o => { if (!o || typeof o !== 'object' || Array.isArray(o) || !('smallArms' in o)) return; o.arms = o.smallArms; for (const k of ARMS_GOODS) delete o[k]; };
     let worksLv = 0;
