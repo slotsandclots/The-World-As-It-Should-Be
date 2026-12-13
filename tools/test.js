@@ -702,8 +702,10 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     const cb = base.countries[cid], fb = cb.firms.find(x => x.id === fid);
     const T = f.trust && f.trust[t], hold = T ? T.hold : null;
     const price = c.econ.prices[gk] / cb.econ.prices[gk], supply = c.econ.S[gk] / Math.max(1e-9, cb.econ.S[gk]);
+    // The economy brings a building down to its cap a month at a time: a stake the trust buys in the last month
+    // lowers the cap after that month's hiring, and the works come down to it the next month.
     let capped = true, idle = 0;
-    for (const p of provsOfNation(g, c)) for (const b of p.buildings) if (b.t === t && b.own && b.own[fid]) { idle += heldLevelsOf(c, b); if (b.active > trustCap(c, b) + 1e-9) capped = false; }
+    for (const p of provsOfNation(g, c)) for (const b of p.buildings) if (b.t === t && b.own && b.own[fid]) { idle += heldLevelsOf(c, b); if (b.active > trustCap(c, b) + perStep(0.03) + 1e-9) capped = false; }
     // Its trust survives a save.
     const saved = deserializeGame(serializeGame(g)).countries[cid].firms.find(x => x.id === fid);
     // Under the antitrust law: no merger that gives control of the trade, and the courts break the trust up.
@@ -3220,6 +3222,125 @@ test('no import without payment: a nation buys abroad only what its reserves and
   assert(c.pos < c.res, 'the unpaid demand should weigh on its currency like a shortage of reserves');
   assert(r.worst > -0.06, `no nation should run up arrears (worst reserves ${(r.worst * 100).toFixed(1)}% of output; they used to reach 30-90%)`);
   assert(r.sane.length === 0, r.sane.join(', '));
+});
+
+test('trade credit is real money: suppliers lend out of their savings and reserves, are repaid with interest, and lose on default', () => {
+  const r = run(`(() => {
+    const g = createGame('tcredit', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const alive = g.countries.filter(c => c.alive && c.econ);
+    const A = alive.find(c => ownersAllowed(c) && c.id !== 0), L = alive.find(c => ownersAllowed(c) && c !== A && c.id !== 0);
+    for (const o of alive) { o.tradeCredit = null; o.econ.tcPlan = null; o.econ.tcBank = 0; o.econ.tcLost = 0; o.econ.tcDefaulted = null; o.econ.tcUnpaidSince = null; }
+    const LE = L.econ, AE = A.econ;
+    LE.reserves = L.gdp * 0.5; LE.investPool = L.gdp * 1e6; LE.bankCap = Math.max(LE.bankCap || 0, L.gdp * 1e6);
+    AE.reserves = 0; AE.investPool = 0; AE.statePool = 0;
+    // 1. Suppliers lend what they granted, as far as the imports needed it: half carried by their banks, half by the
+    // exporters' own savings. Foreign currency moves from the lender to the buyer; nothing is created.
+    const x = A.gdp * 0.01;
+    AE.tcPlan = { [L.id]: x }; AE.tcBankShare = { [L.id]: 0.5 }; AE.tcOwn = 0; AE.tcRate = 0.08;
+    const fx0 = AE.reserves + LE.reserves, lr0 = LE.reserves, lp0 = LE.investPool;
+    drawTradeCredit(g, A, monthlyOf(0) + x / TIME.STEP_MONTHS * 4);
+    const t = A.tradeCredit && A.tradeCredit[L.id];
+    const lent = !!t && Math.abs(t.owed - x) < 1e-12 && Math.abs(t.bank - x * 0.5) < 1e-12 && t.rate === 0.08;
+    const left = Math.abs(lr0 - LE.reserves - x) < 1e-12 && Math.abs((lp0 - LE.investPool) / 1e6 - x * 0.5) < 1e-9 && Math.abs(LE.tcBank - x * 0.5) < 1e-12;
+    const moved = Math.abs(AE.reserves + LE.reserves - fx0) < 1e-12;
+    // A buyer that bought nothing on credit draws nothing.
+    const B = alive.find(c => c !== A && c !== L);
+    B.econ.tcPlan = { [L.id]: x }; B.econ.tcBankShare = { [L.id]: 0 }; B.econ.tcOwn = 1e9;
+    drawTradeCredit(g, B, 0.001);
+    const onlyNeeded = !B.tradeCredit && B.econ.tcDrawn === 0;
+    // 2. It comes back with interest: out of the buyers' money at home and the nation's foreign currency, to the lender.
+    AE.reserves = A.gdp; AE.investPool = A.gdp * 1e6;
+    const tot0 = AE.reserves + LE.reserves, lr1 = LE.reserves, bank1 = LE.tcBank;
+    let steps = 0;
+    while (A.tradeCredit && steps < 2000) { serviceTradeCredit(g, A); steps++; }
+    const back = LE.reserves - lr1;
+    const repaid = !A.tradeCredit && back > x * 1.0001 && back < x * 1.2 && LE.tcBank < bank1 * 1e-6 + 1e-12;
+    const kept = Math.abs(AE.reserves + LE.reserves - tot0) < 1e-9;
+    // 3. A buyer that cannot pay defaults after half a year: the suppliers lose half, their banks their part of it,
+    // and no supplier sells to its buyers on credit for a while. The state is untouched.
+    AE.tcPlan = { [L.id]: x }; AE.tcBankShare = { [L.id]: 0.5 }; AE.tcOwn = 0; AE.tcRate = 0.08;
+    drawTradeCredit(g, A, x * 4 / TIME.STEP_MONTHS);
+    AE.reserves = 0; AE.investPool = 0; AE.statePool = 0; AE.treasuryAbroad = 0;
+    const owed0 = tcOwedOf(A), cap0 = LE.bankCap, debt0 = debtTotal(A.debt);
+    for (let m = 0; m <= TRADE_CREDIT.DEFAULT && AE.tcDefaulted == null; m++) { serviceTradeCredit(g, A); g.month += 1; }
+    const defaulted = AE.tcDefaulted != null && Math.abs(LE.tcLost - owed0 * TRADE_CREDIT.LOSS) < 1e-12 && Math.abs(tcOwedOf(A) - owed0 * (1 - TRADE_CREDIT.LOSS)) < 1e-12;
+    const banksHit = Math.abs((cap0 - LE.bankCap) / 1e6 - owed0 * 0.5 * TRADE_CREDIT.LOSS) < 1e-9;
+    const stateUntouched = (AE.treasuryAbroad || 0) === 0 && debtTotal(A.debt) === debt0 && !(A.debt && A.debt.crisis > 0 && A.debt.crisisFrom === g.month);
+    const own = {}, want = {};
+    for (const o of alive) { own[o.id] = 0; want[o.id] = 0; }
+    want[A.id] = A.gdp; AE.exportEarn = A.gdp * 0.05; LE.exportEarn = L.gdp * 0.05; AE.fxCrisis = 0; AE.unpaidSince = null; A.extDefaulted = null;
+    planTradeCredit(g, alive, own, want);
+    const cutOff = !AE.tcPlan;
+    // 4. Once the memory of the default fades, a buyer short of foreign currency is offered credit, no more than its
+    // export earnings can repay and no more than its suppliers offer, and none from a supplier at war with it.
+    AE.tcDefaulted = g.month - TRADE_CREDIT.MEMORY - 1; A.tradeCredit = null;
+    LE.reserves = L.gdp * 0.5; LE.investPool = L.gdp * 1e6;
+    planTradeCredit(g, alive, own, want);
+    const offered = tcPlanned(A), line = TRADE_CREDIT.LINE_MONTHS * AE.exportEarn;
+    const planOk = offered > 0 && offered <= line + 1e-12 && AE.tcPlan[L.id] > 0 && AE.tcPlan[A.id] == null;
+    g.wars.push({ id: 9999, a: [A.id], b: [L.id] });
+    planTradeCredit(g, alive, own, want);
+    const noEnemy = !(AE.tcPlan && AE.tcPlan[L.id] > 0);
+    g.wars.pop();
+    // 5. A buyer nation that is gone takes its credit with it: the suppliers lose it all.
+    planTradeCredit(g, alive, own, want);
+    drawTradeCredit(g, A, offered * 4 / TIME.STEP_MONTHS);
+    const lostAll = () => alive.reduce((s, o) => s + (o.econ.tcLost || 0), 0);
+    const owedA = tcOwedOf(A), lost0 = lostAll();
+    A.alive = false; tickPayments(g); A.alive = true;
+    const gone = A.tradeCredit === null && Math.abs(lostAll() - lost0 - owedA) < 1e-9 && owedA > 0;
+    return { lent, left, moved, onlyNeeded, repaid, kept, defaulted, banksHit, stateUntouched, cutOff, planOk, noEnemy, gone };
+  })()`);
+  assert(r.lent, 'a draw should be recorded with its lender, its banks\' part and its rate');
+  assert(r.left, 'what an exporter lends should leave its reserves and its owners\' savings, the rest carried by its banks');
+  assert(r.moved, 'trade credit should move foreign currency, not create it');
+  assert(r.onlyNeeded, 'buyers who could pay for their imports should not draw on credit');
+  assert(r.repaid, 'trade credit should come back to the lender with interest, the banks\' part to the banks');
+  assert(r.kept, 'repayments should move foreign currency, not create it');
+  assert(r.defaulted, 'buyers who cannot pay should default after half a year, and the suppliers lose their share');
+  assert(r.banksHit, 'a default should cost the lending banks their part of the loss');
+  assert(r.stateUntouched, 'a default on trade credit is the buyers\' own, not the state\'s');
+  assert(r.cutOff, 'no supplier should sell on credit to a nation whose buyers just defaulted');
+  assert(r.planOk, 'credit offered should stay within what the buyer\'s exports can repay, from suppliers other than itself');
+  assert(r.noEnemy, 'no supplier sells on credit to buyers in a nation it is at war with');
+  assert(r.gone, 'a buyer nation that is gone should take its suppliers\' credit with it');
+});
+
+test('trade credit in a running world: imports bought on credit, no money from nowhere, and it survives a save', () => {
+  const r = run(`(() => {
+    const g = createGame('tcworld', { model: 'continents', countries: 14 }); setPlayer(g, 0);
+    let drawnAny = 0, maxBad = 0;
+    for (let i = 0; i < 96; i++) {
+      tick(g); g.pending.length = 0;
+      for (const c of g.countries) if (c.alive && c.econ) {
+        drawnAny += c.econ.tcDrawn || 0;
+        for (const k in c.tradeCredit || {}) { const t = c.tradeCredit[k]; if (!(t.owed > 0) || t.bank < -1e-12 || t.bank > t.owed * (1 + 1e-9) || !(t.rate >= 0)) maxBad++; }
+      }
+    }
+    const alive = g.countries.filter(c => c.alive && c.econ);
+    const owed = alive.reduce((s, c) => s + tcOwedOf(c), 0), lent = alive.reduce((s, c) => s + tcLentOf(g, c), 0);
+    // One week of payments moves foreign currency between nations; only new world money is added.
+    const net = () => alive.reduce((s, c) => s + nationFx(c), 0);
+    const r0 = net(), m0 = g.worldMoneyAdded || 0;
+    tickPayments(g);
+    const drift = Math.abs(net() - r0 - alive.reduce((s, c) => s + c.econ.tradeBalance, 0) - ((g.worldMoneyAdded || 0) - m0));
+    // Saves keep it; an older save without it loads and runs.
+    const someone = alive.find(c => c.tradeCredit);
+    const h = deserializeGame(serializeGame(g));
+    const kept = !someone || Math.abs(tcOwedOf(h.countries[someone.id]) - tcOwedOf(someone)) < 1e-4 * Math.max(1e-6, tcOwedOf(someone));
+    for (const c of h.countries) { delete c.tradeCredit; if (c.econ) for (const k of Object.keys(c.econ)) if (k.startsWith('tc')) delete c.econ[k]; }
+    const old = deserializeGame(serializeGame(h));
+    for (let i = 0; i < 6; i++) { tick(old); old.pending.length = 0; }
+    return { drawnAny, maxBad, owed, lent, drift, kept, oldRuns: __sane(old).length === 0, sane: __sane(g) };
+  })()`);
+  assert(r.drawnAny > 0, 'somewhere in eight years, a buyer short of foreign currency should import on suppliers\' credit');
+  assert(r.maxBad === 0, `every claim should have a positive amount, a bank part within it and a rate (${r.maxBad} bad)`);
+  assert(Math.abs(r.owed - r.lent) < 1e-9 * Math.max(1, r.owed), "every trade credit owed is some supplier's claim");
+  assert(r.drift < 1e-6, `trade credit should move foreign currency, not create it (${r.drift})`);
+  assert(r.kept, 'a save should keep the trade credit owed');
+  assert(r.oldRuns, 'a save from before trade credit should load and run');
+  assert(r.sane.length === 0, r.sane.join('; '));
 });
 
 test('the world\'s foreign currency grows with the world economy, shared by the size of each', () => {
@@ -10250,13 +10371,16 @@ test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as 
     const c = A[0], d = A[1], none = A[A.length - 1];
     for (const x of [c, d]) { ensureResearch(x); for (const id of ['assembly', 'deepMining', 'electrification']) if (!x.research.done.includes(id)) x.research.done.push(id); }
     // Trams are laid only in towns: each month, wherever a province's tram lines grew, it must be a town then. (A
-    // town that later shrinks a little below the mark keeps the lines it has; nothing tears them up.)
+    // town that later shrinks a little below the mark keeps the lines it has; nothing tears them up. Nor does a
+    // refit to trams ordered while it was a town stop when it dips below the mark before the work is done.)
     const tramLv = p => p.buildings.reduce((s, b) => s + (b.t === 'haulage' && recipeOf(b).mach === 'tram' ? b.level : 0), 0);
+    const refitting = x => (x.econ.retools || []).filter(r => r.t === 'haulage' && BUILDINGS.haulage.methods[r.m] && BUILDINGS.haulage.methods[r.m].mach === 'tram').map(r => r.prov);
     let tramsAstray = 0;
     for (let i = 0; i < 60; i++) {
       const before = new Map(); for (const x of [c, d]) for (const p of provincesOf(g, x.id)) before.set(p.id, tramLv(p));
+      const ordered = new Set([...refitting(c), ...refitting(d)]);
       tick(g); g.pending.length = 0;
-      for (const x of [c, d]) for (const p of provincesOf(g, x.id)) if (tramLv(p) > (before.get(p.id) || 0) && !methodFits(BUILDINGS.haulage.methods.find(m => m.mach === 'tram'), p)) tramsAstray++;
+      for (const x of [c, d]) for (const p of provincesOf(g, x.id)) if (tramLv(p) > (before.get(p.id) || 0) && !ordered.has(p.id) && !methodFits(BUILDINGS.haulage.methods.find(m => m.mach === 'tram'), p)) tramsAstray++;
     }
     // Homes are wired only where the nation knows Electrification, and draw power only as far as they are wired.
     const wired = Math.max(c.econ.homeWired || 0, d.econ.homeWired || 0);
