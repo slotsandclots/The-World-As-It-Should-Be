@@ -1029,6 +1029,10 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     const barred = rival ? mergerBarred(g, c, f, rival) : null;
     // Levels counted from the works themselves (a firm's own tally is last month's).
     const heldLv = () => { let s = 0; for (const p of provsOfNation(g, c)) for (const b of p.buildings) for (const k in b.own || {}) if (c.firms.some(x => x.id === +k)) s += b.own[k]; return s; };
+
+    // The books as they stand now (a level finished since the month's accounts counts on both sides).
+    firmAccounts(g, c, true);
+    const lv0 = c.firms.reduce((s, x) => s + x.levels, 0), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
     c.treasury = Math.max(c.treasury, 1e6);
     const sue = performAction(g, c, 'firm', 'breakup', f);
     const suing = !!f.suit;
@@ -1824,12 +1828,12 @@ test('4c: the jobless stay jobless, go back to the land slowly and only where th
     // No openings for workers or laborers in the province either, for the month. Where the unlaid-off world has a
     // factory opening, it fills it from its idle laborers and peasants (JOBLESS.FILL), while the laid-off world fills
     // it from its own jobless, who stay workers: the comparison would then count that hiring as laid-off workers
-    // leaving. And a jobless worker takes a laborer's opening before anything else, which would empty the workers'
-    // ranks for a reason other than going back to the land. Both trades' jobs are held at the hands already there.
+    // leaving. And a jobless worker takes an artisan's or a laborer's opening before anything else, which would empty the
+    // workers' ranks for a reason other than going back to the land. The three trades' jobs are held at the hands already there.
     const held = new Set([pa, pb, pm]), jobsOf0 = provinceJobs;
     provinceJobs = (c, p) => {
       const J = jobsOf0(c, p);
-      if (held.has(p)) for (const t of ['workers', 'laborers']) J[t] = Math.min(J[t], p.pops[t]);
+      if (held.has(p)) for (const t of ['workers', 'artisans', 'laborers']) J[t] = Math.min(J[t], p.pops[t]);
       return J;
     };
     const peas0 = [pa.pops.peasants, pb.pops.peasants, pm.pops.peasants], work0 = [pa.pops.workers, pb.pops.workers];
@@ -1926,10 +1930,10 @@ test('4c step 2: public works hire the local jobless first, and with nobody out 
     const Eb = b.countries[0].econ, Ea = a.countries[0].econ;
     // Elsewhere in b's nation: the hands per jobless are the same everywhere, so the hit province gets the most.
     const others = b.world.provinces.filter(p => p.owner === 0 && p !== pb && p._pw);
-    const most = others.every(p => (p._pw.workers + p._pw.laborers + p._pw.clerks) <= (pb._pw.workers + pb._pw.laborers + pb._pw.clerks) + 1e-6);
+    const most = others.every(p => (p._pw.workers + p._pw.artisans + p._pw.laborers + p._pw.clerks) <= (pb._pw.workers + pb._pw.artisans + pb._pw.laborers + pb._pw.clerks) + 1e-6);
     // A nation with nobody out of work beyond those between jobs: the works find no hands.
     const cz = z.countries[0];
-    for (const p of z.world.provinces) if (p.owner === 0 && p.pops && p.jobs) for (const t of ['laborers', 'workers', 'clerks']) { const d = p.pops[t] - p.jobs[t]; if (d > 0) { p.pops[t] -= d; p.pops.peasants += d; } }
+    for (const p of z.world.provinces) if (p.owner === 0 && p.pops && p.jobs) for (const t of ['laborers', 'workers', 'artisans', 'clerks']) { const d = p.pops[t] - p.jobs[t]; if (d > 0) { p.pops[t] -= d; p.pops.peasants += d; } }
     const O = publicWorksOutlook(z, cz, 1), O0 = publicWorksOutlook(b, b.countries[0], 1), O2 = publicWorksOutlook(b, b.countries[0], 3);
     return { pw: pb._pw, extra, hired: Eb.pwHired, hands: Eb.pwHands, fill: Eb.pwFill, ua: Ea.unemployment, ub: Eb.unemployment, most, O, O0, O2,
       gdpA: Ea.gdpRealM, gdpB: Eb.gdpRealM, S: joblessSummary(b, b.countries[0]), bad: __sane(a).concat(__sane(b)) };
