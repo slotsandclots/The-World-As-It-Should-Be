@@ -222,13 +222,20 @@ function investLines(game, c) {
   const provs = c._provs || game.world.provinces.filter(x => x.owner === c.id);
   // A few lines at a time: one, and one more for every ten provinces.
   if ((E.lines || []).filter(l => !l.paid).length >= 1 + Math.floor(provs.length / 10)) return;
+  // A line only starts when the fund holds its first stage: skip the O(P^3) search when the fund cannot afford even the cheapest stage.
+  const mat = lineMaterials(c);
+  const minStage = Math.min(INFRA.PORT_COST / INFRA.MONTHS.port, INFRA.RAIL_COST / INFRA.MONTHS.rail) * mat;
+  if (E.lineFund < minStage) return;
   let best = null, base = null;
+  const hasUnreached = provs.some(q => provReach(q) < 1);
+  if (hasUnreached) base = reachDists(game, c, provs);
   for (const p of provs) {
     for (const kind of ['rail', 'port']) {
       if (lineBlocked(game, c, p, kind)) continue;
       // What it adds to output, and the taxes it brings within the state's reach (the state's return).
-      if (!base && provs.some(q => provReach(q) < 1)) base = reachDists(game, c, provs);
-      const cost = lineCost(c, p, kind), roi = (lineGain(p, kind) + lineTaxGain(game, c, p, kind, 1, base)) / cost;
+      const cost = lineCost(c, p, kind);
+      const taxGain = hasUnreached ? lineTaxGain(game, c, p, kind, 1, base, true) : 0;
+      const roi = (lineGain(p, kind) + taxGain) / cost;
       if (roi > INFRA.MIN_ROI && (!best || roi > best.roi)) best = { p, kind, cost, roi };
     }
   }
@@ -300,30 +307,52 @@ function hopCost(game, a, b) {
 // Each of a nation's provinces gets its path cost from the capital (p._conn) and the share of taxes the
 // state collects there (p._reach).
 function reachPaths(game, c, provs) {
-  let cap = game.world.provinces[c.capital];
-  if (!cap || cap.owner !== c.id) cap = provs.reduce((a, b) => (b.pop > a.pop ? b : a), provs[0]);
-  const dist = new Map(), done = new Set(), ports = provs.filter(p => (p.port || 0) > 0);
-  for (const p of provs) dist.set(p.id, Infinity);
-  dist.set(cap.id, 0);
-  // Dijkstra over the nation's own provinces (a few dozen: a plain scan for the nearest is enough).
-  for (let k = 0; k < provs.length; k++) {
-    let u = null, best = Infinity;
-    for (const p of provs) { const d = dist.get(p.id); if (!done.has(p.id) && d < best) { best = d; u = p; } }
-    if (!u) break;
-    done.add(u.id);
-    for (const q of u.neighbors || []) {
-      const v = game.world.provinces[q];
-      if (!v || v.owner !== c.id || done.has(v.id)) continue;
-      const nd = best + hopCost(game, u, v);
-      if (nd < dist.get(v.id)) dist.set(v.id, nd);
+  const n = provs.length, worldProvs = game.world.provinces;
+  const unit = hopUnit(game);
+  let capIdx = -1;
+  const idxOf = new Int32Array(worldProvs.length).fill(-1);
+  const ports = [];
+  for (let i = 0; i < n; i++) {
+    const p = provs[i];
+    idxOf[p.id] = i;
+    if (p.id === c.capital) capIdx = i;
+    if ((p.port || 0) > 0) ports.push(i);
+  }
+  if (capIdx < 0) {
+    capIdx = 0;
+    for (let i = 1; i < n; i++) if (provs[i].pop > provs[capIdx].pop) capIdx = i;
+  }
+  const distArr = new Float64Array(n).fill(Infinity), doneArr = new Uint8Array(n);
+  distArr[capIdx] = 0;
+  // Dijkstra over the nation's own provinces (flat typed arrays avoid Map/Set hashing in the O(P^2) loop).
+  for (let k = 0; k < n; k++) {
+    let ui = -1, best = Infinity;
+    for (let i = 0; i < n; i++) { const d = distArr[i]; if (!doneArr[i] && d < best) { best = d; ui = i; } }
+    if (ui < 0) break;
+    doneArr[ui] = 1;
+    const u = provs[ui], ux = u.lx, uy = u.ly, uRough = u.rough || 0, uRail = u.rail || 0, nbs = u.neighbors;
+    if (nbs) for (let ni = 0; ni < nbs.length; ni++) {
+      const vi = idxOf[nbs[ni]];
+      if (vi < 0 || doneArr[vi]) continue;
+      const v = provs[vi];
+      const len = Math.hypot(ux - v.lx, uy - v.ly) / unit;
+      const rAvg = (uRough + (v.rough || 0)) / 2;
+      const rough = 1 + REACH.ROUGH * (rAvg < 0 ? 0 : rAvg > 1 ? 1 : rAvg);
+      const rail = (uRail + (v.rail || 0)) / 2;
+      const nd = best + len * rough / (1 + REACH.RAIL * rail);
+      if (nd < distArr[vi]) distArr[vi] = nd;
     }
-    if ((u.port || 0) > 0) for (const v of ports) {
-      if (done.has(v.id)) continue;
-      const lvl = Math.min(u.port, v.port);
-      const nd = best + REACH.SEA + Math.hypot(u.lx - v.lx, u.ly - v.ly) / hopUnit(game) / (2 + 2 * lvl);
-      if (nd < dist.get(v.id)) dist.set(v.id, nd);
+    const uPort = u.port || 0;
+    if (uPort > 0) for (let pi = 0; pi < ports.length; pi++) {
+      const vi = ports[pi];
+      if (doneArr[vi]) continue;
+      const v = provs[vi], lvl = uPort < v.port ? uPort : v.port;
+      const nd = best + REACH.SEA + Math.hypot(ux - v.lx, uy - v.ly) / unit / (2 + 2 * lvl);
+      if (nd < distArr[vi]) distArr[vi] = nd;
     }
   }
+  const dist = new Map();
+  for (let i = 0; i < n; i++) dist.set(provs[i].id, distArr[i]);
   return dist;
 }
 function reachAt(d) { return isFinite(d) ? clamp(1 - REACH.PER * Math.max(0, d - REACH.FREE), REACH.FLOOR, 1) : REACH.FLOOR; }
@@ -352,11 +381,11 @@ function reachDists(game, c, provs) {
 // from the economy). With step = -1: the taxes a year that losing a level here would let slip from the
 // state's reach. Both sides are worked out by the same paths: today's levels (base, from reachDists, may
 // be passed in when many lines are weighed at once) against the levels with this one changed.
-function lineTaxGain(game, c, p, kind, step, base) {
+function lineTaxGain(game, c, p, kind, step, base, knownUnreached) {
   step = step || 1;
   if (!game || !c || p.owner !== c.id) return 0;
-  const provs = (c._provs || game.world.provinces).filter(x => x.owner === c.id);
-  if (step > 0 && !provs.some(q => provReach(q) < 1)) return 0;
+  const provs = c._provs || game.world.provinces.filter(x => x.owner === c.id);
+  if (step > 0 && !knownUnreached && !provs.some(q => provReach(q) < 1)) return 0;
   base = base || reachDists(game, c, provs);
   const was = p[kind] || 0;
   p[kind] = Math.max(0, was + step);
