@@ -1777,6 +1777,12 @@ function tickProduction(game, warmup) {
         if (E.stockRelease[gk] > 0) { E.S[gk] += E.stockRelease[gk]; E._relQ[gk] = E.stockRelease[gk]; E.stockRelease[gk] = 0; }
       }
     }
+    // Goods given from abroad (refugee aid in kind, refugees.js) come onto the market like a released stockpile:
+    // the refugees' rations, which they eat or trade. No works here made them, so no firm is paid for them.
+    if (E.aidIn) {
+      for (const gk in E.aidIn) if (E.aidIn[gk] > 0 && !LOCAL_GOODS[gk]) { E.S[gk] += E.aidIn[gk]; E._relQ[gk] = (E._relQ[gk] || 0) + E.aidIn[gk]; }
+      E.aidIn = null;
+    }
   }
   for (const p of provs) {
     const c = game.countries[p.owner], E = c.econ;
@@ -1906,6 +1912,8 @@ function tickProduction(game, warmup) {
     if (G.publicWorks > 0) for (const g in PUBLIC_WORKS.GOODS) buy(g, G.publicWorks * PUBLIC_WORKS.GOODS[g]);
     // Supplies for expeditions and colonial garrisons, already paid for (colonize.js): provisions, cloth, arms, fuel and ships.
     if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g]);
+    // Goods for refugees abroad and their carriage, already paid for by the treasury (refugees.js: aid in kind).
+    if (E.aidBuy) { for (const g in E.aidBuy) if (E.aidBuy[g] > 0) buy(g, E.aidBuy[g]); E.aidBuy = null; }
     if (!warmup && E.stockBuy && E.statePool > 1000) {
       E.stockPending = E.stockPending || {};
       E.stockpile = E.stockpile || {};
