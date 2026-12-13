@@ -374,7 +374,7 @@ function popNeedsParts(game, c, popType) {
   const sol = E.solType ? (E.solType[popType] || 0) : 0;
   const inc = E.incType ? (E.incType[popType] || 0) : 0;
   const unemp = E.unempType ? (E.unempType[popType] || 0) : 0;
-  const expected = SOL_EXPECT[def.strata] || 40;
+  const expected = (typeof classExpect === 'function' ? classExpect(c, popType) : SOL_EXPECT[def.strata]) || 40;
   const Cb = (E.cost && E.cost.basic) || 0.01;
   const Ce = (E.cost && E.cost.everyday) || 0.01;
   const Cl = (E.cost && E.cost.luxury) || 0.01, Cf = (E.cost && E.cost.finery) || 0.01;

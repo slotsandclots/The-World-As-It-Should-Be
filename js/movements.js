@@ -15,7 +15,7 @@ const MOVEMENTS = {
   labor: {
     name: 'Labor Movement', icon: '⚒', gov: 'communist',
     desc: 'Unions and socialists organizing workers and laborers.',
-    support: c => { const E = c.econ; const g = clamp((40 - E.solType.workers) / 30, 0, 1.4) + clamp((35 - E.solType.laborers) / 30, 0, 1) + E.unemployment * 4 + clamp((E.strataSol.upper - E.strataSol.lower - 35) / 50, 0, 0.8) + clamp(((c.gini || 0.35) - 0.35) * 3, 0, 0.8); return (share(c, 'workers') + share(c, 'laborers') * 0.8 + clerkUnionShare(c)) * 100 * g * 1.4; },
+    support: c => { const E = c.econ; const g = clamp((classExpect(c, 'workers') + 10 - E.solType.workers) / 30, 0, 1.4) + clamp((classExpect(c, 'laborers') + 5 - E.solType.laborers) / 30, 0, 1) + E.unemployment * 4 + clamp((E.strataSol.upper - E.strataSol.lower - 35) / 50, 0, 0.8) + clamp(((c.gini || 0.35) - 0.35) * 3, 0, 0.8); return (share(c, 'workers') + share(c, 'laborers') * 0.8 + clerkUnionShare(c)) * 100 * g * 1.4; },
     // The next rung of a social-reform law (social-reform laws, step 1); welfare at 12% of GDP once both are at the top.
     demand: {
       text: c => { const d = laborDemand(c); return d ? `Enact ${LAW_CATS[d.cat].opts[d.opt].name.toLowerCase()}` : 'Expand welfare to 12% of GDP'; },
@@ -35,7 +35,7 @@ const MOVEMENTS = {
     name: 'Agrarian League', icon: '🌾', gov: null,
     desc: 'Peasants demanding relief from taxes and landlords.',
     // A famine is remembered in the countryside (famine.js): the league grows on it for a decade.
-    support: c => share(c, 'peasants') * 100 * clamp((32 - c.econ.solType.peasants) / 25, 0, 1.2) * 0.6 + Math.min(10, (c.famineMemory || 0) * 15),
+    support: c => share(c, 'peasants') * 100 * clamp((classExpect(c, 'peasants') + 2 - c.econ.solType.peasants) / 25, 0, 1.2) * 0.6 + Math.min(10, (c.famineMemory || 0) * 15),
     demand: { text: 'Cut taxes to 20% or less', met: c => c.policy.tax <= 0.2, enact: c => { c.policy.tax = Math.min(c.policy.tax, 0.2); } },
   },
   liberal: {

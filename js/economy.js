@@ -2711,17 +2711,19 @@ function tickAccounts(game, warmup) {
       const sol = E.solType[t];
       const w = N * STRATA_WEIGHT[s];
       const misery = Math.max(0, 45 - sol) / 45;
-      ie += w * (POP_TYPES[t].econ - misery * 0.4);
-      ia += w * (POP_TYPES[t].auth + misery * 0.3);
+      // Each class's politics: a starting point that drifts with what it has lived through (lived.js).
+      const lean = classLean(c, t);
+      ie += w * (lean.econ - misery * 0.4);
+      ia += w * (lean.auth + misery * 0.3);
       iw += w;
     }
     E.literacy = tot > 0 ? (E.litSum || 0) / tot : 0;
     E.litSum = 0;
     E.popIdeo = iw > 0 ? { econ: clamp(ie / iw - E.literacy * 0.1, -1, 1), auth: clamp(ia / iw - E.literacy * 0.35, -1, 1) } : { econ: 0, auth: 0 };
     E.avgSol = tot > 0 ? solSum / tot : 0;
-    // Contentment: standard of living measured against what each class expects.
+    // Contentment: standard of living measured against what each class expects (learned, lived.js).
     let cs = 0;
-    for (const t of POP_KEYS) cs += (E.solType[t] - SOL_EXPECT[POP_TYPES[t].strata]) * E.popType[t];
+    for (const t of POP_KEYS) cs += (E.solType[t] - classExpect(c, t)) * E.popType[t];
     E.contentment = tot > 0 ? cs / tot : 0;
     for (const s in st) E.strataSol[s] = st[s][1] > 0 ? st[s][0] / st[s][1] : 0;
     E.unemployment = jobPop > 0 ? unemp / jobPop : 0;

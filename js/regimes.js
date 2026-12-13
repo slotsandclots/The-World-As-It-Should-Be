@@ -122,9 +122,9 @@ function voterIdeo(game, c) {
     const T = POP_TYPES[t];
     const sol = (E.solType && E.solType[t]) || 40;
     const misery = Math.max(0, 45 - sol) / 45;
-    const w = N * fw[T.strata];
-    ie += w * (T.econ - misery * 0.4);
-    ia += w * (T.auth + misery * 0.3);
+    const w = N * fw[T.strata], lean = classLean(c, t);
+    ie += w * (lean.econ - misery * 0.4);
+    ia += w * (lean.auth + misery * 0.3);
     iw += w;
   }
   if (iw <= 0) return c.ideo;

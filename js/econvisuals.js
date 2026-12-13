@@ -195,7 +195,7 @@ function popsVisualHtml(nation, game) {
     const n = (E.popType && E.popType[t]) || 0;
     if (n < 1) continue;
     const def = POP_TYPES[t];
-    const exp = SOL_EXPECT[def.strata];
+    const exp = typeof classExpect === 'function' ? classExpect(nation, t) : SOL_EXPECT[def.strata];
     const sol = (E.solType && E.solType[t]) || 0;
     const fillCol = sol >= exp ? 'var(--good)' : sol < exp - 15 ? 'var(--bad)' : 'var(--warn)';
     const wPct = clamp(sol, 0, 100).toFixed(1);
