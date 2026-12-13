@@ -263,6 +263,7 @@ function factionLoyaltyParts(game, c, f) {
     add('Traditionalist public', c.ideo.auth * 10);
     if (c.flags && c.flags.clericalSchools) add('Clerical schools', 10);
     add('Clergy living standard', ((E.solType && E.solType.clergy) || 50) * 0.12 - 6);
+    if (typeof consortFaithLoyalty === 'function') add('A consort of another faith at court', consortFaithLoyalty(game, c));
   } else if (f === 'intelligentsia') {
     add('Base', 28);
     if (c.flags && c.flags.clericalSchools) add('Clerical schools', -6);

@@ -365,6 +365,137 @@ test('ruling houses step 2: the crown passes to the next in line of the house, a
   for (const k of Object.keys(r)) assert(r[k], k + ' failed: ' + JSON.stringify(r));
 });
 
+test('ruling houses step 3: royal marriages across borders, with dowries, a remembered tie, claims on both crowns and the blood abroad inheriting', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('matches1', { countries: 14 }); setPlayer(g, 0); play(g, 1);
+    const Y = RHYTHM.YEAR, K = g.kin;
+    // Two AI monarchies at peace and on good terms (the same rules for everyone).
+    const ai = g.countries.filter(x => x.alive && x.id !== 0 && !isAtWar(g, x.id));
+    const A = ai[0], B = ai[1];
+    changeGovernment(g, A, 'absMonarchy', 'coup'); changeGovernment(g, B, 'absMonarchy', 'coup'); play(g, 1);
+    setRel(g, A.id, B.id, 60);
+    const hA = royalHouseOf(g, A), hB = royalHouseOf(g, B), RA = personOfChar(g, A.leader), RB = personOfChar(g, B.leader);
+    const spouseOf = R => kinPerson(g, R.spouse) || makeSpouse(g, R, R.born);
+    const sa = spouseOf(RA), sb = spouseOf(RB);
+    const son = birth(g, hA, RA.female ? sa : RA, RA.female ? RA : sa, g.month - 24 * Y, false);
+    const girl = birth(g, hB, RB.female ? sb : RB, RB.female ? RB : sb, g.month - 21 * Y, true);
+    const eligible = matchEligible(g, son) && matchEligible(g, girl);
+    // The offer, the answer (accept) and, six months on, the wedding.
+    const M = proposeMatchFor(g, A, B, son, girl);
+    resolveEventFor(g, B, eventById('royalMatch'), 0, { from: A.id, match: M.id });
+    const betrothed = M.st === 'betrothed' && M.due === g.month + MATCH.BETROTHAL;
+    const D = dowryOf(g, M), payer = D.payer, to = D.to, t0 = payer.treasury, t1 = to.treasury;
+    const mem0 = memoryRelation(g, A.id, B.id);
+    M.due = g.month; tickMatches(g);
+    const married = son.spouse === girl.id && girl.spouse === son.id && K.ties.length === 1 && !K.matches.includes(M);
+    const mover = K.people[K.ties[0].mover], host = mover === son ? girl : son;
+    const moved = mover.court === host.house;
+    const dowry = D.amt > 0 && payer.treasury < t0 - D.amt * 0.99 && to.treasury > t1;
+    const rec = g.chronicle.find(x => x.t === 'marriage' && x.d && x.d.pa === son.id && x.d.pb === girl.id);
+    const remembered = !!rec && memoryRelation(g, A.id, B.id) > mem0 + 3 && memoryItems(g, A.id, B.id).some(it => it.t === 'marriage');
+    // While the couple lives, the tie does not fade.
+    g.month += 5 * Y; const held = Math.abs(memoryLeft(g, rec, A, B) - rec.x) < 1e-9; g.month -= 5 * Y;
+    // Children are born once, into the house of the court they live at.
+    son.fert = 1.3; girl.fert = 1.3; son.health = 100; girl.health = 100;
+    let n = 0; while (!son.children.some(id => girl.children.includes(id)) && n < 48) { play(g, 1); n++; }
+    const kids = son.children.filter(id => girl.children.includes(id)).map(id => K.people[id]);
+    const born = kids.length > 0 && kids.every(k => k.house === host.house) && son.children.length === new Set(son.children).size && girl.children.length === kids.length;
+    // The children carry the blood of the other house: our nation holds a claim on their crown.
+    const kid = kids[0];
+    const claim = dynasticClaim(g, host === son ? A.id : B.id, host === son ? B.id : A.id);
+    const claims = !!claim && claim.strength > 0 && !claim.cause;
+    // A consort of another faith beside the crowned head: the clergy's loyalty falls.
+    const crA = personOfChar(g, crownedChar(A)), csp = kinPerson(g, crA.spouse) || makeSpouse(g, crA, crA.born); const f0 = A.faith; A.faith = 0; csp.faith = 1;
+    const cl0 = interestTargets(g, A).ft.clergy; const faith = consortFaithLoyalty(g, A) === -MATCH.CONSORT_CLERGY;
+    csp.faith = 0; const cl1 = interestTargets(g, A).ft.clergy; A.faith = f0; csp.faith = null;
+    csp.faith = 1; A.faith = 0; const shown = factionLoyaltyParts(g, A, 'clergy').parts.some(p => /consort/.test(p[0]) && p[1] < 0); A.faith = f0; csp.faith = null;
+    const clergy = faith && shown && Math.abs(cl1 - cl0 - MATCH.CONSORT_CLERGY) < 1e-6;
+    // Saves keep the matches, the ties and who lives where.
+    const s = deserializeGame(serializeGame(g));
+    const saved = s.kin.ties.length === K.ties.length && s.kin.people[mover.id].court === mover.court;
+    // The host's line of the other house dies out: the crown goes to its blood abroad, who founds a branch.
+    // The first in that blood already wears a crown (here: is made to look so), so is passed over and remembered.
+    const other = host === son ? B : A, home = host === son ? A : B, oh = host === son ? hB : hA, oR = host === son ? RB : RA;
+    play(g, 1);
+    let kid2 = son.children.filter(id => girl.children.includes(id)).map(id => K.people[id]).find(k => k !== kid);
+    if (!kid2) kid2 = birth(g, kinHouse(g, host.house), son.female ? girl : son, son.female ? son : girl, g.month, false);
+    const fakeChar = g.nextCharId + 5000;
+    if (kid.charId == null) { kid.charId = fakeChar; K.byChar[fakeChar] = kid.id; }
+    for (const p of livingMembers(g, oh)) if (p !== oR) p.died = g.month;
+    other.heir = null; syncHeir(g, other, true);
+    leaderDies(g, other);
+    const heirP = personOfChar(g, other.gov === 'absMonarchy' && other.regency ? other.monarch : other.leader);
+    const branch = heirP && kinHouse(g, heirP.house);
+    const inherited = heirP === kid2 && !!branch && branch.cadetOf === kinHouse(g, host.house).id && branch.seat === other.id && !!(g.stats.matches || {}).foreignHeirs;
+    const denied = g.chronicle.some(x => x.t === 'crownDenied' && x.a[0] === home.id && x.a[1] === other.id);
+    delete K.byChar[fakeChar]; kid.charId = null;
+    play(g, 1);
+    const cause = !!dynasticClaim(g, home, other) && dynasticClaim(g, home, other).cause;
+    // The widowed tie fades from its end.
+    const ended = !K.ties.length && rec.d.end != null;
+    // A war between two married houses breaks the match and is remembered as a grudge.
+    const C = ai[2], E = ai[3];
+    changeGovernment(g, C, 'constMonarchy', 'revolution'); changeGovernment(g, E, 'constMonarchy', 'revolution'); play(g, 1);
+    const hC = royalHouseOf(g, C), hE = royalHouseOf(g, E), RC = personOfChar(g, C.monarch), RE = personOfChar(g, E.monarch);
+    const scC = spouseOf(RC), scE = spouseOf(RE);
+    const x1 = birth(g, hC, RC.female ? scC : RC, RC.female ? RC : scC, g.month - 22 * Y, false), x2 = birth(g, hE, RE.female ? scE : RE, RE.female ? RE : scE, g.month - 20 * Y, true);
+    setRel(g, C.id, E.id, 50);
+    const M2 = proposeMatchFor(g, C, E, x1, x2); resolveEventFor(g, E, eventById('royalMatch'), 0, { from: C.id, match: M2.id }); M2.due = g.month; tickMatches(g);
+    const wed2 = x1.spouse === x2.id;
+    declareWar(g, C.id, E.id); tickMatches(g);
+    const broken = wed2 && g.chronicle.some(x => x.t === 'marriageBroken' && x.a.includes(C.id) && x.a.includes(E.id)) && !dynasticTies(g, C.id, E.id).length;
+    return { eligible, betrothed, married, moved, dowry, remembered, held, born, claims, clergy, saved, inherited, denied, cause, ended, broken };
+  })()`);
+  for (const k of Object.keys(r)) assert(r[k], k + ' failed: ' + JSON.stringify(r));
+});
+
+test('ruling houses step 3: AI houses make matches on their own, and the player offers and answers them', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('matches2', { countries: 14 }); setPlayer(g, 0); play(g, 1);
+    const ai = g.countries.filter(x => x.alive && x.id !== 0);
+    for (const c of ai.slice(0, 5)) changeGovernment(g, c, c.id % 2 ? 'absMonarchy' : 'constMonarchy', 'coup');
+    for (const a of ai.slice(0, 5)) for (const b of ai.slice(0, 5)) if (a !== b) setRel(g, a.id, b.id, 50);
+    play(g, 12 * 12);
+    const st = g.stats.matches || {};
+    const ai1 = (st.proposed || 0) > 0 && (st.weddings || 0) + g.kin.matches.filter(M => M.st === 'betrothed').length > 0;
+    const sentences = g.kin.records.filter(x => ['proposal', 'refused', 'wedding', 'betrothed'].includes(x.t)).every(x => houseRecordText(g, x).length > 0);
+    // The player's house offers a match from the Diplomacy page; the answer comes back months later.
+    const P = g.countries[0]; changeGovernment(g, P, 'absMonarchy', 'coup'); play(g, 1);
+    const hP = royalHouseOf(g, P), RP = personOfChar(g, P.leader), sp = kinPerson(g, RP.spouse) || makeSpouse(g, RP, RP.born);
+    const ours = birth(g, hP, RP.female ? sp : RP, RP.female ? RP : sp, g.month - 22 * RHYTHM.YEAR);
+    let T = null, offered = null;
+    for (const c of g.countries) if (c.id !== 0 && royalHouseOf(g, c)) setRel(g, 0, c.id, 70);
+    const cand = matchCandidates(g, ours.id).find(x => x.w > 0);
+    if (cand) { T = cand.nation; offered = cand.p; }
+    let player = !T;
+    if (T) {
+      const res = proposeMatch(g, ours.id, offered.id);
+      const M = g.kin.matches.find(x => x.a === 0);
+      if (!M) return { why: res.msg };
+      const again = proposeMatch(g, ours.id, offered.id);
+      M.due = g.month; g.pending.length = 0; tickMatches(g);
+      player = res.ok && !again.ok && (M.st === 'betrothed' || !g.kin.matches.includes(M)) && g.pending.some(p => p.type === 'notice' && /Offer/.test(p.title));
+    }
+    // An AI house's offer to the player comes as a dialog with three answers.
+    const F = g.countries.find(c => c.id !== 0 && royalHouseOf(g, c) && livingMembers(g, royalHouseOf(g, c)).some(p => matchEligible(g, p)));
+    let dialog = !F;
+    if (F) {
+      const a = livingMembers(g, royalHouseOf(g, F)).find(p => matchEligible(g, p));
+      const b = birth(g, hP, RP.female ? sp : RP, RP.female ? RP : sp, g.month - 20 * RHYTHM.YEAR, !a.female);
+      setRel(g, 0, F.id, 40); setRel(g, F.id, 0, 40);
+      const M = proposeMatchFor(g, F, P, a, b); M.due = g.month; g.pending.length = 0; tickMatches(g);
+      const item = g.pending.find(p => p.type === 'event' && p.id === 'royalMatch');
+      dialog = !!item && item.text.length > 40;
+      if (item) { resolveEvent(g, item, 0); dialog = dialog && M.st === 'betrothed'; }
+    }
+    return { ai1, sentences, player, dialog, st };
+  })()`);
+  for (const k of ['ai1', 'sentences', 'player', 'dialog']) assert(r[k], k + ' failed: ' + JSON.stringify(r));
+  console.log('    matches in 12 years with five monarchies:', JSON.stringify(r.st));
+});
+
 test('named firms in politics (14b step 3): they lobby on bills with their own cash, pay parties, buy papers, and remember the fight', () => {
   const r = run(`(() => {
     const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };

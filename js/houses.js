@@ -38,7 +38,7 @@ const HOUSE = {
 };
 
 // The records that are kept longest when the store is full.
-const HOUSE_MAJOR = { founded: 1, succession: 1, regency: 1, majority: 1, crisis: 1, fall: 1, restored: 1, extinct: 1, newHouse: 1 };
+const HOUSE_MAJOR = { founded: 1, succession: 1, regency: 1, majority: 1, crisis: 1, fall: 1, restored: 1, extinct: 1, newHouse: 1, wedding: 1, invited: 1, annulled: 1, tieBroken: 1 };
 
 // Two inheritable traits that act only on health and death. Added after TRAIT_KEYS is built, so ordinary
 // characters never draw them (as figures.js does with its command traits).
@@ -107,7 +107,8 @@ function houseRecordText(game, r) {
     case 'restored': return `${nm(P(0))} of the House of ${hn} is called back to the throne of ${cn}.`;
     case 'keeps': return `${nm(P(0))} keeps the crown of ${cn} under the new order.`;
     case 'note': return d.text || '';
-    default: return '';
+    // Marriages between houses and the crowns they bring (matches.js).
+    default: return typeof matchRecordText === 'function' ? matchRecordText(game, r) : '';
   }
 }
 
@@ -463,6 +464,8 @@ function crownPasses(game, c, old, oldP) {
   let heir = abs ? c.heir : null, heirP = heir ? personOfChar(game, heir) : null;
   if (!heir && h) {
     heirP = lineOfSuccession(game, h, c, 1, oldP)[0] || null;
+    // The line has failed at home: the crown goes to the house's blood abroad, who founds a branch here (matches.js).
+    if (!heirP && typeof foreignHeir === 'function') heirP = foreignHeir(game, h, c, oldP);
     if (heirP) heir = charFromPerson(game, c, heirP, abs ? 'heir' : 'monarch');
   }
   const crown = old.female ? 'Queen' : 'King';
@@ -507,7 +510,8 @@ function crownPasses(game, c, old, oldP) {
     }
     adjust(c, { stability: -6 });
   }
-  if (h && heirP) { h.head = heirP.id; houseRecord(game, h, 'succession', [heirP, oldP], { rel: rel || null, age: heir.age }); }
+  const hh = heirP ? kinHouse(game, heirP.house) || h : h; // a branch founded by the blood abroad keeps its own head
+  if (hh && heirP) { hh.head = heirP.id; houseRecord(game, hh, 'succession', [heirP, oldP], { rel: rel || null, age: heir.age }); }
   syncHeir(game, c);
   return note;
 }
@@ -738,7 +742,11 @@ function tickHouses(game, c) {
     for (const p of all) if (p.distant && p.charId == null && rng.chance(kinDeathChance(game, p))) { p.died = game.month; p.cause = null; }
     // Spouses from outside live with them: they age, die and bear children too.
     const people = living.slice();
-    for (const p of living) { const s = kinPerson(game, p.spouse); if (s && s.died == null && s.house !== h.id) people.push(s); }
+    // A spouse from another reigning house is simulated by their own house (matches.js), not here as well.
+    const ownHouse = s => { const x = kinHouse(game, s.house); return !!x && (game.countries[x.seat] || {}).alive; };
+    for (const p of living) { const s = kinPerson(game, p.spouse); if (s && s.died == null && s.house !== h.id && !ownHouse(s)) people.push(s); }
+    // Those nearest the throne wait for a match abroad before marrying at home (matches.js).
+    const near = h.kind === 'royal' && h.status === 'reigning' && typeof throneOrder === 'function' ? throneOrder(game, h) : null;
     for (const p of people) {
       if (p.charId != null) continue; // in office: characters.js decides their health and death
       const age = personAge(game, p);
@@ -757,13 +765,16 @@ function tickHouses(game, c) {
       const age = personAge(game, p);
       // Marriage: most marry by thirty, to a spouse from the nation's upper classes.
       if (p.spouse == null || !personAlive(kinPerson(game, p.spouse))) {
+        if (p.court != null || (typeof matchPending === 'function' && matchPending(game, p.id))) continue;
+        if (near && age < MATCH.LOCAL_AFTER && (near.get(p.id) != null && near.get(p.id) <= MATCH.NEAR)) continue;
         if (age >= 18 && age <= 45 && rng.chance(perYear(age < 30 ? 0.14 : 0.05))) {
           const ns = makeSpouse(game, p, p.born + rng.int(-6, 5) * Y);
           houseRecord(game, h, 'marriage', [p, ns]);
         }
         continue;
       }
-      // Births, counted once per couple, on the wife's side.
+      // Births, counted once per couple, on the wife's side; a couple of two houses at the court they live at.
+      if (p.court != null && p.court !== h.id) continue;
       const s = kinPerson(game, p.spouse);
       const wife = p.female ? p : s, husband = p.female ? s : p;
       if (wife === s && s.house === h.id) continue; // both in the house: counted from the wife

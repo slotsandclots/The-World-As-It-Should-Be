@@ -366,6 +366,8 @@ function interestTargets(game, c, policy, fx) {
   const myth = fx && fx.myth != null ? fx.myth : (typeof mythOnArmy === 'function' ? mythOnArmy(c) : 0);
   ft.military += myth;
   ft.clergy += ((E.solType && E.solType.clergy) || 50) * 0.12 - 6;
+  // A consort of another faith beside the crowned head (matches.js).
+  if (typeof consortFaithLoyalty === 'function') ft.clergy += consortFaithLoyalty(game, c);
   // Economic pain the living standards do not show: savings eaten by inflation, wages behind prices,
   // debts weighing more as prices fall, the currency's swings, a credit bust (pain.js).
   const pain = fx && 'pain' in fx ? fx.pain : (typeof economicPain === 'function' ? economicPain(c) : null);
@@ -1763,6 +1765,8 @@ const SYSTEMS = [
   { id: 'diplomacy', every: RHYTHM.MONTH, run: game => tickDiplomacy(game) },
   // Other nations ask for loans, arms, mediation, relief and alliances, or press claims (approaches.js).
   { id: 'approaches', every: RHYTHM.MONTH, run(game) { if (typeof tickApproaches === 'function') tickApproaches(game); } },
+  // Royal houses offer, answer and hold marriages across borders (matches.js), on the families' own stream.
+  { id: 'matches', every: RHYTHM.MONTH, run(game) { if (typeof tickMatches === 'function') tickMatches(game); } },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
   // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders,

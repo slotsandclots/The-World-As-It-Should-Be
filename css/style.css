@@ -563,6 +563,7 @@ table.list .badge { font-size: 9.5px; padding: 1px 5px; letter-spacing: .02em; }
 .house-line li > div { margin-left: 6px; }
 .house-members { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 6px; }
 .house-person { display: flex; gap: 8px; align-items: flex-start; }
+.house-cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 6px; margin-top: 6px; }
 .house-zoom { float: right; }
 .house-tree-wrap { overflow: auto; max-height: 520px; border: 1px solid var(--line); border-radius: 4px; padding: 8px; background: #0002; }
 .house-tree { position: relative; }
