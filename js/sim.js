@@ -2460,6 +2460,7 @@ function serializeGame(game) {
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
       rl: p.rail || undefined, po: p.port || undefined,
+      el: p.elec || undefined, rr: p.railRun == null ? undefined : p.railRun,
       hv: p.harvest || undefined, rf: p.refugees || undefined, hu: p.hunger || undefined, fa: p.famine || undefined, fe: p.famineEnd == null ? undefined : p.famineEnd, fs: p.famScar || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
       sj: p.siteJ || undefined, sk: p.siteK || undefined,
     })),
@@ -2518,6 +2519,9 @@ function deserializeGame(str) {
     // Railways and ports (infra.js); a save from before them gets them seeded once (ensureLines).
     p.rail = e.rl || 0;
     p.port = e.po || 0;
+    // Electrified lines and trains short of coal or power (wave 2 brief 12).
+    if (e.el) p.elec = e.el;
+    if (e.rr != null) p.railRun = e.rr;
     if (e.rf) p.refugees = e.rf;
     if (e.hu) p.hunger = e.hu;
     if (e.fa) p.famine = e.fa;
