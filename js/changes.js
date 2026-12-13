@@ -115,6 +115,14 @@ function changeMeasures(game, c, C) {
     for (const t of POP_KEYS) if (t !== 'peasants' && N[t] > 0) uParts[`${POP_TYPES[t].name} out of work`] = (U[t] || 0) / N[t] * 100;
     out.push({ key: 'unemp', cat: 'economy', label: 'Unemployment', v: (E.unemployment || 0) * 100, thr: 1, goodUp: false, fmt: v => v.toFixed(1) + '%', parts: uParts, causeFmt: d => fmtSigned(d, 1) + ' pts', tab: 'pops' });
 
+    // The children taught, by who runs their schools; the church's income, by where it comes from (faith.js).
+    const S = E.school, ch = c.church;
+    if (S && S.kids > 0) out.push({ key: 'schools', cat: 'people', label: 'Children taught', v: (S.q || 0) * 100, thr: 4, goodUp: true, fmt: v => Math.round(v) + '% of those of school age',
+      parts: { 'State schools': S.st / S.kids * 100, 'Church schools': S.ch / S.kids * 100, 'Private schools': S.pv / S.kids * 100 }, causeFmt: d => fmtSigned(d, 0) + ' pts', tab: 'pops' });
+    const gdpM = E.gdpM || 0;
+    if (ch && ch.init && gdpM > 0) out.push({ key: 'church', cat: 'politics', label: 'The church\'s income', v: ch.inc / gdpM * 100, thr: 0.25, goodUp: null, fmt: v => v.toFixed(2) + '% of GDP',
+      parts: { 'Tithes': ch.tithe / gdpM * 100, 'The state\'s grants for its schools': (ch.aid + ch.grant) / gdpM * 100 }, causeFmt: d => fmtSigned(d, 2) + ' pts of GDP', tab: 'pops' });
+
     // Growth over the last year, and prices over the last year.
     const H = c.hist || {}, rg = H.rgdp;
     if (rg && rg.length > 13 && rg[rg.length - 13] > 0) {
@@ -157,6 +165,15 @@ function changeMeasures(game, c, C) {
       out.push({ key: 'price:' + g, cat: 'prices', label: `${GOODS[g].name}`, v: Math.log(p), thr: Math.log(1.12), goodUp: null, fmt: () => '$' + (p < 10 ? p.toFixed(2) : Math.round(p)), parts, causeFmt: chgPriceCause, causeSelf: true, tab: 'market', ratio: true });
       // A shortage is news the month it begins and the month it ends.
       const f = E.fulfill && E.fulfill[g] != null ? E.fulfill[g] : 1;
+      // Power short is a blackout (wave 2 brief 12): its causes are who draws more (homes, works, trams, railways)
+      // and the stations sending out less.
+      if (g === 'power' && E._powBy) {
+        const B = E._powBy, lg = x => Math.log(Math.max(1e-6, x || 0)), bp = { 'Supply': -lg(E.S && E.S.power) };
+        for (const [k, n] of [['homes', 'Homes on the mains'], ['works', 'Works on motors'], ['trams', 'Trams'], ['rail', 'Electric railways']]) if (B[k] > 0) bp[n] = lg(B[k]);
+        out.push({ key: 'short:' + g, cat: 'prices', label: GOODS[g].name, v: f < 0.9 ? 1 : 0, thr: 1, state: true, blackout: true, goodUp: false, fulfill: f, tab: 'market', parts: bp,
+          causeFmt: (d, k) => k === 'Supply' ? `the stations send out ${chgRatio(-d)} less` : `${k.toLowerCase()} draw ${chgRatio(d)} more`, causeSelf: true });
+        continue;
+      }
       out.push({ key: 'short:' + g, cat: 'prices', label: GOODS[g].name, v: f < 0.9 ? 1 : 0, thr: 1, state: true, goodUp: false, fulfill: f, tab: 'market', parts, causeFmt: chgPriceCause, causeSelf: true });
     }
 
@@ -209,6 +226,7 @@ function changeText(game, ms, a, entry) {
   const up = entry.d > 0, since = game.month - a.m > 1 ? ` since ${gameDate(game, a.m)}` : '';
   if (ms.state) {
     const pf = Math.round((ms.fulfill || 0) * 100);
+    if (ms.blackout) return up ? `Blackouts: the power stations meet only ${pf}% of the load; homes, trams and works go dark by turns.` : 'The lights are back on: the power stations meet the load again.';
     return up ? `Shortage of ${ms.label.toLowerCase()}: only ${pf}% of what people want to buy can be had.` : `The ${ms.label.toLowerCase()} shortage is over.`;
   }
   if (ms.emig) {
