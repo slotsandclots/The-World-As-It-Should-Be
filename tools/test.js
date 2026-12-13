@@ -10860,6 +10860,93 @@ test('eras as data: the 1950 era is complete, a game reads its era, and the era 
   assert(/^test\|/.test(t.split) && t.split !== 'no nation', 'a nation that breaks away keeps the era: ' + t.split);
 });
 
+test('the 1900 start: crowns and property franchises, real countries on Earth, new regimes wait for their ideas, and an end date', () => {
+  const { run: run19 } = loadGame();
+  const r = run19(`(() => {
+    const out = {};
+    const later = ERAS['1900'].regimesLater;
+    const g = createGame('e19', { size: 'small', countries: 12, era: '1900' });
+    setPlayer(g, 0);
+    const cs = g.countries;
+    out.start = [g.startYear, g.endYear, gameDate(g, 0)].join('|');
+    out.lockedAtStart = cs.filter(c => later[c.gov]).length;
+    out.techs = cs.every(c => c.research.done.every(id => ERAS['1900'].tech.leadFrom.includes(id)));
+    out.crowned = cs.filter(c => c.gov === 'absMonarchy' || c.gov === 'constMonarchy').length / cs.length;
+    out.gold = cs.every(c => ensureLaws(c).monetary === 'gold') && cs.every(c => c.laws.pensions === 'none');
+    out.green = cs.some(c => c.parties.some(p => p.id === 'green'));
+    out.ideas = Object.keys(g.ideas).sort().join() + '|' + Object.values(g.ideas).every(I => I.born == null);
+    // Nothing can bring a regime whose idea is unborn.
+    const c = cs.find(x => x.gov !== 'junta' && x.gov !== 'democracy');
+    out.reached = ['communist', 'fascist', 'technocracy', 'councilRepublic', 'corporateState'].some(gv => regimeReached(g, c, gv));
+    out.why = regimeNotYet(g, c, 'communist');
+    c.stability = 80; c.lastRegimeTry = null;
+    out.bid = startRegimeBid(g, c, 'communist').ok;
+    let picks = new Set();
+    for (let i = 0; i < 300; i++) picks.add(pickRevolution(g, c).gov);
+    out.picks = [...picks].filter(gv => later[gv]).join();
+    out.labor = movementGov(g, c, 'labor') + '|' + movementGov(g, c, 'nationalist');
+    const d = cs.find(x => x !== c && x.alive && x.gov !== 'junta');
+    changeGovernment(g, d, 'fascist', 'revolution');
+    out.standIn = d.gov;
+    // An idea is born where its conditions hold for a year: a large, radical labor movement kept from free unions.
+    const host = cs.find(x => x.alive && x !== c && x !== d && !getNeighbors(g, x.id).includes(c.id)) || cs.find(x => x.alive && x !== c && x !== d);
+    const M = ensureMovements(host);
+    for (let i = 0; i < 12; i++) { M.labor.support = 30; M.labor.radicalism = 80; host.laws.labor = 'none'; host.econ.literacy = 0.5; tickRegimeIdeas(g); }
+    out.bornAt = g.ideas.communism.born != null && g.ideas.communism.where === host.id;
+    out.notYetFascism = g.ideas.fascism.born == null;
+    out.hostReached = regimeReached(g, host, 'communist');
+    const far = cs.find(x => x.alive && x !== host && !getNeighbors(g, host.id).includes(x.id));
+    if (far) { far.currents = far.currents || {}; far.currents.socialism = 0; far.ideaShock = {}; }
+    out.farReached = far ? regimeReached(g, far, 'communist') : false;
+    if (far) far.currents.socialism = 0.2;
+    out.farLater = far ? regimeReached(g, far, 'communist') : true;
+    changeGovernment(g, host, 'communist', 'revolution');
+    out.first = host.gov === 'communist' && g.ideas.communism.first && g.ideas.communism.first.id === host.id;
+    // A year runs clean, and the ideas and the end date travel in saves.
+    for (let i = 0; i < 12; i++) { tick(g); g.pending.length = 0; }
+    out.sane = g.countries.filter(x => x.alive).every(x => Number.isFinite(x.gdp) && x.gdp > 0 && Number.isFinite(x.stability));
+    const back = deserializeGame(serializeGame(g));
+    out.loaded = [back.era, back.endYear, back.ideas.communism.where === host.id, back.ideas.fascism.born == null].join('|');
+    // The end date: the final chapter is offered once, when the year comes, and the game plays on.
+    g.month = 100 * 12 - 1; g.pending.length = 0; checkEndDate(g);
+    const before = g.pending.filter(p => p.type === 'endDate').length;
+    g.month = 100 * 12; checkEndDate(g); checkEndDate(g);
+    out.end = [before, g.pending.filter(p => p.type === 'endDate').length, g.endReached, g.over].join('|');
+    out.noEnd = createGame('e19', { size: 'small', countries: 6, era: '1900', end: 'none' }).endYear;
+    // A 1950 world holds nothing back.
+    const h = createGame('e50', { size: 'small', countries: 6 });
+    out.w50 = [h.endYear, h.ideas === undefined, GOV_ORDER.every(gv => regimeReached(h, h.countries[0], gv)), movementGov(h, h.countries[0], 'labor')].join('|');
+    // Earth with its real countries starts as the world stood in 1900.
+    const e = createGame('e19-earth', { model: 'earthCountries', size: 'small', countries: 24, era: '1900' });
+    const by = iso => e.countries.find(x => e.world.countrySeeds[x.id].iso === iso);
+    const desc = iso => { const x = by(iso); return x ? [x.gov, ensureLaws(x).suffrage, x.laws.policing, x.laws.citizenship].join(' ') : 'missing'; };
+    out.earth = { RU: desc('RU'), JP: desc('JP'), US: desc('US'), DE: desc('DE'), MX: desc('MX') };
+    return out;
+  })()`);
+  assert(r.start === '1900|2000|Jan 1900', 'a 1900 world starts in 1900 and ends in 2000: ' + r.start);
+  assert(r.lockedAtStart === 0, 'no communist, fascist, council, corporate or technocratic state at the start');
+  assert(r.techs, 'the leaders hold only what 1900 had');
+  assert(r.crowned >= 0.5, 'most nations are crowned in 1900: ' + r.crowned);
+  assert(r.gold, 'gold standards and no pensions in 1900');
+  assert(!r.green, 'no Green party in 1900');
+  assert(r.ideas === 'communism,fascism,technocracy|true', 'the three new ideas wait to be born: ' + r.ideas);
+  assert(!r.reached && /No one has yet thought of communism/.test(r.why || ''), 'an unborn idea reaches no one, and the reason says so: ' + r.why);
+  assert(!r.bid, 'no bid for an unborn regime');
+  assert(!r.picks, 'a crisis never brings an unborn regime: ' + r.picks);
+  assert(r.labor === 'democracy|junta', 'before their ideas, the labor movement wants the vote and the nationalists a strongman: ' + r.labor);
+  assert(r.standIn === 'junta', 'a revolution for an unborn regime brings the nearest its time knows: ' + r.standIn);
+  assert(r.bornAt && r.notYetFascism && r.hostReached, 'communism is born where its conditions held for a year, and only it');
+  assert(!r.farReached && r.farLater, 'the idea reaches another nation only when its current does');
+  assert(r.first, 'the first communist state is recorded');
+  assert(r.sane, 'a year of the 1900 world runs clean');
+  assert(r.loaded === '1900|2000|true|true', 'ideas and the end date travel in saves: ' + r.loaded);
+  assert(r.end === '0|1|1200|false', 'the final chapter is offered once at the end date, and the game plays on: ' + r.end);
+  assert(r.noEnd === null, 'a world may have no end');
+  assert(r.w50 === '2050|true|true|communist', 'a 1950 world ends in 2050 and holds no idea back: ' + r.w50);
+  const E = r.earth;
+  assert(/^absMonarchy none secret persecution/.test(E.RU) && /^constMonarchy property/.test(E.JP) && /^junta none/.test(E.MX) && /^democracy universal \w+ restricted/.test(E.US) && /^constMonarchy universal/.test(E.DE), 'Earth\'s real countries start as they stood in 1900: ' + JSON.stringify(E));
+});
+
 test('embargoes, trade agreements and blockades cut real supplies pair by pair (17 step 4)', () => {
   const r = run(`(() => {
     // The pair-by-pair sharing gives the pool's own answer when nothing restricts it, and respects cuts and quotas.

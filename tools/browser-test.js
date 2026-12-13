@@ -46,7 +46,14 @@ const { chromium } = require('playwright');
   // and coming back finds the shape picked before.
   {
     const groups = await page.$$eval('.setup-group-h', hs => hs.map(h => h.textContent));
-    if (groups.join('|') !== 'The map|The nations|The challenge') errors.push('The new-world settings should be grouped as map, nations, challenge: ' + groups.join('|'));
+    if (groups.join('|') !== 'The map|The nations|The start|The challenge') errors.push('The new-world settings should be grouped as map, nations, start, challenge: ' + groups.join('|'));
+    // The start (14d, the 1900 start): picking 1900 shows its end year and previews a 1900 world; 1950 goes back.
+    await page.click('[data-setup-era="1900"]');
+    await page.waitForFunction(() => App.game && App.game.startYear === 1900, null, { timeout: 90000 }).catch(() => {});
+    const era19 = await page.evaluate(() => ({ end: document.querySelector('#setup-end-year').textContent, year: App.game && App.game.startYear, endYear: App.game && App.game.endYear }));
+    if (era19.end !== '2000' || era19.year !== 1900 || era19.endYear !== 2000) errors.push('Picking 1900 should preview a 1900 world ending in 2000: ' + JSON.stringify(era19));
+    await page.click('[data-setup-era="1950"]');
+    await page.waitForFunction(() => App.game && App.game.startYear === 1950, null, { timeout: 90000 }).catch(() => {});
     await page.selectOption('#setup-model', 'archipelago');
     await page.click('[data-setup-kind=earth]');
     const earth = await page.evaluate(() => ({ model: document.querySelector('#setup-model').value, label: document.querySelector('#setup-model-lbl').textContent, n: document.querySelectorAll('#setup-model option').length }));

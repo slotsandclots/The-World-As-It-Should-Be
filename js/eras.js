@@ -12,6 +12,9 @@
 const ERAS = {
   '1950': {
     key: '1950', name: 'The mid-century', startYear: 1950,
+    desc: 'The world after the great wars: republics, communist and military states beside the last crowns, welfare states, central banks and the industries of the mid-century.',
+    // The year the game ends, about a century on: the history book's final chapter (the player may keep playing).
+    endYear: 2050,
     // The year the price level is counted from, as the economy pages show it.
     priceLabel: '1950 = 100',
 
@@ -77,6 +80,111 @@ const ERAS = {
   },
 };
 
+// The 1900 start (ROADMAP "The 1900 start, first"): a world of crowns, property franchises, gold and very little
+// welfare, a century before 2000. Its industrial cores hold electric power, deep pits and a trained civil service;
+// most people still live on the land. The 20th century's new regimes (the communist, council, fascist, corporate
+// and technocratic states) are not yet thought of: each waits until its idea is born somewhere in the world and
+// has reached a nation (ideas.js, regimesLater).
+const LAWS_1900 = {
+  democracy: { head: 'elected', suffrage: 'universal', press: 'free', assembly: 'protected', church: 'tolerant', labor: 'none', minWage: 'none', economy: 'laissezFaire', policing: 'civilian', conscription: 'selective', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'equal', migration: 'open', pensions: 'none', unemployment: 'none', prices: 'free', healthcare: 'private', schooling: 'primary', hours: 'unlimited', childLabor: 'restricted', competition: 'free' },
+  constMonarchy: { head: 'monarch', suffrage: 'property', press: 'free', assembly: 'protected', church: 'state', labor: 'none', minWage: 'none', economy: 'laissezFaire', policing: 'civilian', conscription: 'selective', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'equal', migration: 'limited', pensions: 'none', unemployment: 'none', prices: 'free', healthcare: 'private', schooling: 'primary', hours: 'unlimited', childLabor: 'restricted', competition: 'free' },
+  absMonarchy: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'restricted', church: 'state', labor: 'none', minWage: 'none', economy: 'agrarian', policing: 'gendarmerie', conscription: 'selective', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'limited', pensions: 'none', unemployment: 'none', prices: 'free', healthcare: 'private', schooling: 'church', hours: 'unlimited', childLabor: 'allowed', competition: 'free' },
+  oligarchy: { head: 'elected', suffrage: 'property', press: 'free', assembly: 'restricted', church: 'state', labor: 'none', minWage: 'none', economy: 'laissezFaire', policing: 'civilian', conscription: 'selective', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'open', pensions: 'none', unemployment: 'none', prices: 'free', healthcare: 'private', schooling: 'church', hours: 'unlimited', childLabor: 'allowed', competition: 'free' },
+  junta: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'banned', church: 'tolerant', labor: 'none', minWage: 'none', economy: 'laissezFaire', policing: 'gendarmerie', conscription: 'selective', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'limited', pensions: 'none', unemployment: 'none', prices: 'free', healthcare: 'private', schooling: 'church', hours: 'unlimited', childLabor: 'allowed', competition: 'free' },
+  theocracy: { head: 'autocrat', suffrage: 'none', press: 'licensed', assembly: 'restricted', church: 'state', labor: 'none', minWage: 'none', economy: 'agrarian', policing: 'gendarmerie', conscription: 'selective', electoral: 'constituencies', monetary: 'gold', banking: 'unregulated', citizenship: 'restricted', migration: 'closed', pensions: 'none', unemployment: 'none', prices: 'free', healthcare: 'private', schooling: 'church', hours: 'unlimited', childLabor: 'allowed', competition: 'free' },
+};
+// The new regimes keep their own programmes as constitutions, when they come.
+for (const gv of ['communist', 'fascist', 'technocracy', 'councilRepublic', 'corporateState']) LAWS_1900[gv] = Object.assign({}, ERAS['1950'].lawPresets[gv]);
+
+ERAS['1900'] = {
+  key: '1900', name: 'The turn of the century', startYear: 1900, endYear: 2000,
+  desc: 'A world of crowns and empires, property franchises, gold and little welfare. Communism, fascism and rule by experts are not yet thought of: they come only when their ideas are born somewhere. Being balanced: an early start.',
+  priceLabel: '1900 = 100',
+  // Mostly crowns: absolute monarchies and empires, and constitutional monarchies with a property franchise; a few
+  // republics (some with manhood suffrage, more with property franchises run by the landed and the merchants), a
+  // few strongmen and a few clerical states. The new regimes cannot be drawn.
+  govWeights: {
+    democracy: 1.0, constMonarchy: 3.2, oligarchy: 1.4, councilRepublic: 0, technocracy: 0,
+    absMonarchy: 3.0, junta: 0.6, communist: 0, corporateState: 0, fascist: 0, theocracy: 0.3,
+  },
+  // Regimes whose idea does not exist yet, and the idea each waits for (ideas.js, REGIME_IDEAS).
+  regimesLater: { communist: 'communism', councilRepublic: 'communism', fascist: 'fascism', corporateState: 'fascism', technocracy: 'technocracy' },
+  // Party templates (governments.js) that do not exist yet.
+  partiesLater: ['green'],
+  tech: {
+    known: [],
+    // The industrial cores lead with what 1900 had: power stations and motors, deep pits, a trained civil service,
+    // graded schools, sewers and clean water. Nothing later (assembly lines, tractors, radio) is held by anyone.
+    lead: [[0.9, 3], [0.65, 2], [0.45, 1]],
+    leadFrom: ['electrification', 'deepMining', 'civilService', 'massLiteracy', 'publicHealth'],
+  },
+  goods: { locked: [] },
+  lawPresets: LAWS_1900,
+  // Poorer and more rural than 1950: the cores at about half of mid-century output per head, most people on the
+  // land, and fewer who read.
+  society: {
+    techLevel: [0.3, 1.2],
+    rural: { poorest: 0.9, perTech: 0.38, min: 0.38, max: 0.9 },
+    literacy: { base: 0.03, perTech: 0.25, spread: 0.05, min: 0.02, max: 0.8 },
+    // Crowns that have stood for generations.
+    regimeAge: [60, 720],
+    approval: [42, 62], stability: [50, 72], unrest: [4, 18],
+    treasury: [0.0, 0.12],
+  },
+  // The railway age is at its height: lines reach most provinces of the cores, a main line the leading ones.
+  lines: {
+    rail: { base: 0.05, perTech: 0.4, perInfra: 0.03, min: 0.05, max: 0.85, main: 0.6, capitalTech: 0.85 },
+    port: { base: 0.2, perTech: 0.2, min: 0.15, max: 0.6, greatTech: 0.95 },
+  },
+  // On Earth with its real countries, the states as they stood in 1900: their form of government and the laws
+  // that set them apart from it (by ISO code; a country not named here draws its form from govWeights).
+  nations: {
+    GB: ['constMonarchy', { church: 'state' }],
+    IE: ['constMonarchy'],
+    FR: ['democracy', { conscription: 'universal', church: 'tolerant', hours: 'ten' }],
+    US: ['democracy', { citizenship: 'restricted', competition: 'antitrust', conscription: 'volunteer', church: 'secular' }],
+    DE: ['constMonarchy', { suffrage: 'universal', conscription: 'universal', pensions: 'contributory', healthcare: 'insurance', policing: 'gendarmerie' }],
+    AT: ['constMonarchy', { conscription: 'universal', church: 'state' }],
+    HU: ['constMonarchy', { conscription: 'universal' }],
+    CZ: ['constMonarchy', { conscription: 'universal' }],
+    IT: ['constMonarchy', { conscription: 'universal', church: 'tolerant' }],
+    ES: ['constMonarchy', { suffrage: 'universal' }],
+    PT: ['constMonarchy'],
+    NL: ['constMonarchy', { church: 'tolerant' }],
+    BE: ['constMonarchy', { church: 'tolerant' }],
+    LU: ['constMonarchy'],
+    DK: ['constMonarchy'],
+    SE: ['constMonarchy'],
+    NO: ['constMonarchy', { suffrage: 'universal' }],
+    CH: ['democracy', { conscription: 'universal' }],
+    GR: ['constMonarchy', { suffrage: 'universal' }],
+    RO: ['constMonarchy'],
+    BG: ['constMonarchy', { suffrage: 'universal' }],
+    RS: ['constMonarchy'],
+    ME: ['absMonarchy'],
+    RU: ['absMonarchy', { conscription: 'universal', policing: 'secret', citizenship: 'persecution' }],
+    PL: ['absMonarchy'], UA: ['absMonarchy'], BY: ['absMonarchy'], FI: ['constMonarchy'],
+    TR: ['absMonarchy', { policing: 'secret' }],
+    EG: ['absMonarchy'], MA: ['absMonarchy'], TN: ['absMonarchy'], LY: ['absMonarchy'], DZ: ['absMonarchy'],
+    ET: ['absMonarchy'], LR: ['oligarchy'], ZA: ['constMonarchy', { citizenship: 'restricted' }],
+    IR: ['absMonarchy'], AF: ['absMonarchy'], SA: ['absMonarchy'], OM: ['absMonarchy'], YE: ['absMonarchy'], IQ: ['absMonarchy'], SY: ['absMonarchy'],
+    IN: ['absMonarchy'], PK: ['absMonarchy'], BD: ['absMonarchy'], NP: ['absMonarchy'], BT: ['absMonarchy'], LK: ['absMonarchy'], MM: ['absMonarchy'],
+    CN: ['absMonarchy'], JP: ['constMonarchy', { conscription: 'universal', church: 'state', policing: 'gendarmerie' }],
+    KR: ['absMonarchy'], KP: ['absMonarchy'], TH: ['absMonarchy'], VN: ['absMonarchy'], KH: ['absMonarchy'], LA: ['absMonarchy'], MN: ['theocracy'],
+    ID: ['absMonarchy'], MY: ['absMonarchy'], PH: ['junta'],
+    CA: ['constMonarchy', { church: 'tolerant', migration: 'open' }],
+    AU: ['constMonarchy', { church: 'tolerant', migration: 'open', citizenship: 'restricted' }],
+    NZ: ['constMonarchy', { suffrage: 'universal', church: 'tolerant', migration: 'open' }],
+    MX: ['junta', { economy: 'laissezFaire' }],
+    GT: ['junta'], HT: ['junta'], DO: ['junta'], VE: ['junta'], CU: ['junta'],
+    AR: ['oligarchy'], BR: ['oligarchy', { church: 'tolerant' }], CL: ['oligarchy'], UY: ['oligarchy'], PY: ['oligarchy'], CO: ['oligarchy'], PE: ['oligarchy'],
+    BO: ['oligarchy'], EC: ['oligarchy', { church: 'tolerant' }], HN: ['oligarchy'], SV: ['oligarchy'], NI: ['oligarchy'], CR: ['oligarchy'], PA: ['oligarchy'],
+  },
+};
+
+// The starts offered in the new-world panel, in order.
+const ERA_ORDER = ['1900', '1950'];
+
 // The era a new game starts in when none is chosen.
 const DEFAULT_ERA = '1950';
 // The era of a game, a save or a nation that names none: everything from before eras existed is a 1950 world.
@@ -99,6 +207,13 @@ function startYearOf(game) { return game && Number.isFinite(game.startYear) ? ga
 
 // The laws a nation's regime starts from in its era: the constitution its laws are measured against.
 function lawPresetOf(c) { return eraOf(c).lawPresets[c.gov]; }
+
+// The form of government and the laws a real country (Earth with its real countries) had at an era's start, or
+// null where the era names none.
+function eraNationOf(era, iso) {
+  const e = iso && era.nations && era.nations[iso];
+  return e ? { gov: e[0], laws: e[1] || null } : null;
+}
 
 // Whether a good is made and bought from the start of an era.
 function eraHasGood(era, g) { return !era.goods.locked.includes(g); }
