@@ -760,6 +760,23 @@ Object.assign(UI, {
         ${ch.role === 'dissident' ? bar('Following', ch.popularity, { invert: true, tip: 'A popular dissident fuels unrest and may lead a revolution.' }) : ''}
         <div class="pact-row">${charActionList(g, c, ch, acts).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: charBtnCls(a.id) })).join('')}</div></div></div>`;
     }
+    return h + '</div>' + this.prisonsHtml(c, g);
+  },
+
+  // Political prisoners (crackdown.js): the named ones, and the many held for each movement.
+  prisonsHtml(c, g) {
+    const named = c.prisoners || [], held = typeof jailTotal === 'function' ? jailTotal(c) : 0;
+    if (!named.length && held < 1) return '';
+    const per = Object.keys(c.jail || {}).filter(k => c.jail[k].n >= 1).map(k => `${fmtPop(c.jail[k].n)} of the ${esc(MOVEMENTS[k] ? MOVEMENTS[k].name : k)}`);
+    let h = `<div class="card" data-card="prisons"><h3>Political prisoners</h3><p class="small muted">${held >= 1 ? `${fmtPop(held)} people are held for their politics (${per.join(', ')}). They are fed at the state's cost; while they are held their cells stay broken and their movement stays angry. Sentences run about two years; some die inside. ` : ''}A new order that is freer, or that is the prisoners' own, opens the prisons.</p>`;
+    for (const ch of named) {
+      const J = ch.jail || {}, yrs = Math.floor((g.month - (J.since || g.month)) / RHYTHM.YEAR), mos = (g.month - (J.since || g.month)) % RHYTHM.YEAR;
+      const what = J.k === 'officers' ? 'Officer' : MOVEMENTS[J.k] ? `Of the ${MOVEMENTS[J.k].name}` : 'Dissident';
+      h += `<div class="person rich"><div class="person-top"><div class="pp">${portraitSVG(ch, { size: 50, gov: c.gov })}</div><div class="phead">
+        <div class="ptitle">Prisoner · ${esc(what)}</div><div><b>${esc(ch.name)}</b>, ${ch.age}</div>
+        <div class="small muted">Held ${yrs ? `${yrs} year${yrs === 1 ? '' : 's'} ` : ''}${mos} month${mos === 1 ? '' : 's'}${J.p != null && g.world.provinces[J.p] ? `, taken in ${esc(g.world.provinces[J.p].name)}` : ''}</div></div></div>
+        <div class="pact-row">${charActionList(g, c, ch, ['release']).map(({ a, reason }) => this.compactActionBtn(c, 'char', a, reason, `data-id="${ch.id}"`, { cls: 'small' })).join('')}</div></div>`;
+    }
     return h + '</div>';
   },
 
@@ -853,7 +870,16 @@ Object.assign(UI, {
     h += this.woundHtml(c, g);
     h += this.movementsHtml(c);
     h += this.regionsHtml(c, g);
-    h += `<div class="card"><h3>Domestic actions</h3><p class="small muted">Each action costs what it costs and can be repeated only after a wait, shown on its button; our mandate shortens or stretches the waits.</p><div class="actions">`;
+    h += `<div class="card"><h3>Domestic actions</h3><p class="small muted">Each action costs what it costs and can be repeated only after a wait, shown on its button; our mandate shortens or stretches the waits. A crackdown, a purge and a state of emergency are carried out by paid men over months.</p>`;
+    if (typeof crackdownLine === 'function') {
+      const ops = [];
+      if (c.crackdown) ops.push(`<div class="small bad" style="margin:4px 0"><b>${esc(crackdownLine(g, c))}.</b> ${fmtPop(c.crackdown.police)} police at work, ${fmtMoney(c.crackdown.spent)} paid so far${c.crackdown.dead >= 1 ? `; ${fmtPop(c.crackdown.dead)} killed in clashes` : ''}. <button class="micro danger" data-act="haltcrackdown">Call it off</button></div>`);
+      if (c.purge) ops.push(`<div class="small bad" style="margin:4px 0"><b>${esc(purgeLine(g, c))}.</b> <button class="micro danger" data-act="haltpurge">Call it off</button></div>`);
+      if (c.counterBid) ops.push(`<div class="small bad" style="margin:4px 0"><b>${esc(counterBidLine(g, c))}.</b></div>`);
+      if (c.emergency && c.emergencyOp) ops.push(`<div class="small warn" style="margin:4px 0"><b>${esc(emergencyLine(g, c))}.</b> ${fmtMoney(c.emergencyOp.spent)} paid so far.</div>`);
+      h += ops.join('');
+    }
+    h += '<div class="actions">';
     for (const { a, reason } of domesticActionList(g, c)) h += this.actionBtn(c, 'dom', a, reason);
     h += '</div></div>';
     h += this.piesCard(c, g, 'Who holds power', [['clout', 'clout'], ['seats', 'seats', { half: true }]]);

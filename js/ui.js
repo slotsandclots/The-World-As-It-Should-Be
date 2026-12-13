@@ -220,7 +220,7 @@ function tipHtml(key) {
       for (const w of warsOf(g, c.id)) { const sc = warScore(g, w, c.id); h += `<div class="tt-row"><span>${esc(w.name)}</span><span class="${sc >= 0 ? 'good' : 'bad'}">${fmtSigned(sc, 0)}</span></div>`; }
       return h + '<div class="tt-note">War score: positive means we are winning. See the Military tab.</div>';
     }
-    case 'emergency': return title('State of emergency', '') + '<div class="tt-note">Freedom is suspended: unrest is easier to contain, but legitimacy suffers every month it lasts.</div>';
+    case 'emergency': return title('State of emergency', '') + (typeof emergencyLine === 'function' && c.emergencyOp ? `<div class="tt-row"><span>${esc(emergencyLine(App.game, c))}</span></div>` : '') + '<div class="tt-note">Freedom is suspended and police and soldiers are on the streets, paid every month: unrest is easier to contain, but legitimacy suffers every month it lasts, and the soldiers are missing from the army.</div>';
     case 'date': {
       const gv = GOVS[c.gov];
       let h = title(gameDate(g), '');
@@ -1268,6 +1268,8 @@ const UI = {
         return;
       }
       case 'haltremoval': { const r = haltRemoval(g, this.player()); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
+      case 'haltcrackdown': { const r = haltCrackdown(g); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
+      case 'haltpurge': { const r = haltPurge(g); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'famrelief': { const r = setFamineRelief(g, this.player(), ds.s); this.toast(r.msg, r.ok ? 'info' : 'bad'); App.afterAction(); return; }
       case 'leavegold': { const r = playerLeaveGold(g); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'bankrescue': this.bankRescueDialog(); return;
