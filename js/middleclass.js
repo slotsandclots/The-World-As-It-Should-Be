@@ -172,6 +172,7 @@ function tickMiddleClasses(game, c) {
   const prev = c.svcPol;
   const S = readServicePeople(game, c);
   c.svcPol = S;
+  S.law = svcLawTables(c);
   tickClerkUnion(game, c, prev);
   // Each bloc's share of its groups' clout, as interestClout weighs them (before the leaders' charisma, which
   // scales a whole group alike).
@@ -287,10 +288,20 @@ function svcPriceUnder(c, g, opt) {
 
 // What a law change does to the services as a whole, worked out once for all their blocs: the ratio of
 // bargained pay (labor) and each service's price against today's (prices).
+// Read once a month with the books (svcLawTables), so a group weighing every law costs little.
 function svcLawCtx(c, cat, opt) {
-  if (cat === 'labor') return { pay: bargainParts(c, opt).target / bargainParts(c).target };
-  if (cat === 'prices') { const o = {}; for (const k of SVC_TRADE_KEYS) o[k] = svcPriceUnder(c, k, opt) - svcPriceUnder(c, k, c.laws.prices); return o; }
+  const X = c.svcPol && c.svcPol.law;
+  if (cat === 'labor') return { pay: X && X.pay[opt] && X.pay[c.laws.labor] ? X.pay[opt] / X.pay[c.laws.labor] : 1 };
+  if (cat === 'prices') { const o = {}, A = X && X.price[opt], B = X && X.price[c.laws.prices]; for (const k of SVC_TRADE_KEYS) o[k] = A && B ? A[k] - B[k] : 0; return o; }
   return null;
+}
+// The bargained share of pay under each labor law, and each service's price under each price law against
+// today's, from this month's labor market and prices.
+function svcLawTables(c) {
+  const pay = {}, price = {};
+  for (const o in LAW_CATS.labor.opts) pay[o] = bargainParts(c, o).target;
+  for (const o in LAW_CATS.prices.opts) { const r = {}; for (const k of SVC_TRADE_KEYS) r[k] = svcPriceUnder(c, k, o); price[o] = r; }
+  return { pay, price };
 }
 
 // The change in a bloc's income (a fraction of it) if the law in `cat` moved to `opt`, from this month's books.
