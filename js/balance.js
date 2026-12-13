@@ -151,6 +151,8 @@ function tickBalance(game) {
 // "Revolutions you can fight" read it next. p.unrestRel (mean 1 over the people) follows where
 // the causes lie at the national pace; provinceUnrest = the nation's unrest × p.unrestRel (0–100);
 // p._unrestWhy holds the province's three largest parts for the province panel and the map.
+// The part of unrest and stability that reads control (control.js, step 3), as the breakdowns name it.
+const UNHELD_LABEL = 'Provinces held weakly';
 const LOWER_KEYS = POP_KEYS.filter(t => POP_TYPES[t].strata === 'lower');
 
 function provinceLowerSol(p) {
@@ -165,8 +167,8 @@ const UNREST_WHERE = {
   // The jobless are where the wage earners are, until labor is regional (4c).
   'Unemployment': (game, c, p) => p.pop > 0 ? ((p.pops.workers || 0) + (p.pops.laborers || 0)) / p.pop : 0,
   'Occupied land': (game, c, p) => occupationFactor(game, p),
-  'Unintegrated conquests': (game, c, p) => (p.core !== c.id ? 1 : 0),
-  'Separatism': (game, c, p) => p._sepPressure || 0,
+  // What the state does not hold of a province (control.js, step 3): the unrest of ungoverned land lies there.
+  [UNHELD_LABEL]: (game, c, p) => (typeof provUnheld === 'function' ? provUnheld(p) : 0),
   'Special economic zones': (game, c, p) => (p.designation === 'sez' ? 1 : 0),
   'Minority grievances': (game, c, p) => p.grievance || 0,
   'Slums': (game, c, p) => (p.slum || 0) * (p.pop > 0 && typeof urbanPop === 'function' ? urbanPop(p) / p.pop : 0),

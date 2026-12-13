@@ -107,9 +107,9 @@ function radicalWingPressure(c, f) {
 
 function share(c, t) { return c.econ && c.pop > 0 ? c.econ.popType[t] / c.pop : 0; }
 
-// The labor movement's demand: the next rung of the lowest of its social laws (pensions, then insurance,
-// then health care on a tie), or null once all are at the top.
-const LABOR_LADDER = { pensions: ['none', 'contributory', 'state'], unemployment: ['none', 'basic', 'generous'], healthcare: ['private', 'insurance', 'public'] };
+// The labor movement's demand: the next rung of the lowest of its social laws (the working day first, then
+// the children out of the works, pensions, insurance, health care on a tie), or null once all are at the top.
+const LABOR_LADDER = { hours: ['unlimited', 'ten', 'eight'], childLabor: ['allowed', 'restricted', 'banned'], pensions: ['none', 'contributory', 'state'], unemployment: ['none', 'basic', 'generous'], healthcare: ['private', 'insurance', 'public'] };
 function laborDemand(c) {
   let best = null;
   for (const cat in LABOR_LADDER) {
@@ -124,6 +124,8 @@ function laborDemandCost(c) {
   const d = laborDemand(c), E = c.econ;
   if (!d) return Math.max(0, 12 - ((c.policy && c.policy.welfare) || 0));
   if (d.cat === 'healthcare') return Math.max(0, (SCHOOLS_HEALTH.HEALTH_FLOOR[d.opt] || 0) - ((c.policy && c.policy.health) || 0));
+  // A shorter day or the children out of the works: the output of the hands that cannot be found (workLawOutlook).
+  if (d.cat === 'hours' || d.cat === 'childLabor') { const O = workLawOutlook(c, d.cat, d.opt); return O ? O.lost * 100 : 0; }
   if (d.cat === 'unemployment') {
     const rr = SOCIAL.UI[d.opt] - SOCIAL.UI[(c.laws && c.laws.unemployment) || 'none'];
     return E && E.uiShare && uiRate(c) > 0 ? E.uiShare * 100 * rr / uiRate(c) : rr * ((E && E.unemployment) || 0.03) * 60;
