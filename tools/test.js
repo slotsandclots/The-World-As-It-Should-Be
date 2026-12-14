@@ -4011,9 +4011,10 @@ test('trade view: bilateral flows add up to every nation\'s trade and leave the 
   })()`;
   // The flows are accounting for everything but what reads who trades with whom: spheres of influence (spheres.js)
   // and, since embargoes (embargo.js), the AI's choice of embargoes and trade agreements, and since technology
-  // spreads along real ties (techspread.js), the know-how that comes with machines bought from abroad. Both worlds
-  // hold those still, to compare the accounting alone.
-  const hold = 'refreshSpheres = null; dealAppeal = null; aiEmbargoes = function () {}; if (typeof spreadMachineShares === "function") spreadMachineShares = function () { return {}; };';
+  // spreads along real ties (techspread.js), the know-how that comes with machines bought from abroad. So is a peace
+  // treaty's reading of the trade between victor and loser (treaties.js: whether to open the ports, and what the
+  // open ports cost the loser). Both worlds hold those still, to compare the accounting alone.
+  const hold = 'refreshSpheres = null; dealAppeal = null; aiEmbargoes = function () {}; treatyTradeTo = function () { return 1; }; if (typeof spreadMachineShares === "function") spreadMachineShares = function () { return {}; };';
   const A = loadGame(); A.run(hold);
   const withFlows = A.run(code);
   const B = loadGame(); B.run('tickTradeFlows = null; ' + hold);
@@ -11712,6 +11713,88 @@ test('embargoes, trade agreements and blockades cut real supplies pair by pair (
   assert(r.blk && r.blkT > 0, 'the side far stronger at sea blockades its enemy: ' + JSON.stringify(r));
   assert(r.enemyTrade === 0, 'nations at war do not trade with each other: ' + JSON.stringify(r));
   assert(!r.bad.length, 'the worlds stay sane: ' + r.bad.join('; '));
+});
+
+test('peace treaties with written terms: goods, open ports, a demilitarized border, kept, broken and remembered (17 step 3)', () => {
+  const r = run(`(() => {
+    const g = createGame('treaty-test', { size: 'small', countries: 10 });
+    for (let m = 0; m < 24; m++) { tick(g); g.pending.length = 0; }
+    // A victor and a loser next to each other, where the loser makes a good the victor buys abroad.
+    let pick = null;
+    for (const a of g.countries) {
+      if (!a.alive || isAtWar(g, a.id)) continue;
+      for (const b of getNeighbors(g, a.id)) {
+        const B = g.countries[b];
+        if (!B.alive || isAtWar(g, b) || B.overlord != null || a.overlord != null) continue;
+        const kinds = treatyKindGoods(g, a.id, b), dmz = dmzProvinces(g, a.id, b);
+        if (dmz.length >= 2 && (!pick || kinds.length > pick.kinds.length)) pick = { a: a.id, b, kinds };
+      }
+    }
+    const A = pick.a, B = pick.b, good = pick.kinds.length ? pick.kinds[0].g : null;
+    // Two reloaded twins: one signs the peace, the other does not.
+    const save = serializeGame(g);
+    const g1 = deserializeGame(save), g2 = deserializeGame(save);
+    g1.player = -1; g2.player = -1;
+    const words = applyPeaceTerms(g1, A, B, { provinces: 1, reparations: true, inKind: good || undefined, ports: true, dmz: true, drafted: true });
+    const T = g1.treaties[g1.treaties.length - 1];
+    const kinds = T.cl.map(cl => cl.k);
+    const rep = g1.reparations.find(x => x.tr === T.id);
+    const repFull = monthlyOf(g1.countries[B].gdp * 0.03);
+    const X = tradeAccess(g1);
+    const waived = dealCutOf(X, B, A), notBack = dealCutOf(X, A, B);
+    const noEmbargo = checkAction(g1, g1.countries[B], actionEntry(TRADE_ACTIONS, 'embargo'), { t: g1.countries[A], g: 'grain' }, { scope: 'trade' });
+    const dmzP = T.cl.find(cl => cl.k === 'dmz').p[0];
+    const fake = { start: g1.month };
+    const d0 = dmzDefense(g1, fake, dmzP, B);
+    const later = dmzDefense(Object.assign({}, g1, { month: g1.month + TREATY.DMZ_RAMP }), fake, dmzP, B);
+    const other = dmzDefense(g1, fake, dmzP, A);
+    const remembered = memoryItems(g1, A, B).some(x => x.t === 'peaceTerms');
+    for (let m = 0; m < 6; m++) { tick(g1); g1.pending.length = 0; tick(g2); g2.pending.length = 0; }
+    const G = T.cl.find(cl => cl.k === 'goods');
+    const tariffWith = g1.countries[B].econ.tariffRev, tariffWithout = g2.countries[B].econ.tariffRev;
+    const kept = deserializeGame(serializeGame(g1)).treaties.find(x => x.id === T.id);
+    // Forgiven by a victor who plays: the reparations stop, and the loser remembers it kindly.
+    const g3 = deserializeGame(serializeGame(g1));
+    setPlayer(g3, A);
+    const fg = treatyAction(g3, T.id, 'forgive');
+    const T3 = treatyById(g3, T.id);
+    const forgiven = fg.ok && T3.forgiven != null && !g3.reparations.some(x => x.tr === T.id && x.months > 0) && memoryItems(g3, A, B).some(x => x.t === 'forgiven');
+    // Torn up by the loser: payments stop, duties return, infamy and a grudge.
+    const inf0 = g1.countries[B].infamy || 0;
+    repudiateTreaty(g1, T);
+    const torn = T.broken != null && T.cl.filter(cl => TREATY_BURDENS[cl.k]).every(cl => cl.x) && !g1.reparations.some(x => x.tr === T.id && x.months > 0)
+      && (g1.countries[B].infamy || 0) > inf0 && memoryItems(g1, A, B).some(x => x.t === 'treatyBroken') && !dealCutOf(tradeAccess(g1) || { deal: new Map() }, B, A);
+    // Carried out to the end: remembered as trust.
+    const g4 = deserializeGame(save); g4.player = -1;
+    applyPeaceTerms(g4, A, B, { provinces: 0, reparations: true, ports: true, drafted: true });
+    const T4 = g4.treaties[g4.treaties.length - 1];
+    for (const cl of T4.cl) if (cl.until != null) cl.until = g4.month + 1;
+    for (const x of g4.reparations) if (x.tr === T4.id) x.months = 1;
+    for (let m = 0; m < 3; m++) { tick(g4); g4.pending.length = 0; }
+    const done = T4.end != null && T4.kept === true && memoryItems(g4, A, B).some(x => x.t === 'treatyKept');
+    // An AI victor writes in what it needs.
+    const drafted = draftTreaty(g, null, A, B, { provinces: 1, reparations: true }, 60);
+    return { words, kinds, good, repShare: rep.amount / repFull, waived, notBack, noEmbargo, d0, later, other, remembered,
+      sent: G ? G.sent : null, q: G ? G.q : null, tariffWith, tariffWithout, kept: !!kept && kept.cl.length === T.cl.length,
+      forgiven, torn, done, drafted, bad: __sane(g1).concat(__sane(g3), __sane(g4)) };
+  })()`);
+  if (process.env.TREATY_DEBUG) console.log(JSON.stringify(r));
+  assert(['cede', 'money', 'ports', 'dmz'].every(k => r.kinds.includes(k)), 'the peace is written down clause by clause: ' + JSON.stringify(r));
+  if (r.good) {
+    assert(r.kinds.includes('goods') && r.repShare < 0.9 && r.repShare >= 0.39, 'part of the reparations is taken in goods and the money line pays the rest: ' + JSON.stringify(r));
+    assert(r.sent > 0 && r.sent <= r.q * 6 + 1e-6, 'the goods are delivered month by month, no more than the treaty says: ' + JSON.stringify(r));
+  }
+  assert(r.waived === 1 && r.notBack !== 1, 'open ports waive the loser\'s whole tariff on the victor\'s goods, one way: ' + JSON.stringify(r));
+  assert(typeof r.noEmbargo === 'string' && /treaty/i.test(r.noEmbargo), 'the loser may not embargo the victor while its ports are open: ' + JSON.stringify(r));
+  assert(Math.abs(r.d0 - 0.5) < 1e-9 && r.later === 1 && r.other === 1, 'a demilitarized province is defended at half strength at the first shot, in full once troops march in: ' + JSON.stringify(r));
+  assert(r.remembered, 'both sides remember the peace dictated: ' + JSON.stringify(r));
+  assert(r.tariffWith < r.tariffWithout, 'open ports cost the loser\'s treasury its tariff on the victor\'s goods: ' + JSON.stringify(r));
+  assert(r.kept, 'treaties survive a save: ' + JSON.stringify(r));
+  assert(r.forgiven, 'a victor can forgive what is owed, and it is remembered: ' + JSON.stringify(r));
+  assert(r.torn, 'a repudiated treaty stops its payments and open ports, costs infamy and is remembered: ' + JSON.stringify(r));
+  assert(r.done, 'a treaty carried out to the end is remembered as trust: ' + JSON.stringify(r));
+  assert(r.drafted.drafted && (r.drafted.ports || r.drafted.dmz || r.drafted.inKind), 'an AI victor writes in clauses from its own needs: ' + JSON.stringify(r.drafted));
+  assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
 });
 
 test('the church and the schools: tithes, schoolrooms by who runs them, literacy from the children taught, secularizing', () => {

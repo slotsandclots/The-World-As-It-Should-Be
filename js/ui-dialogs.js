@@ -272,13 +272,21 @@ Object.assign(UI, {
     const enemy = g.countries[(war.a.includes(c.id) ? war.b : war.a)[0]];
     const score = warScore(g, war, c.id);
     const canRegime = enemy.gov !== c.gov;
+    // Clauses only treaties carry (treaties.js): reparations in a good we import, open ports, a demilitarized border.
+    const kinds = typeof treatyKindGoods === 'function' ? treatyKindGoods(g, c.id, enemy.id).slice(0, 4) : [];
+    const canPorts = typeof treatyTradeTo === 'function' && treatyTradeTo(g, c.id, enemy.id) > 0;
+    const dmzN = typeof dmzProvinces === 'function' ? dmzProvinces(g, c.id, enemy.id).length : 0;
     const body = `<p>War score: <b class="${score >= 0 ? 'good' : 'bad'}">${fmtSigned(score, 0)}</b> (provinces taken and enemy exhaustion). The more you demand, the less likely ${esc(enemy.name)} is to accept.</p>
       <div class="form-row"><label>Provinces</label><input type="range" id="pt-prov" min="0" max="3" value="0" style="flex:1"><b id="pt-prov-v" style="width:20px">0</b></div>
-      <label class="small"><input type="checkbox" id="pt-rep"> Reparations: 3% of their GDP a year for five years</label><br>
+      <label class="small"><input type="checkbox" id="pt-rep"> Reparations: 3% of their GDP a year for five years</label>${kinds.length ? ` <select id="pt-kind" class="small"><option value="">all in money</option>${kinds.map(k => `<option value="${k.g}">${Math.round(k.share * 100)}% in ${esc(GOODS[k.g].name.toLowerCase())}</option>`).join('')}</select>` : ''}<br>
+      ${kinds.length ? `<p class="small muted" style="margin:0 0 4px 20px">Paid in goods, the reparations need no foreign money: their state buys the ${esc(GOODS[kinds[0].g].name.toLowerCase())} we import on its own market, ships it, and ours sells it here.</p>` : ''}
+      ${canPorts ? `<label class="small"><input type="checkbox" id="pt-ports"> Open their ports: our goods enter free of duty for ${TREATY.PORTS_YEARS} years, and they may not embargo us</label><br>` : ''}
+      ${dmzN ? `<label class="small"><input type="checkbox" id="pt-dmz"> Demilitarize their border with us (${dmzN} province${dmzN > 1 ? 's' : ''}) for ${TREATY.DMZ_YEARS} years: no troops there, so it falls easily if war comes</label><br>` : ''}
       ${canRegime ? `<label class="small"><input type="checkbox" id="pt-reg"> Impose our system: make them a ${GOVS[c.gov].name}</label><br>` : ''}
       ${enemy.overlord == null && c.overlord == null ? `<label class="small"><input type="checkbox" id="pt-sub"> Make them our vassal (our puppet, if we also impose our system)</label>` : ''}
-      <p style="margin-top:12px">Chance they accept: <b id="pt-chance"></b></p><p class="small muted">Costs no political capital. If they refuse, we lose standing (legitimacy −2, war exhaustion +2) and they won't hear new terms for ${mandateWait(g, c, 6)} months. Infamy: +${INFAMY.peaceProvince} per province, +${INFAMY.reparations} for reparations, +${INFAMY.regime} for imposing our system (current: ${Math.round(c.infamy || 0)}).</p>`;
-    const terms = () => ({ provinces: +$('#pt-prov').value, reparations: $('#pt-rep').checked, regime: !!($('#pt-reg') && $('#pt-reg').checked), subjugate: !!($('#pt-sub') && $('#pt-sub').checked) });
+      <p style="margin-top:12px">Chance they accept: <b id="pt-chance"></b></p><p class="small muted">Costs no political capital. If they refuse, we lose standing (legitimacy −2, war exhaustion +2) and they won't hear new terms for ${mandateWait(g, c, 6)} months. Infamy: +${INFAMY.peaceProvince} per province, +${INFAMY.reparations} for reparations, +2 for open ports, +1 for a demilitarized border, +${INFAMY.regime} for imposing our system (current: ${Math.round(c.infamy || 0)}). The terms are written into a treaty both nations remember.</p>`;
+    const chk = id => !!($(id) && $(id).checked);
+    const terms = () => ({ provinces: +$('#pt-prov').value, reparations: $('#pt-rep').checked, inKind: $('#pt-rep').checked && $('#pt-kind') && $('#pt-kind').value ? $('#pt-kind').value : undefined, ports: chk('#pt-ports'), dmz: chk('#pt-dmz'), regime: chk('#pt-reg'), subjugate: chk('#pt-sub') });
     this.openModal({
       title: `Negotiate Peace with ${esc(enemy.name)}`, body, dismiss: true, row: true,
       buttons: [{ label: 'Cancel' }, {
@@ -292,7 +300,7 @@ Object.assign(UI, {
       }],
       onOpen: el => {
         const upd = () => { el.querySelector('#pt-prov-v').textContent = el.querySelector('#pt-prov').value; el.querySelector('#pt-chance').textContent = pct(peaceChance(g, war, c.id, terms())); };
-        el.querySelectorAll('input').forEach(i => i.addEventListener('input', upd));
+        el.querySelectorAll('input, select').forEach(i => i.addEventListener('input', upd));
         upd();
       },
     });
@@ -490,7 +498,7 @@ Object.assign(UI, {
         this.openModal({
           art: sceneSVG('peace', 'peace' + g.month), kicker: esc(war.name),
           title: it.terms && peaceTermsCost(it.terms) > 0 ? 'Peace Terms Demanded' : 'Peace Offer',
-          body: this.withPortrait(from.leader.id, it.terms && peaceTermsCost(it.terms) > 0 ? `<p>${esc(formalName(from))} offers to end the ${esc(war.name)}, but on its terms: we must ${[it.terms.provinces ? `cede <b>${it.terms.provinces} province${it.terms.provinces > 1 ? 's' : ''}</b>${it.terms.prefer && g.world.provinces[it.terms.prefer[0]] && g.world.provinces[it.terms.prefer[0]].owner === c.id ? ` (they want ${esc(g.world.provinces[it.terms.prefer[0]].name)})` : ''}` : '', it.terms.reparations ? 'pay <b>reparations</b> (3% of our GDP a year for five years)' : '', it.terms.subjugate ? `become their <b>vassal</b>` : ''].filter(Boolean).join(' and ')}.${it.terms.aim && typeof WAR_AIM_KINDS !== 'undefined' && WAR_AIM_KINDS[it.terms.aim] ? ` They went to war for this: ${esc(WAR_AIM_KINDS[it.terms.aim].name.toLowerCase())}.` : ''}</p><p class="small muted">War score: ${fmtSigned(warScore(g, war, c.id), 0)} in their favor.</p>` : `<p>${esc(formalName(from))} proposes a white peace to end the ${esc(war.name)}. Both sides would keep what they hold now.</p>`),
+          body: this.withPortrait(from.leader.id, it.terms && peaceTermsCost(it.terms) > 0 ? `<p>${esc(formalName(from))} offers to end the ${esc(war.name)}, but on its terms: we must ${[it.terms.provinces ? `cede <b>${it.terms.provinces} province${it.terms.provinces > 1 ? 's' : ''}</b>${it.terms.prefer && g.world.provinces[it.terms.prefer[0]] && g.world.provinces[it.terms.prefer[0]].owner === c.id ? ` (they want ${esc(g.world.provinces[it.terms.prefer[0]].name)})` : ''}` : '', it.terms.reparations ? 'pay <b>reparations</b> (3% of our GDP a year for five years)' : '', it.terms.subjugate ? `become their <b>vassal</b>` : ''].filter(Boolean).join(' and ')}.${it.terms.aim && typeof WAR_AIM_KINDS !== 'undefined' && WAR_AIM_KINDS[it.terms.aim] ? ` They went to war for this: ${esc(WAR_AIM_KINDS[it.terms.aim].name.toLowerCase())}.` : ''}${(() => { const w = typeof treatyTermsWords === 'function' ? treatyTermsWords(g, it.terms, from.id, c.id) : []; return w.length ? ` The treaty also writes in ${w.map(esc).join('; ')}.` : ''; })()}</p><p class="small muted">War score: ${fmtSigned(warScore(g, war, c.id), 0)} in their favor.</p>` : `<p>${esc(formalName(from))} proposes a white peace to end the ${esc(war.name)}. Both sides would keep what they hold now.</p>`),
           buttons: [
             { label: 'Accept peace', cls: 'primary', fn: () => done(resolvePeaceOffer(g, it, true)) },
             { label: 'Fight on', fn: () => done(resolvePeaceOffer(g, it, false)) },
