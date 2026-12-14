@@ -2594,18 +2594,21 @@ function provsHeldForSave(game) {
   return Object.keys(out).length ? out : undefined;
 }
 
-// A province's buildings' wear (b.worn or b.wornS) for the save, in the order of its buildings, or nothing where none is worn.
-function wearForSave(p, k) {
+// A province's buildings' wear (b.worn or b.wornS) for the save, in the order of its buildings, or nothing where none is
+// worn. A normal save keeps it to four places (a ten-thousandth of a level; it is most of a save's growth from wear),
+// an exact save as it is.
+function wearForSave(p, k, exact) {
   let any = false;
   for (const b of p.buildings) if (b[k] > 0) { any = true; break; }
-  return any ? p.buildings.map(b => b[k] > 0 ? b[k] : 0) : undefined;
+  return any ? p.buildings.map(b => !(b[k] > 0) ? 0 : exact ? b[k] : Math.round(b[k] * 1e4) / 1e4) : undefined;
 }
 
 // What each of a province's buildings has earned its owners a working level (b.pf), in the order of its buildings
-// (null where none is known yet), or nothing where it is not wanted or none is known.
-function pfForSave(p, want) {
+// (null where none is known yet), or nothing where it is not wanted or none is known. A normal save keeps three
+// digits (it is weighed against the cost of mending, not summed), an exact save all of them.
+function pfForSave(p, want, exact) {
   if (!want || !p.buildings.some(b => b.pf != null)) return undefined;
-  return p.buildings.map(b => b.pf == null ? null : b.pf);
+  return p.buildings.map(b => b.pf == null ? null : exact ? b.pf : +b.pf.toPrecision(3));
 }
 
 // A nation's running tallies, added to through the year or the quarter and read when it ends (migration, the dead
@@ -2653,11 +2656,11 @@ function serializeGame(game, opts) {
       cw: p._ctlWas == null ? undefined : [p._ctlWas, p._ctlWasOwner, p._ctlWasWhy || null],
       // Buildings that wear out (economy.js, WEAR): each works' wear and the state's part of it, in the order of b
       // (a list only where some works is worn, kept apart from b so the works that are not cost nothing).
-      wo: wearForSave(p, 'worn'), ws: wearForSave(p, 'wornS'),
+      wo: wearForSave(p, 'worn', exact), ws: wearForSave(p, 'wornS', exact),
       // What a working level has earned its owners over the months (b.pf), which they weigh when they decide whether
       // mending pays, and last month's mending sites (p._repK), whose laborers this month hires: kept so a loaded game
       // mends as the saved one would. A normal save keeps pf only where private owners can mend on it.
-      pf: pfForSave(p, own || exact), rk: p._repK || undefined,
+      pf: pfForSave(p, own || exact, exact), rk: p._repK || undefined,
     }; }),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
