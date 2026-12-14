@@ -6278,6 +6278,31 @@ test('remaking the state is a bid carried out over months: paid carriers, odds f
   assert(r.stats && r.stats.started >= 1 && r.stats.won >= 1, 'bids are counted: ' + JSON.stringify(r));
 });
 
+test('those who leave a harsher order are counted at once by both nations: the host\'s population adds up the month they arrive', () => {
+  const r = run(`(() => {
+    const g = createGame('bidflee', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const sum = n => provincesOf(g, n.id).reduce((s, p) => s + p.pop, 0);
+    const world = () => g.world.provinces.reduce((s, p) => s + p.pop, 0);
+    // A free state turned into a junta: its clerks leave each month of the consolidation (regimebid.js).
+    changeGovernment(g, c, 'democracy', 'reform', { keepLeader: true });
+    changeGovernment(g, c, 'junta', 'reform', { keepLeader: true });
+    c.regimeBid = { to: 'junta', from: 'democracy', kind: 'force', stage: 'consolidate', months: 12, fled: { clerks: 0, capitalists: 0 }, method: 'Coup' };
+    const dest = bidRefuge(g, c), host = dest && g.countries[dest.owner];
+    const h0 = sum(host), w0 = world();
+    // One move on its own: nothing made or lost, and both nations' totals follow their provinces.
+    const n = bidEmigrate(g, c, 'clerks', 0.05, dest);
+    const one = { n, hostGap: host.pop - sum(host), fromGap: c.pop - sum(c), world: world() - w0, arrived: sum(host) - h0 };
+    // A month of play: the regime step runs after the month's totals are counted.
+    tick(g); g.pending.length = 0;
+    const month = { fled: c.regimeBid ? c.regimeBid.fled.clerks : -1, hostGap: host.pop - sum(host), fromGap: c.pop - sum(c), wars: g.wars.length };
+    return { host: host.name, one, month };
+  })()`);
+  assert(r.one.n > 100 && Math.abs(r.one.world) < 1e-3 && Math.abs(r.one.arrived - r.one.n) < 1e-3, 'emigrants are moved, not made: ' + JSON.stringify(r));
+  assert(Math.abs(r.one.hostGap) < 1 && Math.abs(r.one.fromGap) < 1, 'both nations count the emigrants at once: ' + JSON.stringify(r));
+  assert(r.month.fled > 0 && Math.abs(r.month.hostGap) < 1 && Math.abs(r.month.fromGap) < 1, 'after a month of flight the host\'s population adds up: ' + JSON.stringify(r));
+});
+
 test('every change of regime goes through the bid: a government refusing to step down, and events and movements that proclaim a new order', () => {
   const r = run(`(() => {
     const g = createGame('bid11', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
