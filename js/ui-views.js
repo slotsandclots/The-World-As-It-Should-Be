@@ -269,6 +269,7 @@ Object.assign(UI, {
         ${onGold(c) ? `<div class="kv" title="Speculators attack the parity when reserves fall below ${pct(-PAY.ATTACK_AT)} of GDP."><span>Gold flow</span><span class="${(E.goldFlow || 0) < 0 ? 'warn' : ''}">${fmtSigned(yearlyOf((E.goldFlow || 0) / pStep) * 100)}%/yr</span></div>` : ''}
       </div>
       ${P.owe.length ? `<div class="small">We owe: ${list(P.owe)}</div>` : ''}${P.owed.length ? `<div class="small">Owe us: ${list(P.owed)}</div>` : ''}
+      ${this.stateLoansHtml(g, c)}
       ${E.attack ? `<div class="alert bad small"><b>Run on the currency</b> for ${g.month - E.attack.since} month(s): owners are sending ${fmtMoney(E.attack.flight / pStep)} a month abroad and interest rates carry a ${pct(PAY.DEFEND_PREMIUM)} premium to defend the parity. The attack ends when reserves are back above ${pct(PAY.ATTACK_OVER)} of GDP, or once they have risen four months running. ${E.attack.defend != null ? ` In ${gameDate(g, E.attack.defend)} we vowed to defend the parity.` : ''} <button data-act="currencyrun" style="margin-left:6px">See who gains, who loses</button> <button class="danger" data-act="leavegold" style="margin-left:6px">Leave the gold standard</button></div>` : onGold(c) && E.reserves / Math.max(0.01, c.gdp) < PAY.ATTACK_AT / 2 ? `<div class="alert warn small">Reserves are running low: speculators will attack the parity if they fall below ${pct(-PAY.ATTACK_AT)} of GDP.</div>` : ''}
       ${E.goldChoice && E.goldChoice.then ? this.sinceChoiceHtml(c, g, E.goldChoice, E.goldChoice.key === 'leave' ? 'We left the gold standard' : 'We vowed to defend the parity') : ''}
       ${E.fxCrisis > 0 ? `<div class="alert bad small"><b>Currency crisis:</b> foreign lenders have pulled out for ${Math.ceil(E.fxCrisis)} more month(s), and owners are moving capital abroad.</div>` : ''}
@@ -315,6 +316,19 @@ Object.assign(UI, {
   },
 
   // What actually happened since a crisis choice (dilemmas.js, sinceChoice), for three years after it.
+  // State loans between governments and their conditions (loanterms.js): what we owe and to whom, what is owed us.
+  stateLoansHtml(g, c) {
+    if (typeof loansOwedBy !== 'function') return '';
+    const owe = loansOwedBy(g, c.id).map(r => loanLine(g, r, 'owe')), owed = loansOwedTo(g, c.id).map(r => loanLine(g, r, 'owed'));
+    if (!owe.length && !owed.length) return '';
+    const row = (x, side) => `<div class="kv small" title="${esc(side === 'owe' ? `Lent by ${x.who}, repaid in foreign currency through the state's own account; a year in arrears is a default.` : `Lent to ${x.who}; they repay in foreign currency.`)}"><span>${side === 'owe' ? 'To' : 'From'} ${esc(x.who)} <span class="muted">· ${esc(x.terms)}</span></span><span class="${/arrears|default|receivership|called/.test(x.terms) ? 'bad' : ''}">${fmtMoney(x.owed)}${x.months > 0 ? ` <span class="muted">(${Math.ceil(x.months)}m)</span>` : ''}</span></div>`;
+    const rx = owe.filter(x => x.r.rx != null);
+    return `<div style="margin-top:6px"><div class="small"><b>Loans between states</b></div>
+      ${owe.map(x => row(x, 'owe')).join('')}${owed.map(x => row(x, 'owed')).join('')}
+      ${rx.length ? `<div class="alert bad small">${rx.map(x => `${esc(x.who)}'s agents hold our customs: every month's duties go to them until ${fmtMoney(x.owed)} is paid.`).join(' ')}</div>` : ''}
+      ${c.loanCap != null ? `<div class="small ${typeof ltDeficit === 'function' && ltDeficit(c) > c.loanCap + LOAN_TERMS.SLACK ? 'bad' : 'muted'}">A loan's condition holds our budget deficit under ${pct0(c.loanCap)} of output (${typeof ltDeficit === 'function' && ltDeficit(c) > 0 ? `now ${(ltDeficit(c) * 100).toFixed(1)}%` : 'the budget is in surplus now'}). A year over it and the loan falls due.</div>` : ''}</div>`;
+  },
+
   sinceChoiceHtml(c, g, rec, what) {
     if (!rec || !rec.then || g.month - rec.month > 36) return '';
     const S = sinceChoice(g, c, rec.then);
@@ -1538,7 +1552,7 @@ Object.assign(UI, {
     if (!side && this.selProv != null && g.world.provinces[this.selProv] && g.world.provinces[this.selProv].owner === t.id) h += this.provinceCard(g.world.provinces[this.selProv], false);
     h += `<div class="card">${this.nationHeader(t)}${tCw ? (() => { const oppId = (tCw.a.includes(t.id) ? tCw.b : tCw.a)[0]; const opp = oppId != null ? g.countries[oppId] : null; const canSend = !tCw.a.includes(c.id) && !tCw.b.includes(c.id); return `<div class="alert warn small" style="margin-top:6px"><b>${esc(tCw.name)}:</b> fighting ${opp ? `<a href="#" data-act="select" data-id="${opp.id}">${esc(opp.name)}</a>` : 'rivals'} (war score ${fmtSigned(warScore(g, tCw, t.id), 0)}).${canSend ? ' You can send arms and funds below.' : ''}</div>`; })() : ''}${typeof kinNations === 'function' && g.families && kinNations(g, c, t) ? `<div class="small good" style="margin-top:4px">Kin: our peoples are both of the ${esc(g.families[g.cultures[c.culture].family].name)}.</div>` : ''}${(() => { const a = claimsOn(g, c, t.id), b = claimsOn(g, t, c.id); return a || b ? `<div class="alert warn small" style="margin-top:6px">${a ? `${a} province${a > 1 ? 's' : ''} of theirs are home to our people. ` : ''}${b ? `${b} of ours are home to theirs. ` : ''}Nationalists on both sides want borders redrawn.</div>` : ''; })()}${(() => { const cr = typeof crisisOf === 'function' ? crisisOf(g, t.id) : null; if (!cr) return ''; const b = crisisBrief(g, cr); return `<div class="alert warn small" style="margin-top:6px"><b>Crisis over ${esc(b.object)}:</b> ${esc(b.claimant)} (with ${b.a.length - 1} other${b.a.length === 2 ? '' : 's'}) against ${esc(b.protector)} (with ${b.b.length - 2} other${b.b.length === 3 ? '' : 's'}). Temperature ${b.heat} of 100, stage ${b.stage} of ${b.stages}.</div>`; })()}</div>`;
     h += `<div class="card">${bar('Relations with us', (rel + 100) / 2, { text: Math.round(rel), color: rel < -30 ? 'var(--bad)' : rel > 30 ? 'var(--good)' : 'var(--warn)' })}
-      <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div>${this.memoryHtml(g, c, t)}</div>`;
+      <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div>${this.dynastyLineHtml ? this.dynastyLineHtml(g, c, t) : ''}${this.memoryHtml(g, c, t)}${this.pairLoansHtml(g, c, t)}</div>`;
     const ratio = strength(c) / Math.max(0.01, strength(t));
     h += `<div class="card grid2">
       <div class="kv"><span>Population</span><span>${fmtPop(t.pop)}</span></div>
@@ -1597,6 +1611,17 @@ Object.assign(UI, {
     }
     h += `<p class="small muted">Influence comes from what a nation owes a power, how much of its trade goes there (and to the market it leads), alliances, pacts and treaties, how alike their governments are, kinship and what the two remember of each other, counted in full only from an economy well above its own. A power whose influence clearly leads holds the nation in its sphere: it leans toward its patron in war, takes in its ideas and asks it first for loans. Lending, trading, allying and helping build influence; wars and slights spend it.</p>`;
     return h + '</div>';
+  },
+
+  // Loans between our two states and their conditions (loanterms.js).
+  pairLoansHtml(g, c, t) {
+    if (typeof loansOwedBy !== 'function') return '';
+    const owe = loansOwedBy(g, c.id).filter(r => r.to === t.id).map(r => ['We owe them', loanLine(g, r, 'owe')]);
+    const owed = loansOwedTo(g, c.id).filter(r => r.from === t.id).map(r => ['They owe us', loanLine(g, r, 'owed')]);
+    const all = owe.concat(owed);
+    if (!all.length) return '';
+    return `<div class="small" style="margin-top:6px" title="Loans between our states, repaid in foreign currency over five years. A loan's conditions hold while it runs; a year in arrears is a default, and the lender decides what to do about it.">
+      <b>Loans</b>: ${all.map(([w, x]) => `${w} <b>${fmtMoney(x.owed)}</b> <span class="${/arrears|default|receivership|called/.test(x.terms) ? 'bad' : 'muted'}">(${esc(x.terms)})</span>`).join(' · ')}</div>`;
   },
 
   // What lies between us and them (diplomatic memory, chronicle.js): the acts still remembered, largest first.
@@ -2030,13 +2055,16 @@ Object.assign(UI, {
     const active = MOVEMENT_KEYS.filter(k => M[k].support >= 2).sort((a, b) => M[b].support - M[a].support);
     let h = `<div class="card" data-map-mode="unrest"><h3>Political movements</h3><p class="small muted">Movements are the radical wings of the interest groups (the agrarian league speaks for peasants). They grow out of the pops when a class has a grievance, make a demand, and radicalize while it goes unmet or while their interest group is angry. A large movement is led by its group's leader, and a radical wing drags the group's loyalty down. Radical mass movements fuel unrest. A large, radical one first takes to the streets, and after that can try to seize power while stability is below ${UPRISING.stability}.</p>`;
     if (c.currents) h += `<div class="small" style="margin:-4px 0 8px"><span class="muted">Ideas from abroad:</span> ${CURRENT_KEYS.map(k => `${CURRENTS[k].name} <b>${Math.round(c.currents[k] * 100)}</b>`).join(' · ')}<br><span class="muted">They spread from prosperous, stable neighbors, trade partners and allies, and surge after a revolution next door; each strengthens its movement.</span></div>`;
+    // The regimes whose ideas are not yet born, or not yet here (ideas.js, the 1900 start).
+    const IDs = App.game && App.game.ideas;
+    if (IDs) h += `<div class="small" style="margin:-4px 0 8px"><span class="muted">New ideas:</span> ${Object.keys(IDs).map(k => { const I = IDs[k], D = REGIME_IDEAS[k], home = I.born != null && App.game.countries[I.where]; const govs = Object.keys(eraOf(App.game).regimesLater || {}).filter(gv => eraOf(App.game).regimesLater[gv] === k); const here = govs.some(gv => regimeReached(App.game, c, gv)); return `<span title="${esc(I.born == null ? 'Not yet thought of: ' + D.why + '.' : 'Born in ' + (home ? home.name : 'a fallen nation') + ' in ' + gameDate(App.game, I.born) + '.')}">${esc(D.name)} <b class="${I.born == null ? 'muted' : here ? 'warn' : ''}">${I.born == null ? 'not yet thought of' : here ? 'here' : 'abroad'}</b></span>`; }).join(' · ')}</div>`;
     if (!active.length) return h + '<p class="small muted">No significant movements.</p></div>';
     for (const k of active) {
-      const def = MOVEMENTS[k], m = M[k], met = def.demand.met(c);
+      const def = MOVEMENTS[k], m = M[k], met = def.demand.met(c), wants = movementGov(App.game, c, k);
       h += `<div class="person">${m.leader ? `<div class="pp">${portraitSVG(m.leader, { size: 48, gov: c.gov })}</div>` : `<div class="pp empty" style="width:48px;height:58px">${def.icon}</div>`}<div class="pinfo">
-        <div><b>${def.icon} ${def.name}</b> <span class="small muted">${pct(m.support / 100)} of the population${def.gov ? ' · wants a ' + GOVS[def.gov].name : ''}</span></div>
+        <div><b>${def.icon} ${def.name}</b> <span class="small muted">${pct(m.support / 100)} of the population${wants ? ' · wants a ' + GOVS[wants].name : ''}</span></div>
         <div class="small">${m.leader ? 'Led by ' + esc(m.leader.name) + ' · ' : ''}Demand: <span class="${met ? 'good' : 'warn'}">${esc(demandText(c, k))}${met ? ' ✓' : ''}</span></div>
-        ${m.streets != null && App.game.month - m.streets <= UPRISING.warn ? `<div class="small bad">On the streets ${App.game.month - m.streets} months ago${def.gov && def.gov !== c.gov ? `: can seize power while stability is below ${UPRISING.stability}` : ''}</div>` : ''}
+        ${m.streets != null && App.game.month - m.streets <= UPRISING.warn ? `<div class="small bad">On the streets ${App.game.month - m.streets} months ago${wants && wants !== c.gov ? `: can seize power while stability is below ${UPRISING.stability}` : ''}</div>` : ''}
         ${bar('Radicalism', m.radicalism, { invert: true, tip: `Above ${UPRISING.radicalism}, a movement with ${UPRISING.support}% support takes to the streets. For two years after that it can seize power while stability is below ${UPRISING.stability}.` })}</div>
         <div class="pact">${movementActionList(App.game, c, k).map(({ a, reason }) => this.compactActionBtn(c, 'move', a, reason, `data-k="${k}"`, { cls: 'small', showCost: false })).join('')}</div></div>`;
     }

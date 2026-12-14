@@ -59,9 +59,12 @@ const RECORD_MEMORY = {
   colonized: -1, claimDispute: -0.5,
   // An embargo (embargo.js): the nation that cut a good off, and its target.
   embargo: -0.6,
+  // Loans between states (loanterms.js): a default on one, and a lender's agents in the customs houses.
+  loanDefault: -0.4, receivership: -0.8,
   // Great-power crises (greatcrises.js): land ceded at a conference or under pressure, a power that backed down
   // (a grievance against the winners), a protector that abandoned its client, and the sides powers took.
   ceded: -0.8, backDown: -0.5, abandoned: -0.8, stoodBy: 0.6, stoodAgainst: -0.4,
+  marriage: 1, marriageBroken: -0.6, crownDenied: -0.8,
   // A colony's people risen against the garrison (colonize.js, step 3), naming their state when it lives.
   colonyRising: -0.8,
 };
@@ -117,6 +120,13 @@ const DIPLO_MEMORY_KINDS = {
   // Refugee aid (refugees.js): a gift for the refugees a host shelters (the donor first), terms on aid refused or
   // broken (the host first).
   refugeeAid: [1, 8, true], aidRefused: [-0.4, 4, true], aidBroken: [-0.8, 8, true],
+  // Royal houses (matches.js): a marriage between them (fading only once it ends, twice as slowly if it had
+  // children), one broken by a war or an annulment, and a crown that passed a claimant by.
+  marriage: [1, 10, false], marriageBroken: [-0.6, 10, false], crownDenied: [-0.8, 15, false],
+  // A defaulted loan's customs taken over by the lender (loanterms.js; the lender first): a humiliation that lasts.
+  receivership: [-0.8, 15, false],
+  // A state loan defaulted on (loanterms.js; the defaulter first), weighed as a default on bonds.
+  loanDefault: [-0.4, 10, true],
 };
 const DIPLO_MEMORY_LABELS = {
   war: 'the war', capitulation: 'a capitulation', annexation: 'a conquest', removal: 'the expulsion of their kin', civilWar: 'sides taken in a civil war',
@@ -127,9 +137,12 @@ const DIPLO_MEMORY_LABELS = {
   colonized: 'the land of their kin taken', claimDispute: 'a race for the same land', colonyRising: 'a rising of their people put down', embargo: 'an embargo',
   ceded: 'land taken in a crisis', backDown: 'a humiliation in a crisis', abandoned: 'abandoned in a crisis', stoodBy: 'stood by them in a crisis', stoodAgainst: 'stood against them in a crisis',
   refugeeAid: 'aid for the refugees they shelter', aidRefused: 'the terms of their aid refused', aidBroken: 'a promise for aid broken',
+  marriage: 'a royal marriage', marriageBroken: 'a royal marriage broken', crownDenied: 'a crown denied to their blood',
+  receivership: 'their customs taken for a debt',
+  loanDefault: 'a state loan defaulted on',
 };
 function memoryPrincipal(r) {
-  if (r.t === 'default' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated', 'ceded', 'backDown', 'abandoned', 'stoodBy', 'stoodAgainst', 'refugeeAid', 'aidRefused', 'aidBroken'].includes(r.t)) return r.a[0];
+  if (r.t === 'default' || r.t === 'loanDefault' || r.t === 'crownDenied' || DIPLO_MEMORY_KINDS[r.t] && ['denounced', 'rebelsCaught', 'refusedCall', 'tributePaid', 'aid', 'loan', 'armsSent', 'mediated', 'ceded', 'backDown', 'abandoned', 'stoodBy', 'stoodAgainst', 'refugeeAid', 'aidRefused', 'aidBroken', 'receivership'].includes(r.t)) return r.a[0];
   return recordPrincipal(r);
 }
 // Leader changes, as the diplomatic memory reads them: each nation keeps the months its leader changed
@@ -157,11 +170,13 @@ function firstLeaderChangeAfter(A, B, m) {
 function memoryLeft(game, r, A, B) {
   const k = DIPLO_MEMORY_KINDS[r.t];
   let age = game.month - r.m;
+  // A royal marriage is remembered from the day it ends (matches.js): while the couple lives and both houses reign it does not fade.
+  if (r.t === 'marriage' && r.d) age = r.d.end == null ? 0 : game.month - r.d.end;
   if (k[2]) {
     const since = firstLeaderChangeAfter(A, B, r.m);
     if (since != null && since <= game.month) age += (DIPLO_MEMORY.LEADER_FADE - 1) * (game.month - since);
   }
-  return r.x * Math.pow(0.5, age / (k[1] * RHYTHM.YEAR));
+  return r.x * Math.pow(0.5, age / (k[1] * RHYTHM.YEAR * (r.t === 'marriage' && r.d && r.d.kids ? 2 : 1)));
 }
 function memPairKey(a, b) { return a < b ? a * 4096 + b : b * 4096 + a; }
 // Every pair's remembered net (trust less grudges), in one pass over the chronicle; cached for the month.

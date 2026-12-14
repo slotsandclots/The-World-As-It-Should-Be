@@ -59,6 +59,8 @@ const CONTRACT_LINES = {
   construction: { name: 'the state\'s building', post: 'interior', policy: 'investment' },
   publicWorks: { name: 'public works', post: 'interior', policy: 'publicWorks' },
   colony: { name: 'the colonies', post: 'defense', policy: null },
+  // Goods a tied loan abroad pays for, ordered from our works (loanterms.js).
+  loans: { name: 'loans abroad paid in goods', post: 'foreign', policy: null },
 };
 
 // What a unit of each budget line buys, by good (a share of the line's money), as economy.js spends it.

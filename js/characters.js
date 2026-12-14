@@ -394,7 +394,8 @@ function generalCoup(game, c, general) {
   c.generals = c.generals.filter(g => g !== general);
   general.role = 'leader';
   general.loyalty = 100;
-  const target = c.gov === 'junta' ? (c.ideo.auth > 0.4 && c.ideo.econ > 0.2 ? 'fascist' : 'junta') : 'junta';
+  // A fascist turn only once that idea has reached the nation (ideas.js); before, the general rules himself.
+  const target = c.gov === 'junta' ? (c.ideo.auth > 0.4 && c.ideo.econ > 0.2 && regimeReached(game, c, 'fascist') ? 'fascist' : 'junta') : 'junta';
   if (target === c.gov) {
     const old = c.leader;
     c.leader = general;
