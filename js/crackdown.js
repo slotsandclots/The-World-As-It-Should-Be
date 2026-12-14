@@ -770,13 +770,15 @@ function emergencyLine(game, c) {
 
 // AI governments that answer to voters reach for it in a crisis, when the officers would enforce it, and lift it
 // once the streets are calm or it has cost them their standing (design rule 6: the same costs and risks).
+// Only they declare one, but any AI government that finds itself under one (from an older save, or one forced on
+// it) lifts it by the same rule, rather than paying the men on the streets for ever.
 function aiEmergency(game, c) {
-  if (GOVS[c.gov].elections !== 'free') return;
   if (c.emergency) {
     const op = c.emergencyOp;
     if (op && op.months >= 6 && (c.unrest < 40 || c.legitimacy < 25 || op.months >= 24) && crackChance(game, perStepChance(0.15))) doDomestic(game, c, 'endEmergency');
     return;
   }
+  if (GOVS[c.gov].elections !== 'free') return;
   if (c.stability >= CRISIS_LEVEL || c.unrest < 55) return;
   const lt = (c.leader && c.leader.traits) || [];
   const taste = clamp(0.4 + Math.max(0, c.ideo.auth) + (lt.includes('paranoid') || lt.includes('cruel') || lt.includes('militarist') ? 0.5 : 0) - (lt.includes('reformer') || lt.includes('honest') ? 0.3 : 0), 0, 1.5);
@@ -793,6 +795,9 @@ function tickCrackdowns(game) {
       // A state that is gone holds nobody: its prisoners go home.
       if (c.jail) { for (const k of Object.keys(c.jail)) jailRelease(game, c, k, 1); c.jail = undefined; }
       c.crackdown = null; c.purge = null; c.emergencyOp = null; c.prisoners = undefined;
+      // Nor does it keep a state of emergency, the regime its prisons were filled under, or a general's march on
+      // a capital it no longer has.
+      c.emergency = false; c.jailGov = null; c.counterBid = null;
       continue;
     }
     if (c.crackdown) tickCrackdownOp(game, c);
