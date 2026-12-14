@@ -121,5 +121,22 @@ function checkInvariants(game) {
 
   // --- The world market's prices stay inside their clamp.
   for (const g of GOOD_KEYS) { const r = game.worldMarket.prices[g] / GOODS[g].base; if (!(r >= 0.24 && r <= 4.01)) fail('world prices stay in their band', `${g} ${r}`); }
+  // --- Who holds which class (classmix.js): each class's shares are shares, and the classes sum, head for head,
+  // to the province's mix of peoples and faiths (fitted each month after the month's moves; four passes of raking
+  // fit classes that differ to within about a millionth).
+  if (typeof classMixOf === 'function') for (const p of game.world.provinces) {
+    if (!p.cm || !p.pops) continue;
+    let tot = 0;
+    for (const t of POP_KEYS) tot += p.pops[t] || 0;
+    if (!(tot > 0)) continue;
+    for (const [dim, key] of [['cult', 'cu'], ['rel', 'fa']]) {
+      const tab = p.cm[key];
+      if (!tab || !p[dim]) continue;
+      for (const t in tab.s) { const r = tab.s[t]; if (r.some(x => !(x >= 0)) || !near(r.reduce((a, b) => a + b, 0), 1, 1e-9)) { fail('class mixes are shares', `${p.name} ${dim} ${t}: ${r.join(',')}`); break; } }
+      const sum = {};
+      for (const t of POP_KEYS) { const m = classMixOf(p, t, dim); for (const k in m) sum[k] = (sum[k] || 0) + m[k] * (p.pops[t] || 0) / tot; }
+      for (const k in p[dim]) if (Math.abs((sum[k] || 0) - p[dim][k]) > 1e-4) { fail('classes sum to the province mix', `${p.name} ${dim} ${k}: ${(sum[k] || 0).toFixed(5)} vs ${p[dim][k].toFixed(5)}`); break; }
+    }
+  }
   return bad;
 }

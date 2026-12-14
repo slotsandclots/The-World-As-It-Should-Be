@@ -6,8 +6,8 @@
 //
 // Laws decide how minorities live. Citizenship laws decide whether they may
 // work for the state and vote; the church law decides how religious
-// minorities fare. Exclusion keeps them out of clerk and official jobs (lower
-// output) and out of the electorate; it breeds grievance, which feeds unrest
+// minorities fare. Exclusion keeps them out of clerk and official desks (whose
+// people hold which class: classmix.js, deskBarred) and out of the electorate; it breeds grievance, which feeds unrest
 // and separatism. Assimilation and conversion slowly change the mix.
 //
 // Nationalism: a nation whose people live under foreign rule claims those
@@ -152,7 +152,6 @@ function tickPeoples(game) {
     // Grievance: exclusion and a state faith not their own, worse when poor.
     const poor = clamp((40 - provinceSol(p)) / 30, 0, 1);
     p.grievance = (m * L.grievance + f * R.grievance) * (0.6 + poor * 0.8);
-    p.excl = m * L.exclude;
     p.voteExcl = m * L.voteExclude;
     c._minority += m * p.pop; c._grievance += p.grievance * p.pop;
   }

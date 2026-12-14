@@ -113,7 +113,7 @@ function homeBaseline(game, f) {
 }
 
 // A new household of class t in nation c: its province by where the class lives, its people and faith by
-// the province's mix.
+// the class's own mix there.
 function homeFound(game, c, t) {
   const H = game.households, rng = homeRng(game);
   const provs = game.world.provinces.filter(p => p.owner === c.id && p.pops && (p.pops[t] || 0) >= 1);
@@ -122,7 +122,8 @@ function homeFound(game, c, t) {
   const age = rng.int(22, 50), female = rng.chance(0.08);
   const f = {
     id: H.next++, name: makeSurname(rng), nation: c.id, prov: p.id, t,
-    cu: +homeDraw(rng, p.cult), fa: +homeDraw(rng, p.rel),
+    // Of the class's own peoples and faiths in that province (classmix.js), not the province's as a whole.
+    cu: +homeDraw(rng, typeof classMixOf === 'function' ? classMixOf(p, t, 'cult') : p.cult), fa: +homeDraw(rng, typeof classMixOf === 'function' ? classMixOf(p, t, 'rel') : p.rel),
     head: homePerson(game, rng, age, female), wife: null, kids: [], since: game.month, lines: [],
   };
   if (!(f.cu >= 0)) f.cu = c.culture; if (!(f.fa >= 0)) f.fa = c.faith;

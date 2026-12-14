@@ -1917,6 +1917,8 @@ const SYSTEMS = [
   { id: 'firms', every: RHYTHM.MONTH, run(game) { if (typeof tickFirms === 'function') tickFirms(game); } },
   // Histories are kept per month.
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
+  // Who holds which class (classmix.js): each class's own mix of peoples and faiths, fitted to the province's.
+  { id: 'classmix', every: RHYTHM.MONTH, run(game) { if (typeof tickClassMix === 'function') tickClassMix(game); } },
   // Families to follow (households.js): the month read into a few named households' lives. Their own random
   // stream; nothing outside game.households changes.
   { id: 'households', every: RHYTHM.MONTH, run(game) { if (typeof tickHouseholds === 'function') tickHouseholds(game); } },
@@ -2674,9 +2676,11 @@ function serializeGame(game, opts) {
       pp: p.pop, sJ: p._schJ ? [p._schJ.clerks, p._schJ.clergy] : undefined,
       of: p._offPosts == null ? undefined : [p._offPosts, p._offServing || 0, p._offOwner],
       hk: p._houseK || undefined, rx: p.rentExcess || undefined,
-      gv: p.grievance == null ? undefined : p.grievance, ex: p.excl == null ? undefined : [p.excl, p.voteExcl || 0],
+      gv: p.grievance == null ? undefined : p.grievance, vx: p.voteExcl == null ? undefined : p.voteExcl,
       // The control held over the last year and its causes (control.js), which the map's "slipping" marks read.
       cw: p._ctlWas == null ? undefined : [p._ctlWas, p._ctlWasOwner, p._ctlWasWhy || null],
+
+      cm: typeof classMixForSave === 'function' ? classMixForSave(p, opts && opts.exact) : undefined,
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
@@ -2813,6 +2817,7 @@ function deserializeGame(str) {
     if (e.un != null) p.uni = e.un;
     if (e.se != null) p.sec = e.se;
     if (e.re) p.rel = e.re;
+    if (typeof classMixFromSave === 'function') classMixFromSave(p, e.cm);
     p.core = e.core === undefined ? p.owner : e.core;
     p.designation = e.des || null;
     p.state = e.st == null ? null : e.st;
@@ -2842,7 +2847,8 @@ function deserializeGame(str) {
     if (e.hk) p._houseK = e.hk;
     if (e.cw) { p._ctlWas = e.cw[0]; p._ctlWasOwner = e.cw[1]; if (e.cw[2]) p._ctlWasWhy = e.cw[2]; }
     if (e.gv != null) p.grievance = e.gv;
-    if (e.ex) { p.excl = e.ex[0]; p.voteExcl = e.ex[1]; }
+    // The share kept from the vote (peoples.js); a save from before the desks were read by class (classmix.js) kept it beside the old desk share.
+    if (e.vx != null) p.voteExcl = e.vx; else if (e.ex) p.voteExcl = e.ex[1];
     if (p.housing != null && typeof urbanPop === 'function') {
       const o = urbanPop(p) / Math.max(1, p.housing);
       p.occupancy = o;
@@ -2933,13 +2939,12 @@ function deserializeGame(str) {
       if (p.designation === 'sez') sez++;
       if (p.cult && typeof CITIZENSHIP !== 'undefined') {
         // Saved as worked out last month (peoples.js); a save from before they were kept works them out again here.
-        if (p.grievance != null && p.excl != null) { const m = 1 - (p.cult[c.culture] || 0); c._minority += m * p.pop; c._grievance += p.grievance * p.pop; continue; }
+        if (p.grievance != null && p.voteExcl != null) { const m = 1 - (p.cult[c.culture] || 0); c._minority += m * p.pop; c._grievance += p.grievance * p.pop; continue; }
         const laws = c.laws || {};
         const L = typeof citizenshipIn === 'function' ? citizenshipIn(c, p) : CITIZENSHIP[laws.citizenship] || CITIZENSHIP.equal, R = CHURCH_MINORITY[laws.church] || CHURCH_MINORITY.tolerant;
         const m = 1 - (p.cult[c.culture] || 0), f = p.rel ? 1 - (p.rel[c.faith] || 0) : 0;
         const poor = clamp((40 - provinceSol(p)) / 30, 0, 1);
         p.grievance = (m * L.grievance + f * R.grievance) * (0.6 + poor * 0.8);
-        p.excl = m * L.exclude;
         p.voteExcl = m * L.voteExclude;
         c._minority += m * p.pop; c._grievance += p.grievance * p.pop;
       }

@@ -6691,9 +6691,12 @@ test('control of the provinces (13g step 2): soldiers, crackdowns and the offici
     // An occupied province gives us no men and our police do not reach it.
     // Minorities barred from office do not serve: the same posts, filled by those barred, leave it thinly run.
     // (Read here as for a province not yet hired for this month: the officials who live there.)
-    const ex0 = p.excl, o0 = p._offOwner; p._offOwner = -1; p.pops.officials = officialsNeed(p) * 1.5; updateReach(g, c); const openStaffed = p._ctlStaffed;
-    p.excl = 0.9; updateReach(g, c); const barredStaffed = p._ctlStaffed, barredWhy = (p._ctlWhy || []).some(e => e[0] === 'admin');
-    p.excl = ex0; p.pops.officials = f0; p._offOwner = o0; updateReach(g, c);
+    // (Who is barred is read from the officials' own peoples, classmix.js: here all of another people, under persecution.)
+    const cm0 = p.cm, cit0 = c.laws.citizenship, o0 = p._offOwner; p._offOwner = -1; p.pops.officials = officialsNeed(p) * 1.5; updateReach(g, c); const openStaffed = p._ctlStaffed;
+    const other = g.countries.find(x => x.culture !== c.culture).culture;
+    p.cm = { cu: { k: [c.culture, other], s: Object.fromEntries(POP_KEYS.map(t => [t, t === 'officials' ? [0, 1, 0] : [0.5, 0.5, 0]])) } };
+    c.laws.citizenship = 'persecution'; updateReach(g, c); const barredStaffed = p._ctlStaffed, barredWhy = (p._ctlWhy || []).some(e => e[0] === 'admin');
+    p.cm = cm0; c.laws.citizenship = cit0; p.pops.officials = f0; p._offOwner = o0; updateReach(g, c);
     // A province that changes hands is not read at its old owner's hold.
     const own0 = p.owner; p.owner = (c.id + 1) % g.countries.length; const handed = provDraft(p) === 1 && !ctlCurrent(p); p.owner = own0;
     p.occ = (c.id + 1) % g.countries.length; updateReach(g, c); const occDraft = provDraft(p), occBite = provBite(p); p.occ = undefined; updateReach(g, c);
@@ -6762,10 +6765,10 @@ test('control of the provinces (13g step 3): unrest, stability and separatism re
     p.cult = cultKeep; p.conquered = { month: g.month, from: foe.id }; p.unrestRel = ur; tickPeoples(g); updateReach(g, c);
     // A colonial administration makes its people subjects: barred from office and the vote, their grievance deeper.
     const law0 = c.laws.citizenship; c.laws.citizenship = 'equal'; tickPeoples(g); updateReach(g, c);
-    const gEq = p.grievance, exEq = p.excl, wEq = separatistWhy(g, c, reg());
+    const gEq = p.grievance, exEq = deskBarred(c, p, 'officials'), wEq = separatistWhy(g, c, reg());
     p.designation = 'colonial'; tickPeoples(g); updateReach(g, c);
-    const gCol = p.grievance, exCol = p.excl, voteCol = p.voteExcl, wCol = separatistWhy(g, c, reg());
-    c.laws.citizenship = 'persecution'; tickPeoples(g); const exPers = p.excl;
+    const gCol = p.grievance, exCol = deskBarred(c, p, 'officials'), voteCol = p.voteExcl, wCol = separatistWhy(g, c, reg());
+    c.laws.citizenship = 'persecution'; tickPeoples(g); const exPers = deskBarred(c, p, 'officials');
     c.laws.citizenship = law0; p.designation = null; tickPeoples(g); updateReach(g, c);
     // In a federation half of every cause is answered at home.
     const wUni = separatistWhy(g, c, reg()); c.federal = true; const wFed = separatistWhy(g, c, reg()); c.federal = false;
@@ -7851,6 +7854,7 @@ test('invariants: every kind of rule can fail (a corrupted world is caught)', ()
     for (let i = 0; i < 18; i++) { tick(g); g.pending.length = 0; }
     const alive = g.countries.filter(c => c.alive), c = alive[0], o = alive[1], p = provincesOf(g, c.id)[0];
     const fish = GOOD_KEYS[0];
+    let out_pc = false;
     const rules = checkInvariants(g);
     // Each case corrupts one thing and returns the function that puts it back exactly as it was.
     const set = (obj, key, value) => { const old = obj[key]; obj[key] = value; return () => { obj[key] = old; }; };
@@ -7869,16 +7873,24 @@ test('invariants: every kind of rule can fail (a corrupted world is caught)', ()
       'the capital belongs to its nation': () => set(g.world.provinces[o.capital], 'owner', c.id),
       'world prices stay in their band': () => set(g.worldMarket.prices, fish, 1e9),
     };
+    // A province holding more than one people (classmix.js).
+    const pc = g.world.provinces.find(q => q.cm && q.cm.cu);
+    if (pc) {
+      cases['class mixes are shares'] = () => set(pc.cm.cu.s, 'clerks', pc.cm.cu.s.clerks.map(x => x * 2));
+      cases['classes sum to the province mix'] = () => { const k = pc.cm.cu.k[1]; return set(pc, 'cult', normShares(Object.assign({}, pc.cult, { [k]: pc.cult[k] + 0.3 }))); };
+    }
+    out_pc = !!pc;
     const missed = [];
     for (const rule in cases) {
       const undo = cases[rule]();
       if (!checkInvariants(g).some(b => b.split(':')[0] === rule)) missed.push(rule);
       undo();
     }
-    return { missed, cleanAtStart: rules, cleanAtEnd: checkInvariants(g) };
+    return { missed, cleanAtStart: rules, cleanAtEnd: checkInvariants(g), pc: out_pc };
   })()`);
   assert(!r.cleanAtStart.length, 'the uncorrupted world already breaks rules: ' + r.cleanAtStart.join(', '));
   assert(!r.missed.length, 'corruption that no rule noticed: ' + r.missed.join(', '));
+  assert(r.pc, 'the world holds a province of more than one people, to corrupt its class mixes');
   assert(!r.cleanAtEnd.length, 'undoing the corruption did not restore a clean world: ' + r.cleanAtEnd.join('; '));
 });
 
@@ -11755,7 +11767,7 @@ test('peace treaties with written terms: goods, open ports, a demilitarized bord
       }
     }
     const A = pick.a, B = pick.b, good = pick.kinds.length ? pick.kinds[0].g : null;
-    // Two reloaded twins: one signs the peace, the other does not.
+    // Two reloaded twins: one signs the peace with open ports, the other the same peace without them.
     const save = serializeGame(g);
     const g1 = deserializeGame(save), g2 = deserializeGame(save);
     g1.player = -1; g2.player = -1;
@@ -11773,9 +11785,12 @@ test('peace treaties with written terms: goods, open ports, a demilitarized bord
     const later = dmzDefense(Object.assign({}, g1, { month: g1.month + TREATY.DMZ_RAMP }), fake, dmzP, B);
     const other = dmzDefense(g1, fake, dmzP, A);
     const remembered = memoryItems(g1, A, B).some(x => x.t === 'peaceTerms');
-    for (let m = 0; m < 6; m++) { tick(g1); g1.pending.length = 0; tick(g2); g2.pending.length = 0; }
+    // The twin signs the same peace with its ports kept shut, so the two differ by the open ports alone; the
+    // loser's tariff is counted over the six months (one month's figure swings with the rest of its trade).
+    applyPeaceTerms(g2, A, B, { provinces: 1, reparations: true, inKind: good || undefined, ports: false, dmz: true, drafted: true });
+    let tariffWith = 0, tariffWithout = 0;
+    for (let m = 0; m < 6; m++) { tick(g1); g1.pending.length = 0; tick(g2); g2.pending.length = 0; tariffWith += g1.countries[B].econ.tariffRev; tariffWithout += g2.countries[B].econ.tariffRev; }
     const G = T.cl.find(cl => cl.k === 'goods');
-    const tariffWith = g1.countries[B].econ.tariffRev, tariffWithout = g2.countries[B].econ.tariffRev;
     const kept = deserializeGame(serializeGame(g1)).treaties.find(x => x.id === T.id);
     // Forgiven by a victor who plays: the reparations stop, and the loser remembers it kindly.
     const g3 = deserializeGame(serializeGame(g1));
@@ -12148,6 +12163,106 @@ test('spheres of influence: influence from debts, trade and ties; spheres and gr
   assert(r.gp2 === r.n2, 'a running world keeps the same number of great powers: ' + [r.gp2, r.n2]);
   assert(r.ratio.out <= 1 + 1e-9 && r.ratio.in >= 1 - 1e-9, 'the great-power ambition measures against the ranking that seats great powers: ' + JSON.stringify(r.ratio));
   assert(!r.bad.length, r.bad.join('; '));
+});
+
+// Who holds which class (classmix.js; "People with lives of their own", step 1).
+test('who holds which class: each class keeps its own mix of peoples and faiths, summing to the province', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('classmix1', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    play(g, 36);
+    const out = { tables: 0, mixed: 0, worst: 0, bad: [] };
+    // The province's mix is the sum of its classes', head for head.
+    const sums = p => {
+      let tot = 0; for (const t of POP_KEYS) tot += p.pops[t] || 0;
+      const o = { cult: {}, rel: {} };
+      for (const dim of ['cult', 'rel']) for (const t of POP_KEYS) { const m = classMixOf(p, t, dim); for (const k in m) o[dim][k] = (o[dim][k] || 0) + m[k] * (p.pops[t] || 0) / tot; }
+      return o;
+    };
+    for (const p of g.world.provinces) {
+      if (!p.pops || !p.cult) continue;
+      if (Object.keys(p.cult).length > 1) out.mixed++;
+      if (!p.cm) continue;
+      out.tables++;
+      const S = sums(p);
+      for (const dim of ['cult', 'rel']) for (const k in p[dim]) out.worst = Math.max(out.worst, Math.abs((S[dim][k] || 0) - p[dim][k]));
+      for (const tab of [p.cm.cu, p.cm.fa]) if (tab) {
+        if (tab.k.length > CLASS_MIX.CULTS) out.bad.push('too many named');
+        for (const t in tab.s) { const sum = tab.s[t].reduce((a, b) => a + b, 0); if (!(Math.abs(sum - 1) < 1e-9) || tab.s[t].some(x => !(x >= 0))) out.bad.push(p.name + ' ' + t + ' ' + tab.s[t]); }
+      }
+    }
+    // A province of one people and one faith keeps no table: every class reads the province's mix.
+    const pure = g.world.provinces.find(p => p.pops && p.cult && Object.keys(p.cult).length === 1 && p.rel && Object.keys(p.rel).length === 1);
+    out.pure = !pure || (!pure.cm && classMixOf(pure, 'clerks', 'cult') === pure.cult);
+    // A people that arrives and joins the largest few is given its share of every class.
+    const p = g.world.provinces.find(q => q.cm && q.cm.cu);
+    const newcomer = g.cultures.length - 1;
+    p.cult[newcomer] = 0.5; p.cult = normShares(p.cult);
+    tickClassMix(g);
+    out.arrived = p.cm.cu.k.includes(newcomer) && nationClassMix(g, g.countries[p.owner], 'peasants', 'cult').length > 1 && Math.abs(classMixOf(p, 'workers', 'cult')[newcomer] - p.cult[newcomer]) < 1e-6;
+    // A save carries the tables; a save from before them loads and makes them from the province's mix.
+    const d = readSave(serializeGame(g));
+    const back = deserializeGame(JSON.stringify(d));
+    const bp = back.world.provinces[p.id];
+    out.saved = !!(bp.cm && bp.cm.cu && bp.cm.cu.k.join() === p.cm.cu.k.join() && Math.abs(bp.cm.cu.s.clerks[0] - p.cm.cu.s.clerks[0]) < 1e-4);
+    for (const e of d.provEcon) delete e.cm;
+    const old = deserializeGame(JSON.stringify(d));
+    out.oldNone = old.world.provinces.every(q => !q.cm);
+    play(old, 1);
+    out.oldMade = old.world.provinces.filter(q => q.cm).length > 0 && __sane(old).length === 0;
+    // A snapshot carries them to the page.
+    const snap = structuredClone(snapshotGame(g));
+    out.snap = !!(snap.provs[p.id].cm && snap.provs[p.id].cm.cu.k.join() === p.cm.cu.k.join());
+    return out;
+  })()`);
+  assert(r.mixed > 0 && r.tables > 0, 'some provinces hold more than one people: ' + JSON.stringify(r));
+  assert(r.worst < 1e-9, 'the classes sum to the province mix: worst ' + r.worst);
+  assert(r.bad.length === 0, r.bad.slice(0, 5).join('; '));
+  for (const k of ['pure', 'arrived', 'saved', 'oldNone', 'oldMade', 'snap']) assert(r[k], 'class mix: ' + k + ' ' + JSON.stringify(r));
+});
+
+test('who holds which class: the citizenship law decides which people gets the clerks\' and officials\' desks', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('classmix2', { size: 'small', countries: 10 }); setPlayer(g, 0);
+    play(g, 12);
+    // The two nations with the most minorities: one under equal citizenship, one under persecution.
+    const [eq, pe] = g.countries.filter(c => c.alive && c.id !== g.player).sort((a, b) => (b._minority || 0) - (a._minority || 0));
+    const hold = () => { eq.laws.citizenship = 'equal'; pe.laws.citizenship = 'persecution'; };
+    hold();
+    const desk = (c, t) => { let b = 0, n = 0; for (const p of g.world.provinces) if (p.owner === c.id && p.pops) { b += deskBarred(c, p, t) * p.pops[t]; n += p.pops[t]; } return n > 0 ? b / n : 0; };
+    // The minority share of a class, against that of the people in the same provinces (its heads' provinces weighted alike).
+    const gap = (c, t) => { let cl = 0, pr = 0, n = 0; for (const p of g.world.provinces) if (p.owner === c.id && p.pops && p.cult) { const w = p.pops[t] || 0; cl += (1 - (classMixOf(p, t, 'cult')[c.culture] || 0)) * w; pr += (1 - (p.cult[c.culture] || 0)) * w; n += w; } return n > 0 ? (cl - pr) / n : 0; };
+    const out = { barred0: desk(pe, 'clerks'), eq0: desk(eq, 'clerks'), gapEq0: gap(eq, 'clerks'), eqLaw0: eq.laws.citizenship };
+    for (let i = 0; i < 72; i++) { hold(); play(g, 1); }
+    out.barred6 = desk(pe, 'clerks'); out.eq6 = desk(eq, 'clerks');
+    out.gapPe = gap(pe, 'clerks'); out.gapPeOff = gap(pe, 'officials'); out.gapEq = gap(eq, 'clerks');
+    out.minPe = pe._minority;
+    // The province's mix is still the sum of its classes.
+    out.worst = 0;
+    for (const p of g.world.provinces) {
+      if (!p.cm || !p.cm.cu) continue;
+      let tot = 0; for (const t of POP_KEYS) tot += p.pops[t] || 0;
+      const sum = {};
+      for (const t of POP_KEYS) { const m = classMixOf(p, t, 'cult'); for (const k in m) sum[k] = (sum[k] || 0) + m[k] * (p.pops[t] || 0) / tot; }
+      for (const k in p.cult) out.worst = Math.max(out.worst, Math.abs((sum[k] || 0) - p.cult[k]));
+      if (p.cm.cu.s.clerks.some(x => !(x >= 0))) out.worst = 1;
+    }
+    // A save carries the desk classes' heads, so a loaded game gives out the same desks.
+    const b = deserializeGame(serializeGame(g));
+    out.savedN = g.world.provinces.every(p => !(p.cm && p.cm.n) || (b.world.provinces[p.id].cm && Math.abs(b.world.provinces[p.id].cm.n.clerks - p.cm.n.clerks) <= 1e-5 * p.cm.n.clerks + 0.1));
+    out.bad = __sane(g);
+    return out;
+  })()`);
+  assert(r.minPe > 0.03, 'the persecuting nation has minorities: ' + JSON.stringify(r));
+  assert(r.barred0 > 0, 'under persecution some clerks are barred from their desks at first: ' + JSON.stringify(r));
+  assert(r.barred6 < r.barred0 * 0.6, 'the desks go to the ruling people over the years, so fewer clerks sit barred: ' + JSON.stringify(r));
+  assert(r.gapPe < -0.02 && r.gapPeOff < -0.02, 'the persecuted are fewer among the clerks and officials than among the people where they live: ' + JSON.stringify(r));
+  // (A nation that barred minorities before the law changed keeps fewer of them at the desks for a while: careers end slowly.)
+  assert(r.eq0 === 0 && r.eq6 === 0 && Math.abs(r.gapEq) <= Math.abs(r.gapEq0) + 0.005, 'under equal citizenship nobody is barred and the desks follow the people: ' + JSON.stringify(r));
+  // (Raking four passes a month fits classes that differ to within a millionth; the province's own moves after the fitting wait for the next month.)
+  assert(r.worst < 1e-5, 'the classes still sum to the province mix: ' + r.worst);
+  assert(r.savedN && r.bad.length === 0, 'saves carry the desk classes and the world stays sane: ' + JSON.stringify(r));
 });
 
 let failed = 0;
