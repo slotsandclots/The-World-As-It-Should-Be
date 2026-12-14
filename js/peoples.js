@@ -294,7 +294,11 @@ function migrate(game) {
     home._migDead = (home._migDead || 0) + dead; home._migMoved = (home._migMoved || 0) + n;
     if (fleeing) home._migFledDead = (home._migFledDead || 0) + dead;
     home._qDead = (home._qDead || 0) + dead; if (fleeing) home._qFled = (home._qFled || 0) + dead;
-    if (from.owner !== to.owner) { home._migOut += n; game.countries[to.owner]._migIn += arrive; }
+    if (from.owner !== to.owner) {
+      home._migOut += n; game.countries[to.owner]._migIn += arrive;
+      // Skilled workers carry what their works knew (techspread.js).
+      if (t === 'workers' && typeof spreadMigrants === 'function') spreadMigrants(game, to.owner, from.owner, arrive);
+    }
     const mk = from.id + ':' + to.id, mv = moves.by[mk] || (moves.by[mk] = { from: from.id, to: to.id, n: 0, dead: 0, fleeing: false });
     mv.n += n; mv.dead += dead; if (fleeing) mv.fleeing = true;
   };

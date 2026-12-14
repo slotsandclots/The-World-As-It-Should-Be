@@ -16,13 +16,13 @@
 
 const SIM_COMMANDS = [
   // Policy, research and building.
-  'setPolicy', 'resetPolicy', 'setMonetize', 'setAutoInvest', 'setAutoResearch', 'setResearch', 'queueResearch', 'unqueueResearch',
-  'orderBuilding', 'orderLine', 'pointLines', 'cancelProject', 'cancelQueued', 'moveQueued', 'setQueuedProvince', 'nationalizeSector', 'privatizeSector',
+  'setPolicy', 'resetPolicy', 'setMonetize', 'setAutoInvest', 'setAutoResearch', 'setStudyAbroad', 'setResearch', 'queueResearch', 'unqueueResearch',
+  'orderBuilding', 'orderLine', 'orderShips', 'pointLines', 'cancelProject', 'cancelQueued', 'moveQueued', 'setQueuedProvince', 'nationalizeSector', 'privatizeSector',
   'toggleSectorSubsidy', 'toggleStockpile', 'toggleExportBan', 'releaseStockpile', 'setDesignation', 'setFamineRelief',
   'setRefugeeAid', 'setRefugeeStance', 'sendExpedition', 'withdrawGarrison', 'reinforceGarrison', 'colonyPolicy', 'setMobilized', 'setPosture', 'setBlocTariff', 'budgetAction',
   // Actions of every kind.
   'performDomestic', 'performDiplo', 'performTradeAction', 'performEmpire', 'performRegimeAction', 'attemptRegimeChange', 'callOffRegimeBid', 'characterAction',
-  'coalitionAction', 'federalAction', 'figureAction', 'firmAction', 'igAction', 'lawAction', 'movementAction', 'pressAction', 'separatismAction',
+  'coalitionAction', 'federalAction', 'figureAction', 'firmAction', 'proposeMatch', 'igAction', 'lawAction', 'movementAction', 'pressAction', 'separatismAction',
   'appointMinister', 'dismissMinister', 'proposeLaw', 'holdReferendum', 'forcedRemoval', 'haltRemoval', 'haltCrackdown', 'haltPurge', 'releasePrisoner', 'negotiatePeace', 'releaseNation',
   // Money and crises.
   'answerCurrencyRun', 'answerDebtCrisis', 'answerPaymentsCrisis', 'payInterestPrice', 'rescueBanks', 'playerRescueFirm', 'playerDefault',

@@ -12,6 +12,8 @@
 //   kin      the same people, or peoples of one family (ideas.js kinCultures)
 //   memory   what the two did to each other and still remember (chronicle.js memoryRelation): loans,
 //            relief, arms, mediation, or wars, conquests and rebels caught
+//   terms    the conditions of its loans still in force (loanterms.js): its agents in the customs houses, its
+//            goods entering duty-free, its works' orders, a budget ceiling it watches, a receivership
 // The sum counts in full only from a power whose economy is well above the nation's: equals have ties,
 // not influence. A nation is in a power's sphere when that power's influence clearly leads all others
 // (a subject is always in its overlord's). Spheres are worked out each quarter.
@@ -58,8 +60,8 @@ const SPHERE = {
   LOAN_ASK: 2,                     // a client asks its patron for a loan this many times as readily
   LOAN_LEND: 0.5,                  // a patron's added wish to lend its client on friendly terms
 };
-const SPHERE_PART_KEYS = ['debt', 'trade', 'pacts', 'ideas', 'kin', 'memory'];
-const SPHERE_PART_LABELS = { debt: 'Debts owed to them', trade: 'Trade with them', pacts: 'Pacts and treaties', ideas: 'Kindred government', kin: 'Kinship', memory: 'Remembered acts' };
+const SPHERE_PART_KEYS = ['debt', 'trade', 'pacts', 'ideas', 'kin', 'memory', 'terms'];
+const SPHERE_PART_LABELS = { debt: 'Debts owed to them', trade: 'Trade with them', pacts: 'Pacts and treaties', ideas: 'Kindred government', kin: 'Kinship', memory: 'Remembered acts', terms: 'Conditions of its loans' };
 
 function sphereState(game) {
   return game.spheres || (game.spheres = { m: -1, of: {}, gp: null, gpSince: {}, tv: {}, acc: {}, accN: 0, first: true });
@@ -124,10 +126,12 @@ function sphereCtx(game, fresh) {
     if (C.debt && C.debt.foreign) for (const k in C.debt.foreign) add(C.id, +k, (C.debt.foreign[k] || 0) / pl);
   }
   for (const r of game.reparations || []) {
-    if (!r.loan || !(r.months > 0)) continue;
+    if (!r.loan) continue;
     const C = game.countries[r.from];
     if (!C || !C.alive) continue;
-    add(r.from, r.to, r.amount * r.months / ((C.econ && C.econ.pl > 1e-6) ? C.econ.pl : 1));
+    // Installments to come, arrears and a receivership's balance (loanterms.js).
+    if (typeof loanOwedW === 'function') add(r.from, r.to, loanOwedW(game, r));
+    else if (r.months > 0) add(r.from, r.to, r.amount * r.months / ((C.econ && C.econ.pl > 1e-6) ? C.econ.pl : 1));
   }
   const ctx = { key, tv, tot, owed, chron: (game.chronicle || []).length };
   if (SPHERE_CTX && !fresh) SPHERE_CTX.set(game, ctx);
@@ -138,7 +142,7 @@ function sphereCtx(game, fresh) {
 // ideas, kin, memory }, owed, tradeShare }. A stable signature: the war aims of AI nations read it too.
 function influenceOf(game, patron, client, ctx) {
   const P = sphereNation(game, patron), C = sphereNation(game, client);
-  const out = { total: 0, raw: 0, size: 0, parts: { debt: 0, trade: 0, pacts: 0, ideas: 0, kin: 0, memory: 0 }, owed: 0, tradeShare: 0 };
+  const out = { total: 0, raw: 0, size: 0, parts: { debt: 0, trade: 0, pacts: 0, ideas: 0, kin: 0, memory: 0, terms: 0 }, owed: 0, tradeShare: 0 };
   if (!P || !C || P.id === C.id || !P.alive || !C.alive) return out;
   ctx = ctx || sphereCtx(game);
   const parts = out.parts;
@@ -170,6 +174,8 @@ function influenceOf(game, patron, client, ctx) {
   parts.kin = C.culture === P.culture ? SPHERE.KIN_SAME : typeof kinCultures === 'function' && kinCultures(game, C.culture, P.culture) ? SPHERE.KIN_FAMILY : 0;
   // What they remember of each other.
   parts.memory = typeof memoryRelation === 'function' ? memoryRelation(game, C.id, P.id) * SPHERE.MEMORY_W : 0;
+  // The conditions of its loans still in force.
+  parts.terms = typeof loanTermsTie === 'function' ? loanTermsTie(game, P, C) : 0;
   let raw = 0;
   for (const k of SPHERE_PART_KEYS) raw += parts[k];
   out.raw = raw;
@@ -307,7 +313,7 @@ function sphereNews(game, prev, of) {
 function sphereWhy(game, P, C) {
   const inf = influenceOf(game, P, C);
   const top = SPHERE_PART_KEYS.filter(k => inf.parts[k] >= 6).sort((x, y) => inf.parts[y] - inf.parts[x]).slice(0, 2);
-  const say = { debt: 'holds its debts', trade: `takes ${Math.round(inf.tradeShare * 100)}% of its trade`, pacts: 'is bound to it by treaty', ideas: 'is governed alike', kin: 'is kin to its people', memory: 'has earned its gratitude' };
+  const say = { debt: 'holds its debts', trade: `takes ${Math.round(inf.tradeShare * 100)}% of its trade`, pacts: 'is bound to it by treaty', ideas: 'is governed alike', kin: 'is kin to its people', memory: 'has earned its gratitude', terms: 'holds it to the conditions of its loans' };
   return top.length ? `, which ${top.map(k => say[k]).join(' and ')}` : '';
 }
 function greatPowerNews(game, before, after) {

@@ -133,7 +133,29 @@ Object.assign(UI, {
         <span class="ts-fly-lbl" data-act="select" data-id="${r.id}">${swatch(t)} ${esc(t.name)}${agree ? ' <span class="st-pill" title="Trade agreement: each side halves its tariff on the other\'s goods">TA</span>' : ''}${emb ? ` <span class="st-pill bad" title="${emb} embargo${emb > 1 ? 'es' : ''} between us (see Embargoes and blockades)">EMB</span>` : ''}</span>
         <span class="ts-fly-r"><i style="width:${(r.out / M * 100).toFixed(1)}%"></i></span><span class="es-bar-val good" style="text-align:left">${tsAmt(r.out)}</span></div>`;
     }
-    return h + `</div><p class="small muted gs-legend">A month at world prices (12-month averages). TA: a trade agreement. EMB: an embargo between us. Hover a partner for relations and how much each side depends on the other; click a name to open it.</p>` + this.tsFreightHtml(c, g);
+    return h + `</div><p class="small muted gs-legend">A month at world prices (12-month averages). TA: a trade agreement. EMB: an embargo between us. Hover a partner for relations and how much each side depends on the other; click a name to open it.</p>` + this.tsFreightHtml(c, g) + this.tsFleetHtml(c, g);
+  },
+
+  // Our merchant fleet (14o step 3, fleets.js): the ships, who owns them, what they carry, the yards, and the world's charter rate.
+  tsFleetHtml(c, g) {
+    if (typeof fleetView !== 'function') return '';
+    const V = fleetView(g, c);
+    if (!V) return '';
+    const n = x => Math.round(x).toLocaleString('en-US');
+    if (!V.on) return `<div class="gs-box" style="margin-top:8px"><div class="gs-sub">Our merchant fleet</div><p class="small muted">The ships of the world are being counted: for now our ports' own boats carry our sea trade.</p></div>`;
+    const ships = V.ships >= 0.5 ? `${n(V.ships)} ship${Math.round(V.ships) === 1 ? '' : 's'} (${n(V.hulls)} tons of hold), crewed by about ${n(V.seamen)} seamen` : 'no ships of our own';
+    const owners = V.hulls > 0 ? ` The state line owns ${pct(V.stateShare)} of them, our shipowners the rest.` : '';
+    const own = V.own > 0 ? ` Each side of a sea lane carries half of it in its own ships if it has them: ours carry ${pct(V.ownShare)} of our half; foreign ships carry the rest, paid in foreign currency.` : '';
+    const load = V.hulls > 0 ? ` They carry ${pct(Math.min(9.99, V.load))} of a normal year's cargo${V.forOthers > V.carried * 0.05 ? `, ${pct(V.carried > 0 ? V.forOthers / V.carried : 0)} of it others' goods` : ''}.` : '';
+    const rate = V.premium > 1.02 ? `<span class="warn">The world's ships are short (${pct(V.worldLoad)} of what they can carry is wanted): a ship's hire is ${V.premium.toFixed(1)} times its plain rate, and owners everywhere order more.</span>` : `The world's ships can carry what is wanted (${pct(V.worldLoad)} of it in use): a ship's hire is its plain rate.`;
+    const yard = V.ports > 0 ? `Our yards have ${V.stocks > 0 ? `${n(V.stocks)} tons on the stocks` : 'nothing on the stocks'} (room for ${n(V.slips)}). A ship of ${n(V.hold)} tons costs about ${fmtMoney(V.shipCost / 1e6)} here and takes ${Math.round(V.months)} months to build, from ${V.steel > 0.5 ? 'steel plate, engines and timber decks' : 'timber, sailcloth and iron fittings'}.` : 'We have no port, so no yard to build ships in.';
+    const hist = (V.built > 0 || V.lost > 0 || V.seized > 0) ? ` Since the fleets were counted: ${n(V.built)} tons launched, ${n(V.worn)} broken up${V.lost > 0 ? `, ${n(V.lost)} seized or sunk at war` : ''}${V.seized > 0 ? `, ${n(V.seized)} taken as prizes` : ''}.` : '';
+    const btn = V.ports > 0 && c.id === g.player ? `<button class="micro" data-act="ordership" data-n="1" title="The state line lays down a ship, paid now from the state investment fund (then the treasury)">Commission a ship (${fmtMoney(V.shipCost / 1e6)})</button>` : '';
+    return `<div class="gs-box" style="margin-top:8px"><div class="gs-sub">Our merchant fleet</div>
+      <p class="small" style="margin:2px 0 4px">We have ${ships}.${owners}${load}${own}</p>
+      <p class="small" style="margin:2px 0 4px">${rate}</p>
+      <p class="small" style="margin:2px 0 4px">${yard}${hist} ${btn}</p>
+      <p class="small muted gs-legend">Ships carry the sea leg of every lane: each side's own ships carry its half as far as they reach, and the world's spare ships the rest. A ship's hire (its wear and the owners' return) goes to its owners, who build more when theirs sail full; when the world is short of ships the hire rises for everyone. Blockaders seize or sink a blockaded nation's ships, and a conqueror takes those in port.</p></div>`;
   },
 
   // How our goods travel (real freight, 14o): each lane's way, distance, days and carriage, and the straits we pass.
@@ -161,6 +183,6 @@ Object.assign(UI, {
     return `<div class="gs-box" style="margin-top:8px"><div class="gs-sub">How our goods travel</div>
       <p class="small" style="margin:2px 0 4px">Carriage on our trade is about ${fmtFlow(F.cost)} a month, ${Math.round(F.v > 0 ? F.cost / F.v * 100 : 0)}% of what it carries, and the average consignment is ${Math.round(F.days)} days on the way.${st.length ? ` Our trade passes ${st.map(s => `${esc(s.name)} (${pct(s.share)})`).join(', ')}.` : ''}</p>${paid}
       ${table('Our exports go', F.out, 'b')}${table('Our imports come', F.in, 'a')}
-      <p class="small muted gs-legend">Each lane goes the cheapest way for a ton: by railway, by road, or by sea between the ports each side reaches; the ships and trains on the map are these shipments. The buyer pays the carriage on top of the goods: its crews' and dockers' work, the coal, oil or fodder burned, and on railways the line's toll, each at the prices of the nation that carries it (at sea, the two ends' shipping by their ports). Far goods cost more at home, so buyers lean to nearer sellers. Hover a lane for who carries it.</p></div>`;
+      <p class="small muted gs-legend">Each lane goes the cheapest way for a ton: by railway, by road, or by sea between the ports each side reaches; the ships and trains on the map are these shipments. The buyer pays the carriage on top of the goods: its crews' and dockers' work, the coal, oil or fodder burned, on railways the line's toll and at sea the ship's hire, each at the prices of the nation that carries it (at sea, the merchant ships that carry it: see below). Far goods cost more at home, so buyers lean to nearer sellers. Hover a lane for who carries it.</p></div>`;
   },
 });

@@ -1,6 +1,6 @@
 // Balance report: run many AI-only worlds and summarize what happens.
 // Usage:
-//   node tools/balance-report.js [--seeds 6] [--years 40] [--out file.json] [--compare file.json] [--unclaimed none|some|much]
+//   node tools/balance-report.js [--seeds 6] [--years 40] [--out file.json] [--compare file.json] [--unclaimed none|some|much] [--era 1900]
 // The design philosophy (ROADMAP.md) asks for every layer to be measured
 // across many seeds before the next goes on top; this is that measurement.
 const fs = require('fs');
@@ -9,6 +9,8 @@ const { run } = require('./load').loadGame();
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const SEEDS = +opt('seeds', 6), YEARS = +opt('years', 40), FROM = +opt('from', 0), UNCLAIMED = opt('unclaimed', 'none');
+// The start (eras.js); the default start when not named, so a report without it is as before.
+const ERA = opt('era', null);
 const MODELS = ['continents', 'pangaea', 'archipelago'];
 
 const worlds = [];
@@ -16,7 +18,7 @@ const t0 = Date.now();
 for (let i = FROM; i < FROM + SEEDS; i++) {
   const seed = 'bal-' + i, model = MODELS[i % MODELS.length];
   const w = run(`(() => {
-    const g = createGame(${JSON.stringify(seed)}, { model: ${JSON.stringify(model)}, countries: 14${UNCLAIMED !== 'none' ? `, unclaimed: ${JSON.stringify(UNCLAIMED)}` : ''} });
+    const g = createGame(${JSON.stringify(seed)}, { model: ${JSON.stringify(model)}, countries: 14${UNCLAIMED !== 'none' ? `, unclaimed: ${JSON.stringify(UNCLAIMED)}` : ''}${ERA ? `, era: ${JSON.stringify(ERA)}` : ''} });
     // Count events from every news item, not just the 600 the game keeps.
     const FULL = [], keepNews = logNews;
     logNews = (game, text, kind, ids) => { FULL.push({ m: game.month, text, kind: kind || 'info', ids: ids || [] }); keepNews(game, text, kind, ids); };
@@ -173,6 +175,7 @@ for (let i = FROM; i < FROM + SEEDS; i++) {
     const electionLines = L.filter(n => n.kind === 'election' && /election:/.test(n.text));
     return {
       seed: ${JSON.stringify(seed)}, model: ${JSON.stringify(model)}, msPerMonth: +ms.toFixed(1),
+      stateLoans: g.stats.loanSeq || 0, loansWithTerms: Object.values(g.stats.loanTerms || {}).reduce((a, b) => a + b, 0), loanDefaults: g.stats.loanDefaults || 0, receiverships: g.stats.receiverships || 0, loansCalled: g.stats.loansCalled || 0, bailoutOffers: g.stats.bailouts || 0,
       embargoes: g.stats.embargoes || 0, embargoJoins: g.stats.embargoJoins || 0, blockades: g.stats.blockades || 0, tradeDeals: g.countries.filter(c => c.alive).reduce((s, c) => s + (c.trade || []).length, 0) / 2,
       refAid: g.stats.refAid || null,
       regimeChanges: g.stats.regimeChanges, regimeBids: (g.stats.regimeBids || {}).started || 0, regimeBidsWon: (g.stats.regimeBids || {}).won || 0, regimeBidsFled: Math.round((g.stats.regimeBids || {}).fled || 0), regimeBidsCarried: (g.stats.regimeBids || {}).carried || 0, removalOps: (g.stats.removals || {}).started || 0, removalDead: Math.round((g.stats.removals || {}).dead || 0), removalFled: Math.round((g.stats.removals || {}).fled || 0), removalRefused: (g.stats.removals || {}).refused || 0, wars: g.stats.wars, budgetsPassed: g.stats.budgetsPassed || 0, budgetsFailed: g.stats.budgetsFailed || 0, budgetsForced: g.stats.budgetsForced || 0, budgetDeals: g.stats.budgetDeals || 0, budgetPromises: g.stats.budgetPromises || 0, lawPromises: g.stats.lawPromises || 0, lawDeals: g.stats.lawDeals || 0, budgetFalls: g.stats.budgetFalls || 0, snapElections: g.stats.snapElections || 0, snapWon: g.stats.snapWon || 0, snapLost: g.stats.snapLost || 0, warMonthsMean: +mean(warLen).toFixed(1),
@@ -258,6 +261,7 @@ const NUM = ['embargoes', 'embargoJoins', 'blockades', 'tradeDeals', 'regimeChan
   'coups', 'coupsCrushed', 'crackdownOrders', 'purgeOrders', 'emergencyOrders', 'crackdowns', 'crackdownsWon', 'crackdownsFailed', 'crackdownMonths', 'crackdownArrested', 'crackdownDead', 'crackdownLeaders', 'prisonMartyrs', 'jailedEnd', 'purges', 'purgeArrested', 'purgeStruck', 'purgeFled', 'purgeCoups', 'emergencies', 'emergenciesLapsed', 'emergencyMonths',
   'growthMean', 'growthSd', 'growthTotalSd', 'calmFalling', 'recessionShare', 'depressions', 'priceCV', 'priceRange', 'sol', 'inequality', 'unemployment', 'unemploymentMax', 'minWageOn', 'minWageLifted', 'inflation', 'inflationSd', 'deflationShare', 'hyperinflation', 'rate', 'creditGdp', 'confidence', 'bankingCrises', 'bankBailouts', 'bankNationalized', 'bankLetFail', 'pricesPaid', 'promisesBroken', 'billsForced', 'budgetsPassed', 'budgetsFailed', 'budgetsForced', 'budgetDeals', 'budgetPromises', 'lawPromises', 'lawDeals', 'budgetFalls', 'snapElections', 'snapWon', 'snapLost', 'bankruptcyWaves', 'firmFails', 'firmTooBig', 'firmBailouts', 'firmRescueNat', 'firmLetFail', 'firmBailoutCost', 'firmClosedLv', 'bankCountersShut', 'scandals', 'ownersArrested', 'sovDefaults', 'debtCuts', 'debtPrinting', 'debtCrises', 'stateDebt', 'unifications', 'uni', 'currentMax', 'gini', 'pensionShare', 'welfare', 'pensionLaw', 'uiLaw', 'literacy', 'healthSpend', 'eduSpend', 'healthLaw', 'schoolLaw', 'minorityLeague', 'urbanShare', 'slumShare', 'rentBurden', 'elderly', 'popGrowth', 'minorityStart', 'minorityEnd', 'grievance', 'immigration', 'claimWars', 'claimsHeld', 'gpCrises', 'gpCrisisKin', 'gpCrisisDebt', 'gpConferences', 'gpBackDowns', 'gpYielded', 'gpCrisisWars', 'gpBackDownFalls', 'stability', 'crisisShare', 'gpCount', 'gpChanges', 'gpInd', 'inSphere', 'patronRebels', 'alliances', 'worldWars', 'worldWarMonths', 'joinedLate', 'separatePeace', 'revengeWars', 'demagogues', 'stabInBack', 'mythSeeded', 'demagoguesInPower', 'enablingActs', 'treatiesBroken', 'axisPacts', 'revanchismMean', 'revanchismHigh', 'payCrises', 'goldAttacks', 'parityHeld', 'leftGold', 'fxCrises', 'foreignDefaults', 'squeezedShare', 'squeezedHalf', 'squeezeSpell', 'demandMet', 'tradeShare', 'extDebt', 'figures', 'famous', 'worksPublished', 'msPerMonth'];
 const LABEL = {
+  stateLoans: 'Loans between states / world', loansWithTerms: '... of them with a condition', loanDefaults: 'Loans defaulted on / world', receiverships: 'Customs taken over for a debt / world', loansCalled: 'Loans called in / world', bailoutOffers: 'Bailouts offered by great powers / world',
   embargoes: 'Embargoes declared / world', embargoJoins: 'Embargoes joined at a partner\'s ask / world', blockades: 'Blockades begun / world', tradeDeals: 'Trade agreements standing at the end / world',
   regimeChanges: 'Regime changes / world', regimeBids: 'Bids to remake the state / world', regimeBidsWon: 'Bids that succeeded / world', regimeBidsFled: 'People who left after a bid / world', regimeBidsCarried: 'Bids started by events, movements, refusals / world', removalOps: 'Deportation, expulsion, massacre operations / world', removalDead: 'Dead in those operations / world', removalFled: 'Fled ahead of them / world', removalRefused: 'Operations the officers refused / world', wars: 'Wars / world', warMonthsMean: 'War length (months)', capitulations: 'Capitulations', negotiatedPeace: 'Negotiated peaces',
   unclaimedSettled: 'Unclaimed land settled, %', colonyClaims: 'Provinces claimed / world', colonyFailed: 'Expeditions driven out / world', colonyKilled: 'People killed taking land / world', colonyHeldKilled: '... of them holding it after / world', colonySoldiersLost: 'Soldiers dead taking and holding it', colonyDisputes: 'Claim disputes / world',
