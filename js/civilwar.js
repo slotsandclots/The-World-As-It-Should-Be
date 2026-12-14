@@ -439,6 +439,11 @@ function seedSplitEcon(game, N, parent, popShare) {
     const ip = (PE.investPool || 0) * popShare, sp = (PE.statePool || 0) * popShare;
     E.investPool = ip; PE.investPool = Math.max(0, (PE.investPool || 0) - ip);
     E.statePool = sp; PE.statePool = Math.max(0, (PE.statePool || 0) - sp);
+    // The infrastructure budget's line fund (infra.js) is split the same way; the share of homes on the mains and
+    // running appliances (economy.js, wireHomes) is the nation's, so the new state's homes keep their wires.
+    const lf = Math.max(0, PE.lineFund || 0) * popShare;
+    E.lineFund = lf; PE.lineFund = Math.max(0, (PE.lineFund || 0) - lf);
+    E.homeWired = PE.homeWired || 0; E.homeAppl = PE.homeAppl || 0;
     if (PE.stockpile) {
       E.stockpile = E.stockpile || {};
       for (const gk in PE.stockpile) {
