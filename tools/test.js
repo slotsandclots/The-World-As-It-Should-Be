@@ -1030,10 +1030,6 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     const barred = rival ? mergerBarred(g, c, f, rival) : null;
     // Levels counted from the works themselves (a firm's own tally is last month's).
     const heldLv = () => { let s = 0; for (const p of provsOfNation(g, c)) for (const b of p.buildings) for (const k in b.own || {}) if (c.firms.some(x => x.id === +k)) s += b.own[k]; return s; };
-
-    // The books as they stand now (a level finished since the month's accounts counts on both sides).
-    firmAccounts(g, c, true);
-    const lv0 = c.firms.reduce((s, x) => s + x.levels, 0), cash0 = c.firms.reduce((s, x) => s + (x.cash || 0), 0), debt0 = c.firms.reduce((s, x) => s + (x.debt || 0), 0), n0 = c.firms.length;
     c.treasury = Math.max(c.treasury, 1e6);
     const sue = performAction(g, c, 'firm', 'breakup', f);
     const suing = !!f.suit;
@@ -1893,10 +1889,6 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     for (let i = 0; i < 2; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; }
     // Read here, at five months in both worlds, before anything below plays either world on.
     const workA = work(a), workB = work(b), allA = all(a), allB = all(b);
-    const M = armyManpower(a, ca);
-    M.mob = ca.mobilized;
-
-    const workA = work(a), workB = work(b);
     // Men who join at once (events: militias folded in, ships' crews) come out of the people, and the army grows by them alone.
     const cc = b.countries.find(c => c.alive && c.id !== 0 && c.army > 1000);
     const people = g => g.world.provinces.reduce((s, p) => s + p.pop, 0), soldiersIn = c => b.world.provinces.filter(p => p.owner === c.id).reduce((s, p) => s + p.pops.soldiers, 0);
@@ -10747,9 +10739,14 @@ test("the state's services (14m step 2): the health budget hires the practices' 
     const save = serializeGame(g);
     const runYear = (health, police) => { const h = deserializeGame(save); const d = h.countries[c.id]; d.policy.health = health; d.policy.police = police;
       for (let i = 0; i < 12; i++) { d.policy.health = health; d.policy.police = police; tick(h); h.pending.length = 0; }
-      return { pub: d.econ.care.pub, posts: d.econ.offPosts, practices: provincesOf(h, d.id).reduce((s, q) => s + q.buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0), 0), sane: __sane(h) };
+      const at = {};
+      for (const q of provincesOf(h, d.id)) at[q.id] = q.buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0);
+      return { pub: d.econ.care.pub, posts: d.econ.offPosts, at, sane: __sane(h) };
     };
     const lo = runYear(0.5, 0.5), hi = runYear(5, 6);
+    // The practices counted in the provinces the nation holds in both years (a war can go differently in each).
+    for (const x of [lo, hi]) { x.practices = 0; for (const id in x.at) if (id in lo.at && id in hi.at) x.practices += x.at[id]; }
+    delete lo.at; delete hi.at;
     const kept = deserializeGame(save).countries[c.id].econ;
     // A save from before: the doctors the budget now hires get practices laid down where the townspeople are.
     const lv = h => provincesOf(h, c.id).reduce((s, q) => s + q.buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0), 0);
