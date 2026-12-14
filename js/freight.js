@@ -609,6 +609,8 @@ function freightRoute(game, F, A, B, hb, era, year, portsOf, canalKey) {
         perTon, pa, pb, ch: s.ch, seaKm: s.km, landKm, railKm, roadKm: landKm - railKm };
     }
   }
+  // The two markets the way runs between, so the map draws it from them even after a capital moves.
+  if (best) { best.ha = A.from; best.hb = hb; }
   return best;
 }
 
@@ -672,7 +674,7 @@ function tickFreight(game) {
     if (!r) { tot.unrouted += P.v; tot.unroutedT += P.t; tot.unroutedPairs++; continue; }
     // Carriage at the carriers' own prices this month, as the market charges it; and who earns it.
     const perTon = freightPairTon(game, r, P.a, P.b, null, SEA), cost = (P.t * perTon) / 1e9;
-    const lane = { a: P.a, b: P.b, t: P.t, v: P.v, cost, goods: P.goods, mode: r.mode, km: r.km, days: r.days, perTon, pa: r.pa, pb: r.pb,
+    const lane = { a: P.a, b: P.b, t: P.t, v: P.v, cost, goods: P.goods, mode: r.mode, km: r.km, days: r.days, perTon, pa: r.pa, pb: r.pb, ha: r.ha, hb: r.hb,
       ch: r.ch, seaKm: r.seaKm, landKm: r.landKm, railKm: r.railKm, roadKm: r.roadKm, carriers: r.parts.map(x => x[0]) };
     if (r.seaKm > 0) lane.ships = freightShipsOn(SEA, r, P.a, P.b);
     for (const k of lane.ships || []) if (!lane.carriers.includes(k[0])) lane.carriers.push(k[0]);
@@ -713,24 +715,27 @@ function freightLane(game, a, b) {
 
 // The way a lane's goods go, as legs over the map: [{ mode: 'rail'|'road'|'sea', pts: [[x, y], ...] (tile units), km, days }].
 // Overland legs follow the railway's own track where there is one (the one the map draws) and the surveyor's way
-// between towns where there is a road; the sea leg sails from port to port. Worked out on demand (the map's
-// drawing), cached per world, month and lane.
+// between towns where there is a road; the sea leg sails from port to port. It runs between the markets the month's
+// carriage was worked out from (the lane's ha and hb), which a capital lost later in the month does not move.
+// Worked out on demand (the map's drawing), cached per world, month and lane.
 function freightLegs(game, lane) {
   const F = freightWorld(game), Fr = game._freight;
   if (!Fr || !lane) return null;
-  const key = Fr.m + ':' + lane.a + ':' + lane.b + ':' + lane.mode + ':' + lane.pa + ':' + lane.pb + ':' + (F.links && F.links.net.sig);
+  const hubOf = (h, id) => (h >= 0 ? h : game.countries[id] ? freightHub(game, game.countries[id]) : -1);
+  const ha = hubOf(lane.ha, lane.a), hb = hubOf(lane.hb, lane.b);
+  const key = Fr.m + ':' + lane.a + ':' + lane.b + ':' + ha + ':' + hb + ':' + lane.mode + ':' + lane.pa + ':' + lane.pb + ':' + (F.links && F.links.net.sig);
   F.legs = F.legs || new Map();
   if (F.legsMonth !== Fr.m) { F.legs.clear(); F.legsMonth = Fr.m; F.trees = new Map(); }
   if (F.legs.has(key)) return F.legs.get(key);
   const era = Fr.era, provs = game.world.provinces;
-  const treeOf = id => {
-    if (F.trees.has(id)) return F.trees.get(id);
-    const c = game.countries[id], h = c ? freightHub(game, c) : -1;
+  // The way overland from a market province, kept for the month by that province.
+  const treeOf = h => {
+    if (F.trees.has(h)) return F.trees.get(h);
     const t = h >= 0 ? freightLandTree(game, F, h, era) : null;
-    F.trees.set(id, t);
+    F.trees.set(h, t);
     return t;
   };
-  const A = treeOf(lane.a), B = treeOf(lane.b);
+  const A = treeOf(ha), B = treeOf(hb);
   if (!A || !B) { F.legs.set(key, null); return null; }
   const { adj } = freightLinks(game, F);
   const net = F.links.net;

@@ -4102,7 +4102,7 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
     // The drawn way runs from the seller's market to the buyer's, by the lane's own mode, for the busiest lanes.
     const landKm = legs => legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0);
     for (const L of Fr.lanes.slice(0, 12).concat(Fr.lanes.filter(x => x.mode !== 'sea').slice(0, 6))) {
-      const legs = freightLegs(g, L), A = provs[freightHub(g, g.countries[L.a])], Bp = provs[freightHub(g, g.countries[L.b])];
+      const legs = freightLegs(g, L), A = provs[L.ha], Bp = provs[L.hb];
       if (!legs || !legs.length) { legsBad.push('none ' + L.a + '>' + L.b); continue; }
       const p0 = legs[0].pts[0], last = legs[legs.length - 1], p1 = last.pts[last.pts.length - 1];
       const near = (p, q) => Math.hypot(p[0] - q.lx - 0.5, p[1] - q.ly - 0.5) < 3;
@@ -4265,6 +4265,28 @@ test('real freight: on a continent the drawn way follows the lane overland, by r
   })()`);
   assert(r.checked > 0, 'a continent should have lanes with an overland stretch');
   assert(!r.bad.length, 'the drawn legs cover the overland distance: ' + r.bad.join('; '));
+});
+
+test('real freight: a capital lost after the month\'s carriage still draws each lane from the market it went from', () => {
+  // The month's lanes are worked out mid-month; a peace or a move can hand a nation's capital away later the same month.
+  // The map then draws the month's lanes as they went (their km, days and carriers), not from the new capital.
+  const r = run(`(() => {
+    const g = createGame('freight-land', { size: 'small', countries: 12, model: 'pangaea' }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const provs = g.world.provinces, F = freightWorld(g), era = g._freight.era;
+    const L = g._freight.lanes.find(x => x.mode !== 'sea' && x.km > 200 && provs.filter(p => p.owner === x.a).length > 2);
+    if (!L) return { none: true };
+    const c = g.countries[L.a], h0 = L.ha >= 0 ? L.ha : freightHub(g, c), T = freightLandTree(g, F, h0, era);
+    // The seller's capital moves to its province farthest from the old one.
+    let far = -1;
+    for (const p of provs) if (p.owner === c.id && p.id !== h0 && isFinite(T.km[p.id]) && (far < 0 || T.km[p.id] > T.km[far])) far = p.id;
+    c.capital = far;
+    const legs = freightLegs(g, L), got = legs ? legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0) : 0;
+    const p0 = legs && legs[0].pts[0], A = provs[h0];
+    return { lane: L.a + '>' + L.b, want: L.km, got, moved: freightHub(g, c) !== h0, fromOld: !!p0 && Math.hypot(p0[0] - A.lx - 0.5, p0[1] - A.ly - 0.5) < 3 };
+  })()`);
+  assert(!r.none && r.moved, 'the test world should have an overland lane whose seller can move its capital: ' + JSON.stringify(r));
+  assert(r.got >= 0.98 * r.want && r.got <= 1.02 * r.want && r.fromOld, 'lane ' + r.lane + ' is drawn from its own market over its own ' + Math.round(r.want) + ' km, not ' + Math.round(r.got) + ' km from the new capital');
 });
 
 test('the Trade screen helpers name each shortage’s causes and change nothing', () => {
