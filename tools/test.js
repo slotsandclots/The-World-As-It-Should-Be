@@ -174,7 +174,10 @@ test('save and load round-trip', () => {
   // now saved as lists of values without the names (saveReplacer), 8.9e5.
   // Arms in stages (14l step 3) adds three arms goods for one to every nation's maps and each army's arsenal. Spheres of influence add about 2,000 characters (who is in whose
   // sphere, and the table of trade between pairs), and loans with conditions a few fields on each loan.
-  assert(r.size < 9.6e5, 'save is too large for local storage: ' + r.size);
+  // Wave 3 landed together (December 14, 2026): the state a save used to leave out (the save-drift fix), royal
+  // matches, know-how spreading along ties, merchant fleets (a fleet and its yards per nation), colonies' ledgers,
+  // war aims and peace treaties took this world to 9.61e5.
+  assert(r.size < 9.9e5, 'save is too large for local storage: ' + r.size);
 });
 
 test('a loaded game goes on exactly as the game played through', () => {
@@ -189,7 +192,14 @@ test('a loaded game goes on exactly as the game played through', () => {
     const out = [];
     for (const [seed, weeks] of [['exact-a', 0], ['e4', 1]]) {
       const L = createGame(seed, { size: 'small' }); setPlayer(L, 0);
-      for (let i = 0; i < 24; i++) { tick(L); L.pending.length = 0; }
+      for (let i = 0; i < 24; i++) {
+        // A world with a war: if none has broken out by its second year, two neighbours (neither the player) go to war.
+        if (i === 12 && seed === 'exact-a' && !L.stats.wars) {
+          const a = L.countries.find(c => c.alive && c.id !== L.player && getNeighbors(L, c.id).some(n => n !== L.player && L.countries[n].alive));
+          if (a) declareWar(L, a.id, getNeighbors(L, a.id).find(n => n !== L.player && L.countries[n].alive));
+        }
+        tick(L); L.pending.length = 0;
+      }
       for (let i = 0; i < weeks; i++) stepGame(L);
       const B = copyGame(L), R = deserializeGame(serializeGame(L)), R2 = deserializeGame(serializeGame(L));
       let diverged = null;
@@ -4110,8 +4120,8 @@ test('real freight (14o step 2): carriage is charged to the buyer, paid to real 
     }
     // Who sells to whom: the market's flows against the old even split of each pool (every buyer from every seller by
     // its share of sales), carriage a ton at the same prices.
-    const R = freightRates(g), n = R.n, A = freightAllocOf(g);
-    const cost = (a, b) => { const r = R.pairs[a * n + b]; return r ? freightTonCost(g, r.parts) : null; };
+    const R = freightRates(g), n = R.n, A = freightAllocOf(g), SEA = fleetSea(g, R, null);
+    const cost = (a, b) => { const r = R.pairs[a * n + b]; return r ? freightPairTon(g, r, a, b, null, SEA) : null; };
     let made = 0, madeT = 0, even = 0, evenT = 0;
     const ex = {}, im = {};
     for (const k in A) {
@@ -4148,6 +4158,66 @@ test('real freight (14o step 2): carriage is charged to the buyer, paid to real 
   assert(r.madeAvg < r.evenAvg, 'buyers lean to sellers whose goods land cheaper: ' + [r.madeAvg, r.evenAvg]);
   assert(r.cut[0] === 0 && r.cut[1] === 0 && r.cut[2] === 0, 'no way to go, no trade: ' + r.cut);
   assert(r.keepNear === 1 && r.keepFar < 0.9, 'dear carriage leaves less wanted abroad, free carriage none: ' + [r.keepNear, r.keepFar]);
+});
+
+test('merchant fleets (14o step 3): ships carry every sea leg, are paid their hire, cost more when short, are built in yards, seized in blockades and saved', () => {
+  const r = run(`(() => {
+    const g = createGame('fleets', { size: 'small', countries: 12, model: 'archipelago' }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const al = g.countries.filter(c => c.alive), R = freightRates(g), S = fleetSea(g, R, null);
+    let own = 0, carried = 0, hulls = 0, withShips = 0, portless = 0, portlessShips = 0, earn = 0;
+    for (const c of al) {
+      const F = c.econ.fleet;
+      if (!F) continue;
+      own += F.own; carried += F.carried; hulls += F.hulls; earn += F.earn;
+      if (F.hulls > 0) withShips++;
+      if (!fleetPorts(g, c)) { portless++; if (F.hulls > 0) portlessShips++; }
+    }
+    // A sea pair's carriage with ships to spare (every fleet four times its size), and what it costs when every
+    // fleet loses three quarters of its ships (from plenty, so a world already short, its hire at the cap, still
+    // shows the rise).
+    let pair = null;
+    for (let i = 0; i < R.n * R.n && !pair; i++) { const x = R.pairs[i]; if (x && x.seaKm > 500) pair = [(i / R.n) | 0, i % R.n, x]; }
+    const keep = al.map(c => c.econ.fleet ? c.econ.fleet.hulls : 0);
+    for (const c of al) if (c.econ.fleet) c.econ.fleet.hulls *= 4;
+    const S1 = fleetSea(g, R, null), before = freightPairTon(g, pair[2], pair[0], pair[1], null, S1);
+    al.forEach((c, i) => { if (c.econ.fleet) c.econ.fleet.hulls = keep[i] * 0.25; });
+    const S2 = fleetSea(g, R, null), after = freightPairTon(g, pair[2], pair[0], pair[1], null, S2);
+    al.forEach((c, i) => { if (c.econ.fleet) c.econ.fleet.hulls = keep[i]; });
+    // The player's state line commissions a ship: paid now, built in the yards, the yards buy steel and pay wages.
+    const p = g.countries[0], havePort = fleetPorts(g, p) > 0, pool0 = p.econ.statePool, tr0 = p.treasury;
+    const res = havePort ? orderShips(g, 1) : { ok: false };
+    const yard0 = p.econ.fleet.yard.length, built0 = p.econ.fleet.built, pool1 = p.econ.statePool, tr1 = p.treasury;
+    tick(g); g.pending.length = 0;
+    const buy = p.econ.yardBuy ? Object.assign({}, p.econ.yardBuy) : null, wage = p.econ.yardWage;
+    for (let i = 0; i < 14; i++) { tick(g); g.pending.length = 0; }
+    const built = p.econ.fleet.built - built0;
+    // A blockade seizes and sinks the blockaded nation's ships; the blockader takes prizes.
+    const big = worldFleets(g), on = big[0].id, by = al.find(c => c.id !== on && fleetPorts(g, c) > 0).id;
+    const h0 = g.countries[on].econ.fleet.hulls, s0 = (g.countries[by].econ.fleet || {}).seized || 0;
+    g.blockades = [{ w: -1, by: [by], on, t: 0.8, m: g.month, land: [], via: [] }];
+    tickFleets(g);
+    const lostOn = h0 - g.countries[on].econ.fleet.hulls, prize = g.countries[by].econ.fleet.seized - s0;
+    g.blockades = [];
+    const sv = deserializeGame(serializeGame(g));
+    return { on: g.fleetsOn, own, carried, hulls, withShips, portless, portlessShips, earn, before, after, m1: S1.m, m2: S2.m, res: res.ok, havePort, pool0, pool1, tr0, tr1,
+      yard0, buy, wage, built, lostOn, h0, prize, svOn: sv.fleetsOn, svHulls: sv.countries[on].econ.fleet.hulls, hullsOn: g.countries[on].econ.fleet.hulls };
+  })()`);
+  assert(r.on != null && r.on <= 6, 'the fleets take over from the ports’ boats within the first months: ' + r.on);
+  assert(r.hulls > 0 && r.withShips >= 3, 'nations own merchant ships: ' + [r.hulls, r.withShips]);
+  assert(r.portlessShips === 0 || r.portless === 0, 'a nation without a port starts with no ships: ' + [r.portless, r.portlessShips]);
+  // Every week each ton-kilometre is booked to both ends' own trade and to the ships that carry it; the books are smoothed,
+  // so a nation that falls (its fleet taken, its books gone) leaves the two sums a hair apart.
+  assert(Math.abs(r.own - r.carried) <= 0.01 * r.own, 'every ton-kilometre of sea trade is carried by somebody’s ships: ' + [r.own, r.carried]);
+  assert(r.earn > 0, 'the ships earn their hire for their owners');
+  assert(r.m2 > r.m1 && r.after > r.before, 'with fewer ships the hire rises and sea carriage costs more: ' + [r.m1, r.m2, r.before, r.after]);
+  if (r.havePort) {
+    assert(r.res && r.yard0 >= 1 && (r.pool1 < r.pool0 || r.tr1 < r.tr0), 'commissioning a ship is paid at once and lays her down: ' + JSON.stringify([r.res, r.yard0, r.pool0, r.pool1]));
+    assert(r.buy && (r.buy.steel > 0 || r.buy.lumber > 0) && r.wage > 0, 'the yards buy steel or timber and pay shipwrights: ' + JSON.stringify(r.buy));
+    assert(r.built > 0, 'the ship is launched within the months she takes to build: ' + r.built);
+  }
+  assert(r.lostOn > 0 && r.prize > 0 && r.prize < r.lostOn, 'a blockade seizes or sinks ships, part of them taken as prizes: ' + [r.lostOn, r.prize]);
+  assert(r.svOn === r.on && Math.abs(r.svHulls - r.hullsOn) <= 1e-4 * r.hullsOn, 'the fleets are saved: ' + [r.svOn, r.svHulls, r.hullsOn]);
 });
 
 test('real freight: on a continent the drawn way follows the lane overland, by rail and road (regression: #396 flattened the links)', () => {
@@ -10576,7 +10646,9 @@ test("the state's services (14m step 2): the health budget hires the practices' 
 
 test('social reforms step 3: working hours spread the work, child labor leaves the works for school', () => {
   const r = run(`(() => {
-    const g = createGame('work-laws-1', { size: 'small', countries: 8 });
+    // World 'work-laws-2' (December 13, 2026; was 'work-laws-1'): in '-1' the 24-month twins' pay per worker came out
+    // even once sea carriage changed (merchant fleets, 14o step 3), while '-2' and '-3' show the law's effect on main and since.
+    const g = createGame('work-laws-2', { size: 'small', countries: 8 });
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
     const out = {};
     out.allPresets = Object.keys(LAW_PRESETS).every(k => LAW_CATS.hours.opts[LAW_PRESETS[k].hours] && LAW_CATS.childLabor.opts[LAW_PRESETS[k].childLabor]);
