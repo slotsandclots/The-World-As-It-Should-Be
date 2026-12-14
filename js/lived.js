@@ -53,6 +53,14 @@ const LIVED = {
   WON: 0.06,            // a war won: toward the regime that won it
   REFORM: 0.06,         // per unit of what a law reform gains (or costs) the class, by the distance it moves the law
   PRESS: 0.0015,        // a month, per unit of a press baron's reach, for a class that reads
+  // Blame: what a class holds against the regime in power (0–1). It gathers when the regime lets a slump go
+  // unrelieved, loses a war or breaks the class's movement, fades by half in BLAME_YEARS, and is gone when the
+  // regime changes: a new order is not blamed for the old one's failures. It sours the interest groups and feeds
+  // the labour movement and the agrarian league, so the storm comes after the failure, not spread over the years.
+  BLAME_YEARS: 4,
+  BLAME_SLUMP: 0.03,    // a month of the worst slump with no relief at all
+  BLAME_LOST: 1.5,      // per unit of humiliation of a lost war
+  BLAME_BROKEN: 0.3,    // a crackdown that takes its whole goal of a movement's organizers, or an uprising crushed
 };
 
 // Which classes each movement and interest group speaks for (keys of POP_TYPES; an unknown key is skipped).
@@ -82,6 +90,16 @@ function classLean(c, t) {
 function classShift(c, t) {
   return livedOn(c) && c.lived.shift[t] ? c.lived.shift[t] : [0, 0];
 }
+
+// What a class holds against the regime in power (0–1), and the mean over several classes weighed by their people.
+function livedBlame(c, t) { return livedOn(c) && c.lived.blame && c.lived.blame.gov === c.gov ? c.lived.blame.v[t] || 0 : 0; }
+function livedBlameOf(c, classes) {
+  if (!livedOn(c) || !c.econ || !c.econ.popType) return 0;
+  let s = 0, n = 0;
+  for (const t of classes) { const N = c.econ.popType[t] || 0; if (N < 1) continue; s += N * livedBlame(c, t); n += N; }
+  return n > 0 ? s / n : 0;
+}
+function livedBlames(L, t, v) { if (POP_TYPES[t] && v > 0) L.blame.v[t] = Math.min(1, (L.blame.v[t] || 0) + v); }
 
 function livedEnsure(game, c) {
   if (c.lived) return c.lived;
@@ -193,10 +211,14 @@ function livedLeanings(game, c, L) {
   const E = c.econ, p = c.policy || {}, g = GOVS[c.gov] || { econ: 0, auth: 0 }, regime = [g.econ || 0, g.auth || 0];
   const keep = decay(livedHalf(LIVED.LEAN_FADE_YEARS));
   for (const t in L.shift) { L.shift[t][0] *= keep; L.shift[t][1] *= keep; }
+  // Blame belongs to the regime in power: a new regime starts with none.
+  if (!L.blame || L.blame.gov !== c.gov) L.blame = { gov: c.gov, v: {} };
+  else { const kb = decay(livedHalf(LIVED.BLAME_YEARS)); for (const t in L.blame.v) { L.blame.v[t] *= kb; if (L.blame.v[t] < 1e-4) delete L.blame.v[t]; } }
   // While a new game settles (or an older save is first read), nothing is learned yet.
   if (game.month - L.since < LIVED.WARMUP) { L.hum = (c.wound && c.wound.humiliation) || 0; L.cd = c.crackdown && c.crackdown.keys ? { start: c.crackdown.start, done: Object.assign({}, c.crackdown.done) } : null; if (c.igSuppressed) for (const ig in c.igSuppressed) L.sup[ig] = c.igSuppressed[ig] || 0; livedLeanCache(L); return; }
 
-  // A slump with no relief: the jobless and the poor to the left and wanting a strong hand; the middle for order.
+  // A slump with no relief: the jobless and the poor to the left, the middle for order; and both blame the regime
+  // that let it happen.
   const growthA = yearlyOf(c.growthAvg || 0) * 100;
   const ui = c.laws && c.laws.unemployment === 'generous' ? 0.6 : c.laws && c.laws.unemployment === 'basic' ? 0.3 : 0;
   const relief = clamp(((p.welfare || 0) - 6) / 10 + (p.publicWorks || 0) / 3 + ui, 0, 1);
@@ -207,8 +229,9 @@ function livedLeanings(game, c, L) {
       const s = POP_TYPES[t].strata, jobless = t === 'peasants' ? 0 : clamp((E.unempType[t] || 0) / N * 5, 0, 1);
       const h = (slump * 0.5 + jobless * 0.5) * (1 - relief);
       if (h <= 0) continue;
-      if (s === 'lower') livedMove(L, t, -perStep(LIVED.SLUMP) * h, perStep(LIVED.SLUMP) * h * 0.4);
+      if (s === 'lower') livedMove(L, t, -perStep(LIVED.SLUMP) * h, 0);
       else if (s === 'middle') livedMove(L, t, 0, perStep(LIVED.SLUMP) * h * 0.5);
+      if (s !== 'upper') livedBlames(L, t, perStep(LIVED.BLAME_SLUMP) * h);
     }
     if (slump > 0.5 && relief < 0.2 && !(L.lastSlump > game.month - 24)) { L.lastSlump = game.month; livedMark(game, L, 'slump', 'a slump with no relief', 'lower'); }
   }
@@ -235,18 +258,20 @@ function livedLeanings(game, c, L) {
   }
   for (const k in broken) {
     const f = Math.min(1.5, broken[k]), who = LIVED_MOVEMENT_CLASSES[k] || [];
-    for (const t of who) livedToward(c, L, t, regime, -LIVED.BROKEN * f);
+    for (const t of who) { livedToward(c, L, t, regime, -LIVED.BROKEN * f); livedBlames(L, t, LIVED.BLAME_BROKEN * f); }
     for (const t of LIVED_OWNERS) if (!who.includes(t)) livedMove(L, t, 0, LIVED.BROKEN * f * 0.25);
     if (f >= 0.2 && !(L.lastBroken > game.month - 12)) { L.lastBroken = game.month; livedMark(game, L, 'broken', `the ${MOVEMENTS[k] ? MOVEMENTS[k].name : k} broken by the state`, who.join(',')); }
   }
 
-  // A war lost (a new humiliation, revanchism.js): toward authority, the poor to the left too.
+  // A war lost (a new humiliation, revanchism.js): the regime that lost it is blamed by everyone; the soldiers and
+  // officials want a stronger hand (the rest of the revanchist turn is revanchism.js's), the poor turn left.
   const hum = (c.wound && c.wound.humiliation) || 0, dh = hum - (L.hum || 0);
   L.hum = hum;
   if (dh > 0.01) {
     for (const t of POP_KEYS) {
       const s = POP_TYPES[t].strata;
-      livedMove(L, t, s === 'lower' && t !== 'soldiers' ? -LIVED.LOST * dh * 0.4 : 0, LIVED.LOST * dh * (t === 'soldiers' || t === 'officials' ? 1.5 : 1));
+      livedMove(L, t, s === 'lower' && t !== 'soldiers' ? -LIVED.LOST * dh * 0.4 : 0, t === 'soldiers' || t === 'officials' ? LIVED.LOST * dh * 1.5 : 0);
+      livedBlames(L, t, LIVED.BLAME_LOST * dh);
     }
     livedMark(game, L, 'lost', 'a war lost', 'all');
   }
@@ -321,11 +346,13 @@ function livedLoyalty(c) {
       if (d > 1e-6) s += N * (sh[0] * dx + sh[1] * dy) / d;
       n += N;
     }
-    out[f] = n > 0 ? -LIVED_LOYALTY * s / n : 0;
+    // And what its people hold against the regime in power.
+    out[f] = (n > 0 ? -LIVED_LOYALTY * s / n : 0) - LIVED_BLAME_LOYALTY * livedBlameOf(c, LIVED_IG_CLASSES[f]);
   }
   return out;
 }
 const LIVED_LOYALTY = 15; // loyalty points for each unit its people moved away from the regime
+const LIVED_BLAME_LOYALTY = 25; // loyalty points for all of its people's blame of the regime
 
 // ------------------------------------------------------------------ for the people screen
 
