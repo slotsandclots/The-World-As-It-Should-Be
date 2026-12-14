@@ -1687,7 +1687,8 @@ test('wars are fought on the map: occupation, fronts, peace, mobilization', () =
     const sameOcc = g.world.provinces.every((p, i) => (p.occ == null) === (h.world.provinces[i].occ == null));
     const armyUp = c.mobilized ? armyTarget(c) > 0 : true;
     if (g.wars.includes(w)) endWar(g, w, 'peace');
-    const cleared = g.world.provinces.every(p => p.occ == null || ![0, t].includes(p.owner));
+    // A new war between the two (a coalition against the victor, say) may hold land of its own: only that war's occupation stays.
+    const cleared = g.world.provinces.every(p => p.occ == null || ![0, t].includes(p.owner) || atWarWith(g, p.owner, p.occ));
     return { mob, occSeen, transferredDuring, sameOcc, cleared, armyUp, demob: (tick(g), g.pending.length = 0, !c.mobilized || isAtWar(g, 0)), bad: __sane(g) }; })()`);
   assert(r.mob, 'could not mobilize');
   assert(r.occSeen > 0, 'no province was ever occupied');
@@ -10734,10 +10735,12 @@ test("the state's services (14m step 2): the health budget hires the practices' 
     const postsMatch = Math.abs(posts - E.offPosts) / E.offPosts, paidMatch = Math.abs(paid - E.offPool) / E.offPool;
     const A = officialsAt(c, p), readsServing = A.serving === p._offServing;
     // Over a year: a bigger health budget buys more care, a bigger police and administration budget more posts.
-    const save = serializeGame(g);
+    // The practices are counted in the provinces the nation held when the year began: a war that ends sooner in one of the
+    // two worlds moves provinces, and their practices with them, whatever the health budget.
+    const save = serializeGame(g), home = provincesOf(g, c.id).map(q => q.id);
     const runYear = (health, police) => { const h = deserializeGame(save); const d = h.countries[c.id]; d.policy.health = health; d.policy.police = police;
       for (let i = 0; i < 12; i++) { d.policy.health = health; d.policy.police = police; tick(h); h.pending.length = 0; }
-      return { pub: d.econ.care.pub, posts: d.econ.offPosts, practices: provincesOf(h, d.id).reduce((s, q) => s + q.buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0), 0), sane: __sane(h) };
+      return { pub: d.econ.care.pub, posts: d.econ.offPosts, practices: home.reduce((s, id) => s + h.world.provinces[id].buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0), 0), sane: __sane(h) };
     };
     const lo = runYear(0.5, 0.5), hi = runYear(5, 6);
     const kept = deserializeGame(save).countries[c.id].econ;
