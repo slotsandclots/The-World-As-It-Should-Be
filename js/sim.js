@@ -156,6 +156,11 @@ function createGame(seed, opts) {
     nextWarId: 1, truces: {}, pending: [], over: false, neighborCache: {}, mapDirty: true,
     lastEvents: [], stats: { regimeChanges: 0, wars: 0 }, nextCharId: 1,
   };
+  // The year the game ends (eras.js endYear): the history book's final chapter, and the player may keep playing.
+  // `end: 'none'` plays on without one.
+  game.endYear = opts.end === 'none' ? null : (Number.isFinite(+opts.end) && +opts.end > era.startYear ? +opts.end : era.endYear || null);
+  // Regimes whose ideas are not yet born in this era wait for them (ideas.js); a 1950 world has none.
+  if (typeof ensureRegimeIdeas === 'function') ensureRegimeIdeas(game);
   world.countrySeeds.forEach((cs, i) => game.countries.push(initCountry(game, cs, i)));
   for (const p of world.provinces) p.core = p.owner; // starting land is core
   refreshAll(game);
@@ -168,7 +173,9 @@ function createGame(seed, opts) {
     for (const id of era.tech.known) if (TECHS[id] && !R.done.includes(id)) R.done.push(id);
     const lead = era.tech.lead.find(s => c.tech > s[0]);
     const n = lead ? lead[1] : 0;
-    for (let i = 0; i < n; i++) { const opts = TECH_KEYS.filter(id => techAvailable(c, id)); R.done.push(game.rng.pick(opts)); }
+    // An era may name which technologies its leaders can hold (1900: none from after its time).
+    const from = era.tech.leadFrom;
+    for (let i = 0; i < n; i++) { const opts = TECH_KEYS.filter(id => techAvailable(c, id) && (!from || from.includes(id))); if (opts.length) R.done.push(game.rng.pick(opts)); }
   }
   initEconomy(game);
   refreshAll(game);
@@ -192,7 +199,11 @@ function initCountry(game, cs, id) {
   const rng = game.rng;
   // The era's governments and societies (eras.js).
   const era = eraOf(game), S = era.society;
-  const gov = cs.native ? NATIVE_START.GOV : rng.weighted(GOV_ORDER, k => era.govWeights[k] || 0);
+  // A real country takes the form it had at the era's start, where the era names it (eras.js, nations); the draw is
+  // made either way, so every world draws the same numbers.
+  const drawn = cs.native ? NATIVE_START.GOV : rng.weighted(GOV_ORDER, k => era.govWeights[k] || 0);
+  const real = !cs.native && typeof eraNationOf === 'function' ? eraNationOf(era, cs.iso) : null;
+  const gov = real && GOVS[real.gov] ? real.gov : drawn;
   const g = GOVS[gov];
   const c = {
     id, name: cs.name, adj: cs.adj, color: cs.color, rgb: cs.rgb, capital: cs.capital, alive: true,
@@ -216,6 +227,8 @@ function initCountry(game, cs, id) {
     c.tech = rng.range(NATIVE_START.TECH[0], NATIVE_START.TECH[1]);
     c.corruption = clamp(c.corruption + NATIVE_START.CORRUPTION, 0, 100);
   }
+  // The laws that set a real country apart from its form of government (eras.js, nations).
+  if (real && real.laws && real.gov === gov) c.laws = Object.assign(presetLaws(gov, c), real.laws);
   for (const f of FACTION_KEYS) c.factions[f] = clamp(rng.range(40, 62) + (g.base[f] ? 8 : 0), 0, 100);
   c.parties = makeParties(game, c);
   c.rulingParty = topPollParty(c);
@@ -250,7 +263,9 @@ function makeParties(game, c) {
     return [{ id: 'state', name: singlePartyName(c), econ: g.econ, auth: g.auth, color: g.color, boost: 0 }];
   }
   const always = PARTY_TEMPLATES.filter(t => t.key === 'socdem' || t.key === 'cons');
-  const rest = rng.shuffle(PARTY_TEMPLATES.filter(t => t.key !== 'socdem' && t.key !== 'cons' && (t.key !== 'roy' || c.gov === 'constMonarchy' || rng.chance(0.3))));
+  // Parties whose time has not come in the nation's era are left out (eras.js, partiesLater).
+  const later = eraOf(c).partiesLater;
+  const rest = rng.shuffle(PARTY_TEMPLATES.filter(t => t.key !== 'socdem' && t.key !== 'cons' && !(later && later.includes(t.key)) && (t.key !== 'roy' || c.gov === 'constMonarchy' || rng.chance(0.3))));
   const chosen = always.concat(rest.slice(0, rng.int(2, 4)));
   return chosen.map(t => ({
     id: t.key,
@@ -729,6 +744,9 @@ function setRulingParty(game, c, pid) {
 
 function changeGovernment(game, c, newGov, how, opts) {
   opts = opts || {};
+  // A regime whose idea is not yet born anywhere cannot be proclaimed (ideas.js): whoever tried proclaims the
+  // nearest thing their time knows.
+  if (game.ideas && !regimeIdeaBorn(game, newGov)) { newGov = regimeFor(game, c, newGov); if (newGov === c.gov) return; }
   const old = c.gov, g = GOVS[newGov];
   const oldFormal = formalName(c);
   c.prevGov = old;
@@ -790,6 +808,7 @@ function changeGovernment(game, c, newGov, how, opts) {
   clampPolicy(c.policy);
   c.monthsInRegime = 0;
   game.stats.regimeChanges++;
+  if (game.ideas) regimeIdeaFirst(game, c, newGov);
 
   const verb = how === 'coup' ? 'Military coup in' : how === 'revolution' ? 'Revolution in' : how === 'conquest' ? 'Regime imposed on' : 'Reform in';
   chronicle(game, 'regime', [c.id], how === 'reform' ? 0.3 : 0.6, { how, from: old, to: newGov });
@@ -821,8 +840,8 @@ function pickRevolution(game, c) {
     { gov: 'theocracy', how: 'revolution', w: Math.max(0, 50 - F.clergy) * 0.3 + Math.max(0, I.auth) * 8 + 2 },
     { gov: 'absMonarchy', how: 'coup', w: wasMon ? 12 : 2 },
     { gov: 'constMonarchy', how: 'revolution', w: wasMon ? 8 : 2 },
-  ].filter(o => o.gov !== c.gov);
-  return game.rng.weighted(opts, o => o.w + movementRevolutionWeight(c, o.gov));
+  ].filter(o => o.gov !== c.gov && regimeReached(game, c, o.gov));
+  return game.rng.weighted(opts, o => o.w + movementRevolutionWeight(c, o.gov, game));
 }
 
 function checkCrisis(game, c) {
@@ -1833,6 +1852,8 @@ const SYSTEMS = [
   { id: 'embargoes', every: RHYTHM.MONTH, run(game) { if (typeof tickEmbargoes === 'function') tickEmbargoes(game); } },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
+  // The end date: the final chapter of the history book, once (the game plays on).
+  { id: 'endDate', every: RHYTHM.MONTH, run: game => checkEndDate(game) },
   // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders,
   // and refresh trade openness after diplomacy/wars/laws so weekly markets and the Trade tab stay in sync.
   { id: 'debtSync', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) { if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c); if (c.econ && typeof computeTradeOpenness === 'function') { c.econ.tau = computeTradeOpenness(game, c); c.econ.tauX = computeTradeOpenness(game, c, true); } } } },
@@ -1850,6 +1871,16 @@ const SYSTEMS = [
 
 // One step of the game (a month today; a week once markets run weekly).
 // Returns true when the step started a new month.
+// The end date (createGame, eras.js endYear): once the year comes, the player's history book opens as the final
+// chapter with its verdict, once; the game plays on.
+function checkEndDate(game) {
+  if (!game.endYear || game.endReached != null) return;
+  if (startYearOf(game) + yearsOf(game.month) < game.endYear) return;
+  game.endReached = game.month;
+  logNews(game, `The year ${game.endYear} has come. The century is written; the history book closes its final chapter.`, 'info');
+  if (game.player >= 0) game.pending.push({ type: 'endDate', year: game.endYear });
+}
+
 function stepGame(game) {
   if (game.over) return false;
   const done = runSchedule(game, SYSTEMS);
@@ -2410,9 +2441,9 @@ function attemptRegimeChange(game, to) {
 // Refusing to step down: the order it would make, what annulling the results costs at once, and the odds it sticks
 // (the same numbers the election dialog shows and the bid then uses).
 const REFUSAL_COST = { freedom: -10, intelligentsia: -20, approval: -15, legitimacy: -10 };
-function refusalTarget(c) { return c.ideo.econ < -0.3 ? 'communist' : c.ideo.auth > 0.2 ? 'fascist' : 'junta'; }
+function refusalTarget(c, game) { const to = c.ideo.econ < -0.3 ? 'communist' : c.ideo.auth > 0.2 ? 'fascist' : 'junta'; return game && !regimeReached(game, c, to) ? 'junta' : to; } // a self-coup by the army, before the new regimes exist
 function refusalOdds(game, c) {
-  const to = refusalTarget(c), f0 = c.factions.intelligentsia;
+  const to = refusalTarget(c, game), f0 = c.factions.intelligentsia;
   c.factions.intelligentsia = clamp(f0 + REFUSAL_COST.intelligentsia, 0, 100);
   const o = bidOdds(game, c, to, { kind: 'force', leak: 0, leaks: 0, carried: { name: 'The army', w: 0.6 * c.factions.military / 100 } });
   c.factions.intelligentsia = f0;
@@ -2431,7 +2462,7 @@ function resolveElectionLoss(game, choice) {
   // Refuse to step down: a self-coup carried out by the army over a month or two (regimebid.js). The results are
   // annulled at once; whether it sticks is decided by the officers and police against those who resist. If it
   // fails, or ends any other way, the winners take office after all; it cannot be called off.
-  const target = refusalTarget(c);
+  const target = refusalTarget(c, game);
   adjust(c, REFUSAL_COST);
   const r = startCarriedBid(game, c, target, { months: 2, kind: 'force', name: `The army, asked to keep us in office (military loyalty ${Math.round(c.factions.military)})`, w: 0.6 * c.factions.military / 100, onFail: { winner: res.winner } });
   if (!r.ok) { setRulingParty(game, c, res.winner); return { ok: false, msg: 'There is no one to carry it out. The winners take office.' }; }
@@ -2594,6 +2625,7 @@ function serializeGame(game, opts) {
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
     embargoes: game.embargoes || undefined, blockades: game.blockades || undefined,
+    ideas: game.ideas || undefined, endYear: game.endYear || undefined, endReached: game.endReached == null ? undefined : game.endReached,
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined, spheres: game.spheres || undefined,
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
@@ -2799,6 +2831,10 @@ function deserializeGame(str) {
   };
   if (d.bidRs != null) game.bidRs = d.bidRs;
   if (d.embargoes) game.embargoes = d.embargoes;
+  // The ideas this era holds back (ideas.js), and the end date (a save from before end dates has none).
+  if (d.ideas) game.ideas = d.ideas;
+  if (d.endYear) game.endYear = d.endYear;
+  if (d.endReached != null) game.endReached = d.endReached;
   if (d.blockades) game.blockades = d.blockades;
   if (d.removalRs != null) game.removalRs = d.removalRs;
   if (d.crackRs != null) game.crackRs = d.crackRs;
