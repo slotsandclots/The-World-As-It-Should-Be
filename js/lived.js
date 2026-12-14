@@ -370,6 +370,6 @@ function livedView(c, t) {
     expect: classExpect(c, t), norm, known, seen, since: L.since + LIVED.WARMUP,
     // How far what they have known and seen has moved since they were first remembered; how much better abroad is.
     gain: ref != null && L.base[t] != null ? ref - L.base[t] : null, abroad: known != null && seen != null ? seen - known : null,
-    shift: s, lean: lean.join(' and '), marks,
+    shift: s, lean: lean.join(' and '), marks, blame: livedBlame(c, t),
   };
 }

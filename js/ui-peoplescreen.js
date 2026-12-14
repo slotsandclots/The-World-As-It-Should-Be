@@ -21,8 +21,10 @@ function psLivedHtml(g, L) {
   const d = V.expect - V.norm;
   const exp = `Expect ${V.expect.toFixed(0)}${Math.abs(d) >= 1 ? ` <span class="muted">(${d > 0 ? 'up' : 'down'} from ${V.norm})</span>` : ''}`;
   const lean = V.lean ? `; since they started, ${esc(V.lean)}` : '';
+  // What they hold against the regime in power (gone when the regime changes).
+  const blame = V.blame >= 0.05 ? `; they ${V.blame >= 0.4 ? 'blame' : 'hold a grudge against'} the regime in power` : '';
   const marks = V.marks.length ? ` <span class="muted">(remembering ${V.marks.map(m => `${esc(m.text)}, ${year(m.m)}`).join('; ')})</span>` : '';
-  return `<div class="small ps-lived" title="What they expect follows the best they have known and what they see abroad; their politics drift with what happened to them, and fade as a generation ages out.">${exp}${why.length ? `: ${why.join(', ')}` : ''}${lean}.${marks}</div>`;
+  return `<div class="small ps-lived" title="What they expect follows the best they have known and what they see abroad; their politics drift with what happened to them, and fade as a generation ages out. What they blame the regime in power for fades in a few years, and is gone when the regime changes.">${exp}${why.length ? `: ${why.join(', ')}` : ''}${lean}${blame}.${marks}</div>`;
 }
 
 Object.assign(UI, {
