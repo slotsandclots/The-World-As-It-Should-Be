@@ -407,12 +407,18 @@ function tickCrisis(game, cr) {
   }
   cr.heat = clamp(cr.heat + perStep(dh), 0, 100);
   // A leader the player no longer plays chooses as any government; the player is asked again if the question
-  // was lost (a save loaded mid-crisis keeps no pending questions), at most once a stage.
+  // was lost (a save loaded mid-crisis keeps no pending questions), at most once a stage. A question still
+  // unanswered a full stage past its deadline (nobody is there to answer it) is answered by the ministers, as
+  // any government would choose, so the crisis does not wait for ever.
   for (const side of ['a', 'b']) {
     const L = crisisLeader(cr, side);
     if (cr.choice[L] != null) continue;
     if (L !== game.player) cr.choice[L] = crisisAiChoice(game, cr, L);
-    else if (!game.pending.some(p => p.type === 'powerCrisis' && p.role === 'lead' && p.crisis === cr.id) && game.month - (cr.asked || 0) >= GPCRISIS.STAGE_MONTHS) {
+    else if (game.month >= cr.next + GPCRISIS.STAGE_MONTHS) {
+      cr.choice[L] = crisisAiChoice(game, cr, L);
+      game.pending = game.pending.filter(p => !(p.type === 'powerCrisis' && p.role === 'lead' && p.crisis === cr.id));
+      toastPlayer(game, `With no word from the government, our ministers answer for us in the crisis over ${X.name}: we ${GPCRISIS_CHOICES[cr.choice[L]].name.toLowerCase()}.`, 'info');
+    } else if (!game.pending.some(p => p.type === 'powerCrisis' && p.role === 'lead' && p.crisis === cr.id) && game.month - (cr.asked || 0) >= GPCRISIS.STAGE_MONTHS) {
       game.pending.push({ type: 'powerCrisis', role: 'lead', crisis: cr.id, stage: cr.stage }); cr.asked = game.month;
     }
   }

@@ -5625,6 +5625,51 @@ test('a state of emergency has to be enforced by paid police and soldiers, who a
   assert(r.calmNo && r.crisisYes, 'an AI government declares one in a crisis, by the same rule: ' + JSON.stringify(r));
 });
 
+test('an AI government under a state of emergency lifts it once the streets are calm, whatever its regime', () => {
+  const r = run(`(() => {
+    const g = createGame('emerg-lift', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const a = g.countries.find(x => x.alive && x.id !== g.player);
+    const out = {};
+    // Only a government that answers to voters declares one; one that finds itself under one anyway (an older save,
+    // or forced on it) lifts it by the same rule: after six months, once unrest is down.
+    for (const gov of ['junta', 'communist', 'absMonarchy', 'democracy']) {
+      changeGovernment(g, a, gov, 'reform', { keepLeader: true }); g.pending.length = 0;
+      for (const p of g.world.provinces) if (p.owner === a.id) p._bite = 1; a._bite = 1;
+      a.policy.police = 2; a.treasury = Math.max(a.treasury, 0) + 100; for (const x of a.generals) x.loyalty = 80; a.acted = {};
+      declareEmergency(g, a);
+      const lapsed0 = (g.stats.emergencies || {}).lapsed || 0;
+      let n = 0;
+      while (a.emergency && n < 48) { a.unrest = 10; a.legitimacy = 50; tickEmergency(g, a); aiEmergency(g, a); n++; }
+      out[gov] = { lifted: !a.emergency && !a.emergencyOp, n, byLapse: ((g.stats.emergencies || {}).lapsed || 0) > lapsed0 };
+      a.emergency = false; a.emergencyOp = null;
+    }
+    return out;
+  })()`);
+  for (const gov of ['junta', 'communist', 'absMonarchy', 'democracy']) {
+    const x = r[gov];
+    assert(x.lifted && !x.byLapse && x.n >= 6 && x.n <= 48, `a ${gov} AI government lifts a state of emergency within four years of calm, not before six months: ` + JSON.stringify(r));
+  }
+});
+
+test('a nation that is gone keeps no state of emergency, prison regime or general marching on its capital', () => {
+  const r = run(`(() => {
+    const g = createGame('dead-ops', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const X = g.countries.find(c => c.alive && c.id !== g.player && (c.generals || []).length);
+    const B = g.countries.find(c => c.alive && c.id !== g.player && c.id !== X.id);
+    declareEmergency(g, X); X.jailGov = X.gov;
+    const bid = startCounterBid(g, X, X.generals[0], { why: 'purge' }); g.pending.length = 0;
+    const before = X.emergency && !!X.jailGov && !!X.counterBid && bid.ok;
+    for (const p of g.world.provinces.filter(p => p.owner === X.id)) transferProvince(g, p.id, B.id);
+    eliminateCountry(g, X.id, B.id); g.pending.length = 0;
+    tickCrackdowns(g);
+    return { before, alive: X.alive, emergency: X.emergency, emergencyOp: X.emergencyOp, jailGov: X.jailGov, counterBid: X.counterBid };
+  })()`);
+  assert(r.before && !r.alive, 'the stage is set: ' + JSON.stringify(r));
+  assert(!r.emergency && !r.emergencyOp && !r.jailGov && !r.counterBid, 'a dead nation keeps no emergency, prison regime or counter-bid: ' + JSON.stringify(r));
+});
+
 test('AI governments purge disloyal officers and run anti-corruption drives, by their situation and politics', () => {
   const r = run(`(() => {
     const g = createGame('ai-domestic', { size: 'small', countries: 8 });
@@ -10641,6 +10686,44 @@ test('great-power crises (16b): a crisis arises from kin and debts, sides follow
   assert(r.backA && r.pressCost, 'a challenger that backs down drops its demand, and a free press makes it dearer: ' + JSON.stringify(r));
   assert(r.war, 'war: both coalitions formed from the start');
   assert(r.asked && r.waits && r.playerConf, 'the player leads their side: asked, waited for, and their choice counts');
+});
+
+test('a great-power crisis the player never answers does not wait for ever: the ministers answer a stage past the deadline', () => {
+  const r = run(`(() => {
+    const g = createGame('gpc1', { size: 'small', countries: 10 }); ensurePeoples(g); tickPeoples(g);
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    g.wars = []; g.truces = {}; g.crises = []; g.blocs = []; g._gp = null;
+    for (const c of g.countries) { if (!c.alive) continue; c.allies = []; c.overlord = null; c.stability = 60; c.monthsInRegime = 24; }
+    const gp = greatPowers(g), C = g.countries[gp[0]], D = g.countries[gp[1]];
+    const X = g.countries.find(o => o.alive && !gp.includes(o.id) && provincesOf(g, o.id).length >= 3);
+    const xp = provincesOf(g, X.id).filter(p => p.id !== X.capital).slice(0, 2);
+    for (const p of xp) p.cult = { [C.culture]: 0.7, [X.culture]: 0.3 };
+    C.claims = xp.map(p => p.id);
+    for (const o of [C, D, X]) for (const q of [C, D, X]) if (o !== q) setRel(g, o.id, q.id, 0);
+    C.army = Math.min(C.army, (D.army + X.army) * 1.2);
+    D.allies.push(X.id); X.allies.push(D.id);
+    // The player leads the protecting side, and nobody is there to answer.
+    g.player = D.id;
+    const cr = openCrisis(g, C, X, D, crisisGrievance(g, C, X)); cr.end = null;
+    const asked = g.pending.some(p => p.type === 'powerCrisis' && p.role === 'lead' && p.crisis === cr.id);
+    g.pending.length = 0;
+    // At the stage's deadline it still waits for the player (as the dialog does in a game being played) ...
+    const stage0 = cr.stage, next0 = cr.next;
+    g.month = cr.next; tickCrisis(g, cr); g.pending.length = 0;
+    const waitsAtDeadline = cr.end == null && cr.stage === stage0 && cr.choice[D.id] == null;
+    // ... and a full stage past it, the ministers answer for the government, as any government would choose.
+    g.month = next0 + GPCRISIS.STAGE_MONTHS; tickCrisis(g, cr);
+    const answered = cr.choice[D.id] != null || cr.stage > stage0 || cr.end != null;
+    const toast = g.pending.some(p => p.type === 'toast' && /ministers answer/.test(p.text));
+    g.pending.length = 0;
+    // Left alone, the crisis runs to its end.
+    let m = 0;
+    while (cr.end == null && m < 60) { g.month++; tickCrisis(g, cr); g.pending.length = 0; m++; }
+    return { asked, waitsAtDeadline, answered, toast, ended: cr.end != null, outcome: cr.outcome, m };
+  })()`);
+  assert(r.asked && r.waitsAtDeadline, 'the player is asked, and the stage waits for them at its deadline: ' + JSON.stringify(r));
+  assert(r.answered && r.toast, 'a stage past the deadline the ministers answer, and the player is told: ' + JSON.stringify(r));
+  assert(r.ended && r.outcome !== 'overtaken', 'an unanswered crisis runs to an ending of its own: ' + JSON.stringify(r));
 });
 
 test('social-reform laws, step 2: health care and schooling set floors, who is cared for and how far literacy can reach', () => {
