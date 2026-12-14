@@ -346,12 +346,15 @@ function changesForSave(game) {
   const C = game.changes;
   if (!C) return null;
   const a = {};
-  for (const k in C.anchors) { const x = C.anchors[k]; a[k] = x.people != null ? [+x.v.toPrecision(4), x.m, Math.round(x.people)] : [+x.v.toPrecision(4), x.m]; }
-  return { player: C.player, a };
+  for (const k in C.anchors) { const x = C.anchors[k]; a[k] = x.people != null ? [x.v, x.m, Math.round(x.people)] : [x.v, x.m]; }
+  // The emigration count carried across the years (its running total) is the report's own state too.
+  return { player: C.player, a, mig: C.mig || undefined };
 }
 function changesFromSave(d) {
   if (!d || !d.a) return null;
   const anchors = {};
   for (const k in d.a) { const x = d.a[k]; anchors[k] = { v: x[0], m: x[1], parts: null, people: x[2] }; }
-  return { player: d.player, anchors, months: [] };
+  const out = { player: d.player, anchors, months: [] };
+  if (d.mig) out.mig = d.mig;
+  return out;
 }

@@ -166,7 +166,7 @@ const SCENE_SKIES = {
 
 const EVENT_SCENES = {
   // Approaches from abroad (approaches.js)
-  loanPlea: 'bank', armsPlea: 'army', mediation: 'peace', borderClaim: 'army', commonThreat: 'diplomacy', famineAid: 'harvest', tradeTreaty: 'harbor', tributeDemand: 'palace', knowHow: 'university',
+  loanPlea: 'bank', loanTerms: 'bank', loanDefault: 'harbor', armsPlea: 'army', mediation: 'peace', borderClaim: 'army', commonThreat: 'diplomacy', famineAid: 'harvest', tradeTreaty: 'harbor', tributeDemand: 'palace', knowHow: 'university',
   // Core & character events
   strike: 'crowd', students: 'crowd', agitation: 'crowd', march: 'crowd',
   scandal: 'press', ministerScandal: 'press', scandalBreaks: 'press', manifesto: 'press', press: 'press',
@@ -176,7 +176,7 @@ const EVENT_SCENES = {
   assassination: 'city', spy: 'spy',
   boom: 'factory', inflation: 'bank', crash: 'bank', bankCrisis: 'bank', debtCrisis: 'bank', payCrisis: 'bank', currencyRun: 'bank',
   harvest: 'harvest', famine: 'harvest', drought: 'harvest', disaster: 'storm', revival: 'temple',
-  royalWedding: 'palace', heirTrouble: 'palace', succession: 'palace',
+  royalWedding: 'palace', royalMatch: 'palace', heirTrouble: 'palace', succession: 'palace',
   summit: 'diplomacy', treaty: 'diplomacy', alliance: 'diplomacy',
   // Expanded events (events-more.js)
   tenementFire: 'slums', choleraOutbreak: 'slums', ruralExodus: 'harvest', housingSpeculation: 'city', publicHospital: 'university',

@@ -47,7 +47,7 @@ Object.assign(UI, {
     const E = c.econ, S = E.school, ch = c.church;
     if (!S || !ch) return '<div class="card"><p class="small muted">The schools are counted at the end of the first month.</p></div>';
     const kv = (k, v, cls, tip) => `<div class="kv"${tip ? ` title="${esc(tip)}"` : ''}><span>${k}</span><span class="${cls || ''}">${v}</span></div>`;
-    const kids = Math.max(1, S.kids), money = v => fmtMoney(v) + ' a month';
+    const kids = Math.max(1, S.kids), money = v => fmtMoney(v / 1e6) + ' a month'; // the school accounts are in thousands
     const L = c.laws || {}, runs = churchRunsSchools(c), stRuns = stateRunsSchools(c);
     const faith = typeof faithName === 'function' ? faithName(g, c.faith) : 'the faith';
     const who = runs ? `The church runs the nation's schools, paid by the state for each child it teaches.` : stRuns ? `The state runs schools for every child the church and private schools do not take.` : `The state runs no schools of its own: the church teaches from its own money and the well-off pay for private schools.`;
@@ -59,7 +59,7 @@ Object.assign(UI, {
       ${kv('In state schools', `${pct(S.st / kids)} <span class="muted small">· ${fmtPop(S.seats.s)} seats</span>`)}
       ${kv('In church schools', `${pct(S.ch / kids)} <span class="muted small">· ${fmtPop(S.seats.c)} seats, children of ${esc(faith)} only</span>`)}
       ${kv('In private schools', `${pct(S.pv / kids)} <span class="muted small">· ${fmtPop(S.seats.v)} seats, paid by the families</span>`)}
-      ${kv('Teachers and school staff', fmtPop(S.teachers) + (S.clergyTeach > 1 ? ` <span class="muted small">· ${fmtPop(S.clergyTeach)} of them clergy</span>` : ''), '', `A teacher takes ${Math.round(S.pupils)} children and is paid a clerk's going wage (${fmtMoney(S.wage)} a month).`)}
+      ${kv('Teachers and school staff', fmtPop(S.teachers) + (S.clergyTeach > 1 ? ` <span class="muted small">· ${fmtPop(S.clergyTeach)} of them clergy</span>` : ''), '', `A teacher takes ${Math.round(S.pupils)} children and is paid a clerk's going wage (${voiceMoney(S.wage)} a month).`)}
       ${kv('Education budget to teachers and staff', money(S.eduClerks))}
       ${S.built > 0 ? kv('New schoolrooms going up', money(S.built)) : ''}
       ${S.fees > 0 ? kv('School fees paid by families', money(S.fees)) : ''}</div>`;
@@ -71,10 +71,10 @@ Object.assign(UI, {
       ${kv('Priests\' stipends', money(ch.stip))}
       ${kv('Running its schools', money(ch.run || 0))}
       ${ch.build > 0 ? kv('Building schoolrooms', money(ch.build)) : ''}
-      ${kv('In hand', fmtMoney(ch.cash))}
+      ${kv('In hand', fmtMoney(ch.cash / 1e6))}
       ${kv('Its share of the pupils', pct(ch.share || 0))}
       ${kv('Income against recent years', fmtSigned(((ch.inc || 0) / Math.max(1e-9, ch.incAvg || ch.inc || 1) - 1) * 100, 0) + '%', (ch.inc || 0) < (ch.incAvg || 0) * 0.9 ? 'bad' : '')}
-      ${kv('What it means to the clergy', fmtSigned(CL.purse + CL.schools, 0) + ' loyalty', CL.purse + CL.schools < -2 ? 'bad' : CL.purse + CL.schools > 2 ? 'good' : '', 'From the church\'s income against the last five years and its share of the schools')}
+      ${kv('What it means to the clergy', fmtSigned(Math.round(CL.purse + CL.schools) || 0, 0) + ' loyalty', CL.purse + CL.schools < -2 ? 'bad' : CL.purse + CL.schools > 2 ? 'good' : '', 'From the church\'s income against the last five years and its share of the schools')}
       ${(ch.hurt || 0) > 0.05 ? '<p class="small bad">The church has lost income or schools lately: the devout are stirring.</p>' : ''}</div>`;
     // The provinces where the fewest children are taught.
     const ps = provincesOf(g, c.id).filter(p => p.sch && p.sch.q != null && p.pop > 0).sort((a, b) => a.sch.q - b.sch.q).slice(0, 5);

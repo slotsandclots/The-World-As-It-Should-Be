@@ -532,9 +532,15 @@ function migrateGoods(game) {
     for (const P of provinces) { const h = hsum[P.id] / Math.max(1, cnt[P.id]); addNewResources(game, P, h); addWaterPower(game, P, h); }
   }
   const PRICE = { prices: 1, pprod: 1, pFree: 1, fulfill: 2, fulfillS: 2 };
+  // Only goods the save did not know (none in its world prices) are filled in. Other maps are filled one good at a
+  // time, the first time it is needed (goods in transit start with their lanes full, the usual unsold share starts
+  // at the first month's, goods landed and the state's pending purchases as they come): a good missing there is not
+  // yet begun, and a 0 put in for it would change what its first use does, so a loaded game would not go on as the
+  // one played through.
+  const known = new Set(Object.keys((game.worldMarket && game.worldMarket.prices) || {}));
   const fill = (o, key) => {
     if (!o || typeof o !== 'object' || Array.isArray(o) || !('grain' in o) || !('steel' in o)) return;
-    for (const g of GOOD_KEYS) if (!(g in o)) o[g] = PRICE[key] === 1 ? GOODS[g].base : PRICE[key] === 2 ? 1 : 0;
+    for (const g of GOOD_KEYS) if (!(g in o) && !known.has(g)) o[g] = PRICE[key] === 1 ? GOODS[g].base : PRICE[key] === 2 ? 1 : 0;
   };
   const seed = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(NEW_GOODS[0] in c.econ.prices));
   const seedSvc = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(SERVICE_GOODS[0] in c.econ.prices));
@@ -2056,6 +2062,8 @@ function tickProduction(game, warmup) {
     if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g], 'colony');
     // Goods for refugees abroad and their carriage, already paid for by the treasury (refugees.js: aid in kind).
     if (E.aidBuy) { for (const g in E.aidBuy) if (E.aidBuy[g] > 0) buy(g, E.aidBuy[g]); E.aidBuy = null; }
+    // Goods for a tied loan abroad, ordered from our works and paid by the treasury (loanterms.js): state contracts.
+    if (E.loanBuy) { for (const g in E.loanBuy) if (E.loanBuy[g] > 0) buy(g, E.loanBuy[g], 'loans'); E.loanBuy = null; }
     // [freight hook, 14o step 2] The carriers' purchases for last month's trade (freight.js): the crews' and dockers'
     // carriage, and the coal, oil and fodder their ships, trains and wagons burned, paid out of the carriage.
     if (E.freightD) for (const g in E.freightD) E.D[g] += E.freightD[g] || 0;
@@ -2888,7 +2896,9 @@ function clearMarkets(game, alive) {
       const ex = E.exports[g] - r.exB, im = E.imports[g] - r.imB;
       const accR = accRArr[id], dealSh = dealShArr[id];
       // Goods bought abroad arrive after their days on the way; until then they are in transit (freight.js).
-      const avail = S - r.exB - ex + (FX ? freightArrive(FX, c, g, im + r.imB) : r.imB + im);
+      // Selling all it makes leaves nothing (S - exports can round to -1e-17; against a near-zero demand that was
+      // a fulfillment of -6e13).
+      const avail = Math.max(0, S - r.exB - ex + (FX ? freightArrive(FX, c, g, im + r.imB) : r.imB + im));
       E.fulfill[g] = D > 0 ? Math.min(1, avail / D) : 1;
       // Firms hold a few months of inputs in stock, so a short month dents output gradually.
       E.fulfillS = E.fulfillS || {};
@@ -2898,7 +2908,7 @@ function clearMarkets(game, alive) {
       else if (avail <= 0) localT = base * ECON.PRICE_MAX;
       else localT = base * clamp(Math.pow((D + 1e-6) / avail, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
       // A trade agreement halves the tariff on what comes from the partner (embargo.js).
-      const tariff = dealSh > 0 ? tariffOf[id] * (1 - EMBARGO.DEAL_CUT * dealSh) : tariffOf[id];
+      const tariff = dealSh > 0 ? tariffOf[id] * (1 - dealSh) : tariffOf[id];
       // Imports cost more at home when the currency is weak, though only part of the fall reaches prices (payments.js).
       const fxP = fxPOf[id];
       // [freight hook, 14o step 2] The buyer pays the world (or bloc) price plus the carriage on its lanes.
@@ -3181,7 +3191,9 @@ function wireHomes(game, c, spare) {
 // outgrown the stations, or the stations lack the coal or oil to run (an embargo, a strike, a war).
 function blackouts(game, c) {
   const E = c.econ, f = E.fulfill && E.fulfill.power != null ? E.fulfill.power : 1;
-  if (!(E.D && E.D.power > 0) || !(E.homeWired > 0 || E.dark)) return;
+  // No load at all (the works shut, the homes unwired): nothing can be dark, so a blackout cannot linger.
+  if (!(E.D && E.D.power > 0)) { E.dark = 0; return; }
+  if (!(E.homeWired > 0 || E.dark)) return;
   if (!E.dark && f < HOME_POWER.DARK) {
     E.dark = 1;
     if (c.id === game.player) {
