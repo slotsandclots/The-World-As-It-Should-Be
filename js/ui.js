@@ -1352,6 +1352,7 @@ const UI = {
       case 'coalition': { const r = coalitionAction(g, ds.p, ds.a); this.track('coalition:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'expedition': { const r = sendExpedition(g, +ds.prov, ds.size); this.track('expedition:' + ds.size, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'reinforcegarrison': { const r = reinforceGarrison(g, +ds.prov); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'colonypolicy': { const r = colonyPolicy(g, +ds.prov, ds.what, ds.val); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'recallgarrison': { const r = withdrawGarrison(g, +ds.prov, +ds.share); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'pointlines': { const r = pointLines(g, ds.prov === '' || ds.prov == null ? -1 : +ds.prov); this.track('pointlines', r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'ordership': { const r = orderShips(g, +ds.n || 1); this.track('ordership', r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }

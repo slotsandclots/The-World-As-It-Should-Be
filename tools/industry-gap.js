@@ -1,18 +1,20 @@
 // Design rule 10, measured: how far the most industrial nations stand above the least industrial.
 // Runs AI-only worlds and, at the given year, splits living nations into thirds by the share of their
 // people working in factories, then compares output per person and army strength per soldier.
-// Usage: node tools/industry-gap.js [--seeds 12] [--years 30] [--from 0]
+// Usage: node tools/industry-gap.js [--seeds 12] [--years 30] [--from 0] [--unclaimed none|some|much]
+// With unclaimed land, native states (and states founded by colonized peoples) are left out of the thirds: the
+// question is whether colonies feed the industrial nations, not how poor the colonized states are.
 const { run } = require('./load').loadGame();
 const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
-const SEEDS = +opt('seeds', 12), YEARS = +opt('years', 30), FROM = +opt('from', 0);
+const SEEDS = +opt('seeds', 12), YEARS = +opt('years', 30), FROM = +opt('from', 0), UNCLAIMED = opt('unclaimed', 'none');
 const MODELS = ['continents', 'pangaea', 'archipelago'];
 const ratios = [], armyR = [];
 for (let i = FROM; i < FROM + SEEDS; i++) {
   const r = run(`(() => {
-    const g = createGame('bal-${i}', { model: '${MODELS[i % 3]}', countries: 14 });
+    const g = createGame('bal-${i}', { model: '${MODELS[i % 3]}', countries: 14${UNCLAIMED !== 'none' ? `, unclaimed: '${UNCLAIMED}'` : ''} });
     for (let m = 0; m < ${YEARS} * 12; m++) { tick(g); g.pending.length = 0; }
-    const rows = g.countries.filter(c => c.alive && c.pop > 0).map(c => {
+    const rows = g.countries.filter(c => c.alive && c.pop > 0 && !c.native).map(c => {
       let fac = 0;
       for (const p of provincesOf(g, c.id)) for (const b of p.buildings) if (BUILDINGS[b.t].kind === 'Industry') fac += b.level * (b.staff == null ? 1 : b.staff);
       const soldiers = c.econ.popType ? c.econ.popType.soldiers || 0 : 0;

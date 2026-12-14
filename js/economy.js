@@ -1943,6 +1943,8 @@ function tickProduction(game, warmup) {
     const occFac = 1 - 0.5 * occupationFactor(game, p);
     const harvFac = typeof harvestFactor === 'function' ? harvestFactor(p) : 1;
     const famWork = typeof famineFactor === 'function' ? famineFactor(p, false) : 1, famFarm = typeof famineFactor === 'function' ? famineFactor(p, true) : 1;
+    // A colony's terms this month (colonize.js, 14f step 4): its goods shipped home across the sea.
+    const colT = c.colonies && typeof colonyTerms === 'function' ? colonyTerms(game, c, p) : null;
     // Far from the market at the capital and off the railways, goods need more carriage (13f step 2, haulFactor).
     const haul = typeof haulFactor === 'function' ? haulFactor(p) : 1;
     let carry = 0;
@@ -1993,6 +1995,12 @@ function tickProduction(game, warmup) {
         // What a works burns of its own make comes out of its own output, not out of the market.
         if (def.out[g]) { const u = Math.min(q, b.outQ[g]); b.outQ[g] -= u; E.S[g] -= u; continue; }
         b.inQ[g] = q; E.D[g] += q;
+      }
+      // Colonial goods shipped home (colonize.js, 14f step 4): the ships' coal and stores for every unit, bought by the works.
+      if (colT && colT.ship) {
+        let u = 0;
+        for (const g in b.outQ) u += b.outQ[g];
+        for (const g in colT.ship) { const q = u * colT.ship[g]; if (q > 0) { b.inQ[g] = (b.inQ[g] || 0) + q; E.D[g] += q; colT.shipQ[g] = (colT.shipQ[g] || 0) + q; } }
       }
     }
     // The carriage its works buy a month at the recipe's rate: what a line nearer the market would save on.
@@ -2168,6 +2176,8 @@ function tickAccounts(game, warmup) {
     const cv = cVals[p.owner], pvaMap = cv.pva, ownersOk = cv.ownersOk, M = cv.model, sFall = cv.sFall;
     const gross = p.gross || (p.gross = zeroPops());
     for (let i = 0; i < POP_KEYS.length; i++) gross[POP_KEYS[i]] = 0;
+    // A colony's terms this month (colonize.js, 14f step 4): its labour regime and absentee owners.
+    const colT = c.colonies && typeof colonyTerms === 'function' ? colonyTerms(game, c, p) : null;
     // The going wage here (per head weighted by skill): what this province's businesses would pay together,
     // as their takings last month stood. Hands move to better pay within reach, so each business pays near it.
     let poolW = 0, poolH = 0;
@@ -2260,6 +2270,11 @@ function tickAccounts(game, warmup) {
         const t = wj[wi][0];
         gross[t] += wages * wj[wi][1] * wj[wi][2] * fillP[t] / w;
       }
+      // Colonial labour (colonize.js, 14f step 4): the pay withheld from the colonized hands is their owners' profit.
+      if (colT && colT.cut > 0 && w > 0 && wages > 0 && def.jobs.laborers) {
+        const taken = wages * def.jobs.laborers * WAGE_WEIGHT.laborers * p.fill.laborers / w * colT.cut;
+        gross.laborers -= taken; wages -= taken; profit += taken; colT.taken += taken;
+      }
       // What a laborer earns in the nation's farms, mines and forests: the going rate on its building sites.
       if (w > 0 && def.jobs.laborers) { const lh = def.jobs.laborers * fillP.laborers; cv.labWage += wages * lh / w; cv.labHeads += lh * cv.hh * b.level * b.active; }
       // The average wage per head in buildings (the minimum wage is set from it) and the low-paid it lifts.
@@ -2307,7 +2322,11 @@ function tickAccounts(game, warmup) {
     // Housing services count as output, as in national accounts (society.js).
     if (p.housing) { const hs = Math.min(urbanPop(p), p.housing) * (E.gdpRealM || 0) / Math.max(1, c.pop) * 0.08; E.gdpRealNew += hs; E.gdpNew += hs; }
     p.gross = gross;
+    // A colony's profit goes to its owners at home (colonize.js, 14f step 4).
+    if (colT) colonyRemit(game, c, p, gross, colT);
   }
+  // ... paid to them where they live.
+  if (typeof colonyRemitHome === 'function') colonyRemitHome(game, provs);
   // The average wage in buildings, and what the minimum wage did this month (4c, step 4).
   const sAvg = smooth(1 / MIN_WAGE.AVG_MONTHS);
   for (const c of alive) {

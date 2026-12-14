@@ -19,7 +19,7 @@ const SIM_COMMANDS = [
   'setPolicy', 'resetPolicy', 'setMonetize', 'setAutoInvest', 'setAutoResearch', 'setStudyAbroad', 'setResearch', 'queueResearch', 'unqueueResearch',
   'orderBuilding', 'orderLine', 'orderShips', 'pointLines', 'cancelProject', 'cancelQueued', 'moveQueued', 'setQueuedProvince', 'nationalizeSector', 'privatizeSector',
   'toggleSectorSubsidy', 'toggleStockpile', 'toggleExportBan', 'releaseStockpile', 'setDesignation', 'setFamineRelief',
-  'setRefugeeAid', 'setRefugeeStance', 'sendExpedition', 'withdrawGarrison', 'setMobilized', 'setPosture', 'setBlocTariff', 'budgetAction',
+  'setRefugeeAid', 'setRefugeeStance', 'sendExpedition', 'withdrawGarrison', 'reinforceGarrison', 'colonyPolicy', 'setMobilized', 'setPosture', 'setBlocTariff', 'budgetAction',
   // Actions of every kind.
   'performDomestic', 'performDiplo', 'performTradeAction', 'performEmpire', 'performRegimeAction', 'attemptRegimeChange', 'callOffRegimeBid', 'characterAction',
   'coalitionAction', 'federalAction', 'figureAction', 'firmAction', 'proposeMatch', 'igAction', 'lawAction', 'movementAction', 'pressAction', 'separatismAction',
