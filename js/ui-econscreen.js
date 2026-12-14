@@ -116,12 +116,12 @@ Object.assign(UI, {
     for (const t of POP_KEYS) {
       const N = E.popType[t] || 0, T = POP_TYPES[t];
       if (N <= 0) continue;
-      const sol = E.solType[t] || 0, exp = SOL_EXPECT[T.strata], U = t === 'peasants' ? null : (E.unempType[t] || 0) / N;
+      const sol = E.solType[t] || 0, exp = Math.round(classExpect(c, t)), U = t === 'peasants' ? null : (E.unempType[t] || 0) / N;
       h += `<tr title="${esc(T.desc)}"><td>${esc(T.name)} <span class="muted">(${T.strata})</span></td><td class="num">${fmtPop(N)}</td><td class="num">${pct(N / tot)}</td><td class="num ${sol < exp - 5 ? 'bad' : sol > exp + 5 ? 'good' : ''}">${sol.toFixed(0)} <span class="muted">/ ${exp}</span></td><td class="num ${U > 0.08 ? 'bad' : ''}">${U == null ? '—' : pct(U, 1)}</td></tr>`;
     }
     h += '</table>';
     const rows = POP_KEYS.filter(t => (E.popType[t] || 0) > 0);
-    h = `<div class="es-two"><div class="gs-box"><div class="gs-sub">Living standard (tick = what the class expects)</div>${esBars(rows.map(t => { const sol = E.solType[t] || 0, exp = SOL_EXPECT[POP_TYPES[t].strata]; return { label: POP_TYPES[t].name, value: sol, mark: exp, cls: sol < exp - 5 ? 'hi' : sol > exp + 5 ? 'lo' : '', text: sol.toFixed(0) + ' / ' + exp, vcls: sol < exp - 5 ? 'bad' : sol > exp + 5 ? 'good' : '' }; }), 100)}</div>
+    h = `<div class="es-two"><div class="gs-box"><div class="gs-sub">Living standard (tick = what the class expects)</div>${esBars(rows.map(t => { const sol = E.solType[t] || 0, exp = Math.round(classExpect(c, t)); return { label: POP_TYPES[t].name, value: sol, mark: exp, cls: sol < exp - 5 ? 'hi' : sol > exp + 5 ? 'lo' : '', text: sol.toFixed(0) + ' / ' + exp, vcls: sol < exp - 5 ? 'bad' : sol > exp + 5 ? 'good' : '' }; }), 100)}</div>
       <div class="gs-box"><div class="gs-sub">Share of the people</div>${esBars(rows.map(t => ({ label: POP_TYPES[t].name, value: E.popType[t] / tot, text: pct(E.popType[t] / tot) })))}</div></div>` + h;
     return h;
   },

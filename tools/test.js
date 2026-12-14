@@ -12150,6 +12150,58 @@ test('spheres of influence: influence from debts, trade and ties; spheres and gr
   assert(!r.bad.length, r.bad.join('; '));
 });
 
+// What they have lived through (lived.js; "People with lives of their own", step 4).
+test('what they have lived through: learned expectations and leanings, switched off by LIVED.ON', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const out = {}, was = LIVED.ON;
+    try {
+      // Off: nothing is remembered and every reader gets the old constants.
+      LIVED.ON = false;
+      const a = createGame('lived1', { size: 'small', countries: 8 }); setPlayer(a, 0); play(a, 24);
+      const c = a.countries[0];
+      out.offNone = a.countries.every(x => x.lived == null);
+      out.offConst = POP_KEYS.every(t => classExpect(c, t) === SOL_EXPECT[POP_TYPES[t].strata] && classLean(c, t) === POP_TYPES[t]) && livedLoyalty(c) === null && livedView(c, 'workers') === null;
+      // On: every living nation remembers, per class, with numbers that make sense.
+      LIVED.ON = true;
+      const b = createGame('lived1', { size: 'small', countries: 8 }); setPlayer(b, 0); play(b, 120);
+      const live = b.countries.filter(x => x.alive);
+      out.onAll = live.every(x => x.lived && POP_KEYS.every(t => !(x.econ.popType[t] >= 1) || (Number.isFinite(classExpect(x, t)) && Number.isFinite(classLean(x, t).econ) && Number.isFinite(classLean(x, t).auth))));
+      out.inRange = live.every(x => POP_KEYS.every(t => { const e = classExpect(x, t), l = classLean(x, t); return e >= LIVED.RANGE[0] && e <= LIVED.RANGE[1] && Math.abs(l.econ) <= 1 && Math.abs(l.auth) <= 1; }));
+      out.moved = live.some(x => POP_KEYS.some(t => Math.abs(classShift(x, t)[0]) + Math.abs(classShift(x, t)[1]) > 0.02));
+      out.loyal = live.every(x => { const v = livedLoyalty(x); return v && FACTION_KEYS.every(f => Number.isFinite(v[f] || 0)); });
+      out.view = JSON.stringify(livedView(b.countries[0], 'workers'));
+      // The interest groups' loyalty breakdown (outliner.js) still sums to the simulation's target.
+      out.parts = 0;
+      for (const x of live) { const IT = interestTargets(b, x); for (const f of FACTION_KEYS) out.parts = Math.max(out.parts, Math.abs(factionLoyaltyParts(b, x, f).target - IT.target[f])); }
+      // A boom that ends: the best they have known stays above what they have, so they expect more than before.
+      const d = live[0], L = d.lived, t = 'workers', e0 = classExpect(d, t);
+      L.known[t] = d.econ.solType[t] + 30;
+      for (let i = 0; i < 24; i++) { livedExpectations(b, d, L); }
+      out.boom = classExpect(d, t) > e0 + 5;
+      // Saves carry the memories; a save from before them loads and learns from then on.
+      const s = deserializeGame(serializeGame(b));
+      out.saved = s.countries[0].lived && Math.abs(classExpect(s.countries[0], t) - classExpect(d, t)) < 1e-3;
+      const old = readSave(serializeGame(b));
+      for (const x of old.countries) delete x.lived;
+      const o = deserializeGame(JSON.stringify(old));
+      out.oldNone = o.countries.every(x => x.lived == null);
+      play(o, 13);
+      out.oldOn = o.countries.filter(x => x.alive).every(x => x.lived && x.lived.base);
+      out.sane = __sane(b).length === 0 && __sane(o).length === 0;
+    } finally { LIVED.ON = was; }
+    return out;
+  })()`);
+  assert(r.offNone && r.offConst, 'switched off, nothing is remembered and the constants rule: ' + JSON.stringify(r));
+  assert(r.onAll && r.inRange && r.loyal, 'switched on, every class of every nation remembers, in range: ' + JSON.stringify(r));
+  assert(r.moved, 'ten years move the politics of some class');
+  assert(r.boom, 'a boom that ends leaves a class expecting more');
+  assert(r.saved && r.oldNone && r.oldOn, 'saves carry the memories, and an older save loads and starts remembering');
+  assert(r.sane, 'the world stays sane');
+  assert(r.parts < 1e-6, 'the loyalty breakdown matches interestTargets with learned expectations and leanings: ' + r.parts);
+  assert(!/NaN|undefined/.test(r.view), 'the people screen reads it: ' + r.view);
+});
+
 let failed = 0;
 for (const r of results) {
   console.log(`${r.ok ? '✓' : '✗'} ${r.name} (${r.ms}ms)`);

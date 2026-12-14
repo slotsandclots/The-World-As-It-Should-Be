@@ -252,9 +252,9 @@ function tipHtml(key) {
       const E = c.econ;
       if (!E || !E.cost) return '';
       let h = title('Living standard & needs', E.avgSol.toFixed(0));
-      h += `<div class="tt-row"><span>Lower classes (expect ${SOL_EXPECT.lower})</span><span class="${E.strataSol.lower >= SOL_EXPECT.lower ? 'good' : 'bad'}">${E.strataSol.lower.toFixed(0)}</span></div>`;
-      h += `<div class="tt-row"><span>Middle classes (expect ${SOL_EXPECT.middle})</span><span class="${E.strataSol.middle >= SOL_EXPECT.middle ? 'good' : 'bad'}">${E.strataSol.middle.toFixed(0)}</span></div>`;
-      h += `<div class="tt-row"><span>Upper classes (expect ${SOL_EXPECT.upper})</span><span class="${E.strataSol.upper >= SOL_EXPECT.upper ? 'good' : 'bad'}">${E.strataSol.upper.toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Lower classes (expect ${Math.round(strataExpect(c, 'lower'))})</span><span class="${E.strataSol.lower >= strataExpect(c, 'lower') ? 'good' : 'bad'}">${E.strataSol.lower.toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Middle classes (expect ${Math.round(strataExpect(c, 'middle'))})</span><span class="${E.strataSol.middle >= strataExpect(c, 'middle') ? 'good' : 'bad'}">${E.strataSol.middle.toFixed(0)}</span></div>`;
+      h += `<div class="tt-row"><span>Upper classes (expect ${Math.round(strataExpect(c, 'upper'))})</span><span class="${E.strataSol.upper >= strataExpect(c, 'upper') ? 'good' : 'bad'}">${E.strataSol.upper.toFixed(0)}</span></div>`;
       h += '<div class="small muted" style="margin-top:4px">Monthly basket cost per person</div>';
       h += `<div class="tt-row"><span>Basic needs</span><span>$${(E.cost.basic * 1000).toFixed(0)}</span></div>`;
       h += `<div class="tt-row"><span>Everyday goods</span><span>$${(E.cost.everyday * 1000).toFixed(0)}</span></div>`;

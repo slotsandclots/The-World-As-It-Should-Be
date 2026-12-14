@@ -407,11 +407,11 @@ function interestTargets(game, c, policy, fx) {
   const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { purse: 0, schools: c.flags.clericalSchools ? 10 : 0, intel: c.flags.clericalSchools ? -6 : 0 };
   const ft = {
     military: 32 + p.military * 4.5 * Math.max(0, 1 + (CF.officers || 0)) + (g.base.military ? 10 : 0) + (atWar ? (c.warMomentum > 0 ? 8 : c.warMomentum < 0 ? -10 : 0) : 0),
-    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5 - (taxFelt(p, 'lower') - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - 35) * 0.4 - E.unemployment * 40 - pensionShortOf(c, p) * SOCIAL.SHORT_LOYALTY - socialShortOf(c, 'health', p) * SCHOOLS_HEALTH.SHORT.health.loyalty,
-    business: 46 + g.econ * 12 - banCount * 2 - (taxFelt(p, 'upper') - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - 75) * 0.3 - p.tariff * 10,
+    workers: 48 + workersTech - (c.sezCount || 0) * 3 + subCount * 2 + (p.welfare + (p.health || 0) + (p.publicWorks || 0) - 8) * 1.5 - (taxFelt(p, 'lower') - 0.25) * 40 - g.econ * 12 - Math.max(0, p.police - 3) * 3 + growthA + (E.strataSol.lower - (strataExpect(c, 'lower') + 5)) * 0.4 - E.unemployment * 40 - pensionShortOf(c, p) * SOCIAL.SHORT_LOYALTY - socialShortOf(c, 'health', p) * SCHOOLS_HEALTH.SHORT.health.loyalty,
+    business: 46 + g.econ * 12 - banCount * 2 - (taxFelt(p, 'upper') - 0.25) * 80 + (p.infrastructure - 3) * 2 - c.corruption * 0.1 + growthA * 2 + (E.strataSol.upper - (strataExpect(c, 'upper') + 5)) * 0.3 - p.tariff * 10,
     // The church's purse and its share of the schools (faith.js).
     clergy: 48 + g.clergyBonus - (c.freedom - 50) * 0.12 + c.ideo.auth * 10 + CL.purse + CL.schools,
-    intelligentsia: 28 + CL.intel + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - 65) * 0.2 - socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty,
+    intelligentsia: 28 + CL.intel + c.freedom * 0.35 + (p.education - 4) * 3 - p.police * 2.5 - (c.emergency ? 15 : 0) + (E.strataSol.middle - (strataExpect(c, 'middle') + 15)) * 0.2 - socialShortOf(c, 'education', p) * SCHOOLS_HEALTH.SHORT.education.loyalty,
   };
   // The taxes its shopkeepers, professionals and clerks pay, by their share of the group (middleclass.js).
   if (typeof svcTaxPull === 'function') ft.intelligentsia += svcTaxPull(c, p, 'intelligentsia');
@@ -429,6 +429,9 @@ function interestTargets(game, c, policy, fx) {
   // debts weighing more as prices fall, the currency's swings, a credit bust (pain.js).
   const pain = fx && 'pain' in fx ? fx.pain : (typeof economicPain === 'function' ? economicPain(c) : null);
   if (pain) for (const f of FACTION_KEYS) ft[f] += pain.total[f];
+  // How far each group's people have moved toward or away from the regime since they started (lived.js).
+  const lived = typeof livedLoyalty === 'function' ? livedLoyalty(c) : null;
+  if (lived) for (const f of FACTION_KEYS) if (lived[f]) ft[f] += lived[f];
   let unmet;
   if (fx && fx.unmet && fx.rad) {
     unmet = fx.unmet;
@@ -516,7 +519,7 @@ function tickCountry(game, c) {
   const mismatch = ideoDist(c.ideo, g);
   const unParts = [
     ['Low approval', Math.max(0, 55 - c.approval) * 1.4], ['Public opinion vs. the regime', mismatch * 14], ['War exhaustion', c.warExhaustion * 0.2],
-    ['Recession', Math.max(0, -growthA) * 2], ['Unemployment', E.unemployment * 40], ['Poverty of the lower classes', Math.max(0, 30 - E.strataSol.lower) * 0.5],
+    ['Recession', Math.max(0, -growthA) * 2], ['Unemployment', E.unemployment * 40], ['Poverty of the lower classes', Math.max(0, strataExpect(c, 'lower') - E.strataSol.lower) * 0.5],
     ['Cabinet', CF.unrest], ['Dissidents', dissidentPressure(c)], ['Political movements', movementPressure(c)], ['Occupied land', occupiedShare(game, c) * 45],
     [UNHELD_LABEL, (c._unheld || 0) * CONTROL.DISORDER], ['Special economic zones', (c.sezCount || 0) * 1.5], ['Minority grievances', (c._grievance || 0) * 30], ['Slums', (c.slumShare || 0) * 40], ['Laws', LF.unrest], ['Temporary effects', M.unrest || 0],
   ];
@@ -1919,6 +1922,8 @@ const SYSTEMS = [
   { id: 'history', every: RHYTHM.MONTH, run: game => recordHistory(game) },
   // Families to follow (households.js): the month read into a few named households' lives. Their own random
   // stream; nothing outside game.households changes.
+  // What the classes have lived through: their expectations and leanings, learned (lived.js; off by its switch).
+  { id: 'lived', every: RHYTHM.MONTH, run(game) { if (typeof tickLived === 'function') tickLived(game); } },
   { id: 'households', every: RHYTHM.MONTH, run(game) { if (typeof tickHouseholds === 'function') tickHouseholds(game); } },
   // What changed this month and why, for the player (changes.js); reads only, after everything else.
   { id: 'changes', every: RHYTHM.MONTH, run(game) { if (typeof tickChanges === 'function') tickChanges(game); } },

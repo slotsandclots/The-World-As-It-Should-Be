@@ -246,6 +246,9 @@ function resetNation(game, N, gov, patron) {
   N.budgetBill = null; N.budgetDraft = null; N.budgetLaw = null; N.budgetLostVote = null; N.budgetFailed = null; N.ctrDeals = null;
   N.regency = null; N.coupProofMonths = 0; N.juntaPromise = gov === 'junta' ? 72 : null; N.crownPop = gov === 'constMonarchy' ? 60 : null;
   delete N.refugeeStance; delete N.refugeeStanceUntil; delete N.refugeeStancePrev; delete N.refHome;
+  // What its classes had lived through (lived.js) belonged to the people of the dead state: the reborn one starts
+  // remembering afresh from the people it now holds, as a state born in a civil war does.
+  delete N.lived;
   // A reborn nation starts its payments afresh: reserves are re-seeded from its new economy (payments.js).
   if (N.econ) { N.econ.reserves = null; N.econ.avgBill = null; N.econ.fx = 1; N.econ.fxNom = 1; N.econ.importSqueeze = 0; N.econ.payCrisis = null; N.econ.parity = null; N.econ.attack = null; N.econ.defended = null; N.econ.fxCrisis = 0; N.econ.fxHist = null; N.econ.goldFlow = 0; N.econ.bankAbroad = 0; N.econ.stateFx = 0; N.econ.sqAvg = 0; N.econ.importWant = 0; N.econ.exportEarn = null; N.econ.tcPlan = null; N.econ.tcBankShare = null; N.econ.tcBank = 0; N.econ.tcUnpaidSince = null; N.econ.tcDefaulted = null; }
   if (N.econ && patron.econ) N.econ.tech = Math.max(N.econ.tech, patron.econ.tech * 0.85);

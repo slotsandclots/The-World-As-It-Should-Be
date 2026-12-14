@@ -97,9 +97,9 @@ function provinceIdeo(game, p, c) {
   let e = 0, a = 0, w = 0;
   for (const t in p.pops || {}) {
     const N = p.pops[t]; if (!N) continue;
-    const T = POP_TYPES[t], sol = p.sol ? p.sol[t] || 40 : 40;
+    const T = POP_TYPES[t], sol = p.sol ? p.sol[t] || 40 : 40, lean = classLean(c, t);
     const misery = Math.max(0, 45 - sol) / 45, ww = N * fw[T.strata];
-    e += ww * (T.econ - misery * 0.4); a += ww * (T.auth + misery * 0.3); w += ww;
+    e += ww * (lean.econ - misery * 0.4); a += ww * (lean.auth + misery * 0.3); w += ww;
   }
   return w ? { econ: clamp(e / w, -1, 1), auth: clamp(a / w, -1, 1) } : { econ: 0, auth: 0 };
 }
@@ -163,10 +163,10 @@ function publicSupport(game, c, cat, opt) {
     if (p.owner !== c.id) continue;
     for (const t in p.pops || {}) {
       const N = p.pops[t]; if (!N) continue;
-      const T = POP_TYPES[t], lit = c.econ.literacy || 0.3;
+      const T = POP_TYPES[t], lit = c.econ.literacy || 0.3, lean = classLean(c, t);
       const w = useFw ? N * fw[T.strata] : N;
       // Each class's view, as the rest of the game sees it: shaped by literacy and by national opinion.
-      const e = (T.econ - lit * 0.1) * 0.5 + c.ideo.econ * 0.5, au = (T.auth - lit * 0.35) * 0.5 + c.ideo.auth * 0.5;
+      const e = (lean.econ - lit * 0.1) * 0.5 + c.ideo.econ * 0.5, au = (lean.auth - lit * 0.35) * 0.5 + c.ideo.auth * 0.5;
       const gain = Math.hypot(e - cur[0], au - cur[1]) - Math.hypot(e - nxt[0], au - nxt[1]);
       yes += w * clamp(0.5 + gain * 0.6, 0, 1); tot += w;
     }

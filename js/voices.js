@@ -75,7 +75,7 @@ function classLife(game, c, t) {
     t, name: T.name, one: VOICE_ONE[t] || T.name.toLowerCase(), strata: T.strata, desc: T.desc,
     N, share: c.pop > 0 ? N / c.pop : 0,
     inc: inc / N, wealth: wealth / N, spend, saved: inc / N - spend,
-    sol: E.solType ? E.solType[t] || 0 : 0, expect: SOL_EXPECT[T.strata],
+    sol: E.solType ? E.solType[t] || 0 : 0, expect: Math.round(classExpect(c, t)), lived: typeof livedView === 'function' ? livedView(c, t) : null,
     jobless, joblessRate: t === 'peasants' ? 0 : jobless / N,
     slum: tenants > 0 ? slum / tenants : 0, rent: tenants > 0 ? rent / tenants : 0, tenant: tenants > 0,
     tiers: planned > 0 ? { basic: fb / planned, everyday: fe / planned, luxury: lux / planned, finery: fin / planned } : null,

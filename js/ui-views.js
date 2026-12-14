@@ -1146,13 +1146,13 @@ Object.assign(UI, {
     for (const t of POP_KEYS) {
       const n = E.popType[t];
       if (n < 1) continue;
-      const exp = SOL_EXPECT[POP_TYPES[t].strata];
+      const exp = classExpect(c, t);
       const sol = E.solType[t];
       h += `<tr data-tip="pop:${t}"><td>${POP_TYPES[t].name}</td><td>${fmtPop(n)}</td><td>${pct(n / c.pop, 1)}</td>
         <td style="color:${sol >= exp ? 'var(--good)' : sol < exp - 15 ? 'var(--bad)' : 'var(--warn)'}">${sol.toFixed(0)}${this.trendArrow(c, 'sol:' + t, sol, { goodUp: true })}</td>
         <td>${(v => v < 0 ? '−$' + -v : '$' + v)(Math.round(E.incType[t] * 1000))}</td><td>${t === 'peasants' ? '' : n > 0 ? pct(E.unempType[t] / n) + this.trendArrow(c, 'jobless:' + t, (E.unempType[t] || 0) / n * 100, { kind: 'pts', goodUp: false, min: 0.2 }) : ''}</td></tr>`;
     }
-    h += `</table><p class="small muted">Green: living as well as the class expects (lower ${SOL_EXPECT.lower}, middle ${SOL_EXPECT.middle}, upper ${SOL_EXPECT.upper}). Hover any class for its basket affordability and price squeezes.</p></div>`;
+    h += `</table><p class="small muted">Green: living as well as the class expects (lower ${Math.round(strataExpect(c, 'lower'))}, middle ${Math.round(strataExpect(c, 'middle'))}, upper ${Math.round(strataExpect(c, 'upper'))}; what a class expects follows the best it has known and seen). Hover any class for its basket affordability and price squeezes.</p></div>`;
     h += `<div class="card"><h3>By stratum</h3>${bar('Lower classes', E.strataSol.lower, { why: 'needs' })}${bar('Middle classes', E.strataSol.middle, { why: 'needs' })}${bar('Upper classes', E.strataSol.upper, { why: 'needs' })}</div>`;
     h += `<div class="card"><h3>Needs</h3><p class="small">Pops spend their income in order: <b>basic needs</b> (grain, fish or meat, clothes, coal or fuel), then <b>everyday goods</b> (more food and clothes, furniture, appliances, fuel), then <b>luxuries</b>. Whatever is left is saved; capitalists and landowners invest their savings. Hunger shrinks the population; comfort grows it.</p></div>`;
     h += `<div class="card"><h3>Class politics</h3><p class="small">Weighted by wealth and influence, the classes pull public opinion toward <b>${ideologyText(E.popIdeo)}</b>. Poverty radicalizes: miserable pops drift left and toward strongmen, while literacy makes people more liberal.</p></div>`;

@@ -427,7 +427,7 @@ function householdView(game, f) {
     head: who(f.head), spouse: f.wife ? who(f.wife) : null, kids: f.kids.map(who),
     idle: f.idle != null ? game.month - f.idle : null, slum: !!f.slum, reads: !!f.reads, hungry: !!f.fam, occupied: f.occ != null,
     inc: p && p.inc && !f.gone ? p.inc[f.t] || 0 : null, wealth: p && p.wealth && !f.gone ? p.wealth[f.t] || 0 : null,
-    sol: p && p.sol && !f.gone ? p.sol[f.t] || 0 : null, expect: SOL_EXPECT[T.strata],
+    sol: p && p.sol && !f.gone ? p.sol[f.t] || 0 : null, expect: Math.round(p && game.countries[p.owner] ? classExpect(game.countries[p.owner], f.t) : SOL_EXPECT[T.strata]),
     since: f.since, gone: f.gone || null, lines: f.lines,
   };
 }

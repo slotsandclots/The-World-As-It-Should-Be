@@ -9,6 +9,24 @@
 
 const PS_TIER_COLORS = { basic: '#c9a45a', everyday: '#7fae5a', luxury: '#b48ad0', finery: '#8e5fb0', saved: '#5b8cc8', borrowed: '#e2705f' };
 
+// What a class has lived through (lived.js): what it expects and why, and how its politics have moved. Empty
+// when nothing is remembered (the drift switched off).
+function psLivedHtml(g, L) {
+  const V = L.lived;
+  if (!V) return '';
+  const year = m => startYearOf(g) + Math.floor(m / RHYTHM.YEAR);
+  const why = [];
+  if (V.gain != null && Math.abs(V.gain) >= 1) why.push(`the best they have known and seen has ${V.gain > 0 ? 'risen' : 'fallen'} ${Math.abs(V.gain).toFixed(0)} points since ${year(V.since)}`);
+  if (V.abroad != null && V.abroad >= 1) why.push(`their neighbours and kin abroad live ${V.abroad.toFixed(0)} points better`);
+  const d = V.expect - V.norm;
+  const exp = `Expect ${V.expect.toFixed(0)}${Math.abs(d) >= 1 ? ` <span class="muted">(${d > 0 ? 'up' : 'down'} from ${V.norm})</span>` : ''}`;
+  const lean = V.lean ? `; since they started, ${esc(V.lean)}` : '';
+  // What they hold against the regime in power (gone when the regime changes).
+  const blame = V.blame >= 0.05 ? `; they ${V.blame >= 0.4 ? 'blame' : 'hold a grudge against'} the regime in power` : '';
+  const marks = V.marks.length ? ` <span class="muted">(remembering ${V.marks.map(m => `${esc(m.text)}, ${year(m.m)}`).join('; ')})</span>` : '';
+  return `<div class="small ps-lived" title="What they expect follows the best they have known and what they see abroad; their politics drift with what happened to them, and fade as a generation ages out. What they blame the regime in power for fades in a few years, and is gone when the regime changes.">${exp}${why.length ? `: ${why.join(', ')}` : ''}${lean}${blame}.${marks}</div>`;
+}
+
 Object.assign(UI, {
   openPeopleScreen() {
     if (typeof Workspace === 'undefined') { this.tab = 'pops'; this.renderTab(); return; }
@@ -171,6 +189,7 @@ Object.assign(UI, {
       h += `<div class="ps-card" data-tip="pop:${L.t}">
         <div class="ps-card-head"><b>${esc(L.name)}</b><span class="muted">${fmtPop(L.N)} · ${pct(L.share, L.share < 0.1 ? 1 : 0)}</span></div>
         <div class="ps-mood" title="Living standard ${L.sol.toFixed(0)}; the class expects ${L.expect}"><span class="ps-mood-track"><i style="width:${Math.min(100, L.sol).toFixed(0)}%" class="${mood < -5 ? 'bad' : mood > 5 ? 'good' : ''}"></i><b style="left:${L.expect}%"></b></span><span class="${mood < -5 ? 'bad' : mood > 5 ? 'good' : 'muted'} small">${mood < -15 ? 'struggling' : mood < -5 ? 'getting by badly' : mood > 15 ? 'thriving' : mood > 5 ? 'comfortable' : 'getting by'}</span></div>
+        ${psLivedHtml(g, L)}
         <div class="small">${esc(voiceCap(voiceA(L.one)))} ${L.t === 'peasants' ? 'lives on a harvest worth' : 'takes home'} <b>${voiceMoney(L.inc)}</b> a month${L.saved > inc * 0.02 ? `, puts by <span class="good">${voiceMoney(L.saved)}</span>` : L.saved < -inc * 0.02 ? `, spends <span class="bad">${voiceMoney(-L.saved)}</span> more than that` : ''}; savings ${voiceMoney(L.wealth)} a head.</div>
         <div class="ps-spend">${seg('basic', tierCost.basic, 'Basic needs: food, clothes, fuel')}${seg('everyday', tierCost.everyday, 'Everyday goods: more food and clothes, furniture, appliances, fuel')}${seg('luxury', tierCost.luxury, 'Comforts: appliances, furniture, good clothes, books')}${seg('finery', tierCost.finery, 'Finery: jewels, silver, fine tailoring, motor cars')}${seg(L.saved >= 0 ? 'saved' : 'borrowed', Math.abs(L.saved), L.saved >= 0 ? 'Saved' : 'Spent from savings')}</div>
         <div class="small ps-goods">${top.map(x => `<span title="${esc(x.name)}: ${pct(x.ratio)} of its usual price${x.met < 0.95 ? `, ${pct(x.met)} of demand met` : ''}" class="${x.ratio > 1.35 || x.met < 0.9 ? 'bad' : ''}">${esc(x.name)} ${voiceMoney(x.cost)}</span>`).join('')}</div>

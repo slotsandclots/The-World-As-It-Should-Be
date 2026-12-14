@@ -54,7 +54,7 @@ function gsLeanings(c, voters) {
     const N = E.popType[t] || 0;
     if (N <= 0) continue;
     const T = POP_TYPES[t], w = useFw ? N * fw[T.strata] : N;
-    const e = (T.econ - lit * 0.1) * 0.5 + c.ideo.econ * 0.5, au = (T.auth - lit * 0.35) * 0.5 + c.ideo.auth * 0.5;
+    const lean = classLean(c, t), e = (lean.econ - lit * 0.1) * 0.5 + c.ideo.econ * 0.5, au = (lean.auth - lit * 0.35) * 0.5 + c.ideo.auth * 0.5;
     const raw = parties.map(p => Math.exp(-((p.econ - e) ** 2 + (p.auth - au) ** 2) / 0.3) + 0.02), s = raw.reduce((a, b) => a + b, 0);
     raw.forEach((v, i) => { tot[i] += w * v / s; });
   }
