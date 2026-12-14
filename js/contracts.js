@@ -17,7 +17,7 @@
 // gets fewer rifles or less steel for its budget, and the money goes to the firm's cash, less the bribe,
 // which goes into the official's pocket (ch.wealth, as the court's skimming does: an anti-corruption drive
 // takes it back) or the clerks' savings. Every bribe is recorded (c.ctrDeals while it runs, c.bribes after),
-// for the scandals that come with the failures-and-scandals step.
+// and counts in the firm's secret (f.bribes) that a scandal can bring out (tycoonpower.js).
 //
 // Firms lobby on budget bills too, not only on law bills. Each firm weighs the bill before the house by what
 // each line does to its profit: a spending line by its contracts on that line (an arms maker for the army,
@@ -283,6 +283,8 @@ function payGraft(game, c, pot) {
       if (ch) ch.wealth = (ch.wealth || 0) + b / 1e6;
       else if (!(spendAmong(cap && cap.owner === c.id ? [cap] : [], b / 1e6, ['officials']) > 0)) E.investPool += b;
       d.paid += b; d.kept += a - b;
+      // A bribe is a secret that can come out (tycoonpower.js, scandals), as a law's bribes are (firmLobby).
+      f.bribes = (f.bribes || 0) + b;
       bribes += b; prem += a; left -= a;
     }
     if (left > 1e-9) { E.investPool += left; lost += left; }
@@ -369,6 +371,8 @@ function firmBudgetLobby(game, c, F) {
     if (amt <= 0) continue;
     f.cash -= amt;
     f.lobbied = (f.lobbied || 0) + amt;
+    // Where no free parliament decides, it is bribery: a secret that can come out (scandals), as on a law.
+    if (!free) f.bribes = (f.bribes || 0) + amt;
     if (V.v > 0) L.for += amt; else L.against += amt;
     L.by[f.id] = (L.by[f.id] || 0) + (V.v > 0 ? amt : -amt);
     L.line[f.id] = topBudgetLine(V.parts);

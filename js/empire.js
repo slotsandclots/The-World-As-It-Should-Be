@@ -226,6 +226,10 @@ function resetNation(game, N, gov, patron) {
   N.prevGov = null;
   N.monthsInRegime = 0;
   N.allies = []; N.trade = []; N.mods = []; N.flags = {};
+  // Nor the old state's embargoes, its own or those on it (the month drops them for the dead, tickEmbargoes, but a
+  // state annexed and restored before the month turns would keep them). Its partners already dropped its trade
+  // agreements and alliances when it died (eliminateCountry).
+  if (game.embargoes) game.embargoes = game.embargoes.filter(e => e.by !== N.id && e.on !== N.id);
   N.infamy = 0; N.warExhaustion = 0; N.warMomentum = 0; N.emergency = false;
   N.overlord = null; N.subjectType = null; N.integration = null; N.liberty = 0;
   N.policy = defaultPolicy(gov);
@@ -242,8 +246,9 @@ function resetNation(game, N, gov, patron) {
   // and its border stance toward refugees (regimes.js, regimebid.js, removal.js, houses.js, refugees.js).
   N.fyp = null; N.fypResult = null; N.regimeBid = null; N.lastRegimeTry = null; N.removalAt = null; N.reform = null;
   // Nor its budget: a bill put before the old state fell, its draft and votes (budgetbill.js), and the contracts its
-  // ministers signed (contracts.js).
-  N.budgetBill = null; N.budgetDraft = null; N.budgetLaw = null; N.budgetLostVote = null; N.budgetFailed = null; N.ctrDeals = null;
+  // ministers signed, the premiums they carry and the bribes on record (contracts.js).
+  N.budgetBill = null; N.budgetDraft = null; N.budgetLaw = null; N.budgetLostVote = null; N.budgetFailed = null; N.ctrDeals = null; N.bribes = null;
+  if (N.econ) { N.econ.graft = null; N.econ.graftPot = null; N.econ.ctrBuy = null; }
   N.regency = null; N.coupProofMonths = 0; N.juntaPromise = gov === 'junta' ? 72 : null; N.crownPop = gov === 'constMonarchy' ? 60 : null;
   delete N.refugeeStance; delete N.refugeeStanceUntil; delete N.refugeeStancePrev; delete N.refHome;
   // A reborn nation starts its payments afresh: reserves are re-seeded from its new economy (payments.js).
