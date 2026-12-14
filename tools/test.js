@@ -11767,7 +11767,7 @@ test('peace treaties with written terms: goods, open ports, a demilitarized bord
       }
     }
     const A = pick.a, B = pick.b, good = pick.kinds.length ? pick.kinds[0].g : null;
-    // Two reloaded twins: one signs the peace, the other does not.
+    // Two reloaded twins: one signs the peace with open ports, the other the same peace without them.
     const save = serializeGame(g);
     const g1 = deserializeGame(save), g2 = deserializeGame(save);
     g1.player = -1; g2.player = -1;
@@ -11785,9 +11785,12 @@ test('peace treaties with written terms: goods, open ports, a demilitarized bord
     const later = dmzDefense(Object.assign({}, g1, { month: g1.month + TREATY.DMZ_RAMP }), fake, dmzP, B);
     const other = dmzDefense(g1, fake, dmzP, A);
     const remembered = memoryItems(g1, A, B).some(x => x.t === 'peaceTerms');
-    for (let m = 0; m < 6; m++) { tick(g1); g1.pending.length = 0; tick(g2); g2.pending.length = 0; }
+    // The twin signs the same peace with its ports kept shut, so the two differ by the open ports alone; the
+    // loser's tariff is counted over the six months (one month's figure swings with the rest of its trade).
+    applyPeaceTerms(g2, A, B, { provinces: 1, reparations: true, inKind: good || undefined, ports: false, dmz: true, drafted: true });
+    let tariffWith = 0, tariffWithout = 0;
+    for (let m = 0; m < 6; m++) { tick(g1); g1.pending.length = 0; tick(g2); g2.pending.length = 0; tariffWith += g1.countries[B].econ.tariffRev; tariffWithout += g2.countries[B].econ.tariffRev; }
     const G = T.cl.find(cl => cl.k === 'goods');
-    const tariffWith = g1.countries[B].econ.tariffRev, tariffWithout = g2.countries[B].econ.tariffRev;
     const kept = deserializeGame(serializeGame(g1)).treaties.find(x => x.id === T.id);
     // Forgiven by a victor who plays: the reparations stop, and the loser remembers it kindly.
     const g3 = deserializeGame(serializeGame(g1));

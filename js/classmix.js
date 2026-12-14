@@ -255,10 +255,11 @@ function tickClassMix(game) {
 // ------------------------------------------------------------------ saves
 
 // A province's tables for a save: shares to five places.
-function classMixForSave(p) {
+function classMixForSave(p, exact) {
   const cm = p.cm;
   if (!cm) return undefined;
-  const r = x => Math.round(x * CLASS_MIX.DIGITS) / CLASS_MIX.DIGITS;
+  // An exact save (copyGame) keeps every share as it is, so the copy goes on as the game itself.
+  const r = exact ? (x => x) : (x => Math.round(x * CLASS_MIX.DIGITS) / CLASS_MIX.DIGITS);
   const tab = T => {
     if (!T) return undefined;
     const s = {};
@@ -266,7 +267,8 @@ function classMixForSave(p) {
     return { k: T.k.slice(), s };
   };
   const o = { cu: tab(cm.cu), fa: tab(cm.fa) };
-  if (cm.n) { o.n = {}; for (const t in cm.n) o.n[t] = Math.round(cm.n[t] * 10) / 10; }
+  if (cm.n) { o.n = {}; for (const t in cm.n) o.n[t] = exact ? cm.n[t] : Math.round(cm.n[t] * 10) / 10; }
+  if (exact) o.ex = 1;
   return o;
 }
 
@@ -274,8 +276,9 @@ function classMixForSave(p) {
 // province's mix.
 function classMixFromSave(p, e) {
   if (e && (e.cu || e.fa)) {
-    // Shares rounded to five places no longer sum to one: each row is made whole again.
-    for (const T of [e.cu, e.fa]) if (T && T.s) for (const t in T.s) {
+    // Shares rounded to five places no longer sum to one: each row is made whole again (an exact save's are as they were).
+    if (e.ex) delete e.ex;
+    else for (const T of [e.cu, e.fa]) if (T && T.s) for (const t in T.s) {
       const row = T.s[t].map(x => x > 0 ? x : 0);
       const sum = row.reduce((a, b) => a + b, 0);
       T.s[t] = sum > 0 ? row.map(x => x / sum) : row;
