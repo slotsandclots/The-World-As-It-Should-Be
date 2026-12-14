@@ -314,15 +314,29 @@ function migrateArms(game) {
         // Part of a works: the levels taken become a works of their own in the same province, the state's and the
         // firms' levels staying with the old one as far as it still has room for them.
         const nb = Object.assign({}, b, { t, level: k });
-        delete nb.own; delete nb.stateLvl;
+        delete nb.own; delete nb.stateLvl; delete nb.worn; delete nb.wornS;
+        // Its wear (economy.js, WEAR) is shared by levels: each works keeps no more wear than it has levels, and the
+        // state's part of it no more than the state's levels (only a save that already had wear would carry any here).
+        const worn = b.worn > 0 ? b.worn : 0, wornS = b.wornS > 0 ? b.wornS : 0, lv0 = b.level;
         b.level -= k;
         if (b.stateLvl > b.level) { nb.stateLvl = b.stateLvl - b.level; b.stateLvl = b.level; }
+        if (worn > 0) {
+          nb.worn = worn * k / lv0; b.worn = worn - nb.worn;
+          const sS = Math.min(wornS, b.stateLvl || 0, b.worn), nS = Math.min(wornS - sS, nb.stateLvl || 0, nb.worn);
+          b.wornS = sS > 1e-9 ? sS : undefined; nb.wornS = nS > 1e-9 ? nS : undefined;
+          if (!(b.worn > 1e-9)) b.worn = undefined;
+          if (!(nb.worn > 1e-9)) nb.worn = undefined;
+        }
         if (b.own) {
           let over = Object.values(b.own).reduce((s, v) => s + v, 0) + (b.stateLvl || 0) - b.level;
           for (const id in b.own) { if (over <= 0) break; const x = Math.min(b.own[id], over); b.own[id] -= x; over -= x; (nb.own = nb.own || {})[id] = x; if (b.own[id] <= 0) delete b.own[id]; }
         }
         const same = p.buildings.find(x => x.t === t && (x.m || 0) === (nb.m || 0));
-        if (same && same !== b) { same.level += k; if (nb.stateLvl) same.stateLvl = (same.stateLvl || 0) + nb.stateLvl; if (nb.own) for (const id in nb.own) (same.own = same.own || {})[id] = (same.own[id] || 0) + nb.own[id]; }
+        if (same && same !== b) {
+          same.level += k; if (nb.stateLvl) same.stateLvl = (same.stateLvl || 0) + nb.stateLvl; if (nb.own) for (const id in nb.own) (same.own = same.own || {})[id] = (same.own[id] || 0) + nb.own[id];
+          if (nb.worn) same.worn = (same.worn || 0) + nb.worn;
+          if (nb.wornS) same.wornS = (same.wornS || 0) + nb.wornS;
+        }
         else p.buildings.push(nb);
       }
     };

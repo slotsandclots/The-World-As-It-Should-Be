@@ -584,7 +584,7 @@ function freightRoute(game, F, A, B, hb, era, year, portsOf, canalKey) {
   let best = null;
   if (isFinite(A.cost[hb])) {
     const railKm = A.rkm[hb], km = A.km[hb];
-    best = { mode: railKm >= km / 2 ? 'rail' : 'road', km, days: A.days[hb], perTon: A.cost[hb], pa: -1, pb: -1, ch: [], seaKm: 0, landKm: km, railKm, roadKm: km - railKm };
+    best = { mode: railKm >= km / 2 ? 'rail' : 'road', km, days: A.days[hb], perTon: A.cost[hb], ha: A.from, hb, pa: -1, pb: -1, ch: [], seaKm: 0, landKm: km, railKm, roadKm: km - railKm };
   }
   const PA = portsOf(A), PB = portsOf(B);
   const key = canalKey != null ? canalKey : freightCanalKey(F, year);
@@ -606,7 +606,7 @@ function freightRoute(game, F, A, B, hb, era, year, portsOf, canalKey) {
       if (best && perTon >= best.perTon) continue;
       const landKm = A.km[pa] + B.km[pb], railKm = A.rkm[pa] + B.rkm[pb];
       best = { mode: 'sea', km: landKm + s.km, days: A.days[pa] + B.days[pb] + FREIGHT.PORT_DAYS[la] + FREIGHT.PORT_DAYS[lb] + s.km / era.seaKmd,
-        perTon, pa, pb, ch: s.ch, seaKm: s.km, landKm, railKm, roadKm: landKm - railKm };
+        perTon, ha: A.from, hb, pa, pb, ch: s.ch, seaKm: s.km, landKm, railKm, roadKm: landKm - railKm };
     }
   }
   return best;
@@ -672,7 +672,7 @@ function tickFreight(game) {
     if (!r) { tot.unrouted += P.v; tot.unroutedT += P.t; tot.unroutedPairs++; continue; }
     // Carriage at the carriers' own prices this month, as the market charges it; and who earns it.
     const perTon = freightPairTon(game, r, P.a, P.b, null, SEA), cost = (P.t * perTon) / 1e9;
-    const lane = { a: P.a, b: P.b, t: P.t, v: P.v, cost, goods: P.goods, mode: r.mode, km: r.km, days: r.days, perTon, pa: r.pa, pb: r.pb,
+    const lane = { a: P.a, b: P.b, t: P.t, v: P.v, cost, goods: P.goods, mode: r.mode, km: r.km, days: r.days, perTon, ha: r.ha, hb: r.hb, pa: r.pa, pb: r.pb,
       ch: r.ch, seaKm: r.seaKm, landKm: r.landKm, railKm: r.railKm, roadKm: r.roadKm, carriers: r.parts.map(x => x[0]) };
     if (r.seaKm > 0) lane.ships = freightShipsOn(SEA, r, P.a, P.b);
     for (const k of lane.ships || []) if (!lane.carriers.includes(k[0])) lane.carriers.push(k[0]);
@@ -718,19 +718,22 @@ function freightLane(game, a, b) {
 function freightLegs(game, lane) {
   const F = freightWorld(game), Fr = game._freight;
   if (!Fr || !lane) return null;
-  const key = Fr.m + ':' + lane.a + ':' + lane.b + ':' + lane.mode + ':' + lane.pa + ':' + lane.pb + ':' + (F.links && F.links.net.sig);
+  const key = Fr.m + ':' + lane.a + ':' + lane.b + ':' + lane.mode + ':' + lane.ha + ':' + lane.hb + ':' + lane.pa + ':' + lane.pb + ':' + (F.links && F.links.net.sig);
   F.legs = F.legs || new Map();
   if (F.legsMonth !== Fr.m) { F.legs.clear(); F.legsMonth = Fr.m; F.trees = new Map(); }
   if (F.legs.has(key)) return F.legs.get(key);
   const era = Fr.era, provs = game.world.provinces;
-  const treeOf = id => {
-    if (F.trees.has(id)) return F.trees.get(id);
-    const c = game.countries[id], h = c ? freightHub(game, c) : -1;
+  // Each end from the market the lane was carried from and to (its capital, or its biggest province while the capital
+  // was lost), as the month's freight found them: a capital lost or won back later in the month does not redraw a lane
+  // carried before it. (A lane without them, from before they were kept, is drawn from the markets of today.)
+  const treeOf = (id, hub) => {
+    const c = game.countries[id], h = hub != null && hub >= 0 ? hub : c ? freightHub(game, c) : -1;
+    if (F.trees.has(h)) return F.trees.get(h);
     const t = h >= 0 ? freightLandTree(game, F, h, era) : null;
-    F.trees.set(id, t);
+    F.trees.set(h, t);
     return t;
   };
-  const A = treeOf(lane.a), B = treeOf(lane.b);
+  const A = treeOf(lane.a, lane.ha), B = treeOf(lane.b, lane.hb);
   if (!A || !B) { F.legs.set(key, null); return null; }
   const { adj } = freightLinks(game, F);
   const net = F.links.net;

@@ -177,6 +177,7 @@ test('save and load round-trip', () => {
   // Wave 3 landed together (December 14, 2026): the state a save used to leave out (the save-drift fix), royal
   // matches, know-how spreading along ties, merchant fleets (a fleet and its yards per nation), colonies' ledgers,
   // war aims and peace treaties took this world to 9.61e5.
+  // Buildings that wear out (issue 354) add each worn works' wear, and what its owners weigh when they mend.
   assert(r.size < 9.9e5, 'save is too large for local storage: ' + r.size);
 });
 
@@ -4219,10 +4220,12 @@ test('merchant fleets (14o step 3): ships carry every sea leg, are paid their hi
     const built = p.econ.fleet.built - built0;
     // A blockade seizes and sinks the blockaded nation's ships; the blockader takes prizes.
     const big = worldFleets(g), on = big[0].id, by = al.find(c => c.id !== on && fleetPorts(g, c) > 0).id;
-    const h0 = g.countries[on].econ.fleet.hulls, s0 = (g.countries[by].econ.fleet || {}).seized || 0;
+    // What the blockade took is counted as the ships lost, not the change in hulls: a ship launched in the blockaded
+    // nation's yards the same month would hide part of it (how many are launched depends on the world's path).
+    const h0 = g.countries[on].econ.fleet.hulls, l0 = g.countries[on].econ.fleet.lost, s0 = (g.countries[by].econ.fleet || {}).seized || 0;
     g.blockades = [{ w: -1, by: [by], on, t: 0.8, m: g.month, land: [], via: [] }];
     tickFleets(g);
-    const lostOn = h0 - g.countries[on].econ.fleet.hulls, prize = g.countries[by].econ.fleet.seized - s0;
+    const lostOn = g.countries[on].econ.fleet.lost - l0, prize = g.countries[by].econ.fleet.seized - s0;
     g.blockades = [];
     const sv = deserializeGame(serializeGame(g));
     return { on: g.fleetsOn, own, carried, hulls, withShips, portless, portlessShips, earn, before, after, m1: S1.m, m2: S2.m, res: res.ok, havePort, pool0, pool1, tr0, tr1,
@@ -4479,7 +4482,11 @@ test('events audit: every event declares its kind, every option plays, and the s
   // three for answers with chance outcomes and new events. With the services' people in politics (14m step 3) the
   // staged world shifted and 314 pass: the boom's "Ride it" (no effect by design) and the contraband freighter's two
   // answers had counted only through incidental money changes in the staged month; no event changed. Real freight's
-  // carriage (14o step 2) leaves it at 314.
+  // carriage (14o step 2) leaves it at 314. With buildings wearing out (issue 354) the staged worlds shift again: the
+  // emergency's "Extend it another year" (it only schedules the next sitting, by design) no longer counts through
+  // incidental money changes, the impeachment vote is survived in all three worlds (a chance outcome), and no nation
+  // abroad happened to be researching our breakthrough, so licenses had no buyer; the audit now stages that buyer
+  // (techMastered, as for knowHow), which keeps it at 314.
   assert(S.realShare >= 314 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 314 of 321)`);
   for (const id of ['armsPlea', 'mediation', 'commonThreat', 'famineAid', 'tributeDemand', 'knowHow', 'scandalBreaks']) {
     const r = rows.find(x => x.id === id);
@@ -6144,6 +6151,9 @@ test('the mandate: a honeymoon after a victory, worn down by failed bills and ye
   const r = run(`(() => {
     const g = createGame('mandate1', { size: 'small', countries: 8 }); setPlayer(g, 0); const c = g.countries[0];
     for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    // The economy neither growing nor shrinking, so only the victory, the bills, the years and legitimacy count
+    // (a world whose economy shrinks in its first months takes up to 0.3 off the mandate, by design).
+    c.growthAvg = 0;
     c.mandateWin = g.month; c.billFails = []; c.legitimacy = 70;
     const fresh = mandateOf(g, c);
     c.mandateWin = g.month - 96; c.leader.since = g.month - 96; c.billFails = [g.month - 1, g.month - 3]; c.legitimacy = 30;
@@ -10136,7 +10146,13 @@ test('price controls (4c step 7): fixed prices hold in the shops, queues form, a
     // A copy of the same world without the controls, to compare against.
     const h = deserializeGame(serializeGame(g)), hc = h.countries[c.id];
     c.laws.prices = 'all';
-    for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; noTrust(g, c); tick(h); h.pending.length = 0; noTrust(h, hc); }
+    // No building wears in either world over the six months (issue 354): with every price fixed, owners' profits
+    // fall and they mend less, so fewer laborers go to the building sites, and the controlled world's own fishers
+    // or miners keep more hands than the copy's; that, not the fixed price, would decide which world is better served.
+    const rate0 = WEAR.RATE; WEAR.RATE = 0;
+    for (const w of [g, h]) for (const p of w.world.provinces) for (const b of p.buildings) { b.worn = undefined; b.wornS = undefined; }
+    try { for (let m = 0; m < 6; m++) { tick(g); g.pending.length = 0; noTrust(g, c); tick(h); h.pending.length = 0; noTrust(h, hc); } }
+    finally { WEAR.RATE = rate0; }
     const f0 = hc.econ.fulfill[k], d0 = hc.econ.D[k], d1 = E.D[k];
     const cap = priceCapOf(c, k), B = E.black && E.black[k], S = priceControlSummary(c);
     const shop = E.prices[k], free = E.pFree && E.pFree[k], f1 = E.fulfill[k];
@@ -11143,6 +11159,143 @@ test('power reaches homes, trams and railways (wave 2 brief 12): homes wired as 
   assert(r.litBefore >= 0.97 && r.fP < 0.9 && r.dark === 1 && r.after < r.before, 'when the stations cannot carry the load the homes go dark: ' + JSON.stringify(r));
   assert(r.news && r.report, 'the player hears of the blackouts, and the month\'s report says why: ' + JSON.stringify(r));
   assert(!r.bad.length, 'the world stays sane: ' + r.bad.join('; '));
+});
+
+test('buildings wear out (issue 354): owners mend what pays from real savings, the rest wears through and closes, and saves keep it', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('wear354', { size: 'small', countries: 8 }); setPlayer(g, 0); play(g, 24);
+    const A = g.countries.filter(c => c.alive);
+    // Two years on, buildings are worn and mended across the world, and the mending was paid for.
+    let mended = 0, worn = 0, levels = 0;
+    for (const c of A) mended += c.econ.repairY || 0;
+    for (const p of g.world.provinces) if (p.owner >= 0) for (const b of p.buildings) { levels += b.level; worn += b.worn || 0; }
+    // A controlled case: in a nation with private owners, two private works of three levels or more in one province.
+    const pick = b => b.level >= 3 && !(b.stateLvl > 0) && !b.own;
+    const c = A.find(x => ownersAllowed(x) && provincesOf(g, x.id).some(p => p.buildings.filter(pick).length >= 2));
+    const p = provincesOf(g, c.id).find(p => p.buildings.filter(pick).length >= 2), E = c.econ;
+    const [good, bad] = p.buildings.filter(pick);
+    E.subsidies = {}; E.newWait = { private: 0, state: 0 }; E.repairPaid = 0; p._repK = 0;
+    // Every other building of the nation as good as new, so only these two ask to be mended.
+    for (const q of provincesOf(g, c.id)) for (const b of q.buildings) { b.worn = undefined; b.wornS = undefined; }
+    // One earns a year all that mending it costs; the other earns its owners nothing.
+    const u = mendCost(c, p, good, false);
+    good.worn = 0.6; good.pf = u / 12; bad.worn = 0.6; bad.pf = 0;
+    E.investPool = 1e9;
+    const pool0 = E.investPool;
+    mendBuildings(g, c, false);
+    const paid = pool0 - E.investPool, cost = 0.6 * u;
+    const mend = { paid, cost, goodWorn: good.worn || 0, badWorn: bad.worn, repairPaid: E.repairPaid, repK: p._repK };
+    // A named firm pays for its own levels from its cash, and the nation's savings are not touched.
+    const f = { id: 'wear-test', cash: 1e8, debt: 0, ch: { bizGoal: 'empire', traits: [] } };
+    c.firms = c.firms || []; c.firms.push(f);
+    good.own = { [f.id]: good.level }; good.worn = 0.5;
+    const poolF = E.investPool, costF = 0.5 * mendCost(c, p, good, false);
+    mendBuildings(g, c, false);
+    const firm = { cashPaid: 1e8 - f.cash, costF, poolMoved: poolF - E.investPool, worn: good.worn || 0 };
+    // ... and, a firm with the appetite to borrow (an empire builder), borrows from the savings what its cash cannot
+    // pay, as far as its profit would carry the loan.
+    f.cash = 0; f.profitY = 1e9; good.worn = 0.5;
+    const poolL = E.investPool;
+    mendBuildings(g, c, false);
+    firm.lent = poolL - E.investPool; firm.debt = f.debt;
+    // A firm whose profit cannot carry the loan does not borrow to mend: its level is left worn.
+    f.cash = 0; f.debt = 0; f.profitY = 0; good.worn = 0.5;
+    const poolN = E.investPool;
+    mendBuildings(g, c, false);
+    firm.noCredit = { lent: poolN - E.investPool, debt: f.debt, worn: good.worn };
+    // Nor does a timid firm, which borrows for nothing (firms.js), however much it earns.
+    f.cash = 0; f.debt = 0; f.profitY = 1e9; f.ch = { bizGoal: 'dynasty', traits: ['cautious'] }; good.worn = 0.5;
+    const poolT = E.investPool;
+    mendBuildings(g, c, false);
+    firm.timid = { lent: poolT - E.investPool, debt: f.debt, worn: good.worn };
+    c.firms = c.firms.filter(x => x !== f); delete good.own;
+    // The one that earns nothing is left to wear: worn through, a level closes and its hands go with it.
+    bad.worn = 0.995; const lv0 = bad.level, closed0 = g.stats.wornClosed || 0;
+    wearBuildings(g, c);
+    const close = { lv0, lv1: bad.level, closed: (g.stats.wornClosed || 0) - closed0, cap: bad.active <= wornCap(bad) + 1e-9, worn: bad.worn };
+    // A level closed for another reason (two years idle, a bankruptcy, a flood) is the most worn, and takes its wear
+    // with it: what is left never counts more wear than it has levels (the unfinished draft's NaN: a works worn past
+    // its levels bought a negative amount of its input).
+    const sh = { t: bad.t, level: 3, worn: 2.5, active: 1 };
+    sh.level--; shedWear(sh, 1);
+    const shed = { worn: sh.worn, cap: wornCap(sh) };
+    // Mending is construction next month: it buys materials and hires hands on the sites.
+    const rp = E.repairPaid;
+    const before = E.construction;
+    tickProduction(g, false);
+    const built = E.construction;
+    let other = 0; for (const pr of E.projects) other += pr.cost / ECON.BUILD_MONTHS; if (E.retools) for (const x of E.retools) other += rateOf(x.paid || 0); if (E.lines && E.lines.length) other += lineSpend(E); other += E.housingSpend || 0;
+    // Saves keep the wear; a save from before it loads with every building as good as new, and plays on.
+    bad.worn = 0.4; bad.wornS = undefined;
+    // Read through readSave (the compact save form), so the old save below is written the way older games wrote it.
+    const d = readSave(serializeGame(g));
+    const h = deserializeGame(serializeGame(g));
+    const kept = h.world.provinces[p.id].buildings.find(b => b.t === bad.t).worn;
+    for (const e of d.provEcon) { delete e.wo; delete e.ws; for (const b of e.b) { delete b.wo; delete b.ws; } }
+    for (const x of d.countries) if (x.econ) { delete x.econ.repairPaid; delete x.econ.repairY; delete x.econ.newWait; delete x.econ.wornClosed; }
+    const old = deserializeGame(JSON.stringify(d));
+    const fresh = old.world.provinces.every(q => q.buildings.every(b => !(b.worn > 0)));
+    play(old, 12);
+    let oldWorn = 0; for (const q of old.world.provinces) if (q.owner >= 0) for (const b of q.buildings) oldWorn += b.worn || 0;
+    return { mended, worn, levels, mend, firm, close, shed, rp, repairs: built - other, kept, fresh, oldWorn, bad: __sane(old) };
+  })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  assert(r.mended > 0, 'nations mend their buildings: ' + r.mended);
+  assert(r.worn > 0 && r.worn < r.levels * 0.05, 'buildings wear slowly, and most wear is mended: ' + r.worn + ' of ' + r.levels + ' levels');
+  assert(Math.abs(r.mend.paid - r.mend.cost) < r.mend.cost * 1e-9 && r.mend.goodWorn === 0, 'a works that pays is mended in full, paid from the owners\' savings: ' + JSON.stringify(r.mend));
+  assert(r.mend.badWorn === 0.6, 'a works that earns its owners nothing is not mended');
+  assert(Math.abs(r.mend.repairPaid - r.mend.paid) < 1e-6 && r.mend.repK > 0, 'what is paid is counted as the month\'s mending, on the province\'s building sites');
+  assert(Math.abs(r.firm.cashPaid - r.firm.costF) < r.firm.costF * 1e-9 && Math.abs(r.firm.poolMoved) < 1e-6 && r.firm.worn === 0, 'a named firm pays for its own levels from its cash: ' + JSON.stringify(r.firm));
+  assert(Math.abs(r.firm.lent - r.firm.costF) < r.firm.costF * 1e-9 && Math.abs(r.firm.debt - r.firm.costF) < r.firm.costF * 1e-9, 'a firm without cash borrows from the nation\'s savings: ' + JSON.stringify(r.firm));
+  assert(Math.abs(r.firm.noCredit.lent) < 1e-6 && r.firm.noCredit.debt === 0 && r.firm.noCredit.worn === 0.5, 'a firm whose profit cannot carry the loan does not borrow to mend: ' + JSON.stringify(r.firm));
+  assert(Math.abs(r.firm.timid.lent) < 1e-6 && r.firm.timid.debt === 0 && r.firm.timid.worn === 0.5, 'a timid firm does not borrow to mend: ' + JSON.stringify(r.firm));
+  assert(r.close.lv1 === r.close.lv0 - 1 && r.close.closed === 1 && r.close.cap, 'a level worn through closes, and a worn works runs only what stands: ' + JSON.stringify(r.close));
+  assert(r.shed.worn === 1.5 && Math.abs(r.shed.cap - 0.25) < 1e-9, 'a level that closes for another reason takes its wear with it: ' + JSON.stringify(r.shed));
+  assert(Math.abs(r.repairs - r.rp) < Math.max(1, r.rp * 1e-6), 'last month\'s mending is construction this month: ' + r.repairs + ' vs ' + r.rp);
+  assert(Math.abs(r.kept - 0.4) < 1e-4, 'saves keep the wear: ' + r.kept);
+  assert(r.fresh && r.oldWorn > 0, 'a save from before buildings wore out loads as good as new, and wears from there');
+});
+
+test('idle savings (issue 354): throughput scales with GDP, private bar follows cost of capital, and excess pool pays out to spending', () => {
+  const r = run(`(() => {
+    const g = createGame('idle354', { size: 'small', countries: 8 });
+    for (let i = 0; i < 6; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && ownersAllowed(x) && privateOwnersAllowed(x));
+    const E = c.econ;
+    // 1. Private hurdle follows real rate + risk and falls as idle savings pile up.
+    E.rate = 0.06; E.piE = perYear(0.02); E.conf = 1; E.bankCrisis = 0; E.investPool = 0;
+    const barCalm = privateInvestBar(c);
+    E.conf = 0.5; E.bankCrisis = 6;
+    const barStress = privateInvestBar(c);
+    E.conf = 1; E.bankCrisis = 0;
+    const y = yearlyOf(E.gdpM || 1e7);
+    E.investPool = y * 0.20;
+    const barGlut = privateInvestBar(c);
+    // 2. Idle pool factor rises above BUFFER and reaches 1 past BUFFER + SPAN.
+    E.investPool = y * 0.02; const fLow = idlePoolFactor(E);
+    E.investPool = y * 0.30; const fHigh = idlePoolFactor(E);
+    // 3. Large economies can build more than 12 levels/month when savings and profitable prospects exist.
+    E.gdpM = 1e7; // ~120M/yr -> maxTries = 40
+    E.investPool = 1e9;
+    const n0 = E.projects.length;
+    invest(g, c, 'private');
+    const built = E.projects.length - n0;
+    // 4. Excess pool pays a dividend to owners and lowers reinvestment without breaking sanity.
+    E.investPool = yearlyOf(E.gdpM) * 0.30;
+    const pool0 = E.investPool;
+    tickProduction(g, false);
+    tickAccounts(g, false);
+    const divPC = E._poolDivPC || 0;
+    const poolDrop = pool0 - E.investPool;
+    return { barCalm, barStress, barGlut, fLow, fHigh, built, divPC, poolDrop, bad: __sane(g) };
+  })()`);
+  assert(r.bad.length === 0, r.bad.join('; '));
+  assert(r.barStress > r.barCalm, 'risk/crisis raises private hurdle: ' + r.barStress + ' vs ' + r.barCalm);
+  assert(r.barGlut < r.barCalm, 'idle savings glut lowers private hurdle: ' + r.barGlut + ' vs ' + r.barCalm);
+  assert(r.fLow === 0 && r.fHigh === 1, 'idlePoolFactor ramps from 0 below buffer to 1 at glut: ' + r.fLow + ', ' + r.fHigh);
+  assert(r.built > 12, 'large economy builds more than the old 12-level/month cap: ' + r.built);
+  assert(r.divPC > 0 && r.poolDrop > 0, 'excess idle pool pays a real dividend to owners: ' + JSON.stringify({ divPC: r.divPC, poolDrop: r.poolDrop }));
 });
 
 test('the railway map: one network for 2D and 3D, joining only railed provinces, over land and around the heights', () => {

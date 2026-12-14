@@ -2631,6 +2631,23 @@ function provsHeldForSave(game) {
   return Object.keys(out).length ? out : undefined;
 }
 
+// A province's buildings' wear (b.worn or b.wornS) for the save, in the order of its buildings, or nothing where none is
+// worn. A normal save keeps it to four places (a ten-thousandth of a level; it is most of a save's growth from wear),
+// an exact save as it is.
+function wearForSave(p, k, exact) {
+  let any = false;
+  for (const b of p.buildings) if (b[k] > 0) { any = true; break; }
+  return any ? p.buildings.map(b => !(b[k] > 0) ? 0 : exact ? b[k] : Math.round(b[k] * 1e4) / 1e4) : undefined;
+}
+
+// What each of a province's buildings has earned its owners a working level (b.pf), in the order of its buildings
+// (null where none is known yet), or nothing where it is not wanted or none is known. A normal save keeps three
+// digits (it is weighed against the cost of mending, not summed), an exact save all of them.
+function pfForSave(p, want, exact) {
+  if (!want || !p.buildings.some(b => b.pf != null)) return undefined;
+  return p.buildings.map(b => b.pf == null ? null : exact ? b.pf : +b.pf.toPrecision(3));
+}
+
 // A nation's running tallies, added to through the year or the quarter and read when it ends (migration, the dead
 // on the roads and at closed borders, the war dead, the year's refugees): kept on the nation as _keys (left out of the news and screens'
 // copies), and saved here so that a game loaded mid-year closes its year on the same counts. The minority's share and
@@ -2657,7 +2674,7 @@ function serializeGame(game, opts) {
     countries: game.countries, wars: game.wars, log: game.log.slice(-300), player: game.player,
     nextWarId: game.nextWarId, truces: game.truces, rng: game.rng.getState(),
     owners: game.world.provinces.map(p => p.owner),
-    provEcon: game.world.provinces.map(p => ({
+    provEcon: game.world.provinces.map(p => { const own = p.owner >= 0 && game.countries[p.owner] && ownersAllowed(game.countries[p.owner]), exact = !!(opts && opts.exact); return {
       pops: p.pops, inc: p.inc, sol: p.sol, wealth: p.wealth, lit: p.lit, res: p.res,
       b: p.buildings.map(buildingForSave),
       conq: p.conquered || undefined, dp: p.deep || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
@@ -2677,7 +2694,14 @@ function serializeGame(game, opts) {
       gv: p.grievance == null ? undefined : p.grievance, ex: p.excl == null ? undefined : [p.excl, p.voteExcl || 0],
       // The control held over the last year and its causes (control.js), which the map's "slipping" marks read.
       cw: p._ctlWas == null ? undefined : [p._ctlWas, p._ctlWasOwner, p._ctlWasWhy || null],
-    })),
+      // Buildings that wear out (economy.js, WEAR): each works' wear and the state's part of it, in the order of b
+      // (a list only where some works is worn, kept apart from b so the works that are not cost nothing).
+      wo: wearForSave(p, 'worn', exact), ws: wearForSave(p, 'wornS', exact),
+      // What a working level has earned its owners over the months (b.pf), which they weigh when they decide whether
+      // mending pays, and last month's mending sites (p._repK), whose laborers this month hires: kept so a loaded game
+      // mends as the saved one would. A normal save keeps pf only where private owners can mend on it.
+      pf: pfForSave(p, own || exact, exact), rk: p._repK || undefined,
+    }; }),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
@@ -2802,9 +2826,18 @@ function deserializeGame(str) {
       delete b.vs;
       if (b.pv != null) b.pva = b.pv;
       delete b.pv;
+      // Buildings that wear out (economy.js, WEAR), from a save that kept a building as an object: its wear.
+      if (b.wo) b.worn = b.wo;
+      if (b.ws) b.wornS = b.ws;
+      delete b.wo; delete b.ws;
       if (b.wb != null && b.va != null) { if (b.vaS == null) b.vaS = b.va; if (b.sq == null) b.sq = b.va > 0 ? b.wb / b.va : 0; }
       return b;
     });
+    // Buildings that wear out (economy.js, WEAR): a save from before them has every building as good as new.
+    if (e.wo) p.buildings.forEach((b, j) => { if (e.wo[j] > 0) b.worn = e.wo[j]; });
+    if (e.ws) p.buildings.forEach((b, j) => { if (e.ws[j] > 0) b.wornS = e.ws[j]; });
+    if (e.pf) p.buildings.forEach((b, j) => { if (e.pf[j] != null) b.pf = e.pf[j]; });
+    if (e.rk) p._repK = e.rk;
     p.conquered = e.conq || null;
     if (e.dp) p.deep = e.dp;
     p.occ = e.occ == null ? undefined : e.occ;

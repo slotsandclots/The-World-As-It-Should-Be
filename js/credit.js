@@ -141,7 +141,7 @@ function bankruptcies(game, c, share) {
   let levels = all.reduce((s, b) => s + b.level, 0) * share, closed = 0;
   const hit = {};
   const close = (b, fid) => {
-    b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); levels--; closed++;
+    b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); if (typeof shedWear === 'function') shedWear(b, 1); levels--; closed++;
     if (fid == null || !b.own || !b.own[fid]) return;
     if (--b.own[fid] <= 0) delete b.own[fid];
     if (!Object.keys(b.own).length) delete b.own;
@@ -195,7 +195,7 @@ function closeBankCounters(game, c, share, why) {
       if (n <= 0) break;
       if (!(b.level > 0)) continue;
       const fid = levelOwnerFirm(b);
-      b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level);
+      b.level--; b.stateLvl = Math.min(b.stateLvl || 0, b.level); if (typeof shedWear === 'function') shedWear(b, 1);
       if (fid != null) { if (--b.own[fid] <= 0) delete b.own[fid]; if (!Object.keys(b.own).length) delete b.own; lost[fid] = (lost[fid] || 0) + 1; }
       n--; shut++; any = true;
     }
