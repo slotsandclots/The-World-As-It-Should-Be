@@ -532,9 +532,15 @@ function migrateGoods(game) {
     for (const P of provinces) { const h = hsum[P.id] / Math.max(1, cnt[P.id]); addNewResources(game, P, h); addWaterPower(game, P, h); }
   }
   const PRICE = { prices: 1, pprod: 1, pFree: 1, fulfill: 2, fulfillS: 2 };
+  // Only goods the save did not know (none in its world prices) are filled in. Other maps are filled one good at a
+  // time, the first time it is needed (goods in transit start with their lanes full, the usual unsold share starts
+  // at the first month's, goods landed and the state's pending purchases as they come): a good missing there is not
+  // yet begun, and a 0 put in for it would change what its first use does, so a loaded game would not go on as the
+  // one played through.
+  const known = new Set(Object.keys((game.worldMarket && game.worldMarket.prices) || {}));
   const fill = (o, key) => {
     if (!o || typeof o !== 'object' || Array.isArray(o) || !('grain' in o) || !('steel' in o)) return;
-    for (const g of GOOD_KEYS) if (!(g in o)) o[g] = PRICE[key] === 1 ? GOODS[g].base : PRICE[key] === 2 ? 1 : 0;
+    for (const g of GOOD_KEYS) if (!(g in o) && !known.has(g)) o[g] = PRICE[key] === 1 ? GOODS[g].base : PRICE[key] === 2 ? 1 : 0;
   };
   const seed = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(NEW_GOODS[0] in c.econ.prices));
   const seedSvc = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(SERVICE_GOODS[0] in c.econ.prices));
@@ -2885,7 +2891,9 @@ function clearMarkets(game, alive) {
       const ex = E.exports[g] - r.exB, im = E.imports[g] - r.imB;
       const accR = accRArr[id], dealSh = dealShArr[id];
       // Goods bought abroad arrive after their days on the way; until then they are in transit (freight.js).
-      const avail = S - r.exB - ex + (FX ? freightArrive(FX, c, g, im + r.imB) : r.imB + im);
+      // Selling all it makes leaves nothing (S - exports can round to -1e-17; against a near-zero demand that was
+      // a fulfillment of -6e13).
+      const avail = Math.max(0, S - r.exB - ex + (FX ? freightArrive(FX, c, g, im + r.imB) : r.imB + im));
       E.fulfill[g] = D > 0 ? Math.min(1, avail / D) : 1;
       // Firms hold a few months of inputs in stock, so a short month dents output gradually.
       E.fulfillS = E.fulfillS || {};
@@ -3179,7 +3187,9 @@ function wireHomes(game, c, spare) {
 // outgrown the stations, or the stations lack the coal or oil to run (an embargo, a strike, a war).
 function blackouts(game, c) {
   const E = c.econ, f = E.fulfill && E.fulfill.power != null ? E.fulfill.power : 1;
-  if (!(E.D && E.D.power > 0) || !(E.homeWired > 0 || E.dark)) return;
+  // No load at all (the works shut, the homes unwired): nothing can be dark, so a blackout cannot linger.
+  if (!(E.D && E.D.power > 0)) { E.dark = 0; return; }
+  if (!(E.homeWired > 0 || E.dark)) return;
   if (!E.dark && f < HOME_POWER.DARK) {
     E.dark = 1;
     if (c.id === game.player) {
