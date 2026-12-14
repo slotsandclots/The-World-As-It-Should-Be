@@ -2131,6 +2131,42 @@ Object.assign(UI, {
     return h;
   },
 
+  // Where a technology is coming from, or came from (techspread.js): the machines, migrants and students that carry it.
+  techOriginLine(c, g, id, done) {
+    if (typeof spreadOrigin !== 'function') return '';
+    const R = c.research, cost = TECHS[id].cost;
+    const name = x => esc(spreadPhrase(g, x));
+    if (done) {
+      const O = R.origin && R.origin[id];
+      if (!O || !O.by.length) return '';
+      return `<div class="small muted">${O.own < 0.005 ? 'Learned wholly from abroad' : `${pct(1 - O.own)} learned from abroad`}: ${O.by.map(x => `${name(x)} (${pct(x[2])})`).join(', ')}.</div>`;
+    }
+    const banked = (R.learn && R.learn[id]) || 0, fr = R.from && R.from[id];
+    if (!fr || !(banked > 0 || id === R.current)) return '';
+    const by = Object.keys(fr).map(k => [+k.slice(2), k[0], fr[k]]).sort((a, b) => b[2] - a[2]).slice(0, 3);
+    if (!by.length) return '';
+    return `<div class="small muted">${id === R.current ? 'Know-how from abroad so far' : `Know-how banked from abroad: ${pct(Math.min(1, banked / cost))} of the cost`} (${by.map(x => name(x)).join(', ')})${id === R.current ? '' : '; our works adopt it on their own once it covers the cost'}.</div>`;
+  },
+
+  // Know-how from abroad: the ties that carry other nations' technology to us (techspread.js).
+  viewKnowHow(c, g) {
+    const R = spreadState(c), T = spreadTies(g, c), nm = id => esc(g.countries[id] ? g.countries[id].name : '?');
+    const rows = [];
+    const mach = [];
+    for (const f in T.mach) for (const id in T.mach[f]) if (T.mach[f][id] >= 0.01) mach.push([f, +id, T.mach[f][id]]);
+    mach.sort((a, b) => b[2] - a[2]);
+    if (mach.length) rows.push(`<div class="small" style="margin:3px 0"><b>Machines bought abroad:</b> ${mach.slice(0, 4).map(x => `${pct(Math.min(1, x[2]))} of our ${x[0].toLowerCase()} goods from ${nm(x[1])}`).join('; ')}.</div>`);
+    if (T.mig.length) rows.push(`<div class="small" style="margin:3px 0"><b>Skilled workers arrived last year:</b> ${T.mig.slice(0, 4).map(x => `${fmtPopPlain(x.n)} from ${nm(x.id)}`).join('; ')}.</div>`);
+    const st = Object.keys(T.students).map(id => [+id, T.students[id]]).sort((a, b) => b[1] - a[1]);
+    if (st.length) rows.push(`<div class="small" style="margin:3px 0"><b>Our students abroad:</b> ${st.map(x => `${fmtPopPlain(x[1])} at the universities of ${nm(x[0])}`).join('; ')}.</div>`);
+    if (T.alumni.length) rows.push(`<div class="small" style="margin:3px 0"><b>Graduates home from abroad:</b> ${T.alumni.slice(0, 4).map(x => `${fmtPopPlain(x.n)} from ${nm(x.id)} (${pct(x.share, 1)} of our graduates)`).join('; ')}.</div>`);
+    const now = R._in && R._in.pts > 0 && R.current ? `<p class="small">This month ${R._in.pts.toFixed(1)} points of ${esc(TECHS[R.current].name)} came from abroad.</p>` : '';
+    return `<div class="card"><h3>Know-how from abroad</h3>
+      <p class="small muted">Technology crosses borders only with what crosses them: machines bought from nations that know it, skilled workers who settle here, and students home from foreign universities. Their know-how is banked toward each technology we lack (${pct(spreadAbsorb(c))} is taken in, as far as our people can read). Our academy picks it up when it turns to that project; once the bank covers the cost, our works adopt it on their own. A technology kept secret travels in no machines.</p>
+      ${rows.join('') || '<p class="small muted">No ties bring know-how from abroad at the moment.</p>'}${now}
+      <label class="small"><input type="checkbox" data-act="studyabroad" ${R.study ? 'checked' : ''}> Send scholarship students to study abroad each September (the state pays their fees and keep to the host)</label></div>`;
+  },
+
   viewResearch(c, g) {
     const R = ensureResearch(c);
     const rate = researchRate(c);
@@ -2141,13 +2177,14 @@ Object.assign(UI, {
       <label class="small"><input type="checkbox" data-act="researchauto" ${R.auto ? 'checked' : ''}> Let the academy choose the next project when the queue is empty (by our government's tastes and our inventors' fields)</label>
       ${(R.queue || []).length ? `<h4>Research queue</h4>${R.queue.map((id, i) => `<div class="kv small"><span>${i + 1}. ${esc(TECHS[id].name)}${techAvailable(c, id) ? '' : ' <span class="muted">(waits for its prerequisites)</span>'}</span><span>${TECHS[id].cost} pts <a href="#" data-act="unqueueresearch" data-id="${id}" title="Remove from the queue">✕</a></span></div>`).join('')}` : ''}
       <p class="small muted">${rate.toFixed(1)} research points per month, from education spending, literacy (${pct(c.econ.literacy)}), the size of the economy${inventorBonus(c) > 0.005 ? ` and our inventors (+${pct(inventorBonus(c))}, see the Leader tab)` : ''}. Switching projects loses half the progress. ${R.done.length} of ${TECH_KEYS.length} technologies discovered.</p></div>`;
+    if (typeof spreadTies === 'function') h += this.viewKnowHow(c, g);
     for (const cat of TECH_CATS) {
       h += `<div class="card"><h3>${cat}</h3>`;
       for (const id of TECH_KEYS.filter(k => TECHS[k].cat === cat)) {
         const T = TECHS[id], done = R.done.includes(id), avail = techAvailable(c, id);
         const reqs = T.req.filter(r => !R.done.includes(r)).map(r => TECHS[r].name);
         h += `<div class="tech ${done ? 'done' : avail ? 'avail' : 'locked'}${R.current === id ? ' cur' : ''}"><div><b>${done ? '✓ ' : ''}${T.name}</b> <span class="small muted">${T.cost} pts</span><div class="small">${T.desc}</div>
-          ${reqs.length ? `<div class="small muted">Requires ${reqs.join(', ')}</div>` : ''}</div>
+          ${reqs.length ? `<div class="small muted">Requires ${reqs.join(', ')}</div>` : ''}${this.techOriginLine(c, g, id, done)}</div>
           <div>${avail ? `<button class="small ${R.current === id ? 'active' : ''}" data-act="research" data-id="${id}" ${R.current === id ? 'disabled' : ''}>${R.current === id ? 'In progress' : 'Research'}</button>` : ''}
           ${!done && R.current !== id ? `<button class="small" data-act="queueresearch" data-id="${id}" ${(R.queue || []).includes(id) ? 'disabled' : ''} title="Research it after the current project and the ones queued before it">${(R.queue || []).includes(id) ? 'Queued' : 'Queue'}</button>` : ''}</div></div>`;
       }
