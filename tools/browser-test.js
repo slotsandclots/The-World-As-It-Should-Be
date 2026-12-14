@@ -46,7 +46,14 @@ const { chromium } = require('playwright');
   // and coming back finds the shape picked before.
   {
     const groups = await page.$$eval('.setup-group-h', hs => hs.map(h => h.textContent));
-    if (groups.join('|') !== 'The map|The nations|The challenge') errors.push('The new-world settings should be grouped as map, nations, challenge: ' + groups.join('|'));
+    if (groups.join('|') !== 'The map|The nations|The start|The challenge') errors.push('The new-world settings should be grouped as map, nations, start, challenge: ' + groups.join('|'));
+    // The start (14d, the 1900 start): picking 1900 shows its end year and previews a 1900 world; 1950 goes back.
+    await page.click('[data-setup-era="1900"]');
+    await page.waitForFunction(() => App.game && App.game.startYear === 1900, null, { timeout: 90000 }).catch(() => {});
+    const era19 = await page.evaluate(() => ({ end: document.querySelector('#setup-end-year').textContent, year: App.game && App.game.startYear, endYear: App.game && App.game.endYear }));
+    if (era19.end !== '2000' || era19.year !== 1900 || era19.endYear !== 2000) errors.push('Picking 1900 should preview a 1900 world ending in 2000: ' + JSON.stringify(era19));
+    await page.click('[data-setup-era="1950"]');
+    await page.waitForFunction(() => App.game && App.game.startYear === 1950, null, { timeout: 90000 }).catch(() => {});
     await page.selectOption('#setup-model', 'archipelago');
     await page.click('[data-setup-kind=earth]');
     const earth = await page.evaluate(() => ({ model: document.querySelector('#setup-model').value, label: document.querySelector('#setup-model-lbl').textContent, n: document.querySelectorAll('#setup-model option').length }));
@@ -291,7 +298,7 @@ const { chromium } = require('playwright');
       c.unrest = 70;
       const gp = mine[0], free = P.find(p => p.owner < 0) || mine[mine.length - 1];
       c.colonies = { exp: [{ prov: free.id, by: 'land', from: gp.id, men: 900, men0: 1000, left: 1, landing: 3, killed: 0, civilians: 0, lost: 0, m: g.month - 1 }],
-        gar: { [gp.id]: { men: 500, m: g.month - 10, people: [], spirit: 0.5, killed: 4000, lost: 50, _month: 1500 } } };
+        gar: { [gp.id]: { men: 500, m: g.month - 10, people: [], spirit: 0.5, killed: 4000, lost: 50, seasonKilled: 1500 } } };
       MapLife.snap = null; MapLife.snapKey = '';
       UI.view.z = 6; UI.applyView();
       const kinds = new Set(), tips = [];
@@ -1640,6 +1647,30 @@ const { chromium } = require('playwright');
     });
     if (m.bad.length) errors.push('Music should sound in every era and mood, below clipping: ' + m.bad.join('; '));
     if (!/^(Playing .* on .*\(\d{4}\): .+\.|Music is off\.)$/.test(m.now)) errors.push('The settings should say what music plays and why: ' + m.now);
+  }
+
+  // Royal marriages (14c step 3): the House page lists who of the player's house is free to marry abroad and
+  // the candidates, and sends an envoy; the Diplomacy page offers the match too.
+  {
+    await page.evaluate(() => {
+      const g = App.game, P = g.countries[g.player];
+      const F = g.countries.find(c => c.alive && c.id !== P.id && !atWarWith(g, c.id, P.id));
+      for (const X of [P, F]) if (X.gov !== 'absMonarchy') changeGovernment(g, X, 'absMonarchy', 'coup');
+      ensureHouses(g); syncNation(g, P); syncNation(g, F); setRel(g, P.id, F.id, 60); setRel(g, F.id, P.id, 60);
+      const kid = (X, female, age) => { const h = royalHouseOf(g, X), R = personOfChar(g, X.leader), s = kinPerson(g, R.spouse) || makeSpouse(g, R, R.born); return birth(g, h, R.female ? s : R, R.female ? R : s, g.month - age * RHYTHM.YEAR, female); };
+      const a = kid(P, false, 23); kid(F, true, 21);
+      UI.houseMatchFor = a.id; UI.houseSel = null;
+    });
+    await openTab('house'); await drain();
+    const card = await page.evaluate(() => [...document.querySelectorAll('#tab-body .card h3')].some(h => h.textContent === 'Marriages and claims'));
+    if (!card) errors.push('The House page should show its marriages and claims');
+    const send = await page.$('#tab-body .house-cands [data-hpropose]:not([disabled])');
+    if (!send) errors.push('The House page should list candidates abroad for a member free to marry');
+    else {
+      await send.click(); await drain();
+      const sent = await page.evaluate(() => (App.game.kin.matches || []).some(M => M.a === App.game.player && M.st === 'asked'));
+      if (!sent) errors.push('Sending an envoy from the House page should put an offer of marriage abroad');
+    }
   }
 
   // Recorded music: a track listed for the mood plays in place of the generated score, and Settings says so.

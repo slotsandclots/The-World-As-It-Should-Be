@@ -438,17 +438,17 @@ function refugeeNews(game, flows) {
     const f = flows[k], c = f.c, h = f.h;
     // Every host is asked what to do with the first wave (stirrings.js); the player who is not asked is told.
     if (h && f.n + f.turned > 500 && (h.id === game.player || !f.persecuted)) {
-      const seen = (h._refFirst = h._refFirst || {})[c.id];
+      const seen = (h.refFirst = h.refFirst || {})[c.id];
       const asked = (seen == null || game.month - seen > 12) && !f.persecuted && typeof stirRefugees === 'function' && stirRefugees(game, h, c, f.n + f.turned);
       if (!asked && h.id === game.player && typeof notify === 'function' && (seen == null || game.month - seen > 12)) notify(game, 'Refugees at Our Border', `${fmtPopPlain(f.n + f.turned)} people ${f.persecuted ? 'fleeing persecution' : 'fleeing the fighting'} in ${c.name} have reached our border this month. Our border is ${REFUGEE_STANCES[f.stance].name.toLowerCase()}: ${REFUGEE_STANCES[f.stance].desc} The choice is on the Peoples tab.`);
-      h._refFirst[c.id] = game.month;
+      h.refFirst[c.id] = game.month;
     }
     const mine = c.id === game.player || (h && h.id === game.player);
-    const seen = (c._refNews && c._refNews[k]) || -99;
+    const seen = (c.refNews && c.refNews[k]) || -99;
     if (game.month - seen < 6) continue;
     const big = f.n + f.turned;
     if (big < (mine ? 2000 : 20000) || big < c.pop * (mine ? 0.0005 : 0.003)) continue;
-    (c._refNews = c._refNews || {})[k] = game.month;
+    (c.refNews = c.refNews || {})[k] = game.month;
     const S = REFUGEE_STANCES[f.stance];
     // A flight across a border big enough to be news is a record: taken in, or turned back at a closed border.
     if (h && typeof chronicle === 'function') chronicle(game, f.stance === 'close' ? 'borderClosed' : 'refugees', [c.id, h.id], clamp(big / Math.max(1, c.pop) * 50, 0.1, 1), { n: Math.round(f.n), turned: Math.round(f.turned), stance: f.stance, persecuted: !!f.persecuted });

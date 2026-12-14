@@ -47,7 +47,7 @@ const EMBARGO = {
   BLOCKADE_HOLD: 1.05, // ... and keeps it up while it still outweighs it by this much
   BLOCKADE_MAX: 0.9, // runners always get some through
   // Goods a government thinks worth denying a rival: fuel for its works, metal and arms for its army, its bread.
-  STRATEGIC: { oil: 1, fuel: 1, coal: 1, steel: 1, iron: 1, arms: 1, explosives: 1, chemicals: 1, tools: 1, grain: 1 },
+  STRATEGIC: { oil: 1, fuel: 1, coal: 1, steel: 1, iron: 1, smallArms: 1, ammunition: 1, artillery: 1, explosives: 1, chemicals: 1, tools: 1, grain: 1 },
 };
 
 function embargoList(game) { return game.embargoes || (game.embargoes = []); }
@@ -63,15 +63,16 @@ function embargoesOn(game, id) { return (game.embargoes || []).filter(e => e.on 
 // ------------------------------------------------------------------ sea power (until navies exist)
 // Navies are not modelled yet (Milestone 5). Until they are, a nation's strength at sea is read from what a navy
 // is built from and based at: its harbours and ports (the berths, yards and coaling stations warships need; port
-// levels it still holds), times the arms its state takes delivery of each month (guns and shells for the ships,
-// E.govQ.arms × what of it was delivered), times its technology (0.6 + 0.4√tech, as the army's). A side's sea
+// levels it still holds), times the guns and shells its army holds (arsenal.js; the ships would carry them), times its technology (0.6 + 0.4√tech, as the army's). A side's sea
 // power is the sum over its nations. So a great trading nation that arms outweighs a landlocked or unarmed one.
 function seaPower(game, c) {
   if (!c || !c.alive || !c.econ) return 0;
   let ports = 0;
   for (const p of game.world.provinces) if (p.owner === c.id && (p.port || 0) > 0 && (p.occ == null || p.occ === c.id)) ports += p.port;
   if (!ports) return 0;
-  const E = c.econ, arms = ((E.govQ && E.govQ.arms) || 0) * (E.fulfill && E.fulfill.arms != null ? E.fulfill.arms : 1);
+  // The guns and shells it holds (arsenal.js), at their base prices: what the ships would carry.
+  const E = c.econ, A = typeof arsenalOf === 'function' ? arsenalOf(c) : null;
+  const arms = A ? (A.artillery * GOODS.artillery.base + A.ammunition * GOODS.ammunition.base) / 1000 : 0;
   return ports * arms * (0.6 + 0.4 * Math.sqrt(Math.max(0, E.tech || 0)));
 }
 
@@ -357,7 +358,7 @@ function declareEmbargo(game, c, t, g, dir, asker) {
   logNews(game, dir === 'sell'
     ? `${c.name} embargoes ${name} to ${t.name}${asker != null ? `, joining ${game.countries[asker].name}` : ''}: its merchants may no longer sell it there.`
     : `${c.name} stops buying ${name} from ${t.name}${asker != null ? `, joining ${game.countries[asker].name}` : ''}.`, 'diplo', [c.id, t.id]);
-  if (t.id === game.player) notify(game, 'Embargo', `${formalName(c)} ${dir === 'sell' ? `will no longer sell us ${name}` : `will no longer buy our ${name}`}${v0 > 0 ? ` (about ${fmtMoney(v0)} of trade a month)` : ''}. ${dir === 'sell' ? 'Our buyers must find it elsewhere, at a higher price, or go without.' : 'Our producers must find other buyers.'} We will remember this.`);
+  if (t.id === game.player) notify(game, 'Embargo', `${formalName(c)} ${dir === 'sell' ? `will no longer sell us ${name}` : `will no longer buy our ${name}`}${v0 > 0 ? ` (about ${fmtFlow(v0)} of trade a month)` : ''}. ${dir === 'sell' ? 'Our buyers must find it elsewhere, at a higher price, or go without.' : 'Our producers must find other buyers.'} We will remember this.`);
   return e;
 }
 function liftEmbargo(game, c, t, g, dir) {
@@ -398,7 +399,7 @@ const TRADE_ACTIONS = registerActionTable('trade', [
     },
     run(game, c, x) {
       const e = declareEmbargo(game, c, x.t, x.g, 'sell');
-      return `Our ${GOODS[x.g].name.toLowerCase()} will no longer reach ${x.t.name}${e.v0 > 0 ? ` (about ${fmtMoney(e.v0)} of trade a month)` : ''}.`;
+      return `Our ${GOODS[x.g].name.toLowerCase()} will no longer reach ${x.t.name}${e.v0 > 0 ? ` (about ${fmtFlow(e.v0)} of trade a month)` : ''}.`;
     },
   },
   {

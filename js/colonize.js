@@ -54,7 +54,7 @@ const COLONIZE = {
   ARMY_SHARE: 0.35,      // the most of the army that can be abroad at once
   // Goods for one man and month (provisions, uniforms and tents, powder and shot, fuel), and for one man and
   // stretch of sea (a ship's timber and coal), in units of the goods, bought at the nation's prices.
-  SUPPLY: { grain: 0.02, cloth: 0.003, arms: 0.006, fuel: 0.002 },
+  SUPPLY: { grain: 0.02, cloth: 0.003, smallArms: 0.002, ammunition: 0.005, fuel: 0.002 },
   SHIPS: { timber: 0.01, fuel: 0.012 },
   UPKEEP: { land: 0.25, sea: 0.5 },   // a garrison's supplies a month beyond the army's own, as a share of SUPPLY
   MONTHS: { land: 1, sea: 2, per: 0.5, landing: 3 }, // the journey: a base, plus months per province-spacing; then the landing
@@ -125,9 +125,8 @@ function nativeShare(p, c) {
 
 // A soldier's weight in a fight: the nation's technology and arms, as in its army's strength (sim.js).
 function soldierWeight(c) {
-  const arms = c.econ ? c.econ.armsRatio : 1;
   const tech = c.econ ? c.econ.tech : c.tech;
-  return (0.6 + 0.4 * Math.sqrt(Math.max(0, tech || 0))) * (0.55 + 0.45 * Math.min(1.2, arms == null ? 1 : arms));
+  return (0.6 + 0.4 * Math.sqrt(Math.max(0, tech || 0))) * armsFactor(c);
 }
 
 // The warriors a province's people can put against an expedition, and their strength.
@@ -620,7 +619,7 @@ function fleeColony(game, c, p, g, n) {
   arriveWith(to, 'peasants', arrive, 0); to.pop += arrive;
   to.cult[f.cu] = (to.cult[f.cu] || 0) + arrive / Math.max(1, to.pop); to.cult = normShares(to.cult);
   g.fled = (g.fled || 0) + moved;
-  g._fled = (g._fled || 0) + moved;
+  g.seasonFled = (g.seasonFled || 0) + moved;
   if (game.stats) game.stats.colonyFled = (game.stats.colonyFled || 0) + moved;
   return moved;
 }
@@ -653,16 +652,16 @@ function runGarrisons(game, c) {
       countKilled(game, dead, true);
       g.killed += dead;
       g.spirit = clamp(g.spirit - 0.02 * clamp(odds, 0, 4) / 4, K.RESIST.SPIRIT_FLOOR, 1);
-      g._month = (g._month || 0) + dead;
+      g.seasonKilled = (g.seasonKilled || 0) + dead;
       fleeColony(game, c, p, g, K.FLEE * Math.max(0, dead - Math.min(fell, dead)));
     }
     g.spirit = Math.min(1, g.spirit + K.RESIST.SPIRIT * (p.grievance || 0));
     // A garrison with no men left holds nothing; the record stays while the land is still its people's.
     if (g.men < 1) { g.men = 0; if (p.core === c.id || !state) { delete C.gar[k]; continue; } }
     // A season's toll makes the news.
-    if (game.month % (RHYTHM.YEAR / 4) === 2 && (g._month || g._fled)) {
-      if (g._month >= (mine ? 200 : K.NOTICE * 5)) logNews(game, `${c.name}'s soldiers in ${p.name} burned villages in reprisal for raids: ${fmtPopPlain(g._month)} of the ${peoplesOf(game, p)} killed this season${g._fled >= 100 ? `, and ${fmtPopPlain(g._fled)} fled` : ''}.`, mine ? 'bad' : 'war', [c.id]);
-      g._month = 0; g._fled = 0;
+    if (game.month % (RHYTHM.YEAR / 4) === 2 && (g.seasonKilled || g.seasonFled)) {
+      if (g.seasonKilled >= (mine ? 200 : K.NOTICE * 5)) logNews(game, `${c.name}'s soldiers in ${p.name} burned villages in reprisal for raids: ${fmtPopPlain(g.seasonKilled)} of the ${peoplesOf(game, p)} killed this season${g.seasonFled >= 100 ? `, and ${fmtPopPlain(g.seasonFled)} fled` : ''}.`, mine ? 'bad' : 'war', [c.id]);
+      g.seasonKilled = 0; g.seasonFled = 0;
     }
   }
 }
@@ -717,7 +716,7 @@ function stepRising(game, c, p, g, S, state) {
   const join = clamp(K.JOIN * (died - fell), 0, Math.max(0, (S.natives - died) * K.WARRIORS * 1.5 - R.warriors));
   R.warriors += join; R.joined = (R.joined || 0) + join;
   countKilled(game, died, true);
-  g.killed += died; g._month = (g._month || 0) + died;
+  g.killed += died; g.seasonKilled = (g.seasonKilled || 0) + died;
   if (game.stats) game.stats.colonyRisingKilled = (game.stats.colonyRisingKilled || 0) + died;
   fleeColony(game, c, p, g, K.FLEE * (died - fell));
   // The garrison and the police are broken, or so outnumbered they cannot hold a village beyond their posts:

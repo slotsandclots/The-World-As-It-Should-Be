@@ -248,7 +248,7 @@ function factionLoyaltyParts(game, c, f) {
   } else if (f === 'business') {
     add('Base', 46);
     add('Economic system of regime', g.econ * 12);
-    const banCount = E && E.exportBans ? Object.keys(E.exportBans).filter(k => E.exportBans[k]).length : 0;
+    const banCount = E && E.exportBans ? banSlots(E.exportBans) : 0;
     if (banCount) add(`Export bans (${banCount})`, -banCount * 2);
     add(`Taxes on the rich (income tax ${Math.round(p.tax * paidTaxMult('upper', p) * 100)}%${p.landTax ? `, land ${Math.round(p.landTax * 100)}%` : ''})`, -(taxFelt(p, 'upper') - 0.25) * 80);
     add(`Infrastructure (${p.infrastructure.toFixed(1)}% GDP)`, (p.infrastructure - 3) * 2);
@@ -265,6 +265,7 @@ function factionLoyaltyParts(game, c, f) {
     add('The church\'s income against recent years', CL.purse);
     add(`The church's schools (${Math.round(((c.church && c.church.share) || 0) * 100)}% of pupils)`, CL.schools);
     add('Clergy living standard', ((E.solType && E.solType.clergy) || 50) * 0.12 - 6);
+    if (typeof consortFaithLoyalty === 'function') add('A consort of another faith at court', consortFaithLoyalty(game, c));
   } else if (f === 'intelligentsia') {
     add('Base', 28);
     { const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { intel: c.flags && c.flags.clericalSchools ? -6 : 0 }; add('Schools handed to the church', CL.intel); }

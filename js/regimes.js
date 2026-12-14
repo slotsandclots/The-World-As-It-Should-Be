@@ -29,9 +29,9 @@ const FIVE_YEAR_PLANS = {
     desc: 'Direct state investment into farms, plantations and ranches (+22% output in 5 years).',
   },
   defense: {
-    key: 'defense', name: 'Defense Mobilization Plan', goods: ['arms', 'fuel', 'steel'],
-    buildings: ['armsFactory', 'refinery', 'steelMill'], goal: 0.30, months: 60,
-    desc: 'Direct state investment into arms factories, refineries and steel mills (+30% output in 5 years).',
+    key: 'defense', name: 'Defense Mobilization Plan', goods: ['smallArms', 'ammunition', 'artillery', 'fuel', 'steel'],
+    buildings: ['armsFactory', 'munitionsWorks', 'gunFoundry', 'refinery', 'steelMill'], goal: 0.30, months: 60,
+    desc: 'Direct state investment into small arms works, munitions works, gun foundries, refineries and steel mills (+30% output in 5 years).',
   },
 };
 

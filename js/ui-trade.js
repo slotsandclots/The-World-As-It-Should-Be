@@ -25,7 +25,7 @@ Object.assign(UI, {
     const art = name => (/^[AEIOUaeiou]/.test(name) ? 'an ' : 'a ') + name;
     if (L.builds.length) rows.push(`<li><b>Make it at home:</b><div class="trade-home-list">${L.builds.map(b => `<div class="trade-home-item"><span>${esc(GOODS[GOOD_KEYS[b.gi]].name)}</span> ${btn(`data-act="build" data-t="${b.t}"`, `Build ${esc(art(BUILDINGS[b.t].name))} (${fmtMoney(b.cost / 1e6)})`, b.why)}</div>`).join('')}</div></li>`);
     const bans = Object.keys((c.econ && c.econ.exportBans) || {}).filter(k => c.econ.exportBans[k]);
-    rows.push(`<li><b>Export bans & stockpiles:</b> ${bans.length ? `blocking exports of ${bans.map(k => esc(GOODS[k].name.toLowerCase())).join(', ')} (business −${bans.length * 2}).` : 'none active — ban exports below to keep scarce goods home, or build strategic reserves.'} ${btn('data-act="wincard" data-tab="economy" data-has="[data-card=&quot;stockpiles&quot;]"', 'Stockpiles')}</li>`);
+    rows.push(`<li><b>Export bans & stockpiles:</b> ${bans.length ? `blocking exports of ${bans.map(k => esc(GOODS[k].name.toLowerCase())).join(', ')} (business −${banSlots(c.econ.exportBans) * 2}).` : 'none active — ban exports below to keep scarce goods home, or build strategic reserves.'} ${btn('data-act="wincard" data-tab="economy" data-has="[data-card=&quot;stockpiles&quot;]"', 'Stockpiles')}</li>`);
     return `<div class="card" data-card="actions" data-card-title="Trade actions"><h3>${icon('trade', 16)} Trade actions</h3><ul class="small" style="margin:4px 0 0 18px">${rows.join('')}</ul></div>`;
   },
 

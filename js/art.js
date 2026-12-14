@@ -176,7 +176,7 @@ const EVENT_SCENES = {
   assassination: 'city', spy: 'spy',
   boom: 'factory', inflation: 'bank', crash: 'bank', bankCrisis: 'bank', debtCrisis: 'bank', payCrisis: 'bank', currencyRun: 'bank',
   harvest: 'harvest', famine: 'harvest', drought: 'harvest', disaster: 'storm', revival: 'temple',
-  royalWedding: 'palace', heirTrouble: 'palace', succession: 'palace',
+  royalWedding: 'palace', royalMatch: 'palace', heirTrouble: 'palace', succession: 'palace',
   summit: 'diplomacy', treaty: 'diplomacy', alliance: 'diplomacy',
   // Expanded events (events-more.js)
   tenementFire: 'slums', choleraOutbreak: 'slums', ruralExodus: 'harvest', housingSpeculation: 'city', publicHospital: 'university',
@@ -514,7 +514,10 @@ const GOOD_GLYPHS = {
   luxuries: 'M6 9l3-5h6l3 5-6 11zM6 9h12M10 4l2 5 2-5',
   cannedFood: 'M6 6a6 2 0 0012 0 6 2 0 00-12 0v12a6 2 0 0012 0V6M6 11h12',
   fineClothes: 'M8 3h8v11H8zM4 14h16M8 10h8',
-  arms: 'M3 17L16 4l2 2-3 3 3 3-2 2-3-3-6 6H4zM6 14l3 3',
+  // Arms in stages (14l step 3): a rifle, a cartridge beside a shell, a field gun on its wheel.
+  smallArms: 'M3 17L16 4l2 2-3 3 3 3-2 2-3-3-6 6H4zM6 14l3 3',
+  ammunition: 'M7 21V10c0-3 1-5 2.5-7C11 5 12 7 12 10v11zM7 17h5M15 21v-8c0-2 .7-3.5 2-5 1.3 1.5 2 3 2 5v8zM15 18h4',
+  artillery: 'M3 9l13-4 1 3-12 5zM9 12l-4 8M14 19a4 4 0 100-8 4 4 0 000 8zM14 15h.01',
   // The services (14m): a shop's scales, a carter's wagon, a banker's coins, a doctor's bottle, a servant's bell.
   retail: 'M12 4v16M5 7h14M5 7l-3 7a3 3 0 006 0zM19 7l-3 7a3 3 0 006 0zM8 20h8',
   transport: 'M3 7h12v9H3zM15 10h4l2 3v3h-6M7 16a2 2 0 100 4 2 2 0 000-4M17 16a2 2 0 100 4 2 2 0 000-4',

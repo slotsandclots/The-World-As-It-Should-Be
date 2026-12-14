@@ -156,6 +156,11 @@ function createGame(seed, opts) {
     nextWarId: 1, truces: {}, pending: [], over: false, neighborCache: {}, mapDirty: true,
     lastEvents: [], stats: { regimeChanges: 0, wars: 0 }, nextCharId: 1,
   };
+  // The year the game ends (eras.js endYear): the history book's final chapter, and the player may keep playing.
+  // `end: 'none'` plays on without one.
+  game.endYear = opts.end === 'none' ? null : (Number.isFinite(+opts.end) && +opts.end > era.startYear ? +opts.end : era.endYear || null);
+  // Regimes whose ideas are not yet born in this era wait for them (ideas.js); a 1950 world has none.
+  if (typeof ensureRegimeIdeas === 'function') ensureRegimeIdeas(game);
   world.countrySeeds.forEach((cs, i) => game.countries.push(initCountry(game, cs, i)));
   for (const p of world.provinces) p.core = p.owner; // starting land is core
   refreshAll(game);
@@ -168,7 +173,9 @@ function createGame(seed, opts) {
     for (const id of era.tech.known) if (TECHS[id] && !R.done.includes(id)) R.done.push(id);
     const lead = era.tech.lead.find(s => c.tech > s[0]);
     const n = lead ? lead[1] : 0;
-    for (let i = 0; i < n; i++) { const opts = TECH_KEYS.filter(id => techAvailable(c, id)); R.done.push(game.rng.pick(opts)); }
+    // An era may name which technologies its leaders can hold (1900: none from after its time).
+    const from = era.tech.leadFrom;
+    for (let i = 0; i < n; i++) { const opts = TECH_KEYS.filter(id => techAvailable(c, id) && (!from || from.includes(id))); if (opts.length) R.done.push(game.rng.pick(opts)); }
   }
   initEconomy(game);
   refreshAll(game);
@@ -192,7 +199,11 @@ function initCountry(game, cs, id) {
   const rng = game.rng;
   // The era's governments and societies (eras.js).
   const era = eraOf(game), S = era.society;
-  const gov = cs.native ? NATIVE_START.GOV : rng.weighted(GOV_ORDER, k => era.govWeights[k] || 0);
+  // A real country takes the form it had at the era's start, where the era names it (eras.js, nations); the draw is
+  // made either way, so every world draws the same numbers.
+  const drawn = cs.native ? NATIVE_START.GOV : rng.weighted(GOV_ORDER, k => era.govWeights[k] || 0);
+  const real = !cs.native && typeof eraNationOf === 'function' ? eraNationOf(era, cs.iso) : null;
+  const gov = real && GOVS[real.gov] ? real.gov : drawn;
   const g = GOVS[gov];
   const c = {
     id, name: cs.name, adj: cs.adj, color: cs.color, rgb: cs.rgb, capital: cs.capital, alive: true,
@@ -216,6 +227,8 @@ function initCountry(game, cs, id) {
     c.tech = rng.range(NATIVE_START.TECH[0], NATIVE_START.TECH[1]);
     c.corruption = clamp(c.corruption + NATIVE_START.CORRUPTION, 0, 100);
   }
+  // The laws that set a real country apart from its form of government (eras.js, nations).
+  if (real && real.laws && real.gov === gov) c.laws = Object.assign(presetLaws(gov, c), real.laws);
   for (const f of FACTION_KEYS) c.factions[f] = clamp(rng.range(40, 62) + (g.base[f] ? 8 : 0), 0, 100);
   c.parties = makeParties(game, c);
   c.rulingParty = topPollParty(c);
@@ -250,7 +263,9 @@ function makeParties(game, c) {
     return [{ id: 'state', name: singlePartyName(c), econ: g.econ, auth: g.auth, color: g.color, boost: 0 }];
   }
   const always = PARTY_TEMPLATES.filter(t => t.key === 'socdem' || t.key === 'cons');
-  const rest = rng.shuffle(PARTY_TEMPLATES.filter(t => t.key !== 'socdem' && t.key !== 'cons' && (t.key !== 'roy' || c.gov === 'constMonarchy' || rng.chance(0.3))));
+  // Parties whose time has not come in the nation's era are left out (eras.js, partiesLater).
+  const later = eraOf(c).partiesLater;
+  const rest = rng.shuffle(PARTY_TEMPLATES.filter(t => t.key !== 'socdem' && t.key !== 'cons' && !(later && later.includes(t.key)) && (t.key !== 'roy' || c.gov === 'constMonarchy' || rng.chance(0.3))));
   const chosen = always.concat(rest.slice(0, rng.int(2, 4)));
   return chosen.map(t => ({
     id: t.key,
@@ -325,8 +340,10 @@ function manpowerTip(game, c) {
     ` The fallen leave the people for good.`;
 }
 
+// An army's strength: the men actually serving at home, by what they hold (arsenal.js: the share of them
+// with a rifle, their ammunition, the guns behind them), their nation's technology, command and morale.
 function strength(c) {
-  const arms = c.econ ? c.econ.armsRatio : 1;
+  const arms = armsFactor(c);
   const tech = c.econ ? c.econ.tech : c.tech;
   const gen = c.generals ? bestGeneral(c) : null;
   const command = (1 + (gen ? (gen.skills.mil - 5) * 0.03 : 0)) * (1 + (c.leader && c.leader.skills ? (c.leader.skills.mil - 5) * 0.01 : 0)) * (1 + (c.cabinet ? cabinetFx(c).strength : 0)) * (1 + techSum(c, 'strength')) * (c.coupProofMonths > 0 ? 0.92 : 1);
@@ -334,7 +351,7 @@ function strength(c) {
   // deportation, expulsion or massacre (removal.js) and those enforcing a state of emergency or standing
   // around a marked general's barracks (crackdown.js) are away.
   const men = Math.max(0, (typeof colonialMen === 'function' && c.colonies ? c.army - colonialMen(c) : c.army) - (typeof removalDetached === 'function' ? removalDetached(c) : 0) - (typeof crackdownDetached === 'function' ? crackdownDetached(c) : 0));
-  return (1 + (c.aiArmyBonus || 0)) * command * men / 1000 * (0.6 + 0.4 * Math.sqrt(tech)) * (0.55 + 0.45 * Math.min(1.2, arms)) * (0.7 + 0.3 * c.stability / 100) * (0.75 + 0.5 * c.factions.military / 100);
+  return (1 + (c.aiArmyBonus || 0)) * command * men / 1000 * (0.6 + 0.4 * Math.sqrt(tech)) * arms * (0.7 + 0.3 * c.stability / 100) * (0.75 + 0.5 * c.factions.military / 100);
 }
 
 function projectBudget(c) {
@@ -363,10 +380,12 @@ function projectBudget(c) {
   const subsidies = E && E.subsidyCost ? perStep(E.subsidyCost) * pl : 0;
   // The state can only spend what it can fund (fiscal.js): in a debt crisis, payFrac < 1.
   const payFrac = c.debt && c.debt.payFrac != null ? c.debt.payFrac : 1;
-  const spend = perYear(gN * spendPct / 100) * payFrac + ui + subsidies;
+  // The arms money the arsenal did not need, or the market could not deliver, is not spent (arsenal.js).
+  const armsUnspent = E && E.armsUnspent ? perStep(E.armsUnspent) * pl : 0;
+  const spend = perYear(gN * spendPct / 100) * payFrac + ui + subsidies - armsUnspent;
   // Interest is paid to whoever holds the debt, at the yield lenders demand.
   const interest = c.treasury < 0 ? debtInterest(c) : 0;
-  return { revenue, taxes, incomeTax, landTaxRev, exciseRev, tariffs, stateProfit, spend, ui, subsidies, interest, uiContrib, payFrac, net: revenue + uiContrib - spend - interest, spendPct };
+  return { revenue, taxes, incomeTax, landTaxRev, exciseRev, tariffs, stateProfit, spend, ui, subsidies, armsUnspent, interest, uiContrib, payFrac, net: revenue + uiContrib - spend - interest, spendPct };
 }
 
 // The interest groups' loyalty targets (each group's loyalty drifts toward its target
@@ -383,7 +402,7 @@ function interestTargets(game, c, policy, fx) {
   const atWar = fx ? fx.atWar : isAtWar(game, c.id);
   const growthA = yearlyOf(c.growthAvg) * 100; // annualized %
   const workersTech = fx && fx.workersTech != null ? fx.workersTech : techSum(c, 'workers');
-  const banCount = E && E.exportBans ? Object.keys(E.exportBans).filter(k => E.exportBans[k]).length : 0;
+  const banCount = E && E.exportBans ? banSlots(E.exportBans) : 0;
   const subCount = E && E.subsidies && (typeof econModelOf !== 'function' || econModelOf(c).canSubsidize) ? Object.keys(E.subsidies).filter(k => E.subsidies[k]).length : 0;
   const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { purse: 0, schools: c.flags.clericalSchools ? 10 : 0, intel: c.flags.clericalSchools ? -6 : 0 };
   const ft = {
@@ -404,6 +423,8 @@ function interestTargets(game, c, policy, fx) {
   const myth = fx && fx.myth != null ? fx.myth : (typeof mythOnArmy === 'function' ? mythOnArmy(c) : 0);
   ft.military += myth;
   ft.clergy += ((E.solType && E.solType.clergy) || 50) * 0.12 - 6;
+  // A consort of another faith beside the crowned head (matches.js).
+  if (typeof consortFaithLoyalty === 'function') ft.clergy += consortFaithLoyalty(game, c);
   // Economic pain the living standards do not show: savings eaten by inflation, wages behind prices,
   // debts weighing more as prices fall, the currency's swings, a credit bust (pain.js).
   const pain = fx && 'pain' in fx ? fx.pain : (typeof economicPain === 'function' ? economicPain(c) : null);
@@ -725,6 +746,9 @@ function setRulingParty(game, c, pid) {
 
 function changeGovernment(game, c, newGov, how, opts) {
   opts = opts || {};
+  // A regime whose idea is not yet born anywhere cannot be proclaimed (ideas.js): whoever tried proclaims the
+  // nearest thing their time knows.
+  if (game.ideas && !regimeIdeaBorn(game, newGov)) { newGov = regimeFor(game, c, newGov); if (newGov === c.gov) return; }
   const old = c.gov, g = GOVS[newGov];
   const oldFormal = formalName(c);
   c.prevGov = old;
@@ -786,6 +810,7 @@ function changeGovernment(game, c, newGov, how, opts) {
   clampPolicy(c.policy);
   c.monthsInRegime = 0;
   game.stats.regimeChanges++;
+  if (game.ideas) regimeIdeaFirst(game, c, newGov);
 
   const verb = how === 'coup' ? 'Military coup in' : how === 'revolution' ? 'Revolution in' : how === 'conquest' ? 'Regime imposed on' : 'Reform in';
   chronicle(game, 'regime', [c.id], how === 'reform' ? 0.3 : 0.6, { how, from: old, to: newGov });
@@ -817,8 +842,8 @@ function pickRevolution(game, c) {
     { gov: 'theocracy', how: 'revolution', w: Math.max(0, 50 - F.clergy) * 0.3 + Math.max(0, I.auth) * 8 + 2 },
     { gov: 'absMonarchy', how: 'coup', w: wasMon ? 12 : 2 },
     { gov: 'constMonarchy', how: 'revolution', w: wasMon ? 8 : 2 },
-  ].filter(o => o.gov !== c.gov);
-  return game.rng.weighted(opts, o => o.w + movementRevolutionWeight(c, o.gov));
+  ].filter(o => o.gov !== c.gov && regimeReached(game, c, o.gov));
+  return game.rng.weighted(opts, o => o.w + movementRevolutionWeight(c, o.gov, game));
 }
 
 function checkCrisis(game, c) {
@@ -1825,10 +1850,14 @@ const SYSTEMS = [
   { id: 'gpcrises', every: RHYTHM.MONTH, run(game) { if (typeof tickGreatCrises === 'function') tickGreatCrises(game); } },
   // Other nations ask for loans, arms, mediation, relief and alliances, or press claims (approaches.js).
   { id: 'approaches', every: RHYTHM.MONTH, run(game) { if (typeof tickApproaches === 'function') tickApproaches(game); } },
+  // Royal houses offer, answer and hold marriages across borders (matches.js), on the families' own stream.
+  { id: 'matches', every: RHYTHM.MONTH, run(game) { if (typeof tickMatches === 'function') tickMatches(game); } },
   // Blockades by the side stronger at sea, the AI's embargoes declared and lifted (embargo.js); the markets read them.
   { id: 'embargoes', every: RHYTHM.MONTH, run(game) { if (typeof tickEmbargoes === 'function') tickEmbargoes(game); } },
   { id: 'politics', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) tickPolitics(game, c); } },
   { id: 'player', every: RHYTHM.MONTH, run(game) { if (game.player >= 0 && game.countries[game.player].alive) playerMonthly(game); } },
+  // The end date: the final chapter of the history book, once (the game plays on).
+  { id: 'endDate', every: RHYTHM.MONTH, run: game => checkEndDate(game) },
   // Reconcile any post-budget treasury outlays (diplomacy, events, civil wars, tributes) with real debt holders,
   // and refresh trade openness after diplomacy/wars/laws so weekly markets and the Trade tab stay in sync.
   { id: 'debtSync', every: RHYTHM.MONTH, run(game) { for (const c of game.countries) if (c.alive) { if (typeof reconcileDebtHolders === 'function') reconcileDebtHolders(game, c); if (c.econ && typeof computeTradeOpenness === 'function') { c.econ.tau = computeTradeOpenness(game, c); c.econ.tauX = computeTradeOpenness(game, c, true); } } } },
@@ -1846,6 +1875,16 @@ const SYSTEMS = [
 
 // One step of the game (a month today; a week once markets run weekly).
 // Returns true when the step started a new month.
+// The end date (createGame, eras.js endYear): once the year comes, the player's history book opens as the final
+// chapter with its verdict, once; the game plays on.
+function checkEndDate(game) {
+  if (!game.endYear || game.endReached != null) return;
+  if (startYearOf(game) + yearsOf(game.month) < game.endYear) return;
+  game.endReached = game.month;
+  logNews(game, `The year ${game.endYear} has come. The century is written; the history book closes its final chapter.`, 'info');
+  if (game.player >= 0) game.pending.push({ type: 'endDate', year: game.endYear });
+}
+
 function stepGame(game) {
   if (game.over) return false;
   const done = runSchedule(game, SYSTEMS);
@@ -2406,9 +2445,9 @@ function attemptRegimeChange(game, to) {
 // Refusing to step down: the order it would make, what annulling the results costs at once, and the odds it sticks
 // (the same numbers the election dialog shows and the bid then uses).
 const REFUSAL_COST = { freedom: -10, intelligentsia: -20, approval: -15, legitimacy: -10 };
-function refusalTarget(c) { return c.ideo.econ < -0.3 ? 'communist' : c.ideo.auth > 0.2 ? 'fascist' : 'junta'; }
+function refusalTarget(c, game) { const to = c.ideo.econ < -0.3 ? 'communist' : c.ideo.auth > 0.2 ? 'fascist' : 'junta'; return game && !regimeReached(game, c, to) ? 'junta' : to; } // a self-coup by the army, before the new regimes exist
 function refusalOdds(game, c) {
-  const to = refusalTarget(c), f0 = c.factions.intelligentsia;
+  const to = refusalTarget(c, game), f0 = c.factions.intelligentsia;
   c.factions.intelligentsia = clamp(f0 + REFUSAL_COST.intelligentsia, 0, 100);
   const o = bidOdds(game, c, to, { kind: 'force', leak: 0, leaks: 0, carried: { name: 'The army', w: 0.6 * c.factions.military / 100 } });
   c.factions.intelligentsia = f0;
@@ -2427,7 +2466,7 @@ function resolveElectionLoss(game, choice) {
   // Refuse to step down: a self-coup carried out by the army over a month or two (regimebid.js). The results are
   // annulled at once; whether it sticks is decided by the officers and police against those who resist. If it
   // fails, or ends any other way, the winners take office after all; it cannot be called off.
-  const target = refusalTarget(c);
+  const target = refusalTarget(c, game);
   adjust(c, REFUSAL_COST);
   const r = startCarriedBid(game, c, target, { months: 2, kind: 'force', name: `The army, asked to keep us in office (military loyalty ${Math.round(c.factions.military)})`, w: 0.6 * c.factions.military / 100, onFail: { winner: res.winner } });
   if (!r.ok) { setRulingParty(game, c, res.winner); return { ok: false, msg: 'There is no one to carry it out. The winners take office.' }; }
@@ -2486,8 +2525,79 @@ function resolveDiploOffer(game, item, accept) {
 // ------------------------------------------------------------------ save / load
 
 const SAVE_VERSION = 3;
+// A building in a save: a list of its values in the order of SAVE_BUILDING, the last ones left off when they are
+// the defaults (vaS the same as va, pva not yet worked out, active 1, the rest 0). readSave turns it back into the
+// object form older saves used ({ t, level, va, wb, vs, pv, active, idle, sl, ow, m, wear }), which loading reads.
+// The smoothed value added (vaS) and profit (pva) are saved because next month's wages and closures read them.
+const SAVE_BUILDING = ['t', 'level', 'va', 'wb', 'vs', 'pv', 'active', 'idle', 'sl', 'ow', 'm', 'wear'];
+function buildingForSave(b) {
+  const a = [b.t, b.level, b.va == null ? null : b.va, b.wb == null ? null : b.wb, b.vaS == null || b.vaS === b.va ? null : b.vaS, b.pva == null ? null : b.pva,
+    b.active == null ? 1 : b.active, b.idle || 0, b.stateLvl || 0, b.own || 0, b.m || 0, b.wear || 0];
+  const dflt = [null, null, null, null, null, null, 1, 0, 0, 0, 0, 0];
+  let n = a.length;
+  while (n > 2 && a[n - 1] === dflt[n - 1]) n--;
+  a.length = n;
+  return a;
+}
+function buildingFromSave(a) {
+  if (!Array.isArray(a)) return a;
+  const b = {};
+  for (let i = 0; i < SAVE_BUILDING.length; i++) {
+    const v = a[i];
+    if (v == null || (i >= 7 && v === 0)) continue;
+    b[SAVE_BUILDING[i]] = v;
+  }
+  return b;
+}
 
-function serializeGame(game) {
+// The trade flows' moving average (game._flowAvg, tradeflows.js), which the AI's trade agreements, the great
+// powers' quarrels and the freight lanes read: a flat list of [from, to, good, quantity, value] in the table's
+// own order, so a loaded game sums them in the same order as the one played through.
+function flowsForSave(game) {
+  const T = game._flowAvg;
+  if (!T) return undefined;
+  const out = [];
+  for (const k in T) { const i1 = k.indexOf(':'), i2 = k.indexOf(':', i1 + 1); out.push(+k.slice(0, i1), +k.slice(i1 + 1, i2), +k.slice(i2 + 1), T[k][0], T[k][1]); }
+  return out;
+}
+function flowsFromSave(a) {
+  const T = {};
+  for (let i = 0; i + 4 < a.length; i += 5) T[a[i] + ':' + a[i + 1] + ':' + a[i + 2]] = [a[i + 3], a[i + 4]];
+  return T;
+}
+
+// A nation's list of its provinces (c._provs) is counted again once a month (refreshCores, balance.js): a province
+// taken since is still on its old owner's list until then, and the month's systems read the list as it is. The
+// lists that differ from today's owners are saved as province ids, so a loaded game reads the same lists.
+function provsHeldForSave(game) {
+  const out = {}, now = {};
+  for (const p of game.world.provinces) if (p.owner >= 0) (now[p.owner] || (now[p.owner] = [])).push(p.id);
+  for (const c of game.countries) {
+    if (!c._provs) continue;
+    const ids = c._provs.map(p => p.id), cur = now[c.id] || [];
+    if (ids.length !== cur.length || ids.some((x, i) => x !== cur[i])) out[c.id] = ids;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+// A nation's running tallies, added to through the year or the quarter and read when it ends (migration, the dead
+// on the roads and at closed borders, the war dead, the year's refugees): kept on the nation as _keys (left out of the news and screens'
+// copies), and saved here so that a game loaded mid-year closes its year on the same counts.
+const SAVE_TALLIES = ['_migIn', '_migOut', '_migDead', '_migFledDead', '_migMoved', '_wallDead', '_wallKilled', '_warDead', '_qDead', '_qFled', '_ref'];
+function talliesForSave(game) {
+  const out = {};
+  for (const c of game.countries) {
+    let o = null;
+    for (const k of SAVE_TALLIES) if (c[k]) (o || (o = {}))[k.slice(1)] = c[k];
+    if (o) out[c.id] = o;
+  }
+  return out;
+}
+
+// opts.exact: every number as it is, not rounded to six digits. A normal save rounds (it is about a fifth smaller), so a
+// game loaded from it goes on very nearly, not exactly, as the one played through; an exact save loads to the
+// same game, number for number (copyGame, and the tests that compare a game with its copy).
+function serializeGame(game, opts) {
   return JSON.stringify({
     v: SAVE_VERSION, keys: { g: GOOD_KEYS, p: POP_KEYS }, seed: game.seed, opts: game.opts, month: game.month, week: game.week == null ? null : game.week, startYear: game.startYear, era: game.era,
     countries: game.countries, wars: game.wars, log: game.log.slice(-300), player: game.player,
@@ -2495,21 +2605,31 @@ function serializeGame(game) {
     owners: game.world.provinces.map(p => p.owner),
     provEcon: game.world.provinces.map(p => ({
       pops: p.pops, inc: p.inc, sol: p.sol, wealth: p.wealth, lit: p.lit, res: p.res,
-      b: p.buildings.map(b => ({ t: b.t, level: b.level, sl: b.stateLvl || undefined, active: b.active === 1 ? undefined : b.active, idle: b.idle || undefined, va: b.va, wb: b.wb, ow: b.own || undefined, m: b.m || undefined, wear: b.wear ? +b.wear.toFixed(4) : undefined })),
+      b: p.buildings.map(buildingForSave),
       conq: p.conquered || undefined, dp: p.deep || undefined, occ: p.occ == null ? undefined : p.occ, cu: p.cult || undefined, re: p.rel || undefined,
       ho: p.housing == null ? undefined : p.housing, un: p.uni == null ? undefined : p.uni, se: p.sec == null ? undefined : p.sec,
       core: p.core === p.owner ? undefined : p.core, des: p.designation || undefined, st: p.state == null ? undefined : p.state,
       rl: p.rail || undefined, po: p.port || undefined,
       el: p.elec || undefined, rr: p.railRun == null ? undefined : p.railRun,
-      hv: p.harvest || undefined, rf: p.refugees || undefined, hu: p.hunger || undefined, fa: p.famine || undefined, fe: p.famineEnd == null ? undefined : p.famineEnd, fs: p.famScar || undefined, ur: p.unrestRel == null ? undefined : Math.round(p.unrestRel * 1e4) / 1e4, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
+      hv: p.harvest || undefined, rf: p.refugees || undefined, hu: p.hunger || undefined, fa: p.famine || undefined, fe: p.famineEnd == null ? undefined : p.famineEnd, fs: p.famScar || undefined, ur: p.unrestRel == null ? undefined : p.unrestRel, og: p.gross ? ((p.gross.capitalists || 0) + (p.gross.landowners || 0)) || undefined : undefined, ri: p.rentIn || undefined,
       sj: p.siteJ || undefined, sk: p.siteK || undefined,
       sc: p.sch || undefined,
+      // What last month left for this one to read (a loaded game must go on exactly as the one played through):
+      // the people counted as they moved (p.pop is kept by adding and taking away, not summed again), the posts the
+      // schools and the officials gave, the houses going up, and the grievances, exclusion and rents worked out then.
+      pp: p.pop, sJ: p._schJ ? [p._schJ.clerks, p._schJ.clergy] : undefined,
+      of: p._offPosts == null ? undefined : [p._offPosts, p._offServing || 0, p._offOwner],
+      hk: p._houseK || undefined, rx: p.rentExcess || undefined,
+      gv: p.grievance == null ? undefined : p.grievance, ex: p.excl == null ? undefined : [p.excl, p.voteExcl || 0],
+      // The control held over the last year and its causes (control.js), which the map's "slipping" marks read.
+      cw: p._ctlWas == null ? undefined : [p._ctlWas, p._ctlWasOwner, p._ctlWasWhy || null],
     })),
     worldMarket: game.worldMarket, cultures: game.cultures || null, faiths: game.faiths || null, families: game.families || null,
     lastEvents: game.lastEvents, lastDecision: game.lastDecision, stats: game.stats, playerMonths: game.playerMonths || 0, nextCharId: game.nextCharId,
     flags: game.flags || {}, scheduled: game.scheduled || [], campaign: game.campaign || null, reparations: game.reparations || [],
     blocs: game.blocs || [], nextBlocId: game.nextBlocId || 1, priceHist: game.priceHist || {},
     embargoes: game.embargoes || undefined, blockades: game.blockades || undefined,
+    ideas: game.ideas || undefined, endYear: game.endYear || undefined, endReached: game.endReached == null ? undefined : game.endReached,
     chronicle: game.chronicle || [], hall: game.hall || [], worldWars: game.worldWars || [], worldWarCount: game.worldWarCount || 0, fxRatio0: game.fxRatio0 == null ? null : game.fxRatio0, worldMoneyAdded: game.worldMoneyAdded || 0, pastWars: game.pastWars || [], linesSeeded: game.linesSeeded || undefined, freightKm: game.freightKm || undefined, spheres: game.spheres || undefined,
     changes: typeof changesForSave === 'function' ? changesForSave(game) : null,
     kin: typeof kinForSave === 'function' ? kinForSave(game) : null,
@@ -2520,7 +2640,13 @@ function serializeGame(game) {
     crackRs: game.crackRs == null ? undefined : game.crackRs,
     crises: game.crises && game.crises.length ? game.crises : undefined, nextCrisisId: game.nextCrisisId || undefined,
     crisisRs: game.crisisRs == null ? undefined : game.crisisRs,
-  }, saveReplacer);
+    tallies: talliesForSave(game), flows: flowsForSave(game), provsHeld: provsHeldForSave(game),
+  }, opts && opts.exact ? saveReplacerExact : saveReplacer);
+}
+
+// A copy of a game that goes on exactly as the game itself (an exact save, loaded).
+function copyGame(game) {
+  return deserializeGame(serializeGame(game, { exact: true }));
 }
 
 // Saves skip transient caches (keys starting with _) and trim float noise. A map over every good, or over
@@ -2530,6 +2656,10 @@ function serializeGame(game) {
 // keys.p), and readSave rebuilds the maps from those, not from today's lists: a save written before a good or a
 // class of pops was added, removed or renamed comes back with the goods it had, by name, and the old-save steps
 // in deserializeGame then fill in the rest as they always have.
+function saveReplacerExact(k, v) {
+  if (typeof v === 'number') return k.charCodeAt(0) === 95 ? undefined : v;
+  return saveReplacer(k, v);
+}
 function saveReplacer(k, v) {
   if (k.charCodeAt(0) === 95) return undefined;
   if (typeof v === 'number') return !Number.isInteger(v) && isFinite(v) ? +v.toPrecision(6) : v;
@@ -2575,6 +2705,7 @@ function readSave(str) {
   };
   revive(d);
   if (ks) delete d.keys;
+  if (Array.isArray(d.provEcon)) for (const e of d.provEcon) if (e && Array.isArray(e.b)) e.b = e.b.map(buildingFromSave);
   return d;
 }
 
@@ -2592,6 +2723,8 @@ function saveReviver(k, v) {
       return o;
     }
   }
+  // A province's buildings, saved as lists of values (buildingForSave).
+  if (k === 'b' && Array.isArray(v) && v.length && Array.isArray(v[0]) && typeof v[0][0] === 'string') return v.map(buildingFromSave);
   return v;
 }
 
@@ -2610,6 +2743,10 @@ function deserializeGame(str) {
       delete b.sl;
       if (b.ow) b.own = b.ow;
       delete b.ow;
+      if (b.vs != null) b.vaS = b.vs;
+      delete b.vs;
+      if (b.pv != null) b.pva = b.pv;
+      delete b.pv;
       if (b.wb != null && b.va != null) { if (b.vaS == null) b.vaS = b.va; if (b.sq == null) b.sq = b.va > 0 ? b.wb / b.va : 0; }
       return b;
     });
@@ -2644,11 +2781,18 @@ function deserializeGame(str) {
     if (e.ri) p.rentIn = e.ri;
     if (e.sj) p.siteJ = e.sj;
     if (e.sk) p.siteK = e.sk;
-    p.pop = POP_KEYS.reduce((s, t) => s + p.pops[t], 0);
+    p.pop = e.pp != null ? e.pp : POP_KEYS.reduce((s, t) => s + p.pops[t], 0);
+    if (e.sJ) p._schJ = { clerks: e.sJ[0], clergy: e.sJ[1] };
+    if (e.of) { p._offPosts = e.of[0]; p._offServing = e.of[1]; p._offOwner = e.of[2]; }
+    if (e.hk) p._houseK = e.hk;
+    if (e.cw) { p._ctlWas = e.cw[0]; p._ctlWasOwner = e.cw[1]; if (e.cw[2]) p._ctlWasWhy = e.cw[2]; }
+    if (e.gv != null) p.grievance = e.gv;
+    if (e.ex) { p.excl = e.ex[0]; p.voteExcl = e.ex[1]; }
     if (p.housing != null && typeof urbanPop === 'function') {
       const o = urbanPop(p) / Math.max(1, p.housing);
       p.occupancy = o;
-      p.rentExcess = clamp(0.2 * (o - 1) + 0.12 * Math.max(0, o - 1.15), 0, 0.3);
+      // The rents worked out last month (society.js); a save from before they were kept works them out again.
+      p.rentExcess = e.pp != null ? e.rx || 0 : clamp(0.2 * (o - 1) + 0.12 * Math.max(0, o - 1.15), 0, 0.3);
       p.slum = o > 1 ? 1 - 1 / o : 0;
     }
   });
@@ -2691,6 +2835,10 @@ function deserializeGame(str) {
   };
   if (d.bidRs != null) game.bidRs = d.bidRs;
   if (d.embargoes) game.embargoes = d.embargoes;
+  // The ideas this era holds back (ideas.js), and the end date (a save from before end dates has none).
+  if (d.ideas) game.ideas = d.ideas;
+  if (d.endYear) game.endYear = d.endYear;
+  if (d.endReached != null) game.endReached = d.endReached;
   if (d.blockades) game.blockades = d.blockades;
   if (d.removalRs != null) game.removalRs = d.removalRs;
   if (d.crackRs != null) game.crackRs = d.crackRs;
@@ -2702,20 +2850,29 @@ function deserializeGame(str) {
   if (d.week != null) game.week = d.week;
   // Goods and resources added since the save was made (14l).
   if (typeof migrateGoods === 'function') migrateGoods(game);
-  refreshAll(game);
+  // A nation's people, land and output as saved: they are counted again at set points of the month (and moved as
+  // people die or move), so counting them again here would give a loaded game other numbers than the live one.
+  game.neighborCache = {};
+  for (const c of game.countries) if (!(c.pop != null && c.tiles != null && c.provinceCount != null && c.gdp != null && c.gdpPerCap != null)) recomputeCountry(game, c);
   for (const c of game.countries) { c._provs = []; c._minority = 0; c._grievance = 0; }
+  if (d.tallies) for (const id in d.tallies) { const c = game.countries[id], o = d.tallies[id]; if (c) for (const k in o) c['_' + k] = o[k]; }
   // Saves made before a policy line existed (public works, the tax mix) get its default, not NaN.
   for (const c of game.countries) if (c.policy) clampPolicy(c.policy);
   for (const p of world.provinces) if (p.owner >= 0 && game.countries[p.owner]) game.countries[p.owner]._provs.push(p);
+  if (d.provsHeld) for (const id in d.provsHeld) if (game.countries[id]) game.countries[id]._provs = d.provsHeld[id].map(i => world.provinces[i]).filter(Boolean);
   // The named firms' transient books (what they make, their lines), counted again (firms.js).
   if (typeof refreshFirms === 'function') refreshFirms(game);
   for (const c of game.countries) {
-    const nc = nonCore(c); c.nonCoreCount = nc.n; c.nonCoreShare = nc.share;
+    // The shares as worked out last month are saved with the nation; a save from before them works them out here.
+    const saved = c.nonCoreShare != null && c.autonomousShare != null;
+    if (!saved) { const nc = nonCore(c); c.nonCoreCount = nc.n; c.nonCoreShare = nc.share; }
     let auto = 0, sez = 0;
     for (const p of c._provs) {
       if (p.designation === 'autonomous') auto += p.pop;
       if (p.designation === 'sez') sez++;
       if (p.cult && typeof CITIZENSHIP !== 'undefined') {
+        // Saved as worked out last month (peoples.js); a save from before they were kept works them out again here.
+        if (p.grievance != null && p.excl != null) { const m = 1 - (p.cult[c.culture] || 0); c._minority += m * p.pop; c._grievance += p.grievance * p.pop; continue; }
         const laws = c.laws || {};
         const L = typeof citizenshipIn === 'function' ? citizenshipIn(c, p) : CITIZENSHIP[laws.citizenship] || CITIZENSHIP.equal, R = CHURCH_MINORITY[laws.church] || CHURCH_MINORITY.tolerant;
         const m = 1 - (p.cult[c.culture] || 0), f = p.rel ? 1 - (p.rel[c.faith] || 0) : 0;
@@ -2726,10 +2883,13 @@ function deserializeGame(str) {
         c._minority += m * p.pop; c._grievance += p.grievance * p.pop;
       }
     }
-    c.autonomousShare = c.pop > 0 ? auto / c.pop : 0; c.sezCount = sez;
+    if (!saved) { c.autonomousShare = c.pop > 0 ? auto / c.pop : 0; c.sezCount = sez; }
     if (c.pop > 0) { c._minority /= c.pop; c._grievance /= c.pop; }
   }
-  if (game.month > 0 && typeof tickTradeFlows === 'function') tickTradeFlows(game);
+  // The trade flows: the average as saved, and this month's worked out again from the saved trade (an older save
+  // starts its average again from this month's).
+  if (Array.isArray(d.flows)) game._flowAvg = flowsFromSave(d.flows);
+  if (game.month > 0 && typeof tickTradeFlows === 'function') tickTradeFlows(game, !!game._flowAvg);
   if (game.month > 0 && typeof tickFreight === 'function') tickFreight(game);
   return game;
 }

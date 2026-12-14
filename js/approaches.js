@@ -12,7 +12,7 @@
 //   loanPlea      a nation short of foreign currency or in a debt crisis asks a richer one for a loan
 //                 (paid out in foreign currency; repaid over five years through the reparations ledger,
 //                 sim.js tickReparations, so a borrower that cannot find the currency falls into arrears)
-//   armsPlea      a nation at war asks a neutral friend for arms (its army and supply grow)
+//   armsPlea      a nation at war asks a neutral friend for arms (rifles, shells and guns move from one arsenal to the other)
 //   mediation     a nation losing a war asks a neutral friend to broker a white peace
 //   borderClaim   a nation with claims on our provinces (peoples.js) presses them
 //   commonThreat  a nation next to an infamous power proposes an alliance to another of its neighbors
@@ -32,8 +32,8 @@ const APPROACH = {
   LEND_GAP: 24,     // a lender is asked again at most this often
   LOAN_COOLDOWN: 36, // a borrower asks again at most this often
   RATE_FRIEND: 0.08, RATE_HARD: 0.30, // the total interest on a friendly and on a hard loan
-  ARMS_PAY: 0.004,  // arms sold: this share of the buyer's yearly GDP
-  ARMS_GIFT: 0.003, // arms given: this share of the giver's yearly GDP
+  ARMS_PAY: 0.004,  // arms sold: worth this share of the buyer's yearly GDP, out of the seller's arsenal
+  ARMS_GIFT: 0.003, // arms given: worth this share of the giver's yearly GDP, out of its arsenal
   AID: 0.003,       // famine relief: this share of the giver's yearly GDP
   COMPENSATION: 0.006, // compensation for an old border: this share of the payer's yearly GDP
   KNOWHOW_SOLD: 4, KNOWHOW_FREE: 6, // months of research a nation gains from licenses bought or know-how shared
@@ -45,6 +45,11 @@ const APPROACH = {
 function apFrom(game, ctx) { const F = ctx && ctx.from != null ? game.countries[ctx.from] : null; return F && F.alive ? F : null; }
 function apGdp(c) { return c.gdpNom || c.gdp || 0; }
 function apPl(c) { return (c.econ && c.econ.pl) || 1; }
+// Arms worth `world` (world money) sent from A's arsenal to B's; returns the share of that value A could supply.
+function apSendArms(A, B, world) {
+  if (!(world > 0)) return 0;
+  return clamp(sendArms(A, B, world * 1e6).valueK / (world * 1e6), 0, 1);
+}
 
 // Money from one state to another (amt in the payer's money): out of one treasury and into the other,
 // in foreign currency where the payer's state has it, as reparations are paid (payments.js).
@@ -224,9 +229,9 @@ EVENTS.push(
         ai: (game, c, ctx) => 0.4 + Math.max(0, c.ideo.econ) * 0.5 + Math.max(0, relation(game, c.id, ctx.from)) / 100,
         run: (game, c, ctx) => {
           const F = apFrom(game, ctx); if (!F) return '';
-          apTransfer(game, F, c, APPROACH.ARMS_PAY * apGdp(F));
-          F.army += Math.min(armyTarget(F) * 0.06, Math.max(1000, c.army * 0.04));
-          if (F.econ) F.econ.armsRatio = Math.min(1.2, (F.econ.armsRatio || 1) + 0.08);
+          // Rifles, shells and guns out of our arsenal into theirs (arsenal.js), paid for as far as we can supply them.
+          const ask = APPROACH.ARMS_PAY * apGdp(F), sent = apSendArms(c, F, ask / apPl(F));
+          apTransfer(game, F, c, ask * sent);
           addRel(game, c.id, F.id, 8); if (ctx.enemy != null) addRel(game, c.id, ctx.enemy, -8);
           chronicle(game, 'armsSent', [c.id, F.id], 0.25);
           return `The crates ship and the payment arrives. Relations +8 with them, −8 with their enemy.`;
@@ -235,9 +240,8 @@ EVENTS.push(
         ai: (game, c, ctx) => 0.1 + Math.max(0, relation(game, c.id, ctx.from) - 30) / 40 + (ctx.enemy != null && relation(game, c.id, ctx.enemy) < -30 ? 0.5 : 0),
         run: (game, c, ctx) => {
           const F = apFrom(game, ctx); if (!F) return '';
-          adjustTreasury(game, c, -APPROACH.ARMS_GIFT * apGdp(c));
-          F.army += Math.min(armyTarget(F) * 0.12, Math.max(2000, c.army * 0.08));
-          if (F.econ) F.econ.armsRatio = Math.min(1.2, (F.econ.armsRatio || 1) + 0.15);
+          // The gift is the arms themselves, out of our arsenal (arsenal.js): what they cost us is what we must buy again.
+          apSendArms(c, F, APPROACH.ARMS_GIFT * apGdp(c) / apPl(c));
           addRel(game, c.id, F.id, 20); if (ctx.enemy != null) addRel(game, c.id, ctx.enemy, -15);
           chronicle(game, 'armsSent', [c.id, F.id], 0.5);
           return `Our arsenals send them a gift they will remember. Relations +20 with them, −15 with their enemy.`;
@@ -463,7 +467,7 @@ const PLAYER_ASKS = [
     desc: 'Ask a neutral friend to sell or give us arms while the war goes badly. Our enemy will hear of what they decide.',
     no: (g, c, t) => 'They are at war, allied with our enemy, have too small an army, or think too little of us.',
     answers: [
-      (g, c, t) => `${t.name} sells us arms: our army grows and we pay for the crates.`,
+      (g, c, t) => `${t.name} sells us arms: rifles, shells and guns from its arsenal reach our army, and we pay for the crates.`,
       (g, c, t) => `${t.name} sends arms as a gift.`,
       (g, c, t) => `${t.name} stays neutral.`] },
   { kind: 'mediation', name: 'Ask Them to Mediate',
