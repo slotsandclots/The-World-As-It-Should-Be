@@ -260,7 +260,7 @@ function firmPlotQuarter(game, c, f, rng) {
   firmLog(game, c, f, `${f.ch.name} of ${f.name} is paying General ${g.name}'s officers.`, false);
   tpStat(game, 'firmPlots');
   // In the player's nation it is never a surprise: the warning comes with the first payment.
-  if (isPlayer(game, c)) notify(game, 'A Tycoon Pays the Officers', `Word reaches us that ${f.ch.name}, owner of ${f.name}, is paying General ${g.name} and his officers (${fmtMoney(amt / 1e6)} so far). ${f.ch.female ? 'She' : 'He'} thinks little of our government${threatened ? ` and fears for ${f.ch.female ? 'her' : 'his'} fortune under the ${LAW_CATS[threatened].name.toLowerCase()} law` : ''}. The general's loyalty will fall while the money flows. We can court the owner, investigate the firm, arrest its owner, or deal with the general (Business page).`);
+  if (isPlayer(game, c)) notify(game, 'A Tycoon Pays the Officers', `Word reaches us that ${f.ch.name}, owner of ${f.name}, is paying General ${g.name} and ${charPron(g).his} officers (${fmtMoney(amt / 1e6)} so far). ${f.ch.female ? 'She' : 'He'} thinks little of our government${threatened ? ` and fears for ${f.ch.female ? 'her' : 'his'} fortune under the ${LAW_CATS[threatened].name.toLowerCase()} law` : ''}. The general's loyalty will fall while the money flows. We can court the owner, investigate the firm, arrest its owner, or deal with the general (Business page).`);
 }
 
 // ------------------------------------------------------------------ the quarter

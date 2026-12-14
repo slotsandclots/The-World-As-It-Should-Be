@@ -555,7 +555,7 @@ function tickPrisons(game, c) {
       crackStat(game, 'crackdowns', 'martyrs');
       if (m) { m.radicalism = clamp(m.radicalism + 4, 0, 100); m.angry = (m.angry || 0) + 10; adjust(c, { unrest: 3 }); }
       else adjust(c, { military: -3 });
-      logNews(game, `${c.name}: ${ch.name} dies in prison at ${ch.age}${m ? `; the ${MOVEMENTS[k].name} has a martyr` : '; the officers who served under him remember'}.`, m && isPlayer(game, c) ? 'crisis' : 'people', [c.id]);
+      logNews(game, `${c.name}: ${ch.name} dies in prison at ${ch.age}${m ? `; the ${MOVEMENTS[k].name} has a martyr` : `; the officers who served under ${charPron(ch).him} remember`}.`, m && isPlayer(game, c) ? 'crisis' : 'people', [c.id]);
     } else if (game.month - ch.jail.since >= K.NAMED_YEARS * RHYTHM.YEAR) {
       freePrisoner(game, c, ch);
       logNews(game, `${c.name}: ${ch.name} is released after ${K.NAMED_YEARS} years in prison.`, 'people', [c.id]);
@@ -584,7 +584,7 @@ function strikeWill(c, g) {
 function purgePreviewText(game, c) {
   const out = purgeMarked(c);
   if (!out.length) return ' Now: no general\'s loyalty is in doubt.';
-  return ` Now marked: ${listNames(out.map(g => `${g.name} (loyalty ${Math.round(g.loyalty)}, ${Math.round(strikeWill(c, g) * 100)}% to strike if he gets word)`))}. About ${out.length} month${out.length === 1 ? '' : 's'}.`;
+  return ` Now marked: ${listNames(out.map(g => `${g.name} (loyalty ${Math.round(g.loyalty)}, ${Math.round(strikeWill(c, g) * 100)}% to strike if warned)`))}. About ${out.length} month${out.length === 1 ? '' : 's'}.`;
 }
 
 function startPurge(game, c) {
@@ -643,7 +643,7 @@ function tickPurge(game, c) {
       c.generals = c.generals.filter(x => x !== g);
       P.fled.push(g.name);
       crackStat(game, 'purges', 'fled');
-      logNews(game, `${c.name}: General ${g.name}, warned that he is to be arrested, flees abroad.`, 'gov', [c.id]);
+      logNews(game, `${c.name}: General ${g.name}, warned that ${charPron(g).he} ${charPron(g).is} to be arrested, flees abroad.`, 'gov', [c.id]);
     }
   }
   left = at();
@@ -651,7 +651,7 @@ function tickPurge(game, c) {
   if (left.length) {
     const g = left.sort((a, b) => a.loyalty - b.loyalty)[0];
     arrestGeneral(game, c, g, P);
-    if (isPlayer(game, c)) logNews(game, `${c.name}: General ${g.name} is arrested by the security police; his units are broken up.`, 'gov', [c.id]);
+    if (isPlayer(game, c)) logNews(game, `${c.name}: General ${g.name} is arrested by the security police; ${charPron(g).his} units are broken up.`, 'gov', [c.id]);
     left = left.filter(x => x !== g);
   }
   if (!left.length) endPurge(game, c, 'done');
@@ -684,15 +684,15 @@ function purgeLine(game, c) {
 
 // The Arrest action on one general (characters.js): he too may strike first.
 function arrestGeneralNow(game, c, g) {
-  if (c.counterBid && c.counterBid.general === g.id) return { ok: false, msg: `General ${g.name} is with his troops, marching on the capital; he cannot be arrested now.` };
+  if (c.counterBid && c.counterBid.general === g.id) return { ok: false, msg: `General ${g.name} is with ${charPron(g).his} troops, marching on the capital; ${charPron(g).he} cannot be arrested now.` };
   if (crackChance(game, strikeWill(c, g) * PURGE.STRIKE_ARREST)) {
     crackStat(game, 'purges', 'struck');
     startCounterBid(game, c, g, { why: 'arrest', allies: 0 });
-    return { ok: true, struck: true, msg: `General ${g.name} is warned before the police reach him, and calls out the units that follow him.` };
+    return { ok: true, struck: true, msg: `General ${g.name} is warned before the police reach ${charPron(g).him}, and calls out the units that follow ${charPron(g).him}.` };
   }
   arrestGeneral(game, c, g, null);
   if (c.purge) c.purge.targets = c.purge.targets.filter(id => id !== g.id);
-  return { ok: true, msg: `General ${g.name} is arrested; his units are broken up.` };
+  return { ok: true, msg: `General ${g.name} is arrested; ${charPron(g).his} units are broken up.` };
 }
 
 // ------------------------------------------------------------------ the state of emergency
