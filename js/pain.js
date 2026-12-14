@@ -115,11 +115,11 @@ function tradeShares(W, E) {
 
 // The news, when a group's pain passes the mark (sim.js, tickCountry, monthly).
 function painNews(game, c, P) {
-  c._painAt = c._painAt || {};
+  c.painNewsAt = c.painNewsAt || {};
   for (const f of FACTION_KEYS) {
     if (!(P.total[f] <= -PAIN.NEWS_AT)) continue;
-    if (c._painAt[f] != null && game.month - c._painAt[f] < PAIN.NEWS_GAP_MONTHS) continue;
-    c._painAt[f] = game.month;
+    if (c.painNewsAt[f] != null && game.month - c.painNewsAt[f] < PAIN.NEWS_GAP_MONTHS) continue;
+    c.painNewsAt[f] = game.month;
     const worst = P.parts[f].slice().sort((a, b) => a.v - b.v)[0];
     if (!worst) continue;
     logNews(game, `${c.name}: ${worst.label.replace(/^./, x => x.toLowerCase())}, and the ${PAIN_WHO[f]} turn against the government.`, 'gov', [c.id]);

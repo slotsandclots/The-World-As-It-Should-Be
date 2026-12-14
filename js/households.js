@@ -433,24 +433,23 @@ function householdView(game, f) {
 }
 
 // Saves hold the households in a compact form (a save is capped in size): each story line as [month, tone, text]
-// (tone 1 good, -1 bad, 0 neither), last month's class shares as a list in POP_KEYS order, and the measures to
-// three decimals. Rounding touches only the households' own baselines, never the world.
+// (tone 1 good, -1 bad, 0 neither) and last month's class shares as a list in POP_KEYS order. The measures are kept
+// as they are (not rounded to three decimals any more): the households read them against this month's to decide
+// what happens to them, so a loaded game must hold the same numbers as the one played through.
 const HOME_TONE = { good: 1, bad: -1 };
-const homeR3 = v => v == null ? v : Math.round(v * 1000) / 1000;
 function householdsForSave(game) {
   const H = game.households;
   if (!H) return null;
   const list = H.list.map(f => {
     const o = Object.assign({}, f);
     o.lines = f.lines.map(l => [l.m, HOME_TONE[l.k] || 0, l.x]);
-    if (f.was) o.was = POP_KEYS.map(t => homeR3(f.was[t] || 0));
-    for (const k of ['j', 'sl', 'sol', 'fd']) if (o[k] != null) o[k] = homeR3(o[k]);
+    if (f.was) o.was = POP_KEYS.map(t => f.was[t] || 0);
     if (!o.wife) delete o.wife;
     if (!o.kids.length) delete o.kids;
     return o;
   });
   const nat = {};
-  for (const id in H.nat) nat[id] = { wd: Math.round(H.nat[id].wd || 0), r: homeR3(H.nat[id].r) };
+  for (const id in H.nat) nat[id] = { wd: H.nat[id].wd || 0, r: H.nat[id].r };
   return { rs: game._homeRng ? game._homeRng.getState() : H.rs, next: H.next, nat, list };
 }
 function householdsFromSave(d) {
