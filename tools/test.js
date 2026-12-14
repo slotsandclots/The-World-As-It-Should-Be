@@ -180,6 +180,30 @@ test('save and load round-trip', () => {
   assert(r.size < 9.9e5, 'save is too large for local storage: ' + r.size);
 });
 
+test('a game loaded mid-month keeps each nation\'s minority share and grievance as the peoples step left them', () => {
+  // The land and people they are counted from change after the peoples step within the month (settlers and labour
+  // on colonies, famine, reprisals), so counting them again at load gave the next accounts other numbers.
+  const r = run(`(() => {
+    const out = [];
+    for (const [seed, unclaimed] of [['mino-a', 'none'], ['col-x2', 'much']]) {
+      const L = createGame(seed, { size: 'small', unclaimed }); setPlayer(L, 0);
+      for (let i = 0; i < 18; i++) { tick(L); L.pending.length = 0; }
+      for (let k = 0; k < 2; k++) {
+        for (let i = 0; i < 2; i++) stepGame(L);
+        const B = copyGame(L), R = deserializeGame(serializeGame(L));
+        for (const c of L.countries) if (c.alive) {
+          const b = B.countries[c.id], q = R.countries[c.id];
+          if (b._minority !== c._minority || b._grievance !== c._grievance) out.push(seed + ' exact ' + c.name + ': ' + c._minority + ' / ' + b._minority);
+          if (Math.abs(q._minority - c._minority) > 1e-6 || Math.abs(q._grievance - c._grievance) > 1e-6) out.push(seed + ' normal ' + c.name + ': ' + c._minority + ' / ' + q._minority);
+        }
+        for (let i = 0; i < 6; i++) stepGame(L);
+        L.pending.length = 0;
+      }
+    }
+    return out; })()`);
+  assert(!r.length, 'a mid-month load should keep the minority shares the live game reads: ' + r.slice(0, 3).join('; '));
+});
+
 test('a loaded game goes on exactly as the game played through', () => {
   // A save loses nothing the next months read: a game loaded from an exact save (every number as it is) steps on
   // to the same game, number for number, for two years: from a save at the end of a month and from one made

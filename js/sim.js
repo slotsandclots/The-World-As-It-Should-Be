@@ -2633,13 +2633,16 @@ function provsHeldForSave(game) {
 
 // A nation's running tallies, added to through the year or the quarter and read when it ends (migration, the dead
 // on the roads and at closed borders, the war dead, the year's refugees): kept on the nation as _keys (left out of the news and screens'
-// copies), and saved here so that a game loaded mid-year closes its year on the same counts.
-const SAVE_TALLIES = ['_migIn', '_migOut', '_migDead', '_migFledDead', '_migMoved', '_wallDead', '_wallKilled', '_warDead', '_qDead', '_qFled', '_ref'];
+// copies), and saved here so that a game loaded mid-year closes its year on the same counts. The minority's share and
+// its grievance (peoples.js) are kept as the month's peoples step worked them out: the land and people they are
+// counted from change after it within the month (settlers and labour on colonies, famine, reprisals), so a game
+// loaded mid-month would count other numbers than the live one reads until the next peoples step.
+const SAVE_TALLIES = ['_migIn', '_migOut', '_migDead', '_migFledDead', '_migMoved', '_wallDead', '_wallKilled', '_warDead', '_qDead', '_qFled', '_ref', '_minority', '_grievance'];
 function talliesForSave(game) {
   const out = {};
   for (const c of game.countries) {
     let o = null;
-    for (const k of SAVE_TALLIES) if (c[k]) (o || (o = {}))[k.slice(1)] = c[k];
+    for (const k of SAVE_TALLIES) if (c[k] || c.alive && (k === '_minority' || k === '_grievance') && c[k] === 0) (o || (o = {}))[k.slice(1)] = c[k];
     if (o) out[c.id] = o;
   }
   return out;
@@ -2917,6 +2920,10 @@ function deserializeGame(str) {
   // The named firms' transient books (what they make, their lines), counted again (firms.js).
   if (typeof refreshFirms === 'function') refreshFirms(game);
   for (const c of game.countries) {
+    // The minority's share and grievance as the peoples step left them (SAVE_TALLIES); counted again only for a save
+    // from before they were kept.
+    const T = d.tallies && d.tallies[c.id], keepMG = !!T && (T.minority != null || T.grievance != null);
+    const kept = keepMG ? [c._minority || 0, c._grievance || 0] : null;
     // The shares as worked out last month are saved with the nation; a save from before them works them out here.
     const saved = c.nonCoreShare != null && c.autonomousShare != null;
     if (!saved) { const nc = nonCore(c); c.nonCoreCount = nc.n; c.nonCoreShare = nc.share; }
@@ -2939,6 +2946,7 @@ function deserializeGame(str) {
     }
     if (!saved) { c.autonomousShare = c.pop > 0 ? auto / c.pop : 0; c.sezCount = sez; }
     if (c.pop > 0) { c._minority /= c.pop; c._grievance /= c.pop; }
+    if (kept) { c._minority = kept[0]; c._grievance = kept[1]; }
   }
   // The trade flows: the average as saved, and this month's worked out again from the saved trade (an older save
   // starts its average again from this month's).
