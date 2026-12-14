@@ -471,6 +471,33 @@ test('a nation restored after annexation starts afresh: no plan, change of state
   assert(!r.left.length, 'the restored nation should not inherit ' + r.left.join(', '));
 });
 
+test('a nation restored after annexation keeps no bribed contracts or embargoes of its dead predecessor, and no one-sided trade deal', () => {
+  const r = run(`(() => {
+    const g = createGame('rv1', { size: 'small', countries: 8 }); setPlayer(g, 0); leaveNation(g);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const X = g.countries.find(c => c.alive && c.id !== 0 && c.provinceCount >= 3), Y = g.countries.find(c => c.alive && c.id !== X.id && c.id !== 0);
+    const Z = g.countries.find(c => c.alive && c.id !== X.id && c.id !== Y.id);
+    // The old state's bribed contracts: the premium each line carries, the money taken from last month's purchases.
+    X.econ.graft = { military: { steel: { r: 0.2, w: { 1: 0.2 } } } }; X.econ.graftPot = { 'military|steel': 5e6 }; X.econ.ctrBuy = { military: { steel: 2e7 } };
+    X.bribes = [{ f: 1, L: 'military', paid: 1e6 }];
+    if (!X.trade.includes(Z.id)) { X.trade.push(Z.id); Z.trade.push(X.id); }
+    embargoList(g).push({ by: Z.id, on: X.id, g: 'coal', dir: 'sell', m: g.month }, { by: X.id, on: Z.id, g: 'grain', dir: 'buy', m: g.month });
+    // Annexed and restored before the month turns.
+    for (const p of g.world.provinces.filter(p => p.owner === X.id)) transferProvince(g, p.id, Y.id);
+    const res = releaseNation(g, Y.id, X.id, { gov: 'communist' });
+    const E = X.econ;
+    const left = ['graft', 'graftPot', 'ctrBuy'].filter(k => E[k] != null && Object.keys(E[k]).length).concat(X.bribes && X.bribes.length ? ['bribes'] : []);
+    const emb = g.embargoes.filter(e => e.by === X.id || e.on === X.id).length;
+    const oneSided = g.countries.filter(o => o.alive && (o.trade.includes(X.id) !== X.trade.includes(o.id) || o.allies.includes(X.id) !== X.allies.includes(o.id))).map(o => o.id);
+    tick(g); g.pending.length = 0;
+    return { ok: res.ok && X.alive, left, emb, oneSided };
+  })()`);
+  assert(r.ok, 'set-up: the nation is restored: ' + JSON.stringify(r));
+  assert(!r.left.length, 'the restored nation should not inherit the old state\'s bribed contracts: ' + r.left.join(', '));
+  assert(r.emb === 0, 'the restored nation should not inherit the old state\'s embargoes: ' + JSON.stringify(r));
+  assert(!r.oneSided.length, 'no nation should hold a trade deal or alliance with the restored nation that it does not hold back: ' + JSON.stringify(r));
+});
+
 test('ruling houses of a nation that is annexed fall into exile and leave office; its political families are forgotten', () => {
   const r = run(`(() => {
     let g, si = 0; do { g = createGame('hd' + (si++), { size: 'small', countries: 8 }); } while (!g.countries.some(c => c.gov === 'absMonarchy') && si < 40); setPlayer(g, 0); leaveNation(g);
@@ -942,10 +969,18 @@ test('state contracts and budget lobbying (14b): the state buys from named firms
     const cash0 = f.cash, pool0 = E.investPool, cap = g.world.provinces[c.capital];
     const offN = cap && cap.pops ? cap.pops.officials || 0 : 0, off0 = cap && cap.wealth ? (cap.wealth.officials || 0) * offN : 0;
     const pot = E.graftPot; E.graftPot = {};
+    const sec0 = f.bribes || 0, bail0 = f.bailPaid, skim0 = f.skimmed;
     payGraft(g, c, pot);
     const off1 = cap && cap.wealth ? (cap.wealth.officials || 0) * offN : 0;
     const reached = (f.cash - cash0) + (off1 - off0) + (E.investPool - pool0);
     const closedGraft = taken > 0 && Math.abs(reached - taken) < 1e-6 * k;
+    // The bribe the official took is the firm's secret, for a scandal to bring out (tycoonpower.js), and a scandal
+    // then names it as bribes.
+    const secret = (f.bribes || 0) - sec0, bribeOwed = taken * CONTRACTS.BRIBE_SHARE;
+    f.bailPaid = 0; f.skimmed = 0;
+    const told = exposeScandal(g, c, f, null, 'investigation') || '';
+    const named = !!f.scandal && f.scandal.kind === 'bribes' && told.includes('in bribes');
+    f.bailPaid = bail0; f.skimmed = skim0; f.scandal = null; f.noCredit = null;
     c.ctrDeals = []; E.graft = null;
     // A budget bill that raises the line the firm sells to: it lobbies for it, the money reaches savings,
     // and only this bill's support moves.
@@ -964,6 +999,17 @@ test('state contracts and budget lobbying (14b): the state buys from named firms
     const sway = budgetFirmSway(g, c, budgetDraftPolicy(c, B.to));
     const sup1 = budgetSupport(g, c, budgetDraftPolicy(c, B.to)).support;
     const other = budgetFirmSway(g, c, Object.assign({}, c.policy, { [line]: to - 1 }));
+    // With no free parliament the money is bribery, a secret that can come out, as on a law; under a free one it is not.
+    const lastEl = c.lastElection, freeNow = freeParliament(c);
+    const spentBy = () => Math.abs(B.lobby.by[f.id] || 0);
+    let b0 = f.bribes || 0, s0 = spentBy();
+    firmBudgetLobby(g, c, firmsOf(c));
+    const lobbyFree = { spent: spentBy() - s0, secret: (f.bribes || 0) - b0, free: freeNow };
+    c.lastElection = null;
+    b0 = f.bribes || 0; s0 = spentBy();
+    firmBudgetLobby(g, c, firmsOf(c));
+    const lobbyClosed = { spent: spentBy() - s0, secret: (f.bribes || 0) - b0, free: freeParliament(c) };
+    c.lastElection = lastEl;
     const lead = c.leader;
     enactBudget(g, c);
     const remembers = (f.ch.mem || []).some(m => m.k === 'budgetWon' && m.a === lead.id && m.v > 0);
@@ -972,12 +1018,16 @@ test('state contracts and budget lobbying (14b): the state buys from named firms
     const h = deserializeGame(serializeGame(g));
     play(h, 2);
     const S = g.stats;
-    return { withCtr, wrong, closedGraft, taken, view, forIt, closedLobby, sway, sup0, sup1, other, remembers, deals: S.ctrDeals || 0, prem: S.ctrPremium || 0, lobby: S.firmBudgetLobby || 0, vs: S.budgetsVsFirms };
+    return { withCtr, wrong, closedGraft, taken, secret, bribeOwed, named, lobbyFree, lobbyClosed, view, forIt, closedLobby, sway, sup0, sup1, other, remembers, deals: S.ctrDeals || 0, prem: S.ctrPremium || 0, lobby: S.firmBudgetLobby || 0, vs: S.budgetsVsFirms };
   })()`);
   assert(!r.none, 'no nation whose firms hold state contracts: ' + JSON.stringify(r));
   assert(!r.noBill, 'the budget bill was not put');
   assert(r.withCtr > 0 && r.wrong === 0, 'state contracts go to firms that make the goods: ' + JSON.stringify(r));
   assert(r.closedGraft, 'a bribed premium is taken from the line money and reaches the firm and the official, every unit: ' + JSON.stringify(r));
+  assert(r.secret > 0 && Math.abs(r.secret - r.bribeOwed) < 1e-6 * Math.max(1, r.bribeOwed), 'the bribe paid for a contract is the firm\'s secret, for scandals to find: ' + JSON.stringify(r));
+  assert(r.named, 'a scandal names a contract bribe as bribes: ' + JSON.stringify(r));
+  assert(r.lobbyClosed.spent > 0 && !r.lobbyClosed.free && Math.abs(r.lobbyClosed.secret - r.lobbyClosed.spent) < 1, 'lobbying on a budget with no free parliament is bribery, a secret that can come out: ' + JSON.stringify(r));
+  assert(!r.lobbyFree.free || r.lobbyFree.secret === 0, 'lobbying a free parliament on a budget is no secret: ' + JSON.stringify(r));
   assert(r.view > 0 && r.forIt && r.closedLobby, 'a firm lobbies for a budget that raises its contracts, and the money reaches savings: ' + JSON.stringify(r));
   assert(r.sway > 0 && r.sup1 > r.sup0 - 1e-9 && r.other === 0, 'lobbying for the budget raises its support, and only that bill\'s: ' + JSON.stringify(r));
   assert(r.remembers, 'a tycoon whose budget passed remembers it: ' + JSON.stringify(r));
