@@ -3578,7 +3578,7 @@ function mendBuildings(game, c, first) {
       const W = wornParts(c, b, ownersOk, canSub), years = (1 - b.worn / b.level) / WEAR.RATE;
       if (W.priv > 1e-6 && b.pf > 0) {
         const u = mendCost(c, p, b, false, memo), x = yearlyOf(b.pf) / u, bar = repayRate(rP, years);
-        if (x >= bar) want.private.push({ p, b, cost: W.priv * u, score: x / bar });
+        if (x >= bar) want.private.push({ p, b, cost: W.priv * u, score: x / bar, x, years });
       }
       if (W.state > 1e-6 && (W.sub || b.vaS > 0)) {
         // A works the state subsidizes is kept open whatever it earns.
@@ -3598,10 +3598,11 @@ function mendBuildings(game, c, first) {
     for (const x of list) {
       const { p, b, cost } = x;
       let paid = 0;
-      // A named firm pays for its own levels from its cash, and borrows the rest from the nation's savings as far as
-      // its banks would lend it for a new works (firms.js: FIRM_MONEY.DEBT_YEARS of its profit, and nothing while it is
-      // short of cash or cut off). What it can neither pay nor borrow is left worn: a firm that earns too little to
-      // carry the loan no longer borrows itself into bankruptcy to mend.
+      // A named firm pays for its own levels from its cash, and borrows the rest from the nation's savings on the terms
+      // it borrows on for a new works (firms.js): only a firm with the appetite for it, as far as its banks would lend
+      // (FIRM_MONEY.DEBT_YEARS of its profit, nothing while it is short of cash or cut off), and only where the mended
+      // part repays the loan at the firm's own rate. What it can neither pay nor borrow is left worn: a firm no longer
+      // borrows itself into bankruptcy to mend.
       const owe = [], debtYears = typeof FIRM_MONEY !== 'undefined' ? FIRM_MONEY.DEBT_YEARS : 2.5;
       let unfunded = 0;
       if (side === 'private' && b.own) {
@@ -3617,7 +3618,9 @@ function mendBuildings(game, c, first) {
           const part = Math.min(cost * Math.max(0, b.own[k] || 0) / pl, Math.max(0, cost - paid)), cash = Math.min(Math.max(0, f.cash || 0), part);
           f.cash -= cash; paid += cash;
           if (part > cash) {
-            const credit = !(f.noCredit > game.month) && (f.cash || 0) >= 0 ? Math.max(0, debtYears * Math.max(0, f.profitY || 0) - (f.debt || 0)) : 0;
+            const terms = !(f.noCredit > game.month) && (f.cash || 0) >= 0 && (typeof firmAppetite !== 'function' || firmAppetite(f) >= 1.2)
+              && (typeof firmRate !== 'function' || x.x >= repayRate(firmRate(c), x.years));
+            const credit = terms ? Math.max(0, debtYears * Math.max(0, f.profitY || 0) - (f.debt || 0)) : 0;
             const loan = Math.min(part - cash, credit);
             if (loan > 0) owe.push([f, loan]);
             unfunded += part - cash - loan;

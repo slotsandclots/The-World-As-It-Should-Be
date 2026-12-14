@@ -11156,13 +11156,14 @@ test('buildings wear out (issue 354): owners mend what pays from real savings, t
     const paid = pool0 - E.investPool, cost = 0.6 * u;
     const mend = { paid, cost, goodWorn: good.worn || 0, badWorn: bad.worn, repairPaid: E.repairPaid, repK: p._repK };
     // A named firm pays for its own levels from its cash, and the nation's savings are not touched.
-    const f = { id: 'wear-test', cash: 1e8, debt: 0 };
+    const f = { id: 'wear-test', cash: 1e8, debt: 0, ch: { bizGoal: 'empire', traits: [] } };
     c.firms = c.firms || []; c.firms.push(f);
     good.own = { [f.id]: good.level }; good.worn = 0.5;
     const poolF = E.investPool, costF = 0.5 * mendCost(c, p, good, false);
     mendBuildings(g, c, false);
     const firm = { cashPaid: 1e8 - f.cash, costF, poolMoved: poolF - E.investPool, worn: good.worn || 0 };
-    // ... and borrows from the savings what its cash cannot pay, as far as its profit would carry the loan.
+    // ... and, a firm with the appetite to borrow (an empire builder), borrows from the savings what its cash cannot
+    // pay, as far as its profit would carry the loan.
     f.cash = 0; f.profitY = 1e9; good.worn = 0.5;
     const poolL = E.investPool;
     mendBuildings(g, c, false);
@@ -11172,6 +11173,11 @@ test('buildings wear out (issue 354): owners mend what pays from real savings, t
     const poolN = E.investPool;
     mendBuildings(g, c, false);
     firm.noCredit = { lent: poolN - E.investPool, debt: f.debt, worn: good.worn };
+    // Nor does a timid firm, which borrows for nothing (firms.js), however much it earns.
+    f.cash = 0; f.debt = 0; f.profitY = 1e9; f.ch = { bizGoal: 'dynasty', traits: ['cautious'] }; good.worn = 0.5;
+    const poolT = E.investPool;
+    mendBuildings(g, c, false);
+    firm.timid = { lent: poolT - E.investPool, debt: f.debt, worn: good.worn };
     c.firms = c.firms.filter(x => x !== f); delete good.own;
     // The one that earns nothing is left to wear: worn through, a level closes and its hands go with it.
     bad.worn = 0.995; const lv0 = bad.level, closed0 = g.stats.wornClosed || 0;
@@ -11212,6 +11218,7 @@ test('buildings wear out (issue 354): owners mend what pays from real savings, t
   assert(Math.abs(r.firm.cashPaid - r.firm.costF) < r.firm.costF * 1e-9 && Math.abs(r.firm.poolMoved) < 1e-6 && r.firm.worn === 0, 'a named firm pays for its own levels from its cash: ' + JSON.stringify(r.firm));
   assert(Math.abs(r.firm.lent - r.firm.costF) < r.firm.costF * 1e-9 && Math.abs(r.firm.debt - r.firm.costF) < r.firm.costF * 1e-9, 'a firm without cash borrows from the nation\'s savings: ' + JSON.stringify(r.firm));
   assert(Math.abs(r.firm.noCredit.lent) < 1e-6 && r.firm.noCredit.debt === 0 && r.firm.noCredit.worn === 0.5, 'a firm whose profit cannot carry the loan does not borrow to mend: ' + JSON.stringify(r.firm));
+  assert(Math.abs(r.firm.timid.lent) < 1e-6 && r.firm.timid.debt === 0 && r.firm.timid.worn === 0.5, 'a timid firm does not borrow to mend: ' + JSON.stringify(r.firm));
   assert(r.close.lv1 === r.close.lv0 - 1 && r.close.closed === 1 && r.close.cap, 'a level worn through closes, and a worn works runs only what stands: ' + JSON.stringify(r.close));
   assert(r.shed.worn === 1.5 && Math.abs(r.shed.cap - 0.25) < 1e-9, 'a level that closes for another reason takes its wear with it: ' + JSON.stringify(r.shed));
   assert(Math.abs(r.repairs - r.rp) < Math.max(1, r.rp * 1e-6), 'last month\'s mending is construction this month: ' + r.repairs + ' vs ' + r.rp);
