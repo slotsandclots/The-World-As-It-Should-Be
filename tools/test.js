@@ -3234,6 +3234,22 @@ test('a lost war leaves a wound: revanchism, the stab-in-the-back myth, a demago
   assert(r.mythArmy < 0, 'the myth turns the army against a civilian government');
 });
 
+test('revanchism: a state loan in arrears or receivership is not counted as reparations paid to the victors', () => {
+  const r = run(`(() => {
+    const g = createGame('wound-loan', { size: 'small', countries: 8 });
+    const c = g.countries.find(x => x.alive), o = g.countries.find(x => x.alive && x.id !== c.id);
+    const before = (g.reparations || []).slice();
+    g.reparations = [{ id: 99, from: c.id, to: o.id, months: 0, amount: monthlyOf(c.gdp * 0.05), loan: true, m: g.month, w: c.gdp * 0.1, term: 'customs', rx: c.gdp * 0.1 }];
+    const loanOnly = reparationsBurden(g, c);
+    g.reparations.push({ from: c.id, to: o.id, months: 60, amount: monthlyOf(c.gdp * 0.03) });
+    const withRep = reparationsBurden(g, c);
+    g.reparations = before;
+    return { loanOnly, withRep };
+  })()`);
+  assert(r.loanOnly === 0, 'a loan, even in receivership, is no reparations burden: ' + JSON.stringify(r));
+  assert(Math.abs(r.withRep - 0.03) < 1e-9, 'reparations still count, as a share of output: ' + JSON.stringify(r));
+});
+
 test('wars draw nations in and become world wars that end at a peace conference', () => {
   const r = run(`(() => {
     const g = createGame('ww', { size: 'small', countries: 12 });
@@ -9823,6 +9839,24 @@ test('deeper diplomacy step 1: the player asks AI nations, who answer by their a
   assert(r.claim && r.asks.borderClaim === 1, 'pressing a claim gets an answer: ' + JSON.stringify(r));
 });
 
+test('loans with conditions: arrears paid down to a late payment stop the count toward a default', () => {
+  const r = run(`(() => {
+    const g = createGame('loan-late', { size: 'small', countries: 8 });
+    g.player = -1;
+    for (let i = 0; i < 2; i++) { tick(g); g.pending.length = 0; }
+    const live = g.countries.filter(x => x.alive && x.econ && x.econ.reserves != null);
+    const A = live[0], B = live[1];
+    // A loan paid off but for a remainder smaller than a late payment, after arrears that began a year ago; the
+    // borrower has no foreign currency this month.
+    A.econ.reserves = 0; A.econ.stateFx = 0;
+    const r = { id: 77, from: A.id, to: B.id, months: 0, amount: 0.01, loan: true, m: 0, w: 0.5, arr: LOAN_TERMS.ARREARS_MIN * A.gdp * 0.5, arrSince: g.month - LOAN_TERMS.ARREARS_MONTHS };
+    g.reparations = [r];
+    const keep = payLoan(g, r, A, B);
+    return { keep, def: r.def, arrSince: r.arrSince, rx: r.rx, defaults: (g.stats && g.stats.loanDefaults) || 0 };
+  })()`);
+  assert(r.def == null && r.rx == null && !r.defaults && r.arrSince == null && r.keep === true, 'a remainder under a late payment\'s size is no default in the making: ' + JSON.stringify(r));
+});
+
 test('loans with conditions: customs pledged, an open door, goods from the lender\'s works, a budget ceiling; default and receivership', () => {
   const r = run(`(() => {
     const g = createGame('loanterms-1', { size: 'small', countries: 8 });
@@ -11819,6 +11853,40 @@ test('peace treaties with written terms: goods, open ports, a demilitarized bord
   assert(r.done, 'a treaty carried out to the end is remembered as trust: ' + JSON.stringify(r));
   assert(r.drafted.drafted && (r.drafted.ports || r.drafted.dmz || r.drafted.inKind), 'an AI victor writes in clauses from its own needs: ' + JSON.stringify(r.drafted));
   assert(!r.bad.length, 'sane: ' + r.bad.join(', '));
+});
+
+test('peace treaties: torn-up disarmament clauses break the treaty, and a partner bound by open ports joins no embargo on the victor', () => {
+  const r = run(`(() => {
+    const g = createGame('treaty-torn', { size: 'small', countries: 10 });
+    g.player = -1; g.month = 30; // (a treaty broken in month 0 would read as never broken)
+    let pick = null;
+    for (const a of g.countries) {
+      if (pick || !a.alive || isAtWar(g, a.id) || a.overlord != null) continue;
+      for (const b of getNeighbors(g, a.id)) { const B = g.countries[b]; if (B.alive && !isAtWar(g, b) && B.overlord == null) { pick = { A: a.id, B: b }; break; } }
+    }
+    const { A, B } = pick, L = g.countries[B];
+    // A peace conference disarms the loser and opens its ports; the loser tears up the disarmament clauses and
+    // carries out the rest (the treaties' monthly step, alone).
+    L.treaty = { until: g.month + 180, milCap: 1.5, by: [A], since: g.month };
+    signTreaty(g, null, A, B, 'conference', { disarm: true, ports: true }, [], null);
+    const T = g.treaties[g.treaties.length - 1];
+    T.cl.find(cl => cl.k === 'ports').until = g.month + 2;
+    L.treaty.broken = g.month;
+    for (let m = 0; m < 3; m++) { tickTreaties(g); g.month++; }
+    const torn = { end: T.end, kept: !!T.kept, broken: T.broken != null, trust: memoryItems(g, A, B).some(x => x.t === 'treatyKept') };
+    // An ally of a third nation asked to join its embargo on the victor: the loser, whose ports are open to it, may not.
+    const g2 = createGame('treaty-torn', { size: 'small', countries: 10 });
+    g2.player = -1;
+    const C = g2.countries.find(x => x.alive && x.id !== A && x.id !== B);
+    if (!C.allies.includes(B)) { C.allies.push(B); g2.countries[B].allies.push(C.id); }
+    signTreaty(g2, null, A, B, 'peace', { ports: true }, [], null);
+    setRel(g2, B, A, -90); setRel(g2, B, C.id, 90);
+    const bound = !!treatyClause(g2, A, B, 'ports');
+    const joiners = embargoJoiners(g2, C, g2.countries[A], 'grain').map(x => x.id);
+    return { torn, bound, joins: joiners.includes(B) };
+  })()`);
+  assert(r.torn.end != null && !r.torn.kept && r.torn.broken && !r.torn.trust, 'a treaty whose disarmament clauses were torn up ends broken, not carried out and remembered as trust: ' + JSON.stringify(r.torn));
+  assert(r.bound && !r.joins, 'a nation whose ports a treaty opened to the victor does not join an embargo on it: ' + JSON.stringify(r));
 });
 
 test('the church and the schools: tithes, schoolrooms by who runs them, literacy from the children taught, secularizing', () => {
