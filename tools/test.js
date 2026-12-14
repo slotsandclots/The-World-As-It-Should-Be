@@ -1687,7 +1687,8 @@ test('wars are fought on the map: occupation, fronts, peace, mobilization', () =
     const sameOcc = g.world.provinces.every((p, i) => (p.occ == null) === (h.world.provinces[i].occ == null));
     const armyUp = c.mobilized ? armyTarget(c) > 0 : true;
     if (g.wars.includes(w)) endWar(g, w, 'peace');
-    const cleared = g.world.provinces.every(p => p.occ == null || ![0, t].includes(p.owner));
+    // A new war between the two (a coalition against the victor, say) may hold land of its own: only that war's occupation stays.
+    const cleared = g.world.provinces.every(p => p.occ == null || ![0, t].includes(p.owner) || atWarWith(g, p.owner, p.occ));
     return { mob, occSeen, transferredDuring, sameOcc, cleared, armyUp, demob: (tick(g), g.pending.length = 0, !c.mobilized || isAtWar(g, 0)), bad: __sane(g) }; })()`);
   assert(r.mob, 'could not mobilize');
   assert(r.occSeen > 0, 'no province was ever occupied');
@@ -4101,7 +4102,7 @@ test('real freight (14o step 1): every flow gets a way, distance, days and carri
     // The drawn way runs from the seller's market to the buyer's, by the lane's own mode, for the busiest lanes.
     const landKm = legs => legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0);
     for (const L of Fr.lanes.slice(0, 12).concat(Fr.lanes.filter(x => x.mode !== 'sea').slice(0, 6))) {
-      const legs = freightLegs(g, L), A = provs[freightHub(g, g.countries[L.a])], Bp = provs[freightHub(g, g.countries[L.b])];
+      const legs = freightLegs(g, L), A = provs[L.ha], Bp = provs[L.hb];
       if (!legs || !legs.length) { legsBad.push('none ' + L.a + '>' + L.b); continue; }
       const p0 = legs[0].pts[0], last = legs[legs.length - 1], p1 = last.pts[last.pts.length - 1];
       const near = (p, q) => Math.hypot(p[0] - q.lx - 0.5, p[1] - q.ly - 0.5) < 3;
@@ -4264,6 +4265,28 @@ test('real freight: on a continent the drawn way follows the lane overland, by r
   })()`);
   assert(r.checked > 0, 'a continent should have lanes with an overland stretch');
   assert(!r.bad.length, 'the drawn legs cover the overland distance: ' + r.bad.join('; '));
+});
+
+test('real freight: a capital lost after the month\'s carriage still draws each lane from the market it went from', () => {
+  // The month's lanes are worked out mid-month; a peace or a move can hand a nation's capital away later the same month.
+  // The map then draws the month's lanes as they went (their km, days and carriers), not from the new capital.
+  const r = run(`(() => {
+    const g = createGame('freight-land', { size: 'small', countries: 12, model: 'pangaea' }); setPlayer(g, 0);
+    for (let i = 0; i < 24; i++) { tick(g); g.pending.length = 0; }
+    const provs = g.world.provinces, F = freightWorld(g), era = g._freight.era;
+    const L = g._freight.lanes.find(x => x.mode !== 'sea' && x.km > 200 && provs.filter(p => p.owner === x.a).length > 2);
+    if (!L) return { none: true };
+    const c = g.countries[L.a], h0 = L.ha >= 0 ? L.ha : freightHub(g, c), T = freightLandTree(g, F, h0, era);
+    // The seller's capital moves to its province farthest from the old one.
+    let far = -1;
+    for (const p of provs) if (p.owner === c.id && p.id !== h0 && isFinite(T.km[p.id]) && (far < 0 || T.km[p.id] > T.km[far])) far = p.id;
+    c.capital = far;
+    const legs = freightLegs(g, L), got = legs ? legs.reduce((s, x) => s + (x.mode === 'rail' || x.mode === 'road' ? x.km : 0), 0) : 0;
+    const p0 = legs && legs[0].pts[0], A = provs[h0];
+    return { lane: L.a + '>' + L.b, want: L.km, got, moved: freightHub(g, c) !== h0, fromOld: !!p0 && Math.hypot(p0[0] - A.lx - 0.5, p0[1] - A.ly - 0.5) < 3 };
+  })()`);
+  assert(!r.none && r.moved, 'the test world should have an overland lane whose seller can move its capital: ' + JSON.stringify(r));
+  assert(r.got >= 0.98 * r.want && r.got <= 1.02 * r.want && r.fromOld, 'lane ' + r.lane + ' is drawn from its own market over its own ' + Math.round(r.want) + ' km, not ' + Math.round(r.got) + ' km from the new capital');
 });
 
 test('the Trade screen helpers name each shortage’s causes and change nothing', () => {
@@ -4479,8 +4502,10 @@ test('events audit: every event declares its kind, every option plays, and the s
   // three for answers with chance outcomes and new events. With the services' people in politics (14m step 3) the
   // staged world shifted and 314 pass: the boom's "Ride it" (no effect by design) and the contraband freighter's two
   // answers had counted only through incidental money changes in the staged month; no event changed. Real freight's
-  // carriage (14o step 2) leaves it at 314.
-  assert(S.realShare >= 314 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 314 of 321)`);
+  // carriage (14o step 2) leaves it at 314. The church's first month of tithes shifts the staged world again and 313
+  // pass: the spy's "double agents" (a 25% chance of being found out), the impeachment's "Fight the vote" (a vote
+  // won or lost by chance) and the state of exception's "Extend it" each read flat or as a chain in that world; no event changed.
+  assert(S.realShare >= 313 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 313 of 321)`);
   for (const id of ['armsPlea', 'mediation', 'commonThreat', 'famineAid', 'tributeDemand', 'knowHow', 'scandalBreaks']) {
     const r = rows.find(x => x.id === id);
     assert(r && r.condHeld && r.opts.every(o => o.kind === 'real'), `the audit should stage ${id} and see every answer change something real: ` + JSON.stringify(r && r.opts.map(o => [o.label, o.kind])));
@@ -10734,10 +10759,12 @@ test("the state's services (14m step 2): the health budget hires the practices' 
     const postsMatch = Math.abs(posts - E.offPosts) / E.offPosts, paidMatch = Math.abs(paid - E.offPool) / E.offPool;
     const A = officialsAt(c, p), readsServing = A.serving === p._offServing;
     // Over a year: a bigger health budget buys more care, a bigger police and administration budget more posts.
-    const save = serializeGame(g);
+    // The practices are counted in the provinces the nation held when the year began: a war that ends sooner in one of the
+    // two worlds moves provinces, and their practices with them, whatever the health budget.
+    const save = serializeGame(g), home = provincesOf(g, c.id).map(q => q.id);
     const runYear = (health, police) => { const h = deserializeGame(save); const d = h.countries[c.id]; d.policy.health = health; d.policy.police = police;
       for (let i = 0; i < 12; i++) { d.policy.health = health; d.policy.police = police; tick(h); h.pending.length = 0; }
-      return { pub: d.econ.care.pub, posts: d.econ.offPosts, practices: provincesOf(h, d.id).reduce((s, q) => s + q.buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0), 0), sane: __sane(h) };
+      return { pub: d.econ.care.pub, posts: d.econ.offPosts, practices: home.reduce((s, id) => s + h.world.provinces[id].buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0), 0), sane: __sane(h) };
     };
     const lo = runYear(0.5, 0.5), hi = runYear(5, 6);
     const kept = deserializeGame(save).countries[c.id].econ;
@@ -11883,6 +11910,30 @@ test('the church and the schools: tithes, schoolrooms by who runs them, literacy
   assert(r.wantOthers < 0.01, 'church schools are built only for children of the faith: ' + r.wantOthers);
   assert(r.had || r.pup1 > r.pup0 * 1.2, 'Mass Literacy lets a teacher teach more children: ' + [r.pup0, r.pup1]);
   assert(r.saved && r.loadedOk, 'saves keep the schoolrooms and the church, and a loaded game runs on');
+});
+
+test('the church receives every month the tithes its believers pay, the first month of a game too', () => {
+  const { run } = loadGame();
+  const r = run(`(() => {
+    const paid = {};
+    const dues = faithDues;
+    faithDues = function (c, p, t, net, N) { const ch = ensureChurch(c), a = ch._acc || 0; const due = dues(c, p, t, net, N); paid[c.id] = (paid[c.id] || 0) + (ch._acc || 0) - a; return due; };
+    const out = [];
+    try {
+      for (const era of [null, '1900']) {
+        const g = createGame('tithes-1', Object.assign({ size: 'small', countries: 6 }, era ? { era } : {})); setPlayer(g, 0);
+        for (let m = 1; m <= 3; m++) {
+          for (const k in paid) delete paid[k];
+          tick(g); g.pending.length = 0;
+          for (const c of g.countries) if (c.alive && c.church && paid[c.id] > 0) out.push({ era: era || 'default', m, who: c.name, paid: paid[c.id], got: c.church.tithe });
+        }
+      }
+    } finally { faithDues = dues; }
+    return out;
+  })()`);
+  assert(r.some(x => x.m === 1 && x.era === 'default') && r.some(x => x.m === 1 && x.era === '1900'), 'believers pay tithes from the first month, in both starts');
+  const off = r.filter(x => Math.abs(x.paid - x.got) > 1e-9 * Math.max(1, x.paid));
+  assert(!off.length, 'what the believers pay is what the church receives: ' + off.slice(0, 3).map(x => `${x.era} month ${x.m} ${x.who}: paid ${x.paid.toFixed(1)}, received ${x.got.toFixed(1)}`).join('; '));
 });
 
 // Families to follow (households.js; "People with lives of their own", step 7).
