@@ -169,6 +169,15 @@ function auditWorld(seed) {
         F.research.current = tech;
         return { from: F.id, tech };
       },
+      // A breakthrough of ours (stirrings.js) that a nation abroad is working on, so selling licenses has a buyer:
+      // whether one is researching just that technology in a 3-year-old world depends on its history.
+      techMastered: (g, c) => {
+        const done = c.research && c.research.done, tech = done && done[done.length - 1];
+        const F = tech && otherNations(g, c).find(o => o.research && !o.research.done.includes(tech) && relation(g, c.id, o.id) >= -10);
+        if (!F) return null;
+        F.research.current = tech;
+        return { tech };
+      },
     };
     // Events with no condition of their own whose answers act only where something exists (an independent
     // paper to turn or shut): a nation counts as fitting only where it does; otherwise it is staged.

@@ -4195,10 +4195,12 @@ test('merchant fleets (14o step 3): ships carry every sea leg, are paid their hi
     const built = p.econ.fleet.built - built0;
     // A blockade seizes and sinks the blockaded nation's ships; the blockader takes prizes.
     const big = worldFleets(g), on = big[0].id, by = al.find(c => c.id !== on && fleetPorts(g, c) > 0).id;
-    const h0 = g.countries[on].econ.fleet.hulls, s0 = (g.countries[by].econ.fleet || {}).seized || 0;
+    // What the blockade took is counted as the ships lost, not the change in hulls: a ship launched in the blockaded
+    // nation's yards the same month would hide part of it (how many are launched depends on the world's path).
+    const h0 = g.countries[on].econ.fleet.hulls, l0 = g.countries[on].econ.fleet.lost, s0 = (g.countries[by].econ.fleet || {}).seized || 0;
     g.blockades = [{ w: -1, by: [by], on, t: 0.8, m: g.month, land: [], via: [] }];
     tickFleets(g);
-    const lostOn = h0 - g.countries[on].econ.fleet.hulls, prize = g.countries[by].econ.fleet.seized - s0;
+    const lostOn = g.countries[on].econ.fleet.lost - l0, prize = g.countries[by].econ.fleet.seized - s0;
     g.blockades = [];
     const sv = deserializeGame(serializeGame(g));
     return { on: g.fleetsOn, own, carried, hulls, withShips, portless, portlessShips, earn, before, after, m1: S1.m, m2: S2.m, res: res.ok, havePort, pool0, pool1, tr0, tr1,
@@ -4455,7 +4457,11 @@ test('events audit: every event declares its kind, every option plays, and the s
   // three for answers with chance outcomes and new events. With the services' people in politics (14m step 3) the
   // staged world shifted and 314 pass: the boom's "Ride it" (no effect by design) and the contraband freighter's two
   // answers had counted only through incidental money changes in the staged month; no event changed. Real freight's
-  // carriage (14o step 2) leaves it at 314.
+  // carriage (14o step 2) leaves it at 314. With buildings wearing out (issue 354) the staged worlds shift again: the
+  // emergency's "Extend it another year" (it only schedules the next sitting, by design) no longer counts through
+  // incidental money changes, the impeachment vote is survived in all three worlds (a chance outcome), and no nation
+  // abroad happened to be researching our breakthrough, so licenses had no buyer; the audit now stages that buyer
+  // (techMastered, as for knowHow), which keeps it at 314.
   assert(S.realShare >= 314 / 321 - 1e-9, `only ${(S.realShare * 100).toFixed(1)}% of event options change something real (floor 314 of 321)`);
   for (const id of ['armsPlea', 'mediation', 'commonThreat', 'famineAid', 'tributeDemand', 'knowHow', 'scandalBreaks']) {
     const r = rows.find(x => x.id === id);
