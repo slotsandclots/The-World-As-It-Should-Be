@@ -38,24 +38,25 @@ const HOUSEHOLD = {
   MARRY: 1 / 30,      // a month's chance that a grown, unmarried head marries
 };
 // One household from each rung, of the rung's largest class in the nation.
-const HOUSEHOLD_RUNGS = [['peasants'], ['laborers', 'workers'], ['clerks', 'officials', 'clergy'], ['capitalists', 'landowners']];
+const HOUSEHOLD_RUNGS = [['peasants'], ['laborers', 'workers', 'artisans'], ['clerks', 'officials', 'clergy'], ['capitalists', 'landowners']];
 // Where a household can go when its class shrinks in its province: the rungs next to its own.
 const HOUSEHOLD_LADDER = {
-  peasants: ['laborers', 'workers'], laborers: ['workers', 'peasants'], workers: ['laborers', 'clerks', 'peasants'],
+  peasants: ['laborers', 'workers', 'artisans'], laborers: ['workers', 'peasants'], workers: ['laborers', 'artisans', 'clerks', 'peasants'],
+  artisans: ['workers', 'clerks', 'capitalists', 'peasants'],
   clerks: ['officials', 'workers', 'capitalists'], officials: ['clerks'], clergy: ['clerks'],
   capitalists: ['clerks', 'landowners'], landowners: ['capitalists', 'peasants'],
 };
 const HOUSEHOLD_TRADE = {
-  peasants: 'farmers', laborers: 'day laborers', workers: 'factory hands', clerks: 'clerks', officials: 'servants of the state',
+  peasants: 'farmers', laborers: 'day laborers', workers: 'factory hands', artisans: 'craftsmen in their own shop', clerks: 'clerks', officials: 'servants of the state',
   clergy: 'a priest\'s household', capitalists: 'owners of a business', landowners: 'landowners',
 };
 // What the head does on joining a class.
 const HOUSEHOLD_JOINS = {
   peasants: 'goes back to the land', laborers: 'takes day wages on the farms, in the mines and on the building sites',
-  workers: 'takes work in a factory', clerks: 'gets a desk: a clerk\'s post', officials: 'enters the service of the state',
+  workers: 'takes work in a factory', artisans: 'sets up a shop of a trade, working by hand', clerks: 'gets a desk: a clerk\'s post', officials: 'enters the service of the state',
   capitalists: 'buys into a business', landowners: 'buys land enough to live off its rents',
 };
-const HOUSEHOLD_RANK = { peasants: 0, laborers: 1, workers: 2, clergy: 3, clerks: 4, officials: 5, capitalists: 6, landowners: 7 };
+const HOUSEHOLD_RANK = { peasants: 0, laborers: 1, workers: 2, artisans: 2.5, clergy: 3, clerks: 4, officials: 5, capitalists: 6, landowners: 7 };
 
 // The stream lives on the game as a hidden property; copies of a game carry its state (households.rs).
 function homeRng(game) {
@@ -285,10 +286,10 @@ function tickHousehold(game, f, rng, nat) {
 
   // The roads: this season's migrants from the province (peoples.js), for the classes that move.
   const mv = game._moves;
-  if (mv && mv.month === game.month && (f.t === 'peasants' || f.t === 'laborers' || f.t === 'workers')) {
+  if (mv && mv.month === game.month && (f.t === 'peasants' || f.t === 'laborers' || f.t === 'workers' || f.t === 'artisans')) {
     const out = []; let n = 0;
     for (const k in mv.by) if (mv.by[k].from === f.prov && mv.by[k].n > 0) { out.push(mv.by[k]); n += mv.by[k].n; }
-    const movers = (p.pops.peasants || 0) + (p.pops.laborers || 0) + (p.pops.workers || 0);
+    const movers = (p.pops.peasants || 0) + (p.pops.laborers || 0) + (p.pops.workers || 0) + (p.pops.artisans || 0);
     if (n > 0 && rng.chance(Math.min(HOUSEHOLD.LEAVE_CAP, n / Math.max(1, movers + n)))) {
       const m = rng.weighted(out, x => x.n), to = provs[m.to];
       if (to && to.pops && to.owner >= 0) {

@@ -77,7 +77,7 @@ const EMERGENCY = {
 
 // The classes that carry each movement (as its support in movements.js), for where it organizes.
 const MOVEMENT_CLASSES = {
-  labor: { workers: 1, laborers: 0.8 }, agrarian: { peasants: 1 }, liberal: { clerks: 3, capitalists: 2, workers: 0.3 },
+  labor: { workers: 1, artisans: 1, laborers: 0.8 }, agrarian: { peasants: 1 }, liberal: { clerks: 3, capitalists: 2, workers: 0.3 },
   nationalist: { soldiers: 3, officials: 1.5, peasants: 0.25, workers: 0.3 }, clerical: { clergy: 4, peasants: 0.4 },
   monarchist: { landowners: 8, clergy: 2, peasants: 0.15 }, minority: null,
 };

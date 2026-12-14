@@ -1025,7 +1025,8 @@ test('trusts and the competition law (14b step 5): idle works raise the price th
     const saved = deserializeGame(serializeGame(g)).countries[cid].firms.find(x => x.id === fid);
     // Under the antitrust law: no merger that gives control of the trade, and the courts break the trust up.
     c.laws.competition = 'antitrust';
-    const rival = c.firms.find(x => x !== f && (x._out[gk] || 0) > 0) || null;
+    // A firm founded since the month's books has no output tallied yet.
+    const rival = c.firms.find(x => x !== f && ((x._out && x._out[gk]) || 0) > 0) || null;
     const barred = rival ? mergerBarred(g, c, f, rival) : null;
     // Levels counted from the works themselves (a firm's own tally is last month's).
     const heldLv = () => { let s = 0; for (const p of provsOfNation(g, c)) for (const b of p.buildings) for (const k in b.own || {}) if (c.firms.some(x => x.id === +k)) s += b.own[k]; return s; };
@@ -1824,12 +1825,12 @@ test('4c: the jobless stay jobless, go back to the land slowly and only where th
     // No openings for workers or laborers in the province either, for the month. Where the unlaid-off world has a
     // factory opening, it fills it from its idle laborers and peasants (JOBLESS.FILL), while the laid-off world fills
     // it from its own jobless, who stay workers: the comparison would then count that hiring as laid-off workers
-    // leaving. And a jobless worker takes a laborer's opening before anything else, which would empty the workers'
-    // ranks for a reason other than going back to the land. Both trades' jobs are held at the hands already there.
+    // leaving. And a jobless worker takes an artisan's or a laborer's opening before anything else, which would empty the
+    // workers' ranks for a reason other than going back to the land. The three trades' jobs are held at the hands already there.
     const held = new Set([pa, pb, pm]), jobsOf0 = provinceJobs;
     provinceJobs = (c, p) => {
       const J = jobsOf0(c, p);
-      if (held.has(p)) for (const t of ['workers', 'laborers']) J[t] = Math.min(J[t], p.pops[t]);
+      if (held.has(p)) for (const t of ['workers', 'artisans', 'laborers']) J[t] = Math.min(J[t], p.pops[t]);
       return J;
     };
     const peas0 = [pa.pops.peasants, pb.pops.peasants, pm.pops.peasants], work0 = [pa.pops.workers, pb.pops.workers];
@@ -1880,13 +1881,14 @@ test('manpower from the pops: the army is the men who joined, recruited from the
     const all = g => g.world.provinces.filter(p => p.owner === 0 && a.world.provinces[p.id].owner === 0 && b.world.provinces[p.id].owner === 0 && p.pops).reduce((s, p) => s + p.pops.laborers + p.pops.workers, 0);
     const steps = [];
     for (let i = 0; i < 3; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; steps.push({ army: ca.army, men: ca.econ.N.soldiers, want: ca.armyWant }); }
+    // The summary is read while the call-up stands: a war that ends in peace before five months sends the reserves home.
+    const M = armyManpower(a, ca);
+    M.mob = ca.mobilized;
     // The call-up's mark on the workforce is read after five months: after three it was about half a percent,
     // the size of the difference two wars that go differently make to who is in work.
     for (let i = 0; i < 2; i++) { tick(a); a.pending.length = 0; tick(b); b.pending.length = 0; }
     // Read here, at five months in both worlds, before anything below plays either world on.
     const workA = work(a), workB = work(b), allA = all(a), allB = all(b);
-    const M = armyManpower(a, ca);
-    M.mob = ca.mobilized;
     // Men who join at once (events: militias folded in, ships' crews) come out of the people, and the army grows by them alone.
     const cc = b.countries.find(c => c.alive && c.id !== 0 && c.army > 1000);
     const people = g => g.world.provinces.reduce((s, p) => s + p.pop, 0), soldiersIn = c => b.world.provinces.filter(p => p.owner === c.id).reduce((s, p) => s + p.pops.soldiers, 0);
@@ -1926,10 +1928,10 @@ test('4c step 2: public works hire the local jobless first, and with nobody out 
     const Eb = b.countries[0].econ, Ea = a.countries[0].econ;
     // Elsewhere in b's nation: the hands per jobless are the same everywhere, so the hit province gets the most.
     const others = b.world.provinces.filter(p => p.owner === 0 && p !== pb && p._pw);
-    const most = others.every(p => (p._pw.workers + p._pw.laborers + p._pw.clerks) <= (pb._pw.workers + pb._pw.laborers + pb._pw.clerks) + 1e-6);
+    const most = others.every(p => (p._pw.workers + p._pw.artisans + p._pw.laborers + p._pw.clerks) <= (pb._pw.workers + pb._pw.artisans + pb._pw.laborers + pb._pw.clerks) + 1e-6);
     // A nation with nobody out of work beyond those between jobs: the works find no hands.
     const cz = z.countries[0];
-    for (const p of z.world.provinces) if (p.owner === 0 && p.pops && p.jobs) for (const t of ['laborers', 'workers', 'clerks']) { const d = p.pops[t] - p.jobs[t]; if (d > 0) { p.pops[t] -= d; p.pops.peasants += d; } }
+    for (const p of z.world.provinces) if (p.owner === 0 && p.pops && p.jobs) for (const t of ['laborers', 'workers', 'artisans', 'clerks']) { const d = p.pops[t] - p.jobs[t]; if (d > 0) { p.pops[t] -= d; p.pops.peasants += d; } }
     const O = publicWorksOutlook(z, cz, 1), O0 = publicWorksOutlook(b, b.countries[0], 1), O2 = publicWorksOutlook(b, b.countries[0], 3);
     return { pw: pb._pw, extra, hired: Eb.pwHired, hands: Eb.pwHands, fill: Eb.pwFill, ua: Ea.unemployment, ub: Eb.unemployment, most, O, O0, O2,
       gdpA: Ea.gdpRealM, gdpB: Eb.gdpRealM, S: joblessSummary(b, b.countries[0]), bad: __sane(a).concat(__sane(b)) };
@@ -10737,9 +10739,14 @@ test("the state's services (14m step 2): the health budget hires the practices' 
     const save = serializeGame(g);
     const runYear = (health, police) => { const h = deserializeGame(save); const d = h.countries[c.id]; d.policy.health = health; d.policy.police = police;
       for (let i = 0; i < 12; i++) { d.policy.health = health; d.policy.police = police; tick(h); h.pending.length = 0; }
-      return { pub: d.econ.care.pub, posts: d.econ.offPosts, practices: provincesOf(h, d.id).reduce((s, q) => s + q.buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0), 0), sane: __sane(h) };
+      const at = {};
+      for (const q of provincesOf(h, d.id)) at[q.id] = q.buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0);
+      return { pub: d.econ.care.pub, posts: d.econ.offPosts, at, sane: __sane(h) };
     };
     const lo = runYear(0.5, 0.5), hi = runYear(5, 6);
+    // The practices counted in the provinces the nation holds in both years (a war can go differently in each).
+    for (const x of [lo, hi]) { x.practices = 0; for (const id in x.at) if (id in lo.at && id in hi.at) x.practices += x.at[id]; }
+    delete lo.at; delete hi.at;
     const kept = deserializeGame(save).countries[c.id].econ;
     // A save from before: the doctors the budget now hires get practices laid down where the townspeople are.
     const lv = h => provincesOf(h, c.id).reduce((s, q) => s + q.buildings.filter(b => b.t === 'practice').reduce((a, b) => a + b.level, 0), 0);
@@ -12148,6 +12155,126 @@ test('spheres of influence: influence from debts, trade and ties; spheres and gr
   assert(r.gp2 === r.n2, 'a running world keeps the same number of great powers: ' + [r.gp2, r.n2]);
   assert(r.ratio.out <= 1 + 1e-9 && r.ratio.in >= 1 - 1e-9, 'the great-power ambition measures against the ranking that seats great powers: ' + JSON.stringify(r.ratio));
   assert(!r.bad.length, r.bad.join('; '));
+});
+
+// Artisans (artisans.js; "People with lives of their own", step 2).
+test('artisans: the hand works\' skilled hands, put out of work by machines, who fall to the factories and break frames', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('art1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    const out = {};
+    // The hand works keep artisans; the machines need none, and owners reckon machines as before.
+    const tw = BUILDINGS.textileMill.methods;
+    out.hand = tw[0].jobs.artisans > 0 && tw.slice(1).every(m => !m.jobs.artisans);
+    const line = tw.find(m => m.mach === 'line');
+    out.labF = Math.abs(line.labF - (700 * 1.1 + 170 * 2.5) / (800 * 1.1 + 170 * 2.5) / 1.4) < 1e-9;
+    let N = 0, places = 0;
+    for (const p of g.world.provinces) if (p.pops) { N += p.pops.artisans || 0; places += (p.jobs && p.jobs.artisans) || 0; }
+    out.start = [N, places];
+    // A nation's works go over to machines at once: its artisans lose their places.
+    const c = g.countries.filter(x => x.alive).sort((a, b) => b.pop - a.pop)[0];
+    const provs = provincesOf(g, c.id);
+    const art0 = provs.reduce((s, p) => s + p.pops.artisans, 0), wk0 = provs.reduce((s, p) => s + p.pops.workers, 0);
+    for (const p of provs) for (const b of p.buildings) if (BUILDINGS[b.t].kind === 'Industry' && !BUILDINGS[b.t].power && BUILDINGS[b.t].methods[1]) b.m = 1;
+    play(g, 2);
+    out.frames = c._frames || 0;
+    out.part = (c._why.unrest.parts.find(x => x[0] === 'Machine-breaking') || [0, 0])[1];
+    out.summary = artisanSummary(g, c);
+    out.voice = peopleVoices(g, c, 30).some(v => v.kind === 'machines');
+    play(g, 24);
+    out.art1 = provs.filter(p => p.owner === c.id).reduce((s, p) => s + p.pops.artisans, 0);
+    out.wk1 = provs.filter(p => p.owner === c.id).reduce((s, p) => s + p.pops.workers, 0);
+    out.art0 = art0; out.wk0 = wk0;
+    out.sane = __sane(g);
+    return out;
+  })()`);
+  assert(r.hand, 'hand works keep artisans and machine methods none');
+  assert(r.labF, 'machines are reckoned against the hand work\'s wage bill as before the artisans');
+  assert(r.start[0] > 0.5 * r.start[1] && r.start[0] < 1.2 * r.start[1], 'a new world fills the hand works\' artisans\' places: ' + r.start);
+  assert(r.frames > 0 && r.part > 0, 'artisans put out of work by machines break frames: ' + [r.frames, r.part]);
+  assert(r.summary.displaced > 0 && r.summary.machShare > 0.5, 'the summary counts the artisans the machines put out: ' + JSON.stringify(r.summary));
+  assert(r.voice, 'the people screen tells of it');
+  assert(r.art1 < r.art0 * 0.6 && r.wk1 > r.wk0, 'the artisans fall to the factories: artisans ' + [r.art0, r.art1] + ', workers ' + [r.wk0, r.wk1]);
+  assert(!r.sane.length, 'the world stays sane: ' + r.sane.slice(0, 3));
+});
+
+test('artisans: a save made before them loads, with the hand works\' hands made artisans', () => {
+  const r = run(`(() => {
+    const g = createGame('art2', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const d = readSave(serializeGame(g));
+    let pop0 = 0;
+    for (const e of d.provEcon) {
+      if (!e.pops) continue;
+      e.pops.workers += e.pops.artisans || 0;
+      for (const k of ['pops', 'inc', 'sol', 'wealth']) if (e[k]) delete e[k].artisans;
+      if (e.gr) delete e.gr.artisans;
+      for (const t in e.pops) pop0 += e.pops[t];
+    }
+    for (const c of d.countries) if (c.econ) for (const k of ['popType', 'solType', 'incType', 'unempType', 'N']) if (c.econ[k]) delete c.econ[k].artisans;
+    const h = deserializeGame(JSON.stringify(d));
+    let pop1 = 0, art = 0, bad = 0;
+    for (const p of h.world.provinces) if (p.pops) { for (const t of POP_KEYS) { pop1 += p.pops[t]; if (!(p.pops[t] >= 0) || !Number.isFinite(p.wealth[t])) bad++; } art += p.pops.artisans; }
+    for (let i = 0; i < 3; i++) { tick(h); h.pending.length = 0; }
+    return { pop0, pop1, art, bad, sane: __sane(h) };
+  })()`);
+  assert(Math.abs(r.pop1 - r.pop0) < r.pop0 * 1e-6, 'no one is lost: ' + [r.pop0, r.pop1]);
+  assert(r.art > 0 && !r.bad, 'the old save gets its artisans: ' + [r.art, r.bad]);
+  assert(!r.sane.length, 'and plays on: ' + r.sane.slice(0, 3));
+});
+
+// The ladder between classes (ladder.js; "People with lives of their own", step 2).
+test('the ladder: people climb and fall between classes with their savings, for real causes', () => {
+  const r = run(`(() => {
+    const play = (g, n) => { for (let i = 0; i < n; i++) { tick(g); g.pending.length = 0; } };
+    const g = createGame('lad1', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    play(g, 2);
+    const c = g.countries[0], p = provincesOf(g, c.id).sort((a, b) => b.pop - a.pop)[0];
+    const money = () => POP_KEYS.reduce((s, t) => s + (p.pops[t] || 0) * (p.wealth[t] || 0), 0);
+    const heads = () => POP_KEYS.reduce((s, t) => s + (p.pops[t] || 0), 0);
+    const out = {};
+    // Savers buy shops: none when the peasants have nothing put by, some when a few of them have.
+    p.wealth.peasants = 0;
+    out.none = ladderRise(g, c, p, 'artisans', 1000);
+    p.wealth.peasants = p.inc.artisans * 6; p.pops.peasants = Math.max(p.pops.peasants, 1e5);
+    let m0 = money(), h0 = heads(), a0 = p.pops.artisans;
+    out.shop = ladderRise(g, c, p, 'artisans', 1000);
+    out.shopKept = Math.abs(money() - m0) < m0 * 1e-9 && Math.abs(heads() - h0) < 1e-6 && Math.abs(p.pops.artisans - a0 - out.shop) < 1e-6;
+    out.capped = ladderRise(g, c, p, 'artisans', 10) <= 5 + 1e-9;
+    // Schooled children of the laboring classes take desks, more where more of them read.
+    p.lit = 0.1; const lo = ladderRise(g, c, p, 'clerks', 1e7);
+    p.lit = 0.8; m0 = money(); const hi = ladderRise(g, c, p, 'clerks', 1e7);
+    out.schooled = [lo, hi]; out.schooledKept = Math.abs(money() - m0) < m0 * 1e-9;
+    // A ruined owner falls to a desk or a craft keeping a quarter of their savings; the rest stays with the owners.
+    p.pops.capitalists = Math.max(p.pops.capitalists, 100);
+    const w0 = p.wealth.capitalists, cl0 = p.pops.clerks, ar0 = p.pops.artisans;
+    m0 = money();
+    out.fell = ladderFall(g, c, p, 'capitalists', 10);
+    out.ruined = [p.pops.clerks - cl0, p.pops.artisans - ar0, p.wealth.capitalists > w0];
+    out.ruinKept = Math.abs(money() - m0) < m0 * 1e-9;
+    // A dismissed official joins the clerks; a soldier sent home is not the ladder's.
+    out.dismissed = ladderFall(g, c, p, 'officials', 5);
+    out.soldier = ladderFall(g, c, p, 'soldiers', 5);
+    // With no desk open, a dismissed official is not made a jobless clerk: the labor market sends them to the land.
+    out.noRoom = ladderFall(g, c, p, 'officials', 5, { clerks: p.pops.clerks }) === 0 && ladderFall(g, c, p, 'officials', 5, { clerks: p.pops.clerks + 2 }) > 1.9;
+    // Over years the nations count the year's flows, and the people screen tells of them.
+    c.ladder = null;
+    play(g, 30);
+    out.year = ladderYear(c);
+    out.voice = peopleVoices(g, c, 40).some(v => v.kind === 'ladder');
+    out.sane = __sane(g);
+    return out;
+  })()`);
+  assert(r.none === 0, 'no savings, no shop: ' + r.none);
+  assert(r.shop > 0 && r.shopKept, 'peasants with savings buy shops, carrying their savings and nobody lost: ' + [r.shop, r.shopKept]);
+  assert(r.capped, 'they take no more than half the open places');
+  assert(r.schooled[1] > r.schooled[0] && r.schooled[0] > 0 && r.schooledKept, 'schooled children take desks, more as more read: ' + r.schooled);
+  assert(r.fell && r.ruined[0] > 0 && r.ruined[1] > 0 && r.ruined[2] && r.ruinKept, 'a ruined owner falls to a desk or a craft with a share of their savings: ' + r.ruined);
+  assert(r.dismissed && !r.soldier, "dismissed officials join the clerks; soldiers are not the ladder's");
+  assert(r.noRoom, 'the fallen take only the places open below them');
+  assert(r.year && Object.keys(r.year).length >= 2, "the year's flows are counted: " + JSON.stringify(r.year));
+  assert(r.voice, 'the people screen tells of the ladder');
+  assert(!r.sane.length, 'the world stays sane: ' + r.sane.slice(0, 3));
 });
 
 let failed = 0;

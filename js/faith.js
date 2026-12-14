@@ -97,7 +97,7 @@ function believersOf(p, c) { return p.rel && c.faith != null ? (p.rel[c.faith] |
 function poorFed(p) {
   const P = p.pops || {}, fb = p.fb || {};
   let n = 0, s = 0;
-  for (const t of ['peasants', 'laborers', 'workers']) { const k = P[t] || 0; n += k; s += k * (fb[t] == null ? 1 : fb[t]); }
+  for (const t of ['peasants', 'laborers', 'workers', 'artisans']) { const k = P[t] || 0; n += k; s += k * (fb[t] == null ? 1 : fb[t]); }
   return n > 0 ? s / n : 1;
 }
 

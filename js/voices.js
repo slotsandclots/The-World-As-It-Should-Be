@@ -13,12 +13,12 @@
 // without it. It reads any nation the same way (the player's own on the screen).
 
 const VOICE_ONE = {
-  peasants: 'peasant', laborers: 'laborer', workers: 'worker', soldiers: 'soldier', clerks: 'clerk',
+  peasants: 'peasant', laborers: 'laborer', workers: 'worker', artisans: 'artisan', soldiers: 'soldier', clerks: 'clerk',
   officials: 'official', clergy: 'priest', capitalists: 'capitalist', landowners: 'landowner',
 };
 // The classes each movement draws on (their weights in MOVEMENTS[k].support, movements.js).
 const VOICE_MOVEMENT_CLASSES = {
-  labor: ['workers', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'],
+  labor: ['workers', 'artisans', 'laborers'], agrarian: ['peasants'], liberal: ['clerks', 'capitalists'],
   nationalist: ['soldiers', 'officials'], clerical: ['clergy'], monarchist: ['landowners'],
 };
 const VOICE = {
@@ -197,12 +197,30 @@ function peopleVoices(game, c, max) {
   }
   // Out of work, by province.
   const idle = [];
-  for (const p of provs) { let n = 0; for (const t of ['laborers', 'workers', 'clerks']) n += typeof joblessOf === 'function' ? joblessOf(p, t) : 0; if (n > 500) idle.push({ p, n }); }
+  for (const p of provs) { let n = 0; for (const t of ['laborers', 'workers', 'artisans', 'clerks']) n += typeof joblessOf === 'function' ? joblessOf(p, t) : 0; if (n > 500) idle.push({ p, n }); }
   idle.sort((a, b) => b.n - a.n);
   for (const x of idle.slice(0, 2)) {
-    const by = ['laborers', 'workers', 'clerks'].map(t => [t, joblessOf(x.p, t)]).sort((a, b) => b[1] - a[1])[0];
+    const by = ['laborers', 'workers', 'artisans', 'clerks'].map(t => [t, joblessOf(x.p, t)]).sort((a, b) => b[1] - a[1])[0];
     const stopped = (x.p.buildings || []).filter(b => b.staff != null && (b.active < 0.6 || (b.cut != null && b.cut < 0.8)));
     add('jobs', Math.min(2, x.n / Math.max(1, x.p.pop) * 15), `${voiceN(x.n)} people are out of work in ${x.p.name}, most of them ${by[0]}.${stopped.length ? ` ${stopped.length === 1 ? 'A ' + BUILDINGS[stopped[0].t].name.toLowerCase() + ' there runs short-handed or half idle.' : stopped.length + ' works there run half idle.'}` : ''}`, 'bad', x.p.id);
+  }
+  // The artisans and the machines (artisans.js, 15d step 2): those put out of work, or the hand works' hold.
+  const AS = typeof artisanSummary === 'function' ? artisanSummary(game, c) : null;
+  if (AS && AS.displaced > 200 && AS.worst) add('machines', Math.min(2.5, 0.8 + AS.displaced / Math.max(1, c.pop) * 400), `Machines have put ${voiceN(AS.displaced)} artisans out of work, most of them in ${AS.worst.name}; weavers and smiths break the frames that took their trade${AS.unrest >= 0.5 ? ` (unrest +${Math.round(AS.unrest)})` : ''}. The rest look for a factory hand's place, or leave.`, 'bad', AS.worst.id);
+  else if (AS && AS.N > 1000 && AS.machShare > 0.05) add('machines', 0.4 + AS.machShare, `${voicePct(AS.machShare)} of our works run with machines now; ${voiceN(AS.N)} artisans still work by hand in their own shops, ${voicePct(AS.share)} of our people.`, null);
+  // Up and down the ladder last year (ladder.js, 15d step 2): who bought a place, who was schooled for one, who fell.
+  const LY = typeof ladderYear === 'function' ? ladderYear(c) : null;
+  if (LY) {
+    const up = [], down = [], n = k => LY[k] >= 10 ? voiceN(LY[k]) : null;
+    if (n('shop')) up.push(`${n('shop')} peasants bought a shop of their own`);
+    if (n('land')) up.push(`${n('land')} peasants bought land`);
+    if (n('works')) up.push(`${n('works')} artisans bought into a works`);
+    if (n('schooled')) up.push(`${n('schooled')} children of workers, artisans and laborers who learned to read took clerks' desks`);
+    if (n('ruined')) down.push(`${n('ruined')} owners ruined fell to a clerk's desk or a craft`);
+    if (n('foreclosed')) down.push(`${n('foreclosed')} landowners lost their estates and went back to the land`);
+    if (n('dismissed')) down.push(`${n('dismissed')} officials dismissed joined the clerks`);
+    const all = up.concat(down);
+    if (all.length) add('ladder', 0.5 + Math.min(1, ((LY.shop || 0) + (LY.schooled || 0) + (LY.ruined || 0)) / Math.max(1, c.pop) * 2000), `Last year ${voiceList(all)}.`, up.length >= down.length ? 'good' : null);
   }
   // Housing and slums.
   const slums = provs.filter(p => (p.slum || 0) > 0.05).sort((a, b) => (b.slum || 0) * urbanPop(b) - (a.slum || 0) * urbanPop(a));

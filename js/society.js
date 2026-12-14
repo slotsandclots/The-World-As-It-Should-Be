@@ -15,8 +15,8 @@
 //
 // p.housing people housed · p.rentExcess extra share of urban incomes paid as rent · p.slum share of city dwellers in slums
 
-const URBAN = ['laborers', 'workers', 'clerks', 'officials', 'capitalists', 'clergy'];
-const TENANTS = { laborers: 1, workers: 1, clerks: 0.8, officials: 0.6 };
+const URBAN = ['laborers', 'workers', 'artisans', 'clerks', 'officials', 'capitalists', 'clergy'];
+const TENANTS = { laborers: 1, workers: 1, artisans: 0.9, clerks: 0.8, officials: 0.6 };
 
 function urbanPop(p) { let u = 0; for (const t of URBAN) u += (p.pops && p.pops[t]) || 0; return u; }
 

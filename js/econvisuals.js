@@ -256,7 +256,7 @@ function provinceEconHtml(prov) {
   if (!prov || !prov.pops || typeof POP_KEYS === 'undefined') return '';
   const totalPop = Math.max(1, prov.pop || 1);
   const classCols = {
-    peasants: '#6c9c5c', laborers: '#8c7a5b', workers: '#d88842', soldiers: '#a84e48',
+    peasants: '#6c9c5c', laborers: '#8c7a5b', workers: '#d88842', artisans: '#c8a070', soldiers: '#a84e48',
     clerks: '#5d98cc', officials: '#7b78c4', clergy: '#a878c4', capitalists: '#e0b848', landowners: '#b89448',
   };
   const segs = POP_KEYS

@@ -186,8 +186,8 @@ const NATION_GOALS = {
   },
   industry: {
     title: 'Industrialize', icon: '🏭', group: 'business', post: 'finance', months: 120, better: 1, weight: 0.6, again: true, next: ['heavyIndustry'],
-    value: (game, c) => journalPop(c, ['workers', 'clerks', 'capitalists']),
-    when: (game, c) => game.month >= 24 && journalPop(c, ['peasants']) > 0.7 && journalPop(c, ['workers', 'clerks', 'capitalists']) < 0.13,
+    value: (game, c) => journalPop(c, ['workers', 'artisans', 'clerks', 'capitalists']),
+    when: (game, c) => game.month >= 24 && journalPop(c, ['peasants']) > 0.7 && journalPop(c, ['workers', 'artisans', 'clerks', 'capitalists']) < 0.13,
     target: (game, c, s) => s + 0.015,
     fmt: v => jPct(v), measure: 'People in factories and offices',
     why: (game, c, s) => `${jPct(journalPop(c, ['peasants']), 0)} of our people still work the land for their own bread; only ${jPct(s)} work in factories and offices.`,

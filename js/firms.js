@@ -418,7 +418,7 @@ function firmStake(f, cat) {
   if (!P) return 0;
   if (cat === 'labor' || cat === 'migration' || cat === 'hours' || cat === 'childLabor') {
     let wageJobs = 0, all = 0;
-    for (const t in f._byType || {}) { const J = BUILDINGS[t].jobs; for (const j in J) { all += J[j] * f._byType[t]; if (j === 'workers' || j === 'laborers') wageJobs += J[j] * f._byType[t]; } }
+    for (const t in f._byType || {}) { const J = BUILDINGS[t].jobs; for (const j in J) { all += J[j] * f._byType[t]; if (j === 'workers' || j === 'laborers' || j === 'artisans') wageJobs += J[j] * f._byType[t]; } }
     return P.w * (all > 0 ? wageJobs / all : 0.8);
   }
   return P.w;

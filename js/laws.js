@@ -302,7 +302,7 @@ function interestCloutRaw(c) {
   for (const p of c._provs || []) {
     const P = p.pops || {};
     t.military += (P.soldiers || 0) * 3;
-    t.workers += (P.workers || 0) + (P.laborers || 0) * 0.8;
+    t.workers += (P.workers || 0) + (P.artisans || 0) + (P.laborers || 0) * 0.8;
     t.business += (P.capitalists || 0) * 40 + (P.landowners || 0) * 15;
     t.clergy += (P.clergy || 0) * 20 + (P.peasants || 0) * 0.15;
     t.intelligentsia += (P.clerks || 0) * 1.5 + (P.officials || 0) * 1.5 + (p.pop || 0) * (p.uni || 0) * 0.6;
