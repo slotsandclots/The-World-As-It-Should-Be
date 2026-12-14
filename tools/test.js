@@ -5028,6 +5028,32 @@ test('domestic actions cost no political capital and act through real things: mo
 });
 
 // ROADMAP 14p step 4: crackdowns, purges and states of emergency are operations (crackdown.js).
+test('a movement leader who takes power is not left leading the movement, so his own police do not arrest him', () => {
+  const r = run(`(() => {
+    const g = createGame('ruler-movement', { size: 'small', countries: 8 }); setPlayer(g, 0);
+    for (let i = 0; i < 3; i++) { tick(g); g.pending.length = 0; }
+    const c = g.countries.find(x => x.alive && x.id !== g.player && GOVS[x.gov].elections !== 'free') || g.countries[1];
+    const u = buildUprising(g, c, { gov: c.gov === 'communist' ? 'democracy' : 'communist' });
+    // The rising is led by its interest group's own leader.
+    c.igLeaders[u.ig] = u.leader; u.leader.ig = u.ig;
+    resolveUprising(g, c, u, 'stepdown');
+    const ruler = c.leader, stillLeads = c.igLeaders[u.ig] === ruler;
+    // A movement growing again under the new regime is not handed the head of state.
+    const M = ensureMovements(c), k = u.movKey, m = M[k]; m.leader = null; m.support = 30;
+    tickMovements(g, c);
+    const leadsMovement = Object.values(M).some(x => x && x.leader === ruler);
+    // And should he lead it anyway, a crackdown does not take him.
+    m.leader = ruler; m.radicalism = 70;
+    startCrackdown(g, c, [k]);
+    for (const p of g.world.provinces) if (p.owner === c.id) p._bite = 1;
+    for (let i = 0; i < 14 && c.crackdown; i++) tickCrackdownOp(g, c);
+    return { ruler: !!ruler && ruler === u.leader, stillLeads, leadsMovement, jailed: ruler.role === 'prisoner' || (c.prisoners || []).includes(ruler) };
+  })()`);
+  assert(r.ruler, 'the uprising\'s leader should govern after the old government steps down');
+  assert(!r.stillLeads, 'the interest group should find a new leader once its leader governs');
+  assert(!r.leadsMovement, 'a growing movement should not be led by the head of state');
+  assert(!r.jailed, 'the head of state should not be arrested by his own crackdown');
+});
 test('a crackdown is carried out by paid police over months, province by province, as far as the state holds the land', () => {
   const r = run(`(() => {
     const g = createGame('crack-op', { size: 'small', countries: 8 }); setPlayer(g, 0);
