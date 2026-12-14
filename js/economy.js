@@ -991,12 +991,14 @@ function pensionOwed(c, lawIf) {
   const E = c.econ, law = lawIf || (c.laws && c.laws.pensions) || 'none', r = SOCIAL.PENSION[law] || 0;
   const out = { law, perHead: {}, total: 0 };
   if (!E || !E.N || !r) return out;
-  const N = E.N, inc = E.incType || {}, old = c.elderly != null ? c.elderly : 0.06;
+  // The old of each class, counted in its provinces (ages.js, c.oldBy); the nation's share until they are.
+  const N = E.N, inc = E.incType || {}, old = c.elderly != null ? c.elderly : 0.06, oldBy = c.oldBy || {};
   let avg = 0, n = 0;
   for (const t of POP_KEYS) { avg += (N[t] || 0) * Math.max(0, inc[t] || 0); n += N[t] || 0; }
   avg = n > 0 ? avg / n : 0;
   for (const t of POP_KEYS) {
-    const each = law === 'state' ? old * r * avg : SOCIAL.CONTRIB[t] ? old * r * Math.max(0, inc[t] || 0) : 0;
+    const o = oldBy[t] != null ? oldBy[t] : old;
+    const each = law === 'state' ? o * r * avg : SOCIAL.CONTRIB[t] ? o * r * Math.max(0, inc[t] || 0) : 0;
     out.perHead[t] = each; out.total += each * (N[t] || 0);
   }
   return out;
@@ -1934,8 +1936,8 @@ function tickProduction(game, warmup) {
     p.jobs = J;
     for (const t in CHILD_LABOR.TRADES) E.kidsYear += (p.pops[t] || 0) * p._hn.yg;
     const fill = {};
-    // Retirees don't work: an aging society has fewer hands (society.js).
-    const working = 1 - Math.max(0, (c.elderly || 0.06) - 0.06);
+    // Retirees don't work: an aging province has fewer hands (its ages, ages.js).
+    const working = typeof workingShareOf === 'function' ? workingShareOf(p, c) : 1 - Math.max(0, (c.elderly || 0.06) - 0.06);
     for (const t of POP_KEYS) fill[t] = J[t] > 0 ? Math.min(1, p.pops[t] * working * ((t === 'clerks' || t === 'officials') && p.excl ? 1 - p.excl : 1) / J[t]) : 1;
     p.fill = fill;
     // The officials at the administration's posts here (14m step 2, stateservices.js).

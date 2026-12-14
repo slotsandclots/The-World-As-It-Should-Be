@@ -561,6 +561,9 @@ const { chromium } = require('playwright');
   const psFams = await page.$$eval('.ws-win .ps-fam', els => els.map(e => e.textContent));
   if (psFams.length < 3 || psFams.some(t => /undefined|NaN/.test(t))) errors.push('The people screen should open on our families to follow: ' + psFams.length + ' ' + psFams.filter(t => /undefined|NaN/.test(t)).slice(0, 1).join(''));
   if (!(await page.$('.ws-win .ps-fam .ps-story li'))) errors.push('Each family to follow should have a story');
+  // The age pyramid (ages.js): children, working age and the old, by nation on the left.
+  const pyr = await page.$$eval('.ws-win .ps-ages .ps-pyr-row', els => els.map(e => e.textContent));
+  if (pyr.length !== 3 || pyr.some(t => /undefined|NaN/.test(t))) errors.push('The people screen should draw the nation\'s age pyramid in three bands: ' + JSON.stringify(pyr));
   await page.click('.ws-win [data-act="pstab"][data-k="families"]'); await drain();
   const psCards = await page.$$eval('.ws-win .ps-card', els => els.length);
   if (psCards < 4) errors.push('The people screen should show a household card for each class: ' + psCards);
@@ -569,8 +572,11 @@ const { chromium } = require('playwright');
   await page.click('.ws-win [data-act="pstab"][data-k="places"]'); await drain();
   const psRows = await page.$$eval('.ws-win .ps-places tr.click', els => els.length), nP = await page.evaluate(() => App.game.world.provinces.filter(p => p.owner === App.game.player && p.pops).length);
   if (psRows !== nP) errors.push(`The people screen should list all ${nP} of our provinces: ` + psRows);
+  const ageBars = await page.$$eval('.ws-win .ps-places .ps-agebar', els => els.length);
+  if (ageBars !== nP) errors.push(`Every province on the people screen should show its ages: ${ageBars} of ${nP}`);
   await page.click('.ws-win .ps-places tr.click >> nth=0'); await drain();
   if (await page.evaluate(() => UI.selProv) == null) errors.push('Clicking a province on the people screen should select it');
+  if (!(await page.$('.ws-win .ps-ages-sel .ps-pyr-row'))) errors.push('A province clicked on the people screen should show its own age pyramid');
   await page.click('.ws-win [data-act="pstab"][data-k="peoples"]'); await drain();
   // The church and the schools (faith.js): who teaches the children, and the church's books.
   await page.click('.ws-win [data-act="pstab"][data-k="schools"]'); await drain();

@@ -38,6 +38,7 @@ function frontSectors(game, war, side) {
 // faster than the barracks filled), the rest fall from the young men of the countryside: peasants,
 // then laborers. Before this, a fallen soldier came home as a peasant when his post was cut.
 // Returns the dead actually taken out of the pops; c.warDeadYear counts them for the Society card.
+// They are men of working age, and leave a hole in their province's ages (ageTakeMen, ages.js).
 function buryTheDead(game, c, n) {
   if (!(n > 0)) return 0;
   const provs = game.world.provinces.filter(p => p.owner === c.id && p.pops);
@@ -46,7 +47,7 @@ function buryTheDead(game, c, n) {
     const total = provs.reduce((s, p) => s + (p.pops[t] || 0), 0);
     if (total <= 0 || left <= 0) continue;
     const share = Math.min(t === 'soldiers' ? 1 : 0.5, left / total);
-    for (const p of provs) { const d = (p.pops[t] || 0) * share; p.pops[t] -= d; p.pop -= d; left -= d; }
+    for (const p of provs) { const d = (p.pops[t] || 0) * share; if (typeof ageTakeMen === 'function') ageTakeMen(p, d); p.pops[t] -= d; p.pop -= d; left -= d; }
   }
   const taken = n - Math.max(0, left);
   if (taken > 0) c.pop = Math.max(0, (c.pop || 0) - taken);

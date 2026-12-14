@@ -1248,6 +1248,8 @@ const UI = {
         this.selProv = p;
         if (typeof MapSide !== 'undefined' && MapSide.enabled()) MapSide.openProvince(p); else this.renderTab();
         App.redraw();
+        // The people screen shows the province's ages (ui-peoplescreen.js).
+        if (typeof Workspace !== 'undefined' && Workspace.renderWindows) Workspace.renderWindows();
         return;
       }
       case 'tstab': this.ts = Object.assign(this.ts || {}, { tab: ds.k }); Workspace.renderWindows(); return;

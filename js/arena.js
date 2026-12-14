@@ -115,7 +115,8 @@ function regionalResults(game, c, nationalShares) {
   const out = [];
   for (const p of provs) {
     const li = provinceIdeo(game, p, c);
-    const old = (c.elderly || 0.06) - 0.08;
+    // An older province leans to order and to keeping what is (its ages, ages.js).
+    const old = (typeof oldShareOf === 'function' ? oldShareOf(p, c) : (c.elderly || 0.06)) - 0.08;
     const loc = { econ: vIdeo.econ * 0.45 + li.econ * 0.55 - old * 0.6, auth: vIdeo.auth * 0.45 + li.auth * 0.55 + old * 0.8 };
     const raw = c.parties.map((pt, i) => nationalShares[i] * partyAppeal(pt, loc) / natApp[i] * (1 + game.rng.normal() * 0.08));
     const tot = raw.reduce((s, v) => s + Math.max(0, v), 0) || 1;

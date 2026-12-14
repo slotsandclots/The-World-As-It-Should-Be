@@ -62,7 +62,8 @@ function tickSociety(game) {
   }
   for (const c of game.countries) {
     if (c.pop > 0) { c._dev /= c.pop; c.urbanShare = c._urban / c.pop; c.slumShare = c._slum / c.pop; c.rentBurden = c._urban > 0 ? c._rentBurden / c._urban : 0; }
-    // Societies age as they develop.
+    // Societies age as they develop: the old are counted in the provinces' ages (ages.js, which sets c.elderly
+    // after this). Only a nation whose provinces hold no ages yet (the first month) keeps this estimate.
     c.elderly = (c.elderly == null ? 0.06 : c.elderly) + ((0.05 + 0.13 * (c._dev || 0)) - (c.elderly == null ? 0.06 : c.elderly)) / 240;
     if (game.month % 12 === 0 && c.alive) { c.cities = topCities(game, c); c.gini = giniOf(game, c); }
   }
@@ -117,11 +118,13 @@ function naturalGrowth(p, fb, c, knownLoad, t) {
   const load = knownLoad != null ? knownLoad : carryingLoadOf(p, c);
   const crowd = Math.max(0, load - 0.3) / 0.7;
   // Few children are born in a famine (famine.js).
-  const birth = 0.00235 * (1 - 0.48 * dev) / (1 + 0.65 * crowd * crowd) * (p.famine && typeof FAMINE !== 'undefined' ? FAMINE.BIRTHS : 1);
+  // Fewer marry where the war has taken the men, or the army has them away (ages.js, p.age.f).
+  const birth = 0.00235 * (1 - 0.48 * dev) / (1 + 0.65 * crowd * crowd) * (p.famine && typeof FAMINE !== 'undefined' ? FAMINE.BIRTHS : 1) * (p.age && p.age.f != null ? p.age.f : 1);
   // Healthcare saves lives (healthCare: 0 = none, ~0.33 = typical, 1 = lavish); for a class, the share
   // of it the health-care law lets reach them (healthCareOf, economy.js).
-  // Aging populations and land/resource scarcity increase mortality as provinces fill.
-  const elderly = c && c.elderly != null ? c.elderly : 0.06;
+  // Aging populations and land/resource scarcity increase mortality as provinces fill: the old counted in the
+  // province's own ages (ages.js).
+  const elderly = p.age ? p.age.o : c && c.elderly != null ? c.elderly : 0.06;
   const ageDeath = Math.max(0, elderly - 0.06) * 0.0012;
   const scarcityDeath = load > 0.78 ? 0.0011 * Math.pow((load - 0.78) / 0.22, 1.35) : 0;
   const death = 0.0017 - 0.0006 * fb - 0.0002 * dev - (c ? ((t && typeof healthCareOf === 'function' ? healthCareOf(c, t) : healthCare(c)) - 0.33) * 0.0004 : 0) + ageDeath + scarcityDeath;

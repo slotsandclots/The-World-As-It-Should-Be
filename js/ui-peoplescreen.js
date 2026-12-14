@@ -35,10 +35,30 @@ Object.assign(UI, {
       ${kv('Living standard', `${(E.avgSol || 0).toFixed(0)} <span class="muted small">· contentment ${fmtSigned(E.contentment || 0, 0)}</span>`, (E.contentment || 0) < -5 ? 'bad' : (E.contentment || 0) > 5 ? 'good' : '', 'How well the people live, against what each class expects')}
       ${kv('Out of work', pct(E.unemployment || 0, 1), (E.unemployment || 0) > 0.08 ? 'bad' : '')}
       ${kv('Can read', pct(E.literacy || 0), '', E.school ? `Children of school age taught: ${pct(E.school.q || 0)} (state schools ${pct((E.school.st || 0) / Math.max(1, E.school.kids))}, church schools ${pct((E.school.ch || 0) / Math.max(1, E.school.kids))}, private schools ${pct((E.school.pv || 0) / Math.max(1, E.school.kids))}). Literacy follows them as they grow up.` : '')}
-      ${c.elderly != null ? kv('Old', pct(c.elderly), '', 'Too old to work') : ''}${this.psStateServicesHtml(c, g, kv)}</div>`;
+      ${this.psStateServicesHtml(c, g, kv)}</div>`;
+    h += this.psAgesHtml(g, c);
     const V = typeof peopleVoices === 'function' ? peopleVoices(g, c, 12) : [];
     h += `<div class="gs-box"><div class="gs-sub">Talk of the country</div>${V.length ? `<ul class="ps-voices">${V.map(v => `<li class="${v.tone || ''}${v.prov != null ? ' click' : ''}"${v.prov != null ? ` data-act="psprov" data-prov="${v.prov}" title="Show ${esc(g.world.provinces[v.prov].name)}"` : ''}>${esc(v.text)}</li>`).join('')}</ul>` : '<p class="small muted">The country is quiet.</p>'}</div>`;
     h += this.psLatelyHtml(c, g);
+    return h + '</div>';
+  },
+
+  // The age pyramid (ages.js): children, the working age and the old, men on the left and women on the right,
+  // each bar as wide as the people in a year of its ages; the men the wars took drawn hollow. Of the nation,
+  // or of one province (p).
+  psAgesHtml(g, c, p) {
+    const V = typeof agesView === 'function' ? agesView(g, c, p) : null;
+    if (!V) return c.elderly != null ? `<div class="gs-box"><div class="gs-sub">Young and old</div><div class="kv"><span>Old</span><span>${pct(c.elderly)}</span></div></div>` : '';
+    const rows = [['65 and over', V.old, 15, 0], ['15 to 64', V.work, 50, V.hole], ['Under 15', V.kids, 15, 0]];
+    const max = Math.max(...rows.map(r => (r[1] / 2 + r[3]) / r[2])) || 1;
+    const w = v => (v / max * 100).toFixed(1);
+    const bar = (side, r) => `<span class="ps-pyr-${side}"><i style="width:${w(r[1] / 2 / r[2])}%"></i>${side === 'm' && r[3] > 0 ? `<s style="width:${w(r[3] / r[2])}%" title="${fmtPop(r[3])} men the wars took"></s>` : ''}</span>`;
+    let h = `<div class="gs-box ps-ages"><div class="gs-sub">Young and old${p ? ' in ' + esc(p.name) : ''}</div><div class="ps-pyr">`;
+    for (const r of rows) h += `<div class="ps-pyr-row" title="${esc(r[0])}: ${fmtPop(r[1])} people, ${pct(r[1] / V.people)}">${bar('m', r)}<span class="ps-pyr-lab">${esc(r[0])}<b>${pct(r[1] / V.people)}</b></span>${bar('f', r)}</div>`;
+    h += `</div><div class="small muted ps-pyr-key"><span>men</span><span>women</span></div>`;
+    if (V.hole >= 100) h += `<div class="small bad">${fmtPop(V.hole)} men of working age lost to the wars (one in ${Math.max(2, Math.round(1 / Math.max(1e-6, V.holeShare)))}).</div>`;
+    if (V.away >= 100) h += `<div class="small warn">${fmtPop(V.away)} men away with the army.</div>`;
+    if (V.birthsLost > 0.01) h += `<div class="small bad">Births down ${pct(V.birthsLost)}: fewer marry while the men are missing.</div>`;
     return h + '</div>';
   },
 
@@ -212,18 +232,22 @@ Object.assign(UI, {
     const provs = g.world.provinces.filter(p => p.owner === c.id && p.pops).sort((a, b) => b.pop - a.pop);
     const mv = g._moves && g._moves.by, inN = {}, outN = {};
     if (mv) for (const k in mv) { const m = mv[k]; outN[m.from] = (outN[m.from] || 0) + m.n; inN[m.to] = (inN[m.to] || 0) + m.n - m.dead; }
-    let h = `<table class="list small ps-places"><tr><th>Province</th><th class="num">People</th><th class="num" title="Living in the towns">Towns</th><th class="num" title="Living standard of all who live there">Living</th><th class="num">Jobless</th><th class="num">Slums</th><th class="num" title="Unrest">Unrest</th><th class="num" title="Moving in and out this season">Roads</th><th>What is happening</th></tr>`;
+    const sel = this.selProv != null && g.world.provinces[this.selProv] && g.world.provinces[this.selProv].owner === c.id ? g.world.provinces[this.selProv] : null;
+    let h = sel && sel.age ? `<div class="ps-ages-sel">${this.psAgesHtml(g, c, sel)}</div>` : '';
+    h += `<table class="list small ps-places"><tr><th>Province</th><th class="num">People</th><th class="num" title="Children, working age and the old">Ages</th><th class="num" title="Living in the towns">Towns</th><th class="num" title="Living standard of all who live there">Living</th><th class="num">Jobless</th><th class="num">Slums</th><th class="num" title="Unrest">Unrest</th><th class="num" title="Moving in and out this season">Roads</th><th>What is happening</th></tr>`;
     for (const p of provs) {
       const sol = provinceSol(p), U = urbanPop(p);
       let idle = 0; for (const t of ['laborers', 'workers', 'clerks']) idle += joblessOf(p, t);
       const un = typeof provinceUnrest === 'function' ? provinceUnrest(g, p) : null;
       const now = p.famine ? '<span class="bad">famine</span>' : p.harvest ? `<span class="bad">${esc(p.harvest.cause)}</span>` : (p.hunger || 0) > 0.3 ? '<span class="warn">hunger</span>' : p.occ != null ? '<span class="bad">occupied</span>' : p.refugees && Object.keys(p.refugees).length ? '<span class="warn">refugees</span>' : '';
       const io = (inN[p.id] || 0) - (outN[p.id] || 0);
-      h += `<tr class="click" data-act="psprov" data-prov="${p.id}"><td>${esc(p.name)}${p.id === c.capital ? ' ★' : ''}</td><td class="num">${fmtPop(p.pop)}</td><td class="num">${pct(U / Math.max(1, p.pop))}</td>
+      const A = p.age, hs = A && A.h > 0 ? A.h / Math.max(1, Math.max(0, 1 - A.k - A.o) * p.pop / 2 + A.h) : 0;
+      const ages = A ? `<span class="ps-agebar" title="Under 15: ${pct(A.k)} · 15 to 64: ${pct(1 - A.k - A.o)} · 65 and over: ${pct(A.o)}${hs > 0.005 ? ` · one man in ${Math.max(2, Math.round(1 / hs))} of working age lost to the wars` : ''}"><i class="k" style="width:${(A.k * 100).toFixed(0)}%"></i><i class="w" style="width:${((1 - A.k - A.o) * 100).toFixed(0)}%"></i><i class="o" style="width:${(A.o * 100).toFixed(0)}%"></i></span>${hs > 0.02 ? ' <span class="bad">✝</span>' : ''}` : '';
+      h += `<tr class="click" data-act="psprov" data-prov="${p.id}"><td>${esc(p.name)}${p.id === c.capital ? ' ★' : ''}</td><td class="num">${fmtPop(p.pop)}</td><td class="num">${ages}</td><td class="num">${pct(U / Math.max(1, p.pop))}</td>
         <td class="num ${sol < 30 ? 'bad' : sol > 50 ? 'good' : ''}">${sol.toFixed(0)}</td><td class="num ${idle / Math.max(1, p.pop) > 0.02 ? 'bad' : ''}">${idle >= 1 ? fmtPop(idle) : '—'}</td>
         <td class="num ${(p.slum || 0) > 0.06 ? 'bad' : ''}">${(p.slum || 0) > 0.005 ? pct(p.slum) : '—'}</td><td class="num ${un > 40 ? 'bad' : ''}">${un == null ? '' : un.toFixed(0)}</td>
         <td class="num ${io < -100 ? 'bad' : io > 100 ? 'good' : 'muted'}">${Math.abs(io) >= 100 ? (io > 0 ? '+' : '−') + fmtPop(Math.abs(io)) : '—'}</td><td>${now}</td></tr>`;
     }
-    return h + '</table><p class="small muted gs-legend">Click a province to see it on the map. Roads: people who arrived less those who left this season (the dead on the way not counted as arriving). Fewer set out on a long road, and railways shorten the way (open a province to see its way to the capital).</p>';
+    return h + '</table><p class="small muted gs-legend">Click a province to see it on the map and its ages above. Ages: children under fifteen, the working age and the old; ✝ where the wars took one man in fifty or more. Roads: people who arrived less those who left this season (the dead on the way not counted as arriving). Fewer set out on a long road, and railways shorten the way (open a province to see its way to the capital).</p>';
   },
 });
