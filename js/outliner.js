@@ -248,7 +248,7 @@ function factionLoyaltyParts(game, c, f) {
   } else if (f === 'business') {
     add('Base', 46);
     add('Economic system of regime', g.econ * 12);
-    const banCount = E && E.exportBans ? Object.keys(E.exportBans).filter(k => E.exportBans[k]).length : 0;
+    const banCount = E && E.exportBans ? banSlots(E.exportBans) : 0;
     if (banCount) add(`Export bans (${banCount})`, -banCount * 2);
     add(`Taxes on the rich (income tax ${Math.round(p.tax * paidTaxMult('upper', p) * 100)}%${p.landTax ? `, land ${Math.round(p.landTax * 100)}%` : ''})`, -(taxFelt(p, 'upper') - 0.25) * 80);
     add(`Infrastructure (${p.infrastructure.toFixed(1)}% GDP)`, (p.infrastructure - 3) * 2);

@@ -51,7 +51,8 @@ const FIRM_WORDS = {
   steelMill: ['Steel', 'Iron & Steel', 'Steelworks'], toolWorks: ['Machine Works', 'Engineering', 'Tool Company'],
   refinery: ['Refining', 'Petroleum', 'Oil'], textileMill: ['Textiles', 'Mills', 'Spinning Company'],
   furnitureWorks: ['Furniture', 'Joinery', 'Cabinet Works'], applianceFactory: ['Manufacturing', 'Electrical', 'Appliances'],
-  luxuryWorkshop: ['Fine Goods', 'Ateliers', '& Co.'], armsFactory: ['Arms', 'Ordnance', 'Armaments'],
+  luxuryWorkshop: ['Fine Goods', 'Ateliers', '& Co.'], armsFactory: ['Arms', 'Small Arms', 'Armaments'],
+  munitionsWorks: ['Munitions', 'Cartridge Company', 'Powder & Shell'], gunFoundry: ['Ordnance', 'Gun Foundry', 'Cannon Works'],
   coalMine: ['Coal', 'Collieries', 'Coal & Coke'], ironMine: ['Mining', 'Ore Company', 'Iron Mines'], oilWell: ['Oil', 'Petroleum', 'Oilfields'],
   logging: ['Timber', 'Lumber', 'Forest Company'], fishery: ['Fisheries', 'Fishing Company', 'Trawlers'],
   farm: ['estates'], ranch: ['estates'], plantation: ['plantations'],
@@ -60,6 +61,7 @@ const FIRM_WORDS = {
 const FIRM_CHAIN = {
   steelMill: ['ironMine', 'coalMine'], toolWorks: ['steelMill', 'logging'], refinery: ['oilWell'], textileMill: ['plantation'],
   furnitureWorks: ['logging'], applianceFactory: ['steelMill'], luxuryWorkshop: ['plantation'], armsFactory: ['steelMill'],
+  munitionsWorks: ['explosivesWorks'], gunFoundry: ['steelMill', 'coalMine'],
 };
 const FIRM_COLORS = ['#b5651d', '#2e6f9e', '#7a3e9d', '#2f8f5b', '#c0392b', '#8e7d1f', '#1f7a7a', '#9c4f72', '#5a6b2b', '#a0522d', '#3d5a99', '#b0306a'];
 

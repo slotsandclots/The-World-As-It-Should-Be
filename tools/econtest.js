@@ -21,7 +21,7 @@ console.log(vm.runInContext(`(() => {
         ' gr ' + (c.growthAvg * 1200).toFixed(1).padStart(5) + '% sol L/M/U ' + [E.strataSol.lower, E.strataSol.middle, E.strataSol.upper].map(v => v.toFixed(0)).join('/') +
         ' unemp ' + (E.unemployment * 100).toFixed(0) + '% peas ' + share('peasants') + '% wrk ' + share('workers') + '% lab ' + share('laborers') +
         '% lit ' + (E.literacy * 100).toFixed(0) + ' bld ' + lv(c) + ' proj ' + E.projects.length + ' pool ' + (E.investPool / 1e6).toFixed(1) +
-        ' debt ' + (-c.treasury / c.gdp * 100).toFixed(0) + '% appr ' + c.approval.toFixed(0) + ' stab ' + c.stability.toFixed(0) + ' arms ' + E.armsRatio.toFixed(2) + ' tau ' + E.tau.toFixed(2) + ' pop ' + (c.pop / 1e6).toFixed(1));
+        ' debt ' + (-c.treasury / c.gdp * 100).toFixed(0) + '% appr ' + c.approval.toFixed(0) + ' stab ' + c.stability.toFixed(0) + ' arms ' + armsFactor(c).toFixed(2) + ' tau ' + E.tau.toFixed(2) + ' pop ' + (c.pop / 1e6).toFixed(1));
     }
   };
   report('start');
