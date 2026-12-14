@@ -323,7 +323,7 @@ function tidyBuilding(b, byId, lost) {
 // A firm's books for the month, summed from its holdings in one pass over the nation's buildings.
 function firmAccounts(game, c, keepProfit) {
   const F = firmsOf(c);
-  const kept = keepProfit ? F.map(f => [f.profit, f.profitY, f.jobs]) : null;
+  const kept = keepProfit ? F.map(f => [f.profit, f.profitY, f.jobs, f.levels]) : null, loading = keepProfit === 'load';
   const byId = {}, lost = {};
   let trusts = false, ownG = 0;
   for (const f of F) { byId[f.id] = f; f.profit = 0; f.jobs = 0; f.levels = 0; f._out = {}; f._byType = {}; f._idle = null; if (f.trust) trusts = true; }
@@ -333,7 +333,9 @@ function firmAccounts(game, c, keepProfit) {
     // Only a building whose holdings no longer fit (closures, conquest) needs tidying.
     let held = 0, stray = false;
     for (const k in b.own) { held += b.own[k]; if (!byId[k]) stray = true; }
-    if (stray || held > b.level - (b.stateLvl || 0)) { tidyBuilding(b, byId, lost); if (!b.own) continue; }
+    // A game just loaded (keepProfit 'load') only counts its books again: the holdings are tidied, and the loss
+    // told, at the month's own accounts, as in the game played through.
+    if (!loading && (stray || held > b.level - (b.stateLvl || 0))) { tidyBuilding(b, byId, lost); if (!b.own) continue; }
     const priv = privLevels(b), jobs = (typeof jobsOf === 'function' ? levelHeads(jobsOf(b), hoursHands(c)) : FIRM_JOBS[b.t]) * b.active * (b.staff == null ? 1 : b.staff), op = b._op || 0;
     // Levels a trust leaves idle earn nothing, employ no one and make nothing (step 5): the building's profit,
     // jobs and output belong to the levels that run.
@@ -341,6 +343,7 @@ function firmAccounts(game, c, keepProfit) {
     const run = Math.max(1e-9, b.level - idle), privRun = Math.max(1e-9, priv - idle);
     for (const k in b.own) {
       const f = byId[k], lv = b.own[k];
+      if (!f) continue;
       f.levels += lv;
       f._byType[b.t] = (f._byType[b.t] || 0) + lv;
       if (!(idle > 0)) {
@@ -362,7 +365,7 @@ function firmAccounts(game, c, keepProfit) {
     const f = firmById(game, +k), o = f && firmNation(game, f);
     if (f && o) firmLog(game, o, f, `${f.name} loses ${lost[k]} level${lost[k] > 1 ? 's' : ''} of its works in land ${c.name} now holds.`, o.id === game.player);
   }
-  if (kept) F.forEach((f, i) => { f.profit = kept[i][0]; f.profitY = kept[i][1]; if (kept[i][2] != null) f.jobs = kept[i][2]; });
+  if (kept) F.forEach((f, i) => { f.profit = kept[i][0]; f.profitY = kept[i][1]; if (kept[i][2] != null) f.jobs = kept[i][2]; if (loading && kept[i][3] != null) f.levels = kept[i][3]; });
   // What the nation's private owners earn (a year, smoothed as each firm's profit is), for each firm's share
   // of its business loans (step 6); kept on the nation, since it is a running average.
   if (!kept) {
@@ -394,7 +397,19 @@ function firmShares(game, c) {
 
 // ------------------------------------------------------------------ agenda and opinion
 
-function firmLawPrefs(f) { return f._prefs || (f.sector === 'Agriculture' ? ESTATE_LAW_PREFS : FIRM_LAW_PREFS); }
+function firmLawPrefs(f) {
+  const P = f._prefs || (f.sector === 'Agriculture' ? ESTATE_LAW_PREFS : FIRM_LAW_PREFS);
+  // --- Chartered companies (colonize.js, ROADMAP 14f step 4): a company that runs a colony wants the citizenship
+  // law that lets it bind or force the colonized to work for it.
+  if (!(f.charter && f.charter.length)) return P;
+  if (P === ESTATE_LAW_PREFS) return CHARTER_ESTATE_PREFS;
+  if (P === FIRM_LAW_PREFS) return CHARTER_FIRM_PREFS;
+  return Object.assign({}, P, { citizenship: CHARTER_LAW_PREF });
+}
+const CHARTER_LAW_PREF = { w: 0.8, opts: { persecution: 1, restricted: 0.6, equal: -1 }, why: 'Its colony\'s labour depends on it' };
+const CHARTER_FIRM_PREFS = Object.assign({}, FIRM_LAW_PREFS, { citizenship: CHARTER_LAW_PREF });
+const CHARTER_ESTATE_PREFS = Object.assign({}, ESTATE_LAW_PREFS, { citizenship: CHARTER_LAW_PREF });
+// --- end chartered companies
 
 // How much a law category matters to this firm, 0..1: ownership always; labor laws by how much of its
 // work is wage labor; migration by how many laborers it hires.
@@ -806,7 +821,7 @@ function firmBigness(game, c, f) {
   return {
     jobs: jobs > 0 ? (f.jobs || 0) / jobs : 0,
     banks: banks > 0 ? fbanks / banks : 0,
-    loans: E.bankCap > 0 ? (Math.max(0, f.debt || 0) / (E.pl || 1) + firmBankLoans(c, f)) * firmBankLoss(c) / E.bankCap : 0,
+    loans: E.bankCap > 0 ? (Math.max(0, f.debt || 0) + firmBankLoans(c, f)) * firmBankLoss(c) / E.bankCap : 0,
   };
 }
 function firmBankLoss(c) { return FIRM_FAIL.BANK_LOSS[(c.laws && c.laws.banking) || 'regulated'] || 0.55; }
@@ -825,10 +840,11 @@ function firmFailPreview(game, c, f) {
     if ((b._op || 0) <= 0) { close += lv; jobs += lv * FIRM_JOBS[b.t]; } else keep += lv;
   }
   const E = c.econ || {}, bankLoans = firmBankLoans(c, f);
-  const debt = Math.max(0, (f.debt || 0) - Math.max(0, f.cash || 0)), loss = (debt / (E.pl || 1) + bankLoans) * firmBankLoss(c);
+  // The firm's debt, its cash and the banks' loans and capital are all in the same (real) units.
+  const debt = Math.max(0, (f.debt || 0) - Math.max(0, f.cash || 0)), loss = (debt + bankLoans) * firmBankLoss(c);
   // Whether the loss would take the banks below their minimum and into a crisis (credit.js).
   const crisis = E.bankCap != null && !(E.bankCrisis > 0) && E.bankCap - loss < (E.credit || 0) * CREDIT.CAP_MIN;
-  return { close, jobs, keep, debt: debt + bankLoans * (E.pl || 1), loss, crisis };
+  return { close, jobs, keep, debt: (debt + bankLoans) * (E.pl || 1), loss, crisis }; // debt: in today's money, to show
 }
 
 // A failed firm. What cash it has left pays its creditors; the works that lose money close (their
@@ -868,9 +884,9 @@ function failFirm(game, c, f) {
   E.investPool += proceeds;
   debt = Math.max(0, debt - proceeds);
   if (bankLoans > 0) E.credit = Math.max(0, E.credit - bankLoans);
-  const hit = (debt / (E.pl || 1) + bankLoans) * firmBankLoss(c);
+  const hit = (debt + bankLoans) * firmBankLoss(c);
   if (hit > 0 && E.bankCap != null) E.bankCap = Math.max(0, E.bankCap - hit);
-  debt += bankLoans * (E.pl || 1);
+  debt = (debt + bankLoans) * (E.pl || 1); // what was lost, in today's money (the news and the stats)
   f.debt = 0;
   f.gone = true;
   c.firms = (c.firms || []).filter(x => !x.gone);
@@ -922,7 +938,8 @@ function tickFirms(game) {
     trustIdle(game, c);
     // A firm with nothing left is wound up.
     c.firms = c.firms.filter(f => {
-      if (f.levels > 0 || game.month - f.founded < 2 || c.econ.projects.some(pr => pr.firm === f.id)) return true;
+      // A chartered company keeps its colony while it has works going up or none yet (colonize.js, 14f step 4).
+      if (f.levels > 0 || game.month - f.founded < 2 || c.econ.projects.some(pr => pr.firm === f.id) || (f.charter && f.charter.length)) return true;
       // Its cash goes back to its owners' savings; what it still owed is lost to its banks.
       if (f.cash > 0) c.econ.investPool += f.cash;
       logNews(game, `${c.name}: ${f.name} is wound up: it owns nothing any more.`, 'econ', [c.id]);
@@ -936,8 +953,8 @@ function tickFirms(game) {
       if (quarter) {
         const t = tycoonOpinionTarget(game, c, f);
         // The first reading after a tycoon appears is taken whole (makeCharacter starts everyone at 0).
-        f.ch.opL = Math.round((f.ch._opSet ? f.ch.opL + (t - f.ch.opL) * 0.3 : t) * 10) / 10;
-        f.ch._opSet = true;
+        f.ch.opL = Math.round((f.ch.opSet ? f.ch.opL + (t - f.ch.opL) * 0.3 : t) * 10) / 10;
+        f.ch.opSet = 1; // saved: after the first quarter the opinion moves toward its target (a loaded game must not jump it there)
       }
     }
     if (quarter) { firmQuarter(game, c, c.firms); maybeFoundFirm(game, c); }
@@ -968,7 +985,7 @@ function tickFirms(game) {
 // After loading a save: the books' transient parts (what each firm makes, its lines) are counted again.
 function refreshFirms(game) {
   if (!game.biz) return;
-  for (const c of game.countries) if (c.alive && c.firms) firmAccounts(game, c, true);
+  for (const c of game.countries) if (c.alive && c.firms) firmAccounts(game, c, 'load');
 }
 
 // ------------------------------------------------------------------ trusts (step 5): market power through the market

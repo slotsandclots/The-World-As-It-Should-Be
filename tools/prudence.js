@@ -24,12 +24,14 @@ const args = process.argv.slice(2);
 const opt = (k, d) => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : d; };
 const SEEDS = +opt('seeds', 12), YEARS = +opt('years', 40), FROM = +opt('from', 0);
 const PICK = opt('pick', 'middle'), MODE = opt('mode', 'impose');
+// The start (eras.js, --era 1900); the default start when not named.
+const ERA = opt('era', null);
 if (!['middle', 'democracy'].includes(PICK) || !['impose', 'accepted'].includes(MODE)) throw new Error('--pick middle|democracy, --mode impose|accepted');
 const MODELS = ['continents', 'pangaea', 'archipelago'];
 
 function play(seed, model, prudent) {
   return run(`(() => {
-    const g = createGame(${JSON.stringify(seed)}, { model: ${JSON.stringify(model)}, countries: 14 });
+    const g = createGame(${JSON.stringify(seed)}, { model: ${JSON.stringify(model)}, countries: 14${ERA ? `, era: ${JSON.stringify(ERA)}` : ''} });
     const FULL = [], keepNews = logNews;
     logNews = (game, text, kind, ids) => { FULL.push({ m: game.month, text, ids: ids || [] }); keepNews(game, text, kind, ids); };
     // The nation in the middle of the world by size: neither a giant nor a minnow

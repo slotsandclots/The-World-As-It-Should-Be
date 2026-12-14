@@ -263,15 +263,17 @@ Object.assign(UI, {
         <div class="kv" title="${extRateParts(g, c).filter(p => p[1] > 0).map(([n, v]) => `${n}: ${(v * 100).toFixed(1)}%`).join(' · ')}. Borrowing falls as the rate rises."><span>Foreign interest</span><span>${fmtMoney((E.interestOut || 0) / pStep)}/mo (${(extRate(c, g) * 100).toFixed(1)}%)</span></div>
         <div class="kv" title="Banks lend part of the reserves we have to spare abroad, as far as their capital allows. If a borrower defaults, our banks lose capital."><span>Bank loans out</span><span>${fmtMoney(E.bankAbroad || 0)}</span></div>
         <div class="kv"><span>Borrowed</span><span>${fmtMoney((E.borrowed || 0) / pStep)}/mo</span></div>
+        ${tcOwedOf(c) > 1e-6 || tcLentOf(g, c) > 1e-6 || E.tcDefaulted != null ? `<div class="kv" title="Suppliers' credit: exporters abroad and their banks sell to our importers on credit when we are short of foreign currency, as far as our export earnings can repay it, at the rate we pay abroad, repaid over about ${TRADE_CREDIT.TERM} months. Importers who leave it unpaid for ${TRADE_CREDIT.DEFAULT} months default, and no supplier sells to us on credit for ${yearsOf(TRADE_CREDIT.MEMORY)} years. Our own exporters lend to buyers abroad the same way, out of their savings and our banks.${tcLentOf(g, c) > 1e-6 ? ` We have sold ${fmtMoney(tcLentOf(g, c))} on credit abroad${E.tcBank > 1e-6 ? `, ${fmtMoney(E.tcBank)} of it carried by our banks` : ''}.` : ''}"><span>Trade credit owed</span><span class="${E.tcUnpaidSince != null || (E.tcDefaulted != null && g.month - E.tcDefaulted < TRADE_CREDIT.MEMORY) ? 'bad' : ''}">${fmtMoney(tcOwedOf(c))}${E.tcDefaulted != null && g.month - E.tcDefaulted < TRADE_CREDIT.MEMORY ? ' (cut off)' : E.tcUnpaidSince != null ? ' (unpaid)' : ''}</span></div>` : ''}
         ${c.extDefaulted != null && g.month - c.extDefaulted < PAY.DEFAULT_MEMORY ? `<div class="kv" title="Lenders abroad remember a default for five years."><span>Foreign credit</span><span class="bad">Cut (${Math.ceil(monthlyOf(PAY.DEFAULT_MEMORY - (g.month - c.extDefaulted)))}y)</span></div>` : ''}
         <div class="kv" title="${onGold(c) ? 'On the gold standard the currency is held at its parity. Deficits are paid in gold, so the money supply shrinks and prices fall instead of the currency.' : 'A floating currency: it falls as reserves run short: imports cost more at home and exporters earn more at home.'}"><span>Exchange rate</span><span class="${(E.fx || 1) < 0.9 ? 'warn' : ''}">${this.slideSpan('fx', E.fx || 1, v => v.toFixed(2) + '×')} ${onGold(c) ? `gold` : 'float'}</span></div>
         ${onGold(c) ? `<div class="kv" title="Speculators attack the parity when reserves fall below ${pct(-PAY.ATTACK_AT)} of GDP."><span>Gold flow</span><span class="${(E.goldFlow || 0) < 0 ? 'warn' : ''}">${fmtSigned(yearlyOf((E.goldFlow || 0) / pStep) * 100)}%/yr</span></div>` : ''}
       </div>
       ${P.owe.length ? `<div class="small">We owe: ${list(P.owe)}</div>` : ''}${P.owed.length ? `<div class="small">Owe us: ${list(P.owed)}</div>` : ''}
+      ${this.stateLoansHtml(g, c)}
       ${E.attack ? `<div class="alert bad small"><b>Run on the currency</b> for ${g.month - E.attack.since} month(s): owners are sending ${fmtMoney(E.attack.flight / pStep)} a month abroad and interest rates carry a ${pct(PAY.DEFEND_PREMIUM)} premium to defend the parity. The attack ends when reserves are back above ${pct(PAY.ATTACK_OVER)} of GDP, or once they have risen four months running. ${E.attack.defend != null ? ` In ${gameDate(g, E.attack.defend)} we vowed to defend the parity.` : ''} <button data-act="currencyrun" style="margin-left:6px">See who gains, who loses</button> <button class="danger" data-act="leavegold" style="margin-left:6px">Leave the gold standard</button></div>` : onGold(c) && E.reserves / Math.max(0.01, c.gdp) < PAY.ATTACK_AT / 2 ? `<div class="alert warn small">Reserves are running low: speculators will attack the parity if they fall below ${pct(-PAY.ATTACK_AT)} of GDP.</div>` : ''}
       ${E.goldChoice && E.goldChoice.then ? this.sinceChoiceHtml(c, g, E.goldChoice, E.goldChoice.key === 'leave' ? 'We left the gold standard' : 'We vowed to defend the parity') : ''}
       ${E.fxCrisis > 0 ? `<div class="alert bad small"><b>Currency crisis:</b> foreign lenders have pulled out for ${Math.ceil(E.fxCrisis)} more month(s), and owners are moving capital abroad.</div>` : ''}
-      ${E.importSqueeze > 0.02 ? `<div class="alert bad small">Out of foreign currency: we can pay for only ${pct(1 - E.importSqueeze)} of the imports we want (${fmtMoney(E.importWant || 0)}/mo), so ${pct(E.importSqueeze)} of them are not bought. What we can pay for is our reserves and this month's export earnings, after the interest and repayments we owe abroad; nothing is bought on credit.${E.payCrisis ? ' <button data-act="paycrisis" style="margin-left:6px">Decide: ration, protect or stop paying abroad</button>' : ''}</div>` : ''}
+      ${E.importSqueeze > 0.02 ? `<div class="alert bad small">Out of foreign currency: we can pay for only ${pct(1 - E.importSqueeze)} of the imports we want (${fmtMoney(E.importWant || 0)}/mo), so ${pct(E.importSqueeze)} of them are not bought. What we can pay for is our reserves and this month's export earnings, after the interest and repayments we owe abroad, and what suppliers abroad will sell us on credit (${fmtMoney(tcPlanned(c) / pStep)} this month), which our exports must repay.${E.payCrisis ? ' <button data-act="paycrisis" style="margin-left:6px">Decide: ration, protect or stop paying abroad</button>' : ''}</div>` : ''}
       ${E.payChoice && E.payChoice.then ? this.sinceChoiceHtml(c, g, E.payChoice, { ration: 'We rationed imports', tariff: 'We raised tariffs', default: 'We stopped paying abroad' }[E.payChoice.key] || 'We chose') : ''}</div>`;
   },
 
@@ -314,6 +316,19 @@ Object.assign(UI, {
   },
 
   // What actually happened since a crisis choice (dilemmas.js, sinceChoice), for three years after it.
+  // State loans between governments and their conditions (loanterms.js): what we owe and to whom, what is owed us.
+  stateLoansHtml(g, c) {
+    if (typeof loansOwedBy !== 'function') return '';
+    const owe = loansOwedBy(g, c.id).map(r => loanLine(g, r, 'owe')), owed = loansOwedTo(g, c.id).map(r => loanLine(g, r, 'owed'));
+    if (!owe.length && !owed.length) return '';
+    const row = (x, side) => `<div class="kv small" title="${esc(side === 'owe' ? `Lent by ${x.who}, repaid in foreign currency through the state's own account; a year in arrears is a default.` : `Lent to ${x.who}; they repay in foreign currency.`)}"><span>${side === 'owe' ? 'To' : 'From'} ${esc(x.who)} <span class="muted">· ${esc(x.terms)}</span></span><span class="${/arrears|default|receivership|called/.test(x.terms) ? 'bad' : ''}">${fmtMoney(x.owed)}${x.months > 0 ? ` <span class="muted">(${Math.ceil(x.months)}m)</span>` : ''}</span></div>`;
+    const rx = owe.filter(x => x.r.rx != null);
+    return `<div style="margin-top:6px"><div class="small"><b>Loans between states</b></div>
+      ${owe.map(x => row(x, 'owe')).join('')}${owed.map(x => row(x, 'owed')).join('')}
+      ${rx.length ? `<div class="alert bad small">${rx.map(x => `${esc(x.who)}'s agents hold our customs: every month's duties go to them until ${fmtMoney(x.owed)} is paid.`).join(' ')}</div>` : ''}
+      ${c.loanCap != null ? `<div class="small ${typeof ltDeficit === 'function' && ltDeficit(c) > c.loanCap + LOAN_TERMS.SLACK ? 'bad' : 'muted'}">A loan's condition holds our budget deficit under ${pct0(c.loanCap)} of output (${typeof ltDeficit === 'function' && ltDeficit(c) > 0 ? `now ${(ltDeficit(c) * 100).toFixed(1)}%` : 'the budget is in surplus now'}). A year over it and the loan falls due.</div>` : ''}</div>`;
+  },
+
   sinceChoiceHtml(c, g, rec, what) {
     if (!rec || !rec.then || g.month - rec.month > 36) return '';
     const S = sinceChoice(g, c, rec.then);
@@ -1537,7 +1552,7 @@ Object.assign(UI, {
     if (!side && this.selProv != null && g.world.provinces[this.selProv] && g.world.provinces[this.selProv].owner === t.id) h += this.provinceCard(g.world.provinces[this.selProv], false);
     h += `<div class="card">${this.nationHeader(t)}${tCw ? (() => { const oppId = (tCw.a.includes(t.id) ? tCw.b : tCw.a)[0]; const opp = oppId != null ? g.countries[oppId] : null; const canSend = !tCw.a.includes(c.id) && !tCw.b.includes(c.id); return `<div class="alert warn small" style="margin-top:6px"><b>${esc(tCw.name)}:</b> fighting ${opp ? `<a href="#" data-act="select" data-id="${opp.id}">${esc(opp.name)}</a>` : 'rivals'} (war score ${fmtSigned(warScore(g, tCw, t.id), 0)}).${canSend ? ' You can send arms and funds below.' : ''}</div>`; })() : ''}${typeof kinNations === 'function' && g.families && kinNations(g, c, t) ? `<div class="small good" style="margin-top:4px">Kin: our peoples are both of the ${esc(g.families[g.cultures[c.culture].family].name)}.</div>` : ''}${(() => { const a = claimsOn(g, c, t.id), b = claimsOn(g, t, c.id); return a || b ? `<div class="alert warn small" style="margin-top:6px">${a ? `${a} province${a > 1 ? 's' : ''} of theirs are home to our people. ` : ''}${b ? `${b} of ours are home to theirs. ` : ''}Nationalists on both sides want borders redrawn.</div>` : ''; })()}${(() => { const cr = typeof crisisOf === 'function' ? crisisOf(g, t.id) : null; if (!cr) return ''; const b = crisisBrief(g, cr); return `<div class="alert warn small" style="margin-top:6px"><b>Crisis over ${esc(b.object)}:</b> ${esc(b.claimant)} (with ${b.a.length - 1} other${b.a.length === 2 ? '' : 's'}) against ${esc(b.protector)} (with ${b.b.length - 2} other${b.b.length === 3 ? '' : 's'}). Temperature ${b.heat} of 100, stage ${b.stage} of ${b.stages}.</div>`; })()}</div>`;
     h += `<div class="card">${bar('Relations with us', (rel + 100) / 2, { text: Math.round(rel), color: rel < -30 ? 'var(--bad)' : rel > 30 ? 'var(--good)' : 'var(--warn)' })}
-      <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div>${this.memoryHtml(g, c, t)}</div>`;
+      <div class="small">${status.join(' · ') || '<span class="muted">No agreements</span>'}</div>${this.dynastyLineHtml ? this.dynastyLineHtml(g, c, t) : ''}${this.memoryHtml(g, c, t)}${this.pairLoansHtml(g, c, t)}</div>`;
     h += this.warReasonsHtml(g, c, t);
     const ratio = strength(c) / Math.max(0.01, strength(t));
     h += `<div class="card grid2">
@@ -1619,6 +1634,17 @@ Object.assign(UI, {
     }
     h += `<p class="small muted">Influence comes from what a nation owes a power, how much of its trade goes there (and to the market it leads), alliances, pacts and treaties, how alike their governments are, kinship and what the two remember of each other, counted in full only from an economy well above its own. A power whose influence clearly leads holds the nation in its sphere: it leans toward its patron in war, takes in its ideas and asks it first for loans. Lending, trading, allying and helping build influence; wars and slights spend it.</p>`;
     return h + '</div>';
+  },
+
+  // Loans between our two states and their conditions (loanterms.js).
+  pairLoansHtml(g, c, t) {
+    if (typeof loansOwedBy !== 'function') return '';
+    const owe = loansOwedBy(g, c.id).filter(r => r.to === t.id).map(r => ['We owe them', loanLine(g, r, 'owe')]);
+    const owed = loansOwedTo(g, c.id).filter(r => r.from === t.id).map(r => ['They owe us', loanLine(g, r, 'owed')]);
+    const all = owe.concat(owed);
+    if (!all.length) return '';
+    return `<div class="small" style="margin-top:6px" title="Loans between our states, repaid in foreign currency over five years. A loan's conditions hold while it runs; a year in arrears is a default, and the lender decides what to do about it.">
+      <b>Loans</b>: ${all.map(([w, x]) => `${w} <b>${fmtMoney(x.owed)}</b> <span class="${/arrears|default|receivership|called/.test(x.terms) ? 'bad' : 'muted'}">(${esc(x.terms)})</span>`).join(' · ')}</div>`;
   },
 
   // What lies between us and them (diplomatic memory, chronicle.js): the acts still remembered, largest first.
@@ -1822,6 +1848,7 @@ Object.assign(UI, {
     h += `<div class="small">Garrison: <b>${fmtN(G.men)}</b> soldiers${typeof garrisonHold === 'function' ? ` (${pct(garrisonHold(c, p))} of what holds it fully)` : ''} and ${fmtN(S.police)} police. `;
     if (R) h += `<span class="bad"><b>Rising</b> since ${gameDate(g, R.m)}: ${fmtN(R.warriors)} under arms${R.joined >= 1 ? ` (${fmtN(R.joined)} joined as villages burned)` : ''}; ${fmtN(R.killed)} of them and ${fmtN(R.civilians)} villagers dead, ${fmtN(R.lost)} soldiers. The garrison and police stand at ${pct(S.force / Math.max(1, S.resist))} of their strength; they are driven out if that falls below ${pct(1 / COLONIZE.ODDS)}, or if they lose more than ${pct(1 - COLONIZE.BROKEN)} of their strength.</span></div>`;
     else { const odds = S.force / Math.max(1, S.resist); h += `They would face ${S.resist < S.force * 0.05 ? 'no fight' : odds < 1 ? `<span class="bad">a rising they cannot hold (${odds.toFixed(1)} to 1)</span>` : odds < 1.5 ? `<span class="warn">a rising they could barely hold (${odds.toFixed(1)} to 1)</span>` : `raids (${odds.toFixed(1)} to 1)`}.</div>`; }
+    h += this.colonyPaysHtml(g, c, p, G, own);
     if (own) {
       const answers = [];
       const vil = villagersPerWarrior(c);
@@ -1838,6 +1865,53 @@ Object.assign(UI, {
       if (G.men >= 1) btns.push(`<button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="0.5" title="Half the men come home and rejoin the army there.">Bring half home</button>`, `<button class="small" data-act="recallgarrison" data-prov="${p.id}" data-share="1" title="The men come home and rejoin the army there; the colony is held only by the administration and the police.">Bring all home</button>`);
       if (btns.length) h += `<div style="margin-top:4px">${btns.join(' ')}</div>`;
     }
+    return h;
+  },
+
+  // What a colony yields and who pays for it (colonize.js, 14f step 4): its goods, its profit sent home, the pay
+  // withheld from its hands, its taxes, the garrison's cost and who pays it, the dead of its labour, its settlers;
+  // for our own, the choices: settlers or extraction, the labour regime, a chartered company.
+  colonyPaysHtml(g, c, p, G, own) {
+    if (typeof COLONY_PAY === 'undefined') return '';
+    const fmtN = n => Math.round(n || 0).toLocaleString('en-US'), L = G.led || {}, yr = x => fmtMoney(yearlyOf(x || 0) / 1e6);
+    const co = G.co != null && typeof firmById === 'function' ? firmById(g, G.co) : null;
+    const key = colonyLabor(c, G), LB = COLONY_PAY.LABOR[key];
+    const we = own ? 'we' : c.name, our = own ? 'our' : 'its';
+    let h = `<h4 title="A colony's works sell into ${our} market like any province's: what they make supplies ${our} works at home. What its works earn their owners goes to the owners who live there, and the rest home. Its garrison is paid by the treasury, or by the company that runs it.">What it yields and who pays</h4>`;
+    const rows = [];
+    rows.push(`Its works make <b>${yr(L.y)}</b> of goods a year${L.ship > 0 ? `, ${yr(L.ship)} of it spent on the ships' coal and stores that carry them home` : ''}.`);
+    if (L.own > 0) rows.push(`${yr(L.own)} a year of profit goes home to ${co ? esc(co.name) + ' and other owners' : 'owners'} in ${esc(c.name)}.`);
+    if (L.taken > 0) rows.push(`<span class="warn">${yr(L.taken)} a year of the hands' pay is withheld under ${esc(LB.name.toLowerCase())}, and kept by the owners.</span>`);
+    rows.push(`Taxes collected here: ${yr(L.tax)} a year. The garrison's supplies and pay: ${yr(L.cost)} a year, paid by ${co ? `<b>${esc(co.name)}</b>` : 'the treasury'}.`);
+    h += `<div class="small">${rows.join(' ')}</div>`;
+    const D = G.dead || {}, folk = colonyFolk(p, G);
+    const hands = colonyHands(p, G);
+    let lab = `Labour: <b>${esc(LB.name)}</b>${co ? ` (set by ${esc(co.name)})` : ''}. ${fmtN(hands)} of the colonized work in its farms, mines and works.`;
+    if (key === 'forced' && G._t) lab += G._t.forced >= 0.995 ? ' The garrison guards them all.' : ` The garrison can guard ${pct(G._t.forced)} of them; the rest work bound.`;
+    if ((D.bound || 0) + (D.forced || 0) >= 1) lab += ` <span class="bad">${fmtN((D.bound || 0) + (D.forced || 0))} have died of the work${D.forced >= 1 ? `: ${fmtN(D.forced)} under forced labour` : ''}${D.bound >= 1 ? `${D.forced >= 1 ? ',' : ':'} ${fmtN(D.bound)} under plantation labour` : ''}; ${fmtN(G.deadY)} in the last year.</span>`;
+    h += `<div class="small" style="margin-top:4px">${lab}</div>`;
+    const set = [];
+    set.push(G.kind === 'settle' ? `A <b>settler colony</b>: ${fmtN(G.settlers)} of ${our} people have come to farm here${G.waiting >= 1 ? `, and ${fmtN(G.waiting)} wait at home for the first passage` : ''}` : `Held for <b>what it yields</b>: no settlers are sent${G.settlers >= 1 ? ` (${fmtN(G.settlers)} came while it was open to them)` : ''}`);
+    if (G.pushed >= 1) set.push(`<span class="warn">${fmtN(G.pushed)} of the ${esc(peoplesOf(g, p))} have been pushed off their land for them</span>`);
+    h += `<div class="small">${set.join('; ')}. ${pct(folk.share)} of the people here are the colonized.</div>`;
+    if (!own) return h;
+    const btns = [];
+    const kindBtn = (v, label, tip) => `<button class="small${G.kind === v ? ' active' : ''}" data-act="colonypolicy" data-prov="${p.id}" data-what="kind" data-val="${v}" title="${esc(tip)}"${G.kind === v ? ' disabled' : ''}>${label}</button>`;
+    btns.push(kindBtn('settle', 'Send settlers', 'Our land-hungry peasants leave the most crowded province at home, pay their passage and take land here. The land is the people\'s: for every settler family about one native family is pushed off it, to their own land next door if any is left, else into the colony\'s landless laborers. Land taken makes more of them ready to fight.'));
+    btns.push(kindBtn('extract', 'Hold it for its yield', 'No settlers are sent: the colony is held for what its works make.'));
+    h += `<div style="margin-top:4px"><span class="small muted">Its land:</span> ${btns.join(' ')}</div>`;
+    if (!co) {
+      const lb = COLONY_PAY.LABOR_KEYS.map(k => {
+        const X = COLONY_PAY.LABOR[k], ok = laborAllowed(c, k), on = colonyLabor(c, G) === k;
+        const tip = X.desc + (ok ? '' : ` Our citizenship law does not allow it (it needs ${X.laws.map(l => LAW_CATS.citizenship.opts[l].name.toLowerCase()).join(' or ')}).`);
+        return `<button class="small${on ? ' active' : ''}" data-act="colonypolicy" data-prov="${p.id}" data-what="labor" data-val="${k}" title="${esc(tip)}"${on || !ok ? ' disabled' : ''}>${esc(X.name)}</button>`;
+      });
+      h += `<div style="margin-top:4px"><span class="small muted">Its labour:</span> ${lb.join(' ')}</div>`;
+      const why = charterBlocked(g, c, p, G);
+      const f = why ? null : charterFirm(g, c, p, G);
+      const tip = why || `${f === 'new' ? `Investors at home subscribe ${fmtMoney(charterCapital(g, c, p, G) / 1e6)} to found a company` : `${f.name} takes it`}. The company pays the garrison's supplies and pay, builds the colony's works with its own money and keeps their profit, and sets its labour: the harshest our law allows. It will lobby to keep the law that way. We can take the colony back at any time; its owner will remember.`;
+      h += `<div style="margin-top:4px"><button class="small" data-act="colonypolicy" data-prov="${p.id}" data-what="charter" title="${esc(tip)}"${why ? ' disabled' : ''}>Give it to a chartered company</button></div>`;
+    } else h += `<div style="margin-top:4px"><button class="small" data-act="colonypolicy" data-prov="${p.id}" data-what="revoke" title="The state takes the colony back: the treasury pays its garrison again and we set its labour. The works the company built stay its own. ${esc(co.ch ? co.ch.name : 'Its owner')} will remember.">Take it back from ${esc(co.name)}</button></div>`;
     return h;
   },
 
@@ -2052,13 +2126,16 @@ Object.assign(UI, {
     const active = MOVEMENT_KEYS.filter(k => M[k].support >= 2).sort((a, b) => M[b].support - M[a].support);
     let h = `<div class="card" data-map-mode="unrest"><h3>Political movements</h3><p class="small muted">Movements are the radical wings of the interest groups (the agrarian league speaks for peasants). They grow out of the pops when a class has a grievance, make a demand, and radicalize while it goes unmet or while their interest group is angry. A large movement is led by its group's leader, and a radical wing drags the group's loyalty down. Radical mass movements fuel unrest. A large, radical one first takes to the streets, and after that can try to seize power while stability is below ${UPRISING.stability}.</p>`;
     if (c.currents) h += `<div class="small" style="margin:-4px 0 8px"><span class="muted">Ideas from abroad:</span> ${CURRENT_KEYS.map(k => `${CURRENTS[k].name} <b>${Math.round(c.currents[k] * 100)}</b>`).join(' · ')}<br><span class="muted">They spread from prosperous, stable neighbors, trade partners and allies, and surge after a revolution next door; each strengthens its movement.</span></div>`;
+    // The regimes whose ideas are not yet born, or not yet here (ideas.js, the 1900 start).
+    const IDs = App.game && App.game.ideas;
+    if (IDs) h += `<div class="small" style="margin:-4px 0 8px"><span class="muted">New ideas:</span> ${Object.keys(IDs).map(k => { const I = IDs[k], D = REGIME_IDEAS[k], home = I.born != null && App.game.countries[I.where]; const govs = Object.keys(eraOf(App.game).regimesLater || {}).filter(gv => eraOf(App.game).regimesLater[gv] === k); const here = govs.some(gv => regimeReached(App.game, c, gv)); return `<span title="${esc(I.born == null ? 'Not yet thought of: ' + D.why + '.' : 'Born in ' + (home ? home.name : 'a fallen nation') + ' in ' + gameDate(App.game, I.born) + '.')}">${esc(D.name)} <b class="${I.born == null ? 'muted' : here ? 'warn' : ''}">${I.born == null ? 'not yet thought of' : here ? 'here' : 'abroad'}</b></span>`; }).join(' · ')}</div>`;
     if (!active.length) return h + '<p class="small muted">No significant movements.</p></div>';
     for (const k of active) {
-      const def = MOVEMENTS[k], m = M[k], met = def.demand.met(c);
+      const def = MOVEMENTS[k], m = M[k], met = def.demand.met(c), wants = movementGov(App.game, c, k);
       h += `<div class="person">${m.leader ? `<div class="pp">${portraitSVG(m.leader, { size: 48, gov: c.gov })}</div>` : `<div class="pp empty" style="width:48px;height:58px">${def.icon}</div>`}<div class="pinfo">
-        <div><b>${def.icon} ${def.name}</b> <span class="small muted">${pct(m.support / 100)} of the population${def.gov ? ' · wants a ' + GOVS[def.gov].name : ''}</span></div>
+        <div><b>${def.icon} ${def.name}</b> <span class="small muted">${pct(m.support / 100)} of the population${wants ? ' · wants a ' + GOVS[wants].name : ''}</span></div>
         <div class="small">${m.leader ? 'Led by ' + esc(m.leader.name) + ' · ' : ''}Demand: <span class="${met ? 'good' : 'warn'}">${esc(demandText(c, k))}${met ? ' ✓' : ''}</span></div>
-        ${m.streets != null && App.game.month - m.streets <= UPRISING.warn ? `<div class="small bad">On the streets ${App.game.month - m.streets} months ago${def.gov && def.gov !== c.gov ? `: can seize power while stability is below ${UPRISING.stability}` : ''}</div>` : ''}
+        ${m.streets != null && App.game.month - m.streets <= UPRISING.warn ? `<div class="small bad">On the streets ${App.game.month - m.streets} months ago${wants && wants !== c.gov ? `: can seize power while stability is below ${UPRISING.stability}` : ''}</div>` : ''}
         ${bar('Radicalism', m.radicalism, { invert: true, tip: `Above ${UPRISING.radicalism}, a movement with ${UPRISING.support}% support takes to the streets. For two years after that it can seize power while stability is below ${UPRISING.stability}.` })}</div>
         <div class="pact">${movementActionList(App.game, c, k).map(({ a, reason }) => this.compactActionBtn(c, 'move', a, reason, `data-k="${k}"`, { cls: 'small', showCost: false })).join('')}</div></div>`;
     }
@@ -2125,6 +2202,42 @@ Object.assign(UI, {
     return h;
   },
 
+  // Where a technology is coming from, or came from (techspread.js): the machines, migrants and students that carry it.
+  techOriginLine(c, g, id, done) {
+    if (typeof spreadOrigin !== 'function') return '';
+    const R = c.research, cost = TECHS[id].cost;
+    const name = x => esc(spreadPhrase(g, x));
+    if (done) {
+      const O = R.origin && R.origin[id];
+      if (!O || !O.by.length) return '';
+      return `<div class="small muted">${O.own < 0.005 ? 'Learned wholly from abroad' : `${pct(1 - O.own)} learned from abroad`}: ${O.by.map(x => `${name(x)} (${pct(x[2])})`).join(', ')}.</div>`;
+    }
+    const banked = (R.learn && R.learn[id]) || 0, fr = R.from && R.from[id];
+    if (!fr || !(banked > 0 || id === R.current)) return '';
+    const by = Object.keys(fr).map(k => [+k.slice(2), k[0], fr[k]]).sort((a, b) => b[2] - a[2]).slice(0, 3);
+    if (!by.length) return '';
+    return `<div class="small muted">${id === R.current ? 'Know-how from abroad so far' : `Know-how banked from abroad: ${pct(Math.min(1, banked / cost))} of the cost`} (${by.map(x => name(x)).join(', ')})${id === R.current ? '' : '; our works adopt it on their own once it covers the cost'}.</div>`;
+  },
+
+  // Know-how from abroad: the ties that carry other nations' technology to us (techspread.js).
+  viewKnowHow(c, g) {
+    const R = spreadState(c), T = spreadTies(g, c), nm = id => esc(g.countries[id] ? g.countries[id].name : '?');
+    const rows = [];
+    const mach = [];
+    for (const f in T.mach) for (const id in T.mach[f]) if (T.mach[f][id] >= 0.01) mach.push([f, +id, T.mach[f][id]]);
+    mach.sort((a, b) => b[2] - a[2]);
+    if (mach.length) rows.push(`<div class="small" style="margin:3px 0"><b>Machines bought abroad:</b> ${mach.slice(0, 4).map(x => `${pct(Math.min(1, x[2]))} of our ${x[0].toLowerCase()} goods from ${nm(x[1])}`).join('; ')}.</div>`);
+    if (T.mig.length) rows.push(`<div class="small" style="margin:3px 0"><b>Skilled workers arrived last year:</b> ${T.mig.slice(0, 4).map(x => `${fmtPopPlain(x.n)} from ${nm(x.id)}`).join('; ')}.</div>`);
+    const st = Object.keys(T.students).map(id => [+id, T.students[id]]).sort((a, b) => b[1] - a[1]);
+    if (st.length) rows.push(`<div class="small" style="margin:3px 0"><b>Our students abroad:</b> ${st.map(x => `${fmtPopPlain(x[1])} at the universities of ${nm(x[0])}`).join('; ')}.</div>`);
+    if (T.alumni.length) rows.push(`<div class="small" style="margin:3px 0"><b>Graduates home from abroad:</b> ${T.alumni.slice(0, 4).map(x => `${fmtPopPlain(x.n)} from ${nm(x.id)} (${pct(x.share, 1)} of our graduates)`).join('; ')}.</div>`);
+    const now = R._in && R._in.pts > 0 && R.current ? `<p class="small">This month ${R._in.pts.toFixed(1)} points of ${esc(TECHS[R.current].name)} came from abroad.</p>` : '';
+    return `<div class="card"><h3>Know-how from abroad</h3>
+      <p class="small muted">Technology crosses borders only with what crosses them: machines bought from nations that know it, skilled workers who settle here, and students home from foreign universities. Their know-how is banked toward each technology we lack (${pct(spreadAbsorb(c))} is taken in, as far as our people can read). Our academy picks it up when it turns to that project; once the bank covers the cost, our works adopt it on their own. A technology kept secret travels in no machines.</p>
+      ${rows.join('') || '<p class="small muted">No ties bring know-how from abroad at the moment.</p>'}${now}
+      <label class="small"><input type="checkbox" data-act="studyabroad" ${R.study ? 'checked' : ''}> Send scholarship students to study abroad each September (the state pays their fees and keep to the host)</label></div>`;
+  },
+
   viewResearch(c, g) {
     const R = ensureResearch(c);
     const rate = researchRate(c);
@@ -2135,13 +2248,14 @@ Object.assign(UI, {
       <label class="small"><input type="checkbox" data-act="researchauto" ${R.auto ? 'checked' : ''}> Let the academy choose the next project when the queue is empty (by our government's tastes and our inventors' fields)</label>
       ${(R.queue || []).length ? `<h4>Research queue</h4>${R.queue.map((id, i) => `<div class="kv small"><span>${i + 1}. ${esc(TECHS[id].name)}${techAvailable(c, id) ? '' : ' <span class="muted">(waits for its prerequisites)</span>'}</span><span>${TECHS[id].cost} pts <a href="#" data-act="unqueueresearch" data-id="${id}" title="Remove from the queue">✕</a></span></div>`).join('')}` : ''}
       <p class="small muted">${rate.toFixed(1)} research points per month, from education spending, literacy (${pct(c.econ.literacy)}), the size of the economy${inventorBonus(c) > 0.005 ? ` and our inventors (+${pct(inventorBonus(c))}, see the Leader tab)` : ''}. Switching projects loses half the progress. ${R.done.length} of ${TECH_KEYS.length} technologies discovered.</p></div>`;
+    if (typeof spreadTies === 'function') h += this.viewKnowHow(c, g);
     for (const cat of TECH_CATS) {
       h += `<div class="card"><h3>${cat}</h3>`;
       for (const id of TECH_KEYS.filter(k => TECHS[k].cat === cat)) {
         const T = TECHS[id], done = R.done.includes(id), avail = techAvailable(c, id);
         const reqs = T.req.filter(r => !R.done.includes(r)).map(r => TECHS[r].name);
         h += `<div class="tech ${done ? 'done' : avail ? 'avail' : 'locked'}${R.current === id ? ' cur' : ''}"><div><b>${done ? '✓ ' : ''}${T.name}</b> <span class="small muted">${T.cost} pts</span><div class="small">${T.desc}</div>
-          ${reqs.length ? `<div class="small muted">Requires ${reqs.join(', ')}</div>` : ''}</div>
+          ${reqs.length ? `<div class="small muted">Requires ${reqs.join(', ')}</div>` : ''}${this.techOriginLine(c, g, id, done)}</div>
           <div>${avail ? `<button class="small ${R.current === id ? 'active' : ''}" data-act="research" data-id="${id}" ${R.current === id ? 'disabled' : ''}>${R.current === id ? 'In progress' : 'Research'}</button>` : ''}
           ${!done && R.current !== id ? `<button class="small" data-act="queueresearch" data-id="${id}" ${(R.queue || []).includes(id) ? 'disabled' : ''} title="Research it after the current project and the ones queued before it">${(R.queue || []).includes(id) ? 'Queued' : 'Queue'}</button>` : ''}</div></div>`;
       }

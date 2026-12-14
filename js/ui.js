@@ -1326,6 +1326,7 @@ const UI = {
       case 'appoint': this.showAppointModal(ds.post); return;
       case 'move': { const r = movementAction(g, ds.k, ds.a); this.track('move:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'researchauto': setAutoResearch(g); this.renderTab(); return;
+      case 'studyabroad': setStudyAbroad(g); this.renderTab(); return;
       case 'queueresearch': { const r = queueResearch(g, ds.id); this.toast(r.msg, r.ok ? 'good' : 'bad'); this.renderTab(); return; }
       case 'unqueueresearch': { const r = unqueueResearch(g, ds.id); this.toast(r.msg, 'info'); this.renderTab(); return; }
       case 'research': { const r = setResearch(g, ds.id); this.track('research:' + ds.id, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
@@ -1351,8 +1352,10 @@ const UI = {
       case 'coalition': { const r = coalitionAction(g, ds.p, ds.a); this.track('coalition:' + ds.a, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'expedition': { const r = sendExpedition(g, +ds.prov, ds.size); this.track('expedition:' + ds.size, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'reinforcegarrison': { const r = reinforceGarrison(g, +ds.prov); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'colonypolicy': { const r = colonyPolicy(g, +ds.prov, ds.what, ds.val); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'recallgarrison': { const r = withdrawGarrison(g, +ds.prov, +ds.share); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'pointlines': { const r = pointLines(g, ds.prov === '' || ds.prov == null ? -1 : +ds.prov); this.track('pointlines', r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
+      case 'ordership': { const r = orderShips(g, +ds.n || 1); this.track('ordership', r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'buildline': { const r = orderLine(g, ds.kind, +ds.prov); this.track('buildline:' + ds.kind, r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'designate': { const r = setDesignation(g, +ds.prov, ds.key || null); this.track('designate:' + (ds.key || 'none'), r.ok); this.toast(r.msg, r.ok ? 'good' : 'bad'); App.afterAction(); return; }
       case 'closeprov': this.selProv = null; this.renderTab(); return;

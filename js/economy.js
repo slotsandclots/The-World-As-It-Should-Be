@@ -532,9 +532,15 @@ function migrateGoods(game) {
     for (const P of provinces) { const h = hsum[P.id] / Math.max(1, cnt[P.id]); addNewResources(game, P, h); addWaterPower(game, P, h); }
   }
   const PRICE = { prices: 1, pprod: 1, pFree: 1, fulfill: 2, fulfillS: 2 };
+  // Only goods the save did not know (none in its world prices) are filled in. Other maps are filled one good at a
+  // time, the first time it is needed (goods in transit start with their lanes full, the usual unsold share starts
+  // at the first month's, goods landed and the state's pending purchases as they come): a good missing there is not
+  // yet begun, and a 0 put in for it would change what its first use does, so a loaded game would not go on as the
+  // one played through.
+  const known = new Set(Object.keys((game.worldMarket && game.worldMarket.prices) || {}));
   const fill = (o, key) => {
     if (!o || typeof o !== 'object' || Array.isArray(o) || !('grain' in o) || !('steel' in o)) return;
-    for (const g of GOOD_KEYS) if (!(g in o)) o[g] = PRICE[key] === 1 ? GOODS[g].base : PRICE[key] === 2 ? 1 : 0;
+    for (const g of GOOD_KEYS) if (!(g in o) && !known.has(g)) o[g] = PRICE[key] === 1 ? GOODS[g].base : PRICE[key] === 2 ? 1 : 0;
   };
   const seed = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(NEW_GOODS[0] in c.econ.prices));
   const seedSvc = game.countries.filter(c => c.alive && c.econ && c.econ.prices && !(SERVICE_GOODS[0] in c.econ.prices));
@@ -1937,6 +1943,8 @@ function tickProduction(game, warmup) {
     const occFac = 1 - 0.5 * occupationFactor(game, p);
     const harvFac = typeof harvestFactor === 'function' ? harvestFactor(p) : 1;
     const famWork = typeof famineFactor === 'function' ? famineFactor(p, false) : 1, famFarm = typeof famineFactor === 'function' ? famineFactor(p, true) : 1;
+    // A colony's terms this month (colonize.js, 14f step 4): its goods shipped home across the sea.
+    const colT = c.colonies && typeof colonyTerms === 'function' ? colonyTerms(game, c, p) : null;
     // Far from the market at the capital and off the railways, goods need more carriage (13f step 2, haulFactor).
     const haul = typeof haulFactor === 'function' ? haulFactor(p) : 1;
     let carry = 0;
@@ -1987,6 +1995,12 @@ function tickProduction(game, warmup) {
         // What a works burns of its own make comes out of its own output, not out of the market.
         if (def.out[g]) { const u = Math.min(q, b.outQ[g]); b.outQ[g] -= u; E.S[g] -= u; continue; }
         b.inQ[g] = q; E.D[g] += q;
+      }
+      // Colonial goods shipped home (colonize.js, 14f step 4): the ships' coal and stores for every unit, bought by the works.
+      if (colT && colT.ship) {
+        let u = 0;
+        for (const g in b.outQ) u += b.outQ[g];
+        for (const g in colT.ship) { const q = u * colT.ship[g]; if (q > 0) { b.inQ[g] = (b.inQ[g] || 0) + q; E.D[g] += q; colT.shipQ[g] = (colT.shipQ[g] || 0) + q; } }
       }
     }
     // The carriage its works buy a month at the recipe's rate: what a line nearer the market would save on.
@@ -2056,9 +2070,13 @@ function tickProduction(game, warmup) {
     if (E.colonyBuy) for (const g in E.colonyBuy) buy(g, E.colonyBuy[g], 'colony');
     // Goods for refugees abroad and their carriage, already paid for by the treasury (refugees.js: aid in kind).
     if (E.aidBuy) { for (const g in E.aidBuy) if (E.aidBuy[g] > 0) buy(g, E.aidBuy[g]); E.aidBuy = null; }
+    // Goods for a tied loan abroad, ordered from our works and paid by the treasury (loanterms.js): state contracts.
+    if (E.loanBuy) { for (const g in E.loanBuy) if (E.loanBuy[g] > 0) buy(g, E.loanBuy[g], 'loans'); E.loanBuy = null; }
     // [freight hook, 14o step 2] The carriers' purchases for last month's trade (freight.js): the crews' and dockers'
     // carriage, and the coal, oil and fodder their ships, trains and wagons burned, paid out of the carriage.
     if (E.freightD) for (const g in E.freightD) E.D[g] += E.freightD[g] || 0;
+    // [fleet hook, 14o step 3] The shipyards' purchases for the ships on the stocks (fleets.js), paid from the owners' fund.
+    if (E.yardBuy) for (const g in E.yardBuy) if (E.yardBuy[g] > 0) E.D[g] += E.yardBuy[g] / P[g];
     if (!warmup && E.stockBuy && E.statePool > 1000) {
       E.stockPending = E.stockPending || {};
       E.stockpile = E.stockpile || {};
@@ -2158,6 +2176,8 @@ function tickAccounts(game, warmup) {
     const cv = cVals[p.owner], pvaMap = cv.pva, ownersOk = cv.ownersOk, M = cv.model, sFall = cv.sFall;
     const gross = p.gross || (p.gross = zeroPops());
     for (let i = 0; i < POP_KEYS.length; i++) gross[POP_KEYS[i]] = 0;
+    // A colony's terms this month (colonize.js, 14f step 4): its labour regime and absentee owners.
+    const colT = c.colonies && typeof colonyTerms === 'function' ? colonyTerms(game, c, p) : null;
     // The going wage here (per head weighted by skill): what this province's businesses would pay together,
     // as their takings last month stood. Hands move to better pay within reach, so each business pays near it.
     let poolW = 0, poolH = 0;
@@ -2250,6 +2270,11 @@ function tickAccounts(game, warmup) {
         const t = wj[wi][0];
         gross[t] += wages * wj[wi][1] * wj[wi][2] * fillP[t] / w;
       }
+      // Colonial labour (colonize.js, 14f step 4): the pay withheld from the colonized hands is their owners' profit.
+      if (colT && colT.cut > 0 && w > 0 && wages > 0 && def.jobs.laborers) {
+        const taken = wages * def.jobs.laborers * WAGE_WEIGHT.laborers * p.fill.laborers / w * colT.cut;
+        gross.laborers -= taken; wages -= taken; profit += taken; colT.taken += taken;
+      }
       // What a laborer earns in the nation's farms, mines and forests: the going rate on its building sites.
       if (w > 0 && def.jobs.laborers) { const lh = def.jobs.laborers * fillP.laborers; cv.labWage += wages * lh / w; cv.labHeads += lh * cv.hh * b.level * b.active; }
       // The average wage per head in buildings (the minimum wage is set from it) and the low-paid it lifts.
@@ -2297,7 +2322,11 @@ function tickAccounts(game, warmup) {
     // Housing services count as output, as in national accounts (society.js).
     if (p.housing) { const hs = Math.min(urbanPop(p), p.housing) * (E.gdpRealM || 0) / Math.max(1, c.pop) * 0.08; E.gdpRealNew += hs; E.gdpNew += hs; }
     p.gross = gross;
+    // A colony's profit goes to its owners at home (colonize.js, 14f step 4).
+    if (colT) colonyRemit(game, c, p, gross, colT);
   }
+  // ... paid to them where they live.
+  if (typeof colonyRemitHome === 'function') colonyRemitHome(game, provs);
   // The average wage in buildings, and what the minimum wage did this month (4c, step 4).
   const sAvg = smooth(1 / MIN_WAGE.AVG_MONTHS);
   for (const c of alive) {
@@ -2356,7 +2385,7 @@ function tickAccounts(game, warmup) {
     // province's share is paid to the laborers there and hires hands: as many as the money pays at a laborer's
     // going wage in the nation's farms, mines and forests. The hands are taken on next month, from the
     // province's jobless and peasants, like any job.
-    E.sitePot = (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0)) * rw + (SP.site || 0); // schoolrooms built and kept (faith.js)
+    E.sitePot = (G.infrastructure * 0.4 + E.construction * 0.5 + (E.pwSpare || 0) + (E.yardWage || 0)) * rw + (SP.site || 0); // schoolrooms built and kept (faith.js)
     // Where no laborer works a farm, mine or forest, the going wage per head of unskilled weight; failing that,
     // what a peasant's plot gives (what a hand would give up to come).
     E.sitePay = Math.max(1e-6, E.labPay > 0 ? E.labPay : E.wageW > 0 ? E.wageW : (E.incType && E.incType.peasants) || 0);
@@ -2364,8 +2393,9 @@ function tickAccounts(game, warmup) {
     // The hands on public works: their work is output.
     const pwOut = (E.pwHired || 0) * (E.pwPay || 0);
     // (The care the health budget buys is counted where it is given: the practices' output, 14m step 2.)
-    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
-    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + pwOut;
+    // (The shipwrights' wages, fleets.js, are building-site work like construction's.)
+    E.gdpNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + (E.yardWage || 0) + pwOut;
+    E.gdpRealNew += G.admin + G.police * 0.7 + G.military * 0.5 + G.education + G.infrastructure * 0.4 + E.construction * 0.5 + (E.yardWage || 0) + pwOut;
     // Pensions owed by law come first (social-reform laws, step 1); what is left is relief for the poor.
     // Welfare below what the pensions cost pays them only in part.
     const PO = pensionOwed(c);
@@ -2885,7 +2915,9 @@ function clearMarkets(game, alive) {
       const ex = E.exports[g] - r.exB, im = E.imports[g] - r.imB;
       const accR = accRArr[id], dealSh = dealShArr[id];
       // Goods bought abroad arrive after their days on the way; until then they are in transit (freight.js).
-      const avail = S - r.exB - ex + (FX ? freightArrive(FX, c, g, im + r.imB) : r.imB + im);
+      // Selling all it makes leaves nothing (S - exports can round to -1e-17; against a near-zero demand that was
+      // a fulfillment of -6e13).
+      const avail = Math.max(0, S - r.exB - ex + (FX ? freightArrive(FX, c, g, im + r.imB) : r.imB + im));
       E.fulfill[g] = D > 0 ? Math.min(1, avail / D) : 1;
       // Firms hold a few months of inputs in stock, so a short month dents output gradually.
       E.fulfillS = E.fulfillS || {};
@@ -2895,7 +2927,7 @@ function clearMarkets(game, alive) {
       else if (avail <= 0) localT = base * ECON.PRICE_MAX;
       else localT = base * clamp(Math.pow((D + 1e-6) / avail, ECON.ELASTICITY), ECON.PRICE_MIN, ECON.PRICE_MAX);
       // A trade agreement halves the tariff on what comes from the partner (embargo.js).
-      const tariff = dealSh > 0 ? tariffOf[id] * (1 - EMBARGO.DEAL_CUT * dealSh) : tariffOf[id];
+      const tariff = dealSh > 0 ? tariffOf[id] * (1 - dealSh) : tariffOf[id];
       // Imports cost more at home when the currency is weak, though only part of the fall reaches prices (payments.js).
       const fxP = fxPOf[id];
       // [freight hook, 14o step 2] The buyer pays the world (or bloc) price plus the carriage on its lanes.
@@ -3178,7 +3210,9 @@ function wireHomes(game, c, spare) {
 // outgrown the stations, or the stations lack the coal or oil to run (an embargo, a strike, a war).
 function blackouts(game, c) {
   const E = c.econ, f = E.fulfill && E.fulfill.power != null ? E.fulfill.power : 1;
-  if (!(E.D && E.D.power > 0) || !(E.homeWired > 0 || E.dark)) return;
+  // No load at all (the works shut, the homes unwired): nothing can be dark, so a blackout cannot linger.
+  if (!(E.D && E.D.power > 0)) { E.dark = 0; return; }
+  if (!(E.homeWired > 0 || E.dark)) return;
   if (!E.dark && f < HOME_POWER.DARK) {
     E.dark = 1;
     if (c.id === game.player) {

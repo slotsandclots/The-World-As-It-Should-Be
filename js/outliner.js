@@ -265,6 +265,7 @@ function factionLoyaltyParts(game, c, f) {
     add('The church\'s income against recent years', CL.purse);
     add(`The church's schools (${Math.round(((c.church && c.church.share) || 0) * 100)}% of pupils)`, CL.schools);
     add('Clergy living standard', ((E.solType && E.solType.clergy) || 50) * 0.12 - 6);
+    if (typeof consortFaithLoyalty === 'function') add('A consort of another faith at court', consortFaithLoyalty(game, c));
   } else if (f === 'intelligentsia') {
     add('Base', 28);
     { const CL = typeof churchLoyalty === 'function' ? churchLoyalty(c) : { intel: c.flags && c.flags.clericalSchools ? -6 : 0 }; add('Schools handed to the church', CL.intel); }

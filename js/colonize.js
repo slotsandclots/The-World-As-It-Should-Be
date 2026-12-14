@@ -282,6 +282,9 @@ function tickColonize(game) {
     fitToArmy(c);
     runExpeditions(game, c);
     runGarrisons(game, c);
+    // What the colonies yield and who pays (step 4): labour, settlers, companies, the ledger.
+    runColonies(game, c);
+    if (c.id !== game.player) aiCharter(game, c);
   }
   // A state in waiting that a secession brought to life since last month (federal.js, civilwar.js, empire.js).
   for (const c of game.countries) if (c.unborn && c.alive) bornState(game, c, c.tech);
@@ -557,7 +560,9 @@ function colonyWill(game, c, p, g) {
   const s = p.core != null && p.core !== c.id && c.separatists ? c.separatists['c' + p.core] : null;
   const move = s ? s.support / 100 * s.radicalism / 100 * R.MOVEMENT : 0;
   const hold = typeof holdAt === 'function' && typeof provControl === 'function' ? holdAt(provControl(p)) : 1;
-  return clamp(((p.grievance || 0) + (p.hunger || 0) * 2 + move) * (g.spirit == null ? 1 : g.spirit), 0, 1.5) * (1 - R.HOLD * hold);
+  // The people's wrongs beyond the law (step 4): their land taken by settlers, their men dead on the works.
+  const wrongs = g.pushed || g.deadY ? colonyWrongs(p, g) : 0;
+  return clamp(((p.grievance || 0) + (p.hunger || 0) * 2 + move + wrongs) * (g.spirit == null ? 1 : g.spirit), 0, 1.5) * (1 - R.HOLD * hold);
 }
 
 // The police of the province: its officials, in the share of the state's running costs that is the police
@@ -619,7 +624,7 @@ function fleeColony(game, c, p, g, n) {
   arriveWith(to, 'peasants', arrive, 0); to.pop += arrive;
   to.cult[f.cu] = (to.cult[f.cu] || 0) + arrive / Math.max(1, to.pop); to.cult = normShares(to.cult);
   g.fled = (g.fled || 0) + moved;
-  g._fled = (g._fled || 0) + moved;
+  g.seasonFled = (g.seasonFled || 0) + moved;
   if (game.stats) game.stats.colonyFled = (game.stats.colonyFled || 0) + moved;
   return moved;
 }
@@ -652,16 +657,16 @@ function runGarrisons(game, c) {
       countKilled(game, dead, true);
       g.killed += dead;
       g.spirit = clamp(g.spirit - 0.02 * clamp(odds, 0, 4) / 4, K.RESIST.SPIRIT_FLOOR, 1);
-      g._month = (g._month || 0) + dead;
+      g.seasonKilled = (g.seasonKilled || 0) + dead;
       fleeColony(game, c, p, g, K.FLEE * Math.max(0, dead - Math.min(fell, dead)));
     }
     g.spirit = Math.min(1, g.spirit + K.RESIST.SPIRIT * (p.grievance || 0));
     // A garrison with no men left holds nothing; the record stays while the land is still its people's.
     if (g.men < 1) { g.men = 0; if (p.core === c.id || !state) { delete C.gar[k]; continue; } }
     // A season's toll makes the news.
-    if (game.month % (RHYTHM.YEAR / 4) === 2 && (g._month || g._fled)) {
-      if (g._month >= (mine ? 200 : K.NOTICE * 5)) logNews(game, `${c.name}'s soldiers in ${p.name} burned villages in reprisal for raids: ${fmtPopPlain(g._month)} of the ${peoplesOf(game, p)} killed this season${g._fled >= 100 ? `, and ${fmtPopPlain(g._fled)} fled` : ''}.`, mine ? 'bad' : 'war', [c.id]);
-      g._month = 0; g._fled = 0;
+    if (game.month % (RHYTHM.YEAR / 4) === 2 && (g.seasonKilled || g.seasonFled)) {
+      if (g.seasonKilled >= (mine ? 200 : K.NOTICE * 5)) logNews(game, `${c.name}'s soldiers in ${p.name} burned villages in reprisal for raids: ${fmtPopPlain(g.seasonKilled)} of the ${peoplesOf(game, p)} killed this season${g.seasonFled >= 100 ? `, and ${fmtPopPlain(g.seasonFled)} fled` : ''}.`, mine ? 'bad' : 'war', [c.id]);
+      g.seasonKilled = 0; g.seasonFled = 0;
     }
   }
 }
@@ -716,7 +721,7 @@ function stepRising(game, c, p, g, S, state) {
   const join = clamp(K.JOIN * (died - fell), 0, Math.max(0, (S.natives - died) * K.WARRIORS * 1.5 - R.warriors));
   R.warriors += join; R.joined = (R.joined || 0) + join;
   countKilled(game, died, true);
-  g.killed += died; g._month = (g._month || 0) + died;
+  g.killed += died; g.seasonKilled = (g.seasonKilled || 0) + died;
   if (game.stats) game.stats.colonyRisingKilled = (game.stats.colonyRisingKilled || 0) + died;
   fleeColony(game, c, p, g, K.FLEE * (died - fell));
   // The garrison and the police are broken, or so outnumbered they cannot hold a village beyond their posts:
@@ -893,4 +898,537 @@ function colonyGoodsShares(c, q) {
   for (const g in q) { out[g] = q[g] * (P[g] || GOODS[g].base); tot += out[g]; }
   for (const g in out) out[g] /= tot || 1;
   return out;
+}
+
+// ------------------------------------------------------------------ who pays (step 4)
+//
+// What a colony is held for, and who pays for it. Nothing here comes from thin air: every unit is the work of
+// someone, paid to someone or withheld from someone.
+//   - Its works. The farms, plantations, mines and wells of a colony are built as anywhere (the nation's
+//     investors, the state, a firm) and sell into the colonizer's market like any province's, so its cotton,
+//     fiber, coal and ore supply the works at home (design rule 10). Goods from across the sea are shipped
+//     home: the ships' coal and stores for every unit and stretch of sea are bought by the works (SHIP).
+//   - Its hands, under the labour regime the colonizer's laws allow (LABOR). Wage labour pays the colonized
+//     hands the going wage. Plantation labour binds them to the estates by contract and debt, paid in rations
+//     and scrip: most of their pay stays with the owners. Forced labour takes a quota of men from every
+//     village and works them under guard for their rations; it needs the garrison's soldiers to guard them
+//     (GUARD hands a soldier), and the hands it cannot guard work bound. Both kill: the hands die of the work,
+//     the beatings and the fevers of the camps, every month, and each death is taken out of the people and
+//     counted by regime. What the hands are not paid is the owners' profit.
+//   - Its profit. The owners of a colony's works are the owners who are there (settlers who own the land) or,
+//     for the rest, the owners at home who paid for the works: what the colony's works earn their owners is
+//     sent home and paid to the capitalists and landowners of the home provinces (colonyRemitHome).
+//   - Its people. A settler colony draws the colonizer's own land-hungry peasants (SETTLE): they leave the most
+//     crowded home province, pay their passage from their savings, some die on the way, and they take land
+//     there. Where the land is already farmed, every settler pushes a native family off it: to their own land
+//     next door if there is any left, else into the landless laborers of the colony, working for the planters.
+//     An extraction colony draws no settlers beyond the ordinary migration. Land taken and labour dead are
+//     the people's wrongs: they make more of them ready to fight (colonyWill).
+//   - Its cost. The garrison's supplies, bought from the nation's markets, and the soldiers' pay. The treasury
+//     pays them, or a chartered company does.
+//   - A chartered company (CHARTER): a named firm (firms.js) given a colony to run at its own cost and profit.
+//     It pays the garrison's supplies and pay to the treasury, builds the colony's works from its own cash, owns
+//     what it builds, sets the labour regime (the harshest the law allows: its hands are its cost), and lobbies
+//     at home for the citizenship law that keeps its hands cheap. A company that cannot pay loses its charter, and
+//     a free government whose press reports the dead takes it back; the player can revoke one at any time, and
+//     its owner remembers.
+// Player and AI alike: the player chooses on the colony's card; AI governments by their laws and politics.
+// The month's terms (colonyTerms) are kept on the colony record off the saves (recomputed each month).
+
+const COLONY_PAY = {
+  // The colonial labour regimes: the share of the going wage the colonized hands are paid, the share of them who
+  // die of it in a year, and the citizenship laws under which the colonizer's officers may impose it.
+  LABOR: {
+    wages: { name: 'Wage labour', pay: 1, death: 0, laws: ['equal', 'restricted', 'persecution'],
+      desc: 'The colonized hands are hired and paid the going wage, like anyone else.' },
+    bound: { name: 'Plantation labour', pay: 0.4, death: 0.03, laws: ['restricted', 'persecution'],
+      desc: 'The hands are bound to the estates and mines by contract and debt, and paid mostly in rations and scrip; the rest of their pay is the owners\' profit. They are flogged for leaving, and about 3% of them die of it each year.' },
+    forced: { name: 'Forced labour', pay: 0.1, death: 0.1, laws: ['persecution'], guard: 20,
+      desc: 'Every village must send its quota of men, who work under the garrison\'s guns for their rations. Hostages are taken and hands cut off where the quota is not met. About a tenth of them die each year. One soldier guards twenty; the hands the garrison cannot guard work bound.' },
+  },
+  LABOR_KEYS: ['wages', 'bound', 'forced'],
+  // Ships' coal and stores for every unit of goods shipped home from a colony across the sea, per stretch of sea
+  // (a province-spacing), and the longest voyage counted.
+  SHIP: { fuel: 0.006, timber: 0.003, D_MAX: 20 },
+  // Settlers: at most this share of the colony's people arrive a month (with the home land crowded), at least
+  // MIN of it when it is not; at most SOURCE of the source province's peasants leave in a month. They are the nation's
+  // own people, from the most crowded home province where its culture is at least OWN of the people, and only its
+  // own peasants among them leave. The first wait until there are FIRST of the colony's people, at most FIRST_MONTHS
+  // months of SOURCE, and sail together. The land they are
+  // given is taken from the people there: DISPLACE native families pushed off for every settler family, × the share
+  // of the land already farmed (at least a quarter: the land a people hunts, herds and gathers on is theirs too),
+  // × the natives' share of the farmers; at most PUSH_MAX of the native peasants a month.
+  SETTLE: { RATE: 0.001, MIN: 0.25, SOURCE: 0.004, FIRST: 0.005, FIRST_MONTHS: 6, OWN: 0.5, CROWD: 0.7, DISPLACE: 1, PUSH_MAX: 0.01, NOTICE: 2000 },
+  // How much the people's wrongs add to the share who would fight: the share of them pushed off their land,
+  // and the share of them killed by the work in the last year, × these.
+  WRONG: { LAND: 1, DEAD: 5 },
+  // A chartered company: the capital its shareholders subscribe (years of the colony's garrison cost, and works),
+  // the works it lays out a quarter at most, the return it wants on one, quarters unable to pay before it loses
+  // its charter, the labour deaths in a year (share of the colonized) at which a free press makes it a scandal,
+  // the AI's yearly chance of chartering a sea colony, and its owner's memory of a charter revoked.
+  CHARTER: { CAPITAL_YEARS: 1, WORKS: 1, BUILD_Q: 1, ROI: 0.04, FAIL_Q: 2, ATROCITY: 0.02, AI_YEARLY: { sea: 0.25, land: 0.08 }, GRUDGE: -30 },
+  LEDGER: 0.2,          // how fast the colony's ledger follows the month (a few months' average)
+};
+
+// The colony record of a province, or null.
+function colonyOf(game, p) {
+  if (!p || p.owner < 0) return null;
+  const c = game.countries[p.owner], G = c && c.colonies && c.colonies.gar;
+  return G ? G[p.id] || null : null;
+}
+
+// Whether the colonizer's laws allow a labour regime.
+function laborAllowed(c, key) {
+  if (typeof ensureLaws === 'function') ensureLaws(c);
+  const L = COLONY_PAY.LABOR[key];
+  return !!L && L.laws.includes((c.laws && c.laws.citizenship) || 'equal');
+}
+// The regime in force: the one chosen, or, where the law no longer allows it, the harshest it does.
+function colonyLabor(c, g) {
+  const K = COLONY_PAY.LABOR_KEYS;
+  let i = Math.max(0, K.indexOf(g && g.labor));
+  while (i > 0 && !laborAllowed(c, K[i])) i--;
+  return K[i];
+}
+function harshestLabor(c) {
+  const K = COLONY_PAY.LABOR_KEYS;
+  for (let i = K.length - 1; i > 0; i--) if (laborAllowed(c, K[i])) return K[i];
+  return 'wages';
+}
+
+// The colonized hands at work in a colony's farms, mines and works this month.
+function colonyHands(p, g) {
+  let n = 0;
+  for (const b of p.buildings || []) {
+    const J = typeof jobsOf === 'function' ? jobsOf(b) : BUILDINGS[b.t].jobs;
+    if (J.laborers) n += J.laborers * b.level * (b.active == null ? 1 : b.active) * (b.staff == null ? 1 : b.staff);
+  }
+  return n * colonyFolk(p, g).share;
+}
+
+// The sea between a colony and the nation's nearest home port, in stretches (province-spacings); 0 overland.
+function colonySeaWay(game, c, p, g) {
+  if (!g.sea) return 0;
+  if (g.d != null) return g.d;
+  let bd = Infinity;
+  for (const q of game.world.provinces) {
+    if (q.owner !== c.id || !(q.port > 0) || q.id === p.id || (c.colonies.gar && c.colonies.gar[q.id])) continue;
+    bd = Math.min(bd, Math.hypot(q.lx - p.lx, q.ly - p.ly));
+  }
+  g.d = Number.isFinite(bd) ? +(bd / provinceSpacing(game)).toFixed(2) : COLONY_PAY.SHIP.D_MAX / 2;
+  return g.d;
+}
+
+// This month's terms in a colony, for the economy (economy.js reads them in production and the accounts):
+// the share of the hands' pay withheld (cut), the ships' coal and stores per unit shipped (ship), and what the
+// month's accounts record: pay withheld (taken), profit sent home (remit), the ships' coal and stores bought (shipQ).
+// Kept on the colony record off the saves and made again each month.
+function colonyTerms(game, c, p) {
+  const g = c.colonies && c.colonies.gar && c.colonies.gar[p.id];
+  if (!g) return null;
+  if (g._t && g._t.m === game.month) return g._t;
+  const L = COLONY_PAY.LABOR, key = colonyLabor(c, g), folk = colonyFolk(p, g).share;
+  let forced = 0, bound = 0;
+  if (key === 'forced') {
+    const hands = colonyHands(p, g);
+    forced = hands > 0 ? clamp((g.men || 0) * L.forced.guard / hands, 0, 1) : 1;
+    bound = 1 - forced;
+  } else if (key === 'bound') bound = 1;
+  const d = Math.min(COLONY_PAY.SHIP.D_MAX, colonySeaWay(game, c, p, g));
+  const t = { m: game.month, key, forced, bound, cut: folk * (forced * (1 - L.forced.pay) + bound * (1 - L.bound.pay)),
+    ship: d > 0 ? { fuel: COLONY_PAY.SHIP.fuel * d, timber: COLONY_PAY.SHIP.timber * d } : null, taken: 0, remit: 0, shipQ: {} };
+  Object.defineProperty(g, '_t', { value: t, writable: true, configurable: true, enumerable: false });
+  return t;
+}
+
+// The accounts (economy.js): what a colony's works earn their owners beyond the owners who live there goes home.
+// The owners needed are those the works employ (a farm's landowners, a mine's capitalists); those present in the
+// province keep their share, the rest is the home owners'.
+function colonyRemit(game, c, p, gross, t) {
+  let need = 0;
+  for (const b of p.buildings) {
+    const J = typeof jobsOf === 'function' ? jobsOf(b) : BUILDINGS[b.t].jobs;
+    need += ((J.capitalists || 0) + (J.landowners || 0)) * b.level * (b.active == null ? 1 : b.active);
+  }
+  if (!(need > 0)) return;
+  const here = clamp(((p.pops.capitalists || 0) + (p.pops.landowners || 0)) / need, 0, 1);
+  const E = c.econ, R = E._colRemit || (E._colRemit = { capitalists: 0, landowners: 0 });
+  for (const k of ['capitalists', 'landowners']) {
+    const x = Math.max(0, gross[k] || 0) * (1 - here);
+    if (!(x > 0)) continue;
+    gross[k] -= x; R[k] += x; t.remit += x;
+  }
+}
+// ... and is paid to the owners at home, in the provinces they live in (not the colonies), by their number.
+function colonyRemitHome(game, provs) {
+  for (const c of game.countries) {
+    const E = c.econ, R = E && E._colRemit;
+    if (!R) continue;
+    delete E._colRemit;
+    if (!c.alive) continue;
+    const G = (c.colonies && c.colonies.gar) || {};
+    for (const k of ['capitalists', 'landowners']) {
+      let amt = R[k];
+      if (!(amt > 0)) continue;
+      let n = 0;
+      const home = [];
+      for (const p of provs) if (p.owner === c.id && !G[p.id] && (p.pops[k] || 0) >= 1) { home.push(p); n += p.pops[k]; }
+      // No owners of that class at home: the other owning class takes it, else the capital's people do.
+      const other = k === 'capitalists' ? 'landowners' : 'capitalists';
+      if (!(n > 0)) {
+        for (const p of provs) if (p.owner === c.id && !G[p.id] && (p.pops[other] || 0) >= 1) { home.push(p); n += p.pops[other]; }
+        if (n > 0) { for (const p of home) p.gross[other] += amt * p.pops[other] / n; continue; }
+        const cap = game.world.provinces[c.capital];
+        if (cap && cap.owner === c.id && cap.gross) cap.gross[siteClassOf(cap)] += amt;
+        continue;
+      }
+      for (const p of home) p.gross[k] += amt * p.pops[k] / n;
+    }
+  }
+}
+
+// The colonized of a colony who die: taken out of a class, and out of their peoples' shares of the province.
+function killColonized(p, g, n, cls) {
+  const has = p.pops[cls] || 0;
+  n = Math.min(n, has * 0.5);
+  if (!(n > 0)) return 0;
+  const before = p.pop, folk = colonyFolk(p, g).share;
+  p.pops[cls] = has - n;
+  p.pop = Math.max(1, before - n);
+  if (folk > 0 && p.cult) {
+    for (const k of g.people || []) if (p.cult[k]) p.cult[k] = Math.max(0, (p.cult[k] * before - n * p.cult[k] / folk) / p.pop);
+    p.cult = normShares(p.cult);
+  }
+  return n;
+}
+
+// The people's wrongs in a colony beyond the law: the share of them pushed off their land, and of them killed
+// by the work in the last year (colonyWill).
+function colonyWrongs(p, g) {
+  const natives = Math.max(1, (p.pop || 0) * colonyFolk(p, g).share);
+  return COLONY_PAY.WRONG.LAND * clamp((g.pushed || 0) / (natives + (g.pushed || 0)), 0, 1) + COLONY_PAY.WRONG.DEAD * clamp((g.deadY || 0) / natives, 0, 0.2);
+}
+
+// One month of a colony's economy: its labour's dead, its settlers, its company, its ledger.
+function runColonies(game, c) {
+  const C = c.colonies, P = game.world.provinces;
+  if (!C || !C.gar) return;
+  const keys = Object.keys(C.gar);
+  if (!keys.length) return;
+  const mine = c.id === game.player, quarter = game.month % (RHYTHM.YEAR / 4) === 0, yearEnd = game.month % RHYTHM.YEAR === RHYTHM.YEAR - 1;
+  for (const k of keys) {
+    const g = C.gar[k], p = P[+k];
+    if (!p || p.owner !== c.id || !p.pops) continue;
+    colonyChoices(game, c, p, g);
+    const t = colonyTerms(game, c, p);
+    // The hands who die of the work: forced, and bound.
+    const hands = colonyHands(p, g), L = COLONY_PAY.LABOR;
+    const deaths = hands * (t.forced * monthlyOf(L.forced.death) + t.bound * monthlyOf(L.bound.death));
+    if (deaths > 0) {
+      const died = killColonized(p, g, deaths, 'laborers');
+      const df = deaths > 0 ? died * t.forced * L.forced.death / (t.forced * L.forced.death + t.bound * L.bound.death) : 0, db = died - df;
+      const D = g.dead || (g.dead = { bound: 0, forced: 0 });
+      D.forced += df; D.bound += db;
+      g.deadY = (g.deadY || 0) * (1 - smooth(1 / RHYTHM.YEAR)) + died;
+      g.yrDead = (g.yrDead || 0) + died;
+      g.killed = (g.killed || 0) + died;
+      if (game.stats) { game.stats.colonyLaborForced = (game.stats.colonyLaborForced || 0) + df; game.stats.colonyLaborBound = (game.stats.colonyLaborBound || 0) + db; }
+    } else if (g.deadY) g.deadY *= 1 - smooth(1 / RHYTHM.YEAR);
+    if (g.kind === 'settle') settleColony(game, c, p, g);
+    // The year's land taken by settlers is told.
+    if (yearEnd && g.yrPushed) {
+      if (g.yrPushed >= (mine ? 200 : COLONY_PAY.SETTLE.NOTICE * 5)) logNews(game, `Settlers from ${c.name} took the land of ${fmtPopPlain(g.yrPushed)} of the ${peoplesOf(game, p)} in ${p.name} this year.`, mine ? 'info' : 'diplo', [c.id]);
+      g.yrPushed = 0;
+    }
+    // The year's toll is told and recorded (the chronicle remembers it for their state).
+    if (yearEnd && g.yrDead >= 100) {
+      const people = peoplesOf(game, p), N = colonyStateOf(game, c, p, g), regime = L[t.key].name.toLowerCase();
+      if (g.yrDead >= (mine ? 50 : COLONIZE.NOTICE)) logNews(game, `${fmtPopPlain(g.yrDead)} of the ${people} died this year in ${c.name}'s ${regime} in ${p.name}${g.co != null && firmById(game, g.co) ? `, on the works of ${firmById(game, g.co).name}` : ''}.`, mine ? 'bad' : 'war', [c.id]);
+      chronicle(game, 'forcedLabor', N && N.alive ? [c.id, N.id] : [c.id], clamp(g.yrDead / Math.max(1, p.pop) * 20, 0.05, 1), { prov: p.id, dead: Math.round(g.yrDead), regime: t.key, firm: g.co != null ? g.co : undefined }, [p.id]);
+      g.yrDead = 0;
+    }
+    if (g.co != null) runCharter(game, c, p, g, quarter);
+    colonyLedger(game, c, p, g, t);
+  }
+  // A chartered company's list of colonies follows the colonies it still runs.
+  for (const f of firmsOf(c)) if (f.charter) { f.charter = f.charter.filter(id => C.gar[id] && C.gar[id].co === f.id); if (!f.charter.length) delete f.charter; }
+}
+
+// What a colony yields and costs this month, followed over a few months (the card shows it):
+// y the goods its works made (at market prices), own the owners' profit sent home, taken the hands' pay
+// withheld, tax the taxes collected there, cost the garrison's supplies and pay, ship the voyage home.
+function colonyLedger(game, c, p, g, t) {
+  const E = c.econ, PC = E.prices;
+  let y = 0;
+  for (const b of p.buildings) for (const x in b.outQ || {}) y += b.outQ[x] * (PC[x] || GOODS[x].base);
+  let ship = 0;
+  for (const x in t.shipQ) ship += t.shipQ[x] * (PC[x] || GOODS[x].base);
+  const now = { y, own: t.remit, taken: t.taken, ship, tax: Math.max(0, p._taxOwed || 0) * (typeof provReach === 'function' ? provReach(p) : 1), cost: colonyCost(c, g) };
+  const L = g.led || (g.led = {}), k = smooth(COLONY_PAY.LEDGER);
+  for (const x in now) L[x] = Math.round(L[x] == null ? now[x] : L[x] + (now[x] - L[x]) * k);
+  if (game.stats) { game.stats.colonyYield = (game.stats.colonyYield || 0) + y; game.stats.colonyCost = (game.stats.colonyCost || 0) + now.cost; game.stats.colonyRemit = (game.stats.colonyRemit || 0) + t.remit; game.stats.colonyTaken = (game.stats.colonyTaken || 0) + t.taken; }
+}
+
+// A colony's garrison costs a month: its supplies beyond the army's own (garrisonUpkeep) and its soldiers' pay.
+function colonyCost(c, g) {
+  const E = c.econ, per = goodsCost(c, COLONIZE.SUPPLY) * (g.sea ? COLONIZE.UPKEEP.sea : COLONIZE.UPKEEP.land);
+  return (g.men || 0) * (per + ((E.govWagePC && E.govWagePC.soldiers) || 0));
+}
+
+// The choices made for a colony when none is made yet, and the law's limits: a settler or an extraction colony,
+// and its labour regime. The player's colonies start as extraction colonies with wage labour, changed from the
+// card; AI governments choose by the land and their politics, and a chartered company by its interest.
+function colonyChoices(game, c, p, g) {
+  const mine = c.id === game.player;
+  if (g.kind == null) g.kind = mine ? 'extract' : aiColonyKind(game, c, p, g);
+  if (g.co != null) { g.labor = harshestLabor(c); return; }
+  if (g.labor == null || !laborAllowed(c, g.labor) || (!mine && game.month % RHYTHM.YEAR === 0)) g.labor = mine ? colonyLabor(c, g) : aiColonyLabor(c);
+}
+// Settlers where the colony offers a farmer more land than the home country does (its land per peasant against
+// the most crowded home province's), unless the law lets the government work the people there and the land is
+// not much better; extraction elsewhere.
+function aiColonyKind(game, c, p, g) {
+  const room = peasantLandCap(p, c) / Math.max(1, p.pops.peasants || 1);
+  const better = room * homeCrowding(game, c, true).k;
+  return better > (harshestLabor(c) !== 'wages' ? 2 : 1.2) ? 'settle' : 'extract';
+}
+// A government that answers to no one, or leans authoritarian, takes the harshest labour the law allows; a free one
+// that leans to the market binds the hands where the law lets it, and otherwise pays them.
+function aiColonyLabor(c) {
+  const hard = GOVS[c.gov].elections !== 'free' || ((c.ideo && c.ideo.auth) || 0) > 0.3;
+  if (hard) return harshestLabor(c);
+  return laborAllowed(c, 'bound') && ((c.ideo && c.ideo.econ) || 0) > 0.2 ? 'bound' : 'wages';
+}
+
+// The most crowded home province (not a colony): its peasants against the land that would feed them (k). With own,
+// only provinces where the nation's own people are at least SETTLE.OWN of the people (where its settlers come from).
+function homeCrowding(game, c, own) {
+  const G = (c.colonies && c.colonies.gar) || {};
+  let best = null, bk = 0;
+  for (const q of (c._provs && c._provs.length ? c._provs : provincesOf(game, c.id))) {
+    if (q.owner !== c.id || G[q.id] || !q.pops || (q.pops.peasants || 0) < 5000) continue;
+    if (own && ((q.cult && q.cult[c.culture]) || 0) < COLONY_PAY.SETTLE.OWN) continue;
+    const k = q.pops.peasants / peasantLandCap(q, c);
+    if (k > bk) { bk = k; best = q; }
+  }
+  return { p: best, k: bk };
+}
+
+// A month of settlers: the home country's land-hungry peasants come, pay their passage, take land, and push the
+// people there off it. They are the nation's own people (its culture), and bring the faith of the province they left.
+function settleColony(game, c, p, g) {
+  const S = COLONY_PAY.SETTLE;
+  if (c.culture == null) return;
+  const src = homeCrowding(game, c, true), q = src.p;
+  if (!q) return;
+  const own = (q.pops.peasants || 0) * ((q.cult && q.cult[c.culture]) || 0);
+  const push = clamp((src.k - S.CROWD) / (1 - S.CROWD), 0, 1);
+  let n = Math.min((p.pop || 0) * S.RATE * (S.MIN + (1 - S.MIN) * push), (q.pops.peasants || 0) * S.SOURCE, own);
+  if (!(n >= 1)) return;
+  // The first of them wait at home for a passage until there are enough to make a settlement of their own
+  // (FIRST of the colony's people), and sail together.
+  if ((p.cult && p.cult[c.culture] || 0) < S.FIRST) {
+    g.waiting = (g.waiting || 0) + n;
+    if (g.waiting < (p.pop || 0) * S.FIRST) return;
+    n = Math.min(g.waiting, (q.pops.peasants || 0) * S.SOURCE * S.FIRST_MONTHS, own);
+    g.waiting = 0;
+  } else if (g.waiting) g.waiting = 0;
+  // They leave with their savings, less the passage; some die on the way (as migrants do: peoples.js).
+  const M = MIGRATION, d = g.sea ? colonySeaWay(game, c, p, g) : 1;
+  const loss = Math.min(M.MAX, (M.HOME + (g.sea ? M.SEA : 0)) * (1 + M.DIST * Math.max(0, d - 1)));
+  const w = q.wealth ? q.wealth.peasants || 0 : 0;
+  // They are the nation's own people: the province they left keeps its others.
+  const qb = q.pop;
+  q.pops.peasants -= n; q.pop -= n;
+  if (q.cult && q.pop > 0) {
+    let T = 0;
+    for (const k in q.cult) T += q.cult[k];
+    if (T > 0) { for (const k in q.cult) q.cult[k] = q.cult[k] / T * qb / q.pop; q.cult[c.culture] = Math.max(0, (q.cult[c.culture] || 0) - n / q.pop); q.cult = normShares(q.cult); }
+  }
+  const dead = n * loss, arrive = n - dead;
+  const carry = w * (1 - (g.sea ? M.SPEND * 2 : M.SPEND));
+  arriveWith(p, 'peasants', arrive, carry);
+  // Their passage is paid to the ships and the road: what they spent stays in the market (the province they left
+  // keeps what the dead carried).
+  if (q.wealth && q.pops.peasants > 1) q.wealth.peasants = w + w * dead / q.pops.peasants;
+  const before = p.pop;
+  p.pop += arrive;
+  if (p.cult) { for (const k in p.cult) p.cult[k] = p.cult[k] * before / p.pop; p.cult[c.culture] = (p.cult[c.culture] || 0) + arrive / p.pop; p.cult = normShares(p.cult); }
+  // Their faith is the faith of the province they left (the province keeps its mix: they carry it).
+  if (p.rel && q.rel) { for (const k in p.rel) p.rel[k] = p.rel[k] * before / p.pop; for (const k in q.rel) p.rel[k] = (p.rel[k] || 0) + q.rel[k] * arrive / p.pop; p.rel = normShares(p.rel); }
+  g.settlers = (g.settlers || 0) + arrive;
+  if (game.stats) { game.stats.colonySettlers = (game.stats.colonySettlers || 0) + arrive; game.stats.colonySettlerDead = (game.stats.colonySettlerDead || 0) + dead; }
+  // The land they are given is the people's: the native families on it are pushed off, to their own land next
+  // door if any is left, else into the colony's landless laborers.
+  const used = clamp((p.pops.peasants || 0) / peasantLandCap(p, c), 0.25, 1);
+  const folk = colonyFolk(p, g);
+  const natPeas = (p.pops.peasants || 0) * folk.share;
+  const pushed = Math.min(arrive * S.DISPLACE * used * folk.share, natPeas * S.PUSH_MAX);
+  if (!(pushed >= 1)) return;
+  const fled = fleeColony(game, c, p, g, pushed);
+  const left = Math.max(0, pushed - fled);
+  if (left > 0) { const x = Math.min(left, p.pops.peasants || 0); p.pops.peasants -= x; p.pops.laborers = (p.pops.laborers || 0) + x; }
+  g.pushed = (g.pushed || 0) + pushed;
+  g.yrPushed = (g.yrPushed || 0) + pushed;
+  if (game.stats) game.stats.colonyPushed = (game.stats.colonyPushed || 0) + pushed;
+}
+
+// ------------------------------------------------------------------ chartered companies
+
+// The capital a company needs to take a colony: years of its garrison's cost, and works to lay out.
+function charterCapital(game, c, p, g) {
+  const K = COLONY_PAY.CHARTER;
+  return yearlyOf(colonyCost(c, g)) * K.CAPITAL_YEARS + constructionCost(c, 'plantation') * K.WORKS;
+}
+// Why the nation cannot give this colony to a company now, or null.
+function charterBlocked(game, c, p, g) {
+  if (!g) return 'Not a colony.';
+  if (g.co != null) return 'A company already runs it.';
+  if (typeof privateOwnersAllowed === 'function' && (!privateOwnersAllowed(c) || !ownersAllowed(c))) return 'Our economic system allows no private companies.';
+  if (g.rising) return 'No company will take a colony in revolt.';
+  const firm = charterFirm(game, c, p, g);
+  if (!firm) return `No company can raise the ${fmtMoney(charterCapital(game, c, p, g) / 1e6)} it needs, and investors at home have too little to found one.`;
+  return null;
+}
+// The firm that would take a colony: the land or mining firm with the cash for it, else a new company the
+// investors at home would subscribe (null if there is room for neither).
+function charterFirm(game, c, p, g) {
+  const need = charterCapital(game, c, p, g);
+  const F = firmsOf(c).filter(f => (f.sector === 'Agriculture' || f.sector === 'Extraction') && (f.cash || 0) >= need && !f.gone);
+  if (F.length) return F.sort((a, b) => b.cash - a.cash)[0];
+  if (firmsOf(c).length < maxFirms(game) + 1 && (c.econ.investPool || 0) >= need) return 'new';
+  return null;
+}
+
+// Give a colony to a company: an existing firm, or one founded with the home investors' money.
+function grantCharter(game, c, p, g) {
+  const why = charterBlocked(game, c, p, g);
+  if (why) return { ok: false, msg: why };
+  let f = charterFirm(game, c, p, g);
+  const need = charterCapital(game, c, p, g);
+  if (f === 'new') {
+    ensureFirms(game);
+    const rng = firmRng(game), E = c.econ;
+    const line = colonyBestLine(game, c, p) || 'plantation';
+    const estate = BUILDINGS[line].kind === 'Agriculture';
+    const ch = makeTycoon(game, c, { estate });
+    const taken = new Set(firmsOf(c).map(x => x.name));
+    let name = `the ${p.name} Company`;
+    if (taken.has(name)) name = `the ${c.adj || c.name} ${p.name} Company`;
+    f = { id: game.biz.next++, name, founded: game.month, seat: p.id, sector: BUILDINGS[line].kind, core: line, color: firmColorFor(c, rng),
+      ch, profit: 0, profitY: 0, jobs: 0, levels: 0, hist: [], cash: need, debt: 0, distress: 0 };
+    E.investPool -= need;
+    (c.firms = c.firms || []).push(f);
+    game.biz.rs = rng.getState();
+    firmLog(game, c, f, `${ch.name} founds ${f.name} with ${fmtMoney(need / 1e6)} subscribed by investors, to run ${p.name}.`, c.id === game.player);
+  } else firmLog(game, c, f, `${f.name} is given ${p.name} to run.`, c.id === game.player);
+  g.co = f.id; g.coFrom = game.month; g.coLate = 0;
+  (f.charter = f.charter || []).includes(p.id) || f.charter.push(p.id);
+  g.labor = harshestLabor(c);
+  if (game.stats) game.stats.colonyCharters = (game.stats.colonyCharters || 0) + 1;
+  const text = `${c.name} gives ${p.name} to ${f.name} to run at its own cost and profit. Its labour will be ${COLONY_PAY.LABOR[g.labor].name.toLowerCase()}.`;
+  logNews(game, text, c.id === game.player ? 'info' : 'econ', [c.id]);
+  return { ok: true, msg: text };
+}
+
+// Take a colony back from its company: the state pays its garrison again; the works the company built stay its own.
+function revokeCharter(game, c, p, g, why) {
+  const f = g.co != null ? firmById(game, g.co) : null;
+  g.co = null; g.coLate = 0;
+  if (f && f.charter) { f.charter = f.charter.filter(id => id !== p.id); if (!f.charter.length) delete f.charter; }
+  if (game.stats) game.stats.colonyChartersRevoked = (game.stats.colonyChartersRevoked || 0) + 1;
+  if (f && c.leader && typeof rememberDeed === 'function') rememberDeed(game, f.ch, 'charterRevoked', c.leader, COLONY_PAY.CHARTER.GRUDGE);
+  const text = `${c.name} takes ${p.name} back from ${f ? f.name : 'its company'}${why ? ': ' + why : ''}.`;
+  logNews(game, text, c.id === game.player ? 'info' : 'gov', [c.id]);
+  if (f) firmLog(game, c, f, `${f.name} loses its charter for ${p.name}.`, false);
+  return { ok: true, msg: text };
+}
+
+// The best line a colony's land and ground offer (a farm, plantation, ranch, mine, well or forest): the one that
+// would earn its owners most where there is room for it.
+function colonyBestLine(game, c, p) {
+  let best = null, bs = -Infinity;
+  for (const t of BUILDING_KEYS) {
+    const def = BUILDINGS[t];
+    if (!def.res || (def.kind !== 'Agriculture' && def.kind !== 'Extraction')) continue;
+    const pend = c.econ.projects.filter(pr => pr.prov === p.id && BUILDINGS[pr.t].res === def.res).length;
+    if (resourceFree(p, def.res) - pend <= 0) continue;
+    const o = prospectOf(c, t, p, 0);
+    if (o.ownRoi > bs) { bs = o.ownRoi; best = o; }
+  }
+  return best ? best.t : null;
+}
+
+// A company's month in its colony: it pays the treasury for the garrison, builds works with its cash, and loses
+// the colony when it cannot pay, or when a free government's press reports the dead.
+function runCharter(game, c, p, g, quarter) {
+  const f = firmById(game, g.co), K = COLONY_PAY.CHARTER, mine = c.id === game.player;
+  if (!f || f.gone || firmNation(game, f) !== c) { revokeCharter(game, c, p, g, 'the company is gone'); return; }
+  if (typeof privateOwnersAllowed === 'function' && (!privateOwnersAllowed(c) || !ownersAllowed(c))) { revokeCharter(game, c, p, g, 'the state now runs every enterprise'); return; }
+  (f.charter = f.charter || []).includes(p.id) || f.charter.push(p.id);
+  // The garrison's supplies and pay, paid to the treasury (which buys the supplies and pays the men).
+  const cost = colonyCost(c, g), paid = Math.max(0, Math.min(cost, f.cash));
+  f.cash -= paid; g.coPaid = (g.coPaid || 0) + paid;
+  if (paid > 0) { const pl = (c.econ && c.econ.pl) || 1; if (typeof adjustTreasury === 'function') adjustTreasury(game, c, paid / 1e6 * pl, { skipDebtSync: true }); else c.treasury += paid / 1e6 * pl; }
+  if (!quarter) return;
+  g.coLate = paid < cost * 0.999 ? (g.coLate || 0) + 1 : 0;
+  if (g.coLate >= K.FAIL_Q) { revokeCharter(game, c, p, g, `${f.name} can no longer pay for its garrison`); if (mine) toastPlayer(game, `${p.name} is ours to run again: ${f.name} could not pay for it.`, 'warn'); return; }
+  // The dead: a free government, with a press that reports them, takes the colony back from a company whose works
+  // kill more than ATROCITY of the people in a year. The player decides for themselves, told by the news.
+  const natives = Math.max(1, (p.pop || 0) * colonyFolk(p, g).share);
+  if ((g.deadY || 0) / natives >= K.ATROCITY && GOVS[c.gov].elections === 'free') {
+    if (!mine) { revokeCharter(game, c, p, g, `the papers report ${fmtPopPlain(g.deadY)} dead on its works in a year`); g.labor = laborAllowed(c, 'bound') ? 'bound' : 'wages'; return; }
+    if (!g.coWarned || game.month - g.coWarned >= RHYTHM.YEAR) {
+      g.coWarned = game.month;
+      notify(game, `The dead of ${p.name}`, `The papers report that ${fmtPopPlain(g.deadY)} of the ${peoplesOf(game, p)} died on the works of ${f.name} in ${p.name} this past year, under ${COLONY_PAY.LABOR[colonyLabor(c, g)].name.toLowerCase()}. We can take the colony back from the company on its card.`, { prov: p.id });
+    }
+  }
+  // Works: the line that pays its owners best, with its own cash, now and then.
+  const striking = typeof firmStriking === 'function' && firmStriking(game, f);
+  for (let i = 0; i < K.BUILD_Q && !striking; i++) {
+    const t = colonyBestLine(game, c, p);
+    if (!t) break;
+    const o = prospectOf(c, t, p, 0);
+    if (o.ownRoi < K.ROI || f.cash < o.cost + cost * 3) break;
+    f.cash -= o.cost;
+    c.econ.projects.push(o.m ? { t, prov: p.id, cost: o.cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id, m: o.m } : { t, prov: p.id, cost: o.cost, done: game.month + ECON.BUILD_MONTHS, funder: 'private', firm: f.id });
+    f.built = (f.built || 0) + 1;
+  }
+}
+
+// AI governments give a colony to a company now and then (one across the sea most often), where the economy allows private
+// companies and the investors can raise one.
+function aiCharter(game, c) {
+  const C = c.colonies;
+  if (!C || !C.gar || c.id === game.player) return;
+  const model = typeof econModelOf === 'function' ? econModelOf(c).id : '';
+  if (!['laissezFaire', 'agrarian', 'interventionist', 'corporatist'].includes(model)) return;
+  for (const k of Object.keys(C.gar)) {
+    const g = C.gar[k], p = game.world.provinces[+k];
+    if (!p || p.owner !== c.id || g.co != null || g.rising) continue;
+    if (!game.rng.chance(monthlyOf(COLONY_PAY.CHARTER.AI_YEARLY[g.sea ? 'sea' : 'land']))) continue;
+    if (!charterBlocked(game, c, p, g)) grantCharter(game, c, p, g);
+  }
+}
+
+// The player's command on a colony's card: settlers or extraction, the labour regime, a charter given or taken back.
+function colonyPolicy(game, provId, what, value) {
+  const c = game.countries[game.player], p = game.world.provinces[+provId];
+  const g = c && p && p.owner === c.id ? colonyOf(game, p) : null;
+  if (!g) return { ok: false, msg: 'Not a colony of ours.' };
+  if (what === 'kind') {
+    if (value !== 'settle' && value !== 'extract') return { ok: false, msg: 'Unknown choice.' };
+    g.kind = value;
+    return { ok: true, msg: value === 'settle' ? `${p.name} is opened to settlers: our land-hungry peasants will take land there.` : `${p.name} is held for what it yields: no settlers are sent.` };
+  }
+  if (what === 'labor') {
+    if (!COLONY_PAY.LABOR[value]) return { ok: false, msg: 'Unknown labour regime.' };
+    if (g.co != null) return { ok: false, msg: 'The company that runs it sets its labour.' };
+    if (!laborAllowed(c, value)) return { ok: false, msg: `Our citizenship law does not allow ${COLONY_PAY.LABOR[value].name.toLowerCase()}.` };
+    g.labor = value;
+    return { ok: true, msg: `${COLONY_PAY.LABOR[value].name} in ${p.name}.` };
+  }
+  if (what === 'charter') return grantCharter(game, c, p, g);
+  if (what === 'revoke') { if (g.co == null) return { ok: false, msg: 'No company runs it.' }; return revokeCharter(game, c, p, g, null); }
+  return { ok: false, msg: 'Unknown command.' };
 }

@@ -226,7 +226,7 @@ function lifeSnapshot(game) {
     }
   }
   // Soldiers abroad (colonize.js): expeditions on the march or at sea, landings being fought, and garrisons
-  // burning villages in reprisal for raids (the season's dead, g._month, until the season's news is written).
+  // burning villages in reprisal for raids (the season's dead, g.seasonKilled, until the season's news is written).
   const expeditions = [], burning = [];
   for (const c of game.countries) {
     const C = c.alive && c.colonies;
@@ -240,8 +240,8 @@ function lifeSnapshot(game) {
     }
     for (const k in C.gar || {}) {
       const g = C.gar[k], p = provs[+k];
-      if (!p || !g || !(g._month >= 1)) continue;
-      burning.push({ cid: c.id, prov: p.id, dead: g._month, total: g.killed || 0, men: g.men || 0, landing: false });
+      if (!p || !g || !(g.seasonKilled >= 1)) continue;
+      burning.push({ cid: c.id, prov: p.id, dead: g.seasonKilled, total: g.killed || 0, men: g.men || 0, landing: false });
     }
   }
   return { game, month: game.month, week: game.week, sites, keys, works, lanes, railSig, treks, land, towns, crowds, marches, expeditions, burning };

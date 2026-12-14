@@ -34,8 +34,8 @@ function revolutionRisk(game, c) {
     if (!m) continue;
     // Movements act at 22% support and radicalism 72 (movements.js); one that
     // wants another regime is at its most dangerous while stability is below 45.
-    const def = MOVEMENTS[k];
-    const t = clamp(m.support / UPRISING.support, 0, 1) * clamp((m.radicalism - 45) / (UPRISING.radicalism - 45), 0, 1) * (def.gov && def.gov !== c.gov && c.stability < UPRISING.stability ? 1 : 0.5);
+    const gov = movementGov(game, c, k);
+    const t = clamp(m.support / UPRISING.support, 0, 1) * clamp((m.radicalism - 45) / (UPRISING.radicalism - 45), 0, 1) * (gov && gov !== c.gov && c.stability < UPRISING.stability ? 1 : 0.5);
     if (t > mov) { mov = t; which = k; }
   }
   return { value: Math.round(clamp(Math.max(crisis, streets, mov) * 100, 0, 100)), which };
